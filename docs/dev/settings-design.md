@@ -97,8 +97,8 @@ What the web has that the map does not, and where it sits:
 - Controls › Keyboard is the web's from the start: Preset, the game keys (press a row, then its
   key) and the shortcuts, with Fullscreen and Zoom. It shows where there is a keyboard.
 - General › Advanced: Force Update and Show Diagnostic Log, as button rows after DS support.
-- General › About: Version (a press copies the build), Acknowledgements and Privacy as links,
-  and Source.
+- General › About: Version (a press copies the build), Acknowledgements as a link, and Source.
+  No Privacy row: the web has no privacy page.
 - Nintendo DS: a last section, Console (the firmware's name, birthday, language and color, with
   Edit); what draws the 3D is a footer under 3D graphics, only when there is something to say.
 - Google Drive signed out is one row, Sign in with Google.
