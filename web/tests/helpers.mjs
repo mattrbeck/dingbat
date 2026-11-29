@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
 
-// glpresent.js (createGlRenderer), saveimport.js, zipwrite.js, framegrid.js and the DS
+// glpresent.js (createGlRenderer), saveimport.js, zipwrite.js, framegrid.js, settings.js and the DS
 // helpers (nds/ndsutil.js, nds/ndsaudio.js) load before index.js in
 // index.html, so they are prepended here too.
 const SOURCE =
@@ -16,6 +16,7 @@ const SOURCE =
   readFileSync(new URL("../saveimport.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../zipwrite.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../framegrid.js", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../settings.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../nds/ndsutil.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../nds/ndsaudio.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../index.js", import.meta.url), "utf8");
@@ -287,7 +288,8 @@ const PIN_TIMER_MS = 100;
 
 export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
                                 touch = false, mediaDevices = true,
-                                serviceWorker = false, htmlClasses = [] } = {}) => {
+                                serviceWorker = false, htmlClasses = [],
+                                history = false } = {}) => {
   const idb = new Map();          // the fake IndexedDB "blobs" store
   const fetchCalls = [];          // every fetch: { url, opts, method }
   const alerts = [];
@@ -491,7 +493,8 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     // Evaluated at module scope, so a missing stub aborts every test.
     matchMedia: (query) => ({
       media: String(query),
-      matches: !!state.mediaMatches[String(query)],
+      // Live, as a MediaQueryList is: a test can turn the device after load.
+      get matches() { return !!state.mediaMatches[String(query)]; },
       onchange: null,
       addEventListener() {}, removeEventListener() {},
       addListener() {}, removeListener() {},
@@ -537,6 +540,42 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
   // paddings are tolerated (the canvas just gets no explicit size).
   sandbox.getComputedStyle = () =>
     new Proxy({}, { get: (_t, p) => (p === "getPropertyValue" ? () => "" : "0") });
+  // --- Fake session history (opt-in: loadApp({ history: true })) ------------
+  // index.js gives Settings an address only where there is a history to
+  // push to, so the key exists only when asked for. `hist.entries[hist.i]` is
+  // the entry showing; a traversal (go/back) fires popstate on a microtask,
+  // as a browser fires it after the call returns.
+  const hist = { entries: [{ state: null, url: "/" }], i: 0 };
+  if (history) {
+    const show = () => {
+      const url = hist.entries[hist.i].url;
+      const at = url.indexOf("#");
+      sandbox.location.hash = at < 0 ? "" : url.slice(at);
+    };
+    sandbox.location.pathname = "/";
+    sandbox.location.hash = "";
+    sandbox.history = {
+      get state() { return hist.entries[hist.i].state; },
+      get length() { return hist.entries.length; },
+      pushState(state, _title, url) {
+        hist.entries.splice(hist.i + 1);
+        hist.entries.push({ state, url: String(url) });
+        hist.i++;
+        show();
+      },
+      replaceState(state, _title, url) {
+        hist.entries[hist.i] = { state, url: String(url) };
+        show();
+      },
+      go(n) {
+        hist.i = Math.max(0, Math.min(hist.entries.length - 1, hist.i + n));
+        show();
+        queueMicrotask(() => { for (const f of (winListeners.popstate || []).slice()) f({}); });
+      },
+      back() { this.go(-1); },
+      forward() { this.go(1); },
+    };
+  }
   sandbox.devicePixelRatio = 1;
   sandbox.innerWidth = 1024;
   sandbox.innerHeight = 768;
@@ -725,7 +764,7 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
 
   return {
     api, context, idb, fetchCalls, alerts, confirms, toasts, liveToasts, toastEl,
-    sw, document, elements, localStorage, lsMap, sandbox, state,
+    sw, document, elements, localStorage, lsMap, sandbox, state, hist,
     docListeners, dispatchDoc, winListeners, dispatchWin,
     setFetch: (fn) => { state.fetchImpl = fn; },
     setConfirmResult: (v) => { state.confirmResult = v; },

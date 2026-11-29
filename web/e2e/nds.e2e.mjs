@@ -109,14 +109,13 @@ test("DS Beta off (the default): a .nds is refused and nothing of the DS shows; 
   assert.equal(await page.evaluate(() => currentRomName), null);
   assert.equal(await page.evaluate(() => typeof ndsCore === "undefined" || ndsCore === null), true,
                "the DS core was never fetched");
-  // Settings: no Nintendo DS section; General > Advanced has the switch.
-  await page.evaluate(() => openSettingsModal());
-  assert.equal(await page.locator("#settings-tab-ds").isVisible(), false);
-  await page.evaluate(() => selectSettingsTab("general"));
-  await page.locator("#advanced-toggle").click();
-  await page.locator("label.switch:has(#ds-beta-toggle)").click();
+  // Settings: no Nintendo DS pane; General > Advanced has the switch.
+  await page.evaluate(() => openSettingsModal("general"));
+  const dsRow = page.locator('#settings-rail a[data-pane="ds"]');
+  assert.equal(await dsRow.isVisible(), false);
+  await page.locator("label.s-row:has(#ds-beta-toggle)").click();
   assert.equal(await page.evaluate(() => localStorage.getItem("ds-beta")), "1");
-  assert.equal(await page.locator("#settings-tab-ds").isVisible(), true);
+  assert.equal(await dsRow.isVisible(), true);
   await page.evaluate(() => closeSettingsModal());
   await addGame(page, rom("fb_both.nds"));
   assert.equal(await page.evaluate(() => ndsGameLoaded()), true, "on: the DS game plays");
@@ -846,7 +845,7 @@ test("firmware settings a game wrote come back after a reload, and Settings edit
   // Settings > Nintendo DS shows it, and an edit reaches the game's next boot.
   await page.locator("#menu-btn").click();
   await page.locator("#open-settings").click();
-  await page.evaluate(() => selectSettingsTab("ds"));
+  await page.evaluate(() => settingsGo("ds"));
   await page.waitForFunction(() => document.getElementById("nds-user-name").textContent === "FWTEST2",
                              null, { timeout: 10000 });
   assert.match(await page.locator("#nds-user-source").innerText(), /Changed by a game/);

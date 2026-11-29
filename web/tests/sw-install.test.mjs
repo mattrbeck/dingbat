@@ -226,7 +226,7 @@ const lazyOf = (b, urls = LAZY) => Object.fromEntries(urls.map((u) => [u, b.file
 // What a first visit's page loaded itself (index.html's scripts and styles,
 // em.js and em.wasm from index.js), by bare URL.
 const PAGE_LOADS = ["./", "./index.js", "./glpresent.js", "./saveimport.js", "./nds/ndsutil.js",
-  "./nds/ndsaudio.js", "./clipmux.js", "./zipwrite.js", "./framegrid.js", "./sdputil.js",
+  "./nds/ndsaudio.js", "./clipmux.js", "./zipwrite.js", "./framegrid.js", "./settings.js", "./sdputil.js",
   "./netplay.js", "./styles.css", "./em.js", "./em.wasm", "./favicon.svg", "./logo.svg"];
 const httpOf = (b, urls = PAGE_LOADS) => Object.fromEntries(urls.map((u) => [u, b.files[fileFor(u)]]));
 // A worker of build b, installed and active, over nothing else.

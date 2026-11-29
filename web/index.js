@@ -702,15 +702,20 @@ let modalReturnFocus = null;
 let modalTrapHandler = null;
 let modalTrapOverlay = null; // which overlay owns the current trap
 
-const modalFocusables = (overlay) =>
+// Every control of an open modal that is on screen.
+const modalControls = (overlay) =>
   Array.from(
-    overlay.querySelectorAll("button, input, select, textarea, [tabindex]")
+    overlay.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")
   ).filter(
     (n) => !n.disabled && n.offsetParent !== null && n.getAttribute("tabindex") !== "-1"
-      // An `inert` subtree (the settings sheet's off-stage screen) is
-      // unreachable by Tab, so by the trap too.
+      // An `inert` subtree is unreachable by Tab, so by the trap too.
       && !n.closest?.("[inert]")
   );
+// Where Tab stops: of a radio group, only its chosen one (the arrows reach
+// the rest).
+const modalFocusables = (overlay) =>
+  modalControls(overlay).filter((n) => n.type !== "radio" || n.checked ||
+    !overlay.querySelector(`input[type="radio"][name="${n.name}"]:checked`));
 
 // An element focus can go to: in the document and laid out.
 const focusShown = (el) => !!el && el.isConnected !== false && el.offsetParent !== null;
@@ -1151,12 +1156,13 @@ const setRemovable = (kind, set) => {
 
 const updateBiosStatusText = async () => {
   let gba = await dbGet("bios:gba");
-  gbaBiosStatus.textContent = gba ? gba.name || "Set" : "Not set";
+  gbaBiosStatus.textContent = gba ? gba.name || "Set" : "None";
   setRemovable("gba-bios", !!gba);
   let gbc = await dbGet("bios:gbc");
-  gbcBootromStatus.textContent = gbc ? gbc.name || "Set" : "Not set";
+  gbcBootromStatus.textContent = gbc ? gbc.name || "Set" : "None";
   setRemovable("gbc-bootrom", !!gbc);
   gbaHasBios = !!gba;
+  setSettingsValue("gba", gba ? "" : "No BIOS");
   syncGbaBiosUI();
 };
 
@@ -1210,281 +1216,185 @@ const pickFile = (accept, callback) => {
 };
 
 // --- Settings navigation ----------------------------------------------------
-// Layout is CSS's (styles.css "Settings surface"); this owns which section
-// shows, which screen the sheet is on, and the sheet-only navigation
-// (push/pop, stepper, hardware back). Section order is fixed.
+// The panes and their rows are settings.js's map; the layout is CSS's
+// (styles.css "Settings surface"). This owns which pane shows and its URL.
+// From 760 px the root list is a sidebar beside the pane; below, it is a
+// page of its own (settingsPane null) that a pane replaces.
 // DS Beta (Settings > General > Advanced; "DS Beta" below has the rest).
 const DS_BETA_KEY = "ds-beta";
 let dsBetaOn = (() => {
   try { return localStorage.getItem(DS_BETA_KEY) === "1"; } catch { return false; }
 })();
 
-const SETTINGS_SECTIONS = ["controls", "video", "audio", "play", "gb", "gba", "ds", "general"];  // "ds": DS Beta (applyDsBeta)
 const SETTINGS_LAST_KEY = "settings-section";
 
-const settingsTabs = Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-tab")));
 const settingsFrame = document.getElementById("settings-frame");
-const settingsBody = /** @type {HTMLElement} */ (
-  settingsFrame.querySelector(".settings-body"));
 const settingsRail = document.getElementById("settings-rail");
-const settingsContent = document.getElementById("settings-content");
 const settingsScroll = document.getElementById("settings-scroll");
-const settingsSectionTitle = document.getElementById("settings-section-title");
-const settingsBackBtn = document.getElementById("settings-back");
-const settingsPrevBtn = document.getElementById("settings-prev");
-const settingsNextBtn = document.getElementById("settings-next");
-// Two copies of the build identity, one per layout; CSS displays one.
-const settingsVersionEls = Array.from(
-  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-version")));
+const settingsBarPane = document.getElementById("settings-bar-pane");
+const settingsBackBtn = /** @type {HTMLAnchorElement} */ (document.getElementById("settings-back"));
+const settingsBackLabel = document.getElementById("settings-back-label");
+const settingsVersionEl = document.getElementById("settings-version");
+const settingsVersionValue = document.getElementById("settings-version-value");
+const settingsSideLinks = () => Array.from(/** @type {NodeListOf<HTMLAnchorElement>} */ (
+  settingsRail.querySelectorAll("a[data-pane]")));
 
-// Width only, never pointer type: an iPad at 1024 gets the rail.
-const settingsSheetQuery = window.matchMedia("(max-width: 759px)");
-const settingsIsSheet = () => settingsSheetQuery.matches;
+// Width only, never pointer type: an iPad at 1024 gets the sidebar.
+const settingsPhoneQuery = window.matchMedia("(max-width: 759px)");
+const settingsIsPhone = () => settingsPhoneQuery.matches;
 
-const settingsTabOf = (sec) => settingsTabs.find((t) => t.dataset.tab === sec);
-const settingsName = (sec) => settingsTabOf(sec)?.dataset.name || "";
-const settingsStep = (sec, delta) => {
-  const n = SETTINGS_SECTIONS.length;
-  return SETTINGS_SECTIONS[(SETTINGS_SECTIONS.indexOf(sec) + delta + n) % n];
+// The root list's panes: Nintendo DS only while DS support is on.
+const settingsTopPanes = () => SettingsMap.TOP_IDS.filter((id) => id !== "ds" || dsBetaOn);
+const settingsStep = (id, delta) => {
+  const all = settingsTopPanes();
+  const i = Math.max(0, all.indexOf(SettingsMap.top(id)));
+  return all[(i + delta + all.length) % all.length];
+};
+// The pane the dialog opens on: the last one shown (stored by its old
+// section name before the panes: SettingsMap.paneOf).
+const settingsRemembered = () => {
+  let last = null;
+  try { last = localStorage.getItem(SETTINGS_LAST_KEY); } catch {}
+  const p = last && SettingsMap.paneOf(last);
+  const top = p ? SettingsMap.top(p.id) : null;
+  return top && settingsTopPanes().includes(top) ? top : settingsTopPanes()[0];
 };
 
-let settingsSection = SETTINGS_SECTIONS[0];
-let settingsOnDetail = false;
+// A root row's value (the theme, "No BIOS", "On"): each is set where the
+// thing it names changes.
+const setSettingsValue = (name, text) => {
+  const el = document.getElementById("settings-value-" + name);
+  if (el) el.textContent = text;
+};
 
-const selectSettingsTab = (name) => {
-  if (!SETTINGS_SECTIONS.includes(name)) name = SETTINGS_SECTIONS[0];
-  settingsSection = name;
-  for (const t of settingsTabs) {
-    const on = t.dataset.tab === name;
-    t.classList.toggle("active", on);
-    t.setAttribute("aria-selected", on ? "true" : "false");
-    // Roving tabindex.
-    t.setAttribute("tabindex", on ? "0" : "-1");
-    const pane = document.getElementById("settings-pane-" + t.dataset.tab);
-    if (pane) pane.hidden = !on;
+let settingsPane = null;   // the pane shown; null = the root list (phones)
+
+const showSettingsPane = (id) => {
+  let pane = id ? SettingsMap.pane(id) : null;
+  if (pane && SettingsMap.top(pane.id) === "ds" && !dsBetaOn) pane = null;
+  // Beside the sidebar there is always a pane.
+  if (!pane && !settingsIsPhone()) pane = SettingsMap.pane(settingsRemembered());
+  settingsPane = pane ? pane.id : null;
+  const top = pane ? SettingsMap.top(pane.id) : null;
+  for (const p of SettingsMap.PANES) {
+    const el = document.getElementById("settings-pane-" + p.id);
+    if (el) el.hidden = p.id !== settingsPane;
   }
-  settingsSectionTitle.textContent = settingsName(name);
-  settingsPrevBtn.setAttribute(
-    "aria-label", "Previous section: " + settingsName(settingsStep(name, -1)));
-  settingsNextBtn.setAttribute(
-    "aria-label", "Next section: " + settingsName(settingsStep(name, 1)));
-  // Always top, never a restored per-section offset.
+  for (const a of settingsSideLinks()) {
+    if (a.dataset.pane === top) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  settingsFrame.dataset.screen = pane ? "pane" : "root";
+  // The page header (phones): the pane's name, and the way back up.
+  const up = pane ? SettingsMap.parent(pane.id) : null;
+  settingsBarPane.textContent = pane ? pane.title : "";
+  settingsBackLabel.textContent = up ? SettingsMap.pane(up).title : "Settings";
+  settingsBackBtn.href = SettingsMap.url(up);
+  // Always top, never a restored per-pane offset.
   settingsScroll.scrollTop = 0;
-  try { localStorage.setItem(SETTINGS_LAST_KEY, name); } catch {}
+  if (top) { try { localStorage.setItem(SETTINGS_LAST_KEY, top); } catch {} }
+  // A key waiting to be rebound does not outlive its pane.
+  if (settingsPane !== "keyboard" && kbSelection >= 0) { kbSelection = -1; renderKbBindings(); }
   // The DS console settings, read from the firmware (the DS core is fetched
-  // for the built-in one only when this section is shown).
-  if (name === "ds" && typeof updateNdsFwSettings === "function") updateNdsFwSettings(true);
+  // for the built-in one only when this pane is shown).
+  if (settingsPane === "ds" && typeof updateNdsFwSettings === "function") updateNdsFwSettings(true);
 };
 
-// The off-stage sheet screen is still painted mid-slide; `inert` keeps it
-// out of Tab and the focus trap (modalFocusables skips inert subtrees).
-const applySettingsScreen = () => {
-  const sheet = settingsIsSheet();
-  settingsFrame.classList.toggle("on-detail", sheet && settingsOnDetail);
-  const off = !sheet ? null : settingsOnDetail ? settingsRail : settingsContent;
-  for (const el of [settingsRail, settingsContent]) {
-    if (el === off) el.setAttribute("inert", "");
-    else el.removeAttribute("inert");
-  }
-};
-
-// One history entry per sheet level, so Android's back gesture matches.
-// Sheet layout only.
+// One history entry per level, each with its pane's URL (#settings/audio):
+// Back steps out a level, and a link opens its pane.
 const settingsHistOk = typeof history !== "undefined" && !!history.pushState;
-let settingsHistDepth = 0;   // our entries still on the stack
+let settingsHistDepth = 0;   // our entries on the stack, up to the one showing
 let settingsHistSkip = 0;    // popstate events we caused ourselves
 
-const settingsHistPush = () => {
+const settingsHistSet = (push) => {
   if (!settingsHistOk) return;
-  settingsHistDepth++;
-  try { history.pushState({ dingbatSettings: settingsHistDepth }, ""); }
-  catch { settingsHistDepth--; }
+  const url = SettingsMap.url(settingsPane);
+  try {
+    if (push) history.pushState({ dingbatSettings: ++settingsHistDepth }, "", url);
+    else history.replaceState({ dingbatSettings: settingsHistDepth }, "", url);
+  } catch { if (push) settingsHistDepth--; }
 };
 
-// Drop n of our entries; history.go() fires one popstate however far it goes.
-const settingsHistDrop = (n) => {
-  if (!settingsHistOk || settingsHistDepth <= 0 || n <= 0) return;
-  n = Math.min(n, settingsHistDepth);
-  settingsHistDepth -= n;
-  settingsHistSkip++;
-  try { history.go(-n); } catch { settingsHistSkip--; }
+// The row that leads to a pane, where one is on screen.
+const settingsRowTo = (id) => Array.from(/** @type {NodeListOf<HTMLElement>} */ (
+  settingsFrame.querySelectorAll(`a.s-nav[data-pane="${id}"]`))).find(focusShown);
+const settingsPaneEl = (id = settingsPane) => document.getElementById("settings-pane-" + id);
+
+// Focus follows a move: up a level, to the row that leads back down; down
+// one, to the way back up (the row pressed is gone from the screen).
+const settingsFocusAfter = (from) => {
+  const cur = settingsPane;
+  let to = null;
+  if (from && from !== cur && (cur === null || SettingsMap.parent(from) === cur)) to = settingsRowTo(from);
+  else if (cur && settingsIsPhone()) to = settingsBackBtn;
+  else if (cur && SettingsMap.parent(cur)) to = settingsPaneEl()?.querySelector(".s-up");
+  if (to && focusShown(to)) /** @type {HTMLElement} */ (to).focus({ preventScroll: true });
 };
 
-const showSettingsList = (fromHistory) => {
-  if (!settingsOnDetail) return;
-  settingsOnDetail = false;
-  if (!fromHistory) settingsHistDrop(1);
-  applySettingsScreen();
-  settingsTabOf(settingsSection)?.focus({ preventScroll: true });
-  settingsBody.scrollLeft = 0;
+const settingsLevel = (id) => (!id ? 0 : SettingsMap.parent(id) ? 2 : 1);
+
+// To a pane from inside Settings. A step down (the list to a pane on a
+// phone, a pane to its sub-pane) is a new history entry; a move across the
+// sidebar replaces the one showing; the step back up is the browser's Back.
+const settingsGo = (id) => {
+  const from = settingsPane;
+  const up = from !== null && id === SettingsMap.parent(from);
+  if (up && settingsHistOk && settingsHistDepth > 1) { history.back(); return; }
+  showSettingsPane(id);
+  settingsHistSet(settingsLevel(settingsPane) > settingsLevel(from));
+  settingsFocusAfter(from);
 };
 
-const openSettingsSection = (name) => {
-  selectSettingsTab(name);
-  if (!settingsIsSheet() || settingsOnDetail) return;
-  settingsOnDetail = true;
-  settingsHistPush();
-  applySettingsScreen();
-  // preventScroll is required: Back is inside the detail screen, still
-  // translated off to the right, and a plain focus() scrolls .settings-body
-  // to reveal it even though it is overflow:hidden. Same in showSettingsList.
-  settingsBackBtn.focus({ preventScroll: true });
-  settingsBody.scrollLeft = 0;
+// What the address says, after the browser moved through history (or a
+// link named a pane).
+const settingsRouteNow = () => {
+  const r = settingsHistOk ? SettingsMap.route(location.hash) : null;
+  const open = settingsModal.classList.contains("open");
+  if (!r) {
+    if (open) closeSettingsModal(true);
+    return;
+  }
+  settingsHistDepth = history.state?.dingbatSettings || 0;
+  if (!open) { openSettingsModal(r.pane, true); return; }
+  const from = settingsPane;
+  showSettingsPane(r.pane);
+  settingsFocusAfter(from);
 };
 
 window.addEventListener("popstate", () => {
   if (settingsHistSkip > 0) { settingsHistSkip--; return; }
-  if (settingsHistDepth <= 0) return;
-  settingsHistDepth--;
-  if (settingsOnDetail) showSettingsList(true);
-  else closeSettingsModal(true);
+  settingsRouteNow();
 });
 
-// Layout can change under an open dialog (rotation); the sheet then shows
-// the section a desktop reader was already on.
-settingsSheetQuery.addEventListener?.("change", () => {
-  if (settingsIsSheet() && settingsModal.classList.contains("open")) {
-    settingsOnDetail = true;
-  }
-  applySettingsScreen();
+// The layout can change under an open dialog (rotation): the sidebar needs
+// a pane beside it.
+settingsPhoneQuery.addEventListener?.("change", () => {
+  if (settingsModal.classList.contains("open") && !settingsPane) showSettingsPane(null);
 });
 
-for (const t of settingsTabs) {
-  t.addEventListener("click", () => {
-    if (settingsIsSheet()) openSettingsSection(t.dataset.tab);
-    else selectSettingsTab(t.dataset.tab);
-  });
-}
-
-// Rail keyboard: on the rail a move selects; on the sheet's list it only
-// moves focus.
-document.getElementById("settings-tabs").addEventListener("keydown", (e) => {
-  const keys = { ArrowUp: -1, ArrowDown: 1, Home: 0, End: 0 };
-  if (!(e.key in keys)) return;
+// Every row that leads to a pane is a link to its URL; a plain click moves
+// within the dialog.
+settingsFrame.addEventListener("click", (e) => {
+  const a = /** @type {HTMLAnchorElement | null} */ (
+    /** @type {Element} */ (e.target).closest?.("a[data-pane], #settings-back"));
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  const to = e.key === "Home" ? SETTINGS_SECTIONS[0]
-    : e.key === "End" ? SETTINGS_SECTIONS[SETTINGS_SECTIONS.length - 1]
-    : settingsStep(settingsSection, keys[e.key]);
-  if (settingsIsSheet()) settingsTabOf(to)?.focus();
-  else { selectSettingsTab(to); settingsTabOf(to)?.focus(); }
+  settingsGo(a === settingsBackBtn ? SettingsMap.parent(settingsPane) : a.dataset.pane);
 });
 
-settingsBackBtn.addEventListener("click", () => showSettingsList());
-settingsPrevBtn.addEventListener("click", () => selectSettingsTab(settingsStep(settingsSection, -1)));
-settingsNextBtn.addEventListener("click", () => selectSettingsTab(settingsStep(settingsSection, 1)));
-
-// Swipe down to dismiss, from the chrome or from content whose scroller is
-// at the top. From the chrome it drags on contact; in the content it stays
-// pending until the move is clearly downward, and is abandoned the moment
-// it looks like a scroll.
-const SHEET_DRAG_SLOP = 8;     // px before a content drag commits
-const SHEET_DRAG_CLOSE = 90;   // px of travel that counts as a dismissal
-const SHEET_DRAG_EXPAND = 40;  // px UP on the chrome that fills the screen
-// Below this much spare room the expand gesture is not offered.
-const SHEET_EXPAND_MIN_GAIN = 80;
-let sheetDragFrom = 0;
-let sheetDragX0 = 0;
-let sheetDragDy = null;       // non-null once committed
-let sheetDragPending = false;
-let sheetDragScroller = null;
-let sheetDragOnChrome = false;
-let sheetExpanded = false;
-
-const sheetCanExpand = () => {
-  if (sheetExpanded) return false;
-  const h = settingsFrame.getBoundingClientRect().height;
-  const vh = window.visualViewport?.height || window.innerHeight;
-  return vh - h >= SHEET_EXPAND_MIN_GAIN;
-};
-
-const setSheetExpanded = (on) => {
-  sheetExpanded = on;
-  settingsFrame.classList.toggle("sheet-expanded", on);
-};
-
-const sheetScrollerFor = (el) =>
-  el?.closest?.(".settings-scroll, .settings-rail-body") || null;
-
-const endSheetDrag = () => {
-  sheetDragPending = false;
-  sheetDragScroller = null;
-  if (sheetDragDy === null) return;
-  const dy = sheetDragDy;
-  const onChrome = sheetDragOnChrome;
-  sheetDragDy = null;
-  sheetDragOnChrome = false;
-  settingsFrame.classList.remove("sheet-dragging");
-  settingsFrame.style.transform = "";
-  // Upward, from the chrome only: take the whole screen.
-  if (dy <= -SHEET_DRAG_EXPAND && onChrome) {
-    if (sheetCanExpand()) setSheetExpanded(true);
-    return;
-  }
-  if (dy > SHEET_DRAG_CLOSE) {
-    if (!sheetExpanded) { closeSettingsModal(); return; }
-    // Expanded: a short pull steps back to normal height, one past halfway
-    // (of the frame) dismisses outright.
-    const half = settingsFrame.getBoundingClientRect().height / 2;
-    if (dy >= half) closeSettingsModal();
-    else setSheetExpanded(false);
-  }
-};
-
-const commitSheetDrag = () => {
-  sheetDragPending = false;
-  sheetDragDy = 0;
-  settingsFrame.classList.add("sheet-dragging");
-};
-
-settingsFrame.addEventListener("pointerdown", (e) => {
-  if (!settingsIsSheet()) return;
-  const target = /** @type {Element} */ (e.target);
-  sheetDragFrom = e.clientY;
-  sheetDragX0 = e.clientX;
-  if (target?.closest?.(".settings-grab, .settings-rail-head, .settings-head")) {
-    sheetDragOnChrome = true;
-    commitSheetDrag();
-    return;
-  }
-  // In content: only if the scroller under the finger is at the top. A tap
-  // never reaches SHEET_DRAG_SLOP, so controls still work.
-  const scroller = sheetScrollerFor(target);
-  if (!scroller || scroller.scrollTop > 0) return;
-  sheetDragScroller = scroller;
-  sheetDragPending = true;
+// The list's keyboard: the arrows walk its rows.
+settingsRail.addEventListener("keydown", (e) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!step) return;
+  const rows = settingsSideLinks().filter(focusShown);
+  const i = rows.indexOf(/** @type {HTMLAnchorElement} */ (document.activeElement));
+  if (i < 0) return;
+  e.preventDefault();
+  rows[(i + step + rows.length) % rows.length].focus();
 });
-
-settingsFrame.addEventListener("pointermove", (e) => {
-  const dy = e.clientY - sheetDragFrom;
-  if (sheetDragPending) {
-    // It was a scroll after all.
-    if ((sheetDragScroller && sheetDragScroller.scrollTop > 0) ||
-        dy < -2 || Math.abs(e.clientX - sheetDragX0) > Math.abs(dy)) {
-      sheetDragPending = false;
-      sheetDragScroller = null;
-      return;
-    }
-    if (dy < SHEET_DRAG_SLOP) return;
-    commitSheetDrag();
-  }
-  if (sheetDragDy === null) return;
-  sheetDragDy = dy;
-  // Only the downward half is previewed: translating upward would lift the
-  // bottom-anchored sheet off its edge. Expansion lands on release.
-  settingsFrame.style.transform = "translateY(" + Math.max(0, dy) + "px)";
-});
-
-// Non-passive: once the drag is committed the scroller must stop
-// rubber-banding, and pointer events cannot preventDefault the touch scroll.
-settingsFrame.addEventListener("touchmove", (e) => {
-  if (sheetDragDy !== null && e.cancelable) e.preventDefault();
-}, { passive: false });
-
-settingsFrame.addEventListener("pointerup", endSheetDrag);
-settingsFrame.addEventListener("pointercancel", endSheetDrag);
 
 const copySettingsVersion = async () => {
-  const text = (settingsVersionEls[0]?.textContent || "").trim();
+  const text = (settingsVersionEl.textContent || "").trim();
   if (!text) return;
   try {
     if (!navigator.clipboard) throw new Error("no clipboard");
@@ -1494,83 +1404,73 @@ const copySettingsVersion = async () => {
     showToast("Couldn't access the clipboard");
   }
 };
-for (const el of settingsVersionEls) {
-  el.addEventListener("click", copySettingsVersion);
-  el.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copySettingsVersion(); }
-  });
-}
+settingsVersionEl.addEventListener("click", copySettingsVersion);
+document.getElementById("settings-version-row").addEventListener("click", copySettingsVersion);
 
-const openSettingsModal = () => {
+// `pane`: the one to open on; without it a phone opens on the list and the
+// dialog on the pane last shown. `adopted`: the address already names it.
+const openSettingsModal = (pane = null, adopted = false) => {
   menuDropdown.hidden = true;
   // version.txt through the SW cache = the running build's commit.
   fetch("version.txt")
     .then((r) => (r.ok ? r.text() : ""))
     .then((v) => {
       const text = v ? "dingbat " + v.trim().slice(0, 12) : "";
-      for (const el of settingsVersionEls) el.textContent = text;
+      settingsVersionEl.textContent = text;
+      settingsVersionValue.textContent = text.replace("dingbat ", "");
     })
     .catch(() => {});
   updateBiosStatusText();
   if (dsBetaOn) updateNdsBiosStatus();
-  // The Drive controls live under General now; nothing else paints them.
   renderGdriveSection();
   kbSelection = -1;
   showKbPreset(detectPreset(activeBindings));
   renderKbBindings();
-  // Fresh open starts with Advanced folded (guarded for the pre-parse window).
-  if (typeof collapseAdvanced === "function") collapseAdvanced();
-  if (typeof collapseChannels === "function") collapseChannels();
-  // The remembered section stays selected, but the sheet always opens on
-  // the list rather than drilled into it.
-  let last = null;
-  try { last = localStorage.getItem(SETTINGS_LAST_KEY); } catch {}
-  selectSettingsTab(last || SETTINGS_SECTIONS[0]);
-  settingsOnDetail = false;
-  applySettingsScreen();
-  if (settingsIsSheet()) settingsHistPush();
+  showSettingsPane(pane);
+  if (!adopted) {
+    settingsHistDepth = 0;
+    settingsHistSet(true);
+  }
   settingsModal.classList.add("open");
   // Both input handlers stand down while this modal is up, so a button held
   // across the open never sees its release: clear the input display.
   clearInputDisplay();
   document.addEventListener("keydown", kbKeyHandler, true);
   trapFocus(settingsModal);
+  // Not the bar's Close: the pane's row in the list, or the way back.
+  const first = settingsRowTo(SettingsMap.top(settingsPane || settingsRemembered())) ||
+    (settingsPane ? settingsBackBtn : null);
+  if (first && focusShown(first)) first.focus({ preventScroll: true });
 };
 
 const closeSettingsModal = (fromHistory) => {
   kbSelection = -1;
-  if (!fromHistory) settingsHistDrop(settingsHistDepth);
+  // Every modal's closer runs on Escape: the address is ours only while open.
+  if (settingsModal.classList.contains("open") && settingsHistOk && !fromHistory) {
+    if (settingsHistDepth > 0) {
+      // history.go() fires one popstate however far it goes.
+      settingsHistSkip++;
+      try { history.go(-settingsHistDepth); } catch { settingsHistSkip--; }
+    } else if (SettingsMap.route(location.hash)) {
+      // Opened by its link: nothing of ours to go back to.
+      try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+    }
+  }
   settingsHistDepth = 0;
-  settingsOnDetail = false;
-  // Expansion is not a preference; the sheet starts collapsed every time.
-  setSheetExpanded(false);
   settingsModal.classList.remove("open");
   document.removeEventListener("keydown", kbKeyHandler, true);
   releaseFocus(settingsModal);
 };
 
-document.getElementById("open-settings").addEventListener("click", openSettingsModal);
-document.getElementById("settings-btn").addEventListener("click", openSettingsModal);
-for (const id of ["settings-close", "settings-close-list"]) {
-  document.getElementById(id).addEventListener("click", () => closeSettingsModal());
-}
+document.getElementById("open-settings").addEventListener("click", () => openSettingsModal());
+document.getElementById("settings-btn").addEventListener("click", () => openSettingsModal());
+document.getElementById("settings-close").addEventListener("click", () => closeSettingsModal());
 
-// Force Update and Toggle Log hand the screen to something else, so Settings
+// Force Update and the log hand the screen to something else, so Settings
 // closes first; registered ahead of each button's own handler.
 for (const id of ["force-update", "show-log"]) {
   document.getElementById(id).addEventListener("click", () => closeSettingsModal());
 }
-
-const advancedToggle = document.getElementById("advanced-toggle");
-const advancedSub = document.getElementById("advanced-sub");
-const collapseAdvanced = () => {
-  advancedSub.hidden = true;
-  advancedToggle.setAttribute("aria-expanded", "false");
-};
-advancedToggle.addEventListener("click", () => {
-  advancedSub.hidden = !advancedSub.hidden;
-  advancedToggle.setAttribute("aria-expanded", advancedSub.hidden ? "false" : "true");
-});
 
 // --- Settings › Audio › Channels ---
 // Mute single channels to hear the rest on their own: a listening aid,
@@ -1580,18 +1480,12 @@ advancedToggle.addEventListener("click", () => {
 // A, Sample B (the last two GBA only). #channels-indicator shows in game
 // while any is muted.
 let channelMutes = 0;
-const channelsToggle = document.getElementById("channels-toggle");
-const channelsSub = document.getElementById("channels-sub");
-const channelsFoot = document.getElementById("channels-foot");
-const channelsSummary = document.getElementById("channels-summary");
 const channelsIndicator = document.getElementById("channels-indicator");
 const channelsIndicatorLabel = document.getElementById("channels-indicator-label");
-const channelChips = [0, 1, 2, 3, 4, 5].map((i) => document.getElementById("channel-chip-" + i));
-// Each group's Mute all / Turn on, with the bits it covers.
-const channelGroups = [
-  { btn: document.getElementById("channels-all-tone"), bits: 0b001111 },
-  { btn: document.getElementById("channels-all-sample"), bits: 0b110000 },
-];
+// A switch on = the channel plays.
+const channelToggles = [0, 1, 2, 3, 4, 5].map((i) =>
+  /** @type {HTMLInputElement} */ (document.getElementById("channel-toggle-" + i)));
+const channelsResetBtn = /** @type {HTMLButtonElement} */ (document.getElementById("channels-reset"));
 const mutedCount = (bits) => {
   let n = 0;
   for (let b = bits; b; b &= b - 1) n++;
@@ -1599,16 +1493,13 @@ const mutedCount = (bits) => {
 };
 
 const renderChannels = () => {
-  channelChips.forEach((chip, i) => {
-    chip.setAttribute("aria-pressed", (channelMutes >> i) & 1 ? "false" : "true");
-  });
-  for (const g of channelGroups) {
-    g.btn.textContent = (channelMutes & g.bits) === g.bits ? "Turn on" : "Mute all";
-  }
+  channelToggles.forEach((t, i) => { t.checked = !((channelMutes >> i) & 1); });
   const count = mutedCount(channelMutes);
   const what = count === 1 ? "1 channel muted" : count + " channels muted";
-  channelsFoot.hidden = count === 0;
-  channelsSummary.textContent = what;
+  // It greys with nothing muted: focus steps to the first switch.
+  if (count === 0 && document.activeElement === channelsResetBtn) channelToggles[0].focus({ preventScroll: true });
+  channelsResetBtn.disabled = count === 0;
+  setSettingsValue("channels", count ? count + " muted" : "All on");
   channelsIndicator.hidden = count === 0;
   channelsIndicatorLabel.textContent = String(count);
   channelsIndicator.title = "Audio: " + what;
@@ -1631,35 +1522,13 @@ const setChannelMutes = (bits) => {
 
 const resetChannelMutes = () => setChannelMutes(0);
 
-const setChannelsOpen = (open) => {
-  channelsSub.hidden = !open;
-  channelsToggle.setAttribute("aria-expanded", open ? "true" : "false");
-  renderChannels();
-};
-
-// Folded on every Settings open, unless something is muted.
-const collapseChannels = () => setChannelsOpen(channelMutes !== 0);
-
-channelsToggle.addEventListener("click", () => setChannelsOpen(channelsSub.hidden));
-channelChips.forEach((chip, i) => {
-  chip.addEventListener("click", () => setChannelMutes(channelMutes ^ (1 << i)));
+channelToggles.forEach((t, i) => {
+  t.addEventListener("change", () =>
+    setChannelMutes(t.checked ? channelMutes & ~(1 << i) : channelMutes | (1 << i)));
 });
-for (const g of channelGroups) {
-  g.btn.addEventListener("click", () => {
-    setChannelMutes((channelMutes & g.bits) === g.bits
-      ? channelMutes & ~g.bits : channelMutes | g.bits);
-  });
-}
-document.getElementById("channels-reset").addEventListener("click", resetChannelMutes);
+channelsResetBtn.addEventListener("click", resetChannelMutes);
 
-channelsIndicator.addEventListener("click", () => {
-  openSettingsModal();
-  openSettingsSection("audio");
-  setChannelsOpen(true);
-  const top = channelsToggle.getBoundingClientRect().top - settingsScroll.getBoundingClientRect().top;
-  settingsScroll.scrollTop += top - 12;
-  channelsToggle.focus({ preventScroll: true });
-});
+channelsIndicator.addEventListener("click", () => openSettingsModal("channels"));
 renderChannels();
 
 settingsModal.addEventListener("click", (e) => {
@@ -3246,18 +3115,9 @@ const parseDriveFileName = (n) => {
   return null;
 };
 
-// --- Drive section UI (#gdrive-body in the roms modal) ---
+// --- Settings > Google Drive (#gdrive-body) ---
 
 const gdriveBody = document.getElementById("gdrive-body");
-
-const makeGdriveButton = (label, ghost, onClick) => {
-  let btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "button button-sm" + (ghost ? " button-ghost" : "");
-  btn.textContent = label;
-  btn.addEventListener("click", onClick);
-  return btn;
-};
 
 // Signs this device out: its tokens are forgotten, and nothing is revoked,
 // so the account's other devices stay signed in. (Google cannot revoke one
@@ -3303,97 +3163,49 @@ const gdriveSignOutEverywhere = async () => {
   showToast("Couldn't reach Google to sign out everywhere — try again");
 };
 
-// One Settings row: what it is on the left, the controls that act on it on
-// the right — the shape every other actionable row in this box already has.
-// The account's name is an email, which can outrun any column, so the row
-// wraps as a whole: the buttons keep their size and drop to their own line
-// when the row is tight, leaving the address the full width. Only an
-// address too long even for that breaks mid-word.
-const gdriveRow = (label, sub, ...controls) => {
-  let row = document.createElement("div");
-  row.className = "modal-toggle-row gdrive-row";
-  let text = document.createElement("div");
-  text.className = "gdrive-row-text";
-  let l = document.createElement("span");
-  l.className = "modal-row-label gdrive-row-label";
-  l.textContent = label;
-  let s = document.createElement("span");
-  s.className = "modal-toggle-sub";
-  s.textContent = sub;
-  text.append(l, s);
-  row.appendChild(text);
-  let live = controls.filter(Boolean);
-  if (live.length) {
-    let actions = document.createElement("div");
-    actions.className = "gdrive-actions";
-    // A wide control goes under the others, across their combined width.
-    if (live.some((c) => c.classList.contains("gdrive-action-wide"))) {
-      actions.classList.add("gdrive-actions-stack");
-    }
-    actions.append(...live);
-    row.appendChild(actions);
-  }
-  return row;
-};
-
+// The pane's rows follow the account: signed out, the way in; signed in,
+// the account and what can be done with it (settings.js draws them).
 const renderGdriveSection = () => {
+  setSettingsValue("drive", driveLinked() ? "On" : "Off");
   if (!gdriveBody) return;
-  gdriveBody.innerHTML = "";
-
+  const button = (label, id, on, o = {}) => ({ kind: "button", label, id, on, ...o });
+  let sections;
   if (!GDRIVE_CLIENT_ID) {
-    gdriveBody.appendChild(gdriveRow(
-      "Not available in this build",
-      "This build was made without a Google client ID", null));
-    return;
-  }
-
-  if (!driveLinked()) {
-    let btn = makeGdriveButton("Sign in", false, async () => {
+    sections = [{ rows: [{ kind: "info", label: "Not available in this build", value: "" }] }];
+  } else if (!driveLinked()) {
+    sections = [{ rows: [button("Sign in with Google", "gdrive-signin", async (e) => {
+      const btn = /** @type {HTMLButtonElement} */ (e.currentTarget);
       btn.disabled = true;
       try { await gdriveConnect(); }
-      catch (e) { showToast(e.message); btn.disabled = false; }
-    });
-    gdriveBody.appendChild(gdriveRow(
-      "Sign in with Google",
-      "Mirrors your games and saves across every device you sign in to", btn));
-    return;
+      catch (err) { showToast(err.message); btn.disabled = false; }
+    })] }];
+  } else {
+    let n = pendingCount();
+    // Linked but between tokens is not signed out; the next Sync buys a token.
+    let state = !gdriveToken ? "Reconnects when you next sync"
+              : n ? n + " change" + (n === 1 ? "" : "s") + " waiting to go up"
+              : "All changes synced";
+    sections = [
+      { rows: [
+        { kind: "account", label: gdriveEmail || "Google Drive", sub: state },
+        button("Sync Now", "gdrive-sync", async () => {
+          if (!(await ensureDriveSignedIn())) return;
+          runFullSync({ label: "Syncing" });
+        }),
+      ] },
+      { rows: [
+        button("Sign Out", "gdrive-signout", () => gdriveSignOut()),
+        button("Sign Out Everywhere", "gdrive-signout-all", async () => {
+          if (!confirm("Sign out everywhere?\n\nYour other devices sign out of Google Drive too.")) return;
+          await gdriveSignOutEverywhere();
+        }, { danger: true }),
+      ] },
+    ];
   }
-
-  let n = pendingCount();
-  // Linked but between tokens is not signed out; the next Sync buys a token.
-  let state = !gdriveToken ? "Reconnects when you next sync"
-            : n ? n + " change" + (n === 1 ? "" : "s") + " waiting to go up"
-            : "All changes synced";
-  let sync = makeGdriveButton("Sync", false, async () => {
-    if (!(await ensureDriveSignedIn())) return;
-    runFullSync({ label: "Syncing" });
-  });
-  let out = makeGdriveButton("Sign out", true, gdriveSignOut);
-  // The row has no space to say it, and it is the one thing worth saying.
-  out.title = "Your games and saves stay on this device";
-  // Two taps: it reaches every device, and the first could be a slip.
-  let armTimer = null;
-  let everywhere = makeGdriveButton("Sign out everywhere", true, async () => {
-    if (!everywhere.classList.contains("armed")) {
-      everywhere.classList.add("armed");
-      everywhere.textContent = "Sign out everywhere?";
-      armTimer = setTimeout(() => {
-        everywhere.classList.remove("armed");
-        everywhere.textContent = "Sign out everywhere";
-      }, 4000);
-      return;
-    }
-    clearTimeout(armTimer);
-    everywhere.disabled = true;
-    await gdriveSignOutEverywhere();
-    everywhere.disabled = false;
-    everywhere.classList.remove("armed");
-    everywhere.textContent = "Sign out everywhere";
-  });
-  everywhere.title = "Signs this Google account out of dingbat on all your devices";
-  everywhere.classList.add("gdrive-action-wide");
-  gdriveBody.appendChild(gdriveRow(
-    gdriveEmail || "Connected to Google Drive", state, sync, out, everywhere));
+  // Redrawn under a focused row (a sync finishing): focus stays on its successor.
+  const held = gdriveBody.contains?.(document.activeElement) ? document.activeElement.id : "";
+  gdriveBody.replaceChildren(...SettingsMap.sections(document, sections));
+  if (held) document.getElementById(held)?.focus({ preventScroll: true });
 };
 
 // ============================================================================
@@ -6915,11 +6727,17 @@ const saveSystemSettings = () => {
     { gbaBiosMode, gbaRunBios, gbRumble, rewindOn, sgbEnable, sgbBorder });
 };
 
+// A setting the core reads at load: changed mid-game, it says when it applies.
+const noteNextLoad = () => {
+  if (currentRomName) showToast("Applies the next time a game is loaded");
+};
+
 for (const r of gbaBiosModeRadios) {
   r.addEventListener("change", () => {
     if (r.checked) {
       gbaBiosMode = Number(r.value);
       saveSystemSettings();
+      noteNextLoad();
     }
   });
 }
@@ -6927,6 +6745,7 @@ for (const r of gbaBiosModeRadios) {
 gbaRunBiosToggle.addEventListener("change", () => {
   gbaRunBios = gbaRunBiosToggle.checked;
   saveSystemSettings();
+  noteNextLoad();
 });
 
 gbRumbleToggle.addEventListener("change", () => {
@@ -6939,7 +6758,7 @@ if (sgbToggle) sgbToggle.addEventListener("change", () => {
   saveSystemSettings();
   syncSystemSettingsUI();
   syncGbPaletteUI();
-  if (currentRomName) showToast("Super Game Boy mode applies the next time a game is loaded");
+  noteNextLoad();
 });
 
 if (sgbBorderToggle) sgbBorderToggle.addEventListener("change", () => {
@@ -6987,7 +6806,9 @@ const saveHookInput = /** @type {HTMLInputElement} */ (document.getElementById("
 const saveHookStatus = document.getElementById("save-hook-status");
 
 const setSaveHookStatus = (text) => {
-  if (saveHookStatus) saveHookStatus.textContent = text;
+  if (!saveHookStatus) return;
+  saveHookStatus.textContent = text;
+  saveHookStatus.hidden = !text;
 };
 
 // "" or an absolute http(s) URL; null for anything else.
@@ -7005,6 +6826,7 @@ const adoptSaveHook = async (rec) => {
   saveHook = { url: rec.url, ts: rec.ts, dirty: !!rec.dirty };
   if (db) await dbPut(SAVE_HOOK_KEY, saveHook);
   if (saveHookInput && document.activeElement !== saveHookInput) saveHookInput.value = saveHook.url;
+  setSettingsValue("webhook", saveHook.url ? "On" : "Off");
   if (changed) setSaveHookStatus("");
 };
 
@@ -7015,6 +6837,7 @@ const loadSaveHook = async () => {
     saveHook = { url: url || "", ts: Number(s.ts) || 0, dirty: !!s.dirty };
   }
   if (saveHookInput) saveHookInput.value = saveHook.url;
+  setSettingsValue("webhook", saveHook.url ? "On" : "Off");
 };
 
 // A change made here: kept, stamped, and sent to Drive at once when signed
@@ -12958,7 +12781,11 @@ const kbBindingsDiv = document.getElementById("kb-bindings");
 // Preset chips: "default" | "homerow" | "custom" (anything rebound).
 const kbPresetChips = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
   document.querySelectorAll("#kb-preset-picker .choice-chip")));
-const showKbPreset = (v) => syncChipGroup(kbPresetChips, v);
+const KB_PRESET_NAMES = { default: "Default", homerow: "Home-row", custom: "Custom" };
+const showKbPreset = (v) => {
+  syncChipGroup(kbPresetChips, v);
+  setSettingsValue("keyboard", KB_PRESET_NAMES[v] || "");
+};
 
 var kbSelection = -1; // which input is selected for rebinding (-1 = none)
 
@@ -12971,26 +12798,31 @@ const detectPreset = (bindings) => {
 };
 
 const renderKbBindings = () => {
+  // Redrawn under the focused row: focus stays on its successor.
+  const held = Array.from(kbBindingsDiv.children).indexOf(document.activeElement);
   kbBindingsDiv.innerHTML = "";
   // X/Y (DS) only while DS Beta is on.
   for (let i = 0; i < (dsBetaOn ? INPUT_NAMES.length : DS_ONLY_INPUTS); i++) {
-    let row = document.createElement("div");
-    row.className = "kb-row";
-    let btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "kb-btn" + (kbSelection === i ? " active" : "");
-    btn.textContent = sdlName(activeBindings[i]);
-    btn.setAttribute("aria-label", INPUT_NAMES[i] + ": " + sdlName(activeBindings[i]));
-    btn.addEventListener("click", () => {
-      kbSelection = i;
+    // One game key: press the row, then its replacement.
+    const on = kbSelection === i;
+    let row = document.createElement("button");
+    row.type = "button";
+    row.className = "s-row s-info kb-row" + (on ? " active" : "");
+    row.setAttribute("aria-label", INPUT_NAMES[i] + ": " + sdlName(activeBindings[i]));
+    row.addEventListener("click", () => {
+      kbSelection = on ? -1 : i;
       renderKbBindings();
     });
     let label = document.createElement("span");
-    label.textContent = INPUT_NAMES[i] + (i >= DS_ONLY_INPUTS ? " (DS)" : "");
-    row.appendChild(btn);
-    row.appendChild(label);
+    label.className = "s-label";
+    label.textContent = INPUT_NAMES[i] + (i >= DS_ONLY_INPUTS ? " (DS games)" : "");
+    let cap = document.createElement("kbd");
+    cap.className = "s-key";
+    cap.textContent = on ? "Press a key" : sdlName(activeBindings[i]);
+    row.append(label, cap);
     kbBindingsDiv.appendChild(row);
   }
+  if (held >= 0) /** @type {HTMLElement} */ (kbBindingsDiv.children[held])?.focus({ preventScroll: true });
 };
 
 const applyKeybindings = (bindings) => {
@@ -13126,6 +12958,7 @@ const joystickModeRow = document.getElementById("joystick-mode-row");
 const syncChipGroup = (chips, value) => {
   for (const chip of chips) {
     const on = chip.dataset.value === value;
+    if (chip.type === "radio") { chip.checked = on; continue; }
     chip.classList.toggle("selected", on);
     chip.setAttribute("aria-checked", on ? "true" : "false");
   }
@@ -13135,7 +12968,7 @@ const applyControlStyle = (style) => {
   controlStyle = style === "joystick" ? "joystick" : "dpad";
   document.body.classList.toggle("joystick-controls", controlStyle === "joystick");
   syncChipGroup(controlStyleChips, controlStyle);
-  joystickModeRow.classList.toggle("hidden", controlStyle !== "joystick");
+  joystickModeRow.hidden = controlStyle !== "joystick";
   // Swapping styles mid-touch must not leave direction bits stuck down.
   joystickForceRelease();
 };
@@ -13257,7 +13090,7 @@ var gbPaletteCustom = GB_DEFAULT_SHADES.slice(); // the four user-picked colours
 const gbPaletteChips = Array.from(/** @type {NodeListOf<HTMLButtonElement>} */ (
   document.querySelectorAll("#gb-palette-picker .choice-chip")));
 const gbPaletteCustomRow = document.getElementById("gb-palette-custom-row");
-const gbPalettePreview = document.getElementById("gb-palette-preview");
+const GB_PALETTE_NAMES = { default: "Default", theme: "App theme", custom: "Custom" };
 const gbPaletteResetBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("gb-palette-reset"));
 const gbPaletteInputs = [0, 1, 2, 3].map((i) =>
   /** @type {HTMLInputElement} */ (document.getElementById("gb-palette-shade-" + i)));
@@ -13331,19 +13164,28 @@ const shadeFramebuffer = (heap, w, h, shades) => {
   }
 };
 
-const gbPaletteSgbNote = document.getElementById("gb-palette-sgb-note");
+// A check row's swatch: the four shades that choice gives.
+const paintGbSwatch = (mode, shades) => {
+  const el = document.getElementById("gb-swatch-" + mode);
+  if (!el) return;
+  el.replaceChildren(...shades.map((c) => {
+    const chip = document.createElement("span");
+    chip.style.setProperty("background", c);
+    return chip;
+  }));
+};
 
 const syncGbPaletteUI = () => {
   syncChipGroup(gbPaletteChips, gbPaletteMode);
   if (gbPaletteCustomRow) gbPaletteCustomRow.hidden = gbPaletteMode !== "custom";
-  // Under SGB colour the shader has nothing to substitute: disabled with a reason.
+  setSettingsValue("gb", GB_PALETTE_NAMES[gbPaletteMode]);
+  // Under SGB colour the shader has nothing to substitute: disabled.
   const sgb = sgbActive();
   for (const chip of gbPaletteChips) chip.disabled = sgb;
-  if (gbPaletteSgbNote) gbPaletteSgbNote.hidden = !sgb;
-  for (const r of document.querySelectorAll(".gb-palette-row"))
-    r.classList.toggle("row-disabled", sgb);
   for (let i = 0; i < 4; i++) {
-    if (gbPaletteInputs[i]) gbPaletteInputs[i].value = gbPaletteCustom[i];
+    if (!gbPaletteInputs[i]) continue;
+    gbPaletteInputs[i].value = gbPaletteCustom[i];
+    gbPaletteInputs[i].disabled = sgb;
   }
   // Reset is off while there is nothing to reset (the default palette, the
   // custom shades untouched), as a BIOS row's Remove with no file, and with
@@ -13357,16 +13199,9 @@ const syncGbPaletteUI = () => {
     }
     gbPaletteResetBtn.disabled = atDefault || sgb;
   }
-  if (gbPalettePreview) {
-    const shades = gbPaletteColors() || GB_DEFAULT_SHADES;
-    gbPalettePreview.replaceChildren(...shades.map((c) => {
-      const chip = document.createElement("span");
-      chip.className = "gb-shade-chip";
-      chip.style.setProperty("background", c);
-      chip.title = c;
-      return chip;
-    }));
-  }
+  paintGbSwatch("default", GB_DEFAULT_SHADES);
+  paintGbSwatch("theme", GB_THEME_PALETTES[currentThemeName()]);
+  paintGbSwatch("custom", gbPaletteCustom);
 };
 
 const applyGbPalette = () => {
@@ -13466,6 +13301,7 @@ const applyTheme = (name) => {
     chip.classList.toggle("selected", on);
     chip.setAttribute("aria-checked", on ? "true" : "false");
   }
+  setSettingsValue("appearance", SettingsMap.THEMES.find((t) => t[0] === name)?.[1] || "");
   // Match --bg so the bottom strip blends in; derived from the live token
   // (the boot-script map is only a pre-CSS hint).
   if (themeColorMeta) {
@@ -13477,6 +13313,12 @@ const applyTheme = (name) => {
   // "Match the app theme" is derived, not stored: re-derive and repaint.
   applyGbPalette();
 };
+
+for (const chip of themeChips) {
+  const shades = GB_THEME_PALETTES[chip.dataset.themeName] || [];
+  chip.querySelectorAll(".theme-mini-screen span").forEach((el, i) =>
+    /** @type {HTMLElement} */ (el).style.setProperty("background", shades[i]));
+}
 
 themeChips.forEach((chip) =>
   chip.addEventListener("click", () => {
@@ -13592,21 +13434,11 @@ const resetAllSettings = async () => {
   updateBiosStatusText().catch(() => {});
 };
 
-const resetSettingsSlot = document.getElementById("reset-settings-slot");
-if (resetSettingsSlot) {
-  const resetBtn = makeConfirmButton({
-    label: "Reset all settings",
-    confirmLabel: "Reset all settings?",
-    className: "button button-sm reset-settings-btn",
-    onConfirm: async () => {
-      await resetAllSettings();
-      // Persistent button: re-enable and disarm it for reuse.
-      resetBtn.disabled = false;
-      resetBtn.disarm();
-    },
-  });
-  resetSettingsSlot.appendChild(resetBtn);
-}
+document.getElementById("reset-settings").addEventListener("click", async () => {
+  if (!confirm("Reset all settings?\n\nEvery setting goes back to its default. Your games and saves are kept.")) return;
+  await resetAllSettings();
+  showToast("Settings reset");
+});
 
 kbPresetChips.forEach((chip) =>
   chip.addEventListener("click", () => {
@@ -14225,12 +14057,6 @@ const applyDsBeta = () => {
   if (!dsBetaOn && has(ROM_EXTS, ".nds")) ROM_EXTS.splice(ROM_EXTS.indexOf(".nds"), 1);
   if (dsBetaOn) SAVE_IMPORT_EXTS.add(".dsv");
   else SAVE_IMPORT_EXTS.delete(".dsv");
-  if (dsBetaOn && !has(SETTINGS_SECTIONS, "ds")) {
-    SETTINGS_SECTIONS.splice(SETTINGS_SECTIONS.indexOf("gba") + 1, 0, "ds");
-  }
-  if (!dsBetaOn && has(SETTINGS_SECTIONS, "ds")) {
-    SETTINGS_SECTIONS.splice(SETTINGS_SECTIONS.indexOf("ds"), 1);
-  }
   document.body.classList.toggle("ds-beta", dsBetaOn);
   if (dsBetaToggle) dsBetaToggle.checked = dsBetaOn;
 };
@@ -17214,6 +17040,13 @@ const padAdjust = (/** @type {HTMLElement} */ el, dir) => {
     const i = sel.selectedIndex + step;
     if (i < 0 || i >= sel.options.length) return true;
     sel.selectedIndex = i;
+  } else if (el.closest?.(".s-segs")) {
+    const all = /** @type {HTMLInputElement[]} */ (
+      [...el.closest(".s-segs").querySelectorAll("input")].filter((r) => !r.disabled));
+    const next = all[all.indexOf(/** @type {HTMLInputElement} */ (el)) + step];
+    // click() checks it and runs the picker's own handler.
+    if (next) { next.focus({ preventScroll: true }); next.click(); }
+    return true;
   } else {
     return false;
   }
@@ -17246,32 +17079,59 @@ const padBack = () => {
   t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
 };
 
-// Gamepad inside Settings: shoulders cycle sections, d-pad walks controls,
-// A activates, B goes back.
+// Gamepad inside Settings: the d-pad walks the rows on screen, A acts, B
+// goes back a level, the shoulders step through the root list's panes.
+// A segmented row is one stop (left/right change it); a check list's rows
+// are each one.
+const settingsPadItems = () => modalControls(settingsModal).filter((el) =>
+  el.type !== "radio" || !el.closest(".s-segs") || el.checked ||
+  !el.closest(".s-segs").querySelector("input:checked"));
+// Controls that share a row: up/down pass over the row, left/right walk it.
+const settingsPadRow = (el) => el.closest(".s-gallery, .s-wells, .s-file, .s-actions") || el;
+
 const settingsGamepadNav = (dir) => {
-  if (padHit(PB.LB)) selectSettingsTab(settingsStep(settingsSection, -1));
-  if (padHit(PB.RB)) selectSettingsTab(settingsStep(settingsSection, 1));
+  if (padHit(PB.LB)) settingsGo(settingsStep(settingsPane || settingsRemembered(), -1));
+  if (padHit(PB.RB)) settingsGo(settingsStep(settingsPane || settingsRemembered(), 1));
+  const cur = /** @type {HTMLElement} */ (document.activeElement);
   if (padHit(PB.B)) {
-    if (settingsOnDetail) showSettingsList();
+    const up = settingsPane ? SettingsMap.parent(settingsPane) : null;
+    if (settingsPane && (up || settingsIsPhone())) { padNavOn(); settingsGo(up); return; }
+    // Beside the sidebar: back to the pane's row there, then out.
+    const row = settingsRowTo(settingsPane);
+    if (row && cur && !settingsRail.contains(cur)) padFocus(row);
     else closeSettingsModal();
     return;
   }
-  if (padHit(PB.A)) {
-    const el = /** @type {HTMLElement} */ (document.activeElement);
-    if (el && settingsModal.contains(el) && el.click) { padNavOn(); el.click(); }
+  if (padHit(PB.A) && cur && settingsModal.contains(cur) && cur.click) {
+    padNavOn();
+    cur.click();
+    // Opening a pane puts the ring on its first row.
+    if (cur.matches?.("a.s-nav[data-pane]") && settingsPane === cur.dataset.pane) {
+      const pane = settingsPaneEl();
+      const first = settingsPadItems().find((el) => pane.contains(el) && !el.matches(".s-up"));
+      if (first) padFocus(first);
+    }
+    return;
   }
-  const cur = /** @type {HTMLElement} */ (document.activeElement);
-  if ((dir === PB.LEFT || dir === PB.RIGHT) && cur && settingsModal.contains(cur)) {
-    if (padAdjust(cur, dir)) padNavOn();
+  if (dir < 0) return;
+  const items = settingsPadItems();
+  if (!items.length) return;
+  const i = items.indexOf(cur);
+  if (i < 0) { padFocus(items[0]); return; }
+  if (dir === PB.LEFT || dir === PB.RIGHT) {
+    if (padAdjust(cur, dir)) { padNavOn(); return; }
+    const next = items[i + (dir === PB.RIGHT ? 1 : -1)];
+    if (next && settingsPadRow(next) === settingsPadRow(cur)) padFocus(next);
+    return;
   }
-  if (dir === PB.UP || dir === PB.DOWN) {
-    const items = modalFocusables(settingsModal);
-    if (!items.length) return;
-    const d = dir === PB.DOWN ? 1 : -1;
-    let i = items.indexOf(cur);
-    if (i < 0) i = d > 0 ? -1 : 0;
-    padFocus(items[(i + d + items.length) % items.length]);
-  }
+  if (dir !== PB.UP && dir !== PB.DOWN) return;
+  const d = dir === PB.DOWN ? 1 : -1;
+  const row = settingsPadRow(cur);
+  let j = i;
+  do { j = (j + d + items.length) % items.length; } while (j !== i && settingsPadRow(items[j]) === row);
+  // Into a row of several: its chosen control, else its first.
+  const into = items.filter((el) => settingsPadRow(el) === settingsPadRow(items[j]));
+  padFocus(into.find((el) => el.classList.contains("selected")) || into[0]);
 };
 
 // The open modal on top: the trap's owner, else the last one open.
@@ -19482,17 +19342,21 @@ const ndsSwapBtn = document.getElementById("nds-swap-btn");
 const ndsPanel = document.getElementById("nds-panel");
 const ndsLidOpenBtn = document.getElementById("nds-lid-open");
 
-// Settings shows the five arrangements as a select; the Screens panel as chips.
-const ndsLayoutSelect = /** @type {HTMLSelectElement | null} */ (
-  document.getElementById("nds-layout-select"));
+// Settings shows the longer lists as menus; the Screens panel as chips.
+const ndsSelects = (name) => Array.from(/** @type {NodeListOf<HTMLSelectElement>} */ (
+  document.querySelectorAll(`select[data-nds-select="${name}"]`)));
+const syncNdsSelects = (name, value) => { for (const sel of ndsSelects(name)) sel.value = String(value); };
 
 const ndsSyncDisplayUI = () => {
   syncChipGroup(ndsChips("layout"), ndsLayoutPref);
-  if (ndsLayoutSelect) ndsLayoutSelect.value = ndsLayoutPref;
+  syncNdsSelects("layout", ndsLayoutPref);
   syncChipGroup(ndsChips("gap"), ndsDisplay.gap);
+  syncNdsSelects("gap", ndsDisplay.gap);
   syncChipGroup(ndsChips("rot"), String(ndsDisplay.rot));
+  syncNdsSelects("rot", ndsDisplay.rot);
   syncChipGroup(ndsChips("hd"), String(ndsDisplay.hd));
   syncChipGroup(ndsChips("gpu"), ndsDisplay.gpu);
+  syncNdsSelects("gpu", ndsDisplay.gpu);
   ndsGpuStatusSync();
   for (const t of ndsToggles("swap")) t.checked = ndsDisplay.swap;
   for (const t of ndsToggles("barHide")) t.checked = ndsDisplay.barHide;
@@ -19540,7 +19404,10 @@ const ndsSwapScreens = () => setNdsDisplay({ swap: !ndsDisplay.swap });
 for (const chip of ndsChips("layout")) {
   chip.addEventListener("click", () => setNdsLayout(chip.dataset.value));
 }
-ndsLayoutSelect?.addEventListener("change", () => setNdsLayout(ndsLayoutSelect.value));
+for (const sel of ndsSelects("layout")) sel.addEventListener("change", () => setNdsLayout(sel.value));
+for (const sel of ndsSelects("gap")) sel.addEventListener("change", () => setNdsDisplay({ gap: sel.value }));
+for (const sel of ndsSelects("rot")) sel.addEventListener("change", () => setNdsDisplay({ rot: Number(sel.value) }));
+for (const sel of ndsSelects("gpu")) sel.addEventListener("change", () => setNdsDisplay({ gpu: sel.value }));
 for (const chip of ndsChips("gap")) {
   chip.addEventListener("click", () => setNdsDisplay({ gap: chip.dataset.value }));
 }
@@ -19836,7 +19703,7 @@ const updateNdsBiosStatus = async () => {
     const el = document.getElementById("nds-" + kind + "-status");
     if (!el) continue;
     const rec = await dbGet(NDS_BIOS_KEYS[kind]).catch(() => null);
-    el.textContent = rec ? rec.name || "Set" : kind === "firmware" ? "Built-in" : "HLE";
+    el.textContent = rec ? rec.name || "Set" : "None";
     setRemovable("nds-" + kind, !!rec);
   }
   updateNdsFwSettings(false); // a dump chosen or removed changes the settings shown
@@ -20062,6 +19929,10 @@ const storageReady = new Promise((resolve, reject) => {
 // If the wasm never arrives nobody awaits storageReady; keep the rejection
 // from surfacing as unhandled on top of the real failure.
 storageReady.catch(() => {});
+// An address that names a Settings pane (#settings/audio) opens it.
+storageReady.then(() => {
+  if (settingsHistOk && SettingsMap.route(location.hash)) settingsRouteNow();
+}, () => {});
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => {
     initStorage().then(storageReadyResolve, storageReadyReject);

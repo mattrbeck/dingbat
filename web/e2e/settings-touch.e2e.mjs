@@ -1,17 +1,17 @@
 // Settings on a touch screen, tapped with a finger: every button in its
-// headers, and a row of its list, does its own job. A touch screen grows
+// header, and each kind of row, does its own job. A touch screen grows
 // small buttons' targets with an absolute ::after (styles.css, pointer:
 // coarse); on a close button left unpositioned in a header row, that ::after
-// once took the whole header as its box - on a phone Back, Previous and Next
-// all closed Settings, and on a tablet so did a tap on a row of the list.
+// once took the whole header as its box - on a phone Back closed Settings,
+// and on a tablet so did a tap on a row of the list.
 // Each tap lands on the middle of the button, as a finger does, and
 // the page decides what was hit - nothing is clicked by name.
 //
 // Phones: an iPhone (WebKit, Safari's engine) and an Android phone
-// (Chromium), where Settings is a sheet - a list, and a section pushed over
-// it with Back and Previous/Next. A tablet: an iPad, upright and on its
-// side, where Settings is the list beside the section, with no Back and no
-// arrows. What a layout does not show is not tapped.
+// (Chromium), where Settings is a page - the list, then one pane under a
+// header with the way back. A tablet: an iPad, upright and on its side,
+// where Settings is the list beside the pane, a sub-pane with its own way
+// back up. What a layout does not show is not tapped.
 //
 //   node --test e2e/settings-touch.e2e.mjs    # from web/, after the wasm build
 
@@ -32,17 +32,17 @@ const browser = async (engine) => {
 };
 after(async () => { for (const b of browsers.values()) await b.close(); web?.close(); });
 
-// Where Settings is: open or not, on the list or in a section, and which.
+// Where Settings is: open or not, and on the list (null) or which pane.
 const where = (page) => page.evaluate(() => ({
   open: document.getElementById("settings-modal").classList.contains("open"),
-  detail: document.getElementById("settings-frame").classList.contains("on-detail"),
-  title: document.getElementById("settings-section-title").textContent.trim(),
+  pane: settingsPane,
+  hash: location.hash,
 }));
 
 const shown = (page, selector) => page.locator(selector).first().isVisible();
 
 // A finger on the middle of what `selector` names, once it has stopped
-// moving (the sheet slides in, and a section slides over the list).
+// moving.
 const tap = async (page, selector) => {
   const el = page.locator(selector).locator("visible=true").first();
   await el.waitFor({ state: "visible", timeout: 5000 });
@@ -65,8 +65,8 @@ const settle = async (page, want, what) => {
     await page.waitForFunction((want) => {
       const now = {
         open: document.getElementById("settings-modal").classList.contains("open"),
-        detail: document.getElementById("settings-frame").classList.contains("on-detail"),
-        title: document.getElementById("settings-section-title").textContent.trim(),
+        pane: settingsPane,
+        hash: location.hash,
       };
       return Object.entries(want).every(([k, v]) => now[k] === v);
     }, want, { timeout: 3000 });
@@ -76,13 +76,13 @@ const settle = async (page, want, what) => {
 };
 
 const DEVICES = [
-  { engine: "webkit", descriptor: "iPhone 13 Mini", sheet: true },
-  { engine: "chromium", descriptor: "Pixel 7", sheet: true },
-  { engine: "webkit", descriptor: "iPad Pro 11", sheet: false },
-  { engine: "webkit", descriptor: "iPad Pro 11 landscape", sheet: false },
+  { engine: "webkit", descriptor: "iPhone 13 Mini", phone: true },
+  { engine: "chromium", descriptor: "Pixel 7", phone: true },
+  { engine: "webkit", descriptor: "iPad Pro 11", phone: false },
+  { engine: "webkit", descriptor: "iPad Pro 11 landscape", phone: false },
 ];
 
-for (const { engine, descriptor, sheet } of DEVICES) {
+for (const { engine, descriptor, phone } of DEVICES) {
   test(`Settings on a touch screen (${descriptor}): each button and row does its own job`,
        { skip, timeout: 120000 }, async () => {
     web ??= await serveWeb();
@@ -103,54 +103,64 @@ for (const { engine, descriptor, sheet } of DEVICES) {
     // The touch styles are the ones under test, in the layout this device gets.
     const media = await page.evaluate(() => ({
       coarse: matchMedia("(pointer: coarse)").matches,
-      sheet: matchMedia("(max-width: 759px)").matches,
+      phone: matchMedia("(max-width: 759px)").matches,
     }));
     assert.ok(media.coarse, "the screen is a coarse pointer");
-    assert.equal(media.sheet, sheet, sheet ? "Settings is a sheet" : "Settings is list and section side by side");
-    // In the sheet, a row opens its section over the list; side by side,
-    // the section is always there.
-    const inSection = sheet ? { detail: true } : {};
+    assert.equal(media.phone, phone, phone ? "Settings is a page" : "Settings is list and pane side by side");
+    const row = (pane) => `#settings-rail a[data-pane="${pane}"]`;
 
-    // Opened from the library's gear, on the list. The list's ×, where
-    // there is one, closes it.
+    // Opened from the library's gear: a phone on the list, a tablet with a
+    // pane beside it. The header's × closes it.
     await tap(page, "#settings-btn");
-    await settle(page, { open: true, detail: false }, "the gear opens Settings on the list");
-    if (await shown(page, "#settings-close-list")) {
-      await tap(page, "#settings-close-list");
-      await settle(page, { open: false }, "the list's × closes Settings");
-      await tap(page, "#settings-btn");
-      await settle(page, { open: true, detail: false }, "the gear opens Settings again");
-    } else {
-      assert.ok(!sheet, "the sheet's list has a ×");
-    }
-
-    // A row opens its section.
-    await tap(page, "#settings-tab-audio");
-    await settle(page, { open: true, ...inSection, title: "Audio" }, "the Audio row opens Audio");
-
-    // Next and Previous step through the sections, Settings staying open.
-    if (await shown(page, "#settings-next")) {
-      await tap(page, "#settings-next");
-      await settle(page, { open: true, ...inSection, title: "Play" }, "Next moves on to Play");
-      await tap(page, "#settings-prev");
-      await settle(page, { open: true, ...inSection, title: "Audio" }, "Previous moves back to Audio");
-    } else {
-      assert.ok(!sheet, "the sheet's section has Previous and Next");
-    }
-
-    // Back goes to the list, Settings staying open.
-    if (await shown(page, "#settings-back")) {
-      await tap(page, "#settings-back");
-      await settle(page, { open: true, detail: false }, "Back returns to the list");
-    } else {
-      assert.ok(!sheet, "the sheet's section has Back");
-    }
-
-    // Another row, then the section's ×, which closes Settings.
-    await tap(page, "#settings-tab-video");
-    await settle(page, { open: true, ...inSection, title: "Video" }, "the Video row opens Video");
+    await settle(page, phone ? { open: true, pane: null, hash: "#settings" } : { open: true },
+                 "the gear opens Settings");
     await tap(page, "#settings-close");
-    await settle(page, { open: false }, "the section's × closes Settings");
+    await settle(page, { open: false, hash: "" }, "the × closes Settings");
+    await tap(page, "#settings-btn");
+    await settle(page, { open: true }, "the gear opens Settings again");
+
+    // A row of the list opens its pane, at its address.
+    await tap(page, row("audio"));
+    await settle(page, { open: true, pane: "audio", hash: "#settings/audio" }, "the Audio row opens Audio");
+
+    // A switch, a row that opens a sub-pane, and the way back up from it.
+    const interp = await page.evaluate(() => fifoInterp);
+    await tap(page, "label.s-row:has(#fifo-interp-toggle)");
+    assert.equal(await page.evaluate(() => fifoInterp), !interp, "the Interpolation row turns it");
+    await tap(page, "label.s-row:has(#fifo-interp-toggle)");
+    assert.equal(await page.evaluate(() => fifoInterp), interp);
+    await tap(page, '#settings-pane-audio a[data-pane="channels"]');
+    await settle(page, { open: true, pane: "channels", hash: "#settings/channels" }, "the Channels row opens Channels");
+    await tap(page, phone ? "#settings-back" : "#settings-pane-channels .s-up");
+    await settle(page, { open: true, pane: "audio", hash: "#settings/audio" }, "the way back returns to Audio");
+
+    // A phone's Back goes to the list, Settings staying open.
+    if (phone) {
+      await tap(page, "#settings-back");
+      await settle(page, { open: true, pane: null, hash: "#settings" }, "Back returns to the list");
+    } else {
+      assert.equal(await shown(page, "#settings-back"), false, "beside the list there is nothing to go back to");
+    }
+
+    // A segmented row and a check list, each option its own target.
+    await tap(page, row("play"));
+    await settle(page, { open: true, pane: "play" }, "the Play row opens Play");
+    await tap(page, '.s-seg-opt:has(input[name="runahead-picker"][value="2"])');
+    assert.equal(await page.evaluate(() => runaheadFrames), 2, "the 2 segment sets run-ahead");
+    await tap(page, '.s-seg-opt:has(input[name="runahead-picker"][value="0"])');
+    assert.equal(await page.evaluate(() => runaheadFrames), 0);
+    await tap(page, '.s-check:has(input[value="save"])');
+    assert.equal(await page.evaluate(() => libraryOpen), "save", "the check row chooses it");
+    await tap(page, '.s-check:has(input[value="resume"])');
+    assert.equal(await page.evaluate(() => libraryOpen), "resume");
+
+    // The browser's Back steps out a level, then out of Settings.
+    if (phone) {
+      await page.goBack();
+      await settle(page, { open: true, pane: null }, "Back leaves the pane for the list");
+    }
+    await page.goBack();
+    await settle(page, { open: false, hash: "" }, "Back leaves Settings");
 
     assert.deepEqual(errors, [], "no page errors");
     await ctx.close();

@@ -21,8 +21,8 @@ const refresh = async (app) => {
 test("with nothing set, every row's Remove is disabled", async () => {
   const app = await loadApp();
   await refresh(app);
-  assert.equal(status(app, "gba-bios-status"), "Not set");
-  assert.equal(status(app, "gbc-bootrom-status"), "Not set");
+  assert.equal(status(app, "gba-bios-status"), "None");
+  assert.equal(status(app, "gbc-bootrom-status"), "None");
   for (const kind of ["gba-bios", "gbc-bootrom", "nds-bios9", "nds-bios7", "nds-firmware"]) {
     assert.equal(remove(app, kind).disabled, true, kind + ": nothing to remove");
   }
@@ -43,7 +43,7 @@ test("choosing a GBA BIOS or GBC boot ROM enables its Remove only; removing disa
   await remove(app, "gba-bios").dispatch("click");
   await settle();
   assert.ok(!(await app.api.dbGet("bios:gba")), "the BIOS is gone");
-  assert.equal(status(app, "gba-bios-status"), "Not set");
+  assert.equal(status(app, "gba-bios-status"), "None");
   assert.equal(remove(app, "gba-bios").disabled, true, "and its Remove with it");
   assert.equal(remove(app, "gbc-bootrom").disabled, false, "the boot ROM's stays");
 
@@ -62,7 +62,7 @@ test("the DS rows: Remove follows each dump", async () => {
 
   await remove(app, "nds-bios7").dispatch("click");
   await settle();
-  assert.equal(status(app, "nds-bios7-status"), "HLE");
+  assert.equal(status(app, "nds-bios7-status"), "None");
   assert.equal(remove(app, "nds-bios7").disabled, true);
 });
 

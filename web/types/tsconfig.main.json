@@ -17,6 +17,7 @@
     "globals.d.ts",
     "nds.d.ts",
     "../glpresent.js",
+    "../settings.js",
     "../nds/ndsutil.js",
     "../nds/ndsaudio.js",
     "../index.js",

@@ -4819,12 +4819,6 @@ body.lib-has-games #home-notes {
   cursor: default;
 }
 
-/* A radio group whose choice can't apply (GBA call modes with no BIOS). Not on
-   the subhead: fading a heading takes its divider with it. */
-.radio-group.row-disabled {
-  opacity: var(--disabled-opacity);
-}
-
 .modal-toggle-row {
   display: flex;
   align-items: center;
@@ -4867,8 +4861,7 @@ body.lib-has-games #home-notes {
 #thumbs-progress[hidden],
 #thumbs-offer[hidden],
 #thumbs-drive-row[hidden],
-#kept-save-row[hidden],
-#play-in-silent-row[hidden] {
+#kept-save-row[hidden] {
   display: none;
 }
 
@@ -5532,47 +5525,52 @@ body.lib-has-games #home-notes {
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
-/* Keyboard rebinding is meaningless on touch devices — show only the toggle */
-@media (pointer: coarse) {
-  #kb-section {
-    display: none;
-  }
+/* --- Settings surface (docs/dev/settings-design.md) ------------------------
+   The frame is index.html's; settings.js draws the rows from its map. One
+   tree, two layouts: from 760px a 940x640 dialog with the root list as its
+   sidebar; below, a page showing the list or one pane under a plain header.
+   Width only: an iPad at 1024 gets the sidebar.
+
+   Rows name roles, never colours. Each role maps onto a theme's own
+   properties, so every theme supplies them by being a theme. */
+:root {
+  --settings-bg: var(--bg);
+  --settings-group: var(--surface-2);
+  --settings-side: var(--surface-1);
+  --settings-separator: var(--border);
+  --settings-pressed: var(--surface-3);
+  --settings-label: var(--text);
+  --settings-secondary: var(--text-dim);
+  --settings-value: var(--text-faint);
+  --settings-chevron: var(--text-faint);
+  --settings-accent: var(--accent);
+  --settings-accent-ink: var(--accent-ink);
+  /* Deeper than the accent: the white knob has to show on it. */
+  --settings-track-on: color-mix(in srgb, var(--accent) 74%, #000);
+  --settings-track-off: var(--surface-hover);
+  --settings-destructive: var(--danger);
+  --settings-seg-track: rgba(118, 118, 128, 0.24);
+  --settings-seg-on: var(--surface-hover);
+  --settings-badge-bg: rgba(255, 176, 77, 0.16);
+  --settings-badge-ink: #ffc37a;
+  --settings-keycap: var(--surface-3);
 }
 
-/* The touch rows style on-screen pads, which only (pointer: coarse) draws.
-   Touch opens the pane where it shows; without it, Response and feedback
-   does. Either way the first label has no rule. */
-@media not all and (pointer: coarse) {
-  #touch-section {
-    display: none;
-  }
-
-  #response-section > .modal-subhead:first-child {
-    border-top: none;
-    padding-top: 0;
-  }
+:root[data-theme="light"] {
+  --settings-group: #fff;
+  --settings-pressed: #eceef3;
+  --settings-track-on: var(--accent);
+  --settings-track-off: #d3d6dd;
+  --settings-seg-track: rgba(118, 118, 128, 0.14);
+  --settings-seg-on: #fff;
+  --settings-badge-bg: #fde7cf;
+  --settings-badge-ink: #8a4300;
+  --settings-keycap: #eceef3;
 }
 
-#touch-section > .modal-subhead:first-child {
-  border-top: none;
-  padding-top: 0;
-}
-
-/* --- Settings surface -----------------------------------------------------
-   One markup tree, two layouts. The frame is a fixed size and exactly one
-   element scrolls (.settings-scroll); nothing derives from the active
-   section. Never animate the frame's width or height.
-
-   >= 760px  a centred 900x640 modal, .settings-rail beside .settings-content.
-   <  760px  an 88dvh bottom sheet: root list + pushed detail screen.
-
-   760 = 200 rail + 460 content column + 48 gutters + 52 slack. Width only:
-   an iPad at 1024 gets the rail; the coarse-pointer block grows its rows. */
 .modal-settings {
-  width: min(900px, 100vw - 64px);
+  width: min(940px, 100vw - 64px);
   max-width: none;
-  /* dvh rather than the spec's vh: identical on any viewport over 736px tall,
-     and correct on a tablet whose toolbar collapses. */
   height: min(640px, 100dvh - 96px);
   min-height: 420px;
   max-height: none;
@@ -5581,1215 +5579,1105 @@ body.lib-has-games #home-notes {
   display: flex;
   flex-direction: column;
   border-radius: 16px;
+  background: var(--settings-bg);
+  color: var(--settings-label);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* The bar: the dialog's title and Close; on a phone, the page header. */
+.settings-bar {
+  flex: 0 0 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 20px;
+  background: var(--settings-side);
+  border-bottom: 1px solid var(--settings-separator);
+}
+
+.settings-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.settings-bar-pane,
+.settings-back {
+  display: none;
+}
+
+.settings-esc {
+  font-size: 12px;
+  color: var(--settings-value);
+}
+
+.settings-close {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--settings-separator);
+  border-radius: 8px;
+  background: none;
+  color: var(--settings-secondary);
+  cursor: pointer;
+}
+
+.settings-close svg,
+.settings-back svg,
+.s-chevron,
+.s-back-glyph,
+.s-tick,
+.s-tile svg,
+.s-account-icon svg {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.settings-close:hover {
+  background: var(--settings-pressed);
+  color: var(--settings-label);
 }
 
 .settings-body {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  position: relative;
 }
 
-/* --- Rail (desktop) / root list (sheet) --- */
+/* --- The root list: a sidebar here, a page of grouped rows on a phone --- */
 .settings-rail {
-  width: 200px;
-  flex: 0 0 auto;
+  width: 232px;
+  flex: none;
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  /* One token step off the content pane (--surface-2, which is lighter in
-     every theme); the frame's overflow:hidden clips the fill to the radius. */
-  background: var(--surface-2);
-  border-right: 1px solid var(--border);
+  box-sizing: border-box;
+  padding: 12px 10px;
+  overflow-y: auto;
+  background: var(--settings-side);
+  border-right: 1px solid var(--settings-separator);
 }
 
-.settings-rail-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  padding: 20px 22px 18px;
+.settings-version {
+  margin-top: auto;
+  padding: 6px 10px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: start;
+  color: var(--settings-value);
+  cursor: pointer;
 }
 
-.settings-rail-head h2 {
-  flex: 1 1 auto;
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
+.settings-version:hover {
+  color: var(--settings-secondary);
 }
 
-/* Desktop closes from the content header; the sheet's root list closes here. */
-#settings-close-list {
+.settings-version:empty {
   display: none;
 }
 
-.settings-rail-body {
-  flex: 1 1 auto;
-  min-height: 0;
+.settings-content {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 10px 20px;
 }
 
-#settings-tabs {
+.settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 28px 24px;
+}
+
+.settings-pane[hidden],
+.s-row[hidden],
+.s-footer[hidden],
+.s-section[hidden],
+.modal-settings form[hidden],
+.modal-settings div[hidden],
+.modal-settings button[hidden] {
+  display: none;
+}
+
+.s-title {
+  margin: 20px 4px 0;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+/* A sub-pane's way back up, beside the sidebar. */
+.s-up {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 12px 0 -18px -4px;
+  padding: 0 8px 0 4px;
+  border-radius: 8px;
+  color: var(--settings-accent);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.s-up:hover {
+  background: var(--settings-pressed);
+}
+
+/* --- Sections and rows --- */
+.s-section {
+  margin-top: 22px;
+}
+
+.s-title + .s-section,
+.s-title + .s-mount > .s-section:first-child {
+  margin-top: 16px;
+}
+
+.s-header {
+  margin: 0 4px 7px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--settings-label);
+}
+
+.s-footer {
+  margin: 7px 4px 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--settings-secondary);
+}
+
+.s-group {
+  border: 1px solid var(--settings-separator);
+  border-radius: 12px;
+  background: var(--settings-group);
+  overflow: hidden;
+}
+
+/* An empty group (a list index.js has yet to draw) shows nothing. */
+.s-group:empty {
+  display: none;
+}
+
+.s-row {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--settings-label);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+/* The hairline above every row but a group's first on screen (the group
+   clips the first one's, whichever rows are hidden). */
+.s-row::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 14px;
+  right: 0;
+  border-top: 1px solid var(--settings-separator);
+  pointer-events: none;
+}
+
+.s-row:has(> .s-tile)::before {
+  left: 50px;
+}
+
+a.s-row,
+button.s-row,
+label.s-row {
+  cursor: pointer;
+}
+
+a.s-row:hover,
+button.s-row:hover:not(:disabled) {
+  background: var(--settings-pressed);
+}
+
+.s-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  padding: 11px 0;
+}
+
+.s-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--settings-badge-bg);
+  color: var(--settings-badge-ink);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.s-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--settings-value);
+}
+
+.s-value:empty {
+  display: none;
+}
+
+.s-trail {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  color: var(--settings-chevron);
+}
+
+.s-tile {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: #fff;
+}
+
+/* A control that cannot act now: its row dims with it. */
+.s-row:has(> input:disabled),
+.s-row:has(> select:disabled),
+.s-row:has(.s-segs input:disabled),
+button.s-row:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+/* Switch: a checkbox, drawn. */
+.s-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: var(--settings-track-off);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.s-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.s-switch:checked {
+  background: var(--settings-track-on);
+}
+
+.s-switch:checked::after {
+  transform: translateX(16px);
+}
+
+.s-switch:disabled {
+  cursor: default;
+}
+
+/* Segmented: a radio group, its label above it. */
+.s-seg {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0 14px 12px;
+}
+
+.s-seg .s-label {
+  padding: 10px 0 9px;
+}
+
+.s-segs {
+  display: flex;
+  gap: 2px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--settings-seg-track);
+}
+
+.s-seg-opt {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.s-seg-opt:has(input:checked) {
+  background: var(--settings-seg-on);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+/* A radio under its row or segment: the whole of it is the target. */
+.s-row input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.s-row input[type="radio"]:disabled {
+  cursor: default;
+}
+
+/* Menu: a select, its value where an iOS menu shows it. */
+.s-select {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  height: 32px;
+  margin: 0 -6px 0 0;
+  padding: 0 24px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: no-repeat right 6px center / 11px 15px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 15' fill='none' stroke='%238c80a8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5.5l3-3 3 3M2.5 9.5l3 3 3-3'/%3E%3C/svg%3E");
+  color: var(--settings-value);
+  font: inherit;
+  font-size: 14px;
+  text-align: right;
+  text-align-last: right;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.s-select:hover {
+  background-color: var(--settings-pressed);
+  color: var(--settings-label);
+}
+
+.s-select option {
+  background: var(--settings-group);
+  color: var(--settings-label);
+}
+
+/* Check list: the tick's slot is always there, so swatches line up. */
+.s-slot {
+  width: 18px;
+}
+
+.s-tick {
+  visibility: hidden;
+  color: var(--settings-accent);
+  stroke-width: 2.4;
+}
+
+.s-check:has(input:checked) .s-tick {
+  visibility: visible;
+}
+
+.s-swatch {
+  flex: none;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--settings-separator);
+  border-radius: 6px;
+}
+
+.s-swatch span {
+  width: 14px;
+  height: 22px;
+}
+
+/* File: its name or None, Choose, and Remove only while there is one. */
+.s-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--settings-separator);
+  border-radius: 8px;
+  background: none;
+  color: var(--settings-accent);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.s-btn:hover:not(:disabled) {
+  background: var(--settings-pressed);
+}
+
+.s-btn:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+.s-file .s-btn:disabled {
+  display: none;
+}
+
+.s-btn-primary {
+  border-color: transparent;
+  background: var(--settings-accent);
+  color: var(--settings-accent-ink);
+  font-weight: 600;
+}
+
+.s-btn-primary:hover:not(:disabled) {
+  background: var(--accent-2);
+}
+
+.s-btn-text {
+  border-color: transparent;
+}
+
+.s-value-lead {
+  flex: 1;
+  max-width: none;
+}
+
+.s-actions {
+  justify-content: flex-end;
+}
+
+.s-spacer {
+  flex: 1;
+}
+
+/* Button: an action in the accent, a destructive one in red. */
+.s-button .s-label {
+  color: var(--settings-accent);
+}
+
+.s-button.s-plain .s-label {
+  color: var(--settings-label);
+}
+
+.s-button.s-danger .s-label {
+  color: var(--settings-destructive);
+}
+
+/* Info: a value, or a key on its cap. */
+.s-key {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--settings-keycap);
+  color: var(--settings-label);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.kb-row.active .s-key {
+  background: var(--settings-accent);
+  color: var(--settings-accent-ink);
+}
+
+/* A text field of its own (Save webhook; the DS's name). */
+.s-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--settings-label);
+  font: inherit;
+  /* 16px: iOS zooms the page into a smaller field. */
+  font-size: 16px;
+  outline: none;
+}
+
+label.s-field .s-input {
+  flex: 0 1 12em;
+  text-align: right;
+}
+
+.s-input::placeholder {
+  color: var(--settings-value);
+}
+
+.s-field:focus-within {
+  box-shadow: inset 0 0 0 2px var(--settings-accent);
+}
+
+/* The Drive account. */
+.s-account {
+  gap: 14px;
+  padding-block: 12px;
+}
+
+.s-account-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #2f7fe0;
+  color: #fff;
+}
+
+.s-account-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.settings-tab {
-  position: relative;
+.s-account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.s-account-sub {
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--settings-secondary);
+}
+
+/* The theme gallery: the app in miniature, once a theme. */
+.s-gallery {
+  flex-wrap: wrap;
+  gap: 12px 4px;
+  padding: 16px 10px 12px;
+}
+
+.theme-chip {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  width: 100%;
-  padding: 11px 12px;
-  font-family: inherit;
-  font-size: 15px;
-  text-align: left;
-  color: var(--text-dim);
+  gap: 7px;
+  width: 72px;
+  padding: 0;
+  border: 0;
   background: none;
-  border: none;
-  border-radius: 8px;
+  color: var(--settings-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 15px;
   cursor: pointer;
 }
 
-/* Neutral fill, no motion, no transform. */
-.settings-tab:hover {
-  color: var(--text);
-  background: rgba(var(--hi-rgb), 0.06);
+.theme-chip.selected {
+  color: var(--settings-label);
 }
 
-.settings-tab.active {
-  color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.12);
-  font-weight: 600;
+.theme-chip-name {
+  white-space: nowrap;
 }
 
-/* The sheet moves focus to Back on every push, so the ring is seen often. */
-.settings-tab:focus-visible,
-.settings-back:focus-visible,
-.settings-stepper button:focus-visible,
-.settings-version:focus-visible,
-.settings-head .modal-close:focus-visible,
-#settings-close-list:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-  border-radius: 8px;
-}
-
-/* Row descriptions and the drill-down chevron belong to the sheet's list. */
-.settings-tab-desc,
-.settings-row-chevron {
-  display: none;
-}
-
-/* --- Content pane (desktop) / detail screen (sheet) --- */
-.settings-content {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
+.theme-mini {
+  position: relative;
+  box-sizing: border-box;
+  width: 56px;
+  height: 100px;
   display: flex;
   flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--mini-bg);
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.4);
 }
 
-.settings-head {
-  flex: 0 0 auto;
+.theme-chip:hover .theme-mini {
+  box-shadow: inset 0 0 0 1px var(--settings-secondary);
+}
+
+.theme-chip.selected .theme-mini {
+  box-shadow: 0 0 0 2px var(--settings-accent);
+}
+
+.theme-mini-bar {
+  width: 60%;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(128, 128, 128, 0.5);
+}
+
+.theme-mini-screen {
+  height: 36px;
   display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.theme-mini-screen span {
+  flex: 1;
+}
+
+/* The play screen's controls: a d-pad, and B low and A high. */
+.theme-mini-pad,
+.theme-mini-ab {
+  position: absolute;
+  bottom: 12px;
+}
+
+.theme-mini-pad {
+  left: 8px;
+  width: 15px;
+  height: 15px;
+  background:
+    linear-gradient(rgba(128, 128, 128, 0.75), rgba(128, 128, 128, 0.75)) center / 5px 15px no-repeat,
+    linear-gradient(rgba(128, 128, 128, 0.75), rgba(128, 128, 128, 0.75)) center / 15px 5px no-repeat;
+}
+
+.theme-mini-ab {
+  right: 7px;
+  width: 17px;
+  height: 13px;
+  background:
+    radial-gradient(circle at 4px 9px, var(--mini-accent) 3.6px, transparent 4.2px),
+    radial-gradient(circle at 13px 4px, var(--mini-accent) 3.6px, transparent 4.2px);
+}
+
+.theme-mini-on {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  display: none;
   align-items: center;
-  gap: 8px;
-  padding: 22px 24px 14px;
-  border-bottom: 1px solid var(--border);
+  justify-content: center;
+  border: 2px solid var(--settings-group);
+  border-radius: 50%;
+  background: var(--settings-accent);
 }
 
-.settings-head-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  font-size: 19px;
-  font-weight: 600;
-  color: var(--text);
+.theme-chip.selected .theme-mini-on {
+  display: flex;
 }
 
-/* Back and the stepper are sheet chrome. */
-.settings-back,
-.settings-stepper {
-  display: none;
+.theme-mini-on .s-tick {
+  visibility: visible;
+  width: 10px;
+  height: 8px;
+  color: var(--settings-accent-ink);
 }
 
-/* In the header's row, not pinned to a corner. Relative, not static, with
-   the corner offsets cleared: a touch screen's close grows its target with
-   an absolute ::after, which an unpositioned button would hand to the
-   nearest positioned ancestor - the whole header, Back and the stepper
-   included, would then close Settings. */
-.settings-head .modal-close {
-  position: relative;
-  inset: auto;
-  flex: 0 0 auto;
+/* Custom shades: four wells and Reset. */
+.s-wells {
+  min-height: 60px;
 }
 
-/* The one scroll container. scrollbar-gutter keeps short sections from
-   shifting sideways when the bar disappears. */
-.settings-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 18px 24px 24px;
+.gb-shade-input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 3px solid var(--settings-group);
+  border-radius: 50%;
+  background: none;
+  box-shadow: 0 0 0 2px var(--settings-separator);
+  overflow: hidden;
+  cursor: pointer;
 }
 
-/* Section swap: a 120ms cross-fade of the pane only. Toggling [hidden]
-   restarts the animation, so no JS class is needed. */
-.settings-pane {
-  animation: settings-pane-in 0.12s ease-out;
+.gb-shade-input::-webkit-color-swatch-wrapper {
+  padding: 0;
 }
 
-@keyframes settings-pane-in {
-  from {
-    opacity: 0;
-  }
+.gb-shade-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
 }
 
-/* --- Settings rows -------------------------------------------------------
-   Explicit grid areas, not auto-placement: some rows wrap label +
-   description in a <div>, some list them flat, and both must land alike.
-   The second track is 1fr so a control taller than the label line (a chip
-   row) grows the space under the description, not the gap above it: the
-   text always stacks tight, and the control centres on the pair. */
-.settings-pane .modal-toggle-row,
-.settings-pane .settings-reset-row,
-/* Out-specifies the .row-flow float treatment: here the column is wide
-   enough for the control to stand beside the description. */
-.settings-pane .modal-toggle-row.row-flow:not(.hidden),
-.settings-pane .settings-reset-row.row-flow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto 1fr;
-  /* .modal-toggle-row's gap: 16px would otherwise land between label and
-     description. */
-  row-gap: 0;
-  column-gap: 28px;
-  align-items: start;
-  margin: 0 0 14px;
+.gb-shade-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 50%;
 }
 
-.settings-pane .modal-toggle-row > .modal-row-label,
-.settings-pane .settings-reset-row > .modal-row-label {
-  grid-area: 1 / 1;
-  display: block;
-  margin: 0 0 4px;
-  min-width: 0;
-  font-size: 17px;
-  font-weight: 400;
-  color: var(--text);
-}
-
-.settings-pane .modal-toggle-row > .modal-toggle-sub,
-.settings-pane .settings-reset-row > .modal-toggle-sub {
-  grid-area: 2 / 1;
-  display: block;
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-/* The wrapped shape: one <div> holding label + description. */
-.settings-pane .modal-toggle-row > div:not(.chip-row) {
-  grid-area: 1 / 1 / span 2 / span 1;
-  min-width: 0;
-}
-
-.settings-pane .modal-toggle-row > div:not(.chip-row) .modal-row-label {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 17px;
-  font-weight: 400;
-  color: var(--text);
-}
-
-.settings-pane .modal-toggle-row > div:not(.chip-row) .modal-toggle-sub {
-  font-size: 14px;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-.settings-pane .modal-toggle-row > .switch,
-.settings-pane .modal-toggle-row > .row-flow-ctl,
-.settings-pane .modal-toggle-row > .chip-row,
-.settings-pane .settings-reset-row > .row-flow-ctl {
-  grid-area: 1 / 2 / span 2 / span 1;
-  justify-self: end;
-  align-self: center;
-  float: none;
-  margin: 0;
-}
-
-/* Save webhook: a URL needs the row's full width, so the field takes a
-   third line under the label and description. 16px keeps iOS from zooming. */
-.settings-pane #save-hook-row > .save-hook-input {
-  grid-area: 3 / 1 / span 1 / span 2;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  margin: 10px 0 0;
-  padding: 8px 10px;
-  font-family: var(--font-mono);
-  font-size: 16px;
-  color: var(--text);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.settings-pane #save-hook-row > .save-hook-input:focus {
+/* --- Focus: a ring inside the row, for the keyboard and the controller --- */
+.s-row:focus-visible,
+.s-row:has(> input:focus-visible, > select:focus-visible),
+body.pad-nav .s-row:focus,
+body.pad-nav .s-row:has(> input:focus, > select:focus) {
   outline: none;
-  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--settings-accent);
 }
 
-.settings-pane #save-hook-row > .save-hook-status {
-  grid-area: 4 / 1 / span 1 / span 2;
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--text-dim);
+.s-row input:focus-visible,
+.s-row select:focus-visible,
+body.pad-nav .s-row > input:focus,
+body.pad-nav .s-row > select:focus,
+body.pad-nav .s-segs input:focus {
+  outline: none;
 }
 
-.settings-pane #save-hook-row > .save-hook-status:empty {
-  display: none;
+.s-seg-opt:has(input:focus-visible),
+body.pad-nav .s-seg-opt:has(input:focus),
+.s-btn:focus-visible,
+.s-up:focus-visible,
+.settings-close:focus-visible,
+.settings-back:focus-visible,
+.settings-version:focus-visible,
+.gb-shade-input:focus-visible {
+  outline: 2px solid var(--settings-accent);
+  outline-offset: 1px;
 }
 
-/* Phones: stacked like the .row-flow rows around it (label, description,
-   field), not the two-column grid, whose row gap reads as a stray blank. */
-@media (max-width: 419px) {
-  .settings-pane #save-hook-row {
-    display: block;
-  }
+.theme-chip:focus-visible,
+body.pad-nav .theme-chip:focus {
+  outline: none;
+}
 
-  .settings-pane #save-hook-row > .modal-row-label {
-    margin-bottom: 2px;
-  }
+.theme-chip:focus-visible .theme-mini,
+body.pad-nav .theme-chip:focus .theme-mini {
+  outline: 2px solid var(--settings-accent);
+  outline-offset: 3px;
+}
 
-  .settings-pane #save-hook-row > .save-hook-input,
-  .settings-pane #save-hook-row > .save-hook-status {
-    display: block;
-  }
-
-  .settings-pane #save-hook-row > .save-hook-status:empty {
+/* --- Rows that come with their conditions --- */
+/* The touch rows style the on-screen pads, which only a touch screen draws;
+   the keyboard's rows are the reverse. */
+@media not all and (pointer: coarse) {
+  .s-when-touch {
     display: none;
   }
 }
 
-/* Hairline between consecutive rows. Sibling selector, not :has(), so it
-   also works where :has() does not; a hidden row contributes nothing. */
-.settings-pane .modal-toggle-row + .modal-toggle-row {
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.settings-pane .settings-reset-row {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-/* --- General > About: links out of the app, drawn as its small buttons --- */
-.settings-pane .about-row {
-  flex-wrap: wrap;
-  row-gap: 8px;
-  margin: 14px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.about-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.about-links a {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
 @media (pointer: coarse) {
-  .about-links a {
+  .s-when-keys {
+    display: none;
+  }
+}
+
+body.rewind-off .s-when-rewind,
+body.nds-mode:not(.nds-rewind) .s-when-rewind {
+  display: none;
+}
+
+/* Buttons in landscape styles the pads a phone lays over the game held
+   sideways: only where that layout can happen. */
+@media not all and (pointer: coarse), (min-width: 501px) and (min-height: 501px) {
+  #landscape-buttons-row {
+    display: none;
+  }
+}
+
+/* --- The sidebar's rows (the same list a phone shows as grouped rows) --- */
+@media (min-width: 760px) {
+  .settings-rail .s-section {
+    margin-top: 10px;
+  }
+
+  .settings-rail .s-section:first-child {
+    margin-top: 0;
+  }
+
+  .settings-rail .s-group {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    overflow: visible;
+  }
+
+  .settings-rail .s-row {
+    gap: 10px;
+    min-height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--settings-secondary);
+  }
+
+  .settings-rail .s-row::before,
+  .settings-rail .s-value,
+  .settings-rail .s-trail {
+    display: none;
+  }
+
+  .settings-rail .s-label {
+    padding: 7px 0;
+    flex-wrap: nowrap;
+  }
+
+  .settings-rail .s-tile {
+    width: 22px;
+    height: 22px;
+  }
+
+  .settings-rail .s-tile svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .settings-rail .s-row:hover {
+    color: var(--settings-label);
+  }
+
+  /* Selected: the raised neutral with a light accent wash, never the solid
+     accent (the label keeps its contrast). */
+  .settings-rail .s-row[aria-current] {
+    background: color-mix(in srgb, var(--settings-accent) 12%, var(--settings-pressed));
+    color: var(--settings-label);
+    font-weight: 600;
+  }
+
+  /* Room for the short form only. */
+  .settings-rail .s-badge[data-short] {
+    font-size: 0;
+    margin-left: auto;
+  }
+
+  .settings-rail .s-badge[data-short]::after {
+    content: attr(data-short);
+    font-size: 10.5px;
+  }
+}
+
+/* --- Touch: 44px targets --- */
+@media (pointer: coarse) {
+  .settings-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .settings-rail .s-row {
+    min-height: 44px;
+  }
+
+  .s-select {
+    height: 44px;
+  }
+
+  /* Drawn at their own size; the target reaches 44px around them. */
+  .s-seg-opt input[type="radio"] {
+    top: -8px;
+    height: calc(100% + 16px);
+  }
+
+  .s-btn {
+    position: relative;
+    height: 34px;
+  }
+
+  .s-btn::after {
+    content: "";
+    position: absolute;
+    inset: -6px -1px;
+  }
+
+  .gb-shade-input {
+    width: 44px;
+    height: 44px;
+  }
+
+  .settings-version {
     min-height: 44px;
   }
 }
 
-/* --- Version string ------------------------------------------------------
-   Two copies, one per layout (rail foot on desktop, fixed footer below the
-   sheet's scroller); exactly one is ever displayed. */
-.settings-version {
-  font-size: 12px;
-  color: var(--text-faint);
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.settings-version:hover {
-  color: var(--text-dim);
-}
-
-.settings-rail .settings-version {
-  margin: auto 0 0;
-  padding: 20px 12px 0;
-  text-align: left;
-}
-
-/* Sheet chrome; the sheet breakpoint is what displays it. */
-.settings-foot {
-  display: none;
-}
-
-.settings-foot .settings-version {
-  margin: 0;
-  padding: 0;
-}
-
-/* --- Sheet chrome, inert until the sheet layout claims it --- */
-.settings-grab {
-  display: none;
-  flex: 0 0 auto;
-  justify-content: center;
-  padding: 8px 0 2px;
-}
-
-.settings-grab span {
-  width: 40px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border-2);
-}
-
-.settings-back {
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 auto;
-  margin-left: -10px;
-  padding: 0;
-  color: var(--accent);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.settings-back svg,
-.settings-stepper svg {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* The stepper: next section one tap away in a fixed position. Vertical
-   chevrons, so it does not read as Back's axis. */
-.settings-stepper {
-  flex: 0 0 auto;
-  border: 1px solid var(--border-2);
-  border-radius: 9px;
-  overflow: hidden;
-}
-
-.settings-stepper button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 38px;
-  padding: 0;
-  color: var(--text-dim);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.settings-stepper button + button {
-  border-left: 1px solid var(--border-2);
-}
-
-.settings-stepper button:active {
-  background: rgba(var(--hi-rgb), 0.07);
-}
-
-.settings-row-chevron {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  color: var(--text-faint);
-}
-
-/* --- Touch on wide screens: same layout, bigger targets --- */
-@media (pointer: coarse) {
-  .settings-tab {
-    padding-top: 13px;
-    padding-bottom: 13px;
-  }
-
-  .settings-head .modal-close {
-    width: 44px;
-    height: 44px;
-  }
-
-  /* Already 44px: the touch ::after would only reach over its neighbours. */
-  .settings-head .modal-close::after,
-  #settings-close-list::after {
-    content: none;
-  }
-
-  .settings-stepper button {
-    height: 44px;
-  }
-
-  /* A 42x24 switch is the smallest target in the pane. Grow the hit area
-     without moving anything: padding out, margin back. */
-  .settings-pane .switch {
-    padding: 10px 0;
-    margin: -10px 0;
-  }
-}
-
-/* A phone in landscape (812x375) lands here, not on the sheet: the frame
-   fits the height and the rail compacts to keep its rows visible. After
-   the coarse-pointer block on purpose: fitting beats 44px here. */
-@media (min-width: 760px) and (max-height: 479px) {
-  .modal-settings {
-    min-height: 0;
-    height: calc(100dvh - 24px);
-  }
-
-  .settings-rail-head {
-    padding: 12px 22px 8px;
-  }
-
-  .settings-rail-head h2 {
-    font-size: 17px;
-  }
-
-  .settings-rail-body {
-    padding-bottom: 12px;
-  }
-
-  .settings-tab {
-    padding-top: 8px;
-    padding-bottom: 8px;
-  }
-
-  .settings-version {
-    padding-top: 10px;
-  }
-
-  .settings-head {
-    padding: 12px 20px 10px;
-  }
-}
-
-/* --- Bottom sheet (< 760px) ---------------------------------------------- */
+/* --- Phone: a page, the list or one pane under a plain header --- */
 @media (max-width: 759px) {
   #settings-modal {
     padding: 0;
-    align-items: flex-end;
-    /* `inset: 0` alone can land the sheet a URL-bar's height below the
-       visible viewport (the fixed ICB may be the large viewport). An
-       explicit 100dvh height wins over `bottom`, pinning the overlay to
-       [0, 100dvh]. dvh includes the home-indicator area, hence the footer's
-       safe-area padding. */
-    height: 100dvh;
+    backdrop-filter: none;
   }
 
   .modal-settings {
     width: 100%;
-    /* dvh, not vh: Safari's collapsing URL bar would resize the sheet
-       mid-scroll. 88 leaves the strip above as the tap-to-close affordance.
-       The 714px cap (a 13 mini's 88dvh) stops tall phones and small tablets
-       opening 400px of empty sheet; it caps the whole sheet, not just the
-       list, so the frame never resizes on drill-in. A seventh section makes
-       the list scroll; raise this by one row (72px) if unwanted. */
-    height: min(88dvh, 714px);
+    height: 100%;
     min-height: 0;
-    border-radius: 20px 20px 0 0;
-    border-bottom: none;
-    animation: settings-sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
-    /* Only ever used to spring back from an abandoned swipe-to-dismiss; the
-       frame's width and height are never animated. */
-    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-
-  .modal-settings.sheet-dragging {
-    transition: none;
-    /* The drag owns the gesture from here; without this the scroller under the
-       finger keeps claiming it and the sheet fights the rubber-band. */
-    touch-action: none;
-  }
-
-  /* Swipe up on the chrome: a second detent, the whole screen. The height
-     animates only here. */
-  .modal-settings {
-    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1),
-                height 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-
-  .modal-settings.sheet-expanded {
-    height: 100dvh;
+    border: 0;
     border-radius: 0;
+    box-shadow: none;
+    box-sizing: border-box;
+    padding: var(--safe-t) var(--safe-r) 0 var(--safe-l);
+    animation: none;
   }
 
-  .settings-grab {
-    display: flex;
+  .settings-bar {
+    flex-basis: 52px;
+    position: relative;
+    gap: 0;
+    padding: 0 4px 0 8px;
+    background: none;
   }
 
-  .settings-body {
-    overflow: hidden;
-  }
-
-  /* Push and pop happen INSIDE the sheet — the sheet itself never resizes or
-     re-animates. Both screens stay mounted through the 200ms slide; the one
-     off-stage is `inert` (set from index.js) so the focus trap cannot reach
-     it. */
-  .settings-rail,
-  .settings-content {
+  .settings-bar h2 {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    background: var(--surface-1);
-    border-right: none;
-    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-
-  .settings-content {
-    transform: translateX(100%);
-  }
-
-  .modal-settings.on-detail .settings-rail {
-    transform: translateX(-32%);
-  }
-
-  .modal-settings.on-detail .settings-content {
-    transform: translateX(0);
-  }
-
-  .settings-rail-head {
-    padding: 10px 18px 14px;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .settings-rail-head h2 {
-    font-size: 22px;
-  }
-
-  #settings-close-list {
-    display: flex;
-    position: relative; /* in the row; see .settings-head .modal-close */
-    inset: auto;
-    flex: 0 0 auto;
-    width: 44px;
-    height: 44px;
-    margin-right: -10px;
-  }
-
-  .settings-rail-body {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    /* No safe-area inset here any more: .settings-foot sits below this
-       scroller and is what the home indicator lands on. */
-    padding: 10px 12px 12px;
-  }
-
-  /* List rows: one-line description, truncated, so every row is the same height. */
-  .settings-tab {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    column-gap: 12px;
-    padding: 17px 12px;
-    border-radius: 10px;
-  }
-
-  .settings-tab-name {
-    grid-area: 1 / 1;
-    font-size: 17px;
-    color: var(--text);
-  }
-
-  .settings-tab-desc {
-    display: block;
-    grid-area: 2 / 1;
-    margin-top: 3px;
-    font-size: 13px;
-    color: var(--text-faint);
-    white-space: nowrap;
+    left: 50%;
+    max-width: calc(100% - 200px);
+    transform: translateX(-50%);
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 16px;
   }
 
-  .settings-row-chevron {
-    display: block;
-    grid-area: 1 / 2 / span 2 / span 1;
-  }
-
-  .settings-tab:hover {
-    background: none;
-  }
-
-  .settings-tab:active {
-    background: rgba(var(--hi-rgb), 0.06);
-  }
-
-  /* The list marks nothing; `active` still rides on a row for the stepper
-     and roving tabindex. */
-  .settings-tab.active {
-    color: inherit;
-    background: none;
-    font-weight: 400;
-  }
-
-  /* Hairline between rows, inset from both edges. */
-  .settings-tab + .settings-tab::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 12px;
-    right: 12px;
-    height: 1px;
-    background: var(--border);
-  }
-
-  /* The build identity is the sheet's fixed footer, on every screen. */
-  .settings-rail .settings-version {
+  .settings-esc {
     display: none;
   }
 
-  .settings-foot {
-    display: flex;
-    flex: 0 0 auto;
-    justify-content: flex-end;
-    /* The home indicator sits on this padding. */
-    padding: 12px 18px max(22px, calc(12px + var(--safe-b)));
-    border-top: 1px solid var(--border);
-  }
-
-  /* Root list only, deliberately: a detail screen has better uses for the
-     53px. Do not "fix" this back to both screens. */
-  #settings-frame.on-detail .settings-foot {
-    display: none;
-  }
-
-  /* Detail header: back, title, stepper, and a close like the root list's
-     (#settings-close-list), so a section has a way out besides swipe-down
-     and the backdrop - which an expanded or landscape sheet has none of. */
-  .settings-head {
-    padding: 8px 14px 14px;
-  }
-
-  .settings-back {
-    display: flex;
-  }
-
-  /* The close costs the title 42px. Everything around the title is a
-     fixed 204px, and the longest name, "Game Boy Advance", is 9.15 ems
-     wide: so 20px down to 390px, then just small enough to stay one line
-     (18.4px at 375, 16.8px at 360); at 320 the 16px floor wraps it, as 20px
-     did before the close. */
-  .settings-head-title {
-    font-size: clamp(16px, calc((100vw - 204px) / 9.3), 20px);
-    font-weight: 700;
-  }
-
-  .settings-stepper {
-    display: flex;
-  }
-
-  /* 44px, its box 8px in from the edge like the root list's close, 4px off
-     the stepper. */
-  .settings-head .modal-close {
-    display: flex;
+  .settings-close {
     width: 44px;
     height: 44px;
-    margin: 0 -6px 0 -4px;
+    margin-left: auto;
+    border: 0;
   }
 
-  .settings-scroll {
-    /* The footer is list-only, so on a detail screen this IS the bottom-most
-       element and has to clear the home indicator itself. */
-    padding: 18px 18px max(18px, calc(12px + var(--safe-b)));
-    scrollbar-gutter: auto;
-  }
-
-  /* 4.3: same two columns, tighter gap, no dividers. */
-  .settings-pane .modal-toggle-row,
-  .settings-pane .settings-reset-row {
-    column-gap: 14px;
-    margin-bottom: 24px;
-  }
-
-  .settings-pane .modal-toggle-row + .modal-toggle-row {
-    padding-top: 0;
-    border-top: none;
-  }
-
-  .settings-pane .settings-reset-row {
-    margin-top: 24px;
-  }
-}
-
-@keyframes settings-sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-/* A phone in landscape: a partial sheet leaves nothing usable, so it takes
-   the whole viewport and loses the handle. */
-@media (max-width: 759px) and (max-height: 479px) {
-  .modal-settings {
-    height: 100dvh;
-    border-radius: 0;
-  }
-
-  .settings-grab {
+  .modal-settings[data-screen="pane"] .settings-bar-root,
+  .modal-settings[data-screen="pane"] .settings-rail,
+  .modal-settings[data-screen="root"] .settings-content {
     display: none;
   }
-}
 
-/* Below 420px wide controls float back into the last line of the text
-   (.row-flow). */
-@media (max-width: 419px) {
-  .settings-pane .modal-toggle-row.row-flow:not(.hidden),
-  .settings-pane .settings-reset-row.row-flow {
-    display: flow-root;
-  }
-
-  .settings-pane .modal-toggle-row.row-flow > .modal-row-label,
-  .settings-pane .settings-reset-row.row-flow > .modal-row-label {
-    margin-bottom: 2px;
-  }
-
-  .settings-pane .modal-toggle-row.row-flow > .modal-toggle-sub,
-  .settings-pane .settings-reset-row.row-flow > .modal-toggle-sub {
+  .modal-settings[data-screen="pane"] .settings-bar-pane {
     display: inline;
   }
 
-  .settings-pane .modal-toggle-row.row-flow > .row-flow-ctl,
-  .settings-pane .settings-reset-row.row-flow > .row-flow-ctl {
-    float: right;
-    margin: 2px 0 0 14px;
-  }
-
-  /* A chip row is too wide to float beside the text at this width (the
-     description would run down a narrow column), so it takes its own line
-     under the label and description. Selects and buttons still float. */
-  .settings-pane .modal-toggle-row.row-flow:not(.hidden):has(> .chip-row) {
+  .modal-settings[data-screen="pane"] .settings-back {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 8px;
+    border-radius: 8px;
+    color: var(--settings-accent);
+    font-size: 15px;
+    text-decoration: none;
   }
 
-  .settings-pane .modal-toggle-row.row-flow:has(> .chip-row) > .modal-toggle-sub {
-    display: block;
-    order: 1;
+  .settings-rail {
+    width: auto;
+    flex: 1;
+    padding: 0 16px calc(24px + var(--safe-b));
+    border: 0;
+    background: none;
   }
 
-  .settings-pane .modal-toggle-row.row-flow > .chip-row.row-flow-ctl {
-    order: 2;
-    align-self: flex-start;
-    float: none;
-    flex-wrap: wrap;
-    margin: 10px 0 0;
+  .settings-rail .s-section:first-child {
+    margin-top: 16px;
+  }
+
+  .settings-version {
+    margin: 20px auto 0;
+    padding: 6px 12px;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .settings-scroll {
+    padding: 0 16px calc(24px + var(--safe-b));
+  }
+
+  /* The header names the pane and the way back. */
+  .s-title,
+  .s-up {
+    display: none;
+  }
+
+  .s-title + .s-section,
+  .s-title + .s-mount > .s-section:first-child {
+    margin-top: 16px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-pane {
-    animation: none;
-  }
-
-  .settings-rail,
-  .settings-content {
+  .s-switch,
+  .s-switch::after {
     transition: none;
-  }
-
-  .modal-settings {
-    animation: overlay-in 0.15s ease-out;
   }
 }
 
-/* The first section label in a pane needs no separator — the header is one.
-   Only the pane's own first child: a label opening a wrapper further down
-   (#pad-section's Controller) keeps its rule. The wrappers that can open
-   the pane (#touch-section, #response-section) drop theirs above. */
-.settings-pane > .modal-subhead:first-child,
+@media (forced-colors: active) {
+  .s-switch {
+    border: 1px solid ButtonText;
+  }
+
+  .s-switch::after {
+    background: ButtonText;
+  }
+
+  .s-switch:checked {
+    background: Highlight;
+  }
+
+  .s-seg-opt:has(input:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .modal-subhead.no-rule {
   border-top: none;
   padding-top: 0;
 }
 
-/* A .modal-subhead that is also a disclosure (Settings ▸ General ▸ Advanced).
-   Every type property is restated rather than inherited: this is a <button>,
-   so the UA sheet would otherwise hand it the form-control font. */
-.settings-disclosure {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  margin: 0 0 12px;
-  padding: 14px 0 0;
-  background: none;
-  border: none;
-  border-top: 1px solid var(--border);
-  color: var(--text-faint);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-align: left;
-  cursor: pointer;
-}
-
-.settings-disclosure:hover {
-  color: var(--text-dim);
-}
-
-/* Same chevron as the Capture accordion; cannot share .capture-chevron's
-   rules, which inherit from .menu-item svg. */
-.settings-chevron {
-  width: 15px;
-  height: 15px;
-  margin-left: auto;
-  flex: 0 0 auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 0.15s;
-}
-
-.settings-disclosure[aria-expanded="true"] .settings-chevron {
-  transform: rotate(90deg);
-}
-
-/* ---- Settings › Audio › Channels (per-channel mutes, this game only) ---- */
-.channels-note {
-  margin: 0 0 16px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-faint);
-}
-
-.channel-group {
-  margin-bottom: 18px;
-}
-
-.channel-group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.channel-all {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 4px;
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.channel-all:hover {
-  color: var(--accent-2);
-}
-
-.channel-grid {
-  display: grid;
-  gap: 8px;
-}
-
-.channel-grid-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.channel-grid-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-/* On: tinted with the accent and a sounding speaker. Off: dashed outline, a
-   crossed speaker and struck label, so the state never rests on colour. */
-.channel-chip {
-  min-height: 48px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 6px 4px;
-  border-radius: var(--radius);
-  background: rgba(var(--accent-rgb), 0.14);
-  border: 1px solid rgba(var(--accent-rgb), 0.55);
-  color: var(--accent-2);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.channel-chip svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.channel-chip .ch-ico-off,
-.channel-chip[aria-pressed="false"] .ch-ico-on {
-  display: none;
-}
-
-.channel-chip[aria-pressed="false"] .ch-ico-off {
-  display: block;
-}
-
-.channel-chip[aria-pressed="false"] {
-  background: transparent;
-  border: 1px dashed var(--border-2);
-  color: var(--text-faint);
-  text-decoration: line-through;
-}
-
-.channels-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.channels-foot[hidden] {
-  display: none;
-}
-
-.channels-foot .button {
-  min-height: 44px;
-}
-
-.settings-note {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--text-faint);
-}
-
-/* Game Boy shade palette: preview, custom pickers, its own Reset. */
-/* Under a Super Game Boy the control is `disabled` and must look it: the UA
-   does not reliably dim a disabled <select> inside a dark theme. */
 .kb-select:disabled {
   opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
-.gb-palette-row.row-disabled {
-  opacity: var(--disabled-opacity);
-  pointer-events: none;
-}
-
-.gb-palette-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-}
-
-/* `display` on the rule above beats the UA stylesheet's [hidden]{display:none},
-   so the pickers row needs this to actually hide outside Custom mode. */
-.gb-palette-row[hidden] {
-  display: none;
-}
-
-.gb-palette-label {
-  flex: 0 0 auto;
-  min-width: 46px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.gb-palette-preview,
-.gb-palette-pickers {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 auto;
-}
-
-/* One swatch per shade, lightest first — the same order the pickers sit in. */
-.gb-shade-chip {
-  width: 30px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-2);
-  box-shadow: inset 0 1px 0 rgba(var(--hi-rgb), 0.14);
-}
-
-/* Native colour wells vary wildly between engines; strip the chrome so the
-   four read as swatches matching the preview above them. */
-.gb-shade-input {
-  width: 34px;
-  height: 26px;
-  padding: 0;
-  background: none;
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.gb-shade-input::-webkit-color-swatch-wrapper {
-  padding: 2px;
-}
-
-.gb-shade-input::-webkit-color-swatch {
-  border: none;
-  border-radius: 4px;
-}
-
-.gb-palette-reset {
-  flex: 0 0 auto;
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-/* "Reset all settings" row at the bottom of the General tab */
-.settings-reset-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-
-.settings-reset-row .modal-toggle-sub {
-  display: block;
-  margin-top: 2px;
-}
-
-.reset-settings-btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-/* Radio option rows (renderer / BIOS mode) */
-.radio-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 14px;
-}
-
-.radio-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 13.5px;
-}
-
-.radio-row:has(input:enabled):hover {
-  background: var(--surface-2);
-}
-
-.radio-row:has(input:checked) {
-  border-color: rgba(var(--accent-rgb), 0.35);
-  background: rgba(var(--accent-rgb), 0.05);
-}
-
-/* Drawn, not native: a disabled native radio drops accent-color and its
-   checked dot all but vanishes, and with no GBA BIOS the disabled group
-   still has to show the mode in use. */
-.radio-row input {
-  appearance: none;
-  display: grid;
-  place-content: center;
-  width: 16px;
-  height: 16px;
-  margin: 2px 0 0;
-  border: 1.5px solid var(--text-faint);
-  border-radius: 50%;
-  background: none;
-  flex: 0 0 auto;
-}
-
-.radio-row input:checked {
-  border-color: var(--accent);
-}
-
-.radio-row input:checked::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-/* Forced colors drops author backgrounds, which would erase the drawn dot. */
-@media (forced-colors: active) {
-  .radio-row input:checked::before {
-    background: CanvasText;
-  }
-
-  .radio-row input:disabled:checked::before {
-    background: GrayText;
-  }
-}
-
-.radio-row:has(input:disabled) {
-  cursor: default;
-}
-
-.radio-sub {
-  display: block;
-  margin-top: 1px;
-  font-size: 12px;
-  color: var(--text-faint);
-}
-
-/* App theme picker: swatch colours are fixed per chip (they preview a
-   theme), so they are not derived from tokens. */
-#theme-picker {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 6px;
-}
-
-.theme-chip,
 .choice-chip {
   display: flex;
   align-items: center;
@@ -6807,13 +6695,11 @@ body.lib-has-games #home-notes {
   transition: border-color 0.13s, background 0.13s, color 0.13s;
 }
 
-.theme-chip:hover,
 .choice-chip:hover {
   color: var(--text);
   background: var(--surface-2);
 }
 
-.theme-chip.selected,
 .choice-chip.selected {
   color: var(--text);
   border-color: rgba(var(--accent-rgb), 0.55);
@@ -6825,70 +6711,6 @@ body.lib-has-games #home-notes {
   opacity: var(--disabled-opacity);
   cursor: default;
   background: none;
-}
-
-/* Run-ahead's chips are single digits. */
-#runahead-picker .choice-chip {
-  min-width: 44px;
-}
-
-/* --- Settings rows whose control sits IN the text, not beside it ----------
-   Wide controls (select, chip pair, button) float to the bottom right and
-   the description runs around them: a right float placed after all the text
-   cannot sit higher than the last line box, so it lands on the final line.
-   The float must be a sibling of the text (no wrapper <div>), and the row
-   must establish a block formatting context or the float hangs into the
-   next setting. Switch rows stay beside their label. :not(.hidden) because
-   #joystick-mode-row is hidden by that class at the same specificity. */
-.modal-toggle-row.row-flow:not(.hidden),
-.settings-reset-row.row-flow {
-  display: flow-root;
-}
-
-.row-flow > .modal-row-label {
-  display: block;
-  margin-bottom: 2px;
-}
-
-/* One inline run for the float to sit in (a block would clear it). The
-   control precedes this text in the markup: a float only displaces content
-   that follows it. */
-.row-flow > .modal-toggle-sub {
-  display: inline;
-  margin-top: 0;
-}
-
-/* Settings > Nintendo DS, "3D drawn by": what draws it here, a line of its
-   own under the description (the grid's third row; in the phone column it
-   follows the description). */
-.settings-pane .modal-toggle-row > .nds-gpu-status {
-  grid-area: 3 / 1;
-  margin-top: 4px;
-  color: var(--text);
-}
-#nds-gpu-status[hidden] {
-  display: none;
-}
-
-.row-flow > .row-flow-ctl {
-  float: right;
-  /* Nudged down so the control's optical centre lines up with the text line
-     it shares, and given room so a descender never touches it. */
-  margin: 2px 0 0 14px;
-}
-
-/* The floated controls grow to 44pt on touch devices. */
-@media (pointer: coarse) {
-  .row-flow > .row-flow-ctl,
-  .row-flow > .row-flow-ctl > .button {
-    min-height: 44px;
-  }
-
-  /* WebKit draws a default-appearance <select> at a fixed intrinsic height,
-     ignoring padding and min-height; an explicit height is honoured. */
-  .row-flow > select.row-flow-ctl {
-    height: 44px;
-  }
 }
 
 /* Small chip radiogroups (touch input style / joystick behavior) */
@@ -6903,91 +6725,6 @@ body.lib-has-games #home-notes {
   min-width: 74px;
 }
 
-/* display:flex above would otherwise defeat hiding the joystick-mode row */
-.modal-toggle-row.hidden {
-  display: none;
-}
-
-/* Buttons in landscape styles the pads a phone lays over the game held
-   sideways (pointer: coarse, height up to 500px). Tablets keep their own
-   pads beside the picture and desktops have none, so the row would do
-   nothing there. */
-@media not all and (pointer: coarse), (min-width: 501px) and (min-height: 501px) {
-  .settings-pane #landscape-buttons-row {
-    display: none;
-  }
-}
-
-.theme-swatch {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  position: relative;
-  background: var(--swatch-bg);
-  border: 1px solid var(--border-2);
-}
-
-.theme-swatch::after {
-  content: "";
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--swatch-accent);
-}
-
-.theme-chip[data-theme-name="amber"] .theme-swatch {
-  --swatch-bg: #0c0e16;
-  --swatch-accent: #ffb04d;
-}
-.theme-chip[data-theme-name="night"] .theme-swatch {
-  --swatch-bg: #0e0a16;
-  --swatch-accent: #b79cff;
-}
-.theme-chip[data-theme-name="black"] .theme-swatch {
-  --swatch-bg: #000000;
-  --swatch-accent: #b79cff;
-}
-.theme-chip[data-theme-name="light"] .theme-swatch {
-  --swatch-bg: #e2e4ea;
-  --swatch-accent: #9c5400;
-}
-.theme-chip[data-theme-name="indigo"] .theme-swatch {
-  --swatch-bg: #675ba0;
-  --swatch-accent: #7f6ae7;
-}
-.theme-chip[data-theme-name="fuchsia"] .theme-swatch {
-  --swatch-bg: #af748c;
-  --swatch-accent: #e8739a;
-}
-.theme-chip[data-theme-name="glacier"] .theme-swatch {
-  --swatch-bg: #999db6;
-  --swatch-accent: #769be5;
-}
-.theme-chip[data-theme-name="kiwi"] .theme-swatch {
-  --swatch-bg: #6ee126;
-  --swatch-accent: #65db4d;
-}
-.theme-chip[data-theme-name="dmg"] .theme-swatch {
-  --swatch-bg: #c2bcb9;
-  --swatch-accent: #9cc954;
-}
-.theme-chip[data-theme-name="atomic-purple"] .theme-swatch {
-  --swatch-bg: #9769a9;
-  --swatch-accent: #c36ee7;
-}
-.theme-chip[data-theme-name="daiei"] .theme-swatch {
-  --swatch-bg: #c76637;
-  --swatch-accent: #eb7c33;
-}
-.theme-chip[data-theme-name="famicom"] .theme-swatch {
-  --swatch-bg: #b99c68;
-  --swatch-accent: #e0635c;
-}
-
 .modal-row {
   display: flex;
   align-items: center;
@@ -6998,17 +6735,6 @@ body.lib-has-games #home-notes {
 .modal-row-label {
   min-width: 92px;
   font-weight: 500;
-}
-
-.modal-row-status {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-faint);
 }
 
 /* "Reset save file" — a two-step confirm button that arms red before it wipes
@@ -7282,85 +7008,6 @@ body.lib-has-games #home-notes {
   border-radius: var(--radius-sm);
   font-size: 13px;
   cursor: pointer;
-}
-
-#kb-bindings {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 14px;
-  margin-bottom: 4px;
-}
-
-.kb-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.kb-row span {
-  min-width: 46px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.kb-btn {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 7px 8px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
-}
-
-.kb-btn:hover {
-  background: var(--surface-3);
-}
-
-.kb-btn.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.08);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-
-/* Shortcuts reference lists: the keyboard's (desktop-only: lives inside
-   #kb-section) and the controller's (everywhere: a tablet takes a pad). */
-#kb-shortcuts,
-#pad-shortcuts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 14px;
-  margin-bottom: 14px;
-}
-@media (max-width: 759px) {
-  #pad-shortcuts {
-    grid-template-columns: 1fr;
-  }
-}
-
-.kb-shortcut {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.kb-shortcut kbd {
-  padding: 2px 7px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
 }
 
 /*
@@ -8106,7 +7753,6 @@ body.rollback-mode #save-sep {
      #report-slider      Report-a-Bug's timeline (its hint stays) */
 body.rewind-off #rewind,
 body.rewind-off #open-rewind-scrub,
-body.rewind-off #kb-shortcut-rewind,
 body.rewind-off #report-slider {
   display: none !important;
 }
@@ -8905,64 +8551,6 @@ body.net-mode #saves-modal .modal-subhead.no-rule,
 /* Resetting the live game's save mid-session would desync the pair. */
 body.net-mode #saves-modal .modal-toggle-row:has(#reset-save-slot) {
   display: none !important;
-}
-
-/*
- * ==========================================================
- * Google Drive backup (Manage ROMs and Saves modal)
- * ==========================================================
- */
-
-.gdrive-actions {
-  display: flex;
-  gap: 8px;
-}
-
-/* The signed-in row: Sync and Sign out on one line, Sign out everywhere
-   under them at their combined width. */
-.gdrive-actions.gdrive-actions-stack {
-  display: grid;
-  grid-template-columns: auto auto;
-}
-.gdrive-actions-stack > .gdrive-action-wide {
-  grid-column: 1 / -1;
-}
-
-/* A settings row is a grid (see "Settings rows"), which would size this one
-   by the column rather than by what is in it. Flex instead, so the buttons
-   move below the address exactly when the two would not fit on a line
-   together, and not a pixel of viewport sooner. The `div` is load-bearing:
-   the generic child rule carries a type selector, so a class-only selector
-   loses to it. */
-.settings-pane .modal-toggle-row.gdrive-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 16px;
-  row-gap: 10px;
-}
-
-/* min-width back to auto (the generic rule zeroes it): a flex item's
-   automatic minimum is its content's own width, which for an address with
-   nothing to break at is the whole address. That is what makes the line
-   break rather than the address shrink. Growing takes the leftover space,
-   which pins the buttons right while they share the line and hands the
-   address the full width once they do not. */
-.settings-pane .modal-toggle-row.gdrive-row > div.gdrive-row-text {
-  flex: 1 1 auto;
-  min-width: auto;
-}
-
-.settings-pane .modal-toggle-row.gdrive-row > div.gdrive-actions {
-  flex: 0 0 auto;
-}
-
-/* break-word, not anywhere: `anywhere` would let the address count as one
-   character wide when the row is measured, so it would shrink into a
-   column instead of taking its own line. This still breaks an address too
-   long even for a full row, which must not push the box wider. */
-.gdrive-row-label {
-  overflow-wrap: break-word;
 }
 
 /* ───────────────────────── Google Drive sync ───────────────────────── */
@@ -10072,7 +9660,6 @@ body.nds-mode .report-preview {
    states until the core has them (body.nds-rewind, .nds-cheats,
    .nds-states). */
 body.nds-mode:not(.nds-rewind) #rewind,
-body.nds-mode:not(.nds-rewind) #kb-shortcut-rewind,
 body.nds-mode:not(.nds-rewind) #open-rewind-scrub,
 body.nds-mode:not(.nds-rewind) #report-slider,
 body.nds-mode #clip-last,
@@ -10249,38 +9836,6 @@ body:not(.running) #nds-lid-open {
 }
 body.nds-mode.nds-lid-closed #canvas {
   filter: brightness(0.35);
-}
-
-/* Settings > Nintendo DS, Console settings: the firmware's user settings. */
-.nds-user-val {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-dim);
-}
-.nds-user-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 220px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 16px; /* iOS does not zoom */
-  color: var(--text);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-.nds-user-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-.nds-user-buttons {
-  justify-content: flex-end;
-}
-#nds-user [hidden] {
-  display: none;
 }
 
 /* Switched off by the game (body.nds-off): the screens are black already;

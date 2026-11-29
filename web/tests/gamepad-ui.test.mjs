@@ -119,12 +119,13 @@ test("on the home screen the pad does not play the hidden game", async () => {
   assert.equal(speed(app), "normal");
 });
 
-test("in Settings, RB steps the section and B closes it; nothing reaches the core", async () => {
+test("in Settings, RB steps the pane and B closes it; nothing reaches the core", async () => {
   const app = await inGame();
   app.runIn("openSettingsModal()");
-  const first = app.runIn("settingsSection");
+  const first = app.runIn("settingsPane");
+  assert.equal(first, "appearance", "the dialog opens on a pane");
   await press(app, 5); // RB
-  assert.notEqual(app.runIn("settingsSection"), first, "RB moved to the next section");
+  assert.equal(app.runIn("settingsPane"), "controls", "RB moved to the next pane");
   await release(app, 5);
   await press(app, B);
   assert.equal(app.runIn(`settingsModal.classList.contains("open")`), false, "B closed Settings");

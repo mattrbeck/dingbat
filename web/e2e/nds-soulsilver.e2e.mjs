@@ -222,10 +222,10 @@ test("SoulSilver: with firmware.bin set in Settings, CONTINUE works too",
   const settings = page.locator("#settings-btn").locator("visible=true");
   if (await settings.count()) await settings.first().click();
   else { await page.locator("#menu-btn").click(); await page.locator("#open-settings").click(); }
-  await page.locator("#settings-tab-ds").click();
+  await page.locator('#settings-rail a[data-pane="ds"]').click();
   await choose(page, "#pick-nds-firmware", FIRMWARE);
-  await page.waitForFunction(() => document.getElementById("nds-firmware-status").textContent !== "Built-in");
-  await page.locator("#settings-close, #settings-close-list").locator("visible=true").first().click();
+  await page.waitForFunction(() => document.getElementById("nds-firmware-status").textContent !== "None");
+  await page.locator("#settings-close").click();
   await choose(page, "#home-load, #lib-add, #home-solo-add", ROM);
   await running(page);
   assert.ok((await page.evaluate(async () => (await ndsBiosFiles()).firmware?.length)) > 0);

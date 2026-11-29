@@ -95,19 +95,18 @@ test("a value this build does not understand falls back to off", async () => {
   eq(calls(app), [0]);
 });
 
-test("the control is a switch, and the panel names are gone from the markup", async () => {
-  // Read the real markup (the fake DOM has no HTML parser). No panel model
-  // name belongs in this row.
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(html, /<input type="checkbox" id="lcd-response-toggle"/,
-               "the row has to carry the checkbox index.js looks up");
-  assert.ok(!html.includes("lcd-response-select"),
+test("the control is a switch, and no panel name is in its row", async () => {
+  // The row is the Settings map's (settings.js), not markup.
+  const app = await loadApp();
+  const rows = app.runIn(`JSON.stringify(SettingsMap.pane("appearance").sections.flatMap((s) => s.rows))`);
+  const row = JSON.parse(rows).find((r) => r.id === "lcd-response-toggle");
+  assert.equal(row?.kind, "toggle", "the row has to carry the switch index.js looks up");
+  assert.equal(row.label, "Reproduce motion blur");
+  const src = readFileSync(new URL("../settings.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("lcd-response-select"),
             "the six-way picker must be gone, not merely unused");
-  const row = html.slice(html.lastIndexOf('<div class="modal-toggle-row',
-                                          html.indexOf("lcd-response-toggle")));
-  const block = row.slice(0, row.indexOf("</div>"));
-  for (const name of ["AGB-001", "AGS-101", "DMG", "Game Boy Color"]) {
-    assert.ok(!block.includes(name), `"${name}" is not the user's problem`);
+  for (const name of ["AGB-001", "AGS-101"]) {
+    assert.ok(!src.includes(name), `"${name}" is not the user's problem`);
   }
 });
 

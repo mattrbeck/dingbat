@@ -200,7 +200,9 @@ test("the markup carries every cell the code looks up, and the L/R row is gated"
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   for (const id of CELL)
     assert.ok(html.includes(`id="${id}"`), `#${id} is missing from index.html`);
-  assert.match(html, /<input type="checkbox" id="input-display-toggle"/);
+  // The switch is a row of the Settings map (settings.js).
+  const map = readFileSync(new URL("../settings.js", import.meta.url), "utf8");
+  assert.match(map, /toggle\("Show inputs on screen", "input-display-toggle"\)/);
 
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(css, /body\.gb-mode #io-shoulders/,

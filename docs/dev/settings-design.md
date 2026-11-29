@@ -3,7 +3,9 @@
 The design for the native-style Settings rework and the Supporter unlock. The boards live on the
 design canvas (https://claude.ai/artifact/1MGcSNnpoSG3hDs1jxJpC4, page "Settings system"); this
 file is the part code needs. Status: built on iOS (`SettingsKit.swift` is the schema and its one
-renderer, `SettingsView.swift` the panes, docs/dev/ios-app.md "Supporter"); the web not yet.
+renderer, `SettingsView.swift` the panes, docs/dev/ios-app.md "Supporter") and on the web
+(`web/settings.js` is the map and its one renderer; `index.js` binds each control by its id and
+owns the pane on screen and its URL; styles.css "Settings surface").
 
 ## One schema, two renderers
 
@@ -89,6 +91,20 @@ Same schema, map and words; the renderer takes a platform and swaps the skin, no
 - Real controls: `<button>`, `<select>` for menus, `role="switch"` checkboxes, radio groups for
   segmented; hover states and `:focus-visible` rings; the controller ring stays for gamepads.
 - Tokens: the same roles, mapped onto the web's existing `:root[data-theme]` custom properties.
+
+What the web has that the map does not, and where it sits:
+
+- Controls › Keyboard is the web's from the start: Preset, the game keys (press a row, then its
+  key) and the shortcuts, with Fullscreen and Zoom. It shows where there is a keyboard.
+- General › Advanced: Force Update and Show Diagnostic Log, as button rows after DS support.
+- General › About: Version (a press copies the build), Acknowledgements and Privacy as links,
+  and Source.
+- Nintendo DS: a last section, Console (the firmware's name, birthday, language and color, with
+  Edit); what draws the 3D is a footer under 3D graphics, only when there is something to say.
+- Google Drive signed out is one row, Sign in with Google.
+
+What the web leaves out: the Supporter banner and every lock, App Icon, the light-mode theme
+rows, Haptic feedback and Picture held upright. Play in Silent Mode shows on iOS browsers only.
 
 ## Map
 
