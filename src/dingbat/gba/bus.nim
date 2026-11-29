@@ -235,7 +235,11 @@ proc rom_access_cycles(bus: Bus; address: uint32; is32: bool; fetch: bool): int 
     seq = address == bus.rom_next_addr and
           (bus.prefetch_on or contiguous or (fetch and bus.pf_paused))
   else:
-    seq = address == bus.rom_next_addr and contiguous
+    # GBATEK, WAITCNT notes: "The GBA forcefully uses non-sequential timing
+    # at the beginning of each 128K-block of gamepak ROM", so an LDM's or
+    # STM's transfer there is N (nba-emu hw-test bus/128kb-boundary)
+    seq = address == bus.rom_next_addr and contiguous and
+          (address and 0x1FFFF'u32) != 0
   when defined(fetchprof):
     fetchprof[if fetch: 4 else: 5].inc
   var cost: int

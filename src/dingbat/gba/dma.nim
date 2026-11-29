@@ -18,13 +18,15 @@ const FIFO_IRQ_CREDIT {.intdefine.} = 1
   ## (DMA_IRQ_FROM_BUS_END). AGB SP, payloads/dmairqv.s (IWRAM NOP sled,
   ## DMA1/2, EWRAM or IWRAM source, every phase): one sooner; immediate
   ## DMA0/1/3 match the immediate rule. docs/dev/hwprobe-questions.md.
-const DMA_ROM_BOUNDARY_HOLD {.booldefine.} = true
-  ## A ROM source with fixed or decrement control (the data still comes
-  ## from successive addresses) on the last unit before a 0x20000 boundary
-  ## is read N on every transfer: the burst picks N or S from its own
-  ## address, which stays at the boundary (alyosha DMA/readme.txt; pinned
-  ## by alyosha DMA_ROM_Fixed). Applied to every non-moving ROM source,
-  ## DMA_pause_timing_ROM_to_IWRAM fails.
+const DMA_ROM_BOUNDARY {.booldefine.} = true
+  ## The read after one of the last unit of a 128 KiB gamepak block is N.
+  ## What counts is the burst's own source address, moving as its control
+  ## bits say: an incrementing source pays at each block start (GBATEK,
+  ## WAITCNT notes), a fixed one sitting on the last unit pays on every
+  ## transfer, a decrementing one once, after it passes that unit (alyosha
+  ## DMA/readme.txt: "the NEXT access will use non-sequential timing, even
+  ## if in decrement or fixed mode"). Pinned by alyosha DMA_ROM_Fixed and
+  ## nba-emu hw-test bus/128kb-boundary.
 const DMA_START_DELAY {.intdefine.} = (if IMM_IDLE_GRANT: 2 else: 3)
 const IMM_NEEDS_EDGE {.booldefine.} = true
   ## An immediate transfer starts only on the enable bit's 0 -> 1 edge
@@ -378,12 +380,17 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
     else:
       echo "Prohibited special dma"
 
-  # Gamepak ROM sources always increment regardless of the source control
-  # bits (GBATEK, "DMA Transfers"); SRAM is not affected.
+  # A gamepak ROM source gives successive data whatever the source control
+  # bits say: after a burst's first read its accesses are sequential, and
+  # on those the cartridge counts up from the address it latched (GBATEK,
+  # "GBA Cartridge ROM"). SRAM is not affected. The burst's own address
+  # (`ctl_src` below) still moves as programmed, and picks the memory and
+  # the timing of each read.
   let src_page = bits_range(dma.src[channel], 24, 27)
   let src_in_rom = src_page >= 0x8 and src_page <= 0xD
   let delta_source = if src_in_rom: word_size
                      else: dma_addr_delta(source_control, word_size)
+  let delta_ctl = dma_addr_delta(source_control, word_size)
   let delta_dest   = dma_addr_delta(dest_ctrl,  word_size)
 
   when defined(itrace):
@@ -496,10 +503,8 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
   when DMA_READS_CPU_BUS:
     let touches_iwram = bits_range(dma.src[channel], 24, 27) == 3 or
                         bits_range(dma.dst[channel], 24, 27) == 3
-  let rom_src_held = DMA_ROM_BOUNDARY_HOLD and src_in_rom and
-                     (source_control == 1 or source_control == 2) and
-                     (dma.src[channel] and 0x1FFFF'u32) >= uint32(0x20000 - word_size)
-  var first = true
+  var ctl_src = dma.src[channel]
+  var src_break = false   # the read before was of a block's last unit
   var first_xfer = 0
   when FIFO_HANDBACK_CHAIN:
     if chain_read:
@@ -532,14 +537,21 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
   template transfers(stamp: static bool) =
     for xfer in first_xfer ..< len:
       when not DMA_PREEMPT_AFTER_READ: preempt_point()
-      if rom_src_held and not first:
+      # A source that started in the gamepak and has moved out of it reads
+      # the memory its own address names
+      let ctl_region = bits_range(ctl_src, 24, 27)
+      let ctl_in_rom = ctl_region >= 0x8 and ctl_region <= 0xD and ctl_src < 0x10000000'u32
+      let src_addr = if src_in_rom and not ctl_in_rom: ctl_src else: dma.src[channel]
+      if src_break:
         let bus = dma.gba.bus
-        if bus.rom_next_addr == dma.src[channel]: bus.rom_next_addr = 1
-        elif bus.rom_next_addr2 == dma.src[channel]: bus.rom_next_addr2 = 1
-      first = false
+        if bus.rom_next_addr == src_addr: bus.rom_next_addr = 1
+        elif bus.rom_next_addr2 == src_addr: bus.rom_next_addr2 = 1
+      src_break = DMA_ROM_BOUNDARY and ctl_in_rom and
+                  (ctl_src and 0x1FFFF'u32) >= uint32(0x20000 - word_size)
+      ctl_src = uint32(int(ctl_src) + delta_ctl)
       # TODO: deny-list; misses unmapped gaps such as 0x00004000-0x01FFFFFF.
-      let src_region = bits_range(dma.src[channel], 24, 27)
-      let src_accessible = src_region != 0x0 and src_region != 0x1 and dma.src[channel] < 0x10000000'u32
+      let src_region = bits_range(src_addr, 24, 27)
+      let src_accessible = src_region != 0x0 and src_region != 0x1 and src_addr < 0x10000000'u32
       # Only DMA3 can write the gamepak bus; channels 0-2 drop such writes
       # (no bus access, no redirect). See DMA_DST_MASK.
       let dst_writable = channel == 3 or dma.dst[channel] < 0x08000000'u32
@@ -549,10 +561,10 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
       if not src_accessible: dma.gba.bus.add_cycles(1)
       if word_size == 4:
         if src_accessible:
-          dma.latch[channel] = dma.gba.bus.read_word(dma.src[channel])
+          dma.latch[channel] = dma.gba.bus.read_word(src_addr)
           if dma.gba.bus.sd_tw_active and start_timing == 3:
             # a sound FIFO DMA during an HLE SoundDriverMain pass (bus.nim)
-            dma.latch[channel] = dma.gba.bus.sd_tw_word(dma.src[channel], dma.latch[channel])
+            dma.latch[channel] = dma.gba.bus.sd_tw_word(src_addr, dma.latch[channel])
         when DMA_PREEMPT_AFTER_READ: preempt_point()
         # a burst gone on writes on the FIFO's level of its cycle
         when stamp and FIFO_CHAIN_GOES_ON:
@@ -564,7 +576,7 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
             dma.gba.bus.sched.cycles + CycleCount(dma.gba.bus.cycles)
       else:
         if src_accessible:
-          let half = uint32(dma.gba.bus.read_half(dma.src[channel]))
+          let half = uint32(dma.gba.bus.read_half(src_addr))
           dma.latch[channel] = half or (half shl 16)
         when DMA_PREEMPT_AFTER_READ: preempt_point()
         if dst_writable:
