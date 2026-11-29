@@ -580,7 +580,12 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
           dma.latch[channel] = half or (half shl 16)
         when DMA_PREEMPT_AFTER_READ: preempt_point()
         if dst_writable:
-          dma.gba.bus.write_half(dma.dst[channel], uint16(dma.latch[channel]))
+          # The whole latch is driven; the store takes the half the
+          # destination's address bit 1 names. They differ only when a
+          # 32-bit transfer filled the latch and this read could not
+          # (nba-emu hw-test dma/latch).
+          dma.gba.bus.write_half(dma.dst[channel],
+            uint16(dma.latch[channel] shr ((dma.dst[channel] and 2) * 8)))
       # The moved word stays on the data bus for open-bus reads (Bus.dma_open_bus).
       dma.gba.bus.dma_open_bus = dma.latch[channel]
       when DMA_READS_CPU_BUS:

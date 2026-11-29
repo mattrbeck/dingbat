@@ -1,14 +1,14 @@
 # Dingbat Test Results
 
-*Generated: 2026-11-29 10:27:54 · commit 0869ff39 · game-boy-test-roms v7.0*
+*Generated: 2026-11-29 10:32:46 · commit 00bbce8e · game-boy-test-roms v7.0*
 
 Device column: the hardware the row is scored on. `cart` = the cart header picks the device (DMG-ABC for a DMG cart, CPU CGB C for a CGB one); `DMG`/`CGB`/`SGB` = forced; a trailing token is a specific boot table/revision (`--model`); `—` = GBA, which has no device axis here. A row name ending `@<model>` is one ARM of a test whose name declares several machines: a ROM that states the devices it was verified on (AGE's `ei-halt-dmgC-cgbBCE`, mealybug's `_cgb_c`/`_cgb_d` capture pair, mooneye's `-GS` family) gets one row per revision rather than one row on whichever machine happened to be the default, so each revision is actually covered. A suite where every row passes has only its summary row — its per-row section comes back as soon as anything in it fails.
 
 ## Summary
 
 - **Total:** 1596
-- **Pass:** 1583
-- **Fail:** 13
+- **Pass:** 1584
+- **Fail:** 12
 
 A row is one ROM, except in DocBoy (a manifest section), gambatte (a directory), dbsuite (a sub-suite), the mGBA suite (a section) and SingleStepTests (a vector file or opcode block): there a row holds many tests and is green only when all of them pass (SingleStepTests: when every failure is a known divergence). DocBoy's 9 red rows are 197 failing ROMs of 9186 ([results_docboy.md](results_docboy.md)).
 
@@ -38,7 +38,7 @@ A row is one ROM, except in DocBoy (a manifest section), gambatte (a directory),
 | GBA - hwverified (AGS-001) | 12 | 12 | 👌 |
 | GBA - jsmolka gba-tests | 13 | 13 | 👌 |
 | [GBA - mGBA Test Suite](results_mgba_suite.md) | 13 | 13 | 👌 |
-| GBA - NBA hw-test | 7 | 11 | 👀 |
+| GBA - NBA hw-test | 8 | 11 | 👀 |
 | GBA - Other test ROMs | 13 | 13 | 👌 |
 | GBA - PeterLemon BIOS | 25 | 25 | 👌 |
 | [GBA - SingleStepTests ARM7TDMI](results_singlestep.md) | 45 | 45 | 👌 |
@@ -120,14 +120,14 @@ A row is one ROM, except in DocBoy (a manifest section), gambatte (a directory),
 
 Each row is one section of a DocBoy manifest (`docboy/<manifest>/<section>`). See [detailed results](results_docboy.md) for individual test outcomes.
 
-## GBA - NBA hw-test (7/11)
+## GBA - NBA hw-test (8/11)
 
 | Test | Device | Result |
 |------|--------|--------|
 | nba-hw-test/bus/128kb-boundary | — | 👌 |
 | nba-hw-test/dma/burst-into-tears | — | 👀 1/3 checks; failing: 1ST VALUE, 2ND VALUE |
 | nba-hw-test/dma/force-nseq-access | — | 👌 |
-| nba-hw-test/dma/latch | — | 👀 3/4 checks; failing: DMA LATCH 1 |
+| nba-hw-test/dma/latch | — | 👌 |
 | nba-hw-test/dma/start-delay | — | 👌 |
 | nba-hw-test/haltcnt | — | 👀 5/6 checks; failing: HALTCNT CPUSET DMA |
 | nba-hw-test/irq/irq-delay | — | 👀 2/3 checks; failing: IRQ TIME IWRAM |
