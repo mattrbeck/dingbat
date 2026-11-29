@@ -751,6 +751,13 @@ proc rom_read32(bus: Bus; address: uint32): uint32 {.inline.} =
 
 # ---- internal read implementations ----
 
+proc vram_mirror_dead(bus: Bus; a: uint32): bool {.inline.} =
+  ## 06018000-0601BFFF mirrors the OBJ tile bank at 06010000. In the bitmap
+  ## modes that bank belongs to the BG frame buffer, and the mirror above it
+  ## reaches nothing: stores are dropped and loads give 0 (nba-emu hw-test
+  ## ppu/vram-mirror, which its author ran on a GBA and a GBA SP).
+  (a and 0x1C000'u32) == 0x18000'u32 and bus.gba.ppu.bitmap()
+
 proc read_byte_internal*(bus: Bus; address: uint32): uint8 {.inline.} =
   when defined(cpu_testbus): return uint8(gba_testbus_peek(1, address))
   if bits_range(address, 28, 31) > 0:
@@ -778,6 +785,7 @@ proc read_byte_internal*(bus: Bus; address: uint32): uint8 {.inline.} =
   of 0x5: bus.gba.ppu.pram[address and 0x3FF'u32]
   of 0x6:
     var a = 0x1FFFF'u32 and address
+    if bus.vram_mirror_dead(a): return 0
     if a > 0x17FFF'u32: a -= 0x8000'u32
     bus.gba.ppu.vram[a]
   of 0x7: bus.gba.ppu.oam[address and 0x3FF'u32]
@@ -819,6 +827,7 @@ proc read_half_internal*(bus: Bus; address: uint32): uint16 {.inline.} =
   of 0x5: read_u16_ptr(bus.gba.ppu.pram, address and 0x3FF'u32)
   of 0x6:
     var a = 0x1FFFF'u32 and address
+    if bus.vram_mirror_dead(a): return 0
     if a > 0x17FFF'u32: a -= 0x8000'u32
     read_u16_ptr(bus.gba.ppu.vram, a)
   of 0x7: read_u16_ptr(bus.gba.ppu.oam, address and 0x3FF'u32)
@@ -862,6 +871,7 @@ proc read_word_internal*(bus: Bus; address: uint32): uint32 {.inline.} =
   of 0x5: read_u32_ptr(bus.gba.ppu.pram, address and 0x3FF'u32)
   of 0x6:
     var a = 0x1FFFF'u32 and address
+    if bus.vram_mirror_dead(a): return 0
     if a > 0x17FFF'u32: a -= 0x8000'u32
     read_u32_ptr(bus.gba.ppu.vram, a)
   of 0x7: read_u32_ptr(bus.gba.ppu.oam, address and 0x3FF'u32)
@@ -924,6 +934,7 @@ proc write_byte_internal*(bus: Bus; address: uint32; value: uint8) =
   of 0x6:
     let limit: uint32 = if bus.gba.ppu.bitmap(): 0x13FFF'u32 else: 0x0FFFF'u32
     var a = 0x1FFFE'u32 and address
+    if bus.vram_mirror_dead(a): return
     if a > 0x17FFF'u32: a -= 0x8000'u32
     if a <= limit:
       bus.gba.ppu.vid_store16(bus.gba.ppu.vram, a, 0x0101'u16 * uint16(value))
@@ -968,6 +979,7 @@ proc write_half_internal*(bus: Bus; address: uint32; value: uint16) =
     bus.gba.ppu.vid_store16(bus.gba.ppu.pram, address and 0x3FF'u32, value)
   of 0x6:
     var a = 0x1FFFF'u32 and address
+    if bus.vram_mirror_dead(a): return
     if a > 0x17FFF'u32: a -= 0x8000'u32
     bus.gba.ppu.vid_store16(bus.gba.ppu.vram, a, value)
   of 0x7:
@@ -1018,6 +1030,7 @@ proc write_word_internal*(bus: Bus; address: uint32; value: uint32) =
     bus.gba.ppu.vid_store32(bus.gba.ppu.pram, address and 0x3FF'u32, value)
   of 0x6:
     var a = 0x1FFFF'u32 and address
+    if bus.vram_mirror_dead(a): return
     if a > 0x17FFF'u32: a -= 0x8000'u32
     bus.gba.ppu.vid_store32(bus.gba.ppu.vram, a, value)
   of 0x7:
