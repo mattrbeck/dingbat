@@ -220,15 +220,25 @@ proc rom_access_cycles(bus: Bus; address: uint32; is32: bool; fetch: bool): int 
       seq = true
       bus.rom_next_addr2 = bus.rom_next_addr
       bus.rom_next_addr = address  # promoted; advanced below
+      swap(bus.rom_skew, bus.rom_skew2)
     elif contiguous and bus.rom_next_addr != 1:
       # Bus still hot from the previous DMA access (ROM-to-ROM write after
       # read) is sequential, except the DMA's first ROM access:
-      # rom_next_addr == 1 is the cold sentinel seeded at DMA start
+      # rom_next_addr == 1 is the cold sentinel seeded at DMA start.
+      # The cartridge latches an address only on a nonsequential access and
+      # counts up on sequential ones (GBATEK, "GBA Cartridge ROM"), so this
+      # stream's data comes from where the access before left the count,
+      # not from its own address (nba-emu hw-test dma/burst-into-tears).
       seq = true
+      let ahead = bus.rom_skew + (bus.rom_next_addr - address)
+      bus.rom_skew2 = bus.rom_skew
+      bus.rom_skew = ahead
       bus.rom_next_addr2 = bus.rom_next_addr
       bus.rom_next_addr = address
     else:
       seq = false
+      bus.rom_skew2 = bus.rom_skew
+      bus.rom_skew = 0
       bus.rom_next_addr2 = bus.rom_next_addr
       bus.rom_next_addr = address
   elif fetch or not ROM_DATA_NONSEQ:

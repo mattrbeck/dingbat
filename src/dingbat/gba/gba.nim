@@ -494,6 +494,9 @@ type
     # Second burst tracker for DMA: src and dst streams interleave on the ROM
     # bus yet each stays sequential
     rom_next_addr2*: uint32
+    # How far the cartridge's address counter runs ahead of each tracker's
+    # stream (rom_access_cycles); live only inside a burst
+    rom_skew*, rom_skew2*: uint32
     dma_active*:     bool
     # SWP holds the bus from its read to its write: DMA granted in between
     # waits for the write (arm_single_data_swap). Not serialized.

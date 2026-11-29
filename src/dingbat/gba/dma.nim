@@ -475,6 +475,8 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
   else:
     dma.gba.bus.rom_next_addr = 1
     dma.gba.bus.rom_next_addr2 = 1
+  dma.gba.bus.rom_skew = 0
+  dma.gba.bus.rom_skew2 = 0
 
   # Drain events mid-burst only when a higher-priority channel is armed on
   # a hardware trigger; otherwise they dispatch after the burst (mGBA suite
@@ -562,6 +564,9 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
       if word_size == 4:
         if src_accessible:
           dma.latch[channel] = dma.gba.bus.read_word(src_addr)
+          if src_region >= 0x8 and src_region <= 0xD and dma.gba.bus.rom_skew != 0:
+            # the cartridge's count is not at this address (rom_access_cycles)
+            dma.latch[channel] = dma.gba.bus.read_word_internal(src_addr + dma.gba.bus.rom_skew)
           if dma.gba.bus.sd_tw_active and start_timing == 3:
             # a sound FIFO DMA during an HLE SoundDriverMain pass (bus.nim)
             dma.latch[channel] = dma.gba.bus.sd_tw_word(src_addr, dma.latch[channel])
@@ -576,7 +581,9 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
             dma.gba.bus.sched.cycles + CycleCount(dma.gba.bus.cycles)
       else:
         if src_accessible:
-          let half = uint32(dma.gba.bus.read_half(src_addr))
+          var half = uint32(dma.gba.bus.read_half(src_addr))
+          if src_region >= 0x8 and src_region <= 0xD and dma.gba.bus.rom_skew != 0:
+            half = uint32(dma.gba.bus.read_half_internal(src_addr + dma.gba.bus.rom_skew))
           dma.latch[channel] = half or (half shl 16)
         when DMA_PREEMPT_AFTER_READ: preempt_point()
         if dst_writable:
