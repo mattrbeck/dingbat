@@ -5550,10 +5550,12 @@ body.lib-has-games #home-notes {
   --settings-track-off: var(--surface-hover);
   --settings-destructive: var(--danger);
   --settings-seg-track: rgba(118, 118, 128, 0.24);
-  --settings-seg-on: var(--surface-hover);
+  /* Lifted off the group toward the text: it has to show on the track. */
+  --settings-seg-on: color-mix(in srgb, var(--text) 26%, var(--surface-2));
   --settings-badge-bg: rgba(255, 176, 77, 0.16);
   --settings-badge-ink: #ffc37a;
   --settings-keycap: var(--surface-3);
+  --settings-menu-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 15' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 5.5l3-3 3 3M2.5 9.5l3 3 3-3'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="light"] {
@@ -5584,6 +5586,12 @@ body.lib-has-games #home-notes {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 15px;
   line-height: 22px;
+}
+
+/* Rows show a press themselves. */
+.modal-settings,
+.modal-settings * {
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* The bar: the dialog's title and Close; on a phone, the page header. */
@@ -5643,15 +5651,17 @@ body.lib-has-games #home-notes {
   stroke-linejoin: round;
 }
 
-.settings-close:hover {
+.settings-close:active,
+.settings-back:active {
   background: var(--settings-pressed);
-  color: var(--settings-label);
 }
 
 .settings-body {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
+  /* A screen sliding in must not widen anything. */
+  overflow: hidden;
 }
 
 /* --- The root list: a sidebar here, a page of grouped rows on a phone --- */
@@ -5663,6 +5673,7 @@ body.lib-has-games #home-notes {
   box-sizing: border-box;
   padding: 12px 10px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--settings-side);
   border-right: 1px solid var(--settings-separator);
 }
@@ -5676,12 +5687,10 @@ body.lib-has-games #home-notes {
   font-size: 12px;
   line-height: 18px;
   text-align: start;
-  color: var(--settings-value);
-  cursor: pointer;
-}
-
-.settings-version:hover {
   color: var(--settings-secondary);
+  cursor: pointer;
+  /* As wide as its words: the empty rail beside it copies nothing. */
+  align-self: flex-start;
 }
 
 .settings-version:empty {
@@ -5698,9 +5707,35 @@ body.lib-has-games #home-notes {
 .settings-scroll {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 28px 24px;
+}
+
+/* A step down a level slides in from the right, a step back up from the
+   left (index.js sets data-move); a move across, or opening, does not
+   move. Being shown is what starts it. */
+.modal-settings[data-move="down"] .settings-pane {
+  animation: settings-down 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.modal-settings[data-move="up"] .settings-pane {
+  animation: settings-up 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes settings-down {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes settings-up {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
 }
 
 .settings-pane[hidden],
@@ -5734,7 +5769,7 @@ body.lib-has-games #home-notes {
   text-decoration: none;
 }
 
-.s-up:hover {
+.s-up:active {
   background: var(--settings-pressed);
 }
 
@@ -5761,6 +5796,10 @@ body.lib-has-games #home-notes {
   font-size: 12.5px;
   line-height: 18px;
   color: var(--settings-secondary);
+}
+
+.s-footer.s-error {
+  color: var(--settings-destructive);
 }
 
 .s-group {
@@ -5809,14 +5848,61 @@ body.lib-has-games #home-notes {
   left: 50px;
 }
 
+/* A group's end rows take its corners, so a ring drawn inside one is whole. */
+.s-group > .s-row:first-child {
+  border-radius: 11px 11px 0 0;
+}
+
+.s-group > .s-row:last-child {
+  border-radius: 0 0 11px 11px;
+}
+
+.s-group > .s-row:only-child {
+  border-radius: 11px;
+}
+
 a.s-row,
 button.s-row,
 label.s-row {
   cursor: pointer;
 }
 
-a.s-row:hover,
-button.s-row:hover:not(:disabled) {
+/* Hover where there is a pointer to hover with: a touch screen would leave
+   the last row tapped lit. */
+@media (hover: hover) {
+  a.s-row:hover,
+  button.s-row:hover:not(:disabled),
+  .s-check:has(input:enabled):hover,
+  .s-toggle:has(input:enabled):hover,
+  label.s-menu:has(select:enabled):hover,
+  .settings-close:hover,
+  .s-up:hover,
+  .s-btn:hover:not(:disabled) {
+    background: var(--settings-pressed);
+  }
+
+  .settings-close:hover,
+  .settings-version:hover,
+  .s-seg-opt:hover {
+    color: var(--settings-label);
+  }
+
+  .s-btn-primary:hover:not(:disabled) {
+    background: var(--accent-2);
+  }
+
+  .theme-chip:hover .theme-mini {
+    box-shadow: inset 0 0 0 1px var(--settings-secondary);
+  }
+
+  .theme-chip.selected:hover .theme-mini {
+    box-shadow: 0 0 0 2px var(--settings-accent);
+  }
+}
+
+a.s-row:active,
+button.s-row:active:not(:disabled),
+.s-check:has(input:enabled):active {
   background: var(--settings-pressed);
 }
 
@@ -5879,8 +5965,15 @@ button.s-row:hover:not(:disabled) {
 .s-row:has(> select:disabled),
 .s-row:has(.s-segs input:disabled),
 button.s-row:disabled {
-  opacity: var(--disabled-opacity);
   cursor: default;
+}
+
+/* Its contents dim; the hairline above it stays as the others. */
+.s-row:has(> input:disabled) > *,
+.s-row:has(> select:disabled) > *,
+.s-row:has(.s-segs input:disabled) > *,
+button.s-row:disabled > * {
+  opacity: var(--disabled-opacity);
 }
 
 /* Switch: a checkbox, drawn. */
@@ -5937,7 +6030,6 @@ button.s-row:disabled {
 
 .s-segs {
   display: flex;
-  gap: 2px;
   height: 32px;
   box-sizing: border-box;
   padding: 2px;
@@ -5953,11 +6045,14 @@ button.s-row:disabled {
   justify-content: center;
   border-radius: 6px;
   font-size: 14px;
+  color: var(--settings-secondary);
   cursor: pointer;
+  transition: background-color 0.15s, box-shadow 0.15s;
 }
 
 .s-seg-opt:has(input:checked) {
   background: var(--settings-seg-on);
+  color: var(--settings-label);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 }
@@ -5973,7 +6068,7 @@ button.s-row:disabled {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: inherit;
+  border-radius: 0;
   background: none;
   opacity: 0;
   cursor: pointer;
@@ -6006,7 +6101,41 @@ button.s-row:disabled {
   cursor: pointer;
 }
 
-.s-select:hover {
+/* In a row of its own the menu is the whole row: a press anywhere opens it. */
+label.s-menu .s-label {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+label.s-menu .s-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: 0 34px 0 45%;
+  border-radius: inherit;
+  background-image: none;
+}
+
+/* The row's own chevron, in the theme's colour (the select's is an image). */
+label.s-menu::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 11px;
+  height: 15px;
+  margin-top: -7.5px;
+  background: var(--settings-chevron);
+  -webkit-mask: var(--settings-menu-glyph) center / contain no-repeat;
+  mask: var(--settings-menu-glyph) center / contain no-repeat;
+  pointer-events: none;
+}
+
+.s-row:not(label) > .s-select:hover {
   background-color: var(--settings-pressed);
   color: var(--settings-label);
 }
@@ -6059,7 +6188,7 @@ button.s-row:disabled {
   cursor: pointer;
 }
 
-.s-btn:hover:not(:disabled) {
+.s-btn:active:not(:disabled) {
   background: var(--settings-pressed);
 }
 
@@ -6079,17 +6208,30 @@ button.s-row:disabled {
   font-weight: 600;
 }
 
-.s-btn-primary:hover:not(:disabled) {
-  background: var(--accent-2);
-}
-
 .s-btn-text {
   border-color: transparent;
 }
 
-.s-value-lead {
+.s-file .s-label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.s-file .s-value {
   flex: 1;
   max-width: none;
+  text-align: right;
+}
+
+.s-file .s-value-lead {
+  text-align: start;
+}
+
+@media (max-width: 340px) {
+  .s-file .s-label {
+    flex: 0 1 auto;
+    white-space: normal;
+  }
 }
 
 .s-actions {
@@ -6201,8 +6343,10 @@ label.s-field .s-input {
 
 /* The theme gallery: the app in miniature, once a theme. */
 .s-gallery {
-  flex-wrap: wrap;
-  gap: 12px 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  justify-items: center;
+  gap: 12px 0;
   padding: 16px 10px 12px;
 }
 
@@ -6211,7 +6355,7 @@ label.s-field .s-input {
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  width: 72px;
+  width: 100%;
   padding: 0;
   border: 0;
   background: none;
@@ -6242,10 +6386,6 @@ label.s-field .s-input {
   border-radius: 12px;
   background: var(--mini-bg);
   box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.4);
-}
-
-.theme-chip:hover .theme-mini {
-  box-shadow: inset 0 0 0 1px var(--settings-secondary);
 }
 
 .theme-chip.selected .theme-mini {
@@ -6364,6 +6504,11 @@ body.pad-nav .s-row:has(> input:focus, > select:focus) {
   box-shadow: inset 0 0 0 2px var(--settings-accent);
 }
 
+.modal-settings[data-pointer] .s-row:focus-visible,
+.modal-settings[data-pointer] .s-row:has(> select:focus-visible) {
+  box-shadow: none;
+}
+
 .s-row input:focus-visible,
 .s-row select:focus-visible,
 body.pad-nav .s-row > input:focus,
@@ -6389,10 +6534,11 @@ body.pad-nav .theme-chip:focus {
   outline: none;
 }
 
+/* Not the chosen theme's accent ring: the two can sit side by side. */
 .theme-chip:focus-visible .theme-mini,
 body.pad-nav .theme-chip:focus .theme-mini {
-  outline: 2px solid var(--settings-accent);
-  outline-offset: 3px;
+  outline: 2px solid var(--settings-label);
+  outline-offset: 4px;
 }
 
 /* --- Rows that come with their conditions --- */
@@ -6470,7 +6616,9 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
     height: 14px;
   }
 
-  .settings-rail .s-row:hover {
+  /* A hovered row is lighter than the chosen one, in every theme. */
+  .settings-rail .s-row:hover:not([aria-current]) {
+    background: color-mix(in srgb, var(--settings-label) 7%, transparent);
     color: var(--settings-label);
   }
 
@@ -6485,12 +6633,15 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   /* Room for the short form only. */
   .settings-rail .s-badge[data-short] {
     font-size: 0;
+    line-height: 0;
     margin-left: auto;
   }
 
   .settings-rail .s-badge[data-short]::after {
     content: attr(data-short);
+    display: block;
     font-size: 10.5px;
+    line-height: 14px;
   }
 }
 
@@ -6555,23 +6706,29 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
     animation: none;
   }
 
+  /* The title is centred while the way back leaves it room, and moves over
+     before it would be cut short. */
   .settings-bar {
     flex-basis: 52px;
-    position: relative;
-    gap: 0;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+    gap: 0 6px;
     padding: 0 4px 0 8px;
     background: none;
   }
 
+  .settings-back {
+    grid-column: 1;
+    justify-self: start;
+  }
+
   .settings-bar h2 {
-    position: absolute;
-    left: 50%;
-    max-width: calc(100% - 200px);
-    transform: translateX(-50%);
+    grid-column: 2;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 16px;
+    text-align: center;
   }
 
   .settings-esc {
@@ -6579,9 +6736,10 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   }
 
   .settings-close {
+    grid-column: 3;
+    justify-self: end;
     width: 44px;
     height: 44px;
-    margin-left: auto;
     border: 0;
   }
 
@@ -6630,6 +6788,37 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
     padding: 0 16px calc(24px + var(--safe-b));
   }
 
+  .modal-settings[data-move="up"] .settings-rail {
+    animation: settings-up 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+
+  /* Held sideways the page is wide: its rows keep to a column. */
+  #settings-tabs,
+  .settings-pane {
+    width: 100%;
+    max-width: 560px;
+    margin-inline: auto;
+  }
+
+  /* A file and its two buttons do not fit a line: the buttons go under,
+     after a break that takes a line of no height. */
+  .s-file:has(> [id^="remove-"]:enabled) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 0;
+    padding-bottom: 10px;
+  }
+
+  .s-file:has(> [id^="remove-"]:enabled)::after {
+    content: "";
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .s-file:has(> [id^="remove-"]:enabled) > .s-btn {
+    order: 2;
+  }
+
   /* The header names the pane and the way back. */
   .s-title,
   .s-up {
@@ -6644,8 +6833,14 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
 
 @media (prefers-reduced-motion: reduce) {
   .s-switch,
-  .s-switch::after {
+  .s-switch::after,
+  .s-seg-opt {
     transition: none;
+  }
+
+  .settings-pane,
+  .settings-rail {
+    animation: none !important;
   }
 }
 

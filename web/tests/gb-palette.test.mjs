@@ -205,7 +205,7 @@ test("the palette record is a settings key", async () => {
 
 // ── Reset ───────────────────────────────────────────────────────────────────
 
-test("the palette's own Reset undoes the palette and nothing else", async () => {
+test("the palette's own Reset puts the custom shades back and nothing else", async () => {
   const h = await loadApp();
   h.api.setGbPaletteMode("custom");
   const input = h.elements.get("gb-palette-shade-1");
@@ -218,10 +218,10 @@ test("the palette's own Reset undoes the palette and nothing else", async () => 
   await h.elements.get("gb-palette-reset").dispatch("click");
   await settle();
 
-  assert.equal(h.api.gbPaletteMode, "default");
+  assert.equal(h.api.gbPaletteMode, "custom", "Custom stays chosen: its wells do not close under the press");
   eq(h.api.gbPaletteCustom, h.api.GB_DEFAULT_SHADES);
   eq(h.api.gbPaletteColors(), h.api.GB_DEFAULT_SHADES);
-  eq(h.idb.get("gb-palette"), { mode: "default", custom: h.api.GB_DEFAULT_SHADES });
+  eq(h.idb.get("gb-palette"), { mode: "custom", custom: h.api.GB_DEFAULT_SHADES });
 
   assert.equal(h.api.runaheadFrames, 2,
     "this Reset is scoped to the palette — the whole point of it existing " +
@@ -229,19 +229,17 @@ test("the palette's own Reset undoes the palette and nothing else", async () => 
   assert.equal(h.idb.get("runahead"), 2);
 });
 
-test("the palette's Reset is off while there is nothing to reset", async () => {
+test("the palette's Reset is off while the custom shades are untouched", async () => {
   const h = await loadApp();
   const reset = h.elements.get("gb-palette-reset");
   h.api.setGbPaletteMode("default");
   assert.equal(reset.disabled, true, "the default palette: nothing to reset");
-  h.api.setGbPaletteMode("theme");
-  assert.equal(reset.disabled, false, "a palette picked: on");
   h.api.setGbPaletteMode("custom");
+  assert.equal(reset.disabled, true, "Custom chosen, its shades as they came: still nothing");
   const input = h.elements.get("gb-palette-shade-2");
   input.value = "#00ff00";
   await input.dispatch("input");
-  h.api.setGbPaletteMode("default");
-  assert.equal(reset.disabled, false, "back on Default with changed custom shades: still something to reset");
+  assert.equal(reset.disabled, false, "a shade changed: on");
   await reset.dispatch("click");
   await settle();
   assert.equal(reset.disabled, true, "reset: off again");
@@ -250,10 +248,13 @@ test("the palette's Reset is off while there is nothing to reset", async () => {
 test("the palette's Reset is off under Super Game Boy colour, with the rest of its row", async () => {
   const h = await loadApp();
   const reset = h.elements.get("gb-palette-reset");
-  h.api.setGbPaletteMode("theme");
-  assert.equal(reset.disabled, false, "a palette picked: on");
+  h.api.setGbPaletteMode("custom");
+  const input = h.elements.get("gb-palette-shade-2");
+  input.value = "#00ff00";
+  await input.dispatch("input");
+  assert.equal(reset.disabled, false, "a shade changed: on");
   h.runIn(`currentRomName = "sgb.gb"; Module._wasm_sgb_active = () => 1;`);
-  h.api.setGbPaletteMode("theme");
+  h.api.setGbPaletteMode("custom");
   assert.equal(reset.disabled, true, "SGB colour: no shades to replace, nothing to reset here");
 });
 

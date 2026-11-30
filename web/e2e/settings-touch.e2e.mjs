@@ -114,8 +114,22 @@ for (const { engine, descriptor, phone } of DEVICES) {
     await tap(page, "#settings-btn");
     await settle(page, phone ? { open: true, pane: null, hash: "#settings" } : { open: true },
                  "the gear opens Settings");
+    // (Close sits where a phone's gear was, and sits out a double-tap's
+    // second tap: 350 ms from the open.)
+    await sleep(400);
     await tap(page, "#settings-close");
     await settle(page, { open: false, hash: "" }, "the × closes Settings");
+    // A double-tap on the gear opens Settings and leaves it open.
+    const gear = await page.locator("#settings-btn").boundingBox();
+    for (let i = 0; i < 2; i++) {
+      await page.touchscreen.tap(gear.x + gear.width / 2, gear.y + gear.height / 2);
+      await sleep(120);
+    }
+    await sleep(300);
+    await settle(page, { open: true }, "a double-tap on the gear leaves Settings open");
+    await sleep(400);
+    await tap(page, "#settings-close");
+    await settle(page, { open: false, hash: "" }, "the × closes it");
     await tap(page, "#settings-btn");
     await settle(page, { open: true }, "the gear opens Settings again");
 

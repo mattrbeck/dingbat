@@ -274,6 +274,8 @@ const SettingsMap = (() => {
   const CHEVRON = svg("s-chevron", 8, 13, "0 0 8 13", "M1.5 1.5l5 5-5 5");
   const BACK = svg("s-back-glyph", 8, 13, "0 0 8 13", "M6.5 1.5l-5 5 5 5");
   const TICK = svg("s-tick", 16, 13, "0 0 16 13", "M1.5 7l4.5 4.5L14.5 1.5");
+  // A row that leaves the app (opens a tab), not one that opens a pane.
+  const OUT = svg("s-chevron", 12, 12, "0 0 12 12", "M4.5 1.5h6v6M10.5 1.5l-9 9");
 
   const el = (doc, tag, cls, text) => {
     const e = doc.createElement(tag);
@@ -318,7 +320,7 @@ const SettingsMap = (() => {
       if (r.tile) a.append(tileOf(doc, r.tile));
       a.append(labelOf(doc, r));
       if (r.valueId) { const v = el(doc, "span", "s-value"); v.id = r.valueId; a.append(v); }
-      a.append(withHtml(el(doc, "span", "s-trail"), CHEVRON));
+      a.append(withHtml(el(doc, "span", "s-trail"), r.to ? CHEVRON : OUT));
       return a;
     },
     toggle(doc, r) {
@@ -420,7 +422,8 @@ const SettingsMap = (() => {
       return row;
     },
     field(doc, r) {
-      const row = el(doc, "div", "s-row s-field");
+      // A label: a press anywhere in the row is a press on the field.
+      const row = el(doc, "label", "s-row s-field");
       const input = el(doc, "input", "s-input");
       input.type = r.type || "text";
       input.id = r.id;

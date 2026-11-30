@@ -1268,12 +1268,28 @@ const setSettingsValue = (name, text) => {
 };
 
 let settingsPane = null;   // the pane shown; null = the root list (phones)
+// A pane's scroll offset while its sub-pane is over it: back up, it is where it was.
+const settingsScrollAt = new Map();
 
-const showSettingsPane = (id) => {
+const settingsLevel = (id) => (!id ? 0 : SettingsMap.parent(id) ? 2 : 1);
+
+// The pane a request for `id` shows: Nintendo DS only with DS support on,
+// and beside the sidebar always a pane.
+const settingsResolve = (id) => {
   let pane = id ? SettingsMap.pane(id) : null;
   if (pane && SettingsMap.top(pane.id) === "ds" && !dsBetaOn) pane = null;
-  // Beside the sidebar there is always a pane.
   if (!pane && !settingsIsPhone()) pane = SettingsMap.pane(settingsRemembered());
+  return pane ? pane.id : null;
+};
+
+const showSettingsPane = (id) => {
+  const pane = SettingsMap.pane(settingsResolve(id));
+  // Which way the screen moves (styles.css): in from the right a level down,
+  // from the left back up; across a level, or on opening, it does not move.
+  const step = settingsModal.classList.contains("open")
+    ? settingsLevel(pane?.id) - settingsLevel(settingsPane) : 0;
+  settingsFrame.dataset.move = step > 0 ? "down" : step < 0 ? "up" : "across";
+  if (step > 0 && settingsPane) settingsScrollAt.set(settingsPane, settingsScroll.scrollTop);
   settingsPane = pane ? pane.id : null;
   const top = pane ? SettingsMap.top(pane.id) : null;
   for (const p of SettingsMap.PANES) {
@@ -1290,8 +1306,8 @@ const showSettingsPane = (id) => {
   settingsBarPane.textContent = pane ? pane.title : "";
   settingsBackLabel.textContent = up ? SettingsMap.pane(up).title : "Settings";
   settingsBackBtn.href = SettingsMap.url(up);
-  // Always top, never a restored per-pane offset.
-  settingsScroll.scrollTop = 0;
+  // The top, but for a pane come back to from its sub-pane.
+  settingsScroll.scrollTop = (step < 0 && settingsScrollAt.get(settingsPane)) || 0;
   if (top) { try { localStorage.setItem(SETTINGS_LAST_KEY, top); } catch {} }
   // A key waiting to be rebound does not outlive its pane.
   if (settingsPane !== "keyboard" && kbSelection >= 0) { kbSelection = -1; renderKbBindings(); }
@@ -1306,9 +1322,9 @@ const settingsHistOk = typeof history !== "undefined" && !!history.pushState;
 let settingsHistDepth = 0;   // our entries on the stack, up to the one showing
 let settingsHistSkip = 0;    // popstate events we caused ourselves
 
-const settingsHistSet = (push) => {
+const settingsHistSet = (push, id = settingsPane) => {
   if (!settingsHistOk) return;
-  const url = SettingsMap.url(settingsPane);
+  const url = SettingsMap.url(id);
   try {
     if (push) history.pushState({ dingbatSettings: ++settingsHistDepth }, "", url);
     else history.replaceState({ dingbatSettings: settingsHistDepth }, "", url);
@@ -1328,20 +1344,29 @@ const settingsFocusAfter = (from) => {
   if (from && from !== cur && (cur === null || SettingsMap.parent(from) === cur)) to = settingsRowTo(from);
   else if (cur && settingsIsPhone()) to = settingsBackBtn;
   else if (cur && SettingsMap.parent(cur)) to = settingsPaneEl()?.querySelector(".s-up");
+  // What held focus has left the screen: the pane's row in the sidebar.
+  else if (cur && !focusShown(document.activeElement)) to = settingsRowTo(SettingsMap.top(cur));
   if (to && focusShown(to)) /** @type {HTMLElement} */ (to).focus({ preventScroll: true });
 };
 
-const settingsLevel = (id) => (!id ? 0 : SettingsMap.parent(id) ? 2 : 1);
-
 // To a pane from inside Settings. A step down (the list to a pane on a
 // phone, a pane to its sub-pane) is a new history entry; a move across the
-// sidebar replaces the one showing; the step back up is the browser's Back.
+// sidebar replaces the one showing; a step back up is the browser's Back, to
+// the entry beneath, which then takes the pane asked for where that is
+// another (a sub-pane left by the sidebar).
+let settingsThen = null;   // { id }: the pane wanted once history has stepped back
 const settingsGo = (id) => {
   const from = settingsPane;
-  const up = from !== null && id === SettingsMap.parent(from);
-  if (up && settingsHistOk && settingsHistDepth > 1) { history.back(); return; }
+  id = settingsResolve(id);
+  if (id === from) return;
+  const drop = settingsLevel(from) - settingsLevel(id);
+  if (drop > 0 && settingsHistOk && settingsHistDepth > drop) {
+    settingsThen = { id };
+    history.go(-drop);
+    return;
+  }
   showSettingsPane(id);
-  settingsHistSet(settingsLevel(settingsPane) > settingsLevel(from));
+  settingsHistSet(drop < 0);
   settingsFocusAfter(from);
 };
 
@@ -1354,7 +1379,21 @@ const settingsRouteNow = () => {
     if (open) closeSettingsModal(true);
     return;
   }
-  settingsHistDepth = history.state?.dingbatSettings || 0;
+  const ours = history.state?.dingbatSettings;
+  if (!ours && !open) {
+    // A link, or a page loaded on one: its entry becomes the page's own, and
+    // Settings opens over it as from the gear, an entry a level.
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+    openSettingsModal(r.pane);
+    return;
+  }
+  if (ours) {
+    settingsHistDepth = ours;
+  } else {
+    // An address typed over the open dialog: one more entry of ours.
+    settingsHistDepth++;
+    try { history.replaceState({ dingbatSettings: settingsHistDepth }, "", SettingsMap.url(r.pane)); } catch {}
+  }
   if (!open) { openSettingsModal(r.pane, true); return; }
   const from = settingsPane;
   showSettingsPane(r.pane);
@@ -1363,8 +1402,23 @@ const settingsRouteNow = () => {
 
 window.addEventListener("popstate", () => {
   if (settingsHistSkip > 0) { settingsHistSkip--; return; }
+  const then = settingsThen;
+  settingsThen = null;
+  const from = settingsPane;
   settingsRouteNow();
+  if (then && settingsModal.classList.contains("open") && settingsPane !== then.id) {
+    showSettingsPane(then.id);
+    settingsHistSet(false);
+    settingsFocusAfter(from);
+  }
 });
+
+// A ring is for the keyboard and the controller: after a press of a pointer
+// a row that takes focus (a menu, the row come back to) draws none.
+document.addEventListener("pointerdown", () => settingsFrame.setAttribute("data-pointer", ""), true);
+document.addEventListener("keydown", (e) => {
+  if (e.isTrusted) settingsFrame.removeAttribute("data-pointer");
+}, true);
 
 // The layout can change under an open dialog (rotation): the sidebar needs
 // a pane beside it.
@@ -1408,7 +1462,8 @@ settingsVersionEl.addEventListener("click", copySettingsVersion);
 document.getElementById("settings-version-row").addEventListener("click", copySettingsVersion);
 
 // `pane`: the one to open on; without it a phone opens on the list and the
-// dialog on the pane last shown. `adopted`: the address already names it.
+// dialog on the pane last shown. `adopted`: history already holds its entries.
+let settingsOpenedAt = 0;
 const openSettingsModal = (pane = null, adopted = false) => {
   menuDropdown.hidden = true;
   // version.txt through the SW cache = the running build's commit.
@@ -1426,12 +1481,21 @@ const openSettingsModal = (pane = null, adopted = false) => {
   kbSelection = -1;
   showKbPreset(detectPreset(activeBindings));
   renderKbBindings();
-  showSettingsPane(pane);
+  const target = settingsResolve(pane);
   if (!adopted) {
+    // An entry a level, as stepping down to the pane would have left them.
     settingsHistDepth = 0;
-    settingsHistSet(true);
+    const chain = settingsIsPhone() ? [null] : [];
+    if (target) chain.push(...new Set([SettingsMap.top(target), target]));
+    for (const id of chain) settingsHistSet(true, id);
   }
+  settingsScrollAt.clear();
+  showSettingsPane(target);
   settingsModal.classList.add("open");
+  // Only now laid out: a scroller left part-way down by the last visit.
+  settingsScroll.scrollTop = 0;
+  settingsRail.scrollTop = 0;
+  settingsOpenedAt = performance.now();
   // Both input handlers stand down while this modal is up, so a button held
   // across the open never sees its release: clear the input display.
   clearInputDisplay();
@@ -1464,7 +1528,12 @@ const closeSettingsModal = (fromHistory) => {
 
 document.getElementById("open-settings").addEventListener("click", () => openSettingsModal());
 document.getElementById("settings-btn").addEventListener("click", () => openSettingsModal());
-document.getElementById("settings-close").addEventListener("click", () => closeSettingsModal());
+// The second tap of a double-tap on the gear lands on what opened under it
+// (a phone's Close, the dialog's backdrop): it is not a close.
+const settingsJustOpened = () => performance.now() - settingsOpenedAt < 350;
+document.getElementById("settings-close").addEventListener("click", () => {
+  if (!settingsJustOpened()) closeSettingsModal();
+});
 
 // Force Update and the log hand the screen to something else, so Settings
 // closes first; registered ahead of each button's own handler.
@@ -1532,7 +1601,7 @@ channelsIndicator.addEventListener("click", () => openSettingsModal("channels"))
 renderChannels();
 
 settingsModal.addEventListener("click", (e) => {
-  if (backdropPress(e, settingsModal)) closeSettingsModal();
+  if (backdropPress(e, settingsModal) && !settingsJustOpened()) closeSettingsModal();
 });
 
 // BIOS / bootrom files update FS and IndexedDB on pick; the next core
@@ -6805,10 +6874,11 @@ let saveHook = { url: "", ts: 0, dirty: false };
 const saveHookInput = /** @type {HTMLInputElement} */ (document.getElementById("save-hook-url"));
 const saveHookStatus = document.getElementById("save-hook-status");
 
-const setSaveHookStatus = (text) => {
+const setSaveHookStatus = (text, error = false) => {
   if (!saveHookStatus) return;
   saveHookStatus.textContent = text;
   saveHookStatus.hidden = !text;
+  saveHookStatus.classList.toggle("s-error", error);
 };
 
 // "" or an absolute http(s) URL; null for anything else.
@@ -6851,7 +6921,7 @@ const setSaveHookUrl = async (url) => {
 if (saveHookInput) saveHookInput.addEventListener("change", async () => {
   let url = normalizeSaveHookUrl(saveHookInput.value);
   if (url === null) {
-    setSaveHookStatus("Not a web address — it must start with http:// or https://");
+    setSaveHookStatus("Not a web address — it must start with http:// or https://", true);
     return;
   }
   saveHookInput.value = url;
@@ -12789,7 +12859,7 @@ const showKbPreset = (v) => {
 
 var kbSelection = -1; // which input is selected for rebinding (-1 = none)
 
-const sdlName = (code) => SDL_TO_NAME[code] || "???";
+const sdlName = (code) => (code === -1 ? "None" : SDL_TO_NAME[code] || "???");
 
 const detectPreset = (bindings) => {
   if (bindings.every((v, i) => v === PRESET_DEFAULT[i])) return "default";
@@ -12808,7 +12878,7 @@ const renderKbBindings = () => {
     let row = document.createElement("button");
     row.type = "button";
     row.className = "s-row s-info kb-row" + (on ? " active" : "");
-    row.setAttribute("aria-label", INPUT_NAMES[i] + ": " + sdlName(activeBindings[i]));
+    row.setAttribute("aria-label", INPUT_NAMES[i] + ": " + (on ? "press a key" : sdlName(activeBindings[i])));
     row.addEventListener("click", () => {
       kbSelection = on ? -1 : i;
       renderKbBindings();
@@ -12839,6 +12909,12 @@ const commitBindings = (bindings) => {
 
 const kbKeyHandler = (e) => {
   if (kbSelection < 0) return;
+  if (e.code === "Tab") {
+    // Focus is moving on: the row it leaves stops waiting.
+    kbSelection = -1;
+    renderKbBindings();
+    return;
+  }
   if (e.code === "Escape") {
     // Escape must never become a binding: bound keys pre-empt shortcuts, so
     // it would stop closing every modal.
@@ -13187,17 +13263,15 @@ const syncGbPaletteUI = () => {
     gbPaletteInputs[i].value = gbPaletteCustom[i];
     gbPaletteInputs[i].disabled = sgb;
   }
-  // Reset is off while there is nothing to reset (the default palette, the
-  // custom shades untouched), as a BIOS row's Remove with no file, and with
-  // the chips under SGB colour (its row is greyed: iOS the same). Focus on
-  // it as it greys steps to the Default chip.
+  // Reset puts the custom shades back: off while they are untouched (as a
+  // BIOS row's Remove with no file) and under SGB colour. Focus on it as it
+  // greys steps up to Custom.
   if (gbPaletteResetBtn) {
-    const atDefault = gbPaletteMode === "default" &&
-      gbPaletteCustom.every((c, i) => String(c).toLowerCase() === GB_DEFAULT_SHADES[i]);
-    if (atDefault && document.activeElement === gbPaletteResetBtn) {
-      gbPaletteChips.find((c) => c.dataset.value === "default" && !c.disabled)?.focus({ preventScroll: true });
+    const untouched = gbPaletteCustom.every((c, i) => String(c).toLowerCase() === GB_DEFAULT_SHADES[i]);
+    if (untouched && document.activeElement === gbPaletteResetBtn) {
+      gbPaletteChips.find((c) => c.dataset.value === "custom" && !c.disabled)?.focus({ preventScroll: true });
     }
-    gbPaletteResetBtn.disabled = atDefault || sgb;
+    gbPaletteResetBtn.disabled = untouched || sgb;
   }
   paintGbSwatch("default", GB_DEFAULT_SHADES);
   paintGbSwatch("theme", GB_THEME_PALETTES[currentThemeName()]);
@@ -13248,9 +13322,8 @@ const loadGbPalette = async () => {
   applyGbPalette();
 };
 
-// Reset this setting only.
+// The custom shades back to the default ones; the mode stays.
 const resetGbPalette = () => {
-  gbPaletteMode = "default";
   gbPaletteCustom = GB_DEFAULT_SHADES.slice();
   applyGbPalette();
   saveGbPalette();
@@ -13300,6 +13373,7 @@ const applyTheme = (name) => {
     const on = chip.dataset.themeName === name;
     chip.classList.toggle("selected", on);
     chip.setAttribute("aria-checked", on ? "true" : "false");
+    chip.setAttribute("tabindex", on ? "0" : "-1");
   }
   setSettingsValue("appearance", SettingsMap.THEMES.find((t) => t[0] === name)?.[1] || "");
   // Match --bg so the bottom strip blends in; derived from the live token
@@ -13319,6 +13393,17 @@ for (const chip of themeChips) {
   chip.querySelectorAll(".theme-mini-screen span").forEach((el, i) =>
     /** @type {HTMLElement} */ (el).style.setProperty("background", shades[i]));
 }
+
+// A radio group's keyboard: the arrows move to the next theme and choose it.
+document.getElementById("theme-picker").addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+  const i = themeChips.indexOf(/** @type {HTMLElement} */ (e.target));
+  if (!step || i < 0) return;
+  e.preventDefault();
+  const next = themeChips[(i + step + themeChips.length) % themeChips.length];
+  next.focus();
+  next.click();
+});
 
 themeChips.forEach((chip) =>
   chip.addEventListener("click", () => {
@@ -17083,9 +17168,13 @@ const padBack = () => {
 // goes back a level, the shoulders step through the root list's panes.
 // A segmented row is one stop (left/right change it); a check list's rows
 // are each one.
-const settingsPadItems = () => modalControls(settingsModal).filter((el) =>
-  el.type !== "radio" || !el.closest(".s-segs") || el.checked ||
-  !el.closest(".s-segs").querySelector("input:checked"));
+// Every theme is in reach, though Tab stops at the chosen one only.
+const settingsPadItems = () => Array.from(/** @type {NodeListOf<any>} */ (
+  settingsModal.querySelectorAll("a[href], button, input, select, textarea")))
+  .filter((el) => !el.disabled && el.offsetParent !== null &&
+    (el.getAttribute("tabindex") !== "-1" || el.classList.contains("theme-chip")))
+  .filter((el) => el.type !== "radio" || !el.closest(".s-segs") || el.checked ||
+    !el.closest(".s-segs").querySelector("input:checked"));
 // Controls that share a row: up/down pass over the row, left/right walk it.
 const settingsPadRow = (el) => el.closest(".s-gallery, .s-wells, .s-file, .s-actions") || el;
 

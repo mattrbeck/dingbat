@@ -121,7 +121,7 @@ rows, Haptic feedback and Picture held upright. Play in Silent Mode shows on iOS
 | Game Boy Advance | BIOS: file, Play BIOS intro · BIOS calls: Built-in / Your BIOS / Your BIOS for startup only (check) |
 | Nintendo DS | Screens: Layout (menu), Bottom screen first, Gap (menu), Turn (menu), Hide the top bar (phone) · 3D: Resolution (seg), Drawn by (menu) · BIOS and firmware: three files |
 | Google Drive | account (email, last sync), Sync Now · Sign Out, Sign Out Everywhere (destructive) |
-| General | Advanced (Supporter): Save webhook ›, DS support (Highly experimental) · About: Version, Acknowledgements, Privacy · Reset All Settings (destructive) |
+| General | Advanced (Supporter): Save webhook ›, DS support (Highly experimental) · About: Version, Acknowledgements · Reset All Settings (destructive) |
 
 ## Tokens
 

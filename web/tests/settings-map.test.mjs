@@ -314,15 +314,104 @@ test("a phone: the list, a pane and a sub-pane are a level each, and Back steps 
   eq([open(), at()], [false, ["", 0]]);
 });
 
-test("an address that names a pane opens it, and closing clears it", async () => {
+test("an address that names a pane opens it as the gear would, an entry a level", async () => {
   const { app, at, pane, open } = await withHistory();
-  // As the page loads on the link: nothing of ours beneath it.
-  app.sandbox.history.replaceState(null, "", "/#settings/gb");
+  // As the page loads on the link: its entry becomes the page's own.
+  app.sandbox.history.replaceState(null, "", "/#settings/channels");
   app.runIn("settingsRouteNow()");
-  eq([open(), pane(), at()], [true, "gb", ["#settings/gb", 0]]);
+  eq([open(), pane(), at()], [true, "channels", ["#settings/channels", 2]]);
+  eq(app.hist.entries.map((e) => e.url), ["/", "#settings/audio", "#settings/channels"]);
+  // Its way back up, then out: nothing of the link is left in the address.
+  app.runIn(`settingsGo("audio")`);
+  await settle();
+  eq([pane(), at()], ["audio", ["#settings/audio", 1]]);
   app.runIn("closeSettingsModal()");
   await settle();
-  eq([open(), at()], [false, ["", 0]], "the link's entry stays, without its hash");
+  eq([open(), at()], [false, ["", 0]]);
+});
+
+test("a phone on a pane's address has the list beneath it", async () => {
+  const { app, at, pane, open } = await withHistory();
+  app.state.mediaMatches["(max-width: 759px)"] = true;
+  app.sandbox.history.replaceState(null, "", "/#settings/gb");
+  app.runIn("settingsRouteNow()");
+  eq([pane(), at()], ["gb", ["#settings/gb", 2]]);
+  app.sandbox.history.back();
+  await settle();
+  eq([open(), pane(), at()], [true, null, ["#settings", 1]]);
+  app.sandbox.history.back();
+  await settle();
+  eq([open(), at()], [false, ["", 0]]);
+});
+
+test("a reload on an entry of ours keeps the entries beneath it", async () => {
+  const { app, at, pane, open } = await withHistory();
+  // What a reload leaves: the stack, and the state of the entry showing.
+  app.sandbox.history.pushState({ dingbatSettings: 1 }, "", "#settings/audio");
+  app.sandbox.history.pushState({ dingbatSettings: 2 }, "", "#settings/channels");
+  app.runIn("settingsRouteNow()");
+  eq([open(), pane(), at()], [true, "channels", ["#settings/channels", 2]]);
+  app.runIn("closeSettingsModal()");
+  await settle();
+  eq([open(), at()], [false, ["", 0]]);
+});
+
+test("leaving a sub-pane by the sidebar leaves no entry for it: Back closes", async () => {
+  const { app, at, pane, open } = await withHistory();
+  app.runIn(`openSettingsModal("audio")`);
+  app.runIn(`settingsGo("channels")`);
+  eq(at(), ["#settings/channels", 2]);
+  app.runIn(`settingsGo("play")`);
+  await settle();
+  eq([pane(), at()], ["play", ["#settings/play", 1]], "the sub-pane's entry is the one given up");
+  app.sandbox.history.back();
+  await settle();
+  eq([open(), at()], [false, ["", 0]]);
+});
+
+test("a pane come back to from its sub-pane is where it was; a fresh open is at the top", async () => {
+  const app = await loadApp();
+  const scroll = app.document.getElementById("settings-scroll");
+  app.runIn(`openSettingsModal("controls")`);
+  scroll.scrollTop = 180;
+  app.runIn(`settingsGo("controller")`);
+  assert.equal(scroll.scrollTop, 0, "a pane opens at its top");
+  assert.equal(app.document.getElementById("settings-frame").dataset.move, "down");
+  app.runIn(`settingsGo("controls")`);
+  assert.equal(scroll.scrollTop, 180);
+  assert.equal(app.document.getElementById("settings-frame").dataset.move, "up");
+  scroll.scrollTop = 90;
+  app.runIn("closeSettingsModal()");
+  app.runIn("openSettingsModal()");
+  assert.equal(scroll.scrollTop, 0);
+  assert.equal(app.document.getElementById("settings-frame").dataset.move, "across", "opening does not slide");
+});
+
+test("the Close under a double-tap on the gear does not close", async () => {
+  const app = await loadApp();
+  const close = app.document.getElementById("settings-close");
+  const open = () => app.runIn(`settingsModal.classList.contains("open")`);
+  app.runIn("openSettingsModal()");
+  await close.dispatch("click");
+  assert.equal(open(), true, "the tap that follows the open at once is the gear's second");
+  app.runIn("settingsOpenedAt -= 1000");
+  await close.dispatch("click");
+  assert.equal(open(), false);
+});
+
+test("a key row stops waiting when focus moves on, and an unbound key reads None", async () => {
+  const app = await loadApp();
+  app.runIn("openSettingsModal('keyboard')");
+  const cap = (i) => app.runIn(`kbBindingsDiv.children[${i}].children[1].textContent`);
+  await app.runIn("kbBindingsDiv.children[1]").dispatch("click");
+  assert.equal(cap(1), "Press a key");
+  app.runIn(`kbKeyHandler({ code: "Tab", preventDefault() {}, stopImmediatePropagation() {} })`);
+  assert.equal(app.runIn("kbSelection"), -1);
+  assert.notEqual(cap(1), "Press a key");
+  // Up takes A's key: A is left with none.
+  await app.runIn("kbBindingsDiv.children[0]").dispatch("click");
+  app.runIn(`kbKeyHandler({ code: "KeyZ", preventDefault() {}, stopImmediatePropagation() {} })`);
+  eq([cap(0), cap(4)], ["Z", "None"]);
 });
 
 test("the Nintendo DS pane is there only with DS support on", async () => {
