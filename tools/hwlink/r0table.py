@@ -510,6 +510,27 @@ TABLE = {
         0x30270058, 0x30270059],
     'f6q_open': [
         0x22270051, 0x22270052, 0x30270048, 0x30270049, 0x3027004a, 0x3027004b],
+    # a parked interrupt released by a store, read in single cycles: IWRAM
+    # ARM behind the IME gate (NOPs; loads, a C wait loop, multiplies,
+    # branches and stores at k NOPs), Thumb, the IE and msr gates, then the
+    # run from EWRAM (payloads/irqgate.s)
+    'irqgate': ([0x00] + [t << 4 | k for t, n in ((1, 6), (2, 4), (3, 7), (4, 4), (5, 4))
+                          for k in range(n)]
+                + [0x80] + [0x80 | t << 4 | k for t in (1, 2, 4, 5) for k in range(4)]
+                + [g | t << 4 | k for g in (0x100, 0x200)
+                   for t, n in ((0, 1), (1, 4), (3, 6)) for k in range(n)]
+                + [0x400] + [0x400 | t << 4 | k for t in (1, 2, 3) for k in range(4)]
+                + [0x480] + [0x480 | 2 << 4 | k for k in range(4)]),
+    # HALTCNT written by a DMA inside a BIOS call: CpuSet's own store arming
+    # it (the hw-test's shape, 16- and 32-bit loops with 0..2 units left;
+    # halted / the burst stamping TM1 instead / no DMA, and the test's cell
+    # at two more sled counts), then an H-blank burst walked through a long
+    # copy loop one cycle at a time, IWRAM and EWRAM buffers: no DMA, the
+    # stamp, the halt (payloads/haltdma.s)
+    'haltdma': ([v << 8 | m for v in range(6) for m in ((0, 0x40, 0x80) if v in (0, 3) else (0, 0x40))]
+                + [0x001, 0x005]
+                + [b | m | k for b in (0x10, 0x30)
+                   for m, ks in ((0x80, (0,)), (0x40, range(16)), (0, range(16))) for k in ks]),
 }
 
 # rows that touch a cartridge: recorded only when named on the command line
@@ -526,7 +547,8 @@ NEEDS_CART = {'f6q3', 'eesettle', 'eesettle4k', 'eestray', 'eestray4k', 'sramflo
 # obusdma16 were recorded the same day, matched as predicted, and are laws.
 OPEN_ROWS = {'keyirq2', 'keyirq3',
              'fifolog', 'psgrace', 'hdmarace',
-             'f6slot_open', 'f6q_open', 'f6q3'}
+             'f6slot_open', 'f6q_open', 'f6q3',
+             'irqgate', 'haltdma'}
 
 # frames a cell needs in the emulators where the default 8 is too few:
 # psgrace's page plays ch2's whole note and the rows after it (~45 frames)
