@@ -478,11 +478,15 @@ proc new_bus*(gba: GBA; bios_path: string): Bus =
     f.close()
   else:
     result.stub_bios = true
-    # Minimal BIOS stub: IRQ vector at 0x18 branches to the handler at 0x128
-    # (the real BIOS layout, so dispatch costs the same) which calls the user
-    # handler at [0x03FFFFFC].
-    #   0x004: b 0x1C                         EA000004  (UND vector)
-    #   0x01C: subs pc, lr, #4                E25EF004
+    # The SWI vector, dispatcher and routines: assembled guest code
+    # (hle_bios.s), laid in first.
+    for seg in HLE_BIOS_SEGMENTS:
+      for i, b in seg.bytes: result.bios[seg.offset + i] = b
+    # Minimal BIOS stub. The IRQ vector at 0x18 branches to the handler at
+    # 0x128, which calls the user handler at [0x03FFFFFC]: the six
+    # instructions GBATEK prints ("BIOS Interrupt handling"), at the
+    # console's addresses so a game finds the same frame on the IRQ stack
+    # and the same return address in lr.
     #   0x018: b 0x128                        EA000042
     #   0x128: stmfd sp!, {r0-r3, r12, lr}   E92D500F
     #   0x12C: mov   r0, #0x04000000          E3A00301
@@ -490,23 +494,17 @@ proc new_bus*(gba: GBA; bios_path: string): Bus =
     #   0x134: ldr   pc, [r0, #-4]            E510F004
     #   0x138: ldmfd sp!, {r0-r3, r12, lr}    E8BD500F
     #   0x13C: subs  pc, lr, #4               E25EF004
-    # UND: the real handler at 0x1C (hand-decoded from the BIOS image) saves
-    # SPSR/CPSR on a stack at 0x03007FF0, calls the ROM's debug handler at
-    # 0x09FE2000 / 0x09FFC000 only if header byte 09Ch == 0xA5 (0B4h bit 7
-    # picks one), else restores and returns with subs pc, lr, #4. lr_und is
-    # the instruction + 4, so it re-executes the faulting instruction (ARM)
-    # or one halfword before it (Thumb) for ever, IRQs still breaking in.
-    # Retail ROMs see only that loop, so the stub keeps only the `subs`; the
-    # push/pop scribble at 0x03007FE0-0x03007FEF and sp_und are invisible.
-    write_stub_u32(result.bios, 0x004, 0xEA000004'u32)
-    # The prefetch-abort, data-abort and reserved vectors branch to the same
-    # handler, as in the real BIOS. Only a jump there reaches one (a write of
-    # 0x10 to r15: AGB SP returns through the handler; docs/dev/hwprobe-sst.md,
-    # x.mrs_r15)
+    # The undefined-instruction, prefetch-abort, data-abort and reserved
+    # vectors share one handler, which here only returns: lr_und is the
+    # instruction + 4, so it re-executes the faulting instruction (ARM) or
+    # one halfword before it (Thumb) for ever, IRQs still breaking in, as
+    # retail ROMs see on the console. Only a jump reaches the abort vectors
+    # (a write of 0x10 to r15: AGB SP, docs/dev/hwprobe-sst.md, x.mrs_r15).
+    write_stub_u32(result.bios, 0x004, 0xEA000004'u32)  # b 0x1C
     write_stub_u32(result.bios, 0x00C, 0xEA000002'u32)  # b 0x1C
     write_stub_u32(result.bios, 0x010, 0xEA000001'u32)  # b 0x1C
     write_stub_u32(result.bios, 0x014, 0xEA000000'u32)  # b 0x1C
-    write_stub_u32(result.bios, 0x01C, 0xE25EF004'u32)
+    write_stub_u32(result.bios, 0x01C, 0xE25EF004'u32)  # subs pc, lr, #4
     write_stub_u32(result.bios, 0x018, 0xEA000042'u32)
     write_stub_u32(result.bios, 0x128, 0xE92D500F'u32)
     write_stub_u32(result.bios, 0x12C, 0xE3A00301'u32)
@@ -514,60 +512,19 @@ proc new_bus*(gba: GBA; bios_path: string): Bus =
     write_stub_u32(result.bios, 0x134, 0xE510F004'u32)
     write_stub_u32(result.bios, 0x138, 0xE8BD500F'u32)
     write_stub_u32(result.bios, 0x13C, 0xE25EF004'u32)
-    # Halt parks on the `bx lr` after its HALTCNT write (hle_halt), which
-    # returns to the dispatcher at 0x170, run as instructions so a DMA or an
-    # interrupt meets it between the same accesses as on the console. The
-    # pops read the HLE's frame {caller CPSR, r12, return} (hle_bios
-    # push_halt_svc_frame); the console pops {r11, r12, lr} after the SPSR,
-    # so 0x184 is a trap that makes its three reads (cpu.hle_halt_return).
-    write_stub_u32(result.bios, 0x1B4, 0xE12FFF1E'u32)  # bx lr
-    write_stub_u32(result.bios, 0x170, 0xE8BD4004'u32)  # pop  {r2, lr}
-    write_stub_u32(result.bios, 0x174, 0xE3A0C0D3'u32)  # mov  ip, #0xD3
-    write_stub_u32(result.bios, 0x178, 0xE129F00C'u32)  # msr  cpsr_fc, ip
-    write_stub_u32(result.bios, 0x17C, 0xE8BD4000'u32)  # pop  {lr}
-    write_stub_u32(result.bios, 0x180, 0xE169F00E'u32)  # msr  spsr_fc, lr
-    write_stub_u32(result.bios, 0x184, 0xEF000000'u32)  # swi 0 (pop {ip, lr})
-    write_stub_u32(result.bios, 0x188, 0xE1B0F00E'u32)  # movs pc, lr
-    # Never executed: the word the `movs` leaves in the BIOS latch (two
-    # ahead), as every HLE return leaves it
-    write_stub_u32(result.bios, 0x190, 0xE3A02004'u32)
-    # The rest of the dispatcher after its `msr` and the Halt routine, as the
-    # real BIOS has them: a Halt entered with an interrupt already pending
-    # takes it at 0x164 and runs on from there (hle_bios halt_from_dispatcher)
-    write_stub_u32(result.bios, 0x164, 0xE92D4004'u32)  # push {r2, lr}
-    write_stub_u32(result.bios, 0x168, 0xE28FE000'u32)  # add  lr, pc, #0
-    write_stub_u32(result.bios, 0x16C, 0xE12FFF1C'u32)  # bx   ip
-    write_stub_u32(result.bios, 0x1A0, 0xE3A02000'u32)  # mov  r2, #0
-    write_stub_u32(result.bios, 0x1A4, 0xEA000000'u32)  # b    0x1AC
-    write_stub_u32(result.bios, 0x1AC, 0xE3A0C301'u32)  # mov  ip, #0x04000000
-    write_stub_u32(result.bios, 0x1B0, 0xE5CC2301'u32)  # strb r2, [ip, #0x301]
-    # Never executed: the words after the halt's `bx lr`, the default user
-    # and IRQ stack tops (GBATEK, BIOS RAM usage). A halted CPU's last fetch
-    # is the second; a DMA granted under the halt reads its upper half (AGB
-    # SP, payloads/hdmaobus.s 0x300: 0300).
-    # A CpuSet / CpuFastSet preempted by an interrupt parks here, in BIOS
-    # code as on the console; the interrupt returns to this trap into the
-    # HLE (hle_copy.nim, COPY_TRAP)
-    write_stub_u32(result.bios, 0xBC8, 0xEF000000'u32)  # swi 0 (copy resume)
-    # The decompression and unpack routines run as BIOS code here, one
-    # instruction per address, each an ARM or a Thumb `swi 0` the HLE
-    # executes by where it is (hle_unc.nim)
-    for a in countup(int(UNC_ARM_LO), int(UNC_ARM_HI) - 4, 4):
-      write_stub_u32(result.bios, a, 0xEF000000'u32)
-    for a in countup(int(UNC_THUMB_LO), int(UNC_THUMB_HI) - 2, 2):
-      result.bios[a] = 0x00'u8
-      result.bios[a + 1] = 0xDF'u8
+    # The values a game reads back from BIOS memory (GBATEK, "Reading from
+    # BIOS Memory") are hle_bios.s's: the BIOS latch holds the word two
+    # ahead of the last instruction fetched there, 0x144 after an interrupt
+    # (the SWI dispatcher's second instruction; 0x140 is fetched on the
+    # way) and 0x190 after a SWI. So are the default user and IRQ stack
+    # tops at 0x1B8 and 0x1BC (GBATEK, BIOS RAM usage): a CPU halted by the
+    # Halt SWI last fetched the second, and a DMA granted under the halt
+    # reads its upper half (AGB SP, payloads/hdmaobus.s 0x300: 0300).
     # Below the IRQ handler, where the console has code, a `b .`: a routine
     # handed a source there finds a header of nonzero length, as on the
-    # console (tools/biosdrv/swisp2.c, source 0x100)
+    # console
     for a in countup(0x100, 0x124, 4):
       write_stub_u32(result.bios, a, 0xEAFFFFFE'u32)
-    write_stub_u32(result.bios, 0x1B8, 0x03007F00'u32)
-    write_stub_u32(result.bios, 0x1BC, 0x03007FA0'u32)
-    # Never executed: the two words after the IRQ return, so the two-ahead
-    # pipeline latch reads the same values as the real BIOS leaves
-    write_stub_u32(result.bios, 0x140, 0xE92D5800'u32)
-    write_stub_u32(result.bios, 0x144, 0xE55EC002'u32)
     # Reset vector: games jump to 0 for a warm re-boot (Earthworm Jim 2's IRQ
     # dispatcher calls a NULL handler slot). The swi traps into the HLE
     # (pc == 8), which applies the boot's I/O effects and parks execution in
@@ -589,8 +546,8 @@ proc new_bus*(gba: GBA; bios_path: string): Bus =
     write_stub_u32(result.bios, 0x224, 0xE351007E'u32)  # cmp  r1, #126
     write_stub_u32(result.bios, 0x228, 0x1AFFFFFC'u32)  # bne  0x220
     write_stub_u32(result.bios, 0x22C, 0xEF000000'u32)  # swi 0 (boot finish)
-    # SoundGetJumpList (SWI 0x2A): the real BIOS's 36 sound-driver addresses
-    # (copied to [r0] from BIOS 0x3738), for games that compare pointers.
+    # SoundGetJumpList (SWI 0x2A): the 36 sound-driver addresses it hands a
+    # game (copied to [r0] from 0x3738), for games that compare pointers.
     const JUMP_LIST = [0x2665'u32, 0x26CF, 0x26EF, 0x2709, 0x271D, 0x2665,
                        0x2665, 0x2665, 0x2665, 0x274B, 0x2755, 0x2769,
                        0x277B, 0x27A9, 0x27BB, 0x27CF, 0x27E3, 0x27F5,
@@ -629,6 +586,19 @@ proc new_bus*(gba: GBA; bios_path: string): Bus =
     # 0x2413 (the game sees it), so the Thumb `swi 0` trap sits there
     result.bios[0x2412] = 0x00'u8
     result.bios[0x2413] = 0xDF'u8
+    # Where builds before the routines moved into hle_bios.s kept their own
+    # stub code, nothing runs: an undefined instruction to ARM, `b .` to
+    # Thumb (savestate.nim refuses a state saved in there).
+    for (lo, hi) in [(0x0BC0, 0x152F), (0x3A00, 0x3FFF)]:
+      for a in countup(lo, hi, 4):
+        write_stub_u32(result.bios, a, 0xE7FEE7FE'u32)
+    # GetBiosChecksum sums the image: balance it to the console's sum
+    # (GBATEK, "BIOS Functions": 0xBAAE187F)
+    var sum = 0'u32
+    for a in countup(0, 0x3FFC, 4):
+      if a != HLE_BIOS_CHECKSUM_FIX:
+        for k in 0 .. 3: sum += uint32(result.bios[a + k]) shl (8 * k)
+    write_stub_u32(result.bios, HLE_BIOS_CHECKSUM_FIX, 0xBAAE187F'u32 - sum)
   result.gpio = new_gpio(gba)
   # Tilt carts cannot be probed at runtime, so detection is by game code:
   # KYG* = Yoshi's Universal Gravitation / Topsy-Turvy, KHPJ = Koro Koro

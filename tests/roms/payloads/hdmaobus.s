@@ -40,7 +40,7 @@
 @     and walks it, and every word the console gave is one of the core's
 @     over the seven phases (r0table.RACES, frozen in tests/roms/cyclelaws)
 @   reader first, halt, k = 0:  00080300, the BIOS's last fetch (the stack
-@     literal after Halt's `bx lr`; the HLE's stub BIOS has the same word)
+@     literal after the Halt routine; the HLE's stub BIOS has the same word)
 @   reader first, halt, k = 1..5:  X_(k-1), the writer's word from the line
 @     before: the halted CPU drives nothing (DMA_BUS_WHILE_HALTED)
 @   reader first, halt, k = 6, 7 (woken on line 46, polling VCOUNT):

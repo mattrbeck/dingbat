@@ -1718,6 +1718,55 @@ proc run_gb_rev6() =
           "(the frontends say to update), not as another game's")
     check(emu.state_payload() == before, "emulator untouched after those refusals")
 
+# 6. The GBA rev 12 -> 13 migration: a state an older build saved with a
+# stub-BIOS call in progress (savestate.nim migrate_old_bios_call). The
+# states are that build's own, of tests/roms/oldstate.s: asleep in
+# VBlankIntrWait and in Halt, three instructions into the interrupt entry
+# that woke each, and part-way through an LZ77UnCompWram. The first four
+# must run on exactly as the build that wrote them did: each .frames file is
+# its 600 frames after the load, one line a frame (index, pixel 0 - the
+# backdrop, which counts the ROM's loop passes - and an FNV-1a 64 of the
+# frame buffer, low byte of each pixel first). The last is refused by name.
+const OLD_BIOS_CALLS = [
+  ("intrwait-asleep",  "oldstate-0.gba", true),
+  ("intrwait-handler", "oldstate-0.gba", true),
+  ("halt-asleep",      "oldstate-1.gba", true),
+  ("halt-handler",     "oldstate-1.gba", true),
+  ("lz77-mid",         "oldstate-2.gba", false)]
+
+proc frame_line(emu: GBA; index: int): string =
+  var h = 0xCBF29CE484222325'u64
+  for px in emu.ppu.framebuffer:
+    h = (h xor uint64(px and 0xFF)) * 0x100000001B3'u64
+    h = (h xor uint64(px shr 8)) * 0x100000001B3'u64
+  $index & " " & toHex(emu.ppu.framebuffer[0], 4) & " " & toHex(h, 16)
+
+proc run_old_bios_calls() =
+  echo "old stub BIOS: a call an older build left in progress"
+  for (name, rom, resumes) in OLD_BIOS_CALLS:
+    let base = ROM_DIR / "oldstate-" & name
+    let emu = new_gba_for(rom)
+    let before = emu.state_payload()
+    let ok = emu.load_state_bytes(readFile(base & ".state"))
+    if not resumes:
+      check(not ok and last_state_reject_kind == srkIncompatible and
+            "saved inside a BIOS call by an older build" in last_state_error,
+            name & " is refused by name", last_state_error)
+      check(emu.state_payload() == before, name & ": emulator untouched")
+      continue
+    check(ok, name & " loads", last_state_error)
+    if not ok: continue
+    let want = readFile(base & ".frames").splitLines()
+    var first_bad = ""
+    for i in 0 ..< 600:
+      emu.step_frame()
+      let got = emu.frame_line(i)
+      if got != want[i]:
+        first_bad = "frame " & $i & ": " & got & ", the old build " & want[i]
+        break
+    check(first_bad.len == 0, name & " runs on as the old build did (600 frames)",
+          first_bad)
+
 when isMainModule:
   # Run from the repo root: the ROM and corpus paths are relative to it.
   if paramCount() >= 1 and paramStr(1) == "--write-corpus":
@@ -1736,6 +1785,7 @@ when isMainModule:
   run_corpus()
   run_in_process_boundary()
   run_gb_rev6()
+  run_old_bios_calls()
   echo ""
   if failures > 0:
     echo failures, " save-state compatibility check(s) FAILED"

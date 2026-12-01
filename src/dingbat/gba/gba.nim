@@ -12,6 +12,7 @@ import ../common/lut_macros
 import rtc_calendar
 export rtc_calendar
 import storage_chip
+import hle_bios_image
 export storage_chip
 
 # Optimised builds (-d:release, -d:danger) make the core quirky: no call
@@ -1435,8 +1436,8 @@ const S_BIT_IRQ_LATE* {.booldefine.} = true
 const HALT_ENTRY_STALL* {.intdefine.} = 2
   ## Cycles a HALTCNT write stalls the CPU before the halt can end (mmio.nim).
 const HALT_WAKE_INSTR_COST* = 3
-  ## What that instruction costs in Nintendo's BIOS: `bx lr` after Halt's
-  ## HALTCNT write, `bl` after IntrWait's. The HLE charges it by number.
+  ## What that instruction costs in Nintendo's BIOS, after Halt's HALTCNT
+  ## write or IntrWait's. The HLE charges it by number.
 const IRQ_ENTRY_EXTRA* {.intdefine.} = 1
   ## Cycles an IRQ entry costs beyond its pipeline refill (cpu.irq).
 const DMA_ACCESS_WINDOW* {.booldefine.} = true
@@ -1695,7 +1696,6 @@ proc clear_pipeline*(cpu: CPU)
 proc contend_wait(bus: Bus; address: uint32; is32: bool; cost: int): int
 proc contend_wait_ahead*(bus: Bus; address: uint32; is32: bool; ahead: int): int
 proc contend_slow(bus: Bus; address: uint32; is32: bool; cost: int): int {.noinline, raises: [].}
-proc hle_halt_return*(cpu: CPU)
 proc exception_return_restore*(cpu: CPU)
 proc read_instr*(cpu: CPU): uint32 {.inline.}
 # The bank an undefined CPSR mode pattern selects: r13 and r14 read 0 and the
@@ -1703,12 +1703,6 @@ proc read_instr*(cpu: CPU): uint32 {.inline.}
 # docs/dev/hwprobe-results-agb.md). Zeroed on entry, so nothing written survives;
 # r8-r12 and SPSR are unprobed and follow the user bank. Never serialized.
 const UNDEF_BANK* = 6
-# The stub BIOS's room for the HLE's decompression and unpack routines
-# (hle_unc.nim, filled in bus.nim new_bus): ARM instructions, then Thumb ones
-const UNC_ARM_LO* = 0x0C00'u32
-const UNC_ARM_HI* = 0x1530'u32
-const UNC_THUMB_LO* = 0x3A00'u32
-const UNC_THUMB_HI* = 0x4000'u32
 proc mode_bank*(m: CpuMode): int
 
 # Textual includes: the core is one module so the C compiler inlines across

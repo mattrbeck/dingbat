@@ -150,9 +150,8 @@ proc irq_enter*(cpu: CPU) =
     var inflight = 0
     # An interrupt preempting a parked HLE BIOS routine (halt-resume charge)
     # is taken at the caller's next instruction; the console takes it inside
-    # BIOS code: nothing in flight on the gamepak. tools/biosdrv/lz77i.c
-    # (Thumb caller in the cartridge, WAITCNT 0x4317): 0.85 cycles long per
-    # IRQ otherwise.
+    # BIOS code: nothing in flight on the gamepak (Thumb caller in the
+    # cartridge, WAITCNT 0x4317: 0.85 cycles long per IRQ otherwise).
     let hle_body = cpu.halt_resume_charge != 0 and not cpu.halt_resume_pop and
                    lr - 4 == cpu.halt_resume_addr
     if not cpu.halt_wake and not hle_body:
@@ -858,22 +857,6 @@ proc waitloop_skip(cpu: CPU; remaining: int) {.noinline.} =
       bus.load_end += adv
   if s.cycles == s.next_event: s.call_current()
 
-proc hle_halt_return*(cpu: CPU) =
-  ## The stub BIOS's trap at 0x184 (an ARM `swi 0`) in the dispatcher's
-  ## return after Halt's `bx lr` (bus.nim): the console's
-  ## `pop {r11, r12, lr}` off the SVC stack, here the last two words of
-  ## hle_halt's frame (its first, the caller's CPSR, went to SPSR at 0x17C).
-  ## Three reads at the console's addresses (the first where the console has
-  ## r11), then the internal cycle, so a DMA burst granted in the return
-  ## waits for each access (Zelda II's sound FIFO, docs/dev/playtest-bugs.md).
-  let bus = cpu.gba.bus
-  let sp = cpu.r[13]
-  discard bus.read_word(sp - 4)
-  cpu.r[12] = bus.read_word(sp)
-  cpu.r[14] = bus.read_word(sp + 4)
-  cpu.r[13] = sp + 8
-  cpu.idle(1)
-
 proc irq_in_last_waits(cpu: CPU): bool {.inline.} =
   ## IRQ_LAST_WAITS: recognised inside the wait states of the access that
   ## ended the last instruction, so taken after the next one. A wake from
@@ -895,15 +878,15 @@ proc tick_checks(cpu: CPU): bool =
      not cpu.irq_in_last_waits():
     # A halted CPU's interrupt input is synchronised on a stopped clock: the
     # wake comes first, the exception an instruction later (AGB SP,
-    # payloads/wakeirq.s: the BIOS's `bx lr` after HALTCNT has run). The
-    # HLE's Halt is parked in the stub BIOS and runs its `bx lr` too.
+    # payloads/wakeirq.s: the BIOS instruction after the HALTCNT write has
+    # run). A Halt parked in the stub BIOS runs one instruction too.
     if HALT_WAKE_RUNS_ONE and cpu.halt_wake and
        (not cpu.gba.bus.stub_bios or cpu.r[15] < 0x4000'u32):
       discard
     else:
       if HALT_WAKE_RUNS_ONE and cpu.halt_wake:
-        # The HLE's stand-in for that instruction (`bx lr` after Halt, `bl`
-        # after IntrWait: 3 cycles), taken out of the later return charge.
+        # The HLE's stand-in for that instruction (3 cycles), taken out of
+        # the later return charge.
         if cpu.intr_wait_active:
           cpu.gba.bus.add_cycles(HALT_WAKE_INSTR_COST)
         elif cpu.halt_resume_charge >= HALT_WAKE_INSTR_COST:
@@ -940,9 +923,9 @@ proc tick_checks(cpu: CPU): bool =
         # A decompression/copy park: the preempting IRQ returned here,
         # refilling in the caller's region, where the real handler returns
         # into BIOS code (two 1-cycle fetches); take the difference out of
-        # the remainder (tools/biosdrv/lz77i.c, Thumb caller in the cartridge
-        # at WAITCNT 0x4317: ~4 cycles long per IRQ otherwise). A park at a
-        # frame's end adds hle_park_frame_extra.
+        # the remainder (Thumb caller in the cartridge at WAITCNT 0x4317: ~4
+        # cycles long per IRQ otherwise). A park at a frame's end adds
+        # hle_park_frame_extra.
         let extra = cpu.hle_handler_refill_extra(cur)
         if extra > 0: owed -= min(extra, owed)
       let remain = cpu.hle_charge_units_interruptible(owed)
@@ -957,15 +940,14 @@ proc tick_checks(cpu: CPU): bool =
       if not cpu.halt_resume_pop:
         # The routine's return to the caller flushes the gamepak stream, as
         # the uninterrupted SWI's does (hle_swi); the preempting handler's
-        # stream must not carry on (tools/biosdrv/lz77i.c: 2 cycles short
-        # otherwise).
+        # stream must not carry on (2 cycles short otherwise).
         cpu.gba.bus.rom_hot = false
         cpu.gba.bus.rom_next_addr = 1
-      # Dispatcher exit path: pop the caller's r12 from its SVC-stack slot.
+      # The SWI's return restores the caller's r12 from its SVC-stack slot.
       cpu.r[12] = cpu.gba.bus.read_word_internal(cpu.svc_sp() - 8)
       if cpu.halt_resume_pop:
-        # Halt/Stop kept the dispatcher's {r2, lr} frame live on the System
-        # stack; decompression parks never shifted sp and skip this.
+        # Stop kept the SWI's {r2, lr} frame live on the System stack;
+        # decompression parks never shifted sp and skip this.
         cpu.halt_resume_pop = false
         let usp = cpu.sys_sp() + 8
         cpu.r[2] = cpu.gba.bus.read_word_internal(usp - 8)

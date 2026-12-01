@@ -115,8 +115,7 @@ proc sd_ident(cpu: CPU; area: uint32): uint32 {.inline.} =
            (uint32(b[o + 3]) shl 24)
   cpu.gba.bus.read_word_internal(area)
 
-# Register results. Every routine leaves r3 = 0x170 (the dispatcher's return
-# address) unless noted; a refusal leaves the ident word it read in r0, r1 or
+# Register results. Every routine leaves r3 = 0x170 unless noted; a refusal leaves the ident word it read in r0, r1 or
 # r3 (guard.c: all seven idents, null and valid pointers).
 const SD_R3 = 0x170'u32
 
@@ -217,8 +216,8 @@ type SdResid = enum
 
 proc sd_resid(cpu: CPU; usp: uint32; kind: SdResid; area, index: uint32) =
   ## The real routine's pushes below the caller's sp, as it leaves them
-  ## (swistk.c: the 16 words below sp after each SWI). Offsets from sp: 12 holds the
-  ## dispatcher's return address 0x170 for all, then the saved registers
+  ## (the 16 words below sp after each SWI). Offsets from sp: 12 holds
+  ## 0x170 for all, then the saved registers
   ## and the locals the routine stored. SoundDriverMain's mixing locals
   ## below sp-48 are not modelled.
   let bus = cpu.gba.bus
@@ -253,8 +252,8 @@ proc sd_park(cpu: CPU; words = SD_FRAME_WORDS) =
   let caller = uint32(cpu.cpsr)
   # hle_swi charged the return's refill up front (N + S + S16 - 1 in the
   # caller's region); a parked routine pays its refill on the way out
-  # instead. What stays is the dispatcher's `ldrb` of the SWI number from the
-  # caller's code, N16 there (romcall.c; the IWRAM caller is the zero).
+  # instead. What stays is the read of the SWI number from the caller's
+  # code, N16 there (the IWRAM caller is the zero).
   block:
     let bus = cpu.gba.bus
     let page = int(bits_range(ret, 24, 27))
@@ -316,7 +315,7 @@ proc sd_leave(cpu: CPU; exit_cost: int; resid = rsNone; words = SD_FRAME_WORDS) 
 
 proc sd_call(cpu: CPU; target, arg, ret_lr: uint32; step: uint32) =
   ## Call guest code at `target` (bit 0 = Thumb) with r0 = arg, returning to
-  ## the stub trap at ret_lr, as the BIOS's `bx` calls do. The real call
+  ## the stub trap at ret_lr. The real call
   ## reaches the callee later than this jump's own refill, by the callee's
   ## region and ISA (callee.c, callee2.c): 8 in the cartridge, 20 for ARM in
   ## EWRAM, 10 otherwise. Not modelled: an ARM callee at exactly 0x03000000

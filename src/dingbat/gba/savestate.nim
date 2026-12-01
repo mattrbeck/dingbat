@@ -1306,6 +1306,79 @@ proc migrate_intr_wait_frame(gba: GBA) =
   cpu.r[2] = uint32(cpu.read_intr_mirror())
   cpu.set_sys_lr(0x34C'u32)
 
+# ---- rev <= 12 -> 13: a stub-BIOS call an older build left in progress ----
+#
+# Up to rev 12 the stub BIOS kept IntrWait's wait at 0x1000 and its other
+# routines' code in 0xBC0-0x152F and 0x3A00-0x3FFF, and Halt's dispatch
+# pushed three words on the Supervisor stack (status, r12, return address)
+# where every call now pushes four (status, r11, r12, return address;
+# hle_bios.s). Such a state is known by where it runs next: the next
+# instruction, and the return address of an interrupt taken over the call
+# (r14_irq before the BIOS handler's push, the sixth word of its frame
+# after it; only the first frame on the default interrupt stack is read).
+#
+#   IntrWait asleep or its handler running: moved to the same point of
+#     today's routine (the registers and both stacks already agree)
+#   Halt asleep or its handler running: the frame grows to four words
+#     (r11 is still the caller's); the addresses are unchanged
+#   anything else in the old code, and a copy parked mid-way (rev >= 4:
+#     halt_resume_charge without halt_resume_pop): refused, there is no
+#     routine to resume into
+const
+  OLD_INTRWAIT_WAKE   = 0x1004'u32  # the instruction after IntrWait's halt
+  OLD_INTRWAIT_IRQ_LR = 0x1018'u32  # what a handler over the wait returned to
+  HALT_WAKE           = 0x01B4'u32  # hle_bios.s, the same before and after
+  HALT_IRQ_LRS        = [0x0174'u32, 0x01B8'u32]
+  IRQ_STACK_TOP       = 0x03007FA0'u32
+  SVC_STACK_TOP       = 0x03007FE0'u32
+
+proc old_stub_code(a: uint32): bool =
+  (a >= 0x0BC0'u32 and a < 0x1530'u32) or (a >= 0x3A00'u32 and a < 0x4000'u32)
+
+proc migrate_old_bios_call(gba: GBA; rev: uint32) =
+  let cpu = gba.cpu
+  let bus = gba.bus
+  proc refuse() =
+    raise state_error("this save state was saved inside a BIOS call by an " &
+      "older build of dingbat, which this build cannot resume", srkIncompatible)
+  if rev >= 4 and cpu.halt_resume_charge != 0 and not cpu.halt_resume_pop:
+    refuse()
+  let next = cpu.r[15] - (if cpu.cpsr.thumb: 4'u32 else: 8'u32)
+  let in_irq = cast[CpuMode](cpu.cpsr.mode) == modeIRQ
+  let irq_sp = if in_irq: cpu.r[13] else: cpu.reg_banks[mode_bank(modeIRQ)][5]
+  # The return addresses of interrupts in flight: 0 = none
+  let lr_reg = if in_irq and next in [0x18'u32, 0x128'u32]: cpu.r[14] else: 0'u32
+  let framed = irq_sp >= 0x03007F00'u32 and irq_sp <= IRQ_STACK_TOP - 24
+  let lr_frame = if framed: bus.read_word_internal(IRQ_STACK_TOP - 4) else: 0'u32
+  var halt = next == HALT_WAKE
+  for lr in [lr_reg, lr_frame]:
+    if lr == 0 or lr == OLD_INTRWAIT_IRQ_LR: discard
+    elif lr in HALT_IRQ_LRS: halt = true
+    elif old_stub_code(lr - 4): refuse()
+  if next != OLD_INTRWAIT_WAKE and old_stub_code(next): refuse()
+  let ssp = cpu.svc_sp()
+  let depth = SVC_STACK_TOP - ssp
+  if halt:
+    # Two old Halt frames (one called from a handler over the other): the
+    # lower cannot grow
+    if depth >= 24 and depth mod 12 == 0: refuse()
+    # A call that already pushed four words returns through 0x170 too
+    if next != HALT_WAKE and depth == 16: halt = false
+  if halt:
+    bus.write_word_internal(ssp - 4, bus.read_word_internal(ssp))
+    bus.write_word_internal(ssp, cpu.r[11])
+    if cast[CpuMode](cpu.cpsr.mode) == modeSVC: cpu.r[13] = ssp - 4
+    else: cpu.reg_banks[mode_bank(modeSVC)][5] = ssp - 4
+  if next == OLD_INTRWAIT_WAKE:
+    cpu.r[15] = HLE_BIOS_INTRWAIT_WAKE + 8
+    cpu.pipeline.clear()
+    # The old wait raised lr to its re-halt address after the wake; today's
+    # holds it from before the halt
+    cpu.set_sys_lr(0x34C'u32)
+  if lr_reg == OLD_INTRWAIT_IRQ_LR: cpu.r[14] = HLE_BIOS_INTRWAIT_WAKE + 8
+  if lr_frame == OLD_INTRWAIT_IRQ_LR:
+    bus.write_word_internal(IRQ_STACK_TOP - 4, HLE_BIOS_INTRWAIT_WAKE + 8)
+
 proc gba_apply_state(gba: GBA; payload: string; rev: uint32;
                           in_process = false) =
   var r = Reader(buf: payload)
@@ -1388,6 +1461,8 @@ proc gba_apply_state(gba: GBA; payload: string; rev: uint32;
   # After the payload, so the stack it writes into is the restored WRAM
   if rev < 4 and gba.cpu.intr_wait_active:
     gba.migrate_intr_wait_frame()
+  if rev < 13 and gba.bus.stub_bios:
+    gba.migrate_old_bios_call(rev)
   if rev < 9:
     # Rev <= 8 did not carry irq_line: recompute it, but keep
     # halted/halt_wake/stopped. A frame-boundary state nearly always carries

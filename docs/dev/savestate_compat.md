@@ -100,6 +100,7 @@ The reader migrates older revisions instead of refusing:
 | GBA 7→8 | bus `pf_paused=false`, `pf_running=false`, `pf_count=0` | rev ≤ 7 had no pause state; a full buffer re-pauses on the next fetch, and a running prefetcher with credit is running again at once, so at most one branch's refill differs |
 | GB 5→6 | below | the batched carry |
 | GBA 8→9 | no `GBA_SEC_INFLIGHT` section: `irq_line` recomputed (low with a check pending), fetch page dropped, as rev 8 did; memory control and POSTFLG keep the running game's value, as rev 8 did; every other field a new machine's value (sync bits 0-2 clear, stamps 0, no synchroniser raise or stall, capture latch clear, `tm_pre = tm`, PSG `arm_delay` = the current period) | rev 8 dropped these or kept whatever the machine held before the load; the fresh values are what it did when loading into a just-booted game, and they make the load independent of what ran before it |
+| GBA 12→13 | no layout change. A stub-BIOS call in progress: IntrWait's wait is moved to the same point of `hle_bios.s`'s routine, Halt's three-word Supervisor frame grows to four, anything else is refused | below |
 | GB 6→7 | `apu.spsw_rephase_pending=false` (one trailing byte in the APU section) | rev ≤ 6 had no KEY1 re-phase (`APU_SPSW_REPHASE_*`); none pending is what such a build did, whatever the running machine held |
 | GB 7→8 | `apu.env_late_pending=false` (one trailing byte in the APU section); `env_extra_tick` 1 → 1 or 2 by the next stage's parity | rev ≤ 7 had no deferred envelope step; the glitch's "next odd stage" named as a step count |
 | GB 9→10 | each square channel's trigger start-up edge (`start_at`, two deadlines at the end of the APU section): none; the divider's hold after a leaf KEY1 switch (`timer.hold_t`, an i32 at the end of the TIMER section): 0; whether the PPU sits that hold out (a bool at the end of the MEM section): no | rev ≤ 9 kept no start-up edge; one still ahead lasts at most two APU ticks past the frame boundary a state is written on, and only a retrigger inside it reads it (`sq_starting`). The hold (two M-cycles at most, `SPEED_SWITCH_IRQ_LEAF_HOLD_T`) was not carried before, so a load kept the running machine's; none is what every state written outside those two M-cycles holds |
@@ -162,6 +163,39 @@ The test builds both shapes from `hle_intr_wait`'s definition, converts new →
 old → new and asserts a byte-identical payload (up to the rev-9 section, which
 a rev-3 state never had).
 
+**Stub-BIOS calls in progress (GBA rev 13).** Up to rev 12 the stub BIOS
+ran IntrWait from code of its own at 0x1000 and kept other routines' code in
+0xBC0-0x152F and 0x3A00-0x3FFF; since rev 13 the routines are
+`gba/hle_bios.s`'s, elsewhere in the image. The payload did not change, but
+a state can hold a call half done, known by where it runs next: the next
+instruction, and the return address of an interrupt taken over the call (the
+sixth word of the BIOS interrupt handler's first frame on the default
+interrupt stack, or `r14_irq` before the push). `migrate_old_bios_call`
+(`gba/savestate.nim`), under the stub BIOS only:
+
+* **IntrWait / VBlankIntrWait waiting** (next instruction 0x1004, or a
+  handler returning to 0x1018): the registers and both stacks are already
+  the new routine's at its halt, so the program counter moves to the
+  instruction after that halt (the handler's return address to 0x35C) and
+  the System `lr` is set to the routine's re-halt address, 0x34C, which the
+  old code only raised after the wake.
+* **Halt waiting** (next instruction 0x1B4, or a handler returning to 0x174
+  or 0x1B8): the old dispatch pushed status, r12 and the return address on
+  the Supervisor stack; the return now pops status, r11, r12 and the return
+  address. r11 is still the caller's, so the frame is rewritten four words
+  long, one word lower. The addresses are the same in both builds. Two old
+  Halt frames stacked (the Supervisor sp 24, 36, ... below 0x03007FE0) are
+  refused: the lower one cannot grow.
+* **Anything else** in the old code's ranges, and a copy or decompression an
+  older build parked mid-way (`halt_resume_charge` without
+  `halt_resume_pop`, rev 4 on): refused by name ("saved inside a BIOS call
+  by an older build", `srkIncompatible`). The old ranges hold undefined
+  instructions now, so nothing runs there by accident.
+
+`tests/roms/oldstate-*.state` are rev-12 states of `tests/roms/oldstate.s`
+in each shape, with the 600 frames the build that wrote them ran next
+(`.frames`); the test holds this build to them.
+
 **The in-flight section (GBA rev 9).** A frame boundary is an instruction
 boundary, not a quiet one: an interrupt line already up with another check
 still booked, a timer raise inside the synchroniser, a PPU-timed DMA's access
@@ -203,9 +237,10 @@ one bit per channel switched to immediate timing while enabled, with no
 enable edge, which requests nothing until CNT_H disables or edge-enables it.
 Builds before it wrote 0 there, so their states load with no channel blocked.
 
-Two states stay refused: GBA rev ≤ 3 taken mid-IntrWait with the handler
-running, and sub-1 MiB GBA carts' states from before the ROM-buffer resize
-(below).
+Three states stay refused: GBA rev ≤ 3 taken mid-IntrWait with the handler
+running, GBA rev ≤ 12 taken inside a stub-BIOS routine other than IntrWait
+and Halt (above), and sub-1 MiB GBA carts' states from before the ROM-buffer
+resize (below).
 
 ## ROM identity
 

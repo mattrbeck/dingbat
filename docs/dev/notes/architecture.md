@@ -45,7 +45,9 @@ bump the per-core `GBA_PAYLOAD_VERSION`/`GB_PAYLOAD_VERSION` with a migration, g
 `gpio`, `rtc`, `interrupts`, `keypad`, `waitloop`, `hle_bios`, `arm/arm` + `arm/lut`,
 `thumb/thumb`, `cpu`, `apu/` + `apu`, `timer`, `serial`, `dma`, `bus`, `mp2k` / `gs_bon`
 (sound-driver HLE shadow mixers), `ppu`, `mmio`, `savestate`. The annotated include list
-in the hub is the diagram.
+in the hub is the diagram. `hle_bios.s` is the stub BIOS's SWI dispatcher and routines,
+ARM code the emulated CPU runs; `tools/gba_hle_bios.sh` assembles it into
+`hle_bios_image.nim` (a real module, committed), which `bus.nim` lays into the stub image.
 
 `src/dingbat/gb/` (hub `gb.nim`; `link` and `rollback` import it): `mbc/` (one file per
 mapper), `apu/` + `apu`, `interrupts`, `serial`, `timer`, `joypad`, `sgb`, `ppu` (shared

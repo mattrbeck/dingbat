@@ -468,10 +468,9 @@ proc test_nonbus_writers(emu: GBA) =
   for line in 0 .. 159:
     if ppu.obj_line_mask[line][0] != 0 or ppu.obj_line_mask[line][1] != 0:
       pre_nonempty = true
-  # RegisterRamReset runs as stub-BIOS code (hle_unc.nim), and its
-  # dispatcher reads the number from the caller's `swi`: execute a real
-  # `swi 0x01` from IWRAM and let the CPU run the routine back out to the
-  # `b .` after it
+  # RegisterRamReset reads its number from the caller's `swi`: execute a
+  # real `swi 0x01` from IWRAM and let the CPU run back out to the `b .`
+  # after it
   const at = 0x03000100'u32
   emu.bus.write_word_internal(at, 0xEF010000'u32)       # swi 0x01 (ARM)
   emu.bus.write_word_internal(at + 4, 0xEAFFFFFE'u32)   # b .

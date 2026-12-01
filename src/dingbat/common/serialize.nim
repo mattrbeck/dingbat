@@ -75,6 +75,9 @@ const
   #      · 11 the DMA section's sound-FIFO hand-back word (DMA.fifo_chain)
   #      · 12 the interrupt synchroniser's second raise in flight
   #        (IRQ_PIPE_PER_SOURCE: pipe2_raised, pipe2_new, pipe2_at)
+  #      · 13 no layout change: the stub BIOS's routines are hle_bios.s's, and
+  #        a call an older build left in progress is moved onto them or
+  #        refused (savestate.nim migrate_old_bios_call)
   # GB:  1 initial · 2 serial port section · 3 PPU dots_since_frame
   #      · 4 CPU undefined-opcode lockup flag · 5 Super Game Boy section
   #      · 6 the batched carry (docs/dev/savestate_compat.md): STOP mode, the
@@ -95,7 +98,7 @@ const
   #        ch4_restart_edge)
   #      · 12 the tick channel 1's last trigger reached the sweep unit on
   #        (sweep_arrived_at, ch1_sweep_arrive)
-  GBA_PAYLOAD_VERSION* = 12'u32
+  GBA_PAYLOAD_VERSION* = 13'u32
   GB_PAYLOAD_VERSION*  = 12'u32
   # NDS: 1 initial (docs/nds/savestate.md). The payload also carries a hash
   #      of its field layout, checked on load, so a layout change that
