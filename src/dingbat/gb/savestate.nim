@@ -1106,6 +1106,18 @@ proc load_mbc_state(cart: Mbc; r: var Reader) =
 # events (gb/apu.nim). They round-trip through those events so the payload
 # stays byte-identical to the older format.
 
+proc check_sched_state(s: Scheduler) =
+  ## A state is written at a frame boundary, where the clock has just been
+  ## rebased and nothing is left due. An event behind the clock is one no
+  ## step reaches, and a channel deadline taken from it is never caught up:
+  ## its distance does not fit an int when the state is next written.
+  if s.cycles > MAX_EVENT_HORIZON:
+    raise state_error("save state field 'scheduler.cycles' is out of range")
+  for ev in s.events:
+    if ev.cycles - s.cycles > MAX_EVENT_HORIZON:
+      raise state_error("save state scheduler event " & $ev.kind &
+                        " is behind the clock")
+
 proc apu_arm_state_events(gb: GB) =
   # The catch-up guarantees each deadline is in the future.
   gb.apu.apu_catchup_all(gb)
@@ -1279,6 +1291,7 @@ proc gb_apply_state(gb: GB; payload: string; rev: uint32;
       else: 0'i32
   r.expect_tag(GB_SEC_SCHED)
   gb.scheduler.load_from(r, pad = in_process)
+  check_sched_state(gb.scheduler)
   load_ppu_state(gb.ppu, gb, r, rev)
   # A taken HBlank request is live only across a HALT under an armed
   # transfer; none of the rest of that scratch crosses a frame boundary.

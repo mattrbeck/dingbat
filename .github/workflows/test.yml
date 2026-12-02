@@ -853,6 +853,8 @@ jobs:
             .fuzz/crash-*
             .fuzz/timeout-*
             .fuzz/oom-*
+          # .fuzz is a dot directory: without this nothing in it is uploaded.
+          include-hidden-files: true
           retention-days: 14
 
   wasm:

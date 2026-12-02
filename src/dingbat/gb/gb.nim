@@ -2894,7 +2894,7 @@ proc rtc_remaining*(cart: Mbc3): int =
   let s = cart.gb_ref.scheduler
   for ev in s.events:
     if ev.kind == etRtcSecond:
-      return int(ev.cycles - s.cycles)
+      return s.cycles_until(ev)
   RTC_SECOND_CYCLES
 
 proc rtc_increment(cart: Mbc3) =

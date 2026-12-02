@@ -114,6 +114,12 @@ iterator events*(s: Scheduler): Event =
   for i in 0 ..< s.nevents:
     yield s.evbuf[i]
 
+proc cycles_until*(s: Scheduler; ev: Event): int {.inline.} =
+  ## The cycles left before `ev`; 0 for one already due, which a loaded state
+  ## may hold and whose distance, taken unsigned, does not fit an int.
+  if ev.cycles <= s.cycles: 0
+  else: int(min(ev.cycles - s.cycles, CycleCount(int32.high)))
+
 proc schedule*(s: Scheduler; cycles: int; kind: EventType) =
   # Only a corrupt save state fills the buffer (an event chain loaded twice
   # doubles every line). Drop the event rather than write past evbuf: an

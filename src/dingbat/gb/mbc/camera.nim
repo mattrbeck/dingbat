@@ -217,7 +217,7 @@ proc camera_reg_write(cart: PocketCamera; idx: int; val: uint8) =
       let s = cart.gb_ref.scheduler
       var remaining = cart.capture_cycles_left
       for ev in s.events:
-        if ev.kind == etCameraDone: remaining = int(ev.cycles - s.cycles)
+        if ev.kind == etCameraDone: remaining = s.cycles_until(ev)
       cart.capture_cycles_left = max(remaining, 0)
       s.clear(etCameraDone)
       cart.regs[0] = v
