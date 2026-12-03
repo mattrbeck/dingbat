@@ -1,14 +1,64 @@
 # HLE BIOS: known gaps
 
-`src/dingbat/gba/hle_bios.nim`. The HLE BIOS passes the same mGBA suite rows as
-the official BIOS except where noted in `tests/results_mgba_suite.md`. What
-it deliberately does not model:
+The built-in GBA BIOS is three files in `src/dingbat/gba/`: `hle_bios.s`,
+the stub image's code, which the emulated CPU runs; `hle_bios.nim`, the
+SWIs answered in Nim; `hle_sound.nim`, the sound driver. The HLE BIOS
+passes the same mGBA suite rows as the official BIOS except where noted in
+`tests/results_mgba_suite.md`. What it does not model:
 
+* **The routines in `hle_bios.s`**: the SWI dispatcher, the interrupt and
+  exception entries, RegisterRamReset, Halt, IntrWait, VBlankIntrWait, Div,
+  DivArm, Sqrt, ArcTan, ArcTan2, CpuSet, CpuFastSet, GetBiosChecksum,
+  BgAffineSet, ObjAffineSet, BitUnPack, LZ77UnCompWram/Vram, HuffUnComp,
+  RLUnCompWram/Vram, the Diff filters, SoundBias and MidiKey2Freq. Each
+  gives the results GBATEK lists, makes its bus accesses in the console's
+  order and takes the console's call time. Being code, a call is
+  interrupted, yields to DMA, stops at a frame's end and is held by a save
+  state like any other. Not modelled:
+  - the cycle each access falls on inside a call. The call's total and the
+    order are the console's; the cycles in between are this code's, except
+    those the comments in `hle_bios.s` give (the dispatcher, Halt, IntrWait).
+    A timer read, a DMA or an interrupt that races the middle of a call can
+    land an access early or late. `tools/playtest/hlecmp.py` (every frame
+    hash of every playtest script, HLE against the official BIOS): 201 of
+    234 games identical on 2026-12-02;
+  - the registers an interrupt handler finds mid-call, other than in
+    IntrWait, VBlankIntrWait and Halt, whose values and return addresses
+    the comments list. Elsewhere r0-r12 and the interrupted address are
+    this code's. The values a call returns are the console's where the
+    comments name them;
+  - BIOS open bus: a read of BIOS memory from outside it returns the last
+    word the BIOS fetched, and those words are the stub's own except at the
+    points the comments name. GetBiosChecksum returns the console's sum, but a handler that
+    interrupts it finds a partial sum of the stub;
+  - a MidiKey2Freq key negative as a signed word counts as a key above
+    178; the console returns something else;
+  - the routines' addresses are part of the save-state format: a state
+    holds the program counter and return addresses inside the image, so a
+    routine that moves needs a migration (`docs/dev/savestate_compat.md`,
+    "Stub-BIOS calls in progress"). A state of revision 12 or older saved
+    inside a stub call is refused, except in IntrWait and Halt.
+* **With Nintendo's BIOS mapped** (`--hle-after-bios`, or the HLE with a
+  BIOS file given) the image runs every routine above and the sound driver
+  itself. SoftReset, Stop, MultiBoot and SoundGetJumpList stay the HLE's.
+* **SoftReset** is Nim: its effects happen at once and its time is charged
+  in one piece, so no interrupt or DMA falls inside it.
+* **Stop** is Nim: it parks on the caller's own instruction and runs no
+  BIOS code. Sound, video and timers keep running under it; the console
+  stops them. Its time after the wake is assumed to be Halt's.
+* **MultiBoot (0x25)** returns failure. **HardReset (0x26)**, CustomHalt (0x27)
+  and numbers above 0x2A are not implemented: logged, and the call returns.
+* **The reset vector (a jump to 0) re-runs an HLE boot** that waits out the
+  real duration (270 vblanks plus the tail to scanline 126, measured against
+  real-BIOS execution) with the display force-blanked and hands over the
+  measured post-boot state — but VRAM/palette keep the pre-jump contents
+  (no logo) and the jingle is silent. A jump landing exactly on a vblank
+  start counts that vblank.
 * **The BIOS-resident MP2K sound driver** (`hle_sound.nim`) is modelled
   from the real BIOS's observed behaviour (probe ROMs and harness in
   `tools/biosdrv`, `tests/biosdrv_probe.nim`): SoundDriverInit, Mode, VSync,
-  VSyncOff, VSyncOn, ChannelClear, SoundDriverMain's PCM mixer, MidiKey2Freq
-  and every SoundGetJumpList function (the score commands, TrackStop with
+  VSyncOff, VSyncOn, ChannelClear, SoundDriverMain's PCM mixer and every
+  SoundGetJumpList function (the score commands, TrackStop with
   its CgbOscOff calls, FadeOutBody, TrkVolPitSet, SampleFreqSet,
   RealClearChain). Results, register and SoundArea stores are exact in the
   probes; the setup routines, SampleFreqSet and the jump-list functions are
@@ -40,8 +90,6 @@ it deliberately does not model:
   - the MusicPlayer SWIs 0x20-0x24 and the BIOS's own sequencer entry
     (SoundInfo +0x38, 0x2425) are stubs: no title in the library census
     calls them;
-  - a MidiKey2Freq key negative as a signed word is clamped (the real
-    routine indexes out of its table);
   - an ARM callback at exactly 0x03000000 is entered 10 cycles later than
     by the real call; Cyberdrive Zoids' voice command with its tone table
     in the cartridge returns a cycle early.
@@ -54,67 +102,4 @@ it deliberately does not model:
   SoundDriverMain pass, on a SoundArea it set up itself, runs ~20 cycles
   long; not pinned down), Phantasy Star Collection's one lag frame, Lizzie
   McGuire (E)'s frames from 372 and X-Men's from 1680 (streams identical).
-* **The routines run as stub-BIOS code** (`hle_unc.nim`): RegisterRamReset,
-  IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, ArcTan, ArcTan2, CpuSet,
-  CpuFastSet, GetBiosChecksum, BgAffineSet, ObjAffineSet, BitUnPack,
-  LZ77UnCompWram/Vram, HuffUnComp, RLUnCompWram/Vram, the Diff filters,
-  SoundBias and MidiKey2Freq, and the SWI dispatch and return around them.
-  Each console instruction is a step of its own in the stub BIOS that makes
-  that instruction's accesses and internal cycles, in its order, so
-  interrupts are taken at the console's boundaries (the dispatcher's window
-  between its `msr` and the routine included), DMA is granted between the
-  accesses and runs under the internal cycles, renderer contention meets
-  each access as it is made, a handler or the renderer sees the output
-  written so far, the frame loop stops between two steps and a save state
-  holds a routine in progress. Every step of every call matches the
-  official BIOS in this core on the tools/biosdrv probes (steptrace.nim,
-  stepcmp.py; docs/dev/playtest-bugs.md, the stub-BIOS section). Not modelled:
-  - the registers an interrupt handler finds are the console's for
-    LZ77UnCompWram/Vram and IntrWait (r12 = 0x04000000, r4 = 1, r2 the
-    mirror, lr the console's return addresses); in the other routines r0-r12
-    mid-call hold this file's state (within the registers the console's
-    routine uses; the values left at the end are the console's), and the
-    IRQ's lr and the return addresses pushed on the System stack are stub
-    label addresses, not the console's BIOS addresses. The dispatcher's
-    r12 is a label address too;
-  - a BIOS read from a routine's body (the open-bus value an access to an
-    unmapped region returns, a BIOS-source CpuSet or decompression stream)
-    sees the stub, not the official image; GetBiosChecksum returns the
-    official sum, but a handler sees no partial sum in r0 mid-call;
-  - Div and DivArm with a zero divisor and a dividend of 2 or more hang the
-    console; here they return as for a dividend of 1;
-  - a MidiKey2Freq key negative as a signed word is clamped (the console
-    indexes out of its table);
-  - the step labels' order is part of the save-state format (a state holds
-    r15 inside the stub): new steps may only be appended to the enums;
-  - a state saved by an earlier build mid-copy, mid-decompression or inside
-    an IntrWait resumes on the old parked paths (`hle_copy.nim`, the
-    halt-resume fields), which keep the earlier gaps (no nesting, finished
-    output seen mid-call); one saved in an interrupted RegisterRamReset
-    (r0 bit 31, the old continuation) runs the routine again from its
-    start on the flags in r0's low byte.
-* **Halt** runs the console's code from the dispatcher's `msr` on: the
-  stub BIOS holds the routine after it and the dispatcher's return
-  (0x164-0x1B4, 0x170-0x188), so the HALTCNT write, every interrupt
-  boundary and every access a DMA burst can wait on are the console's, and
-  it nests. What stays modelled is the dispatch up to the `msr` (the
-  comment read and the `msr` at measured offsets, `hle_halt`) and the SVC
-  frame: three words, the caller's CPSR where the console's dispatcher
-  keeps r11 and nothing where it keeps the SPSR, popped by a trap at 0x184
-  that reads the console's three words (`cpu.hle_halt_return`). So it
-  only runs over the stub: with Nintendo's BIOS mapped (`--hle-after-bios`,
-  or the HLE with a BIOS file given) the image runs its own Halt
-  (`hle_takes`), since the image's return pops four words. Until
-  2026-10-13 a Halt there took the HLE path, parked in the image and came
-  back through a word that was never pushed, to 0 (docs/dev/playtest-bugs.md,
-  "Metroid Fusion hung at boot over Nintendo's BIOS";
-  `tests/swihalt_test.nim`).
-* **Stop** keeps its model (the halt-resume fields), under the stub and
-  with an image mapped alike: it parks on the caller's own instruction and
-  runs no BIOS code, so the image's return never sees its frame.
-* **The reset vector (a jump to 0) re-runs an HLE boot** that waits out the
-  real duration (270 vblanks plus the tail to scanline 126, measured against
-  real-BIOS execution) with the display force-blanked and hands over the
-  measured post-boot state — but VRAM/palette keep the pre-jump contents
-  (no logo) and the jingle is silent. A jump landing exactly on a vblank
-  start counts that vblank.
+  These figures predate `hle_bios.s` and have not been measured again.

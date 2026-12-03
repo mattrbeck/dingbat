@@ -374,10 +374,9 @@ proc hle_soft_reset[B](cpu: ArmCpu[B]) =
   ## lr/spsr of SVC and IRQ, enter System mode (IRQs on, FIQs off, as on
   ## the console) and `bx [return address]`.
   ## The ARM9 also sets CP15 control to 0x12078 and invalidates both
-  ## caches, the data cache without cleaning it (GBATEK "BIOS Reset
-  ## Functions": "flushes caches"; the ARM9 BIOS's routine at 0xFFFF0778,
-  ## called from its SoftReset, writes control then C7,C5,0 and C7,C6,0
-  ## and drains the write buffer).
+  ## caches; dirty data-cache lines are dropped, not written back (GBATEK
+  ## "BIOS Reset Functions": "flushes caches and write buffer, and sets
+  ## the CP15 control register to 12078h").
   mixin armv5, read32, write32, cp15_read, cp15_write
   var sp_svc, sp_irq, sp_sys, clear_base, entry_ptr: uint32
   when armv5(B):
