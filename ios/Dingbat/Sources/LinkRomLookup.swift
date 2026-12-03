@@ -75,3 +75,56 @@ enum LinkRomLookup {
         return nil
     }
 }
+
+/// A friend's game that came over the link, kept a while so that linking
+/// again soon does not send it again (web rbHoldRom): a file in Caches named
+/// for its identity, its modification time the last link that used it. Never
+/// a library game; gone two hours after that link.
+enum LinkHeldRoms {
+    static let keep: TimeInterval = 2 * 60 * 60
+
+    private static var dir: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("link-held")
+    }
+
+    private static func url(_ id: RomIdentity) -> URL {
+        dir.appendingPathComponent(String(format: "%x-%x-%x.rom", id.len, id.crc, id.fnv))
+    }
+
+    private static func live(_ at: Date?, _ now: Date) -> Bool {
+        guard let age = at.map({ now.timeIntervalSince($0) }) else { return false }
+        return age >= 0 && age < keep
+    }
+
+    static func expire(now: Date = Date()) {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for f in files where !live(try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, now) {
+            try? fm.removeItem(at: f)
+        }
+    }
+
+    /// No room for it: just not kept.
+    static func hold(_ id: RomIdentity, _ bytes: Data) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? bytes.write(to: url(id), options: .atomic)
+    }
+
+    /// The two hours start again.
+    static func touch(_ id: RomIdentity, now: Date = Date()) {
+        try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url(id).path)
+    }
+
+    /// The held bytes that are exactly `want`, or nil. Off the main thread.
+    static func find(_ want: RomIdentity, now: Date = Date()) -> Data? {
+        expire(now: now)
+        let f = url(want)
+        guard let bytes = try? Data(contentsOf: f) else { return nil }
+        guard RomIdentity(bytes) == want else {
+            try? FileManager.default.removeItem(at: f)
+            return nil
+        }
+        touch(want, now: now)
+        return bytes
+    }
+}

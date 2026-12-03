@@ -21,6 +21,7 @@ struct DingbatApp: App {
         _ = LaunchIntro.shared
         dingbat_init()
         Settings.shared.apply()
+        DispatchQueue.global(qos: .utility).async { LinkHeldRoms.expire() }
         Supporter.installLifecycle()
         Peripherals.shared.install()
         Task { @MainActor in

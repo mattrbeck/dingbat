@@ -7208,6 +7208,7 @@ const isQuotaError = (e) =>
 // the older one is then not put back over it, and the result is null.
 const dbPutRoomy = async (key, value, keep, superseded = () => false) => {
   let freed = 0;
+  let evictedHeld = false;
   let evictedCkpts = false;
   // Any retry, after checkpoints or ROMs gave way: both awaits let a newer
   // value (or a reset, delete or import) in (bug_ckpt_evict_retry_*).
@@ -7224,7 +7225,12 @@ const dbPutRoomy = async (key, value, keep, superseded = () => false) => {
     } catch (e) {
       if (!isQuotaError(e)) throw e;
       retried = true;
-      // Other games' earlier moments go first, then ROM files.
+      // A friend's game held from a link goes first of all, then other
+      // games' earlier moments, then ROM files.
+      if (!evictedHeld) {
+        evictedHeld = true;
+        if (await expireHeldRoms(true)) continue;
+      }
       if (!evictedCkpts) {
         evictedCkpts = true;
         if (await evictCheckpoints(keep)) continue;
@@ -10158,6 +10164,33 @@ const startCheckpointClock = (name) => {
     if (currentOriginalName !== name) return;
     ckptPlayBase = Math.max(idx.play || 0, ...idx.list.map((e) => e.play || 0));
   });
+};
+
+// A friend's game that came over the link is kept a while (netplay.js
+// rbHoldRom), so linking again soon does not send it again: its bytes under
+// "linkrom:<id>", the time each was last linked with under HELD_ROMS_KEY.
+// Never a library game, never on Drive.
+const HELD_ROM_PREFIX = "linkrom:";
+const HELD_ROMS_KEY = "linkromheld";
+const HELD_ROM_MS = 2 * 60 * 60 * 1000;
+const heldRomTimes = async () => (await dbGet(HELD_ROMS_KEY)) || {};
+const heldRomLive = (at, now) => now - at >= 0 && now - at < HELD_ROM_MS;
+
+// Two hours after its last link (or with no time on record), a held game
+// goes. `all`: every one, now.
+const expireHeldRoms = async (all = false) => {
+  const times = await heldRomTimes(), now = Date.now();
+  let freed = false;
+  for (const k of await dbKeys()) {
+    if (typeof k !== "string" || !k.startsWith(HELD_ROM_PREFIX)) continue;
+    if (!all && heldRomLive(times[k], now)) continue;
+    await dbDelete(k);
+    freed = true;
+  }
+  const kept = {};
+  for (const [k, at] of Object.entries(times)) if (!all && heldRomLive(at, now)) kept[k] = at;
+  if (Object.keys(kept).length !== Object.keys(times).length) await dbPut(HELD_ROMS_KEY, kept);
+  return freed;
 };
 
 // Storage running out: other games' checkpoints go before any ROM does.
@@ -20364,6 +20397,7 @@ var Module = {
     // first pull has had its say.
     setTimeout(() => { offerThumbnailsAfterBoot().catch(() => {}); }, 1500);
     setTimeout(() => { packStoredStates().catch(() => {}); }, 4000);
+    setTimeout(() => { expireHeldRoms().catch(() => {}); }, 4000);
     offerStateRetry().catch(() => {});
     let frameCount = 0;
     const SAMPLE_RATE = 32768; // GBA/GB native sample rate

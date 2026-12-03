@@ -57,6 +57,14 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   whose ROM differs is asked about first ("Your friend is playing “TITLE”, a different
   game than you…"); until both say yes no ROM is sent or started on either side. The
   title is the cartridge header's, cleaned to printable ASCII, at most 16 characters.
+- **A friend's game that came over is held for two hours after the last link that
+  used it**, so linking again soon answers "have it" instead of taking it again (web
+  `rbHoldRom` / `expireHeldRoms`, IndexedDB `linkrom:<id>`; iOS `LinkHeldRoms`,
+  `Caches/link-held`). It is asked for by the identity the friend's hello names
+  (length, CRC-32, FNV-1a) and its bytes are measured again before use; the question
+  above is still asked every time. It is never a library game, cannot be opened or
+  exported, and does not go to Drive. Expiry runs at launch and at each link; on the
+  web it is also the first thing to go when storage runs out.
 - **Sizes are capped before anything is allocated**: a ROM at `RB_ROM_MAX` (48 MiB), a
   state or re-sync state at `RB_STATE_MAX` (8 MiB), the same on iOS (`romMax`,
   `stateMax`). Chunks past an announced size are dropped.

@@ -132,6 +132,8 @@ final class NetLink: ObservableObject {
         var remoteRomId: RomIdentity?
         /// The friend's ROM came from this library; ours is already theirs.
         var romFromLibrary = false
+        /// The friend's ROM is held for the next link (LinkHeldRoms).
+        var held: RomIdentity?
         var friendHasRom = false
         var localState = Data()
         var remoteState: Data?
@@ -1093,6 +1095,12 @@ final class NetLink: ObservableObject {
                 }
                 rb.remoteRom = rb.romBuf
                 rb.romBuf = Data()
+                // Only a friend that names its whole ROM can be answered
+                // next time.
+                if let id = rb.remoteRomId, let bytes = rb.remoteRom {
+                    rb.held = id
+                    DispatchQueue.global(qos: .utility).async { LinkHeldRoms.hold(id, bytes) }
+                }
             }
         default:
             return
@@ -1105,14 +1113,17 @@ final class NetLink: ObservableObject {
     private func answerRom(_ want: RomIdentity, _ rb: RB, _ s: Session) {
         let entries = RomLibrary.shared.entries
         DispatchQueue.global(qos: .userInitiated).async {
-            let bytes = LinkRomLookup.find(want, in: entries)
+            let own = LinkRomLookup.find(want, in: entries)
+            let bytes = own ?? LinkHeldRoms.find(want)
             DispatchQueue.main.async { [weak self] in
                 guard let self, s.rb === rb else { return }
                 if let bytes {
                     rb.remoteRom = bytes
                     rb.remoteRomLen = bytes.count
-                    rb.romFromLibrary = true
-                    print("netlink: the friend's game is in the library — not transferred")
+                    rb.romFromLibrary = own != nil
+                    if own == nil { rb.held = want }
+                    print(own != nil ? "netlink: the friend's game is in the library — not transferred"
+                                     : "netlink: the friend's game is still here from an earlier link — not transferred")
                     self.send([Self.haveRom], s)
                 } else {
                     self.send([Self.needRom], s)
@@ -2073,6 +2084,8 @@ final class NetLink: ObservableObject {
         }
         if let rb = s.rb {
             rsStop(rb)
+            // The two hours run from the session's end, not its start.
+            if let id = rb.held { DispatchQueue.global(qos: .utility).async { LinkHeldRoms.touch(id) } }
             // A deliberate end: the friend mustn't redial. It says why, so
             // a give-up reads as one on the friend's side too.
             if s.started && !rb.byeIn { send([Self.bye, why == "gave-up" ? 1 : 0], s) }

@@ -1308,16 +1308,54 @@ const rbFindLocalRom = async (want) => {
   return found;
 };
 
+// The friend's game as it came over the link, kept for the next link (index.js
+// HELD_ROM_PREFIX). Storage with no room for it just does not keep it.
+const rbHeldKey = (id) => HELD_ROM_PREFIX + [id.len, id.crc, id.fnv].map((n) => n.toString(16)).join("-");
+const rbTouchHeld = async (key) => {
+  const times = await heldRomTimes();
+  times[key] = Date.now();
+  await dbPut(HELD_ROMS_KEY, times);
+};
+const rbHoldRom = async (id, bytes) => {
+  const key = rbHeldKey(id);
+  try {
+    await dbPut(key, bytes);
+    await rbTouchHeld(key);
+  } catch {
+    await dbDelete(key).catch(() => {});
+  }
+};
+
+// A held game whose bytes are exactly the ROM `want` names, or null.
+const rbFindHeldRom = async (want) => {
+  await expireHeldRoms();
+  const key = rbHeldKey(want);
+  if (!(key in await heldRomTimes())) return null;
+  const bytes = await dbGet(key);
+  if (bytes && rbSameRom(rbRomId(bytes), want)) return bytes;
+  await dbDelete(key);
+  return null;
+};
+
 // The friend named its whole ROM: answer whether it needs to come over.
 const rbAnswerRom = async (rb, want) => {
-  let bytes = null;
+  let bytes = null, held = false;
   try { bytes = await rbFindLocalRom(want); } catch {}
+  if (!bytes) {
+    try { bytes = await rbFindHeldRom(want); } catch {}
+    held = !!bytes;
+  }
   if (net?.rb !== rb) return;
   if (bytes) {
     rb.remoteRom = bytes;
     rb.remoteRomLen = rb.remoteRomGot = bytes.length;
-    rb.romFromLibrary = true;
-    log("netplay: your friend's game is in the library — not transferred");
+    rb.romFromLibrary = !held;
+    if (held) {
+      rb.heldKey = rbHeldKey(want);
+      rbTouchHeld(rb.heldKey).catch(() => {});
+    }
+    log(held ? "netplay: your friend's game is still here from an earlier link — not transferred"
+             : "netplay: your friend's game is in the library — not transferred");
     rbSend(new Uint8Array([RB_HAVE_ROM]));
   } else {
     rbSend(new Uint8Array([RB_NEED_ROM]));
@@ -1786,6 +1824,11 @@ const rbMessage = (data) => {
       }
       rb.remoteRom = rb.romBuf;
       rb.romBuf = null;
+      // Only a friend that names its whole ROM can be answered next time.
+      if (rb.remoteRomId) {
+        rb.heldKey = rbHeldKey(rb.remoteRomId);
+        rbHoldRom(rb.remoteRomId, rb.remoteRom);
+      }
     }
   }
   rbTryInit();
@@ -2382,6 +2425,8 @@ const netShutdown = async (opts) => {
     clearTimeout(s.redialTimer);
     clearTimeout(s.rtcDeadline);
     if (s.rb) clearInterval(s.rb.pingTimer);
+    // The two hours run from the session's end, not its start.
+    if (s.rb?.heldKey) rbTouchHeld(s.rb.heldKey).catch(() => {});
   }
   // Thaw the game frozen at modal open, even if rb was never created; but not
   // while the modal stays up for a retry (netFail), which the freeze is for.
