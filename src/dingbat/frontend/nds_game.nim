@@ -1,4 +1,4 @@
-## A DS game on the desktop (Settings > General > Advanced > DS Beta): the
+## A DS game on the desktop (Settings > General > Advanced > DS beta): the
 ## windowless parts, so tests/desktop_nds_test.nim builds them headless.
 ## Follows the web (src/dingbat_nds_wasm.nim) and iOS (src/dingbat_ios.nim)
 ## front ends; docs/nds/desktop.md.

@@ -113,7 +113,7 @@ test("the words are terse: no footers, no descriptions, no locks", () => {
     }
   }
   const src = readFileSync(new URL("../settings.js", import.meta.url), "utf8");
-  for (const old of ["LCD response", "(SWI)", "DS Beta", "HLE", "Supporter"]) {
+  for (const old of ["LCD response", "(SWI)", "HLE", "Supporter"]) {
     assert.ok(!src.includes(old), `"${old}" is not a word Settings uses`);
   }
 });
@@ -220,7 +220,7 @@ test("the root list links every top pane, and a sub-pane links back up", () => {
   const links = nav.all((e) => e.tag === "a");
   eq(links.map((a) => a.href), SettingsMap.TOP_IDS.map((id) => "#settings/" + id));
   const ds = links.find((a) => a.dataset.pane === "ds");
-  assert.ok(ds.is("ds-beta-only"), "Nintendo DS shows only with DS support on");
+  assert.ok(ds.is("ds-beta-only"), "Nintendo DS shows only with DS beta on");
   const badge = ds.all((e) => e.is("s-badge"))[0];
   eq([badge.textContent, badge.dataset.short], ["Experimental", "Exp."]);
 
@@ -414,7 +414,7 @@ test("a key row stops waiting when focus moves on, and an unbound key reads None
   eq([cap(0), cap(4)], ["Z", "None"]);
 });
 
-test("the Nintendo DS pane is there only with DS support on", async () => {
+test("the Nintendo DS pane is there only with DS beta on", async () => {
   const { app, pane } = await withHistory();
   app.sandbox.history.replaceState(null, "", "/#settings/ds");
   app.runIn("settingsRouteNow()");

@@ -17,7 +17,7 @@ type
     bios_mode*: cint   # 0 = HLE, 1 = real BIOS, 2 = real BIOS init + HLE SWIs
     visible*:   bool
     overrides*: string # command-line BIOS options in force this run (describe())
-    # The DS's dumps, shown only with DS Beta on: ARM9 BIOS, ARM7 BIOS, firmware
+    # The DS's dumps, shown only with DS beta on: ARM9 BIOS, ARM7 BIOS, firmware
     show_ds*:   bool
     ds_bufs*:   array[3, array[BUF_SIZE, char]]
 

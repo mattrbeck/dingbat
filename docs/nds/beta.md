@@ -1,7 +1,7 @@
-# DS Beta
+# DS beta
 
 DS games are on main behind one switch per device, **Settings > General >
-Advanced > DS Beta**, off by default, on the web, in the iOS app and on the
+Advanced > DS beta**, off by default, on the web, in the iOS app and on the
 desktop. Off, each front end is what it was before the DS core; on, `.nds`
 games load and play.
 
@@ -31,12 +31,12 @@ What was checked to be unchanged with the switch off, against main
   (empty, 1-10 games, chips, sort, tile menus), GBA/GB/SGB play under every
   filter and colour correction, the touch controls' and bar buttons' boxes,
   the menu, every Settings section, Rewind to a Moment, Report a Bug. The
-  one difference is the DS Beta row at the end of General > Advanced. The
+  one difference is the DS beta row at the end of General > Advanced. The
   requests match except two small scripts (`nds/ndsutil.js`,
   `nds/ndsaudio.js`); the DS core is never fetched.
 - The iOS app on an iPhone and an iPad, upright and sideways: library,
   GBA/GB play with the menu, Settings, the Rewind and Report a Bug sheets.
-  Again only the DS Beta row differs.
+  Again only the DS beta row differs.
 - GB/GBC/GBA emulation: 717 ROMs (the committed test ROMs, 14 GB/GBC carts
   and 483 GBA games covering every save chip), 2000 frames under two input
   scripts with the RTC held: frames, state payloads and images, save chips

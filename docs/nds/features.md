@@ -5,7 +5,7 @@ timeline, run-ahead and cheats (Action Replay DS, unencrypted CodeBreaker
 DS) work for DS games in the web app; rewind, the scrubber and the timeline
 in the iOS app too**. Clips, the link cable and the library-pictures batch
 are still off; iOS still gates run-ahead and cheats for DS games. DS games
-load only with DS Beta on (docs/nds/beta.md).
+load only with DS beta on (docs/nds/beta.md).
 
 ## Where each one stands
 

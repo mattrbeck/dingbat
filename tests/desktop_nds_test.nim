@@ -1,4 +1,4 @@
-## The desktop's DS Beta (Settings > General > Advanced; docs/nds/desktop.md).
+## The desktop's DS beta (Settings > General > Advanced; docs/nds/desktop.md).
 ## Off (the default) the app is what it was: a .nds is no ROM to the file
 ## dialog or a drop, a zip holding only one has no ROM in it, the DS's
 ## bindings hold nothing, and the settings file is byte for byte the one a
@@ -60,14 +60,14 @@ block:
 echo "Off: the settings file is the one it was"
 block:
   let cfg = new_config()
-  check not cfg.ds_beta, "DS Beta defaults off"
+  check not cfg.ds_beta, "DS beta defaults off"
   let path = dir / "off.yml"
   save_config_file(cfg, path)
   let text = readFile(path)
   # The key, quoted: a path in the file (the checkout's own) may hold "nds".
   check "\"nds\"" notin text, "a default file names nothing of the DS"
   check text.endsWith("  sgb_border: true\n"), "and ends where it always did"
-  # Keys a build without DS Beta never wrote are still not written when
+  # Keys a build without DS beta never wrote are still not written when
   # the DS's own settings are at their defaults
   let back = load_config_file(path)
   check not back.ds_beta and back.nds_keybindings == default_ds_keybindings() and
@@ -110,7 +110,7 @@ block:
   let path = dir / "on.yml"
   save_config_file(cfg, path)
   let back = load_config_file(path)
-  check back.ds_beta, "DS Beta"
+  check back.ds_beta, "DS beta"
   check back.nds_bios9_path == "/b/bios9.bin" and back.nds_bios7_path == "/b/bios7.bin" and
         back.nds_firmware_path == "/b/firmware.bin", "the dumps"
   check back.nds_keybindings == cfg.nds_keybindings, "the keys"
@@ -127,19 +127,19 @@ block:
   let a = readFile(path).splitLines()
   let b = readFile(dir / "default.yml").splitLines()
   check "\"nds\"" notin readFile(path) and a.len == b.len, "off again: no DS section"
-  # A second window's DS Beta survives this one's save
+  # A second window's DS beta survives this one's save
   let other = load_config_file(path)
   other.ds_beta = true
   save_config_file(other, path)
   back.volume = 40
   save_config_file(back, path)
   let merged = load_config_file(path)
-  check merged.ds_beta and merged.volume == 40, "another window's DS Beta is kept"
+  check merged.ds_beta and merged.volume == 40, "another window's DS beta is kept"
   # Reset to Defaults keeps the dumps, as it keeps the GBA BIOS
   merged.nds_bios9_path = "/b/bios9.bin"
   merged.reset_to_defaults()
   check not merged.ds_beta and merged.nds_bios9_path == "/b/bios9.bin",
-        "Reset to Defaults: DS Beta off, the dumps kept"
+        "Reset to Defaults: DS beta off, the dumps kept"
 
 echo "The DS 3D resolution is in the file only when it is not native"
 block:
@@ -150,7 +150,7 @@ block:
   save_config_file(cfg, path)
   let text = readFile(path)
   check "\nnds:\n  hd: 3\n" in text, "3x is written under nds: hd"
-  check "beta" notin text, "on its own (DS Beta is not written with it)"
+  check "beta" notin text, "on its own (DS beta is not written with it)"
   let back = load_config_file(path)
   check back.nds_hd == 3 and same_file(back, cfg), "and reads back"
   back.nds_hd = 1

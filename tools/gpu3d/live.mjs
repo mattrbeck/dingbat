@@ -1,5 +1,5 @@
 // The GPU 3D prototype in the real web app (docs/nds/gpu3d.md): loads a DS
-// game and a save state in headless Chromium (DS Beta on), then
+// game and a save state in headless Chromium (DS beta on), then
 //  - checks the live GPU path against the core's software HD: both turned
 //    on at the same frame, each frame's HD screens compared dot for dot;
 //  - times frames unpaced (ndsGpuBench): native, software HD and GPU HD;

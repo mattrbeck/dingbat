@@ -533,9 +533,9 @@ private struct PaneContent: View {
     private var general: [SSection] {
         let advanced: [SRow] = unlocked
             ? [.nav("Save webhook", value: s.saveWebhook.isEmpty ? "Off" : "On", to: .webhook),
-               .toggle("DS support", $s.dsBeta, badge: .highlyExperimental)]
+               .toggle("DS beta", $s.dsBeta, badge: .highlyExperimental)]
             : [.nav("Save webhook", locked: .advanced, to: .webhook),
-               .toggle("DS support", .constant(false), badge: .highlyExperimental, locked: .advanced)]
+               .toggle("DS beta", .constant(false), badge: .highlyExperimental, locked: .advanced)]
         return [
             SSection("Advanced", advanced),
             SSection("About", [.custom("version", VersionRow()), .nav("Acknowledgements", to: .acknowledgements)]),

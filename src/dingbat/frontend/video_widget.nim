@@ -10,7 +10,7 @@ type
     preserve_aspect*: bool
     sgb_enable*:  bool
     sgb_border*:  bool
-    nds_hd*:      cint   # DS 3D resolution, 1..4 (shown only with DS Beta on)
+    nds_hd*:      cint   # DS 3D resolution, 1..4 (shown only with DS beta on)
     show_ds*:     bool
     visible*:     bool
 

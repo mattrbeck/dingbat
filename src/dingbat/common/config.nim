@@ -311,7 +311,7 @@ type
     # The window was fullscreen when dingbat last quit (or last toggled it);
     # window_restore.nim decides whether the next start honours it.
     fullscreen*:        bool
-    # DS Beta (Settings > General > Advanced): .nds games load. The "nds" keys
+    # DS beta (Settings > General > Advanced): .nds games load. The "nds" keys
     # below are written only when they differ from their defaults, so a file
     # from a user who never turned it on stays as it was.
     ds_beta*:           bool
@@ -645,7 +645,7 @@ proc config_entries(cfg: Config): seq[ConfigEntry] =
   let bios = if cfg.bios_path.len > 0: " " & yaml_str(cfg.bios_path) else: ""
   let bootrom = if cfg.gb_bootrom_path.len > 0: " " & yaml_str(cfg.gb_bootrom_path) else: ""
   # The DS keys: "" (not written) at their defaults, so a file written with
-  # DS Beta never touched is the file a build without it writes.
+  # DS beta never touched is the file a build without it writes.
   proc nds_path(name, path: string): string =
     if path.len > 0: "  " & name & ": " & yaml_str(path) else: ""
   proc nds_bindings(name: string; t, defaults: Table[cint, DsInput];

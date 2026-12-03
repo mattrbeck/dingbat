@@ -8,7 +8,7 @@ Display only: with HD on, the 1x screens, the machine and its save state
 are byte for byte what they are with it off.
 
 On main (2026-10-09) behind Settings > Nintendo DS > 3D resolution
-(Native, 2x, 3x, 4x; Native by default), which shows only with DS Beta on
+(Native, 2x, 3x, 4x; Native by default), which shows only with DS beta on
 (docs/nds/beta.md).
 
 ## HD's history across loads, rewind and run-ahead
@@ -110,7 +110,7 @@ in order).
 
 `ndsrun ROM --hd N` (2..4) writes PNGs at 256N x 384N; the core setter is
 `NDS.set_hd_scale(n)`, the web build's `nds_set_hd(k)` (Settings >
-Nintendo DS > 3D resolution); in the desktop app (DS Beta) Settings >
+Nintendo DS > 3D resolution); in the desktop app (DS beta) Settings >
 Video > Nintendo DS > 3D resolution, `NdsGame.set_hd`, the presenter's
 texture the HD screens (docs/nds/desktop.md).
 

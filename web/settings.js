@@ -68,7 +68,7 @@ const SettingsMap = (() => {
   <button type="button" class="s-btn" id="nds-user-reset" hidden>Reset</button>
 </div>`;
 
-  // when: "touch" a touch screen, "keys" a keyboard, "ds" DS support on,
+  // when: "touch" a touch screen, "keys" a keyboard, "ds" DS beta on,
   // "phone" a phone held upright, "rewind" rewind on.
   const PANES = [
     { id: "appearance", title: "Display & Appearance", tile: ["#7a4fc4", "brush"],
@@ -225,7 +225,7 @@ const SettingsMap = (() => {
     { id: "general", title: "General", tile: ["#636079", "gear"], sections: [
       { header: "Advanced", rows: [
         nav("Save webhook", "webhook", { valueId: "settings-value-webhook" }),
-        toggle("DS support", "ds-beta-toggle", { badge: "Highly experimental" }),
+        toggle("DS beta", "ds-beta-toggle", { badge: "Highly experimental" }),
         button("Force Update", "force-update"),
         button("Show Diagnostic Log", "show-log"),
       ] },

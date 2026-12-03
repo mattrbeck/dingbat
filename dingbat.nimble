@@ -112,7 +112,7 @@ task test_desktop_online, "Run the desktop online link tests (two links over a l
   exec "nim c -r -d:test_harness -d:release --path:src " &
        "-o:dingbat_desktop_online_link_test tests/desktop_online_link_test.nim"
 
-task test_desktop, "Run the desktop frontend tests (input, settings, link, saves, game loading, modals, DS Beta)":
+task test_desktop, "Run the desktop frontend tests (input, settings, link, saves, game loading, modals, DS beta)":
   # modal drives Dear ImGui headless, so it needs imguin (CI's test job
   # installs it: .github/scripts/install-test-deps.sh).
   for t in ["input", "settings", "netlink", "persist", "lifecycle", "modal", "nds"]:

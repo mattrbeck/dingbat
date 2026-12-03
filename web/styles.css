@@ -9835,7 +9835,7 @@ body.nds-side #nds-layout-btn svg {
   transform: rotate(90deg);
 }
 
-/* DS Beta off (index.js "DS Beta"): nothing of the DS shows. */
+/* DS beta off (index.js "DS beta"): nothing of the DS shows. */
 body:not(.ds-beta) .ds-beta-only,
 body.ds-beta .ds-beta-off {
   display: none !important;

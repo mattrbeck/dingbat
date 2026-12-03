@@ -50,7 +50,7 @@ after(async () => { await browser?.close(); web?.close(); });
 
 const newPage = async (ctx) => {
   const page = await ctx.newPage();
-  // DS games load only with DS Beta on (Settings > General > Advanced).
+  // DS games load only with DS beta on (Settings > General > Advanced).
   await page.addInitScript(() => localStorage.setItem("ds-beta", "1"));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -88,7 +88,7 @@ const canvasAt = (page, points) => page.evaluate((points) => {
     [...ctx.getImageData(Math.floor(fx * c.width), Math.floor(fy * c.height), 1, 1).data].slice(0, 3));
 }, points);
 
-test("DS Beta off (the default): a .nds is refused and nothing of the DS shows; on, it plays", { skip }, async () => {
+test("DS beta off (the default): a .nds is refused and nothing of the DS shows; on, it plays", { skip }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 900, height: 900 }, serviceWorkers: "block" });
   const page = await ctx.newPage();
   const errors = [];

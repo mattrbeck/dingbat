@@ -341,7 +341,7 @@ const fakeCore = () => {
   return c;
 };
 
-// These are DS Beta's (Settings > General > Advanced): on in every app here
+// These are DS beta's (Settings > General > Advanced): on in every app here
 // (ds-beta.test.mjs has the app with it off).
 const dsApp = (opts = {}) =>
   loadApp({ ...opts, localStorageSeed: { "ds-beta": "1", ...(opts.localStorageSeed || {}) } });
@@ -892,10 +892,10 @@ test("a state taken switched off loads switched off; Library closes the game", a
   assert.equal(app.document.body.classList.contains("nds-off"), false);
 });
 
-// --- DS Beta (Settings > General > Advanced): off by default, and off the
+// --- DS beta (Settings > General > Advanced): off by default, and off the
 // app is what it was before the DS core.
 
-test("DS Beta off: a .nds or .dsv is refused as any unknown file, and nothing of the DS shows", async () => {
+test("DS beta off: a .nds or .dsv is refused as any unknown file, and nothing of the DS shows", async () => {
   const app = await loadApp();
   assert.equal(app.runIn("dsBetaOn"), false, "off by default");
   assert.equal(app.document.body.classList.contains("ds-beta"), false);
@@ -912,7 +912,7 @@ test("DS Beta off: a .nds or .dsv is refused as any unknown file, and nothing of
   assert.equal(app.runIn("kbBindingsDiv.children.length"), 10, "no X/Y key rows");
 });
 
-test("DS Beta off: DS games leave the library; on, they come back", async () => {
+test("DS beta off: DS games leave the library; on, they come back", async () => {
   const app = await loadApp();
   app.idb.set("recent", [{ name: "A.nds", ts: 3 }, { name: "B.gba", ts: 2 }, { name: "C.gb", ts: 1 }]);
   for (const n of ["A.nds", "B.gba", "C.gb"]) app.idb.set("rom:" + n, { name: n, data: u8(1) });
@@ -933,7 +933,7 @@ test("DS Beta off: DS games leave the library; on, they come back", async () => 
   assert.equal(app.lsMap.has("ds-beta"), false);
 });
 
-test("DS Beta turned off while a DS game runs closes the game, its save kept", async () => {
+test("DS beta turned off while a DS game runs closes the game, its save kept", async () => {
   const { app, core } = await appWithCore();
   await app.api.handleRomFile(fakeFile("Saver.nds", ROM));
   for (let i = 0; i < 20 && !core.booted.length; i++) await settle();

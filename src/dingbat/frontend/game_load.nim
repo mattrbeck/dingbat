@@ -18,7 +18,7 @@ const ROM_DIALOG_EXTS* = block:
   exts.add "zip"
   exts
 
-# With DS Beta on: DS games too (`.nds`, alone or inside a zip).
+# With DS beta on: DS games too (`.nds`, alone or inside a zip).
 const
   NDS_ROM_EXT* = ".nds"
   ROM_EXTS_DS* = @ROM_EXTS & @[NDS_ROM_EXT]
@@ -194,7 +194,7 @@ proc zip_first_rom*(zip: string; exts: openArray[string]): tuple[name, data: str
 proc extract_zip_rom*(cache_root, zip_path: string;
                       exts: openArray[string] = ROM_EXTS): string =
   ## Extract the zip's first ROM (`exts`: `ROM_EXTS`, or `ROM_EXTS_DS` with
-  ## DS Beta on) into its cache folder; returns its path ("" if none or
+  ## DS beta on) into its cache folder; returns its path ("" if none or
   ## unreadable). The folder is reused, so the .sav beside the ROM persists.
   try:
     let (entry, rom) = zip_first_rom(readFile(zip_path), exts)

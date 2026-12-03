@@ -75,8 +75,8 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [gbc, cgb]
           # Not a document type (CFBundleDocumentTypes below): Files offers
-          # this app for a .nds only once DS Beta ships. The in-app picker
-          # takes one while DS Beta is on.
+          # this app for a .nds only once DS beta ships. The in-app picker
+          # takes one while DS beta is on.
           - UTTypeIdentifier: com.mattrb.dingbat.nds
             UTTypeDescription: Nintendo DS ROM
             UTTypeConformsTo: [public.data]

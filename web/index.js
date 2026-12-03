@@ -1220,7 +1220,7 @@ const pickFile = (accept, callback) => {
 // (styles.css "Settings surface"). This owns which pane shows and its URL.
 // From 760 px the root list is a sidebar beside the pane; below, it is a
 // page of its own (settingsPane null) that a pane replaces.
-// DS Beta (Settings > General > Advanced; "DS Beta" below has the rest).
+// DS beta (Settings > General > Advanced; "DS beta" below has the rest).
 const DS_BETA_KEY = "ds-beta";
 let dsBetaOn = (() => {
   try { return localStorage.getItem(DS_BETA_KEY) === "1"; } catch { return false; }
@@ -1243,7 +1243,7 @@ const settingsSideLinks = () => Array.from(/** @type {NodeListOf<HTMLAnchorEleme
 const settingsPhoneQuery = window.matchMedia("(max-width: 759px)");
 const settingsIsPhone = () => settingsPhoneQuery.matches;
 
-// The root list's panes: Nintendo DS only while DS support is on.
+// The root list's panes: Nintendo DS only while DS beta is on.
 const settingsTopPanes = () => SettingsMap.TOP_IDS.filter((id) => id !== "ds" || dsBetaOn);
 const settingsStep = (id, delta) => {
   const all = settingsTopPanes();
@@ -1273,7 +1273,7 @@ const settingsScrollAt = new Map();
 
 const settingsLevel = (id) => (!id ? 0 : SettingsMap.parent(id) ? 2 : 1);
 
-// The pane a request for `id` shows: Nintendo DS only with DS support on,
+// The pane a request for `id` shows: Nintendo DS only with DS beta on,
 // and beside the sidebar always a pane.
 const settingsResolve = (id) => {
   let pane = id ? SettingsMap.pane(id) : null;
@@ -8482,7 +8482,7 @@ const LIB_BAR_MIN = 9;
 // scrollHeight so the browser clamps scrollTop to 0.
 const refreshHomeRecent = async () => {
   if (!db) return;
-  // Metadata only, no ROM bytes. DS games only while DS Beta is on.
+  // Metadata only, no ROM bytes. DS games only while DS beta is on.
   let roms = (await getRecentMeta()).filter((r) => dsBetaOn || !isNdsRomName(r?.name || ""));
   let gen = ++homeRenderGen;
   // Art URLs minted by this render become homeArtUrls only on commit.
@@ -12871,7 +12871,7 @@ const renderKbBindings = () => {
   // Redrawn under the focused row: focus stays on its successor.
   const held = Array.from(kbBindingsDiv.children).indexOf(document.activeElement);
   kbBindingsDiv.innerHTML = "";
-  // X/Y (DS) only while DS Beta is on.
+  // X/Y (DS) only while DS beta is on.
   for (let i = 0; i < (dsBetaOn ? INPUT_NAMES.length : DS_ONLY_INPUTS); i++) {
     // One game key: press the row, then its replacement.
     const on = kbSelection === i;
@@ -13850,7 +13850,7 @@ const loadRom = async (romName, originalName, opts = {}) => {
 // --- File type helpers ---
 
 // The same list as src/dingbat/common/rom_exts.nim, which picks the core,
-// plus .nds for the DS core while DS Beta is on (applyDsBeta).
+// plus .nds for the DS core while DS beta is on (applyDsBeta).
 // .cgb/.sgb are Color-only and Super Game Boy carts some ROM sets name so;
 // the core reads the mode from the header. Not .dmg: a macOS disk image.
 const ROM_EXTS = [".gba", ".gb", ".gbc", ".cgb", ".sgb"];
@@ -14126,8 +14126,8 @@ let handleRomFile = (file) => {
 
 // A dropped save (.sav/.srm/.dsv or a GameShark container) or .state is imported
 // into the running single-player game; anything else is a ROM/zip to load.
-const SAVE_IMPORT_EXTS = new Set([".sav", ".srm", ".sps", ".xps", ".gsv"]); // + .dsv: DS Beta
-// --- DS Beta (Settings > General > Advanced) ---
+const SAVE_IMPORT_EXTS = new Set([".sav", ".srm", ".sps", ".xps", ".gsv"]); // + .dsv: DS beta
+// --- DS beta (Settings > General > Advanced) ---
 // Off (the default), the app is what it was before the DS core: .nds and
 // .dsv files are refused as any other unknown file, DS games already in the
 // library leave the grid (their files and saves are kept), and nothing of

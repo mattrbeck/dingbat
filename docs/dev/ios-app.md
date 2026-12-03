@@ -58,7 +58,7 @@ pull to sync against the fake Drive.
 | Record and "Clip that!": the last minute replayed frame-exact from the clip ring into an MP4 (H.264 at 4x, AAC), with the "Save a Clip" range picker and progress; Record captures play as it happens. The file goes to the share sheet | `ClipExporter`, `ClipViews`, `dingbat_clip_*` |
 | Link Cable online: the same code on both sides pairs through the web's signaling server, then a WebRTC data channel carries the web's input-rollback protocol, so an iPhone links with a browser or another iPhone. Cross-game trades send each side's ROM first; pause and 2x drive both sides; Disconnect (two taps, menu or the bar's pill); idle auto-disconnect; the game plays on when the friend leaves. With no server (or by choice) the manual code exchange: Share code / Copy code, the friend's code, Confirm; codes re-minted while unshared, the fallback when the server does not answer | `NetLink`, `RTCPeer` (libdatachannel), `LinkSignaling`, `SDPCodec` (the web's byte format), `LinkCableView`, `dingbat_rollback_*` |
 | Save States (9 slots, slot 1 is Quick, thumbnails), Manage Saves (export / import .sav incl. SharkPort and GameShark SP, reset; export / import .state), the rewind scrubber with its staged commit and Undo, Cheats, Printed Photos, Report a Bug (JSON with a state from any moment) | `SaveStatesView`, `ManageSavesView` + `SaveImport`, `RewindScrubberView`, `CheatsView`, `PrintsView`, `ReportBugView` |
-| Settings, native grouped panes over the web's rows, keys and defaults (docs/dev/settings-design.md): Display & Appearance, Controls, Audio, Play, Game Boy, Game Boy Advance, Nintendo DS (once DS support is on), Google Drive, General; a sidebar and detail from 700 pt wide (iPad); the twelve app themes (Night the default; the rest Supporter) | `SettingsKit` (rows, `PaneList`, `SettingsNav`), `SettingsView`, `Settings`, `Theme` |
+| Settings, native grouped panes over the web's rows, keys and defaults (docs/dev/settings-design.md): Display & Appearance, Controls, Audio, Play, Game Boy, Game Boy Advance, Nintendo DS (once DS beta is on), Google Drive, General; a sidebar and detail from 700 pt wide (iPad); the twelve app themes (Night the default; the rest Supporter) | `SettingsKit` (rows, `PaneList`, `SettingsNav`), `SettingsView`, `Settings`, `Theme` |
 | Presenter: colour correction per panel, None / LCD grid / RGB subpixels / hq4x / xBR, Game Boy shade palettes, the Super Game Boy border, integer scaling, LCD response, ambient glow, pinch zoom | `PresentShader` (the web shader in Metal), `GameRenderer`, `GameStage` |
 | Speeds and audio: 2x, unbounded fast-forward, slow motion, rewind, run-ahead, pitch-correct fast-forward, enhanced music, audio interpolation, the 12 kHz analog filter, channel mutes, Play in Silent Mode | `GameSession`, `AudioOutput`, `dingbat_ios_audio.c` |
 | Controllers (web mapping; RT holds fast-forward, LT rewind, R3 or Select+Start held opens the menu paused; hide touch controls), rumble, tilt carts, the Game Boy Camera, the Game Boy Printer, the save webhook | `Controllers`, `Peripherals`, `GameSession` |
@@ -213,7 +213,7 @@ free. The web has no locks.
 | What | Where |
 |---|---|
 | StoreKit 2: products, buy, refresh from `currentEntitlements` (a refund revokes), Restore (`AppStore.sync`); the answer cached in `supporter.unlocked` so the unlock shows at launch | `Supporter` |
-| The extras, locked in place and falling back to the free choice (the pick is kept): every theme but Night, the separate light-mode theme, alternate and holiday app icons, the Custom GB palette, hq4x / xBR, Save webhook, DS support | `Settings.effectiveTheme` / `effectiveFilter` / `effectivePaletteMode` / `dsOn`, `GameSession` (webhook), `AppIconManager.allowed` |
+| The extras, locked in place and falling back to the free choice (the pick is kept): every theme but Night, the separate light-mode theme, alternate and holiday app icons, the Custom GB palette, hq4x / xBR, Save webhook, DS beta | `Settings.effectiveTheme` / `effectiveFilter` / `effectivePaletteMode` / `dsOn`, `GameSession` (webhook), `AppIconManager.allowed` |
 | The sheet: crowned bat, six cards, price picker, buy; the thank-you view; opened from the Settings banner and from each locked row on its own card | `SupporterView`, `Supporter.open(_:)` |
 | The crown on the link cable's transfer scene: your bat if you support, your friend's if the hello says they do (capabilities bit 1; every client reads only bit 0 for sync checks) | `NetLink.peerCrown`, `LinkCableView`; web `netSetFriendCrown` |
 | App icons: 17 alternates (classic + holiday windows, holidays off by default) | `AppIcons.swift`, `tools/logo_flap/alt_icons.py`, `crown.py` |
@@ -236,7 +236,7 @@ reference; this follows it piece by piece). Everything is gated on the
 running game being a DS game (`GameSession.isNDS`, the web's
 body.nds-mode): Game Boy and GBA games keep every layout, control and
 menu exactly as before. DS games load only with Settings › General ›
-Advanced › DS support on (`Settings.dsBeta`, off by default; docs/nds/beta.md),
+Advanced › DS beta on (`Settings.dsBeta`, off by default; docs/nds/beta.md),
 a Supporter extra (`Settings.dsOn`): off, `.nds` is refused, DS games leave
 the library and nothing of the DS shows in Settings.
 

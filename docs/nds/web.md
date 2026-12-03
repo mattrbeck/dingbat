@@ -1,7 +1,7 @@
 # DS games in the web app
 
 The main app (`web/index.html` + `web/index.js`) plays `.nds` games on the
-DS core while DS Beta is on (Settings > General > Advanced; off by default:
+DS core while DS beta is on (Settings > General > Advanced; off by default:
 docs/nds/beta.md). The standalone dev page (`web/nds.html`) stays as it
 was, on the same core build; the Pages deploy leaves it out.
 

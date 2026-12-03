@@ -107,7 +107,7 @@ var present_count = 0
 
 # ──────────────────────────── App State ────────────────────────────
 
-type EmuKind = enum ekNone, ekGBA, ekGB, ekNDS  # ekNDS: DS Beta only
+type EmuKind = enum ekNone, ekGBA, ekGB, ekNDS  # ekNDS: DS beta only
 
 type LinkTab = enum
   ## The Link Cable window's tabs
@@ -120,7 +120,7 @@ type AppState = ref object
   cur_path:        string  # what load_rom last loaded (a zip: the zip); Reset reloads it
   gba_emu:         GBA
   gb_emu:          GB
-  nds:             NdsGame   # a DS game (DS Beta; frontend/nds_game.nim)
+  nds:             NdsGame   # a DS game (DS beta; frontend/nds_game.nim)
   emu_kind:        EmuKind
   window:          Window
   io:              ptr ImGuiIO
@@ -530,7 +530,7 @@ proc nds_paths(): NdsPaths =
 
 proc load_rom(path: string; keep_ds = false) =
   ## Every failure leaves the running game (or the home screen) as it was and
-  ## says why. A DS game loads only with DS Beta on (`keep_ds`: a Reset of
+  ## says why. A DS game loads only with DS beta on (`keep_ds`: a Reset of
   ## the DS game running, whatever the setting says now).
   if not fileExists(path):
     load_notice(&"{path.extractFilename()} isn't there any more.", path)
@@ -1679,7 +1679,7 @@ proc update_rumble() =
 
 proc open_dropped(path: string) =
   ## A file dropped on the window: a ROM or a zip loads (a DS game too with
-  ## DS Beta on), anything else is ignored
+  ## DS beta on), anything else is ignored
   if is_rom_file(path) or (app.cfg.ds_beta and is_nds_file(path)):
     load_rom(path)
 

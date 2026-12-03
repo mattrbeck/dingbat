@@ -68,7 +68,7 @@ jobs:
 
       - name: Build the DS core's WASM
         # web/nds/nds.{js,wasm}: fetched only when a DS game loads, which
-        # needs DS Beta on (Settings > General > Advanced).
+        # needs DS beta on (Settings > General > Advanced).
         run: nim c -d:emscripten src/dingbat_nds_wasm.nim
 
       - name: Leave out the DS dev page

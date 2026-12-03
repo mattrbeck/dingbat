@@ -10,7 +10,7 @@ One line per document: what it is for and who reads it. Scores live only in
 - [link-usage.md](link-usage.md) — local 2P, online room codes, native TCP link: the practical guide.
 - [run-ahead.md](run-ahead.md) — the run-ahead latency setting and what it costs.
 - [known-bugs.md](known-bugs.md) — bugs found and understood but not yet fixed.
-- [nds/beta.md](nds/beta.md) — DS Beta: the switch that turns on `.nds` games, and what works.
+- [nds/beta.md](nds/beta.md) — DS beta: the switch that turns on `.nds` games, and what works.
 
 ## Building and releasing
 

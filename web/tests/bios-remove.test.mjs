@@ -76,7 +76,7 @@ test("Reset all settings keeps the files, and each Remove as it stands", async (
   assert.equal(remove(app, "gbc-bootrom").disabled, true, "the boot ROM still is not");
 });
 
-test("turning DS Beta on redraws the DS rows, so a dump stored meanwhile can be removed", async () => {
+test("turning DS beta on redraws the DS rows, so a dump stored meanwhile can be removed", async () => {
   const app = await loadApp();
   await refresh(app);
   assert.equal(remove(app, "nds-firmware").disabled, true);

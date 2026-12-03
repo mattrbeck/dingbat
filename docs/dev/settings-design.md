@@ -35,7 +35,7 @@ Direction is Joystick.
 ## Rules
 
 - Words: no footers or hints in panes. A name explains itself ("Reproduce motion blur", "Separate
-  light-mode theme", "DS support", "Where you left off"); empty file slots read "None". A setting
+  light-mode theme", "DS beta", "Where you left off"); empty file slots read "None". A setting
   that only applies on the next game load says so in a brief notice when changed mid-game, and
   reassurance ("Games and saves are kept") belongs in the confirmation dialog, not under the row.
 - A check row always reserves its trailing slot (check, lock or empty) so swatches and values line
@@ -46,7 +46,7 @@ Direction is Joystick.
   upsell surfaces are the banner at the top of Settings and the locked item itself.
 - Free baseline: Night theme and the Night Flyer icon. Advanced features (Save webhook, DS
   support) are Supporter too: locked rows in General, and the Nintendo DS row appears only once
-  DS support is on. No light theme or appearance matching for
+  DS beta is on. No light theme or appearance matching for
   free users.
 - Switches and checks use the theme accent. Icon tiles have fixed hues on every theme.
 - Navigation: Settings has a large title and Close; panes an inline title and Back. From 700 pt
@@ -61,7 +61,7 @@ Direction is Joystick.
 - Destructive actions use the system confirmation (action sheet / dialog), not arm-then-tap.
 - A row that only matters for one choice appears with it; a row whose dependency is directly above
   it stays visible but disabled.
-- One warning badge: "Highly experimental" (amber) on General › DS support, "Experimental" on the
+- One warning badge: "Highly experimental" (amber) on General › DS beta, "Experimental" on the
   Nintendo DS row. Nothing else carries a badge. Being a Supporter shows as a crown on the bat, not
   a pill: the banner, the sheet, the Supporter app icon, and the link cable's transfer scene (yours,
   and your friend's when their hello says they support).
@@ -96,7 +96,7 @@ What the web has that the map does not, and where it sits:
 
 - Controls › Keyboard is the web's from the start: Preset, the game keys (press a row, then its
   key) and the shortcuts, with Fullscreen and Zoom. It shows where there is a keyboard.
-- General › Advanced: Force Update and Show Diagnostic Log, as button rows after DS support.
+- General › Advanced: Force Update and Show Diagnostic Log, as button rows after DS beta.
 - General › About: Version (a press copies the build), Acknowledgements as a link, and Source.
   No Privacy row: the web has no privacy page.
 - Nintendo DS: a last section, Console (the firmware's name, birthday, language and color, with
@@ -110,7 +110,7 @@ rows, Haptic feedback and Picture held upright. Play in Silent Mode shows on iOS
 
 | Pane | Sections → rows |
 |---|---|
-| Settings | Supporter banner · Display & Appearance, Controls, Audio · Play, Game Boy, Game Boy Advance, Nintendo DS (once DS support is on) · Google Drive, General · version |
+| Settings | Supporter banner · Display & Appearance, Controls, Audio · Play, Game Boy, Game Boy Advance, Nintendo DS (once DS beta is on) · Google Drive, General · version |
 | Display & Appearance | Theme: gallery, (Supporter: Separate light-mode theme, Light-mode theme), App Icon · Game screen: Color correction, Filter (menu; hq4x/xBR locked), Integer scaling, Reproduce motion blur, Ambient glow, (Duo: Picture held upright) |
 | Controls | Touch: Large controls, Direction (seg), Joystick behavior (seg, when Joystick), Buttons in landscape (seg, phone), Hide with a controller · Feedback: Rumble, Haptic feedback, Show inputs on screen · Controller and keyboard: Controller buttons ›, Keyboard › (while connected) |
 | Controller buttons | info rows with keycaps: game buttons, while playing, in menus |
@@ -121,7 +121,7 @@ rows, Haptic feedback and Picture held upright. Play in Silent Mode shows on iOS
 | Game Boy Advance | BIOS: file, Play BIOS intro · BIOS calls: Built-in / Your BIOS / Your BIOS for startup only (check) |
 | Nintendo DS | Screens: Layout (menu), Bottom screen first, Gap (menu), Turn (menu), Hide the top bar (phone) · 3D: Resolution (seg), Drawn by (menu) · BIOS and firmware: three files |
 | Google Drive | account (email, last sync), Sync Now · Sign Out, Sign Out Everywhere (destructive) |
-| General | Advanced (Supporter): Save webhook ›, DS support (Highly experimental) · About: Version, Acknowledgements · Reset All Settings (destructive) |
+| General | Advanced (Supporter): Save webhook ›, DS beta (Highly experimental) · About: Version, Acknowledgements · Reset All Settings (destructive) |
 
 ## Tokens
 

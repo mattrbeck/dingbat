@@ -15,7 +15,7 @@ The Mac app draws with Metal; Windows and Linux draw with OpenGL.
 Zipped ROMs work in both: the first `.gba` / `.gb` / `.gbc` in the archive is loaded.
 
 Nintendo DS games (`.nds`) load in the native app only with Settings > General >
-Advanced > DS Beta ticked (off by default): see [nds/desktop.md](nds/desktop.md).
+Advanced > DS beta ticked (off by default): see [nds/desktop.md](nds/desktop.md).
 
 ## BIOS
 

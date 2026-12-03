@@ -93,7 +93,7 @@ proc render*(ed: ConfigEditor) =
   if ed.open and not ed.prev_open:
     ed.do_reset()
   ed.prev_open = ed.open
-  # The DS's rows follow the DS Beta box as it is ticked, before Apply
+  # The DS's rows follow the DS beta box as it is ticked, before Apply
   let ds = ed.general.ds_beta
   ed.keybindings.show_ds = ds
   ed.controller.show_ds = ds

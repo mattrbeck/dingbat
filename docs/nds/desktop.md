@@ -1,7 +1,7 @@
-# DS games in the desktop app (DS Beta)
+# DS games in the desktop app (DS beta)
 
 The native app (`src/dingbat.nim`, SDL2 + Dear ImGui) plays `.nds` games
-behind **Settings > General > Advanced > DS Beta**, off by default ("Lets DS
+behind **Settings > General > Advanced > DS beta**, off by default ("Lets DS
 games load. An early, incomplete Nintendo DS core."). The DS-only half that
 needs no window is `src/dingbat/frontend/nds_game.nim`
 (tests/desktop_nds_test.nim builds it headless); the web
@@ -19,11 +19,11 @@ game is the old code with the setting false:
 | Drop on the window | `is_rom_file` only: a `.nds` is ignored. |
 | A zip | only `ROM_EXTS` are looked for: a zip holding just a `.nds` says "No Game Boy or GBA ROM could be read". |
 | Command line, Recent | `load_rom` builds a GB/GBA core as before (a `.nds` named on the command line goes to the GBA core, as it always did). |
-| Settings file | the `nds:` section is written only for values that differ from their defaults, so the file is byte for byte the one a build without DS Beta writes. |
-| Menus, settings | nothing of the DS: the BIOS tab's DS rows, the Video tab's Nintendo DS group and the X/Y (DS) binding rows show only while the DS Beta box is ticked. The one new thing is the General tab with its folded Advanced section. |
+| Settings file | the `nds:` section is written only for values that differ from their defaults, so the file is byte for byte the one a build without DS beta writes. |
+| Menus, settings | nothing of the DS: the BIOS tab's DS rows, the Video tab's Nintendo DS group and the X/Y (DS) binding rows show only while the DS beta box is ticked. The one new thing is the General tab with its folded Advanced section. |
 | Frame loop | no work added for GB/GBA: each `case app.emu_kind` gained an `ekNDS` branch, the frame scheduler reads its period from a variable `load_rom` sets (the same value as before for GB/GBA). |
 
-Turning DS Beta off while a DS game runs leaves it running; Reset reboots it
+Turning DS beta off while a DS game runs leaves it running; Reset reboots it
 as a DS game. The next game opened follows the setting.
 
 ## On

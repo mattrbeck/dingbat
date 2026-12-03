@@ -305,7 +305,7 @@ jobs:
         # ROMs.
         shell: bash
         run: ./dingbat_desktop_lifecycle_test
-      - name: Desktop DS Beta
+      - name: Desktop DS beta
         # Off (the default): a .nds is no ROM to the dialog, a drop or a zip,
         # the DS's X/Y bindings hold nothing, and the settings file is the
         # one a build without the setting writes. On: the settings round

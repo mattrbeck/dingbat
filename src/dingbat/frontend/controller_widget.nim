@@ -12,7 +12,7 @@ type
     rumble*:      bool
     visible*:     bool
     hovered_col:  ImVec4
-    # The DS's X and Y, shown (and captured after R) only with DS Beta on
+    # The DS's X and Y, shown (and captured after R) only with DS beta on
     show_ds*:      bool
     ds_editing*:   Table[cint, DsInput]
     ds_selection*: Option[DsInput]
