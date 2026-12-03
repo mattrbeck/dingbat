@@ -1,4 +1,4 @@
-// DS games in the real app, headless Chromium: a .nds through Add a game,
+// DS games in the real app, headless Chromium: a .nds through Add games,
 // both screens on the canvas, the stylus reaching the core at the pixel the
 // pointer is over, sound flowing, and a battery save the game wrote coming
 // back after a reload. Needs both wasm builds and the DS test ROMs:
@@ -60,7 +60,7 @@ const newPage = async (ctx) => {
   return { page, errors };
 };
 
-// Through the visible "Add a game", as a person does it.
+// Through the visible "Add games", as a person does it.
 const addGame = async (page, path, name = path.split("/").pop()) => {
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
@@ -105,7 +105,9 @@ test("DS beta off (the default): a .nds is refused and nothing of the DS shows; 
   ]);
   await chooser.setFiles(rom("fb_both.nds"));
   await sleep(500);
-  assert.deepEqual(dialogs, ["Unsupported file. Load a .gba, .gb, or .gbc ROM (or a .zip containing one)."]);
+  assert.deepEqual(dialogs, [], "the app opens no native dialog");
+  assert.ok((await page.locator("#toast .toast-msg").allTextContents())
+    .includes("Unsupported file. Add a .gba, .gb, .gbc or .zip"));
   assert.equal(await page.evaluate(() => currentRomName), null);
   assert.equal(await page.evaluate(() => typeof ndsCore === "undefined" || ndsCore === null), true,
                "the DS core was never fetched");
@@ -629,7 +631,6 @@ test("an imported .dsv save loses its footer: the game reads it, the app stores 
      { skip }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 900, height: 900 }, serviceWorkers: "block" });
   const { page, errors } = await newPage(ctx);
-  page.on("dialog", (d) => d.accept()); // the import's "overwrite?" questions
   await addGame(page, rom("save_write.nds"));
   await framesPast(page, 10);
   // save_write's chip with boot count 5, as a .dsv: the 512-byte image, then
@@ -648,6 +649,7 @@ test("an imported .dsv save loses its footer: the game reads it, the app stores 
                                        page.locator("#load-save").click()]);
   await chooser.setFiles({ name: "save_write.dsv", mimeType: "application/octet-stream",
                            buffer: Buffer.from(dsv) });
+  await page.locator("#confirm-ok").click(); // "Replace this game's save?"
   // The reboot: the game reads count 5 and writes 6; the app stores the chip.
   await until(page, async () => (await dbGet("save:save_write.nds"))?.[3] === 6, null, 30000);
   const saved = await page.evaluate(async () => (await dbGet("save:save_write.nds")).length);

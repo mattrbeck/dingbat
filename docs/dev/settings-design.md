@@ -58,7 +58,9 @@ Direction is Joystick.
   is in reach; opening a pane focuses its first row, and B returns to the row that opened it (beside
   the sidebar, to the pane's sidebar row first). The Supporter sheet starts on the buy button (Done
   once bought), and left/right page its cards.
-- Destructive actions use the system confirmation (action sheet / dialog), not arm-then-tap.
+- Destructive actions ask first, not arm-then-tap: the system confirmation on iOS (action sheet /
+  dialog), the app's own two-button dialog on the web (`askConfirm`; the web opens no native
+  `alert()` or `confirm()`), red answer, focus on Cancel.
 - A row that only matters for one choice appears with it; a row whose dependency is directly above
   it stays visible but disabled.
 - One warning badge: "Highly experimental" (amber) on General › DS beta, "Experimental" on the

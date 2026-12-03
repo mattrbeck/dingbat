@@ -26,8 +26,8 @@ test("imported .sav is stored under the LOADED game's name, then the game reload
   bootFakeGame(app);
   await importSav(app, "OldName.sav", u8(1, 2, 3));
 
-  assert.equal(app.confirms.length, 2);
-  assert.match(app.confirms[1], /doesn't match the name of the current game/);
+  assert.equal(app.confirms.length, 1, "one question, the mismatch a line of it");
+  assert.match(app.confirms[0], /doesn't match this game/);
 
   eq(app.idb.get("save:NewName.gba"), u8(1, 2, 3));
   assert.equal(app.idb.get("save:OldName.gba"), undefined);

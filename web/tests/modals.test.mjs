@@ -59,7 +59,7 @@ test("releaseFocus ignores overlays that don't own the trap", async () => {
 // The return target can be gone by the time a box closes (Add pictures hides
 // once nothing is left to picture). Focus must land on something on screen,
 // never on a hidden fallback, which leaves it on the page itself.
-test("releaseFocus falls back to a visible element: the menu button, else the library's Add a game", async () => {
+test("releaseFocus falls back to a visible element: the menu button, else the library's Add games", async () => {
   const app = await loadApp();
   const seen = [];
   for (const id of ["home-thumbs", "menu-btn", "lib-add", "home-solo-add"]) {
@@ -79,7 +79,7 @@ test("releaseFocus falls back to a visible element: the menu button, else the li
   assert.equal(closeWith([]), "home-thumbs", "the opener, while it is still there");
   assert.equal(closeWith(["home-thumbs"]), "menu-btn", "in a game: the menu button");
   assert.equal(closeWith(["home-thumbs", "menu-btn"]), "lib-add",
-    "on the home screen, where the menu button is hidden: the library's Add a game");
+    "on the home screen, where the menu button is hidden: the library's Add games");
   assert.equal(closeWith(["home-thumbs", "menu-btn", "lib-add"]), "home-solo-add",
-    "a library of one game shows its own Add a game");
+    "a library of one game shows its own Add games");
 });

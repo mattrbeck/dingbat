@@ -340,5 +340,6 @@ test("a file dropped while a clip records is refused (bug_drop_during_clip_expor
     const app = await inGame("clipReplayActive = true;");
     await app.dispatchDoc("drop", { dataTransfer: { files: [{ name: "x.sav" }] } });
     assert.ok(app.toasts.includes("Finish or cancel the clip first"));
-    assert.deepEqual(app.alerts, [], "no import (or its prompts) starts over the panel");
+    assert.deepEqual(app.confirms, [], "no import (or its prompts) starts over the panel");
+    assert.deepEqual(app.toasts, ["Finish or cancel the clip first"]);
   });

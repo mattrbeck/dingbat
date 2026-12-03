@@ -23,8 +23,8 @@ fresh visit opens on the brand again.
 
 | Library | A fresh visit | A game played this visit, now paused (Menu › Library) | … then closed |
 |---|---|---|---|
-| empty | Logo, slogan, the drop box with **Add a game**, and *Already playing on another device?* with Google's button | — | — |
-| one game | Logo, slogan, the game's tile | The hero alone, paused, with the library head's **Add a game** button under it | The hero alone, Last played |
+| empty | Logo, slogan, the drop box with **Add games**, and *Already playing on another device?* with Google's button | — | — |
+| one game | Logo, slogan, the game's tile | The hero alone, paused, with the library head's **Add games** button under it | The hero alone, Last played |
 | a few | Logo, slogan, the games | The hero, then the other games | the same, Last played |
 | more than 8 | Logo, slogan, then search, chips and sort above the grid | The hero, then search, chips and sort above the grid | the same, Last played |
 
@@ -190,6 +190,13 @@ Settings → Controls → *Opening a game from the library* (`library-open`):
 Either way, the top bar's reset, or closing the game and choosing Play,
 boots from the save. A file dropped on the page always boots from the save
 and offers the session.
+
+Several files picked or dropped at once (`addGameFiles`) all go into the
+library and none is opened. A save named as a game of the same batch goes
+in as that game's, if the game has none. No question is asked on the way: a
+file whose name is another game's, or that fails the file check, waits in
+the list of what stayed out (*N files not added*, each with its reason),
+behind a **Review** button that asks the usual question.
 
 ### A game that is only on Drive
 

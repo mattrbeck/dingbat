@@ -636,7 +636,7 @@ test("the offer's first focus is its primary Add pictures, and a run moves it to
   await p;
 });
 
-test("Add pictures hiding while it has focus hands focus to the library's Add a game", async () => {
+test("Add pictures hiding while it has focus hands focus to the library's Add games", async () => {
   const app = await loadApp();
   stubModule(app);
   seedLibrary(app, ["A.gba", "B.gba"]);

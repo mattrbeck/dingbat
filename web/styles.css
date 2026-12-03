@@ -2502,7 +2502,7 @@ html.home-pending #home-inner {
 
 /* The rungs under the hero. Resume is for the sessions the hero cannot draw
    (2P link, rollback, online - two cores, no single framebuffer), where it is
-   the only way back; Add a game is for a hero that is the whole library.
+   the only way back; Add games is for a hero that is the whole library.
    With neither the row would still cost #home-inner's gap, so it is off
    unless one of them is on. */
 #home-actions {
@@ -2553,7 +2553,7 @@ body.has-game:not(.home-card) #home-resume {
   display: inline-flex;
 }
 
-/* The library head's Add a game (.lib-add), standing in for the head while
+/* The library head's Add games (.lib-add), standing in for the head while
    the hero is the whole library: one look for adding a game wherever there
    is a library, the filled pill being the empty state's alone. */
 #home-solo-add {
@@ -3401,7 +3401,7 @@ body.home-card #home-brand {
   display: none;
 }
 
-/* Add pictures, beside Add a game while some game has no picture: a ghost
+/* Add pictures, beside Add games while some game has no picture: a ghost
    button (.button-ghost: no fill), smaller and without a glyph, so it reads
    as the lesser of the two. On touch its hit area reaches 44px tall without
    drawing any taller. .button's own rules come later in this file, hence
@@ -3474,7 +3474,7 @@ body.home-card #home-brand {
   text-transform: none;
 }
 
-/* A phone's head holds the label, Add pictures and Add a game on one row
+/* A phone's head holds the label, Add pictures and Add games on one row
    only without the word "Library" (measured: 357px of a 375 phone's 343,
    and "12 games" already wraps at 390). So while Add pictures shows, a
    narrow head drops the word, as the app's does, and the head stays one
@@ -6991,6 +6991,77 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   gap: 9px;
   justify-content: flex-end;
   margin-top: 20px;
+}
+
+/* ---- One question, two answers (index.js askConfirm) ---- */
+#confirm-note {
+  color: var(--accent);
+}
+
+#confirm-note[hidden] {
+  display: none;
+}
+
+/* The answer that destroys something. */
+.button.button-destroy,
+.button.button-destroy:hover {
+  color: var(--danger-ink);
+  background: linear-gradient(180deg, var(--danger-fill-hi), var(--danger-fill));
+  border-color: var(--danger-fill);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  #confirm-modal .button {
+    min-height: 44px;
+  }
+}
+
+/* ---- What a batch of files left out (index.js addGameFiles) ---- */
+#not-added-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+#not-added-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+#not-added-list li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.not-added-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+
+.not-added-why {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.not-added-review {
+  flex-shrink: 0;
+}
+
+@media (pointer: coarse) {
+  .not-added-review,
+  #not-added-done {
+    min-height: 44px;
+  }
 }
 
 /* ---- A file named like another game (index.js askRomClash) ----

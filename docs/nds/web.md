@@ -29,7 +29,7 @@ address moves) and runs `web/serve.py --dev --https` on port 8443 (`PORT=`).
   (a harmless "Failed to register a ServiceWorker" in the log).
 - A home-screen web app keeps what it was installed with: delete and add it
   again after changing the manifest or icons.
-- Then: Add a game, pick a `.nds`. A DS game's tile has a DS chip.
+- Then: Add games, pick a `.nds`. A DS game's tile has a DS chip.
 
 `python3 web/serve.py` alone is the old plain server on :8765.
 

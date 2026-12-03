@@ -264,7 +264,10 @@ class FakeFileReader {
   addEventListener(type, fn) { (this["_" + type] ??= []).push(fn); }
 }
 
-export const fakeFile = (name, bytes) => ({ name, _bytes: bytes });
+export const fakeFile = (name, bytes) => ({
+  name, _bytes: bytes,
+  arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+});
 
 // Emscripten-FS stand-in.
 const makeFakeFS = () => {
@@ -524,8 +527,9 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     FileReader: FakeFileReader,
     requestAnimationFrame: () => 0,
     cancelAnimationFrame() {},
+    // The app calls neither: a test that sees one has found a regression.
     alert: (msg) => alerts.push(String(msg)),
-    confirm: (msg) => { confirms.push(String(msg)); return state.confirmResult; },
+    confirm: (msg) => { alerts.push("confirm(): " + msg); return false; },
     console: { log() {}, warn() {}, error() {}, info() {}, debug() {} },
     FS: makeFakeFS(),
     caches: { keys: async () => [], delete: async () => true },
@@ -609,6 +613,18 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
       return real(...cs);
     };
   }
+  // The app's one question (index.js askConfirm): recorded as it opens and
+  // answered at once from state.confirmResult.
+  const confirmEl = document.getElementById("confirm-modal");
+  const confirmOpen = confirmEl.classList.add.bind(confirmEl.classList);
+  confirmEl.classList.add = (...cs) => {
+    confirmOpen(...cs);
+    if (!cs.includes("open")) return;
+    const said = (id) => String(document.getElementById(id).textContent);
+    confirms.push([said("confirm-title"), said("confirm-text"), said("confirm-note")].filter(Boolean).join(" "));
+    const answer = state.confirmResult ? "confirm-ok" : "confirm-cancel";
+    queueMicrotask(() => document.getElementById(answer).dispatch("click"));
+  };
   // On screen now (vs `toasts`, the history); .leaving pills are retired.
   const liveToasts = () =>
     toastEl.children

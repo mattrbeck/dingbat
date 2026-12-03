@@ -140,7 +140,7 @@ test(".cgb and .sgb are Game Boy ROMs: checked as one, loaded, in the library", 
   app.api.handleRomFile(fakeFile("Super.SGB", gbWithChecksum()));
   await settle();
   await settle();
-  assert.equal(app.alerts.length, 0, "refused as an unsupported file");
+  assert.ok(!app.toasts.some((t) => /Unsupported file/.test(t)), "refused as an unsupported file");
   assert.ok(!modal.classList.contains("open"), "a valid GB header prompted");
   eq(app.idb.get("recent").map((r) => r.name).sort(), ["Color.cgb", "Super.SGB"]);
 

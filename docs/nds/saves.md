@@ -180,7 +180,7 @@ always stays that size.
   local-only `web/e2e/nds-soulsilver.e2e.mjs` (header of the file says how).
 
 **SoulSilver in the real app** (`nds-soulsilver.e2e.mjs`, headless Chromium,
-no dumps): Add a game, Manage Saves > Import `soulsilver_newbark.sav`,
+no dumps): Add games, Manage Saves > Import `soulsilver_newbark.sav`,
 START, START, A: New Bark Town with the touch menu; walk, touch SAVE, A
 through the questions until the menu is back: the stored save is a new 512K
 image; reload the page, the library tile, the core boots on exactly that

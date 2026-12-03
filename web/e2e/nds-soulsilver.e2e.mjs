@@ -60,7 +60,6 @@ const newPage = async (ctx) => {
   await page.addInitScript(() => localStorage.setItem("ds-beta", "1"));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("dialog", (d) => d.accept()); // the import's "overwrite?" questions
   await page.goto(web.url);
   await ready(page);
   return { page, errors };
@@ -148,6 +147,7 @@ const importSave = async (page, path) => {
   await page.locator("#menu-btn").click();
   await page.locator("#manage-saves").click();
   await choose(page, "#load-save", path);
+  await page.locator("#confirm-ok").click(); // "Replace this game's save?"
   // The import reboots the core in place on the new save.
   await page.waitForFunction((f0) => ndsCoreGame !== null && ndsCore._nds_frame_count() < f0,
                              f0, { timeout: 60000 });

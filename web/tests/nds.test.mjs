@@ -901,7 +901,7 @@ test("DS beta off: a .nds or .dsv is refused as any unknown file, and nothing of
   assert.equal(app.document.body.classList.contains("ds-beta"), false);
   await app.api.handleRomFile(fakeFile("Hello.nds", ROM));
   await settle();
-  eq(app.alerts, ["Unsupported file. Load a .gba, .gb, or .gbc ROM (or a .zip containing one)."]);
+  assert.ok(app.toasts.includes("Unsupported file. Add a .gba, .gb, .gbc or .zip"));
   assert.equal(app.idb.get("rom:Hello.nds"), undefined, "not kept");
   assert.equal(app.api.currentRomName, null);
   eq(app.runIn("ROM_EXTS"), [".gba", ".gb", ".gbc", ".cgb", ".sgb"]);

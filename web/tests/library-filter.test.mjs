@@ -274,10 +274,10 @@ test("a filter that stops meaning anything is dropped, not stuck", async () => {
 
 
 // ── The grid holds games ────────────────────────────────────────────────────
-// The way in from a file is the library head's Add a game, not a cell: every
+// The way in from a file is the library head's Add games, not a cell: every
 // child of the grid is a game, and the count counts them.
 
-test("the grid holds only games; the head carries Add a game", async () => {
+test("the grid holds only games; the head carries Add games", async () => {
   const app = await loadApp();
   seed(app, ["Zelda.gbc", "Metroid.gba"]);
   await app.api.refreshHomeRecent();

@@ -191,8 +191,7 @@ test("a corrupt file with a container extension is refused without touching the 
   const app = await loadApp();
   bootFakeGame(app);
   await importSav(app, "broken.sps", patternSave(0x8000)); // raw bytes, no magic
-  assert.equal(app.alerts.length, 1);
-  assert.match(app.alerts[0], /isn't a recognizable GameShark or Xploder save/);
+  assert.ok(app.toasts.some((t) => /isn't a recognizable GameShark or Xploder save/.test(t)));
   assert.equal(app.idb.size, 0);
   assert.equal(app.sandbox.FS.files.size, 0);
   assert.equal(app.confirms.length, 0); // refused before any overwrite prompt

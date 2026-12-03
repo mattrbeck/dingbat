@@ -144,7 +144,7 @@ test("more than one goes out as a zip, every file where the design puts it", asy
 });
 
 // ── An export added back as a game ──────────────────────────────────────────
-// Until import reads the rest, a zip of ours goes through Add a game: its ROM
+// Until import reads the rest, a zip of ours goes through Add games: its ROM
 // is the file info.json calls the ROM, and its box art is the file it calls
 // box art - never the library thumbnail or a print, whichever is largest.
 

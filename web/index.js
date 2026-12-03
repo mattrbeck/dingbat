@@ -520,9 +520,10 @@ const startForceUpdate = async () => {
   }
 };
 
-document.getElementById("force-update").addEventListener("click", () => {
+document.getElementById("force-update").addEventListener("click", async () => {
   document.getElementById("menu-dropdown").hidden = true;
-  if (!confirm("This will re-download the app and reload. Continue?")) return;
+  if (!(await askConfirm({ title: "Update now?", text: "The app downloads again and reloads.",
+                           ok: "Update" }))) return;
   startForceUpdate();
 });
 
@@ -720,7 +721,7 @@ const modalFocusables = (overlay) =>
 // An element focus can go to: in the document and laid out.
 const focusShown = (el) => !!el && el.isConnected !== false && el.offsetParent !== null;
 // The home screen's own way in, whichever is on screen: the library head's
-// Add a game, a library of one's, or the empty state's.
+// Add games, a library of one's, or the empty state's.
 const homeFocusFallback = () =>
   ["lib-add", "home-solo-add", "home-load"].map((id) => document.getElementById(id)).find(focusShown);
 
@@ -766,6 +767,49 @@ const releaseFocus = (overlay) => {
   } catch {}
   modalReturnFocus = null;
 };
+
+// One question, two answers: resolves true for `ok`. `danger` paints that
+// answer red and leaves focus on Cancel. It opens over any other modal,
+// whose focus trap it hands back.
+const confirmModal = document.getElementById("confirm-modal");
+let confirmResolve = null;
+let confirmUnder = null;
+const settleConfirm = (yes) => {
+  let resolve = confirmResolve;
+  if (!resolve) return;
+  confirmResolve = null;
+  confirmModal.classList.remove("open");
+  releaseFocus(confirmModal);
+  if (confirmUnder && confirmUnder[0].classList.contains("open")) {
+    [modalTrapOverlay, modalTrapHandler, modalReturnFocus] = confirmUnder;
+  }
+  confirmUnder = null;
+  resolve(yes);
+};
+const askConfirm = ({ title, text, note = "", ok, cancel = "Cancel", danger = false }) =>
+  new Promise((resolve) => {
+    settleConfirm(false); // a second question while one is open
+    document.getElementById("confirm-title").textContent = title;
+    document.getElementById("confirm-text").textContent = text;
+    const noteEl = document.getElementById("confirm-note");
+    noteEl.textContent = note;
+    noteEl.hidden = !note;
+    const okBtn = document.getElementById("confirm-ok");
+    okBtn.textContent = ok;
+    okBtn.className = "button " + (danger ? "button-destroy" : "button-primary");
+    const cancelBtn = document.getElementById("confirm-cancel");
+    cancelBtn.textContent = cancel;
+    confirmResolve = resolve;
+    confirmUnder = modalTrapOverlay ? [modalTrapOverlay, modalTrapHandler, modalReturnFocus] : null;
+    confirmModal.classList.add("open");
+    trapFocus(confirmModal);
+    (danger ? cancelBtn : okBtn).focus();
+  });
+document.getElementById("confirm-ok").addEventListener("click", () => settleConfirm(true));
+document.getElementById("confirm-cancel").addEventListener("click", () => settleConfirm(false));
+confirmModal.addEventListener("click", (e) => {
+  if (backdropPress(e, confirmModal)) settleConfirm(false);
+});
 
 // Give focus back to the game after a pointer-activated chrome control,
 // else Tab walks the top bar instead of fast-forwarding. Pointer only: a
@@ -3265,7 +3309,9 @@ const renderGdriveSection = () => {
       { rows: [
         button("Sign Out", "gdrive-signout", () => gdriveSignOut()),
         button("Sign Out Everywhere", "gdrive-signout-all", async () => {
-          if (!confirm("Sign out everywhere?\n\nYour other devices sign out of Google Drive too.")) return;
+          if (!(await askConfirm({ title: "Sign out everywhere?",
+                                   text: "Your other devices sign out of Google Drive too.",
+                                   ok: "Sign Out", danger: true }))) return;
           await gdriveSignOutEverywhere();
         }, { danger: true }),
       ] },
@@ -7608,6 +7654,7 @@ const placeRom = async (asked, bytes) => {
   return answer === "replace" ? { name: asked, replace: true } : { name, replace: false };
 };
 
+// False when there was no room to keep it.
 const addRecentRom = async (name, bytes, art, { replace = false } = {}) => {
   // Bytes first, index second: an interruption leaves at worst an orphan.
   if (!(await dbPutRoomy(romKey(name), { name, data: new Uint8Array(bytes) }, name))) {
@@ -7616,7 +7663,7 @@ const addRecentRom = async (name, bytes, art, { replace = false } = {}) => {
     // library row with no file behind it would offer to find a file the
     // person is holding.
     showToast("No room on this device to keep “" + displayName(name) + "”");
-    return;
+    return false;
   }
   await noteRomSize(name, bytes.byteLength ?? bytes.length);
   if (art) await dbPut(artKey(name), art); // Blob (box art from a zip)
@@ -7625,6 +7672,7 @@ const addRecentRom = async (name, bytes, art, { replace = false } = {}) => {
   refreshHomeRecent();
   requestPersistentStorage();
   markGameUpload(name);
+  return true;
 };
 
 // Recency bump without rewriting the rom: record.
@@ -8710,6 +8758,13 @@ const refreshHomeRecent = async () => {
 // Escape closes every modal (the net modal's dismissal is netplay.js's).
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    // The question on top is the one Escape answers; what is under it stays.
+    if (confirmResolve) { settleConfirm(false); return; }
+    // A held-back file's question (reviewNotAdded) is over the list it came from.
+    if (notAddedModal.classList.contains("open") && (romWarnResolve || romClashResolve)) {
+      closeRomWarnModal();
+      return;
+    }
     menuDropdown.hidden = true; // the dropdown must not outlive Escape either
     // Rebinding a key: the capture handler eats the event first.
     if (!settingsModal.classList.contains("open") || kbSelection < 0) {
@@ -8724,6 +8779,7 @@ document.addEventListener("keydown", (e) => {
     closeRewindScrubber();
     closeClipScrubber();
     closeRomWarnModal();
+    closeNotAddedModal();
     closeThumbsModal();
     closeTileMenu();
   }
@@ -8828,13 +8884,13 @@ const restoreSave = async (romName, originalName) => {
 document.getElementById("export-save").addEventListener("click", async () => {
   menuDropdown.hidden = true;
   if (!currentRomName || !currentOriginalName) {
-    alert("No ROM is loaded.");
+    showNotice("No game is loaded");
     return;
   }
   await persistSave(currentRomName, currentOriginalName);
   let data = await dbGet("save:" + currentOriginalName);
   if (!data || data.length === 0) {
-    alert("No save data found for this ROM.");
+    showNotice("This game has no save yet");
     return;
   }
   let savName = currentOriginalName.substring(0, currentOriginalName.lastIndexOf(".")) + ".sav";
@@ -8916,15 +8972,17 @@ const applyImportedSave = async (bytes, fileName) => {
     ? { ok: true, format: null, bytes, title: null, warning: null, error: null }
     : SaveImport.unwrap(bytes, fileName);
   if (!unwrapped.ok) {
-    alert(unwrapped.error);
+    showNotice(unwrapped.error);
     return;
   }
-  let overwriteAsk = "This will overwrite any existing save file for the current game.";
-  if (unwrapped.warning) overwriteAsk += ` Note: ${unwrapped.warning}.`;
-  if (!confirm(overwriteAsk + " Continue?")) return;
-  if (stripExt(fileName) !== stripExt(currentOriginalName)) {
-    if (!confirm("You've selected a save file that doesn't match the name of the current game. Are you sure you want to overwrite the save?")) return;
-  }
+  const notes = [];
+  if (stripExt(fileName) !== stripExt(currentOriginalName)) notes.push("The file's name doesn't match this game.");
+  if (unwrapped.warning) notes.push(unwrapped.warning[0].toUpperCase() + unwrapped.warning.slice(1) + ".");
+  if (!(await askConfirm({
+    title: "Replace this game's save?",
+    text: "The save for “" + displayName(currentOriginalName) + "” is replaced with " + fileName + ".",
+    note: notes.join(" "), ok: "Replace Save", danger: true,
+  }))) return;
   bytes = unwrapped.bytes;
   // Detached first, as Reset: the save being replaced must not be persisted
   // on the way out (the flush would write the core's own RAM over the
@@ -8945,11 +9003,11 @@ const applyImportedSave = async (bytes, fileName) => {
 document.getElementById("load-save").addEventListener("click", () => {
   closeSavesModal(); // success reloads the game — don't leave the modal over it
   if (!currentRomName || !currentOriginalName) {
-    alert("No ROM is loaded.");
+    showNotice("No game is loaded");
     return;
   }
-  // pickFile() must run synchronously in the tap: on iOS Safari a preceding
-  // confirm() consumes the activation and input.click() no longer opens.
+  // pickFile() must run synchronously in the tap (iOS Safari: anything
+  // awaited first uses up the activation), so the question follows the pick.
   pickFile([...SAVE_IMPORT_EXTS].join(","), (bytes, fileName) => applyImportedSave(bytes, fileName));
 });
 
@@ -9008,7 +9066,7 @@ const pushToast = (msg, ms, action) => {
   span.className = "toast-msg";
   span.textContent = msg;
   item.append(span);
-  const rec = { el: item, msg, label: action ? action.label : null, game: !!action?.game,
+  const rec = { el: item, span, msg, label: action ? action.label : null, game: !!action?.game,
                 timer: 0, gone: false };
 
   if (action) {
@@ -9046,6 +9104,8 @@ const pushToast = (msg, ms, action) => {
 };
 
 const showToast = (msg) => pushToast(msg, 2200, null);
+// A sentence to read, not a passing note: why something did not happen.
+const showNotice = (msg) => pushToast(msg, 5000, null);
 
 // Toast with a single action; lingers longer than a plain toast.
 const showActionToast = (msg, label, fn, ms = 8000, { game = false } = {}) =>
@@ -10589,7 +10649,8 @@ statesLoadBtn.addEventListener("click", async () => {
 statesDeleteBtn.addEventListener("click", async () => {
   if (!currentOriginalName || !slotHasState[selectedSlot]) return;
   const label = selectedSlot === 0 ? "the Quick slot" : "slot " + (selectedSlot + 1);
-  if (!confirm("Delete the save state in " + label + "? This can't be undone.")) return;
+  if (!(await askConfirm({ title: "Delete the state in " + label + "?", text: "This can't be undone.",
+                           ok: "Delete", danger: true }))) return;
   await dbDelete(slotStateKey(currentOriginalName, selectedSlot));
   await dbDelete(slotMetaKey(currentOriginalName, selectedSlot));
   markDelete(slotStateKey(currentOriginalName, selectedSlot));
@@ -13520,7 +13581,9 @@ const resetAllSettings = async () => {
 };
 
 document.getElementById("reset-settings").addEventListener("click", async () => {
-  if (!confirm("Reset all settings?\n\nEvery setting goes back to its default. Your games and saves are kept.")) return;
+  if (!(await askConfirm({ title: "Reset all settings?",
+                           text: "Every setting goes back to its default. Your games and saves are kept.",
+                           ok: "Reset", danger: true }))) return;
   await resetAllSettings();
   showToast("Settings reset");
 });
@@ -14033,14 +14096,14 @@ const exportKinds = async (zip) => {
   }
 };
 
-const handleZipFile = async (file) => {
-  const gen = nextLoadGen(); // a later tap or open supersedes this one (loadGen)
+// The game in a zip: { name, bytes, art }, or { why } when it has none to
+// give (`say`: the sentence for a file added on its own).
+const zipGame = async (file) => {
   let zip;
   try {
     zip = await unzip(await file.arrayBuffer());
   } catch (e) {
-    alert("Couldn't read that zip: " + e.message);
-    return;
+    return { why: "Couldn't read the zip", say: "Couldn't read that zip: " + e.message };
   }
   // One of our own exports says what each file is (exportPackage's
   // info.json): its box art is the file it calls box art, or there is none.
@@ -14050,21 +14113,20 @@ const handleZipFile = async (file) => {
   let romEntry = ofKind("rom") ||
     zip.entries.find((e) => usable(e) && ROM_EXTS.includes(extOf(e.name)));
   if (!romEntry) {
-    alert(dsBetaOn ? "No .gba, .gb, .gbc or .nds ROM was found inside that zip."
-      : "No .gba, .gb or .gbc ROM was found inside that zip.");
-    return;
+    return { why: "No game in the zip",
+             say: dsBetaOn ? "No .gba, .gb, .gbc or .nds ROM was found inside that zip."
+               : "No .gba, .gb or .gbc ROM was found inside that zip." };
   }
   // Anyone else's zip: the largest embedded image is almost always the box art.
   let imgEntry = kinds ? ofKind("art") : zip.entries
     .filter((e) => usable(e) && IMG_EXTS.includes(extOf(e.name)))
     .sort((a, b) => b.uncompSize - a.uncompSize)[0];
 
-  let romBytes;
+  let bytes;
   try {
-    romBytes = await zip.extract(romEntry);
+    bytes = await zip.extract(romEntry);
   } catch (e) {
-    alert("Couldn't extract the ROM: " + e.message);
-    return;
+    return { why: "Couldn't read the zip", say: "Couldn't extract the ROM: " + e.message };
   }
   let art = null;
   if (imgEntry) {
@@ -14073,10 +14135,19 @@ const handleZipFile = async (file) => {
       art = new Blob([imgBytes], { type: mimeForImg(extOf(imgEntry.name)) });
     } catch { /* art is optional */ }
   }
+  return { name: baseName(romEntry.name), bytes, art };
+};
 
-  let innerName = baseName(romEntry.name);
+const handleZipFile = async (file) => {
+  const gen = nextLoadGen(); // a later tap or open supersedes this one (loadGen)
+  const got = await zipGame(file);
+  if (got.why) {
+    showNotice(got.say);
+    return;
+  }
+  let innerName = got.name;
   let innerExt = extOf(innerName);
-  if (!looksLikeValidRom(romBytes, innerExt) &&
+  if (!looksLikeValidRom(got.bytes, innerExt) &&
       !(await confirmSuspectRom(innerName, innerExt))) return;
   // Into the library first: that is storage only, so a game picked before
   // the core is in shows up at once and only its boot waits. Storage itself
@@ -14084,23 +14155,26 @@ const handleZipFile = async (file) => {
   // initStorage (DOMContentLoaded) opens the database and reads the sync
   // state - the tombstones a re-imported game's generation is judged by.
   await storageReady;
-  const placed = await placeRom(innerName, romBytes);
+  const placed = await placeRom(innerName, got.bytes);
   if (!placed) return;
   innerName = placed.name;
-  await addRecentRom(innerName, romBytes, art, placed);
+  await addRecentRom(innerName, got.bytes, got.art, placed);
   await ensureRuntimeReady(); // a zip dropped before the wasm runtime is up
   // In the library either way; booted only if nothing was opened since.
   if (gen !== loadGen) return;
-  loadRom("rom" + innerExt, innerName, { gen, rom: romBytes });
+  loadRom("rom" + innerExt, innerName, { gen, rom: got.bytes });
 };
+
+const unsupportedFileSay = () =>
+  dsBetaOn ? "Unsupported file. Add a .gba, .gb, .gbc, .nds or .zip"
+    : "Unsupported file. Add a .gba, .gb, .gbc or .zip";
 
 let handleRomFile = (file) => {
   if (appUpdating) return; // as launchRom: the reload would take it
   let ext = extOf(file.name);
   if (ext === ".zip") return handleZipFile(file);
   if (!ROM_EXTS.includes(ext)) {
-    alert(dsBetaOn ? "Unsupported file. Load a .gba, .gb, .gbc or .nds ROM (or a .zip containing one)."
-      : "Unsupported file. Load a .gba, .gb, or .gbc ROM (or a .zip containing one).");
+    showNotice(unsupportedFileSay());
     return;
   }
   let romName = "rom" + ext;
@@ -14171,11 +14245,11 @@ const handleDroppedFile = (file) => {
   if (SAVE_IMPORT_EXTS.has(ext) || ext === ".state") {
     let kind = ext === ".state" ? "save state" : "save file";
     if (linkMode || rollbackMode || netActive()) {
-      alert(`Can't import a ${kind} while a link cable is connected. Disconnect first, then try again.`);
+      showNotice(`Can't import a ${kind} while a link cable is connected. Disconnect first.`);
       return;
     }
     if (!currentOriginalName) {
-      alert(`Load a game first, then drop its ${kind} to import it.`);
+      showNotice(`Load a game first, then drop its ${kind}`);
       return;
     }
     let reader = new FileReader();
@@ -14190,20 +14264,209 @@ const handleDroppedFile = (file) => {
   handleRomFile(file);
 };
 
+// --- Several files at once ---
+// Every game goes into the library and none is opened. A save named as a
+// game of the same batch goes in as that game's, if the game has none. No
+// question is asked on the way: a file that needs one (its name is another
+// game's, or it fails the file check) waits in the list of what stayed out,
+// behind a Review button that asks it.
+const notAddedModal = document.getElementById("not-added-modal");
+const notAddedList = document.getElementById("not-added-list");
+let notAddedRows = []; // { file, why, game } - game: what Review would add
+let notAddedTally = { games: 0, saves: 0 };
+let batchBusy = false;
+
+const gamesAddedSay = ({ games, saves }) => {
+  if (!games) return "No games were added";
+  const g = games === 1 ? "1 game" : games + " games";
+  if (!saves) return g + " added";
+  if (games === 1) return "1 game added with its save";
+  return g + " added, " + (saves === 1 ? "1 with a save" : saves + " with saves");
+};
+
+const closeNotAddedModal = () => {
+  if (!notAddedModal.classList.contains("open")) return;
+  notAddedModal.classList.remove("open");
+  releaseFocus(notAddedModal);
+  notAddedRows = [];
+  notAddedList.replaceChildren();
+};
+
+const renderNotAdded = () => {
+  if (!notAddedRows.length) {
+    closeNotAddedModal();
+    showToast(gamesAddedSay(notAddedTally));
+    return;
+  }
+  const n = notAddedRows.length;
+  document.getElementById("not-added-title").textContent =
+    n === 1 ? "1 file not added" : n + " files not added";
+  document.getElementById("not-added-text").textContent = gamesAddedSay(notAddedTally) + ".";
+  notAddedList.replaceChildren(...notAddedRows.map((row) => {
+    const li = document.createElement("li");
+    const text = document.createElement("div");
+    const file = document.createElement("div");
+    file.className = "not-added-file";
+    file.textContent = row.file;
+    const why = document.createElement("div");
+    why.className = "not-added-why";
+    why.textContent = row.why;
+    text.append(file, why);
+    li.append(text);
+    if (row.game) {
+      const review = document.createElement("button");
+      review.type = "button";
+      review.className = "button button-sm not-added-review";
+      review.textContent = "Review";
+      review.addEventListener("click", () => reviewNotAdded(row));
+      li.append(review);
+    }
+    return li;
+  }));
+};
+
+// The question a batch held back, asked now; the row goes once the file is in.
+const reviewNotAdded = async (row) => {
+  const { name, bytes, art } = row.game;
+  // The question's own modal takes the focus trap and gives none back.
+  const back = modalReturnFocus;
+  releaseFocus(notAddedModal);
+  let added = false;
+  if (looksLikeValidRom(bytes, extOf(name)) || (await confirmSuspectRom(name, extOf(name)))) {
+    const placed = await placeRom(name, bytes);
+    added = !!placed && (await addRecentRom(placed.name, bytes, art, placed));
+  }
+  if (added) {
+    notAddedTally.games++;
+    notAddedRows = notAddedRows.filter((r) => r !== row);
+  }
+  if (!notAddedModal.classList.contains("open")) return;
+  renderNotAdded();
+  if (notAddedModal.classList.contains("open")) {
+    trapFocus(notAddedModal);
+    modalReturnFocus = back;
+  }
+};
+
+document.getElementById("not-added-done").addEventListener("click", closeNotAddedModal);
+notAddedModal.addEventListener("click", (e) => {
+  if (backdropPress(e, notAddedModal)) closeNotAddedModal();
+});
+
+const addGameFiles = async (files) => {
+  if (appUpdating) return; // as launchRom: the reload would take it
+  if (batchBusy) {
+    showToast("Still adding the last files");
+    return;
+  }
+  batchBusy = true;
+  closeNotAddedModal();
+  const isSave = (f) => SAVE_IMPORT_EXTS.has(extOf(f.name));
+  const games = files.filter((f) => !isSave(f));
+  const left = [];
+  const tally = { games: 0, saves: 0 };
+  const byStem = new Map(); // a file's name without its extension -> the game it became
+  let stop = false;
+  const progress = games.length > 1
+    ? pushToast("", 2 ** 31 - 1, { label: "Stop", fn: () => { stop = true; } }) : null;
+  const say = (i) => {
+    if (!progress || progress.gone) return;
+    progress.msg = "Adding games: " + i + " of " + games.length;
+    progress.span.textContent = progress.msg;
+  };
+  try {
+    await storageReady;
+    for (let i = 0; i < games.length && !stop; i++) {
+      say(i + 1);
+      const f = games[i];
+      const ext = extOf(f.name);
+      const got = ext === ".zip" ? await zipGame(f)
+        : ROM_EXTS.includes(ext) ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), art: null }
+        : { why: "Not a game file" };
+      if (got.why) {
+        left.push({ file: f.name, why: got.why });
+        continue;
+      }
+      if (!looksLikeValidRom(got.bytes, extOf(got.name))) {
+        left.push({ file: f.name, why: "File check failed", game: got });
+        continue;
+      }
+      // placeRom's test for its question, without the question.
+      const name = await claimRomName(got.name, got.bytes);
+      if (name !== got.name && !(await dbGet(romKey(name)).catch(() => null))?.data) {
+        left.push({ file: f.name, why: "A different game with this name is here", game: got });
+        continue;
+      }
+      if (!(await addRecentRom(name, got.bytes, got.art))) {
+        left.push({ file: f.name, why: "No room on this device" });
+        stop = true; // nor for the rest
+        break;
+      }
+      tally.games++;
+      byStem.set(stripExt(f.name), name);
+      byStem.set(stripExt(got.name), name);
+    }
+    for (const f of files.filter(isSave)) {
+      const game = byStem.get(stripExt(f.name));
+      if (!game) {
+        left.push({ file: f.name, why: "No game with this name" });
+        continue;
+      }
+      // An open game's save is the core's to write.
+      if (game === currentOriginalName || (await dbGet("save:" + game).catch(() => null))?.length) {
+        left.push({ file: f.name, why: "This game already has a save" });
+        continue;
+      }
+      const raw = new Uint8Array(await f.arrayBuffer());
+      const save = extOf(game) === ".nds" ? { ok: true, bytes: raw } : SaveImport.unwrap(raw, f.name);
+      if (!save.ok) {
+        left.push({ file: f.name, why: "Not a save this game can use" });
+        continue;
+      }
+      await dbPut("save:" + game, new Uint8Array(save.bytes));
+      markUpload("save:" + game);
+      tally.saves++;
+    }
+  } finally {
+    batchBusy = false;
+    dismissToast(progress);
+  }
+  if (stop && !left.length) {
+    showToast(tally.games + " of " + games.length + " games added");
+    return;
+  }
+  if (!left.length) {
+    showToast(gamesAddedSay(tally));
+    return;
+  }
+  notAddedRows = left;
+  notAddedTally = tally;
+  renderNotAdded();
+  notAddedModal.classList.add("open");
+  trapFocus(notAddedModal);
+};
+
+// What a pick or a drop hands over: one file is opened as ever, several are
+// added (addGameFiles).
+const takeFiles = (files, one) => {
+  files = Array.from(files || []);
+  if (files.length === 1) one(files[0]);
+  else if (files.length > 1) addGameFiles(files);
+};
+
 const openRomPicker = () => {
   menuDropdown.hidden = true;
   let input = document.createElement("input");
   input.type = "file";
+  input.multiple = true;
   // iOS Safari greys out .gba/.gb/.gbc as soon as a known type like .zip is
   // listed, so the accept filter is desktop-only.
-  if (!IS_IOS) input.accept = ROM_EXTS.join(",") + ",.zip";
-  input.addEventListener("input", () => {
-    if (input.files?.length > 0) handleRomFile(input.files[0]);
-  });
+  if (!IS_IOS) input.accept = ROM_EXTS.join(",") + ",.zip," + [...SAVE_IMPORT_EXTS].join(",");
+  input.addEventListener("input", () => takeFiles(input.files, handleRomFile));
   input.click();
 };
 
-// Every "Add a game": the empty state's, the library head's, and its twin
+// Every "Add games": the empty state's, the library head's, and its twin
 // under a hero that is the whole library.
 for (let id of ["home-load", "lib-add", "home-solo-add"]) {
   document.getElementById(id)?.addEventListener("click", openRomPicker);
@@ -14213,10 +14476,10 @@ for (let id of ["home-load", "lib-add", "home-solo-add"]) {
 // handlers, after #home-drive-row), and from here on any their picker
 // still hands over: in once storage is up, as a drop would be. Defining
 // dingbatTakeFile is also what stands those handlers down.
-window.dingbatTakeFile = (file) => {
+window.dingbatTakeFile = (files) => {
   // A tick on: a file held from before is taken while this script is still
   // running, ahead of storageReady's declaration below.
-  setTimeout(() => storageReady.then(() => handleDroppedFile(file), () => {}));
+  setTimeout(() => storageReady.then(() => takeFiles(files, handleDroppedFile), () => {}));
 };
 if (window.dingbatEarlyFile) {
   const early = window.dingbatEarlyFile;
@@ -14257,7 +14520,7 @@ document.addEventListener("drop", (e) => {
     if (e.dataTransfer.files?.length > 0) showToast("Finish or cancel the clip first");
     return;
   }
-  if (e.dataTransfer.files?.length > 0) handleDroppedFile(e.dataTransfer.files[0]);
+  takeFiles(e.dataTransfer.files, handleDroppedFile);
 });
 
 // The pause button's icon/title and body.paused for the player's pause choice.
@@ -17491,6 +17754,7 @@ const sendGameInputs = (want) => {
 };
 
 const padContext = () => {
+  if (confirmResolve) return "modal";
   if (settingsModal.classList.contains("open")) return "settings";
   if (tileMenuFor !== null) return "tilemenu";
   if (anyModalOpen()) return "modal";
@@ -19918,8 +20182,8 @@ for (const kind of NdsUtil.BIOS_KINDS) {
   document.getElementById("pick-nds-" + kind)?.addEventListener("click", () => {
     pickFile(".bin", async (bytes, name) => {
       if (!NdsUtil.biosSizeOk(kind, bytes.length)) {
-        alert(`That file is ${bytes.length} bytes — a DS ${NDS_BIOS_LABEL[kind]} dump is ` +
-              (kind === "firmware" ? "128, 256 or 512 KB." : kind === "bios9" ? "4 KB." : "16 KB."));
+        showNotice(`That file is ${bytes.length} bytes. A DS ${NDS_BIOS_LABEL[kind]} dump is ` +
+                   (kind === "firmware" ? "128, 256 or 512 KB." : kind === "bios9" ? "4 KB." : "16 KB."));
         return;
       }
       await dbPut(NDS_BIOS_KEYS[kind], { name, data: bytes });

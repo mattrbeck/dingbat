@@ -2,7 +2,8 @@
 
 ## Loading games
 
-Browser: drop a ROM onto the page or pick one from the home-screen library grid. Games
+Browser: drop a ROM onto the page or pick one from the home-screen library grid; several
+at once (with their `.sav` files, if you like) go into the library without opening. Games
 you have loaded before stay available offline; signed in to Google Drive, the grid is your
 library across devices (a game held only elsewhere shows as a dashed tile and downloads on
 tap).

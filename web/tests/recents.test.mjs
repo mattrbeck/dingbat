@@ -354,8 +354,7 @@ test("handleRomFile rejects .sav/.state files — no path stores a mismatched-na
   app.api.handleRomFile(fakeFile("OldName.sav", u8(1, 2)));
   app.api.handleRomFile(fakeFile("OldName.state", u8(1, 2)));
   await settle();
-  assert.equal(app.alerts.length, 2);
-  assert.match(app.alerts[0], /Unsupported file/);
+  assert.ok(app.toasts.some((t) => /Unsupported file/.test(t)));
   assert.equal(app.idb.size, 0, "nothing stored");
 });
 

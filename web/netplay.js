@@ -2298,18 +2298,20 @@ const netAfterTick = (st) => {
     closeNetModal();
     if (Module._netlink_crc_mismatch()) {
       // Cross-version pairs (Ruby<->Sapphire) are link-compatible, so this
-      // is a confirm, not a rejection.
-      const stay = confirm(
-        "You and your friend are running different ROMs (different bytes, " +
-        "e.g. two game versions or regions). Compatible games can still " +
-        "trade and battle; incompatible ones will fail their own link " +
-        "handshake. Continue?"
-      );
-      if (!stay) {
+      // is a question, not a rejection. The link runs on under it.
+      const asked = net;
+      asked.asking = true;
+      askConfirm({
+        title: "Different game files",
+        text: "You and your friend have different ROM files. Compatible versions can still trade and battle.",
+        ok: "Continue", cancel: "Leave",
+      }).then((stay) => {
+        if (!asked.asking) return; // the session ended under the question
+        asked.asking = false;
+        if (stay) return;
         netShutdown();
         showToast("Left the online game");
-        return;
-      }
+      });
     }
     showToast(net.isHost ? "Player 2 connected" : "Connected to host");
   }
@@ -2352,6 +2354,7 @@ const netPeerGone = (msg) => {
 // the goodbye note's reason: "left" (Disconnect, leaving the page) unless
 // the session failed ("gave-up", from netPeerGone).
 const netShutdown = async (opts) => {
+  if (net?.asking) { net.asking = false; settleConfirm(false); }
   if (net?.rb) rsStop(net.rb);
   // A deliberate end: the friend mustn't redial. It says why, so a give-up
   // reads as one on the friend's side too.
