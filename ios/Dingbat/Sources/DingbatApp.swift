@@ -292,6 +292,7 @@ struct DingbatApp: App {
                 // the theme's accent, not iOS blue.
                 .tint(settings.palette.accent)
                 .preferredColorScheme(settings.palette.colorScheme)
+                .typeCap()
                 .onAppear(perform: autoplay)
                 .onOpenURL { url in
                     // "Open in dingbat" from Files or another app.
@@ -327,6 +328,7 @@ struct RootView: View {
                                             set: { if !$0 && model.tombstonePrompt != nil { model.answerTombstones(restore: false) } })) {
                     TombstoneSheet(games: model.tombstonePrompt ?? [])
                         .environment(\.palette, palette)
+                        .typeCap()
                 }
                 // Files Not Added asks them itself, over itself.
                 .romQuestions(active: model.sheet != .notAdded)
@@ -343,6 +345,7 @@ struct RootView: View {
                 .environment(\.padScope, sheet.id)
                 .tint(palette.accent)
                 .preferredColorScheme(palette.colorScheme)
+                .typeCap()
         }
         .onAppear { tintWindows(palette.accent) }
         .onChange(of: palette.accent) { tintWindows($0) }
@@ -394,6 +397,11 @@ struct SheetHost: View {
 }
 
 extension View {
+    /// Settings rows and system controls follow the text size up to the
+    /// largest standard one; past it they outgrow an SE. A sheet takes the
+    /// system's size afresh, so each one says it again.
+    func typeCap() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+
     /// On iPad, a bigger card than the form sheet's: Settings gets its
     /// sidebar, the Support sheet fits whole. Clamped to the window.
     @ViewBuilder func iPadSheet(width: CGFloat, height: CGFloat) -> some View {

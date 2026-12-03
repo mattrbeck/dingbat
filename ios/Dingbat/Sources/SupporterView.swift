@@ -17,10 +17,10 @@ struct SupporterView: View {
     @Environment(\.verticalSizeClass) private var vClass
     private let timer = Timer.publish(every: 3.8, on: .main, in: .common).autoconnect()
 
-    /// A short screen (iPhone mini, SE) or a short sheet (an iPad window):
-    /// smaller hero and card.
+    /// A short sheet (iPhone mini, SE, a small iPad window): smaller hero
+    /// and card.
     private var compact: Bool {
-        UIScreen.main.bounds.height < 860 || vClass == .compact || (height > 0 && height < 760)
+        vClass == .compact || (height > 0 && height < 760)
     }
     @State private var height: CGFloat = 0
     @State private var barHeight: CGFloat = 0

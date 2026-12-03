@@ -72,6 +72,7 @@ struct AccountButton: View {
         .popover(isPresented: $open) {
             AccountMenu()
                 .environment(\.palette, palette)
+                .typeCap()
                 .modifier(PopoverOnPhone())
         }
     }

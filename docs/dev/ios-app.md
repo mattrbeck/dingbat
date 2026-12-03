@@ -295,6 +295,15 @@ of DS saves (as on the web). Not verified on a device: touch routing and
 the stylus feel, the microphone's audio session, the folded bar's tap, and
 performance.
 
+- **Text size.** Most text is a fixed size. The Settings rows and the
+  system's own controls follow the text size up to the largest standard
+  one (`typeCap`, on the root and on every sheet, which takes the system's
+  size afresh); past it they would outgrow an SE.
+- **An iPad window of any size** (iPadOS 26 resizes the app whatever
+  `UIRequiresFullScreen` says). Layout goes by the window's size and size
+  classes, never the screen's: checked from 373 x 492 pt (the smallest) up
+  through the side-rail and sidebar sizes.
+
 ## Left off, and why
 
 - **The link's same-browser BroadcastChannel path** (two tabs of one

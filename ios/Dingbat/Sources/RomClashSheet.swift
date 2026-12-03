@@ -79,6 +79,7 @@ private struct RomQuestions: ViewModifier {
                                         set: { if !$0 && active && model.romClash != nil { model.answerRomClash(nil) } })) {
                 RomClashSheet(asked: model.romClash?.asked ?? "", numbered: model.romClash?.numbered ?? "")
                     .environment(\.palette, palette)
+                    .typeCap()
             }
             .alert(model.romWarn?.title ?? "",
                    isPresented: Binding(get: { active && model.romWarn != nil },

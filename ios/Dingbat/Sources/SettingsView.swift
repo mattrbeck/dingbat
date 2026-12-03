@@ -39,6 +39,7 @@ struct SettingsView: View {
                 .environment(\.palette, settings.palette)
                 .environment(\.padScope, AppModel.Sheet.settings(section: nil).id)
                 .environment(\.padPane, "supporter")
+                .typeCap()
                 .iPadSheet(width: 560, height: 780)
         }
         .onChange(of: supporter.sheetUp) { up in

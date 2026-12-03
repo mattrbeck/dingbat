@@ -72,6 +72,8 @@ final class Flights: ObservableObject {
     /// Where each picture is now, in window coordinates: "screen", "hero",
     /// "tile:<id>".
     private var rects: [String: CGRect] = [:]
+    /// The display scale where the anchors are, for a tile drawn as a picture.
+    private var scale: CGFloat = 2
     private var pending: (target: Target, flight: Flight, at: Date)?
     private var source: (key: String, entry: RomEntry, at: Date)?
     private var gen = 0
@@ -82,9 +84,10 @@ final class Flights: ObservableObject {
 
     // MARK: anchors
 
-    func report(_ key: String, _ rect: CGRect) {
+    func report(_ key: String, _ rect: CGRect, scale: CGFloat) {
         guard rect.width > 0 else { return }
         rects[key] = rect
+        self.scale = scale
         if let p = pending, key == Self.key(p.target) { DispatchQueue.main.async { self.takePending() } }
     }
 
@@ -123,7 +126,7 @@ final class Flights: ObservableObject {
             f = Flight(image: shown, mode: .fit, from: from, to: .zero, fromRadius: hero ? 14 : 0, toRadius: 0)
         } else if let art = pics.art(entry) {
             f = Flight(image: art, mode: .fill, from: from, to: .zero, fromRadius: hero ? 14 : 0, toRadius: 0)
-        } else if let snap = MainActor.assumeIsolated({ Self.snapshot(entry, size: from.size) }) {
+        } else if let snap = MainActor.assumeIsolated({ Self.snapshot(entry, size: from.size, scale: scale) }) {
             f = Flight(image: snap, mode: .fill, from: from, to: .zero, fromRadius: hero ? 14 : 0, toRadius: 0)
         } else { return }
         if !intact {
@@ -219,25 +222,34 @@ final class Flights: ObservableObject {
     /// A tile with neither a picture nor box art, drawn as it stands (the
     /// cartridge on its system's colour).
     @MainActor
-    private static func snapshot(_ e: RomEntry, size: CGSize) -> UIImage? {
+    private static func snapshot(_ e: RomEntry, size: CGSize, scale: CGFloat) -> UIImage? {
         let r = ImageRenderer(content: GamePicture(entry: e)
             .frame(width: size.width, height: size.height)
             .environment(\.palette, Settings.shared.palette))
-        r.scale = UIScreen.main.scale
+        r.scale = scale
         return r.uiImage
+    }
+}
+
+private struct FlightAnchor: ViewModifier {
+    let key: String
+    @Environment(\.displayScale) private var displayScale
+
+    func body(content: Content) -> some View {
+        content.background(GeometryReader { g in
+            let r = g.frame(in: .global)
+            Color.clear
+                .onAppear { Flights.shared.report(key, r, scale: displayScale) }
+                .onChange(of: r) { Flights.shared.report(key, $0, scale: displayScale) }
+                .onDisappear { Flights.shared.forget(key) }
+        })
     }
 }
 
 extension View {
     /// Reports where this picture is to the flights (window coordinates).
     func flightAnchor(_ key: String) -> some View {
-        background(GeometryReader { g in
-            let r = g.frame(in: .global)
-            Color.clear
-                .onAppear { Flights.shared.report(key, r) }
-                .onChange(of: r) { Flights.shared.report(key, $0) }
-                .onDisappear { Flights.shared.forget(key) }
-        })
+        modifier(FlightAnchor(key: key))
     }
 
     /// Hidden while a copy flies onto it.

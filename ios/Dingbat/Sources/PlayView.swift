@@ -76,6 +76,7 @@ struct GameStage: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.palette) var palette
     @Environment(\.verticalSizeClass) var vSize
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.stageContext) var ctx
     @ObservedObject private var nds = NdsState.shared
     @ObservedObject private var link = NetLink.shared
@@ -184,7 +185,7 @@ struct GameStage: View {
         let w = max(session.outSize.width, 1), h = max(session.outSize.height, 1)
         let fit = min(box.width / w, box.height / h)
         guard fit > 0 else { return .zero }
-        let px = UIScreen.main.scale
+        let px = displayScale
         // web: whole multiples of the native size in points with integer
         // scaling, else a plain contain-fit (the edges land on device pixels).
         let scale = settings.integerScale && fit >= 1 ? floor(fit) : fit
@@ -202,7 +203,7 @@ struct GameStage: View {
 
     /// The arrangement's picture, in whole device pixels.
     private func ndsPictureSize(_ lay: NdsUtil.Layout) -> CGSize {
-        let px = UIScreen.main.scale
+        let px = displayScale
         return CGSize(width: (lay.w * lay.scale * px).rounded(.down) / px,
                       height: (lay.h * lay.scale * px).rounded(.down) / px)
     }
