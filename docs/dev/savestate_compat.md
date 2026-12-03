@@ -196,6 +196,13 @@ interrupt stack, or `r14_irq` before the push). `migrate_old_bios_call`
 in each shape, with the 600 frames the build that wrote them ran next
 (`.frames`); the test holds this build to them.
 
+Within rev 13 the routines keep their addresses, so a call in progress in a
+state from an earlier rev-13 build goes on where it was. RegisterRamReset
+was rewritten (a five-word frame, a zero word, each clear a fill from it):
+the earlier body stays in the image at its old address, 0x3278-0x3473,
+reached only by such a state, which it finishes. ArcTan2 and SoundBias
+changed in place, instruction for instruction.
+
 **The in-flight section (GBA rev 9).** A frame boundary is an instruction
 boundary, not a quiet one: an interrupt line already up with another check
 still booked, a timer raise inside the synchroniser, a PPU-timed DMA's access

@@ -445,7 +445,7 @@ proc hle_swi*(cpu: CPU; swi_num: uint32) =
   of 0x1C: cpu.sd_main()  # SoundDriverMain: hle_sound.nim
   of 0x2A:  # SoundGetJumpList
     # Copy the 36 sound-driver pointers from the BIOS table (0x3738) to
-    # [r0]; the stub BIOS backs them with code (new_bus). On return: r0 past
+    # [r0]; the stub BIOS backs them with code (hle_bios.s). On return: r0 past
     # the destination, r1 = 0, r2 past the table, r3 = the last entry.
     block:
       var dst = cpu.r[0]

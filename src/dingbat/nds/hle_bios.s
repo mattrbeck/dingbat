@@ -7,8 +7,7 @@
 @ tools/nds_hle_bios.sh assembles both and regenerates hle_bios_image.nim;
 @ the emulator only ever sees those embedded bytes.
 @
-@ Written from GBATEK ("BIOS Functions", "DS Interrupts", "BIOS RAM Usage"),
-@ not from any BIOS dump. What lives here is what must run as guest code:
+@ What lives here is what must run as guest code:
 @ the exception vectors, the IRQ dispatcher, and the SWIs that block or
 @ call back into the game (IntrWait, VBlankIntrWait, WaitByLoop and the
 @ three ReadByCallback decompressors). Every other SWI is answered in Nim by
@@ -22,7 +21,6 @@
         .equ DEBUG_VECTOR, 0x027FFD9C     @ debug handler; its stack below
         .else
         .equ DEBUG_VECTOR, 0x0380FFDC
-        .equ IRQ_CHECK, 0x0380FFF8        @ IntrWait's IRQ check bits
         .endif
 
 @ ---------------------------------------------------------------------------
@@ -50,23 +48,30 @@ logo:
         .endif
 
 @ ---------------------------------------------------------------------------
-@ IRQ: save the caller-saved registers on the IRQ stack, call the user
-@ handler with lr pointing back here, return to the interrupted code.
-@ ARM9: handler pointer at DTCM+0x3FFC (ARM or Thumb, ldr pc interworks).
-@ ARM7: handler pointer at 0x0380FFFC, read through the 0x03FFFFFC mirror.
+@ IRQ entry (GBATEK "DS Interrupts", and "GBA Interrupt Control" for the
+@ shape): r0-r3, r12 and lr go on the IRQ stack and the user handler is
+@ called in IRQ mode with every other register and the flags as the
+@ interrupted code left them (tests/nds_hle_bios_test.nim, "IRQ entry").
+@
+@ ARM7: handler pointer at 0x0380FFFC, read through its mirror just below
+@ the I/O area (0x03FFFFFC), so r0 = 0x04000000 is all the entry needs.
+@ ARM9: handler pointer at DTCM+0x3FFC, wherever CP15 has the DTCM;
+@ r0 = DTCM+0x4000. Loading pc interworks on the ARM9 alone, so only
+@ there may the pointer name a Thumb handler.
 
 irq_entry:
         stmfd   sp!, {r0-r3, r12, lr}
         .if ARM9
-        mrc     p15, 0, r0, c9, c1, 0   @ DTCM region register
+        mrc     p15, 0, r0, c9, c1, 0   @ DTCM base | size
         mov     r0, r0, lsr #12
         mov     r0, r0, lsl #12
-        add     r0, r0, #0x4000         @ DTCM end
+        add     r0, r0, #0x4000
         .else
         mov     r0, #0x04000000
         .endif
-        add     lr, pc, #0              @ return to the ldmfd
+        adr     lr, irq_return
         ldr     pc, [r0, #-4]
+irq_return:
         ldmfd   sp!, {r0-r3, r12, lr}
         subs    pc, lr, #4
 
@@ -95,34 +100,47 @@ park:
         b       park
 
 @ ---------------------------------------------------------------------------
-@ SWI dispatcher, reached only for the SWIs the Nim hook routes here.
-@ GBATEK "How BIOS Processes SWIs": spsr, r11, r12 and lr go on the SVC
-@ stack, the routine runs in System mode with the caller's IRQ-disable
-@ bit (so IRQs are taken inside IntrWait and the callbacks), r2 and
-@ r4-r14 come back unchanged.
+@ SWI dispatcher, reached only for the SWIs the Nim hook routes here
+@ (GBATEK "BIOS Functions"). The routine runs in System mode on the
+@ caller's stack, with the caller's IRQ disable bit and FIQs enabled
+@ whatever the caller had, and may use r0-r3, r12 and lr; r0, r1 and r3 are
+@ its results.
+@
+@ Left on the stacks (tests/nds_hle_bios_test.nim, "SWI frame"):
+@   SVC stack:      spsr, r11, r12, return address   (sp_svc - 16 .. - 4)
+@   caller's stack: r2, lr                           (sp - 8, sp - 4)
+@ An IRQ handler entered meanwhile finds sp_svc 16 down and lr_svc still
+@ the return address.
+@
+@ The number is one byte at lr - 2 whatever the caller's state: bits 16-23
+@ of an ARM swi, bits 0-7 of a Thumb one. swi_table is indexed by its low
+@ five bits.
 
 swi_entry:
-        stmfd   sp!, {r11, r12, lr}
+        sub     sp, sp, #16             @ the SVC frame, filled word by word
+        str     lr, [sp, #12]
+        str     r12, [sp, #8]
+        str     r11, [sp, #4]
         mrs     r11, spsr
-        stmfd   sp!, {r11}
-        ldrb    r12, [lr, #-2]          @ comment byte, ARM and Thumb alike
-        and     r12, r12, #0x1F
+        str     r11, [sp]
+        mov     r12, lr                 @ lr_svc is out of reach in System mode
+        tst     r11, #0x80              @ the caller's I
+        msreq   cpsr_c, #0x1F           @ System mode, IRQs on, FIQs on
+        msrne   cpsr_c, #0x9F           @ System mode, IRQs off, FIQs on
+        str     lr, [sp, #-4]
+        str     r2, [sp, #-8]!
+        ldrb    r12, [r12, #-2]         @ the number
         adr     r11, swi_table
-        ldr     r12, [r11, r12, lsl #2]
-        mrs     r11, spsr
-        and     r11, r11, #0x80
-        orr     r11, r11, #0x1F         @ System mode, ARM, caller's I bit
-        msr     cpsr_c, r11
-        stmfd   sp!, {r2, lr}
-        mov     lr, pc
-        bx      r12
-        ldmfd   sp!, {r2, lr}
-        mov     r12, #0xD3              @ back to SVC, IRQs off
-        msr     cpsr_c, r12
-        ldmfd   sp!, {r11}
-        msr     spsr_fsxc, r11
-        ldmfd   sp!, {r11, r12, lr}
-        movs    pc, lr
+        and     r12, r12, #0x1F
+        adr     lr, swi_leave
+        ldr     pc, [r11, r12, lsl #2]  @ the routines are ARM code
+swi_leave:
+        ldr     r2, [sp], #4
+        ldr     lr, [sp], #4
+        msr     cpsr_c, #0x93           @ Supervisor, IRQs off: spsr is live now
+        ldr     r12, [sp], #4
+        msr     spsr_cxsf, r12
+        ldmfd   sp!, {r11, r12, pc}^    @ and the caller's status with the pc
 
 swi_table:
         .word   swi_none                @ 00 SoftReset (Nim)
@@ -159,11 +177,12 @@ wait_by_loop:
         bx      lr
 
 @ ---------------------------------------------------------------------------
-@ IntrWait(r0 = discard old flags, r1 = flags to wait for), forcing IME=1.
-@ The user IRQ handler ORs the IRQs it served into the check word; a check
-@ takes the wanted bits out of it (IME off around the read-modify-write)
-@ and the wait ends once a check found any. Between checks the CPU halts
-@ and the IRQ is taken.
+@ IntrWait(r0 = discard old flags, r1 = flags to wait for), forcing IME=1
+@ (GBATEK "BIOS Halt Functions"). The user IRQ handler ORs the IRQs it
+@ served into the check word; a check takes the wanted bits out of it (IME
+@ off around the read-modify-write) and the wait ends once a check found
+@ any. Between checks the CPU halts and the IRQ is taken. Returns r0 = 1
+@ with r1 still the flags.
 @
 @ ARM7: discard (r0 != 0) clears the wanted bits, then check, halt, check,
 @ ... so with r0 = 0 a flag already set returns at once.
@@ -172,71 +191,79 @@ wait_by_loop:
 @ is forced to 1 only by the checks: with r0 = 0 the first halt runs with
 @ the caller's IME, and as the CP15 halt only ends on the IRQ line it never
 @ ends if that is 0 (GBATEK "Halt": the opcode hangs if IME=0).
+@
+@ What a handler can see of the wait (tests/nds_hle_bios_test.nim,
+@ "IntrWait frame"): wherever an IRQ can be taken r0 = 1, r2 = 0 and
+@ r12 = 0x04000000, but for the ARM9's first halt with r0 = 0, which runs
+@ on the caller's registers. The ARM7 keeps the caller's r3 and pushes lr
+@ alone; the ARM9 pushes r4 and lr and holds DTCM+0x4000 in r3, which it
+@ returns.
 
 vblank_intr_wait:
         mov     r0, #1
         mov     r1, #1
 intr_wait:
-        stmfd   sp!, {r4, lr}
-        mov     r12, #0x04000000
         .if ARM9
-        mrc     p15, 0, r4, c9, c1, 0
-        mov     r4, r4, lsr #12
-        mov     r4, r4, lsl #12
-        add     r4, r4, #0x3F00
-        add     r4, r4, #0xF8           @ DTCM+0x3FF8
+        stmfd   sp!, {r4, lr}
         cmp     r0, #0
-        blne    intr_check              @ discard the old flags, IME = 1
+        mcreq   p15, 0, r0, c7, c0, 4   @ r0 = 0: wait for interrupt first
+        mrc     p15, 0, r3, c9, c1, 0   @ DTCM base | size
+        mov     r3, r3, lsr #12
+        mov     r3, r3, lsl #12
+        add     r3, r3, #0x4000         @ check word at DTCM+0x3FF8
+        mov     r12, #0x04000000
+        mov     r2, #0
+        mov     r0, #1
+        beq     intr_wait_check         @ (the cmp's flags)
+        bl      intr_check              @ discard the old flags, IME = 1
 intr_wait_halt:
-        bl      intr_halt
-        bl      intr_check
-        beq     intr_wait_halt
-        .else
-        ldr     r4, =IRQ_CHECK
-        mov     r3, #1
-        str     r3, [r12, #0x208]       @ IME = 1
-        cmp     r0, #0
-        beq     intr_wait_check
-        mov     r3, #0
-        str     r3, [r12, #0x208]
-        ldr     r3, [r4]
-        bic     r3, r3, r1              @ discard the old flags
-        str     r3, [r4]
-        mov     r3, #1
-        str     r3, [r12, #0x208]
+        mcr     p15, 0, r2, c7, c0, 4   @ wait for interrupt
 intr_wait_check:
         bl      intr_check
-        bne     intr_wait_done
-        bl      intr_halt
-        b       intr_wait_check
-        .endif
-intr_wait_done:
+        beq     intr_wait_halt
         ldmfd   sp!, {r4, lr}
         bx      lr
 
-@ r0 = the wanted flags (r1) found in the check word at r4, now taken out
-@ of it; Z set when none. r12 = 0x04000000.
+@ Take the wanted flags (r1) out of the check word; Z set when it held
+@ none. IME = 0 around it, 1 after. Uses r4.
 intr_check:
-        mov     r3, #0
-        str     r3, [r12, #0x208]       @ IME = 0
-        ldr     r3, [r4]
-        ands    r0, r3, r1
-        bicne   r3, r3, r0
-        strne   r3, [r4]
-        mov     r3, #1
-        str     r3, [r12, #0x208]       @ IME = 1
-        cmp     r0, #0
+        str     r2, [r12, #0x208]       @ IME = 0
+        ldr     r4, [r3, #-8]
+        tst     r4, r1
+        bicne   r4, r4, r1
+        strne   r4, [r3, #-8]
+        str     r0, [r12, #0x208]       @ IME = 1
         bx      lr
-
-intr_halt:
-        .if ARM9
-        mov     r3, #0
-        mcr     p15, 0, r3, c7, c0, 4   @ wait for interrupt
         .else
-        mov     r3, #0x80
-        strb    r3, [r12, #0x301]       @ HALTCNT: halt
-        .endif
+@ The check word, 0x0380FFF8, is reached through its mirror below the I/O
+@ area, at r12 - 8. lr is the one scratch register.
+        stmfd   sp!, {lr}
+        mov     r12, #0x04000000
+        cmp     r0, #0
+        mov     r0, #1
+        mov     r2, #0
+        str     r0, [r12, #0x208]       @ IME = 1
+        beq     intr_wait_check         @ (the cmp's flags)
+        str     r2, [r12, #0x208]       @ IME = 0
+        ldr     lr, [r12, #-8]
+        bic     lr, lr, r1              @ discard the old flags
+        str     lr, [r12, #-8]
+        str     r0, [r12, #0x208]       @ IME = 1
+intr_wait_check:
+        str     r2, [r12, #0x208]       @ IME = 0
+        ldr     lr, [r12, #-8]
+        tst     lr, r1
+        bicne   lr, lr, r1
+        strne   lr, [r12, #-8]
+        str     r0, [r12, #0x208]       @ IME = 1
+        bne     intr_wait_done
+        mov     lr, #0x80
+        strb    lr, [r12, #0x301]       @ HALTCNT: halt
+        b       intr_wait_check
+intr_wait_done:
+        ldmfd   sp!, {lr}
         bx      lr
+        .endif
 
 @ ---------------------------------------------------------------------------
 @ ReadByCallback decompressors (GBATEK "NDS/DSi Decompression Callbacks").

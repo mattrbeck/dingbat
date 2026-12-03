@@ -1,8 +1,9 @@
-@ dingbat's GBA stub BIOS: the SWI dispatcher and the BIOS routines that run
-@ as guest code on the emulated CPU. tools/gba_hle_bios.sh assembles this
-@ and regenerates hle_bios_image.nim; the emulator only ever sees those
-@ embedded bytes. bus.nim's new_bus lays them into the stub image beside
-@ the vectors, the interrupt handler and the sound driver's traps.
+@ dingbat's GBA stub BIOS, whole: the vectors, the interrupt handler, the
+@ SWI dispatcher and the BIOS routines that run as guest code on the
+@ emulated CPU, and the traps and tables the Nim side of the HLE keeps in
+@ the image. tools/gba_hle_bios.sh assembles this and regenerates
+@ hle_bios_image.nim; the emulator only ever sees those embedded bytes,
+@ which bus.nim's new_bus lays down before balancing the checksum.
 @
 @ Each routine gives the results GBATEK lists ("BIOS Functions"), makes its
 @ bus accesses in the console's order and takes the console's call time.
@@ -48,12 +49,97 @@
         .global _start
 _start:
 
-@ ---------------------------------------------------------------------------
-@ SWI vector. The other vectors, the interrupt handler at 0x128 and the
-@ boot wait loop at 0x200 are new_bus's.
+@ A Thumb `swi 0` the Nim side answers by its address (hle_bios.nim
+@ hle_swi 0x00, hle_sound.nim sd_trap)
+        .macro  trap_at address
+        .org    \address
+        .hword  0xDF00
+        .endm
 
-        .org    0x08
-        b       swi_entry
+@ ---------------------------------------------------------------------------
+@ Vectors. Games jump to 0 for a warm re-boot: the `swi 0` there traps
+@ into the HLE (pc == 8), which applies the boot's I/O effects and parks
+@ execution in the wait loop at 0x200. The undefined-instruction, abort
+@ and reserved vectors are one branch each to the routine at 0x1C, so it
+@ is 3 cycles nearer when entered there.
+
+        swi     0                       @ 0x00 reset: boot trap
+        b       exception               @ 0x04 undefined instruction
+        b       swi_entry               @ 0x08
+        b       exception               @ 0x0C prefetch abort
+        b       exception               @ 0x10 data abort
+        b       exception               @ 0x14 reserved
+        b       irq_entry               @ 0x18
+
+@ ---------------------------------------------------------------------------
+@ The exception routine (GBATEK "GBA Cartridge Header", the debug handler
+@ bytes). Of its causes a game can raise only the undefined instruction.
+@ In whatever mode it is entered it takes its stack at 0x03007FF0 and
+@ stores r12, lr, then SPSR and CPSR there. A cartridge with 0xA5 at
+@ 0x0800009C has a debug handler: it is called at 0x09FE2000 (bit 7 of
+@ the byte at 0x080000B4 set) or 0x09FFC000, in the same mode, with r12 =
+@ 0x08000000, sp = 0x03007FE0, carry set and Z set when bit 7 is clear.
+@ Then, or at once with no handler, the four words are loaded back and
+@ execution resumes at lr - 4 with the status in SPSR: an undefined ARM
+@ instruction runs again, for ever, interrupts still breaking in.
+@
+@ In cycles from the first instruction, with the header in a cartridge at
+@ WAITCNT 0: the stores land on 4-5 and 9-10 and the header read on 13;
+@ without a handler the loads are on 27-28 and 32-33 and the resume at
+@ 38. With one, the second read is on 22 and the handler starts at 47 or
+@ 48; from the start of its `bx lr` the loads are 12-13 and 17-18 cycles
+@ on and the resume 23.
+
+exception:                              @ 0x1C
+        mov     sp, #0x03000000
+        add     sp, sp, #0x7F00
+        add     sp, sp, #0xF0
+        stmfd   sp!, {r12, lr}
+        mrs     r12, spsr
+        mrs     lr, cpsr
+        stmfd   sp!, {r12, lr}
+        mov     r12, #0x08000000
+        ldrb    lr, [r12, #0x9C]
+        cmp     lr, #0xA5               @ equal leaves carry set
+        bne     exc_leave
+        ldrb    lr, [r12, #0xB4]
+        tst     lr, #0x80
+        adr     lr, exc_leave
+        ldrne   pc, exc_debug_high
+        ldr     pc, exc_debug_low
+exc_leave:
+        pad     3
+        ldmfd   sp!, {r12, lr}
+        msr     spsr_fsxc, r12
+        ldmfd   sp!, {r12, lr}
+        subs    pc, lr, #4
+exc_debug_high:
+        .word   0x09FE2000
+exc_debug_low:
+        .word   0x09FFC000
+
+@ Where the console has code, a `b .`: a routine handed a source here
+@ finds a header of nonzero length, as on the console
+        .org    0x100
+        .rept   10
+        b       .
+        .endr
+
+@ ---------------------------------------------------------------------------
+@ Interrupt handler, the six instructions GBATEK prints ("BIOS Interrupt
+@ handling") at the console's addresses: a game finds the same frame on
+@ the interrupt stack, lr = 0x138 in its handler, and the words at 0x13C
+@ and 0x144 in BIOS open bus during and after it (GBATEK "Reading from
+@ BIOS Memory").
+
+        .org    0x128
+irq_entry:
+        stmfd   sp!, {r0-r3, r12, lr}
+        mov     r0, #IO
+        add     lr, pc, #0
+        ldr     pc, [r0, #-4]           @ the handler pointer at 0x03FFFFFC
+        ldmfd   sp!, {r0-r3, r12, lr}
+        subs    pc, lr, #4
 
 @ ---------------------------------------------------------------------------
 @ SWI dispatcher (GBATEK "BIOS Functions", "How BIOS Processes SWIs"): the
@@ -121,6 +207,28 @@ halt_store:                             @ 0x1B0
         bx      lr                      @ 0x1B4
         .word   0x03007F00              @ 0x1B8: default user stack top
         .word   0x03007FA0              @ 0x1BC: default interrupt stack top
+
+@ ---------------------------------------------------------------------------
+@ Boot wait loop, entered from the boot trap with r0 = 0x04000000 and r2 =
+@ a count of frames: it counts r2 starts of line 160, then runs to line
+@ 126, where the console's boot hands control to the cartridge, and traps
+@ again (hle_bios.nim hle_swi 0x00). Being guest code, the wait stays
+@ inside the frame loop and a save state can hold it.
+
+        .org    0x200
+boot_wait:
+1:      ldrh    r1, [r0, #6]            @ VCOUNT
+        cmp     r1, #160
+        bne     1b
+2:      ldrh    r1, [r0, #6]
+        cmp     r1, #160
+        beq     2b
+        subs    r2, r2, #1
+        bne     1b
+3:      ldrh    r1, [r0, #6]
+        cmp     r1, #126
+        bne     3b
+        swi     0                       @ 0x22C: boot finish
 
 @ ---------------------------------------------------------------------------
 @ Div (0x06): r0 / r1, signed. DivArm (0x07): r1 / r0. Returns r0 =
@@ -330,11 +438,11 @@ arctan2:
         rsblt   r0, r0, #0              @ |x|
         cmp     r1, #0
         rsblt   r1, r1, #0              @ |y|
-        and     r12, r4, r5
-        sub     r0, r0, r12, lsr #31    @ a tie goes to x / y when both < 0
+        and     r12, r4, r5             @ negative when both are
         pad     12
-        cmp     r0, r1
-        bcc     at2_steep
+        cmp     r0, r1                  @ as signed words: -0x80000000 is its
+        cmpeq   r12, #0                 @ own magnitude and below every other;
+        blt     at2_steep               @ a tie goes to x / y when both < 0
         mov     r0, r5, lsl #14
         mov     r1, r4
         bl      div
@@ -654,9 +762,11 @@ oa_out:
 @ SoundBias (0x19): steps the level in SOUNDBIAS bits 0-9 by 2 towards
 @ 0x200 (r0 nonzero) or 0 (r0 zero), reading the register before every
 @ step and storing it whole, 62 cycles a step rising and 61 falling
-@ (GBATEK; games fade the bias around Stop). r1 = the level last read,
-@ r3 = the register's address. Call time 71 + 62 a step rising, 73 + 61
-@ falling.
+@ (GBATEK; games fade the bias around Stop). A rise ends at the first
+@ level of 0x200 or more. A fall takes 2 from the whole register and ends
+@ only at level 0, so from an odd level it never returns. r1 = the level
+@ last read, r3 = the register's address. Call time 71 + 62 a step
+@ rising, 73 + 61 falling.
 
 sound_bias:
         mov     r3, #IO
@@ -683,9 +793,8 @@ sb_fall:
         mov     r1, r1, lsr #22
         cmp     r1, #0
         bxeq    lr
-        cmp     r1, #2
-        sublo   r2, r2, r1              @ an odd level ends at 0
-        subhs   r2, r2, #2
+        pad     2
+        sub     r2, r2, #2              @ from the whole register
         pad     6
         strh    r2, [r3]
         spin    10
@@ -745,6 +854,37 @@ midi_key_to_freq:
 @ r0 and r1 just past the bytes it read and wrote. Output goes out a unit
 @ at a time as it is produced, so an interrupt or a DMA in the middle
 @ sees exactly what has been decoded so far.
+
+@ ---------------------------------------------------------------------------
+@ Where builds before these routines kept their own stub code, nothing
+@ runs: an undefined instruction to ARM, `b .` to Thumb (savestate.nim
+@ refuses a state saved in there). The second such range closes the image.
+
+        .macro  dead from, to
+        .org    \from
+        .rept   (\to - \from) / 4
+        .word   0xE7FEE7FE
+        .endr
+        .endm
+
+        dead    0x0BC0, 0x1530
+
+@ ---------------------------------------------------------------------------
+@ The sound driver's addresses. Its functions are Nim (hle_sound.nim);
+@ what a game holds are the 36 entry addresses SoundGetJumpList copies
+@ out of sound_jump_list and the words SoundDriverInit leaves in the
+@ sound area, so each entry holds a trap that runs the function and
+@ returns to lr (sd_jl_trap). 0x1709, Init's default for the area's
+@ function slots, returns at once. The driver's own calls into the game
+@ carry the console's lr values 0x1DF1, 0x1DF9 (SoundDriverMain's two
+@ callbacks) and 0x2413 (the channel-off call of a track stop), which are
+@ traps too.
+
+        trap_at 0x1534
+        trap_at 0x159C
+        .org    0x1708
+        .hword  0x4770                  @ Thumb bx lr
+        trap_at 0x170A
 
         .org    0x1710
 
@@ -1064,6 +1204,9 @@ lv_copy:
         ldmfd   sp!, {r4-r10, lr}
         bx      lr
 
+        trap_at 0x1DF0                  @ lr 0x1DF1
+        trap_at 0x1DF8                  @ lr 0x1DF9
+
 @ ---------------------------------------------------------------------------
 @ Tables. sine_table[i] = sin(i * pi / 128) * 16384, rounded toward zero,
 @ for a full turn and a quarter more, so the cosine is 64 entries on.
@@ -1115,6 +1258,20 @@ midi_top:
         .word   0x80000000, 0x879C7C97, 0x8FACD61E, 0x9837F052
         .word   0xA14517CC, 0xAADC0848, 0xB504F334, 0xBFC886BB
         .word   0xCB2FF52A, 0xD744FCCB, 0xE411F03A, 0xF1A1BF39
+
+@ More of the sound driver's entries. From 0x2414 to the next of them the
+@ image is zero, which a call to 0x2425 (the word Init leaves at +0x38 of
+@ the sound area) slides down as Thumb `lsl r0, r0, #0`.
+        trap_at 0x23B0
+        trap_at 0x23C6
+        trap_at 0x23E6
+        trap_at 0x2412                  @ lr 0x2413
+        .irp    entry, 0x2628, 0x2664, 0x26CE, 0x26EE, 0x2708, 0x271C, 0x274A, 0x2754, 0x2768, 0x277A
+        trap_at \entry
+        .endr
+        .irp    entry, 0x27A8, 0x27BA, 0x27CE, 0x27E2, 0x27F4, 0x2804, 0x280E, 0x281E, 0x2836, 0x284A
+        trap_at \entry
+        .endr
 
 @ ---------------------------------------------------------------------------
 @ Function table, indexed by the comment byte unmasked. The numbers left
@@ -1294,17 +1451,13 @@ hf_reject:
         b       hf_out
 
 @ ---------------------------------------------------------------------------
-@ RegisterRamReset (0x01): r0 = flags (GBATEK): bit 0 EWRAM, 1 IWRAM but
-@ its top 0x200 bytes, 2 palette, 3 VRAM, 4 OAM, 5 serial registers, 6
-@ sound registers, 7 the other registers. Memory is cleared in 8-word
-@ block stores, 13 cycles apart. Call time 186, + 410 for bit 7, 154 for
-@ bit 5, 203 for bit 6, and 64 + 13 a block for each memory area (mGBA
-@ suite "Misc", PeterLemon BIOSRegisterRamReset). The return does not use
-@ the stack, which may be in the memory cleared.
+@ RegisterRamReset as builds of save-state revision 13 first ran it, with
+@ a nine-word frame and the zeros in registers. Nothing calls it: only a
+@ state saved inside such a call returns here, and finishes it.
 
 @ r1 = address, r2 = blocks of 8 zero words (r3-r10 are zero). 65 + 13 a
 @ block with the call.
-zero_blocks:
+rr13_zero:
         spin    15
         pad     2
 1:      stmia   r1!, {r3-r10}
@@ -1312,7 +1465,7 @@ zero_blocks:
         bne     1b
         bx      lr
 
-register_ram_reset:
+rr13_reset:
         stmfd   sp!, {r4-r11, lr}
         mov     r11, r0
         mov     r0, #IO
@@ -1327,10 +1480,10 @@ register_ram_reset:
         mov     r2, #0x80
         strh    r2, [r0]                @ DISPCNT: forced blank
         tst     r11, #0x80
-        beq     rr_serial
+        beq     rr13_serial
         add     r1, r0, #0x200          @ interrupt control, WAITCNT
         mov     r2, #1
-        bl      zero_blocks
+        bl      rr13_zero
         mvn     r2, #0
         add     r1, r0, #0x200
         strh    r2, [r1, #2]            @ IF: acknowledge everything
@@ -1339,15 +1492,15 @@ register_ram_reset:
         strb    r2, [r1, #0x10]
         add     r1, r0, #4              @ DISPSTAT, backgrounds
         mov     r2, #1
-        bl      zero_blocks
+        bl      rr13_zero
         add     r1, r0, #0x20           @ affine, windows, blending
         mov     r2, #2
-        bl      zero_blocks
+        bl      rr13_zero
         spin    3                       @ the timers stop 241 cycles into
         pad     3                       @ this group (PeterLemon BIOS)
         add     r1, r0, #0xB0           @ DMA, timers
         mov     r2, #3
-        bl      zero_blocks
+        bl      rr13_zero
         str     r3, [r0, #0x130]        @ KEYINPUT, KEYCNT
         mov     r2, #0x100              @ affine pa and pd back to 1.0
         strh    r2, [r0, #0x20]
@@ -1356,11 +1509,11 @@ register_ram_reset:
         strh    r2, [r0, #0x36]
         spin    5
         pad     1
-rr_serial:
+rr13_serial:
         add     r1, r0, #0x110
         tst     r11, #0x20
         movne   r2, #1
-        blne    zero_blocks
+        blne    rr13_zero
         mov     r2, #0x8000             @ RCNT: general purpose; without the
         strh    r2, [r1, #4]            @ clear these two land 0x20 lower
         mov     r2, #7
@@ -1368,9 +1521,9 @@ rr_serial:
         tst     r11, #0x20
         addne   r1, r1, #0x10
         movne   r2, #1
-        blne    zero_blocks
+        blne    rr13_zero
         tst     r11, #0x40
-        beq     rr_memory
+        beq     rr13_memory
         strb    r3, [r0, #0x84]         @ SOUNDCNT_X: master off, then on
         mov     r2, #0x80
         strb    r2, [r0, #0x84]
@@ -1385,37 +1538,227 @@ rr_serial:
         strb    r2, [r0, #0x70]         @ wave RAM: one bank, then the other
         add     r1, r0, #0x90
         mov     r2, #1
-        bl      zero_blocks
+        bl      rr13_zero
         strb    r3, [r0, #0x70]
         add     r1, r0, #0x90
         mov     r2, #1
-        bl      zero_blocks
+        bl      rr13_zero
         strb    r3, [r0, #0x84]
         spin    5
         pad     3
-rr_memory:
+rr13_memory:
         mov     r1, #0x02000000
         tst     r11, #0x01
         movne   r2, #0x2000
-        blne    zero_blocks
+        blne    rr13_zero
         mov     r1, #0x06000000
         tst     r11, #0x08
         movne   r2, #0xC00
-        blne    zero_blocks
+        blne    rr13_zero
         mov     r1, #0x07000000
         tst     r11, #0x10
         movne   r2, #0x20
-        blne    zero_blocks
+        blne    rr13_zero
         mov     r1, #0x05000000
         tst     r11, #0x04
         movne   r2, #0x20
-        blne    zero_blocks
+        blne    rr13_zero
         mov     r1, #0x03000000
         tst     r11, #0x02
         movne   r2, #0x3F0
-        blne    zero_blocks
+        blne    rr13_zero
         spin    14
         pad     3
         ldmfd   sp!, {r4-r11, lr}
         mov     r3, #0x170
         b       swi_return
+
+@ ---------------------------------------------------------------------------
+@ RegisterRamReset (0x01): r0 = flags (GBATEK): bit 0 EWRAM, 1 IWRAM but
+@ its top 0x200 bytes, 2 palette, 3 VRAM, 4 OAM, 5 serial registers, 6
+@ sound registers, 7 the other registers. Below its five-word frame the
+@ routine keeps a zero word, and every area is cleared as a CpuFastSet
+@ fill from that word: eight registers saved on the stack, the word read,
+@ 8-word block stores 13 cycles apart, the registers loaded back. On
+@ return r3 = 0x170, r1 = 0x03007E00 after the IWRAM clear and 0x03000000
+@ without, and r0 = the zero word's address, or 0x100 after bit 7 alone,
+@ or as the caller passed it when bits 0-7 are all clear (the bits above
+@ select nothing). Call time 186, + 410 for bit 7, 154 for bit 5, 203 for
+@ bit 6, and 64 + 13 a block for each memory area (mGBA suite "Misc",
+@ PeterLemon BIOSRegisterRamReset).
+@
+@ r11 holds the flags, r12 the I/O base and r3 zero. A fill returns
+@ through a register copy of its return address, and the routine's own
+@ return is the dispatcher's by address: a stack inside the memory
+@ cleared comes back as zeros without leading the return astray.
+
+@ as `spin`, counting in \reg
+        .macro  spin_in reg, n
+        mov     \reg, #\n
+78:     subs    \reg, \reg, #1
+        bne     78b
+        .endm
+
+@ r1 = address, r2 = blocks. 65 + 13 a block with the call. Leaves r0 at
+@ the zero word, r1 past the last block and r3 zero; r2 is not kept.
+rr_zero:
+        add     r0, r1, r2, lsl #5      @ where the area ends
+        stmfd   sp!, {r4-r10, lr}
+        mov     r2, lr
+        spin_in r3, 7
+        pad     2
+        ldr     r3, [sp, #32]           @ the zero word, above the eight
+        mov     r10, r3
+        mov     r9, r3
+        mov     r8, r3
+        mov     r7, r3
+        mov     r6, r3
+        mov     r5, r3
+        mov     r4, r3
+1:      stmia   r1!, {r3-r10}
+        cmp     r1, r0
+        bne     1b
+        ldmfd   sp!, {r4-r10, lr}
+        mov     r0, sp
+        bx      r2
+
+register_ram_reset:
+        stmfd   sp!, {r4-r7, lr}
+        mov     r11, r0
+        mov     r3, #0
+        str     r3, [sp, #-4]!          @ the zero word
+        mov     r12, #IO
+        mov     r2, #0x80
+        pad     9
+        strh    r2, [r12]               @ DISPCNT: forced blank
+        tst     r11, #0x80
+        beq     rr_serial
+        add     r1, r12, #0x200         @ interrupt control, WAITCNT
+        mov     r2, #1
+        bl      rr_zero
+        mvn     r2, #0
+        add     r1, r12, #0x200
+        strh    r2, [r1, #2]            @ IF: acknowledge everything
+        add     r1, r12, #0x400
+        mov     r2, #0xFF
+        strb    r2, [r1, #0x10]
+        add     r1, r12, #4             @ DISPSTAT, backgrounds
+        mov     r2, #1
+        bl      rr_zero
+        add     r1, r12, #0x20          @ affine, windows, blending
+        mov     r2, #2
+        bl      rr_zero
+        spin_in r2, 6                   @ the timers stop 241 cycles into
+        pad     2                       @ this group (PeterLemon BIOS)
+        add     r1, r12, #0xB0          @ DMA, timers
+        mov     r2, #3
+        bl      rr_zero
+        str     r3, [r12, #0x130]       @ KEYINPUT, KEYCNT
+        mov     r0, #0x100              @ affine pa and pd back to 1.0
+        strh    r0, [r12, #0x20]
+        strh    r0, [r12, #0x30]
+        strh    r0, [r12, #0x26]
+        strh    r0, [r12, #0x36]
+        pad     9
+rr_serial:
+        add     r1, r12, #0x110
+        tst     r11, #0x20
+        movne   r2, #1
+        blne    rr_zero
+        mov     r2, #0x8000             @ RCNT: general purpose; without the
+        strh    r2, [r1, #4]            @ clear these two land 0x20 lower
+        mov     r2, #7
+        strb    r2, [r1, #0x10]
+        tst     r11, #0x20
+        addne   r1, r1, #0x10
+        movne   r2, #1
+        blne    rr_zero
+        tst     r11, #0x40
+        beq     rr_memory
+        strb    r3, [r12, #0x84]        @ SOUNDCNT_X: master off, then on
+        mov     r2, #0x80
+        strb    r2, [r12, #0x84]
+        mov     r2, #0x88000000
+        orr     r2, r2, #0x000E0000
+        str     r2, [r12, #0x80]        @ SOUNDCNT_L/H
+        ldrh    r2, [r12, #SOUNDBIAS]
+        mov     r2, r2, lsl #22
+        mov     r2, r2, lsr #22
+        strh    r2, [r12, #SOUNDBIAS]   @ keep only the bias level
+        mov     r2, #0x70
+        strb    r2, [r12, #0x70]        @ wave RAM: one bank, then the other
+        add     r1, r12, #0x90
+        mov     r2, #1
+        bl      rr_zero
+        strb    r3, [r12, #0x70]
+        add     r1, r12, #0x90
+        mov     r2, #1
+        bl      rr_zero
+        strb    r3, [r12, #0x84]
+        spin_in r2, 5
+        pad     3
+rr_memory:
+        pad     11
+        mov     r1, #0x02000000
+        tst     r11, #0x01
+        movne   r2, #0x2000
+        blne    rr_zero
+        mov     r1, #0x06000000
+        tst     r11, #0x08
+        movne   r2, #0xC00
+        blne    rr_zero
+        mov     r1, #0x07000000
+        tst     r11, #0x10
+        movne   r2, #0x20
+        blne    rr_zero
+        mov     r1, #0x05000000
+        tst     r11, #0x04
+        movne   r2, #0x20
+        blne    rr_zero
+        mov     r1, #0x03000000
+        tst     r11, #0x02
+        movne   r2, #0x3F0
+        blne    rr_zero
+        spin_in r2, 12
+        pad     3
+        add     sp, sp, #4
+        ldmfd   sp!, {r4-r7, lr}
+        mov     r3, #0x170
+        b       swi_return
+
+@ ---------------------------------------------------------------------------
+@ SoundGetJumpList (0x2A) copies these 36 words to [r0]. A game also
+@ holds the table's own address: SoundDriverInit leaves it at +0x34 of
+@ the sound area.
+
+        .org    0x3738
+sound_jump_list:
+        .word   0x2665, 0x26CF, 0x26EF, 0x2709, 0x271D, 0x2665
+        .word   0x2665, 0x2665, 0x2665, 0x274B, 0x2755, 0x2769
+        .word   0x277B, 0x27A9, 0x27BB, 0x27CF, 0x27E3, 0x27F5
+        .word   0x2805, 0x280F, 0x281F, 0x2665, 0x2665, 0x2837
+        .word   0x2665, 0x2665, 0x2665, 0x284B, 0x2665, 0x2629
+        .word   0x170B, 0x23E7, 0x1535, 0x159D, 0x23C7, 0x23B1
+
+@ ---------------------------------------------------------------------------
+@ Where the sound driver's Nim routines wait as guest code (hle_sound.nim
+@ sd_delay, sd_poll): a count-down of r8, and a poll of VCOUNT for line
+@ 159, each closed by a trap back into the HLE.
+
+        .org    0x3900
+sd_delay_loop:
+        subs    r8, r8, #1
+        bne     sd_delay_loop
+        swi     0
+
+        .org    0x3910
+sd_poll_loop:
+        ldrh    r1, [r0, #6]            @ VCOUNT
+        cmp     r1, #159
+        beq     2f
+1:      ldrh    r1, [r0, #6]
+        cmp     r1, #159
+        bne     1b
+2:      swi     0                       @ 0x3928
+
+        dead    0x3A00, 0x4000

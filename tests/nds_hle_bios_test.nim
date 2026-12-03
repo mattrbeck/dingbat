@@ -45,6 +45,8 @@ const
   INFO = 0x02300000'u32      ## BitUnPack info, callback table, temp buffer
   CB = 0x02310000'u32        ## callback code
   HANDLER = 0x02320000'u32   ## user IRQ handler
+  LOG = 0x02330000'u32       ## what the probing IRQ handler saw
+  SENTINEL = 0x5E5E5E5E'u32  ## fills the stacks, to show what was written
   DTCM_BASE = 0x00800000'u32 ## where direct boot puts the ARM9 DTCM
 
 proc mini_rom(): seq[uint8] =
@@ -92,6 +94,12 @@ type
     mem: seq[seq[uint8]]
     words: seq[uint32]       ## extra words a case reads back (flags, logs)
 
+  Watch = object
+    name: string
+    a: uint32
+    expect: uint32
+    mask: uint32             ## the bits that count
+
   Case = object
     name: string
     arm9: bool
@@ -99,13 +107,16 @@ type
     thumb: bool
     regs: array[13, uint32]
     irqs_on: bool            ## CPSR I clear while the SWI runs
+    flags: uint32            ## the caller's N/Z/C/V
     limit: int64             ## master cycles before giving up
     setup: proc (n: NDS)
     windows: seq[(uint32, int)]
     readback: proc (n: NDS): seq[uint32]
     ignore: set[0..16]       ## registers (16 = cpsr) not compared with the real BIOS
     expect_mem: seq[seq[uint8]]       ## HLE-only check, per window (empty = skip)
-    expect_regs: seq[(int, uint32)]   ## HLE-only check
+    expect_regs: seq[(int, uint32)]   ## HLE-only check (16 = cpsr)
+    watch: seq[Watch]        ## memory words read back after the run, and
+                             ## what the HLE must leave in them
     expect_return: bool
 
 proc default_regs(): array[13, uint32] =
@@ -127,7 +138,7 @@ proc run_cpu[B](n: NDS; cpu: ArmCpu[B]; c: Case; code: uint32): Outcome =
     cpu.set_mode_sp(mSVC, 0x0380FF00'u32)
     cpu.set_mode_sp(mIRQ, 0x0380FE00'u32)
     cpu.set_mode_sp(mSYS, 0x0380F000'u32)
-  cpu.set_cpsr(uint32(mSYS) or (if c.irqs_on: 0'u32 else: FLAG_I) or FLAG_F)
+  cpu.set_cpsr(uint32(mSYS) or (if c.irqs_on: 0'u32 else: FLAG_I) or FLAG_F or c.flags)
   if c.thumb: cpu.cpsr = cpu.cpsr or FLAG_T
   for i in 0..12: cpu.r[i] = c.regs[i]
   cpu.r[14] = 0x0E0E0E0E'u32
@@ -155,6 +166,9 @@ proc run_case(c: Case; hle: bool): Outcome =
   result = if c.arm9: run_cpu(n, n.arm9, c, CODE9) else: run_cpu(n, n.arm7, c, CODE7)
   for (a, len) in c.windows: result.mem.add n.get(a, len)
   if c.readback != nil: result.words = c.readback(n)
+  for w in c.watch:
+    # the ARM7's own RAM (its stacks) is only on its bus
+    result.words.add((if (w.a shr 24) == 3: n.r32_7(w.a) else: n.r32(w.a)) and w.mask)
 
 proc hexdiff(a, b: seq[uint8]): string =
   for i in 0 ..< min(a.len, b.len):
@@ -176,7 +190,13 @@ proc run(c: Case) =
       check(hle.mem[wi] == exp, tag & ": HLE output window " & $wi & " as expected",
             hexdiff(hle.mem[wi], exp))
   for (ri, v) in c.expect_regs:
-    check(hle.r[ri] == v, tag & ": HLE r" & $ri & " = " & h(v), "got " & h(hle.r[ri]))
+    let got = if ri == 16: hle.cpsr else: hle.r[ri]
+    check(got == v, tag & ": HLE " & (if ri == 16: "cpsr" else: "r" & $ri) & " = " & h(v),
+          "got " & h(got))
+  let watched = hle.words.len - c.watch.len
+  for i, w in c.watch:
+    check(hle.words[watched + i] == w.expect, tag & ": HLE " & w.name & " = " & h(w.expect),
+          "got " & h(hle.words[watched + i]))
   if not have_real: return
   let real = run_case(c, false)
   check(real.returned == hle.returned, tag & ": returns like the real BIOS",
@@ -194,7 +214,8 @@ proc run(c: Case) =
     check(real.mem[wi] == hle.mem[wi], tag & ": memory window " & $wi &
           " matches the real BIOS", hexdiff(real.mem[wi], hle.mem[wi]))
   for wi in 0 ..< real.words.len:
-    check(real.words[wi] == hle.words[wi], tag & ": readback word " & $wi &
+    let what = if wi < watched: "readback word " & $wi else: c.watch[wi - watched].name
+    check(real.words[wi] == hle.words[wi], tag & ": " & what &
           " matches the real BIOS", "real " & h(real.words[wi]) & " hle " & h(hle.words[wi]))
 
 proc base_case(name: string; arm9: bool; num: uint32): Case =
@@ -331,8 +352,9 @@ proc huff_stream(size: int; bits: int): (seq[uint8], seq[uint8]) =
 proc install_callbacks(n: NDS) =
   ## CB+0 open, +8 close (logs its r0 at +20, returns 0), +24 get8,
   ## +32 get16, +40 get32, +48 Thumb get8, +52 open failing with -1,
-  ## +60 close failing with -1. Tables at INFO+0x100 (ARM) and +0x120
-  ## (Thumb get8, and an always-null close).
+  ## +60 close failing with -1, +0x80 open storing its mode, state, I and F
+  ## bits at +0x94. Tables at INFO+0x100 (ARM), +0x120 (Thumb get8, and an
+  ## always-null close) and +0x180 (the open at +0x80).
   let code = [0xE5900000'u32, 0xE12FFF1E'u32,                    # open: ldr r0,[r0]
               0xE58F0004'u32, 0xE3A00000'u32, 0xE12FFF1E'u32, 0, # close
               0xE5D00000'u32, 0xE12FFF1E'u32,                    # get8
@@ -351,6 +373,15 @@ proc install_callbacks(n: NDS) =
     n.w32(INFO + 0x140 + uint32(i * 4), w)
   for i, w in [CB, CB + 60, CB + 24, CB + 32, CB + 40]:
     n.w32(INFO + 0x160 + uint32(i * 4), w)
+  for i, w in [0xE10FC000'u32,      # mrs r12, cpsr
+               0xE20CC0FF'u32,      # and r12, r12, #0xFF
+               0xE58FC004'u32,      # str r12, [pc, #4]
+               0xE5900000'u32,      # ldr r0, [r0]
+               0xE12FFF1E'u32,      # bx lr
+               0xFFFFFFFF'u32]:
+    n.w32(CB + 0x80 + uint32(i * 4), w)
+  for i, w in [CB + 0x80, CB + 8, CB + 24, CB + 32, CB + 40]:
+    n.w32(INFO + 0x180 + uint32(i * 4), w)
 
 proc flags_addr(arm9: bool): uint32 =
   if arm9: DTCM_BASE + 0x3FF8 else: 0x0380FFF8'u32
@@ -393,6 +424,136 @@ proc irq_words(arm9: bool): proc (n: NDS): seq[uint32] =
     let f = flags_addr(arm9)
     if arm9: @[n.r32(f), n.r32(f - 4), n.r32(0x04000208'u32)]
     else: @[n.r32_7(f), n.r32_7(f - 4), n.r32_7(0x04000208'u32)]
+
+# The probing IRQ handler: on its first call it logs what a handler can see,
+# then it does install_irq_handler's work. Log words (at `log`):
+#   0       calls so far
+#   1-13    r0-r12 as the handler was entered
+#   14, 15  its cpsr and spsr
+#   16      sp_irq as the handler was entered
+#   17-22   the six words the BIOS stored there (r0-r3, r12, lr)
+#   23, 24  the Supervisor sp and lr
+#   25      the System sp
+const
+  LOG_COUNT = 0'u32
+  LOG_R0 = 1'u32
+  LOG_CPSR = 14'u32
+  LOG_SPSR = 15'u32
+  LOG_SP_IRQ = 16'u32
+  LOG_SAVED = 17'u32
+  LOG_SP_SVC = 23'u32
+  LOG_LR_SVC = 24'u32
+  LOG_SP_SYS = 25'u32
+  LOG_WORDS = 26
+
+proc log_addr(arm9: bool): uint32 = LOG + (if arm9: 0'u32 else: 0x100'u32)
+
+proc install_probe_handler(n: NDS; arm9: bool; check_word: uint32) =
+  ## `check_word`: the BIOS check word; the handler pointer is the word
+  ## above it and the call count irq_words reads the word below.
+  let code = [
+    0xE92D5FFF'u32,  # stmfd sp!, {r0-r12, lr}
+    0xE10F8000'u32,  # mrs   r8, cpsr
+    0xE14F9000'u32,  # mrs   r9, spsr
+    0xE59F40B4'u32,  # ldr   r4, log
+    0xE5945000'u32,  # ldr   r5, [r4]
+    0xE2856001'u32,  # add   r6, r5, #1
+    0xE5846000'u32,  # str   r6, [r4]           ; calls
+    0xE3550000'u32,  # cmp   r5, #0
+    0x1A00001A'u32,  # bne   ack                ; only the first call logs
+    0xE5848038'u32,  # str   r8, [r4, #56]      ; cpsr
+    0xE584903C'u32,  # str   r9, [r4, #60]      ; spsr
+    0xE28DA038'u32,  # add   r10, sp, #56
+    0xE584A040'u32,  # str   r10, [r4, #64]     ; sp_irq at entry
+    0xE3A05000'u32,  # mov   r5, #0
+    0xE79D6105'u32,  # 1: ldr r6, [sp, r5, lsl #2]
+    0xE0847105'u32,  # add   r7, r4, r5, lsl #2
+    0xE5876004'u32,  # str   r6, [r7, #4]       ; r0-r12
+    0xE2855001'u32,  # add   r5, r5, #1
+    0xE355000D'u32,  # cmp   r5, #13
+    0xBAFFFFF9'u32,  # blt   1b
+    0xE3A05000'u32,  # mov   r5, #0
+    0xE79A6105'u32,  # 2: ldr r6, [r10, r5, lsl #2]
+    0xE0847105'u32,  # add   r7, r4, r5, lsl #2
+    0xE5876044'u32,  # str   r6, [r7, #68]      ; the BIOS's six words
+    0xE2855001'u32,  # add   r5, r5, #1
+    0xE3550006'u32,  # cmp   r5, #6
+    0xBAFFFFF9'u32,  # blt   2b
+    0xE3C8601F'u32,  # bic   r6, r8, #0x1F
+    0xE3866013'u32,  # orr   r6, r6, #0x13
+    0xE121F006'u32,  # msr   cpsr_c, r6         ; Supervisor
+    0xE584D05C'u32,  # str   sp, [r4, #92]
+    0xE584E060'u32,  # str   lr, [r4, #96]
+    0xE386601F'u32,  # orr   r6, r6, #0x1F
+    0xE121F006'u32,  # msr   cpsr_c, r6         ; System
+    0xE584D064'u32,  # str   sp, [r4, #100]
+    0xE121F008'u32,  # msr   cpsr_c, r8         ; back to IRQ
+    0xE3A0C301'u32,  # ack: mov r12, #0x04000000
+    0xE59C1210'u32,  # ldr   r1, [r12, #0x210]
+    0xE59C2214'u32,  # ldr   r2, [r12, #0x214]
+    0xE0011002'u32,  # and   r1, r1, r2
+    0xE58C1214'u32,  # str   r1, [r12, #0x214]  ; acknowledge IE & IF
+    0xE59F0020'u32,  # ldr   r0, check
+    0xE5902000'u32,  # ldr   r2, [r0]
+    0xE1822001'u32,  # orr   r2, r2, r1
+    0xE5802000'u32,  # str   r2, [r0]           ; into the check word
+    0xE5102004'u32,  # ldr   r2, [r0, #-4]
+    0xE2822001'u32,  # add   r2, r2, #1
+    0xE5002004'u32,  # str   r2, [r0, #-4]      ; irq_words' call count
+    0xE8BD5FFF'u32,  # ldmfd sp!, {r0-r12, lr}
+    0xE12FFF1E'u32,  # bx    lr
+    log_addr(arm9),  # log:
+    check_word]      # check:
+  let base = HANDLER + (if arm9: 0x400'u32 else: 0x600'u32)
+  for i, w in code: n.w32(base + uint32(i * 4), w)
+  for i in 0 ..< LOG_WORDS: n.w32(log_addr(arm9) + uint32(i * 4), 0)
+  for (a, v) in [(check_word + 4, base), (check_word, 0'u32), (check_word - 4, 0'u32)]:
+    if arm9: n.w32(a, v) else: n.w32_7(a, v)
+
+proc stack_tops(arm9: bool): tuple[svc, irq, sys: uint32] =
+  ## The stacks run_cpu gives a case.
+  if arm9: (DTCM_BASE + 0x3F00, DTCM_BASE + 0x3E00, DTCM_BASE + 0x3D00)
+  else: (0x0380FF00'u32, 0x0380FE00'u32, 0x0380F000'u32)
+
+proc fill_stack(n: NDS; arm9: bool; top: uint32) =
+  for k in 1'u32 .. 16:
+    if arm9: n.w32(top - 4 * k, SENTINEL) else: n.w32_7(top - 4 * k, SENTINEL)
+
+proc watch(c: var Case; name: string; a, expect: uint32; mask = 0xFFFFFFFF'u32) =
+  c.watch.add Watch(name: name, a: a, expect: expect, mask: mask)
+
+proc caller_cpsr(c: Case): uint32 =
+  uint32(mSYS) or (if c.irqs_on: 0'u32 else: FLAG_I) or FLAG_F or
+    (if c.thumb: FLAG_T else: 0'u32) or c.flags
+
+proc expect_swi_frame(c: var Case) =
+  ## What the SWI dispatcher leaves for a SWI that runs as guest code: four
+  ## words on the Supervisor stack, two on the caller's, and the caller's
+  ## r2, r11, r12, sp, lr and status on return. Call once the case's
+  ## registers, state and setup are final.
+  let t = stack_tops(c.arm9)
+  let code = if c.arm9: CODE9 else: CODE7
+  let arm9 = c.arm9
+  let prev = c.setup
+  c.setup = proc (n: NDS) =
+    for top in [t.svc, t.irq, t.sys]: fill_stack(n, arm9, top)
+    if prev != nil: prev(n)
+  c.watch("SVC stack: return address", t.svc - 4, code + (if c.thumb: 2'u32 else: 4'u32))
+  c.watch("SVC stack: caller's r12", t.svc - 8, c.regs[12])
+  c.watch("SVC stack: caller's r11", t.svc - 12, c.regs[11])
+  c.watch("SVC stack: caller's status", t.svc - 16, caller_cpsr(c))
+  c.watch("SVC stack: a fifth word (none)", t.svc - 20, SENTINEL)
+  c.watch("caller's stack: lr", t.sys - 4, 0x0E0E0E0E'u32)
+  c.watch("caller's stack: r2", t.sys - 8, c.regs[2])
+  c.expect_regs.add [(2, c.regs[2]), (11, c.regs[11]), (12, c.regs[12]), (13, t.sys),
+                     (14, 0x0E0E0E0E'u32), (16, caller_cpsr(c))]
+
+proc expect_intr_wait_regs(c: var Case; mask: uint32) =
+  ## IntrWait's registers after the return: r0 = 1, r1 the flags waited
+  ## for, r3 the caller's (ARM7) or the end of the DTCM (ARM9).
+  if c.expect_return:
+    c.expect_regs.add [(0, 1'u32), (1, mask),
+                       (3, if c.arm9: DTCM_BASE + 0x4000 else: c.regs[3])]
 
 # ---------------------------------------------------------------------------
 # Cases
@@ -795,8 +956,8 @@ proc irq_cases() =
         set_ime(n, arm9, 1)
         start_timer0(n, arm9)
       c.irqs_on = true
-      c.ignore = {0, 1, 3}
       c.readback = irq_words(arm9)
+      c.expect_intr_wait_regs(1'u32 shl 3)
       run(c)
     block:
       # A wanted flag already in the check word: the ARM7 returns at once,
@@ -811,9 +972,9 @@ proc irq_cases() =
         if arm9: n.w32(f, 1'u32 shl 3) else: n.w32_7(f, 1'u32 shl 3)
       c.irqs_on = true
       c.limit = 400_000
-      c.ignore = {0, 1, 3}
       c.readback = irq_words(arm9)
       c.expect_return = not arm9
+      c.expect_intr_wait_regs(1'u32 shl 3)
       run(c)
     block:
       var c = base_case("IntrWait(0, flag already set, timer running)", arm9, 0x04)
@@ -825,8 +986,8 @@ proc irq_cases() =
         if arm9: n.w32(f, 1'u32 shl 3) else: n.w32_7(f, 1'u32 shl 3)
         start_timer0(n, arm9)
       c.irqs_on = true
-      c.ignore = {0, 1, 3}
       c.readback = irq_words(arm9)
+      c.expect_intr_wait_regs(1'u32 shl 3)
       run(c)
     block:
       var c = base_case("IntrWait(1, flag already set, timer running)", arm9, 0x04)
@@ -838,8 +999,8 @@ proc irq_cases() =
         if arm9: n.w32(f, 1'u32 shl 3) else: n.w32_7(f, 1'u32 shl 3)
         start_timer0(n, arm9)
       c.irqs_on = true
-      c.ignore = {0, 1, 3}
       c.readback = irq_words(arm9)
+      c.expect_intr_wait_regs(1'u32 shl 3)
       run(c)
     block:
       var c = base_case("IntrWait(0, other flag set, timer running)", arm9, 0x04)
@@ -851,8 +1012,8 @@ proc irq_cases() =
         if arm9: n.w32(f, 1'u32 shl 4) else: n.w32_7(f, 1'u32 shl 4)
         start_timer0(n, arm9)
       c.irqs_on = true
-      c.ignore = {0, 1, 3}
       c.readback = irq_words(arm9)
+      c.expect_intr_wait_regs(1'u32 shl 3)
       run(c)
     # The check word's starting state against r0 and IME: which flags count,
     # (ARM9, r0 = 0) GBATEK's "doesn't work" path, and (ARM9, r0 = 0,
@@ -870,10 +1031,10 @@ proc irq_cases() =
             if arm9: n.w32(f, pre) else: n.w32_7(f, pre)
             start_timer0(n, arm9)
           c.irqs_on = true
-          c.ignore = {0, 1, 3}
           c.readback = irq_words(arm9)
           c.expect_return = not (arm9 and r0 == 0 and ime == 0)
           if not c.expect_return: c.limit = 400_000
+          c.expect_intr_wait_regs(1'u32 shl 3)
           run(c)
     block:
       var c = base_case("VBlankIntrWait", arm9, 0x05)
@@ -887,8 +1048,8 @@ proc irq_cases() =
           write16(Arm7Bus(nds: n), 0x04000004'u32, 1'u16 shl 3)
       c.irqs_on = true
       c.limit = 3_000_000
-      c.ignore = {0, 1, 3}
       c.readback = irq_words(arm9)
+      c.expect_intr_wait_regs(1)
       run(c)
     block:
       var c = base_case("Halt, woken by timer 0", arm9, 0x06)
@@ -1000,6 +1161,181 @@ proc irq_vector_cases() =
         let real = go(false)
         check(real == hle, tag & ": same as the real BIOS", $real & " vs " & $hle)
 
+proc swi_frame_cases() =
+  ## The dispatcher's frame and the caller's registers, for the SWIs that
+  ## run as guest code (IntrWait: intr_wait_frame_cases).
+  for arm9 in vals([true, false]):
+    for thumb in vals([false, true]):
+      var c = base_case("SWI frame: WaitByLoop" & (if thumb: " from Thumb" else: ""), arm9, 0x03)
+      c.thumb = thumb
+      c.regs[0] = 5
+      c.flags = 0x90000000'u32          # N, V: the loop leaves others
+      c.expect_regs = @[(0, 0'u32)]
+      c.expect_swi_frame()
+      run(c)
+    # The decompressors' callbacks run in System mode with the caller's IRQ
+    # disable bit and, though the caller has FIQs disabled, FIQs enabled
+    # (the open callback at CB+0x80 stores its status).
+    for irqs_on in vals([false, true]):
+      for (name, num) in vals([("LZ77", 0x12'u32), ("Huffman", 0x13'u32), ("RL", 0x15'u32)]):
+        let (s, _) = if num == 0x13: huff_stream(0x40, 4)
+                     elif num == 0x12: lz77_stream(38, 2) else: rl_stream(38)
+        var c = base_case("SWI frame: " & name & " callback, caller's IRQs " &
+                          (if irqs_on: "on" else: "off"), arm9, num)
+        c.regs[0] = SRC
+        c.regs[1] = DST
+        c.regs[2] = INFO + 0x400
+        c.regs[3] = INFO + 0x180
+        c.irqs_on = irqs_on
+        c.flags = 0x30000000'u32
+        c.ignore = {3}
+        c.setup = proc (n: NDS) =
+          n.put(SRC, s)
+          install_callbacks(n)
+        c.expect_swi_frame()
+        c.watch("open callback's mode, state, I and F", CB + 0x94,
+                uint32(mSYS) or (if irqs_on: 0'u32 else: FLAG_I))
+        run(c)
+
+proc intr_wait_frame_cases() =
+  ## IntrWait as a handler and the caller see it: the registers after the
+  ## return, the caller's stack, the System and Supervisor sp during the
+  ## wait, and the registers the IRQ entry saved from the waiting routine.
+  ## (r0, flags, check word before); timer 0 is the interrupt.
+  for arm9 in vals([true, false]):
+    let f = flags_addr(arm9)
+    let t = stack_tops(arm9)
+    let log = log_addr(arm9)
+    let code = if arm9: CODE9 else: CODE7
+    proc frame(c: var Case; r0, mask: uint32; served: bool) =
+      c.irqs_on = true
+      c.flags = 0x60000000'u32
+      c.readback = irq_words(arm9)
+      c.expect_swi_frame()
+      c.expect_intr_wait_regs(mask)
+      c.expect_regs.add (4, c.regs[4])
+      # below the dispatcher's two words: the routine's lr, and on the ARM9 r4
+      if arm9: c.watch("caller's stack: r4", t.sys - 16, c.regs[4])
+      else: c.watch("caller's stack: sp - 16 (not written)", t.sys - 16, SENTINEL)
+      c.watch("handler calls", log + 4 * LOG_COUNT, if served: 1 else: 0)
+      if not served: return
+      # the ARM9 with r0 = 0 halts first, on the caller's registers
+      let first = arm9 and r0 == 0
+      c.watch("r0 saved by the IRQ entry", log + 4 * LOG_SAVED, if first: 0 else: 1)
+      c.watch("r1 saved by the IRQ entry", log + 4 * (LOG_SAVED + 1), mask)
+      c.watch("r2 saved by the IRQ entry", log + 4 * (LOG_SAVED + 2),
+              if first: c.regs[2] else: 0)
+      c.watch("r3 saved by the IRQ entry", log + 4 * (LOG_SAVED + 3),
+              if arm9 and not first: DTCM_BASE + 0x4000 else: c.regs[3])
+      if not first:
+        c.watch("r12 saved by the IRQ entry", log + 4 * (LOG_SAVED + 4), 0x04000000'u32)
+      c.watch("System sp at the handler", log + 4 * LOG_SP_SYS,
+              t.sys - (if arm9: 16'u32 else: 12'u32))
+      c.watch("Supervisor sp at the handler", log + 4 * LOG_SP_SVC, t.svc - 16)
+      c.watch("Supervisor lr at the handler", log + 4 * LOG_LR_SVC, code + 4)
+      # the routine runs with FIQs enabled though the caller (run_cpu) has
+      # them disabled: System mode, I and F clear, in the status the IRQ
+      # entry saved, so IRQ mode, I set, F clear at the handler
+      c.watch("mode, state, I and F saved by the IRQ entry", log + 4 * LOG_SPSR,
+              uint32(mSYS), 0xFF)
+      c.watch("handler's mode, state, I and F", log + 4 * LOG_CPSR,
+              uint32(mIRQ) or FLAG_I, 0xFF)
+    for (r0, mask, pre) in vals([(1'u32, 8'u32, 0'u32), (0'u32, 8'u32, 0'u32),
+                                 (0'u32, 8'u32, 8'u32), (1'u32, 8'u32, 8'u32),
+                                 (1'u32, 9'u32, 0'u32), (0'u32, 9'u32, 1'u32),
+                                 (1'u32, 0x28'u32, 0'u32)]):
+      var c = base_case("IntrWait frame (" & $r0 & ", " & h(mask) & "), check word " &
+                        h(pre), arm9, 0x04)
+      c.regs[0] = r0
+      c.regs[1] = mask
+      c.setup = proc (n: NDS) =
+        install_probe_handler(n, arm9, f)
+        set_ime(n, arm9, 1)
+        if arm9: n.w32(f, pre) else: n.w32_7(f, pre)
+        start_timer0(n, arm9)
+      # the ARM7 with r0 = 0 and a wanted flag there returns with no IRQ served
+      c.frame(r0, mask, arm9 or r0 != 0 or (pre and mask) == 0)
+      run(c)
+    block:
+      var c = base_case("VBlankIntrWait frame", arm9, 0x05)
+      c.setup = proc (n: NDS) =
+        install_probe_handler(n, arm9, f)
+        if arm9:
+          n.w32(0x04000210'u32, 1)
+          n.w16(0x04000004'u32, 1'u16 shl 3)
+        else:
+          n.w32_7(0x04000210'u32, 1)
+          write16(Arm7Bus(nds: n), 0x04000004'u32, 1'u16 shl 3)
+      c.limit = 3_000_000
+      c.frame(1, 1, true)
+      run(c)
+
+proc irq_entry_cases() =
+  ## The BIOS IRQ entry as the handler sees it: a timer IRQ taken from a busy
+  ## loop with known registers and flags. The ARM9's handler pointer and r0
+  ## follow the DTCM, so once more with the DTCM moved.
+  const
+    names = ["handler calls", "r0 at the handler", "r1", "r2", "r3", "r4", "r5", "r6",
+             "r7", "r8", "r9", "r10", "r11", "r12", "cpsr at the handler (but F)",
+             "spsr at the handler", "sp_irq at the handler", "stored r0", "stored r1",
+             "stored r2", "stored r3", "stored r12", "stored lr", "pc after", "r0 after",
+             "r1 after", "r2 after", "r3 after", "r4 after", "r5 after", "r6 after",
+             "r7 after", "r8 after", "r9 after", "r10 after", "r11 after", "r12 after",
+             "cpsr after", "sp_irq after"]
+    status = uint32(mSYS) or 0xA0000000'u32      # N, C; IRQs on
+  for (arm9, dtcm) in vals([(true, DTCM_BASE), (true, 0x00A00000'u32), (false, 0'u32)]):
+    let tag = (if arm9: "ARM9 " else: "ARM7 ") & "IRQ entry" &
+              (if arm9 and dtcm != DTCM_BASE: ", DTCM at " & h(dtcm) else: "")
+    let code = if arm9: CODE9 else: CODE7
+    let f = if arm9: dtcm + 0x3FF8 else: 0x0380FFF8'u32
+    let irq_top = if arm9: dtcm + 0x3E00 else: 0x0380FE00'u32
+    proc go(hle: bool): seq[uint32] =
+      let n = machine(hle)
+      if arm9 and dtcm != DTCM_BASE:
+        Arm9Bus(nds: n).cp15_write(0, 9, 1, 0, dtcm or 0x0A)   # 16 KB at dtcm
+      fill_stack(n, arm9, irq_top)
+      install_probe_handler(n, arm9, f)
+      start_timer0(n, arm9)
+      set_ime(n, arm9, 1)
+      n.w32(code, 0xEAFFFFFE'u32)
+      template prepare(cpu: untyped) =
+        cpu.set_mode_sp(mIRQ, irq_top)
+        cpu.set_cpsr(status)
+        for i in 0..12: cpu.r[i] = 0xB0B0B000'u32 + uint32(i)
+        cpu.next_pc = code
+        cpu.halted = false
+      template collect(cpu: untyped) =
+        result.add cpu.next_pc
+        for i in 0..12: result.add cpu.r[i]
+        result.add cpu.cpsr
+        cpu.set_cpsr(uint32(mIRQ) or FLAG_I or FLAG_F)
+        result.add cpu.r[13]
+      if arm9: prepare(n.arm9) else: prepare(n.arm7)
+      n.run_until(n.sched.now + 40_000)
+      for i in 0'u32 .. LOG_SAVED + 5:
+        var w = n.r32(log_addr(arm9) + 4 * i)
+        if i == LOG_CPSR: w = w and not FLAG_F
+        result.add w
+      if arm9: collect(n.arm9) else: collect(n.arm7)
+    var expect = @[1'u32, if arm9: dtcm + 0x4000 else: 0x04000000'u32]
+    for i in 1'u32 .. 12: expect.add 0xB0B0B000'u32 + i
+    # IRQ mode, ARM state, IRQs off, the interrupted code's flags
+    expect.add [0xA0000000'u32 or uint32(mIRQ) or FLAG_I, status, irq_top - 24]
+    for i in [0'u32, 1, 2, 3, 12]: expect.add 0xB0B0B000'u32 + i
+    expect.add code + 4
+    expect.add code
+    for i in 0'u32 .. 12: expect.add 0xB0B0B000'u32 + i
+    expect.add [status, irq_top]
+    let hle = go(true)
+    for i, name in names:
+      check(hle[i] == expect[i], tag & ": HLE " & name & " = " & h(expect[i]),
+            "got " & h(hle[i]))
+    if have_real:
+      let real = go(false)
+      for i, name in names:
+        check(real[i] == hle[i], tag & ": " & name & " matches the real BIOS",
+              "real " & h(real[i]) & " hle " & h(hle[i]))
+
 # ---------------------------------------------------------------------------
 
 when isMainModule:
@@ -1032,6 +1368,9 @@ when isMainModule:
   misc_cases()
   irq_cases()
   irq_vector_cases()
+  irq_entry_cases()
+  swi_frame_cases()
+  intr_wait_frame_cases()
   softreset_cases()
   echo passes, " passed, ", failures, " failed"
   if failures > 0: quit(1)

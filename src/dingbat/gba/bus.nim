@@ -478,120 +478,15 @@ proc new_bus*(gba: GBA; bios_path: string): Bus =
     f.close()
   else:
     result.stub_bios = true
-    # The SWI vector, dispatcher and routines: assembled guest code
-    # (hle_bios.s), laid in first.
+    # The whole stub is assembled guest code (hle_bios.s): the vectors, the
+    # interrupt handler GBATEK prints, the exception routine, the SWI
+    # dispatcher and routines, the boot wait loop, and the sound driver's
+    # jump list, traps and continuations (hle_sound.nim). The words a game
+    # reads back from BIOS memory (GBATEK, "Reading from BIOS Memory") are
+    # its instructions: the BIOS latch holds the word two ahead of the last
+    # one fetched there.
     for seg in HLE_BIOS_SEGMENTS:
       for i, b in seg.bytes: result.bios[seg.offset + i] = b
-    # Minimal BIOS stub. The IRQ vector at 0x18 branches to the handler at
-    # 0x128, which calls the user handler at [0x03FFFFFC]: the six
-    # instructions GBATEK prints ("BIOS Interrupt handling"), at the
-    # console's addresses so a game finds the same frame on the IRQ stack
-    # and the same return address in lr.
-    #   0x018: b 0x128                        EA000042
-    #   0x128: stmfd sp!, {r0-r3, r12, lr}   E92D500F
-    #   0x12C: mov   r0, #0x04000000          E3A00301
-    #   0x130: add   lr, pc, #0               E28FE000
-    #   0x134: ldr   pc, [r0, #-4]            E510F004
-    #   0x138: ldmfd sp!, {r0-r3, r12, lr}    E8BD500F
-    #   0x13C: subs  pc, lr, #4               E25EF004
-    # The undefined-instruction, prefetch-abort, data-abort and reserved
-    # vectors share one handler, which here only returns: lr_und is the
-    # instruction + 4, so it re-executes the faulting instruction (ARM) or
-    # one halfword before it (Thumb) for ever, IRQs still breaking in, as
-    # retail ROMs see on the console. Only a jump reaches the abort vectors
-    # (a write of 0x10 to r15: AGB SP, docs/dev/hwprobe-sst.md, x.mrs_r15).
-    write_stub_u32(result.bios, 0x004, 0xEA000004'u32)  # b 0x1C
-    write_stub_u32(result.bios, 0x00C, 0xEA000002'u32)  # b 0x1C
-    write_stub_u32(result.bios, 0x010, 0xEA000001'u32)  # b 0x1C
-    write_stub_u32(result.bios, 0x014, 0xEA000000'u32)  # b 0x1C
-    write_stub_u32(result.bios, 0x01C, 0xE25EF004'u32)  # subs pc, lr, #4
-    write_stub_u32(result.bios, 0x018, 0xEA000042'u32)
-    write_stub_u32(result.bios, 0x128, 0xE92D500F'u32)
-    write_stub_u32(result.bios, 0x12C, 0xE3A00301'u32)
-    write_stub_u32(result.bios, 0x130, 0xE28FE000'u32)
-    write_stub_u32(result.bios, 0x134, 0xE510F004'u32)
-    write_stub_u32(result.bios, 0x138, 0xE8BD500F'u32)
-    write_stub_u32(result.bios, 0x13C, 0xE25EF004'u32)
-    # The values a game reads back from BIOS memory (GBATEK, "Reading from
-    # BIOS Memory") are hle_bios.s's: the BIOS latch holds the word two
-    # ahead of the last instruction fetched there, 0x144 after an interrupt
-    # (the SWI dispatcher's second instruction; 0x140 is fetched on the
-    # way) and 0x190 after a SWI. So are the default user and IRQ stack
-    # tops at 0x1B8 and 0x1BC (GBATEK, BIOS RAM usage): a CPU halted by the
-    # Halt SWI last fetched the second, and a DMA granted under the halt
-    # reads its upper half (AGB SP, payloads/hdmaobus.s 0x300: 0300).
-    # Below the IRQ handler, where the console has code, a `b .`: a routine
-    # handed a source there finds a header of nonzero length, as on the
-    # console
-    for a in countup(0x100, 0x124, 4):
-      write_stub_u32(result.bios, a, 0xEAFFFFFE'u32)
-    # Reset vector: games jump to 0 for a warm re-boot (Earthworm Jim 2's IRQ
-    # dispatcher calls a NULL handler slot). The swi traps into the HLE
-    # (pc == 8), which applies the boot's I/O effects and parks execution in
-    # the wait loop below; a second trap re-enters the ROM (hle_swi 0x00).
-    write_stub_u32(result.bios, 0x000, 0xEF000000'u32)  # swi 0 (boot trap)
-    # Boot wait loop (r0 = 0x04000000, r2 = vblank count, set by the trap):
-    # count r2 vcount==160 edges, then run to scanline 126 where the real
-    # boot hands control to the ROM. Executing stub code keeps the wait
-    # inside the per-frame loop and save/rollback-transparent.
-    write_stub_u32(result.bios, 0x200, 0xE1D010B6'u32)  # ldrh r1, [r0, #6]
-    write_stub_u32(result.bios, 0x204, 0xE35100A0'u32)  # cmp  r1, #160
-    write_stub_u32(result.bios, 0x208, 0x1AFFFFFC'u32)  # bne  0x200
-    write_stub_u32(result.bios, 0x20C, 0xE1D010B6'u32)  # ldrh r1, [r0, #6]
-    write_stub_u32(result.bios, 0x210, 0xE35100A0'u32)  # cmp  r1, #160
-    write_stub_u32(result.bios, 0x214, 0x0AFFFFFC'u32)  # beq  0x20C
-    write_stub_u32(result.bios, 0x218, 0xE2522001'u32)  # subs r2, r2, #1
-    write_stub_u32(result.bios, 0x21C, 0x1AFFFFF7'u32)  # bne  0x200
-    write_stub_u32(result.bios, 0x220, 0xE1D010B6'u32)  # ldrh r1, [r0, #6]
-    write_stub_u32(result.bios, 0x224, 0xE351007E'u32)  # cmp  r1, #126
-    write_stub_u32(result.bios, 0x228, 0x1AFFFFFC'u32)  # bne  0x220
-    write_stub_u32(result.bios, 0x22C, 0xEF000000'u32)  # swi 0 (boot finish)
-    # SoundGetJumpList (SWI 0x2A): the 36 sound-driver addresses it hands a
-    # game (copied to [r0] from 0x3738), for games that compare pointers.
-    const JUMP_LIST = [0x2665'u32, 0x26CF, 0x26EF, 0x2709, 0x271D, 0x2665,
-                       0x2665, 0x2665, 0x2665, 0x274B, 0x2755, 0x2769,
-                       0x277B, 0x27A9, 0x27BB, 0x27CF, 0x27E3, 0x27F5,
-                       0x2805, 0x280F, 0x281F, 0x2665, 0x2665, 0x2837,
-                       0x2665, 0x2665, 0x2665, 0x284B, 0x2665, 0x2629,
-                       0x170B, 0x23E7, 0x1535, 0x159D, 0x23C7, 0x23B1]
-    for i, v in JUMP_LIST:
-      write_stub_u32(result.bios, 0x3738 + i * 4, v)
-      # A Thumb `swi 0` at each entry: the HLE runs the function
-      # (hle_sound.nim sd_jl_trap) and returns to lr
-      let t = int(v and not 1'u32)
-      result.bios[t]     = 0x00'u8
-      result.bios[t + 1] = 0xDF'u8
-    # SoundDriverMain's callback returns (hle_sound.nim sd_main): the real
-    # routine calls SoundInfo +0x20 and +0x28 with lr 0x1DF1 / 0x1DF9, so
-    # Thumb `swi 0` traps sit there. 0x1709, the default Init puts in the
-    # SoundInfo function slots, returns at once.
-    for a in [0x1DF0, 0x1DF8]:
-      result.bios[a] = 0x00'u8
-      result.bios[a + 1] = 0xDF'u8
-    result.bios[0x1708] = 0x70'u8   # bx lr
-    result.bios[0x1709] = 0x47'u8
-    # Sound-driver continuations (hle_sound.nim): a delay loop and the
-    # VCOUNT-159 poll, each closed by a `swi 0` trap back into the HLE
-    write_stub_u32(result.bios, 0x3900, 0xE2588001'u32)  # subs r8, r8, #1
-    write_stub_u32(result.bios, 0x3904, 0x1AFFFFFD'u32)  # bne  0x3900
-    write_stub_u32(result.bios, 0x3908, 0xEF000000'u32)  # swi  0
-    write_stub_u32(result.bios, 0x3910, 0xE1D010B6'u32)  # ldrh r1, [r0, #6]
-    write_stub_u32(result.bios, 0x3914, 0xE351009F'u32)  # cmp  r1, #159
-    write_stub_u32(result.bios, 0x3918, 0x0A000002'u32)  # beq  0x3928
-    write_stub_u32(result.bios, 0x391C, 0xE1D010B6'u32)  # ldrh r1, [r0, #6]
-    write_stub_u32(result.bios, 0x3920, 0xE351009F'u32)  # cmp  r1, #159
-    write_stub_u32(result.bios, 0x3924, 0x1AFFFFFC'u32)  # bne  0x391C
-    write_stub_u32(result.bios, 0x3928, 0xEF000000'u32)  # swi  0
-    # TrackStop's return from the game's CgbOscOff: the real call's lr is
-    # 0x2413 (the game sees it), so the Thumb `swi 0` trap sits there
-    result.bios[0x2412] = 0x00'u8
-    result.bios[0x2413] = 0xDF'u8
-    # Where builds before the routines moved into hle_bios.s kept their own
-    # stub code, nothing runs: an undefined instruction to ARM, `b .` to
-    # Thumb (savestate.nim refuses a state saved in there).
-    for (lo, hi) in [(0x0BC0, 0x152F), (0x3A00, 0x3FFF)]:
-      for a in countup(lo, hi, 4):
-        write_stub_u32(result.bios, a, 0xE7FEE7FE'u32)
     # GetBiosChecksum sums the image: balance it to the console's sum
     # (GBATEK, "BIOS Functions": 0xBAAE187F)
     var sum = 0'u32
