@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
         case moments(RomEntry, crash: Bool)
         case addPictures
         case supporter
+        /// What several files picked together left out (BatchAdd).
+        case notAdded
         var id: String {
             switch self {
             case .settings: return "settings"
@@ -38,6 +40,7 @@ final class AppModel: ObservableObject {
             case .moments(let e, _): return "moments:" + e.id
             case .addPictures: return "addPictures"
             case .supporter: return "supporter"
+            case .notAdded: return "notAdded"
             }
         }
     }
@@ -446,9 +449,7 @@ final class AppModel: ObservableObject {
     @MainActor
     func openIncoming(_ url: URL) async {
         let ext = url.pathExtension.lowercased()
-        let saveExts: Set<String> = Settings.dsBetaOn ? ["sav", "srm", "sps", "xps", "gsv", "dsv"]
-            : ["sav", "srm", "sps", "xps", "gsv"]
-        if saveExts.contains(ext) || ext == "state" {
+        if RomLibrary.saveExtensions.contains(ext) || ext == "state" {
             let kind = ext == "state" ? "save state" : "save file"
             if sessionBusy {
                 notice = "Can't import a \(kind) while a link cable is connected. Disconnect first, then try again."
@@ -472,6 +473,25 @@ final class AppModel: ObservableObject {
         } catch RomLibrary.ImportError.declined {
         } catch {
             toast(error.localizedDescription, duration: 4)
+        }
+    }
+
+    /// Files picked in Add games. One is added and opened, booting from its
+    /// save (then offers its session; web openRomPicker → addRecentRom →
+    /// loadRom); several go into the library together and none opens.
+    func addPicked(_ urls: [URL]) {
+        guard urls.count == 1 else {
+            BatchAdd.shared.add(urls)
+            return
+        }
+        Task { @MainActor in
+            do {
+                let e = try await library.importRom(from: urls[0])
+                launch(e, resume: false)
+            } catch RomLibrary.ImportError.declined {
+            } catch {
+                toast(error.localizedDescription, duration: 4)
+            }
         }
     }
 

@@ -14272,7 +14272,7 @@ const handleDroppedFile = (file) => {
 // behind a Review button that asks it.
 const notAddedModal = document.getElementById("not-added-modal");
 const notAddedList = document.getElementById("not-added-list");
-let notAddedRows = []; // { file, why, game } - game: what Review would add
+let notAddedRows = []; // { file, why, game, save } - game: what Review would add; save: a save waiting for its game
 let notAddedTally = { games: 0, saves: 0 };
 let batchBusy = false;
 
@@ -14282,6 +14282,31 @@ const gamesAddedSay = ({ games, saves }) => {
   if (!saves) return g + " added";
   if (games === 1) return "1 game added with its save";
   return g + " added, " + (saves === 1 ? "1 with a save" : saves + " with saves");
+};
+
+// The same, as the sentence over the list of what stayed out.
+const gamesAddedLine = ({ games, saves }) => {
+  if (!games) return "No games were added.";
+  const g = games === 1 ? "1 game was added" : games + " games were added";
+  if (!saves) return g + ".";
+  if (games === 1) return g + ", with its save.";
+  return g + ", " + (saves === 1 ? "1 with its save." : saves + " with their saves.");
+};
+
+const batchStem = (name) => stripExt(name).toLowerCase();
+
+// The save becomes the game's, or the reason it does not.
+const attachSave = async (f, game) => {
+  // An open game's save is the core's to write.
+  if (game === currentOriginalName || (await dbGet("save:" + game).catch(() => null))?.length) {
+    return "This game already has a save";
+  }
+  const raw = new Uint8Array(await f.arrayBuffer());
+  const save = extOf(game) === ".nds" ? { ok: true, bytes: raw } : SaveImport.unwrap(raw, f.name);
+  if (!save.ok) return "Couldn't read the save";
+  await dbPut("save:" + game, new Uint8Array(save.bytes));
+  markUpload("save:" + game);
+  return null;
 };
 
 const closeNotAddedModal = () => {
@@ -14301,7 +14326,7 @@ const renderNotAdded = () => {
   const n = notAddedRows.length;
   document.getElementById("not-added-title").textContent =
     n === 1 ? "1 file not added" : n + " files not added";
-  document.getElementById("not-added-text").textContent = gamesAddedSay(notAddedTally) + ".";
+  document.getElementById("not-added-text").textContent = gamesAddedLine(notAddedTally);
   notAddedList.replaceChildren(...notAddedRows.map((row) => {
     const li = document.createElement("li");
     const text = document.createElement("div");
@@ -14325,20 +14350,36 @@ const renderNotAdded = () => {
   }));
 };
 
-// The question a batch held back, asked now; the row goes once the file is in.
+// The question a batch held back, asked now; the row goes once the file is
+// in, and with it the row of a save that was waiting for this game.
 const reviewNotAdded = async (row) => {
   const { name, bytes, art } = row.game;
   // The question's own modal takes the focus trap and gives none back.
   const back = modalReturnFocus;
   releaseFocus(notAddedModal);
-  let added = false;
+  let placed = null;
   if (looksLikeValidRom(bytes, extOf(name)) || (await confirmSuspectRom(name, extOf(name)))) {
-    const placed = await placeRom(name, bytes);
-    added = !!placed && (await addRecentRom(placed.name, bytes, art, placed));
+    placed = await placeRom(name, bytes);
+    if (placed && !(await addRecentRom(placed.name, bytes, art, placed))) placed = null;
   }
-  if (added) {
+  if (placed) {
     notAddedTally.games++;
-    notAddedRows = notAddedRows.filter((r) => r !== row);
+    const stems = new Set([batchStem(row.file), batchStem(name)]);
+    const rows = [];
+    for (const r of notAddedRows) {
+      if (r === row) continue;
+      if (r.save && stems.has(batchStem(r.file))) {
+        const why = await attachSave(r.save, placed.name);
+        if (!why) {
+          notAddedTally.saves++;
+          continue;
+        }
+        r.why = why;
+        r.save = null;
+      }
+      rows.push(r);
+    }
+    notAddedRows = rows;
   }
   if (!notAddedModal.classList.contains("open")) return;
   renderNotAdded();
@@ -14365,7 +14406,7 @@ const addGameFiles = async (files) => {
   const games = files.filter((f) => !isSave(f));
   const left = [];
   const tally = { games: 0, saves: 0 };
-  const byStem = new Map(); // a file's name without its extension -> the game it became
+  const byStem = new Map(); // a file's name without its extension, lowercased -> the game it became
   let stop = false;
   const progress = games.length > 1
     ? pushToast("", 2 ** 31 - 1, { label: "Stop", fn: () => { stop = true; } }) : null;
@@ -14403,29 +14444,18 @@ const addGameFiles = async (files) => {
         break;
       }
       tally.games++;
-      byStem.set(stripExt(f.name), name);
-      byStem.set(stripExt(got.name), name);
+      byStem.set(batchStem(f.name), name);
+      byStem.set(batchStem(got.name), name);
     }
     for (const f of files.filter(isSave)) {
-      const game = byStem.get(stripExt(f.name));
+      const game = byStem.get(batchStem(f.name));
       if (!game) {
-        left.push({ file: f.name, why: "No game with this name" });
+        left.push({ file: f.name, why: "No game with this name", save: f });
         continue;
       }
-      // An open game's save is the core's to write.
-      if (game === currentOriginalName || (await dbGet("save:" + game).catch(() => null))?.length) {
-        left.push({ file: f.name, why: "This game already has a save" });
-        continue;
-      }
-      const raw = new Uint8Array(await f.arrayBuffer());
-      const save = extOf(game) === ".nds" ? { ok: true, bytes: raw } : SaveImport.unwrap(raw, f.name);
-      if (!save.ok) {
-        left.push({ file: f.name, why: "Not a save this game can use" });
-        continue;
-      }
-      await dbPut("save:" + game, new Uint8Array(save.bytes));
-      markUpload("save:" + game);
-      tally.saves++;
+      const why = await attachSave(f, game);
+      if (why) left.push({ file: f.name, why });
+      else tally.saves++;
     }
   } finally {
     batchBusy = false;

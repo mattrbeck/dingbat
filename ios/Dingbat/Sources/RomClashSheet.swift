@@ -63,3 +63,34 @@ struct RomClashSheet: View {
         .accessibilityIdentifier(id)
     }
 }
+
+/// The two questions about a file being added (AppModel.askRomClash,
+/// askRomWarn), over the view that holds this: the root, or a sheet that
+/// asks while it is up, which the root cannot present over (`active` false
+/// there meanwhile).
+private struct RomQuestions: ViewModifier {
+    let active: Bool
+    @ObservedObject private var model = AppModel.shared
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: Binding(get: { active && model.romClash != nil },
+                                        set: { if !$0 && active && model.romClash != nil { model.answerRomClash(nil) } })) {
+                RomClashSheet(asked: model.romClash?.asked ?? "", numbered: model.romClash?.numbered ?? "")
+                    .environment(\.palette, palette)
+            }
+            .alert(model.romWarn?.title ?? "",
+                   isPresented: Binding(get: { active && model.romWarn != nil },
+                                        set: { if !$0 && active && model.romWarn != nil { model.answerRomWarn(false) } })) {
+                Button("Cancel", role: .cancel) { model.answerRomWarn(false) }
+                Button("Load Anyway") { model.answerRomWarn(true) }
+            } message: {
+                Text(model.romWarn?.text ?? "")
+            }
+    }
+}
+
+extension View {
+    func romQuestions(active: Bool = true) -> some View { modifier(RomQuestions(active: active)) }
+}

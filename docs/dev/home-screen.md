@@ -196,7 +196,8 @@ library and none is opened. A save named as a game of the same batch goes
 in as that game's, if the game has none. No question is asked on the way: a
 file whose name is another game's, or that fails the file check, waits in
 the list of what stayed out (*N files not added*, each with its reason),
-behind a **Review** button that asks the usual question.
+behind a **Review** button that asks the usual question. A save that was
+waiting for that game goes in with it.
 
 ### A game that is only on Drive
 

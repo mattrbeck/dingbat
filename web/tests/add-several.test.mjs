@@ -49,7 +49,7 @@ test("a save goes in with the game of its name, only where the game has none", a
   assert.equal(app.idb.get("save:Nobody.gba"), undefined);
   assert.ok(app.document.getElementById("not-added-modal").classList.contains("open"));
   assert.equal(app.document.getElementById("not-added-title").textContent, "2 files not added");
-  assert.equal(app.document.getElementById("not-added-text").textContent, "2 games added, 1 with a save.");
+  assert.equal(app.document.getElementById("not-added-text").textContent, "2 games were added, 1 with its save.");
   eq(rows(app), [["Old.sav", "This game already has a save", false],
                  ["Nobody.sav", "No game with this name", false]]);
 });
@@ -80,7 +80,7 @@ test("a name that is another game's is held back, and Review asks the usual ques
   for (let i = 0; i < 6; i++) await settle();
   eq(names(app), ["Other.gba", "Same (2).gba", "Same.gba"]);
   eq(rows(app), [["notes.txt", "Not a game file", false]]);
-  assert.equal(app.document.getElementById("not-added-text").textContent, "2 games added.");
+  assert.equal(app.document.getElementById("not-added-text").textContent, "2 games were added.");
   assert.equal(app.runIn("modalTrapOverlay === notAddedModal"), true, "the list has the focus trap again");
 });
 
@@ -97,6 +97,22 @@ test("a file that fails the file check waits behind Review; the last row leaving
   eq(names(app), ["Good.gba", "Odd.gba"]);
   assert.ok(!app.document.getElementById("not-added-modal").classList.contains("open"));
   assert.ok(app.toasts.includes("2 games added"));
+});
+
+test("a save waiting for a held-back game goes in once Review adds the game", async () => {
+  const app = await loadApp();
+  await drop(app, [fakeFile("Good.gba", gba(1)), fakeFile("Odd.gba", u8(1, 2, 3, 4)),
+                   fakeFile("odd.sav", u8(8, 9)), fakeFile("Nobody.sav", u8(5))]);
+  eq(rows(app), [["Odd.gba", "File check failed", true],
+                 ["odd.sav", "No game with this name", false],
+                 ["Nobody.sav", "No game with this name", false]]);
+  app.document.getElementById("not-added-list").children[0].children[1].dispatch("click");
+  for (let i = 0; i < 4; i++) await settle();
+  await app.document.getElementById("rom-warn-load").dispatch("click");
+  for (let i = 0; i < 6; i++) await settle();
+  eq(app.idb.get("save:Odd.gba"), u8(8, 9));
+  eq(rows(app), [["Nobody.sav", "No game with this name", false]]);
+  assert.equal(app.document.getElementById("not-added-text").textContent, "2 games were added, 1 with its save.");
 });
 
 test("the picker takes several files too", async () => {

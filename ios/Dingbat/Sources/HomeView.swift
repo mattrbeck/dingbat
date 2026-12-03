@@ -101,13 +101,16 @@ struct HomeView: View {
             // pictures down, or at once without Drive (not in scripted test
             // launches).
             let args = ProcessInfo.processInfo.arguments
-            guard !args.contains("-autoplay"), !args.contains("-sheet") else { return }
+            guard !args.contains("-autoplay"), !args.contains("-sheet"), !args.contains("-add-files") else { return }
             Task { @MainActor in await AddPictures.shared.offerAfterBoot() }
         }
         .fileImporter(isPresented: $importing,
                       allowedContentTypes: [.gbaRom, .gbRom, .gbcRom] + (Settings.dsBetaOn ? [.ndsRom] : []) + [.zip, .data],
-                      allowsMultipleSelection: false) { result in
-            importPicked(result)
+                      allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): model.addPicked(urls)
+            case .failure(let err): model.toast(err.localizedDescription, duration: 4)
+            }
         }
         .onChange(of: sort) { s in LibFilter.Sort.saved = s }
         .background(EmptyView().fileImporter(isPresented: Binding(get: { model.relinking != nil },
@@ -296,26 +299,6 @@ struct HomeView: View {
             sort = all[(i + step + all.count) % all.count]
         }
     }
-
-    // MARK: import
-
-    /// web openRomPicker → addRecentRom → loadRom: a newly added game boots
-    /// from its save (then offers its session).
-    private func importPicked(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result, let url = urls.first else {
-            if case .failure(let err) = result { model.toast(err.localizedDescription, duration: 4) }
-            return
-        }
-        Task { @MainActor in
-            do {
-                let e = try await library.importRom(from: url)
-                model.launch(e, resume: false)
-            } catch RomLibrary.ImportError.declined {
-            } catch {
-                model.toast(error.localizedDescription, duration: 4)
-            }
-        }
-    }
 }
 
 // MARK: - Brand
@@ -369,7 +352,7 @@ struct EmptyStart: View {
     var body: some View {
         VStack(spacing: 12) {
             Button(action: add) {
-                Text("Add a game")
+                Text("Add games")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(palette.accentInk)
                     .padding(.horizontal, 30)

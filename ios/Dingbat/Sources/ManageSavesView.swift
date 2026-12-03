@@ -123,17 +123,22 @@ struct ManageSavesView: View {
 
     private func installSave(_ r: SaveImport.Result, for g: RomEntry) {
         SheetNav.close()
-        Self.reboot(g) {
-            try? RomLibrary.ensureDir(g.dir)
-            try? r.bytes.write(to: g.saveURL, options: .atomic)
-            // The session carries the save being replaced.
-            RomLibrary.deleteKeys(["stateauto:" + g.fileName])
-            DriveSync.shared.markDelete("stateauto:" + g.fileName)
-            DriveSync.shared.markUpload("save:" + g.fileName)
-        }
+        Self.reboot(g) { Self.store(r.bytes, for: g) }
         if let f = r.format {
             AppModel.shared.toast("Imported \(f) save" + (r.title.map { " — \($0)" } ?? ""))
         }
+    }
+
+    /// `bytes` become the battery save of a game that is not running.
+    @discardableResult
+    static func store(_ bytes: Data, for g: RomEntry) -> Bool {
+        try? RomLibrary.ensureDir(g.dir)
+        guard (try? bytes.write(to: g.saveURL, options: .atomic)) != nil else { return false }
+        // The session carries the save being replaced.
+        RomLibrary.deleteKeys(["stateauto:" + g.fileName])
+        DriveSync.shared.markDelete("stateauto:" + g.fileName)
+        DriveSync.shared.markUpload("save:" + g.fileName)
+        return true
     }
 
     /// web resetCurrentSaveFile: the battery save and the session go (state

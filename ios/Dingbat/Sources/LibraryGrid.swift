@@ -293,7 +293,7 @@ struct LibFilter: Equatable {
 
 // MARK: - Head
 
-/// "LIBRARY 12 games" and "+ Add a game" (web .home-recent-head).
+/// "LIBRARY 12 games" and "+ Add games" (web .home-recent-head).
 struct LibraryHead: View {
     @Environment(\.palette) var palette
     let countText: String
@@ -323,7 +323,7 @@ struct LibraryHead: View {
             // Not a Spacer: its two gaps are what an SE's head is short of.
             .frame(maxWidth: .infinity, alignment: .leading)
             // Only while some game has no picture (web #home-thumbs): a
-            // ghost capsule in Add a game's family, smaller and with no
+            // ghost capsule in Add games' family, smaller and with no
             // glyph, so it reads as the lesser of the two (web .lib-thumbs).
             // Its touch area reaches 44 pt tall without drawing any taller.
             if library.pictureGen >= 0 && AddPictures.shared.anyToPicture {
@@ -361,7 +361,7 @@ struct LibraryHead: View {
 }
 
 /// The library's way in from a file (web .lib-add): in its head, or under
-/// the hero while the hero is the whole library. One look for adding a game
+/// the hero while the hero is the whole library. One look for adding games
 /// wherever there is a library; the filled pill is the empty state's alone.
 struct LibAddButton: View {
     @Environment(\.palette) var palette
@@ -374,7 +374,7 @@ struct LibAddButton: View {
         Button(action: add) {
             HStack(spacing: 6) {
                 Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
-                Text("Add a game").font(.system(size: 13))
+                Text("Add games").font(.system(size: 13))
             }
             .lineLimit(1)
             .fixedSize()

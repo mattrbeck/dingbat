@@ -163,6 +163,12 @@ final class RomLibrary: ObservableObject {
         Settings.dsBetaOn ? ["gba", "gb", "gbc", "cgb", "sgb", "nds"] : ["gba", "gb", "gbc", "cgb", "sgb"]
     }
 
+    /// Battery saves as files: raw, and the GameShark-family containers
+    /// (SaveImport); a DS card's .dsv with DS beta on.
+    static var saveExtensions: Set<String> {
+        Settings.dsBetaOn ? ["sav", "srm", "sps", "xps", "gsv", "dsv"] : ["sav", "srm", "sps", "xps", "gsv"]
+    }
+
     /// web NdsUtil.isNdsName.
     static func isNdsName(_ name: String) -> Bool {
         (name as NSString).pathExtension.lowercased() == "nds"
@@ -350,6 +356,9 @@ final class RomLibrary: ObservableObject {
 
     enum ImportError: LocalizedError {
         case unsupported, noRomInZip, unreadable(String), declined
+        /// Where a question would have been asked and none may be (`asking`
+        /// false): the file check failed, or the name is another game's.
+        case suspect, nameTaken
         var errorDescription: String? {
             switch self {
             case .unsupported:
@@ -360,6 +369,8 @@ final class RomLibrary: ObservableObject {
                     : "No .gba, .gb or .gbc file inside that zip"
             case .unreadable(let m): return m
             case .declined: return nil
+            case .suspect: return "File check failed"
+            case .nameTaken: return "A different game with this name is here"
             }
         }
     }
@@ -409,9 +420,11 @@ final class RomLibrary: ObservableObject {
     /// Import from the document picker (security-scoped URL) or an Open-in.
     /// The same game again keeps its saves (the web keys games by file name
     /// too); a different game under a name in use is numbered (`add`).
+    /// `asking` false (one of several picked together): a file that would
+    /// raise a question is left out instead (`.suspect`, `.nameTaken`).
     @discardableResult
     @MainActor
-    func importRom(from source: URL) async throws -> RomEntry {
+    func importRom(from source: URL, asking: Bool = true) async throws -> RomEntry {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         let ext = source.pathExtension.lowercased()
@@ -422,8 +435,8 @@ final class RomLibrary: ObservableObject {
         if ext == "zip" {
             guard let z = ZipReader.extractRom(from: data) else { throw ImportError.noRomInZip }
             let inner = (z.name as NSString).pathExtension.lowercased()
-            guard await Self.confirmSuspect(z.rom, name: z.name, ext: inner) else { throw ImportError.declined }
-            let e = try await add(romData: z.rom, fileName: z.name)
+            try await checkRom(z.rom, name: z.name, ext: inner, asking: asking)
+            let e = try await add(romData: z.rom, fileName: z.name, asking: asking)
             if let art = z.art, let img = UIImage(data: art), let png = img.pngData() {
                 try? Self.ensureDir(e.dir)
                 try? png.write(to: e.artURL)
@@ -432,10 +445,17 @@ final class RomLibrary: ObservableObject {
             return e
         }
         guard Self.romExtensions.contains(ext) else { throw ImportError.unsupported }
-        guard await Self.confirmSuspect(data, name: source.lastPathComponent, ext: ext) else {
-            throw ImportError.declined
+        try await checkRom(data, name: source.lastPathComponent, ext: ext, asking: asking)
+        return try await add(romData: data, fileName: source.lastPathComponent, asking: asking)
+    }
+
+    @MainActor
+    private func checkRom(_ d: Data, name: String, ext: String, asking: Bool) async throws {
+        if asking {
+            guard await Self.confirmSuspect(d, name: name, ext: ext) else { throw ImportError.declined }
+        } else if !Self.looksLikeValidRom(d, ext: ext) {
+            throw ImportError.suspect
         }
-        return try await add(romData: data, fileName: source.lastPathComponent)
     }
 
     /// "Game.gba" -> "Game (2).gba", as a file system names a second copy
@@ -473,7 +493,7 @@ final class RomLibrary: ObservableObject {
 
     /// Bytes first, index second (web addRecentRom).
     @MainActor
-    func add(romData: Data, fileName asked: String) async throws -> RomEntry {
+    func add(romData: Data, fileName asked: String, asking: Bool = true) async throws -> RomEntry {
         guard Self.validName(asked) else {
             throw ImportError.unreadable("That file's name can't be used — rename it and try again")
         }
@@ -482,6 +502,7 @@ final class RomLibrary: ObservableObject {
         // Asked only when the name is another game's and these bytes are not
         // already here under one of its numbered names (web placeRom).
         if fileName != asked, !RomEntry(fileName: fileName).isLocal {
+            guard asking else { throw ImportError.nameTaken }
             switch await AppModel.shared.askRomClash(asked, fileName) {
             case .replace: fileName = asked; replace = true
             case .both: break

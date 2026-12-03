@@ -18,11 +18,12 @@ struct SupporterView: View {
     private let timer = Timer.publish(every: 3.8, on: .main, in: .common).autoconnect()
 
     /// A short screen (iPhone mini, SE) or a short sheet (an iPad window):
-    /// smaller hero and card, so the card's page dots sit above the price bar.
+    /// smaller hero and card.
     private var compact: Bool {
         UIScreen.main.bounds.height < 860 || vClass == .compact || (height > 0 && height < 760)
     }
     @State private var height: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -94,10 +95,17 @@ struct SupporterView: View {
                 dots
             }
             .frame(maxWidth: 420)
+            // The room above the price bar: a card too tall for it gives up
+            // art until its page dots are clear of the bar.
+            .frame(minHeight: max(0, height - barHeight), alignment: .top)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
         }
-        .safeAreaInset(edge: .bottom) { buyBar }
+        .safeAreaInset(edge: .bottom) {
+            buyBar.background(GeometryReader { g in
+                Color.clear.onAppear { barHeight = g.size.height }.onChange(of: g.size.height) { barHeight = $0 }
+            })
+        }
         .onReceive(timer) { _ in
             guard !held else { return }
             withAnimation(.easeInOut(duration: 0.35)) { slide = (slide + 1) % Perk.all.count }
@@ -109,7 +117,7 @@ struct SupporterView: View {
             ForEach(Perk.all.indices, id: \.self) { i in PerkCard(perk: Perk.all[i]).tag(i) }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        .frame(height: compact ? 272 : 300)
+        .frame(minHeight: PerkCard.minHeight, idealHeight: PerkCard.minHeight, maxHeight: compact ? 272 : 300)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(palette.border, lineWidth: 1))
         .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in held = true })
@@ -332,11 +340,23 @@ private struct PerkCard: View {
     let perk: Perk
     @Environment(\.palette) private var palette
 
+    static let minHeight: CGFloat = 140 + captionHeight
+    /// A title and two lines of description, padded.
+    private static let captionHeight: CGFloat = 84
+    /// The tallest art (Themes, 167) and a margin: with less, the art
+    /// scales down to it.
+    private static let artRoom: CGFloat = 180
+
     var body: some View {
         VStack(spacing: 0) {
-            art.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .frame(height: 200)
+            // The art has what the caption leaves, up to 200.
+            GeometryReader { g in
+                art.scaleEffect(min(1, g.size.height / Self.artRoom))
+                    .frame(width: g.size.width, height: g.size.height)
+            }
+            .frame(maxHeight: 200)
             .background(palette.surface2Lo)
+            .layoutPriority(1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(perk.title).font(.system(size: 17, weight: .semibold))
                 Text(perk.desc).font(.system(size: 14)).foregroundColor(palette.textDim)
@@ -345,6 +365,7 @@ private struct PerkCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
             .padding(.top, 14)
+            .frame(minHeight: Self.captionHeight, alignment: .top)
             Spacer(minLength: 0)
         }
         .background(palette.surface2)

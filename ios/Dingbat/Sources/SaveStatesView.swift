@@ -64,7 +64,8 @@ struct SaveStatesView: View {
     }
 }
 
-/// One slot: its picture (3:2, letterboxed) and "1 · Quick" / the time.
+/// One slot: its picture (3:2, letterboxed), then "1 · Quick" and the time,
+/// each on its own line (a third of a phone's width holds one of them).
 private struct SlotCell: View {
     let slot: Int
     let info: GameSession.SlotInfo?
@@ -89,18 +90,17 @@ private struct SlotCell: View {
                 }
                 .aspectRatio(3 / 2, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 3))
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(slot == 0 ? "1 · Quick" : "\(slot + 1)")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(palette.text)
-                        .fixedSize()
-                    Spacer(minLength: 0)
+                    // A long date in a narrow cell shrinks before it is cut.
                     Text(info.map { Self.when($0.date) } ?? "empty")
                         .font(.system(size: 11))
                         .foregroundColor(palette.textDim)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.75)
                 }
+                .lineLimit(1)
             }
             .padding(6)
             .background(RoundedRectangle(cornerRadius: 8)

@@ -189,6 +189,15 @@ struct DingbatApp: App {
                                          atomically: true, encoding: .utf8)
             }
         }
+        // `-add-files DIR`: every file in Documents/DIR, as picked together
+        // in Add games (one file: added and opened).
+        if let dir = value("-add-files") {
+            let at = RomLibrary.docs.appendingPathComponent(dir, isDirectory: true)
+            let files = (try? FileManager.default.contentsOfDirectory(at: at, includingPropertiesForKeys: nil)) ?? []
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                model.addPicked(files.sorted { $0.lastPathComponent < $1.lastPathComponent })
+            }
+        }
         // `-toast TEXT`: that toast 3 s in, held a minute (where a long one
         // lands over a game: ios/e2e/uitest NativeTouchesUITests).
         if let t = value("-toast") {
@@ -319,18 +328,8 @@ struct RootView: View {
                     TombstoneSheet(games: model.tombstonePrompt ?? [])
                         .environment(\.palette, palette)
                 }
-                .sheet(isPresented: Binding(get: { model.romClash != nil },
-                                            set: { if !$0 && model.romClash != nil { model.answerRomClash(nil) } })) {
-                    RomClashSheet(asked: model.romClash?.asked ?? "", numbered: model.romClash?.numbered ?? "")
-                        .environment(\.palette, palette)
-                }
-        }
-        .alert(model.romWarn?.title ?? "", isPresented: Binding(get: { model.romWarn != nil },
-                                                                 set: { if !$0 && model.romWarn != nil { model.answerRomWarn(false) } })) {
-            Button("Cancel", role: .cancel) { model.answerRomWarn(false) }
-            Button("Load Anyway") { model.answerRomWarn(true) }
-        } message: {
-            Text(model.romWarn?.text ?? "")
+                // Files Not Added asks them itself, over itself.
+                .romQuestions(active: model.sheet != .notAdded)
         }
         .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil },
                                                          set: { if !$0 { model.notice = nil } })) {
@@ -389,6 +388,7 @@ struct SheetHost: View {
         case .rename(let e): RenameView(entry: e)
         case .export(let e): ExportView(entry: e)
         case .supporter: SupporterView().iPadSheet(width: 560, height: 780)
+        case .notAdded: NotAddedView()
         }
     }
 }

@@ -1041,7 +1041,7 @@ struct GameMenu: View {
             // As tall as its items, up to the room under the bar (web
             // max-height: 100dvh - bar - 20px), and it scrolls past that:
             // a phone held sideways has less than the menu.
-            .frame(maxHeight: min(520, max(120, geo.size.height - 56 - 10)))
+            .frame(maxHeight: max(120, geo.size.height - 56 - 10))
             .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: 14).fill(palette.surface1))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border2, lineWidth: 1))
@@ -1113,18 +1113,18 @@ struct GameMenu: View {
 
     private var quickRow: some View {
         HStack(spacing: 6) {
-            quick("square.and.arrow.down", "Quick Save") {
+            quick("tray.and.arrow.down", "Save", "Quick Save") {
                 if session.saveState(slot: 0) { model.toast("State saved"); Haptic.success() }
                 model.closeMenu()
             }
-            quick("square.and.arrow.up", "Quick Load") {
+            quick("tray.and.arrow.up", "Load", "Quick Load") {
                 session.loadState(slot: 0)
                 model.closeMenu()
             }
             if settings.rewind {
-                quick("film", "Rewind to a Moment") { model.openSheet(.rewind) }
+                quick("film", "Rewind", "Rewind to a Moment") { model.openSheet(.rewind) }
             }
-            quick("tortoise", "Slow Motion", active: session.speed == .slow) {
+            quick("tortoise", "Slow", "Slow Motion", active: session.speed == .slow) {
                 session.toggleSlowMotion()
             }
         }
@@ -1135,17 +1135,25 @@ struct GameMenu: View {
         Rectangle().fill(palette.border).frame(height: 1).padding(.vertical, 4)
     }
 
-    private func quick(_ icon: String, _ label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+    /// `short` is drawn under the glyph; `label` is the action's whole name.
+    private func quick(_ icon: String, _ short: String, _ label: String, active: Bool = false,
+                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundColor(active ? palette.accent : palette.text)
-                .frame(maxWidth: .infinity)
-                .frame(height: 45)
-                .background(RoundedRectangle(cornerRadius: 10)
-                    .fill(active ? palette.accentTintTop : palette.surface2))
-                .overlay(RoundedRectangle(cornerRadius: 10)
-                    .stroke(active ? palette.accent.opacity(0.5) : palette.border, lineWidth: 1))
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(height: 19)
+                Text(short)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundColor(active ? palette.accent : palette.text)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(RoundedRectangle(cornerRadius: 10)
+                .fill(active ? palette.accentTintTop : palette.surface2))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(active ? palette.accent.opacity(0.5) : palette.border, lineWidth: 1))
         }
         .accessibilityLabel(label)
         .padFocus("quick:" + label, radius: 10, press: action)
