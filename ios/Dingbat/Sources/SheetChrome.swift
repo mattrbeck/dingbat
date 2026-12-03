@@ -785,10 +785,21 @@ final class PickedRead: @unchecked Sendable {
         coordinator.cancel()
     }
 
-    static func wasCancelled(_ error: Error) -> Bool { (error as? CocoaError)?.code == .userCancelled }
-
+    /// Throws CancellationError once `cancel` was called. iOS cancels a
+    /// read still waiting when the app is suspended, and with the error a
+    /// person's own cancel has: that one is passed on as it is, and the
+    /// read asks for time in the background so a short trip away does not
+    /// end it.
+    @MainActor
     func data(_ url: URL) async throws -> Data {
-        try await withCheckedThrowingContinuation { cont in
+        let app = UIApplication.shared
+        var held = UIBackgroundTaskIdentifier.invalid
+        held = app.beginBackgroundTask(withName: "picked-read") {
+            app.endBackgroundTask(held)
+            held = .invalid
+        }
+        defer { if held != .invalid { app.endBackgroundTask(held) } }
+        return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 #if DEBUG
                 // `-read-delay SECONDS`: a slow provider, for ios/e2e.
@@ -796,8 +807,10 @@ final class PickedRead: @unchecked Sendable {
                 while Date() < until && !cancelled { Thread.sleep(forTimeInterval: 0.05) }
                 #endif
                 cont.resume(with: Result {
-                    if cancelled { throw CocoaError(.userCancelled) }
-                    return try SheetFiles.coordinated(url, coordinator)
+                    if cancelled { throw CancellationError() }
+                    do { return try SheetFiles.coordinated(url, coordinator) } catch {
+                        throw cancelled ? CancellationError() : error
+                    }
                 })
             }
         }

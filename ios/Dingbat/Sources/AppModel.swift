@@ -604,7 +604,7 @@ final class AppModel: ObservableObject {
         Task { @MainActor in
             let data: Data
             do { data = try await readPicked(url, saying: "Getting") } catch {
-                if !PickedRead.wasCancelled(error) { toast("Couldn't read that file", duration: 4) }
+                if !(error is CancellationError) { toast("Couldn't read that file", duration: 4) }
                 return
             }
             guard !data.isEmpty else {
