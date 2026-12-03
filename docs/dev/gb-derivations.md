@@ -2064,7 +2064,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   pinned v1.0 ROM; `tests/README.md`).
 
 ### IRQ entry costs 2, the return gives 1 back
-- Site: `cpu.nim` (GBA); `HALT_RETURN_COST = 20` (`hle_bios.nim`).
+- Site: `cpu.nim` (GBA); `HALT_RETURN_COST = 21` (`hle_bios.nim`).
 - Claim: the ARM7TDMI data sheet charges exception entry 2S+1N and the
   `MOVS pc` return 2S+1N; the two pipeline refills are already charged, and
   the remaining two cycles split 2/1 rather than the old lopsided split plus
@@ -2073,8 +2073,9 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   round trip matters mod 8; hardware reproduces only at 121 or 125) and
   Timer IRQ (the handler's first instruction runs 4 cycles after the
   interrupted boundary; 3 fails 21 rows).
-- Residual: under the real BIOS the four SIO timing rows read one cycle high
-  — one instruction in that BIOS Halt path is modelled a cycle long.
+- Was 20 until 8cb6f99f: the HLE's Halt returned a cycle early, which hid a
+  serial start-up a cycle long (`SIO_TRANSFER_OVERHEAD` 8 → 7). The four SIO
+  timing rows pass under both the HLE and the real BIOS.
 
 ### The H-blank IRQ rises with DISPSTAT bit 1 at cycle 1006
 - Default: `HBLANK_IRQ_SYNC_DELAY = 6` (`ppu.nim`); `IRQ_SYNC_DELAY = 3`

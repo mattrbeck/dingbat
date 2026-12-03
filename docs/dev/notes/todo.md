@@ -1,15 +1,13 @@
 # TODOs and known gaps
 
-## Deliberate HLE BIOS gaps (`src/dingbat/gba/hle_bios.nim`)
+## Deliberate HLE BIOS gaps
 
-A real BIOS avoids all of these.
+A real BIOS avoids all of these. The full list is `docs/dev/hle-bios-shortcomings.md`.
 
 - **MultiBoot (SWI 0x25)** returns failure — multiboot cable download is not emulated
   (link-cable play is).
-- **Sound-driver / music-player SWIs (0x1A–0x1E, 0x20–0x24, 0x28, 0x29)** are stubs;
-  games ship their own sound engine.
-
-See `docs/dev/hle-bios-shortcomings.md`.
+- **MusicPlayer SWIs (0x20–0x24)** are stubs; no game in the library census calls them.
+  The rest of the BIOS sound driver is modelled (`hle_sound.nim`).
 
 ## Cart peripherals
 
