@@ -45,7 +45,7 @@ pull to sync against the fake Drive.
 
 | Web | iOS |
 |---|---|
-| Home: brand, hero (paused / closed, Resume · Play · Close · ⋯), library grid with pictures (a GB, GBC or DS one fills its tile's side bars with the same picture, blurred and dimmed) and cartridge labels, search / system chips / sort from 9 games, the game's one menu, wherever its ⋯ is (the head; Play while the hero is paused on it; Game: Rename, Export, Reset Save Data and the rest; Delete; its items in Title Case, as the game's own menu), Add games (ROMs, or .zips with box art): one file opens; several all go into the library and none opens, a save named as a game of the same batch going in as that game's if the game has none, and no question asked on the way: a file whose name is another game's, or that fails the file check, waits in "N Files Not Added" with every other file left out and its reason, behind a Review button that asks the usual question; a save that was waiting for that game goes in with it | `HomeView`, `HeroView`, `LibraryGrid`, `Cartridge`, `TileMenu`, `AppModel.addPicked`, `BatchAdd` + `NotAddedView` |
+| Home: brand, hero (paused / closed, Resume · Play · Close · ⋯), library grid with pictures (a GB, GBC or DS one fills its tile's side bars with the same picture, blurred and dimmed) and cartridge labels, search / system chips / sort from 9 games, the game's one menu, wherever its ⋯ is (the head; Play while the hero is paused on it; Game: Rename, Export, Reset Save Data and the rest; Delete; its items in Title Case, as the game's own menu), Add games (ROMs, or .zips with box art): one file opens; several all go into the library and none opens, a save named as a game of the same batch going in as that game's if the game has none, and no question asked on the way: a file whose name is another game's, or that fails the file check, waits in "N Files Not Added" with every other file left out and its reason, behind a Review button that asks the usual question; a save that was waiting for that game goes in with it. A picked file is read off the main thread through a file coordinator (`PickedRead`), so one still in iCloud comes down first: a slow read shows "Opening Game.gba" with Cancel, several show "Adding games: 3 of 12" with Stop | `HomeView`, `HeroView`, `LibraryGrid`, `Cartridge`, `TileMenu`, `AppModel.addPicked`, `BatchAdd` + `NotAddedView` |
 | Sessions: the `stateauto` snapshot on leaving a game and every minute of play, valid only while the save it carries is the stored one; "Opening a game from the library" (Resume / From save) and the "Last session saved … Resume" offer | `GameSession.persistSession`, `RomLibrary.resumableSession`, `AppModel.launch` |
 | In-game top bar: menu, reset (Undo), rewind (hold; double tap opens the scrubber), pause, frame step while paused, 2x, fast-forward, tilt recenter, camera, fps when unusual / SLEEPING, muted-channels pill, enhanced-music note, volume | `PlayView.swift` (`TopBar`) |
 | Phone landscape: see-through pads (Outline / Bold / Solid), chevron d-pad, Select/Start pills inboard, a tap on the picture shows and hides the bar | `PlayLayout`, `TouchControls`, `GameStage` |
@@ -229,7 +229,8 @@ holiday icons; `-sheet link-transfer[:crown]` shows the transfer scene
 (with the friend crowned). The controller through `-debug-events`:
 `pad-connect`, then `nav-up|down|left|right|a|b` (DebugEvents.swift).
 `-add-files DIR` hands every file in Documents/DIR to Add games as if
-picked together.
+picked together; `-read-delay SECONDS` makes each picked file that slow to
+read, as one still in iCloud.
 
 ## Nintendo DS in the app
 

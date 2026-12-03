@@ -44,20 +44,36 @@ final class BatchAdd: ObservableObject {
     private var pending: [URL] = []
     private var running = false
     private var reviewing = false
+    /// The games picked and the one being read, for the toast that counts
+    /// them (web's "Adding games: 3 of 12", with its Stop).
+    private var total = 0, at = 0
+    private var progress: UUID?
+    private var reading: PickedRead?
+    private var stopped = false
     /// The games added, by the name a save would carry: the picked file's
     /// (a zip's too) and the game's own, without extension, lowercased.
     private var games: [String: [RomEntry]] = [:]
 
     /// Files picked while a batch runs join it.
     func add(_ urls: [URL]) {
+        if !running {
+            reviewing = false
+            skipped = []
+            added = 0
+            withSaves = 0
+            games = [:]
+            total = 0
+            at = 0
+            stopped = false
+        }
+        guard !stopped else { return }
         pending += urls
-        guard !running else { return }
+        total += urls.filter { !Self.isSave($0) }.count
+        guard !running else {
+            say()
+            return
+        }
         running = true
-        reviewing = false
-        skipped = []
-        added = 0
-        withSaves = 0
-        games = [:]
         Task { @MainActor in
             while !pending.isEmpty {
                 let round = pending
@@ -65,8 +81,31 @@ final class BatchAdd: ObservableObject {
                 await take(round)
             }
             running = false
-            if skipped.isEmpty { finish() } else { AppModel.shared.openSheet(.notAdded) }
+            if let progress { AppModel.shared.dismissToast(progress) }
+            progress = nil
+            if !skipped.isEmpty { AppModel.shared.openSheet(.notAdded) }
+            else if stopped { AppModel.shared.toast("\(added) of \(total) games added") }
+            else { finish() }
         }
+    }
+
+    private static func isSave(_ url: URL) -> Bool {
+        RomLibrary.saveExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    private func say() {
+        guard total > 1, !stopped else { return }
+        let text = "Adding games: \(max(at, 1)) of \(total)"
+        if let progress, AppModel.shared.setToast(progress, text: text) { return }
+        progress = AppModel.shared.busyToast(text, action: ("Stop", { [weak self] in self?.stop() }))
+    }
+
+    /// The games not yet read stay out; the saves of those that are in
+    /// still go to them.
+    private func stop() {
+        stopped = true
+        pending = []
+        reading?.cancel()
     }
 
     /// Games first, in the order picked, then the saves that go with them.
@@ -74,15 +113,24 @@ final class BatchAdd: ObservableObject {
     private func take(_ urls: [URL]) async {
         var saves: [URL] = []
         for url in urls {
-            if RomLibrary.saveExtensions.contains(url.pathExtension.lowercased()) {
+            if Self.isSave(url) {
                 saves.append(url)
                 continue
             }
+            if stopped { continue }
+            at += 1
+            say()
+            // One game picked with its save has no count to show: its own
+            // read speaks up if it is slow.
+            let read = total > 1 ? PickedRead() : nil
+            reading = read
             do {
-                note(try await RomLibrary.shared.importRom(from: url, asking: false), from: url)
+                note(try await RomLibrary.shared.importRom(from: url, asking: false, read: read), from: url)
+            } catch RomLibrary.ImportError.declined {
             } catch {
                 skipped.append(Skipped(url: url, reason: Self.reason(error)))
             }
+            reading = nil
         }
         for url in saves {
             if let why = attach(url) { skipped.append(Skipped(url: url, reason: why)) }

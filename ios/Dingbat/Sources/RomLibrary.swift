@@ -422,18 +422,24 @@ final class RomLibrary: ObservableObject {
     /// too); a different game under a name in use is numbered (`add`).
     /// `asking` false (one of several picked together): a file that would
     /// raise a question is left out instead (`.suspect`, `.nameTaken`).
+    /// `read`: the caller's own, which it may cancel (`.declined`); else
+    /// the read says what it is doing once it has taken a moment.
     @discardableResult
     @MainActor
-    func importRom(from source: URL, asking: Bool = true) async throws -> RomEntry {
-        let scoped = source.startAccessingSecurityScopedResource()
-        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+    func importRom(from source: URL, asking: Bool = true, read: PickedRead? = nil) async throws -> RomEntry {
         let ext = source.pathExtension.lowercased()
+        guard ext == "zip" || Self.romExtensions.contains(ext) else { throw ImportError.unsupported }
         let data: Data
-        do { data = try Data(contentsOf: source) } catch {
+        do {
+            if let read { data = try await read.data(source) }
+            else { data = try await AppModel.shared.readPicked(source, saying: asking ? "Opening" : "Adding") }
+        } catch {
+            if PickedRead.wasCancelled(error) { throw ImportError.declined }
             throw ImportError.unreadable("Couldn't read that file: \(error.localizedDescription)")
         }
         if ext == "zip" {
-            guard let z = ZipReader.extractRom(from: data) else { throw ImportError.noRomInZip }
+            let unzip = Task.detached(priority: .userInitiated) { ZipReader.extractRom(from: data) }
+            guard let z = await unzip.value else { throw ImportError.noRomInZip }
             let inner = (z.name as NSString).pathExtension.lowercased()
             try await checkRom(z.rom, name: z.name, ext: inner, asking: asking)
             let e = try await add(romData: z.rom, fileName: z.name, asking: asking)
@@ -444,7 +450,6 @@ final class RomLibrary: ObservableObject {
             }
             return e
         }
-        guard Self.romExtensions.contains(ext) else { throw ImportError.unsupported }
         try await checkRom(data, name: source.lastPathComponent, ext: ext, asking: asking)
         return try await add(romData: data, fileName: source.lastPathComponent, asking: asking)
     }

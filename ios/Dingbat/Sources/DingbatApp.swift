@@ -452,6 +452,7 @@ struct ToastStack: View {
             if !top { Spacer() }
             ForEach(model.toasts) { t in
                 HStack(spacing: 10) {
+                    if t.busy { ProgressView().controlSize(.small).tint(palette.textDim) }
                     Text(t.text)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(palette.text)
@@ -460,7 +461,8 @@ struct ToastStack: View {
                         Text(a.label)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(palette.accent)
-                        Button {
+                        // Work under way has one way out: its action.
+                        if !t.busy { Button {
                             model.dismissToast(t.id)
                         } label: {
                             Image(systemName: "xmark")
@@ -469,7 +471,7 @@ struct ToastStack: View {
                                 .frame(width: 22, height: 22)
                                 .touchTarget(width: 22, height: 22)
                         }
-                        .accessibilityLabel("Dismiss")
+                        .accessibilityLabel("Dismiss") }
                     }
                 }
                 .padding(.horizontal, 16)

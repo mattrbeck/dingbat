@@ -54,6 +54,8 @@ final class AppModel: ObservableObject {
         var game: Bool
         /// Bumped when a repeat extends it, so an older timer lets it be.
         var gen = 0
+        /// Work under way: a spinner, and it stays until dismissed.
+        var busy = false
     }
 
     @Published var screen: Screen = .home
@@ -152,6 +154,47 @@ final class AppModel: ObservableObject {
         toasts.insert(t, at: 0)
         if toasts.count > 3 { toasts.removeLast(toasts.count - 3) }
         armToast(t, ms)
+    }
+
+    /// A toast for work under way (web's "Adding games" one): it stays, its
+    /// text follows the work (setToast), and its action calls the work off.
+    func busyToast(_ text: String, action: (String, () -> Void)) -> UUID {
+        #if DEBUG
+        NSLog("toast: %@", text)
+        #endif
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: "\(text). \(action.0)")
+        }
+        let t = Toast(text: text, action: (label: action.0, run: action.1), duration: .infinity, game: false, busy: true)
+        toasts.insert(t, at: 0)
+        if toasts.count > 3 { toasts.removeLast(toasts.count - 3) }
+        return t.id
+    }
+
+    /// False once the toast is gone.
+    @discardableResult
+    func setToast(_ id: UUID, text: String) -> Bool {
+        guard let i = toasts.firstIndex(where: { $0.id == id }) else { return false }
+        toasts[i].text = text
+        return true
+    }
+
+    /// A picked file's bytes (PickedRead). Once the read has taken a moment
+    /// it says so, with a Cancel: the file is on its way down from iCloud.
+    @MainActor
+    func readPicked(_ url: URL, saying verb: String = "Opening") async throws -> Data {
+        final class Shown { var id: UUID? }
+        let read = PickedRead(), shown = Shown()
+        let late = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            shown.id = busyToast("\(verb) \(url.lastPathComponent)", action: ("Cancel", { read.cancel() }))
+        }
+        defer {
+            late.cancel()
+            if let id = shown.id { dismissToast(id) }
+        }
+        return try await read.data(url)
     }
 
     private func armToast(_ t: Toast, _ seconds: Double) {
@@ -554,22 +597,25 @@ final class AppModel: ObservableObject {
     /// Find the File: the picked bytes go under the game's own name, so its
     /// save pairs with it again (web relinkGameAction).
     func relink(_ e: RomEntry, to url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard url.pathExtension.lowercased() == e.ext else {
             toast("“\(e.name)” needs a .\(e.ext) file", duration: 4)
             return
         }
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
-            toast("Couldn't read that file", duration: 4)
-            return
-        }
-        let noted = library.romSize(e.fileName)
-        if noted > 0 && noted != data.count {
-            relinkConfirm = (e, data)
-            return
-        }
         Task { @MainActor in
+            let data: Data
+            do { data = try await readPicked(url, saying: "Getting") } catch {
+                if !PickedRead.wasCancelled(error) { toast("Couldn't read that file", duration: 4) }
+                return
+            }
+            guard !data.isEmpty else {
+                toast("Couldn't read that file", duration: 4)
+                return
+            }
+            let noted = library.romSize(e.fileName)
+            if noted > 0 && noted != data.count {
+                relinkConfirm = (e, data)
+                return
+            }
             guard await RomLibrary.confirmSuspect(data, name: url.lastPathComponent, ext: e.ext) else { return }
             finishRelink(e, data)
         }

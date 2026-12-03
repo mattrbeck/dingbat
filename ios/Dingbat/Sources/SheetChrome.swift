@@ -754,10 +754,53 @@ enum SheetFiles {
     }
 
     /// Read a picked file (security-scoped URL from fileImporter).
-    static func read(_ url: URL) -> Data? {
+    static func read(_ url: URL) -> Data? { try? coordinated(url) }
+
+    /// The read goes through a file coordinator: a file that is only in
+    /// iCloud, or with another provider, is brought down first.
+    static func coordinated(_ url: URL, _ coordinator: NSFileCoordinator = NSFileCoordinator()) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        return try? Data(contentsOf: url)
+        var failed: NSError?
+        var got: Result<Data, Error>?
+        coordinator.coordinate(readingItemAt: url, options: [], error: &failed) { at in
+            got = Result { try Data(contentsOf: at) }
+        }
+        return try (got ?? .failure(failed ?? CocoaError(.userCancelled))).get()
+    }
+}
+
+/// One picked file's bytes, read off the main thread (SheetFiles
+/// .coordinated): a game still in iCloud takes as long as the network does,
+/// and the app stays live, and can call it off, meanwhile.
+final class PickedRead: @unchecked Sendable {
+    private let coordinator = NSFileCoordinator()
+    private let lock = NSLock()
+    private var called = false
+
+    var cancelled: Bool { lock.withLock { called } }
+
+    func cancel() {
+        lock.withLock { called = true }
+        coordinator.cancel()
+    }
+
+    static func wasCancelled(_ error: Error) -> Bool { (error as? CocoaError)?.code == .userCancelled }
+
+    func data(_ url: URL) async throws -> Data {
+        try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                #if DEBUG
+                // `-read-delay SECONDS`: a slow provider, for ios/e2e.
+                let until = Date().addingTimeInterval(UserDefaults.standard.double(forKey: "read-delay"))
+                while Date() < until && !cancelled { Thread.sleep(forTimeInterval: 0.05) }
+                #endif
+                cont.resume(with: Result {
+                    if cancelled { throw CocoaError(.userCancelled) }
+                    return try SheetFiles.coordinated(url, coordinator)
+                })
+            }
+        }
     }
 }
 
