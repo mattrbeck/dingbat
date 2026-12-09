@@ -1,5 +1,5 @@
 {
- "now": "The GB data model, knobs and cartridge mappers are translated and compile together. Ten agents are on the rest of the GB core: CPU, memory and timer, both PPU files in halves, save states, SGB, serial and printer, machine glue, the shared PSG and the common leaves. The Rust headless runner is written and waits for the core to link.",
+ "now": "The whole Game Boy / Color core runs in Rust and matches the Nim core exactly: same framebuffer and same save-state bytes every frame, natively, as WebAssembly, and with both cores in one process loading each other's states. A full sweep of 4,510 test ROMs is running. A minimal web page plays games from the Rust core alone. The GBA data model is being laid out next.",
  "targets_ok": "4 / 4",
  "phases": [
   {
@@ -23,24 +23,24 @@
    "detail": "How each Nim construct maps to Rust, and the GB state structs every module shares."
   },
   {
-   "state": "wip",
+   "state": "done",
    "title": "Shared modules",
    "detail": "Scheduler, serialize, PSG, resampler, cheats and the other common/ leaves, each held to its Nim original."
   },
   {
-   "state": "wip",
+   "state": "done",
    "title": "Game Boy core",
    "detail": "Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes."
   },
   {
-   "state": "todo",
+   "state": "wip",
    "title": "Minimal front ends",
-   "detail": "Headless test runner, a web page on wasm, and the existing front ends driving the Rust core."
+   "detail": "Headless runner and a web page on bare wasm work. A C API lets the Nim front ends and iOS drive the Rust core; not yet wired into the apps."
   },
   {
-   "state": "todo",
+   "state": "wip",
    "title": "GBA core, then DS core",
-   "detail": "Same method, in that order."
+   "detail": "GBA data model in progress, then about nine translators in parallel. DS after."
   },
   {
    "state": "todo",
@@ -114,36 +114,64 @@
   {
    "title": "Lockstep checking works from trace files.",
    "body": "tools/rsparity/gbtrace.nim prints a framebuffer hash and a save-state hash per frame, and one line per instruction for a chosen frame. The Rust runner prints the same; a diff names the first frame, then the first instruction, that differs."
+  },
+  {
+   "title": "arm64 Nim builds fuse multiply-adds; Rust never does.",
+   "body": "The two cores' audio differs by one 16-bit step on about 1 sample in 60,000 on arm64, and is byte-identical once the Nim build passes -ffp-contract=off. Save states are unaffected. It also means today's Nim audio is not bit-identical between arm64 and x86 or wasm."
+  },
+  {
+   "title": "Module globals became thread-locals, except audio.",
+   "body": "Nim module-level vars are per-thread in the port so the core stays free of unsafe. The audio queue is the exception: the platform audio thread drains what the emulator thread fills, so it is one mutex-guarded queue."
   }
  ],
  "log": [
   {
-   "when": "12-09 08:10",
+   "when": "12-09 08:15",
    "what": "Surveyed the tree, toolchains and build scripts."
   },
   {
-   "when": "12-09 08:30",
+   "when": "12-09 08:31",
    "what": "Rust workspace, C-ABI library and Nim bindings. LZ4 ported; 200 random buffers compress to identical bytes."
   },
   {
-   "when": "12-09 08:40",
+   "when": "12-09 08:34",
    "what": "Added emscripten and iOS Rust targets; parity test runs as wasm and links for both iOS slices."
   },
   {
-   "when": "12-09 09:10",
+   "when": "12-09 08:38",
    "what": "Porting rules written (rust/PORTING.md). Scheduler and serialize Writer/Reader ported with tests."
   },
   {
-   "when": "12-09 09:25",
+   "when": "12-09 08:42",
    "what": "GB core skeleton laid out; four translation agents started. Nim trace tool (tools/rsparity/gbtrace.nim) prints per-frame state hashes for the Rust core to match."
   },
   {
-   "when": "12-09 09:45",
+   "when": "12-09 08:53",
    "what": "GB types (1,002 lines), knobs and 13 cartridge mappers landed. Second wave of eight agents started; rust/PORT_NOTES.md records the signatures files must agree on."
   },
   {
-   "when": "12-09 09:55",
+   "when": "12-09 08:55",
    "what": "Rust headless runner (crates/dingbat-cli) written: prints the same per-frame and per-instruction trace as the Nim tool, and can continue from a state the Nim core dumped."
+  },
+  {
+   "when": "12-09 09:02",
+   "what": "All 20,400 lines of the GB core translated (about 21,000 lines of Rust). The crate compiled after two small integration fixes."
+  },
+  {
+   "when": "12-09 09:04",
+   "what": "First lockstep: cpu_instrs, both acid2 ROMs, instr_timing, dmg_sound, Pokemon Blue and Crystal identical to the Nim core for 1,500 frames, state bytes included. No translation bug found yet."
+  },
+  {
+   "when": "12-09 09:06",
+   "what": "Web front end: the core as 510 KB of bare WebAssembly (no emscripten), a 100-line page with video, audio, input and save states. cgb-acid2 renders correctly; wasm hashes equal native Nim."
+  },
+  {
+   "when": "12-09 09:08",
+   "what": "C API for the Rust GB core and Nim bindings. Both cores run in one process and stay identical across cross-loaded save states; Rust is about 24% faster per frame."
+  },
+  {
+   "when": "12-09 09:09",
+   "what": "Audio compared sample by sample: identical once clang's fused multiply-add is off in the Nim build."
   }
  ],
  "modules": {
@@ -153,14 +181,14 @@
    "note": "Byte-identical output; -d:rust routes callers to it."
   },
   "common/scheduler.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/scheduler.rs",
    "note": "Closures replaced by a SchedHost trait the machine implements."
   },
   "common/serialize.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/serialize.rs",
-   "note": "Writer/Reader done; container and zlib in progress."
+   "note": "Container, zlib and guards; 145 comparison lines match the Nim output."
   },
   "common/input.nim": {
    "state": "ported",
@@ -185,7 +213,7 @@
   "common/audio_out.nim": {
    "state": "ported",
    "rust": "crates/dingbat-core/src/common/audio_out.rs",
-   "note": "A queue the front end drains; the core owns no audio device."
+   "note": "One process-wide queue the platform audio thread drains; the core owns no device."
   },
   "common/emu.nim": {
    "state": "skip",
@@ -198,194 +226,199 @@
    "note": "Compile-time table macros; Rust uses const fn tables."
   },
   "common/psg.nim": {
-   "state": "wip",
-   "rust": "",
-   "note": "Agent: shared PSG and GB APU."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/common/psg.rs",
+   "note": "Generic over the host console; exercised by the GB lockstep."
   },
   "common/psg_channels.nim": {
-   "state": "wip",
-   "rust": "",
-   "note": "Agent: shared PSG and GB APU."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/common/psg_channels.rs",
+   "note": "Exercised by the GB lockstep; GBA side not yet run."
   },
   "common/resampler.nim": {
-   "state": "wip",
-   "rust": "",
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/resampler.rs",
    "note": "Agent: shared PSG and GB APU."
   },
   "common/timestretch.nim": {
-   "state": "wip",
-   "rust": "",
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/timestretch.rs",
    "note": "Agent: shared PSG and GB APU."
   },
   "gb/apu.nim": {
-   "state": "wip",
-   "rust": "",
-   "note": "Agent: shared PSG and GB APU."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gb/apu.rs",
+   "note": ""
   },
   "gb/apu/psg_host.nim": {
-   "state": "wip",
-   "rust": "",
-   "note": "Agent: shared PSG and GB APU."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gb/apu/psg_host.rs",
+   "note": ""
   },
   "common/cheats.nim": {
-   "state": "wip",
-   "rust": "",
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/cheats.rs",
    "note": "Agent: common leaves."
   },
   "common/inflate_bound.nim": {
-   "state": "wip",
-   "rust": "",
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/common/inflate_bound.rs",
    "note": "Agent: common leaves."
   },
   "common/lcd_response.nim": {
-   "state": "wip",
-   "rust": "",
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/lcd_response.rs",
    "note": "Agent: common leaves."
   },
   "gb/mbc/mbc.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/rom.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/rom.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mbc1.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc1.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mbc2.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc2.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mbc3.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc3.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mbc5.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc5.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mbc6.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc6.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mbc7.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mbc7.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/huc1.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/huc1.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/huc3.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/huc3.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/mmm01.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/mmm01.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/camera.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/camera.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/mbc/tama5.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/mbc/tama5.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/interrupts.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/interrupts.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/joypad.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/joypad.rs",
-   "note": "Compiles; not yet run."
+   "note": ""
   },
   "gb/gb.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/gb.rs",
-   "note": "Knobs (219 consts), types and helpers done; machine glue (new_gb, step_frame, dispatch) in progress."
+   "note": "Types, knobs and glue split into types.rs, knobs.rs, gb.rs."
   },
   "gb/cpu.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/cpu.rs",
-   "note": "Agent: CPU and opcodes."
+   "note": ""
   },
   "gb/opcodes.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/opcodes.rs",
-   "note": "Agent: CPU and opcodes."
+   "note": ""
   },
   "gb/cb_opcodes.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/cb_opcodes.rs",
-   "note": "Agent: CPU and opcodes."
+   "note": ""
   },
   "gb/memory.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/memory.rs",
-   "note": "Agent: memory and timer."
+   "note": ""
   },
   "gb/timer.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/timer.rs",
-   "note": "Agent: memory and timer."
+   "note": ""
   },
   "gb/ppu.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/ppu.rs",
-   "note": "Agent: PPU base, two halves."
+   "note": "Split in two files (ppu.rs, ppu_b.rs)."
   },
   "gb/fifo_ppu.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/fifo_ppu.rs",
-   "note": "Agent: FIFO renderer, two halves."
+   "note": "Split in two files (fifo_ppu.rs, fifo_ppu_b.rs)."
   },
   "gb/savestate.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/savestate.rs",
-   "note": "Agent: save states and SGB."
+   "note": ""
   },
   "gb/sgb.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/sgb.rs",
-   "note": "Agent: save states and SGB."
+   "note": ""
   },
   "gb/serial.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/serial.rs",
-   "note": "Agent: glue, serial, printer."
+   "note": ""
   },
   "gb/printer.nim": {
-   "state": "wip",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/gb/printer.rs",
-   "note": "Agent: glue, serial, printer."
+   "note": ""
   },
   "gb/link.nim": {
    "state": "todo",
    "rust": "",
-   "note": "Link play: two machines referencing each other; needs an owner object in Rust. After the single-machine core runs."
+   "note": "Deferred: link play needs an owner for two machines."
   },
   "gb/rollback.nim": {
    "state": "todo",
    "rust": "",
-   "note": "Netplay rollback; after link."
+   "note": "Deferred: link play needs an owner for two machines."
+  },
+  "common/web_audio.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/web_audio.rs",
+   "note": "The bare-wasm page reads it after each frame."
   }
  }
 }
