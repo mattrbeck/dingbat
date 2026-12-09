@@ -49,3 +49,36 @@ proc rsLz4Decompress*(src: string; hint = 0): string =
                   "lz4: match offset outside output"]
     raise newException(ValueError, msgs[err - 1])
   take(b)
+
+# ---- GB core: the whole-core seam ----
+
+type RsGb* = distinct pointer
+
+proc dbr_gb_new(rom: ptr byte; len: csize_t; model: uint32): RsGb {.importc, cdecl.}
+proc dbr_gb_free(h: RsGb) {.importc, cdecl.}
+proc dbr_gb_step_frame(h: RsGb) {.importc, cdecl.}
+proc dbr_gb_input(h: RsGb; input, pressed: uint32) {.importc, cdecl.}
+proc dbr_gb_fb(h: RsGb): ptr UncheckedArray[uint16] {.importc, cdecl.}
+proc dbr_gb_state_payload(h: RsGb): DbrBuf {.importc, cdecl.}
+proc dbr_gb_apply_state_payload(h: RsGb; data: ptr byte; len: csize_t): uint32 {.importc, cdecl.}
+proc dbr_gb_freeze_rtc(unix_secs: int64) {.importc, cdecl.}
+proc dbr_audio_take_f32(): DbrBuf {.importc, cdecl.}
+
+proc rsGbFreezeRtc*(unix_secs: int64) = dbr_gb_freeze_rtc(unix_secs)
+
+proc rsNewGb*(rom: string; force_dmg = false; force_cgb = false): RsGb =
+  ## nil if the image is too short to be a ROM.
+  dbr_gb_new(bytes(rom), csize_t(rom.len), (if force_cgb: 2'u32 elif force_dmg: 1'u32 else: 0'u32))
+
+proc isNil*(h: RsGb): bool {.borrow.}
+proc free*(h: RsGb) = dbr_gb_free(h)
+proc step_frame*(h: RsGb) = dbr_gb_step_frame(h)
+proc handle_input*(h: RsGb; input: int; pressed: bool) = dbr_gb_input(h, uint32(input), uint32(pressed))
+proc framebuffer*(h: RsGb): ptr UncheckedArray[uint16] = dbr_gb_fb(h)
+proc state_payload*(h: RsGb): string = take(dbr_gb_state_payload(h))
+proc apply_state_payload*(h: RsGb; payload: string): bool =
+  dbr_gb_apply_state_payload(h, bytes(payload), csize_t(payload.len)) != 0
+
+proc rsAudioTake*(): string =
+  ## Interleaved stereo float32 samples queued since the last call.
+  take(dbr_audio_take_f32())

@@ -104,3 +104,12 @@ joypad.rs): `gb_harness_input`, `gb_harness_ops`, `gb_harness_op`.
 - `M2_144_EARLY_DOT` (a parameterless Nim template reading the caller's `gb`) is `M2_144_EARLY_DOT(gb) -> i32`.
 - `fifo_sync` (the template in gb.nim between the includes, ~line 3400) is defined in gb.rs by the glue owner as `#[inline(always)] pub fn fifo_sync(gb: &mut Gb)`.
 - ppu.rs (lines 1..1520 of ppu.nim) is finished: grep it for signatures. Component-only readers take `&GbPpu` (`lcd_enabled(&gb.ppu)`, `mode_flag(&gb.ppu)`, `sprite_height(&gb.ppu) -> isize`, ...); `cpu_vram_open(&gb.ppu, is_write, cgb, ds)`, `cpu_oam_open(&gb.ppu, is_write, mcycle_dots: i32, open_late, ds, cgb)`; `set_coincidence_flag(&mut gb.ppu, on)`; `oam_bug_access(gb, kind, address, val)`; `mixer_write_repaint(gb, back, latency, skip)`; `new_ppu_base(cgb) -> GbPpu`. `DOTS_PER_FRAME` is `isize`.
+
+## Floats
+
+- Measured 2026-12-09: the GB audio output of the two cores differs by one
+  16-bit step on about 1 sample in 60,000 on arm64, and is byte-identical when
+  the Nim build passes `--passC:-ffp-contract=off`. clang fuses `a*b+c` into
+  one FMA on arm64 by default; Rust never does. Nothing in the save state is
+  affected (state hashes match either way). Compare audio against a Nim build
+  with contraction off.

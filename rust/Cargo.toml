@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dingbat-core", "crates/dingbat-ffi", "crates/dingbat-cli"]
+members = ["crates/dingbat-core", "crates/dingbat-ffi", "crates/dingbat-cli", "crates/dingbat-web"]
 
 [workspace.package]
 edition = "2024"

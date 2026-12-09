@@ -1,0 +1,11 @@
+[package]
+name = "dingbat-web"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dingbat-core = { path = "../dingbat-core" }

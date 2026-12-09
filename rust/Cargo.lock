@@ -30,6 +30,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dingbat-web"
+version = "0.1.0"
+dependencies = [
+ "dingbat-core",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

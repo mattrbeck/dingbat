@@ -398,9 +398,9 @@ pub fn queue_frame(apu: &mut GbApu, sample_left: f32, sample_right: f32) {
     }
 }
 
-// PORT: stands in for web_audio's appendAudioSample (emscripten only), which
-// has no Rust module yet. Does nothing.
-pub fn audio_out_push(gb: &mut Gb, left: f32, right: f32) {}
+pub fn audio_out_push(_gb: &mut Gb, left: f32, right: f32) {
+    crate::common::web_audio::append_audio_sample(left, right);
+}
 
 pub fn get_sample(gb: &mut Gb) {
     apu_env_late_due(gb);

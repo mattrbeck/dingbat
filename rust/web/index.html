@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dingbat (Rust core)</title>
+<style>
+  html { color-scheme: dark; background: #14121a; color: #e8e4f0; font: 15px/1.4 system-ui, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 12px; justify-items: center; }
+  canvas { width: min(96vw, 640px); aspect-ratio: 160 / 144; image-rendering: pixelated; background: #000; border-radius: 6px; }
+  #bar { display: flex; gap: 12px; align-items: center; }
+  #note { opacity: .7; font-size: 13px; min-height: 1.4em; }
+  button, label.btn { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #4a4458; background: #241f30; color: inherit; cursor: pointer; }
+  input[type=file] { display: none; }
+</style>
+<canvas id="screen" width="160" height="144"></canvas>
+<div id="bar">
+  <label class="btn">Open ROM<input id="file" type="file" accept=".gb,.gbc"></label>
+  <button id="save">Save state</button>
+  <button id="load">Load state</button>
+</div>
+<div id="note">Arrows, Z = A, X = B, Enter = Start, Shift = Select</div>
+<script type="module">
+const FPS = 4194304 / 70224, RATE = 32768;
+const KEYS = { ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, z: 4, x: 5, Shift: 6, Enter: 7 };
+const note = document.getElementById("note");
+const g = document.getElementById("screen").getContext("2d");
+const image = g.createImageData(160, 144);
+const { instance } = await WebAssembly.instantiateStreaming(fetch("dingbat_web.wasm"), {});
+const x = instance.exports;
+const now = () => Date.now() / 1000;
+let running = false, last = 0, owed = 0, frames = 0, state = null, audio = null, audioAt = 0;
+
+function boot(bytes) {
+  const at = x.dbw_io(bytes.length);
+  new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+  running = x.dbw_load_gb(0, now()) === 1;
+  note.textContent = running ? "" : "Not a Game Boy ROM";
+  last = performance.now(); owed = 0; frames = 0;
+}
+
+function play() {
+  const n = x.dbw_audio_len() / 2;
+  if (!audio || audio.state !== "running" || n === 0) return;
+  const pcm = new Float32Array(x.memory.buffer, x.dbw_audio(), n * 2);
+  const buf = audio.createBuffer(2, n, RATE);
+  const l = buf.getChannelData(0), r = buf.getChannelData(1);
+  for (let i = 0; i < n; i++) { l[i] = pcm[2 * i]; r[i] = pcm[2 * i + 1]; }
+  const src = audio.createBufferSource();
+  src.buffer = buf; src.connect(audio.destination);
+  if (audioAt < audio.currentTime + 0.02 || audioAt > audio.currentTime + 0.25) audioAt = audio.currentTime + 0.06;
+  src.start(audioAt); audioAt += n / RATE;
+}
+
+function tick(t) {
+  requestAnimationFrame(tick);
+  if (!running) return;
+  owed = Math.min(owed + (t - last) * FPS / 1000, 3); last = t;
+  let ran = false;
+  while (owed >= 1) { owed -= 1; x.dbw_frame(now()); play(); frames++; ran = true; }
+  if (ran) {
+    image.data.set(new Uint8Array(x.memory.buffer, x.dbw_rgba(), 160 * 144 * 4));
+    g.putImageData(image, 0, 0);
+  }
+}
+requestAnimationFrame(tick);
+
+addEventListener("keydown", (e) => key(e, 1));
+addEventListener("keyup", (e) => key(e, 0));
+function key(e, down) {
+  const k = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (k === undefined) return;
+  e.preventDefault();
+  if (!audio) audio = new AudioContext({ sampleRate: RATE }); else if (audio.state === "suspended") audio.resume();
+  x.dbw_key(k, down);
+}
+document.getElementById("file").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (f) boot(new Uint8Array(await f.arrayBuffer()));
+};
+document.getElementById("save").onclick = () => {
+  const n = x.dbw_state_save();
+  if (n) { state = new Uint8Array(x.memory.buffer, x.dbw_io_ptr(), n).slice(); note.textContent = `State saved (${n} bytes)`; }
+};
+document.getElementById("load").onclick = () => {
+  if (!state) return;
+  const at = x.dbw_io(state.length);
+  new Uint8Array(x.memory.buffer, at, state.length).set(state);
+  note.textContent = x.dbw_state_load() ? "State loaded" : "State refused";
+};
+const rom = new URLSearchParams(location.search).get("rom");
+if (rom) boot(new Uint8Array(await (await fetch(rom)).arrayBuffer()));
+window.dingbat = { x, frames: () => frames };
+</script>
+</html>

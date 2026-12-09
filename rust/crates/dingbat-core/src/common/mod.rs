@@ -14,3 +14,4 @@ pub mod psg;
 pub mod psg_channels;
 pub mod resampler;
 pub mod timestretch;
+pub mod web_audio;
