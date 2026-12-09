@@ -42,6 +42,9 @@ pub struct RollbackSession {
     pub sync_every: isize,       // fingerprint every this many frames (0 = never)
     pub sync_next: isize,        // the next frame whose state-before is fingerprinted
     pub sync_out: Vec<(isize, u64)>, // final fingerprints, oldest first (the transport ships them)
+    // PORT: the front end's ReplayMute cursor (online_link.nim): while set,
+    // the local core's replays go unheard (its `replay_mute`). Default off.
+    pub mute_replays: bool,
 }
 
 #[inline]
@@ -75,6 +78,7 @@ pub fn new_rollback_session(link: Link, local: isize, max_ahead: isize, sync_eve
         sync_every,
         sync_next: sync_every,
         sync_out: Vec::new(),
+        mute_replays: false,
     };
     for i in 0..cap as usize {
         result.ring_frame[i] = -1;
@@ -206,10 +210,17 @@ fn reconcile(sess: &mut RollbackSession) -> Result<(), StateError> {
         sess.rollbacks += 1;
         load_ckpt(sess, base + 1)?;
         sess.replaying = true;
+        // PORT: online_link.nim's dispatch wrapper reads `replaying`.
+        if sess.mute_replays {
+            sess.link.cores[sess.local as usize].replay_mute = true;
+        }
         for k in base + 1..sess.head {
             sim(sess, k);
         }
         sess.replaying = false;
+        if sess.mute_replays {
+            sess.link.cores[sess.local as usize].replay_mute = false;
+        }
     }
     Ok(())
 }

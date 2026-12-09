@@ -6,9 +6,15 @@ version.workspace = true
 
 # web/signaling/server.nim: the online link's signaling server (a protocol
 # twin of server.js). Its dependencies are chosen in rust/DESKTOP_SPLIT.md
-# (bucket D5) and added by that bucket.
+# ("Signaling server"): tokio for asyncdispatch's single-threaded event loop,
+# sha1_smol for the WebSocket accept key, serde_json for std/json, socket2
+# for the listener's options and for closing a socket another task reads.
 [[bin]]
 name = "dingbat-signaling"
 path = "src/main.rs"
 
 [dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time"] }
+sha1_smol = "1"
+serde_json = "1"
+socket2 = { version = "0.6", features = ["all"] }

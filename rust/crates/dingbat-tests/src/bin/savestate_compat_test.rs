@@ -996,11 +996,6 @@ fn storage_shape(emu: &Gba) -> &'static str {
     }
 }
 
-/// Nim's `$` of a StorageType.
-fn storage_type_str(t: gba::StorageType) -> String {
-    format!("{:?}", t)
-}
-
 /// Every corpus state comes from a cart with no backup chip and, on the GB
 /// side, a plain 32 KB ROM with no mapper, so the Flash/EEPROM and mapper
 /// save/load branches would otherwise never run in CI: synthesise each
@@ -1056,7 +1051,7 @@ fn run_cart_shapes() {
         let img = gba::state_bytes(&mut emu, false);
         check(
             gba::load_state_bytes(&mut emu, &img),
-            &format!("GBA {} state round-trips", storage_type_str(want)),
+            &format!("GBA {} state round-trips", gba::storage_type_str(want)),
             "",
         );
     }

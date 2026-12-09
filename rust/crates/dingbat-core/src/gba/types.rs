@@ -1970,6 +1970,11 @@ pub struct Gba {
     // PORT: `cheat_hooks: MemHooks` omitted: its closures capture the machine.
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
+    // PORT: the front ends' ReplayMute (online_link.nim mute_replays wraps
+    // scheduler.dispatch, which holds no closure here): while set, an APU
+    // sample leaves the audio queue alone. Set only by a rollback session
+    // with `mute_replays` (gba/rollback.rs), for its replays. Not saved.
+    pub replay_mute: bool,
 }
 
 impl Gba {
@@ -2001,7 +2006,15 @@ impl SchedHost for Gba {
     }
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
-        gba_dispatch(self, kind)
+        // PORT: online_link.nim mute_replays' dispatch wrapper.
+        if kind == etAPUSample && self.replay_mute {
+            let owned = self.apu.owns_audio;
+            self.apu.owns_audio = false;
+            gba_dispatch(self, kind);
+            self.apu.owns_audio = owned;
+        } else {
+            gba_dispatch(self, kind)
+        }
     }
     #[inline]
     fn sched_pump(&mut self) {

@@ -65,7 +65,10 @@ pub use dingbat_desktop::gui_driver::*;
 // `from dingbat/frontend/presenter as pr import nil`
 pub use dingbat_desktop::presenter as pr;
 pub use dingbat_desktop::png;
-pub use dingbat_desktop::{game_load, game_lock, nds_game, online_link, persist};
+pub use dingbat_desktop::{game_load, game_lock, held_input, nds_game, online_link, persist};
+pub use dingbat_desktop::rtc::net_init;
+#[cfg(feature = "gui_driver")]
+pub use dingbat_desktop::gui_driver;
 
 /// The app's GBA core (rust/DESKTOP_SPLIT.md rule 3): `app.gba_emu`, else
 /// the one a pending handshake, the network link or the online session
@@ -182,17 +185,8 @@ pub use app_ui::*;
 // shadows the module's glob import above).
 mod stand_ins {
     use super::*;
-    #[derive(Default)] pub struct Look;
-    #[derive(Default)] pub struct FileExplorer;
     #[derive(Default)] pub struct ConfigEditor;
     #[derive(Default)] pub struct GbaDebug;
-    #[derive(Default)] pub struct GbDebug;
-    #[derive(Default)] pub struct CheatsWidget;
-    #[derive(Default)] pub struct SaveStatesWidget;
-    pub const NUM_SLOTS: isize = 9;
-    #[derive(Default)] pub struct GameLock;
-    #[derive(Default)] pub struct BatteryNotice;
-    #[derive(Default)] pub struct LinkCable { pub pending: Option<NetLink> }
     #[derive(Default)] pub struct OnlineLink {
         pub rb_gba: Option<RollbackSession>,
         pub rb_gb: Option<GbRollbackSession>,
@@ -204,14 +198,9 @@ mod stand_ins {
     pub fn reconnecting(ol: &OnlineLink) -> bool { false }
     pub const SIGNAL_URL: &str = "wss://signal.dingbat.gg/signal";
     pub const CODE_MAX: isize = 12;
-    #[derive(Default)] pub struct FullscreenTrack;
-    #[derive(Default)] pub struct HeldInput;
-    #[derive(Default)] pub struct NdsGame;
 }
 pub use stand_ins::{
-    BatteryNotice, CODE_MAX, CheatsWidget, ConfigEditor, FileExplorer, FullscreenTrack, GameLock,
-    GbDebug, GbaDebug, HeldInput, LinkCable, Look, NUM_SLOTS, NdsGame, OnlineLink, SaveStatesWidget,
-    SIGNAL_URL, reconnecting, started,
+    CODE_MAX, ConfigEditor, GbaDebug, OnlineLink, SIGNAL_URL, reconnecting, started,
 };
 
 pub const VERSION: &str = "0.1.0";
@@ -455,8 +444,8 @@ impl App {
             ce: ConfigEditor::default(),
             dbg: None,
             gb_dbg: None,
-            cheats: CheatsWidget::default(),
-            save_states: SaveStatesWidget::default(),
+            cheats: new_cheats_widget(),
+            save_states: new_save_states_widget(),
             state_slot_texs: [0; NUM_SLOTS as usize],
             scale: 0,
             running: false,
@@ -480,7 +469,7 @@ impl App {
             link_tab: ltOnline,
             link_tab_shown: ltOnline,
             link_tab_pick: false,
-            link: LinkCable::default(),
+            link: init_link_cable(),
             online: None,
             online_code: [0; CODE_MAX as usize + 1],
             online_paused: false,
@@ -621,4 +610,1036 @@ pub fn file_exists(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
 
-fn main() {}
+pub fn load_logo_texture() -> f32 {
+    // The logo's height over its width.
+    let buf: Vec<u8> = LOGO_PNG_DATA.to_vec();
+    let (mut w, mut h, mut comp) = (0isize, 0isize, 0isize);
+    // PORT: stbi's failure raised; a bad embedded logo ends the program the same way.
+    let pixels = png::load_from_memory(&buf, &mut w, &mut h, &mut comp, png::RGBA).expect("logo PNG");
+    pr::logo_upload(&pixels, w, h);
+    h as f32 / w as f32
+}
+
+// ---- std/parseopt, as main reads the command line ----
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CmdLineKind {
+    cmdEnd,
+    cmdShortOption,
+    cmdLongOption,
+    cmdArgument,
+}
+pub use CmdLineKind::*;
+
+/// Nim's `OptParser` with no `shortNoVal`/`longNoVal`: `--key:val`,
+/// `--key=val`, `-abc` (three short options), `-k:val`; any other word is
+/// an argument.
+pub struct OptParser {
+    pub args: Vec<String>,
+    pub idx: usize,
+    pub pos: usize, // within a short-option word, past the '-'
+    pub kind: CmdLineKind,
+    pub key: String,
+    pub val: String,
+}
+
+pub fn init_opt_parser(args: Vec<String>) -> OptParser {
+    OptParser { args, idx: 0, pos: 0, kind: cmdEnd, key: String::new(), val: String::new() }
+}
+
+fn split_key_val(s: &str) -> (String, String) {
+    match s.find(|c| c == ':' || c == '=') {
+        Some(i) => (s[..i].to_string(), s[i + 1..].to_string()),
+        None => (s.to_string(), String::new()),
+    }
+}
+
+impl OptParser {
+    pub fn next(&mut self) {
+        self.val.clear();
+        if self.pos > 0 {
+            // more short options in the same word
+            let w: Vec<char> = self.args[self.idx].chars().collect();
+            if self.pos < w.len() {
+                self.kind = cmdShortOption;
+                self.key = w[self.pos].to_string();
+                self.pos += 1;
+                if self.pos < w.len() && (w[self.pos] == ':' || w[self.pos] == '=') {
+                    self.val = w[self.pos + 1..].iter().collect();
+                    self.pos = 0;
+                    self.idx += 1;
+                } else if self.pos >= w.len() {
+                    self.pos = 0;
+                    self.idx += 1;
+                }
+                return;
+            }
+            self.pos = 0;
+            self.idx += 1;
+        }
+        if self.idx >= self.args.len() {
+            self.kind = cmdEnd;
+            self.key.clear();
+            return;
+        }
+        let a = self.args[self.idx].clone();
+        if a.starts_with("--") {
+            self.kind = cmdLongOption;
+            let (k, v) = split_key_val(&a[2..]);
+            self.key = k;
+            self.val = v;
+            self.idx += 1;
+        } else if a.starts_with('-') && a.len() > 1 {
+            self.pos = 1;
+            self.next();
+        } else {
+            self.kind = cmdArgument;
+            self.key = a;
+            self.idx += 1;
+        }
+    }
+}
+
+/// Nim's `parseInt` on a command-line value: a bad number ends the program,
+/// as the Nim's uncaught ValueError does.
+fn parse_int_or_die(v: &str) -> isize {
+    match parse_int_str(v) {
+        Ok(n) => n,
+        Err(()) => {
+            eprintln!("Error: unhandled exception: invalid integer: {} [ValueError]", v);
+            std::process::exit(1);
+        }
+    }
+}
+
+// ---- the widgets' hooks (rust/DESKTOP_SPLIT.md rule 5) ----
+
+impl SaveStatesHost for App {
+    fn w(&mut self) -> &mut SaveStatesWidget {
+        &mut self.save_states
+    }
+    // Save/Load run synchronously: render_imgui is always at a frame boundary
+    // (after process_pending_state).
+    fn has_on_open(&self) -> bool {
+        true
+    }
+    fn on_open(&mut self) {
+        refresh_state_slots(self);
+    }
+    fn has_on_save(&self) -> bool {
+        true
+    }
+    fn on_save(&mut self, slot: isize) {
+        if !save_state_slot(self, slot) {
+            self.save_states.notice = SLOT_SAVE_FAILED.to_string();
+        }
+    }
+    fn has_on_load(&self) -> bool {
+        true
+    }
+    fn on_load(&mut self, slot: isize) {
+        if !load_state_slot(self, slot) {
+            // Raw wording goes to the log only.
+            self.save_states.notice = state_reject_sentence(self);
+            if last_state_error().len() > 0 {
+                println!("Slot load refused: {}", last_state_error());
+            }
+        }
+    }
+    fn has_on_delete(&self) -> bool {
+        true
+    }
+    fn on_delete(&mut self, slot: isize) {
+        delete_state_slot(self, slot);
+    }
+}
+
+impl CheatsHost for App {
+    fn parts(&mut self) -> (&mut CheatsWidget, Option<&mut CheatEngine>) {
+        (&mut self.cheats, cheat_engine!(self))
+    }
+    fn has_on_change(&self) -> bool {
+        true
+    }
+    fn on_change(&mut self) {
+        on_cheats_changed(self);
+    }
+}
+
+impl ConfigEditorHost for App {
+    fn parts(&mut self) -> (&mut ConfigEditor, &mut Config, &mut FileExplorer) {
+        (&mut self.ce, &mut self.cfg, &mut self.fe)
+    }
+    // "Reset to Defaults" changes settings no widget owns: push them live.
+    fn live_sync(&mut self) {
+        let app = self;
+        apply_color_correction(app);
+        apply_master_volume(app);
+        apply_mp2k_hle(app);
+        apply_fifo_interp(app);
+        apply_pitch_correct_ff(app);
+        apply_audio_lowpass(app);
+        if app.scale != app.cfg.frame_size {
+            app.scale = app.cfg.frame_size;
+            if app.emu_kind != ekNone {
+                resize_to_output(app);
+            }
+        }
+    }
+}
+
+// ──────────────────────────── Main ────────────────────────────
+
+fn main() {
+    // PORT: Nim's module-level `app` and globals, here from the start.
+    let mut app_owned = App::new();
+    let app = &mut app_owned;
+
+    let mut rom_path = "".to_string();
+    let mut boot_ov = BootOverrides::default();
+    let mut listen_port: isize = 0;
+    let mut connect_to = "".to_string();
+    let mut netlink_delay: isize = 0;
+    let mut link_auto = false;
+    let mut signal_url = SIGNAL_URL.to_string();
+    let mut online_code = "".to_string();
+    let mut pos_args: Vec<String> = Vec::new();
+
+    let mut p = init_opt_parser(std::env::args().skip(1).collect());
+    loop {
+        p.next();
+        match p.kind {
+            cmdEnd => break,
+            cmdShortOption | cmdLongOption => match p.key.as_str() {
+                "h" | "help" => {
+                    print_help();
+                    std::process::exit(0);
+                }
+                "version" => {
+                    println!("{}", VERSION);
+                    std::process::exit(0);
+                }
+                "hle" => boot_ov.use_hle = true,
+                "hle-after-bios" => boot_ov.hle_after_bios = true,
+                "run-bios" => boot_ov.run_bios = Some(true),
+                "skip-bios" => boot_ov.run_bios = Some(false),
+                "listen" => {
+                    // Accepts --listen:PORT or --listen PORT
+                    let mut v = p.val.clone();
+                    if v.len() == 0 {
+                        p.next();
+                        v = p.key.clone();
+                    }
+                    listen_port = parse_int_or_die(&v);
+                }
+                "connect" => {
+                    let mut v = p.val.clone();
+                    if v.len() == 0 {
+                        p.next();
+                        v = p.key.clone();
+                    }
+                    connect_to = v;
+                }
+                "netlink-delay-ms" => {
+                    let mut v = p.val.clone();
+                    if v.len() == 0 {
+                        p.next();
+                        v = p.key.clone();
+                    }
+                    netlink_delay = parse_int_or_die(&v);
+                }
+                "capture" => {
+                    let parts: Vec<&str> = p.val.splitn(2, ':').collect();
+                    app.capture_after = parse_int_or_die(parts[0]);
+                    app.capture_path = if parts.len() > 1 { parts[1].to_string() } else { "capture.png".to_string() };
+                }
+                "link-auto" => {
+                    link_auto = true;
+                }
+                "signal" => {
+                    let mut v = p.val.clone();
+                    if v.len() == 0 {
+                        p.next();
+                        v = p.key.clone();
+                    }
+                    signal_url = v;
+                }
+                "online" => {
+                    let mut v = p.val.clone();
+                    if v.len() == 0 {
+                        p.next();
+                        v = p.key.clone();
+                    }
+                    online_code = v;
+                }
+                _ => {
+                    println!("{}", "Unknown option: --".to_string() + &p.key);
+                    std::process::exit(1);
+                }
+            },
+            cmdArgument => {
+                pos_args.push(p.key.clone());
+            }
+        }
+    }
+
+    match pos_args.len() {
+        0 => {}
+        1 => rom_path = pos_args[0].clone(),
+        2 => {
+            boot_ov.bios_path = pos_args[0].clone();
+            rom_path = pos_args[1].clone();
+        }
+        _ => {
+            println!("Too many arguments.");
+            std::process::exit(1);
+        }
+    }
+
+    // Command-line BIOS choices stay in app.boot_overrides, out of cfg, so
+    // save_config never makes them permanent.
+    let mut cfg = load_config();
+    // Start fullscreen only if the platform restores windows; otherwise clear
+    // the saved flag (as macOS discards window state at quit), so nothing stale
+    // comes back when the system setting is turned on later.
+    let start_fs = start_fullscreen(cfg.fullscreen, system_restores_windows());
+    if cfg.fullscreen != start_fs {
+        cfg.fullscreen = start_fs;
+        save_config(&mut cfg);
+    }
+
+    if !init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD) {
+        println!("SDL init failed: {}", get_error());
+        std::process::exit(1);
+    }
+    // PORT: `defer: sdl3.quit()` and the two defers below run at the end of main.
+
+    if !pr::choose_backend() {
+        println!("No Metal device: dingbat draws with Metal on macOS");
+        std::process::exit(1);
+    }
+
+    // Created hidden, then centred and shown: SDL_CreateWindow takes no position.
+    // HIGH_PIXEL_DENSITY: on Retina (and Wayland, density = desktop scale) the
+    // back buffer is device pixels, not 1x pixel-doubled by the compositor.
+    // Window sizes, positions and the mouse stay in points; drawing and captures
+    // use getWindowSizeInPixels. Windows and X11 windows are already in pixels (SDL 3
+    // is per-monitor DPI aware), so the flag does nothing there; the display
+    // scale becomes the UI scale (display_ui_scale), applied before showing.
+    let mut hidden = false;
+    #[cfg(feature = "gui_driver")]
+    {
+        driver_init();
+        hidden = driver_enabled();
+    }
+    let window = create_window(
+        "dingbat",
+        (GBA_W * cfg.frame_size) as i32,
+        (GBA_H * cfg.frame_size) as i32,
+        SDL_WindowFlags(
+            pr::window_flags().0
+                | SDL_WINDOW_RESIZABLE.0
+                | SDL_WINDOW_HIDDEN.0
+                | SDL_WINDOW_HIGH_PIXEL_DENSITY.0
+                | (if start_fs { SDL_WINDOW_FULLSCREEN.0 } else { 0u64 }),
+        ),
+    );
+    if window.is_none() {
+        println!("Failed to create window: {}", get_error());
+        std::process::exit(1);
+    }
+    let window = window.unwrap();
+    set_ui_scale(display_ui_scale(window));
+    if !start_fs {
+        let k = window_units(window, cfg.frame_size);
+        let _ = set_window_size(window, (GBA_W as f64 * k).round() as i32, (GBA_H as f64 * k).round() as i32);
+    }
+    let _ = set_window_position(window, WINDOW_CENTERED, WINDOW_CENTERED);
+    if !hidden {
+        let _ = show_window(window);
+    }
+
+    // Reading the back buffer is set up front (a Metal layer must allow it)
+    let mut readable = app.capture_after >= 0;
+    #[cfg(feature = "gui_driver")]
+    {
+        readable = true;
+    }
+    if !pr::init(window, readable) {
+        std::process::exit(1);
+    }
+    let canvas_aspect = load_logo_texture();
+
+    let _ = igCreateContext(None);
+    igStyleColorsDark(None);
+    app.ui_base_style = *igGetStyle();
+    apply_ui_scale(app, ui_scale());
+    let io_ptr = igGetIO_Nil();
+    // Retina needs nothing here: the SDL 3 backend sets
+    // io.DisplayFramebufferScale each frame and ImGui 1.92 rasterises the font
+    // at it. Windows/X11 scale goes through apply_ui_scale.
+    pr::imgui_init(window);
+
+    let fe = new_file_explorer(&mut cfg);
+    let ce = new_config_editor(&mut cfg, &fe);
+    // PORT: ce.live_sync is App's ConfigEditorHost::live_sync.
+
+    // app = AppState(...)
+    app.cfg = cfg;
+    app.gba_emu = None;
+    app.window = Some(window);
+    app.io = Some(io_ptr);
+    app.canvas_aspect = canvas_aspect;
+    app.fe = fe;
+    app.ce = ce;
+    app.cheats = new_cheats_widget();
+    app.save_states = new_save_states_widget();
+    app.dbg = None;
+    // PORT: dropped when defined(gputime) (DINGBAT_SCALE)
+    app.scale = app.cfg.frame_size;
+    app.running = true;
+    app.paused = false;
+    app.fullscreen = start_fs;
+    app.enable_overlay = false;
+    app.last_mouse_tick = get_ticks();
+    app.rewind = new_rewind(REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY);
+    app.link = init_link_cable();
+    app.boot_overrides = boot_ov;
+    app.ce.bios.overrides = describe(&app.boot_overrides);
+    // Started fullscreen, the window is at its 100% size: rescale on leaving.
+    if start_fs && ui_scale() != 1.0 {
+        app.fs_track.refit = true;
+    }
+    // PORT: the Save States window's on_open/on_save/on_load/on_delete are
+    // App's SaveStatesHost methods.
+
+    // The look starts all 0/false, so set the configured value now
+    // (tex_height too: 0 would make the scanline fract() darken everything)
+    apply_color_correction(app);
+    apply_panel_uniforms(app);
+
+    if listen_port > 0 && connect_to.len() > 0 {
+        println!("Use either --listen or --connect, not both.");
+        std::process::exit(1);
+    }
+
+    init_online(app, &signal_url);
+
+    if rom_path != "" {
+        if !file_exists(&rom_path) {
+            println!("ROM file not found: {}", rom_path);
+            std::process::exit(1);
+        }
+        load_rom(app, &rom_path, false);
+        if listen_port > 0 || connect_to.len() > 0 {
+            establish_netlink(app, listen_port, &connect_to, netlink_delay);
+        } else if link_auto {
+            // update_link_auto starts pairing while the tab shows.
+            if link_ready(app) {
+                app.link_window = true;
+                app.link_tab = ltLocal;
+                app.link_tab_pick = true;
+            } else {
+                println!("NETLINK: --link-auto needs a GBA ROM; ignoring");
+            }
+        }
+    } else if listen_port > 0 || connect_to.len() > 0 {
+        println!("NETLINK: --listen/--connect need a ROM path; ignoring");
+    } else if link_auto {
+        println!("NETLINK: --link-auto needs a ROM path; ignoring");
+    }
+    if online_code.len() > 0 {
+        if online_ready(app) {
+            app.link_window = true;
+            let oc = online_code.as_bytes();
+            for i in 0..usize::min(oc.len(), app.online_code.len() - 1) {
+                app.online_code[i] = oc[i];
+            }
+            online_link::connect(app, &online_code);
+        } else {
+            println!("netlink: --online needs a Game Boy or GBA ROM; ignoring");
+        }
+    }
+
+    // The UI runs at the display's refresh rate, decoupled from emulation:
+    //  - Emulation faster (fast forward): presents are skipped down to the
+    //    display rate (upload + swap is ~1 ms per frame).
+    //  - Emulation slower (60 fps on 120 Hz): pacing happens here, skipping
+    //    emulation while audio is ahead, so the loop never blocks in the APU.
+    // The rate is the window's display's, now: read again each second, as the
+    // window moves to another display or the display's rate changes.
+    // PORT: main's nested procs are local macros over these locals.
+    let mut present_interval = 8u64;
+    let mut refresh_hz = 0f32;
+    let mut refresh_checked = 0u64;
+    macro_rules! follow_refresh {
+        () => {{
+            let mode = get_current_display_mode(get_display_for_window(window));
+            if let Some(mode) = mode {
+                if mode.refresh_rate > 0.0 && mode.refresh_rate != refresh_hz {
+                    refresh_hz = mode.refresh_rate;
+                    present_interval = (1000f32 / refresh_hz) as u64;
+                }
+            }
+        }};
+    }
+    follow_refresh!();
+    let mut last_present = get_ticks();
+    // Normal play: fixed 16.743 ms wall-clock slot (280896 cycles / 16.777216
+    // MHz, GB too); the audio queue is only a bounds check. Turbo and
+    // fast-forward pace by audio.
+    let sched_freq = get_performance_frequency();
+    app.gbx_frame_ticks = sched_freq * 280896u64 / 16777216u64;
+    // A DS frame is a little shorter: 1120380 cycles at 67.027964 MHz
+    app.nds_frame_ticks = sched_freq * NDS_FRAME_CYCLES as u64 / NDS_MASTER_HZ as u64;
+    app.frame_ticks = if app.emu_kind == ekNDS { app.nds_frame_ticks } else { app.gbx_frame_ticks };
+    let mut next_frame_due = get_performance_counter();
+    // Within this of a slot the idle wait sleeps precisely, not in 1 ms steps
+    // (which overshoot by a few ms)
+    let precise_wait = sched_freq * 4 / 1000;
+    // A paced frame's swap is held to a steady offset from its release, so
+    // varying emulation time does not move frames across refreshes. The offset
+    // is the 90th percentile of the last two seconds' release-to-ready times; a
+    // slower frame goes out as soon as it's ready.
+    let mut frame_start: u64 = 0;
+    let mut ready_ring: [u64; 120] = [0; 120];
+    let mut ready_next: usize = 0;
+    let mut present_hold = 0u64;
+    macro_rules! hold_learn {
+        ($ready:expr) => {{
+            let ready: u64 = $ready;
+            ready_ring[ready_next] = ready;
+            ready_next = (ready_next + 1) % ready_ring.len();
+            let mut sorted = ready_ring;
+            sorted.sort();
+            present_hold = u64::min(sorted[ready_ring.len() * 9 / 10] + sched_freq / 4000, app.frame_ticks / 2);
+        }};
+    }
+
+    let mut sched_refilling = true; // start with an empty queue: fill to target
+    let mut frame_early = false; // this frame refills the queue ahead of its slot
+
+    macro_rules! scheduler_frame_due {
+        ($queued:expr, $low:expr, $target:expr, $high:expr) => {{
+            let (queued, low, target, high): (u32, u32, u32, u32) = ($queued, $low, $target, $high);
+            let now = get_performance_counter();
+            frame_early = false;
+            if next_frame_due + app.frame_ticks < now {
+                // Stalled: resync instead of bursting missed slots
+                next_frame_due = now;
+            }
+            'due: {
+                if queued > high {
+                    break 'due false; // queue ran away: hold until it drains
+                }
+                // Hysteresis: below `low`, burst until `target`. Stopping at `low` makes
+                // the cadence follow audio drain granularity, not the wall clock.
+                if queued < low {
+                    sched_refilling = true;
+                }
+                if sched_refilling {
+                    if queued < target {
+                        frame_early = now < next_frame_due;
+                        break 'due true;
+                    }
+                    sched_refilling = false;
+                }
+                now >= next_frame_due
+            }
+        }};
+    }
+
+    macro_rules! scheduler_frame_ran {
+        () => {{
+            // Clamp to one period from now: refill bursts must not bank future slots
+            // (a burst/hold sawtooth)
+            next_frame_due = u64::min(next_frame_due + app.frame_ticks, get_performance_counter() + app.frame_ticks);
+        }};
+    }
+
+    macro_rules! is_paced {
+        () => {{
+            // True while emulation is meant to run at exactly hardware speed
+            match app.emu_kind {
+                ekGBA => match gba_emu!(app) {
+                    Some(g) => g.apu.sync && !g.apu.turbo,
+                    None => false,
+                },
+                ekGB => match gb_emu!(app) {
+                    Some(g) => g.apu.sync && !g.apu.turbo,
+                    None => false,
+                },
+                ekNDS => match app.nds.as_ref() {
+                    Some(n) => n.sync && !n.turbo,
+                    None => false,
+                },
+                ekNone => false,
+            }
+        }};
+    }
+
+    macro_rules! gba_frame_due {
+        () => {{
+            let g = gba_emu!(app).unwrap();
+            if !g.apu.sync || g.apu.turbo {
+                !gba::audio_ahead(g)
+            } else {
+                // s16 stereo is 4 B/frame: 1024/3072/8192 B ≈ 7.8/23.4/62.5 ms of audio
+                let q = gba::audio_queued_bytes(g);
+                scheduler_frame_due!(q, 1024, 3072, 8192)
+            }
+        }};
+    }
+
+    macro_rules! gb_frame_due {
+        () => {{
+            let g = gb_emu!(app).unwrap();
+            if !g.apu.sync || g.apu.turbo {
+                !gb::audio_ahead(&mut g.apu)
+            } else {
+                // f32 stereo is 8 B/frame: the same time bounds are 2048/6144/16384 B
+                let q = gb::audio_queued_bytes(&mut g.apu);
+                scheduler_frame_due!(q, 2048, 6144, 16384)
+            }
+        }};
+    }
+
+    macro_rules! nds_frame_due {
+        () => {{
+            let g = app.nds.as_mut().unwrap();
+            if !g.sync || g.turbo {
+                !nds_game::audio_ahead(g)
+            } else {
+                // f32 stereo as the GB's, on the DS's own frame period
+                let q = nds_game::audio_queued_bytes(g);
+                scheduler_frame_due!(q, 2048, 6144, 16384)
+            }
+        }};
+    }
+
+    // DINGBAT_PACING_LOG=1: one line per second with emulated-frame counts and
+    // audio queue depth bounds (qmin=0 would mean an underrun)
+    let pacing_log = std::env::var("DINGBAT_PACING_LOG").unwrap_or_default().len() > 0;
+    let mut pace_frames: isize = 0;
+    let mut pace_total: isize = 0;
+    let mut pace_min_q = u32::MAX;
+    let mut pace_max_q = 0u32;
+    let mut pace_start = 0u64;
+    let mut pace_last = 0u64;
+    // DINGBAT_FRAME_TRACE=<path>: one CSV row per present, written at quit:
+    // slot due, emulation start/end, swap issued/returned, on the glass
+    // (performance-counter ticks; due is 0 for a present with no new frame and
+    // only paced play keeps it, shown 0 where unknown: OpenGL, or a hidden
+    // window), and the frames emulated since the last present
+    let trace_path = std::env::var("DINGBAT_FRAME_TRACE").unwrap_or_default();
+    let mut trace: Vec<[u64; 8]> = Vec::new();
+    let mut trace_frames = 0u64; // frames emulated since the last present
+    let (mut trace_due, mut trace_end, mut trace_ready, mut trace_swap) = (0u64, 0u64, 0u64, 0u64);
+    // DINGBAT_LATENCY_TEST=<trials>: inject an UP press where SDL keys are
+    // applied; time until (a) the framebuffer differs and (b) that frame is
+    // swapped. Needs a GBA ROM static until UP, responding next frame (tonc
+    // m7_demo.gba).
+    let mut lat_trials: isize = 0;
+    if let Ok(n) = parse_int_str(&std::env::var("DINGBAT_LATENCY_TEST").unwrap_or_else(|_| "0".to_string())) {
+        lat_trials = n;
+    }
+    let mut lat_state = 0; // 0 settle, 1 awaiting fb change, 2 awaiting present
+    let mut lat_settle = 0;
+    let mut lat_inject_at = 0u64;
+    let mut lat_rng = 0x9E3779B97F4A7C15u64;
+    let (mut lat_t0, mut lat_t1) = (0u64, 0u64);
+    let mut lat_base: u32 = 0;
+    let mut lat_wait = 0;
+    let mut lat_change_ms: Vec<f64> = Vec::new();
+    let mut lat_present_ms: Vec<f64> = Vec::new();
+    let lat_freq = get_performance_frequency() as f64;
+    let lat_ms = |a: u64, b: u64| -> f64 { (b - a) as f64 * 1000.0 / lat_freq };
+    let lat_fb_hash = |g: &mut Gba| -> u32 {
+        let mut result = 0x811C9DC5u32;
+        for &v in g.ppu.framebuffer.iter() {
+            result = (result ^ (v & 0xFF) as u32) * 0x01000193u32;
+            result = (result ^ (v >> 8) as u32) * 0x01000193u32;
+        }
+        result
+    };
+    let lat_stats = |xs: &Vec<f64>| -> (f64, f64, f64) {
+        let mut mn = xs[0];
+        let mut mx = xs[0];
+        let mut s = 0.0;
+        for &x in xs.iter() {
+            mn = f64::min(mn, x);
+            mx = f64::max(mx, x);
+            s += x;
+        }
+        (mn, s / xs.len() as f64, mx)
+    };
+    macro_rules! lat_poll_input {
+        () => {{
+            // Timed from when the press was due, as a real key's wait would be
+            if lat_trials > 0
+                && lat_state == 0
+                && lat_inject_at != 0
+                && gba_emu!(app).is_some()
+                && get_performance_counter() >= lat_inject_at
+            {
+                lat_t0 = lat_inject_at;
+                lat_inject_at = 0;
+                lat_settle = 0;
+                lat_base = lat_fb_hash(gba_emu!(app).unwrap());
+                gba::handle_input(gba_emu!(app).unwrap(), Input::UP, true);
+                lat_wait = 0;
+                lat_state = 1;
+            }
+        }};
+    }
+    if lat_trials > 0 {
+        println!(
+            "LATENCY: present_interval={} ms, display refresh={} Hz",
+            present_interval,
+            dingbat_core::nim::nim_float32_str(refresh_hz)
+        );
+    }
+    while app.running {
+        #[cfg(feature = "gui_driver")]
+        driver_poll(window);
+        if get_ticks() - refresh_checked >= 1000 {
+            refresh_checked = get_ticks();
+            follow_refresh!();
+        }
+        let mut emulated = false;
+        // Frame advance bypasses audio pacing: exactly one frame
+        let stepping = app.paused && app.pending_step;
+        app.pending_step = false;
+        if app.rewinding && app.emu_kind != ekNone && app.netlink.is_none() && !online_on(app) {
+            // ~30 pops/s of 10-frame snapshots ≈ 5x realtime. A snapshot restores
+            // the framebuffer, so presenting shows the rewound frame.
+            let now_r = get_ticks();
+            if now_r - app.last_rewind_pop >= 33 {
+                app.last_rewind_pop = now_r;
+                // PORT: pop's raise is outside the Nim's try: it ends the program.
+                let snap = app.rewind.pop().unwrap_or_else(|e| panic!("{}", e));
+                if snap.len() > 0 {
+                    input_log_event(app, "rewind");
+                    let r: Result<(), String> = match app.emu_kind {
+                        ekGBA => gba::apply_state_payload(gba_emu!(app).unwrap(), &snap).map_err(|e| e.msg),
+                        ekGB => gb::apply_state_payload(gb_emu!(app).unwrap(), &snap).map_err(|e| e.msg),
+                        ekNDS => {
+                            if !nds_game::rewind_apply(app.nds.as_mut().unwrap(), &snap) {
+                                Err(last_state_error())
+                            } else {
+                                Ok(())
+                            }
+                        }
+                        ekNone => Ok(()),
+                    };
+                    match r {
+                        Ok(()) => emulated = true,
+                        Err(msg) => {
+                            println!("Rewind failed: {}", msg);
+                            app.rewinding = false;
+                        }
+                    }
+                }
+            }
+        } else if !app.paused || stepping {
+            frame_start = get_performance_counter();
+            match app.emu_kind {
+                ekGBA => {
+                    if gba_emu!(app).is_some() && (stepping || gba_frame_due!()) {
+                        if app.netlink.is_some() {
+                            // Parked on the peer, it returns after LINK_FRAME_BUDGET_MS so
+                            // input and drawing go on; the frame resumes next iteration.
+                            match step_frame_for(app.netlink.as_mut().unwrap(), LINK_FRAME_BUDGET_MS) {
+                                Ok(e) => emulated = e,
+                                Err(e) => {
+                                    println!("NETLINK: link lost: {} — continuing single-player", e.msg);
+                                    teardown_netlink(app, &e.msg);
+                                }
+                            }
+                        } else if online_on(app) {
+                            emulated = online_step(app);
+                        } else {
+                            input_log_frame_start(app);
+                            gba::run_until_frame(gba_emu!(app).unwrap());
+                            emulated = true;
+                        }
+                    }
+                }
+                ekGB => {
+                    if gb_emu!(app).is_some() && (stepping || gb_frame_due!()) {
+                        if online_on(app) {
+                            emulated = online_step(app);
+                        } else {
+                            gb::run_until_frame(gb_emu!(app).unwrap());
+                            emulated = true;
+                        }
+                    }
+                }
+                ekNDS => {
+                    if app.nds.is_some() && (stepping || nds_frame_due!()) {
+                        let (v, m, pc) = (app.cfg.volume, app.cfg.mute, app.cfg.pitch_correct_ff);
+                        nds_game::run_frame(app.nds.as_mut().unwrap(), v, m, pc);
+                        emulated = true;
+                    }
+                }
+                ekNone => {}
+            }
+            if emulated && is_paced!() {
+                trace_due = next_frame_due;
+                if trace_path.len() > 0 {
+                    trace_end = get_performance_counter();
+                }
+                scheduler_frame_ran!();
+            }
+            if emulated {
+                trace_frames += 1;
+            }
+            if emulated && app.emu_kind == ekGBA && gba_emu!(app).is_some() {
+                note_gba_frame(app);
+            }
+            if emulated && app.cfg.rewind && app.netlink.is_none() && !online_on(app) {
+                match app.emu_kind {
+                    ekGBA => {
+                        let g = gba_emu!(app).unwrap();
+                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gba| gba::state_payload(g), None);
+                    }
+                    ekGB => {
+                        let g = gb_emu!(app).unwrap();
+                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gb| gb::state_payload(g), None);
+                    }
+                    ekNDS => {
+                        // A DS switched off has nothing to come back to
+                        if !nds_game::powered_off(app.nds.as_mut().unwrap()) {
+                            let n = app.nds.as_mut().unwrap();
+                            let _ = app.rewind.maybe_push(n, &mut |n: &mut NdsGame| nds_game::rewind_payload(n), None);
+                        }
+                    }
+                    ekNone => {}
+                }
+            }
+        }
+        if lat_trials > 0 && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
+            match lat_state {
+                0 => {
+                    if emulated {
+                        lat_settle += 1;
+                    }
+                    if lat_settle >= 40 {
+                        // let the screen go static between trials
+                        // Random phase within the frame period, to sample the whole
+                        // arrival-time distribution
+                        if lat_inject_at == 0 {
+                            lat_rng = lat_rng * 6364136223846793005u64 + 1442695040888963407u64;
+                            lat_inject_at = get_performance_counter() + (lat_rng >> 33) % app.frame_ticks;
+                        }
+                    }
+                }
+                1 => {
+                    if emulated {
+                        if lat_fb_hash(gba_emu!(app).unwrap()) != lat_base {
+                            lat_t1 = get_performance_counter();
+                            lat_state = 2;
+                        } else {
+                            lat_wait += 1;
+                            if lat_wait > 10 {
+                                println!("LATENCY: no fb change within 10 frames — wrong ROM or key?");
+                                gba::handle_input(gba_emu!(app).unwrap(), Input::UP, false);
+                                lat_state = 0;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Linked: the socket is read even while paused, and BYE ends the link.
+        service_netlink(app);
+        service_online(app);
+        // States run at a frame boundary (a core parked mid-frame on the peer
+        // keeps them pending)
+        if (app.pending_save || app.pending_load) && app.emu_kind != ekNone && !link_mid_frame(app) {
+            process_pending_state(app);
+        }
+        poll_battery_notice(app);
+        if pacing_log && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
+            let q = gba::audio_queued_bytes(gba_emu!(app).unwrap());
+            pace_min_q = u32::min(pace_min_q, q);
+            pace_max_q = u32::max(pace_max_q, q);
+            if emulated {
+                if pace_start == 0 {
+                    pace_start = get_ticks();
+                    pace_last = pace_start;
+                }
+                pace_frames += 1;
+                pace_total += 1;
+            }
+            if pace_start != 0 {
+                let t = get_ticks();
+                if t - pace_last >= 1000 {
+                    let elapsed = (t - pace_start) as f64 / 1000.0;
+                    println!(
+                        "pacing t={:.2}s frames_1s={} total={} avg_fps={:.4} qmin={} qmax={}",
+                        elapsed,
+                        pace_frames,
+                        pace_total,
+                        (pace_total - 1) as f64 / elapsed,
+                        pace_min_q,
+                        pace_max_q
+                    );
+                    pace_last = t;
+                    pace_frames = 0;
+                    pace_min_q = u32::MAX;
+                    pace_max_q = 0;
+                }
+            }
+        }
+        handle_input(app);
+        lat_poll_input!();
+        update_rumble(app);
+        update_link_auto(app);
+        service_link_setup(app);
+        let now = get_ticks();
+        let mut presented = false;
+        // A paced frame presents immediately (waiting for the next slot adds up to
+        // a display period of latency). The interval bounds the present rate under
+        // turbo and refreshes the UI when nothing ran; while paced frames arrive
+        // they refresh the UI, as an extra present would compete with their swap.
+        let ui_interval = if is_paced!() && !app.paused {
+            u64::max(present_interval, 2 * app.frame_ticks * 1000 / sched_freq)
+        } else {
+            present_interval
+        };
+        // Unpaced, at most two presents are on their way to the glass (Metal:
+        // each waits for a refresh, and a window's takes one more in the
+        // compositor), so every refresh shows a new frame and the loop never
+        // stalls behind a full queue; after two refreshes it presents anyway.
+        let glass_free = pr::waiting() < 2 || now - last_present >= 2 * present_interval;
+        // macOS: paced frames present as they run, except those a refill runs ahead
+        // of their slots (filling the audio queue as play starts). Presented, they
+        // queue ahead of the glass, and paced play, a little slower than the
+        // display, takes ~10 s to drain them, each frame 15-30 ms later until then.
+        let paced = is_paced!();
+        let burst = cfg!(target_os = "macos") && frame_early;
+        if (emulated && paced && !burst) || (!(emulated && paced) && now - last_present >= ui_interval && glass_free) {
+            last_present = now;
+            // Black letterbox behind a game; brand purple on the home screen.
+            if app.emu_kind == ekNone {
+                pr::begin(window, 60.0f32 / 255.0, 61.0f32 / 255.0, 107.0f32 / 255.0);
+            } else {
+                pr::begin(window, 0f32, 0f32, 0f32);
+            }
+            render_game(app);
+            app.present_count += 1;
+            if app.capture_after >= 0 && app.present_count >= app.capture_after {
+                let (cx, cy, cw, ch) = game_viewport(app);
+                let pix = pr::read(cx, cy, cw, ch);
+                if pix.len() > 0 && png::write_png(&app.capture_path, cw, ch, 3, &pix) {
+                    println!("capture written: {} {}x{}", app.capture_path, cw, ch);
+                } else {
+                    println!("capture FAILED: {}", app.capture_path);
+                }
+                app.running = false;
+            }
+            render_imgui(app);
+            #[cfg(feature = "gui_driver")]
+            driver_frame(window);
+            if emulated && is_paced!() && !app.rewinding {
+                let ready = get_performance_counter();
+                if trace_path.len() > 0 {
+                    trace_ready = ready;
+                }
+                let present_at = frame_start + present_hold;
+                if ready < present_at {
+                    delay_precise((present_at - ready) * 1_000_000_000u64 / sched_freq);
+                }
+                hold_learn!(ready - frame_start);
+            }
+            if trace_path.len() > 0 {
+                trace_swap = get_performance_counter();
+            }
+            let present_seq = pr::present(window);
+            presented = true;
+            if app.pending_title.len() > 0 {
+                let _ = set_window_title(app.window.unwrap(), &app.pending_title);
+                app.pending_title = "".to_string();
+            }
+            if trace_path.len() > 0 {
+                trace.push([
+                    if emulated { trace_due } else { 0u64 },
+                    frame_start,
+                    trace_end,
+                    trace_ready,
+                    trace_swap,
+                    get_performance_counter(),
+                    present_seq,
+                    trace_frames,
+                ]);
+                trace_frames = 0;
+            }
+            if lat_trials > 0 && lat_state == 2 {
+                let t2 = get_performance_counter();
+                lat_change_ms.push(lat_ms(lat_t0, lat_t1));
+                lat_present_ms.push(lat_ms(lat_t0, t2));
+                println!(
+                    "LATENCY trial {}: inject→fb-change {:.2} ms, inject→present {:.2} ms",
+                    lat_present_ms.len(),
+                    lat_ms(lat_t0, lat_t1),
+                    lat_ms(lat_t0, t2)
+                );
+                gba::handle_input(gba_emu!(app).unwrap(), Input::UP, false);
+                lat_state = 0;
+                if lat_present_ms.len() as isize >= lat_trials {
+                    let (c0, c1, c2) = lat_stats(&lat_change_ms);
+                    let (p0, p1, p2) = lat_stats(&lat_present_ms);
+                    println!("LATENCY inject→fb-change ms: min {:.2} avg {:.2} max {:.2}", c0, c1, c2);
+                    println!("LATENCY inject→present ms:  min {:.2} avg {:.2} max {:.2}", p0, p1, p2);
+                    app.running = false;
+                }
+            }
+        }
+        update_fps_title(app, emulated);
+        if !emulated && !presented {
+            // Idle without spinning. Close to a paced slot, wake on it exactly: a
+            // late release moves the frame across a refresh (a repeat, then a
+            // drop). Input is re-read on waking.
+            let wait = next_frame_due - u64::min(next_frame_due, get_performance_counter());
+            if is_paced!() && !app.paused && wait > 0 && wait <= precise_wait {
+                delay_precise(wait * 1_000_000_000u64 / sched_freq);
+                handle_input(app);
+                lat_poll_input!();
+            } else {
+                delay(1);
+            }
+        }
+    }
+    if trace_path.len() > 0 {
+        let mut csv = format!(
+            "# freq={} frame_ticks={}\ndue,start,emulated,ready,swap,swapped,shown,frames\n",
+            get_performance_frequency(),
+            app.frame_ticks
+        );
+        for r in trace.iter() {
+            let mut row = *r;
+            row[6] = pr::shown_at(r[6], get_performance_frequency() as u64);
+            csv.push_str(&(row.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",") + "\n"));
+        }
+        if let Err(e) = std::fs::write(&trace_path, csv) {
+            // PORT: the Nim's writeFile raise ends the program the same way.
+            eprintln!("Error: unhandled exception: cannot open: {} [IOError] ({})", trace_path, e);
+            std::process::exit(1);
+        }
+    }
+    // The peer hears BYE instead of waiting out its timeout
+    link_auto_stop(app);
+    link_cancel_setup(app);
+    teardown_netlink(app, "");
+    if app.online.is_some() {
+        online_link::quitting(app);
+    }
+    flush_saves(app);
+    input_log_close(app);
+    // The defers, last first: pr.shutdown(), destroyWindow(window), sdl3.quit().
+    pr::shutdown();
+    destroy_window(window);
+    quit();
+}

@@ -56,6 +56,31 @@ pub struct MetalParams {
 }
 const _: () = assert!(std::mem::size_of::<MetalParams>() == 128);
 
+// PORT: sdl.rs's metal_create_view returns CPtr<c_void>, which is not Copy
+// (CPtr derives Copy, so it needs T: Copy, and c_void is not): a view kept for
+// metal_destroy_view could not also go to metal_get_layer. These take a
+// Copy handle; presenter.rs imports them by name over sdl.rs's.
+
+/// SDL_MetalView, non-NULL.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MetalView(std::ptr::NonNull<c_void>);
+
+pub fn metal_create_view(window: CPtr<super::sdl::SDL_Window>) -> Option<MetalView> {
+    // SAFETY: a live window; the view is SDL's until metal_destroy_view.
+    std::ptr::NonNull::new(unsafe { sdl3_sys::everything::SDL_Metal_CreateView(window.as_ptr()) }).map(MetalView)
+}
+
+/// The view's CAMetalLayer (NULL possible), for dbmtl_init.
+pub fn metal_get_layer(view: MetalView) -> *mut c_void {
+    // SAFETY: a view metal_create_view returned.
+    unsafe { sdl3_sys::everything::SDL_Metal_GetLayer(view.0.as_ptr()) }
+}
+
+pub fn metal_destroy_view(view: MetalView) {
+    // SAFETY: a view metal_create_view returned, destroyed once.
+    unsafe { sdl3_sys::everything::SDL_Metal_DestroyView(view.0.as_ptr()) }
+}
+
 pub fn dbmtl_available() -> i32 {
     // SAFETY: plain call; asks Metal for the default device and lets it go.
     unsafe { c::dbmtl_available() }

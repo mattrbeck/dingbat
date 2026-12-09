@@ -991,6 +991,11 @@ pub struct Gb {
     pub lyc_stop_saved: i32,
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
+    // PORT: the front ends' ReplayMute (online_link.nim mute_replays wraps
+    // scheduler.dispatch, which holds no closure here): while set, an APU
+    // sample leaves the audio queue alone. Set only by a rollback session
+    // with `mute_replays` (gb/rollback.rs), for its replays. Not saved.
+    pub replay_mute: bool,
 }
 
 impl SchedHost for Gb {
@@ -1000,6 +1005,14 @@ impl SchedHost for Gb {
     }
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
-        gb_dispatch(self, kind)
+        // PORT: online_link.nim mute_replays' dispatch wrapper.
+        if kind == etAPUSample && self.replay_mute {
+            let owned = self.apu.owns_audio;
+            self.apu.owns_audio = false;
+            gb_dispatch(self, kind);
+            self.apu.owns_audio = owned;
+        } else {
+            gb_dispatch(self, kind)
+        }
     }
 }

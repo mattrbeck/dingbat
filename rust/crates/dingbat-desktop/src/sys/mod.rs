@@ -50,6 +50,9 @@ pub mod rtc;
 pub mod net;
 #[cfg(target_os = "macos")]
 pub mod cf;
+// D3: desktop_persist_test's rlimit/signal calls (headless, so not extra_d3)
+#[cfg(unix)]
+pub mod posix;
 
 /// A pointer C hands out and keeps owning (`ImGuiIO*`, `ImGuiStyle*`,
 /// `ImGuiViewport*`, `ImFont*`, `ImDrawList*`): what Nim holds as

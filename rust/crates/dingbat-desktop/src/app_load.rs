@@ -117,7 +117,7 @@ pub fn display_ui_scale(window: CPtr<SDL_Window>) -> f32 {
     // The display's content scale less the pixel density: Windows' 125%/150%,
     // X11's Xft.dpi, and 1 on macOS or Wayland (density is the whole scale).
     // DINGBAT_UI_SCALE=<x> overrides it.
-    match nim_parse_float(&std::env::var("DINGBAT_UI_SCALE").unwrap_or_else(|_| "0".to_string())) {
+    match parse_float_str(&std::env::var("DINGBAT_UI_SCALE").unwrap_or_else(|_| "0".to_string())) {
         Ok(forced) => {
             if forced > 0.0 {
                 return (forced as f32).clamp(0.5, 4.0);
@@ -135,12 +135,12 @@ pub fn display_ui_scale(window: CPtr<SDL_Window>) -> f32 {
 }
 
 /// Nim `parseFloat`: the whole string must be a number (ValueError otherwise).
-pub fn nim_parse_float(s: &str) -> Result<f64, ()> {
+pub fn parse_float_str(s: &str) -> Result<f64, ()> {
     s.parse::<f64>().map_err(|_| ())
 }
 
 /// Nim `parseInt`: the whole string, an optional sign and digits (`_` allowed).
-pub fn nim_parse_int(s: &str) -> Result<isize, ()> {
+pub fn parse_int_str(s: &str) -> Result<isize, ()> {
     s.replace('_', "").parse::<isize>().map_err(|_| ())
 }
 
@@ -459,7 +459,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
     let mut built = BuiltCore::default();
     let mut built_ds = BuiltNds::default();
     if as_ds {
-        built_ds = build_nds(&rom_path, nds_paths(app));
+        built_ds = build_nds(&rom_path, &nds_paths(app));
         if built_ds.error.len() > 0 {
             abandon(&mut claim);
             load_notice(app, &built_ds.error, &built_ds.detail);
@@ -472,7 +472,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
         }
         built = build_core(
             &rom_path,
-            CoreOptions {
+            &CoreOptions {
                 gb_bootrom: app.cfg.gb_bootrom_path.clone(),
                 headless: app.cfg.headless,
                 gb_run_bios: boot.gb_run_bios,

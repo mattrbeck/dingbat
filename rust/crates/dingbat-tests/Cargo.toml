@@ -11,6 +11,7 @@ version.workspace = true
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
 miniz_oxide = "0.8"
+dingbat-ios = { path = "../dingbat-ios", features = ["test_harness"] }
 
 [features]
 cpu_testbus = ["dingbat-core/cpu_testbus"]

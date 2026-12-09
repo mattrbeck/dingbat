@@ -688,7 +688,7 @@ pub mod nimos {
         const SEED: u64 = 81;
         let mut o: usize = 0;
         let mut x = SEED;
-        let mut y = SEED * K1 + 113;
+        let mut y = SEED.wrapping_mul(K1) + 113; // (wrapping_: a constant the lint folds)
         let mut z = shift_mix(y * K2 + 113) * K2;
         let (mut v, mut w): ((u64, u64), (u64, u64)) = ((0, 0), (0, 0));
         x = x * K2 + load8(s, 0);

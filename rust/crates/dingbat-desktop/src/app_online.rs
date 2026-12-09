@@ -308,7 +308,7 @@ impl OnlineHost for App {
             opts.run_bios = false;
             opts.hle_after_bios = false;
         }
-        let mut built = build_core(rom, opts);
+        let mut built = build_core(rom, &opts);
         if built.gba.is_none() {
             return None;
         }
@@ -320,7 +320,7 @@ impl OnlineHost for App {
 
     fn make_gb(&mut self, rom: &str) -> Option<Box<Gb>> {
         let opts = online_core_options(self);
-        build_core(rom, opts).gb
+        build_core(rom, &opts).gb
     }
 
     fn started(&mut self) {

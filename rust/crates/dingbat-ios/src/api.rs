@@ -1743,8 +1743,10 @@ pub fn dingbat_nds_gpu_lines(st: &mut State) -> *const u32 {
 pub fn dingbat_nds_gpu_current(st: &mut State) -> i32 {
     let at = st.nds_screens_replaced_at;
     match nds_gpu_ready(st) {
-        Some(n) if n.gpu.gpu_frames > 0 && !nds::nds::powered_off(n) && n.gpu.gpu_frames != at => 1,
-        _ => 0,
+        Some(n) => {
+            if n.gpu.gpu_frames > 0 && !nds::nds::powered_off(n) && n.gpu.gpu_frames != at { 1 } else { 0 }
+        }
+        None => 0,
     }
 }
 
@@ -3253,8 +3255,8 @@ pub fn dingbat_fault_report_checks(st: &mut State) -> String {
 //
 // PORT: rb_mute_replays (a wrap of the local core's scheduler.dispatch that
 // lets go of the audio queue for each APU sample of a re-simulated frame):
-// Rust's scheduler holds no closure; the session does the same around its
-// replay (gb/rollback.rs, gba/rollback.rs `reconcile`).
+// Rust's scheduler holds no closure; the session's `mute_replays` sets the
+// core's `replay_mute` around its replay, which does the same.
 
 fn rb_become_live(st: &mut State) {
     // The session's local core is the one the picture and audio exports serve.
@@ -3332,7 +3334,9 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
             gb::post_init(&mut core);
             cores.push(core);
         }
-        st.cores.rb_gb = Some(Box::new(gb::new_gb_rollback_session(gb::new_gb_link(cores), local, 12, 120)));
+        let mut rb = gb::new_gb_rollback_session(gb::new_gb_link(cores), local, 12, 120);
+        rb.mute_replays = true; // rb_mute_replays(cores[rbLocal])
+        st.cores.rb_gb = Some(Box::new(rb));
     } else {
         let have_bios = !st.bios_path.is_empty() && file_exists(&st.bios_path) && !st.rb_bios_hle;
         let mode = if have_bios { st.opt_gba_bios_mode } else { 0 };
@@ -3355,7 +3359,9 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
             gba::enable_deterministic_rtc(&mut core, st.rb_epoch);
             cores.push(core);
         }
-        st.cores.rb_gba = Some(Box::new(gba::new_rollback_session(gba::new_link(cores), local, 12, 120)));
+        let mut rb = gba::new_rollback_session(gba::new_link(cores), local, 12, 120);
+        rb.mute_replays = true; // rb_mute_replays(cores[rbLocal])
+        st.cores.rb_gba = Some(Box::new(rb));
     }
     Ok(true)
 }
@@ -3411,7 +3417,7 @@ fn rollback_tick_body(st: &mut State, local_bits: i32) -> Res<i32> {
         return Ok((st.cores.rb_gb.as_deref().unwrap().head - 1) as i32);
     }
     let Some(rb) = st.cores.rb_gba.as_deref_mut() else { return Ok(-1) };
-    if gba::tick_rollback_session(rb, local_bits as u16)? == gba::rbStalled {
+    if gba::tick_session(rb, local_bits as u16)? == gba::rbStalled {
         return Ok(-1);
     }
     present_live(st);

@@ -432,31 +432,6 @@ pub fn render_voices(gba: &mut Gba, m: &mut Mp2kHle, n: isize) {
                 1 => sample = s.taps[T] + (s.taps[T + 1] - s.taps[T]) * s.phase_frac,
                 3 => {
                     sample = sinc_sample(s, step);
-                    { // TMPPROBE
-                        use std::io::Write;
-                        static F: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
-                        let mut g = F.lock().unwrap();
-                        if g.is_none() { *g = Some(std::fs::File::create(format!("/private/tmp/claude-501/s/835165567059/scratchpad/mp2kfp-q4z8/sinc_{}.bin", std::env::var("SINCTAG").unwrap_or_default())).unwrap()); }
-                        let mut b = Vec::with_capacity(20);
-                        for v in [i as u32, step.to_bits(), s.phase_frac.to_bits(), s.tap_base as u32, sample.to_bits()] { b.extend_from_slice(&v.to_le_bytes()); }
-                        g.as_mut().unwrap().write_all(&b).unwrap();
-                        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-                        let nn = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let tag = std::env::var("SINCTAG").unwrap_or_default();
-                        let dir = "/private/tmp/claude-501/s/835165567059/scratchpad/mp2kfp-q4z8";
-                        if nn == 0 {
-                            let mut t = Vec::new();
-                            mp2kSincProto.with(|p| for v in p.borrow().iter() { t.extend_from_slice(&v.to_le_bytes()); });
-                            mp2kSincPhase.with(|p| for v in p.borrow().iter() { t.extend_from_slice(&v.to_le_bytes()); });
-                            std::fs::write(format!("{dir}/tab_{tag}.bin"), &t).unwrap();
-                        }
-                        if nn < 20 {
-                            let mut t = Vec::new();
-                            for v in s.taps.iter() { t.extend_from_slice(&v.to_le_bytes()); }
-                            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(format!("{dir}/taps_{tag}.bin")).unwrap();
-                            f.write_all(&t).unwrap();
-                        }
-                    } // TMPPROBE
                 }
                 _ => {
                     sample = catmull_rom(s.taps[T - 1], s.taps[T], s.taps[T + 1], s.taps[T + 2], s.phase_frac);

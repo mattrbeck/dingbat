@@ -53,10 +53,10 @@ pub fn push_held_input(app: &mut App) {
     if app.emu_kind == ekNDS && app.nds.is_some() {
         let (ds_pressed, ds_released) = take_ds_changes(&mut app.held);
         for inp in set_ds_inputs(ds_released as u64) {
-            nds_game::press_ds(app.nds.as_mut().unwrap(), inp, false);
+            nds_game::press_ds_input(app.nds.as_mut().unwrap(), inp, false);
         }
         for inp in set_ds_inputs(ds_pressed as u64) {
-            nds_game::press_ds(app.nds.as_mut().unwrap(), inp, true);
+            nds_game::press_ds_input(app.nds.as_mut().unwrap(), inp, true);
         }
     }
 }
@@ -151,8 +151,8 @@ pub fn nds_view_top_left(app: &mut App) -> (isize, isize, isize, isize) {
     (vx, wh as isize - vy - vh, vw, vh)
 }
 
-fn is_ev(t: u32, e: SDL_EventType) -> bool {
-    t == e.0
+fn is_ev(t: SDL_EventType, e: SDL_EventType) -> bool {
+    t == e
 }
 
 pub fn handle_input(app: &mut App) {

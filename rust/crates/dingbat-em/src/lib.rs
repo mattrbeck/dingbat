@@ -58,6 +58,36 @@ fn ptr_out(p: *const c_void) -> *mut c_void {
     p as *mut c_void
 }
 
+// PORT: std links two libc calls the Nim build never makes, and emscripten's
+// libc answers both with a JS import the Nim glue does not have:
+// `getentropy` (HashMap seeds, -> random_get) and `getcwd` (the panic
+// hook's path printing, -> __syscall_getcwd). These definitions win over
+// libc's at link time, so the module asks JS for nothing new. The core's
+// maps need no secret seed, and no JS ever leaves emscripten's cwd "/".
+
+#[unsafe(no_mangle)]
+pub extern "C" fn getentropy(buf: *mut c_void, len: usize) -> c_int {
+    if buf.is_null() || len > 256 {
+        return -1;
+    }
+    // SAFETY: the caller (std) passes `len` writable bytes.
+    unsafe { core::ptr::write_bytes(buf as *mut u8, 0x5A, len) };
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char {
+    if buf.is_null() || size < 2 {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: the caller passes `size` (>= 2) writable bytes.
+    unsafe {
+        *buf = b'/' as c_char;
+        *buf.add(1) = 0;
+    }
+    buf
+}
+
 /// Emscripten calls main once after instantiation: the Nim module's
 /// top-level statements (`build_color_luts(colorCorrect)`).
 #[unsafe(no_mangle)]

@@ -143,7 +143,9 @@ pub fn build_sinc_table() {
         mp2kSincPhase.with(|ph| {
             let mut proto = pr.borrow_mut();
             let mut phase = ph.borrow_mut();
-            let fc = 2.0 * (MP2K_SINC_CUTOFF as f64);
+            // PORT: Nim folds float64(MP2K_SINC_CUTOFF) at compile time from the
+            // const's unrounded 0.46, not the float32 0.46'f32 (the C reads fc = 0.92).
+            let fc = 2.0 * 0.46f64;
             for i in 0..proto.len() {
                 let x = (i as f64) / (MP2K_SINC_RES as f64);
                 let arg = core::f64::consts::PI * fc * x;
