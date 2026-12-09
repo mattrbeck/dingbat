@@ -1,0 +1,215 @@
+# Porting Nim to Rust: the rules
+
+The port is line for line. A reader should be able to put a Nim file and its
+Rust file side by side and match them proc by proc, statement by statement.
+Do not redesign, simplify, reorder or "improve" anything; idiomatic Rust comes
+later. When a rule below does not cover a case, pick the most literal
+translation and leave a `// PORT:` note saying what you did.
+
+The Nim source under `src/dingbat/` is the reference and stays untouched
+(except where a task says otherwise).
+
+## Layout
+
+- `crates/dingbat-core` holds every ported module. It has
+  `#![forbid(unsafe_code)]`: no `unsafe`, no exceptions.
+- One Nim file becomes one Rust file at the same relative path
+  (`gb/mbc/mbc1.nim` -> `src/gb/mbc/mbc1.rs`).
+- A core (`gb`, `gba`, `nds`) is one namespace in Nim (`include`). Keep that:
+  every file in a core starts with `use super::*;` (or `use crate::gb::*;`
+  from a subdirectory) and the core's `mod.rs` re-exports every module with
+  `pub use`. So any proc is callable by its bare name from any file of the
+  core, exactly as in Nim. Make every item `pub`.
+- Comments: carry over a comment only where the Rust would be unclear
+  without it. Do not copy the long hardware notes; the Nim file keeps them,
+  and each Rust proc sits under the same name. No doc banners.
+
+## Names
+
+- Procs, fields, consts, types keep their Nim names exactly (`mem_tick_bus`,
+  `GbCpu`, `STAT_IRQ_LEAD`). Nim is style-insensitive; where the source
+  spells one name two ways, use the spelling at the definition.
+- camelCase Nim procs become snake_case (`lz4Compress` -> `lz4_compress`).
+- Rust keywords used as names get a trailing underscore: `type_`, `match_`,
+  `loop_`, `ref_`, `mod_`, `in_`, `fn_`. Enum members keep their Nim
+  spelling as written (`etIME`, `fsSleep`); allow the lint.
+- Overloads (same name, different parameter types): the overload on the
+  commonest type keeps the name; others get the distinguishing type as a
+  suffix (`fnv1a` / `fnv1a_str`). A `method` implementation for a subtype is
+  `<subtype>_<name>` in snake case (`mbc1_read`, `mbc1_write`), and the base
+  name is the dispatcher.
+
+## Types
+
+| Nim | Rust |
+| --- | --- |
+| `int` | `isize` |
+| `uint` | `usize` |
+| `int8..int64`, `uint8..uint64` | `i8..i64`, `u8..u64` |
+| `float`, `float64` / `float32` | `f64` / `f32` |
+| `bool`, `char` | `bool`, `u8` |
+| `byte` | `u8` |
+| `string` holding bytes / text | `Vec<u8>` / `String` |
+| `seq[T]` | `Vec<T>` |
+| `array[N, T]` | `[T; N]`; boxed slice or `Vec<T>` of fixed length when a struct field is 4 KiB or more |
+| `array[A..B, T]` (non-zero base) | `[T; B-A+1]`, index with `(i - A) as usize` |
+| `openArray[T]` / `var openArray[T]` | `&[T]` / `&mut [T]` |
+| `set[Enum]` | a `u32`/`u64` bit mask, bit = ordinal |
+| `tuple` | Rust tuple, or a small struct when fields are named and used by name |
+| `ref object` (a component) | plain `struct`, owned by value by its parent |
+| `Option[T]` / nilable ref | `Option<T>` / `Option<Box<T>>` |
+| `CycleCount` | `crate::common::scheduler::CycleCount` (u64; u32 on wasm32) |
+
+- `enum` -> `#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+  #[repr(u8)]` with explicit discriminants where Nim has them. Use the
+  `nim_enum!` macro in `crate::nim` which also gives `from_ord(u8) ->
+  Option<Self>`, `ord()` and `COUNT`. `ord(x)` -> `x as isize`.
+- Every struct derives `Clone` and has a constructor or `Default` giving
+  the all-zero state Nim gives a new object (zero, false, empty, enum
+  ordinal 0). Arrays too large for `Default` are filled by hand.
+- Struct fields are all `pub`, same names, same order.
+- A field declared under `when KNOB != 0:` is always present in Rust.
+
+## Integers
+
+All profiles build with overflow checks off, so `+ - * << >>` wrap exactly
+as Nim's unsigned ops and `-d:danger` signed ops do. Measured: Nim masks the
+shift count to the operand width, as Rust does. So:
+
+- Write plain operators. No `wrapping_*`.
+- `div` -> `/`, `mod` -> `%` (both truncate toward zero in both languages).
+  `shr` on a signed type is arithmetic in both. `ashr` -> `>>` on signed.
+- `T(x)` number conversions and `cast[T](x)` between integer types -> `x as T`.
+  `uint8(some_bool)` / `ord(b)` -> `b as u8`. `bool(x)` is `x != 0`.
+- `x.int`, `int(x)`: `x as isize`. Index with `arr[i as usize]`.
+- `inc x` / `dec x` / `inc(x, n)` -> `x += 1` / `x -= 1` / `x += n`.
+- `high(T)` / `low(T)` -> `T::MAX` / `T::MIN`. `high(arr)` -> `arr.len() - 1`.
+- Literal suffixes: `0xFF'u8` -> `0xFFu8`. Keep hex literals in hex.
+- `a and b`, `a or b`, `a xor b`, `not a` on integers -> `&`, `|`, `^`, `!`.
+  On bools -> `&&`, `||`, `!=`, `!` (Nim's `and`/`or` on bools short-circuit).
+- `min`/`max`/`abs`/`clamp` -> the method or `core::cmp` forms on the same type.
+- Mixed-width arithmetic: Nim widens implicitly in a few places; cast the
+  narrower operand to the wider type, never the other way.
+
+## Control flow
+
+- `if/elif/else`, `case`, `while`, `for i in a ..< b`, `for i in a .. b`,
+  `for i in countdown(a, b)`, `block name: ... break name` map to `if`,
+  `match`, `while`, `for i in a..b`, `a..=b`, `(b..=a).rev()`, labeled blocks.
+- `result` -> a `let mut result` returned at the end, when the proc assigns
+  it piecemeal; a plain expression otherwise.
+- `when CONST:` on a knob -> ordinary `if CONST { }` (the constant folds).
+  `when defined(test_harness)` -> `#[cfg(feature = "test_harness")]`.
+  `when defined(emscripten)` -> `#[cfg(target_arch = "wasm32")]`.
+  Other `when defined(x)` (debug probes, one-off tools) -> drop the code and
+  leave `// PORT: dropped when defined(x)`.
+- `template` -> `#[inline(always)] fn` when it is an expression of its
+  arguments; `macro_rules!` when it captures locals or injects statements.
+- `{.inline.}` -> `#[inline]`; `{.noinline.}` -> `#[inline(never)]`. Custom
+  inline pragmas (`hot_bus_inline` and the like) -> `#[inline]`.
+- `discard expr` -> `let _ = expr;`. `{.discardable.}` procs just return.
+- `assert`/`doAssert` -> `debug_assert!`/`assert!`. `static: doAssert` ->
+  `const _: () = assert!(...);`.
+- `raise newException(...)`/`raise state_error(...)`: the proc returns
+  `Result<T, E>` (`StateError` for state code) and callers use `?`.
+  `try/except` -> `match` on the `Result`.
+- `echo`/`stderr.writeLine` diagnostics -> `eprintln!`.
+
+## The machine object: the one structural change
+
+Nim passes components as aliases of the machine: `proc f(cpu: GbCpu; gb: GB)`.
+Rust cannot hold both. The rule, applied mechanically:
+
+1. A proc that takes the machine (`gb: GB`, `gba: GBA`, ...) takes
+   `gb: &mut Gb` as its FIRST parameter, and loses every component
+   parameter that is reachable from it. Inside, the component's fields are
+   reached through the machine: `cpu.pc` -> `gb.cpu.pc`,
+   `mem.hram[i]` -> `gb.memory.hram[i]`, `ppu.ly` -> `gb.ppu.ly`.
+   Remaining parameters keep their order.
+   `proc read_byte(mem: GbMemory; gb: GB; idx: int): uint8` ->
+   `pub fn read_byte(gb: &mut Gb, idx: isize) -> u8`.
+2. A proc that takes only a component (no machine) takes it by reference as
+   the first parameter: `&T` when it only reads, `&mut T` when it writes.
+   `proc fz(cpu: GbCpu): bool` -> `pub fn fz(cpu: &GbCpu) -> bool`.
+   Call as `fz(&gb.cpu)`.
+3. A proc that reaches the machine through a back-reference field
+   (`cart.gb_ref`) takes `gb: &mut Gb` first, as in rule 1. The back-reference
+   field does not exist in Rust.
+4. Use `&mut Gb` even when a proc only reads; callers cannot tell and the
+   signatures must agree across files written by different people.
+5. Default arguments do not exist: every call site passes every argument.
+   Look up the default in the Nim definition.
+6. When the borrow checker objects to `f(gb, gb.x.y)`, evaluate the argument
+   into a `let` first, in the same order Nim evaluates (left to right).
+   Never restructure beyond that.
+
+Field paths on the machine are the Nim ones: `gb.cpu`, `gb.memory`,
+`gb.ppu`, `gb.apu`, `gb.timer`, `gb.interrupts`, `gb.joypad`, `gb.serial`,
+`gb.scheduler`, `gb.cartridge`, `gb.sgb` (an `Option<Box<SgbState>>`).
+
+### Inheritance
+
+- `B = ref object of A` where both have fields: `B` has a first field
+  `base: A` and implements `Deref`/`DerefMut` to `A`, so `b.field_of_a`
+  still reads the same and a `&mut B` passes where `&mut A` is wanted.
+- `gb.fifo_ppu` and `gb.ppu` are one object in Nim. In Rust there is only
+  `gb.ppu` (a `GbFifoPpu`, deref to `GbPpu`). Write `gb.ppu` for both.
+- A closed family with `method` dispatch (the cartridge mappers, GBA
+  storage, serial drivers) is a struct with the base fields plus a `kind`
+  enum carrying the subtype's fields. `gb.cartridge.rom` reaches a base
+  field; `gb.cartridge.mbc1().reg1` reaches a subtype field through an
+  accessor that panics on the wrong kind (`mbc1()` takes `&mut self`;
+  `mbc1_ref()` takes `&self`). The base `method` name is a free function
+  that matches on `kind` and calls `<subtype>_<name>`.
+
+### The scheduler
+
+`Scheduler` holds no closures. The procs that dispatch events are free
+functions generic over the machine (`SchedHost`):
+`s.tick(n)` -> `sched_tick(gb, n)`; `call_current`, `fast_forward`,
+`fast_forward_bounded(b)` -> `sched_call_current(gb)`,
+`sched_fast_forward(gb)`, `sched_fast_forward_bounded(gb, b)`.
+Every other scheduler proc is a method: `gb.scheduler.schedule(c, kind)`.
+`tick`'s `cycles` parameter is `isize` as in Nim.
+
+### Serialization
+
+`Writer`/`Reader` are in `crate::common::serialize`. Writers are infallible:
+`w.write_u16(v)`. Every reader call returns `Result<_, StateError>`:
+`r.read_u16()?`. `check_range(...)?`, `state_error(msg)` builds the error:
+`return Err(state_error("..."))`. Procs that read state return
+`Result<(), StateError>` (or `Result<T, StateError>`).
+
+## Knobs
+
+`const X* {.intdefine.} = 2` -> `knob!(X: isize = 2);`
+`const X* {.booldefine.} = true` -> `knob!(X: bool = true);`
+(macro in `crate::nim`; the value can be overridden per build through the
+environment, which keeps `tools/knobsweep.py` usable). Derived consts are
+plain `pub const`. Knob consts are `isize` unless Nim gives a type suffix.
+Because Nim's untyped int consts adapt to context, cast at the use site
+when needed (`STAT_IRQ_LEAD as i32`).
+
+## Globals
+
+A module-level `var` becomes a field on the machine when it is per machine,
+or a `thread_local!` with `Cell`/`RefCell` when it is truly process-wide
+(test hooks, reused scratch tables). Never `static mut`.
+
+## Files, time, randomness
+
+Keep `std::fs` calls where the Nim core reads or writes files, behind the
+same proc names. `std/times` clock reads go through `crate::common::host`.
+
+## Checking your work
+
+- `cargo check -p dingbat-core` from `rust/`. Other people are editing other
+  files of the crate at the same time: fix every error reported in YOUR
+  files; ignore errors in files you do not own (an unresolved name from a
+  module not written yet is expected and is not yours to stub).
+- Builds are serialized by cargo's lock. Do not start more than one cargo
+  command at a time, and never pass `-j` above 4: the machine is small.
+- Do not edit files you do not own. If the shared types are missing a field
+  or helper you need, list it in your final report instead.
+- Final report: the files written, Nim lines covered, every `// PORT:` note,
+  and any proc you could not translate literally and why.

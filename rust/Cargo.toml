@@ -15,7 +15,15 @@ opt-level = 3
 codegen-units = 1
 lto = "thin"
 debug = 0
+overflow-checks = false
 
+# Nim's unsigned arithmetic wraps and its shift counts are masked; with
+# overflow checks off Rust's plain operators mean the same in every profile.
 [profile.dev]
 panic = "abort"
 opt-level = 1
+overflow-checks = false
+
+[profile.test]
+opt-level = 1
+overflow-checks = false

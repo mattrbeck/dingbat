@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dingbat Rust Port Progress</title>
+<meta name="claude:search" content="Progress tracker for porting the dingbat Game Boy, GBA and DS emulator from Nim to Rust. Shows phases, per-module port state with line counts, which build targets link and run, architectural findings and a work log. A status dashboard with tables and progress bars.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+:root {
+  /* Layout: one column, summary tiles, then phases beside targets, then module tables. */
+  --paper: #f3f4f7; --panel: #ffffff; --ink: #1c2233; --muted: #5d657a; --rule: #d9dce6;
+  --accent: #b4471a; --good: #1f7a4d; --warn: #a56a00; --idle: #7a8194;
+  --good-bg: #dff1e7; --warn-bg: #f7ebcf; --idle-bg: #e7e9f0; --accent-bg: #f6e1d6;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #14171f; --panel: #1c202b; --ink: #e6e8ef; --muted: #9aa1b4; --rule: #2e3443;
+  --accent: #e8824f; --good: #5fc790; --warn: #e0b04a; --idle: #8a91a5;
+  --good-bg: #183a2a; --warn-bg: #3d3113; --idle-bg: #272c39; --accent-bg: #40261a;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --paper: #14171f; --panel: #1c202b; --ink: #e6e8ef; --muted: #9aa1b4; --rule: #2e3443;
+  --accent: #e8824f; --good: #5fc790; --warn: #e0b04a; --idle: #8a91a5;
+  --good-bg: #183a2a; --warn-bg: #3d3113; --idle-bg: #272c39; --accent-bg: #40261a;
+  color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--body); }
+main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: flex; flex-direction: column; gap: 26px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 30px; } h2 { font-size: 20px; } h3 { font-size: 17px; }
+p { margin: 0; }
+.top { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between; border-bottom: 2px solid var(--accent); padding-bottom: 12px; }
+.top .meta { color: var(--muted); font: 13px var(--mono); }
+.now { max-width: 75ch; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; }
+.tile b { display: block; font: 600 26px var(--display); font-variant-numeric: tabular-nums; }
+.tile span { color: var(--muted); font-size: 13px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 26px; align-items: start; }
+.two > div { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+ol.phases, ul.findings, ul.log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+ol.phases li { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; }
+ol.phases p, .note { color: var(--muted); font-size: 13.5px; }
+ul.findings li { background: var(--panel); border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 4px; padding: 9px 12px; max-width: 95ch; }
+ul.log li { display: grid; grid-template-columns: 120px 1fr; gap: 10px; font-size: 13.5px; }
+ul.log time { color: var(--muted); font: 12.5px var(--mono); }
+.pill { display: inline-block; font: 500 12px var(--mono); padding: 2px 8px; border-radius: 99px; white-space: nowrap; background: var(--idle-bg); color: var(--idle); }
+.pill.done, .pill.verified { background: var(--good-bg); color: var(--good); }
+.pill.ported { background: var(--accent-bg); color: var(--accent); }
+.pill.wip { background: var(--warn-bg); color: var(--warn); }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.group header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; }
+.count { color: var(--muted); font: 13px var(--mono); }
+.bar { display: flex; height: 8px; background: var(--idle-bg); border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; } .b-ver { background: var(--good); } .b-done { background: var(--accent); } .b-wip { background: var(--warn); }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font: 500 12px var(--mono); color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+.path { font: 12.5px var(--mono); white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12.5px; }
+tr.s-todo .path:first-child { color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; }
+</style></head><body><main>
+<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-09 08:34 · commit 6efacb01</span></div>
+<p class="now"><b>Now:</b> Interop is proven on every target. Writing the porting conventions and the Game Boy core&#x27;s data model, then translating the GB core module by module.</p>
+<div class="tiles">
+<div class="tile"><b>0.3%</b><span>of core Nim lines ported (207 / 67,308)</span></div>
+<div class="tile"><b>0.3%</b><span>parity-verified against the Nim original</span></div>
+<div class="tile"><b>392</b><span>lines of Rust written</span></div>
+<div class="tile"><b>0</b><span>unsafe sites in core crates (8 at the C boundary)</span></div>
+<div class="tile"><b>4 / 4</b><span>targets linking Nim + Rust together</span></div>
+</div>
+<div class="two">
+<div><h2>Phases</h2><ol class="phases"><li class="done"><span class="pill done">Done</span><div><b>Survey</b><p>82,000 lines of Nim. Each core is one translation unit built with include; only common/ has real module boundaries.</p></div></li>
+<li class="done"><span class="pill done">Done</span><div><b>Nim and Rust in one binary</b><p>Rust static library behind a C ABI, Nim bindings, a -d:rust switch per module. LZ4 is the first leaf and matches byte for byte.</p></div></li>
+<li class="done"><span class="pill done">Done</span><div><b>Same link on wasm and iOS</b><p>Emscripten build runs the parity test under node; device and simulator slices link.</p></div></li>
+<li class="wip"><span class="pill wip">In progress</span><div><b>Conventions and data model</b><p>How each Nim construct maps to Rust, and the GB state structs every module shares.</p></div></li>
+<li class="todo"><span class="pill todo">Next</span><div><b>Shared modules</b><p>Scheduler, serialize, PSG, resampler, cheats and the other common/ leaves, each held to its Nim original.</p></div></li>
+<li class="todo"><span class="pill todo">Next</span><div><b>Game Boy core</b><p>Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes.</p></div></li>
+<li class="todo"><span class="pill todo">Next</span><div><b>Minimal front ends</b><p>Headless test runner, a web page on wasm, and the existing front ends driving the Rust core.</p></div></li>
+<li class="todo"><span class="pill todo">Next</span><div><b>GBA core, then DS core</b><p>Same method, in that order.</p></div></li>
+<li class="todo"><span class="pill todo">Next</span><div><b>Evaluation</b><p>Speed, binary size, test results, what the approach costs and whether to continue.</p></div></li></ol></div>
+<div><h2>Targets</h2><div class="scroll"><table><thead><tr><th>Target</th><th>Rust triple</th><th>Builds</th><th>Links with Nim</th><th>Runs</th><th>Notes</th></tr></thead><tbody><tr><td>macOS / Linux native</td><td class="path">aarch64-apple-darwin</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td class="note">Parity test passes; LZ4 14 ms Nim, 15 ms Rust.</td></tr>
+<tr><td>Web (emscripten)</td><td class="path">wasm32-unknown-emscripten</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td class="note">Linked by emcc with the Nim objects; passes under node.</td></tr>
+<tr><td>iOS device</td><td class="path">aarch64-apple-ios</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill wip">not run</span></td><td class="note">Links against the iPhoneOS SDK.</td></tr>
+<tr><td>iOS simulator</td><td class="path">aarch64-apple-ios-sim</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill wip">not run</span></td><td class="note">Links; no simulator was booted to run it.</td></tr></tbody></table></div>
+<h2 style="margin-top:14px">Work log</h2><ul class="log"><li><time>12-09 08:40</time><span>Added emscripten and iOS Rust targets; parity test runs as wasm and links for both iOS slices.</span></li>
+<li><time>12-09 08:30</time><span>Rust workspace, C-ABI library and Nim bindings. LZ4 ported; 200 random buffers compress to identical bytes.</span></li>
+<li><time>12-09 08:10</time><span>Surveyed the tree, toolchains and build scripts.</span></li></ul></div>
+</div>
+<div><h2>Findings and rough edges</h2></div>
+<ul class="findings"><li><b>The cores cannot be split below the core boundary.</b> gb.nim and gba.nim include their parts into one translation unit, and every proc takes the whole machine object. Moving one part (say the timer) to Rust would mean mirroring struct layouts and crossing the language boundary several times per CPU cycle. The workable seams are the common/ leaves and the whole core behind the front-end API.</li>
+<li><b>Save states are the parity oracle.</b> The state format is a field-by-field byte stream, and the Rust core has to read and write it anyway for users&#x27; existing states. Running the Nim and Rust cores side by side and comparing state bytes each frame gives exact agreement checks without the full test train.</li>
+<li><b>Integer semantics line up.</b> Measured: Nim masks shift counts, wraps unsigned arithmetic and truncates division exactly as Rust does with overflow checks off. The port builds every profile that way, so plain operators translate one to one.</li>
+<li><b>Scheduler callbacks need a different shape.</b> The Nim scheduler holds closures that capture the machine. Rust ownership does not allow that without unsafe, so the scheduler returns due events and the machine dispatches them.</li>
+<li><b>Caught Defects have no free equivalent.</b> The Nim front ends catch index and range Defects at the C boundary to survive a hostile state file. In Rust that is a panic: catchable on native and iOS, an abort on wasm unless exception support is turned on. Load paths need to return errors instead.</li>
+<li><b>Hundreds of compile-time knobs.</b> gb.nim alone has about 250 intdefine and booldefine constants that tools/knobsweep.py varies per build. They become Rust consts read from the build environment so sweeps keep working.</li>
+<li><b>Unsafe stays at the boundary.</b> The core crate forbids unsafe code outright. Every raw pointer lives in the small C-ABI crate, which disappears once nothing is left in Nim.</li></ul>
+<div><h2>Modules</h2><p class="note">Every Nim source file and where it stands. The bars show verified, ported and in-progress lines.</p></div>
+<div class="legend"><span class="pill todo">Not started</span><span class="pill wip">In progress</span><span class="pill ported">Ported</span><span class="pill verified">Parity verified</span><span class="pill skip">Stays / not needed</span></div>
+<section class="group"><header><h3>Shared modules</h3>
+<span class="count">207 / 6,517 Nim lines ported · 3%</span></header>
+<div class="bar" role="img" aria-label="207 of 6,517 lines ported"><i class="b-ver" style="width:3.18%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
+<div class="scroll"><table><thead><tr><th>Nim module</th><th class="num">Lines</th><th>State</th><th>Rust module</th><th class="num">Lines</th><th>Notes</th></tr></thead>
+<tbody><tr class="s-todo"><td class="path">common/atomicfile.nim</td><td class="num">52</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/audio_out.nim</td><td class="num">75</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/cheats.nim</td><td class="num">796</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/config.nim</td><td class="num">779</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/emu.nim</td><td class="num">6</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/fastpack.nim</td><td class="num">76</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/inflate_bound.nim</td><td class="num">81</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/input.nim</td><td class="num">7</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/lcd_response.nim</td><td class="num">241</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/linkproto.nim</td><td class="num">285</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/linksync.nim</td><td class="num">101</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/lut_macros.nim</td><td class="num">46</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-verified"><td class="path">common/lz4.nim</td><td class="num">207</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/lz4.rs</td><td class="num">301</td><td class="note">Byte-identical output; -d:rust routes callers to it.</td></tr>
+<tr class="s-todo"><td class="path">common/psg.nim</td><td class="num">332</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/psg_channels.nim</td><td class="num">1,441</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/resampler.nim</td><td class="num">38</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/rewind.nim</td><td class="num">504</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/rewind_codecs.nim</td><td class="num">131</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/rom_exts.nim</td><td class="num">12</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/scheduler.nim</td><td class="num">356</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/serialize.nim</td><td class="num">693</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/test_output.nim</td><td class="num">20</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/timestretch.nim</td><td class="num">168</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/util.nim</td><td class="num">46</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">common/web_audio.nim</td><td class="num">24</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr></tbody></table></div></section><section class="group"><header><h3>Game Boy / Color core</h3>
+<span class="count">0 / 20,406 Nim lines ported · 0%</span></header>
+<div class="bar" role="img" aria-label="0 of 20,406 lines ported"><i class="b-ver" style="width:0.00%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
+<div class="scroll"><table><thead><tr><th>Nim module</th><th class="num">Lines</th><th>State</th><th>Rust module</th><th class="num">Lines</th><th>Notes</th></tr></thead>
+<tbody><tr class="s-todo"><td class="path">gb/apu/psg_host.nim</td><td class="num">192</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/apu.nim</td><td class="num">611</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/cb_opcodes.nim</td><td class="num">125</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/cpu.nim</td><td class="num">887</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/fifo_ppu.nim</td><td class="num">3,524</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/gb.nim</td><td class="num">3,833</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/interrupts.nim</td><td class="num">139</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/joypad.nim</td><td class="num">75</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/link.nim</td><td class="num">189</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/camera.nim</td><td class="num">270</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/huc1.nim</td><td class="num">40</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/huc3.nim</td><td class="num">130</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc.nim</td><td class="num">234</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc1.nim</td><td class="num">59</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc2.nim</td><td class="num">31</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc3.nim</td><td class="num">91</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc5.nim</td><td class="num">46</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc6.nim</td><td class="num">202</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mbc7.nim</td><td class="num">296</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/mmm01.nim</td><td class="num">124</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/rom.nim</td><td class="num">22</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/mbc/tama5.nim</td><td class="num">127</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/memory.nim</td><td class="num">1,369</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/opcodes.nim</td><td class="num">1,546</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/ppu.nim</td><td class="num">3,074</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/printer.nim</td><td class="num">334</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/rollback.nim</td><td class="num">226</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/savestate.nim</td><td class="num">1,501</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/serial.nim</td><td class="num">300</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/sgb.nim</td><td class="num">425</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gb/timer.nim</td><td class="num">384</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr></tbody></table></div></section><section class="group"><header><h3>Game Boy Advance core</h3>
+<span class="count">0 / 23,588 Nim lines ported · 0%</span></header>
+<div class="bar" role="img" aria-label="0 of 23,588 lines ported"><i class="b-ver" style="width:0.00%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
+<div class="scroll"><table><thead><tr><th>Nim module</th><th class="num">Lines</th><th>State</th><th>Rust module</th><th class="num">Lines</th><th>Notes</th></tr></thead>
+<tbody><tr class="s-todo"><td class="path">gba/apu/dma_channels.nim</td><td class="num">394</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/apu/psg_host.nim</td><td class="num">217</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/apu.nim</td><td class="num">630</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/arm/arm.nim</td><td class="num">872</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/arm/lut.nim</td><td class="num">40</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/bus.nim</td><td class="num">1,994</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/cartridge.nim</td><td class="num">54</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/contention.nim</td><td class="num">364</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/cpu.nim</td><td class="num">1,053</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/dma.nim</td><td class="num">880</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/gba.nim</td><td class="num">2,381</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/gpio.nim</td><td class="num">119</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/gs_bon.nim</td><td class="num">609</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/hle_bios.nim</td><td class="num">475</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/hle_bios_image.nim</td><td class="num">800</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/hle_sound.nim</td><td class="num">1,775</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/interrupts.nim</td><td class="num">370</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/keypad.nim</td><td class="num">109</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/link.nim</td><td class="num">314</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/mmio.nim</td><td class="num">153</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/mp2k.nim</td><td class="num">2,181</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/netcore.nim</td><td class="num">926</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/netlink.nim</td><td class="num">293</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/pipeline.nim</td><td class="num">18</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/ppu.nim</td><td class="num">1,598</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/reg.nim</td><td class="num">283</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/rollback.nim</td><td class="num">190</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/rtc.nim</td><td class="num">357</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/rtc_calendar.nim</td><td class="num">241</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/savestate.nim</td><td class="num">1,668</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/serial.nim</td><td class="num">354</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage/eeprom.nim</td><td class="num">174</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage/flash.nim</td><td class="num">21</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage/none.nim</td><td class="num">10</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage/pending.nim</td><td class="num">101</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage/sram.nim</td><td class="num">13</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage.nim</td><td class="num">60</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/storage_chip.nim</td><td class="num">181</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/thumb/thumb.nim</td><td class="num">427</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/timer.nim</td><td class="num">221</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">gba/waitloop.nim</td><td class="num">668</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr></tbody></table></div></section><section class="group"><header><h3>DS core</h3>
+<span class="count">0 / 16,797 Nim lines ported · 0%</span></header>
+<div class="bar" role="img" aria-label="0 of 16,797 lines ported"><i class="b-ver" style="width:0.00%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
+<div class="scroll"><table><thead><tr><th>Nim module</th><th class="num">Lines</th><th>State</th><th>Rust module</th><th class="num">Lines</th><th>Notes</th></tr></thead>
+<tbody><tr class="s-todo"><td class="path">nds/air.nim</td><td class="num">67</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/arm/cp15.nim</td><td class="num">121</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/arm/cpu.nim</td><td class="num">1,396</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/boot.nim</td><td class="num">286</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/bus7.nim</td><td class="num">468</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/bus9.nim</td><td class="num">1,071</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/cheats.nim</td><td class="num">414</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu/capsurvey.nim</td><td class="num">116</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu/engine2d.nim</td><td class="num">1,314</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu/gpu.nim</td><td class="num">690</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu3d/geometry.nim</td><td class="num">630</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu3d/gpu3d.nim</td><td class="num">720</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu3d/gpuexport.nim</td><td class="num">106</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/gpu3d/render.nim</td><td class="num">1,248</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/hle_bios.nim</td><td class="num">500</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/hle_bios_image.nim</td><td class="num">154</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/backup.nim</td><td class="num">399</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/cart.nim</td><td class="num">402</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/cartcrypt.nim</td><td class="num">252</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/divsqrt.nim</td><td class="num">133</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/dma.nim</td><td class="num">182</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/input.nim</td><td class="num">55</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/ipc.nim</td><td class="num">105</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/irq.nim</td><td class="num">55</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/mic.nim</td><td class="num">75</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/rtc.nim</td><td class="num">486</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/slot2.nim</td><td class="num">338</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/spi.nim</td><td class="num">403</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/spu.nim</td><td class="num">498</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/timers.nim</td><td class="num">90</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/io/wifi.nim</td><td class="num">1,084</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/mem/vram.nim</td><td class="num">376</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/nds.nim</td><td class="num">819</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/quirky.nim</td><td class="num">18</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/rewinding.nim</td><td class="num">43</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/savestate.nim</td><td class="num">1,187</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/sched.nim</td><td class="num">97</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">nds/timing.nim</td><td class="num">399</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr></tbody></table></div></section><section class="group"><header><h3>Front ends</h3>
+<span class="count">0 / 15,021 Nim lines ported · 0%</span></header>
+<div class="bar" role="img" aria-label="0 of 15,021 lines ported"><i class="b-ver" style="width:0.00%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
+<div class="scroll"><table><thead><tr><th>Nim module</th><th class="num">Lines</th><th>State</th><th>Rust module</th><th class="num">Lines</th><th>Notes</th></tr></thead>
+<tbody><tr class="s-todo"><td class="path">frontend/bios_selection.nim</td><td class="num">153</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/cheats_widget.nim</td><td class="num">118</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/config_editor.nim</td><td class="num">217</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/controller_widget.nim</td><td class="num">148</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/file_explorer.nim</td><td class="num">149</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/game_load.nim</td><td class="num">221</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/game_lock.nim</td><td class="num">202</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/gb_debug.nim</td><td class="num">238</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/gba_debug.nim</td><td class="num">272</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/general_widget.nim</td><td class="num">30</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/gui_driver.nim</td><td class="num">367</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/held_input.nim</td><td class="num">211</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/imgui_paths.nim</td><td class="num">20</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/imgui_sdl3.nim</td><td class="num">22</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/keybindings_widget.nim</td><td class="num">139</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/link_cable.nim</td><td class="num">398</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/nds_game.nim</td><td class="num">464</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/notice.nim</td><td class="num">68</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/online_link.nim</td><td class="num">1,905</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/persist.nim</td><td class="num">98</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/present_shader.nim</td><td class="num">348</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/presenter.nim</td><td class="num">211</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/presenter_gl.nim</td><td class="num">233</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/rtc.nim</td><td class="num">203</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/save_states_widget.nim</td><td class="num">213</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/util.nim</td><td class="num">20</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/video_widget.nim</td><td class="num">108</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">frontend/window_restore.nim</td><td class="num">89</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">dingbat.nim</td><td class="num">2,980</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">dingbat_wasm.nim</td><td class="num">1,938</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">dingbat_ios.nim</td><td class="num">2,615</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr>
+<tr class="s-todo"><td class="path">dingbat_nds_wasm.nim</td><td class="num">623</td><td><span class="pill todo">Not started</span></td><td class="path"></td><td class="num"></td><td class="note"></td></tr></tbody></table></div></section>
+</main></body></html>

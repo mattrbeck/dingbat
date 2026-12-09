@@ -1,0 +1,104 @@
+//! The Game Boy / Game Boy Color core: port of `src/dingbat/gb/`.
+//!
+//! gb.nim `include`s every file below into one namespace; the glob re-exports
+//! keep that, so any proc is reachable by its bare name from any file here.
+//! gb.nim itself is split in three: `knobs` (its compile-time constants),
+//! `types` (its type section) and `gb` (its procs).
+
+pub use crate::common::host::*;
+pub use crate::common::input::*;
+pub use crate::common::scheduler::*;
+pub use crate::common::serialize::*;
+pub use crate::nim::*;
+pub use crate::{knob, nim_enum};
+
+#[path = "knobs.rs"]
+pub mod knobs;
+pub use knobs::*;
+#[path = "types.rs"]
+pub mod types;
+pub use types::*;
+#[path = "gb.rs"]
+pub mod gb;
+pub use gb::*;
+#[path = "mbc/mbc.rs"]
+pub mod mbc;
+pub use mbc::*;
+#[path = "mbc/rom.rs"]
+pub mod rom;
+pub use rom::*;
+#[path = "mbc/mbc1.rs"]
+pub mod mbc1;
+pub use mbc1::*;
+#[path = "mbc/mbc2.rs"]
+pub mod mbc2;
+pub use mbc2::*;
+#[path = "mbc/mbc3.rs"]
+pub mod mbc3;
+pub use mbc3::*;
+#[path = "mbc/mbc5.rs"]
+pub mod mbc5;
+pub use mbc5::*;
+#[path = "mbc/mbc7.rs"]
+pub mod mbc7;
+pub use mbc7::*;
+#[path = "mbc/huc1.rs"]
+pub mod huc1;
+pub use huc1::*;
+#[path = "mbc/huc3.rs"]
+pub mod huc3;
+pub use huc3::*;
+#[path = "mbc/mmm01.rs"]
+pub mod mmm01;
+pub use mmm01::*;
+#[path = "mbc/mbc6.rs"]
+pub mod mbc6;
+pub use mbc6::*;
+#[path = "mbc/camera.rs"]
+pub mod camera;
+pub use camera::*;
+#[path = "mbc/tama5.rs"]
+pub mod tama5;
+pub use tama5::*;
+#[path = "apu/psg_host.rs"]
+pub mod psg_host;
+pub use psg_host::*;
+#[path = "apu.rs"]
+pub mod apu;
+pub use apu::*;
+#[path = "interrupts.rs"]
+pub mod interrupts;
+pub use interrupts::*;
+#[path = "serial.rs"]
+pub mod serial;
+pub use serial::*;
+#[path = "timer.rs"]
+pub mod timer;
+pub use timer::*;
+#[path = "sgb.rs"]
+pub mod sgb;
+pub use sgb::*;
+#[path = "joypad.rs"]
+pub mod joypad;
+pub use joypad::*;
+#[path = "ppu.rs"]
+pub mod ppu;
+pub use ppu::*;
+#[path = "fifo_ppu.rs"]
+pub mod fifo_ppu;
+pub use fifo_ppu::*;
+#[path = "memory.rs"]
+pub mod memory;
+pub use memory::*;
+#[path = "cb_opcodes.rs"]
+pub mod cb_opcodes;
+pub use cb_opcodes::*;
+#[path = "opcodes.rs"]
+pub mod opcodes;
+pub use opcodes::*;
+#[path = "cpu.rs"]
+pub mod cpu;
+pub use cpu::*;
+#[path = "savestate.rs"]
+pub mod savestate;
+pub use savestate::*;

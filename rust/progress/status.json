@@ -1,0 +1,38 @@
+{
+  "now": "Interop is proven on every target. Writing the porting conventions and the Game Boy core's data model, then translating the GB core module by module.",
+  "targets_ok": "4 / 4",
+  "phases": [
+    {"state": "done", "title": "Survey", "detail": "82,000 lines of Nim. Each core is one translation unit built with include; only common/ has real module boundaries."},
+    {"state": "done", "title": "Nim and Rust in one binary", "detail": "Rust static library behind a C ABI, Nim bindings, a -d:rust switch per module. LZ4 is the first leaf and matches byte for byte."},
+    {"state": "done", "title": "Same link on wasm and iOS", "detail": "Emscripten build runs the parity test under node; device and simulator slices link."},
+    {"state": "wip", "title": "Conventions and data model", "detail": "How each Nim construct maps to Rust, and the GB state structs every module shares."},
+    {"state": "todo", "title": "Shared modules", "detail": "Scheduler, serialize, PSG, resampler, cheats and the other common/ leaves, each held to its Nim original."},
+    {"state": "todo", "title": "Game Boy core", "detail": "Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes."},
+    {"state": "todo", "title": "Minimal front ends", "detail": "Headless test runner, a web page on wasm, and the existing front ends driving the Rust core."},
+    {"state": "todo", "title": "GBA core, then DS core", "detail": "Same method, in that order."},
+    {"state": "todo", "title": "Evaluation", "detail": "Speed, binary size, test results, what the approach costs and whether to continue."}
+  ],
+  "targets": [
+    {"name": "macOS / Linux native", "triple": "aarch64-apple-darwin", "builds": "yes", "links": "yes", "runs": "yes", "note": "Parity test passes; LZ4 14 ms Nim, 15 ms Rust."},
+    {"name": "Web (emscripten)", "triple": "wasm32-unknown-emscripten", "builds": "yes", "links": "yes", "runs": "yes", "note": "Linked by emcc with the Nim objects; passes under node."},
+    {"name": "iOS device", "triple": "aarch64-apple-ios", "builds": "yes", "links": "yes", "runs": "not run", "note": "Links against the iPhoneOS SDK."},
+    {"name": "iOS simulator", "triple": "aarch64-apple-ios-sim", "builds": "yes", "links": "yes", "runs": "not run", "note": "Links; no simulator was booted to run it."}
+  ],
+  "findings": [
+    {"title": "The cores cannot be split below the core boundary.", "body": "gb.nim and gba.nim include their parts into one translation unit, and every proc takes the whole machine object. Moving one part (say the timer) to Rust would mean mirroring struct layouts and crossing the language boundary several times per CPU cycle. The workable seams are the common/ leaves and the whole core behind the front-end API."},
+    {"title": "Save states are the parity oracle.", "body": "The state format is a field-by-field byte stream, and the Rust core has to read and write it anyway for users' existing states. Running the Nim and Rust cores side by side and comparing state bytes each frame gives exact agreement checks without the full test train."},
+    {"title": "Integer semantics line up.", "body": "Measured: Nim masks shift counts, wraps unsigned arithmetic and truncates division exactly as Rust does with overflow checks off. The port builds every profile that way, so plain operators translate one to one."},
+    {"title": "Scheduler callbacks need a different shape.", "body": "The Nim scheduler holds closures that capture the machine. Rust ownership does not allow that without unsafe, so the scheduler returns due events and the machine dispatches them."},
+    {"title": "Caught Defects have no free equivalent.", "body": "The Nim front ends catch index and range Defects at the C boundary to survive a hostile state file. In Rust that is a panic: catchable on native and iOS, an abort on wasm unless exception support is turned on. Load paths need to return errors instead."},
+    {"title": "Hundreds of compile-time knobs.", "body": "gb.nim alone has about 250 intdefine and booldefine constants that tools/knobsweep.py varies per build. They become Rust consts read from the build environment so sweeps keep working."},
+    {"title": "Unsafe stays at the boundary.", "body": "The core crate forbids unsafe code outright. Every raw pointer lives in the small C-ABI crate, which disappears once nothing is left in Nim."}
+  ],
+  "log": [
+    {"when": "12-09 08:10", "what": "Surveyed the tree, toolchains and build scripts."},
+    {"when": "12-09 08:30", "what": "Rust workspace, C-ABI library and Nim bindings. LZ4 ported; 200 random buffers compress to identical bytes."},
+    {"when": "12-09 08:40", "what": "Added emscripten and iOS Rust targets; parity test runs as wasm and links for both iOS slices."}
+  ],
+  "modules": {
+    "common/lz4.nim": {"state": "verified", "rust": "crates/dingbat-core/src/common/lz4.rs", "note": "Byte-identical output; -d:rust routes callers to it."}
+  }
+}
