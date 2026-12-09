@@ -180,7 +180,10 @@ fn new_mbc(rom: Vec<u8>, ram: Vec<u8>, sav_path: &str, has_battery: bool, kind: 
 
 // PORT: readFile raises IOError in Nim; here the error is returned.
 pub fn load_cartridge(rom_path: &str) -> std::io::Result<Mbc> {
-    let raw = std::fs::read(rom_path)?;
+    load_cartridge_bytes(std::fs::read(rom_path)?, rom_path)
+}
+
+pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc> {
     // ROMs are a power of two >= 32 KiB, padded with $FF (open bus).
     let mut size: usize = 0x8000;
     while size < raw.len() {
@@ -227,7 +230,7 @@ pub fn load_cartridge(rom_path: &str) -> std::io::Result<Mbc> {
         _ => 0,
     };
 
-    let sav_path = change_file_ext(rom_path, ".sav");
+    let sav_path = if rom_path.is_empty() { String::new() } else { change_file_ext(rom_path, ".sav") };
 
     let mut cart: Mbc;
     match cart_type {

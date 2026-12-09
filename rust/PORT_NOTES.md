@@ -83,3 +83,24 @@ joypad.rs): `gb_harness_input`, `gb_harness_ops`, `gb_harness_op`.
 
 `new_<component>` procs return the component by value
 (`new_gb_memory(gb: &mut Gb) -> GbMemory` if the Nim takes the machine).
+
+## common/ APIs now finished (read the files for full signatures)
+
+- `serialize.rs`: `make_state_bytes(core, rom_checksum, rom_size, payload: &[u8], thumbnail: &[u8], thumb_w: u16, thumb_h: u16, whole_rom) -> Vec<u8>`, `make_state_bytes_plain(core, rom_checksum, rom_size, payload, whole_rom)`, `write_state_file(...)`/`write_state_file_plain(...) -> io::Result<()>`, `pack_state(&[u8]) -> Vec<u8>`, `unpack_state(&[u8]) -> Result<Vec<u8>, StateError>`, `parse_state_payload(raw, core, rom_checksum, rom_size, origin: &str, legacy_checksums: &[u32], whole_rom) -> Result<StatePayload { payload, rev }, StateError>`, `state_names_rom(...) -> Result<bool, StateError>`, `read_state_payload(path, ...) -> Result<StatePayload, StateError>`, `parse_state_thumbnail(&[u8]) -> StateThumbnail { w, h, pixels }`, `downscale_bgr555`, `bgr555_bytes`, `restore_backup(|| -> Result<(), StateError>)`, `last_state_error()`, `set_last_state_error(&str)`, `last_state_reject_kind()`, `set_last_state_reject_kind(k)`.
+- `cheats.rs`: `trait MemHooks` (six `&mut self` methods), `CheatEngine { platform, cheats, rom_backup }`, `new_cheat_engine(platform)`, `apply_ram<H: MemHooks>(&CheatEngine, &mut H)`, `apply_rom(&mut CheatEngine, &mut [u8])`, `revert_rom(&mut CheatEngine, &mut [u8])`, `has_rom_patches(&CheatEngine)`, `parse_cheat`, `serialize`, `deserialize`. Not glob-imported into `gb` (its `serialize`/`deserialize`/`apply` names are too general): use `crate::common::cheats::...`.
+- `lcd_response.rs`, `inflate_bound.rs`: front-end side; not needed inside the core.
+
+## Sound (gb/apu.rs, gb/apu/psg_host.rs, common/psg_channels.rs) — finished
+
+- `apu_read(gb, idx) -> u8`, `apu_write(gb, idx, val)`, `get_sample(gb)`, `tick_frame_sequencer(gb)`, `gb_rebase(gb) -> CycleCount`, `new_gb_apu(gb, headless) -> GbApu`, `apu_env_late_run(&mut gb.apu)`, `ch4_resync_divisor(&mut gb.apu.channel4)`.
+- Channel procs take the host first and a selector instead of the channel: `PsgChSel { Ch1, Ch2, Ch3, Ch4 }` (glob-exported). `sq_pcm_edge_zero(gb, Ch1)` / `(gb, Ch2)` — NOT `(ch, gb)`. Square procs (`sq_*`, `psg_nrx4_length`, ...) take `which: PsgChSel`; one-channel procs (`ch1_*`, `ch3_*`, `ch4_*`) drop the channel parameter: `ch1_write(gb, nr, val)`. Grep `common/psg_channels.rs` for the exact form before calling.
+- timer.rs must provide `apu_div_phase(gb: &mut Gb) -> isize` and `apu_div_period(gb: &mut Gb) -> isize`.
+- Resampler / time-stretch procs are methods: `r.write(x)`, `ts.push(..)`, `ts.pull()`, `ts.reset()`.
+
+## Name collisions settled (several Nim procs share a name across components)
+
+- `skip_boot(component, gb)` exists four times in Nim. Rust names: `skip_boot_cpu(gb)` (cpu.rs), `skip_boot_memory(gb)` (memory.rs), `skip_boot_ppu(gb)` (ppu.rs, done), `skip_boot_timer(gb)` (timer.rs). `gb_skip_boot` in gb.rs calls those.
+- In general: when dropping the component parameter makes two procs collide, each gets `_<component>` appended (`handle_input_joypad`).
+- `M2_144_EARLY_DOT` (a parameterless Nim template reading the caller's `gb`) is `M2_144_EARLY_DOT(gb) -> i32`.
+- `fifo_sync` (the template in gb.nim between the includes, ~line 3400) is defined in gb.rs by the glue owner as `#[inline(always)] pub fn fifo_sync(gb: &mut Gb)`.
+- ppu.rs (lines 1..1520 of ppu.nim) is finished: grep it for signatures. Component-only readers take `&GbPpu` (`lcd_enabled(&gb.ppu)`, `mode_flag(&gb.ppu)`, `sprite_height(&gb.ppu) -> isize`, ...); `cpu_vram_open(&gb.ppu, is_write, cgb, ds)`, `cpu_oam_open(&gb.ppu, is_write, mcycle_dots: i32, open_late, ds, cgb)`; `set_coincidence_flag(&mut gb.ppu, on)`; `oam_bug_access(gb, kind, address, val)`; `mixer_write_repaint(gb, back, latency, skip)`; `new_ppu_base(cgb) -> GbPpu`. `DOTS_PER_FRAME` is `isize`.

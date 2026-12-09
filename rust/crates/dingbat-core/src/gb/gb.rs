@@ -4,6 +4,8 @@ use super::*;
 
 use std::cell::Cell;
 
+use crate::common::cheats::{apply_ram, apply_rom, cpGB, new_cheat_engine, MemHooks};
+
 // ==================== FETCHER ORDER ====================
 
 /// Nim `array[-5 .. 23, FetchStage]`: index with `(step + 5) as usize`.
@@ -895,4 +897,506 @@ pub fn gb_mixer_latency(gb: &mut Gb) -> i32 {
 #[inline]
 pub fn gb_lcdc_mixer_latency(gb: &mut Gb) -> i32 {
     if gb.cgb_enabled { CGB_LCDC_MIXER_LATENCY as i32 } else { 0i32 }
+}
+
+// ==================== MACHINE GLUE (gb.nim, between and after the includes) ====================
+
+#[inline]
+pub fn gb_sync_cgb_native(gb: &mut Gb) {
+    // PORT: Nim's `gb.memory != nil` is always true here; a machine before
+    // post_init has the default memory, whose empty boot ROM gives the nil answer.
+    gb.cgb_native = gb.cgb_enabled && (gb.cgb_flag != cgbNone || gb.memory.bootrom.len() > 0);
+    // The boot ROM copies a bit-7 header byte to KEY0; bit 3 wins over bit 2.
+    gb.cgb_ext_io = gb.cgb_native || (gb.cgb_enabled && (gb.cartridge.rom[0x0143] & 0x88u8) == 0x88u8);
+}
+
+/// Nim template `fifo_sync`.
+#[inline(always)]
+pub fn fifo_sync(gb: &mut Gb) {
+    if gb.ppu.lazy_end != 0 {
+        fifo_lazy_sync(gb);
+    }
+}
+
+knob!(GB_IDLE_SKIP: isize = 1);
+
+/// Nim `set[EventType]`: bit = ordinal.
+pub const GB_APU_EVENTS: u64 = (1u64 << (etAPUFrameSeq as u64))
+    | (1u64 << (etAPUSample as u64))
+    | (1u64 << (etAPUChannel1 as u64))
+    | (1u64 << (etAPUChannel2 as u64))
+    | (1u64 << (etAPUChannel3 as u64))
+    | (1u64 << (etAPUChannel4 as u64));
+
+// PORT: dropped when defined(cpu_testbus) (gb_testbus_read / gb_testbus_write).
+
+// ==================== HARDWARE REVISION ====================
+
+// PORT: Nim `const GB_UNUSABLE_ZERO = defined(gb_unusable_zero)`; a knob here,
+// so the control arm stays reachable (DINGBAT_GB_UNUSABLE_ZERO=1).
+knob!(GB_UNUSABLE_ZERO: bool = false);
+
+pub fn gb_quirks_for(rev: GbRevision) -> GbQuirks {
+    GbQuirks {
+        length_clock_any_nrx4: matches!(rev, grCgb0 | grCgbAB),
+        mixer_write_immediate: matches!(rev, grCgbD | grCgbE),
+        wx_write_late: rev == grAgb,
+        scy_fetch_latch: matches!(rev, grCgbD | grCgbE | grAgb),
+        pcm_read_edge_zero: matches!(rev, grCgb0 | grCgbAB | grCgbC),
+        cgb_c_or_older: matches!(rev, grCgb0 | grCgbAB | grCgbC),
+        square_reload_halftick: matches!(rev, grCgbD | grCgbE),
+        lyc_compare_hold: matches!(rev, grCgbD | grCgbE | grAgb),
+        oam_read_open_late: rev == grCgbE,
+        spsw_div_mid_taps_slow: rev == grCgbE,
+        spsw_irq_leaf_hold_short: rev == grCgbE,
+        spsw_apu_rephase_2mhz: rev == grCgbE,
+        env_clock_ds_late: rev == grCgbE,
+        ly_read_edge_late: matches!(rev, grCgbD | grCgbE | grAgb),
+        m1_end_no_mode0: matches!(rev, grCgbD | grCgbE | grAgb),
+        unusable_region: if GB_UNUSABLE_ZERO {
+            urZero
+        } else {
+            match rev {
+                grCgb0 | grCgbAB | grCgbC => urRamMasked,
+                grCgbD => urRamPlain,
+                grCgbE | grAgb => urNibbleEcho,
+                _ => urZero, // DMG / MGB / SGB / SGB2
+            }
+        },
+    }
+}
+
+pub fn gb_boot_model_for(rev: GbRevision) -> GbBootModel {
+    match rev {
+        grDmg0 => bmDmg0,
+        grDmgABC => bmDmgABC,
+        grMgb => bmMgb,
+        grSgb => bmSgb,
+        grSgb2 => bmSgb2,
+        grCgb0 => bmCgb0,
+        grCgbAB | grCgbC | grCgbD | grCgbE => bmCgbABCDE,
+        grAgb => bmAgb,
+    }
+}
+
+pub fn gb_set_revision(gb: &mut Gb, rev: GbRevision) {
+    gb.revision = rev;
+    gb.boot_model = gb_boot_model_for(rev);
+    gb.quirks = gb_quirks_for(rev);
+}
+
+pub fn gb_revision_from_name(name: &str) -> (GbRevision, bool) {
+    match name.to_ascii_lowercase().as_str() {
+        "dmg0" => (grDmg0, true),
+        "dmg" | "dmga" | "dmgb" | "dmgc" | "dmgabc" | "dmgabcmgb" => (grDmgABC, true),
+        "mgb" => (grMgb, true),
+        "sgb" | "s" => (grSgb, true),
+        "sgb2" => (grSgb2, true),
+        "cgb0" => (grCgb0, true),
+        "cgb0b" | "cgba" | "cgbab" | "cgbb" => (grCgbAB, true),
+        "cgbc" | "cgb0bc" | "cgbbc" => (grCgbC, true),
+        "cgbd" | "cgbcd" => (grCgbD, true),
+        "cgb" | "cgbe" | "cgbde" | "cgbcde" | "cgbabcde" | "c" => (grCgbE, true),
+        "agb" | "ags" | "a" => (grAgb, true),
+        _ => (grCgbE, false),
+    }
+}
+
+// ==================== NEW_GB + POST_INIT ====================
+
+pub fn new_gb(
+    bootrom_path: &str,
+    rom_path: &str,
+    headless: bool,
+    run_bios: bool,
+    force_cgb: bool,
+    force_dmg: bool,
+) -> std::io::Result<Box<Gb>> {
+    let cartridge = load_cartridge(rom_path)?;
+    // A boot ROM only implies CGB mode when it *is* a CGB boot ROM: the DMG one
+    // is 256 bytes, the CGB one 0x900.
+    let cgb_bootrom = bootrom_path.len() > 0
+        && run_bios
+        && std::path::Path::new(bootrom_path).is_file()
+        && std::fs::metadata(bootrom_path)?.len() > 0x100;
+    Ok(new_gb_from_cartridge(cartridge, bootrom_path, rom_path, headless, run_bios, force_cgb, force_dmg, cgb_bootrom))
+}
+
+/// PORT: no Nim counterpart. `new_gb` for a host with no file system (web):
+/// the ROM and boot ROM arrive as bytes. The cartridge has no `.sav` path (the
+/// host keeps saves). The boot ROM goes into `gb.memory.bootrom`, which
+/// `post_init` keeps (see there) because `bootrom_path` is empty.
+pub fn new_gb_from_bytes(
+    rom: Vec<u8>,
+    bootrom: Option<Vec<u8>>,
+    headless: bool,
+    run_bios: bool,
+    force_cgb: bool,
+    force_dmg: bool,
+) -> Box<Gb> {
+    // PORT: needs `load_cartridge_bytes(raw, rom_path)` from mbc.rs: the body of
+    // load_cartridge after its read, with no `.sav` path for an empty rom_path.
+    // Without a `.sav` path it does no I/O, so it cannot fail.
+    let cartridge = load_cartridge_bytes(rom, "").expect("a cartridge with no .sav path does no I/O");
+    let cgb_bootrom = run_bios && bootrom.as_ref().is_some_and(|b| b.len() > 0x100);
+    let mut gb = new_gb_from_cartridge(cartridge, "", "", headless, run_bios, force_cgb, force_dmg, cgb_bootrom);
+    if run_bios {
+        if let Some(b) = bootrom {
+            gb.memory.bootrom = b;
+        }
+    }
+    gb
+}
+
+/// The part of Nim's `new_gb` after the cartridge is loaded, shared by
+/// `new_gb` and `new_gb_from_bytes`. `cgb_bootrom`: a CGB-sized boot ROM will run.
+#[allow(clippy::too_many_arguments)]
+pub fn new_gb_from_cartridge(
+    cartridge: Mbc,
+    bootrom_path: &str,
+    rom_path: &str,
+    headless: bool,
+    run_bios: bool,
+    force_cgb: bool,
+    force_dmg: bool,
+    cgb_bootrom: bool,
+) -> Box<Gb> {
+    let mut result: Box<Gb> = Box::new(Gb {
+        bootrom_path: bootrom_path.to_string(),
+        rom_path: rom_path.to_string(),
+        headless,
+        run_bios,
+        sgb_requested: false,
+        ..Default::default()
+    });
+    result.cartridge = cartridge;
+    result.cheats = Some(Box::new(new_cheat_engine(cpGB)));
+    // Pan Docs, "0143 — CGB flag": bit 7 asks for a CGB; KEY0 bit 2 (and bit 3)
+    // is compatibility mode; bit 6 is ignored.
+    let cgb_byte = result.cartridge.rom[0x0143];
+    let cgb_device = (cgb_byte & 0x80u8) != 0;
+    result.cgb_flag = if (cgb_byte & 0x8Cu8) != 0x80u8 {
+        cgbNone
+    } else if (cgb_byte & 0x40u8) != 0 {
+        cgbExclusive
+    } else {
+        cgbSupport
+    };
+    result.cgb_enabled = force_cgb || ((cgb_bootrom || cgb_device) && !force_dmg);
+    if CGB_LYC_CMP_LATCH {
+        result.lyc_land_left = -1;
+    }
+    // Default revision: CGB C / DMG ABC, the ones the references are scored against.
+    let rev = if result.cgb_enabled { grCgbC } else { grDmgABC };
+    gb_set_revision(&mut result, rev);
+    result.rom_title = {
+        let mut s = String::new();
+        for i in 0x0134..0x013F {
+            let ch = result.cartridge.rom[i];
+            if ch >= 0x20u8 && ch <= 0x7Eu8 {
+                s.push(ch as char);
+            }
+        }
+        s.trim().to_string()
+    };
+    result.rom_size = 0x8000u32 << result.cartridge.rom[0x0148];
+    result.ram_size = match result.cartridge.rom[0x0149] {
+        0x01 => 0x0800,
+        0x02 => 0x2000,
+        0x03 => 0x2000 * 4,
+        0x04 => 0x2000 * 16,
+        0x05 => 0x2000 * 8,
+        _ => 0,
+    };
+    result
+}
+
+pub fn gb_skip_boot(gb: &mut Gb) {
+    // IF reads 0xE1 at PC=0x100 on DMG and CGB: the boot ROM leaves a VBlank
+    // interrupt pending.
+    gb.interrupts.vblank_interrupt = true;
+    skip_boot_cpu(gb);
+    skip_boot_memory(gb);
+    skip_boot_ppu(gb);
+    skip_boot_timer(gb);
+    // The boot ROM powered the APU on and switched no speed.
+    gb.apu.spsw_rephase_pending = true;
+}
+
+pub fn handle_saves(gb: &mut Gb) {
+    gb.scheduler.schedule_gb(70224, etSaves);
+    mbc_save(&mut gb.cartridge);
+}
+
+/// Nim's `gb_dispatch` returns a closure for the scheduler; this is its body
+/// (`impl SchedHost for Gb` calls it).
+pub fn gb_dispatch(gb: &mut Gb, kind: EventType) {
+    if (GB_APU_EVENTS >> (kind as u64)) & 1 == 0 {
+        gb.wl_mark = gb.scheduler.cycles;
+    }
+    match kind {
+        etAPUFrameSeq => {
+            // The falling edge of the divider's APU tap; a DIV write re-aims it.
+            tick_frame_sequencer(gb);
+            let period = apu_div_period(gb);
+            gb.scheduler.schedule(period, etAPUFrameSeq);
+        }
+        etAPUSample => get_sample(gb),
+        // Only reachable from a state saved by an older build: dropped.
+        etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => {}
+        etIME => {
+            // Stamp the cycle a delayed EI raises IME on (false -> true only).
+            if !gb.cpu.ime {
+                gb.cpu.ime = true;
+                gb.cpu.ime_set_cycle = gb.scheduler.cycles;
+            }
+        }
+        etSaves => handle_saves(gb),
+        etRtcSecond => {
+            if matches!(gb.cartridge.kind, MbcKind::Mbc3(_)) {
+                rtc_tick(gb);
+            } else if matches!(gb.cartridge.kind, MbcKind::Huc3(_)) {
+                huc3_rtc_tick(gb);
+            } else if matches!(gb.cartridge.kind, MbcKind::Tama5(_)) {
+                tama5_rtc_tick(gb);
+            }
+        }
+        etCameraDone => {
+            if matches!(gb.cartridge.kind, MbcKind::PocketCamera(_)) {
+                camera_done(&mut gb.cartridge);
+            }
+        }
+        etGbLycEdge => {
+            // A CGB LYC write's STAT edge, one M-cycle past its boundary.
+            if CGB_LYC_EDGE_DEFER && !CGB_LYC_EDGE_POLL {
+                if LCDON_M0_LAG_DS != 0 {
+                    if gb.m0_late_fire {
+                        gb.m0_late_fire = false;
+                        if gb.ppu.first_line && (gb.ppu.lcd_status & 3u8) == 0u8 {
+                            ppu_set_irq_mode(gb, 0u8);
+                        }
+                        return;
+                    }
+                }
+                ppu_handle_stat_interrupt(gb);
+            }
+        }
+        etHandleInput => {
+            // Booked only by the test harness's timed input (joypad.rs).
+            #[cfg(feature = "test_harness")]
+            {
+                if let Some(f) = gb_harness_input.get() {
+                    f(gb, false);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn post_init(gb: &mut Gb) {
+    // PORT: a boot ROM given as bytes (new_gb_from_bytes, empty bootrom_path)
+    // sits in gb.memory.bootrom; keep it across the new memory below. With a
+    // path this is a no-op and everything runs as in Nim.
+    let bytes_bootrom = if gb.bootrom_path.len() == 0 { core::mem::take(&mut gb.memory.bootrom) } else { Vec::new() };
+    let mut bytes_bootrom_mapped = false;
+    gb.scheduler = new_scheduler();
+    gb.interrupts = new_gb_interrupts();
+    let headless = gb.headless;
+    gb.apu = new_gb_apu(gb, headless);
+    gb.joypad = new_gb_joypad();
+    let p = new_gb_fifo_ppu(gb);
+    gb.ppu = p;
+    gb.timer = new_gb_timer();
+    gb.serial = new_gb_serial();
+    gb.memory = new_gb_memory(gb);
+    if gb.run_bios && bytes_bootrom.len() > 0 {
+        gb.memory.bootrom = bytes_bootrom;
+        bytes_bootrom_mapped = true;
+    }
+    // Needs the memory: whether the boot ROM is mapped is one of its three inputs.
+    gb_sync_cgb_native(gb);
+    gb.cpu = new_gb_cpu();
+    // Super Game Boy: an SGB-unlocking cart NOT run as a CGB gets the adapter.
+    if gb.sgb_requested && !gb.cgb_enabled && sgb_unlocked(&gb.cartridge.rom) {
+        gb.sgb = Some(Box::new(new_sgb_state()));
+        // The GB in an SGB reports itself through the boot handoff registers.
+        if gb.boot_model == bmDmgABC {
+            gb.boot_model = bmSgb;
+        }
+        sgb_attach(gb);
+    }
+    // PORT: `gb.scheduler.dispatch = gb_dispatch(gb)` and `cartridge.gb_ref = gb`
+    // are gone: SchedHost calls gb_dispatch, and cart procs take the machine.
+    if matches!(gb.cartridge.kind, MbcKind::Mbc3(_)) {
+        if gb.cartridge.mbc3_ref().has_rtc && !rtc_halted(&gb.cartridge) {
+            rtc_schedule_full(gb);
+        }
+    } else if matches!(gb.cartridge.kind, MbcKind::Huc3(_)) {
+        huc3_rtc_schedule(gb);
+    } else if matches!(gb.cartridge.kind, MbcKind::Tama5(_)) {
+        tama5_rtc_schedule(gb);
+    }
+    handle_saves(gb);
+    if (gb.bootrom_path.len() == 0 && !bytes_bootrom_mapped) || !gb.run_bios {
+        gb_skip_boot(gb);
+    } else {
+        gb.timer.tdiv = BOOT_ROM_DIV_START_T as u16;
+    }
+    // Align the frame sequencer to the divider's phase (tdiv was just seeded).
+    gb.scheduler.clear(etAPUFrameSeq);
+    let phase = apu_div_phase(gb);
+    gb.scheduler.schedule(phase, etAPUFrameSeq);
+}
+
+/// PORT: Nim's `gb.cheat_hooks`, six closures over the machine built once and
+/// kept on it; here a borrow of the machine for one `apply_ram` call.
+struct GbCheatHooks<'a> {
+    gb: &'a mut Gb,
+}
+
+impl<'a> MemHooks for GbCheatHooks<'a> {
+    fn read8(&mut self, a: u32) -> u8 {
+        read_byte(self.gb, (a & 0xFFFF) as isize)
+    }
+    fn read16(&mut self, a: u32) -> u16 {
+        (read_byte(self.gb, (a & 0xFFFF) as isize) as u16)
+            | ((read_byte(self.gb, ((a + 1) & 0xFFFF) as isize) as u16) << 8)
+    }
+    fn read32(&mut self, a: u32) -> u32 {
+        let mut v = 0u32;
+        for i in 0u32..4u32 {
+            v = v | ((read_byte(self.gb, ((a + i) & 0xFFFF) as isize) as u32) << (i * 8));
+        }
+        v
+    }
+    fn write8(&mut self, a: u32, v: u8) {
+        // A GameShark code's SRAM bank rides bits 16-23: an external-RAM target
+        // writes THAT bank's storage directly, not through the MBC.
+        let idx = (a & 0xFFFF) as isize;
+        // PORT: Nim's `cart != nil` is always true here.
+        if (0xA000..=0xBFFF).contains(&idx) && self.gb.cartridge.ram.len() > 0 {
+            let cart = &mut self.gb.cartridge;
+            let off = mbc_ram_bank_offset(cart, ((a >> 16) & 0xFF) as isize) + mbc_ram_offset(cart, idx);
+            cart.ram[off as usize] = v;
+            cart.ram_dirty = true;
+        } else {
+            write_byte(self.gb, idx, v);
+        }
+    }
+    fn write16(&mut self, a: u32, v: u16) {
+        write_byte(self.gb, (a & 0xFFFF) as isize, v as u8);
+        write_byte(self.gb, ((a + 1) & 0xFFFF) as isize, (v >> 8) as u8);
+    }
+    fn write32(&mut self, a: u32, v: u32) {
+        for i in 0u32..4u32 {
+            write_byte(self.gb, ((a + i) & 0xFFFF) as isize, (v >> (i * 8)) as u8);
+        }
+    }
+}
+
+pub fn apply_cheats(gb: &mut Gb) {
+    if gb.cheats.is_none() || gb.cheats.as_ref().unwrap().cheats.len() == 0 {
+        return;
+    }
+    // PORT: the engine is moved out of the machine for the call (the hooks
+    // borrow the whole machine) and put back after it.
+    let cheats = gb.cheats.take();
+    apply_ram(cheats.as_deref().unwrap(), &mut GbCheatHooks { gb: &mut *gb });
+    gb.cheats = cheats;
+    // A poke into IF or LCDC/STAT/LYC leaves something deferred and is not a CPU
+    // M-cycle, so nothing else would apply it (see mem_flush_deferred).
+    mem_flush_deferred(gb);
+}
+
+pub fn refresh_cheat_rom_patches(gb: &mut Gb) {
+    if let Some(c) = gb.cheats.as_deref_mut() {
+        apply_rom(c, &mut gb.cartridge.rom);
+    }
+}
+
+/// The most CPU steps one step_frame takes: sixteen frames of dots.
+pub const FRAME_STEP_LIMIT: isize = 16 * 70224;
+
+pub fn step_frame(gb: &mut Gb) {
+    apply_cheats(gb);
+    let mut steps = FRAME_STEP_LIMIT;
+    while !gb.ppu.frame {
+        tick(gb);
+        steps -= 1;
+        if steps == 0 {
+            break; // the frame is closed below as any other
+        }
+    }
+    // Run on past anything the state format does not hold (see gb.nim): a VRAM
+    // DMA an FF55 write requested but the CPU has not granted;
+    if gb.gdma_req || gb.hdma_start_req {
+        tick(gb);
+    }
+    // a CGB dispatch's hold on its timer or serial line;
+    while irq_clear_live(&gb.interrupts, gb.scheduler.cycles) && steps > 0 {
+        tick(gb);
+        steps -= 1;
+    }
+    // a DMG HALT inside its minimum window;
+    if DMG_HALT_MIN_MCYCLES > 1 {
+        while !gb.cgb_enabled
+            && gb.cpu.halted
+            && !gb.cpu.stopped
+            && gb.scheduler.cycles - gb.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount
+            && steps > 0
+        {
+            tick(gb);
+            steps -= 1;
+        }
+    }
+    // mode 3; a CGB LYC write in flight; a dispatch hold met again. `settle`
+    // bounds all but mode 3. A CPU in STOP is left where it is.
+    let mut settle = 4;
+    while lcd_enabled(&gb.ppu) && !gb.cpu.stopped && steps > 0 {
+        steps -= 1;
+        if (gb.ppu.lcd_status & 3u8) == 3u8 {
+        } else if CGB_LYC_CMP_LATCH && gb.lyc_land_left >= 0 && settle > 0 {
+            settle -= 1;
+        } else if IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD != 0
+            && settle > 0
+            && irq_clear_live(&gb.interrupts, gb.scheduler.cycles)
+        {
+            settle -= 1;
+        } else {
+            break;
+        }
+        tick(gb);
+    }
+    gb.ppu.frame = false;
+    if gb.sgb.is_some() {
+        sgb_frame_end(gb);
+    }
+    let moved = gb_rebase(gb);
+    // The HALT start is a scheduler time too (wrapping, so the age survives).
+    if DMG_HALT_MIN_MCYCLES > 1 {
+        gb.halt_start -= moved;
+    }
+    // Times the rebase would leave pointing into the new frame.
+    gb.interrupts.clear_line = 0;
+    if SERIAL_CPU_SAMPLE_T < 4 {
+        gb.serial.edge_cycle = CycleCount::MAX;
+    }
+}
+
+/// Nim `method run_until_frame` (an `Emu` override).
+pub fn run_until_frame(gb: &mut Gb) {
+    step_frame(gb);
+}
+
+/// Nim `method handle_input` on GB (an `Emu` override).
+pub fn handle_input(gb: &mut Gb, inp: Input, pressed: bool) {
+    handle_input_joypad(gb, inp, pressed);
+}
+
+/// Nim `method toggle_sync` on GB (an `Emu` override).
+// PORT: apu.rs's `toggle_sync(apu: &mut GbApu)` has the same name; called by
+// path here.
+pub fn toggle_sync(gb: &mut Gb) {
+    toggle_sync_apu(&mut gb.apu);
 }
