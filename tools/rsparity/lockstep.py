@@ -2,14 +2,13 @@
 """Run ROMs through the Nim and Rust GB cores and report the first frame
 whose framebuffer or state hash differs.
 
-  lockstep.py [--frames=N] [--press] [--dmg|--cgb] rom...
+  lockstep.py [--core=gb|gba] [--frames=N] [--press=...] [--dmg|--cgb] rom...
 
 One ROM at a time, both cores in sequence, so the machine is not pinned.
 """
 import subprocess, sys, os, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-NIM = os.path.join(ROOT, "gbtrace_nim")
 RS = os.path.join(ROOT, "rust", "target", "release", "dingbat-rs")
 
 
@@ -20,9 +19,11 @@ def run(cmd):
 
 
 def main():
-    frames, flags, roms = 600, [], []
+    frames, flags, roms, core = 600, [], [], "gb"
     for a in sys.argv[1:]:
-        if a.startswith("--frames="):
+        if a.startswith("--core="):
+            core = a.split("=")[1]
+        elif a.startswith("--frames="):
             frames = int(a.split("=")[1])
         elif a.startswith("--"):
             flags.append(a)
@@ -31,8 +32,8 @@ def main():
     bad = 0
     tn = tr = 0.0
     for rom in roms:
-        n, nrc, dn, nerr = run([NIM, rom, str(frames)] + flags)
-        r, rrc, dr, rerr = run([RS, "gbtrace", rom, str(frames)] + flags)
+        n, nrc, dn, nerr = run([os.path.join(ROOT, core + "trace_nim"), rom, str(frames)] + flags)
+        r, rrc, dr, rerr = run([RS, core + "trace", rom, str(frames)] + flags)
         tn += dn
         tr += dr
         name = os.path.basename(rom)

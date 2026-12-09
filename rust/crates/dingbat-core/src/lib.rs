@@ -11,3 +11,4 @@ pub mod nim;
 pub mod common;
 pub mod gb;
 pub mod gba;
+pub mod nds;

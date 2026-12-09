@@ -1,5 +1,5 @@
 {
- "now": "The whole Game Boy / Color core runs in Rust and matches the Nim core exactly: same framebuffer and same save-state bytes every frame, natively, as WebAssembly, and with both cores in one process loading each other's states. A full sweep of 4,510 test ROMs is running. A minimal web page plays games from the Rust core alone. The GBA data model is being laid out next.",
+ "now": "The whole Game Boy / Color core runs in Rust and matches the Nim core exactly on all 4,510 GB test ROMs: same framebuffer and same save-state bytes every frame. A minimal web page plays games from the Rust core alone. The GBA data model is laid out and nine agents are translating the GBA core; a tenth is laying out the DS data model.",
  "targets_ok": "4 / 4",
  "phases": [
   {
@@ -40,7 +40,7 @@
   {
    "state": "wip",
    "title": "GBA core, then DS core",
-   "detail": "GBA data model in progress, then about nine translators in parallel. DS after."
+   "detail": "GBA: data model done, nine translators running. DS: data model in progress."
   },
   {
    "state": "todo",
@@ -172,6 +172,14 @@
   {
    "when": "12-09 09:09",
    "what": "Audio compared sample by sample: identical once clang's fused multiply-add is off in the Nim build."
+  },
+  {
+   "when": "12-09 09:35",
+   "what": "Full sweep done: 986 test ROMs for 600 frames and 3,524 gambatte ROMs for 40 frames, all identical between the cores. No translation bug found in the GB core."
+  },
+  {
+   "when": "12-09 09:40",
+   "what": "GBA data model (2,000 lines), generated ARM and Thumb dispatch tables, and a nine-way work split. Nine translators started. GBA lockstep tracer built for the Nim side."
   }
  ],
  "modules": {

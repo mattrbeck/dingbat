@@ -64,12 +64,12 @@ tr:last-child td { border-bottom: 0; }
 tr.s-todo .path:first-child { color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 8px; }
 </style></head><body><main>
-<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-09 09:10 · commit 9f52abfa</span></div>
-<p class="now"><b>Now:</b> The whole Game Boy / Color core runs in Rust and matches the Nim core exactly: same framebuffer and same save-state bytes every frame, natively, as WebAssembly, and with both cores in one process loading each other&#x27;s states. A full sweep of 4,510 test ROMs is running. A minimal web page plays games from the Rust core alone. The GBA data model is being laid out next.</p>
+<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-09 09:24 · commit 0524f356</span></div>
+<p class="now"><b>Now:</b> The whole Game Boy / Color core runs in Rust and matches the Nim core exactly on all 4,510 GB test ROMs: same framebuffer and same save-state bytes every frame. A minimal web page plays games from the Rust core alone. The GBA data model is laid out and nine agents are translating the GBA core; a tenth is laying out the DS data model.</p>
 <div class="tiles">
 <div class="tile"><b>36.5%</b><span>of core Nim lines ported (24,568 / 67,256)</span></div>
 <div class="tile"><b>34.3%</b><span>parity-verified against the Nim original</span></div>
-<div class="tile"><b>27,350</b><span>lines of Rust written</span></div>
+<div class="tile"><b>35,765</b><span>lines of Rust written</span></div>
 <div class="tile"><b>0</b><span>unsafe sites in core crates (24 at the C boundary)</span></div>
 <div class="tile"><b>4 / 4</b><span>targets linking Nim + Rust together</span></div>
 </div>
@@ -81,13 +81,15 @@ tr.s-todo .path:first-child { color: var(--muted); }
 <li class="done"><span class="pill done">Done</span><div><b>Shared modules</b><p>Scheduler, serialize, PSG, resampler, cheats and the other common/ leaves, each held to its Nim original.</p></div></li>
 <li class="done"><span class="pill done">Done</span><div><b>Game Boy core</b><p>Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes.</p></div></li>
 <li class="wip"><span class="pill wip">In progress</span><div><b>Minimal front ends</b><p>Headless runner and a web page on bare wasm work. A C API lets the Nim front ends and iOS drive the Rust core; not yet wired into the apps.</p></div></li>
-<li class="wip"><span class="pill wip">In progress</span><div><b>GBA core, then DS core</b><p>GBA data model in progress, then about nine translators in parallel. DS after.</p></div></li>
+<li class="wip"><span class="pill wip">In progress</span><div><b>GBA core, then DS core</b><p>GBA: data model done, nine translators running. DS: data model in progress.</p></div></li>
 <li class="todo"><span class="pill todo">Next</span><div><b>Evaluation</b><p>Speed, binary size, test results, what the approach costs and whether to continue.</p></div></li></ol></div>
 <div><h2>Targets</h2><div class="scroll"><table><thead><tr><th>Target</th><th>Rust triple</th><th>Builds</th><th>Links with Nim</th><th>Runs</th><th>Notes</th></tr></thead><tbody><tr><td>macOS / Linux native</td><td class="path">aarch64-apple-darwin</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td class="note">Parity test passes; LZ4 14 ms Nim, 15 ms Rust.</td></tr>
 <tr><td>Web (emscripten)</td><td class="path">wasm32-unknown-emscripten</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td class="note">Linked by emcc with the Nim objects; passes under node.</td></tr>
 <tr><td>iOS device</td><td class="path">aarch64-apple-ios</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill wip">not run</span></td><td class="note">Links against the iPhoneOS SDK.</td></tr>
 <tr><td>iOS simulator</td><td class="path">aarch64-apple-ios-sim</td><td><span class="pill verified">yes</span></td><td><span class="pill verified">yes</span></td><td><span class="pill wip">not run</span></td><td class="note">Links; no simulator was booted to run it.</td></tr></tbody></table></div>
-<h2 style="margin-top:14px">Work log</h2><ul class="log"><li><time>12-09 09:09</time><span>Audio compared sample by sample: identical once clang&#x27;s fused multiply-add is off in the Nim build.</span></li>
+<h2 style="margin-top:14px">Work log</h2><ul class="log"><li><time>12-09 09:40</time><span>GBA data model (2,000 lines), generated ARM and Thumb dispatch tables, and a nine-way work split. Nine translators started. GBA lockstep tracer built for the Nim side.</span></li>
+<li><time>12-09 09:35</time><span>Full sweep done: 986 test ROMs for 600 frames and 3,524 gambatte ROMs for 40 frames, all identical between the cores. No translation bug found in the GB core.</span></li>
+<li><time>12-09 09:09</time><span>Audio compared sample by sample: identical once clang&#x27;s fused multiply-add is off in the Nim build.</span></li>
 <li><time>12-09 09:08</time><span>C API for the Rust GB core and Nim bindings. Both cores run in one process and stay identical across cross-loaded save states; Rust is about 24% faster per frame.</span></li>
 <li><time>12-09 09:06</time><span>Web front end: the core as 510 KB of bare WebAssembly (no emscripten), a 100-line page with video, audio, input and save states. cgb-acid2 renders correctly; wasm hashes equal native Nim.</span></li>
 <li><time>12-09 09:04</time><span>First lockstep: cpu_instrs, both acid2 ROMs, instr_timing, dmg_sound, Pokemon Blue and Crystal identical to the Nim core for 1,500 frames, state bytes included. No translation bug found yet.</span></li>

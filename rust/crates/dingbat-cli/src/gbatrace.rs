@@ -1,0 +1,100 @@
+//! Prints what tools/rsparity/gbatrace.nim prints, from the Rust GBA core.
+
+use dingbat_core::common::input::Input;
+use dingbat_core::common::serialize::fnv1a;
+use dingbat_core::gba::*;
+
+fn parse_input(s: &str) -> Option<Input> {
+    Input::ALL.iter().copied().find(|i| format!("{i:?}").eq_ignore_ascii_case(s))
+}
+
+pub fn run(args: &[String]) -> i32 {
+    let mut rom = String::new();
+    let mut frames: isize = 60;
+    let mut dump: Option<(isize, String)> = None;
+    let mut load: Option<(isize, String)> = None;
+    let mut ppm: Option<String> = None;
+    let mut presses: Vec<(isize, Input)> = Vec::new();
+    let mut positional = 0;
+    for a in args {
+        if let Some(v) = a.strip_prefix("--dump=") {
+            let (f, p) = v.split_once(':').unwrap();
+            dump = Some((f.parse().unwrap(), p.to_string()));
+        } else if let Some(v) = a.strip_prefix("--load=") {
+            let (f, p) = v.split_once(':').unwrap();
+            load = Some((f.parse().unwrap(), p.to_string()));
+        } else if let Some(v) = a.strip_prefix("--ppm=") {
+            ppm = Some(v.to_string());
+        } else if let Some(v) = a.strip_prefix("--press=") {
+            for item in v.split(',') {
+                let (f, b) = item.split_once(':').unwrap();
+                presses.push((f.parse().unwrap(), parse_input(b).expect("button")));
+            }
+        } else {
+            if positional == 0 {
+                rom = a.clone();
+            } else {
+                frames = a.parse().unwrap();
+            }
+            positional += 1;
+        }
+    }
+    let mut gba = match new_gba("", &rom, false, true, false) {
+        Ok(gba) => gba,
+        Err(e) => {
+            eprintln!("cannot load {rom}: {e}");
+            return 1;
+        }
+    };
+    if let Err(e) = post_init(&mut gba) {
+        eprintln!("cannot start {rom}: {e}");
+        return 1;
+    }
+    enable_deterministic_rtc(&mut gba, 1_700_000_000);
+    // A fresh chip and nothing written back, whatever sits beside the ROM.
+    gba.storage.memory.fill(0xFF);
+    gba.storage.save_path = String::new();
+    for f in 0..frames {
+        for &(pf, btn) in &presses {
+            if pf == f {
+                handle_input(&mut gba, btn, true);
+            }
+            if pf + 6 == f {
+                handle_input(&mut gba, btn, false);
+            }
+        }
+        if let Some((df, path)) = &dump {
+            if *df == f {
+                std::fs::write(path, state_payload(&mut gba)).unwrap();
+            }
+        }
+        if let Some((lf, path)) = &load {
+            if *lf == f {
+                let payload = std::fs::read(path).unwrap();
+                if let Err(e) = apply_state_payload(&mut gba, &payload) {
+                    eprintln!("load failed: {e}");
+                    return 1;
+                }
+            }
+        }
+        step_frame(&mut gba);
+        let st = state_payload(&mut gba);
+        let mut fb = Vec::with_capacity(gba.ppu.framebuffer.len() * 2);
+        for &p in gba.ppu.framebuffer.iter() {
+            fb.extend_from_slice(&p.to_le_bytes());
+        }
+        println!(
+            "F {} fb={:08X} st={:08X} len={} pc={:08X}",
+            f, fnv1a(&fb), fnv1a(&st), st.len(), gba.cpu.r[15]
+        );
+    }
+    if let Some(path) = ppm {
+        let mut out = "P6\n240 160\n255\n".to_string().into_bytes();
+        for &p in gba.ppu.framebuffer.iter() {
+            let c = |v: u16| ((v & 31) as u32 * 255 / 31) as u8;
+            out.extend_from_slice(&[c(p), c(p >> 5), c(p >> 10)]);
+        }
+        std::fs::write(path, out).unwrap();
+    }
+    0
+}

@@ -99,24 +99,16 @@ pub use hle_sound::*;
 pub mod arm;
 pub use arm::*;
 // generated
-// PORT: generated table; gated off until the CPU handlers exist. The CPU
-// translator deletes this cfg.
-#[cfg(any())]
 #[path = "arm/lut.rs"]
 pub mod lut;
-#[cfg(any())]
 pub use lut::*;
 // thumb.nim minus its LUT (377-407)
 #[path = "thumb/thumb.rs"]
 pub mod thumb;
 pub use thumb::*;
 // thumb.nim 377-407, generated
-// PORT: generated table; gated off until the CPU handlers exist. The CPU
-// translator deletes this cfg.
-#[cfg(any())]
 #[path = "thumb/thumb_lut.rs"]
 pub mod thumb_lut;
-#[cfg(any())]
 pub use thumb_lut::*;
 #[path = "cpu.rs"]
 pub mod cpu;

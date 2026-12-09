@@ -1,1 +1,861 @@
+//! Port of `src/dingbat/gba/waitloop.nim`: waitloop detection. The CPU had a
+//! `gba` back-reference, so the procs that took it take the machine.
+
 use super::*;
+
+pub fn build_waitloop_lut() -> Vec<WLInstrKind> {
+    let mut result = vec![wlLongBranchLink; 256];
+    for idx in 0..256usize {
+        result[idx] = if (idx & 0b11110000) == 0b11110000 {
+            wlLongBranchLink
+        } else if (idx & 0b11111000) == 0b11100000 {
+            wlUnconditionalBranch
+        } else if (idx & 0b11111111) == 0b11011111 {
+            wlSoftwareInterrupt
+        } else if (idx & 0b11110000) == 0b11010000 {
+            wlConditionalBranch
+        } else if (idx & 0b11110000) == 0b11000000 {
+            wlMultipleLoadStore
+        } else if (idx & 0b11110110) == 0b10110100 {
+            wlPushPopRegisters
+        } else if (idx & 0b11111111) == 0b10110000 {
+            wlAddOffsetToStackPointer
+        } else if (idx & 0b11110000) == 0b10100000 {
+            wlLoadAddress
+        } else if (idx & 0b11110000) == 0b10010000 {
+            wlSpRelativeLoadStore
+        } else if (idx & 0b11110000) == 0b10000000 {
+            wlLoadStoreHalfword
+        } else if (idx & 0b11100000) == 0b01100000 {
+            wlLoadStoreImmediateOffset
+        } else if (idx & 0b11110010) == 0b01010010 {
+            wlLoadStoreSignExtended
+        } else if (idx & 0b11110010) == 0b01010000 {
+            wlLoadStoreRegisterOffset
+        } else if (idx & 0b11111000) == 0b01001000 {
+            wlPcRelativeLoad
+        } else if (idx & 0b11111100) == 0b01000100 {
+            wlHighRegBranchExchange
+        } else if (idx & 0b11111100) == 0b01000000 {
+            wlAluOperations
+        } else if (idx & 0b11100000) == 0b00100000 {
+            wlMoveCompareAddSubtract
+        } else if (idx & 0b11111000) == 0b00011000 {
+            wlAddSubtract
+        } else if (idx & 0b11100000) == 0b00000000 {
+            wlMoveShiftedRegister
+        } else {
+            wlUnimplemented
+        };
+    }
+    result
+}
+
+pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
+    match kind {
+        wlPcRelativeLoad => {
+            let rd = bits_range(instr, 8, 10);
+            Some(WLParsed { read_only: true, read_bits: 0, write_bits: 1u16 << rd })
+        }
+        wlConditionalBranch => Some(WLParsed { read_only: true, read_bits: 1u16 << 15, write_bits: 1u16 << 15 }),
+        wlMultipleLoadStore => {
+            let load = bit(instr, 11);
+            let rb = bits_range(instr, 8, 10);
+            let list = bits_range(instr, 0, 7);
+            let mut read_b: u16 = 1u16 << rb;
+            let mut write_b: u16 = 1u16 << rb;
+            if load {
+                if list == 0 {
+                    write_b = write_b | (1u16 << 15);
+                } else {
+                    write_b = write_b | list;
+                }
+            } else {
+                if list == 0 {
+                    read_b = read_b | (1u16 << 15);
+                } else {
+                    read_b = read_b | list;
+                }
+            }
+            Some(WLParsed { read_only: load, read_bits: read_b, write_bits: write_b })
+        }
+        wlLoadStoreHalfword => {
+            let load = bit(instr, 11);
+            let rb = bits_range(instr, 3, 5);
+            let rd = bits_range(instr, 0, 2);
+            let mut read_b: u16 = 1u16 << rb;
+            if !load {
+                read_b = read_b | (1u16 << rd);
+            }
+            let write_b: u16 = if load { 1u16 << rd } else { 0u16 };
+            Some(WLParsed { read_only: load, read_bits: read_b, write_bits: write_b })
+        }
+        wlLoadStoreImmediateOffset => {
+            let load = bit(instr, 11);
+            let rb = bits_range(instr, 3, 5);
+            let rd = bits_range(instr, 0, 2);
+            let mut read_b: u16 = 1u16 << rb;
+            if !load {
+                read_b = read_b | (1u16 << rd);
+            }
+            let write_b: u16 = if load { 1u16 << rd } else { 0u16 };
+            Some(WLParsed { read_only: load, read_bits: read_b, write_bits: write_b })
+        }
+        wlAluOperations => {
+            let op = bits_range(instr, 6, 9);
+            let rs = bits_range(instr, 3, 5);
+            let rd = bits_range(instr, 0, 2);
+            let write_b: u16 = if op == 0b1000 || op == 0b1010 || op == 0b1011 { 0u16 } else { 1u16 << rd };
+            Some(WLParsed { read_only: true, read_bits: (1u16 << rs) | (1u16 << rd), write_bits: write_b })
+        }
+        wlMoveCompareAddSubtract => {
+            let op = bits_range(instr, 11, 12);
+            let rd = bits_range(instr, 8, 10);
+            let read_b: u16 = if op == 0 { 0u16 } else { 1u16 << rd };
+            let write_b: u16 = if op == 1 { 0u16 } else { 1u16 << rd };
+            Some(WLParsed { read_only: true, read_bits: read_b, write_bits: write_b })
+        }
+        wlAddSubtract => {
+            let imm_flag = bit(instr, 10);
+            let imm_or_rn = bits_range(instr, 6, 8);
+            let rs = bits_range(instr, 3, 5);
+            let rd = bits_range(instr, 0, 2);
+            let mut read_b: u16 = 1u16 << rs;
+            if !imm_flag {
+                read_b = read_b | (1u16 << imm_or_rn);
+            }
+            Some(WLParsed { read_only: true, read_bits: read_b, write_bits: 1u16 << rd })
+        }
+        wlMoveShiftedRegister => {
+            let rs = bits_range(instr, 3, 5);
+            let rd = bits_range(instr, 0, 2);
+            Some(WLParsed { read_only: true, read_bits: 1u16 << rs, write_bits: 1u16 << rd })
+        }
+        wlLoadStoreRegisterOffset | wlLoadStoreSignExtended => {
+            // Register-offset loads count as reads; the stores do not
+            let load = if kind == wlLoadStoreRegisterOffset {
+                bit(instr, 11)
+            } else {
+                bit(instr, 10) || bit(instr, 11)
+            };
+            let ro = bits_range(instr, 6, 8);
+            let rb = bits_range(instr, 3, 5);
+            let rd = bits_range(instr, 0, 2);
+            if load {
+                Some(WLParsed { read_only: true, read_bits: (1u16 << ro) | (1u16 << rb), write_bits: 1u16 << rd })
+            } else {
+                Some(WLParsed {
+                    read_only: false,
+                    read_bits: (1u16 << ro) | (1u16 << rb) | (1u16 << rd),
+                    write_bits: 0u16,
+                })
+            }
+        }
+        wlSpRelativeLoadStore => {
+            let rd = bits_range(instr, 8, 10);
+            if bit(instr, 11) {
+                Some(WLParsed { read_only: true, read_bits: 1u16 << 13, write_bits: 1u16 << rd })
+            } else {
+                Some(WLParsed { read_only: false, read_bits: (1u16 << 13) | (1u16 << rd), write_bits: 0u16 })
+            }
+        }
+        wlHighRegBranchExchange => {
+            // ADD / CMP / MOV with a high register; BX / BLX leave the analysis
+            let op = bits_range(instr, 8, 9);
+            let rd = bits_range(instr, 0, 2) | (bits_range(instr, 7, 7) << 3);
+            let rs = bits_range(instr, 3, 6);
+            if op == 3 || rd == 15 {
+                return None;
+            }
+            // `mov r8, r8` is the Thumb NOP
+            if op == 2 && rd == rs {
+                return Some(WLParsed { read_only: true, read_bits: 0u16, write_bits: 0u16 });
+            }
+            // r15 as an operand is this instruction's address + 4: loop-invariant
+            let rs_b: u16 = if rs == 15 { 0u16 } else { 1u16 << rs };
+            match op {
+                0 => Some(WLParsed { read_only: true, read_bits: rs_b | (1u16 << rd), write_bits: 1u16 << rd }),
+                1 => Some(WLParsed { read_only: true, read_bits: rs_b | (1u16 << rd), write_bits: 0u16 }),
+                _ => Some(WLParsed { read_only: true, read_bits: rs_b, write_bits: 1u16 << rd }),
+            }
+        }
+        _ => None,
+    }
+}
+
+pub const WL_NO_LOAD: u32 = 0xFFFFFFFFu32;
+
+#[inline(always)]
+pub const fn kind_bit(k: EventType) -> u64 {
+    1u64 << k.ord()
+}
+
+/// Events that change neither memory, a cartridge's storage or clock, nor a
+/// CPU register.
+pub const WL_MEMORY_QUIET_KINDS: u64 = kind_bit(etAPUSample)
+    | kind_bit(etAPUFrameSeq)
+    | kind_bit(etPPUStartLine)
+    | kind_bit(etPPUStartHBlank)
+    | kind_bit(etPPUSetHBlankFlag)
+    | kind_bit(etPPUEndHBlank)
+    | kind_bit(etTimer0)
+    | kind_bit(etTimer1)
+    | kind_bit(etTimer2)
+    | kind_bit(etTimer3)
+    | kind_bit(etInterrupts)
+    | kind_bit(etIrqWindowOpen)
+    | kind_bit(etIrqWindowClose)
+    | kind_bit(etFifoWindow)
+    | kind_bit(etHDMARequest)
+    | kind_bit(etVDMARequest)
+    | kind_bit(etFifoARequest)
+    | kind_bit(etFifoBRequest)
+    | kind_bit(etDMA);
+
+pub const WL_ACCEPT: isize = 0; // a waitloop by the scan
+pub const WL_DYN: isize = 1; // not by the scan, but it might be by what it does (dyn_loop)
+pub const WL_NEVER: isize = 2; // carries a register from one iteration to the next: never
+
+/// Whether the Thumb body [start_addr, end_addr) reads only and carries no
+/// register between iterations (WL_ACCEPT); else WL_NEVER or WL_DYN.
+pub fn scan_thumb_loop(gba: &mut Gba, start_addr: u32, end_addr: u32, first_load: &mut u32) -> isize {
+    let mut written_bits: u16 = 0;
+    let mut never_write: u16 = 0;
+    let mut flags_set = false;
+    let mut stores = false; // stores something: WL_DYN at best
+    let mut cur_addr = start_addr;
+    while cur_addr < end_addr {
+        let instr = read_half_internal(gba, cur_addr) as u16;
+        let kind = gba.cpu.waitloop_instr_lut[(instr >> 8) as usize];
+        if kind == wlConditionalBranch {
+            // A second way out, on flags this iteration set
+            let target = cur_addr + 4 + (((instr & 0xFF) as u8 as i8 as i32) * 2) as u32;
+            if !flags_set || (target >= start_addr && target <= end_addr) || bits_range(instr, 8, 11) >= 0xE {
+                return WL_DYN;
+            }
+            cur_addr += 2;
+            continue;
+        }
+        if matches!(kind, wlMoveShiftedRegister | wlAddSubtract | wlMoveCompareAddSubtract | wlAluOperations)
+            || (kind == wlHighRegBranchExchange && bits_range(instr, 8, 9) == 1)
+        {
+            flags_set = true;
+        }
+        let parsed = parse_wl_instr(kind, instr);
+        // Something the scan cannot follow (a call, bx, push/pop)
+        if parsed.is_none() {
+            return WL_DYN;
+        }
+        let p = parsed.unwrap();
+        if !p.read_only {
+            stores = true;
+        }
+        if *first_load == WL_NO_LOAD
+            && matches!(
+                kind,
+                wlMultipleLoadStore
+                    | wlLoadStoreHalfword
+                    | wlLoadStoreImmediateOffset
+                    | wlLoadStoreRegisterOffset
+                    | wlLoadStoreSignExtended
+            )
+        {
+            *first_load = cur_addr;
+        }
+        never_write = never_write | (p.read_bits & !written_bits);
+        // Fold in this instruction's writes before checking (subs r2, #1)
+        written_bits = written_bits | p.write_bits;
+        if (written_bits & never_write) > 0 {
+            return WL_NEVER;
+        }
+        if (p.write_bits & (1u16 << 15)) > 0 {
+            return WL_NEVER;
+        }
+        cur_addr += 2;
+    }
+    if stores { WL_DYN } else { WL_ACCEPT }
+}
+
+/// The ARM counterpart of scan_thumb_loop.
+pub fn scan_arm_loop(gba: &mut Gba, start_addr: u32, end_addr: u32, first_load: &mut u32) -> isize {
+    let mut written_bits: u16 = 0;
+    let mut never_write: u16 = 0;
+    let mut flags_set = false;
+    let mut stores = false;
+    let mut cur_addr = start_addr;
+    #[inline(always)]
+    fn reg_bit(r: u32) -> u16 {
+        if r == 15 { 0u16 } else { 1u16 << r }
+    }
+    while cur_addr < end_addr {
+        let i = read_word_internal(gba, cur_addr);
+        if (i & 0x0F000000u32) == 0x0A000000u32 && (i >> 28) < 0xEu32 {
+            // B<cond> out of the loop, on flags this iteration set
+            let target =
+                (cur_addr as isize + 8 + ((((bits_range(i, 0, 23) << 8) as i32) >> 6) as isize)) as u32;
+            if !flags_set || (target >= start_addr && target <= end_addr) {
+                return WL_DYN;
+            }
+            cur_addr += 4;
+            continue;
+        }
+        if (i >> 28) != 0xEu32 {
+            return WL_DYN;
+        }
+        let rd = bits_range(i, 12, 15);
+        let rn = bits_range(i, 16, 19);
+        let mut reads: u16 = 0;
+        let mut writes: u16 = 0;
+        if (i & 0x0C000000u32) == 0u32 {
+            if (i & 0x0FC000F0u32) == 0x00000090u32 {
+                // MUL / MLA (rd is bits 16-19 here)
+                let mrd = bits_range(i, 16, 19);
+                if mrd == 15 {
+                    return WL_DYN;
+                }
+                reads = reg_bit(bits_range(i, 0, 3)) | reg_bit(bits_range(i, 8, 11));
+                if bit(i, 21) {
+                    reads = reads | reg_bit(bits_range(i, 12, 15));
+                }
+                writes = 1u16 << mrd;
+                if bit(i, 20) {
+                    flags_set = true;
+                }
+            } else if (i & 0x0E000090u32) == 0x00000090u32 {
+                // Halfword and signed transfers (long multiplies and swaps: DYN)
+                if (i & 0x60u32) == 0 {
+                    return WL_DYN;
+                }
+                let load = bit(i, 20);
+                if rd == 15 && load {
+                    return WL_DYN;
+                }
+                reads = reg_bit(rn);
+                if !bit(i, 22) {
+                    reads = reads | reg_bit(bits_range(i, 0, 3));
+                }
+                if load {
+                    writes = 1u16 << rd;
+                } else {
+                    reads = reads | reg_bit(rd);
+                    stores = true;
+                }
+                if !bit(i, 24) || bit(i, 21) {
+                    if rn == 15 {
+                        return WL_DYN;
+                    }
+                    writes = writes | (1u16 << rn);
+                }
+                if load && *first_load == WL_NO_LOAD {
+                    *first_load = cur_addr;
+                }
+            } else {
+                let op = bits_range(i, 21, 24);
+                let s = bit(i, 20);
+                let test = op >= 8 && op <= 11;
+                if test && !s {
+                    return WL_DYN; // MRS / MSR / BX
+                }
+                if rd == 15 && !test {
+                    return WL_DYN;
+                }
+                if [5u32, 6, 7].contains(&op) && !flags_set {
+                    return WL_DYN; // ADC SBC RSC
+                }
+                if !(op == 13 || op == 15) {
+                    reads = reg_bit(rn);
+                }
+                if !bit(i, 25) {
+                    let rm = bits_range(i, 0, 3);
+                    if bit(i, 4) {
+                        if bit(i, 7) || rm == 15 {
+                            return WL_DYN;
+                        }
+                        reads = reads | reg_bit(rm) | reg_bit(bits_range(i, 8, 11));
+                    } else {
+                        reads = reads | reg_bit(rm);
+                        // RRX reads the carry
+                        if bits_range(i, 5, 6) == 3 && bits_range(i, 7, 11) == 0 && !flags_set {
+                            return WL_DYN;
+                        }
+                    }
+                }
+                if !test {
+                    writes = 1u16 << rd;
+                }
+                if s {
+                    flags_set = true;
+                }
+            }
+        } else if (i & 0x0C000000u32) == 0x04000000u32 {
+            // LDR / LDRB / STR / STRB
+            let load = bit(i, 20);
+            if rd == 15 && load {
+                return WL_DYN;
+            }
+            reads = reg_bit(rn);
+            if bit(i, 25) {
+                if bit(i, 4) {
+                    return WL_DYN;
+                }
+                reads = reads | reg_bit(bits_range(i, 0, 3));
+            }
+            if load {
+                writes = 1u16 << rd;
+            } else {
+                reads = reads | reg_bit(rd);
+                stores = true;
+            }
+            if !bit(i, 24) || bit(i, 21) {
+                if rn == 15 {
+                    return WL_DYN;
+                }
+                writes = writes | (1u16 << rn);
+            }
+            if load && *first_load == WL_NO_LOAD {
+                *first_load = cur_addr;
+            }
+        } else if (i & 0x0E000000u32) == 0x08000000u32 {
+            // LDM / STM
+            let list = (i & 0xFFFFu32) as u16;
+            if bit(i, 22) || rn == 15 {
+                return WL_DYN;
+            }
+            reads = reg_bit(rn);
+            if bit(i, 20) {
+                if (list & 0x8000u16) != 0 {
+                    return WL_DYN;
+                }
+                writes = list;
+            } else {
+                reads = reads | (list & 0x7FFFu16);
+                stores = true;
+            }
+            if bit(i, 21) {
+                writes = writes | (1u16 << rn);
+            }
+        } else {
+            return WL_DYN;
+        }
+        never_write = never_write | (reads & !written_bits);
+        written_bits = written_bits | writes;
+        if (written_bits & never_write) > 0 {
+            return WL_NEVER;
+        }
+        cur_addr += 4;
+    }
+    if stores { WL_DYN } else { WL_ACCEPT }
+}
+
+/// A loop's identity in the verdict caches: its start, bit 0 for ARM, and
+/// its length in bits 28-31 (15 = longer than the scan accepts).
+#[inline]
+pub fn wl_key<const arm: bool>(start_addr: u32, end_addr: u32) -> u32 {
+    if arm {
+        let n = (end_addr - start_addr) >> 2;
+        start_addr | 1 | ((if n > 8 { 15u32 } else { n }) << 28)
+    } else {
+        let n = (end_addr - start_addr - 2) >> 1;
+        start_addr | ((if n > 14 { 15u32 } else { n }) << 28)
+    }
+}
+
+/// The branch sites skip analyze_loop for the last four loops judged never.
+#[inline]
+pub fn note_never(gba: &mut Gba, key: u32) {
+    let cpu = &mut gba.cpu;
+    if key != cpu.never_keys[0] && key != cpu.never_keys[1] && key != cpu.never_keys[2] && key != cpu.never_keys[3]
+    {
+        cpu.never_keys[3] = cpu.never_keys[2];
+        cpu.never_keys[2] = cpu.never_keys[1];
+        cpu.never_keys[1] = cpu.never_keys[0];
+        cpu.never_keys[0] = key;
+    }
+}
+
+/// Whether a taken backward branch is worth analyze_loop's time.
+#[inline]
+pub fn loop_worth<const arm: bool>(gba: &mut Gba, start_addr: u32, end_addr: u32) -> bool {
+    let key = wl_key::<{ arm }>(start_addr, end_addr);
+    let cpu = &gba.cpu;
+    key != cpu.never_keys[0] && key != cpu.never_keys[1] && key != cpu.never_keys[2] && key != cpu.never_keys[3]
+}
+
+/// The work-RAM bytes of [start_addr, end_addr) in one piece, or None.
+/// PORT: Nim returns a pointer into the RAM; here the slice of those bytes.
+/// Takes `&Gba` so the slice can be compared with `gba.cpu.wlt`.
+pub fn ram_body_ptr(gba: &Gba, start_addr: u32, end_addr: u32) -> Option<&[u8]> {
+    let bus = &gba.bus;
+    let n = end_addr - start_addr;
+    match start_addr >> 24 {
+        2 => {
+            let o = start_addr & bus.ew_mask;
+            if o + n - 1 <= bus.ew_mask {
+                Some(&ew_buf(bus)[o as usize..(o + n) as usize])
+            } else {
+                None
+            }
+        }
+        3 => {
+            let o = start_addr & 0x7FFFu32;
+            if o + n <= 0x8000u32 {
+                Some(&bus.wram_chip[o as usize..(o + n) as usize])
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Whether RAM code judged a waitloop is still byte for byte what was judged.
+pub fn ram_body_same(gba: &mut Gba, slot: isize, start_addr: u32, end_addr: u32) -> bool {
+    let n = (end_addr - start_addr) as isize;
+    if let Some(p) = ram_body_ptr(gba, start_addr, end_addr) {
+        // PORT: equalMem over the RAM -> slice comparison
+        return p[..n as usize] == gba.cpu.wlt.verdict_body[slot as usize][..n as usize];
+    }
+    for i in 0..n {
+        if read_byte_internal(gba, start_addr + i as u32) != gba.cpu.wlt.verdict_body[slot as usize][i as usize] {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn judge_loop<const arm: bool>(gba: &mut Gba, start_addr: u32, end_addr: u32) {
+    // Analyze only when the same backward-branch target arrives twice in a row
+    let key = wl_key::<{ arm }>(start_addr, end_addr);
+    if key != gba.cpu.branch_dest {
+        // The last two distinct targets both count as "again"
+        let again = key == gba.cpu.branch_dest2;
+        gba.cpu.branch_dest2 = gba.cpu.branch_dest;
+        gba.cpu.branch_dest = key;
+        if !again {
+            gba.cpu.wl_volatile_at = 0;
+            return;
+        }
+    }
+    // Just read something volatile: the next WL_VOLATILE_REST iterations
+    // are not judged
+    if key == gba.cpu.wl_volatile_at {
+        gba.cpu.wl_volatile_rest -= 1;
+        if gba.cpu.wl_volatile_rest > 0 {
+            return;
+        }
+        gba.cpu.wl_volatile_at = 0;
+    }
+    if !(start_addr < end_addr && (end_addr - start_addr) <= DYN_BODY_MAX as u32) {
+        return;
+    }
+    let scan_len = if arm { WL_ARM_BODY_MAX } else { WL_BODY_MAX };
+    // Cache a waitloop verdict only for ROM addresses (RAM code can be
+    // overwritten); a rejection anywhere
+    let cacheable = gba.cpu.cache_waitloop_results && (0x8u32..=0xDu32).contains(&bits_range(start_addr, 24, 27));
+    if cacheable && key == gba.cpu.last_waitloop {
+        // The loop running now, most likely: before any lookup
+        gba.cpu.entered_waitloop = true;
+        return;
+    }
+    let vslot = ((key ^ (key >> 13)) & (WL_VERDICT_SLOTS - 1) as u32) as isize;
+    if gba.cpu.cache_waitloop_results {
+        if key == gba.cpu.last_non_waitloop {
+            note_never(gba, key);
+            return;
+        }
+        if key == gba.cpu.last_dyn_loop {
+            gba.cpu.wl_dyn = true;
+            return;
+        }
+        // Direct-mapped memory of the sets below (0 empty)
+        if gba.cpu.wlt.verdict_key[vslot as usize] == key {
+            if gba.cpu.wlt.verdict[vslot as usize] == WL_ACCEPT as u8 {
+                // (RAM code under MEMCNT's swap is not judged at all: below)
+                if (gba.bus.sync_bits & SB_SWAP) == 0 && ram_body_same(gba, vslot, start_addr, end_addr) {
+                    gba.cpu.last_waitloop_first_load = gba.cpu.wlt.verdict_load[vslot as usize];
+                    gba.cpu.entered_waitloop = true;
+                    return;
+                }
+            } else if gba.cpu.wlt.verdict[vslot as usize] == WL_NEVER as u8 {
+                gba.cpu.last_non_waitloop = key;
+                note_never(gba, key);
+            } else {
+                gba.cpu.last_dyn_loop = key;
+                gba.cpu.wl_dyn = true;
+            }
+            return;
+        }
+        if gba.cpu.identified_non_waitloops.contains(&key) {
+            gba.cpu.last_non_waitloop = key;
+            note_never(gba, key);
+            gba.cpu.wlt.verdict_key[vslot as usize] = key;
+            gba.cpu.wlt.verdict[vslot as usize] = WL_NEVER as u8;
+            return;
+        }
+        if gba.cpu.identified_dyn_loops.contains(&key) {
+            gba.cpu.last_dyn_loop = key;
+            gba.cpu.wl_dyn = true;
+            gba.cpu.wlt.verdict_key[vslot as usize] = key;
+            gba.cpu.wlt.verdict[vslot as usize] = WL_DYN as u8;
+            return;
+        }
+    }
+    if cacheable {
+        if key == gba.cpu.last_waitloop {
+            gba.cpu.entered_waitloop = true;
+            return;
+        }
+        if gba.cpu.identified_waitloops.contains(&key) {
+            gba.cpu.last_waitloop = key;
+            gba.cpu.last_waitloop_first_load = *gba.cpu.waitloop_first_load.get(&key).unwrap_or(&WL_NO_LOAD);
+            gba.cpu.entered_waitloop = true;
+            return;
+        }
+    }
+    // RAM code under MEMCNT's swap: the loop's own reads below are unswapped
+    if !cacheable && start_addr < 0x04000000u32 && (gba.bus.sync_bits & SB_SWAP) != 0 {
+        return;
+    }
+    let mut first_load = WL_NO_LOAD;
+    let mut verdict = if arm {
+        scan_arm_loop(gba, start_addr, end_addr, &mut first_load)
+    } else {
+        scan_thumb_loop(gba, start_addr, end_addr, &mut first_load)
+    };
+    if verdict == WL_ACCEPT && ((end_addr - start_addr) > scan_len as u32 || (!arm && end_addr - start_addr < 2)) {
+        verdict = WL_DYN;
+    }
+    if verdict == WL_NEVER {
+        if gba.cpu.cache_waitloop_results {
+            gba.cpu.identified_non_waitloops.insert(key);
+            gba.cpu.last_non_waitloop = key;
+            note_never(gba, key);
+            gba.cpu.wlt.verdict_key[vslot as usize] = key;
+            gba.cpu.wlt.verdict[vslot as usize] = WL_NEVER as u8;
+        }
+        return;
+    }
+    if verdict == WL_DYN {
+        if gba.cpu.cache_waitloop_results {
+            gba.cpu.identified_dyn_loops.insert(key);
+            gba.cpu.last_dyn_loop = key;
+            gba.cpu.wlt.verdict_key[vslot as usize] = key;
+            gba.cpu.wlt.verdict[vslot as usize] = WL_DYN as u8;
+        }
+        gba.cpu.wl_dyn = true;
+        return;
+    }
+    if cacheable {
+        gba.cpu.identified_waitloops.insert(key);
+        gba.cpu.waitloop_first_load.insert(key, first_load);
+        gba.cpu.last_waitloop = key;
+    } else if gba.cpu.cache_waitloop_results {
+        gba.cpu.wlt.verdict_key[vslot as usize] = key;
+        gba.cpu.wlt.verdict[vslot as usize] = WL_ACCEPT as u8;
+        gba.cpu.wlt.verdict_load[vslot as usize] = first_load;
+        for i in 0u32..(end_addr - start_addr) {
+            let b = read_byte_internal(gba, start_addr + i);
+            gba.cpu.wlt.verdict_body[vslot as usize][i as usize] = b;
+        }
+        // (read the same way ram_body_same compares: the bytes as stored)
+    }
+    gba.cpu.last_waitloop_first_load = first_load;
+    gba.cpu.entered_waitloop = true;
+}
+
+// The dynamic check, for loops the scan cannot follow: an iteration that
+// began with the previous one's registers and CPSR, changed no memory, took
+// no SWI or interrupt, saw no DMA, read nothing volatile, and read no IO an
+// event since could have changed, is that iteration again.
+pub const PPU_STATUS_CHANGERS: u64 = (1u64 << etPPUSetHBlankFlag.ord()) | (1u64 << etPPUEndHBlank.ord());
+
+pub fn dyn_arm(gba: &mut Gba, key: u32, t: i64) {
+    gba.cpu.dyn_key = key;
+    gba.cpu.dyn_time = t;
+    gba.bus.dyn_deadline = t + DYN_FIRST as i64;
+    for i in 0..=14 {
+        gba.cpu.dyn_regs[i] = gba.cpu.r[i];
+    }
+    gba.cpu.dyn_regs[15] = gba.cpu.cpsr.0;
+    gba.cpu.dyn_mark_changes = gba.bus.dyn_changes;
+    gba.cpu.dyn_mark_swi = gba.cpu.swi_count;
+    gba.cpu.dyn_mark_irq = gba.cpu.irq_count;
+    gba.cpu.dyn_mark_dma = gba.dma_bursts;
+    gba.cpu.dyn_mark_dispatch = gba.dispatch_count;
+    gba.bus.dyn_io = 0;
+    gba.bus.dyn_vol = false;
+    gba.bus.dyn_cont = false;
+    gba.dyn_kinds = 0;
+    gba.bus.track_changes = true;
+}
+
+pub fn dyn_loop(gba: &mut Gba, start_addr: u32, end_addr: u32, arm: bool) {
+    if !gba.cpu.attempt_waitloop_detection || start_addr >= end_addr || end_addr - start_addr > DYN_BODY_MAX as u32 {
+        return;
+    }
+    if start_addr >= 0x10000000u32
+        || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= gba.bus.rom_len)
+    {
+        return;
+    }
+    let key = start_addr | 1u32 | (if arm { 0xF0000000u32 } else { 0xE0000000u32 });
+    let slot = ((key ^ (key >> 11)) & (DYN_REST_SLOTS - 1) as u32) as usize;
+    if gba.cpu.wlt.rest_key[slot] == key && gba.cpu.wlt.rest[slot] > 0 {
+        gba.cpu.wlt.rest[slot] -= 1;
+        return;
+    }
+    let t = gba.scheduler.cycles as i64 + gba.bus.cycles as i64;
+    let live = gba.cpu.dyn_key != 0 && t >= gba.cpu.dyn_time && t <= gba.bus.dyn_deadline;
+    if gba.cpu.dyn_key != key {
+        // Another loop armed and still coming round: leave it
+        if live {
+            return;
+        }
+        dyn_arm(gba, key, t);
+        // Let waitloop_skip record where this iteration ends
+        gba.cpu.wl_addr = key;
+        gba.cpu.wl_time = t;
+        gba.cpu.wl_period = -1;
+        gba.cpu.wl_skip_ok = false;
+        gba.cpu.entered_waitloop = true;
+        return;
+    }
+    let mut same = live
+        && gba.bus.dyn_changes == gba.cpu.dyn_mark_changes
+        && gba.cpu.swi_count == gba.cpu.dyn_mark_swi
+        && gba.cpu.irq_count == gba.cpu.dyn_mark_irq
+        && gba.dma_bursts == gba.cpu.dyn_mark_dma
+        && !gba.bus.dyn_vol
+        && gba.cpu.cpsr.0 == gba.cpu.dyn_regs[15];
+    if same {
+        for i in 0..=14 {
+            if gba.cpu.r[i] != gba.cpu.dyn_regs[i] {
+                same = false;
+                break;
+            }
+        }
+    }
+    let io = gba.bus.dyn_io;
+    if same && (io & IO_OTHER) != 0 && gba.dispatch_count != gba.cpu.dyn_mark_dispatch {
+        same = false;
+    }
+    if same && (io & IO_PPU_STATUS) != 0 && (gba.dyn_kinds & PPU_STATUS_CHANGERS) != 0 {
+        same = false;
+    }
+    if same && (gba.dyn_kinds & !WL_MEMORY_QUIET_KINDS) != 0 {
+        same = false;
+    }
+    if !same {
+        gba.cpu.wlt.rest_key[slot] = key;
+        gba.cpu.wlt.rest[slot] = DYN_REST as i32;
+        gba.cpu.dyn_key = 0;
+        gba.bus.track_changes = false;
+        return;
+    }
+    // This iteration was the last one again
+    let period = t - gba.cpu.dyn_time;
+    gba.cpu.wl_addr = key;
+    gba.cpu.wl_time = t;
+    gba.cpu.wl_period = period;
+    gba.cpu.wl_dispatch_mark = gba.dispatch_count;
+    gba.cpu.wl_reads_io = io;
+    gba.cpu.wl_contended = gba.bus.dyn_cont;
+    gba.cpu.wl_quiet = io == 0 && !irq_line(&gba.cpu);
+    if WL_QUIET_EVENTS {
+        gba.wl_unsafe = false;
+    }
+    // An interrupt recognised during the branch is taken at the next
+    // instruction, not iterations later.
+    gba.cpu.wl_skip_ok = !irq_line(&gba.cpu);
+    gba.cpu.entered_waitloop = true;
+    dyn_arm(gba, key, t);
+    // Back within twice the period, or it has left the loop
+    gba.bus.dyn_deadline = t + 2 * period + 64;
+}
+
+/// At a taken backward branch at end_addr to start_addr, in either state
+/// (thumb_conditional_branch, arm_branch).
+/// PORT: Nim's `arm: static bool = false`; callers pass it (Thumb: false).
+pub fn analyze_loop<const arm: bool>(gba: &mut Gba, start_addr: u32, end_addr: u32) {
+    if !gba.cpu.attempt_waitloop_detection {
+        return;
+    }
+    // Code outside real memory is open bus: never judged
+    if start_addr >= 0x10000000u32
+        || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= gba.bus.rom_len)
+    {
+        return;
+    }
+    gba.cpu.wl_dyn = false;
+    judge_loop::<{ arm }>(gba, start_addr, end_addr);
+    if !gba.cpu.entered_waitloop {
+        if gba.cpu.wl_dyn {
+            dyn_loop(gba, start_addr, end_addr, arm);
+        }
+        return;
+    }
+    let key = wl_key::<{ arm }>(start_addr, end_addr);
+    let LEAD: u32 = if arm { 8u32 } else { 4u32 }; // r15's lead on the instruction
+    // Consecutive verdicts on one loop are consecutive iterations
+    let t = gba.scheduler.cycles as i64 + gba.bus.cycles as i64; // bus_now
+    let same = key == gba.cpu.wl_addr;
+    let period = if same { t - gba.cpu.wl_time } else { -1i64 };
+    let stable = same && period > 0 && period == gba.cpu.wl_period;
+    gba.cpu.wl_addr = key;
+    gba.cpu.wl_time = t;
+    gba.cpu.wl_period = period;
+    let dispatched = gba.dispatch_count != gba.cpu.wl_dispatch_mark;
+    gba.cpu.wl_dispatch_mark = gba.dispatch_count;
+    let volatile = gba.bus.volatile_read;
+    gba.bus.volatile_read = false;
+    let no_dma = gba.dma_bursts == gba.cpu.wl_verdict_dma && (gba.verdict_kinds & !WL_MEMORY_QUIET_KINDS) == 0;
+    gba.cpu.wl_verdict_dma = gba.dma_bursts;
+    gba.verdict_kinds = 0;
+    gba.cpu.wl_reads_io = gba.bus.io_read;
+    gba.bus.io_read = 0;
+    gba.cpu.wl_contended = gba.bus.contended_access;
+    gba.bus.contended_access = false;
+    let mut fresh = true;
+    if dispatched {
+        // Events that ran at PCs start+4 .. first_load+4 all preceded the
+        // first read
+        let last = if gba.cpu.last_waitloop_first_load == WL_NO_LOAD {
+            end_addr
+        } else {
+            gba.cpu.last_waitloop_first_load
+        };
+        let pc = gba.last_dispatch_pc;
+        fresh = pc >= start_addr + LEAD && pc <= last + LEAD;
+        if WL_QUIET_EVENTS {
+            // One that ran after the read is harmless if it could not have
+            // changed what was read
+            if !fresh && !gba.wl_unsafe && !irq_line(&gba.cpu) {
+                fresh = true;
+            }
+        }
+        // Nor can any event but a DMA have changed what a loop that read no
+        // IO read
+        if !fresh && gba.cpu.wl_reads_io == 0 && no_dma && !irq_line(&gba.cpu) {
+            fresh = true;
+        }
+    }
+    if WL_QUIET_EVENTS {
+        // For events the branch's own refill dispatches after this
+        gba.cpu.wl_quiet = (!gba.wl_unsafe || gba.cpu.wl_reads_io == 0) && !irq_line(&gba.cpu);
+        gba.wl_unsafe = false;
+    }
+    if volatile {
+        // Never skipped, nor judged again until the program branches elsewhere
+        gba.cpu.entered_waitloop = false;
+        gba.cpu.wl_bound_addr = 0;
+        // Only when the read is the loop's own (r15 inside it)
+        if gba.bus.volatile_pc - start_addr <= end_addr - start_addr + LEAD {
+            gba.cpu.wl_volatile_at = key;
+            gba.cpu.wl_volatile_rest = WL_VOLATILE_REST as i32;
+        }
+        return;
+    }
+    // A judged iteration always reaches waitloop_skip, which records where
+    // it ends whether or not it skips
+    gba.cpu.wl_skip_ok = stable && fresh;
+}

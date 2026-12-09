@@ -332,3 +332,269 @@ Component register files (`[]` / `[]=` on a component, all
   `#[inline(always)]` fns, translator's choice.
 - Knobs are compile-time consts (`knob!`, env `DINGBAT_X` at build time):
   `when X:` -> `if X {` (PORTING.md).
+
+## DS
+
+The DS core (`src/dingbat/nds/`) goes to `crates/dingbat-core/src/nds/`.
+Work split: `rust/NDS_SPLIT.md`. Everything above about the GB core holds
+here unless this section says otherwise.
+
+### Shape
+
+- One Rust module per Nim module, files in the Nim layout (`arm/cpu.rs`,
+  `io/wifi.rs`, `gpu3d/render.rs`, ...), declared FLAT in `nds/mod.rs` with
+  `#[path]`: the module names are the Nim file names (`cpu`, `cp15`,
+  `vram`, `irq`, `timers`, `ipc`, `input`, `mic`, `divsqrt`, `dma`,
+  `cartcrypt`, `backup`, `cart`, `spi`, `spu`, `rtc`, `slot2`, `wifi`,
+  `engine2d`, `gpu`, `geometry`, `render`, `gpuexport`, `gpu3d`, `sched`,
+  `timing`, `hle_bios`, `hle_bios_image`, `nds`, `bus9`, `bus7`, `boot`,
+  `savestate`, `cheats`, `rewinding`, `air`). Why modules and not one
+  namespace: ten Nim modules each export `read_reg`/`write_reg`, three
+  `on_event`, three `render_line`, `step`, `advance`, `fill`, `clear`, ...;
+  modules keep every one of them unsuffixed.
+- Every file starts `use crate::nds::*;` (types, size consts, knobs, the
+  prelude: common::{host, serialize, util}, nim, HashMap, VecDeque, Rc,
+  RefCell, gba's StorageType/FlashStateFlag) and calls other modules
+  qualified, as Nim names its imports: `irq::raise_irq(&mut n.irq9,
+  irqVBlank)`, `vram::read16(&n.gpu.vram, vrABg, off)`.
+- nds.nim `include`s bus9, bus7 and boot: those four files are one Nim
+  namespace, so each glob-imports the other three (placeholders have the
+  line) and every fn in them is `pub`.
+- `nds/types.rs`: every struct and enum of the core with all fields in Nim
+  order, plus the consts array sizes need (VRAM_TOTAL..TOUCH_ALL,
+  MMEM_FIFO_WORDS, FIFO_WORDS, WIFI_REGS, W/H/NPIX, DTLB_SIZE, DT_*,
+  DTLB_LOG). Modules do not redefine those. `nds_struct!` gives each struct
+  `Default` (Nim's zero, `Input.penirq_enabled = true`) and `FIELDS` /
+  `FIELD_TYPES` (names in order) for savestate.rs.
+- `nds/knobs.rs`: TEXGEN_NORMAL_SHIFT, TEXGEN_VERTEX_SHIFT,
+  RENDER_POLY_CYCLES, RENDER_DOTS_PER_CYCLE. quirky.nim is not ported.
+- `io/rtc.rs`, `io/slot2.rs`, `savestate.rs` use the GBA port's
+  `crate::gba::rtc_calendar` / `crate::gba::storage_chip` (Nim
+  `../../gba/...`); they need those files finished.
+- Forward declarations (vram rebuild_fast, backup chip_transfer, wifi
+  start_tx, gpu3d render_frame, savestate io, bus9 gx_service) are not ported.
+- Visibility: everything `pub` (Nim private procs too: harmless, and
+  savestate.rs reads private fields as Nim does with `privateAccess`).
+
+### The machine, the bus and the CPU
+
+- Nim `NDS` is `Nds`; `new_nds(rom, bios9, bios7, firmware, force_hle,
+  boot) -> Box<Nds>`, `load_nds(rom_path, bios_dir, boot) -> Box<Nds>`.
+  Every component is a field by value (`n.gpu`, `n.gpu3d`, `n.irq9`, ...);
+  `n.gpu.vram`, `n.spi.mic`, `n.cart.backup`, `n.gpu.engine_a/b`,
+  `n.gpu3d.geo/ren` as in Nim. `size_of::<Nds>()` is 58 KB.
+- `ArmCpu` is not generic and has no `bus` field. The bus types `Arm9Bus`,
+  `Arm7Bus`, `Dma9Bus` are unit structs (Nim's `nds` cursor is gone).
+- `trait ArmBus` (types.rs) holds every arm/cpu.nim mixin as an associated
+  fn taking the machine, plus `const ARMV5`, `cpu(n) -> &mut ArmCpu`,
+  `arm_table()`, `thumb_table()`. bus9.rs / bus7.rs write the mixins inside
+  `impl ArmBus for Arm9Bus { ... }` / `for Arm7Bus`. Exact signatures:
+  `read8/read16/read32(n: &mut Nds, a: u32) -> u32`,
+  `write8(n, a, v: u8)`, `write16(n, a, v: u16)`, `write32(n, a, v: u32)`,
+  `fetch32/fetch16(n, a) -> u32`, `idle_epoch/ev_epoch(n) -> u64`,
+  `dev_read(n) -> bool`, `clear_dev(n)`, `idle_sig(n) -> IdleSig`,
+  `irq_line/irq_wake(n) -> bool`, `data_overlap(n)`, `access_cycles(n) ->
+  i64`, `cp15_read(n, op1, cn, cm, op2: u32) -> u32`, `cp15_write(n, op1,
+  cn, cm, op2, v: u32)`, `data_cached(n, a) -> bool`, `swi_hook(n, comment:
+  u32) -> bool`, `slice_cut(n) -> i64`.
+- `trait DmaBus` (types.rs): `dma(n) -> &mut Dma`, `irq(n) -> &mut IrqCtl`
+  (Nim's `d.irq`), `read16/read32(n, a) -> u32`, `write16(n, a, v: u16)`,
+  `write32(n, a, v: u32)`, `dma_stall(n, cycles: i64)`. Implemented for
+  `Dma9Bus` (bus9.rs) and `Arm7Bus` (bus7.rs, delegating to its ArmBus
+  fns). Arm7Bus has both traits, so a concrete call must name one:
+  `<Arm7Bus as ArmBus>::read16(n, a)`. Generic code (`B: DmaBus`) writes
+  `B::read16(n, a)`.
+- Arm7Bus's other mixins, `spu_read32(n, a) -> u32` / `spu_write32(n, a,
+  v: u32)`, are inherent: `impl Arm7Bus { pub fn spu_read32 ... }`.
+- CPU procs that are generic over B in Nim: `fn f<B: ArmBus>(n: &mut Nds,
+  ...)`; `cpu.x` -> `B::cpu(n).x` (a `let cpu = B::cpu(n);` over a stretch
+  with no bus call is fine); `read32(cpu.bus, a)` -> `B::read32(n, a)`;
+  `when armv5(B):` -> `if B::ARMV5 {`. Non-generic CPU procs (switch_mode,
+  set_cpsr, cond_passed, shift_value, ...) take `cpu: &mut ArmCpu`. Callers:
+  `cpu::run::<Arm9Bus>(n, until)`, `cpu::step::<Arm7Bus>(n)`.
+  `new_arm_cpu(base_cycles: i64) -> ArmCpu`.
+- hle_bios.nim's `[B]` procs: `fn hle_swi<B: ArmBus>(n: &mut Nds, comment:
+  u32) -> bool`, the same shape for the others.
+- Machine-side bus (bus9/bus7): `read9::<WIDTH, TIMED, CPU>(n, a) -> u32`
+  with `const width: isize, const timed: bool, const cpu: bool` (Nim's
+  defaults `timed = false, cpu = false` written out at every call);
+  `write9::<width, timed, cpu>(n, a, v: u32)`; `read7::<width>(n, a)`,
+  `write7::<width>(n, a, v)`; `slot2_read::<width>(n, a, is9)`,
+  `cheat_read::<width>(n, a)` likewise. `n.read9(a, 32, true)` ->
+  `read9::<32, true, false>(n, a)`.
+- Construction: Nim builds a component then wires cursors (`n.gpu3d.sched
+  = n.sched`, `n.spi.set_sched(n.sched)`, `n.gpu.mmem_req = ...`); those
+  lines are dropped (`// PORT:`). Constructors lose their cursor
+  parameters: `new_dma(is9)`, `new_ipc()`, `new_divsqrt()`,
+  `new_spi(firmware)`, `new_cart(rom)`, `new_wifi()`, `new_gpu3d()`,
+  `new_engine2d(id)`, `new_gpu()`.
+
+### Cursors (`{.cursor.}` links between components)
+
+The field is gone; the target comes from the machine (`n.sched`,
+`n.irq9`/`n.irq7`, `n.input`, `n.gpu.vram`). Two forms:
+
+1. A component proc takes the targets it uses (directly or through its
+   callees) as parameters right after the component, in the order the
+   object declares them, named as the field, always `&mut`: `t.sched.now`
+   -> `sched.now`. `x.sched == nil` / `x.irq == nil` (unit-test
+   "untimed" paths) -> `false`. Cross-module exports, exact:
+   - timers: `overflow(t: &mut Timers, sched: &mut NdsScheduler, irq: &mut
+     IrqCtl, i: isize)`, `on_event(t, sched, irq, ev: NdsEvent)`,
+     `read_reg(t, sched, offset: u32) -> u32`, `write_reg(t, sched,
+     offset, v, mask: u32)`.
+   - ipc (IpcEnd's `irq` cursors): `read_sync(p: &mut Ipc, is9: bool) ->
+     u32`, `read_fifocnt(p, is9)`, and `write_sync(p, irq9: &mut IrqCtl,
+     irq7: &mut IrqCtl, is9, v, mask)`, `write_fifocnt(p, irq9, irq7, is9,
+     v, mask)`, `send(p, irq9, irq7, is9, v: u32)`, `recv(p, irq9, irq7,
+     is9) -> u32`. `sides()` must split-borrow `p.arm9`/`p.arm7` (and the
+     matching irqs) from `p.q`.
+   - divsqrt: `read_reg(d, sched, offset) -> u32`, `write_reg(d, sched,
+     offset, v, mask)`.
+   - dma (non-generic): `timing(d: &Dma, i: isize) -> DmaTiming`,
+     `waiting(d: &Dma, t) -> bool`, `read_reg(d: &Dma, offset) -> u32`.
+   - spi: `transfer_end(s, sched, irq)`, `busy(s, sched, irq) -> bool`,
+     `write_cnt(s, sched, irq, v, mask: u32)`, `write_data(s, sched, irq,
+     input: &mut Input, v: u8)`, `read_reg(s, sched, irq, offset) -> u32`,
+     `backlight(&s, top: bool) -> bool`, `user_settings_offset(&s) ->
+     isize`, `user_settings(&s) -> isize`; mic procs take the same `sched`.
+     `set_sched` is not ported.
+   - cart: `read_data(c, irq9, irq7, sched) -> u32`, `read_reg(c, sched,
+     offset) -> u32`, `write_reg(c, irq9, irq7, sched, offset, v, mask, pc:
+     u32, from7: bool)`, `word_ready(c)`, `power_on(c)`, `data_ready(&c)`,
+     `set_key1_table(c, table: Vec<u8>)`.
+   - rtc: `on_event(r, sched, irq)`, `read_rcnt(r, sched, irq) -> u16`,
+     `write_rcnt(r, sched, irq, v, mask: u16)`, `read_reg(r) -> u16`,
+     `write_reg(r, sched, irq, v: u16)`, `now_ticks(r, sched) -> i64`,
+     `set_fixed_clock(r, sched, calendar_seconds: i64)`. `sleep_advance` is the exception:
+     `sleep_advance(n: &mut Nds, cycles: i64, stop: fn(&mut Nds) -> bool)`
+     (`r.` -> `n.rtc.`; Nim's closure reads the IRQ state that on_event
+     changes, so it cannot be a closure here).
+   - wifi: `on_event(w, sched, irq)`, `read16(w, sched, irq, a: u32) ->
+     u16`, `write16(w, sched, irq, a, v: u16)`.
+   - gpu3d: `catch_up(g, sched, t: i64)`, `wake_at(g, sched, below:
+     isize) -> i64`, `update_irq(g, irq, sched)`, `read_reg(g, sched, offset) ->
+     u32`, `write_reg(g, vram: &mut Vram, irq, sched, offset, v, mask)`,
+     `on_vblank(g, irq, sched)`, `render_line(g, vram, sched, y: isize)`,
+     `touch_line(g, vram, sched, y)`, `settle_dots(g, vram)`,
+     `render_frame(g, vram)`, `hd_restart(g, vram)`, and cursor-free
+     `fifo_wants_dma(&g)`, `fifo_irq_mode(&g)`, `set_gpu`, `set_hd`,
+     `set_gpu_skip`, `hd_side`, `set_hd_side`. (irq is n.irq9.)
+   - engine2d: `palette: &[u16]` and `oam: &mut [u16]` are this engine's
+     halves of Gpu.palette/Gpu.oam (`&n.gpu.palette[..512]` for A,
+     `[512..]` for B). `line3d` stays a field as the selector `Line3d`;
+     a proc that reads the line takes `line3d: &[u32; 256]` (the caller
+     resolves: n.gpu3d.line, a zero line, n.gpu.hd_sub). `render_line(e,
+     vram, palette, oam, line3d, y: isize, need_gfx: bool)`,
+     `render_gfx(e, vram, palette, oam, line3d, y)`, `render_bg_line`
+     likewise, `oam_store(e, oam, k: isize, v: u16)`; cursor-free:
+     `read_reg(&e, offset)`, `write_reg(e, offset, v, mask)`,
+     `start_line(e, vcount: isize)`, `end_line(e)`, `mmem_room(&e)`,
+     `mmem_take(e, x0)`.
+2. A proc that needs the bus or the machine takes `n: &mut Nds` first and
+   reaches its component by path (PORTING rule 3): everything in nds.rs,
+   bus9.rs, bus7.rs, boot.rs, savestate.rs; gpu.nim's procs that use
+   `g.gpu3d` or `mmem_req` directly or through callees (`g.` -> `n.gpu.`,
+   `g.gpu3d` -> `n.gpu3d`; Nim's `mmem_req` callback ->
+   `nds::mmem_request(n) -> bool`): start_line, capture_line, mmem_fetch,
+   set_hd, set_gpu, gpu_skipping, gpu_valid, gpu_line, hd_restart,
+   hd_side, set_hd_side, hd_pre, hd_line, render_line, all `(n, ...)`; the
+   others take the component: `dispstat_read(g: &Gpu, s: &DispStat) ->
+   u16`, `dispstat_write(s: &mut DispStat, v, mask: u16)`,
+   `write_powcnt1(g: &mut Gpu, v: u16)`; dma.nim's
+   `[B]` procs: `transfer_units::<B: DmaBus>(n, i: isize, units: u32)`,
+   `transfer::<B>(n, i)`, `trigger::<B>(n, t: DmaTiming)`,
+   `write_reg::<B>(n, offset, v, mask)` (`d.` -> `B::dma(n).`, `d.irq` ->
+   `B::irq(n)`); spu.nim's `[B]` procs, de-genericised (only Arm7Bus):
+   `tick(n)`, `step(n, i)`, `advance(n, i)`, `fill(n, i)`, `fetch_word(n, i,
+   wi, looped)`, `capture_store(n, x, value)` with `s.` -> `n.spu.` and a
+   `c: var SpuChannel` parameter -> its index `i` (`n.spu.ch[i as
+   usize]`), reborrowed per statement.
+
+### Pointers and closures (data-model deviations)
+
+- `ptr UncheckedArray[uint8]` into machine memory (`DtlbEntry.base`,
+  `fptr9`, `fptr7`) -> `HostPtr { mem: NdsMem, off: u32 }`; `p[i]` ->
+  `host_bytes(n, p)[i]` / `host_bytes_mut`, `p + k` -> `HostPtr { off:
+  p.off + k, ..p }`, nil -> `HOST_NIL` (`mem == nmNil`). Derived state, not
+  saved, as in Nim.
+- `cast[ptr uint16/uint32/uint64](addr b[i])[]` -> `ld16/ld32/ld64(&b, i)`,
+  stores `st16/st32/st64(&mut b, i, v)` (types.rs).
+- Vram `fast`/`wfast` (`seq[PagePtr]`): `PagePtr = i32` = the page's first
+  byte index in `mem`, `ZERO_BASE` for the `zero` page, `PAGE_NIL` for nil.
+  `bank_ptr(v, b)` returns the bank's offset in `mem` (usize).
+  `RegionView` keeps `mask` and `region`; `view(v: &Vram, r) ->
+  RegionView`, `rd8/rd16/rd32(w: &RegionView, v: &Vram, touch: &mut Touch,
+  offset: isize)`, `fetch8(w, v, touch, offset, dst: &mut [u8; 8])`;
+  engine2d passes `&mut e.touch`.
+- Renderer `tex_pages`/`pal_pages` -> `RenderPage` (`rpZero`,
+  `rpVram(byte index)`, `rpMixed(k)`); `tex8`/`pal16` take `vram: &Vram`.
+  `PolyCtx.tc` (ptr into tc_pool) -> `isize` index, -1 = nil.
+  `tc_index: Table` -> `HashMap` (lookups only).
+- `RendererOf[S: static int]` -> `RendererOf<const S: usize>`, `color`/`px`
+  `Vec`s of NPIX*S*S; `Gpu3d.hd2/hd3/hd4: Option<Box<RendererOf<N>>>`.
+- Wifi: `AirFrame` is immutable once sent: `Rc<AirFrame>` (`tx_frame:
+  Option<Rc<AirFrame>>`, `RxSlot.f`). `Wifi.air: Option<Rc<RefCell<Air>>>`.
+  Nim's `Air.stations` holds other machines' Wifi objects, which a Rust
+  machine cannot reach: `stations: Vec<isize>` (station numbers) and
+  `mail: Vec<AirMail>`; `post` and the ACK in `deliver` push mail, and the
+  AirLink hands it to each receiver (`queue_rx`, `got_ack`) after the
+  sending machine's `run_until` returns. Same results: a receiver only
+  changes while it runs, and machines run one after another.
+- cheats.nim `DsCheatMem` (six closures) -> `trait DsCheatMem` (types.rs);
+  `run(e, m: &mut dyn DsCheatMem)`. The front end implements it over
+  `&mut Nds` with `nds::cheat_read::<8>(n, a)` etc.
+- `set[NdsButton]`, `set[FlashStateFlag]` -> `u32` masks. `Deque` ->
+  `VecDeque`. `Slot2Device` (case object) -> enum with `cart()`,
+  `rumble_pak()`, `expansion_pak()` accessors (+ `_ref`).
+- `LineKey.gen` is `gen_` (`gen` is reserved in edition 2024).
+- savestate.nim walks objects with `fieldPairs`/`typetraits`. Rust has no
+  reflection: savestate.rs writes one walker per object, field by field in
+  declaration order, and a unit test checks each walker's visited names
+  against `T::FIELDS` minus the skip table, so an added field cannot go
+  unsaved. The layout text needs Nim's type names (`uint16`, `int`,
+  `array[0..255, uint16]`): map them from `FIELD_TYPES`. Byte format as
+  Nim's (states move between the cores).
+
+### Globals, threads, platform
+
+- No threads, locks or atomics. Module-level vars: gpu.nim `none3d`
+  (zeros) -> a `static NONE3D: [u32; 256]`; gpu.nim `gpu_epoch`,
+  gpu3d.nim `scene_serial` / `tex_serial`, savestate.nim
+  `layout_hash_cache` and `elem_bytes`'s `{.global.}` cache ->
+  `thread_local!` Cells. bus9.nim `dbg_dma_stall`/`dbg_gx_stall`,
+  render.nim's r3dprof counters, capsurvey: dropped with their `when`.
+- `getEnv` (nds.nim 481 DINGBAT_NDS_NO_SKIP, 515 DINGBAT_NDS_BIOS, 519
+  DINGBAT_NDS_HLE) -> `std::env::var`. `read_file_bytes` -> `std::fs`.
+  rtc.nim:90 `getTime()` needs nanoseconds: common::host has only
+  `unix_now()` seconds (missing: a nanosecond host clock).
+- `stderr.writeLine` -> `eprintln!`. cpu.nim:219 `when defined(ndstrace) or
+  not defined(release)` -> `if cfg!(debug_assertions)`.
+- `{.noinit.}` arrays (engine2d 801-804, gpu 432) -> zeroed locals.
+- `codegenDecl: always_inline` -> `#[inline(always)]`.
+- gpu3d/gpuexport.nim (`export_scene`, `slot_images`) builds the host-GPU
+  scene ("G3D1" words) and the 512 KB texture / 96 KB palette images that
+  `src/dingbat_nds_wasm.nim` (WebGL2) and `src/dingbat_ios.nim` (Metal,
+  `dingbat_nds_gpu_scene`) read. Display only, plain data: ports as is.
+- Floats: geometry's set_light_vector (sqrt, division) and the SPU's f32
+  output; the FMA note above applies.
+
+### Compile-time machinery
+
+- Dispatch tables: `nds/lut.rs` macros `nds_arm_lut!` / `nds_thumb_lut!`
+  build `[ArmExec; 4096]` / `[ArmExec; 1024]` statics at compile time, each
+  entry `exec_arm_k::<B, {k & m}, {m}>` exactly as Nim's `arm_lut`
+  (`k`/`m` from `lut_arm_k(i)` and cpu.rs's `pub const fn arm_fixed`).
+  `ArmExec = fn(&mut Nds, u32)`. `exec_arm_k<B: ArmBus, const K: u32, const
+  M: u32>(n, instr)`. Tested in lut.rs.
+- `static` params -> const generics with the Nim names, in Nim order:
+  `width: static int` -> `const width: isize`, `static bool` -> `const x:
+  bool`, `RendererOf[S]`/`plot_k[S, K]` -> `const S: usize, const K:
+  isize`, `composite_k[EXPORT]` -> `const EXPORT: bool`. Templates with
+  static params inside a proc: `macro_rules!` or const-generic
+  `#[inline(always)]` fns.
+- Compile-time tables (hle_bios SINE/PITCH/VOLUME, CMD_PARAMS,
+  CMD_CYCLES, BANK_OFFSET, MASK_TABLE): `const` items, computed by `const
+  fn` where Nim computes them; hle_bios_image.nim is generated data
+  (convert it mechanically).
+- Knobs (`knob!`): nds/knobs.rs.
