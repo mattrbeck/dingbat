@@ -477,7 +477,7 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
             continue;
         }
         if delta > 0 {
-            let w = &emu.bus.wram_board;
+            let w = &emu.bus.wram_board[..];
             let mut op: Vec<u8> = Vec::new();
             for i in 4..16 {
                 op.push(w[i]);

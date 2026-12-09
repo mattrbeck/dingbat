@@ -137,6 +137,7 @@ pub fn new_gba(
     hle_after_bios: bool,
 ) -> std::io::Result<Box<Gba>> {
     let mut result: Box<Gba> = Box::new(Gba {
+        trace_hook: None,
         bios_path: bios_path.to_string(),
         rom_path: rom_path.to_string(),
         run_bios,
@@ -166,6 +167,7 @@ pub fn new_gba_from_bytes(
     hle_after_bios: bool,
 ) -> Box<Gba> {
     let mut result: Box<Gba> = Box::new(Gba {
+        trace_hook: None,
         bios_path: String::new(),
         rom_path: String::new(),
         run_bios,

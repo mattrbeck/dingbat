@@ -1040,12 +1040,6 @@ pub fn tick_checks(gba: &mut Gba) -> bool {
     false
 }
 
-// Nim's -d:gbatrace hook: called before each instruction (lockstep tracer).
-#[cfg(feature = "test_harness")]
-thread_local! {
-    pub static gbatrace_hook: std::cell::Cell<Option<fn(&mut Gba)>> = const { std::cell::Cell::new(None) };
-}
-
 pub fn tick(gba: &mut Gba) {
     // With none of the fields it reads set (cpu_slow), tick_checks does nothing
     if gba.cpu.cpu_slow && tick_checks(gba) {
@@ -1061,8 +1055,8 @@ pub fn tick(gba: &mut Gba) {
             }
         }
         // PORT: dropped when defined(pftrace), itrace
-        #[cfg(feature = "test_harness")]
-        if let Some(hook) = gbatrace_hook.get() {
+        #[cfg(feature = "trace_hook")]
+        if let Some(hook) = gba.trace_hook {
             hook(gba);
         }
         let instr = read_instr(gba);

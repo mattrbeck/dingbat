@@ -61,8 +61,10 @@ fn compare_span(row: u32, x_in_tile: isize, span: isize, flip: isize, bank: u8) 
             buf_fast[i] = SENTINEL;
             buf_ref[i] = SENTINEL;
         }
-        unpack_bg4_span(&mut buf_fast[..], OFS, row, x_in_tile, span, flip, bank);
-        unpack_bg4_span_scalar(&mut buf_ref[..], OFS, row, x_in_tile, span, flip, bank);
+        // PORT: the span is a slice now, not a buffer with a column and a length.
+        let at = OFS as usize..(OFS + span) as usize;
+        unpack_bg4_span(&mut buf_fast[at.clone()], row, x_in_tile as usize, flip as usize, bank);
+        unpack_bg4_span_scalar(&mut buf_ref[at], row, x_in_tile as usize, flip as usize, bank);
         buf_fast == buf_ref
     })
 }

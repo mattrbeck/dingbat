@@ -441,6 +441,7 @@ fn main() {
 // Fields in declaration order (Nim's fieldPairs order).
 
 walk_struct!(gb::Gb {
+    skip trace_hook,
     walk wl_mark,
     walk bootrom_path,
     walk rom_path,
@@ -896,6 +897,7 @@ walk_struct!(gb::Mbc {
     skip kind, // PORT: the subtype's fields; Nim walks the declared base type only
 });
 walk_struct!(gba::Gba {
+    skip trace_hook,
     walk dispatch_count,
     walk dma_bursts,
     walk dyn_kinds,

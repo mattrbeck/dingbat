@@ -1599,9 +1599,18 @@ impl NdsZero for HostPtr {
 
 pub const HOST_NIL: HostPtr = HostPtr { mem: nmNil, off: 0 };
 
-/// The bytes a `HostPtr` points at, to the end of its buffer.
-#[inline]
+/// The bytes a `HostPtr` points at, to the end of its buffer. Main RAM is
+/// where nearly every pointer leads, so it is tested first and inline; the
+/// other buffers share one out-of-line match.
+#[inline(always)]
 pub fn host_bytes(n: &Nds, p: HostPtr) -> &[u8] {
+    if p.mem == nmMainRam {
+        return &n.main_ram[p.off as usize..];
+    }
+    host_bytes_other(n, p)
+}
+
+fn host_bytes_other(n: &Nds, p: HostPtr) -> &[u8] {
     let o = p.off as usize;
     match p.mem {
         nmNil => &[],
@@ -1615,8 +1624,15 @@ pub fn host_bytes(n: &Nds, p: HostPtr) -> &[u8] {
     }
 }
 
-#[inline]
+#[inline(always)]
 pub fn host_bytes_mut(n: &mut Nds, p: HostPtr) -> &mut [u8] {
+    if p.mem == nmMainRam {
+        return &mut n.main_ram[p.off as usize..];
+    }
+    host_bytes_other_mut(n, p)
+}
+
+fn host_bytes_other_mut(n: &mut Nds, p: HostPtr) -> &mut [u8] {
     let o = p.off as usize;
     match p.mem {
         nmNil => &mut [],
@@ -1634,15 +1650,15 @@ pub fn host_bytes_mut(n: &mut Nds, p: HostPtr) -> &mut [u8] {
 /// little-endian hosts only): `ld16(&b, i)`, `st32(&mut b, i, v)`.
 #[inline(always)]
 pub fn ld16(b: &[u8], i: usize) -> u16 {
-    u16::from_le_bytes([b[i], b[i + 1]])
+    u16::from_le_bytes(*b[i..].first_chunk::<2>().unwrap())
 }
 #[inline(always)]
 pub fn ld32(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+    u32::from_le_bytes(*b[i..].first_chunk::<4>().unwrap())
 }
 #[inline(always)]
 pub fn ld64(b: &[u8], i: usize) -> u64 {
-    u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
+    u64::from_le_bytes(*b[i..].first_chunk::<8>().unwrap())
 }
 #[inline(always)]
 pub fn st16(b: &mut [u8], i: usize, v: u16) {

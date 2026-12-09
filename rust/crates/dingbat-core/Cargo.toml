@@ -18,6 +18,9 @@ rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 [features]
 # Mirrors Nim's -d:test_harness: harness-only capture hooks in the cores.
 test_harness = []
+# The per-instruction hook the lockstep tracers install (Nim: -d:gbatrace,
+# -d:gbfuzz_trace). Off everywhere else: it sits in the CPU loop.
+trace_hook = []
 skip_nds = []
 # Mirrors Nim's -d:cpu_testbus (SingleStepTests) and -d:gb_dot_counter.
 cpu_testbus = []

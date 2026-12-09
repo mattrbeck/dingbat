@@ -390,7 +390,7 @@ fn test_differential(emu: &mut Gba, cov: &mut Cov, tables: isize) {
     let mut first_mask_detail = String::new();
     for t in 0..tables {
         let class = CLASSES[(t % CLASSES.len() as isize) as usize];
-        fill_oam(&mut emu.ppu.oam, class);
+        fill_oam(&mut emu.ppu.oam[..], class);
         let dc = rand_dispcnt();
         emu.ppu.dispcnt = DISPCNT(dc);
         if (dc & 0x0040u16) != 0 {
@@ -415,14 +415,14 @@ fn test_differential(emu: &mut Gba, cov: &mut Cov, tables: isize) {
                     first_detail = format!("table {} ({}) line {}: {}", t, class, line, d);
                 }
             }
-            note_coverage(cov, &emu.ppu.oam, line, &scanned);
-            if obj_budget_exhausted(emu, &emu.ppu.oam, line) {
+            note_coverage(cov, &emu.ppu.oam[..], line, &scanned);
+            if obj_budget_exhausted(emu, &emu.ppu.oam[..], line) {
                 cov.cov_budget += 1;
             }
             // (2) the mask itself, against the independent predicate
             for s in 0..128isize {
                 let bit_set = mask_bit(emu, line, s);
-                if bit_set != expected_covers(&emu.ppu.oam, s, line) {
+                if bit_set != expected_covers(&emu.ppu.oam[..], s, line) {
                     mask_mismatches += 1;
                     if first_mask_detail.len() == 0 {
                         first_mask_detail = format!(
@@ -454,7 +454,7 @@ fn test_budget(emu: &mut Gba, tables: isize) {
     let mut detail = String::new();
     for t in 0..tables {
         let line = below(160);
-        fill_oam_crowd(&mut emu.ppu.oam, line);
+        fill_oam_crowd(&mut emu.ppu.oam[..], line);
         emu.ppu.dispcnt = DISPCNT(rand_dispcnt());
         emu.ppu.mosaic = MOSAIC((nxt() & 0xFFFF) as u16);
         oam_touched(emu);
@@ -470,7 +470,7 @@ fn test_budget(emu: &mut Gba, tables: isize) {
                     detail = format!("table {} line {}: {}", t, l, d);
                 }
             }
-            if obj_budget_exhausted(emu, &emu.ppu.oam, l) {
+            if obj_budget_exhausted(emu, &emu.ppu.oam[..], l) {
                 exhausted += 1;
             }
         }
@@ -493,7 +493,7 @@ fn test_midframe(emu: &mut Gba, frames: isize) {
     let mut writes = 0;
     let mut detail = String::new();
     for f in 0..frames {
-        fill_oam(&mut emu.ppu.oam, "mixed");
+        fill_oam(&mut emu.ppu.oam[..], "mixed");
         emu.ppu.dispcnt = DISPCNT(rand_dispcnt());
         emu.ppu.mosaic = MOSAIC((nxt() & 0xFFFF) as u16);
         oam_touched(emu);
@@ -559,7 +559,7 @@ fn test_rebuild_guard(emu: &mut Gba) {
     let mut rebuilds_seen = 0;
     let mut detail = String::new();
     for f in 0..8 {
-        fill_oam(&mut emu.ppu.oam, "mixed");
+        fill_oam(&mut emu.ppu.oam[..], "mixed");
         emu.ppu.dispcnt = DISPCNT(rand_dispcnt());
         oam_touched(emu);
         latch_oam(emu);
@@ -648,7 +648,7 @@ fn test_oam_view_latch(emu: &mut Gba) {
 fn test_nonbus_writers(emu: &mut Gba) {
     println!("OAM writers that are not bus writes");
     // --- HLE RegisterRamReset (SWI 0x01) with the OAM bit set ---
-    fill_oam(&mut emu.ppu.oam, "mixed");
+    fill_oam(&mut emu.ppu.oam[..], "mixed");
     emu.ppu.dispcnt = DISPCNT(0x1000u16);
     oam_touched(emu);
     latch_oam(emu);
@@ -695,14 +695,14 @@ fn test_nonbus_writers(emu: &mut Gba) {
 
     // --- save-state load ---
     emu.ppu.obj_list_rebuilds = 0;
-    fill_oam(&mut emu.ppu.oam, "mixed");
+    fill_oam(&mut emu.ppu.oam[..], "mixed");
     oam_touched(emu);
     latch_oam(emu);
     rebuild_obj_lines(emu);
     let state_path = std::env::temp_dir().join("dingbat_ppuobjlist.state");
     let saved = save_state(emu, state_path.to_str().unwrap(), false); // a state whose OAM is this table
     check(saved, "save state written", "");
-    fill_oam(&mut emu.ppu.oam, "affine-double"); // now make the live OAM different
+    fill_oam(&mut emu.ppu.oam[..], "affine-double"); // now make the live OAM different
     oam_touched(emu);
     latch_oam(emu);
     rebuild_obj_lines(emu); // ...and cache a mask matching THAT
@@ -738,10 +738,10 @@ fn test_y_wrap_budget(emu: &mut Gba) {
     }
     for k in 0..=3usize {
         // burners: square, affine + double size, Y=154; size 3, X=239, group 0
-        put(&mut emu.ppu.oam, 64 + k, 0x0300u16 | 154, 0xC000u16 | 239, 0);
+        put(&mut emu.ppu.oam[..], 64 + k, 0x0300u16 | 154, 0xC000u16 | 239, 0);
         // masks: square, affine + double size, Y=218; size 2, X=64k, group 0;
         // tile 512 (OBJ VRAM 0x14000), palette bank 0
-        put(&mut emu.ppu.oam, 68 + k, 0x0300u16 | 218, 0x8000u16 | (64 * k) as u16, 512);
+        put(&mut emu.ppu.oam[..], 68 + k, 0x0300u16 | 218, 0x8000u16 | (64 * k) as u16, 512);
     }
     // affine group 0 = identity (parameters live in entries 0-3's last word)
     for (j, v) in [0x100u16, 0, 0, 0x100].into_iter().enumerate() {
@@ -818,7 +818,7 @@ fn test_negative_control(emu: &mut Gba) {
     let mut caught_pixels = false;
     let mut caught_predicate = false;
     for attempt in 0..400 {
-        fill_oam(&mut emu.ppu.oam, "mixed");
+        fill_oam(&mut emu.ppu.oam[..], "mixed");
         emu.ppu.dispcnt = DISPCNT(0x1000u16); // mode 0, OBJ on
         emu.ppu.mosaic = MOSAIC(0u16);
         oam_touched(emu);
@@ -841,7 +841,7 @@ fn test_negative_control(emu: &mut Gba) {
             let saved = emu.ppu.obj_line_mask[l];
             emu.ppu.obj_line_mask[l][(victim >> 6) as usize] =
                 emu.ppu.obj_line_mask[l][(victim >> 6) as usize] & !(1u64 << ((victim & 63) as u32));
-            if expected_covers(&emu.ppu.oam, victim, line) {
+            if expected_covers(&emu.ppu.oam[..], victim, line) {
                 caught_predicate = true;
             }
             emu.ppu.obj_list_dirty = false; // stop the renderer repairing it

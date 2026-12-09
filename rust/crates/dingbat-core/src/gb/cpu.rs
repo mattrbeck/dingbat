@@ -488,13 +488,6 @@ pub fn cpu_stop_tick(gb: &mut Gb) {
     }
 }
 
-thread_local! {
-    /// Instruction trace for tools/gbfuzz and the lockstep checker: called
-    /// with the machine, PC and the opcode at PC before each fetch.
-    /// PORT: Nim compiles it only when defined(gbfuzz_trace); always here.
-    pub static gbfuzz_trace_hook: Cell<Option<fn(&mut Gb, u16, u8)>> = const { Cell::new(None) };
-}
-
 /// Everything after the opcode fetch.
 #[inline(always)]
 pub fn cpu_exec_fetched(gb: &mut Gb, opcode: u8) {
@@ -995,7 +988,8 @@ pub fn tick(gb: &mut Gb) {
         }
         return;
     }
-    if let Some(hook) = gbfuzz_trace_hook.get() {
+    #[cfg(feature = "trace_hook")]
+    if let Some(hook) = gb.trace_hook {
         let pc = gb.cpu.pc;
         let op = read_byte(gb, gb.cpu.pc as isize);
         hook(gb, pc, op);

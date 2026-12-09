@@ -417,8 +417,6 @@ pub fn new_bus_from_bytes(gba: &mut Gba, bios: Option<&[u8]>) -> Bus {
     result.fetch_page = 0xFFFFFFFFu32; // no fetch page cached yet
     result.fetch_key = 0xFFFFFFFFu32;
     result.bios = vec![0u8; 0x4000];
-    result.wram_board = vec![0u8; 0x40000];
-    result.wram_chip = vec![0u8; 0x08000];
     // PORT: `rom_ptr` is gone (read gba.cartridge.rom).
     result.rom_len = gba.cartridge.rom.len() as u32;
     if let Some(b) = bios {
@@ -510,13 +508,13 @@ pub fn tilt_write(gba: &mut Gba, address: u32, value: u8) {
 #[inline(always)]
 pub fn read_u16_ptr(buf: &[u8], offset: u32) -> u16 {
     let o = offset as usize;
-    u16::from_le_bytes([buf[o], buf[o + 1]])
+    u16::from_le_bytes(*buf[o..].first_chunk::<2>().unwrap())
 }
 
 #[inline(always)]
 pub fn read_u32_ptr(buf: &[u8], offset: u32) -> u32 {
     let o = offset as usize;
-    u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]])
+    u32::from_le_bytes(*buf[o..].first_chunk::<4>().unwrap())
 }
 
 #[inline(always)]
@@ -568,14 +566,14 @@ pub const OAM_CONT_MASK16: [u16; 4] = [0xC3FFu16, 0xC000u16, 0u16, 0u16];
 #[inline]
 pub fn oam_store16(gba: &mut Gba, offset: u32, val: u16) {
     gba.ppu.oam_view_stale = true; // as every OAM store (serialized); see oam_touched
-    let old = read_u16_ptr(&gba.ppu.oam, offset);
+    let old = read_u16_ptr(&gba.ppu.oam[..], offset);
     if old != val {
         gba.ppu.render_dirty = true;
-        write_u16_ptr(&mut gba.ppu.oam, offset, val);
+        write_u16_ptr(&mut gba.ppu.oam[..], offset, val);
         if ((old ^ val) & OAM_CONT_MASK16[((offset >> 1) & 3) as usize]) != 0 {
             let e = offset & !7u32;
-            let a0 = if (offset & 2) == 0 { old } else { read_u16_ptr(&gba.ppu.oam, e) };
-            let a1 = if (offset & 2) != 0 { old } else { read_u16_ptr(&gba.ppu.oam, e + 2) };
+            let a0 = if (offset & 2) == 0 { old } else { read_u16_ptr(&gba.ppu.oam[..], e) };
+            let a1 = if (offset & 2) != 0 { old } else { read_u16_ptr(&gba.ppu.oam[..], e + 2) };
             cont_obj_entry_moved(gba, (offset >> 3) as isize, a0, a1);
         }
     }
@@ -584,10 +582,10 @@ pub fn oam_store16(gba: &mut Gba, offset: u32, val: u16) {
 #[inline]
 pub fn oam_store32(gba: &mut Gba, offset: u32, val: u32) {
     gba.ppu.oam_view_stale = true; // as every OAM store (serialized); see oam_touched
-    let old = read_u32_ptr(&gba.ppu.oam, offset);
+    let old = read_u32_ptr(&gba.ppu.oam[..], offset);
     if old != val {
         gba.ppu.render_dirty = true;
-        write_u32_ptr(&mut gba.ppu.oam, offset, val);
+        write_u32_ptr(&mut gba.ppu.oam[..], offset, val);
         if (offset & 4) == 0 && ((old ^ val) & 0xC000C3FFu32) != 0 {
             cont_obj_entry_moved(gba, (offset >> 3) as isize, old as u16, (old >> 16) as u16);
         }
@@ -719,13 +717,13 @@ pub fn read_half_internal(gba: &mut Gba, address: u32) -> u16 {
         }
         0x1 => (read_open_bus_word(gba, address) >> ((address & 2) * 8)) as u16,
         0x2 => read_u16_ptr_raw(ew_buf(&gba.bus), address & gba.bus.ew_mask),
-        0x3 => read_u16_ptr(&gba.bus.wram_chip, address & 0x7FFFu32),
+        0x3 => read_u16_ptr(&gba.bus.wram_chip[..], address & 0x7FFFu32),
         0x4 => {
             let lo = read_byte_internal(gba, address) as u16;
             let hi = read_byte_internal(gba, address + 1) as u16;
             lo | (hi << 8)
         }
-        0x5 => read_u16_ptr(&gba.ppu.pram, address & 0x3FFu32),
+        0x5 => read_u16_ptr(&gba.ppu.pram[..], address & 0x3FFu32),
         0x6 => {
             let mut a = 0x1FFFFu32 & address;
             if vram_mirror_dead(gba, a) {
@@ -734,9 +732,9 @@ pub fn read_half_internal(gba: &mut Gba, address: u32) -> u16 {
             if a > 0x17FFFu32 {
                 a -= 0x8000u32;
             }
-            read_u16_ptr(&gba.ppu.vram, a)
+            read_u16_ptr(&gba.ppu.vram[..], a)
         }
-        0x7 => read_u16_ptr(&gba.ppu.oam, address & 0x3FFu32),
+        0x7 => read_u16_ptr(&gba.ppu.oam[..], address & 0x3FFu32),
         0x8 | 0x9 | 0xA | 0xB | 0xC | 0xD => {
             if address_in_gpio(address) && gba.bus.gpio.allow_reads {
                 gpio_read(gba, address) as u16
@@ -781,7 +779,7 @@ pub fn read_word_internal(gba: &mut Gba, address: u32) -> u32 {
         }
         0x1 => read_open_bus_word(gba, address),
         0x2 => read_u32_ptr_raw(ew_buf(&gba.bus), address & gba.bus.ew_mask),
-        0x3 => read_u32_ptr(&gba.bus.wram_chip, address & 0x7FFFu32),
+        0x3 => read_u32_ptr(&gba.bus.wram_chip[..], address & 0x7FFFu32),
         0x4 => {
             let b0 = read_byte_internal(gba, address) as u32;
             let b1 = read_byte_internal(gba, address + 1) as u32;
@@ -789,7 +787,7 @@ pub fn read_word_internal(gba: &mut Gba, address: u32) -> u32 {
             let b3 = read_byte_internal(gba, address + 3) as u32;
             b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
         }
-        0x5 => read_u32_ptr(&gba.ppu.pram, address & 0x3FFu32),
+        0x5 => read_u32_ptr(&gba.ppu.pram[..], address & 0x3FFu32),
         0x6 => {
             let mut a = 0x1FFFFu32 & address;
             if vram_mirror_dead(gba, a) {
@@ -798,9 +796,9 @@ pub fn read_word_internal(gba: &mut Gba, address: u32) -> u32 {
             if a > 0x17FFFu32 {
                 a -= 0x8000u32;
             }
-            read_u32_ptr(&gba.ppu.vram, a)
+            read_u32_ptr(&gba.ppu.vram[..], a)
         }
-        0x7 => read_u32_ptr(&gba.ppu.oam, address & 0x3FFu32),
+        0x7 => read_u32_ptr(&gba.ppu.oam[..], address & 0x3FFu32),
         0x8 | 0x9 | 0xA | 0xB | 0xC | 0xD => {
             if address_in_gpio(address) && gba.bus.gpio.allow_reads {
                 gpio_read(gba, address) as u32
@@ -851,7 +849,7 @@ pub fn write_byte_internal(gba: &mut Gba, address: u32, value: u8) {
         }
         0x4 => mmio_write(gba, address, value),
         0x5 => {
-            vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.pram, address & 0x3FEu32, 0x0101u16 * value as u16);
+            vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.pram[..], address & 0x3FEu32, 0x0101u16 * value as u16);
         }
         0x6 => {
             let limit: u32 = if bitmap(gba) { 0x13FFFu32 } else { 0x0FFFFu32 };
@@ -863,7 +861,7 @@ pub fn write_byte_internal(gba: &mut Gba, address: u32, value: u8) {
                 a -= 0x8000u32;
             }
             if a <= limit {
-                vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.vram, a, 0x0101u16 * value as u16);
+                vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.vram[..], a, 0x0101u16 * value as u16);
             }
         }
         0x7 => {} // can't write bytes to oam
@@ -902,7 +900,7 @@ pub fn write_half_internal(gba: &mut Gba, address: u32, value: u16) {
         }
         0x3 => {
             snd_watch(gba, address, 2, value as u32);
-            write_u16_ptr(&mut gba.bus.wram_chip, address & 0x7FFFu32, value);
+            write_u16_ptr(&mut gba.bus.wram_chip[..], address & 0x7FFFu32, value);
         }
         0x4 => {
             if (address & 0xFFFFFFu32) == 0x132u32 {
@@ -914,7 +912,7 @@ pub fn write_half_internal(gba: &mut Gba, address: u32, value: u16) {
             }
         }
         0x5 => {
-            vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.pram, address & 0x3FFu32, value);
+            vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.pram[..], address & 0x3FFu32, value);
         }
         0x6 => {
             let mut a = 0x1FFFFu32 & address;
@@ -924,7 +922,7 @@ pub fn write_half_internal(gba: &mut Gba, address: u32, value: u16) {
             if a > 0x17FFFu32 {
                 a -= 0x8000u32;
             }
-            vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.vram, a, value);
+            vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.vram[..], a, value);
         }
         0x7 => {
             oam_store16(gba, address & 0x3FFu32, value);
@@ -965,7 +963,7 @@ pub fn write_word_internal(gba: &mut Gba, address: u32, value: u32) {
         }
         0x3 => {
             snd_watch(gba, address, 4, value);
-            write_u32_ptr(&mut gba.bus.wram_chip, address & 0x7FFFu32, value);
+            write_u32_ptr(&mut gba.bus.wram_chip[..], address & 0x7FFFu32, value);
         }
         0x4 => {
             if (address & 0xFFFFFFu32) == 0x130u32 {
@@ -981,7 +979,7 @@ pub fn write_word_internal(gba: &mut Gba, address: u32, value: u32) {
             }
         }
         0x5 => {
-            vid_store32(&mut gba.ppu.render_dirty, &mut gba.ppu.pram, address & 0x3FFu32, value);
+            vid_store32(&mut gba.ppu.render_dirty, &mut gba.ppu.pram[..], address & 0x3FFu32, value);
         }
         0x6 => {
             let mut a = 0x1FFFFu32 & address;
@@ -991,7 +989,7 @@ pub fn write_word_internal(gba: &mut Gba, address: u32, value: u32) {
             if a > 0x17FFFu32 {
                 a -= 0x8000u32;
             }
-            vid_store32(&mut gba.ppu.render_dirty, &mut gba.ppu.vram, a, value);
+            vid_store32(&mut gba.ppu.render_dirty, &mut gba.ppu.vram[..], a, value);
         }
         0x7 => {
             oam_store32(gba, address & 0x3FFu32, value);

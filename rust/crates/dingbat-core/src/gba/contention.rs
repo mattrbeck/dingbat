@@ -202,7 +202,7 @@ pub fn cont_build_obj(gba: &mut Gba, line: isize, key: i64) {
     let mut done = false;
     while !done && i < 128 && p < limit {
         oam_at!(p);
-        if !cont_obj_on_line_oam(&gba.ppu.oam, i, target) {
+        if !cont_obj_on_line_oam(&gba.ppu.oam[..], i, target) {
             p += 2;
             i += 1;
             continue;
@@ -211,7 +211,7 @@ pub fn cont_build_obj(gba: &mut Gba, line: isize, key: i64) {
         let mut w = p + 2;
         loop {
             oam_at!(w);
-            let s = sprite_at(&gba.ppu.oam, e as usize);
+            let s = sprite_at(&gba.ppu.oam[..], e as usize);
             let g = obj_geometry(s);
             let v: isize;
             let look: isize;
@@ -240,7 +240,7 @@ pub fn cont_build_obj(gba: &mut Gba, line: isize, key: i64) {
                 break;
             }
             oam_at!(look);
-            if cont_obj_on_line_oam(&gba.ppu.oam, e + 1, target) {
+            if cont_obj_on_line_oam(&gba.ppu.oam[..], e + 1, target) {
                 if last >= limit {
                     if last < limit + 4 {
                         cont_set(&mut gba.ppu.cont_oam, last);
@@ -266,7 +266,7 @@ pub fn cont_obj_entry_moved(gba: &mut Gba, e: isize, old0: u16, old1: u16) {
         return;
     }
     let target = ((gba.ppu.cont_obj_key >> 8) as isize + 1) % 228;
-    if cont_obj_on_line_oam(&gba.ppu.oam, e, target)
+    if cont_obj_on_line_oam(&gba.ppu.oam[..], e, target)
         || cont_obj_on_line(Sprite { attr0: old0, attr1: old1, ..Default::default() }, target)
     {
         gba.ppu.cont_obj_key = -1;

@@ -1070,6 +1070,7 @@ pub fn new_gb_from_cartridge(
     cgb_bootrom: bool,
 ) -> Box<Gb> {
     let mut result: Box<Gb> = Box::new(Gb {
+        trace_hook: None,
         bootrom_path: bootrom_path.to_string(),
         rom_path: rom_path.to_string(),
         headless,

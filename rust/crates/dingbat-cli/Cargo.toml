@@ -9,7 +9,7 @@ name = "dingbat-rs"
 path = "src/main.rs"
 
 [dependencies]
-dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
+dingbat-core = { path = "../dingbat-core", features = ["test_harness", "trace_hook"] }
 
 [features]
 skip_nds = ["dingbat-core/skip_nds"]

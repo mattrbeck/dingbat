@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::common::psg::*;
+use crate::common::ram::{ram, Ram};
 
 use core::ops::{Deref, DerefMut};
 use std::collections::{HashMap, HashSet};
@@ -938,8 +939,8 @@ pub struct Bus {
     pub snd_wbase: u32,
     pub snd_wlen: u32,
     pub byte_io_write: bool,
-    pub wram_board: Vec<u8>,
-    pub wram_chip: Vec<u8>,
+    pub wram_board: Ram<0x40000>,
+    pub wram_chip: Ram<0x08000>,
     pub ewram_off: bool,
     pub ew_mask: u32,
     pub gpio: GPIO,
@@ -1047,21 +1048,21 @@ pub struct Bus {
 
 /// Nim `bus.ew_ptr[...]`: the buffer 02000000-02FFFFFF maps.
 #[inline(always)]
-pub fn ew_buf(bus: &Bus) -> &Vec<u8> {
-    if bus.ewram_off { &bus.wram_chip } else { &bus.wram_board }
+pub fn ew_buf(bus: &Bus) -> &[u8] {
+    if bus.ewram_off { &bus.wram_chip[..] } else { &bus.wram_board[..] }
 }
 
 #[inline(always)]
-pub fn ew_buf_mut(bus: &mut Bus) -> &mut Vec<u8> {
-    if bus.ewram_off { &mut bus.wram_chip } else { &mut bus.wram_board }
+pub fn ew_buf_mut(bus: &mut Bus) -> &mut [u8] {
+    if bus.ewram_off { &mut bus.wram_chip[..] } else { &mut bus.wram_board[..] }
 }
 
 /// Nim `bus.fetch_ptr[...]`.
 #[inline(always)]
-pub fn fetch_buf(gba: &Gba) -> &Vec<u8> {
+pub fn fetch_buf(gba: &Gba) -> &[u8] {
     match gba.bus.fetch_buf {
-        FetchBuf::WramBoard => &gba.bus.wram_board,
-        FetchBuf::WramChip => &gba.bus.wram_chip,
+        FetchBuf::WramBoard => &gba.bus.wram_board[..],
+        FetchBuf::WramChip => &gba.bus.wram_chip[..],
         FetchBuf::Rom => &gba.cartridge.rom,
         FetchBuf::None => panic!("fetch_ptr is nil"),
     }
@@ -1312,9 +1313,9 @@ pub struct PPU {
     pub bitmap_direct: bool,
     pub bg2_direct: [u16; 240],
     pub bg2_direct_opaque: [bool; 240],
-    pub pram: Vec<u8>,
-    pub vram: Vec<u8>,
-    pub oam: Vec<u8>,
+    pub pram: Ram<0x400>,
+    pub vram: Ram<0x18000>,
+    pub oam: Ram<0x400>,
     pub dispcnt: DISPCNT,
     pub dispstat: DISPSTAT,
     pub vcount: u16,
@@ -1340,7 +1341,7 @@ pub struct PPU {
     pub line_start_cycle: i64,
     pub win0_inside: bool,
     pub win1_inside: bool,
-    pub oam_view: Vec<u8>,
+    pub oam_view: Ram<0x400>,
     pub oam_view_stale: bool,
     pub frame_start_latches: u32,
     pub line_bg_enables: u16,
@@ -1381,9 +1382,9 @@ impl Default for PPU {
             bitmap_direct: false,
             bg2_direct: [0; 240],
             bg2_direct_opaque: [false; 240],
-            pram: Vec::new(),
-            vram: Vec::new(),
-            oam: Vec::new(),
+            pram: ram(),
+            vram: ram(),
+            oam: ram(),
             dispcnt: DISPCNT::default(),
             dispstat: DISPSTAT::default(),
             vcount: 0,
@@ -1409,7 +1410,7 @@ impl Default for PPU {
             line_start_cycle: 0,
             win0_inside: false,
             win1_inside: false,
-            oam_view: Vec::new(),
+            oam_view: ram(),
             oam_view_stale: false,
             frame_start_latches: 0,
             line_bg_enables: 0,
@@ -1936,6 +1937,9 @@ pub struct Cartridge {
 /// are the optional HLEs and the cheat engine, as in Nim.
 #[derive(Clone, Default)]
 pub struct Gba {
+    /// Called before each instruction when the `trace_hook` feature is on
+    /// (the lockstep tracer). Was a global in Nim, under -d:gbatrace.
+    pub trace_hook: Option<fn(&mut Gba)>,
     pub dispatch_count: u32,
     pub dma_bursts: u32,
     pub dyn_kinds: u64,

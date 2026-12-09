@@ -74,7 +74,7 @@ pub fn run(args: &[String]) -> i32 {
     };
     post_init(&mut gb);
     gb.cartridge.sav_path = String::new();
-    gbfuzz_trace_hook.set(Some(trace_hook));
+    gb.trace_hook = Some(trace_hook);
     let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
         for &(pf, btn) in &presses {

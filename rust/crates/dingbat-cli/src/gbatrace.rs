@@ -72,7 +72,7 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     enable_deterministic_rtc(&mut gba, 1_700_000_000);
-    gbatrace_hook.set(Some(trace_hook));
+    gba.trace_hook = Some(trace_hook);
     // A fresh chip and nothing written back, whatever sits beside the ROM.
     gba.storage.memory.fill(0xFF);
     gba.storage.save_path = String::new();

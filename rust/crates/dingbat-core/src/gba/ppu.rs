@@ -17,10 +17,6 @@ pub fn new_ppu(gba: &mut Gba) -> PPU {
     let mut result = PPU::default();
     result.framebuffer = vec![0u16; 0x9600];
     result.frame = 0;
-    result.pram = vec![0u8; 0x400];
-    result.vram = vec![0u8; 0x18000];
-    result.oam = vec![0u8; 0x400];
-    result.oam_view = vec![0u8; 0x400];
     result.bg_enable_hist = 0xFFF;
     result.line_start_bg_bits = 0xF;
     result.bg_enable_cycle = [-1i32, -1, -1, -1];
@@ -326,35 +322,23 @@ pub fn bgr16_mul(a: u16, coeff: isize) -> u16 {
 // not ported; its users read entries with `sprite_at(&gba.ppu.oam_view, i)`.
 
 /// PORT: `dst` was a `ptr UncheckedArray[uint8]` (a `layer_palettes` row).
+/// One tile row of a 4bpp background into `dst` (at most 8 columns, starting
+/// `x_in_tile` pixels into the tile).
 #[inline]
-pub fn unpack_bg4_span_scalar(
-    dst: &mut [u8],
-    col: isize,
-    row: u32,
-    x_in_tile: isize,
-    span: isize,
-    flip_x_mask: isize,
-    bank: u8,
-) {
-    for k in 0..span {
-        let x = (x_in_tile + k) ^ flip_x_mask;
-        let p = ((row >> (x as u32 * 4)) & 0xF) as u8;
-        dst[(col + k) as usize] = p | (if p != 0 { bank } else { 0u8 });
+pub fn unpack_bg4_span_scalar(dst: &mut [u8], row: u32, x_in_tile: usize, flip_x_mask: usize, bank: u8) {
+    for (k, d) in dst.iter_mut().enumerate() {
+        let x = ((x_in_tile + k) ^ flip_x_mask) & 7;
+        let p = ((row >> (x * 4)) & 0xF) as u8;
+        *d = p | (if p != 0 { bank } else { 0u8 });
     }
 }
 
 #[inline]
-pub fn unpack_bg4_span(
-    dst: &mut [u8],
-    col: isize,
-    row: u32,
-    x_in_tile: isize,
-    span: isize,
-    flip_x_mask: isize,
-    bank: u8,
-) {
-    let little = cfg!(target_endian = "little");
-    if little && x_in_tile == 0 && span == 8 {
+pub fn unpack_bg4_span(dst: &mut [u8], row: u32, x_in_tile: usize, flip_x_mask: usize, bank: u8) {
+    // A whole tile row at once: spread the eight nibbles to bytes.
+    if let (true, Ok(whole)) =
+        (cfg!(target_endian = "little") && x_in_tile == 0, <&mut [u8; 8]>::try_from(&mut *dst))
+    {
         let mut v = row as u64;
         v = ((v << 16) | v) & 0x0000FFFF0000FFFFu64;
         v = ((v << 8) | v) & 0x00FF00FF00FF00FFu64;
@@ -366,10 +350,9 @@ pub fn unpack_bg4_span(
         }
         let nz = (v + 0x0F0F0F0F0F0F0F0Fu64) & 0xF0F0F0F0F0F0F0F0u64;
         v = v | (nz * ((bank as u64) >> 4));
-        let c = col as usize;
-        dst[c..c + 8].copy_from_slice(&v.to_ne_bytes());
+        *whole = v.to_ne_bytes();
     } else {
-        unpack_bg4_span_scalar(dst, col, row, x_in_tile, span, flip_x_mask, bank);
+        unpack_bg4_span_scalar(dst, row, x_in_tile, flip_x_mask, bank);
     }
 }
 
@@ -402,48 +385,44 @@ pub fn render_reg_bg_impl<const swar: bool>(gba: &mut Gba, bg: isize) {
     let ty_extra: isize =
         if tile_y as isize >= 32 && bgcnt.screen_size() == 0b11 { 0x0400 } else { 0 };
     let row_in_tile = effective_row & 7;
-    // PORT: `dst` / `vram` were raw pointers; here disjoint field borrows.
     let ppu = &mut gba.ppu;
-    let dst = &mut ppu.layer_palettes[bg as usize];
+    let line = &mut ppu.layer_palettes[bg as usize];
     let vram = &ppu.vram;
-    let mut col: isize = 0;
+    let hofs = bghofs.offset() as usize;
+    let mut col = 0usize;
     while col < 240 {
-        let effective_col = (col as u32 + bghofs.offset() as u32) & bg_width as u32;
+        let effective_col = (col + hofs) & bg_width as usize;
         let tile_x = effective_col >> 3;
-        let x_in_tile = (effective_col & 7) as isize;
+        let x_in_tile = effective_col & 7;
         let span = core::cmp::min(8 - x_in_tile, 240 - col);
-        let se_idx =
-            ty_base + tile_x as isize + (if tile_x as isize >= 32 { 0x03E0 } else { 0 }) + ty_extra;
-        let screen_entry = ((vram[(screen_base + se_idx as u32 * 2 + 1) as usize] as u16) << 8)
-            | vram[(screen_base + se_idx as u32 * 2) as usize] as u16;
-        let tile_id = bits_range(screen_entry, 0, 9);
-        let flip_x_mask = 7 * ((screen_entry >> 10) & 1) as isize;
-        let y = (row_in_tile as isize) ^ (7 * ((screen_entry >> 11) & 1) as isize);
+        let se_idx = ty_base as usize + tile_x + (if tile_x >= 32 { 0x03E0 } else { 0 }) + ty_extra as usize;
+        let se_at = screen_base as usize + se_idx * 2;
+        let screen_entry = u16::from_le_bytes(*vram[se_at..].first_chunk::<2>().unwrap());
+        let tile_id = bits_range(screen_entry, 0, 9) as usize;
+        let flip_x_mask = 7 * ((screen_entry >> 10) & 1) as usize;
+        let y = (row_in_tile as usize) ^ (7 * ((screen_entry >> 11) & 1) as usize);
+        let dst = &mut line[col..col + span];
         if is_8bpp {
-            let tile_base = character_base + tile_id as u32 * 0x40 + y as u32 * 8;
-            if tile_base >= 0x10000u32 {
-                for k in 0..span {
-                    dst[(col + k) as usize] = 0;
-                }
+            let tile_base = character_base as usize + tile_id * 0x40 + y * 8;
+            if tile_base >= 0x10000 {
+                dst.fill(0);
             } else {
-                for k in 0..span {
-                    dst[(col + k) as usize] =
-                        vram[(tile_base + ((x_in_tile + k) ^ flip_x_mask) as u32) as usize];
+                let tile: &[u8; 8] = vram[tile_base..].first_chunk().unwrap();
+                for (k, d) in dst.iter_mut().enumerate() {
+                    *d = tile[((x_in_tile + k) ^ flip_x_mask) & 7];
                 }
             }
         } else {
-            let tile_base = character_base + tile_id as u32 * 0x20 + y as u32 * 4;
+            let tile_base = character_base as usize + tile_id * 0x20 + y * 4;
             let bank = (bits_range(screen_entry, 12, 15) << 4) as u8;
-            if tile_base >= 0x10000u32 {
-                for k in 0..span {
-                    dst[(col + k) as usize] = 0;
-                }
+            if tile_base >= 0x10000 {
+                dst.fill(0);
             } else {
-                let row = read_u32_ptr(vram, tile_base);
+                let row = u32::from_le_bytes(*vram[tile_base..].first_chunk::<4>().unwrap());
                 if swar {
-                    unpack_bg4_span(dst, col, row, x_in_tile, span, flip_x_mask, bank);
+                    unpack_bg4_span(dst, row, x_in_tile, flip_x_mask, bank);
                 } else {
-                    unpack_bg4_span_scalar(dst, col, row, x_in_tile, span, flip_x_mask, bank);
+                    unpack_bg4_span_scalar(dst, row, x_in_tile, flip_x_mask, bank);
                 }
             }
         }
@@ -564,7 +543,7 @@ pub fn render_bitmap(gba: &mut Gba) {
                 int_y += dy as i32;
                 if px >= 0 && px < width && py >= 0 && py < height {
                     gba.ppu.bg2_direct[col] = read_u16_ptr(
-                        &gba.ppu.vram,
+                        &gba.ppu.vram[..],
                         base + (py as u32 * width as u32 + px as u32) * 2,
                     );
                     gba.ppu.bg2_direct_opaque[col] = true;
@@ -644,7 +623,7 @@ pub fn rebuild_obj_lines(gba: &mut Gba) {
         *l = [0u64; 2];
     }
     for s_idx in 0..128isize {
-        let sprite = sprite_at(&gba.ppu.oam_view, s_idx as usize);
+        let sprite = sprite_at(&gba.ppu.oam_view[..], s_idx as usize);
         if affine_mode(sprite) == 0b10 {
             continue;
         }
@@ -685,7 +664,7 @@ pub fn render_sprites_impl(gba: &mut Gba, force_scan: bool) {
     macro_rules! obj_entry {
         ($s_idx:expr) => {
             'one_sprite: {
-                let sprite = sprite_at(&gba.ppu.oam_view, ($s_idx) as usize);
+                let sprite = sprite_at(&gba.ppu.oam_view[..], ($s_idx) as usize);
                 if affine_mode(sprite) == 0b10 {
                     break 'one_sprite;
                 }
@@ -710,13 +689,13 @@ pub fn render_sprites_impl(gba: &mut Gba, force_scan: bool) {
                 let pd: isize;
                 if affine {
                     let oam_affine_entry = bits_range(sprite.attr1, 9, 13) as isize;
-                    pa = sprite_at(&gba.ppu.oam_view, (oam_affine_entry * 4) as usize).aff_param
+                    pa = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4) as usize).aff_param
                         as isize;
-                    pb = sprite_at(&gba.ppu.oam_view, (oam_affine_entry * 4 + 1) as usize)
+                    pb = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 1) as usize)
                         .aff_param as isize;
-                    pc = sprite_at(&gba.ppu.oam_view, (oam_affine_entry * 4 + 2) as usize)
+                    pc = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 2) as usize)
                         .aff_param as isize;
-                    pd = sprite_at(&gba.ppu.oam_view, (oam_affine_entry * 4 + 3) as usize)
+                    pd = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 3) as usize)
                         .aff_param as isize;
                 } else {
                     pa = 0x100;
@@ -1111,19 +1090,30 @@ pub fn composite_span_opaque(
 ) {
     let ppu = &mut gba.ppu;
     let pram = &ppu.pram;
-    let pram_u16 = |i: isize| -> u16 { read_u16_ptr(pram, (i * 2) as u32) };
-    let fb = &mut ppu.framebuffer;
-    let sprites = &ppu.sprite_pixels;
-    let bg2d = &ppu.bg2_direct;
-    let bg2o = &ppu.bg2_direct_opaque;
-    let rows = &ppu.layer_palettes;
+    // An index into the 512 palette entries; the mask is what lets the
+    // compiler drop the bounds check, and no caller passes more than 0x1FF.
+    let pram_u16 = |i: usize| -> u16 {
+        let o = (i & 0x1FF) * 2;
+        u16::from_le_bytes([pram[o], pram[o + 1]])
+    };
+    // Every per-column input cut to the span once, so the loop below indexes
+    // slices of one known length.
+    if lo >= hi {
+        return;
+    }
+    let (lo, hi) = (lo as usize, hi as usize);
+    let out = &mut ppu.framebuffer[row_base as usize + lo..row_base as usize + hi];
+    let n = out.len();
+    let sprites = &ppu.sprite_pixels[lo..hi][..n];
+    let bg2d = &ppu.bg2_direct[lo..hi][..n];
+    let bg2o = &ppu.bg2_direct_opaque[lo..hi][..n];
+    let rows: [&[u8]; 4] = core::array::from_fn(|i| &ppu.layer_palettes[w.row[i] & 3][lo..hi][..n]);
     let backdrop = pram_u16(0);
     macro_rules! opaque_loop {
         ($NN:expr, $DIRECT:expr) => {
-            for col in lo..hi {
-                let c = col as usize;
+            for (c, px) in out.iter_mut().enumerate() {
                 let sp = sprites[c];
-                let spal = sp.palette as isize;
+                let spal = sp.palette as usize;
                 let mut sprio = 4i32;
                 if obj_enable && spal != 0 {
                     sprio = sp.priority as i32;
@@ -1144,7 +1134,7 @@ pub fn composite_span_opaque(
                                 continue;
                             }
                         }
-                        let palette = rows[w.row[i]][c] as isize;
+                        let palette = rows[i][c] as usize;
                         if palette != 0 {
                             color = pram_u16(palette);
                             break 'found;
@@ -1154,7 +1144,7 @@ pub fn composite_span_opaque(
                         color = pram_u16(0x100 + spal);
                     }
                 }
-                fb[(row_base + col as u32) as usize] = color;
+                *px = color;
             }
         };
     }
@@ -1186,13 +1176,22 @@ pub fn composite_span_shade(
     obj_enable: bool,
 ) {
     let ppu = &mut gba.ppu;
+    if lo >= hi {
+        return;
+    }
     let pram = &ppu.pram;
-    let pram_u16 = |i: isize| -> u16 { read_u16_ptr(pram, (i * 2) as u32) };
-    let fb = &mut ppu.framebuffer;
-    let sprites = &ppu.sprite_pixels;
-    let bg2d = &ppu.bg2_direct;
-    let bg2o = &ppu.bg2_direct_opaque;
-    let rows = &ppu.layer_palettes;
+    // See composite_span_opaque: a masked palette index and inputs cut to the span.
+    let pram_u16 = |i: usize| -> u16 {
+        let o = (i & 0x1FF) * 2;
+        u16::from_le_bytes([pram[o], pram[o + 1]])
+    };
+    let (lo, hi) = (lo as usize, hi as usize);
+    let out = &mut ppu.framebuffer[row_base as usize + lo..row_base as usize + hi];
+    let n = out.len();
+    let sprites = &ppu.sprite_pixels[lo..hi][..n];
+    let bg2d = &ppu.bg2_direct[lo..hi][..n];
+    let bg2o = &ppu.bg2_direct_opaque[lo..hi][..n];
+    let rows: [&[u8]; 4] = core::array::from_fn(|i| &ppu.layer_palettes[w.row[i] & 3][lo..hi][..n]);
     let bld = ppu.bldcnt.0;
     let backdrop = pram_u16(0);
     let sel_obj = bit(bld, 4);
@@ -1210,10 +1209,9 @@ pub fn composite_span_shade(
     };
     macro_rules! shade_loop {
         ($NN:expr, $DIRECT:expr) => {
-            for col in lo..hi {
-                let c = col as usize;
+            for (c, px) in out.iter_mut().enumerate() {
                 let sp = sprites[c];
-                let spal = sp.palette as isize;
+                let spal = sp.palette as usize;
                 let mut sprio = 4i32;
                 if obj_enable && spal != 0 {
                     sprio = sp.priority as i32;
@@ -1237,7 +1235,7 @@ pub fn composite_span_shade(
                                 continue;
                             }
                         }
-                        let palette = rows[w.row[i]][c] as isize;
+                        let palette = rows[i][c] as usize;
                         if palette != 0 {
                             color = pram_u16(palette);
                             sel = w.sel1[i];
@@ -1252,7 +1250,7 @@ pub fn composite_span_shade(
                 if sel {
                     color = shade(color);
                 }
-                fb[(row_base + col as u32) as usize] = color;
+                *px = color;
             }
         };
     }
@@ -1321,13 +1319,22 @@ pub fn composite_span(
     }
 
     let ppu = &mut gba.ppu;
+    if lo >= hi {
+        return;
+    }
     let pram = &ppu.pram;
-    let pram_u16 = |i: isize| -> u16 { read_u16_ptr(pram, (i * 2) as u32) };
-    let fb = &mut ppu.framebuffer;
-    let sprites = &ppu.sprite_pixels;
-    let bg2d = &ppu.bg2_direct;
-    let bg2o = &ppu.bg2_direct_opaque;
-    let rows = &ppu.layer_palettes;
+    // See composite_span_opaque: a masked palette index and inputs cut to the span.
+    let pram_u16 = |i: usize| -> u16 {
+        let o = (i & 0x1FF) * 2;
+        u16::from_le_bytes([pram[o], pram[o + 1]])
+    };
+    let (lo, hi) = (lo as usize, hi as usize);
+    let out = &mut ppu.framebuffer[row_base as usize + lo..row_base as usize + hi];
+    let n = out.len();
+    let sprites = &ppu.sprite_pixels[lo..hi][..n];
+    let bg2d = &ppu.bg2_direct[lo..hi][..n];
+    let bg2o = &ppu.bg2_direct_opaque[lo..hi][..n];
+    let rows: [&[u8]; 4] = core::array::from_fn(|i| &ppu.layer_palettes[w.row[i] & 3][lo..hi][..n]);
     let bld = ppu.bldcnt.0;
     let blend_mode = ppu.bldcnt.blend_mode() as isize;
     let backdrop = pram_u16(0);
@@ -1360,10 +1367,9 @@ pub fn composite_span(
 
     macro_rules! blend_loop {
         ($NN:expr, $DIRECT:expr) => {
-            for col in lo..hi {
-                let c = col as usize;
+            for (c, px) in out.iter_mut().enumerate() {
                 let sp = sprites[c];
-                let spal = sp.palette as isize;
+                let spal = sp.palette as usize;
                 let mut sprio = 4i32;
                 if obj_enable && spal != 0 {
                     sprio = sp.priority as i32;
@@ -1392,7 +1398,7 @@ pub fn composite_span(
                                 continue;
                             }
                         }
-                        let palette = rows[w.row[i]][c] as isize;
+                        let palette = rows[i][c] as usize;
                         if palette != 0 {
                             top_color = pram_u16(palette);
                             top_selected = w.sel1[i];
@@ -1434,7 +1440,7 @@ pub fn composite_span(
                                     continue;
                                 }
                             }
-                            let palette = rows[w.row[b]][c] as isize;
+                            let palette = rows[b][c] as usize;
                             if palette != 0 {
                                 bot_color = pram_u16(palette);
                                 bot_selected = w.sel2[b];
@@ -1455,7 +1461,7 @@ pub fn composite_span(
                 } else if top_selected && blend_mode != 0 {
                     color = brighten_darken(top_color);
                 }
-                fb[(row_base + col as u32) as usize] = color;
+                *px = color;
             }
         };
     }

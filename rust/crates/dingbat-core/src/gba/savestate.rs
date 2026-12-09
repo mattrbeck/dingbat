@@ -125,8 +125,8 @@ pub fn save_bus_state(gba: &mut Gba, w: &mut Writer) {
     w.write_tag(GBA_SEC_BUS);
     w.write_i32(bus.cycles as i32);
     w.write_u32(bus.bios_latch);
-    w.write_bytes(&bus.wram_board);
-    w.write_bytes(&bus.wram_chip);
+    w.write_bytes(&bus.wram_board[..]);
+    w.write_bytes(&bus.wram_chip[..]);
     // ROM burst / prefetch trackers persist across frame boundaries; without
     // them the first ROM access is a few cycles off and rollback replay drifts.
     w.write_u32(bus.rom_next_addr);
@@ -148,8 +148,8 @@ pub fn load_bus_state(gba: &mut Gba, r: &mut Reader, rev: u32) -> Result<(), Sta
     bus.cycles = r.read_i32()? as isize;
     check_range(bus.cycles, 0, 1_232, "bus.cycles")?;
     bus.bios_latch = r.read_u32()?;
-    r.read_bytes(&mut bus.wram_board)?;
-    r.read_bytes(&mut bus.wram_chip)?;
+    r.read_bytes(&mut bus.wram_board[..])?;
+    r.read_bytes(&mut bus.wram_chip[..])?;
     if rev >= 3 {
         bus.rom_next_addr = r.read_u32()?;
         bus.rom_next_addr2 = r.read_u32()?;
@@ -510,14 +510,14 @@ pub fn save_ppu_state(gba: &mut Gba, w: &mut Writer) {
     w.write_u16(ppu.bldcnt.0);
     w.write_u16(ppu.bldalpha.0);
     w.write_u16(ppu.bldy.0);
-    w.write_bytes(&ppu.pram);
-    w.write_bytes(&ppu.vram);
-    w.write_bytes(&ppu.oam);
+    w.write_bytes(&ppu.pram[..]);
+    w.write_bytes(&ppu.vram[..]);
+    w.write_bytes(&ppu.oam[..]);
     w.write_seq_u16(&ppu.framebuffer);
     w.write_u16(ppu.bg_enable_hist | ((ppu.fb_hold as u16) << 12));
     w.write_bool(ppu.win0_inside);
     w.write_bool(ppu.win1_inside);
-    w.write_bytes(&ppu.oam_view);
+    w.write_bytes(&ppu.oam_view[..]);
     w.write_bool(ppu.oam_view_stale);
 }
 
@@ -556,9 +556,9 @@ pub fn load_ppu_state(gba: &mut Gba, r: &mut Reader, rev: u32) -> Result<(), Sta
     ppu.bldcnt = BLDCNT(r.read_u16()?);
     ppu.bldalpha = BLDALPHA(r.read_u16()?);
     ppu.bldy = BLDY(r.read_u16()?);
-    r.read_bytes(&mut ppu.pram)?;
-    r.read_bytes(&mut ppu.vram)?;
-    r.read_bytes(&mut ppu.oam)?;
+    r.read_bytes(&mut ppu.pram[..])?;
+    r.read_bytes(&mut ppu.vram[..])?;
+    r.read_bytes(&mut ppu.oam[..])?;
     r.read_seq_u16_into(&mut ppu.framebuffer)?;
     if rev >= 6 {
         let hist = r.read_u16()?;
@@ -566,7 +566,7 @@ pub fn load_ppu_state(gba: &mut Gba, r: &mut Reader, rev: u32) -> Result<(), Sta
         ppu.fb_hold = ((hist >> 12) & 3) as u8;
         ppu.win0_inside = r.read_bool()?;
         ppu.win1_inside = r.read_bool()?;
-        r.read_bytes(&mut ppu.oam_view)?;
+        r.read_bytes(&mut ppu.oam_view[..])?;
         ppu.oam_view_stale = r.read_bool()?;
     } else {
         // rev <= 5 had no line-start latches: every enabled BG as settled, the

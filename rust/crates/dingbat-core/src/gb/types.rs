@@ -929,6 +929,10 @@ impl Default for GbMemory {
 /// write `gb.ppu`.
 #[derive(Clone, Default)]
 pub struct Gb {
+    /// Called with the PC and the opcode there before each fetch when the
+    /// `trace_hook` feature is on (gbfuzz, the lockstep tracer). Was a global
+    /// in Nim, under -d:gbfuzz_trace.
+    pub trace_hook: Option<fn(&mut Gb, u16, u8)>,
     pub wl_mark: CycleCount,
     pub bootrom_path: String,
     pub rom_path: String,

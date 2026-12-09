@@ -6,6 +6,7 @@ pub mod serialize;
 pub mod atomicfile;
 pub mod audio_out;
 pub mod test_output;
+pub mod ram;
 pub mod util;
 pub mod cheats;
 pub mod inflate_bound;
