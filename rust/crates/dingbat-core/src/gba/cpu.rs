@@ -933,12 +933,6 @@ pub fn irq_in_last_waits(gba: &mut Gba) -> bool {
 pub fn tick_checks(gba: &mut Gba) -> bool {
     // IRQ before the IntrWait re-halt check: the handler must run (and set
     // the BIOS mirror flags) or IntrWait re-halts forever.
-    {
-        let pn = gba.scheduler.cycles as i64;
-        if pn >= 179500 && pn <= 179600 {
-            eprintln!("PROBE tc now={} bc={} line={} at={} lww={} lwe={} hw={} sb={}", pn, gba.bus.cycles, irq_line(&gba.cpu), gba.cpu.irq_line_at, gba.bus.lw_waits, gba.bus.lw_end, halt_wake(&gba.cpu), gba.bus.sync_bits);
-        }
-    }
     if !halted(&gba.cpu)
         && irq_line(&gba.cpu)
         && !gba.cpu.cpsr.irq_disable()

@@ -12,12 +12,16 @@ use dingbat_core::common::input::Input;
 use dingbat_core::common::web_audio::audioBuffer;
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
+#[cfg(not(feature = "skip_nds"))]
+use dingbat_core::nds::{nds as ds, savestate as ds_state, types::Nds, types::NdsButton};
 use std::cell::RefCell;
 
 #[derive(Default)]
 struct Page {
     gb: Option<Box<Gb>>,
     gba: Option<Box<Gba>>,
+    #[cfg(not(feature = "skip_nds"))]
+    nds: Option<Box<Nds>>,
     io: Vec<u8>,
     rgba: Vec<u8>,
     audio: Vec<f32>,
@@ -50,6 +54,10 @@ pub extern "C" fn dbw_load_gb(model: u32, unix_secs: f64) -> u32 {
         gb::post_init(&mut g);
         p.gb = Some(g);
         p.gba = None;
+        #[cfg(not(feature = "skip_nds"))]
+        {
+            p.nds = None;
+        }
         1
     })
 }
@@ -72,30 +80,93 @@ pub extern "C" fn dbw_load_gba(unix_secs: f64) -> u32 {
         }
         p.gba = Some(g);
         p.gb = None;
+        #[cfg(not(feature = "skip_nds"))]
+        {
+            p.nds = None;
+        }
         1
     })
+}
+
+/// Boots the DS ROM in the io buffer: built-in BIOS replacement, direct boot.
+#[cfg(not(feature = "skip_nds"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn dbw_load_nds(unix_secs: f64) -> u32 {
+    set_unix_now_override(Some(unix_secs as i64));
+    PAGE.with_borrow_mut(|p| {
+        if p.io.len() < 0x200 {
+            return 0;
+        }
+        let rom = std::mem::take(&mut p.io);
+        let mut n = ds::new_nds(rom, vec![], vec![], vec![], true, dingbat_core::nds::types::NdsBoot::nbDirect);
+        if FROZEN_RTC.get().is_some() {
+            // The lockstep tracers' date.
+            let t = dingbat_core::gba::rtc_calendar::to_calendar_seconds(2004, 1, 1, 0, 0, 0);
+            ds::set_fixed_clock(&mut n, t);
+        }
+        p.nds = Some(n);
+        p.gb = None;
+        p.gba = None;
+        1
+    })
+}
+
+/// Stylus on the bottom screen, in its 256x192 pixels.
+#[cfg(not(feature = "skip_nds"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn dbw_touch(x: u32, y: u32, down: u32) {
+    PAGE.with_borrow_mut(|p| {
+        if let Some(n) = p.nds.as_mut() {
+            ds::set_touch(n, x as isize, y as isize, down != 0);
+        }
+    })
+}
+
+#[cfg(not(feature = "skip_nds"))]
+const DS_KEYS: [NdsButton; 12] = [
+    NdsButton::nbUp, NdsButton::nbDown, NdsButton::nbLeft, NdsButton::nbRight, NdsButton::nbA, NdsButton::nbB,
+    NdsButton::nbSelect, NdsButton::nbStart, NdsButton::nbL, NdsButton::nbR, NdsButton::nbX, NdsButton::nbY,
+];
+
+fn core_kind(p: &Page) -> u32 {
+    #[cfg(not(feature = "skip_nds"))]
+    if p.nds.is_some() {
+        return 3;
+    }
+    if p.gba.is_some() { 2 } else if p.gb.is_some() { 1 } else { 0 }
 }
 
 /// Width of the running core's screen in pixels (0 with nothing loaded).
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_width() -> u32 {
-    PAGE.with_borrow(|p| if p.gba.is_some() { 240 } else if p.gb.is_some() { 160 } else { 0 })
+    PAGE.with_borrow(|p| [0, 160, 240, 256][core_kind(p) as usize])
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_height() -> u32 {
-    PAGE.with_borrow(|p| if p.gba.is_some() { 160 } else if p.gb.is_some() { 144 } else { 0 })
+    PAGE.with_borrow(|p| [0, 144, 160, 384][core_kind(p) as usize])
 }
 
 /// Audio sample rate of the running core.
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_rate() -> u32 {
-    PAGE.with_borrow(|p| if p.gba.is_some() { 32768 } else { gb::GB_SAMPLE_RATE as u32 })
+    PAGE.with_borrow(|p| match core_kind(p) {
+        3 => 32728,
+        2 => 32768,
+        _ => gb::GB_SAMPLE_RATE as u32,
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_key(input: u32, pressed: u32) {
     PAGE.with_borrow_mut(|p| {
+        #[cfg(not(feature = "skip_nds"))]
+        if let Some(n) = p.nds.as_mut() {
+            if let Some(b) = DS_KEYS.get(input as usize) {
+                ds::set_button(n, *b, pressed != 0);
+            }
+            return;
+        }
         let Some(inp) = Input::ALL.get(input as usize) else { return };
         if let Some(g) = p.gb.as_mut() {
             gb::handle_input(g, *inp, pressed != 0);
@@ -110,6 +181,17 @@ pub extern "C" fn dbw_key(input: u32, pressed: u32) {
 pub extern "C" fn dbw_frame(unix_secs: f64) {
     set_unix_now_override(Some(unix_secs as i64));
     PAGE.with_borrow_mut(|p| {
+        #[cfg(not(feature = "skip_nds"))]
+        if let Some(n) = p.nds.as_mut() {
+            ds::run_frame(n);
+            p.rgba.resize(256 * 384 * 4, 255);
+            let both = n.gpu.top.iter().chain(n.gpu.bottom.iter());
+            for (px, out) in both.zip(p.rgba.chunks_exact_mut(4)) {
+                out.copy_from_slice(&ds::bgr555_to_rgba(*px).to_le_bytes());
+            }
+            p.audio = dingbat_core::nds::spu::take_samples(&mut n.spu);
+            return;
+        }
         let fb = if let Some(g) = p.gb.as_mut() {
             gb::step_frame(g);
             &g.ppu.framebuffer
@@ -150,6 +232,11 @@ pub extern "C" fn dbw_audio_len() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_state_save() -> usize {
     PAGE.with_borrow_mut(|p| {
+        #[cfg(not(feature = "skip_nds"))]
+        if let Some(n) = p.nds.as_mut() {
+            p.io = ds_state::state_bytes(n, false);
+            return p.io.len();
+        }
         if let Some(g) = p.gb.as_mut() {
             p.io = gb::state_bytes(g, false);
         } else if let Some(g) = p.gba.as_mut() {
@@ -171,6 +258,10 @@ pub extern "C" fn dbw_io_ptr() -> *const u8 {
 pub extern "C" fn dbw_state_load() -> u32 {
     PAGE.with_borrow_mut(|p| {
         let data = std::mem::take(&mut p.io);
+        #[cfg(not(feature = "skip_nds"))]
+        if let Some(n) = p.nds.as_mut() {
+            return ds_state::load_state_bytes(n, &data) as u32;
+        }
         if let Some(g) = p.gb.as_mut() {
             gb::load_state_bytes(g, &data) as u32
         } else if let Some(g) = p.gba.as_mut() {
@@ -187,6 +278,10 @@ pub extern "C" fn dbw_state_load() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_fb_hash() -> u32 {
     PAGE.with_borrow(|p| {
+        #[cfg(not(feature = "skip_nds"))]
+        if let Some(n) = p.nds.as_ref() {
+            return hash16(&n.gpu.top);
+        }
         let src = if let Some(g) = p.gb.as_ref() {
             &g.ppu.framebuffer
         } else if let Some(g) = p.gba.as_ref() {
@@ -194,17 +289,32 @@ pub extern "C" fn dbw_fb_hash() -> u32 {
         } else {
             return 0;
         };
-        let mut fb = Vec::with_capacity(src.len() * 2);
-        for px in src.iter() {
-            fb.extend_from_slice(&px.to_le_bytes());
-        }
-        dingbat_core::common::serialize::fnv1a(&fb)
+        hash16(src)
     })
+}
+
+fn hash16(src: &[u16]) -> u32 {
+    let mut fb = Vec::with_capacity(src.len() * 2);
+    for px in src.iter() {
+        fb.extend_from_slice(&px.to_le_bytes());
+    }
+    dingbat_core::common::serialize::fnv1a(&fb)
+}
+
+/// The DS's bottom screen, hashed like `dbw_fb_hash` (which is its top).
+#[cfg(not(feature = "skip_nds"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn dbw_fb_hash2() -> u32 {
+    PAGE.with_borrow(|p| p.nds.as_ref().map_or(0, |n| hash16(&n.gpu.bottom)))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_state_hash() -> u32 {
     PAGE.with_borrow_mut(|p| {
+        #[cfg(not(feature = "skip_nds"))]
+        if let Some(n) = p.nds.as_mut() {
+            return dingbat_core::common::serialize::fnv1a(&ds_state::state_payload(n, false));
+        }
         let st = if let Some(g) = p.gb.as_mut() {
             gb::state_payload(g)
         } else if let Some(g) = p.gba.as_mut() {

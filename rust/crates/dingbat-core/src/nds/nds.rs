@@ -436,7 +436,9 @@ pub fn new_nds(
     n.ipc = ipc::new_ipc();
     n.divsqrt = divsqrt::new_divsqrt();
     n.spi = spi::new_spi(if firmware.len() > 0 { firmware.clone() } else { boot::synth_firmware() });
-    // PORT: dropped cursor wiring `n.spi.set_sched(n.sched)`
+    // PORT: `n.spi.set_sched(n.sched)` without the cursor (it also makes the
+    // mic and sets bl_level)
+    spi::set_sched(&mut n.spi);
     n.cart = cart::new_cart(rom);
     cart::set_key1_table(&mut n.cart, cartcrypt::key1_table_from_bios7(&bios7));
     n.spu = spu::new_spu();

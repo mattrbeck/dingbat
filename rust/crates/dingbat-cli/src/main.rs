@@ -4,14 +4,18 @@
 
 mod gbatrace;
 mod gbtrace;
+#[cfg(not(feature = "skip_nds"))]
+mod ndstrace;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("gbtrace") => gbtrace::run(&args[1..]),
         Some("gbatrace") => gbatrace::run(&args[1..]),
+        #[cfg(not(feature = "skip_nds"))]
+        Some("ndstrace") => ndstrace::run(&args[1..]),
         _ => {
-            eprintln!("usage: dingbat-rs gbtrace|gbatrace <rom> <frames> [--dmg|--cgb] [--press=<frame>:<btn>,...] [--insn=<frame>] [--dump=<frame>:<path>] [--load=<frame>:<path>] [--ppm=<path>]");
+            eprintln!("usage: dingbat-rs gbtrace|gbatrace|ndstrace <rom> <frames> [--dmg|--cgb] [--press=<frame>:<btn>,...] [--insn=<frame>] [--dump=<frame>:<path>] [--load=<frame>:<path>] [--ppm=<path>]");
             2
         }
     };

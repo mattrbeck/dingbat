@@ -288,13 +288,13 @@ pub fn check_interrupts(gba: &mut Gba) {
                     }
                 }
             }
-        }
-    } else if (IRQ_PIPE_STRICT & 2) != 0 {
-        // a check another source booked does not see a raise still on its way
-        pending = pending & !gba.interrupts.pipe_raised;
-        if IRQ_PIPE_PER_SOURCE {
-            if gba.interrupts.pipe2_raised != 0 {
-                pending = pending & !gba.interrupts.pipe2_new;
+        } else if (IRQ_PIPE_STRICT & 2) != 0 {
+            // a check another source booked does not see a raise still on its way
+            pending = pending & !gba.interrupts.pipe_raised;
+            if IRQ_PIPE_PER_SOURCE {
+                if gba.interrupts.pipe2_raised != 0 {
+                    pending = pending & !gba.interrupts.pipe2_new;
+                }
             }
         }
     }
