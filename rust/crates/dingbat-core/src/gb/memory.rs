@@ -1,8 +1,7 @@
 use super::*;
 
 // PORT: dropped when defined(gb_dma_trace), defined(gb_io_trace),
-// defined(gb_phase_trace), defined(gb_if_trace) (diagnostic echoes), and
-// defined(cpu_testbus) (the single-instruction test build's flat bus).
+// defined(gb_phase_trace), defined(gb_if_trace) (diagnostic echoes).
 
 knob!(SVBK_READS_WRITTEN: bool = true);
 
@@ -580,7 +579,13 @@ pub fn mem_tick_if_read(gb: &mut Gb) {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn mem_read(gb: &mut Gb, idx: isize) -> u8 {
+    #[cfg(feature = "cpu_testbus")]
+    {
+        mem_tick_components(gb, 4, true, false);
+        return gb_testbus_read.with(|h| h.get()).unwrap()(gb, idx);
+    }
     if IF_READ_SAMPLE_T < 4 {
         if idx == 0xFF0F {
             mem_tick_if_read(gb);
@@ -605,6 +610,7 @@ pub fn mem_read_oam_bug(gb: &mut Gb, idx: isize) {
 
 #[inline]
 pub fn mem_read_data(gb: &mut Gb, idx: isize) -> u8 {
+    #[cfg(not(feature = "cpu_testbus"))]
     if (idx & 0xFF00) == 0xFE00 {
         mem_read_oam_bug(gb, idx);
     }
@@ -822,7 +828,14 @@ pub fn mem_write_vram_m3(gb: &mut Gb, idx: isize, val: u8) {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn mem_write(gb: &mut Gb, idx: isize, val: u8) {
+    #[cfg(feature = "cpu_testbus")]
+    {
+        mem_tick_components(gb, 4, true, false);
+        gb_testbus_write.with(|h| h.get()).unwrap()(gb, idx, val);
+        return;
+    }
     if HDMA_STEAL_LEAD_DOTS >= 0 {
         mem_tick_bus(gb, 4, true, HDMA_WRITE_DEFER_LO <= idx && idx <= HDMA_WRITE_DEFER_HI);
     } else {
@@ -886,7 +899,14 @@ pub fn mem_write(gb: &mut Gb, idx: isize, val: u8) {
 }
 
 #[inline(never)]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn mem_write_head(gb: &mut Gb, idx: isize, val: u8, head_t: isize) -> isize {
+    #[cfg(feature = "cpu_testbus")]
+    {
+        mem_tick_components(gb, 4, true, false);
+        gb_testbus_write.with(|h| h.get()).unwrap()(gb, idx, val);
+        return 0;
+    }
     mem_tick_bus(gb, 4, true, false);
     if gb.memory.dma_busy {
         mem_write_busy(gb, idx, val);

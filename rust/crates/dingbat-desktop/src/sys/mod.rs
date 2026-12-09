@@ -1,0 +1,93 @@
+//! The desktop's C boundary: the only place in the crate with `unsafe`.
+//! Every other module starts with `#![forbid(unsafe_code)]` and calls the
+//! safe wrappers here, which keep the C function's name (ImGui) or the Nim
+//! binding's name in snake case (SDL) and its argument order
+//! (rust/DESKTOP_SPLIT.md, "The binding layer").
+//!
+//! Each file has one owner; see DESKTOP_SPLIT.md for who writes which.
+#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
+#![allow(clippy::all)]
+
+use std::ffi::CString;
+use std::ops::{Deref, DerefMut};
+use std::ptr::NonNull;
+
+// Generated (rust/tools/gen-cimgui); never edited by hand.
+#[cfg(feature = "imgui")]
+#[allow(warnings, unsafe_op_in_unsafe_fn)]
+mod cimgui_fns;
+#[cfg(feature = "imgui")]
+#[allow(warnings, unsafe_op_in_unsafe_fn)]
+pub mod cimgui_types;
+#[cfg(feature = "imgui")]
+pub mod imgui;
+
+#[cfg(feature = "sdl")]
+pub mod sdl;
+#[cfg(feature = "sdl")]
+pub mod imgui_sdl3;
+
+#[cfg(all(feature = "sdl", target_os = "macos"))]
+pub mod metal;
+#[cfg(all(feature = "sdl", not(target_os = "macos")))]
+pub mod gl;
+#[cfg(feature = "gui_driver")]
+pub mod objc;
+
+pub mod rtc;
+pub mod net;
+#[cfg(target_os = "macos")]
+pub mod cf;
+
+/// A pointer C hands out and keeps owning (`ImGuiIO*`, `ImGuiStyle*`,
+/// `ImGuiViewport*`, `ImFont*`, `ImDrawList*`): what Nim holds as
+/// `ptr T`. Copyable like the Nim pointer; every field access goes through
+/// the pointer afresh (`io.WantCaptureKeyboard` after `igNewFrame()` reads
+/// the new value). Never keep a `&`/`&mut` taken from one across a call
+/// into C.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CPtr<T>(NonNull<T>);
+
+impl<T> CPtr<T> {
+    /// `None` for a NULL pointer (Nim's `== nil`).
+    pub(crate) fn new(p: *mut T) -> Option<Self> {
+        NonNull::new(p).map(CPtr)
+    }
+    pub(crate) fn as_ptr(self) -> *mut T {
+        self.0.as_ptr()
+    }
+}
+
+impl<T> Deref for CPtr<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: the pointer came non-null from the C library, which keeps
+        // the object alive for as long as its context (the app's lifetime);
+        // the reference lives for one expression.
+        unsafe { self.0.as_ref() }
+    }
+}
+
+impl<T> DerefMut for CPtr<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as for deref; single-threaded, and no other Rust reference
+        // to the object is held across this one.
+        unsafe { self.0.as_mut() }
+    }
+}
+
+/// A Rust string as C reads `cstring(s)`: up to the first NUL.
+pub(crate) fn cstr(s: &str) -> CString {
+    let b = s.as_bytes();
+    let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    CString::new(&b[..n]).unwrap()
+}
+
+/// A C string the library owns, copied (Nim's `$p`); "" for NULL.
+pub(crate) fn from_cstr(p: *const std::ffi::c_char) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    // SAFETY: a NUL-terminated string from the C library, read at once.
+    unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
+}

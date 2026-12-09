@@ -1,0 +1,108 @@
+[package]
+name = "dingbat-desktop"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# The desktop app (src/dingbat.nim -> src/main.rs) and its front end
+# (src/dingbat/frontend/*.nim -> src/<name>.rs), one module per Nim file, so
+# the desktop tests (src/bin/desktop_*_test.rs) call the procs the Nim tests
+# import. Every `unsafe` is in src/sys/ (rust/DESKTOP_SPLIT.md).
+#
+# Features mirror what each Nim build compiles in:
+#   imgui        Dear ImGui (imguin's cimgui 1.92.4, built by build.rs), no
+#                SDL and no renderer: what tests/desktop_modal_test.nim links
+#   sdl          SDL 3 (Homebrew's / the system's, through pkg-config), the
+#                ImGui SDL 3 backend and the presenter (Metal on macOS,
+#                OpenGL 3.3 elsewhere)
+#   gui          both: the app
+#   online       libdatachannel (deps/webrtc, .github/scripts/build-webrtc.sh)
+#                and rtc_shim.c; without it rtc.rs is a stub that fails every
+#                connection (the Nim does not build at all without it)
+#   gui_driver   -d:gui_driver (tests/desktop_gui_test.sh)
+#   test_harness -d:test_harness, as build-tests.sh builds the desktop tests
+[features]
+default = ["gui"]
+imgui = []
+sdl = ["dep:sdl3-sys"]
+gui = ["imgui", "sdl"]
+online = []
+gui_driver = ["gui"]
+test_harness = ["dingbat-core/test_harness"]
+
+[dependencies]
+dingbat-core = { path = "../dingbat-core" }
+# The Nim's `sdl3` package: the raw C API. Links the system SDL 3 found by
+# pkg-config (Homebrew's 3.4 on a Mac); never built from source here.
+sdl3-sys = { version = "0.7", optional = true }
+# online_link.nim's std/json
+serde_json = "1"
+# online_link.nim's std/sysrand
+getrandom = "0.3"
+# link_cable.nim's std/net options and non-blocking connect (safe API)
+socket2 = { version = "0.6", features = ["all"] }
+
+[target.'cfg(unix)'.dependencies]
+# poll() for link_cable's selectWrite, in src/sys/net.rs only
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[[bin]]
+name = "dingbat"
+path = "src/main.rs"
+required-features = ["gui"]
+
+# Headless proof that the bindings build and link: SDL with no video, an
+# ImGui context, one frame as desktop_modal_test draws it, shut down.
+[[bin]]
+name = "desktop_smoke"
+path = "src/bin/desktop_smoke.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "desktop_input_test"
+path = "src/bin/desktop_input_test.rs"
+required-features = ["test_harness"]
+
+[[bin]]
+name = "desktop_lifecycle_test"
+path = "src/bin/desktop_lifecycle_test.rs"
+required-features = ["test_harness"]
+
+[[bin]]
+name = "desktop_modal_test"
+path = "src/bin/desktop_modal_test.rs"
+required-features = ["imgui", "test_harness"]
+
+[[bin]]
+name = "desktop_nds_test"
+path = "src/bin/desktop_nds_test.rs"
+required-features = ["test_harness"]
+
+[[bin]]
+name = "desktop_netlink_test"
+path = "src/bin/desktop_netlink_test.rs"
+required-features = ["test_harness"]
+
+[[bin]]
+name = "desktop_online_link_test"
+path = "src/bin/desktop_online_link_test.rs"
+required-features = ["online", "test_harness"]
+
+[[bin]]
+name = "desktop_persist_test"
+path = "src/bin/desktop_persist_test.rs"
+required-features = ["test_harness"]
+
+[[bin]]
+name = "desktop_settings_test"
+path = "src/bin/desktop_settings_test.rs"
+required-features = ["test_harness"]
+
+[[bin]]
+name = "online_peer"
+path = "src/bin/online_peer.rs"
+required-features = ["online", "test_harness"]

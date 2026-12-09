@@ -10,7 +10,11 @@ pub fn new_mmio(gba: &mut Gba) -> MMIO {
     result
 }
 
-// PORT: dropped when defined(biosdrvtrace) (bdIoReadHook, bdIoHook).
+#[cfg(feature = "biosdrvtrace")]
+thread_local! {
+    // PORT: a Nim closure over the machine is a fn that is handed it.
+    pub static bdIoReadHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
+}
 
 /// Nim `` `[]`(mmio, address): uint8 ``.
 pub fn mmio_read(gba: &mut Gba, address: u32) -> u8 {
@@ -27,6 +31,12 @@ pub fn mmio_read(gba: &mut Gba, address: u32) -> u8 {
     };
     gba.bus.io_read = gba.bus.io_read | io_class;
     gba.bus.dyn_io = gba.bus.dyn_io | io_class;
+    #[cfg(feature = "biosdrvtrace")]
+    {
+        if let Some(h) = bdIoReadHook.with(|c| c.get()) {
+            h(gba, address);
+        }
+    }
     match io_addr {
         0x000..=0x055 => ppu_read(gba, io_addr),
         0x060..=0x0A7 => {
@@ -66,9 +76,21 @@ pub fn mmio_read(gba: &mut Gba, address: u32) -> u8 {
     }
 }
 
+#[cfg(feature = "biosdrvtrace")]
+thread_local! {
+    // tests/biosdrv_probe.nim: every I/O byte write, before it lands
+    pub static bdIoHook: core::cell::Cell<Option<fn(&mut Gba, u32, u8)>> = const { core::cell::Cell::new(None) };
+}
+
 /// Nim `` `[]=`(mmio, address, value: uint8) ``.
 pub fn mmio_write(gba: &mut Gba, address: u32, value: u8) {
     let io_addr = 0xFFFFFFu32 & address;
+    #[cfg(feature = "biosdrvtrace")]
+    {
+        if let Some(h) = bdIoHook.with(|c| c.get()) {
+            h(gba, address, value);
+        }
+    }
     match io_addr {
         0x000..=0x055 => ppu_write(gba, io_addr, value),
         0x060..=0x0A7 => apu_write(gba, io_addr, value),

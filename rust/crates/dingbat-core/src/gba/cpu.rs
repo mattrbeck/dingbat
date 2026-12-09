@@ -332,8 +332,18 @@ pub fn refill_from_head(gba: &mut Gba, page: isize, noting: bool) -> bool {
     true
 }
 
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn clear_pipeline(gba: &mut Gba) {
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        // The test bus has no regions, prefetcher or waits: note the refill
+        // and move r15.
+        gba_testbus_refill.with(|h| h.get()).unwrap()(gba);
+        clear(&mut gba.cpu.pipeline);
+        gba.cpu.refill_pending = true;
+        gba.cpu.r[15] += if gba.cpu.cpsr.thumb() { 4u32 } else { 8u32 };
+        return;
+    }
     if IMM_FETCH_WAIT {
         if gba.bus.imm_pre {
             imm_refill_handover(gba);
@@ -598,7 +608,8 @@ pub fn idle_synced(gba: &mut Gba, n: isize) {
 #[inline]
 pub fn idle(gba: &mut Gba, n: isize) {
     // Internal (I) cycles: no bus access.
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    gba_testbus_idle.with(|h| h.get()).unwrap()(gba, n);
     if gba.bus.sync_bits != 0 {
         idle_synced(gba, n);
         return;
@@ -1084,4 +1095,14 @@ pub fn tick(gba: &mut Gba) {
     }
 }
 
-// PORT: dropped when defined(cpu_testbus) (testbus_step)
+/// One instruction, nothing else (tests/singlestep_arm7.nim): no
+/// interrupt, halt, waitloop or scheduler.
+#[cfg(feature = "cpu_testbus")]
+pub fn testbus_step(gba: &mut Gba) {
+    let instr = read_instr(gba);
+    if gba.cpu.cpsr.thumb() {
+        thumb_execute(gba, instr);
+    } else {
+        arm_execute(gba, instr);
+    }
+}

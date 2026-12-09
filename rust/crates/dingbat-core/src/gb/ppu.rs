@@ -238,7 +238,15 @@ pub fn lcd_enabled(ppu: &GbPpu) -> bool {
 pub const DOTS_PER_FRAME: isize = 70224;
 knob!(LCD_ON_FRAME_DOTS: isize = 37392);
 
-// PORT: dropped when defined(gb_dot_counter) (gb_total_dots, gb_frame_*).
+// Diagnostic frame-pacing counters (tools only; off by default).
+// gb_total_dots is the 4194304 Hz dot clock, never scaled by double speed.
+#[cfg(feature = "gb_dot_counter")]
+thread_local! {
+    pub static gb_total_dots: Cell<u64> = const { Cell::new(0) };
+    pub static gb_frame_normal: Cell<u64> = const { Cell::new(0) }; // pushed at LY=144, PPU drew it
+    pub static gb_frame_lcd_off: Cell<u64> = const { Cell::new(0) }; // pushed by lcd_off_frame while LCD disabled
+    pub static gb_frame_lcd_on: Cell<u64> = const { Cell::new(0) }; // pushed by the LCDC-enable catch-up
+}
 // PORT: dropped when defined(gb_m3_trace) / defined(gb_px_trace) (GB_TRACE_LY, gb_traced).
 // PORT: dropped when defined(gb_m3_len) (gb_m3_len_lines).
 
@@ -256,7 +264,8 @@ pub fn ppu_blank_frame(gb: &mut Gb) {
 #[inline]
 pub fn lcd_off_frame(gb: &mut Gb) {
     if gb.ppu.dots_since_frame >= DOTS_PER_FRAME as i32 {
-        // PORT: dropped when defined(gb_dot_counter) (inc gb_frame_lcd_off)
+        #[cfg(feature = "gb_dot_counter")]
+        gb_frame_lcd_off.set(gb_frame_lcd_off.get() + 1);
         if gb.sgb.is_some() {
             gb.ppu.frame = true;
             gb.ppu.dots_since_frame = 0;

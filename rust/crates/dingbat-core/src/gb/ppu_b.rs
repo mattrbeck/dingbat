@@ -1265,7 +1265,8 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
         0xFF40 => {
             if (val & 0x80) != 0 && !lcd_enabled(&gb.ppu) {
                 if LCD_ON_FRAME_DOTS != 0 && gb.ppu.dots_since_frame > LCD_ON_FRAME_DOTS as i32 {
-                    // PORT: dropped when defined(gb_dot_counter)
+                    #[cfg(feature = "gb_dot_counter")]
+                    gb_frame_lcd_on.set(gb_frame_lcd_on.get() + 1);
                     if gb.sgb.is_some() {
                         gb.ppu.frame = true;
                         gb.ppu.dots_since_frame = 0;

@@ -2,7 +2,7 @@
 //!
 //! PORT: the `sched` and `irq` cursors are parameters (PORT_NOTES "Cursors"):
 //! each proc takes the ones it or its callees use, in that order. The Air
-//! (air.nim, deferred) reaches other machines through `Air.mail`: `post`
+//! (air.rs) reaches other machines through `Air.mail`: `post`
 //! and `deliver`'s ACK push mail that the AirLink hands to the receivers
 //! (`queue_rx`, `got_ack`) after the sending machine has run.
 //! wifilog (`trace`, `log_last`, `log_repeat`): dropped with its `when`.

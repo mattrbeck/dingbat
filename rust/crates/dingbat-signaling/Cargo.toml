@@ -1,0 +1,14 @@
+[package]
+name = "dingbat-signaling"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# web/signaling/server.nim: the online link's signaling server (a protocol
+# twin of server.js). Its dependencies are chosen in rust/DESKTOP_SPLIT.md
+# (bucket D5) and added by that bucket.
+[[bin]]
+name = "dingbat-signaling"
+path = "src/main.rs"
+
+[dependencies]

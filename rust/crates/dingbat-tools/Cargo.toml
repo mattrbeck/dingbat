@@ -7,3 +7,4 @@ version.workspace = true
 # Nim programs under tools/ that drive a core: one binary each (src/bin/).
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
+miniz_oxide = "0.8"

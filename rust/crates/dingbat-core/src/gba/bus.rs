@@ -638,8 +638,12 @@ pub fn vram_mirror_dead(gba: &mut Gba, a: u32) -> bool {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn read_byte_internal(gba: &mut Gba, address: u32) -> u8 {
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_peek.with(|h| h.get()).unwrap()(gba, 1, address) as u8;
+    }
     if bits_range(address, 28, 31) > 0 {
         return read_open_bus_value(gba, address);
     }
@@ -691,8 +695,12 @@ pub fn read_byte_internal(gba: &mut Gba, address: u32) -> u8 {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn read_half_internal(gba: &mut Gba, address: u32) -> u16 {
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_peek.with(|h| h.get()).unwrap()(gba, 2, address) as u16;
+    }
     let orig = address;
     let address = address & !1u32;
     if bits_range(address, 28, 31) > 0 {
@@ -750,8 +758,12 @@ pub fn read_half_internal(gba: &mut Gba, address: u32) -> u16 {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn read_word_internal(gba: &mut Gba, address: u32) -> u32 {
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_peek.with(|h| h.get()).unwrap()(gba, 4, address);
+    }
     let orig = address;
     let address = address & !3u32;
     if bits_range(address, 28, 31) > 0 {

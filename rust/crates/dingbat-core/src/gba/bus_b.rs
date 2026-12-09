@@ -100,8 +100,12 @@ pub fn fetch_half_cached(gba: &mut Gba, address: u32, page: u32) -> u16 {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn fetch_half(gba: &mut Gba, address: u32) -> u16 {
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_read.with(|h| h.get()).unwrap()(gba, 0, 2, address) as u16;
+    }
     let page = bits_range(address, 24, 27);
     if page == gba.bus.fetch_key || install_fetch_cache(gba, page) {
         fetch_half_cached(gba, address, page)
@@ -141,8 +145,12 @@ pub fn fetch_word_cached(gba: &mut Gba, address: u32, page: u32) -> u32 {
 }
 
 #[inline]
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn fetch_word(gba: &mut Gba, address: u32) -> u32 {
-    // PORT: dropped when defined(cpu_testbus)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_read.with(|h| h.get()).unwrap()(gba, 0, 4, address);
+    }
     let page = bits_range(address, 24, 27);
     if page == gba.bus.fetch_key || install_fetch_cache(gba, page) {
         fetch_word_cached(gba, address, page)
@@ -256,8 +264,28 @@ pub fn idle_window(gba: &mut Gba, n: isize) {
     }
 }
 
-// PORT: dropped when defined(biosdrvtrace) (bdMemHook, bdReadHook; bdWatch
-// and bdWatchRead are no-ops in Nim's default build).
+// -d:biosdrvtrace, for tests/biosdrv_probe.nim: every CPU/DMA access.
+// bdWatch and bdWatchRead are no-ops without the feature, as in Nim.
+#[cfg(feature = "biosdrvtrace")]
+thread_local! {
+    // PORT: a Nim closure over the machine is a fn that is handed it.
+    pub static bdMemHook: core::cell::Cell<Option<fn(&mut Gba, u32, isize, u32)>> = const { core::cell::Cell::new(None) };
+    pub static bdReadHook: core::cell::Cell<Option<fn(&mut Gba, u32, isize)>> = const { core::cell::Cell::new(None) };
+}
+#[cfg(feature = "biosdrvtrace")]
+#[inline(always)]
+pub fn bdWatch(gba: &mut Gba, a: u32, w: isize, v: u32) {
+    if let Some(h) = bdMemHook.with(|c| c.get()) {
+        h(gba, a, w, v);
+    }
+}
+#[cfg(feature = "biosdrvtrace")]
+#[inline(always)]
+pub fn bdWatchRead(gba: &mut Gba, a: u32, w: isize) {
+    if let Some(h) = bdReadHook.with(|c| c.get()) {
+        h(gba, a, w);
+    }
+}
 
 /// Nim `template load_sync(bus, address, cost, size, access)`: injects a
 /// `return` of `access` into the caller.
@@ -337,8 +365,14 @@ pub fn io_loaded<T: Copy + Into<u32>>(gba: &mut Gba, address: u32, v: T) -> T {
 }
 
 /// Nim `` `[]`(bus, address): uint8 ``.
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn read_byte(gba: &mut Gba, address: u32) -> u8 {
-    // PORT: dropped when defined(cpu_testbus); bdWatchRead (biosdrvtrace)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_read.with(|h| h.get()).unwrap()(gba, 1, 1, address) as u8;
+    }
+    #[cfg(feature = "biosdrvtrace")]
+    bdWatchRead(gba, address, 1);
     rom_cool(gba);
     let cost = access_cycles(gba, address, false, false);
     gba.bus.cycles += cost;
@@ -362,8 +396,14 @@ pub fn read_byte(gba: &mut Gba, address: u32) -> u8 {
     read_byte_internal(gba, address)
 }
 
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn read_half(gba: &mut Gba, address: u32) -> u16 {
-    // PORT: dropped when defined(cpu_testbus); bdWatchRead (biosdrvtrace)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_read.with(|h| h.get()).unwrap()(gba, 1, 2, address) as u16;
+    }
+    #[cfg(feature = "biosdrvtrace")]
+    bdWatchRead(gba, address, 2);
     rom_cool(gba);
     let cost = access_cycles(gba, address, false, false);
     gba.bus.cycles += cost;
@@ -456,8 +496,14 @@ pub fn sd_tw_word(gba: &mut Gba, address: u32, word: u32) -> u32 {
     result
 }
 
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn read_word(gba: &mut Gba, address: u32) -> u32 {
-    // PORT: dropped when defined(cpu_testbus); bdWatchRead (biosdrvtrace)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        return gba_testbus_read.with(|h| h.get()).unwrap()(gba, 1, 4, address);
+    }
+    #[cfg(feature = "biosdrvtrace")]
+    bdWatchRead(gba, address, 4);
     rom_cool(gba);
     let cost = access_cycles(gba, address, true, false);
     gba.bus.cycles += cost;
@@ -688,8 +734,15 @@ pub fn note_store(gba: &mut Gba, address: u32, width: isize, value: u32) {
 }
 
 /// Nim `` `[]=`(bus, address, value: uint8) ``.
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn write_byte(gba: &mut Gba, address: u32, value: u8) {
-    // PORT: dropped when defined(cpu_testbus); bdWatch (biosdrvtrace)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        gba_testbus_write.with(|h| h.get()).unwrap()(gba, 1, address, value as u32);
+        return;
+    }
+    #[cfg(feature = "biosdrvtrace")]
+    bdWatch(gba, address, 1, value as u32);
     if gba.bus.track_changes {
         note_store(gba, address, 1, value as u32);
     }
@@ -722,8 +775,15 @@ pub fn write_byte(gba: &mut Gba, address: u32, value: u8) {
     gba.bus.byte_io_write = false;
 }
 
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn write_half(gba: &mut Gba, address: u32, value: u16) {
-    // PORT: dropped when defined(cpu_testbus); bdWatch (biosdrvtrace)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        gba_testbus_write.with(|h| h.get()).unwrap()(gba, 2, address, value as u32);
+        return;
+    }
+    #[cfg(feature = "biosdrvtrace")]
+    bdWatch(gba, address, 2, value as u32);
     if gba.bus.track_changes {
         note_store(gba, address, 2, value as u32);
     }
@@ -750,8 +810,15 @@ pub fn write_half(gba: &mut Gba, address: u32, value: u16) {
     write_half_internal(gba, address, value);
 }
 
+#[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
 pub fn write_word(gba: &mut Gba, address: u32, value: u32) {
-    // PORT: dropped when defined(cpu_testbus); bdWatch (biosdrvtrace)
+    #[cfg(feature = "cpu_testbus")]
+    {
+        gba_testbus_write.with(|h| h.get()).unwrap()(gba, 4, address, value);
+        return;
+    }
+    #[cfg(feature = "biosdrvtrace")]
+    bdWatch(gba, address, 4, value);
     if gba.bus.track_changes {
         note_store(gba, address, 4, value);
     }

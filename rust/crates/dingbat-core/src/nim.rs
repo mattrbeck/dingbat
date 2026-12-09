@@ -88,6 +88,74 @@ pub fn zeroed<T: Default + Clone>(n: usize) -> Vec<T> {
     vec![T::default(); n]
 }
 
+/// Nim's `$` / `addFloat` on a `float` (std/formatfloat, dragonbox): the
+/// shortest round-trip digits, fixed for a decimal point in -6..=17, else
+/// `d.ddde+X`; always a `.0` on an integral value.
+pub fn nim_float_str(v: f64) -> String {
+    nim_float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -6, 17)
+}
+
+/// Nim's `$` on a `float32` (schubfach): as `nim_float_str` with a fixed
+/// window of -4..=9.
+pub fn nim_float32_str(v: f32) -> String {
+    nim_float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -4, 9)
+}
+
+fn nim_float_fmt(nan: bool, inf: bool, zero: bool, neg: bool, sci: String, min_fixed: i32, max_fixed: i32) -> String {
+    if nan {
+        return "nan".to_string();
+    }
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if inf {
+        out.push_str("inf");
+        return out;
+    }
+    if zero {
+        out.push_str("0.0");
+        return out;
+    }
+    // Rust's `{:e}` gives the same shortest round-trip digits ("d.dddeX")
+    let (mant, exp) = sci.split_once('e').unwrap();
+    let digits: String = mant.chars().filter(|c| *c != '.').collect();
+    let digits = digits.trim_end_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    let n = digits.len() as i32;
+    let dp = exp.parse::<i32>().unwrap() + 1;
+    if min_fixed <= dp && dp <= max_fixed {
+        if dp <= 0 {
+            out.push_str("0.");
+            for _ in 0..-dp {
+                out.push('0');
+            }
+            out.push_str(digits);
+        } else if dp < n {
+            out.push_str(&digits[..dp as usize]);
+            out.push('.');
+            out.push_str(&digits[dp as usize..]);
+        } else {
+            out.push_str(digits);
+            for _ in 0..dp - n {
+                out.push('0');
+            }
+            out.push_str(".0");
+        }
+    } else {
+        out.push_str(&digits[..1]);
+        if n > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        let s = dp - 1;
+        out.push('e');
+        out.push(if s < 0 { '-' } else { '+' });
+        out.push_str(&s.abs().to_string());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     knob!(T_INT: isize = 4 + 4);

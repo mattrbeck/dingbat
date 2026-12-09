@@ -928,7 +928,15 @@ pub const GB_APU_EVENTS: u64 = (1u64 << (etAPUFrameSeq as u64))
     | (1u64 << (etAPUChannel3 as u64))
     | (1u64 << (etAPUChannel4 as u64));
 
-// PORT: dropped when defined(cpu_testbus) (gb_testbus_read / gb_testbus_write).
+// The single-instruction test build (tests/singlestep_test.nim): the CPU's
+// reads and writes go to a flat 64 KB test bus instead of the memory map.
+// The M-cycle is still ticked, so the driver can place each access in it.
+#[cfg(feature = "cpu_testbus")]
+thread_local! {
+    // PORT: the driver's machine global (gbref) is the hooks' first parameter.
+    pub static gb_testbus_read: core::cell::Cell<Option<fn(&mut Gb, isize) -> u8>> = const { core::cell::Cell::new(None) };
+    pub static gb_testbus_write: core::cell::Cell<Option<fn(&mut Gb, isize, u8)>> = const { core::cell::Cell::new(None) };
+}
 
 // ==================== HARDWARE REVISION ====================
 

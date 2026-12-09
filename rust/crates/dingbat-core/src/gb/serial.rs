@@ -67,6 +67,7 @@ pub fn serial_peer_committed(drv: &GbSerialDriver) -> bool {
     match &drv.kind {
         GbSerialDriverKind::Base => false,
         GbSerialDriverKind::Printer(d) => gb_printer_driver_serial_peer_committed(d),
+        GbSerialDriverKind::Lockstep(d) => lockstep_gb_serial_driver_serial_peer_committed(d),
     }
 }
 
@@ -75,7 +76,7 @@ pub fn serial_peer_committed(drv: &GbSerialDriver) -> bool {
 pub fn serial_start(gb: &mut Gb) {
     let drv = gb.serial.driver.as_deref().expect("serial driver is nil");
     match &drv.kind {
-        GbSerialDriverKind::Base | GbSerialDriverKind::Printer(_) => {}
+        GbSerialDriverKind::Base | GbSerialDriverKind::Printer(_) | GbSerialDriverKind::Lockstep(_) => {}
     }
 }
 
@@ -88,6 +89,7 @@ pub fn serial_complete(gb: &mut Gb) {
         // No cable: the input line floats high and the bit engine shifted in 1s.
         GbSerialDriverKind::Base => serial_finish_transfer(gb),
         GbSerialDriverKind::Printer(d) => gb_printer_driver_serial_complete(d, gb),
+        GbSerialDriverKind::Lockstep(d) => lockstep_gb_serial_driver_serial_complete(d, gb),
     }
     if gb.serial.driver.is_none() {
         gb.serial.driver = Some(drv);

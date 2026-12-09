@@ -359,14 +359,14 @@ pub struct GbSerialDriver {
 }
 
 // `Base` is the Nim base type (no cable). Methods dispatch in serial.rs.
-// PORT: link.nim's `LockstepGbSerialDriver` (it holds the link session and a
-// second machine) is not ported yet; it becomes a variant here when it is.
 #[derive(Clone, Default)]
 pub enum GbSerialDriverKind {
     #[default]
     Base,
     /// printer.nim `GbPrinterDriver` (printer.rs).
     Printer(GbPrinterDriver),
+    /// link.nim `LockstepGbSerialDriver` (link.rs; ownership rule at its top).
+    Lockstep(LockstepGbSerialDriver),
 }
 
 #[derive(Clone, Default)]

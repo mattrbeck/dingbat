@@ -1603,8 +1603,10 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                             } else {
                                 gb.interrupts.vblank_interrupt = true;
                             }
-                            // PORT: dropped when defined(gb_phase_trace) / defined(gb_dot_counter)
+                            // PORT: dropped when defined(gb_phase_trace)
                             gb.ppu.frame = true;
+                            #[cfg(feature = "gb_dot_counter")]
+                            gb_frame_normal.set(gb_frame_normal.get() + 1);
                             gb.ppu.dots_since_frame = 0;
                             gb.ppu.current_window_line = -1;
                             gb.ppu.panel_blank = false;
@@ -1787,7 +1789,8 @@ pub fn fifo_tick(gb: &mut Gb, cycles: isize) {
     gb.ppu.read_mode = m;
     // The panel's refresh clock runs whether or not the PPU drives it.
     gb.ppu.dots_since_frame += cycles as i32;
-    // PORT: dropped when defined(gb_dot_counter)
+    #[cfg(feature = "gb_dot_counter")]
+    gb_total_dots.set(gb_total_dots.get() + cycles as u64);
     // Lazy idle span: the first iteration of fifo_tick_slow's skip, hoisted.
     if m != 3 && (gb.ppu.lcd_control & 0x80u8) != 0 {
         let target = fifo_skip_target(gb, m);

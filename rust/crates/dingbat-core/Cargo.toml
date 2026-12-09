@@ -17,3 +17,5 @@ skip_nds = []
 # Mirrors Nim's -d:cpu_testbus (SingleStepTests) and -d:gb_dot_counter.
 cpu_testbus = []
 gb_dot_counter = []
+# Mirrors Nim's -d:gbLinkTrace: the per-transfer hook in gb/link.rs.
+gbLinkTrace = []

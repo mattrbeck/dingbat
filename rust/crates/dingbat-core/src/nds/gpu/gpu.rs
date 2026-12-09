@@ -171,11 +171,29 @@ pub fn capture_line(n: &mut Nds, y: isize) {
     }
 }
 
+#[cfg(feature = "test_harness")]
+thread_local! {
+    /// Nim's `g.mmem_req` as tests/nds_2d_test.nim sets it (a DMA mode 4
+    /// stand-in); None = the machine's own, nds::mmem_request.
+    pub static mmem_req: Cell<Option<fn(&mut Nds) -> bool>> = const { Cell::new(None) };
+}
+
+#[inline]
+fn mmem_request(n: &mut Nds) -> bool {
+    #[cfg(feature = "test_harness")]
+    {
+        if let Some(f) = mmem_req.with(|c| c.get()) {
+            return f(n);
+        }
+    }
+    nds::mmem_request(n)
+}
+
 pub fn mmem_fetch(n: &mut Nds) {
     for x0 in (0..=248isize).step_by(8) {
         if true {
             // PORT: always set (g.mmem_req = nds.mmem_request)
-            while n.gpu.mmem_need > 0 && engine2d::mmem_room(&n.gpu.engine_a) && nds::mmem_request(n) {
+            while n.gpu.mmem_need > 0 && engine2d::mmem_room(&n.gpu.engine_a) && mmem_request(n) {
                 n.gpu.mmem_need -= 8;
             }
         }

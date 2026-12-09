@@ -763,7 +763,8 @@ pub use SioMode::*;
 /// Nim `SioDriver = ref object of RootObj` and its subtypes (serial.nim).
 /// None has fields; `kind` picks the methods.
 /// PORT: link.nim's `LockstepSioDriver` and netcore.nim's `RemoteSioDriver`
-/// are deferred with link play; they become variants here when ported.
+/// are the `Lockstep` / `Remote` kinds; their `link` / `core` refs are
+/// `Serial.travel` (see the top of link.rs).
 #[derive(Clone, Default)]
 pub struct SioDriver {
     pub kind: SioDriverKind,
@@ -778,6 +779,27 @@ pub enum SioDriverKind {
     Null,
     /// `LoopbackSioDriver`: SO wired to SI.
     Loopback,
+    /// link.nim `LockstepSioDriver` (`id`: cable position, 0 = multi parent).
+    Lockstep { id: isize },
+    /// netcore.nim `RemoteSioDriver`.
+    Remote,
+}
+
+/// PORT: no Nim counterpart. The link object a core's driver refers to,
+/// carried by the core while it runs (link.rs `run_core`, netcore.rs
+/// `run_core`); empty at rest. Never cloned with the machine.
+#[derive(Default)]
+pub enum SioTravel {
+    #[default]
+    None,
+    Lockstep(Link),
+    Net(Box<NetCore>),
+}
+
+impl Clone for SioTravel {
+    fn clone(&self) -> Self {
+        SioTravel::None
+    }
 }
 
 #[derive(Clone, Default)]
@@ -794,6 +816,8 @@ pub struct Serial {
     pub joy_recv: u32,
     pub joy_trans: u32,
     pub joystat: u16,
+    /// PORT: see SioTravel.
+    pub travel: SioTravel,
 }
 
 // ---- DMA ----
@@ -1993,6 +2017,21 @@ impl SchedHost for Gba {
 pub fn note_waits(gba: &mut Gba, cost: isize) {
     gba.bus.lw_end = gba.scheduler.cycles + gba.bus.cycles as CycleCount;
     gba.bus.lw_waits = (cost - 1).max(0);
+}
+
+// -d:cpu_testbus, the single-instruction test build
+// (tests/singlestep_test.nim): every CPU access goes here instead of the
+// memory map. `kind`: 0 opcode fetch, 1 load. `peek`: untimed reads
+// (read_*_internal). `refill`: clear_pipeline, charging the two refill
+// fetches without making them.
+#[cfg(feature = "cpu_testbus")]
+thread_local! {
+    // PORT: the driver's machine global (gbaref) is the hooks' first parameter.
+    pub static gba_testbus_read: core::cell::Cell<Option<fn(&mut Gba, isize, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
+    pub static gba_testbus_write: core::cell::Cell<Option<fn(&mut Gba, isize, u32, u32)>> = const { core::cell::Cell::new(None) };
+    pub static gba_testbus_peek: core::cell::Cell<Option<fn(&mut Gba, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
+    pub static gba_testbus_idle: core::cell::Cell<Option<fn(&mut Gba, isize)>> = const { core::cell::Cell::new(None) };
+    pub static gba_testbus_refill: core::cell::Cell<Option<fn(&mut Gba)>> = const { core::cell::Cell::new(None) };
 }
 
 // ---- Sprite accessor procs (gba.nim, before `include ppu`) ----

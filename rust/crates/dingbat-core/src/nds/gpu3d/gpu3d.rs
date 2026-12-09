@@ -2,8 +2,9 @@
 //!
 //! PORT: the cursors `vram`, `irq` (= n.irq9) and `sched` are parameters,
 //! in that order, after the Gpu3d. A machine always has a scheduler and an
-//! IrqCtl, so Nim's `g.sched == nil` / `g.irq == nil` (untimed unit-test)
-//! paths are dead and dropped; procs that read the cursor only for that test
+//! IrqCtl, so Nim's `g.irq == nil` paths are dead and dropped; `g.sched ==
+//! nil` (untimed unit tests) is `untimed()`, settable only under
+//! `test_harness` (`sched_nil`); procs that read the cursor only for that test
 //! (cmd_cycles, due_lines, now's `g`) do not take it, and catch_up / wake_at
 //! keep the `sched` parameter PORT_NOTES fixes but do not read it.
 //! The `{.push quirky.}` pragma is dropped.
@@ -67,7 +68,30 @@ pub const CMD_CYCLES: [i16; 256] = {
 };
 pub const SWAP_CYCLES: i64 = 392;
 
+#[cfg(feature = "test_harness")]
+thread_local! {
+    /// Nim's `g.sched == nil`: an untimed Gpu3d (tests/nds_3d_test.nim,
+    /// nds_2d_test.nim), every command taking no time. The tests set it
+    /// where the Nim leaves `sched` nil.
+    pub static sched_nil: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(feature = "test_harness")]
+#[inline]
+pub fn untimed() -> bool {
+    sched_nil.with(|c| c.get())
+}
+
+#[cfg(not(feature = "test_harness"))]
+#[inline(always)]
+pub fn untimed() -> bool {
+    false
+}
+
 pub fn cmd_cycles(cmd: u8, mode: isize, attr: u32) -> i64 {
+    if untimed() {
+        return 0;
+    }
     let mut n = CMD_CYCLES[cmd as usize] as i64;
     match cmd {
         0x18 | 0x19 | 0x1A | 0x1C => {
@@ -91,7 +115,7 @@ pub fn cmd_cycles(cmd: u8, mode: isize, attr: u32) -> i64 {
 
 #[inline]
 pub fn now(sched: &NdsScheduler) -> i64 {
-    sched.now
+    if untimed() { 0i64 } else { sched.now }
 }
 
 #[inline]
@@ -204,7 +228,7 @@ pub fn update_irq(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
 pub fn push(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler, cmd: u8, param: u32) {
     let mut t = write_time(g, sched);
     catch_up(g, sched, t);
-    if g.fifo.len() as isize >= FIFO_SIZE + PIPE {
+    if !untimed() && g.fifo.len() as isize >= FIFO_SIZE + PIPE {
         t = if g.swap_pending {
             core::cmp::max(t, g.next_vblank + 2 * SWAP_CYCLES)
         } else {
@@ -301,6 +325,9 @@ pub fn read_reg(g: &mut Gpu3d, sched: &mut NdsScheduler, offset: u32) -> u32 {
 }
 
 pub fn due_lines(g: &Gpu3d, t: i64) -> isize {
+    if untimed() {
+        return 192;
+    }
     if t < g.render_t0 {
         return 0;
     }
@@ -442,7 +469,7 @@ pub fn on_vblank(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
         g.ren_param = g.geo_param;
         g.geo_param = g.swap_req;
         g.swap_pending = false;
-        g.cur_end = t + 2 * SWAP_CYCLES;
+        g.cur_end = t + (if untimed() { 0i64 } else { 2 * SWAP_CYCLES });
         catch_up(g, sched, t);
         update_irq(g, irq, sched);
     }

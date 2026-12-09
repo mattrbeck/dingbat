@@ -83,6 +83,7 @@ pub fn sio_attached(gba: &mut Gba) {
         SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => {
             sio_driver_attached(gba)
         }
+        SioDriverKind::Lockstep { .. } | SioDriverKind::Remote => sio_driver_attached(gba),
     }
 }
 
@@ -91,6 +92,8 @@ pub fn sio_detached(gba: &mut Gba) {
         SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => {
             sio_driver_detached(gba)
         }
+        SioDriverKind::Lockstep { .. } => sio_driver_detached(gba),
+        SioDriverKind::Remote => remote_sio_driver_detached(gba),
     }
 }
 
@@ -99,6 +102,8 @@ pub fn sio_mode_changed(gba: &mut Gba, old_mode: SioMode, new_mode: SioMode) {
         SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => {
             sio_driver_mode_changed(gba, old_mode, new_mode)
         }
+        SioDriverKind::Lockstep { .. } => sio_driver_mode_changed(gba, old_mode, new_mode),
+        SioDriverKind::Remote => remote_sio_driver_mode_changed(gba, old_mode, new_mode),
     }
 }
 
@@ -106,6 +111,7 @@ pub fn sio_pin_state(gba: &mut Gba, mode: SioMode) -> u16 {
     match sio_driver_kind(gba) {
         SioDriverKind::Base | SioDriverKind::Null => sio_driver_pin_state(gba, mode),
         SioDriverKind::Loopback => loopback_sio_driver_pin_state(gba, mode),
+        SioDriverKind::Lockstep { .. } | SioDriverKind::Remote => sio_driver_pin_state(gba, mode),
     }
 }
 
@@ -113,6 +119,8 @@ pub fn sio_siocnt_status(gba: &mut Gba, mode: SioMode) -> u16 {
     match sio_driver_kind(gba) {
         SioDriverKind::Base | SioDriverKind::Null => sio_driver_siocnt_status(gba, mode),
         SioDriverKind::Loopback => loopback_sio_driver_siocnt_status(gba, mode),
+        SioDriverKind::Lockstep { .. } => lockstep_sio_driver_siocnt_status(gba, mode),
+        SioDriverKind::Remote => remote_sio_driver_siocnt_status(gba, mode),
     }
 }
 
@@ -120,6 +128,8 @@ pub fn sio_start(gba: &mut Gba, mode: SioMode) {
     match sio_driver_kind(gba) {
         SioDriverKind::Base | SioDriverKind::Null => sio_driver_start(gba, mode),
         SioDriverKind::Loopback => loopback_sio_driver_start(gba, mode),
+        SioDriverKind::Lockstep { .. } => lockstep_sio_driver_start(gba, mode),
+        SioDriverKind::Remote => remote_sio_driver_start(gba, mode),
     }
 }
 
@@ -127,6 +137,8 @@ pub fn sio_complete(gba: &mut Gba, mode: SioMode) {
     match sio_driver_kind(gba) {
         SioDriverKind::Base | SioDriverKind::Null => sio_driver_complete(gba, mode),
         SioDriverKind::Loopback => loopback_sio_driver_complete(gba, mode),
+        SioDriverKind::Lockstep { .. } => lockstep_sio_driver_complete(gba, mode),
+        SioDriverKind::Remote => remote_sio_driver_complete(gba, mode),
     }
 }
 

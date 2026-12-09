@@ -15,3 +15,13 @@ miniz_oxide = "0.8"
 [features]
 cpu_testbus = ["dingbat-core/cpu_testbus"]
 gb_dot_counter = ["dingbat-core/gb_dot_counter"]
+gbLinkTrace = ["dingbat-core/gbLinkTrace"]
+# dingbat_test's netlink/speclink/rollbacknet/rollbacksync modes, until
+# gba/netcore.rs, gba/netlink.rs and gba/rollback.rs land (then drop it).
+link_net = []
+
+# Skipped by a plain `cargo build`: it only exists with the test-bus hooks.
+[[bin]]
+name = "singlestep_test"
+path = "src/bin/singlestep_test.rs"
+required-features = ["cpu_testbus"]
