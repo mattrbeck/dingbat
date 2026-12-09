@@ -241,3 +241,4 @@ tools/gbfuzz/sources.local.json
 # Copied beside the app by deploy-pages.yml
 web/notices.txt
 web/licence.txt
+/gbtrace_nim

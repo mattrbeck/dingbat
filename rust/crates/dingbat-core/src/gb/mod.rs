@@ -9,6 +9,12 @@ pub use crate::common::host::*;
 pub use crate::common::input::*;
 pub use crate::common::scheduler::*;
 pub use crate::common::serialize::*;
+pub use crate::common::audio_out::*;
+pub use crate::common::atomicfile::*;
+pub use crate::common::test_output::*;
+pub use crate::common::util::*;
+pub use crate::common::psg::*;
+pub use crate::common::psg_channels::*;
 pub use crate::nim::*;
 pub use crate::{knob, nim_enum};
 
@@ -84,9 +90,15 @@ pub use joypad::*;
 #[path = "ppu.rs"]
 pub mod ppu;
 pub use ppu::*;
+#[path = "ppu_b.rs"]
+pub mod ppu_b;
+pub use ppu_b::*;
 #[path = "fifo_ppu.rs"]
 pub mod fifo_ppu;
 pub use fifo_ppu::*;
+#[path = "fifo_ppu_b.rs"]
+pub mod fifo_ppu_b;
+pub use fifo_ppu_b::*;
 #[path = "memory.rs"]
 pub mod memory;
 pub use memory::*;
@@ -102,3 +114,6 @@ pub use cpu::*;
 #[path = "savestate.rs"]
 pub mod savestate;
 pub use savestate::*;
+#[path = "printer.rs"]
+pub mod printer;
+pub use printer::*;

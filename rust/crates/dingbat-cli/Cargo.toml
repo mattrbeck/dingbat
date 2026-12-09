@@ -1,0 +1,12 @@
+[package]
+name = "dingbat-cli"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "dingbat-rs"
+path = "src/main.rs"
+
+[dependencies]
+dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }

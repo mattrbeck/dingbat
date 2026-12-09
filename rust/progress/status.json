@@ -1,38 +1,391 @@
 {
-  "now": "Interop is proven on every target. Writing the porting conventions and the Game Boy core's data model, then translating the GB core module by module.",
-  "targets_ok": "4 / 4",
-  "phases": [
-    {"state": "done", "title": "Survey", "detail": "82,000 lines of Nim. Each core is one translation unit built with include; only common/ has real module boundaries."},
-    {"state": "done", "title": "Nim and Rust in one binary", "detail": "Rust static library behind a C ABI, Nim bindings, a -d:rust switch per module. LZ4 is the first leaf and matches byte for byte."},
-    {"state": "done", "title": "Same link on wasm and iOS", "detail": "Emscripten build runs the parity test under node; device and simulator slices link."},
-    {"state": "wip", "title": "Conventions and data model", "detail": "How each Nim construct maps to Rust, and the GB state structs every module shares."},
-    {"state": "todo", "title": "Shared modules", "detail": "Scheduler, serialize, PSG, resampler, cheats and the other common/ leaves, each held to its Nim original."},
-    {"state": "todo", "title": "Game Boy core", "detail": "Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes."},
-    {"state": "todo", "title": "Minimal front ends", "detail": "Headless test runner, a web page on wasm, and the existing front ends driving the Rust core."},
-    {"state": "todo", "title": "GBA core, then DS core", "detail": "Same method, in that order."},
-    {"state": "todo", "title": "Evaluation", "detail": "Speed, binary size, test results, what the approach costs and whether to continue."}
-  ],
-  "targets": [
-    {"name": "macOS / Linux native", "triple": "aarch64-apple-darwin", "builds": "yes", "links": "yes", "runs": "yes", "note": "Parity test passes; LZ4 14 ms Nim, 15 ms Rust."},
-    {"name": "Web (emscripten)", "triple": "wasm32-unknown-emscripten", "builds": "yes", "links": "yes", "runs": "yes", "note": "Linked by emcc with the Nim objects; passes under node."},
-    {"name": "iOS device", "triple": "aarch64-apple-ios", "builds": "yes", "links": "yes", "runs": "not run", "note": "Links against the iPhoneOS SDK."},
-    {"name": "iOS simulator", "triple": "aarch64-apple-ios-sim", "builds": "yes", "links": "yes", "runs": "not run", "note": "Links; no simulator was booted to run it."}
-  ],
-  "findings": [
-    {"title": "The cores cannot be split below the core boundary.", "body": "gb.nim and gba.nim include their parts into one translation unit, and every proc takes the whole machine object. Moving one part (say the timer) to Rust would mean mirroring struct layouts and crossing the language boundary several times per CPU cycle. The workable seams are the common/ leaves and the whole core behind the front-end API."},
-    {"title": "Save states are the parity oracle.", "body": "The state format is a field-by-field byte stream, and the Rust core has to read and write it anyway for users' existing states. Running the Nim and Rust cores side by side and comparing state bytes each frame gives exact agreement checks without the full test train."},
-    {"title": "Integer semantics line up.", "body": "Measured: Nim masks shift counts, wraps unsigned arithmetic and truncates division exactly as Rust does with overflow checks off. The port builds every profile that way, so plain operators translate one to one."},
-    {"title": "Scheduler callbacks need a different shape.", "body": "The Nim scheduler holds closures that capture the machine. Rust ownership does not allow that without unsafe, so the scheduler returns due events and the machine dispatches them."},
-    {"title": "Caught Defects have no free equivalent.", "body": "The Nim front ends catch index and range Defects at the C boundary to survive a hostile state file. In Rust that is a panic: catchable on native and iOS, an abort on wasm unless exception support is turned on. Load paths need to return errors instead."},
-    {"title": "Hundreds of compile-time knobs.", "body": "gb.nim alone has about 250 intdefine and booldefine constants that tools/knobsweep.py varies per build. They become Rust consts read from the build environment so sweeps keep working."},
-    {"title": "Unsafe stays at the boundary.", "body": "The core crate forbids unsafe code outright. Every raw pointer lives in the small C-ABI crate, which disappears once nothing is left in Nim."}
-  ],
-  "log": [
-    {"when": "12-09 08:10", "what": "Surveyed the tree, toolchains and build scripts."},
-    {"when": "12-09 08:30", "what": "Rust workspace, C-ABI library and Nim bindings. LZ4 ported; 200 random buffers compress to identical bytes."},
-    {"when": "12-09 08:40", "what": "Added emscripten and iOS Rust targets; parity test runs as wasm and links for both iOS slices."}
-  ],
-  "modules": {
-    "common/lz4.nim": {"state": "verified", "rust": "crates/dingbat-core/src/common/lz4.rs", "note": "Byte-identical output; -d:rust routes callers to it."}
+ "now": "The GB data model, knobs and cartridge mappers are translated and compile together. Ten agents are on the rest of the GB core: CPU, memory and timer, both PPU files in halves, save states, SGB, serial and printer, machine glue, the shared PSG and the common leaves. The Rust headless runner is written and waits for the core to link.",
+ "targets_ok": "4 / 4",
+ "phases": [
+  {
+   "state": "done",
+   "title": "Survey",
+   "detail": "82,000 lines of Nim. Each core is one translation unit built with include; only common/ has real module boundaries."
+  },
+  {
+   "state": "done",
+   "title": "Nim and Rust in one binary",
+   "detail": "Rust static library behind a C ABI, Nim bindings, a -d:rust switch per module. LZ4 is the first leaf and matches byte for byte."
+  },
+  {
+   "state": "done",
+   "title": "Same link on wasm and iOS",
+   "detail": "Emscripten build runs the parity test under node; device and simulator slices link."
+  },
+  {
+   "state": "done",
+   "title": "Conventions and data model",
+   "detail": "How each Nim construct maps to Rust, and the GB state structs every module shares."
+  },
+  {
+   "state": "wip",
+   "title": "Shared modules",
+   "detail": "Scheduler, serialize, PSG, resampler, cheats and the other common/ leaves, each held to its Nim original."
+  },
+  {
+   "state": "wip",
+   "title": "Game Boy core",
+   "detail": "Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes."
+  },
+  {
+   "state": "todo",
+   "title": "Minimal front ends",
+   "detail": "Headless test runner, a web page on wasm, and the existing front ends driving the Rust core."
+  },
+  {
+   "state": "todo",
+   "title": "GBA core, then DS core",
+   "detail": "Same method, in that order."
+  },
+  {
+   "state": "todo",
+   "title": "Evaluation",
+   "detail": "Speed, binary size, test results, what the approach costs and whether to continue."
   }
+ ],
+ "targets": [
+  {
+   "name": "macOS / Linux native",
+   "triple": "aarch64-apple-darwin",
+   "builds": "yes",
+   "links": "yes",
+   "runs": "yes",
+   "note": "Parity test passes; LZ4 14 ms Nim, 15 ms Rust."
+  },
+  {
+   "name": "Web (emscripten)",
+   "triple": "wasm32-unknown-emscripten",
+   "builds": "yes",
+   "links": "yes",
+   "runs": "yes",
+   "note": "Linked by emcc with the Nim objects; passes under node."
+  },
+  {
+   "name": "iOS device",
+   "triple": "aarch64-apple-ios",
+   "builds": "yes",
+   "links": "yes",
+   "runs": "not run",
+   "note": "Links against the iPhoneOS SDK."
+  },
+  {
+   "name": "iOS simulator",
+   "triple": "aarch64-apple-ios-sim",
+   "builds": "yes",
+   "links": "yes",
+   "runs": "not run",
+   "note": "Links; no simulator was booted to run it."
+  }
+ ],
+ "findings": [
+  {
+   "title": "The cores cannot be split below the core boundary.",
+   "body": "gb.nim and gba.nim include their parts into one translation unit, and every proc takes the whole machine object. Moving one part (say the timer) to Rust would mean mirroring struct layouts and crossing the language boundary several times per CPU cycle. The workable seams are the common/ leaves and the whole core behind the front-end API."
+  },
+  {
+   "title": "Save states are the parity oracle.",
+   "body": "The state format is a field-by-field byte stream, and the Rust core has to read and write it anyway for users' existing states. Running the Nim and Rust cores side by side and comparing state bytes each frame gives exact agreement checks without the full test train."
+  },
+  {
+   "title": "Integer semantics line up.",
+   "body": "Measured: Nim masks shift counts, wraps unsigned arithmetic and truncates division exactly as Rust does with overflow checks off. The port builds every profile that way, so plain operators translate one to one."
+  },
+  {
+   "title": "Scheduler callbacks need a different shape.",
+   "body": "The Nim scheduler holds closures that capture the machine. Rust ownership does not allow that without unsafe, so the scheduler returns due events and the machine dispatches them."
+  },
+  {
+   "title": "Caught Defects have no free equivalent.",
+   "body": "The Nim front ends catch index and range Defects at the C boundary to survive a hostile state file. In Rust that is a panic: catchable on native and iOS, an abort on wasm unless exception support is turned on. Load paths need to return errors instead."
+  },
+  {
+   "title": "Hundreds of compile-time knobs.",
+   "body": "gb.nim alone has about 250 intdefine and booldefine constants that tools/knobsweep.py varies per build. They become Rust consts read from the build environment so sweeps keep working."
+  },
+  {
+   "title": "Unsafe stays at the boundary.",
+   "body": "The core crate forbids unsafe code outright. Every raw pointer lives in the small C-ABI crate, which disappears once nothing is left in Nim."
+  },
+  {
+   "title": "Lockstep checking works from trace files.",
+   "body": "tools/rsparity/gbtrace.nim prints a framebuffer hash and a save-state hash per frame, and one line per instruction for a chosen frame. The Rust runner prints the same; a diff names the first frame, then the first instruction, that differs."
+  }
+ ],
+ "log": [
+  {
+   "when": "12-09 08:10",
+   "what": "Surveyed the tree, toolchains and build scripts."
+  },
+  {
+   "when": "12-09 08:30",
+   "what": "Rust workspace, C-ABI library and Nim bindings. LZ4 ported; 200 random buffers compress to identical bytes."
+  },
+  {
+   "when": "12-09 08:40",
+   "what": "Added emscripten and iOS Rust targets; parity test runs as wasm and links for both iOS slices."
+  },
+  {
+   "when": "12-09 09:10",
+   "what": "Porting rules written (rust/PORTING.md). Scheduler and serialize Writer/Reader ported with tests."
+  },
+  {
+   "when": "12-09 09:25",
+   "what": "GB core skeleton laid out; four translation agents started. Nim trace tool (tools/rsparity/gbtrace.nim) prints per-frame state hashes for the Rust core to match."
+  },
+  {
+   "when": "12-09 09:45",
+   "what": "GB types (1,002 lines), knobs and 13 cartridge mappers landed. Second wave of eight agents started; rust/PORT_NOTES.md records the signatures files must agree on."
+  },
+  {
+   "when": "12-09 09:55",
+   "what": "Rust headless runner (crates/dingbat-cli) written: prints the same per-frame and per-instruction trace as the Nim tool, and can continue from a state the Nim core dumped."
+  }
+ ],
+ "modules": {
+  "common/lz4.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/common/lz4.rs",
+   "note": "Byte-identical output; -d:rust routes callers to it."
+  },
+  "common/scheduler.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/scheduler.rs",
+   "note": "Closures replaced by a SchedHost trait the machine implements."
+  },
+  "common/serialize.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/common/serialize.rs",
+   "note": "Writer/Reader done; container and zlib in progress."
+  },
+  "common/input.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/input.rs",
+   "note": ""
+  },
+  "common/test_output.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/test_output.rs",
+   "note": ""
+  },
+  "common/atomicfile.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/atomicfile.rs",
+   "note": ""
+  },
+  "common/util.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/util.rs",
+   "note": ""
+  },
+  "common/audio_out.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/common/audio_out.rs",
+   "note": "A queue the front end drains; the core owns no audio device."
+  },
+  "common/emu.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Base class for method dispatch; not needed in Rust."
+  },
+  "common/lut_macros.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Compile-time table macros; Rust uses const fn tables."
+  },
+  "common/psg.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: shared PSG and GB APU."
+  },
+  "common/psg_channels.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: shared PSG and GB APU."
+  },
+  "common/resampler.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: shared PSG and GB APU."
+  },
+  "common/timestretch.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: shared PSG and GB APU."
+  },
+  "gb/apu.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: shared PSG and GB APU."
+  },
+  "gb/apu/psg_host.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: shared PSG and GB APU."
+  },
+  "common/cheats.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: common leaves."
+  },
+  "common/inflate_bound.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: common leaves."
+  },
+  "common/lcd_response.nim": {
+   "state": "wip",
+   "rust": "",
+   "note": "Agent: common leaves."
+  },
+  "gb/mbc/mbc.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/rom.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/rom.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mbc1.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc1.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mbc2.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc2.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mbc3.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc3.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mbc5.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc5.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mbc6.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc6.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mbc7.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mbc7.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/huc1.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/huc1.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/huc3.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/huc3.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/mmm01.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/mmm01.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/camera.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/camera.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/mbc/tama5.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/mbc/tama5.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/interrupts.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/interrupts.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/joypad.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/gb/joypad.rs",
+   "note": "Compiles; not yet run."
+  },
+  "gb/gb.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/gb.rs",
+   "note": "Knobs (219 consts), types and helpers done; machine glue (new_gb, step_frame, dispatch) in progress."
+  },
+  "gb/cpu.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/cpu.rs",
+   "note": "Agent: CPU and opcodes."
+  },
+  "gb/opcodes.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/opcodes.rs",
+   "note": "Agent: CPU and opcodes."
+  },
+  "gb/cb_opcodes.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/cb_opcodes.rs",
+   "note": "Agent: CPU and opcodes."
+  },
+  "gb/memory.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/memory.rs",
+   "note": "Agent: memory and timer."
+  },
+  "gb/timer.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/timer.rs",
+   "note": "Agent: memory and timer."
+  },
+  "gb/ppu.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/ppu.rs",
+   "note": "Agent: PPU base, two halves."
+  },
+  "gb/fifo_ppu.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/fifo_ppu.rs",
+   "note": "Agent: FIFO renderer, two halves."
+  },
+  "gb/savestate.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/savestate.rs",
+   "note": "Agent: save states and SGB."
+  },
+  "gb/sgb.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/sgb.rs",
+   "note": "Agent: save states and SGB."
+  },
+  "gb/serial.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/serial.rs",
+   "note": "Agent: glue, serial, printer."
+  },
+  "gb/printer.nim": {
+   "state": "wip",
+   "rust": "crates/dingbat-core/src/gb/printer.rs",
+   "note": "Agent: glue, serial, printer."
+  },
+  "gb/link.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Link play: two machines referencing each other; needs an owner object in Rust. After the single-machine core runs."
+  },
+  "gb/rollback.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Netplay rollback; after link."
+  }
+ }
 }

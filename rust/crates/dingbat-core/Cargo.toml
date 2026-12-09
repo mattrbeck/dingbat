@@ -7,6 +7,9 @@ version.workspace = true
 [lib]
 path = "src/lib.rs"
 
+[dependencies]
+miniz_oxide = "0.8"
+
 [features]
 # Mirrors Nim's -d:test_harness: harness-only capture hooks in the cores.
 test_harness = []

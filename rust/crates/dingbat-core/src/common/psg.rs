@@ -1,0 +1,269 @@
+//! Port of `src/dingbat/common/psg.nim`: the four channels' state and the
+//! host-free state machines, shared by the GB and GBA cores.
+
+use crate::common::scheduler::CycleCount;
+use core::ops::{Deref, DerefMut};
+
+pub const PSG_NO_STEP: CycleCount = CycleCount::MAX;
+
+pub const PSG_OBS_CPU: u32 = u32::MAX;
+
+pub const PSG_DUTY: [[u8; 8]; 4] = [
+    [0u8, 0, 0, 0, 0, 0, 0, 1], // 12.5%
+    [1u8, 0, 0, 0, 0, 0, 0, 1], // 25%
+    [1u8, 0, 0, 0, 0, 1, 1, 1], // 50%
+    [0u8, 1, 1, 1, 1, 1, 1, 0], // 75%
+];
+
+knob!(ENV_TRIGGER_LEAD_T: isize = 4);
+knob!(SWEEP_TRIGGER_LEAD_T_DMG: isize = 4);
+knob!(SWEEP_TRIGGER_LEAD_T_CGB: isize = 8);
+
+pub const PSG_WAVE_BANK: isize = 16;
+
+// PORT: `ref object of` inheritance -> a `base` field plus Deref/DerefMut.
+macro_rules! psg_inherit {
+    ($t:ty => $b:ty) => {
+        impl Deref for $t {
+            type Target = $b;
+            #[inline(always)]
+            fn deref(&self) -> &$b {
+                &self.base
+            }
+        }
+        impl DerefMut for $t {
+            #[inline(always)]
+            fn deref_mut(&mut self) -> &mut $b {
+                &mut self.base
+            }
+        }
+    };
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct PsgChannel {
+    pub enabled: bool,
+    pub dac_enabled: bool,
+    pub length_counter: isize,
+    pub length_enable: bool,
+    pub next_step: CycleCount,
+    pub arm_delay: u32,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct PsgEnvChannel {
+    pub base: PsgChannel,
+    pub starting_volume: u8,
+    pub envelope_add_mode: bool,
+    pub period: u8,
+    pub volume_envelope_timer: u8,
+    pub current_volume: u8,
+    pub vol_env_is_updating: bool,
+    pub env_extra_tick: u8,
+}
+psg_inherit!(PsgEnvChannel => PsgChannel);
+
+#[derive(Clone, Default, Debug)]
+pub struct PsgSquare {
+    pub base: PsgEnvChannel,
+    pub wave_duty_position: isize,
+    pub sample_bit: u8,
+    pub last_step_at: CycleCount,
+    pub start_at: CycleCount,
+    pub duty: u8,
+    pub length_load: u8,
+    pub frequency: u16,
+}
+psg_inherit!(PsgSquare => PsgEnvChannel);
+
+#[derive(Clone, Default, Debug)]
+pub struct PsgSweepSquare {
+    pub base: PsgSquare,
+    pub sweep_period: u8,
+    pub negate: bool,
+    pub shift: u8,
+    pub sweep_timer: u8,
+    pub frequency_shadow: u16,
+    pub sweep_enabled: bool,
+    pub negate_used: bool,
+    pub sweep_check_at: CycleCount,
+    pub sweep_stop_at: CycleCount,
+    pub sweep_load_at: CycleCount,
+    pub sweep_load_value: u16,
+    pub sweep_operand: u16,
+    pub sweep_calc_n: u8,
+    pub sweep_load_kind: u8,
+    pub sweep_operand_valid: bool,
+    pub sweep_frozen: u8,
+    pub sweep_arrival_after: bool,
+    pub sweep_arrived_at: CycleCount,
+    pub sweep_armed: bool,
+    pub s0_anchor: u8,
+    pub s0_slow: bool,
+    pub s0_after_shift: u8,
+    pub kill_at: CycleCount,
+}
+psg_inherit!(PsgSweepSquare => PsgSquare);
+
+#[derive(Clone, Default, Debug)]
+pub struct PsgWave {
+    pub base: PsgChannel,
+    pub wave_ram: [u8; (2 * PSG_WAVE_BANK) as usize],
+    pub wave_ram_position: u8,
+    pub wave_fetched: bool,
+    pub wave_ram_sample_buffer: u8,
+    pub length_load: u8,
+    pub volume_code: u8,
+    pub volume_code_shift: u8,
+    pub frequency: u16,
+    pub wave_ram_dimension: bool,
+    pub wave_ram_bank: u8,
+    pub wave_play_bank: u8,
+    pub volume_force: bool,
+}
+psg_inherit!(PsgWave => PsgChannel);
+
+#[derive(Clone, Default, Debug)]
+pub struct PsgNoise {
+    pub base: PsgEnvChannel,
+    pub lfsr: u16,
+    pub length_load: u8,
+    pub clock_shift: u8,
+    pub width_mode: u8,
+    pub divisor_code: u8,
+    pub div_counter: u16,
+    pub div_next: CycleCount,
+    pub restart_edge: CycleCount,
+}
+psg_inherit!(PsgNoise => PsgEnvChannel);
+
+pub fn new_psg_square_sweep() -> PsgSweepSquare {
+    let mut r = PsgSweepSquare::default();
+    r.next_step = PSG_NO_STEP;
+    r.last_step_at = PSG_NO_STEP;
+    r.start_at = PSG_NO_STEP;
+    r.sweep_check_at = PSG_NO_STEP;
+    r.sweep_stop_at = PSG_NO_STEP;
+    r.sweep_load_at = PSG_NO_STEP;
+    r.sweep_arrived_at = PSG_NO_STEP;
+    r.sweep_armed = true;
+    r.kill_at = PSG_NO_STEP;
+    r
+}
+
+pub fn new_psg_square() -> PsgSquare {
+    let mut r = PsgSquare::default();
+    r.next_step = PSG_NO_STEP;
+    r.last_step_at = PSG_NO_STEP;
+    r.start_at = PSG_NO_STEP;
+    r
+}
+
+pub fn new_psg_wave(banks: isize) -> PsgWave {
+    let mut result = PsgWave::default();
+    result.next_step = PSG_NO_STEP;
+    for i in 0..banks * PSG_WAVE_BANK {
+        result.wave_ram[i as usize] = if (i & 1) == 0 { 0x00u8 } else { 0xFFu8 };
+    }
+    result
+}
+
+pub fn new_psg_noise() -> PsgNoise {
+    let mut r = PsgNoise::default();
+    r.next_step = PSG_NO_STEP;
+    r.div_next = PSG_NO_STEP;
+    r.restart_edge = PSG_NO_STEP;
+    r
+}
+
+// ---- Host-free state machines ----
+
+pub fn length_step(ch: &mut PsgChannel) {
+    if ch.length_enable && ch.length_counter > 0 {
+        ch.length_counter -= 1;
+        if ch.length_counter == 0 {
+            ch.enabled = false;
+        }
+    }
+}
+
+pub fn volume_step(ch: &mut PsgEnvChannel) {
+    if ch.period != 0 {
+        if ch.volume_envelope_timer > 0 {
+            ch.volume_envelope_timer -= 1;
+        }
+        if ch.volume_envelope_timer == 0 {
+            ch.volume_envelope_timer = ch.period;
+            if (ch.current_volume < 0xF && ch.envelope_add_mode)
+                || (ch.current_volume > 0 && !ch.envelope_add_mode)
+            {
+                if ch.envelope_add_mode {
+                    ch.current_volume += 1;
+                } else {
+                    ch.current_volume -= 1;
+                }
+            } else {
+                ch.vol_env_is_updating = false;
+            }
+        }
+    }
+}
+
+pub fn init_volume_envelope(ch: &mut PsgEnvChannel, extra: isize) {
+    ch.volume_envelope_timer = if ch.period != 0 { ch.period + extra as u8 } else { ch.period };
+    ch.current_volume = ch.starting_volume;
+    ch.vol_env_is_updating = true;
+}
+
+pub fn read_nrx2(ch: &PsgEnvChannel) -> u8 {
+    (ch.starting_volume << 4) | (if ch.envelope_add_mode { 0x08u8 } else { 0u8 }) | ch.period
+}
+
+#[inline]
+pub fn psg_lfsr_shift(ch: &mut PsgNoise) {
+    let new_bit = (ch.lfsr & 0b01u16) ^ ((ch.lfsr & 0b10u16) >> 1);
+    ch.lfsr = ch.lfsr >> 1;
+    ch.lfsr = ch.lfsr | (new_bit << 14);
+    if ch.width_mode != 0 {
+        ch.lfsr = ch.lfsr & !(1u16 << 6);
+        ch.lfsr = ch.lfsr | (new_bit << 6);
+    }
+}
+
+pub fn ch4_steps_to_rise(counter: u16, shift: u8) -> u32 {
+    let m = 1u32 << (shift as isize + 1);
+    let t = 1u32 << (shift as isize);
+    let c = (counter as u32) & (m - 1);
+    ((t + m - c - 1) & (m - 1)) + 1
+}
+
+pub fn ch4_resync_divisor(ch: &mut PsgNoise) {
+    if ch.next_step == PSG_NO_STEP {
+        ch.div_next = PSG_NO_STEP;
+        ch.div_counter = 0;
+        return;
+    }
+    ch.div_counter = (1u16 << (ch.clock_shift as isize)) - 1;
+    ch.div_next = ch.next_step;
+}
+
+// ---- Register numbering ----
+
+pub const NR10: isize = 0x00;
+pub const NR11: isize = 0x01;
+pub const NR12: isize = 0x02;
+pub const NR13: isize = 0x03;
+pub const NR14: isize = 0x04;
+pub const NR21: isize = 0x06;
+pub const NR22: isize = 0x07;
+pub const NR23: isize = 0x08;
+pub const NR24: isize = 0x09;
+pub const NR30: isize = 0x0A;
+pub const NR31: isize = 0x0B;
+pub const NR32: isize = 0x0C;
+pub const NR33: isize = 0x0D;
+pub const NR34: isize = 0x0E;
+pub const NR41: isize = 0x10;
+pub const NR42: isize = 0x11;
+pub const NR43: isize = 0x12;
+pub const NR44: isize = 0x13;
