@@ -99,6 +99,7 @@ name = "dingbat-tests"
 version = "0.1.0"
 dependencies = [
  "dingbat-core",
+ "dingbat-desktop",
  "dingbat-ios",
  "miniz_oxide",
 ]

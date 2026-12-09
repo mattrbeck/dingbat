@@ -12,6 +12,9 @@ version.workspace = true
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
 miniz_oxide = "0.8"
 dingbat-ios = { path = "../dingbat-ios", features = ["test_harness"] }
+# fuzz.rs's zip target: game_load's zip reader. Without its default features
+# the desktop crate is headless (no SDL, no ImGui, nothing built by build.rs).
+dingbat-desktop = { path = "../dingbat-desktop", default-features = false }
 
 [features]
 cpu_testbus = ["dingbat-core/cpu_testbus"]

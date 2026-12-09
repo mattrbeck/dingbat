@@ -65,6 +65,7 @@ fn ptr_out(p: *const c_void) -> *mut c_void {
 // libc's at link time, so the module asks JS for nothing new. The core's
 // maps need no secret seed, and no JS ever leaves emscripten's cwd "/".
 
+#[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
 pub extern "C" fn getentropy(buf: *mut c_void, len: usize) -> c_int {
     if buf.is_null() || len > 256 {
@@ -75,6 +76,7 @@ pub extern "C" fn getentropy(buf: *mut c_void, len: usize) -> c_int {
     0
 }
 
+#[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
 pub extern "C" fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char {
     if buf.is_null() || size < 2 {
@@ -88,6 +90,7 @@ pub extern "C" fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char {
     buf
 }
 
+#[cfg(target_os = "emscripten")]
 /// emscripten libc's `struct tm` (wasm32: `long` is 32 bits).
 #[repr(C)]
 struct Tm {
@@ -104,10 +107,12 @@ struct Tm {
     tm_zone: *const c_char,
 }
 
+#[cfg(target_os = "emscripten")]
 unsafe extern "C" {
     fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
 }
 
+#[cfg(target_os = "emscripten")]
 /// Nim std/times' local offset, as rtc_calendar's `local_zone_offset`
 /// returns it: the local civil time of `unix` read back as if UTC, minus
 /// `unix` (what `-local(fromUnix(unix)).utcOffset` computes).
@@ -128,6 +133,7 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
 
 /// Emscripten calls main once after instantiation: the Nim module's
 /// top-level statements (`build_color_luts(colorCorrect)`).
+#[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     // PORT: the core asks its host for the local time zone (Nim asks
