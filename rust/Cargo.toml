@@ -34,6 +34,14 @@ lto = "off"
 codegen-units = 16
 incremental = false
 
+# The full test suite: release code generation for the core (one unit, so
+# it inlines as release does) without a per-binary LTO link.
+[profile.suite]
+inherits = "release"
+lto = "off"
+codegen-units = 1
+incremental = false
+
 [profile.test]
 opt-level = 1
 overflow-checks = false

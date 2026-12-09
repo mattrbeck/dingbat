@@ -1,6 +1,7 @@
 //! rtc.nim's C calls: rtc_shim.c (`dbn_*`) and libdatachannel (`rtc*`),
 //! owner bucket D5. With feature `online` they are the C functions build.rs
-//! compiles and links. Without it each is a safe stub that behaves as an
+//! compiles and links. PORT: without it (the Nim has no such build) each
+//! is a safe stub that behaves as an
 //! unreachable network does through the real shim: no peer connection
 //! (create -> -1), a socket or POST that never connects (an id, then
 //! EV_WS_CLOSED with `a` = 0 / EV_HTTP_DONE with status 0), channels never

@@ -65,8 +65,12 @@ pub use dingbat_desktop::gui_driver::*;
 // `from dingbat/frontend/presenter as pr import nil`
 pub use dingbat_desktop::presenter as pr;
 pub use dingbat_desktop::png;
-pub use dingbat_desktop::{game_load, game_lock, held_input, nds_game, online_link, persist};
+pub use dingbat_desktop::{game_load, game_lock, gb_debug, gba_debug, held_input, nds_game, online_link, persist};
 pub use dingbat_desktop::rtc::net_init;
+// dingbat.nim's `active` is OnlineLink's (lcd_response's is not used here).
+pub use dingbat_desktop::online_link::active;
+// The binding keycode mask: config.nim's (sdl3's is the same value).
+pub use dingbat_core::common::config::SDLK_SCANCODE_MASK;
 #[cfg(feature = "gui_driver")]
 pub use dingbat_desktop::gui_driver;
 
@@ -893,6 +897,9 @@ fn main() {
         std::process::exit(1);
     }
     // PORT: `defer: sdl3.quit()` and the two defers below run at the end of main.
+    // PORT: audio_out.nim's SDL-stream branch is a sink the desktop installs
+    // (rust/DESKTOP_SPLIT.md rule 9), before any core is built.
+    dingbat_desktop::sys::audio::audio_install();
 
     if !pr::choose_backend() {
         println!("No Metal device: dingbat draws with Metal on macOS");

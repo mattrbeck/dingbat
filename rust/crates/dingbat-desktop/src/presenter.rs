@@ -23,8 +23,6 @@ pub use crate::present_shader::Look;
 use crate::present_shader::PRESENT_MSL;
 #[cfg(all(target_os = "macos", not(feature = "opengl")))]
 use crate::sys::metal::*;
-#[cfg(all(target_os = "macos", not(feature = "opengl")))]
-use crate::sys::metal::{metal_create_view, metal_destroy_view, metal_get_layer, MetalView};
 
 #[cfg(any(not(target_os = "macos"), feature = "opengl"))]
 use crate::presenter_gl::*;
@@ -45,7 +43,7 @@ pub const backend: Backend = pbGL;
 
 thread_local! {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
-    static metal_view: Cell<Option<MetalView>> = const { Cell::new(None) };
+    static metal_view: Cell<Option<CPtr<std::ffi::c_void>>> = const { Cell::new(None) };
     // the present's back buffer, from begin
     static frame_pw: Cell<isize> = const { Cell::new(0) };
     static frame_ph: Cell<isize> = const { Cell::new(0) };
