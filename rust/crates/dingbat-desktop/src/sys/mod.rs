@@ -60,8 +60,22 @@ pub mod posix;
 /// the pointer afresh (`io.WantCaptureKeyboard` after `igNewFrame()` reads
 /// the new value). Never keep a `&`/`&mut` taken from one across a call
 /// into C.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CPtr<T>(NonNull<T>);
+
+// Not derived: a derive would need T: Copy, and the opaque C types
+// (SDL_Window, SDL_Joystick, c_void) are not.
+impl<T> Clone for CPtr<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for CPtr<T> {}
+impl<T> PartialEq for CPtr<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+impl<T> Eq for CPtr<T> {}
 
 impl<T> CPtr<T> {
     /// `None` for a NULL pointer (Nim's `== nil`).

@@ -13,7 +13,7 @@ use dingbat_core::gba::{self, Gba};
 
 pub use dingbat_core::common::rom_exts::*;
 
-pub use nimos::*;
+use nimos::*;
 
 // The Open ROM dialog's filter: what `is_rom_file` takes, without the dots.
 pub const ROM_DIALOG_EXTS: [&str; ROM_EXTS.len() + 1] = {

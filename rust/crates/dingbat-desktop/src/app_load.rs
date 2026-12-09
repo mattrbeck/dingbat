@@ -360,7 +360,8 @@ pub fn input_log_frame_start(app: &mut App) {
         return;
     }
     if app.input_log_frame % 60 == 0 && app.input_log_frame > 0 {
-        let line = format!("hash {} {:016X}", app.input_log_frame, input_log_fb_hash(app));
+        let h = input_log_fb_hash(app);
+        let line = format!("hash {} {:016X}", app.input_log_frame, h);
         log_line(app, &line);
     }
     let mask = (!gba_emu!(app).unwrap().keypad.keyinput.to_u16() & 0x03FFu16) as isize;
@@ -922,7 +923,7 @@ pub fn refresh_state_slots(app: &mut App) {
         if let Ok(d) = std::fs::read(&path) {
             data = d;
         }
-        let StateThumbnail { w: tw, h: th, pixels: mut pixels } = parse_state_thumbnail(&data);
+        let StateThumbnail { w: tw, h: th, mut pixels } = parse_state_thumbnail(&data);
         // A black-and-white game's slot in its shade palette, as on screen; an
         // old state's trailer holds the amber four, read the same way.
         if pixels.len() > 0 && dmg_shades_on(app) {
@@ -942,7 +943,7 @@ pub fn refresh_state_slots(app: &mut App) {
             }
         }
         if pixels.len() > 0 {
-            pr::ui_texture(&mut app.state_slot_texs[i as usize], &pixels, tw, th, true, true);
+            pr::ui_texture(&mut app.state_slot_texs[i as usize], &pixels[..], tw, th, true, true);
             let tex = app.state_slot_texs[i as usize];
             set_slot(&mut app.save_states, i, true, &label, tex, tw as f32, th as f32);
         } else {

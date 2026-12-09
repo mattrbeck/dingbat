@@ -149,12 +149,12 @@ pub fn service_online(app: &mut App) {
         if app.paused != app.online_paused {
             app.online_paused = app.paused;
             let p = app.paused;
-            online_link::send_pause(app, p);
+            online_link::send_pause(app.online.as_mut().unwrap(), p);
         }
         let turbo = online_turbo_now(app);
         if turbo != app.online_turbo {
             app.online_turbo = turbo;
-            online_link::send_speed(app, turbo);
+            online_link::send_speed(app.online.as_mut().unwrap(), turbo);
         }
     }
 }
@@ -298,7 +298,7 @@ impl OnlineHost for App {
         }
     }
 
-    fn make_gba(&mut self, rom: &str) -> Option<Box<Gba>> {
+    fn make_gba(&mut self, rom: &str) -> Result<Option<Box<Gba>>, String> {
         let app = self;
         let mut opts = online_core_options(app);
         if app.online.as_ref().unwrap().session_bios_hle {
@@ -310,17 +310,17 @@ impl OnlineHost for App {
         }
         let mut built = build_core(rom, &opts);
         if built.gba.is_none() {
-            return None;
+            return Ok(None);
         }
         let g = built.gba.as_mut().unwrap();
         g.mp2k_hle = app.cfg.mp2k_hle;
         gba::set_fifo_interp(g, app.cfg.fifo_interp);
-        built.gba
+        Ok(built.gba)
     }
 
-    fn make_gb(&mut self, rom: &str) -> Option<Box<Gb>> {
+    fn make_gb(&mut self, rom: &str) -> Result<Option<Box<Gb>>, String> {
         let opts = online_core_options(self);
-        build_core(rom, &opts).gb
+        Ok(build_core(rom, &opts).gb)
     }
 
     fn started(&mut self) {
@@ -352,6 +352,10 @@ impl OnlineHost for App {
         let o = online_core_options(self);
         // PORT: an unreadable image (Nim's readFile raise) reads as no BIOS.
         bios_identity(&o.bios_path, if o.use_hle { 0 } else if o.hle_after_bios { 2 } else { 1 }).unwrap_or_default()
+    }
+
+    fn has_resynced(&self) -> bool {
+        true
     }
 
     fn resynced(&mut self) {

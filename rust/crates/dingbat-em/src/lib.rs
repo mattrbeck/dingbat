@@ -88,10 +88,51 @@ pub extern "C" fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char {
     buf
 }
 
+/// emscripten libc's `struct tm` (wasm32: `long` is 32 bits).
+#[repr(C)]
+struct Tm {
+    tm_sec: c_int,
+    tm_min: c_int,
+    tm_hour: c_int,
+    tm_mday: c_int,
+    tm_mon: c_int,
+    tm_year: c_int,
+    tm_wday: c_int,
+    tm_yday: c_int,
+    tm_isdst: c_int,
+    tm_gmtoff: core::ffi::c_long,
+    tm_zone: *const c_char,
+}
+
+unsafe extern "C" {
+    fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
+}
+
+/// Nim std/times' local offset, as rtc_calendar's `local_zone_offset`
+/// returns it: the local civil time of `unix` read back as if UTC, minus
+/// `unix` (what `-local(fromUnix(unix)).utcOffset` computes).
+pub fn host_local_zone_offset(unix: i64) -> i64 {
+    let mut tm = Tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: core::ptr::null() };
+    // SAFETY: both pointers name live locals of the right C types.
+    if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
+        return 0;
+    }
+    use dingbat_core::gba::rtc_calendar::days_from_civil;
+    let adj = days_from_civil(tm.tm_year as i64 + 1900, tm.tm_mon as i64 + 1, tm.tm_mday as i64) * 86400
+        + tm.tm_hour as i64 * 3600
+        + tm.tm_min as i64 * 60
+        + tm.tm_sec as i64;
+    // Nim's offset is an `int` (32 bits on wasm).
+    -(((unix - adj) as i32) as i64)
+}
+
 /// Emscripten calls main once after instantiation: the Nim module's
 /// top-level statements (`build_color_luts(colorCorrect)`).
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
+    // PORT: the core asks its host for the local time zone (Nim asks
+    // std/times, which on emscripten is this same localtime call).
+    dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
     with_em(|em| w::module_init(em));
     0
 }

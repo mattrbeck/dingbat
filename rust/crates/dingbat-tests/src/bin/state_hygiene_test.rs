@@ -501,6 +501,7 @@ walk_struct!(gb::Gb {
     walk lyc_stop_lent,
     walk lyc_stop_saved,
     skip test_output,
+    skip replay_mute, // PORT: the Rust front ends' replay mute; no Nim field
 });
 walk_struct!(gb::GbQuirks {
     walk length_clock_any_nrx4,
@@ -927,6 +928,7 @@ walk_struct!(gba::Gba {
     skip serial,
     skip cheats,
     skip test_output,
+    skip replay_mute, // PORT: the Rust front ends' replay mute; no Nim field
 });
 walk_struct!(gba::CPU {
     walk r,

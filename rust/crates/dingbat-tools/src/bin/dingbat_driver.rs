@@ -115,6 +115,14 @@ fn p_hex(s: &str) -> Result<i64, String> {
 #[path = "../driver_trace.rs"]
 mod trace;
 
+/// `inc frame`. PORT: the trace hooks are fn pointers, not closures over
+/// `frame`, so the trace build mirrors it into the trace module.
+fn next_frame(frame: &mut isize) {
+    *frame += 1;
+    #[cfg(feature = "biosdrvtrace")]
+    trace::set_frame(*frame);
+}
+
 fn main() {
     let mut positional: Vec<String> = Vec::new();
     let mut run_bios = false;
@@ -219,7 +227,7 @@ fn main() {
                 "run" => {
                     for _ in 1..=p_int(at(&parts, 1))? {
                         step_frame(emu);
-                        frame += 1;
+                        next_frame(&mut frame);
                     }
                     reply(&format!("ok {}", frame));
                 }
@@ -228,7 +236,7 @@ fn main() {
                     let mut hashes: Vec<String> = Vec::new();
                     for _ in 1..=p_int(at(&parts, 1))? {
                         step_frame(emu);
-                        frame += 1;
+                        next_frame(&mut frame);
                         hashes.push(to_hex(fb_hash(&emu.ppu.framebuffer), 16));
                     }
                     reply(&format!("ok {}", hashes.join(" ")));
@@ -420,7 +428,7 @@ fn main() {
                         prev = now;
                         if emu.ppu.frame != 0 {
                             let _ = end_frame(emu);
-                            frame += 1;
+                            next_frame(&mut frame);
                             prev = emu.scheduler.cycles as i64 + emu.bus.cycles as i64;
                             emu.frame_start_cycles = emu.scheduler.cycles;
                             let _ = writeln!(f, "FRAME");
@@ -441,7 +449,7 @@ fn main() {
                         tick(emu);
                         if emu.ppu.frame != 0 {
                             let _ = end_frame(emu);
-                            frame += 1;
+                            next_frame(&mut frame);
                             emu.frame_start_cycles = emu.scheduler.cycles;
                         }
                     }
@@ -501,7 +509,7 @@ fn main() {
                         tick(emu);
                         if emu.ppu.frame != 0 {
                             let _ = end_frame(emu);
-                            frame += 1;
+                            next_frame(&mut frame);
                             emu.frame_start_cycles = emu.scheduler.cycles;
                         }
                     }

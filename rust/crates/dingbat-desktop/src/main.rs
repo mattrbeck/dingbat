@@ -180,29 +180,6 @@ pub use app_online::*;
 pub use app_render::*;
 pub use app_ui::*;
 
-// D6 STAND-INS: the front-end types App holds whose modules have not landed
-// yet, so App compiles today. Each goes as its module lands (an item here
-// shadows the module's glob import above).
-mod stand_ins {
-    use super::*;
-    #[derive(Default)] pub struct ConfigEditor;
-    #[derive(Default)] pub struct GbaDebug;
-    #[derive(Default)] pub struct OnlineLink {
-        pub rb_gba: Option<RollbackSession>,
-        pub rb_gb: Option<GbRollbackSession>,
-        pub rb_local: isize,
-        pub reconnect_away: bool,
-        pub peer_away_shown: bool,
-    }
-    pub fn started(ol: &OnlineLink) -> bool { false }
-    pub fn reconnecting(ol: &OnlineLink) -> bool { false }
-    pub const SIGNAL_URL: &str = "wss://signal.dingbat.gg/signal";
-    pub const CODE_MAX: isize = 12;
-}
-pub use stand_ins::{
-    CODE_MAX, ConfigEditor, GbaDebug, OnlineLink, SIGNAL_URL, reconnecting, started,
-};
-
 pub const VERSION: &str = "0.1.0";
 pub const GBA_W: isize = 240;
 pub const GBA_H: isize = 160;
@@ -770,6 +747,9 @@ impl ConfigEditorHost for App {
     fn parts(&mut self) -> (&mut ConfigEditor, &mut Config, &mut FileExplorer) {
         (&mut self.ce, &mut self.cfg, &mut self.fe)
     }
+    fn has_live_sync(&self) -> bool {
+        true
+    }
     // "Reset to Defaults" changes settings no widget owns: push them live.
     fn live_sync(&mut self) {
         let app = self;
@@ -981,7 +961,8 @@ fn main() {
     pr::imgui_init(window);
 
     let fe = new_file_explorer(&mut cfg);
-    let ce = new_config_editor(&mut cfg, &fe);
+    let mut fe = fe;
+    let ce = new_config_editor(&mut cfg, &mut fe);
     // PORT: ce.live_sync is App's ConfigEditorHost::live_sync.
 
     // app = AppState(...)
@@ -1349,7 +1330,7 @@ fn main() {
                         if app.netlink.is_some() {
                             // Parked on the peer, it returns after LINK_FRAME_BUDGET_MS so
                             // input and drawing go on; the frame resumes next iteration.
-                            match step_frame_for(app.netlink.as_mut().unwrap(), LINK_FRAME_BUDGET_MS) {
+                            match gba::step_frame_for(app.netlink.as_mut().unwrap(), LINK_FRAME_BUDGET_MS) {
                                 Ok(e) => emulated = e,
                                 Err(e) => {
                                     println!("NETLINK: link lost: {} — continuing single-player", e.msg);

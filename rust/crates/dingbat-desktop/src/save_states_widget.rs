@@ -222,7 +222,8 @@ pub fn render_save_states_widget(h: &mut dyn SaveStatesHost) {
             igEndChild();
 
             igSeparator();
-            let sel = h.w().slots[h.w().selected as usize].clone();
+            let sel_i = h.w().selected as usize;
+            let sel = h.w().slots[sel_i].clone();
             let btn_w = ui_px(90.0);
             let gap = ui_px(10.0);
             if !sel.used {

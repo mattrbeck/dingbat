@@ -23,6 +23,7 @@ use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
 use dingbat_desktop::game_load::*;
+use dingbat_desktop::game_load::nimos::*;
 
 /// Nim's `doAssert`: an unhandled AssertionDefect, exit code 1.
 macro_rules! do_assert {

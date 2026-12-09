@@ -1,0 +1,3 @@
+# Build products of build.sh
+*.js
+*.wasm

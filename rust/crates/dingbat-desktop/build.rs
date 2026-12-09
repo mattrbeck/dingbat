@@ -136,6 +136,13 @@ fn main() {
             .map(PathBuf::from)
             .unwrap_or_else(|| repo.join("deps/webrtc"));
         let lib = prefix.join("lib/libwebrtcdc.a");
+        println!("cargo:rerun-if-env-changed=DINGBAT_WEBRTC_CHECK_ONLY");
+        if !lib.exists() && env::var_os("DINGBAT_WEBRTC_CHECK_ONLY").is_some() {
+            // `cargo check --features online` without the library: the
+            // bindings type-check; nothing links.
+            println!("cargo:warning=online: no {}, type-check only", lib.display());
+            return;
+        }
         if !lib.exists() {
             panic!(
                 "online link: no {} (build it with .github/scripts/build-webrtc.sh, or set DINGBAT_WEBRTC_PREFIX)",

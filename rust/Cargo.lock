@@ -80,6 +80,7 @@ dependencies = [
 name = "dingbat-signaling"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "serde_json",
  "sha1_smol",
  "socket2",
