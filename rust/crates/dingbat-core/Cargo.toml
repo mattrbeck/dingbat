@@ -17,5 +17,9 @@ skip_nds = []
 # Mirrors Nim's -d:cpu_testbus (SingleStepTests) and -d:gb_dot_counter.
 cpu_testbus = []
 gb_dot_counter = []
+# Mirrors Nim's -d:biosdrvtrace and -d:mp2kwav (tests/biosdrv_probe.nim,
+# tests/mp2k_probe.nim, tests/mp2k_sweep.nim): probe hooks and captures.
+biosdrvtrace = []
+mp2kwav = []
 # Mirrors Nim's -d:gbLinkTrace: the per-transfer hook in gb/link.rs.
 gbLinkTrace = []

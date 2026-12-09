@@ -4,9 +4,9 @@
 //! every ImGui type and constant (cimgui_types.rs) and these wrappers; the
 //! raw functions (cimgui_fns.rs) are private to `sys`.
 //!
-//! Owner: bucket D1 (DESKTOP_SPLIT.md). Only D1 adds wrappers here; anyone
-//! who needs one D1 has not written yet asks D1 or adds it under
-//! "// ---- added by <bucket> ----" at the end, once, after grepping.
+//! Owner: bucket D1 (DESKTOP_SPLIT.md). Only D1 edits this file; another
+//! bucket that needs a wrapper D1 has not written yet puts it in its own
+//! `extra_dN.rs` (re-exported below), after grepping sys/ for it.
 
 pub use super::cimgui_types::*;
 pub use super::CPtr;
@@ -14,6 +14,13 @@ pub use super::CPtr;
 use super::cimgui_fns as c;
 use super::cstr;
 use std::ptr::{null, null_mut};
+
+// Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
+pub use super::extra_d2::*;
+pub use super::extra_d3::*;
+pub use super::extra_d4::*;
+pub use super::extra_d5::*;
+pub use super::extra_d6::*;
 
 /// Nim's `nil` for an optional `bool*`.
 fn opt_bool(p: Option<&mut bool>) -> *mut bool {

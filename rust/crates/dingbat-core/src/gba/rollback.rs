@@ -2,7 +2,7 @@
 //! (src/dingbat/gba/rollback.nim). Both peers run both cores (link.rs
 //! resolves the cable); only button inputs cross the network. A mispredicted
 //! remote input restores that frame's checkpoint and re-simulates. Call
-//! `tick_rollback_session(localBits)` once per display frame and ship its
+//! `tick_session(localBits)` once per display frame and ship its
 //! input; call `feed_remote` as peer inputs arrive.
 //!
 //! PORT: the session owns its Link (`sess.link`), which owns both machines
@@ -238,7 +238,7 @@ pub fn feed_remote(sess: &mut RollbackSession, frame: isize, bits: u16) -> Resul
 /// transport re-presents the last frame. On rbAdvanced the caller ships
 /// (`head-1`, localBits) to the peer.
 /// PORT: Nim `tick(sess, localBits)`; the name is the CPU's.
-pub fn tick_rollback_session(sess: &mut RollbackSession, local_bits: u16) -> Result<RollbackStatus, StateError> {
+pub fn tick_session(sess: &mut RollbackSession, local_bits: u16) -> Result<RollbackStatus, StateError> {
     if sess.head - sess.confirmed > sess.max_ahead {
         sess.stalls += 1;
         return Ok(rbStalled);

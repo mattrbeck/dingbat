@@ -21,16 +21,28 @@ mod cimgui_fns;
 pub mod cimgui_types;
 #[cfg(feature = "imgui")]
 pub mod imgui;
+#[cfg(feature = "imgui")]
+pub mod extra_d2;
+#[cfg(feature = "imgui")]
+pub mod extra_d3;
+#[cfg(feature = "imgui")]
+pub mod extra_d4;
+#[cfg(feature = "imgui")]
+pub mod extra_d5;
+#[cfg(feature = "imgui")]
+pub mod extra_d6;
 
 #[cfg(feature = "sdl")]
 pub mod sdl;
 #[cfg(feature = "sdl")]
 pub mod imgui_sdl3;
 
-#[cfg(all(feature = "sdl", target_os = "macos"))]
+#[cfg(all(feature = "sdl", target_os = "macos", not(feature = "opengl")))]
 pub mod metal;
-#[cfg(all(feature = "sdl", not(target_os = "macos")))]
+#[cfg(all(feature = "sdl", any(not(target_os = "macos"), feature = "opengl")))]
 pub mod gl;
+#[cfg(feature = "sdl")]
+pub mod audio;
 #[cfg(feature = "gui_driver")]
 pub mod objc;
 

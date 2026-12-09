@@ -18,6 +18,13 @@ pub use super::CPtr;
 
 use super::{cstr, from_cstr};
 
+// Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
+pub use super::extra_d2::*;
+pub use super::extra_d3::*;
+pub use super::extra_d4::*;
+pub use super::extra_d5::*;
+pub use super::extra_d6::*;
+
 // ---- hints (the Nim's HINT_* constants) ----
 
 pub const HINT_VIDEO_DRIVER: &str = "SDL_VIDEO_DRIVER";

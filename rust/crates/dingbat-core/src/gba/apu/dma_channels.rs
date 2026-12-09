@@ -92,7 +92,12 @@ pub fn dma_channels_write(gba: &mut Gba, address: u32, value: u8) {
             tag = d.src[d.current_priority as usize] + ((address - DMA_CHANNELS_RANGE_LOW) & 3u32);
         }
     }
-    // PORT: dropped when defined(mp2kwav) (dbgFifoWrites)
+    #[cfg(feature = "mp2kwav")]
+    dbgFifoWrites.with(|d| {
+        let mut v = d.get();
+        v[c] += 1;
+        d.set(v);
+    });
     let dc = &mut gba.apu.dma_channels;
     if dc.sizes[c] < 32 {
         dc.tags[c][((dc.positions[c] + dc.sizes[c]) % 32) as usize] = tag;
@@ -104,8 +109,13 @@ pub fn dma_channels_write(gba: &mut Gba, address: u32, value: u8) {
             }
         }
     } else {
-        // PORT: dropped when defined(mp2kwav) (dbgFifoDrop) and the `log`
-        // call (a no-op unless -d:log).
+        #[cfg(feature = "mp2kwav")]
+        dbgFifoDrop.with(|d| {
+            let mut v = d.get();
+            v[c] += 1;
+            d.set(v);
+        });
+        // PORT: the `log` call is dropped (a no-op unless -d:log).
     }
 }
 
@@ -154,8 +164,36 @@ pub fn timer_overflow_dma_channels(gba: &mut Gba, timer: isize) -> bool {
             }
             let want = level < 16;
             if gba.apu.dma_channels.sizes[c] > 0 && (!FIFO_POP_LANDED || landed > 0) {
-                // PORT: dropped when defined(mp2kwav) (dbgFifoServed, dbgWatch)
-                // and the `log` call.
+                #[cfg(feature = "mp2kwav")]
+                {
+                    dbgFifoServed.with(|d| {
+                        let mut v = d.get();
+                        v[c] += 1;
+                        d.set(v);
+                    });
+                    let dtg = gba.apu.dma_channels.tags[c][gba.apu.dma_channels.positions[c] as usize];
+                    if dtg != 0u32 {
+                        dbgWatch.with(|w| {
+                            let mut w = w.borrow_mut();
+                            let mut k = 0usize;
+                            while k < w.len() {
+                                if w[k].0 == dtg {
+                                    dbgPassReal.with(|r| {
+                                        let mut r = r.borrow_mut();
+                                        let (pass, kind) = (w[k].1 as usize, w[k].2 as usize);
+                                        if r[pass][kind] < 0 {
+                                            r[pass][kind] = realDmaCapture.with(|c| c.borrow().len() as isize) / 2;
+                                        }
+                                    });
+                                    w.swap_remove(k); // Nim `del`
+                                } else {
+                                    k += 1;
+                                }
+                            }
+                        });
+                    }
+                }
+                // PORT: the `log` call is dropped.
                 let pos = gba.apu.dma_channels.positions[c] as usize;
                 let sample = (gba.apu.dma_channels.fifos[c][pos] as i16) << 1;
                 let tg = gba.apu.dma_channels.tags[c][pos];
@@ -176,8 +214,13 @@ pub fn timer_overflow_dma_channels(gba: &mut Gba, timer: isize) -> bool {
                 dc.positions[c] = (dc.positions[c] + 1) % 32;
                 dc.sizes[c] -= 1;
             } else {
-                // PORT: dropped when defined(mp2kwav) (dbgFifoEmpty) and the
-                // `log` call.
+                #[cfg(feature = "mp2kwav")]
+                dbgFifoEmpty.with(|d| {
+                    let mut v = d.get();
+                    v[c] += 1;
+                    d.set(v);
+                });
+                // PORT: the `log` call is dropped.
                 gba.apu.dma_channels.latches[c] = 0;
                 push_fifo_sample(gba, channel, 0);
             }

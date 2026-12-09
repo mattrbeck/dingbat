@@ -19,14 +19,18 @@ version.workspace = true
 #   online       libdatachannel (deps/webrtc, .github/scripts/build-webrtc.sh)
 #                and rtc_shim.c; without it rtc.rs is a stub that fails every
 #                connection (the Nim does not build at all without it)
+#   opengl       the OpenGL 3.3 presenter on macOS too (Linux and Windows
+#                always draw with it): lets presenter_gl.rs and sys/gl.rs be
+#                compiled and checked on a Mac
 #   gui_driver   -d:gui_driver (tests/desktop_gui_test.sh)
 #   test_harness -d:test_harness, as build-tests.sh builds the desktop tests
 [features]
 default = ["gui"]
 imgui = []
-sdl = ["dep:sdl3-sys"]
+sdl = ["imgui", "dep:sdl3-sys"]
 gui = ["imgui", "sdl"]
 online = []
+opengl = ["gui"]
 gui_driver = ["gui"]
 test_harness = ["dingbat-core/test_harness"]
 
@@ -87,10 +91,12 @@ name = "desktop_netlink_test"
 path = "src/bin/desktop_netlink_test.rs"
 required-features = ["test_harness"]
 
+# These two build without `online` too (against rtc.rs's stub, so they
+# type-check on a machine without deps/webrtc); they pass only with it.
 [[bin]]
 name = "desktop_online_link_test"
 path = "src/bin/desktop_online_link_test.rs"
-required-features = ["online", "test_harness"]
+required-features = ["test_harness"]
 
 [[bin]]
 name = "desktop_persist_test"
@@ -105,4 +111,4 @@ required-features = ["test_harness"]
 [[bin]]
 name = "online_peer"
 path = "src/bin/online_peer.rs"
-required-features = ["online", "test_harness"]
+required-features = ["test_harness"]

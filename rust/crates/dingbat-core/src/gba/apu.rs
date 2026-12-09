@@ -448,7 +448,22 @@ pub fn get_sample(gba: &mut Gba) {
         && gba.mp2k_ref().fifo_foreign
         && mixer_live(gba)
         && gba.mp2k_ref().unlatch_watch;
-    // PORT: dropped when defined(mp2kwav) (realDmaCapture)
+    #[cfg(feature = "mp2kwav")]
+    {
+        // The game's own FIFO output for A/B calibration, over the same span as
+        // the HLE capture; with the HLE disabled, the whole run
+        if !(gba.mp2k_hle && gba.mp2k.is_some())
+            || mp2k_subst
+            || mp2k_watch
+            || (gba.gs_bon.is_some() && gba.gs_bon_ref().engaged)
+        {
+            realDmaCapture.with(|c| {
+                let mut c = c.borrow_mut();
+                c.push(raw_dma_a);
+                c.push(raw_dma_b);
+            });
+        }
+    }
     let mut fine_a = 0.0f32;
     let mut fine_b = 0.0f32;
     if mp2k_subst {
@@ -460,7 +475,19 @@ pub fn get_sample(gba: &mut Gba) {
         m.hle_abs_r += (hr as isize).abs() as i64;
         m.ab_n += 1;
         if m.overlay_hold > 0 {
-            // PORT: dropped when defined(mp2kwav) (mp2kWavCapture)
+            // Overlay passthrough (on_frame): emit the real stream, keep rendering
+            #[cfg(feature = "mp2kwav")]
+            {
+                // The capture reflects what is actually emitted
+                mp2kWavCapture.with(|c| {
+                    let mut c = c.borrow_mut();
+                    if c.len() >= 2 {
+                        let n = c.len();
+                        c[n - 2] = raw_dma_a;
+                        c[n - 1] = raw_dma_b;
+                    }
+                });
+            }
         } else {
             raw_dma_a = hl;
             raw_dma_b = hr;
@@ -475,7 +502,18 @@ pub fn get_sample(gba: &mut Gba) {
         m.hle_abs_l += (hl as isize).abs() as i64;
         m.hle_abs_r += (hr as isize).abs() as i64;
         m.ab_n += 1;
-        // PORT: dropped when defined(mp2kwav) (mp2kWavCapture)
+        #[cfg(feature = "mp2kwav")]
+        {
+            // The capture reflects what is actually emitted (the real stream)
+            mp2kWavCapture.with(|c| {
+                let mut c = c.borrow_mut();
+                if c.len() >= 2 {
+                    let n = c.len();
+                    c[n - 2] = raw_dma_a;
+                    c[n - 1] = raw_dma_b;
+                }
+            });
+        }
     } else if gba.mp2k_hle && gba.gs_bon.is_some() && gba.gs_bon_ref().engaged {
         let (hl, hr) = gs_render_sample(gba);
         raw_dma_a = hl;

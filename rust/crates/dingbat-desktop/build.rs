@@ -6,7 +6,8 @@
 //!   (`DINGBAT_CIMGUI_DIR`, else ~/.nimble/pkgs2/imguin-1.92.4.0-*), the one
 //!   the Nim app is built from, so both draw with the same ImGui.
 //! - feature `sdl`: ImGui's SDL 3 backend; on macOS the vendored Metal
-//!   backend and presenter_metal.mm, elsewhere ImGui's OpenGL 3 backend.
+//!   backend and presenter_metal.mm, elsewhere (and on macOS with feature
+//!   `opengl`) ImGui's OpenGL 3 backend.
 //!   SDL itself is linked by sdl3-sys (pkg-config); its headers come from
 //!   pkg-config here too.
 //! - feature `online`: rtc_shim.c and deps/webrtc/lib/libwebrtcdc.a
@@ -70,6 +71,7 @@ fn main() {
     let imgui = env::var_os("CARGO_FEATURE_IMGUI").is_some();
     let sdl = env::var_os("CARGO_FEATURE_SDL").is_some();
     let online = env::var_os("CARGO_FEATURE_ONLINE").is_some();
+    let opengl = target_os != "macos" || env::var_os("CARGO_FEATURE_OPENGL").is_some();
     println!("cargo:rerun-if-changed=build.rs");
 
     let cim = if imgui || sdl { Some(find_cimgui()) } else { None };
@@ -99,7 +101,7 @@ fn main() {
             b.include(p);
         }
         b.file(backends.join("imgui_impl_sdl3.cpp"));
-        if target_os == "macos" {
+        if !opengl {
             // presenter.nim: {.compile("...mm", "-fobjc-arc").}
             let mut m = cc::Build::new();
             m.cpp(true).include(cim).include(cim.join("imgui")).include(&frontend).warnings(false);
@@ -117,7 +119,9 @@ fn main() {
             // imguin/impl_opengl.nim
             b.define("CIMGUI_USE_OPENGL3", None);
             b.file(backends.join("imgui_impl_opengl3.cpp"));
-            if target_os == "windows" {
+            if target_os == "macos" {
+                println!("cargo:rustc-link-lib=framework=OpenGL");
+            } else if target_os == "windows" {
                 println!("cargo:rustc-link-lib=opengl32");
             } else {
                 println!("cargo:rustc-link-lib=GL");

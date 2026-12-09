@@ -5,6 +5,41 @@
 use super::*;
 use crate::common::cheats::{apply_ram, apply_rom, cpGBA, new_cheat_engine, MemHooks};
 
+// gba.nim 1764 (between the includes): -d:mp2kwav's throwaway A/B capture
+// buffers (see mp2k.rs).
+#[cfg(feature = "mp2kwav")]
+thread_local! {
+    pub static mp2kWavCapture: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static dbgFifoEmpty: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static dbgFifoServed: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static dbgFifoDrop: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static dbgFifoWrites: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    // Pass placement oracle (DINGBAT_PASSDUMP): FIFO bytes tagged with their DMA
+    // source; per pass, the capture index the HLE placed its frame at and the
+    // index where the pass's first ring store (kind 0) / the model's slot
+    // start (kind 1) left the FIFO.
+    pub static dbgPassStore: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    pub static dbgWatch: std::cell::RefCell<Vec<(u32, isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static dbgPassPlaced: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static dbgPassReal: std::cell::RefCell<Vec<[isize; 2]>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static dbgPassInfo: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static realDmaCapture: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static dbgRetrigCount: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static dbgHookCapIdx: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // HLE capture length (stereo frames) at each mixer hook
+    pub static dbgHookDmaSrc: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 internal source cursor at each mixer hook
+    pub static dbgHookDmaSrc2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA2's
+    pub static dbgLatDump: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static dbgHookRing: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) }; // the A half (up to 1584 bytes) as the hook saw it
+    pub static dbgHookSad: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 source register at each hook
+    pub static dbgHookSad2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static dbgHookCnt: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // SoundInfo.pcmDmaCounter at each mixer hook
+    // Note-on with non-zero SoundChannel.count: did the engine start there
+    // (honoured) or at 0 (ignored)? Judged a pass later (apply_pending).
+    pub static dbgStartHonoured: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static dbgStartIgnored: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static dbgStartUnclear: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
 pub fn set_audio_silent(gba: &mut Gba, on: bool) {
     if gba.apu.silent && !on {
         if gba.mp2k.is_some() {

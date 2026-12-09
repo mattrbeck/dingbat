@@ -833,7 +833,13 @@ pub fn arm_software_interrupt(gba: &mut Gba, instr: u32) {
     gba.cpu.swi_count += 1;
     let use_hle = gba.use_hle || (gba.hle_after_bios && gba.cpu.r[15] >= 0x08000000u32);
     let swi_num = bits_range(instr, 16, 23);
-    // PORT: dropped when defined(switrace) and when defined(biosdrvtrace)
+    // PORT: dropped when defined(switrace)
+    #[cfg(feature = "biosdrvtrace")]
+    {
+        if let Some(h) = bdSwiHook.with(|c| c.get()) {
+            h(gba, swi_num);
+        }
+    }
     if use_hle && hle_takes(gba, swi_num) {
         hle_swi(gba, swi_num);
         step_arm(gba);

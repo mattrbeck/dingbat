@@ -96,7 +96,11 @@ pub fn on_frame(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
             if m.ab_n > 0 {
                 let real_sum = m.real_abs_a + m.real_abs_b;
                 let hle_sum = m.hle_abs_l + m.hle_abs_r;
-                // PORT: dropped when defined(mp2kwav)
+                #[cfg(feature = "mp2kwav")]
+                {
+                    m.dbg_real_avg = (real_sum as f32) / (m.ab_n as f32);
+                    m.dbg_hle_avg = (hle_sum as f32) / (m.ab_n as f32);
+                }
                 real_loud = real_sum >= (m.ab_n as i64) * 4;
                 shadow_loud = hle_sum >= (m.ab_n as i64) / 4;
                 // --- Transient foreign-overlay passthrough ---
@@ -140,7 +144,26 @@ pub fn on_frame(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
             }
         }
     }
-    // PORT: dropped when defined(mp2kwav)
+    #[cfg(feature = "mp2kwav")]
+    {
+        {
+            let c = fifo_dma(gba, m);
+            if c > 0 {
+                let base = gba.dma.dmasad[c as usize];
+                let mut ring: Vec<u8> = Vec::new();
+                for i in 0..1584u32 {
+                    ring.push(rd8(gba, base + i));
+                }
+                dbgHookRing.with(|r| *r.borrow_mut() = ring);
+            }
+        }
+        dbgHookDmaSrc.with(|v| v.borrow_mut().push(gba.dma.src[1]));
+        dbgHookDmaSrc2.with(|v| v.borrow_mut().push(gba.dma.src[2]));
+        dbgHookSad.with(|v| v.borrow_mut().push(gba.dma.dmasad[1]));
+        dbgHookSad2.with(|v| v.borrow_mut().push(gba.dma.dmasad[2]));
+        let cnt = rd8(gba, sound_info + SI_DMA_COUNTER as u32) as isize;
+        dbgHookCnt.with(|v| v.borrow_mut().push(cnt));
+    }
     m.frame_seen = true;
     m.engaged = true;
     m.hook_stale = 0;
@@ -244,7 +267,8 @@ pub fn mp2k_sound_write_m(gba: &mut Gba, m: &mut Mp2kHle, a: u32, w: isize, v: u
         if m.ring_len[k] > 0u32 && a + (w as u32) > m.ring_base[k] && a < m.ring_base[k] + m.ring_len[k] {
             m.armed = false;
             gba.bus.snd_wlen = 4;
-            // PORT: dropped when defined(mp2kwav)
+            #[cfg(feature = "mp2kwav")]
+            dbgPassStore.set(a);
             m.pass_store = a;
             mixer_pass(gba, m, sip);
             return;
@@ -423,7 +447,45 @@ pub fn render_voices(gba: &mut Gba, m: &mut Mp2kHle, n: isize) {
             let cr = sample * gr;
             m.mix_l[k as usize] += cl;
             m.mix_r[k as usize] += cr;
-            // PORT: dropped when defined(mp2kwav)
+            #[cfg(feature = "mp2kwav")]
+            {
+                let iu = i as usize;
+                let sn = sample / 128.0f32;
+                let mut a = dbgVoiceRawSq.get();
+                a[iu] += (sn as f64) * (sn as f64);
+                dbgVoiceRawSq.set(a);
+                let mut a = dbgVoiceRawPk.get();
+                a[iu] = a[iu].max(sn.abs());
+                dbgVoiceRawPk.set(a);
+                let mut a = dbgVoiceOutSq.get();
+                a[iu] += (cl as f64) * (cl as f64) + (cr as f64) * (cr as f64);
+                dbgVoiceOutSq.set(a);
+                let mut a = dbgVoiceOutPk.get();
+                a[iu] = a[iu].max(cl.abs().max(cr.abs()));
+                dbgVoiceOutPk.set(a);
+                let mut a = dbgVoiceN.get();
+                a[iu] += 1;
+                dbgVoiceN.set(a);
+                let mut a = dbgVoiceComp.get();
+                a[iu] = s.compressed;
+                dbgVoiceComp.set(a);
+                let kind = if s.compressed { 1 } else { 0 };
+                let mut a = dbgKindRawSq.get();
+                a[kind] += (sn as f64) * (sn as f64);
+                dbgKindRawSq.set(a);
+                let mut a = dbgKindRawPk.get();
+                a[kind] = a[kind].max(sn.abs());
+                dbgKindRawPk.set(a);
+                let mut a = dbgKindN.get();
+                a[kind] += 1;
+                dbgKindN.set(a);
+                if s.age == 0 {
+                    // attack frame (first frame after note-on)
+                    dbgAttackSq.set(dbgAttackSq.get() + (cl as f64) * (cl as f64) + (cr as f64) * (cr as f64));
+                    dbgAttackPk.set(dbgAttackPk.get().max(cl.abs().max(cr.abs())));
+                    dbgAttackN.set(dbgAttackN.get() + 1);
+                }
+            }
             advance_cursor(s, step);
             if s.ended {
                 break;
@@ -480,7 +542,54 @@ pub fn render_one(gba: &mut Gba, m: &mut Mp2kHle, accl: f32, accr: f32) -> (f32,
     (fa, fb)
 }
 
-// PORT: dropped when defined(mp2kwav) (dbg_pass_note)
+#[cfg(feature = "mp2kwav")]
+pub fn dbg_pass_note(gba: &mut Gba, m: &mut Mp2kHle, level: isize, kind: &str, step: isize) {
+    if std::env::var("DINGBAT_PASSDUMP").unwrap_or_default().len() == 0 {
+        return;
+    }
+    let pass = dbgPassPlaced.with(|v| v.borrow().len()) as isize;
+    let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
+    dbgPassPlaced.with(|v| v.borrow_mut().push(cap_n / 2 + level));
+    dbgPassReal.with(|v| v.borrow_mut().push([-1, -1]));
+    dbgWatch.with(|w| {
+        let mut w = w.borrow_mut();
+        let mut k = 0usize;
+        while k < w.len() {
+            if w[k].1 < pass - 16 {
+                w.swap_remove(k); // Nim `del`
+            } else {
+                k += 1;
+            }
+        }
+        w.push((dbgPassStore.get(), pass, 0));
+    });
+    let c = fifo_dma(gba, m);
+    let sb = ring_slot_bytes(gba, m);
+    if c > 0 && sb > 0 && m.pend_period > 0 {
+        let cnt = m.pend_cnt;
+        let slot = ((if cnt <= 1 { 0 } else { m.pend_period - (cnt - 1) }) + m.slot_off) % m.pend_period;
+        let a = gba.dma.dmasad[c as usize] + (slot * sb) as u32;
+        dbgWatch.with(|w| w.borrow_mut().push((a, pass, 1)));
+    }
+    let tgt = m.fifo_target;
+    let hw = hw_latency(gba, m);
+    let info = format!(
+        "{} tgt={} hw={} lat={}/{} lvl={} step={} err={:.1} settle={} pred={} store={:08X} cnt={}",
+        kind,
+        tgt,
+        hw,
+        m.lat_avg as isize,
+        m.lat_count,
+        level,
+        step,
+        m.fifo_err_avg,
+        m.fifo_settle,
+        m.predict,
+        dbgPassStore.get(),
+        m.pend_cnt
+    );
+    dbgPassInfo.with(|v| v.borrow_mut().push(info));
+}
 
 pub fn render_frame_samples(gba: &mut Gba, m: &mut Mp2kHle, level: isize) {
     let cap = m.fifo.len() as isize / 2;
@@ -622,7 +731,8 @@ pub fn render_frame(gba: &mut Gba, m: &mut Mp2kHle) {
     if m.replace_pass {
         m.fifo_w = m.last_frame_w.max(m.fifo_r);
         level = m.fifo_w - m.fifo_r;
-        // PORT: dropped when defined(mp2kwav)
+        #[cfg(feature = "mp2kwav")]
+        dbg_pass_note(gba, m, level, "R", 0);
         render_frame_samples(gba, m, level);
         return;
     }
@@ -686,7 +796,12 @@ pub fn render_frame(gba: &mut Gba, m: &mut Mp2kHle) {
             m.fifo_err_avg += 1.0;
         }
         m.fifo_step_ref = m.fifo_target;
-        // PORT: dropped when defined(mp2kwav)
+        #[cfg(feature = "mp2kwav")]
+        {
+            let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
+            dbgHookCapIdx.with(|v| v.borrow_mut().push(cap_n / 2 + level));
+            dbg_pass_note(gba, m, level, "S", go);
+        }
         render_frame_samples(gba, m, level);
         return;
     }
@@ -695,8 +810,15 @@ pub fn render_frame(gba: &mut Gba, m: &mut Mp2kHle) {
         m.fifo_settle = MP2K_FIFO_SETTLE;
         m.fifo_settle_ref = m.fifo_target;
     }
-    let wide = MP2K_FIFO_BAND;
-    // PORT: dropped when defined(mp2kwav) (DINGBAT_MP2K_BAND override)
+    #[allow(unused_mut)]
+    let mut wide = MP2K_FIFO_BAND;
+    #[cfg(feature = "mp2kwav")]
+    {
+        let bandenv = std::env::var("DINGBAT_MP2K_BAND").unwrap_or_default();
+        if bandenv.len() > 0 {
+            wide = bandenv.trim().parse::<f64>().expect("parseFloat") as f32;
+        }
+    }
     let band = if m.fifo_settle > 0 || m.fifo_trimming { 0.5f32 } else { wide };
     if m.fifo_settle > 0 {
         m.fifo_settle -= 1;
@@ -742,7 +864,13 @@ pub fn render_frame(gba: &mut Gba, m: &mut Mp2kHle) {
     } else {
         m.fifo_trimming = false;
     }
-    // PORT: dropped when defined(mp2kwav)
+    #[cfg(feature = "mp2kwav")]
+    {
+        // capture index at which this frame's first sample will be emitted
+        let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
+        dbgHookCapIdx.with(|v| v.borrow_mut().push(cap_n / 2 + level));
+        dbg_pass_note(gba, m, level, "N", level_in - level);
+    }
     render_frame_samples(gba, m, level);
 }
 
@@ -774,7 +902,12 @@ pub fn render_sample(gba: &mut Gba) -> (i16, i16) {
         m.fine_a = ia as f32;
         m.fine_b = ib as f32;
     }
-    // PORT: dropped when defined(mp2kwav)
+    #[cfg(feature = "mp2kwav")]
+    mp2kWavCapture.with(|c| {
+        let mut c = c.borrow_mut();
+        c.push(ia);
+        c.push(ib);
+    });
     (ia, ib)
 }
 

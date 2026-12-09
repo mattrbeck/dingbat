@@ -261,7 +261,14 @@ pub fn hle_park_frame_extra(gba: &mut Gba, cur: u32) -> isize {
 
 // (hle_sound.nim is included here: hle_sound.rs)
 
-// PORT: dropped when defined(biosdrvtrace) (bdSwiHook, bdPcHook)
+#[cfg(feature = "biosdrvtrace")]
+thread_local! {
+    // tests/biosdrv_probe.nim: every SWI the CPU executes (HLE or real BIOS)
+    // PORT: a Nim closure over the machine is a fn that is handed it.
+    pub static bdSwiHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
+    // ... and the address of every instruction about to execute
+    pub static bdPcHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
+}
 // PORT: dropped when defined(switrace) (swtStack, swt_now, swt_swi, swt_pc)
 
 #[inline]

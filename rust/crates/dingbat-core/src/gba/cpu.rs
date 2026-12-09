@@ -1052,8 +1052,15 @@ pub fn tick(gba: &mut Gba) {
         return;
     }
     if !halted(&gba.cpu) {
-        // PORT: dropped when defined(gsbon), gsprobe, pcprofile, switrace,
-        // biosdrvtrace, pftrace, itrace
+        // PORT: dropped when defined(gsbon), gsprobe, pcprofile, switrace
+        #[cfg(feature = "biosdrvtrace")]
+        {
+            if let Some(h) = bdPcHook.with(|c| c.get()) {
+                let pc = gba.cpu.r[15] - (if gba.cpu.cpsr.thumb() { 4u32 } else { 8u32 });
+                h(gba, pc);
+            }
+        }
+        // PORT: dropped when defined(pftrace), itrace
         #[cfg(feature = "test_harness")]
         if let Some(hook) = gbatrace_hook.get() {
             hook(gba);

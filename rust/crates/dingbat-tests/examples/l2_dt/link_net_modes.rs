@@ -530,10 +530,10 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
             }
         }
         q_ba = keepBA;
-        if a.head < FRAMES && { let v = p0[a.head as usize]; tick_rollback_session(&mut a, v) }.unwrap() == rbAdvanced {
+        if a.head < FRAMES && { let v = p0[a.head as usize]; tick_session(&mut a, v) }.unwrap() == rbAdvanced {
             q_ab.push((step + DELAY, a.head - 1, p0[(a.head - 1) as usize]));
         }
-        if b.head < FRAMES && { let v = p1[b.head as usize]; tick_rollback_session(&mut b, v) }.unwrap() == rbAdvanced {
+        if b.head < FRAMES && { let v = p1[b.head as usize]; tick_session(&mut b, v) }.unwrap() == rbAdvanced {
             q_ba.push((step + DELAY, b.head - 1, p1[(b.head - 1) as usize]));
         }
     }
@@ -663,10 +663,10 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
                 }
             }
             qba = keep;
-            if a.head < stopAt && tick_rollback_session(a, p0(a.head + off)).unwrap() == rbAdvanced {
+            if a.head < stopAt && tick_session(a, p0(a.head + off)).unwrap() == rbAdvanced {
                 qab.push((step + DELAY, a.head - 1, p0(a.head - 1 + off)));
             }
-            if b.head < stopAt && tick_rollback_session(b, p1(b.head + off)).unwrap() == rbAdvanced {
+            if b.head < stopAt && tick_session(b, p1(b.head + off)).unwrap() == rbAdvanced {
                 qba.push((step + DELAY, b.head - 1, p1(b.head - 1 + off)));
             }
         }

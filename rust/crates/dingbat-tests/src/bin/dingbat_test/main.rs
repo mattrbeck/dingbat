@@ -26,14 +26,6 @@ mod gb_timed_input;
 mod gb_modes;
 mod gba_modes;
 mod link_modes;
-// PENDING: netlink / speclink / speclinkbench / rollbacknet / rollbacksync
-// need gba/netcore.rs, gba/netlink.rs and gba/rollback.rs (bucket L2). Until
-// they land the real modes build only with `--features link_net`; without it
-// those five modes say so and exit 1.
-#[cfg(feature = "link_net")]
-mod link_net_modes;
-#[cfg(not(feature = "link_net"))]
-#[path = "link_net_pending.rs"]
 mod link_net_modes;
 
 use std::io::Write;

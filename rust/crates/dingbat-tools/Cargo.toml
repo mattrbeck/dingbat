@@ -8,3 +8,12 @@ version.workspace = true
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
 miniz_oxide = "0.8"
+
+[features]
+# Nim's -d:gb_dot_counter (dingbat_gb_fps); build into its own --target-dir.
+gb_dot_counter = ["dingbat-core/gb_dot_counter"]
+
+[[bin]]
+name = "dingbat_gb_fps"
+path = "src/bin/dingbat_gb_fps.rs"
+required-features = ["gb_dot_counter"]

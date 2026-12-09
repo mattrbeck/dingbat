@@ -238,8 +238,103 @@ pub fn sinc_sample(s: &Mp2kSampler, step: f32) -> f32 {
     if wsum > 1e-6f32 { acc / wsum } else { s.taps[(tb + MP2K_TAP_OFF) as usize] }
 }
 
-// PORT: dropped when defined(mp2kwav) (diagnostic accumulators,
-// mp2k_dump_attack, mp2k_dump_voices, mp2k_write_wav)
+// -d:mp2kwav. PORT: its `echo` lines stay on stdout (the probes' output).
+#[cfg(feature = "mp2kwav")]
+thread_local! {
+    // Per-voice diagnostic accumulators (index by channel 0..11).
+    pub static dbgVoiceRawSq: Cell<[f64; 12]> = const { Cell::new([0.0; 12]) }; // sum of (raw s8/128)^2
+    pub static dbgVoiceRawPk: Cell<[f32; 12]> = const { Cell::new([0.0; 12]) }; // peak |raw s8/128|
+    pub static dbgVoiceOutSq: Cell<[f64; 12]> = const { Cell::new([0.0; 12]) }; // sum of post-volume contribution^2 (L+R)
+    pub static dbgVoiceOutPk: Cell<[f32; 12]> = const { Cell::new([0.0; 12]) }; // peak post-volume contribution
+    pub static dbgVoiceN: Cell<[isize; 12]> = const { Cell::new([0; 12]) }; // samples where voice was active
+    pub static dbgVoiceComp: Cell<[bool; 12]> = const { Cell::new([false; 12]) }; // last-seen compressed flag
+    // Split by compressed flag: [0]=PCM, [1]=BDPCM.
+    pub static dbgKindRawSq: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) };
+    pub static dbgKindRawPk: Cell<[f32; 2]> = const { Cell::new([0.0; 2]) };
+    pub static dbgKindN: Cell<[isize; 2]> = const { Cell::new([0; 2]) };
+    pub static dbgRetrigLog: Cell<isize> = const { Cell::new(0) };
+    pub static dbgAttackSq: Cell<f64> = const { Cell::new(0.0) }; // summed output energy on attack (age==0) frames
+    pub static dbgAttackPk: Cell<f32> = const { Cell::new(0.0) };
+    pub static dbgAttackN: Cell<isize> = const { Cell::new(0) };
+    pub static dbgStepN: Cell<isize> = const { Cell::new(0) };
+    pub static dbgStepDecimN: Cell<isize> = const { Cell::new(0) };
+    pub static dbgStepMax: Cell<f32> = const { Cell::new(0.0) };
+    pub static dbgMaster: Cell<isize> = const { Cell::new(0) };
+}
+
+#[cfg(feature = "mp2kwav")]
+pub fn mp2k_dump_attack() {
+    if dbgAttackN.get() > 0 {
+        println!(
+            "ATTACK-frame outRMS={:.5} outPeak={:.4} n={}",
+            (dbgAttackSq.get() / dbgAttackN.get() as f64).sqrt(),
+            dbgAttackPk.get(),
+            dbgAttackN.get()
+        );
+    }
+}
+
+#[cfg(feature = "mp2kwav")]
+pub fn mp2k_dump_voices() {
+    println!("voice  comp   activeN     rawRMS   rawPeak     outRMS   outPeak");
+    let (n, rsq, rpk, osq, opk, comp) = (
+        dbgVoiceN.get(),
+        dbgVoiceRawSq.get(),
+        dbgVoiceRawPk.get(),
+        dbgVoiceOutSq.get(),
+        dbgVoiceOutPk.get(),
+        dbgVoiceComp.get(),
+    );
+    for i in 0..12usize {
+        if n[i] == 0 {
+            continue;
+        }
+        let rr = (rsq[i] / n[i] as f64).sqrt();
+        let orr = (osq[i] / n[i] as f64).sqrt();
+        println!("{}\t{}\t{}\t{:.4}\t{:.3}\t{:.5}\t{:.4}", i, comp[i], n[i], rr, rpk[i], orr, opk[i]);
+    }
+    println!("kind   N          rawRMS(s8)   rawPeak(s8)");
+    let (kn, ksq, kpk) = (dbgKindN.get(), dbgKindRawSq.get(), dbgKindRawPk.get());
+    for k in 0..2usize {
+        if kn[k] == 0 {
+            continue;
+        }
+        let rr = (ksq[k] / kn[k] as f64).sqrt() * 128.0;
+        println!(
+            "{}\t{}\t{:.3}\t{:.2}",
+            if k == 0 { "PCM " } else { "BDPCM" },
+            kn[k],
+            rr,
+            (kpk[k] * 128.0) as f64
+        );
+    }
+}
+
+/// Dump the captured HLE stereo samples (32768 Hz, s16) as a WAV.
+#[cfg(feature = "mp2kwav")]
+pub fn mp2k_write_wav(path: &str) {
+    let cap = mp2kWavCapture.with(|c| c.borrow().clone());
+    let n = cap.len();
+    let byte_rate: u32 = 32768 * 2 * 2;
+    let mut s: Vec<u8> = Vec::new();
+    s.extend_from_slice(b"RIFF");
+    s.extend_from_slice(&((36 + n * 2) as u32).to_le_bytes());
+    s.extend_from_slice(b"WAVE");
+    s.extend_from_slice(b"fmt ");
+    s.extend_from_slice(&16u32.to_le_bytes());
+    s.extend_from_slice(&1u16.to_le_bytes());
+    s.extend_from_slice(&2u16.to_le_bytes());
+    s.extend_from_slice(&32768u32.to_le_bytes());
+    s.extend_from_slice(&byte_rate.to_le_bytes());
+    s.extend_from_slice(&4u16.to_le_bytes());
+    s.extend_from_slice(&16u16.to_le_bytes());
+    s.extend_from_slice(b"data");
+    s.extend_from_slice(&((n * 2) as u32).to_le_bytes());
+    for v in cap {
+        s.extend_from_slice(&v.to_le_bytes());
+    }
+    let _ = std::fs::write(path, s);
+}
 
 pub fn new_mp2k(gba: &mut Gba) -> Mp2kHle {
     Mp2kHle { engaged: false, ..Default::default() }
@@ -511,7 +606,8 @@ pub fn apply_pending(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
     m.play_rate = timer_play_rate(gba, m);
     m.dbg_reverb = m.reverb_strength;
     m.dbg_pcm_rate = m.pcm_sample_rate;
-    // PORT: dropped when defined(mp2kwav)
+    #[cfg(feature = "mp2kwav")]
+    dbgMaster.set(rd8(gba, sound_info + SI_MASTER_VOL as u32) as isize);
     m.rev_period = m.pend_period;
     if m.rev_period < 1 {
         m.rev_period = 1;
@@ -597,7 +693,26 @@ pub fn apply_pending(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
             || s.wave_data != new_wave_data
             || s.compressed != compressed
             || s.reversed != reversed;
-        // PORT: dropped when defined(mp2kwav)
+        #[cfg(feature = "mp2kwav")]
+        {
+            let dumpsel = std::env::var("DINGBAT_CHDUMP").unwrap_or_default();
+            if (dumpsel == i.to_string() || dumpsel == "all") && retrig && dbgRetrigLog.get() < 200 {
+                println!(
+                    "ch{} st={:02X} ct={} evr={} evl={} freq={} nsamp={}",
+                    i,
+                    p.status as isize & 0xFF,
+                    p.ct as isize,
+                    rd8(gba, base + SC_ENV_VR as u32) as isize,
+                    rd8(gba, base + SC_ENV_VL as u32) as isize,
+                    p.freq as isize,
+                    rd32(gba, wave + 12) as isize
+                );
+                dbgRetrigLog.set(dbgRetrigLog.get() + 1);
+            }
+            if retrig {
+                dbgRetrigCount.set(dbgRetrigCount.get() + 1);
+            }
+        }
         if retrig {
             if m.resync_pending && !started {
                 s.phase_frac = 0.0;
@@ -611,7 +726,10 @@ pub fn apply_pending(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
                 let remaining = p.ct;
                 s.src_index = if remaining >= 1u32 && remaining <= total { total - remaining } else { 0u32 };
             } else {
-                // PORT: dropped when defined(mp2kwav)
+                #[cfg(feature = "mp2kwav")]
+                {
+                    s.chk_off = if started && p.ct < rd32(gba, wave + 12) { p.ct } else { 0u32 };
+                }
                 s.start_off = 0;
                 s.src_index = 0;
                 s.phase_frac = 0.0;
@@ -623,13 +741,48 @@ pub fn apply_pending(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
             }
         } else {
             s.age += 1;
-            // PORT: dropped when defined(mp2kwav)
+            #[cfg(feature = "mp2kwav")]
+            {
+                if s.chk_off != 0u32 && s.age == 1 {
+                    // One pass after a note-on that carried a count: where did the
+                    // engine actually start? (see gba.rs dbgStartHonoured)
+                    let total0 = rd32(gba, wave + 12);
+                    if p.ct >= 1u32 && p.ct <= total0 {
+                        let epos = (total0 - p.ct) as isize;
+                        let adv = ((m.pend_spv as f32) * (s.freq as f32) / (m.pcm_sample_rate.max(1) as f32)) as isize;
+                        let d_hon = (epos - (s.chk_off as isize + adv)).abs();
+                        let d_ign = (epos - adv).abs();
+                        if d_hon <= 4 && d_ign > 4 {
+                            dbgStartHonoured.set(dbgStartHonoured.get() + 1);
+                        } else if d_ign <= 4 && d_hon > 4 {
+                            dbgStartIgnored.set(dbgStartIgnored.get() + 1);
+                        } else {
+                            dbgStartUnclear.set(dbgStartUnclear.get() + 1);
+                        }
+                    }
+                    s.chk_off = 0;
+                }
+            }
             let ctv = p.ct;
             let total_sz = rd32(gba, wave + 12);
             if ctv >= 1u32 && ctv <= total_sz {
                 let engine_pos = total_sz - ctv;
                 let our_pos = if s.reversed { s.start_off + s.src_index } else { s.src_index };
-                // PORT: dropped when defined(mp2kwav)
+                #[cfg(feature = "mp2kwav")]
+                {
+                    if std::env::var("DINGBAT_POSDUMP").unwrap_or_default() == i.to_string() && dbgRetrigLog.get() < 400 {
+                        println!(
+                            "pos ch{} pass={} engine={} ours={}+{:.2} diff={}",
+                            i,
+                            m.dbg_hook_fires,
+                            engine_pos,
+                            our_pos,
+                            s.phase_frac,
+                            engine_pos as isize - our_pos as isize
+                        );
+                        dbgRetrigLog.set(dbgRetrigLog.get() + 1);
+                    }
+                }
                 let diff = if engine_pos > our_pos { engine_pos - our_pos } else { our_pos - engine_pos };
                 let adv = ((m.pend_spv as f32) * (p.freq as f32) / (m.pcm_sample_rate.max(1) as f32)) as u32;
                 if diff > (adv / 2).max(32u32) {
@@ -710,7 +863,13 @@ pub fn dma_rate(gba: &mut Gba, m: &mut Mp2kHle, slot_bytes: isize) -> f32 {
 }
 
 pub fn pipeline_src(gba: &mut Gba, m: &mut Mp2kHle) -> f32 {
-    // PORT: dropped when defined(mp2kwav)
+    #[cfg(feature = "mp2kwav")]
+    {
+        let fixed = std::env::var("DINGBAT_MP2K_PIPE_SRC").unwrap_or_default();
+        if fixed.len() > 0 {
+            return fixed.trim().parse::<f64>().expect("parseFloat") as f32;
+        }
+    }
     let sb = ring_slot_bytes(gba, m);
     if sb > 0 && dma_rate(gba, m, sb) >= MP2K_FIFO_FAST_RATE {
         MP2K_FIFO_PIPELINE_FAST
@@ -843,7 +1002,27 @@ pub fn measure_latency(gba: &mut Gba, m: &mut Mp2kHle) {
                 - (n as f32) * (MP2K_FIFO_REFILL as f32) * src_cycles;
             let queue = ((MP2K_FIFO_REFILL - 1) as f32) + ((start - xoff) as f32) + pipeline_src(gba, m);
             let lat = cross / (APU_SAMPLE_PERIOD as f32) + queue * (APU_SAMPLE_RATE as f32) / rate;
-            // PORT: dropped when defined(mp2kwav)
+            #[cfg(feature = "mp2kwav")]
+            {
+                if std::env::var("DINGBAT_LATDUMP").unwrap_or_default() == "1" && dbgLatDump.get() < 40 {
+                    dbgLatDump.set(dbgLatDump.get() + 1);
+                    println!(
+                        "lat start={} curoff={} prevoff={} xoff={} n={} xfer-now={} hook-now={} cross={} queue={} lat={} ring={} sb={}",
+                        start,
+                        curoff,
+                        prevoff,
+                        xoff,
+                        n,
+                        gba.dma.fifo_xfer_cycle[c as usize] - now_cyc,
+                        m.lat_at[i as usize] - now_cyc,
+                        nim_float32_str(cross),
+                        nim_float32_str(queue),
+                        nim_float32_str(lat),
+                        ring,
+                        sb
+                    );
+                }
+            }
             if lat > 0.0 {
                 if m.lat_count == 0 {
                     m.lat_avg = lat;
@@ -896,7 +1075,37 @@ pub fn check_predictions(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
             m.pred_ok += 1;
         } else {
             m.pred_bad += 1;
-            // PORT: dropped when defined(mp2kwav)
+            #[cfg(feature = "mp2kwav")]
+            {
+                if std::env::var("DINGBAT_PREDDUMP").unwrap_or_default() == "1" && m.pred_bad <= 40 {
+                    let b = |gba: &mut Gba, o: isize| rd8(gba, base + o as u32) as isize;
+                    println!(
+                        "predmiss ch{} snap st={:02X} pred r{} l{} actual r{} l{} now st={:02X} ev={} a{} d{} s{} r{} rV{} lV{} +C..F {}/{}/{}/{} +10..13 {}/{}/{}/{}",
+                        i,
+                        p.status,
+                        p.pr as isize,
+                        p.pl as isize,
+                        r,
+                        l,
+                        b(gba, SC_STATUS),
+                        b(gba, SC_ENV_VOL),
+                        b(gba, SC_ATTACK),
+                        b(gba, SC_DECAY),
+                        b(gba, SC_SUSTAIN),
+                        b(gba, SC_RELEASE),
+                        b(gba, SC_VOL_R),
+                        b(gba, SC_VOL_L),
+                        b(gba, 0x0C),
+                        b(gba, 0x0D),
+                        b(gba, 0x0E),
+                        b(gba, 0x0F),
+                        b(gba, 0x10),
+                        b(gba, 0x11),
+                        b(gba, 0x12),
+                        b(gba, 0x13)
+                    );
+                }
+            }
         }
     }
     let failed = m.pred_bad >= 8 && m.pred_bad * 20 > m.pred_ok + m.pred_bad;

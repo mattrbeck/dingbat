@@ -15,13 +15,29 @@ miniz_oxide = "0.8"
 [features]
 cpu_testbus = ["dingbat-core/cpu_testbus"]
 gb_dot_counter = ["dingbat-core/gb_dot_counter"]
+biosdrvtrace = ["dingbat-core/biosdrvtrace"]
+mp2kwav = ["dingbat-core/mp2kwav"]
 gbLinkTrace = ["dingbat-core/gbLinkTrace"]
-# dingbat_test's netlink/speclink/rollbacknet/rollbacksync modes, until
-# gba/netcore.rs, gba/netlink.rs and gba/rollback.rs land (then drop it).
-link_net = []
 
 # Skipped by a plain `cargo build`: it only exists with the test-bus hooks.
 [[bin]]
 name = "singlestep_test"
 path = "src/bin/singlestep_test.rs"
 required-features = ["cpu_testbus"]
+
+# The probe programs: only with their core hooks (build them with
+# --target-dir target/probes, so the shared target dir is not rebuilt).
+[[bin]]
+name = "biosdrv_probe"
+path = "src/bin/biosdrv_probe.rs"
+required-features = ["biosdrvtrace"]
+
+[[bin]]
+name = "mp2k_probe"
+path = "src/bin/mp2k_probe.rs"
+required-features = ["mp2kwav"]
+
+[[bin]]
+name = "mp2k_sweep"
+path = "src/bin/mp2k_sweep.rs"
+required-features = ["mp2kwav"]

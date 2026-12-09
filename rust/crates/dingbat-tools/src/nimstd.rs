@@ -1,0 +1,273 @@
+//! The few pieces of Nim's std/strutils, std/os and system the tools under
+//! src/bin/ lean on, with Nim's results and Nim's error messages.
+
+use dingbat_core::common::input::Input;
+
+/// An uncaught Nim exception: the runtime's stderr line, exit code 1.
+pub fn unhandled(msg: &str, kind: &str) -> ! {
+    eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
+    std::process::exit(1)
+}
+
+/// Nim `quit(msg)`: the message on stderr, exit code 1.
+pub fn quit_msg(msg: &str) -> ! {
+    eprintln!("{}", msg);
+    std::process::exit(1)
+}
+
+/// A core constructor's `io::Result` (a Nim IOError nobody catches).
+pub fn or_die<T>(r: std::io::Result<T>) -> T {
+    match r {
+        Ok(v) => v,
+        Err(e) => unhandled(&e.to_string(), "IOError"),
+    }
+}
+
+/// strutils `parseInt` / `parseBiggestInt` (parseutils rawParseInt: a sign,
+/// digits, `_` between digits; the whole string must be used).
+pub fn try_parse_int(s: &str) -> Result<i64, String> {
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    let mut sign: i64 = -1;
+    if i < b.len() {
+        if b[i] == b'+' {
+            i += 1;
+        } else if b[i] == b'-' {
+            i += 1;
+            sign = 1;
+        }
+    }
+    if i < b.len() && b[i].is_ascii_digit() {
+        let mut v: i64 = 0;
+        while i < b.len() && b[i].is_ascii_digit() {
+            let c = (b[i] - b'0') as i64;
+            if v >= (i64::MIN + c) / 10 {
+                v = v * 10 - c;
+            } else {
+                return Err("Parsed integer outside of valid range".to_string());
+            }
+            i += 1;
+            while i < b.len() && b[i] == b'_' {
+                i += 1;
+            }
+        }
+        if sign == -1 && v == i64::MIN {
+            return Err("Parsed integer outside of valid range".to_string());
+        }
+        if i == b.len() {
+            return Ok(v * sign);
+        }
+    }
+    Err(format!("invalid integer: {}", s))
+}
+
+/// `parseInt`, raising as Nim does when uncaught.
+pub fn parse_int(s: &str) -> isize {
+    match try_parse_int(s) {
+        Ok(v) => v as isize,
+        Err(e) => unhandled(&e, "ValueError"),
+    }
+}
+
+/// strutils `parseHexInt` (an optional `0x`/`#`, `_` ignored, wraps).
+pub fn try_parse_hex_int(s: &str) -> Result<i64, String> {
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    let mut out: i64 = 0;
+    let mut found = false;
+    if i + 1 < b.len() && b[i] == b'0' && (b[i + 1] == b'x' || b[i + 1] == b'X') {
+        i += 2;
+    } else if i < b.len() && b[i] == b'#' {
+        i += 1;
+    }
+    while i < b.len() {
+        let d = match b[i] {
+            b'_' => {
+                i += 1;
+                continue;
+            }
+            b'0'..=b'9' => b[i] - b'0',
+            b'a'..=b'f' => b[i] - b'a' + 10,
+            b'A'..=b'F' => b[i] - b'A' + 10,
+            _ => break,
+        };
+        out = (out << 4) | d as i64;
+        found = true;
+        i += 1;
+    }
+    if found && i == b.len() { Ok(out) } else { Err(format!("invalid hex integer: {}", s)) }
+}
+
+pub fn parse_hex_int(s: &str) -> isize {
+    match try_parse_hex_int(s) {
+        Ok(v) => v as isize,
+        Err(e) => unhandled(&e, "ValueError"),
+    }
+}
+
+/// strutils `parseFloat`.
+pub fn try_parse_float(s: &str) -> Result<f64, String> {
+    let t: String = s.chars().filter(|c| *c != '_').collect();
+    let l = t.to_ascii_lowercase();
+    let r = match l.trim_start_matches(['+', '-']) {
+        "inf" | "infinity" | "nan" => l.replace("infinity", "inf").parse::<f64>().ok(),
+        x if x.starts_with(|c: char| c.is_ascii_digit() || c == '.') => t.parse::<f64>().ok(),
+        _ => None,
+    };
+    match r {
+        Some(v) if !s.is_empty() => Ok(v),
+        _ => Err(format!("invalid float: {}", s)),
+    }
+}
+
+pub fn parse_float(s: &str) -> f64 {
+    match try_parse_float(s) {
+        Ok(v) => v,
+        Err(e) => unhandled(&e, "ValueError"),
+    }
+}
+
+/// strutils `toHex(x, len)`: the low `len` hex digits of x, upper case.
+pub fn to_hex(x: u64, len: usize) -> String {
+    let s = format!("{:016X}", x);
+    if len <= 16 { s[16 - len..].to_string() } else { format!("{:0>w$}", s, w = len) }
+}
+
+/// Nim `nimIdentNormalize`: the first character as is, the rest lower case
+/// without `_` (what `parseEnum` compares).
+pub fn ident_normalize(s: &str) -> String {
+    let mut r = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i == 0 {
+            r.push(c);
+        } else if c != '_' {
+            r.push(c.to_ascii_lowercase());
+        }
+    }
+    r
+}
+
+/// `parseEnum[Input](s)` (raises ValueError when no member matches).
+pub fn parse_input(s: &str) -> Input {
+    let names = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "SELECT", "START", "L", "R"];
+    let n = ident_normalize(s);
+    for (k, name) in names.iter().enumerate() {
+        if ident_normalize(name) == n {
+            return Input::from_ord(k as isize).unwrap();
+        }
+    }
+    unhandled(&format!("Invalid enum value: {}", s), "ValueError")
+}
+
+/// `formatFloat(x, ffDecimal, prec)` / strformat `{x:.Nf}` (C's `%.Nf`).
+pub fn fmt_dec(x: f64, prec: usize) -> String {
+    if x.is_nan() {
+        return "nan".to_string();
+    }
+    if x.is_infinite() {
+        return if x < 0.0 { "-inf".to_string() } else { "inf".to_string() };
+    }
+    format!("{:.*}", prec, x)
+}
+
+/// os `extractFilename`.
+pub fn extract_filename(path: &str) -> String {
+    if path.is_empty() || path.ends_with('/') {
+        return String::new();
+    }
+    match path.rfind('/') {
+        Some(k) => path[k + 1..].to_string(),
+        None => path.to_string(),
+    }
+}
+
+/// os `splitFile`: (dir, name, ext); ext keeps its dot, a leading dot is
+/// part of the name.
+pub fn split_file(path: &str) -> (String, String, String) {
+    let (dir, file) = match path.rfind('/') {
+        Some(k) => (path[..k].to_string(), &path[k + 1..]),
+        None => (String::new(), path),
+    };
+    let mut dot: Option<usize> = None;
+    let fb = file.as_bytes();
+    let mut i = fb.len();
+    while i > 0 {
+        i -= 1;
+        if fb[i] == b'.' {
+            if i > 0 && fb[..i].iter().any(|&c| c != b'.') {
+                dot = Some(i);
+            }
+            break;
+        }
+    }
+    match dot {
+        Some(d) => (dir, file[..d].to_string(), file[d..].to_string()),
+        None => (dir, file.to_string(), String::new()),
+    }
+}
+
+/// os `/` (joinPath) for the plain cases the tools use.
+pub fn join_path(a: &str, b: &str) -> String {
+    if a.is_empty() {
+        return b.to_string();
+    }
+    if b.is_empty() {
+        return a.to_string();
+    }
+    let a2 = a.trim_end_matches('/');
+    let b2 = b.trim_start_matches('/');
+    format!("{}/{}", a2, b2)
+}
+
+/// os `getEnv(key)` ("" when unset).
+pub fn get_env(key: &str) -> String {
+    std::env::var(key).unwrap_or_default()
+}
+
+/// The command line as `commandLineParams()`.
+pub fn command_line_params() -> Vec<String> {
+    std::env::args().skip(1).collect()
+}
+
+/// A BGR555 frame widened to 8-bit RGB as every PPM writer here does
+/// (`(c shl 3) or (c shr 2)` per channel).
+pub fn bgr555_rgb(pixel: u16, out: &mut Vec<u8>) {
+    let r5 = pixel & 0x1F;
+    let g5 = (pixel >> 5) & 0x1F;
+    let b5 = (pixel >> 10) & 0x1F;
+    out.push(((r5 << 3) | (r5 >> 2)) as u8);
+    out.push(((g5 << 3) | (g5 >> 2)) as u8);
+    out.push(((b5 << 3) | (b5 >> 2)) as u8);
+}
+
+/// An `open(path, fmWrite)` that fails as Nim's does (IOError, uncaught).
+pub fn write_file(path: &str, data: &[u8]) {
+    if std::fs::write(path, data).is_err() {
+        unhandled(&format!("cannot open: {}", path), "IOError");
+    }
+}
+
+/// `readFile`, failing as Nim's does.
+pub fn read_file(path: &str) -> Vec<u8> {
+    match std::fs::read(path) {
+        Ok(d) => d,
+        Err(_) => unhandled(&format!("cannot open: {}", path), "IOError"),
+    }
+}
+
+/// A script `FRAME:KEY[:HOLD]` list as the nav runners parse it.
+pub fn parse_script(script: &str) -> Vec<(isize, Input, bool)> {
+    let mut result = Vec::new();
+    for entry in script.split(',') {
+        if entry.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = entry.split(':').collect();
+        let frame = parse_int(parts[0]);
+        let key = parse_input(&parts[1].to_ascii_uppercase());
+        let hold = if parts.len() > 2 { parse_int(parts[2]) } else { 10 };
+        result.push((frame, key, true));
+        result.push((frame + hold, key, false));
+    }
+    result
+}

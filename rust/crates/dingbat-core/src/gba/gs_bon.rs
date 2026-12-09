@@ -364,7 +364,20 @@ pub fn gs_on_frame(gba: &mut Gba) {
             if synth {
                 gba.gs_bon().dbg_synth_chframes += 1;
             }
-            // PORT: dropped when defined(mp2kwav) (dbg_waves)
+            #[cfg(feature = "mp2kwav")]
+            {
+                let g = gba.gs_bon();
+                let mut seen = false;
+                for &w in g.dbg_waves.iter() {
+                    if w == wave {
+                        seen = true;
+                        break;
+                    }
+                }
+                if !seen && g.dbg_waves.len() < 512 {
+                    g.dbg_waves.push(wave);
+                }
+            }
             let data = wave + 16;
             let looping = (grd8(gba, wave + 3) >> 6) != 0;
             let retrig = started || !s.active || s.wave_data != data || s.synth != synth;
@@ -620,7 +633,12 @@ pub fn gs_render_sample(gba: &mut Gba) -> (i16, i16) {
         g.out_delay[wi + 1] = outr;
         g.out_delay_w = g.out_delay_w + 1;
     }
-    // PORT: dropped when defined(mp2kwav) (mp2kWavCapture)
+    #[cfg(feature = "mp2kwav")]
+    mp2kWavCapture.with(|c| {
+        let mut c = c.borrow_mut();
+        c.push(eoutl);
+        c.push(eoutr);
+    });
     (eoutl, eoutr)
 }
 

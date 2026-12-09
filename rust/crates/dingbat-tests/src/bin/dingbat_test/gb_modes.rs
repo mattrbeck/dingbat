@@ -170,7 +170,8 @@ pub fn fresh_cart(gb: &mut Gb, rom: &str) -> Result<(), String> {
 }
 
 pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<Box<Gb>, String> {
-    let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|e| format!("{e}"))?;
+    // PORT: a ROM that cannot be read reports Nim readFile's message.
+    let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|_| format!("cannot open: {rom}"))?;
     // Read-only fixtures in a shared cache dir: no .sav in, none out.
     fresh_cart(&mut result, rom)?;
     result.test_output = Some(Box::new(new_test_output()));
@@ -420,7 +421,7 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
 /// One GBMicrotest ROM, built and stepped exactly as the single-ROM path does
 /// (`--mode=microtest` with `--nosave`, which is how the runner invokes it).
 pub fn microtest_run(rom: &str, frames: isize) -> Result<Box<Gb>, String> {
-    let mut result = new_gb("", rom, true, false, false, false).map_err(|e| format!("{e}"))?;
+    let mut result = new_gb("", rom, true, false, false, false).map_err(|_| format!("cannot open: {rom}"))?;
     result.test_output = Some(Box::new(new_test_output()));
     post_init(&mut result);
     // `--nosave` in the single-ROM path: blank the RAM mbc_load just filled and
@@ -844,7 +845,7 @@ pub fn docboy_fb_diff(gb: &Gb, want: &[u32]) -> Result<(isize, String), String> 
 /// maintainer: "I'm supporting only CGB-E", docboy#42); the cart header
 /// picks the CGB's operating mode, as DocBoy's CGB build does.
 pub fn docboy_new_gb(rom: &str, cgb: bool) -> Result<Box<Gb>, String> {
-    let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|e| format!("{e}"))?;
+    let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|_| format!("cannot open: {rom}"))?;
     fresh_cart(&mut result, rom)?;
     gb_set_revision(&mut result, if cgb { grCgbE } else { grDmgABC });
     result.test_output = Some(Box::new(new_test_output()));

@@ -1,7 +1,6 @@
 //! The modes of `tests/dingbat_test.nim` that need `gba/netcore.rs`,
 //! `gba/netlink.rs` or `gba/rollback.rs`: the networked link test, the
 //! speculative-rollback link checks and the RollbackSession tests.
-//! Compiled with the `link_net` feature (see main.rs).
 use super::*;
 use dingbat_core::common::linkproto::{crc32, LINK_BYE_FINISHED};
 use dingbat_core::common::linksync::sync_hash;
@@ -102,7 +101,7 @@ pub fn netlink_test(
             step_frame_net_link(&mut nl)?;
             frames += 1;
             if linktest_finished(&nl.core.gba) && !sent_done {
-                send_bye(&mut nl, LINK_BYE_FINISHED); // tell the peer we are done; keep beaconing until it is
+                send_bye_net_link(&mut nl, LINK_BYE_FINISHED); // tell the peer we are done; keep beaconing until it is
                 sent_done = true;
             }
             if sent_done && peer_done(&nl) {
@@ -223,7 +222,9 @@ pub fn run_spec_link(
         let mut keep: Vec<(isize, Vec<u8>)> = Vec::new();
         for (due, data) in q.drain(..) {
             if due <= step {
-                feed(dst, &data);
+                if let Err(e) = feed_net_core(dst, &data) {
+                    die(&format!("{} [LinkProtoError]", e.msg));
+                }
             } else {
                 keep.push((due, data));
             }
@@ -439,6 +440,21 @@ pub fn spec_link_bench(rom: &str, bios_path: &str, contract: LinkContract, delay
     verdict
 }
 
+// PORT: Nim's `tick` / `feed_remote` raise StateError on a failed
+// checkpoint load, uncaught here; the Rust ones return it.
+fn tick(sess: &mut RollbackSession, local_bits: u16) -> RollbackStatus {
+    match tick_session(sess, local_bits) {
+        Ok(v) => v,
+        Err(e) => die(&format!("{} [StateError]", e.msg)),
+    }
+}
+
+fn feed(sess: &mut RollbackSession, frame: isize, bits: u16) {
+    if let Err(e) = feed_remote(sess, frame, bits) {
+        die(&format!("{} [StateError]", e.msg));
+    }
+}
+
 /// Two RollbackSessions, peer A driving player 0 and peer B player 1, each
 /// with its own 2-core link, exchanging only per-frame inputs over DELAY.
 /// Both must match a ground-truth run with all inputs known upfront and
@@ -515,7 +531,7 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
         let mut keepAB: Vec<(isize, isize, u16)> = Vec::new();
         for &m in &q_ab {
             if m.0 <= step {
-                feed_remote(&mut b, m.1, m.2);
+                feed(&mut b, m.1, m.2);
             } else {
                 keepAB.push(m);
             }
@@ -524,16 +540,16 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
         let mut keepBA: Vec<(isize, isize, u16)> = Vec::new();
         for &m in &q_ba {
             if m.0 <= step {
-                feed_remote(&mut a, m.1, m.2);
+                feed(&mut a, m.1, m.2);
             } else {
                 keepBA.push(m);
             }
         }
         q_ba = keepBA;
-        if a.head < FRAMES && tick_rollback(&mut a, p0[a.head as usize]) == rbAdvanced {
+        if a.head < FRAMES && { let bits = p0[a.head as usize]; tick(&mut a, bits) } == rbAdvanced {
             q_ab.push((step + DELAY, a.head - 1, p0[(a.head - 1) as usize]));
         }
-        if b.head < FRAMES && tick_rollback(&mut b, p1[b.head as usize]) == rbAdvanced {
+        if b.head < FRAMES && { let bits = p1[b.head as usize]; tick(&mut b, bits) } == rbAdvanced {
             q_ba.push((step + DELAY, b.head - 1, p1[(b.head - 1) as usize]));
         }
     }
@@ -648,7 +664,7 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
             let mut keep: Vec<(isize, isize, u16)> = Vec::new();
             for &m in &qab {
                 if m.0 <= step {
-                    feed_remote(b, m.1, m.2);
+                    feed(b, m.1, m.2);
                 } else {
                     keep.push(m);
                 }
@@ -657,16 +673,16 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
             keep = Vec::new();
             for &m in &qba {
                 if m.0 <= step {
-                    feed_remote(a, m.1, m.2);
+                    feed(a, m.1, m.2);
                 } else {
                     keep.push(m);
                 }
             }
             qba = keep;
-            if a.head < stopAt && tick_rollback(a, p0(a.head + off)) == rbAdvanced {
+            if a.head < stopAt && tick(a, p0(a.head + off)) == rbAdvanced {
                 qab.push((step + DELAY, a.head - 1, p0(a.head - 1 + off)));
             }
-            if b.head < stopAt && tick_rollback(b, p1(b.head + off)) == rbAdvanced {
+            if b.head < stopAt && tick(b, p1(b.head + off)) == rbAdvanced {
                 qba.push((step + DELAY, b.head - 1, p1(b.head - 1 + off)));
             }
         }

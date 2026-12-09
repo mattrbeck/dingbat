@@ -38,7 +38,7 @@ fn main() {
     // The backends are linked (address taken, not called: they need a window)
     let backend: fn() = ImGui_ImplSDL3_NewFrame;
     check(std::hint::black_box(backend as usize) != 0, "ImGui's SDL 3 backend is linked");
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     check(dingbat_desktop::sys::metal::dbmtl_available() != 0, "Metal presenter linked; a Metal device is there");
 
     // ImGui with no renderer, as desktop_modal_test sets it up
@@ -51,7 +51,7 @@ fn main() {
 
     let mut text = String::from("No quick save yet.");
     let mut wants_keyboard = false;
-    let mut frame = |text: &mut String, wants: &mut bool| {
+    let frame = |text: &mut String, wants: &mut bool| {
         igNewFrame();
         *wants = igGetIO_Nil().WantCaptureKeyboard;
         if !text.is_empty() {
