@@ -141,6 +141,7 @@ fn getopt(args: &[String], long_no_val: &[&str]) -> Vec<Opt> {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let mut rom = String::new();
     let mut frames: isize = 60;
     let mut outp = "nds_out.png".to_string();

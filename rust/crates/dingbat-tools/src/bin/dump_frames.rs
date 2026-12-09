@@ -47,6 +47,7 @@ macro_rules! run {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let args = command_line_params();
     if !(4..=5).contains(&args.len()) {
         println!("usage: dump_frames <rom> <outprefix> <script> <shots> [panel]");

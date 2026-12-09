@@ -207,6 +207,7 @@ enum Core {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let args = command_line_params();
     if args.len() < 2 {
         usage();

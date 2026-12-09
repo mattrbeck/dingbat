@@ -271,3 +271,47 @@ pub fn parse_script(script: &str) -> Vec<(isize, Input, bool)> {
     }
     result
 }
+
+thread_local! {
+    static ZONE_CACHE: std::cell::RefCell<std::collections::HashMap<i64, i64>> = Default::default();
+}
+
+/// `date +%z` at `unix` as seconds east of UTC; None if date(1) cannot say.
+fn date_zone_offset(unix: i64) -> Option<i64> {
+    let at = |args: &[String]| {
+        let o = std::process::Command::new("date").args(args).output().ok()?;
+        if !o.status.success() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let b = s.as_bytes();
+        if b.len() != 5 || (b[0] != b'+' && b[0] != b'-') || !b[1..].iter().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let v = s[1..3].parse::<i64>().ok()? * 3600 + s[3..5].parse::<i64>().ok()? * 60;
+        Some(if b[0] == b'-' { -v } else { v })
+    };
+    if cfg!(any(target_os = "macos", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")) {
+        at(&["-r".to_string(), unix.to_string(), "+%z".to_string()])
+    } else {
+        at(&[format!("-d@{}", unix), "+%z".to_string()])
+    }
+}
+
+/// std/times' `local_zone_offset` for the cores' RTCs.
+// PORT: safe Rust cannot call localtime; ask date(1), once per quarter hour
+// of unix time (zone changes fall on quarter hours). 0 (UTC) if it fails.
+pub fn host_local_zone_offset(unix: i64) -> i64 {
+    let key = unix.div_euclid(900);
+    if let Some(v) = ZONE_CACHE.with_borrow(|c| c.get(&key).copied()) {
+        return v;
+    }
+    let v = date_zone_offset(unix).unwrap_or(0);
+    ZONE_CACHE.with_borrow_mut(|c| c.insert(key, v));
+    v
+}
+
+/// Gives this thread's cores the host's local time zone, as Nim's read it.
+pub fn install_local_zone_offset() {
+    dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
+}

@@ -9,6 +9,7 @@ use dingbat_core::gba::*;
 use dingbat_tools::nimstd::*;
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let args = command_line_params();
     if args.len() < 3 {
         println!("Usage: gba_audiodump <bios> <rom> <frames> [zoh]");

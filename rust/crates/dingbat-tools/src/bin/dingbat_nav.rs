@@ -20,6 +20,7 @@ fn write_ppm(path: &str, buf: &[u16]) {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let args = command_line_params();
     if args.len() < 5 {
         println!("Usage: dingbat_nav <rom> <bios|hle> <outprefix> <script> <shots> [--state]");

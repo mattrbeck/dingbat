@@ -900,6 +900,8 @@ fn main() {
     // PORT: audio_out.nim's SDL-stream branch is a sink the desktop installs
     // (rust/DESKTOP_SPLIT.md rule 9), before any core is built.
     dingbat_desktop::sys::audio::audio_install();
+    // PORT: the RTCs' local time zone, which the Nim cores read from std/times.
+    dingbat_desktop::sys::host_time::host_time_install();
 
     if !pr::choose_backend() {
         println!("No Metal device: dingbat draws with Metal on macOS");

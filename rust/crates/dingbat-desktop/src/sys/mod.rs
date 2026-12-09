@@ -48,6 +48,7 @@ pub mod objc;
 
 pub mod rtc;
 pub mod net;
+pub mod host_time;
 #[cfg(target_os = "macos")]
 pub mod cf;
 // D3: desktop_persist_test's rlimit/signal calls (headless, so not extra_d3)

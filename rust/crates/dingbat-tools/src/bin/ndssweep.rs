@@ -844,6 +844,7 @@ fn walk_dir_rec(dir: &str, out: &mut Vec<String>) {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let mut roms: Vec<String> = Vec::new();
     let mut one = String::new();
     let mut outdir = "ndssweep_out".to_string();

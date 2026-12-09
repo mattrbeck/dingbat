@@ -124,6 +124,7 @@ fn next_frame(frame: &mut isize) {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let mut positional: Vec<String> = Vec::new();
     let mut run_bios = false;
     let mut rtc_epoch: i64 = -1;

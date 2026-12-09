@@ -131,6 +131,7 @@ fn param_str(i: usize) -> String {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let param_count = std::env::args().count() - 1;
     let rom_path = param_str(1);
     let outp = param_str(2);

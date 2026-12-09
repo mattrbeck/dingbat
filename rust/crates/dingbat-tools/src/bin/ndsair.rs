@@ -252,6 +252,7 @@ fn getopt(args: &[String]) -> Vec<(bool, String, String)> {
 }
 
 fn main() {
+    dingbat_tools::nimstd::install_local_zone_offset();
     let mut frames: isize = 60;
     let mut outp = "ndsair.png".to_string();
     let mut bios = std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default();

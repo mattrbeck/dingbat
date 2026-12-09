@@ -55,6 +55,56 @@ fn cstr_out(slot: usize, s: String) -> *const c_char {
     })
 }
 
+// <time.h>'s struct tm as Darwin (and glibc) lay it out.
+#[cfg(unix)]
+#[repr(C)]
+struct Tm {
+    tm_sec: core::ffi::c_int,
+    tm_min: core::ffi::c_int,
+    tm_hour: core::ffi::c_int,
+    tm_mday: core::ffi::c_int,
+    tm_mon: core::ffi::c_int,
+    tm_year: core::ffi::c_int,
+    tm_wday: core::ffi::c_int,
+    tm_yday: core::ffi::c_int,
+    tm_isdst: core::ffi::c_int,
+    tm_gmtoff: core::ffi::c_long,
+    tm_zone: *const c_char,
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
+}
+
+/// Nim std/times' local offset, as rtc_calendar's `local_zone_offset`
+/// returns it: the local civil time of `unix` read back as if UTC, minus
+/// `unix` (what `-local(fromUnix(unix)).utcOffset` computes); 0 if
+/// localtime fails, as std/times.
+#[cfg(unix)]
+fn host_local_zone_offset(unix: i64) -> i64 {
+    let mut tm = Tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: core::ptr::null() };
+    // SAFETY: both pointers name live locals of the right C types; time_t is 64-bit here.
+    if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
+        return 0;
+    }
+    use dingbat_core::gba::rtc_calendar::days_from_civil;
+    let adj = days_from_civil(tm.tm_year as i64 + 1900, tm.tm_mon as i64 + 1, tm.tm_mday as i64) * 86400
+        + tm.tm_hour as i64 * 3600
+        + tm.tm_min as i64 * 60
+        + tm.tm_sec as i64;
+    adj - unix
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dingbat_init() {
+    // PORT: the core asks its host for the local time zone (Nim's RTCs ask
+    // std/times, i.e. this localtime call). Installed on the API's thread.
+    #[cfg(unix)]
+    dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
+    with_state(api::dingbat_init)
+}
+
 macro_rules! export {
     ($($name:ident($($a:ident: $t:ty),*) $(-> $r:ty)?;)*) => {$(
         #[unsafe(no_mangle)]
@@ -65,7 +115,6 @@ macro_rules! export {
 }
 
 export! {
-    dingbat_init();
     dingbat_unload(flush: i32);
     dingbat_reset() -> i32;
     dingbat_loaded() -> i32;
