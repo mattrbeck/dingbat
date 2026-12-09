@@ -82,3 +82,56 @@ proc apply_state_payload*(h: RsGb; payload: string): bool =
 proc rsAudioTake*(): string =
   ## Interleaved stereo float32 samples queued since the last call.
   take(dbr_audio_take_f32())
+
+# GBA and DS: the same shape as the GB handle.
+
+type
+  RsGba* = distinct pointer
+  RsNds* = distinct pointer
+
+proc dbr_gba_new(rom: ptr byte; len: csize_t): RsGba {.importc, cdecl.}
+proc dbr_gba_free(h: RsGba) {.importc, cdecl.}
+proc dbr_gba_step_frame(h: RsGba) {.importc, cdecl.}
+proc dbr_gba_input(h: RsGba; input, pressed: uint32) {.importc, cdecl.}
+proc dbr_gba_fb(h: RsGba): ptr UncheckedArray[uint16] {.importc, cdecl.}
+proc dbr_gba_state_payload(h: RsGba): DbrBuf {.importc, cdecl.}
+proc dbr_gba_apply_state_payload(h: RsGba; data: ptr byte; len: csize_t): uint32 {.importc, cdecl.}
+proc dbr_gba_freeze_rtc(h: RsGba; unix_secs: int64) {.importc, cdecl.}
+
+proc dbr_gba_set_audio_owner(h: RsGba; on: uint32) {.importc, cdecl.}
+proc set_audio_owner*(h: RsGba; on: bool) = dbr_gba_set_audio_owner(h, uint32(on))
+
+proc rsNewGba*(rom: string): RsGba = dbr_gba_new(bytes(rom), csize_t(rom.len))
+proc isNil*(h: RsGba): bool {.borrow.}
+proc free*(h: RsGba) = dbr_gba_free(h)
+proc step_frame*(h: RsGba) = dbr_gba_step_frame(h)
+proc handle_input*(h: RsGba; input: int; pressed: bool) = dbr_gba_input(h, uint32(input), uint32(pressed))
+proc framebuffer*(h: RsGba): ptr UncheckedArray[uint16] = dbr_gba_fb(h)
+proc state_payload*(h: RsGba): string = take(dbr_gba_state_payload(h))
+proc apply_state_payload*(h: RsGba; payload: string): bool =
+  dbr_gba_apply_state_payload(h, bytes(payload), csize_t(payload.len)) != 0
+proc freeze_rtc*(h: RsGba; unix_secs: int64) = dbr_gba_freeze_rtc(h, unix_secs)
+
+proc dbr_nds_new(rom: ptr byte; len: csize_t): RsNds {.importc, cdecl.}
+proc dbr_nds_free(h: RsNds) {.importc, cdecl.}
+proc dbr_nds_run_frame(h: RsNds) {.importc, cdecl.}
+proc dbr_nds_button(h: RsNds; button, pressed: uint32) {.importc, cdecl.}
+proc dbr_nds_touch(h: RsNds; x, y: int32; down: uint32) {.importc, cdecl.}
+proc dbr_nds_screen(h: RsNds; bottom: uint32): ptr UncheckedArray[uint16] {.importc, cdecl.}
+proc dbr_nds_state_payload(h: RsNds): DbrBuf {.importc, cdecl.}
+proc dbr_nds_load_state_payload(h: RsNds; data: ptr byte; len: csize_t): uint32 {.importc, cdecl.}
+proc dbr_nds_fixed_clock(h: RsNds; calendar_seconds: int64) {.importc, cdecl.}
+proc dbr_nds_audio_take(h: RsNds): DbrBuf {.importc, cdecl.}
+
+proc rsNewNds*(rom: string): RsNds = dbr_nds_new(bytes(rom), csize_t(rom.len))
+proc isNil*(h: RsNds): bool {.borrow.}
+proc free*(h: RsNds) = dbr_nds_free(h)
+proc run_frame*(h: RsNds) = dbr_nds_run_frame(h)
+proc set_button*(h: RsNds; button: int; pressed: bool) = dbr_nds_button(h, uint32(button), uint32(pressed))
+proc set_touch*(h: RsNds; x, y: int; down: bool) = dbr_nds_touch(h, int32(x), int32(y), uint32(down))
+proc screen*(h: RsNds; bottom: bool): ptr UncheckedArray[uint16] = dbr_nds_screen(h, uint32(bottom))
+proc state_payload*(h: RsNds): string = take(dbr_nds_state_payload(h))
+proc load_state_payload*(h: RsNds; payload: string): bool =
+  dbr_nds_load_state_payload(h, bytes(payload), csize_t(payload.len)) != 0
+proc set_fixed_clock*(h: RsNds; calendar_seconds: int64) = dbr_nds_fixed_clock(h, calendar_seconds)
+proc audio_take*(h: RsNds): string = take(dbr_nds_audio_take(h))

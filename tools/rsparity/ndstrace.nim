@@ -10,7 +10,7 @@
 
 import std/[os, strutils, strformat]
 import dingbat/nds/[nds, savestate]
-import dingbat/nds/io/[rtc, input]
+import dingbat/nds/io/[rtc, input, spu]
 import dingbat/gba/rtc_calendar
 import dingbat/common/serialize
 
@@ -45,6 +45,9 @@ proc main() =
   if data.len > 0: copyMem(addr bytes[0], unsafeAddr data[0], data.len)
   let n = new_nds(bytes, @[], @[], @[], force_hle = true)
   n.rtc.set_fixed_clock(n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0))
+  # TRACE_AUDIO=<path>: the frame's samples (f32 stereo) appended to a file.
+  var audio: File = nil
+  if getEnv("TRACE_AUDIO").len > 0: audio = open(getEnv("TRACE_AUDIO"), fmWrite)
   for f in 0 ..< frames:
     for (pf, btn) in presses:
       if pf == f: n.set_button(btn, true)
@@ -54,6 +57,11 @@ proc main() =
       if tf + 6 == f: n.set_touch(x, y, false)
     if f == dump_frame: writeFile(dump_path, n.state_payload())
     n.run_frame()
+    if audio != nil:
+      let pcm = n.spu.take_samples()
+      if pcm.len > 0: discard audio.writeBuffer(unsafeAddr pcm[0], pcm.len * 4)
+    # TRACE_LAST=1: only the last frame is hashed and printed (speed runs).
+    if getEnv("TRACE_LAST") == "1" and f != frames - 1: continue
     let st = n.state_payload()
     echo &"F {f} top={hash16(n.gpu.top):08X} bot={hash16(n.gpu.bottom):08X} st={fnv1a(st):08X} len={st.len} pc9={n.arm9.r[15]:08X} pc7={n.arm7.r[15]:08X}"
 

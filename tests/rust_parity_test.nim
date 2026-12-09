@@ -2,8 +2,13 @@
 ## out. Build rust/ first (cargo build --release -p dingbat-ffi).
 
 import std/[monotimes, times, strformat, os]
-import dingbat/common/[lz4, input]
+import dingbat/common/lz4
+import dingbat/common/input as cinput
 import dingbat/gb/gb
+import dingbat/gba/gba
+import dingbat/gba/rtc_calendar
+import dingbat/nds/[nds, savestate]
+import dingbat/nds/io/[rtc, input]
 import dingbat/rs/ffi
 
 var fails = 0
@@ -62,9 +67,9 @@ proc gbLockstep(path: string; frames: int) =
   var nimT, rsT: Duration
   for f in 0 ..< frames:
     if f == 30:
-      a.handle_input(Input.START, true); b.handle_input(ord(Input.START), true)
+      a.handle_input(cinput.Input.START, true); b.handle_input(ord(cinput.Input.START), true)
     if f == 36:
-      a.handle_input(Input.START, false); b.handle_input(ord(Input.START), false)
+      a.handle_input(cinput.Input.START, false); b.handle_input(ord(cinput.Input.START), false)
     if f == frames div 2:
       let sa = a.state_payload()
       let sb = b.state_payload()
@@ -87,8 +92,87 @@ proc gbLockstep(path: string; frames: int) =
   b.free()
   echo &"gb lockstep {extractFilename(path)}: {frames} frames, nim {nimT.inMilliseconds} ms, rust {rsT.inMilliseconds} ms"
 
+proc gbaLockstep(path: string; frames: int) =
+  let rom = readFile(path)
+  let a = new_gba("", path, run_bios = false, use_hle = true)
+  a.post_init()
+  a.enable_deterministic_rtc(1_700_000_000)
+  for i in 0 ..< a.storage.memory.len: a.storage.memory[i] = 0xFF
+  a.storage.save_path = ""
+  let b = rsNewGba(rom)
+  check "gba boots " & path, not b.isNil
+  b.freeze_rtc(1_700_000_000)
+  b.set_audio_owner(false)   # no audio thread here to drain the queue
+  var nimT, rsT: Duration
+  for f in 0 ..< frames:
+    if f mod 120 == 60:
+      a.handle_input(cinput.Input.A, true); b.handle_input(ord(cinput.Input.A), true)
+    if f mod 120 == 66:
+      a.handle_input(cinput.Input.A, false); b.handle_input(ord(cinput.Input.A), false)
+    if f == frames div 2:
+      let sa = gba.state_payload(a)
+      let sb = b.state_payload()
+      check "gba cross-load into rust", b.apply_state_payload(sa)
+      gba.apply_state_payload(a, sb)
+    let t0 = getMonoTime()
+    gba.step_frame(a)
+    let t1 = getMonoTime()
+    b.step_frame()
+    let t2 = getMonoTime()
+    nimT += t1 - t0; rsT += t2 - t1
+    discard rsAudioTake()
+    if not equalMem(addr a.ppu.framebuffer[0], b.framebuffer, a.ppu.framebuffer.len * 2):
+      check &"gba framebuffer {path} frame {f}", false
+      break
+    if gba.state_payload(a) != b.state_payload():
+      check &"gba state {path} frame {f}", false
+      break
+  b.free()
+  echo &"gba lockstep {extractFilename(path)}: {frames} frames, nim {nimT.inMilliseconds} ms, rust {rsT.inMilliseconds} ms"
+
+proc ndsLockstep(path: string; frames: int) =
+  let rom = readFile(path)
+  var bytes = newSeq[uint8](rom.len)
+  copyMem(addr bytes[0], unsafeAddr rom[0], rom.len)
+  let a = new_nds(bytes, @[], @[], @[], force_hle = true)
+  let clock = to_calendar_seconds(2004, 1, 1, 0, 0, 0)
+  a.rtc.set_fixed_clock(a.sched, clock)
+  let b = rsNewNds(rom)
+  check "nds boots " & path, not b.isNil
+  b.set_fixed_clock(clock)
+  var nimT, rsT: Duration
+  for f in 0 ..< frames:
+    if f mod 120 == 60:
+      a.set_button(nbA, true); b.set_button(ord(nbA), true)
+    if f mod 120 == 66:
+      a.set_button(nbA, false); b.set_button(ord(nbA), false)
+    if f == frames div 2:
+      let sa = savestate.state_payload(a)
+      let sb = b.state_payload()
+      check "nds cross-load into rust", b.load_state_payload(sa)
+      check "nds cross-load into nim", a.load_state_payload(sb)
+    let t0 = getMonoTime()
+    a.run_frame()
+    let t1 = getMonoTime()
+    b.run_frame()
+    let t2 = getMonoTime()
+    nimT += t1 - t0; rsT += t2 - t1
+    if not equalMem(addr a.gpu.top[0], b.screen(false), 256 * 192 * 2) or
+       not equalMem(addr a.gpu.bottom[0], b.screen(true), 256 * 192 * 2):
+      check &"nds screens {path} frame {f}", false
+      break
+    if f mod 10 == 0 and savestate.state_payload(a) != b.state_payload():
+      check &"nds state {path} frame {f}", false
+      break
+  b.free()
+  echo &"nds lockstep {extractFilename(path)}: {frames} frames, nim {nimT.inMilliseconds} ms, rust {rsT.inMilliseconds} ms"
+
 for i in 1 .. paramCount():
-  gbLockstep(paramStr(i), 1200)
+  let p = paramStr(i)
+  case splitFile(p).ext
+  of ".gba": gbaLockstep(p, 1200)
+  of ".nds": ndsLockstep(p, 600)
+  else: gbLockstep(p, 1200)
 
 if fails == 0: echo "rust parity: all passed"
 quit(if fails == 0: 0 else: 1)

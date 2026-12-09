@@ -427,6 +427,356 @@
    "state": "ported",
    "rust": "crates/dingbat-core/src/common/web_audio.rs",
    "note": "The bare-wasm page reads it after each frame."
+  },
+  "gba/apu/dma_channels.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/apu/dma_channels.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/apu/psg_host.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/apu/psg_host.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/apu.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/apu.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/arm/arm.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/arm/arm.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/arm/lut.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/arm/lut.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/bus.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/bus.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/cartridge.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/cartridge.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/contention.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/contention.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/cpu.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/cpu.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/dma.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/dma.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/gba.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/gba.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/gpio.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/gpio.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/gs_bon.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/gs_bon.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/hle_bios.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/hle_bios.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/hle_bios_image.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/hle_bios_image.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/hle_sound.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/hle_sound.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/interrupts.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/interrupts.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/keypad.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/keypad.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/mmio.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/mmio.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/mp2k.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/mp2k.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/pipeline.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/pipeline.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/ppu.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/ppu.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/reg.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/reg.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/rtc.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/rtc.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/rtc_calendar.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/rtc_calendar.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/savestate.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/savestate.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/serial.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/serial.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/storage/eeprom.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/storage/eeprom.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/storage/flash.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/storage/flash.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/storage/pending.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/storage/pending.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/storage/sram.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/storage/sram.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/storage.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/storage.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/storage_chip.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/storage_chip.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/thumb/thumb.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/thumb/thumb.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/timer.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/timer.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/waitloop.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/waitloop.rs",
+   "note": "Lockstep-identical to Nim."
+  },
+  "nds/arm/cp15.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/arm/cp15.rs",
+   "note": ""
+  },
+  "nds/arm/cpu.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/arm/cpu.rs",
+   "note": ""
+  },
+  "nds/boot.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/boot.rs",
+   "note": ""
+  },
+  "nds/bus7.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/bus7.rs",
+   "note": ""
+  },
+  "nds/bus9.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/bus9.rs",
+   "note": ""
+  },
+  "nds/cheats.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/cheats.rs",
+   "note": ""
+  },
+  "nds/gpu/engine2d.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/gpu/engine2d.rs",
+   "note": ""
+  },
+  "nds/gpu/gpu.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/gpu/gpu.rs",
+   "note": ""
+  },
+  "nds/gpu3d/geometry.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/gpu3d/geometry.rs",
+   "note": ""
+  },
+  "nds/gpu3d/gpu3d.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/gpu3d/gpu3d.rs",
+   "note": ""
+  },
+  "nds/gpu3d/gpuexport.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/gpu3d/gpuexport.rs",
+   "note": ""
+  },
+  "nds/gpu3d/render.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/gpu3d/render.rs",
+   "note": ""
+  },
+  "nds/hle_bios.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/hle_bios.rs",
+   "note": ""
+  },
+  "nds/hle_bios_image.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/hle_bios_image.rs",
+   "note": ""
+  },
+  "nds/io/backup.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/backup.rs",
+   "note": ""
+  },
+  "nds/io/cart.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/cart.rs",
+   "note": ""
+  },
+  "nds/io/cartcrypt.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/cartcrypt.rs",
+   "note": ""
+  },
+  "nds/io/divsqrt.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/divsqrt.rs",
+   "note": ""
+  },
+  "nds/io/dma.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/dma.rs",
+   "note": ""
+  },
+  "nds/io/input.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/input.rs",
+   "note": ""
+  },
+  "nds/io/ipc.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/ipc.rs",
+   "note": ""
+  },
+  "nds/io/irq.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/irq.rs",
+   "note": ""
+  },
+  "nds/io/mic.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/mic.rs",
+   "note": ""
+  },
+  "nds/io/rtc.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/rtc.rs",
+   "note": ""
+  },
+  "nds/io/slot2.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/slot2.rs",
+   "note": ""
+  },
+  "nds/io/spi.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/spi.rs",
+   "note": ""
+  },
+  "nds/io/spu.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/spu.rs",
+   "note": ""
+  },
+  "nds/io/timers.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/timers.rs",
+   "note": ""
+  },
+  "nds/io/wifi.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/io/wifi.rs",
+   "note": ""
+  },
+  "nds/mem/vram.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/mem/vram.rs",
+   "note": ""
+  },
+  "nds/nds.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/nds.rs",
+   "note": ""
+  },
+  "nds/savestate.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/savestate.rs",
+   "note": ""
+  },
+  "nds/sched.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/sched.rs",
+   "note": ""
+  },
+  "nds/timing.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-core/src/nds/timing.rs",
+   "note": ""
   }
  }
 }

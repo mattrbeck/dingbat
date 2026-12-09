@@ -213,3 +213,31 @@ same proc names. `std/times` clock reads go through `crate::common::host`.
   or helper you need, list it in your final report instead.
 - Final report: the files written, Nim lines covered, every `// PORT:` note,
   and any proc you could not translate literally and why.
+
+## Checking a core against Nim
+
+Three checks, cheapest first. All compare the frame's pixels and the whole
+save-state payload, so one flipped bit anywhere in the machine shows up.
+
+- **Lockstep from traces.** `python3 tools/rsparity/lockstep.py
+  --core=gb|gba|nds [--frames=N] [--press=<frame>:<btn>,...] rom...` runs
+  `<core>trace_nim` (built from `tools/rsparity/<core>trace.nim`; the build
+  line is in each file's header) and `dingbat-rs <core>trace`, and reports
+  the first differing frame. `--dump=<frame>:<path>` on either tracer and
+  `--load=` on the Rust one move a state across. `--insn=<frame>` (GB, GBA)
+  prints one line per instruction for that frame. `TRACE_LAST=1` hashes only
+  the last frame (speed runs).
+- **In one process.** `tests/rust_parity_test.nim` links the Nim cores and
+  `libdingbat_rs.a` together and steps both, cross-loading save states at
+  the midpoint: `./dingbat_rust_parity_test a.gb b.gba c.nds`.
+- **The wasm build.** `node rust/web/trace.mjs <rom> <frames>` prints the
+  same hashes from `dingbat_web.wasm`.
+
+Audio is compared from dumps (`DINGBAT_GBA_AUDIO_DUMP`, `TRACE_AUDIO` for the
+DS). On arm64 the Nim build must pass `--passC:-ffp-contract=off` for a
+byte-exact match: see "Floats" in PORT_NOTES.md.
+
+A wrong `else` is the one mistake that survived to a lockstep run: Nim's
+indentation attached a branch to an inner `if`, the Rust braces to the outer
+one. It only shows on the path that takes the branch, so check nesting
+against the Nim's indent widths when translating a dense chain.

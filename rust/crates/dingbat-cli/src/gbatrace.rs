@@ -76,6 +76,7 @@ pub fn run(args: &[String]) -> i32 {
     // A fresh chip and nothing written back, whatever sits beside the ROM.
     gba.storage.memory.fill(0xFF);
     gba.storage.save_path = String::new();
+    let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
         for &(pf, btn) in &presses {
             if pf == f {
@@ -102,6 +103,9 @@ pub fn run(args: &[String]) -> i32 {
         TRACING.set(f == insn_frame);
         step_frame(&mut gba);
         TRACING.set(false);
+        if last_only && f != frames - 1 {
+            continue;
+        }
         let st = state_payload(&mut gba);
         let mut fb = Vec::with_capacity(gba.ppu.framebuffer.len() * 2);
         for &p in gba.ppu.framebuffer.iter() {

@@ -75,6 +75,7 @@ pub fn run(args: &[String]) -> i32 {
     post_init(&mut gb);
     gb.cartridge.sav_path = String::new();
     gbfuzz_trace_hook.set(Some(trace_hook));
+    let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
         for &(pf, btn) in &presses {
             if pf == f {
@@ -103,6 +104,9 @@ pub fn run(args: &[String]) -> i32 {
         TRACING.set(f == insn_frame);
         step_frame(&mut gb);
         TRACING.set(false);
+        if last_only && f != frames - 1 {
+            continue;
+        }
         let st = state_payload(&mut gb);
         let mut fb = Vec::with_capacity(gb.ppu.framebuffer.len() * 2);
         for &p in gb.ppu.framebuffer.iter() {

@@ -195,3 +195,233 @@ pub extern "C" fn dbr_audio_take_f32() -> *mut DbrBuf {
     let v = dingbat_core::common::audio_out::audio_take_f32();
     buf_out(v.iter().flat_map(|s| s.to_ne_bytes()).collect())
 }
+
+// ---------------------------------------------------------------------------
+// GBA and DS behind the same kind of handle.
+
+use dingbat_core::gba;
+use dingbat_core::nds::{nds as ds, savestate as ds_state, types::Nds, types::NdsBoot, types::NdsButton};
+
+/// One Game Boy Advance. Opaque to C.
+pub struct DbrGba(Box<gba::Gba>);
+
+/// # Safety
+/// `h` must be a live handle from `dbr_gba_new`, used by one thread at a time.
+unsafe fn gba_of<'a>(h: *mut DbrGba) -> &'a mut gba::Gba {
+    // SAFETY: the caller's contract above.
+    unsafe { &mut (*h).0 }
+}
+
+/// Boots a ROM image on the built-in BIOS replacement. Null if the image is
+/// too short or cannot start.
+///
+/// # Safety
+/// (`rom`, `len`) must be readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_new(rom: *const u8, len: usize) -> *mut DbrGba {
+    // SAFETY: the caller's contract above.
+    let rom = unsafe { bytes_in(rom, len) };
+    if rom.len() < 0xC0 {
+        return core::ptr::null_mut();
+    }
+    let mut g = gba::new_gba_from_bytes(rom.to_vec(), None, None, false, true, false);
+    if gba::post_init(&mut g).is_err() {
+        return core::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(DbrGba(g)))
+}
+
+/// # Safety
+/// `h` must be a handle from `dbr_gba_new`, freed at most once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_free(h: *mut DbrGba) {
+    if !h.is_null() {
+        // SAFETY: the caller's contract above.
+        drop(unsafe { Box::from_raw(h) });
+    }
+}
+
+/// # Safety
+/// `h`: see `gba_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_step_frame(h: *mut DbrGba) {
+    // SAFETY: the caller's contract above.
+    gba::step_frame(unsafe { gba_of(h) });
+}
+
+/// `input` is the ordinal of Nim's `Input`.
+///
+/// # Safety
+/// `h`: see `gba_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_input(h: *mut DbrGba, input: u32, pressed: u32) {
+    if let Some(inp) = Input::ALL.get(input as usize) {
+        // SAFETY: the caller's contract above.
+        gba::handle_input(unsafe { gba_of(h) }, *inp, pressed != 0);
+    }
+}
+
+/// The 240x160 BGR555 framebuffer.
+///
+/// # Safety
+/// `h`: see `gba_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_fb(h: *mut DbrGba) -> *const u16 {
+    // SAFETY: the caller's contract above.
+    unsafe { gba_of(h) }.ppu.framebuffer.as_ptr()
+}
+
+/// # Safety
+/// `h`: see `gba_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_state_payload(h: *mut DbrGba) -> *mut DbrBuf {
+    // SAFETY: the caller's contract above.
+    buf_out(gba::state_payload(unsafe { gba_of(h) }))
+}
+
+/// 1 on success, 0 if the payload was refused.
+///
+/// # Safety
+/// `h`: see `gba_of`; (`data`, `len`) must be readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_apply_state_payload(h: *mut DbrGba, data: *const u8, len: usize) -> u32 {
+    // SAFETY: the caller's contract above.
+    let (g, data) = unsafe { (gba_of(h), bytes_in(data, len)) };
+    gba::apply_state_payload(g, data).is_ok() as u32
+}
+
+/// Freezes the cartridge clock (tests).
+///
+/// # Safety
+/// `h`: see `gba_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_freeze_rtc(h: *mut DbrGba, unix_secs: i64) {
+    // SAFETY: the caller's contract above.
+    gba::enable_deterministic_rtc(unsafe { gba_of(h) }, unix_secs);
+}
+
+/// One DS. Opaque to C.
+pub struct DbrNds(Box<Nds>);
+
+/// # Safety
+/// `h` must be a live handle from `dbr_nds_new`, used by one thread at a time.
+unsafe fn nds_of<'a>(h: *mut DbrNds) -> &'a mut Nds {
+    // SAFETY: the caller's contract above.
+    unsafe { &mut (*h).0 }
+}
+
+/// Boots a ROM image: built-in BIOS replacement, direct boot.
+///
+/// # Safety
+/// (`rom`, `len`) must be readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_new(rom: *const u8, len: usize) -> *mut DbrNds {
+    // SAFETY: the caller's contract above.
+    let rom = unsafe { bytes_in(rom, len) };
+    if rom.len() < 0x200 {
+        return core::ptr::null_mut();
+    }
+    let n = ds::new_nds(rom.to_vec(), vec![], vec![], vec![], true, NdsBoot::nbDirect);
+    Box::into_raw(Box::new(DbrNds(n)))
+}
+
+/// # Safety
+/// `h` must be a handle from `dbr_nds_new`, freed at most once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_free(h: *mut DbrNds) {
+    if !h.is_null() {
+        // SAFETY: the caller's contract above.
+        drop(unsafe { Box::from_raw(h) });
+    }
+}
+
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_run_frame(h: *mut DbrNds) {
+    // SAFETY: the caller's contract above.
+    ds::run_frame(unsafe { nds_of(h) });
+}
+
+/// `button` is the ordinal of Nim's `NdsButton`.
+///
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_button(h: *mut DbrNds, button: u32, pressed: u32) {
+    if let Some(b) = NdsButton::ALL.get(button as usize) {
+        // SAFETY: the caller's contract above.
+        ds::set_button(unsafe { nds_of(h) }, *b, pressed != 0);
+    }
+}
+
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_touch(h: *mut DbrNds, x: i32, y: i32, down: u32) {
+    // SAFETY: the caller's contract above.
+    ds::set_touch(unsafe { nds_of(h) }, x as isize, y as isize, down != 0);
+}
+
+/// A 256x192 BGR555 screen: `bottom` 0 for the top one.
+///
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_screen(h: *mut DbrNds, bottom: u32) -> *const u16 {
+    // SAFETY: the caller's contract above.
+    let n = unsafe { nds_of(h) };
+    if bottom != 0 { n.gpu.bottom.as_ptr() } else { n.gpu.top.as_ptr() }
+}
+
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_state_payload(h: *mut DbrNds) -> *mut DbrBuf {
+    // SAFETY: the caller's contract above.
+    buf_out(ds_state::state_payload(unsafe { nds_of(h) }, false))
+}
+
+/// 1 on success; on refusal the machine is left as it was.
+///
+/// # Safety
+/// `h`: see `nds_of`; (`data`, `len`) must be readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_load_state_payload(h: *mut DbrNds, data: *const u8, len: usize) -> u32 {
+    // SAFETY: the caller's contract above.
+    let (n, data) = unsafe { (nds_of(h), bytes_in(data, len)) };
+    ds_state::load_state_payload(n, data) as u32
+}
+
+/// Pins the clock to a calendar time (tests).
+///
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_fixed_clock(h: *mut DbrNds, calendar_seconds: i64) {
+    // SAFETY: the caller's contract above.
+    ds::set_fixed_clock(unsafe { nds_of(h) }, calendar_seconds);
+}
+
+/// The frame's interleaved stereo f32 samples, as bytes.
+///
+/// # Safety
+/// `h`: see `nds_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_nds_audio_take(h: *mut DbrNds) -> *mut DbrBuf {
+    // SAFETY: the caller's contract above.
+    let v = dingbat_core::nds::spu::take_samples(&mut unsafe { nds_of(h) }.spu);
+    buf_out(v.iter().flat_map(|s| s.to_ne_bytes()).collect())
+}
+
+/// Whether this GBA feeds the shared audio queue. A host with no audio
+/// thread draining it (a test, a batch run) must pass 0, or the core's
+/// pacing waits on a full queue forever.
+///
+/// # Safety
+/// `h`: see `gba_of`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dbr_gba_set_audio_owner(h: *mut DbrGba, on: u32) {
+    // SAFETY: the caller's contract above.
+    unsafe { gba_of(h) }.apu.owns_audio = on != 0;
+}

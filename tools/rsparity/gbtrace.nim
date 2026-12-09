@@ -54,6 +54,8 @@ proc main() =
     tracing = f == insn_frame
     gb.step_frame()
     tracing = false
+    # TRACE_LAST=1: only the last frame is hashed and printed (speed runs).
+    if getEnv("TRACE_LAST") == "1" and f != frames - 1: continue
     let st = gb.state_payload()
     let fb = gb.ppu.framebuffer
     let fbh = fnv1a(toOpenArray(cast[ptr UncheckedArray[byte]](unsafeAddr fb[0]), 0, fb.len * 2 - 1))

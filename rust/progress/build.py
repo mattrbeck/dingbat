@@ -96,6 +96,10 @@ targets = "\n".join(
     + f'<td class="note">{esc(t["note"])}</td></tr>' for t in st["targets"])
 findings = "\n".join(f'<li><b>{esc(f["title"])}</b> {esc(f["body"])}</li>' for f in st["findings"])
 log = "\n".join(f'<li><time>{esc(e["when"])}</time><span>{esc(e["what"])}</span></li>' for e in reversed(st["log"]))
+results = "\n".join(
+    "<tr>" + "".join(f'<td class="{"num" if i in (1, 2) else "note" if i == 5 else ""}">{esc(c)}</td>' for i, c in enumerate(r)) + "</tr>"
+    for r in st.get("results", []))
+verdict = "\n".join(f'<li><b>{esc(v["title"])}</b> {esc(v["body"])}</li>' for v in st.get("verdict", []))
 now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
 head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 
@@ -179,6 +183,9 @@ tr.s-todo .path:first-child {{ color: var(--muted); }}
 <div><h2>Targets</h2><div class="scroll"><table><thead><tr><th>Target</th><th>Rust triple</th><th>Builds</th><th>Links with Nim</th><th>Runs</th><th>Notes</th></tr></thead><tbody>{targets}</tbody></table></div>
 <h2 style="margin-top:14px">Work log</h2><ul class="log">{log}</ul></div>
 </div>
+<div><h2>Evaluation</h2><p class="note">Each Rust core against its Nim original: every frame's pixels and the whole save state must be byte-identical.</p></div>
+<div class="scroll"><table><thead><tr><th>Core</th><th class="num">ROMs run</th><th class="num">Identical</th><th>Speed, Rust vs Nim</th><th>Audio</th><th>Notes</th></tr></thead><tbody>{results}</tbody></table></div>
+<ul class="findings">{verdict}</ul>
 <div><h2>Findings and rough edges</h2></div>
 <ul class="findings">{findings}</ul>
 <div><h2>Modules</h2><p class="note">Every Nim source file and where it stands. The bars show verified, ported and in-progress lines.</p></div>

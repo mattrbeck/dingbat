@@ -62,6 +62,8 @@ pub fn run(args: &[String]) -> i32 {
     };
     let mut n = new_nds(bytes, vec![], vec![], vec![], true, NdsBoot::nbDirect);
     set_fixed_clock(&mut n, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    let mut audio = std::env::var("TRACE_AUDIO").ok().map(|p| std::fs::File::create(p).unwrap());
+    let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
         for &(pf, btn) in &presses {
             if pf == f {
@@ -91,6 +93,18 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         run_frame(&mut n);
+        if let Some(file) = audio.as_mut() {
+            use std::io::Write;
+            let pcm = dingbat_core::nds::spu::take_samples(&mut n.spu);
+            let mut bytes = Vec::with_capacity(pcm.len() * 4);
+            for v in pcm {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            file.write_all(&bytes).unwrap();
+        }
+        if last_only && f != frames - 1 {
+            continue;
+        }
         let st = state_payload(&mut n, false);
         println!(
             "F {f} top={:08X} bot={:08X} st={:08X} len={} pc9={:08X} pc7={:08X}",
