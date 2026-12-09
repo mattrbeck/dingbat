@@ -1,5 +1,5 @@
 {
- "now": "The whole Game Boy / Color core runs in Rust and matches the Nim core exactly on all 4,510 GB test ROMs: same framebuffer and same save-state bytes every frame. A minimal web page plays games from the Rust core alone. The GBA data model is laid out and nine agents are translating the GBA core; a tenth is laying out the DS data model.",
+ "now": "All three cores (Game Boy / Color, GBA, DS) now run in Rust and match the Nim cores bit for bit: same pixels and same save-state bytes on every frame of all 5,644 ROMs tried, natively and as WebAssembly. A headless runner, a web page on bare wasm and a C API for the Nim / iOS front ends drive them. Link play and the existing app front ends are the part not moved.",
  "targets_ok": "4 / 4",
  "phases": [
   {
@@ -33,19 +33,19 @@
    "detail": "Cartridges, CPU, memory, timer, PPU, APU, save states. Checked by running both cores in lockstep and comparing state bytes."
   },
   {
-   "state": "wip",
+   "state": "done",
    "title": "Minimal front ends",
-   "detail": "Headless runner and a web page on bare wasm work. A C API lets the Nim front ends and iOS drive the Rust core; not yet wired into the apps."
+   "detail": "Headless runner, a web page on bare wasm (GB, GBA, DS with touch) and a C API with Nim bindings for all three cores. The shipping web, iOS and desktop front ends still run the Nim cores."
   },
   {
-   "state": "wip",
+   "state": "done",
    "title": "GBA core, then DS core",
-   "detail": "GBA: data model done, nine translators running. DS: data model in progress."
+   "detail": "GBA: 19,000 Nim lines by nine translators, one wrong branch found by the sweep and fixed. DS: 20,000 lines by seven translators, matched Nim on the first run."
   },
   {
-   "state": "todo",
+   "state": "done",
    "title": "Evaluation",
-   "detail": "Speed, binary size, test results, what the approach costs and whether to continue."
+   "detail": "Results and verdict below."
   }
  ],
  "targets": [
@@ -55,7 +55,7 @@
    "builds": "yes",
    "links": "yes",
    "runs": "yes",
-   "note": "Parity test passes; LZ4 14 ms Nim, 15 ms Rust."
+   "note": "All three cores run; in-process parity test passes for GB, GBA and DS."
   },
   {
    "name": "Web (emscripten)",
@@ -63,7 +63,15 @@
    "builds": "yes",
    "links": "yes",
    "runs": "yes",
-   "note": "Linked by emcc with the Nim objects; passes under node."
+   "note": "Library with all three cores builds; the GB-era link with the Nim objects passed under node."
+  },
+  {
+   "name": "Web (bare wasm, Rust only)",
+   "triple": "wasm32-unknown-unknown",
+   "builds": "yes",
+   "links": "n/a",
+   "runs": "yes",
+   "note": "The demo page: 2.5 MB (600 KB gzipped) for all three cores, no JS glue. Hashes equal native Nim for GB, GBA and DS."
   },
   {
    "name": "iOS device",
@@ -71,7 +79,7 @@
    "builds": "yes",
    "links": "yes",
    "runs": "not run",
-   "note": "Links against the iPhoneOS SDK."
+   "note": "Library with all three cores builds and links; not run on a device or simulator."
   },
   {
    "name": "iOS simulator",
@@ -79,7 +87,7 @@
    "builds": "yes",
    "links": "yes",
    "runs": "not run",
-   "note": "Links; no simulator was booted to run it."
+   "note": "Library with all three cores builds and links; not run on a device or simulator."
   }
  ],
  "findings": [
@@ -122,6 +130,26 @@
   {
    "title": "Module globals became thread-locals, except audio.",
    "body": "Nim module-level vars are per-thread in the port so the core stays free of unsafe. The audio queue is the exception: the platform audio thread drains what the emulator thread fills, so it is one mutex-guarded queue."
+  },
+  {
+   "title": "The DS save state is driven by Nim reflection.",
+   "body": "Nim walks every object's fields at compile time. Rust has no equivalent without a derive macro, so the port has hand-written walkers plus a test that each visits exactly its type's fields in order. Adding a field means touching the walker; the test catches a miss."
+  },
+  {
+   "title": "Host time zone and clock need hooks.",
+   "body": "std Rust cannot ask for the local UTC offset, and bare wasm has no clock at all. The front end hands both in. Until an iOS or desktop host installs the offset hook, a non-frozen cartridge clock reads UTC."
+  },
+  {
+   "title": "A wrong else is the bug to watch for.",
+   "body": "Nim's indentation attached a branch to an inner if; the translation attached it to the outer one. It compiles, and only the one test ROM that takes that path showed it. A structural checker written afterwards found no other case in about 16,000 control-flow sites across all three cores."
+  },
+  {
+   "title": "Debug builds and knobs were dropped or frozen.",
+   "body": "The when-defined debug paths (tracers, profilers, capture surveys) are not in the port, and the several hundred tuning knobs are constants read from the environment at compile time. Workable, but the cycle-hunt workflow that sweeps knobs would need its tooling redone."
+  },
+  {
+   "title": "Panics replace caught Defects.",
+   "body": "Where Nim catches an index error at the C boundary and carries on (a corrupt save state, a hostile ROM), Rust aborts. Load paths return errors instead, but the app-level 'never crash on bad input' guarantee has to be re-earned with fuzzing."
   }
  ],
  "log": [
@@ -180,6 +208,30 @@
   {
    "when": "12-09 09:40",
    "what": "GBA data model (2,000 lines), generated ARM and Thumb dispatch tables, and a nine-way work split. Nine translators started. GBA lockstep tracer built for the Nim side."
+  },
+  {
+   "when": "12-09 09:36",
+   "what": "GBA core translated by nine agents (19,000 Nim lines). First lockstep runs match Nim: 8 test ROMs, then 8 commercial games over 3,000 frames with input."
+  },
+  {
+   "when": "12-09 09:38",
+   "what": "DS data model and dispatch-table macros done; seven translators started on the DS core."
+  },
+  {
+   "when": "12-09 09:54",
+   "what": "GBA sweep: 605 of 606 test ROMs identical. GBA added to the web page; the wasm build matches native Nim."
+  },
+  {
+   "when": "12-09 10:02",
+   "what": "The one GBA divergence traced to an else attached to the wrong if in the interrupt pipeline; fixed, 606 of 606. DS core complete and identical to Nim on its first run, including the 6 MB save state."
+  },
+  {
+   "when": "12-09 10:23",
+   "what": "DS in the web page (two screens, touch) and matching native Nim as wasm. C API and in-process test cover all three cores, with save states swapped both ways. GBA and DS audio compared. Static audit of branch structure across GB, DS and shared code: clean."
+  },
+  {
+   "when": "12-09 10:45",
+   "what": "DS sweep done: 517 of 517 test ROMs and three games over 1,800 frames with input, all identical to Nim. Every core is now verified."
   }
  ],
  "modules": {
@@ -609,174 +661,267 @@
    "note": "Lockstep-identical to Nim."
   },
   "nds/arm/cp15.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/arm/cp15.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/arm/cpu.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/arm/cpu.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/boot.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/boot.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/bus7.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/bus7.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/bus9.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/bus9.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/cheats.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/cheats.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/gpu/engine2d.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/gpu/engine2d.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/gpu/gpu.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/gpu/gpu.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/gpu3d/geometry.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/gpu3d/geometry.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/gpu3d/gpu3d.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/gpu3d/gpu3d.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/gpu3d/gpuexport.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/gpu3d/gpuexport.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/gpu3d/render.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/gpu3d/render.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/hle_bios.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/hle_bios.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/hle_bios_image.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/hle_bios_image.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/backup.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/backup.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/cart.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/cart.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/cartcrypt.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/cartcrypt.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/divsqrt.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/divsqrt.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/dma.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/dma.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/input.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/input.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/ipc.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/ipc.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/irq.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/irq.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/mic.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/mic.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/rtc.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/rtc.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/slot2.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/slot2.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/spi.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/spi.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/spu.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/spu.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/timers.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/timers.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/io/wifi.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/io/wifi.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/mem/vram.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/mem/vram.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/nds.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/nds.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/savestate.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/savestate.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/sched.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/sched.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
   },
   "nds/timing.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/nds/timing.rs",
-   "note": ""
+   "note": "Lockstep-identical to Nim."
+  },
+  "gba/link.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Deferred: link play."
+  },
+  "gba/netcore.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Deferred: link play."
+  },
+  "gba/netlink.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Deferred: link play."
+  },
+  "gba/rollback.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Deferred: rollback netplay."
+  },
+  "nds/air.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Deferred: wireless link."
+  },
+  "nds/rewinding.nim": {
+   "state": "todo",
+   "rust": "",
+   "note": "Deferred: rewind."
+  },
+  "nds/quirky.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Debug-only or empty; not needed."
+  },
+  "nds/gpu/capsurvey.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Debug-only or empty; not needed."
+  },
+  "gba/storage/none.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Debug-only or empty; not needed."
   }
- }
+ },
+ "results": [
+  [
+   "Game Boy / Color",
+   "4,510",
+   "4,510",
+   "24-32% faster (Pok\u00e9mon Blue, Crystal; 6,000 frames)",
+   "Identical once Nim is built without fused multiply-add",
+   "986 ROMs x 600 frames, 3,524 x 40 frames, two games 1,500 frames with input."
+  ],
+  [
+   "Game Boy Advance",
+   "614",
+   "614",
+   "9% faster to 17% slower over four games (3,000 frames)",
+   "Identical once Nim is built without fused multiply-add",
+   "606 test ROMs x 600 frames, eight games x 3,000 frames with input. One translation bug found and fixed (cyclelaws/f6q)."
+  ],
+  [
+   "DS",
+   "520",
+   "520",
+   "Even to 19% slower over three games (1,500 frames); the slow one is 3D-heavy",
+   "Byte-identical",
+   "517 test ROMs x 300 frames, three games x 1,800 frames with buttons and touch. No translation bug found."
+  ]
+ ],
+ "verdict": [
+  {
+   "title": "The approach works.",
+   "body": "A line-for-line translation, checked by hashing the whole save state every frame, got 60,000 lines of timing-sensitive core across in a day with one bug reaching a test run. The save-state oracle is what makes that possible: any wrong bit anywhere shows on the frame it happens. Save states written by either language load in the other, so a switch would not strand anyone's saves."
+  },
+  {
+   "title": "Speed is about even, not a win.",
+   "body": "GB is a quarter faster; GBA is level; DS is level to a fifth slower where the 3D rasteriser dominates (bounds checks Nim turns off there, and clones where Nim copies). Nothing here was tuned: this is the literal translation with index checks on everywhere."
+  },
+  {
+   "title": "Migrate by whole core, not by module.",
+   "body": "Only common/ has real seams. Each core is one translation unit sharing one machine object, so the workable unit of replacement is a core behind the front-end API. A build can ship GB from Rust and GBA from Nim; it cannot ship half a GBA."
+  },
+  {
+   "title": "What is left is the front ends, and that is the bigger job.",
+   "body": "The web, iOS and desktop front ends (8,200 lines, about 300 exported calls) reach into core fields directly. Driving the Rust cores from them needs an accessor API of that size, or the front ends ported too. Link play, rollback netplay and rewind (2,200 lines plus shared rewind code) were left out and touch that same surface."
+  },
+  {
+   "title": "No unsafe in the cores.",
+   "body": "dingbat-core forbids it outright. The only unsafe is pointer handling at the C boundary and the export attributes of the wasm page."
+  }
+ ]
 }
