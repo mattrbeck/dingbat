@@ -4,6 +4,24 @@ use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gba::*;
 
+thread_local! {
+    static TRACING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn trace_hook(gba: &mut Gba) {
+    if TRACING.get() {
+        let mut line = String::from("I");
+        for i in 0..16 {
+            line.push_str(&format!(" {:08X}", gba.cpu.r[i]));
+        }
+        println!(
+            "{line} cpsr={:08X} t={}",
+            gba.cpu.cpsr.0,
+            gba.scheduler.cycles as i64 + gba.bus.cycles as i64
+        );
+    }
+}
+
 fn parse_input(s: &str) -> Option<Input> {
     Input::ALL.iter().copied().find(|i| format!("{i:?}").eq_ignore_ascii_case(s))
 }
@@ -11,13 +29,16 @@ fn parse_input(s: &str) -> Option<Input> {
 pub fn run(args: &[String]) -> i32 {
     let mut rom = String::new();
     let mut frames: isize = 60;
+    let mut insn_frame: isize = -1;
     let mut dump: Option<(isize, String)> = None;
     let mut load: Option<(isize, String)> = None;
     let mut ppm: Option<String> = None;
     let mut presses: Vec<(isize, Input)> = Vec::new();
     let mut positional = 0;
     for a in args {
-        if let Some(v) = a.strip_prefix("--dump=") {
+        if let Some(v) = a.strip_prefix("--insn=") {
+            insn_frame = v.parse().unwrap();
+        } else if let Some(v) = a.strip_prefix("--dump=") {
             let (f, p) = v.split_once(':').unwrap();
             dump = Some((f.parse().unwrap(), p.to_string()));
         } else if let Some(v) = a.strip_prefix("--load=") {
@@ -51,6 +72,7 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
     enable_deterministic_rtc(&mut gba, 1_700_000_000);
+    gbatrace_hook.set(Some(trace_hook));
     // A fresh chip and nothing written back, whatever sits beside the ROM.
     gba.storage.memory.fill(0xFF);
     gba.storage.save_path = String::new();
@@ -77,7 +99,9 @@ pub fn run(args: &[String]) -> i32 {
                 }
             }
         }
+        TRACING.set(f == insn_frame);
         step_frame(&mut gba);
+        TRACING.set(false);
         let st = state_payload(&mut gba);
         let mut fb = Vec::with_capacity(gba.ppu.framebuffer.len() * 2);
         for &p in gba.ppu.framebuffer.iter() {

@@ -9,7 +9,8 @@ const bytes = readFileSync(rom);
 const at = x.dbw_io(bytes.length); // memory may grow in the call: take the buffer after it
 new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
 x.dbw_freeze_rtc(1_700_000_000);
-if (!x.dbw_load_gb(flag === "--dmg" ? 1 : flag === "--cgb" ? 2 : 0, 1_700_000_000)) throw new Error("load failed");
+const ok = /\.gba$/i.test(rom) ? x.dbw_load_gba(1_700_000_000) : x.dbw_load_gb(flag === "--dmg" ? 1 : flag === "--cgb" ? 2 : 0, 1_700_000_000);
+if (!ok) throw new Error("load failed");
 const hex = (v) => (v >>> 0).toString(16).toUpperCase().padStart(8, "0");
 const t0 = performance.now();
 let audio = 0;

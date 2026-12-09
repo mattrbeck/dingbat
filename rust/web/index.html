@@ -6,7 +6,7 @@
 <style>
   html { color-scheme: dark; background: #14121a; color: #e8e4f0; font: 15px/1.4 system-ui, sans-serif; }
   body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 12px; justify-items: center; }
-  canvas { width: min(96vw, 640px); aspect-ratio: 160 / 144; image-rendering: pixelated; background: #000; border-radius: 6px; }
+  canvas { width: min(96vw, 640px); image-rendering: pixelated; background: #000; border-radius: 6px; }
   #bar { display: flex; gap: 12px; align-items: center; }
   #note { opacity: .7; font-size: 13px; min-height: 1.4em; }
   button, label.btn { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #4a4458; background: #241f30; color: inherit; cursor: pointer; }
@@ -14,27 +14,34 @@
 </style>
 <canvas id="screen" width="160" height="144"></canvas>
 <div id="bar">
-  <label class="btn">Open ROM<input id="file" type="file" accept=".gb,.gbc"></label>
+  <label class="btn">Open ROM<input id="file" type="file" accept=".gb,.gbc,.gba"></label>
   <button id="save">Save state</button>
   <button id="load">Load state</button>
 </div>
-<div id="note">Arrows, Z = A, X = B, Enter = Start, Shift = Select</div>
+<div id="note">Arrows, Z = A, X = B, A / S = L / R, Enter = Start, Shift = Select</div>
 <script type="module">
-const FPS = 4194304 / 70224, RATE = 32768;
-const KEYS = { ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, z: 4, x: 5, Shift: 6, Enter: 7 };
+const RATE = 32768;
+const KEYS = { ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, z: 4, x: 5, Shift: 6, Enter: 7, a: 8, s: 9 };
 const note = document.getElementById("note");
-const g = document.getElementById("screen").getContext("2d");
-const image = g.createImageData(160, 144);
+const canvas = document.getElementById("screen");
+const g = canvas.getContext("2d");
+let image = g.createImageData(160, 144), fps = 4194304 / 70224;
 const { instance } = await WebAssembly.instantiateStreaming(fetch("dingbat_web.wasm"), {});
 const x = instance.exports;
 const now = () => Date.now() / 1000;
 let running = false, last = 0, owed = 0, frames = 0, state = null, audio = null, audioAt = 0;
 
-function boot(bytes) {
+function boot(bytes, name) {
   const at = x.dbw_io(bytes.length);
   new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
-  running = x.dbw_load_gb(0, now()) === 1;
-  note.textContent = running ? "" : "Not a Game Boy ROM";
+  const gba = /\.gba$/i.test(name);
+  running = (gba ? x.dbw_load_gba(now()) : x.dbw_load_gb(0, now())) === 1;
+  note.textContent = running ? "" : "Not a ROM this page can run";
+  if (running) {
+    canvas.width = x.dbw_width(); canvas.height = x.dbw_height();
+    image = g.createImageData(canvas.width, canvas.height);
+    fps = gba ? 16777216 / 280896 : 4194304 / 70224;
+  }
   last = performance.now(); owed = 0; frames = 0;
 }
 
@@ -54,11 +61,11 @@ function play() {
 function tick(t) {
   requestAnimationFrame(tick);
   if (!running) return;
-  owed = Math.min(owed + (t - last) * FPS / 1000, 3); last = t;
+  owed = Math.min(owed + (t - last) * fps / 1000, 3); last = t;
   let ran = false;
   while (owed >= 1) { owed -= 1; x.dbw_frame(now()); play(); frames++; ran = true; }
   if (ran) {
-    image.data.set(new Uint8Array(x.memory.buffer, x.dbw_rgba(), 160 * 144 * 4));
+    image.data.set(new Uint8Array(x.memory.buffer, x.dbw_rgba(), image.data.length));
     g.putImageData(image, 0, 0);
   }
 }
@@ -75,7 +82,7 @@ function key(e, down) {
 }
 document.getElementById("file").onchange = async (e) => {
   const f = e.target.files[0];
-  if (f) boot(new Uint8Array(await f.arrayBuffer()));
+  if (f) boot(new Uint8Array(await f.arrayBuffer()), f.name);
 };
 document.getElementById("save").onclick = () => {
   const n = x.dbw_state_save();
@@ -88,7 +95,7 @@ document.getElementById("load").onclick = () => {
   note.textContent = x.dbw_state_load() ? "State loaded" : "State refused";
 };
 const rom = new URLSearchParams(location.search).get("rom");
-if (rom) boot(new Uint8Array(await (await fetch(rom)).arrayBuffer()));
+if (rom) boot(new Uint8Array(await (await fetch(rom)).arrayBuffer()), rom);
 window.dingbat = { x, frames: () => frames };
 </script>
 </html>

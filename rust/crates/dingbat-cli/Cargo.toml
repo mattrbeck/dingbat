@@ -10,3 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
+
+[features]
+skip_nds = ["dingbat-core/skip_nds"]

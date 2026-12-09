@@ -933,6 +933,12 @@ pub fn irq_in_last_waits(gba: &mut Gba) -> bool {
 pub fn tick_checks(gba: &mut Gba) -> bool {
     // IRQ before the IntrWait re-halt check: the handler must run (and set
     // the BIOS mirror flags) or IntrWait re-halts forever.
+    {
+        let pn = gba.scheduler.cycles as i64;
+        if pn >= 179500 && pn <= 179600 {
+            eprintln!("PROBE tc now={} bc={} line={} at={} lww={} lwe={} hw={} sb={}", pn, gba.bus.cycles, irq_line(&gba.cpu), gba.cpu.irq_line_at, gba.bus.lw_waits, gba.bus.lw_end, halt_wake(&gba.cpu), gba.bus.sync_bits);
+        }
+    }
     if !halted(&gba.cpu)
         && irq_line(&gba.cpu)
         && !gba.cpu.cpsr.irq_disable()
@@ -1029,6 +1035,12 @@ pub fn tick_checks(gba: &mut Gba) -> bool {
     false
 }
 
+// Nim's -d:gbatrace hook: called before each instruction (lockstep tracer).
+#[cfg(feature = "test_harness")]
+thread_local! {
+    pub static gbatrace_hook: std::cell::Cell<Option<fn(&mut Gba)>> = const { std::cell::Cell::new(None) };
+}
+
 pub fn tick(gba: &mut Gba) {
     // With none of the fields it reads set (cpu_slow), tick_checks does nothing
     if gba.cpu.cpu_slow && tick_checks(gba) {
@@ -1037,6 +1049,10 @@ pub fn tick(gba: &mut Gba) {
     if !halted(&gba.cpu) {
         // PORT: dropped when defined(gsbon), gsprobe, pcprofile, switrace,
         // biosdrvtrace, pftrace, itrace
+        #[cfg(feature = "test_harness")]
+        if let Some(hook) = gbatrace_hook.get() {
+            hook(gba);
+        }
         let instr = read_instr(gba);
         if gba.cpu.cpsr.thumb() {
             thumb_execute(gba, instr);

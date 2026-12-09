@@ -11,4 +11,6 @@ pub mod nim;
 pub mod common;
 pub mod gb;
 pub mod gba;
+// skip_nds: build the finished cores while DS files are still landing.
+#[cfg(not(feature = "skip_nds"))]
 pub mod nds;

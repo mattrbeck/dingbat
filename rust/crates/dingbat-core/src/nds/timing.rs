@@ -1,3 +1,362 @@
 //! Port of src/dingbat/nds/timing.nim.
 
 use crate::nds::*;
+
+pub const NO_ADDR: u32 = 0xFFFF_FFF0;
+pub const IC_ONE: u16 = 0x100;
+
+pub const CODE9_MAIN: i64 = 18;
+pub const CODE9_FAST: i64 = 8;
+pub const CODE9_VRAM: i64 = 10;
+pub const FILL_MAIN: i64 = 46;
+pub const FILL_BIOS: i64 = 22;
+pub const BRANCH9: i64 = 2;
+pub const WBUF_WRITE: i64 = 2;
+
+pub fn slot_timing(exmem: u16) -> SlotTiming {
+    const first: [i64; 4] = [10, 8, 6, 18];
+    SlotTiming {
+        ram: first[(exmem & 3) as usize],
+        rom_n: first[((exmem >> 2) & 3) as usize],
+        rom_s: if (exmem & 0x10) != 0 { 4 } else { 6 },
+    }
+}
+
+#[inline]
+pub fn slot_rom(st: &SlotTiming, width: isize, seq: bool) -> i64 {
+    if width == 32 {
+        if seq { 2 * st.rom_s } else { st.rom_n + st.rom_s }
+    } else {
+        if seq { st.rom_s } else { st.rom_n }
+    }
+}
+
+pub fn init_cache(c: &mut TagCache, size: isize) {
+    let sets = size / (32 * 4);
+    c.tags = vec![0u32; (sets * 4) as usize];
+    c.rr = vec![0u8; sets as usize];
+    c.set_mask = (sets - 1) as u32;
+    c.last = 0;
+}
+
+pub fn invalidate(c: &mut TagCache) {
+    for t in c.tags.iter_mut() {
+        *t = 0;
+    }
+    c.last = 0;
+}
+
+#[inline]
+pub fn slot_tag(c: &TagCache, i: isize) -> u32 {
+    c.tags[i as usize]
+}
+
+pub fn clear_slot(c: &mut TagCache, i: isize) {
+    if c.last == c.tags[i as usize] {
+        c.last = 0;
+    }
+    c.tags[i as usize] = 0;
+}
+
+pub fn find_slot(c: &TagCache, a: u32) -> isize {
+    let tag = (a >> 5) + 1;
+    let s = ((a >> 5) & c.set_mask) as isize * 4;
+    for i in 0..=3 {
+        if c.tags[(s + i) as usize] == tag {
+            return s + i;
+        }
+    }
+    -1
+}
+
+pub fn set_index_slot(c: &TagCache, v: u32) -> isize {
+    ((v >> 5) & c.set_mask) as isize * 4 + (v >> 30) as isize
+}
+
+#[inline]
+pub fn set_slots(c: &TagCache, line: u32) -> isize {
+    (line & c.set_mask) as isize * 4
+}
+
+#[inline(never)]
+pub fn lookup_slow(c: &mut TagCache, a: u32, allocate: bool) -> bool {
+    let tag = (a >> 5) + 1;
+    let set = ((a >> 5) & c.set_mask) as isize;
+    let s = (set * 4) as usize;
+    if c.tags[s] == tag || c.tags[s + 1] == tag || c.tags[s + 2] == tag || c.tags[s + 3] == tag {
+        c.last = tag;
+        return true;
+    }
+    if allocate {
+        c.victim = s as isize + c.rr[set as usize] as isize;
+        c.tags[c.victim as usize] = tag;
+        c.rr[set as usize] = (c.rr[set as usize] + 1) & 3;
+        c.last = tag;
+    }
+    false
+}
+
+#[inline]
+pub fn hit_line(c: &mut TagCache, a: u32) -> bool {
+    let tag = (a >> 5) + 1;
+    let s = (((a >> 5) & c.set_mask) as isize * 4) as usize;
+    if c.tags[s] == tag || c.tags[s + 1] == tag || c.tags[s + 2] == tag || c.tags[s + 3] == tag {
+        c.last = tag;
+        return true;
+    }
+    false
+}
+
+#[inline(always)]
+pub fn lookup(c: &mut TagCache, a: u32, allocate: bool) -> bool {
+    (a >> 5) + 1 == c.last || lookup_slow(c, a, allocate)
+}
+
+pub fn init_timing(t: &mut MemTiming) {
+    init_cache(&mut t.icache, 8 * 1024);
+    init_cache(&mut t.dcache, 4 * 1024);
+    t.slot_of = vec![0u16; (4 * 1024 * 1024 / 32) as usize];
+}
+
+pub fn region_of(cp: &Cp15, a: u32) -> isize {
+    let result: isize = -1;
+    for i in (0..=7isize).rev() {
+        let r = cp.prot_regions[i as usize];
+        if (r & 1) == 0 {
+            continue;
+        }
+        let bits = ((r >> 1) & 0x1F) + 1;
+        let size = if bits >= 32 { 0u64 } else { 1u64 << bits };
+        let base = r & 0xFFFF_F000u32;
+        if size == 0 || ((a as u64) >= (base as u64) && (a as u64) < (base as u64) + size) {
+            return i;
+        }
+    }
+    result
+}
+
+pub const PERM_PRIV_R: u8 = 1;
+pub const PERM_PRIV_W: u8 = 2;
+pub const PERM_USER_R: u8 = 4;
+pub const PERM_USER_W: u8 = 8;
+pub const PERM_ALL: u8 = 15;
+pub const PERM_MIXED: u8 = 0x80;
+
+pub fn ap_bits(ap: u32) -> u8 {
+    match ap {
+        1 => PERM_PRIV_R | PERM_PRIV_W,
+        2 => PERM_PRIV_R | PERM_PRIV_W | PERM_USER_R,
+        3 => PERM_ALL,
+        5 => PERM_PRIV_R,
+        6 => PERM_PRIV_R | PERM_USER_R,
+        _ => 0,
+    }
+}
+
+pub fn perm_slow(cp: &Cp15, a: u32, code: bool) -> u8 {
+    let r = region_of(cp, a);
+    if r < 0 {
+        return 0;
+    }
+    ap_bits(((if code { cp.code_perm } else { cp.data_perm }) >> ((r * 4) as u32)) & 15)
+}
+
+pub fn perm_span(cp: &Cp15, lo: u64, hi: u64, code: bool) -> u8 {
+    for i in 0..=7usize {
+        let r = cp.prot_regions[i];
+        if (r & 1) == 0 {
+            continue;
+        }
+        let bits = ((r >> 1) & 0x1F) + 1;
+        if bits >= 32 {
+            continue;
+        }
+        let base = (r & 0xFFFF_F000u32) as u64;
+        let stop = base + (1u64 << bits);
+        if (base > lo && base < hi) || (stop > lo && stop < hi) {
+            return PERM_MIXED;
+        }
+    }
+    perm_slow(cp, lo as u32, code)
+}
+
+pub fn update_control(t: &mut MemTiming, cp: &Cp15) {
+    t.pu_on = (cp.control & 1) != 0;
+    t.ic_on = t.pu_on && (cp.control & (1u32 << 12)) != 0;
+    t.dc_on = t.pu_on && (cp.control & (1u32 << 2)) != 0;
+}
+
+pub fn update_regions(t: &mut MemTiming, cp: &Cp15) {
+    update_control(t, cp);
+    for top in 0..256usize {
+        let a = if top == 0xFF { 0xFFFF_0000u32 } else { (top as u32) << 24 };
+        // classify(a, t.icode[top], t.idata[top], t.ibuf[top])
+        let r = region_of(cp, a);
+        t.icode[top] = r >= 0 && ((cp.icache_cfg >> (r as u32)) & 1) != 0;
+        t.idata[top] = r >= 0 && ((cp.dcache_cfg >> (r as u32)) & 1) != 0;
+        t.ibuf[top] = r >= 0 && ((cp.wbuf_cfg >> (r as u32)) & 1) != 0;
+        let lo = (top as u64) << 24;
+        t.dperm[top] = perm_span(cp, lo, lo + 0x100_0000, false);
+        t.cperm[top] = perm_span(cp, lo, lo + 0x100_0000, true);
+    }
+    let mut page_region = [0i8; 4096];
+    for p in page_region.iter_mut() {
+        *p = -1;
+    }
+    for i in 0..=7usize {
+        let r = cp.prot_regions[i];
+        if (r & 1) == 0 {
+            continue;
+        }
+        let bits = ((r >> 1) & 0x1F) + 1;
+        let base = (r & 0xFFFF_F000u32) as u64;
+        let stop = if bits >= 32 { 0x1_0000_0000u64 } else { base + (1u64 << bits) };
+        let lo = core::cmp::max(base, 0x0200_0000u64);
+        let hi = core::cmp::min(stop, 0x0300_0000u64);
+        if lo >= hi {
+            continue;
+        }
+        for p in ((lo - 0x0200_0000u64) >> 12) as isize..((hi - 0x0200_0000u64) >> 12) as isize {
+            page_region[p as usize] = i as i8;
+        }
+    }
+    // Nim array[-1..7, uint8]: index with (i + 1)
+    let mut rd = [0u8; 9];
+    let mut rc = [0u8; 9];
+    for i in -1..=7isize {
+        if i < 0 {
+            rd[(i + 1) as usize] = 0;
+            rc[(i + 1) as usize] = 0;
+        } else {
+            rd[(i + 1) as usize] = ap_bits((cp.data_perm >> ((i * 4) as u32)) & 15);
+            rc[(i + 1) as usize] = ap_bits((cp.code_perm >> ((i * 4) as u32)) & 15);
+        }
+    }
+    for p in 0..4096usize {
+        let r = page_region[p] as isize;
+        t.mcode[p] = r >= 0 && ((cp.icache_cfg >> (r as u32)) & 1) != 0;
+        t.mdata[p] = r >= 0 && ((cp.dcache_cfg >> (r as u32)) & 1) != 0;
+        t.mbuf[p] = r >= 0 && ((cp.wbuf_cfg >> (r as u32)) & 1) != 0;
+        t.mdperm[p] = rd[(r + 1) as usize];
+        t.mcperm[p] = rc[(r + 1) as usize];
+    }
+}
+
+#[inline]
+pub fn allowed(t: &MemTiming, cp: &Cp15, a: u32, need: u8, code: bool) -> bool {
+    if !t.pu_on {
+        return true;
+    }
+    let mut p = if (a >> 24) == 2 {
+        if code { t.mcperm[((a >> 12) & 0xFFF) as usize] } else { t.mdperm[((a >> 12) & 0xFFF) as usize] }
+    } else if code {
+        t.cperm[(a >> 24) as usize]
+    } else {
+        t.dperm[(a >> 24) as usize]
+    };
+    if p == PERM_MIXED {
+        p = perm_slow(cp, a, code);
+    }
+    (p & need) != 0
+}
+
+#[inline(always)]
+pub fn code_cachable(t: &MemTiming, a: u32) -> bool {
+    if (a >> 24) == 2 { t.mcode[((a >> 12) & 0xFFF) as usize] } else { t.icode[(a >> 24) as usize] }
+}
+#[inline(always)]
+pub fn data_cachable(t: &MemTiming, a: u32) -> bool {
+    if (a >> 24) == 2 { t.mdata[((a >> 12) & 0xFFF) as usize] } else { t.idata[(a >> 24) as usize] }
+}
+#[inline(always)]
+pub fn data_buffered(t: &MemTiming, a: u32) -> bool {
+    if (a >> 24) == 2 { t.mbuf[((a >> 12) & 0xFFF) as usize] } else { t.ibuf[(a >> 24) as usize] }
+}
+
+#[inline]
+pub fn code9_uncached(top: u32, st: &SlotTiming) -> i64 {
+    match top {
+        0x02 => CODE9_MAIN,
+        0x05 | 0x06 => CODE9_VRAM,
+        0x08 | 0x09 => 2 * (slot_rom(st, 32, false) + 3),
+        0x0A => 2 * (st.ram + 3),
+        _ => CODE9_FAST,
+    }
+}
+
+#[inline]
+pub fn data9(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
+    match top {
+        0x02 => {
+            if width == 32 {
+                if seq { 4 } else { 20 }
+            } else {
+                if seq { 2 } else { 18 }
+            }
+        }
+        0x05 | 0x06 => {
+            if width == 32 {
+                if seq { 4 } else { 10 }
+            } else {
+                if seq { 2 } else { 8 }
+            }
+        }
+        0x08 | 0x09 => 2 * (slot_rom(st, width, seq) + (if seq { 0 } else { 3 })),
+        0x0A => 2 * (st.ram + (if seq { 0 } else { 3 })),
+        _ => {
+            if seq { 2 } else { 8 }
+        }
+    }
+}
+
+#[inline]
+pub fn code7(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
+    match top {
+        0x02 => {
+            if width == 32 {
+                if seq { 4 } else { 18 }
+            } else {
+                if seq { 2 } else { 16 }
+            }
+        }
+        0x06 => {
+            if width == 32 { 4 } else { 2 }
+        }
+        0x08 | 0x09 => 2 * slot_rom(st, width, seq),
+        0x0A => 2 * st.ram,
+        _ => 2,
+    }
+}
+
+#[inline]
+pub fn wifi7(cnt: u16, a: u32, width: isize, seq: bool) -> i64 {
+    const first: [i64; 4] = [10, 8, 6, 18];
+    let ws1 = (a & 0x8000u32) != 0;
+    let n = if ws1 { first[((cnt >> 3) & 3) as usize] } else { first[(cnt & 3) as usize] };
+    let s = if ws1 {
+        if (cnt & 0x20) != 0 { 4i64 } else { 10 }
+    } else {
+        if (cnt & 0x04) != 0 { 4i64 } else { 6 }
+    };
+    let one = if seq { s } else { n };
+    2 * (if width == 32 { one + s } else { one })
+}
+
+#[inline]
+pub fn data7(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
+    match top {
+        0x02 => {
+            if width == 32 {
+                if seq { 4 } else { 20 }
+            } else {
+                if seq { 2 } else { 18 }
+            }
+        }
+        0x06 => {
+            if width == 32 && seq { 4 } else { 2 }
+        }
+        0x08 | 0x09 => 2 * (slot_rom(st, width, seq) - (if seq { 0 } else { 1 })),
+        0x0A => 2 * (st.ram - (if seq { 0 } else { 1 })),
+        _ => 2,
+    }
+}

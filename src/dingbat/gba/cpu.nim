@@ -874,6 +874,11 @@ proc tick_checks(cpu: CPU): bool =
   ## is to go no further this tick (a parked charge still owed).
   # IRQ before the IntrWait re-halt check: the handler must run (and set the
   # BIOS mirror flags) or IntrWait re-halts forever.
+  when defined(gbatrace):
+    block:
+      let pn = int64(cpu.gba.scheduler.cycles)
+      if pn >= 179500 and pn <= 179600:
+        stderr.writeLine("PROBE tc now=" & $pn & " bc=" & $cpu.gba.bus.cycles & " line=" & $cpu.irq_line & " at=" & $cpu.irq_line_at & " lww=" & $cpu.gba.bus.lw_waits & " lwe=" & $cpu.gba.bus.lw_end & " hw=" & $cpu.halt_wake & " sb=" & $cpu.gba.bus.sync_bits)
   if not cpu.halted and cpu.irq_line and not cpu.cpsr.irq_disable and
      not cpu.irq_in_last_waits():
     # A halted CPU's interrupt input is synchronised on a stopped clock: the
@@ -1008,6 +1013,8 @@ proc tick*(cpu: CPU) =
         let now = int64(cpu.gba.scheduler.cycles) + int64(cpu.gba.bus.cycles)
         itl("I " & toHex(cur, 8) & " t=" & $now & " vc=" & $cpu.gba.ppu.vcount &
             " dot=" & $(now - cpu.gba.ppu.line_start_cycle))
+    when defined(gbatrace):
+      if gbatrace_hook != nil: gbatrace_hook()
     let instr = cpu.read_instr()
     if cpu.cpsr.thumb:
       cpu.thumb_execute(instr)

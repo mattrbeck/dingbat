@@ -60,6 +60,11 @@ when defined(itrace):
       dec it_left
       stderr.writeLine(s)
 
+when defined(gbatrace):
+  # -d:gbatrace (off by default): called before each instruction, for the
+  # Rust port's lockstep tracer (tools/rsparity/gbatrace.nim).
+  var gbatrace_hook*: proc() {.closure.}
+
 when defined(bgtrace):
   var bgtrace_n*: int
 

@@ -9,3 +9,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
+
+[features]
+skip_nds = ["dingbat-core/skip_nds"]
