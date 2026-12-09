@@ -117,3 +117,9 @@ pub use savestate::*;
 #[path = "printer.rs"]
 pub mod printer;
 pub use printer::*;
+#[path = "link.rs"]
+pub mod link;
+pub use link::*;
+#[path = "rollback.rs"]
+pub mod rollback;
+pub use rollback::*;

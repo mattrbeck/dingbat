@@ -14,3 +14,6 @@ miniz_oxide = "0.8"
 # Mirrors Nim's -d:test_harness: harness-only capture hooks in the cores.
 test_harness = []
 skip_nds = []
+# Mirrors Nim's -d:cpu_testbus (SingleStepTests) and -d:gb_dot_counter.
+cpu_testbus = []
+gb_dot_counter = []

@@ -162,3 +162,15 @@ pub use mmio::*;
 #[path = "savestate.rs"]
 pub mod savestate;
 pub use savestate::*;
+#[path = "link.rs"]
+pub mod link;
+pub use link::*;
+#[path = "netcore.rs"]
+pub mod netcore;
+pub use netcore::*;
+#[path = "netlink.rs"]
+pub mod netlink;
+pub use netlink::*;
+#[path = "rollback.rs"]
+pub mod rollback;
+pub use rollback::*;

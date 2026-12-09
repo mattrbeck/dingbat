@@ -1,0 +1,16 @@
+[package]
+name = "dingbat-ios"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# src/dingbat_ios.nim: the C API the iOS app links (ios/include).
+[lib]
+name = "dingbat_ios"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+dingbat-core = { path = "../dingbat-core" }
+
+[features]
+test_harness = ["dingbat-core/test_harness"]

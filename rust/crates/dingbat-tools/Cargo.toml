@@ -1,0 +1,9 @@
+[package]
+name = "dingbat-tools"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# Nim programs under tools/ that drive a core: one binary each (src/bin/).
+[dependencies]
+dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }

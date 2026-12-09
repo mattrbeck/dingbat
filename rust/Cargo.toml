@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/dingbat-core", "crates/dingbat-ffi", "crates/dingbat-cli", "crates/dingbat-web"]
+members = ["crates/dingbat-core", "crates/dingbat-ffi", "crates/dingbat-cli", "crates/dingbat-web",
+           "crates/dingbat-tests", "crates/dingbat-ios", "crates/dingbat-em", "crates/dingbat-tools"]
 
 [workspace.package]
 edition = "2024"
@@ -23,6 +24,14 @@ overflow-checks = false
 panic = "abort"
 opt-level = 1
 overflow-checks = false
+
+# Test and tool binaries while iterating: release speed without the long
+# single-unit LTO link. Benchmarks use the real release profile.
+[profile.testrel]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = false
 
 [profile.test]
 opt-level = 1
