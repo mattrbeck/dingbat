@@ -7,3 +7,50 @@ use super::imgui::*;
 #[cfg(feature = "sdl")]
 #[allow(unused_imports)]
 use super::sdl::*;
+
+#[allow(unused_imports)]
+use super::{cstr, from_cstr, CPtr};
+#[allow(unused_imports)]
+use std::ffi::c_void;
+
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for [u8] {}
+    impl Sealed for [u16] {}
+    impl Sealed for [u32] {}
+}
+
+/// Pixels handed to a texture upload (the Nim's `pointer`): a slice of
+/// bytes, BGR555 words or RGBA8 words. The wrappers check its byte length
+/// against what C reads.
+pub trait PixelSlice: sealed::Sealed {
+    fn byte_len(&self) -> usize;
+    fn ptr(&self) -> *const c_void;
+}
+
+impl PixelSlice for [u8] {
+    fn byte_len(&self) -> usize {
+        self.len()
+    }
+    fn ptr(&self) -> *const c_void {
+        self.as_ptr() as *const c_void
+    }
+}
+
+impl PixelSlice for [u16] {
+    fn byte_len(&self) -> usize {
+        self.len() * 2
+    }
+    fn ptr(&self) -> *const c_void {
+        self.as_ptr() as *const c_void
+    }
+}
+
+impl PixelSlice for [u32] {
+    fn byte_len(&self) -> usize {
+        self.len() * 4
+    }
+    fn ptr(&self) -> *const c_void {
+        self.as_ptr() as *const c_void
+    }
+}

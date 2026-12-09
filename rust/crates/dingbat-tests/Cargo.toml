@@ -41,3 +41,8 @@ required-features = ["mp2kwav"]
 name = "mp2k_sweep"
 path = "src/bin/mp2k_sweep.rs"
 required-features = ["mp2kwav"]
+
+[[bin]]
+name = "gb_lcd_on_pacing_test"
+path = "src/bin/gb_lcd_on_pacing_test.rs"
+required-features = ["gb_dot_counter"]

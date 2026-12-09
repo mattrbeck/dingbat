@@ -8,6 +8,8 @@
 // the harness (default `dingbat_test` beside this executable; Nim: in the
 // current directory); DINGBAT_RESULTS_DIR is where results*.md are read and
 // written (default `tests/` under the current directory, as Nim).
+// PORT: posix only; the `when defined(windows)` branches (`.exe` names, the
+// Windows temp-dir cache default) are dropped.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, unused)]
 

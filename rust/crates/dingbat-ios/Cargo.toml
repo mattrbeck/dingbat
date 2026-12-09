@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
+miniz_oxide = "0.8"
 
 [features]
 test_harness = ["dingbat-core/test_harness"]

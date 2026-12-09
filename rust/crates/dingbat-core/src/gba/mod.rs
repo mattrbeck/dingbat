@@ -170,6 +170,7 @@ pub mod netcore;
 pub use netcore::*;
 #[path = "netlink.rs"]
 pub mod netlink;
+#[cfg(not(target_arch = "wasm32"))]
 pub use netlink::*;
 #[path = "rollback.rs"]
 pub mod rollback;
