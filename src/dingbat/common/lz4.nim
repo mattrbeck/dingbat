@@ -42,7 +42,7 @@ var lz4Table {.threadvar.}: seq[int32]
   ## rejected by the `cand < ip` and distance tests, and a 64 KB memset per
   ## call was a third of the encode time on the rewind ring's small inputs.
 
-proc lz4Compress*(src: string): string =
+proc lz4CompressNim*(src: string): string =
   ## Always succeeds; worst case is slightly larger than the input.
   let n = src.len
   result = newString(lz4CompressBound(n))
@@ -131,7 +131,7 @@ proc lz4Compress*(src: string): string =
     op += litLen
   result.setLen(op)
 
-proc lz4Decompress*(src: string; hint = 0): string =
+proc lz4DecompressNim*(src: string; hint = 0): string =
   ## `hint` sizes the output buffer up front when the caller knows the original
   ## length; an allocation hint only, never trusted for bounds.
   let n = src.len
@@ -194,3 +194,14 @@ proc lz4Decompress*(src: string; hint = 0): string =
         op.inc; m.inc
   outBuf.setLen(op)
   outBuf
+
+# -d:rust routes the public names to the Rust port (rust/crates/dingbat-core
+# common/lz4.rs); the Nim bodies above stay as the reference the differential
+# test (tests/rust_parity_test.nim) holds it to.
+when defined(rust):
+  import ../rs/ffi
+  proc lz4Compress*(src: string): string = rsLz4Compress(src)
+  proc lz4Decompress*(src: string; hint = 0): string = rsLz4Decompress(src, hint)
+else:
+  proc lz4Compress*(src: string): string = lz4CompressNim(src)
+  proc lz4Decompress*(src: string; hint = 0): string = lz4DecompressNim(src, hint)

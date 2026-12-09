@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/dingbat-core", "crates/dingbat-ffi"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+# One profile for everything the Nim build links: abort on panic (no unwinding
+# across the C boundary), one codegen unit so the staticlib stays small.
+[profile.release]
+panic = "abort"
+opt-level = 3
+codegen-units = 1
+lto = "thin"
+debug = 0
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
