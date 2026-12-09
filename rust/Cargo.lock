@@ -62,6 +62,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dingbat-em-nds"
+version = "0.1.0"
+dependencies = [
+ "dingbat-core",
+]
+
+[[package]]
 name = "dingbat-ffi"
 version = "0.1.0"
 dependencies = [

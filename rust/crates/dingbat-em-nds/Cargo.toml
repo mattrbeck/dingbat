@@ -1,0 +1,15 @@
+[package]
+name = "dingbat-em-nds"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# src/dingbat_nds_wasm.nim: the DS core's exports (createNdsCore), built for
+# wasm32-unknown-emscripten and linked by emcc (rust/web-em/build.sh).
+[lib]
+name = "dingbat_em_nds"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# The Nim build sets -d:test_harness (keeps nim.cfg's SDL/GL link flags out).
+dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }

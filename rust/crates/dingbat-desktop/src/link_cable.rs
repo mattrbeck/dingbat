@@ -342,10 +342,8 @@ pub fn begin_handshake(lc: &mut LinkCable, sock: Socket, id: isize, gba: &mut Op
     match begin_net_link(core, TcpStream::from(sock), id, crc32(&rom), lc.delay_ms, true,
                          lc.hello_timeout_ms) {
         Ok(nl) => lc.pending = Some(nl),
-        Err(e) => {
-            // PORT: begin_net_link consumed the core and returns none on
-            // failure (socket options, the HELLO's send), so the app's core
-            // is lost here; the Nim app keeps it.
+        Err((e, core)) => {
+            *gba = Some(core);
             println!("NETLINK: handshake failed: {}", e.msg);
             lc.status = format!("Handshake failed: {}", e.msg);
             return;

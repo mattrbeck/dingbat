@@ -1173,7 +1173,11 @@ fn main() {
                 !gba::audio_ahead(g)
             } else {
                 // s16 stereo is 4 B/frame: 1024/3072/8192 B ≈ 7.8/23.4/62.5 ms of audio
+                // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
+                #[cfg(not(feature = "test_harness"))]
                 let q = gba::audio_queued_bytes(g);
+                #[cfg(feature = "test_harness")]
+                let q = 0u32;
                 scheduler_frame_due!(q, 1024, 3072, 8192)
             }
         }};
@@ -1186,7 +1190,11 @@ fn main() {
                 !gb::audio_ahead(&mut g.apu)
             } else {
                 // f32 stereo is 8 B/frame: the same time bounds are 2048/6144/16384 B
+                // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
+                #[cfg(not(feature = "test_harness"))]
                 let q = gb::audio_queued_bytes(&mut g.apu);
+                #[cfg(feature = "test_harness")]
+                let q = 0u32;
                 scheduler_frame_due!(q, 2048, 6144, 16384)
             }
         }};
@@ -1450,7 +1458,11 @@ fn main() {
         }
         poll_battery_notice(app);
         if pacing_log && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
+            // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
+            #[cfg(not(feature = "test_harness"))]
             let q = gba::audio_queued_bytes(gba_emu!(app).unwrap());
+            #[cfg(feature = "test_harness")]
+            let q = 0u32;
             pace_min_q = u32::min(pace_min_q, q);
             pace_max_q = u32::max(pace_max_q, q);
             if emulated {

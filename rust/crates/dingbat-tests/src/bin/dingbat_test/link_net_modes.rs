@@ -90,7 +90,8 @@ pub fn netlink_test(
         Err(e) => die(&format!("cannot open: {rom} ({e}) [IOError]")),
     };
     let r = (|| -> Result<(), NetLinkError> {
-        let mut nl = new_net_link(emu, sock, id, crc32(&rom_bytes), delay_ms, false, HELLO_TIMEOUT_MS)?;
+        let mut nl = new_net_link(emu, sock, id, crc32(&rom_bytes), delay_ms, false, HELLO_TIMEOUT_MS)
+            .map_err(|(e, _)| e)?;
         println!(
             "NETLINK: linked as unit {id} ({who}){}",
             if delay_ms > 0 { format!(", +{delay_ms} ms send delay") } else { String::new() }

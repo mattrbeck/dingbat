@@ -294,6 +294,7 @@ pub fn idle_net_link(nl: &mut NetLink) -> Result<(), NetLinkError> {
 /// such as Ruby<->Sapphire). hello_timeout_ms is wall time.
 /// (Nim defaults: delay_ms = 0, allow_crc_mismatch = false,
 /// hello_timeout_ms = HELLO_TIMEOUT_MS.)
+/// PORT: the Err hands the machine back (the Nim caller still holds its ref).
 pub fn begin_net_link(
     gba: Box<Gba>,
     sock: TcpStream,
@@ -302,11 +303,15 @@ pub fn begin_net_link(
     delay_ms: isize,
     allow_crc_mismatch: bool,
     hello_timeout_ms: isize,
-) -> Result<NetLink, NetLinkError> {
+) -> Result<NetLink, (NetLinkError, Box<Gba>)> {
     // PORT: Nim raises OSError from these two; here they are a NetLinkError.
-    sock.set_nodelay(true).map_err(|e| net_link_error(e.to_string()))?;
+    if let Err(e) = sock.set_nodelay(true) {
+        return Err((net_link_error(e.to_string()), gba));
+    }
     // Sends must never block (see wire_out); the HELLO wait is a timed read.
-    sock.set_nonblocking(true).map_err(|e| net_link_error(e.to_string()))?;
+    if let Err(e) = sock.set_nonblocking(true) {
+        return Err((net_link_error(e.to_string()), gba));
+    }
     let core = new_net_core(
         gba,
         id,
@@ -330,7 +335,10 @@ pub fn begin_net_link(
         stall_deadline: t,
         hello_deadline: after_ms(t, hello_timeout_ms),
     };
-    flush_outgoing(&mut result)?; // our HELLO
+    // our HELLO
+    if let Err(e) = flush_outgoing(&mut result) {
+        return Err((e, result.core.gba));
+    }
     Ok(result)
 }
 
@@ -370,6 +378,7 @@ pub fn abandon(nl: &mut NetLink) {
 
 /// begin_net_link, then wait for the handshake (blocking): for callers with
 /// no loop to return to, such as the test harness.
+/// PORT: the Err hands the machine back, as begin_net_link's does.
 pub fn new_net_link(
     gba: Box<Gba>,
     sock: TcpStream,
@@ -378,9 +387,15 @@ pub fn new_net_link(
     delay_ms: isize,
     allow_crc_mismatch: bool,
     hello_timeout_ms: isize,
-) -> Result<NetLink, NetLinkError> {
+) -> Result<NetLink, (NetLinkError, Box<Gba>)> {
     let mut result = begin_net_link(gba, sock, id, rom_crc, delay_ms, allow_crc_mismatch, hello_timeout_ms)?;
-    while !poll_hello(&mut result, 50)? {}
+    loop {
+        match poll_hello(&mut result, 50) {
+            Ok(true) => break,
+            Ok(false) => {}
+            Err(e) => return Err((e, result.core.gba)),
+        }
+    }
     Ok(result)
 }
 

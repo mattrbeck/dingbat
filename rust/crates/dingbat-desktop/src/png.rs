@@ -1,11 +1,12 @@
 //! What the Nim takes from stb_image: `stbi.loadFromMemory` (the logo PNG,
 //! 8-bit RGBA or RGB) and `stbiw.writePNG` (screenshots, --capture, the GUI
 //! driver's shots; 8-bit RGB). Pure Rust on the core's inflate and CRC-32
-//! (rust/DESKTOP_SPLIT.md, "stb_image").
+//! and miniz_oxide's deflate (rust/DESKTOP_SPLIT.md, "stb_image").
 #![forbid(unsafe_code)]
 
 use dingbat_core::common::inflate_bound::zlib_inflate_capped;
 use dingbat_core::common::linkproto::crc32;
+use miniz_oxide::deflate::compress_to_vec_zlib;
 
 /// stb_image's `desired_channels` values the app passes.
 pub const RGB: isize = 3;
@@ -131,42 +132,6 @@ pub fn load_from_memory(buffer: &[u8], x: &mut isize, y: &mut isize, channels_in
     Ok(out)
 }
 
-fn adler32(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for chunk in data.chunks(5552) {
-        for &v in chunk {
-            a += v as u32;
-            b += a;
-        }
-        a %= 65521;
-        b %= 65521;
-    }
-    (b << 16) | a
-}
-
-/// A zlib stream of stored (uncompressed) deflate blocks.
-// PORT: stb_image_write compresses; this crate has no deflate encoder
-// (miniz_oxide is not a dependency of dingbat-desktop), so the files are
-// larger. Pixels are the same; every reader decodes them alike.
-fn zlib_stored(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + data.len() / 65535 * 5 + 16);
-    out.extend_from_slice(&[0x78, 0x01]);
-    let mut chunks = data.chunks(65535).peekable();
-    if chunks.peek().is_none() {
-        out.extend_from_slice(&[1, 0, 0, 0xFF, 0xFF]);
-    }
-    while let Some(c) = chunks.next() {
-        let last = chunks.peek().is_none();
-        let len = c.len() as u16;
-        out.push(last as u8);
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&(!len).to_le_bytes());
-        out.extend_from_slice(c);
-    }
-    out.extend_from_slice(&adler32(data).to_be_bytes());
-    out
-}
-
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     let mut c = Vec::with_capacity(4 + data.len());
@@ -199,7 +164,7 @@ pub fn write_png(filename: &str, w: isize, h: isize, comp: isize, data: &[u8]) -
     ihdr.extend_from_slice(&(h as u32).to_be_bytes());
     ihdr.extend_from_slice(&[8, if n == 4 { 6 } else { 2 }, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &zlib_stored(&raw));
+    chunk(&mut out, b"IDAT", &compress_to_vec_zlib(&raw, 6));
     chunk(&mut out, b"IEND", &[]);
     std::fs::write(filename, out).is_ok()
 }
