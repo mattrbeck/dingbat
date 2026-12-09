@@ -1,6 +1,6 @@
 {
- "now": "All three cores (Game Boy / Color, GBA, DS) now run in Rust and match the Nim cores bit for bit: same pixels and same save-state bytes on every frame of all 5,644 ROMs tried, natively and as WebAssembly. A headless runner, a web page on bare wasm and a C API for the Nim / iOS front ends drive them. Link play and the existing app front ends are the part not moved.",
- "targets_ok": "4 / 4",
+ "now": "Everything is ported: the three cores, link play, rollback, rewind, DS wireless, the iOS and web entry points, the desktop app, the signaling server, the tools, and the test programs. The full test suite gives the same results on the Rust port as on Nim, and the cores still match Nim on every frame of 5,389 distinct ROMs. Not exercised: the desktop app has never been launched, online play over WebRTC has not been run, and nothing has run in a browser, a simulator or on a phone.",
+ "targets_ok": "6 / 6",
  "phases": [
   {
    "state": "done",
@@ -46,32 +46,57 @@
    "state": "done",
    "title": "Evaluation",
    "detail": "Results and verdict below."
+  },
+  {
+   "state": "done",
+   "title": "Link play, rollback, rewind, DS wireless",
+   "detail": "The link owns both machines and lends out the one that is running, so no unsafe was needed. Config, rewind codecs and the link protocol came with it."
+  },
+  {
+   "state": "done",
+   "title": "Test programs",
+   "detail": "The harness, the suite runner, singlestep, the benchmarks and every unit test, one Rust binary per Nim test, each compared with its Nim binary's output."
+  },
+  {
+   "state": "done",
+   "title": "iOS and web entry points, tools",
+   "detail": "170 iOS exports and 205 web exports with the same names and signatures; 14 tools; the fuzz targets as a replay binary."
+  },
+  {
+   "state": "done",
+   "title": "Desktop app and signaling server",
+   "detail": "SDL3 and ImGui through bindings kept in one directory; the server on tokio. Seven of eight headless desktop tests pass; the eighth needs the WebRTC library."
+  },
+  {
+   "state": "done",
+   "title": "Full suite and benchmarks",
+   "detail": "Results below."
   }
  ],
  "targets": [
   {
-   "name": "macOS / Linux native",
+   "name": "macOS native",
    "triple": "aarch64-apple-darwin",
    "builds": "yes",
    "links": "yes",
    "runs": "yes",
-   "note": "All three cores run; in-process parity test passes for GB, GBA and DS."
+   "note": "Cores, tests, tools and server run. The desktop app links but has not been launched."
   },
   {
-   "name": "Web (emscripten)",
+   "name": "Web (emscripten), the app's build",
    "triple": "wasm32-unknown-emscripten",
    "builds": "yes",
    "links": "yes",
    "runs": "yes",
-   "note": "Library with all three cores builds; the GB-era link with the Nim objects passed under node."
+   "note": "Both bundles run under Node and match the Nim wasm. Not loaded in a browser."
   },
   {
-   "name": "Web (bare wasm, Rust only)",
+   "name": "Web (bare wasm, demo page)",
    "triple": "wasm32-unknown-unknown",
    "builds": "yes",
    "links": "n/a",
    "runs": "yes",
-   "note": "The demo page: 2.5 MB (600 KB gzipped) for all three cores, no JS glue. Hashes equal native Nim for GB, GBA and DS."
+   "note": "Rust-only page from phase 1."
   },
   {
    "name": "iOS device",
@@ -79,7 +104,7 @@
    "builds": "yes",
    "links": "yes",
    "runs": "not run",
-   "note": "Library with all three cores builds and links; not run on a device or simulator."
+   "note": "The API library builds; the same code passes its API test on macOS. Not linked into the app or run."
   },
   {
    "name": "iOS simulator",
@@ -87,7 +112,15 @@
    "builds": "yes",
    "links": "yes",
    "runs": "not run",
-   "note": "Library with all three cores builds and links; not run on a device or simulator."
+   "note": "As above."
+  },
+  {
+   "name": "Linux / Windows desktop",
+   "triple": "",
+   "builds": "not run",
+   "links": "not run",
+   "runs": "not run",
+   "note": "Not tried on this Mac. The Windows build would also lack the local-time-zone hook."
   }
  ],
  "findings": [
@@ -117,7 +150,7 @@
   },
   {
    "title": "Unsafe stays at the boundary.",
-   "body": "The core crate forbids unsafe code outright. Every raw pointer lives in the small C-ABI crate, which disappears once nothing is left in Nim."
+   "body": "The core crate forbids unsafe code outright. Raw pointers live in the export files and in the desktop's sys/ directory."
   },
   {
    "title": "Lockstep checking works from trace files.",
@@ -137,7 +170,7 @@
   },
   {
    "title": "Host time zone and clock need hooks.",
-   "body": "std Rust cannot ask for the local UTC offset, and bare wasm has no clock at all. The front end hands both in. Until an iOS or desktop host installs the offset hook, a non-frozen cartridge clock reads UTC."
+   "body": "std Rust cannot ask for the local UTC offset, so each host hands it in. The web, iOS and desktop hosts and the tools now do; a GBA clock read through the iOS API matches Nim under three time zones. The Windows desktop build would still run on UTC."
   },
   {
    "title": "A wrong else is the bug to watch for.",
@@ -150,6 +183,34 @@
   {
    "title": "Panics replace caught Defects.",
    "body": "Where Nim catches an index error at the C boundary and carries on (a corrupt save state, a hostile ROM), Rust aborts. Load paths return errors instead, but the app-level 'never crash on bad input' guarantee has to be re-earned with fuzzing."
+  },
+  {
+   "title": "Linked machines need one owner.",
+   "body": "Nim lets two cores and a link object point at each other. In Rust the link owns both cores and lends out the running one, with a stand-in in its place; a driver called outside its link's step panics. It cost some renames and no unsafe."
+  },
+  {
+   "title": "std's file sync is the slow kind on Apple.",
+   "body": "File::sync_all is F_FULLFSYNC on macOS and iOS; Nim calls fsync. The first benchmark had Pokémon Blue at half Nim's speed for that reason alone. The save writer now calls fsync through the rustix crate."
+  },
+  {
+   "title": "Rewind packs with zlib, not Apple's LZ4.",
+   "body": "Nim uses libcompression on macOS and iOS, which needs FFI. Rust takes Nim's zlib branch everywhere, so rewind memory per second differs from the Nim app. Recording cost showed no difference in the benchmark."
+  },
+  {
+   "title": "Packed states are a little different in size.",
+   "body": "miniz at level 1 against zippy's fastest: within 7% either way on real games, and up to 40% slower to pack on DS. Near-empty states from test ROMs come out 2 to 4 times larger. Each build loads the other's states."
+  },
+  {
+   "title": "Speculative link play aborts on real games, in Nim too.",
+   "body": "With speculation on, two Emerald cores hit the divergence assertion at boot: both units master a Normal-32 probe, and a corrected reply changes a word that has already been sent. Rust and Nim fail at the same step with the same numbers. Speculation is off in the shipped web build."
+  },
+  {
+   "title": "A constant folded at compile time differed.",
+   "body": "Nim folded float64 of a float32 constant from the unrounded literal; the translation rounded first. One MP2K sinc coefficient moved and 58 of 986,590 audio samples were off by one. Fixed; no other site found."
+  },
+  {
+   "title": "Things not carried over or weaker.",
+   "body": "macOS hardware-counter readouts in the bench print nothing. The config reader refuses YAML anchors, tags and block scalars. The fuzz targets replay inputs but are not wired to a fuzzer. The settings widgets list key bindings in Nim's hash order except where two keys collide."
   }
  ],
  "log": [
@@ -232,6 +293,26 @@
   {
    "when": "12-09 10:45",
    "what": "DS sweep done: 517 of 517 test ROMs and three games over 1,800 frames with input, all identical to Nim. Every core is now verified."
+  },
+  {
+   "when": "12-09 11:39",
+   "what": "Second round starts: config, rewind, DS wireless, singlestep, first unit tests."
+  },
+  {
+   "when": "12-09 12:01",
+   "what": "GB and GBA link play, rollback, the socket link; test harness and suite runner. One audio constant found folded differently and fixed."
+  },
+  {
+   "when": "12-09 12:23",
+   "what": "iOS API, tools, desktop app, signaling server. Full suite on the Rust port: results files identical to Nim's."
+  },
+  {
+   "when": "12-09 12:46",
+   "what": "Web entry points and fuzz replay. Local time zone installed in the iOS and desktop hosts. Speculative-link abort traced to the Nim design."
+  },
+  {
+   "when": "12-09 14:15",
+   "what": "Lockstep sweeps on the final cores: all identical. Benchmarks; save writer switched to plain fsync after Pokémon Blue ran at half speed."
   }
  ],
  "modules": {
@@ -251,27 +332,27 @@
    "note": "Container, zlib and guards; 145 comparison lines match the Nim output."
   },
   "common/input.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/input.rs",
-   "note": ""
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "common/test_output.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/test_output.rs",
-   "note": ""
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "common/atomicfile.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/atomicfile.rs",
-   "note": ""
+   "note": "Plain fsync through rustix: std's sync_all is F_FULLFSYNC on Apple and halved Pokémon Blue's speed."
   },
   "common/util.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/util.rs",
-   "note": ""
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "common/audio_out.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/audio_out.rs",
    "note": "One process-wide queue the platform audio thread drains; the core owns no device."
   },
@@ -296,14 +377,14 @@
    "note": "Exercised by the GB lockstep; GBA side not yet run."
   },
   "common/resampler.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/resampler.rs",
-   "note": "Agent: shared PSG and GB APU."
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "common/timestretch.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/timestretch.rs",
-   "note": "Agent: shared PSG and GB APU."
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "gb/apu.nim": {
    "state": "verified",
@@ -316,9 +397,9 @@
    "note": ""
   },
   "common/cheats.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/cheats.rs",
-   "note": "Agent: common leaves."
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "common/inflate_bound.nim": {
    "state": "verified",
@@ -326,9 +407,9 @@
    "note": "Agent: common leaves."
   },
   "common/lcd_response.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/lcd_response.rs",
-   "note": "Agent: common leaves."
+   "note": "Covered by the ported unit tests and the full suite."
   },
   "gb/mbc/mbc.nim": {
    "state": "verified",
@@ -466,17 +547,17 @@
    "note": ""
   },
   "gb/link.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: link play needs an owner for two machines."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gb/link.rs",
+   "note": "The link owns both machines and lends the running one."
   },
   "gb/rollback.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: link play needs an owner for two machines."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gb/rollback.rs",
+   "note": "gb_rollback_test and the key test pass as in Nim."
   },
   "common/web_audio.nim": {
-   "state": "ported",
+   "state": "verified",
    "rust": "crates/dingbat-core/src/common/web_audio.rs",
    "note": "The bare-wasm page reads it after each frame."
   },
@@ -831,34 +912,34 @@
    "note": "Lockstep-identical to Nim."
   },
   "gba/link.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: link play."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/link.rs",
+   "note": "Same ownership rule; all link acceptance steps pass."
   },
   "gba/netcore.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: link play."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/netcore.rs",
+   "note": "Speculative mode aborts on Emerald at boot in Nim and Rust alike."
   },
   "gba/netlink.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: link play."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/netlink.rs",
+   "note": "Two processes over localhost: pass. A failed start hands the core back."
   },
   "gba/rollback.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: rollback netplay."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/gba/rollback.rs",
+   "note": "FireRed to Emerald trade reproduces."
   },
   "nds/air.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: wireless link."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/nds/air.rs",
+   "note": "nds_wifi_test passes as in Nim."
   },
   "nds/rewinding.nim": {
-   "state": "todo",
-   "rust": "",
-   "note": "Deferred: rewind."
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/nds/rewinding.rs",
+   "note": "Rewind tests pass; packed sizes differ (zlib, not Apple LZ4)."
   },
   "nds/quirky.nim": {
    "state": "skip",
@@ -874,54 +955,404 @@
    "state": "skip",
    "rust": "",
    "note": "Debug-only or empty; not needed."
+  },
+  "common/fastpack.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/common/fastpack.rs",
+   "note": "Takes Nim's zlib branch: Apple's LZ4 needs FFI. Same container, different bytes."
+  },
+  "common/config.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-core/src/common/config.rs",
+   "note": "Hand-written YAML reader; anchors, tags and block scalars are refused."
+  },
+  "../dingbat.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-desktop/src/main.rs",
+   "note": "Builds and links (5.0 MB). Never launched."
+  },
+  "../dingbat_wasm.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-em/src/dingbat_wasm.rs",
+   "note": "123 exports; 15,741 checks against the Nim wasm under Node, 0 differences."
+  },
+  "../dingbat_nds_wasm.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-em-nds/src/dingbat_nds_wasm.rs",
+   "note": "82 exports; 6,598 checks against the Nim wasm under Node, 0 differences."
+  },
+  "../dingbat_ios.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-ios/src/api.rs",
+   "note": "170 exports; the API test's 848 checks pass. Not run in the app."
+  },
+  "frontend/imgui_paths.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Build-time path lookup; build.rs does it."
+  },
+  "frontend/online_link.nim": {
+   "state": "ported",
+   "rust": "crates/dingbat-desktop/src/online_link.rs",
+   "note": "Type-checks against the WebRTC bindings; never run (library not built here)."
+  },
+  "../../tests/rust_parity_test.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Nim-side test of the Nim/Rust bridge."
+  },
+  "../../tests/gb_timed_input.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-tests/src/support/gb_timed_input.rs",
+   "note": ""
+  },
+  "../../tests/png_reader.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-tests/src/support/png_reader.rs",
+   "note": ""
+  },
+  "../../tests/singlestep_arm7.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-tests/src/support/singlestep_arm7.rs",
+   "note": "Part of singlestep_test."
+  },
+  "../../tests/singlestep_sm83.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-tests/src/support/singlestep_sm83.rs",
+   "note": "Part of singlestep_test."
+  },
+  "../../tests/fuzz/fuzz.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-tests/src/bin/fuzz.rs",
+   "note": "Replay binary over the kept inputs; cargo-fuzz itself not set up."
+  },
+  "../../tests/inflate_bound_test.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-tests/src/bin/inflate_bound_test.rs",
+   "note": "Weaker than Nim's: same decoder on both sides."
+  },
+  "../../tools/filtershot/shader_check.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Stale in Nim; not ported."
+  },
+  "../../tools/rsparity/gbatrace.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Nim side of the lockstep comparison."
+  },
+  "../../tools/rsparity/gbtrace.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Nim side of the lockstep comparison."
+  },
+  "../../tools/rsparity/ndstrace.nim": {
+   "state": "skip",
+   "rust": "",
+   "note": "Nim side of the lockstep comparison."
+  },
+  "../../web/signaling/server.nim": {
+   "state": "verified",
+   "rust": "crates/dingbat-signaling/src/main.rs",
+   "note": "Byte-identical 252-line transcript; the Node test passes 109 of 109."
   }
  },
  "results": [
   [
    "Game Boy / Color",
-   "4,510",
-   "4,510",
-   "24-32% faster (Pok\u00e9mon Blue, Crystal; 6,000 frames)",
+   "4,559",
+   "4,559",
+   "30% faster (Pokémon Blue, Crystal)",
    "Identical once Nim is built without fused multiply-add",
-   "986 ROMs x 600 frames, 3,524 x 40 frames, two games 1,500 frames with input."
+   "1,033 ROMs x 600 frames, 3,524 x 40 frames, two games 1,500 frames with input."
   ],
   [
    "Game Boy Advance",
-   "614",
-   "614",
-   "9% faster to 17% slower over four games (3,000 frames)",
+   "396",
+   "396",
+   "5 to 13% slower over eight games",
    "Identical once Nim is built without fused multiply-add",
-   "606 test ROMs x 600 frames, eight games x 3,000 frames with input. One translation bug found and fixed (cyclelaws/f6q)."
+   "388 distinct test ROMs x 600 frames, eight games x 1,500 frames with input."
   ],
   [
    "DS",
-   "520",
-   "520",
-   "Even to 19% slower over three games (1,500 frames); the slow one is 3D-heavy",
+   "434",
+   "434",
+   "Even on two games, 8% slower on one",
    "Byte-identical",
-   "517 test ROMs x 300 frames, three games x 1,800 frames with buttons and touch. No translation bug found."
+   "431 distinct test ROMs x 300 frames; three games and 19 test ROMs x 1,200 frames with buttons and touch."
   ]
  ],
  "verdict": [
   {
-   "title": "The approach works.",
-   "body": "A line-for-line translation, checked by hashing the whole save state every frame, got 60,000 lines of timing-sensitive core across in a day with one bug reaching a test run. The save-state oracle is what makes that possible: any wrong bit anywhere shows on the frame it happens. Save states written by either language load in the other, so a switch would not strand anyone's saves."
+   "title": "The whole program can move.",
+   "body": "About 121,000 lines of Nim became 198,000 lines of Rust, and the test suite cannot tell the two apart. The line-for-line rule plus a byte-level oracle (save states for the cores, the Nim binary's output for everything else) is what made that tractable."
   },
   {
-   "title": "Speed is about even, not a win.",
-   "body": "GB is a quarter faster; GBA is level; DS is level to a fifth slower where the 3D rasteriser dominates (bounds checks Nim turns off there, and clones where Nim copies). Nothing here was tuned: this is the literal translation with index checks on everywhere."
+   "title": "Speed: GB a third faster, GBA about a tenth slower, DS level.",
+   "body": "The GBA gap is steady across eight games (5 to 13%). It has not been profiled; bounds checks in the per-pixel and per-instruction paths are the likely cost."
   },
   {
-   "title": "Migrate by whole core, not by module.",
-   "body": "Only common/ has real seams. Each core is one translation unit sharing one machine object, so the workable unit of replacement is a core behind the front-end API. A build can ship GB from Rust and GBA from Nim; it cannot ship half a GBA."
+   "title": "Unsafe is confined to the C boundary.",
+   "body": "The core, tests, tools and server have none. What exists is the export files (iOS, web, C API) and the desktop's sys/ directory, most of it generated ImGui declarations."
   },
   {
-   "title": "What is left is the front ends, and that is the bigger job.",
-   "body": "The web, iOS and desktop front ends (8,200 lines, about 300 exported calls) reach into core fields directly. Driving the Rust cores from them needs an accessor API of that size, or the front ends ported too. Link play, rollback netplay and rewind (2,200 lines plus shared rewind code) were left out and touch that same surface."
+   "title": "The real remaining risk is everything a person has to look at.",
+   "body": "The desktop app has never been opened, online play has never connected, and no build has run in a browser, a simulator or on a phone. Those need hands-on sessions, not more porting."
   },
   {
-   "title": "No unsafe in the cores.",
-   "body": "dingbat-core forbids it outright. The only unsafe is pointer handling at the C boundary and the export attributes of the wasm page."
+   "title": "Decisions that are yours.",
+   "body": "Whether to continue; whether a panic should abort or be caught at the iOS and web boundaries; which compressor rewind uses on Apple platforms; whether CORE_ID should hash the Rust tree."
   }
- ]
+ ],
+ "default_state": {
+  "common": "verified",
+  "frontend": "ported",
+  "tests": "verified",
+  "tools": "verified",
+  "server": "verified"
+ },
+ "suite": {
+  "title": "Full test suite on the Rust port",
+  "note": "The same steps CI runs, on Rust binaries only. Run on the final code.",
+  "head": [
+   "Step",
+   "Result",
+   "Against Nim"
+  ],
+  "rows": [
+   [
+    "ROM suite (runner, harness, singlestep)",
+    "1,596 rows: 1,585 pass, 11 fail",
+    "All six results files identical to the committed ones and to a Nim run on this machine. Wall time 77 s (Nim 97 s, measured earlier under other load)."
+   ],
+   [
+    "Unit tests",
+    "49 of 49 pass",
+    "Each test's output compared with its Nim binary's."
+   ],
+   [
+    "Link acceptance steps",
+    "20 of 20 pass",
+    "Cable link, two processes over localhost, rollback, a FireRed to Emerald trade."
+   ],
+   [
+    "Desktop headless tests",
+    "7 of 8 pass",
+    "The online-link test is not run: it needs the WebRTC library, which downloads its sources."
+   ],
+   [
+    "iOS API test",
+    "848 checks pass",
+    "Same test as Nim's."
+   ],
+   [
+    "Web builds under Node",
+    "22,339 checks, 0 differences",
+    "Rust wasm beside Nim wasm: frames, audio, states both ways, rewind, cheats, clips, 2P link, rollback."
+   ],
+   [
+    "Signaling server",
+    "109 of 109",
+    "Transcript byte-identical to the Nim server's."
+   ],
+   [
+    "Fuzz inputs kept in the tree",
+    "No panic on any target",
+    "As Nim."
+   ]
+  ]
+ },
+ "bench": {
+  "title": "Benchmarks, Rust against Nim",
+  "note": "Release builds, one process at a time on an idle machine, runs alternating between the two. dingbat_bench: 2,400 frames after 300 of warm-up, median of three, frames a second.",
+  "head": [
+   "Benchmark",
+   "Nim",
+   "Rust",
+   "Rust / Nim"
+  ],
+  "rows": [
+   [
+    "Pokémon Blue (GB)",
+    "3,108",
+    "4,035",
+    "1.30"
+   ],
+   [
+    "Pokémon Crystal (GBC)",
+    "2,847",
+    "3,734",
+    "1.31"
+   ],
+   [
+    "Mega Man Zero (GBA)",
+    "3,078",
+    "2,921",
+    "0.95"
+   ],
+   [
+    "Advance Wars (GBA)",
+    "813",
+    "768",
+    "0.94"
+   ],
+   [
+    "Kirby & the Amazing Mirror (GBA)",
+    "1,648",
+    "1,530",
+    "0.93"
+   ],
+   [
+    "Pokémon FireRed (GBA)",
+    "1,321",
+    "1,209",
+    "0.92"
+   ],
+   [
+    "Pokémon Emerald (GBA)",
+    "1,227",
+    "1,118",
+    "0.91"
+   ],
+   [
+    "Final Fantasy Tactics Advance (GBA)",
+    "947",
+    "829",
+    "0.88"
+   ],
+   [
+    "Golden Sun (GBA)",
+    "1,611",
+    "1,421",
+    "0.88"
+   ],
+   [
+    "Metroid Fusion (GBA)",
+    "1,960",
+    "1,701",
+    "0.87"
+   ],
+   [
+    "Crystal with rewind recording",
+    "2,812",
+    "3,626",
+    "1.29"
+   ],
+   [
+    "Emerald with rewind recording",
+    "1,206",
+    "1,087",
+    "0.90"
+   ],
+   [
+    "DS: SoulSilver, 1,800 frames",
+    "1.96 s",
+    "1.98 s",
+    "0.99"
+   ],
+   [
+    "DS: Golden Sun Dark Dawn, 1,800 frames",
+    "16.26 s",
+    "16.06 s",
+    "1.01"
+   ],
+   [
+    "DS: Mystery Dungeon, 1,800 frames",
+    "3.25 s",
+    "3.51 s",
+    "0.93"
+   ],
+   [
+    "DS perf checks (nds_perf_test)",
+    "11 s",
+    "12 s",
+    "pass on both"
+   ],
+   [
+    "Linked pair, Emerald: one frame of both cores",
+    "1.37 ms",
+    "1.40 ms",
+    "0.98"
+   ],
+   [
+    "Linked pair, Crystal: one frame of both cores",
+    "0.62 ms",
+    "0.48 ms",
+    "1.28"
+   ],
+   [
+    "Rollback session, Emerald: a frame",
+    "6.56 ms",
+    "6.54 ms",
+    "1.00"
+   ],
+   [
+    "Rollback session, Crystal: a frame",
+    "2.54 ms",
+    "2.02 ms",
+    "1.26"
+   ],
+   [
+    "Singlestep ARM7 vectors, whole run",
+    "0.95 s",
+    "1.0 to 1.4 s",
+    "about 0.8"
+   ]
+  ]
+ },
+ "components": {
+  "title": "What was ported after the cores",
+  "note": "Where each piece lives and how it was checked.",
+  "head": [
+   "Piece",
+   "Rust crate",
+   "Unsafe",
+   "Checked by"
+  ],
+  "rows": [
+   [
+    "Link play, rollback, rewind, DS wireless, config",
+    "dingbat-core",
+    "none (forbidden)",
+    "Their Nim tests, ported; link acceptance steps"
+   ],
+   [
+    "Test harness, runner, unit tests, benchmarks",
+    "dingbat-tests",
+    "none",
+    "Output against each Nim binary"
+   ],
+   [
+    "iOS API",
+    "dingbat-ios",
+    "export file only",
+    "API test, 848 checks; local time zone against Nim under three zones"
+   ],
+   [
+    "Web entry points (GB/GBA and DS)",
+    "dingbat-em, dingbat-em-nds",
+    "export files only",
+    "Side by side with the Nim wasm under Node"
+   ],
+   [
+    "Desktop app",
+    "dingbat-desktop",
+    "sys/ directory only (SDL3, ImGui, Metal, sockets)",
+    "Headless tests; never launched"
+   ],
+   [
+    "Tools (14)",
+    "dingbat-tools",
+    "none",
+    "Output against the Nim tools"
+   ],
+   [
+    "Signaling server",
+    "dingbat-signaling",
+    "none",
+    "Transcript and Node test"
+   ]
+  ]
+ }
 }

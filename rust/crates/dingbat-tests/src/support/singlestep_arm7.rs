@@ -479,8 +479,10 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
     let mut sigs: Vec<String> = Vec::new();
     macro_rules! chk {
         ($label:expr, $g:expr, $w:expr) => {{
-            let (label, g, w): (&str, u32, u32) = (&$label, $g, $w);
+            // The label is built only on a mismatch, as the Nim template does.
+            let (g, w): (u32, u32) = ($g, $w);
             if g != w {
+                let label: &str = &$label;
                 diffs.push(format!("{}={}/{}", label, to_hex8(g), to_hex8(w)));
                 sigs.push(label.to_string());
             }

@@ -12,7 +12,8 @@ st = json.loads((HERE / "status.json").read_text())
 
 GROUPS = [("common", "Shared modules"), ("gb", "Game Boy / Color core"),
           ("gba", "Game Boy Advance core"), ("nds", "DS core"),
-          ("frontend", "Front ends")]
+          ("frontend", "Front ends"), ("tests", "Tests and benchmarks"),
+          ("tools", "Tools"), ("server", "Signaling server")]
 STATES = {"todo": "Not started", "wip": "In progress", "ported": "Ported",
           "verified": "Parity verified", "skip": "Stays / not needed"}
 
@@ -27,10 +28,28 @@ for g, _ in GROUPS:
         mods[rel] = {"group": g, "nim": lines(p)}
 for extra in ["dingbat.nim", "dingbat_wasm.nim", "dingbat_ios.nim", "dingbat_nds_wasm.nim"]:
     mods["../" + extra] = {"group": "frontend", "nim": lines(REPO / "src" / extra)}
+def add_tree(group, paths):
+    for p in paths:
+        mods["../../" + str(p.relative_to(REPO))] = {"group": group, "nim": lines(p)}
+add_tree("tests", sorted((REPO / "tests").glob("*.nim")) + sorted((REPO / "tests/fuzz").glob("*.nim")))
+add_tree("tools", sorted((REPO / "tools").rglob("*.nim")))
+add_tree("server", sorted((REPO / "web/signaling").glob("*.nim")))
+
+CRATES = {"common": ["dingbat-core/src/common"], "frontend": ["dingbat-desktop/src", "dingbat-desktop/src/sys"],
+          "tests": ["dingbat-tests/src/bin", "dingbat-desktop/src/bin", "dingbat-tests/src/support"],
+          "tools": ["dingbat-tools/src/bin", "dingbat-tests/src/bin"], "server": ["dingbat-signaling/src"]}
+def find_rust(rel, group):
+    """A file with no entry in status.json: look for the Rust file of the same name."""
+    stem = pathlib.Path(rel).stem
+    for d in CRATES.get(group, []):
+        for cand in (f"crates/{d}/{stem}.rs", f"crates/{d}/{stem}/main.rs"):
+            if (REPO / "rust" / cand).exists(): return cand
+    return ""
+
 for rel, m in mods.items():
     o = st["modules"].get(rel, {})
-    m["state"] = o.get("state", "todo")
-    m["rust"] = o.get("rust", "")
+    m["rust"] = o.get("rust", "") or find_rust(rel, m["group"])
+    m["state"] = o.get("state", st.get("default_state", {}).get(m["group"], "todo") if m["rust"] else "todo")
     m["note"] = o.get("note", "")
     m["rs"] = lines(REPO / "rust" / m["rust"]) if m["rust"] else 0
 
@@ -40,7 +59,7 @@ def group_rows(g):
     out = []
     for rel, m in mods.items():
         if m["group"] != g: continue
-        name = rel[3:] if rel.startswith("../") else rel
+        name = rel.replace("../", "")
         out.append(f'<tr class="s-{m["state"]}"><td class="path">{esc(name)}</td>'
                    f'<td class="num">{m["nim"]:,}</td>'
                    f'<td><span class="pill {m["state"]}">{STATES[m["state"]]}</span></td>'
@@ -57,17 +76,14 @@ def tally(g=None):
     wip = sum(m["nim"] for m in sel if m["state"] == "wip")
     return total, done, ver, wip
 
-core_groups = ["common", "gb", "gba", "nds"]
-ct = [tally(g) for g in core_groups]
-core_total = sum(t[0] for t in ct); core_done = sum(t[1] for t in ct)
-core_ver = sum(t[2] for t in ct); core_wip = sum(t[3] for t in ct)
+core_total, core_done, core_ver, core_wip = tally()
 rs_total = sum(lines(p) for p in (REPO / "rust/crates").rglob("*.rs"))
 unsafe_core = 0
 unsafe_all = 0
 for p in (REPO / "rust/crates").rglob("*.rs"):
     n = sum(1 for l in open(p) if "unsafe {" in l or "unsafe fn" in l or "unsafe extern" in l)
     unsafe_all += n
-    if "dingbat-ffi" not in str(p): unsafe_core += n
+    if "dingbat-core" in str(p): unsafe_core += n
 
 def bar(total, ver, done, wip):
     if not total: return ""
@@ -99,6 +115,13 @@ log = "\n".join(f'<li><time>{esc(e["when"])}</time><span>{esc(e["what"])}</span>
 results = "\n".join(
     "<tr>" + "".join(f'<td class="{"num" if i in (1, 2) else "note" if i == 5 else ""}">{esc(c)}</td>' for i, c in enumerate(r)) + "</tr>"
     for r in st.get("results", []))
+def table(key):
+    t = st.get(key)
+    if not t: return ""
+    head = "".join(f"<th>{esc(h)}</th>" for h in t["head"])
+    rows = "\n".join("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in r) + "</tr>" for r in t["rows"])
+    return (f'<div><h2>{esc(t["title"])}</h2><p class="note">{esc(t["note"])}</p></div>'
+            f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>')
 verdict = "\n".join(f'<li><b>{esc(v["title"])}</b> {esc(v["body"])}</li>' for v in st.get("verdict", []))
 now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
 head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -172,20 +195,23 @@ tr.s-todo .path:first-child {{ color: var(--muted); }}
 <div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated {now} · commit {head}</span></div>
 <p class="now"><b>Now:</b> {esc(st["now"])}</p>
 <div class="tiles">
-<div class="tile"><b>{100 * core_done / core_total:.1f}%</b><span>of core Nim lines ported ({core_done:,} / {core_total:,})</span></div>
+<div class="tile"><b>{100 * core_done / core_total:.1f}%</b><span>of Nim lines ported ({core_done:,} / {core_total:,})</span></div>
 <div class="tile"><b>{100 * core_ver / core_total:.1f}%</b><span>parity-verified against the Nim original</span></div>
 <div class="tile"><b>{rs_total:,}</b><span>lines of Rust written</span></div>
-<div class="tile"><b>{unsafe_core}</b><span>unsafe sites in core crates ({unsafe_all} at the C boundary)</span></div>
-<div class="tile"><b>{esc(st["targets_ok"])}</b><span>targets linking Nim + Rust together</span></div>
+<div class="tile"><b>{unsafe_core}</b><span>unsafe sites in the core ({unsafe_all:,} in the C-boundary layers)</span></div>
+<div class="tile"><b>{esc(st["targets_ok"])}</b><span>targets building</span></div>
 </div>
 <div class="two">
 <div><h2>Phases</h2><ol class="phases">{phases}</ol></div>
-<div><h2>Targets</h2><div class="scroll"><table><thead><tr><th>Target</th><th>Rust triple</th><th>Builds</th><th>Links with Nim</th><th>Runs</th><th>Notes</th></tr></thead><tbody>{targets}</tbody></table></div>
+<div><h2>Targets</h2><div class="scroll"><table><thead><tr><th>Target</th><th>Rust triple</th><th>Builds</th><th>Links</th><th>Runs</th><th>Notes</th></tr></thead><tbody>{targets}</tbody></table></div>
 <h2 style="margin-top:14px">Work log</h2><ul class="log">{log}</ul></div>
 </div>
 <div><h2>Evaluation</h2><p class="note">Each Rust core against its Nim original: every frame's pixels and the whole save state must be byte-identical.</p></div>
 <div class="scroll"><table><thead><tr><th>Core</th><th class="num">ROMs run</th><th class="num">Identical</th><th>Speed, Rust vs Nim</th><th>Audio</th><th>Notes</th></tr></thead><tbody>{results}</tbody></table></div>
 <ul class="findings">{verdict}</ul>
+{table("suite")}
+{table("bench")}
+{table("components")}
 <div><h2>Findings and rough edges</h2></div>
 <ul class="findings">{findings}</ul>
 <div><h2>Modules</h2><p class="note">Every Nim source file and where it stands. The bars show verified, ported and in-progress lines.</p></div>

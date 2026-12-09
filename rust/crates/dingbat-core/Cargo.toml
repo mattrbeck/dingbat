@@ -10,6 +10,11 @@ path = "src/lib.rs"
 [dependencies]
 miniz_oxide = "0.8"
 
+# Plain fsync(2) for common/atomicfile.rs: std's sync_all is F_FULLFSYNC on
+# Apple platforms, many times slower than the fsync the Nim calls.
+[target.'cfg(all(unix, not(target_os = "emscripten")))'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+
 [features]
 # Mirrors Nim's -d:test_harness: harness-only capture hooks in the cores.
 test_harness = []
