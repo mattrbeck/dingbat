@@ -21,7 +21,8 @@ mod gba_audio_dump {
     use std::io::Write;
 
     thread_local! {
-        pub static gba_audio_dump_file: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
+        pub static gba_audio_dump_file: RefCell<Option<std::io::BufWriter<std::fs::File>>> =
+            const { RefCell::new(None) };
         pub static gba_audio_dump_on: Cell<bool> = const { Cell::new(false) };
         pub static gba_audio_dump_fine: Cell<bool> = const { Cell::new(false) };
         pub static gba_audio_dump_claimed: Cell<bool> = const { Cell::new(false) };
@@ -37,7 +38,7 @@ mod gba_audio_dump {
         if path.len() > 0 {
             // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
             let f = std::fs::File::create(&path).expect("DINGBAT_GBA_AUDIO_DUMP: cannot open");
-            gba_audio_dump_file.with_borrow_mut(|x| *x = Some(f));
+            gba_audio_dump_file.with_borrow_mut(|x| *x = Some(std::io::BufWriter::new(f)));
             gba_audio_dump_on.set(true);
             gba_audio_dump_fine.set(std::env::var("DINGBAT_GBA_AUDIO_DUMP_FINE").unwrap_or_default() == "1");
         }
@@ -64,6 +65,15 @@ mod gba_audio_dump {
                 }
             });
         }
+    }
+
+    /// Writes out what the dump still buffers (step_frame does at each frame's end).
+    pub fn gba_audio_dump_flush() {
+        gba_audio_dump_file.with_borrow_mut(|f| {
+            if let Some(f) = f.as_mut() {
+                let _ = f.flush();
+            }
+        });
     }
 }
 #[cfg(not(target_arch = "wasm32"))]

@@ -180,7 +180,7 @@ fn main() {
         gba_audio_dump_claimed.set(true);
         if !path.is_empty() {
             match std::fs::File::create(path) {
-                Ok(f) => gba_audio_dump_file.with_borrow_mut(|x| *x = Some(f)),
+                Ok(f) => gba_audio_dump_file.with_borrow_mut(|x| *x = Some(std::io::BufWriter::new(f))),
                 Err(_) => unhandled(&format!("cannot open: {}", path), "IOError"),
             }
             gba_audio_dump_on.set(true);
@@ -588,6 +588,7 @@ fn main() {
                     tr.close_apulog();
                     emu.write_save();
                     reply("ok");
+                    gba_audio_dump_flush();
                     std::process::exit(0);
                 }
                 _ => {
@@ -600,4 +601,5 @@ fn main() {
             reply(&format!("err {}", e.replace("\n", " ")));
         }
     }
+    gba_audio_dump_flush();
 }

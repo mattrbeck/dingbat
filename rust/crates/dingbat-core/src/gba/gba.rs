@@ -793,6 +793,11 @@ impl Gba {
             steps -= 1;
         }
         self.end_frame();
+        // The audio dump is buffered: complete on disk at every frame boundary.
+        #[cfg(not(target_arch = "wasm32"))]
+        if super::apu::gba_audio_dump_on.get() {
+            super::apu::gba_audio_dump_flush();
+        }
     }
 
     /// Nim `method run_until_frame` (an `Emu` override).
