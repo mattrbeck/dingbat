@@ -551,7 +551,7 @@ pub fn make_test_gba(bios_path: &str, rom: &str) -> Box<gbacore::Gba> {
     let actual_bios = if is_hle { "" } else { bios_path };
     let mut result = ok_or_die(gbacore::new_gba(actual_bios, rom, false, is_hle, false));
     result.test_output = Some(Box::new(new_test_output()));
-    ok_or_die(gbacore::post_init(&mut result));
+    ok_or_die(result.post_init());
     result
 }
 
@@ -560,7 +560,7 @@ pub fn make_test_gba(bios_path: &str, rom: &str) -> Box<gbacore::Gba> {
 pub fn make_test_gb(rom: &str) -> Box<gbcore::Gb> {
     let mut result = ok_or_die(gbcore::new_gb("", rom, true, false, false, false));
     result.test_output = Some(Box::new(new_test_output()));
-    gbcore::post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -930,7 +930,7 @@ fn main() {
         let actual_bios = if is_hle { "" } else { bios_path.as_str() };
         let mut emu = ok_or_die(gbacore::new_gba(actual_bios, &rom_path, false, is_hle, false));
         emu.test_output = Some(Box::new(test_out));
-        ok_or_die(gbacore::post_init(&mut emu));
+        ok_or_die(emu.post_init());
         if no_save {
             // new_gba loads <rom>.sav when one exists, so a ROM sitting in a shared
             // library boots from whatever save is beside it and a run leaves one
@@ -962,7 +962,7 @@ fn main() {
             emu.ppu.render_dirty = true;
         }
         if sio_driver == "loopback" {
-            gbacore::set_sio_driver(&mut emu, gbacore::SioDriver { kind: gbacore::SioDriverKind::Loopback });
+            emu.set_sio_driver(gbacore::SioDriver { kind: gbacore::SioDriverKind::Loopback });
         }
         for frame in 0..timeout_frames {
             if tout!(emu).finished {
@@ -971,7 +971,7 @@ fn main() {
             // PORT: Nim catches an exception or Defect out of step_frame and
             // reports "Emulator exception at frame N"; the Rust core has no
             // exceptions, and a panic aborts.
-            gbacore::step_frame(&mut emu);
+            emu.step_frame();
             if mode == tmMgba && tout!(emu).mgba_debug_output.len() > 0 {
                 let output = &tout!(emu).mgba_debug_output;
                 if bytes_contains(output, b"FAIL")
@@ -1039,10 +1039,10 @@ fn main() {
                 println!("Unknown model: {model_override}");
                 nim_quit(1);
             }
-            gbcore::gb_set_revision(&mut emu, rev);
+            emu.gb_set_revision(rev);
         }
         emu.test_output = Some(Box::new(test_out));
-        gbcore::post_init(&mut emu);
+        emu.post_init();
         if no_save {
             // A battery-backed suite ROM otherwise drops a .sav next to the ROM in
             // the shared cache dir and the next run loads it as power-on state.
@@ -1070,10 +1070,10 @@ fn main() {
             }
             for &(f, inp, down) in &presses {
                 if f == frame {
-                    gbcore::handle_input(&mut emu, inp, down);
+                    emu.handle_input(inp, down);
                 }
             }
-            gbcore::step_frame(&mut emu);
+            emu.step_frame();
             if mode == tmSerial && serial_pass.len() > 0 {
                 // A ROM with its own verdict text (deltabeard's simple-mbc3O-test:
                 // "All banks OK" / "Bank check fail").
@@ -1133,7 +1133,7 @@ fn main() {
             let mut run = 0;
             let mut stable = false;
             for _ in 0..240 {
-                gbcore::step_frame(&mut emu);
+                emu.step_frame();
                 if emu.ppu.framebuffer == prev {
                     run += 1;
                 } else {

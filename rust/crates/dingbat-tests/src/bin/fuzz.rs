@@ -33,7 +33,7 @@
 use dingbat_core::common::inflate_bound::{deflate_inflate_capped, zlib_inflate_capped};
 use dingbat_core::common::rom_exts::ROM_EXTS;
 use dingbat_core::common::serialize::{STATE_HEADER_SIZE, fnv1a, last_state_error, unpack_state};
-use dingbat_core::nds::nds::{new_nds, run_frame};
+use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::savestate as nds_savestate;
 use dingbat_core::nds::types::{Nds, nbDirect};
 use dingbat_core::{gb, gba};
@@ -140,12 +140,12 @@ fn gb_add_machine(f: &mut Fuzz, path: &str, frames: isize) {
         Ok(g) => g,
         Err(_) => return,
     };
-    gb::post_init(&mut g);
+    g.post_init();
     for _ in 0..frames {
-        gb::step_frame(&mut g);
+        g.step_frame();
     }
-    let home = gb::state_bytes(&mut g, false);
-    if !gb::load_state_bytes(&mut g, &home) {
+    let home = g.state_bytes(false);
+    if !g.load_state_bytes(&home) {
         eprintln!("{}: its own state does not load ({}); left out", path, last_state_error());
         return;
     }
@@ -183,7 +183,7 @@ fn gb_one(f: &mut Fuzz, data: &[u8]) {
     let idx = data[0] as usize % f.gb_machines.len();
     let m = &mut f.gb_machines[idx];
     assert!(
-        gb::load_state_bytes(&mut m.gb, &m.home),
+        m.gb.load_state_bytes(&m.home),
         "machine {} refuses its own state after {} states: {}",
         idx,
         f.tried,
@@ -192,11 +192,11 @@ fn gb_one(f: &mut Fuzz, data: &[u8]) {
     let mut image = data[1..].to_vec();
     reseal(&mut image);
     f.tried += 1;
-    if gb::load_state_bytes(&mut m.gb, &image) {
+    if m.gb.load_state_bytes(&image) {
         f.loaded += 1;
-        gb::step_frame(&mut m.gb);
-        gb::step_frame(&mut m.gb);
-        let _ = gb::state_bytes(&mut m.gb, false);
+        m.gb.step_frame();
+        m.gb.step_frame();
+        let _ = m.gb.state_bytes(false);
     }
 }
 
@@ -209,14 +209,14 @@ fn gba_setup(f: &mut Fuzz) {
             Ok(g) => g,
             Err(_) => continue,
         };
-        if gba::post_init(&mut g).is_err() {
+        if g.post_init().is_err() {
             continue;
         }
         for _ in 0..30 {
-            gba::step_frame(&mut g);
+            g.step_frame();
         }
-        let home = gba::state_bytes(&mut g, false);
-        if !gba::load_state_bytes(&mut g, &home) {
+        let home = g.state_bytes(false);
+        if !g.load_state_bytes(&home) {
             eprintln!("{}: its own state does not load ({}); left out", rom, last_state_error());
             continue;
         }
@@ -240,7 +240,7 @@ fn gba_one(f: &mut Fuzz, data: &[u8]) {
     let idx = data[0] as usize % f.gba_machines.len();
     let m = &mut f.gba_machines[idx];
     assert!(
-        gba::load_state_bytes(&mut m.gba, &m.home),
+        m.gba.load_state_bytes(&m.home),
         "machine {} refuses its own state after {} states: {}",
         idx,
         f.tried,
@@ -249,11 +249,11 @@ fn gba_one(f: &mut Fuzz, data: &[u8]) {
     let mut image = data[1..].to_vec();
     reseal(&mut image);
     f.tried += 1;
-    if gba::load_state_bytes(&mut m.gba, &image) {
+    if m.gba.load_state_bytes(&image) {
         f.loaded += 1;
-        gba::step_frame(&mut m.gba);
-        gba::step_frame(&mut m.gba);
-        let _ = gba::state_bytes(&mut m.gba, false);
+        m.gba.step_frame();
+        m.gba.step_frame();
+        let _ = m.gba.state_bytes(false);
     }
 }
 
@@ -280,10 +280,10 @@ fn nds_setup(f: &mut Fuzz) {
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
         let mut n = new_nds(bytes, Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
         for _ in 0..30 {
-            run_frame(&mut n);
+            n.run_frame();
         }
-        let home = nds_savestate::state_bytes(&mut n, false);
-        if !nds_savestate::load_state_bytes(&mut n, &home) {
+        let home = n.state_bytes(false);
+        if !n.load_state_bytes(&home) {
             eprintln!("{}: its own state does not load ({}); left out", rom, last_state_error());
             continue;
         }
@@ -299,11 +299,7 @@ fn nds_one(f: &mut Fuzz, data: &[u8]) {
     }
     let idx = data[0] as usize % f.nds_machines.len();
     let m = &mut f.nds_machines[idx];
-    assert!(
-        nds_savestate::load_state_bytes(&mut m.nds, &m.home),
-        "a DS machine refuses its own state: {}",
-        last_state_error()
-    );
+    assert!(m.nds.load_state_bytes(&m.home), "a DS machine refuses its own state: {}", last_state_error());
     let mut image = m.home.clone();
     let mut i = 1usize;
     while i + 5 <= data.len() {
@@ -317,11 +313,11 @@ fn nds_one(f: &mut Fuzz, data: &[u8]) {
     }
     reseal(&mut image);
     f.tried += 1;
-    if nds_savestate::load_state_bytes(&mut m.nds, &image) {
+    if m.nds.load_state_bytes(&image) {
         f.loaded += 1;
-        run_frame(&mut m.nds);
-        run_frame(&mut m.nds);
-        let _ = nds_savestate::state_bytes(&mut m.nds, false);
+        m.nds.run_frame();
+        m.nds.run_frame();
+        let _ = m.nds.state_bytes(false);
     }
 }
 

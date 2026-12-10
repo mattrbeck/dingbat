@@ -4,7 +4,7 @@ use super::*;
 
 use std::cell::Cell;
 
-use crate::common::cheats::{MemHooks, apply_ram, apply_rom, cpGB, new_cheat_engine};
+use crate::common::cheats::{MemHooks, cpGB, new_cheat_engine};
 
 // ==================== FETCHER ORDER ====================
 
@@ -119,178 +119,186 @@ pub fn write_boot_logo(rom: &[u8], vram: &mut [u8]) {
 
 // ==================== PIXEL FIFO HELPERS ====================
 
-#[inline]
-pub fn fifo_push(f: &mut GbPixelFifo, p: GbPixel) {
-    f.data[f.tail as usize] = p;
-    f.tail = (f.tail + 1) & 15;
-    f.size += 1;
-}
+impl GbPixelFifo {
+    #[inline]
+    pub fn fifo_push(&mut self, p: GbPixel) {
+        self.data[self.tail as usize] = p;
+        self.tail = (self.tail + 1) & 15;
+        self.size += 1;
+    }
 
-#[inline]
-pub fn fifo_shift(f: &mut GbPixelFifo) -> GbPixel {
-    let result = f.data[f.head as usize];
-    f.head = (f.head + 1) & 15;
-    f.size -= 1;
-    result
-}
+    #[inline]
+    pub fn fifo_shift(&mut self) -> GbPixel {
+        let result = self.data[self.head as usize];
+        self.head = (self.head + 1) & 15;
+        self.size -= 1;
+        result
+    }
 
-#[inline]
-pub fn fifo_clear(f: &mut GbPixelFifo) {
-    f.head = 0;
-    f.tail = 0;
-    f.size = 0;
-}
+    #[inline]
+    pub fn fifo_clear(&mut self) {
+        self.head = 0;
+        self.tail = 0;
+        self.size = 0;
+    }
 
-#[inline]
-pub fn fifo_get(f: &GbPixelFifo, idx: isize) -> GbPixel {
-    f.data[((f.head + idx) & 15) as usize]
-}
+    #[inline]
+    pub fn fifo_get(&self, idx: isize) -> GbPixel {
+        self.data[((self.head + idx) & 15) as usize]
+    }
 
-#[inline]
-pub fn fifo_set(f: &mut GbPixelFifo, idx: isize, p: GbPixel) {
-    f.data[((f.head + idx) & 15) as usize] = p;
+    #[inline]
+    pub fn fifo_set(&mut self, idx: isize, p: GbPixel) {
+        self.data[((self.head + idx) & 15) as usize] = p;
+    }
 }
 
 // ==================== CPU REGISTER ACCESSORS ====================
 
-#[inline]
-pub fn a(cpu: &GbCpu) -> u8 {
-    (cpu.af >> 8) as u8
-}
-#[inline]
-pub fn set_a(cpu: &mut GbCpu, v: u8) {
-    cpu.af = (cpu.af & 0x00FFu16) | ((v as u16) << 8);
-}
-#[inline]
-pub fn f(cpu: &GbCpu) -> u8 {
-    (cpu.af & 0xF0) as u8
-}
-#[inline]
-pub fn set_f(cpu: &mut GbCpu, v: u8) {
-    cpu.af = (cpu.af & 0xFF00u16) | ((v & 0xF0) as u16);
-}
-#[inline]
-pub fn b(cpu: &GbCpu) -> u8 {
-    (cpu.bc >> 8) as u8
-}
-#[inline]
-pub fn set_b(cpu: &mut GbCpu, v: u8) {
-    cpu.bc = (cpu.bc & 0x00FFu16) | ((v as u16) << 8);
-}
-#[inline]
-pub fn c(cpu: &GbCpu) -> u8 {
-    (cpu.bc & 0xFF) as u8
-}
-#[inline]
-pub fn set_c(cpu: &mut GbCpu, v: u8) {
-    cpu.bc = (cpu.bc & 0xFF00u16) | (v as u16);
-}
-#[inline]
-pub fn d(cpu: &GbCpu) -> u8 {
-    (cpu.de >> 8) as u8
-}
-#[inline]
-pub fn set_d(cpu: &mut GbCpu, v: u8) {
-    cpu.de = (cpu.de & 0x00FFu16) | ((v as u16) << 8);
-}
-#[inline]
-pub fn e(cpu: &GbCpu) -> u8 {
-    (cpu.de & 0xFF) as u8
-}
-#[inline]
-pub fn set_e(cpu: &mut GbCpu, v: u8) {
-    cpu.de = (cpu.de & 0xFF00u16) | (v as u16);
-}
-#[inline]
-pub fn h(cpu: &GbCpu) -> u8 {
-    (cpu.hl >> 8) as u8
-}
-#[inline]
-pub fn set_h(cpu: &mut GbCpu, v: u8) {
-    cpu.hl = (cpu.hl & 0x00FFu16) | ((v as u16) << 8);
-}
-#[inline]
-pub fn l(cpu: &GbCpu) -> u8 {
-    (cpu.hl & 0xFF) as u8
-}
-#[inline]
-pub fn set_l(cpu: &mut GbCpu, v: u8) {
-    cpu.hl = (cpu.hl & 0xFF00u16) | (v as u16);
-}
+impl GbCpu {
+    #[inline]
+    pub fn a(&self) -> u8 {
+        (self.af >> 8) as u8
+    }
+    #[inline]
+    pub fn set_a(&mut self, v: u8) {
+        self.af = (self.af & 0x00FFu16) | ((v as u16) << 8);
+    }
+    #[inline]
+    pub fn f(&self) -> u8 {
+        (self.af & 0xF0) as u8
+    }
+    #[inline]
+    pub fn set_f(&mut self, v: u8) {
+        self.af = (self.af & 0xFF00u16) | ((v & 0xF0) as u16);
+    }
+    #[inline]
+    pub fn b(&self) -> u8 {
+        (self.bc >> 8) as u8
+    }
+    #[inline]
+    pub fn set_b(&mut self, v: u8) {
+        self.bc = (self.bc & 0x00FFu16) | ((v as u16) << 8);
+    }
+    #[inline]
+    pub fn c(&self) -> u8 {
+        (self.bc & 0xFF) as u8
+    }
+    #[inline]
+    pub fn set_c(&mut self, v: u8) {
+        self.bc = (self.bc & 0xFF00u16) | (v as u16);
+    }
+    #[inline]
+    pub fn d(&self) -> u8 {
+        (self.de >> 8) as u8
+    }
+    #[inline]
+    pub fn set_d(&mut self, v: u8) {
+        self.de = (self.de & 0x00FFu16) | ((v as u16) << 8);
+    }
+    #[inline]
+    pub fn e(&self) -> u8 {
+        (self.de & 0xFF) as u8
+    }
+    #[inline]
+    pub fn set_e(&mut self, v: u8) {
+        self.de = (self.de & 0xFF00u16) | (v as u16);
+    }
+    #[inline]
+    pub fn h(&self) -> u8 {
+        (self.hl >> 8) as u8
+    }
+    #[inline]
+    pub fn set_h(&mut self, v: u8) {
+        self.hl = (self.hl & 0x00FFu16) | ((v as u16) << 8);
+    }
+    #[inline]
+    pub fn l(&self) -> u8 {
+        (self.hl & 0xFF) as u8
+    }
+    #[inline]
+    pub fn set_l(&mut self, v: u8) {
+        self.hl = (self.hl & 0xFF00u16) | (v as u16);
+    }
 
-// Flags: Z=bit7, N=bit6, H=bit5, C=bit4
-#[inline]
-pub fn fz(cpu: &GbCpu) -> bool {
-    (cpu.af & 0x0080u16) != 0
-}
-#[inline]
-pub fn set_fz(cpu: &mut GbCpu, v: bool) {
-    if v {
-        cpu.af = cpu.af | 0x0080u16;
-    } else {
-        cpu.af = cpu.af & !0x0080u16;
+    // Flags: Z=bit7, N=bit6, H=bit5, C=bit4
+    #[inline]
+    pub fn fz(&self) -> bool {
+        (self.af & 0x0080u16) != 0
     }
-}
-/// Nim `fn` (a Rust keyword).
-#[inline]
-pub fn fn_(cpu: &GbCpu) -> bool {
-    (cpu.af & 0x0040u16) != 0
-}
-#[inline]
-pub fn set_fn(cpu: &mut GbCpu, v: bool) {
-    if v {
-        cpu.af = cpu.af | 0x0040u16;
-    } else {
-        cpu.af = cpu.af & !0x0040u16;
+    #[inline]
+    pub fn set_fz(&mut self, v: bool) {
+        if v {
+            self.af = self.af | 0x0080u16;
+        } else {
+            self.af = self.af & !0x0080u16;
+        }
     }
-}
-#[inline]
-pub fn fh(cpu: &GbCpu) -> bool {
-    (cpu.af & 0x0020u16) != 0
-}
-#[inline]
-pub fn set_fh(cpu: &mut GbCpu, v: bool) {
-    if v {
-        cpu.af = cpu.af | 0x0020u16;
-    } else {
-        cpu.af = cpu.af & !0x0020u16;
+    /// Nim `fn` (a Rust keyword).
+    #[inline]
+    pub fn fn_(&self) -> bool {
+        (self.af & 0x0040u16) != 0
     }
-}
-#[inline]
-pub fn fc(cpu: &GbCpu) -> bool {
-    (cpu.af & 0x0010u16) != 0
-}
-#[inline]
-pub fn set_fc(cpu: &mut GbCpu, v: bool) {
-    if v {
-        cpu.af = cpu.af | 0x0010u16;
-    } else {
-        cpu.af = cpu.af & !0x0010u16;
+    #[inline]
+    pub fn set_fn(&mut self, v: bool) {
+        if v {
+            self.af = self.af | 0x0040u16;
+        } else {
+            self.af = self.af & !0x0040u16;
+        }
+    }
+    #[inline]
+    pub fn fh(&self) -> bool {
+        (self.af & 0x0020u16) != 0
+    }
+    #[inline]
+    pub fn set_fh(&mut self, v: bool) {
+        if v {
+            self.af = self.af | 0x0020u16;
+        } else {
+            self.af = self.af & !0x0020u16;
+        }
+    }
+    #[inline]
+    pub fn fc(&self) -> bool {
+        (self.af & 0x0010u16) != 0
+    }
+    #[inline]
+    pub fn set_fc(&mut self, v: bool) {
+        if v {
+            self.af = self.af | 0x0010u16;
+        } else {
+            self.af = self.af & !0x0010u16;
+        }
     }
 }
 
 // ==================== MBC HELPERS (shared) ====================
 
-pub fn mbc_rom_bank_offset(cart: &Mbc, bank_num: isize) -> isize {
-    (bank_num * 0x4000) % (cart.rom.len() as isize)
+impl Mbc {
+    pub fn mbc_rom_bank_offset(&self, bank_num: isize) -> isize {
+        (bank_num * 0x4000) % (self.rom.len() as isize)
+    }
 }
 
 pub fn mbc_rom_offset(idx: isize) -> isize {
     idx - 0x4000
 }
 
-pub fn mbc_ram_bank_offset(cart: &Mbc, bank_num: isize) -> isize {
-    if cart.ram.len() == 0 {
-        return 0;
+impl Mbc {
+    pub fn mbc_ram_bank_offset(&self, bank_num: isize) -> isize {
+        if self.ram.len() == 0 {
+            return 0;
+        }
+        (bank_num * 0x2000) % (self.ram.len() as isize)
     }
-    (bank_num * 0x2000) % (cart.ram.len() as isize)
-}
 
-pub fn mbc_ram_offset(cart: &Mbc, idx: isize) -> isize {
-    if cart.ram.len() >= 0x2000 || cart.ram.len() == 0 {
-        idx - 0xA000
-    } else {
-        (idx - 0xA000) % (cart.ram.len() as isize)
+    pub fn mbc_ram_offset(&self, idx: isize) -> isize {
+        if self.ram.len() >= 0x2000 || self.ram.len() == 0 {
+            idx - 0xA000
+        } else {
+            (idx - 0xA000) % (self.ram.len() as isize)
+        }
     }
 }
 
@@ -318,26 +326,30 @@ pub fn gb_rtc_frozen() -> bool {
     gbRtcNowOverride.get() >= 0
 }
 
-pub fn rtc_halted(cart: &Mbc) -> bool {
-    (cart.mbc3_ref().rtc_live[4] & 0x40) != 0
-}
-
-pub fn rtc_schedule_full(gb: &mut Gb) {
-    if gb_rtc_frozen() {
-        return;
+impl Mbc {
+    pub fn rtc_halted(&self) -> bool {
+        (self.mbc3_ref().rtc_live[4] & 0x40) != 0
     }
-    gb.scheduler.clear(etRtcSecond);
-    gb.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
 }
 
-pub fn rtc_remaining(gb: &mut Gb) -> isize {
-    let s = &gb.scheduler;
-    for ev in s.events() {
-        if ev.kind == etRtcSecond {
-            return s.cycles_until(ev);
+impl Gb {
+    pub fn rtc_schedule_full(&mut self) {
+        if gb_rtc_frozen() {
+            return;
         }
+        self.scheduler.clear(etRtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
     }
-    RTC_SECOND_CYCLES
+
+    pub fn rtc_remaining(&mut self) -> isize {
+        let s = &self.scheduler;
+        for ev in s.events() {
+            if ev.kind == etRtcSecond {
+                return s.cycles_until(ev);
+            }
+        }
+        RTC_SECOND_CYCLES
+    }
 }
 
 pub fn rtc_increment(cart: &mut Mbc) {
@@ -369,16 +381,18 @@ pub fn rtc_increment(cart: &mut Mbc) {
     }
 }
 
-pub fn rtc_tick(gb: &mut Gb) {
-    if gb_rtc_frozen() {
-        return;
+impl Gb {
+    pub fn rtc_tick(&mut self) {
+        if gb_rtc_frozen() {
+            return;
+        }
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        rtc_increment(&mut self.cartridge);
     }
-    gb.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
-    rtc_increment(&mut gb.cartridge);
 }
 
 pub fn rtc_catch_up(cart: &mut Mbc, elapsed: i64) {
-    if rtc_halted(cart) || elapsed <= 0 {
+    if cart.rtc_halted() || elapsed <= 0 {
         return;
     }
     let cart = cart.mbc3();
@@ -417,34 +431,36 @@ pub fn rtc_footer(cart: &Mbc) -> Vec<u8> {
     result
 }
 
-pub fn rtc_load_footer(cart: &mut Mbc, data: &[u8]) {
-    fn get_u32(data: &[u8], off: isize) -> u32 {
-        let mut result = 0u32;
-        for i in 0..=3 {
-            result = result | ((data[(off + i) as usize] as u32) << (8 * i));
+impl Mbc {
+    pub fn rtc_load_footer(&mut self, data: &[u8]) {
+        fn get_u32(data: &[u8], off: isize) -> u32 {
+            let mut result = 0u32;
+            for i in 0..=3 {
+                result = result | ((data[(off + i) as usize] as u32) << (8 * i));
+            }
+            result
         }
-        result
-    }
-    let base = cart.ram.len() as isize;
-    let extra = data.len() as isize - base;
-    if extra != 44 && extra != 48 {
-        return;
-    }
-    {
-        let c = cart.mbc3();
-        for i in 0..=4isize {
-            c.rtc_live[i as usize] = (get_u32(data, base + i * 4) & 0xFF) as u8;
+        let base = self.ram.len() as isize;
+        let extra = data.len() as isize - base;
+        if extra != 44 && extra != 48 {
+            return;
         }
-        for i in 0..=4isize {
-            c.rtc_latched[i as usize] = (get_u32(data, base + 20 + i * 4) & 0xFF) as u8;
+        {
+            let c = self.mbc3();
+            for i in 0..=4isize {
+                c.rtc_live[i as usize] = (get_u32(data, base + i * 4) & 0xFF) as u8;
+            }
+            for i in 0..=4isize {
+                c.rtc_latched[i as usize] = (get_u32(data, base + 20 + i * 4) & 0xFF) as u8;
+            }
         }
-    }
-    let mut ts: i64 = get_u32(data, base + 40) as i64;
-    if extra == 48 {
-        ts = ts | ((get_u32(data, base + 44) as i64) << 32);
-    }
-    if ts >= 946684800 {
-        rtc_catch_up(cart, gb_rtc_now() - ts);
+        let mut ts: i64 = get_u32(data, base + 40) as i64;
+        if extra == 48 {
+            ts = ts | ((get_u32(data, base + 44) as i64) << 32);
+        }
+        if ts >= 946684800 {
+            rtc_catch_up(self, gb_rtc_now() - ts);
+        }
     }
 }
 
@@ -455,58 +471,62 @@ pub const HUC3_CLOCK_LEN: isize = 7;
 pub const HUC3_EVENT: isize = 0x58;
 pub const HUC3_DAY_WRAP: isize = 0x1000;
 
-pub fn nyb3(cart: &Mbc, at: isize) -> isize {
-    let c = cart.huc3_ref();
-    (c.regs[at as usize] as isize)
-        | ((c.regs[(at + 1) as usize] as isize) << 4)
-        | ((c.regs[(at + 2) as usize] as isize) << 8)
-}
-
-pub fn set_nyb3(cart: &mut Mbc, at: isize, v: isize) {
-    let c = cart.huc3();
-    c.regs[at as usize] = (v & 0xF) as u8;
-    c.regs[(at + 1) as usize] = ((v >> 4) & 0xF) as u8;
-    c.regs[(at + 2) as usize] = ((v >> 8) & 0xF) as u8;
-}
-
-pub fn huc3_now_minutes(cart: &Mbc) -> isize {
-    nyb3(cart, HUC3_CLOCK + 3) * MINUTES_PER_DAY + nyb3(cart, HUC3_CLOCK)
-}
-
-pub fn huc3_advance_minutes(cart: &mut Mbc, count: isize) {
-    if count <= 0 {
-        return;
+impl Mbc {
+    pub fn nyb3(&self, at: isize) -> isize {
+        let c = self.huc3_ref();
+        (c.regs[at as usize] as isize)
+            | ((c.regs[(at + 1) as usize] as isize) << 4)
+            | ((c.regs[(at + 2) as usize] as isize) << 8)
     }
-    let minutes = nyb3(cart, HUC3_CLOCK) + count;
-    set_nyb3(cart, HUC3_CLOCK, minutes % MINUTES_PER_DAY);
-    let days = (nyb3(cart, HUC3_CLOCK + 3) + minutes / MINUTES_PER_DAY) % HUC3_DAY_WRAP;
-    set_nyb3(cart, HUC3_CLOCK + 3, days);
+
+    pub fn set_nyb3(&mut self, at: isize, v: isize) {
+        let c = self.huc3();
+        c.regs[at as usize] = (v & 0xF) as u8;
+        c.regs[(at + 1) as usize] = ((v >> 4) & 0xF) as u8;
+        c.regs[(at + 2) as usize] = ((v >> 8) & 0xF) as u8;
+    }
+
+    pub fn huc3_now_minutes(&self) -> isize {
+        self.nyb3(HUC3_CLOCK + 3) * MINUTES_PER_DAY + self.nyb3(HUC3_CLOCK)
+    }
+
+    pub fn huc3_advance_minutes(&mut self, count: isize) {
+        if count <= 0 {
+            return;
+        }
+        let minutes = self.nyb3(HUC3_CLOCK) + count;
+        self.set_nyb3(HUC3_CLOCK, minutes % MINUTES_PER_DAY);
+        let days = (self.nyb3(HUC3_CLOCK + 3) + minutes / MINUTES_PER_DAY) % HUC3_DAY_WRAP;
+        self.set_nyb3(HUC3_CLOCK + 3, days);
+    }
+
+    pub fn huc3_advance_to(&mut self, now: i64) {
+        let elapsed = now / 60 - self.huc3_ref().last_second / 60;
+        if elapsed <= 0 {
+            return;
+        }
+        self.huc3().last_second += elapsed * 60;
+        self.huc3_advance_minutes(core::cmp::min(elapsed, (HUC3_DAY_WRAP * MINUTES_PER_DAY) as i64) as isize);
+    }
 }
 
-pub fn huc3_advance_to(cart: &mut Mbc, now: i64) {
-    let elapsed = now / 60 - cart.huc3_ref().last_second / 60;
-    if elapsed <= 0 {
-        return;
+impl Gb {
+    pub fn huc3_rtc_schedule(&mut self) {
+        if gb_rtc_frozen() {
+            return;
+        }
+        self.scheduler.clear(etRtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
     }
-    cart.huc3().last_second += elapsed * 60;
-    huc3_advance_minutes(cart, core::cmp::min(elapsed, (HUC3_DAY_WRAP * MINUTES_PER_DAY) as i64) as isize);
-}
 
-pub fn huc3_rtc_schedule(gb: &mut Gb) {
-    if gb_rtc_frozen() {
-        return;
+    pub fn huc3_rtc_tick(&mut self) {
+        if gb_rtc_frozen() {
+            return;
+        }
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        let now = self.cartridge.huc3_ref().last_second + 1;
+        self.cartridge.huc3_advance_to(now);
     }
-    gb.scheduler.clear(etRtcSecond);
-    gb.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
-}
-
-pub fn huc3_rtc_tick(gb: &mut Gb) {
-    if gb_rtc_frozen() {
-        return;
-    }
-    gb.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
-    let now = gb.cartridge.huc3_ref().last_second + 1;
-    huc3_advance_to(&mut gb.cartridge, now);
 }
 
 pub const HUC3_FOOTER_LEN: isize = 8 + 128;
@@ -524,29 +544,31 @@ pub fn huc3_footer(cart: &Mbc) -> Vec<u8> {
     result
 }
 
-pub fn huc3_load_footer(cart: &mut Mbc, data: &[u8]) {
-    let base = cart.ram.len();
-    if data.len() as isize - base as isize != HUC3_FOOTER_LEN {
-        return;
-    }
-    let mut ts: i64 = 0;
-    for i in 0..=7 {
-        ts = ts | ((data[base + i] as i64) << (8 * i));
-    }
-    {
-        let c = cart.huc3();
-        for i in 0..128 {
-            let b = data[base + 8 + i];
-            c.regs[i * 2] = b & 0x0F;
-            c.regs[i * 2 + 1] = b >> 4;
+impl Mbc {
+    pub fn huc3_load_footer(&mut self, data: &[u8]) {
+        let base = self.ram.len();
+        if data.len() as isize - base as isize != HUC3_FOOTER_LEN {
+            return;
         }
-        c.last_second = ts;
-    }
-    let now = gb_rtc_now();
-    if ts > now {
-        cart.huc3().last_second = now;
-    } else {
-        huc3_advance_to(cart, now);
+        let mut ts: i64 = 0;
+        for i in 0..=7 {
+            ts = ts | ((data[base + i] as i64) << (8 * i));
+        }
+        {
+            let c = self.huc3();
+            for i in 0..128 {
+                let b = data[base + 8 + i];
+                c.regs[i * 2] = b & 0x0F;
+                c.regs[i * 2 + 1] = b >> 4;
+            }
+            c.last_second = ts;
+        }
+        let now = gb_rtc_now();
+        if ts > now {
+            self.huc3().last_second = now;
+        } else {
+            self.huc3_advance_to(now);
+        }
     }
 }
 
@@ -561,55 +583,57 @@ pub const TAMA5_RTC_MASK: [[u8; 13]; 4] = [
 
 pub const TAMA5_MAX_CATCHUP_DAYS: isize = 4000;
 
-pub fn tama5_24h(cart: &Mbc) -> bool {
-    (cart.tama5_ref().rtc_pages[1][0x0A] & 1) != 0
-}
-
-pub fn tama5_get_minutes(cart: &Mbc) -> isize {
-    let c = cart.tama5_ref();
-    (c.rtc_pages[0][3] as isize) * 10 + (c.rtc_pages[0][2] as isize)
-}
-
-pub fn tama5_set_minutes(cart: &mut Mbc, v: isize) {
-    let c = cart.tama5();
-    c.rtc_pages[0][3] = ((v / 10) & 0x7) as u8;
-    c.rtc_pages[0][2] = (v % 10) as u8;
-}
-
-pub fn tama5_get_hours(cart: &Mbc) -> isize {
-    let c = cart.tama5_ref();
-    (c.rtc_pages[0][5] as isize) * 10 + (c.rtc_pages[0][4] as isize)
-}
-
-pub fn tama5_set_hours(cart: &mut Mbc, v: isize) {
-    let c = cart.tama5();
-    c.rtc_pages[0][5] = ((v / 10) & 0x3) as u8;
-    c.rtc_pages[0][4] = (v % 10) as u8;
-}
-
-pub fn tama5_hour24(cart: &Mbc) -> isize {
-    let t = cart.tama5_ref().rtc_pages[0];
-    if tama5_24h(cart) {
-        (((t[5] & 3) as isize) * 10 + (t[4] as isize)) % 24
-    } else {
-        let h12 = ((t[5] & 1) as isize) * 10 + (t[4] as isize);
-        ((h12 % 12) + (if (t[5] & 2) != 0 { 12 } else { 0 })) % 24
+impl Mbc {
+    pub fn tama5_24h(&self) -> bool {
+        (self.tama5_ref().rtc_pages[1][0x0A] & 1) != 0
     }
-}
 
-pub fn tama5_set_hour24(cart: &mut Mbc, h: isize) {
-    if tama5_24h(cart) {
-        let c = cart.tama5();
-        c.rtc_pages[0][5] = ((h / 10) & 3) as u8;
-        c.rtc_pages[0][4] = (h % 10) as u8;
-    } else {
-        let c = cart.tama5();
-        let mut h12 = h % 12;
-        if h12 == 0 {
-            h12 = 12;
+    pub fn tama5_get_minutes(&self) -> isize {
+        let c = self.tama5_ref();
+        (c.rtc_pages[0][3] as isize) * 10 + (c.rtc_pages[0][2] as isize)
+    }
+
+    pub fn tama5_set_minutes(&mut self, v: isize) {
+        let c = self.tama5();
+        c.rtc_pages[0][3] = ((v / 10) & 0x7) as u8;
+        c.rtc_pages[0][2] = (v % 10) as u8;
+    }
+
+    pub fn tama5_get_hours(&self) -> isize {
+        let c = self.tama5_ref();
+        (c.rtc_pages[0][5] as isize) * 10 + (c.rtc_pages[0][4] as isize)
+    }
+
+    pub fn tama5_set_hours(&mut self, v: isize) {
+        let c = self.tama5();
+        c.rtc_pages[0][5] = ((v / 10) & 0x3) as u8;
+        c.rtc_pages[0][4] = (v % 10) as u8;
+    }
+
+    pub fn tama5_hour24(&self) -> isize {
+        let t = self.tama5_ref().rtc_pages[0];
+        if self.tama5_24h() {
+            (((t[5] & 3) as isize) * 10 + (t[4] as isize)) % 24
+        } else {
+            let h12 = ((t[5] & 1) as isize) * 10 + (t[4] as isize);
+            ((h12 % 12) + (if (t[5] & 2) != 0 { 12 } else { 0 })) % 24
         }
-        c.rtc_pages[0][5] = ((h12 / 10) | (if h >= 12 { 2 } else { 0 })) as u8;
-        c.rtc_pages[0][4] = (h12 % 10) as u8;
+    }
+
+    pub fn tama5_set_hour24(&mut self, h: isize) {
+        if self.tama5_24h() {
+            let c = self.tama5();
+            c.rtc_pages[0][5] = ((h / 10) & 3) as u8;
+            c.rtc_pages[0][4] = (h % 10) as u8;
+        } else {
+            let c = self.tama5();
+            let mut h12 = h % 12;
+            if h12 == 0 {
+                h12 = 12;
+            }
+            c.rtc_pages[0][5] = ((h12 / 10) | (if h >= 12 { 2 } else { 0 })) as u8;
+            c.rtc_pages[0][4] = (h12 % 10) as u8;
+        }
     }
 }
 
@@ -627,59 +651,61 @@ pub fn tama5_days_in_month(month: isize, leap_counter: isize) -> isize {
     }
 }
 
-pub fn tama5_advance(cart: &mut Mbc, seconds: i64) {
-    if seconds <= 0 {
-        return;
-    }
-    let total = {
-        let c = cart.tama5_ref();
-        ((c.rtc_pages[0][1] as isize) * 10 + (c.rtc_pages[0][0] as isize)) as i64
-    } + (tama5_get_minutes(cart) as i64) * 60
-        + (tama5_hour24(cart) as i64) * 3600
-        + seconds;
-    let mut days = core::cmp::min(total / 86400, TAMA5_MAX_CATCHUP_DAYS as i64) as isize;
-    let tod = (total % 86400) as isize;
+impl Mbc {
+    pub fn tama5_advance(&mut self, seconds: i64) {
+        if seconds <= 0 {
+            return;
+        }
+        let total = {
+            let c = self.tama5_ref();
+            ((c.rtc_pages[0][1] as isize) * 10 + (c.rtc_pages[0][0] as isize)) as i64
+        } + (self.tama5_get_minutes() as i64) * 60
+            + (self.tama5_hour24() as i64) * 3600
+            + seconds;
+        let mut days = core::cmp::min(total / 86400, TAMA5_MAX_CATCHUP_DAYS as i64) as isize;
+        let tod = (total % 86400) as isize;
 
-    {
-        let c = cart.tama5();
-        c.rtc_pages[0][0] = ((tod % 60) % 10) as u8;
-        c.rtc_pages[0][1] = ((tod % 60) / 10) as u8;
-    }
-    tama5_set_minutes(cart, (tod / 60) % 60);
-    tama5_set_hour24(cart, tod / 3600);
-    if days <= 0 {
-        return;
-    }
+        {
+            let c = self.tama5();
+            c.rtc_pages[0][0] = ((tod % 60) % 10) as u8;
+            c.rtc_pages[0][1] = ((tod % 60) / 10) as u8;
+        }
+        self.tama5_set_minutes((tod / 60) % 60);
+        self.tama5_set_hour24(tod / 3600);
+        if days <= 0 {
+            return;
+        }
 
-    // PORT: Nim's `t = addr cart.rtc_pages[0]` is `c.rtc_pages[0]` here.
-    let c = cart.tama5();
-    let mut dow = (c.rtc_pages[0][6] as isize) % 7;
-    let mut day = core::cmp::max((c.rtc_pages[0][8] as isize) * 10 + (c.rtc_pages[0][7] as isize), 1);
-    let mut month = ((c.rtc_pages[0][0x0A] as isize) * 10 + (c.rtc_pages[0][9] as isize)).clamp(1, 12);
-    let mut year = (c.rtc_pages[0][0x0C] as isize) * 10 + (c.rtc_pages[0][0x0B] as isize);
-    let mut leap = (c.rtc_pages[1][0x0B] & 3) as isize;
-    while days > 0 {
-        days -= 1;
-        day += 1;
-        dow = (dow + 1) % 7;
-        if day > tama5_days_in_month(month, leap) {
-            day = 1;
-            month += 1;
-            if month > 12 {
-                month = 1;
-                year = (year + 1) % 100;
-                leap = (leap + 1) & 3;
+        // PORT: Nim's `t = addr cart.rtc_pages[0]` is `c.rtc_pages[0]` here.
+        let c = self.tama5();
+        let mut dow = (c.rtc_pages[0][6] as isize) % 7;
+        let mut day = core::cmp::max((c.rtc_pages[0][8] as isize) * 10 + (c.rtc_pages[0][7] as isize), 1);
+        let mut month = ((c.rtc_pages[0][0x0A] as isize) * 10 + (c.rtc_pages[0][9] as isize)).clamp(1, 12);
+        let mut year = (c.rtc_pages[0][0x0C] as isize) * 10 + (c.rtc_pages[0][0x0B] as isize);
+        let mut leap = (c.rtc_pages[1][0x0B] & 3) as isize;
+        while days > 0 {
+            days -= 1;
+            day += 1;
+            dow = (dow + 1) % 7;
+            if day > tama5_days_in_month(month, leap) {
+                day = 1;
+                month += 1;
+                if month > 12 {
+                    month = 1;
+                    year = (year + 1) % 100;
+                    leap = (leap + 1) & 3;
+                }
             }
         }
+        c.rtc_pages[0][6] = dow as u8;
+        c.rtc_pages[0][7] = (day % 10) as u8;
+        c.rtc_pages[0][8] = (day / 10) as u8;
+        c.rtc_pages[0][9] = (month % 10) as u8;
+        c.rtc_pages[0][0x0A] = (month / 10) as u8;
+        c.rtc_pages[0][0x0B] = (year % 10) as u8;
+        c.rtc_pages[0][0x0C] = (year / 10) as u8;
+        c.rtc_pages[1][0x0B] = leap as u8;
     }
-    c.rtc_pages[0][6] = dow as u8;
-    c.rtc_pages[0][7] = (day % 10) as u8;
-    c.rtc_pages[0][8] = (day / 10) as u8;
-    c.rtc_pages[0][9] = (month % 10) as u8;
-    c.rtc_pages[0][0x0A] = (month / 10) as u8;
-    c.rtc_pages[0][0x0B] = (year % 10) as u8;
-    c.rtc_pages[0][0x0C] = (year / 10) as u8;
-    c.rtc_pages[1][0x0B] = leap as u8;
 }
 
 /// PORT: Nim's `utc(fromUnix(t))` from std/times, cut down to the fields
@@ -722,105 +748,111 @@ pub fn utc_from_unix(t: i64) -> UtcTime {
     }
 }
 
-pub fn tama5_seed_clock(cart: &mut Mbc) {
-    let now = utc_from_unix(gb_rtc_now());
-    cart.tama5().rtc_pages[1][0x0A] = 1;
-    tama5_set_hour24(cart, now.hour);
-    tama5_set_minutes(cart, now.minute);
-    let c = cart.tama5();
-    c.rtc_pages[0][0] = (now.second % 10) as u8;
-    c.rtc_pages[0][1] = (now.second / 10) as u8;
-    c.rtc_pages[0][6] = (now.weekday % 7) as u8;
-    c.rtc_pages[0][7] = (now.monthday % 10) as u8;
-    c.rtc_pages[0][8] = (now.monthday / 10) as u8;
-    c.rtc_pages[0][9] = (now.month % 10) as u8;
-    c.rtc_pages[0][0x0A] = (now.month / 10) as u8;
-    c.rtc_pages[0][0x0B] = ((now.year % 100) % 10) as u8;
-    c.rtc_pages[0][0x0C] = ((now.year % 100) / 10) as u8;
-    c.rtc_pages[1][0x0B] = (now.year % 4) as u8;
-    c.last_second = gb_rtc_now();
+impl Mbc {
+    pub fn tama5_seed_clock(&mut self) {
+        let now = utc_from_unix(gb_rtc_now());
+        self.tama5().rtc_pages[1][0x0A] = 1;
+        self.tama5_set_hour24(now.hour);
+        self.tama5_set_minutes(now.minute);
+        let c = self.tama5();
+        c.rtc_pages[0][0] = (now.second % 10) as u8;
+        c.rtc_pages[0][1] = (now.second / 10) as u8;
+        c.rtc_pages[0][6] = (now.weekday % 7) as u8;
+        c.rtc_pages[0][7] = (now.monthday % 10) as u8;
+        c.rtc_pages[0][8] = (now.monthday / 10) as u8;
+        c.rtc_pages[0][9] = (now.month % 10) as u8;
+        c.rtc_pages[0][0x0A] = (now.month / 10) as u8;
+        c.rtc_pages[0][0x0B] = ((now.year % 100) % 10) as u8;
+        c.rtc_pages[0][0x0C] = ((now.year % 100) / 10) as u8;
+        c.rtc_pages[1][0x0B] = (now.year % 4) as u8;
+        c.last_second = gb_rtc_now();
+    }
 }
 
-pub fn tama5_rtc_schedule(gb: &mut Gb) {
-    if gb_rtc_frozen() {
-        return;
+impl Gb {
+    pub fn tama5_rtc_schedule(&mut self) {
+        if gb_rtc_frozen() {
+            return;
+        }
+        self.scheduler.clear(etRtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
     }
-    gb.scheduler.clear(etRtcSecond);
-    gb.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
-}
 
-pub fn tama5_rtc_tick(gb: &mut Gb) {
-    if gb_rtc_frozen() {
-        return;
+    pub fn tama5_rtc_tick(&mut self) {
+        if gb_rtc_frozen() {
+            return;
+        }
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        if (self.cartridge.tama5_ref().page_reg & 0x08) != 0 {
+            self.cartridge.tama5_advance(1);
+            self.cartridge.ram_dirty = true;
+        }
+        self.cartridge.tama5().last_second += 1;
     }
-    gb.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
-    if (gb.cartridge.tama5_ref().page_reg & 0x08) != 0 {
-        tama5_advance(&mut gb.cartridge, 1);
-        gb.cartridge.ram_dirty = true;
-    }
-    gb.cartridge.tama5().last_second += 1;
 }
 
 pub const TAMA5_FOOTER_LEN: isize = 4 * 8 + 8;
 
-pub fn tama5_page_nibble(cart: &Mbc, page: isize, reg: isize) -> u8 {
-    let c = cart.tama5_ref();
-    if reg <= 0x0C {
-        c.rtc_pages[page as usize][reg as usize]
-    } else if reg == 0x0D {
-        c.page_reg & 0x0F
-    } else {
-        0u8
-    }
-}
-
-pub fn tama5_footer(cart: &Mbc) -> Vec<u8> {
-    let mut result: Vec<u8> = Vec::with_capacity(TAMA5_FOOTER_LEN as usize);
-    for p in 0..=3 {
-        for i in 0..=7 {
-            result.push(tama5_page_nibble(cart, p, i * 2) | (tama5_page_nibble(cart, p, i * 2 + 1) << 4));
+impl Mbc {
+    pub fn tama5_page_nibble(&self, page: isize, reg: isize) -> u8 {
+        let c = self.tama5_ref();
+        if reg <= 0x0C {
+            c.rtc_pages[page as usize][reg as usize]
+        } else if reg == 0x0D {
+            c.page_reg & 0x0F
+        } else {
+            0u8
         }
     }
-    let ts = cart.tama5_ref().last_second as u64;
-    for i in 0..=7 {
-        result.push(((ts >> (8 * i)) & 0xFF) as u8);
-    }
-    result
-}
 
-pub fn tama5_load_footer(cart: &mut Mbc, data: &[u8]) {
-    let base = cart.ram.len();
-    if data.len() as isize - base as isize != TAMA5_FOOTER_LEN {
-        return;
+    pub fn tama5_footer(&self) -> Vec<u8> {
+        let mut result: Vec<u8> = Vec::with_capacity(TAMA5_FOOTER_LEN as usize);
+        for p in 0..=3 {
+            for i in 0..=7 {
+                result.push(self.tama5_page_nibble(p, i * 2) | (self.tama5_page_nibble(p, i * 2 + 1) << 4));
+            }
+        }
+        let ts = self.tama5_ref().last_second as u64;
+        for i in 0..=7 {
+            result.push(((ts >> (8 * i)) & 0xFF) as u8);
+        }
+        result
     }
-    {
-        let c = cart.tama5();
-        for p in 0..=3usize {
-            for i in 0..=7usize {
-                let b = data[base + p * 8 + i];
-                if i * 2 <= 0x0C {
-                    c.rtc_pages[p][i * 2] = b & 0x0F;
-                }
-                if i * 2 + 1 <= 0x0C {
-                    c.rtc_pages[p][i * 2 + 1] = b >> 4;
-                }
-                if i * 2 + 1 == 0x0D && p == 0 {
-                    c.page_reg = b >> 4;
+
+    pub fn tama5_load_footer(&mut self, data: &[u8]) {
+        let base = self.ram.len();
+        if data.len() as isize - base as isize != TAMA5_FOOTER_LEN {
+            return;
+        }
+        {
+            let c = self.tama5();
+            for p in 0..=3usize {
+                for i in 0..=7usize {
+                    let b = data[base + p * 8 + i];
+                    if i * 2 <= 0x0C {
+                        c.rtc_pages[p][i * 2] = b & 0x0F;
+                    }
+                    if i * 2 + 1 <= 0x0C {
+                        c.rtc_pages[p][i * 2 + 1] = b >> 4;
+                    }
+                    if i * 2 + 1 == 0x0D && p == 0 {
+                        c.page_reg = b >> 4;
+                    }
                 }
             }
         }
-    }
-    let mut ts: i64 = 0;
-    for i in 0..=7 {
-        ts = ts | ((data[base + 32 + i] as i64) << (8 * i));
-    }
-    let now = gb_rtc_now();
-    if ts <= 0 || ts > now {
-        cart.tama5().last_second = now;
-    } else {
-        cart.tama5().last_second = now;
-        if (cart.tama5_ref().page_reg & 0x08) != 0 {
-            tama5_advance(cart, now - ts);
+        let mut ts: i64 = 0;
+        for i in 0..=7 {
+            ts = ts | ((data[base + 32 + i] as i64) << (8 * i));
+        }
+        let now = gb_rtc_now();
+        if ts <= 0 || ts > now {
+            self.tama5().last_second = now;
+        } else {
+            self.tama5().last_second = now;
+            if (self.tama5_ref().page_reg & 0x08) != 0 {
+                self.tama5_advance(now - ts);
+            }
         }
     }
 }
@@ -840,97 +872,101 @@ pub fn mbc6_footer(cart: &Mbc) -> Vec<u8> {
     result
 }
 
-pub fn mbc6_load_footer(cart: &mut Mbc, data: &[u8]) {
-    let base = cart.ram.len();
-    if data.len() as isize - base as isize != MBC6_FOOTER_LEN {
-        return;
-    }
-    let c = cart.mbc6();
-    for i in 0..c.flash.len() {
-        c.flash[i] = data[base + i];
-    }
-    for i in 0..c.flash_hidden.len() {
-        c.flash_hidden[i] = data[base + c.flash.len() + i];
-    }
-    c.flash_sector0_protected = data[base + c.flash.len() + c.flash_hidden.len()] != 0;
-}
-
-pub fn mbc_save(cart: &mut Mbc) {
-    if cart.ram_dirty && cart.has_battery && cart.sav_path.len() > 0 && cart.ram.len() > 0 {
-        let mut data = cart.ram.clone();
-        if matches!(&cart.kind, MbcKind::Mbc3(m) if m.has_rtc) {
-            data.extend_from_slice(&rtc_footer(cart));
-        } else if matches!(cart.kind, MbcKind::Huc3(_)) {
-            data.extend_from_slice(&huc3_footer(cart));
-        } else if matches!(cart.kind, MbcKind::Tama5(_)) {
-            data.extend_from_slice(&tama5_footer(cart));
-        } else if matches!(cart.kind, MbcKind::Mbc6(_)) {
-            data.extend_from_slice(&mbc6_footer(cart));
+impl Mbc {
+    pub fn mbc6_load_footer(&mut self, data: &[u8]) {
+        let base = self.ram.len();
+        if data.len() as isize - base as isize != MBC6_FOOTER_LEN {
+            return;
         }
-        // Never a half-written file: see gba storage.nim write_save.
-        match crate::common::atomicfile::write_file_atomic(&cart.sav_path, &data, true) {
-            Ok(()) => {
-                cart.ram_dirty = false;
-                cart.save_error = String::new();
+        let c = self.mbc6();
+        for i in 0..c.flash.len() {
+            c.flash[i] = data[base + i];
+        }
+        for i in 0..c.flash_hidden.len() {
+            c.flash_hidden[i] = data[base + c.flash.len() + i];
+        }
+        c.flash_sector0_protected = data[base + c.flash.len() + c.flash_hidden.len()] != 0;
+    }
+
+    pub fn mbc_save(&mut self) {
+        if self.ram_dirty && self.has_battery && self.sav_path.len() > 0 && self.ram.len() > 0 {
+            let mut data = self.ram.clone();
+            if matches!(&self.kind, MbcKind::Mbc3(m) if m.has_rtc) {
+                data.extend_from_slice(&rtc_footer(self));
+            } else if matches!(self.kind, MbcKind::Huc3(_)) {
+                data.extend_from_slice(&huc3_footer(self));
+            } else if matches!(self.kind, MbcKind::Tama5(_)) {
+                data.extend_from_slice(&self.tama5_footer());
+            } else if matches!(self.kind, MbcKind::Mbc6(_)) {
+                data.extend_from_slice(&mbc6_footer(self));
             }
-            Err(e) => {
-                if cart.save_error.len() == 0 {
-                    cart.save_error_new = true;
-                    eprintln!("Failed to write save file: {}", cart.sav_path);
+            // Never a half-written file: see gba storage.nim write_save.
+            match crate::common::atomicfile::write_file_atomic(&self.sav_path, &data, true) {
+                Ok(()) => {
+                    self.ram_dirty = false;
+                    self.save_error = String::new();
                 }
-                cart.save_error = e.to_string();
+                Err(e) => {
+                    if self.save_error.len() == 0 {
+                        self.save_error_new = true;
+                        eprintln!("Failed to write save file: {}", self.sav_path);
+                    }
+                    self.save_error = e.to_string();
+                }
             }
         }
     }
-}
 
-/// PORT: Nim's `readFile` raises on an I/O error, uncaught here; the error is
-/// returned instead.
-pub fn mbc_load(cart: &mut Mbc) -> std::io::Result<()> {
-    if cart.has_battery && cart.sav_path.len() > 0 && std::path::Path::new(&cart.sav_path).is_file() {
-        let data = std::fs::read(&cart.sav_path)?;
-        for i in 0..core::cmp::min(data.len(), cart.ram.len()) {
-            cart.ram[i] = data[i];
+    /// PORT: Nim's `readFile` raises on an I/O error, uncaught here; the error is
+    /// returned instead.
+    pub fn mbc_load(&mut self) -> std::io::Result<()> {
+        if self.has_battery && self.sav_path.len() > 0 && std::path::Path::new(&self.sav_path).is_file() {
+            let data = std::fs::read(&self.sav_path)?;
+            for i in 0..core::cmp::min(data.len(), self.ram.len()) {
+                self.ram[i] = data[i];
+            }
+            if matches!(&self.kind, MbcKind::Mbc3(m) if m.has_rtc) {
+                self.rtc_load_footer(&data);
+            } else if matches!(self.kind, MbcKind::Huc3(_)) {
+                self.huc3_load_footer(&data);
+            } else if matches!(self.kind, MbcKind::Tama5(_)) {
+                self.tama5_load_footer(&data);
+            } else if matches!(self.kind, MbcKind::Mbc6(_)) {
+                self.mbc6_load_footer(&data);
+            }
         }
-        if matches!(&cart.kind, MbcKind::Mbc3(m) if m.has_rtc) {
-            rtc_load_footer(cart, &data);
-        } else if matches!(cart.kind, MbcKind::Huc3(_)) {
-            huc3_load_footer(cart, &data);
-        } else if matches!(cart.kind, MbcKind::Tama5(_)) {
-            tama5_load_footer(cart, &data);
-        } else if matches!(cart.kind, MbcKind::Mbc6(_)) {
-            mbc6_load_footer(cart, &data);
-        }
+        Ok(())
     }
-    Ok(())
 }
 
-#[inline]
-pub fn gb_mixer_latency(gb: &mut Gb) -> i32 {
-    if gb.cgb_enabled && !gb.quirks.mixer_write_immediate { CGB_MIXER_LATENCY as i32 } else { 0i32 }
-}
+impl Gb {
+    #[inline]
+    pub fn gb_mixer_latency(&mut self) -> i32 {
+        if self.cgb_enabled && !self.quirks.mixer_write_immediate { CGB_MIXER_LATENCY as i32 } else { 0i32 }
+    }
 
-#[inline]
-pub fn gb_lcdc_mixer_latency(gb: &mut Gb) -> i32 {
-    if gb.cgb_enabled { CGB_LCDC_MIXER_LATENCY as i32 } else { 0i32 }
-}
+    #[inline]
+    pub fn gb_lcdc_mixer_latency(&mut self) -> i32 {
+        if self.cgb_enabled { CGB_LCDC_MIXER_LATENCY as i32 } else { 0i32 }
+    }
 
-// ==================== MACHINE GLUE (gb.nim, between and after the includes) ====================
+    // ==================== MACHINE GLUE (gb.nim, between and after the includes) ====================
 
-#[inline]
-pub fn gb_sync_cgb_native(gb: &mut Gb) {
-    // PORT: Nim's `gb.memory != nil` is always true here; a machine before
-    // post_init has the default memory, whose empty boot ROM gives the nil answer.
-    gb.cgb_native = gb.cgb_enabled && (gb.cgb_flag != cgbNone || gb.memory.bootrom.len() > 0);
-    // The boot ROM copies a bit-7 header byte to KEY0; bit 3 wins over bit 2.
-    gb.cgb_ext_io = gb.cgb_native || (gb.cgb_enabled && (gb.cartridge.rom[0x0143] & 0x88u8) == 0x88u8);
-}
+    #[inline]
+    pub fn gb_sync_cgb_native(&mut self) {
+        // PORT: Nim's `gb.memory != nil` is always true here; a machine before
+        // post_init has the default memory, whose empty boot ROM gives the nil answer.
+        self.cgb_native = self.cgb_enabled && (self.cgb_flag != cgbNone || self.memory.bootrom.len() > 0);
+        // The boot ROM copies a bit-7 header byte to KEY0; bit 3 wins over bit 2.
+        self.cgb_ext_io = self.cgb_native || (self.cgb_enabled && (self.cartridge.rom[0x0143] & 0x88u8) == 0x88u8);
+    }
 
-/// Nim template `fifo_sync`.
-#[inline(always)]
-pub fn fifo_sync(gb: &mut Gb) {
-    if gb.ppu.lazy_end != 0 {
-        fifo_lazy_sync(gb);
+    /// Nim template `fifo_sync`.
+    #[inline(always)]
+    pub fn fifo_sync(&mut self) {
+        if self.ppu.lazy_end != 0 {
+            self.fifo_lazy_sync();
+        }
     }
 }
 
@@ -1003,10 +1039,12 @@ pub fn gb_boot_model_for(rev: GbRevision) -> GbBootModel {
     }
 }
 
-pub fn gb_set_revision(gb: &mut Gb, rev: GbRevision) {
-    gb.revision = rev;
-    gb.boot_model = gb_boot_model_for(rev);
-    gb.quirks = gb_quirks_for(rev);
+impl Gb {
+    pub fn gb_set_revision(&mut self, rev: GbRevision) {
+        self.revision = rev;
+        self.boot_model = gb_boot_model_for(rev);
+        self.quirks = gb_quirks_for(rev);
+    }
 }
 
 pub fn gb_revision_from_name(name: &str) -> (GbRevision, bool) {
@@ -1113,7 +1151,7 @@ pub fn new_gb_from_cartridge(
     }
     // Default revision: CGB C / DMG ABC, the ones the references are scored against.
     let rev = if result.cgb_enabled { grCgbC } else { grDmgABC };
-    gb_set_revision(&mut result, rev);
+    result.gb_set_revision(rev);
     result.rom_title = {
         let mut s = String::new();
         for i in 0x0134..0x013F {
@@ -1136,142 +1174,145 @@ pub fn new_gb_from_cartridge(
     result
 }
 
-pub fn gb_skip_boot(gb: &mut Gb) {
-    // IF reads 0xE1 at PC=0x100 on DMG and CGB: the boot ROM leaves a VBlank
-    // interrupt pending.
-    gb.interrupts.vblank_interrupt = true;
-    skip_boot_cpu(gb);
-    skip_boot_memory(gb);
-    skip_boot_ppu(gb);
-    skip_boot_timer(gb);
-    // The boot ROM powered the APU on and switched no speed.
-    gb.apu.spsw_rephase_pending = true;
-}
-
-pub fn handle_saves(gb: &mut Gb) {
-    gb.scheduler.schedule_gb(70224, etSaves);
-    mbc_save(&mut gb.cartridge);
-}
-
-/// Nim's `gb_dispatch` returns a closure for the scheduler; this is its body
-/// (`impl SchedHost for Gb` calls it).
-pub fn gb_dispatch(gb: &mut Gb, kind: EventType) {
-    if (GB_APU_EVENTS >> (kind as u64)) & 1 == 0 {
-        gb.wl_mark = gb.scheduler.cycles;
+impl Gb {
+    pub fn gb_skip_boot(&mut self) {
+        // IF reads 0xE1 at PC=0x100 on DMG and CGB: the boot ROM leaves a VBlank
+        // interrupt pending.
+        self.interrupts.vblank_interrupt = true;
+        self.skip_boot_cpu();
+        self.skip_boot_memory();
+        self.skip_boot_ppu();
+        self.skip_boot_timer();
+        // The boot ROM powered the APU on and switched no speed.
+        self.apu.spsw_rephase_pending = true;
     }
-    match kind {
-        etAPUFrameSeq => {
-            // The falling edge of the divider's APU tap; a DIV write re-aims it.
-            tick_frame_sequencer(gb);
-            let period = apu_div_period(gb);
-            gb.scheduler.schedule(period, etAPUFrameSeq);
+
+    pub fn handle_saves(&mut self) {
+        self.scheduler.schedule_gb(70224, etSaves);
+        self.cartridge.mbc_save();
+    }
+
+    /// Nim's `gb_dispatch` returns a closure for the scheduler; this is its body
+    /// (`impl SchedHost for Gb` calls it).
+    pub fn gb_dispatch(&mut self, kind: EventType) {
+        if (GB_APU_EVENTS >> (kind as u64)) & 1 == 0 {
+            self.wl_mark = self.scheduler.cycles;
         }
-        etAPUSample => get_sample(gb),
-        // Only reachable from a state saved by an older build: dropped.
-        etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => {}
-        etIME => {
-            // Stamp the cycle a delayed EI raises IME on (false -> true only).
-            if !gb.cpu.ime {
-                gb.cpu.ime = true;
-                gb.cpu.ime_set_cycle = gb.scheduler.cycles;
+        match kind {
+            etAPUFrameSeq => {
+                // The falling edge of the divider's APU tap; a DIV write re-aims it.
+                self.tick_frame_sequencer();
+                let period = self.apu_div_period();
+                self.scheduler.schedule(period, etAPUFrameSeq);
             }
-        }
-        etSaves => handle_saves(gb),
-        etRtcSecond => {
-            if matches!(gb.cartridge.kind, MbcKind::Mbc3(_)) {
-                rtc_tick(gb);
-            } else if matches!(gb.cartridge.kind, MbcKind::Huc3(_)) {
-                huc3_rtc_tick(gb);
-            } else if matches!(gb.cartridge.kind, MbcKind::Tama5(_)) {
-                tama5_rtc_tick(gb);
+            etAPUSample => self.get_sample(),
+            // Only reachable from a state saved by an older build: dropped.
+            etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => {}
+            etIME => {
+                // Stamp the cycle a delayed EI raises IME on (false -> true only).
+                if !self.cpu.ime {
+                    self.cpu.ime = true;
+                    self.cpu.ime_set_cycle = self.scheduler.cycles;
+                }
             }
-        }
-        etCameraDone => {
-            if matches!(gb.cartridge.kind, MbcKind::PocketCamera(_)) {
-                camera_done(&mut gb.cartridge);
+            etSaves => self.handle_saves(),
+            etRtcSecond => {
+                if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
+                    self.rtc_tick();
+                } else if matches!(self.cartridge.kind, MbcKind::Huc3(_)) {
+                    self.huc3_rtc_tick();
+                } else if matches!(self.cartridge.kind, MbcKind::Tama5(_)) {
+                    self.tama5_rtc_tick();
+                }
             }
-        }
-        etGbLycEdge => {
-            // A CGB LYC write's STAT edge, one M-cycle past its boundary.
-            if CGB_LYC_EDGE_DEFER && !CGB_LYC_EDGE_POLL {
-                if LCDON_M0_LAG_DS != 0 {
-                    if gb.m0_late_fire {
-                        gb.m0_late_fire = false;
-                        if gb.ppu.first_line && (gb.ppu.lcd_status & 3u8) == 0u8 {
-                            ppu_set_irq_mode(gb, 0u8);
+            etCameraDone => {
+                if matches!(self.cartridge.kind, MbcKind::PocketCamera(_)) {
+                    self.cartridge.camera_done();
+                }
+            }
+            etGbLycEdge => {
+                // A CGB LYC write's STAT edge, one M-cycle past its boundary.
+                if CGB_LYC_EDGE_DEFER && !CGB_LYC_EDGE_POLL {
+                    if LCDON_M0_LAG_DS != 0 {
+                        if self.m0_late_fire {
+                            self.m0_late_fire = false;
+                            if self.ppu.first_line && (self.ppu.lcd_status & 3u8) == 0u8 {
+                                self.ppu_set_irq_mode(0u8);
+                            }
+                            return;
                         }
-                        return;
+                    }
+                    self.ppu_handle_stat_interrupt();
+                }
+            }
+            etHandleInput => {
+                // Booked only by the test harness's timed input (joypad.rs).
+                #[cfg(feature = "test_harness")]
+                {
+                    if let Some(f) = gb_harness_input.get() {
+                        f(self, false);
                     }
                 }
-                ppu_handle_stat_interrupt(gb);
             }
+            _ => {}
         }
-        etHandleInput => {
-            // Booked only by the test harness's timed input (joypad.rs).
-            #[cfg(feature = "test_harness")]
-            {
-                if let Some(f) = gb_harness_input.get() {
-                    f(gb, false);
-                }
-            }
-        }
-        _ => {}
     }
-}
 
-pub fn post_init(gb: &mut Gb) {
-    // PORT: a boot ROM given as bytes (new_gb_from_bytes, empty bootrom_path)
-    // sits in gb.memory.bootrom; keep it across the new memory below. With a
-    // path this is a no-op and everything runs as in Nim.
-    let bytes_bootrom = if gb.bootrom_path.len() == 0 { core::mem::take(&mut gb.memory.bootrom) } else { Vec::new() };
-    let mut bytes_bootrom_mapped = false;
-    gb.scheduler = new_scheduler();
-    gb.interrupts = new_gb_interrupts();
-    let headless = gb.headless;
-    gb.apu = new_gb_apu(gb, headless);
-    gb.joypad = new_gb_joypad();
-    let p = new_gb_fifo_ppu(gb);
-    gb.ppu = p;
-    gb.timer = new_gb_timer();
-    gb.serial = new_gb_serial();
-    gb.memory = new_gb_memory(gb);
-    if gb.run_bios && bytes_bootrom.len() > 0 {
-        gb.memory.bootrom = bytes_bootrom;
-        bytes_bootrom_mapped = true;
-    }
-    // Needs the memory: whether the boot ROM is mapped is one of its three inputs.
-    gb_sync_cgb_native(gb);
-    gb.cpu = new_gb_cpu();
-    // Super Game Boy: an SGB-unlocking cart NOT run as a CGB gets the adapter.
-    if gb.sgb_requested && !gb.cgb_enabled && sgb_unlocked(&gb.cartridge.rom) {
-        gb.sgb = Some(Box::new(new_sgb_state()));
-        // The GB in an SGB reports itself through the boot handoff registers.
-        if gb.boot_model == bmDmgABC {
-            gb.boot_model = bmSgb;
+    pub fn post_init(&mut self) {
+        // PORT: a boot ROM given as bytes (new_gb_from_bytes, empty bootrom_path)
+        // sits in gb.memory.bootrom; keep it across the new memory below. With a
+        // path this is a no-op and everything runs as in Nim.
+        let bytes_bootrom =
+            if self.bootrom_path.len() == 0 { core::mem::take(&mut self.memory.bootrom) } else { Vec::new() };
+        let mut bytes_bootrom_mapped = false;
+        self.scheduler = new_scheduler();
+        self.interrupts = new_gb_interrupts();
+        let headless = self.headless;
+        self.apu = self.new_gb_apu(headless);
+        self.joypad = new_gb_joypad();
+        let p = self.new_gb_fifo_ppu();
+        self.ppu = p;
+        self.timer = new_gb_timer();
+        self.serial = new_gb_serial();
+        self.memory = self.new_gb_memory();
+        if self.run_bios && bytes_bootrom.len() > 0 {
+            self.memory.bootrom = bytes_bootrom;
+            bytes_bootrom_mapped = true;
         }
-        sgb_attach(gb);
-    }
-    // PORT: `gb.scheduler.dispatch = gb_dispatch(gb)` and `cartridge.gb_ref = gb`
-    // are gone: SchedHost calls gb_dispatch, and cart procs take the machine.
-    if matches!(gb.cartridge.kind, MbcKind::Mbc3(_)) {
-        if gb.cartridge.mbc3_ref().has_rtc && !rtc_halted(&gb.cartridge) {
-            rtc_schedule_full(gb);
+        // Needs the memory: whether the boot ROM is mapped is one of its three inputs.
+        self.gb_sync_cgb_native();
+        self.cpu = new_gb_cpu();
+        // Super Game Boy: an SGB-unlocking cart NOT run as a CGB gets the adapter.
+        if self.sgb_requested && !self.cgb_enabled && sgb_unlocked(&self.cartridge.rom) {
+            self.sgb = Some(Box::new(new_sgb_state()));
+            // The GB in an SGB reports itself through the boot handoff registers.
+            if self.boot_model == bmDmgABC {
+                self.boot_model = bmSgb;
+            }
+            self.sgb_attach();
         }
-    } else if matches!(gb.cartridge.kind, MbcKind::Huc3(_)) {
-        huc3_rtc_schedule(gb);
-    } else if matches!(gb.cartridge.kind, MbcKind::Tama5(_)) {
-        tama5_rtc_schedule(gb);
+        // PORT: `gb.scheduler.dispatch = gb_dispatch(gb)` and `cartridge.gb_ref = gb`
+        // are gone: SchedHost calls gb_dispatch, and cart procs take the machine.
+        if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
+            if self.cartridge.mbc3_ref().has_rtc && !self.cartridge.rtc_halted() {
+                self.rtc_schedule_full();
+            }
+        } else if matches!(self.cartridge.kind, MbcKind::Huc3(_)) {
+            self.huc3_rtc_schedule();
+        } else if matches!(self.cartridge.kind, MbcKind::Tama5(_)) {
+            self.tama5_rtc_schedule();
+        }
+        self.handle_saves();
+        if (self.bootrom_path.len() == 0 && !bytes_bootrom_mapped) || !self.run_bios {
+            self.gb_skip_boot();
+        } else {
+            self.timer.tdiv = BOOT_ROM_DIV_START_T as u16;
+        }
+        // Align the frame sequencer to the divider's phase (tdiv was just seeded).
+        self.scheduler.clear(etAPUFrameSeq);
+        let phase = self.apu_div_phase();
+        self.scheduler.schedule(phase, etAPUFrameSeq);
     }
-    handle_saves(gb);
-    if (gb.bootrom_path.len() == 0 && !bytes_bootrom_mapped) || !gb.run_bios {
-        gb_skip_boot(gb);
-    } else {
-        gb.timer.tdiv = BOOT_ROM_DIV_START_T as u16;
-    }
-    // Align the frame sequencer to the divider's phase (tdiv was just seeded).
-    gb.scheduler.clear(etAPUFrameSeq);
-    let phase = apu_div_phase(gb);
-    gb.scheduler.schedule(phase, etAPUFrameSeq);
 }
 
 /// PORT: Nim's `gb.cheat_hooks`, six closures over the machine built once and
@@ -1282,16 +1323,16 @@ struct GbCheatHooks<'a> {
 
 impl<'a> MemHooks for GbCheatHooks<'a> {
     fn read8(&mut self, a: u32) -> u8 {
-        read_byte(self.gb, (a & 0xFFFF) as isize)
+        self.gb.read_byte((a & 0xFFFF) as isize)
     }
     fn read16(&mut self, a: u32) -> u16 {
-        (read_byte(self.gb, (a & 0xFFFF) as isize) as u16)
-            | ((read_byte(self.gb, ((a + 1) & 0xFFFF) as isize) as u16) << 8)
+        (self.gb.read_byte((a & 0xFFFF) as isize) as u16)
+            | ((self.gb.read_byte(((a + 1) & 0xFFFF) as isize) as u16) << 8)
     }
     fn read32(&mut self, a: u32) -> u32 {
         let mut v = 0u32;
         for i in 0u32..4u32 {
-            v = v | ((read_byte(self.gb, ((a + i) & 0xFFFF) as isize) as u32) << (i * 8));
+            v = v | ((self.gb.read_byte(((a + i) & 0xFFFF) as isize) as u32) << (i * 8));
         }
         v
     }
@@ -1302,126 +1343,130 @@ impl<'a> MemHooks for GbCheatHooks<'a> {
         // PORT: Nim's `cart != nil` is always true here.
         if (0xA000..=0xBFFF).contains(&idx) && self.gb.cartridge.ram.len() > 0 {
             let cart = &mut self.gb.cartridge;
-            let off = mbc_ram_bank_offset(cart, ((a >> 16) & 0xFF) as isize) + mbc_ram_offset(cart, idx);
+            let off = cart.mbc_ram_bank_offset(((a >> 16) & 0xFF) as isize) + cart.mbc_ram_offset(idx);
             cart.ram[off as usize] = v;
             cart.ram_dirty = true;
         } else {
-            write_byte(self.gb, idx, v);
+            self.gb.write_byte(idx, v);
         }
     }
     fn write16(&mut self, a: u32, v: u16) {
-        write_byte(self.gb, (a & 0xFFFF) as isize, v as u8);
-        write_byte(self.gb, ((a + 1) & 0xFFFF) as isize, (v >> 8) as u8);
+        self.gb.write_byte((a & 0xFFFF) as isize, v as u8);
+        self.gb.write_byte(((a + 1) & 0xFFFF) as isize, (v >> 8) as u8);
     }
     fn write32(&mut self, a: u32, v: u32) {
         for i in 0u32..4u32 {
-            write_byte(self.gb, ((a + i) & 0xFFFF) as isize, (v >> (i * 8)) as u8);
+            self.gb.write_byte(((a + i) & 0xFFFF) as isize, (v >> (i * 8)) as u8);
         }
     }
 }
 
-pub fn apply_cheats(gb: &mut Gb) {
-    if gb.cheats.is_none() || gb.cheats.as_ref().unwrap().cheats.len() == 0 {
-        return;
+impl Gb {
+    pub fn apply_cheats(&mut self) {
+        if self.cheats.is_none() || self.cheats.as_ref().unwrap().cheats.len() == 0 {
+            return;
+        }
+        // PORT: the engine is moved out of the machine for the call (the hooks
+        // borrow the whole machine) and put back after it.
+        let cheats = self.cheats.take();
+        cheats.as_deref().unwrap().apply_ram(&mut GbCheatHooks { gb: &mut *self });
+        self.cheats = cheats;
+        // A poke into IF or LCDC/STAT/LYC leaves something deferred and is not a CPU
+        // M-cycle, so nothing else would apply it (see mem_flush_deferred).
+        self.mem_flush_deferred();
     }
-    // PORT: the engine is moved out of the machine for the call (the hooks
-    // borrow the whole machine) and put back after it.
-    let cheats = gb.cheats.take();
-    apply_ram(cheats.as_deref().unwrap(), &mut GbCheatHooks { gb: &mut *gb });
-    gb.cheats = cheats;
-    // A poke into IF or LCDC/STAT/LYC leaves something deferred and is not a CPU
-    // M-cycle, so nothing else would apply it (see mem_flush_deferred).
-    mem_flush_deferred(gb);
-}
 
-pub fn refresh_cheat_rom_patches(gb: &mut Gb) {
-    if let Some(c) = gb.cheats.as_deref_mut() {
-        apply_rom(c, &mut gb.cartridge.rom);
+    pub fn refresh_cheat_rom_patches(&mut self) {
+        if let Some(c) = self.cheats.as_deref_mut() {
+            c.apply_rom(&mut self.cartridge.rom);
+        }
     }
 }
 
 /// The most CPU steps one step_frame takes: sixteen frames of dots.
 pub const FRAME_STEP_LIMIT: isize = 16 * 70224;
 
-pub fn step_frame(gb: &mut Gb) {
-    apply_cheats(gb);
-    let mut steps = FRAME_STEP_LIMIT;
-    while !gb.ppu.frame {
-        tick(gb);
-        steps -= 1;
-        if steps == 0 {
-            break; // the frame is closed below as any other
+impl Gb {
+    pub fn step_frame(&mut self) {
+        self.apply_cheats();
+        let mut steps = FRAME_STEP_LIMIT;
+        while !self.ppu.frame {
+            self.tick();
+            steps -= 1;
+            if steps == 0 {
+                break; // the frame is closed below as any other
+            }
         }
-    }
-    // Run on past anything the state format does not hold (see gb.nim): a VRAM
-    // DMA an FF55 write requested but the CPU has not granted;
-    if gb.gdma_req || gb.hdma_start_req {
-        tick(gb);
-    }
-    // a CGB dispatch's hold on its timer or serial line;
-    while irq_clear_live(&gb.interrupts, gb.scheduler.cycles) && steps > 0 {
-        tick(gb);
-        steps -= 1;
-    }
-    // a DMG HALT inside its minimum window;
-    if DMG_HALT_MIN_MCYCLES > 1 {
-        while !gb.cgb_enabled
-            && gb.cpu.halted
-            && !gb.cpu.stopped
-            && gb.scheduler.cycles - gb.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount
-            && steps > 0
-        {
-            tick(gb);
+        // Run on past anything the state format does not hold (see gb.nim): a VRAM
+        // DMA an FF55 write requested but the CPU has not granted;
+        if self.gdma_req || self.hdma_start_req {
+            self.tick();
+        }
+        // a CGB dispatch's hold on its timer or serial line;
+        while self.interrupts.irq_clear_live(self.scheduler.cycles) && steps > 0 {
+            self.tick();
             steps -= 1;
         }
-    }
-    // mode 3; a CGB LYC write in flight; a dispatch hold met again. `settle`
-    // bounds all but mode 3. A CPU in STOP is left where it is.
-    let mut settle = 4;
-    while lcd_enabled(&gb.ppu) && !gb.cpu.stopped && steps > 0 {
-        steps -= 1;
-        if (gb.ppu.lcd_status & 3u8) == 3u8 {
-        } else if CGB_LYC_CMP_LATCH && gb.lyc_land_left >= 0 && settle > 0 {
-            settle -= 1;
-        } else if IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD != 0
-            && settle > 0
-            && irq_clear_live(&gb.interrupts, gb.scheduler.cycles)
-        {
-            settle -= 1;
-        } else {
-            break;
+        // a DMG HALT inside its minimum window;
+        if DMG_HALT_MIN_MCYCLES > 1 {
+            while !self.cgb_enabled
+                && self.cpu.halted
+                && !self.cpu.stopped
+                && self.scheduler.cycles - self.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount
+                && steps > 0
+            {
+                self.tick();
+                steps -= 1;
+            }
         }
-        tick(gb);
+        // mode 3; a CGB LYC write in flight; a dispatch hold met again. `settle`
+        // bounds all but mode 3. A CPU in STOP is left where it is.
+        let mut settle = 4;
+        while self.ppu.lcd_enabled() && !self.cpu.stopped && steps > 0 {
+            steps -= 1;
+            if (self.ppu.lcd_status & 3u8) == 3u8 {
+            } else if CGB_LYC_CMP_LATCH && self.lyc_land_left >= 0 && settle > 0 {
+                settle -= 1;
+            } else if IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD != 0
+                && settle > 0
+                && self.interrupts.irq_clear_live(self.scheduler.cycles)
+            {
+                settle -= 1;
+            } else {
+                break;
+            }
+            self.tick();
+        }
+        self.ppu.frame = false;
+        if self.sgb.is_some() {
+            self.sgb_frame_end();
+        }
+        let moved = self.gb_rebase();
+        // The HALT start is a scheduler time too (wrapping, so the age survives).
+        if DMG_HALT_MIN_MCYCLES > 1 {
+            self.halt_start -= moved;
+        }
+        // Times the rebase would leave pointing into the new frame.
+        self.interrupts.clear_line = 0;
+        if SERIAL_CPU_SAMPLE_T < 4 {
+            self.serial.edge_cycle = CycleCount::MAX;
+        }
     }
-    gb.ppu.frame = false;
-    if gb.sgb.is_some() {
-        sgb_frame_end(gb);
-    }
-    let moved = gb_rebase(gb);
-    // The HALT start is a scheduler time too (wrapping, so the age survives).
-    if DMG_HALT_MIN_MCYCLES > 1 {
-        gb.halt_start -= moved;
-    }
-    // Times the rebase would leave pointing into the new frame.
-    gb.interrupts.clear_line = 0;
-    if SERIAL_CPU_SAMPLE_T < 4 {
-        gb.serial.edge_cycle = CycleCount::MAX;
-    }
-}
 
-/// Nim `method run_until_frame` (an `Emu` override).
-pub fn run_until_frame(gb: &mut Gb) {
-    step_frame(gb);
-}
+    /// Nim `method run_until_frame` (an `Emu` override).
+    pub fn run_until_frame(&mut self) {
+        self.step_frame();
+    }
 
-/// Nim `method handle_input` on GB (an `Emu` override).
-pub fn handle_input(gb: &mut Gb, inp: Input, pressed: bool) {
-    handle_input_joypad(gb, inp, pressed);
-}
+    /// Nim `method handle_input` on GB (an `Emu` override).
+    pub fn handle_input(&mut self, inp: Input, pressed: bool) {
+        self.handle_input_joypad(inp, pressed);
+    }
 
-/// Nim `method toggle_sync` on GB (an `Emu` override).
-// PORT: apu.rs's `toggle_sync(apu: &mut GbApu)` has the same name; called by
-// path here.
-pub fn toggle_sync(gb: &mut Gb) {
-    toggle_sync_apu(&mut gb.apu);
+    /// Nim `method toggle_sync` on GB (an `Emu` override).
+    // PORT: apu.rs's `toggle_sync(apu: &mut GbApu)` has the same name; called by
+    // path here.
+    pub fn toggle_sync(&mut self) {
+        self.apu.toggle_sync_apu();
+    }
 }

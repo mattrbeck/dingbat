@@ -15,164 +15,166 @@ pub const ARM7_CYCLES_PER_INSTR: isize = 0;
 pub const SLICE: isize = 64;
 pub const NO_PAGE: u32 = 0xFFFF_FFFF;
 
-pub fn note_unmapped(n: &mut Nds, who: &str, a: u32, write: bool) {
-    n.unmapped_count += 1;
-    n.idle_epoch9 += 1;
-    n.idle_epoch7 += 1;
-    if n.unmapped_log < 32 {
-        n.unmapped_log += 1;
-        eprintln!("nds {}: unmapped {}0x{:08X}", who, if write { "write " } else { "read " }, a);
-    }
-}
-
-pub fn log_io(n: &mut Nds, who: &str, a: u32, v: u32, mask: u32, write: bool, pc: u32) {
-    let line = format!(
-        "{}{}{:08X} = {:08X}{} pc={:08X}",
-        who,
-        if write { " W " } else { " R " },
-        a,
-        v,
-        if write && mask != 0xFFFF_FFFFu32 { format!(" mask {:08X}", mask) } else { String::new() },
-        pc
-    );
-    if line == n.io_last {
-        n.io_repeat += 1;
-        return;
-    }
-    if n.io_repeat > 0 {
-        eprintln!("  (x{})", n.io_repeat + 1);
-    }
-    n.io_last = line;
-    n.io_repeat = 0;
-    eprintln!("{}", n.io_last);
-}
-
-// PORT: dropped watch_write (its whole body is `when defined(ndsdebug)`).
-
-pub fn slot2_read<const width: isize>(n: &mut Nds, a: u32, is9: bool) -> u32 {
-    let owner9 = (n.exmemcnt & 0x80) == 0;
-    if owner9 != is9 {
-        return 0;
-    }
-    if is9 {
-        n.idle_epoch9 += 1;
-    } else {
-        n.idle_epoch7 += 1;
-    }
-    if is9 {
-        n.arm9.attn = true;
-    } else {
-        n.arm7.attn = true;
-    }
-    let result: u32;
-    if a >= 0x0A00_0000u32 {
-        let b = slot2::ram_read8(&mut n.slot2, a);
-        result = if width == 32 {
-            b * 0x0101_0101u32
-        } else if width == 16 {
-            b * 0x0101u32
-        } else {
-            b
-        };
-    } else {
-        let rom_n = (if is9 { n.slot9_t.rom_n } else { n.slot7_t.rom_n }) as isize;
-        result = if width == 32 {
-            let lo = slot2::rom_read16(&mut n.slot2, a & !3u32, rom_n);
-            lo | (slot2::rom_read16(&mut n.slot2, (a & !3u32) + 2, rom_n) << 16)
-        } else if width == 16 {
-            slot2::rom_read16(&mut n.slot2, a & !1u32, rom_n)
-        } else {
-            (slot2::rom_read16(&mut n.slot2, a & !1u32, rom_n) >> ((a & 1) * 8)) & 0xFF
-        };
-    }
-    // PORT: dropped when defined(ndsdebug) (iolog)
-    result
-}
-
-pub fn slot2_write<const width: isize>(n: &mut Nds, a: u32, v: u32, is9: bool) {
-    let owner9 = (n.exmemcnt & 0x80) == 0;
-    // PORT: dropped when defined(ndsdebug) (iolog)
-    if owner9 != is9 {
-        return;
-    }
-    if is9 {
-        n.arm9.attn = true;
-    } else {
-        n.arm7.attn = true;
-    }
-    if a >= 0x0A00_0000u32 {
-        let b = if width == 8 { v as u8 } else { (v >> (8 * (a & ((width / 8 - 1) as u32)))) as u8 };
-        slot2::ram_write8(&mut n.slot2, a, b);
-    } else {
-        if width == 32 {
-            slot2::rom_write(&mut n.slot2, a & !3u32, v & 0xFFFF, 16);
-            slot2::rom_write(&mut n.slot2, (a & !3u32) + 2, v >> 16, 16);
-        } else {
-            slot2::rom_write(&mut n.slot2, a, v, width);
+impl Nds {
+    pub fn note_unmapped(&mut self, who: &str, a: u32, write: bool) {
+        self.unmapped_count += 1;
+        self.idle_epoch9 += 1;
+        self.idle_epoch7 += 1;
+        if self.unmapped_log < 32 {
+            self.unmapped_log += 1;
+            eprintln!("nds {}: unmapped {}0x{:08X}", who, if write { "write " } else { "read " }, a);
         }
     }
-}
 
-/// PORT: Nim passes `log`/`logged` as `var` aliases of `n.dtlb_log` +
-/// `n.dtlb_logged` or `n.dtlb_dlog` + `n.dtlb_dlogged`; here `dlog` picks.
-#[inline]
-pub fn dtlb_clear(n: &mut Nds, dlog: bool) {
-    let logged = if dlog { n.dtlb_dlogged } else { n.dtlb_logged };
-    for k in 0..min(logged, DTLB_LOG as isize) {
-        let l = if dlog { n.dtlb_dlog[k as usize] } else { n.dtlb_log[k as usize] };
-        let i = (l & 0x7FFF) as usize;
-        if (l & 0x8000) != 0 {
-            n.wtlb9[i].tag = NO_PAGE;
+    pub fn log_io(&mut self, who: &str, a: u32, v: u32, mask: u32, write: bool, pc: u32) {
+        let line = format!(
+            "{}{}{:08X} = {:08X}{} pc={:08X}",
+            who,
+            if write { " W " } else { " R " },
+            a,
+            v,
+            if write && mask != 0xFFFF_FFFFu32 { format!(" mask {:08X}", mask) } else { String::new() },
+            pc
+        );
+        if line == self.io_last {
+            self.io_repeat += 1;
+            return;
+        }
+        if self.io_repeat > 0 {
+            eprintln!("  (x{})", self.io_repeat + 1);
+        }
+        self.io_last = line;
+        self.io_repeat = 0;
+        eprintln!("{}", self.io_last);
+    }
+
+    // PORT: dropped watch_write (its whole body is `when defined(ndsdebug)`).
+
+    pub fn slot2_read<const width: isize>(&mut self, a: u32, is9: bool) -> u32 {
+        let owner9 = (self.exmemcnt & 0x80) == 0;
+        if owner9 != is9 {
+            return 0;
+        }
+        if is9 {
+            self.idle_epoch9 += 1;
         } else {
-            n.rtlb9[i].tag = NO_PAGE;
+            self.idle_epoch7 += 1;
+        }
+        if is9 {
+            self.arm9.attn = true;
+        } else {
+            self.arm7.attn = true;
+        }
+        let result: u32;
+        if a >= 0x0A00_0000u32 {
+            let b = self.slot2.ram_read8(a);
+            result = if width == 32 {
+                b * 0x0101_0101u32
+            } else if width == 16 {
+                b * 0x0101u32
+            } else {
+                b
+            };
+        } else {
+            let rom_n = (if is9 { self.slot9_t.rom_n } else { self.slot7_t.rom_n }) as isize;
+            result = if width == 32 {
+                let lo = self.slot2.rom_read16(a & !3u32, rom_n);
+                lo | (self.slot2.rom_read16((a & !3u32) + 2, rom_n) << 16)
+            } else if width == 16 {
+                self.slot2.rom_read16(a & !1u32, rom_n)
+            } else {
+                (self.slot2.rom_read16(a & !1u32, rom_n) >> ((a & 1) * 8)) & 0xFF
+            };
+        }
+        // PORT: dropped when defined(ndsdebug) (iolog)
+        result
+    }
+
+    pub fn slot2_write<const width: isize>(&mut self, a: u32, v: u32, is9: bool) {
+        let owner9 = (self.exmemcnt & 0x80) == 0;
+        // PORT: dropped when defined(ndsdebug) (iolog)
+        if owner9 != is9 {
+            return;
+        }
+        if is9 {
+            self.arm9.attn = true;
+        } else {
+            self.arm7.attn = true;
+        }
+        if a >= 0x0A00_0000u32 {
+            let b = if width == 8 { v as u8 } else { (v >> (8 * (a & ((width / 8 - 1) as u32)))) as u8 };
+            self.slot2.ram_write8(a, b);
+        } else {
+            if width == 32 {
+                self.slot2.rom_write(a & !3u32, v & 0xFFFF, 16);
+                self.slot2.rom_write((a & !3u32) + 2, v >> 16, 16);
+            } else {
+                self.slot2.rom_write(a, v, width);
+            }
         }
     }
-    if dlog {
-        n.dtlb_dlogged = 0;
-    } else {
-        n.dtlb_logged = 0;
-    }
-}
 
-pub fn dtlb_off(n: &mut Nds) {
-    if n.dtlb_logged > DTLB_LOG as isize || n.dtlb_dlogged > DTLB_LOG as isize {
-        for i in 0..DTLB_SIZE {
-            n.rtlb9[i].tag = NO_PAGE;
-            n.wtlb9[i].tag = NO_PAGE;
+    /// PORT: Nim passes `log`/`logged` as `var` aliases of `n.dtlb_log` +
+    /// `n.dtlb_logged` or `n.dtlb_dlog` + `n.dtlb_dlogged`; here `dlog` picks.
+    #[inline]
+    pub fn dtlb_clear(&mut self, dlog: bool) {
+        let logged = if dlog { self.dtlb_dlogged } else { self.dtlb_logged };
+        for k in 0..min(logged, DTLB_LOG as isize) {
+            let l = if dlog { self.dtlb_dlog[k as usize] } else { self.dtlb_log[k as usize] };
+            let i = (l & 0x7FFF) as usize;
+            if (l & 0x8000) != 0 {
+                self.wtlb9[i].tag = NO_PAGE;
+            } else {
+                self.rtlb9[i].tag = NO_PAGE;
+            }
         }
-        n.dtlb_logged = 0;
-        n.dtlb_dlogged = 0;
-    } else {
-        dtlb_clear(n, false);
-        dtlb_clear(n, true);
+        if dlog {
+            self.dtlb_dlogged = 0;
+        } else {
+            self.dtlb_logged = 0;
+        }
     }
-}
 
-pub fn dtlb_dc_switched(n: &mut Nds) {
-    if n.dtlb_dlogged > DTLB_LOG as isize {
-        dtlb_off(n);
-    } else {
-        dtlb_clear(n, true);
+    pub fn dtlb_off(&mut self) {
+        if self.dtlb_logged > DTLB_LOG as isize || self.dtlb_dlogged > DTLB_LOG as isize {
+            for i in 0..DTLB_SIZE {
+                self.rtlb9[i].tag = NO_PAGE;
+                self.wtlb9[i].tag = NO_PAGE;
+            }
+            self.dtlb_logged = 0;
+            self.dtlb_dlogged = 0;
+        } else {
+            self.dtlb_clear(false);
+            self.dtlb_clear(true);
+        }
     }
-}
 
-pub fn fetch_paths_off(n: &mut Nds) {
-    n.fline9 = NO_PAGE;
-    n.fpage7 = NO_PAGE;
-    dtlb_off(n);
-}
+    pub fn dtlb_dc_switched(&mut self) {
+        if self.dtlb_dlogged > DTLB_LOG as isize {
+            self.dtlb_off();
+        } else {
+            self.dtlb_clear(true);
+        }
+    }
 
-#[inline]
-pub fn page_apart_now(n: &mut Nds, p: isize) {
-    if (n.fline9 >> 19) == 2 && ((n.fline9 >> 7) & 0x3FF) as isize == p {
-        n.fline9 = NO_PAGE;
+    pub fn fetch_paths_off(&mut self) {
+        self.fline9 = NO_PAGE;
+        self.fpage7 = NO_PAGE;
+        self.dtlb_off();
     }
-    if (n.fpage7 >> 12) == 2 && (n.fpage7 & 0x3FF) as isize == p {
-        n.fpage7 = NO_PAGE;
-    }
-    let e = &mut n.rtlb9[(p & (DTLB_SIZE as isize - 1)) as usize];
-    if (e.tag >> 12) == 2 && (e.tag & 0x3FF) as isize == p {
-        e.tag = NO_PAGE;
+
+    #[inline]
+    pub fn page_apart_now(&mut self, p: isize) {
+        if (self.fline9 >> 19) == 2 && ((self.fline9 >> 7) & 0x3FF) as isize == p {
+            self.fline9 = NO_PAGE;
+        }
+        if (self.fpage7 >> 12) == 2 && (self.fpage7 & 0x3FF) as isize == p {
+            self.fpage7 = NO_PAGE;
+        }
+        let e = &mut self.rtlb9[(p & (DTLB_SIZE as isize - 1)) as usize];
+        if (e.tag >> 12) == 2 && (e.tag & 0x3FF) as isize == p {
+            e.tag = NO_PAGE;
+        }
     }
 }
 
@@ -208,177 +210,184 @@ pub fn wr32(s: &mut [u8], i: isize, v: u32) {
 
 pub const GX_DMA_BURST: isize = 112;
 
-pub fn gx_dma(n: &mut Nds) {
-    for i in 0..=3usize {
-        let mut left = n.dma9.ch[i].cur_count;
-        while left > 0
-            && n.dma9.ch[i].enabled
-            && dma::timing(&mut n.dma9, i as isize) == dtGxFifo
-            && gpu3d::fifo_wants_dma(&mut n.gpu3d)
-        {
-            let units = min(left, GX_DMA_BURST as u32);
-            dma::transfer_units::<Dma9Bus>(n, i as isize, units);
-            left -= units;
+impl Nds {
+    pub fn gx_dma(&mut self) {
+        for i in 0..=3usize {
+            let mut left = self.dma9.ch[i].cur_count;
+            while left > 0
+                && self.dma9.ch[i].enabled
+                && self.dma9.timing(i as isize) == dtGxFifo
+                && self.gpu3d.fifo_wants_dma()
+            {
+                let units = min(left, GX_DMA_BURST as u32);
+                self.transfer_units::<Dma9Bus>(i as isize, units);
+                left -= units;
+            }
         }
     }
-}
 
-pub fn gx_service(n: &mut Nds, appended: bool) {
-    let mode = gpu3d::fifo_irq_mode(&mut n.gpu3d);
-    let want_dma = dma::waiting(&mut n.dma9, dtGxFifo);
-    if mode == 0 && !want_dma {
-        return;
-    }
-    if appended && sched::is_scheduled(&n.sched, evGxFifo) {
-        return;
-    }
-    let now = n.sched.now;
-    gpu3d::catch_up(&mut n.gpu3d, &mut n.sched, now);
-    gpu3d::update_irq(&mut n.gpu3d, &mut n.irq9, &mut n.sched);
-    if want_dma {
-        gx_dma(n);
-    }
-    let mut at = i64::MAX;
-    if want_dma || mode == 1 {
-        at = gpu3d::wake_at(&mut n.gpu3d, &mut n.sched, 128);
-    }
-    if mode == 2 {
-        at = min(at, gpu3d::wake_at(&mut n.gpu3d, &mut n.sched, 1));
-    }
-    if at == i64::MAX {
-        sched::cancel(&mut n.sched, evGxFifo);
-    } else {
-        let t = max(at, n.sched.now + 1);
-        sched::schedule(&mut n.sched, t, evGxFifo);
-    }
-}
-
-/// Nim's `mmem_request(ctx: pointer)` callback (gpu.nim calls it as
-/// `nds::mmem_request(n)`).
-pub fn mmem_request(n: &mut Nds) -> bool {
-    for i in 0..=3usize {
-        if n.mmem_armed[i] && n.dma9.ch[i].enabled && dma::timing(&mut n.dma9, i as isize) == dtMainMemDisplay {
-            let units = n.dma9.ch[i].cur_count;
-            dma::transfer_units::<Dma9Bus>(n, i as isize, units);
-            return true;
+    pub fn gx_service(&mut self, appended: bool) {
+        let mode = self.gpu3d.fifo_irq_mode();
+        let want_dma = self.dma9.waiting(dtGxFifo);
+        if mode == 0 && !want_dma {
+            return;
+        }
+        if appended && sched::is_scheduled(&self.sched, evGxFifo) {
+            return;
+        }
+        let now = self.sched.now;
+        self.gpu3d.catch_up(&mut self.sched, now);
+        self.gpu3d.update_irq(&mut self.irq9, &mut self.sched);
+        if want_dma {
+            self.gx_dma();
+        }
+        let mut at = i64::MAX;
+        if want_dma || mode == 1 {
+            at = self.gpu3d.wake_at(&mut self.sched, 128);
+        }
+        if mode == 2 {
+            at = min(at, self.gpu3d.wake_at(&mut self.sched, 1));
+        }
+        if at == i64::MAX {
+            sched::cancel(&mut self.sched, evGxFifo);
+        } else {
+            let t = max(at, self.sched.now + 1);
+            sched::schedule(&mut self.sched, t, evGxFifo);
         }
     }
-    false
+
+    /// Nim's `mmem_request(ctx: pointer)` callback (gpu.nim calls it as
+    /// `nds::mmem_request(n)`).
+    pub fn nds_mmem_request(&mut self) -> bool {
+        for i in 0..=3usize {
+            if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i as isize) == dtMainMemDisplay {
+                let units = self.dma9.ch[i].cur_count;
+                self.transfer_units::<Dma9Bus>(i as isize, units);
+                return true;
+            }
+        }
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Display timing events
 
-/// PORT: Nim's `n` parameter is unused and `s`/`c` are fields of it
-/// (stat9 + irq9 or stat7 + irq7); the machine is dropped so both can be
-/// borrowed.
-pub fn dispstat_irqs(s: &DispStat, c: &mut IrqCtl, src: IrqSource) {
-    match src {
-        irqVBlank => {
-            if s.vblank_irq {
-                irq::raise_irq(c, src);
+impl DispStat {
+    /// PORT: Nim's `n` parameter is unused and `s`/`c` are fields of it
+    /// (stat9 + irq9 or stat7 + irq7); the machine is dropped so both can be
+    /// borrowed.
+    pub fn dispstat_irqs(&self, c: &mut IrqCtl, src: IrqSource) {
+        match src {
+            irqVBlank => {
+                if self.vblank_irq {
+                    c.raise_irq(src);
+                }
             }
-        }
-        irqHBlank => {
-            if s.hblank_irq {
-                irq::raise_irq(c, src);
+            irqHBlank => {
+                if self.hblank_irq {
+                    c.raise_irq(src);
+                }
             }
-        }
-        irqVCount => {
-            if s.vcount_irq {
-                irq::raise_irq(c, src);
+            irqVCount => {
+                if self.vcount_irq {
+                    c.raise_irq(src);
+                }
             }
+            _ => {}
         }
-        _ => {}
     }
 }
 
-pub fn on_hblank(n: &mut Nds) {
-    n.gpu.in_hblank = true;
-    if n.gpu.vcount < VISIBLE_LINES {
-        let y = n.gpu.vcount;
-        gpu::render_line(n, y);
-        dma::trigger::<Dma9Bus>(n, dtHBlank);
+impl Nds {
+    pub fn on_hblank(&mut self) {
+        self.gpu.in_hblank = true;
+        if self.gpu.vcount < VISIBLE_LINES {
+            let y = self.gpu.vcount;
+            self.render_line(y);
+            self.trigger::<Dma9Bus>(dtHBlank);
+        }
+        self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqHBlank);
+        self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqHBlank);
     }
-    dispstat_irqs(&n.gpu.stat9, &mut n.irq9, irqHBlank);
-    dispstat_irqs(&n.gpu.stat7, &mut n.irq7, irqHBlank);
-}
 
-pub fn on_line_end(n: &mut Nds) {
-    n.gpu.in_hblank = false;
-    if n.vcount_write >= 0 {
-        n.gpu.vcount = n.vcount_write;
-        n.vcount_write = -1;
-    } else {
-        n.gpu.vcount += 1;
-        if n.gpu.vcount == LINES {
-            n.gpu.vcount = 0;
-        }
-    }
-    n.line_start = n.sched.now;
-    // the next line 192, for a write stalled behind a pending swap
-    let to_vblank = (VISIBLE_LINES - n.gpu.vcount + LINES) % LINES;
-    n.gpu3d.next_vblank = n.line_start + (if to_vblank == 0 { LINES } else { to_vblank }) as i64 * LINE_CYCLES as i64;
-    gpu::start_line(n);
-    if n.gpu.vcount == VISIBLE_LINES {
-        n.gpu.in_vblank = true;
-        n.gpu.frame_count += 1;
-        n.frame_done = true;
-        dispstat_irqs(&n.gpu.stat9, &mut n.irq9, irqVBlank);
-        dispstat_irqs(&n.gpu.stat7, &mut n.irq7, irqVBlank);
-        dma::trigger::<Dma9Bus>(n, dtVBlank);
-        dma::trigger::<Arm7Bus>(n, dtVBlank);
-        gpu3d::on_vblank(&mut n.gpu3d, &mut n.irq9, &mut n.sched);
-        gx_service(n, false); // the swap releases the FIFO
-    } else if n.gpu.vcount == LINES - 1 {
-        n.gpu.in_vblank = false;
-    } else if n.gpu.vcount == 0 {
-        dma::trigger::<Dma9Bus>(n, dtDisplayStart);
-        for i in 0..=3usize {
-            n.mmem_armed[i] = n.dma9.ch[i].enabled && dma::timing(&mut n.dma9, i as isize) == dtMainMemDisplay;
-        }
-    }
-    if n.gpu.vcount == n.gpu.stat9.vcount_setting as isize {
-        dispstat_irqs(&n.gpu.stat9, &mut n.irq9, irqVCount);
-    }
-    if n.gpu.vcount == n.gpu.stat7.vcount_setting as isize {
-        dispstat_irqs(&n.gpu.stat7, &mut n.irq7, irqVCount);
-    }
-    let t = n.line_start + HBLANK_CYCLES as i64;
-    sched::schedule(&mut n.sched, t, evHBlank);
-    let t = n.line_start + LINE_CYCLES as i64;
-    sched::schedule(&mut n.sched, t, evLineEnd);
-}
-
-pub fn dispatch(n: &mut Nds, ev: NdsEvent) {
-    n.ev_epoch += 1; // devices; memory changes bump idle_epoch (arm/cpu.nim)
-    match ev {
-        evHBlank => on_hblank(n),
-        evLineEnd => on_line_end(n),
-        evTimer9_0 | evTimer9_1 | evTimer9_2 | evTimer9_3 => {
-            timers::on_event(&mut n.timers9, &mut n.sched, &mut n.irq9, ev)
-        }
-        evTimer7_0 | evTimer7_1 | evTimer7_2 | evTimer7_3 => {
-            timers::on_event(&mut n.timers7, &mut n.sched, &mut n.irq7, ev)
-        }
-        evCartDone => {
-            cart::word_ready(&mut n.cart);
-            if n.cart.owner_arm7 {
-                dma::trigger::<Arm7Bus>(n, dtCart);
-            } else {
-                dma::trigger::<Dma9Bus>(n, dtCart);
+    pub fn on_line_end(&mut self) {
+        self.gpu.in_hblank = false;
+        if self.vcount_write >= 0 {
+            self.gpu.vcount = self.vcount_write;
+            self.vcount_write = -1;
+        } else {
+            self.gpu.vcount += 1;
+            if self.gpu.vcount == LINES {
+                self.gpu.vcount = 0;
             }
         }
-        evSpuSample => {
-            spu::tick(n);
-            n.spu.next_tick += spu::SPU_TICK_CYCLES as i64;
-            let t = n.spu.next_tick;
-            sched::schedule(&mut n.sched, t, evSpuSample);
+        self.line_start = self.sched.now;
+        // the next line 192, for a write stalled behind a pending swap
+        let to_vblank = (VISIBLE_LINES - self.gpu.vcount + LINES) % LINES;
+        self.gpu3d.next_vblank =
+            self.line_start + (if to_vblank == 0 { LINES } else { to_vblank }) as i64 * LINE_CYCLES as i64;
+        self.start_line();
+        if self.gpu.vcount == VISIBLE_LINES {
+            self.gpu.in_vblank = true;
+            self.gpu.frame_count += 1;
+            self.frame_done = true;
+            self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqVBlank);
+            self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqVBlank);
+            self.trigger::<Dma9Bus>(dtVBlank);
+            self.trigger::<Arm7Bus>(dtVBlank);
+            self.gpu3d.on_vblank(&mut self.irq9, &mut self.sched);
+            self.gx_service(false); // the swap releases the FIFO
+        } else if self.gpu.vcount == LINES - 1 {
+            self.gpu.in_vblank = false;
+        } else if self.gpu.vcount == 0 {
+            self.trigger::<Dma9Bus>(dtDisplayStart);
+            for i in 0..=3usize {
+                self.mmem_armed[i] = self.dma9.ch[i].enabled && self.dma9.timing(i as isize) == dtMainMemDisplay;
+            }
         }
-        evGxFifo => gx_service(n, false),
-        evWifi => wifi::on_event(&mut n.wifi, &mut n.sched, &mut n.irq7),
-        evSpi => spi::transfer_end(&mut n.spi, &mut n.sched, &mut n.irq7),
-        evRtc => rtc::on_event(&mut n.rtc, &mut n.sched, &mut n.irq7),
+        if self.gpu.vcount == self.gpu.stat9.vcount_setting as isize {
+            self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqVCount);
+        }
+        if self.gpu.vcount == self.gpu.stat7.vcount_setting as isize {
+            self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqVCount);
+        }
+        let t = self.line_start + HBLANK_CYCLES as i64;
+        sched::schedule(&mut self.sched, t, evHBlank);
+        let t = self.line_start + LINE_CYCLES as i64;
+        sched::schedule(&mut self.sched, t, evLineEnd);
+    }
+
+    pub fn dispatch(&mut self, ev: NdsEvent) {
+        self.ev_epoch += 1; // devices; memory changes bump idle_epoch (arm/cpu.nim)
+        match ev {
+            evHBlank => self.on_hblank(),
+            evLineEnd => self.on_line_end(),
+            evTimer9_0 | evTimer9_1 | evTimer9_2 | evTimer9_3 => {
+                self.timers9.on_event(&mut self.sched, &mut self.irq9, ev)
+            }
+            evTimer7_0 | evTimer7_1 | evTimer7_2 | evTimer7_3 => {
+                self.timers7.on_event(&mut self.sched, &mut self.irq7, ev)
+            }
+            evCartDone => {
+                self.cart.word_ready();
+                if self.cart.owner_arm7 {
+                    self.trigger::<Arm7Bus>(dtCart);
+                } else {
+                    self.trigger::<Dma9Bus>(dtCart);
+                }
+            }
+            evSpuSample => {
+                self.tick();
+                self.spu.next_tick += spu::SPU_TICK_CYCLES as i64;
+                let t = self.spu.next_tick;
+                sched::schedule(&mut self.sched, t, evSpuSample);
+            }
+            evGxFifo => self.gx_service(false),
+            evWifi => self.wifi.on_event(&mut self.sched, &mut self.irq7),
+            evSpi => self.spi.transfer_end(&mut self.sched, &mut self.irq7),
+            evRtc => self.rtc.on_event(&mut self.sched, &mut self.irq7),
+        }
     }
 }
 
@@ -437,9 +446,9 @@ pub fn new_nds(
     n.spi = spi::new_spi(if firmware.len() > 0 { firmware.clone() } else { boot::synth_firmware() });
     // PORT: `n.spi.set_sched(n.sched)` without the cursor (it also makes the
     // mic and sets bl_level)
-    spi::set_sched(&mut n.spi);
+    n.spi.set_sched();
     n.cart = cart::new_cart(rom);
-    cart::set_key1_table(&mut n.cart, cartcrypt::key1_table_from_bios7(&bios7));
+    n.cart.set_key1_table(cartcrypt::key1_table_from_bios7(&bios7));
     n.spu = spu::new_spu();
     n.rtc = rtc::new_rtc();
     // PORT: dropped cursor wiring `n.rtc.sched = n.sched`, `n.rtc.irq = n.irq7`
@@ -456,22 +465,22 @@ pub fn new_nds(
     n.gpu.engine_a.lc_on = skip;
     n.gpu.engine_b.lc_on = skip;
     n.long_on = skip;
-    cp15::reset(&mut n.cp15);
-    timing::init_timing(&mut n.tm);
-    timing::update_regions(&mut n.tm, &n.cp15);
+    n.cp15.reset();
+    n.tm.init_timing();
+    n.tm.update_regions(&n.cp15);
     n.pu_ok = [NO_PAGE, NO_PAGE, NO_PAGE];
     n.last_fetch9 = NO_ADDR;
     n.last_data9 = NO_ADDR;
     n.last_pc9 = NO_ADDR;
     n.dtlb_logged = DTLB_LOG as isize + 1; // every entry (tags start at 0, a page)
     n.dtlb_dlogged = 0;
-    fetch_paths_off(&mut n);
+    n.fetch_paths_off();
     n.last_fetch7 = NO_ADDR;
     n.last_data7 = NO_ADDR;
     n.ovl9 = -1;
     n.ovlx9 = -1; // no opcode (bus9.nim overlap9)
     if boot == nbFirmware && !force_hle && can_firmware_boot(&bios9, &bios7, &firmware) {
-        boot::firmware_boot(&mut n);
+        n.firmware_boot();
     } else {
         if boot == nbFirmware {
             eprintln!(
@@ -509,338 +518,343 @@ pub const SLEEP_WAKE: u32 = (1u32 << (irqSerial as u32))
     | (1u32 << (irqGbaSlot as u32))
     | (1u32 << (irqLid as u32));
 
-#[inline]
-pub fn wake_pending(n: &mut Nds) -> bool {
-    (n.irq7.ie & n.irq7.iff & SLEEP_WAKE) != 0
-}
-
-#[inline]
-pub fn asleep(n: &mut Nds) -> bool {
-    n.sleeping || n.spi.power_off
-}
-
-#[inline]
-pub fn powered_off(n: &mut Nds) -> bool {
-    n.spi.power_off
-}
-
-pub fn show_power_off(n: &mut Nds) {
-    for i in 0..256 * 192 {
-        n.gpu.top[i] = 0;
-        n.gpu.bottom[i] = 0;
+impl Nds {
+    #[inline]
+    pub fn wake_pending(&mut self) -> bool {
+        (self.irq7.ie & self.irq7.iff & SLEEP_WAKE) != 0
     }
-}
 
-pub fn wake_from_sleep(n: &mut Nds) {
-    if n.sleeping && wake_pending(n) {
-        n.sleeping = false;
+    #[inline]
+    pub fn asleep(&mut self) -> bool {
+        self.sleeping || self.spi.power_off
     }
-}
 
-pub fn sleep_for(n: &mut Nds, cycles: i64) {
-    if n.spi.power_off {
-        return;
+    #[inline]
+    pub fn powered_off(&mut self) -> bool {
+        self.spi.power_off
     }
-    wake_from_sleep(n);
-    if !n.sleeping {
-        return;
-    }
-    // PORT: Nim passes the closure `proc(): bool = n.wake_pending()`.
-    rtc::sleep_advance(n, cycles, wake_pending);
-    wake_from_sleep(n);
-}
 
-#[inline(never)]
-pub fn slice_cut(n: &mut Nds) -> i64 {
-    let wakes = if n.long_h9 { <Arm9Bus as ArmBus>::irq_wake(n) } else { <Arm7Bus as ArmBus>::irq_wake(n) };
-    if wakes || sched::next_at(&n.sched) != n.long_next || asleep(n) {
-        let c = max(n.sched.now, n.slice_from);
-        n.cut_at = min(n.cut_at, n.slice_from + SLICE as i64 * ((c - n.slice_from) / SLICE as i64 + 1));
-    }
-    n.cut_at
-}
-
-// Nim `slice_cut*(b: Arm9Bus)` / `slice_cut*(b: Arm7Bus)` are the ArmBus
-// mixins (bus9.rs / bus7.rs `impl ArmBus`): `if n.long_slice {
-// nds::slice_cut(n) } else { i64::MAX }`.
-
-pub fn run_long(n: &mut Nds, slice_end: i64, h9: bool) {
-    let start = n.sched.now;
-    n.long_slice = true;
-    n.long_h9 = h9;
-    n.slice_from = start;
-    n.long_next = sched::next_at(&n.sched);
-    n.cut_at = i64::MAX;
-    let mut e = slice_end;
-    if h9 {
-        if n.arm7.cycles < slice_end {
-            cpu::run::<Arm7Bus>(n, slice_end);
+    pub fn show_power_off(&mut self) {
+        for i in 0..256 * 192 {
+            self.gpu.top[i] = 0;
+            self.gpu.bottom[i] = 0;
         }
-        let _ = slice_cut(n); // the last access (its `attn` is not looked at
-        n.long_slice = false; // when it took the clock past the end)
-        e = min(e, n.cut_at);
-        n.arm9.cycles = max(n.arm9.cycles, e); // halted to the end of the last step
-    } else {
-        if n.arm9.cycles < slice_end {
-            cpu::run::<Arm9Bus>(n, slice_end);
+    }
+
+    pub fn wake_from_sleep(&mut self) {
+        if self.sleeping && self.wake_pending() {
+            self.sleeping = false;
         }
-        let _ = slice_cut(n);
-        n.long_slice = false;
-        if n.cut_at != i64::MAX {
-            // the ARM7 sat out the steps before the one it was cut in, then gets it
-            e = min(e, n.cut_at);
-            n.arm7.cycles = max(n.arm7.cycles, n.cut_at - SLICE as i64);
-            n.sched.now = n.cut_at - SLICE as i64;
-            if n.arm7.cycles < e {
-                cpu::run::<Arm7Bus>(n, e);
+    }
+
+    pub fn sleep_for(&mut self, cycles: i64) {
+        if self.spi.power_off {
+            return;
+        }
+        self.wake_from_sleep();
+        if !self.sleeping {
+            return;
+        }
+        // PORT: Nim passes the closure `proc(): bool = n.wake_pending()`.
+        self.sleep_advance(cycles, Nds::wake_pending);
+        self.wake_from_sleep();
+    }
+
+    #[inline(never)]
+    pub fn slice_cut(&mut self) -> i64 {
+        let wakes =
+            if self.long_h9 { <Arm9Bus as ArmBus>::irq_wake(self) } else { <Arm7Bus as ArmBus>::irq_wake(self) };
+        if wakes || sched::next_at(&self.sched) != self.long_next || self.asleep() {
+            let c = max(self.sched.now, self.slice_from);
+            self.cut_at = min(self.cut_at, self.slice_from + SLICE as i64 * ((c - self.slice_from) / SLICE as i64 + 1));
+        }
+        self.cut_at
+    }
+
+    // Nim `slice_cut*(b: Arm9Bus)` / `slice_cut*(b: Arm7Bus)` are the ArmBus
+    // mixins (bus9.rs / bus7.rs `impl ArmBus`): `if n.long_slice {
+    // nds::slice_cut(n) } else { i64::MAX }`.
+
+    pub fn run_long(&mut self, slice_end: i64, h9: bool) {
+        let start = self.sched.now;
+        self.long_slice = true;
+        self.long_h9 = h9;
+        self.slice_from = start;
+        self.long_next = sched::next_at(&self.sched);
+        self.cut_at = i64::MAX;
+        let mut e = slice_end;
+        if h9 {
+            if self.arm7.cycles < slice_end {
+                self.run::<Arm7Bus>(slice_end);
             }
+            let _ = self.slice_cut(); // the last access (its `attn` is not looked at
+            self.long_slice = false; // when it took the clock past the end)
+            e = min(e, self.cut_at);
+            self.arm9.cycles = max(self.arm9.cycles, e); // halted to the end of the last step
         } else {
-            n.arm7.cycles = max(n.arm7.cycles, slice_end);
+            if self.arm9.cycles < slice_end {
+                self.run::<Arm9Bus>(slice_end);
+            }
+            let _ = self.slice_cut();
+            self.long_slice = false;
+            if self.cut_at != i64::MAX {
+                // the ARM7 sat out the steps before the one it was cut in, then gets it
+                e = min(e, self.cut_at);
+                self.arm7.cycles = max(self.arm7.cycles, self.cut_at - SLICE as i64);
+                self.sched.now = self.cut_at - SLICE as i64;
+                if self.arm7.cycles < e {
+                    self.run::<Arm7Bus>(e);
+                }
+            } else {
+                self.arm7.cycles = max(self.arm7.cycles, slice_end);
+            }
         }
+        self.sched.now = e;
     }
-    n.sched.now = e;
 }
 
 #[inline]
 pub fn quiet(n: &mut Nds) -> bool {
     #[inline(always)]
     fn spins<B: ArmBus>(n: &mut Nds) -> bool {
-        cpu::idle_now::<B>(n) && !(B::irq_line(n) && (B::cpu(n).cpsr & cpu::FLAG_I) == 0)
+        n.idle_now::<B>() && !(B::irq_line(n) && (B::cpu(n).cpsr & cpu::FLAG_I) == 0)
     }
     (spins::<Arm9Bus>(n) || (n.arm9.halted && !<Arm9Bus as ArmBus>::irq_wake(n)))
         && (spins::<Arm7Bus>(n) || (n.arm7.halted && !<Arm7Bus as ArmBus>::irq_wake(n)))
 }
 
-pub fn run_until(n: &mut Nds, target: i64) {
-    let mut ev: NdsEvent = evHBlank;
-    let mut at: i64 = 0;
-    n.ev_epoch += 1; // the frontend may have changed keys, touch, ...
-    if asleep(n) {
-        let c = max(0i64, target - n.sched.now);
-        sleep_for(n, c);
-        if n.spi.power_off {
-            show_power_off(n);
-        }
-        return;
-    }
-    while n.sched.now < target {
-        if asleep(n) {
-            // the ARM7 went to sleep (or off) in the last slice
-            if n.spi.power_off {
-                show_power_off(n);
+impl Nds {
+    pub fn run_until(&mut self, target: i64) {
+        let mut ev: NdsEvent = evHBlank;
+        let mut at: i64 = 0;
+        self.ev_epoch += 1; // the frontend may have changed keys, touch, ...
+        if self.asleep() {
+            let c = max(0i64, target - self.sched.now);
+            self.sleep_for(c);
+            if self.spi.power_off {
+                self.show_power_off();
             }
             return;
         }
-        let mut slice_end = min(target, sched::next_at(&n.sched));
-        let both_halted = n.arm9.halted && n.arm7.halted;
-        if !both_halted && !quiet(n) {
-            let h9 = n.arm9.halted && !<Arm9Bus as ArmBus>::irq_wake(n);
-            let h7 = n.arm7.halted && !<Arm7Bus as ArmBus>::irq_wake(n);
-            if (h9 || h7)
-                && n.long_on
-                && slice_end - n.sched.now > SLICE as i64
-                && n.arm9.trace == 0
-                && n.arm7.trace == 0
-            {
-                run_long(n, slice_end, h9);
-                while sched::pop_due(&mut n.sched, &mut ev, &mut at) {
-                    dispatch(n, ev);
+        while self.sched.now < target {
+            if self.asleep() {
+                // the ARM7 went to sleep (or off) in the last slice
+                if self.spi.power_off {
+                    self.show_power_off();
                 }
-                continue;
+                return;
             }
-            slice_end = min(slice_end, n.sched.now + SLICE as i64);
-        }
-        let start = n.sched.now;
-        if n.arm9.cycles < slice_end {
-            cpu::run::<Arm9Bus>(n, slice_end);
-        }
-        n.sched.now = start;
-        if n.arm7.cycles < slice_end {
-            cpu::run::<Arm7Bus>(n, slice_end);
-        }
-        n.sched.now = slice_end;
-        while sched::pop_due(&mut n.sched, &mut ev, &mut at) {
-            dispatch(n, ev);
-        }
-    }
-}
-
-pub fn run_frame(n: &mut Nds) {
-    n.frame_done = false;
-    if asleep(n) {
-        // a frame's worth of sleep; the screens show what they last showed
-        sleep_for(n, FRAME_CYCLES as i64);
-        if n.spi.power_off {
-            show_power_off(n);
-        }
-        if asleep(n) {
-            return;
-        }
-    }
-    let limit = n.sched.now + 2 * FRAME_CYCLES as i64;
-    while !n.frame_done && n.sched.now < limit {
-        let t = min(limit, n.sched.now + LINE_CYCLES as i64);
-        run_until(n, t);
-        if asleep(n) {
-            if n.spi.power_off {
-                show_power_off(n);
+            let mut slice_end = min(target, sched::next_at(&self.sched));
+            let both_halted = self.arm9.halted && self.arm7.halted;
+            if !both_halted && !quiet(self) {
+                let h9 = self.arm9.halted && !<Arm9Bus as ArmBus>::irq_wake(self);
+                let h7 = self.arm7.halted && !<Arm7Bus as ArmBus>::irq_wake(self);
+                if (h9 || h7)
+                    && self.long_on
+                    && slice_end - self.sched.now > SLICE as i64
+                    && self.arm9.trace == 0
+                    && self.arm7.trace == 0
+                {
+                    self.run_long(slice_end, h9);
+                    while sched::pop_due(&mut self.sched, &mut ev, &mut at) {
+                        self.dispatch(ev);
+                    }
+                    continue;
+                }
+                slice_end = min(slice_end, self.sched.now + SLICE as i64);
             }
-            break;
-        }
-    }
-    slot2::end_frame(&mut n.slot2);
-}
-
-pub fn insert_slot2(n: &mut Nds, kind: Slot2Kind, rom: Vec<u8>, save: Vec<u8>) {
-    match kind {
-        s2Empty => slot2::eject(&mut n.slot2),
-        s2GbaCart => slot2::insert_gba(&mut n.slot2, rom, save),
-        s2RumblePak => slot2::insert_rumble_pak(&mut n.slot2),
-        s2ExpansionPak => slot2::insert_expansion_pak(&mut n.slot2),
-    }
-    if n.arm9.instr_count == 0 {
-        let info = slot2::gba_header_info(&mut n.slot2);
-        for i in 0..12usize {
-            n.main_ram[0x3FFC30 + i] = info[i];
-        }
-    }
-}
-
-/// PORT: Nim reaches the cart through `n.slot2.gba_cart` (a nilable
-/// pointer); here a match on `dev`, which is what gba_cart does.
-pub fn slot2_save(n: &mut Nds) -> Vec<u8> {
-    match &mut n.slot2.dev {
-        SlotGbaCart(c) => {
-            c.dirty = false;
-            c.save.clone()
-        }
-        _ => Vec::new(),
-    }
-}
-
-pub fn slot2_rumble(n: &mut Nds) -> isize {
-    slot2::rumble(&mut n.slot2)
-}
-
-pub fn set_hd_scale(n: &mut Nds, scale: isize) {
-    gpu::set_hd(n, scale);
-}
-
-pub fn hd_scale(n: &mut Nds) -> isize {
-    n.gpu.hd
-}
-
-pub fn set_gpu_export(n: &mut Nds, on: bool) {
-    gpu::set_gpu(n, on);
-}
-
-pub fn set_gpu_handback(n: &mut Nds, on: bool) {
-    n.gpu.gpu_handback = on;
-}
-
-pub fn set_gpu_skip(n: &mut Nds, on: bool) {
-    gpu3d::set_gpu_skip(&mut n.gpu3d, on);
-}
-
-pub fn set_button(n: &mut Nds, b: NdsButton, pressed: bool) {
-    if pressed {
-        n.input.held |= 1u32 << b.ord();
-    } else {
-        n.input.held &= !(1u32 << b.ord());
-    }
-    let k = n.input.keycnt9;
-    input::check_keypad_irq(&mut n.input, k, &mut n.irq9);
-    let k = n.input.keycnt7;
-    input::check_keypad_irq(&mut n.input, k, &mut n.irq7);
-}
-
-pub fn set_lid(n: &mut Nds, closed: bool) {
-    input::set_lid(&mut n.input, closed, &mut n.irq7);
-}
-
-pub fn push_mic(n: &mut Nds, samples: &[i16], rate: isize) {
-    mic::push(&mut n.spi.mic, &mut n.sched, samples, rate);
-}
-
-pub fn set_battery_low(n: &mut Nds, low: bool) {
-    n.spi.battery_low = low;
-}
-
-pub fn set_external_power(n: &mut Nds, on: bool) {
-    n.spi.ext_power = on;
-}
-
-pub fn backlight(n: &mut Nds, top: bool) -> bool {
-    spi::backlight(&mut n.spi, top)
-}
-
-pub fn set_touch(n: &mut Nds, x: isize, y: isize, down: bool) {
-    n.input.touching = down;
-    n.input.touch_x = x.clamp(0, 255);
-    n.input.touch_y = y.clamp(0, 191);
-}
-
-/// PORT: headless glue, not in nds.nim: what the Nim runners write as
-/// `n.rtc.set_fixed_clock(n.sched, calendar_seconds)` (io/rtc.nim): the RTC
-/// runs from emulated time starting at `calendar_seconds`
-/// (`crate::gba::rtc_calendar::to_calendar_seconds`), for reproducible runs.
-pub fn set_fixed_clock(n: &mut Nds, calendar_seconds: i64) {
-    rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, calendar_seconds);
-}
-
-// --- A cheat device's view of memory (nds/cheats.nim) --------------------
-
-pub fn cheat_read<const width: isize>(n: &mut Nds, a: u32) -> u32 {
-    let a = a & !((width / 8 - 1) as u32);
-    match a >> 24 {
-        0x02 => {
-            let i = (a & 0x3FFFFF) as isize;
-            if width == 32 {
-                rd32(&n.main_ram, i)
-            } else if width == 16 {
-                rd16(&n.main_ram, i)
-            } else {
-                n.main_ram[i as usize] as u32
+            let start = self.sched.now;
+            if self.arm9.cycles < slice_end {
+                self.run::<Arm9Bus>(slice_end);
+            }
+            self.sched.now = start;
+            if self.arm7.cycles < slice_end {
+                self.run::<Arm7Bus>(slice_end);
+            }
+            self.sched.now = slice_end;
+            while sched::pop_due(&mut self.sched, &mut ev, &mut at) {
+                self.dispatch(ev);
             }
         }
-        0x03 => bus7::read7::<width>(n, a),
-        0x04 => {
-            let w = match a & 0xFFFFFC {
-                0x130 => (input::keyinput(&mut n.input) as u32) | ((n.input.keycnt9 as u32) << 16),
-                0x134 => (input::extkeyin(&mut n.input) as u32) << 16,
-                _ => 0u32,
-            };
-            if width == 32 {
-                w
-            } else if width == 16 {
-                (w >> ((a & 2) * 8)) & 0xFFFF
-            } else {
-                (w >> ((a & 3) * 8)) & 0xFF
+    }
+
+    pub fn run_frame(&mut self) {
+        self.frame_done = false;
+        if self.asleep() {
+            // a frame's worth of sleep; the screens show what they last showed
+            self.sleep_for(FRAME_CYCLES as i64);
+            if self.spi.power_off {
+                self.show_power_off();
+            }
+            if self.asleep() {
+                return;
             }
         }
-        _ => 0u32,
+        let limit = self.sched.now + 2 * FRAME_CYCLES as i64;
+        while !self.frame_done && self.sched.now < limit {
+            let t = min(limit, self.sched.now + LINE_CYCLES as i64);
+            self.run_until(t);
+            if self.asleep() {
+                if self.spi.power_off {
+                    self.show_power_off();
+                }
+                break;
+            }
+        }
+        self.slot2.end_frame();
     }
-}
 
-pub fn cheat_write<const width: isize>(n: &mut Nds, a: u32, v: u32) {
-    let a = a & !((width / 8 - 1) as u32);
-    match a >> 24 {
-        0x02 => {
-            let i = (a & 0x3FFFFF) as isize;
-            bus7::write7::<width>(n, a, v);
-            if (n.tm.slot_of[(i >> 5) as usize] & 0xFF) != 0 {
-                // the ARM9's copy of a line its data cache holds
+    pub fn insert_slot2(&mut self, kind: Slot2Kind, rom: Vec<u8>, save: Vec<u8>) {
+        match kind {
+            s2Empty => self.slot2.eject(),
+            s2GbaCart => self.slot2.insert_gba(rom, save),
+            s2RumblePak => self.slot2.insert_rumble_pak(),
+            s2ExpansionPak => self.slot2.insert_expansion_pak(),
+        }
+        if self.arm9.instr_count == 0 {
+            let info = self.slot2.gba_header_info();
+            for i in 0..12usize {
+                self.main_ram[0x3FFC30 + i] = info[i];
+            }
+        }
+    }
+
+    /// PORT: Nim reaches the cart through `n.slot2.gba_cart` (a nilable
+    /// pointer); here a match on `dev`, which is what gba_cart does.
+    pub fn slot2_save(&mut self) -> Vec<u8> {
+        match &mut self.slot2.dev {
+            SlotGbaCart(c) => {
+                c.dirty = false;
+                c.save.clone()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn slot2_rumble(&mut self) -> isize {
+        self.slot2.rumble()
+    }
+
+    pub fn set_hd_scale(&mut self, scale: isize) {
+        self.set_hd(scale);
+    }
+
+    pub fn hd_scale(&mut self) -> isize {
+        self.gpu.hd
+    }
+
+    pub fn set_gpu_export(&mut self, on: bool) {
+        self.set_gpu(on);
+    }
+
+    pub fn set_gpu_handback(&mut self, on: bool) {
+        self.gpu.gpu_handback = on;
+    }
+
+    pub fn set_gpu_skip(&mut self, on: bool) {
+        self.gpu3d.set_gpu_skip(on);
+    }
+
+    pub fn set_button(&mut self, b: NdsButton, pressed: bool) {
+        if pressed {
+            self.input.held |= 1u32 << b.ord();
+        } else {
+            self.input.held &= !(1u32 << b.ord());
+        }
+        let k = self.input.keycnt9;
+        self.input.check_keypad_irq(k, &mut self.irq9);
+        let k = self.input.keycnt7;
+        self.input.check_keypad_irq(k, &mut self.irq7);
+    }
+
+    pub fn set_lid(&mut self, closed: bool) {
+        self.input.set_lid(closed, &mut self.irq7);
+    }
+
+    pub fn push_mic(&mut self, samples: &[i16], rate: isize) {
+        self.spi.mic.push(&mut self.sched, samples, rate);
+    }
+
+    pub fn set_battery_low(&mut self, low: bool) {
+        self.spi.battery_low = low;
+    }
+
+    pub fn set_external_power(&mut self, on: bool) {
+        self.spi.ext_power = on;
+    }
+
+    pub fn backlight(&mut self, top: bool) -> bool {
+        self.spi.backlight(top)
+    }
+
+    pub fn set_touch(&mut self, x: isize, y: isize, down: bool) {
+        self.input.touching = down;
+        self.input.touch_x = x.clamp(0, 255);
+        self.input.touch_y = y.clamp(0, 191);
+    }
+
+    /// PORT: headless glue, not in nds.nim: what the Nim runners write as
+    /// `n.rtc.set_fixed_clock(n.sched, calendar_seconds)` (io/rtc.nim): the RTC
+    /// runs from emulated time starting at `calendar_seconds`
+    /// (`crate::gba::rtc_calendar::to_calendar_seconds`), for reproducible runs.
+    pub fn set_fixed_clock(&mut self, calendar_seconds: i64) {
+        self.rtc.set_fixed_clock(&mut self.sched, calendar_seconds);
+    }
+
+    // --- A cheat device's view of memory (nds/cheats.nim) --------------------
+
+    pub fn cheat_read<const width: isize>(&mut self, a: u32) -> u32 {
+        let a = a & !((width / 8 - 1) as u32);
+        match a >> 24 {
+            0x02 => {
+                let i = (a & 0x3FFFFF) as isize;
                 if width == 32 {
-                    wr32(&mut n.main_ram, i, v);
+                    rd32(&self.main_ram, i)
                 } else if width == 16 {
-                    wr16(&mut n.main_ram, i, v);
+                    rd16(&self.main_ram, i)
                 } else {
-                    n.main_ram[i as usize] = v as u8;
+                    self.main_ram[i as usize] as u32
                 }
             }
+            0x03 => self.read7::<width>(a),
+            0x04 => {
+                let w = match a & 0xFFFFFC {
+                    0x130 => (self.input.keyinput() as u32) | ((self.input.keycnt9 as u32) << 16),
+                    0x134 => (self.input.extkeyin() as u32) << 16,
+                    _ => 0u32,
+                };
+                if width == 32 {
+                    w
+                } else if width == 16 {
+                    (w >> ((a & 2) * 8)) & 0xFFFF
+                } else {
+                    (w >> ((a & 3) * 8)) & 0xFF
+                }
+            }
+            _ => 0u32,
         }
-        0x03 => bus7::write7::<width>(n, a, v),
-        _ => {}
+    }
+
+    pub fn cheat_write<const width: isize>(&mut self, a: u32, v: u32) {
+        let a = a & !((width / 8 - 1) as u32);
+        match a >> 24 {
+            0x02 => {
+                let i = (a & 0x3FFFFF) as isize;
+                self.write7::<width>(a, v);
+                if (self.tm.slot_of[(i >> 5) as usize] & 0xFF) != 0 {
+                    // the ARM9's copy of a line its data cache holds
+                    if width == 32 {
+                        wr32(&mut self.main_ram, i, v);
+                    } else if width == 16 {
+                        wr16(&mut self.main_ram, i, v);
+                    } else {
+                        self.main_ram[i as usize] = v as u8;
+                    }
+                }
+            }
+            0x03 => self.write7::<width>(a, v),
+            _ => {}
+        }
     }
 }
 

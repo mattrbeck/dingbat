@@ -885,7 +885,7 @@ fn main() {
     let start_fs = start_fullscreen(cfg.fullscreen, system_restores_windows());
     if cfg.fullscreen != start_fs {
         cfg.fullscreen = start_fs;
-        save_config(&mut cfg);
+        cfg.save_config();
     }
 
     if !init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD) {
@@ -991,7 +991,7 @@ fn main() {
     app.rewind = new_rewind(REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY);
     app.link = init_link_cable();
     app.boot_overrides = boot_ov;
-    app.ce.bios.overrides = describe(&app.boot_overrides);
+    app.ce.bios.overrides = app.boot_overrides.describe();
     // Started fullscreen, the window is at its 100% size: rescale on leaving.
     if start_fs && ui_scale() != 1.0 {
         app.fs_track.refit = true;
@@ -1168,12 +1168,12 @@ fn main() {
         () => {{
             let g = gba_emu!(app).unwrap();
             if !g.apu.sync || g.apu.turbo {
-                !gba::audio_ahead(g)
+                !g.audio_ahead()
             } else {
                 // s16 stereo is 4 B/frame: 1024/3072/8192 B ≈ 7.8/23.4/62.5 ms of audio
                 // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
                 #[cfg(not(feature = "test_harness"))]
-                let q = gba::audio_queued_bytes(g);
+                let q = g.audio_queued_bytes();
                 #[cfg(feature = "test_harness")]
                 let q = 0u32;
                 scheduler_frame_due!(q, 1024, 3072, 8192)
@@ -1185,12 +1185,12 @@ fn main() {
         () => {{
             let g = gb_emu!(app).unwrap();
             if !g.apu.sync || g.apu.turbo {
-                !gb::audio_ahead(&mut g.apu)
+                !g.apu.audio_ahead()
             } else {
                 // f32 stereo is 8 B/frame: the same time bounds are 2048/6144/16384 B
                 // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
                 #[cfg(not(feature = "test_harness"))]
-                let q = gb::audio_queued_bytes(&mut g.apu);
+                let q = g.apu.audio_queued_bytes();
                 #[cfg(feature = "test_harness")]
                 let q = 0u32;
                 scheduler_frame_due!(q, 2048, 6144, 16384)
@@ -1280,7 +1280,7 @@ fn main() {
                 lat_inject_at = 0;
                 lat_settle = 0;
                 lat_base = lat_fb_hash(gba_emu!(app).unwrap());
-                gba::handle_input(gba_emu!(app).unwrap(), Input::UP, true);
+                (gba_emu!(app).unwrap()).handle_input(Input::UP, true);
                 lat_wait = 0;
                 lat_state = 1;
             }
@@ -1315,8 +1315,8 @@ fn main() {
                 if snap.len() > 0 {
                     input_log_event(app, "rewind");
                     let r: Result<(), String> = match app.emu_kind {
-                        ekGBA => gba::apply_state_payload(gba_emu!(app).unwrap(), &snap).map_err(|e| e.msg),
-                        ekGB => gb::apply_state_payload(gb_emu!(app).unwrap(), &snap).map_err(|e| e.msg),
+                        ekGBA => (gba_emu!(app).unwrap()).apply_state_payload(&snap).map_err(|e| e.msg),
+                        ekGB => (gb_emu!(app).unwrap()).apply_state_payload(&snap).map_err(|e| e.msg),
                         ekNDS => {
                             if !nds_game::rewind_apply(app.nds.as_mut().unwrap(), &snap) {
                                 Err(last_state_error())
@@ -1343,7 +1343,7 @@ fn main() {
                         if app.netlink.is_some() {
                             // Parked on the peer, it returns after LINK_FRAME_BUDGET_MS so
                             // input and drawing go on; the frame resumes next iteration.
-                            match gba::step_frame_for(app.netlink.as_mut().unwrap(), LINK_FRAME_BUDGET_MS) {
+                            match app.netlink.as_mut().unwrap().step_frame_for(LINK_FRAME_BUDGET_MS) {
                                 Ok(e) => emulated = e,
                                 Err(e) => {
                                     println!("NETLINK: link lost: {} — continuing single-player", e.msg);
@@ -1354,7 +1354,7 @@ fn main() {
                             emulated = online_step(app);
                         } else {
                             input_log_frame_start(app);
-                            gba::run_until_frame(gba_emu!(app).unwrap());
+                            (gba_emu!(app).unwrap()).run_until_frame();
                             emulated = true;
                         }
                     }
@@ -1364,7 +1364,7 @@ fn main() {
                         if online_on(app) {
                             emulated = online_step(app);
                         } else {
-                            gb::run_until_frame(gb_emu!(app).unwrap());
+                            (gb_emu!(app).unwrap()).run_until_frame();
                             emulated = true;
                         }
                     }
@@ -1395,11 +1395,11 @@ fn main() {
                 match app.emu_kind {
                     ekGBA => {
                         let g = gba_emu!(app).unwrap();
-                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gba| gba::state_payload(g), None);
+                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gba| g.state_payload(), None);
                     }
                     ekGB => {
                         let g = gb_emu!(app).unwrap();
-                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gb| gb::state_payload(g), None);
+                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gb| g.state_payload(), None);
                     }
                     ekNDS => {
                         // A DS switched off has nothing to come back to
@@ -1437,7 +1437,7 @@ fn main() {
                             lat_wait += 1;
                             if lat_wait > 10 {
                                 println!("LATENCY: no fb change within 10 frames — wrong ROM or key?");
-                                gba::handle_input(gba_emu!(app).unwrap(), Input::UP, false);
+                                (gba_emu!(app).unwrap()).handle_input(Input::UP, false);
                                 lat_state = 0;
                             }
                         }
@@ -1458,7 +1458,7 @@ fn main() {
         if pacing_log && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
             // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
             #[cfg(not(feature = "test_harness"))]
-            let q = gba::audio_queued_bytes(gba_emu!(app).unwrap());
+            let q = (gba_emu!(app).unwrap()).audio_queued_bytes();
             #[cfg(feature = "test_harness")]
             let q = 0u32;
             pace_min_q = u32::min(pace_min_q, q);
@@ -1584,7 +1584,7 @@ fn main() {
                     lat_ms(lat_t0, lat_t1),
                     lat_ms(lat_t0, t2)
                 );
-                gba::handle_input(gba_emu!(app).unwrap(), Input::UP, false);
+                (gba_emu!(app).unwrap()).handle_input(Input::UP, false);
                 lat_state = 0;
                 if lat_present_ms.len() as isize >= lat_trials {
                     let (c0, c1, c2) = lat_stats(&lat_change_ms);

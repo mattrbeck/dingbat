@@ -46,86 +46,92 @@ pub fn is_mbc1_multicart(rom: &[u8]) -> bool {
     headers >= 3
 }
 
-pub fn mbc_read(cart: &mut Mbc, idx: isize) -> u8 {
-    match cart.kind {
-        MbcKind::Rom => rom_read(cart, idx),
-        MbcKind::Mbc1(_) => mbc1_read(cart, idx),
-        MbcKind::Mbc2(_) => mbc2_read(cart, idx),
-        MbcKind::Mbc3(_) => mbc3_read(cart, idx),
-        MbcKind::Mbc5(_) => mbc5_read(cart, idx),
-        MbcKind::Mbc5Rumble(_) => mbc5_read(cart, idx),
-        MbcKind::Mbc7(_) => mbc7_read(cart, idx),
-        MbcKind::Huc1(_) => huc1_read(cart, idx),
-        MbcKind::Huc3(_) => huc3_read(cart, idx),
-        MbcKind::Mmm01(_) => mmm01_read(cart, idx),
-        MbcKind::Mbc6(_) => mbc6_read(cart, idx),
-        MbcKind::PocketCamera(_) => camera_read(cart, idx),
-        MbcKind::Tama5(_) => tama5_read(cart, idx),
+impl Mbc {
+    pub fn mbc_read(&mut self, idx: isize) -> u8 {
+        match self.kind {
+            MbcKind::Rom => self.rom_read(idx),
+            MbcKind::Mbc1(_) => self.mbc1_read(idx),
+            MbcKind::Mbc2(_) => self.mbc2_read(idx),
+            MbcKind::Mbc3(_) => self.mbc3_read(idx),
+            MbcKind::Mbc5(_) => self.mbc5_read(idx),
+            MbcKind::Mbc5Rumble(_) => self.mbc5_read(idx),
+            MbcKind::Mbc7(_) => self.mbc7_read(idx),
+            MbcKind::Huc1(_) => self.huc1_read(idx),
+            MbcKind::Huc3(_) => self.huc3_read(idx),
+            MbcKind::Mmm01(_) => self.mmm01_read(idx),
+            MbcKind::Mbc6(_) => self.mbc6_read(idx),
+            MbcKind::PocketCamera(_) => self.camera_read(idx),
+            MbcKind::Tama5(_) => self.tama5_read(idx),
+        }
     }
 }
 
-pub fn mbc_write(gb: &mut Gb, idx: isize, val: u8) {
-    match gb.cartridge.kind {
-        MbcKind::Rom => rom_write(gb, idx, val),
-        MbcKind::Mbc1(_) => mbc1_write(gb, idx, val),
-        MbcKind::Mbc2(_) => mbc2_write(gb, idx, val),
-        MbcKind::Mbc3(_) => mbc3_write(gb, idx, val),
-        MbcKind::Mbc5(_) => mbc5_write(gb, idx, val),
-        MbcKind::Mbc5Rumble(_) => mbc5_write(gb, idx, val),
-        MbcKind::Mbc7(_) => mbc7_write(gb, idx, val),
-        MbcKind::Huc1(_) => huc1_write(gb, idx, val),
-        MbcKind::Huc3(_) => huc3_write(gb, idx, val),
-        MbcKind::Mmm01(_) => mmm01_write(gb, idx, val),
-        MbcKind::Mbc6(_) => mbc6_write(gb, idx, val),
-        MbcKind::PocketCamera(_) => camera_write(gb, idx, val),
-        MbcKind::Tama5(_) => tama5_write(gb, idx, val),
+impl Gb {
+    pub fn mbc_write(&mut self, idx: isize, val: u8) {
+        match self.cartridge.kind {
+            MbcKind::Rom => self.rom_write(idx, val),
+            MbcKind::Mbc1(_) => self.mbc1_write(idx, val),
+            MbcKind::Mbc2(_) => self.mbc2_write(idx, val),
+            MbcKind::Mbc3(_) => self.mbc3_write(idx, val),
+            MbcKind::Mbc5(_) => self.mbc5_write(idx, val),
+            MbcKind::Mbc5Rumble(_) => self.mbc5_write(idx, val),
+            MbcKind::Mbc7(_) => self.mbc7_write(idx, val),
+            MbcKind::Huc1(_) => self.huc1_write(idx, val),
+            MbcKind::Huc3(_) => self.huc3_write(idx, val),
+            MbcKind::Mmm01(_) => self.mmm01_write(idx, val),
+            MbcKind::Mbc6(_) => self.mbc6_write(idx, val),
+            MbcKind::PocketCamera(_) => self.camera_write(idx, val),
+            MbcKind::Tama5(_) => self.tama5_write(idx, val),
+        }
     }
 }
 
-// Flat-ROM window cache: see mbc.nim. (-1, -1) keeps the dispatcher.
-pub fn mbc_rom_map(cart: &Mbc) -> (isize, isize) {
-    match cart.kind {
-        MbcKind::Rom => rom_rom_map(cart),
-        MbcKind::Mbc1(_) => mbc1_rom_map(cart),
-        MbcKind::Mbc2(_) => mbc2_rom_map(cart),
-        MbcKind::Mbc3(_) => mbc3_rom_map(cart),
-        MbcKind::Mbc5(_) => mbc5_rom_map(cart),
-        MbcKind::Mbc5Rumble(_) => mbc5_rom_map(cart),
-        MbcKind::Mbc7(_) => mbc7_rom_map(cart),
-        MbcKind::Huc1(_) => huc1_rom_map(cart),
-        MbcKind::Huc3(_) => huc3_rom_map(cart),
-        MbcKind::Mmm01(_) => mmm01_rom_map(cart),
-        MbcKind::PocketCamera(_) => camera_rom_map(cart),
-        // Base method: MBC6 and TAMA5 opt out.
-        MbcKind::Mbc6(_) | MbcKind::Tama5(_) => (-1, -1),
+impl Mbc {
+    // Flat-ROM window cache: see mbc.nim. (-1, -1) keeps the dispatcher.
+    pub fn mbc_rom_map(&self) -> (isize, isize) {
+        match self.kind {
+            MbcKind::Rom => self.rom_rom_map(),
+            MbcKind::Mbc1(_) => self.mbc1_rom_map(),
+            MbcKind::Mbc2(_) => self.mbc2_rom_map(),
+            MbcKind::Mbc3(_) => self.mbc3_rom_map(),
+            MbcKind::Mbc5(_) => self.mbc5_rom_map(),
+            MbcKind::Mbc5Rumble(_) => self.mbc5_rom_map(),
+            MbcKind::Mbc7(_) => self.mbc7_rom_map(),
+            MbcKind::Huc1(_) => self.huc1_rom_map(),
+            MbcKind::Huc3(_) => self.huc3_rom_map(),
+            MbcKind::Mmm01(_) => self.mmm01_rom_map(),
+            MbcKind::PocketCamera(_) => self.camera_rom_map(),
+            // Base method: MBC6 and TAMA5 opt out.
+            MbcKind::Mbc6(_) | MbcKind::Tama5(_) => (-1, -1),
+        }
     }
-}
 
-pub fn mbc_sync_rom_map(cart: &mut Mbc) {
-    let (lo, hi) = mbc_rom_map(cart);
-    cart.rom_lo_base = lo;
-    cart.rom_hi_base = hi;
-    cart.flat_rom = lo >= 0 && hi >= 0;
-}
+    pub fn mbc_sync_rom_map(&mut self) {
+        let (lo, hi) = self.mbc_rom_map();
+        self.rom_lo_base = lo;
+        self.rom_hi_base = hi;
+        self.flat_rom = lo >= 0 && hi >= 0;
+    }
 
-// PORT: dropped when defined(mbc_map_check) (mbc_map_fail and the cross-check
-// branches of mbc_read_rom_lo / mbc_read_rom_hi).
+    // PORT: dropped when defined(mbc_map_check) (mbc_map_fail and the cross-check
+    // branches of mbc_read_rom_lo / mbc_read_rom_hi).
 
-#[inline]
-pub fn mbc_read_rom_lo(cart: &mut Mbc, idx: isize) -> u8 {
-    if cart.flat_rom { cart.rom[(cart.rom_lo_base + idx) as usize] } else { mbc_read(cart, idx) }
-}
+    #[inline]
+    pub fn mbc_read_rom_lo(&mut self, idx: isize) -> u8 {
+        if self.flat_rom { self.rom[(self.rom_lo_base + idx) as usize] } else { self.mbc_read(idx) }
+    }
 
-#[inline]
-pub fn mbc_read_rom_hi(cart: &mut Mbc, idx: isize) -> u8 {
-    if cart.flat_rom { cart.rom[(cart.rom_hi_base + (idx - 0x4000)) as usize] } else { mbc_read(cart, idx) }
-}
+    #[inline]
+    pub fn mbc_read_rom_hi(&mut self, idx: isize) -> u8 {
+        if self.flat_rom { self.rom[(self.rom_hi_base + (idx - 0x4000)) as usize] } else { self.mbc_read(idx) }
+    }
 
-// Frontends poll this each frame to drive controller/haptic rumble.
-pub fn mbc_rumble(cart: &Mbc) -> bool {
-    match cart.kind {
-        MbcKind::Mbc5Rumble(_) => mbc5_rumble_rumble(cart),
-        _ => false,
+    // Frontends poll this each frame to drive controller/haptic rumble.
+    pub fn mbc_rumble(&self) -> bool {
+        match self.kind {
+            MbcKind::Mbc5Rumble(_) => self.mbc5_rumble_rumble(),
+            _ => false,
+        }
     }
 }
 
@@ -291,7 +297,7 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
             // TAMA5 RAM is 32 bytes; the clock needs a start even with no .sav.
             let c = Tama5::default();
             cart = new_mbc(rom, vec![0u8; 0x20], &sav_path, has_battery, MbcKind::Tama5(c));
-            tama5_seed_clock(&mut cart);
+            cart.tama5_seed_clock();
         }
         0xFE => {
             // HuC3 clock: with no .sav it starts at zero, stamped with host time.
@@ -309,9 +315,9 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
         }
     }
 
-    mbc_load(&mut cart)?;
+    cart.mbc_load()?;
     // Resync point 2 of 3.
-    mbc_sync_rom_map(&mut cart);
+    cart.mbc_sync_rom_map();
     // Identity from the file's bytes without padding.
     cart.rom_identity = fnv1a(&cart.rom[0..raw.len()]);
     cart.rom_file_size = raw.len() as isize;

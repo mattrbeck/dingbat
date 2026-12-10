@@ -130,7 +130,7 @@ pub fn render_file_explorer(
             let target = so_far.clone();
             if igButton(part, ImVec2 { x: 0.0, y: 0.0 }) {
                 cfg.explorer_dir = normalize_path(&target);
-                save_config(cfg);
+                cfg.save_config();
                 gather_entries(fe, cfg);
                 fe.selected_idx = -1;
             }
@@ -189,7 +189,7 @@ pub fn render_file_explorer(
         }
         if navigate_to.len() > 0 {
             cfg.explorer_dir = normalize_path(&navigate_to);
-            save_config(cfg);
+            cfg.save_config();
             gather_entries(fe, cfg);
             fe.selected_idx = -1;
         }

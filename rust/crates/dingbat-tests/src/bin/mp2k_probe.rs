@@ -95,18 +95,18 @@ fn si_field(k: &str) -> u32 {
 }
 
 fn apply_script(emu: &mut Gba, script: &[JsonNode], f: isize) {
-    let sip = read_word_internal(emu, 0x03007FF0u32);
+    let sip = emu.read_word_internal(0x03007FF0u32);
     for n in script {
         if n.get("f").get_int() != f {
             continue;
         }
         if n.has_key("addr") {
-            write_byte_internal(emu, n.get("addr").get_int() as u32, n.get("u8").get_int() as u8);
+            emu.write_byte_internal(n.get("addr").get_int() as u32, n.get("u8").get_int() as u8);
             continue;
         }
         if n.has_key("si") {
             for (k, v) in n.get("si").pairs() {
-                write_byte_internal(emu, sip + si_field(k), v.get_int() as u8);
+                emu.write_byte_internal(sip + si_field(k), v.get_int() as u8);
             }
             continue;
         }
@@ -115,17 +115,17 @@ fn apply_script(emu: &mut Gba, script: &[JsonNode], f: isize) {
             for (k, v) in n.get("set").pairs() {
                 let off = chan_field(k);
                 if off >= 24u32 {
-                    write_word_internal(emu, base + off, v.get_int() as u32);
+                    emu.write_word_internal(base + off, v.get_int() as u32);
                 } else {
-                    write_byte_internal(emu, base + off, v.get_int() as u8);
+                    emu.write_byte_internal(base + off, v.get_int() as u8);
                 }
             }
         }
         if n.has_key("or") {
             for (k, v) in n.get("or").pairs() {
                 let off = chan_field(k);
-                let cur = read_byte_internal(emu, base + off);
-                write_byte_internal(emu, base + off, cur | (v.get_int() as u8));
+                let cur = emu.read_byte_internal(base + off);
+                emu.write_byte_internal(base + off, cur | (v.get_int() as u8));
             }
         }
     }
@@ -138,7 +138,7 @@ fn main() {
     let frames: isize = if args.len() - 1 >= 3 { args[3].parse().expect("parseInt") } else { 600 };
     let mut emu = new_gba("", rom_path, false, true, false).expect("new_gba");
     emu.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut emu).expect("post_init");
+    emu.post_init().expect("post_init");
     emu.mp2k_hle = env("DINGBAT_NOHLE") != "1";
     // post_init emits a sample with the HLE still off, which the real-stream
     // capture keeps: without this the two captures sit one sample apart.
@@ -158,7 +158,7 @@ fn main() {
     // DINGBAT_PROBE_ZOH=1: zero-order-hold FIFO playback (real.wav = the
     // engine buffer verbatim)
     if env("DINGBAT_PROBE_ZOH") == "1" {
-        set_fifo_interp(&mut emu, false);
+        emu.set_fifo_interp(false);
     }
 
     // Script (see the Nim header): writes keyed by frame
@@ -188,24 +188,24 @@ fn main() {
         if drive {
             let phase = (f / 8) % 4;
             let btn = if (f / 32) % 2 == 0 { A } else { START };
-            handle_input_keypad(&mut emu, btn, phase < 2);
+            emu.handle_input_keypad(btn, phase < 2);
         }
-        step_frame(&mut emu);
-        let sip = read_word_internal(&mut emu, 0x03007FF0u32);
+        emu.step_frame();
+        let sip = emu.read_word_internal(0x03007FF0u32);
         if (sip >> 24) != 0x02u32 && (sip >> 24) != 0x03u32 {
             continue;
         }
         if script.len() > 0 {
             apply_script(&mut emu, &script, f);
         }
-        let ident = read_word_internal(&mut emu, sip + SI_MAGIC);
+        let ident = emu.read_word_internal(sip + SI_MAGIC);
         if ident != IDENT_IDLE && ident != IDENT_LOCK {
             continue;
         }
-        let spv = read_half_internal(&mut emu, sip + SI_SPV) as isize;
-        let period0 = read_byte_internal(&mut emu, sip + SI_DMA_PERIOD) as isize;
-        let rate = read_word_internal(&mut emu, sip + SI_PCM_RATE) as isize;
-        let cnt = read_byte_internal(&mut emu, sip + SI_DMA_COUNTER) as isize;
+        let spv = emu.read_half_internal(sip + SI_SPV) as isize;
+        let period0 = emu.read_byte_internal(sip + SI_DMA_PERIOD) as isize;
+        let rate = emu.read_word_internal(sip + SI_PCM_RATE) as isize;
+        let cnt = emu.read_byte_internal(sip + SI_DMA_COUNTER) as isize;
         if spv <= 0 || spv > 2048 || period0 <= 0 || period0 > 16 {
             continue;
         }
@@ -246,12 +246,12 @@ fn main() {
         let mut curB = vec![0u8; half as usize];
         if baseA != 0 {
             for i in 0..half {
-                curA[i as usize] = read_byte_internal(&mut emu, baseA + i as u32);
+                curA[i as usize] = emu.read_byte_internal(baseA + i as u32);
             }
         }
         if baseB != 0 {
             for i in 0..half {
-                curB[i as usize] = read_byte_internal(&mut emu, baseB + i as u32);
+                curB[i as usize] = emu.read_byte_internal(baseB + i as u32);
             }
         }
         // Cross-check: the slot whose bytes changed since the previous frame
@@ -315,40 +315,40 @@ fn main() {
             }
         }
         let mut chans = JsonNode::Arr(Vec::new());
-        let maxc = (read_byte_internal(&mut emu, sip + SI_MAX_CHANS) as isize).min(12);
+        let maxc = (emu.read_byte_internal(sip + SI_MAX_CHANS) as isize).min(12);
         for i in 0..maxc {
             let b = sip + SI_CHANNELS + (i as u32) * SC_SIZE;
-            let st = read_byte_internal(&mut emu, b);
+            let st = emu.read_byte_internal(b);
             // Off channels are listed too when they still carry envelope bytes
-            if (st & 0xC7u8) == 0 && read_half_internal(&mut emu, b + 0x0A) == 0 {
+            if (st & 0xC7u8) == 0 && emu.read_half_internal(b + 0x0A) == 0 {
                 continue;
             }
-            let wave = read_word_internal(&mut emu, b + 0x24);
+            let wave = emu.read_word_internal(b + 0x24);
             let mut wj = JsonNode::Null;
             if (wave >> 24) >= 0x08u32 && (wave >> 24) <= 0x0Du32 {
                 wj = jobj(vec![
-                    ("type", jint(read_half_internal(&mut emu, wave))),
-                    ("flags", jint(read_half_internal(&mut emu, wave + 2))),
-                    ("freq", jint(read_word_internal(&mut emu, wave + 4))),
-                    ("loop", jint(read_word_internal(&mut emu, wave + 8))),
-                    ("size", jint(read_word_internal(&mut emu, wave + 12))),
+                    ("type", jint(emu.read_half_internal(wave))),
+                    ("flags", jint(emu.read_half_internal(wave + 2))),
+                    ("freq", jint(emu.read_word_internal(wave + 4))),
+                    ("loop", jint(emu.read_word_internal(wave + 8))),
+                    ("size", jint(emu.read_word_internal(wave + 12))),
                 ]);
             }
             chans.add(jobj(vec![
                 ("i", jint(i)),
                 ("st", jint(st)),
-                ("ty", jint(read_byte_internal(&mut emu, b + 1))),
-                ("vr", jint(read_byte_internal(&mut emu, b + 2))),
-                ("vl", jint(read_byte_internal(&mut emu, b + 3))),
-                ("atk", jint(read_byte_internal(&mut emu, b + 4))),
-                ("dec", jint(read_byte_internal(&mut emu, b + 5))),
-                ("sus", jint(read_byte_internal(&mut emu, b + 6))),
-                ("rel", jint(read_byte_internal(&mut emu, b + 7))),
-                ("ev", jint(read_byte_internal(&mut emu, b + 9))),
-                ("evr", jint(read_byte_internal(&mut emu, b + 0x0A))),
-                ("evl", jint(read_byte_internal(&mut emu, b + 0x0B))),
-                ("ct", jint(read_word_internal(&mut emu, b + 0x18))),
-                ("freq", jint(read_word_internal(&mut emu, b + 0x20))),
+                ("ty", jint(emu.read_byte_internal(b + 1))),
+                ("vr", jint(emu.read_byte_internal(b + 2))),
+                ("vl", jint(emu.read_byte_internal(b + 3))),
+                ("atk", jint(emu.read_byte_internal(b + 4))),
+                ("dec", jint(emu.read_byte_internal(b + 5))),
+                ("sus", jint(emu.read_byte_internal(b + 6))),
+                ("rel", jint(emu.read_byte_internal(b + 7))),
+                ("ev", jint(emu.read_byte_internal(b + 9))),
+                ("evr", jint(emu.read_byte_internal(b + 0x0A))),
+                ("evl", jint(emu.read_byte_internal(b + 0x0B))),
+                ("ct", jint(emu.read_word_internal(b + 0x18))),
+                ("freq", jint(emu.read_word_internal(b + 0x20))),
                 ("wave", jstr(&hexn(wave as u64, 8))),
                 ("wd", wj),
             ]));
@@ -399,9 +399,9 @@ fn main() {
             (0, false, 0, 0, 0, 0, 0, 0, false, 0, false)
         };
         let cap_n = mp2kWavCapture.with(|c| c.borrow().len() as isize) / 2;
-        let reverb = read_byte_internal(&mut emu, sip + SI_REVERB);
-        let master = read_byte_internal(&mut emu, sip + SI_MASTER_VOL);
-        let sndh = read_half_internal(&mut emu, 0x04000082u32);
+        let reverb = emu.read_byte_internal(sip + SI_REVERB);
+        let master = emu.read_byte_internal(sip + SI_MASTER_VOL);
+        let sndh = emu.read_half_internal(0x04000082u32);
         let line = jobj(vec![
             ("f", jint(f)),
             ("pass", jint(passes)),

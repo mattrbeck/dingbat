@@ -77,7 +77,7 @@ fn render_layers(d: &mut GbaDebug, gba: &mut Gba) {
             if igCheckbox(names[i], &mut shown) {
                 gba.ppu.debug_layer_mask = gba.ppu.debug_layer_mask ^ (1u16 << i);
                 // Re-composite now so the toggle shows while paused.
-                rerender_frame(gba);
+                gba.rerender_frame();
             }
         }
         igEndTabItem();
@@ -256,7 +256,7 @@ fn render_io_timers(d: &mut GbaDebug, gba: &mut Gba) {
     for n in 0..=3usize {
         // Read through the IO handler so the counter reflects elapsed cycles.
         let base = 0x100u32 + n as u32 * 4;
-        let count = (timer_read(gba, base) as u16) | ((timer_read(gba, base + 1) as u16) << 8);
+        let count = (gba.timer_read(base) as u16) | ((gba.timer_read(base + 1) as u16) << 8);
         let tim = &gba.timer;
         let cnt = tim.tmcnt[n];
         let mut flags = (if cnt.cascade() { "cascade" } else { freqs[cnt.frequency() as usize] }).to_string();

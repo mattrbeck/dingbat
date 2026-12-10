@@ -2019,116 +2019,122 @@ thread_local! {
     static layout_hash_cache: Cell<u32> = const { Cell::new(0) };
 }
 
-/// The payload's field walk as text: every saved field with its type, by
-/// section (ndsrun --state-layout prints it).
-pub fn state_layout(n: &mut Nds) -> String {
-    let mut l = Io::layout();
-    let _ = io_machine(&mut l, n);
-    l.text
-}
-
-pub fn layout_hash(n: &mut Nds) -> u32 {
-    if layout_hash_cache.get() == 0 {
-        layout_hash_cache.set(fnv1a(state_layout(n).as_bytes()) | 1);
+impl Nds {
+    /// The payload's field walk as text: every saved field with its type, by
+    /// section (ndsrun --state-layout prints it).
+    pub fn state_layout(&mut self) -> String {
+        let mut l = Io::layout();
+        let _ = io_machine(&mut l, self);
+        l.text
     }
-    layout_hash_cache.get()
-}
 
-/// The layout hash of this build's layout without the newest k of
-/// ADDED_FIELDS: what a build from before them wrote.
-pub fn older_layout_hash(n: &mut Nds, k: isize) -> u32 {
-    let layout = state_layout(n);
-    let lines: Vec<&str> = layout.split('\n').collect();
-    let mut gone: Vec<String> = Vec::new();
-    for (name, kind) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
-        gone.push(format!("{name}: {kind}"));
-    }
-    let mut text = String::new();
-    for (i, line) in lines.iter().enumerate() {
-        if gone.iter().any(|g| g == line.trim()) {
-            continue;
+    pub fn layout_hash(&mut self) -> u32 {
+        if layout_hash_cache.get() == 0 {
+            layout_hash_cache.set(fnv1a(self.state_layout().as_bytes()) | 1);
         }
-        text.push_str(line);
-        if i < lines.len() - 1 {
-            text.push('\n');
-        }
+        layout_hash_cache.get()
     }
-    fnv1a(text.as_bytes()) | 1
-}
 
-/// How many of ADDED_FIELDS (the newest) a state with this layout hash
-/// lacks, when its layout is this one's without them; -1 for any other.
-pub fn older_layout_fields(n: &mut Nds, hash: u32) -> isize {
-    for k in 1..=ADDED_FIELDS.len() as isize {
-        if older_layout_hash(n, k) == hash {
-            return k;
+    /// The layout hash of this build's layout without the newest k of
+    /// ADDED_FIELDS: what a build from before them wrote.
+    pub fn older_layout_hash(&mut self, k: isize) -> u32 {
+        let layout = self.state_layout();
+        let lines: Vec<&str> = layout.split('\n').collect();
+        let mut gone: Vec<String> = Vec::new();
+        for (name, kind) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
+            gone.push(format!("{name}: {kind}"));
         }
+        let mut text = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            if gone.iter().any(|g| g == line.trim()) {
+                continue;
+            }
+            text.push_str(line);
+            if i < lines.len() - 1 {
+                text.push('\n');
+            }
+        }
+        fnv1a(text.as_bytes()) | 1
     }
-    -1
-}
 
-pub fn bios_identity(n: &Nds, arm9: bool) -> u32 {
-    if arm9 { fnv1a(&n.bios9) } else { fnv1a(&n.bios7) }
+    /// How many of ADDED_FIELDS (the newest) a state with this layout hash
+    /// lacks, when its layout is this one's without them; -1 for any other.
+    pub fn older_layout_fields(&mut self, hash: u32) -> isize {
+        for k in 1..=ADDED_FIELDS.len() as isize {
+            if self.older_layout_hash(k) == hash {
+                return k;
+            }
+        }
+        -1
+    }
+
+    pub fn bios_identity(&self, arm9: bool) -> u32 {
+        if arm9 { fnv1a(&self.bios9) } else { fnv1a(&self.bios7) }
+    }
 }
 
 pub const PREAMBLE_MAGIC: u32 = 0x5344_534E; // "NDSS"
 pub const PREAMBLE_ALIGNED: u32 = 0x4144_534E; // "NDSA": an aligned payload (rewind)
 
-// PORT: slot2.nim's `kind`, `gba_cart` and `save_dirty` accessors, here on
-// the Slot2Device match (types.rs) so this file does not wait on slot2.rs.
-fn slot2_kind(s: &Slot2) -> Slot2Kind {
-    match &s.dev {
-        SlotEmpty => s2Empty,
-        SlotGbaCart(_) => s2GbaCart,
-        SlotRumblePak(_) => s2RumblePak,
-        SlotExpansionPak(_) => s2ExpansionPak,
+impl Slot2 {
+    // PORT: slot2.nim's `kind`, `gba_cart` and `save_dirty` accessors, here on
+    // the Slot2Device match (types.rs) so this file does not wait on slot2.rs.
+    fn slot2_kind(&self) -> Slot2Kind {
+        match &self.dev {
+            SlotEmpty => s2Empty,
+            SlotGbaCart(_) => s2GbaCart,
+            SlotRumblePak(_) => s2RumblePak,
+            SlotExpansionPak(_) => s2ExpansionPak,
+        }
+    }
+
+    fn savestate_gba_cart_ref(&self) -> Option<&GbaCart> {
+        match &self.dev {
+            SlotGbaCart(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    fn gba_cart_mut(&mut self) -> Option<&mut GbaCart> {
+        match &mut self.dev {
+            SlotGbaCart(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    fn savestate_save_dirty(&self) -> bool {
+        let c = self.savestate_gba_cart_ref();
+        c.is_some() && c.unwrap().dirty
+    }
+
+    fn savestate_set_save_dirty(&mut self, on: bool) {
+        if let Some(c) = self.gba_cart_mut() {
+            c.dirty = on;
+        }
     }
 }
 
-fn gba_cart_ref(s: &Slot2) -> Option<&GbaCart> {
-    match &s.dev {
-        SlotGbaCart(c) => Some(c),
-        _ => None,
+impl Nds {
+    /// What is in the GBA slot: the device, and for a GBA cart fnv1a over its
+    /// header (0xC0 bytes) and length.
+    pub fn slot2_identity(&self) -> u32 {
+        let c = self.slot2.savestate_gba_cart_ref();
+        let len = if let Some(c) = c { c.rom.len() } else { 0 };
+        let mut result = if len > 0 { fnv1a(&c.unwrap().rom[0..len.min(0xC0)]) } else { fnv1a(&[]) };
+        result = (result ^ len as u32) * 0x01000193u32;
+        result
     }
-}
-
-fn gba_cart_mut(s: &mut Slot2) -> Option<&mut GbaCart> {
-    match &mut s.dev {
-        SlotGbaCart(c) => Some(c),
-        _ => None,
-    }
-}
-
-fn save_dirty(s: &Slot2) -> bool {
-    let c = gba_cart_ref(s);
-    c.is_some() && c.unwrap().dirty
-}
-
-fn set_save_dirty(s: &mut Slot2, on: bool) {
-    if let Some(c) = gba_cart_mut(s) {
-        c.dirty = on;
-    }
-}
-
-/// What is in the GBA slot: the device, and for a GBA cart fnv1a over its
-/// header (0xC0 bytes) and length.
-pub fn slot2_identity(n: &Nds) -> u32 {
-    let c = gba_cart_ref(&n.slot2);
-    let len = if let Some(c) = c { c.rom.len() } else { 0 };
-    let mut result = if len > 0 { fnv1a(&c.unwrap().rom[0..len.min(0xC0)]) } else { fnv1a(&[]) };
-    result = (result ^ len as u32) * 0x01000193u32;
-    result
 }
 
 pub fn write_preamble(s: &mut Io, n: &mut Nds) {
     let w = [
         if s.aligned { PREAMBLE_ALIGNED } else { PREAMBLE_MAGIC },
-        if !s.missing.is_empty() { older_layout_hash(n, s.missing.len() as isize) } else { layout_hash(n) },
+        if !s.missing.is_empty() { n.older_layout_hash(s.missing.len() as isize) } else { n.layout_hash() },
         n.hle_bios9 as u32 | ((n.hle_bios7 as u32) << 1),
-        bios_identity(n, true),
-        bios_identity(n, false),
-        slot2_kind(&n.slot2).ord() as u32,
-        slot2_identity(n),
+        n.bios_identity(true),
+        n.bios_identity(false),
+        n.slot2.slot2_kind().ord() as u32,
+        n.slot2_identity(),
     ];
     for v in w {
         s.put_u32(v);
@@ -2145,8 +2151,8 @@ pub fn check_preamble(l: &mut Io, n: &mut Nds) -> Res {
         return Err(state_error("DS state payload has no preamble"));
     }
     l.aligned = w[0] == PREAMBLE_ALIGNED;
-    if w[1] != layout_hash(n) {
-        let k = older_layout_fields(n, w[1]);
+    if w[1] != n.layout_hash() {
+        let k = n.older_layout_fields(w[1]);
         if k < 0 {
             return Err(state_error_kind(
                 "DS state was made by a build whose DS state layout differs from this one's",
@@ -2170,14 +2176,14 @@ pub fn check_preamble(l: &mut Io, n: &mut Nds) -> Res {
                 srkIncompatible,
             ));
         }
-        if w[if arm9 { 3 } else { 4 }] != bios_identity(n, arm9) {
+        if w[if arm9 { 3 } else { 4 }] != n.bios_identity(arm9) {
             return Err(state_error_kind(
                 &format!("DS state was made with a different {name} BIOS image"),
                 srkIncompatible,
             ));
         }
     }
-    if w[5] != slot2_kind(&n.slot2).ord() as u32 || w[6] != slot2_identity(n) {
+    if w[5] != n.slot2.slot2_kind().ord() as u32 || w[6] != n.slot2_identity() {
         return Err(state_error_kind(
             "DS state was made with something else in the GBA slot (insert the same cart or pak first)",
             srkIncompatible,
@@ -2189,22 +2195,24 @@ pub fn check_preamble(l: &mut Io, n: &mut Nds) -> Res {
 // ---------------------------------------------------------------------------
 // Payload
 
-/// The renderer's frame and line costs and the 3D frame handed to the
-/// display are redrawn before anything reads them: true from V-blank until
-/// the first line of the next frame is drawn.
-pub fn dead_3d_frame(n: &Nds) -> bool {
-    let g = &n.gpu3d;
-    g.done_lines == 0 && !g.scratch_ok && !g.rendered
-}
+impl Nds {
+    /// The renderer's frame and line costs and the 3D frame handed to the
+    /// display are redrawn before anything reads them: true from V-blank until
+    /// the first line of the next frame is drawn.
+    pub fn dead_3d_frame(&self) -> bool {
+        let g = &self.gpu3d;
+        g.done_lines == 0 && !g.scratch_ok && !g.rendered
+    }
 
-/// A Saver over the machine (Nim's `Saver(..., rooms: addr n.state_rooms,
-/// dead3d: n.dead_3d_frame())`); `finish_saver` puts the rooms back.
-fn machine_saver(n: &mut Nds, aligned: bool) -> Io<'static> {
-    let mut s = Io::saver_cap(8 * 1024 * 1024);
-    s.aligned = aligned;
-    s.rooms = core::mem::take(&mut n.state_rooms);
-    s.dead3d = dead_3d_frame(n);
-    s
+    /// A Saver over the machine (Nim's `Saver(..., rooms: addr n.state_rooms,
+    /// dead3d: n.dead_3d_frame())`); `finish_saver` puts the rooms back.
+    fn machine_saver(&mut self, aligned: bool) -> Io<'static> {
+        let mut s = Io::saver_cap(8 * 1024 * 1024);
+        s.aligned = aligned;
+        s.rooms = core::mem::take(&mut self.state_rooms);
+        s.dead3d = self.dead_3d_frame();
+        s
+    }
 }
 
 fn finish_saver(s: &mut Io, n: &mut Nds) {
@@ -2212,47 +2220,49 @@ fn finish_saver(s: &mut Io, n: &mut Nds) {
     s.buf.truncate(s.pos);
 }
 
-/// The machine as payload bytes (no header): what rewind deltas compare.
-/// `aligned`: each run-time-length seq padded to its room (the rewind
-/// ring; in memory only, never stored).
-pub fn state_payload(n: &mut Nds, aligned: bool) -> Vec<u8> {
-    // mid-frame, a render the host-GPU skip left without dots draws them now
-    if !dead_3d_frame(n) {
-        gpu3d::settle_dots(&mut n.gpu3d, &mut n.gpu.vram);
+impl Nds {
+    /// The machine as payload bytes (no header): what rewind deltas compare.
+    /// `aligned`: each run-time-length seq padded to its room (the rewind
+    /// ring; in memory only, never stored).
+    pub fn state_payload(&mut self, aligned: bool) -> Vec<u8> {
+        // mid-frame, a render the host-GPU skip left without dots draws them now
+        if !self.dead_3d_frame() {
+            self.gpu3d.settle_dots(&mut self.gpu.vram);
+        }
+        let mut s = self.machine_saver(aligned);
+        write_preamble(&mut s, self);
+        let _ = io_machine(&mut s, self); // a Saver does not fail
+        finish_saver(&mut s, self);
+        s.buf
     }
-    let mut s = machine_saver(n, aligned);
-    write_preamble(&mut s, n);
-    let _ = io_machine(&mut s, n); // a Saver does not fail
-    finish_saver(&mut s, n);
-    s.buf
-}
 
-/// The payload a build from before the newest k ADDED_FIELDS wrote
-/// (nds_savestate_test: such a state still loads).
-#[cfg(feature = "test_harness")]
-pub fn state_payload_older(n: &mut Nds, k: isize) -> Vec<u8> {
-    // PORT: Nim's Saver here has no rooms and no dead3d (not aligned).
-    let mut s = Io::saver_cap(8 * 1024 * 1024);
-    for (name, _) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
-        s.missing.push(name.to_string());
+    /// The payload a build from before the newest k ADDED_FIELDS wrote
+    /// (nds_savestate_test: such a state still loads).
+    #[cfg(feature = "test_harness")]
+    pub fn state_payload_older(&mut self, k: isize) -> Vec<u8> {
+        // PORT: Nim's Saver here has no rooms and no dead3d (not aligned).
+        let mut s = Io::saver_cap(8 * 1024 * 1024);
+        for (name, _) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
+            s.missing.push(name.to_string());
+        }
+        write_preamble(&mut s, self);
+        let _ = io_machine(&mut s, self);
+        s.buf.truncate(s.pos);
+        s.buf
     }
-    write_preamble(&mut s, n);
-    let _ = io_machine(&mut s, n);
-    s.buf.truncate(s.pos);
-    s.buf
-}
 
-/// The payload ranges (`state_payload` offsets) of the numeric arrays and
-/// seqs and the single fields of at least `min_bytes`, by field name; each
-/// section starts with an empty range named "[its title]". Nim's
-/// `tuple[name; lo, hi]`.
-pub fn state_blocks(n: &mut Nds, min_bytes: isize, aligned: bool) -> Vec<(String, isize, isize)> {
-    let mut s = machine_saver(n, aligned);
-    s.min_block = min_bytes.max(1);
-    write_preamble(&mut s, n);
-    let _ = io_machine(&mut s, n);
-    finish_saver(&mut s, n);
-    s.blocks
+    /// The payload ranges (`state_payload` offsets) of the numeric arrays and
+    /// seqs and the single fields of at least `min_bytes`, by field name; each
+    /// section starts with an empty range named "[its title]". Nim's
+    /// `tuple[name; lo, hi]`.
+    pub fn state_blocks(&mut self, min_bytes: isize, aligned: bool) -> Vec<(String, isize, isize)> {
+        let mut s = self.machine_saver(aligned);
+        s.min_block = min_bytes.max(1);
+        write_preamble(&mut s, self);
+        let _ = io_machine(&mut s, self);
+        finish_saver(&mut s, self);
+        s.blocks
+    }
 }
 
 /// `check_range` for 64-bit fields and uint32s (an int is 32 bits on wasm).
@@ -2268,320 +2278,324 @@ pub const MAX_CLOCK: i64 = 1i64 << 55;
 /// The furthest ahead an event may be booked (~4.5 hours).
 pub const MAX_BOOKING: i64 = 1i64 << 40;
 
-fn frame_times(f: &AirFrame) -> Res {
-    for v in [f.start, f.data_at, f.stop] {
-        check_range64(v, -MAX_CLOCK, MAX_CLOCK, "wifi frame time")?;
-    }
-    Ok(())
-}
-
-/// The master clock and what is dated by it.
-pub fn check_clocks(n: &mut Nds) -> Res {
-    let fc = sched::FRAME_CYCLES as i64;
-    let lc = sched::LINE_CYCLES as i64;
-    let time_in = check_range64;
-    let now = n.sched.now;
-    time_in(now, 0, MAX_CLOCK, "sched.now")?;
-    time_in(n.arm9.cycles, now - fc, now + 64 * fc, "arm9.cycles")?;
-    time_in(n.arm7.cycles, now - fc, now + 64 * fc, "arm7.cycles")?;
-    // cycles an instruction has run up and not yet charged (0 between them)
-    time_in(n.wait9, 0, fc, "wait9")?;
-    time_in(n.wait7, 0, fc, "wait7")?;
-    time_in(n.arm9.icycles, 0, fc, "arm9.icycles")?;
-    time_in(n.arm7.icycles, 0, fc, "arm7.icycles")?;
-    time_in(n.line_start, now - fc, now + lc, "line_start")?;
-    time_in(n.spu.next_tick, now - fc, now + fc, "spu.next_tick")?;
-    // the machine's constants, set when it is made
-    if n.arm9.base_cycles != nds::ARM9_CYCLES_PER_INSTR as i64
-        || n.arm7.base_cycles != nds::ARM7_CYCLES_PER_INSTR as i64
-        || n.timers9.first_event != evTimer9_0
-        || n.timers7.first_event != evTimer7_0
-        || !n.dma9.is9
-        || n.dma7.is9
-        || n.gpu.engine_a.id != engA
-        || n.gpu.engine_b.id != engB
-    {
-        return Err(state_error("DS state has another machine's constants"));
-    }
-    // the GBA slot's access times (bus cycles), from EXMEMCNT
-    for t in [&n.slot9_t, &n.slot7_t] {
-        for v in [t.rom_n, t.rom_s, t.ram] {
-            time_in(v, 0, 18, "slot timing")?;
-        }
-    }
-    // Times a unit counts from or compares with the clock: any time, past or
-    // future, as long as a difference of two cannot overflow.
-    let dated = |t: i64, name: &str| time_in(t, -MAX_CLOCK, MAX_CLOCK, name);
-    for t in [&n.timers9, &n.timers7] {
-        for v in t.start_at {
-            dated(v, "timers.start_at")?;
-        }
-    }
-    dated(n.divsqrt.div_done, "divsqrt.div_done")?;
-    dated(n.divsqrt.sqrt_done, "divsqrt.sqrt_done")?;
-    dated(n.spi.busy_until, "spi.busy_until")?;
-    dated(n.spi.wip_until, "spi.wip_until")?;
-    dated(n.cart.spi_busy_until, "cart.spi_busy_until")?;
-    let w = &n.wifi;
-    for v in [w.random_at, w.us_base_at, w.next_ms, w.irq15_at, w.cmd_count_at, w.tx_at, w.reply_at] {
-        dated(v, "wifi time")?;
-    }
-    if let Some(f) = &w.tx_frame {
-        frame_times(f)?;
-    }
-    for r in w.rx.iter() {
-        frame_times(&r.f)?;
-        dated(r.start_at, "wifi.rx")?;
-        dated(r.end_at, "wifi.rx")?;
-    }
-    let g = &n.gpu3d;
-    for v in [g.cur_end, g.stall_until, g.next_vblank, g.render_t0] {
-        dated(v, "gpu3d time")?;
-    }
-    for e in g.fifo.iter() {
-        dated(e.at, "gpu3d.fifo")?;
-    }
-    check_range(g.done_lines, 0, 192, "gpu3d.done_lines")?;
-    let r = &n.rtc;
-    for v in [r.offset, r.adj_since, r.fixed_start, r.last_ticks] {
-        dated(v, "rtc ticks")?;
-    }
-    time_in(r.slept, 0, MAX_CLOCK, "rtc.slept")?;
-    if r.next_due != i64::MAX {
-        dated(r.next_due, "rtc.next_due")?;
-    }
-    // the microphone queue is played out from `last` to now at `rate`
-    let m = &n.spi.mic;
-    time_in(m.last, 0, now, "mic.last")?;
-    check_range(m.rate, 0, 1 << 20, "mic.rate")?;
-    time_in(m.acc, 0, sched::MASTER_HZ as i64 - 1, "mic.acc")?;
-    // `next` is the earliest booking, kept by the scheduler as events come
-    // and go
-    let mut seen = 0u32;
-    n.sched.next = i64::MAX;
-    for i in 0..n.sched.events.len() {
-        let e = n.sched.events[i].clone();
-        let bit = 1u32 << e.kind.ord();
-        if (seen & bit) != 0 {
-            return Err(state_error("DS state books an event twice"));
-        }
-        seen = seen | bit;
-        time_in(e.at, now - fc, now + MAX_BOOKING, "event")?;
-        n.sched.next = n.sched.next.min(e.at);
-    }
-    Ok(())
-}
-
-/// The ARM9 caches' contents: every line held is a main RAM line in the
-/// set its address picks, the data cache holds a line in one slot only, an
-/// empty slot holds nothing dirty, and the round-robin and victim pointers
-/// stay inside their sets; the tables built from the slots are rebuilt.
-pub fn check_caches(n: &mut Nds) -> Res {
-    let lines = (n.main_ram.len() / 32) as i64;
-    let t = &mut n.tm;
-    for (c, name) in [(&t.icache, "icache"), (&t.dcache, "dcache")] {
-        if c.set_mask as isize + 1 != c.rr.len() as isize || c.tags.len() != 4 * c.rr.len() {
-            return Err(state_error(&format!("DS state {name} has the wrong number of sets")));
-        }
-        for &r in c.rr.iter() {
-            check_range(r as isize, 0, 3, &format!("{name}.rr"))?;
-        }
-        check_range(c.victim, 0, c.tags.len() as isize - 1, &format!("{name}.victim"))?;
-    }
-    let in_its_set = |line1: u32, slot: usize, c: &TagCache, name: &str| -> Res {
-        check_range64(line1 as i64, 0, lines, name)?;
-        if line1 != 0 && ((line1 - 1) & c.set_mask) as usize != slot / 4 {
-            return Err(state_error(&format!("DS state field '{name}' is a line outside its set")));
+impl AirFrame {
+    fn frame_times(&self) -> Res {
+        for v in [self.start, self.data_at, self.stop] {
+            check_range64(v, -MAX_CLOCK, MAX_CLOCK, "wifi frame time")?;
         }
         Ok(())
-    };
-    for v in t.slot_of.iter_mut() {
-        *v = 0;
     }
-    for v in t.page_apart.iter_mut() {
-        *v = 0;
-    }
-    t.shadows = 0;
-    for slot in 0..t.dline.len() {
-        let line1 = t.dline[slot].line1;
-        let dirty = t.dline[slot].dirty;
-        let shadowed = t.dline[slot].shadowed;
-        in_its_set(line1, slot, &t.dcache, "dline.line1")?;
-        if line1 == 0 {
-            if dirty || shadowed {
-                return Err(state_error("DS state has an empty data-cache slot holding data"));
-            }
-            continue;
-        }
-        let line = (line1 - 1) as usize;
-        if t.slot_of[line] != 0 {
-            return Err(state_error("DS state holds a main RAM line in two data-cache slots"));
-        }
-        t.slot_of[line] = (slot + 1) as u16;
-        if shadowed {
-            t.shadows += 1;
-            t.page_apart[line >> 7] += 1;
-        }
-    }
-    for slot in 0..t.iline.len() {
-        let line1 = t.iline[slot].line1;
-        let kept = t.iline[slot].kept;
-        in_its_set(line1, slot, &t.icache, "iline.line1")?;
-        if line1 == 0 {
-            continue;
-        }
-        let line = (line1 - 1) as usize;
-        t.slot_of[line] += timing::IC_ONE as u16;
-        if kept {
-            t.page_apart[line >> 7] += 1;
-        }
-    }
-    Ok(())
 }
 
-/// Rebuild what the state leaves out, then refuse values the machine would
-/// index out of range with (a state is a stranger's file).
-pub fn after_load(n: &mut Nds) -> Res {
-    vram::remap(&mut n.gpu.vram);
-    nds::fetch_paths_off(n);
-    n.idle_epoch += 1; // every idle-loop proof starts over
-    timing::update_regions(&mut n.tm, &n.cp15);
-    // the renderer's colour buffer is the state's
-    n.gpu3d.px_ok = true;
-    let g = &n.gpu3d.geo;
-    check_range(g.nbuf, 0, 3, "geometry.nbuf")?;
-    check_range(n.gpu3d.pk_left, 0, 32, "gpu3d.pk_left")?;
-    check_range(g.vram_count, 0, geometry::MAX_VERTS as isize, "geometry.vram_count")?;
-    // what the commands mask them to (geometry.nim), so their next step
-    // cannot overflow
-    check_range(g.mode, 0, 3, "geometry.mode")?;
-    check_range(g.prim, 0, 3, "geometry.prim")?;
-    check_range(g.proj_sp, 0, 1, "geometry.proj_sp")?;
-    check_range(g.tex_sp, 0, 1, "geometry.tex_sp")?;
-    check_range(g.pos_sp, 0, 63, "geometry.pos_sp")?;
-    for v in [g.vp_x1, g.vp_y1, g.vp_x2, g.vp_y2] {
-        check_range(v as isize, 0, 255, "geometry.viewport")?; // VIEWPORT's bytes
-    }
-    // a polygon's vertices are a run of its list's (render.nim draw_polygon)
-    for (polys, verts) in [(&g.polys, &g.verts), (&n.gpu3d.polys, &n.gpu3d.verts)] {
-        for p in polys.iter() {
-            if p.first < 0 || p.count < 0 || p.first as isize + p.count as isize > verts.len() as isize {
-                return Err(state_error("DS state has a polygon past the end of its vertices"));
+impl Nds {
+    /// The master clock and what is dated by it.
+    pub fn check_clocks(&mut self) -> Res {
+        let fc = sched::FRAME_CYCLES as i64;
+        let lc = sched::LINE_CYCLES as i64;
+        let time_in = check_range64;
+        let now = self.sched.now;
+        time_in(now, 0, MAX_CLOCK, "sched.now")?;
+        time_in(self.arm9.cycles, now - fc, now + 64 * fc, "arm9.cycles")?;
+        time_in(self.arm7.cycles, now - fc, now + 64 * fc, "arm7.cycles")?;
+        // cycles an instruction has run up and not yet charged (0 between them)
+        time_in(self.wait9, 0, fc, "wait9")?;
+        time_in(self.wait7, 0, fc, "wait7")?;
+        time_in(self.arm9.icycles, 0, fc, "arm9.icycles")?;
+        time_in(self.arm7.icycles, 0, fc, "arm7.icycles")?;
+        time_in(self.line_start, now - fc, now + lc, "line_start")?;
+        time_in(self.spu.next_tick, now - fc, now + fc, "spu.next_tick")?;
+        // the machine's constants, set when it is made
+        if self.arm9.base_cycles != nds::ARM9_CYCLES_PER_INSTR as i64
+            || self.arm7.base_cycles != nds::ARM7_CYCLES_PER_INSTR as i64
+            || self.timers9.first_event != evTimer9_0
+            || self.timers7.first_event != evTimer7_0
+            || !self.dma9.is9
+            || self.dma7.is9
+            || self.gpu.engine_a.id != engA
+            || self.gpu.engine_b.id != engB
+        {
+            return Err(state_error("DS state has another machine's constants"));
+        }
+        // the GBA slot's access times (bus cycles), from EXMEMCNT
+        for t in [&self.slot9_t, &self.slot7_t] {
+            for v in [t.rom_n, t.rom_s, t.ram] {
+                time_in(v, 0, 18, "slot timing")?;
             }
         }
-    }
-    let c = &n.cart;
-    check_range(c.buf.len() as isize, 0, 0x4000, "cart.buf")?;
-    check_range(c.pos, 0, c.buf.len() as isize, "cart.pos")?;
-    check_range(c.sec_pos, 0, i32::MAX as isize, "cart.sec_pos")?;
-    if (c.pos & 3) != 0 || (c.buf.len() & 3) != 0 {
-        return Err(state_error("DS state card transfer is not word aligned"));
-    }
-    let b = &c.backup;
-    check_range(b.id_idx, 0, i32::MAX as isize, "backup.id_idx")?;
-    check_range(b.addr_left, 0, 3, "backup.addr_left")?;
-    check_range(b.dummy, 0, 1, "backup.dummy")?;
-    check_range(n.rtc.count, 0, 7, "rtc.count")?;
-    check_range(n.rtc.index, 0, 7, "rtc.index")?;
-    check_range(n.rtc.bit, 0, 8, "rtc.bit")?;
-    check_range(n.rtc.command, 0, 7, "rtc.command")?;
-    check_range(n.spi.fid_idx, 0, i32::MAX as isize, "spi.fid_idx")?;
-    check_range(n.spi.pm_index, -1, 0xFF, "spi.pm_index")?;
-    check_range(n.wifi.tx_src, -1, 6, "wifi.tx_src")?;
-    check_range(n.wifi.tx_hdr, -1, 0xFFFF, "wifi.tx_hdr")?;
-    check_range(n.spi.mic.rd, 0, n.spi.mic.buf.len() as isize, "mic.rd")?;
-    // the stylus on the bottom screen (set_touch clamps it)
-    check_range(n.input.touch_x, 0, 255, "input.touch_x")?;
-    check_range(n.input.touch_y, 0, 191, "input.touch_y")?;
-    let fifo_words = FIFO_WORDS as i64;
-    for ch in n.spu.ch.iter() {
-        check_range(ch.adpcm_index as isize, 0, 88, "spu.adpcm_index")?;
-        check_range(ch.loop_index as isize, 0, 88, "spu.loop_index")?;
-        // the decoder's sample, a header's int16 or clipped to it
-        check_range(ch.adpcm_pcm as isize, -0x8000, 0x7FFF, "spu.adpcm_pcm")?;
-        check_range(ch.loop_pcm as isize, -0x8000, 0x7FFF, "spu.loop_pcm")?;
-        // SOUNDxLEN as written (22 bits); the read-ahead; the timer count;
-        // a start delay is at most 11 samples
-        check_range64(ch.len as i64, 0, 0x3F_FFFF, "spu.len")?;
-        check_range(ch.sw as isize, 0, i32::MAX as isize - FIFO_WORDS as isize, "spu.sw")?;
-        check_range64(ch.fetched as i64, ch.sw as i64, ch.sw as i64 + fifo_words, "spu.fetched")?;
-        check_range64(ch.ctr as i64, 0, 0x1_0000 + spu::TIMER_STEP as i64, "spu.ctr")?;
-        check_range(ch.pos as isize, -11, i32::MAX as isize, "spu.pos")?;
-    }
-    // a block runs to its end in one go (dma.nim `transfer`)
-    for (d, most) in [(&n.dma9, 0x20_0000i64), (&n.dma7, 0x1_0000i64)] {
-        for c in d.ch.iter() {
-            check_range64(c.cur_count as i64, 0, most, "dma.cur_count")?;
-        }
-    }
-    // Every branch aligns the PC to its state's opcode size, and the fetch
-    // paths count on it: a state cannot say otherwise.
-    // (`&mut` passes where cpu.rs takes `&ArmCpu` too)
-    n.arm9.next_pc = n.arm9.next_pc & (if cpu::thumb(&mut n.arm9) { !1u32 } else { !3u32 });
-    n.arm7.next_pc = n.arm7.next_pc & (if cpu::thumb(&mut n.arm7) { !1u32 } else { !3u32 });
-    for k in n.spu.cap.iter() {
-        // A capture stores whole words at an address SNDCAPxDAD keeps aligned
-        if (k.addr_cur & 3) != 0 || (k.dad & 3) != 0 {
-            return Err(state_error("save state has a sound capture at an address that is not a word's"));
-        }
-        // bytes of a word gathered (a shift: `capture_store`), words left of LEN
-        check_range(k.acc_bytes, 0, 3, "capture.acc_bytes")?;
-        check_range64(k.words_left as i64, 0, 0x1_0000, "capture.words_left")?;
-    }
-    // The GBA slot's save chip: its memory as long as its type's, the FLASH
-    // bank inside it, and the EEPROM's bit counts
-    if let Some(s2) = gba_cart_ref(&n.slot2) {
-        if s2.save_type == stEEPROM {
-            check_one_of(s2.save.len() as isize, &[0x200, 0x2000], "slot2.save")?;
-        } else {
-            check_one_of(s2.save.len() as isize, &[storage_bytes(s2.save_type)], "slot2.save")?;
-        }
-        if [stFLASH, stFLASH512, stFLASH1M].contains(&s2.save_type) {
-            check_range(s2.flash_bank as isize, 0, s2.save.len() as isize / 0x10000 - 1, "slot2.flash_bank")?;
-            if (s2.flash_state & (1u32 << fsSetBank.ord())) != 0 && s2.save_type != stFLASH1M {
-                return Err(state_error("DS state sets a bank on a one-bank FLASH"));
+        // Times a unit counts from or compares with the clock: any time, past or
+        // future, as long as a difference of two cannot overflow.
+        let dated = |t: i64, name: &str| time_in(t, -MAX_CLOCK, MAX_CLOCK, name);
+        for t in [&self.timers9, &self.timers7] {
+            for v in t.start_at {
+                dated(v, "timers.start_at")?;
             }
         }
-        check_range(s2.ee_bits, 0, i32::MAX as isize, "slot2.ee_bits")?;
-        check_range(s2.ee_out_left, 0, 68, "slot2.ee_out_left")?;
-    }
-    for e in [&n.gpu.engine_a, &n.gpu.engine_b] {
-        check_range(e.mmem_rd, 0, MMEM_FIFO_WORDS as isize * 2 - 1, "engine.mmem_rd")?;
-        check_range(e.mmem_n, 0, MMEM_FIFO_WORDS as isize * 2, "engine.mmem_n")?;
-    }
-    check_range(n.gpu.vcount, 0, sched::LINES as isize - 1, "gpu.vcount")?;
-    check_range(n.gpu.mmem_need, 0, 256 * 192, "gpu.mmem_need")?;
-    check_range(n.vcount_write, -1, sched::LINES as isize - 1, "vcount_write")?;
-    check_clocks(n)?;
-    check_caches(n)
-}
-
-pub fn apply_payload(n: &mut Nds, payload: &[u8]) -> Res {
-    let mut l = Io::loader(payload);
-    check_preamble(&mut l, n)?;
-    io_machine(&mut l, n)?;
-    if l.pos != l.data.len() {
-        return Err(state_error("DS state payload has trailing bytes"));
-    }
-    after_load(n)
-}
-
-/// A state replacing the running game: its sound queue goes, and the save
-/// chip it carries is marked for the frontend to write out. HD 3D starts
-/// over from it unless the caller keeps HD's history itself (run-ahead).
-pub fn apply_new(n: &mut Nds, payload: &[u8], restart_hd: bool) -> Res {
-    apply_payload(n, payload)?;
-    if restart_hd {
-        gpu::hd_restart(n);
-    }
-    spu::clear_samples(&mut n.spu);
-    n.cart.backup.dirty = true;
-    if let Some(cart2) = gba_cart_mut(&mut n.slot2) {
-        if !cart2.save.is_empty() {
-            cart2.dirty = true;
+        dated(self.divsqrt.div_done, "divsqrt.div_done")?;
+        dated(self.divsqrt.sqrt_done, "divsqrt.sqrt_done")?;
+        dated(self.spi.busy_until, "spi.busy_until")?;
+        dated(self.spi.wip_until, "spi.wip_until")?;
+        dated(self.cart.spi_busy_until, "cart.spi_busy_until")?;
+        let w = &self.wifi;
+        for v in [w.random_at, w.us_base_at, w.next_ms, w.irq15_at, w.cmd_count_at, w.tx_at, w.reply_at] {
+            dated(v, "wifi time")?;
         }
+        if let Some(f) = &w.tx_frame {
+            f.frame_times()?;
+        }
+        for r in w.rx.iter() {
+            r.f.frame_times()?;
+            dated(r.start_at, "wifi.rx")?;
+            dated(r.end_at, "wifi.rx")?;
+        }
+        let g = &self.gpu3d;
+        for v in [g.cur_end, g.stall_until, g.next_vblank, g.render_t0] {
+            dated(v, "gpu3d time")?;
+        }
+        for e in g.fifo.iter() {
+            dated(e.at, "gpu3d.fifo")?;
+        }
+        check_range(g.done_lines, 0, 192, "gpu3d.done_lines")?;
+        let r = &self.rtc;
+        for v in [r.offset, r.adj_since, r.fixed_start, r.last_ticks] {
+            dated(v, "rtc ticks")?;
+        }
+        time_in(r.slept, 0, MAX_CLOCK, "rtc.slept")?;
+        if r.next_due != i64::MAX {
+            dated(r.next_due, "rtc.next_due")?;
+        }
+        // the microphone queue is played out from `last` to now at `rate`
+        let m = &self.spi.mic;
+        time_in(m.last, 0, now, "mic.last")?;
+        check_range(m.rate, 0, 1 << 20, "mic.rate")?;
+        time_in(m.acc, 0, sched::MASTER_HZ as i64 - 1, "mic.acc")?;
+        // `next` is the earliest booking, kept by the scheduler as events come
+        // and go
+        let mut seen = 0u32;
+        self.sched.next = i64::MAX;
+        for i in 0..self.sched.events.len() {
+            let e = self.sched.events[i].clone();
+            let bit = 1u32 << e.kind.ord();
+            if (seen & bit) != 0 {
+                return Err(state_error("DS state books an event twice"));
+            }
+            seen = seen | bit;
+            time_in(e.at, now - fc, now + MAX_BOOKING, "event")?;
+            self.sched.next = self.sched.next.min(e.at);
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// The ARM9 caches' contents: every line held is a main RAM line in the
+    /// set its address picks, the data cache holds a line in one slot only, an
+    /// empty slot holds nothing dirty, and the round-robin and victim pointers
+    /// stay inside their sets; the tables built from the slots are rebuilt.
+    pub fn check_caches(&mut self) -> Res {
+        let lines = (self.main_ram.len() / 32) as i64;
+        let t = &mut self.tm;
+        for (c, name) in [(&t.icache, "icache"), (&t.dcache, "dcache")] {
+            if c.set_mask as isize + 1 != c.rr.len() as isize || c.tags.len() != 4 * c.rr.len() {
+                return Err(state_error(&format!("DS state {name} has the wrong number of sets")));
+            }
+            for &r in c.rr.iter() {
+                check_range(r as isize, 0, 3, &format!("{name}.rr"))?;
+            }
+            check_range(c.victim, 0, c.tags.len() as isize - 1, &format!("{name}.victim"))?;
+        }
+        let in_its_set = |line1: u32, slot: usize, c: &TagCache, name: &str| -> Res {
+            check_range64(line1 as i64, 0, lines, name)?;
+            if line1 != 0 && ((line1 - 1) & c.set_mask) as usize != slot / 4 {
+                return Err(state_error(&format!("DS state field '{name}' is a line outside its set")));
+            }
+            Ok(())
+        };
+        for v in t.slot_of.iter_mut() {
+            *v = 0;
+        }
+        for v in t.page_apart.iter_mut() {
+            *v = 0;
+        }
+        t.shadows = 0;
+        for slot in 0..t.dline.len() {
+            let line1 = t.dline[slot].line1;
+            let dirty = t.dline[slot].dirty;
+            let shadowed = t.dline[slot].shadowed;
+            in_its_set(line1, slot, &t.dcache, "dline.line1")?;
+            if line1 == 0 {
+                if dirty || shadowed {
+                    return Err(state_error("DS state has an empty data-cache slot holding data"));
+                }
+                continue;
+            }
+            let line = (line1 - 1) as usize;
+            if t.slot_of[line] != 0 {
+                return Err(state_error("DS state holds a main RAM line in two data-cache slots"));
+            }
+            t.slot_of[line] = (slot + 1) as u16;
+            if shadowed {
+                t.shadows += 1;
+                t.page_apart[line >> 7] += 1;
+            }
+        }
+        for slot in 0..t.iline.len() {
+            let line1 = t.iline[slot].line1;
+            let kept = t.iline[slot].kept;
+            in_its_set(line1, slot, &t.icache, "iline.line1")?;
+            if line1 == 0 {
+                continue;
+            }
+            let line = (line1 - 1) as usize;
+            t.slot_of[line] += timing::IC_ONE as u16;
+            if kept {
+                t.page_apart[line >> 7] += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Rebuild what the state leaves out, then refuse values the machine would
+    /// index out of range with (a state is a stranger's file).
+    pub fn after_load(&mut self) -> Res {
+        self.gpu.vram.remap();
+        self.fetch_paths_off();
+        self.idle_epoch += 1; // every idle-loop proof starts over
+        self.tm.update_regions(&self.cp15);
+        // the renderer's colour buffer is the state's
+        self.gpu3d.px_ok = true;
+        let g = &self.gpu3d.geo;
+        check_range(g.nbuf, 0, 3, "geometry.nbuf")?;
+        check_range(self.gpu3d.pk_left, 0, 32, "gpu3d.pk_left")?;
+        check_range(g.vram_count, 0, geometry::MAX_VERTS as isize, "geometry.vram_count")?;
+        // what the commands mask them to (geometry.nim), so their next step
+        // cannot overflow
+        check_range(g.mode, 0, 3, "geometry.mode")?;
+        check_range(g.prim, 0, 3, "geometry.prim")?;
+        check_range(g.proj_sp, 0, 1, "geometry.proj_sp")?;
+        check_range(g.tex_sp, 0, 1, "geometry.tex_sp")?;
+        check_range(g.pos_sp, 0, 63, "geometry.pos_sp")?;
+        for v in [g.vp_x1, g.vp_y1, g.vp_x2, g.vp_y2] {
+            check_range(v as isize, 0, 255, "geometry.viewport")?; // VIEWPORT's bytes
+        }
+        // a polygon's vertices are a run of its list's (render.nim draw_polygon)
+        for (polys, verts) in [(&g.polys, &g.verts), (&self.gpu3d.polys, &self.gpu3d.verts)] {
+            for p in polys.iter() {
+                if p.first < 0 || p.count < 0 || p.first as isize + p.count as isize > verts.len() as isize {
+                    return Err(state_error("DS state has a polygon past the end of its vertices"));
+                }
+            }
+        }
+        let c = &self.cart;
+        check_range(c.buf.len() as isize, 0, 0x4000, "cart.buf")?;
+        check_range(c.pos, 0, c.buf.len() as isize, "cart.pos")?;
+        check_range(c.sec_pos, 0, i32::MAX as isize, "cart.sec_pos")?;
+        if (c.pos & 3) != 0 || (c.buf.len() & 3) != 0 {
+            return Err(state_error("DS state card transfer is not word aligned"));
+        }
+        let b = &c.backup;
+        check_range(b.id_idx, 0, i32::MAX as isize, "backup.id_idx")?;
+        check_range(b.addr_left, 0, 3, "backup.addr_left")?;
+        check_range(b.dummy, 0, 1, "backup.dummy")?;
+        check_range(self.rtc.count, 0, 7, "rtc.count")?;
+        check_range(self.rtc.index, 0, 7, "rtc.index")?;
+        check_range(self.rtc.bit, 0, 8, "rtc.bit")?;
+        check_range(self.rtc.command, 0, 7, "rtc.command")?;
+        check_range(self.spi.fid_idx, 0, i32::MAX as isize, "spi.fid_idx")?;
+        check_range(self.spi.pm_index, -1, 0xFF, "spi.pm_index")?;
+        check_range(self.wifi.tx_src, -1, 6, "wifi.tx_src")?;
+        check_range(self.wifi.tx_hdr, -1, 0xFFFF, "wifi.tx_hdr")?;
+        check_range(self.spi.mic.rd, 0, self.spi.mic.buf.len() as isize, "mic.rd")?;
+        // the stylus on the bottom screen (set_touch clamps it)
+        check_range(self.input.touch_x, 0, 255, "input.touch_x")?;
+        check_range(self.input.touch_y, 0, 191, "input.touch_y")?;
+        let fifo_words = FIFO_WORDS as i64;
+        for ch in self.spu.ch.iter() {
+            check_range(ch.adpcm_index as isize, 0, 88, "spu.adpcm_index")?;
+            check_range(ch.loop_index as isize, 0, 88, "spu.loop_index")?;
+            // the decoder's sample, a header's int16 or clipped to it
+            check_range(ch.adpcm_pcm as isize, -0x8000, 0x7FFF, "spu.adpcm_pcm")?;
+            check_range(ch.loop_pcm as isize, -0x8000, 0x7FFF, "spu.loop_pcm")?;
+            // SOUNDxLEN as written (22 bits); the read-ahead; the timer count;
+            // a start delay is at most 11 samples
+            check_range64(ch.len as i64, 0, 0x3F_FFFF, "spu.len")?;
+            check_range(ch.sw as isize, 0, i32::MAX as isize - FIFO_WORDS as isize, "spu.sw")?;
+            check_range64(ch.fetched as i64, ch.sw as i64, ch.sw as i64 + fifo_words, "spu.fetched")?;
+            check_range64(ch.ctr as i64, 0, 0x1_0000 + spu::TIMER_STEP as i64, "spu.ctr")?;
+            check_range(ch.pos as isize, -11, i32::MAX as isize, "spu.pos")?;
+        }
+        // a block runs to its end in one go (dma.nim `transfer`)
+        for (d, most) in [(&self.dma9, 0x20_0000i64), (&self.dma7, 0x1_0000i64)] {
+            for c in d.ch.iter() {
+                check_range64(c.cur_count as i64, 0, most, "dma.cur_count")?;
+            }
+        }
+        // Every branch aligns the PC to its state's opcode size, and the fetch
+        // paths count on it: a state cannot say otherwise.
+        // (`&mut` passes where cpu.rs takes `&ArmCpu` too)
+        self.arm9.next_pc = self.arm9.next_pc & (if self.arm9.thumb() { !1u32 } else { !3u32 });
+        self.arm7.next_pc = self.arm7.next_pc & (if self.arm7.thumb() { !1u32 } else { !3u32 });
+        for k in self.spu.cap.iter() {
+            // A capture stores whole words at an address SNDCAPxDAD keeps aligned
+            if (k.addr_cur & 3) != 0 || (k.dad & 3) != 0 {
+                return Err(state_error("save state has a sound capture at an address that is not a word's"));
+            }
+            // bytes of a word gathered (a shift: `capture_store`), words left of LEN
+            check_range(k.acc_bytes, 0, 3, "capture.acc_bytes")?;
+            check_range64(k.words_left as i64, 0, 0x1_0000, "capture.words_left")?;
+        }
+        // The GBA slot's save chip: its memory as long as its type's, the FLASH
+        // bank inside it, and the EEPROM's bit counts
+        if let Some(s2) = self.slot2.savestate_gba_cart_ref() {
+            if s2.save_type == stEEPROM {
+                check_one_of(s2.save.len() as isize, &[0x200, 0x2000], "slot2.save")?;
+            } else {
+                check_one_of(s2.save.len() as isize, &[storage_bytes(s2.save_type)], "slot2.save")?;
+            }
+            if [stFLASH, stFLASH512, stFLASH1M].contains(&s2.save_type) {
+                check_range(s2.flash_bank as isize, 0, s2.save.len() as isize / 0x10000 - 1, "slot2.flash_bank")?;
+                if (s2.flash_state & (1u32 << fsSetBank.ord())) != 0 && s2.save_type != stFLASH1M {
+                    return Err(state_error("DS state sets a bank on a one-bank FLASH"));
+                }
+            }
+            check_range(s2.ee_bits, 0, i32::MAX as isize, "slot2.ee_bits")?;
+            check_range(s2.ee_out_left, 0, 68, "slot2.ee_out_left")?;
+        }
+        for e in [&self.gpu.engine_a, &self.gpu.engine_b] {
+            check_range(e.mmem_rd, 0, MMEM_FIFO_WORDS as isize * 2 - 1, "engine.mmem_rd")?;
+            check_range(e.mmem_n, 0, MMEM_FIFO_WORDS as isize * 2, "engine.mmem_n")?;
+        }
+        check_range(self.gpu.vcount, 0, sched::LINES as isize - 1, "gpu.vcount")?;
+        check_range(self.gpu.mmem_need, 0, 256 * 192, "gpu.mmem_need")?;
+        check_range(self.vcount_write, -1, sched::LINES as isize - 1, "vcount_write")?;
+        self.check_clocks()?;
+        self.check_caches()
+    }
+
+    pub fn apply_payload(&mut self, payload: &[u8]) -> Res {
+        let mut l = Io::loader(payload);
+        check_preamble(&mut l, self)?;
+        io_machine(&mut l, self)?;
+        if l.pos != l.data.len() {
+            return Err(state_error("DS state payload has trailing bytes"));
+        }
+        self.after_load()
+    }
+
+    /// A state replacing the running game: its sound queue goes, and the save
+    /// chip it carries is marked for the frontend to write out. HD 3D starts
+    /// over from it unless the caller keeps HD's history itself (run-ahead).
+    pub fn apply_new(&mut self, payload: &[u8], restart_hd: bool) -> Res {
+        self.apply_payload(payload)?;
+        if restart_hd {
+            self.hd_restart();
+        }
+        self.spu.clear_samples();
+        self.cart.backup.dirty = true;
+        if let Some(cart2) = self.slot2.gba_cart_mut() {
+            if !cart2.save.is_empty() {
+                cart2.dirty = true;
+            }
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2590,158 +2604,160 @@ pub fn apply_new(n: &mut Nds, payload: &[u8], restart_hd: bool) -> Res {
 pub const THUMB_W: isize = 128; // both screens at half size, top above bottom
 pub const THUMB_H: isize = 192;
 
-pub fn thumbnail(n: &Nds) -> Vec<u8> {
-    let mut both = vec![0u16; 256 * 384];
-    for i in 0..256 * 192 {
-        both[i] = n.gpu.top[i];
-        both[256 * 192 + i] = n.gpu.bottom[i];
-    }
-    downscale_bgr555(&both, 256, 384, THUMB_W, THUMB_H)
-}
-
-/// The full plain state image: header, payload and (with `thumbnail`) a
-/// 128x192 BGR555 picture of both screens.
-pub fn state_bytes(n: &mut Nds, thumbnail: bool) -> Vec<u8> {
-    let payload = state_payload(n, false);
-    let rom_id = rom_identity(&n.cart.rom);
-    if thumbnail {
-        let thumb = self::thumbnail(n);
-        make_state_bytes(
-            ckNDS,
-            rom_id,
-            n.cart.rom.len() as u32,
-            &payload,
-            &thumb,
-            THUMB_W as u16,
-            THUMB_H as u16,
-            WholeRom::default(),
-        )
-    } else {
-        make_state_bytes_plain(ckNDS, rom_id, n.cart.rom.len() as u32, &payload, WholeRom::default())
-    }
-}
-
-/// `state_bytes` as bytes.
-pub fn save_state(n: &mut Nds, thumbnail: bool) -> Vec<u8> {
-    state_bytes(n, thumbnail)
-}
-
-/// A DS state image (plain or packed) made for this game. Never fails.
-pub fn state_is_for(n: &Nds, data: &[u8]) -> bool {
-    // PORT: state_names_rom's Err needs a known whole-ROM identity; none here.
-    state_names_rom(data, ckNDS, rom_identity(&n.cart.rom), n.cart.rom.len() as u32, &[], WholeRom::default())
-        .unwrap_or(false)
-}
-
-/// Apply a payload; on any refusal put the machine back as it was.
-pub fn apply_checked(n: &mut Nds, payload: &[u8]) -> bool {
-    let before = state_payload(n, false);
-    let dirty = n.cart.backup.dirty;
-    let dirty2 = save_dirty(&n.slot2);
-    match apply_new(n, payload, true) {
-        Ok(()) => {
-            set_last_state_reject_kind(srkNone);
-            true
+impl Nds {
+    pub fn thumbnail(&self) -> Vec<u8> {
+        let mut both = vec![0u16; 256 * 384];
+        for i in 0..256 * 192 {
+            both[i] = self.gpu.top[i];
+            both[256 * 192 + i] = self.gpu.bottom[i];
         }
-        Err(e) => {
-            // PORT: Nim also catches a Defect (an index out of range); a Rust
-            // panic aborts.
-            set_last_state_error(&e.msg);
-            if last_state_reject_kind() == srkNone {
-                set_last_state_reject_kind(srkCorrupt);
+        downscale_bgr555(&both, 256, 384, THUMB_W, THUMB_H)
+    }
+
+    /// The full plain state image: header, payload and (with `thumbnail`) a
+    /// 128x192 BGR555 picture of both screens.
+    pub fn state_bytes(&mut self, thumbnail: bool) -> Vec<u8> {
+        let payload = self.state_payload(false);
+        let rom_id = rom_identity(&self.cart.rom);
+        if thumbnail {
+            let thumb = self.thumbnail();
+            make_state_bytes(
+                ckNDS,
+                rom_id,
+                self.cart.rom.len() as u32,
+                &payload,
+                &thumb,
+                THUMB_W as u16,
+                THUMB_H as u16,
+                WholeRom::default(),
+            )
+        } else {
+            make_state_bytes_plain(ckNDS, rom_id, self.cart.rom.len() as u32, &payload, WholeRom::default())
+        }
+    }
+
+    /// `state_bytes` as bytes.
+    pub fn save_state(&mut self, thumbnail: bool) -> Vec<u8> {
+        self.state_bytes(thumbnail)
+    }
+
+    /// A DS state image (plain or packed) made for this game. Never fails.
+    pub fn state_is_for(&self, data: &[u8]) -> bool {
+        // PORT: state_names_rom's Err needs a known whole-ROM identity; none here.
+        state_names_rom(data, ckNDS, rom_identity(&self.cart.rom), self.cart.rom.len() as u32, &[], WholeRom::default())
+            .unwrap_or(false)
+    }
+
+    /// Apply a payload; on any refusal put the machine back as it was.
+    pub fn apply_checked(&mut self, payload: &[u8]) -> bool {
+        let before = self.state_payload(false);
+        let dirty = self.cart.backup.dirty;
+        let dirty2 = self.slot2.savestate_save_dirty();
+        match self.apply_new(payload, true) {
+            Ok(()) => {
+                set_last_state_reject_kind(srkNone);
+                true
             }
-            let kind = last_state_reject_kind();
-            restore_backup(|| apply_payload(n, &before));
-            n.cart.backup.dirty = dirty;
-            set_save_dirty(&mut n.slot2, dirty2);
-            set_last_state_reject_kind(kind);
-            false
+            Err(e) => {
+                // PORT: Nim also catches a Defect (an index out of range); a Rust
+                // panic aborts.
+                set_last_state_error(&e.msg);
+                if last_state_reject_kind() == srkNone {
+                    set_last_state_reject_kind(srkCorrupt);
+                }
+                let kind = last_state_reject_kind();
+                restore_backup(|| self.apply_payload(&before));
+                self.cart.backup.dirty = dirty;
+                self.slot2.savestate_set_save_dirty(dirty2);
+                set_last_state_reject_kind(kind);
+                false
+            }
         }
     }
-}
 
-/// Apply a bare payload (`state_payload`), for the in-memory snapshots of
-/// rewind and run-ahead: no header, ROM check or payload hash. The preamble
-/// and every range guard still apply, and a refusal leaves the machine
-/// untouched.
-pub fn load_state_payload(n: &mut Nds, payload: &[u8]) -> bool {
-    set_last_state_reject_kind(srkNone);
-    set_last_state_error("");
-    if payload.is_empty() {
-        set_last_state_error("empty DS state payload");
-        set_last_state_reject_kind(srkTruncated);
-        return false;
-    }
-    apply_checked(n, payload)
-}
-
-/// A payload this machine took itself (a rewind ring's, run-ahead's
-/// snapshot), applied without a backup walk first. False (the machine
-/// part-applied) only if it is refused anyway. `as_new` = false keeps the
-/// save chips' dirty flags and HD 3D's history.
-pub fn load_own_payload(n: &mut Nds, payload: &[u8], as_new: bool) -> bool {
-    set_last_state_reject_kind(srkNone);
-    set_last_state_error("");
-    if payload.is_empty() {
-        return false;
-    }
-    let dirty = n.cart.backup.dirty;
-    let dirty2 = save_dirty(&n.slot2);
-    if let Err(e) = apply_new(n, payload, as_new) {
-        set_last_state_error(&e.msg);
-        set_last_state_reject_kind(srkCorrupt);
-        return false;
-    }
-    if !as_new {
-        n.cart.backup.dirty = dirty;
-        set_save_dirty(&mut n.slot2, dirty2);
-    }
-    true
-}
-
-/// Validate and apply a state image (plain or packed). False on refusal,
-/// the machine untouched; `last_state_reject_kind` says why and
-/// `last_state_error` gives the detail.
-pub fn load_state_bytes(n: &mut Nds, data: &[u8]) -> bool {
-    set_last_state_reject_kind(srkNone);
-    set_last_state_error("");
-    let parsed = (|| -> Result<Vec<u8>, StateError> {
-        let img = unpack_state(data)?;
-        let sp = parse_state_payload(
-            &img,
-            ckNDS,
-            rom_identity(&n.cart.rom),
-            n.cart.rom.len() as u32,
-            "DS state",
-            &[],
-            WholeRom::default(),
-        )?;
-        if sp.rev != NDS_PAYLOAD_VERSION {
-            // no older DS revision exists to migrate from yet
-            return Err(state_error_kind(
-                &format!("DS state payload revision {} is not this build's ({})", sp.rev, NDS_PAYLOAD_VERSION),
-                srkIncompatible,
-            ));
-        }
-        if sp.payload.is_empty() {
-            return Err(state_error("DS state payload is empty"));
-        }
-        Ok(sp.payload)
-    })();
-    let payload = match parsed {
-        Ok(p) => p,
-        Err(e) => {
-            set_last_state_error(&e.msg);
+    /// Apply a bare payload (`state_payload`), for the in-memory snapshots of
+    /// rewind and run-ahead: no header, ROM check or payload hash. The preamble
+    /// and every range guard still apply, and a refusal leaves the machine
+    /// untouched.
+    pub fn load_state_payload(&mut self, payload: &[u8]) -> bool {
+        set_last_state_reject_kind(srkNone);
+        set_last_state_error("");
+        if payload.is_empty() {
+            set_last_state_error("empty DS state payload");
+            set_last_state_reject_kind(srkTruncated);
             return false;
         }
-    };
-    apply_checked(n, &payload)
-}
+        self.apply_checked(payload)
+    }
 
-/// `load_state_bytes` for bytes. PORT: NDS_SPLIT.md's runner form; Nim's
-/// never raises, so this is always `Ok`.
-pub fn load_state(n: &mut Nds, data: &[u8]) -> Result<bool, StateError> {
-    Ok(load_state_bytes(n, data))
+    /// A payload this machine took itself (a rewind ring's, run-ahead's
+    /// snapshot), applied without a backup walk first. False (the machine
+    /// part-applied) only if it is refused anyway. `as_new` = false keeps the
+    /// save chips' dirty flags and HD 3D's history.
+    pub fn load_own_payload(&mut self, payload: &[u8], as_new: bool) -> bool {
+        set_last_state_reject_kind(srkNone);
+        set_last_state_error("");
+        if payload.is_empty() {
+            return false;
+        }
+        let dirty = self.cart.backup.dirty;
+        let dirty2 = self.slot2.savestate_save_dirty();
+        if let Err(e) = self.apply_new(payload, as_new) {
+            set_last_state_error(&e.msg);
+            set_last_state_reject_kind(srkCorrupt);
+            return false;
+        }
+        if !as_new {
+            self.cart.backup.dirty = dirty;
+            self.slot2.savestate_set_save_dirty(dirty2);
+        }
+        true
+    }
+
+    /// Validate and apply a state image (plain or packed). False on refusal,
+    /// the machine untouched; `last_state_reject_kind` says why and
+    /// `last_state_error` gives the detail.
+    pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
+        set_last_state_reject_kind(srkNone);
+        set_last_state_error("");
+        let parsed = (|| -> Result<Vec<u8>, StateError> {
+            let img = unpack_state(data)?;
+            let sp = parse_state_payload(
+                &img,
+                ckNDS,
+                rom_identity(&self.cart.rom),
+                self.cart.rom.len() as u32,
+                "DS state",
+                &[],
+                WholeRom::default(),
+            )?;
+            if sp.rev != NDS_PAYLOAD_VERSION {
+                // no older DS revision exists to migrate from yet
+                return Err(state_error_kind(
+                    &format!("DS state payload revision {} is not this build's ({})", sp.rev, NDS_PAYLOAD_VERSION),
+                    srkIncompatible,
+                ));
+            }
+            if sp.payload.is_empty() {
+                return Err(state_error("DS state payload is empty"));
+            }
+            Ok(sp.payload)
+        })();
+        let payload = match parsed {
+            Ok(p) => p,
+            Err(e) => {
+                set_last_state_error(&e.msg);
+                return false;
+            }
+        };
+        self.apply_checked(&payload)
+    }
+
+    /// `load_state_bytes` for bytes. PORT: NDS_SPLIT.md's runner form; Nim's
+    /// never raises, so this is always `Ok`.
+    pub fn load_state(&mut self, data: &[u8]) -> Result<bool, StateError> {
+        Ok(self.load_state_bytes(data))
+    }
 }
 
 #[cfg(test)]
@@ -2754,7 +2770,7 @@ mod tests {
     #[test]
     fn layout_hash_is_nims() {
         let mut n = Box::new(Nds::default());
-        let text = state_layout(&mut n);
+        let text = n.state_layout();
         let h = fnv1a(text.as_bytes()) | 1;
         assert_eq!(h, NIM_LAYOUT_HASH, "layout differs from Nim's:\n{text}");
     }

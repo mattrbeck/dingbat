@@ -268,9 +268,9 @@ pub fn build_nds(rom_path: &str, paths: &NdsPaths) -> BuiltNds {
     };
     let save = read_bytes(&g.save_path);
     if save.len() > 0 {
-        backup::set_data(&mut g.core.cart.backup, save);
+        g.core.cart.backup.set_data(save);
     }
-    nds::set_lid(&mut g.core, false);
+    g.core.set_lid(false);
     BuiltNds { game: Some(g), ..Default::default() }
 }
 
@@ -320,11 +320,11 @@ const NDS_EXTRA_OF: [NdsButton; DsInput::COUNT] = [nbX, nbY];
 
 /// A GB/GBA input (bound as the player has them) on the DS's own button.
 pub fn press(g: &mut NdsGame, inp: Input, pressed: bool) {
-    nds::set_button(&mut g.core, NDS_BUTTON_OF[inp.ord() as usize], pressed);
+    g.core.set_button(NDS_BUTTON_OF[inp.ord() as usize], pressed);
 }
 
 pub fn press_ds_input(g: &mut NdsGame, inp: DsInput, pressed: bool) {
-    nds::set_button(&mut g.core, NDS_EXTRA_OF[inp.ord() as usize], pressed);
+    g.core.set_button(NDS_EXTRA_OF[inp.ord() as usize], pressed);
 }
 
 /// `touch_point`'s result.
@@ -356,14 +356,14 @@ pub fn touch_point(mx: isize, my: isize, view: (isize, isize, isize, isize)) -> 
 pub fn set_touch(g: &mut NdsGame, x: isize, y: isize, down: bool) {
     g.stylus = down && !g.lid_closed;
     let s = g.stylus;
-    nds::set_touch(&mut g.core, x, y, s);
+    g.core.set_touch(x, y, s);
 }
 
 /// The stylus comes up where it was.
 pub fn lift_stylus(g: &mut NdsGame) {
     g.stylus = false;
     let (x, y) = (g.core.input.touch_x, g.core.input.touch_y);
-    nds::set_touch(&mut g.core, x, y, false);
+    g.core.set_touch(x, y, false);
 }
 
 /// Close or open the hinge (opening raises the ARM7's lid IRQ; a game
@@ -373,7 +373,7 @@ pub fn set_lid(g: &mut NdsGame, closed: bool) {
     if closed {
         set_touch(g, 0, 0, false);
     }
-    nds::set_lid(&mut g.core, closed);
+    g.core.set_lid(closed);
 }
 
 /// What the desktop names this game's slot files by (persist.nim).
@@ -385,13 +385,13 @@ pub fn state_identity(g: &mut NdsGame) -> u32 {
 /// the DS off (the web's rule).
 pub fn save_state_file(g: &mut NdsGame, path: &str) -> bool {
     set_last_state_error("");
-    if nds::powered_off(&mut g.core) {
+    if g.core.powered_off() {
         set_last_state_error("the game switched the DS off");
         return false;
     }
     let r: std::io::Result<()> = (|| {
         std::fs::create_dir_all(parent_dir(path))?;
-        write_file_atomic(path, &pack_state(&savestate::state_bytes(&mut g.core, true)), true)
+        write_file_atomic(path, &pack_state(&g.core.state_bytes(true)), true)
     })();
     match r {
         Ok(()) => true,
@@ -421,15 +421,15 @@ pub fn load_state_file(g: &mut NdsGame, path: &str) -> bool {
             return false;
         }
     };
-    let result = savestate::load_state_bytes(&mut g.core, &data);
+    let result = g.core.load_state_bytes(&data);
     if result {
         let lid = g.lid_closed;
-        nds::set_lid(&mut g.core, lid);
+        g.core.set_lid(lid);
         if !g.stylus && g.core.input.touching {
             let (x, y) = (g.core.input.touch_x, g.core.input.touch_y);
-            nds::set_touch(&mut g.core, x, y, false);
+            g.core.set_touch(x, y, false);
         }
-        spu::clear_samples(&mut g.core.spu);
+        g.core.spu.clear_samples();
     } else {
         eprintln!("Load state failed: {}", last_state_error());
     }
@@ -438,33 +438,33 @@ pub fn load_state_file(g: &mut NdsGame, path: &str) -> bool {
 
 /// A state image (plain or packed) made for this game; never raises.
 pub fn state_is_for(g: &mut NdsGame, data: &[u8]) -> bool {
-    savestate::state_is_for(&g.core, data)
+    g.core.state_is_for(data)
 }
 
 /// The game shut the DS down: both screens black, no sound, no states.
 pub fn powered_off(g: &mut NdsGame) -> bool {
-    nds::powered_off(&mut g.core)
+    g.core.powered_off()
 }
 
 /// Asleep (the lid shut, or the game's own sleep) or switched off.
 pub fn asleep(g: &mut NdsGame) -> bool {
-    nds::asleep(&mut g.core)
+    g.core.asleep()
 }
 
 /// A rewind ring's snapshot: aligned, so deltas between two line up.
 pub fn rewind_payload(g: &mut NdsGame) -> Vec<u8> {
-    savestate::state_payload(&mut g.core, true)
+    g.core.state_payload(true)
 }
 
 /// A snapshot this game took for the ring; the lid is then where the
 /// snapshot had it.
 pub fn rewind_apply(g: &mut NdsGame, snap: &[u8]) -> bool {
-    let result = savestate::load_own_payload(&mut g.core, snap, true);
+    let result = g.core.load_own_payload(snap, true);
     g.lid_closed = g.core.input.lid_closed;
     g.stylus = false;
     if g.core.input.touching {
         let (x, y) = (g.core.input.touch_x, g.core.input.touch_y);
-        nds::set_touch(&mut g.core, x, y, false);
+        g.core.set_touch(x, y, false);
     }
     result
 }
@@ -476,7 +476,7 @@ pub fn rewind_apply(g: &mut NdsGame, snap: &[u8]) -> bool {
 // states are unchanged; window and touch screen keep to the 1x picture.
 
 pub fn hd_scale(g: &mut NdsGame) -> isize {
-    nds::hd_scale(&mut g.core)
+    g.core.hd_scale()
 }
 
 /// 1 = off, 2..4; no-op when unchanged (the presenter calls every frame).
@@ -486,17 +486,17 @@ pub fn hd_scale(g: &mut NdsGame) -> isize {
 /// frontend.
 pub fn set_hd(g: &mut NdsGame, scale: isize) {
     let k = scale.clamp(1, 4);
-    if k == nds::hd_scale(&mut g.core) {
+    if k == g.core.hd_scale() {
         return;
     }
-    nds::set_hd_scale(&mut g.core, k);
-    gpu::hd_restart(&mut g.core);
+    g.core.set_hd_scale(k);
+    g.core.hd_restart();
 }
 
 /// The picture shown, top screen above bottom: 256x384, or 256k x 384k
 /// with HD 3D at k (the presenter's texture).
 pub fn screen_size(g: &mut NdsGame) -> (isize, isize) {
-    let k = nds::hd_scale(&mut g.core);
+    let k = g.core.hd_scale();
     (NDS_W * k, NDS_H * k)
 }
 
@@ -567,8 +567,8 @@ pub fn audio_ahead(g: &mut NdsGame) -> bool {
 /// the SPU makes nothing, so a frame of silence keeps the device clock
 /// pacing frames at real speed.
 pub fn queue_audio(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bool) {
-    let made = spu::sample_count(&g.core.spu);
-    let n = if nds::asleep(&mut g.core) { core::cmp::max(made, NDS_FRAME_SAMPLES) } else { made };
+    let made = g.core.spu.sample_count();
+    let n = if g.core.asleep() { core::cmp::max(made, NDS_FRAME_SAMPLES) } else { made };
     if n == 0 {
         return;
     }
@@ -584,7 +584,7 @@ pub fn queue_audio(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bo
             g.core.spu.samples[i]
         };
     }
-    spu::clear_samples(&mut g.core.spu);
+    g.core.spu.clear_samples();
     let mut frames = n;
     if g.turbo && g.sync {
         if pitch_correct && !silent {
@@ -645,7 +645,7 @@ pub fn queue_audio(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bo
 
 /// One frame (to the next V-blank), its sound queued, the battery followed.
 pub fn run_frame(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bool) {
-    nds::run_frame(&mut g.core);
+    g.core.run_frame();
     queue_audio(g, volume, mute, pitch_correct);
     after_frame(g);
 }

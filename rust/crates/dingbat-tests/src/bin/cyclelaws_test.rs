@@ -21,7 +21,7 @@ const Marker: u32 = 0x02000FFC; // payloadrun.s: every argument has run
 fn word(emu: &mut Gba, a: u32) -> u32 {
     let mut result = 0u32;
     for k in 0u32..=3 {
-        result = result | ((read_byte(emu, a + k) as u32) << (8 * k));
+        result = result | ((emu.read_byte(a + k) as u32) << (8 * k));
     }
     result
 }
@@ -106,11 +106,11 @@ fn run(failures: &mut isize, bios: &str) {
             continue;
         }
         let mut emu = new_gba(bios, &rom, false, bios.len() == 0, false).expect("new_gba");
-        post_init(&mut emu).expect("post_init");
+        emu.post_init().expect("post_init");
         // No peeking until the run is over: a debugger's read moves the open-bus
         // latch like any other, and breakram's loop is reading that latch.
         for _ in 1..=law.get("frames").get_int() {
-            step_frame(&mut emu);
+            emu.step_frame();
         }
         if word(&mut emu, Marker) != 0x600D0000u32 {
             println!("  FAIL {} {} never finished", label, rom);

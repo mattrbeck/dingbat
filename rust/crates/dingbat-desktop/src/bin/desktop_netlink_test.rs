@@ -15,12 +15,9 @@
 
 use dingbat_core::common::linkproto::{
     LINK_CLOCK_PAUSED, LINK_MODE_MULTI, LINK_MODE_NORMAL8, LINK_SYSTEM_GBA, LinkDecoder, LinkMsg, LinkMsgType,
-    MsgClock, encode_clock, encode_hello, feed, kind, lmBye, lmHello, next,
+    MsgClock, encode_clock, encode_hello, lmBye, lmHello,
 };
-use dingbat_core::gba::{
-    Gba, NetLink, SioDriverKind, id, new_gba, peer_paused, post_init, run_until_frame, set_paused_net_link, stalled,
-    step_frame_for,
-};
+use dingbat_core::gba::{Gba, NetLink, SioDriverKind, new_gba};
 use dingbat_desktop::link_cable::*;
 use dingbat_desktop::sys::net::{SOMAXCONN, select_read};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
@@ -43,7 +40,7 @@ const BASE_PORT: isize = 47930;
 
 fn new_core() -> Box<Gba> {
     let mut result = new_gba("", ROM, false, true, false).unwrap();
-    post_init(&mut result).unwrap();
+    result.post_init().unwrap();
     result
 }
 
@@ -111,10 +108,10 @@ fn read_msgs(p: &mut Peer, wait_ms: i64) -> Vec<LinkMsg> {
         if n <= 0 {
             break;
         }
-        feed(&mut p.dec, &buf[..n as usize]);
+        p.dec.feed(&buf[..n as usize]);
     }
     let mut m = LinkMsg::default();
-    while next(&mut p.dec, &mut m).unwrap() {
+    while p.dec.next(&mut m).unwrap() {
         result.push(m);
     }
     result
@@ -168,7 +165,7 @@ fn main() {
         send(&mut peer, b"\x00\x00\x00\x00"); // payload length 0: not a legal frame
         let mut raised = String::new();
         for _ in 0..200 {
-            if let Err(e) = step_frame_for(nl.as_mut().unwrap(), 20) {
+            if let Err(e) = nl.as_mut().unwrap().step_frame_for(20) {
                 raised = format!("NetLinkError: {}", e.msg);
                 break;
             }
@@ -198,7 +195,7 @@ fn main() {
         let mut c0 = Instant::now();
         for _ in 0..5 {
             c0 = Instant::now();
-            if step_frame_for(nl.as_mut().unwrap(), 20).is_err() {
+            if nl.as_mut().unwrap().step_frame_for(20).is_err() {
                 lost = true;
                 worst = worst.max(ms_since(c0));
                 break;
@@ -215,18 +212,18 @@ fn main() {
         clock(&mut peer, 0, LINK_MODE_NORMAL8, LINK_CLOCK_PAUSED);
         let t0 = Instant::now();
         while worst < 200 && ms_since(t0) < 1000 {
-            if step_frame_for(nl.as_mut().unwrap(), 20).is_err() {
+            if nl.as_mut().unwrap().step_frame_for(20).is_err() {
                 lost = true;
                 break;
             }
         }
         check(f, !lost, "a peer paused for 1 s (over 3x the stall timeout) keeps the link");
-        check(f, peer_paused(nl.as_ref().unwrap()), "the window can say your friend paused");
+        check(f, nl.as_ref().unwrap().peer_paused(), "the window can say your friend paused");
         // The peer resumes but never advances: now it is a lost peer.
         clock(&mut peer, 0, LINK_MODE_NORMAL8, 0);
         let t1 = Instant::now();
         while ms_since(t1) < 3000 {
-            if step_frame_for(nl.as_mut().unwrap(), 20).is_err() {
+            if nl.as_mut().unwrap().step_frame_for(20).is_err() {
                 lost = true;
                 break;
             }
@@ -241,7 +238,7 @@ fn main() {
         let mut gba2 = Some(new_core());
         let (mut nl2, mut peer2) = host_and_pair(&mut lc, &mut gba2, BASE_PORT + 2);
         let _ = read_msgs(&mut peer2, 100);
-        set_paused_net_link(nl2.as_mut().unwrap(), true).unwrap();
+        nl2.as_mut().unwrap().set_paused_net_link(true).unwrap();
         let mut got_paused = false;
         for m in read_msgs(&mut peer2, 200) {
             if let MsgClock(c) = m {
@@ -251,7 +248,7 @@ fn main() {
             }
         }
         check(f, got_paused, "pausing sends a CLOCK with the paused bit");
-        set_paused_net_link(nl2.as_mut().unwrap(), false).unwrap();
+        nl2.as_mut().unwrap().set_paused_net_link(false).unwrap();
         let mut got_resumed = false;
         for m in read_msgs(&mut peer2, 200) {
             if let MsgClock(c) = m {
@@ -279,14 +276,14 @@ fn main() {
         clock(&mut peer, i32::MAX as i64, LINK_MODE_MULTI, 0);
         let t0 = Instant::now();
         while ms_since(t0) < 3000 {
-            if !step_frame_for(nl.as_mut().unwrap(), 20).unwrap() && stalled(nl.as_ref().unwrap()) {
+            if !nl.as_mut().unwrap().step_frame_for(20).unwrap() && nl.as_ref().unwrap().stalled() {
                 break;
             }
         }
         let busy_before = (nl.as_ref().unwrap().core.gba.serial.siocnt & 0x80) != 0;
         check(
             f,
-            stalled(nl.as_ref().unwrap()) && busy_before,
+            nl.as_ref().unwrap().stalled() && busy_before,
             "the parent's transfer is parked waiting for the REPLY (SIOCNT busy)",
         );
         teardown(&mut lc, &mut gba, &mut nl, "lost the connection to your friend");
@@ -299,7 +296,7 @@ fn main() {
         check(f, lc.status.starts_with("Link ended: "), &format!("the window says the link ended ({})", lc.status));
         let mut got_bye = false;
         for m in read_msgs(&mut peer, 200) {
-            if kind(&m) == lmBye {
+            if m.kind() == lmBye {
                 got_bye = true;
             }
         }
@@ -512,7 +509,7 @@ fn main() {
                 saw_handshake = true;
                 // The game keeps running single-player meanwhile, on its own cable.
                 let g = pending_gba(&mut lc).unwrap();
-                run_until_frame(g);
+                g.run_until_frame();
                 if is_remote(g) {
                     plugged = true;
                 }
@@ -572,7 +569,7 @@ fn main() {
             );
             let mut kinds: Vec<LinkMsgType> = Vec::new();
             for m in read_msgs(&mut peer, 300) {
-                kinds.push(kind(&m));
+                kinds.push(m.kind());
             }
             check(
                 f,
@@ -678,7 +675,7 @@ fn main() {
         }
         check(
             f,
-            la.is_some() && lb.is_some() && id(la.as_ref().unwrap()) == 0 && id(lb.as_ref().unwrap()) == 1,
+            la.is_some() && lb.is_some() && la.as_ref().unwrap().id() == 0 && lb.as_ref().unwrap().id() == 1,
             "the two paired as host and guest",
         );
         check(f, worst < 100, &format!("no iteration waited on the other (longest {} ms)", worst));
@@ -691,10 +688,10 @@ fn main() {
         let mut frames = 0;
         let t1 = Instant::now();
         while frames < 30 && ms_since(t1) < 5000 {
-            if step_frame_for(la.as_mut().unwrap(), 8).unwrap() {
+            if la.as_mut().unwrap().step_frame_for(8).unwrap() {
                 frames += 1;
             }
-            let _ = step_frame_for(lb.as_mut().unwrap(), 8).unwrap();
+            let _ = lb.as_mut().unwrap().step_frame_for(8).unwrap();
         }
         check(f, frames == 30, &format!("and the link runs frames ({} in {} ms)", frames, ms_since(t1)));
         teardown(&mut host, &mut ga, &mut la, "");

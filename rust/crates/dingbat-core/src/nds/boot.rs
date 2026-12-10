@@ -191,12 +191,12 @@ pub fn direct_boot(n: &mut Nds) {
     // PORT: Nim's unused bus objects `b9`, `b7` (discarded at the end) are dropped.
     for i in 0..arm9_size {
         if arm9_off + i < rom.len() as isize {
-            write9::<8, false, false>(n, arm9_ram + i as u32, rom[(arm9_off + i) as usize] as u32);
+            n.write9::<8, false, false>(arm9_ram + i as u32, rom[(arm9_off + i) as usize] as u32);
         }
     }
     for i in 0..arm7_size {
         if arm7_off + i < rom.len() as isize {
-            write7::<8>(n, arm7_ram + i as u32, rom[(arm7_off + i) as usize] as u32);
+            n.write7::<8>(arm7_ram + i as u32, rom[(arm7_off + i) as usize] as u32);
         }
     }
     // Secure area: the BIOS decrypts the first 2 KB, checks the "encryObj" ID
@@ -205,7 +205,7 @@ pub fn direct_boot(n: &mut Nds) {
         let mut area = rom[0x4000..0x4800].to_vec();
         if cartcrypt::boot_secure_area(&rom, &n.cart.key1_table, &mut area) {
             for i in 0..0x800usize {
-                write9::<8, false, false>(n, arm9_ram + i as u32, area[i] as u32);
+                n.write9::<8, false, false>(arm9_ram + i as u32, area[i] as u32);
             }
         } else if n.cart.key1_table.len() == 0 && area.iter().any(|&it| it != 0) {
             eprintln!(
@@ -241,7 +241,7 @@ pub fn direct_boot(n: &mut Nds) {
     m16(n, 0x027FFC10u32, 0x5835);
     m32(n, 0x027FF880u32, 7);
     m32(n, 0x027FF884u32, 6);
-    let uso = spi::user_settings_offset(&n.spi) as u32;
+    let uso = n.spi.user_settings_offset() as u32;
     m32(n, 0x027FF868u32, uso);
     // as the real firmware leaves them: the firmware's part-5 CRC16
     // (fmw[026h]), the ARM7 RAM address (cart[038h]) and the boot flags
@@ -249,12 +249,12 @@ pub fn direct_boot(n: &mut Nds) {
     m16(n, 0x027FF874u32, fw_crc);
     m32(n, 0x027FF860u32, rd32(&rom, 0x38));
     m32(n, 0x027FF890u32, 0xB0002A22u32);
-    let gba = slot2::gba_header_info(&n.slot2); // 0xFF: no GBA cart
+    let gba = n.slot2.gba_header_info(); // 0xFF: no GBA cart
     for i in 0..12usize {
         n.main_ram[0x3FFC30 + i] = gba[i];
     }
     m16(n, 0x027FFC40u32, 1); // boot indicator
-    let us = spi::user_settings(&n.spi);
+    let us = n.spi.user_settings();
     for i in 0..0x70isize {
         n.main_ram[(0x3FFC80 + i) as usize] = n.spi.firmware[(us + i) as usize];
     }
@@ -268,15 +268,15 @@ pub fn direct_boot(n: &mut Nds) {
     n.slot7_t = timing::slot_timing(n.exmem7_lo);
     // LCDs, both 2D engines, 3D rendering + geometry, engine A on top: what
     // the real firmware leaves at the cart's entry
-    gpu::write_powcnt1(&mut n.gpu, 0x820F);
+    n.gpu.write_powcnt1(0x820F);
     n.powcnt2 = 1;
     n.wifiwaitcnt = 0x30; // the firmware's (GBATEK; the reference's direct boot too)
     n.biosprot = 0x1204;
     n.cart.romctrl = 0x2000_0000u32; // reset released, KEY2 data mode
     // CP15 and CPUs as the BIOS's own hand-off leaves them (boot.nim says why).
-    cp15::reset(&mut n.cp15);
-    cp15::write(&mut n.cp15, 0, 9, 1, 0, 0x0080000Au32);
-    cp15::write(&mut n.cp15, 0, 1, 0, 0, 0x00012078u32);
+    n.cp15.reset();
+    n.cp15.write(0, 9, 1, 0, 0x0080000Au32);
+    n.cp15.write(0, 1, 0, 0, 0x00012078u32);
     // The BIOS hand-off leaves the protection unit off but doesn't touch its
     // regions, permissions or cache bits. Assumed: a reference core's values.
     for (cm, v) in [
@@ -289,56 +289,58 @@ pub fn direct_boot(n: &mut Nds) {
         (6, 0xFFFF_001Du32),
         (7, 0x027F_F017u32),
     ] {
-        cp15::write(&mut n.cp15, 0, 6, cm, 0, v);
+        n.cp15.write(0, 6, cm, 0, v);
     }
-    cp15::write(&mut n.cp15, 0, 5, 0, 2, 0x1511_1011u32); // data permissions
-    cp15::write(&mut n.cp15, 0, 5, 0, 3, 0x0510_0011u32); // code permissions
-    cp15::write(&mut n.cp15, 0, 2, 0, 0, 0x42); // data cachable: regions 1, 6
-    cp15::write(&mut n.cp15, 0, 2, 0, 1, 0x42); // code cachable
-    cp15::write(&mut n.cp15, 0, 3, 0, 0, 0x02); // write buffer: region 1
-    cp15::write(&mut n.cp15, 0, 9, 1, 1, 0x20);
-    timing::update_regions(&mut n.tm, &n.cp15);
-    fetch_paths_off(n);
-    n.arm9.vector_base = cp15::vector_base(&n.cp15);
-    cpu::set_cpsr(&mut n.arm9, mSYS as u32 | cpu::FLAG_F);
-    cpu::set_mode_sp(&mut n.arm9, mSYS, 0x00803EC0u32);
-    cpu::set_mode_sp(&mut n.arm9, mIRQ, 0x00803FA0u32);
-    cpu::set_mode_sp(&mut n.arm9, mSVC, 0x00803FC0u32);
+    n.cp15.write(0, 5, 0, 2, 0x1511_1011u32); // data permissions
+    n.cp15.write(0, 5, 0, 3, 0x0510_0011u32); // code permissions
+    n.cp15.write(0, 2, 0, 0, 0x42); // data cachable: regions 1, 6
+    n.cp15.write(0, 2, 0, 1, 0x42); // code cachable
+    n.cp15.write(0, 3, 0, 0, 0x02); // write buffer: region 1
+    n.cp15.write(0, 9, 1, 1, 0x20);
+    n.tm.update_regions(&n.cp15);
+    n.fetch_paths_off();
+    n.arm9.vector_base = n.cp15.vector_base();
+    n.arm9.set_cpsr(mSYS as u32 | cpu::FLAG_F);
+    n.arm9.set_mode_sp(mSYS, 0x00803EC0u32);
+    n.arm9.set_mode_sp(mIRQ, 0x00803FA0u32);
+    n.arm9.set_mode_sp(mSVC, 0x00803FC0u32);
     n.arm9.r[12] = arm9_entry;
     n.arm9.r[14] = arm9_entry;
     // ARM state: the PC's low two bits are not there. The fetch paths count
     // on a word-aligned PC to stay inside the block they read.
     n.arm9.next_pc = arm9_entry & !3u32;
-    cpu::set_cpsr(&mut n.arm7, mSYS as u32 | cpu::FLAG_F);
-    cpu::set_mode_sp(&mut n.arm7, mSYS, 0x0380FF00u32);
-    cpu::set_mode_sp(&mut n.arm7, mIRQ, 0x0380FFB0u32);
-    cpu::set_mode_sp(&mut n.arm7, mSVC, 0x0380FFDCu32);
+    n.arm7.set_cpsr(mSYS as u32 | cpu::FLAG_F);
+    n.arm7.set_mode_sp(mSYS, 0x0380FF00u32);
+    n.arm7.set_mode_sp(mIRQ, 0x0380FFB0u32);
+    n.arm7.set_mode_sp(mSVC, 0x0380FFDCu32);
     n.arm7.r[12] = arm7_entry;
     n.arm7.r[14] = arm7_entry;
     n.arm7.next_pc = arm7_entry & !3u32;
     n.arm7.vector_base = 0;
 }
 
-/// Power-on: both CPUs at their reset vectors in the real BIOSes. Values not
-/// given by GBATEK are marked Assumed.
-pub fn firmware_boot(n: &mut Nds) {
-    n.wramcnt = 0; // Assumed: all shared WRAM to the ARM9
-    fetch_paths_off(n);
-    n.exmemcnt = 0x2000; // bit 13 reads set (GBATEK); ARM9 owns the slots
-    n.cart.owner_arm7 = false;
-    n.exmem7_lo = 0;
-    n.postflg9 = 0;
-    n.postflg7 = 0;
-    n.biosprot = 0; // GBATEK "BIOSPROT": zero on power-up
-    gpu::write_powcnt1(&mut n.gpu, 0); // Assumed: everything off
-    n.powcnt2 = 1; // GBATEK "POWCNT2": speakers on, wifi off
-    n.wifiwaitcnt = 0; // Assumed; the firmware sets 0030h
-    cart::power_on(&mut n.cart);
-    cp15::reset(&mut n.cp15);
-    n.arm9.vector_base = cp15::vector_base(&n.cp15);
-    cpu::set_cpsr(&mut n.arm9, mSVC as u32 | cpu::FLAG_I | cpu::FLAG_F);
-    n.arm9.next_pc = n.arm9.vector_base;
-    cpu::set_cpsr(&mut n.arm7, mSVC as u32 | cpu::FLAG_I | cpu::FLAG_F);
-    n.arm7.vector_base = 0;
-    n.arm7.next_pc = 0;
+impl Nds {
+    /// Power-on: both CPUs at their reset vectors in the real BIOSes. Values not
+    /// given by GBATEK are marked Assumed.
+    pub fn firmware_boot(&mut self) {
+        self.wramcnt = 0; // Assumed: all shared WRAM to the ARM9
+        self.fetch_paths_off();
+        self.exmemcnt = 0x2000; // bit 13 reads set (GBATEK); ARM9 owns the slots
+        self.cart.owner_arm7 = false;
+        self.exmem7_lo = 0;
+        self.postflg9 = 0;
+        self.postflg7 = 0;
+        self.biosprot = 0; // GBATEK "BIOSPROT": zero on power-up
+        self.gpu.write_powcnt1(0); // Assumed: everything off
+        self.powcnt2 = 1; // GBATEK "POWCNT2": speakers on, wifi off
+        self.wifiwaitcnt = 0; // Assumed; the firmware sets 0030h
+        self.cart.power_on();
+        self.cp15.reset();
+        self.arm9.vector_base = self.cp15.vector_base();
+        self.arm9.set_cpsr(mSVC as u32 | cpu::FLAG_I | cpu::FLAG_F);
+        self.arm9.next_pc = self.arm9.vector_base;
+        self.arm7.set_cpsr(mSVC as u32 | cpu::FLAG_I | cpu::FLAG_F);
+        self.arm7.vector_base = 0;
+        self.arm7.next_pc = 0;
+    }
 }

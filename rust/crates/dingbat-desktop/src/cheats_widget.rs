@@ -102,7 +102,7 @@ fn do_add(h: &mut dyn CheatsHost) {
         name = "Cheat ".to_string() + &(h.engine().unwrap().cheats.len() + 1).to_string();
     }
     let mut c = Cheat { name, codes, format: cfAuto, enabled: true, ..Default::default() };
-    reparse(h.engine().unwrap(), &mut c);
+    h.engine().unwrap().reparse(&mut c);
     if c.error.len() > 0 {
         h.w().add_error = c.error;
         return;

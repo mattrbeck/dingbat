@@ -13,7 +13,7 @@
 
 use dingbat_core::common::host::unix_now;
 use dingbat_core::gba::rtc_calendar::{from_bcd, from_calendar_seconds, local_zone_offset};
-use dingbat_core::nds::backup::{deselect, image_len, new_backup, set_data, transfer};
+use dingbat_core::nds::backup::{image_len, new_backup};
 use dingbat_core::nds::cart;
 use dingbat_core::nds::cart::new_cart;
 use dingbat_core::nds::divsqrt::{self, new_divsqrt};
@@ -46,19 +46,19 @@ fn to_hex(b: u8) -> String {
 // Maths unit
 
 fn div64(d: &mut DivSqrt, s: &mut NdsScheduler, mode: u32, n: i64, m: i64) {
-    divsqrt::write_reg(d, s, 0x280, mode, ALL);
-    divsqrt::write_reg(d, s, 0x290, (n as u64) as u32, ALL);
-    divsqrt::write_reg(d, s, 0x294, ((n as u64) >> 32) as u32, ALL);
-    divsqrt::write_reg(d, s, 0x298, (m as u64) as u32, ALL);
-    divsqrt::write_reg(d, s, 0x29C, ((m as u64) >> 32) as u32, ALL);
+    d.write_reg(s, 0x280, mode, ALL);
+    d.write_reg(s, 0x290, (n as u64) as u32, ALL);
+    d.write_reg(s, 0x294, ((n as u64) >> 32) as u32, ALL);
+    d.write_reg(s, 0x298, (m as u64) as u32, ALL);
+    d.write_reg(s, 0x29C, ((m as u64) >> 32) as u32, ALL);
 }
 
 fn q64(d: &DivSqrt, s: &mut NdsScheduler) -> u64 {
-    (divsqrt::read_reg(d, s, 0x2A0) as u64) | ((divsqrt::read_reg(d, s, 0x2A4) as u64) << 32)
+    (d.read_reg(s, 0x2A0) as u64) | ((d.read_reg(s, 0x2A4) as u64) << 32)
 }
 
 fn r64(d: &DivSqrt, s: &mut NdsScheduler) -> u64 {
-    (divsqrt::read_reg(d, s, 0x2A8) as u64) | ((divsqrt::read_reg(d, s, 0x2AC) as u64) << 32)
+    (d.read_reg(s, 0x2A8) as u64) | ((d.read_reg(s, 0x2AC) as u64) << 32)
 }
 
 fn divsqrt_unit() {
@@ -72,7 +72,7 @@ fn divsqrt_unit() {
     div64(d, s, 0, 5, 0);
     // DIV0: result -1 (sign opposite to the numerator), upper half inverted
     check(q64(d, s) == 0x0000_0000_FFFF_FFFFu64 && r64(d, s) == 5, "32/32 by zero: -1 with upper half inverted", "");
-    check((divsqrt::read_reg(d, s, 0x280) & 0x4000) != 0, "DIV0 flag on a zero 64-bit denominator", "");
+    check((d.read_reg(s, 0x280) & 0x4000) != 0, "DIV0 flag on a zero 64-bit denominator", "");
     div64(d, s, 0, i32::MIN as i64, -1);
     check(q64(d, s) == 0x0000_0000_8000_0000u64, "32/32 -MAX/-1: -MAX with upper half inverted", "");
     div64(d, s, 1, -1_000_000_000_000i64, 3);
@@ -81,37 +81,33 @@ fn divsqrt_unit() {
     check(q64(d, s) == 0x8000_0000_0000_0000u64, "64/64 -MAX/-1 = -MAX", "");
     div64(d, s, 1, 9, 0x1_0000_0000i64);
     check(
-        (divsqrt::read_reg(d, s, 0x280) & 0x4000) == 0 && q64(d, s) == 0xFFFF_FFFF_FFFF_FFFFu64,
+        (d.read_reg(s, 0x280) & 0x4000) == 0 && q64(d, s) == 0xFFFF_FFFF_FFFF_FFFFu64,
         "64/32 by a denominator whose low half is 0: -1, no DIV0 flag",
         "",
     );
     // busy: 34 bus cycles = 68 master
     s.now = 1000;
     div64(d, s, 2, 10, 3);
-    check((divsqrt::read_reg(d, s, 0x280) & 0x8000) != 0, "busy right after the write", "");
+    check((d.read_reg(s, 0x280) & 0x8000) != 0, "busy right after the write", "");
     s.now = 1000 + 67;
-    check((divsqrt::read_reg(d, s, 0x280) & 0x8000) != 0, "busy at 33.5 bus cycles", "");
+    check((d.read_reg(s, 0x280) & 0x8000) != 0, "busy at 33.5 bus cycles", "");
     s.now = 1000 + 68;
-    check((divsqrt::read_reg(d, s, 0x280) & 0x8000) == 0, "ready after 34 bus cycles", "");
+    check((d.read_reg(s, 0x280) & 0x8000) == 0, "ready after 34 bus cycles", "");
     // roots
-    divsqrt::write_reg(d, s, 0x2B0, 1, ALL);
-    divsqrt::write_reg(d, s, 0x2B8, ALL, ALL);
-    divsqrt::write_reg(d, s, 0x2BC, ALL, ALL);
-    check(divsqrt::read_reg(d, s, 0x2B4) == 0xFFFF_FFFFu32, "sqrt(2^64 - 1) = 2^32 - 1", "");
-    divsqrt::write_reg(d, s, 0x2B8, 0, ALL);
-    divsqrt::write_reg(d, s, 0x2BC, 0x4000_0000u32, ALL);
-    check(divsqrt::read_reg(d, s, 0x2B4) == 0x8000_0000u32, "sqrt(2^62) = 2^31", "");
-    divsqrt::write_reg(d, s, 0x2B0, 0, ALL); // 32-bit mode ignores the upper word
-    check(divsqrt::read_reg(d, s, 0x2B4) == 0, "32-bit root ignores PARAM's upper half", "");
+    d.write_reg(s, 0x2B0, 1, ALL);
+    d.write_reg(s, 0x2B8, ALL, ALL);
+    d.write_reg(s, 0x2BC, ALL, ALL);
+    check(d.read_reg(s, 0x2B4) == 0xFFFF_FFFFu32, "sqrt(2^64 - 1) = 2^32 - 1", "");
+    d.write_reg(s, 0x2B8, 0, ALL);
+    d.write_reg(s, 0x2BC, 0x4000_0000u32, ALL);
+    check(d.read_reg(s, 0x2B4) == 0x8000_0000u32, "sqrt(2^62) = 2^31", "");
+    d.write_reg(s, 0x2B0, 0, ALL); // 32-bit mode ignores the upper word
+    check(d.read_reg(s, 0x2B4) == 0, "32-bit root ignores PARAM's upper half", "");
     s.now = 5000;
-    divsqrt::write_reg(d, s, 0x2B8, 99, ALL);
-    check(
-        divsqrt::read_reg(d, s, 0x2B4) == 9 && (divsqrt::read_reg(d, s, 0x2B0) & 0x8000) != 0,
-        "sqrt(99) = 9, busy",
-        "",
-    );
+    d.write_reg(s, 0x2B8, 99, ALL);
+    check(d.read_reg(s, 0x2B4) == 9 && (d.read_reg(s, 0x2B0) & 0x8000) != 0, "sqrt(99) = 9, busy", "");
     s.now = 5000 + 26;
-    check((divsqrt::read_reg(d, s, 0x2B0) & 0x8000) == 0, "root ready after 13 bus cycles", "");
+    check((d.read_reg(s, 0x2B0) & 0x8000) == 0, "root ready after 13 bus cycles", "");
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +125,7 @@ struct RtcRig {
 }
 
 fn rtc_write(g: &mut RtcRig, v: u16) {
-    rtc::write_reg(&mut g.r, &mut g.sched, &mut g.irq, v);
+    g.r.write_reg(&mut g.sched, &mut g.irq, v);
 }
 
 fn rtc_begin(g: &mut RtcRig) {
@@ -150,7 +146,7 @@ fn rtc_in(g: &mut RtcRig) -> u8 {
     for i in 0..=7 {
         rtc_write(g, DIR_IN | CS);
         rtc_write(g, DIR_IN | CS | SCK);
-        result = result | (((rtc::read_reg(&g.r) & 1) as u8) << i);
+        result = result | (((g.r.read_reg() & 1) as u8) << i);
     }
     result
 }
@@ -212,9 +208,9 @@ fn rtc_unit() {
 fn spi(b: &mut Backup, bytes: &[u8], pcs: &[u32]) -> Vec<u8> {
     let mut result = Vec::new();
     for (i, &v) in bytes.iter().enumerate() {
-        result.push(transfer(b, v, pcs[std::cmp::min(i, pcs.len() - 1)]));
+        result.push(b.transfer(v, pcs[std::cmp::min(i, pcs.len() - 1)]));
     }
-    deselect(b);
+    b.deselect();
     result
 }
 
@@ -264,7 +260,7 @@ fn backup_unit() {
     b = new_backup();
     let mut sv = vec![0u8; 8192];
     sv[5] = 0x42;
-    set_data(&mut b, sv);
+    b.set_data(sv);
     check(
         b.kind == bkEeprom && spi(&mut b, &[0x03u8, 0, 5, 0], &[0x100u32])[3] == 0x42,
         "an 8K save loads as a 16-bit EEPROM",
@@ -311,7 +307,7 @@ fn backup_chips() {
         (8192 * KB, 0x00u8, [0xC2u8, 0x20, 0x17]),
     ] {
         let mut b = new_backup();
-        set_data(&mut b, filled(size, 0xFF));
+        b.set_data(filled(size, 0xFF));
         let s = spi(&mut b, &[0x05u8, 0], &[0x100u32]);
         let r = spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32]);
         check(
@@ -327,7 +323,7 @@ fn backup_chips() {
     // page wrap: 8K EEPROM 32 bytes, 64K 128, 0.5K 16; FRAM none
     for (size, page) in [(8 * KB, 32isize), (64 * KB, 128)] {
         b = new_backup();
-        set_data(&mut b, filled(size, 0xFF));
+        b.set_data(filled(size, 0xFF));
         let mut w = vec![0x02u8, 0x00, (page - 2) as u8];
         for i in 0..=3 {
             w.push((0xA0 + i) as u8);
@@ -346,18 +342,18 @@ fn backup_chips() {
         );
     }
     b = new_backup();
-    set_data(&mut b, filled(512, 0xFF));
+    b.set_data(filled(512, 0xFF));
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x0Au8, 0x0F, 0x11, 0x22], &[0x100u32]);
     check(b.data[0x10F] == 0x11 && b.data[0x100] == 0x22, "0.5K EEPROM: WRHI wraps in its 16-byte page", "");
     b = new_backup();
-    set_data(&mut b, filled(32 * KB, 0xFF));
+    b.set_data(filled(32 * KB, 0xFF));
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x02u8, 0x00, 0xFF, 0x11, 0x22], &[0x100u32]);
     check(b.kind == bkFram && b.data[0xFF] == 0x11 && b.data[0x100] == 0x22, "FRAM: no page limit", "");
     // write protect (status bits 2-3), WRSR needs WREN and drops WEL
     b = new_backup();
-    set_data(&mut b, filled(64 * KB, 0xFF));
+    b.set_data(filled(64 * KB, 0xFF));
     let _ = spi(&mut b, &[0x01u8, 0x04], &[0x100u32]);
     check(spi(&mut b, &[0x05u8, 0], &[0x100u32])[1] == 0x00, "WRSR without WREN is ignored", "");
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
@@ -369,7 +365,7 @@ fn backup_chips() {
     let _ = spi(&mut b, &[0x02u8, 0xBF, 0xFF, 0x66], &[0x100u32]);
     check(b.data[0xC000] == 0xFF && b.data[0xBFFF] == 0x66, "WP: the upper quarter refuses writes", "");
     b = new_backup();
-    set_data(&mut b, filled(512 * KB, 0xFF));
+    b.set_data(filled(512 * KB, 0xFF));
     let _ = spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32]);
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x01u8, 0x0C], &[0x100u32]);
@@ -387,14 +383,14 @@ fn backup_files() {
         [(512, bkEeprom512), (8 * KB, bkEeprom), (32 * KB, bkFram), (64 * KB, bkEeprom), (128 * KB, bkEeprom128k)]
     {
         let mut b = new_backup();
-        set_data(&mut b, filled(size, 0x5A));
+        b.set_data(filled(size, 0x5A));
         check(b.kind == k && b.data.len() as isize == size && !b.dirty, &format!("{} bytes: {:?}", size, k), "");
     }
     // a FLASH-size file is a hint: the game's 3 address bytes confirm it
     let mut b = new_backup();
     let mut sv = filled(512 * KB, 0xFF);
     sv[0x40000] = 0x77;
-    set_data(&mut b, sv);
+    b.set_data(sv);
     let r = spi(&mut b, &[0x03u8, 0x04, 0x00, 0x00, 0], &cmd_pcs(3));
     check(
         b.kind == bkFlash && b.data.len() as isize == 512 * KB && r[4] == 0x77 && !b.dirty,
@@ -407,7 +403,7 @@ fn backup_files() {
     for i in 0..8 * KB {
         sv[i as usize] = (i & 0x7F) as u8;
     }
-    set_data(&mut b, sv);
+    b.set_data(sv);
     let r2 = spi(&mut b, &[0x03u8, 0x00, 0x05, 0], &cmd_pcs(2));
     check(
         b.kind == bkEeprom && b.data.len() as isize == 64 * KB && r2[3] == 5 && b.dirty && b.dropped == 0,
@@ -420,7 +416,7 @@ fn backup_files() {
     for i in 0..sv.len() {
         sv[i] = ((i % 512) ^ 0x33) as u8;
     }
-    set_data(&mut b, sv);
+    b.set_data(sv);
     let _ = spi(&mut b, &[0x03u8, 0x07, 0], &cmd_pcs(1));
     check(
         b.kind == bkEeprom512 && b.data.len() == 512 && b.data[7] == (7 ^ 0x33) && b.dropped == 0,
@@ -431,7 +427,7 @@ fn backup_files() {
     b = new_backup();
     sv = filled(300 * KB, 0x00);
     sv[(100 * KB) as usize] = 1;
-    set_data(&mut b, sv);
+    b.set_data(sv);
     let _ = spi(&mut b, &[0x03u8, 0x00, 0x00, 0], &cmd_pcs(2));
     check(
         b.kind == bkEeprom && b.dropped == 300 * KB - 64 * KB && !b.dirty,
@@ -441,7 +437,7 @@ fn backup_files() {
     // trimmed FLASH file: grows to the next FLASH size, erased
     b = new_backup();
     sv = filled(300 * KB, 0x12);
-    set_data(&mut b, sv);
+    b.set_data(sv);
     let _ = spi(&mut b, &[0x03u8, 0x00, 0x00, 0x00, 0], &cmd_pcs(3));
     check(
         b.kind == bkFlash
@@ -466,7 +462,7 @@ fn backup_files() {
         sv.push(ch);
     }
     check(image_len(&sv) == 8 * KB, "image_len finds the footer", "");
-    set_data(&mut b, sv);
+    b.set_data(sv);
     check(b.kind == bkEeprom && b.data.len() as isize == 8 * KB && b.dirty, "8K + footer: 8K EEPROM, stored raw", "");
     // no file: a FLASH grows to what the game addresses (1M, 8M games)
     b = new_backup();
@@ -508,7 +504,7 @@ fn backup_files() {
     }
     let mut c = new_cart(rom);
     check(c.backup.kind == bkEeprom && c.backup.data.len() as isize == 64 * KB, "ARFx: 64K EEPROM forced", "");
-    set_data(&mut c.backup, filled(512 * KB, 0xFF));
+    c.backup.set_data(filled(512 * KB, 0xFF));
     check(c.backup.kind == bkEeprom && c.backup.data.len() as isize == 64 * KB, "... whatever file it gets", "");
 }
 
@@ -520,36 +516,36 @@ fn ipc_unit() {
     let mut i9 = IrqCtl::default();
     let mut i7 = IrqCtl::default();
     let mut p = new_ipc();
-    ipc::write_fifocnt(&mut p, &mut i9, &mut i7, true, 0x8000 | 0x4, ALL); // ARM9: enable, send-empty IRQ
+    p.write_fifocnt(&mut i9, &mut i7, true, 0x8000 | 0x4, ALL); // ARM9: enable, send-empty IRQ
     check((i9.iff & (1u32 << 17)) != 0, "enabling send-empty IRQ over an empty FIFO raises IF.17", "");
     i9.iff = 0;
-    ipc::write_fifocnt(&mut p, &mut i9, &mut i7, false, 0x8000 | 0x400, ALL); // ARM7: enable, recv IRQ
-    ipc::send(&mut p, &mut i9, &mut i7, true, 0x1234);
+    p.write_fifocnt(&mut i9, &mut i7, false, 0x8000 | 0x400, ALL); // ARM7: enable, recv IRQ
+    p.send(&mut i9, &mut i7, true, 0x1234);
     check((i7.iff & (1u32 << 18)) != 0, "a word into an empty FIFO raises the receiver's IF.18", "");
     check(
-        ipc::recv(&mut p, &mut i9, &mut i7, false) == 0x1234 && (i9.iff & (1u32 << 17)) != 0,
+        p.recv(&mut i9, &mut i7, false) == 0x1234 && (i9.iff & (1u32 << 17)) != 0,
         "emptying the FIFO raises the sender's IF.17",
         "",
     );
     check(
-        ipc::recv(&mut p, &mut i9, &mut i7, false) == 0x1234 && (ipc::read_fifocnt(&p, false) & 0x4000) != 0,
+        p.recv(&mut i9, &mut i7, false) == 0x1234 && (p.read_fifocnt(false) & 0x4000) != 0,
         "reading an empty FIFO repeats the last word and sets the error bit",
         "",
     );
     i9.iff = 0;
-    ipc::send(&mut p, &mut i9, &mut i7, true, 1);
-    ipc::send(&mut p, &mut i9, &mut i7, true, 2);
-    ipc::write_fifocnt(&mut p, &mut i9, &mut i7, true, 0x8000 | 0x4 | 0x8, ALL); // clear
+    p.send(&mut i9, &mut i7, true, 1);
+    p.send(&mut i9, &mut i7, true, 2);
+    p.write_fifocnt(&mut i9, &mut i7, true, 0x8000 | 0x4 | 0x8, ALL); // clear
     check(
-        (i9.iff & (1u32 << 17)) != 0 && (ipc::read_fifocnt(&p, true) & 1) != 0,
+        (i9.iff & (1u32 << 17)) != 0 && (p.read_fifocnt(true) & 1) != 0,
         "clearing a non-empty send FIFO raises IF.17",
         "",
     );
     for k in 0..=16 {
-        ipc::send(&mut p, &mut i9, &mut i7, true, k as u32);
+        p.send(&mut i9, &mut i7, true, k as u32);
     }
     check(
-        (ipc::read_fifocnt(&p, true) & 0x4000) != 0 && (ipc::read_fifocnt(&p, true) & 2) != 0,
+        (p.read_fifocnt(true) & 0x4000) != 0 && (p.read_fifocnt(true) & 2) != 0,
         "a 17th word sets the error bit and the FIFO reads full",
         "",
     );
@@ -568,37 +564,37 @@ fn cart_unit() {
     let mut irq9 = IrqCtl::default();
     let mut irq7 = IrqCtl::default();
     let mut c = new_cart(rom.clone());
-    cart::write_reg(&mut c, &mut irq9, &mut irq7, &mut s, 0x1A0, 0x8000 | 0x4000, 0xFFFF, 0, false); // slot on, transfer IRQ
-    cart::write_reg(&mut c, &mut irq9, &mut irq7, &mut s, 0x1A8, 0x8000_00B7u32, ALL, 0, false); // B7 00 00 80 00 -> 0x8000
-    cart::write_reg(&mut c, &mut irq9, &mut irq7, &mut s, 0x1AC, 0, ALL, 0, false);
+    c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1A0, 0x8000 | 0x4000, 0xFFFF, 0, false); // slot on, transfer IRQ
+    c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1A8, 0x8000_00B7u32, ALL, 0, false); // B7 00 00 80 00 -> 0x8000
+    c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1AC, 0, ALL, 0, false);
     s.now = 100;
     // start, 0x200 bytes, bus/5, KEY2 on commands and data (the card is in
     // KEY2 main mode, as after a boot, so the streams cancel)
-    cart::write_reg(&mut c, &mut irq9, &mut irq7, &mut s, 0x1A4, 0xA140_6000u32, ALL, 0, false);
-    check(!cart::data_ready(&c), "no word at the start of the transfer", "");
+    c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1A4, 0xA140_6000u32, ALL, 0, false);
+    check(!c.data_ready(), "no word at the start of the transfer", "");
     // 8 command + 4 data bytes at 5 bus cycles (10 master) each
     check(next_at(&s) == 100 + 12 * 10, "first word due after 12 card bytes", &format!("{}", next_at(&s)));
     let mut ev = NdsEvent::default();
     let mut at: i64 = 0;
     s.now = next_at(&s);
     let _ = pop_due(&mut s, &mut ev, &mut at);
-    cart::word_ready(&mut c);
-    check(cart::data_ready(&c), "DRQ set when the word arrives", "");
-    let w = cart::read_data(&mut c, &mut irq9, &mut irq7, &mut s);
+    c.word_ready();
+    check(c.data_ready(), "DRQ set when the word arrives", "");
+    let w = c.read_data(&mut irq9, &mut irq7, &mut s);
     let want = (rom[0x8000] as u32)
         | ((rom[0x8001] as u32) << 8)
         | ((rom[0x8002] as u32) << 16)
         | ((rom[0x8003] as u32) << 24);
-    check(w == want && !cart::data_ready(&c), "first word is ROM 0x8000, DRQ clears", "");
+    check(w == want && !c.data_ready(), "first word is ROM 0x8000, DRQ clears", "");
     check(next_at(&s) == s.now + 4 * 10, "next word 4 card bytes later", "");
     for k in 1..128 {
         s.now = next_at(&s);
         let _ = pop_due(&mut s, &mut ev, &mut at);
-        cart::word_ready(&mut c);
-        let _ = cart::read_data(&mut c, &mut irq9, &mut irq7, &mut s);
+        c.word_ready();
+        let _ = c.read_data(&mut irq9, &mut irq7, &mut s);
     }
     check(
-        (cart::read_reg(&mut c, &mut s, 0x1A4) & 0x8000_0000u32) == 0 && (irq9.iff & (1u32 << 19)) != 0,
+        (c.read_reg(&mut s, 0x1A4) & 0x8000_0000u32) == 0 && (irq9.iff & (1u32 << 19)) != 0,
         "0x200 bytes end the transfer with IF.19",
         "",
     );

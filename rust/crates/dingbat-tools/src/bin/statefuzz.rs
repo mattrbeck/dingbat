@@ -239,12 +239,12 @@ fn child_core(args: &[String]) -> ! {
     if is_gba {
         let mut e = or_die(gba::new_gba("", rom, false, true, false));
         e.test_output = Some(Box::new(new_test_output()));
-        or_die(gba::post_init(&mut e));
-        if gba::load_state_bytes(&mut e, &mutant) {
+        or_die(e.post_init());
+        if e.load_state_bytes(&mutant) {
             PHASE_LABEL.with_borrow_mut(|l| *l = run_label);
             CHILD_CODE.with(|c| c.set(3));
             for _ in 0..post {
-                gba::step_frame(&mut e);
+                e.step_frame();
             }
             flush_stdout();
             std::process::exit(0);
@@ -252,12 +252,12 @@ fn child_core(args: &[String]) -> ! {
     } else {
         let mut e = or_die(gb::new_gb("", rom, true, false, false, false));
         e.test_output = Some(Box::new(new_test_output()));
-        gb::post_init(&mut e);
-        if gb::load_state_bytes(&mut e, &mutant) {
+        e.post_init();
+        if e.load_state_bytes(&mutant) {
             PHASE_LABEL.with_borrow_mut(|l| *l = run_label);
             CHILD_CODE.with(|c| c.set(3));
             for _ in 0..post {
-                gb::step_frame(&mut e);
+                e.step_frame();
             }
             flush_stdout();
             std::process::exit(0);
@@ -335,7 +335,7 @@ fn nds_machine(rom: Vec<u8>) -> Box<Nds> {
         nds::nds::new_nds(rom, file("bios9.bin"), file("bios7.bin"), file("firmware.bin"), false, nds::types::nbDirect);
     let secs = to_calendar_seconds(2004, 1, 1, 0, 0, 0);
     let r = &mut *result;
-    nds::rtc::set_fixed_clock(&mut r.rtc, &mut r.sched, secs);
+    r.rtc.set_fixed_clock(&mut r.sched, secs);
     result
 }
 
@@ -349,7 +349,7 @@ fn child_nds(args: &[String]) -> ! {
     let post = parse_int(&args[3]);
     let what = args[4].clone();
     let mut m = nds_machine(rom);
-    if !nds::savestate::load_state_bytes(&mut m, &base_image) {
+    if !m.load_state_bytes(&base_image) {
         println!("child: the base image does not load: {}", last_state_error());
         std::process::exit(4);
     }
@@ -357,10 +357,10 @@ fn child_nds(args: &[String]) -> ! {
     CHILD_CODE.with(|c| c.set(2));
     PHASE_LABEL.with_borrow_mut(|l| *l = format!("[LOAD DEFECT] {}", what));
     let mut code = 0;
-    if nds::savestate::load_state_bytes(&mut m, &mutant) {
+    if m.load_state_bytes(&mutant) {
         PHASE_LABEL.with_borrow_mut(|l| *l = format!("[RUN DEFECT] {}", what));
         for _ in 0..post {
-            nds::nds::run_frame(&mut m);
+            m.run_frame();
         }
     } else {
         code = 1;
@@ -378,7 +378,7 @@ fn nds_main(args: &[String]) -> ! {
             println!("usage: statefuzz <rom> reject <state-file>");
             std::process::exit(2);
         }
-        let ok = nds::savestate::load_state_bytes(&mut m, &read_file(&args[2]));
+        let ok = m.load_state_bytes(&read_file(&args[2]));
         println!("{}: {}", extract_filename(&args[2]), if ok { "ACCEPTED" } else { "refused" });
         if !ok {
             println!("  kind   {:?}", last_state_reject_kind());
@@ -391,9 +391,9 @@ fn nds_main(args: &[String]) -> ! {
     let base_arg = std::env::var("STATEFUZZ_BASE").unwrap_or("120".to_string());
     if base_arg.bytes().all(|c| c.is_ascii_digit()) {
         for _ in 0..parse_int(&base_arg) {
-            nds::nds::run_frame(&mut m);
+            m.run_frame();
         }
-    } else if !nds::savestate::load_state_bytes(&mut m, &read_file(&base_arg)) {
+    } else if !m.load_state_bytes(&read_file(&base_arg)) {
         println!("{}: {:?}: {}", base_arg, last_state_reject_kind(), last_state_error());
         std::process::exit(2);
     }
@@ -403,15 +403,15 @@ fn nds_main(args: &[String]) -> ! {
             println!("usage: statefuzz <rom> dump <out.state>");
             std::process::exit(2);
         }
-        write_file(&args[2], &nds::savestate::state_bytes(&mut m, false));
+        write_file(&args[2], &m.state_bytes(false));
         println!("wrote {} (frame {})", args[2], m.gpu.frame_count);
         std::process::exit(0);
     }
 
     let hs = STATE_HEADER_SIZE;
-    let full_image = nds::savestate::state_bytes(&mut m, false);
+    let full_image = m.state_bytes(false);
     let base = strip_trailers(&full_image);
-    let blocks = nds::savestate::state_blocks(&mut m, NDS_BLOCK_MIN, false);
+    let blocks = m.state_blocks(NDS_BLOCK_MIN, false);
     let mut fields: Vec<isize> = Vec::new();
     {
         let mut at: isize = 0;
@@ -437,7 +437,7 @@ fn nds_main(args: &[String]) -> ! {
 
     if args[1] == "where" {
         // Name the field at each payload offset (a sweep's finding)
-        let all = nds::savestate::state_blocks(&mut m, 1, false);
+        let all = m.state_blocks(1, false);
         for a in &args[2..] {
             let off = parse_int(a);
             let mut section = String::new();
@@ -479,11 +479,11 @@ fn nds_main(args: &[String]) -> ! {
         mutant[off] = (post & 0xFF) as u8;
         reseal(&mut mutant);
         println!("poking payload offset {} := 0x{}", seed, to_hex((post & 0xFF) as u64, 2));
-        let loaded = nds::savestate::load_state_bytes(&mut m, &mutant);
+        let loaded = m.load_state_bytes(&mutant);
         println!("  load -> {} {}", loaded, last_state_error());
         for i in 0..8 {
             println!("  frame {}", i);
-            nds::nds::run_frame(&mut m);
+            m.run_frame();
         }
         println!("  survived");
         std::process::exit(0);
@@ -637,12 +637,12 @@ fn new_core(rom: &str, is_gba: bool) -> Core {
     if is_gba {
         let mut e = or_die(gba::new_gba("", rom, false, true, false));
         e.test_output = Some(Box::new(new_test_output()));
-        or_die(gba::post_init(&mut e));
+        or_die(e.post_init());
         Core::Gba(e)
     } else {
         let mut e = or_die(gb::new_gb("", rom, true, false, false, false));
         e.test_output = Some(Box::new(new_test_output()));
-        gb::post_init(&mut e);
+        e.post_init();
         Core::Gb(e)
     }
 }
@@ -650,20 +650,20 @@ fn new_core(rom: &str, is_gba: bool) -> Core {
 impl Core {
     fn load_state_bytes(&mut self, data: &[u8]) -> bool {
         match self {
-            Core::Gb(e) => gb::load_state_bytes(e, data),
-            Core::Gba(e) => gba::load_state_bytes(e, data),
+            Core::Gb(e) => e.load_state_bytes(data),
+            Core::Gba(e) => e.load_state_bytes(data),
         }
     }
     fn step_frame(&mut self) {
         match self {
-            Core::Gb(e) => gb::step_frame(e),
-            Core::Gba(e) => gba::step_frame(e),
+            Core::Gb(e) => e.step_frame(),
+            Core::Gba(e) => e.step_frame(),
         }
     }
     fn state_bytes(&mut self) -> Vec<u8> {
         match self {
-            Core::Gb(e) => gb::state_bytes(e, false),
-            Core::Gba(e) => gba::state_bytes(e, false),
+            Core::Gb(e) => e.state_bytes(false),
+            Core::Gba(e) => e.state_bytes(false),
         }
     }
 }

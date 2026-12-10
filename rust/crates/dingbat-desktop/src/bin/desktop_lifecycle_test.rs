@@ -179,9 +179,9 @@ fn main() {
             let file = short_gb(n, kind);
             write_file(&p, &file);
             let mut g = gb::new_gb("", &p, true, false, false, false).unwrap();
-            gb::post_init(&mut g);
+            g.post_init();
             for _ in 0..30 {
-                gb::run_until_frame(&mut g);
+                g.run_until_frame();
             }
             let rom = g.cartridge.rom.clone();
             let mut want = 0x8000usize;
@@ -197,15 +197,15 @@ fn main() {
             }
             // Every bank a mapper can select stays inside the image.
             for bank in [0u8, 1, 2, 3, 5, 0x1F] {
-                gb::mbc_write(&mut g, 0x2000, bank);
-                let _ = gb::mbc_read(&mut g.cartridge, 0x4000);
-                let _ = gb::mbc_read(&mut g.cartridge, 0x7FFF);
+                g.mbc_write(0x2000, bank);
+                let _ = g.cartridge.mbc_read(0x4000);
+                let _ = g.cartridge.mbc_read(0x7FFF);
             }
             // Save states name the file as it is on disk.
-            let st = gb::state_bytes(&mut g, false);
-            do_assert!(gb::state_is_for(&mut g, &st).unwrap());
-            do_assert!(gb::state_rom_identity(&mut g) == fnv1a(&file), "{:#x}", n);
-            do_assert!(gb::load_state_bytes(&mut g, &st));
+            let st = g.state_bytes(false);
+            do_assert!(g.state_is_for(&st).unwrap());
+            do_assert!(g.state_rom_identity() == fnv1a(&file), "{:#x}", n);
+            do_assert!(g.load_state_bytes(&st));
         }
     }
 
@@ -225,7 +225,7 @@ fn main() {
             let mut b = build_core(&p, &opts());
             do_assert!(b.error == "" && b.gb.is_some(), "{}", n);
             for _ in 0..30 {
-                gb::run_until_frame(b.gb.as_mut().unwrap());
+                b.gb.as_mut().unwrap().run_until_frame();
             }
         }
         // A .gba is refused only when empty: its core reads open bus past any file,
@@ -242,7 +242,7 @@ fn main() {
             let mut b = build_core(&p, &opts());
             do_assert!(b.error == "" && b.gba.is_some(), "{}", n);
             for _ in 0..5 {
-                gba::run_until_frame(b.gba.as_mut().unwrap());
+                b.gba.as_mut().unwrap().run_until_frame();
             }
         }
         let inputrec = join_path(&dir, "inputrec.gba"); // a copy: nothing written in tests/
@@ -251,7 +251,7 @@ fn main() {
         let mut b = build_core(&inputrec, &opts());
         do_assert!(b.error == "" && b.gba.is_some());
         for _ in 0..5 {
-            gba::run_until_frame(b.gba.as_mut().unwrap());
+            b.gba.as_mut().unwrap().run_until_frame();
         }
     }
 
@@ -267,7 +267,7 @@ fn main() {
         write_file(&gbp, &vec![0u8; 0x8000]);
         let mut g = build_core(&gbp, &opts());
         do_assert!(g.error == "" && g.gb.is_some() && g.gba.is_none());
-        gb::run_until_frame(g.gb.as_mut().unwrap());
+        g.gb.as_mut().unwrap().run_until_frame();
         let gbap = join_path(&dir, "ok.gba");
         write_file(&gbap, &vec![0u8; 0x400]);
         let a = build_core(&gbap, &opts());
@@ -285,7 +285,7 @@ fn main() {
             do_assert!(is_gb_rom(&p) && is_rom_file(&p), "{}", name);
             let mut b = build_core(&p, &opts());
             do_assert!(b.error == "" && b.gb.is_some() && b.gba.is_none(), "{}", name);
-            gb::run_until_frame(b.gb.as_mut().unwrap());
+            b.gb.as_mut().unwrap().run_until_frame();
             let ext = split_file(name).2.to_ascii_lowercase();
             do_assert!(ROM_DIALOG_EXTS.contains(&&ext[1..]), "{}", name);
         }
@@ -314,12 +314,12 @@ fn main() {
         do_assert!(flush_batteries(Some(&mut g), None) == "");
         do_assert!(!g.storage.dirty && read_file(&join_path(&dir, "flush.sav"))[0] == 1);
         let st = join_path(&dir, "flush.state");
-        do_assert!(gba::save_state(&mut g, &st, false));
+        do_assert!(g.save_state(&st, false));
         g.storage.memory[0] = 2;
         g.storage.dirty = true;
         do_assert!(flush_batteries(Some(&mut g), None) == "");
         do_assert!(read_file(&join_path(&dir, "flush.sav"))[0] == 2);
-        do_assert!(gba::load_state(&mut g, &st)); // paused Quick Load: no frame runs after
+        do_assert!(g.load_state(&st)); // paused Quick Load: no frame runs after
         do_assert!(flush_batteries(Some(&mut g), None) == "");
         do_assert!(read_file(&join_path(&dir, "flush.sav"))[0] == 1);
     }

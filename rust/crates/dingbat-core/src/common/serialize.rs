@@ -361,17 +361,19 @@ pub fn legacy_payload_version(core: CoreKind, container: u32) -> u32 {
     }
 }
 
-fn write_state_header(w: &mut Writer, core: CoreKind, rom_checksum: u32, rom_size: u32, payload: &[u8], flags: u16) {
-    w.buf.extend_from_slice(STATE_MAGIC);
-    w.write_u32(STATE_VERSION);
-    w.write_u8(core as u8);
-    w.write_u8(current_payload_version(core) as u8);
-    w.write_u16(flags);
-    w.write_u32(rom_checksum);
-    w.write_u32(rom_size);
-    w.write_u32(payload.len() as u32);
-    w.write_u32(fnv1a(payload));
-    w.buf.extend_from_slice(payload);
+impl Writer {
+    fn write_state_header(&mut self, core: CoreKind, rom_checksum: u32, rom_size: u32, payload: &[u8], flags: u16) {
+        self.buf.extend_from_slice(STATE_MAGIC);
+        self.write_u32(STATE_VERSION);
+        self.write_u8(core as u8);
+        self.write_u8(current_payload_version(core) as u8);
+        self.write_u16(flags);
+        self.write_u32(rom_checksum);
+        self.write_u32(rom_size);
+        self.write_u32(payload.len() as u32);
+        self.write_u32(fnv1a(payload));
+        self.buf.extend_from_slice(payload);
+    }
 }
 
 /// Full state-file image: header, payload, then the trailers: a thumbnail
@@ -393,7 +395,7 @@ pub fn make_state_bytes(
         flags = flags | STATE_FLAG_WHOLE_ROM;
     }
     let mut w = Writer::default();
-    write_state_header(&mut w, core, rom_checksum, rom_size, payload, flags);
+    w.write_state_header(core, rom_checksum, rom_size, payload, flags);
     if has_thumb {
         w.write_u16(thumb_w);
         w.write_u16(thumb_h);

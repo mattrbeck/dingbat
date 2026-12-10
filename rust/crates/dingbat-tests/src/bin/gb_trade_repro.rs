@@ -89,10 +89,10 @@ fn apply(link: &mut GbLink, d: &mut [Driver], f: isize) {
             for &inp in Input::ALL {
                 let bit = 1u32 << inp.ord();
                 if (want & bit) != 0 && (d[c].held & bit) == 0 {
-                    handle_input(&mut link.cores[c], inp, true);
+                    link.cores[c].handle_input(inp, true);
                 }
                 if (want & bit) == 0 && (d[c].held & bit) != 0 {
-                    handle_input(&mut link.cores[c], inp, false);
+                    link.cores[c].handle_input(inp, false);
                 }
             }
             d[c].held = want;
@@ -103,7 +103,7 @@ fn apply(link: &mut GbLink, d: &mut [Driver], f: isize) {
 
 fn make_gb(rom: &str) -> Box<Gb> {
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
-    post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -126,10 +126,10 @@ fn stability(rom: &str, frames: isize, shotdir: &str) -> i32 {
         if f % 20 == 0 {
             press = !press;
             for c in 0..2 {
-                handle_input(&mut link.cores[c], Input::A, press);
+                link.cores[c].handle_input(Input::A, press);
             }
         }
-        step_frame_link(&mut link);
+        link.step_frame_link();
         let h0 = fb_hash(&link.cores[0].ppu.framebuffer);
         let h1 = fb_hash(&link.cores[1].ppu.framebuffer);
         if h0 != h1 {
@@ -168,7 +168,7 @@ fn trade(rom1: &str, rom2: &str, nav1: &str, nav2: &str, frames: isize, shotdir:
     let mut link_seen_frame: isize = -1;
     for f in 0..frames {
         apply(&mut link, &mut drivers, f);
-        step_frame_link(&mut link);
+        link.step_frame_link();
         if link.transfers > max_transfers {
             max_transfers = link.transfers;
             if link_seen_frame < 0 {

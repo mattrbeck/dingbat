@@ -2,8 +2,7 @@
 
 use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
-use dingbat_core::nds::nds::{new_nds, run_frame, set_button, set_fixed_clock, set_touch};
-use dingbat_core::nds::savestate::{load_state_payload, state_payload};
+use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::types::{NdsBoot, NdsButton};
 
 fn hash16(fb: &[u16]) -> u32 {
@@ -61,41 +60,41 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let mut n = new_nds(bytes, vec![], vec![], vec![], true, NdsBoot::nbDirect);
-    set_fixed_clock(&mut n, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    n.set_fixed_clock(to_calendar_seconds(2004, 1, 1, 0, 0, 0));
     let mut audio = std::env::var("TRACE_AUDIO").ok().map(|p| std::fs::File::create(p).unwrap());
     let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
         for &(pf, btn) in &presses {
             if pf == f {
-                set_button(&mut n, btn, true);
+                n.set_button(btn, true);
             }
             if pf + 6 == f {
-                set_button(&mut n, btn, false);
+                n.set_button(btn, false);
             }
         }
         for &(tf, x, y) in &touches {
             if tf == f {
-                set_touch(&mut n, x, y, true);
+                n.set_touch(x, y, true);
             }
             if tf + 6 == f {
-                set_touch(&mut n, x, y, false);
+                n.set_touch(x, y, false);
             }
         }
         if let Some((df, path)) = &dump {
             if *df == f {
-                std::fs::write(path, state_payload(&mut n, false)).unwrap();
+                std::fs::write(path, n.state_payload(false)).unwrap();
             }
         }
         if let Some((lf, path)) = &load {
-            if *lf == f && !load_state_payload(&mut n, &std::fs::read(path).unwrap()) {
+            if *lf == f && !n.load_state_payload(&std::fs::read(path).unwrap()) {
                 eprintln!("state refused at frame {f}");
                 return 1;
             }
         }
-        run_frame(&mut n);
+        n.run_frame();
         if let Some(file) = audio.as_mut() {
             use std::io::Write;
-            let pcm = dingbat_core::nds::spu::take_samples(&mut n.spu);
+            let pcm = n.spu.take_samples();
             let mut bytes = Vec::with_capacity(pcm.len() * 4);
             for v in pcm {
                 bytes.extend_from_slice(&v.to_le_bytes());
@@ -105,7 +104,7 @@ pub fn run(args: &[String]) -> i32 {
         if last_only && f != frames - 1 {
             continue;
         }
-        let st = state_payload(&mut n, false);
+        let st = n.state_payload(false);
         println!(
             "F {f} top={:08X} bot={:08X} st={:08X} len={} pc9={:08X} pc7={:08X}",
             hash16(&n.gpu.top),

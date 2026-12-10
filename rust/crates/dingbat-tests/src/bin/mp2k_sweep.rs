@@ -217,7 +217,7 @@ fn main() {
 
     let mut emu = new_gba("", &rom_path, false, true, false).expect("new_gba");
     emu.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut emu).expect("post_init");
+    emu.post_init().expect("post_init");
     emu.mp2k_hle = env("DINGBAT_NOHLE") != "1";
     // post_init emits a sample with the HLE still off, which the real-stream
     // capture keeps: without this the two captures sit one sample apart.
@@ -252,9 +252,9 @@ fn main() {
             if drive {
                 let phase = (f / 8) % 4;
                 let btn = if (f / 32) % 2 == 0 { A } else { START };
-                handle_input_keypad(&mut emu, btn, phase < 2);
+                emu.handle_input_keypad(btn, phase < 2);
             }
-            step_frame(&mut emu);
+            emu.step_frame();
             frames_run += 1;
             if emu.mp2k_ref().engaged {
                 engaged_ever = true;
@@ -263,9 +263,9 @@ fn main() {
                 }
             }
             // m4a runtime ground truth, independent of the HLE's own state machine.
-            let sip = read_word_internal(&mut emu, 0x03007FF0u32);
+            let sip = emu.read_word_internal(0x03007FF0u32);
             if (sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32 {
-                let ident = read_word_internal(&mut emu, sip);
+                let ident = emu.read_word_internal(sip);
                 if ident != 0u32 {
                     ident_last = ident;
                 }

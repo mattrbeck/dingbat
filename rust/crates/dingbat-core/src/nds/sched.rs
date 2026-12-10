@@ -16,12 +16,14 @@ pub fn new_nds_scheduler() -> NdsScheduler {
     NdsScheduler { next: i64::MAX, ..Default::default() }
 }
 
-#[inline]
-pub fn refresh(s: &mut NdsScheduler) {
-    s.next = i64::MAX;
-    for e in s.events.iter() {
-        if e.at < s.next {
-            s.next = e.at;
+impl NdsScheduler {
+    #[inline]
+    pub fn refresh(&mut self) {
+        self.next = i64::MAX;
+        for e in self.events.iter() {
+            if e.at < self.next {
+                self.next = e.at;
+            }
         }
     }
 }
@@ -34,7 +36,7 @@ pub fn schedule(s: &mut NdsScheduler, at: i64, kind: NdsEvent) {
             if at < s.next {
                 s.next = at;
             } else if was_next {
-                refresh(s);
+                s.refresh();
             }
             return;
         }
@@ -49,7 +51,7 @@ pub fn cancel(s: &mut NdsScheduler, kind: NdsEvent) {
     for i in 0..s.events.len() {
         if s.events[i].kind == kind {
             s.events.swap_remove(i); // Nim `del`: the last element fills the hole
-            refresh(s);
+            s.refresh();
             return;
         }
     }
@@ -85,7 +87,7 @@ pub fn pop_due(s: &mut NdsScheduler, kind: &mut NdsEvent, at: &mut i64) -> bool 
     *kind = s.events[best as usize].kind;
     *at = s.events[best as usize].at;
     s.events.swap_remove(best as usize); // Nim `del`
-    refresh(s);
+    s.refresh();
     true
 }
 

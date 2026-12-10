@@ -103,19 +103,19 @@ impl OnlineHost for Peer {
     }
     fn capture(&mut self) -> (String, Vec<u8>) {
         if let Some(g) = self.solo_gb.as_mut() {
-            (self.rom.clone(), gb::state_bytes(g, false))
+            (self.rom.clone(), g.state_bytes(false))
         } else {
-            (self.rom.clone(), gba::state_bytes(self.solo_gba.as_mut().expect("solo_gba is nil"), false))
+            (self.rom.clone(), self.solo_gba.as_mut().expect("solo_gba is nil").state_bytes(false))
         }
     }
     fn make_gba(&mut self, r: &str) -> Result<Option<Box<Gba>>, String> {
         let mut result = gba::new_gba("", r, false, true, false).map_err(|e| e.to_string())?;
-        gba::post_init(&mut result).map_err(|e| e.to_string())?;
+        result.post_init().map_err(|e| e.to_string())?;
         Ok(Some(result))
     }
     fn make_gb(&mut self, r: &str) -> Result<Option<Box<Gb>>, String> {
         let mut result = gb::new_gb("", r, true, false, false, false).map_err(|e| e.to_string())?;
-        gb::post_init(&mut result);
+        result.post_init();
         Ok(Some(result))
     }
     fn started(&mut self) {
@@ -185,16 +185,16 @@ fn main() {
     let lower = rom.to_ascii_lowercase();
     if lower.ends_with(".gb") || lower.ends_with(".gbc") {
         let mut g = gb::new_gb("", &rom, true, false, false, false).unwrap_or_else(|e| die(e));
-        gb::post_init(&mut g);
+        g.post_init();
         for _ in 0..warmup {
-            gb::run_until_frame(&mut g);
+            g.run_until_frame();
         }
         solo_gb = Some(g);
     } else {
         let mut g = gba::new_gba("", &rom, false, true, false).unwrap_or_else(|e| die(e));
-        gba::post_init(&mut g).unwrap_or_else(|e| die(e));
+        g.post_init().unwrap_or_else(|e| die(e));
         for _ in 0..warmup {
-            gba::run_until_frame(&mut g);
+            g.run_until_frame();
         }
         solo_gba = Some(g);
     }
@@ -263,9 +263,9 @@ fn main() {
                 let mut dump = format!("{} {}", head(&p.ol), confirmed(&p.ol));
                 for i in 0..2usize {
                     let st = if let Some(r) = p.ol.rb_gba.as_mut() {
-                        gba::state_bytes(&mut r.link.cores[i], false)
+                        r.link.cores[i].state_bytes(false)
                     } else {
-                        gb::state_bytes(&mut p.ol.rb_gb.as_mut().expect("rb_gb is nil").link.cores[i], false)
+                        p.ol.rb_gb.as_mut().expect("rb_gb is nil").link.cores[i].state_bytes(false)
                     };
                     dump.push_str(&format!(" {}:{:x}", st.len(), fnv1a(&st)));
                 }

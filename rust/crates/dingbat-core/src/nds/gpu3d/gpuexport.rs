@@ -94,10 +94,10 @@ pub fn slot_images(vram: &Vram, tex: &mut Vec<u8>, pal: &mut Vec<u8>) {
     pal.resize(PAL_IMAGE_SIZE as usize, 0);
     fn fill(vram: &Vram, reg: VramRegion, page: isize, dst: &mut [u8]) {
         dst[..0x4000].fill(0);
-        let mask = vram::page_banks(vram, reg, page);
+        let mask = vram.page_banks(reg, page);
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                let src = vram::bank_ptr(vram, b);
+                let src = vram.bank_ptr(b);
                 let base = ((page * 0x4000) & (vram::BANK_SIZE[b as usize] - 1)) as usize;
                 if (mask & (mask - 1)) == 0 {
                     dst[..0x4000].copy_from_slice(&vram.mem[src + base..src + base + 0x4000]);

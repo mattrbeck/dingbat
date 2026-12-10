@@ -19,9 +19,7 @@
 #[path = "../../../dingbat-tests/src/support/json_lite.rs"]
 mod json_lite;
 
-use dingbat_core::nds::nds::{
-    asleep, bgr555_to_rgba, load_nds, powered_off, run_frame, run_until, set_button, set_touch,
-};
+use dingbat_core::nds::nds::{bgr555_to_rgba, load_nds};
 use dingbat_core::nds::sched::{FRAME_CYCLES, LINE_CYCLES};
 use dingbat_core::nds::*;
 use dingbat_tools::nimstd::*;
@@ -340,9 +338,9 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
         for p in &presses {
             if f == p.first || f == p.last {
                 if p.touch {
-                    set_touch(&mut n, p.x, p.y, f == p.first);
+                    n.set_touch(p.x, p.y, f == p.first);
                 } else {
-                    set_button(&mut n, p.button.unwrap(), f == p.first);
+                    n.set_button(p.button.unwrap(), f == p.first);
                 }
             }
         }
@@ -350,15 +348,15 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
         n.frame_done = false;
         let limit = n.sched.now + 2 * FRAME_CYCLES as i64;
         let mut k = 0;
-        if asleep(&mut n) {
+        if n.asleep() {
             // asleep or powered off the master clock stands still: a frame
             // of sleep as run_frame spends it
-            run_frame(&mut n);
+            n.run_frame();
         }
-        while !n.frame_done && n.sched.now < limit && !asleep(&mut n) {
+        while !n.frame_done && n.sched.now < limit && !n.asleep() {
             let t = limit.min(n.sched.now + LINE_CYCLES as i64);
-            run_until(&mut n, t);
-            if asleep(&mut n) {
+            n.run_until(t);
+            if n.asleep() {
                 break; // powered off or asleep: the clock stands still
             }
             k += 1;
@@ -374,7 +372,7 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
         if n.arm9.halted {
             halted9_at = f;
         }
-        audio.extend_from_slice(&spu::take_samples(&mut n.spu));
+        audio.extend_from_slice(&n.spu.take_samples());
         let h = (screen_hash(&n.gpu.top), screen_hash(&n.gpu.bottom));
         if h != prev_hash {
             if f > 0 {
@@ -402,7 +400,7 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
     if halted9_at < frames - HANG_WINDOW && pcs.len() > 0 && last_change < frames - HANG_WINDOW {
         hang = pcs.iter().max().unwrap() - pcs.iter().min().unwrap() < 256;
     }
-    let power_off = powered_off(&mut n);
+    let power_off = n.powered_off();
     let j = jobj(vec![
         ("rom", jstr(rom)),
         ("frames", jint(frames)),

@@ -180,305 +180,309 @@ pub fn be32(x: u32) -> u32 {
     (x >> 24) | ((x >> 8) & 0xFF00) | ((x << 8) & 0xFF0000) | (x << 24)
 }
 
-/// Fill `c.lines`, `c.kind` and `c.error` from `c.codes`.
-pub fn parse(e: &DsCheats, c: &mut DsCheat) {
-    c.lines = Vec::new();
-    c.error = parse_lines(&c.codes, &mut c.lines);
-    c.kind = dckActionReplay;
-    c.counter = 0;
-    if c.error.len() > 0 {
-        return;
-    }
-    let (l0, r0) = c.lines[0];
-    let game = r0 == be32(e.gamecode) || r0 == e.gamecode;
-    if (l0 >> 16) == 0x8000 {
-        c.kind = dckCodeBreaker;
-        if e.gamecode != 0 && !game {
-            c.error = format!("a CodeBreaker list for another game (its header names {:08X})", r0);
-        } else {
-            c.error = check_cb(&c.lines);
-        }
-    } else if (l0 >> 16) == 0 && game && e.gamecode != 0 {
-        c.error = format!("encrypted CodeBreaker codes are not supported (header 0000{:04X})", l0 & 0xFFFF);
-    } else {
-        c.error = check_ar(&c.lines);
-    }
-    if c.error.len() > 0 {
+impl DsCheats {
+    /// Fill `c.lines`, `c.kind` and `c.error` from `c.codes`.
+    pub fn parse(&self, c: &mut DsCheat) {
         c.lines = Vec::new();
-    }
-}
-
-/// Replace the list from `.cht` text: `[x] name` (x: on) then its lines.
-pub fn load(e: &mut DsCheats, text: &str) {
-    e.cheats.clear();
-    let mut cur = DsCheat::default();
-    let mut have = false;
-    macro_rules! flush {
-        () => {
-            if have {
-                cur.codes = nim_strip(&cur.codes).to_string();
-                parse(e, &mut cur);
-                e.cheats.push(cur.clone());
-            }
-            have = false;
-            cur = DsCheat::default();
-        };
-    }
-    for raw in nim_split_lines(text) {
-        let line = nim_strip(raw);
-        let lb = line.as_bytes();
-        if lb.len() == 0 {
-            continue;
-        }
-        if lb.len() >= 3 && lb[0] == b'[' && lb[2] == b']' {
-            flush!();
-            have = true;
-            cur.enabled = lb[1] == b'x' || lb[1] == b'X';
-            cur.name = if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() };
-        } else if have {
-            if cur.codes.len() > 0 {
-                cur.codes.push('\n');
-            }
-            cur.codes.push_str(line);
-        }
-    }
-    flush!();
-    let _ = have;
-}
-
-/// "name: error" per refused cheat, one a line ("" when all parse).
-pub fn errors(e: &DsCheats) -> String {
-    let mut result = String::new();
-    for c in &e.cheats {
+        c.error = parse_lines(&c.codes, &mut c.lines);
+        c.kind = dckActionReplay;
+        c.counter = 0;
         if c.error.len() > 0 {
-            if result.len() > 0 {
-                result.push('\n');
+            return;
+        }
+        let (l0, r0) = c.lines[0];
+        let game = r0 == be32(self.gamecode) || r0 == self.gamecode;
+        if (l0 >> 16) == 0x8000 {
+            c.kind = dckCodeBreaker;
+            if self.gamecode != 0 && !game {
+                c.error = format!("a CodeBreaker list for another game (its header names {:08X})", r0);
+            } else {
+                c.error = check_cb(&c.lines);
             }
-            result.push_str(&format!("{}: {}", if c.name.len() > 0 { c.name.as_str() } else { "?" }, c.error));
+        } else if (l0 >> 16) == 0 && game && self.gamecode != 0 {
+            c.error = format!("encrypted CodeBreaker codes are not supported (header 0000{:04X})", l0 & 0xFFFF);
+        } else {
+            c.error = check_ar(&c.lines);
+        }
+        if c.error.len() > 0 {
+            c.lines = Vec::new();
         }
     }
-    result
+
+    /// Replace the list from `.cht` text: `[x] name` (x: on) then its lines.
+    pub fn load(&mut self, text: &str) {
+        self.cheats.clear();
+        let mut cur = DsCheat::default();
+        let mut have = false;
+        macro_rules! flush {
+            () => {
+                if have {
+                    cur.codes = nim_strip(&cur.codes).to_string();
+                    self.parse(&mut cur);
+                    self.cheats.push(cur.clone());
+                }
+                have = false;
+                cur = DsCheat::default();
+            };
+        }
+        for raw in nim_split_lines(text) {
+            let line = nim_strip(raw);
+            let lb = line.as_bytes();
+            if lb.len() == 0 {
+                continue;
+            }
+            if lb.len() >= 3 && lb[0] == b'[' && lb[2] == b']' {
+                flush!();
+                have = true;
+                cur.enabled = lb[1] == b'x' || lb[1] == b'X';
+                cur.name = if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() };
+            } else if have {
+                if cur.codes.len() > 0 {
+                    cur.codes.push('\n');
+                }
+                cur.codes.push_str(line);
+            }
+        }
+        flush!();
+        let _ = have;
+    }
+
+    /// "name: error" per refused cheat, one a line ("" when all parse).
+    pub fn errors(&self) -> String {
+        let mut result = String::new();
+        for c in &self.cheats {
+            if c.error.len() > 0 {
+                if result.len() > 0 {
+                    result.push('\n');
+                }
+                result.push_str(&format!("{}: {}", if c.name.len() > 0 { c.name.as_str() } else { "?" }, c.error));
+            }
+        }
+        result
+    }
 }
 
 // --- Running: Action Replay DS ----------------------------------------------
 
-pub fn run_ar(c: &mut DsCheat, m: &mut dyn DsCheatMem) {
-    let lines = &c.lines;
-    let mut offset: u32 = 0;
-    let mut datareg: u32 = 0;
-    let mut exec = true; // every condition so far held
-    let mut conds: Vec<bool> = Vec::new(); // exec before each open IF
-    let mut loop_at: isize = -1; // the line after C0 (-1: no loop running)
-    let mut loop_left: u32 = 0;
-    let mut loop_exec = true;
-    let mut loop_conds: Vec<bool> = Vec::new();
-    let mut steps: isize = 0;
-    let mut i: isize = 0;
-    macro_rules! open_if {
-        ($cond:expr) => {
-            conds.push(exec);
-            if exec {
-                exec = $cond;
-            }
-        };
-    }
-    while i < lines.len() as isize && steps < STEP_LIMIT {
-        let (l, r) = lines[i as usize];
-        i += 1;
-        steps += 1;
-        let a = l & 0x0FFF_FFFFu32;
-        let ca = if a == 0 { offset } else { a }; // v1.54: a condition on address 0 reads [offset]
-        match l >> 28 {
-            0x0 => {
+impl DsCheat {
+    pub fn run_ar(&mut self, m: &mut dyn DsCheatMem) {
+        let lines = &self.lines;
+        let mut offset: u32 = 0;
+        let mut datareg: u32 = 0;
+        let mut exec = true; // every condition so far held
+        let mut conds: Vec<bool> = Vec::new(); // exec before each open IF
+        let mut loop_at: isize = -1; // the line after C0 (-1: no loop running)
+        let mut loop_left: u32 = 0;
+        let mut loop_exec = true;
+        let mut loop_conds: Vec<bool> = Vec::new();
+        let mut steps: isize = 0;
+        let mut i: isize = 0;
+        macro_rules! open_if {
+            ($cond:expr) => {
+                conds.push(exec);
                 if exec {
-                    m.write32(a + offset, r);
+                    exec = $cond;
                 }
-            }
-            0x1 => {
-                if exec {
-                    m.write16(a + offset, r & 0xFFFF);
-                }
-            }
-            0x2 => {
-                if exec {
-                    m.write8(a + offset, r & 0xFF);
-                }
-            }
-            0x3 => {
-                open_if!(r > m.read32(ca));
-            }
-            0x4 => {
-                open_if!(r < m.read32(ca));
-            }
-            0x5 => {
-                open_if!(r == m.read32(ca));
-            }
-            0x6 => {
-                open_if!(r != m.read32(ca));
-            }
-            0x7 | 0x8 | 0x9 | 0xA => {
-                let want = r & 0xFFFF;
-                let got = if exec { (!(r >> 16)) & m.read16(ca) & 0xFFFF } else { 0u32 };
-                match l >> 28 {
-                    0x7 => {
-                        open_if!(want > got);
-                    }
-                    0x8 => {
-                        open_if!(want < got);
-                    }
-                    0x9 => {
-                        open_if!(want == got);
-                    }
-                    _ => {
-                        open_if!(want != got);
-                    }
-                }
-            }
-            0xB => {
-                if exec {
-                    offset = m.read32(a + offset);
-                }
-            }
-            0xC => match (l >> 24) & 0xF {
-                0 => {
-                    // FOR: Y+1 passes; it keeps the condition flags for NEXT, and
-                    // replaces any loop running
+            };
+        }
+        while i < lines.len() as isize && steps < STEP_LIMIT {
+            let (l, r) = lines[i as usize];
+            i += 1;
+            steps += 1;
+            let a = l & 0x0FFF_FFFFu32;
+            let ca = if a == 0 { offset } else { a }; // v1.54: a condition on address 0 reads [offset]
+            match l >> 28 {
+                0x0 => {
                     if exec {
-                        loop_at = i;
-                        loop_left = r;
-                        loop_exec = exec;
-                        loop_conds = conds.clone();
+                        m.write32(a + offset, r);
                     }
                 }
-                5 => {
-                    c.counter += 1; // counted whether or not the list is running here
-                    open_if!((c.counter & (r & 0xFFFF)) == (r >> 16));
-                }
-                6 => {
+                0x1 => {
                     if exec {
-                        m.write32(r, offset);
+                        m.write16(a + offset, r & 0xFFFF);
                     }
                 }
-                _ => {} // C4: refused at parse
-            },
-            0xD => match (l >> 24) & 0xF {
-                0 => {
-                    if conds.len() > 0 {
-                        exec = conds.pop().unwrap();
-                    } else {
-                        exec = true;
+                0x2 => {
+                    if exec {
+                        m.write8(a + offset, r & 0xFF);
                     }
                 }
-                1 | 2 => {
-                    if loop_at >= 0 && loop_left > 0 {
-                        loop_left -= 1;
-                        i = loop_at;
-                    } else {
-                        if loop_at >= 0 {
-                            exec = loop_exec;
-                            conds = loop_conds.clone();
+                0x3 => {
+                    open_if!(r > m.read32(ca));
+                }
+                0x4 => {
+                    open_if!(r < m.read32(ca));
+                }
+                0x5 => {
+                    open_if!(r == m.read32(ca));
+                }
+                0x6 => {
+                    open_if!(r != m.read32(ca));
+                }
+                0x7 | 0x8 | 0x9 | 0xA => {
+                    let want = r & 0xFFFF;
+                    let got = if exec { (!(r >> 16)) & m.read16(ca) & 0xFFFF } else { 0u32 };
+                    match l >> 28 {
+                        0x7 => {
+                            open_if!(want > got);
                         }
-                        loop_at = -1;
-                        if ((l >> 24) & 0xF) == 2 {
-                            offset = 0;
-                            datareg = 0;
-                            exec = true;
-                            conds.clear();
+                        0x8 => {
+                            open_if!(want < got);
                         }
-                    }
-                }
-                3 => {
-                    if exec {
-                        offset = r;
-                    }
-                }
-                4 => {
-                    if exec {
-                        datareg += r;
-                    }
-                }
-                5 => {
-                    if exec {
-                        datareg = r;
-                    }
-                }
-                6 => {
-                    if exec {
-                        m.write32(r + offset, datareg);
-                        offset += 4;
-                    }
-                }
-                7 => {
-                    if exec {
-                        m.write16(r + offset, datareg & 0xFFFF);
-                        offset += 2;
-                    }
-                }
-                8 => {
-                    if exec {
-                        m.write8(r + offset, datareg & 0xFF);
-                        offset += 1;
-                    }
-                }
-                9 => {
-                    if exec {
-                        datareg = m.read32(r + offset);
-                    }
-                }
-                0xA => {
-                    if exec {
-                        datareg = m.read16(r + offset);
+                        0x9 => {
+                            open_if!(want == got);
+                        }
+                        _ => {
+                            open_if!(want != got);
+                        }
                     }
                 }
                 0xB => {
                     if exec {
-                        datareg = m.read8(r + offset);
+                        offset = m.read32(a + offset);
                     }
                 }
-                0xC => {
+                0xC => match (l >> 24) & 0xF {
+                    0 => {
+                        // FOR: Y+1 passes; it keeps the condition flags for NEXT, and
+                        // replaces any loop running
+                        if exec {
+                            loop_at = i;
+                            loop_left = r;
+                            loop_exec = exec;
+                            loop_conds = conds.clone();
+                        }
+                    }
+                    5 => {
+                        self.counter += 1; // counted whether or not the list is running here
+                        open_if!((self.counter & (r & 0xFFFF)) == (r >> 16));
+                    }
+                    6 => {
+                        if exec {
+                            m.write32(r, offset);
+                        }
+                    }
+                    _ => {} // C4: refused at parse
+                },
+                0xD => match (l >> 24) & 0xF {
+                    0 => {
+                        if conds.len() > 0 {
+                            exec = conds.pop().unwrap();
+                        } else {
+                            exec = true;
+                        }
+                    }
+                    1 | 2 => {
+                        if loop_at >= 0 && loop_left > 0 {
+                            loop_left -= 1;
+                            i = loop_at;
+                        } else {
+                            if loop_at >= 0 {
+                                exec = loop_exec;
+                                conds = loop_conds.clone();
+                            }
+                            loop_at = -1;
+                            if ((l >> 24) & 0xF) == 2 {
+                                offset = 0;
+                                datareg = 0;
+                                exec = true;
+                                conds.clear();
+                            }
+                        }
+                    }
+                    3 => {
+                        if exec {
+                            offset = r;
+                        }
+                    }
+                    4 => {
+                        if exec {
+                            datareg += r;
+                        }
+                    }
+                    5 => {
+                        if exec {
+                            datareg = r;
+                        }
+                    }
+                    6 => {
+                        if exec {
+                            m.write32(r + offset, datareg);
+                            offset += 4;
+                        }
+                    }
+                    7 => {
+                        if exec {
+                            m.write16(r + offset, datareg & 0xFFFF);
+                            offset += 2;
+                        }
+                    }
+                    8 => {
+                        if exec {
+                            m.write8(r + offset, datareg & 0xFF);
+                            offset += 1;
+                        }
+                    }
+                    9 => {
+                        if exec {
+                            datareg = m.read32(r + offset);
+                        }
+                    }
+                    0xA => {
+                        if exec {
+                            datareg = m.read16(r + offset);
+                        }
+                    }
+                    0xB => {
+                        if exec {
+                            datareg = m.read8(r + offset);
+                        }
+                    }
+                    0xC => {
+                        if exec {
+                            offset += r;
+                        }
+                    }
+                    _ => {}
+                },
+                0xE => {
+                    // Y parameter bytes in the lines that follow, low byte of the left
+                    // word first
+                    let n = r as isize;
+                    let extra = (n + 7) / 8;
                     if exec {
-                        offset += r;
+                        let dst = a + offset;
+                        for k in 0..n {
+                            let (pl, pr) = lines[(i + k / 8) as usize];
+                            let w = if (k & 7) < 4 { pl } else { pr };
+                            m.write8(dst + k as u32, (w >> ((k & 3) * 8)) & 0xFF);
+                        }
+                        steps += n / 4;
+                    }
+                    i += extra;
+                }
+                0xF => {
+                    if exec {
+                        let n = core::cmp::min(r, STEP_LIMIT as u32) as isize;
+                        let mut k: isize = 0;
+                        while k + 4 <= n {
+                            let v = m.read32(offset + k as u32);
+                            m.write32(a + k as u32, v);
+                            k += 4;
+                        }
+                        while k < n {
+                            let v = m.read8(offset + k as u32);
+                            m.write8(a + k as u32, v);
+                            k += 1;
+                        }
+                        steps += n / 4;
                     }
                 }
                 _ => {}
-            },
-            0xE => {
-                // Y parameter bytes in the lines that follow, low byte of the left
-                // word first
-                let n = r as isize;
-                let extra = (n + 7) / 8;
-                if exec {
-                    let dst = a + offset;
-                    for k in 0..n {
-                        let (pl, pr) = lines[(i + k / 8) as usize];
-                        let w = if (k & 7) < 4 { pl } else { pr };
-                        m.write8(dst + k as u32, (w >> ((k & 3) * 8)) & 0xFF);
-                    }
-                    steps += n / 4;
-                }
-                i += extra;
             }
-            0xF => {
-                if exec {
-                    let n = core::cmp::min(r, STEP_LIMIT as u32) as isize;
-                    let mut k: isize = 0;
-                    while k + 4 <= n {
-                        let v = m.read32(offset + k as u32);
-                        m.write32(a + k as u32, v);
-                        k += 4;
-                    }
-                    while k < n {
-                        let v = m.read8(offset + k as u32);
-                        m.write8(a + k as u32, v);
-                        k += 1;
-                    }
-                    steps += n / 4;
-                }
-            }
-            _ => {}
         }
+        let _ = (datareg, loop_exec, &loop_conds);
     }
-    let _ = (datareg, loop_exec, &loop_conds);
 }
 
 // --- Running: CodeBreaker DS --------------------------------------------------
@@ -496,116 +500,118 @@ pub fn cb_cond(c: u32, mem: u32, imm: u32) -> bool {
     }
 }
 
-pub fn run_cb(c: &mut DsCheat, m: &mut dyn DsCheatMem) {
-    let lines = &c.lines;
-    let mut steps: isize = 0;
-    let mut i: isize = 1;
-    while i < lines.len() as isize && steps < STEP_LIMIT {
-        let (l, r) = lines[i as usize];
-        i += 1;
-        steps += 1;
-        let a = cb_addr(l);
-        match cb_code(l) {
-            0x00 => m.write8(a, r & 0xFF),
-            0x02 => m.write16(a, r & 0xFFFF),
-            0x04 => m.write32(a, r),
-            0x06 => {
-                if ((r >> 16) & 0xF) == 1 {
-                    let v = (m.read16(a) + (r & 0xFFFF)) & 0xFFFF;
-                    m.write16(a, v);
-                } else {
-                    let v = (m.read8(a) + (r & 0xFF)) & 0xFF;
-                    m.write8(a, v);
-                }
-            }
-            0x07 => {
-                let v = m.read32(a) + r;
-                m.write32(a, v);
-            }
-            0x0E => {
-                let half = ((r >> 16) & 0xF) == 1;
-                let v = if half { r & 0xFFFF } else { r & 0xFF };
-                let cur = if half { m.read16(a) } else { m.read8(a) };
-                let nv = match (r >> 20) & 0xF {
-                    1 => cur & v,
-                    2 => cur ^ v,
-                    _ => cur | v,
-                };
-                if half {
-                    m.write16(a, nv);
-                } else {
-                    m.write8(a, nv);
-                }
-            }
-            0x08 => {
-                // fill: NUM items STEP units apart, the value growing by Z each
-                let (y, z) = lines[i as usize];
-                i += 1;
-                let size = r >> 28;
-                let num = ((r >> 16) & 0xFFF) as isize;
-                let step = r & 0xFFFF;
-                let unit = match size {
-                    2 => 1u32,
-                    1 => 2u32,
-                    _ => 4u32,
-                };
-                for k in 0..num {
-                    let at = a + k as u32 * step * unit;
-                    let v = y + k as u32 * z;
-                    match size {
-                        2 => m.write8(at, v & 0xFF),
-                        1 => m.write16(at, v & 0xFFFF),
-                        _ => m.write32(at, v),
-                    }
-                }
-                steps += num;
-            }
-            0x0A => {
-                let (z, _) = lines[i as usize];
-                i += 1;
-                let n = core::cmp::min(r, STEP_LIMIT as u32) as isize;
-                for k in 0..n {
-                    let v = m.read8(a + k as u32);
-                    m.write8(z + k as u32, v);
-                }
-                steps += n / 4;
-            }
-            0x0C => {
-                let (z, last) = lines[i as usize];
-                i += 1;
-                let at = m.read32(a) + z;
-                let size = last >> 28;
-                macro_rules! put {
-                    () => {
-                        match size {
-                            0 => m.write8(at, r & 0xFF),
-                            1 => m.write16(at, r & 0xFFFF),
-                            _ => m.write32(at, r),
-                        }
-                    };
-                }
-                if ((last >> 24) & 0xF) == 1 {
-                    let byte_cmp = ((last >> 16) & 0xF) == 1;
-                    let mem = if byte_cmp { m.read8(at) } else { m.read16(at) };
-                    let imm = if byte_cmp { last & 0xFF } else { last & 0xFFFF };
-                    if cb_cond(last >> 20, mem, imm) {
-                        put!();
+impl DsCheat {
+    pub fn run_cb(&mut self, m: &mut dyn DsCheatMem) {
+        let lines = &self.lines;
+        let mut steps: isize = 0;
+        let mut i: isize = 1;
+        while i < lines.len() as isize && steps < STEP_LIMIT {
+            let (l, r) = lines[i as usize];
+            i += 1;
+            steps += 1;
+            let a = cb_addr(l);
+            match cb_code(l) {
+                0x00 => m.write8(a, r & 0xFF),
+                0x02 => m.write16(a, r & 0xFFFF),
+                0x04 => m.write32(a, r),
+                0x06 => {
+                    if ((r >> 16) & 0xF) == 1 {
+                        let v = (m.read16(a) + (r & 0xFFFF)) & 0xFFFF;
+                        m.write16(a, v);
                     } else {
-                        i += (last >> 24) as isize; // GBATEK: skips NN lines when false
+                        let v = (m.read8(a) + (r & 0xFF)) & 0xFF;
+                        m.write8(a, v);
                     }
-                } else {
-                    put!();
                 }
-            }
-            0x1A => {
-                let byte_cmp = ((r >> 16) & 0xF) == 1;
-                let mem = if byte_cmp { m.read8(a) } else { m.read16(a) };
-                let imm = if byte_cmp { r & 0xFF } else { r & 0xFFFF };
-                if !cb_cond(r >> 20, mem, imm) {
-                    i += core::cmp::max(1, (r >> 24) as isize);
+                0x07 => {
+                    let v = m.read32(a) + r;
+                    m.write32(a, v);
                 }
+                0x0E => {
+                    let half = ((r >> 16) & 0xF) == 1;
+                    let v = if half { r & 0xFFFF } else { r & 0xFF };
+                    let cur = if half { m.read16(a) } else { m.read8(a) };
+                    let nv = match (r >> 20) & 0xF {
+                        1 => cur & v,
+                        2 => cur ^ v,
+                        _ => cur | v,
+                    };
+                    if half {
+                        m.write16(a, nv);
+                    } else {
+                        m.write8(a, nv);
+                    }
+                }
+                0x08 => {
+                    // fill: NUM items STEP units apart, the value growing by Z each
+                    let (y, z) = lines[i as usize];
+                    i += 1;
+                    let size = r >> 28;
+                    let num = ((r >> 16) & 0xFFF) as isize;
+                    let step = r & 0xFFFF;
+                    let unit = match size {
+                        2 => 1u32,
+                        1 => 2u32,
+                        _ => 4u32,
+                    };
+                    for k in 0..num {
+                        let at = a + k as u32 * step * unit;
+                        let v = y + k as u32 * z;
+                        match size {
+                            2 => m.write8(at, v & 0xFF),
+                            1 => m.write16(at, v & 0xFFFF),
+                            _ => m.write32(at, v),
+                        }
+                    }
+                    steps += num;
+                }
+                0x0A => {
+                    let (z, _) = lines[i as usize];
+                    i += 1;
+                    let n = core::cmp::min(r, STEP_LIMIT as u32) as isize;
+                    for k in 0..n {
+                        let v = m.read8(a + k as u32);
+                        m.write8(z + k as u32, v);
+                    }
+                    steps += n / 4;
+                }
+                0x0C => {
+                    let (z, last) = lines[i as usize];
+                    i += 1;
+                    let at = m.read32(a) + z;
+                    let size = last >> 28;
+                    macro_rules! put {
+                        () => {
+                            match size {
+                                0 => m.write8(at, r & 0xFF),
+                                1 => m.write16(at, r & 0xFFFF),
+                                _ => m.write32(at, r),
+                            }
+                        };
+                    }
+                    if ((last >> 24) & 0xF) == 1 {
+                        let byte_cmp = ((last >> 16) & 0xF) == 1;
+                        let mem = if byte_cmp { m.read8(at) } else { m.read16(at) };
+                        let imm = if byte_cmp { last & 0xFF } else { last & 0xFFFF };
+                        if cb_cond(last >> 20, mem, imm) {
+                            put!();
+                        } else {
+                            i += (last >> 24) as isize; // GBATEK: skips NN lines when false
+                        }
+                    } else {
+                        put!();
+                    }
+                }
+                0x1A => {
+                    let byte_cmp = ((r >> 16) & 0xF) == 1;
+                    let mem = if byte_cmp { m.read8(a) } else { m.read16(a) };
+                    let imm = if byte_cmp { r & 0xFF } else { r & 0xFFFF };
+                    if !cb_cond(r >> 20, mem, imm) {
+                        i += core::cmp::max(1, (r >> 24) as isize);
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 }
@@ -618,8 +624,8 @@ pub fn run(e: Option<&mut DsCheats>, m: &mut dyn DsCheatMem) {
             continue;
         }
         match c.kind {
-            dckActionReplay => run_ar(c, m),
-            dckCodeBreaker => run_cb(c, m),
+            dckActionReplay => c.run_ar(m),
+            dckCodeBreaker => c.run_cb(m),
         }
     }
 }

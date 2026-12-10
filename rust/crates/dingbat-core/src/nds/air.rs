@@ -50,14 +50,14 @@ pub fn deliver_mail<T: AirStation>(air: &Rc<RefCell<Air>>, stations: &mut [T]) {
                     if s != f.sender {
                         let (w, sched) = stations[s as usize].radio();
                         debug_assert!(w.station == s);
-                        wifi::queue_rx(w, sched, f.clone());
+                        w.queue_rx(sched, f.clone());
                     }
                 }
             }
             AirMail::amAck { station, serial } => {
                 // wifi.nim `deliver`: `w.air.stations[f.sender].got_ack(f.serial)`
                 let (w, _) = stations[station as usize].radio();
-                wifi::got_ack(w, serial);
+                w.got_ack(serial);
             }
         }
     }
@@ -88,31 +88,33 @@ pub fn new_air_link(machines: Vec<Box<Nds>>) -> AirLink {
     for m in result.machines.iter_mut() {
         let firmware = m.spi.firmware.clone();
         let offset = result.now - m.sched.now;
-        wifi::attach(&mut m.wifi, result.air.clone(), firmware, offset);
+        m.wifi.attach(result.air.clone(), firmware, offset);
     }
     result
 }
 
-pub fn step(l: &mut AirLink, cycles: i64) {
-    let target = l.now + cycles;
-    deliver_mail(&l.air, &mut l.machines);
-    while l.now < target {
-        let q = target.min(l.now + AIR_QUANTUM);
-        for i in 0..l.machines.len() {
-            let m = &mut l.machines[i];
-            let t = q - m.wifi.air_offset;
-            nds::run_until(m, t);
-            deliver_mail(&l.air, &mut l.machines);
+impl AirLink {
+    pub fn step(&mut self, cycles: i64) {
+        let target = self.now + cycles;
+        deliver_mail(&self.air, &mut self.machines);
+        while self.now < target {
+            let q = target.min(self.now + AIR_QUANTUM);
+            for i in 0..self.machines.len() {
+                let m = &mut self.machines[i];
+                let t = q - m.wifi.air_offset;
+                m.run_until(t);
+                deliver_mail(&self.air, &mut self.machines);
+            }
+            self.now = q;
         }
-        l.now = q;
     }
-}
 
-pub fn run_frames(l: &mut AirLink, frames: isize) {
-    for _ in 0..frames {
-        for m in l.machines.iter_mut() {
-            m.frame_done = false;
+    pub fn run_frames(&mut self, frames: isize) {
+        for _ in 0..frames {
+            for m in self.machines.iter_mut() {
+                m.frame_done = false;
+            }
+            self.step(sched::FRAME_CYCLES as i64);
         }
-        step(l, sched::FRAME_CYCLES as i64);
     }
 }

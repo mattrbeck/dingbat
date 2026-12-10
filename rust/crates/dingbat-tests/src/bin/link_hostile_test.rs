@@ -46,23 +46,23 @@ fn input_frames(c: &mut Checks) {
         let mk = || -> Box<Gb> {
             let mut result = gb::new_gb("", "tests/roms/gblinktest.gb", true, false, false, false)
                 .expect("cannot open tests/roms/gblinktest.gb");
-            gb::post_init(&mut result);
+            result.post_init();
             result
         };
         let mut s = gb::new_gb_rollback_session(gb::new_gb_link(vec![mk(), mk()]), 0, 12, 120);
         let before = getOccupiedMem();
         for f in FAR {
-            gb::feed_remote(&mut s, f, 0x3FF).unwrap();
+            s.feed_remote(f, 0x3FF).unwrap();
         }
-        gb::feed_remote(&mut s, -1, 0x3FF).unwrap();
+        s.feed_remote(-1, 0x3FF).unwrap();
         check(c, getOccupiedMem() - before < 1 << 20, "GB: far-off input frames allocate nothing");
         // The session still runs and still takes the frames it should.
         for f in 0..30 {
-            let _ = gb::tick_session(&mut s, 0).unwrap();
-            gb::feed_remote(&mut s, f, 0).unwrap();
+            let _ = s.tick_session(0).unwrap();
+            s.feed_remote(f, 0).unwrap();
         }
         let h = s.head + 12;
-        gb::feed_remote(&mut s, h, 0).unwrap(); // a peer at the far edge of its window
+        s.feed_remote(h, 0).unwrap(); // a peer at the far edge of its window
         check(
             c,
             s.head == 30 && s.confirmed == 29,
@@ -74,19 +74,19 @@ fn input_frames(c: &mut Checks) {
         let mk = || -> Box<Gba> {
             let mut result = gba::new_gba("", "tests/roms/linktest.gba", false, true, false)
                 .expect("cannot open tests/roms/linktest.gba");
-            gba::post_init(&mut result).expect("post_init");
+            result.post_init().expect("post_init");
             result
         };
         let mut s = gba::new_rollback_session(gba::new_link(vec![mk(), mk()]), 0, 12, 120);
         let before = getOccupiedMem();
         for f in FAR {
-            gba::feed_remote(&mut s, f, 0x3FF).unwrap();
+            s.feed_remote(f, 0x3FF).unwrap();
         }
-        gba::feed_remote(&mut s, -1, 0x3FF).unwrap();
+        s.feed_remote(-1, 0x3FF).unwrap();
         check(c, getOccupiedMem() - before < 1 << 20, "GBA: far-off input frames allocate nothing");
         for f in 0..30 {
-            let _ = gba::tick_session(&mut s, 0).unwrap();
-            gba::feed_remote(&mut s, f, 0).unwrap();
+            let _ = s.tick_session(0).unwrap();
+            s.feed_remote(f, 0).unwrap();
         }
         check(
             c,
@@ -136,14 +136,14 @@ fn synth_rom(cart_type: u8) -> String {
 fn refuses(g: &mut Gb, image: &[u8], field: &str) -> bool {
     let mut img = image.to_vec();
     reseal(&mut img);
-    let before = gb::state_bytes(g, false);
-    !gb::load_state_bytes(g, &img) && last_state_error().contains(field) && gb::state_bytes(g, false) == before
+    let before = g.state_bytes(false);
+    !g.load_state_bytes(&img) && last_state_error().contains(field) && g.state_bytes(false) == before
 }
 
 fn new_headless_gb(path: &str) -> Box<Gb> {
     let mut g =
         gb::new_gb("", path, true, false, false, false).unwrap_or_else(|e| panic!("cannot open {}: {}", path, e));
-    gb::post_init(&mut g);
+    g.post_init();
     g
 }
 
@@ -153,15 +153,15 @@ fn state_fields(c: &mut Checks) {
         let mut g = new_headless_gb(&path);
         assert!(matches!(g.cartridge.kind, MbcKind::Mbc6(_)));
         g.cartridge.mbc6().ram_bank_a = 1;
-        let a = gb::state_bytes(&mut g, false);
+        let a = g.state_bytes(false);
         g.cartridge.mbc6().ram_bank_a = 2;
-        let mut b = gb::state_bytes(&mut g, false);
+        let mut b = g.state_bytes(false);
         let at = field_at(&a, &b);
-        let mut ok = gb::load_state_bytes(&mut g, &b);
+        let mut ok = g.load_state_bytes(&b);
         b[at] = 7;
         let mut top = b.clone();
         reseal(&mut top);
-        ok = ok && gb::load_state_bytes(&mut g, &top);
+        ok = ok && g.load_state_bytes(&top);
         check(c, ok, "MBC6: RAM banks 0..7 load");
         b[at] = 8;
         check(c, refuses(&mut g, &b, "mbc6.ram_bank_a"), "MBC6: RAM bank A of 8 is refused");
@@ -178,11 +178,11 @@ fn state_fields(c: &mut Checks) {
         let mut g = new_headless_gb(&path);
         assert!(matches!(g.cartridge.kind, MbcKind::Tama5(_)));
         g.cartridge.tama5().reg_index = 1;
-        let a = gb::state_bytes(&mut g, false);
+        let a = g.state_bytes(false);
         g.cartridge.tama5().reg_index = 15;
-        let mut b = gb::state_bytes(&mut g, false);
+        let mut b = g.state_bytes(false);
         let at = field_at(&a, &b);
-        check(c, gb::load_state_bytes(&mut g, &b), "TAMA5: register index 15 loads");
+        check(c, g.load_state_bytes(&b), "TAMA5: register index 15 loads");
         b[at] = 16;
         check(c, refuses(&mut g, &b, "tama5.reg_index"), "TAMA5: register index 16 is refused");
         b[at] = 255;
@@ -194,9 +194,9 @@ fn state_fields(c: &mut Checks) {
         let mut g = new_headless_gb("tests/roms/gblinktest.gb");
         // Idle, so the position is the only thing the two images differ in.
         assert!(g.memory.dma_position == 0xA1);
-        let a = gb::state_bytes(&mut g, false);
+        let a = g.state_bytes(false);
         g.memory.dma_position = 0xA2;
-        let mut b = gb::state_bytes(&mut g, false);
+        let mut b = g.state_bytes(false);
         g.memory.dma_position = 0xA1;
         let at = field_at(&a, &b);
         check(c, refuses(&mut g, &b, "mem.dma_position"), "OAM DMA position past the end is refused");
@@ -223,7 +223,7 @@ fn state_fields(c: &mut Checks) {
         std::fs::write(&path, &rom).expect("write synthetic ROM");
         let mk = || -> Box<Gba> {
             let mut result = gba::new_gba("", &path, false, true, false).expect("open synthetic ROM");
-            gba::post_init(&mut result).expect("post_init");
+            result.post_init().expect("post_init");
             result
         };
         let mut src = mk();
@@ -236,11 +236,11 @@ fn state_fields(c: &mut Checks) {
             ep.buffer.size = 5; // one address bit to go
             ep.buffer.value = 0xFFFF_FFFFu64; // and far more than five bits in it
         }
-        let img = gba::state_bytes(&mut src, false);
+        let img = src.state_bytes(false);
         let mut dst = mk();
-        if gba::load_state_bytes(&mut dst, &img) {
+        if dst.load_state_bytes(&img) {
             dst.bus.dma_active = true;
-            gba::storage_write(&mut dst, 0x0D00_0000u32, 1u8); // the last address bit
+            dst.storage_write(0x0D00_0000u32, 1u8); // the last address bit
             let address = dst.storage.eeprom_ref().address;
             let len = dst.storage.memory.len();
             check(
@@ -259,7 +259,7 @@ fn state_fields(c: &mut Checks) {
 
 fn compressed_size(c: &mut Checks) {
     let mut g = new_headless_gb("tests/roms/gblinktest.gb");
-    let plain = gb::state_bytes(&mut g, false);
+    let plain = g.state_bytes(false);
     let packed = pack_state(&plain);
     check(
         c,
@@ -289,11 +289,7 @@ fn compressed_size(c: &mut Checks) {
             (2 * STATE_PLAIN_MAX) >> 20
         ),
     );
-    check(
-        c,
-        !gb::load_state_bytes(&mut g, &bomb) && gb::state_bytes(&mut g, false) == plain,
-        "and the core it was sent to is untouched",
-    );
+    check(c, !g.load_state_bytes(&bomb) && g.state_bytes(false) == plain, "and the core it was sent to is untouched");
 }
 
 fn main() {

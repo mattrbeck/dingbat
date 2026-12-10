@@ -118,7 +118,7 @@ pub unsafe extern "C" fn dbr_gb_new(rom: *const u8, len: usize, model: u32) -> *
         return core::ptr::null_mut();
     }
     let mut g = gb::new_gb_from_bytes(rom.to_vec(), None, true, false, model == 2, model == 1);
-    gb::post_init(&mut g);
+    g.post_init();
     Box::into_raw(Box::new(DbrGb(g)))
 }
 
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn dbr_gb_free(h: *mut DbrGb) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dbr_gb_step_frame(h: *mut DbrGb) {
     // SAFETY: the caller's contract above.
-    gb::step_frame(unsafe { gb_of(h) });
+    (unsafe { gb_of(h) }).step_frame();
 }
 
 /// `input` is the ordinal of Nim's `Input` (UP, DOWN, LEFT, RIGHT, A, B,
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn dbr_gb_step_frame(h: *mut DbrGb) {
 pub unsafe extern "C" fn dbr_gb_input(h: *mut DbrGb, input: u32, pressed: u32) {
     if let Some(inp) = Input::ALL.get(input as usize) {
         // SAFETY: the caller's contract above.
-        gb::handle_input(unsafe { gb_of(h) }, *inp, pressed != 0);
+        (unsafe { gb_of(h) }).handle_input(*inp, pressed != 0);
     }
 }
 
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn dbr_gb_fb(h: *mut DbrGb) -> *const u16 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dbr_gb_state_payload(h: *mut DbrGb) -> *mut DbrBuf {
     // SAFETY: the caller's contract above.
-    buf_out(gb::state_payload(unsafe { gb_of(h) }))
+    buf_out((unsafe { gb_of(h) }).state_payload())
 }
 
 /// 1 on success, 0 if the payload was refused.
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn dbr_gb_state_payload(h: *mut DbrGb) -> *mut DbrBuf {
 pub unsafe extern "C" fn dbr_gb_apply_state_payload(h: *mut DbrGb, data: *const u8, len: usize) -> u32 {
     // SAFETY: the caller's contract above.
     let (g, data) = unsafe { (gb_of(h), bytes_in(data, len)) };
-    gb::apply_state_payload(g, data).is_ok() as u32
+    g.apply_state_payload(data).is_ok() as u32
 }
 
 /// Freezes the cartridge clock (tests). Call before `dbr_gb_new`.
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn dbr_gba_new(rom: *const u8, len: usize) -> *mut DbrGba 
         return core::ptr::null_mut();
     }
     let mut g = gba::new_gba_from_bytes(rom.to_vec(), None, None, false, true, false);
-    if gba::post_init(&mut g).is_err() {
+    if g.post_init().is_err() {
         return core::ptr::null_mut();
     }
     Box::into_raw(Box::new(DbrGba(g)))
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn dbr_gba_free(h: *mut DbrGba) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dbr_gba_step_frame(h: *mut DbrGba) {
     // SAFETY: the caller's contract above.
-    gba::step_frame(unsafe { gba_of(h) });
+    (unsafe { gba_of(h) }).step_frame();
 }
 
 /// `input` is the ordinal of Nim's `Input`.
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn dbr_gba_step_frame(h: *mut DbrGba) {
 pub unsafe extern "C" fn dbr_gba_input(h: *mut DbrGba, input: u32, pressed: u32) {
     if let Some(inp) = Input::ALL.get(input as usize) {
         // SAFETY: the caller's contract above.
-        gba::handle_input(unsafe { gba_of(h) }, *inp, pressed != 0);
+        (unsafe { gba_of(h) }).handle_input(*inp, pressed != 0);
     }
 }
 
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn dbr_gba_fb(h: *mut DbrGba) -> *const u16 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dbr_gba_state_payload(h: *mut DbrGba) -> *mut DbrBuf {
     // SAFETY: the caller's contract above.
-    buf_out(gba::state_payload(unsafe { gba_of(h) }))
+    buf_out((unsafe { gba_of(h) }).state_payload())
 }
 
 /// 1 on success, 0 if the payload was refused.
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn dbr_gba_state_payload(h: *mut DbrGba) -> *mut DbrBuf {
 pub unsafe extern "C" fn dbr_gba_apply_state_payload(h: *mut DbrGba, data: *const u8, len: usize) -> u32 {
     // SAFETY: the caller's contract above.
     let (g, data) = unsafe { (gba_of(h), bytes_in(data, len)) };
-    gba::apply_state_payload(g, data).is_ok() as u32
+    g.apply_state_payload(data).is_ok() as u32
 }
 
 /// Freezes the cartridge clock (tests).
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn dbr_gba_apply_state_payload(h: *mut DbrGba, data: *cons
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dbr_gba_freeze_rtc(h: *mut DbrGba, unix_secs: i64) {
     // SAFETY: the caller's contract above.
-    gba::enable_deterministic_rtc(unsafe { gba_of(h) }, unix_secs);
+    (unsafe { gba_of(h) }).enable_deterministic_rtc(unix_secs);
 }
 
 /// One DS. Opaque to C.

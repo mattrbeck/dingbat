@@ -43,7 +43,7 @@ fn main() {
     let run_bios = get_env("ROMFUZZ_RUN_BIOS") != "" && !use_hle;
     let mut emu = or_die(new_gba(if use_hle { "" } else { bios }, rom_path, run_bios, use_hle, false));
     emu.test_output = Some(Box::new(new_test_output()));
-    or_die(post_init(&mut emu));
+    or_die(emu.post_init());
     // Holds the idle-loop fast-forward out of an A/B.
     if get_env("DINGBAT_NO_WAITLOOP") == "1" {
         emu.cpu.attempt_waitloop_detection = false;
@@ -51,7 +51,7 @@ fn main() {
     // RTC carts read the host wall clock: freeze it for reproducible states.
     let rtc_epoch = get_env("ROMFUZZ_RTC_EPOCH");
     if rtc_epoch.len() > 0 {
-        enable_deterministic_rtc(&mut emu, parse_int(&rtc_epoch) as i64);
+        emu.enable_deterministic_rtc(parse_int(&rtc_epoch) as i64);
     }
 
     let mut max_frame: isize = 0;
@@ -62,15 +62,15 @@ fn main() {
     for f in 0..=max_frame {
         for ev in &script {
             if ev.0 == f {
-                handle_input(&mut emu, ev.1, ev.2);
+                emu.handle_input(ev.1, ev.2);
             }
         }
         // PORT: dropped when defined(psgdim)
-        step_frame(&mut emu);
+        emu.step_frame();
         if shots.contains(&f) {
             write_ppm(&format!("{}.f{:04}.ppm", prefix, f), &emu.ppu.framebuffer);
             if want_state {
-                if !save_state(&mut emu, &format!("{}.f{:04}.state", prefix, f), false) {
+                if !emu.save_state(&format!("{}.f{:04}.state", prefix, f), false) {
                     eprintln!("save_state failed at frame {}", f);
                 }
             }

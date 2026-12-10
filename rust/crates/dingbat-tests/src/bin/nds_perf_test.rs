@@ -81,7 +81,7 @@ fn machine(rom: &str, skip: bool) -> Box<Nds> {
         false,
         nbDirect,
     );
-    rtc::set_fixed_clock(&mut result.rtc, &mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    result.rtc.set_fixed_clock(&mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
     result.arm9.wl_on = skip;
     result.arm7.wl_on = skip;
     result.gpu3d.reuse_on = skip;
@@ -105,11 +105,11 @@ fn first_diff(a: &[u8], b: &[u8]) -> isize {
 }
 
 fn state_payload(n: &mut Nds) -> Vec<u8> {
-    savestate::state_payload(n, false)
+    n.state_payload(false)
 }
 
 fn state_bytes(n: &mut Nds) -> Vec<u8> {
-    savestate::state_bytes(n, false)
+    n.state_bytes(false)
 }
 
 /// Runs `rom` skip-on and skip-off frame by frame; returns the fast machine
@@ -126,21 +126,21 @@ fn compare_runs(name: &str, rom: &str, frames: isize, every: isize, keys: &[(isi
     for f in 0..frames {
         for &(at, k) in keys {
             if f == at {
-                nds::set_button(&mut a, k, true);
-                nds::set_button(&mut b, k, true);
+                a.set_button(k, true);
+                b.set_button(k, true);
             }
             if f == at + 3 {
-                nds::set_button(&mut a, k, false);
-                nds::set_button(&mut b, k, false);
+                a.set_button(k, false);
+                b.set_button(k, false);
             }
         }
-        nds::run_frame(&mut a);
-        nds::run_frame(&mut b);
+        a.run_frame();
+        b.run_frame();
         if same_screens && !screens_equal(&a, &b) {
             same_screens = false;
             where_.push_str(&format!(" screens@{}", f));
         }
-        if same_audio && spu::take_samples(&mut a.spu) != spu::take_samples(&mut b.spu) {
+        if same_audio && a.spu.take_samples() != b.spu.take_samples() {
             same_audio = false;
             where_.push_str(&format!(" audio@{}", f));
         }
@@ -219,7 +219,7 @@ fn long_case(name: &str, runner9: bool, body: &[u32], setup: fn(&mut Nds)) {
         let mut ms: Vec<Box<Nds>> = Vec::new();
         for k in 0..=1 {
             let mut n = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
-            rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+            n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
             n.arm9.wl_on = k == 0;
             n.arm7.wl_on = k == 0;
             n.long_on = k == 0;
@@ -245,20 +245,20 @@ fn long_case(name: &str, runner9: bool, body: &[u32], setup: fn(&mut Nds)) {
                 c.iff = 0;
             }
             if runner9 {
-                cpu::set_cpsr(&mut n.arm9, 0x1F);
+                n.arm9.set_cpsr(0x1F);
                 n.arm9.next_pc = code;
-                cpu::set_cpsr(&mut n.arm7, 0x1F);
+                n.arm7.set_cpsr(0x1F);
                 n.arm7.halted = true;
             } else {
-                cpu::set_cpsr(&mut n.arm7, 0x1F);
+                n.arm7.set_cpsr(0x1F);
                 n.arm7.next_pc = code;
-                cpu::set_cpsr(&mut n.arm9, 0x1F);
+                n.arm9.set_cpsr(0x1F);
                 n.arm9.halted = true;
             }
             setup(&mut n);
             for _ in 0..3 {
                 let t = n.sched.now + 7000;
-                nds::run_until(&mut n, t);
+                n.run_until(t);
             }
             ms.push(n);
         }
@@ -305,7 +305,7 @@ fn pass_case(name: &str, code9: &[u32], code7: &[u32], setup: fn(&mut Nds), fram
     let mut ms: Vec<Box<Nds>> = Vec::new();
     for k in 0..=1 {
         let mut n = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
-        rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+        n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
         n.arm9.wl_on = k == 0;
         n.arm7.wl_on = k == 0;
         n.long_on = k == 0;
@@ -326,10 +326,10 @@ fn pass_case(name: &str, code9: &[u32], code7: &[u32], setup: fn(&mut Nds), fram
             c.ie = 0;
             c.iff = 0;
         }
-        cpu::set_cpsr(&mut n.arm9, 0x1F);
+        n.arm9.set_cpsr(0x1F);
         n.arm9.next_pc = 0x0210_0000u32;
         n.arm9.r[3] = 0x0218_0000u32;
-        cpu::set_cpsr(&mut n.arm7, 0x1F);
+        n.arm7.set_cpsr(0x1F);
         n.arm7.next_pc = 0x0380_1000u32;
         n.arm7.r[3] = 0x0218_0000u32;
         n.arm9.halted = code9.len() == 0;
@@ -340,8 +340,8 @@ fn pass_case(name: &str, code9: &[u32], code7: &[u32], setup: fn(&mut Nds), fram
     let mut same = true;
     let mut at: isize = -1;
     for f in 0..frames {
-        nds::run_frame(&mut ms[0]);
-        nds::run_frame(&mut ms[1]);
+        ms[0].run_frame();
+        ms[1].run_frame();
         if same {
             let s0 = state_payload(&mut ms[0]);
             let s1 = state_payload(&mut ms[1]);
@@ -485,8 +485,8 @@ fn main() {
             let mut ok = true;
             for i in 0..3000 {
                 let t = a.sched.now + 61 + (i % 7) as i64 * 997;
-                nds::run_until(&mut a, t);
-                nds::run_until(&mut b, t);
+                a.run_until(t);
+                b.run_until(t);
                 if i % 250 == 0 && state_payload(&mut a) != state_payload(&mut b) {
                     ok = false;
                 }
@@ -503,16 +503,16 @@ fn main() {
         if file_exists(&rom) {
             let mut a = machine(&rom, true);
             for _ in 0..30 {
-                nds::run_frame(&mut a);
+                a.run_frame();
             }
             let t = a.sched.now + 500_017;
-            nds::run_until(&mut a, t);
+            a.run_until(t);
             let st = state_bytes(&mut a);
             let mut c = machine(&rom, true);
-            check(savestate::load_state_bytes(&mut c, &st), "fb_both: state taken mid-skip loads", "");
+            check(c.load_state_bytes(&st), "fb_both: state taken mid-skip loads", "");
             for _ in 0..30 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut c);
+                a.run_frame();
+                c.run_frame();
             }
             let cond = state_payload(&mut a) == state_payload(&mut c) && screens_equal(&a, &c);
             check(cond, "fb_both: the loaded machine runs on identically", "");
@@ -548,8 +548,8 @@ fn main() {
             let mut a = machine(&rom, true);
             let mut b = machine(&rom, false);
             for _ in 0..40 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut b);
+                a.run_frame();
+                b.run_frame();
             }
             let reused_before = a.gpu3d.reused;
             for n in [&mut *a, &mut *b] {
@@ -560,12 +560,12 @@ fn main() {
                 }
                 w9_32(n, 0x0400_0240u32, saved);
             }
-            nds::run_frame(&mut a);
-            nds::run_frame(&mut b);
+            a.run_frame();
+            b.run_frame();
             check(a.gpu3d.reused == reused_before, "Textured_Cube: a remap forces a fresh render", "");
             for _ in 0..5 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut b);
+                a.run_frame();
+                b.run_frame();
             }
             let cond = state_payload(&mut a) == state_payload(&mut b) && screens_equal(&a, &b);
             check(cond, "Textured_Cube: rewritten textures, reuse on == off", "");
@@ -573,12 +573,12 @@ fn main() {
             let st = state_bytes(&mut a);
             let mut c = machine(&rom, true);
             for _ in 0..3 {
-                nds::run_frame(&mut c);
+                c.run_frame();
             }
-            check(savestate::load_state_bytes(&mut c, &st), "Textured_Cube: state loads over a running machine", "");
+            check(c.load_state_bytes(&st), "Textured_Cube: state loads over a running machine", "");
             for _ in 0..10 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut c);
+                a.run_frame();
+                c.run_frame();
             }
             let cond = state_payload(&mut a) == state_payload(&mut c) && screens_equal(&a, &c);
             check(cond, "Textured_Cube: the loaded machine draws what the saving one does", "");
@@ -629,8 +629,8 @@ fn main() {
             let mut a = machine(&rom, true);
             let mut b = machine(&rom, false);
             for _ in 0..30 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut b);
+                a.run_frame();
+                b.run_frame();
             }
             let mut same = true;
             let mut where_ = String::new();
@@ -640,8 +640,8 @@ fn main() {
                         f(n);
                     }
                     for _ in 0..2 {
-                        nds::run_frame(&mut a);
-                        nds::run_frame(&mut b);
+                        a.run_frame();
+                        b.run_frame();
                         if !screens_equal(&a, &b) && same {
                             same = false;
                             where_ = what.to_string();
@@ -685,8 +685,8 @@ fn main() {
                 });
             }
             for _ in 0..3 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut b);
+                a.run_frame();
+                b.run_frame();
             }
             let cond = same && state_payload(&mut a) == state_payload(&mut b) && screens_equal(&a, &b);
             check(
@@ -698,12 +698,12 @@ fn main() {
             let st = state_bytes(&mut a);
             let mut c = machine(&rom, true);
             for _ in 0..3 {
-                nds::run_frame(&mut c);
+                c.run_frame();
             }
-            check(savestate::load_state_bytes(&mut c, &st), "scrolling: state loads over a running machine", "");
+            check(c.load_state_bytes(&st), "scrolling: state loads over a running machine", "");
             for _ in 0..5 {
-                nds::run_frame(&mut a);
-                nds::run_frame(&mut c);
+                a.run_frame();
+                c.run_frame();
             }
             let cond = state_payload(&mut a) == state_payload(&mut c) && screens_equal(&a, &c);
             check(cond, "scrolling: the loaded machine draws what the saving one does", "");
@@ -789,33 +789,33 @@ fn main() {
         // memory differs, so the proof must not survive the load (after_load)
         fn spin_machine() -> Box<Nds> {
             let mut result = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
-            rtc::set_fixed_clock(&mut result.rtc, &mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+            result.rtc.set_fixed_clock(&mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
             let mut prog: Vec<u32> = RAM_WAIT.to_vec();
             prog.extend_from_slice(&[0xE3A0_2005u32, 0xE583_2004u32, 0xEAFF_FFFEu32]);
             for (i, &w) in prog.iter().enumerate() {
                 w7_32(&mut result, 0x0210_0000u32 + (4 * i) as u32, w); // then [r3+4] = 5
             }
-            cpu::set_cpsr(&mut result.arm9, 0x1F);
+            result.arm9.set_cpsr(0x1F);
             result.arm9.next_pc = 0x0210_0000u32;
             result.arm9.r[3] = 0x0218_0000u32;
             result
         }
         let mut a = spin_machine();
         for _ in 0..3 {
-            nds::run_frame(&mut a);
+            a.run_frame();
         }
-        check(cpu::idle_now::<Arm9Bus>(&mut a), "the loop is proven", "");
+        check(a.idle_now::<Arm9Bus>(), "the loop is proven", "");
         let mut c = spin_machine();
         let sa = state_bytes(&mut a);
-        check(savestate::load_state_bytes(&mut c, &sa), "state loads", "");
+        check(c.load_state_bytes(&sa), "state loads", "");
         c.main_ram[0x18_0000] = 1; // the flag, set behind the CPU's back
         let s1 = state_bytes(&mut c);
         let mut d = spin_machine();
-        let cond = savestate::load_state_bytes(&mut a, &s1) && savestate::load_state_bytes(&mut d, &s1);
+        let cond = a.load_state_bytes(&s1) && d.load_state_bytes(&s1);
         check(cond, "the flag-set state loads", "");
         for _ in 0..2 {
-            nds::run_frame(&mut a);
-            nds::run_frame(&mut d);
+            a.run_frame();
+            d.run_frame();
         }
         let cond = state_payload(&mut a) == state_payload(&mut d) && a.main_ram[0x18_0004] == 5;
         check(cond, "loaded over the spinning machine, it runs as on a fresh one", "");

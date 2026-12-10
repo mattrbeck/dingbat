@@ -28,346 +28,358 @@ pub fn camera_test_pattern(x: isize, y: isize) -> u8 {
     v as u8
 }
 
-pub fn camera_pixel(cart: &Mbc, x: isize, y: isize) -> isize {
-    let cx = x.clamp(0, CAM_SENSOR_W - 1);
-    let cy = y.clamp(0, CAM_SENSOR_H - 1);
-    let src = &cart.camera_ref().sensor;
-    if let Some(src) = src { src(cx, cy) as isize } else { camera_test_pattern(cx, cy) as isize }
-}
-
-pub fn set_camera_source(cart: &mut Mbc, src: Option<fn(isize, isize) -> u8>) {
-    // Replace the synthetic scene. A no-op on other mappers.
-    if let MbcKind::PocketCamera(c) = &mut cart.kind {
-        c.sensor = src;
-    }
-}
-
-// ---- Capture pipeline ----
-
-pub fn cam_matrix_process(cart: &Mbc, value: isize, x: isize, y: isize) -> isize {
-    // 4x4 threshold matrix: three ascending thresholds per cell.
-    let regs = &cart.camera_ref().regs;
-    let base = (6 + ((y & 3) * 4 + (x & 3)) * 3) as usize;
-    if value < regs[base] as isize {
-        0x00
-    } else if value < regs[base + 1] as isize {
-        0x40
-    } else if value < regs[base + 2] as isize {
-        0x80
-    } else {
-        0xC0
-    }
-}
-
-pub fn camera_capture(cart: &mut Mbc) {
-    // Run the sensor and the MAC-GBD over one frame, collapsed to one instant.
-    if (cart.ram.len() as isize) < CAM_IMAGE_OFFSET + CAM_IMAGE_LEN {
-        return;
+impl Mbc {
+    pub fn camera_pixel(&self, x: isize, y: isize) -> isize {
+        let cx = x.clamp(0, CAM_SENSOR_W - 1);
+        let cy = y.clamp(0, CAM_SENSOR_H - 1);
+        let src = &self.camera_ref().sensor;
+        if let Some(src) = src { src(cx, cy) as isize } else { camera_test_pattern(cx, cy) as isize }
     }
 
-    // --- sensor configuration ---
-    let regs = cart.camera_ref().regs;
-    let p_bits: isize;
-    let m_bits: isize;
-    match ((regs[0] as isize) >> 1) & 3 {
-        0 => {
-            p_bits = 0x00;
-            m_bits = 0x01;
-        }
-        1 => {
-            p_bits = 0x01;
-            m_bits = 0x00;
-        }
-        _ => {
-            p_bits = 0x01;
-            m_bits = 0x02; // values 2 and 3 behave alike
+    pub fn set_camera_source(&mut self, src: Option<fn(isize, isize) -> u8>) {
+        // Replace the synthetic scene. A no-op on other mappers.
+        if let MbcKind::PocketCamera(c) = &mut self.kind {
+            c.sensor = src;
         }
     }
 
-    let n_bit = ((regs[1] as isize) >> 7) & 1;
-    let vh_bits = ((regs[1] as isize) >> 5) & 3;
-    let exposure = ((regs[2] as isize) << 8) | (regs[3] as isize);
-    const edge_ratio_lut: [f64; 8] = [0.50, 0.75, 1.00, 1.25, 2.00, 3.00, 4.00, 5.00];
-    let alpha = edge_ratio_lut[(((regs[4] as isize) >> 4) & 7) as usize];
-    let e3_bit = ((regs[4] as isize) >> 7) & 1;
-    let i_bit = ((regs[4] as isize) >> 3) & 1;
+    // ---- Capture pipeline ----
 
-    // PORT: Nim keeps both frames on the stack; here they are heap Vecs
-    // (240 KiB together), zeroed as Nim's are.
-    let mut buf = vec![[0isize; CAM_SENSOR_H as usize]; CAM_SENSOR_W as usize];
-    let mut tmp = vec![[0isize; CAM_SENSOR_H as usize]; CAM_SENSOR_W as usize];
-
-    // --- exposure and level shift (gain and level control not emulated) ---
-    for i in 0..CAM_SENSOR_W {
-        for j in 0..CAM_SENSOR_H {
-            let mut v = camera_pixel(cart, i, j);
-            v = (v * exposure) / 0x0300;
-            v = 128 + ((v - 128) * 1) / 8;
-            buf[i as usize][j as usize] = v.clamp(0, 255);
+    pub fn cam_matrix_process(&self, value: isize, x: isize, y: isize) -> isize {
+        // 4x4 threshold matrix: three ascending thresholds per cell.
+        let regs = &self.camera_ref().regs;
+        let base = (6 + ((y & 3) * 4 + (x & 3)) * 3) as usize;
+        if value < regs[base] as isize {
+            0x00
+        } else if value < regs[base + 1] as isize {
+            0x40
+        } else if value < regs[base + 2] as isize {
+            0x80
+        } else {
+            0xC0
         }
     }
 
-    if i_bit != 0 {
-        // M64282FP register 7 bit 3 inverts the image
+    pub fn camera_capture(&mut self) {
+        // Run the sensor and the MAC-GBD over one frame, collapsed to one instant.
+        if (self.ram.len() as isize) < CAM_IMAGE_OFFSET + CAM_IMAGE_LEN {
+            return;
+        }
+
+        // --- sensor configuration ---
+        let regs = self.camera_ref().regs;
+        let p_bits: isize;
+        let m_bits: isize;
+        match ((regs[0] as isize) >> 1) & 3 {
+            0 => {
+                p_bits = 0x00;
+                m_bits = 0x01;
+            }
+            1 => {
+                p_bits = 0x01;
+                m_bits = 0x00;
+            }
+            _ => {
+                p_bits = 0x01;
+                m_bits = 0x02; // values 2 and 3 behave alike
+            }
+        }
+
+        let n_bit = ((regs[1] as isize) >> 7) & 1;
+        let vh_bits = ((regs[1] as isize) >> 5) & 3;
+        let exposure = ((regs[2] as isize) << 8) | (regs[3] as isize);
+        const edge_ratio_lut: [f64; 8] = [0.50, 0.75, 1.00, 1.25, 2.00, 3.00, 4.00, 5.00];
+        let alpha = edge_ratio_lut[(((regs[4] as isize) >> 4) & 7) as usize];
+        let e3_bit = ((regs[4] as isize) >> 7) & 1;
+        let i_bit = ((regs[4] as isize) >> 3) & 1;
+
+        // PORT: Nim keeps both frames on the stack; here they are heap Vecs
+        // (240 KiB together), zeroed as Nim's are.
+        let mut buf = vec![[0isize; CAM_SENSOR_H as usize]; CAM_SENSOR_W as usize];
+        let mut tmp = vec![[0isize; CAM_SENSOR_H as usize]; CAM_SENSOR_W as usize];
+
+        // --- exposure and level shift (gain and level control not emulated) ---
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_SENSOR_H {
-                buf[i as usize][j as usize] = 255 - buf[i as usize][j as usize];
+                let mut v = self.camera_pixel(i, j);
+                v = (v * exposure) / 0x0300;
+                v = 128 + ((v - 128) * 1) / 8;
+                buf[i as usize][j as usize] = v.clamp(0, 255);
             }
         }
+
+        if i_bit != 0 {
+            // M64282FP register 7 bit 3 inverts the image
+            for i in 0..CAM_SENSOR_W {
+                for j in 0..CAM_SENSOR_H {
+                    buf[i as usize][j as usize] = 255 - buf[i as usize][j as usize];
+                }
+            }
+        }
+
+        for i in 0..CAM_SENSOR_W {
+            for j in 0..CAM_SENSOR_H {
+                buf[i as usize][j as usize] = buf[i as usize][j as usize] - 128; // make signed
+            }
+        }
+
+        // --- edge processing: mode = N, VH, E3 ---
+        match (n_bit << 3) | (vh_bits << 1) | e3_bit {
+            0x0 => {
+                // plain 1-D filter
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        tmp[i as usize][j as usize] = buf[i as usize][j as usize];
+                    }
+                }
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        let ms = tmp[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
+                        let px = tmp[i as usize][j as usize];
+                        let mut v = 0;
+                        if (p_bits & 1) != 0 {
+                            v += px;
+                        }
+                        if (p_bits & 2) != 0 {
+                            v += ms;
+                        }
+                        if (m_bits & 1) != 0 {
+                            v -= px;
+                        }
+                        if (m_bits & 2) != 0 {
+                            v -= ms;
+                        }
+                        buf[i as usize][j as usize] = v.clamp(-128, 127);
+                    }
+                }
+            }
+            0x2 => {
+                // 1-D filter with horizontal enhancement: P + (2P - MW - ME) * alpha
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        let mw = buf[core::cmp::max(0, i - 1) as usize][j as usize];
+                        let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1) as usize][j as usize];
+                        let px = buf[i as usize][j as usize];
+                        // 0..255 on a signed buffer, as the Pan Docs sample.
+                        tmp[i as usize][j as usize] =
+                            ((px as f64 + (2 * px - mw - me) as f64 * alpha) as isize).clamp(0, 255);
+                    }
+                }
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        let ms = tmp[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
+                        let px = tmp[i as usize][j as usize];
+                        let mut v = 0;
+                        if (p_bits & 1) != 0 {
+                            v += px;
+                        }
+                        if (p_bits & 2) != 0 {
+                            v += ms;
+                        }
+                        if (m_bits & 1) != 0 {
+                            v -= px;
+                        }
+                        if (m_bits & 2) != 0 {
+                            v -= ms;
+                        }
+                        buf[i as usize][j as usize] = v.clamp(-128, 127);
+                    }
+                }
+            }
+            0xE => {
+                // 2-D enhancement: P + (4P - MN - MS - ME - MW) * alpha
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        let ms = buf[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
+                        let mn = buf[i as usize][core::cmp::max(0, j - 1) as usize];
+                        let mw = buf[core::cmp::max(0, i - 1) as usize][j as usize];
+                        let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1) as usize][j as usize];
+                        let px = buf[i as usize][j as usize];
+                        tmp[i as usize][j as usize] =
+                            ((px as f64 + (4 * px - mw - me - mn - ms) as f64 * alpha) as isize).clamp(-128, 127);
+                    }
+                }
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        buf[i as usize][j as usize] = tmp[i as usize][j as usize];
+                    }
+                }
+            }
+            0x1 => {
+                // Pan Docs: "always the same color."
+                for i in 0..CAM_SENSOR_W {
+                    for j in 0..CAM_SENSOR_H {
+                        buf[i as usize][j as usize] = 0;
+                    }
+                }
+            }
+            _ => {} // undocumented combination: pass the image through unfiltered
+        }
+
+        for i in 0..CAM_SENSOR_W {
+            for j in 0..CAM_SENSOR_H {
+                buf[i as usize][j as usize] = buf[i as usize][j as usize] + 128; // make unsigned
+            }
+        }
+
+        // --- MAC-GBD: threshold to 2 bits and pack into Game Boy tiles ---
+        // The middle rows are kept: offset by half the discarded ones.
+        for i in 0..CAM_IMAGE_LEN {
+            self.ram[(CAM_IMAGE_OFFSET + i) as usize] = 0;
+        }
+        for i in 0..CAM_SENSOR_W {
+            for j in 0..CAM_H {
+                let level = self.cam_matrix_process(buf[i as usize][(j + CAM_SENSOR_EXTRA / 2) as usize], i, j);
+                let outcolor = 3 - (level >> 6);
+                // 16 tiles across, 14 down, 2bpp interleaved
+                let base = (CAM_IMAGE_OFFSET + ((j >> 3) * 16 + (i >> 3)) * 16 + (j & 7) * 2) as usize;
+                if (outcolor & 1) != 0 {
+                    self.ram[base] = self.ram[base] | (1u8 << (7 - (i & 7)));
+                }
+                if (outcolor & 2) != 0 {
+                    self.ram[base + 1] = self.ram[base + 1] | (1u8 << (7 - (i & 7)));
+                }
+            }
+        }
+        self.ram_dirty = true;
     }
 
-    for i in 0..CAM_SENSOR_W {
-        for j in 0..CAM_SENSOR_H {
-            buf[i as usize][j as usize] = buf[i as usize][j as usize] - 128; // make signed
-        }
+    pub fn camera_capture_cycles(&self) -> isize {
+        // How long the cartridge holds the RAM bus, in T-cycles:
+        // Pan Docs, in M-cycles: 32446 + (N ? 0 : 512) + 16 * exposure.
+        let c = self.camera_ref();
+        let exposure = ((c.regs[2] as isize) << 8) | (c.regs[3] as isize);
+        let n_term = if (c.regs[1] & 0x80) != 0 { 0 } else { 512 };
+        4 * (32446 + n_term + 16 * exposure)
     }
-
-    // --- edge processing: mode = N, VH, E3 ---
-    match (n_bit << 3) | (vh_bits << 1) | e3_bit {
-        0x0 => {
-            // plain 1-D filter
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    tmp[i as usize][j as usize] = buf[i as usize][j as usize];
-                }
-            }
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    let ms = tmp[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
-                    let px = tmp[i as usize][j as usize];
-                    let mut v = 0;
-                    if (p_bits & 1) != 0 {
-                        v += px;
-                    }
-                    if (p_bits & 2) != 0 {
-                        v += ms;
-                    }
-                    if (m_bits & 1) != 0 {
-                        v -= px;
-                    }
-                    if (m_bits & 2) != 0 {
-                        v -= ms;
-                    }
-                    buf[i as usize][j as usize] = v.clamp(-128, 127);
-                }
-            }
-        }
-        0x2 => {
-            // 1-D filter with horizontal enhancement: P + (2P - MW - ME) * alpha
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    let mw = buf[core::cmp::max(0, i - 1) as usize][j as usize];
-                    let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1) as usize][j as usize];
-                    let px = buf[i as usize][j as usize];
-                    // 0..255 on a signed buffer, as the Pan Docs sample.
-                    tmp[i as usize][j as usize] =
-                        ((px as f64 + (2 * px - mw - me) as f64 * alpha) as isize).clamp(0, 255);
-                }
-            }
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    let ms = tmp[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
-                    let px = tmp[i as usize][j as usize];
-                    let mut v = 0;
-                    if (p_bits & 1) != 0 {
-                        v += px;
-                    }
-                    if (p_bits & 2) != 0 {
-                        v += ms;
-                    }
-                    if (m_bits & 1) != 0 {
-                        v -= px;
-                    }
-                    if (m_bits & 2) != 0 {
-                        v -= ms;
-                    }
-                    buf[i as usize][j as usize] = v.clamp(-128, 127);
-                }
-            }
-        }
-        0xE => {
-            // 2-D enhancement: P + (4P - MN - MS - ME - MW) * alpha
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    let ms = buf[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
-                    let mn = buf[i as usize][core::cmp::max(0, j - 1) as usize];
-                    let mw = buf[core::cmp::max(0, i - 1) as usize][j as usize];
-                    let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1) as usize][j as usize];
-                    let px = buf[i as usize][j as usize];
-                    tmp[i as usize][j as usize] =
-                        ((px as f64 + (4 * px - mw - me - mn - ms) as f64 * alpha) as isize).clamp(-128, 127);
-                }
-            }
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    buf[i as usize][j as usize] = tmp[i as usize][j as usize];
-                }
-            }
-        }
-        0x1 => {
-            // Pan Docs: "always the same color."
-            for i in 0..CAM_SENSOR_W {
-                for j in 0..CAM_SENSOR_H {
-                    buf[i as usize][j as usize] = 0;
-                }
-            }
-        }
-        _ => {} // undocumented combination: pass the image through unfiltered
-    }
-
-    for i in 0..CAM_SENSOR_W {
-        for j in 0..CAM_SENSOR_H {
-            buf[i as usize][j as usize] = buf[i as usize][j as usize] + 128; // make unsigned
-        }
-    }
-
-    // --- MAC-GBD: threshold to 2 bits and pack into Game Boy tiles ---
-    // The middle rows are kept: offset by half the discarded ones.
-    for i in 0..CAM_IMAGE_LEN {
-        cart.ram[(CAM_IMAGE_OFFSET + i) as usize] = 0;
-    }
-    for i in 0..CAM_SENSOR_W {
-        for j in 0..CAM_H {
-            let level = cam_matrix_process(cart, buf[i as usize][(j + CAM_SENSOR_EXTRA / 2) as usize], i, j);
-            let outcolor = 3 - (level >> 6);
-            // 16 tiles across, 14 down, 2bpp interleaved
-            let base = (CAM_IMAGE_OFFSET + ((j >> 3) * 16 + (i >> 3)) * 16 + (j & 7) * 2) as usize;
-            if (outcolor & 1) != 0 {
-                cart.ram[base] = cart.ram[base] | (1u8 << (7 - (i & 7)));
-            }
-            if (outcolor & 2) != 0 {
-                cart.ram[base + 1] = cart.ram[base + 1] | (1u8 << (7 - (i & 7)));
-            }
-        }
-    }
-    cart.ram_dirty = true;
 }
 
-pub fn camera_capture_cycles(cart: &Mbc) -> isize {
-    // How long the cartridge holds the RAM bus, in T-cycles:
-    // Pan Docs, in M-cycles: 32446 + (N ? 0 : 512) + 16 * exposure.
-    let c = cart.camera_ref();
-    let exposure = ((c.regs[2] as isize) << 8) | (c.regs[3] as isize);
-    let n_term = if (c.regs[1] & 0x80) != 0 { 0 } else { 512 };
-    4 * (32446 + n_term + 16 * exposure)
+impl Gb {
+    pub fn camera_schedule(&mut self) {
+        self.scheduler.clear(etCameraDone);
+        // Raw scheduler cycles, not schedule_gb: the cart clocks from PHI.
+        let n = self.cartridge.camera().capture_cycles_left;
+        self.scheduler.schedule(n, etCameraDone);
+    }
 }
 
-pub fn camera_schedule(gb: &mut Gb) {
-    gb.scheduler.clear(etCameraDone);
-    // Raw scheduler cycles, not schedule_gb: the cart clocks from PHI.
-    let n = gb.cartridge.camera().capture_cycles_left;
-    gb.scheduler.schedule(n, etCameraDone);
-}
-
-pub fn camera_done(cart: &mut Mbc) {
-    let c = cart.camera();
-    c.capture_cycles_left = 0;
-    c.regs[0] = c.regs[0] & !1u8;
+impl Mbc {
+    pub fn camera_done(&mut self) {
+        let c = self.camera();
+        c.capture_cycles_left = 0;
+        c.regs[0] = c.regs[0] & !1u8;
+    }
 }
 
 // ---- Register file ----
 
-pub fn camera_reg_write(gb: &mut Gb, idx: isize, val: u8) {
-    let reg = (idx - 0xA000) & 0x7F; // mirrored every 0x80 bytes
-    if reg == 0 {
-        // Only the low 3 bits are stored.
-        let v = val & 0x07;
-        let was_busy = (gb.cartridge.camera().regs[0] & 1) != 0;
-        if (v & 1) != 0 && !was_busy {
-            gb.cartridge.camera().regs[0] = v;
-            if gb.cartridge.camera().capture_cycles_left == 0 {
-                // Fresh capture: run the whole pipeline now, then hold the bus.
-                camera_capture(&mut gb.cartridge);
-                let n = camera_capture_cycles(&gb.cartridge);
-                gb.cartridge.camera().capture_cycles_left = n;
-            }
-            // else: resuming a stopped capture with the old parameters.
-            camera_schedule(gb);
-        } else if (v & 1) == 0 && was_busy {
-            // Stop. The partial image hardware leaves is not modelled.
-            let s = &gb.scheduler;
-            let mut remaining = gb.cartridge.camera().capture_cycles_left;
-            for ev in s.events() {
-                if ev.kind == etCameraDone {
-                    remaining = s.cycles_until(ev);
+impl Gb {
+    pub fn camera_reg_write(&mut self, idx: isize, val: u8) {
+        let reg = (idx - 0xA000) & 0x7F; // mirrored every 0x80 bytes
+        if reg == 0 {
+            // Only the low 3 bits are stored.
+            let v = val & 0x07;
+            let was_busy = (self.cartridge.camera().regs[0] & 1) != 0;
+            if (v & 1) != 0 && !was_busy {
+                self.cartridge.camera().regs[0] = v;
+                if self.cartridge.camera().capture_cycles_left == 0 {
+                    // Fresh capture: run the whole pipeline now, then hold the bus.
+                    self.cartridge.camera_capture();
+                    let n = self.cartridge.camera_capture_cycles();
+                    self.cartridge.camera().capture_cycles_left = n;
                 }
-            }
-            gb.cartridge.camera().capture_cycles_left = core::cmp::max(remaining, 0);
-            gb.scheduler.clear(etCameraDone);
-            gb.cartridge.camera().regs[0] = v;
-        } else {
-            gb.cartridge.camera().regs[0] = v;
-        }
-    } else if reg < 0x36 {
-        gb.cartridge.camera().regs[reg as usize] = val;
-    }
-    // 0x36-0x7F decode to nothing at all
-}
-
-pub fn camera_reg_read(cart: &Mbc, idx: isize) -> u8 {
-    // Write-only except A000; the others read $00.
-    if ((idx - 0xA000) & 0x7F) == 0 { cart.camera_ref().regs[0] & 0x07 } else { 0x00u8 }
-}
-
-pub fn camera_rom_map(cart: &Mbc) -> (isize, isize) {
-    (0, mbc_rom_bank_offset(cart, cart.camera_ref().rom_bank_num as isize))
-}
-
-pub fn camera_read(cart: &mut Mbc, idx: isize) -> u8 {
-    match idx {
-        0x0000..=0x3FFF => cart.rom[idx as usize],
-        0x4000..=0x7FFF => {
-            // Any ROM bank (0 included): no remap away from 0
-            cart.rom
-                [(mbc_rom_bank_offset(cart, cart.camera_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
-        }
-        0xA000..=0xBFFF => {
-            if cart.camera_ref().regs_mapped {
-                camera_reg_read(cart, idx)
-            } else if (cart.camera_ref().regs[0] & 1) != 0 {
-                0x00u8 // capture in progress: the MAC-GBD has the RAM to itself
-            } else if cart.ram.len() > 0 {
-                // No ram_enabled test: reads are always enabled.
-                cart.ram[(mbc_ram_bank_offset(cart, cart.camera_ref().ram_bank_num as isize)
-                    + mbc_ram_offset(cart, idx)) as usize]
+                // else: resuming a stopped capture with the old parameters.
+                self.camera_schedule();
+            } else if (v & 1) == 0 && was_busy {
+                // Stop. The partial image hardware leaves is not modelled.
+                let s = &self.scheduler;
+                let mut remaining = self.cartridge.camera().capture_cycles_left;
+                for ev in s.events() {
+                    if ev.kind == etCameraDone {
+                        remaining = s.cycles_until(ev);
+                    }
+                }
+                self.cartridge.camera().capture_cycles_left = core::cmp::max(remaining, 0);
+                self.scheduler.clear(etCameraDone);
+                self.cartridge.camera().regs[0] = v;
             } else {
-                0xFFu8
+                self.cartridge.camera().regs[0] = v;
             }
+        } else if reg < 0x36 {
+            self.cartridge.camera().regs[reg as usize] = val;
         }
-        _ => 0xFFu8,
+        // 0x36-0x7F decode to nothing at all
     }
 }
 
-pub fn camera_write(gb: &mut Gb, idx: isize, val: u8) {
-    match idx {
-        0x0000..=0x1FFF => {
-            let cart = &mut gb.cartridge;
-            let was_enabled = cart.camera().ram_enabled;
-            cart.camera().ram_enabled = (val & 0x0F) == 0x0A;
-            if was_enabled && !cart.camera().ram_enabled {
-                mbc_save(cart);
+impl Mbc {
+    pub fn camera_reg_read(&self, idx: isize) -> u8 {
+        // Write-only except A000; the others read $00.
+        if ((idx - 0xA000) & 0x7F) == 0 { self.camera_ref().regs[0] & 0x07 } else { 0x00u8 }
+    }
+
+    pub fn camera_rom_map(&self) -> (isize, isize) {
+        (0, self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as isize))
+    }
+
+    pub fn camera_read(&mut self, idx: isize) -> u8 {
+        match idx {
+            0x0000..=0x3FFF => self.rom[idx as usize],
+            0x4000..=0x7FFF => {
+                // Any ROM bank (0 included): no remap away from 0
+                self.rom
+                    [(self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
             }
-        }
-        0x2000..=0x3FFF => gb.cartridge.camera().rom_bank_num = val & 0x3F,
-        0x4000..=0x5FFF => {
-            let c = gb.cartridge.camera();
-            c.ram_bank_num = val & 0x0F;
-            c.regs_mapped = (val & 0x10) != 0;
-        }
-        0x6000..=0x7FFF => {}
-        0xA000..=0xBFFF => {
-            if gb.cartridge.camera().regs_mapped {
-                camera_reg_write(gb, idx, val); // "Writing to registers is always enabled"
-            } else {
-                let cart = &mut gb.cartridge;
-                if (cart.camera().regs[0] & 1) == 0 && cart.camera().ram_enabled && cart.ram.len() > 0 {
-                    cart.ram_dirty = true;
-                    let o =
-                        mbc_ram_bank_offset(cart, cart.camera_ref().ram_bank_num as isize) + mbc_ram_offset(cart, idx);
-                    cart.ram[o as usize] = val;
+            0xA000..=0xBFFF => {
+                if self.camera_ref().regs_mapped {
+                    self.camera_reg_read(idx)
+                } else if (self.camera_ref().regs[0] & 1) != 0 {
+                    0x00u8 // capture in progress: the MAC-GBD has the RAM to itself
+                } else if self.ram.len() > 0 {
+                    // No ram_enabled test: reads are always enabled.
+                    self.ram[(self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as isize)
+                        + self.mbc_ram_offset(idx)) as usize]
+                } else {
+                    0xFFu8
                 }
             }
+            _ => 0xFFu8,
         }
-        _ => {}
+    }
+}
+
+impl Gb {
+    pub fn camera_write(&mut self, idx: isize, val: u8) {
+        match idx {
+            0x0000..=0x1FFF => {
+                let cart = &mut self.cartridge;
+                let was_enabled = cart.camera().ram_enabled;
+                cart.camera().ram_enabled = (val & 0x0F) == 0x0A;
+                if was_enabled && !cart.camera().ram_enabled {
+                    cart.mbc_save();
+                }
+            }
+            0x2000..=0x3FFF => self.cartridge.camera().rom_bank_num = val & 0x3F,
+            0x4000..=0x5FFF => {
+                let c = self.cartridge.camera();
+                c.ram_bank_num = val & 0x0F;
+                c.regs_mapped = (val & 0x10) != 0;
+            }
+            0x6000..=0x7FFF => {}
+            0xA000..=0xBFFF => {
+                if self.cartridge.camera().regs_mapped {
+                    self.camera_reg_write(idx, val); // "Writing to registers is always enabled"
+                } else {
+                    let cart = &mut self.cartridge;
+                    if (cart.camera().regs[0] & 1) == 0 && cart.camera().ram_enabled && cart.ram.len() > 0 {
+                        cart.ram_dirty = true;
+                        let o = cart.mbc_ram_bank_offset(cart.camera_ref().ram_bank_num as isize)
+                            + cart.mbc_ram_offset(idx);
+                        cart.ram[o as usize] = val;
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }

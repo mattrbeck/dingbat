@@ -12,7 +12,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::input::Input;
-use dingbat_core::common::lcd_response::{LcdResponse, apply, parse_panel, set_panel};
+use dingbat_core::common::lcd_response::{LcdResponse, parse_panel};
 use dingbat_core::common::test_output::new_test_output;
 use dingbat_core::gb;
 use dingbat_core::gb::Gb;
@@ -137,7 +137,7 @@ fn seq_dump_init(gba: bool, cgb: bool, sgb: bool) -> SeqDump {
     result.count = if parts.len() > 1 { parse_int(parts[1]) as isize } else { 1 };
     result.fh = Some(create_file(&get_env("DINGBAT_BENCH_DUMP_PATH", "/tmp/fbseq.bin")));
     result.open = true;
-    set_panel(&mut result.lcd, parse_panel(&get_env("DINGBAT_BENCH_LCD", "off"), gba, cgb, sgb), 0.0);
+    result.lcd.set_panel(parse_panel(&get_env("DINGBAT_BENCH_LCD", "off"), gba, cgb, sgb), 0.0);
     result
 }
 
@@ -148,7 +148,7 @@ fn seq_dump_tick(d: &mut SeqDump, frame: isize, fb: &[u16]) {
     if d.count == 0 {
         return;
     }
-    let p = apply(&mut d.lcd, fb, fb.len() as isize);
+    let p = d.lcd.apply(fb, fb.len() as isize);
     if !d.open || frame < d.first || frame >= d.first + d.count {
         return;
     }
@@ -252,11 +252,11 @@ mod bench_rewind {
             if mode == "web" {
                 let _ = rw.maybe_push(
                     emu,
-                    &mut |g: &mut Gba| gba::state_payload(g),
+                    &mut |g: &mut Gba| g.state_payload(),
                     Some(&mut |g: &mut Gba| RewindThumb { w: 240, h: 160, pixels: bgr555_bytes(&g.ppu.framebuffer) }),
                 );
             } else {
-                let _ = rw.maybe_push(emu, &mut |g: &mut Gba| gba::state_payload(g), None);
+                let _ = rw.maybe_push(emu, &mut |g: &mut Gba| g.state_payload(), None);
             }
         }
     }
@@ -266,11 +266,11 @@ mod bench_rewind {
             if mode == "web" {
                 let _ = rw.maybe_push(
                     emu,
-                    &mut |g: &mut Gb| gb::state_payload(g),
+                    &mut |g: &mut Gb| g.state_payload(),
                     Some(&mut |g: &mut Gb| RewindThumb { w: 160, h: 144, pixels: bgr555_bytes(&g.ppu.framebuffer) }),
                 );
             } else {
-                let _ = rw.maybe_push(emu, &mut |g: &mut Gb| gb::state_payload(g), None);
+                let _ = rw.maybe_push(emu, &mut |g: &mut Gb| g.state_payload(), None);
             }
         }
     }
@@ -295,10 +295,10 @@ mod bench_rewind {
                     if snap.len() == 0 {
                         break;
                     }
-                    if let Err(e) = gba::apply_state_payload(emu, &snap) {
+                    if let Err(e) = emu.apply_state_payload(&snap) {
                         die(&e.to_string(), "StateError");
                     }
-                    if gba::state_payload(emu) != snap {
+                    if emu.state_payload() != snap {
                         bad += 1;
                     }
                     checked += 1;
@@ -323,10 +323,10 @@ mod bench_rewind {
                     if snap.len() == 0 {
                         break;
                     }
-                    if let Err(e) = gb::apply_state_payload(emu, &snap) {
+                    if let Err(e) = emu.apply_state_payload(&snap) {
                         die(&e.to_string(), "StateError");
                     }
-                    if gb::state_payload(emu) != snap {
+                    if emu.state_payload() != snap {
                         bad += 1;
                     }
                     checked += 1;
@@ -346,10 +346,10 @@ use bench_rewind::*;
 fn run_scripted_gba(emu: &mut Gba, script: &[InputEvent], f: isize) {
     for &(frame, key, pressed) in script {
         if frame == f {
-            gba::handle_input(emu, key, pressed);
+            emu.handle_input(key, pressed);
         }
     }
-    gba::step_frame(emu);
+    emu.step_frame();
 }
 
 fn file_stem(p: &str) -> String {
@@ -384,19 +384,19 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
         Err(e) => die(&e.to_string(), "IOError"),
     };
     emu.test_output = Some(Box::new(test_out));
-    if let Err(e) = gba::post_init(&mut emu) {
+    if let Err(e) = emu.post_init() {
         die(&e.to_string(), "IOError");
     }
     // DINGBAT_BENCH_RTC_EPOCH freezes a cartridge RTC's clock (unix seconds),
     // so two runs of an RTC game can be compared state for state
     if get_env("DINGBAT_BENCH_RTC_EPOCH", "").len() > 0 {
-        gba::enable_deterministic_rtc(&mut emu, parse_int(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")));
+        emu.enable_deterministic_rtc(parse_int(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")));
     }
     // DINGBAT_BENCH_STATE loads a .state image before the warmup, to measure
     // a specific in-game scene; it must come from the same ROM.
     let state_path = get_env("DINGBAT_BENCH_STATE", "");
     if state_path.len() > 0 {
-        if !gba::load_state_bytes(&mut emu, &read_file(&state_path)) {
+        if !emu.load_state_bytes(&read_file(&state_path)) {
             println!("bench: state load REJECTED (ROM/version mismatch): {}", state_path);
             std::process::exit(1);
         }
@@ -414,13 +414,13 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
     // DINGBAT_BENCH_FIFO_INTERP=0 turns off the cubic FIFO reconstruction
     // (the web's "Audio interpolation", default on).
     if get_env("DINGBAT_BENCH_FIFO_INTERP", "") == "0" {
-        gba::set_fifo_interp(&mut emu, false);
+        emu.set_fifo_interp(false);
     }
     // DINGBAT_BENCH_SILENT=1: nobody hears it (the web's mute / volume 0);
     // =toggle flips it every 37 frames of a hash run (the HLE re-latch).
     let silent_mode = get_env("DINGBAT_BENCH_SILENT", "");
     if silent_mode == "1" {
-        gba::set_audio_silent(&mut emu, true);
+        emu.set_audio_silent(true);
     }
     if get_env("DINGBAT_MP2K_DUMP", "") == "1" {
         // Exploratory: MP2K detection + SoundInfo dump. Passes are detected
@@ -429,30 +429,30 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
         for f in 0..warmup {
             for &(frame, key, pressed) in script {
                 if frame == f {
-                    gba::handle_input(&mut emu, key, pressed);
+                    emu.handle_input(key, pressed);
                 }
             }
-            gba::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let sip = gba::read_word_internal(&mut emu, 0x03007FF0u32);
+        let sip = emu.read_word_internal(0x03007FF0u32);
         println!("SoundInfo ptr @03007FF0 = 0x{:08X}", sip);
         if (sip >> 24) != 0 {
-            let magic = gba::read_word_internal(&mut emu, sip);
+            let magic = emu.read_word_internal(sip);
             println!("  magic = 0x{:08X}  (ok={})", magic, magic == 0x68736D54u32);
-            let max_chans = gba::read_byte_internal(&mut emu, sip + 6);
-            let master_vol = gba::read_byte_internal(&mut emu, sip + 7);
+            let max_chans = emu.read_byte_internal(sip + 6);
+            let master_vol = emu.read_byte_internal(sip + 7);
             println!("  maxChans={} masterVol={}", max_chans, master_vol);
             println!("  engaged={} compressed_skipped={}", emu.mp2k_ref().engaged, emu.mp2k_ref().compressed_skipped);
             let mut active = 0;
             for i in 0..12u32 {
                 let cb = sip + 0x50u32 + i * 64;
-                let status = gba::read_byte_internal(&mut emu, cb);
+                let status = emu.read_byte_internal(cb);
                 if (status & 0xC7u8) != 0 {
                     active += 1;
-                    let wave = gba::read_word_internal(&mut emu, cb + 0x24);
-                    let type_ = gba::read_byte_internal(&mut emu, cb + 1);
-                    let env_vol = gba::read_byte_internal(&mut emu, cb + 9);
-                    let freq = gba::read_word_internal(&mut emu, cb + 0x20);
+                    let wave = emu.read_word_internal(cb + 0x24);
+                    let type_ = emu.read_byte_internal(cb + 1);
+                    let env_vol = emu.read_byte_internal(cb + 9);
+                    let freq = emu.read_word_internal(cb + 0x20);
                     println!(
                         "  ch{} status=0x{:02X} type=0x{:02X} envVol={} freq={} wave=0x{:08X}",
                         i, status, type_, env_vol, freq, wave
@@ -468,23 +468,23 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
         for f in 0..warmup + frames {
             for &(frame, key, pressed) in script {
                 if frame == f {
-                    gba::handle_input(&mut emu, key, pressed);
+                    emu.handle_input(key, pressed);
                 }
             }
             if silent_mode == "toggle" && f % 37 == 0 {
                 let on = !emu.apu.silent;
-                gba::set_audio_silent(&mut emu, on);
+                emu.set_audio_silent(on);
             }
-            gba::step_frame(&mut emu);
+            emu.step_frame();
             h = fnv(h, &emu.ppu.framebuffer);
             println!("{} {:016X}", f, h);
         }
         // The whole machine at the end, not just what it drew
-        let payload = gba::state_payload(&mut emu);
+        let payload = emu.state_payload();
         println!("state {:016X}", state_hash(&payload));
         if get_env("DINGBAT_BENCH_STATE_OUT", "").len() > 0 {
             let path = get_env("DINGBAT_BENCH_STATE_OUT", "");
-            if std::fs::write(&path, gba::state_payload(&mut emu)).is_err() {
+            if std::fs::write(&path, emu.state_payload()).is_err() {
                 die(&format!("cannot open: {}", path), "IOError");
             }
         }
@@ -517,7 +517,7 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
         for f in 0..warmup {
             run_scripted_gba(&mut emu, script, f);
         }
-        if !gba::save_state(&mut emu, &save_path, false) {
+        if !emu.save_state(&save_path, false) {
             std::process::exit(1);
         }
         println!("bench: wrote state after {} frames: {}", warmup, save_path);
@@ -576,7 +576,7 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
     // DINGBAT_BENCH_SGB=1 plugs an SGB-flagged cart into the adapter (the
     // web's "Super Game Boy mode"); the cart header still decides.
     emu.sgb_requested = get_env("DINGBAT_BENCH_SGB", "") == "1";
-    gb::post_init(&mut emu);
+    emu.post_init();
     let silent_mode = get_env("DINGBAT_BENCH_SILENT", ""); // as on the GBA path
     if silent_mode == "1" {
         emu.apu.silent = true;
@@ -585,7 +585,7 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
     // almost none of the PPU or CPU that gameplay does.
     let state_path = get_env("DINGBAT_BENCH_STATE", "");
     if state_path.len() > 0 {
-        if !gb::load_state_bytes(&mut emu, &read_file(&state_path)) {
+        if !emu.load_state_bytes(&read_file(&state_path)) {
             println!("bench: state load REJECTED (ROM/version mismatch): {}", state_path);
             std::process::exit(1);
         }
@@ -599,18 +599,18 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
     let run_scripted = |emu: &mut Gb, total_cycles: &mut u64, f: isize| {
         for &(frame, key, pressed) in script {
             if frame == f {
-                gb::handle_input(emu, key, pressed);
+                emu.handle_input(key, pressed);
             }
         }
-        gb::apply_cheats(emu);
+        emu.apply_cheats();
         while !emu.ppu.frame {
-            gb::tick(emu);
+            emu.tick();
         }
         emu.ppu.frame = false;
         // gb_rebase, not scheduler.rebase: it also catches the lazily-advanced
         // APU channels up and moves their deadlines with the events, as
         // step_frame does.
-        *total_cycles += gb::gb_rebase(emu) as u64;
+        *total_cycles += emu.gb_rebase() as u64;
     };
 
     if get_env("DINGBAT_BENCH_HASH", "") == "1" {
@@ -624,7 +624,7 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
             println!("{} {:016X}", f, h);
         }
         // The whole machine at the end, as on the GBA path
-        let payload = gb::state_payload(&mut emu);
+        let payload = emu.state_payload();
         println!("state {:016X}", state_hash(&payload));
         return;
     }
@@ -635,14 +635,14 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
         for f in 0..warmup {
             run_scripted(&mut emu, &mut total_cycles, f);
         }
-        if !gb::save_state(&mut emu, &save_path, false) {
+        if !emu.save_state(&save_path, false) {
             std::process::exit(1);
         }
         println!("bench: wrote state after {} frames: {}", warmup, save_path);
         return;
     }
     let cgb = emu.cgb_enabled;
-    let sgb = gb::sgb_active(&mut emu);
+    let sgb = emu.sgb_active();
     let mut sq = seq_dump_init(false, cgb, sgb);
     if sq.count > 0 {
         let mut f = 0;

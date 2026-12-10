@@ -13,8 +13,8 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{FLAG_F, FLAG_I, FLAG_T, reg_dump, set_cpsr, set_mode_sp, step};
-use dingbat_core::nds::nds::{new_nds, run_until};
+use dingbat_core::nds::cpu::{FLAG_F, FLAG_I, FLAG_T};
+use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::types::*;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -284,15 +284,15 @@ fn run_cpu<B: ArmBus>(n: &mut Nds, c: &Case, code: u32) -> Outcome {
         w32(n, code + 4, 0xEAFFFFFEu32);
     }
     if c.arm9 {
-        set_mode_sp(B::cpu(n), mSVC, DTCM_BASE + 0x3F00);
-        set_mode_sp(B::cpu(n), mIRQ, DTCM_BASE + 0x3E00);
-        set_mode_sp(B::cpu(n), mSYS, DTCM_BASE + 0x3D00);
+        (B::cpu(n)).set_mode_sp(mSVC, DTCM_BASE + 0x3F00);
+        (B::cpu(n)).set_mode_sp(mIRQ, DTCM_BASE + 0x3E00);
+        (B::cpu(n)).set_mode_sp(mSYS, DTCM_BASE + 0x3D00);
     } else {
-        set_mode_sp(B::cpu(n), mSVC, 0x0380FF00u32);
-        set_mode_sp(B::cpu(n), mIRQ, 0x0380FE00u32);
-        set_mode_sp(B::cpu(n), mSYS, 0x0380F000u32);
+        (B::cpu(n)).set_mode_sp(mSVC, 0x0380FF00u32);
+        (B::cpu(n)).set_mode_sp(mIRQ, 0x0380FE00u32);
+        (B::cpu(n)).set_mode_sp(mSYS, 0x0380F000u32);
     }
-    set_cpsr(B::cpu(n), (mSYS as u32) | (if c.irqs_on { 0u32 } else { FLAG_I }) | FLAG_F | c.flags);
+    B::cpu(n).set_cpsr((mSYS as u32) | (if c.irqs_on { 0u32 } else { FLAG_I }) | FLAG_F | c.flags);
     if c.thumb {
         B::cpu(n).cpsr = B::cpu(n).cpsr | FLAG_T;
     }
@@ -307,16 +307,16 @@ fn run_cpu<B: ArmBus>(n: &mut Nds, c: &Case, code: u32) -> Outcome {
     if tn.len() > 0 && c.name.starts_with(&tn) {
         // HLE_TRACE=<case name prefix>: single-step the CPU under test, print
         for _ in 0..400 {
-            println!("  {}  {}", h(B::cpu(n).next_pc), reg_dump(B::cpu(n)));
+            println!("  {}  {}", h(B::cpu(n).next_pc), B::cpu(n).reg_dump());
             if B::cpu(n).next_pc == done {
                 break;
             }
-            step::<B>(n);
+            n.cpu_step::<B>();
         }
     }
     while n.sched.now < limit {
         let t = n.sched.now + 64;
-        run_until(n, t);
+        n.run_until(t);
         if B::cpu(n).next_pc == done && !B::cpu(n).halted {
             result.returned = true;
             break;
@@ -1616,12 +1616,12 @@ fn banked(cpu: &mut ArmCpu) -> Vec<u32> {
     let mut s: Vec<u32> = Vec::new();
     let saved = cpu.cpsr;
     for m in [mSVC, mIRQ] {
-        set_cpsr(cpu, (m as u32) | FLAG_I | FLAG_F);
+        cpu.set_cpsr((m as u32) | FLAG_I | FLAG_F);
         s.push(cpu.r[13]);
         s.push(cpu.r[14]);
         s.push(cpu.spsr);
     }
-    set_cpsr(cpu, saved);
+    cpu.set_cpsr(saved);
     s
 }
 
@@ -1712,18 +1712,18 @@ fn irq_vector_cases() {
                 let code = if arm9 { CODE9 } else { CODE7 };
                 if arm9 {
                     w32(&mut n, code, 0xEAFFFFFEu32);
-                    set_cpsr(&mut n.arm9, mSYS as u32);
-                    set_mode_sp(&mut n.arm9, mIRQ, DTCM_BASE + 0x3E00);
+                    n.arm9.set_cpsr(mSYS as u32);
+                    n.arm9.set_mode_sp(mIRQ, DTCM_BASE + 0x3E00);
                     n.arm9.r[5] = 0x55555555u32;
                     n.arm9.next_pc = code;
                 } else {
                     w32(&mut n, code, 0xEAFFFFFEu32);
-                    set_cpsr(&mut n.arm7, mSYS as u32);
+                    n.arm7.set_cpsr(mSYS as u32);
                     n.arm7.r[5] = 0x55555555u32;
                     n.arm7.next_pc = code;
                 }
                 let t = n.sched.now + 40_000;
-                run_until(&mut n, t);
+                n.run_until(t);
                 let f = flags_addr(arm9);
                 if arm9 {
                     (r32(&mut n, f - 4), n.arm9.next_pc, n.arm9.r[5], n.arm9.cpsr)
@@ -1976,8 +1976,8 @@ fn irq_entry_cases() {
             set_ime(&mut n, arm9, 1);
             w32(&mut n, code, 0xEAFFFFFEu32);
             let prepare = |cpu: &mut ArmCpu| {
-                set_mode_sp(cpu, mIRQ, irq_top);
-                set_cpsr(cpu, status);
+                cpu.set_mode_sp(mIRQ, irq_top);
+                cpu.set_cpsr(status);
                 for i in 0..=12 {
                     cpu.r[i] = 0xB0B0B000u32 + i as u32;
                 }
@@ -1990,7 +1990,7 @@ fn irq_entry_cases() {
                     result.push(cpu.r[i]);
                 }
                 result.push(cpu.cpsr);
-                set_cpsr(cpu, (mIRQ as u32) | FLAG_I | FLAG_F);
+                cpu.set_cpsr((mIRQ as u32) | FLAG_I | FLAG_F);
                 result.push(cpu.r[13]);
             };
             if arm9 {
@@ -1999,7 +1999,7 @@ fn irq_entry_cases() {
                 prepare(&mut n.arm7)
             }
             let t = n.sched.now + 40_000;
-            run_until(&mut n, t);
+            n.run_until(t);
             for i in 0u32..=LOG_SAVED + 5 {
                 let mut w = r32(&mut n, log_addr(arm9) + 4 * i);
                 if i == LOG_CPSR {

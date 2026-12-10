@@ -178,53 +178,61 @@ pub fn new_psg_noise() -> PsgNoise {
 
 // ---- Host-free state machines ----
 
-pub fn length_step(ch: &mut PsgChannel) {
-    if ch.length_enable && ch.length_counter > 0 {
-        ch.length_counter -= 1;
-        if ch.length_counter == 0 {
-            ch.enabled = false;
-        }
-    }
-}
-
-pub fn volume_step(ch: &mut PsgEnvChannel) {
-    if ch.period != 0 {
-        if ch.volume_envelope_timer > 0 {
-            ch.volume_envelope_timer -= 1;
-        }
-        if ch.volume_envelope_timer == 0 {
-            ch.volume_envelope_timer = ch.period;
-            if (ch.current_volume < 0xF && ch.envelope_add_mode) || (ch.current_volume > 0 && !ch.envelope_add_mode) {
-                if ch.envelope_add_mode {
-                    ch.current_volume += 1;
-                } else {
-                    ch.current_volume -= 1;
-                }
-            } else {
-                ch.vol_env_is_updating = false;
+impl PsgChannel {
+    pub fn length_step(&mut self) {
+        if self.length_enable && self.length_counter > 0 {
+            self.length_counter -= 1;
+            if self.length_counter == 0 {
+                self.enabled = false;
             }
         }
     }
 }
 
-pub fn init_volume_envelope(ch: &mut PsgEnvChannel, extra: isize) {
-    ch.volume_envelope_timer = if ch.period != 0 { ch.period + extra as u8 } else { ch.period };
-    ch.current_volume = ch.starting_volume;
-    ch.vol_env_is_updating = true;
+impl PsgEnvChannel {
+    pub fn volume_step(&mut self) {
+        if self.period != 0 {
+            if self.volume_envelope_timer > 0 {
+                self.volume_envelope_timer -= 1;
+            }
+            if self.volume_envelope_timer == 0 {
+                self.volume_envelope_timer = self.period;
+                if (self.current_volume < 0xF && self.envelope_add_mode)
+                    || (self.current_volume > 0 && !self.envelope_add_mode)
+                {
+                    if self.envelope_add_mode {
+                        self.current_volume += 1;
+                    } else {
+                        self.current_volume -= 1;
+                    }
+                } else {
+                    self.vol_env_is_updating = false;
+                }
+            }
+        }
+    }
+
+    pub fn init_volume_envelope(&mut self, extra: isize) {
+        self.volume_envelope_timer = if self.period != 0 { self.period + extra as u8 } else { self.period };
+        self.current_volume = self.starting_volume;
+        self.vol_env_is_updating = true;
+    }
+
+    pub fn read_nrx2(&self) -> u8 {
+        (self.starting_volume << 4) | (if self.envelope_add_mode { 0x08u8 } else { 0u8 }) | self.period
+    }
 }
 
-pub fn read_nrx2(ch: &PsgEnvChannel) -> u8 {
-    (ch.starting_volume << 4) | (if ch.envelope_add_mode { 0x08u8 } else { 0u8 }) | ch.period
-}
-
-#[inline]
-pub fn psg_lfsr_shift(ch: &mut PsgNoise) {
-    let new_bit = (ch.lfsr & 0b01u16) ^ ((ch.lfsr & 0b10u16) >> 1);
-    ch.lfsr = ch.lfsr >> 1;
-    ch.lfsr = ch.lfsr | (new_bit << 14);
-    if ch.width_mode != 0 {
-        ch.lfsr = ch.lfsr & !(1u16 << 6);
-        ch.lfsr = ch.lfsr | (new_bit << 6);
+impl PsgNoise {
+    #[inline]
+    pub fn psg_lfsr_shift(&mut self) {
+        let new_bit = (self.lfsr & 0b01u16) ^ ((self.lfsr & 0b10u16) >> 1);
+        self.lfsr = self.lfsr >> 1;
+        self.lfsr = self.lfsr | (new_bit << 14);
+        if self.width_mode != 0 {
+            self.lfsr = self.lfsr & !(1u16 << 6);
+            self.lfsr = self.lfsr | (new_bit << 6);
+        }
     }
 }
 
@@ -235,14 +243,16 @@ pub fn ch4_steps_to_rise(counter: u16, shift: u8) -> u32 {
     ((t + m - c - 1) & (m - 1)) + 1
 }
 
-pub fn ch4_resync_divisor(ch: &mut PsgNoise) {
-    if ch.next_step == PSG_NO_STEP {
-        ch.div_next = PSG_NO_STEP;
-        ch.div_counter = 0;
-        return;
+impl PsgNoise {
+    pub fn ch4_resync_divisor(&mut self) {
+        if self.next_step == PSG_NO_STEP {
+            self.div_next = PSG_NO_STEP;
+            self.div_counter = 0;
+            return;
+        }
+        self.div_counter = (1u16 << (self.clock_shift as isize)) - 1;
+        self.div_next = self.next_step;
     }
-    ch.div_counter = (1u16 << (ch.clock_shift as isize)) - 1;
-    ch.div_next = ch.next_step;
 }
 
 // ---- Register numbering ----

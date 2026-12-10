@@ -3,7 +3,7 @@
 //! `note_waits` and the Sprite accessors are in types.rs.
 
 use super::*;
-use crate::common::cheats::{MemHooks, apply_ram, apply_rom, cpGBA, new_cheat_engine};
+use crate::common::cheats::{MemHooks, cpGBA, new_cheat_engine};
 
 // gba.nim 1764 (between the includes): -d:mp2kwav's throwaway A/B capture
 // buffers (see mp2k.rs).
@@ -40,93 +40,95 @@ thread_local! {
     pub static dbgStartUnclear: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
-pub fn set_audio_silent(gba: &mut Gba, on: bool) {
-    if gba.apu.silent && !on {
-        if gba.mp2k.is_some() {
-            mp2k_state_loaded(gba);
+impl Gba {
+    pub fn set_audio_silent(&mut self, on: bool) {
+        if self.apu.silent && !on {
+            if self.mp2k.is_some() {
+                self.mp2k_state_loaded();
+            }
+            if self.gs_bon.is_some() {
+                self.gs_state_loaded();
+            }
         }
-        if gba.gs_bon.is_some() {
-            gs_state_loaded(gba);
-        }
+        self.apu.silent = on;
     }
-    gba.apu.silent = on;
-}
 
-// PORT: an uncaught readFile becomes io::Result (PORT_NOTES).
-pub fn new_storage(gba: &mut Gba, rom_path: &str) -> std::io::Result<Storage> {
-    // changeFileExt, not "up to the last dot": an extensionless path would
-    // otherwise give `<parent>.sav` or `.sav`
-    let save_path = crate::gb::mbc::change_file_ext(rom_path, ".sav");
-    let content = std::fs::read(rom_path)?;
-    // PORT: dropped when defined(yoshi_eeprom_pin)
-    let data = if std::path::Path::new(&save_path).is_file() { std::fs::read(&save_path)? } else { Vec::new() };
-    Ok(new_storage_from_bytes(gba, &content, &data, &save_path))
-}
+    // PORT: an uncaught readFile becomes io::Result (PORT_NOTES).
+    pub fn new_storage(&mut self, rom_path: &str) -> std::io::Result<Storage> {
+        // changeFileExt, not "up to the last dot": an extensionless path would
+        // otherwise give `<parent>.sav` or `.sav`
+        let save_path = crate::gb::mbc::change_file_ext(rom_path, ".sav");
+        let content = std::fs::read(rom_path)?;
+        // PORT: dropped when defined(yoshi_eeprom_pin)
+        let data = if std::path::Path::new(&save_path).is_file() { std::fs::read(&save_path)? } else { Vec::new() };
+        Ok(self.new_storage_from_bytes(&content, &data, &save_path))
+    }
 
-/// PORT: no Nim counterpart. The body of `new_storage` after its two file
-/// reads: `content` is the ROM file, `data` the battery file (empty: none),
-/// `save_path` the path written later (empty: none, the host keeps saves).
-pub fn new_storage_from_bytes(gba: &mut Gba, content: &[u8], data: &[u8], save_path: &str) -> Storage {
-    let mut t = find_storage_type(content);
-    // Several candidate chips: the battery file's size picks one; with no file,
-    // the game's save accesses do (storage/pending.nim). A file of no chip's
-    // size keeps the scan's guess.
-    let candidates = storage_candidates(content);
-    let mut pending = false;
-    if candidates.count_ones() > 1 {
-        if data.len() == 0 {
-            pending = true;
-        } else {
+    /// PORT: no Nim counterpart. The body of `new_storage` after its two file
+    /// reads: `content` is the ROM file, `data` the battery file (empty: none),
+    /// `save_path` the path written later (empty: none, the host keeps saves).
+    pub fn new_storage_from_bytes(&mut self, content: &[u8], data: &[u8], save_path: &str) -> Storage {
+        let mut t = find_storage_type(content);
+        // Several candidate chips: the battery file's size picks one; with no file,
+        // the game's save accesses do (storage/pending.nim). A file of no chip's
+        // size keeps the scan's guess.
+        let candidates = storage_candidates(content);
+        let mut pending = false;
+        if candidates.count_ones() > 1 {
+            if data.len() == 0 {
+                pending = true;
+            } else {
+                let toff = trailer_offset(data.len() as isize);
+                let chip_len = if toff >= 0 { toff } else { data.len() as isize };
+                let by_size = if chip_len == 0x200 || chip_len == 0x2000 {
+                    stEEPROM
+                } else if chip_len == 0x8000 {
+                    stSRAM
+                } else if chip_len == 0x10000 {
+                    flash_candidate(((1u32 << stFLASH512.ord()) | (1u32 << stFLASH.ord())) & candidates)
+                } else if chip_len == 0x20000 {
+                    if candidates & (1u32 << stFLASH1M.ord()) != 0 { stFLASH1M } else { stNone }
+                } else {
+                    stNone
+                };
+                if by_size != stNone && candidates & (1u32 << by_size.ord()) != 0 {
+                    t = by_size;
+                }
+            }
+        }
+        let mut result = if pending { self.new_pending_storage() } else { self.chip_of(t) };
+        result.candidates = candidates;
+        result.no_save_library = names_no_save_library(content);
+        result.rtc_cart = rom_has_rtc(content);
+        if t == stNone && !pending {
+            return result; // no chip: no battery file is read or written
+        }
+        result.save_path = save_path.to_string();
+        if pending {
+            return result; // no battery file to load
+        }
+        if data.len() > 0 {
+            // A trailing RTC record (rtc_calendar.nim "Trailer location") is never
+            // chip data, even when it does not decode as a clock.
             let toff = trailer_offset(data.len() as isize);
             let chip_len = if toff >= 0 { toff } else { data.len() as isize };
-            let by_size = if chip_len == 0x200 || chip_len == 0x2000 {
-                stEEPROM
-            } else if chip_len == 0x8000 {
-                stSRAM
-            } else if chip_len == 0x10000 {
-                flash_candidate(((1u32 << stFLASH512.ord()) | (1u32 << stFLASH.ord())) & candidates)
-            } else if chip_len == 0x20000 {
-                if candidates & (1u32 << stFLASH1M.ord()) != 0 { stFLASH1M } else { stNone }
-            } else {
-                stNone
-            };
-            if by_size != stNone && candidates & (1u32 << by_size.ord()) != 0 {
-                t = by_size;
+            if toff >= 0 {
+                result.has_trailer = true;
+                for i in 0..RTC_TRAILER_LEN as usize {
+                    result.trailer[i] = data[toff as usize + i];
+                }
+            }
+            let n = core::cmp::min(chip_len, result.memory.len() as isize);
+            if n > 0 {
+                result.memory[..n as usize].copy_from_slice(&data[..n as usize]);
+            }
+            if t == stEEPROM && n > 0x200 {
+                result.eeprom_file_tail = vec![0u8; (n - 0x200) as usize];
+                result.eeprom_file_tail.copy_from_slice(&data[0x200..n as usize]);
             }
         }
+        result
     }
-    let mut result = if pending { new_pending_storage(gba) } else { chip_of(gba, t) };
-    result.candidates = candidates;
-    result.no_save_library = names_no_save_library(content);
-    result.rtc_cart = rom_has_rtc(content);
-    if t == stNone && !pending {
-        return result; // no chip: no battery file is read or written
-    }
-    result.save_path = save_path.to_string();
-    if pending {
-        return result; // no battery file to load
-    }
-    if data.len() > 0 {
-        // A trailing RTC record (rtc_calendar.nim "Trailer location") is never
-        // chip data, even when it does not decode as a clock.
-        let toff = trailer_offset(data.len() as isize);
-        let chip_len = if toff >= 0 { toff } else { data.len() as isize };
-        if toff >= 0 {
-            result.has_trailer = true;
-            for i in 0..RTC_TRAILER_LEN as usize {
-                result.trailer[i] = data[toff as usize + i];
-            }
-        }
-        let n = core::cmp::min(chip_len, result.memory.len() as isize);
-        if n > 0 {
-            result.memory[..n as usize].copy_from_slice(&data[..n as usize]);
-        }
-        if t == stEEPROM && n > 0x200 {
-            result.eeprom_file_tail = vec![0u8; (n - 0x200) as usize];
-            result.eeprom_file_tail.copy_from_slice(&data[0x200..n as usize]);
-        }
-    }
-    result
 }
 
 pub fn new_gba(
@@ -187,537 +189,543 @@ pub fn new_gba_from_bytes(
     result
 }
 
-pub fn defer_dma_request(gba: &mut Gba, kind: EventType) -> bool {
-    if DMA_ACCESS_WINDOW {
-        if gba.bus.dma_deferred && gba.scheduler.cycles != gba.bus.access_end {
-            gba.bus.dma_deferred = false; // a deferral whose grant found no channel
-        }
-        if (gba.bus.sync_bits & 2) != 0
-            && !halted(&gba.cpu)
-            && gba.bus.access_end > gba.scheduler.cycles
-            && gba.scheduler.cycles > gba.bus.dma_end_at + DMA_REGRAB as CycleCount
-        {
-            gba.bus.dma_deferred = true;
-            gba.bus.dma_deferred_from = gba.scheduler.cycles;
-            let c = (gba.bus.access_end - gba.scheduler.cycles) as isize;
-            gba.scheduler.schedule(c, kind);
-            return true;
-        }
-    }
-    false
-}
-
-pub fn defer_fifo_request(gba: &mut Gba, kind: EventType) -> bool {
-    if DMA_ACCESS_WINDOW {
-        let now = gba.scheduler.cycles;
-        if gba.bus.dma_deferred && now != gba.bus.access_end {
-            gba.bus.dma_deferred = false;
-        }
-        if (gba.bus.sync_bits & 16) != 0 && !halted(&gba.cpu) {
-            if gba.bus.access_end > now {
-                if gba.bus.access_start + 2 <= now && now > gba.bus.dma_end_at + DMA_REGRAB as CycleCount {
-                    gba.bus.dma_deferred = true;
-                    gba.bus.dma_deferred_from = now;
-                    let c = (gba.bus.access_end - now) as isize;
-                    gba.scheduler.schedule(c, kind);
-                    return true;
-                }
-                gba.bus.dma_before_access = true;
-            } else if gba.bus.access_end == now {
-                if gba.bus.access_start + 1 == now {
-                    gba.bus.dma_before_access = true;
-                }
-            } else if gba.bus.idle_until == now {
-                gba.bus.dma_idle_edge = true;
+impl Gba {
+    pub fn defer_dma_request(&mut self, kind: EventType) -> bool {
+        if DMA_ACCESS_WINDOW {
+            if self.bus.dma_deferred && self.scheduler.cycles != self.bus.access_end {
+                self.bus.dma_deferred = false; // a deferral whose grant found no channel
+            }
+            if (self.bus.sync_bits & 2) != 0
+                && !self.cpu.halted()
+                && self.bus.access_end > self.scheduler.cycles
+                && self.scheduler.cycles > self.bus.dma_end_at + DMA_REGRAB as CycleCount
+            {
+                self.bus.dma_deferred = true;
+                self.bus.dma_deferred_from = self.scheduler.cycles;
+                let c = (self.bus.access_end - self.scheduler.cycles) as isize;
+                self.scheduler.schedule(c, kind);
+                return true;
             }
         }
+        false
     }
-    false
+
+    pub fn defer_fifo_request(&mut self, kind: EventType) -> bool {
+        if DMA_ACCESS_WINDOW {
+            let now = self.scheduler.cycles;
+            if self.bus.dma_deferred && now != self.bus.access_end {
+                self.bus.dma_deferred = false;
+            }
+            if (self.bus.sync_bits & 16) != 0 && !self.cpu.halted() {
+                if self.bus.access_end > now {
+                    if self.bus.access_start + 2 <= now && now > self.bus.dma_end_at + DMA_REGRAB as CycleCount {
+                        self.bus.dma_deferred = true;
+                        self.bus.dma_deferred_from = now;
+                        let c = (self.bus.access_end - now) as isize;
+                        self.scheduler.schedule(c, kind);
+                        return true;
+                    }
+                    self.bus.dma_before_access = true;
+                } else if self.bus.access_end == now {
+                    if self.bus.access_start + 1 == now {
+                        self.bus.dma_before_access = true;
+                    }
+                } else if self.bus.idle_until == now {
+                    self.bus.dma_idle_edge = true;
+                }
+            }
+        }
+        false
+    }
 }
 
 const _: () = assert!(WL_CROSS_PERIOD_MAX < HBLANK_FLAG_DELAY as isize);
 
-pub fn wl_passable(gba: &mut Gba, kind: EventType) -> bool {
-    let vcount = gba.ppu.vcount;
-    let st = gba.ppu.dispstat;
-    match kind {
-        etAPUSample | etAPUFrameSeq | etPPUStartLine => true,
-        etPPUStartHBlank => {
-            // It opens the H-blank / V-blank DMA window. The IRQ windows it books
-            // (IRQ_LAST_WAITS) are only bookings: IrqWindowOpen is not passable, and
-            // the H-blank one lands 31 cycles on (wl_crossable keeps the period under).
-            !(vcount < 160 && armed(gba, 2)) && !(vcount == 159 && armed(gba, 1))
-        }
-        etPPUSetHBlankFlag => !st.hblank_irq_enable() && (vcount >= 160 || (!gba.bus.dma_deferred && !armed(gba, 2))),
-        etHDMARequest => {
-            // defer_dma_request reads the CPU's access only for a deferral or with a
-            // window open; trigger_hdma requests nothing with no channel armed
-            !gba.bus.dma_deferred && !armed(gba, 2)
-        }
-        etPPUEndHBlank => {
-            // Not lines 160, 227 or 0 (contention and flags change there); no V-count
-            // match to raise, no video capture to request
-            let next = (vcount as isize + 1) % 228;
-            next != 0
-                && next != 160
-                && next != 227
-                && !(st.vcounter_irq_enable() && next == st.vcount_setting() as isize)
-                && !(gba.dma.dmacnt_h[3].enable() && gba.dma.dmacnt_h[3].start_timing() == 3)
-        }
-        etTimer0 | etTimer1 | etTimer2 | etTimer3 => {
-            let num = (kind.ord() - etTimer0.ord()) as usize;
-            let c = gba.timer.tmcnt[num];
-            if c.irq_enable() {
-                return false;
+impl Gba {
+    pub fn wl_passable(&mut self, kind: EventType) -> bool {
+        let vcount = self.ppu.vcount;
+        let st = self.ppu.dispstat;
+        match kind {
+            etAPUSample | etAPUFrameSeq | etPPUStartLine => true,
+            etPPUStartHBlank => {
+                // It opens the H-blank / V-blank DMA window. The IRQ windows it books
+                // (IRQ_LAST_WAITS) are only bookings: IrqWindowOpen is not passable, and
+                // the H-blank one lands 31 cycles on (wl_crossable keeps the period under).
+                !(vcount < 160 && self.armed(2)) && !(vcount == 159 && self.armed(1))
             }
-            if num < 3 && gba.timer.tmcnt[num + 1].cascade() && gba.timer.tmcnt[num + 1].enable() {
-                return false;
+            etPPUSetHBlankFlag => {
+                !st.hblank_irq_enable() && (vcount >= 160 || (!self.bus.dma_deferred && !self.armed(2)))
             }
-            // Its next overflow lands past the iteration (either reload it may take)
-            let reload = core::cmp::max(gba.timer.tmd[num], gba.timer.tmd_prev[num]);
-            if (0x10000 - reload as isize) * (TIMER_PERIODS[c.frequency() as usize] as isize)
-                < 2 * WL_CROSS_PERIOD_MAX + 2
-            {
-                return false;
+            etHDMARequest => {
+                // defer_dma_request reads the CPU's access only for a deferral or with a
+                // window open; trigger_hdma requests nothing with no channel armed
+                !self.bus.dma_deferred && !self.armed(2)
             }
-            if num <= 1 && (gba.apu.sound_enabled || !FIFO_MASTER_RESET) {
-                // A FIFO it drives neither asks for a refill nor books a window for
-                // one (dma_channels.timer_overflow): 17 bytes or more before the pop
-                let sh = gba.apu.soundcnt_h;
-                for ch in 0..=1usize {
-                    let t = if ch == 0 { sh.dma_sound_a_timer() as usize } else { sh.dma_sound_b_timer() as usize };
-                    if t == num && gba.apu.dma_channels.sizes[ch] < 17 {
-                        return false;
-                    }
+            etPPUEndHBlank => {
+                // Not lines 160, 227 or 0 (contention and flags change there); no V-count
+                // match to raise, no video capture to request
+                let next = (vcount as isize + 1) % 228;
+                next != 0
+                    && next != 160
+                    && next != 227
+                    && !(st.vcounter_irq_enable() && next == st.vcount_setting() as isize)
+                    && !(self.dma.dmacnt_h[3].enable() && self.dma.dmacnt_h[3].start_timing() == 3)
+            }
+            etTimer0 | etTimer1 | etTimer2 | etTimer3 => {
+                let num = (kind.ord() - etTimer0.ord()) as usize;
+                let c = self.timer.tmcnt[num];
+                if c.irq_enable() {
+                    return false;
                 }
-            }
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Nim `template wl_mark()` inside the dispatch closure.
-#[inline(always)]
-fn wl_mark(gba: &mut Gba) {
-    if WL_QUIET_EVENTS {
-        gba.wl_unsafe = true;
-    }
-}
-
-/// Nim's `gba_dispatch` returns a closure for the scheduler; this is its body
-/// (`impl SchedHost for Gba` calls it).
-pub fn gba_dispatch(gba: &mut Gba, kind: EventType) {
-    gba.dyn_kinds = gba.dyn_kinds | (1u64 << (kind.ord() as u64));
-    gba.verdict_kinds = gba.verdict_kinds | (1u64 << (kind.ord() as u64));
-    if kind == etFifoWindow {
-        // Changes nothing a program can read (FIFO_DMA_WINDOW), so a waitloop
-        // need not count it
-        fifo_window_open(gba);
-        if WL_QUIET_EVENTS {
-            gba.wl_unsafe = true; // but it opens a window
-        }
-        return;
-    }
-    // Waitloop exactness: when, and at which PC, the last event ran
-    gba.dispatch_count += 1;
-    gba.last_dispatch_pc = gba.cpu.r[15];
-    match kind {
-        etAPUFrameSeq => tick_frame_sequencer(gba),
-        etAPUSample => get_sample(gba),
-        // PSG channels use next_step deadlines (apu.nim); these arms only serve
-        // events in older states, which gba_apply_state drains first.
-        etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => wl_mark(gba),
-        etPPUStartLine => start_line(gba),
-        etPPUStartHBlank => start_hblank(gba),
-        etPPUSetHBlankFlag => set_hblank_flag(gba),
-        etPPUEndHBlank => end_hblank(gba),
-        etSaves => {
-            wl_mark(gba);
-            handle_saves(gba);
-        }
-        etInterrupts => check_interrupts(gba),
-        etTimer0 => timer_overflow_event(gba, 0, true),
-        etTimer1 => timer_overflow_event(gba, 1, true),
-        etTimer2 => timer_overflow_event(gba, 2, true),
-        etTimer3 => timer_overflow_event(gba, 3, true),
-        etSerial => {
-            wl_mark(gba);
-            serial_transfer_complete(gba);
-        }
-        etDMA => {
-            wl_mark(gba);
-            if IMM_IDLE_GRANT {
-                let now = gba.scheduler.cycles;
-                let mut at_boundary = false;
-                if IMM_BOUNDARY_GRANT {
-                    // Due exactly as an instruction ends (the CPU's closing tick, not an
-                    // access's sync): the request wins the bus from the next fetch.
-                    at_boundary = !gba.bus.in_catch_up && gba.scheduler.tick_left == 0 && !halted(&gba.cpu);
+                if num < 3 && self.timer.tmcnt[num + 1].cascade() && self.timer.tmcnt[num + 1].enable() {
+                    return false;
                 }
-                let mut in_access = false;
-                let mut access_starts = false;
-                let mut at_end = false;
-                if IMM_ACCESS_WAIT {
-                    // Measured for IWRAM/EWRAM/IO data accesses and (IMM_FETCH_WAIT)
-                    // EWRAM and gamepak fetches; a gamepak data access keeps the
-                    // one-cycle wait (none can be in flight at W+2).
-                    if gba.bus.in_catch_up
-                        && !gba.bus.access_rom
-                        && !halted(&gba.cpu)
-                        && gba.bus.access_start <= now
-                        && now <= gba.bus.access_end
-                    {
-                        if gba.bus.access_start == now {
-                            access_starts = now < gba.bus.access_end;
-                        } else if now < gba.bus.access_end {
-                            in_access = true;
-                        } else {
-                            at_end = true;
+                // Its next overflow lands past the iteration (either reload it may take)
+                let reload = core::cmp::max(self.timer.tmd[num], self.timer.tmd_prev[num]);
+                if (0x10000 - reload as isize) * (TIMER_PERIODS[c.frequency() as usize] as isize)
+                    < 2 * WL_CROSS_PERIOD_MAX + 2
+                {
+                    return false;
+                }
+                if num <= 1 && (self.apu.sound_enabled || !FIFO_MASTER_RESET) {
+                    // A FIFO it drives neither asks for a refill nor books a window for
+                    // one (dma_channels.timer_overflow): 17 bytes or more before the pop
+                    let sh = self.apu.soundcnt_h;
+                    for ch in 0..=1usize {
+                        let t = if ch == 0 { sh.dma_sound_a_timer() as usize } else { sh.dma_sound_b_timer() as usize };
+                        if t == num && self.apu.dma_channels.sizes[ch] < 17 {
+                            return false;
                         }
                     }
                 }
-                if (gba.bus.sync_bits & 4) == 0 && in_access && gba.bus.access_write {
-                    // A store under way takes effect first; its accessor grants the
-                    // burst at its end.
-                    gba.bus.sync_bits = gba.bus.sync_bits | 4;
-                    gba.bus.imm_at = gba.bus.access_end;
-                    gba.bus.imm_post = true;
-                } else if (gba.bus.sync_bits & 4) == 0 && in_access {
-                    // A load under way reads memory as it was; the CPU's next step at
-                    // its end hands over (its internal cycle, run under the burst, or an
-                    // ldm's next access).
-                    gba.bus.sync_bits = gba.bus.sync_bits | 4;
-                    gba.bus.imm_at = gba.bus.access_end;
-                    gba.bus.imm_pre = true;
-                    let c = (gba.bus.access_end - now) as isize + 1;
-                    gba.scheduler.schedule(c, etDMA);
-                } else if (gba.bus.sync_bits & 4) == 0 && at_end && gba.bus.access_write {
-                    // A store's last cycle: the fetch after it would lose the bus.
-                    gba.bus.sync_bits = gba.bus.sync_bits | 4;
-                    gba.bus.imm_at = now;
-                    gba.bus.imm_post = true;
-                } else if (gba.bus.sync_bits & 4) == 0 && at_end {
-                    gba.bus.sync_bits = gba.bus.sync_bits | 4;
-                    gba.bus.imm_at = now;
-                    gba.bus.imm_pre = true;
-                    gba.scheduler.schedule(1, etDMA);
-                } else if (gba.bus.sync_bits & 4) == 0 && access_starts {
-                    // An access starting on the request cycle loses the bus to it.
-                    request_immediate(gba, false);
-                } else if (gba.bus.sync_bits & 4) == 0
-                    && !at_boundary
-                    && !(gba.bus.imm_idle_from <= now && now < gba.bus.imm_idle_until)
-                    && !(IMM_FAST_FETCH_GRANT
-                        && !gba.bus.in_catch_up
-                        && !halted(&gba.cpu)
-                        && (gba.bus.fetch_page == 0x3 || gba.bus.fetch_page == 0x0))
-                {
-                    gba.bus.sync_bits = gba.bus.sync_bits | 4;
-                    gba.scheduler.schedule(1, etDMA);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Nim `template wl_mark()` inside the dispatch closure.
+    #[inline(always)]
+    fn wl_mark(&mut self) {
+        if WL_QUIET_EVENTS {
+            self.wl_unsafe = true;
+        }
+    }
+
+    /// Nim's `gba_dispatch` returns a closure for the scheduler; this is its body
+    /// (`impl SchedHost for Gba` calls it).
+    pub fn gba_dispatch(&mut self, kind: EventType) {
+        self.dyn_kinds = self.dyn_kinds | (1u64 << (kind.ord() as u64));
+        self.verdict_kinds = self.verdict_kinds | (1u64 << (kind.ord() as u64));
+        if kind == etFifoWindow {
+            // Changes nothing a program can read (FIFO_DMA_WINDOW), so a waitloop
+            // need not count it
+            self.fifo_window_open();
+            if WL_QUIET_EVENTS {
+                self.wl_unsafe = true; // but it opens a window
+            }
+            return;
+        }
+        // Waitloop exactness: when, and at which PC, the last event ran
+        self.dispatch_count += 1;
+        self.last_dispatch_pc = self.cpu.r[15];
+        match kind {
+            etAPUFrameSeq => self.tick_frame_sequencer(),
+            etAPUSample => self.get_sample(),
+            // PSG channels use next_step deadlines (apu.nim); these arms only serve
+            // events in older states, which gba_apply_state drains first.
+            etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => self.wl_mark(),
+            etPPUStartLine => self.start_line(),
+            etPPUStartHBlank => self.start_hblank(),
+            etPPUSetHBlankFlag => self.set_hblank_flag(),
+            etPPUEndHBlank => self.end_hblank(),
+            etSaves => {
+                self.wl_mark();
+                self.handle_saves();
+            }
+            etInterrupts => self.check_interrupts(),
+            etTimer0 => self.timer_overflow_event(0, true),
+            etTimer1 => self.timer_overflow_event(1, true),
+            etTimer2 => self.timer_overflow_event(2, true),
+            etTimer3 => self.timer_overflow_event(3, true),
+            etSerial => {
+                self.wl_mark();
+                self.serial_transfer_complete();
+            }
+            etDMA => {
+                self.wl_mark();
+                if IMM_IDLE_GRANT {
+                    let now = self.scheduler.cycles;
+                    let mut at_boundary = false;
+                    if IMM_BOUNDARY_GRANT {
+                        // Due exactly as an instruction ends (the CPU's closing tick, not an
+                        // access's sync): the request wins the bus from the next fetch.
+                        at_boundary = !self.bus.in_catch_up && self.scheduler.tick_left == 0 && !self.cpu.halted();
+                    }
+                    let mut in_access = false;
+                    let mut access_starts = false;
+                    let mut at_end = false;
+                    if IMM_ACCESS_WAIT {
+                        // Measured for IWRAM/EWRAM/IO data accesses and (IMM_FETCH_WAIT)
+                        // EWRAM and gamepak fetches; a gamepak data access keeps the
+                        // one-cycle wait (none can be in flight at W+2).
+                        if self.bus.in_catch_up
+                            && !self.bus.access_rom
+                            && !self.cpu.halted()
+                            && self.bus.access_start <= now
+                            && now <= self.bus.access_end
+                        {
+                            if self.bus.access_start == now {
+                                access_starts = now < self.bus.access_end;
+                            } else if now < self.bus.access_end {
+                                in_access = true;
+                            } else {
+                                at_end = true;
+                            }
+                        }
+                    }
+                    if (self.bus.sync_bits & 4) == 0 && in_access && self.bus.access_write {
+                        // A store under way takes effect first; its accessor grants the
+                        // burst at its end.
+                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.imm_at = self.bus.access_end;
+                        self.bus.imm_post = true;
+                    } else if (self.bus.sync_bits & 4) == 0 && in_access {
+                        // A load under way reads memory as it was; the CPU's next step at
+                        // its end hands over (its internal cycle, run under the burst, or an
+                        // ldm's next access).
+                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.imm_at = self.bus.access_end;
+                        self.bus.imm_pre = true;
+                        let c = (self.bus.access_end - now) as isize + 1;
+                        self.scheduler.schedule(c, etDMA);
+                    } else if (self.bus.sync_bits & 4) == 0 && at_end && self.bus.access_write {
+                        // A store's last cycle: the fetch after it would lose the bus.
+                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.imm_at = now;
+                        self.bus.imm_post = true;
+                    } else if (self.bus.sync_bits & 4) == 0 && at_end {
+                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.imm_at = now;
+                        self.bus.imm_pre = true;
+                        self.scheduler.schedule(1, etDMA);
+                    } else if (self.bus.sync_bits & 4) == 0 && access_starts {
+                        // An access starting on the request cycle loses the bus to it.
+                        self.request_immediate(false);
+                    } else if (self.bus.sync_bits & 4) == 0
+                        && !at_boundary
+                        && !(self.bus.imm_idle_from <= now && now < self.bus.imm_idle_until)
+                        && !(IMM_FAST_FETCH_GRANT
+                            && !self.bus.in_catch_up
+                            && !self.cpu.halted()
+                            && (self.bus.fetch_page == 0x3 || self.bus.fetch_page == 0x0))
+                    {
+                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.scheduler.schedule(1, etDMA);
+                    } else {
+                        self.bus.sync_bits = self.bus.sync_bits & !4u8;
+                        self.bus.imm_pre = false;
+                        self.request_immediate(false);
+                    }
                 } else {
-                    gba.bus.sync_bits = gba.bus.sync_bits & !4u8;
-                    gba.bus.imm_pre = false;
-                    request_immediate(gba, false);
-                }
-            } else {
-                request_immediate(gba, false);
-            }
-        }
-        etRtcSecond => {
-            wl_mark(gba);
-            rtc_irq_poll(gba);
-        }
-        etHDMARequest => {
-            wl_mark(gba);
-            if !defer_dma_request(gba, kind) {
-                trigger_hdma(gba);
-            }
-        }
-        etVDMARequest => {
-            wl_mark(gba);
-            if !defer_dma_request(gba, kind) {
-                trigger_vdma(gba);
-            }
-        }
-        etLdmGlitch => {
-            wl_mark(gba);
-            ldm_glitch_restore(gba, true);
-        }
-        etFifoARequest | etFifoBRequest => {
-            wl_mark(gba);
-            let f: isize = if kind == etFifoARequest { 0 } else { 1 };
-            let d = gba.dma.dmacnt_h[(f + 1) as usize];
-            if d.enable() && d.start_timing() == 3 {
-                // Special: a sound DMA to request
-                if !defer_fifo_request(gba, kind) {
-                    trigger_fifo(gba, f);
+                    self.request_immediate(false);
                 }
             }
+            etRtcSecond => {
+                self.wl_mark();
+                self.rtc_irq_poll();
+            }
+            etHDMARequest => {
+                self.wl_mark();
+                if !self.defer_dma_request(kind) {
+                    self.trigger_hdma();
+                }
+            }
+            etVDMARequest => {
+                self.wl_mark();
+                if !self.defer_dma_request(kind) {
+                    self.trigger_vdma();
+                }
+            }
+            etLdmGlitch => {
+                self.wl_mark();
+                self.ldm_glitch_restore(true);
+            }
+            etFifoARequest | etFifoBRequest => {
+                self.wl_mark();
+                let f: isize = if kind == etFifoARequest { 0 } else { 1 };
+                let d = self.dma.dmacnt_h[(f + 1) as usize];
+                if d.enable() && d.start_timing() == 3 {
+                    // Special: a sound DMA to request
+                    if !self.defer_fifo_request(kind) {
+                        self.trigger_fifo(f);
+                    }
+                }
+            }
+            etUndefMode => {
+                self.wl_mark();
+                self.undef_mode_tick();
+            }
+            etFifoWindow => {} // handled above
+            etIrqWindowOpen => self.window_open_event(),
+            etIrqWindowClose => self.window_close_event(),
+            etKeypadIrq => {
+                self.wl_mark();
+                self.keypad_irq_event();
+            }
+            etHandleInput | etIME | etCameraDone | etGbLycEdge => self.wl_mark(),
         }
-        etUndefMode => {
-            wl_mark(gba);
-            undef_mode_tick(gba);
-        }
-        etFifoWindow => {} // handled above
-        etIrqWindowOpen => window_open_event(gba),
-        etIrqWindowClose => window_close_event(gba),
-        etKeypadIrq => {
-            wl_mark(gba);
-            keypad_irq_event(gba);
-        }
-        etHandleInput | etIME | etCameraDone | etGbLycEdge => wl_mark(gba),
     }
-}
 
-/// Nim: the `scheduler.pump` closure post_init installs
-/// (`impl SchedHost for Gba` calls it).
-pub fn gba_pump(gba: &mut Gba) {
-    // Inside a DMA burst (clock rewound to the event's cycle) the request
-    // stays latched; the burst loop runs run_pending at its next transfer
-    if gba.dma.pending != 0 && !gba.bus.dma_active && !gba.bus.swp_lock {
-        run_pending(gba);
+    /// Nim: the `scheduler.pump` closure post_init installs
+    /// (`impl SchedHost for Gba` calls it).
+    pub fn gba_pump(&mut self) {
+        // Inside a DMA burst (clock rewound to the event's cycle) the request
+        // stays latched; the burst loop runs run_pending at its next transfer
+        if self.dma.pending != 0 && !self.bus.dma_active && !self.bus.swp_lock {
+            self.run_pending();
+        }
     }
-}
 
-// PORT: an uncaught readFile (new_storage) becomes io::Result.
-pub fn post_init(gba: &mut Gba) -> std::io::Result<()> {
-    // PORT: a machine from new_gba_from_bytes (empty rom_path / bios_path)
-    // holds its battery file in gba.storage.memory and its BIOS in
-    // gba.bus.bios until the storage and the bus below replace them; take
-    // them first. With paths this is a no-op and everything runs as in Nim.
-    let from_bytes = gba.rom_path.len() == 0;
-    let bytes_save = if from_bytes { core::mem::take(&mut gba.storage.memory) } else { Vec::new() };
-    let bytes_bios = if gba.bios_path.len() == 0 { core::mem::take(&mut gba.bus.bios) } else { Vec::new() };
-    if !gba.run_bios {
-        gba.scheduler.cycles = SKIP_BIOS_PRESCALER_PHASE as CycleCount;
-    }
-    if from_bytes {
-        // PORT: the ROM file's bytes are the cartridge buffer's first rom_size
-        // (new_cartridge reads the file there).
-        let content = gba.cartridge.rom[..gba.cartridge.rom_size as usize].to_vec();
-        gba.storage = new_storage_from_bytes(gba, &content, &bytes_save, "");
-    } else {
-        let rom_path = gba.rom_path.clone();
-        gba.storage = new_storage(gba, &rom_path)?;
-    }
-    gba.mmio = new_mmio(gba);
-    gba.timer = new_timer(gba);
-    gba.keypad = new_keypad(gba);
-    if bytes_bios.len() > 0 {
-        gba.bus = new_bus_from_bytes(gba, Some(&bytes_bios));
-    } else {
-        let bios_path = gba.bios_path.clone();
-        gba.bus = new_bus(gba, &bios_path);
-    }
-    gba.interrupts = new_interrupts(gba);
-    gba.cpu = new_cpu(gba);
-    gba.ppu = new_ppu(gba);
-    gba.apu = new_apu(gba);
-    gba.dma = new_dma(gba);
-    gba.serial = new_serial(gba);
-    // PORT: `gba.scheduler.dispatch = gba_dispatch(gba)` and the pump closure
-    // are gone: `impl SchedHost for Gba` calls gba_dispatch and gba_pump.
-    handle_saves(gba);
-    // MP2K HLE: runtime-detected (mp2k.nim); nothing runs unless gba.mp2k_hle
-    let m = new_mp2k(gba);
-    gba.mp2k = Some(Box::new(m));
-    init_mp2k(gba);
-    // Camelot "Bon" HLE only with -d:gsbon (off by default): its shadow mixer
-    // frame-quantizes note attacks, audibly worse on percussion. Consumers
-    // nil-check gs_bon, so not creating it is the off-switch.
-    // PORT: dropped when defined(gsbon)
-    if !gba.run_bios {
-        // The state the BIOS leaves at ROM entry: the whole register/RAM diff
-        // between a full BIOS boot and a skipped one, the same for every ROM.
-        skip_bios(gba);
-        // Link port in general-purpose mode (the BIOS's last RCNT write is
-        // 0x8000); from RCNT = 0 Sonic Advance 1 and 2 hang at boot
-        gba.serial.rcnt = 0x8000;
-        // PSG and both DMA channels at full volume (the BIOS's FIFO reset bits
-        // are write-only).
-        gba.apu.soundcnt_h = SOUNDCNT_H(0x000Eu16);
-        // The BIOS clears wave RAM; a cold Channel3 holds the GB power-on pattern
-        for i in 0..(2 * PSG_WAVE_BANK) as usize {
-            gba.apu.channel3.wave_ram[i] = 0;
+    // PORT: an uncaught readFile (new_storage) becomes io::Result.
+    pub fn post_init(&mut self) -> std::io::Result<()> {
+        // PORT: a machine from new_gba_from_bytes (empty rom_path / bios_path)
+        // holds its battery file in gba.storage.memory and its BIOS in
+        // gba.bus.bios until the storage and the bus below replace them; take
+        // them first. With paths this is a no-op and everything runs as in Nim.
+        let from_bytes = self.rom_path.len() == 0;
+        let bytes_save = if from_bytes { core::mem::take(&mut self.storage.memory) } else { Vec::new() };
+        let bytes_bios = if self.bios_path.len() == 0 { core::mem::take(&mut self.bus.bios) } else { Vec::new() };
+        if !self.run_bios {
+            self.scheduler.cycles = SKIP_BIOS_PRESCALER_PHASE as CycleCount;
         }
-        skip_boot_phase(gba);
+        if from_bytes {
+            // PORT: the ROM file's bytes are the cartridge buffer's first rom_size
+            // (new_cartridge reads the file there).
+            let content = self.cartridge.rom[..self.cartridge.rom_size as usize].to_vec();
+            self.storage = self.new_storage_from_bytes(&content, &bytes_save, "");
+        } else {
+            let rom_path = self.rom_path.clone();
+            self.storage = self.new_storage(&rom_path)?;
+        }
+        self.mmio = self.new_mmio();
+        self.timer = self.new_timer();
+        self.keypad = self.new_keypad();
+        if bytes_bios.len() > 0 {
+            self.bus = self.new_bus_from_bytes(Some(&bytes_bios));
+        } else {
+            let bios_path = self.bios_path.clone();
+            self.bus = self.new_bus(&bios_path);
+        }
+        self.interrupts = self.new_interrupts();
+        self.cpu = self.new_cpu();
+        self.ppu = self.new_ppu();
+        self.apu = self.new_apu();
+        self.dma = self.new_dma();
+        self.serial = self.new_serial();
+        // PORT: `gba.scheduler.dispatch = gba_dispatch(gba)` and the pump closure
+        // are gone: `impl SchedHost for Gba` calls gba_dispatch and gba_pump.
+        self.handle_saves();
+        // MP2K HLE: runtime-detected (mp2k.nim); nothing runs unless gba.mp2k_hle
+        let m = self.new_mp2k();
+        self.mp2k = Some(Box::new(m));
+        self.init_mp2k();
+        // Camelot "Bon" HLE only with -d:gsbon (off by default): its shadow mixer
+        // frame-quantizes note attacks, audibly worse on percussion. Consumers
+        // nil-check gs_bon, so not creating it is the off-switch.
+        // PORT: dropped when defined(gsbon)
+        if !self.run_bios {
+            // The state the BIOS leaves at ROM entry: the whole register/RAM diff
+            // between a full BIOS boot and a skipped one, the same for every ROM.
+            self.skip_bios();
+            // Link port in general-purpose mode (the BIOS's last RCNT write is
+            // 0x8000); from RCNT = 0 Sonic Advance 1 and 2 hang at boot
+            self.serial.rcnt = 0x8000;
+            // PSG and both DMA channels at full volume (the BIOS's FIFO reset bits
+            // are write-only).
+            self.apu.soundcnt_h = SOUNDCNT_H(0x000Eu16);
+            // The BIOS clears wave RAM; a cold Channel3 holds the GB power-on pattern
+            for i in 0..(2 * PSG_WAVE_BANK) as usize {
+                self.apu.channel3.wave_ram[i] = 0;
+            }
+            self.skip_boot_phase();
+        }
+        Ok(())
     }
-    Ok(())
-}
 
-pub fn handle_saves(gba: &mut Gba) {
-    gba.scheduler.schedule(280896, etSaves);
-    write_save(gba);
-}
+    pub fn handle_saves(&mut self) {
+        self.scheduler.schedule(280896, etSaves);
+        self.write_save();
+    }
 
-/// Frame-boundary bookkeeping: rebase the scheduler and every absolute-cycle
-/// anchor (keeping the timer prescaler phase). Returns the base.
-pub fn end_frame(gba: &mut Gba) -> CycleCount {
-    if gba.ppu.frame > 0 {
-        gba.ppu.frame -= 1;
-    }
-    // PSG next_step deadlines are absolute cycles outside the scheduler: catch
-    // up first (all deadlines then lie ahead) and move them with the events.
-    apu_catchup_all(gba);
-    // Channel 4's divisor deadline can be in the past (catch-up stops at the
-    // last LFSR shift): settle it before the clock moves (as gb_rebase).
-    ch4_advance_divisor(gba);
-    let base = gba.scheduler.rebase(1023);
-    gba.rebased += base as i64;
-    // PORT: dropped when defined(switrace)
-    apu_rebase(gba, base);
-    // FIFO transfer stamps and the MP2K HLE's slot hooks are absolute too
-    for c in 1..=2usize {
-        gba.dma.fifo_xfer_cycle[c] -= base as i64;
-    }
-    gba.ppu.line_start_cycle -= base as i64;
-    if gba.mp2k.is_some() {
-        for i in 0..gba.mp2k().lat_n as usize {
-            gba.mp2k().lat_at[i] -= base as i64;
+    /// Frame-boundary bookkeeping: rebase the scheduler and every absolute-cycle
+    /// anchor (keeping the timer prescaler phase). Returns the base.
+    pub fn end_frame(&mut self) -> CycleCount {
+        if self.ppu.frame > 0 {
+            self.ppu.frame -= 1;
         }
-        for k in 0..=3usize {
-            gba.mp2k().watch_pass_cyc[k] -= base as i64;
-            gba.apu.dma_channels.watch_cyc[k] -= base as i64;
+        // PSG next_step deadlines are absolute cycles outside the scheduler: catch
+        // up first (all deadlines then lie ahead) and move them with the events.
+        self.apu_catchup_all();
+        // Channel 4's divisor deadline can be in the past (catch-up stops at the
+        // last LFSR shift): settle it before the clock moves (as gb_rebase).
+        ch4_advance_divisor(self);
+        let base = self.scheduler.rebase(1023);
+        self.rebased += base as i64;
+        // PORT: dropped when defined(switrace)
+        self.apu_rebase(base);
+        // FIFO transfer stamps and the MP2K HLE's slot hooks are absolute too
+        for c in 1..=2usize {
+            self.dma.fifo_xfer_cycle[c] -= base as i64;
         }
-        gba.mp2k().meas_cyc -= base as i64;
-    }
-    for i in 0..=3usize {
-        if gba.timer.cycle_enabled[i] >= base {
-            gba.timer.cycle_enabled[i] -= base;
-        } else if gba.timer.tmcnt[i].enable() && !gba.timer.tmcnt[i].cascade() {
-            // Anchor predates the base: fold the ticks over (anchor, base] into the
-            // counter and anchor on cycle 0, in the same prescaler period (base is
-            // a multiple of 1024).
-            let period = TIMER_PERIODS[gba.timer.tmcnt[i].frequency() as usize] as CycleCount;
-            let k = base / period - gba.timer.cycle_enabled[i] / period;
-            gba.timer.cycle_enabled[i] = 0;
-            gba.timer.tm[i] += k as u16;
-        } else {
-            // Cascade/disabled: the anchor is unused; keep it in range
-            gba.timer.cycle_enabled[i] = 0;
+        self.ppu.line_start_cycle -= base as i64;
+        if self.mp2k.is_some() {
+            for i in 0..self.mp2k().lat_n as usize {
+                self.mp2k().lat_at[i] -= base as i64;
+            }
+            for k in 0..=3usize {
+                self.mp2k().watch_pass_cyc[k] -= base as i64;
+                self.apu.dma_channels.watch_cyc[k] -= base as i64;
+            }
+            self.mp2k().meas_cyc -= base as i64;
         }
-        if gba.timer.tmd_write_cycle[i] >= base {
-            gba.timer.tmd_write_cycle[i] -= base;
-        } else {
-            gba.timer.tmd_write_cycle[i] = 0;
-        }
-    }
-    if gba.bus.rom_free_since >= base {
-        gba.bus.rom_free_since -= base;
-    } else {
-        gba.bus.rom_free_since = 0;
-    }
-    // The post-DMA open-bus window compares this stamp with scheduler cycles;
-    // unrebased, it would hold the window shut until the next burst.
-    if gba.bus.dma_request_at >= base {
-        gba.bus.dma_request_at -= base;
-    } else {
-        gba.bus.dma_request_at = 0;
-    }
-    if gba.bus.idle_until >= base {
-        gba.bus.idle_until -= base;
-    } else {
-        gba.bus.idle_until = 0;
-    }
-    gba.bus.imm_idle_from = 0;
-    gba.bus.load_size = 0; // its stamps are not rebased; a frame edge ends it
-    gba.bus.pf_wait_to = 0; // PF_WAIT_UNDER_BURST: one instruction's; a frame edge ends it
-    gba.bus.imm_idle_until = 0;
-    if gba.bus.imm_at >= base {
-        gba.bus.imm_at -= base;
-    } else {
-        gba.bus.imm_at = 0;
-    }
-    if gba.bus.dma_end_at >= base {
-        gba.bus.dma_end_at -= base;
-    } else {
-        gba.bus.dma_end_at = 0;
-    }
-    if gba.bus.access_end >= base {
-        gba.bus.access_end -= base;
-    } else {
-        gba.bus.access_end = 0;
-    }
-    if gba.bus.access_start >= base {
-        gba.bus.access_start -= base;
-    } else {
-        gba.bus.access_start = 0;
-    }
-    for ch in 0..=3usize {
-        if gba.dma.imm_due[ch] >= base {
-            gba.dma.imm_due[ch] -= base;
-        } else {
-            gba.dma.imm_due[ch] = 0;
-        }
-        if gba.dma.busy_until[ch] >= base {
-            gba.dma.busy_until[ch] -= base;
-        } else {
-            gba.dma.busy_until[ch] = 0;
-        }
-    }
-    for f in 0..=1usize {
         for i in 0..=3usize {
-            if gba.dma.fifo_word_at[f][i] >= base {
-                gba.dma.fifo_word_at[f][i] -= base;
+            if self.timer.cycle_enabled[i] >= base {
+                self.timer.cycle_enabled[i] -= base;
+            } else if self.timer.tmcnt[i].enable() && !self.timer.tmcnt[i].cascade() {
+                // Anchor predates the base: fold the ticks over (anchor, base] into the
+                // counter and anchor on cycle 0, in the same prescaler period (base is
+                // a multiple of 1024).
+                let period = TIMER_PERIODS[self.timer.tmcnt[i].frequency() as usize] as CycleCount;
+                let k = base / period - self.timer.cycle_enabled[i] / period;
+                self.timer.cycle_enabled[i] = 0;
+                self.timer.tm[i] += k as u16;
             } else {
-                gba.dma.fifo_word_at[f][i] = 0;
+                // Cascade/disabled: the anchor is unused; keep it in range
+                self.timer.cycle_enabled[i] = 0;
+            }
+            if self.timer.tmd_write_cycle[i] >= base {
+                self.timer.tmd_write_cycle[i] -= base;
+            } else {
+                self.timer.tmd_write_cycle[i] = 0;
             }
         }
-    }
-    if gba.interrupts.gate_open_at >= base {
-        gba.interrupts.gate_open_at -= base;
-    } else {
-        gba.interrupts.gate_open_at = 0;
-    }
-    // IRQ_LAST_WAITS compares these with the clock at the next boundary. The
-    // frame ends four cycles before the V-blank IRQ is recognised, so unrebased
-    // they would never match for it (alyosha irq/IRQ_sub_2_slow).
-    if gba.cpu.irq_line_at >= base {
-        gba.cpu.irq_line_at -= base;
-    } else {
-        gba.cpu.irq_line_at = 0;
-    }
-    if gba.bus.lw_end >= base {
-        gba.bus.lw_end -= base;
-    } else {
-        gba.bus.lw_end = 0;
-        gba.bus.lw_waits = 0;
-    }
-    if gba.interrupts.stall_to >= base {
-        gba.interrupts.stall_from -= core::cmp::min(gba.interrupts.stall_from, base);
-        gba.interrupts.stall_to -= base;
-    } else {
-        gba.interrupts.stall_from = 0;
-        gba.interrupts.stall_to = 0;
-    }
-    // PORT: Nim loops over `addr` of the two fields; unrolled.
-    for t in [&mut gba.interrupts.win_open_at, &mut gba.interrupts.win_close_at] {
-        if *t != CycleCount::MAX {
-            *t = if *t >= base { *t - base } else { 0 };
-        }
-    }
-    if gba.interrupts.pipe_due >= base {
-        gba.interrupts.pipe_at -= core::cmp::min(gba.interrupts.pipe_at, base);
-        gba.interrupts.pipe_due -= base;
-    } else {
-        gba.interrupts.pipe_raised = 0;
-    }
-    if gba.interrupts.pipe2_due >= base {
-        gba.interrupts.pipe2_at -= core::cmp::min(gba.interrupts.pipe2_at, base);
-        gba.interrupts.pipe2_due -= base;
-    } else {
-        gba.interrupts.pipe2_raised = 0;
-    }
-    if gba.storage.is_eeprom() {
-        let ep = gba.storage.eeprom();
-        if ep.busy_until >= base {
-            ep.busy_until -= base;
+        if self.bus.rom_free_since >= base {
+            self.bus.rom_free_since -= base;
         } else {
-            ep.busy_until = 0;
+            self.bus.rom_free_since = 0;
         }
+        // The post-DMA open-bus window compares this stamp with scheduler cycles;
+        // unrebased, it would hold the window shut until the next burst.
+        if self.bus.dma_request_at >= base {
+            self.bus.dma_request_at -= base;
+        } else {
+            self.bus.dma_request_at = 0;
+        }
+        if self.bus.idle_until >= base {
+            self.bus.idle_until -= base;
+        } else {
+            self.bus.idle_until = 0;
+        }
+        self.bus.imm_idle_from = 0;
+        self.bus.load_size = 0; // its stamps are not rebased; a frame edge ends it
+        self.bus.pf_wait_to = 0; // PF_WAIT_UNDER_BURST: one instruction's; a frame edge ends it
+        self.bus.imm_idle_until = 0;
+        if self.bus.imm_at >= base {
+            self.bus.imm_at -= base;
+        } else {
+            self.bus.imm_at = 0;
+        }
+        if self.bus.dma_end_at >= base {
+            self.bus.dma_end_at -= base;
+        } else {
+            self.bus.dma_end_at = 0;
+        }
+        if self.bus.access_end >= base {
+            self.bus.access_end -= base;
+        } else {
+            self.bus.access_end = 0;
+        }
+        if self.bus.access_start >= base {
+            self.bus.access_start -= base;
+        } else {
+            self.bus.access_start = 0;
+        }
+        for ch in 0..=3usize {
+            if self.dma.imm_due[ch] >= base {
+                self.dma.imm_due[ch] -= base;
+            } else {
+                self.dma.imm_due[ch] = 0;
+            }
+            if self.dma.busy_until[ch] >= base {
+                self.dma.busy_until[ch] -= base;
+            } else {
+                self.dma.busy_until[ch] = 0;
+            }
+        }
+        for f in 0..=1usize {
+            for i in 0..=3usize {
+                if self.dma.fifo_word_at[f][i] >= base {
+                    self.dma.fifo_word_at[f][i] -= base;
+                } else {
+                    self.dma.fifo_word_at[f][i] = 0;
+                }
+            }
+        }
+        if self.interrupts.gate_open_at >= base {
+            self.interrupts.gate_open_at -= base;
+        } else {
+            self.interrupts.gate_open_at = 0;
+        }
+        // IRQ_LAST_WAITS compares these with the clock at the next boundary. The
+        // frame ends four cycles before the V-blank IRQ is recognised, so unrebased
+        // they would never match for it (alyosha irq/IRQ_sub_2_slow).
+        if self.cpu.irq_line_at >= base {
+            self.cpu.irq_line_at -= base;
+        } else {
+            self.cpu.irq_line_at = 0;
+        }
+        if self.bus.lw_end >= base {
+            self.bus.lw_end -= base;
+        } else {
+            self.bus.lw_end = 0;
+            self.bus.lw_waits = 0;
+        }
+        if self.interrupts.stall_to >= base {
+            self.interrupts.stall_from -= core::cmp::min(self.interrupts.stall_from, base);
+            self.interrupts.stall_to -= base;
+        } else {
+            self.interrupts.stall_from = 0;
+            self.interrupts.stall_to = 0;
+        }
+        // PORT: Nim loops over `addr` of the two fields; unrolled.
+        for t in [&mut self.interrupts.win_open_at, &mut self.interrupts.win_close_at] {
+            if *t != CycleCount::MAX {
+                *t = if *t >= base { *t - base } else { 0 };
+            }
+        }
+        if self.interrupts.pipe_due >= base {
+            self.interrupts.pipe_at -= core::cmp::min(self.interrupts.pipe_at, base);
+            self.interrupts.pipe_due -= base;
+        } else {
+            self.interrupts.pipe_raised = 0;
+        }
+        if self.interrupts.pipe2_due >= base {
+            self.interrupts.pipe2_at -= core::cmp::min(self.interrupts.pipe2_at, base);
+            self.interrupts.pipe2_due -= base;
+        } else {
+            self.interrupts.pipe2_raised = 0;
+        }
+        if self.storage.is_eeprom() {
+            let ep = self.storage.eeprom();
+            if ep.busy_until >= base {
+                ep.busy_until -= base;
+            } else {
+                ep.busy_until = 0;
+            }
+        }
+        base
     }
-    base
 }
 
 /// PORT: Nim's `gba.cheat_hooks`, six closures over the bus built once and
@@ -728,74 +736,76 @@ struct GbaCheatHooks<'a> {
 
 impl<'a> MemHooks for GbaCheatHooks<'a> {
     fn read8(&mut self, a: u32) -> u8 {
-        read_byte_internal(self.gba, a)
+        self.gba.read_byte_internal(a)
     }
     fn read16(&mut self, a: u32) -> u16 {
-        read_half_internal(self.gba, a)
+        self.gba.read_half_internal(a)
     }
     fn read32(&mut self, a: u32) -> u32 {
-        read_word_internal(self.gba, a)
+        self.gba.read_word_internal(a)
     }
     fn write8(&mut self, a: u32, v: u8) {
-        write_byte_internal(self.gba, a, v)
+        self.gba.write_byte_internal(a, v)
     }
     fn write16(&mut self, a: u32, v: u16) {
-        write_half_internal(self.gba, a, v)
+        self.gba.write_half_internal(a, v)
     }
     fn write32(&mut self, a: u32, v: u32) {
-        write_word_internal(self.gba, a, v)
+        self.gba.write_word_internal(a, v)
     }
 }
 
-pub fn apply_cheats(gba: &mut Gba) {
-    if gba.cheats.is_none() || gba.cheats.as_ref().unwrap().cheats.len() == 0 {
-        return;
+impl Gba {
+    pub fn apply_cheats(&mut self) {
+        if self.cheats.is_none() || self.cheats.as_ref().unwrap().cheats.len() == 0 {
+            return;
+        }
+        // PORT: the engine is moved out of the machine for the call (the hooks
+        // borrow the whole machine) and put back after it.
+        let cheats = self.cheats.take();
+        cheats.as_deref().unwrap().apply_ram(&mut GbaCheatHooks { gba: &mut *self });
+        self.cheats = cheats;
     }
-    // PORT: the engine is moved out of the machine for the call (the hooks
-    // borrow the whole machine) and put back after it.
-    let cheats = gba.cheats.take();
-    apply_ram(cheats.as_deref().unwrap(), &mut GbaCheatHooks { gba: &mut *gba });
-    gba.cheats = cheats;
-}
 
-pub fn refresh_cheat_rom_patches(gba: &mut Gba) {
-    if let Some(c) = gba.cheats.as_deref_mut() {
-        apply_rom(c, &mut gba.cartridge.rom);
+    pub fn refresh_cheat_rom_patches(&mut self) {
+        if let Some(c) = self.cheats.as_deref_mut() {
+            c.apply_rom(&mut self.cartridge.rom);
+        }
     }
-}
 
-pub fn step_frame(gba: &mut Gba) {
-    apply_cheats(gba);
-    if gba.mp2k_hle && gba.mp2k.is_some() {
-        mp2k_frame_poll(gba);
+    pub fn step_frame(&mut self) {
+        self.apply_cheats();
+        if self.mp2k_hle && self.mp2k.is_some() {
+            self.mp2k_frame_poll();
+        }
+        if self.mp2k_hle && self.gs_bon.is_some() {
+            self.gs_frame_poll();
+        }
+        // The MP2K sound window closes when the setting is off (the frame poll
+        // opens it while a driver is published)
+        if !self.mp2k_hle {
+            self.bus.snd_wlen = 0;
+        }
+        self.frame_start_cycles = self.scheduler.cycles;
+        let mut steps = FRAME_STEP_LIMIT;
+        while self.ppu.frame == 0 && steps > 0 {
+            self.tick();
+            steps -= 1;
+        }
+        self.end_frame();
     }
-    if gba.mp2k_hle && gba.gs_bon.is_some() {
-        gs_frame_poll(gba);
-    }
-    // The MP2K sound window closes when the setting is off (the frame poll
-    // opens it while a driver is published)
-    if !gba.mp2k_hle {
-        gba.bus.snd_wlen = 0;
-    }
-    gba.frame_start_cycles = gba.scheduler.cycles;
-    let mut steps = FRAME_STEP_LIMIT;
-    while gba.ppu.frame == 0 && steps > 0 {
-        tick(gba);
-        steps -= 1;
-    }
-    end_frame(gba);
-}
 
-/// Nim `method run_until_frame` (an `Emu` override).
-pub fn run_until_frame(gba: &mut Gba) {
-    step_frame(gba);
-}
+    /// Nim `method run_until_frame` (an `Emu` override).
+    pub fn run_until_frame(&mut self) {
+        self.step_frame();
+    }
 
-pub fn handle_input(gba: &mut Gba, input: Input, pressed: bool) {
-    handle_input_keypad(gba, input, pressed);
-}
+    pub fn handle_input(&mut self, input: Input, pressed: bool) {
+        self.handle_input_keypad(input, pressed);
+    }
 
-/// Nim `method toggle_sync` on GBA (an `Emu` override).
-pub fn toggle_sync(gba: &mut Gba) {
-    toggle_sync_apu(gba);
+    /// Nim `method toggle_sync` on GBA (an `Emu` override).
+    pub fn toggle_sync(&mut self) {
+        self.toggle_sync_apu();
+    }
 }

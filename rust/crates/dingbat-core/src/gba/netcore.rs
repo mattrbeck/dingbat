@@ -16,7 +16,7 @@ use crate::common::linkproto::{
     LINK_BYE_MISMATCH, LINK_CLOCK_BLOCKED, LINK_CLOCK_PAUSED, LINK_CLOCK_SO, LINK_MODE_GPIO, LINK_MODE_JOYBUS,
     LINK_MODE_MULTI, LINK_MODE_NORMAL8, LINK_MODE_NORMAL32, LINK_MODE_UART, LINK_REPLY_LISTENING, LINK_SYSTEM_GBA,
     LINKPROTO_VERSION, LinkDecoder, LinkHello, LinkMsg, LinkProtoError, LinkTransfer, MsgBye, MsgClock, MsgHello,
-    MsgReply, MsgTransfer, encode_bye, encode_clock, encode_hello, encode_reply, encode_transfer, kind, next,
+    MsgReply, MsgTransfer, encode_bye, encode_clock, encode_hello, encode_reply, encode_transfer,
 };
 use std::collections::VecDeque;
 
@@ -249,50 +249,56 @@ fn blank_net_core(gba: Box<Gba>) -> NetCore {
 
 // ---------------- ownership plumbing (no Nim counterpart) ----------------
 
-/// PORT: run `f` on the core with the NetCore travelling inside it (see the top).
-pub fn run_net_core<R>(nc: &mut NetCore, f: impl FnOnce(&mut Gba) -> R) -> R {
-    let mut travel = nc.stand_in.take().expect("netcore: core is already running");
-    core::mem::swap(nc, &mut *travel);
-    core::mem::swap(&mut nc.gba, &mut travel.gba);
-    nc.gba.serial.travel = SioTravel::Net(travel);
-    let r = f(&mut nc.gba);
-    let mut travel = match core::mem::take(&mut nc.gba.serial.travel) {
-        SioTravel::Net(b) => b,
-        _ => unreachable!("netcore: travel slot lost"),
-    };
-    core::mem::swap(&mut nc.gba, &mut travel.gba);
-    core::mem::swap(nc, &mut *travel);
-    nc.stand_in = Some(travel);
-    r
-}
-
-/// PORT: the NetCore travelling with a running core. Its `gba` is the
-/// stand-in: read only the NetCore's own fields through this.
-fn net_of(gba: &mut Gba) -> &mut NetCore {
-    match &mut gba.serial.travel {
-        SioTravel::Net(b) => b,
-        _ => panic!("remote driver called outside its NetCore's step"),
+impl NetCore {
+    /// PORT: run `f` on the core with the NetCore travelling inside it (see the top).
+    pub fn run_net_core<R>(&mut self, f: impl FnOnce(&mut Gba) -> R) -> R {
+        let mut travel = self.stand_in.take().expect("netcore: core is already running");
+        core::mem::swap(self, &mut *travel);
+        core::mem::swap(&mut self.gba, &mut travel.gba);
+        self.gba.serial.travel = SioTravel::Net(travel);
+        let r = f(&mut self.gba);
+        let mut travel = match core::mem::take(&mut self.gba.serial.travel) {
+            SioTravel::Net(b) => b,
+            _ => unreachable!("netcore: travel slot lost"),
+        };
+        core::mem::swap(&mut self.gba, &mut travel.gba);
+        core::mem::swap(self, &mut *travel);
+        self.stand_in = Some(travel);
+        r
     }
 }
 
-/// PORT: a driver method's view of its NetCore: out of the running core,
-/// the core lent to it, `f(nc)`, then both back.
-fn with_net<R>(gba: &mut Gba, f: impl FnOnce(&mut NetCore) -> R) -> R {
-    let mut nc = match core::mem::take(&mut gba.serial.travel) {
-        SioTravel::Net(b) => b,
-        _ => panic!("remote driver called outside its NetCore's step"),
-    };
-    core::mem::swap(&mut *nc.gba, gba);
-    let r = f(&mut nc);
-    core::mem::swap(&mut *nc.gba, gba);
-    gba.serial.travel = SioTravel::Net(nc);
-    r
+impl Gba {
+    /// PORT: the NetCore travelling with a running core. Its `gba` is the
+    /// stand-in: read only the NetCore's own fields through this.
+    fn net_of(&mut self) -> &mut NetCore {
+        match &mut self.serial.travel {
+            SioTravel::Net(b) => b,
+            _ => panic!("remote driver called outside its NetCore's step"),
+        }
+    }
+
+    /// PORT: a driver method's view of its NetCore: out of the running core,
+    /// the core lent to it, `f(nc)`, then both back.
+    fn with_net<R>(&mut self, f: impl FnOnce(&mut NetCore) -> R) -> R {
+        let mut nc = match core::mem::take(&mut self.serial.travel) {
+            SioTravel::Net(b) => b,
+            _ => panic!("remote driver called outside its NetCore's step"),
+        };
+        core::mem::swap(&mut *nc.gba, self);
+        let r = f(&mut nc);
+        core::mem::swap(&mut *nc.gba, self);
+        self.serial.travel = SioTravel::Net(nc);
+        r
+    }
 }
 
 // ---------------- clocks & wire helpers ----------------
 
-fn now(nc: &NetCore) -> i64 {
-    nc.offset + nc.gba.scheduler.cycles as i64
+impl NetCore {
+    fn now(&self) -> i64 {
+        self.offset + self.gba.scheduler.cycles as i64
+    }
 }
 
 fn wire_mode(m: SioMode) -> u8 {
@@ -311,496 +317,508 @@ const WIRE_MULTI: u8 = LINK_MODE_MULTI;
 const WIRE_NORMAL8: u8 = LINK_MODE_NORMAL8;
 const WIRE_NORMAL32: u8 = LINK_MODE_NORMAL32;
 
-fn peer_in_multi(nc: &NetCore) -> bool {
-    nc.peer_mode == WIRE_MULTI
-}
-fn peer_in_normal(nc: &NetCore) -> bool {
-    nc.peer_mode == WIRE_NORMAL8 || nc.peer_mode == WIRE_NORMAL32
-}
-
-/// The tight lead while either side is in a link SIO mode, else the idle
-/// lead. A speculating master may run a whole window ahead (rollback
-/// repairs divergence); the responder keeps the tight lead so it samples
-/// each transfer near its anchor cycle.
-fn effective_lead(nc: &mut NetCore) -> i64 {
-    if nc.speculative && nc.has_mastered {
-        return nc.window_cycles + FRAME_CYCLES;
+impl NetCore {
+    fn peer_in_multi(&self) -> bool {
+        self.peer_mode == WIRE_MULTI
     }
-    let m = sio_mode(&mut nc.gba);
-    if m == smMulti || m == smNormal8 || m == smNormal32 || peer_in_multi(nc) || peer_in_normal(nc) {
-        nc.lead.min(nc.lead_active)
-    } else {
-        nc.lead
+    fn peer_in_normal(&self) -> bool {
+        self.peer_mode == WIRE_NORMAL8 || self.peer_mode == WIRE_NORMAL32
     }
-}
 
-fn send_msg(nc: &mut NetCore, data: Vec<u8>) {
-    // Replay must not re-send: every frame went out on the original pass.
-    if nc.replaying {
-        return;
-    }
-    nc.outbox.push(data);
-}
-
-/// Hand the queued wire frames (in order) to the transport.
-pub fn take_outgoing(nc: &mut NetCore) -> Vec<Vec<u8>> {
-    core::mem::take(&mut nc.outbox)
-}
-
-pub fn has_outgoing(nc: &NetCore) -> bool {
-    nc.outbox.len() > 0
-}
-
-fn send_clock(nc: &mut NetCore, blocked: bool) {
-    if nc.peer_done {
-        return; // a finished peer never stalls on our clock
-    }
-    let mut flags = 0u8;
-    if bit(nc.gba.serial.siocnt, 3) {
-        flags = flags | LINK_CLOCK_SO;
-    }
-    if blocked {
-        flags = flags | LINK_CLOCK_BLOCKED;
-    }
-    if nc.paused {
-        flags = flags | LINK_CLOCK_PAUSED;
-    }
-    let m = sio_mode(&mut nc.gba);
-    let msg = encode_clock(now(nc), wire_mode(m), flags);
-    send_msg(nc, msg);
-    nc.last_clock_sent = now(nc);
-}
-
-/// Tell the peer at once, so its stall on our stopped clock reads as a
-/// pause rather than a lost link.
-pub fn set_paused(nc: &mut NetCore, paused: bool) {
-    if paused == nc.paused {
-        return;
-    }
-    nc.paused = paused;
-    send_clock(nc, false);
-}
-
-/// A stall left the core inside a frame (try_advance resumes it).
-pub fn mid_frame(nc: &NetCore) -> bool {
-    nc.in_frame
-}
-
-pub fn send_bye(nc: &mut NetCore, reason: u8) {
-    send_msg(nc, encode_bye(reason));
-}
-
-// ---------------- speculation: prediction & round log ----------------
-
-/// Guess the responder's next REPLY for `mode`: our own word once it has
-/// mirrored us for ECHO_CONFIRM rounds (the Cable Club "all players ready"
-/// sync, where "same as last" mispredicts every change), else its last word.
-fn predict(nc: &mut NetCore, mode: u8) -> (u32, bool) {
-    let idx = (mode as isize & 7) as usize;
-    if nc.force_wrong > 0 {
-        nc.force_wrong -= 1;
-        return (0xDEAD0000u32 | (nc.pred_hits + nc.pred_misses) as u32, true);
-    }
-    if nc.echo_predict && nc.peer_echo[idx] >= ECHO_CONFIRM {
-        return (nc.round_out, nc.last_reply[idx].1);
-    }
-    nc.last_reply[idx]
-}
-
-/// Record the peer's real word and whether it mirrored our output.
-fn note_reply(nc: &mut NetCore, mode: u8, word: u32, listening: bool, our_word: u32) {
-    let idx = (mode as isize & 7) as usize;
-    nc.last_reply[idx] = (word, listening);
-    if word == our_word {
-        nc.peer_echo[idx] = (nc.peer_echo[idx] + 1).min(ECHO_MAX);
-    } else {
-        nc.peer_echo[idx] = (nc.peer_echo[idx] - 1).max(0);
-    }
-}
-
-/// Append the just-completed master round (live pass only).
-fn log_round(nc: &mut NetCore) {
-    nc.round_log.push(RoundEntry {
-        cycle: nc.round_cycle,
-        mode: nc.round_mode,
-        peer_data: nc.round_in,
-        listening: nc.round_listening,
-        out_word: nc.round_out,
-        predicted: nc.round_predicted,
-        confirmed: !nc.round_predicted,
-    });
-}
-
-/// Index of the logged round starting at `cycle` (−1 if none).
-fn replay_round(nc: &NetCore, cycle: i64) -> isize {
-    for i in 0..nc.round_log.len() {
-        if nc.round_log[i].cycle == cycle {
-            return i as isize;
+    /// The tight lead while either side is in a link SIO mode, else the idle
+    /// lead. A speculating master may run a whole window ahead (rollback
+    /// repairs divergence); the responder keeps the tight lead so it samples
+    /// each transfer near its anchor cycle.
+    fn effective_lead(&mut self) -> i64 {
+        if self.speculative && self.has_mastered {
+            return self.window_cycles + FRAME_CYCLES;
+        }
+        let m = self.gba.sio_mode();
+        if m == smMulti || m == smNormal8 || m == smNormal32 || self.peer_in_multi() || self.peer_in_normal() {
+            self.lead.min(self.lead_active)
+        } else {
+            self.lead
         }
     }
-    -1
-}
 
-// ---------------- stall latches ----------------
-
-fn enter_stall(nc: &mut NetCore) {
-    if !nc.stalled {
-        nc.stalled = true;
-        nc.stall_count += 1;
-    }
-}
-
-fn exit_stall(nc: &mut NetCore) {
-    nc.stalled = false;
-}
-
-// ---------------- responder (slave) side ----------------
-
-fn round_idle(nc: &mut NetCore) {
-    // Service a TRANSFER the peer opened while we were mid-round.
-    nc.phase = npIdle;
-    if nc.pending_transfers.len() > 0 {
-        let m = nc.pending_transfers[0];
-        nc.pending_transfers.remove(0);
-        handle_remote_transfer(nc, m);
-    }
-}
-
-/// The exchange point on the responding unit.
-fn slave_finish(nc: &mut NetCore) {
-    match nc.round_mode {
-        WIRE_MULTI => {
-            if sio_mode(&mut nc.gba) == smMulti {
-                let serial = &mut nc.gba.serial;
-                serial.multi_recv[nc.id as usize] = (nc.round_out & 0xFFFF) as u16;
-                serial.multi_recv[(1 - nc.id) as usize] = (nc.round_in & 0xFFFF) as u16;
-                serial.multi_recv[2] = 0xFFFFu16;
-                serial.multi_recv[3] = 0xFFFFu16;
-            }
-            // Also clears a stale busy bit if the game switched modes mid-round.
-            finish_sio_transfer(&mut nc.gba);
+    fn send_msg(&mut self, data: Vec<u8>) {
+        // Replay must not re-send: every frame went out on the original pass.
+        if self.replaying {
+            return;
         }
-        WIRE_NORMAL8 | WIRE_NORMAL32 => {
-            // The whole full-duplex exchange happens at the master's completion
-            // cycle (as in link.rs complete_normal).
-            let is32 = nc.round_mode == WIRE_NORMAL32;
-            let m = sio_mode(&mut nc.gba);
-            let listening = m == smNormal8 || m == smNormal32;
-            let mut mine = 0xFFFFFFFFu32;
-            if listening {
-                mine = if is32 { nc.gba.serial.siodata32 } else { (nc.gba.serial.siodata8 & 0xFF) as u32 };
+        self.outbox.push(data);
+    }
+
+    /// Hand the queued wire frames (in order) to the transport.
+    pub fn take_outgoing(&mut self) -> Vec<Vec<u8>> {
+        core::mem::take(&mut self.outbox)
+    }
+
+    pub fn has_outgoing(&self) -> bool {
+        self.outbox.len() > 0
+    }
+
+    fn send_clock(&mut self, blocked: bool) {
+        if self.peer_done {
+            return; // a finished peer never stalls on our clock
+        }
+        let mut flags = 0u8;
+        if bit(self.gba.serial.siocnt, 3) {
+            flags = flags | LINK_CLOCK_SO;
+        }
+        if blocked {
+            flags = flags | LINK_CLOCK_BLOCKED;
+        }
+        if self.paused {
+            flags = flags | LINK_CLOCK_PAUSED;
+        }
+        let m = self.gba.sio_mode();
+        let msg = encode_clock(self.now(), wire_mode(m), flags);
+        self.send_msg(msg);
+        self.last_clock_sent = self.now();
+    }
+
+    /// Tell the peer at once, so its stall on our stopped clock reads as a
+    /// pause rather than a lost link.
+    pub fn set_paused(&mut self, paused: bool) {
+        if paused == self.paused {
+            return;
+        }
+        self.paused = paused;
+        self.send_clock(false);
+    }
+
+    /// A stall left the core inside a frame (try_advance resumes it).
+    pub fn mid_frame(&self) -> bool {
+        self.in_frame
+    }
+
+    pub fn send_bye(&mut self, reason: u8) {
+        self.send_msg(encode_bye(reason));
+    }
+
+    // ---------------- speculation: prediction & round log ----------------
+
+    /// Guess the responder's next REPLY for `mode`: our own word once it has
+    /// mirrored us for ECHO_CONFIRM rounds (the Cable Club "all players ready"
+    /// sync, where "same as last" mispredicts every change), else its last word.
+    fn predict(&mut self, mode: u8) -> (u32, bool) {
+        let idx = (mode as isize & 7) as usize;
+        if self.force_wrong > 0 {
+            self.force_wrong -= 1;
+            return (0xDEAD0000u32 | (self.pred_hits + self.pred_misses) as u32, true);
+        }
+        if self.echo_predict && self.peer_echo[idx] >= ECHO_CONFIRM {
+            return (self.round_out, self.last_reply[idx].1);
+        }
+        self.last_reply[idx]
+    }
+
+    /// Record the peer's real word and whether it mirrored our output.
+    fn note_reply(&mut self, mode: u8, word: u32, listening: bool, our_word: u32) {
+        let idx = (mode as isize & 7) as usize;
+        self.last_reply[idx] = (word, listening);
+        if word == our_word {
+            self.peer_echo[idx] = (self.peer_echo[idx] + 1).min(ECHO_MAX);
+        } else {
+            self.peer_echo[idx] = (self.peer_echo[idx] - 1).max(0);
+        }
+    }
+
+    /// Append the just-completed master round (live pass only).
+    fn log_round(&mut self) {
+        self.round_log.push(RoundEntry {
+            cycle: self.round_cycle,
+            mode: self.round_mode,
+            peer_data: self.round_in,
+            listening: self.round_listening,
+            out_word: self.round_out,
+            predicted: self.round_predicted,
+            confirmed: !self.round_predicted,
+        });
+    }
+
+    /// Index of the logged round starting at `cycle` (−1 if none).
+    fn replay_round(&self, cycle: i64) -> isize {
+        for i in 0..self.round_log.len() {
+            if self.round_log[i].cycle == cycle {
+                return i as isize;
             }
-            let msg = encode_reply(
-                now(nc),
-                nc.round_cycle,
-                nc.round_mode,
-                if listening { LINK_REPLY_LISTENING } else { 0u8 },
-                mine,
-            );
-            send_msg(nc, msg);
-            if listening {
-                let started = bit(nc.gba.serial.siocnt, 7);
-                if is32 {
-                    nc.gba.serial.siodata32 = nc.round_in;
+        }
+        -1
+    }
+
+    // ---------------- stall latches ----------------
+
+    fn enter_stall(&mut self) {
+        if !self.stalled {
+            self.stalled = true;
+            self.stall_count += 1;
+        }
+    }
+
+    fn exit_stall(&mut self) {
+        self.stalled = false;
+    }
+
+    // ---------------- responder (slave) side ----------------
+
+    fn round_idle(&mut self) {
+        // Service a TRANSFER the peer opened while we were mid-round.
+        self.phase = npIdle;
+        if self.pending_transfers.len() > 0 {
+            let m = self.pending_transfers[0];
+            self.pending_transfers.remove(0);
+            self.handle_remote_transfer(m);
+        }
+    }
+
+    /// The exchange point on the responding unit.
+    fn slave_finish(&mut self) {
+        match self.round_mode {
+            WIRE_MULTI => {
+                if self.gba.sio_mode() == smMulti {
+                    let serial = &mut self.gba.serial;
+                    serial.multi_recv[self.id as usize] = (self.round_out & 0xFFFF) as u16;
+                    serial.multi_recv[(1 - self.id) as usize] = (self.round_in & 0xFFFF) as u16;
+                    serial.multi_recv[2] = 0xFFFFu16;
+                    serial.multi_recv[3] = 0xFFFFu16;
+                }
+                // Also clears a stale busy bit if the game switched modes mid-round.
+                self.gba.finish_sio_transfer();
+            }
+            WIRE_NORMAL8 | WIRE_NORMAL32 => {
+                // The whole full-duplex exchange happens at the master's completion
+                // cycle (as in link.rs complete_normal).
+                let is32 = self.round_mode == WIRE_NORMAL32;
+                let m = self.gba.sio_mode();
+                let listening = m == smNormal8 || m == smNormal32;
+                let mut mine = 0xFFFFFFFFu32;
+                if listening {
+                    mine = if is32 { self.gba.serial.siodata32 } else { (self.gba.serial.siodata8 & 0xFF) as u32 };
+                }
+                let msg = encode_reply(
+                    self.now(),
+                    self.round_cycle,
+                    self.round_mode,
+                    if listening { LINK_REPLY_LISTENING } else { 0u8 },
+                    mine,
+                );
+                self.send_msg(msg);
+                if listening {
+                    let started = bit(self.gba.serial.siocnt, 7);
+                    if is32 {
+                        self.gba.serial.siodata32 = self.round_in;
+                    } else {
+                        self.gba.serial.siodata8 =
+                            (self.gba.serial.siodata8 & 0xFF00u16) | (self.round_in & 0xFF) as u16;
+                    }
+                    // GBATEK: the master's clock shifts both registers whether or not the
+                    // slave started; the slave only gets busy-clear/IRQ if it did.
+                    if started {
+                        self.gba.finish_sio_transfer();
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.round_idle();
+    }
+
+    /// Multi-mode round start on the child: latch SIOMLT_SEND, answer the
+    /// parent, show busy for the round's duration.
+    fn slave_sample(&mut self) {
+        let listening = self.gba.sio_mode() == smMulti;
+        let mut mine = 0xFFFFu32;
+        if listening {
+            mine = self.gba.serial.siodata8 as u32;
+        }
+        self.round_out = mine;
+        let msg = encode_reply(
+            self.now(),
+            self.round_cycle,
+            self.round_mode,
+            if listening { LINK_REPLY_LISTENING } else { 0u8 },
+            mine,
+        );
+        self.send_msg(msg);
+        if listening {
+            self.gba.serial.siocnt = self.gba.serial.siocnt | 0x0080u16; // children show busy
+            self.phase = npSlaveFinish;
+            let d = self.round_duration;
+            self.gba.schedule_sio_completion(d);
+        } else {
+            self.round_idle();
+        }
+    }
+
+    fn immediate_reply(&mut self, m: LinkTransfer) {
+        // Degenerate overlap (both units mastering at once, or we are parked in
+        // our own completion): answer with current data, touch no transfer state.
+        let mut mine = 0xFFFFFFFFu32;
+        let mut listening = false;
+        match m.mode {
+            WIRE_MULTI => {
+                listening = self.gba.sio_mode() == smMulti;
+                mine = if listening { self.gba.serial.siodata8 as u32 } else { 0xFFFFu32 };
+            }
+            WIRE_NORMAL8 | WIRE_NORMAL32 => {
+                let sm = self.gba.sio_mode();
+                listening = sm == smNormal8 || sm == smNormal32;
+                if listening {
+                    mine = if m.mode == WIRE_NORMAL32 {
+                        self.gba.serial.siodata32
+                    } else {
+                        (self.gba.serial.siodata8 & 0xFF) as u32
+                    };
+                }
+            }
+            _ => {}
+        }
+        let msg = encode_reply(self.now(), m.clock, m.mode, if listening { LINK_REPLY_LISTENING } else { 0u8 }, mine);
+        self.send_msg(msg);
+    }
+
+    fn handle_remote_transfer(&mut self, m: LinkTransfer) {
+        if self.phase == npMasterWait {
+            // Cross-mastered transfers: each side answers the other's directly.
+            self.immediate_reply(m);
+            return;
+        }
+        if self.phase != npIdle {
+            self.pending_transfers.push(m); // round_idle replays it
+            return;
+        }
+        self.round_cycle = m.clock;
+        self.round_duration = m.duration as isize;
+        self.round_mode = m.mode;
+        self.round_in = m.data;
+        match m.mode {
+            WIRE_MULTI => {
+                let delta = self.round_cycle - self.now();
+                if delta > 0 {
+                    self.phase = npSlaveSample; // sample at exactly cycle S
+                    self.gba.schedule_sio_completion(delta as isize);
                 } else {
-                    nc.gba.serial.siodata8 = (nc.gba.serial.siodata8 & 0xFF00u16) | (nc.round_in & 0xFF) as u16;
-                }
-                // GBATEK: the master's clock shifts both registers whether or not the
-                // slave started; the slave only gets busy-clear/IRQ if it did.
-                if started {
-                    finish_sio_transfer(&mut nc.gba);
+                    self.slave_sample(); // already past S: sample now, busy from our clock
                 }
             }
-        }
-        _ => {}
-    }
-    round_idle(nc);
-}
-
-/// Multi-mode round start on the child: latch SIOMLT_SEND, answer the
-/// parent, show busy for the round's duration.
-fn slave_sample(nc: &mut NetCore) {
-    let listening = sio_mode(&mut nc.gba) == smMulti;
-    let mut mine = 0xFFFFu32;
-    if listening {
-        mine = nc.gba.serial.siodata8 as u32;
-    }
-    nc.round_out = mine;
-    let msg =
-        encode_reply(now(nc), nc.round_cycle, nc.round_mode, if listening { LINK_REPLY_LISTENING } else { 0u8 }, mine);
-    send_msg(nc, msg);
-    if listening {
-        nc.gba.serial.siocnt = nc.gba.serial.siocnt | 0x0080u16; // children show busy
-        nc.phase = npSlaveFinish;
-        let d = nc.round_duration;
-        schedule_sio_completion(&mut nc.gba, d);
-    } else {
-        round_idle(nc);
-    }
-}
-
-fn immediate_reply(nc: &mut NetCore, m: LinkTransfer) {
-    // Degenerate overlap (both units mastering at once, or we are parked in
-    // our own completion): answer with current data, touch no transfer state.
-    let mut mine = 0xFFFFFFFFu32;
-    let mut listening = false;
-    match m.mode {
-        WIRE_MULTI => {
-            listening = sio_mode(&mut nc.gba) == smMulti;
-            mine = if listening { nc.gba.serial.siodata8 as u32 } else { 0xFFFFu32 };
-        }
-        WIRE_NORMAL8 | WIRE_NORMAL32 => {
-            let sm = sio_mode(&mut nc.gba);
-            listening = sm == smNormal8 || sm == smNormal32;
-            if listening {
-                mine = if m.mode == WIRE_NORMAL32 {
-                    nc.gba.serial.siodata32
+            WIRE_NORMAL8 | WIRE_NORMAL32 => {
+                let delta = (self.round_cycle + self.round_duration as i64) - self.now();
+                self.phase = npSlaveFinish;
+                if delta > 0 {
+                    self.gba.schedule_sio_completion(delta as isize);
                 } else {
-                    (nc.gba.serial.siodata8 & 0xFF) as u32
-                };
-            }
-        }
-        _ => {}
-    }
-    let msg = encode_reply(now(nc), m.clock, m.mode, if listening { LINK_REPLY_LISTENING } else { 0u8 }, mine);
-    send_msg(nc, msg);
-}
-
-fn handle_remote_transfer(nc: &mut NetCore, m: LinkTransfer) {
-    if nc.phase == npMasterWait {
-        // Cross-mastered transfers: each side answers the other's directly.
-        immediate_reply(nc, m);
-        return;
-    }
-    if nc.phase != npIdle {
-        nc.pending_transfers.push(m); // round_idle replays it
-        return;
-    }
-    nc.round_cycle = m.clock;
-    nc.round_duration = m.duration as isize;
-    nc.round_mode = m.mode;
-    nc.round_in = m.data;
-    match m.mode {
-        WIRE_MULTI => {
-            let delta = nc.round_cycle - now(nc);
-            if delta > 0 {
-                nc.phase = npSlaveSample; // sample at exactly cycle S
-                schedule_sio_completion(&mut nc.gba, delta as isize);
-            } else {
-                slave_sample(nc); // already past S: sample now, busy from our clock
-            }
-        }
-        WIRE_NORMAL8 | WIRE_NORMAL32 => {
-            let delta = (nc.round_cycle + nc.round_duration as i64) - now(nc);
-            nc.phase = npSlaveFinish;
-            if delta > 0 {
-                schedule_sio_completion(&mut nc.gba, delta as isize);
-            } else {
-                slave_finish(nc);
-            }
-        }
-        _ => immediate_reply(nc, m),
-    }
-}
-
-// ---------------- initiator (master) side ----------------
-
-/// Local start-bit rising edge: send TRANSFER and schedule our own
-/// completion through the normal etSerial path.
-fn master_start(nc: &mut NetCore, mode: u8) {
-    let dur = if mode == WIRE_MULTI { multi_transfer_cycles(&mut nc.gba) } else { normal_transfer_cycles(&mut nc.gba) };
-    nc.has_mastered = true; // initiators get the speculative lead
-    nc.phase = npMasterWait;
-    nc.round_cycle = now(nc);
-    nc.round_duration = dur;
-    nc.round_mode = mode;
-    nc.round_out = match mode {
-        WIRE_MULTI => nc.gba.serial.siodata8 as u32,
-        WIRE_NORMAL32 => nc.gba.serial.siodata32,
-        _ => (nc.gba.serial.siodata8 & 0xFF) as u32,
-    };
-    nc.round_in = 0xFFFFFFFFu32;
-    nc.round_listening = false;
-    nc.got_reply = false;
-    let msg = encode_transfer(nc.round_cycle, dur as u32, mode, nc.round_out);
-    send_msg(nc, msg);
-    schedule_sio_completion(&mut nc.gba, dur);
-}
-
-/// Latch the exchange on the initiator. `round_in`/`round_listening` hold
-/// the word being latched (real, predicted or replayed).
-fn master_finish(nc: &mut NetCore) {
-    let listening = nc.round_listening;
-    match nc.round_mode {
-        WIRE_MULTI => {
-            if sio_mode(&mut nc.gba) == smMulti {
-                let serial = &mut nc.gba.serial;
-                serial.multi_recv[nc.id as usize] = (nc.round_out & 0xFFFF) as u16;
-                serial.multi_recv[(1 - nc.id) as usize] =
-                    if listening { (nc.round_in & 0xFFFF) as u16 } else { 0xFFFFu16 };
-                serial.multi_recv[2] = 0xFFFFu16;
-                serial.multi_recv[3] = 0xFFFFu16;
-            }
-        }
-        WIRE_NORMAL8 => {
-            nc.gba.serial.siodata8 = (nc.gba.serial.siodata8 & 0xFF00u16)
-                | (if listening { (nc.round_in & 0xFF) as u16 } else { 0x00FFu16 });
-        }
-        WIRE_NORMAL32 => {
-            nc.gba.serial.siodata32 = if listening { nc.round_in } else { 0xFFFFFFFFu32 };
-        }
-        _ => {}
-    }
-    finish_sio_transfer(&mut nc.gba);
-    if nc.speculative && !nc.replaying {
-        log_round(nc);
-    }
-    round_idle(nc);
-}
-
-/// Re-emulation reached a round's completion: re-supply the logged word.
-/// Consumed by cursor, not cycle: after a restore round cycles can drift a
-/// few cycles, but their order and data cannot.
-fn replay_master_complete(nc: &mut NetCore) {
-    if nc.replay_cursor >= nc.round_log.len() as isize {
-        // More rounds re-fired than logged: corrected peer data changed control
-        // flow. Latch an idle line so it is at least deterministic.
-        nc.replay_overrun += 1;
-        nc.round_in = 0xFFFFFFFFu32;
-        nc.round_listening = false;
-        nc.round_predicted = true;
-        master_finish(nc);
-        return;
-    }
-    let e = nc.round_log[nc.replay_cursor as usize];
-    nc.replay_cursor += 1;
-    // A corrected peer word must not have changed our own outgoing word (that
-    // TRANSFER was already sent).
-    assert!(
-        nc.round_out == e.out_word,
-        "speculation divergence: replayed round outgoing word changed ({} vs logged {})",
-        nc.round_out,
-        e.out_word
-    );
-    nc.round_in = e.peer_data;
-    nc.round_listening = e.listening;
-    nc.round_predicted = e.predicted;
-    master_finish(nc);
-}
-
-/// Our etSerial fired at S+D.
-fn master_complete(nc: &mut NetCore) {
-    if nc.replaying {
-        replay_master_complete(nc);
-        return;
-    }
-    if nc.got_reply || nc.peer_done {
-        nc.round_predicted = false;
-        master_finish(nc);
-    } else if nc.speculative && now(nc) - nc.confirmed_cycle <= nc.window_cycles {
-        // Predict and keep emulating; the REPLY in feed() confirms or rolls back.
-        let p = predict(nc, nc.round_mode);
-        nc.round_in = p.0;
-        nc.round_listening = p.1;
-        nc.round_predicted = true;
-        master_finish(nc);
-    } else {
-        // Park the clock until the REPLY (or BYE) arrives.
-        send_clock(nc, true);
-        nc.reply_wait = true;
-        enter_stall(nc);
-    }
-}
-
-// ---------------- speculation: checkpoints & rollback ----------------
-
-fn capture_snapshot(nc: &NetCore) -> NetSnapshot {
-    NetSnapshot {
-        phase: nc.phase,
-        round_cycle: nc.round_cycle,
-        round_duration: nc.round_duration,
-        round_mode: nc.round_mode,
-        round_out: nc.round_out,
-        round_in: nc.round_in,
-        round_listening: nc.round_listening,
-        round_predicted: nc.round_predicted,
-        got_reply: nc.got_reply,
-        reply_wait: nc.reply_wait,
-        pending_transfers: nc.pending_transfers.clone(),
-        multi_recv: nc.gba.serial.multi_recv,
-    }
-}
-
-fn restore_snapshot(nc: &mut NetCore, s: &NetSnapshot) {
-    nc.phase = s.phase;
-    nc.round_cycle = s.round_cycle;
-    nc.round_duration = s.round_duration;
-    nc.round_mode = s.round_mode;
-    nc.round_out = s.round_out;
-    nc.round_in = s.round_in;
-    nc.round_listening = s.round_listening;
-    nc.round_predicted = s.round_predicted;
-    nc.got_reply = s.got_reply;
-    nc.reply_wait = s.reply_wait;
-    nc.pending_transfers = s.pending_transfers.clone();
-    nc.gba.serial.multi_recv = s.multi_recv;
-}
-
-/// Frame-boundary snapshot of the core plus our round state.
-fn take_checkpoint(nc: &mut NetCore) {
-    let cycle = now(nc);
-    let payload = state_payload(&mut nc.gba);
-    let snap = capture_snapshot(nc);
-    nc.checkpoints.push_back(Checkpoint { cycle, payload, snap });
-}
-
-/// Earliest round start a rollback to this checkpoint can re-fire (a round
-/// in flight at the checkpoint re-completes first). Seeds the replay cursor
-/// and bounds log retention; the two must agree or replay re-fires a round
-/// with no log entry.
-fn replay_start(cp: &Checkpoint) -> i64 {
-    if cp.snap.phase == npMasterWait { cp.snap.round_cycle } else { cp.cycle }
-}
-
-/// Recompute confirmed_cycle (start of the oldest unconfirmed round, or
-/// now()) and drop checkpoints/log entries the window no longer needs.
-fn advance_confirmed(nc: &mut NetCore) {
-    let mut first_unconfirmed = i64::MAX;
-    for e in nc.round_log.iter() {
-        if !e.confirmed && e.cycle < first_unconfirmed {
-            first_unconfirmed = e.cycle;
-        }
-    }
-    // A round in flight (not yet logged) can demand a rollback to before its
-    // start, which may precede the newest checkpoint; it must bound
-    // confirmed_cycle or its checkpoint gets pruned.
-    if nc.phase == npMasterWait && nc.round_cycle < first_unconfirmed {
-        first_unconfirmed = nc.round_cycle;
-    }
-    nc.confirmed_cycle = if first_unconfirmed == i64::MAX { now(nc) } else { first_unconfirmed };
-    // Keep the newest checkpoint at/before confirmed_cycle as the baseline.
-    while nc.checkpoints.len() >= 2 && nc.checkpoints[1].cycle <= nc.confirmed_cycle {
-        nc.checkpoints.pop_front();
-    }
-    if nc.checkpoints.len() > 0 {
-        // Retain the log back to the oldest checkpoint's replay-start, not its
-        // cycle: a round straddling it re-fires on a rollback there.
-        let baseline = replay_start(&nc.checkpoints[0]);
-        let mut kept: Vec<RoundEntry> = Vec::new();
-        for e in nc.round_log.iter() {
-            if e.cycle >= baseline {
-                kept.push(*e);
-            }
-        }
-        nc.round_log = kept;
-        if nc.input_log.len() > 0 {
-            let mut ins: Vec<InputEvent> = Vec::new();
-            for ev in nc.input_log.iter() {
-                if ev.cycle >= baseline {
-                    ins.push(*ev);
+                    self.slave_finish();
                 }
             }
-            nc.input_log = ins;
+            _ => self.immediate_reply(m),
+        }
+    }
+
+    // ---------------- initiator (master) side ----------------
+
+    /// Local start-bit rising edge: send TRANSFER and schedule our own
+    /// completion through the normal etSerial path.
+    fn master_start(&mut self, mode: u8) {
+        let dur = if mode == WIRE_MULTI { self.gba.multi_transfer_cycles() } else { self.gba.normal_transfer_cycles() };
+        self.has_mastered = true; // initiators get the speculative lead
+        self.phase = npMasterWait;
+        self.round_cycle = self.now();
+        self.round_duration = dur;
+        self.round_mode = mode;
+        self.round_out = match mode {
+            WIRE_MULTI => self.gba.serial.siodata8 as u32,
+            WIRE_NORMAL32 => self.gba.serial.siodata32,
+            _ => (self.gba.serial.siodata8 & 0xFF) as u32,
+        };
+        self.round_in = 0xFFFFFFFFu32;
+        self.round_listening = false;
+        self.got_reply = false;
+        let msg = encode_transfer(self.round_cycle, dur as u32, mode, self.round_out);
+        self.send_msg(msg);
+        self.gba.schedule_sio_completion(dur);
+    }
+
+    /// Latch the exchange on the initiator. `round_in`/`round_listening` hold
+    /// the word being latched (real, predicted or replayed).
+    fn master_finish(&mut self) {
+        let listening = self.round_listening;
+        match self.round_mode {
+            WIRE_MULTI => {
+                if self.gba.sio_mode() == smMulti {
+                    let serial = &mut self.gba.serial;
+                    serial.multi_recv[self.id as usize] = (self.round_out & 0xFFFF) as u16;
+                    serial.multi_recv[(1 - self.id) as usize] =
+                        if listening { (self.round_in & 0xFFFF) as u16 } else { 0xFFFFu16 };
+                    serial.multi_recv[2] = 0xFFFFu16;
+                    serial.multi_recv[3] = 0xFFFFu16;
+                }
+            }
+            WIRE_NORMAL8 => {
+                self.gba.serial.siodata8 = (self.gba.serial.siodata8 & 0xFF00u16)
+                    | (if listening { (self.round_in & 0xFF) as u16 } else { 0x00FFu16 });
+            }
+            WIRE_NORMAL32 => {
+                self.gba.serial.siodata32 = if listening { self.round_in } else { 0xFFFFFFFFu32 };
+            }
+            _ => {}
+        }
+        self.gba.finish_sio_transfer();
+        if self.speculative && !self.replaying {
+            self.log_round();
+        }
+        self.round_idle();
+    }
+
+    /// Re-emulation reached a round's completion: re-supply the logged word.
+    /// Consumed by cursor, not cycle: after a restore round cycles can drift a
+    /// few cycles, but their order and data cannot.
+    fn replay_master_complete(&mut self) {
+        if self.replay_cursor >= self.round_log.len() as isize {
+            // More rounds re-fired than logged: corrected peer data changed control
+            // flow. Latch an idle line so it is at least deterministic.
+            self.replay_overrun += 1;
+            self.round_in = 0xFFFFFFFFu32;
+            self.round_listening = false;
+            self.round_predicted = true;
+            self.master_finish();
+            return;
+        }
+        let e = self.round_log[self.replay_cursor as usize];
+        self.replay_cursor += 1;
+        // A corrected peer word must not have changed our own outgoing word (that
+        // TRANSFER was already sent).
+        assert!(
+            self.round_out == e.out_word,
+            "speculation divergence: replayed round outgoing word changed ({} vs logged {})",
+            self.round_out,
+            e.out_word
+        );
+        self.round_in = e.peer_data;
+        self.round_listening = e.listening;
+        self.round_predicted = e.predicted;
+        self.master_finish();
+    }
+
+    /// Our etSerial fired at S+D.
+    fn master_complete(&mut self) {
+        if self.replaying {
+            self.replay_master_complete();
+            return;
+        }
+        if self.got_reply || self.peer_done {
+            self.round_predicted = false;
+            self.master_finish();
+        } else if self.speculative && self.now() - self.confirmed_cycle <= self.window_cycles {
+            // Predict and keep emulating; the REPLY in feed() confirms or rolls back.
+            let p = self.predict(self.round_mode);
+            self.round_in = p.0;
+            self.round_listening = p.1;
+            self.round_predicted = true;
+            self.master_finish();
+        } else {
+            // Park the clock until the REPLY (or BYE) arrives.
+            self.send_clock(true);
+            self.reply_wait = true;
+            self.enter_stall();
+        }
+    }
+
+    // ---------------- speculation: checkpoints & rollback ----------------
+
+    fn capture_snapshot(&self) -> NetSnapshot {
+        NetSnapshot {
+            phase: self.phase,
+            round_cycle: self.round_cycle,
+            round_duration: self.round_duration,
+            round_mode: self.round_mode,
+            round_out: self.round_out,
+            round_in: self.round_in,
+            round_listening: self.round_listening,
+            round_predicted: self.round_predicted,
+            got_reply: self.got_reply,
+            reply_wait: self.reply_wait,
+            pending_transfers: self.pending_transfers.clone(),
+            multi_recv: self.gba.serial.multi_recv,
+        }
+    }
+
+    fn restore_snapshot(&mut self, s: &NetSnapshot) {
+        self.phase = s.phase;
+        self.round_cycle = s.round_cycle;
+        self.round_duration = s.round_duration;
+        self.round_mode = s.round_mode;
+        self.round_out = s.round_out;
+        self.round_in = s.round_in;
+        self.round_listening = s.round_listening;
+        self.round_predicted = s.round_predicted;
+        self.got_reply = s.got_reply;
+        self.reply_wait = s.reply_wait;
+        self.pending_transfers = s.pending_transfers.clone();
+        self.gba.serial.multi_recv = s.multi_recv;
+    }
+
+    /// Frame-boundary snapshot of the core plus our round state.
+    fn take_checkpoint(&mut self) {
+        let cycle = self.now();
+        let payload = self.gba.state_payload();
+        let snap = self.capture_snapshot();
+        self.checkpoints.push_back(Checkpoint { cycle, payload, snap });
+    }
+}
+
+impl Checkpoint {
+    /// Earliest round start a rollback to this checkpoint can re-fire (a round
+    /// in flight at the checkpoint re-completes first). Seeds the replay cursor
+    /// and bounds log retention; the two must agree or replay re-fires a round
+    /// with no log entry.
+    fn replay_start(&self) -> i64 {
+        if self.snap.phase == npMasterWait { self.snap.round_cycle } else { self.cycle }
+    }
+}
+
+impl NetCore {
+    /// Recompute confirmed_cycle (start of the oldest unconfirmed round, or
+    /// now()) and drop checkpoints/log entries the window no longer needs.
+    fn advance_confirmed(&mut self) {
+        let mut first_unconfirmed = i64::MAX;
+        for e in self.round_log.iter() {
+            if !e.confirmed && e.cycle < first_unconfirmed {
+                first_unconfirmed = e.cycle;
+            }
+        }
+        // A round in flight (not yet logged) can demand a rollback to before its
+        // start, which may precede the newest checkpoint; it must bound
+        // confirmed_cycle or its checkpoint gets pruned.
+        if self.phase == npMasterWait && self.round_cycle < first_unconfirmed {
+            first_unconfirmed = self.round_cycle;
+        }
+        self.confirmed_cycle = if first_unconfirmed == i64::MAX { self.now() } else { first_unconfirmed };
+        // Keep the newest checkpoint at/before confirmed_cycle as the baseline.
+        while self.checkpoints.len() >= 2 && self.checkpoints[1].cycle <= self.confirmed_cycle {
+            self.checkpoints.pop_front();
+        }
+        if self.checkpoints.len() > 0 {
+            // Retain the log back to the oldest checkpoint's replay-start, not its
+            // cycle: a round straddling it re-fires on a rollback there.
+            let baseline = self.checkpoints[0].replay_start();
+            let mut kept: Vec<RoundEntry> = Vec::new();
+            for e in self.round_log.iter() {
+                if e.cycle >= baseline {
+                    kept.push(*e);
+                }
+            }
+            self.round_log = kept;
+            if self.input_log.len() > 0 {
+                let mut ins: Vec<InputEvent> = Vec::new();
+                for ev in self.input_log.iter() {
+                    if ev.cycle >= baseline {
+                        ins.push(*ev);
+                    }
+                }
+                self.input_log = ins;
+            }
         }
     }
 }
@@ -809,7 +827,7 @@ fn advance_confirmed(nc: &mut NetCore) {
 /// the current clock, re-supplying each logged round's corrected peer word
 /// and replaying host input. The outbox is suppressed throughout.
 fn rollback_and_replay(nc: &mut NetCore, from_cycle: i64) {
-    let target = now(nc);
+    let target = nc.now();
     let mut ci: isize = -1;
     for i in (0..nc.checkpoints.len() as isize).rev() {
         if nc.checkpoints[i as usize].cycle <= from_cycle {
@@ -825,11 +843,11 @@ fn rollback_and_replay(nc: &mut NetCore, from_cycle: i64) {
     }
     // PORT: Nim lets a StateError escape feed() (its callers catch only
     // LinkProtoError); the payload is this process's own state_payload.
-    apply_state_payload(&mut nc.gba, &cp.payload).expect("rollback: checkpoint payload refused");
+    nc.gba.apply_state_payload(&cp.payload).expect("rollback: checkpoint payload refused");
     nc.offset = cp.cycle - nc.gba.scheduler.cycles as i64;
-    restore_snapshot(nc, &cp.snap);
+    nc.restore_snapshot(&cp.snap);
     // Cursor at the first round that re-fires (see replay_start).
-    let start_cycle = replay_start(&cp);
+    let start_cycle = cp.replay_start();
     nc.replay_cursor = 0;
     while nc.replay_cursor < nc.round_log.len() as isize && nc.round_log[nc.replay_cursor as usize].cycle < start_cycle
     {
@@ -837,36 +855,36 @@ fn rollback_and_replay(nc: &mut NetCore, from_cycle: i64) {
     }
     nc.replaying = true;
     let mut iput: usize = 0;
-    while iput < nc.input_log.len() && nc.input_log[iput].cycle < now(nc) {
+    while iput < nc.input_log.len() && nc.input_log[iput].cycle < nc.now() {
         iput += 1; // inputs already baked into the checkpoint
     }
     // PORT: the loop runs inside run_net_core; `nc.now()` and the input log
     // are read through the core (net_of), the frame end lends it back.
-    run_net_core(nc, |gba| {
+    nc.run_net_core(|gba| {
         loop {
             let c = gba.scheduler.cycles as i64;
-            if !(net_of(gba).offset + c < target) {
+            if !(gba.net_of().offset + c < target) {
                 break;
             }
             loop {
                 let c = gba.scheduler.cycles as i64;
-                let n = net_of(gba);
+                let n = gba.net_of();
                 if !(iput < n.input_log.len() && n.input_log[iput].cycle <= n.offset + c) {
                     break;
                 }
                 let ev = n.input_log[iput];
-                handle_input(gba, ev.input, ev.pressed);
+                gba.handle_input(ev.input, ev.pressed);
                 iput += 1;
             }
-            if halted(&gba.cpu) {
+            if gba.cpu.halted() {
                 sched_fast_forward(gba);
             } else {
-                tick(gba);
+                gba.tick();
             }
             if gba.ppu.frame > 0 {
-                with_net(gba, |nc| {
-                    nc.offset += end_frame(&mut nc.gba) as i64;
-                    take_checkpoint(nc); // regenerate this frame's corrected checkpoint
+                gba.with_net(|nc| {
+                    nc.offset += nc.gba.end_frame() as i64;
+                    nc.take_checkpoint(); // regenerate this frame's corrected checkpoint
                 });
             }
         }
@@ -876,399 +894,402 @@ fn rollback_and_replay(nc: &mut NetCore, from_cycle: i64) {
 
 // ---------------- handshake ----------------
 
-fn reject_hello(nc: &mut NetCore, why: String) {
-    send_bye(nc, LINK_BYE_MISMATCH);
-    nc.hello = hsFailed;
-    nc.hello_error = format!("link refused: {}", why);
-}
+impl NetCore {
+    fn reject_hello(&mut self, why: String) {
+        self.send_bye(LINK_BYE_MISMATCH);
+        self.hello = hsFailed;
+        self.hello_error = format!("link refused: {}", why);
+    }
 
-fn handle_hello(nc: &mut NetCore, m: LinkHello) {
-    if m.version != LINKPROTO_VERSION {
-        reject_hello(
-            nc,
-            format!("protocol version mismatch (you have {}, your friend has {})", LINKPROTO_VERSION, m.version),
-        );
-    } else if m.system != LINK_SYSTEM_GBA {
-        reject_hello(nc, format!("emulated-system mismatch (your friend's system {})", m.system));
-    } else if m.unit as isize == nc.id {
-        reject_hello(nc, format!("both sides claim unit {} (one must host, the other join)", nc.id));
-    } else if m.rom_crc != nc.rom_crc && nc.strict_crc {
-        reject_hello(
-            nc,
-            format!(
+    fn handle_hello(&mut self, m: LinkHello) {
+        if m.version != LINKPROTO_VERSION {
+            self.reject_hello(format!(
+                "protocol version mismatch (you have {}, your friend has {})",
+                LINKPROTO_VERSION, m.version
+            ));
+        } else if m.system != LINK_SYSTEM_GBA {
+            self.reject_hello(format!("emulated-system mismatch (your friend's system {})", m.system));
+        } else if m.unit as isize == self.id {
+            self.reject_hello(format!("both sides claim unit {} (one must host, the other join)", self.id));
+        } else if m.rom_crc != self.rom_crc && self.strict_crc {
+            self.reject_hello(format!(
                 "ROM mismatch (your CRC32 {}, your friend's {}); both sides must run the same ROM",
-                nc.rom_crc, m.rom_crc
-            ),
-        );
-    } else {
-        nc.crc_mismatch = m.rom_crc != nc.rom_crc;
-        nc.hello = hsDone;
-        send_clock(nc, false);
+                self.rom_crc, m.rom_crc
+            ));
+        } else {
+            self.crc_mismatch = m.rom_crc != self.rom_crc;
+            self.hello = hsDone;
+            self.send_clock(false);
+        }
     }
-}
 
-// ---------------- message dispatch ----------------
+    // ---------------- message dispatch ----------------
 
-/// No REPLY is coming (BYE or link gone): complete an exchange parked at
-/// S+D as a pulled cable (all-1s data), or SIOCNT busy stays set for good.
-fn finish_unanswered(nc: &mut NetCore) {
-    if nc.reply_wait {
-        nc.reply_wait = false;
-        exit_stall(nc);
-        nc.round_predicted = false;
-        master_finish(nc);
+    /// No REPLY is coming (BYE or link gone): complete an exchange parked at
+    /// S+D as a pulled cable (all-1s data), or SIOCNT busy stays set for good.
+    fn finish_unanswered(&mut self) {
+        if self.reply_wait {
+            self.reply_wait = false;
+            self.exit_stall();
+            self.round_predicted = false;
+            self.master_finish();
+        }
     }
-}
 
-fn handle_msg(nc: &mut NetCore, m: LinkMsg) {
-    if nc.hello == hsWait {
+    fn handle_msg(&mut self, m: LinkMsg) {
+        if self.hello == hsWait {
+            match m {
+                MsgHello(hello) => self.handle_hello(hello),
+                MsgBye(reason) => {
+                    self.hello = hsFailed;
+                    self.hello_error = format!("your friend's game refused the link (BYE reason {})", reason);
+                    self.peer_done = true;
+                }
+                _ => self.reject_hello(format!("expected HELLO, got {:?}", m.kind())),
+            }
+            return;
+        }
         match m {
-            MsgHello(hello) => handle_hello(nc, hello),
-            MsgBye(reason) => {
-                nc.hello = hsFailed;
-                nc.hello_error = format!("your friend's game refused the link (BYE reason {})", reason);
-                nc.peer_done = true;
-            }
-            _ => reject_hello(nc, format!("expected HELLO, got {:?}", kind(&m))),
-        }
-        return;
-    }
-    match m {
-        MsgClock(c) => {
-            if c.clock > nc.peer_clock {
-                nc.peer_clock = c.clock;
-            }
-            nc.peer_mode = c.mode;
-            nc.peer_so = (c.flags & LINK_CLOCK_SO) != 0;
-            nc.peer_paused = (c.flags & LINK_CLOCK_PAUSED) != 0;
-        }
-        MsgTransfer(t) => {
-            if t.clock > nc.peer_clock {
-                nc.peer_clock = t.clock;
-            }
-            handle_remote_transfer(nc, t);
-        }
-        MsgReply(r) => {
-            if r.clock > nc.peer_clock {
-                nc.peer_clock = r.clock;
-            }
-            let listening = (r.flags & LINK_REPLY_LISTENING) != 0;
-            if nc.speculative {
-                let idx = replay_round(nc, r.cycle);
-                let our_word = if idx >= 0 { nc.round_log[idx as usize].out_word } else { nc.round_out };
-                note_reply(nc, r.mode, r.data, listening, our_word);
-                if idx >= 0 && !nc.round_log[idx as usize].confirmed {
-                    let i = idx as usize;
-                    if !nc.round_log[i].predicted {
-                        nc.round_log[i].confirmed = true; // was latched from a real reply
-                    } else if nc.round_log[i].peer_data == r.data && nc.round_log[i].listening == listening {
-                        nc.round_log[i].confirmed = true;
-                        nc.pred_hits += 1;
-                    } else {
-                        // Misprediction: correct the log and re-emulate from there.
-                        nc.pred_misses += 1;
-                        nc.rollbacks += 1;
-                        nc.round_log[i].peer_data = r.data;
-                        nc.round_log[i].listening = listening;
-                        nc.round_log[i].predicted = false;
-                        nc.round_log[i].confirmed = true;
-                        rollback_and_replay(nc, r.cycle);
-                    }
-                    advance_confirmed(nc);
-                    return;
+            MsgClock(c) => {
+                if c.clock > self.peer_clock {
+                    self.peer_clock = c.clock;
                 }
-                // idx < 0: reply for the still-in-flight round (beat S+D); fall through.
+                self.peer_mode = c.mode;
+                self.peer_so = (c.flags & LINK_CLOCK_SO) != 0;
+                self.peer_paused = (c.flags & LINK_CLOCK_PAUSED) != 0;
             }
-            if nc.phase == npMasterWait && r.cycle == nc.round_cycle {
-                nc.round_in = r.data;
-                nc.round_listening = listening;
-                nc.got_reply = true;
-                if nc.reply_wait {
-                    // Parked at S+D for exactly this reply: complete at the parked cycle.
-                    nc.reply_wait = false;
-                    exit_stall(nc);
-                    nc.round_predicted = false;
-                    master_finish(nc);
-                    if nc.speculative {
-                        advance_confirmed(nc);
+            MsgTransfer(t) => {
+                if t.clock > self.peer_clock {
+                    self.peer_clock = t.clock;
+                }
+                self.handle_remote_transfer(t);
+            }
+            MsgReply(r) => {
+                if r.clock > self.peer_clock {
+                    self.peer_clock = r.clock;
+                }
+                let listening = (r.flags & LINK_REPLY_LISTENING) != 0;
+                if self.speculative {
+                    let idx = self.replay_round(r.cycle);
+                    let our_word = if idx >= 0 { self.round_log[idx as usize].out_word } else { self.round_out };
+                    self.note_reply(r.mode, r.data, listening, our_word);
+                    if idx >= 0 && !self.round_log[idx as usize].confirmed {
+                        let i = idx as usize;
+                        if !self.round_log[i].predicted {
+                            self.round_log[i].confirmed = true; // was latched from a real reply
+                        } else if self.round_log[i].peer_data == r.data && self.round_log[i].listening == listening {
+                            self.round_log[i].confirmed = true;
+                            self.pred_hits += 1;
+                        } else {
+                            // Misprediction: correct the log and re-emulate from there.
+                            self.pred_misses += 1;
+                            self.rollbacks += 1;
+                            self.round_log[i].peer_data = r.data;
+                            self.round_log[i].listening = listening;
+                            self.round_log[i].predicted = false;
+                            self.round_log[i].confirmed = true;
+                            rollback_and_replay(self, r.cycle);
+                        }
+                        self.advance_confirmed();
+                        return;
+                    }
+                    // idx < 0: reply for the still-in-flight round (beat S+D); fall through.
+                }
+                if self.phase == npMasterWait && r.cycle == self.round_cycle {
+                    self.round_in = r.data;
+                    self.round_listening = listening;
+                    self.got_reply = true;
+                    if self.reply_wait {
+                        // Parked at S+D for exactly this reply: complete at the parked cycle.
+                        self.reply_wait = false;
+                        self.exit_stall();
+                        self.round_predicted = false;
+                        self.master_finish();
+                        if self.speculative {
+                            self.advance_confirmed();
+                        }
                     }
                 }
+                // else: stale reply for an abandoned round; drop it
             }
-            // else: stale reply for an abandoned round; drop it
+            MsgBye(_) => {
+                self.peer_done = true;
+                self.peer_clock = i64::MAX >> 2; // never lead-stall on a finished peer
+                self.finish_unanswered();
+            }
+            MsgHello(_) => {} // post-handshake HELLO: ignore
         }
-        MsgBye(_) => {
-            nc.peer_done = true;
-            nc.peer_clock = i64::MAX >> 2; // never lead-stall on a finished peer
-            finish_unanswered(nc);
-        }
-        MsgHello(_) => {} // post-handshake HELLO: ignore
     }
-}
 
-/// Ingest transport bytes (any chunking) and dispatch every complete
-/// message. `Err` on a corrupt stream (Nim raises LinkProtoError).
-/// PORT: Nim `feed(nc, data)`; the name is linkproto's decoder `feed`.
-pub fn feed_net_core(nc: &mut NetCore, data: &[u8]) -> Result<(), LinkProtoError> {
-    crate::common::linkproto::feed(&mut nc.dec, data);
-    let mut m = LinkMsg::default();
-    while next(&mut nc.dec, &mut m)? {
-        handle_msg(nc, m);
+    /// Ingest transport bytes (any chunking) and dispatch every complete
+    /// message. `Err` on a corrupt stream (Nim raises LinkProtoError).
+    /// PORT: Nim `feed(nc, data)`; the name is linkproto's decoder `feed`.
+    pub fn feed_net_core(&mut self, data: &[u8]) -> Result<(), LinkProtoError> {
+        self.dec.feed(data);
+        let mut m = LinkMsg::default();
+        while self.dec.next(&mut m)? {
+            self.handle_msg(m);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 // ---------------- driver methods ----------------
 
-pub fn remote_sio_driver_siocnt_status(gba: &mut Gba, mode: SioMode) -> u16 {
-    match mode {
-        smMulti => {
-            // GBATEK: SI = 0 parent / 1 child, SD = 1 when every unit is ready. The
-            // peer's readiness comes from its CLOCK beacons.
-            // PORT: reads only the NetCore's own fields, so it does not lend the core.
-            let nc = net_of(gba);
-            let mut v = ((nc.id & 3) as u16) << 4;
-            if nc.id != 0 {
-                v = v | 0x0004u16;
+impl Gba {
+    pub fn remote_sio_driver_siocnt_status(&mut self, mode: SioMode) -> u16 {
+        match mode {
+            smMulti => {
+                // GBATEK: SI = 0 parent / 1 child, SD = 1 when every unit is ready. The
+                // peer's readiness comes from its CLOCK beacons.
+                // PORT: reads only the NetCore's own fields, so it does not lend the core.
+                let nc = self.net_of();
+                let mut v = ((nc.id & 3) as u16) << 4;
+                if nc.id != 0 {
+                    v = v | 0x0004u16;
+                }
+                if nc.peer_in_multi() {
+                    v = v | 0x0008u16;
+                }
+                v
             }
-            if peer_in_multi(nc) {
-                v = v | 0x0008u16;
+            smNormal8 | smNormal32 => {
+                // SI = the peer's last reported SO while it is in a normal mode; else high.
+                let nc = self.net_of();
+                if nc.peer_in_normal() { if nc.peer_so { 0x0004u16 } else { 0x0000u16 } } else { 0x0004u16 }
             }
-            v
+            _ => self.sio_driver_siocnt_status(mode),
         }
-        smNormal8 | smNormal32 => {
-            // SI = the peer's last reported SO while it is in a normal mode; else high.
-            let nc = net_of(gba);
-            if peer_in_normal(nc) { if nc.peer_so { 0x0004u16 } else { 0x0000u16 } } else { 0x0004u16 }
-        }
-        _ => sio_driver_siocnt_status(gba, mode),
     }
-}
 
-pub fn remote_sio_driver_start(gba: &mut Gba, mode: SioMode) {
-    with_net(gba, |nc| match mode {
-        smNormal8 | smNormal32 => {
-            if bit(nc.gba.serial.siocnt, 0) {
-                // internal clock: we are the master
-                if nc.phase == npIdle {
-                    master_start(nc, if mode == smNormal32 { WIRE_NORMAL32 } else { WIRE_NORMAL8 });
+    pub fn remote_sio_driver_start(&mut self, mode: SioMode) {
+        self.with_net(|nc| match mode {
+            smNormal8 | smNormal32 => {
+                if bit(nc.gba.serial.siocnt, 0) {
+                    // internal clock: we are the master
+                    if nc.phase == npIdle {
+                        nc.master_start(if mode == smNormal32 { WIRE_NORMAL32 } else { WIRE_NORMAL8 });
+                    }
                 }
             }
-        }
-        smMulti => {
-            if nc.id == 0 {
-                if nc.phase == npIdle {
-                    // hardware can't restart a round in flight
-                    master_start(nc, WIRE_MULTI);
+            smMulti => {
+                if nc.id == 0 {
+                    if nc.phase == npIdle {
+                        // hardware can't restart a round in flight
+                        nc.master_start(WIRE_MULTI);
+                    }
+                } else {
+                    // Children can't initiate; their start bit is a read-only busy flag.
+                    nc.gba.serial.siocnt = nc.gba.serial.siocnt & !0x0080u16;
                 }
-            } else {
-                // Children can't initiate; their start bit is a read-only busy flag.
-                nc.gba.serial.siocnt = nc.gba.serial.siocnt & !0x0080u16;
             }
-        }
-        _ => {}
-    })
-}
+            _ => {}
+        })
+    }
 
-pub fn remote_sio_driver_complete(gba: &mut Gba, mode: SioMode) {
-    let _ = mode;
-    with_net(gba, |nc| match nc.phase {
-        npMasterWait => master_complete(nc),
-        npSlaveSample => slave_sample(nc),
-        npSlaveFinish => slave_finish(nc),
-        npIdle => finish_sio_transfer(&mut nc.gba), // stray event (mode switched away)
-    })
-}
+    pub fn remote_sio_driver_complete(&mut self, mode: SioMode) {
+        let _ = mode;
+        self.with_net(|nc| match nc.phase {
+            npMasterWait => nc.master_complete(),
+            npSlaveSample => nc.slave_sample(),
+            npSlaveFinish => nc.slave_finish(),
+            npIdle => nc.gba.finish_sio_transfer(), // stray event (mode switched away)
+        })
+    }
 
-pub fn remote_sio_driver_detached(gba: &mut Gba) {
-    // Unplugged (teardown swaps in the no-cable driver): an exchange waiting
-    // on the peer ends as a pulled cable, as on a BYE.
-    with_net(gba, |nc| finish_unanswered(nc))
-}
+    pub fn remote_sio_driver_detached(&mut self) {
+        // Unplugged (teardown swaps in the no-cable driver): an exchange waiting
+        // on the peer ends as a pulled cable, as on a BYE.
+        self.with_net(|nc| nc.finish_unanswered())
+    }
 
-pub fn remote_sio_driver_mode_changed(gba: &mut Gba, old_mode: SioMode, new_mode: SioMode) {
-    let _ = (old_mode, new_mode);
-    // The peer's SD/SI status bits depend on our mode; tell it right away.
-    with_net(gba, |nc| send_clock(nc, false))
+    pub fn remote_sio_driver_mode_changed(&mut self, old_mode: SioMode, new_mode: SioMode) {
+        let _ = (old_mode, new_mode);
+        // The peer's SD/SI status bits depend on our mode; tell it right away.
+        self.with_net(|nc| nc.send_clock(false))
+    }
 }
 
 // ---------------- the advance loop ----------------
 
-/// Advance the local core by up to one slice, never blocking: naFrame at a
-/// frame boundary, naProgress mid-frame, naStalled with the clock parked on
-/// the peer (feed() unblocks it), naHello before the handshake is done.
-/// A stall inside a frame resumes that frame on a later call.
-pub fn try_advance(nc: &mut NetCore) -> NetAdvance {
-    match nc.hello {
-        hsWait => return naHello,
-        hsFailed => return naHello,
-        hsDone => {}
-    }
-    if nc.reply_wait {
-        return naStalled; // parked at S+D inside an exchange; feed() resolves it
-    }
-    if !nc.in_frame {
-        nc.gba.frame_start_cycles = nc.gba.scheduler.cycles;
-        nc.in_frame = true;
-    }
-    // A responder mid-exchange owes the REPLY the initiator is parked on; a
-    // lead/window stall here deadlocks both sides (cross-game multi trades).
-    // So drain an in-flight exchange to its completion instead of stalling:
-    // sampling already happened at the anchor, and the round bounds the drain.
-    let inflight = nc.phase == npSlaveSample || nc.phase == npSlaveFinish;
-    let mut draining = false;
-    if !nc.peer_done && now(nc) > nc.peer_clock + effective_lead(nc) {
-        if !inflight {
-            if !nc.lead_wait {
-                nc.lead_wait = true;
-                enter_stall(nc);
-                send_clock(nc, true);
-            }
-            return naStalled;
+impl NetCore {
+    /// Advance the local core by up to one slice, never blocking: naFrame at a
+    /// frame boundary, naProgress mid-frame, naStalled with the clock parked on
+    /// the peer (feed() unblocks it), naHello before the handshake is done.
+    /// A stall inside a frame resumes that frame on a later call.
+    pub fn try_advance(&mut self) -> NetAdvance {
+        match self.hello {
+            hsWait => return naHello,
+            hsFailed => return naHello,
+            hsDone => {}
         }
-        draining = true; // bypass the stall to close the in-flight exchange
-    } else if nc.lead_wait {
-        nc.lead_wait = false;
-        exit_stall(nc);
-    }
-    // Speculation back-pressure: park when the window fills until REPLYs
-    // advance confirmed_cycle.
-    if nc.speculative && !nc.peer_done && now(nc) - nc.confirmed_cycle > nc.window_cycles {
-        if !inflight {
-            if !nc.window_wait {
-                nc.window_wait = true;
-                enter_stall(nc);
-                send_clock(nc, true);
-            }
-            return naStalled;
+        if self.reply_wait {
+            return naStalled; // parked at S+D inside an exchange; feed() resolves it
         }
-        draining = true;
-    } else if nc.window_wait {
-        nc.window_wait = false;
-        exit_stall(nc);
-    }
-    if now(nc) - nc.last_clock_sent >= CLOCK_INTERVAL {
-        send_clock(nc, false);
-    }
-    let target = nc.gba.scheduler.cycles + NETLINK_SLICE as CycleCount;
-    // PORT: the loop runs inside run_net_core; the NetCore is read through
-    // the core (net_of).
-    let early = run_net_core(nc, |gba| {
-        while gba.scheduler.cycles < target && gba.ppu.frame == 0 {
-            if halted(&gba.cpu) {
-                sched_fast_forward(gba);
-            } else {
-                tick(gba);
+        if !self.in_frame {
+            self.gba.frame_start_cycles = self.gba.scheduler.cycles;
+            self.in_frame = true;
+        }
+        // A responder mid-exchange owes the REPLY the initiator is parked on; a
+        // lead/window stall here deadlocks both sides (cross-game multi trades).
+        // So drain an in-flight exchange to its completion instead of stalling:
+        // sampling already happened at the anchor, and the round bounds the drain.
+        let inflight = self.phase == npSlaveSample || self.phase == npSlaveFinish;
+        let mut draining = false;
+        if !self.peer_done && self.now() > self.peer_clock + self.effective_lead() {
+            if !inflight {
+                if !self.lead_wait {
+                    self.lead_wait = true;
+                    self.enter_stall();
+                    self.send_clock(true);
+                }
+                return naStalled;
             }
-            if net_of(gba).reply_wait {
-                return Some(naStalled); // etSerial parked the clock mid-slice
+            draining = true; // bypass the stall to close the in-flight exchange
+        } else if self.lead_wait {
+            self.lead_wait = false;
+            self.exit_stall();
+        }
+        // Speculation back-pressure: park when the window fills until REPLYs
+        // advance confirmed_cycle.
+        if self.speculative && !self.peer_done && self.now() - self.confirmed_cycle > self.window_cycles {
+            if !inflight {
+                if !self.window_wait {
+                    self.window_wait = true;
+                    self.enter_stall();
+                    self.send_clock(true);
+                }
+                return naStalled;
             }
-            if draining && net_of(gba).phase == npIdle {
-                // Drained; hand back so the next call re-evaluates the stall.
-                return Some(naProgress);
+            draining = true;
+        } else if self.window_wait {
+            self.window_wait = false;
+            self.exit_stall();
+        }
+        if self.now() - self.last_clock_sent >= CLOCK_INTERVAL {
+            self.send_clock(false);
+        }
+        let target = self.gba.scheduler.cycles + NETLINK_SLICE as CycleCount;
+        // PORT: the loop runs inside run_net_core; the NetCore is read through
+        // the core (net_of).
+        let early = self.run_net_core(|gba| {
+            while gba.scheduler.cycles < target && gba.ppu.frame == 0 {
+                if gba.cpu.halted() {
+                    sched_fast_forward(gba);
+                } else {
+                    gba.tick();
+                }
+                if gba.net_of().reply_wait {
+                    return Some(naStalled); // etSerial parked the clock mid-slice
+                }
+                if draining && gba.net_of().phase == npIdle {
+                    // Drained; hand back so the next call re-evaluates the stall.
+                    return Some(naProgress);
+                }
+            }
+            None
+        });
+        if let Some(r) = early {
+            return r;
+        }
+        if self.gba.ppu.frame > 0 {
+            self.send_clock(false);
+            self.offset += self.gba.end_frame() as i64;
+            self.in_frame = false;
+            if self.speculative {
+                self.take_checkpoint();
+                self.advance_confirmed();
+            }
+            return naFrame;
+        }
+        naProgress
+    }
+
+    // ---------------- construction ----------------
+
+    /// Reset the link-clock origin to the core's current cycle (attaching to a
+    /// running core). Only valid before the first CLOCK is sent.
+    pub fn rebaseline(&mut self) {
+        self.offset = -(self.gba.scheduler.cycles as i64);
+    }
+
+    /// One-line state dump for frontends' diagnostics.
+    pub fn debug_state(&self) -> String {
+        let mut result = format!(
+            "hello={:?} phase={:?} now={} peer_clock={} reply_wait={} lead_wait={} got_reply={} round_cycle={} pending={} stalls={} peer_mode={} peer_done={}",
+            self.hello,
+            self.phase,
+            self.now(),
+            self.peer_clock,
+            self.reply_wait,
+            self.lead_wait,
+            self.got_reply,
+            self.round_cycle,
+            self.pending_transfers.len(),
+            self.stall_count,
+            self.peer_mode,
+            self.peer_done
+        );
+        if self.speculative {
+            result.push_str(&format!(
+                " spec[hits={} misses={} rollbacks={} ckpts={} log={} window_wait={} confirmed={} replay_cyc={}]",
+                self.pred_hits,
+                self.pred_misses,
+                self.rollbacks,
+                self.checkpoints.len(),
+                self.round_log.len(),
+                self.window_wait,
+                self.confirmed_cycle,
+                self.replay_cycles
+            ));
+        }
+        result
+    }
+
+    // ---- speculation test/telemetry hooks ----
+
+    /// No speculated round is still awaiting its REPLY; tests drain to this.
+    pub fn all_confirmed(&self) -> bool {
+        for e in self.round_log.iter() {
+            if !e.confirmed {
+                return false;
             }
         }
-        None
-    });
-    if let Some(r) = early {
-        return r;
+        true
     }
-    if nc.gba.ppu.frame > 0 {
-        send_clock(nc, false);
-        nc.offset += end_frame(&mut nc.gba) as i64;
-        nc.in_frame = false;
-        if nc.speculative {
-            take_checkpoint(nc);
-            advance_confirmed(nc);
+
+    pub fn pred_stats(&self) -> (isize, isize, isize) {
+        (self.pred_hits, self.pred_misses, self.rollbacks)
+    }
+
+    pub fn replay_cost(&self) -> i64 {
+        self.replay_cycles
+    }
+
+    /// Nonzero means speculation could not stay bit-identical (corrected data
+    /// changed control flow). Should be 0 on a healthy predictor.
+    pub fn replay_overruns(&self) -> isize {
+        self.replay_overrun
+    }
+
+    /// Bench hook: A/B the echo-aware predictor against plain "same as last".
+    pub fn set_echo_predict(&mut self, on: bool) {
+        self.echo_predict = on;
+    }
+
+    /// Test hook: mispredict the next `n` rounds to exercise rollback recovery.
+    pub fn force_mispredict(&mut self, n: isize) {
+        self.force_wrong = n;
+    }
+
+    /// Apply a host keypress and record it so a rollback replays it at the
+    /// same cycle. The wasm bridge routes input here; netlink does not.
+    pub fn note_input(&mut self, input: Input, pressed: bool) {
+        self.gba.handle_input(input, pressed);
+        if self.speculative && !self.replaying {
+            let cycle = self.now();
+            self.input_log.push(InputEvent { cycle, input, pressed });
         }
-        return naFrame;
-    }
-    naProgress
-}
-
-// ---------------- construction ----------------
-
-/// Reset the link-clock origin to the core's current cycle (attaching to a
-/// running core). Only valid before the first CLOCK is sent.
-pub fn rebaseline(nc: &mut NetCore) {
-    nc.offset = -(nc.gba.scheduler.cycles as i64);
-}
-
-/// One-line state dump for frontends' diagnostics.
-pub fn debug_state(nc: &NetCore) -> String {
-    let mut result = format!(
-        "hello={:?} phase={:?} now={} peer_clock={} reply_wait={} lead_wait={} got_reply={} round_cycle={} pending={} stalls={} peer_mode={} peer_done={}",
-        nc.hello,
-        nc.phase,
-        now(nc),
-        nc.peer_clock,
-        nc.reply_wait,
-        nc.lead_wait,
-        nc.got_reply,
-        nc.round_cycle,
-        nc.pending_transfers.len(),
-        nc.stall_count,
-        nc.peer_mode,
-        nc.peer_done
-    );
-    if nc.speculative {
-        result.push_str(&format!(
-            " spec[hits={} misses={} rollbacks={} ckpts={} log={} window_wait={} confirmed={} replay_cyc={}]",
-            nc.pred_hits,
-            nc.pred_misses,
-            nc.rollbacks,
-            nc.checkpoints.len(),
-            nc.round_log.len(),
-            nc.window_wait,
-            nc.confirmed_cycle,
-            nc.replay_cycles
-        ));
-    }
-    result
-}
-
-// ---- speculation test/telemetry hooks ----
-
-/// No speculated round is still awaiting its REPLY; tests drain to this.
-pub fn all_confirmed(nc: &NetCore) -> bool {
-    for e in nc.round_log.iter() {
-        if !e.confirmed {
-            return false;
-        }
-    }
-    true
-}
-
-pub fn pred_stats(nc: &NetCore) -> (isize, isize, isize) {
-    (nc.pred_hits, nc.pred_misses, nc.rollbacks)
-}
-
-pub fn replay_cost(nc: &NetCore) -> i64 {
-    nc.replay_cycles
-}
-
-/// Nonzero means speculation could not stay bit-identical (corrected data
-/// changed control flow). Should be 0 on a healthy predictor.
-pub fn replay_overruns(nc: &NetCore) -> isize {
-    nc.replay_overrun
-}
-
-/// Bench hook: A/B the echo-aware predictor against plain "same as last".
-pub fn set_echo_predict(nc: &mut NetCore, on: bool) {
-    nc.echo_predict = on;
-}
-
-/// Test hook: mispredict the next `n` rounds to exercise rollback recovery.
-pub fn force_mispredict(nc: &mut NetCore, n: isize) {
-    nc.force_wrong = n;
-}
-
-/// Apply a host keypress and record it so a rollback replays it at the
-/// same cycle. The wasm bridge routes input here; netlink does not.
-pub fn note_input(nc: &mut NetCore, input: Input, pressed: bool) {
-    handle_input(&mut nc.gba, input, pressed);
-    if nc.speculative && !nc.replaying {
-        let cycle = now(nc);
-        nc.input_log.push(InputEvent { cycle, input, pressed });
     }
 }
 
@@ -1304,10 +1325,10 @@ pub fn new_net_core(
     result.window_cycles = SPEC_WINDOW_FRAMES as i64 * FRAME_CYCLES;
     result.checkpoints = VecDeque::new();
     result.stand_in = Some(Box::new(blank_net_core(Box::<Gba>::default())));
-    send_msg(&mut result, encode_hello(LINK_SYSTEM_GBA, id as u8, rom_crc));
+    result.send_msg(encode_hello(LINK_SYSTEM_GBA, id as u8, rom_crc));
     result.gba.cpu.wl_cross_events = false; // the slice loop steps one event at most
     if attach {
-        set_sio_driver(&mut result.gba, SioDriver { kind: SioDriverKind::Remote });
+        result.gba.set_sio_driver(SioDriver { kind: SioDriverKind::Remote });
     }
     result
 }

@@ -71,422 +71,426 @@ pub const GS_LOOP: u8 = 0x10u8;
 pub const GS_IEC: u8 = 0x04u8;
 pub const GS_ON: u8 = 0xC7u8;
 
-pub fn new_gs_bon(gba: &mut Gba) -> GsBonHle {
-    let _ = gba;
-    GsBonHle { hook_addr: 0xFFFFFFFFu32, ..Default::default() }
-}
-
-#[inline]
-pub fn grd8(gba: &mut Gba, a: u32) -> u8 {
-    read_byte_internal(gba, a)
-}
-#[inline]
-pub fn grd16(gba: &mut Gba, a: u32) -> u16 {
-    read_half_internal(gba, a)
-}
-#[inline]
-pub fn grd32(gba: &mut Gba, a: u32) -> u32 {
-    read_word_internal(gba, a)
-}
-
-pub fn gs_state_loaded(gba: &mut Gba) {
-    let g = gba.gs_bon();
-    for i in 0..GS_MAX_CHANNELS as usize {
-        g.samplers[i] = GsBonSampler::default();
+impl Gba {
+    pub fn new_gs_bon(&mut self) -> GsBonHle {
+        let _ = self;
+        GsBonHle { hook_addr: 0xFFFFFFFFu32, ..Default::default() }
     }
-    for v in g.out_delay.iter_mut() {
-        *v = 0;
-    }
-    g.out_delay_w = 0;
-    for v in g.rev_ring.iter_mut() {
-        *v = 0.0;
-    }
-    g.rev_slot = 0;
-    g.rev_pos = 0;
-    g.frame_pos = 0;
-    g.resync_pending = true;
-}
 
-// ---- Detection: SoundInfo ident + code fingerprint of the IWRAM mixer ----
+    #[inline]
+    pub fn grd8(&mut self, a: u32) -> u8 {
+        self.read_byte_internal(a)
+    }
+    #[inline]
+    pub fn grd16(&mut self, a: u32) -> u16 {
+        self.read_half_internal(a)
+    }
+    #[inline]
+    pub fn grd32(&mut self, a: u32) -> u32 {
+        self.read_word_internal(a)
+    }
 
-pub fn gs_crc32(gba: &mut Gba, base: u32, len: isize) -> u32 {
-    let mut crc = 0xFFFFFFFFu32;
-    for i in 0..len {
-        crc = crc ^ (grd8(gba, base + i as u32) as u32);
-        for _ in 0..8 {
-            if (crc & 1u32) != 0 {
-                crc = (crc >> 1) ^ 0xEDB88320u32;
+    pub fn gs_state_loaded(&mut self) {
+        let g = self.gs_bon();
+        for i in 0..GS_MAX_CHANNELS as usize {
+            g.samplers[i] = GsBonSampler::default();
+        }
+        for v in g.out_delay.iter_mut() {
+            *v = 0;
+        }
+        g.out_delay_w = 0;
+        for v in g.rev_ring.iter_mut() {
+            *v = 0.0;
+        }
+        g.rev_slot = 0;
+        g.rev_pos = 0;
+        g.frame_pos = 0;
+        g.resync_pending = true;
+    }
+
+    // ---- Detection: SoundInfo ident + code fingerprint of the IWRAM mixer ----
+
+    pub fn gs_crc32(&mut self, base: u32, len: isize) -> u32 {
+        let mut crc = 0xFFFFFFFFu32;
+        for i in 0..len {
+            crc = crc ^ (self.grd8(base + i as u32) as u32);
+            for _ in 0..8 {
+                if (crc & 1u32) != 0 {
+                    crc = (crc >> 1) ^ 0xEDB88320u32;
+                } else {
+                    crc = crc >> 1;
+                }
+            }
+        }
+        !crc
+    }
+
+    pub fn gs_frame_poll(&mut self) {
+        let sip = self.grd32(GS_SOUNDINFO_PTR_ADDR);
+        let plausible = (sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32;
+        let mut ident = 0u32;
+        if plausible {
+            ident = self.grd32(sip);
+        }
+        if self.gs_bon().engaged {
+            let g = self.gs_bon();
+            if ident != GS_IDENT {
+                g.engaged = false;
+                for i in 0..GS_MAX_CHANNELS as usize {
+                    g.samplers[i].active = false;
+                }
             } else {
-                crc = crc >> 1;
-            }
-        }
-    }
-    !crc
-}
-
-pub fn gs_frame_poll(gba: &mut Gba) {
-    let sip = grd32(gba, GS_SOUNDINFO_PTR_ADDR);
-    let plausible = (sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32;
-    let mut ident = 0u32;
-    if plausible {
-        ident = grd32(gba, sip);
-    }
-    if gba.gs_bon().engaged {
-        let g = gba.gs_bon();
-        if ident != GS_IDENT {
-            g.engaged = false;
-            for i in 0..GS_MAX_CHANNELS as usize {
-                g.samplers[i].active = false;
-            }
-        } else {
-            g.sound_info = sip;
-        }
-        return;
-    }
-    if ident != GS_IDENT {
-        return;
-    }
-    if gba.mp2k.is_some() && gba.mp2k_ref().engaged {
-        return;
-    }
-    if gba.gs_bon().fp_give_up {
-        return;
-    }
-    let mut any_prefilter = false;
-    let mut off = 0u32;
-    while off < 0x8000u32 {
-        let w = grd32(gba, 0x03000000u32 + off);
-        for bi in 0..GS_BUILDS.len() {
-            let b = GS_BUILDS[bi];
-            if w != b.fp_first || off as isize + b.fp_len > 0x8000 {
-                continue;
-            }
-            any_prefilter = true;
-            let base = 0x03000000u32 + off;
-            if gs_crc32(gba, base, b.fp_len) == b.fp_crc {
-                let g = gba.gs_bon();
                 g.sound_info = sip;
-                g.build = bi as isize;
-                g.fp_addr = base;
-                g.hook_addr = base + b.entry_off;
-                g.rev_insn_addr = if b.rev_insn_off != 0 { base + b.rev_insn_off } else { 0u32 };
-                g.rev_model = b.rev_model;
-                g.engaged = true;
-                g.resync_pending = true;
-                g.frame_pos = 0;
-                let want = (b.db_delay_frames * (g.frame_len as f32)) as isize;
-                if !g.db_delay_ovr && want != g.db_delay {
-                    g.db_delay = want;
-                    g.out_delay = vec![0i16; core::cmp::max(2, want * 2) as usize];
-                    g.out_delay_w = 0;
+            }
+            return;
+        }
+        if ident != GS_IDENT {
+            return;
+        }
+        if self.mp2k.is_some() && self.mp2k_ref().engaged {
+            return;
+        }
+        if self.gs_bon().fp_give_up {
+            return;
+        }
+        let mut any_prefilter = false;
+        let mut off = 0u32;
+        while off < 0x8000u32 {
+            let w = self.grd32(0x03000000u32 + off);
+            for bi in 0..GS_BUILDS.len() {
+                let b = GS_BUILDS[bi];
+                if w != b.fp_first || off as isize + b.fp_len > 0x8000 {
+                    continue;
                 }
-                return;
-            }
-        }
-        off += 4;
-    }
-    if any_prefilter {
-        let g = gba.gs_bon();
-        g.fp_fails += 1;
-        if g.fp_fails > 32 {
-            g.fp_give_up = true;
-        }
-    }
-}
-
-// ---- Per-frame channel refresh at the mixer-entry hook ----
-
-// PORT: Nim returns `tuple[env: uint8, alive: bool, started: bool]`.
-pub fn gs_env_step(gba: &mut Gba, base: u32, status: u8) -> (u8, bool, bool) {
-    let env = grd8(gba, base + GSC_ENV_VOL);
-    let started = (status & GS_START) != 0;
-    if started {
-        if (status & GS_STOP) != 0 {
-            return (0u8, false, false);
-        }
-        let mut e = grd8(gba, base + GSC_ATTACK) as isize;
-        if e > 255 {
-            e = 255;
-        }
-        return (e as u8, true, true);
-    }
-    if (status & GS_IEC) != 0 {
-        let el = grd8(gba, base + GSC_ECHO_LEN);
-        if el <= 1u8 {
-            return (0u8, false, false);
-        }
-        return (env, true, false);
-    }
-    if (status & GS_STOP) != 0 {
-        let rel = grd8(gba, base + GSC_RELEASE) as u32;
-        let echo = grd8(gba, base + GSC_ECHO_VOL);
-        let e = ((env as u32) * rel) >> 8;
-        if e > echo as u32 {
-            return (e as u8, true, false);
-        }
-        if echo == 0 {
-            return (0u8, false, false);
-        }
-        return (echo, true, false);
-    }
-    match status & 3u8 {
-        2u8 => {
-            let dec = grd8(gba, base + GSC_DECAY) as u32;
-            let e = ((env as u32) * dec) >> 8;
-            let sus = grd8(gba, base + GSC_SUSTAIN);
-            if e > sus as u32 {
-                return (e as u8, true, false);
-            }
-            if sus == 0u8 {
-                let echo = grd8(gba, base + GSC_ECHO_VOL);
-                if echo == 0 {
-                    return (0u8, false, false);
+                any_prefilter = true;
+                let base = 0x03000000u32 + off;
+                if self.gs_crc32(base, b.fp_len) == b.fp_crc {
+                    let g = self.gs_bon();
+                    g.sound_info = sip;
+                    g.build = bi as isize;
+                    g.fp_addr = base;
+                    g.hook_addr = base + b.entry_off;
+                    g.rev_insn_addr = if b.rev_insn_off != 0 { base + b.rev_insn_off } else { 0u32 };
+                    g.rev_model = b.rev_model;
+                    g.engaged = true;
+                    g.resync_pending = true;
+                    g.frame_pos = 0;
+                    let want = (b.db_delay_frames * (g.frame_len as f32)) as isize;
+                    if !g.db_delay_ovr && want != g.db_delay {
+                        g.db_delay = want;
+                        g.out_delay = vec![0i16; core::cmp::max(2, want * 2) as usize];
+                        g.out_delay_w = 0;
+                    }
+                    return;
                 }
-                return (echo, true, false);
             }
-            (sus, true, false)
+            off += 4;
         }
-        3u8 => {
-            let mut e = env as isize + grd8(gba, base + GSC_ATTACK) as isize;
+        if any_prefilter {
+            let g = self.gs_bon();
+            g.fp_fails += 1;
+            if g.fp_fails > 32 {
+                g.fp_give_up = true;
+            }
+        }
+    }
+
+    // ---- Per-frame channel refresh at the mixer-entry hook ----
+
+    // PORT: Nim returns `tuple[env: uint8, alive: bool, started: bool]`.
+    pub fn gs_env_step(&mut self, base: u32, status: u8) -> (u8, bool, bool) {
+        let env = self.grd8(base + GSC_ENV_VOL);
+        let started = (status & GS_START) != 0;
+        if started {
+            if (status & GS_STOP) != 0 {
+                return (0u8, false, false);
+            }
+            let mut e = self.grd8(base + GSC_ATTACK) as isize;
             if e > 255 {
                 e = 255;
             }
-            (e as u8, true, false)
+            return (e as u8, true, true);
         }
-        _ => (env, true, false),
+        if (status & GS_IEC) != 0 {
+            let el = self.grd8(base + GSC_ECHO_LEN);
+            if el <= 1u8 {
+                return (0u8, false, false);
+            }
+            return (env, true, false);
+        }
+        if (status & GS_STOP) != 0 {
+            let rel = self.grd8(base + GSC_RELEASE) as u32;
+            let echo = self.grd8(base + GSC_ECHO_VOL);
+            let e = ((env as u32) * rel) >> 8;
+            if e > echo as u32 {
+                return (e as u8, true, false);
+            }
+            if echo == 0 {
+                return (0u8, false, false);
+            }
+            return (echo, true, false);
+        }
+        match status & 3u8 {
+            2u8 => {
+                let dec = self.grd8(base + GSC_DECAY) as u32;
+                let e = ((env as u32) * dec) >> 8;
+                let sus = self.grd8(base + GSC_SUSTAIN);
+                if e > sus as u32 {
+                    return (e as u8, true, false);
+                }
+                if sus == 0u8 {
+                    let echo = self.grd8(base + GSC_ECHO_VOL);
+                    if echo == 0 {
+                        return (0u8, false, false);
+                    }
+                    return (echo, true, false);
+                }
+                (sus, true, false)
+            }
+            3u8 => {
+                let mut e = env as isize + self.grd8(base + GSC_ATTACK) as isize;
+                if e > 255 {
+                    e = 255;
+                }
+                (e as u8, true, false)
+            }
+            _ => (env, true, false),
+        }
     }
-}
 
-pub fn gs_parse_reverb(gba: &mut Gba) {
-    gba.gs_bon().rev_coef_new = 0.0;
-    gba.gs_bon().rev_coef_old = 0.0;
-    let rev_insn_addr = gba.gs_bon().rev_insn_addr;
-    if rev_insn_addr == 0 {
-        return;
-    }
-    let i0 = grd32(gba, rev_insn_addr);
-    let i1 = grd32(gba, rev_insn_addr + 4);
-    if (i0 & 0xFFFFF07Fu32) == 0xE1B06044u32 && (i1 & 0xFFFFF07Fu32) == 0xE096604Bu32 {
-        let a = ((i0 >> 7) & 31) as isize;
-        let b = ((i1 >> 7) & 31) as isize;
-        if (17..=30).contains(&a) && (17..=30).contains(&b) {
-            let g = gba.gs_bon();
-            g.rev_coef_new = 1.0f32 / ((1isize << (a - 16)) as f32);
-            g.rev_coef_old = 1.0f32 / ((1isize << (b - 17)) as f32);
+    pub fn gs_parse_reverb(&mut self) {
+        self.gs_bon().rev_coef_new = 0.0;
+        self.gs_bon().rev_coef_old = 0.0;
+        let rev_insn_addr = self.gs_bon().rev_insn_addr;
+        if rev_insn_addr == 0 {
+            return;
+        }
+        let i0 = self.grd32(rev_insn_addr);
+        let i1 = self.grd32(rev_insn_addr + 4);
+        if (i0 & 0xFFFFF07Fu32) == 0xE1B06044u32 && (i1 & 0xFFFFF07Fu32) == 0xE096604Bu32 {
+            let a = ((i0 >> 7) & 31) as isize;
+            let b = ((i1 >> 7) & 31) as isize;
+            if (17..=30).contains(&a) && (17..=30).contains(&b) {
+                let g = self.gs_bon();
+                g.rev_coef_new = 1.0f32 / ((1isize << (a - 16)) as f32);
+                g.rev_coef_old = 1.0f32 / ((1isize << (b - 17)) as f32);
+            }
         }
     }
-}
 
-pub fn gs_on_frame(gba: &mut Gba) {
-    let sound_info = gba.gs_bon().sound_info;
-    let mut maxc = grd8(gba, sound_info + GSI_MAX_CHANS) as isize;
-    let build = gba.gs_bon().build as usize;
-    if maxc > GS_BUILDS[build].max_chans {
-        maxc = GS_BUILDS[build].max_chans;
-    }
-    let v = grd8(gba, sound_info + GSI_REVERB);
-    gba.gs_bon().reverb_strength = v;
-    let v = grd8(gba, sound_info + GSI_DMA_PERIOD) as isize;
-    gba.gs_bon().rev_period = v;
-    {
-        let g = gba.gs_bon();
-        if g.rev_period < 1 {
-            g.rev_period = 1;
-        } else if g.rev_period > 16 {
-            g.rev_period = 16;
+    pub fn gs_on_frame(&mut self) {
+        let sound_info = self.gs_bon().sound_info;
+        let mut maxc = self.grd8(sound_info + GSI_MAX_CHANS) as isize;
+        let build = self.gs_bon().build as usize;
+        if maxc > GS_BUILDS[build].max_chans {
+            maxc = GS_BUILDS[build].max_chans;
         }
-    }
-    let v = grd32(gba, sound_info + GSI_PCM_RATE) as isize;
-    gba.gs_bon().src_rate = v;
-    {
-        let g = gba.gs_bon();
-        if g.src_rate < 1024 || g.src_rate > 65536 {
-            g.src_rate = 21024;
+        let v = self.grd8(sound_info + GSI_REVERB);
+        self.gs_bon().reverb_strength = v;
+        let v = self.grd8(sound_info + GSI_DMA_PERIOD) as isize;
+        self.gs_bon().rev_period = v;
+        {
+            let g = self.gs_bon();
+            if g.rev_period < 1 {
+                g.rev_period = 1;
+            } else if g.rev_period > 16 {
+                g.rev_period = 16;
+            }
         }
-    }
-    let v = grd32(gba, sound_info + GSI_DIV_FREQ);
-    gba.gs_bon().div_freq = v;
-    {
-        let g = gba.gs_bon();
-        if g.div_freq == 0 || g.div_freq > 0xFFFFu32 {
-            g.div_freq = (8388608 / g.src_rate) as u32;
+        let v = self.grd32(sound_info + GSI_PCM_RATE) as isize;
+        self.gs_bon().src_rate = v;
+        {
+            let g = self.gs_bon();
+            if g.src_rate < 1024 || g.src_rate > 65536 {
+                g.src_rate = 21024;
+            }
         }
-    }
-    match gba.gs_bon().rev_model {
-        grmParsedShift => {
-            gs_parse_reverb(gba);
-            let g = gba.gs_bon();
-            let want = (g.rev_period + 1) * GS_REV_SLOT_LEN * 2;
-            if g.rev_ring.len() as isize != want {
-                g.rev_ring = vec![0.0f32; want as usize];
-                g.rev_slot = 0;
+        let v = self.grd32(sound_info + GSI_DIV_FREQ);
+        self.gs_bon().div_freq = v;
+        {
+            let g = self.gs_bon();
+            if g.div_freq == 0 || g.div_freq > 0xFFFFu32 {
+                g.div_freq = (8388608 / g.src_rate) as u32;
             }
-            g.rev_slot = if g.rev_slot + 1 >= g.rev_period + 1 { 0 } else { g.rev_slot + 1 };
-            g.rev_pos = 0;
         }
-    }
-    gba.gs_bon().frame_pos = 0;
-    for i in 0..GS_MAX_CHANNELS {
-        let mut s = gba.gs_bon().samplers[i as usize];
-        'body: {
-            if i >= maxc {
-                s.active = false;
-                break 'body;
+        match self.gs_bon().rev_model {
+            grmParsedShift => {
+                self.gs_parse_reverb();
+                let g = self.gs_bon();
+                let want = (g.rev_period + 1) * GS_REV_SLOT_LEN * 2;
+                if g.rev_ring.len() as isize != want {
+                    g.rev_ring = vec![0.0f32; want as usize];
+                    g.rev_slot = 0;
+                }
+                g.rev_slot = if g.rev_slot + 1 >= g.rev_period + 1 { 0 } else { g.rev_slot + 1 };
+                g.rev_pos = 0;
             }
-            let base = sound_info + (0x50 + i * GSC_SIZE) as u32;
-            let status = grd8(gba, base + GSC_STATUS);
-            if (status & GS_ON) == 0 {
-                s.active = false;
-                break 'body;
-            }
-            let ctype = grd8(gba, base + GSC_TYPE);
-            if (ctype & 0x07u8) != 0 {
-                s.active = false;
-                break 'body;
-            }
-            let wave = grd32(gba, base + GSC_WAVE);
-            if wave == 0 || (wave >> 24) == 0 {
-                s.active = false;
-                break 'body;
-            }
-            let (env, alive, started) = gs_env_step(gba, base, status);
-            if !alive {
-                s.active = false;
-                break 'body;
-            }
-            let size = grd32(gba, wave + 12);
-            let loop_start = grd32(gba, wave + 8);
-            if (size & 0x80000000u32) != 0 {
-                s.active = false;
-                break 'body;
-            }
-            let synth = size == 0 && loop_start == 0;
-            if synth {
-                gba.gs_bon().dbg_synth_chframes += 1;
-            }
-            #[cfg(feature = "mp2kwav")]
-            {
-                let g = gba.gs_bon();
-                let mut seen = false;
-                for &w in g.dbg_waves.iter() {
-                    if w == wave {
-                        seen = true;
-                        break;
+        }
+        self.gs_bon().frame_pos = 0;
+        for i in 0..GS_MAX_CHANNELS {
+            let mut s = self.gs_bon().samplers[i as usize];
+            'body: {
+                if i >= maxc {
+                    s.active = false;
+                    break 'body;
+                }
+                let base = sound_info + (0x50 + i * GSC_SIZE) as u32;
+                let status = self.grd8(base + GSC_STATUS);
+                if (status & GS_ON) == 0 {
+                    s.active = false;
+                    break 'body;
+                }
+                let ctype = self.grd8(base + GSC_TYPE);
+                if (ctype & 0x07u8) != 0 {
+                    s.active = false;
+                    break 'body;
+                }
+                let wave = self.grd32(base + GSC_WAVE);
+                if wave == 0 || (wave >> 24) == 0 {
+                    s.active = false;
+                    break 'body;
+                }
+                let (env, alive, started) = self.gs_env_step(base, status);
+                if !alive {
+                    s.active = false;
+                    break 'body;
+                }
+                let size = self.grd32(wave + 12);
+                let loop_start = self.grd32(wave + 8);
+                if (size & 0x80000000u32) != 0 {
+                    s.active = false;
+                    break 'body;
+                }
+                let synth = size == 0 && loop_start == 0;
+                if synth {
+                    self.gs_bon().dbg_synth_chframes += 1;
+                }
+                #[cfg(feature = "mp2kwav")]
+                {
+                    let g = self.gs_bon();
+                    let mut seen = false;
+                    for &w in g.dbg_waves.iter() {
+                        if w == wave {
+                            seen = true;
+                            break;
+                        }
+                    }
+                    if !seen && g.dbg_waves.len() < 512 {
+                        g.dbg_waves.push(wave);
                     }
                 }
-                if !seen && g.dbg_waves.len() < 512 {
-                    g.dbg_waves.push(wave);
-                }
-            }
-            let data = wave + 16;
-            let looping = (grd8(gba, wave + 3) >> 6) != 0;
-            let retrig = started || !s.active || s.wave_data != data || s.synth != synth;
-            if retrig {
-                if gba.gs_bon().resync_pending && !started && !synth {
-                    let remaining = grd32(gba, base + GSC_CT);
-                    s.src_index = if remaining >= 1u32 && remaining <= size { size - remaining } else { 0u32 };
-                    s.age = 1;
+                let data = wave + 16;
+                let looping = (self.grd8(wave + 3) >> 6) != 0;
+                let retrig = started || !s.active || s.wave_data != data || s.synth != synth;
+                if retrig {
+                    if self.gs_bon().resync_pending && !started && !synth {
+                        let remaining = self.grd32(base + GSC_CT);
+                        s.src_index = if remaining >= 1u32 && remaining <= size { size - remaining } else { 0u32 };
+                        s.age = 1;
+                    } else {
+                        s.src_index = 0;
+                        s.age = 0;
+                    }
+                    s.phase_frac = 0.0;
+                    s.need_fetch = true;
+                    s.tap0 = 0.0;
+                    s.tap1 = 0.0;
+                    s.tap2 = 0.0;
+                    s.tap3 = 0.0;
+                    s.phase_u = 0;
+                    s.saw_iir = 0;
+                    s.src_carry = 0.0;
+                    s.active = true;
+                    if synth {
+                        s.synth_kind = self.grd8(data + 1);
+                        s.duty_base = self.grd8(data + 2);
+                        s.duty_step = self.grd8(data + 3);
+                        s.duty_depth = self.grd8(data + 4);
+                        s.duty_phase0 = self.grd8(data + 5);
+                        s.duty_acc = 0;
+                    }
                 } else {
-                    s.src_index = 0;
-                    s.age = 0;
+                    s.age += 1;
                 }
-                s.phase_frac = 0.0;
-                s.need_fetch = true;
-                s.tap0 = 0.0;
-                s.tap1 = 0.0;
-                s.tap2 = 0.0;
-                s.tap3 = 0.0;
-                s.phase_u = 0;
-                s.saw_iir = 0;
-                s.src_carry = 0.0;
-                s.active = true;
+                s.wave_data = data;
+                s.synth = synth;
+                s.freq = self.grd32(base + GSC_FREQ);
+                s.loop_start = loop_start;
+                s.sample_count = size;
+                s.looping = looping && !synth;
+                let div_freq = self.gs_bon().div_freq;
+                let src_rate = self.gs_bon().src_rate;
+                let eff_hz = (s.freq as f64) * (div_freq as f64) * (src_rate as f64) / 8388608.0;
+                s.freq_step = (eff_hz / (APU_SAMPLE_RATE as f64)) as f32;
                 if synth {
-                    s.synth_kind = grd8(gba, data + 1);
-                    s.duty_base = grd8(gba, data + 2);
-                    s.duty_step = grd8(gba, data + 3);
-                    s.duty_depth = grd8(gba, data + 4);
-                    s.duty_phase0 = grd8(gba, data + 5);
-                    s.duty_acc = 0;
+                    s.synth_step = (eff_hz * 4294967296.0 / (64.0 * (APU_SAMPLE_RATE as f64))) as u32;
+                    s.saw_step = (eff_hz * 4294967296.0 / (64.0 * (src_rate as f64))) as u32;
+                    s.duty_acc = s.duty_acc + s.duty_step;
+                    let u = s.duty_acc + s.duty_phase0;
+                    let f24 = if u >= 128u8 { ((255u8 - u) as u32) << 16 | 0xFFFFu32 } else { (u as u32) << 16 };
+                    s.duty_thresh = f24 * (s.duty_depth as u32) + ((s.duty_base as u32) << 24);
                 }
-            } else {
-                s.age += 1;
+                let wave_region = data >> 24;
+                s.in_rom = wave_region >= 0x08u32 && wave_region <= 0x0Du32;
+                if s.in_rom {
+                    s.rom_off = data & 0x01FFFFFFu32;
+                }
+                let enveff = env as u32;
+                let gl = (((self.grd8(base + GSC_VOL_A) as u32) * enveff) >> 9) as f32 / 64.0f32;
+                let gr = (((self.grd8(base + GSC_VOL_B) as u32) * enveff) >> 9) as f32 / 64.0f32;
+                if retrig && !self.gs_bon().resync_pending {
+                    s.vol_l0 = gl;
+                    s.vol_r0 = gr;
+                } else {
+                    s.vol_l0 = s.vol_l1;
+                    s.vol_r0 = s.vol_r1;
+                }
+                s.vol_l1 = gl;
+                s.vol_r1 = gr;
             }
-            s.wave_data = data;
-            s.synth = synth;
-            s.freq = grd32(gba, base + GSC_FREQ);
-            s.loop_start = loop_start;
-            s.sample_count = size;
-            s.looping = looping && !synth;
-            let div_freq = gba.gs_bon().div_freq;
-            let src_rate = gba.gs_bon().src_rate;
-            let eff_hz = (s.freq as f64) * (div_freq as f64) * (src_rate as f64) / 8388608.0;
-            s.freq_step = (eff_hz / (APU_SAMPLE_RATE as f64)) as f32;
-            if synth {
-                s.synth_step = (eff_hz * 4294967296.0 / (64.0 * (APU_SAMPLE_RATE as f64))) as u32;
-                s.saw_step = (eff_hz * 4294967296.0 / (64.0 * (src_rate as f64))) as u32;
-                s.duty_acc = s.duty_acc + s.duty_step;
-                let u = s.duty_acc + s.duty_phase0;
-                let f24 = if u >= 128u8 { ((255u8 - u) as u32) << 16 | 0xFFFFu32 } else { (u as u32) << 16 };
-                s.duty_thresh = f24 * (s.duty_depth as u32) + ((s.duty_base as u32) << 24);
-            }
-            let wave_region = data >> 24;
-            s.in_rom = wave_region >= 0x08u32 && wave_region <= 0x0Du32;
-            if s.in_rom {
-                s.rom_off = data & 0x01FFFFFFu32;
-            }
-            let enveff = env as u32;
-            let gl = (((grd8(gba, base + GSC_VOL_A) as u32) * enveff) >> 9) as f32 / 64.0f32;
-            let gr = (((grd8(gba, base + GSC_VOL_B) as u32) * enveff) >> 9) as f32 / 64.0f32;
-            if retrig && !gba.gs_bon().resync_pending {
-                s.vol_l0 = gl;
-                s.vol_r0 = gr;
-            } else {
-                s.vol_l0 = s.vol_l1;
-                s.vol_r0 = s.vol_r1;
-            }
-            s.vol_l1 = gl;
-            s.vol_r1 = gr;
+            self.gs_bon().samplers[i as usize] = s;
         }
-        gba.gs_bon().samplers[i as usize] = s;
+        self.gs_bon().engaged_frames += 1;
+        self.gs_bon().resync_pending = false;
     }
-    gba.gs_bon().engaged_frames += 1;
-    gba.gs_bon().resync_pending = false;
-}
 
-pub fn gs_mixer_hook(gba: &mut Gba) {
-    let sip = grd32(gba, GS_SOUNDINFO_PTR_ADDR);
-    if ((sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32) && grd32(gba, sip) == GS_IDENT {
-        gba.gs_bon().sound_info = sip;
-        gba.gs_bon().dbg_hook_fires += 1;
-        gs_on_frame(gba);
+    pub fn gs_mixer_hook(&mut self) {
+        let sip = self.grd32(GS_SOUNDINFO_PTR_ADDR);
+        if ((sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32) && self.grd32(sip) == GS_IDENT {
+            self.gs_bon().sound_info = sip;
+            self.gs_bon().dbg_hook_fires += 1;
+            self.gs_on_frame();
+        }
     }
 }
 
 // ---- Rendering: one stereo sample per APU tick at 32768 Hz ----
 
-#[inline]
-pub fn gs_push_tap(s: &mut GsBonSampler, v: f32) {
-    (s.tap3, s.tap2, s.tap1, s.tap0) = (s.tap2, s.tap1, s.tap0, v);
-}
+impl GsBonSampler {
+    #[inline]
+    pub fn gs_push_tap(&mut self, v: f32) {
+        (self.tap3, self.tap2, self.tap1, self.tap0) = (self.tap2, self.tap1, self.tap0, v);
+    }
 
-pub fn gs_advance(s: &mut GsBonSampler) {
-    let p = s.phase_frac + s.freq_step;
-    let whole = p as u32;
-    s.phase_frac = p - whole as f32;
-    if whole == 0u32 {
-        return;
-    }
-    s.src_index += whole;
-    s.need_fetch = true;
-    if s.src_index < s.sample_count {
-        return;
-    }
-    if s.looping && s.loop_start < s.sample_count {
-        let span = s.sample_count - s.loop_start;
-        s.src_index = s.loop_start + (s.src_index - s.sample_count) % span;
-    } else {
-        s.src_index = s.sample_count;
-        s.need_fetch = false;
+    pub fn gs_advance(&mut self) {
+        let p = self.phase_frac + self.freq_step;
+        let whole = p as u32;
+        self.phase_frac = p - whole as f32;
+        if whole == 0u32 {
+            return;
+        }
+        self.src_index += whole;
+        self.need_fetch = true;
+        if self.src_index < self.sample_count {
+            return;
+        }
+        if self.looping && self.loop_start < self.sample_count {
+            let span = self.sample_count - self.loop_start;
+            self.src_index = self.loop_start + (self.src_index - self.sample_count) % span;
+        } else {
+            self.src_index = self.sample_count;
+            self.need_fetch = false;
+        }
     }
 }
 
@@ -495,156 +499,162 @@ pub fn gs_ramp(last: f32, now: f32, t: f32) -> f32 {
     last + (now - last) * t
 }
 
-// PORT: Nim also takes `rom: ptr seq[byte]` (`addr g.gba.cartridge.rom`);
-// reached through the machine here.
-#[inline]
-pub fn gs_wave_s8(gba: &mut Gba, s: &GsBonSampler, rmask: u32, idx: u32) -> f32 {
-    if s.in_rom {
-        (gba.cartridge.rom[((s.rom_off + idx) & rmask) as usize] as i8) as f32
-    } else {
-        (grd8(gba, s.wave_data + idx) as i8) as f32
-    }
-}
-
-#[inline]
-pub fn gs_synth_sample(s: &mut GsBonSampler, src_ratio: f32) -> f32 {
-    let result: f32;
-    match s.synth_kind {
-        0u8 => {
-            result = if s.phase_u < s.duty_thresh { 64.0f32 } else { -64.0f32 };
-            s.phase_u += s.synth_step;
-        }
-        1u8 => {
-            s.src_carry += src_ratio;
-            while s.src_carry >= 1.0f32 {
-                s.src_carry -= 1.0f32;
-                s.phase_u += s.saw_step;
-                let p = s.phase_u;
-                let ramp = ((p >> 24) as i32) - 112i32 - (((p >> 26) & 31) as i32);
-                s.saw_iir = ramp + (s.saw_iir >> 1);
-            }
-            result = (s.saw_iir as f32) * 0.5f32;
-        }
-        _ => {
-            s.phase_u += s.synth_step;
-            let p = s.phase_u;
-            result = if p < 0x80000000u32 {
-                (((p >> 23) as i32) as f32) - 128.0f32
-            } else {
-                384.0f32 - (((p >> 23) as i32) as f32)
-            };
-        }
-    }
-    result
-}
-
-// PORT: Nim returns `tuple[l: int16, r: int16]`.
-pub fn gs_render_sample(gba: &mut Gba) -> (i16, i16) {
-    if !gba.gs_bon().engaged {
-        return (0i16, 0i16);
-    }
-    let mut outl = 0i16;
-    let mut outr = 0i16;
-    {
-        let mut accl = 0.0f32;
-        let mut accr = 0.0f32;
-        let (frame_len, frame_pos, src_rate) = {
-            let g = gba.gs_bon();
-            (g.frame_len, g.frame_pos, g.src_rate)
-        };
-        let t = if frame_len > 0 { (frame_pos as f32) / (frame_len as f32) } else { 0.0f32 };
-        let src_ratio = if src_rate > 0 {
-            (src_rate as f32) / (APU_SAMPLE_RATE as f32)
+impl Gba {
+    // PORT: Nim also takes `rom: ptr seq[byte]` (`addr g.gba.cartridge.rom`);
+    // reached through the machine here.
+    #[inline]
+    pub fn gs_wave_s8(&mut self, s: &GsBonSampler, rmask: u32, idx: u32) -> f32 {
+        if s.in_rom {
+            (self.cartridge.rom[((s.rom_off + idx) & rmask) as usize] as i8) as f32
         } else {
-            21024.0f32 / (APU_SAMPLE_RATE as f32)
-        };
-        let rmask = gba.cartridge.rom_mask;
-        for i in 0..GS_MAX_CHANNELS as usize {
-            let mut s = gba.gs_bon().samplers[i];
-            if !s.active {
-                continue;
-            }
-            let mut sample: f32;
-            if s.synth {
-                sample = gs_synth_sample(&mut s, src_ratio);
-            } else {
-                if s.need_fetch && s.src_index < s.sample_count {
-                    let v = gs_wave_s8(gba, &s, rmask, s.src_index);
-                    gs_push_tap(&mut s, v);
-                    s.need_fetch = false;
-                }
-                // PORT: dropped when defined(gslinear)
-                sample = catmull_rom(s.tap3, s.tap2, s.tap1, s.tap0, s.phase_frac);
-                gs_advance(&mut s);
-            }
-            sample = sample / 128.0f32;
-            // PORT: dropped when defined(gsstepvol)
-            let vl = gs_ramp(s.vol_l0, s.vol_l1, t);
-            let vr = gs_ramp(s.vol_r0, s.vol_r1, t);
-            accl += sample * vl;
-            accr += sample * vr;
-            gba.gs_bon().samplers[i] = s;
+            (self.grd8(s.wave_data + idx) as i8) as f32
         }
-        let g = gba.gs_bon();
-        g.frame_pos += 1;
-        if g.frame_len > 0 && g.frame_pos >= g.frame_len {
-            g.frame_pos = g.frame_len;
-        }
-        let mut outl_f = accl;
-        let mut outr_f = accr;
-        if g.rev_ring.len() > 0 {
-            let cap = GS_REV_SLOT_LEN;
-            let i = if g.rev_pos < cap { g.rev_pos } else { cap - 1 };
-            let nslots = g.rev_ring.len() as isize / (cap * 2);
-            let cur = ((g.rev_slot * cap + i) * 2) as usize;
-            let prevs = if g.rev_slot == 0 { nslots - 1 } else { g.rev_slot - 1 };
-            let prev = ((prevs * cap + i) * 2) as usize;
-            if g.rev_coef_new > 0.0f32 || g.rev_coef_old > 0.0f32 {
-                let oldl = ((g.rev_ring[cur] * 64.0f32).floor() as isize).clamp(-128, 127) as f32 / 64.0f32;
-                let oldr = ((g.rev_ring[cur + 1] * 64.0f32).floor() as isize).clamp(-128, 127) as f32 / 64.0f32;
-                outl_f = accl + g.rev_coef_new * g.rev_ring[prev] + g.rev_coef_old * oldr;
-                outr_f = accr + g.rev_coef_new * g.rev_ring[prev + 1] + g.rev_coef_old * oldl;
-            }
-            outl_f = outl_f.clamp(-2.0f32, 2.0f32);
-            outr_f = outr_f.clamp(-2.0f32, 2.0f32);
-            g.rev_ring[cur] = outl_f;
-            g.rev_ring[cur + 1] = outr_f;
-            g.rev_pos += 1;
-        }
-        let mk = if g.makeup > 0.0f32 { g.makeup } else { GS_BUILDS[g.build as usize].makeup };
-        let li = (outl_f * 128.0f32 * mk) as i32;
-        let ri = (outr_f * 128.0f32 * mk) as i32;
-        outl = li.clamp(-256, 254) as i16;
-        outr = ri.clamp(-256, 254) as i16;
     }
-    let g = gba.gs_bon();
-    let mut eoutl = outl;
-    let mut eoutr = outr;
-    if g.db_delay > 0 && g.out_delay.len() >= 2 {
-        let slots = (g.out_delay.len() >> 1) as isize;
-        if g.out_delay_w >= slots {
-            g.out_delay_w = 0;
-        }
-        let wi = (g.out_delay_w << 1) as usize;
-        eoutl = g.out_delay[wi];
-        eoutr = g.out_delay[wi + 1];
-        g.out_delay[wi] = outl;
-        g.out_delay[wi + 1] = outr;
-        g.out_delay_w = g.out_delay_w + 1;
-    }
-    #[cfg(feature = "mp2kwav")]
-    mp2kWavCapture.with(|c| {
-        let mut c = c.borrow_mut();
-        c.push(eoutl);
-        c.push(eoutr);
-    });
-    (eoutl, eoutr)
 }
 
-pub fn init_gs_bon(gba: &mut Gba) {
-    let g = gba.gs_bon();
-    g.frame_len = APU_SAMPLE_RATE / 60;
-    g.db_delay = g.frame_len;
-    g.out_delay = vec![0i16; (g.db_delay * 2) as usize];
-    g.out_delay_w = 0;
+impl GsBonSampler {
+    #[inline]
+    pub fn gs_synth_sample(&mut self, src_ratio: f32) -> f32 {
+        let result: f32;
+        match self.synth_kind {
+            0u8 => {
+                result = if self.phase_u < self.duty_thresh { 64.0f32 } else { -64.0f32 };
+                self.phase_u += self.synth_step;
+            }
+            1u8 => {
+                self.src_carry += src_ratio;
+                while self.src_carry >= 1.0f32 {
+                    self.src_carry -= 1.0f32;
+                    self.phase_u += self.saw_step;
+                    let p = self.phase_u;
+                    let ramp = ((p >> 24) as i32) - 112i32 - (((p >> 26) & 31) as i32);
+                    self.saw_iir = ramp + (self.saw_iir >> 1);
+                }
+                result = (self.saw_iir as f32) * 0.5f32;
+            }
+            _ => {
+                self.phase_u += self.synth_step;
+                let p = self.phase_u;
+                result = if p < 0x80000000u32 {
+                    (((p >> 23) as i32) as f32) - 128.0f32
+                } else {
+                    384.0f32 - (((p >> 23) as i32) as f32)
+                };
+            }
+        }
+        result
+    }
+}
+
+impl Gba {
+    // PORT: Nim returns `tuple[l: int16, r: int16]`.
+    pub fn gs_render_sample(&mut self) -> (i16, i16) {
+        if !self.gs_bon().engaged {
+            return (0i16, 0i16);
+        }
+        let mut outl = 0i16;
+        let mut outr = 0i16;
+        {
+            let mut accl = 0.0f32;
+            let mut accr = 0.0f32;
+            let (frame_len, frame_pos, src_rate) = {
+                let g = self.gs_bon();
+                (g.frame_len, g.frame_pos, g.src_rate)
+            };
+            let t = if frame_len > 0 { (frame_pos as f32) / (frame_len as f32) } else { 0.0f32 };
+            let src_ratio = if src_rate > 0 {
+                (src_rate as f32) / (APU_SAMPLE_RATE as f32)
+            } else {
+                21024.0f32 / (APU_SAMPLE_RATE as f32)
+            };
+            let rmask = self.cartridge.rom_mask;
+            for i in 0..GS_MAX_CHANNELS as usize {
+                let mut s = self.gs_bon().samplers[i];
+                if !s.active {
+                    continue;
+                }
+                let mut sample: f32;
+                if s.synth {
+                    sample = s.gs_synth_sample(src_ratio);
+                } else {
+                    if s.need_fetch && s.src_index < s.sample_count {
+                        let v = self.gs_wave_s8(&s, rmask, s.src_index);
+                        s.gs_push_tap(v);
+                        s.need_fetch = false;
+                    }
+                    // PORT: dropped when defined(gslinear)
+                    sample = catmull_rom(s.tap3, s.tap2, s.tap1, s.tap0, s.phase_frac);
+                    s.gs_advance();
+                }
+                sample = sample / 128.0f32;
+                // PORT: dropped when defined(gsstepvol)
+                let vl = gs_ramp(s.vol_l0, s.vol_l1, t);
+                let vr = gs_ramp(s.vol_r0, s.vol_r1, t);
+                accl += sample * vl;
+                accr += sample * vr;
+                self.gs_bon().samplers[i] = s;
+            }
+            let g = self.gs_bon();
+            g.frame_pos += 1;
+            if g.frame_len > 0 && g.frame_pos >= g.frame_len {
+                g.frame_pos = g.frame_len;
+            }
+            let mut outl_f = accl;
+            let mut outr_f = accr;
+            if g.rev_ring.len() > 0 {
+                let cap = GS_REV_SLOT_LEN;
+                let i = if g.rev_pos < cap { g.rev_pos } else { cap - 1 };
+                let nslots = g.rev_ring.len() as isize / (cap * 2);
+                let cur = ((g.rev_slot * cap + i) * 2) as usize;
+                let prevs = if g.rev_slot == 0 { nslots - 1 } else { g.rev_slot - 1 };
+                let prev = ((prevs * cap + i) * 2) as usize;
+                if g.rev_coef_new > 0.0f32 || g.rev_coef_old > 0.0f32 {
+                    let oldl = ((g.rev_ring[cur] * 64.0f32).floor() as isize).clamp(-128, 127) as f32 / 64.0f32;
+                    let oldr = ((g.rev_ring[cur + 1] * 64.0f32).floor() as isize).clamp(-128, 127) as f32 / 64.0f32;
+                    outl_f = accl + g.rev_coef_new * g.rev_ring[prev] + g.rev_coef_old * oldr;
+                    outr_f = accr + g.rev_coef_new * g.rev_ring[prev + 1] + g.rev_coef_old * oldl;
+                }
+                outl_f = outl_f.clamp(-2.0f32, 2.0f32);
+                outr_f = outr_f.clamp(-2.0f32, 2.0f32);
+                g.rev_ring[cur] = outl_f;
+                g.rev_ring[cur + 1] = outr_f;
+                g.rev_pos += 1;
+            }
+            let mk = if g.makeup > 0.0f32 { g.makeup } else { GS_BUILDS[g.build as usize].makeup };
+            let li = (outl_f * 128.0f32 * mk) as i32;
+            let ri = (outr_f * 128.0f32 * mk) as i32;
+            outl = li.clamp(-256, 254) as i16;
+            outr = ri.clamp(-256, 254) as i16;
+        }
+        let g = self.gs_bon();
+        let mut eoutl = outl;
+        let mut eoutr = outr;
+        if g.db_delay > 0 && g.out_delay.len() >= 2 {
+            let slots = (g.out_delay.len() >> 1) as isize;
+            if g.out_delay_w >= slots {
+                g.out_delay_w = 0;
+            }
+            let wi = (g.out_delay_w << 1) as usize;
+            eoutl = g.out_delay[wi];
+            eoutr = g.out_delay[wi + 1];
+            g.out_delay[wi] = outl;
+            g.out_delay[wi + 1] = outr;
+            g.out_delay_w = g.out_delay_w + 1;
+        }
+        #[cfg(feature = "mp2kwav")]
+        mp2kWavCapture.with(|c| {
+            let mut c = c.borrow_mut();
+            c.push(eoutl);
+            c.push(eoutr);
+        });
+        (eoutl, eoutr)
+    }
+
+    pub fn init_gs_bon(&mut self) {
+        let g = self.gs_bon();
+        g.frame_len = APU_SAMPLE_RATE / 60;
+        g.db_delay = g.frame_len;
+        g.out_delay = vec![0i16; (g.db_delay * 2) as usize];
+        g.out_delay_w = 0;
+    }
 }

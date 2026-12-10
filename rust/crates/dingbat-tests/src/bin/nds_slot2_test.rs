@@ -8,7 +8,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::types::StorageType::*;
-use dingbat_core::nds::nds::{insert_slot2, new_nds, run_frame};
+use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::slot2::*;
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
@@ -62,7 +62,7 @@ fn rom16(r: &[u8], off: isize) -> u32 {
 fn cart(s: &mut Slot2) -> &mut GbaCart {
     // PORT: Nim's `s.gba_cart` is a ptr (nil without a cart); here every use
     // has a cart inserted.
-    gba_cart(s).unwrap()
+    s.gba_cart().unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -73,15 +73,15 @@ fn open_bus() {
     let mut s = new_slot2();
     let s = &mut s;
     check(
-        rom_read16(s, 0x0800_ABCEu32, 6) == 0x55E7 && rom_read16(s, 0x0800_ABCEu32, 8) == 0x55E7,
+        s.rom_read16(0x0800_ABCEu32, 6) == 0x55E7 && s.rom_read16(0x0800_ABCEu32, 8) == 0x55E7,
         "6 / 8 cycles: address/2",
         "",
     );
-    check(rom_read16(s, 0x0800_ABCEu32, 10) == 0xFFEF, "10 cycles: address/2 OR FE08h", "");
-    check(rom_read16(s, 0x0800_ABCEu32, 18) == 0xFFFF, "18 cycles: FFFFh", "");
-    check(ram_read8(s, 0x0A00_1234u32) == 0xFF, "SRAM region FFh", "");
+    check(s.rom_read16(0x0800_ABCEu32, 10) == 0xFFEF, "10 cycles: address/2 OR FE08h", "");
+    check(s.rom_read16(0x0800_ABCEu32, 18) == 0xFFFF, "18 cycles: FFFFh", "");
+    check(s.ram_read8(0x0A00_1234u32) == 0xFF, "SRAM region FFh", "");
     check(
-        gba_header_info(s) == [0xFFu8, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
+        s.gba_header_info() == [0xFFu8, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
         "boot info for no cart: FFh, the flags byte 00h (the real firmware's)",
         "",
     );
@@ -91,68 +91,68 @@ fn rumble_pak() {
     println!("Rumble Pak");
     let mut s = new_slot2();
     let s = &mut s;
-    insert_rumble_pak(s);
+    s.insert_rumble_pak();
     let mut ok = 0;
     for i in 0u32..0x1000 {
-        if rom_read16(s, 0x0800_0000u32 + i * 2, 6) == (i & 0xFFFD) {
+        if s.rom_read16(0x0800_0000u32 + i * 2, 6) == (i & 0xFFFD) {
             ok += 1;
         }
     }
     check(ok == 0x1000, "GBATEK detection loop at 6 cycles: every halfword reads (i AND FFFDh)", &format!("{}", ok));
     check(
-        rom_read16(s, 0x0800_0000u32, 18) == 0xFFFD,
+        s.rom_read16(0x0800_0000u32, 18) == 0xFFFD,
         "18 cycles (the libnds detection setting): 0x08000000 reads FFFDh",
         "",
     );
-    check((rom_read16(s, 0x0800_00B2u32, 18) & 0xFF) != 0x96, "no GBA header (B2h is not 96h)", "");
-    check(rumble(s) == 0, "still before any write", "");
-    rom_write(s, 0x0800_1000u32, 2, 16);
-    end_frame(s);
-    check(rumble(s) == 64, "one latch change in a frame: light", &format!("{}", rumble(s)));
+    check((s.rom_read16(0x0800_00B2u32, 18) & 0xFF) != 0x96, "no GBA header (B2h is not 96h)", "");
+    check(s.rumble() == 0, "still before any write", "");
+    s.rom_write(0x0800_1000u32, 2, 16);
+    s.end_frame();
+    check(s.rumble() == 64, "one latch change in a frame: light", &format!("{}", s.rumble()));
     for i in 0..6 {
-        rom_write(s, 0x0800_1000u32, ((i & 1) * 2) as u32, 16);
+        s.rom_write(0x0800_1000u32, ((i & 1) * 2) as u32, 16);
     }
-    end_frame(s);
-    check(rumble(s) == 255, "many changes: full strength", &format!("{}", rumble(s)));
-    rom_write(s, 0x0800_1000u32, 2, 16); // the latch is already 1: no change
-    end_frame(s);
-    check(rumble(s) == 0, "no change in a frame: still", "");
+    s.end_frame();
+    check(s.rumble() == 255, "many changes: full strength", &format!("{}", s.rumble()));
+    s.rom_write(0x0800_1000u32, 2, 16); // the latch is already 1: no change
+    s.end_frame();
+    check(s.rumble() == 0, "no change in a frame: still", "");
 }
 
 fn expansion_pak() {
     println!("Memory Expansion Pak");
     let mut s = new_slot2();
     let s = &mut s;
-    insert_expansion_pak(s);
+    s.insert_expansion_pak();
     check(
-        rom_read16(s, 0x0800_00B2u32, 10) == 0x0000
-            && rom_read16(s, 0x0800_00B6u32, 10) == 0x2424
-            && rom_read16(s, 0x0800_00BEu32, 10) == 0x7FFF,
+        s.rom_read16(0x0800_00B2u32, 10) == 0x0000
+            && s.rom_read16(0x0800_00B6u32, 10) == 0x2424
+            && s.rom_read16(0x0800_00BEu32, 10) == 0x7FFF,
         "header ID bytes B0h-BFh",
         "",
     );
-    check(rom_read16(s, 0x0800_0000u32, 10) == 0xFFFF, "rest of the ROM region FFFFh", "");
-    rom_write(s, 0x0900_0000u32, 0x1234, 16);
-    check(rom_read16(s, 0x0900_0000u32, 10) == 0x1234, "starts unlocked: a write sticks", "");
-    rom_write(s, 0x0824_0000u32, 0, 16);
-    check(rom_read16(s, 0x0900_0000u32, 10) == 0xFFFF, "locked: RAM reads FFFFh", "");
-    rom_write(s, 0x0900_0000u32, 0x9999, 16);
-    rom_write(s, 0x0824_0000u32, 1, 16);
-    check(rom_read16(s, 0x0900_0000u32, 10) == 0x1234, "a locked write is dropped", "");
-    rom_write(s, 0x0900_0001u32, 0xAB, 8);
-    check(rom_read16(s, 0x0900_0000u32, 10) == 0x1234, "byte stores do nothing", "");
-    rom_write(s, 0x097F_FFFEu32, 0xBEEF, 16);
+    check(s.rom_read16(0x0800_0000u32, 10) == 0xFFFF, "rest of the ROM region FFFFh", "");
+    s.rom_write(0x0900_0000u32, 0x1234, 16);
+    check(s.rom_read16(0x0900_0000u32, 10) == 0x1234, "starts unlocked: a write sticks", "");
+    s.rom_write(0x0824_0000u32, 0, 16);
+    check(s.rom_read16(0x0900_0000u32, 10) == 0xFFFF, "locked: RAM reads FFFFh", "");
+    s.rom_write(0x0900_0000u32, 0x9999, 16);
+    s.rom_write(0x0824_0000u32, 1, 16);
+    check(s.rom_read16(0x0900_0000u32, 10) == 0x1234, "a locked write is dropped", "");
+    s.rom_write(0x0900_0001u32, 0xAB, 8);
+    check(s.rom_read16(0x0900_0000u32, 10) == 0x1234, "byte stores do nothing", "");
+    s.rom_write(0x097F_FFFEu32, 0xBEEF, 16);
     check(
-        rom_read16(s, 0x097F_FFFEu32, 10) == 0xBEEF && rom_read16(s, 0x0980_0000u32, 10) == 0xFFFF,
+        s.rom_read16(0x097F_FFFEu32, 10) == 0xBEEF && s.rom_read16(0x0980_0000u32, 10) == 0xFFFF,
         "8 MB at 0x09000000, nothing past it",
         "",
     );
 }
 
 fn cmd(s: &mut Slot2, c: u8) {
-    ram_write8(s, 0x0A00_5555u32, 0xAA);
-    ram_write8(s, 0x0A00_2AAAu32, 0x55);
-    ram_write8(s, 0x0A00_5555u32, c);
+    s.ram_write8(0x0A00_5555u32, 0xAA);
+    s.ram_write8(0x0A00_2AAAu32, 0x55);
+    s.ram_write8(0x0A00_5555u32, c);
 }
 
 fn gba_flash() {
@@ -165,34 +165,34 @@ fn gba_flash() {
         *b = 0xFF;
     }
     sav[0x12345] = 0x42;
-    insert_gba(s, rom.clone(), sav);
+    s.insert_gba(rom.clone(), sav);
     check(
         cart(s).save_type == stFLASH1M && cart(s).save.len() == 0x20000,
         "FLASH1M_V -> 128 KB FLASH",
         &format!("{:?}", cart(s).save_type),
     );
-    check(rom_read16(s, 0x0800_0100u32, 10) == rom16(&rom, 0x100), "ROM halfword", "");
+    check(s.rom_read16(0x0800_0100u32, 10) == rom16(&rom, 0x100), "ROM halfword", "");
     check(
-        rom_read16(s, 0x0810_0002u32, 6) == 0x0001 && rom_read16(s, 0x0810_0002u32, 10) == 0xFE09,
+        s.rom_read16(0x0810_0002u32, 6) == 0x0001 && s.rom_read16(0x0810_0002u32, 10) == 0xFE09,
         "past the ROM: open bus as for an empty slot",
         "",
     );
     cmd(s, 0x90);
-    check((ram_read8(s, 0x0A00_0000u32) | (ram_read8(s, 0x0A00_0001u32) << 8)) == 0x1362, "ID mode: Sanyo 1362h", "");
+    check((s.ram_read8(0x0A00_0000u32) | (s.ram_read8(0x0A00_0001u32) << 8)) == 0x1362, "ID mode: Sanyo 1362h", "");
     cmd(s, 0xF0);
     cmd(s, 0xB0);
-    ram_write8(s, 0x0A00_0000u32, 1);
-    check(ram_read8(s, 0x0A00_2345u32) == 0x42, "bank 1 reads the second 64 KB", "");
+    s.ram_write8(0x0A00_0000u32, 1);
+    check(s.ram_read8(0x0A00_2345u32) == 0x42, "bank 1 reads the second 64 KB", "");
     cmd(s, 0xA0);
-    ram_write8(s, 0x0A00_0010u32, 0x5A);
+    s.ram_write8(0x0A00_0010u32, 0x5A);
     check(cart(s).save[0x10010] == 0x5A && cart(s).dirty, "byte program into bank 1", "");
     cmd(s, 0x80);
-    ram_write8(s, 0x0A00_5555u32, 0xAA);
-    ram_write8(s, 0x0A00_2AAAu32, 0x55);
-    ram_write8(s, 0x0A00_0000u32, 0x30);
+    s.ram_write8(0x0A00_5555u32, 0xAA);
+    s.ram_write8(0x0A00_2AAAu32, 0x55);
+    s.ram_write8(0x0A00_0000u32, 0x30);
     check(cart(s).save[0x10010] == 0xFF && cart(s).save[0x12345] == 0x42, "4 KB sector erase", "");
     check(
-        gba_header_info(s) == [0u8, 0, 0, 0, 0, 0, b'0', b'1', b'T', b'E', b'S', b'T'],
+        s.gba_header_info() == [0u8, 0, 0, 0, 0, 0, b'0', b'1', b'T', b'E', b'S', b'T'],
         "boot info: header BEh, B5h-B7h, flags, maker, game code",
         "",
     );
@@ -202,11 +202,11 @@ fn gba_sram() {
     println!("GBA cart: SRAM");
     let mut s = new_slot2();
     let s = &mut s;
-    insert_gba(s, gba_rom(0x8_0000, "SRAM_V113"), Vec::new());
+    s.insert_gba(gba_rom(0x8_0000, "SRAM_V113"), Vec::new());
     check(cart(s).save_type == stSRAM && cart(s).save.len() == 0x8000, "SRAM_V -> 32 KB SRAM", "");
-    ram_write8(s, 0x0A00_7FFFu32, 0x77);
+    s.ram_write8(0x0A00_7FFFu32, 0x77);
     check(
-        ram_read8(s, 0x0A00_7FFFu32) == 0x77 && ram_read8(s, 0x0A01_7FFFu32) == 0x77,
+        s.ram_read8(0x0A00_7FFFu32) == 0x77 && s.ram_read8(0x0A01_7FFFu32) == 0x77,
         "write / read back, repeating every 64 KB",
         "",
     );
@@ -214,7 +214,7 @@ fn gba_sram() {
 
 fn send(s: &mut Slot2, bits: &[isize]) {
     for &b in bits {
-        rom_write(s, 0x0900_0000u32, b as u32, 16);
+        s.rom_write(0x0900_0000u32, b as u32, 16);
     }
 }
 
@@ -230,12 +230,12 @@ fn gba_eeprom() {
     println!("GBA cart: EEPROM");
     let mut s = new_slot2();
     let s = &mut s;
-    insert_gba(s, gba_rom(0x10_0000, "EEPROM_V124"), Vec::new());
+    s.insert_gba(gba_rom(0x10_0000, "EEPROM_V124"), Vec::new());
     check(cart(s).save_type == stEEPROM, "EEPROM_V -> EEPROM", "");
     // 64 Kbit: write block 5 (10, 14-bit address, 64 data bits, 0)
     let data = 0x0123_4567_89AB_CDEFu64;
     send(s, &[vec![1, 0], bits_of(5, 14), bits_of(data, 64), vec![0]].concat());
-    check(rom_read16(s, 0x0900_0000u32, 10) == 1, "ready after the write", "");
+    check(s.rom_read16(0x0900_0000u32, 10) == 1, "ready after the write", "");
     check(
         cart(s).save.len() == 0x2000 && cart(s).save[40] == 0x01 && cart(s).save[47] == 0xEF,
         "81-bit write: 64 Kbit chip, block 5 stored MSB first",
@@ -244,28 +244,28 @@ fn gba_eeprom() {
     send(s, &[vec![1, 1], bits_of(5, 14), vec![0]].concat());
     let mut got = 0u64;
     for i in 0..68 {
-        let b = rom_read16(s, 0x0900_0000u32, 10) & 1;
+        let b = s.rom_read16(0x0900_0000u32, 10) & 1;
         if i >= 4 {
             got = (got << 1) | (b as u64);
         }
     }
     check(got == data, "read back: 4 dummy bits then the 64 data bits", &format!("{:016X}", got));
-    check(rom_read16(s, 0x0800_0000u32, 10) == 0x5A5A, "the ROM below 0x09000000 is unaffected", "");
+    check(s.rom_read16(0x0800_0000u32, 10) == 0x5A5A, "the ROM below 0x09000000 is unaffected", "");
 }
 
 fn gba_gpio() {
     println!("GBA cart: GPIO rumble");
     let mut s = new_slot2();
     let s = &mut s;
-    insert_gba(s, gba_rom(0x40_0000, "SRAM_V113"), Vec::new());
+    s.insert_gba(gba_rom(0x40_0000, "SRAM_V113"), Vec::new());
     let want = rom16(&cart(s).rom, 0xC4);
-    check(rom_read16(s, 0x0800_00C4u32, 10) == want, "port write-only: ROM data", "");
-    rom_write(s, 0x0800_00C8u32, 1, 16);
-    rom_write(s, 0x0800_00C6u32, 8, 16);
-    rom_write(s, 0x0800_00C4u32, 8, 16);
-    check(rom_read16(s, 0x0800_00C4u32, 10) == 8 && rumble(s) == 255, "bit 3 an output driven high: motor on", "");
-    rom_write(s, 0x0800_00C4u32, 0, 16);
-    check(rumble(s) == 0, "driven low: off", "");
+    check(s.rom_read16(0x0800_00C4u32, 10) == want, "port write-only: ROM data", "");
+    s.rom_write(0x0800_00C8u32, 1, 16);
+    s.rom_write(0x0800_00C6u32, 8, 16);
+    s.rom_write(0x0800_00C4u32, 8, 16);
+    check(s.rom_read16(0x0800_00C4u32, 10) == 8 && s.rumble() == 255, "bit 3 an output driven high: motor on", "");
+    s.rom_write(0x0800_00C4u32, 0, 16);
+    check(s.rumble() == 0, "driven low: off", "");
 }
 
 // ---------------------------------------------------------------------------
@@ -411,9 +411,9 @@ fn expansion_expect() -> [u32; 82] {
 fn run_probe(rom: &[u8], kind: Slot2Kind, cart: Vec<u8>) -> Vec<u32> {
     let mut result = Vec::new();
     let mut n = new_nds(rom.to_vec(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
-    insert_slot2(&mut n, kind, cart, Vec::new());
+    n.insert_slot2(kind, cart, Vec::new());
     for f in 0..30 {
-        run_frame(&mut n);
+        n.run_frame();
     }
     for i in 0..=82 {
         let o = 0x200100 + 4 * i;

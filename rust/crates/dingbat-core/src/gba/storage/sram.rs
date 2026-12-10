@@ -12,11 +12,13 @@ pub fn new_sram() -> Storage {
     result
 }
 
-pub fn sram_storage_read(gba: &mut Gba, address: u32) -> u8 {
-    gba.storage.memory[(address & 0x7FFFu32) as usize]
-}
+impl Gba {
+    pub fn sram_storage_read(&mut self, address: u32) -> u8 {
+        self.storage.memory[(address & 0x7FFFu32) as usize]
+    }
 
-pub fn sram_storage_write(gba: &mut Gba, address: u32, value: u8) {
-    gba.storage.memory[(address & 0x7FFFu32) as usize] = value;
-    gba.storage.dirty = true;
+    pub fn sram_storage_write(&mut self, address: u32, value: u8) {
+        self.storage.memory[(address & 0x7FFFu32) as usize] = value;
+        self.storage.dirty = true;
+    }
 }

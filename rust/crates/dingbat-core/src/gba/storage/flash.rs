@@ -17,17 +17,19 @@ pub fn new_flash(flash_type: StorageType) -> Storage {
     result
 }
 
-pub fn flash_storage_read(gba: &mut Gba, address: u32) -> u8 {
-    let st = &gba.storage;
-    let fl = st.flash_ref();
-    flash_read(&st.memory, fl.state, fl.bank, fl.id, address)
-}
+impl Gba {
+    pub fn flash_storage_read(&mut self, address: u32) -> u8 {
+        let st = &self.storage;
+        let fl = st.flash_ref();
+        flash_read(&st.memory, fl.state, fl.bank, fl.id, address)
+    }
 
-pub fn flash_storage_write(gba: &mut Gba, address: u32, value: u8) {
-    // the command state machine is shared with the DS slot-2 cart (storage_chip.rs)
-    let Storage { memory, kind, .. } = &mut gba.storage;
-    let StorageKind::Flash(fl) = kind else { panic!("storage is not Flash") };
-    if flash_write(memory, &mut fl.state, &mut fl.bank, fl.flash_type, address, value) {
-        gba.storage.dirty = true;
+    pub fn flash_storage_write(&mut self, address: u32, value: u8) {
+        // the command state machine is shared with the DS slot-2 cart (storage_chip.rs)
+        let Storage { memory, kind, .. } = &mut self.storage;
+        let StorageKind::Flash(fl) = kind else { panic!("storage is not Flash") };
+        if flash_write(memory, &mut fl.state, &mut fl.bank, fl.flash_type, address, value) {
+            self.storage.dirty = true;
+        }
     }
 }

@@ -112,7 +112,7 @@ fn main() {
         }
     };
     let mut emu = new_gb("", &rom, true, false, false, false).expect("new_gb");
-    post_init(&mut emu);
+    emu.post_init();
 
     let mut held = 0u32;
     let mut si = 0;
@@ -121,21 +121,21 @@ fn main() {
             for &inp in Input::ALL {
                 let bit = 1u32 << inp.ord();
                 if (cmds[si].held & bit) != 0 && (held & bit) == 0 {
-                    handle_input(&mut emu, inp, true);
+                    emu.handle_input(inp, true);
                 }
                 if (cmds[si].held & bit) == 0 && (held & bit) != 0 {
-                    handle_input(&mut emu, inp, false);
+                    emu.handle_input(inp, false);
                 }
             }
             held = cmds[si].held;
             si += 1;
         }
-        step_frame(&mut emu);
+        emu.step_frame();
         if shot_every > 0 && f % shot_every == 0 {
             write_ppm(&Path::new(&shotdir).join(format!("f{:0>6}.ppm", f)), &emu.ppu.framebuffer);
         }
     }
     write_ppm(&Path::new(&shotdir).join("final.ppm"), &emu.ppu.framebuffer);
-    mbc_save(&mut emu.cartridge);
+    emu.cartridge.mbc_save();
     println!("ran {} frames; final screenshot + save flushed", frames);
 }

@@ -79,20 +79,20 @@ macro_rules! bench_game {
         let mut l = $newLink(vec![mkCore(), mkCore()]);
         for f in 0..warm {
             for i in 0..10isize {
-                $m::handle_input(&mut l.cores[0], input(i), ((p0(f) >> i) & 1) != 0);
-                $m::handle_input(&mut l.cores[1], input(i), ((p1(f) >> i) & 1) != 0);
+                l.cores[0].handle_input(input(i), ((p0(f) >> i) & 1) != 0);
+                l.cores[1].handle_input(input(i), ((p1(f) >> i) & 1) != 0);
             }
-            $m::step_frame_link(&mut l);
+            l.step_frame_link();
         }
         // A frame of both cores.
         let mut frames: Vec<f64> = Vec::new();
         for f in 0..600 {
             let t = Instant::now();
             for i in 0..10isize {
-                $m::handle_input(&mut l.cores[0], input(i), ((p0(f) >> i) & 1) != 0);
-                $m::handle_input(&mut l.cores[1], input(i), ((p1(f) >> i) & 1) != 0);
+                l.cores[0].handle_input(input(i), ((p0(f) >> i) & 1) != 0);
+                l.cores[1].handle_input(input(i), ((p1(f) >> i) & 1) != 0);
             }
-            $m::step_frame_link(&mut l);
+            l.step_frame_link();
             frames.push(ms(t.elapsed()));
         }
         // One fingerprint, and its parts.
@@ -103,8 +103,8 @@ macro_rules! bench_game {
         let mut img1: Vec<u8> = Vec::new();
         for r in 0..200 {
             let mut t = Instant::now();
-            img0 = $m::state_bytes(&mut l.cores[0], false);
-            img1 = $m::state_bytes(&mut l.cores[1], false);
+            img0 = l.cores[0].state_bytes(false);
+            img1 = l.cores[1].state_bytes(false);
             ser.push(ms(t.elapsed()));
             t = Instant::now();
             let _ = sync_hash(&img1, sync_hash(&img0, 0));
@@ -112,7 +112,7 @@ macro_rules! bench_game {
             t = Instant::now();
             let mut h = 0u64;
             for c in l.cores.iter_mut() {
-                h = sync_hash(&$m::state_bytes(c, false), h);
+                h = sync_hash(&c.state_bytes(false), h);
             }
             fps.push(ms(t.elapsed()));
         }
@@ -122,16 +122,16 @@ macro_rules! bench_game {
         let mut after: Vec<f64> = Vec::new();
         for r in 0..100 {
             let t = Instant::now();
-            let live = $m::capture_state(&mut l);
-            $m::restore_state(&mut l, &live).unwrap();
+            let live = l.capture_state();
+            l.restore_state(&live).unwrap();
             swaps.push(ms(t.elapsed()));
         }
         // And a frame just after a swap, against one without (warm caches lost?).
         for r in 0..100 {
-            let live = $m::capture_state(&mut l);
-            $m::restore_state(&mut l, &live).unwrap();
+            let live = l.capture_state();
+            l.restore_state(&live).unwrap();
             let t = Instant::now();
-            $m::step_frame_link(&mut l);
+            l.step_frame_link();
             after.push(ms(t.elapsed()));
         }
         println!(
@@ -183,7 +183,7 @@ macro_rules! bench_game {
                 let mut keep: Vec<(isize, isize, u16)> = Vec::new();
                 for m in qab.iter() {
                     if m.0 <= step {
-                        $m::feed_remote(&mut b, m.1, m.2).unwrap();
+                        b.feed_remote(m.1, m.2).unwrap();
                     } else {
                         keep.push(*m);
                     }
@@ -192,16 +192,16 @@ macro_rules! bench_game {
                 keep = Vec::new();
                 for m in qba.iter() {
                     if m.0 <= step {
-                        $m::feed_remote(&mut a, m.1, m.2).unwrap();
+                        a.feed_remote(m.1, m.2).unwrap();
                     } else {
                         keep.push(*m);
                     }
                 }
                 qba = keep;
-                if a.head < N && { let bits = p0(a.head); $m::tick_session(&mut a, bits) }.unwrap() == $rbAdv {
+                if a.head < N && { let bits = p0(a.head); a.tick_session(bits) }.unwrap() == $rbAdv {
                     qab.push((step + 3, a.head - 1, p0(a.head - 1)));
                 }
-                if b.head < N && { let bits = p1(b.head); $m::tick_session(&mut b, bits) }.unwrap() == $rbAdv {
+                if b.head < N && { let bits = p1(b.head); b.tick_session(bits) }.unwrap() == $rbAdv {
                     qba.push((step + 3, b.head - 1, p1(b.head - 1)));
                 }
             }
@@ -248,7 +248,7 @@ fn main() {
                 let mut result = gba::new_gba(gbaBios, &path, false, true, false)
                     .unwrap_or_else(|e| panic!("cannot open {}: {}", path, e));
                 result.test_output = Some(Box::new(new_test_output()));
-                gba::post_init(&mut result).expect("post_init");
+                result.post_init().expect("post_init");
                 result
             };
             bench_game!(file_name, mk, gba, gba::new_link, gba::new_rollback_session, gba::rbAdvanced);
@@ -256,7 +256,7 @@ fn main() {
             let mkgb = || -> Box<Gb> {
                 let mut result = gb::new_gb("", &path, true, false, false, false)
                     .unwrap_or_else(|e| panic!("cannot open {}: {}", path, e));
-                gb::post_init(&mut result);
+                result.post_init();
                 result
             };
             bench_game!(file_name, mkgb, gb, gb::new_gb_link, gb::new_gb_rollback_session, gb::grbAdvanced);

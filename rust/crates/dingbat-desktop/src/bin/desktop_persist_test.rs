@@ -81,13 +81,13 @@ fn make_gb_rom(dir: &str, name: &str) -> String {
 
 fn boot_gba(rom: &str) -> Box<Gba> {
     let mut result = gba::new_gba("", rom, false, true, false).unwrap();
-    gba::post_init(&mut result).unwrap();
+    result.post_init().unwrap();
     result
 }
 
 fn boot_gb(rom: &str) -> Box<Gb> {
     let mut result = gb::new_gb("", rom, true, false, false, false).unwrap();
-    gb::post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -162,7 +162,7 @@ fn open_game(w: &mut GameLock, locks: &str, rom: &str, builds: bool) -> Refusal 
         return rfNone;
     }
     let mut g = boot_gba(rom);
-    if !claim_states(w, locks, rom, gba::state_rom_identity(&mut g), &mut c) {
+    if !claim_states(w, locks, rom, g.state_rom_identity(), &mut c) {
         abandon(&mut c);
         return rfStates;
     }
@@ -172,14 +172,14 @@ fn open_game(w: &mut GameLock, locks: &str, rom: &str, builds: bool) -> Refusal 
 
 fn slot_read(sdir: &str, g: &mut Gba) -> String {
     let rom = g.rom_path.clone();
-    let (id, prior) = (gba::state_rom_identity(g), gba::state_prior_rom_identity(g));
-    state_read_path(sdir, &rom, id, 0, &mut |d| gba::state_is_for(g, d).unwrap_or(false), prior)
+    let (id, prior) = (g.state_rom_identity(), g.state_prior_rom_identity());
+    state_read_path(sdir, &rom, id, 0, &mut |d| g.state_is_for(d).unwrap_or(false), prior)
 }
 
 fn slot_dels(sdir: &str, g: &mut Gba) -> Vec<String> {
     let rom = g.rom_path.clone();
-    let (id, prior) = (gba::state_rom_identity(g), gba::state_prior_rom_identity(g));
-    state_delete_paths(sdir, &rom, id, 0, &mut |d| gba::state_is_for(g, d).unwrap_or(false), prior)
+    let (id, prior) = (g.state_rom_identity(), g.state_prior_rom_identity());
+    state_delete_paths(sdir, &rom, id, 0, &mut |d| g.state_is_for(d).unwrap_or(false), prior)
 }
 
 fn main() {
@@ -208,7 +208,7 @@ fn main() {
         g.storage.memory[0] = 0x5A;
         g.storage.dirty = true;
         let raised = false;
-        gba::write_save(&mut g); // PORT: cannot raise (Nim's try/except)
+        g.write_save(); // PORT: cannot raise (Nim's try/except)
         check(!raised, "GBA: a failed battery write does not raise");
         check(g.storage.dirty, "GBA: the RAM stays dirty, so the next frame retries");
         check(
@@ -223,18 +223,18 @@ fn main() {
             n.text.len() > 0 && n.hint == g.storage.save_error && !g.storage.save_error_new,
             "GBA: the notice opens and consumes the run's flag",
         );
-        gba::write_save(&mut g);
+        g.write_save();
         let st = &mut g.storage;
         poll(&mut n, &st.save_path, &st.save_error, &mut st.save_error_new);
         check(n.text.len() > 0, "GBA: still failing: the notice stays up");
         dismiss(&mut n);
-        gba::write_save(&mut g);
+        g.write_save();
         let st = &mut g.storage;
         poll(&mut n, &st.save_path, &st.save_error, &mut st.save_error_new);
         check(n.text.len() == 0, "GBA: dismissed, the same run does not reopen it");
 
         g.storage.save_path = good.clone();
-        gba::write_save(&mut g);
+        g.write_save();
         check(
             !g.storage.dirty && g.storage.save_error.len() == 0 && file_exists(&good) && read_file(&good)[0] == 0x5A,
             "GBA: a write that lands clears the error and saves the RAM",
@@ -245,12 +245,12 @@ fn main() {
 
         g.storage.save_path = nowhere.clone();
         g.storage.dirty = true;
-        gba::write_save(&mut g);
+        g.write_save();
         let st = &mut g.storage;
         poll(&mut n, &st.save_path, &st.save_error, &mut st.save_error_new);
         check(n.text.len() > 0, "GBA: a new run of failures after a success says so again");
         g.storage.save_path = good.clone();
-        gba::write_save(&mut g);
+        g.write_save();
         let st = &mut g.storage;
         poll(&mut n, &st.save_path, &st.save_error, &mut st.save_error_new);
         check(n.text.len() == 0, "GBA: a write that lands takes an open notice down");
@@ -264,7 +264,7 @@ fn main() {
         cart.sav_path = nowhere.clone();
         cart.ram[0] = 0xA5;
         cart.ram_dirty = true;
-        gb::mbc_save(cart);
+        cart.mbc_save();
         check(
             cart.ram_dirty && cart.save_error.len() > 0 && cart.save_error_new,
             "GB: a failed battery write is recorded and flagged, RAM stays dirty",
@@ -274,14 +274,14 @@ fn main() {
         check(n.text.len() > 0, "GB: the notice opens");
         dismiss(&mut n);
         cart.sav_path = good.clone();
-        gb::mbc_save(cart);
+        cart.mbc_save();
         check(
             !cart.ram_dirty && cart.save_error.len() == 0 && read_file(&good)[0] == 0xA5,
             "GB: a write that lands clears the error and saves the RAM",
         );
         cart.sav_path = nowhere.clone();
         cart.ram_dirty = true;
-        gb::mbc_save(cart);
+        cart.mbc_save();
         poll(&mut n, &cart.sav_path, &cart.save_error, &mut cart.save_error_new);
         check(n.text.len() > 0, "GB: a later run of failures is reported again");
     }
@@ -300,14 +300,14 @@ fn main() {
                 *b = 0x11;
             }
             g.storage.dirty = true;
-            gba::write_save(&mut g);
+            g.write_save();
             let before = read_file(&g.storage.save_path);
             for cut in [1000usize, before.len() - 16] {
                 for b in g.storage.memory.iter_mut() {
                     *b = 0x22;
                 }
                 g.storage.dirty = true;
-                cut_at(cut, &mut || gba::write_save(&mut g));
+                cut_at(cut, &mut || g.write_save());
                 check(
                     read_file(&g.storage.save_path) == before,
                     &format!("GBA: a write cut at {} bytes leaves the previous .sav whole", cut),
@@ -317,7 +317,7 @@ fn main() {
                     &format!("GBA: cut at {}: reported, RAM kept dirty for the retry", cut),
                 );
             }
-            gba::write_save(&mut g);
+            g.write_save();
             check(
                 read_file(&g.storage.save_path) == vec![0x22u8; before.len()],
                 "GBA: the retry after the cut writes the new RAM",
@@ -332,14 +332,14 @@ fn main() {
                 *b = 0x33;
             }
             cart.ram_dirty = true;
-            gb::mbc_save(cart);
+            cart.mbc_save();
             let before = read_file(&cart.sav_path);
             for cut in [1000usize, before.len() - 16] {
                 for b in cart.ram.iter_mut() {
                     *b = 0x44;
                 }
                 cart.ram_dirty = true;
-                cut_at(cut, &mut || gb::mbc_save(cart));
+                cut_at(cut, &mut || cart.mbc_save());
                 check(
                     read_file(&cart.sav_path) == before,
                     &format!("GB: a write cut at {} bytes leaves the previous .sav whole", cut),
@@ -351,14 +351,14 @@ fn main() {
             // a Quick Save that fails part way: the slot keeps the last good state
             let mut g = boot_gba(&make_gba_rom(&dir, "gba_state", "", 0, 0x1000, 0));
             let path = join_path(&join_path(&dir, "states"), "slot.state");
-            check(gba::save_state(&mut g, &path, true), "a state saves");
+            check(g.save_state(&path, true), "a state saves");
             let before = read_file(&path);
             g.storage.memory[0] = 0x77; // the next state differs
             // Relative cuts: a packed state of this blank cart is under 1 KB.
             for cut in [before.len() / 2, before.len() - 16] {
                 set_last_state_error("");
                 let mut ok = true;
-                cut_at(cut, &mut || ok = gba::save_state(&mut g, &path, true));
+                cut_at(cut, &mut || ok = g.save_state(&path, true));
                 check(
                     !ok && last_state_error().len() > 0,
                     &format!("state cut at {}: save_state says it failed, and why", cut),
@@ -368,7 +368,7 @@ fn main() {
                     &format!("state cut at {}: the previous state file is untouched", cut),
                 );
             }
-            check(gba::load_state(&mut g, &path), "the surviving state still loads");
+            check(g.load_state(&path), "the surviving state still loads");
         }
 
         check(no_temp_left(&dir), "no temp file is left behind by a failed write");
@@ -382,7 +382,7 @@ fn main() {
         let sdir = join_path(&dir, "slots");
         std::fs::create_dir_all(&sdir).unwrap();
         let (a_rom, b_rom) = (a.rom_path.clone(), b.rom_path.clone());
-        let (a_id, b_id) = (gba::state_rom_identity(&mut a), gba::state_rom_identity(&mut b));
+        let (a_id, b_id) = (a.state_rom_identity(), b.state_rom_identity());
         let a_own = join_path(&sdir, &state_file_name(&a_rom, a_id, 0));
         let b_own = join_path(&sdir, &state_file_name(&b_rom, b_id, 0));
         check(a_own != b_own, "two games named Pokemon.gba get different Quick slot files");
@@ -390,11 +390,11 @@ fn main() {
         // PORT: `a_ours` / `b_ours` are closures at each call (they borrow the core).
         macro_rules! ours {
             ($g:expr) => {
-                &mut |d: &[u8]| gba::state_is_for(&mut $g, d).unwrap_or(false)
+                &mut |d: &[u8]| $g.state_is_for(d).unwrap_or(false)
             };
         }
 
-        check(gba::save_state(&mut b, &b_own, true), "B's Quick Save writes its own file");
+        check(b.save_state(&b_own, true), "B's Quick Save writes its own file");
         check(
             state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == a_own && !file_exists(&a_own),
             "A's Quick slot does not show B's state",
@@ -402,10 +402,10 @@ fn main() {
 
         // A state an older build wrote under the bare file name, for A.
         let legacy = join_path(&sdir, &legacy_state_file_name(&a_rom, 0));
-        check(gba::save_state(&mut a, &legacy, false), "an older build's Quick slot file for A");
+        check(a.save_state(&legacy, false), "an older build's Quick slot file for A");
         check(state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == legacy, "A reads its older-build Quick slot");
         let p = state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id);
-        check(gba::load_state(&mut a, &p), "and loads it");
+        check(a.load_state(&p), "and loads it");
         check(state_read_path(&sdir, &b_rom, b_id, 0, ours!(b), b_id) == b_own, "B never reads A's older-build file");
         check(
             !state_delete_paths(&sdir, &b_rom, b_id, 0, ours!(b), b_id).contains(&legacy),
@@ -415,7 +415,7 @@ fn main() {
             state_delete_paths(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == vec![legacy.clone()],
             "A's Delete removes its older-build file",
         );
-        check(gba::save_state(&mut a, &a_own, false), "A's next Quick Save writes the new name");
+        check(a.save_state(&a_own, false), "A's next Quick Save writes the new name");
         check(
             state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == a_own,
             "and the new file is what the slot shows",
@@ -424,17 +424,17 @@ fn main() {
             state_delete_paths(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == vec![a_own.clone(), legacy.clone()],
             "A's Delete then removes both, so the slot shows empty",
         );
-        check(file_exists(&b_own) && gba::load_state(&mut b, &b_own), "B's own state is untouched throughout");
+        check(file_exists(&b_own) && b.load_state(&b_own), "B's own state is untouched throughout");
     }
 
     {
         // GB: the same identity test
         let mut g = boot_gb(&make_gb_rom(&dir, "gb_ident"));
         let path = join_path(&dir, "gb_ident.state");
-        check(gb::save_state(&mut g, &path, false), "a GB state saves");
-        check(gb::state_is_for(&mut g, &read_file(&path)).unwrap(), "its header names its cart");
+        check(g.save_state(&path, false), "a GB state saves");
+        check(g.state_is_for(&read_file(&path)).unwrap(), "its header names its cart");
         let mut other = boot_gba(&make_gba_rom(&dir, "gba_ident", "", 0, 0x1000, 0));
-        check(!gba::state_is_for(&mut other, &read_file(&path)).unwrap(), "a GBA cart does not claim a GB state");
+        check(!other.state_is_for(&read_file(&path)).unwrap(), "a GBA cart does not claim a GB state");
     }
 
     println!("=== A hack that differs only past 1 MB keeps its own slots ===");
@@ -443,33 +443,33 @@ fn main() {
         let mut a = boot_gba(&make_gba_rom(&dir, "Emerald", "orig", 0, 0x200000, 0));
         let mut h = boot_gba(&make_gba_rom(&dir, "Emerald", "hack", 0, 0x200000, 1));
         check(
-            gba::state_prior_rom_identity(&mut a) == gba::state_prior_rom_identity(&mut h)
-                && gba::state_rom_identity(&mut a) != gba::state_rom_identity(&mut h),
+            a.state_prior_rom_identity() == h.state_prior_rom_identity()
+                && a.state_rom_identity() != h.state_rom_identity(),
             "the carts share their first 1 MB and not their whole-ROM identity",
         );
         let sdir = join_path(&dir, "slots-whole");
         std::fs::create_dir_all(&sdir).unwrap();
-        let a_own = join_path(&sdir, &state_file_name(&a.rom_path.clone(), gba::state_rom_identity(&mut a), 0));
-        let h_own = join_path(&sdir, &state_file_name(&h.rom_path.clone(), gba::state_rom_identity(&mut h), 0));
+        let a_own = join_path(&sdir, &state_file_name(&a.rom_path.clone(), a.state_rom_identity(), 0));
+        let h_own = join_path(&sdir, &state_file_name(&h.rom_path.clone(), h.state_rom_identity(), 0));
         // The name the previous build gave both carts' Quick slot: the 1 MB identity
-        let prior = join_path(&sdir, &state_file_name(&a.rom_path.clone(), gba::state_prior_rom_identity(&mut a), 0));
+        let prior = join_path(&sdir, &state_file_name(&a.rom_path.clone(), a.state_prior_rom_identity(), 0));
         check(
             a_own != h_own && prior != a_own && prior != h_own,
             "each cart gets its own Quick slot file, apart from the previous name",
         );
 
-        check(gba::save_state(&mut h, &h_own, false), "the hack's Quick Save writes its own file");
+        check(h.save_state(&h_own, false), "the hack's Quick Save writes its own file");
         check(
             slot_read(&sdir, &mut a) == a_own && !file_exists(&a_own),
             "the original's Quick slot does not show the hack's state",
         );
-        check(!gba::load_state(&mut a, &h_own), "nor loads it");
+        check(!a.load_state(&h_own), "nor loads it");
 
         // The previous build's file for the original, under the 1 MB name
-        std::fs::write(&prior, without_whole_rom(&gba::state_bytes(&mut a, true))).unwrap();
+        std::fs::write(&prior, without_whole_rom(&a.state_bytes(true))).unwrap();
         check(slot_read(&sdir, &mut a) == prior, "the original reads the previous build's Quick slot");
         let p = slot_read(&sdir, &mut a);
-        check(gba::load_state(&mut a, &p), "and loads it");
+        check(a.load_state(&p), "and loads it");
         check(slot_read(&sdir, &mut h) == h_own, "the hack still shows its own file");
         check(
             slot_dels(&sdir, &mut a) == vec![prior.clone()],
@@ -478,12 +478,12 @@ fn main() {
 
         // A file under the previous name that says which cart it is for
         std::fs::remove_file(&h_own).unwrap();
-        check(gba::save_state(&mut a, &prior, false), "a state naming the original, under the previous name");
+        check(a.save_state(&prior, false), "a state naming the original, under the previous name");
         check(slot_read(&sdir, &mut h) == h_own && !file_exists(&h_own), "the hack's empty slot does not show it");
         check(!slot_dels(&sdir, &mut h).contains(&prior), "the hack's Delete never removes it");
         check(slot_read(&sdir, &mut a) == prior, "the original's slot does");
 
-        check(gba::save_state(&mut a, &a_own, false), "the original's next Quick Save writes the new name");
+        check(a.save_state(&a_own, false), "the original's next Quick Save writes the new name");
         check(slot_read(&sdir, &mut a) == a_own, "and the new file is what the slot shows");
         check(
             slot_dels(&sdir, &mut a) == vec![a_own.clone(), prior.clone()],
@@ -492,10 +492,7 @@ fn main() {
 
         // A cart of 1 MB or less keeps the name it had
         let mut s = boot_gba(&make_gba_rom(&dir, "Small", "", 0, 0x1000, 0));
-        check(
-            gba::state_rom_identity(&mut s) == gba::state_prior_rom_identity(&mut s),
-            "a cart under 1 MB keeps its slot names",
-        );
+        check(s.state_rom_identity() == s.state_prior_rom_identity(), "a cart under 1 MB keeps its slot names");
     }
 
     println!("=== A second window on an open game is refused (finding 1) ===");

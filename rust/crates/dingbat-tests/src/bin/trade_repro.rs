@@ -140,7 +140,7 @@ fn applyHeld(g: &mut Gba, oldH: InputSet, newH: InputSet) {
     for &i in Input::ALL {
         let w = has(newH, i);
         if w != has(oldH, i) {
-            handle_input(g, i, w);
+            g.handle_input(i, w);
         }
     }
 }
@@ -284,12 +284,12 @@ fn mk(rom: &str, statePath: &str) -> Box<Gba> {
         Ok(g) => g,
         Err(e) => unhandled(&e.to_string(), "IOError"),
     };
-    if let Err(e) = post_init(&mut result) {
+    if let Err(e) = result.post_init() {
         unhandled(&e.to_string(), "IOError");
     }
-    enable_deterministic_rtc(&mut result, 1_700_000_000i64);
+    result.enable_deterministic_rtc(1_700_000_000i64);
     if statePath.len() > 0 {
-        if !load_state(&mut result, statePath) {
+        if !result.load_state(statePath) {
             println!("FATAL: could not load state {}", statePath);
             std::process::exit(2);
         }
@@ -325,12 +325,12 @@ fn runLockstep(cfg: &Config) -> Verdict {
     let mut prev: [InputSet; 2] = [0; 2];
     for f in 0..cfg.frames {
         if f == cfg.resyncAt {
-            let images = [state_bytes(&mut lnk.cores[0], false), state_bytes(&mut lnk.cores[1], false)];
+            let images = [lnk.cores[0].state_bytes(false), lnk.cores[1].state_bytes(false)];
             let mut fresh: Vec<Box<Gba>> = Vec::new();
             for (c, rom) in [&cfg.rom0, &cfg.rom1].into_iter().enumerate() {
                 let mut g = mk(rom, "");
-                assert!(load_state_bytes(&mut g, &images[c]), "re-sync load");
-                enable_deterministic_rtc(&mut g, 1_700_000_000i64);
+                assert!(g.load_state_bytes(&images[c]), "re-sync load");
+                g.enable_deterministic_rtc(1_700_000_000i64);
                 fresh.push(g);
             }
             lnk = new_link(fresh);
@@ -341,7 +341,7 @@ fn runLockstep(cfg: &Config) -> Verdict {
             applyHeld(&mut lnk.cores[c], prev[c], cfg.held[c][f as usize]);
             prev[c] = cfg.held[c][f as usize];
         }
-        step_frame_link(&mut lnk);
+        lnk.step_frame_link();
         observe(&mut cs, &lnk.cores[0], f);
         shoot(cfg, &lnk.cores[0], &lnk.cores[1], f + 1);
     }
@@ -362,7 +362,7 @@ fn runLockstep(cfg: &Config) -> Verdict {
 // In-flight message queues (deliver_at_step, frame_bytes) — like run_spec_link.
 fn collect(src: &mut NetCore, dst: &mut Vec<(isize, Vec<u8>)>, step: isize, delay: isize) {
     let due = step + if src.hello == hsDone && delay > 0 { delay } else { 0 };
-    for fr in take_outgoing(src) {
+    for fr in src.take_outgoing() {
         dst.push((due, fr));
     }
 }
@@ -371,7 +371,7 @@ fn deliver(q: &mut Vec<(isize, Vec<u8>)>, dst: &mut NetCore, step: isize) {
     let mut keep: Vec<(isize, Vec<u8>)> = Vec::new();
     for (due, data) in core::mem::take(q) {
         if due <= step {
-            if let Err(e) = feed_net_core(dst, &data) {
+            if let Err(e) = dst.feed_net_core(&data) {
                 unhandled(&e.msg, "LinkProtoError");
             }
         } else {
@@ -425,9 +425,9 @@ fn runNetcore(cfg: &Config) -> Verdict {
         step += 1;
         deliver(&mut q01, &mut nc1, step);
         deliver(&mut q10, &mut nc0, step);
-        let r0 = try_advance(&mut nc0);
+        let r0 = nc0.try_advance();
         collect(&mut nc0, &mut q01, step, cfg.delay);
-        let r1 = try_advance(&mut nc1);
+        let r1 = nc1.try_advance();
         collect(&mut nc1, &mut q10, step, cfg.delay);
         if r1 == naFrame {
             framedone[1] += 1;
@@ -498,14 +498,14 @@ fn runRollback(cfg: &Config) -> Verdict {
         steps += 1;
         if sess.head < cfg.frames {
             let bits = p0[sess.head as usize];
-            let stt = match tick_session(&mut sess, bits) {
+            let stt = match sess.tick_session(bits) {
                 Ok(s) => s,
                 Err(e) => unhandled(&e.msg, "StateError"),
             };
             if stt == rbStalled {
                 if fedUpTo + 1 < cfg.frames {
                     fedUpTo += 1;
-                    ok(feed_remote(&mut sess, fedUpTo, p1[fedUpTo as usize]));
+                    ok(sess.feed_remote(fedUpTo, p1[fedUpTo as usize]));
                 }
                 continue;
             }
@@ -514,7 +514,7 @@ fn runRollback(cfg: &Config) -> Verdict {
         let due = if sess.head < cfg.frames { sess.head - 1 - cfg.delay } else { cfg.frames - 1 };
         while fedUpTo < due && fedUpTo + 1 < cfg.frames {
             fedUpTo += 1;
-            ok(feed_remote(&mut sess, fedUpTo, p1[fedUpTo as usize]));
+            ok(sess.feed_remote(fedUpTo, p1[fedUpTo as usize]));
         }
         let cf = sess.head - 1;
         if cf >= 0 {

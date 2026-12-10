@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::air::{AIR_QUANTUM, AirStation, deliver_mail, firmware_with_mac, new_air_link, run_frames};
+use dingbat_core::nds::air::{AIR_QUANTUM, AirStation, deliver_mail, firmware_with_mac, new_air_link};
 use dingbat_core::nds::*;
 use std::cell::Cell;
 
@@ -50,17 +50,17 @@ impl AirStation for Station {
 }
 
 fn write16(x: &mut Station, a: u32, v: u16) {
-    wifi::write16(&mut x.w, &mut x.s, &mut x.irq, a, v);
+    x.w.write16(&mut x.s, &mut x.irq, a, v);
 }
 
 fn read16(x: &mut Station, a: u32) -> u16 {
-    wifi::read16(&mut x.w, &mut x.s, &mut x.irq, a)
+    x.w.read16(&mut x.s, &mut x.irq, a)
 }
 
 fn new_station(air: Option<&Rc<RefCell<Air>>>, mac: [u8; 6], fw: Vec<u8>) -> Station {
     let mut result = Station { s: sched::new_nds_scheduler(), w: wifi::new_wifi(), irq: IrqCtl::default() };
     if let Some(air) = air {
-        wifi::attach(&mut result.w, air.clone(), fw, 0);
+        result.w.attach(air.clone(), fw, 0);
     }
     let w = &mut result;
     for i in 0..=2usize {
@@ -103,7 +103,7 @@ fn run(st: &mut [Station], until: i64) {
                 let mut at: i64 = 0;
                 while x.s.pop_due(&mut ev, &mut at) {
                     if ev == evWifi {
-                        wifi::on_event(&mut x.w, &mut x.s, &mut x.irq);
+                        x.w.on_event(&mut x.s, &mut x.irq);
                     }
                 }
             }
@@ -402,7 +402,7 @@ fn main() {
         let machine = |fw: Vec<u8>, host: bool| -> Box<Nds> {
             let mut result = nds::new_nds(rom.clone(), b9.clone(), b7.clone(), fw, false, nbDirect);
             if host {
-                nds::set_button(&mut result, nbA, true);
+                result.set_button(nbA, true);
             }
             result
         };
@@ -418,10 +418,10 @@ fn main() {
             const C: usize = 1;
             let mut f = 0isize;
             while f < 900 && (res(&link.machines[H], 0) != RES_MAGIC || res(&link.machines[C], 0) != RES_MAGIC) {
-                run_frames(&mut link, 1);
+                link.run_frames(1);
                 f += 1;
                 if f == 10 {
-                    nds::set_button(&mut link.machines[H], nbA, false);
+                    link.machines[H].set_button(nbA, false);
                 }
             }
             println!(
@@ -525,9 +525,9 @@ fn main() {
             const C2: usize = 0;
             const H2: usize = 1;
             for g in 0..f {
-                run_frames(&mut link2, 1);
+                link2.run_frames(1);
                 if g + 1 == 10 {
-                    nds::set_button(&mut link2.machines[H2], nbA, false);
+                    link2.machines[H2].set_button(nbA, false);
                 }
             }
             let mut same = link2.air.borrow().frames == link.air.borrow().frames;
@@ -553,7 +553,7 @@ fn main() {
             let mut host = machine(fw.clone(), true);
             let mut f = 0isize;
             while f < 900 && res(&host, 0) != RES_MAGIC {
-                nds::run_frame(&mut host);
+                host.run_frame();
                 f += 1;
             }
             check(res(&host, 0) == RES_MAGIC, "finished", &format!("{} frames", f));
@@ -571,7 +571,7 @@ fn main() {
             let mut client = machine(fw.clone(), false);
             let mut f = 0isize;
             while f < 900 && res(&client, 0) != RES_MAGIC {
-                nds::run_frame(&mut client);
+                client.run_frame();
                 f += 1;
             }
             check(res(&client, 0) == RES_MAGIC, "finished", &format!("{} frames", f));

@@ -98,7 +98,7 @@ fn main() {
         }
         cfg.keybindings.insert(KP_8, Input::UP);
         cfg.keybindings.insert(E_ACUTE, Input::A);
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         let back = load_config_file(&path);
         check(f, get_or(&back.keybindings, KP_8, Input::R) == Input::UP, "keypad 8 still bound to UP");
         check(f, get_or(&back.keybindings, E_ACUTE, Input::R) == Input::A, "e-acute still bound to A");
@@ -134,9 +134,9 @@ fn main() {
         cfg.keybindings = homerow_keybindings();
         cfg.keybindings.insert(KP_8, Input::SELECT);
         cfg.controller_bindings = HashMap::from([(0i32, Input::B), (1i32, Input::A)]);
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, same_settings(&load_config_file(&path), &cfg), "load(save(cfg)) = cfg");
-        save_config_file(&mut new_config(), &path);
+        new_config().save_config_file(&path);
         check(f, same_settings(&load_config_file(&path), &new_config()), "defaults round-trip too");
     }
 
@@ -145,26 +145,26 @@ fn main() {
         // Two dingbat processes read the file at start; a save must not write its
         // whole, stale copy over the other's changes.
         let path = j(&dir, "two.yml");
-        save_config_file(&mut new_config(), &path);
+        new_config().save_config_file(&path);
         let mut a = load_config_file(&path);
         let mut b = load_config_file(&path);
         a.volume = 40;
-        save_config_file(&mut a, &path);
+        a.save_config_file(&path);
         b.keybindings.insert(KP_8, Input::START);
-        save_config_file(&mut b, &path);
+        b.save_config_file(&path);
         let mut back = load_config_file(&path);
         check(f, back.volume == 40, "A's volume survives B's save");
         check(f, get_or(&back.keybindings, KP_8, Input::R) == Input::START, "B's binding is saved");
         // A saves again (its recents change): B's binding stays, A still has no
         // copy of it in memory.
         a.recents = vec!["/roms/x.gba".to_string()];
-        save_config_file(&mut a, &path);
+        a.save_config_file(&path);
         back = load_config_file(&path);
         check(f, get_or(&back.keybindings, KP_8, Input::R) == Input::START, "B's binding survives A's next save");
         check(f, back.recents == vec!["/roms/x.gba".to_string()] && back.volume == 40, "A's own changes are there");
         // A key both changed: the later save wins, as with one window.
         b.volume = 70;
-        save_config_file(&mut b, &path);
+        b.save_config_file(&path);
         check(f, load_config_file(&path).volume == 70, "the later change to one key wins");
     }
 
@@ -182,14 +182,14 @@ fn main() {
             "kept byte for byte as .bad",
         );
         cfg.volume = 55;
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, load_config_file(&path).volume == 55, "the next save writes a good file");
         check(f, read_file(&format!("{}.bad", path)) == GARBAGE, "and leaves the old one alone");
         // Damaged while running: the save moves it aside too, and a second damaged
         // file does not replace the first.
         fs::write(&path, format!("{}#2", GARBAGE)).unwrap();
         cfg.notice = String::new();
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, load_config_file(&path).volume == 55 && cfg.notice.len() > 0, "a save over a damaged file says so");
         check(
             f,
@@ -210,15 +210,15 @@ fn main() {
         // PORT: save_config_file returns nothing and cannot raise; a panic
         // would abort the test, which is the Nim's `raised`.
         let raised = false;
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, !raised, "save_config does not raise");
         check(f, cfg.save_error.len() > 0 && cfg.notice.len() > 0, "the failure is kept and reported");
         cfg.notice = String::new();
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, !raised && cfg.notice.len() == 0, "reported once, not on every save");
-        save_config_file(&mut cfg, &j(&dir, "writable.yml"));
+        cfg.save_config_file(&j(&dir, "writable.yml"));
         check(f, cfg.save_error.len() == 0, "a later good write clears it");
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, cfg.notice.len() > 0, "and a new failure is reported again");
     }
 
@@ -231,34 +231,32 @@ fn main() {
         chosen.bios_path = bios.clone();
         chosen.use_hle = false; // Settings: real BIOS, with the intro
         chosen.run_bios = true;
-        save_config_file(&mut chosen, &path);
+        chosen.save_config_file(&path);
         // `dingbat --hle game.gba`, and that run loads a ROM (which saves)
         let mut cfg = load_config_file(&path);
-        let boot = boot_settings(&cfg, &BootOverrides { use_hle: true, ..Default::default() });
+        let boot = cfg.boot_settings(&BootOverrides { use_hle: true, ..Default::default() });
         check(f, boot.use_hle && !boot.run_bios, "--hle boots HLE without the intro");
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         let next = load_config_file(&path);
         check(
             f,
             !next.use_hle && next.run_bios && next.bios_path == bios,
             "the next start still has the real BIOS the user chose",
         );
-        let skip = boot_settings(&next, &BootOverrides { run_bios: Some(false), ..Default::default() });
+        let skip = next.boot_settings(&BootOverrides { run_bios: Some(false), ..Default::default() });
         check(f, !skip.run_bios && !skip.use_hle, "--skip-bios skips a saved intro");
         check(
             f,
-            boot_settings(
-                &new_config(),
-                &BootOverrides { run_bios: Some(true), bios_path: bios.clone(), ..Default::default() },
-            )
-            .run_bios,
+            new_config()
+                .boot_settings(&BootOverrides { run_bios: Some(true), bios_path: bios.clone(), ..Default::default() })
+                .run_bios,
             "--run-bios with a BIOS argument runs the intro",
         );
-        let arg = boot_settings(&new_config(), &BootOverrides { bios_path: bios.clone(), ..Default::default() });
+        let arg = new_config().boot_settings(&BootOverrides { bios_path: bios.clone(), ..Default::default() });
         check(f, arg.bios_path == bios && !arg.use_hle, "a BIOS argument means the real BIOS");
         check(
             f,
-            describe(&BootOverrides { use_hle: true, run_bios: Some(false), ..Default::default() })
+            (&BootOverrides { use_hle: true, run_bios: Some(false), ..Default::default() }).describe()
                 == "--hle, --skip-bios",
             "the Settings window names the overrides",
         );
@@ -268,25 +266,25 @@ fn main() {
     {
         let mut cfg = new_config();
         cfg.use_hle = false; // "Real BIOS", no file set
-        let mut boot = boot_settings(&cfg, &BootOverrides::default());
+        let mut boot = cfg.boot_settings(&BootOverrides::default());
         check(f, boot.use_hle && !boot.run_bios && boot.note.len() > 0, "real BIOS, no file: HLE, and says why");
         cfg.use_hle = true;
         cfg.run_bios = true; // "Run BIOS intro", no file set
-        boot = boot_settings(&cfg, &BootOverrides::default());
+        boot = cfg.boot_settings(&BootOverrides::default());
         check(f, boot.use_hle && !boot.run_bios && boot.note.len() > 0, "intro, no file: skipped, and says why");
         check(f, boot.gb_run_bios, "the GB boot ROM setting is left alone");
         cfg.run_bios = false;
         cfg.use_hle = false;
         cfg.hle_after_bios = true; // "Real BIOS init, HLE SWI calls"
         cfg.bios_path = j(&dir, "moved_away.bin");
-        boot = boot_settings(&cfg, &BootOverrides::default());
+        boot = cfg.boot_settings(&BootOverrides::default());
         check(f, boot.use_hle && boot.note.len() > 0, "BIOS init + HLE, file missing: HLE");
         cfg.bios_path = j(&dir, "gba_bios.bin");
-        boot = boot_settings(&cfg, &BootOverrides::default());
+        boot = cfg.boot_settings(&BootOverrides::default());
         check(f, !boot.use_hle && boot.hle_after_bios && boot.note.len() == 0, "with the file: as configured");
         check(
             f,
-            boot_settings(&new_config(), &BootOverrides::default()).note.len() == 0,
+            new_config().boot_settings(&BootOverrides::default()).note.len() == 0,
             "HLE with no file needs no note",
         );
     }
@@ -319,7 +317,7 @@ fn main() {
         cfg.mp2k_hle = true;
         cfg.frame_size = 5;
         cfg.fullscreen = true;
-        reset_to_defaults(&mut cfg);
+        cfg.reset_to_defaults();
         let mut want = new_config();
         want.fullscreen = true; // where the window is, not a setting
         want.explorer_dir = j(&dir, "roms");
@@ -339,7 +337,7 @@ fn main() {
         let path = j(&dir, "frame.yml");
         let mut cfg = new_config();
         cfg.frame_size = 6;
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, load_config_file(&path).frame_size == 6, "6x comes back");
         fs::write(&path, "---\nframe_size: 99\n").unwrap();
         check(f, load_config_file(&path).frame_size == 8, "a hand-edited size is clamped");
@@ -352,7 +350,7 @@ fn main() {
         let mut cfg = load_config_file(&path);
         check(f, cfg.notice.len() == 0 && !cfg.rewind, "the file loads; its other keys hold");
         cfg.volume = 50;
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, !read_file(&path).contains("speed_mode"), "the retired key is gone after a save");
         check(f, !load_config_file(&path).rewind, "the kept keys survive the save");
     }
@@ -364,7 +362,7 @@ fn main() {
         let mut cfg = load_config_file(&j(&dir, "none.yml"));
         cfg.keybindings.insert(KP_8, Input::SELECT);
         let mut pending = cfg.clone();
-        check(f, same_file(&pending, &cfg), "an untouched copy: nothing to ask about");
+        check(f, pending.same_file(&cfg), "an untouched copy: nothing to ask about");
         pending.keybindings.insert(E_ACUTE, Input::A);
         pending.controller_bindings.insert(3, Input::START);
         check(
@@ -372,7 +370,7 @@ fn main() {
             !cfg.keybindings.contains_key(&E_ACUTE) && cfg.controller_bindings[&3] == Input::B,
             "the copy's edits never reach the live settings",
         );
-        check(f, !same_file(&pending, &cfg), "a new binding is an edit");
+        check(f, !pending.same_file(&cfg), "a new binding is an edit");
         // The widget rebuilds its tables on Apply: order must not count
         pending = cfg.clone();
         pending.keybindings = HashMap::new();
@@ -383,12 +381,12 @@ fn main() {
         for i in (0..=pairs.len() as isize - 1).rev() {
             pending.keybindings.insert(pairs[i as usize].0, pairs[i as usize].1);
         }
-        check(f, same_file(&pending, &cfg), "the same bindings made in another order: no edit");
+        check(f, pending.same_file(&cfg), "the same bindings made in another order: no edit");
         // Every field a Settings tab writes
         let edited = |change: &dyn Fn(&mut Config)| -> bool {
             let mut p = cfg.clone();
             change(&mut p);
-            !same_file(&p, &cfg)
+            !p.same_file(&cfg)
         };
         check(f, edited(&|c| c.bios_path = "/x/gba_bios.bin".to_string()), "BIOS file");
         check(f, edited(&|c| c.run_bios = true), "Run BIOS intro");
@@ -422,7 +420,7 @@ fn main() {
         let mut cfg = new_config();
         check(f, !cfg.fullscreen, "a fresh install starts in a window");
         cfg.fullscreen = true;
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         check(f, load_config_file(&path).fullscreen, "quitting fullscreen is remembered");
         check(f, start_fullscreen(true, true), "quit fullscreen, windows restored: fullscreen");
         check(f, !start_fullscreen(true, false), "quit fullscreen, windows closed at quit: a window");
@@ -525,7 +523,7 @@ fn main() {
             "a rev-1 file takes the new audio defaults and keeps the rest",
         );
         old.volume = 41;
-        save_config_file(&mut old, &path);
+        old.save_config_file(&path);
         let text = read_file(&path);
         check(
             f,
@@ -537,7 +535,7 @@ fn main() {
         let mut again = load_config_file(&path);
         again.pitch_correct_ff = false;
         again.audio_lowpass = false;
-        save_config_file(&mut again, &path);
+        again.save_config_file(&path);
         let back = load_config_file(&path);
         check(f, !back.pitch_correct_ff && !back.audio_lowpass, "turned off at rev 2, they stay off");
         check(f, new_config().pitch_correct_ff && new_config().audio_lowpass, "a fresh install starts with both on");

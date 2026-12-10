@@ -1013,10 +1013,10 @@ impl SchedHost for Gb {
         if kind == etAPUSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;
-            gb_dispatch(self, kind);
+            self.gb_dispatch(kind);
             self.apu.owns_audio = owned;
         } else {
-            gb_dispatch(self, kind)
+            self.gb_dispatch(kind)
         }
     }
 }

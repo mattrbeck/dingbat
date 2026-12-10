@@ -85,19 +85,19 @@ fn split_lines(s: &[u8]) -> Vec<Vec<u8>> {
 }
 
 fn tap(d: &Drive, emu: &mut Gba, key: Input) {
-    handle_input(emu, key, true);
+    emu.handle_input(key, true);
     for _ in 0..3 {
-        step_frame(emu);
+        emu.step_frame();
     }
-    handle_input(emu, key, false);
+    emu.handle_input(key, false);
     for _ in 0..d.gap {
-        step_frame(emu);
+        emu.step_frame();
     }
 }
 
 fn wait(emu: &mut Gba, n: isize) {
     for _ in 0..n {
-        step_frame(emu);
+        emu.step_frame();
     }
 }
 
@@ -150,7 +150,7 @@ fn dump(d: &mut Drive, emu: &mut Gba, label: &str) {
         if t.len() > best.len() {
             best = t;
         }
-        step_frame(emu);
+        emu.step_frame();
     }
     println!("--- {}", label);
     for l in &best {
@@ -172,7 +172,7 @@ fn run_suite(d: &Drive, emu: &mut Gba) {
     tap(d, emu, A);
     let mut f = 0;
     while ends(emu) == n && f < 60 * 600 {
-        step_frame(emu);
+        emu.step_frame();
         f += 1;
     }
     wait(emu, 10);
@@ -196,7 +196,7 @@ fn main() {
     let lle = bios.len() > 0;
     let mut emu = new_gba(&bios, &rom, lle, !lle, false).expect("new_gba");
     emu.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut emu).expect("post_init");
+    emu.post_init().expect("post_init");
     if std::env::var("NOWL").unwrap_or_default() == "1" {
         emu.cpu.attempt_waitloop_detection = false;
     }

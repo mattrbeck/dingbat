@@ -8,7 +8,7 @@
 
 #![allow(non_upper_case_globals)]
 
-use crate::nds::cpu::{arm_fixed, exec_arm_k, exec_thumb_k, thumb_fixed};
+use crate::nds::cpu::{arm_fixed, thumb_fixed};
 use crate::nds::*;
 use crate::nds::{boot::*, bus9::*, nds::*};
 
@@ -18,11 +18,13 @@ pub static THUMB_TABLE7: [ArmExec; 1024] = crate::nds_thumb_lut!(ArmExec, exec_t
 
 // --- I/O ---------------------------------------------------------------
 
-/// Bring the timeline to this CPU's clock before a register access.
-#[inline(always)]
-pub fn sync7(n: &mut Nds) {
-    if !n.dma7.dma_access {
-        n.sched.now = n.arm7.cycles;
+impl Nds {
+    /// Bring the timeline to this CPU's clock before a register access.
+    #[inline(always)]
+    pub fn sync7(&mut self) {
+        if !self.dma7.dma_access {
+            self.sched.now = self.arm7.cycles;
+        }
     }
 }
 
@@ -47,182 +49,184 @@ pub fn io7_steady(a: u32) -> bool {
     }
 }
 
-pub fn io7_read(n: &mut Nds, a: u32) -> u32 {
-    if (a & 0x00F0_0000u32) == 0x0010_0000u32 {
-        match a & 0x00FF_FFFCu32 {
-            0x10_0000 => return ipc::recv(&mut n.ipc, &mut n.irq9, &mut n.irq7, false),
-            0x10_0010 => {
-                return if n.cart.owner_arm7 {
-                    cart::read_data(&mut n.cart, &mut n.irq9, &mut n.irq7, &mut n.sched)
+impl Nds {
+    pub fn io7_read(&mut self, a: u32) -> u32 {
+        if (a & 0x00F0_0000u32) == 0x0010_0000u32 {
+            match a & 0x00FF_FFFCu32 {
+                0x10_0000 => return self.ipc.recv(&mut self.irq9, &mut self.irq7, false),
+                0x10_0010 => {
+                    return if self.cart.owner_arm7 {
+                        self.cart.read_data(&mut self.irq9, &mut self.irq7, &mut self.sched)
+                    } else {
+                        0u32
+                    };
+                }
+                _ => return 0,
+            }
+        }
+        if (a & 0x00FF_0000u32) >= 0x0080_0000u32 {
+            let lo = self.wifi.read16(&mut self.sched, &mut self.irq7, a) as u32;
+            let hi = self.wifi.read16(&mut self.sched, &mut self.irq7, a + 2) as u32;
+            return lo | (hi << 16);
+        }
+        let o = a & 0x00FF_FFFCu32;
+        match o {
+            0x004 => self.gpu.dispstat_read(&self.gpu.stat7) as u32 | ((self.gpu.vcount as u32) << 16),
+            0x0B0..=0x0DC => self.dma7.read_reg(o),
+            0x100..=0x10C => self.timers7.read_reg(&mut self.sched, o),
+            0x130 => self.input.keyinput() as u32 | ((self.input.keycnt7 as u32) << 16),
+            0x134 => {
+                // RCNT | EXTKEYIN
+                let rcnt = self.rtc.read_rcnt(&mut self.sched, &mut self.irq7) as u32;
+                rcnt | ((self.input.extkeyin() as u32) << 16)
+            }
+            0x138 => self.rtc.read_reg() as u32,
+            0x180 => self.ipc.read_sync(false),
+            0x184 => self.ipc.read_fifocnt(false),
+            0x1A0..=0x1B8 => {
+                if self.cart.owner_arm7 {
+                    self.cart.read_reg(&mut self.sched, o)
                 } else {
                     0u32
-                };
-            }
-            _ => return 0,
-        }
-    }
-    if (a & 0x00FF_0000u32) >= 0x0080_0000u32 {
-        let lo = wifi::read16(&mut n.wifi, &mut n.sched, &mut n.irq7, a) as u32;
-        let hi = wifi::read16(&mut n.wifi, &mut n.sched, &mut n.irq7, a + 2) as u32;
-        return lo | (hi << 16);
-    }
-    let o = a & 0x00FF_FFFCu32;
-    match o {
-        0x004 => gpu::dispstat_read(&n.gpu, &n.gpu.stat7) as u32 | ((n.gpu.vcount as u32) << 16),
-        0x0B0..=0x0DC => dma::read_reg(&n.dma7, o),
-        0x100..=0x10C => timers::read_reg(&mut n.timers7, &mut n.sched, o),
-        0x130 => input::keyinput(&n.input) as u32 | ((n.input.keycnt7 as u32) << 16),
-        0x134 => {
-            // RCNT | EXTKEYIN
-            let rcnt = rtc::read_rcnt(&mut n.rtc, &mut n.sched, &mut n.irq7) as u32;
-            rcnt | ((input::extkeyin(&n.input) as u32) << 16)
-        }
-        0x138 => rtc::read_reg(&mut n.rtc) as u32,
-        0x180 => ipc::read_sync(&n.ipc, false),
-        0x184 => ipc::read_fifocnt(&n.ipc, false),
-        0x1A0..=0x1B8 => {
-            if n.cart.owner_arm7 {
-                cart::read_reg(&mut n.cart, &mut n.sched, o)
-            } else {
-                0u32
-            }
-        }
-        0x1C0 => spi::read_reg(&mut n.spi, &mut n.sched, &mut n.irq7, o),
-        0x204 => {
-            // EXMEMSTAT | WIFIWAITCNT (the latter only with wifi powered: GBATEK)
-            ((n.exmemcnt & 0xFF80u16) | n.exmem7_lo) as u32
-                | (if (n.powcnt2 & 2) != 0 { (n.wifiwaitcnt as u32) << 16 } else { 0u32 })
-        }
-        0x208 | 0x210 | 0x214 => irq::read_reg(&n.irq7, o),
-        0x240 => n.gpu.vram.vramstat as u32 | ((n.wramcnt as u32) << 8),
-        0x300 => n.postflg7 as u32,
-        0x304 => n.powcnt2 as u32,
-        0x308 => n.biosprot,
-        0x400..=0x51C => spu::read_reg(&mut n.spu, o),
-        _ => {
-            note_unmapped(n, "arm7 io", a, false);
-            0
-        }
-    }
-}
-
-pub fn io7_write(n: &mut Nds, a: u32, v: u32, mask: u32) {
-    if (a & 0x00FF_0000u32) >= 0x0080_0000u32 {
-        // byte writes are ignored (GBATEK "DS Wifi I/O Map")
-        if (mask & 0xFFFF) == 0xFFFF {
-            wifi::write16(&mut n.wifi, &mut n.sched, &mut n.irq7, a, v as u16);
-        }
-        if (mask & 0xFFFF_0000u32) == 0xFFFF_0000u32 {
-            wifi::write16(&mut n.wifi, &mut n.sched, &mut n.irq7, a + 2, (v >> 16) as u16);
-        }
-        return;
-    }
-    let o = a & 0x00FF_FFFCu32;
-    match o {
-        0x004 => {
-            gpu::dispstat_write(&mut n.gpu.stat7, v as u16, mask as u16);
-            if (mask & 0xFFFF_0000u32) != 0 {
-                write_vcount(n, v >> 16);
-            }
-        }
-        0x204 => {
-            // EXMEMSTAT: the ARM7 sets only its own bits 0-6
-            if (mask & 0x7F) != 0 {
-                n.exmem7_lo = (n.exmem7_lo & !((mask & 0x7F) as u16)) | ((v & mask & 0x7F) as u16);
-                n.slot7_t = timing::slot_timing(n.exmem7_lo);
-            }
-            if (mask & 0x003F_0000u32) != 0 && (n.powcnt2 & 2) != 0 {
-                n.wifiwaitcnt =
-                    (n.wifiwaitcnt & !(((mask >> 16) & 0x3F) as u16)) | (((v >> 16) & (mask >> 16) & 0x3F) as u16);
-            }
-        }
-        0x0B0..=0x0DC => dma::write_reg::<Arm7Bus>(n, o, v, mask),
-        0x100..=0x10C => timers::write_reg(&mut n.timers7, &mut n.sched, o, v, mask),
-        0x130 => {
-            if (mask & 0xFFFF_0000u32) != 0 {
-                n.input.keycnt7 = (v >> 16) as u16;
-                let keycnt = n.input.keycnt7;
-                input::check_keypad_irq(&n.input, keycnt, &mut n.irq7);
-            }
-        }
-        0x134 => {
-            // RCNT (io/rtc.nim)
-            if (mask & 0xFFFF) != 0 {
-                rtc::write_rcnt(&mut n.rtc, &mut n.sched, &mut n.irq7, v as u16, mask as u16);
-            }
-        }
-        0x138 => {
-            if (mask & 0xFFFF) != 0 {
-                rtc::write_reg(&mut n.rtc, &mut n.sched, &mut n.irq7, v as u16);
-            }
-        }
-        0x180 => ipc::write_sync(&mut n.ipc, &mut n.irq9, &mut n.irq7, false, v, mask),
-        0x184 => ipc::write_fifocnt(&mut n.ipc, &mut n.irq9, &mut n.irq7, false, v, mask),
-        0x188 => ipc::send(&mut n.ipc, &mut n.irq9, &mut n.irq7, false, v),
-        0x1A0..=0x1B8 => {
-            if n.cart.owner_arm7 {
-                let pc = n.arm7.cur_pc;
-                cart::write_reg(&mut n.cart, &mut n.irq9, &mut n.irq7, &mut n.sched, o, v, mask, pc, true);
-            }
-        }
-        0x1C0 => {
-            if (mask & 0xFFFF) != 0 {
-                spi::write_cnt(&mut n.spi, &mut n.sched, &mut n.irq7, v, mask);
-            }
-            if (mask & 0x00FF_0000u32) != 0 {
-                spi::write_data(&mut n.spi, &mut n.sched, &mut n.irq7, &mut n.input, (v >> 16) as u8);
-            }
-        }
-        0x208 | 0x210 | 0x214 => irq::write_reg(&mut n.irq7, o, v, mask),
-        0x300 => {
-            // POSTFLG: only BIOS code can set it, nothing can clear it
-            if (mask & 0xFF) != 0 && n.arm7.cur_pc < 0x4000 {
-                n.postflg7 = n.postflg7 | (v & 1) as u8;
-            }
-            if (mask & 0xFF00) != 0 {
-                // HALTCNT: 2 = halt, 3 = sleep (nds.nim `sleep_for`); 1 (GBA mode)
-                // is not supported and does nothing
-                let mode = (v >> 14) & 3;
-                if mode >= 2 {
-                    n.arm7.halted = true;
-                }
-                if mode == 3 {
-                    n.sleeping = true;
                 }
             }
-        }
-        0x304 => {
-            if (mask & 0xFFFF) != 0 {
-                n.powcnt2 = v as u16 & 3;
+            0x1C0 => self.spi.read_reg(&mut self.sched, &mut self.irq7, o),
+            0x204 => {
+                // EXMEMSTAT | WIFIWAITCNT (the latter only with wifi powered: GBATEK)
+                ((self.exmemcnt & 0xFF80u16) | self.exmem7_lo) as u32
+                    | (if (self.powcnt2 & 2) != 0 { (self.wifiwaitcnt as u32) << 16 } else { 0u32 })
+            }
+            0x208 | 0x210 | 0x214 => self.irq7.read_reg(o),
+            0x240 => self.gpu.vram.vramstat as u32 | ((self.wramcnt as u32) << 8),
+            0x300 => self.postflg7 as u32,
+            0x304 => self.powcnt2 as u32,
+            0x308 => self.biosprot,
+            0x400..=0x51C => self.spu.read_reg(o),
+            _ => {
+                self.note_unmapped("arm7 io", a, false);
+                0
             }
         }
-        0x308 => {
-            // write-once (the BIOS sets 0x1205; bit 0 is ignored)
-            if n.biosprot == 0 {
-                n.biosprot = v & mask & 0x3FFE;
+    }
+
+    pub fn io7_write(&mut self, a: u32, v: u32, mask: u32) {
+        if (a & 0x00FF_0000u32) >= 0x0080_0000u32 {
+            // byte writes are ignored (GBATEK "DS Wifi I/O Map")
+            if (mask & 0xFFFF) == 0xFFFF {
+                self.wifi.write16(&mut self.sched, &mut self.irq7, a, v as u16);
+            }
+            if (mask & 0xFFFF_0000u32) == 0xFFFF_0000u32 {
+                self.wifi.write16(&mut self.sched, &mut self.irq7, a + 2, (v >> 16) as u16);
+            }
+            return;
+        }
+        let o = a & 0x00FF_FFFCu32;
+        match o {
+            0x004 => {
+                self.gpu.stat7.dispstat_write(v as u16, mask as u16);
+                if (mask & 0xFFFF_0000u32) != 0 {
+                    self.write_vcount(v >> 16);
+                }
+            }
+            0x204 => {
+                // EXMEMSTAT: the ARM7 sets only its own bits 0-6
+                if (mask & 0x7F) != 0 {
+                    self.exmem7_lo = (self.exmem7_lo & !((mask & 0x7F) as u16)) | ((v & mask & 0x7F) as u16);
+                    self.slot7_t = timing::slot_timing(self.exmem7_lo);
+                }
+                if (mask & 0x003F_0000u32) != 0 && (self.powcnt2 & 2) != 0 {
+                    self.wifiwaitcnt = (self.wifiwaitcnt & !(((mask >> 16) & 0x3F) as u16))
+                        | (((v >> 16) & (mask >> 16) & 0x3F) as u16);
+                }
+            }
+            0x0B0..=0x0DC => self.write_reg::<Arm7Bus>(o, v, mask),
+            0x100..=0x10C => self.timers7.write_reg(&mut self.sched, o, v, mask),
+            0x130 => {
+                if (mask & 0xFFFF_0000u32) != 0 {
+                    self.input.keycnt7 = (v >> 16) as u16;
+                    let keycnt = self.input.keycnt7;
+                    self.input.check_keypad_irq(keycnt, &mut self.irq7);
+                }
+            }
+            0x134 => {
+                // RCNT (io/rtc.nim)
+                if (mask & 0xFFFF) != 0 {
+                    self.rtc.write_rcnt(&mut self.sched, &mut self.irq7, v as u16, mask as u16);
+                }
+            }
+            0x138 => {
+                if (mask & 0xFFFF) != 0 {
+                    self.rtc.write_reg(&mut self.sched, &mut self.irq7, v as u16);
+                }
+            }
+            0x180 => self.ipc.write_sync(&mut self.irq9, &mut self.irq7, false, v, mask),
+            0x184 => self.ipc.write_fifocnt(&mut self.irq9, &mut self.irq7, false, v, mask),
+            0x188 => self.ipc.send(&mut self.irq9, &mut self.irq7, false, v),
+            0x1A0..=0x1B8 => {
+                if self.cart.owner_arm7 {
+                    let pc = self.arm7.cur_pc;
+                    self.cart.write_reg(&mut self.irq9, &mut self.irq7, &mut self.sched, o, v, mask, pc, true);
+                }
+            }
+            0x1C0 => {
+                if (mask & 0xFFFF) != 0 {
+                    self.spi.write_cnt(&mut self.sched, &mut self.irq7, v, mask);
+                }
+                if (mask & 0x00FF_0000u32) != 0 {
+                    self.spi.write_data(&mut self.sched, &mut self.irq7, &mut self.input, (v >> 16) as u8);
+                }
+            }
+            0x208 | 0x210 | 0x214 => self.irq7.write_reg(o, v, mask),
+            0x300 => {
+                // POSTFLG: only BIOS code can set it, nothing can clear it
+                if (mask & 0xFF) != 0 && self.arm7.cur_pc < 0x4000 {
+                    self.postflg7 = self.postflg7 | (v & 1) as u8;
+                }
+                if (mask & 0xFF00) != 0 {
+                    // HALTCNT: 2 = halt, 3 = sleep (nds.nim `sleep_for`); 1 (GBA mode)
+                    // is not supported and does nothing
+                    let mode = (v >> 14) & 3;
+                    if mode >= 2 {
+                        self.arm7.halted = true;
+                    }
+                    if mode == 3 {
+                        self.sleeping = true;
+                    }
+                }
+            }
+            0x304 => {
+                if (mask & 0xFFFF) != 0 {
+                    self.powcnt2 = v as u16 & 3;
+                }
+            }
+            0x308 => {
+                // write-once (the BIOS sets 0x1205; bit 0 is ignored)
+                if self.biosprot == 0 {
+                    self.biosprot = v & mask & 0x3FFE;
+                }
+            }
+            0x400..=0x51C => self.spu.write_reg(o, v, mask),
+            _ => self.note_unmapped("arm7 io", a, true),
+        }
+    }
+
+    // --- Memory ------------------------------------------------------------
+
+    /// 0x03xxxxxx on the ARM7: the shared WRAM part it owns, or its own WRAM.
+    #[inline]
+    pub fn wram7(&mut self, a: u32, shared: &mut bool) -> isize {
+        if a < 0x03800000u32 {
+            *shared = true;
+            match self.wramcnt {
+                1 => return (a & 0x3FFF) as isize,
+                2 => return 0x4000 + (a & 0x3FFF) as isize,
+                3 => return (a & 0x7FFF) as isize,
+                _ => {}
             }
         }
-        0x400..=0x51C => spu::write_reg(&mut n.spu, o, v, mask),
-        _ => note_unmapped(n, "arm7 io", a, true),
+        *shared = false;
+        (a & 0xFFFF) as isize
     }
-}
-
-// --- Memory ------------------------------------------------------------
-
-/// 0x03xxxxxx on the ARM7: the shared WRAM part it owns, or its own WRAM.
-#[inline]
-pub fn wram7(n: &mut Nds, a: u32, shared: &mut bool) -> isize {
-    if a < 0x03800000u32 {
-        *shared = true;
-        match n.wramcnt {
-            1 => return (a & 0x3FFF) as isize,
-            2 => return 0x4000 + (a & 0x3FFF) as isize,
-            3 => return (a & 0x7FFF) as isize,
-            _ => {}
-        }
-    }
-    *shared = false;
-    (a & 0xFFFF) as isize
 }
 
 /// read7's `rd` template.
@@ -237,91 +241,94 @@ pub fn read7_rd<const width: isize>(s: &[u8], i: isize) -> u32 {
     }
 }
 
-pub fn read7<const width: isize>(n: &mut Nds, a: u32) -> u32 {
-    match a >> 24 {
-        0x00 => {
-            // BIOSPROT: only code inside the BIOS reads it, and only code below
-            // BIOSPROT reads below BIOSPROT; anything else reads 0xFF bytes.
-            if a >= 0x4000 {
-                0u32
-            } else if n.arm7.cur_pc < (if a < n.biosprot { n.biosprot } else { 0x4000u32 }) {
-                read7_rd::<width>(&n.bios7, a as isize)
-            } else if width == 32 {
-                0xFFFF_FFFFu32
-            } else if width == 16 {
-                0xFFFFu32
-            } else {
-                0xFFu32
-            }
-        }
-        0x02 => {
-            // memory's side of anything the ARM9's data cache holds (bus9.nim dc_*)
-            if dc_apart(n, (a & 0x3FFFFF) as isize) {
-                dc_mem_read::<width>(n, (a & 0x3FFFFF) as isize)
-            } else {
-                read7_rd::<width>(&n.main_ram, (a & 0x3FFFFF) as isize)
-            }
-        }
-        0x03 => {
-            let mut shared = false;
-            let i = wram7(n, a, &mut shared);
-            if shared { read7_rd::<width>(&n.shared_wram, i) } else { read7_rd::<width>(&n.arm7_wram, i) }
-        }
-        0x04 => {
-            sync7(n);
-            n.arm7.attn = true; // a read side effect may raise an IRQ (arm/cpu.nim run)
-            n.dev7 = true; // a device: what an event may change (arm/cpu.nim loop_edge)
-            if !io7_steady(a) {
-                // the IPC FIFO pop is seen by the ARM9 too; the rest only by this CPU
-                if (a & 0x00FF_FFFCu32) == 0x10_0000 {
-                    n.idle_epoch += 1;
-                } else {
-                    n.idle_epoch7 += 1;
-                }
-            }
-            if (a & 0x00FF_0000u32) >= 0x0080_0000u32 {
-                // wifi: 16-bit ports with read side effects, so only the halfwords
-                // actually accessed are read (a byte read reads its halfword)
-                if width == 32 {
-                    let lo = wifi::read16(&mut n.wifi, &mut n.sched, &mut n.irq7, a) as u32;
-                    let hi = wifi::read16(&mut n.wifi, &mut n.sched, &mut n.irq7, a + 2) as u32;
-                    return lo | (hi << 16);
+impl Nds {
+    pub fn read7<const width: isize>(&mut self, a: u32) -> u32 {
+        match a >> 24 {
+            0x00 => {
+                // BIOSPROT: only code inside the BIOS reads it, and only code below
+                // BIOSPROT reads below BIOSPROT; anything else reads 0xFF bytes.
+                if a >= 0x4000 {
+                    0u32
+                } else if self.arm7.cur_pc < (if a < self.biosprot { self.biosprot } else { 0x4000u32 }) {
+                    read7_rd::<width>(&self.bios7, a as isize)
+                } else if width == 32 {
+                    0xFFFF_FFFFu32
                 } else if width == 16 {
-                    return wifi::read16(&mut n.wifi, &mut n.sched, &mut n.irq7, a) as u32;
+                    0xFFFFu32
                 } else {
-                    return ((wifi::read16(&mut n.wifi, &mut n.sched, &mut n.irq7, a & !1u32) as u32) >> ((a & 1) * 8))
-                        & 0xFF;
+                    0xFFu32
                 }
             }
-            let w = io7_read(n, a & !3u32);
-            // PORT: dropped when defined(ndsdebug) (log_io)
-            if width == 32 {
-                w
-            } else if width == 16 {
-                (w >> ((a & 2) * 8)) & 0xFFFF
-            } else {
-                (w >> ((a & 3) * 8)) & 0xFF
+            0x02 => {
+                // memory's side of anything the ARM9's data cache holds (bus9.nim dc_*)
+                if self.dc_apart((a & 0x3FFFFF) as isize) {
+                    self.dc_mem_read::<width>((a & 0x3FFFFF) as isize)
+                } else {
+                    read7_rd::<width>(&self.main_ram, (a & 0x3FFFFF) as isize)
+                }
             }
-        }
-        0x06 => {
-            n.dev7 = true;
-            let off = (a & 0x3FFFF) as isize;
-            // PORT: dropped when defined(nds_cap_survey)
-            if width == 32 {
-                vram::read32(&mut n.gpu.vram, vrArm7, off)
-            } else if width == 16 {
-                vram::read16(&mut n.gpu.vram, vrArm7, off) as u32
-            } else {
-                vram::read8(&mut n.gpu.vram, vrArm7, off) as u32
+            0x03 => {
+                let mut shared = false;
+                let i = self.wram7(a, &mut shared);
+                if shared { read7_rd::<width>(&self.shared_wram, i) } else { read7_rd::<width>(&self.arm7_wram, i) }
             }
-        }
-        0x08 | 0x09 | 0x0A => {
-            n.dev7 = true;
-            slot2_read::<width>(n, a, false)
-        }
-        _ => {
-            note_unmapped(n, "arm7", a, false);
-            0u32
+            0x04 => {
+                self.sync7();
+                self.arm7.attn = true; // a read side effect may raise an IRQ (arm/cpu.nim run)
+                self.dev7 = true; // a device: what an event may change (arm/cpu.nim loop_edge)
+                if !io7_steady(a) {
+                    // the IPC FIFO pop is seen by the ARM9 too; the rest only by this CPU
+                    if (a & 0x00FF_FFFCu32) == 0x10_0000 {
+                        self.idle_epoch += 1;
+                    } else {
+                        self.idle_epoch7 += 1;
+                    }
+                }
+                if (a & 0x00FF_0000u32) >= 0x0080_0000u32 {
+                    // wifi: 16-bit ports with read side effects, so only the halfwords
+                    // actually accessed are read (a byte read reads its halfword)
+                    if width == 32 {
+                        let lo = self.wifi.read16(&mut self.sched, &mut self.irq7, a) as u32;
+                        let hi = self.wifi.read16(&mut self.sched, &mut self.irq7, a + 2) as u32;
+                        return lo | (hi << 16);
+                    } else if width == 16 {
+                        return self.wifi.read16(&mut self.sched, &mut self.irq7, a) as u32;
+                    } else {
+                        return ((self.wifi.read16(&mut self.sched, &mut self.irq7, a & !1u32) as u32)
+                            >> ((a & 1) * 8))
+                            & 0xFF;
+                    }
+                }
+                let w = self.io7_read(a & !3u32);
+                // PORT: dropped when defined(ndsdebug) (log_io)
+                if width == 32 {
+                    w
+                } else if width == 16 {
+                    (w >> ((a & 2) * 8)) & 0xFFFF
+                } else {
+                    (w >> ((a & 3) * 8)) & 0xFF
+                }
+            }
+            0x06 => {
+                self.dev7 = true;
+                let off = (a & 0x3FFFF) as isize;
+                // PORT: dropped when defined(nds_cap_survey)
+                if width == 32 {
+                    self.gpu.vram.read32(vrArm7, off)
+                } else if width == 16 {
+                    self.gpu.vram.read16(vrArm7, off) as u32
+                } else {
+                    self.gpu.vram.read8(vrArm7, off) as u32
+                }
+            }
+            0x08 | 0x09 | 0x0A => {
+                self.dev7 = true;
+                self.slot2_read::<width>(a, false)
+            }
+            _ => {
+                self.note_unmapped("arm7", a, false);
+                0u32
+            }
         }
     }
 }
@@ -348,113 +355,115 @@ pub fn write7_wr<const width: isize>(s: &mut [u8], i: isize, v: u32) -> bool {
     false
 }
 
-pub fn write7<const width: isize>(n: &mut Nds, a: u32, v: u32) {
-    // PORT: watch_write dropped (its body is when defined(ndsdebug))
-    if (a >> 24) - 2 >= 2 {
-        n.idle_epoch += 1; // I/O, VRAM, slot 2
+impl Nds {
+    pub fn write7<const width: isize>(&mut self, a: u32, v: u32) {
+        // PORT: watch_write dropped (its body is when defined(ndsdebug))
+        if (a >> 24) - 2 >= 2 {
+            self.idle_epoch += 1; // I/O, VRAM, slot 2
+        }
+        match a >> 24 {
+            0x02 => {
+                let i = (a & 0x3FFFFF) as isize;
+                let held = self.tm.slot_of[(i >> 5) as usize];
+                if held != 0 {
+                    // memory behind the ARM9's caches changes
+                    if held >= timing::IC_ONE {
+                        self.ic_keep(i >> 5);
+                    }
+                    if (held & 0xFF) != 0 {
+                        self.dc_write::<width>(i, v, false, false);
+                    } else if write7_wr::<width>(&mut self.main_ram, i, v) {
+                        self.idle_epoch += 1;
+                    }
+                    self.idle_epoch += 1;
+                } else if write7_wr::<width>(&mut self.main_ram, i, v) {
+                    self.idle_epoch += 1;
+                }
+            }
+            0x03 => {
+                let mut shared = false;
+                let i = self.wram7(a, &mut shared);
+                if shared {
+                    if write7_wr::<width>(&mut self.shared_wram, i, v) {
+                        self.idle_epoch += 1;
+                    }
+                } else if write7_wr::<width>(&mut self.arm7_wram, i, v) {
+                    self.idle_epoch7 += 1;
+                }
+            }
+            0x04 => {
+                let sh = (a & 3) * 8;
+                let mask = if width == 32 {
+                    0xFFFF_FFFFu32
+                } else if width == 16 {
+                    0xFFFFu32 << sh
+                } else {
+                    0xFFu32 << sh
+                };
+                // PORT: dropped when defined(ndsdebug) (log_io)
+                self.arm7.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/cpu.nim run)
+                self.io7_write(a & !3u32, v << sh, mask);
+            }
+            0x06 => {
+                let off = (a & 0x3FFFF) as isize;
+                if width == 32 {
+                    self.gpu.vram.write32(vrArm7, off, v);
+                } else if width == 16 {
+                    self.gpu.vram.write16(vrArm7, off, v as u16);
+                } else {
+                    self.gpu.vram.write8(vrArm7, off, v as u8);
+                }
+            }
+            0x08 | 0x09 | 0x0A => self.slot2_write::<width>(a, v, false),
+            0x00 => {}
+            _ => self.note_unmapped("arm7", a, true),
+        }
     }
-    match a >> 24 {
-        0x02 => {
-            let i = (a & 0x3FFFFF) as isize;
-            let held = n.tm.slot_of[(i >> 5) as usize];
-            if held != 0 {
-                // memory behind the ARM9's caches changes
-                if held >= timing::IC_ONE {
-                    ic_keep(n, i >> 5);
-                }
-                if (held & 0xFF) != 0 {
-                    dc_write::<width>(n, i, v, false, false);
-                } else if write7_wr::<width>(&mut n.main_ram, i, v) {
-                    n.idle_epoch += 1;
-                }
-                n.idle_epoch += 1;
-            } else if write7_wr::<width>(&mut n.main_ram, i, v) {
-                n.idle_epoch += 1;
+
+    // --- CPU mixins --------------------------------------------------------
+
+    /// A data access takes the ARM7's one bus between two opcode fetches, so
+    /// the next fetch is nonsequential (bus7.nim has the evidence).
+    #[inline(always)]
+    pub fn break_fetch7(&mut self) {
+        self.last_fetch7 = self.last_fetch7 | 1;
+    }
+
+    #[inline]
+    pub fn data_cost7<const width: isize>(&mut self, a: u32) {
+        if self.dma7.dma_access {
+            return;
+        }
+        let seq = a == self.last_data7 + (if width == 32 { 4u32 } else { 2u32 });
+        self.last_data7 = a;
+        self.break_fetch7();
+        if (a >> 23) == 0x09 {
+            // 0x04800000-0x04FFFFFF: the wifi regions
+            self.wait7 += timing::wifi7(self.wifiwaitcnt, a, width, seq);
+        } else {
+            self.wait7 += timing::data7(a >> 24, width, seq, &self.slot7_t);
+        }
+    }
+
+    #[inline]
+    pub fn fetch_cost7<const width: isize>(&mut self, a: u32) {
+        self.last_data7 = timing::NO_ADDR;
+        let after_data = a == (self.last_fetch7 & !1u32) + (if width == 32 { 4u32 } else { 2u32 });
+        let seq = a == self.last_fetch7 + (if width == 32 { 4u32 } else { 2u32 });
+        // a backward branch's target: a loop head (arm/cpu.nim loop_edge)
+        if !seq && !after_data && a <= self.last_fetch7 {
+            if self.arm7.wl_cold > 0 {
+                self.arm7.wl_cold -= 1;
+            } else if self.arm7.wl_on {
+                self.loop_edge::<Arm7Bus>();
             }
         }
-        0x03 => {
-            let mut shared = false;
-            let i = wram7(n, a, &mut shared);
-            if shared {
-                if write7_wr::<width>(&mut n.shared_wram, i, v) {
-                    n.idle_epoch += 1;
-                }
-            } else if write7_wr::<width>(&mut n.arm7_wram, i, v) {
-                n.idle_epoch7 += 1;
-            }
+        self.last_fetch7 = a;
+        let top = a >> 24;
+        self.wait7 += timing::code7(top, width, seq, &self.slot7_t);
+        if !seq && !after_data {
+            self.wait7 += timing::code7(top, width, true, &self.slot7_t);
         }
-        0x04 => {
-            let sh = (a & 3) * 8;
-            let mask = if width == 32 {
-                0xFFFF_FFFFu32
-            } else if width == 16 {
-                0xFFFFu32 << sh
-            } else {
-                0xFFu32 << sh
-            };
-            // PORT: dropped when defined(ndsdebug) (log_io)
-            n.arm7.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/cpu.nim run)
-            io7_write(n, a & !3u32, v << sh, mask);
-        }
-        0x06 => {
-            let off = (a & 0x3FFFF) as isize;
-            if width == 32 {
-                vram::write32(&mut n.gpu.vram, vrArm7, off, v);
-            } else if width == 16 {
-                vram::write16(&mut n.gpu.vram, vrArm7, off, v as u16);
-            } else {
-                vram::write8(&mut n.gpu.vram, vrArm7, off, v as u8);
-            }
-        }
-        0x08 | 0x09 | 0x0A => slot2_write::<width>(n, a, v, false),
-        0x00 => {}
-        _ => note_unmapped(n, "arm7", a, true),
-    }
-}
-
-// --- CPU mixins --------------------------------------------------------
-
-/// A data access takes the ARM7's one bus between two opcode fetches, so
-/// the next fetch is nonsequential (bus7.nim has the evidence).
-#[inline(always)]
-pub fn break_fetch7(n: &mut Nds) {
-    n.last_fetch7 = n.last_fetch7 | 1;
-}
-
-#[inline]
-pub fn data_cost7<const width: isize>(n: &mut Nds, a: u32) {
-    if n.dma7.dma_access {
-        return;
-    }
-    let seq = a == n.last_data7 + (if width == 32 { 4u32 } else { 2u32 });
-    n.last_data7 = a;
-    break_fetch7(n);
-    if (a >> 23) == 0x09 {
-        // 0x04800000-0x04FFFFFF: the wifi regions
-        n.wait7 += timing::wifi7(n.wifiwaitcnt, a, width, seq);
-    } else {
-        n.wait7 += timing::data7(a >> 24, width, seq, &n.slot7_t);
-    }
-}
-
-#[inline]
-pub fn fetch_cost7<const width: isize>(n: &mut Nds, a: u32) {
-    n.last_data7 = timing::NO_ADDR;
-    let after_data = a == (n.last_fetch7 & !1u32) + (if width == 32 { 4u32 } else { 2u32 });
-    let seq = a == n.last_fetch7 + (if width == 32 { 4u32 } else { 2u32 });
-    // a backward branch's target: a loop head (arm/cpu.nim loop_edge)
-    if !seq && !after_data && a <= n.last_fetch7 {
-        if n.arm7.wl_cold > 0 {
-            n.arm7.wl_cold -= 1;
-        } else if n.arm7.wl_on {
-            cpu::loop_edge::<Arm7Bus>(n);
-        }
-    }
-    n.last_fetch7 = a;
-    let top = a >> 24;
-    n.wait7 += timing::code7(top, width, seq, &n.slot7_t);
-    if !seq && !after_data {
-        n.wait7 += timing::code7(top, width, true, &n.slot7_t);
     }
 }
 
@@ -464,12 +473,14 @@ pub fn wram7_fast(a: u32) -> bool {
     (a >> 23) == 7
 }
 
-#[inline(always)]
-pub fn wram7_charge(n: &mut Nds, a: u32) {
-    if !n.dma7.dma_access {
-        n.last_data7 = a;
-        break_fetch7(n);
-        n.wait7 += 2;
+impl Nds {
+    #[inline(always)]
+    pub fn wram7_charge(&mut self, a: u32) {
+        if !self.dma7.dma_access {
+            self.last_data7 = a;
+            self.break_fetch7();
+            self.wait7 += 2;
+        }
     }
 }
 
@@ -479,93 +490,95 @@ pub fn wram7_ptr(a: u32) -> usize {
     (a & 0xFFFF) as usize
 }
 
-/// write7's own-WRAM store: only a change can end a polling loop.
-#[inline(always)]
-pub fn wram7_store<const width: isize>(n: &mut Nds, a: u32, v: u32) {
-    wram7_charge(n, a);
-    sync7(n);
-    // PORT: watch_write dropped (its body is when defined(ndsdebug))
-    let p = wram7_ptr(a);
-    if width == 32 {
-        if ld32(&n.arm7_wram, p) != v {
-            n.idle_epoch7 += 1;
-            st32(&mut n.arm7_wram, p, v);
-        }
-    } else if width == 16 {
-        if ld16(&n.arm7_wram, p) != v as u16 {
-            n.idle_epoch7 += 1;
-            st16(&mut n.arm7_wram, p, v as u16);
-        }
-    } else if n.arm7_wram[p] != v as u8 {
-        n.idle_epoch7 += 1;
-        n.arm7_wram[p] = v as u8;
-    }
-}
-
-pub fn fetch_page7(n: &mut Nds, a: u32) {
-    n.fpage7 = NO_PAGE;
-    match a >> 24 {
-        0x00 => {
-            if a >= 0x4000 {
-                return;
+impl Nds {
+    /// write7's own-WRAM store: only a change can end a polling loop.
+    #[inline(always)]
+    pub fn wram7_store<const width: isize>(&mut self, a: u32, v: u32) {
+        self.wram7_charge(a);
+        self.sync7();
+        // PORT: watch_write dropped (its body is when defined(ndsdebug))
+        let p = wram7_ptr(a);
+        if width == 32 {
+            if ld32(&self.arm7_wram, p) != v {
+                self.idle_epoch7 += 1;
+                st32(&mut self.arm7_wram, p, v);
             }
-            n.fptr7 = HostPtr { mem: nmBios7, off: a & 0x3000 };
-        }
-        0x02 => {
-            let p = ((a & 0x3FFFFF) >> 12) as isize;
-            if n.tm.page_apart[p as usize] != 0 {
-                return;
+        } else if width == 16 {
+            if ld16(&self.arm7_wram, p) != v as u16 {
+                self.idle_epoch7 += 1;
+                st16(&mut self.arm7_wram, p, v as u16);
             }
-            n.fptr7 = HostPtr { mem: nmMainRam, off: (p << 12) as u32 };
+        } else if self.arm7_wram[p] != v as u8 {
+            self.idle_epoch7 += 1;
+            self.arm7_wram[p] = v as u8;
         }
-        0x03 => {
-            let mut shared = false;
-            let i = wram7(n, a & !0xFFFu32, &mut shared);
-            n.fptr7 = if shared {
-                HostPtr { mem: nmSharedWram, off: i as u32 }
-            } else {
-                HostPtr { mem: nmArm7Wram, off: i as u32 }
-            };
-        }
-        _ => return,
     }
-    n.fseq7 = [timing::code7(a >> 24, 16, true, &n.slot7_t), timing::code7(a >> 24, 32, true, &n.slot7_t)];
-    n.fjump7 = [
-        timing::code7(a >> 24, 16, false, &n.slot7_t) + n.fseq7[0],
-        timing::code7(a >> 24, 32, false, &n.slot7_t) + n.fseq7[1],
-    ];
-    n.fpage7 = a >> 12;
-}
 
-#[inline(never)]
-pub fn fetch_slow7<const width: isize>(n: &mut Nds, a: u32) -> u32 {
-    fetch_cost7::<width>(n, a);
-    let result = read7::<width>(n, a);
-    if (a >> 12) != n.fpage7 {
-        fetch_page7(n, a);
-    }
-    result
-}
-
-#[inline(always)]
-pub fn fetch_jump7<const width: isize>(n: &mut Nds, a: u32) {
-    let k: usize = if width == 32 { 1 } else { 0 };
-    n.last_data7 = timing::NO_ADDR;
-    if a == (n.last_fetch7 & !1u32) + (if width == 32 { 4u32 } else { 2u32 }) {
-        // the next opcode after a data access that broke the sequence
-        n.last_fetch7 = a;
-        n.wait7 += n.fjump7[k] - n.fseq7[k];
-    } else {
-        if a <= n.last_fetch7 {
-            // a backward branch's target: a loop head
-            if n.arm7.wl_cold > 0 {
-                n.arm7.wl_cold -= 1;
-            } else if n.arm7.wl_on {
-                cpu::loop_edge::<Arm7Bus>(n);
+    pub fn fetch_page7(&mut self, a: u32) {
+        self.fpage7 = NO_PAGE;
+        match a >> 24 {
+            0x00 => {
+                if a >= 0x4000 {
+                    return;
+                }
+                self.fptr7 = HostPtr { mem: nmBios7, off: a & 0x3000 };
             }
+            0x02 => {
+                let p = ((a & 0x3FFFFF) >> 12) as isize;
+                if self.tm.page_apart[p as usize] != 0 {
+                    return;
+                }
+                self.fptr7 = HostPtr { mem: nmMainRam, off: (p << 12) as u32 };
+            }
+            0x03 => {
+                let mut shared = false;
+                let i = self.wram7(a & !0xFFFu32, &mut shared);
+                self.fptr7 = if shared {
+                    HostPtr { mem: nmSharedWram, off: i as u32 }
+                } else {
+                    HostPtr { mem: nmArm7Wram, off: i as u32 }
+                };
+            }
+            _ => return,
         }
-        n.last_fetch7 = a;
-        n.wait7 += n.fjump7[k];
+        self.fseq7 = [timing::code7(a >> 24, 16, true, &self.slot7_t), timing::code7(a >> 24, 32, true, &self.slot7_t)];
+        self.fjump7 = [
+            timing::code7(a >> 24, 16, false, &self.slot7_t) + self.fseq7[0],
+            timing::code7(a >> 24, 32, false, &self.slot7_t) + self.fseq7[1],
+        ];
+        self.fpage7 = a >> 12;
+    }
+
+    #[inline(never)]
+    pub fn fetch_slow7<const width: isize>(&mut self, a: u32) -> u32 {
+        self.fetch_cost7::<width>(a);
+        let result = self.read7::<width>(a);
+        if (a >> 12) != self.fpage7 {
+            self.fetch_page7(a);
+        }
+        result
+    }
+
+    #[inline(always)]
+    pub fn fetch_jump7<const width: isize>(&mut self, a: u32) {
+        let k: usize = if width == 32 { 1 } else { 0 };
+        self.last_data7 = timing::NO_ADDR;
+        if a == (self.last_fetch7 & !1u32) + (if width == 32 { 4u32 } else { 2u32 }) {
+            // the next opcode after a data access that broke the sequence
+            self.last_fetch7 = a;
+            self.wait7 += self.fjump7[k] - self.fseq7[k];
+        } else {
+            if a <= self.last_fetch7 {
+                // a backward branch's target: a loop head
+                if self.arm7.wl_cold > 0 {
+                    self.arm7.wl_cold -= 1;
+                } else if self.arm7.wl_on {
+                    self.loop_edge::<Arm7Bus>();
+                }
+            }
+            self.last_fetch7 = a;
+            self.wait7 += self.fjump7[k];
+        }
     }
 }
 
@@ -580,60 +593,60 @@ impl ArmBus for Arm7Bus {
     #[inline]
     fn read8(n: &mut Nds, a: u32) -> u32 {
         if wram7_fast(a) {
-            wram7_charge(n, a);
+            n.wram7_charge(a);
             return n.arm7_wram[wram7_ptr(a)] as u32;
         }
-        data_cost7::<8>(n, a);
-        read7::<8>(n, a)
+        n.data_cost7::<8>(a);
+        n.read7::<8>(a)
     }
     #[inline]
     fn read16(n: &mut Nds, a: u32) -> u32 {
         if wram7_fast(a) {
-            wram7_charge(n, a);
+            n.wram7_charge(a);
             return ld16(&n.arm7_wram, wram7_ptr(a)) as u32;
         }
-        data_cost7::<16>(n, a);
-        read7::<16>(n, a)
+        n.data_cost7::<16>(a);
+        n.read7::<16>(a)
     }
     #[inline]
     fn read32(n: &mut Nds, a: u32) -> u32 {
         if wram7_fast(a) {
-            wram7_charge(n, a);
+            n.wram7_charge(a);
             return ld32(&n.arm7_wram, wram7_ptr(a));
         }
-        data_cost7::<32>(n, a);
-        read7::<32>(n, a)
+        n.data_cost7::<32>(a);
+        n.read7::<32>(a)
     }
 
     #[inline]
     fn write8(n: &mut Nds, a: u32, v: u8) {
         if wram7_fast(a) {
-            wram7_store::<8>(n, a, v as u32);
+            n.wram7_store::<8>(a, v as u32);
             return;
         }
-        data_cost7::<8>(n, a);
-        sync7(n);
-        write7::<8>(n, a, v as u32);
+        n.data_cost7::<8>(a);
+        n.sync7();
+        n.write7::<8>(a, v as u32);
     }
     #[inline]
     fn write16(n: &mut Nds, a: u32, v: u16) {
         if wram7_fast(a) {
-            wram7_store::<16>(n, a, v as u32);
+            n.wram7_store::<16>(a, v as u32);
             return;
         }
-        data_cost7::<16>(n, a);
-        sync7(n);
-        write7::<16>(n, a, v as u32);
+        n.data_cost7::<16>(a);
+        n.sync7();
+        n.write7::<16>(a, v as u32);
     }
     #[inline]
     fn write32(n: &mut Nds, a: u32, v: u32) {
         if wram7_fast(a) {
-            wram7_store::<32>(n, a, v);
+            n.wram7_store::<32>(a, v);
             return;
         }
-        data_cost7::<32>(n, a);
-        sync7(n);
-        write7::<32>(n, a, v);
+        n.data_cost7::<32>(a);
+        n.sync7();
+        n.write7::<32>(a, v);
     }
 
     #[inline(always)]
@@ -643,13 +656,13 @@ impl ArmBus for Arm7Bus {
             n.last_data7 = timing::NO_ADDR;
             n.last_fetch7 = a;
             n.wait7 += n.fseq7[1];
-            return ld32(host_bytes(n, n.fptr7), (a & 0xFFF) as usize);
+            return ld32(n.host_bytes(n.fptr7), (a & 0xFFF) as usize);
         }
         if (a >> 12) == n.fpage7 {
-            fetch_jump7::<32>(n, a);
-            return ld32(host_bytes(n, n.fptr7), (a & 0xFFF) as usize);
+            n.fetch_jump7::<32>(a);
+            return ld32(n.host_bytes(n.fptr7), (a & 0xFFF) as usize);
         }
-        fetch_slow7::<32>(n, a)
+        n.fetch_slow7::<32>(a)
     }
     #[inline(always)]
     fn fetch16(n: &mut Nds, a: u32) -> u32 {
@@ -657,13 +670,13 @@ impl ArmBus for Arm7Bus {
             n.last_data7 = timing::NO_ADDR;
             n.last_fetch7 = a;
             n.wait7 += n.fseq7[0];
-            return ld16(host_bytes(n, n.fptr7), (a & 0xFFF) as usize) as u32;
+            return ld16(n.host_bytes(n.fptr7), (a & 0xFFF) as usize) as u32;
         }
         if (a >> 12) == n.fpage7 {
-            fetch_jump7::<16>(n, a);
-            return ld16(host_bytes(n, n.fptr7), (a & 0xFFF) as usize) as u32;
+            n.fetch_jump7::<16>(a);
+            return ld16(n.host_bytes(n.fptr7), (a & 0xFFF) as usize) as u32;
         }
-        fetch_slow7::<16>(n, a)
+        n.fetch_slow7::<16>(a)
     }
 
     // Idle-loop skipping (arm/cpu.nim loop_edge): the epoch, and the timing
@@ -691,13 +704,13 @@ impl ArmBus for Arm7Bus {
 
     #[inline]
     fn irq_line(n: &mut Nds) -> bool {
-        irq::line(&n.irq7)
+        n.irq7.line()
     }
     /// Halt ends on (IE and IF) != 0 whatever IME says; sleep only through
     /// `wake_from_sleep` (nds.nim).
     #[inline]
     fn irq_wake(n: &mut Nds) -> bool {
-        !n.sleeping && irq::wake(&n.irq7)
+        !n.sleeping && n.irq7.wake()
     }
     #[inline]
     fn data_overlap(_n: &mut Nds) {} // ARM9 only (bus9.nim)
@@ -717,13 +730,13 @@ impl ArmBus for Arm7Bus {
 
     /// HLE BIOS: true = the SWI ran in Rust (hle_bios.rs), skip the vector.
     fn swi_hook(n: &mut Nds, comment: u32) -> bool {
-        n.hle_bios7 && hle_bios::hle_swi::<Arm7Bus>(n, comment)
+        n.hle_bios7 && n.hle_swi::<Arm7Bus>(comment)
     }
 
     /// nds.nim `slice_cut(b: Arm7Bus)`.
     #[inline]
     fn slice_cut(n: &mut Nds) -> i64 {
-        if n.long_slice { crate::nds::nds::slice_cut(n) } else { i64::MAX }
+        if n.long_slice { n.slice_cut() } else { i64::MAX }
     }
 
     fn arm_table() -> &'static [ArmExec; 4096] {
@@ -772,9 +785,9 @@ impl DmaBus for Arm7Bus {
 // sync -- they run inside the evSpuSample dispatch.
 impl Arm7Bus {
     pub fn spu_read32(n: &mut Nds, a: u32) -> u32 {
-        read7::<32>(n, a)
+        n.read7::<32>(a)
     }
     pub fn spu_write32(n: &mut Nds, a: u32, v: u32) {
-        write7::<32>(n, a, v)
+        n.write7::<32>(a, v)
     }
 }

@@ -546,7 +546,7 @@ fn nds_compose(st: &mut State) {
     nds_composite[SCREEN..2 * SCREEN].copy_from_slice(&n.gpu.bottom[..SCREEN]);
     let hd = n.gpu.hd_top.len();
     if hd > 0 && n.gpu.hd_bottom.len() == hd {
-        *nds_hd_k = nds::nds::hd_scale(n);
+        *nds_hd_k = n.hd_scale();
         if nds_hd_composite.len() != 2 * hd {
             nds_hd_composite.resize(2 * hd, 0);
         }
@@ -562,10 +562,10 @@ fn sync_lcd_panel(st: &mut State) {
     let gb = st.state_kind == ekGB && st.cores.gb().is_some();
     let gba = st.state_kind == ekGBA;
     let cgb = gb && st.cores.gb_().cgb_enabled;
-    let sgb = gb && gb::sgb_active(st.cores.gb_());
+    let sgb = gb && st.cores.gb_().sgb_active();
     let panel = lcd_response::resolve(st.lcd_on, gba, cgb, sgb);
     let gamma = if st.state_kind == ekGBA && st.color_correct { 4.0 } else { 0.0 };
-    lcd_response::set_panel(&mut st.lcd_resp, panel, gamma);
+    st.lcd_resp.set_panel(panel, gamma);
 }
 
 /// Which picture prepare_game_frame is handed (Nim passes the pointer).
@@ -585,7 +585,7 @@ fn prepare_game_frame(st: &mut State, src: FbSrc, pixels: isize) {
         FbSrc::Runahead => Some(&runahead_frame[..]),
     };
     let Some(fb) = fb else { return };
-    *game_ptr = lcd_response::apply(lcd_resp, fb, pixels).as_ptr();
+    *game_ptr = lcd_resp.apply(fb, pixels).as_ptr();
 }
 
 fn live_fb_of<'a>(kind: EmuKind, cores: &'a mut Cores, nds_composite: &'a [u16]) -> Option<&'a [u16]> {
@@ -673,18 +673,18 @@ fn apply_audio(st: &mut State) {
     match st.state_kind {
         ekGBA => {
             let g = st.cores.gba_();
-            gba::set_master_volume(g, vol, mute);
-            gba::set_audio_silent(g, silent);
+            g.set_master_volume(vol, mute);
+            g.set_audio_silent(silent);
             g.apu.turbo = turbo;
-            gba::set_pitch_correct_ff(g, pc);
+            g.set_pitch_correct_ff(pc);
             g.apu.sync = !ff;
         }
         ekGB => {
             let g = st.cores.gb_();
-            gb::set_master_volume(&mut g.apu, vol, mute);
+            g.apu.set_master_volume(vol, mute);
             g.apu.silent = silent;
             g.apu.turbo = turbo;
-            gb::set_pitch_correct_ff(&mut g.apu, pc);
+            g.apu.set_pitch_correct_ff(pc);
             g.apu.sync = !ff;
         }
         ekNDS | ekNone => {} // the DS's output path reads the options per frame
@@ -693,7 +693,7 @@ fn apply_audio(st: &mut State) {
     let l = st.cores.rb_local;
     if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
         let rc = &mut rb.link.cores[(1 - l) as usize];
-        gba::set_audio_silent(rc, true);
+        rc.set_audio_silent(true);
         rc.apu.owns_audio = false;
     }
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
@@ -702,7 +702,7 @@ fn apply_audio(st: &mut State) {
         rc.apu.owns_audio = false;
     }
     if let Some(lk) = st.cores.lk_gba.as_deref_mut() {
-        gba::set_audio_silent(&mut lk.cores[1], true);
+        lk.cores[1].set_audio_silent(true);
         lk.cores[1].apu.owns_audio = false;
     }
     if let Some(lk) = st.cores.lk_gb.as_deref_mut() {
@@ -898,8 +898,8 @@ fn nds_queue_audio(st: &mut State) {
         ..
     } = &mut *st;
     let n_ = cores.nds_();
-    let made = nds::spu::sample_count(&n_.spu);
-    let n = if nds::nds::asleep(n_) { isize::max(made, NDS_FRAME_SAMPLES) } else { made };
+    let made = n_.spu.sample_count();
+    let n = if n_.asleep() { isize::max(made, NDS_FRAME_SAMPLES) } else { made };
     if n == 0 {
         return;
     }
@@ -915,7 +915,7 @@ fn nds_queue_audio(st: &mut State) {
             n_.spu.samples[i]
         };
     }
-    nds::spu::clear_samples(&mut n_.spu);
+    n_.spu.clear_samples();
     let mut frames = n;
     if *opt_turbo {
         if *opt_pitch_correct && !silent {
@@ -983,22 +983,22 @@ fn nds_build(st: &mut State, rom: Vec<u8>, save: Vec<u8>, firmware: Vec<u8>) {
     let (hd, gon, gskip, ghb) = (st.nds_hd_scale, st.nds_gpu_on, st.nds_gpu_skip, st.nds_gpu_handback);
     let n = st.cores.nds_();
     if hd > 1 {
-        nds::nds::set_hd_scale(n, hd);
+        n.set_hd_scale(hd);
     }
     if gon {
-        nds::nds::set_gpu_export(n, true);
+        n.set_gpu_export(true);
     }
     if gskip {
-        nds::nds::set_gpu_skip(n, true);
+        n.set_gpu_skip(true);
     }
     if ghb {
-        nds::nds::set_gpu_handback(n, true);
+        n.set_gpu_handback(true);
     }
     if !save.is_empty() {
-        nds::backup::set_data(&mut n.cart.backup, save);
+        n.cart.backup.set_data(save);
     }
     st.nds_lid_closed = false;
-    nds::nds::set_lid(st.cores.nds_(), false);
+    st.cores.nds_().set_lid(false);
     st.nds_stretch_on = false;
     nds_audio_open();
 }
@@ -1039,12 +1039,12 @@ fn flush_current_save(st: &mut State) {
     match st.state_kind {
         ekGBA => {
             if let Some(g) = st.cores.gba() {
-                gba::write_save(g);
+                g.write_save();
             }
         }
         ekGB => {
             if let Some(g) = st.cores.gb() {
-                gb::mbc_save(&mut g.cartridge);
+                g.cartridge.mbc_save();
             }
         }
         ekNDS => nds_flush(st),
@@ -1169,13 +1169,10 @@ fn load_rom_try(st: &mut State, path: &str, bios: &str, ext: &str) -> Res<i32> {
         let opt_sgb = st.opt_sgb;
         let g = st.cores.gb_();
         g.sgb_requested = opt_sgb;
-        gb::post_init(g);
-        gb::set_serial_driver(
-            g,
-            gb::GbSerialDriver {
-                kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
-            },
-        );
+        g.post_init();
+        g.set_serial_driver(gb::GbSerialDriver {
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+        });
     } else {
         st.state_kind = ekGBA;
         let have_bios = !bios.is_empty() && file_exists(bios);
@@ -1191,15 +1188,15 @@ fn load_rom_try(st: &mut State, path: &str, bios: &str, ext: &str) -> Res<i32> {
         st.cores.state_gba = Some(g);
         let (mp2k, fifo) = (st.opt_mp2k_hle, st.opt_fifo_interp);
         let g = st.cores.gba_();
-        gba::post_init(g).map_err(io)?;
+        g.post_init().map_err(io)?;
         g.mp2k_hle = mp2k;
-        gba::set_fifo_interp(g, fifo);
+        g.set_fifo_interp(fifo);
     }
     st.rom_path = path.to_string();
     st.bios_path = bios.to_string();
     clip_reset(st);
     seg_begin(st, Vec::new()); // power-on
-    lcd_response::reset(&mut st.lcd_resp);
+    st.lcd_resp.reset();
     st.rewind_history = new_ring(st);
     apply_audio(st);
     present_live(st);
@@ -1316,7 +1313,7 @@ fn push_rewind(st: &mut State) {
             ekGBA => {
                 let _ = rw.maybe_push(
                     cores.gba_(),
-                    &mut |g: &mut Gba| gba::state_payload(g),
+                    &mut |g: &mut Gba| g.state_payload(),
                     Some(&mut |g: &mut Gba| RewindThumb {
                         w: GBA_W,
                         h: GBA_H,
@@ -1327,7 +1324,7 @@ fn push_rewind(st: &mut State) {
             ekGB => {
                 let _ = rw.maybe_push(
                     cores.gb_(),
-                    &mut |g: &mut Gb| gb::state_payload(g),
+                    &mut |g: &mut Gb| g.state_payload(),
                     Some(&mut |g: &mut Gb| RewindThumb { w: GB_W, h: GB_H, pixels: bgr555_bytes(&g.ppu.framebuffer) }),
                 );
             }
@@ -1368,18 +1365,18 @@ fn step_canonical(st: &mut State) -> Res<()> {
         return Err(Fault::new("IndexDefect", "index 23840 not in 0 .. 23039 (injected)"));
     }
     match st.state_kind {
-        ekGBA => gba::step_frame(st.cores.gba_()),
+        ekGBA => st.cores.gba_().step_frame(),
         ekGB => {
-            gb::step_frame(st.cores.gb_());
+            st.cores.gb_().step_frame();
             if let Some(p) = st.cores.printer() {
-                gb::tick_frame(p);
+                p.tick_frame();
             }
         }
         ekNDS => {
             // (a snapshot's frame drawn whole under the GPU's skip: rewinding.nim)
             let State { rewind_history, cores, .. } = &mut *st;
             nds::rewinding::nds_rewind_frame(rewind_history.as_deref_mut(), cores.nds_());
-            nds::nds::run_frame(cores.nds_());
+            cores.nds_().run_frame();
             nds_queue_audio(st);
         }
         ekNone => {}
@@ -1425,7 +1422,7 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
         ekGBA => {
             let State { cores, runahead_frame, .. } = &mut *st;
             let g = cores.gba_();
-            let snap = gba::state_payload(g);
+            let snap = g.state_payload();
             // The canonical frame's sound stays queued: the lookahead adds none, and
             // the restore must neither clear the queue nor drop the part-filled buffer.
             let (owns, pos) = (g.apu.owns_audio, g.apu.buffer_pos);
@@ -1433,38 +1430,38 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
             g.apu.lookahead = true;
             g.apu.owns_audio = false;
             for _ in 0..n {
-                gba::step_frame(g);
+                g.step_frame();
             }
             g.apu.silent = silent;
             if runahead_frame.len() as isize != pixels {
                 runahead_frame.resize(pixels as usize, 0);
             }
             runahead_frame.copy_from_slice(&g.ppu.framebuffer[..pixels as usize]);
-            let _ = gba::apply_state_payload(g, &snap);
+            let _ = g.apply_state_payload(&snap);
             g.apu.lookahead = false;
             (g.apu.owns_audio, g.apu.buffer_pos) = (owns, pos);
         }
         ekGB => {
             let State { cores, runahead_frame, .. } = &mut *st;
             let g = cores.gb_();
-            let snap = gb::state_payload(g);
-            let prn_snap = printer_of(g).map(|p| gb::printer::clone(p));
+            let snap = g.state_payload();
+            let prn_snap = printer_of(g).map(|p| p.clone());
             let (owns, pos) = (g.apu.owns_audio, g.apu.buffer_pos);
             g.apu.silent = true;
             g.apu.lookahead = true;
             g.apu.owns_audio = false;
             for _ in 0..n {
-                gb::step_frame(g);
+                g.step_frame();
             }
             g.apu.silent = silent;
             if let Some(s) = prn_snap {
-                gb::copy_into(&s, printer_of(g).unwrap());
+                s.copy_into(printer_of(g).unwrap());
             }
             if runahead_frame.len() as isize != pixels {
                 runahead_frame.resize(pixels as usize, 0);
             }
             runahead_frame.copy_from_slice(&g.ppu.framebuffer[..pixels as usize]);
-            let _ = gb::apply_state_payload(g, &snap);
+            let _ = g.apply_state_payload(&snap);
             g.apu.lookahead = false;
             (g.apu.owns_audio, g.apu.buffer_pos) = (owns, pos);
         }
@@ -1546,18 +1543,18 @@ pub fn dingbat_nds_top_rgba(st: &mut State) -> *const u32 {
 pub fn dingbat_nds_set_hd(st: &mut State, k: i32) {
     st.nds_hd_scale = (k as isize).clamp(1, 4);
     let hd = st.nds_hd_scale;
-    if st.state_kind != ekNDS || nds::nds::hd_scale(st.cores.nds_()) == hd {
+    if st.state_kind != ekNDS || st.cores.nds_().hd_scale() == hd {
         return;
     }
-    nds::nds::set_hd_scale(st.cores.nds_(), hd);
-    nds::gpu::hd_restart(st.cores.nds_());
+    st.cores.nds_().set_hd_scale(hd);
+    st.cores.nds_().hd_restart();
     present_live(st);
 }
 
 /// The HD scale the running DS game draws at (1 = none); with no DS game,
 /// the one the next boots get.
 pub fn dingbat_nds_hd_scale(st: &mut State) -> i32 {
-    if st.state_kind == ekNDS { nds::nds::hd_scale(st.cores.nds_()) as i32 } else { st.nds_hd_scale as i32 }
+    if st.state_kind == ekNDS { st.cores.nds_().hd_scale() as i32 } else { st.nds_hd_scale as i32 }
 }
 
 /// The HD composite (top over bottom, BGR555); nil with HD off or no DS game.
@@ -1590,7 +1587,7 @@ pub fn dingbat_nds_set_gpu(st: &mut State, on: i32) {
             st.nds_screens_replaced_at = st.cores.nds_().gpu.gpu_frames;
         }
         let on = st.nds_gpu_on;
-        nds::nds::set_gpu_export(st.cores.nds_(), on);
+        st.cores.nds_().set_gpu_export(on);
     }
 }
 
@@ -1598,7 +1595,7 @@ pub fn dingbat_nds_set_gpu_skip(st: &mut State, on: i32) {
     st.nds_gpu_skip = on != 0;
     if st.state_kind == ekNDS {
         let v = st.nds_gpu_skip;
-        nds::nds::set_gpu_skip(st.cores.nds_(), v);
+        st.cores.nds_().set_gpu_skip(v);
     }
 }
 
@@ -1606,7 +1603,7 @@ pub fn dingbat_nds_set_gpu_handback(st: &mut State, on: i32) {
     st.nds_gpu_handback = on != 0;
     if st.state_kind == ekNDS {
         let v = st.nds_gpu_handback;
-        nds::nds::set_gpu_handback(st.cores.nds_(), v);
+        st.cores.nds_().set_gpu_handback(v);
     }
 }
 
@@ -1744,7 +1741,7 @@ pub fn dingbat_nds_gpu_current(st: &mut State) -> i32 {
     let at = st.nds_screens_replaced_at;
     match nds_gpu_ready(st) {
         Some(n) => {
-            if n.gpu.gpu_frames > 0 && !nds::nds::powered_off(n) && n.gpu.gpu_frames != at {
+            if n.gpu.gpu_frames > 0 && !n.powered_off() && n.gpu.gpu_frames != at {
                 1
             } else {
                 0
@@ -1810,7 +1807,7 @@ pub fn dingbat_set_color_correction(st: &mut State, on: i32) {
 pub fn dingbat_set_lcd_response(st: &mut State, on: i32) {
     st.lcd_on = on != 0;
     sync_lcd_panel(st);
-    lcd_response::reset(&mut st.lcd_resp);
+    st.lcd_resp.reset();
 }
 
 // --- Super Game Boy ---
@@ -1829,7 +1826,7 @@ fn solo_gb_sgb(st: &mut State) -> Option<&mut Gb> {
         return None;
     }
     let g = st.cores.gb()?;
-    if gb::sgb_active(g) { Some(g) } else { None }
+    if g.sgb_active() { Some(g) } else { None }
 }
 
 pub fn dingbat_sgb_active(st: &mut State) -> i32 {
@@ -1841,7 +1838,7 @@ pub fn dingbat_sgb_border(st: &mut State) -> i32 {
     let want = st.opt_sgb_border;
     if st.state_kind == ekGB && want {
         if let Some(g) = st.cores.gb() {
-            if gb::sgb_has_border(g) {
+            if g.sgb_has_border() {
                 return 1;
             }
         }
@@ -1852,21 +1849,21 @@ pub fn dingbat_sgb_border(st: &mut State) -> i32 {
 /// 256x224 BGR555, bit 15 = opaque.
 pub fn dingbat_sgb_border_ptr(st: &mut State) -> *const u16 {
     match solo_gb_sgb(st) {
-        Some(g) => gb::sgb_border_ptr(g).as_ptr(),
+        Some(g) => g.sgb_border_ptr().as_ptr(),
         None => core::ptr::null(),
     }
 }
 
 pub fn dingbat_sgb_border_gen(st: &mut State) -> i32 {
     match solo_gb_sgb(st) {
-        Some(g) => gb::sgb_border_gen(g) as i32,
+        Some(g) => g.sgb_border_gen() as i32,
         None => 0,
     }
 }
 
 pub fn dingbat_sgb_backdrop(st: &mut State) -> i32 {
     match solo_gb_sgb(st) {
-        Some(g) => gb::sgb_backdrop(g) as i32,
+        Some(g) => g.sgb_backdrop() as i32,
         None => 0,
     }
 }
@@ -1929,8 +1926,8 @@ pub fn dingbat_glow_sample(
     let off_y = if border { (gb::SGB_BORDER_H - GB_H) / 2 } else { 0 };
     // PORT: Nim reads the border through its pointer while it reads the
     // framebuffer; here it is copied first (both belong to the GB core).
-    let bp: Vec<u16> = if border { gb::sgb_border_ptr(st.cores.gb_()).to_vec() } else { Vec::new() };
-    let backdrop = if border { gb::sgb_backdrop(st.cores.gb_()) } else { 0u16 };
+    let bp: Vec<u16> = if border { st.cores.gb_().sgb_border_ptr().to_vec() } else { Vec::new() };
+    let backdrop = if border { st.cores.gb_().sgb_backdrop() } else { 0u16 };
     let State { state_kind, cores, nds_composite, glow_buffer, color_lut_gba, color_lut_gbc, .. } = &mut *st;
     let lut = if is_gb { &color_lut_gbc[..] } else { &color_lut_gba[..] };
     let fb = live_fb_of(*state_kind, cores, nds_composite).unwrap();
@@ -2005,7 +2002,7 @@ pub fn dingbat_set_fifo_interp(st: &mut State, on: i32) {
     if st.state_kind == ekGBA {
         let v = st.opt_fifo_interp;
         if let Some(g) = st.cores.gba() {
-            gba::set_fifo_interp(g, v);
+            g.set_fifo_interp(v);
         }
     }
 }
@@ -2029,7 +2026,7 @@ pub fn dingbat_hle_audio_active(st: &mut State) -> i32 {
     if !g.mp2k_hle {
         return 0;
     }
-    if g.mp2k.as_ref().map_or(false, |m| m.engaged) && gba::mixer_live(g) {
+    if g.mp2k.as_ref().map_or(false, |m| m.engaged) && g.mixer_live() {
         return 1;
     }
     if g.gs_bon.as_ref().map_or(false, |b| b.engaged) {
@@ -2048,7 +2045,7 @@ const NDS_BUTTON_OF: [NdsButton; 12] = [nbUp, nbDown, nbLeft, nbRight, nbA, nbB,
 pub fn dingbat_set_input(st: &mut State, input_id: i32, pressed: i32) {
     if st.state_kind == ekNDS {
         if input_id >= 0 && input_id <= NDS_BUTTON_OF.len() as i32 - 1 {
-            nds::nds::set_button(st.cores.nds_(), NDS_BUTTON_OF[input_id as usize], pressed != 0);
+            st.cores.nds_().set_button(NDS_BUTTON_OF[input_id as usize], pressed != 0);
         }
         return;
     }
@@ -2068,8 +2065,8 @@ pub fn dingbat_set_input(st: &mut State, input_id: i32, pressed: i32) {
         return;
     }
     match st.state_kind {
-        ekGBA => gba::handle_input(st.cores.gba_(), inp, down),
-        ekGB => gb::handle_input(st.cores.gb_(), inp, down),
+        ekGBA => st.cores.gba_().handle_input(inp, down),
+        ekGB => st.cores.gb_().handle_input(inp, down),
         ekNDS | ekNone => {}
     }
 }
@@ -2081,7 +2078,7 @@ pub fn dingbat_nds_touch(st: &mut State, x: i32, y: i32, down: i32) {
         return;
     }
     let d = down != 0 && !st.nds_lid_closed;
-    nds::nds::set_touch(st.cores.nds_(), x as isize, y as isize, d);
+    st.cores.nds_().set_touch(x as isize, y as isize, d);
 }
 
 /// Close (1) or open (0) the hinge. Every boot starts open; a state load
@@ -2093,29 +2090,29 @@ pub fn dingbat_nds_set_lid(st: &mut State, closed: i32) {
     }
     let c = st.nds_lid_closed;
     if c {
-        nds::nds::set_touch(st.cores.nds_(), 0, 0, false);
+        st.cores.nds_().set_touch(0, 0, false);
     }
-    nds::nds::set_lid(st.cores.nds_(), c);
+    st.cores.nds_().set_lid(c);
 }
 
 /// Queue mono int16 microphone samples at `rate` Hz behind what is queued.
 pub fn dingbat_nds_push_mic(st: &mut State, samples: Option<&[i16]>, rate: i32) {
     if let Some(samples) = samples {
         if st.state_kind == ekNDS && !samples.is_empty() && rate > 0 {
-            nds::nds::push_mic(st.cores.nds_(), samples, rate as isize);
+            st.cores.nds_().push_mic(samples, rate as isize);
         }
     }
 }
 
 /// 1 once the program has shut the DS down.
 pub fn dingbat_nds_powered_off(st: &mut State) -> i32 {
-    if st.state_kind == ekNDS && nds::nds::powered_off(st.cores.nds_()) { 1 } else { 0 }
+    if st.state_kind == ekNDS && st.cores.nds_().powered_off() { 1 } else { 0 }
 }
 
 /// 1 while the GBA is in Stop mode or the DS sleeps, for a UI badge.
 pub fn dingbat_is_stopped(st: &mut State) -> i32 {
     if st.state_kind == ekNDS {
-        return if nds::nds::asleep(st.cores.nds_()) { 1 } else { 0 };
+        return if st.cores.nds_().asleep() { 1 } else { 0 };
     }
     if st.state_kind == ekGBA && st.cores.gba().map_or(false, |g| g.cpu.stopped) { 1 } else { 0 }
 }
@@ -2124,9 +2121,9 @@ pub fn dingbat_is_stopped(st: &mut State) -> i32 {
 pub fn dingbat_rumble(st: &mut State) -> i32 {
     if faulted(st) {
         0
-    } else if st.state_kind == ekGB && st.cores.gb().map_or(false, |g| gb::mbc_rumble(&g.cartridge)) {
+    } else if st.state_kind == ekGB && st.cores.gb().map_or(false, |g| g.cartridge.mbc_rumble()) {
         1
-    } else if st.state_kind == ekGBA && st.cores.gba().map_or(false, |g| gba::gpio_rumble(g)) {
+    } else if st.state_kind == ekGBA && st.cores.gba().map_or(false, |g| g.gpio_rumble()) {
         1
     } else {
         0
@@ -2136,7 +2133,7 @@ pub fn dingbat_rumble(st: &mut State) -> i32 {
 /// Accelerometer input, -1..1 per axis; for a gyro cart x is the rotation rate.
 pub fn dingbat_set_tilt(st: &mut State, x: f64, y: f64) {
     if st.state_kind == ekGB && st.cores.gb().is_some() {
-        gb::set_accelerometer(&mut st.cores.gb_().cartridge, x, y);
+        st.cores.gb_().cartridge.set_accelerometer(x, y);
     } else if st.state_kind == ekGBA && st.cores.gba().is_some() {
         let g = st.cores.gba_();
         if g.bus.tilt_present {
@@ -2199,7 +2196,7 @@ pub fn dingbat_camera_attach(st: &mut State) -> i32 {
             *f = vec![0x80u8; (CAM_SRC_W * CAM_SRC_H) as usize];
         }
     });
-    gb::set_camera_source(&mut st.cores.gb_().cartridge, Some(camera_source_from_buffer));
+    st.cores.gb_().cartridge.set_camera_source(Some(camera_source_from_buffer));
     CAMERA_FRAME.with_borrow(|f| f.len() as i32)
 }
 
@@ -2287,8 +2284,8 @@ pub fn dingbat_set_pitch_correct_ff(st: &mut State, on: i32) {
 /// 1 when synced audio is buffered comfortably ahead of playback.
 pub fn dingbat_audio_ahead(st: &mut State) -> i32 {
     let ahead = match st.state_kind {
-        ekGBA => gba::audio_ahead(st.cores.gba_()),
-        ekGB => gb::audio_ahead(&mut st.cores.gb_().apu),
+        ekGBA => st.cores.gba_().audio_ahead(),
+        ekGB => st.cores.gb_().apu.audio_ahead(),
         ekNDS => nds_audio_ahead(st),
         ekNone => false,
     };
@@ -2306,11 +2303,11 @@ pub fn dingbat_state_size(st: &mut State) -> i32 {
         return 0;
     }
     st.state_image = match st.state_kind {
-        ekGBA => pack_state(&gba::state_bytes(st.cores.gba_(), true)),
-        ekGB => pack_state(&gb::state_bytes(st.cores.gb_(), true)),
+        ekGBA => pack_state(&st.cores.gba_().state_bytes(true)),
+        ekGB => pack_state(&st.cores.gb_().state_bytes(true)),
         ekNDS => {
             let n = st.cores.nds_();
-            if nds::nds::powered_off(n) { Vec::new() } else { pack_state(&nds::savestate::state_bytes(n, true)) }
+            if n.powered_off() { Vec::new() } else { pack_state(&n.state_bytes(true)) }
         }
         ekNone => Vec::new(),
     };
@@ -2337,9 +2334,9 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
     // PORT: the Rust loaders report a refusal as false and raise nothing.
     guard_core(st, |st| {
         ok = match st.state_kind {
-            ekGBA => gba::load_state_bytes(st.cores.gba_(), image),
-            ekGB => gb::load_state_bytes(st.cores.gb_(), image),
-            ekNDS => nds::savestate::load_state_bytes(st.cores.nds_(), image),
+            ekGBA => st.cores.gba_().load_state_bytes(image),
+            ekGB => st.cores.gb_().load_state_bytes(image),
+            ekNDS => st.cores.nds_().load_state_bytes(image),
             ekNone => false,
         };
         Ok(())
@@ -2355,19 +2352,19 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
             }
         }
         if let Some(p) = st.cores.printer() {
-            gb::resync(p);
+            p.resync();
         }
         if st.state_kind == ekNDS {
             // The lid is where the app has it, not where the state had it.
             let c = st.nds_lid_closed;
             let n = st.cores.nds_();
-            nds::nds::set_lid(n, c);
+            n.set_lid(c);
             if c {
-                nds::nds::set_touch(n, 0, 0, false);
+                n.set_touch(0, 0, false);
             }
-            nds::spu::clear_samples(&mut n.spu);
+            n.spu.clear_samples();
         }
-        lcd_response::reset(&mut st.lcd_resp);
+        st.lcd_resp.reset();
         present_live(st);
     }
     if ok { 1 } else { 0 }
@@ -2401,9 +2398,9 @@ pub fn dingbat_set_rewind(st: &mut State, on: i32, cap_bytes: i32) {
 
 fn current_payload(st: &mut State) -> Vec<u8> {
     match st.state_kind {
-        ekGBA => st.cores.gba().map_or(Vec::new(), |g| gba::state_payload(g)),
-        ekGB => st.cores.gb().map_or(Vec::new(), |g| gb::state_payload(g)),
-        ekNDS => st.cores.nds().map_or(Vec::new(), |n| nds::savestate::state_payload(n, false)),
+        ekGBA => st.cores.gba().map_or(Vec::new(), |g| g.state_payload()),
+        ekGB => st.cores.gb().map_or(Vec::new(), |g| g.state_payload()),
+        ekNDS => st.cores.nds().map_or(Vec::new(), |n| n.state_payload(false)),
         ekNone => Vec::new(),
     }
 }
@@ -2414,25 +2411,25 @@ fn current_payload(st: &mut State) -> Vec<u8> {
 fn apply_payload(st: &mut State, payload: Vec<u8>, as_new: bool) -> Res<()> {
     match st.state_kind {
         ekGBA => {
-            gba::apply_state_payload(st.cores.gba_(), &payload)?;
+            st.cores.gba_().apply_state_payload(&payload)?;
             seg_begin(st, payload);
         }
         ekGB => {
-            gb::apply_state_payload(st.cores.gb_(), &payload)?;
+            st.cores.gb_().apply_state_payload(&payload)?;
             seg_begin(st, payload);
         }
         ekNDS => {
-            if !nds::savestate::load_own_payload(st.cores.nds_(), &payload, as_new) {
+            if !st.cores.nds_().load_own_payload(&payload, as_new) {
                 return Err(Fault::new("ValueError", &last_state_error()));
             }
             // The lid is where the app has it, not where the snapshot had it.
             let c = st.nds_lid_closed;
             let n = st.cores.nds_();
-            nds::nds::set_lid(n, c);
+            n.set_lid(c);
             if c {
-                nds::nds::set_touch(n, 0, 0, false);
+                n.set_touch(0, 0, false);
             }
-            nds::spu::clear_samples(&mut n.spu);
+            n.spu.clear_samples();
         }
         ekNone => {}
     }
@@ -2524,7 +2521,7 @@ fn cart_save_bytes(st: &mut State) -> Vec<u8> {
             Some(g) if g.cartridge.has_battery => g.cartridge.ram.clone(),
             _ => Vec::new(),
         },
-        ekNDS => st.cores.nds().map_or(Vec::new(), |n| nds::rewinding::nds_save_chip(n)),
+        ekNDS => st.cores.nds().map_or(Vec::new(), |n| n.nds_save_chip()),
         ekNone => Vec::new(),
     }
 }
@@ -2572,9 +2569,9 @@ pub fn dingbat_rewind_scrub_state_size(st: &mut State, sample: i32) -> i32 {
     st.state_image = Vec::new();
     st.state_image = match apply_payload(st, snap, false) {
         Ok(()) => match st.state_kind {
-            ekGBA => pack_state(&gba::state_bytes(st.cores.gba_(), true)),
-            ekGB => pack_state(&gb::state_bytes(st.cores.gb_(), true)),
-            ekNDS => pack_state(&nds::savestate::state_bytes(st.cores.nds_(), true)),
+            ekGBA => pack_state(&st.cores.gba_().state_bytes(true)),
+            ekGB => pack_state(&st.cores.gb_().state_bytes(true)),
+            ekNDS => pack_state(&st.cores.nds_().state_bytes(true)),
             ekNone => Vec::new(),
         },
         Err(_) => Vec::new(),
@@ -2615,7 +2612,7 @@ pub fn dingbat_rewind_commit(st: &mut State, sample: i32) -> i32 {
         st.last_fault_frame = -1;
     }
     if let Some(p) = st.cores.printer() {
-        gb::resync(p);
+        p.resync();
     }
     present_live(st);
     1
@@ -2641,12 +2638,12 @@ pub fn dingbat_load_cheats(st: &mut State, text: &str) -> String {
         ekGBA => {
             let g = st.cores.gba_();
             cheats::deserialize(g.cheats.as_deref_mut().unwrap(), text);
-            gba::refresh_cheat_rom_patches(g);
+            g.refresh_cheat_rom_patches();
         }
         ekGB => {
             let g = st.cores.gb_();
             cheats::deserialize(g.cheats.as_deref_mut().unwrap(), text);
-            gb::refresh_cheat_rom_patches(g);
+            g.refresh_cheat_rom_patches();
         }
         ekNDS | ekNone => {}
     }
@@ -2752,8 +2749,8 @@ fn clip_set_buttons(st: &mut State, mask: u16) {
         let down = (mask & (1u16 << i)) != 0;
         let inp = Input::from_ord(i as isize).unwrap();
         match st.state_kind {
-            ekGBA => gba::handle_input(st.cores.gba_(), inp, down),
-            ekGB => gb::handle_input(st.cores.gb_(), inp, down),
+            ekGBA => st.cores.gba_().handle_input(inp, down),
+            ekGB => st.cores.gb_().handle_input(inp, down),
             ekNDS | ekNone => {}
         }
     }
@@ -2892,8 +2889,8 @@ pub fn dingbat_clip_begin(st: &mut State, start_ago: i32, end_ago: i32) -> i32 {
             clip_set_buttons(st, m);
         }
         match st.state_kind {
-            ekGBA => gba::step_frame(st.cores.gba_()),
-            ekGB => gb::step_frame(st.cores.gb_()),
+            ekGBA => st.cores.gba_().step_frame(),
+            ekGB => st.cores.gb_().step_frame(),
             ekNDS | ekNone => break,
         }
         st.clip_cursor += 1;
@@ -2940,8 +2937,8 @@ fn clip_tick_impl(st: &mut State) -> i32 {
         clip_set_buttons(st, m);
     }
     match st.state_kind {
-        ekGBA => gba::step_frame(st.cores.gba_()),
-        ekGB => gb::step_frame(st.cores.gb_()),
+        ekGBA => st.cores.gba_().step_frame(),
+        ekGB => st.cores.gb_().step_frame(),
         ekNDS | ekNone => return -1,
     }
     st.clip_cursor += 1;
@@ -3086,9 +3083,9 @@ pub fn dingbat_fault_go_back(st: &mut State, seconds: i32) -> i32 {
     }
     st.core_fault = String::new();
     if let Some(p) = st.cores.printer() {
-        gb::resync(p);
+        p.resync();
     }
-    lcd_response::reset(&mut st.lcd_resp);
+    st.lcd_resp.reset();
     let m = st.clip_cur_buttons;
     clip_set_buttons(st, m);
     present_live(st);
@@ -3138,8 +3135,8 @@ fn core_apply_raw(st: &mut State, payload: &[u8]) -> Res<()> {
     // A state onto the live core without starting a session replay there: a
     // look that is put straight back.
     match st.state_kind {
-        ekGBA => gba::apply_state_payload(st.cores.gba_(), payload)?,
-        ekGB => gb::apply_state_payload(st.cores.gb_(), payload)?,
+        ekGBA => st.cores.gba_().apply_state_payload(payload)?,
+        ekGB => st.cores.gb_().apply_state_payload(payload)?,
         _ => {}
     }
     Ok(())
@@ -3197,8 +3194,8 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
         let stash = current_payload(st);
         st.state_image = match core_apply_raw(st, &start) {
             Ok(()) => match st.state_kind {
-                ekGBA => pack_state(&gba::state_bytes(st.cores.gba_(), true)),
-                ekGB => pack_state(&gb::state_bytes(st.cores.gb_(), true)),
+                ekGBA => pack_state(&st.cores.gba_().state_bytes(true)),
+                ekGB => pack_state(&st.cores.gb_().state_bytes(true)),
                 _ => Vec::new(),
             },
             Err(_) => Vec::new(),
@@ -3284,7 +3281,7 @@ fn rb_become_live(st: &mut State) {
     st.rewind_history = None;
     st.rom_path = st.rb_rom_paths[st.cores.rb_local as usize].clone();
     clip_reset(st);
-    lcd_response::reset(&mut st.lcd_resp);
+    st.lcd_resp.reset();
     apply_audio(st);
     present_live(st);
 }
@@ -3351,7 +3348,7 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
                 return Ok(false);
             }
             let mut core = gb::new_gb(&bootrom, path, false, !bootrom.is_empty(), false, false).map_err(io)?;
-            gb::post_init(&mut core);
+            core.post_init();
             cores.push(core);
         }
         let mut rb = gb::new_gb_rollback_session(gb::new_gb_link(cores), local, 12, 120);
@@ -3373,10 +3370,10 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
                 mode == 2,
             )
             .map_err(io)?;
-            gba::post_init(&mut core).map_err(io)?; // builds the APU state set_fifo_interp touches
+            core.post_init().map_err(io)?; // builds the APU state set_fifo_interp touches
             core.mp2k_hle = st.opt_mp2k_hle;
-            gba::set_fifo_interp(&mut core, st.opt_fifo_interp);
-            gba::enable_deterministic_rtc(&mut core, st.rb_epoch);
+            core.set_fifo_interp(st.opt_fifo_interp);
+            core.enable_deterministic_rtc(st.rb_epoch);
             cores.push(core);
         }
         let mut rb = gba::new_rollback_session(gba::new_link(cores), local, 12, 120);
@@ -3397,16 +3394,16 @@ pub fn dingbat_rollback_load_state(st: &mut State, player: i32, data: Option<&[u
     let epoch = st.rb_epoch;
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
         gb::enable_deterministic_gb_rtc(epoch);
-        ok = gb::load_state_bytes(&mut rb.link.cores[player as usize], image);
+        ok = rb.link.cores[player as usize].load_state_bytes(image);
     } else if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
         let core = &mut rb.link.cores[player as usize];
-        ok = gba::load_state_bytes(core, image);
+        ok = core.load_state_bytes(image);
         if ok {
-            gba::enable_deterministic_rtc(core, epoch);
+            core.enable_deterministic_rtc(epoch);
         }
     }
     if ok && player as isize == st.cores.rb_local {
-        lcd_response::reset(&mut st.lcd_resp);
+        st.lcd_resp.reset();
         present_live(st);
     }
     if ok { 1 } else { 0 }
@@ -3430,14 +3427,14 @@ pub fn dingbat_rollback_tick(st: &mut State, local_bits: i32) -> i32 {
 /// The guard_core body of dingbat_rollback_tick.
 fn rollback_tick_body(st: &mut State, local_bits: i32) -> Res<i32> {
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
-        if gb::tick_session(rb, local_bits as u16)? == gb::grbStalled {
+        if rb.tick_session(local_bits as u16)? == gb::grbStalled {
             return Ok(-1);
         }
         present_live(st);
         return Ok((st.cores.rb_gb.as_deref().unwrap().head - 1) as i32);
     }
     let Some(rb) = st.cores.rb_gba.as_deref_mut() else { return Ok(-1) };
-    if gba::tick_session(rb, local_bits as u16)? == gba::rbStalled {
+    if rb.tick_session(local_bits as u16)? == gba::rbStalled {
         return Ok(-1);
     }
     present_live(st);
@@ -3451,9 +3448,9 @@ pub fn dingbat_rollback_feed(st: &mut State, frame: i32, bits: i32) {
     }
     guard_core(st, |st| {
         if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
-            gb::feed_remote(rb, frame as isize, bits as u16)?;
+            rb.feed_remote(frame as isize, bits as u16)?;
         } else if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
-            gba::feed_remote(rb, frame as isize, bits as u16)?;
+            rb.feed_remote(frame as isize, bits as u16)?;
         }
         Ok(())
     });
@@ -3478,12 +3475,12 @@ pub fn dingbat_rollback_transfers(st: &mut State) -> i32 {
 pub fn dingbat_rollback_exit(st: &mut State) {
     if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
         for core in rb.link.cores.iter_mut() {
-            gba::write_save(core);
+            core.write_save();
         }
         st.cores.rb_gba = None;
     } else if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
         for core in rb.link.cores.iter_mut() {
-            gb::mbc_save(&mut core.cartridge);
+            core.cartridge.mbc_save();
         }
         st.cores.rb_gb = None;
         gb::gbRtcNowOverride.set(-1);
@@ -3503,22 +3500,19 @@ pub fn dingbat_rollback_exit_to_single(st: &mut State) -> i32 {
     let local = st.cores.rb_local as usize;
     if let Some(mut rb) = st.cores.rb_gb.take() {
         let mut core = rb.link.cores.swap_remove(local);
-        gb::mbc_save(&mut core.cartridge);
+        core.cartridge.mbc_save();
         drop(rb);
         gb::gbRtcNowOverride.set(-1);
         st.state_kind = ekGB;
-        gb::set_serial_driver(
-            &mut core,
-            gb::GbSerialDriver {
-                kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
-            },
-        );
+        core.set_serial_driver(gb::GbSerialDriver {
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+        });
         st.cores.state_gb = Some(core);
         st.cores.state_gba = None;
     } else if let Some(mut rb) = st.cores.rb_gba.take() {
         let mut core = rb.link.cores.swap_remove(local);
-        gba::write_save(&mut core);
-        gba::set_sio_driver(&mut core, gba::SioDriver { kind: gba::SioDriverKind::Null });
+        core.write_save();
+        core.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null });
         drop(rb);
         st.state_kind = ekGBA;
         st.cores.state_gba = Some(core);
@@ -3533,7 +3527,7 @@ pub fn dingbat_rollback_exit_to_single(st: &mut State) -> i32 {
         None
     };
     clip_reset(st);
-    lcd_response::reset(&mut st.lcd_resp);
+    st.lcd_resp.reset();
     apply_audio(st);
     present_live(st);
     1
@@ -3568,9 +3562,9 @@ pub fn dingbat_rollback_dump_size(st: &mut State, player: i32) -> i32 {
         return 0;
     }
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
-        st.rb_dump_image = gb::state_bytes(&mut rb.link.cores[player as usize], false);
+        st.rb_dump_image = rb.link.cores[player as usize].state_bytes(false);
     } else if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
-        st.rb_dump_image = gba::state_bytes(&mut rb.link.cores[player as usize], false);
+        st.rb_dump_image = rb.link.cores[player as usize].state_bytes(false);
     }
     st.rb_dump_image.len() as i32
 }
@@ -3655,7 +3649,7 @@ pub fn dingbat_link_init(st: &mut State, rom0: Option<&str>, rom1: Option<&str>)
     }
     st.rom_path = paths[0].clone();
     clip_reset(st);
-    lcd_response::reset(&mut st.lcd_resp);
+    st.lcd_resp.reset();
     apply_audio(st);
     present_live(st);
     1
@@ -3673,7 +3667,7 @@ fn link_init_try(st: &mut State, paths: &[String; 2]) -> Res<bool> {
                 return Ok(false);
             }
             let mut core = gb::new_gb(&bootrom, path, false, !bootrom.is_empty(), false, false).map_err(io)?;
-            gb::post_init(&mut core);
+            core.post_init();
             cores.push(core);
         }
         st.cores.lk_gb = Some(Box::new(gb::new_gb_link(cores)));
@@ -3694,9 +3688,9 @@ fn link_init_try(st: &mut State, paths: &[String; 2]) -> Res<bool> {
                 mode == 2,
             )
             .map_err(io)?;
-            gba::post_init(&mut core).map_err(io)?;
+            core.post_init().map_err(io)?;
             core.mp2k_hle = st.opt_mp2k_hle;
-            gba::set_fifo_interp(&mut core, st.opt_fifo_interp);
+            core.set_fifo_interp(st.opt_fifo_interp);
             cores.push(core);
         }
         st.cores.lk_gba = Some(Box::new(gba::new_link(cores)));
@@ -3713,9 +3707,9 @@ pub fn dingbat_link_tick(st: &mut State) {
     }
     guard_core(st, |st| {
         if let Some(lk) = st.cores.lk_gb.as_deref_mut() {
-            gb::step_frame_link(lk);
+            lk.step_frame_link();
         } else if let Some(lk) = st.cores.lk_gba.as_deref_mut() {
-            gba::step_frame_link(lk);
+            lk.step_frame_link();
         } else {
             return Ok(());
         }
@@ -3768,7 +3762,7 @@ pub fn dingbat_link_mono(st: &mut State, player: i32) -> i32 {
     }
     let Some(lk) = st.cores.lk_gb.as_deref_mut() else { return 0 };
     let c = &mut lk.cores[player as usize];
-    if c.cgb_enabled || gb::sgb_active(c) { 0 } else { 1 }
+    if c.cgb_enabled || c.sgb_active() { 0 } else { 1 }
 }
 
 pub fn dingbat_link_input(st: &mut State, player: i32, input_id: i32, pressed: i32) {
@@ -3777,9 +3771,9 @@ pub fn dingbat_link_input(st: &mut State, player: i32, input_id: i32, pressed: i
     }
     let inp = Input::from_ord(input_id as isize).unwrap();
     if let Some(lk) = st.cores.lk_gb.as_deref_mut() {
-        gb::handle_input(&mut lk.cores[player as usize], inp, pressed != 0);
+        lk.cores[player as usize].handle_input(inp, pressed != 0);
     } else if let Some(lk) = st.cores.lk_gba.as_deref_mut() {
-        gba::handle_input(&mut lk.cores[player as usize], inp, pressed != 0);
+        lk.cores[player as usize].handle_input(inp, pressed != 0);
     }
 }
 
@@ -3791,12 +3785,12 @@ pub fn dingbat_link_active(st: &mut State) -> i32 {
 pub fn dingbat_link_flush_saves(st: &mut State) {
     if let Some(lk) = st.cores.lk_gba.as_deref_mut() {
         for core in lk.cores.iter_mut() {
-            gba::write_save(core);
+            core.write_save();
         }
     }
     if let Some(lk) = st.cores.lk_gb.as_deref_mut() {
         for core in lk.cores.iter_mut() {
-            gb::mbc_save(&mut core.cartridge);
+            core.cartridge.mbc_save();
         }
     }
 }

@@ -12,60 +12,62 @@ pub fn new_mic() -> Mic {
     Mic::default()
 }
 
-pub fn advance(m: &mut Mic, sched: &mut NdsScheduler) {
-    let now = sched.now;
-    let dt = now - m.last;
-    m.last = now;
-    if dt <= 0 || m.rate <= 0 || m.rd >= m.buf.len() as isize {
-        return;
+impl Mic {
+    pub fn advance(&mut self, sched: &mut NdsScheduler) {
+        let now = sched.now;
+        let dt = now - self.last;
+        self.last = now;
+        if dt <= 0 || self.rate <= 0 || self.rd >= self.buf.len() as isize {
+            return;
+        }
+        self.acc += dt * self.rate as i64;
+        let whole = self.acc / sched::MASTER_HZ as i64;
+        self.acc -= whole * sched::MASTER_HZ as i64;
+        if whole >= (self.buf.len() as isize - self.rd) as i64 {
+            self.rd = self.buf.len() as isize; // ran dry: the next push plays from its start
+            self.acc = 0;
+        } else {
+            self.rd += whole as isize;
+        }
+        if self.rd >= 65536 {
+            self.buf.drain(..self.rd as usize);
+            self.rd = 0;
+        }
     }
-    m.acc += dt * m.rate as i64;
-    let whole = m.acc / sched::MASTER_HZ as i64;
-    m.acc -= whole * sched::MASTER_HZ as i64;
-    if whole >= (m.buf.len() as isize - m.rd) as i64 {
-        m.rd = m.buf.len() as isize; // ran dry: the next push plays from its start
-        m.acc = 0;
-    } else {
-        m.rd += whole as isize;
-    }
-    if m.rd >= 65536 {
-        m.buf.drain(..m.rd as usize);
-        m.rd = 0;
-    }
-}
 
-pub fn push(m: &mut Mic, sched: &mut NdsScheduler, samples: &[i16], rate: isize) {
-    advance(m, sched);
-    if rate != m.rate {
-        m.rate = rate;
-        m.acc = 0;
+    pub fn push(&mut self, sched: &mut NdsScheduler, samples: &[i16], rate: isize) {
+        self.advance(sched);
+        if rate != self.rate {
+            self.rate = rate;
+            self.acc = 0;
+        }
+        for &s in samples {
+            self.buf.push(s);
+        }
+        let cap = core::cmp::max(rate / MAX_LATENCY_DIV, samples.len() as isize);
+        if self.buf.len() as isize - self.rd > cap {
+            self.rd = self.buf.len() as isize - cap;
+            self.acc = 0;
+        }
     }
-    for &s in samples {
-        m.buf.push(s);
-    }
-    let cap = core::cmp::max(rate / MAX_LATENCY_DIV, samples.len() as isize);
-    if m.buf.len() as isize - m.rd > cap {
-        m.rd = m.buf.len() as isize - cap;
-        m.acc = 0;
-    }
-}
 
-pub fn clear(m: &mut Mic) {
-    m.buf.clear();
-    m.rd = 0;
-    m.acc = 0;
-}
-
-pub fn sample(m: &mut Mic, sched: &mut NdsScheduler) -> isize {
-    advance(m, sched);
-    if m.rd >= m.buf.len() as isize {
-        return 0;
+    pub fn clear(&mut self) {
+        self.buf.clear();
+        self.rd = 0;
+        self.acc = 0;
     }
-    let a = m.buf[m.rd as usize] as isize;
-    let b = if m.rd + 1 < m.buf.len() as isize { m.buf[(m.rd + 1) as usize] as isize } else { a };
-    a + (((b - a) as i64 * m.acc) / sched::MASTER_HZ as i64) as isize
-}
 
-pub fn queued(m: &Mic) -> isize {
-    m.buf.len() as isize - m.rd
+    pub fn sample(&mut self, sched: &mut NdsScheduler) -> isize {
+        self.advance(sched);
+        if self.rd >= self.buf.len() as isize {
+            return 0;
+        }
+        let a = self.buf[self.rd as usize] as isize;
+        let b = if self.rd + 1 < self.buf.len() as isize { self.buf[(self.rd + 1) as usize] as isize } else { a };
+        a + (((b - a) as i64 * self.acc) / sched::MASTER_HZ as i64) as isize
+    }
+
+    pub fn queued(&self) -> isize {
+        self.buf.len() as isize - self.rd
+    }
 }

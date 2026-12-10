@@ -43,30 +43,32 @@ fn inflate_open(src: &[u8], raw: bool) -> InflateStream<'_> {
     InflateStream { r: Box::default(), src, pos: 0, flags }
 }
 
-/// Inflate into `dst[op..]`; `made` is how many were written. 1: the stream
-/// ended (`left` is the input after it). 0: `dst` is full and the stream has
-/// more. -1: the stream is damaged or cut short.
-// PORT: miniz_oxide back-references read the output written so far, so the
-// output is the whole buffer from 0 and `op` is where this run starts.
-fn inflate_run(s: &mut InflateStream, dst: &mut [u8], op: usize, made: &mut usize, left: &mut usize) -> i32 {
-    let (status, in_consumed, out_written) = decompress(&mut s.r, &s.src[s.pos..], dst, op, s.flags);
-    s.pos += in_consumed;
-    *made = out_written;
-    *left = s.src.len() - s.pos;
-    if status == TINFLStatus::Done {
-        return 1;
+impl InflateStream<'_> {
+    /// Inflate into `dst[op..]`; `made` is how many were written. 1: the stream
+    /// ended (`left` is the input after it). 0: `dst` is full and the stream has
+    /// more. -1: the stream is damaged or cut short.
+    // PORT: miniz_oxide back-references read the output written so far, so the
+    // output is the whole buffer from 0 and `op` is where this run starts.
+    fn inflate_run(&mut self, dst: &mut [u8], op: usize, made: &mut usize, left: &mut usize) -> i32 {
+        let (status, in_consumed, out_written) = decompress(&mut self.r, &self.src[self.pos..], dst, op, self.flags);
+        self.pos += in_consumed;
+        *made = out_written;
+        *left = self.src.len() - self.pos;
+        if status == TINFLStatus::Done {
+            return 1;
+        }
+        // PORT: zlib's Z_OK/Z_BUF_ERROR (no progress) are miniz's HasMoreOutput,
+        // NeedsMoreInput and FailedCannotMakeProgress; its Z_DATA_ERROR is Failed
+        // or Adler32Mismatch.
+        let no_progress = matches!(
+            status,
+            TINFLStatus::HasMoreOutput | TINFLStatus::NeedsMoreInput | TINFLStatus::FailedCannotMakeProgress
+        );
+        if no_progress && op + out_written == dst.len() {
+            return 0;
+        }
+        -1
     }
-    // PORT: zlib's Z_OK/Z_BUF_ERROR (no progress) are miniz's HasMoreOutput,
-    // NeedsMoreInput and FailedCannotMakeProgress; its Z_DATA_ERROR is Failed
-    // or Adler32Mismatch.
-    let no_progress = matches!(
-        status,
-        TINFLStatus::HasMoreOutput | TINFLStatus::NeedsMoreInput | TINFLStatus::FailedCannotMakeProgress
-    );
-    if no_progress && op + out_written == dst.len() {
-        return 0;
-    }
-    -1
 }
 
 fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Vec<u8>, InflateError> {
@@ -96,7 +98,7 @@ fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Ve
                 // At the limit: the stream may end here, or have one byte more.
                 // PORT: the spare byte sits at the end of `dst` (see inflate_run).
                 dst.resize(op + 1, 0);
-                match inflate_run(&mut s, &mut dst, op, &mut made, &mut left) {
+                match s.inflate_run(&mut dst, op, &mut made, &mut left) {
                     1 => {
                         if made == 0 {
                             dst.truncate(op);
@@ -109,7 +111,7 @@ fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Ve
                 }
             }
         }
-        match inflate_run(&mut s, &mut dst, op, &mut made, &mut left) {
+        match s.inflate_run(&mut dst, op, &mut made, &mut left) {
             1 => {
                 op += made;
                 break;

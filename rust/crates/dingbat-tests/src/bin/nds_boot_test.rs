@@ -11,13 +11,11 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::nds::boot::synth_firmware;
-use dingbat_core::nds::cart::{
-    chip_id_for, new_cart, power_on, read_data, read_reg, set_key1_table, word_ready, write_reg,
-};
+use dingbat_core::nds::cart::{chip_id_for, new_cart};
 use dingbat_core::nds::cartcrypt::*;
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::sched::{new_nds_scheduler, next_at, pop_due};
-use dingbat_core::nds::spi::{new_spi, user_settings};
+use dingbat_core::nds::spi::new_spi;
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
 use std::path::Path;
@@ -143,16 +141,16 @@ fn xfer(c: &mut Card, s: &mut NdsScheduler, cmd: [u8; 8], romctrl: u32) -> Vec<u
         lo = lo | ((cmd[i] as u32) << (8 * i));
         hi = hi | ((cmd[4 + i] as u32) << (8 * i));
     }
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, s, 0x1A8, lo, ALL, 0, false);
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, s, 0x1AC, hi, ALL, 0, false);
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, s, 0x1A4, romctrl | 0x8000_0000u32 | 0x2000_0000u32, ALL, 0, false);
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, s, 0x1A8, lo, ALL, 0, false);
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, s, 0x1AC, hi, ALL, 0, false);
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, s, 0x1A4, romctrl | 0x8000_0000u32 | 0x2000_0000u32, ALL, 0, false);
     let mut ev = NdsEvent::default();
     let mut at: i64 = 0;
-    while (read_reg(&mut c.c, s, 0x1A4) & 0x8000_0000u32) != 0 {
+    while (c.c.read_reg(s, 0x1A4) & 0x8000_0000u32) != 0 {
         s.now = next_at(s);
         let _ = pop_due(s, &mut ev, &mut at);
-        word_ready(&mut c.c);
-        let w = read_data(&mut c.c, &mut c.irq9, &mut c.irq7, s);
+        c.c.word_ready();
+        let w = c.c.read_data(&mut c.irq9, &mut c.irq7, s);
         for k in 0..=3 {
             result.push((w >> (8 * k)) as u8);
         }
@@ -166,7 +164,7 @@ fn key1_cmd(k: &Key1, v: u64) -> [u8; 8] {
     let mut result = [0u8; 8];
     let mut lo = (v & 0xFFFF_FFFFu64) as u32;
     let mut hi = (v >> 32) as u32;
-    encrypt64(k, &mut lo, &mut hi);
+    k.encrypt64(&mut lo, &mut hi);
     for i in 0..=3 {
         result[i] = (hi >> (24 - 8 * i)) as u8;
         result[4 + i] = (lo >> (24 - 8 * i)) as u8;
@@ -179,12 +177,12 @@ fn handshake(variant_new: bool) {
     let rom = fake_rom(0x20000, saDecrypted, &t);
     let mut s = new_nds_scheduler();
     let mut c = Card { c: new_cart(rom.clone()), irq9: IrqCtl::default(), irq7: IrqCtl::default() };
-    set_key1_table(&mut c.c, t.clone());
+    c.c.set_key1_table(t.clone());
     if variant_new {
         c.c.chip_id = c.c.chip_id | 0x8000_0000u32;
     }
-    power_on(&mut c.c);
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, &mut s, 0x1A0, 0x8000, 0xFFFF, 0, false);
+    c.c.power_on();
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, &mut s, 0x1A0, 0x8000, 0xFFFF, 0, false);
     const BS4: u32 = 7u32 << 24;
     const BS200: u32 = 1u32 << 24;
     const BS1000: u32 = 4u32 << 24;
@@ -230,10 +228,9 @@ fn handshake(variant_new: bool) {
     kk += 1;
     // the console's KEY2: same seed via the SEED registers, ROMCTRL.15
     let s0 = card_seed0(mmmnnn as u32, rom[0x13]);
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, &mut s, 0x1B0, (s0 & 0xFFFF_FFFFu64) as u32, ALL, 0, false);
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, &mut s, 0x1B4, (KEY2_SEED1 & 0xFFFF_FFFFu64) as u32, ALL, 0, false);
-    write_reg(
-        &mut c.c,
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, &mut s, 0x1B0, (s0 & 0xFFFF_FFFFu64) as u32, ALL, 0, false);
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, &mut s, 0x1B4, (KEY2_SEED1 & 0xFFFF_FFFFu64) as u32, ALL, 0, false);
+    c.c.write_reg(
         &mut c.irq9,
         &mut c.irq7,
         &mut s,
@@ -243,8 +240,8 @@ fn handshake(variant_new: bool) {
         0,
         false,
     );
-    write_reg(&mut c.c, &mut c.irq9, &mut c.irq7, &mut s, 0x1A4, 0x2000_8000u32, ALL, 0, false);
-    check((read_reg(&mut c.c, &mut s, 0x1A4) & 0x8000u32) == 0, "ROMCTRL.15 reads back zero", "");
+    c.c.write_reg(&mut c.irq9, &mut c.irq7, &mut s, 0x1A4, 0x2000_8000u32, ALL, 0, false);
+    check((c.c.read_reg(&mut s, 0x1A4) & 0x8000u32) == 0, "ROMCTRL.15 reads back zero", "");
     let data = gaps | 0x6000u32; // KEY2 data decryption on
     let id2 = send!((0x1u64 << 60) | (0x1234u64 << 44) | kk, data | BS4);
     kk += 1;
@@ -325,8 +322,8 @@ fn main() {
         // HIGH-Z, C5h, 3Ah, 81h, ... -- the card's pre-init stream XOR 00 (the
         // first byte is driven HIGH-Z but still advances the stream).
         let mut k = init_key2(KEY2_PRE_SEED0, KEY2_SEED1);
-        let _ = next(&mut k);
-        let b = [next(&mut k), next(&mut k), next(&mut k)];
+        let _ = k.next();
+        let b = [k.next(), k.next(), k.next()];
         check(
             b == [0xC5u8, 0x3A, 0x81],
             "pre-init stream after the HIGH-Z byte: C5 3A 81",
@@ -345,11 +342,11 @@ fn main() {
         }
         let mut wire = plain.clone();
         for i in 0..64 {
-            wire[i] = wire[i] ^ next(&mut a1);
+            wire[i] = wire[i] ^ a1.next();
         }
         let mut back = wire.clone();
         for i in 0..64 {
-            back[i] = back[i] ^ next(&mut a2);
+            back[i] = back[i] ^ a2.next();
         }
         check(back == plain && wire != plain, "the same seed on both ends cancels", "");
         check((a1.x >> 39) == 0 && (a1.y >> 39) == 0, "registers stay 39-bit", "");
@@ -365,11 +362,11 @@ fn main() {
             let mut lo = i * 0x9E3779B9u32;
             let mut hi = !(i * 0x85EBCA6Bu32);
             let (l0, h0) = (lo, hi);
-            encrypt64(&k2, &mut lo, &mut hi);
+            k2.encrypt64(&mut lo, &mut hi);
             if lo == l0 && hi == h0 {
                 ok = false;
             }
-            decrypt64(&k2, &mut lo, &mut hi);
+            k2.decrypt64(&mut lo, &mut hi);
             if lo != l0 || hi != h0 {
                 ok = false;
             }
@@ -496,12 +493,12 @@ fn main() {
         println!("firmware user settings");
         let mut fw = synth_firmware();
         check(
-            user_settings(&new_spi(fw.clone())) == 0x3FF00,
+            new_spi(fw.clone()).user_settings() == 0x3FF00,
             "two valid copies: the one whose counter is one more",
             "",
         );
         fw[0x3FF00 + 0x10] = fw[0x3FF00 + 0x10] ^ 1;
-        check(user_settings(&new_spi(fw.clone())) == 0x3FE00, "a copy with a bad CRC is skipped", "");
+        check(new_spi(fw.clone()).user_settings() == 0x3FE00, "a copy with a bad CRC is skipped", "");
         let n =
             new_nds(fake_rom(0x20000, saDestroyed, &fake_table()), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
         check(

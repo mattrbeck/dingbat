@@ -28,26 +28,26 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
         let make_gba = || make_test_gba(bios_path, rom_path);
         let mut emu1 = make_gba();
         for _ in 0..warmup {
-            step_frame(&mut emu1);
+            emu1.step_frame();
         }
-        if !save_state(&mut emu1, &state_path, false) {
+        if !emu1.save_state(&state_path, false) {
             println!("ROUNDTRIP: save failed");
             return 1;
         }
         let mut emu2 = make_gba();
-        if !load_state(&mut emu2, &state_path) {
+        if !emu2.load_state(&state_path) {
             println!("ROUNDTRIP: load failed");
             return 1;
         }
         for _ in 0..POST_FRAMES {
-            step_frame(&mut emu1);
+            emu1.step_frame();
         }
         for _ in 0..POST_FRAMES {
-            step_frame(&mut emu2);
+            emu2.step_frame();
         }
         fb1 = emu1.ppu.framebuffer.clone();
         fb2 = emu2.ppu.framebuffer.clone();
-        if !save_state(&mut emu1, &state_path1, false) || !save_state(&mut emu2, &state_path2, false) {
+        if !emu1.save_state(&state_path1, false) || !emu2.save_state(&state_path2, false) {
             println!("ROUNDTRIP: re-save failed");
             return 1;
         }
@@ -55,26 +55,26 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
         let make_gb = || make_test_gb(rom_path);
         let mut emu1 = make_gb();
         for _ in 0..warmup {
-            gbcore::step_frame(&mut emu1);
+            emu1.step_frame();
         }
-        if !gbcore::save_state(&mut emu1, &state_path, false) {
+        if !emu1.save_state(&state_path, false) {
             println!("ROUNDTRIP: save failed");
             return 1;
         }
         let mut emu2 = make_gb();
-        if !gbcore::load_state(&mut emu2, &state_path) {
+        if !emu2.load_state(&state_path) {
             println!("ROUNDTRIP: load failed");
             return 1;
         }
         for _ in 0..POST_FRAMES {
-            gbcore::step_frame(&mut emu1);
+            emu1.step_frame();
         }
         for _ in 0..POST_FRAMES {
-            gbcore::step_frame(&mut emu2);
+            emu2.step_frame();
         }
         fb1 = emu1.ppu.framebuffer.clone();
         fb2 = emu2.ppu.framebuffer.clone();
-        if !gbcore::save_state(&mut emu1, &state_path1, false) || !gbcore::save_state(&mut emu2, &state_path2, false) {
+        if !emu1.save_state(&state_path1, false) || !emu2.save_state(&state_path2, false) {
             println!("ROUNDTRIP: re-save failed");
             return 1;
         }
@@ -279,7 +279,7 @@ pub fn jsmolka_test(rom_path: &str, bios_path: &str, timeout_frames: isize) -> i
     while frames < timeout_frames {
         // PORT: Nim reports an exception out of step_frame ("Emulator
         // exception at frame N", exit 1); the Rust core has none.
-        step_frame(&mut emu);
+        emu.step_frame();
         frames += 1;
         let pc = emu.cpu.r[15];
         if pc == prev_pc {
@@ -446,13 +446,13 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
     while frames < timeout_frames {
         // PORT: Nim reports an exception out of step_frame to stderr and
         // returns 1; the Rust core has none.
-        step_frame(&mut emu);
+        emu.step_frame();
         frames += 1;
         let reads = keyinput_reads.with(|c| c.get());
         let delta = reads - prev_reads;
         prev_reads = reads;
         if acking {
-            handle_input(&mut emu, Input::A, false);
+            emu.handle_input(Input::A, false);
             acking = false;
             continue;
         }
@@ -501,7 +501,7 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
                 capped = true;
                 break;
             }
-            handle_input(&mut emu, Input::A, true);
+            emu.handle_input(Input::A, true);
             acking = true;
             stable = 0;
             prev_pc = !0u32;

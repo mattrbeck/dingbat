@@ -89,180 +89,182 @@ pub fn new_rollback_session(link: Link, local: isize, max_ahead: isize, sync_eve
 /// Frames past head + max_ahead a peer's input is still taken at (10 s).
 const FEED_AHEAD_SLACK: isize = 600;
 
-fn grow(sess: &mut RollbackSession, f: isize) {
-    if f >= sess.local_in.len() as isize {
-        let n = (f + 1) as usize;
-        sess.local_in.resize(n, 0);
-        sess.remote_in.resize(n, 0);
-        sess.remote_known.resize(n, false);
-        sess.used_remote.resize(n, 0);
+impl RollbackSession {
+    fn grow(&mut self, f: isize) {
+        if f >= self.local_in.len() as isize {
+            let n = (f + 1) as usize;
+            self.local_in.resize(n, 0);
+            self.remote_in.resize(n, 0);
+            self.remote_known.resize(n, false);
+            self.used_remote.resize(n, 0);
+        }
     }
-}
 
-fn apply_inputs(sess: &mut RollbackSession, f: isize) {
-    // Unknown remote input is predicted as the last confirmed one.
-    let lb = sess.local_in[f as usize];
-    let rb = if sess.remote_known[f as usize] {
-        sess.remote_in[f as usize]
-    } else if sess.confirmed >= 0 {
-        sess.remote_in[sess.confirmed as usize]
-    } else {
-        0u16
-    };
-    sess.used_remote[f as usize] = rb;
-    let (l, r) = (sess.local as usize, (1 - sess.local) as usize);
-    for i in 0..INPUT_COUNT {
-        let input = Input::from_ord(i).unwrap();
-        handle_input(&mut sess.link.cores[l], input, bit(lb, i));
-        handle_input(&mut sess.link.cores[r], input, bit(rb, i));
-    }
-}
-
-fn store_ckpt(sess: &mut RollbackSession, f: isize) {
-    let idx = (f % sess.cap) as usize;
-    sess.ring[idx] = capture_state(&mut sess.link);
-    sess.ring_frame[idx] = f;
-}
-
-fn load_ckpt(sess: &mut RollbackSession, f: isize) -> Result<(), StateError> {
-    let idx = (f % sess.cap) as usize;
-    assert!(sess.ring_frame[idx] == f, "rollback: checkpoint for frame {} evicted (window too small?)", f);
-    restore_state(&mut sess.link, &sess.ring[idx])
-}
-
-/// Both cores' portable state images, hashed (linksync.sync_hash): what the
-/// two peers compare. Equal images on web and iOS give equal fingerprints.
-pub fn fingerprint(sess: &mut RollbackSession) -> u64 {
-    let mut result = 0u64;
-    for core in sess.link.cores.iter_mut() {
-        result = sync_hash(&state_bytes(core, false), result);
-    }
-    result
-}
-
-fn sim(sess: &mut RollbackSession, f: isize) {
-    store_ckpt(sess, f);
-    apply_inputs(sess, f);
-    step_frame_link(&mut sess.link);
-}
-
-/// Fingerprint the state before each sync_every-th frame once it is final:
-/// every input before it known (confirmed >= f-1), so no replay can change
-/// it. Once each, here, not as frames are simulated. The state is the live
-/// one at f == head, else ring slot f, put in for the fingerprint and taken
-/// out again.
-fn sync_flush(sess: &mut RollbackSession) -> Result<(), StateError> {
-    if sess.sync_every <= 0 {
-        return Ok(());
-    }
-    while sess.sync_next <= sess.head && sess.confirmed >= sess.sync_next - 1 {
-        let f = sess.sync_next;
-        let h: u64;
-        if f == sess.head {
-            h = fingerprint(sess);
+    fn apply_inputs(&mut self, f: isize) {
+        // Unknown remote input is predicted as the last confirmed one.
+        let lb = self.local_in[f as usize];
+        let rb = if self.remote_known[f as usize] {
+            self.remote_in[f as usize]
+        } else if self.confirmed >= 0 {
+            self.remote_in[self.confirmed as usize]
         } else {
-            // A load drops the APU's half-filled buffer and, natively, the host's
-            // audio queue: the two loads here go unheard.
-            let mut audio: Vec<(bool, isize)> = Vec::new();
-            for c in sess.link.cores.iter_mut() {
-                audio.push((c.apu.owns_audio, c.apu.buffer_pos));
-                c.apu.owns_audio = false;
+            0u16
+        };
+        self.used_remote[f as usize] = rb;
+        let (l, r) = (self.local as usize, (1 - self.local) as usize);
+        for i in 0..INPUT_COUNT {
+            let input = Input::from_ord(i).unwrap();
+            self.link.cores[l].handle_input(input, bit(lb, i));
+            self.link.cores[r].handle_input(input, bit(rb, i));
+        }
+    }
+
+    fn store_ckpt(&mut self, f: isize) {
+        let idx = (f % self.cap) as usize;
+        self.ring[idx] = self.link.capture_state();
+        self.ring_frame[idx] = f;
+    }
+
+    fn load_ckpt(&mut self, f: isize) -> Result<(), StateError> {
+        let idx = (f % self.cap) as usize;
+        assert!(self.ring_frame[idx] == f, "rollback: checkpoint for frame {} evicted (window too small?)", f);
+        self.link.restore_state(&self.ring[idx])
+    }
+
+    /// Both cores' portable state images, hashed (linksync.sync_hash): what the
+    /// two peers compare. Equal images on web and iOS give equal fingerprints.
+    pub fn fingerprint(&mut self) -> u64 {
+        let mut result = 0u64;
+        for core in self.link.cores.iter_mut() {
+            result = sync_hash(&core.state_bytes(false), result);
+        }
+        result
+    }
+
+    fn sim(&mut self, f: isize) {
+        self.store_ckpt(f);
+        self.apply_inputs(f);
+        self.link.step_frame_link();
+    }
+
+    /// Fingerprint the state before each sync_every-th frame once it is final:
+    /// every input before it known (confirmed >= f-1), so no replay can change
+    /// it. Once each, here, not as frames are simulated. The state is the live
+    /// one at f == head, else ring slot f, put in for the fingerprint and taken
+    /// out again.
+    fn sync_flush(&mut self) -> Result<(), StateError> {
+        if self.sync_every <= 0 {
+            return Ok(());
+        }
+        while self.sync_next <= self.head && self.confirmed >= self.sync_next - 1 {
+            let f = self.sync_next;
+            let h: u64;
+            if f == self.head {
+                h = self.fingerprint();
+            } else {
+                // A load drops the APU's half-filled buffer and, natively, the host's
+                // audio queue: the two loads here go unheard.
+                let mut audio: Vec<(bool, isize)> = Vec::new();
+                for c in self.link.cores.iter_mut() {
+                    audio.push((c.apu.owns_audio, c.apu.buffer_pos));
+                    c.apu.owns_audio = false;
+                }
+                let live = self.link.capture_state();
+                self.load_ckpt(f)?;
+                h = self.fingerprint();
+                self.link.restore_state(&live)?;
+                for (i, c) in self.link.cores.iter_mut().enumerate() {
+                    (c.apu.owns_audio, c.apu.buffer_pos) = audio[i];
+                }
             }
-            let live = capture_state(&mut sess.link);
-            load_ckpt(sess, f)?;
-            h = fingerprint(sess);
-            restore_state(&mut sess.link, &live)?;
-            for (i, c) in sess.link.cores.iter_mut().enumerate() {
-                (c.apu.owns_audio, c.apu.buffer_pos) = audio[i];
+            self.sync_out.push((f, h));
+            self.sync_next = f + self.sync_every;
+        }
+        Ok(())
+    }
+
+    /// Extend the confirmed frontier over contiguously-known remote frames; if
+    /// any was mispredicted, restore the frontier checkpoint and re-simulate to
+    /// `head` with the corrected inputs.
+    fn reconcile(&mut self) -> Result<(), StateError> {
+        let mut g = self.confirmed;
+        while g + 1 < self.head && g + 1 < self.remote_known.len() as isize && self.remote_known[(g + 1) as usize] {
+            g += 1;
+        }
+        if g <= self.confirmed {
+            return Ok(());
+        }
+        let mut mispredicted = false;
+        for k in self.confirmed + 1..=g {
+            if self.used_remote[k as usize] != self.remote_in[k as usize] {
+                mispredicted = true;
+                break;
             }
         }
-        sess.sync_out.push((f, h));
-        sess.sync_next = f + sess.sync_every;
-    }
-    Ok(())
-}
-
-/// Extend the confirmed frontier over contiguously-known remote frames; if
-/// any was mispredicted, restore the frontier checkpoint and re-simulate to
-/// `head` with the corrected inputs.
-fn reconcile(sess: &mut RollbackSession) -> Result<(), StateError> {
-    let mut g = sess.confirmed;
-    while g + 1 < sess.head && g + 1 < sess.remote_known.len() as isize && sess.remote_known[(g + 1) as usize] {
-        g += 1;
-    }
-    if g <= sess.confirmed {
-        return Ok(());
-    }
-    let mut mispredicted = false;
-    for k in sess.confirmed + 1..=g {
-        if sess.used_remote[k as usize] != sess.remote_in[k as usize] {
-            mispredicted = true;
-            break;
+        let base = self.confirmed; // frontier checkpoint is the state before base+1
+        self.confirmed = g;
+        if mispredicted {
+            self.rollbacks += 1;
+            self.load_ckpt(base + 1)?;
+            self.replaying = true;
+            // PORT: online_link.nim's dispatch wrapper reads `replaying`.
+            if self.mute_replays {
+                self.link.cores[self.local as usize].replay_mute = true;
+            }
+            for k in base + 1..self.head {
+                self.sim(k);
+            }
+            self.replaying = false;
+            if self.mute_replays {
+                self.link.cores[self.local as usize].replay_mute = false;
+            }
         }
+        Ok(())
     }
-    let base = sess.confirmed; // frontier checkpoint is the state before base+1
-    sess.confirmed = g;
-    if mispredicted {
-        sess.rollbacks += 1;
-        load_ckpt(sess, base + 1)?;
-        sess.replaying = true;
-        // PORT: online_link.nim's dispatch wrapper reads `replaying`.
-        if sess.mute_replays {
-            sess.link.cores[sess.local as usize].replay_mute = true;
-        }
-        for k in base + 1..sess.head {
-            sim(sess, k);
-        }
-        sess.replaying = false;
-        if sess.mute_replays {
-            sess.link.cores[sess.local as usize].replay_mute = false;
-        }
-    }
-    Ok(())
-}
 
-/// Ingest the remote input for `frame`: reconciles an already-predicted
-/// frame, buffers a future one. Duplicates are ignored.
-pub fn feed_remote(sess: &mut RollbackSession, frame: isize, bits: u16) -> Result<(), StateError> {
-    // A peer runs at most max_ahead past the inputs it has from us, so its
-    // frames stay near head; the input log grows to the frame it is given,
-    // and one far-off number from the wire must not size it.
-    if frame < 0 || frame > sess.head + sess.max_ahead + FEED_AHEAD_SLACK {
-        return Ok(());
+    /// Ingest the remote input for `frame`: reconciles an already-predicted
+    /// frame, buffers a future one. Duplicates are ignored.
+    pub fn feed_remote(&mut self, frame: isize, bits: u16) -> Result<(), StateError> {
+        // A peer runs at most max_ahead past the inputs it has from us, so its
+        // frames stay near head; the input log grows to the frame it is given,
+        // and one far-off number from the wire must not size it.
+        if frame < 0 || frame > self.head + self.max_ahead + FEED_AHEAD_SLACK {
+            return Ok(());
+        }
+        self.grow(frame);
+        if self.remote_known[frame as usize] {
+            return Ok(());
+        }
+        self.remote_in[frame as usize] = bits;
+        self.remote_known[frame as usize] = true;
+        self.reconcile()?;
+        self.sync_flush()
     }
-    grow(sess, frame);
-    if sess.remote_known[frame as usize] {
-        return Ok(());
-    }
-    sess.remote_in[frame as usize] = bits;
-    sess.remote_known[frame as usize] = true;
-    reconcile(sess)?;
-    sync_flush(sess)
-}
 
-/// Simulate one frame with the local input and a remote prediction. Stalls
-/// (rbStalled) once `max_ahead` frames past the confirmed remote input; the
-/// transport re-presents the last frame. On rbAdvanced the caller ships
-/// (`head-1`, localBits) to the peer.
-/// PORT: Nim `tick(sess, localBits)`; the name is the CPU's.
-pub fn tick_session(sess: &mut RollbackSession, local_bits: u16) -> Result<RollbackStatus, StateError> {
-    if sess.head - sess.confirmed > sess.max_ahead {
-        sess.stalls += 1;
-        return Ok(rbStalled);
+    /// Simulate one frame with the local input and a remote prediction. Stalls
+    /// (rbStalled) once `max_ahead` frames past the confirmed remote input; the
+    /// transport re-presents the last frame. On rbAdvanced the caller ships
+    /// (`head-1`, localBits) to the peer.
+    /// PORT: Nim `tick(sess, localBits)`; the name is the CPU's.
+    pub fn tick_session(&mut self, local_bits: u16) -> Result<RollbackStatus, StateError> {
+        if self.head - self.confirmed > self.max_ahead {
+            self.stalls += 1;
+            return Ok(rbStalled);
+        }
+        self.grow(self.head);
+        self.local_in[self.head as usize] = local_bits;
+        self.sim(self.head);
+        self.head += 1;
+        // Extend the frontier over inputs that arrived early now: left to the
+        // next arrival, a quiet peer would leave this side stalled at the window
+        // with the inputs it needs already in hand.
+        self.reconcile()?;
+        self.sync_flush()?;
+        Ok(rbAdvanced)
     }
-    grow(sess, sess.head);
-    sess.local_in[sess.head as usize] = local_bits;
-    sim(sess, sess.head);
-    sess.head += 1;
-    // Extend the frontier over inputs that arrived early now: left to the
-    // next arrival, a quiet peer would leave this side stalled at the window
-    // with the inputs it needs already in hand.
-    reconcile(sess)?;
-    sync_flush(sess)?;
-    Ok(rbAdvanced)
-}
 
-/// Desync-detection fingerprint; compare only at a confirmed frame.
-pub fn checksum(sess: &mut RollbackSession) -> u64 {
-    state_checksum(&mut sess.link)
+    /// Desync-detection fingerprint; compare only at a confirmed frame.
+    pub fn checksum(&mut self) -> u64 {
+        self.link.state_checksum()
+    }
 }

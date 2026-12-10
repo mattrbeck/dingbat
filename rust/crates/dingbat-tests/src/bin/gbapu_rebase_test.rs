@@ -63,7 +63,7 @@ fn main() {
     let rom_path = std::env::temp_dir().join("dingbat_gbapurebase.gb").to_string_lossy().into_owned();
     std::fs::write(&rom_path, build_rom()).unwrap();
     let mut emu = new_gb("", &rom_path, true, false, false, false).unwrap();
-    post_init(&mut emu);
+    emu.post_init();
 
     let payload_ok = true;
     let mut deadline_ok = true;
@@ -71,14 +71,14 @@ fn main() {
     let mut lfsr_moved = false;
     let mut last_lfsr = 0u16;
     for f in 1..=20 {
-        step_frame(&mut emu);
+        emu.step_frame();
         // The rewind ring's call: must not raise for any reachable state.
         // PORT: Nim catches RangeDefect here; in Rust a failed conversion would
         // panic and abort, so `payload_ok` stays true and a regression crashes.
-        let _ = state_payload(&mut emu);
+        let _ = emu.state_payload();
         if emu.apu.channel4.divisor_code == 3 {
             // After the write, the next LFSR shift is at most one period away.
-            apu_catchup_all(&mut emu);
+            emu.apu_catchup_all();
             let ch = &emu.apu.channel4;
             let period = (3 << 4) as CycleCount; // DMG, single speed: 16 * code T-cycles
             let ahead = ch.next_step - emu.scheduler.cycles;

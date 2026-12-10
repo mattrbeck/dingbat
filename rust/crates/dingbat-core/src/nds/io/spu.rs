@@ -41,16 +41,18 @@ pub fn new_spu() -> Spu {
 // ---------------------------------------------------------------------------
 // Output buffer
 
-pub fn sample_count(s: &Spu) -> isize {
-    s.samples.len() as isize / 2
-}
+impl Spu {
+    pub fn sample_count(&self) -> isize {
+        self.samples.len() as isize / 2
+    }
 
-pub fn clear_samples(s: &mut Spu) {
-    s.samples.clear();
-}
+    pub fn clear_samples(&mut self) {
+        self.samples.clear();
+    }
 
-pub fn take_samples(s: &mut Spu) -> Vec<f32> {
-    core::mem::replace(&mut s.samples, Vec::with_capacity(2048))
+    pub fn take_samples(&mut self) -> Vec<f32> {
+        core::mem::replace(&mut self.samples, Vec::with_capacity(2048))
+    }
 }
 
 pub fn wav_bytes(samples: &[f32]) -> Vec<u8> {
@@ -81,17 +83,19 @@ pub fn wav_bytes(samples: &[f32]) -> Vec<u8> {
 // ---------------------------------------------------------------------------
 // Helpers
 
-#[inline]
-pub fn fmt(c: &SpuChannel) -> u32 {
-    (c.cnt >> 29) & 3
-}
-#[inline]
-pub fn repeat_mode(c: &SpuChannel) -> u32 {
-    (c.cnt >> 27) & 3
-}
-#[inline]
-pub fn hold(c: &SpuChannel) -> bool {
-    (c.cnt & 0x8000) != 0
+impl SpuChannel {
+    #[inline]
+    pub fn fmt(&self) -> u32 {
+        (self.cnt >> 29) & 3
+    }
+    #[inline]
+    pub fn repeat_mode(&self) -> u32 {
+        (self.cnt >> 27) & 3
+    }
+    #[inline]
+    pub fn hold(&self) -> bool {
+        (self.cnt & 0x8000) != 0
+    }
 }
 
 #[inline]
@@ -99,274 +103,286 @@ pub fn vol7(v: u32) -> i32 {
     if v == 127 { 128 } else { v as i32 }
 }
 
-#[inline]
-pub fn total_samples(c: &SpuChannel) -> i32 {
-    let words = c.pnt as i32 + c.len as i32;
-    match fmt(c) {
-        FMT_PCM8 => words * 4,
-        FMT_PCM16 => words * 2,
-        _ => (words - 1) * 8,
+impl SpuChannel {
+    #[inline]
+    pub fn total_samples(&self) -> i32 {
+        let words = self.pnt as i32 + self.len as i32;
+        match self.fmt() {
+            FMT_PCM8 => words * 4,
+            FMT_PCM16 => words * 2,
+            _ => (words - 1) * 8,
+        }
+    }
+
+    #[inline]
+    pub fn loop_start(&self) -> i32 {
+        match self.fmt() {
+            FMT_PCM8 => self.pnt as i32 * 4,
+            FMT_PCM16 => self.pnt as i32 * 2,
+            _ => core::cmp::max(self.pnt as i32 - 1, 0) * 8,
+        }
+    }
+
+    #[inline]
+    pub fn adpcm_step(&mut self, nibble: u32) {
+        let t = ADPCM_TABLE[self.adpcm_index as usize];
+        let mut diff = t >> 3;
+        if (nibble & 1) != 0 {
+            diff += t >> 2;
+        }
+        if (nibble & 2) != 0 {
+            diff += t >> 1;
+        }
+        if (nibble & 4) != 0 {
+            diff += t;
+        }
+        if (nibble & 8) == 0 {
+            self.adpcm_pcm = core::cmp::min(self.adpcm_pcm + diff, 0x7FFF);
+        } else {
+            self.adpcm_pcm = core::cmp::max(self.adpcm_pcm - diff, -0x7FFF);
+        }
+        self.adpcm_index = (self.adpcm_index + ADPCM_INDEX[(nibble & 7) as usize]).clamp(0, 88);
+    }
+
+    #[inline]
+    pub fn stream_addr(&self, n: i32) -> u32 {
+        let total = self.pnt as i32 + self.len as i32;
+        let mut w = n;
+        if n >= total && self.repeat_mode() != 0 {
+            let lw = if self.fmt() == FMT_ADPCM { core::cmp::max(self.pnt as i32, 1) } else { self.pnt as i32 };
+            w = lw + (n - total) % core::cmp::max(total - lw, 1);
+        }
+        (self.sad + (w as u32) * 4) & 0x07FF_FFFCu32
     }
 }
 
-#[inline]
-pub fn loop_start(c: &SpuChannel) -> i32 {
-    match fmt(c) {
-        FMT_PCM8 => c.pnt as i32 * 4,
-        FMT_PCM16 => c.pnt as i32 * 2,
-        _ => core::cmp::max(c.pnt as i32 - 1, 0) * 8,
+impl Nds {
+    pub fn fill(&mut self, i: isize) {
+        let iu = i as usize;
+        while self.spu.ch[iu].fetched < self.spu.ch[iu].sw + FIFO_WORDS as i32 {
+            let a = self.spu.ch[iu].stream_addr(self.spu.ch[iu].fetched);
+            let w = Arm7Bus::spu_read32(self, a);
+            let c = &mut self.spu.ch[iu];
+            c.fifo[(c.fetched & (FIFO_WORDS as i32 - 1)) as usize] = w;
+            c.fetched += 1;
+        }
     }
-}
 
-#[inline]
-pub fn adpcm_step(c: &mut SpuChannel, nibble: u32) {
-    let t = ADPCM_TABLE[c.adpcm_index as usize];
-    let mut diff = t >> 3;
-    if (nibble & 1) != 0 {
-        diff += t >> 2;
+    #[inline]
+    pub fn fetch_word(&mut self, i: isize, wi: i32, looped: bool) -> u32 {
+        let iu = i as usize;
+        if wi != self.spu.ch[iu].cur_word || looped {
+            self.spu.ch[iu].sw += 1;
+            self.spu.ch[iu].cur_word = wi;
+            self.fill(i);
+        }
+        let c = &self.spu.ch[iu];
+        c.fifo[(c.sw & (FIFO_WORDS as i32 - 1)) as usize]
     }
-    if (nibble & 2) != 0 {
-        diff += t >> 1;
-    }
-    if (nibble & 4) != 0 {
-        diff += t;
-    }
-    if (nibble & 8) == 0 {
-        c.adpcm_pcm = core::cmp::min(c.adpcm_pcm + diff, 0x7FFF);
-    } else {
-        c.adpcm_pcm = core::cmp::max(c.adpcm_pcm - diff, -0x7FFF);
-    }
-    c.adpcm_index = (c.adpcm_index + ADPCM_INDEX[(nibble & 7) as usize]).clamp(0, 88);
-}
-
-#[inline]
-pub fn stream_addr(c: &SpuChannel, n: i32) -> u32 {
-    let total = c.pnt as i32 + c.len as i32;
-    let mut w = n;
-    if n >= total && repeat_mode(c) != 0 {
-        let lw = if fmt(c) == FMT_ADPCM { core::cmp::max(c.pnt as i32, 1) } else { c.pnt as i32 };
-        w = lw + (n - total) % core::cmp::max(total - lw, 1);
-    }
-    (c.sad + (w as u32) * 4) & 0x07FF_FFFCu32
-}
-
-pub fn fill(n: &mut Nds, i: isize) {
-    let iu = i as usize;
-    while n.spu.ch[iu].fetched < n.spu.ch[iu].sw + FIFO_WORDS as i32 {
-        let a = stream_addr(&n.spu.ch[iu], n.spu.ch[iu].fetched);
-        let w = Arm7Bus::spu_read32(n, a);
-        let c = &mut n.spu.ch[iu];
-        c.fifo[(c.fetched & (FIFO_WORDS as i32 - 1)) as usize] = w;
-        c.fetched += 1;
-    }
-}
-
-#[inline]
-pub fn fetch_word(n: &mut Nds, i: isize, wi: i32, looped: bool) -> u32 {
-    let iu = i as usize;
-    if wi != n.spu.ch[iu].cur_word || looped {
-        n.spu.ch[iu].sw += 1;
-        n.spu.ch[iu].cur_word = wi;
-        fill(n, i);
-    }
-    let c = &n.spu.ch[iu];
-    c.fifo[(c.sw & (FIFO_WORDS as i32 - 1)) as usize]
 }
 
 // ---------------------------------------------------------------------------
 // Channels
 
-pub fn start(s: &mut Spu, i: isize) {
-    let c = &mut s.ch[i as usize];
-    c.active = true;
-    c.ctr = c.tmr as u32;
-    c.sw = 0;
-    c.fetched = 0;
-    c.cur_word = 0;
-    c.lfsr = 0x7FFF;
-    c.pos = match fmt(c) {
-        FMT_PSG => -1,
-        FMT_ADPCM => -11,
-        _ => -3,
-    };
-    if !hold(c) {
-        c.output = 0;
-    }
-}
-
-pub fn stop(c: &mut SpuChannel) {
-    c.active = false;
-    c.output = 0;
-}
-
-pub fn finish(c: &mut SpuChannel) {
-    c.active = false;
-    c.cnt = c.cnt & !0x8000_0000u32;
-    if !hold(c) {
-        c.output = 0;
-    }
-}
-
-pub fn step(n: &mut Nds, i: isize) {
-    let iu = i as usize;
-    n.spu.ch[iu].pos += 1;
-    if n.spu.ch[iu].pos < 0 {
-        n.spu.ch[iu].output = 0;
-        if n.spu.ch[iu].fetched == 0 && fmt(&n.spu.ch[iu]) != FMT_PSG {
-            fill(n, i);
+impl Spu {
+    pub fn start(&mut self, i: isize) {
+        let c = &mut self.ch[i as usize];
+        c.active = true;
+        c.ctr = c.tmr as u32;
+        c.sw = 0;
+        c.fetched = 0;
+        c.cur_word = 0;
+        c.lfsr = 0x7FFF;
+        c.pos = match c.fmt() {
+            FMT_PSG => -1,
+            FMT_ADPCM => -11,
+            _ => -3,
+        };
+        if !c.hold() {
+            c.output = 0;
         }
-        return;
     }
-    let f = fmt(&n.spu.ch[iu]);
-    if f == FMT_PSG {
-        let c = &mut n.spu.ch[iu];
-        if i >= 8 && i <= 13 {
-            let duty = ((c.cnt >> 24) & 7) as i32;
-            let phase = c.pos & 7;
-            c.output = if duty != 7 && phase >= 7 - duty { 0x7FFFi32 } else { -0x7FFFi32 };
-        } else if i >= 14 {
-            let carry = (c.lfsr & 1) != 0;
-            c.lfsr = c.lfsr >> 1;
-            if carry {
-                c.lfsr = c.lfsr ^ 0x6000;
-                c.output = -0x7FFF;
-            } else {
-                c.output = 0x7FFF;
+}
+
+impl SpuChannel {
+    pub fn stop(&mut self) {
+        self.active = false;
+        self.output = 0;
+    }
+
+    pub fn finish(&mut self) {
+        self.active = false;
+        self.cnt = self.cnt & !0x8000_0000u32;
+        if !self.hold() {
+            self.output = 0;
+        }
+    }
+}
+
+impl Nds {
+    pub fn spu_step(&mut self, i: isize) {
+        let iu = i as usize;
+        self.spu.ch[iu].pos += 1;
+        if self.spu.ch[iu].pos < 0 {
+            self.spu.ch[iu].output = 0;
+            if self.spu.ch[iu].fetched == 0 && self.spu.ch[iu].fmt() != FMT_PSG {
+                self.fill(i);
             }
-        } else {
-            c.output = 0;
-        }
-        if c.pos >= 0x4000_0000 {
-            c.pos = c.pos & 7;
-        }
-        return;
-    }
-    let total = total_samples(&n.spu.ch[iu]);
-    {
-        let c = &mut n.spu.ch[iu];
-        if (c.pnt as i32 + c.len as i32) < 4 {
-            c.output = 0;
-            c.pos = 0;
             return;
         }
-    }
-    let mut looped = false;
-    {
-        let c = &mut n.spu.ch[iu];
-        if c.pos >= total && repeat_mode(c) != 0 {
-            if repeat_mode(c) == 2 {
-                finish(c);
+        let f = self.spu.ch[iu].fmt();
+        if f == FMT_PSG {
+            let c = &mut self.spu.ch[iu];
+            if i >= 8 && i <= 13 {
+                let duty = ((c.cnt >> 24) & 7) as i32;
+                let phase = c.pos & 7;
+                c.output = if duty != 7 && phase >= 7 - duty { 0x7FFFi32 } else { -0x7FFFi32 };
+            } else if i >= 14 {
+                let carry = (c.lfsr & 1) != 0;
+                c.lfsr = c.lfsr >> 1;
+                if carry {
+                    c.lfsr = c.lfsr ^ 0x6000;
+                    c.output = -0x7FFF;
+                } else {
+                    c.output = 0x7FFF;
+                }
+            } else {
+                c.output = 0;
+            }
+            if c.pos >= 0x4000_0000 {
+                c.pos = c.pos & 7;
+            }
+            return;
+        }
+        let total = self.spu.ch[iu].total_samples();
+        {
+            let c = &mut self.spu.ch[iu];
+            if (c.pnt as i32 + c.len as i32) < 4 {
+                c.output = 0;
+                c.pos = 0;
                 return;
             }
-            c.pos = loop_start(c);
-            looped = true;
-            if f == FMT_ADPCM {
-                c.adpcm_pcm = c.loop_pcm;
-                c.adpcm_index = c.loop_index;
-            }
         }
-    }
-    match f {
-        FMT_PCM8 => {
-            let wi = n.spu.ch[iu].pos >> 2;
-            let wd = fetch_word(n, i, wi, looped);
-            let c = &mut n.spu.ch[iu];
-            let b = (wd >> ((c.pos & 3) as u32 * 8)) & 0xFF;
-            c.output = ((b as u8 as i8) as i32) << 8;
-        }
-        FMT_PCM16 => {
-            let wi = n.spu.ch[iu].pos >> 1;
-            let wd = fetch_word(n, i, wi, looped);
-            let c = &mut n.spu.ch[iu];
-            let h = (wd >> ((c.pos & 1) as u32 * 16)) & 0xFFFF;
-            c.output = (h as u16 as i16) as i32;
-        }
-        _ => {
-            {
-                let c = &mut n.spu.ch[iu];
-                if c.pos == 0 && !looped {
-                    let hdr = c.fifo[0];
-                    c.adpcm_pcm = ((hdr & 0xFFFF) as u16 as i16) as i32;
-                    c.adpcm_index = core::cmp::min(((hdr >> 16) & 0x7F) as i32, 88);
+        let mut looped = false;
+        {
+            let c = &mut self.spu.ch[iu];
+            if c.pos >= total && c.repeat_mode() != 0 {
+                if c.repeat_mode() == 2 {
+                    c.finish();
+                    return;
                 }
-                if c.pos == loop_start(c) && !looped {
-                    c.loop_pcm = c.adpcm_pcm;
-                    c.loop_index = c.adpcm_index;
+                c.pos = c.loop_start();
+                looped = true;
+                if f == FMT_ADPCM {
+                    c.adpcm_pcm = c.loop_pcm;
+                    c.adpcm_index = c.loop_index;
                 }
             }
-            let wi = 1 + (n.spu.ch[iu].pos >> 3);
-            let wd = fetch_word(n, i, wi, looped);
-            let c = &mut n.spu.ch[iu];
-            let byte = (wd >> (((c.pos >> 1) & 3) as u32 * 8)) & 0xFF;
-            let nib = if (c.pos & 1) == 0 { byte & 0xF } else { byte >> 4 };
-            adpcm_step(c, nib);
-            c.output = c.adpcm_pcm;
+        }
+        match f {
+            FMT_PCM8 => {
+                let wi = self.spu.ch[iu].pos >> 2;
+                let wd = self.fetch_word(i, wi, looped);
+                let c = &mut self.spu.ch[iu];
+                let b = (wd >> ((c.pos & 3) as u32 * 8)) & 0xFF;
+                c.output = ((b as u8 as i8) as i32) << 8;
+            }
+            FMT_PCM16 => {
+                let wi = self.spu.ch[iu].pos >> 1;
+                let wd = self.fetch_word(i, wi, looped);
+                let c = &mut self.spu.ch[iu];
+                let h = (wd >> ((c.pos & 1) as u32 * 16)) & 0xFFFF;
+                c.output = (h as u16 as i16) as i32;
+            }
+            _ => {
+                {
+                    let c = &mut self.spu.ch[iu];
+                    if c.pos == 0 && !looped {
+                        let hdr = c.fifo[0];
+                        c.adpcm_pcm = ((hdr & 0xFFFF) as u16 as i16) as i32;
+                        c.adpcm_index = core::cmp::min(((hdr >> 16) & 0x7F) as i32, 88);
+                    }
+                    if c.pos == c.loop_start() && !looped {
+                        c.loop_pcm = c.adpcm_pcm;
+                        c.loop_index = c.adpcm_index;
+                    }
+                }
+                let wi = 1 + (self.spu.ch[iu].pos >> 3);
+                let wd = self.fetch_word(i, wi, looped);
+                let c = &mut self.spu.ch[iu];
+                let byte = (wd >> (((c.pos >> 1) & 3) as u32 * 8)) & 0xFF;
+                let nib = if (c.pos & 1) == 0 { byte & 0xF } else { byte >> 4 };
+                c.adpcm_step(nib);
+                c.output = c.adpcm_pcm;
+            }
+        }
+        let c = &mut self.spu.ch[iu];
+        if c.repeat_mode() == 2 && c.pos == total - 1 {
+            c.cnt = c.cnt & !0x8000_0000u32;
         }
     }
-    let c = &mut n.spu.ch[iu];
-    if repeat_mode(c) == 2 && c.pos == total - 1 {
-        c.cnt = c.cnt & !0x8000_0000u32;
-    }
-}
 
-pub fn advance(n: &mut Nds, i: isize) {
-    let iu = i as usize;
-    n.spu.ch[iu].ctr += TIMER_STEP;
-    while n.spu.ch[iu].ctr >= 0x10000u32 && n.spu.ch[iu].active {
-        let c = &mut n.spu.ch[iu];
-        c.ctr = c.ctr - 0x10000u32 + c.tmr as u32;
-        step(n, i);
+    pub fn advance(&mut self, i: isize) {
+        let iu = i as usize;
+        self.spu.ch[iu].ctr += TIMER_STEP;
+        while self.spu.ch[iu].ctr >= 0x10000u32 && self.spu.ch[iu].active {
+            let c = &mut self.spu.ch[iu];
+            c.ctr = c.ctr - 0x10000u32 + c.tmr as u32;
+            self.spu_step(i);
+        }
     }
-}
 
-// ---------------------------------------------------------------------------
-// Capture
+    // ---------------------------------------------------------------------------
+    // Capture
 
-pub fn capture_store(n: &mut Nds, x: isize, value: i32) {
-    let xu = x as usize;
-    let k = &mut n.spu.cap[xu];
-    let pcm8 = (k.cnt & 8) != 0;
-    let frac_bits: isize = if pcm8 { 16 } else { 8 };
-    let mut v = value >> frac_bits;
-    if value < 0 && (value & (1i32 << (frac_bits - 1))) != 0 {
-        v += 1;
-    }
-    if pcm8 {
-        k.acc = k.acc | (((v as u32) & 0xFF) << (k.acc_bytes * 8));
-        k.acc_bytes += 1;
-    } else {
-        k.acc = k.acc | (((v as u32) & 0xFFFF) << (k.acc_bytes * 8));
-        k.acc_bytes += 2;
-    }
-    if k.acc_bytes < 4 {
-        return;
-    }
-    let (addr_cur, acc) = (k.addr_cur, k.acc);
-    Arm7Bus::spu_write32(n, addr_cur, acc);
-    let k = &mut n.spu.cap[xu];
-    k.acc = 0;
-    k.acc_bytes = 0;
-    k.addr_cur += 4;
-    k.words_left -= 1;
-    if k.words_left == 0 {
-        if (k.cnt & 4) != 0 {
-            k.cnt = k.cnt & !0x80u8;
+    pub fn capture_store(&mut self, x: isize, value: i32) {
+        let xu = x as usize;
+        let k = &mut self.spu.cap[xu];
+        let pcm8 = (k.cnt & 8) != 0;
+        let frac_bits: isize = if pcm8 { 16 } else { 8 };
+        let mut v = value >> frac_bits;
+        if value < 0 && (value & (1i32 << (frac_bits - 1))) != 0 {
+            v += 1;
+        }
+        if pcm8 {
+            k.acc = k.acc | (((v as u32) & 0xFF) << (k.acc_bytes * 8));
+            k.acc_bytes += 1;
         } else {
-            k.addr_cur = k.dad;
-            k.words_left = core::cmp::max(k.len as u32, 1);
+            k.acc = k.acc | (((v as u32) & 0xFFFF) << (k.acc_bytes * 8));
+            k.acc_bytes += 2;
+        }
+        if k.acc_bytes < 4 {
+            return;
+        }
+        let (addr_cur, acc) = (k.addr_cur, k.acc);
+        Arm7Bus::spu_write32(self, addr_cur, acc);
+        let k = &mut self.spu.cap[xu];
+        k.acc = 0;
+        k.acc_bytes = 0;
+        k.addr_cur += 4;
+        k.words_left -= 1;
+        if k.words_left == 0 {
+            if (k.cnt & 4) != 0 {
+                k.cnt = k.cnt & !0x80u8;
+            } else {
+                k.addr_cur = k.dad;
+                k.words_left = core::cmp::max(k.len as u32, 1);
+            }
         }
     }
 }
 
-pub fn start_capture(s: &mut Spu, x: isize) {
-    let xu = x as usize;
-    let tmr = s.ch[1 + 2 * xu].tmr;
-    let k = &mut s.cap[xu];
-    k.addr_cur = k.dad;
-    k.words_left = core::cmp::max(k.len as u32, 1);
-    k.acc = 0;
-    k.acc_bytes = 0;
-    k.ctr = tmr as u32;
+impl Spu {
+    pub fn start_capture(&mut self, x: isize) {
+        let xu = x as usize;
+        let tmr = self.ch[1 + 2 * xu].tmr;
+        let k = &mut self.cap[xu];
+        k.addr_cur = k.dad;
+        k.words_left = core::cmp::max(k.len as u32, 1);
+        k.acc = 0;
+        k.acc_bytes = 0;
+        k.ctr = tmr as u32;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -387,175 +403,179 @@ pub fn clip16_8(v: i64) -> i32 {
     v.clamp(-0x80_0000i64, 0x7F_FFFFi64) as i32
 }
 
-pub fn tick(n: &mut Nds) {
-    let enabled = (n.spu.soundcnt & 0x8000) != 0;
-    let mut vol_out = [0i64; 16];
-    if enabled {
-        for i in 0..16usize {
-            if n.spu.ch[i].active {
-                advance(n, i as isize);
+impl Nds {
+    pub fn tick(&mut self) {
+        let enabled = (self.spu.soundcnt & 0x8000) != 0;
+        let mut vol_out = [0i64; 16];
+        if enabled {
+            for i in 0..16usize {
+                if self.spu.ch[i].active {
+                    self.advance(i as isize);
+                }
+            }
+            for i in 0..16usize {
+                let c = &mut self.spu.ch[i];
+                if !c.active && !c.hold() {
+                    c.output = 0;
+                }
+                let d = ((c.output as i64) << 4) >> DIV_SHIFT[((c.cnt >> 8) & 3) as usize];
+                vol_out[i] = d * vol7(c.cnt & 0x7F) as i64;
             }
         }
-        for i in 0..16usize {
-            let c = &mut n.spu.ch[i];
-            if !c.active && !hold(c) {
-                c.output = 0;
-            }
-            let d = ((c.output as i64) << 4) >> DIV_SHIFT[((c.cnt >> 8) & 3) as usize];
-            vol_out[i] = d * vol7(c.cnt & 0x7F) as i64;
-        }
-    }
-    let ch1_mix = (n.spu.soundcnt & 0x1000) == 0;
-    let ch3_mix = (n.spu.soundcnt & 0x2000) == 0;
-    let mut add = [false; 2];
-    let mut cap_chan = [0i64; 2];
-    for x in 0..=1usize {
-        let a = 2 * x;
-        let b = a + 1;
-        add[x] = (n.spu.cap[x].cnt & 0x81) == 0x81;
-        if add[x] {
-            let w = (vol_out[a] + vol_out[b]) & 0x7FF_FFFFi64;
-            cap_chan[x] = if w >= 0x400_0000i64 { w - 0x800_0000i64 } else { w };
-        } else {
-            cap_chan[x] = if vol_out[a] < 0 && vol_out[b] < 0 { -0x8000i64 << 11 } else { vol_out[a] };
-        }
-    }
-    let mut mix_l: i64 = 0;
-    let mut mix_r: i64 = 0;
-    let mut c1_l: i64 = 0;
-    let mut c1_r: i64 = 0;
-    let mut c3_l: i64 = 0;
-    let mut c3_r: i64 = 0;
-    for i in 0..16usize {
-        let mut v = vol_out[i];
-        if (i == 1 && add[0]) || (i == 3 && add[1]) {
-            continue;
-        }
-        if (i == 0 && add[0]) || (i == 2 && add[1]) {
-            let b = i + 1;
-            let b_mix = if b == 1 { ch1_mix } else { ch3_mix };
-            v = if n.spu.ch[i].active { v + (if b_mix { vol_out[b] } else { 0i64 }) } else { 0i64 };
-        }
-        let pan = vol7((n.spu.ch[i].cnt >> 16) & 0x7F);
-        let l = (v * (128 - pan) as i64) >> 10;
-        let r = (v * pan as i64) >> 10;
-        if i == 1 {
-            c1_l = l;
-            c1_r = r;
-        }
-        if i == 3 {
-            c3_l = l;
-            c3_r = r;
-        }
-        if (i == 1 && !ch1_mix) || (i == 3 && !ch3_mix) {
-            continue;
-        }
-        mix_l += l;
-        mix_r += r;
-    }
-    if enabled {
+        let ch1_mix = (self.spu.soundcnt & 0x1000) == 0;
+        let ch3_mix = (self.spu.soundcnt & 0x2000) == 0;
+        let mut add = [false; 2];
+        let mut cap_chan = [0i64; 2];
         for x in 0..=1usize {
-            if (n.spu.cap[x].cnt & 0x80) == 0 {
+            let a = 2 * x;
+            let b = a + 1;
+            add[x] = (self.spu.cap[x].cnt & 0x81) == 0x81;
+            if add[x] {
+                let w = (vol_out[a] + vol_out[b]) & 0x7FF_FFFFi64;
+                cap_chan[x] = if w >= 0x400_0000i64 { w - 0x800_0000i64 } else { w };
+            } else {
+                cap_chan[x] = if vol_out[a] < 0 && vol_out[b] < 0 { -0x8000i64 << 11 } else { vol_out[a] };
+            }
+        }
+        let mut mix_l: i64 = 0;
+        let mut mix_r: i64 = 0;
+        let mut c1_l: i64 = 0;
+        let mut c1_r: i64 = 0;
+        let mut c3_l: i64 = 0;
+        let mut c3_r: i64 = 0;
+        for i in 0..16usize {
+            let mut v = vol_out[i];
+            if (i == 1 && add[0]) || (i == 3 && add[1]) {
                 continue;
             }
-            let src = if (n.spu.cap[x].cnt & 2) != 0 {
-                (cap_chan[x] >> 3) as i32
-            } else if x == 0 {
-                clip16_8(mix_l)
-            } else {
-                clip16_8(mix_r)
-            };
-            n.spu.cap[x].ctr += TIMER_STEP;
-            while n.spu.cap[x].ctr >= 0x10000u32 && (n.spu.cap[x].cnt & 0x80) != 0 {
-                n.spu.cap[x].ctr = n.spu.cap[x].ctr - 0x10000u32 + n.spu.ch[1 + 2 * x].tmr as u32;
-                capture_store(n, x as isize, src);
+            if (i == 0 && add[0]) || (i == 2 && add[1]) {
+                let b = i + 1;
+                let b_mix = if b == 1 { ch1_mix } else { ch3_mix };
+                v = if self.spu.ch[i].active { v + (if b_mix { vol_out[b] } else { 0i64 }) } else { 0i64 };
+            }
+            let pan = vol7((self.spu.ch[i].cnt >> 16) & 0x7F);
+            let l = (v * (128 - pan) as i64) >> 10;
+            let r = (v * pan as i64) >> 10;
+            if i == 1 {
+                c1_l = l;
+                c1_r = r;
+            }
+            if i == 3 {
+                c3_l = l;
+                c3_r = r;
+            }
+            if (i == 1 && !ch1_mix) || (i == 3 && !ch3_mix) {
+                continue;
+            }
+            mix_l += l;
+            mix_r += r;
+        }
+        if enabled {
+            for x in 0..=1usize {
+                if (self.spu.cap[x].cnt & 0x80) == 0 {
+                    continue;
+                }
+                let src = if (self.spu.cap[x].cnt & 2) != 0 {
+                    (cap_chan[x] >> 3) as i32
+                } else if x == 0 {
+                    clip16_8(mix_l)
+                } else {
+                    clip16_8(mix_r)
+                };
+                self.spu.cap[x].ctr += TIMER_STEP;
+                while self.spu.cap[x].ctr >= 0x10000u32 && (self.spu.cap[x].cnt & 0x80) != 0 {
+                    self.spu.cap[x].ctr = self.spu.cap[x].ctr - 0x10000u32 + self.spu.ch[1 + 2 * x].tmr as u32;
+                    self.capture_store(x as isize, src);
+                }
             }
         }
+        let master = vol7((self.spu.soundcnt & 0x7F) as u32) as i64;
+        let mut out_l: i64 = 0;
+        let mut out_r: i64 = 0;
+        if enabled {
+            out_l = (pick((self.spu.soundcnt >> 8) & 3, mix_l, c1_l, c3_l) * master) >> 21;
+            out_r = (pick((self.spu.soundcnt >> 10) & 3, mix_r, c1_r, c3_r) * master) >> 21;
+        }
+        let s = &mut self.spu;
+        s.last_l = (out_l + s.bias as i64).clamp(0, 0x3FF) as u16;
+        s.last_r = (out_r + s.bias as i64).clamp(0, 0x3FF) as u16;
+        if s.samples.len() as isize >= MAX_FRAMES * 2 {
+            s.samples.clear();
+        }
+        s.samples.push((s.last_l as f32 - 512f32) / 512f32);
+        s.samples.push((s.last_r as f32 - 512f32) / 512f32);
     }
-    let master = vol7((n.spu.soundcnt & 0x7F) as u32) as i64;
-    let mut out_l: i64 = 0;
-    let mut out_r: i64 = 0;
-    if enabled {
-        out_l = (pick((n.spu.soundcnt >> 8) & 3, mix_l, c1_l, c3_l) * master) >> 21;
-        out_r = (pick((n.spu.soundcnt >> 10) & 3, mix_r, c1_r, c3_r) * master) >> 21;
-    }
-    let s = &mut n.spu;
-    s.last_l = (out_l + s.bias as i64).clamp(0, 0x3FF) as u16;
-    s.last_r = (out_r + s.bias as i64).clamp(0, 0x3FF) as u16;
-    if s.samples.len() as isize >= MAX_FRAMES * 2 {
-        s.samples.clear();
-    }
-    s.samples.push((s.last_l as f32 - 512f32) / 512f32);
-    s.samples.push((s.last_r as f32 - 512f32) / 512f32);
 }
 
 // ---------------------------------------------------------------------------
 // Registers (word offsets 0x400..0x51C, byte mask)
 
-pub fn read_reg(s: &Spu, offset: u32) -> u32 {
-    match offset {
-        0x400..=0x4FC => {
-            let c = &s.ch[((offset - 0x400) >> 4) as usize];
-            if (offset & 0xF) == 0 { c.cnt } else { 0u32 }
+impl Spu {
+    pub fn read_reg(&self, offset: u32) -> u32 {
+        match offset {
+            0x400..=0x4FC => {
+                let c = &self.ch[((offset - 0x400) >> 4) as usize];
+                if (offset & 0xF) == 0 { c.cnt } else { 0u32 }
+            }
+            0x500 => self.soundcnt as u32,
+            0x504 => self.bias as u32,
+            0x508 => (self.cap[0].cnt as u32) | ((self.cap[1].cnt as u32) << 8),
+            0x510 => self.cap[0].dad,
+            0x518 => self.cap[1].dad,
+            _ => 0u32,
         }
-        0x500 => s.soundcnt as u32,
-        0x504 => s.bias as u32,
-        0x508 => (s.cap[0].cnt as u32) | ((s.cap[1].cnt as u32) << 8),
-        0x510 => s.cap[0].dad,
-        0x518 => s.cap[1].dad,
-        _ => 0u32,
     }
-}
 
-pub fn write_reg(s: &mut Spu, offset: u32, v: u32, mask: u32) {
-    let merge = |old: u32| -> u32 { (old & !mask) | (v & mask) };
-    match offset {
-        0x400..=0x4FC => {
-            let i = ((offset - 0x400) >> 4) as isize;
-            match offset & 0xF {
-                0x0 => {
-                    let c = &mut s.ch[i as usize];
-                    let was = (c.cnt & 0x8000_0000u32) != 0;
-                    c.cnt = merge(c.cnt) & CNT_MASK;
-                    let now = (c.cnt & 0x8000_0000u32) != 0;
-                    if now && !was {
-                        start(s, i);
-                    } else if was && !now {
-                        stop(&mut s.ch[i as usize]);
+    pub fn write_reg(&mut self, offset: u32, v: u32, mask: u32) {
+        let merge = |old: u32| -> u32 { (old & !mask) | (v & mask) };
+        match offset {
+            0x400..=0x4FC => {
+                let i = ((offset - 0x400) >> 4) as isize;
+                match offset & 0xF {
+                    0x0 => {
+                        let c = &mut self.ch[i as usize];
+                        let was = (c.cnt & 0x8000_0000u32) != 0;
+                        c.cnt = merge(c.cnt) & CNT_MASK;
+                        let now = (c.cnt & 0x8000_0000u32) != 0;
+                        if now && !was {
+                            self.start(i);
+                        } else if was && !now {
+                            self.ch[i as usize].stop();
+                        }
+                    }
+                    0x4 => {
+                        let c = &mut self.ch[i as usize];
+                        c.sad = merge(c.sad) & 0x07FF_FFFCu32;
+                    }
+                    0x8 => {
+                        let c = &mut self.ch[i as usize];
+                        let w = merge((c.tmr as u32) | ((c.pnt as u32) << 16));
+                        c.tmr = (w & 0xFFFF) as u16;
+                        c.pnt = (w >> 16) as u16;
+                    }
+                    _ => {
+                        let c = &mut self.ch[i as usize];
+                        c.len = merge(c.len) & 0x3F_FFFFu32;
                     }
                 }
-                0x4 => {
-                    let c = &mut s.ch[i as usize];
-                    c.sad = merge(c.sad) & 0x07FF_FFFCu32;
-                }
-                0x8 => {
-                    let c = &mut s.ch[i as usize];
-                    let w = merge((c.tmr as u32) | ((c.pnt as u32) << 16));
-                    c.tmr = (w & 0xFFFF) as u16;
-                    c.pnt = (w >> 16) as u16;
-                }
-                _ => {
-                    let c = &mut s.ch[i as usize];
-                    c.len = merge(c.len) & 0x3F_FFFFu32;
+            }
+            0x500 => self.soundcnt = (merge(self.soundcnt as u32) & 0xBF7F) as u16,
+            0x504 => self.bias = (merge(self.bias as u32) & 0x3FF) as u16,
+            0x508 => {
+                let w = merge((self.cap[0].cnt as u32) | ((self.cap[1].cnt as u32) << 8));
+                for x in 0..=1usize {
+                    let was = (self.cap[x].cnt & 0x80) != 0;
+                    self.cap[x].cnt = ((w >> (8 * x)) & 0x8F) as u8;
+                    if (self.cap[x].cnt & 0x80) != 0 && !was {
+                        self.start_capture(x as isize);
+                    }
                 }
             }
+            0x510 => self.cap[0].dad = merge(self.cap[0].dad) & 0x07FF_FFFCu32,
+            0x514 => self.cap[0].len = (merge(self.cap[0].len as u32) & 0xFFFF) as u16,
+            0x518 => self.cap[1].dad = merge(self.cap[1].dad) & 0x07FF_FFFCu32,
+            0x51C => self.cap[1].len = (merge(self.cap[1].len as u32) & 0xFFFF) as u16,
+            _ => {}
         }
-        0x500 => s.soundcnt = (merge(s.soundcnt as u32) & 0xBF7F) as u16,
-        0x504 => s.bias = (merge(s.bias as u32) & 0x3FF) as u16,
-        0x508 => {
-            let w = merge((s.cap[0].cnt as u32) | ((s.cap[1].cnt as u32) << 8));
-            for x in 0..=1usize {
-                let was = (s.cap[x].cnt & 0x80) != 0;
-                s.cap[x].cnt = ((w >> (8 * x)) & 0x8F) as u8;
-                if (s.cap[x].cnt & 0x80) != 0 && !was {
-                    start_capture(s, x as isize);
-                }
-            }
-        }
-        0x510 => s.cap[0].dad = merge(s.cap[0].dad) & 0x07FF_FFFCu32,
-        0x514 => s.cap[0].len = (merge(s.cap[0].len as u32) & 0xFFFF) as u16,
-        0x518 => s.cap[1].dad = merge(s.cap[1].dad) & 0x07FF_FFFCu32,
-        0x51C => s.cap[1].len = (merge(s.cap[1].len as u32) & 0xFFFF) as u16,
-        _ => {}
     }
 }

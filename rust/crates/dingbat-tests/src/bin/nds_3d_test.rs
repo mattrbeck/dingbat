@@ -121,27 +121,27 @@ fn sync(t: &G3) {
 
 fn write_reg(t: &mut G3, offset: u32, v: u32, mask: u32) {
     sync(t);
-    gpu3d::write_reg(&mut t.g, &mut t.v, &mut t.irq, &mut t.sched, offset, v, mask);
+    t.g.write_reg(&mut t.v, &mut t.irq, &mut t.sched, offset, v, mask);
 }
 
 fn read_reg(t: &mut G3, offset: u32) -> u32 {
     sync(t);
-    gpu3d::read_reg(&mut t.g, &mut t.sched, offset)
+    t.g.read_reg(&mut t.sched, offset)
 }
 
 fn on_vblank(t: &mut G3) {
     sync(t);
-    gpu3d::on_vblank(&mut t.g, &mut t.irq, &mut t.sched);
+    t.g.on_vblank(&mut t.irq, &mut t.sched);
 }
 
 fn render_frame(t: &mut G3) {
     sync(t);
-    gpu3d::render_frame(&mut t.g, &mut t.v);
+    t.g.render_frame(&mut t.v);
 }
 
 fn wake_at(t: &mut G3, below: isize) -> i64 {
     sync(t);
-    gpu3d::wake_at(&mut t.g, &mut t.sched, below)
+    t.g.wake_at(&mut t.sched, below)
 }
 
 /// Nim `new_gpu3d(vram, irq)`: untimed until given a scheduler.
@@ -370,9 +370,9 @@ fn scene_depth() {
 }
 
 fn tex_setup(g: &mut G3) {
-    vram::write_cnt(&mut g.v, vbA, 0x83); // bank A: texture slot 0
-    vram::write_cnt(&mut g.v, vbB, 0x8B); // bank B: texture slot 1 (4x4 index data)
-    vram::write_cnt(&mut g.v, vbE, 0x83); // bank E: texture palette slots 0-3
+    g.v.write_cnt(vbA, 0x83); // bank A: texture slot 0
+    g.v.write_cnt(vbB, 0x8B); // bank B: texture slot 1 (4x4 index data)
+    g.v.write_cnt(vbE, 0x83); // bank E: texture palette slots 0-3
 }
 
 fn scene_textured(g: &mut G3) {
@@ -384,25 +384,25 @@ fn scene_textured(g: &mut G3) {
             if (12..=19).contains(&s) && (12..=19).contains(&t) {
                 c = 0;
             }
-            vram::write16(v, vrTexture, (t * 32 + s) * 2, c as u16);
+            v.write16(vrTexture, (t * 32 + s) * 2, c as u16);
         }
     }
     // 16-colour 16x16 vertical stripes at 0x1000, palette 1 (0x20 bytes)
     for t in 0..=15isize {
         for s in (0..=15isize).step_by(2) {
-            vram::write8(v, vrTexture, 0x1000 + (t * 16 + s) / 2, ((s & 15) | (((s + 1) & 15) << 4)) as u8);
+            v.write8(vrTexture, 0x1000 + (t * 16 + s) / 2, ((s & 15) | (((s + 1) & 15) << 4)) as u8);
         }
     }
     for i in 0..=15isize {
-        vram::write16(v, vrTexPal, 0x20 + i * 2, rgb15(i * 2, 31 - i * 2, 16) as u16);
+        v.write16(vrTexPal, 0x20 + i * 2, rgb15(i * 2, 31 - i * 2, 16) as u16);
     }
     // 4x4 compressed 16x16 at 0x2000: mode 3 blocks interpolating black-white
     for blk in 0..=15isize {
-        vram::write32(v, vrTexture, 0x2000 + blk * 4, 0xE4E4E4E4u32); // texels 0,1,2,3 per row
-        vram::write16(v, vrTexture, 0x20000 + 0x1000 + blk * 2, (0xC000 | 0x10) as u16); // mode 3, pal +0x40
+        v.write32(vrTexture, 0x2000 + blk * 4, 0xE4E4E4E4u32); // texels 0,1,2,3 per row
+        v.write16(vrTexture, 0x20000 + 0x1000 + blk * 2, (0xC000 | 0x10) as u16); // mode 3, pal +0x40
     }
-    vram::write16(v, vrTexPal, 0x40 + 0x40, 0);
-    vram::write16(v, vrTexPal, 0x40 + 0x42, 0x7FFF);
+    v.write16(vrTexPal, 0x40 + 0x40, 0);
+    v.write16(vrTexPal, 0x40 + 0x42, 0x7FFF);
 }
 
 fn scene_texture() {
@@ -635,13 +635,13 @@ fn scene_effects() {
         // A3I5 8x8 at 0x3000: alpha rises left to right, index = row
         for t in 0..=7isize {
             for s in 0..=7isize {
-                vram::write8(v, vrTexture, 0x3000 + t * 8 + s, ((s << 5) | t) as u8);
+                v.write8(vrTexture, 0x3000 + t * 8 + s, ((s << 5) | t) as u8);
             }
         }
         // A5I3 8x8 at 0x3100: alpha rises top to bottom, index = column
         for t in 0..=7isize {
             for s in 0..=7isize {
-                vram::write8(v, vrTexture, 0x3100 + t * 8 + s, (((t * 4 + 3) << 3) | (s & 7)) as u8);
+                v.write8(vrTexture, 0x3100 + t * 8 + s, (((t * 4 + 3) << 3) | (s & 7)) as u8);
             }
         }
         // 4-colour 8x8 at 0x3200 (diagonal bands), palette at 0x08 (8-byte steps)
@@ -654,21 +654,21 @@ fn scene_effects() {
             for s in 4..=7isize {
                 b1 = b1 | (((s + t) & 3) << (2 * (s - 4)));
             }
-            vram::write8(v, vrTexture, 0x3200 + t * 2, b0 as u8);
-            vram::write8(v, vrTexture, 0x3201 + t * 2, b1 as u8);
+            v.write8(vrTexture, 0x3200 + t * 2, b0 as u8);
+            v.write8(vrTexture, 0x3201 + t * 2, b1 as u8);
         }
         for (i, c) in [rgb15(31, 31, 31), rgb15(31, 0, 0), rgb15(0, 31, 0), rgb15(0, 0, 31)].iter().enumerate() {
-            vram::write16(v, vrTexPal, 0x08 + i as isize * 2, *c as u16);
+            v.write16(vrTexPal, 0x08 + i as isize * 2, *c as u16);
         }
         // 256-colour 8x8 at 0x3300, palette at 0x200: index = t*8+s, grey ramp
         for i in 0..=63isize {
-            vram::write8(v, vrTexture, 0x3300 + i, i as u8);
+            v.write8(vrTexture, 0x3300 + i, i as u8);
         }
         for i in 0..=63isize {
-            vram::write16(v, vrTexPal, 0x200 + i * 2, rgb15(i >> 1, i >> 1, i >> 1) as u16);
+            v.write16(vrTexPal, 0x200 + i * 2, rgb15(i >> 1, i >> 1, i >> 1) as u16);
         }
         for i in 0..=31isize {
-            vram::write16(v, vrTexPal, 0x20 + i * 2, rgb15(31, i, 31 - i) as u16); // A3I5/A5I3 pal
+            v.write16(vrTexPal, 0x20 + i * 2, rgb15(31, i, 31 - i) as u16); // A3I5/A5I3 pal
         }
     }
     setup(&mut g, 31);
@@ -1248,7 +1248,7 @@ fn rom_scenes() {
         }
         let mut n = load_machine(&path);
         for f in 0..30 {
-            nds::run_frame(&mut n);
+            n.run_frame();
         }
         let mut bytes = vec![0u8; 256 * 192 * 4];
         for i in 0..256 * 192usize {
@@ -1274,15 +1274,15 @@ fn rom_gpu_planes() {
         return;
     }
     let mut n = load_machine(&path);
-    nds::set_gpu_export(&mut n, true);
+    n.set_gpu_export(true);
     for f in 0..30 {
-        nds::run_frame(&mut n);
+        n.run_frame();
     }
     // (set on again is a no-op now: off and on is what makes new planes)
-    nds::set_gpu_export(&mut n, false);
-    nds::set_gpu_export(&mut n, true);
+    n.set_gpu_export(false);
+    n.set_gpu_export(true);
     for f in 0..2 {
-        nds::run_frame(&mut n);
+        n.run_frame();
     }
     let mut painted: isize = 0;
     let mut blank: isize = 0;
@@ -1326,7 +1326,7 @@ fn rom_render_timing() {
     let mut f: isize = 0;
     fn upto(n: &mut Nds, f: &mut isize, frame: isize) {
         while *f < frame {
-            nds::run_frame(n);
+            n.run_frame();
             *f += 1;
         }
     }
@@ -1498,7 +1498,7 @@ fn rom_disp_bright() {
         format!("[{}, {}, {}]", a[0], a[1], a[2])
     }
     for f in 0..230isize {
-        nds::run_frame(&mut n);
+        n.run_frame();
         // the setting this frame shows, as the ROM printed it on the bottom
         // screen in the same V-blank as it wrote the registers: "MB ss vvvv"
         let v = hex_at(&n, 6, 3, 4);

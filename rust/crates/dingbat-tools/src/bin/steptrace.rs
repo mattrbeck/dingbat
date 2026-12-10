@@ -150,7 +150,7 @@ fn main() {
     let watchreg = if get_env("BD_WATCHREG").len() > 0 { parse_int(&get_env("BD_WATCHREG")) } else { -1 };
     let mut emu = or_die(new_gba(&bios, &rom_path, false, bios == "", false));
     emu.test_output = Some(Box::new(new_test_output()));
-    or_die(post_init(&mut emu));
+    or_die(emu.post_init());
     emu.mp2k_hle = false;
     emu.cpu.attempt_waitloop_detection = false;
     for i in 0..emu.storage.memory.len() {
@@ -181,7 +181,7 @@ fn main() {
         let was = logging();
         let mode0 = emu.cpu.cpsr.mode();
         let w0 = if watchreg >= 0 { emu.cpu.r[watchreg as usize] } else { 0u32 };
-        tick(emu);
+        emu.tick();
         if was && watchreg >= 0 && emu.cpu.r[watchreg as usize] != w0 {
             write_line(&format!(
                 "REG r{} {} -> {} at {} mode {}",
@@ -228,7 +228,7 @@ fn main() {
             INWIN.with(|c| c.set(false));
         }
         if emu.ppu.frame != 0 {
-            let _ = end_frame(emu);
+            let _ = emu.end_frame();
             frame += 1;
             emu.frame_start_cycles = emu.scheduler.cycles;
         }

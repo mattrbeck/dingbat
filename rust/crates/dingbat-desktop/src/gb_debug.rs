@@ -188,7 +188,7 @@ fn build_bg_map(d: &mut GbDebug, gb: &mut Gb, map_base: isize) {
     if d.bgmap_buf.len() as isize != MAP_PX * MAP_PX {
         d.bgmap_buf.resize((MAP_PX * MAP_PX) as usize, 0);
     }
-    let signed_mode = bg_window_tile_data(ppu) == 0;
+    let signed_mode = ppu.bg_window_tile_data() == 0;
     for ty in 0..32isize {
         for tx in 0..32isize {
             let tn_addr = (map_base + ty * 32 + tx) as usize;
@@ -254,12 +254,12 @@ fn render_bg_map_tab(d: &mut GbDebug, gb: &mut Gb, label: &str, map_base: isize,
 
 fn render_bgmap_window(d: &mut GbDebug, gb: &mut Gb) {
     if igBegin("BG Maps", Some(&mut d.bgmap_window), 0) {
-        let bg_map_hi = bg_tile_map(&gb.ppu) != 0;
+        let bg_map_hi = gb.ppu.bg_tile_map() != 0;
         igText(&format!(
             "LCDC: BG map {}   window map {}   tile data {}",
             if bg_map_hi { "0x9C00" } else { "0x9800" },
-            if window_tile_map(&gb.ppu) != 0 { "0x9C00" } else { "0x9800" },
-            if bg_window_tile_data(&gb.ppu) != 0 { "0x8000 (unsigned)" } else { "0x8800 (signed)" }
+            if gb.ppu.window_tile_map() != 0 { "0x9C00" } else { "0x9800" },
+            if gb.ppu.bg_window_tile_data() != 0 { "0x8000 (unsigned)" } else { "0x8800 (signed)" }
         ));
         igText(&format!("SCX: {:3}  SCY: {:3}", gb.ppu.scx as i32, gb.ppu.scy as i32));
         if igBeginTabBar("BgMapTabBar", 0) {

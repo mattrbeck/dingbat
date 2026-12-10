@@ -61,7 +61,7 @@ fn rtc_xfer(emu: &mut Gba, cmd: u8, data: &[u8], nread: isize) -> Vec<u8> {
     let mut result = Vec::new();
     macro_rules! w {
         ($reg:expr, $v:expr) => {
-            gpio_write(emu, 0x08000000u32 + $reg, $v)
+            emu.gpio_write(0x08000000u32 + $reg, $v)
         };
     }
     w!(0xC8, 1);
@@ -87,7 +87,7 @@ fn rtc_xfer(emu: &mut Gba, cmd: u8, data: &[u8], nread: isize) -> Vec<u8> {
             for i in 0..=7 {
                 w!(0xC4, 4);
                 w!(0xC4, 5);
-                v = v | (((gpio_read(emu, 0x080000C4u32) >> 1) & 1) << i);
+                v = v | (((emu.gpio_read(0x080000C4u32) >> 1) & 1) << i);
             }
             result.push(v);
         }
@@ -189,12 +189,12 @@ fn main() {
     let mut emu =
         or_die(new_gba(if stub { "" } else { &positional[1] }, &rom_path, run_bios && !use_hle, use_hle, false));
     emu.test_output = Some(Box::new(new_test_output()));
-    or_die(post_init(&mut emu));
+    or_die(emu.post_init());
     emu.cpu.attempt_waitloop_detection = waitloop;
     emu.mp2k_hle = mp2k_hle;
-    set_fifo_interp(&mut emu, fifo_interp);
+    emu.set_fifo_interp(fifo_interp);
     if rtc_epoch >= 0 {
-        enable_deterministic_rtc(&mut emu, rtc_epoch);
+        emu.enable_deterministic_rtc(rtc_epoch);
     }
 
     let mut frame: isize = 0;
@@ -230,7 +230,7 @@ fn main() {
                     for (bit, &key) in KEY_ORDER.iter().enumerate() {
                         let now = (mask >> bit & 1) == 1;
                         if now != ((held >> bit & 1) == 1) {
-                            handle_input(emu, key, now);
+                            emu.handle_input(key, now);
                         }
                     }
                     held = mask;
@@ -238,7 +238,7 @@ fn main() {
                 }
                 "run" => {
                     for _ in 1..=p_int(at(&parts, 1))? {
-                        step_frame(emu);
+                        emu.step_frame();
                         next_frame(&mut frame);
                     }
                     reply(&format!("ok {}", frame));
@@ -247,7 +247,7 @@ fn main() {
                     // run N frames, reporting the framebuffer hash after each
                     let mut hashes: Vec<String> = Vec::new();
                     for _ in 1..=p_int(at(&parts, 1))? {
-                        step_frame(emu);
+                        emu.step_frame();
                         next_frame(&mut frame);
                         hashes.push(to_hex(fb_hash(&emu.ppu.framebuffer), 16));
                     }
@@ -282,7 +282,7 @@ fn main() {
                     reply(&format!("ok {}", emu.storage.memory.len()));
                 }
                 "flush" => {
-                    write_save(emu);
+                    emu.write_save();
                     reply("ok");
                 }
                 "motion" => {
@@ -295,11 +295,11 @@ fn main() {
                 }
                 "state_save" => {
                     let p = at(&parts, 1).to_string();
-                    reply(if save_state(emu, &p, false) { "ok" } else { "err state_save failed" });
+                    reply(if emu.save_state(&p, false) { "ok" } else { "err state_save failed" });
                 }
                 "state_load" => {
                     let p = at(&parts, 1).to_string();
-                    reply(if load_state(emu, &p) { "ok" } else { "err state_load failed" });
+                    reply(if emu.load_state(&p) { "ok" } else { "err state_load failed" });
                 }
                 "chmask" => {
                     // chmask N: output mutes, APU.channel_mask. Bits 0-3 PSG
@@ -349,7 +349,7 @@ fn main() {
                     // cpu -> "HALTED STOPPED PC"
                     reply(&format!(
                         "ok {} {} {}",
-                        halted(&emu.cpu) as isize,
+                        emu.cpu.halted() as isize,
                         emu.cpu.stopped as isize,
                         to_hex(emu.cpu.r[15] as u64, 8)
                     ));
@@ -405,7 +405,7 @@ fn main() {
                     let n = p_int(at(&parts, 2))? as u32;
                     let mut s = String::new();
                     for k in 0u32..n {
-                        s.push_str(&to_hex(read_byte_internal(emu, a + k) as u64, 2));
+                        s.push_str(&to_hex(emu.read_byte_internal(a + k) as u64, 2));
                     }
                     reply(&format!("ok {}", s));
                 }
@@ -431,9 +431,9 @@ fn main() {
                         let start = emu.rebased + prev;
                         // a step that only pays an HLE routine's parked
                         // remainder at the instruction after its SWI: R
-                        let parked = halt_resume_charge(&emu.cpu) != 0
+                        let parked = emu.cpu.halt_resume_charge() != 0
                             && pc - (if th { 4u32 } else { 8u32 }) == emu.cpu.halt_resume_addr;
-                        tick(emu);
+                        emu.tick();
                         let now = emu.scheduler.cycles as i64 + emu.bus.cycles as i64;
                         let _ = writeln!(
                             f,
@@ -447,7 +447,7 @@ fn main() {
                         );
                         prev = now;
                         if emu.ppu.frame != 0 {
-                            let _ = end_frame(emu);
+                            let _ = emu.end_frame();
                             next_frame(&mut frame);
                             prev = emu.scheduler.cycles as i64 + emu.bus.cycles as i64;
                             emu.frame_start_cycles = emu.scheduler.cycles;
@@ -466,9 +466,9 @@ fn main() {
                     // runto PC: step until r15 == PC (debug), then print r0-r15
                     let target = p_hex(at(&parts, 1))? as u32;
                     while emu.cpu.r[15] != target {
-                        tick(emu);
+                        emu.tick();
                         if emu.ppu.frame != 0 {
-                            let _ = end_frame(emu);
+                            let _ = emu.end_frame();
                             next_frame(&mut frame);
                             emu.frame_start_cycles = emu.scheduler.cycles;
                         }
@@ -491,7 +491,7 @@ fn main() {
                     let lo = if ranged { p_hex(at(&parts, 2))? as u32 } else { 0u32 };
                     let hi = if ranged { p_hex(at(&parts, 3))? as u32 } else { 0u32 };
                     let waddr = if watch { p_hex(at(&parts, 2))? as u32 } else { 0u32 };
-                    let wold = if watch { read_word_internal(emu, waddr) } else { 0u32 };
+                    let wold = if watch { emu.read_word_internal(waddr) } else { 0u32 };
                     let mut ring: Vec<String> = vec![String::new(); 48];
                     let mut prev = 0u32;
                     let mut n: usize = 0;
@@ -505,7 +505,7 @@ fn main() {
                                 break;
                             }
                         } else if watch {
-                            if read_word_internal(emu, waddr) != wold {
+                            if emu.read_word_internal(waddr) != wold {
                                 hit = true;
                                 break;
                             }
@@ -526,9 +526,9 @@ fn main() {
                             n += 1;
                         }
                         prev = pc;
-                        tick(emu);
+                        emu.tick();
                         if emu.ppu.frame != 0 {
-                            let _ = end_frame(emu);
+                            let _ = emu.end_frame();
                             next_frame(&mut frame);
                             emu.frame_start_cycles = emu.scheduler.cycles;
                         }
@@ -580,7 +580,7 @@ fn main() {
                 "quit" => {
                     #[cfg(feature = "biosdrvtrace")]
                     tr.close_apulog();
-                    write_save(emu);
+                    emu.write_save();
                     reply("ok");
                     std::process::exit(0);
                 }

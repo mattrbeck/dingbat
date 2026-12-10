@@ -19,7 +19,7 @@
 
 use crate::sys::net::*;
 use dingbat_core::common::linkproto::{LINK_BYE_FINISHED, crc32};
-use dingbat_core::gba::{Gba, NetLink, abandon, begin_net_link, poll_hello, shutdown};
+use dingbat_core::gba::{Gba, NetLink, begin_net_link};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::io;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -173,7 +173,7 @@ fn close_conn(lc: &mut LinkCable) {
 
 fn drop_pending(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>) {
     if let Some(mut nl) = lc.pending.take() {
-        abandon(&mut nl);
+        nl.abandon();
         // PORT: lc.pending_gba = nil: the core goes back to the app.
         if gba.is_none() {
             *gba = Some(nl.core.gba);
@@ -360,7 +360,7 @@ fn poll_handshake(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>) -> Option<NetL
         return None;
     }
     let nl = lc.pending.as_mut().unwrap();
-    match poll_hello(nl, 0) {
+    match nl.poll_hello(0) {
         Ok(false) => return None,
         Ok(true) => {}
         Err(e) => {
@@ -373,7 +373,7 @@ fn poll_handshake(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>) -> Option<NetL
     }
     let nl = lc.pending.take().unwrap();
     lc.setup = lsNone;
-    let id = dingbat_core::gba::id(&nl);
+    let id = nl.id();
     println!(
         "NETLINK: linked as unit {}{}{}",
         id,
@@ -587,7 +587,7 @@ pub fn teardown(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, nl: &mut Option<
     if nl.is_none() {
         return;
     }
-    shutdown(nl.as_mut().unwrap(), LINK_BYE_FINISHED);
+    nl.as_mut().unwrap().shutdown(LINK_BYE_FINISHED);
     let n = nl.take().unwrap();
     if gba.is_none() {
         *gba = Some(n.core.gba);

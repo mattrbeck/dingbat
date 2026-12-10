@@ -113,32 +113,34 @@ pub fn build_lut(p: LcdPanel, gamma: f64) -> Vec<u16> {
     result
 }
 
-/// Select the panel (or lpOff); a rebuild drops the cell state.
-/// `display_gamma` 0 keeps the spec's 2.2 (Nim default 0.0).
-pub fn set_panel(r: &mut LcdResponse, p: LcdPanel, display_gamma: f64) {
-    let g = if display_gamma > 0.0 { display_gamma } else { SPECS[p as usize].gamma };
-    if r.panel == p && r.disp_gamma == g && (p == lpOff || r.lut.len() > 0) {
-        return;
+impl LcdResponse {
+    /// Select the panel (or lpOff); a rebuild drops the cell state.
+    /// `display_gamma` 0 keeps the spec's 2.2 (Nim default 0.0).
+    pub fn set_panel(&mut self, p: LcdPanel, display_gamma: f64) {
+        let g = if display_gamma > 0.0 { display_gamma } else { SPECS[p as usize].gamma };
+        if self.panel == p && self.disp_gamma == g && (p == lpOff || self.lut.len() > 0) {
+            return;
+        }
+        self.panel = p;
+        self.disp_gamma = g;
+        self.state.truncate(0);
+        if p == lpOff {
+            self.lut.truncate(0);
+            self.outbuf.truncate(0);
+        } else {
+            self.lut = build_lut(p, g);
+        }
     }
-    r.panel = p;
-    r.disp_gamma = g;
-    r.state.truncate(0);
-    if p == lpOff {
-        r.lut.truncate(0);
-        r.outbuf.truncate(0);
-    } else {
-        r.lut = build_lut(p, g);
+
+    /// Drop the cell state so the next frame seeds the cells directly.
+    pub fn reset(&mut self) {
+        self.state.truncate(0);
     }
-}
 
-/// Drop the cell state so the next frame seeds the cells directly.
-pub fn reset(r: &mut LcdResponse) {
-    r.state.truncate(0);
-}
-
-#[inline]
-pub fn active(r: &LcdResponse) -> bool {
-    r.panel != lpOff
+    #[inline]
+    pub fn active(&self) -> bool {
+        self.panel != lpOff
+    }
 }
 
 /// Packed cell state of a pixel already settled on `c` (code * 8 per channel).
@@ -147,79 +149,81 @@ fn settled(c: u16) -> u32 {
     ((c & 31) as u32) << 3 | (((c >> 5) & 31) as u32) << 11 | (((c >> 10) & 31) as u32) << 19
 }
 
-/// Advance every cell one frame toward this frame's pixels and return what to
-/// display; with the model off this is the core's own framebuffer.
-// PORT: `fb` is a slice of at least `pixels` elements instead of a raw pointer.
-pub fn apply<'a>(r: &'a mut LcdResponse, fb: &'a [u16], pixels: isize) -> &'a [u16] {
-    if r.panel == lpOff || r.lut.len() == 0 {
-        return fb;
-    }
-    let n = pixels as usize;
-    if r.outbuf.len() != n {
-        r.outbuf.resize(n, 0);
-    }
-    let chunks = pixels / CHUNK;
-    if r.state.len() != n {
-        // First frame after a reset: the cells start settled, nothing ghosts in.
-        r.state.resize(n, 0);
-        for i in 0..n {
-            r.state[i] = settled(fb[i]);
+impl LcdResponse {
+    /// Advance every cell one frame toward this frame's pixels and return what to
+    /// display; with the model off this is the core's own framebuffer.
+    // PORT: `fb` is a slice of at least `pixels` elements instead of a raw pointer.
+    pub fn apply<'a>(&'a mut self, fb: &'a [u16], pixels: isize) -> &'a [u16] {
+        if self.panel == lpOff || self.lut.len() == 0 {
+            return fb;
         }
-        r.prev.resize(n, 0);
-        r.calm.resize(chunks as usize, false);
+        let n = pixels as usize;
+        if self.outbuf.len() != n {
+            self.outbuf.resize(n, 0);
+        }
+        let chunks = pixels / CHUNK;
+        if self.state.len() != n {
+            // First frame after a reset: the cells start settled, nothing ghosts in.
+            self.state.resize(n, 0);
+            for i in 0..n {
+                self.state[i] = settled(fb[i]);
+            }
+            self.prev.resize(n, 0);
+            self.calm.resize(chunks as usize, false);
+            for k in 0..chunks as usize {
+                self.calm[k] = false;
+            }
+        }
+        let lut = &self.lut;
+        let st = &mut self.state;
+        let outb = &mut self.outbuf;
+        // PORT: the Nim `cell` template, as a macro over the same locals.
+        macro_rules! cell {
+            ($i:expr, $calm:ident) => {{
+                let i = $i;
+                let c = fb[i];
+                let s = st[i];
+                // Settled and asked to stay: skip the lookups.
+                if s == settled(c) {
+                    outb[i] = c & 0x7FFF;
+                } else {
+                    let er = lut[(((s & 0xFF) as usize) << 5) | (c & 31) as usize];
+                    let eg = lut[((((s >> 8) & 0xFF) as usize) << 5) | ((c >> 5) & 31) as usize];
+                    let eb = lut[((((s >> 16) & 0xFF) as usize) << 5) | ((c >> 10) & 31) as usize];
+                    let ns = (er >> 8) as u32 | (((eg >> 8) as u32) << 8) | (((eb >> 8) as u32) << 16);
+                    st[i] = ns;
+                    outb[i] = ((er & 0xFF) >> 3) | (((eg & 0xFF) >> 3) << 5) | (((eb & 0xFF) >> 3) << 10);
+                    $calm = $calm && ns == settled(c);
+                }
+            }};
+        }
+        // A chunk whose cells all ended settled last frame, fed the same pixels
+        // again, would only rewrite the output it already holds.
+        let prev = &mut self.prev;
+        let calm_v = &mut self.calm;
+        let chunk = CHUNK as usize;
         for k in 0..chunks as usize {
-            r.calm[k] = false;
-        }
-    }
-    let lut = &r.lut;
-    let st = &mut r.state;
-    let outb = &mut r.outbuf;
-    // PORT: the Nim `cell` template, as a macro over the same locals.
-    macro_rules! cell {
-        ($i:expr, $calm:ident) => {{
-            let i = $i;
-            let c = fb[i];
-            let s = st[i];
-            // Settled and asked to stay: skip the lookups.
-            if s == settled(c) {
-                outb[i] = c & 0x7FFF;
-            } else {
-                let er = lut[(((s & 0xFF) as usize) << 5) | (c & 31) as usize];
-                let eg = lut[((((s >> 8) & 0xFF) as usize) << 5) | ((c >> 5) & 31) as usize];
-                let eb = lut[((((s >> 16) & 0xFF) as usize) << 5) | ((c >> 10) & 31) as usize];
-                let ns = (er >> 8) as u32 | (((eg >> 8) as u32) << 8) | (((eb >> 8) as u32) << 16);
-                st[i] = ns;
-                outb[i] = ((er & 0xFF) >> 3) | (((eg & 0xFF) >> 3) << 5) | (((eb & 0xFF) >> 3) << 10);
-                $calm = $calm && ns == settled(c);
+            let base = k * chunk;
+            if calm_v[k] {
+                // PORT: Nim compares 8 u64 words; comparing the u16 slices is the same test.
+                let same = fb[base..base + chunk] == prev[base..base + chunk];
+                if same {
+                    continue;
+                }
             }
-        }};
-    }
-    // A chunk whose cells all ended settled last frame, fed the same pixels
-    // again, would only rewrite the output it already holds.
-    let prev = &mut r.prev;
-    let calm_v = &mut r.calm;
-    let chunk = CHUNK as usize;
-    for k in 0..chunks as usize {
-        let base = k * chunk;
-        if calm_v[k] {
-            // PORT: Nim compares 8 u64 words; comparing the u16 slices is the same test.
-            let same = fb[base..base + chunk] == prev[base..base + chunk];
-            if same {
-                continue;
+            let mut calm = true;
+            for i in base..base + chunk {
+                cell!(i, calm);
             }
+            prev[base..base + chunk].copy_from_slice(&fb[base..base + chunk]);
+            calm_v[k] = calm;
         }
-        let mut calm = true;
-        for i in base..base + chunk {
-            cell!(i, calm);
+        let mut spare = true;
+        for i in chunks as usize * chunk..n {
+            cell!(i, spare);
         }
-        prev[base..base + chunk].copy_from_slice(&fb[base..base + chunk]);
-        calm_v[k] = calm;
+        &self.outbuf
     }
-    let mut spare = true;
-    for i in chunks as usize * chunk..n {
-        cell!(i, spare);
-    }
-    &r.outbuf
 }
 
 /// The panel follows the machine (see lcd_response.nim). Nim default sgb = false.
@@ -268,33 +272,35 @@ mod tests {
         r | (g << 5) | (b << 10)
     }
 
-    fn push(r: &mut LcdResponse, c: u16) -> u16 {
-        let f = [c; N];
-        apply(r, &f, N as isize)[0]
+    impl LcdResponse {
+        fn push(&mut self, c: u16) -> u16 {
+            let f = [c; N];
+            self.apply(&f, N as isize)[0]
+        }
     }
 
     #[test]
     fn static_frames_are_exact_and_transitions_finish() {
         for panel in [lpDmg, lpCgb, lpAgb, lpAgs] {
             let mut r = LcdResponse::default();
-            set_panel(&mut r, panel, 0.0);
+            r.set_panel(panel, 0.0);
             for code in 0..=31u16 {
                 let c = rgb(code, code, code);
-                push(&mut r, c);
+                r.push(c);
                 for _ in 0..8 {
-                    assert_eq!(push(&mut r, c), c);
+                    assert_eq!(r.push(c), c);
                 }
-                reset(&mut r);
+                r.reset();
             }
             for a in 0..=31u16 {
                 for b in 0..=31u16 {
                     if a == b {
                         continue;
                     }
-                    reset(&mut r);
-                    push(&mut r, rgb(a, a, a));
+                    r.reset();
+                    r.push(rgb(a, a, a));
                     let mut n = 0;
-                    while n < 400 && push(&mut r, rgb(b, b, b)) != rgb(b, b, b) {
+                    while n < 400 && r.push(rgb(b, b, b)) != rgb(b, b, b) {
                         n += 1;
                     }
                     assert!(n <= 120, "{panel:?} {a}->{b} took {n}");
@@ -306,10 +312,10 @@ mod tests {
     #[test]
     fn off_hands_back_the_framebuffer() {
         let mut r = LcdResponse::default();
-        set_panel(&mut r, lpOff, 0.0);
-        assert!(!active(&r));
+        r.set_panel(lpOff, 0.0);
+        assert!(!r.active());
         let f = [rgb(9, 9, 9); N];
-        let p = apply(&mut r, &f, N as isize);
+        let p = r.apply(&f, N as isize);
         assert!(core::ptr::eq(p.as_ptr(), f.as_ptr()));
     }
 
@@ -317,10 +323,10 @@ mod tests {
     fn panel_ordering() {
         let settle = |panel| {
             let mut r = LcdResponse::default();
-            set_panel(&mut r, panel, 0.0);
-            push(&mut r, 0);
+            r.set_panel(panel, 0.0);
+            r.push(0);
             let mut n = 0;
-            while n < 400 && push(&mut r, rgb(31, 31, 31)) != rgb(31, 31, 31) {
+            while n < 400 && r.push(rgb(31, 31, 31)) != rgb(31, 31, 31) {
                 n += 1;
             }
             n

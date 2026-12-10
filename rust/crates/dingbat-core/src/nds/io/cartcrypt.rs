@@ -32,36 +32,38 @@ pub fn key1_table_from_bios7(bios7: &[u8]) -> Vec<u8> {
     result
 }
 
-#[inline]
-pub fn f(k: &Key1, z: u32) -> u32 {
-    let mut x = k.buf[0x012 + ((z >> 24) & 0xFF) as usize];
-    x = k.buf[0x112 + ((z >> 16) & 0xFF) as usize] + x;
-    x = k.buf[0x212 + ((z >> 8) & 0xFF) as usize] ^ x;
-    k.buf[0x312 + (z & 0xFF) as usize] + x
-}
-
-pub fn encrypt64(k: &Key1, lo: &mut u32, hi: &mut u32) {
-    let mut y = *lo;
-    let mut x = *hi;
-    for i in 0..=0x0F {
-        let z = k.buf[i] ^ x;
-        x = y ^ f(k, z);
-        y = z;
+impl Key1 {
+    #[inline]
+    pub fn f(&self, z: u32) -> u32 {
+        let mut x = self.buf[0x012 + ((z >> 24) & 0xFF) as usize];
+        x = self.buf[0x112 + ((z >> 16) & 0xFF) as usize] + x;
+        x = self.buf[0x212 + ((z >> 8) & 0xFF) as usize] ^ x;
+        self.buf[0x312 + (z & 0xFF) as usize] + x
     }
-    *lo = x ^ k.buf[0x10];
-    *hi = y ^ k.buf[0x11];
-}
 
-pub fn decrypt64(k: &Key1, lo: &mut u32, hi: &mut u32) {
-    let mut y = *lo;
-    let mut x = *hi;
-    for i in (0x02..=0x11).rev() {
-        let z = k.buf[i] ^ x;
-        x = y ^ f(k, z);
-        y = z;
+    pub fn encrypt64(&self, lo: &mut u32, hi: &mut u32) {
+        let mut y = *lo;
+        let mut x = *hi;
+        for i in 0..=0x0F {
+            let z = self.buf[i] ^ x;
+            x = y ^ self.f(z);
+            y = z;
+        }
+        *lo = x ^ self.buf[0x10];
+        *hi = y ^ self.buf[0x11];
     }
-    *lo = x ^ k.buf[0x01];
-    *hi = y ^ k.buf[0x00];
+
+    pub fn decrypt64(&self, lo: &mut u32, hi: &mut u32) {
+        let mut y = *lo;
+        let mut x = *hi;
+        for i in (0x02..=0x11).rev() {
+            let z = self.buf[i] ^ x;
+            x = y ^ self.f(z);
+            y = z;
+        }
+        *lo = x ^ self.buf[0x01];
+        *hi = y ^ self.buf[0x00];
+    }
 }
 
 #[inline]
@@ -69,30 +71,32 @@ pub fn bswap32(v: u32) -> u32 {
     (v >> 24) | ((v >> 8) & 0xFF00) | ((v << 8) & 0xFF0000) | (v << 24)
 }
 
-pub fn apply_keycode(k: &mut Key1, modulo: isize) {
-    // PORT: Nim passes k.code[..] as `var` while reading k; encrypt64 reads
-    // only k.buf, so the words go through locals.
-    let (mut a, mut b) = (k.code[1], k.code[2]);
-    encrypt64(k, &mut a, &mut b);
-    k.code[1] = a;
-    k.code[2] = b;
-    let (mut a, mut b) = (k.code[0], k.code[1]);
-    encrypt64(k, &mut a, &mut b);
-    k.code[0] = a;
-    k.code[1] = b;
-    let mut i: isize = 0;
-    while i <= 0x44 {
-        k.buf[(i / 4) as usize] = k.buf[(i / 4) as usize] ^ bswap32(k.code[((i % modulo) / 4) as usize]);
-        i += 4;
-    }
-    let mut s0: u32 = 0;
-    let mut s1: u32 = 0;
-    let mut i: isize = 0;
-    while i <= 0x1040 {
-        encrypt64(k, &mut s0, &mut s1);
-        k.buf[(i / 4) as usize] = s1;
-        k.buf[(i / 4 + 1) as usize] = s0;
-        i += 8;
+impl Key1 {
+    pub fn apply_keycode(&mut self, modulo: isize) {
+        // PORT: Nim passes k.code[..] as `var` while reading k; encrypt64 reads
+        // only k.buf, so the words go through locals.
+        let (mut a, mut b) = (self.code[1], self.code[2]);
+        self.encrypt64(&mut a, &mut b);
+        self.code[1] = a;
+        self.code[2] = b;
+        let (mut a, mut b) = (self.code[0], self.code[1]);
+        self.encrypt64(&mut a, &mut b);
+        self.code[0] = a;
+        self.code[1] = b;
+        let mut i: isize = 0;
+        while i <= 0x44 {
+            self.buf[(i / 4) as usize] = self.buf[(i / 4) as usize] ^ bswap32(self.code[((i % modulo) / 4) as usize]);
+            i += 4;
+        }
+        let mut s0: u32 = 0;
+        let mut s1: u32 = 0;
+        let mut i: isize = 0;
+        while i <= 0x1040 {
+            self.encrypt64(&mut s0, &mut s1);
+            self.buf[(i / 4) as usize] = s1;
+            self.buf[(i / 4 + 1) as usize] = s0;
+            i += 8;
+        }
     }
 }
 
@@ -109,15 +113,15 @@ pub fn init_key1(table: &[u8], idcode: u32, level: isize, modulo: isize) -> Key1
     result.code[1] = idcode >> 1;
     result.code[2] = idcode << 1;
     if level >= 1 {
-        apply_keycode(&mut result, modulo);
+        result.apply_keycode(modulo);
     }
     if level >= 2 {
-        apply_keycode(&mut result, modulo);
+        result.apply_keycode(modulo);
     }
     result.code[1] = result.code[1] << 1;
     result.code[2] = result.code[2] >> 1;
     if level >= 3 {
-        apply_keycode(&mut result, modulo);
+        result.apply_keycode(modulo);
     }
     result
 }
@@ -141,25 +145,27 @@ pub fn gamecode(rom: &[u8]) -> u32 {
     if rom.len() < 0x10 { 0u32 } else { rd32le(rom, 0x0C) }
 }
 
-pub fn crypt_block(k: &Key1, s: &mut [u8], at: isize, encrypt: bool) {
-    let mut lo = rd32le(s, at);
-    let mut hi = rd32le(s, at + 4);
-    if encrypt {
-        encrypt64(k, &mut lo, &mut hi);
-    } else {
-        decrypt64(k, &mut lo, &mut hi);
+impl Key1 {
+    pub fn crypt_block(&self, s: &mut [u8], at: isize, encrypt: bool) {
+        let mut lo = rd32le(s, at);
+        let mut hi = rd32le(s, at + 4);
+        if encrypt {
+            self.encrypt64(&mut lo, &mut hi);
+        } else {
+            self.decrypt64(&mut lo, &mut hi);
+        }
+        wr32le(s, at, lo);
+        wr32le(s, at + 4, hi);
     }
-    wr32le(s, at, lo);
-    wr32le(s, at + 4, hi);
 }
 
 pub fn decrypt_secure_area(table: &[u8], gamecode: u32, area: &mut [u8]) {
     let k2 = init_key1(table, gamecode, 2, 8);
-    crypt_block(&k2, area, 0, false);
+    k2.crypt_block(area, 0, false);
     let k3 = init_key1(table, gamecode, 3, 8);
     let mut i: isize = 0;
     while i <= 0x7F8 {
-        crypt_block(&k3, area, i, false);
+        k3.crypt_block(area, i, false);
         i += 8;
     }
 }
@@ -168,11 +174,11 @@ pub fn encrypt_secure_area(table: &[u8], gamecode: u32, area: &mut [u8]) {
     let k3 = init_key1(table, gamecode, 3, 8);
     let mut i: isize = 0;
     while i <= 0x7F8 {
-        crypt_block(&k3, area, i, true);
+        k3.crypt_block(area, i, true);
         i += 8;
     }
     let k2 = init_key1(table, gamecode, 2, 8);
-    crypt_block(&k2, area, 0, true);
+    k2.crypt_block(area, 0, true);
 }
 
 pub fn has_secure_area(rom: &[u8]) -> bool {
@@ -205,9 +211,9 @@ pub fn secure_area_form(rom: &[u8], table: &[u8]) -> SecureAreaForm {
     if table.len() as isize == KEY1_TABLE_SIZE {
         let mut first = rom[0x4000..=0x4007].to_vec();
         let k2 = init_key1(table, gamecode(rom), 2, 8);
-        crypt_block(&k2, &mut first, 0, false);
+        k2.crypt_block(&mut first, 0, false);
         let k3 = init_key1(table, gamecode(rom), 3, 8);
-        crypt_block(&k3, &mut first, 0, false);
+        k3.crypt_block(&mut first, 0, false);
         if id_is(&first) {
             return saEncrypted;
         }
@@ -266,29 +272,33 @@ pub fn reverse39(v: u64) -> u64 {
     result
 }
 
-pub fn seed(k: &mut Key2, seed0: u64, seed1: u64) {
-    k.x = reverse39(seed0 & KEY2_MASK);
-    k.y = reverse39(seed1 & KEY2_MASK);
+impl Key2 {
+    pub fn seed(&mut self, seed0: u64, seed1: u64) {
+        self.x = reverse39(seed0 & KEY2_MASK);
+        self.y = reverse39(seed1 & KEY2_MASK);
+    }
 }
 
 pub fn init_key2(seed0: u64, seed1: u64) -> Key2 {
     let mut result = Key2::default();
-    seed(&mut result, seed0, seed1);
+    result.seed(seed0, seed1);
     result
 }
 
-#[inline]
-pub fn next(k: &mut Key2) -> u8 {
-    let x = k.x;
-    let y = k.y;
-    k.x = ((((x >> 5) ^ (x >> 17) ^ (x >> 18) ^ (x >> 31)) & 0xFF) + (x << 8)) & KEY2_MASK;
-    k.y = ((((y >> 5) ^ (y >> 23) ^ (y >> 18) ^ (y >> 31)) & 0xFF) + (y << 8)) & KEY2_MASK;
-    ((k.x ^ k.y) & 0xFF) as u8
-}
+impl Key2 {
+    #[inline]
+    pub fn next(&mut self) -> u8 {
+        let x = self.x;
+        let y = self.y;
+        self.x = ((((x >> 5) ^ (x >> 17) ^ (x >> 18) ^ (x >> 31)) & 0xFF) + (x << 8)) & KEY2_MASK;
+        self.y = ((((y >> 5) ^ (y >> 23) ^ (y >> 18) ^ (y >> 31)) & 0xFF) + (y << 8)) & KEY2_MASK;
+        ((self.x ^ self.y) & 0xFF) as u8
+    }
 
-pub fn skip(k: &mut Key2, n: isize) {
-    for _ in 0..n {
-        let _ = next(k);
+    pub fn skip(&mut self, n: isize) {
+        for _ in 0..n {
+            let _ = self.next();
+        }
     }
 }
 

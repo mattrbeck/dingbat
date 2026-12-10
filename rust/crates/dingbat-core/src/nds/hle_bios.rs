@@ -135,515 +135,527 @@ pub fn bios_src_ok(src: u32, length: u32) -> bool {
     ((src + (length & 0x01FFFFFFu32)) & 0x0E000000u32) != 0
 }
 
-#[inline]
-pub fn src_ok<B: ArmBus>(cpu: &ArmCpu, src: u32, length: u32) -> bool {
-    if B::ARMV5 { true } else { bios_src_ok(src, length) }
-}
+impl ArmCpu {
+    #[inline]
+    pub fn src_ok<B: ArmBus>(&self, src: u32, length: u32) -> bool {
+        if B::ARMV5 { true } else { bios_src_ok(src, length) }
+    }
 
-pub fn hle_div(cpu: &mut ArmCpu) {
-    // Div (09h): r0 / r1 -> r0 quotient, r1 remainder, r3 |quotient|. A zero
-    // denominator answers (+-1, numerator, 1).
-    let numer = cpu.r[0] as i32 as i64;
-    let denom = cpu.r[1] as i32 as i64;
-    if denom == 0 {
-        cpu.r[0] = if numer < 0 { 0xFFFFFFFFu32 } else { 1u32 };
-        cpu.r[1] = (numer & 0xFFFFFFFF) as u32;
-        cpu.r[3] = 1;
-    } else {
-        let q = numer / denom;
-        cpu.r[0] = (q & 0xFFFFFFFF) as u32;
-        cpu.r[1] = ((numer % denom) & 0xFFFFFFFF) as u32;
-        cpu.r[3] = (q.abs() & 0xFFFFFFFF) as u32;
+    pub fn hle_div(&mut self) {
+        // Div (09h): r0 / r1 -> r0 quotient, r1 remainder, r3 |quotient|. A zero
+        // denominator answers (+-1, numerator, 1).
+        let numer = self.r[0] as i32 as i64;
+        let denom = self.r[1] as i32 as i64;
+        if denom == 0 {
+            self.r[0] = if numer < 0 { 0xFFFFFFFFu32 } else { 1u32 };
+            self.r[1] = (numer & 0xFFFFFFFF) as u32;
+            self.r[3] = 1;
+        } else {
+            let q = numer / denom;
+            self.r[0] = (q & 0xFFFFFFFF) as u32;
+            self.r[1] = ((numer % denom) & 0xFFFFFFFF) as u32;
+            self.r[3] = (q.abs() & 0xFFFFFFFF) as u32;
+        }
+    }
+
+    pub fn hle_sqrt(&mut self) {
+        // Sqrt (0Dh), the GBA BIOS's routine and the same scratch left in r1/r3.
+        let x = self.r[0];
+        let mut estimate = 1u32;
+        let mut scaled = x;
+        while scaled > estimate {
+            scaled = scaled >> 1;
+            estimate = estimate << 1;
+        }
+        let mut root: u32;
+        let mut quotient: u32;
+        loop {
+            root = estimate;
+            quotient = if estimate == 0 { 1u32 } else { x / estimate };
+            estimate = (((estimate as u64) + (quotient as u64)) >> 1) as u32;
+            if estimate >= root {
+                break;
+            }
+        }
+        self.r[0] = root;
+        self.r[1] = estimate;
+        self.r[3] = quotient;
     }
 }
 
-pub fn hle_sqrt(cpu: &mut ArmCpu) {
-    // Sqrt (0Dh), the GBA BIOS's routine and the same scratch left in r1/r3.
-    let x = cpu.r[0];
-    let mut estimate = 1u32;
-    let mut scaled = x;
-    while scaled > estimate {
-        scaled = scaled >> 1;
-        estimate = estimate << 1;
-    }
-    let mut root: u32;
-    let mut quotient: u32;
-    loop {
-        root = estimate;
-        quotient = if estimate == 0 { 1u32 } else { x / estimate };
-        estimate = (((estimate as u64) + (quotient as u64)) >> 1) as u32;
-        if estimate >= root {
-            break;
-        }
-    }
-    cpu.r[0] = root;
-    cpu.r[1] = estimate;
-    cpu.r[3] = quotient;
-}
-
-pub fn hle_cpu_set<B: ArmBus>(n: &mut Nds) {
-    // CpuSet (0Bh): r2 bits 0-20 count, 24 fill, 26 32-bit units.
-    let cpu = B::cpu(n);
-    let mut src = cpu.r[0];
-    let mut dst = cpu.r[1];
-    let ctrl = cpu.r[2];
-    let count = ctrl & 0x1FFFFFu32;
-    let fill = (ctrl & (1u32 << 24)) != 0;
-    if (ctrl & (1u32 << 26)) != 0 {
-        if !src_ok::<B>(B::cpu(n), src, count << 2) {
-            return;
-        }
-        let v = B::read32(n, src & !3u32);
-        if fill {
-            src += 4;
-        }
-        for _ in 0u32..count {
-            let w = if fill { v } else { B::read32(n, src & !3u32) };
-            B::write32(n, dst & !3u32, w);
-            if !fill {
+impl Nds {
+    pub fn hle_cpu_set<B: ArmBus>(&mut self) {
+        // CpuSet (0Bh): r2 bits 0-20 count, 24 fill, 26 32-bit units.
+        let cpu = B::cpu(self);
+        let mut src = cpu.r[0];
+        let mut dst = cpu.r[1];
+        let ctrl = cpu.r[2];
+        let count = ctrl & 0x1FFFFFu32;
+        let fill = (ctrl & (1u32 << 24)) != 0;
+        if (ctrl & (1u32 << 26)) != 0 {
+            if !B::cpu(self).src_ok::<B>(src, count << 2) {
+                return;
+            }
+            let v = B::read32(self, src & !3u32);
+            if fill {
                 src += 4;
             }
-            dst += 4;
+            for _ in 0u32..count {
+                let w = if fill { v } else { B::read32(self, src & !3u32) };
+                B::write32(self, dst & !3u32, w);
+                if !fill {
+                    src += 4;
+                }
+                dst += 4;
+            }
+            let cpu = B::cpu(self);
+            cpu.r[0] = src;
+            cpu.r[1] = dst;
+        } else {
+            if !B::cpu(self).src_ok::<B>(src, count << 1) {
+                return;
+            }
+            let v = B::read16(self, src & !1u32);
+            for _ in 0u32..count {
+                let h = (if fill { v } else { B::read16(self, src & !1u32) }) as u16;
+                B::write16(self, dst & !1u32, h);
+                if !fill {
+                    src += 2;
+                }
+                dst += 2;
+            }
         }
-        let cpu = B::cpu(n);
-        cpu.r[0] = src;
-        cpu.r[1] = dst;
-    } else {
-        if !src_ok::<B>(B::cpu(n), src, count << 1) {
+    }
+
+    pub fn hle_cpu_fast_set<B: ArmBus>(&mut self) {
+        // CpuFastSet (0Ch): words, any count on the DS (no rounding up to 8).
+        let cpu = B::cpu(self);
+        let mut src = cpu.r[0] & !3u32;
+        let mut dst = cpu.r[1] & !3u32;
+        let ctrl = cpu.r[2];
+        let count = ctrl & 0x1FFFFFu32;
+        let fill = (ctrl & (1u32 << 24)) != 0;
+        if !B::cpu(self).src_ok::<B>(src, count << 2) {
             return;
         }
-        let v = B::read16(n, src & !1u32);
-        for _ in 0u32..count {
-            let h = (if fill { v } else { B::read16(n, src & !1u32) }) as u16;
-            B::write16(n, dst & !1u32, h);
+        let bursts = ((count & !7u32) + 31) / 32;
+        let mut v = B::read32(self, src);
+        for i in 0u32..count {
             if !fill {
-                src += 2;
+                v = B::read32(self, src);
+                src += 4;
+                if bursts > 0 && i == 8 * (bursts - 1) + 1 {
+                    B::cpu(self).r[3] = v;
+                }
             }
-            dst += 2;
+            B::write32(self, dst, v);
+            dst += 4;
+        }
+        if count > 0 {
+            let cpu = B::cpu(self);
+            if fill {
+                cpu.r[3] = v;
+            } else {
+                cpu.r[0] = src;
+            }
+            cpu.r[1] = dst;
         }
     }
-}
 
-pub fn hle_cpu_fast_set<B: ArmBus>(n: &mut Nds) {
-    // CpuFastSet (0Ch): words, any count on the DS (no rounding up to 8).
-    let cpu = B::cpu(n);
-    let mut src = cpu.r[0] & !3u32;
-    let mut dst = cpu.r[1] & !3u32;
-    let ctrl = cpu.r[2];
-    let count = ctrl & 0x1FFFFFu32;
-    let fill = (ctrl & (1u32 << 24)) != 0;
-    if !src_ok::<B>(B::cpu(n), src, count << 2) {
-        return;
-    }
-    let bursts = ((count & !7u32) + 31) / 32;
-    let mut v = B::read32(n, src);
-    for i in 0u32..count {
-        if !fill {
-            v = B::read32(n, src);
-            src += 4;
-            if bursts > 0 && i == 8 * (bursts - 1) + 1 {
-                B::cpu(n).r[3] = v;
+    pub fn hle_crc16<B: ArmBus>(&mut self) {
+        // GetCRC16 (0Eh): r0 initial, r1 address, r2 length in bytes, read as
+        // halfwords; r0 = CRC, r1 = the end, r3 = the last halfword read.
+        let cpu = B::cpu(self);
+        let mut crc = cpu.r[0] & 0xFFFF;
+        let mut a = cpu.r[1] & !1u32;
+        // PORT: Nim's local `n` (the halfword count) is `nn`; `n` is the machine.
+        let nn = cpu.r[2] >> 1;
+        for _ in 0u32..nn {
+            let h = B::read16(self, a);
+            a += 2;
+            B::cpu(self).r[3] = h;
+            crc = crc ^ h;
+            for _ in 0..16 {
+                crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u32 } else { crc >> 1 };
             }
         }
-        B::write32(n, dst, v);
-        dst += 4;
-    }
-    if count > 0 {
-        let cpu = B::cpu(n);
-        if fill {
-            cpu.r[3] = v;
-        } else {
-            cpu.r[0] = src;
+        let cpu = B::cpu(self);
+        cpu.r[0] = crc;
+        if nn > 0 {
+            cpu.r[1] = a;
         }
+    }
+
+    pub fn hle_bit_unpack<B: ArmBus>(&mut self) {
+        // BitUnPack (10h): r0 source, r1 destination, r2 info {u16 source length,
+        // u8 source width, u8 destination width, u32 offset | zero flag}.
+        let cpu = B::cpu(self);
+        let mut src = cpu.r[0];
+        let mut dst = cpu.r[1];
+        let info = cpu.r[2];
+        let src_len = B::read16(self, info & !1u32);
+        if !B::cpu(self).src_ok::<B>(src, src_len) {
+            return;
+        }
+        let src_width = B::read8(self, info + 2);
+        let dst_width = B::read8(self, info + 3);
+        let data_offset = B::read32(self, (info + 4) & !3u32);
+        if ![1u32, 2, 4, 8].contains(&src_width) || ![1u32, 2, 4, 8, 16, 32].contains(&dst_width) {
+            return;
+        }
+        let offset = data_offset & 0x7FFFFFFFu32;
+        let zero_flag = (data_offset & 0x80000000u32) != 0;
+        let src_mask = (1u32 << src_width) - 1;
+        let dst_mask = if dst_width >= 32 { 0xFFFFFFFFu32 } else { (1u32 << dst_width) - 1 };
+        let mut out_word = 0u32;
+        let mut out_bits = 0u32;
+        for _ in 0u32..src_len {
+            let b = B::read8(self, src);
+            src += 1;
+            let mut bit = 0u32;
+            while bit < 8 {
+                let v = (b >> bit) & src_mask;
+                let e = if v != 0 || zero_flag { v + offset } else { 0u32 };
+                out_word = out_word | ((e & dst_mask) << out_bits);
+                out_bits += dst_width;
+                if out_bits >= 32 {
+                    B::write32(self, dst & !3u32, out_word);
+                    dst += 4;
+                    out_word = 0;
+                    out_bits = 0;
+                }
+                bit += src_width;
+            }
+        }
+        let cpu = B::cpu(self);
+        cpu.r[0] = src;
+        cpu.r[1] = dst;
+        cpu.r[3] = out_word;
+    }
+
+    // The DS decompressors finish the token they are in: a back-reference or a
+    // run that crosses the header's size is written out whole. The size is only
+    // checked between tokens.
+
+    pub fn hle_lz77_8bit<B: ArmBus>(&mut self) {
+        // LZ77UnCompReadNormalWrite8bit (11h). r0/r1 come back past the stream
+        // and the output.
+        let mut src = B::cpu(self).r[0];
+        let header = B::read32(self, src & !3u32);
+        src += 4;
+        if !B::cpu(self).src_ok::<B>(src, header >> 8) {
+            return;
+        }
+        let mut remaining = (header >> 8) as i64;
+        let mut dst = B::cpu(self).r[1];
+        while remaining > 0 {
+            let flags = B::read8(self, src);
+            src += 1;
+            for i in 0..8 {
+                if (flags & (0x80u32 >> i)) != 0 {
+                    let b1 = B::read8(self, src);
+                    let b2 = B::read8(self, src + 1);
+                    src += 2;
+                    let length = (b1 >> 4) + 3;
+                    let disp = (((b1 & 0xF) << 8) | b2) + 1;
+                    for _ in 0u32..length {
+                        let v = B::read8(self, dst - disp) as u8;
+                        B::write8(self, dst, v);
+                        dst += 1;
+                    }
+                    remaining -= length as i64;
+                } else {
+                    let v = B::read8(self, src) as u8;
+                    B::write8(self, dst, v);
+                    src += 1;
+                    dst += 1;
+                    remaining -= 1;
+                }
+                if remaining <= 0 {
+                    break;
+                }
+            }
+        }
+        let cpu = B::cpu(self);
+        cpu.r[0] = src;
         cpu.r[1] = dst;
     }
-}
 
-pub fn hle_crc16<B: ArmBus>(n: &mut Nds) {
-    // GetCRC16 (0Eh): r0 initial, r1 address, r2 length in bytes, read as
-    // halfwords; r0 = CRC, r1 = the end, r3 = the last halfword read.
-    let cpu = B::cpu(n);
-    let mut crc = cpu.r[0] & 0xFFFF;
-    let mut a = cpu.r[1] & !1u32;
-    // PORT: Nim's local `n` (the halfword count) is `nn`; `n` is the machine.
-    let nn = cpu.r[2] >> 1;
-    for _ in 0u32..nn {
-        let h = B::read16(n, a);
-        a += 2;
-        B::cpu(n).r[3] = h;
-        crc = crc ^ h;
-        for _ in 0..16 {
-            crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u32 } else { crc >> 1 };
+    pub fn hle_rl_8bit<B: ArmBus>(&mut self) {
+        // RLUnCompReadNormalWrite8bit (14h). r1 comes back past the output, and
+        // on the ARM9 r0 past the stream.
+        let mut src = B::cpu(self).r[0];
+        let header = B::read32(self, src & !3u32);
+        src += 4;
+        if !B::cpu(self).src_ok::<B>(src, header >> 8) {
+            return;
         }
-    }
-    let cpu = B::cpu(n);
-    cpu.r[0] = crc;
-    if nn > 0 {
-        cpu.r[1] = a;
-    }
-}
-
-pub fn hle_bit_unpack<B: ArmBus>(n: &mut Nds) {
-    // BitUnPack (10h): r0 source, r1 destination, r2 info {u16 source length,
-    // u8 source width, u8 destination width, u32 offset | zero flag}.
-    let cpu = B::cpu(n);
-    let mut src = cpu.r[0];
-    let mut dst = cpu.r[1];
-    let info = cpu.r[2];
-    let src_len = B::read16(n, info & !1u32);
-    if !src_ok::<B>(B::cpu(n), src, src_len) {
-        return;
-    }
-    let src_width = B::read8(n, info + 2);
-    let dst_width = B::read8(n, info + 3);
-    let data_offset = B::read32(n, (info + 4) & !3u32);
-    if ![1u32, 2, 4, 8].contains(&src_width) || ![1u32, 2, 4, 8, 16, 32].contains(&dst_width) {
-        return;
-    }
-    let offset = data_offset & 0x7FFFFFFFu32;
-    let zero_flag = (data_offset & 0x80000000u32) != 0;
-    let src_mask = (1u32 << src_width) - 1;
-    let dst_mask = if dst_width >= 32 { 0xFFFFFFFFu32 } else { (1u32 << dst_width) - 1 };
-    let mut out_word = 0u32;
-    let mut out_bits = 0u32;
-    for _ in 0u32..src_len {
-        let b = B::read8(n, src);
-        src += 1;
-        let mut bit = 0u32;
-        while bit < 8 {
-            let v = (b >> bit) & src_mask;
-            let e = if v != 0 || zero_flag { v + offset } else { 0u32 };
-            out_word = out_word | ((e & dst_mask) << out_bits);
-            out_bits += dst_width;
-            if out_bits >= 32 {
-                B::write32(n, dst & !3u32, out_word);
-                dst += 4;
-                out_word = 0;
-                out_bits = 0;
-            }
-            bit += src_width;
-        }
-    }
-    let cpu = B::cpu(n);
-    cpu.r[0] = src;
-    cpu.r[1] = dst;
-    cpu.r[3] = out_word;
-}
-
-// The DS decompressors finish the token they are in: a back-reference or a
-// run that crosses the header's size is written out whole. The size is only
-// checked between tokens.
-
-pub fn hle_lz77_8bit<B: ArmBus>(n: &mut Nds) {
-    // LZ77UnCompReadNormalWrite8bit (11h). r0/r1 come back past the stream
-    // and the output.
-    let mut src = B::cpu(n).r[0];
-    let header = B::read32(n, src & !3u32);
-    src += 4;
-    if !src_ok::<B>(B::cpu(n), src, header >> 8) {
-        return;
-    }
-    let mut remaining = (header >> 8) as i64;
-    let mut dst = B::cpu(n).r[1];
-    while remaining > 0 {
-        let flags = B::read8(n, src);
-        src += 1;
-        for i in 0..8 {
-            if (flags & (0x80u32 >> i)) != 0 {
-                let b1 = B::read8(n, src);
-                let b2 = B::read8(n, src + 1);
-                src += 2;
-                let length = (b1 >> 4) + 3;
-                let disp = (((b1 & 0xF) << 8) | b2) + 1;
+        let mut remaining = (header >> 8) as i64;
+        let mut dst = B::cpu(self).r[1];
+        while remaining > 0 {
+            let flag = B::read8(self, src);
+            src += 1;
+            if (flag & 0x80) != 0 {
+                let length = (flag & 0x7F) + 3;
+                let v = B::read8(self, src);
+                src += 1;
                 for _ in 0u32..length {
-                    let v = B::read8(n, dst - disp) as u8;
-                    B::write8(n, dst, v);
+                    B::write8(self, dst, v as u8);
                     dst += 1;
                 }
                 remaining -= length as i64;
             } else {
-                let v = B::read8(n, src) as u8;
-                B::write8(n, dst, v);
-                src += 1;
-                dst += 1;
-                remaining -= 1;
-            }
-            if remaining <= 0 {
-                break;
+                let length = (flag & 0x7F) + 1;
+                for _ in 0u32..length {
+                    let v = B::read8(self, src) as u8;
+                    B::write8(self, dst, v);
+                    src += 1;
+                    dst += 1;
+                }
+                remaining -= length as i64;
             }
         }
+        let cpu = B::cpu(self);
+        if B::ARMV5 {
+            cpu.r[0] = src;
+        }
+        cpu.r[1] = dst;
     }
-    let cpu = B::cpu(n);
-    cpu.r[0] = src;
-    cpu.r[1] = dst;
-}
 
-pub fn hle_rl_8bit<B: ArmBus>(n: &mut Nds) {
-    // RLUnCompReadNormalWrite8bit (14h). r1 comes back past the output, and
-    // on the ARM9 r0 past the stream.
-    let mut src = B::cpu(n).r[0];
-    let header = B::read32(n, src & !3u32);
-    src += 4;
-    if !src_ok::<B>(B::cpu(n), src, header >> 8) {
-        return;
-    }
-    let mut remaining = (header >> 8) as i64;
-    let mut dst = B::cpu(n).r[1];
-    while remaining > 0 {
-        let flag = B::read8(n, src);
-        src += 1;
-        if (flag & 0x80) != 0 {
-            let length = (flag & 0x7F) + 3;
-            let v = B::read8(n, src);
+    pub fn hle_diff8<B: ArmBus>(&mut self) {
+        // Diff8bitUnFilterWrite8bit (16h, ARM9). r0/r1 come back past the data.
+        let mut src = B::cpu(self).r[0];
+        let header = B::read32(self, src & !3u32);
+        let length = header >> 8;
+        src += 4;
+        if length == 0 {
+            return;
+        }
+        let mut dst = B::cpu(self).r[1];
+        let mut v = 0u32;
+        for i in 0u32..length {
+            v = if i == 0 { B::read8(self, src) } else { (v + B::read8(self, src)) & 0xFF };
             src += 1;
-            for _ in 0u32..length {
-                B::write8(n, dst, v as u8);
-                dst += 1;
-            }
-            remaining -= length as i64;
-        } else {
-            let length = (flag & 0x7F) + 1;
-            for _ in 0u32..length {
-                let v = B::read8(n, src) as u8;
-                B::write8(n, dst, v);
-                src += 1;
-                dst += 1;
-            }
-            remaining -= length as i64;
+            B::write8(self, dst, v as u8);
+            dst += 1;
         }
-    }
-    let cpu = B::cpu(n);
-    if B::ARMV5 {
+        let cpu = B::cpu(self);
         cpu.r[0] = src;
+        cpu.r[1] = dst;
     }
-    cpu.r[1] = dst;
-}
 
-pub fn hle_diff8<B: ArmBus>(n: &mut Nds) {
-    // Diff8bitUnFilterWrite8bit (16h, ARM9). r0/r1 come back past the data.
-    let mut src = B::cpu(n).r[0];
-    let header = B::read32(n, src & !3u32);
-    let length = header >> 8;
-    src += 4;
-    if length == 0 {
-        return;
+    pub fn hle_diff16<B: ArmBus>(&mut self) {
+        // Diff16bitUnFilter (18h, ARM9). r0/r1 come back past the data.
+        let mut src = B::cpu(self).r[0];
+        let header = B::read32(self, src & !3u32);
+        let length = header >> 8;
+        src += 4;
+        if length < 2 {
+            return;
+        }
+        let mut dst = B::cpu(self).r[1];
+        let mut v = 0u32;
+        let mut done = 0u32;
+        while done < length {
+            let d = B::read16(self, src & !1u32);
+            v = if done == 0 { d } else { (v + d) & 0xFFFF };
+            src += 2;
+            B::write16(self, dst & !1u32, v as u16);
+            dst += 2;
+            done += 2;
+        }
+        let cpu = B::cpu(self);
+        cpu.r[0] = src;
+        cpu.r[1] = dst;
     }
-    let mut dst = B::cpu(n).r[1];
-    let mut v = 0u32;
-    for i in 0u32..length {
-        v = if i == 0 { B::read8(n, src) } else { (v + B::read8(n, src)) & 0xFF };
-        src += 1;
-        B::write8(n, dst, v as u8);
-        dst += 1;
-    }
-    let cpu = B::cpu(n);
-    cpu.r[0] = src;
-    cpu.r[1] = dst;
-}
 
-pub fn hle_diff16<B: ArmBus>(n: &mut Nds) {
-    // Diff16bitUnFilter (18h, ARM9). r0/r1 come back past the data.
-    let mut src = B::cpu(n).r[0];
-    let header = B::read32(n, src & !3u32);
-    let length = header >> 8;
-    src += 4;
-    if length < 2 {
-        return;
+    pub fn hle_soft_reset<B: ArmBus>(&mut self) {
+        // SoftReset (00h): clear the BIOS RAM area, reset the stacks and r0-r12,
+        // lr/spsr of SVC and IRQ, enter System mode (IRQs on, FIQs off) and
+        // `bx [return address]`. The ARM9 also sets CP15 control to 0x12078 and
+        // invalidates both caches.
+        let sp_svc: u32;
+        let sp_irq: u32;
+        let sp_sys: u32;
+        let clear_base: u32;
+        let entry_ptr: u32;
+        if B::ARMV5 {
+            B::cp15_write(self, 0, 1, 0, 0, 0x00012078u32);
+            B::cp15_write(self, 0, 7, 5, 0, 0);
+            B::cp15_write(self, 0, 7, 6, 0, 0);
+            let dtcm = B::cp15_read(self, 0, 9, 1, 0) & 0xFFFFF000u32;
+            sp_svc = 0x00803FC0u32;
+            sp_irq = 0x00803FA0u32;
+            sp_sys = 0x00803EC0u32;
+            clear_base = dtcm + 0x3E00;
+            entry_ptr = 0x027FFE24u32;
+        } else {
+            sp_svc = 0x0380FFDCu32;
+            sp_irq = 0x0380FFB0u32;
+            sp_sys = 0x0380FF00u32;
+            clear_base = 0x0380FE00u32;
+            entry_ptr = 0x027FFE34u32;
+        }
+        for i in (0u32..=0x1FC).step_by(4) {
+            B::write32(self, clear_base + i, 0);
+        }
+        for (m, sp) in [(mSVC, sp_svc), (mIRQ, sp_irq)] {
+            let cpu = B::cpu(self);
+            cpu.set_cpsr((m as u32) | FLAG_I | FLAG_F);
+            cpu.r[13] = sp;
+            cpu.r[14] = 0;
+            cpu.spsr = 0x10; // an MSR of 0: mode bit 4 is wired high on both cores
+        }
+        let cpu = B::cpu(self);
+        cpu.set_cpsr((mSYS as u32) | FLAG_F);
+        cpu.r[13] = sp_sys;
+        for i in 0..=12 {
+            cpu.r[i] = 0;
+        }
+        let entry = B::read32(self, entry_ptr);
+        let cpu = B::cpu(self);
+        cpu.r[14] = entry;
+        cpu.jump_interwork(entry);
     }
-    let mut dst = B::cpu(n).r[1];
-    let mut v = 0u32;
-    let mut done = 0u32;
-    while done < length {
-        let d = B::read16(n, src & !1u32);
-        v = if done == 0 { d } else { (v + d) & 0xFFFF };
-        src += 2;
-        B::write16(n, dst & !1u32, v as u16);
-        dst += 2;
-        done += 2;
-    }
-    let cpu = B::cpu(n);
-    cpu.r[0] = src;
-    cpu.r[1] = dst;
-}
-
-pub fn hle_soft_reset<B: ArmBus>(n: &mut Nds) {
-    // SoftReset (00h): clear the BIOS RAM area, reset the stacks and r0-r12,
-    // lr/spsr of SVC and IRQ, enter System mode (IRQs on, FIQs off) and
-    // `bx [return address]`. The ARM9 also sets CP15 control to 0x12078 and
-    // invalidates both caches.
-    let sp_svc: u32;
-    let sp_irq: u32;
-    let sp_sys: u32;
-    let clear_base: u32;
-    let entry_ptr: u32;
-    if B::ARMV5 {
-        B::cp15_write(n, 0, 1, 0, 0, 0x00012078u32);
-        B::cp15_write(n, 0, 7, 5, 0, 0);
-        B::cp15_write(n, 0, 7, 6, 0, 0);
-        let dtcm = B::cp15_read(n, 0, 9, 1, 0) & 0xFFFFF000u32;
-        sp_svc = 0x00803FC0u32;
-        sp_irq = 0x00803FA0u32;
-        sp_sys = 0x00803EC0u32;
-        clear_base = dtcm + 0x3E00;
-        entry_ptr = 0x027FFE24u32;
-    } else {
-        sp_svc = 0x0380FFDCu32;
-        sp_irq = 0x0380FFB0u32;
-        sp_sys = 0x0380FF00u32;
-        clear_base = 0x0380FE00u32;
-        entry_ptr = 0x027FFE34u32;
-    }
-    for i in (0u32..=0x1FC).step_by(4) {
-        B::write32(n, clear_base + i, 0);
-    }
-    for (m, sp) in [(mSVC, sp_svc), (mIRQ, sp_irq)] {
-        let cpu = B::cpu(n);
-        set_cpsr(cpu, (m as u32) | FLAG_I | FLAG_F);
-        cpu.r[13] = sp;
-        cpu.r[14] = 0;
-        cpu.spsr = 0x10; // an MSR of 0: mode bit 4 is wired high on both cores
-    }
-    let cpu = B::cpu(n);
-    set_cpsr(cpu, (mSYS as u32) | FLAG_F);
-    cpu.r[13] = sp_sys;
-    for i in 0..=12 {
-        cpu.r[i] = 0;
-    }
-    let entry = B::read32(n, entry_ptr);
-    let cpu = B::cpu(n);
-    cpu.r[14] = entry;
-    jump_interwork(cpu, entry);
 }
 
 // ---------------------------------------------------------------------------
 // Dispatch
 
-pub fn hle_overhead<B: ArmBus>(cpu: &mut ArmCpu, comment: u32, r2: u32) {
-    // The cycles the console's BIOS spends on top of the memory accesses the
-    // HLE makes (those go through the bus and are charged there); master
-    // cycles, fitted from the BIOS dumps' own code run in this core.
-    let units = (r2 & 0x1FFFFF) as i64;
-    let fill = (r2 & (1u32 << 24)) != 0;
-    let word = (r2 & (1u32 << 26)) != 0;
-    let c: i64;
-    if B::ARMV5 {
-        c = match comment {
-            0x0B => 296 + units * (if fill { 6 } else { if word { 8 } else { 7 } }),
-            0x0C => 296 + units * (if fill { 4 } else { 5 }),
-            0x09 => 616,
-            0x0D => 1196,
-            0x0E => 350 + (r2 as i64) * 99 / 2,
-            _ => 0,
-        };
-        cpu.icycles += c;
-    } else {
-        c = match comment {
-            0x0B => 150 + units * (if fill { if word { 26 } else { 28 } } else { if word { 14 } else { 16 } }),
-            0x0C => 170 + units * (if fill { 19 } else { 2 }),
-            0x09 => 640,
-            0x0D => 1600,
-            0x0E => 120 + (r2 as i64) * 114,
-            _ => 0,
-        };
-        cpu.icycles += c / 2; // ARM7 clocks: step doubles them
+impl ArmCpu {
+    pub fn hle_overhead<B: ArmBus>(&mut self, comment: u32, r2: u32) {
+        // The cycles the console's BIOS spends on top of the memory accesses the
+        // HLE makes (those go through the bus and are charged there); master
+        // cycles, fitted from the BIOS dumps' own code run in this core.
+        let units = (r2 & 0x1FFFFF) as i64;
+        let fill = (r2 & (1u32 << 24)) != 0;
+        let word = (r2 & (1u32 << 26)) != 0;
+        let c: i64;
+        if B::ARMV5 {
+            c = match comment {
+                0x0B => 296 + units * (if fill { 6 } else { if word { 8 } else { 7 } }),
+                0x0C => 296 + units * (if fill { 4 } else { 5 }),
+                0x09 => 616,
+                0x0D => 1196,
+                0x0E => 350 + (r2 as i64) * 99 / 2,
+                _ => 0,
+            };
+            self.icycles += c;
+        } else {
+            c = match comment {
+                0x0B => 150 + units * (if fill { if word { 26 } else { 28 } } else { if word { 14 } else { 16 } }),
+                0x0C => 170 + units * (if fill { 19 } else { 2 }),
+                0x09 => 640,
+                0x0D => 1600,
+                0x0E => 120 + (r2 as i64) * 114,
+                _ => 0,
+            };
+            self.icycles += c / 2; // ARM7 clocks: step doubles them
+        }
     }
 }
 
-/// Run SWI `comment` here (true), or leave it to the BIOS image's SWI vector
-/// (false: the guest-code SWIs). Unknown numbers do nothing.
-pub fn hle_swi<B: ArmBus>(n: &mut Nds, comment: u32) -> bool {
-    let r2 = B::cpu(n).r[2];
-    hle_overhead::<B>(B::cpu(n), comment, r2);
-    match comment {
-        0x00 => hle_soft_reset::<B>(n),
-        0x03 | 0x04 | 0x05 | 0x12 | 0x13 | 0x15 => return false,
-        0x06 => {
-            // Halt
-            if B::ARMV5 {
-                B::cpu(n).r[0] = 0;
-                B::cp15_write(n, 0, 7, 0, 4, 0);
-            } else {
-                B::write8(n, 0x04000301u32, 0x80u8);
+impl Nds {
+    /// Run SWI `comment` here (true), or leave it to the BIOS image's SWI vector
+    /// (false: the guest-code SWIs). Unknown numbers do nothing.
+    pub fn hle_swi<B: ArmBus>(&mut self, comment: u32) -> bool {
+        let r2 = B::cpu(self).r[2];
+        B::cpu(self).hle_overhead::<B>(comment, r2);
+        match comment {
+            0x00 => self.hle_soft_reset::<B>(),
+            0x03 | 0x04 | 0x05 | 0x12 | 0x13 | 0x15 => return false,
+            0x06 => {
+                // Halt
+                if B::ARMV5 {
+                    B::cpu(self).r[0] = 0;
+                    B::cp15_write(self, 0, 7, 0, 4, 0);
+                } else {
+                    B::write8(self, 0x04000301u32, 0x80u8);
+                }
             }
-        }
-        0x09 => hle_div(B::cpu(n)),
-        0x0B => hle_cpu_set::<B>(n),
-        0x0C => hle_cpu_fast_set::<B>(n),
-        0x0D => hle_sqrt(B::cpu(n)),
-        0x0E => hle_crc16::<B>(n),
-        0x0F => {
-            // IsDebugger: a retail 4 MB console; the BIOS's probe scribbles a
-            // halfword it leaves zero. On the ARM9 with the data cache over the
-            // probe (the scratch halfword or its mirror 4 MB below) it reports
-            // 8 MB.
-            let scratch = if B::ARMV5 { 0x027FFFF8u32 } else { 0x027FFFFAu32 };
-            B::write16(n, scratch, 0);
-            let r0 = if B::data_cached(n, scratch) || B::data_cached(n, scratch - 0x40_0000) { 1u32 } else { 0u32 };
-            let cpu = B::cpu(n);
-            cpu.r[0] = r0;
-            cpu.r[1] = 0;
-        }
-        0x10 => hle_bit_unpack::<B>(n),
-        0x11 => hle_lz77_8bit::<B>(n),
-        0x14 => hle_rl_8bit::<B>(n),
-        0x16 => {
-            if B::ARMV5 {
-                hle_diff8::<B>(n);
+            0x09 => B::cpu(self).hle_div(),
+            0x0B => self.hle_cpu_set::<B>(),
+            0x0C => self.hle_cpu_fast_set::<B>(),
+            0x0D => B::cpu(self).hle_sqrt(),
+            0x0E => self.hle_crc16::<B>(),
+            0x0F => {
+                // IsDebugger: a retail 4 MB console; the BIOS's probe scribbles a
+                // halfword it leaves zero. On the ARM9 with the data cache over the
+                // probe (the scratch halfword or its mirror 4 MB below) it reports
+                // 8 MB.
+                let scratch = if B::ARMV5 { 0x027FFFF8u32 } else { 0x027FFFFAu32 };
+                B::write16(self, scratch, 0);
+                let r0 = if B::data_cached(self, scratch) || B::data_cached(self, scratch - 0x40_0000) {
+                    1u32
+                } else {
+                    0u32
+                };
+                let cpu = B::cpu(self);
+                cpu.r[0] = r0;
+                cpu.r[1] = 0;
             }
-        }
-        0x18 => {
-            if B::ARMV5 {
-                hle_diff16::<B>(n);
+            0x10 => self.hle_bit_unpack::<B>(),
+            0x11 => self.hle_lz77_8bit::<B>(),
+            0x14 => self.hle_rl_8bit::<B>(),
+            0x16 => {
+                if B::ARMV5 {
+                    self.hle_diff8::<B>();
+                }
             }
-        }
-        0x07 => {
-            // Sleep (ARM7)
-            if !B::ARMV5 {
-                B::write8(n, 0x04000301u32, 0xC0u8);
+            0x18 => {
+                if B::ARMV5 {
+                    self.hle_diff16::<B>();
+                }
             }
-        }
-        0x08 => {
-            // SoundBias (ARM7): ramp SOUNDBIAS to 0 or 0x200 (at once here, the
-            // r1 delay per step is not spent); r3 = the register
-            if !B::ARMV5 {
-                let v = if B::cpu(n).r[0] == 0 { 0u16 } else { 0x200u16 };
-                B::write16(n, 0x04000504u32, v);
-                B::cpu(n).r[3] = 0x04000504u32;
+            0x07 => {
+                // Sleep (ARM7)
+                if !B::ARMV5 {
+                    B::write8(self, 0x04000301u32, 0xC0u8);
+                }
             }
-        }
-        0x1A => {
-            // GetSineTable (ARM7)
-            if !B::ARMV5 {
-                let cpu = B::cpu(n);
-                cpu.r[0] = SINE_TABLE[(cpu.r[0] & 63) as usize] as u32;
+            0x08 => {
+                // SoundBias (ARM7): ramp SOUNDBIAS to 0 or 0x200 (at once here, the
+                // r1 delay per step is not spent); r3 = the register
+                if !B::ARMV5 {
+                    let v = if B::cpu(self).r[0] == 0 { 0u16 } else { 0x200u16 };
+                    B::write16(self, 0x04000504u32, v);
+                    B::cpu(self).r[3] = 0x04000504u32;
+                }
             }
-        }
-        0x1B => {
-            // GetPitchTable (ARM7)
-            if !B::ARMV5 {
-                let cpu = B::cpu(n);
-                cpu.r[0] = PITCH_TABLE[(cpu.r[0] % 768) as usize] as u32;
+            0x1A => {
+                // GetSineTable (ARM7)
+                if !B::ARMV5 {
+                    let cpu = B::cpu(self);
+                    cpu.r[0] = SINE_TABLE[(cpu.r[0] & 63) as usize] as u32;
+                }
             }
-        }
-        0x1C => {
-            // GetVolumeTable (ARM7)
-            if !B::ARMV5 {
-                let cpu = B::cpu(n);
-                cpu.r[0] = VOLUME_TABLE[(cpu.r[0] % 724) as usize] as u32;
+            0x1B => {
+                // GetPitchTable (ARM7)
+                if !B::ARMV5 {
+                    let cpu = B::cpu(self);
+                    cpu.r[0] = PITCH_TABLE[(cpu.r[0] % 768) as usize] as u32;
+                }
             }
-        }
-        0x1F => {
-            if B::ARMV5 {
-                let v = B::cpu(n).r[0];
-                B::write32(n, 0x04000300u32, v); // CustomPost
-            } else {
-                let v = B::cpu(n).r[2] as u8;
-                B::write8(n, 0x04000301u32, v); // CustomHalt
+            0x1C => {
+                // GetVolumeTable (ARM7)
+                if !B::ARMV5 {
+                    let cpu = B::cpu(self);
+                    cpu.r[0] = VOLUME_TABLE[(cpu.r[0] % 724) as usize] as u32;
+                }
             }
+            0x1F => {
+                if B::ARMV5 {
+                    let v = B::cpu(self).r[0];
+                    B::write32(self, 0x04000300u32, v); // CustomPost
+                } else {
+                    let v = B::cpu(self).r[2] as u8;
+                    B::write8(self, 0x04000301u32, v); // CustomHalt
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        true
     }
-    true
 }
 
 #[cfg(test)]

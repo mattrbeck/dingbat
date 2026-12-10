@@ -143,233 +143,238 @@ pub fn cmd_cycles(cmd: u8, mode: isize, attr: u32) -> i64 {
     2 * n
 }
 
-#[inline]
-pub fn now(sched: &NdsScheduler) -> i64 {
-    if untimed() { 0i64 } else { sched.now }
-}
-
-#[inline]
-pub fn write_time(g: &Gpu3d, sched: &NdsScheduler) -> i64 {
-    core::cmp::max(now(sched), g.stall_until)
-}
-
-#[inline]
-pub fn fifo_level(g: &Gpu3d) -> isize {
-    core::cmp::min(FIFO_SIZE, core::cmp::max(0, g.fifo.len() as isize - PIPE))
-}
-
-#[inline]
-pub fn fifo_wants_dma(g: &Gpu3d) -> bool {
-    fifo_level(g) < 128
-}
-
-#[inline]
-pub fn fifo_irq_mode(g: &Gpu3d) -> u32 {
-    g.irq_mode
-}
-
-pub fn run_command(g: &mut Gpu3d, cmd: u8, start: i64) {
-    g.cur_cmd = cmd;
-    g.cur_end = start + cmd_cycles(cmd, g.geo.mode, g.geo.attr);
-    if cmd == 0x50 {
-        g.swap_pending = true;
-        g.swap_req = g.ex_params[0] & 3;
-        g.cur_end = start;
-    } else {
-        let np = core::cmp::max(0, CMD_PARAMS[cmd as usize] as isize) as usize;
-        geometry::execute(&mut g.geo, cmd, &g.ex_params[0..np]);
+impl NdsScheduler {
+    #[inline]
+    pub fn now(&self) -> i64 {
+        if untimed() { 0i64 } else { self.now }
     }
 }
 
-pub fn catch_up(g: &mut Gpu3d, _sched: &mut NdsScheduler, t: i64) {
-    while !g.swap_pending && g.fifo.len() > 0 {
-        let cmd = g.fifo[0].cmd;
-        let n = core::cmp::max(1, CMD_PARAMS[cmd as usize] as isize);
-        if (g.fifo.len() as isize) < n {
-            return;
-        }
-        let start = core::cmp::max(g.cur_end, g.fifo[(n - 1) as usize].at);
-        if start > t {
-            return;
-        }
-        for i in 0..n as usize {
-            g.ex_params[i] = g.fifo.pop_front().unwrap().param;
-        }
-        run_command(g, cmd, start);
+impl Gpu3d {
+    #[inline]
+    pub fn write_time(&self, sched: &NdsScheduler) -> i64 {
+        core::cmp::max(sched.now(), self.stall_until)
     }
-}
 
-pub fn wake_at(g: &mut Gpu3d, _sched: &mut NdsScheduler, below: isize) -> i64 {
-    if fifo_level(g) < below {
-        return NEVER;
+    #[inline]
+    pub fn fifo_level(&self) -> isize {
+        core::cmp::min(FIFO_SIZE, core::cmp::max(0, self.fifo.len() as isize - PIPE))
     }
-    if g.swap_pending {
-        return NEVER;
+
+    #[inline]
+    pub fn fifo_wants_dma(&self) -> bool {
+        self.fifo_level() < 128
     }
-    let mut t = g.cur_end;
-    let mut i = 0isize;
-    let mut left = g.fifo.len() as isize;
-    while i < g.fifo.len() as isize {
-        let cmd = g.fifo[i as usize].cmd;
-        let n = core::cmp::max(1, CMD_PARAMS[cmd as usize] as isize);
-        if i + n > g.fifo.len() as isize {
-            return NEVER;
-        }
-        let start = core::cmp::max(t, g.fifo[(i + n - 1) as usize].at);
-        left -= n;
-        if core::cmp::min(FIFO_SIZE, core::cmp::max(0, left - PIPE)) < below {
-            return start;
-        }
+
+    #[inline]
+    pub fn fifo_irq_mode(&self) -> u32 {
+        self.irq_mode
+    }
+
+    pub fn run_command(&mut self, cmd: u8, start: i64) {
+        self.cur_cmd = cmd;
+        self.cur_end = start + cmd_cycles(cmd, self.geo.mode, self.geo.attr);
         if cmd == 0x50 {
+            self.swap_pending = true;
+            self.swap_req = self.ex_params[0] & 3;
+            self.cur_end = start;
+        } else {
+            let np = core::cmp::max(0, CMD_PARAMS[cmd as usize] as isize) as usize;
+            self.geo.execute(cmd, &self.ex_params[0..np]);
+        }
+    }
+
+    pub fn catch_up(&mut self, _sched: &mut NdsScheduler, t: i64) {
+        while !self.swap_pending && self.fifo.len() > 0 {
+            let cmd = self.fifo[0].cmd;
+            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize] as isize);
+            if (self.fifo.len() as isize) < n {
+                return;
+            }
+            let start = core::cmp::max(self.cur_end, self.fifo[(n - 1) as usize].at);
+            if start > t {
+                return;
+            }
+            for i in 0..n as usize {
+                self.ex_params[i] = self.fifo.pop_front().unwrap().param;
+            }
+            self.run_command(cmd, start);
+        }
+    }
+
+    pub fn wake_at(&mut self, _sched: &mut NdsScheduler, below: isize) -> i64 {
+        if self.fifo_level() < below {
             return NEVER;
         }
-        t = start + cmd_cycles(cmd, g.geo.mode, g.geo.attr);
-        i += n;
-    }
-    NEVER
-}
-
-#[inline]
-pub fn raise_level_irq(g: &mut Gpu3d, irq: &mut IrqCtl) {
-    match g.irq_mode {
-        1 => {
-            if fifo_level(g) < 128 {
-                irq::raise_irq(irq, irqGxFifo);
-            }
+        if self.swap_pending {
+            return NEVER;
         }
-        2 => {
-            if fifo_level(g) == 0 {
-                irq::raise_irq(irq, irqGxFifo);
+        let mut t = self.cur_end;
+        let mut i = 0isize;
+        let mut left = self.fifo.len() as isize;
+        while i < self.fifo.len() as isize {
+            let cmd = self.fifo[i as usize].cmd;
+            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize] as isize);
+            if i + n > self.fifo.len() as isize {
+                return NEVER;
             }
+            let start = core::cmp::max(t, self.fifo[(i + n - 1) as usize].at);
+            left -= n;
+            if core::cmp::min(FIFO_SIZE, core::cmp::max(0, left - PIPE)) < below {
+                return start;
+            }
+            if cmd == 0x50 {
+                return NEVER;
+            }
+            t = start + cmd_cycles(cmd, self.geo.mode, self.geo.attr);
+            i += n;
         }
-        _ => {}
+        NEVER
     }
-}
 
-pub fn update_irq(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
-    if g.irq_mode == 0 {
-        return;
+    #[inline]
+    pub fn raise_level_irq(&mut self, irq: &mut IrqCtl) {
+        match self.irq_mode {
+            1 => {
+                if self.fifo_level() < 128 {
+                    irq.raise_irq(irqGxFifo);
+                }
+            }
+            2 => {
+                if self.fifo_level() == 0 {
+                    irq.raise_irq(irqGxFifo);
+                }
+            }
+            _ => {}
+        }
     }
-    let t = now(sched);
-    catch_up(g, sched, t);
-    raise_level_irq(g, irq);
-}
 
-pub fn push(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler, cmd: u8, param: u32) {
-    let mut t = write_time(g, sched);
-    catch_up(g, sched, t);
-    if !untimed() && g.fifo.len() as isize >= FIFO_SIZE + PIPE {
-        t = if g.swap_pending {
-            core::cmp::max(t, g.next_vblank + 2 * SWAP_CYCLES)
+    pub fn update_irq(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
+        if self.irq_mode == 0 {
+            return;
+        }
+        let t = sched.now();
+        self.catch_up(sched, t);
+        self.raise_level_irq(irq);
+    }
+
+    pub fn push(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler, cmd: u8, param: u32) {
+        let mut t = self.write_time(sched);
+        self.catch_up(sched, t);
+        if !untimed() && self.fifo.len() as isize >= FIFO_SIZE + PIPE {
+            t = if self.swap_pending {
+                core::cmp::max(t, self.next_vblank + 2 * SWAP_CYCLES)
+            } else {
+                core::cmp::max(t, self.cur_end)
+            };
+            self.stall_until = t;
+            self.catch_up(sched, t);
+        }
+        self.fifo.push_back(FifoEntry { cmd, param, at: t });
+        self.catch_up(sched, t);
+        self.raise_level_irq(irq);
+    }
+
+    pub fn next_packed(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
+        while self.pk_cmds != 0 {
+            let c = (self.pk_cmds & 0xFF) as u8;
+            self.pk_cmds = self.pk_cmds >> 8;
+            let n = CMD_PARAMS[c as usize];
+            if c == 0 || n < 0 {
+                continue;
+            }
+            if n == 0 {
+                self.push(irq, sched, c, 0);
+                continue;
+            }
+            self.pk_cmd = c;
+            self.pk_left = n as isize;
+            return;
+        }
+    }
+
+    pub fn write_gxfifo(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler, v: u32) {
+        if self.pk_left > 0 {
+            let c = self.pk_cmd;
+            self.push(irq, sched, c, v);
+            self.pk_left -= 1;
+            if self.pk_left == 0 {
+                self.next_packed(irq, sched);
+            }
         } else {
-            core::cmp::max(t, g.cur_end)
-        };
-        g.stall_until = t;
-        catch_up(g, sched, t);
-    }
-    g.fifo.push_back(FifoEntry { cmd, param, at: t });
-    catch_up(g, sched, t);
-    raise_level_irq(g, irq);
-}
-
-pub fn next_packed(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
-    while g.pk_cmds != 0 {
-        let c = (g.pk_cmds & 0xFF) as u8;
-        g.pk_cmds = g.pk_cmds >> 8;
-        let n = CMD_PARAMS[c as usize];
-        if c == 0 || n < 0 {
-            continue;
+            self.pk_cmds = v;
+            self.next_packed(irq, sched);
         }
-        if n == 0 {
-            push(g, irq, sched, c, 0);
-            continue;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Registers
+
+    pub fn gxstat(&mut self, sched: &mut NdsScheduler) -> u32 {
+        let t = sched.now();
+        self.catch_up(sched, t);
+        let geo = &self.geo;
+        let running = t < self.cur_end;
+        let busy = running || self.fifo.len() > 0 || self.swap_pending || self.pk_left > 0;
+        let testing = running && (0x70u8..=0x72u8).contains(&self.cur_cmd);
+        let stacking = running && (0x11u8..=0x12u8).contains(&self.cur_cmd);
+        (if testing { 1u32 } else { 0 })
+            | (if geo.box_result { 2u32 } else { 0 })
+            | (((geo.pos_sp & 31) as u32) << 8)
+            | (((geo.proj_sp & 1) as u32) << 13)
+            | (if stacking { 0x4000u32 } else { 0 })
+            | (if geo.stack_error { 0x8000u32 } else { 0 })
+            | ((self.fifo_level() as u32) << 16)
+            | (if self.fifo_level() < 128 { 1u32 << 25 } else { 0 })
+            | (if self.fifo_level() == 0 { 1u32 << 26 } else { 0 })
+            | (if busy { 1u32 << 27 } else { 0 })
+            | (self.irq_mode << 30)
+    }
+
+    pub fn read_reg(&mut self, sched: &mut NdsScheduler, offset: u32) -> u32 {
+        if offset >= 0x600 {
+            let t = sched.now();
+            self.catch_up(sched, t);
         }
-        g.pk_cmd = c;
-        g.pk_left = n as isize;
-        return;
-    }
-}
-
-pub fn write_gxfifo(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler, v: u32) {
-    if g.pk_left > 0 {
-        let c = g.pk_cmd;
-        push(g, irq, sched, c, v);
-        g.pk_left -= 1;
-        if g.pk_left == 0 {
-            next_packed(g, irq, sched);
+        match offset {
+            0x060 => {
+                let t = sched.now();
+                self.catch_up(sched, t);
+                self.disp3dcnt | (if self.geo.overflow { 0x2000u32 } else { 0 })
+            }
+            0x320 => self.rdlines,
+            0x600 => self.gxstat(sched),
+            0x604 => (self.geo.polys.len() as u32) | ((self.geo.vram_count as u32) << 16),
+            0x620..=0x62C => self.geo.pos_result[((offset - 0x620) >> 2) as usize] as u32,
+            0x630 => (self.geo.vec_result[0] as u16 as u32) | ((self.geo.vec_result[1] as u16 as u32) << 16),
+            0x634 => self.geo.vec_result[2] as u16 as u32,
+            0x640..=0x67C => self.geo.clip[((offset - 0x640) >> 2) as usize] as u32,
+            0x680..=0x6A0 => {
+                let k = ((offset - 0x680) >> 2) as isize;
+                self.geo.vec[((k / 3) * 4 + k % 3) as usize] as u32
+            }
+            _ => 0,
         }
-    } else {
-        g.pk_cmds = v;
-        next_packed(g, irq, sched);
     }
-}
 
-// ---------------------------------------------------------------------------
-// Registers
-
-pub fn gxstat(g: &mut Gpu3d, sched: &mut NdsScheduler) -> u32 {
-    let t = now(sched);
-    catch_up(g, sched, t);
-    let geo = &g.geo;
-    let running = t < g.cur_end;
-    let busy = running || g.fifo.len() > 0 || g.swap_pending || g.pk_left > 0;
-    let testing = running && (0x70u8..=0x72u8).contains(&g.cur_cmd);
-    let stacking = running && (0x11u8..=0x12u8).contains(&g.cur_cmd);
-    (if testing { 1u32 } else { 0 })
-        | (if geo.box_result { 2u32 } else { 0 })
-        | (((geo.pos_sp & 31) as u32) << 8)
-        | (((geo.proj_sp & 1) as u32) << 13)
-        | (if stacking { 0x4000u32 } else { 0 })
-        | (if geo.stack_error { 0x8000u32 } else { 0 })
-        | ((fifo_level(g) as u32) << 16)
-        | (if fifo_level(g) < 128 { 1u32 << 25 } else { 0 })
-        | (if fifo_level(g) == 0 { 1u32 << 26 } else { 0 })
-        | (if busy { 1u32 << 27 } else { 0 })
-        | (g.irq_mode << 30)
-}
-
-pub fn read_reg(g: &mut Gpu3d, sched: &mut NdsScheduler, offset: u32) -> u32 {
-    if offset >= 0x600 {
-        let t = now(sched);
-        catch_up(g, sched, t);
-    }
-    match offset {
-        0x060 => {
-            let t = now(sched);
-            catch_up(g, sched, t);
-            g.disp3dcnt | (if g.geo.overflow { 0x2000u32 } else { 0 })
+    pub fn due_lines(&self, t: i64) -> isize {
+        if untimed() {
+            return 192;
         }
-        0x320 => g.rdlines,
-        0x600 => gxstat(g, sched),
-        0x604 => (g.geo.polys.len() as u32) | ((g.geo.vram_count as u32) << 16),
-        0x620..=0x62C => g.geo.pos_result[((offset - 0x620) >> 2) as usize] as u32,
-        0x630 => (g.geo.vec_result[0] as u16 as u32) | ((g.geo.vec_result[1] as u16 as u32) << 16),
-        0x634 => g.geo.vec_result[2] as u16 as u32,
-        0x640..=0x67C => g.geo.clip[((offset - 0x640) >> 2) as usize] as u32,
-        0x680..=0x6A0 => {
-            let k = ((offset - 0x680) >> 2) as isize;
-            g.geo.vec[((k / 3) * 4 + k % 3) as usize] as u32
+        if t < self.render_t0 {
+            return 0;
         }
-        _ => 0,
+        let first_take =
+            self.render_t0 + (sched::LINES as isize - RENDER_START_LINE) as i64 * sched::LINE_CYCLES as i64;
+        if t < first_take {
+            return CACHE_LINES;
+        }
+        core::cmp::min(192, CACHE_LINES + 1 + ((t - first_take) / sched::LINE_CYCLES as i64) as isize)
     }
-}
 
-pub fn due_lines(g: &Gpu3d, t: i64) -> isize {
-    if untimed() {
-        return 192;
+    pub fn drawing_dots(&self) -> bool {
+        !(self.gpu_on && self.gpu_skip && self.hd_scale <= 1 && !self.px_need)
     }
-    if t < g.render_t0 {
-        return 0;
-    }
-    let first_take = g.render_t0 + (sched::LINES as isize - RENDER_START_LINE) as i64 * sched::LINE_CYCLES as i64;
-    if t < first_take {
-        return CACHE_LINES;
-    }
-    core::cmp::min(192, CACHE_LINES + 1 + ((t - first_take) / sched::LINE_CYCLES as i64) as isize)
-}
-
-pub fn drawing_dots(g: &Gpu3d) -> bool {
-    !(g.gpu_on && g.gpu_skip && g.hd_scale <= 1 && !g.px_need)
 }
 
 /// Nim `hd_color(g)`: the HD renderer's colour buffer (a field path, so the
@@ -393,160 +398,183 @@ macro_rules! hd_color_mut {
     };
 }
 
-pub fn draw_lines(g: &mut Gpu3d, vram: &mut Vram, n: isize) {
-    if n <= g.done_lines {
-        return;
+impl Gpu3d {
+    pub fn draw_lines(&mut self, vram: &mut Vram, n: isize) {
+        if n <= self.done_lines {
+            return;
+        }
+        if !self.scratch_ok {
+            self.render_frame(vram);
+            self.scratch_ok = true;
+        }
+        if self.px_ok {
+            let a = (self.done_lines * 256) as usize;
+            let b = (n * 256) as usize;
+            self.frame[a..b].copy_from_slice(&self.ren.color[a..b]);
+        }
+        if self.hd_scale > 1 {
+            let k = self.hd_scale;
+            let row = 256 * k * k;
+            let a = (self.done_lines * row) as usize;
+            let b = (n * row) as usize;
+            let src = hd_color!(self);
+            self.hd_frame[a..b].copy_from_slice(&src[a..b]);
+        }
+        self.done_lines = n;
     }
-    if !g.scratch_ok {
-        render_frame(g, vram);
-        g.scratch_ok = true;
-    }
-    if g.px_ok {
-        let a = (g.done_lines * 256) as usize;
-        let b = (n * 256) as usize;
-        g.frame[a..b].copy_from_slice(&g.ren.color[a..b]);
-    }
-    if g.hd_scale > 1 {
-        let k = g.hd_scale;
-        let row = 256 * k * k;
-        let a = (g.done_lines * row) as usize;
-        let b = (n * row) as usize;
-        let src = hd_color!(g);
-        g.hd_frame[a..b].copy_from_slice(&src[a..b]);
-    }
-    g.done_lines = n;
-}
 
-pub fn render_reg_changing(g: &mut Gpu3d, vram: &mut Vram, sched: &mut NdsScheduler) {
-    let n = due_lines(g, now(sched));
-    draw_lines(g, vram, n);
-    g.scratch_ok = false;
-}
+    pub fn render_reg_changing(&mut self, vram: &mut Vram, sched: &mut NdsScheduler) {
+        let n = self.due_lines(sched.now());
+        self.draw_lines(vram, n);
+        self.scratch_ok = false;
+    }
 
-pub fn write_reg(
-    g: &mut Gpu3d,
-    vram: &mut Vram,
-    irq: &mut IrqCtl,
-    sched: &mut NdsScheduler,
-    offset: u32,
-    v: u32,
-    mask: u32,
-) {
-    match offset {
-        0x060 => {
-            let t = now(sched);
-            catch_up(g, sched, t);
-            let w = v & mask;
-            let nv = (g.disp3dcnt & !(mask & 0x4FFFu32)) | (w & 0x4FFFu32);
-            if ((nv ^ g.disp3dcnt) & 0x4FFFu32) != 0 {
-                render_reg_changing(g, vram, sched);
+    pub fn write_reg(
+        &mut self,
+        vram: &mut Vram,
+        irq: &mut IrqCtl,
+        sched: &mut NdsScheduler,
+        offset: u32,
+        v: u32,
+        mask: u32,
+    ) {
+        match offset {
+            0x060 => {
+                let t = sched.now();
+                self.catch_up(sched, t);
+                let w = v & mask;
+                let nv = (self.disp3dcnt & !(mask & 0x4FFFu32)) | (w & 0x4FFFu32);
+                if ((nv ^ self.disp3dcnt) & 0x4FFFu32) != 0 {
+                    self.render_reg_changing(vram, sched);
+                }
+                self.disp3dcnt = nv;
+                if (w & 0x1000) != 0 {
+                    self.disp3dcnt = self.disp3dcnt & !0x1000u32;
+                }
+                if (w & 0x2000) != 0 {
+                    self.geo.overflow = false;
+                }
             }
-            g.disp3dcnt = nv;
-            if (w & 0x1000) != 0 {
-                g.disp3dcnt = g.disp3dcnt & !0x1000u32;
+            0x320..=0x3BC => {
+                let i = ((offset - 0x320) >> 2) as usize;
+                let nv = (self.ren.regs[i] & !mask) | (v & mask);
+                if nv != self.ren.regs[i] {
+                    self.render_reg_changing(vram, sched);
+                }
+                self.ren.regs[i] = nv;
             }
-            if (w & 0x2000) != 0 {
-                g.geo.overflow = false;
+            0x400..=0x43C => self.write_gxfifo(irq, sched, v),
+            0x440..=0x5FC => {
+                let cmd = ((offset - 0x400) >> 2) as u8;
+                if CMD_PARAMS[cmd as usize] >= 0 {
+                    self.push(irq, sched, cmd, v);
+                }
             }
+            0x600 => {
+                let t = sched.now();
+                self.catch_up(sched, t);
+                let m = mask & 0xC000_0000u32;
+                self.irq_mode = (((self.irq_mode << 30) & !m) | (v & m)) >> 30;
+                if (v & mask & 0x8000) != 0 {
+                    self.geo.ack_stack_error();
+                }
+                self.update_irq(irq, sched);
+            }
+            0x610 => {
+                let t = sched.now();
+                self.catch_up(sched, t);
+                if (mask & 0xFFFF) != 0 {
+                    self.geo.one_dot_depth = v & 0x7FFF;
+                }
+            }
+            _ => {}
         }
-        0x320..=0x3BC => {
-            let i = ((offset - 0x320) >> 2) as usize;
-            let nv = (g.ren.regs[i] & !mask) | (v & mask);
-            if nv != g.ren.regs[i] {
-                render_reg_changing(g, vram, sched);
-            }
-            g.ren.regs[i] = nv;
-        }
-        0x400..=0x43C => write_gxfifo(g, irq, sched, v),
-        0x440..=0x5FC => {
-            let cmd = ((offset - 0x400) >> 2) as u8;
-            if CMD_PARAMS[cmd as usize] >= 0 {
-                push(g, irq, sched, cmd, v);
-            }
-        }
-        0x600 => {
-            let t = now(sched);
-            catch_up(g, sched, t);
-            let m = mask & 0xC000_0000u32;
-            g.irq_mode = (((g.irq_mode << 30) & !m) | (v & m)) >> 30;
-            if (v & mask & 0x8000) != 0 {
-                geometry::ack_stack_error(&mut g.geo);
-            }
-            update_irq(g, irq, sched);
-        }
-        0x610 => {
-            let t = now(sched);
-            catch_up(g, sched, t);
-            if (mask & 0xFFFF) != 0 {
-                g.geo.one_dot_depth = v & 0x7FFF;
-            }
-        }
-        _ => {}
     }
-}
 
-// ---------------------------------------------------------------------------
-// Frame hooks
+    // ---------------------------------------------------------------------------
+    // Frame hooks
 
-pub fn on_vblank(g: &mut Gpu3d, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
-    let t = now(sched);
-    catch_up(g, sched, t);
-    if g.swap_pending {
-        if g.last_is_cur {
-            core::mem::swap(&mut g.last_polys, &mut g.polys);
-            core::mem::swap(&mut g.last_verts, &mut g.verts);
-            core::mem::swap(&mut g.last_hpos, &mut g.hpos);
-            g.last_is_cur = false;
+    pub fn on_vblank(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
+        let t = sched.now();
+        self.catch_up(sched, t);
+        if self.swap_pending {
+            if self.last_is_cur {
+                core::mem::swap(&mut self.last_polys, &mut self.polys);
+                core::mem::swap(&mut self.last_verts, &mut self.verts);
+                core::mem::swap(&mut self.last_hpos, &mut self.hpos);
+                self.last_is_cur = false;
+            }
+            core::mem::swap(&mut self.polys, &mut self.geo.polys);
+            core::mem::swap(&mut self.verts, &mut self.geo.verts);
+            core::mem::swap(&mut self.hpos, &mut self.geo.hpos);
+            self.geo.reset_ram();
+            self.ren_param = self.geo_param;
+            self.geo_param = self.swap_req;
+            self.swap_pending = false;
+            self.cur_end = t + (if untimed() { 0i64 } else { 2 * SWAP_CYCLES });
+            self.catch_up(sched, t);
+            self.update_irq(irq, sched);
         }
-        core::mem::swap(&mut g.polys, &mut g.geo.polys);
-        core::mem::swap(&mut g.verts, &mut g.geo.verts);
-        core::mem::swap(&mut g.hpos, &mut g.geo.hpos);
-        geometry::reset_ram(&mut g.geo);
-        g.ren_param = g.geo_param;
-        g.geo_param = g.swap_req;
-        g.swap_pending = false;
-        g.cur_end = t + (if untimed() { 0i64 } else { 2 * SWAP_CYCLES });
-        catch_up(g, sched, t);
-        update_irq(g, irq, sched);
-    }
-    if g.rendered {
-        g.rdlines = g.ren.rdlines;
-        if g.ren.underflow {
-            g.disp3dcnt = g.disp3dcnt | 0x1000;
+        if self.rendered {
+            self.rdlines = self.ren.rdlines;
+            if self.ren.underflow {
+                self.disp3dcnt = self.disp3dcnt | 0x1000;
+            }
         }
+        self.rendered = false;
+        self.render_t0 = t + (RENDER_START_LINE - 192) as i64 * sched::LINE_CYCLES as i64;
+        self.done_lines = 0;
+        self.scratch_ok = false;
+        self.px_need = true;
+        self.gpu_idle = false;
     }
-    g.rendered = false;
-    g.render_t0 = t + (RENDER_START_LINE - 192) as i64 * sched::LINE_CYCLES as i64;
-    g.done_lines = 0;
-    g.scratch_ok = false;
-    g.px_need = true;
-    g.gpu_idle = false;
-}
 
-pub fn render_hd(g: &mut Gpu3d, vram: &mut Vram) {
-    let k = g.hd_scale;
-    let exact = g.hpos.len() == g.verts.len();
-    g.hd_verts.resize(g.verts.len(), Vertex::default());
-    for i in 0..g.verts.len() {
-        let mut v = g.verts[i].clone();
-        if exact {
-            v.sx = floor_div(g.hpos[i][0] as i64 * k as i64, HD_SUB as i64) as i32;
-            v.sy = floor_div(g.hpos[i][1] as i64 * k as i64, HD_SUB as i64) as i32;
-        } else {
-            v.sx = v.sx * k as i32 + (k / 2) as i32;
-            v.sy = v.sy * k as i32 + (k / 2) as i32;
+    pub fn render_hd(&mut self, vram: &mut Vram) {
+        let k = self.hd_scale;
+        let exact = self.hpos.len() == self.verts.len();
+        self.hd_verts.resize(self.verts.len(), Vertex::default());
+        for i in 0..self.verts.len() {
+            let mut v = self.verts[i].clone();
+            if exact {
+                v.sx = floor_div(self.hpos[i][0] as i64 * k as i64, HD_SUB as i64) as i32;
+                v.sy = floor_div(self.hpos[i][1] as i64 * k as i64, HD_SUB as i64) as i32;
+            } else {
+                v.sx = v.sx * k as i32 + (k / 2) as i32;
+                v.sy = v.sy * k as i32 + (k / 2) as i32;
+            }
+            self.hd_verts[i] = v;
         }
-        g.hd_verts[i] = v;
-    }
-    match k {
-        2 => g.hd2.as_mut().unwrap().regs = g.ren.regs,
-        3 => g.hd3.as_mut().unwrap().regs = g.ren.regs,
-        _ => g.hd4.as_mut().unwrap().regs = g.ren.regs,
-    }
-    match k {
-        2 => render::render_frame(g.hd2.as_mut().unwrap(), vram, &g.polys, &g.hd_verts, g.disp3dcnt, g.ren_param),
-        3 => render::render_frame(g.hd3.as_mut().unwrap(), vram, &g.polys, &g.hd_verts, g.disp3dcnt, g.ren_param),
-        _ => render::render_frame(g.hd4.as_mut().unwrap(), vram, &g.polys, &g.hd_verts, g.disp3dcnt, g.ren_param),
+        match k {
+            2 => self.hd2.as_mut().unwrap().regs = self.ren.regs,
+            3 => self.hd3.as_mut().unwrap().regs = self.ren.regs,
+            _ => self.hd4.as_mut().unwrap().regs = self.ren.regs,
+        }
+        match k {
+            2 => render::render_frame(
+                self.hd2.as_mut().unwrap(),
+                vram,
+                &self.polys,
+                &self.hd_verts,
+                self.disp3dcnt,
+                self.ren_param,
+            ),
+            3 => render::render_frame(
+                self.hd3.as_mut().unwrap(),
+                vram,
+                &self.polys,
+                &self.hd_verts,
+                self.disp3dcnt,
+                self.ren_param,
+            ),
+            _ => render::render_frame(
+                self.hd4.as_mut().unwrap(),
+                vram,
+                &self.polys,
+                &self.hd_verts,
+                self.disp3dcnt,
+                self.ren_param,
+            ),
+        }
     }
 }
 
@@ -557,133 +585,139 @@ thread_local! {
     pub static tex_serial: Cell<u32> = const { Cell::new(0) };
 }
 
-pub fn export_gpu(g: &mut Gpu3d, vram: &mut Vram, reused: bool) {
-    if g.gpu_idle {
-        g.gpu_owed = true;
-        return;
-    }
-    if !reused || g.gpu_owed {
-        g.gpu_owed = false;
-        if g.gpu_tex_gen != vram.tex_gen || g.gpu_tex.len() == 0 {
-            gpuexport::slot_images(vram, &mut g.gpu_tex, &mut g.gpu_pal);
-            g.gpu_tex_gen = vram.tex_gen;
-            tex_serial.with(|s| s.set(s.get() + 1));
-            g.gpu_tex_ver = tex_serial.with(|s| s.get());
+impl Gpu3d {
+    pub fn export_gpu(&mut self, vram: &mut Vram, reused: bool) {
+        if self.gpu_idle {
+            self.gpu_owed = true;
+            return;
         }
-        scene_serial.with(|s| s.set(s.get() + 1));
-        g.gpu_gen = scene_serial.with(|s| s.get());
-        gpuexport::export_scene(
-            &mut g.gpu_last,
-            &g.polys,
-            &g.verts,
-            &g.hpos,
-            g.disp3dcnt,
-            g.ren_param,
-            &g.ren.regs,
-            g.gpu_gen,
-            g.gpu_tex_ver,
-        );
-    }
-    if g.gpu_last.len() == 0 {
-        return;
-    }
-    if g.done_lines == 0 {
-        if (g.gpu_scene.len() as isize) < GPU_HEADER || g.gpu_scene[6] != g.gpu_last[6] {
-            g.gpu_scene = g.gpu_last.clone();
+        if !reused || self.gpu_owed {
+            self.gpu_owed = false;
+            if self.gpu_tex_gen != vram.tex_gen || self.gpu_tex.len() == 0 {
+                gpuexport::slot_images(vram, &mut self.gpu_tex, &mut self.gpu_pal);
+                self.gpu_tex_gen = vram.tex_gen;
+                tex_serial.with(|s| s.set(s.get() + 1));
+                self.gpu_tex_ver = tex_serial.with(|s| s.get());
+            }
+            scene_serial.with(|s| s.set(s.get() + 1));
+            self.gpu_gen = scene_serial.with(|s| s.get());
+            gpuexport::export_scene(
+                &mut self.gpu_last,
+                &self.polys,
+                &self.verts,
+                &self.hpos,
+                self.disp3dcnt,
+                self.ren_param,
+                &self.ren.regs,
+                self.gpu_gen,
+                self.gpu_tex_ver,
+            );
         }
-        g.gpu_late.clear();
-        g.gpu_late_line.clear();
-    } else {
-        let frame = g.gpu_frame + 1;
-        if g.gpu_late_frame != frame {
-            g.gpu_late.clear();
-            g.gpu_late_line.clear();
-            g.gpu_late_frame = frame;
+        if self.gpu_last.len() == 0 {
+            return;
         }
-        g.gpu_late.push(g.gpu_last.clone());
-        g.gpu_late_line.push(g.done_lines);
-    }
-}
-
-pub fn set_gpu(g: &mut Gpu3d, on: bool) {
-    if on == g.gpu_on {
-        return;
-    }
-    g.gpu_on = on;
-    g.geo.hd_on = on || g.hd_scale > 1;
-    if !g.geo.hd_on {
-        g.geo.hpos.clear();
-        g.hpos.clear();
-    }
-    g.reuse_ok = false;
-    g.scratch_ok = false;
-}
-
-pub fn set_hd(g: &mut Gpu3d, scale: isize) {
-    let k = scale.clamp(1, 4);
-    if k == g.hd_scale {
-        return;
-    }
-    g.hd_scale = k;
-    g.geo.hd_on = k > 1 || g.gpu_on;
-    g.geo.hpos.clear();
-    g.hpos.clear();
-    g.hd2 = None;
-    g.hd3 = None;
-    g.hd4 = None;
-    match k {
-        2 => g.hd2 = Some(Box::new(render::new_renderer_hd::<2>())),
-        3 => g.hd3 = Some(Box::new(render::new_renderer_hd::<3>())),
-        4 => g.hd4 = Some(Box::new(render::new_renderer_hd::<4>())),
-        _ => {}
-    }
-    if k == 1 {
-        g.hd_frame = Vec::new();
-        return;
-    }
-    g.hd_frame = vec![0u32; (256 * k * 192 * k) as usize];
-    for y in 0..192 * k {
-        for x in 0..256 * k {
-            g.hd_frame[(y * 256 * k + x) as usize] = g.frame[((y / k) * 256 + x / k) as usize];
+        if self.done_lines == 0 {
+            if (self.gpu_scene.len() as isize) < GPU_HEADER || self.gpu_scene[6] != self.gpu_last[6] {
+                self.gpu_scene = self.gpu_last.clone();
+            }
+            self.gpu_late.clear();
+            self.gpu_late_line.clear();
+        } else {
+            let frame = self.gpu_frame + 1;
+            if self.gpu_late_frame != frame {
+                self.gpu_late.clear();
+                self.gpu_late_line.clear();
+                self.gpu_late_frame = frame;
+            }
+            self.gpu_late.push(self.gpu_last.clone());
+            self.gpu_late_line.push(self.done_lines);
         }
     }
-    g.reuse_ok = false;
-    g.scratch_ok = false;
-}
 
-pub fn hd_restart(g: &mut Gpu3d, vram: &mut Vram) {
-    if g.hd_scale <= 1 {
-        return;
+    pub fn set_gpu(&mut self, on: bool) {
+        if on == self.gpu_on {
+            return;
+        }
+        self.gpu_on = on;
+        self.geo.hd_on = on || self.hd_scale > 1;
+        if !self.geo.hd_on {
+            self.geo.hpos.clear();
+            self.hpos.clear();
+        }
+        self.reuse_ok = false;
+        self.scratch_ok = false;
     }
-    let k = g.hd_scale;
-    g.geo.hpos.clear();
-    g.hpos.clear();
-    for y in 0..192 * k {
-        for x in 0..256 * k {
-            g.hd_frame[(y * 256 * k + x) as usize] = g.frame[((y / k) * 256 + x / k) as usize];
+
+    pub fn set_hd(&mut self, scale: isize) {
+        let k = scale.clamp(1, 4);
+        if k == self.hd_scale {
+            return;
+        }
+        self.hd_scale = k;
+        self.geo.hd_on = k > 1 || self.gpu_on;
+        self.geo.hpos.clear();
+        self.hpos.clear();
+        self.hd2 = None;
+        self.hd3 = None;
+        self.hd4 = None;
+        match k {
+            2 => self.hd2 = Some(Box::new(render::new_renderer_hd::<2>())),
+            3 => self.hd3 = Some(Box::new(render::new_renderer_hd::<3>())),
+            4 => self.hd4 = Some(Box::new(render::new_renderer_hd::<4>())),
+            _ => {}
+        }
+        if k == 1 {
+            self.hd_frame = Vec::new();
+            return;
+        }
+        self.hd_frame = vec![0u32; (256 * k * 192 * k) as usize];
+        for y in 0..192 * k {
+            for x in 0..256 * k {
+                self.hd_frame[(y * 256 * k + x) as usize] = self.frame[((y / k) * 256 + x / k) as usize];
+            }
+        }
+        self.reuse_ok = false;
+        self.scratch_ok = false;
+    }
+
+    pub fn hd_restart(&mut self, vram: &mut Vram) {
+        if self.hd_scale <= 1 {
+            return;
+        }
+        let k = self.hd_scale;
+        self.geo.hpos.clear();
+        self.hpos.clear();
+        for y in 0..192 * k {
+            for x in 0..256 * k {
+                self.hd_frame[(y * 256 * k + x) as usize] = self.frame[((y / k) * 256 + x / k) as usize];
+            }
+        }
+        self.reuse_ok = false;
+        if self.scratch_ok {
+            self.render_hd(vram);
         }
     }
-    g.reuse_ok = false;
-    if g.scratch_ok {
-        render_hd(g, vram);
-    }
-}
 
-pub fn hd_side(g: &Gpu3d) -> Hd3dSide {
-    let mut result =
-        Hd3dSide { geo_hpos: g.geo.hpos.clone(), hpos: g.hpos.clone(), frame: g.hd_frame.clone(), color: Vec::new() };
-    if g.hd_scale > 1 {
-        result.color = hd_color!(g)[..g.hd_frame.len()].to_vec();
+    pub fn hd_side(&self) -> Hd3dSide {
+        let mut result = Hd3dSide {
+            geo_hpos: self.geo.hpos.clone(),
+            hpos: self.hpos.clone(),
+            frame: self.hd_frame.clone(),
+            color: Vec::new(),
+        };
+        if self.hd_scale > 1 {
+            result.color = hd_color!(self)[..self.hd_frame.len()].to_vec();
+        }
+        result
     }
-    result
-}
 
-pub fn set_hd_side(g: &mut Gpu3d, s: Hd3dSide) {
-    g.geo.hpos = s.geo_hpos;
-    g.hpos = s.hpos;
-    g.hd_frame = s.frame;
-    if g.hd_scale > 1 && s.color.len() == g.hd_frame.len() {
-        hd_color_mut!(g)[..s.color.len()].copy_from_slice(&s.color);
+    pub fn set_hd_side(&mut self, s: Hd3dSide) {
+        self.geo.hpos = s.geo_hpos;
+        self.hpos = s.hpos;
+        self.hd_frame = s.frame;
+        if self.hd_scale > 1 && s.color.len() == self.hd_frame.len() {
+            hd_color_mut!(self)[..s.color.len()].copy_from_slice(&s.color);
+        }
     }
 }
 
@@ -735,81 +769,83 @@ fn verts_eq(a: &[Vertex], b: &[Vertex]) -> bool {
     true
 }
 
-pub fn render_frame(g: &mut Gpu3d, vram: &mut Vram) {
-    if g.reuse_ok
-        && g.reuse_on
-        && g.last_gen == vram.tex_gen
-        && g.last_disp3dcnt == g.disp3dcnt
-        && g.last_param == g.ren_param
-        && g.last_regs == g.ren.regs
-        && (g.last_is_cur
-            || (polys_eq(&g.last_polys, &g.polys)
-                && verts_eq(&g.last_verts, &g.verts)
-                && ((g.hd_scale <= 1 && !g.gpu_on) || g.last_hpos == g.hpos)))
-        && (g.px_ok || !drawing_dots(g))
-    {
-        g.rendered = true;
-        g.reused += 1;
-        if g.gpu_on {
-            export_gpu(g, vram, true);
+impl Gpu3d {
+    pub fn render_frame(&mut self, vram: &mut Vram) {
+        if self.reuse_ok
+            && self.reuse_on
+            && self.last_gen == vram.tex_gen
+            && self.last_disp3dcnt == self.disp3dcnt
+            && self.last_param == self.ren_param
+            && self.last_regs == self.ren.regs
+            && (self.last_is_cur
+                || (polys_eq(&self.last_polys, &self.polys)
+                    && verts_eq(&self.last_verts, &self.verts)
+                    && ((self.hd_scale <= 1 && !self.gpu_on) || self.last_hpos == self.hpos)))
+            && (self.px_ok || !self.drawing_dots())
+        {
+            self.rendered = true;
+            self.reused += 1;
+            if self.gpu_on {
+                self.export_gpu(vram, true);
+            }
+            return;
         }
-        return;
-    }
-    // PORT: dropped when defined(nds_noraster) (the 1x frame left undrawn).
-    if drawing_dots(g) {
-        render::render_frame(&mut g.ren, vram, &g.polys, &g.verts, g.disp3dcnt, g.ren_param);
-        g.px_ok = true;
-    } else {
-        if render::costs_fit(&mut g.ren, &g.polys, &g.verts) {
-            g.cost_fits += 1;
+        // PORT: dropped when defined(nds_noraster) (the 1x frame left undrawn).
+        if self.drawing_dots() {
+            render::render_frame(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
+            self.px_ok = true;
         } else {
-            render::render_costs(&mut g.ren, vram, &g.polys, &g.verts, g.disp3dcnt, g.ren_param);
+            if render::costs_fit(&mut self.ren, &self.polys, &self.verts) {
+                self.cost_fits += 1;
+            } else {
+                render::render_costs(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
+            }
+            // PORT: dropped when defined(nds_cost_check)
+            self.px_ok = false;
         }
-        // PORT: dropped when defined(nds_cost_check)
-        g.px_ok = false;
+        self.rendered = true;
+        if self.hd_scale > 1 {
+            self.render_hd(vram);
+        }
+        if self.gpu_on {
+            self.export_gpu(vram, false);
+        }
+        if self.reuse_on {
+            self.reuse_ok = true;
+            self.last_gen = vram.tex_gen;
+            self.last_disp3dcnt = self.disp3dcnt;
+            self.last_param = self.ren_param;
+            self.last_regs = self.ren.regs;
+            self.last_is_cur = true;
+        }
     }
-    g.rendered = true;
-    if g.hd_scale > 1 {
-        render_hd(g, vram);
-    }
-    if g.gpu_on {
-        export_gpu(g, vram, false);
-    }
-    if g.reuse_on {
-        g.reuse_ok = true;
-        g.last_gen = vram.tex_gen;
-        g.last_disp3dcnt = g.disp3dcnt;
-        g.last_param = g.ren_param;
-        g.last_regs = g.ren.regs;
-        g.last_is_cur = true;
-    }
-}
 
-pub fn render_line(g: &mut Gpu3d, vram: &mut Vram, sched: &mut NdsScheduler, y: isize) {
-    let n = core::cmp::max(y + 1, due_lines(g, now(sched)));
-    draw_lines(g, vram, n);
-    let a = (y * 256) as usize;
-    g.line.copy_from_slice(&g.frame[a..a + 256]);
-}
-
-pub fn touch_line(g: &mut Gpu3d, vram: &mut Vram, sched: &mut NdsScheduler, y: isize) {
-    let n = core::cmp::max(y + 1, due_lines(g, now(sched)));
-    draw_lines(g, vram, n);
-}
-
-pub fn settle_dots(g: &mut Gpu3d, vram: &mut Vram) {
-    if g.scratch_ok && !g.px_ok {
-        render::render_frame(&mut g.ren, vram, &g.polys, &g.verts, g.disp3dcnt, g.ren_param);
-        g.px_ok = true;
-        let b = (g.done_lines * 256) as usize;
-        g.frame[..b].copy_from_slice(&g.ren.color[..b]);
+    pub fn render_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: isize) {
+        let n = core::cmp::max(y + 1, self.due_lines(sched.now()));
+        self.draw_lines(vram, n);
+        let a = (y * 256) as usize;
+        self.line.copy_from_slice(&self.frame[a..a + 256]);
     }
-}
 
-pub fn set_gpu_skip(g: &mut Gpu3d, on: bool) {
-    g.gpu_skip = on;
-    if !g.px_ok {
-        g.scratch_ok = false;
-        g.reuse_ok = false;
+    pub fn touch_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: isize) {
+        let n = core::cmp::max(y + 1, self.due_lines(sched.now()));
+        self.draw_lines(vram, n);
+    }
+
+    pub fn settle_dots(&mut self, vram: &mut Vram) {
+        if self.scratch_ok && !self.px_ok {
+            render::render_frame(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
+            self.px_ok = true;
+            let b = (self.done_lines * 256) as usize;
+            self.frame[..b].copy_from_slice(&self.ren.color[..b]);
+        }
+    }
+
+    pub fn set_gpu_skip(&mut self, on: bool) {
+        self.gpu_skip = on;
+        if !self.px_ok {
+            self.scratch_ok = false;
+            self.reuse_ok = false;
+        }
     }
 }

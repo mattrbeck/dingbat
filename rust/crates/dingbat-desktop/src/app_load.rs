@@ -30,7 +30,7 @@ pub fn dmg_shades_on(app: &mut App) -> bool {
     app.emu_kind == ekGB
         && gb_emu!(app).is_some()
         && !gb_emu!(app).unwrap().cgb_enabled
-        && !gb::sgb_active(gb_emu!(app).unwrap())
+        && !(gb_emu!(app).unwrap()).sgb_active()
 }
 
 pub fn dmg_shade_rgb(v: u16) -> [u8; 3] {
@@ -54,7 +54,7 @@ pub fn sgb_border_active(app: &mut App) -> bool {
         && gb_emu!(app).is_some()
         && app.cfg.sgb_enable
         && app.cfg.sgb_border
-        && gb::sgb_has_border(gb_emu!(app).unwrap())
+        && (gb_emu!(app).unwrap()).sgb_has_border()
 }
 
 pub fn output_size(app: &mut App) -> (isize, isize) {
@@ -167,7 +167,7 @@ pub fn remember_fullscreen(app: &mut App, on: bool) {
     app.fullscreen = on;
     if app.cfg.fullscreen != on {
         app.cfg.fullscreen = on;
-        save_config(&mut app.cfg);
+        app.cfg.save_config();
     }
 }
 
@@ -247,11 +247,11 @@ pub fn apply_master_volume(app: &mut App) {
     let silent = app.cfg.mute || app.cfg.volume <= 0;
     let (volume, mute) = (app.cfg.volume, app.cfg.mute);
     if let Some(g) = gba_emu!(app) {
-        gba::set_master_volume(g, volume, mute);
-        gba::set_audio_silent(g, silent);
+        g.set_master_volume(volume, mute);
+        g.set_audio_silent(silent);
     }
     if let Some(b) = gb_emu!(app) {
-        gb::set_master_volume(&mut b.apu, volume, mute);
+        b.apu.set_master_volume(volume, mute);
         b.apu.silent = silent;
     }
 }
@@ -259,10 +259,10 @@ pub fn apply_master_volume(app: &mut App) {
 pub fn apply_pitch_correct_ff(app: &mut App) {
     let on = app.cfg.pitch_correct_ff;
     if let Some(g) = gba_emu!(app) {
-        gba::set_pitch_correct_ff(g, on);
+        g.set_pitch_correct_ff(on);
     }
     if let Some(b) = gb_emu!(app) {
-        gb::set_pitch_correct_ff(&mut b.apu, on);
+        b.apu.set_pitch_correct_ff(on);
     }
 }
 
@@ -270,7 +270,7 @@ pub fn apply_audio_lowpass(app: &mut App) {
     // Models the GBA's cap/speaker smoothing; GBA only (DirectSound imaging).
     let on = app.cfg.audio_lowpass;
     if let Some(g) = gba_emu!(app) {
-        gba::set_audio_lowpass(g, on);
+        g.set_audio_lowpass(on);
     }
 }
 
@@ -286,7 +286,7 @@ pub fn apply_fifo_interp(app: &mut App) {
     // DirectSound FIFO interpolation (cubic). Off is bit-true DAC output.
     let on = app.cfg.fifo_interp;
     if let Some(g) = gba_emu!(app) {
-        gba::set_fifo_interp(g, on);
+        g.set_fifo_interp(on);
     }
 }
 
@@ -333,7 +333,7 @@ pub fn input_log_start(app: &mut App, rom_path: &str) {
     let g = gba_emu!(app).unwrap();
     let line = format!("bios run_bios={} use_hle={} hle_after_bios={}", g.run_bios, g.use_hle, g.hle_after_bios);
     log_line(app, &line);
-    gba::enable_deterministic_rtc(gba_emu!(app).unwrap(), INPUT_LOG_RTC_EPOCH);
+    (gba_emu!(app).unwrap()).enable_deterministic_rtc(INPUT_LOG_RTC_EPOCH);
     log_line(app, &format!("rtc {}", INPUT_LOG_RTC_EPOCH));
     log_flush(app);
     app.input_log_frame = 0;
@@ -462,7 +462,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
             return;
         }
     } else {
-        let boot = boot_settings(&app.cfg, &app.boot_overrides);
+        let boot = app.cfg.boot_settings(&app.boot_overrides);
         if boot.note.len() > 0 && !is_gb_rom(&rom_path) {
             println!("{}", boot.note);
         }
@@ -489,9 +489,9 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
     let identity = if as_ds {
         nds_game::state_identity(built_ds.game.as_mut().unwrap())
     } else if built.gb.is_some() {
-        gb::state_rom_identity(built.gb.as_mut().unwrap())
+        built.gb.as_mut().unwrap().state_rom_identity()
     } else {
-        gba::state_rom_identity(built.gba.as_mut().unwrap())
+        built.gba.as_mut().unwrap().state_rom_identity()
     };
     if !claim_states(&app.game_lock, &lock_dir, &rom_path, identity, &mut claim) {
         abandon(&mut claim);
@@ -578,7 +578,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
         apply_color_correction(app);
         app.frame_ticks = if as_ds { app.nds_frame_ticks } else { app.gbx_frame_ticks };
     }
-    lcd_response::reset(&mut app.lcd_resp); // fresh core: don't ghost the previous game's frame
+    app.lcd_resp.reset(); // fresh core: don't ghost the previous game's frame
     // A DS payload is ~6 MB: its ring keeps no keyframes (each a 2 MB zlib, a
     // stall every few seconds), as on the web; same 64 MB cap
     if as_ds {
@@ -610,7 +610,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
         recs.truncate(8);
     }
     app.cfg.recents = recs;
-    save_config(&mut app.cfg);
+    app.cfg.save_config();
     let _ = set_window_position(app.window.unwrap(), WINDOW_CENTERED, WINDOW_CENTERED);
     app.paused = false;
     app.pending_save = false;
@@ -669,12 +669,12 @@ pub fn refresh_cheat_rom_patches(app: &mut App) {
     match app.emu_kind {
         ekGBA => {
             if let Some(g) = gba_emu!(app) {
-                gba::refresh_cheat_rom_patches(g);
+                g.refresh_cheat_rom_patches();
             }
         }
         ekGB => {
             if let Some(g) = gb_emu!(app) {
-                gb::refresh_cheat_rom_patches(g);
+                g.refresh_cheat_rom_patches();
             }
         }
         ekNDS | ekNone => {}
@@ -691,7 +691,7 @@ pub fn save_cheats(app: &mut App) {
     let r: std::io::Result<()> = if eng.cheats.len() == 0 {
         if file_exists(&path) { std::fs::remove_file(&path) } else { Ok(()) }
     } else {
-        write_file_atomic(&path, serialize(eng).as_bytes(), false)
+        write_file_atomic(&path, eng.serialize().as_bytes(), false)
     };
     if let Err(e) = r {
         println!("cheats: could not save {}: {}", path, e);
@@ -727,8 +727,8 @@ pub fn states_dir() -> String {
 
 pub fn state_identity(app: &mut App) -> u32 {
     match app.emu_kind {
-        ekGBA => gba::state_rom_identity(gba_emu!(app).unwrap()),
-        ekGB => gb::state_rom_identity(gb_emu!(app).unwrap()),
+        ekGBA => (gba_emu!(app).unwrap()).state_rom_identity(),
+        ekGB => (gb_emu!(app).unwrap()).state_rom_identity(),
         ekNDS => nds_game::state_identity(app.nds.as_mut().unwrap()),
         ekNone => 0u32,
     }
@@ -737,8 +737,8 @@ pub fn state_identity(app: &mut App) -> u32 {
 pub fn state_prior_identity(app: &mut App) -> u32 {
     // What the previous slot names used (persist.nim state_read_path).
     match app.emu_kind {
-        ekGBA => gba::state_prior_rom_identity(gba_emu!(app).unwrap()),
-        ekGB => gb::state_prior_rom_identity(gb_emu!(app).unwrap()),
+        ekGBA => (gba_emu!(app).unwrap()).state_prior_rom_identity(),
+        ekGB => (gb_emu!(app).unwrap()).state_prior_rom_identity(),
         ekNDS => nds_game::state_identity(app.nds.as_mut().unwrap()), // no older DS slot names
         ekNone => 0u32,
     }
@@ -750,8 +750,8 @@ pub fn state_is_ours(app: &mut App, data: &[u8]) -> Result<bool, StateError> {
     // An older slot file name (ROM name alone, or with the 1 MB identity) is
     // this game's only if the state says so.
     match app.emu_kind {
-        ekGBA => gba::state_is_for(gba_emu!(app).unwrap(), data),
-        ekGB => gb::state_is_for(gb_emu!(app).unwrap(), data),
+        ekGBA => (gba_emu!(app).unwrap()).state_is_for(data),
+        ekGB => (gb_emu!(app).unwrap()).state_is_for(data),
         ekNDS => Ok(nds_game::state_is_for(app.nds.as_mut().unwrap(), data)),
         ekNone => Ok(false),
     }
@@ -790,8 +790,8 @@ pub fn save_state_slot(app: &mut App, slot: isize) -> bool {
         return false;
     }
     let result = match app.emu_kind {
-        ekGBA => gba::save_state(gba_emu!(app).unwrap(), &path, true),
-        ekGB => gb::save_state(gb_emu!(app).unwrap(), &path, true),
+        ekGBA => (gba_emu!(app).unwrap()).save_state(&path, true),
+        ekGB => (gb_emu!(app).unwrap()).save_state(&path, true),
         ekNDS => nds_game::save_state_file(app.nds.as_mut().unwrap(), &path),
         ekNone => false,
     };
@@ -813,8 +813,8 @@ pub fn load_state_slot(app: &mut App, slot: isize) -> bool {
         return false;
     }
     let result = match app.emu_kind {
-        ekGBA => gba::load_state(gba_emu!(app).unwrap(), &path),
-        ekGB => gb::load_state(gb_emu!(app).unwrap(), &path),
+        ekGBA => (gba_emu!(app).unwrap()).load_state(&path),
+        ekGB => (gb_emu!(app).unwrap()).load_state(&path),
         ekNDS => nds_game::load_state_file(app.nds.as_mut().unwrap(), &path),
         ekNone => false,
     };

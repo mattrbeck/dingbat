@@ -17,9 +17,7 @@ use std::ffi::c_void;
 use dingbat_core::common::rewind::{REWIND_CAP_BYTES, Rewind};
 use dingbat_core::common::serialize::{last_state_error, last_state_reject_kind, pack_state, set_last_state_error};
 use dingbat_core::nds::gpu;
-use dingbat_core::nds::rewinding::{
-    NDS_RW_THUMB_H, NDS_RW_THUMB_W, nds_rewind_frame, nds_rewind_tick, nds_save_chip, new_nds_rewind,
-};
+use dingbat_core::nds::rewinding::{NDS_RW_THUMB_H, NDS_RW_THUMB_W, nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
 use dingbat_core::nds::{DsCheatMem, DsCheats, HdSide, Nds, NdsButton, Slot2Kind, nbDirect};
 use dingbat_core::nds::{backup, boot, cheats, nds, savestate, slot2, spu};
 
@@ -127,19 +125,19 @@ fn boot_with(ds: &mut Ds, rom: Vec<u8>, save: &[u8]) {
         nds::new_nds(rom, ds.last_bios9.clone(), ds.last_bios7.clone(), ds.last_firmware.clone(), false, nbDirect);
     ds.screens_replaced_at = -1;
     if ds.hd_scale > 1 {
-        nds::set_hd_scale(&mut core, ds.hd_scale);
+        core.set_hd_scale(ds.hd_scale);
     }
     if ds.gpu_on {
-        nds::set_gpu_export(&mut core, true);
+        core.set_gpu_export(true);
     }
     if ds.gpu_skip {
-        nds::set_gpu_skip(&mut core, true);
+        core.set_gpu_skip(true);
     }
     if ds.gpu_handback {
-        nds::set_gpu_handback(&mut core, true);
+        core.set_gpu_handback(true);
     }
     if save.len() > 0 {
-        backup::set_data(&mut core.cart.backup, save.to_vec());
+        core.cart.backup.set_data(save.to_vec());
     }
     ds.core = Some(core);
     rewind_reset(ds);
@@ -207,7 +205,7 @@ pub fn nds_frame_count(ds: &mut Ds) -> i32 {
 pub fn nds_powered_off(ds: &mut Ds) -> i32 {
     match ds.core.as_mut() {
         Some(c) => {
-            if nds::powered_off(c) {
+            if c.powered_off() {
                 1
             } else {
                 0
@@ -239,14 +237,14 @@ pub fn nds_fb555_bottom(ds: &mut Ds) -> *const c_void {
 pub fn nds_set_hd(ds: &mut Ds, k: i32) {
     ds.hd_scale = (k as isize).clamp(1, 4);
     if let Some(c) = ds.core.as_mut() {
-        nds::set_hd_scale(c, ds.hd_scale);
+        c.set_hd_scale(ds.hd_scale);
     }
 }
 
 pub fn nds_hd_scale(ds: &mut Ds) -> i32 {
     match ds.core.as_mut() {
         None => ds.hd_scale as i32,
-        Some(c) => nds::hd_scale(c) as i32,
+        Some(c) => c.hd_scale() as i32,
     }
 }
 
@@ -286,21 +284,21 @@ pub fn nds_set_gpu(ds: &mut Ds, on: i32) {
         if ds.gpu_on && !was {
             ds.screens_replaced_at = c.gpu.gpu_frames;
         }
-        nds::set_gpu_export(c, ds.gpu_on);
+        c.set_gpu_export(ds.gpu_on);
     }
 }
 
 pub fn nds_set_gpu_skip(ds: &mut Ds, on: i32) {
     ds.gpu_skip = on != 0;
     if let Some(c) = ds.core.as_mut() {
-        nds::set_gpu_skip(c, ds.gpu_skip);
+        c.set_gpu_skip(ds.gpu_skip);
     }
 }
 
 pub fn nds_set_gpu_handback(ds: &mut Ds, on: i32) {
     ds.gpu_handback = on != 0;
     if let Some(c) = ds.core.as_mut() {
-        nds::set_gpu_handback(c, ds.gpu_handback);
+        c.set_gpu_handback(ds.gpu_handback);
     }
 }
 
@@ -407,21 +405,21 @@ pub fn nds_fb_bottom(ds: &mut Ds) -> *const c_void {
 pub fn nds_set_button(ds: &mut Ds, id: i32, pressed: i32) {
     if let Some(c) = ds.core.as_mut() {
         if let Some(b) = NdsButton::from_ord(id as isize) {
-            nds::set_button(c, b, pressed != 0);
+            c.set_button(b, pressed != 0);
         }
     }
 }
 
 pub fn nds_set_touch(ds: &mut Ds, x: i32, y: i32, down: i32) {
     if let Some(c) = ds.core.as_mut() {
-        nds::set_touch(c, x as isize, y as isize, down != 0);
+        c.set_touch(x as isize, y as isize, down != 0);
     }
 }
 
 /// Close (1) or open (0) the hinge.
 pub fn nds_set_lid(ds: &mut Ds, closed: i32) {
     if let Some(c) = ds.core.as_mut() {
-        nds::set_lid(c, closed != 0);
+        c.set_lid(closed != 0);
     }
 }
 
@@ -430,7 +428,7 @@ pub fn nds_set_lid(ds: &mut Ds, closed: i32) {
 pub fn nds_push_mic(ds: &mut Ds, samples: &[i16], rate: i32) {
     if let Some(c) = ds.core.as_mut() {
         if samples.len() > 0 && rate > 0 {
-            nds::push_mic(c, samples, rate as isize);
+            c.push_mic(samples, rate as isize);
         }
     }
 }
@@ -438,7 +436,7 @@ pub fn nds_push_mic(ds: &mut Ds, samples: &[i16], rate: i32) {
 // Audio: interleaved stereo float32 at 32728.5 Hz.
 
 pub fn nds_audio_frames(ds: &mut Ds) -> i32 {
-    ds.core.as_ref().map_or(0, |c| spu::sample_count(&c.spu) as i32)
+    ds.core.as_ref().map_or(0, |c| c.spu.sample_count() as i32)
 }
 
 pub fn nds_audio_ptr(ds: &mut Ds) -> *const c_void {
@@ -447,7 +445,7 @@ pub fn nds_audio_ptr(ds: &mut Ds) -> *const c_void {
 
 pub fn nds_audio_clear(ds: &mut Ds) {
     if let Some(c) = ds.core.as_mut() {
-        spu::clear_samples(&mut c.spu);
+        c.spu.clear_samples();
     }
 }
 
@@ -457,36 +455,36 @@ pub fn nds_audio_clear(ds: &mut Ds) {
 pub fn nds_insert_slot2(ds: &mut Ds, kind: i32, rom: &[u8], save: &[u8]) -> i32 {
     let Some(c) = ds.core.as_mut() else { return 0 };
     let Some(k) = Slot2Kind::from_ord(kind as isize) else { return 0 };
-    nds::insert_slot2(c, k, rom.to_vec(), save.to_vec());
+    c.insert_slot2(k, rom.to_vec(), save.to_vec());
     1
 }
 
 pub fn nds_slot2_save_len(ds: &mut Ds) -> i32 {
     match ds.core.as_mut() {
         None => 0,
-        Some(c) => slot2::gba_cart(&mut c.slot2).map_or(0, |g| g.save.len() as i32),
+        Some(c) => c.slot2.gba_cart().map_or(0, |g| g.save.len() as i32),
     }
 }
 
 pub fn nds_slot2_save_ptr(ds: &mut Ds) -> *const c_void {
     match ds.core.as_mut() {
         None => core::ptr::null(),
-        Some(c) => slot2::gba_cart(&mut c.slot2).map_or(core::ptr::null(), |g| ptr_of(&g.save)),
+        Some(c) => c.slot2.gba_cart().map_or(core::ptr::null(), |g| ptr_of(&g.save)),
     }
 }
 
 pub fn nds_slot2_save_dirty(ds: &mut Ds) -> i32 {
     let Some(c) = ds.core.as_mut() else { return 0 };
-    if !slot2::save_dirty(&c.slot2) {
+    if !c.slot2.slot2_save_dirty() {
         return 0;
     }
-    slot2::set_save_dirty(&mut c.slot2, false);
+    c.slot2.slot2_set_save_dirty(false);
     1
 }
 
 /// Slot-2 rumble strength 0..255.
 pub fn nds_rumble(ds: &mut Ds) -> i32 {
-    ds.core.as_mut().map_or(0, |c| nds::slot2_rumble(c) as i32)
+    ds.core.as_mut().map_or(0, |c| c.slot2_rumble() as i32)
 }
 
 // The cart's save chip.
@@ -552,7 +550,7 @@ pub fn nds_status(ds: &mut Ds) -> *const c_void {
 pub fn nds_state_size(ds: &mut Ds, thumbnail: i32) -> i32 {
     ds.state_image = match ds.core.as_mut() {
         None => Vec::new(),
-        Some(c) => pack_state(&savestate::state_bytes(c, thumbnail != 0)),
+        Some(c) => pack_state(&c.state_bytes(thumbnail != 0)),
     };
     ds.state_image.len() as i32
 }
@@ -560,7 +558,7 @@ pub fn nds_state_size(ds: &mut Ds, thumbnail: i32) -> i32 {
 pub fn nds_state_plain_size(ds: &mut Ds) -> i32 {
     ds.state_image = match ds.core.as_mut() {
         None => Vec::new(),
-        Some(c) => savestate::state_bytes(c, false),
+        Some(c) => c.state_bytes(false),
     };
     ds.state_image.len() as i32
 }
@@ -600,7 +598,7 @@ pub fn nds_put_screens(ds: &mut Ds, top: Option<&[u8]>, bottom: Option<&[u8]>) {
 pub fn nds_state_load_keep(ds: &mut Ds, data: Option<&[u8]>, keep_rewind: i32) -> i32 {
     set_last_state_error("");
     let (Some(c), Some(image)) = (ds.core.as_mut(), data) else { return 0 };
-    if savestate::load_state_bytes(c, image) {
+    if c.load_state_bytes(image) {
         screens_replaced(ds);
         // Rewinding from here must not walk into the old timeline.
         if keep_rewind == 0 {
@@ -632,22 +630,22 @@ struct CheatMem<'a>(&'a mut Nds);
 
 impl DsCheatMem for CheatMem<'_> {
     fn read8(&mut self, a: u32) -> u32 {
-        nds::cheat_read::<8>(self.0, a)
+        self.0.cheat_read::<8>(a)
     }
     fn read16(&mut self, a: u32) -> u32 {
-        nds::cheat_read::<16>(self.0, a)
+        self.0.cheat_read::<16>(a)
     }
     fn read32(&mut self, a: u32) -> u32 {
-        nds::cheat_read::<32>(self.0, a)
+        self.0.cheat_read::<32>(a)
     }
     fn write8(&mut self, a: u32, v: u32) {
-        nds::cheat_write::<8>(self.0, a, v)
+        self.0.cheat_write::<8>(a, v)
     }
     fn write16(&mut self, a: u32, v: u32) {
-        nds::cheat_write::<16>(self.0, a, v)
+        self.0.cheat_write::<16>(a, v)
     }
     fn write32(&mut self, a: u32, v: u32) {
-        nds::cheat_write::<32>(self.0, a, v)
+        self.0.cheat_write::<32>(a, v)
     }
 }
 
@@ -671,8 +669,8 @@ fn cheats_follow_game(ds: &mut Ds) {
 /// Replace the cheat list with `.cht` text: the refused cheats as
 /// "name: why" lines, "" when every one parsed.
 pub fn nds_load_cheats(ds: &mut Ds, text: &str) -> *const c_void {
-    cheats::load(the_cheats(ds), text);
-    let err = cheats::errors(ds.cheat_list.as_ref().unwrap());
+    the_cheats(ds).load(text);
+    let err = ds.cheat_list.as_ref().unwrap().errors();
     c_string(&mut ds.cheat_err, &err)
 }
 
@@ -710,7 +708,7 @@ pub fn nds_rewind_pop(ds: &mut Ds) -> i32 {
     }
     ds.ahead_valid = false;
     screens_replaced(ds);
-    if savestate::load_own_payload(ds.core.as_mut().unwrap(), &snap, true) { 1 } else { 0 }
+    if ds.core.as_mut().unwrap().load_own_payload(&snap, true) { 1 } else { 0 }
 }
 
 pub fn nds_rewind_depth(ds: &mut Ds) -> i32 {
@@ -793,11 +791,11 @@ pub fn nds_rewind_scrub_state_size(ds: &mut Ds, sample: i32) -> i32 {
     }
     // PORT: no core (the ROM buffer was re-allocated) answers 0.
     let Some(c) = ds.core.as_mut() else { return 0 };
-    let stash = savestate::state_payload(c, false);
-    if savestate::load_own_payload(c, &snap, false) {
-        ds.state_image = pack_state(&savestate::state_bytes(c, true));
+    let stash = c.state_payload(false);
+    if c.load_own_payload(&snap, false) {
+        ds.state_image = pack_state(&c.state_bytes(true));
     }
-    let _ = savestate::load_own_payload(c, &stash, false);
+    let _ = c.load_own_payload(&stash, false);
     ds.state_image.len() as i32
 }
 
@@ -808,16 +806,16 @@ pub fn nds_rewind_scrub_save_differs(ds: &mut Ds, sample: i32) -> i32 {
         return 0;
     }
     let Some(c) = ds.core.as_mut() else { return 0 };
-    let now = nds_save_chip(c);
+    let now = c.nds_save_chip();
     if now.len() == 0 {
         return 0;
     }
-    let stash = savestate::state_payload(c, false);
+    let stash = c.state_payload(false);
     let mut differs = false;
-    if savestate::load_own_payload(c, &snap, false) {
-        differs = nds_save_chip(c) != now;
+    if c.load_own_payload(&snap, false) {
+        differs = c.nds_save_chip() != now;
     }
-    let _ = savestate::load_own_payload(c, &stash, false);
+    let _ = c.load_own_payload(&stash, false);
     if differs { 1 } else { 0 }
 }
 
@@ -836,14 +834,14 @@ pub fn nds_rewind_commit(ds: &mut Ds, sample: i32) -> i32 {
     }
     ds.ahead_valid = false;
     screens_replaced(ds);
-    if savestate::load_own_payload(ds.core.as_mut().unwrap(), &snap, true) { 1 } else { 0 }
+    if ds.core.as_mut().unwrap().load_own_payload(&snap, true) { 1 } else { 0 }
 }
 
 fn step_frame(ds: &mut Ds) {
     ds.ahead_valid = false;
     let core = ds.core.as_mut().unwrap();
     nds_rewind_frame(ds.rewind_ring.as_mut(), core);
-    nds::run_frame(core);
+    core.run_frame();
     run_cheats(&mut ds.cheat_list, core);
     nds_rewind_tick(ds.rewind_ring.as_mut(), core);
 }
@@ -854,16 +852,16 @@ fn step_frame(ds: &mut Ds) {
 pub fn nds_runahead(ds: &mut Ds, n: i32) -> i32 {
     ds.ahead_valid = false;
     let Some(core) = ds.core.as_mut() else { return 0 };
-    if n <= 0 || nds::powered_off(core) {
+    if n <= 0 || core.powered_off() {
         return 0;
     }
-    let snap = savestate::state_payload(core, false);
+    let snap = core.state_payload(false);
     let fw_dirty = core.spi.firmware_dirty;
     // HD 3D's history (not in the snapshot) goes back too.
     let hd = core.gpu.hd > 1;
-    let side = if hd { gpu::hd_side(core) } else { HdSide::default() };
+    let side = if hd { core.hd_side() } else { HdSide::default() };
     for _ in 0..n as isize {
-        nds::run_frame(core);
+        core.run_frame();
         run_cheats(&mut ds.cheat_list, core);
     }
     ds.ahead_top.resize(256 * 192, 0);
@@ -875,11 +873,11 @@ pub fn nds_runahead(ds: &mut Ds, n: i32) -> i32 {
         ds.ahead_hd_top = core::mem::take(&mut core.gpu.hd_top);
         ds.ahead_hd_bottom = core::mem::take(&mut core.gpu.hd_bottom);
     }
-    if !savestate::load_own_payload(core, &snap, false) {
+    if !core.load_own_payload(&snap, false) {
         return 0;
     }
     if hd {
-        gpu::set_hd_side(core, side);
+        core.set_hd_side(side);
     }
     core.spi.firmware_dirty = fw_dirty;
     ds.ahead_valid = true;
@@ -890,7 +888,7 @@ pub fn nds_runahead(ds: &mut Ds, n: i32) -> i32 {
 
 pub fn nds_payload_take(ds: &mut Ds) -> i32 {
     let Some(c) = ds.core.as_mut() else { return 0 };
-    ds.bench_payload = savestate::state_payload(c, false);
+    ds.bench_payload = c.state_payload(false);
     ds.bench_payload.len() as i32
 }
 
@@ -899,7 +897,7 @@ pub fn nds_payload_restore(ds: &mut Ds) -> i32 {
     if ds.bench_payload.len() == 0 {
         return 0;
     }
-    if savestate::load_own_payload(c, &ds.bench_payload, false) { 1 } else { 0 }
+    if c.load_own_payload(&ds.bench_payload, false) { 1 } else { 0 }
 }
 
 pub fn nds_payload_restore_checked(ds: &mut Ds) -> i32 {
@@ -907,5 +905,5 @@ pub fn nds_payload_restore_checked(ds: &mut Ds) -> i32 {
     if ds.bench_payload.len() == 0 {
         return 0;
     }
-    if savestate::load_state_payload(c, &ds.bench_payload) { 1 } else { 0 }
+    if c.load_state_payload(&ds.bench_payload) { 1 } else { 0 }
 }

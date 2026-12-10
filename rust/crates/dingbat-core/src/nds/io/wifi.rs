@@ -177,16 +177,18 @@ pub const RX_RSSI: u16 = 0x30C1;
 pub const MP_CMD_ACK_DA: [u8; 6] = [0x03u8, 0x09, 0xBF, 0x00, 0x00, 0x03];
 pub const MP_REPLY_DA: [u8; 6] = [0x03u8, 0x09, 0xBF, 0x00, 0x00, 0x10];
 
-/// Nim `template reg(w; o) = w.regs[o shr 1]` (read).
-#[inline(always)]
-pub fn reg(w: &Wifi, o: isize) -> u16 {
-    w.regs[(o >> 1) as usize]
-}
+impl Wifi {
+    /// Nim `template reg(w; o) = w.regs[o shr 1]` (read).
+    #[inline(always)]
+    pub fn reg(&self, o: isize) -> u16 {
+        self.regs[(o >> 1) as usize]
+    }
 
-/// Nim `w.reg(o) = v` (the template as an lvalue).
-#[inline(always)]
-pub fn reg_mut(w: &mut Wifi, o: isize) -> &mut u16 {
-    &mut w.regs[(o >> 1) as usize]
+    /// Nim `w.reg(o) = v` (the template as an lvalue).
+    #[inline(always)]
+    pub fn reg_mut(&mut self, o: isize) -> &mut u16 {
+        &mut self.regs[(o >> 1) as usize]
+    }
 }
 
 pub fn us_to_cycles(us: i64) -> i64 {
@@ -227,24 +229,27 @@ pub fn new_wifi() -> Wifi {
 // ---------------------------------------------------------------------------
 // Wifi RAM and addresses
 
-pub fn ram8(w: &Wifi, b: isize) -> u8 {
-    let h = w.ram[((b >> 1) & 0xFFF) as usize];
-    (if (b & 1) == 0 { h & 0xFF } else { h >> 8 }) as u8
-}
-
-pub fn set_ram8(w: &mut Wifi, b: isize, v: u8) {
-    let i = ((b >> 1) & 0xFFF) as usize;
-    w.ram[i] = if (b & 1) == 0 { (w.ram[i] & 0xFF00) | v as u16 } else { (w.ram[i] & 0x00FF) | ((v as u16) << 8) };
-}
-
-pub fn reg_mac(w: &Wifi, o: isize) -> [u8; 6] {
-    let mut result = [0u8; 6];
-    for i in 0..=2isize {
-        let h = reg(w, o + 2 * i);
-        result[(2 * i) as usize] = (h & 0xFF) as u8;
-        result[(2 * i + 1) as usize] = (h >> 8) as u8;
+impl Wifi {
+    pub fn ram8(&self, b: isize) -> u8 {
+        let h = self.ram[((b >> 1) & 0xFFF) as usize];
+        (if (b & 1) == 0 { h & 0xFF } else { h >> 8 }) as u8
     }
-    result
+
+    pub fn set_ram8(&mut self, b: isize, v: u8) {
+        let i = ((b >> 1) & 0xFFF) as usize;
+        self.ram[i] =
+            if (b & 1) == 0 { (self.ram[i] & 0xFF00) | v as u16 } else { (self.ram[i] & 0x00FF) | ((v as u16) << 8) };
+    }
+
+    pub fn reg_mac(&self, o: isize) -> [u8; 6] {
+        let mut result = [0u8; 6];
+        for i in 0..=2isize {
+            let h = self.reg(o + 2 * i);
+            result[(2 * i) as usize] = (h & 0xFF) as u8;
+            result[(2 * i + 1) as usize] = (h >> 8) as u8;
+        }
+        result
+    }
 }
 
 pub fn addr_is(b: &[u8], at: isize, a: &[u8]) -> bool {
@@ -277,192 +282,194 @@ pub fn get16(b: &[u8], at: isize) -> u16 {
 // ---------------------------------------------------------------------------
 // Interrupts
 
-pub fn update_irq(w: &mut Wifi, irq: &mut IrqCtl) {
-    let active = (reg(w, 0x010) & reg(w, 0x012)) != 0;
-    if active && !w.irq_active {
-        irq::raise_irq(irq, irqWifi);
-    }
-    w.irq_active = active;
-}
-
-pub fn set_if(w: &mut Wifi, irq: &mut IrqCtl, bits: u16) {
-    *reg_mut(w, 0x010) = reg(w, 0x010) | (bits & 0xFBFF);
-    update_irq(w, irq);
-}
-
-pub fn stat_inc(w: &mut Wifi, irq: &mut IrqCtl, n: isize) {
-    let a = RXSTAT_BYTES[n as usize];
-    let sh = (a & 1) * 8;
-    let mut v = (reg(w, a & !1) >> sh) & 0xFF;
-    if v < 0xFF {
-        v += 1;
-    }
-    *reg_mut(w, a & !1) = (reg(w, a & !1) & !(0xFFu16 << sh)) | (v << sh);
-    let bit = 1u16 << n;
-    *reg_mut(w, 0x1A8) = reg(w, 0x1A8) | bit;
-    if (reg(w, 0x1AA) & bit) != 0 {
-        set_if(w, irq, 1u16 << 2);
-    }
-    if v >= 0x80 {
-        *reg_mut(w, 0x1AC) = reg(w, 0x1AC) | bit;
-        if (reg(w, 0x1AE) & bit) != 0 {
-            set_if(w, irq, 1u16 << 4);
+impl Wifi {
+    pub fn update_irq(&mut self, irq: &mut IrqCtl) {
+        let active = (self.reg(0x010) & self.reg(0x012)) != 0;
+        if active && !self.irq_active {
+            irq.raise_irq(irqWifi);
         }
+        self.irq_active = active;
     }
-}
 
-pub fn tx_error(w: &mut Wifi, irq: &mut IrqCtl) {
-    if reg(w, 0x1C0) < 0xFF {
-        *reg_mut(w, 0x1C0) = reg(w, 0x1C0) + 1;
+    pub fn set_if(&mut self, irq: &mut IrqCtl, bits: u16) {
+        *self.reg_mut(0x010) = self.reg(0x010) | (bits & 0xFBFF);
+        self.update_irq(irq);
     }
-    let mut bits = 1u16 << 3;
-    if reg(w, 0x1C0) > 0x7F {
-        bits = bits | (1u16 << 5);
-    }
-    set_if(w, irq, bits);
-}
 
-// ---------------------------------------------------------------------------
-// Microsecond counter, the beacon timers and W_CMD_COUNT
-
-pub fn us_now(w: &Wifi, sched: &mut NdsScheduler) -> u64 {
-    if !w.us_running {
-        return w.us_base;
-    }
-    w.us_base + (cycles_to_us(sched.now) - cycles_to_us(w.us_base_at)) as u64
-}
-
-pub fn counter_on(w: &Wifi) -> bool {
-    (reg(w, 0x0E8) & 1) != 0 && (reg(w, 0x036) & 1) == 0
-}
-
-pub fn reschedule(w: &mut Wifi, sched: &mut NdsScheduler) {
-    let mut at = i64::MAX;
-    if w.us_running {
-        at = at.min(w.next_ms);
-    }
-    if w.irq15_at >= 0 {
-        at = at.min(w.irq15_at);
-    }
-    if w.tx_stage != tsIdle {
-        at = at.min(w.tx_at);
-    }
-    if w.reply_at >= 0 {
-        at = at.min(w.reply_at);
-    }
-    for s in w.rx.iter() {
-        at = at.min(if s.started { s.end_at } else { s.start_at });
-    }
-    if at == i64::MAX {
-        sched::cancel(sched, evWifi);
-    } else {
-        let now = sched.now;
-        sched::schedule(sched, at.max(now), evWifi);
-    }
-}
-
-pub fn latch_counter(w: &mut Wifi, sched: &mut NdsScheduler) {
-    let v = us_now(w, sched);
-    w.us_base = v;
-    w.us_base_at = sched.now;
-    w.us_running = counter_on(w);
-    if w.us_running {
-        // next boundary where the low 10 bits wrap
-        let left = US_PER_MS - (v & 0x3FF) as i64;
-        w.next_ms = sched.now + us_to_cycles(left);
-    }
-    reschedule(w, sched);
-}
-
-pub fn cmd_count(w: &Wifi, sched: &mut NdsScheduler) -> u16 {
-    let v = reg(w, 0x118);
-    if (reg(w, 0x0EE) & 1) == 0 || v == 0 {
-        return v;
-    }
-    let steps = (cycles_to_us(sched.now) - cycles_to_us(w.cmd_count_at)) / 10;
-    0i64.max(v as i64 - steps) as u16
-}
-
-pub fn latch_cmd_count(w: &mut Wifi, sched: &mut NdsScheduler) {
-    *reg_mut(w, 0x118) = cmd_count(w, sched);
-    w.cmd_count_at = sched.now;
-}
-
-pub fn wake_rx(w: &mut Wifi) {
-    *reg_mut(w, 0x19C) = 0x0084;
-    *reg_mut(w, 0x214) = 1;
-}
-
-pub fn beacon_irq(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl, forced: bool) {
-    if !forced {
-        *reg_mut(w, 0x11C) = reg(w, 0x08C);
-    }
-    if (reg(w, 0x0EA) & 1) != 0 || forced {
-        *reg_mut(w, 0x134) = 0xFFFF;
-        *reg_mut(w, 0x0B0) = reg(w, 0x0B0) & 0xFFF2u16;
-        if reg(w, 0x088) == 0 {
-            *reg_mut(w, 0x088) = reg(w, 0x08E);
+    pub fn stat_inc(&mut self, irq: &mut IrqCtl, n: isize) {
+        let a = RXSTAT_BYTES[n as usize];
+        let sh = (a & 1) * 8;
+        let mut v = (self.reg(a & !1) >> sh) & 0xFF;
+        if v < 0xFF {
+            v += 1;
         }
-        *reg_mut(w, 0x088) = (reg(w, 0x088) - 1) & 0xFF;
-        set_if(w, irq, 1u16 << 14);
-        if (reg(w, 0x080) & 0x8000) != 0 {
-            // the beacon goes out in this timeslot
-            *reg_mut(w, 0x0B6) = reg(w, 0x0B6) | 0x0010;
-            w.beacon_due = true;
-            start_tx(w, sched);
+        *self.reg_mut(a & !1) = (self.reg(a & !1) & !(0xFFu16 << sh)) | (v << sh);
+        let bit = 1u16 << n;
+        *self.reg_mut(0x1A8) = self.reg(0x1A8) | bit;
+        if (self.reg(0x1AA) & bit) != 0 {
+            self.set_if(irq, 1u16 << 2);
         }
-    }
-}
-
-pub fn post_beacon_irq(w: &mut Wifi, irq: &mut IrqCtl) {
-    set_if(w, irq, 1u16 << 13);
-    if (reg(w, 0x038) & 2) == 0 {
-        // auto sleep (GBATEK "IRQ13 Notes")
-        *reg_mut(w, 0x034) = 2;
-        *reg_mut(w, 0x03C) = reg(w, 0x03C) | 0x0200;
-        *reg_mut(w, 0x19C) = 0x0046;
-        *reg_mut(w, 0x214) = 9;
-    }
-}
-
-pub fn pre_beacon_irq(w: &mut Wifi, irq: &mut IrqCtl) {
-    if (reg(w, 0x0EA) & 1) != 0 {
-        set_if(w, irq, 1u16 << 15);
-    }
-    if (reg(w, 0x038) & 1) != 0 && (reg(w, 0x004) & 1) != 0 && (reg(w, 0x036) & 1) == 0 && w.tx_src < 0 {
-        *reg_mut(w, 0x03C) = reg(w, 0x03C) & !0x0300u16;
-        wake_rx(w);
-    }
-}
-
-pub fn millisecond(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
-    let us = us_now(w, sched);
-    if (reg(w, 0x0EA) & 1) != 0 {
-        let cmp = ((reg(w, 0x0F6) as u64) << 48)
-            | ((reg(w, 0x0F4) as u64) << 32)
-            | ((reg(w, 0x0F2) as u64) << 16)
-            | (reg(w, 0x0F0) & 0xFC00) as u64;
-        if (us & !0x3FFu64) == cmp {
-            beacon_irq(w, sched, irq, false);
-        }
-    }
-    if reg(w, 0x11C) != 0 {
-        *reg_mut(w, 0x11C) = reg(w, 0x11C) - 1;
-        if reg(w, 0x11C) == 0 {
-            if reg(w, 0x110) == 0 {
-                pre_beacon_irq(w, irq);
+        if v >= 0x80 {
+            *self.reg_mut(0x1AC) = self.reg(0x1AC) | bit;
+            if (self.reg(0x1AE) & bit) != 0 {
+                self.set_if(irq, 1u16 << 4);
             }
-            beacon_irq(w, sched, irq, false);
-        } else if reg(w, 0x11C) == 1 && reg(w, 0x110) != 0 {
-            // IRQ15 comes W_PRE_BEACON microseconds before the next boundary
-            let lead = (reg(w, 0x110) as i64).min(US_PER_MS);
-            w.irq15_at = w.next_ms + us_to_cycles(US_PER_MS - lead);
         }
     }
-    if reg(w, 0x134) != 0 {
-        *reg_mut(w, 0x134) = reg(w, 0x134) - 1;
-        if reg(w, 0x134) == 0 {
-            post_beacon_irq(w, irq);
+
+    pub fn tx_error(&mut self, irq: &mut IrqCtl) {
+        if self.reg(0x1C0) < 0xFF {
+            *self.reg_mut(0x1C0) = self.reg(0x1C0) + 1;
+        }
+        let mut bits = 1u16 << 3;
+        if self.reg(0x1C0) > 0x7F {
+            bits = bits | (1u16 << 5);
+        }
+        self.set_if(irq, bits);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Microsecond counter, the beacon timers and W_CMD_COUNT
+
+    pub fn us_now(&self, sched: &mut NdsScheduler) -> u64 {
+        if !self.us_running {
+            return self.us_base;
+        }
+        self.us_base + (cycles_to_us(sched.now) - cycles_to_us(self.us_base_at)) as u64
+    }
+
+    pub fn counter_on(&self) -> bool {
+        (self.reg(0x0E8) & 1) != 0 && (self.reg(0x036) & 1) == 0
+    }
+
+    pub fn reschedule(&mut self, sched: &mut NdsScheduler) {
+        let mut at = i64::MAX;
+        if self.us_running {
+            at = at.min(self.next_ms);
+        }
+        if self.irq15_at >= 0 {
+            at = at.min(self.irq15_at);
+        }
+        if self.tx_stage != tsIdle {
+            at = at.min(self.tx_at);
+        }
+        if self.reply_at >= 0 {
+            at = at.min(self.reply_at);
+        }
+        for s in self.rx.iter() {
+            at = at.min(if s.started { s.end_at } else { s.start_at });
+        }
+        if at == i64::MAX {
+            sched::cancel(sched, evWifi);
+        } else {
+            let now = sched.now;
+            sched::schedule(sched, at.max(now), evWifi);
+        }
+    }
+
+    pub fn latch_counter(&mut self, sched: &mut NdsScheduler) {
+        let v = self.us_now(sched);
+        self.us_base = v;
+        self.us_base_at = sched.now;
+        self.us_running = self.counter_on();
+        if self.us_running {
+            // next boundary where the low 10 bits wrap
+            let left = US_PER_MS - (v & 0x3FF) as i64;
+            self.next_ms = sched.now + us_to_cycles(left);
+        }
+        self.reschedule(sched);
+    }
+
+    pub fn cmd_count(&self, sched: &mut NdsScheduler) -> u16 {
+        let v = self.reg(0x118);
+        if (self.reg(0x0EE) & 1) == 0 || v == 0 {
+            return v;
+        }
+        let steps = (cycles_to_us(sched.now) - cycles_to_us(self.cmd_count_at)) / 10;
+        0i64.max(v as i64 - steps) as u16
+    }
+
+    pub fn latch_cmd_count(&mut self, sched: &mut NdsScheduler) {
+        *self.reg_mut(0x118) = self.cmd_count(sched);
+        self.cmd_count_at = sched.now;
+    }
+
+    pub fn wake_rx(&mut self) {
+        *self.reg_mut(0x19C) = 0x0084;
+        *self.reg_mut(0x214) = 1;
+    }
+
+    pub fn beacon_irq(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, forced: bool) {
+        if !forced {
+            *self.reg_mut(0x11C) = self.reg(0x08C);
+        }
+        if (self.reg(0x0EA) & 1) != 0 || forced {
+            *self.reg_mut(0x134) = 0xFFFF;
+            *self.reg_mut(0x0B0) = self.reg(0x0B0) & 0xFFF2u16;
+            if self.reg(0x088) == 0 {
+                *self.reg_mut(0x088) = self.reg(0x08E);
+            }
+            *self.reg_mut(0x088) = (self.reg(0x088) - 1) & 0xFF;
+            self.set_if(irq, 1u16 << 14);
+            if (self.reg(0x080) & 0x8000) != 0 {
+                // the beacon goes out in this timeslot
+                *self.reg_mut(0x0B6) = self.reg(0x0B6) | 0x0010;
+                self.beacon_due = true;
+                self.start_tx(sched);
+            }
+        }
+    }
+
+    pub fn post_beacon_irq(&mut self, irq: &mut IrqCtl) {
+        self.set_if(irq, 1u16 << 13);
+        if (self.reg(0x038) & 2) == 0 {
+            // auto sleep (GBATEK "IRQ13 Notes")
+            *self.reg_mut(0x034) = 2;
+            *self.reg_mut(0x03C) = self.reg(0x03C) | 0x0200;
+            *self.reg_mut(0x19C) = 0x0046;
+            *self.reg_mut(0x214) = 9;
+        }
+    }
+
+    pub fn pre_beacon_irq(&mut self, irq: &mut IrqCtl) {
+        if (self.reg(0x0EA) & 1) != 0 {
+            self.set_if(irq, 1u16 << 15);
+        }
+        if (self.reg(0x038) & 1) != 0 && (self.reg(0x004) & 1) != 0 && (self.reg(0x036) & 1) == 0 && self.tx_src < 0 {
+            *self.reg_mut(0x03C) = self.reg(0x03C) & !0x0300u16;
+            self.wake_rx();
+        }
+    }
+
+    pub fn millisecond(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
+        let us = self.us_now(sched);
+        if (self.reg(0x0EA) & 1) != 0 {
+            let cmp = ((self.reg(0x0F6) as u64) << 48)
+                | ((self.reg(0x0F4) as u64) << 32)
+                | ((self.reg(0x0F2) as u64) << 16)
+                | (self.reg(0x0F0) & 0xFC00) as u64;
+            if (us & !0x3FFu64) == cmp {
+                self.beacon_irq(sched, irq, false);
+            }
+        }
+        if self.reg(0x11C) != 0 {
+            *self.reg_mut(0x11C) = self.reg(0x11C) - 1;
+            if self.reg(0x11C) == 0 {
+                if self.reg(0x110) == 0 {
+                    self.pre_beacon_irq(irq);
+                }
+                self.beacon_irq(sched, irq, false);
+            } else if self.reg(0x11C) == 1 && self.reg(0x110) != 0 {
+                // IRQ15 comes W_PRE_BEACON microseconds before the next boundary
+                let lead = (self.reg(0x110) as i64).min(US_PER_MS);
+                self.irq15_at = self.next_ms + us_to_cycles(US_PER_MS - lead);
+            }
+        }
+        if self.reg(0x134) != 0 {
+            *self.reg_mut(0x134) = self.reg(0x134) - 1;
+            if self.reg(0x134) == 0 {
+                self.post_beacon_irq(irq);
+            }
         }
     }
 }
@@ -474,45 +481,52 @@ pub fn new_air() -> Air {
     Air::default()
 }
 
-pub fn air_now(w: &Wifi, sched: &mut NdsScheduler) -> i64 {
-    sched.now + w.air_offset
-}
-
-/// PORT: Nim's `air.stations.add w` adds the Wifi object; here its station
-/// number (types.rs `Air`).
-pub fn attach(w: &mut Wifi, air: Rc<RefCell<Air>>, firmware: Vec<u8>, offset: i64) {
-    w.station = air.borrow().stations.len() as isize;
-    w.air_offset = offset;
-    w.firmware = firmware;
-    air.borrow_mut().stations.push(w.station);
-    w.air = Some(air);
-}
-
-pub fn queue_rx(w: &mut Wifi, sched: &mut NdsScheduler, f: Rc<AirFrame>) {
-    if f.channel != 0 && w.channel != 0 && f.channel != w.channel {
-        return;
+impl Wifi {
+    pub fn air_now(&self, sched: &mut NdsScheduler) -> i64 {
+        sched.now + self.air_offset
     }
-    let mut s = RxSlot { start_at: f.data_at - w.air_offset, end_at: f.stop - w.air_offset, started: false, f };
-    if s.start_at < sched.now {
-        w.air.as_ref().unwrap().borrow_mut().late += 1;
-        s.start_at = sched.now;
-        s.end_at = s.end_at.max(s.start_at);
+
+    /// PORT: Nim's `air.stations.add w` adds the Wifi object; here its station
+    /// number (types.rs `Air`).
+    pub fn attach(&mut self, air: Rc<RefCell<Air>>, firmware: Vec<u8>, offset: i64) {
+        self.station = air.borrow().stations.len() as isize;
+        self.air_offset = offset;
+        self.firmware = firmware;
+        air.borrow_mut().stations.push(self.station);
+        self.air = Some(air);
     }
-    w.rx.push(s);
-    reschedule(w, sched);
+
+    pub fn queue_rx(&mut self, sched: &mut NdsScheduler, f: Rc<AirFrame>) {
+        if f.channel != 0 && self.channel != 0 && f.channel != self.channel {
+            return;
+        }
+        let mut s =
+            RxSlot { start_at: f.data_at - self.air_offset, end_at: f.stop - self.air_offset, started: false, f };
+        if s.start_at < sched.now {
+            self.air.as_ref().unwrap().borrow_mut().late += 1;
+            s.start_at = sched.now;
+            s.end_at = s.end_at.max(s.start_at);
+        }
+        self.rx.push(s);
+        self.reschedule(sched);
+    }
 }
 
-/// PORT: Nim calls `queue_rx` on every other station at once; here the
-/// frame goes into `air.mail` and the AirLink hands it to every station but
-/// `f.sender` (types.rs `AirMail`).
-pub fn post(air: &mut Air, f: Rc<AirFrame>) {
-    air.frames += 1;
-    air.mail.push(AirMail::amFrame(f));
+impl Air {
+    /// PORT: Nim calls `queue_rx` on every other station at once; here the
+    /// frame goes into `air.mail` and the AirLink hands it to every station but
+    /// `f.sender` (types.rs `AirMail`).
+    pub fn post(&mut self, f: Rc<AirFrame>) {
+        self.frames += 1;
+        self.mail.push(AirMail::amFrame(f));
+    }
 }
 
-pub fn got_ack(w: &mut Wifi, serial: isize) {
-    if w.tx_frame.is_some() && w.tx_frame.as_ref().unwrap().serial == serial {
-        w.tx_acked = true;
+impl Wifi {
+    pub fn got_ack(&mut self, serial: isize) {
+        if self.tx_frame.is_some() && self.tx_frame.as_ref().unwrap().serial == serial {
+            self.tx_acked = true;
+        }
     }
 }
 
@@ -532,565 +546,576 @@ pub fn air_us(rate: u16, nbytes: isize) -> i64 {
     if rate == 0x14 { nbytes as i64 * 4 } else { nbytes as i64 * 8 }
 }
 
-pub fn preamble_us(w: &Wifi, rate: u16) -> i64 {
-    if rate == 0x14 && w.short_preamble { SHORT_PREAMBLE_US } else { LONG_PREAMBLE_US }
-}
+impl Wifi {
+    pub fn preamble_us(&self, rate: u16) -> i64 {
+        if rate == 0x14 && self.short_preamble { SHORT_PREAMBLE_US } else { LONG_PREAMBLE_US }
+    }
 
-/// Nim's `tuple[bytes: seq[uint8], rate: uint16]`.
-pub fn frame_at(w: &Wifi, hdr: isize) -> (Vec<u8>, u16) {
-    let base = hdr * 2;
-    let rate = ram8(w, base + 8) as u16;
-    let n = 0isize.max((w.ram[((hdr + 5) & 0xFFF) as usize] & 0x3FFF) as isize - 4);
-    let mut bytes = vec![0u8; n as usize];
-    for k in 0..n {
-        bytes[k as usize] = ram8(w, base + 12 + k);
+    /// Nim's `tuple[bytes: seq[uint8], rate: uint16]`.
+    pub fn frame_at(&self, hdr: isize) -> (Vec<u8>, u16) {
+        let base = hdr * 2;
+        let rate = self.ram8(base + 8) as u16;
+        let n = 0isize.max((self.ram[((hdr + 5) & 0xFFF) as usize] & 0x3FFF) as isize - 4);
+        let mut bytes = vec![0u8; n as usize];
+        for k in 0..n {
+            bytes[k as usize] = self.ram8(base + 12 + k);
+        }
+        (bytes, rate)
     }
-    (bytes, rate)
-}
 
-pub fn next_seqno(w: &mut Wifi) -> u16 {
-    let result = (reg(w, 0x210) & 0xFFF) << 4;
-    *reg_mut(w, 0x210) = (reg(w, 0x210) + 1) & 0xFFF;
-    result
-}
+    pub fn next_seqno(&mut self) -> u16 {
+        let result = (self.reg(0x210) & 0xFFF) << 4;
+        *self.reg_mut(0x210) = (self.reg(0x210) + 1) & 0xFFF;
+        result
+    }
 
-pub fn begin_tx(
-    w: &mut Wifi,
-    sched: &mut NdsScheduler,
-    src: isize,
-    hdr: isize,
-    bytes: Vec<u8>,
-    rate: u16,
-    kind: FrameKind,
-) {
-    let now = sched.now;
-    let pre = preamble_us(w, rate);
-    w.tx_serial += 1;
-    let mut b = bytes;
-    if b.len() >= 1 {
-        b[0] = b[0] & 0xFC; // protocol version forced to 0 (GBATEK, IEEE Header)
+    pub fn begin_tx(
+        &mut self,
+        sched: &mut NdsScheduler,
+        src: isize,
+        hdr: isize,
+        bytes: Vec<u8>,
+        rate: u16,
+        kind: FrameKind,
+    ) {
+        let now = sched.now;
+        let pre = self.preamble_us(rate);
+        self.tx_serial += 1;
+        let mut b = bytes;
+        if b.len() >= 1 {
+            b[0] = b[0] & 0xFC; // protocol version forced to 0 (GBATEK, IEEE Header)
+        }
+        let mut f = AirFrame {
+            sender: self.station,
+            serial: self.tx_serial,
+            kind,
+            channel: self.channel,
+            rate,
+            aid: (self.reg(0x028) & 0xF) as isize,
+            bytes: b,
+            ..AirFrame::default()
+        };
+        f.start = now + self.air_offset;
+        f.data_at = f.start + us_to_cycles(pre);
+        f.stop = f.data_at + us_to_cycles(air_us(rate, f.bytes.len() as isize + 4));
+        let f = Rc::new(f);
+        self.tx_src = src;
+        self.tx_hdr = hdr;
+        self.tx_frame = Some(f.clone());
+        self.tx_acked = false;
+        self.tx_stage = tsPreamble;
+        self.tx_at = f.data_at - self.air_offset;
+        self.tx_frames += 1;
+        *self.reg_mut(0x214) = 3; // W_RF_STATUS: TX
+        *self.reg_mut(0x19C) = 0x0044; // TX.ON, RX.ON low (data phase not yet)
+        if self.air.is_some() {
+            self.air.as_ref().unwrap().borrow_mut().post(f);
+        }
+        self.reschedule(sched);
     }
-    let mut f = AirFrame {
-        sender: w.station,
-        serial: w.tx_serial,
-        kind,
-        channel: w.channel,
-        rate,
-        aid: (reg(w, 0x028) & 0xF) as isize,
-        bytes: b,
-        ..AirFrame::default()
-    };
-    f.start = now + w.air_offset;
-    f.data_at = f.start + us_to_cycles(pre);
-    f.stop = f.data_at + us_to_cycles(air_us(rate, f.bytes.len() as isize + 4));
-    let f = Rc::new(f);
-    w.tx_src = src;
-    w.tx_hdr = hdr;
-    w.tx_frame = Some(f.clone());
-    w.tx_acked = false;
-    w.tx_stage = tsPreamble;
-    w.tx_at = f.data_at - w.air_offset;
-    w.tx_frames += 1;
-    *reg_mut(w, 0x214) = 3; // W_RF_STATUS: TX
-    *reg_mut(w, 0x19C) = 0x0044; // TX.ON, RX.ON low (data phase not yet)
-    if w.air.is_some() {
-        post(&mut w.air.as_ref().unwrap().borrow_mut(), f);
-    }
-    reschedule(w, sched);
-}
 
-pub fn start_tx(w: &mut Wifi, sched: &mut NdsScheduler) {
-    if w.tx_src >= 0 {
-        return;
-    }
-    if (reg(w, 0x004) & 1) == 0 || (reg(w, 0x03C) & 0x0200) != 0 {
-        return;
-    }
-    if w.beacon_due {
-        w.beacon_due = false;
-        if (reg(w, 0x080) & 0x8000) != 0 {
-            let hdr = (reg(w, 0x080) & 0xFFF) as isize;
-            let (mut b, rate) = frame_at(w, hdr);
-            if b.len() >= 24 {
-                let s = next_seqno(w);
-                set_ram8(w, hdr * 2 + 12 + 22, (s & 0xFF) as u8);
-                set_ram8(w, hdr * 2 + 12 + 23, (s >> 8) as u8);
-                put16(&mut b, 22, s);
-            }
-            if b.len() >= 32 {
-                // the 64-bit timestamp: the sender's W_US_COUNT, in the sent copy
-                // only (GBATEK, IEEE Header 3). Assumed: as the data starts.
-                let ts = us_now(w, sched) + preamble_us(w, rate) as u64;
-                for k in 0..=7usize {
-                    b[24 + k] = ((ts >> (8 * k)) & 0xFF) as u8;
+    pub fn start_tx(&mut self, sched: &mut NdsScheduler) {
+        if self.tx_src >= 0 {
+            return;
+        }
+        if (self.reg(0x004) & 1) == 0 || (self.reg(0x03C) & 0x0200) != 0 {
+            return;
+        }
+        if self.beacon_due {
+            self.beacon_due = false;
+            if (self.reg(0x080) & 0x8000) != 0 {
+                let hdr = (self.reg(0x080) & 0xFFF) as isize;
+                let (mut b, rate) = self.frame_at(hdr);
+                if b.len() >= 24 {
+                    let s = self.next_seqno();
+                    self.set_ram8(hdr * 2 + 12 + 22, (s & 0xFF) as u8);
+                    self.set_ram8(hdr * 2 + 12 + 23, (s >> 8) as u8);
+                    put16(&mut b, 22, s);
                 }
-            }
-            begin_tx(w, sched, 4, hdr, b, rate, fkBeacon);
-            return;
-        }
-        *reg_mut(w, 0x0B6) = reg(w, 0x0B6) & !0x0010u16;
-    }
-    let req = reg(w, 0x0B0);
-    for i in [3isize, 2, 1, 0] {
-        let lr = loc_reg(i);
-        if (req & (1u16 << i)) == 0 || (reg(w, lr) & 0x8000) == 0 {
-            continue;
-        }
-        if i == 1 && cmd_count(w, sched) == 0 {
-            continue;
-        }
-        let hdr = (reg(w, lr) & 0xFFF) as isize;
-        let (mut b, rate) = frame_at(w, hdr);
-        // sequence control from W_TX_SEQNO unless LOCn bit 13, TXHDR[04h] or
-        // W_TX_HDR_CNT bit 2 say otherwise (GBATEK W_TX_SEQNO)
-        if b.len() >= 24 && (reg(w, lr) & 0x2000) == 0 && ram8(w, hdr * 2 + 4) == 0 && (reg(w, 0x194) & 4) == 0 {
-            let s = next_seqno(w);
-            set_ram8(w, hdr * 2 + 12 + 22, (s & 0xFF) as u8);
-            set_ram8(w, hdr * 2 + 12 + 23, (s >> 8) as u8);
-            put16(&mut b, 22, s);
-        }
-        *reg_mut(w, 0x0B6) = reg(w, 0x0B6) | (1u16 << i);
-        begin_tx(w, sched, i, hdr, b, rate, if i == 1 { fkCmd } else { fkLoc });
-        return;
-    }
-}
-
-pub fn tx_idle(w: &mut Wifi, sched: &mut NdsScheduler) {
-    w.tx_src = -1;
-    w.tx_stage = tsIdle;
-    wake_rx(w);
-    start_tx(w, sched);
-}
-
-pub fn needs_ack(f: &AirFrame) -> bool {
-    f.bytes.len() >= 10 && (f.bytes[4] & 1) == 0 && ((f.bytes[0] >> 2) & 3) != 1
-}
-
-pub fn loc_done(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl, ok: bool) {
-    let i = w.tx_src;
-    let lr = loc_reg(i);
-    let hdr = w.tx_hdr;
-    if !ok {
-        tx_error(w, irq);
-        let left = reg(w, 0x02C) & 0xFF;
-        if left > 0 {
-            *reg_mut(w, 0x02C) = (reg(w, 0x02C) & 0xFF00) | (left - 1);
-            set_if(w, irq, 1u16 << 1); // IRQ01 for every attempt
-            let f = w.tx_frame.clone().unwrap();
-            w.tx_src = -1;
-            begin_tx(w, sched, i, hdr, f.bytes.clone(), f.rate, fkLoc);
-            return;
-        }
-    }
-    w.ram[(hdr & 0xFFF) as usize] = if ok { 0x0001u16 } else { 0x0003u16 };
-    w.ram[((hdr + 2) & 0xFFF) as usize] = w.ram[((hdr + 2) & 0xFFF) as usize] & 0x00FFu16; // [05h] = 0
-    let mut stat = 0x0001u16 | (if ok { 0u16 } else { 2u16 });
-    if i == 2 {
-        stat = stat | 0x1000;
-    } else if i == 3 {
-        stat = stat | 0x2000;
-    }
-    if (reg(w, lr) & 0x1000) != 0 {
-        stat = stat | 0x0700;
-    }
-    *reg_mut(w, 0x0B8) = stat;
-    *reg_mut(w, lr) = reg(w, lr) & 0x7FFF;
-    *reg_mut(w, 0x0B6) = reg(w, 0x0B6) & !(1u16 << i);
-    set_if(w, irq, 1u16 << 1);
-    tx_idle(w, sched);
-}
-
-pub fn send_mp_ack(w: &mut Wifi, sched: &mut NdsScheduler) {
-    let mac = reg_mac(w, 0x018);
-    let mut b = vec![0u8; 28];
-    put16(&mut b, 0, 0x0218);
-    put_addr(&mut b, 4, &MP_CMD_ACK_DA);
-    put_addr(&mut b, 10, &mac);
-    put_addr(&mut b, 16, &mac);
-    put16(&mut b, 22, (reg(w, 0x210) & 0xFFF) << 4);
-    put16(&mut b, 26, w.mp_mask & !w.mp_replied);
-    let rate = w.tx_frame.as_ref().unwrap().rate;
-    w.tx_src = -1;
-    let hdr = w.tx_hdr;
-    begin_tx(w, sched, 6, hdr, b, rate, fkCmdAck);
-}
-
-pub fn tx_data_done(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
-    let f = w.tx_frame.clone().unwrap();
-    let stat_cnt = reg(w, 0x008);
-    match w.tx_src {
-        0 | 2 | 3 => {
-            if needs_ack(&f) {
-                // the ACK would come a SIFS later at this rate (long preamble)
-                w.tx_stage = tsAckWait;
-                w.tx_at = sched.now + us_to_cycles(SIFS_US + LONG_PREAMBLE_US + air_us(f.rate, ACK_BYTES));
-                wake_rx(w);
-                reschedule(w, sched);
-            } else {
-                loc_done(w, sched, irq, true);
-            }
-        }
-        1 => {
-            // multiplay CMD (GBATEK "Multiplay Master" flowchart): optional IRQ01,
-            // then the replies' time, slaves from the frame body's second halfword
-            if (stat_cnt & 0x4000) != 0 {
-                *reg_mut(w, 0x0B8) = 0x0800;
-                set_if(w, irq, 1u16 << 1);
-            }
-            w.mp_mask = get16(&f.bytes, 26) & 0xFFFE;
-            w.mp_replied = 0;
-            let n = count_set_bits(w.mp_mask) as i64;
-            wake_rx(w);
-            *reg_mut(w, 0x214) = 5;
-            w.tx_stage = tsReplies;
-            w.tx_at = sched.now + us_to_cycles(MP_REPLY_LEAD_US + (MP_REPLY_GAP_US + reg(w, 0x0C4) as i64) * n);
-            reschedule(w, sched);
-        }
-        4 => {
-            w.ram[(w.tx_hdr & 0xFFF) as usize] = 0x0001;
-            if (stat_cnt & 0x8000) != 0 {
-                *reg_mut(w, 0x0B8) = 0x0301;
-                set_if(w, irq, 1u16 << 1);
-            }
-            *reg_mut(w, 0x0B6) = reg(w, 0x0B6) & !0x0010u16;
-            tx_idle(w, sched);
-        }
-        5 => {
-            let r2 = reg(w, 0x098);
-            if (stat_cnt & 0x1000) != 0 && (r2 & 0x8000) != 0 {
-                *reg_mut(w, 0x0B8) = 0x0401;
-                set_if(w, irq, 1u16 << 1);
-            }
-            if (r2 & 0x8000) == 0 {
-                let _ = next_seqno(w);
-            }
-            tx_idle(w, sched);
-        }
-        6 => {
-            // the round is over: IRQ01 (optional), CMD header status, IRQ12
-            if (stat_cnt & 0x2000) != 0 {
-                *reg_mut(w, 0x0B8) = 0x0B01;
-                set_if(w, irq, 1u16 << 1);
-            }
-            let errors = w.mp_mask & !w.mp_replied;
-            let hdr = w.tx_hdr;
-            w.ram[(hdr & 0xFFF) as usize] = if errors == 0 { 0x0001u16 } else { 0x0005u16 };
-            w.ram[((hdr + 1) & 0xFFF) as usize] = errors;
-            for slave in 1..=15isize {
-                if (errors & (1u16 << slave)) != 0 {
-                    // W_CMD_STAT: per-slave missing-reply counters at 1D0h + slave
-                    let a = 0x1D0 + slave;
-                    let sh = (a & 1) * 8;
-                    let v = (reg(w, a & !1) >> sh) & 0xFF;
-                    if v < 0xFF {
-                        *reg_mut(w, a & !1) = (reg(w, a & !1) & !(0xFFu16 << sh)) | ((v + 1) << sh);
+                if b.len() >= 32 {
+                    // the 64-bit timestamp: the sender's W_US_COUNT, in the sent copy
+                    // only (GBATEK, IEEE Header 3). Assumed: as the data starts.
+                    let ts = self.us_now(sched) + self.preamble_us(rate) as u64;
+                    for k in 0..=7usize {
+                        b[24 + k] = ((ts >> (8 * k)) & 0xFF) as u8;
                     }
                 }
+                self.begin_tx(sched, 4, hdr, b, rate, fkBeacon);
+                return;
             }
-            *reg_mut(w, 0x090) = reg(w, 0x090) & 0x7FFF;
-            *reg_mut(w, 0x0B6) = reg(w, 0x0B6) & !0x0002u16;
-            let _ = next_seqno(w);
-            set_if(w, irq, 1u16 << 12);
-            tx_idle(w, sched);
+            *self.reg_mut(0x0B6) = self.reg(0x0B6) & !0x0010u16;
         }
-        _ => {
-            tx_idle(w, sched);
+        let req = self.reg(0x0B0);
+        for i in [3isize, 2, 1, 0] {
+            let lr = loc_reg(i);
+            if (req & (1u16 << i)) == 0 || (self.reg(lr) & 0x8000) == 0 {
+                continue;
+            }
+            if i == 1 && self.cmd_count(sched) == 0 {
+                continue;
+            }
+            let hdr = (self.reg(lr) & 0xFFF) as isize;
+            let (mut b, rate) = self.frame_at(hdr);
+            // sequence control from W_TX_SEQNO unless LOCn bit 13, TXHDR[04h] or
+            // W_TX_HDR_CNT bit 2 say otherwise (GBATEK W_TX_SEQNO)
+            if b.len() >= 24
+                && (self.reg(lr) & 0x2000) == 0
+                && self.ram8(hdr * 2 + 4) == 0
+                && (self.reg(0x194) & 4) == 0
+            {
+                let s = self.next_seqno();
+                self.set_ram8(hdr * 2 + 12 + 22, (s & 0xFF) as u8);
+                self.set_ram8(hdr * 2 + 12 + 23, (s >> 8) as u8);
+                put16(&mut b, 22, s);
+            }
+            *self.reg_mut(0x0B6) = self.reg(0x0B6) | (1u16 << i);
+            self.begin_tx(sched, i, hdr, b, rate, if i == 1 { fkCmd } else { fkLoc });
+            return;
         }
+    }
+
+    pub fn tx_idle(&mut self, sched: &mut NdsScheduler) {
+        self.tx_src = -1;
+        self.tx_stage = tsIdle;
+        self.wake_rx();
+        self.start_tx(sched);
     }
 }
 
-pub fn tx_step(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
-    match w.tx_stage {
-        tsPreamble => {
-            // IRQ07: the preamble is out, data starts (TX.MAIN)
-            *reg_mut(w, 0x19C) = 0x0046;
-            set_if(w, irq, 1u16 << 7);
-            w.tx_stage = tsData;
-            w.tx_at = w.tx_frame.as_ref().unwrap().stop - w.air_offset;
-        }
-        tsData => tx_data_done(w, sched, irq),
-        tsAckWait => {
-            let ok = w.tx_acked;
-            loc_done(w, sched, irq, ok)
-        }
-        tsReplies => send_mp_ack(w, sched),
-        tsIdle => {}
+impl AirFrame {
+    pub fn needs_ack(&self) -> bool {
+        self.bytes.len() >= 10 && (self.bytes[4] & 1) == 0 && ((self.bytes[0] >> 2) & 3) != 1
     }
 }
 
-pub fn send_reply(w: &mut Wifi, sched: &mut NdsScheduler) {
-    w.reply_at = -1;
-    if w.tx_src >= 0 {
-        return;
-    }
-    let r2 = reg(w, 0x098);
-    if (r2 & 0x8000) != 0 {
-        let hdr = (r2 & 0xFFF) as isize;
-        let (mut b, rate) = frame_at(w, hdr);
-        if b.len() >= 24 {
-            put16(&mut b, 22, (reg(w, 0x210) & 0xFFF) << 4);
+impl Wifi {
+    pub fn loc_done(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, ok: bool) {
+        let i = self.tx_src;
+        let lr = loc_reg(i);
+        let hdr = self.tx_hdr;
+        if !ok {
+            self.tx_error(irq);
+            let left = self.reg(0x02C) & 0xFF;
+            if left > 0 {
+                *self.reg_mut(0x02C) = (self.reg(0x02C) & 0xFF00) | (left - 1);
+                self.set_if(irq, 1u16 << 1); // IRQ01 for every attempt
+                let f = self.tx_frame.clone().unwrap();
+                self.tx_src = -1;
+                self.begin_tx(sched, i, hdr, f.bytes.clone(), f.rate, fkLoc);
+                return;
+            }
         }
-        begin_tx(w, sched, 5, hdr, b, rate, fkReply);
-    } else {
-        let mut b = vec![0u8; 24];
-        put16(&mut b, 0, 0x0158);
-        put_addr(&mut b, 4, &w.reply_bssid);
-        put_addr(&mut b, 10, &reg_mac(w, 0x018));
-        put_addr(&mut b, 16, &MP_REPLY_DA);
-        put16(&mut b, 22, (reg(w, 0x210) & 0xFFF) << 4);
-        begin_tx(w, sched, 5, -1, b, 0x14, fkReply);
+        self.ram[(hdr & 0xFFF) as usize] = if ok { 0x0001u16 } else { 0x0003u16 };
+        self.ram[((hdr + 2) & 0xFFF) as usize] = self.ram[((hdr + 2) & 0xFFF) as usize] & 0x00FFu16; // [05h] = 0
+        let mut stat = 0x0001u16 | (if ok { 0u16 } else { 2u16 });
+        if i == 2 {
+            stat = stat | 0x1000;
+        } else if i == 3 {
+            stat = stat | 0x2000;
+        }
+        if (self.reg(lr) & 0x1000) != 0 {
+            stat = stat | 0x0700;
+        }
+        *self.reg_mut(0x0B8) = stat;
+        *self.reg_mut(lr) = self.reg(lr) & 0x7FFF;
+        *self.reg_mut(0x0B6) = self.reg(0x0B6) & !(1u16 << i);
+        self.set_if(irq, 1u16 << 1);
+        self.tx_idle(sched);
     }
-}
 
-// ---------------------------------------------------------------------------
-// Receive
-
-pub fn rx_on(w: &Wifi) -> bool {
-    (reg(w, 0x19C) & 0x80) != 0 && (reg(w, 0x030) & 0x8000) != 0
-}
-
-pub fn rx_store(w: &mut Wifi, irq: &mut IrqCtl, f: &AirFrame, flags: u16) -> bool {
-    let lo = ((reg(w, 0x050) >> 1) & 0xFFF) as isize;
-    let hi = ((reg(w, 0x052) >> 1) & 0xFFF) as isize;
-    if hi <= lo {
-        return false;
+    pub fn send_mp_ack(&mut self, sched: &mut NdsScheduler) {
+        let mac = self.reg_mac(0x018);
+        let mut b = vec![0u8; 28];
+        put16(&mut b, 0, 0x0218);
+        put_addr(&mut b, 4, &MP_CMD_ACK_DA);
+        put_addr(&mut b, 10, &mac);
+        put_addr(&mut b, 16, &mac);
+        put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
+        put16(&mut b, 26, self.mp_mask & !self.mp_replied);
+        let rate = self.tx_frame.as_ref().unwrap().rate;
+        self.tx_src = -1;
+        let hdr = self.tx_hdr;
+        self.begin_tx(sched, 6, hdr, b, rate, fkCmdAck);
     }
-    let mut wr = (reg(w, 0x054) & 0xFFF) as isize;
-    let rd = (reg(w, 0x05A) & 0xFFF) as isize;
-    let n = f.bytes.len() as isize;
-    let total = (12 + ((n + 3) & !3)) / 2;
-    let size = hi - lo;
-    let used = if wr >= rd { wr - rd } else { size - (rd - wr) };
-    if total >= size - used {
-        stat_inc(w, irq, STAT_RXBUF_FULL);
-        return false;
+
+    pub fn tx_data_done(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
+        let f = self.tx_frame.clone().unwrap();
+        let stat_cnt = self.reg(0x008);
+        match self.tx_src {
+            0 | 2 | 3 => {
+                if f.needs_ack() {
+                    // the ACK would come a SIFS later at this rate (long preamble)
+                    self.tx_stage = tsAckWait;
+                    self.tx_at = sched.now + us_to_cycles(SIFS_US + LONG_PREAMBLE_US + air_us(f.rate, ACK_BYTES));
+                    self.wake_rx();
+                    self.reschedule(sched);
+                } else {
+                    self.loc_done(sched, irq, true);
+                }
+            }
+            1 => {
+                // multiplay CMD (GBATEK "Multiplay Master" flowchart): optional IRQ01,
+                // then the replies' time, slaves from the frame body's second halfword
+                if (stat_cnt & 0x4000) != 0 {
+                    *self.reg_mut(0x0B8) = 0x0800;
+                    self.set_if(irq, 1u16 << 1);
+                }
+                self.mp_mask = get16(&f.bytes, 26) & 0xFFFE;
+                self.mp_replied = 0;
+                let n = count_set_bits(self.mp_mask) as i64;
+                self.wake_rx();
+                *self.reg_mut(0x214) = 5;
+                self.tx_stage = tsReplies;
+                self.tx_at =
+                    sched.now + us_to_cycles(MP_REPLY_LEAD_US + (MP_REPLY_GAP_US + self.reg(0x0C4) as i64) * n);
+                self.reschedule(sched);
+            }
+            4 => {
+                self.ram[(self.tx_hdr & 0xFFF) as usize] = 0x0001;
+                if (stat_cnt & 0x8000) != 0 {
+                    *self.reg_mut(0x0B8) = 0x0301;
+                    self.set_if(irq, 1u16 << 1);
+                }
+                *self.reg_mut(0x0B6) = self.reg(0x0B6) & !0x0010u16;
+                self.tx_idle(sched);
+            }
+            5 => {
+                let r2 = self.reg(0x098);
+                if (stat_cnt & 0x1000) != 0 && (r2 & 0x8000) != 0 {
+                    *self.reg_mut(0x0B8) = 0x0401;
+                    self.set_if(irq, 1u16 << 1);
+                }
+                if (r2 & 0x8000) == 0 {
+                    let _ = self.next_seqno();
+                }
+                self.tx_idle(sched);
+            }
+            6 => {
+                // the round is over: IRQ01 (optional), CMD header status, IRQ12
+                if (stat_cnt & 0x2000) != 0 {
+                    *self.reg_mut(0x0B8) = 0x0B01;
+                    self.set_if(irq, 1u16 << 1);
+                }
+                let errors = self.mp_mask & !self.mp_replied;
+                let hdr = self.tx_hdr;
+                self.ram[(hdr & 0xFFF) as usize] = if errors == 0 { 0x0001u16 } else { 0x0005u16 };
+                self.ram[((hdr + 1) & 0xFFF) as usize] = errors;
+                for slave in 1..=15isize {
+                    if (errors & (1u16 << slave)) != 0 {
+                        // W_CMD_STAT: per-slave missing-reply counters at 1D0h + slave
+                        let a = 0x1D0 + slave;
+                        let sh = (a & 1) * 8;
+                        let v = (self.reg(a & !1) >> sh) & 0xFF;
+                        if v < 0xFF {
+                            *self.reg_mut(a & !1) = (self.reg(a & !1) & !(0xFFu16 << sh)) | ((v + 1) << sh);
+                        }
+                    }
+                }
+                *self.reg_mut(0x090) = self.reg(0x090) & 0x7FFF;
+                *self.reg_mut(0x0B6) = self.reg(0x0B6) & !0x0002u16;
+                let _ = self.next_seqno();
+                self.set_if(irq, 1u16 << 12);
+                self.tx_idle(sched);
+            }
+            _ => {
+                self.tx_idle(sched);
+            }
+        }
     }
-    macro_rules! put {
-        ($v:expr) => {{
-            let v: u16 = $v;
-            w.ram[(wr & 0xFFF) as usize] = v;
+
+    pub fn tx_step(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
+        match self.tx_stage {
+            tsPreamble => {
+                // IRQ07: the preamble is out, data starts (TX.MAIN)
+                *self.reg_mut(0x19C) = 0x0046;
+                self.set_if(irq, 1u16 << 7);
+                self.tx_stage = tsData;
+                self.tx_at = self.tx_frame.as_ref().unwrap().stop - self.air_offset;
+            }
+            tsData => self.tx_data_done(sched, irq),
+            tsAckWait => {
+                let ok = self.tx_acked;
+                self.loc_done(sched, irq, ok)
+            }
+            tsReplies => self.send_mp_ack(sched),
+            tsIdle => {}
+        }
+    }
+
+    pub fn send_reply(&mut self, sched: &mut NdsScheduler) {
+        self.reply_at = -1;
+        if self.tx_src >= 0 {
+            return;
+        }
+        let r2 = self.reg(0x098);
+        if (r2 & 0x8000) != 0 {
+            let hdr = (r2 & 0xFFF) as isize;
+            let (mut b, rate) = self.frame_at(hdr);
+            if b.len() >= 24 {
+                put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
+            }
+            self.begin_tx(sched, 5, hdr, b, rate, fkReply);
+        } else {
+            let mut b = vec![0u8; 24];
+            put16(&mut b, 0, 0x0158);
+            put_addr(&mut b, 4, &self.reply_bssid);
+            put_addr(&mut b, 10, &self.reg_mac(0x018));
+            put_addr(&mut b, 16, &MP_REPLY_DA);
+            put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
+            self.begin_tx(sched, 5, -1, b, 0x14, fkReply);
+        }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Receive
+
+    pub fn rx_on(&self) -> bool {
+        (self.reg(0x19C) & 0x80) != 0 && (self.reg(0x030) & 0x8000) != 0
+    }
+
+    pub fn rx_store(&mut self, irq: &mut IrqCtl, f: &AirFrame, flags: u16) -> bool {
+        let lo = ((self.reg(0x050) >> 1) & 0xFFF) as isize;
+        let hi = ((self.reg(0x052) >> 1) & 0xFFF) as isize;
+        if hi <= lo {
+            return false;
+        }
+        let mut wr = (self.reg(0x054) & 0xFFF) as isize;
+        let rd = (self.reg(0x05A) & 0xFFF) as isize;
+        let n = f.bytes.len() as isize;
+        let total = (12 + ((n + 3) & !3)) / 2;
+        let size = hi - lo;
+        let used = if wr >= rd { wr - rd } else { size - (rd - wr) };
+        if total >= size - used {
+            self.stat_inc(irq, STAT_RXBUF_FULL);
+            return false;
+        }
+        macro_rules! put {
+            ($v:expr) => {{
+                let v: u16 = $v;
+                self.ram[(wr & 0xFFF) as usize] = v;
+                wr += 1;
+                if wr == hi {
+                    wr = lo;
+                }
+            }};
+        }
+        put!(flags);
+        put!(0x0040); // [02h]: 0040h normal (GBATEK RXHDR)
+        wr += 1; // [04h]: not written by the hardware
+        if wr == hi {
+            wr = lo;
+        }
+        put!(f.rate); // [06h]: rate in 100 kbit/s units
+        put!(n as u16); // [08h]: IEEE header + body, no FCS
+        put!(RX_RSSI); // [0Ah] max RSSI, [0Bh] min RSSI
+        let mut k = 0isize;
+        while k < n {
+            let hi8 = if k + 1 < n { f.bytes[(k + 1) as usize] as u16 } else { 0u16 };
+            put!(f.bytes[k as usize] as u16 | (hi8 << 8));
+            k += 2;
+        }
+        if ((n + 1) / 2) % 2 == 1 {
+            // pad to a word
             wr += 1;
             if wr == hi {
                 wr = lo;
             }
-        }};
-    }
-    put!(flags);
-    put!(0x0040); // [02h]: 0040h normal (GBATEK RXHDR)
-    wr += 1; // [04h]: not written by the hardware
-    if wr == hi {
-        wr = lo;
-    }
-    put!(f.rate); // [06h]: rate in 100 kbit/s units
-    put!(n as u16); // [08h]: IEEE header + body, no FCS
-    put!(RX_RSSI); // [0Ah] max RSSI, [0Bh] min RSSI
-    let mut k = 0isize;
-    while k < n {
-        let hi8 = if k + 1 < n { f.bytes[(k + 1) as usize] as u16 } else { 0u16 };
-        put!(f.bytes[k as usize] as u16 | (hi8 << 8));
-        k += 2;
-    }
-    if ((n + 1) / 2) % 2 == 1 {
-        // pad to a word
-        wr += 1;
-        if wr == hi {
-            wr = lo;
         }
+        *self.reg_mut(0x054) = wr as u16;
+        true
     }
-    *reg_mut(w, 0x054) = wr as u16;
-    true
-}
 
-pub fn mp_slave_cmd(w: &mut Wifi, sched: &mut NdsScheduler, f: &AirFrame, at: i64) {
-    *reg_mut(w, 0x214) = 5;
-    let old2 = reg(w, 0x098);
-    if (old2 & 0x8000) != 0 {
-        let h = (old2 & 0xFFF) as usize;
-        w.ram[h] = ((w.ram[h] & 0xFF) << 8) | 0x01; // TXHDR[1] = TXHDR[0], [0] = 01h
-    }
-    let r1 = reg(w, 0x094);
-    *reg_mut(w, 0x098) = r1;
-    *reg_mut(w, 0x094) = 0;
-    if (r1 & 0x8000) != 0 {
-        let h = (((r1 & 0xFFF) as isize + 2) & 0xFFF) as usize;
-        w.ram[h] = 0xFFu16.min((w.ram[h] & 0xFF) + 1); // [04h] + 1, [05h] = 0
-        let _ = next_seqno(w);
-    }
-    let b = &f.bytes;
-    if b.len() < 28 {
-        return;
-    }
-    let aid = (reg(w, 0x028) & 0xF) as isize;
-    let mask = get16(b, 26);
-    if (mask & (1u16 << aid)) == 0 {
-        return;
-    }
-    let per = get16(b, 24) as i64;
-    let k = count_set_bits(mask & ((1u16 << aid) - 1) & 0xFFFE) as i64;
-    for i in 0..=5usize {
-        w.reply_bssid[i] = b[10 + i];
-    }
-    w.reply_at = at + us_to_cycles(SIFS_US + k * (per + MP_REPLY_GAP_US));
-    reschedule(w, sched);
-}
-
-pub fn deliver(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl, f: &AirFrame, at: i64) {
-    let b = &f.bytes;
-    if b.len() < 10 || !rx_on(w) {
-        return;
-    }
-    let fc = get16(b, 0);
-    let ftype = ((fc >> 2) & 3) as isize;
-    let sub = ((fc >> 4) & 0xF) as isize;
-    let tods = (fc & 0x0100) != 0;
-    let fromds = (fc & 0x0200) != 0;
-    // receiver address: own MAC, or a group address (GBATEK W_MACADDR)
-    let own = addr_is(b, 4, &reg_mac(w, 0x018));
-    let group = (b[4] & 1) != 0;
-    if !own && !group {
-        return;
-    }
-    if own && f.kind == fkReply && w.tx_src == 1 && w.tx_stage == tsReplies {
-        w.mp_replied = w.mp_replied | ((1u16 << f.aid) & w.mp_mask);
-    }
-    // RXHDR[00h] frame type (GBATEK "Hardware RX Header")
-    let t: u16;
-    match ftype {
-        0 => t = if sub == 8 { 1 } else { 0 },
-        1 => {
-            if sub != 0xA {
-                return; // only PS-poll is stored; ACKs and the like are not
-            }
-            t = 5;
+    pub fn mp_slave_cmd(&mut self, sched: &mut NdsScheduler, f: &AirFrame, at: i64) {
+        *self.reg_mut(0x214) = 5;
+        let old2 = self.reg(0x098);
+        if (old2 & 0x8000) != 0 {
+            let h = (old2 & 0xFFF) as usize;
+            self.ram[h] = ((self.ram[h] & 0xFF) << 8) | 0x01; // TXHDR[1] = TXHDR[0], [0] = 01h
         }
-        2 => match fc & 0x03FC {
-            0x0228 => t = 0xC, // CMD
-            0x0218 => t = 0xD, // CMD ACK
-            0x0118 => t = 0xE, // REPLY
-            0x0158 => t = 0xF, // empty REPLY
-            _ => t = if b.len() <= 24 { 0xF } else { 8 },
-        },
-        _ => return,
-    }
-    // BSSID by the DS bits: none set addr3, FromDS addr2, ToDS addr1
-    let bss_at: isize = if ftype == 1 {
-        4
-    } else if !tods && !fromds {
-        16
-    } else if fromds && !tods {
-        10
-    } else if tods && !fromds {
-        4
-    } else {
-        -1
-    };
-    let bss_match = bss_at >= 0 && addr_is(b, bss_at, &reg_mac(w, 0x020));
-    let filt = reg(w, 0x0D0);
-    if group && !bss_match {
-        // another BSS's broadcast: W_RXFILTER bit 0 (GBATEK), or the per-type
-        // bits 9/10 (management) and 11 (control/data) of dswifi's registers.h
-        let typebit = if ftype == 0 { if sub == 8 { 0u16 } else { 0x0600u16 } } else { 0x0800u16 };
-        if (filt & (1u16 | typebit)) == 0 {
+        let r1 = self.reg(0x094);
+        *self.reg_mut(0x098) = r1;
+        *self.reg_mut(0x094) = 0;
+        if (r1 & 0x8000) != 0 {
+            let h = (((r1 & 0xFFF) as isize + 2) & 0xFFF) as usize;
+            self.ram[h] = 0xFFu16.min((self.ram[h] & 0xFF) + 1); // [04h] + 1, [05h] = 0
+            let _ = self.next_seqno();
+        }
+        let b = &f.bytes;
+        if b.len() < 28 {
             return;
         }
+        let aid = (self.reg(0x028) & 0xF) as isize;
+        let mask = get16(b, 26);
+        if (mask & (1u16 << aid)) == 0 {
+            return;
+        }
+        let per = get16(b, 24) as i64;
+        let k = count_set_bits(mask & ((1u16 << aid) - 1) & 0xFFFE) as i64;
+        for i in 0..=5usize {
+            self.reply_bssid[i] = b[10 + i];
+        }
+        self.reply_at = at + us_to_cycles(SIFS_US + k * (per + MP_REPLY_GAP_US));
+        self.reschedule(sched);
     }
-    if t == 0xD && (filt & 0x0080) == 0 {
-        return;
-    }
-    if t == 0xF && (filt & 0x0100) == 0 {
-        return;
-    }
-    if ftype == 2 {
-        // W_RXFILTER2: drop data frames by their DS direction (dswifi registers.h)
-        let bit = if tods && fromds {
-            8u16
-        } else if fromds {
-            4u16
-        } else if tods {
-            2u16
+
+    pub fn deliver(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, f: &AirFrame, at: i64) {
+        let b = &f.bytes;
+        if b.len() < 10 || !self.rx_on() {
+            return;
+        }
+        let fc = get16(b, 0);
+        let ftype = ((fc >> 2) & 3) as isize;
+        let sub = ((fc >> 4) & 0xF) as isize;
+        let tods = (fc & 0x0100) != 0;
+        let fromds = (fc & 0x0200) != 0;
+        // receiver address: own MAC, or a group address (GBATEK W_MACADDR)
+        let own = addr_is(b, 4, &self.reg_mac(0x018));
+        let group = (b[4] & 1) != 0;
+        if !own && !group {
+            return;
+        }
+        if own && f.kind == fkReply && self.tx_src == 1 && self.tx_stage == tsReplies {
+            self.mp_replied = self.mp_replied | ((1u16 << f.aid) & self.mp_mask);
+        }
+        // RXHDR[00h] frame type (GBATEK "Hardware RX Header")
+        let t: u16;
+        match ftype {
+            0 => t = if sub == 8 { 1 } else { 0 },
+            1 => {
+                if sub != 0xA {
+                    return; // only PS-poll is stored; ACKs and the like are not
+                }
+                t = 5;
+            }
+            2 => match fc & 0x03FC {
+                0x0228 => t = 0xC, // CMD
+                0x0218 => t = 0xD, // CMD ACK
+                0x0118 => t = 0xE, // REPLY
+                0x0158 => t = 0xF, // empty REPLY
+                _ => t = if b.len() <= 24 { 0xF } else { 8 },
+            },
+            _ => return,
+        }
+        // BSSID by the DS bits: none set addr3, FromDS addr2, ToDS addr1
+        let bss_at: isize = if ftype == 1 {
+            4
+        } else if !tods && !fromds {
+            16
+        } else if fromds && !tods {
+            10
+        } else if tods && !fromds {
+            4
         } else {
-            1u16
+            -1
         };
-        if (reg(w, 0x0E0) & bit) != 0 {
-            return;
-        }
-    }
-    if t == 0xC && (reg(w, 0x028) & 0xF) != 0 {
-        mp_slave_cmd(w, sched, f, at);
-    }
-    let mut flags = t | 0x0010;
-    if bss_match {
-        flags = flags | 0x8000;
-    }
-    if (get16(b, 22) & 0xF) != 0 || (fc & 0x0400) != 0 {
-        flags = flags | 0x0200;
-    }
-    if (fc & 0x0400) != 0 {
-        flags = flags | 0x0100;
-    }
-    if !rx_store(w, irq, f, flags) {
-        return;
-    }
-    w.rx_frames += 1;
-    stat_inc(w, irq, STAT_RX_OK);
-    *reg_mut(w, 0x1C4) = (reg(w, 0x1C4) & 0xFF00) | 0xFFu16.min((reg(w, 0x1C4) & 0xFF) + 1);
-    if (reg(w, 0x220) & 0x20) == 0 {
-        // the hardware's log at 5F6Eh..5F77h (GBATEK, Wifi RAM)
-        w.ram[0xFB7] = 0x0F01;
-        for i in 0..=2isize {
-            w.ram[(0xFB8 + i) as usize] = get16(b, 10 + 2 * i);
-        }
-        w.ram[0xFBB] = get16(b, 22);
-    }
-    set_if(w, irq, 1u16 << 0);
-    if own
-        && ftype != 1
-        && ![0xCu16, 0xD, 0xE, 0xF].contains(&t)
-        && w.air.is_some()
-        && f.sender < w.air.as_ref().unwrap().borrow().stations.len() as isize
-    {
-        // the hardware ACKs a station frame by itself
-        // PORT: Nim calls `got_ack` on the sender's Wifi at once; here mail
-        // for the AirLink (types.rs `AirMail`).
-        w.air.as_ref().unwrap().borrow_mut().mail.push(AirMail::amAck { station: f.sender, serial: f.serial });
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Events
-
-pub fn on_event(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
-    let now = sched.now;
-    let mut i = 0usize;
-    while i < w.rx.len() {
-        if !w.rx[i].started && w.rx[i].start_at <= now {
-            w.rx[i].started = true;
-            if rx_on(w) {
-                set_if(w, irq, 1u16 << 6); // IRQ06: receive starts
+        let bss_match = bss_at >= 0 && addr_is(b, bss_at, &self.reg_mac(0x020));
+        let filt = self.reg(0x0D0);
+        if group && !bss_match {
+            // another BSS's broadcast: W_RXFILTER bit 0 (GBATEK), or the per-type
+            // bits 9/10 (management) and 11 (control/data) of dswifi's registers.h
+            let typebit = if ftype == 0 { if sub == 8 { 0u16 } else { 0x0600u16 } } else { 0x0800u16 };
+            if (filt & (1u16 | typebit)) == 0 {
+                return;
             }
         }
-        if w.rx[i].started && w.rx[i].end_at <= now {
-            let s = w.rx.remove(i);
-            deliver(w, sched, irq, &s.f, s.end_at);
-        } else {
-            i += 1;
+        if t == 0xD && (filt & 0x0080) == 0 {
+            return;
+        }
+        if t == 0xF && (filt & 0x0100) == 0 {
+            return;
+        }
+        if ftype == 2 {
+            // W_RXFILTER2: drop data frames by their DS direction (dswifi registers.h)
+            let bit = if tods && fromds {
+                8u16
+            } else if fromds {
+                4u16
+            } else if tods {
+                2u16
+            } else {
+                1u16
+            };
+            if (self.reg(0x0E0) & bit) != 0 {
+                return;
+            }
+        }
+        if t == 0xC && (self.reg(0x028) & 0xF) != 0 {
+            self.mp_slave_cmd(sched, f, at);
+        }
+        let mut flags = t | 0x0010;
+        if bss_match {
+            flags = flags | 0x8000;
+        }
+        if (get16(b, 22) & 0xF) != 0 || (fc & 0x0400) != 0 {
+            flags = flags | 0x0200;
+        }
+        if (fc & 0x0400) != 0 {
+            flags = flags | 0x0100;
+        }
+        if !self.rx_store(irq, f, flags) {
+            return;
+        }
+        self.rx_frames += 1;
+        self.stat_inc(irq, STAT_RX_OK);
+        *self.reg_mut(0x1C4) = (self.reg(0x1C4) & 0xFF00) | 0xFFu16.min((self.reg(0x1C4) & 0xFF) + 1);
+        if (self.reg(0x220) & 0x20) == 0 {
+            // the hardware's log at 5F6Eh..5F77h (GBATEK, Wifi RAM)
+            self.ram[0xFB7] = 0x0F01;
+            for i in 0..=2isize {
+                self.ram[(0xFB8 + i) as usize] = get16(b, 10 + 2 * i);
+            }
+            self.ram[0xFBB] = get16(b, 22);
+        }
+        self.set_if(irq, 1u16 << 0);
+        if own
+            && ftype != 1
+            && ![0xCu16, 0xD, 0xE, 0xF].contains(&t)
+            && self.air.is_some()
+            && f.sender < self.air.as_ref().unwrap().borrow().stations.len() as isize
+        {
+            // the hardware ACKs a station frame by itself
+            // PORT: Nim calls `got_ack` on the sender's Wifi at once; here mail
+            // for the AirLink (types.rs `AirMail`).
+            self.air.as_ref().unwrap().borrow_mut().mail.push(AirMail::amAck { station: f.sender, serial: f.serial });
         }
     }
-    if w.reply_at >= 0 && w.reply_at <= now {
-        send_reply(w, sched);
+
+    // ---------------------------------------------------------------------------
+    // Events
+
+    pub fn on_event(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
+        let now = sched.now;
+        let mut i = 0usize;
+        while i < self.rx.len() {
+            if !self.rx[i].started && self.rx[i].start_at <= now {
+                self.rx[i].started = true;
+                if self.rx_on() {
+                    self.set_if(irq, 1u16 << 6); // IRQ06: receive starts
+                }
+            }
+            if self.rx[i].started && self.rx[i].end_at <= now {
+                let s = self.rx.remove(i);
+                self.deliver(sched, irq, &s.f, s.end_at);
+            } else {
+                i += 1;
+            }
+        }
+        if self.reply_at >= 0 && self.reply_at <= now {
+            self.send_reply(sched);
+        }
+        if self.tx_stage != tsIdle && self.tx_at <= now {
+            self.tx_step(sched, irq);
+        }
+        if self.irq15_at >= 0 && self.irq15_at <= now {
+            self.irq15_at = -1;
+            self.pre_beacon_irq(irq);
+        }
+        while self.us_running && self.next_ms <= now {
+            self.millisecond(sched, irq);
+            self.next_ms += us_to_cycles(US_PER_MS);
+        }
+        self.reschedule(sched);
     }
-    if w.tx_stage != tsIdle && w.tx_at <= now {
-        tx_step(w, sched, irq);
-    }
-    if w.irq15_at >= 0 && w.irq15_at <= now {
-        w.irq15_at = -1;
-        pre_beacon_irq(w, irq);
-    }
-    while w.us_running && w.next_ms <= now {
-        millisecond(w, sched, irq);
-        w.next_ms += us_to_cycles(US_PER_MS);
-    }
-    reschedule(w, sched);
 }
 
 // ---------------------------------------------------------------------------
@@ -1101,15 +1126,17 @@ pub fn fw24(fw: &[u8], o: isize) -> u32 {
     fw[o] as u32 | ((fw[o + 1] as u32) << 8) | ((fw[o + 2] as u32) << 16)
 }
 
-pub fn note_rf_write(w: &mut Wifi, index: isize, data: u32) {
-    if w.firmware.len() < 0x200 || w.firmware[0x40] == 3 {
-        return;
-    }
-    for ch in 1..=14isize {
-        let e = fw24(&w.firmware, 0xF2 + (ch - 1) * 6);
-        if e != 0 && e != 0xFFFFFF && (e >> 18) as isize == index && (e & 0x3FFFF) == data {
-            w.channel = ch;
+impl Wifi {
+    pub fn note_rf_write(&mut self, index: isize, data: u32) {
+        if self.firmware.len() < 0x200 || self.firmware[0x40] == 3 {
             return;
+        }
+        for ch in 1..=14isize {
+            let e = fw24(&self.firmware, 0xF2 + (ch - 1) * 6);
+            if e != 0 && e != 0xFFFFFF && (e >> 18) as isize == index && (e & 0x3FFFF) == data {
+                self.channel = ch;
+                return;
+            }
         }
     }
 }
@@ -1125,284 +1152,286 @@ pub fn bb_writable(i: isize) -> bool {
         || (0x67..=0x68).contains(&i)
 }
 
-pub fn bb_transfer(w: &mut Wifi, cnt: u16) {
-    let i = (cnt & 0xFF) as isize;
-    match cnt >> 12 {
-        5 => {
-            if bb_writable(i) {
-                w.bb[i as usize] = reg(w, 0x15A) as u8;
-            }
-        }
-        6 => *reg_mut(w, 0x15C) = w.bb[i as usize] as u16,
-        _ => {}
-    }
-}
-
-pub fn rf_transfer(w: &mut Wifi) {
-    let d2 = reg(w, 0x17C);
-    let d1 = reg(w, 0x17E);
-    if (reg(w, 0x184) & 0x100) != 0 {
-        // type 3: command in DATA2 bits 0-3, index/data in DATA1
-        let i = ((d1 >> 8) & 0x3F) as usize;
-        match d2 & 0xF {
-            5 => w.rf[i] = (d1 & 0xFF) as u32,
-            6 => *reg_mut(w, 0x17E) = (d1 & 0xFF00) | (w.rf[i] & 0xFF) as u16,
-            _ => {}
-        }
-    } else {
-        let i = ((d2 >> 2) & 0x1F) as isize;
-        if (d2 & 0x80) == 0 {
-            w.rf[i as usize] = (((d2 & 3) as u32) << 16) | d1 as u32;
-            let data = w.rf[i as usize];
-            note_rf_write(w, i, data);
-        } else {
-            *reg_mut(w, 0x17E) = (w.rf[i as usize] & 0xFFFF) as u16;
-            *reg_mut(w, 0x17C) = (d2 & !3u16) | ((w.rf[i as usize] >> 16) & 3) as u16;
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Register ports
-
-pub fn step_random(w: &mut Wifi, sched: &mut NdsScheduler) {
-    let steps = ((sched.now - w.random_at) / 2) % 0x5FD;
-    w.random_at = sched.now;
-    let mut x = w.random;
-    for _ in 0..steps {
-        x = (x & 1) ^ (((x << 1) | (x >> 10)) & 0x7FF);
-    }
-    w.random = x;
-}
-
-// PORT: dropped `trace` (when defined(wifilog)).
-
-pub fn read16_raw(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32) -> u16 {
-    let r = a & 0x7FFF;
-    if r >= 0x4000 {
-        // 0x4000-0x5FFF: wifi RAM; 0x6000-0x7FFF unused (Assumed: reads FFFFh)
-        return if r < 0x6000 { w.ram[((r - 0x4000) >> 1) as usize] } else { 0xFFFF };
-    }
-    let o = (a & 0x0FFE) as isize;
-    let result: u16;
-    match o {
-        0x000 => result = 0x1440, // W_ID (DS)
-        0x044 => {
-            result = w.random;
-            step_random(w, sched);
-        }
-        0x060 => {
-            // W_RXBUF_RD_DATA: read and advance, wrapping END -> BEGIN, then the gap
-            // (GBATEK W_RXBUF_GAP)
-            let ra = reg(w, 0x058) as isize;
-            result = w.ram[((ra >> 1) & 0xFFF) as usize];
-            let mut na = (ra + 2) & 0x1FFE;
-            if na == (reg(w, 0x052) & 0x1FFE) as isize {
-                na = (reg(w, 0x050) & 0x1FFE) as isize;
-            }
-            if na == reg(w, 0x062) as isize {
-                na = (na + 2 * reg(w, 0x064) as isize) & 0x1FFE;
-            }
-            *reg_mut(w, 0x058) = na as u16;
-            if reg(w, 0x05C) > 0 {
-                *reg_mut(w, 0x05C) = reg(w, 0x05C) - 1;
-                if reg(w, 0x05C) == 0 {
-                    set_if(w, irq, 1u16 << 9);
+impl Wifi {
+    pub fn bb_transfer(&mut self, cnt: u16) {
+        let i = (cnt & 0xFF) as isize;
+        match cnt >> 12 {
+            5 => {
+                if bb_writable(i) {
+                    self.bb[i as usize] = self.reg(0x15A) as u8;
                 }
             }
+            6 => *self.reg_mut(0x15C) = self.bb[i as usize] as u16,
+            _ => {}
         }
-        0x078 => result = reg(w, 0x068), // mirror of W_TXBUF_WR_ADDR
-        0x0F8 | 0x0FA | 0x0FC | 0x0FE => {
-            result = ((us_now(w, sched) >> ((o - 0x0F8) * 8)) & 0xFFFF) as u16;
+    }
+
+    pub fn rf_transfer(&mut self) {
+        let d2 = self.reg(0x17C);
+        let d1 = self.reg(0x17E);
+        if (self.reg(0x184) & 0x100) != 0 {
+            // type 3: command in DATA2 bits 0-3, index/data in DATA1
+            let i = ((d1 >> 8) & 0x3F) as usize;
+            match d2 & 0xF {
+                5 => self.rf[i] = (d1 & 0xFF) as u32,
+                6 => *self.reg_mut(0x17E) = (d1 & 0xFF00) | (self.rf[i] & 0xFF) as u16,
+                _ => {}
+            }
+        } else {
+            let i = ((d2 >> 2) & 0x1F) as isize;
+            if (d2 & 0x80) == 0 {
+                self.rf[i as usize] = (((d2 & 3) as u32) << 16) | d1 as u32;
+                let data = self.rf[i as usize];
+                self.note_rf_write(i, data);
+            } else {
+                *self.reg_mut(0x17E) = (self.rf[i as usize] & 0xFFFF) as u16;
+                *self.reg_mut(0x17C) = (d2 & !3u16) | ((self.rf[i as usize] >> 16) & 3) as u16;
+            }
         }
-        0x118 => result = cmd_count(w, sched),
-        0x1B0..=0x1BE | 0x1C0 | 0x1C4 | 0x1D0..=0x1DE => {
-            // statistics and multiplay error counters clear when read (GBATEK)
-            result = reg(w, o);
-            *reg_mut(w, o) = 0;
-            if o <= 0x1BE {
-                for (n, ba) in RXSTAT_BYTES.iter().enumerate() {
-                    if (ba & !1) == o {
-                        *reg_mut(w, 0x1AC) = reg(w, 0x1AC) & !(1u16 << n);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Register ports
+
+    pub fn step_random(&mut self, sched: &mut NdsScheduler) {
+        let steps = ((sched.now - self.random_at) / 2) % 0x5FD;
+        self.random_at = sched.now;
+        let mut x = self.random;
+        for _ in 0..steps {
+            x = (x & 1) ^ (((x << 1) | (x >> 10)) & 0x7FF);
+        }
+        self.random = x;
+    }
+
+    // PORT: dropped `trace` (when defined(wifilog)).
+
+    pub fn read16_raw(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32) -> u16 {
+        let r = a & 0x7FFF;
+        if r >= 0x4000 {
+            // 0x4000-0x5FFF: wifi RAM; 0x6000-0x7FFF unused (Assumed: reads FFFFh)
+            return if r < 0x6000 { self.ram[((r - 0x4000) >> 1) as usize] } else { 0xFFFF };
+        }
+        let o = (a & 0x0FFE) as isize;
+        let result: u16;
+        match o {
+            0x000 => result = 0x1440, // W_ID (DS)
+            0x044 => {
+                result = self.random;
+                self.step_random(sched);
+            }
+            0x060 => {
+                // W_RXBUF_RD_DATA: read and advance, wrapping END -> BEGIN, then the gap
+                // (GBATEK W_RXBUF_GAP)
+                let ra = self.reg(0x058) as isize;
+                result = self.ram[((ra >> 1) & 0xFFF) as usize];
+                let mut na = (ra + 2) & 0x1FFE;
+                if na == (self.reg(0x052) & 0x1FFE) as isize {
+                    na = (self.reg(0x050) & 0x1FFE) as isize;
+                }
+                if na == self.reg(0x062) as isize {
+                    na = (na + 2 * self.reg(0x064) as isize) & 0x1FFE;
+                }
+                *self.reg_mut(0x058) = na as u16;
+                if self.reg(0x05C) > 0 {
+                    *self.reg_mut(0x05C) = self.reg(0x05C) - 1;
+                    if self.reg(0x05C) == 0 {
+                        self.set_if(irq, 1u16 << 9);
                     }
                 }
             }
+            0x078 => result = self.reg(0x068), // mirror of W_TXBUF_WR_ADDR
+            0x0F8 | 0x0FA | 0x0FC | 0x0FE => {
+                result = ((self.us_now(sched) >> ((o - 0x0F8) * 8)) & 0xFFFF) as u16;
+            }
+            0x118 => result = self.cmd_count(sched),
+            0x1B0..=0x1BE | 0x1C0 | 0x1C4 | 0x1D0..=0x1DE => {
+                // statistics and multiplay error counters clear when read (GBATEK)
+                result = self.reg(o);
+                *self.reg_mut(o) = 0;
+                if o <= 0x1BE {
+                    for (n, ba) in RXSTAT_BYTES.iter().enumerate() {
+                        if (ba & !1) == o {
+                            *self.reg_mut(0x1AC) = self.reg(0x1AC) & !(1u16 << n);
+                        }
+                    }
+                }
+            }
+            _ => result = self.reg(o),
         }
-        _ => result = reg(w, o),
+        result
     }
-    result
-}
 
-pub fn read16(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32) -> u16 {
-    // PORT: dropped when defined(wifilog)
-    read16_raw(w, sched, irq, a)
-}
-
-pub fn write16(w: &mut Wifi, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32, v: u16) {
-    let r = a & 0x7FFF;
-    // PORT: dropped when defined(wifilog)
-    if r >= 0x4000 {
-        if r < 0x6000 {
-            w.ram[((r - 0x4000) >> 1) as usize] = v;
-        }
-        return;
+    pub fn read16(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32) -> u16 {
+        // PORT: dropped when defined(wifilog)
+        self.read16_raw(sched, irq, a)
     }
-    let o = (a & 0x0FFE) as isize;
-    let old = reg(w, o);
-    match o {
-        0x004 => {
-            *reg_mut(w, o) = (old & !0x9FFFu16) | (v & 0x9FFF);
-            if (v & 1) != 0 && (old & 1) == 0 {
-                *reg_mut(w, 0x034) = 2;
-                *reg_mut(w, 0x19C) = 0x0046;
-                *reg_mut(w, 0x214) = 9;
-                *reg_mut(w, 0x27C) = 5;
-            } else if (v & 1) == 0 && (old & 1) != 0 {
-                *reg_mut(w, 0x27C) = 0x000A;
+
+    pub fn write16(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32, v: u16) {
+        let r = a & 0x7FFF;
+        // PORT: dropped when defined(wifilog)
+        if r >= 0x4000 {
+            if r < 0x6000 {
+                self.ram[((r - 0x4000) >> 1) as usize] = v;
             }
-            if (v & 0x2000) != 0 {
-                for r in [0x056isize, 0x0C0, 0x0C4, 0x1A4] {
-                    *reg_mut(w, r) = 0;
+            return;
+        }
+        let o = (a & 0x0FFE) as isize;
+        let old = self.reg(o);
+        match o {
+            0x004 => {
+                *self.reg_mut(o) = (old & !0x9FFFu16) | (v & 0x9FFF);
+                if (v & 1) != 0 && (old & 1) == 0 {
+                    *self.reg_mut(0x034) = 2;
+                    *self.reg_mut(0x19C) = 0x0046;
+                    *self.reg_mut(0x214) = 9;
+                    *self.reg_mut(0x27C) = 5;
+                } else if (v & 1) == 0 && (old & 1) != 0 {
+                    *self.reg_mut(0x27C) = 0x000A;
                 }
-                *reg_mut(w, 0x278) = 0x000F;
-            }
-            if (v & 0x4000) != 0 {
-                for r in MODE_RST14 {
-                    *reg_mut(w, r) = reset_value(r);
+                if (v & 0x2000) != 0 {
+                    for r in [0x056isize, 0x0C0, 0x0C4, 0x1A4] {
+                        *self.reg_mut(r) = 0;
+                    }
+                    *self.reg_mut(0x278) = 0x000F;
                 }
-                w.short_preamble = false;
-            }
-            start_tx(w, sched);
-        }
-        0x010 => {
-            *reg_mut(w, o) = old & !v;
-            update_irq(w, irq);
-        }
-        0x012 => {
-            *reg_mut(w, o) = v;
-            update_irq(w, irq);
-        }
-        0x21C => set_if(w, irq, v),
-        0x030 => {
-            *reg_mut(w, o) = (old & !0xFF0Eu16) | (v & 0xFF0E);
-            if (v & 1) != 0 {
-                *reg_mut(w, 0x054) = reg(w, 0x056);
-            }
-            if (v & 0x80) != 0 {
-                *reg_mut(w, 0x098) = reg(w, 0x094);
-                *reg_mut(w, 0x094) = 0;
-            }
-        }
-        0x036 => {
-            *reg_mut(w, o) = v & 3;
-            latch_counter(w, sched);
-        }
-        0x03C => {
-            *reg_mut(w, o) = (old & !2u16) | (v & 2);
-            if (v & 2) != 0 && (reg(w, 0x036) & 1) == 0 {
-                // queued power-up; applied at once (Assumed: no measured delay), the
-                // RF then listening (Assumed: RX.ON, which drivers wait for)
-                *reg_mut(w, o) = reg(w, o) & !0x0302u16;
-                if w.tx_src < 0 {
-                    wake_rx(w);
+                if (v & 0x4000) != 0 {
+                    for r in MODE_RST14 {
+                        *self.reg_mut(r) = reset_value(r);
+                    }
+                    self.short_preamble = false;
                 }
-                set_if(w, irq, 1u16 << 11);
-                start_tx(w, sched);
+                self.start_tx(sched);
             }
-        }
-        0x040 => {
-            *reg_mut(w, o) = v & 0x8001;
-            if (v & 0x8000) != 0 {
+            0x010 => {
+                *self.reg_mut(o) = old & !v;
+                self.update_irq(irq);
+            }
+            0x012 => {
+                *self.reg_mut(o) = v;
+                self.update_irq(irq);
+            }
+            0x21C => self.set_if(irq, v),
+            0x030 => {
+                *self.reg_mut(o) = (old & !0xFF0Eu16) | (v & 0xFF0E);
                 if (v & 1) != 0 {
-                    *reg_mut(w, 0x03C) = reg(w, 0x03C) | 0x0200;
-                    *reg_mut(w, 0x034) = 2;
-                    *reg_mut(w, 0x0B0) = 0;
-                    *reg_mut(w, 0x19C) = 0x0046;
-                    *reg_mut(w, 0x214) = 9;
-                } else {
-                    *reg_mut(w, 0x03C) = reg(w, 0x03C) & !0x0200u16;
+                    *self.reg_mut(0x054) = self.reg(0x056);
+                }
+                if (v & 0x80) != 0 {
+                    *self.reg_mut(0x098) = self.reg(0x094);
+                    *self.reg_mut(0x094) = 0;
                 }
             }
-        }
-        0x070 => {
-            // W_TXBUF_WR_DATA: store and advance
-            let wa = reg(w, 0x068) as isize;
-            w.ram[((wa >> 1) & 0xFFF) as usize] = v;
-            let mut na = (wa + 2) & 0x1FFE;
-            if na == reg(w, 0x074) as isize {
-                na = (na + 2 * reg(w, 0x076) as isize) & 0x1FFE;
+            0x036 => {
+                *self.reg_mut(o) = v & 3;
+                self.latch_counter(sched);
             }
-            *reg_mut(w, 0x068) = na as u16;
-            if reg(w, 0x06C) > 0 {
-                *reg_mut(w, 0x06C) = reg(w, 0x06C) - 1;
-                if reg(w, 0x06C) == 0 {
-                    set_if(w, irq, 1u16 << 8);
+            0x03C => {
+                *self.reg_mut(o) = (old & !2u16) | (v & 2);
+                if (v & 2) != 0 && (self.reg(0x036) & 1) == 0 {
+                    // queued power-up; applied at once (Assumed: no measured delay), the
+                    // RF then listening (Assumed: RX.ON, which drivers wait for)
+                    *self.reg_mut(o) = self.reg(o) & !0x0302u16;
+                    if self.tx_src < 0 {
+                        self.wake_rx();
+                    }
+                    self.set_if(irq, 1u16 << 11);
+                    self.start_tx(sched);
                 }
             }
-        }
-        0x0AC => {
-            *reg_mut(w, 0x0B0) = reg(w, 0x0B0) & !(v & 0xF);
-        }
-        0x0AE => {
-            *reg_mut(w, 0x0B0) = reg(w, 0x0B0) | (v & 0xF);
-            start_tx(w, sched);
-        }
-        0x0B4 => {
-            for (bit, r) in [(0isize, 0x0A0isize), (1, 0x090), (2, 0x0A4), (3, 0x0A8), (6, 0x098), (7, 0x094)] {
-                if (v & (1u16 << bit)) != 0 {
-                    *reg_mut(w, r) = reg(w, r) & 0x7FFF;
+            0x040 => {
+                *self.reg_mut(o) = v & 0x8001;
+                if (v & 0x8000) != 0 {
+                    if (v & 1) != 0 {
+                        *self.reg_mut(0x03C) = self.reg(0x03C) | 0x0200;
+                        *self.reg_mut(0x034) = 2;
+                        *self.reg_mut(0x0B0) = 0;
+                        *self.reg_mut(0x19C) = 0x0046;
+                        *self.reg_mut(0x214) = 9;
+                    } else {
+                        *self.reg_mut(0x03C) = self.reg(0x03C) & !0x0200u16;
+                    }
                 }
             }
-        }
-        0x090 => {
-            // bit 15 only sticks while W_CMD_COUNT is running (GBATEK W_TXBUF_CMD)
-            *reg_mut(w, o) = if cmd_count(w, sched) == 0 { v & 0x7FFF } else { v };
-            start_tx(w, sched);
-        }
-        0x0A0 | 0x0A4 | 0x0A8 => {
-            *reg_mut(w, o) = v;
-            start_tx(w, sched);
-        }
-        0x0BC => {
-            *reg_mut(w, o) = v & 3;
-            w.short_preamble = (v & 4) != 0;
-        }
-        0x0E8 => {
-            *reg_mut(w, o) = v & 1;
-            latch_counter(w, sched);
-        }
-        0x0EA => {
-            *reg_mut(w, o) = v & 1;
-            if (v & 2) != 0 {
-                beacon_irq(w, sched, irq, true);
+            0x070 => {
+                // W_TXBUF_WR_DATA: store and advance
+                let wa = self.reg(0x068) as isize;
+                self.ram[((wa >> 1) & 0xFFF) as usize] = v;
+                let mut na = (wa + 2) & 0x1FFE;
+                if na == self.reg(0x074) as isize {
+                    na = (na + 2 * self.reg(0x076) as isize) & 0x1FFE;
+                }
+                *self.reg_mut(0x068) = na as u16;
+                if self.reg(0x06C) > 0 {
+                    *self.reg_mut(0x06C) = self.reg(0x06C) - 1;
+                    if self.reg(0x06C) == 0 {
+                        self.set_if(irq, 1u16 << 8);
+                    }
+                }
             }
-        }
-        0x0EE => {
-            latch_cmd_count(w, sched);
-            *reg_mut(w, o) = v & 1;
-        }
-        0x118 => {
-            *reg_mut(w, o) = v;
-            w.cmd_count_at = sched.now;
-        }
-        0x0F8 | 0x0FA | 0x0FC | 0x0FE => {
-            let sh = ((o - 0x0F8) * 8) as u64;
-            let cur = us_now(w, sched);
-            w.us_base = (cur & !(0xFFFFu64 << sh)) | ((v as u64) << sh);
-            w.us_base_at = sched.now;
-            latch_counter(w, sched);
-        }
-        0x158 => {
-            *reg_mut(w, o) = v;
-            bb_transfer(w, v);
-        }
-        0x17C => {
-            *reg_mut(w, o) = v;
-            rf_transfer(w);
-        }
-        _ => {
-            let m = w.masks[(o >> 1) as usize];
-            *reg_mut(w, o) = (old & !m) | (v & m);
+            0x0AC => {
+                *self.reg_mut(0x0B0) = self.reg(0x0B0) & !(v & 0xF);
+            }
+            0x0AE => {
+                *self.reg_mut(0x0B0) = self.reg(0x0B0) | (v & 0xF);
+                self.start_tx(sched);
+            }
+            0x0B4 => {
+                for (bit, r) in [(0isize, 0x0A0isize), (1, 0x090), (2, 0x0A4), (3, 0x0A8), (6, 0x098), (7, 0x094)] {
+                    if (v & (1u16 << bit)) != 0 {
+                        *self.reg_mut(r) = self.reg(r) & 0x7FFF;
+                    }
+                }
+            }
+            0x090 => {
+                // bit 15 only sticks while W_CMD_COUNT is running (GBATEK W_TXBUF_CMD)
+                *self.reg_mut(o) = if self.cmd_count(sched) == 0 { v & 0x7FFF } else { v };
+                self.start_tx(sched);
+            }
+            0x0A0 | 0x0A4 | 0x0A8 => {
+                *self.reg_mut(o) = v;
+                self.start_tx(sched);
+            }
+            0x0BC => {
+                *self.reg_mut(o) = v & 3;
+                self.short_preamble = (v & 4) != 0;
+            }
+            0x0E8 => {
+                *self.reg_mut(o) = v & 1;
+                self.latch_counter(sched);
+            }
+            0x0EA => {
+                *self.reg_mut(o) = v & 1;
+                if (v & 2) != 0 {
+                    self.beacon_irq(sched, irq, true);
+                }
+            }
+            0x0EE => {
+                self.latch_cmd_count(sched);
+                *self.reg_mut(o) = v & 1;
+            }
+            0x118 => {
+                *self.reg_mut(o) = v;
+                self.cmd_count_at = sched.now;
+            }
+            0x0F8 | 0x0FA | 0x0FC | 0x0FE => {
+                let sh = ((o - 0x0F8) * 8) as u64;
+                let cur = self.us_now(sched);
+                self.us_base = (cur & !(0xFFFFu64 << sh)) | ((v as u64) << sh);
+                self.us_base_at = sched.now;
+                self.latch_counter(sched);
+            }
+            0x158 => {
+                *self.reg_mut(o) = v;
+                self.bb_transfer(v);
+            }
+            0x17C => {
+                *self.reg_mut(o) = v;
+                self.rf_transfer();
+            }
+            _ => {
+                let m = self.masks[(o >> 1) as usize];
+                *self.reg_mut(o) = (old & !m) | (v & m);
+            }
         }
     }
 }

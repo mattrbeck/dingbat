@@ -590,24 +590,26 @@ pub fn new_config() -> Config {
     }
 }
 
-/// Every setting back to new_config()'s, keeping the user's data (file
-/// paths, recents, the explorer folder), the runtime headless flag and
-/// this process's file bookkeeping. A field added later resets too.
-pub fn reset_to_defaults(cfg: &mut Config) {
-    let mut d = new_config();
-    d.explorer_dir = cfg.explorer_dir.clone();
-    d.recents = cfg.recents.clone();
-    d.bios_path = cfg.bios_path.clone();
-    d.gb_bootrom_path = cfg.gb_bootrom_path.clone();
-    d.nds_bios9_path = cfg.nds_bios9_path.clone();
-    d.nds_bios7_path = cfg.nds_bios7_path.clone();
-    d.nds_firmware_path = cfg.nds_firmware_path.clone();
-    d.headless = cfg.headless;
-    d.fullscreen = cfg.fullscreen; // where the window is, not a setting
-    d.file_entries = cfg.file_entries.clone();
-    d.notice = cfg.notice.clone();
-    d.save_error = cfg.save_error.clone();
-    *cfg = d;
+impl Config {
+    /// Every setting back to new_config()'s, keeping the user's data (file
+    /// paths, recents, the explorer folder), the runtime headless flag and
+    /// this process's file bookkeeping. A field added later resets too.
+    pub fn reset_to_defaults(&mut self) {
+        let mut d = new_config();
+        d.explorer_dir = self.explorer_dir.clone();
+        d.recents = self.recents.clone();
+        d.bios_path = self.bios_path.clone();
+        d.gb_bootrom_path = self.gb_bootrom_path.clone();
+        d.nds_bios9_path = self.nds_bios9_path.clone();
+        d.nds_bios7_path = self.nds_bios7_path.clone();
+        d.nds_firmware_path = self.nds_firmware_path.clone();
+        d.headless = self.headless;
+        d.fullscreen = self.fullscreen; // where the window is, not a setting
+        d.file_entries = self.file_entries.clone();
+        d.notice = self.notice.clone();
+        d.save_error = self.save_error.clone();
+        *self = d;
+    }
 }
 
 /// The command line's BIOS choices. They hold for this run only: kept
@@ -645,63 +647,67 @@ pub fn gba_bios_file_ok(path: &str) -> bool {
     path.len() > 0 && file_exists(path)
 }
 
-pub fn boot_settings(cfg: &Config, ov: &BootOverrides) -> BootSettings {
-    let mut result = BootSettings {
-        bios_path: cfg.bios_path.clone(),
-        run_bios: cfg.run_bios,
-        use_hle: cfg.use_hle,
-        hle_after_bios: cfg.hle_after_bios,
-        ..Default::default()
-    };
-    if ov.use_hle {
-        result.use_hle = true;
-        result.run_bios = false;
-    }
-    if ov.hle_after_bios {
-        result.hle_after_bios = true;
-        result.run_bios = true;
-    }
-    if ov.bios_path.len() > 0 {
-        result.bios_path = ov.bios_path.clone();
-        // An explicit BIOS implies real-BIOS mode unless --hle* was passed
-        if !ov.use_hle && !ov.hle_after_bios {
-            result.use_hle = false;
+impl Config {
+    pub fn boot_settings(&self, ov: &BootOverrides) -> BootSettings {
+        let mut result = BootSettings {
+            bios_path: self.bios_path.clone(),
+            run_bios: self.run_bios,
+            use_hle: self.use_hle,
+            hle_after_bios: self.hle_after_bios,
+            ..Default::default()
+        };
+        if ov.use_hle {
+            result.use_hle = true;
+            result.run_bios = false;
         }
+        if ov.hle_after_bios {
+            result.hle_after_bios = true;
+            result.run_bios = true;
+        }
+        if ov.bios_path.len() > 0 {
+            result.bios_path = ov.bios_path.clone();
+            // An explicit BIOS implies real-BIOS mode unless --hle* was passed
+            if !ov.use_hle && !ov.hle_after_bios {
+                result.use_hle = false;
+            }
+        }
+        if let Some(r) = ov.run_bios {
+            result.run_bios = r;
+        }
+        result.gb_run_bios = result.run_bios;
+        // Without an image the core maps a stub that answers IRQs only: a BIOS
+        // call from anywhere but HLE, or an intro, would hang at the stub.
+        if !gba_bios_file_ok(&result.bios_path) && (!result.use_hle || result.run_bios) {
+            result.note = (if result.bios_path.len() == 0 {
+                "No GBA BIOS file is set".to_string()
+            } else {
+                format!("The GBA BIOS file {} is missing", result.bios_path)
+            }) + ", so GBA games use HLE and skip the intro.";
+            result.use_hle = true;
+            result.run_bios = false;
+        }
+        result
     }
-    if let Some(r) = ov.run_bios {
-        result.run_bios = r;
-    }
-    result.gb_run_bios = result.run_bios;
-    // Without an image the core maps a stub that answers IRQs only: a BIOS
-    // call from anywhere but HLE, or an intro, would hang at the stub.
-    if !gba_bios_file_ok(&result.bios_path) && (!result.use_hle || result.run_bios) {
-        result.note = (if result.bios_path.len() == 0 {
-            "No GBA BIOS file is set".to_string()
-        } else {
-            format!("The GBA BIOS file {} is missing", result.bios_path)
-        }) + ", so GBA games use HLE and skip the intro.";
-        result.use_hle = true;
-        result.run_bios = false;
-    }
-    result
 }
 
-/// The overrides in force, as the command line spelled them; "" for none.
-pub fn describe(ov: &BootOverrides) -> String {
-    let mut parts: Vec<String> = vec![];
-    if ov.use_hle {
-        parts.push("--hle".to_string());
+impl BootOverrides {
+    /// The overrides in force, as the command line spelled them; "" for none.
+    pub fn describe(&self) -> String {
+        let mut parts: Vec<String> = vec![];
+        if self.use_hle {
+            parts.push("--hle".to_string());
+        }
+        if self.hle_after_bios {
+            parts.push("--hle-after-bios".to_string());
+        }
+        if let Some(r) = self.run_bios {
+            parts.push(if r { "--run-bios" } else { "--skip-bios" }.to_string());
+        }
+        if self.bios_path.len() > 0 {
+            parts.push(format!("BIOS {}", self.bios_path));
+        }
+        parts.join(", ")
     }
-    if ov.hle_after_bios {
-        parts.push("--hle-after-bios".to_string());
-    }
-    if let Some(r) = ov.run_bios {
-        parts.push(if r { "--run-bios" } else { "--skip-bios" }.to_string());
-    }
-    if ov.bios_path.len() > 0 {
-        parts.push(format!("BIOS {}", ov.bios_path));
-    }
-    parts.join(", ")
 }
 
 /// Rev 2 (2026-09-30) turned pitch_correct_ff and audio_lowpass on: a rev-1
@@ -709,185 +715,190 @@ pub fn describe(ov: &BootOverrides) -> String {
 /// change, not a choice, so a rev-1 file takes the new defaults for them.
 pub const CONFIG_DEFAULTS_REV: isize = 2;
 
-pub fn parse_config(j: &JsonNode) -> Config {
-    let mut cfg = new_config();
-    let defaults_rev =
-        if j.has_key("defaults_rev") && j.idx("defaults_rev").is_int() { j.idx("defaults_rev").get_int(1) } else { 1 };
-    if j.has_key("explorer_dir") && j.idx("explorer_dir").is_string() {
-        cfg.explorer_dir = j.idx("explorer_dir").get_str(&get_current_dir());
-    }
-    if j.has_key("recents") && j.idx("recents").is_array() {
-        for r in j.idx("recents").elems() {
-            if r.is_string() {
-                cfg.recents.push(r.get_str(""));
-            }
-        }
-    }
-    if j.has_key("run_bios") {
-        cfg.run_bios = j.idx("run_bios").get_bool(false);
-    }
-    if j.has_key("volume") && j.idx("volume").is_int() {
-        cfg.volume = j.idx("volume").get_int(100).clamp(0, 100);
-    }
-    if j.has_key("mute") {
-        cfg.mute = j.idx("mute").get_bool(false);
-    }
-    if j.has_key("color_correction") {
-        cfg.color_correction = j.idx("color_correction").get_bool(true);
-    }
-    if j.has_key("video_filter") && j.idx("video_filter").is_string() {
-        match parse_enum_video_filter(&j.idx("video_filter").get_str("none")) {
-            Ok(v) => cfg.video_filter = v,
-            Err(_) => cfg.video_filter = vfNone,
-        }
-    }
-    if j.has_key("scanlines") {
-        // Migration: the old scanlines toggle became the LCD grid look, unless a
-        // smoothing filter was also named (the old UI let the filter win).
-        if j.idx("scanlines").get_bool(false) && cfg.video_filter == vfNone {
-            cfg.video_filter = vfGrid;
-        }
-    }
-    if j.has_key("lcd_response") {
-        // Two generations of stored value: a panel name from the six-way picker
-        // era, or a bool; parse_enabled maps the old names on.
-        cfg.lcd_response = if j.idx("lcd_response").is_string() {
-            parse_enabled(&j.idx("lcd_response").get_str("off"))
+impl JsonNode {
+    pub fn parse_config(&self) -> Config {
+        let mut cfg = new_config();
+        let defaults_rev = if self.has_key("defaults_rev") && self.idx("defaults_rev").is_int() {
+            self.idx("defaults_rev").get_int(1)
         } else {
-            j.idx("lcd_response").get_bool(false)
+            1
         };
-    } else if j.has_key("frame_blend") {
-        // Migration: the old interframe blend became the LCD response model.
-        cfg.lcd_response = j.idx("frame_blend").get_bool(false);
-    }
-    if j.has_key("preserve_aspect") {
-        cfg.preserve_aspect = j.idx("preserve_aspect").get_bool(true);
-    }
-    if j.has_key("rewind") {
-        cfg.rewind = j.idx("rewind").get_bool(true);
-    }
-    if j.has_key("pitch_correct_ff") && defaults_rev >= 2 {
-        cfg.pitch_correct_ff = j.idx("pitch_correct_ff").get_bool(true);
-    }
-    if j.has_key("audio_lowpass") && defaults_rev >= 2 {
-        cfg.audio_lowpass = j.idx("audio_lowpass").get_bool(true);
-    }
-    if j.has_key("fifo_interp") {
-        cfg.fifo_interp = j.idx("fifo_interp").get_bool(true);
-    }
-    if j.has_key("mp2k_hle") {
-        cfg.mp2k_hle = j.idx("mp2k_hle").get_bool(false);
-    }
-    if j.has_key("frame_size") && j.idx("frame_size").is_int() {
-        cfg.frame_size = j.idx("frame_size").get_int(3).clamp(1, 8);
-    }
-    if j.has_key("fullscreen") {
-        cfg.fullscreen = j.idx("fullscreen").get_bool(false);
-    }
-    // bios path is nested under "gba" key to match Crystal's config structure
-    let mut hle_key_present = false;
-    if j.has_key("gba") && j.idx("gba").is_object() {
-        let gba = j.idx("gba");
-        if gba.has_key("bios") && gba.idx("bios").is_string() {
-            cfg.bios_path = gba.idx("bios").get_str("");
+        if self.has_key("explorer_dir") && self.idx("explorer_dir").is_string() {
+            cfg.explorer_dir = self.idx("explorer_dir").get_str(&get_current_dir());
         }
-        if gba.has_key("hle") {
-            hle_key_present = true;
-            cfg.use_hle = gba.idx("hle").get_bool(false);
-        }
-        if gba.has_key("hle_after_bios") {
-            cfg.hle_after_bios = gba.idx("hle_after_bios").get_bool(false);
-        }
-    }
-    if !hle_key_present {
-        // Legacy configs predate the persisted SWI mode: HLE exactly when no BIOS
-        // file is configured
-        cfg.use_hle = cfg.bios_path.len() == 0;
-    }
-    if j.has_key("gb") && j.idx("gb").is_object() {
-        let gb = j.idx("gb");
-        if gb.has_key("bootrom") && gb.idx("bootrom").is_string() {
-            cfg.gb_bootrom_path = gb.idx("bootrom").get_str("");
-        }
-        if gb.has_key("rumble") && gb.idx("rumble").is_bool() {
-            cfg.gb_rumble = gb.idx("rumble").get_bool(true);
-        }
-        // No key -> OFF: a config predating the feature does not silently gain it.
-        if gb.has_key("sgb") && gb.idx("sgb").is_bool() {
-            cfg.sgb_enable = gb.idx("sgb").get_bool(false);
-        }
-        if gb.has_key("sgb_border") && gb.idx("sgb_border").is_bool() {
-            cfg.sgb_border = gb.idx("sgb_border").get_bool(true);
-        }
-    }
-    if j.has_key("nds") && j.idx("nds").is_object() {
-        let nds = j.idx("nds");
-        if nds.has_key("beta") && nds.idx("beta").is_bool() {
-            cfg.ds_beta = nds.idx("beta").get_bool(false);
-        }
-        for (key, field) in [
-            ("bios9", &mut cfg.nds_bios9_path),
-            ("bios7", &mut cfg.nds_bios7_path),
-            ("firmware", &mut cfg.nds_firmware_path),
-        ] {
-            if nds.has_key(key) && nds.idx(key).is_string() {
-                *field = nds.idx(key).get_str("");
+        if self.has_key("recents") && self.idx("recents").is_array() {
+            for r in self.idx("recents").elems() {
+                if r.is_string() {
+                    cfg.recents.push(r.get_str(""));
+                }
             }
         }
-        if nds.has_key("hd") && nds.idx("hd").is_int() {
-            cfg.nds_hd = nds.idx("hd").get_int(1).clamp(1, 4);
+        if self.has_key("run_bios") {
+            cfg.run_bios = self.idx("run_bios").get_bool(false);
         }
-        if nds.has_key("keybindings") && nds.idx("keybindings").is_object() {
-            cfg.nds_keybindings = HashMap::new();
-            for (k, v) in nds.idx("keybindings").pairs() {
+        if self.has_key("volume") && self.idx("volume").is_int() {
+            cfg.volume = self.idx("volume").get_int(100).clamp(0, 100);
+        }
+        if self.has_key("mute") {
+            cfg.mute = self.idx("mute").get_bool(false);
+        }
+        if self.has_key("color_correction") {
+            cfg.color_correction = self.idx("color_correction").get_bool(true);
+        }
+        if self.has_key("video_filter") && self.idx("video_filter").is_string() {
+            match parse_enum_video_filter(&self.idx("video_filter").get_str("none")) {
+                Ok(v) => cfg.video_filter = v,
+                Err(_) => cfg.video_filter = vfNone,
+            }
+        }
+        if self.has_key("scanlines") {
+            // Migration: the old scanlines toggle became the LCD grid look, unless a
+            // smoothing filter was also named (the old UI let the filter win).
+            if self.idx("scanlines").get_bool(false) && cfg.video_filter == vfNone {
+                cfg.video_filter = vfGrid;
+            }
+        }
+        if self.has_key("lcd_response") {
+            // Two generations of stored value: a panel name from the six-way picker
+            // era, or a bool; parse_enabled maps the old names on.
+            cfg.lcd_response = if self.idx("lcd_response").is_string() {
+                parse_enabled(&self.idx("lcd_response").get_str("off"))
+            } else {
+                self.idx("lcd_response").get_bool(false)
+            };
+        } else if self.has_key("frame_blend") {
+            // Migration: the old interframe blend became the LCD response model.
+            cfg.lcd_response = self.idx("frame_blend").get_bool(false);
+        }
+        if self.has_key("preserve_aspect") {
+            cfg.preserve_aspect = self.idx("preserve_aspect").get_bool(true);
+        }
+        if self.has_key("rewind") {
+            cfg.rewind = self.idx("rewind").get_bool(true);
+        }
+        if self.has_key("pitch_correct_ff") && defaults_rev >= 2 {
+            cfg.pitch_correct_ff = self.idx("pitch_correct_ff").get_bool(true);
+        }
+        if self.has_key("audio_lowpass") && defaults_rev >= 2 {
+            cfg.audio_lowpass = self.idx("audio_lowpass").get_bool(true);
+        }
+        if self.has_key("fifo_interp") {
+            cfg.fifo_interp = self.idx("fifo_interp").get_bool(true);
+        }
+        if self.has_key("mp2k_hle") {
+            cfg.mp2k_hle = self.idx("mp2k_hle").get_bool(false);
+        }
+        if self.has_key("frame_size") && self.idx("frame_size").is_int() {
+            cfg.frame_size = self.idx("frame_size").get_int(3).clamp(1, 8);
+        }
+        if self.has_key("fullscreen") {
+            cfg.fullscreen = self.idx("fullscreen").get_bool(false);
+        }
+        // bios path is nested under "gba" key to match Crystal's config structure
+        let mut hle_key_present = false;
+        if self.has_key("gba") && self.idx("gba").is_object() {
+            let gba = self.idx("gba");
+            if gba.has_key("bios") && gba.idx("bios").is_string() {
+                cfg.bios_path = gba.idx("bios").get_str("");
+            }
+            if gba.has_key("hle") {
+                hle_key_present = true;
+                cfg.use_hle = gba.idx("hle").get_bool(false);
+            }
+            if gba.has_key("hle_after_bios") {
+                cfg.hle_after_bios = gba.idx("hle_after_bios").get_bool(false);
+            }
+        }
+        if !hle_key_present {
+            // Legacy configs predate the persisted SWI mode: HLE exactly when no BIOS
+            // file is configured
+            cfg.use_hle = cfg.bios_path.len() == 0;
+        }
+        if self.has_key("gb") && self.idx("gb").is_object() {
+            let gb = self.idx("gb");
+            if gb.has_key("bootrom") && gb.idx("bootrom").is_string() {
+                cfg.gb_bootrom_path = gb.idx("bootrom").get_str("");
+            }
+            if gb.has_key("rumble") && gb.idx("rumble").is_bool() {
+                cfg.gb_rumble = gb.idx("rumble").get_bool(true);
+            }
+            // No key -> OFF: a config predating the feature does not silently gain it.
+            if gb.has_key("sgb") && gb.idx("sgb").is_bool() {
+                cfg.sgb_enable = gb.idx("sgb").get_bool(false);
+            }
+            if gb.has_key("sgb_border") && gb.idx("sgb_border").is_bool() {
+                cfg.sgb_border = gb.idx("sgb_border").get_bool(true);
+            }
+        }
+        if self.has_key("nds") && self.idx("nds").is_object() {
+            let nds = self.idx("nds");
+            if nds.has_key("beta") && nds.idx("beta").is_bool() {
+                cfg.ds_beta = nds.idx("beta").get_bool(false);
+            }
+            for (key, field) in [
+                ("bios9", &mut cfg.nds_bios9_path),
+                ("bios7", &mut cfg.nds_bios7_path),
+                ("firmware", &mut cfg.nds_firmware_path),
+            ] {
+                if nds.has_key(key) && nds.idx(key).is_string() {
+                    *field = nds.idx(key).get_str("");
+                }
+            }
+            if nds.has_key("hd") && nds.idx("hd").is_int() {
+                cfg.nds_hd = nds.idx("hd").get_int(1).clamp(1, 4);
+            }
+            if nds.has_key("keybindings") && nds.idx("keybindings").is_object() {
+                cfg.nds_keybindings = HashMap::new();
+                for (k, v) in nds.idx("keybindings").pairs() {
+                    let keycode = keycode_from_file_name(k);
+                    if keycode >= 0 {
+                        if let Ok(x) = parse_enum_ds_input(&v.get_str("")) {
+                            cfg.nds_keybindings.insert(keycode, x);
+                        }
+                    }
+                }
+            }
+            if nds.has_key("controller_bindings") && nds.idx("controller_bindings").is_object() {
+                cfg.nds_controller_bindings = HashMap::new();
+                for (k, v) in nds.idx("controller_bindings").pairs() {
+                    let button = controller_button_from_name(k);
+                    if button >= 0 {
+                        if let Ok(x) = parse_enum_ds_input(&v.get_str("")) {
+                            cfg.nds_controller_bindings.insert(button, x);
+                        }
+                    }
+                }
+            }
+        }
+        if self.has_key("keybindings") && self.idx("keybindings").is_object() {
+            cfg.keybindings = HashMap::new();
+            for (k, v) in self.idx("keybindings").pairs() {
                 let keycode = keycode_from_file_name(k);
+                let Ok(input_val) = input_from_name(&v.get_str("")) else { continue };
                 if keycode >= 0 {
-                    if let Ok(x) = parse_enum_ds_input(&v.get_str("")) {
-                        cfg.nds_keybindings.insert(keycode, x);
-                    }
+                    cfg.keybindings.insert(keycode, input_val);
                 }
             }
         }
-        if nds.has_key("controller_bindings") && nds.idx("controller_bindings").is_object() {
-            cfg.nds_controller_bindings = HashMap::new();
-            for (k, v) in nds.idx("controller_bindings").pairs() {
+        if self.has_key("controller_bindings") && self.idx("controller_bindings").is_object() {
+            cfg.controller_bindings = HashMap::new();
+            for (k, v) in self.idx("controller_bindings").pairs() {
                 let button = controller_button_from_name(k);
+                let Ok(input_val) = input_from_name(&v.get_str("")) else { continue };
                 if button >= 0 {
-                    if let Ok(x) = parse_enum_ds_input(&v.get_str("")) {
-                        cfg.nds_controller_bindings.insert(button, x);
-                    }
+                    cfg.controller_bindings.insert(button, input_val);
                 }
             }
         }
+        cfg
     }
-    if j.has_key("keybindings") && j.idx("keybindings").is_object() {
-        cfg.keybindings = HashMap::new();
-        for (k, v) in j.idx("keybindings").pairs() {
-            let keycode = keycode_from_file_name(k);
-            let Ok(input_val) = input_from_name(&v.get_str("")) else { continue };
-            if keycode >= 0 {
-                cfg.keybindings.insert(keycode, input_val);
-            }
-        }
-    }
-    if j.has_key("controller_bindings") && j.idx("controller_bindings").is_object() {
-        cfg.controller_bindings = HashMap::new();
-        for (k, v) in j.idx("controller_bindings").pairs() {
-            let button = controller_button_from_name(k);
-            let Ok(input_val) = input_from_name(&v.get_str("")) else { continue };
-            if button >= 0 {
-                cfg.controller_bindings.insert(button, input_val);
-            }
-        }
-    }
-    cfg
 }
 
 /// None when the text is not a config file (not YAML, or not a mapping).
 pub fn parse_config_text(text: &str) -> Option<Config> {
     if let Ok(docs) = load_to_json(text) {
         if docs.len() > 0 && docs[0].is_object() {
-            return Some(parse_config(&docs[0]));
+            return Some(docs[0].parse_config());
         }
     }
     None
@@ -960,89 +971,94 @@ fn nds_bindings(
     result
 }
 
-/// The file, one entry per key, each rendered as the lines it writes.
-/// Bindings are sorted so the same bindings always read the same.
-pub fn config_entries(cfg: &Config) -> Vec<ConfigEntry> {
-    let mut kb: Vec<(isize, String)> = vec![];
-    for (k, v) in &cfg.keybindings {
-        kb.push((v.ord(), format!("  {}: {}", keycode_file_name(*k), input_str(*v).to_ascii_lowercase())));
-    }
-    kb.sort();
-    let mut pad: Vec<(i32, String)> = vec![];
-    for (k, v) in &cfg.controller_bindings {
-        let name = controller_button_name(*k);
-        if name.len() > 0 {
-            pad.push((*k, format!("  {name}: {}", input_str(*v).to_ascii_lowercase())));
+impl Config {
+    /// The file, one entry per key, each rendered as the lines it writes.
+    /// Bindings are sorted so the same bindings always read the same.
+    pub fn config_entries(&self) -> Vec<ConfigEntry> {
+        let mut kb: Vec<(isize, String)> = vec![];
+        for (k, v) in &self.keybindings {
+            kb.push((v.ord(), format!("  {}: {}", keycode_file_name(*k), input_str(*v).to_ascii_lowercase())));
         }
-    }
-    pad.sort();
-    let mut kb_text = "keybindings:".to_string();
-    for (_, line) in &kb {
-        kb_text += "\n";
-        kb_text += line;
-    }
-    let mut pad_text = "controller_bindings:".to_string();
-    for (_, line) in &pad {
-        pad_text += "\n";
-        pad_text += line;
-    }
-    let mut recents_text = "recents:".to_string();
-    for r in &cfg.recents {
-        recents_text += "\n- ";
-        recents_text += &yaml_str(r);
-    }
-    let bios = if cfg.bios_path.len() > 0 { format!(" {}", yaml_str(&cfg.bios_path)) } else { String::new() };
-    let bootrom =
-        if cfg.gb_bootrom_path.len() > 0 { format!(" {}", yaml_str(&cfg.gb_bootrom_path)) } else { String::new() };
-    // The DS keys: "" (not written) at their defaults, so a file written with
-    // DS beta never touched is the file a build without it writes.
-    let e = |k: &str, t: String| (k.to_string(), t);
-    vec![
-        e("defaults_rev", format!("defaults_rev: {CONFIG_DEFAULTS_REV}")),
-        e("explorer_dir", format!("explorer_dir: {}", yaml_str(&cfg.explorer_dir))),
-        e("keybindings", kb_text),
-        e("controller_bindings", pad_text),
-        e("recents", recents_text),
-        e("run_bios", format!("run_bios: {}", cfg.run_bios)),
-        e("volume", format!("volume: {}", cfg.volume)),
-        e("mute", format!("mute: {}", cfg.mute)),
-        e("color_correction", format!("color_correction: {}", cfg.color_correction)),
-        e("video_filter", format!("video_filter: {}", video_filter_str(cfg.video_filter))),
-        e("lcd_response", format!("lcd_response: {}", cfg.lcd_response)),
-        e("preserve_aspect", format!("preserve_aspect: {}", cfg.preserve_aspect)),
-        e("rewind", format!("rewind: {}", cfg.rewind)),
-        e("pitch_correct_ff", format!("pitch_correct_ff: {}", cfg.pitch_correct_ff)),
-        e("audio_lowpass", format!("audio_lowpass: {}", cfg.audio_lowpass)),
-        e("fifo_interp", format!("fifo_interp: {}", cfg.fifo_interp)),
-        e("mp2k_hle", format!("mp2k_hle: {}", cfg.mp2k_hle)),
-        e("frame_size", format!("frame_size: {}", cfg.frame_size)),
-        e("fullscreen", format!("fullscreen: {}", cfg.fullscreen)),
-        e("gba.bios", format!("  bios:{bios}")),
-        e("gba.hle", format!("  hle: {}", cfg.use_hle)),
-        e("gba.hle_after_bios", format!("  hle_after_bios: {}", cfg.hle_after_bios)),
-        e("gb.bootrom", format!("  bootrom:{bootrom}")),
-        e("gb.rumble", format!("  rumble: {}", cfg.gb_rumble)),
-        e("gb.sgb", format!("  sgb: {}", cfg.sgb_enable)),
-        e("gb.sgb_border", format!("  sgb_border: {}", cfg.sgb_border)),
-        e("nds.beta", if cfg.ds_beta { "  beta: true".to_string() } else { String::new() }),
-        e("nds.bios9", nds_path("bios9", &cfg.nds_bios9_path)),
-        e("nds.bios7", nds_path("bios7", &cfg.nds_bios7_path)),
-        e("nds.firmware", nds_path("firmware", &cfg.nds_firmware_path)),
-        e("nds.hd", if cfg.nds_hd != 1 { format!("  hd: {}", cfg.nds_hd) } else { String::new() }),
-        e(
-            "nds.keybindings",
-            nds_bindings("keybindings", &cfg.nds_keybindings, &default_ds_keybindings(), keycode_file_name),
-        ),
-        e(
-            "nds.controller_bindings",
-            nds_bindings(
-                "controller_bindings",
-                &cfg.nds_controller_bindings,
-                &default_ds_controller_bindings(),
-                controller_button_name,
+        kb.sort();
+        let mut pad: Vec<(i32, String)> = vec![];
+        for (k, v) in &self.controller_bindings {
+            let name = controller_button_name(*k);
+            if name.len() > 0 {
+                pad.push((*k, format!("  {name}: {}", input_str(*v).to_ascii_lowercase())));
+            }
+        }
+        pad.sort();
+        let mut kb_text = "keybindings:".to_string();
+        for (_, line) in &kb {
+            kb_text += "\n";
+            kb_text += line;
+        }
+        let mut pad_text = "controller_bindings:".to_string();
+        for (_, line) in &pad {
+            pad_text += "\n";
+            pad_text += line;
+        }
+        let mut recents_text = "recents:".to_string();
+        for r in &self.recents {
+            recents_text += "\n- ";
+            recents_text += &yaml_str(r);
+        }
+        let bios = if self.bios_path.len() > 0 { format!(" {}", yaml_str(&self.bios_path)) } else { String::new() };
+        let bootrom = if self.gb_bootrom_path.len() > 0 {
+            format!(" {}", yaml_str(&self.gb_bootrom_path))
+        } else {
+            String::new()
+        };
+        // The DS keys: "" (not written) at their defaults, so a file written with
+        // DS beta never touched is the file a build without it writes.
+        let e = |k: &str, t: String| (k.to_string(), t);
+        vec![
+            e("defaults_rev", format!("defaults_rev: {CONFIG_DEFAULTS_REV}")),
+            e("explorer_dir", format!("explorer_dir: {}", yaml_str(&self.explorer_dir))),
+            e("keybindings", kb_text),
+            e("controller_bindings", pad_text),
+            e("recents", recents_text),
+            e("run_bios", format!("run_bios: {}", self.run_bios)),
+            e("volume", format!("volume: {}", self.volume)),
+            e("mute", format!("mute: {}", self.mute)),
+            e("color_correction", format!("color_correction: {}", self.color_correction)),
+            e("video_filter", format!("video_filter: {}", video_filter_str(self.video_filter))),
+            e("lcd_response", format!("lcd_response: {}", self.lcd_response)),
+            e("preserve_aspect", format!("preserve_aspect: {}", self.preserve_aspect)),
+            e("rewind", format!("rewind: {}", self.rewind)),
+            e("pitch_correct_ff", format!("pitch_correct_ff: {}", self.pitch_correct_ff)),
+            e("audio_lowpass", format!("audio_lowpass: {}", self.audio_lowpass)),
+            e("fifo_interp", format!("fifo_interp: {}", self.fifo_interp)),
+            e("mp2k_hle", format!("mp2k_hle: {}", self.mp2k_hle)),
+            e("frame_size", format!("frame_size: {}", self.frame_size)),
+            e("fullscreen", format!("fullscreen: {}", self.fullscreen)),
+            e("gba.bios", format!("  bios:{bios}")),
+            e("gba.hle", format!("  hle: {}", self.use_hle)),
+            e("gba.hle_after_bios", format!("  hle_after_bios: {}", self.hle_after_bios)),
+            e("gb.bootrom", format!("  bootrom:{bootrom}")),
+            e("gb.rumble", format!("  rumble: {}", self.gb_rumble)),
+            e("gb.sgb", format!("  sgb: {}", self.sgb_enable)),
+            e("gb.sgb_border", format!("  sgb_border: {}", self.sgb_border)),
+            e("nds.beta", if self.ds_beta { "  beta: true".to_string() } else { String::new() }),
+            e("nds.bios9", nds_path("bios9", &self.nds_bios9_path)),
+            e("nds.bios7", nds_path("bios7", &self.nds_bios7_path)),
+            e("nds.firmware", nds_path("firmware", &self.nds_firmware_path)),
+            e("nds.hd", if self.nds_hd != 1 { format!("  hd: {}", self.nds_hd) } else { String::new() }),
+            e(
+                "nds.keybindings",
+                nds_bindings("keybindings", &self.nds_keybindings, &default_ds_keybindings(), keycode_file_name),
             ),
-        ),
-    ]
+            e(
+                "nds.controller_bindings",
+                nds_bindings(
+                    "controller_bindings",
+                    &self.nds_controller_bindings,
+                    &default_ds_controller_bindings(),
+                    controller_button_name,
+                ),
+            ),
+        ]
+    }
 }
 
 pub fn entry_table(entries: &[ConfigEntry]) -> HashMap<String, String> {
@@ -1053,10 +1069,12 @@ pub fn entry_table(entries: &[ConfigEntry]) -> HashMap<String, String> {
     result
 }
 
-/// save_config would write the same settings for both (bindings compared
-/// as sets, whatever order they were made in).
-pub fn same_file(a: &Config, b: &Config) -> bool {
-    config_entries(a) == config_entries(b)
+impl Config {
+    /// save_config would write the same settings for both (bindings compared
+    /// as sets, whatever order they were made in).
+    pub fn same_file(&self, b: &Config) -> bool {
+        self.config_entries() == b.config_entries()
+    }
 }
 
 pub fn render_entries(entries: &[ConfigEntry]) -> String {
@@ -1107,7 +1125,7 @@ pub fn load_config_file(path: &str) -> Config {
         }
     }
     let mut result = result.unwrap_or_else(new_config);
-    result.file_entries = entry_table(&config_entries(&result));
+    result.file_entries = entry_table(&result.config_entries());
     result
 }
 
@@ -1115,60 +1133,62 @@ pub fn load_config() -> Config {
     load_config_file(&expand_tilde(&CONFIG_FILE))
 }
 
-/// Writes the keys this process changed since it last read or wrote the
-/// file, over the file as it is now: another dingbat window's changes to
-/// any other key survive. The write replaces the file in one step. Never
-/// fails: a failure is kept in `save_error` and reported once in `notice`,
-/// until a write succeeds.
-// PORT: `e.msg` is the Rust io::Error's text, not Nim's OSError/IOError text.
-pub fn save_config_file(cfg: &mut Config, path: &str) {
-    let current = config_entries(cfg);
-    let mut merged = current.clone();
-    let r = (|| -> Result<(), String> {
-        if let Some(parent) = std::path::Path::new(path).parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        if file_exists(path) {
-            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-            let on_disk = parse_config_text(&String::from_utf8_lossy(&bytes));
-            match on_disk {
-                None => {
-                    let aside = move_aside(path);
-                    if aside.len() == 0 {
-                        return Err(format!("{path} does not parse and could not be moved aside"));
-                    }
-                    cfg.notice = format!(
-                        "Your settings file had been damaged. It was kept as {aside} \
+impl Config {
+    /// Writes the keys this process changed since it last read or wrote the
+    /// file, over the file as it is now: another dingbat window's changes to
+    /// any other key survive. The write replaces the file in one step. Never
+    /// fails: a failure is kept in `save_error` and reported once in `notice`,
+    /// until a write succeeds.
+    // PORT: `e.msg` is the Rust io::Error's text, not Nim's OSError/IOError text.
+    pub fn save_config_file(&mut self, path: &str) {
+        let current = self.config_entries();
+        let mut merged = current.clone();
+        let r = (|| -> Result<(), String> {
+            if let Some(parent) = std::path::Path::new(path).parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            if file_exists(path) {
+                let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+                let on_disk = parse_config_text(&String::from_utf8_lossy(&bytes));
+                match on_disk {
+                    None => {
+                        let aside = move_aside(path);
+                        if aside.len() == 0 {
+                            return Err(format!("{path} does not parse and could not be moved aside"));
+                        }
+                        self.notice = format!(
+                            "Your settings file had been damaged. It was kept as {aside} \
                          and replaced with the current settings."
-                    );
-                }
-                Some(on_disk) => {
-                    let theirs = entry_table(&config_entries(&on_disk));
-                    for e in merged.iter_mut() {
-                        if cfg.file_entries.get(&e.0).map(|s| s.as_str()).unwrap_or("") == e.1
-                            && theirs.contains_key(&e.0)
-                        {
-                            e.1 = theirs[&e.0].clone();
+                        );
+                    }
+                    Some(on_disk) => {
+                        let theirs = entry_table(&on_disk.config_entries());
+                        for e in merged.iter_mut() {
+                            if self.file_entries.get(&e.0).map(|s| s.as_str()).unwrap_or("") == e.1
+                                && theirs.contains_key(&e.0)
+                            {
+                                e.1 = theirs[&e.0].clone();
+                            }
                         }
                     }
                 }
             }
+            write_file_atomic(path, render_entries(&merged).as_bytes(), true).map_err(|e| e.to_string())?;
+            self.file_entries = entry_table(&current);
+            self.save_error = String::new();
+            Ok(())
+        })();
+        if let Err(msg) = r {
+            if self.save_error.len() == 0 {
+                self.notice = format!("Settings could not be saved ({msg}). Changes last until dingbat quits.");
+            }
+            self.save_error = msg;
         }
-        write_file_atomic(path, render_entries(&merged).as_bytes(), true).map_err(|e| e.to_string())?;
-        cfg.file_entries = entry_table(&current);
-        cfg.save_error = String::new();
-        Ok(())
-    })();
-    if let Err(msg) = r {
-        if cfg.save_error.len() == 0 {
-            cfg.notice = format!("Settings could not be saved ({msg}). Changes last until dingbat quits.");
-        }
-        cfg.save_error = msg;
     }
-}
 
-pub fn save_config(cfg: &mut Config) {
-    save_config_file(cfg, &expand_tilde(&CONFIG_FILE))
+    pub fn save_config(&mut self) {
+        self.save_config_file(&expand_tilde(&CONFIG_FILE))
+    }
 }
 
 // ---------------------------------------------------------------------------

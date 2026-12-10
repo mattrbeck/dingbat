@@ -86,8 +86,8 @@ fn main() {
     for pad in 0..=2isize {
         std::fs::write(&tmp_rom, make_rom(&program(pad))).unwrap();
         let mut emu = new_gb("", &tmp_rom, true, false, false, true).unwrap();
-        gb_set_revision(&mut emu, grDmgABC);
-        post_init(&mut emu);
+        emu.gb_set_revision(grDmgABC);
+        emu.post_init();
         emu.cartridge.sav_path = String::new();
         let mut frame = 0;
         // PORT: Nim catches IndexDefect here; a Rust index panic aborts the
@@ -96,7 +96,7 @@ fn main() {
         let err = String::new();
         let mut black = 0; // object pixels on line 143, over every frame
         while frame < 120 {
-            step_frame(&mut emu);
+            emu.step_frame();
             frame += 1;
             for x in 0..GB_WIDTH {
                 if emu.ppu.framebuffer[(143 * GB_WIDTH + x) as usize] == DMG_COLORS[3] {

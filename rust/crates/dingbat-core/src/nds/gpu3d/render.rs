@@ -72,7 +72,7 @@ pub fn pack(r: i32, g: i32, b: i32, a: i32) -> u32 {
 // Texture memory
 
 pub fn page_ptr<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, reg: VramRegion, page: isize) -> RenderPage {
-    let mask = vram::page_banks(vram, reg, page);
+    let mask = vram.page_banks(reg, page);
     if mask == 0 {
         return rpZero;
     }
@@ -80,7 +80,7 @@ pub fn page_ptr<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, reg: VramReg
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
                 return rpVram(
-                    (vram::bank_ptr(vram, b) + ((page * 0x4000) & (vram::BANK_SIZE[b as usize] - 1)) as usize) as u32,
+                    (vram.bank_ptr(b) + ((page * 0x4000) & (vram::BANK_SIZE[b as usize] - 1)) as usize) as u32,
                 );
             }
         }
@@ -88,7 +88,7 @@ pub fn page_ptr<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, reg: VramReg
     let mut buf = vec![0u8; 0x4000];
     for &b in VramBank::ALL {
         if (mask & (1u16 << b.ord())) != 0 {
-            let src = vram::bank_ptr(vram, b);
+            let src = vram.bank_ptr(b);
             let base = ((page * 0x4000) & (vram::BANK_SIZE[b as usize] - 1)) as usize;
             for i in 0..0x4000usize {
                 buf[i] = buf[i] | vram.mem[src + base + i];
@@ -361,21 +361,23 @@ pub fn make_edge(sx: &[i32], sy: &[i32], a: isize, b: isize) -> Edge {
     result
 }
 
-pub fn advance(c: &mut Chain, sx: &[i32], sy: &[i32], n: isize, y: isize) -> bool {
-    let mut guard = 0isize;
-    while sy[c.nxt as usize] as isize <= y && guard < n {
-        c.cur = c.nxt;
-        c.nxt = (c.nxt + c.dir) % n;
-        guard += 1;
+impl Chain {
+    pub fn advance(&mut self, sx: &[i32], sy: &[i32], n: isize, y: isize) -> bool {
+        let mut guard = 0isize;
+        while sy[self.nxt as usize] as isize <= y && guard < n {
+            self.cur = self.nxt;
+            self.nxt = (self.nxt + self.dir) % n;
+            guard += 1;
+        }
+        if sy[self.nxt as usize] as isize <= y {
+            return false;
+        }
+        if self.built != self.cur * 16 + self.nxt {
+            self.e = make_edge(sx, sy, self.cur, self.nxt);
+            self.built = self.cur * 16 + self.nxt;
+        }
+        true
     }
-    if sy[c.nxt as usize] as isize <= y {
-        return false;
-    }
-    if c.built != c.cur * 16 + c.nxt {
-        c.e = make_edge(sx, sy, c.cur, c.nxt);
-        c.built = c.cur * 16 + c.nxt;
-    }
-    true
 }
 
 pub fn facing(verts: &[Vertex], first: isize, n: isize) -> f64 {
@@ -391,34 +393,36 @@ pub fn facing(verts: &[Vertex], first: isize, n: isize) -> f64 {
     a.x as f64 * m0 as f64 - a.y as f64 * m1 as f64 + a.w as f64 * m2 as f64
 }
 
-#[inline(always)]
-pub fn edge_x(e: &Edge, y: isize) -> i64 {
-    ((e.x0 as i64) << XSHIFT) + e.slope * (y as i64 - e.y0 as i64) - (if e.dec { 1i64 } else { 0i64 })
-}
-
-#[inline]
-pub fn edge_run(e: &Edge, y: isize, right: bool) -> Run {
-    if e.vert {
-        return if right {
-            Run { s: e.x0 - 1, e: e.x0, vert: true, ..Default::default() }
-        } else {
-            Run { s: e.x0, e: e.x0 + 1, vert: true, ..Default::default() }
-        };
+impl Edge {
+    #[inline(always)]
+    pub fn edge_x(&self, y: isize) -> i64 {
+        ((self.x0 as i64) << XSHIFT) + self.slope * (y as i64 - self.y0 as i64) - (if self.dec { 1i64 } else { 0i64 })
     }
-    let xa = edge_x(e, y);
-    if e.xmaj {
-        let st = e.slope.abs() & !511i64;
-        let xb = if e.dec { xa - st } else { xa + st };
-        Run {
-            s: ((core::cmp::min(xa, xb) + XHALF) >> XSHIFT) as i32,
-            e: ((core::cmp::max(xa, xb) + XHALF) >> XSHIFT) as i32,
-            xmaj: true,
-            inc: !e.dec,
-            ..Default::default()
+
+    #[inline]
+    pub fn edge_run(&self, y: isize, right: bool) -> Run {
+        if self.vert {
+            return if right {
+                Run { s: self.x0 - 1, e: self.x0, vert: true, ..Default::default() }
+            } else {
+                Run { s: self.x0, e: self.x0 + 1, vert: true, ..Default::default() }
+            };
         }
-    } else {
-        let p = (xa >> XSHIFT) as i32;
-        Run { s: p, e: p + 1, inc: !e.dec, ..Default::default() }
+        let xa = self.edge_x(y);
+        if self.xmaj {
+            let st = self.slope.abs() & !511i64;
+            let xb = if self.dec { xa - st } else { xa + st };
+            Run {
+                s: ((core::cmp::min(xa, xb) + XHALF) >> XSHIFT) as i32,
+                e: ((core::cmp::max(xa, xb) + XHALF) >> XSHIFT) as i32,
+                xmaj: true,
+                inc: !self.dec,
+                ..Default::default()
+            }
+        } else {
+            let p = (xa >> XSHIFT) as i32;
+            Run { s: p, e: p + 1, inc: !self.dec, ..Default::default() }
+        }
     }
 }
 
@@ -434,39 +438,41 @@ pub fn pfac(n: i64, d: i64, w0: i64, w1: i64, P: i64) -> i64 {
     if den == 0 { 0i64 } else { (num << P) / den }
 }
 
-#[inline]
-pub fn edge_end(e: &Edge, va: &[VAttr], y: isize, x: i32) -> EndAttr {
-    let A = &va[e.a as usize];
-    let B = &va[e.b as usize];
-    let n = y as i64 - e.y0 as i64;
-    let d = (e.y1 - e.y0) as i64;
-    let mut result = EndAttr::default();
-    result.x = x;
-    let nn = n << 38;
-    let fl = nn / d;
-    let fc = fl + (if fl * d != nn { 1i64 } else { 0i64 });
-    let li = |a: i64, b: i64| -> i64 {
-        let dd = b - a;
-        a + ((dd * (if dd >= 0 { fc } else { fl })) >> 38)
-    };
-    result.z = li(A.z, B.z);
-    if A.w == B.w {
-        for k in 0..=2 {
-            result.c[k] = li(A.c[k], B.c[k]);
+impl Edge {
+    #[inline]
+    pub fn edge_end(&self, va: &[VAttr], y: isize, x: i32) -> EndAttr {
+        let A = &va[self.a as usize];
+        let B = &va[self.b as usize];
+        let n = y as i64 - self.y0 as i64;
+        let d = (self.y1 - self.y0) as i64;
+        let mut result = EndAttr::default();
+        result.x = x;
+        let nn = n << 38;
+        let fl = nn / d;
+        let fc = fl + (if fl * d != nn { 1i64 } else { 0i64 });
+        let li = |a: i64, b: i64| -> i64 {
+            let dd = b - a;
+            a + ((dd * (if dd >= 0 { fc } else { fl })) >> 38)
+        };
+        result.z = li(A.z, B.z);
+        if A.w == B.w {
+            for k in 0..=2 {
+                result.c[k] = li(A.c[k], B.c[k]);
+            }
+            result.s = li(A.s, B.s);
+            result.t = li(A.t, B.t);
+            result.w = A.w;
+        } else {
+            let f = pfac(n, d, A.w, B.w, 9);
+            for k in 0..=2 {
+                result.c[k] = A.c[k] + ((B.c[k] - A.c[k]) * f >> 9);
+            }
+            result.s = A.s + ((B.s - A.s) * f >> 9);
+            result.t = A.t + ((B.t - A.t) * f >> 9);
+            result.w = A.w + ((B.w - A.w) * f >> 9);
         }
-        result.s = li(A.s, B.s);
-        result.t = li(A.t, B.t);
-        result.w = A.w;
-    } else {
-        let f = pfac(n, d, A.w, B.w, 9);
-        for k in 0..=2 {
-            result.c[k] = A.c[k] + ((B.c[k] - A.c[k]) * f >> 9);
-        }
-        result.s = A.s + ((B.s - A.s) * f >> 9);
-        result.t = A.t + ((B.t - A.t) * f >> 9);
-        result.w = A.w + ((B.w - A.w) * f >> 9);
+        result
     }
-    result
 }
 
 #[inline(always)]
@@ -529,42 +535,46 @@ pub fn blend_texel<const S: usize>(
     }
 }
 
-#[inline]
-pub fn span_step(L: &EndAttr, R: &EndAttr) -> SpanStep {
-    let len = (R.x - L.x) as i64;
-    let d = core::cmp::max(1i64, len);
-    let c9 = |e: &EndAttr| -> bool {
-        (0i64..=511i64).contains(&e.c[0]) && (0i64..=511i64).contains(&e.c[1]) && (0i64..=511i64).contains(&e.c[2])
-    };
-    let zw = |e: &EndAttr| -> bool { (0i64..=0xFF_FFFFi64).contains(&e.z) && (1i64..=0xFF_FFFFi64).contains(&e.w) };
-    SpanStep {
-        d,
-        q: (1i64 << 38) / d,
-        rr: (1i64 << 38) % d,
-        n: -2,
-        len,
-        zk: (1i64 << 18) / d,
-        eqw: L.w == R.w,
-        inr: c9(L) && c9(R) && zw(L) && zw(R),
-        ..Default::default()
+impl EndAttr {
+    #[inline]
+    pub fn span_step(&self, R: &EndAttr) -> SpanStep {
+        let len = (R.x - self.x) as i64;
+        let d = core::cmp::max(1i64, len);
+        let c9 = |e: &EndAttr| -> bool {
+            (0i64..=511i64).contains(&e.c[0]) && (0i64..=511i64).contains(&e.c[1]) && (0i64..=511i64).contains(&e.c[2])
+        };
+        let zw = |e: &EndAttr| -> bool { (0i64..=0xFF_FFFFi64).contains(&e.z) && (1i64..=0xFF_FFFFi64).contains(&e.w) };
+        SpanStep {
+            d,
+            q: (1i64 << 38) / d,
+            rr: (1i64 << 38) % d,
+            n: -2,
+            len,
+            zk: (1i64 << 18) / d,
+            eqw: self.w == R.w,
+            inr: c9(self) && c9(R) && zw(self) && zw(R),
+            ..Default::default()
+        }
     }
 }
 
-#[inline(always)]
-pub fn step_to(sp: &mut SpanStep, n: i64) {
-    if n == sp.n + 1 {
-        sp.f += sp.q;
-        sp.acc += sp.rr;
-        if sp.acc >= sp.d {
-            sp.acc -= sp.d;
-            sp.f += 1;
+impl SpanStep {
+    #[inline(always)]
+    pub fn step_to(&mut self, n: i64) {
+        if n == self.n + 1 {
+            self.f += self.q;
+            self.acc += self.rr;
+            if self.acc >= self.d {
+                self.acc -= self.d;
+                self.f += 1;
+            }
+        } else if n != self.n {
+            let nn = n << 38;
+            self.f = nn / self.d;
+            self.acc = nn - self.f * self.d;
         }
-    } else if n != sp.n {
-        let nn = n << 38;
-        sp.f = nn / sp.d;
-        sp.acc = nn - sp.f * sp.d;
+        self.n = n;
     }
-    sp.n = n;
 }
 
 pub const K_SIMPLE: isize = 1;
@@ -620,7 +630,7 @@ pub fn plot_k<const S: usize, const K: isize>(
         w = L.w;
     } else {
         if (K & K_PERSP) == 0 {
-            step_to(sp, n);
+            sp.step_to(n);
             fl = sp.f;
             fc = fl + (if sp.acc != 0 { 1i64 } else { 0i64 });
         }
@@ -886,26 +896,28 @@ pub fn fill<const S: usize>(
     by_kind!(c, sp, K_INR, go!(0), go);
 }
 
-pub fn aa_cov(e: &Edge, y: isize, x: isize, right: bool, lend: i32) -> i32 {
-    if e.vert {
-        return 31;
-    }
-    if !e.xmaj {
-        let xm = (edge_x(e, y) + edge_x(e, y + 1)) / 2 - ((x as i64) << XSHIFT);
-        let num = (if right { xm } else { (1i64 << XSHIFT) - xm }).clamp(0i64, 1i64 << XSHIFT);
-        if right {
-            return core::cmp::min(31i64, (32 * num) >> XSHIFT) as i32;
+impl Edge {
+    pub fn aa_cov(&self, y: isize, x: isize, right: bool, lend: i32) -> i32 {
+        if self.vert {
+            return 31;
         }
-        return (31 - ((32 * ((1i64 << XSHIFT) - num)) >> XSHIFT)).clamp(0i64, 31i64) as i32;
+        if !self.xmaj {
+            let xm = (self.edge_x(y) + self.edge_x(y + 1)) / 2 - ((x as i64) << XSHIFT);
+            let num = (if right { xm } else { (1i64 << XSHIFT) - xm }).clamp(0i64, 1i64 << XSHIFT);
+            if right {
+                return core::cmp::min(31i64, (32 * num) >> XSHIFT) as i32;
+            }
+            return (31 - ((32 * ((1i64 << XSHIFT) - num)) >> XSHIFT)).clamp(0i64, 31i64) as i32;
+        }
+        let inc = (((1i64 << 28) - 1) * (self.y1 - self.y0) as i64) / (((self.x1 - self.x0) as i64).abs() << XSHIFT);
+        let mut start = core::cmp::min(self.edge_x(y), self.edge_x(y + 1));
+        if right {
+            start = core::cmp::max(start, (lend as i64) << XSHIFT);
+        }
+        let h = ((((x as i64) << XSHIFT) + XHALF - start) * inc) >> XSHIFT;
+        let v = if right { 1023 - h } else { h };
+        (v >> 5).clamp(0i64, 31i64) as i32
     }
-    let inc = (((1i64 << 28) - 1) * (e.y1 - e.y0) as i64) / (((e.x1 - e.x0) as i64).abs() << XSHIFT);
-    let mut start = core::cmp::min(edge_x(e, y), edge_x(e, y + 1));
-    if right {
-        start = core::cmp::max(start, (lend as i64) << XSHIFT);
-    }
-    let h = ((((x as i64) << XSHIFT) + XHALF - start) * inc) >> XSHIFT;
-    let v = if right { 1023 - h } else { h };
-    (v >> 5).clamp(0i64, 31i64) as i32
 }
 
 #[inline]
@@ -1008,7 +1020,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         }
         let L = EndAttr { x: sx[li], c: va[li].c, s: va[li].s, t: va[li].t, z: va[li].z, w: va[li].w };
         let R = EndAttr { x: sx[ri], c: va[ri].c, s: va[ri].s, t: va[ri].t, z: va[ri].z, w: va[ri].w };
-        let mut sp = span_step(&L, &R);
+        let mut sp = L.span_step(&R);
         charge(r, ymin as isize, sx[li] as isize, core::cmp::max(sx[ri] as isize, sx[li] as isize + 1));
         if !P {
             return;
@@ -1056,7 +1068,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
     for y in core::cmp::max(0, ymin as isize)..core::cmp::min(HS, ymax as isize) {
         let mut ok = true;
         for k in 0..=1 {
-            if !advance(&mut chains[k], &sx, &sy, n, y) {
+            if !chains[k].advance(&sx, &sy, n, y) {
                 ok = false;
             }
         }
@@ -1068,16 +1080,16 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         let rfull = full || (le0.x0 == re0.x0 && le0.y0 == re0.y0 && le0.x1 == re0.x1 && le0.y1 == re0.y1);
         let rim = y == ymin as isize || y == ymax as isize - 1;
         let last_flat = flat_bottom && y == ymax as isize - 1;
-        let xl = edge_x(&le0, y);
-        let xr = edge_x(&re0, y);
+        let xl = le0.edge_x(y);
+        let xr = re0.edge_x(y);
         if xl > xr || (xl == xr && le0.slope > re0.slope) {
             let pl = re0.clone();
             let pr = le0.clone();
-            let mut lr = edge_run(&pl, y, true);
+            let mut lr = pl.edge_run(y, true);
             if pl.vert && lr.s < 0 {
                 lr = Run { s: 0, e: 1, vert: true, ..Default::default() };
             }
-            let rr = edge_run(&pr, y, false);
+            let rr = pr.edge_run(y, false);
             let lfill = rfull || !(pl.xmaj && !pl.dec);
             let rfill = if pr.xmaj { rfull || !pr.dec } else { rfull || pl.vert };
             let xs: i32 = if lfill { if pl.xmaj { lr.e - 1 } else { lr.s } } else { lr.e };
@@ -1087,9 +1099,9 @@ pub fn draw_polygon<const S: usize, const P: bool>(
                 if !P {
                     continue;
                 }
-                let EL = edge_end(&pl, &va, y, xs);
-                let ER = edge_end(&pr, &va, y, xe + 1);
-                let mut sp = span_step(&EL, &ER);
+                let EL = pl.edge_end(&va, y, xs);
+                let ER = pr.edge_end(&va, y, xe + 1);
+                let mut sp = EL.span_step(&ER);
                 macro_rules! edge_dot {
                     ($x:expr, $e:expr, $right:expr, $cx:expr) => {{
                         let x: i32 = $x;
@@ -1099,7 +1111,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
                             } else if $e.vert {
                                 0i32
                             } else {
-                                aa_cov(&$e, y, $cx as isize, $right, 0)
+                                $e.aa_cov(y, $cx as isize, $right, 0)
                             };
                             plot(r, vram, &c, x as isize, y, &EL, &ER, &mut sp, true, cv, 0);
                         }
@@ -1148,17 +1160,17 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         }
         let le = le0;
         let re = re0;
-        let L = edge_run(&le, y, false);
-        let R = edge_run(&re, y, true);
+        let L = le.edge_run(y, false);
+        let R = re.edge_run(y, true);
         charge(r, y, L.s as isize, R.e as isize);
         if !P {
             continue;
         }
         let yl = if le.amaj && le.dec { y + 1 } else { y };
         let yr = if re.amaj && !re.dec && !re.vert { y + 1 } else { y };
-        let EL = edge_end(&le, &va, yl, L.s);
-        let ER = edge_end(&re, &va, yr, R.e);
-        let mut sp = span_step(&EL, &ER);
+        let EL = le.edge_end(&va, yl, L.s);
+        let ER = re.edge_end(&va, yr, R.e);
+        let mut sp = EL.span_step(&ER);
         let lrole = if L.xmaj { if L.inc { ROLE_BOTTOM } else { ROLE_TOP } } else { ROLE_LEFT };
         let rrole = if R.xmaj { if R.inc { ROLE_TOP } else { ROLE_BOTTOM } } else { ROLE_RIGHT };
         let mrole = if y == ymin as isize {
@@ -1170,11 +1182,11 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         };
         if wire && y != ymin as isize && !last_flat {
             for x in core::cmp::max(0, L.s as isize)..core::cmp::min(WS, L.e as isize) {
-                let cv = if aa { aa_cov(&le, y, x, false, 0) } else { 31i32 };
+                let cv = if aa { le.aa_cov(y, x, false, 0) } else { 31i32 };
                 plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, lrole);
             }
             for x in core::cmp::max(0, core::cmp::max(R.s, L.e) as isize)..core::cmp::min(WS, R.e as isize) {
-                let cv = if aa { aa_cov(&re, y, x, true, L.e) } else { 31i32 };
+                let cv = if aa { re.aa_cov(y, x, true, L.e) } else { 31i32 };
                 plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, rrole);
             }
             continue;
@@ -1183,7 +1195,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         let rdraw = rfull || (R.xmaj && R.inc) || R.vert || (last_flat && R.xmaj);
         if aa {
             for x in core::cmp::max(0, L.s as isize)..core::cmp::min(WS, L.e as isize) {
-                let cv = aa_cov(&le, y, x, false, 0);
+                let cv = le.aa_cov(y, x, false, 0);
                 plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, lrole);
             }
             fill(
@@ -1200,7 +1212,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
                 mrole,
             );
             for x in core::cmp::max(0, core::cmp::max(R.s, L.e) as isize)..core::cmp::min(WS, R.e as isize) {
-                let cv = aa_cov(&re, y, x, true, L.e);
+                let cv = re.aa_cov(y, x, true, L.e);
                 plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, rrole);
             }
             continue;

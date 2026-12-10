@@ -5,9 +5,7 @@
 //! RollbackSession modes are in `link_net_modes.rs`.
 use super::*;
 use dingbat_core::common::rewind::{REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, new_rewind};
-use dingbat_core::gba::{
-    Gba, Link, capture_state, handle_input, new_link, restore_state, state_checksum, step_frame_link,
-};
+use dingbat_core::gba::{Gba, Link, new_link};
 use std::collections::HashMap;
 
 pub use super::link_net_modes::{netlink_test, rollback_net_test, rollback_sync_test, spec_link_bench, spec_link_test};
@@ -22,7 +20,7 @@ pub fn link_test(rom1: &str, rom2: &str, bios_path: &str, timeout: isize, contra
 
     let mut frames = 0;
     while frames < timeout && !(linktest_finished(&lnk.cores[0]) && linktest_finished(&lnk.cores[1])) {
-        step_frame_link(&mut lnk);
+        lnk.step_frame_link();
         frames += 1;
     }
 
@@ -76,7 +74,7 @@ pub fn gb_link_test(rom1: &str, rom2: &str, timeout: isize) -> i32 {
 
     let mut frames = 0;
     while frames < timeout && !(done(&lnk.cores[0]) && done(&lnk.cores[1])) {
-        gbcore::step_frame_link(&mut lnk);
+        lnk.step_frame_link();
         frames += 1;
     }
 
@@ -137,14 +135,14 @@ pub fn attach_test(rom: &str, bios_path: &str, timeout: isize, attach_after: isi
     // Cable-less: the ROM sits in its negotiate loop, both units reading SI=1.
     for _ in 0..attach_after {
         for g in cores.iter_mut() {
-            gbacore::step_frame(g);
+            g.step_frame();
         }
     }
     // new_link rebinds each core's SIO driver without touching CPU/memory state.
     let mut lnk = new_link(cores);
     let mut frames = 0;
     while frames < timeout && !(linktest_finished(&lnk.cores[0]) && linktest_finished(&lnk.cores[1])) {
-        step_frame_link(&mut lnk);
+        lnk.step_frame_link();
         frames += 1;
     }
 
@@ -191,14 +189,14 @@ pub fn rewind_test(rom_path: &str, bios_path: &str) -> i32 {
         ($emu:expr, $core:ident) => {{
             let emu = &mut *$emu;
             for f in 1..=TOTAL_FRAMES {
-                $core::step_frame(emu);
-                if rw.maybe_push(emu, &mut |g| $core::state_payload(g), None) {
+                emu.step_frame();
+                if rw.maybe_push(emu, &mut |g| g.state_payload(), None) {
                     snapshots += 1;
                     if snapshots == 1 {
-                        ref_first = $core::state_payload(emu);
+                        ref_first = emu.state_payload();
                     }
                     if snapshots == 20 {
-                        ref_mid = $core::state_payload(emu);
+                        ref_mid = emu.state_payload();
                     }
                 }
             }
@@ -214,12 +212,12 @@ pub fn rewind_test(rom_path: &str, bios_path: &str) -> i32 {
             }
             let mid_ok = popped == ref_mid;
             println!("REWIND mid-chain:  {}", if mid_ok { "MATCH" } else { "MISMATCH" });
-            if let Err(e) = $core::apply_state_payload(emu, &popped) {
+            if let Err(e) = emu.apply_state_payload(&popped) {
                 die(&e.to_string());
             }
-            let apply_ok = $core::state_payload(emu) == ref_mid;
+            let apply_ok = emu.state_payload() == ref_mid;
             for _ in 1..=10 {
-                $core::step_frame(emu);
+                emu.step_frame();
             }
             println!("REWIND apply:      {}", if apply_ok { "MATCH" } else { "MISMATCH" });
             let mut last: Vec<u8> = Vec::new();
@@ -245,12 +243,12 @@ pub fn rewind_test(rom_path: &str, bios_path: &str) -> i32 {
         let actual_bios = if is_hle { "" } else { bios_path };
         let mut emu = ok_or_die(gbacore::new_gba(actual_bios, rom_path, false, is_hle, false));
         emu.test_output = Some(Box::new(new_test_output()));
-        ok_or_die(gbacore::post_init(&mut emu));
+        ok_or_die(emu.post_init());
         drive!(emu, gbacore)
     } else {
         let mut emu = ok_or_die(gbcore::new_gb("", rom_path, true, false, false, false));
         emu.test_output = Some(Box::new(new_test_output()));
-        gbcore::post_init(&mut emu);
+        emu.post_init();
         drive!(emu, gbcore)
     }
 }
@@ -302,12 +300,12 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
 
     let apply = |link: &mut Link, s0: u32, s1: u32| {
         for &inp in Input::ALL {
-            handle_input(&mut link.cores[0], inp, (s0 >> inp.ord()) & 1 != 0);
-            handle_input(&mut link.cores[1], inp, (s1 >> inp.ord()) & 1 != 0);
+            link.cores[0].handle_input(inp, (s0 >> inp.ord()) & 1 != 0);
+            link.cores[1].handle_input(inp, (s1 >> inp.ord()) & 1 != 0);
         }
     };
     let restore = |link: &mut Link, s: &dingbat_core::gba::LinkSnapshot| {
-        if let Err(e) = restore_state(link, s) {
+        if let Err(e) = link.restore_state(s) {
             die(&e.to_string());
         }
     };
@@ -315,9 +313,9 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
     let mut truth = make_link();
     for f in 0..FRAMES {
         apply(&mut truth, script[f][0], script[f][1]);
-        step_frame_link(&mut truth);
+        truth.step_frame_link();
     }
-    let want_sum = state_checksum(&mut truth);
+    let want_sum = truth.state_checksum();
 
     // Foundation checks: the rollback machinery primitives.
     let mut foundation = true;
@@ -332,72 +330,72 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
         let mut t2 = make_link();
         for f in 0..FRAMES {
             apply(&mut t2, script[f][0], script[f][1]);
-            step_frame_link(&mut t2);
+            t2.step_frame_link();
         }
-        note("determinism", state_checksum(&mut t2) == want_sum);
+        note("determinism", t2.state_checksum() == want_sum);
     }
     {
         // (2) capture/restore round-trip (older snapshot onto newer state).
         let mut l = make_link();
         for f in 0..20 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        let snap = capture_state(&mut l);
+        let snap = l.capture_state();
         for f in 20..40 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        let sumA = state_checksum(&mut l);
+        let sumA = l.state_checksum();
         restore(&mut l, &snap);
         for f in 20..40 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        note("restore round-trip", state_checksum(&mut l) == sumA);
+        note("restore round-trip", l.state_checksum() == sumA);
     }
     {
         // (3) chained restore: continuous vs snapshot-restore-snapshot-restore.
         let mut cont = make_link();
         for f in 0..20 {
             apply(&mut cont, script[f][0], script[f][1]);
-            step_frame_link(&mut cont);
+            cont.step_frame_link();
         }
-        let sumCont = state_checksum(&mut cont);
+        let sumCont = cont.state_checksum();
         let mut l = make_link();
         for f in 0..10 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        let s = capture_state(&mut l);
+        let s = l.capture_state();
         restore(&mut l, &s);
         for f in 10..15 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        let s = capture_state(&mut l);
+        let s = l.capture_state();
         restore(&mut l, &s);
         for f in 15..20 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        note("chained restore", state_checksum(&mut l) == sumCont);
+        note("chained restore", l.state_checksum() == sumCont);
     }
     {
         // (4) capture on a never-stepped core (frame -1), restore, replay.
         let mut a = make_link();
         for f in 0..5 {
             apply(&mut a, script[f][0], script[f][1]);
-            step_frame_link(&mut a);
+            a.step_frame_link();
         }
         let mut b = make_link();
-        let s = capture_state(&mut b);
+        let s = b.capture_state();
         restore(&mut b, &s);
         for f in 0..5 {
             apply(&mut b, script[f][0], script[f][1]);
-            step_frame_link(&mut b);
+            b.step_frame_link();
         }
-        note("frame(-1) capture", state_checksum(&mut a) == state_checksum(&mut b));
+        note("frame(-1) capture", a.state_checksum() == b.state_checksum());
     }
     {
         // (5) THE failing pattern: restore an OLDER snapshot onto a link that was
@@ -405,25 +403,25 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
         let mut l = make_link();
         for f in 0..10 {
             apply(&mut l, script[f][0], script[f][1]);
-            step_frame_link(&mut l);
+            l.step_frame_link();
         }
-        let snap10 = capture_state(&mut l);
+        let snap10 = l.capture_state();
         for f in 10..14 {
             apply(&mut l, script[f][0], 0);
-            step_frame_link(&mut l); // predict empty p1
+            l.step_frame_link(); // predict empty p1
         }
         restore(&mut l, &snap10); // older onto newer
         apply(&mut l, script[10][0], script[10][1]);
-        step_frame_link(&mut l); // replay frame 10 real
-        let sumR = state_checksum(&mut l);
+        l.step_frame_link(); // replay frame 10 real
+        let sumR = l.state_checksum();
         let mut c = make_link();
         for f in 0..10 {
             apply(&mut c, script[f][0], script[f][1]);
-            step_frame_link(&mut c);
+            c.step_frame_link();
         }
         apply(&mut c, script[10][0], script[10][1]);
-        step_frame_link(&mut c);
-        note("restore-older-onto-newer + replay", sumR == state_checksum(&mut c));
+        c.step_frame_link();
+        note("restore-older-onto-newer + replay", sumR == c.state_checksum());
     }
     {
         // (6) SIOMULTI0-3 receive latches survive capture/restore: they are
@@ -432,7 +430,7 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
         let mut l = make_link();
         l.cores[0].serial.multi_recv = [0x1111u16, 0x2222, 0x3333, 0x4444];
         l.cores[1].serial.multi_recv = [0xAAAAu16, 0xBBBB, 0xCCCC, 0xDDDD];
-        let snap = capture_state(&mut l);
+        let snap = l.capture_state();
         l.cores[0].serial.multi_recv = [0u16, 0, 0, 0]; // a live round clobbers
         l.cores[1].serial.multi_recv = [0xFFFFu16, 0xFFFF, 0xFFFF, 0xFFFF];
         restore(&mut l, &snap);
@@ -451,7 +449,7 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
     let mut link = make_link();
     let mut used1 = [0u32; FRAMES]; // p1 input actually applied per frame
     let mut confirmed: isize = -1; // highest frame with REAL p1 applied
-    let mut confCkpt = capture_state(&mut link); // state AT `confirmed` (pure real)
+    let mut confCkpt = link.capture_state(); // state AT `confirmed` (pure real)
     let mut present: isize = -1; // highest frame simulated
     let mut rollbacks = 0;
 
@@ -470,7 +468,7 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
             let k: isize = $k;
             used1[k as usize] = predictP1(k, confirmed);
             apply(&mut link, script[k as usize][0], used1[k as usize]);
-            step_frame_link(&mut link);
+            link.step_frame_link();
         }};
     }
 
@@ -495,11 +493,11 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
             restore(&mut link, &confCkpt);
             for k in (confirmed + 1)..=g {
                 apply(&mut link, script[k as usize][0], script[k as usize][1]);
-                step_frame_link(&mut link);
+                link.step_frame_link();
                 used1[k as usize] = script[k as usize][1];
             }
             confirmed = g;
-            confCkpt = capture_state(&mut link);
+            confCkpt = link.capture_state();
             for k in (g + 1)..=present {
                 stepFrame!(k);
             }
@@ -511,11 +509,11 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
         restore(&mut link, &confCkpt);
         for k in (confirmed + 1)..FRAMES as isize {
             apply(&mut link, script[k as usize][0], script[k as usize][1]);
-            step_frame_link(&mut link);
+            link.step_frame_link();
         }
         confirmed = FRAMES as isize - 1;
     }
-    let got_sum = state_checksum(&mut link);
+    let got_sum = link.state_checksum();
     let loopMatches = rollbacks > 0
         && got_sum == want_sum
         && ew32(&truth.cores[0], 0) == ew32(&link.cores[0], 0)
@@ -558,7 +556,7 @@ pub fn docboy_run_pair(
     let mut next_check = DocboyCheckInterval;
     let mut last = String::new();
     while ticks <= max_ticks {
-        gbcore::step_frame_link(&mut lnk);
+        lnk.step_frame_link();
         ticks += 70224;
         if ticks >= next_check {
             while ticks >= next_check {

@@ -1016,14 +1016,14 @@ fn run(st: &mut State) -> isize {
         t.check(at != elsewhere, "the game reads the point: its readout moves");
         dingbat_nds_touch(st, 0, 0, 0);
         dingbat_set_input(st, 10, 1);
-        t.check((nds::input::extkeyin(&ios_nds_core(st).unwrap().input) & 1) == 0, "X reaches EXTKEYIN");
+        t.check((ios_nds_core(st).unwrap().input.extkeyin() & 1) == 0, "X reaches EXTKEYIN");
         dingbat_set_input(st, 11, 1);
-        t.check((nds::input::extkeyin(&ios_nds_core(st).unwrap().input) & 2) == 0, "Y reaches EXTKEYIN");
+        t.check((ios_nds_core(st).unwrap().input.extkeyin() & 2) == 0, "Y reaches EXTKEYIN");
         dingbat_set_input(st, 10, 0);
         dingbat_set_input(st, 11, 0);
-        t.check((nds::input::extkeyin(&ios_nds_core(st).unwrap().input) & 3) == 3, "and let go");
+        t.check((ios_nds_core(st).unwrap().input.extkeyin() & 3) == 3, "and let go");
         dingbat_set_input(st, 4, 1);
-        t.check((nds::input::keyinput(&ios_nds_core(st).unwrap().input) & 1) == 0, "A reaches KEYINPUT");
+        t.check((ios_nds_core(st).unwrap().input.keyinput() & 1) == 0, "A reaches KEYINPUT");
         dingbat_set_input(st, 4, 0);
         let open = takeState(st);
         dingbat_nds_set_lid(st, 1);

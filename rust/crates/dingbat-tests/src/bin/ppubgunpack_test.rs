@@ -310,7 +310,7 @@ fn make_emu() -> Box<Gba> {
         std::fs::write(&rom_path, &rom).unwrap();
     }
     let mut result = new_gba("", rom_path.to_str().unwrap(), false, true, false).unwrap();
-    post_init(&mut result).unwrap();
+    result.post_init().unwrap();
     result
 }
 
@@ -407,7 +407,7 @@ fn render_three_ways(
     for i in 0..240 {
         emu.ppu.layer_palettes[b][i] = 0xE7;
     }
-    render_reg_bg(emu, bg);
+    emu.render_reg_bg(bg);
     let fast = emu.ppu.layer_palettes[b];
     let mut canary_ok = true;
     if bg < 3 {
@@ -420,7 +420,7 @@ fn render_three_ways(
     for i in 0..240 {
         emu.ppu.layer_palettes[b][i] = 0xE7;
     }
-    render_reg_bg_scalar(emu, bg);
+    emu.render_reg_bg_scalar(bg);
     let slow = emu.ppu.layer_palettes[b];
 
     let ctx = |gba: &Gba| -> String {
@@ -468,8 +468,8 @@ fn seed_vram(gba: &mut Gba) {
 
 fn test_renderer(emu: &mut Gba) {
     println!("render_reg_bg (SWAR) == render_reg_bg_scalar == independent model");
-    ppu_write(emu, 0x000, 0); // mode 0
-    ppu_write(emu, 0x001, 0x0F); // BG0-3 enabled
+    emu.ppu_write(0x000, 0); // mode 0
+    emu.ppu_write(0x001, 0x0F); // BG0-3 enabled
     let mut cov = Coverage::default();
     let mut bad_fast = String::new();
     let mut bad_model = String::new();
@@ -572,8 +572,8 @@ fn test_renderer(emu: &mut Gba) {
 // vacuous for it; 8bpp against the independent model is asserted separately.
 fn test_8bpp_unchanged(emu: &mut Gba) {
     println!("8bpp output is unchanged (checked against the independent model)");
-    ppu_write(emu, 0x000, 0);
-    ppu_write(emu, 0x001, 0x0F);
+    emu.ppu_write(0x000, 0);
+    emu.ppu_write(0x001, 0x0F);
     reseed(0x1F83D9ABFB41BD6Bu64);
     seed_vram(emu);
     let mut cov = Coverage::default();

@@ -11,9 +11,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{
-    FLAG_Q, FLAG_T, arm_fixed, exec_arm_k, exec_thumb_k, mode, new_arm_cpu, set_cpsr, step, thumb, thumb_fixed,
-};
+use dingbat_core::nds::cpu::{FLAG_Q, FLAG_T, arm_fixed, new_arm_cpu, thumb_fixed};
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
 use std::marker::PhantomData;
@@ -156,12 +154,12 @@ fn new_test_cpu<B: ArmBus>(base_cycles: i64) -> TestCpu<B> {
 
 fn v5() -> TestCpu<V5Bus> {
     let mut result = new_test_cpu::<V5Bus>(2);
-    set_cpsr(&mut result, mSYS as u32);
+    result.set_cpsr(mSYS as u32);
     result
 }
 fn v4() -> TestCpu<V4Bus> {
     let mut result = new_test_cpu::<V4Bus>(4);
-    set_cpsr(&mut result, mSYS as u32);
+    result.set_cpsr(mSYS as u32);
     result
 }
 
@@ -170,14 +168,14 @@ fn run_arm<B: ArmBus>(c: &mut TestCpu<B>, instr: u32, at: u32) {
     B::write32(&mut c.bus, at, instr);
     c.cpsr = c.cpsr & !FLAG_T;
     c.next_pc = at;
-    step::<B>(&mut c.bus);
+    c.bus.cpu_step::<B>();
 }
 
 fn run_thumb<B: ArmBus>(c: &mut TestCpu<B>, instr: u16, at: u32) {
     B::write16(&mut c.bus, at, instr);
     c.cpsr = c.cpsr | FLAG_T;
     c.next_pc = at;
-    step::<B>(&mut c.bus);
+    c.bus.cpu_step::<B>();
 }
 
 const DATA: u32 = 0x1000u32;
@@ -257,12 +255,12 @@ fn main() {
         fill(&mut c);
         c.r[13] = 0x5555;
         c.r[14] = 0;
-        set_cpsr(&mut c, mIRQ as u32);
+        c.set_cpsr(mIRQ as u32);
         c.r[13] = DATA;
         c.r[14] = 0;
         run_arm(&mut c, 0xE8FD4000u32, 0x100);
         check("ldm^ writeback in irq bank", c.r[13] == DATA + 4 && c.r[14] == 0);
-        set_cpsr(&mut c, mSYS as u32);
+        c.set_cpsr(mSYS as u32);
         check("ldm^ loads usr r14", c.r[14] == 0xA0000000u32 && c.r[13] == 0x5555);
     }
     {
@@ -281,25 +279,25 @@ fn main() {
         c.r[0] = DATA;
         V5Bus::write32(&mut c.bus, DATA, 0x2001u32);
         run_arm(&mut c, 0xE590F000u32, 0x100); // ldr pc, [r0]
-        check("v5 ldr pc interworks", thumb(&c) && c.next_pc == 0x2000);
+        check("v5 ldr pc interworks", c.thumb() && c.next_pc == 0x2000);
         let mut n = v5();
         n.r[0] = DATA;
         n.no_load_interwork = true;
         V5Bus::write32(&mut n.bus, DATA, 0x2001u32);
         run_arm(&mut n, 0xE590F000u32, 0x100);
-        check("v5 ldr pc with CP15 bit 15", !thumb(&n) && n.next_pc == 0x2000);
+        check("v5 ldr pc with CP15 bit 15", !n.thumb() && n.next_pc == 0x2000);
         let mut d = v4();
         d.r[0] = DATA;
         V4Bus::write32(&mut d.bus, DATA, 0x2001u32);
         run_arm(&mut d, 0xE590F000u32, 0x100);
-        check("v4 ldr pc stays ARM", !thumb(&d) && d.next_pc == 0x2000);
+        check("v4 ldr pc stays ARM", !d.thumb() && d.next_pc == 0x2000);
     }
     {
         let mut c = v5();
         c.r[13] = DATA;
         V5Bus::write32(&mut c.bus, DATA, 0x3000u32);
         run_thumb(&mut c, 0xBD00u16, 0x100); // pop {pc}
-        check("v5 pop pc to ARM", !thumb(&c) && c.next_pc == 0x3000 && c.r[13] == DATA + 4);
+        check("v5 pop pc to ARM", !c.thumb() && c.next_pc == 0x3000 && c.r[13] == DATA + 4);
     }
 
     // --- Halfword loads -----------------------------------------------------
@@ -367,16 +365,16 @@ fn main() {
     {
         let mut c = v5();
         run_arm(&mut c, 0xFA000040u32, 0x100); // blx #0x100 (at 0x100)
-        check("blx imm", thumb(&c) && c.next_pc == 0x208 && c.r[14] == 0x104);
+        check("blx imm", c.thumb() && c.next_pc == 0x208 && c.r[14] == 0x104);
         let mut h = v5();
         run_arm(&mut h, 0xFB000040u32, 0x100); // H = 1: +2
-        check("blx imm H", thumb(&h) && h.next_pc == 0x20A);
+        check("blx imm H", h.thumb() && h.next_pc == 0x20A);
     }
     {
         let mut c = v5();
         c.r[0] = 0x400;
         run_thumb(&mut c, 0x4780u16, 0x100); // blx r0
-        check("thumb blx reg", !thumb(&c) && c.next_pc == 0x400 && c.r[14] == 0x103);
+        check("thumb blx reg", !c.thumb() && c.next_pc == 0x400 && c.r[14] == 0x103);
     }
 
     // --- Coprocessors -------------------------------------------------------
@@ -393,12 +391,12 @@ fn main() {
         let mut d = v4();
         d.r[0] = 99;
         run_arm(&mut d, 0xEE100E10u32, 0x100); // mrc p14, 0, r0, c0, c0, 0
-        check("v4 mrc p14 no trap", mode(&d) == mSYS as u32 && d.r[0] == 0);
+        check("v4 mrc p14 no trap", d.mode() == mSYS as u32 && d.r[0] == 0);
         run_arm(&mut d, 0xEE100F10u32, 0x100); // mrc p15
-        check("v4 mrc p15 traps", mode(&d) == mUND as u32 && d.next_pc == 0x04);
+        check("v4 mrc p15 traps", d.mode() == mUND as u32 && d.next_pc == 0x04);
         let mut c = v5();
         run_arm(&mut c, 0xEE100E10u32, 0x100);
-        check("v5 mrc p14 traps", mode(&c) == mUND as u32);
+        check("v5 mrc p14 traps", c.mode() == mUND as u32);
     }
 
     // --- ARMv5-only opcodes on the ARM7 (arm7wrestler) ----------------------
@@ -411,7 +409,7 @@ fn main() {
         run_arm(&mut d, 0xE04020D1u32, 0x100); // ldrd r2, [r0], #-1
         check(
             "v4 ldrd: no load, base written back",
-            d.r[2] == 1 && d.r[3] == 2 && d.r[0] == DATA - 1 && mode(&d) == mSYS as u32,
+            d.r[2] == 1 && d.r[3] == 2 && d.r[0] == DATA - 1 && d.mode() == mSYS as u32,
         );
         let mut e = v4();
         e.r[0] = 5;
@@ -419,14 +417,14 @@ fn main() {
         e.r[2] = 0x7000;
         e.r[3] = 0x5000_0000;
         run_arm(&mut e, 0xE1410382u32, 0x100); // smlalbb: nothing happens
-        check("v4 smlalbb is a no-op", e.r[0] == 5 && e.r[1] == 0x7000 && mode(&e) == mSYS as u32);
+        check("v4 smlalbb is a no-op", e.r[0] == 5 && e.r[1] == 0x7000 && e.mode() == mSYS as u32);
         let mut f = v4();
         f.r[1] = 1;
         run_arm(&mut f, 0xE16F0F11u32, 0x100); // clz: undefined
-        check("v4 clz undefined", mode(&f) == mUND as u32);
+        check("v4 clz undefined", f.mode() == mUND as u32);
         let mut g = v4();
         run_arm(&mut g, 0xFA000040u32, 0x100); // cond NV: undefined on v4
-        check("v4 cond NV undefined", mode(&g) == mUND as u32);
+        check("v4 cond NV undefined", g.mode() == mUND as u32);
     }
 
     // --- PSR ----------------------------------------------------------------

@@ -74,10 +74,10 @@ fn rom_file(code: &[isize], cgb: bool, isr: &[isize]) -> String {
 
 fn run(rom: &str, spec: &str, frames: isize) -> Box<Gb> {
     let mut result = new_gb("", rom, true, false, false, false).unwrap();
-    post_init(&mut result);
+    result.post_init();
     arm_timed_inputs(&mut result, &parse_timed_inputs(spec).unwrap());
     for _ in 0..frames {
-        step_frame(&mut result);
+        result.step_frame();
     }
     result
 }

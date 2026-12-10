@@ -40,7 +40,7 @@ fn press(emu: &mut Gb, keys: &str) {
     j.b = keys.contains('b');
     j.start = keys.contains('s');
     j.jselect = keys.contains('e');
-    joypad_update(emu);
+    emu.joypad_update();
 }
 
 fn write_ppm(path: &str, buf: &[u16], dmg: bool) {
@@ -79,22 +79,22 @@ fn main() {
 
     // The model token decides which machine the probes run on.
     let mut emu = or_die(new_gb("", &args[0], true, false, want_cgb, !want_cgb));
-    gb_set_revision(&mut emu, rev);
-    post_init(&mut emu);
+    emu.gb_set_revision(rev);
+    emu.post_init();
 
     if args.len() == 5 && args[4].len() > 0 {
         for step in args[4].split(',') {
             let parts: Vec<&str> = step.split(':').collect();
             press(&mut emu, if parts.len() > 1 { parts[1] } else { "" });
             for _ in 0..parse_int(parts[0]) {
-                step_frame(&mut emu);
+                emu.step_frame();
             }
         }
         press(&mut emu, "");
     }
 
     for _ in 0..frames {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
     let dmg = !emu.cgb_enabled;
     write_ppm(&args[3], &emu.ppu.framebuffer, dmg);

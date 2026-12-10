@@ -137,7 +137,7 @@ impl Trace {
             CNT.with(|c| c.set(0));
             PH.with(|c| c.set(0xcbf29ce484222325u64));
             TH.with(|c| c.set(PH.with(|c| c.get())));
-            step_frame(emu);
+            emu.step_frame();
             super::next_frame(frame);
             outs.push(format!(
                 "{}:{}:{}:{}",

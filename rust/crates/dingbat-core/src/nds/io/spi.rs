@@ -35,47 +35,49 @@ pub fn new_spi(firmware: Vec<u8>) -> Spi {
     result
 }
 
-pub fn user_settings_offset(s: &Spi) -> isize {
-    let o = (s.firmware[0x20] as isize | ((s.firmware[0x21] as isize) << 8)) * 8;
-    if o <= 0 || o + 0x200 > s.firmware.len() as isize { 0x3FE00 } else { o }
-}
+impl Spi {
+    pub fn user_settings_offset(&self) -> isize {
+        let o = (self.firmware[0x20] as isize | ((self.firmware[0x21] as isize) << 8)) * 8;
+        if o <= 0 || o + 0x200 > self.firmware.len() as isize { 0x3FE00 } else { o }
+    }
 
-pub fn settings_crc_ok(s: &Spi, a: isize) -> bool {
-    let mut crc = 0xFFFFu16;
-    for i in a..a + 0x70 {
-        crc = crc ^ s.firmware[i as usize] as u16;
-        for _ in 0..=7 {
-            crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u16 } else { crc >> 1 };
+    pub fn settings_crc_ok(&self, a: isize) -> bool {
+        let mut crc = 0xFFFFu16;
+        for i in a..a + 0x70 {
+            crc = crc ^ self.firmware[i as usize] as u16;
+            for _ in 0..=7 {
+                crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u16 } else { crc >> 1 };
+            }
         }
+        crc == (self.firmware[(a + 0x72) as usize] as u16 | ((self.firmware[(a + 0x73) as usize] as u16) << 8))
     }
-    crc == (s.firmware[(a + 0x72) as usize] as u16 | ((s.firmware[(a + 0x73) as usize] as u16) << 8))
-}
 
-pub fn user_settings(s: &Spi) -> isize {
-    let a = user_settings_offset(s);
-    let b = a + 0x100;
-    let oka = settings_crc_ok(s, a);
-    let okb = settings_crc_ok(s, b);
-    if oka != okb {
-        return if okb { b } else { a };
+    pub fn user_settings(&self) -> isize {
+        let a = self.user_settings_offset();
+        let b = a + 0x100;
+        let oka = self.settings_crc_ok(a);
+        let okb = self.settings_crc_ok(b);
+        if oka != okb {
+            return if okb { b } else { a };
+        }
+        let ca = self.firmware[(a + 0x70) as usize] as isize & 0x7F;
+        let cb = self.firmware[(b + 0x70) as usize] as isize & 0x7F;
+        if ((ca + 1) & 0x7F) == cb { b } else { a }
     }
-    let ca = s.firmware[(a + 0x70) as usize] as isize & 0x7F;
-    let cb = s.firmware[(b + 0x70) as usize] as isize & 0x7F;
-    if ((ca + 1) & 0x7F) == cb { b } else { a }
-}
 
-/// PORT: Nim's `set_sched(s, sched)` without the cursor: the fresh mic and
-/// the backlight level. nds.rs's new_nds calls it where Nim does.
-pub fn set_sched(s: &mut Spi) {
-    s.mic = mic::new_mic();
-    // DS-Lite backlight level as the firmware leaves it: user settings 0x64
-    // bits 4-5; that the boot applies it is Assumed.
-    s.bl_level = (s.firmware[(user_settings(s) + 0x64) as usize] >> 4) & 3;
-}
+    /// PORT: Nim's `set_sched(s, sched)` without the cursor: the fresh mic and
+    /// the backlight level. nds.rs's new_nds calls it where Nim does.
+    pub fn set_sched(&mut self) {
+        self.mic = mic::new_mic();
+        // DS-Lite backlight level as the firmware leaves it: user settings 0x64
+        // bits 4-5; that the boot applies it is Assumed.
+        self.bl_level = (self.firmware[(self.user_settings() + 0x64) as usize] >> 4) & 3;
+    }
 
-#[inline]
-pub fn now(_s: &Spi, sched: &mut NdsScheduler) -> i64 {
-    sched.now
+    #[inline]
+    pub fn now(&self, sched: &mut NdsScheduler) -> i64 {
+        sched.now
+    }
 }
 
 // --- touchscreen controller -------------------------------------------------
@@ -89,370 +91,373 @@ pub fn lerp(p: isize, s1: isize, s2: isize, a1: isize, a2: isize) -> isize {
     a1 + ((2 * (p - s1) + 1) * (a2 - a1)) / (2 * (s2 - s1))
 }
 
-pub fn touch_adc(s: &Spi, input: &mut Input, channel: isize) -> u16 {
-    if !input.touching {
-        return if channel == 1 { 0xFFFu16 } else { 0 };
-    }
-    let u = user_settings(s);
-    let rd16 = |o: isize| -> isize {
-        s.firmware[(u + o) as usize] as isize | ((s.firmware[(u + o + 1) as usize] as isize) << 8)
-    };
-    let adc_x1 = rd16(0x58) & 0xFFF;
-    let adc_y1 = rd16(0x5A) & 0xFFF;
-    let scr_x1 = s.firmware[(u + 0x5C) as usize] as isize;
-    let scr_y1 = s.firmware[(u + 0x5D) as usize] as isize;
-    let adc_x2 = rd16(0x5E) & 0xFFF;
-    let adc_y2 = rd16(0x60) & 0xFFF;
-    let scr_x2 = s.firmware[(u + 0x62) as usize] as isize;
-    let scr_y2 = s.firmware[(u + 0x63) as usize] as isize;
-    let v = if channel == 5 {
-        lerp(input.touch_x, scr_x1, scr_x2, adc_x1, adc_x2)
-    } else {
-        lerp(input.touch_y, scr_y1, scr_y2, adc_y1, adc_y2)
-    };
-    v.clamp(0, 0xFFF) as u16
-}
-
-pub fn touch_z(s: &Spi, input: &mut Input, channel: isize) -> u16 {
-    if !input.touching {
-        return if channel == 3 { 0u16 } else { 0xFFFu16 };
-    }
-    let rx = PLATE_X as i64 * touch_adc(s, input, 5) as i64; // x 4096
-    let ry = PLATE_Y as i64 * (4096 - touch_adc(s, input, 1) as isize) as i64;
-    let rt = R_TOUCH as i64 * 4096;
-    let total = rx + ry + rt;
-    let v = if channel == 3 { 4096 * rx / total } else { 4096 * (rx + rt) / total };
-    v.clamp(0, 0xFFF) as u16
-}
-
-pub fn mic_adc(s: &mut Spi, sched: &mut NdsScheduler) -> u16 {
-    if (s.mic_amp & 1) == 0 {
-        return 0x800;
-    }
-    let v = 0x800 + (mic::sample(&mut s.mic, sched) << ((s.mic_gain & 3) as isize)) / 128;
-    v.clamp(0, 0xFFF) as u16
-}
-
-pub fn tsc_convert(s: &mut Spi, sched: &mut NdsScheduler, input: &mut Input, control: u8) -> u16 {
-    let channel = ((control >> 4) & 7) as isize;
-    let single = (control & 4) != 0;
-    match channel {
-        1 | 5 => touch_adc(s, input, channel),
-        3 | 4 => touch_z(s, input, channel),
-        0 => {
-            if single {
-                TSC_TEMP0
-            } else {
-                0u16
-            }
+impl Spi {
+    pub fn touch_adc(&self, input: &mut Input, channel: isize) -> u16 {
+        if !input.touching {
+            return if channel == 1 { 0xFFFu16 } else { 0 };
         }
-        7 => {
-            if single {
-                TSC_TEMP1
-            } else {
-                0u16
-            }
-        }
-        6 => {
-            if single {
-                mic_adc(s, sched)
-            } else {
-                0u16
-            }
-        }
-        _ => 0u16, // 2: battery input, grounded on the DS
+        let u = self.user_settings();
+        let rd16 = |o: isize| -> isize {
+            self.firmware[(u + o) as usize] as isize | ((self.firmware[(u + o + 1) as usize] as isize) << 8)
+        };
+        let adc_x1 = rd16(0x58) & 0xFFF;
+        let adc_y1 = rd16(0x5A) & 0xFFF;
+        let scr_x1 = self.firmware[(u + 0x5C) as usize] as isize;
+        let scr_y1 = self.firmware[(u + 0x5D) as usize] as isize;
+        let adc_x2 = rd16(0x5E) & 0xFFF;
+        let adc_y2 = rd16(0x60) & 0xFFF;
+        let scr_x2 = self.firmware[(u + 0x62) as usize] as isize;
+        let scr_y2 = self.firmware[(u + 0x63) as usize] as isize;
+        let v = if channel == 5 {
+            lerp(input.touch_x, scr_x1, scr_x2, adc_x1, adc_x2)
+        } else {
+            lerp(input.touch_y, scr_y1, scr_y2, adc_y1, adc_y2)
+        };
+        v.clamp(0, 0xFFF) as u16
     }
-}
 
-pub fn tsc_byte_in(s: &mut Spi, sched: &mut NdsScheduler, input: &mut Input, v: u8) -> u8 {
-    let bits: isize = if s.tsc_8bit { 8 } else { 12 };
-    let result = match s.tsc_byte {
-        1 => ((s.tsc_value >> (bits - 7)) & 0xFF) as u8,
-        2 => ((s.tsc_value << (15 - bits)) & 0xFF) as u8,
-        _ => 0u8,
-    };
-    s.tsc_byte += 1;
-    if (v & 0x80) != 0 {
-        let mut r = tsc_convert(s, sched, input, v);
-        s.tsc_8bit = (v & 8) != 0;
-        if s.tsc_8bit {
-            r = r >> 4;
+    pub fn touch_z(&self, input: &mut Input, channel: isize) -> u16 {
+        if !input.touching {
+            return if channel == 3 { 0u16 } else { 0xFFFu16 };
         }
-        s.tsc_value = r;
-        s.tsc_byte = 1;
-        // power-down bits 0-1: /PENIRQ is enabled in modes 0 and 2; EXTKEYIN
-        // bit 6 is that pin
-        input.penirq_enabled = (v & 1) == 0;
+        let rx = PLATE_X as i64 * self.touch_adc(input, 5) as i64; // x 4096
+        let ry = PLATE_Y as i64 * (4096 - self.touch_adc(input, 1) as isize) as i64;
+        let rt = R_TOUCH as i64 * 4096;
+        let total = rx + ry + rt;
+        let v = if channel == 3 { 4096 * rx / total } else { 4096 * (rx + rt) / total };
+        v.clamp(0, 0xFFF) as u16
     }
-    result
-}
 
-// --- firmware flash -----------------------------------------------------------
-
-pub fn flash_erase(s: &mut Spi, a: u32, size: u32) {
-    let base = (a & !(size - 1) & 0x3FFFF) as isize;
-    for i in 0..size as isize {
-        s.firmware[(base + i) as usize] = 0xFF;
-    }
-}
-
-#[inline]
-pub fn flash_busy(s: &Spi, sched: &mut NdsScheduler) -> bool {
-    now(s, sched) < s.wip_until
-}
-
-pub fn flash_byte(s: &mut Spi, sched: &mut NdsScheduler, v: u8) -> u8 {
-    let mut result: u8 = 0;
-    match s.fstate {
-        fsIdle => {
-            if s.deep_power_down {
-                if v == 0xAB {
-                    s.deep_power_down = false;
-                }
-                s.fstate = fsOther;
-                return 0;
-            }
-            if flash_busy(s, sched) && v != 0x05 {
-                s.fstate = fsOther;
-                return 0;
-            }
-            match v {
-                0x03 | 0x0B | 0x0A | 0x02 | 0xDB | 0xD8 => {
-                    s.fstate = fsAddr;
-                    s.faddr = 0;
-                    s.faddr_bytes = 0;
-                    s.fcmd = v;
-                    s.fid_idx = if v == 0x0B { 1 } else { 0 }; // fast read: one dummy byte
-                    s.fwrote = false;
-                }
-                0x05 => s.fstate = fsStatus,
-                0x9F => {
-                    s.fstate = fsId;
-                    s.fid_idx = 0;
-                }
-                0x06 => s.write_enable = true,
-                0x04 => s.write_enable = false,
-                0xB9 => {
-                    s.deep_power_down = true;
-                    s.fstate = fsOther;
-                }
-                _ => s.fstate = fsOther, // release from deep power-down: no reply
-            }
+    pub fn mic_adc(&mut self, sched: &mut NdsScheduler) -> u16 {
+        if (self.mic_amp & 1) == 0 {
+            return 0x800;
         }
-        fsAddr => {
-            s.faddr = (s.faddr << 8) | v as u32;
-            s.faddr_bytes += 1;
-            if s.faddr_bytes == 3 {
-                match s.fcmd {
-                    0x03 | 0x0B => s.fstate = fsRead,
-                    0x0A | 0x02 => s.fstate = if s.write_enable { fsWrite } else { fsOther },
-                    0xDB | 0xD8 => s.fstate = if s.write_enable { fsErase } else { fsOther },
-                    _ => s.fstate = fsOther,
+        let v = 0x800 + (self.mic.sample(sched) << ((self.mic_gain & 3) as isize)) / 128;
+        v.clamp(0, 0xFFF) as u16
+    }
+
+    pub fn tsc_convert(&mut self, sched: &mut NdsScheduler, input: &mut Input, control: u8) -> u16 {
+        let channel = ((control >> 4) & 7) as isize;
+        let single = (control & 4) != 0;
+        match channel {
+            1 | 5 => self.touch_adc(input, channel),
+            3 | 4 => self.touch_z(input, channel),
+            0 => {
+                if single {
+                    TSC_TEMP0
+                } else {
+                    0u16
                 }
             }
-        }
-        fsRead => {
-            if s.fid_idx > 0 {
-                s.fid_idx -= 1;
-                return 0;
+            7 => {
+                if single {
+                    TSC_TEMP1
+                } else {
+                    0u16
+                }
             }
-            result = s.firmware[(s.faddr & 0x3FFFF) as usize];
-            s.faddr += 1;
-        }
-        fsWrite => {
-            // page write (0A) replaces, page program (02) can only clear bits; both
-            // wrap inside the 256-byte page
-            let i = (s.faddr & 0x3FFFF) as usize;
-            s.firmware[i] = if s.fcmd == 0x02 { s.firmware[i] & v } else { v };
-            s.faddr = (s.faddr & !0xFFu32) | ((s.faddr + 1) & 0xFF);
-            s.fwrote = true;
-        }
-        fsErase => s.fstate = fsOther, // a byte past the address: not an erase
-        fsStatus => {
-            // WEL (bit 1) stays set until the write/erase it allowed has finished
-            let busy = flash_busy(s, sched);
-            result = (if s.write_enable || busy { 2u8 } else { 0u8 }) | (if busy { 1u8 } else { 0u8 });
-        }
-        fsId => {
-            const ID: [u8; 3] = [0x20u8, 0x40, 0x12];
-            result = if s.fid_idx < 3 { ID[s.fid_idx as usize] } else { 0 };
-            s.fid_idx += 1;
-        }
-        fsOther => {}
-    }
-    result
-}
-
-pub fn flash_deselect(s: &mut Spi, sched: &mut NdsScheduler) {
-    match s.fstate {
-        fsWrite => {
-            if s.fwrote {
-                s.wip_until = now(s, sched) + (if s.fcmd == 0x0A { FLASH_PW_CYCLES } else { FLASH_PP_CYCLES });
-                s.firmware_dirty = true;
+            6 => {
+                if single {
+                    self.mic_adc(sched)
+                } else {
+                    0u16
+                }
             }
-            s.write_enable = false;
+            _ => 0u16, // 2: battery input, grounded on the DS
         }
-        fsErase => {
-            let sector = s.fcmd == 0xD8;
-            let faddr = s.faddr;
-            flash_erase(s, faddr, if sector { 0x10000u32 } else { 0x100u32 });
-            s.firmware_dirty = true;
-            s.wip_until = now(s, sched) + (if sector { FLASH_SE_CYCLES } else { FLASH_PE_CYCLES });
-            s.write_enable = false;
-        }
-        _ => {}
     }
-    s.fstate = fsIdle;
-}
 
-// --- power manager ------------------------------------------------------------
+    pub fn tsc_byte_in(&mut self, sched: &mut NdsScheduler, input: &mut Input, v: u8) -> u8 {
+        let bits: isize = if self.tsc_8bit { 8 } else { 12 };
+        let result = match self.tsc_byte {
+            1 => ((self.tsc_value >> (bits - 7)) & 0xFF) as u8,
+            2 => ((self.tsc_value << (15 - bits)) & 0xFF) as u8,
+            _ => 0u8,
+        };
+        self.tsc_byte += 1;
+        if (v & 0x80) != 0 {
+            let mut r = self.tsc_convert(sched, input, v);
+            self.tsc_8bit = (v & 8) != 0;
+            if self.tsc_8bit {
+                r = r >> 4;
+            }
+            self.tsc_value = r;
+            self.tsc_byte = 1;
+            // power-down bits 0-1: /PENIRQ is enabled in modes 0 and 2; EXTKEYIN
+            // bit 6 is that pin
+            input.penirq_enabled = (v & 1) == 0;
+        }
+        result
+    }
 
-pub fn pm_reg(s: &Spi, index: isize) -> isize {
-    if s.pm_lite { core::cmp::min(index & 7, 4) } else { index & 3 }
-}
+    // --- firmware flash -----------------------------------------------------------
 
-pub fn pm_read(s: &Spi, reg: isize) -> u8 {
-    match reg {
-        0 => s.pm_ctrl & (if s.pm_lite { 0x7Du8 } else { 0x7Fu8 }), // Lite: no mute bit
-        1 => {
-            if s.battery_low {
-                1u8
-            } else {
-                0u8
+    pub fn flash_erase(&mut self, a: u32, size: u32) {
+        let base = (a & !(size - 1) & 0x3FFFF) as isize;
+        for i in 0..size as isize {
+            self.firmware[(base + i) as usize] = 0xFF;
+        }
+    }
+
+    #[inline]
+    pub fn flash_busy(&self, sched: &mut NdsScheduler) -> bool {
+        self.now(sched) < self.wip_until
+    }
+
+    pub fn flash_byte(&mut self, sched: &mut NdsScheduler, v: u8) -> u8 {
+        let mut result: u8 = 0;
+        match self.fstate {
+            fsIdle => {
+                if self.deep_power_down {
+                    if v == 0xAB {
+                        self.deep_power_down = false;
+                    }
+                    self.fstate = fsOther;
+                    return 0;
+                }
+                if self.flash_busy(sched) && v != 0x05 {
+                    self.fstate = fsOther;
+                    return 0;
+                }
+                match v {
+                    0x03 | 0x0B | 0x0A | 0x02 | 0xDB | 0xD8 => {
+                        self.fstate = fsAddr;
+                        self.faddr = 0;
+                        self.faddr_bytes = 0;
+                        self.fcmd = v;
+                        self.fid_idx = if v == 0x0B { 1 } else { 0 }; // fast read: one dummy byte
+                        self.fwrote = false;
+                    }
+                    0x05 => self.fstate = fsStatus,
+                    0x9F => {
+                        self.fstate = fsId;
+                        self.fid_idx = 0;
+                    }
+                    0x06 => self.write_enable = true,
+                    0x04 => self.write_enable = false,
+                    0xB9 => {
+                        self.deep_power_down = true;
+                        self.fstate = fsOther;
+                    }
+                    _ => self.fstate = fsOther, // release from deep power-down: no reply
+                }
+            }
+            fsAddr => {
+                self.faddr = (self.faddr << 8) | v as u32;
+                self.faddr_bytes += 1;
+                if self.faddr_bytes == 3 {
+                    match self.fcmd {
+                        0x03 | 0x0B => self.fstate = fsRead,
+                        0x0A | 0x02 => self.fstate = if self.write_enable { fsWrite } else { fsOther },
+                        0xDB | 0xD8 => self.fstate = if self.write_enable { fsErase } else { fsOther },
+                        _ => self.fstate = fsOther,
+                    }
+                }
+            }
+            fsRead => {
+                if self.fid_idx > 0 {
+                    self.fid_idx -= 1;
+                    return 0;
+                }
+                result = self.firmware[(self.faddr & 0x3FFFF) as usize];
+                self.faddr += 1;
+            }
+            fsWrite => {
+                // page write (0A) replaces, page program (02) can only clear bits; both
+                // wrap inside the 256-byte page
+                let i = (self.faddr & 0x3FFFF) as usize;
+                self.firmware[i] = if self.fcmd == 0x02 { self.firmware[i] & v } else { v };
+                self.faddr = (self.faddr & !0xFFu32) | ((self.faddr + 1) & 0xFF);
+                self.fwrote = true;
+            }
+            fsErase => self.fstate = fsOther, // a byte past the address: not an erase
+            fsStatus => {
+                // WEL (bit 1) stays set until the write/erase it allowed has finished
+                let busy = self.flash_busy(sched);
+                result = (if self.write_enable || busy { 2u8 } else { 0u8 }) | (if busy { 1u8 } else { 0u8 });
+            }
+            fsId => {
+                const ID: [u8; 3] = [0x20u8, 0x40, 0x12];
+                result = if self.fid_idx < 3 { ID[self.fid_idx as usize] } else { 0 };
+                self.fid_idx += 1;
+            }
+            fsOther => {}
+        }
+        result
+    }
+
+    pub fn flash_deselect(&mut self, sched: &mut NdsScheduler) {
+        match self.fstate {
+            fsWrite => {
+                if self.fwrote {
+                    self.wip_until =
+                        self.now(sched) + (if self.fcmd == 0x0A { FLASH_PW_CYCLES } else { FLASH_PP_CYCLES });
+                    self.firmware_dirty = true;
+                }
+                self.write_enable = false;
+            }
+            fsErase => {
+                let sector = self.fcmd == 0xD8;
+                let faddr = self.faddr;
+                self.flash_erase(faddr, if sector { 0x10000u32 } else { 0x100u32 });
+                self.firmware_dirty = true;
+                self.wip_until = self.now(sched) + (if sector { FLASH_SE_CYCLES } else { FLASH_PE_CYCLES });
+                self.write_enable = false;
+            }
+            _ => {}
+        }
+        self.fstate = fsIdle;
+    }
+
+    // --- power manager ------------------------------------------------------------
+
+    pub fn pm_reg(&self, index: isize) -> isize {
+        if self.pm_lite { core::cmp::min(index & 7, 4) } else { index & 3 }
+    }
+
+    pub fn pm_read(&self, reg: isize) -> u8 {
+        match reg {
+            0 => self.pm_ctrl & (if self.pm_lite { 0x7Du8 } else { 0x7Fu8 }), // Lite: no mute bit
+            1 => {
+                if self.battery_low {
+                    1u8
+                } else {
+                    0u8
+                }
+            }
+            2 => self.mic_amp & 1,
+            3 => self.mic_gain & 3,
+            _ => {
+                // register 4: bits 4-7 read 4; forced maximum on external power reads 3
+                let level = if self.bl_force_max && self.ext_power { 3u8 } else { self.bl_level };
+                0x40u8 | level | (if self.bl_force_max { 4u8 } else { 0u8 }) | (if self.ext_power { 8u8 } else { 0u8 })
             }
         }
-        2 => s.mic_amp & 1,
-        3 => s.mic_gain & 3,
-        _ => {
-            // register 4: bits 4-7 read 4; forced maximum on external power reads 3
-            let level = if s.bl_force_max && s.ext_power { 3u8 } else { s.bl_level };
-            0x40u8 | level | (if s.bl_force_max { 4u8 } else { 0u8 }) | (if s.ext_power { 8u8 } else { 0u8 })
-        }
     }
-}
 
-pub fn pm_write(s: &mut Spi, reg: isize, v: u8) {
-    match reg {
-        0 => {
-            s.pm_ctrl = v & 0x7F;
-            if (v & 0x40) != 0 {
-                s.power_off = true;
+    pub fn pm_write(&mut self, reg: isize, v: u8) {
+        match reg {
+            0 => {
+                self.pm_ctrl = v & 0x7F;
+                if (v & 0x40) != 0 {
+                    self.power_off = true;
+                }
+            }
+            1 => {} // battery status is read-only
+            2 => self.mic_amp = v & 1,
+            3 => self.mic_gain = v & 3,
+            _ => {
+                self.bl_level = v & 3;
+                self.bl_force_max = (v & 4) != 0;
             }
         }
-        1 => {} // battery status is read-only
-        2 => s.mic_amp = v & 1,
-        3 => s.mic_gain = v & 3,
-        _ => {
-            s.bl_level = v & 3;
-            s.bl_force_max = (v & 4) != 0;
+    }
+
+    pub fn pm_byte(&mut self, v: u8) -> u8 {
+        let mut result: u8 = 0;
+        if self.pm_index < 0 {
+            self.pm_index = v as isize;
+            return 0;
+        }
+        let reg = self.pm_reg(self.pm_index & 0x7F);
+        if (self.pm_index & 0x80) != 0 {
+            result = self.pm_read(reg);
+        } else {
+            self.pm_write(reg, v);
+        }
+        self.pm_index = -1;
+        result
+    }
+
+    pub fn backlight(&self, top: bool) -> bool {
+        (self.pm_ctrl & (if top { 8u8 } else { 4u8 })) != 0
+    }
+
+    // --- the bus --------------------------------------------------------------------
+
+    pub fn deselect(&mut self, sched: &mut NdsScheduler) {
+        if self.selected == 1 {
+            self.flash_deselect(sched);
+        }
+        self.selected = -1;
+    }
+
+    pub fn device_byte(&mut self, sched: &mut NdsScheduler, input: &mut Input, dev: isize, v: u8) -> u8 {
+        match dev {
+            0 => self.pm_byte(v),
+            1 => self.flash_byte(sched, v),
+            2 => self.tsc_byte_in(sched, input, v),
+            _ => 0,
         }
     }
-}
 
-pub fn pm_byte(s: &mut Spi, v: u8) -> u8 {
-    let mut result: u8 = 0;
-    if s.pm_index < 0 {
-        s.pm_index = v as isize;
-        return 0;
-    }
-    let reg = pm_reg(s, s.pm_index & 0x7F);
-    if (s.pm_index & 0x80) != 0 {
-        result = pm_read(s, reg);
-    } else {
-        pm_write(s, reg, v);
-    }
-    s.pm_index = -1;
-    result
-}
-
-pub fn backlight(s: &Spi, top: bool) -> bool {
-    (s.pm_ctrl & (if top { 8u8 } else { 4u8 })) != 0
-}
-
-// --- the bus --------------------------------------------------------------------
-
-pub fn deselect(s: &mut Spi, sched: &mut NdsScheduler) {
-    if s.selected == 1 {
-        flash_deselect(s, sched);
-    }
-    s.selected = -1;
-}
-
-pub fn device_byte(s: &mut Spi, sched: &mut NdsScheduler, input: &mut Input, dev: isize, v: u8) -> u8 {
-    match dev {
-        0 => pm_byte(s, v),
-        1 => flash_byte(s, sched, v),
-        2 => tsc_byte_in(s, sched, input, v),
-        _ => 0,
-    }
-}
-
-pub fn transfer_end(s: &mut Spi, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
-    if !s.in_flight {
-        return;
-    }
-    s.in_flight = false;
-    s.data_out = s.pending;
-    if !s.hold_at_start {
-        deselect(s, sched);
-    }
-    if (s.cnt & 0x4000) != 0 {
-        irq::raise_irq(irq, irqSpi);
-    }
-}
-
-pub fn busy(s: &mut Spi, sched: &mut NdsScheduler, irq: &mut IrqCtl) -> bool {
-    if sched.now < s.busy_until {
-        return true;
-    }
-    if s.in_flight {
-        transfer_end(s, sched, irq);
-    }
-    false
-}
-
-pub fn write_cnt(s: &mut Spi, sched: &mut NdsScheduler, irq: &mut IrqCtl, v: u32, mask: u32) {
-    let _ = busy(s, sched, irq); // deliver a finished transfer first
-    let m = (mask & 0xFFFF) as u16;
-    s.cnt = (s.cnt & !m) | (v as u16 & m & 0xCF03);
-    if (s.cnt & 0x8000) == 0 {
-        deselect(s, sched);
-    }
-}
-
-pub fn write_data(s: &mut Spi, sched: &mut NdsScheduler, irq: &mut IrqCtl, input: &mut Input, v: u8) {
-    if (s.cnt & 0x8000) == 0 || busy(s, sched, irq) {
-        return;
-    }
-    let dev = ((s.cnt >> 8) & 3) as isize;
-    if s.selected != dev {
-        // chip select edge: reset the device's command state
-        if s.selected == 1 {
-            flash_deselect(s, sched);
+    pub fn transfer_end(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
+        if !self.in_flight {
+            return;
         }
-        s.selected = dev;
-        s.fstate = fsIdle;
-        s.pm_index = -1;
-        s.tsc_byte = 0;
+        self.in_flight = false;
+        self.data_out = self.pending;
+        if !self.hold_at_start {
+            self.deselect(sched);
+        }
+        if (self.cnt & 0x4000) != 0 {
+            irq.raise_irq(irqSpi);
+        }
     }
-    s.pending = device_byte(s, sched, input, dev, v);
-    let wide = (s.cnt & 0x400) != 0;
-    if wide {
-        // bugged 16-bit mode: two bytes move (the second sends 0, Assumed) and
-        // only the second reply reaches SPIDATA
-        s.pending = device_byte(s, sched, input, dev, 0);
-    }
-    s.hold_at_start = (s.cnt & 0x800) != 0;
-    s.in_flight = true;
-    // PORT: `if s.sched == nil: transfer_end; return` is dead in a machine.
-    const HZ: [i64; 4] = [4_000_000i64, 2_000_000, 1_000_000, 512 * 1024];
-    let bits = if wide { 16i64 } else { 8i64 };
-    let hz = HZ[(s.cnt & 3) as usize];
-    s.busy_until = sched.now + (bits * sched::MASTER_HZ as i64 + hz - 1) / hz;
-    sched::schedule(sched, s.busy_until, evSpi);
-}
 
-pub fn read_reg(s: &mut Spi, sched: &mut NdsScheduler, irq: &mut IrqCtl, _offset: u32) -> u32 {
-    let busy = if busy(s, sched, irq) { 0x80u32 } else { 0 };
-    s.cnt as u32 | busy | ((s.data_out as u32) << 16)
+    pub fn busy(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) -> bool {
+        if sched.now < self.busy_until {
+            return true;
+        }
+        if self.in_flight {
+            self.transfer_end(sched, irq);
+        }
+        false
+    }
+
+    pub fn write_cnt(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, v: u32, mask: u32) {
+        let _ = self.busy(sched, irq); // deliver a finished transfer first
+        let m = (mask & 0xFFFF) as u16;
+        self.cnt = (self.cnt & !m) | (v as u16 & m & 0xCF03);
+        if (self.cnt & 0x8000) == 0 {
+            self.deselect(sched);
+        }
+    }
+
+    pub fn write_data(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, input: &mut Input, v: u8) {
+        if (self.cnt & 0x8000) == 0 || self.busy(sched, irq) {
+            return;
+        }
+        let dev = ((self.cnt >> 8) & 3) as isize;
+        if self.selected != dev {
+            // chip select edge: reset the device's command state
+            if self.selected == 1 {
+                self.flash_deselect(sched);
+            }
+            self.selected = dev;
+            self.fstate = fsIdle;
+            self.pm_index = -1;
+            self.tsc_byte = 0;
+        }
+        self.pending = self.device_byte(sched, input, dev, v);
+        let wide = (self.cnt & 0x400) != 0;
+        if wide {
+            // bugged 16-bit mode: two bytes move (the second sends 0, Assumed) and
+            // only the second reply reaches SPIDATA
+            self.pending = self.device_byte(sched, input, dev, 0);
+        }
+        self.hold_at_start = (self.cnt & 0x800) != 0;
+        self.in_flight = true;
+        // PORT: `if s.sched == nil: transfer_end; return` is dead in a machine.
+        const HZ: [i64; 4] = [4_000_000i64, 2_000_000, 1_000_000, 512 * 1024];
+        let bits = if wide { 16i64 } else { 8i64 };
+        let hz = HZ[(self.cnt & 3) as usize];
+        self.busy_until = sched.now + (bits * sched::MASTER_HZ as i64 + hz - 1) / hz;
+        sched::schedule(sched, self.busy_until, evSpi);
+    }
+
+    pub fn read_reg(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, _offset: u32) -> u32 {
+        let busy = if self.busy(sched, irq) { 0x80u32 } else { 0 };
+        self.cnt as u32 | busy | ((self.data_out as u32) << 16)
+    }
 }

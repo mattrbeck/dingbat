@@ -99,7 +99,7 @@ fn main() {
             Ok(g) => g,
             Err(e) => die(&e.to_string(), "IOError"),
         };
-        if let Err(e) = post_init(&mut result) {
+        if let Err(e) = result.post_init() {
             die(&e.to_string(), "IOError");
         }
         result
@@ -108,8 +108,8 @@ fn main() {
     let mut pressed = make();
     let mut control = make();
     for wf in 0..warmup {
-        step_frame(&mut pressed);
-        step_frame(&mut control);
+        pressed.step_frame();
+        control.step_frame();
     }
     if fb_hash(&pressed.ppu.framebuffer) != fb_hash(&control.ppu.framebuffer) {
         println!("NONDETERMINISTIC: cores diverged during warmup; results invalid");
@@ -118,18 +118,18 @@ fn main() {
 
     // Press in one core only, at the frame boundary (vblank start), exactly
     // where the frontends apply input between step_frame calls.
-    handle_input(&mut pressed, inp, true);
+    pressed.handle_input(inp, true);
     let mut released = false;
     let mut pram_frame = 0;
     let mut seen_frame = 0;
     for frame in 1..=hold * 2 {
         if frame > hold && !released {
-            handle_input(&mut pressed, inp, false);
+            pressed.handle_input(inp, false);
             released = true;
         }
         keyinput_reads.with(|c| c.set(0));
         keyinput_last_read.with(|c| c.set(0xFFFFu16));
-        step_frame(&mut pressed);
+        pressed.step_frame();
         if seen_frame == 0 {
             let reads = keyinput_reads.with(|c| c.get());
             let last = keyinput_last_read.with(|c| c.get());
@@ -140,7 +140,7 @@ fn main() {
                 println!("frame {}: no KEYINPUT reads", frame);
             }
         }
-        step_frame(&mut control);
+        control.step_frame();
         if pram_frame == 0 && pressed.ppu.pram != control.ppu.pram {
             pram_frame = frame;
             println!("PRAM diverged at frame {}", frame);

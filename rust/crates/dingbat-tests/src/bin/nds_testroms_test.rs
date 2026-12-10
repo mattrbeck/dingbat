@@ -11,10 +11,8 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{ABORT_PREFETCH, FLAG_I, set_cpsr};
-use dingbat_core::nds::nds::{dtlb_off, fetch_paths_off, new_nds, run_frame, run_until, set_button};
-use dingbat_core::nds::savestate::{load_state_bytes, state_bytes, state_payload};
-use dingbat_core::nds::timing::find_slot;
+use dingbat_core::nds::cpu::{ABORT_PREFETCH, FLAG_I};
+use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
 use std::path::Path;
@@ -209,7 +207,7 @@ fn disp_powcnt_rom() {
     if let Some(mut nb) = load_rom("3d/disp_powcnt.nds") {
         let n = &mut *nb;
         for f in 0..40 {
-            run_frame(n);
+            n.run_frame();
         }
         let t = t3d_text(n);
         // the reference's rows (docs/dev/oracles.md); RDR's RDLINES_COUNT is timing
@@ -369,8 +367,8 @@ fn instruction_cache_contents() {
     let mut n2b = machine();
     let n2 = &mut *n2b;
     n2.arm9.wl_on = false;
-    let s = state_bytes(n, false);
-    check(load_state_bytes(n2, &s), "state with a kept line loads", "");
+    let s = n.state_bytes(false);
+    check(n2.load_state_bytes(&s), "state with a kept line loads", "");
     check(
         b_fetch16(n2, A + 0x20) == 0x2002 && b7_read32(n2, A + 0x20) == 0x2003_2004u32,
         "the loaded state runs the kept line, memory holds the new code",
@@ -517,7 +515,7 @@ fn data_tlb() {
     // a dropped line: the next load misses and refills
     b_cp15_write(n, 0, 7, 6, 1, A);
     check(
-        b_read32(n, A) == 0x1111_1111u32 && find_slot(&n.tm.dcache, A) >= 0,
+        b_read32(n, A) == 0x1111_1111u32 && n.tm.dcache.find_slot(A) >= 0,
         "a load after C7 invalidate misses and fills the line again",
         "",
     );
@@ -552,7 +550,7 @@ fn data_tlb() {
     b_cp15_write(n, 0, 1, 0, 0, c);
     let _ = b_read32(n, A + 0x3800);
     check(
-        find_slot(&n.tm.dcache, A + 0x3800) >= 0,
+        n.tm.dcache.find_slot(A + 0x3800) >= 0,
         "a page loaded uncached while the cache was off is cached when it is on",
         "",
     );
@@ -575,7 +573,7 @@ fn data_tlb() {
     b_write32(n, 0x0400_00B4u32, 0x0231_0000u32); // DMA0 DAD
     b_write32(n, 0x0400_00B8u32, 0x8400_0001u32); // immediate, 32-bit, 1 unit
     check(b7_read32(n, 0x0231_0000u32) == 0x6767_6767u32, "DMA reads main RAM behind DTCM", "");
-    let saved = state_bytes(n, false);
+    let saved = n.state_bytes(false);
     b_write32(n, D + 0x14, 0x7979_7979u32); // D entered as DTCM for stores...
     check(b_read32(n, D + 0x10) == 0x7777_7777u32, "DTCM again", ""); // ...and loads
     b_cp15_write(n, 0, 9, 1, 0, 0x0080_000Au32); // DTCM back where direct boot put it
@@ -589,11 +587,11 @@ fn data_tlb() {
     let n2 = &mut *n2b;
     b_cp15_write(n2, 0, 9, 1, 0, D | 0x0A);
     let _ = b_read32(n2, D + 0x30); // n2 enters D as DTCM...
-    let s = state_bytes(n, false);
-    check(load_state_bytes(n2, &s), "state loads", "");
+    let s = n.state_bytes(false);
+    check(n2.load_state_bytes(&s), "state loads", "");
     check(b_read32(n2, D + 0x30) == 0x6868_6868u32, "...and a loaded state with DTCM elsewhere reads main RAM", "");
     check(
-        load_state_bytes(n2, &saved) && b_read32(n2, D + 0x10) == 0x7777_7777u32,
+        n2.load_state_bytes(&saved) && b_read32(n2, D + 0x10) == 0x7777_7777u32,
         "a loaded state with DTCM at D reads DTCM",
         "",
     );
@@ -696,11 +694,11 @@ fn fetch_jumps() {
         for k in 0..=1 {
             let n = &mut *ms[k];
             if k == 1 {
-                fetch_paths_off(n);
+                n.fetch_paths_off();
             }
             v9[k] = if thumb { b_fetch16(n, pc9) } else { b_fetch32(n, pc9) };
             if k == 1 {
-                fetch_paths_off(n);
+                n.fetch_paths_off();
             }
             v7[k] = if thumb { b7_fetch16(n, pc7) } else { b7_fetch32(n, pc7) };
         }
@@ -761,7 +759,7 @@ fn fetch_jumps() {
     const P: u32 = 0x0225_0000u32;
     let _ = b_fetch32(n, P);
     let _ = b_fetch32(n, P + 4);
-    set_cpsr(&mut n.arm9, 0x10); // User mode
+    n.arm9.set_cpsr(0x10); // User mode
     n.arm9.abort = 0;
     let _ = b_fetch32(n, P + 12); // a jump inside the line
     check(
@@ -873,7 +871,7 @@ fn data_tlb_random() {
         for k in 0..=1 {
             let n = &mut *ms[k];
             if k == 1 {
-                dtlb_off(n);
+                n.dtlb_off();
             }
             if store {
                 match width {
@@ -899,7 +897,7 @@ fn data_tlb_random() {
                 || x.tm.dcache.last != y.tm.dcache.last
                 || x.idle_epoch != y.idle_epoch
                 || x.idle_epoch9 != y.idle_epoch9
-                || (step % 500 == 499 && state_payload(x, false) != state_payload(y, false)))
+                || (step % 500 == 499 && x.state_payload(false) != y.state_payload(false)))
         {
             same = false;
             where_.push_str(&format!(" step {} {}{}{}", step, hex32(a), if store { " store" } else { " load" }, width));
@@ -1005,17 +1003,17 @@ fn irq_at_next_opcode() {
             let cpsr = (mSYS as u32) | (if by_ime { 0u32 } else { FLAG_I });
             if arm9 {
                 b_write32(n, 0x0080_3FFCu32, hand); // DTCM + 3FFCh (direct boot's DTCM)
-                set_cpsr(&mut n.arm9, cpsr);
+                n.arm9.set_cpsr(cpsr);
                 n.arm9.next_pc = code;
                 n.arm7.halted = true;
             } else {
                 b7_write32(n, 0x0380_FFFCu32, hand);
-                set_cpsr(&mut n.arm7, cpsr);
+                n.arm7.set_cpsr(cpsr);
                 n.arm7.next_pc = code;
                 n.arm9.halted = true;
             }
             let t = n.sched.now + 4000;
-            run_until(n, t);
+            n.run_until(t);
             let r4 = if arm9 { n.arm9.r[4] } else { n.arm7.r[4] };
             check(
                 r4 == 0,
@@ -1035,7 +1033,7 @@ fn icache_stale_rom() {
     if let Some(mut nb) = load_rom("3d/icache_stale.nds") {
         let n = &mut *nb;
         for f in 0..20 {
-            run_frame(n);
+            n.run_frame();
         }
         let t = t3d_text(n);
         // GBATEK's semantics (the file's header); the reference runs model no
@@ -1091,7 +1089,7 @@ fn swi_calls_rom() {
     if let Some(mut nb) = load_rom("blocksds/tests/system__swi_calls.nds") {
         let n = &mut *nb;
         for f in 0..60 {
-            run_frame(n);
+            n.run_frame();
         }
         let rows = blocksds_console(n);
         check(
@@ -1112,7 +1110,7 @@ fn data_cache_ops_rom() {
     if let Some(mut nb) = load_rom("blocksds/tests/cache__data_cache_ops.nds") {
         let n = &mut *nb;
         for f in 0..120 {
-            run_frame(n);
+            n.run_frame();
         }
         let rows = blocksds_console(n);
         // the source's comment: the hardware's results
@@ -1167,22 +1165,22 @@ fn polyrastertest_rom() {
     println!("polyrastertest v1.0.2-b (hardware-recorded spans)");
     if let Some(mut nb) = load_rom("polyrastertest/polyrastertest.nds") {
         let n = &mut *nb;
-        set_button(n, nbSelect, true);
+        n.set_button(nbSelect, true);
         let mut seen: isize = 0;
         let mut passed: isize = 0;
         let mut fails: Vec<isize> = Vec::new();
         let mut press = 0;
         let mut release = 0;
         for f in 1..=3000 {
-            run_frame(n);
+            n.run_frame();
             if f == 20 {
-                set_button(n, nbSelect, false);
+                n.set_button(nbSelect, false);
             }
             if f == press {
-                set_button(n, nbA, true);
+                n.set_button(nbA, true);
             }
             if f == release {
-                set_button(n, nbA, false);
+                n.set_button(nbA, false);
             }
             // a scene's result: the ROM shows VRAM_A (display mode 2)
             if f < release + 2 || ((b_read32(n, 0x0400_0000u32) >> 16) & 3) != 2 {

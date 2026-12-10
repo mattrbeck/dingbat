@@ -45,9 +45,9 @@ fn frame(g: &mut Gba, force: bool, line: isize, poke: Poke) {
             (poke.unwrap())(g);
             poked = true;
         }
-        tick(g);
+        g.tick();
     }
-    let _ = end_frame(g);
+    let _ = g.end_frame();
 }
 
 // PORT: Nim's getTempDir() / ...; std::env::temp_dir() is the same TMPDIR.
@@ -71,7 +71,7 @@ fn run_rom(src: &str, frames: isize) {
         std::fs::copy(src, &path).unwrap();
         let _ = std::fs::remove_file(path.with_extension("sav"));
         let mut m = new_gba("", path.to_str().unwrap(), false, true, false).unwrap();
-        post_init(&mut m).unwrap();
+        m.post_init().unwrap();
         g.push(m);
     }
     let (ga, gb) = g.split_at_mut(1);
@@ -116,54 +116,54 @@ fn make_rom() -> String {
 fn setup(g: &mut Gba) {
     // Mode 1: BG0 text (4bpp, char 0, screen 31), BG2 affine (8bpp, char 1,
     // screen 16, 256x256), sprites on, 1D OBJ mapping
-    write_half_internal(g, IO + 0x00, 0x1541);
-    write_half_internal(g, IO + 0x08, 0x1F00);
-    write_half_internal(g, IO + 0x0C, 0x5084);
-    write_half_internal(g, IO + 0x20, 0x0100); // BG2PA
-    write_half_internal(g, IO + 0x26, 0x0100); // BG2PD
+    g.write_half_internal(IO + 0x00, 0x1541);
+    g.write_half_internal(IO + 0x08, 0x1F00);
+    g.write_half_internal(IO + 0x0C, 0x5084);
+    g.write_half_internal(IO + 0x20, 0x0100); // BG2PA
+    g.write_half_internal(IO + 0x26, 0x0100); // BG2PD
     for i in 1u32..=255 {
-        write_half_internal(g, 0x05000000u32 + 2 * i, ((i * 37) & 0x7FFF) as u16);
-        write_half_internal(g, 0x05000200u32 + 2 * i, ((i * 91) & 0x7FFF) as u16);
+        g.write_half_internal(0x05000000u32 + 2 * i, ((i * 37) & 0x7FFF) as u16);
+        g.write_half_internal(0x05000200u32 + 2 * i, ((i * 91) & 0x7FFF) as u16);
     }
     // BG0 tile 1, every map entry on it
     for i in 0u32..16 {
-        write_word_internal(g, 0x06000020u32 + 4 * i, 0x12345678u32 + i * 0x01010101u32);
+        g.write_word_internal(0x06000020u32 + 4 * i, 0x12345678u32 + i * 0x01010101u32);
     }
     for i in 0u32..1024 {
-        write_half_internal(g, 0x0600F800u32 + 2 * i, 1);
+        g.write_half_internal(0x0600F800u32 + 2 * i, 1);
     }
     // BG2: tiles 0-255 at char 1 (0x4000 on) are row-numbered, the 32x32 map
     // at screen 16 (0x8000) names tile = row, so each line of the picture
     // shows which BG row it came from
     for t in 0u32..32 {
         for p in 0u32..16 {
-            write_word_internal(g, 0x06004000u32 + 64 * t + 4 * p, (t * 8 + p / 2 + 1) * 0x01010101u32);
+            g.write_word_internal(0x06004000u32 + 64 * t + 4 * p, (t * 8 + p / 2 + 1) * 0x01010101u32);
         }
     }
     for r in 0u32..32 {
         for c in 0u32..16 {
-            write_half_internal(g, 0x06008000u32 + 32 * r + 2 * c, (r | (r << 8)) as u16);
+            g.write_half_internal(0x06008000u32 + 32 * r + 2 * c, (r | (r << 8)) as u16);
         }
     }
     // One 16x16 sprite at (60, 40), tile 2 of OBJ VRAM
     for i in 0u32..32 {
-        write_word_internal(g, 0x06010040u32 + 4 * i, 0x11223344u32 + i);
+        g.write_word_internal(0x06010040u32 + 4 * i, 0x11223344u32 + i);
     }
-    write_half_internal(g, 0x07000000, 40);
-    write_half_internal(g, 0x07000002, 0x4000 | 60);
-    write_half_internal(g, 0x07000004, 2);
+    g.write_half_internal(0x07000000, 40);
+    g.write_half_internal(0x07000002, 0x4000 | 60);
+    g.write_half_internal(0x07000004, 2);
     for i in 1u32..128 {
         // the rest hidden
-        write_half_internal(g, 0x07000000u32 + 8 * i, 0x0200);
+        g.write_half_internal(0x07000000u32 + 8 * i, 0x0200);
     }
 }
 
 fn pair() -> (Box<Gba>, Box<Gba>) {
     let rom = make_rom();
     let mut a = new_gba("", &rom, false, true, false).unwrap();
-    post_init(&mut a).unwrap();
+    a.post_init().unwrap();
     let mut b = new_gba("", &rom, false, true, false).unwrap();
-    post_init(&mut b).unwrap();
+    b.post_init().unwrap();
     setup(&mut a);
     setup(&mut b);
     for i in 0..4 {
@@ -209,35 +209,35 @@ fn synthetic() {
     // Same-value stores to every PPU register but the affine reference points
     // (below) and DISPSTAT, with the values setup and the boot left there
     let same_regs = |g: &mut Gba| {
-        write_half_internal(g, IO + 0x00, 0x1541);
-        write_half_internal(g, IO + 0x08, 0x1F00);
-        write_half_internal(g, IO + 0x0C, 0x5084);
+        g.write_half_internal(IO + 0x00, 0x1541);
+        g.write_half_internal(IO + 0x08, 0x1F00);
+        g.write_half_internal(IO + 0x0C, 0x5084);
         for r in [
             0x10u32, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x1C, 0x1E, 0x22, 0x24, 0x32, 0x34, 0x40, 0x42, 0x44, 0x46, 0x48,
             0x4A, 0x4C, 0x50, 0x52, 0x54,
         ] {
-            write_half_internal(g, IO + r, 0);
+            g.write_half_internal(IO + r, 0);
         }
         // PA and PD of both affine BGs are 0x100 (the BIOS leaves BG3's so)
         for r in [0x20u32, 0x26, 0x30, 0x36] {
-            write_half_internal(g, IO + r, 0x0100);
+            g.write_half_internal(IO + r, 0x0100);
         }
     };
     same_frames(&mut a, &mut b, 3, 0, Some(&same_regs), "same-value registers at V-blank's end", true);
     same_frames(&mut a, &mut b, 3, 200, Some(&same_regs), "same-value registers in V-blank", true);
     let same_mem = |g: &mut Gba| {
-        write_half_internal(g, 0x0600F800, 2); // BG0 map entry 0 changed...
-        write_half_internal(g, 0x0600F800, 1); // ...and put back
+        g.write_half_internal(0x0600F800, 2); // BG0 map entry 0 changed...
+        g.write_half_internal(0x0600F800, 1); // ...and put back
     };
     same_frames(&mut a, &mut b, 3, 100, Some(&same_mem), "VRAM changed and restored mid-frame", false);
     let same_mem2 = |g: &mut Gba| {
-        write_half_internal(g, 0x05000002, 37u16);
-        write_word_internal(g, 0x05000200, 91u32 << 16);
-        write_half_internal(g, 0x0600F800, 1);
-        write_word_internal(g, 0x06008020, 0x01010101u32); // BG2 map row 1
-        write_byte_internal(g, 0x06004000, 1); // 0x0101: what is there
-        write_word_internal(g, 0x07000000, 40u32 | ((0x4000u32 | 60) << 16));
-        write_half_internal(g, 0x07000004, 2);
+        g.write_half_internal(0x05000002, 37u16);
+        g.write_word_internal(0x05000200, 91u32 << 16);
+        g.write_half_internal(0x0600F800, 1);
+        g.write_word_internal(0x06008020, 0x01010101u32); // BG2 map row 1
+        g.write_byte_internal(0x06004000, 1); // 0x0101: what is there
+        g.write_word_internal(0x07000000, 40u32 | ((0x4000u32 | 60) << 16));
+        g.write_half_internal(0x07000004, 2);
     };
     // one redrawn frame for the changed-and-restored ones above, then static
     frame(&mut a, false, -1, None);
@@ -247,23 +247,23 @@ fn synthetic() {
     // Changed values redraw
     // PORT: the closures read `k` / `x` at call time, as Nim's do: Cells.
     let k = Cell::new(0u16);
-    let pal = |g: &mut Gba| write_half_internal(g, 0x05000002, 0x7C00u16 ^ k.get());
+    let pal = |g: &mut Gba| g.write_half_internal(0x05000002, 0x7C00u16 ^ k.get());
     for i in 0..3 {
         k.set((i + 1) as u16);
         same_frames(&mut a, &mut b, 1, 120, Some(&pal), &format!("palette change mid-frame #{}", i), false);
     }
     let x = Cell::new(60u16);
-    let obj = |g: &mut Gba| write_half_internal(g, 0x07000002, 0x4000u16 | x.get());
+    let obj = |g: &mut Gba| g.write_half_internal(0x07000002, 0x4000u16 | x.get());
     for i in 0..3 {
         x.set((61 + i) as u16);
         same_frames(&mut a, &mut b, 1, 30, Some(&obj), &format!("sprite moved mid-frame #{}", i), false);
     }
-    let hofs = |g: &mut Gba| write_half_internal(g, IO + 0x10, k.get());
+    let hofs = |g: &mut Gba| g.write_half_internal(IO + 0x10, k.get());
     for i in 0..3 {
         k.set((i + 5) as u16);
         same_frames(&mut a, &mut b, 1, 70, Some(&hofs), &format!("BG0HOFS change mid-frame #{}", i), false);
     }
-    let vram = |g: &mut Gba| write_byte_internal(g, 0x06000020, k.get() as u8);
+    let vram = |g: &mut Gba| g.write_byte_internal(0x06000020, k.get() as u8);
     for i in 0..3 {
         k.set((i + 9) as u16);
         same_frames(&mut a, &mut b, 1, 50, Some(&vram), &format!("VRAM byte change mid-frame #{}", i), false);
@@ -273,7 +273,7 @@ fn synthetic() {
     // 80 lines into the frame, moves the internal point back to it
     (a, b) = pair();
     for g in [&mut *a, &mut *b] {
-        write_half_internal(g, IO + 0x00, 0x1441); // BG2 + OBJ only
+        g.write_half_internal(IO + 0x00, 0x1441); // BG2 + OBJ only
     }
     for i in 0..2 {
         frame(&mut a, false, -1, None);
@@ -281,8 +281,8 @@ fn synthetic() {
     }
     same_frames(&mut a, &mut b, 2, -1, None, "affine scene settles", true);
     let refy = |g: &mut Gba| {
-        write_half_internal(g, IO + 0x2C, 0);
-        write_half_internal(g, IO + 0x2E, 0);
+        g.write_half_internal(IO + 0x2C, 0);
+        g.write_half_internal(IO + 0x2E, 0);
     };
     same_frames(&mut a, &mut b, 3, 80, Some(&refy), "same-value BG2Y mid-frame", false);
     // The same store in V-blank finds the point already reloaded: no change

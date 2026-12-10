@@ -63,11 +63,11 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
-    if let Err(e) = post_init(&mut gba) {
+    if let Err(e) = gba.post_init() {
         eprintln!("cannot start {rom}: {e}");
         return 1;
     }
-    enable_deterministic_rtc(&mut gba, 1_700_000_000);
+    gba.enable_deterministic_rtc(1_700_000_000);
     gba.trace_hook = Some(trace_hook);
     // A fresh chip and nothing written back, whatever sits beside the ROM.
     gba.storage.memory.fill(0xFF);
@@ -76,33 +76,33 @@ pub fn run(args: &[String]) -> i32 {
     for f in 0..frames {
         for &(pf, btn) in &presses {
             if pf == f {
-                handle_input(&mut gba, btn, true);
+                gba.handle_input(btn, true);
             }
             if pf + 6 == f {
-                handle_input(&mut gba, btn, false);
+                gba.handle_input(btn, false);
             }
         }
         if let Some((df, path)) = &dump {
             if *df == f {
-                std::fs::write(path, state_payload(&mut gba)).unwrap();
+                std::fs::write(path, gba.state_payload()).unwrap();
             }
         }
         if let Some((lf, path)) = &load {
             if *lf == f {
                 let payload = std::fs::read(path).unwrap();
-                if let Err(e) = apply_state_payload(&mut gba, &payload) {
+                if let Err(e) = gba.apply_state_payload(&payload) {
                     eprintln!("load failed: {e}");
                     return 1;
                 }
             }
         }
         TRACING.set(f == insn_frame);
-        step_frame(&mut gba);
+        gba.step_frame();
         TRACING.set(false);
         if last_only && f != frames - 1 {
             continue;
         }
-        let st = state_payload(&mut gba);
+        let st = gba.state_payload();
         let mut fb = Vec::with_capacity(gba.ppu.framebuffer.len() * 2);
         for &p in gba.ppu.framebuffer.iter() {
             fb.extend_from_slice(&p.to_le_bytes());

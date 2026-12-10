@@ -10,11 +10,13 @@ use crate::nds::*;
 pub const NDS_RW_THUMB_W: isize = 256; // both screens whole, top above bottom
 pub const NDS_RW_THUMB_H: isize = 384;
 
-pub fn nds_rewind_thumb(n: &mut Nds) -> RewindThumb {
-    let mut both = vec![0u16; 256 * 384];
-    both[0..256 * 192].copy_from_slice(&n.gpu.top[0..256 * 192]);
-    both[256 * 192..256 * 384].copy_from_slice(&n.gpu.bottom[0..256 * 192]);
-    RewindThumb { w: NDS_RW_THUMB_W, h: NDS_RW_THUMB_H, pixels: bgr555_bytes(&both) }
+impl Nds {
+    pub fn nds_rewind_thumb(&mut self) -> RewindThumb {
+        let mut both = vec![0u16; 256 * 384];
+        both[0..256 * 192].copy_from_slice(&self.gpu.top[0..256 * 192]);
+        both[256 * 192..256 * 384].copy_from_slice(&self.gpu.bottom[0..256 * 192]);
+        RewindThumb { w: NDS_RW_THUMB_W, h: NDS_RW_THUMB_H, pixels: bgr555_bytes(&both) }
+    }
 }
 
 pub fn new_nds_rewind(cap: isize) -> Rewind {
@@ -37,18 +39,16 @@ pub fn nds_rewind_frame(rw: Option<&mut Rewind>, n: &mut Nds) {
 /// nothing to come back to).
 pub fn nds_rewind_tick(rw: Option<&mut Rewind>, n: &mut Nds) {
     let Some(rw) = rw else { return };
-    if nds::powered_off(n) {
+    if n.powered_off() {
         return;
     }
-    let _ = rw.maybe_push(
-        n,
-        &mut |n: &mut Nds| savestate::state_payload(n, true),
-        Some(&mut |n: &mut Nds| nds_rewind_thumb(n)),
-    );
+    let _ = rw.maybe_push(n, &mut |n: &mut Nds| n.state_payload(true), Some(&mut |n: &mut Nds| n.nds_rewind_thumb()));
 }
 
-/// What reaches the game's battery file: the cart's save chip. A scrubber
-/// commit that would change it asks first, as for GB/GBA.
-pub fn nds_save_chip(n: &mut Nds) -> Vec<u8> {
-    n.cart.backup.data.clone()
+impl Nds {
+    /// What reaches the game's battery file: the cart's save chip. A scrubber
+    /// commit that would change it asks first, as for GB/GBA.
+    pub fn nds_save_chip(&mut self) -> Vec<u8> {
+        self.cart.backup.data.clone()
+    }
 }

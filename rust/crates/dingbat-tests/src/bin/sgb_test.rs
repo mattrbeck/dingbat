@@ -106,18 +106,18 @@ fn new_rom_gb(path: &str) -> Box<Gb> {
 fn pulse(gb: &mut Gb, group: &[u8]) {
     let packets = group.len() / 16;
     for p in 0..packets {
-        joypad_write(gb, 0x00); // reset pulse
-        joypad_write(gb, 0x30);
+        gb.joypad_write(0x00); // reset pulse
+        gb.joypad_write(0x30);
         for i in 0..16 {
             let byt = group[p * 16 + i];
             for b in 0..8 {
                 // P15 low = a 1 bit, P14 low = a 0 bit; both high between.
-                joypad_write(gb, if ((byt >> b) & 1) != 0 { 0x10 } else { 0x20 });
-                joypad_write(gb, 0x30);
+                gb.joypad_write(if ((byt >> b) & 1) != 0 { 0x10 } else { 0x20 });
+                gb.joypad_write(0x30);
             }
         }
-        joypad_write(gb, 0x20); // stop bit (0)
-        joypad_write(gb, 0x30);
+        gb.joypad_write(0x20); // stop bit (0)
+        gb.joypad_write(0x30);
     }
 }
 
@@ -159,12 +159,12 @@ fn runref(n: isize) -> (Vec<u64>, Vec<u64>) {
     let mut result: (Vec<u64>, Vec<u64>) = (Vec::new(), Vec::new());
     let mut r = new_rom_gb(ROM);
     r.sgb_requested = true;
-    post_init(&mut r);
+    r.post_init();
     for _ in 0..WARM {
-        step_frame(&mut r);
+        r.step_frame();
     }
     for i in 0..n {
-        step_frame(&mut r);
+        r.step_frame();
         result.0.push(fnv_frame(&r));
         result.1.push(fnv_sgb(&r));
     }
@@ -190,9 +190,9 @@ fn main() {
     // The core defaults to no adapter, so consumers that have not asked for one
     // keep stock Game Boy behaviour.
     m.sgb_requested = true;
-    post_init(&mut m);
+    m.post_init();
     for _ in 0..20 {
-        step_frame(&mut m);
+        m.step_frame();
     }
 
     check(m.sgb.is_some(), "SGB adapter not attached for an SGB-flagged cart");
@@ -279,7 +279,7 @@ fn main() {
     {
         let mut plain = new_rom_gb("tests/roms/gblinktest.gb");
         plain.sgb_requested = true;
-        post_init(&mut plain);
+        plain.post_init();
         check(plain.sgb.is_none(), "a cart without the SGB header bits got an adapter");
         check(!plain.ppu.sgb_attr, "renderer SGB hook set on a non-SGB machine");
     }
@@ -288,9 +288,9 @@ fn main() {
     {
         let mut dflt = new_rom_gb(ROM);
         check(!dflt.sgb_requested, "sgb_requested must default to false");
-        post_init(&mut dflt);
+        dflt.post_init();
         for _ in 0..20 {
-            step_frame(&mut dflt);
+            dflt.step_frame();
         }
         check(dflt.sgb.is_none(), "an SGB cart got an adapter without being asked");
         check(!dflt.ppu.sgb_attr, "renderer SGB hook set without an adapter");
@@ -299,12 +299,12 @@ fn main() {
 
     // ---- save state round trip ----
     {
-        let payload = state_payload(&mut m);
+        let payload = m.state_payload();
         let pal_before = sg(&mut m).pal;
         let attr_before = sg(&mut m).attr;
         let chr_before = sg(&mut m).chr.clone();
         for _ in 0..3 {
-            step_frame(&mut m);
+            m.step_frame();
         }
         // Scribble over the live state, then restore it.
         {
@@ -319,7 +319,7 @@ fn main() {
                 s.chr[i] = 0xAAu8;
             }
         }
-        apply_state_payload(&mut m, &payload).unwrap();
+        m.apply_state_payload(&payload).unwrap();
         let s = sg(&mut m);
         check(s.pal == pal_before, "SGB palettes did not survive a state round trip");
         check(s.attr == attr_before, "SGB attribute map did not survive a state round trip");
@@ -352,9 +352,9 @@ fn main() {
         // plus 10 data bytes fit in packet 0, the rest continue in packet 1.
         let mut m2 = new_rom_gb(ROM);
         m2.sgb_requested = true;
-        post_init(&mut m2);
+        m2.post_init();
         for _ in 0..20 {
-            step_frame(&mut m2);
+            m2.step_frame();
         }
         {
             let s2 = sg(&mut m2);
@@ -476,9 +476,9 @@ fn main() {
     'mask_en: {
         let mut m3 = new_rom_gb(ROM);
         m3.sgb_requested = true;
-        post_init(&mut m3);
+        m3.post_init();
         for _ in 0..30 {
-            step_frame(&mut m3);
+            m3.step_frame();
         }
         let mut live: Vec<u16> = Vec::new();
         for v in m3.ppu.framebuffer.iter() {
@@ -488,7 +488,7 @@ fn main() {
         // MASK_EN 1 freezes the picture the SNES last stored.
         pulse(&mut m3, &packet(0x17, 1, &[1u8]));
         for _ in 0..5 {
-            step_frame(&mut m3);
+            m3.step_frame();
         }
         let mut frozen_ok = true;
         for i in 0..live.len() {
@@ -500,7 +500,7 @@ fn main() {
 
         // MASK_EN 2 blanks it black.
         pulse(&mut m3, &packet(0x17, 1, &[2u8]));
-        step_frame(&mut m3);
+        m3.step_frame();
         let mut black = true;
         for v in m3.ppu.framebuffer.iter() {
             if *v != 0 {
@@ -511,7 +511,7 @@ fn main() {
 
         // MASK_EN 3 blanks it to the backdrop (colour 0).
         pulse(&mut m3, &packet(0x17, 1, &[3u8]));
-        step_frame(&mut m3);
+        m3.step_frame();
         let mut backdrop_ok = true;
         let pal0 = sg(&mut m3).pal[0];
         for v in m3.ppu.framebuffer.iter() {
@@ -524,7 +524,7 @@ fn main() {
         // MASK_EN 0 hands the screen back.
         pulse(&mut m3, &packet(0x17, 1, &[0u8]));
         for _ in 0..3 {
-            step_frame(&mut m3);
+            m3.step_frame();
         }
         let mut restored = false;
         let pal0 = sg(&mut m3).pal[0];
@@ -539,21 +539,21 @@ fn main() {
     'mlt_req: {
         let mut m4 = new_rom_gb(ROM);
         m4.sgb_requested = true;
-        post_init(&mut m4);
+        m4.post_init();
         for _ in 0..20 {
-            step_frame(&mut m4);
+            m4.step_frame();
         }
         check(sg(&mut m4).players == 1, "player count should start at 1");
         // Deselecting both groups reads a joypad ID: 0xF, 0xE, 0xD, 0xC for players
         // 1..4, advancing on each rising edge of P15.
         pulse(&mut m4, &packet(0x11, 1, &[1u8])); // two players
         check(sg(&mut m4).players == 2, "MLT_REQ 1 should select two players");
-        joypad_write(&mut m4, 0x30);
+        m4.joypad_write(0x30);
         let mut ids: Vec<u8> = Vec::new();
         for _ in 0..4 {
-            ids.push(joypad_read(&mut m4) & 0x0F);
-            joypad_write(&mut m4, 0x10); // P15 low
-            joypad_write(&mut m4, 0x30); // rising edge -> next player
+            ids.push(m4.joypad_read() & 0x0F);
+            m4.joypad_write(0x10); // P15 low
+            m4.joypad_write(0x30); // rising edge -> next player
         }
         check(
             ids == vec![0x0Fu8, 0x0Eu8, 0x0Fu8, 0x0Eu8],
@@ -561,30 +561,30 @@ fn main() {
         );
         pulse(&mut m4, &packet(0x11, 1, &[0u8])); // back to one player
         check(sg(&mut m4).players == 1, "MLT_REQ 0 should return to one player");
-        joypad_write(&mut m4, 0x30);
-        joypad_write(&mut m4, 0x10);
-        joypad_write(&mut m4, 0x30);
-        check((joypad_read(&mut m4) & 0x0F) == 0x0F, "one-player mode must always read joypad ID 0xF");
+        m4.joypad_write(0x30);
+        m4.joypad_write(0x10);
+        m4.joypad_write(0x30);
+        check((m4.joypad_read() & 0x0F) == 0x0F, "one-player mode must always read joypad ID 0xF");
     }
 
     // ---- a state written WITH the adapter must load WITHOUT it, and back ----
     'cross_config_state: {
         let mut withsgb = new_rom_gb(ROM);
         withsgb.sgb_requested = true;
-        post_init(&mut withsgb);
+        withsgb.post_init();
         for _ in 0..20 {
-            step_frame(&mut withsgb);
+            withsgb.step_frame();
         }
         check(withsgb.sgb.is_some(), "cross-config: setup machine has no adapter");
-        let sgb_payload = state_payload(&mut withsgb);
+        let sgb_payload = withsgb.state_payload();
 
         // Super Game Boy is a frontend setting, so this is an ordinary thing for a
         // user to do: save with it on, turn it off, load.
         let mut without = new_rom_gb(ROM);
-        post_init(&mut without);
+        without.post_init();
         check(without.sgb.is_none(), "cross-config: control machine got an adapter");
         let mut ok_off = true;
-        match apply_state_payload(&mut without, &sgb_payload) {
+        match without.apply_state_payload(&sgb_payload) {
             Ok(()) => {}
             Err(e) => {
                 ok_off = false;
@@ -593,7 +593,7 @@ fn main() {
         }
         check(ok_off, "an SGB state must load into a machine with SGB turned off");
         if ok_off {
-            step_frame(&mut without);
+            without.step_frame();
             let mut mono = true;
             for v in without.ppu.framebuffer.iter() {
                 if !DMG_COLORS.contains(v) {
@@ -605,12 +605,12 @@ fn main() {
 
         // And the other way: a state written without the section into a machine
         // that has an adapter.
-        let plain_payload = state_payload(&mut without);
+        let plain_payload = without.state_payload();
         let mut back = new_rom_gb(ROM);
         back.sgb_requested = true;
-        post_init(&mut back);
+        back.post_init();
         let mut ok_on = true;
-        match apply_state_payload(&mut back, &plain_payload) {
+        match back.apply_state_payload(&plain_payload) {
             Ok(()) => {}
             Err(e) => {
                 ok_on = false;
@@ -635,15 +635,15 @@ fn main() {
         {
             let mut g = new_rom_gb(ROM);
             g.sgb_requested = true;
-            post_init(&mut g);
+            g.post_init();
             for _ in 0..WARM {
-                step_frame(&mut g);
+                g.step_frame();
             }
             let mut bad: isize = -1;
             for i in 0..N {
-                step_frame(&mut g);
-                let p = state_payload(&mut g);
-                apply_state_payload(&mut g, &p).unwrap();
+                g.step_frame();
+                let p = g.state_payload();
+                g.apply_state_payload(&p).unwrap();
                 let (h, b) = hashes(&g);
                 if h != refFb[i as usize] || b != refBd[i as usize] {
                     bad = i;
@@ -657,16 +657,16 @@ fn main() {
         {
             let mut g = new_rom_gb(ROM);
             g.sgb_requested = true;
-            post_init(&mut g);
+            g.post_init();
             for _ in 0..WARM {
-                step_frame(&mut g);
+                g.step_frame();
             }
             let mut bad: isize = -1;
             for i in 0..N {
-                step_frame(&mut g);
-                let p = state_payload(&mut g);
-                step_frame(&mut g);
-                apply_state_payload(&mut g, &p).unwrap();
+                g.step_frame();
+                let p = g.state_payload();
+                g.step_frame();
+                g.apply_state_payload(&p).unwrap();
                 let (h, b) = hashes(&g);
                 if h != refFb[i as usize] || b != refBd[i as usize] {
                     bad = i;
@@ -680,24 +680,24 @@ fn main() {
         {
             let mut g = new_rom_gb(ROM);
             g.sgb_requested = true;
-            post_init(&mut g);
+            g.post_init();
             for _ in 0..WARM {
-                step_frame(&mut g);
+                g.step_frame();
             }
             let mut ring: Vec<Vec<u8>> = Vec::new();
             let mut bad: isize = -1;
             for i in 0..N {
-                step_frame(&mut g);
-                ring.push(state_payload(&mut g));
+                g.step_frame();
+                ring.push(g.state_payload());
                 if ring.len() > 8 {
                     ring.remove(0);
                 }
                 if i > 40 && i % 20 == 0 {
                     let before = hashes(&g);
                     let p = ring[ring.len() - 7].clone();
-                    apply_state_payload(&mut g, &p).unwrap();
+                    g.apply_state_payload(&p).unwrap();
                     for _ in 0..6 {
-                        step_frame(&mut g);
+                        g.step_frame();
                     }
                     if hashes(&g) != before {
                         bad = i;

@@ -200,7 +200,7 @@ fn next_step(after: i64) -> i64 {
 
 fn apply(gb: &mut Gb, idx: isize, e: &TimedInput, dot: i64) {
     for k in e.keys.iter() {
-        handle_input(gb, *k, e.down);
+        gb.handle_input(*k, e.down);
     }
     applied.with_borrow_mut(|a| a.push((dot, idx)));
 }

@@ -49,8 +49,8 @@ fn make_cart() -> Box<Gb> {
     for i in 0..result.cartridge.ram.len() {
         result.cartridge.ram[i] = 0xFF;
     }
-    mbc_write(&mut result, 0x0000, 0x0A); // RAM enable 1
-    mbc_write(&mut result, 0x4000, 0x40); // RAM enable 2
+    result.mbc_write(0x0000, 0x0A); // RAM enable 1
+    result.mbc_write(0x4000, 0x40); // RAM enable 2
     result
 }
 
@@ -68,10 +68,10 @@ const EXT_ERAL: isize = 0x80;
 const EXT_EWEN: isize = 0xC0;
 
 fn port(c: &mut Gb, v: u8) {
-    mbc_write(c, PORT, v);
+    c.mbc_write(PORT, v);
 }
 fn do_pin(c: &mut Gb) -> bool {
-    (mbc_read(&mut c.cartridge, PORT) & 1) != 0
+    (c.cartridge.mbc_read(PORT) & 1) != 0
 }
 
 /// CS high: present DI with CLK low, then raise CLK.
@@ -154,10 +154,10 @@ fn simple(c: &mut Gb, op: isize, address: isize) -> isize {
 }
 
 fn x(c: &mut Gb) -> isize {
-    mbc_read(&mut c.cartridge, 0xA020) as isize | ((mbc_read(&mut c.cartridge, 0xA030) as isize) << 8)
+    c.cartridge.mbc_read(0xA020) as isize | ((c.cartridge.mbc_read(0xA030) as isize) << 8)
 }
 fn y(c: &mut Gb) -> isize {
-    mbc_read(&mut c.cartridge, 0xA040) as isize | ((mbc_read(&mut c.cartridge, 0xA050) as isize) << 8)
+    c.cartridge.mbc_read(0xA040) as isize | ((c.cartridge.mbc_read(0xA050) as isize) << 8)
 }
 
 fn main() {
@@ -238,30 +238,27 @@ fn main() {
         let mut cb = make_cart();
         let c = &mut *cb;
         let _ = simple(c, OP_EXT, EXT_EWEN);
-        mbc_write(c, 0x4000, 0x00); // drop gate 2 only
+        c.mbc_write(0x4000, 0x00); // drop gate 2 only
         check(
-            mbc_read(&mut c.cartridge, 0xA020) == 0xFF && mbc_read(&mut c.cartridge, PORT) == 0xFF,
+            c.cartridge.mbc_read(0xA020) == 0xFF && c.cartridge.mbc_read(PORT) == 0xFF,
             "registers read $FF with only gate 1 set",
         );
         port(c, CS);
         check(!c.cartridge.mbc7_ref().pin_cs, "port writes are ignored with only gate 1 set");
-        mbc_write(c, 0x4000, 0x40);
-        mbc_write(c, 0x0000, 0x00); // drop gate 1 only
-        check(mbc_read(&mut c.cartridge, PORT) == 0xFF, "registers read $FF with only gate 2 set");
-        mbc_write(c, 0x0000, 0x0A);
+        c.mbc_write(0x4000, 0x40);
+        c.mbc_write(0x0000, 0x00); // drop gate 1 only
+        check(c.cartridge.mbc_read(PORT) == 0xFF, "registers read $FF with only gate 2 set");
+        c.mbc_write(0x0000, 0x0A);
         check(
-            mbc_read(&mut c.cartridge, 0xA060) == 0x00
-                && mbc_read(&mut c.cartridge, 0xA070) == 0xFF
-                && mbc_read(&mut c.cartridge, 0xA090) == 0xFF
-                && mbc_read(&mut c.cartridge, 0xB000) == 0xFF,
+            c.cartridge.mbc_read(0xA060) == 0x00
+                && c.cartridge.mbc_read(0xA070) == 0xFF
+                && c.cartridge.mbc_read(0xA090) == 0xFF
+                && c.cartridge.mbc_read(0xB000) == 0xFF,
             "Ax6x = $00, Ax7x/Ax9x/$B000 = $FF",
         );
-        check(
-            mbc_read(&mut c.cartridge, 0xAF25) == mbc_read(&mut c.cartridge, 0xA020),
-            "address bits 0-3 and 8-11 are ignored",
-        );
-        mbc_write(c, 0x2000, 0x83);
-        check(mbc_rom_map(&c.cartridge) == (0, mbc_rom_bank_offset(&c.cartridge, 3)), "ROM bank register keeps 7 bits");
+        check(c.cartridge.mbc_read(0xAF25) == c.cartridge.mbc_read(0xA020), "address bits 0-3 and 8-11 are ignored");
+        c.mbc_write(0x2000, 0x83);
+        check(c.cartridge.mbc_rom_map() == (0, c.cartridge.mbc_rom_bank_offset(3)), "ROM bank register keeps 7 bits");
     }
 
     println!("=== accelerometer latch ===");
@@ -270,24 +267,21 @@ fn main() {
         let mut cb = make_cart();
         let c = &mut *cb;
         check(x(c) == 0x8000 && y(c) == 0x8000, "reads $8000 before the first latch");
-        set_accelerometer(&mut c.cartridge, 0.0, 0.0);
-        mbc_write(c, 0xA000, 0x55);
-        mbc_write(c, 0xA010, 0xAA);
+        c.cartridge.set_accelerometer(0.0, 0.0);
+        c.mbc_write(0xA000, 0x55);
+        c.mbc_write(0xA010, 0xAA);
         check(x(c) == 0x81D0 && y(c) == 0x81D0, "flat at rest latches the $81D0 centre");
-        set_accelerometer(&mut c.cartridge, 1.0, -1.0);
-        mbc_write(c, 0xA010, 0xAA);
+        c.cartridge.set_accelerometer(1.0, -1.0);
+        c.mbc_write(0xA010, 0xAA);
         check(x(c) == 0x81D0 && y(c) == 0x81D0, "re-latch without a $55 erase yields no change");
-        mbc_write(c, 0xA000, 0x55);
+        c.mbc_write(0xA000, 0x55);
         check(x(c) == 0x8000 && y(c) == 0x8000, "$55 resets both axes to $8000");
-        mbc_write(c, 0xA010, 0xAA);
+        c.mbc_write(0xA010, 0xAA);
         check(x(c) == 0x81D0 + 0x70 && y(c) == 0x81D0 - 0x70, "one g moves an axis by $70");
-        mbc_write(c, 0xA000, 0x56);
-        mbc_write(c, 0xA010, 0xAB);
+        c.mbc_write(0xA000, 0x56);
+        c.mbc_write(0xA010, 0xAB);
         check(x(c) == 0x81D0 + 0x70, "other values written to the latch registers do nothing");
-        check(
-            mbc_read(&mut c.cartridge, 0xA000) == 0xFF && mbc_read(&mut c.cartridge, 0xA010) == 0xFF,
-            "latch registers read $FF",
-        );
+        check(c.cartridge.mbc_read(0xA000) == 0xFF && c.cartridge.mbc_read(0xA010) == 0xFF, "latch registers read $FF");
     }
 
     println!();

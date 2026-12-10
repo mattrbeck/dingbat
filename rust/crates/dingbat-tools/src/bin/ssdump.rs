@@ -23,10 +23,10 @@ fn main() {
         println!("unknown model: {}", model);
         std::process::exit(1);
     }
-    gb_set_revision(&mut emu, rev);
-    post_init(&mut emu);
+    emu.gb_set_revision(rev);
+    emu.post_init();
     for _ in 0..frames {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
     let mut line = String::new();
     for i in 0..count {

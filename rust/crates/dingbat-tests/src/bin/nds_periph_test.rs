@@ -15,7 +15,7 @@
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::input;
 use dingbat_core::nds::mic;
-use dingbat_core::nds::nds::{new_nds, push_mic, run_frame, set_button, set_lid, set_touch};
+use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::rtc::{self, TICK_HZ, new_rtc};
 use dingbat_core::nds::sched::{self, MASTER_HZ, is_scheduled, new_nds_scheduler, next_at, pop_due};
 use dingbat_core::nds::spi::{self, new_spi};
@@ -58,37 +58,37 @@ const DIR: u16 = 0x70u16;
 const DIR_IN: u16 = 0x60u16;
 
 fn rtc_cmd(r: &mut Rtc, s: &mut NdsScheduler, i: &mut IrqCtl, cmd: u8, params: &[u8]) {
-    rtc::write_reg(r, s, i, DIR | SCK);
-    rtc::write_reg(r, s, i, DIR | SCK | CS);
+    r.write_reg(s, i, DIR | SCK);
+    r.write_reg(s, i, DIR | SCK | CS);
     for b in [vec![cmd], params.to_vec()].concat() {
         for k in 0..=7 {
             let bit = ((b >> k) & 1) as u16;
-            rtc::write_reg(r, s, i, DIR | CS | bit);
-            rtc::write_reg(r, s, i, DIR | CS | SCK | bit);
+            r.write_reg(s, i, DIR | CS | bit);
+            r.write_reg(s, i, DIR | CS | SCK | bit);
         }
     }
-    rtc::write_reg(r, s, i, DIR | SCK);
+    r.write_reg(s, i, DIR | SCK);
 }
 
 fn rtc_read(r: &mut Rtc, s: &mut NdsScheduler, i: &mut IrqCtl, cmd: u8, n: isize) -> Vec<u8> {
     let mut result = Vec::new();
-    rtc::write_reg(r, s, i, DIR | SCK);
-    rtc::write_reg(r, s, i, DIR | SCK | CS);
+    r.write_reg(s, i, DIR | SCK);
+    r.write_reg(s, i, DIR | SCK | CS);
     for k in 0..=7 {
         let bit = ((cmd >> k) & 1) as u16;
-        rtc::write_reg(r, s, i, DIR | CS | bit);
-        rtc::write_reg(r, s, i, DIR | CS | SCK | bit);
+        r.write_reg(s, i, DIR | CS | bit);
+        r.write_reg(s, i, DIR | CS | SCK | bit);
     }
     for _ in 0..n {
         let mut v = 0u8;
         for k in 0..=7 {
-            rtc::write_reg(r, s, i, DIR_IN | CS);
-            rtc::write_reg(r, s, i, DIR_IN | CS | SCK);
-            v = v | (((rtc::read_reg(r) & 1) as u8) << k);
+            r.write_reg(s, i, DIR_IN | CS);
+            r.write_reg(s, i, DIR_IN | CS | SCK);
+            v = v | (((r.read_reg() & 1) as u8) << k);
         }
         result.push(v);
     }
-    rtc::write_reg(r, s, i, DIR | SCK);
+    r.write_reg(s, i, DIR | SCK);
     result
 }
 
@@ -108,7 +108,7 @@ fn run_to(s: &mut NdsScheduler, r: &mut Rtc, i: &mut IrqCtl, t: i64) {
         s.now = next_at(s);
         while pop_due(s, &mut ev, &mut at) {
             if ev == evRtc {
-                rtc::on_event(r, s, i);
+                r.on_event(s, i);
             }
         }
     }
@@ -118,7 +118,7 @@ fn run_to(s: &mut NdsScheduler, r: &mut Rtc, i: &mut IrqCtl, t: i64) {
 fn new_test_rtc(s: &mut NdsScheduler, start: i64) -> Rtc {
     let mut result = new_rtc();
     // PORT: `result.sched = s; result.irq = i` are the parameters of each call.
-    rtc::set_fixed_clock(&mut result, s, start);
+    result.set_fixed_clock(s, start);
     result
 }
 
@@ -128,7 +128,7 @@ fn rtc_freq() {
     let mut i = IrqCtl::default();
     let mut r = new_test_rtc(&mut s, to_calendar_seconds(2024, 5, 6, 12, 0, 0));
     let (s, i, r) = (&mut s, &mut i, &mut r);
-    rtc::write_rcnt(r, s, i, 0x8100, 0xFFFF); // GP mode, SI IRQ on
+    r.write_rcnt(s, i, 0x8100, 0xFFFF); // GP mode, SI IRQ on
     rtc_cmd(r, s, i, wcmd(1), &[0x01u8]); // INT1 frequency register: 1 Hz
     rtc_cmd(r, s, i, wcmd(4), &[0x01u8]); // stat2: frequency steady interrupt
     // 1 Hz is low for the first half of each second: the next fall is 12:00:01
@@ -143,9 +143,9 @@ fn rtc_freq() {
         }
     }
     check(edges == 4, "1 Hz: one SI fall (IF.7) per second", &format!("{}", edges));
-    check((rtc::read_rcnt(r, s, i) & 4) == 0, "SI reads low just after the second turns", "");
+    check((r.read_rcnt(s, i) & 4) == 0, "SI reads low just after the second turns", "");
     run_to(s, r, i, t + SEC / 2);
-    check((rtc::read_rcnt(r, s, i) & 4) != 0, "SI reads high in the second half-second", "");
+    check((r.read_rcnt(s, i) & 4) != 0, "SI reads high in the second half-second", "");
     // 2 Hz + 8 Hz ANDed: low while either is low -> falls at 0, 1/8, ..
     rtc_cmd(r, s, i, wcmd(1), &[0x0Au8]);
     i.iff = 0;
@@ -173,10 +173,10 @@ fn rtc_alarm() {
     let mut i = IrqCtl::default();
     let mut r = new_test_rtc(&mut s, to_calendar_seconds(2024, 5, 6, 12, 34, 58));
     let (s, i, r) = (&mut s, &mut i, &mut r);
-    rtc::write_rcnt(r, s, i, 0x8100, 0xFFFF);
+    r.write_rcnt(s, i, 0x8100, 0xFFFF);
     rtc_cmd(r, s, i, wcmd(4), &[0x04u8]); // alarm 1
     rtc_cmd(r, s, i, wcmd(1), &[0x00u8, 0x80 | 0x52, 0x80 | 0x35]); // any day, 12 PM, :35
-    check(rtc::read_rcnt(r, s, i) == 0x8105 || (rtc::read_rcnt(r, s, i) & 4) != 0, "SI high before the alarm", "");
+    check(r.read_rcnt(s, i) == 0x8105 || (r.read_rcnt(s, i) & 4) != 0, "SI high before the alarm", "");
     let t = s.now + SEC;
     run_to(s, r, i, t);
     check((i.iff & IRQ_SIO) == 0, "no IRQ at 12:34:59", "");
@@ -186,9 +186,9 @@ fn rtc_alarm() {
     let st = rtc_read(r, s, i, rcmd(0), 1)[0];
     check((st & 0x10) != 0, "status 1 INT1 flag set", &format!("{}", st));
     check((rtc_read(r, s, i, rcmd(0), 1)[0] & 0x10) == 0, "INT1 flag clears on read", "");
-    check((rtc::read_rcnt(r, s, i) & 4) == 0, "/INT stays low after the flag is read", "");
+    check((r.read_rcnt(s, i) & 4) == 0, "/INT stays low after the flag is read", "");
     rtc_cmd(r, s, i, wcmd(4), &[0x00u8]);
-    check((rtc::read_rcnt(r, s, i) & 4) != 0, "clearing INT1AE releases /INT", "");
+    check((r.read_rcnt(s, i) & 4) != 0, "clearing INT1AE releases /INT", "");
     // alarm 2 with the hour compare off: every :36
     i.iff = 0;
     rtc_cmd(r, s, i, wcmd(4), &[0x40u8]);
@@ -206,21 +206,21 @@ fn rtc_alarm() {
     rtc_cmd(r, s, i, wcmd(4), &[0x02u8]);
     let t = s.now + 61 * SEC;
     run_to(s, r, i, t);
-    check((i.iff & IRQ_SIO) != 0 && (rtc::read_rcnt(r, s, i) & 4) == 0, "per-minute edge: low after the carry", "");
+    check((i.iff & IRQ_SIO) != 0 && (r.read_rcnt(s, i) & 4) == 0, "per-minute edge: low after the carry", "");
     rtc_cmd(r, s, i, wcmd(4), &[0x00u8]);
     // minute-periodical 2: 7.81 ms pulse at each carry
     rtc_cmd(r, s, i, wcmd(4), &[0x07u8]);
     i.iff = 0;
-    let carry = ((rtc::now_ticks(r, s) / (60 * TICK_HZ)) + 1) * 60 * TICK_HZ;
-    let to_carry = (carry - rtc::now_ticks(r, s)) * SEC / TICK_HZ;
+    let carry = ((r.now_ticks(s) / (60 * TICK_HZ)) + 1) * 60 * TICK_HZ;
+    let to_carry = (carry - r.now_ticks(s)) * SEC / TICK_HZ;
     let t = s.now + to_carry + SEC / 1000;
     run_to(s, r, i, t); // 1 ms into the minute
-    check((i.iff & IRQ_SIO) != 0 && (rtc::read_rcnt(r, s, i) & 4) == 0, "minute-periodical 2: low at the carry", "");
+    check((i.iff & IRQ_SIO) != 0 && (r.read_rcnt(s, i) & 4) == 0, "minute-periodical 2: low at the carry", "");
     let t = s.now + SEC / 100;
     run_to(s, r, i, t); // 11 ms in
-    check((rtc::read_rcnt(r, s, i) & 4) != 0, "minute-periodical 2: high again after 7.81 ms", "");
+    check((r.read_rcnt(s, i) & 4) != 0, "minute-periodical 2: high again after 7.81 ms", "");
     // RCNT.8 off: the line still moves, no IRQ
-    rtc::write_rcnt(r, s, i, 0x8000, 0xFFFF);
+    r.write_rcnt(s, i, 0x8000, 0xFFFF);
     i.iff = 0;
     let t = s.now + 60 * SEC;
     run_to(s, r, i, t);
@@ -233,24 +233,24 @@ fn rtc_rcnt_adjust() {
     let mut i = IrqCtl::default();
     let mut r = new_test_rtc(&mut s, to_calendar_seconds(2030, 1, 1, 0, 0, 0));
     let (s, i, r) = (&mut s, &mut i, &mut r);
-    rtc::write_rcnt(r, s, i, 0x8000, 0xFFFF);
-    check(rtc::read_rcnt(r, s, i) == 0x800F, "GP mode, all inputs: pulled-up lines read 1", "");
-    rtc::write_rcnt(r, s, i, 0x80F2, 0xFFFF);
-    check(rtc::read_rcnt(r, s, i) == 0x80F2, "outputs read what they drive", "");
-    rtc::write_rcnt(r, s, i, 0x0123, 0xFFFF);
-    check(rtc::read_rcnt(r, s, i) == 0x0123, "outside GP mode RCNT reads back", "");
+    r.write_rcnt(s, i, 0x8000, 0xFFFF);
+    check(r.read_rcnt(s, i) == 0x800F, "GP mode, all inputs: pulled-up lines read 1", "");
+    r.write_rcnt(s, i, 0x80F2, 0xFFFF);
+    check(r.read_rcnt(s, i) == 0x80F2, "outputs read what they drive", "");
+    r.write_rcnt(s, i, 0x0123, 0xFFFF);
+    check(r.read_rcnt(s, i) == 0x0123, "outside GP mode RCNT reads back", "");
     // adjust: N = 63 every 20 s -> +63 * 3.052 ppm
-    let t0 = rtc::now_ticks(r, s);
+    let t0 = r.now_ticks(s);
     rtc_cmd(r, s, i, wcmd(3), &[63u8]);
     let t = s.now + 1000 * SEC;
     run_to(s, r, i, t);
-    let gained = rtc::now_ticks(r, s) - t0 - 1000 * TICK_HZ;
+    let gained = r.now_ticks(s) - t0 - 1000 * TICK_HZ;
     check((gained - 6300).abs() <= 2, "adjust 63: +192.3 ppm (6300 ticks in 1000 s)", &format!("{}", gained));
     rtc_cmd(r, s, i, wcmd(3), &[0x80u8 | 127]); // every 60 s, N = 127: -1.017 ppm
-    let t1 = rtc::now_ticks(r, s);
+    let t1 = r.now_ticks(s);
     let t = s.now + 10_000 * SEC;
     run_to(s, r, i, t);
-    let lost = rtc::now_ticks(r, s) - t1 - 10_000 * TICK_HZ;
+    let lost = r.now_ticks(s) - t1 - 10_000 * TICK_HZ;
     check((lost + 333).abs() <= 2, "adjust FFh: -1.017 ppm", &format!("{}", lost));
     check(rtc_read(r, s, i, rcmd(3), 1)[0] == 0xFF, "adjust register reads back", "");
     // reset: 2000-01-01, 24-hour bit from the reset write
@@ -296,17 +296,17 @@ fn new_test_spi(lite: bool) -> Spi {
     fw[u + 0x64] = 0x21; // backlight level 2
     fw[u + 0x170] = 0x7F; // copy 2 older
     let mut result = new_spi(fw);
-    spi::set_sched(&mut result);
+    result.set_sched();
     result
 }
 
 fn xfer(sp: &mut Spi, w: &mut Wires, cnt: u16, v: u8) -> u8 {
-    spi::write_cnt(sp, &mut w.s, &mut w.i, cnt as u32, 0xFFFF);
-    spi::write_data(sp, &mut w.s, &mut w.i, &mut w.inp, v);
-    while (spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) & 0x80) != 0 {
+    sp.write_cnt(&mut w.s, &mut w.i, cnt as u32, 0xFFFF);
+    sp.write_data(&mut w.s, &mut w.i, &mut w.inp, v);
+    while (sp.read_reg(&mut w.s, &mut w.i, 0x1C0) & 0x80) != 0 {
         w.s.now += 2;
     }
-    (spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) >> 16) as u8
+    (sp.read_reg(&mut w.s, &mut w.i, 0x1C0) >> 16) as u8
 }
 
 const PM: u16 = 0x8802u16; // power manager, hold, 1 MHz
@@ -346,14 +346,14 @@ fn spi_timing() {
     for (baud, hz) in [(0isize, 4_000_000i64), (1, 2_000_000), (2, 1_000_000), (3, 524_288)] {
         let t = 1000 + baud as i64 * 10_000;
         w.s.now = t;
-        spi::write_cnt(sp, &mut w.s, &mut w.i, (0xC000u16 | baud as u16) as u32, 0xFFFF); // PM, IRQ on
-        spi::write_data(sp, &mut w.s, &mut w.i, &mut w.inp, 0x80);
+        sp.write_cnt(&mut w.s, &mut w.i, (0xC000u16 | baud as u16) as u32, 0xFFFF); // PM, IRQ on
+        sp.write_data(&mut w.s, &mut w.i, &mut w.inp, 0x80);
         let want = (8 * MASTER_HZ as i64 + hz - 1) / hz;
         w.s.now = t + want - 1;
-        let busy_before = (spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) & 0x80) != 0;
+        let busy_before = (sp.read_reg(&mut w.s, &mut w.i, 0x1C0) & 0x80) != 0;
         let irq_before = (w.i.iff & IRQ_SPI) != 0;
         w.s.now = t + want;
-        let busy_after = (spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) & 0x80) != 0;
+        let busy_after = (sp.read_reg(&mut w.s, &mut w.i, 0x1C0) & 0x80) != 0;
         check(
             busy_before && !irq_before && !busy_after && (w.i.iff & IRQ_SPI) != 0,
             &format!("baud {}: busy {} cycles, IF.23 at the end", baud, want),
@@ -364,25 +364,25 @@ fn spi_timing() {
     // the reply shows at the end, not the start
     w.s.now += 50_000;
     let _ = pm_read(sp, w, 0);
-    spi::write_cnt(sp, &mut w.s, &mut w.i, 0x8802, 0xFFFF);
-    spi::write_data(sp, &mut w.s, &mut w.i, &mut w.inp, 0x80);
+    sp.write_cnt(&mut w.s, &mut w.i, 0x8802, 0xFFFF);
+    sp.write_data(&mut w.s, &mut w.i, &mut w.inp, 0x80);
     w.s.now += 1000;
-    spi::write_cnt(sp, &mut w.s, &mut w.i, 0x8002, 0xFFFF);
-    spi::write_data(sp, &mut w.s, &mut w.i, &mut w.inp, 0);
+    sp.write_cnt(&mut w.s, &mut w.i, 0x8002, 0xFFFF);
+    sp.write_data(&mut w.s, &mut w.i, &mut w.inp, 0);
     w.s.now += 10;
-    let mid = (spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) >> 16) as u8;
+    let mid = (sp.read_reg(&mut w.s, &mut w.i, 0x1C0) >> 16) as u8;
     w.s.now += 1000;
-    let fin = (spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) >> 16) as u8;
+    let fin = (sp.read_reg(&mut w.s, &mut w.i, 0x1C0) >> 16) as u8;
     check(mid == 0 && fin == 0x0D, "SPIDATA keeps the old byte until the transfer ends", &format!("{}/{}", mid, fin));
     // 16-bit mode takes 16 bits
     let w0 = w.s.now + 10_000;
     w.s.now = w0;
-    spi::write_cnt(sp, &mut w.s, &mut w.i, 0x8402, 0xFFFF);
-    spi::write_data(sp, &mut w.s, &mut w.i, &mut w.inp, 0x80);
+    sp.write_cnt(&mut w.s, &mut w.i, 0x8402, 0xFFFF);
+    sp.write_data(&mut w.s, &mut w.i, &mut w.inp, 0x80);
     w.s.now = w0 + 1000;
-    check((spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) & 0x80) != 0, "16-bit mode: still busy after 8 bits", "");
+    check((sp.read_reg(&mut w.s, &mut w.i, 0x1C0) & 0x80) != 0, "16-bit mode: still busy after 8 bits", "");
     w.s.now = w0 + 1073;
-    check((spi::read_reg(sp, &mut w.s, &mut w.i, 0x1C0) & 0x80) == 0, "16-bit mode: done after 16 bits", "");
+    check((sp.read_reg(&mut w.s, &mut w.i, 0x1C0) & 0x80) == 0, "16-bit mode: done after 16 bits", "");
 }
 
 fn power_manager() {
@@ -422,7 +422,7 @@ fn power_manager() {
     check(pm_read(&mut lite, w, 4) == 0x45, "level 1, force-max without external power", "");
     lite.ext_power = true;
     check(pm_read(&mut lite, w, 4) == 0x4F, "force-max on external power reads level 3 and bit 3", "");
-    check(spi::backlight(&lite, true) && spi::backlight(&lite, false), "both backlights on", "");
+    check(lite.backlight(true) && lite.backlight(false), "both backlights on", "");
 }
 
 fn touchscreen() {
@@ -457,11 +457,11 @@ fn touchscreen() {
     // GBATEK formula 1 recovers R_TOUCH (1000 ohm) with Rx_plate = 400
     let rt = 400.0 * x as f64 / 4096.0 * (z2 as f64 / z1 as f64 - 1.0);
     check((rt - 1000.0).abs() < 20.0, "Rtouch from X, Z1, Z2 ~ 1000 ohm", &nim_float_str(rt));
-    check((input::extkeyin(&w.inp) & 0x40) == 0, "pen down in EXTKEYIN (PENIRQ enabled, mode 0)", "");
+    check((w.inp.extkeyin() & 0x40) == 0, "pen down in EXTKEYIN (PENIRQ enabled, mode 0)", "");
     let _ = tsc_read(sp, w, 0xD1); // power-down mode 1
-    check((input::extkeyin(&w.inp) & 0x40) != 0, "power-down mode 1 disables PENIRQ", "");
+    check((w.inp.extkeyin() & 0x40) != 0, "power-down mode 1 disables PENIRQ", "");
     let _ = tsc_read(sp, w, 0x84);
-    check((input::extkeyin(&w.inp) & 0x40) == 0, "mode 0 enables it again", "");
+    check((w.inp.extkeyin() & 0x40) == 0, "mode 0 enables it again", "");
     check(tsc_read(sp, w, 0x60 | 0x80) == 0, "AUX in differential mode reads 0", "");
 }
 
@@ -485,7 +485,7 @@ fn microphone() {
         wave.push((32767.0 * (2.0 * PI * k as f64 / 16.0).sin()).round() as i16);
     }
     w.s.now = 100_000;
-    mic::push(&mut sp.mic, &mut w.s, &wave, 16000);
+    sp.mic.push(&mut w.s, &wave, 16000);
     let mut lo: isize = 0xFFF;
     let mut hi: isize = 0;
     let mut prev: isize = -1;
@@ -508,7 +508,7 @@ fn microphone() {
     let v = tsc_read(sp, w, 0xE4);
     check((v - 0x800).abs() <= 0x100, "gain 20: an eighth of the swing", &format!("{}", v));
     w.s.now += 2 * SEC;
-    check(tsc_read(sp, w, 0xE4) == 0x800 && mic::queued(&sp.mic) == 0, "run dry: silence again", "");
+    check(tsc_read(sp, w, 0xE4) == 0x800 && sp.mic.queued() == 0, "run dry: silence again", "");
 }
 
 fn status(sp: &mut Spi, w: &mut Wires) -> u8 {
@@ -570,8 +570,8 @@ fn sleep_lid() {
     let mut nb = new_nds(vec![0u8; 0x200], Vec::new(), Vec::new(), Vec::new(), true, nbDirect);
     let n = &mut *nb;
     n.unmapped_log = 32; // no ROM: quiet the idle CPUs
-    rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, to_calendar_seconds(2024, 1, 1, 0, 0, 0));
-    run_frame(n);
+    n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2024, 1, 1, 0, 0, 0));
+    n.run_frame();
     n.irq7.ie = IRQ_LID;
     n.arm7.halted = true;
     n.sleeping = true;
@@ -579,7 +579,7 @@ fn sleep_lid() {
     let t0 = n.sched.now;
     let f0 = n.gpu.frame_count;
     for k in 0..=9 {
-        run_frame(n);
+        n.run_frame();
     }
     check(
         n.sleeping && n.sched.now == t0 && n.gpu.frame_count == f0,
@@ -588,15 +588,15 @@ fn sleep_lid() {
     );
     n.irq7.iff = 1; // a V-blank flag doesn't wake
     n.irq7.ie = n.irq7.ie | 1;
-    run_frame(n);
+    n.run_frame();
     check(n.sleeping, "a pending non-wake IRQ doesn't end sleep", "");
-    set_lid(n, true);
-    check((input::extkeyin(&n.input) & 0x80) != 0, "lid closed: EXTKEYIN bit 7", "");
-    run_frame(n);
+    n.set_lid(true);
+    check((n.input.extkeyin() & 0x80) != 0, "lid closed: EXTKEYIN bit 7", "");
+    n.run_frame();
     check(n.sleeping, "closing the lid doesn't wake", "");
-    set_lid(n, false);
+    n.set_lid(false);
     check((n.irq7.iff & IRQ_LID) != 0, "opening raises IF.22", "");
-    run_frame(n);
+    n.run_frame();
     check(!n.sleeping && n.sched.now > t0, "opening the lid ends sleep", "");
     // keypad wake
     n.irq7.ie = IRQ_KEY;
@@ -604,26 +604,26 @@ fn sleep_lid() {
     n.irq7.iff = 0;
     n.sleeping = true;
     n.arm7.halted = true;
-    run_frame(n);
-    set_button(n, nbA, true);
-    run_frame(n);
+    n.run_frame();
+    n.set_button(nbA, true);
+    n.run_frame();
     check(!n.sleeping, "a KEYCNT keypad IRQ ends sleep", "");
-    set_button(n, nbA, false);
+    n.set_button(nbA, false);
     // RTC alarm wake: the RTC's time runs on while asleep
     n.irq7.ie = IRQ_SIO;
     n.irq7.iff = 0;
-    rtc::write_rcnt(&mut n.rtc, &mut n.sched, &mut n.irq7, 0x8100, 0xFFFF);
+    n.rtc.write_rcnt(&mut n.sched, &mut n.irq7, 0x8100, 0xFFFF);
     rtc_cmd(&mut n.rtc, &mut n.sched, &mut n.irq7, wcmd(4), &[0x02u8]); // per-minute edge
-    let ticks0 = rtc::now_ticks(&mut n.rtc, &mut n.sched);
+    let ticks0 = n.rtc.now_ticks(&mut n.sched);
     n.sleeping = true;
     n.arm7.halted = true;
     let t1 = n.sched.now;
     let mut frames = 0;
     while n.sleeping && frames < 5000 {
-        run_frame(n);
+        n.run_frame();
         frames += 1;
     }
-    let slept = (rtc::now_ticks(&mut n.rtc, &mut n.sched) - ticks0) as f64 / TICK_HZ as f64;
+    let slept = (n.rtc.now_ticks(&mut n.sched) - ticks0) as f64 / TICK_HZ as f64;
     check(!n.sleeping && n.sched.now >= t1, "the minute carry's SI IRQ ends sleep", "");
     check(
         slept > 1.0 && slept < 61.0 && frames > 50,
@@ -633,7 +633,7 @@ fn sleep_lid() {
     // power off
     n.spi.power_off = true;
     let t2 = n.sched.now;
-    run_frame(n);
+    n.run_frame();
     check(n.sched.now == t2, "powered off: nothing runs", "");
 }
 
@@ -661,32 +661,32 @@ fn periph_rom() {
         let rom = std::fs::read(&path).unwrap();
         let mut nb = new_nds(rom, Vec::new(), Vec::new(), Vec::new(), true, nbDirect);
         let n = &mut *nb;
-        rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+        n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
         let mut wave: Vec<i16> = Vec::new();
         for k in 0..32000 * 5 {
             wave.push((20000.0 * (2.0 * PI * 1000.0 * k as f64 / 32000.0).sin()).round() as i16);
         }
-        push_mic(n, &wave, 32000);
+        n.push_mic(&wave, 32000);
         for f in 0..720 {
             if f == 50 {
-                set_touch(n, 128, 96, true);
+                n.set_touch(128, 96, true);
             }
             if f == 80 {
-                set_touch(n, 128, 96, false);
+                n.set_touch(128, 96, false);
             }
             if f == 600 {
-                set_button(n, nbA, true);
+                n.set_button(nbA, true);
             }
             if f == 604 {
-                set_button(n, nbA, false);
+                n.set_button(nbA, false);
             }
             if f == 660 {
-                set_lid(n, true);
+                n.set_lid(true);
             }
             if f == 700 {
-                set_lid(n, false);
+                n.set_lid(false);
             }
-            run_frame(n);
+            n.run_frame();
         }
         let n: &Nds = n;
         check(res(n, 0) == 0x49524550u32 && res(n, 47) == 0x5344494Cu32, "every section ran", "");

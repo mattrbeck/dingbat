@@ -100,7 +100,7 @@ fn snapshot(emu: &mut Gba, m: u32) {
     out.extend_from_slice(&now(emu).to_le_bytes());
     for (ad, ln) in regions {
         for i in 0..ln {
-            out.push(read_byte_internal(emu, ad + i as u32));
+            out.push(emu.read_byte_internal(ad + i as u32));
         }
     }
     P.with(|p| p.borrow_mut().mk.as_mut().unwrap().write_all(&out).unwrap());
@@ -297,7 +297,7 @@ fn main() {
     let bios = if param_count >= 4 && args[4] != "hle" { args[4].clone() } else { String::new() };
     let mut emu = new_gba(&bios, rom_path, false, bios == "", false).expect("new_gba");
     emu.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut emu).expect("post_init");
+    emu.post_init().expect("post_init");
     emu.mp2k_hle = false;
     // BD_NOWAITLOOP=1: no idle-loop fast-forward (it snaps the scheduler)
     if env("BD_NOWAITLOOP") == "1" {
@@ -405,7 +405,7 @@ fn main() {
     let mut fr = stream(&format!("{}.frames.txt", prefix));
     for f in 0..frames {
         P.with(|p| p.borrow_mut().frame = f);
-        step_frame(&mut emu);
+        emu.step_frame();
         writeln!(fr, "{} {}", f, hexn(nim_hash_u16(&emu.ppu.framebuffer), 16)).unwrap();
         if snapevery {
             snapshot(&mut emu, 0xFF);
@@ -423,12 +423,12 @@ fn main() {
     drop(fr);
     let mut iw = vec![0u8; 0x8000];
     for i in 0..iw.len() {
-        iw[i] = read_byte_internal(&mut emu, 0x03000000u32 + i as u32);
+        iw[i] = emu.read_byte_internal(0x03000000u32 + i as u32);
     }
     std::fs::write(format!("{}.iwram.bin", prefix), &iw).unwrap();
     let mut ew = vec![0u8; 0x40000];
     for i in 0..ew.len() {
-        ew[i] = read_byte_internal(&mut emu, 0x02000000u32 + i as u32);
+        ew[i] = emu.read_byte_internal(0x02000000u32 + i as u32);
     }
     std::fs::write(format!("{}.ewram.bin", prefix), &ew).unwrap();
 }

@@ -118,11 +118,11 @@ pub fn build_core(rom_path: &str, o: &CoreOptions) -> BuiltCore {
             // Super Game Boy is opt-in from config but header-gated in the core: a
             // cart without the SGB flag, or one that is CGB-capable, gets nothing.
             g.sgb_requested = o.sgb;
-            gb::post_init(&mut g);
+            g.post_init();
             result.gb = Some(g);
         } else {
             let mut g = gba::new_gba(&o.bios_path, rom_path, o.run_bios, o.use_hle, o.hle_after_bios)?;
-            gba::post_init(&mut g)?;
+            g.post_init()?;
             result.gba = Some(g);
         }
         Ok(())
@@ -141,13 +141,13 @@ pub fn build_core(rom_path: &str, o: &CoreOptions) -> BuiltCore {
 // PORT: a GBA's storage always exists once built (Nim: `gba.storage != nil`).
 pub fn flush_batteries(gba: Option<&mut Gba>, gb: Option<&mut Gb>) -> String {
     if let Some(gb) = gb {
-        gb::mbc_save(&mut gb.cartridge);
+        gb.cartridge.mbc_save();
         if gb.cartridge.save_error.len() > 0 {
             return gb.cartridge.save_error.clone();
         }
     }
     if let Some(gba) = gba {
-        gba::write_save(gba);
+        gba.write_save();
         return gba.storage.save_error.clone();
     }
     String::new()

@@ -16,7 +16,7 @@ fn make_link() -> GbLink {
     let mut cores: Vec<Box<Gb>> = Vec::new();
     for i in 0..=1 {
         let mut c = new_gb("", ROM, true, false, false, false).expect("new_gb");
-        post_init(&mut c);
+        c.post_init();
         cores.push(c);
     }
     new_gb_link(cores)
@@ -51,7 +51,7 @@ fn run(delay_a: isize, delay_b: isize, want: u64) -> bool {
         let mut keep: Vec<(isize, isize, u16)> = Vec::new();
         for m in &to_b {
             if m.0 <= step {
-                feed_remote(&mut b, m.1, m.2).expect("feed_remote");
+                b.feed_remote(m.1, m.2).expect("feed_remote");
             } else {
                 keep.push(*m);
             }
@@ -60,7 +60,7 @@ fn run(delay_a: isize, delay_b: isize, want: u64) -> bool {
         keep = Vec::new();
         for m in &to_a {
             if m.0 <= step {
-                feed_remote(&mut a, m.1, m.2).expect("feed_remote");
+                a.feed_remote(m.1, m.2).expect("feed_remote");
             } else {
                 keep.push(*m);
             }
@@ -68,14 +68,14 @@ fn run(delay_a: isize, delay_b: isize, want: u64) -> bool {
         to_a = keep;
         if a.head < FRAMES && {
             let m = mask(0, a.head);
-            tick_session(&mut a, m).expect("tick")
+            a.tick_session(m).expect("tick")
         } == grbAdvanced
         {
             to_b.push((step + delay_a, a.head - 1, mask(0, a.head - 1)));
         }
         if b.head < FRAMES && {
             let m = mask(1, b.head);
-            tick_session(&mut b, m).expect("tick")
+            b.tick_session(m).expect("tick")
         } == grbAdvanced
         {
             to_a.push((step + delay_b, b.head - 1, mask(1, b.head - 1)));
@@ -84,8 +84,8 @@ fn run(delay_a: isize, delay_b: isize, want: u64) -> bool {
     // The sync fingerprints too (every 120 frames, taken from the checkpoint
     // ring with the live HeldKeys put back): the same on both peers.
     let prints = a.sync_out.len() as isize == FRAMES / 120 && a.sync_out == b.sync_out;
-    let ca = checksum(&mut a);
-    let cb = checksum(&mut b);
+    let ca = a.checksum();
+    let cb = b.checksum();
     let ok = ca == cb && ca == want && prints;
     println!(
         "  [{}] latency {}/{}: peers agree {}, straight run {}, fingerprints {} (rollbacks {}/{})",
@@ -107,12 +107,12 @@ fn truth() -> u64 {
         for p in 0..=1 {
             let m = mask(p, f);
             for i in 0..10 {
-                handle_input(&mut t.cores[p as usize], Input::from_ord(i).unwrap(), ((m >> i) & 1) != 0);
+                t.cores[p as usize].handle_input(Input::from_ord(i).unwrap(), ((m >> i) & 1) != 0);
             }
         }
-        step_frame_link(&mut t);
+        t.step_frame_link();
     }
-    state_checksum(&mut t)
+    t.state_checksum()
 }
 
 fn main_() -> isize {

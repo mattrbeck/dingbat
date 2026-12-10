@@ -1877,11 +1877,11 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
                     Some(c) => c,
                     None => break 'try_ Err("no core".to_string()),
                 };
-                gba::enable_deterministic_rtc(&mut c, epoch);
+                c.enable_deterministic_rtc(epoch);
                 cores.push(c);
             }
             let rc = &mut cores[(1 - local) as usize];
-            gba::set_audio_silent(rc, true);
+            rc.set_audio_silent(true);
             rc.apu.owns_audio = false;
             // mute_replays(cores[local]): see above
             h.ol().rb_gba = Some(gba::new_rollback_session(gba::new_link(cores), local, PREDICTION_WINDOW, SYNC_EVERY));
@@ -1905,13 +1905,13 @@ fn load_core_state(ol: &mut OnlineLink, player: isize, image: &[u8], epoch: i64)
     let mut result = false;
     if let Some(r) = ol.rb_gb.as_mut() {
         gb::enable_deterministic_gb_rtc(epoch);
-        result = gb::load_state_bytes(&mut r.link.cores[player as usize], image);
+        result = r.link.cores[player as usize].load_state_bytes(image);
     } else if let Some(r) = ol.rb_gba.as_mut() {
         let core = &mut r.link.cores[player as usize];
         // The state carries the solo wall clock: the shared one again after.
-        result = gba::load_state_bytes(core, image);
+        result = core.load_state_bytes(image);
         if result {
-            gba::enable_deterministic_rtc(core, epoch);
+            core.enable_deterministic_rtc(epoch);
         }
     }
     result
@@ -1922,12 +1922,12 @@ fn drop_cores(ol: &mut OnlineLink) {
     unmute(ol);
     if let Some(r) = ol.rb_gba.as_mut() {
         for c in r.link.cores.iter_mut() {
-            gba::write_save(c);
+            c.write_save();
         }
     }
     if let Some(r) = ol.rb_gb.as_mut() {
         for c in r.link.cores.iter_mut() {
-            gb::mbc_save(&mut c.cartridge);
+            c.cartridge.mbc_save();
         }
         gb::gbRtcNowOverride.set(-1);
     }
@@ -1946,16 +1946,16 @@ pub fn take_solo(ol: &mut OnlineLink) -> (Option<Box<Gba>>, Option<Box<Gb>>) {
     if let Some(mut r) = ol.rb_gba.take() {
         {
             let c = &mut r.link.cores[local];
-            gba::write_save(c);
-            gba::set_sio_driver(c, gba::SioDriver { kind: gba::SioDriverKind::Null });
+            c.write_save();
+            c.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null });
         }
         result.0 = Some(r.link.cores.remove(local));
     } else if let Some(mut r) = ol.rb_gb.take() {
         {
             let c = &mut r.link.cores[local];
-            gb::mbc_save(&mut c.cartridge);
+            c.cartridge.mbc_save();
             gb::gbRtcNowOverride.set(-1);
-            gb::set_serial_driver(c, gb::GbSerialDriver::default());
+            c.set_serial_driver(gb::GbSerialDriver::default());
         }
         result.1 = Some(r.link.cores.remove(local));
     }
@@ -2261,9 +2261,9 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
                 // PORT: a failed checkpoint load raises out of feed_remote in
                 // the Nim (uncaught: the app ends); here it panics.
                 if let Some(r) = ol.rb_gb.as_mut() {
-                    gb::feed_remote(r, frame as isize, bits).expect("rollback: checkpoint load failed");
+                    r.feed_remote(frame as isize, bits).expect("rollback: checkpoint load failed");
                 } else if let Some(r) = ol.rb_gba.as_mut() {
-                    gba::feed_remote(r, frame as isize, bits).expect("rollback: checkpoint load failed");
+                    r.feed_remote(frame as isize, bits).expect("rollback: checkpoint load failed");
                 }
                 sync_poll(h, s);
                 resync_step(h, s);
@@ -2498,12 +2498,12 @@ pub fn tick(h: &mut dyn OnlineHost, local_bits: u16) -> isize {
     let ol = h.ol();
     // PORT: tick raises a failed checkpoint load in the Nim; here it panics.
     if let Some(r) = ol.rb_gb.as_mut() {
-        if gb::tick_session(r, local_bits).expect("rollback: checkpoint load failed") == gb::grbStalled {
+        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gb::grbStalled {
             return -1;
         }
         frame = r.head - 1;
     } else if let Some(r) = ol.rb_gba.as_mut() {
-        if gba::tick_session(r, local_bits).expect("rollback: checkpoint load failed") == gba::rbStalled {
+        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gba::rbStalled {
             return -1;
         }
         frame = r.head - 1;
@@ -2548,9 +2548,9 @@ pub fn reconnecting(ol: &OnlineLink) -> bool {
 /// frame, or the link has desynced).
 pub fn checksum(ol: &mut OnlineLink) -> u64 {
     if let Some(r) = ol.rb_gb.as_mut() {
-        gb::checksum(r)
+        r.checksum()
     } else if let Some(r) = ol.rb_gba.as_mut() {
-        gba::checksum(r)
+        r.checksum()
     } else {
         0
     }
@@ -2736,9 +2736,9 @@ fn sync_poll(h: &mut dyn OnlineHost, s: &SessionRef) {
 
 fn dump_packed(ol: &mut OnlineLink, player: isize) -> Vec<u8> {
     if let Some(r) = ol.rb_gb.as_mut() {
-        pack_state(&gb::state_bytes(&mut r.link.cores[player as usize], false))
+        pack_state(&r.link.cores[player as usize].state_bytes(false))
     } else if let Some(r) = ol.rb_gba.as_mut() {
-        pack_state(&gba::state_bytes(&mut r.link.cores[player as usize], false))
+        pack_state(&r.link.cores[player as usize].state_bytes(false))
     } else {
         Vec::new()
     }
@@ -2988,9 +2988,9 @@ fn sync_message(h: &mut dyn OnlineHost, kind: u8, data: &[u8], rb: &RbRef, s: &S
 pub fn debug_remote_state(ol: &mut OnlineLink) -> Vec<u8> {
     let other = (1 - ol.rb_local) as usize;
     if let Some(r) = ol.rb_gb.as_mut() {
-        gb::state_bytes(&mut r.link.cores[other], false)
+        r.link.cores[other].state_bytes(false)
     } else if let Some(r) = ol.rb_gba.as_mut() {
-        gba::state_bytes(&mut r.link.cores[other], false)
+        r.link.cores[other].state_bytes(false)
     } else {
         Vec::new()
     }

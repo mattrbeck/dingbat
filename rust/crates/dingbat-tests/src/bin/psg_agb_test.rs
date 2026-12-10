@@ -44,10 +44,10 @@ fn gba_rom() -> Vec<u8> {
 // PORT: w / r / wave_word / master_reset close over the module's `agb` in Nim;
 // here they take it.
 fn w(agb: &mut Gba, a: u32, v: u8) {
-    gba::write_byte(agb, 0x04000000u32 + a, v);
+    agb.write_byte(0x04000000u32 + a, v);
 }
 fn r(agb: &mut Gba, a: u32) -> u8 {
-    gba::read_byte(agb, 0x04000000u32 + a)
+    agb.read_byte(0x04000000u32 + a)
 }
 fn wave_word(agb: &mut Gba, i: isize) -> u32 {
     let mut result: u32 = 0;
@@ -70,7 +70,7 @@ fn agb_nr22(agb: &mut Gba, old: u8, new: u8) -> u8 {
     w(agb, 0x69, old); // duty 2, NR22 = old
     w(agb, 0x6C, 0x7D);
     w(agb, 0x6D, 0x87); // f = 1917, trigger
-    gba::step_frame(agb);
+    agb.step_frame();
     w(agb, 0x69, new);
     agb.apu.channel2.current_volume
 }
@@ -80,10 +80,10 @@ fn agb_lfsr_moves(agb: &mut Gba, nr43: u8) -> bool {
     w(agb, 0x79, 0xF0);
     w(agb, 0x7C, nr43);
     w(agb, 0x7D, 0x80);
-    gba::step_frame(agb);
+    agb.step_frame();
     let before = agb.apu.channel4.lfsr;
     for f in 1..=4 {
-        gba::step_frame(agb);
+        agb.step_frame();
     }
     agb.apu.channel4.lfsr != before
 }
@@ -108,7 +108,7 @@ fn gb_rom() -> Vec<u8> {
 }
 
 fn gw(cgb: &mut Gb, a: isize, v: u8) {
-    gb::write_byte(cgb, a, v);
+    cgb.write_byte(a, v);
 }
 fn gb_reset(cgb: &mut Gb) {
     gw(cgb, 0xFF26, 0x00);
@@ -123,7 +123,7 @@ fn gb_nr22(cgb: &mut Gb, old: u8, new: u8) -> u8 {
     gw(cgb, 0xFF17, old);
     gw(cgb, 0xFF18, 0x7D);
     gw(cgb, 0xFF19, 0x87);
-    gb::step_frame(cgb);
+    cgb.step_frame();
     gw(cgb, 0xFF17, new);
     cgb.apu.channel2.current_volume
 }
@@ -132,7 +132,7 @@ fn main() {
     let gba_path = std::env::temp_dir().join("dingbat_psgagb.gba").to_string_lossy().into_owned();
     std::fs::write(&gba_path, gba_rom()).unwrap();
     let mut agb = gba::new_gba("", &gba_path, false, false, false).unwrap();
-    gba::post_init(&mut agb).unwrap();
+    agb.post_init().unwrap();
     let agb = &mut *agb;
 
     println!("wave RAM banks (wavebank.s)");
@@ -164,7 +164,7 @@ fn main() {
         wave_word(agb, 0) == 0x13121110u32 && wave_word(agb, 3) == 0x1F1E1D1Cu32,
         "at the trigger: what was written, not the byte playing (SP words 8..11)",
     );
-    gba::step_frame(agb);
+    agb.step_frame();
     check(
         (r(agb, 0x84) & 0x04) != 0 && wave_word(agb, 0) == 0x13121110u32,
         "a frame into the note: still what was written (SP words 12..15)",
@@ -183,7 +183,7 @@ fn main() {
     w(agb, 0x74, 0xFF);
     w(agb, 0x75, 0x87); // f = 0x7FF, trigger
     for f in 1..=3 {
-        gba::step_frame(agb);
+        agb.step_frame();
         check(
             r(agb, 0x70) == 0xA0 && r(agb, 0x84) == 0x84,
             &format!("frame {}: NR30 reads 0xA0 as written, SOUNDCNT_X 0x84 (SP 0x84A0)", f),
@@ -203,7 +203,7 @@ fn main() {
     let gb_path = std::env::temp_dir().join("dingbat_psgagb.gbc").to_string_lossy().into_owned();
     std::fs::write(&gb_path, gb_rom()).unwrap();
     let mut cgb = gb::new_gb("", &gb_path, true, false, true, false).unwrap();
-    gb::post_init(&mut cgb);
+    cgb.post_init();
     let cgb = &mut *cgb;
 
     println!("GB core, CGB mode");

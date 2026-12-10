@@ -46,21 +46,23 @@ pub fn rom_open_bus(address: u32) -> u8 {
     ((0xFFFFu32 & (address >> 1)) >> (8 * (address & 1))) as u8
 }
 
-// PORT: Nim returns a `string` of the raw header bytes; here the bytes.
-pub fn title(cart: &Cartridge) -> Vec<u8> {
-    let mut result = vec![0u8; 12];
-    for i in 0..12 {
-        result[i] = cart.rom[0x0A0 + i];
+impl Cartridge {
+    // PORT: Nim returns a `string` of the raw header bytes; here the bytes.
+    pub fn title(&self) -> Vec<u8> {
+        let mut result = vec![0u8; 12];
+        for i in 0..12 {
+            result[i] = self.rom[0x0A0 + i];
+        }
+        result
     }
-    result
-}
 
-// PORT: Nim returns a `string` of the raw header bytes; here the bytes
-// (compare with `game_code(&gba.cartridge) == b"KYGE"`).
-pub fn game_code(cart: &Cartridge) -> Vec<u8> {
-    let mut result = vec![0u8; 4];
-    for i in 0..4 {
-        result[i] = cart.rom[0x0AC + i];
+    // PORT: Nim returns a `string` of the raw header bytes; here the bytes
+    // (compare with `game_code(&gba.cartridge) == b"KYGE"`).
+    pub fn game_code(&self) -> Vec<u8> {
+        let mut result = vec![0u8; 4];
+        for i in 0..4 {
+            result[i] = self.rom[0x0AC + i];
+        }
+        result
     }
-    result
 }

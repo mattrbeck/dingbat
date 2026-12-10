@@ -100,19 +100,19 @@ impl ClipEmu for gb::Gb {
         self.test_output = Some(Box::new(new_test_output()));
     }
     fn post_init(&mut self) {
-        gb::post_init(self);
+        self.post_init();
     }
     fn handle_input(&mut self, i: Input, pressed: bool) {
-        gb::handle_input(self, i, pressed);
+        self.handle_input(i, pressed);
     }
     fn step_frame(&mut self) {
-        gb::step_frame(self);
+        self.step_frame();
     }
     fn state_payload(&mut self) -> Vec<u8> {
-        gb::state_payload(self)
+        self.state_payload()
     }
     fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
-        gb::apply_state_payload(self, payload)
+        self.apply_state_payload(payload)
     }
     fn framebuffer(&self) -> &[u16] {
         &self.ppu.framebuffer
@@ -124,19 +124,19 @@ impl ClipEmu for gba::Gba {
         self.test_output = Some(Box::new(new_test_output()));
     }
     fn post_init(&mut self) {
-        gba::post_init(self).expect("post_init");
+        self.post_init().expect("post_init");
     }
     fn handle_input(&mut self, i: Input, pressed: bool) {
-        gba::handle_input(self, i, pressed);
+        self.handle_input(i, pressed);
     }
     fn step_frame(&mut self) {
-        gba::step_frame(self);
+        self.step_frame();
     }
     fn state_payload(&mut self) -> Vec<u8> {
-        gba::state_payload(self)
+        self.state_payload()
     }
     fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
-        gba::apply_state_payload(self, payload)
+        self.apply_state_payload(payload)
     }
     fn framebuffer(&self) -> &[u16] {
         &self.ppu.framebuffer

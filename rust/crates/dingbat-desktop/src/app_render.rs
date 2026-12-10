@@ -82,8 +82,8 @@ pub fn save_screenshot(app: &mut App) {
         // border on top. The border is SNES art: no LCD colour correction.
         let s = gb_emu!(app).unwrap();
         // PORT: the border's words copied (the core lends them mutably).
-        let bp: Vec<u16> = gb::sgb_border_ptr(s).to_vec();
-        let backdrop = gb::sgb_backdrop(s);
+        let bp: Vec<u16> = s.sgb_border_ptr().to_vec();
+        let backdrop = s.sgb_backdrop();
         for i in 0..w * h {
             put(i, backdrop, false);
         }
@@ -170,18 +170,14 @@ pub fn upload_frame(app: &mut App, fb: FrameSrc, w: isize, h: isize) {
     // The GBA color-correction shader linearizes with lcdGamma 4.0, so while it
     // is on, the AGB table must be built for that chain (see set_panel).
     let cgb = gb && gb_emu!(app).unwrap().cgb_enabled;
-    let sgb = gb && gb::sgb_active(gb_emu!(app).unwrap());
+    let sgb = gb && (gb_emu!(app).unwrap()).sgb_active();
     let panel = lcd_response::resolve(app.cfg.lcd_response, app.emu_kind == ekGBA, cgb, sgb);
-    lcd_response::set_panel(
-        &mut app.lcd_resp,
-        panel,
-        if app.emu_kind == ekGBA && app.cfg.color_correction { 4.0 } else { 0.0 },
-    );
+    app.lcd_resp.set_panel(panel, if app.emu_kind == ekGBA && app.cfg.color_correction { 4.0 } else { 0.0 });
     let src: &[u16] = match fb {
         fsGba => &gba_emu!(app).unwrap().ppu.framebuffer,
         fsGb => &gb_emu!(app).unwrap().ppu.framebuffer,
     };
-    let upload = lcd_response::apply(&mut app.lcd_resp, src, w * h);
+    let upload = app.lcd_resp.apply(src, w * h);
     pr::game_upload(0, w, h, upload);
 }
 
@@ -237,16 +233,16 @@ pub fn render_game(app: &mut App) {
             app.look.scan_height = if border { gb::SGB_BORDER_H as f32 } else { GB_H as f32 };
             app.look.scan_width = if border { gb::SGB_BORDER_W as f32 } else { GB_W as f32 };
             if border {
-                let bd = gb::sgb_backdrop(gb_emu!(app).unwrap());
+                let bd = (gb_emu!(app).unwrap()).sgb_backdrop();
                 app.look.sgb_backdrop = [
                     ((bd & 0x1F) as f64 / 31.0) as f32,
                     (((bd >> 5) & 0x1F) as f64 / 31.0) as f32,
                     (((bd >> 10) & 0x1F) as f64 / 31.0) as f32,
                 ];
-                let r#gen = gb::sgb_border_gen(gb_emu!(app).unwrap());
+                let r#gen = (gb_emu!(app).unwrap()).sgb_border_gen();
                 if r#gen != app.border_gen {
                     app.border_gen = r#gen;
-                    pr::border_upload(gb::sgb_border_ptr(gb_emu!(app).unwrap()));
+                    pr::border_upload((gb_emu!(app).unwrap()).sgb_border_ptr());
                 }
             }
             // A border appearing or going changes the picture's size: resize once,

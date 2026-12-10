@@ -116,7 +116,7 @@ fn main() {
         let mut cfg = new_config();
         check(!cfg.ds_beta, "DS beta defaults off");
         let path = join_path(&dir, "off.yml");
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         let text = read_text(&path);
         // The key, quoted: a path in the file (the checkout's own) may hold "nds".
         check(!text.contains("\"nds\""), "a default file names nothing of the DS");
@@ -181,7 +181,7 @@ fn main() {
         cfg.nds_keybindings = HashMap::from([('i' as i32, dsX), ('u' as i32, dsY)]);
         cfg.nds_controller_bindings = HashMap::new();
         let path = join_path(&dir, "on.yml");
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         let mut back = load_config_file(&path);
         check(back.ds_beta, "DS beta");
         check(
@@ -193,7 +193,7 @@ fn main() {
         check(back.nds_keybindings == cfg.nds_keybindings, "the keys");
         check(back.nds_controller_bindings.len() == 0, "no pad buttons (unbound stays unbound)");
         check(back.nds_hd == 1, "the 3D resolution stays native");
-        check(same_file(&back, &cfg), "the same file");
+        check(back.same_file(&cfg), "the same file");
         // Turned off again, the section goes and the file is a default one
         back.ds_beta = false;
         back.nds_bios9_path = String::new();
@@ -201,8 +201,8 @@ fn main() {
         back.nds_firmware_path = String::new();
         back.nds_keybindings = default_ds_keybindings();
         back.nds_controller_bindings = default_ds_controller_bindings();
-        save_config_file(&mut back, &path);
-        save_config_file(&mut new_config(), &join_path(&dir, "default.yml"));
+        back.save_config_file(&path);
+        new_config().save_config_file(&join_path(&dir, "default.yml"));
         let a_text = read_text(&path);
         let b_text = read_text(&join_path(&dir, "default.yml"));
         let a: Vec<&str> = a_text.lines().collect();
@@ -211,14 +211,14 @@ fn main() {
         // A second window's DS beta survives this one's save
         let mut other = load_config_file(&path);
         other.ds_beta = true;
-        save_config_file(&mut other, &path);
+        other.save_config_file(&path);
         back.volume = 40;
-        save_config_file(&mut back, &path);
+        back.save_config_file(&path);
         let mut merged = load_config_file(&path);
         check(merged.ds_beta && merged.volume == 40, "another window's DS beta is kept");
         // Reset to Defaults keeps the dumps, as it keeps the GBA BIOS
         merged.nds_bios9_path = "/b/bios9.bin".to_string();
-        reset_to_defaults(&mut merged);
+        merged.reset_to_defaults();
         check(
             !merged.ds_beta && merged.nds_bios9_path == "/b/bios9.bin",
             "Reset to Defaults: DS beta off, the dumps kept",
@@ -231,15 +231,15 @@ fn main() {
         check(cfg.nds_hd == 1, "native by default");
         let path = join_path(&dir, "hd.yml");
         cfg.nds_hd = 3;
-        save_config_file(&mut cfg, &path);
+        cfg.save_config_file(&path);
         let text = read_text(&path);
         check(text.contains("\nnds:\n  hd: 3\n"), "3x is written under nds: hd");
         check(!text.contains("beta"), "on its own (DS beta is not written with it)");
         let mut back = load_config_file(&path);
-        check(back.nds_hd == 3 && same_file(&back, &cfg), "and reads back");
+        check(back.nds_hd == 3 && back.same_file(&cfg), "and reads back");
         back.nds_hd = 1;
-        save_config_file(&mut back, &path);
-        save_config_file(&mut new_config(), &join_path(&dir, "hd_default.yml"));
+        back.save_config_file(&path);
+        new_config().save_config_file(&join_path(&dir, "hd_default.yml"));
         check(
             read_text(&path).lines().count() == read_text(&join_path(&dir, "hd_default.yml")).lines().count()
                 && !read_text(&path).contains("\"nds\"")
@@ -249,7 +249,7 @@ fn main() {
         std::fs::write(&path, read_text(&join_path(&dir, "hd_default.yml")) + "nds:\n  hd: 9\n").unwrap();
         check(load_config_file(&path).nds_hd == 4, "a value past 4x reads as 4x");
         let mut r = load_config_file(&path);
-        reset_to_defaults(&mut r);
+        r.reset_to_defaults();
         check(r.nds_hd == 1, "Reset to Defaults: native");
     }
 
@@ -312,10 +312,10 @@ fn main() {
         check(top > 0 && bottom > 0, &format!("both screens drew: {} / {}", top, bottom));
         // Buttons, X/Y, the stylus and the lid reach the core
         press(&mut g, A, true);
-        check((ds_input::keyinput(&g.core.input) & 1) == 0, "A reaches KEYINPUT");
+        check((g.core.input.keyinput() & 1) == 0, "A reaches KEYINPUT");
         press(&mut g, A, false);
         press_ds_input(&mut g, dsY, true);
-        check((ds_input::extkeyin(&g.core.input) & 2) == 0, "Y reaches EXTKEYIN");
+        check((g.core.input.extkeyin() & 2) == 0, "Y reaches EXTKEYIN");
         press_ds_input(&mut g, dsY, false);
         set_touch(&mut g, 100, 50, true);
         check(g.core.input.touching && g.core.input.touch_x == 100, "the stylus touches");
@@ -328,14 +328,11 @@ fn main() {
         // Save states in a slot file
         let slot = join_path(&join_path(&dir, "states"), "dual_screen.state");
         check(save_state_file(&mut g, &slot) && read_file(&slot).starts_with(b"DGBSTATE"), "a state is written");
-        let stamp = savestate::state_payload(&mut g.core, false);
+        let stamp = g.core.state_payload(false);
         for _ in 0..30 {
             run_frame(&mut g, 100, true, true);
         }
-        check(
-            load_state_file(&mut g, &slot) && savestate::state_payload(&mut g.core, false) == stamp,
-            "and loads back",
-        );
+        check(load_state_file(&mut g, &slot) && g.core.state_payload(false) == stamp, "and loads back");
         check(
             !load_state_file(&mut g, &join_path(&dir, "nothing.state")) && last_state_reject_kind() == srkNoFile,
             "an empty slot says so",
@@ -350,8 +347,8 @@ fn main() {
         let mut marks: Vec<Vec<u8>> = Vec::new();
         for i in 0..40 {
             run_frame(&mut g, 100, true, true);
-            if ring.maybe_push(&mut *g.core, &mut |n: &mut Nds| savestate::state_payload(n, true), None) {
-                marks.push(savestate::state_payload(&mut g.core, false));
+            if ring.maybe_push(&mut *g.core, &mut |n: &mut Nds| n.state_payload(true), None) {
+                marks.push(g.core.state_payload(false));
             }
         }
         check(ring.len() >= 3, &format!("rewind keeps snapshots: {}", ring.len()));
@@ -359,8 +356,8 @@ fn main() {
         let back = ring.pop().unwrap();
         check(
             back.len() > 0
-                && savestate::load_own_payload(&mut g.core, &back, true)
-                && savestate::state_payload(&mut g.core, false) == marks[marks.len() - 2],
+                && g.core.load_own_payload(&back, true)
+                && g.core.state_payload(false) == marks[marks.len() - 2],
             "a popped snapshot is the frame it was",
         );
         // The battery file and the firmware flash

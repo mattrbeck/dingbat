@@ -211,7 +211,7 @@ pub fn new_test_gba(scratch: &str) -> Box<Gba> {
     gba_testbus_refill.with(|h| h.set(Some(tb_refill)));
     let mut result = new_gba("", &blank_rom(scratch), false, false, false).unwrap_or_else(|e| die(&e.to_string()));
     result.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut result).unwrap_or_else(|e| die(&e.to_string()));
+    result.post_init().unwrap_or_else(|e| die(&e.to_string()));
     result.cpu.attempt_waitloop_detection = false;
     gbaref.set(true);
     result
@@ -386,10 +386,10 @@ fn save_state(gba: &mut Gba) -> ArmState {
 }
 
 fn reset_cpu(gba: &mut Gba) {
-    clear(&mut gba.cpu.pipeline);
+    gba.cpu.pipeline.clear();
     gba.cpu.refill_pending = false;
     gba.cpu.ret_refilled_thumb = false;
-    set_halted(&mut gba.cpu, false);
+    gba.cpu.set_halted(false);
     gba.bus.cycles = 0;
     gba.bus.synced = 0;
     gba.scheduler.clear(etLdmGlitch);
@@ -467,10 +467,10 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
     used.with_borrow_mut(|u| *u = vec![false; c.txns.len()]);
     evs.with_borrow_mut(|v| v.clear());
     fetches.set(0);
-    testbus_step(gba);
+    gba.testbus_step();
     // The LDM^ glitch belongs to the instruction after; put the registers back.
     if gba.cpu.ldm_glitch != 0 {
-        ldm_glitch_restore(gba, false);
+        gba.ldm_glitch_restore(false);
     }
 
     // ---- state ----

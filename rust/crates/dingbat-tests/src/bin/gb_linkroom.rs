@@ -32,7 +32,7 @@ fn write_ppm(path: &Path, buf: &[u16]) {
 
 fn make_gb(rom: &str) -> Box<Gb> {
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
-    post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -90,9 +90,9 @@ fn main() {
         // phase-shifted so the two cores don't press identically.
         for c in 0..=1usize {
             let ph = if c == 1 && skew { f + 11 } else { f };
-            handle_input(&mut link.cores[c], Input::A, (ph % 24) < 8);
+            link.cores[c].handle_input(Input::A, (ph % 24) < 8);
         }
-        step_frame_link(&mut link);
+        link.step_frame_link();
         for c in 0..=1usize {
             let st = hram(&link, c, 0xFFCB);
             if st != lastStatus[c] {

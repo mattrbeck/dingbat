@@ -1,13 +1,16 @@
 use super::*;
 
-pub fn joypad_lines(j: &GbJoypad) -> u8 {
-    // The four input pins: a bit is 0 while a key of a selected group holds
-    // its line low.
-    let pressed = (if (j.down && j.direction_keys) || (j.start && j.button_keys) { 0x08u8 } else { 0u8 })
-        | (if (j.up && j.direction_keys) || (j.jselect && j.button_keys) { 0x04u8 } else { 0u8 })
-        | (if (j.left && j.direction_keys) || (j.b && j.button_keys) { 0x02u8 } else { 0u8 })
-        | (if (j.right && j.direction_keys) || (j.a && j.button_keys) { 0x01u8 } else { 0u8 });
-    (!pressed) & 0x0Fu8
+impl GbJoypad {
+    pub fn joypad_lines(&self) -> u8 {
+        // The four input pins: a bit is 0 while a key of a selected group holds
+        // its line low.
+        let pressed =
+            (if (self.down && self.direction_keys) || (self.start && self.button_keys) { 0x08u8 } else { 0u8 })
+                | (if (self.up && self.direction_keys) || (self.jselect && self.button_keys) { 0x04u8 } else { 0u8 })
+                | (if (self.left && self.direction_keys) || (self.b && self.button_keys) { 0x02u8 } else { 0u8 })
+                | (if (self.right && self.direction_keys) || (self.a && self.button_keys) { 0x01u8 } else { 0u8 });
+        (!pressed) & 0x0Fu8
+    }
 }
 
 pub fn new_gb_joypad() -> GbJoypad {
@@ -15,63 +18,67 @@ pub fn new_gb_joypad() -> GbJoypad {
     GbJoypad { button_keys: true, direction_keys: true, prev_lines: 0x0F, ..Default::default() }
 }
 
-pub fn joypad_sync(j: &mut GbJoypad) {
-    // Re-seed the edge detector without raising an interrupt (state loads).
-    j.prev_lines = joypad_lines(j);
+impl GbJoypad {
+    pub fn joypad_sync(&mut self) {
+        // Re-seed the edge detector without raising an interrupt (state loads).
+        self.prev_lines = self.joypad_lines();
+    }
 }
 
-pub fn joypad_update(gb: &mut Gb) {
-    // Raise the joypad interrupt on a high-to-low transition of any input line.
-    let now = joypad_lines(&gb.joypad);
-    if (gb.joypad.prev_lines & !now & 0x0Fu8) != 0 {
-        gb.interrupts.joypad_interrupt = true;
+impl Gb {
+    pub fn joypad_update(&mut self) {
+        // Raise the joypad interrupt on a high-to-low transition of any input line.
+        let now = self.joypad.joypad_lines();
+        if (self.joypad.prev_lines & !now & 0x0Fu8) != 0 {
+            self.interrupts.joypad_interrupt = true;
+        }
+        self.joypad.prev_lines = now;
     }
-    gb.joypad.prev_lines = now;
-}
 
-pub fn joypad_read(gb: &mut Gb) -> u8 {
-    // Bits 6-7 read high; bits 4-5 read back the selection.
-    let j = &gb.joypad;
-    let mut result = 0xC0u8
-        | (if j.button_keys { 0u8 } else { 0x20u8 })
-        | (if j.direction_keys { 0u8 } else { 0x10u8 })
-        | joypad_lines(j);
-    // SGB multiplayer: with both groups deselected the low nibble is the
-    // current player's joypad ID.
-    if gb.sgb.is_some() && !j.button_keys && !j.direction_keys {
-        result = (result & 0xF0u8) | (0x0Fu8 - gb.sgb.as_ref().unwrap().cur_player);
+    pub fn joypad_read(&mut self) -> u8 {
+        // Bits 6-7 read high; bits 4-5 read back the selection.
+        let j = &self.joypad;
+        let mut result = 0xC0u8
+            | (if j.button_keys { 0u8 } else { 0x20u8 })
+            | (if j.direction_keys { 0u8 } else { 0x10u8 })
+            | j.joypad_lines();
+        // SGB multiplayer: with both groups deselected the low nibble is the
+        // current player's joypad ID.
+        if self.sgb.is_some() && !j.button_keys && !j.direction_keys {
+            result = (result & 0xF0u8) | (0x0Fu8 - self.sgb.as_ref().unwrap().cur_player);
+        }
+        result
     }
-    result
-}
 
-pub fn joypad_write(gb: &mut Gb, val: u8) {
-    gb.joypad.button_keys = ((val >> 5) & 0x1) == 0;
-    gb.joypad.direction_keys = ((val >> 4) & 0x1) == 0;
-    // The SGB command-packet stream rides on the same two select lines.
-    if gb.sgb.is_some() {
-        sgb_p1_write(gb, val);
+    pub fn joypad_write(&mut self, val: u8) {
+        self.joypad.button_keys = ((val >> 5) & 0x1) == 0;
+        self.joypad.direction_keys = ((val >> 4) & 0x1) == 0;
+        // The SGB command-packet stream rides on the same two select lines.
+        if self.sgb.is_some() {
+            self.sgb_p1_write(val);
+        }
+        self.joypad_update();
     }
-    joypad_update(gb);
-}
 
-// PORT: Nim's `handle_input(j: GbJoypad; gb: GB; ...)`; renamed because the
-// machine-level `handle_input(gb, inp, pressed)` method (gb.nim) has the same
-// Rust signature.
-pub fn handle_input_joypad(gb: &mut Gb, inp: Input, pressed: bool) {
-    gb.wl_mark = gb.scheduler.cycles;
-    let j = &mut gb.joypad;
-    match inp {
-        Input::UP => j.up = pressed,
-        Input::DOWN => j.down = pressed,
-        Input::LEFT => j.left = pressed,
-        Input::RIGHT => j.right = pressed,
-        Input::A => j.a = pressed,
-        Input::B => j.b = pressed,
-        Input::SELECT => j.jselect = pressed,
-        Input::START => j.start = pressed,
-        _ => {}
+    // PORT: Nim's `handle_input(j: GbJoypad; gb: GB; ...)`; renamed because the
+    // machine-level `handle_input(gb, inp, pressed)` method (gb.nim) has the same
+    // Rust signature.
+    pub fn handle_input_joypad(&mut self, inp: Input, pressed: bool) {
+        self.wl_mark = self.scheduler.cycles;
+        let j = &mut self.joypad;
+        match inp {
+            Input::UP => j.up = pressed,
+            Input::DOWN => j.down = pressed,
+            Input::LEFT => j.left = pressed,
+            Input::RIGHT => j.right = pressed,
+            Input::A => j.a = pressed,
+            Input::B => j.b = pressed,
+            Input::SELECT => j.jselect = pressed,
+            Input::START => j.start = pressed,
+            _ => {}
+        }
+        self.joypad_update();
     }
-    joypad_update(gb);
 }
 
 // Timed input for the test harness: key changes on an exact M-cycle.

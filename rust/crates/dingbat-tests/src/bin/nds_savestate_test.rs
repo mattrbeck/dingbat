@@ -18,21 +18,15 @@ use dingbat_core::common::serialize::{
 };
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::gba::types::StorageType::*;
-use dingbat_core::nds::air::{firmware_with_mac, new_air_link, run_frames, step};
+use dingbat_core::nds::air::{firmware_with_mac, new_air_link};
 use dingbat_core::nds::boot::synth_firmware;
-use dingbat_core::nds::cpu::thumb;
 use dingbat_core::nds::dma;
 use dingbat_core::nds::gpu;
 use dingbat_core::nds::gpu3d;
-use dingbat_core::nds::nds::{insert_slot2, new_nds, push_mic, run_frame, run_until, set_button, set_hd_scale};
-use dingbat_core::nds::rtc::set_fixed_clock;
-use dingbat_core::nds::savestate::{
-    THUMB_H, THUMB_W, load_own_payload, load_state_bytes, load_state_payload, rom_identity, state_blocks, state_bytes,
-    state_is_for, state_payload, state_payload_older,
-};
+use dingbat_core::nds::nds::new_nds;
+use dingbat_core::nds::savestate::{THUMB_H, THUMB_W, rom_identity};
 use dingbat_core::nds::sched::{self, FRAME_CYCLES, MASTER_HZ};
 use dingbat_core::nds::slot2;
-use dingbat_core::nds::spu::{clear_samples, take_samples};
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
 use std::path::Path;
@@ -88,7 +82,7 @@ fn machine(rom: &str, force_hle: bool, boot: NdsBoot, firmware: Vec<u8>) -> Box<
     // the RTC on emulated time (as ndsrun --rtc): on the host clock two runs
     // read different times, and the clock's last-update time is saved
     let r = &mut *result;
-    set_fixed_clock(&mut r.rtc, &mut r.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    r.rtc.set_fixed_clock(&mut r.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
     result
 }
 
@@ -108,10 +102,10 @@ fn u16_bytes(v: &[u16]) -> Vec<u8> {
 fn run_hash(n: &mut Nds, frames: isize) -> u32 {
     let mut result = 0x811C9DC5u32;
     for _ in 0..frames {
-        run_frame(n);
+        n.run_frame();
         result = fnv1a_more(result, &u16_bytes(&n.gpu.top[..256 * 192]));
         result = fnv1a_more(result, &u16_bytes(&n.gpu.bottom[..256 * 192]));
-        let s = take_samples(&mut n.spu);
+        let s = n.spu.take_samples();
         if s.len() > 0 {
             let mut b = Vec::with_capacity(s.len() * 4);
             for x in &s {
@@ -131,7 +125,7 @@ fn step_until(n: &mut Nds, cond: fn(&mut Nds) -> bool, limit_frames: isize) -> b
             return true;
         }
         let t = n.sched.now + 61;
-        run_until(n, t); // odd steps: land anywhere in a slice
+        n.run_until(t); // odd steps: land anywhere in a slice
     }
     false
 }
@@ -172,13 +166,13 @@ fn gx_dma_setup(n: &mut Nds) {
     <Arm9Bus as ArmBus>::write32(n, 0x0400_00D8u32, 0x0400_0400u32); // GXFIFO
     <Arm9Bus as ArmBus>::write32(n, 0x0400_00DCu32, 0xBC40_0000u32 | 1000); // on, GX mode, 32-bit, fixed dest
     let t = n.sched.now + 100_003;
-    run_until(n, t);
+    n.run_until(t);
 }
 
 fn dma_running(n: &mut Nds) -> bool {
     for d in [&n.dma9, &n.dma7] {
         for i in 0..=3 {
-            if d.ch[i].enabled && d.ch[i].cur_count > 0 && dma::timing(d, i as isize) != dtImmediate {
+            if d.ch[i].enabled && d.ch[i].cur_count > 0 && d.timing(i as isize) != dtImmediate {
                 return true;
             }
         }
@@ -187,7 +181,7 @@ fn dma_running(n: &mut Nds) -> bool {
 }
 
 fn gx_queued(n: &mut Nds) -> bool {
-    let st = gpu3d::read_reg(&mut n.gpu3d, &mut n.sched, 0x600u32);
+    let st = n.gpu3d.read_reg(&mut n.sched, 0x600u32);
     ((st >> 16) & 0x1FF) > 0 || ((st & (1u32 << 27)) != 0 && n.gpu3d.swap_pending)
 }
 
@@ -230,7 +224,7 @@ fn mic_setup(n: &mut Nds) {
     for i in 0..tone.len() {
         tone[i] = (((i * 37) % 2000) as isize - 1000) as i16;
     }
-    push_mic(n, &tone, 16000);
+    n.push_mic(&tone, 16000);
 }
 
 fn sleep_setup(n: &mut Nds) {
@@ -258,7 +252,7 @@ fn round_trip(c: &Case) {
     let mut ab = mk(&path);
     let a = &mut *ab;
     for _ in 0..c.frames {
-        run_frame(a);
+        a.run_frame();
     }
     if let Some(s) = c.setup {
         s(a);
@@ -266,7 +260,7 @@ fn round_trip(c: &Case) {
     match c.cond {
         None => {
             let t = a.sched.now + 517_331;
-            run_until(a, t); // part-way down the screen
+            a.run_until(t); // part-way down the screen
         }
         Some(cond) => {
             if !step_until(a, cond, 600) {
@@ -276,22 +270,22 @@ fn round_trip(c: &Case) {
         }
     }
     let t0 = Instant::now();
-    let image = state_bytes(a, false);
+    let image = a.state_bytes(false);
     let t_save = t0.elapsed().as_micros();
-    clear_samples(&mut a.spu);
+    a.spu.clear_samples();
     let want = run_hash(a, 90);
 
     let mut bb = mk(&path);
     let b = &mut *bb;
-    run_frame(b); // a machine with a past of its own
+    b.run_frame(); // a machine with a past of its own
     let t1 = Instant::now();
-    let ok = load_state_bytes(b, &image);
+    let ok = b.load_state_bytes(&image);
     let t_load = t1.elapsed().as_micros();
     check(ok, &format!("{}: loads into a fresh machine", c.name), &last_state_error());
     if !ok {
         return;
     }
-    check(state_bytes(b, false) == image, &format!("{}: save -> load -> save gives the same bytes", c.name), "");
+    check(b.state_bytes(false) == image, &format!("{}: save -> load -> save gives the same bytes", c.name), "");
     let got = run_hash(b, 90);
     check(
         got == want,
@@ -299,7 +293,7 @@ fn round_trip(c: &Case) {
         &format!("{:08X} vs {:08X}", got, want),
     );
     check(
-        state_payload(b, false) == state_payload(a, false),
+        b.state_payload(false) == a.state_payload(false),
         &format!("{}: and so does every saved field of the two machines", c.name),
         "",
     );
@@ -308,7 +302,7 @@ fn round_trip(c: &Case) {
     let mut pb = mk(&path);
     let p = &mut *pb;
     check(
-        load_state_bytes(p, &packed) && run_hash(p, 90) == want,
+        p.load_state_bytes(&packed) && run_hash(p, 90) == want,
         &format!("{}: the packed state does the same", c.name),
         "",
     );
@@ -335,14 +329,14 @@ fn rewind_payloads() {
     let mut ab = m(&path);
     let a = &mut *ab;
     for _ in 0..40 {
-        run_frame(a);
+        a.run_frame();
     }
     let mut plain_lens: Vec<isize> = Vec::new();
     let mut aligned_lens: Vec<isize> = Vec::new();
     for _ in 0..30 {
-        run_frame(a);
-        plain_lens.push(state_payload(a, false).len() as isize);
-        aligned_lens.push(state_payload(a, true).len() as isize);
+        a.run_frame();
+        plain_lens.push(a.state_payload(false).len() as isize);
+        aligned_lens.push(a.state_payload(true).len() as isize);
     }
     let pmin = *plain_lens.iter().min().unwrap();
     let pmax = *plain_lens.iter().max().unwrap();
@@ -355,10 +349,10 @@ fn rewind_payloads() {
     println!("    plain lengths {}..{}, aligned {}", pmin, pmax, aligned_lens[10]);
 
     // at a frame boundary: the 3D frame buffers are zeros in the payload
-    let plain = state_payload(a, false);
+    let plain = a.state_payload(false);
     let mut zeros = 0;
     let mut sized = 0;
-    for (name, lo, hi) in state_blocks(a, 1, false) {
+    for (name, lo, hi) in a.state_blocks(1, false) {
         if ["color", "frame", "line_cost"].contains(&name.as_str()) {
             sized += 1;
             if plain[lo as usize..hi as usize].iter().all(|&it| it == 0) {
@@ -371,24 +365,24 @@ fn rewind_payloads() {
         "at V-blank the 3D frame buffers are saved as zeros",
         &format!("{} of {}", zeros, sized),
     );
-    let aligned = state_payload(a, true);
-    clear_samples(&mut a.spu);
+    let aligned = a.state_payload(true);
+    a.spu.clear_samples();
     let want = run_hash(a, 60);
-    let want_after = state_payload(a, false);
+    let want_after = a.state_payload(false);
 
     for (label, own) in [("load_own_payload", true), ("load_state_payload", false)] {
         let mut bb = m(&path);
         let b = &mut *bb;
-        run_frame(b);
-        let ok = if own { load_own_payload(b, &aligned, true) } else { load_state_payload(b, &aligned) };
+        b.run_frame();
+        let ok = if own { b.load_own_payload(&aligned, true) } else { b.load_state_payload(&aligned) };
         check(ok, &format!("an aligned payload loads ({})", label), &last_state_error());
         if !ok {
             continue;
         }
-        check(state_payload(b, false) == plain, &format!("into the same machine as the plain one ({})", label), "");
-        clear_samples(&mut b.spu);
+        check(b.state_payload(false) == plain, &format!("into the same machine as the plain one ({})", label), "");
+        b.spu.clear_samples();
         check(
-            run_hash(b, 60) == want && state_payload(b, false) == want_after,
+            run_hash(b, 60) == want && b.state_payload(false) == want_after,
             &format!("and 60 frames on, screens, sound and every field match ({})", label),
             "",
         );
@@ -398,13 +392,13 @@ fn rewind_payloads() {
     let mut cb = m(&path);
     let c = &mut *cb;
     for _ in 0..40 {
-        run_frame(c);
+        c.run_frame();
     }
     let t = c.sched.now + 517_331;
-    run_until(c, t);
-    let mid = state_payload(c, false);
+    c.run_until(t);
+    let mid = c.state_payload(false);
     let mut live = 0;
-    for (name, lo, hi) in state_blocks(c, 1, false) {
+    for (name, lo, hi) in c.state_blocks(1, false) {
         if name == "frame" && !mid[lo as usize..hi as usize].iter().all(|&it| it == 0) {
             live += 1;
         }
@@ -440,23 +434,23 @@ fn hd_history() {
             {
                 let mut nb = m(&path);
                 let n = &mut *nb;
-                set_hd_scale(n, k);
+                n.set_hd_scale(k);
                 n.gpu3d.reuse_on = false;
                 for f in 0..N {
                     if f == 40 {
-                        img = state_bytes(n, false);
+                        img = n.state_bytes(false);
                     }
-                    run_frame(n);
+                    n.run_frame();
                     plain.push(hd(n));
                 }
             }
             {
                 let mut nb = m(&path);
                 let n = &mut *nb;
-                set_hd_scale(n, k);
+                n.set_hd_scale(k);
                 let mut reused: Vec<u32> = Vec::new();
                 for f in 0..N {
-                    run_frame(n);
+                    n.run_frame();
                     reused.push(hd(n));
                 }
                 check(reused == plain, &format!("{} {}x: a reused 3D frame is the one drawn again", name, k), "");
@@ -464,24 +458,24 @@ fn hd_history() {
             {
                 let mut nb = m(&path);
                 let n = &mut *nb;
-                check(load_state_bytes(n, &img), "load", "");
-                set_hd_scale(n, k);
+                check(n.load_state_bytes(&img), "load", "");
+                n.set_hd_scale(k);
                 for f in 40..N {
-                    run_frame(n);
+                    n.run_frame();
                     fresh.push(hd(n));
                 }
             }
             {
                 let mut nb = m(&path);
                 let n = &mut *nb;
-                set_hd_scale(n, k);
+                n.set_hd_scale(k);
                 for f in 0..60 {
-                    run_frame(n);
+                    n.run_frame();
                 }
-                check(load_state_bytes(n, &img), "load", "");
+                check(n.load_state_bytes(&img), "load", "");
                 let mut got: Vec<u32> = Vec::new();
                 for f in 40..N {
-                    run_frame(n);
+                    n.run_frame();
                     got.push(hd(n));
                 }
                 check(got == fresh, &format!("{} {}x: after a load, HD is HD turned on there", name, k), "");
@@ -489,19 +483,19 @@ fn hd_history() {
             {
                 let mut nb = m(&path);
                 let n = &mut *nb;
-                set_hd_scale(n, k);
+                n.set_hd_scale(k);
                 let mut own: Vec<u32> = Vec::new();
                 let mut shown: Vec<u32> = Vec::new();
                 for f in 0..N - 2 {
-                    run_frame(n);
+                    n.run_frame();
                     own.push(hd(n));
-                    let snap = state_payload(n, false);
-                    let side = gpu::hd_side(n);
-                    run_frame(n);
-                    run_frame(n);
+                    let snap = n.state_payload(false);
+                    let side = n.hd_side();
+                    n.run_frame();
+                    n.run_frame();
                     shown.push(hd(n));
-                    check(load_own_payload(n, &snap, false), "run-ahead load", "");
-                    gpu::set_hd_side(n, side);
+                    check(n.load_own_payload(&snap, false), "run-ahead load", "");
+                    n.set_hd_side(side);
                 }
                 check(
                     own[..] == plain[0..(N - 2) as usize] && shown[..] == plain[2..N as usize],
@@ -540,27 +534,26 @@ fn wifi_pair() {
     let fw2 = firmware_with_mac(&fw, mac2);
     let mut host = machine(&path, false, nbDirect, fw.clone());
     let client = machine(&path, false, nbDirect, fw2.clone());
-    set_button(&mut host, nbA, true);
+    host.set_button(nbA, true);
     let mut link = new_air_link(vec![host, client]);
-    run_frames(&mut link, 10);
-    set_button(&mut link.machines[0], nbA, false);
+    link.run_frames(10);
+    link.machines[0].set_button(nbA, false);
     let mut steps = 0;
     while steps < 600 * 300 && link.machines[0].wifi.tx_frame.is_none() && link.machines[1].wifi.rx.len() == 0 {
-        step(&mut link, 1001);
+        link.step(1001);
         steps += 1;
     }
     check(link.machines[0].wifi.tx_frame.is_some() || link.machines[1].wifi.rx.len() > 0, "a frame is in flight", "");
-    let sh = state_bytes(&mut link.machines[0], false);
-    let sc = state_bytes(&mut link.machines[1], false);
-    run_frames(&mut link, 120);
+    let sh = link.machines[0].state_bytes(false);
+    let sc = link.machines[1].state_bytes(false);
+    link.run_frames(120);
     let mut h2 = machine(&path, false, nbDirect, fw.clone());
     let mut c2 = machine(&path, false, nbDirect, fw2.clone());
-    check(load_state_bytes(&mut h2, &sh) && load_state_bytes(&mut c2, &sc), "both states load", &last_state_error());
+    check(h2.load_state_bytes(&sh) && c2.load_state_bytes(&sc), "both states load", &last_state_error());
     let mut link2 = new_air_link(vec![h2, c2]);
-    run_frames(&mut link2, 120);
-    let (h2p, hostp) = (state_payload(&mut link2.machines[0], false), state_payload(&mut link.machines[0], false));
-    let ok =
-        h2p == hostp && state_payload(&mut link2.machines[1], false) == state_payload(&mut link.machines[1], false);
+    link2.run_frames(120);
+    let (h2p, hostp) = (link2.machines[0].state_payload(false), link.machines[0].state_payload(false));
+    let ok = h2p == hostp && link2.machines[1].state_payload(false) == link.machines[1].state_payload(false);
     check(ok, "120 frames on, both machines match the original pair in every saved field", "");
 }
 
@@ -575,22 +568,22 @@ fn refusals() {
     let mut ab = m(&path);
     let a = &mut *ab;
     for _ in 0..20 {
-        run_frame(a);
+        a.run_frame();
     }
-    let image = state_bytes(a, true);
-    let before = state_payload(a, false);
+    let image = a.state_bytes(true);
+    let before = a.state_payload(false);
     check(
         parse_state_thumbnail(&image).w == THUMB_W && parse_state_thumbnail(&image).h == THUMB_H,
         "the thumbnail trailer reads back",
         "",
     );
-    check(state_is_for(a, &image) && state_is_for(a, &pack_state(&image)), "names its game", "");
+    check(a.state_is_for(&image) && a.state_is_for(&pack_state(&image)), "names its game", "");
 
     let mut ob = m(&other);
     let o = &mut *ob;
-    check(!state_is_for(o, &image), "another game's machine does not claim it", "");
+    check(!o.state_is_for(&image), "another game's machine does not claim it", "");
     check(
-        !load_state_bytes(o, &image) && last_state_reject_kind() == srkWrongRom,
+        !o.load_state_bytes(&image) && last_state_reject_kind() == srkWrongRom,
         "another game refuses it (srkWrongRom)",
         &last_state_error(),
     );
@@ -599,19 +592,19 @@ fn refusals() {
     let k = (STATE_HEADER_SIZE + 4000) as usize;
     damaged[k] = damaged[k] ^ 0x5A;
     check(
-        !load_state_bytes(a, &damaged) && last_state_reject_kind() == srkCorrupt && state_payload(a, false) == before,
+        !a.load_state_bytes(&damaged) && last_state_reject_kind() == srkCorrupt && a.state_payload(false) == before,
         "a damaged payload is refused, machine untouched",
         "",
     );
     check(
-        !load_state_bytes(a, &image[0..image.len() / 3])
+        !a.load_state_bytes(&image[0..image.len() / 3])
             && last_state_reject_kind() == srkTruncated
-            && state_payload(a, false) == before,
+            && a.state_payload(false) == before,
         "a cut-off state is refused (srkTruncated)",
         "",
     );
     check(
-        !load_state_bytes(a, b"not a state") && last_state_reject_kind() == srkNotAState,
+        !a.load_state_bytes(b"not a state") && last_state_reject_kind() == srkNotAState,
         "garbage is not a state",
         "",
     );
@@ -624,18 +617,18 @@ fn refusals() {
     let mut other_layout = before.clone();
     other_layout[4] = other_layout[4] ^ 1;
     check(
-        !load_state_bytes(a, &remade(&other_layout))
+        !a.load_state_bytes(&remade(&other_layout))
             && last_state_reject_kind() == srkIncompatible
-            && state_payload(a, false) == before,
+            && a.state_payload(false) == before,
         "another build's layout is refused (srkIncompatible)",
         &last_state_error(),
     );
     let mut other_bios = before.clone();
     other_bios[12] = other_bios[12] ^ 1;
     check(
-        !load_state_bytes(a, &remade(&other_bios))
+        !a.load_state_bytes(&remade(&other_bios))
             && last_state_reject_kind() == srkIncompatible
-            && state_payload(a, false) == before,
+            && a.state_payload(false) == before,
         "another BIOS's state is refused (srkIncompatible)",
         &last_state_error(),
     );
@@ -648,7 +641,7 @@ fn refusals() {
     let last = wrong_end.len() - 1;
     wrong_end[last] = 0x7E;
     check(
-        !load_state_bytes(a, &remade(&wrong_end)) && state_payload(a, false) == before,
+        !a.load_state_bytes(&remade(&wrong_end)) && a.state_payload(false) == before,
         "a section marker out of place is refused, machine untouched",
         &last_state_error(),
     );
@@ -660,40 +653,38 @@ fn refusals() {
         let mut hb = machine(&path, true, nbDirect, Vec::new());
         let h = &mut *hb;
         for _ in 0..20 {
-            run_frame(h);
+            h.run_frame();
         }
-        let hs = state_bytes(h, false);
+        let hs = h.state_bytes(false);
         check(
-            !load_state_bytes(a, &hs)
-                && last_state_reject_kind() == srkIncompatible
-                && state_payload(a, false) == before,
+            !a.load_state_bytes(&hs) && last_state_reject_kind() == srkIncompatible && a.state_payload(false) == before,
             "an HLE-BIOS state is refused on the real BIOS (srkIncompatible)",
             &last_state_error(),
         );
         check(
-            !load_state_bytes(h, &image) && last_state_reject_kind() == srkIncompatible,
+            !h.load_state_bytes(&image) && last_state_reject_kind() == srkIncompatible,
             "and a real-BIOS state on the HLE BIOS",
             &last_state_error(),
         );
     }
     let mut gb = m(&path);
     let g = &mut *gb;
-    insert_slot2(g, s2GbaCart, gba_cart(), Vec::new());
-    let gs = state_bytes(g, false);
+    g.insert_slot2(s2GbaCart, gba_cart(), Vec::new());
+    let gs = g.state_bytes(false);
     check(
-        !load_state_bytes(a, &gs) && last_state_reject_kind() == srkIncompatible && state_payload(a, false) == before,
+        !a.load_state_bytes(&gs) && last_state_reject_kind() == srkIncompatible && a.state_payload(false) == before,
         "a state with a GBA cart in the slot is refused by a machine without it",
         &last_state_error(),
     );
-    check(load_state_bytes(a, &image) && state_payload(a, false) == before, "and the good one loads", "");
+    check(a.load_state_bytes(&image) && a.state_payload(false) == before, "and the good one loads", "");
     // A state from a build before a field was added (savestate.nim
     // ADDED_FIELDS) still loads: the field keeps the machine's value.
-    let older = state_payload_older(a, 1);
+    let older = a.state_payload_older(1);
     check(older.len() < before.len(), "an older build's payload lacks the newest added field", "");
     let mut bb = m(&path);
     let b = &mut *bb;
     check(
-        load_state_bytes(b, &remade(&older)) && state_payload(b, false) == before,
+        b.load_state_bytes(&remade(&older)) && b.state_payload(false) == before,
         "an older build's state loads, and the machine is as the newer state leaves it",
         &last_state_error(),
     );
@@ -715,17 +706,17 @@ fn offer(what: &str, poke: fn(&mut Nds), rom: &str, prep: Option<fn(&mut Nds)>) 
             p(&mut result);
         }
         for _ in 0..30 {
-            run_frame(&mut result);
+            result.run_frame();
         }
         result
     };
     let mut src = made();
     poke(&mut src);
-    let img = state_bytes(&mut src, false);
+    let img = src.state_bytes(false);
     let mut dst = made();
-    let before = state_payload(&mut dst, false);
+    let before = dst.state_payload(false);
     check(
-        !load_state_bytes(&mut dst, &img) && state_payload(&mut dst, false) == before,
+        !dst.load_state_bytes(&img) && dst.state_payload(false) == before,
         &format!("{} is refused, machine untouched", what),
         &last_state_error(),
     );
@@ -812,13 +803,13 @@ fn hostile_fields() {
     offer(
         "a second FLASH bank on a 64 KB GBA-slot FLASH",
         |n| {
-            let c = slot2::gba_cart(&mut n.slot2).unwrap();
+            let c = n.slot2.gba_cart().unwrap();
             c.save_type = stFLASH;
             c.save.resize(0x10000, 0);
             c.flash_bank = 1;
         },
         &join(&rom_dir(), "slot2_probe.nds"),
-        Some(|n| insert_slot2(n, s2GbaCart, gba_cart(), Vec::new())),
+        Some(|n| n.insert_slot2(s2GbaCart, gba_cart(), Vec::new())),
     );
 
     // `next` (the earliest booking) is rebuilt, not trusted: one later than
@@ -826,20 +817,20 @@ fn hostile_fields() {
     let mut ab = m(&path);
     let a = &mut *ab;
     for _ in 0..30 {
-        run_frame(a);
+        a.run_frame();
     }
-    let want = state_payload(a, false);
+    let want = a.state_payload(false);
     a.sched.next = i64::MAX;
-    let img = state_bytes(a, false);
+    let img = a.state_bytes(false);
     let mut bb = m(&path);
     let b = &mut *bb;
     check(
-        load_state_bytes(b, &img) && state_payload(b, false) == want,
+        b.load_state_bytes(&img) && b.state_payload(false) == want,
         "a state's stale earliest booking is put right at load",
         &last_state_error(),
     );
     let f = b.gpu.frame_count;
-    run_frame(b);
+    b.run_frame();
     check(b.gpu.frame_count == f + 1, "and the machine runs on", "");
 }
 
@@ -864,28 +855,28 @@ fn aligned_pc() {
         "",
     );
     for _ in 0..3 {
-        run_frame(n);
+        n.run_frame();
     }
     check(n.gpu.frame_count == 3, "and the machine runs", "");
 
     let mut ab = m(&path);
     let a = &mut *ab;
     for _ in 0..5 {
-        run_frame(a);
+        a.run_frame();
     }
     let want9 = a.arm9.next_pc;
     let want7 = a.arm7.next_pc;
     a.arm9.next_pc = want9 | 2;
     a.arm7.next_pc = want7 | 1;
-    let img = state_bytes(a, false);
+    let img = a.state_bytes(false);
     let mut bb = m(&path);
     let b = &mut *bb;
-    check(load_state_bytes(b, &img), "a state with the PCs between opcodes loads", &last_state_error());
-    let ok9 = (b.arm9.next_pc & (if thumb(&b.arm9) { 1u32 } else { 3u32 })) == 0;
-    let ok7 = (b.arm7.next_pc & (if thumb(&b.arm7) { 1u32 } else { 3u32 })) == 0;
+    check(b.load_state_bytes(&img), "a state with the PCs between opcodes loads", &last_state_error());
+    let ok9 = (b.arm9.next_pc & (if b.arm9.thumb() { 1u32 } else { 3u32 })) == 0;
+    let ok7 = (b.arm7.next_pc & (if b.arm7.thumb() { 1u32 } else { 3u32 })) == 0;
     check(ok9 && ok7, "on the opcode each was in", "");
     let f = b.gpu.frame_count;
-    run_frame(b);
+    b.run_frame();
     check(b.gpu.frame_count == f + 1, "and the machine runs on", "");
 }
 
@@ -944,7 +935,7 @@ fn main() {
             rom: "slot2_probe.nds",
             frames: 3,
             moment: "mid-frame, a GBA cart with FLASH in the slot",
-            prep: Some(|n| insert_slot2(n, s2GbaCart, gba_cart(), Vec::new())),
+            prep: Some(|n| n.insert_slot2(s2GbaCart, gba_cart(), Vec::new())),
             ..Default::default()
         },
         Case {
@@ -952,7 +943,7 @@ fn main() {
             rom: "slot2_probe.nds",
             frames: 3,
             moment: "mid-frame, 8 MB of pak RAM",
-            prep: Some(|n| insert_slot2(n, s2ExpansionPak, Vec::new(), Vec::new())),
+            prep: Some(|n| n.insert_slot2(s2ExpansionPak, Vec::new(), Vec::new())),
             ..Default::default()
         },
         Case {

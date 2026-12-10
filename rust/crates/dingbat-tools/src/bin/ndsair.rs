@@ -19,7 +19,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
-use dingbat_core::nds::air::{firmware_with_mac, new_air_link, run_frames};
+use dingbat_core::nds::air::{firmware_with_mac, new_air_link};
 use dingbat_core::nds::*;
 
 // PORT: `import ndsrun` for write_png and screens_rgba: ndsrun.rs is another
@@ -315,10 +315,10 @@ fn main() {
             }
             let secs = to_calendar_seconds(f[0], f[1], f[2], f[3], f[4], f[5]);
             let n = &mut *n;
-            rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, secs);
+            n.rtc.set_fixed_clock(&mut n.sched, secs);
         }
         if m.save.len() > 0 && std::path::Path::new(&m.save).is_file() {
-            backup::set_data(&mut n.cart.backup, readbytes(&m.save));
+            n.cart.backup.set_data(readbytes(&m.save));
         }
         machines.push(n);
     }
@@ -330,14 +330,14 @@ fn main() {
             for h in m.holds.iter() {
                 if f == h.first || f == h.last {
                     if h.touch {
-                        nds::set_touch(&mut link.machines[i], h.x, h.y, f == h.first);
+                        link.machines[i].set_touch(h.x, h.y, f == h.first);
                     } else {
-                        nds::set_button(&mut link.machines[i], h.button, f == h.first);
+                        link.machines[i].set_button(h.button, f == h.first);
                     }
                 }
             }
         }
-        run_frames(&mut link, 1);
+        link.run_frames(1);
         if shots.contains(&(f + 1)) {
             for (i, n) in link.machines.iter().enumerate() {
                 write_png(&format!("{}_m{}_{}.png", base, i, f + 1), 256, 384, &screens_rgba(n));

@@ -95,17 +95,17 @@ fn make_rom(code: &[isize], cgb: bool) -> String {
 fn run(idle: isize, cgb: bool) {
     let path = make_rom(&program(idle), cgb);
     let mut emu = new_gb("", &path, true, false, false, false).unwrap();
-    post_init(&mut emu);
+    emu.post_init();
     // Up to the frame that ends on the first vblank the program waits for (the
     // hand-off is mid-frame, which is not what is measured here).
-    step_frame(&mut emu);
+    emu.step_frame();
     // The program switches the LCD off within a few instructions of that
     // vblank, so the first frame from here that ends with the LCD on is the
     // one the enable fell in.
     let mut enabled = false;
     for f in 1..=6 {
         let before = gb_total_dots.get();
-        step_frame(&mut emu);
+        emu.step_frame();
         let gap = (gb_total_dots.get() - before) as isize;
         let dev = gap - FRAME;
         if dev > worst_long.get() {
@@ -125,7 +125,7 @@ fn run(idle: isize, cgb: bool) {
                 dev
             ),
         );
-        if lcd_enabled(&emu.ppu) && !enabled {
+        if emu.ppu.lcd_enabled() && !enabled {
             enabled = true;
             // It ended at the enable (line 0) if the core pushed, at the first
             // vblank if it waited.

@@ -33,7 +33,7 @@ fn make_gb(rom: &str) -> Box<Gb> {
     // clock state (real netplay passes a shared epoch from the host's hello).
     enable_deterministic_gb_rtc(1_700_000_000);
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
-    post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -52,7 +52,7 @@ fn apply_mask(link: &mut GbLink, f: isize) {
     for p in 0..=1 {
         let m = input_mask(p, f);
         for i in 0..10 {
-            handle_input(&mut link.cores[p as usize], Input::from_ord(i).unwrap(), ((m >> i) & 1) != 0);
+            link.cores[p as usize].handle_input(Input::from_ord(i).unwrap(), ((m >> i) & 1) != 0);
         }
     }
 }
@@ -85,9 +85,9 @@ fn main() {
     let mut truth = make_link(&rom1, &rom2);
     for f in 0..frames {
         apply_mask(&mut truth, f);
-        step_frame_link(&mut truth);
+        truth.step_frame_link();
     }
-    let want = state_checksum(&mut truth);
+    let want = truth.state_checksum();
 
     // Two peers, each with its OWN 2-core link. A drives player 0, B drives 1.
     const MAXAHEAD: isize = 12;
@@ -102,7 +102,7 @@ fn main() {
         let mut keepAB: Vec<(isize, isize, u16)> = Vec::new();
         for m in &q_ab {
             if m.0 <= step {
-                feed_remote(&mut b, m.1, m.2).expect("feed_remote");
+                b.feed_remote(m.1, m.2).expect("feed_remote");
             } else {
                 keepAB.push(*m);
             }
@@ -111,7 +111,7 @@ fn main() {
         let mut keepBA: Vec<(isize, isize, u16)> = Vec::new();
         for m in &q_ba {
             if m.0 <= step {
-                feed_remote(&mut a, m.1, m.2).expect("feed_remote");
+                a.feed_remote(m.1, m.2).expect("feed_remote");
             } else {
                 keepBA.push(*m);
             }
@@ -119,14 +119,14 @@ fn main() {
         q_ba = keepBA;
         if a.head < frames && {
             let m = input_mask(0, a.head);
-            tick_session(&mut a, m).expect("tick")
+            a.tick_session(m).expect("tick")
         } == grbAdvanced
         {
             q_ab.push((step + delay, a.head - 1, input_mask(0, a.head - 1)));
         }
         if b.head < frames && {
             let m = input_mask(1, b.head);
-            tick_session(&mut b, m).expect("tick")
+            b.tick_session(m).expect("tick")
         } == grbAdvanced
         {
             q_ba.push((step + delay2, b.head - 1, input_mask(1, b.head - 1)));
@@ -151,8 +151,8 @@ fn main() {
     check(a.rollbacks > 0 && b.rollbacks > 0, "no rollbacks — test would be vacuous");
     // The netplay correctness bar: both peers, rolling back independently at
     // their own latency, must converge to byte-identical state.
-    let ca = checksum(&mut a);
-    let cb = checksum(&mut b);
+    let ca = a.checksum();
+    let cb = b.checksum();
     check(ca == cb, "the two peers disagree (DESYNC — trade would corrupt)");
     // Informational: parity with a straight (non-rollback) run.
     let truthParity = ca == want && cb == want;

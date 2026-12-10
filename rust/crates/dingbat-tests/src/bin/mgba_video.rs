@@ -22,19 +22,19 @@ const Tests: [&str; 7] = [
 const VideoSuiteIndex: isize = 13; // last entry of the suite menu: UP from the top
 
 fn tap(emu: &mut Gba, key: Input) {
-    handle_input(emu, key, true);
+    emu.handle_input(key, true);
     for _ in 0..3 {
-        step_frame(emu);
+        emu.step_frame();
     }
-    handle_input(emu, key, false);
+    emu.handle_input(key, false);
     for _ in 0..3 {
-        step_frame(emu);
+        emu.step_frame();
     }
 }
 
 fn settle(emu: &mut Gba) {
     for _ in 0..12 {
-        step_frame(emu);
+        emu.step_frame();
     }
 }
 
@@ -87,12 +87,12 @@ fn main_() -> i32 {
     for (t, name) in Tests.iter().enumerate() {
         let mut emu = new_gba("", &rom, false, true, false).expect("new_gba");
         emu.test_output = Some(Box::new(new_test_output()));
-        post_init(&mut emu).expect("post_init");
+        emu.post_init().expect("post_init");
         if std::env::var("DINGBAT_NO_WAITLOOP").unwrap_or_default() == "1" {
             emu.cpu.attempt_waitloop_detection = false;
         }
         for _ in 0..30 {
-            step_frame(&mut emu);
+            emu.step_frame();
         }
         for _ in 0..(14 - VideoSuiteIndex) {
             tap(&mut emu, UP); // wrap to the Video suite

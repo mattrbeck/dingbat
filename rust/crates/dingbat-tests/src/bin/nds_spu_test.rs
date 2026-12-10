@@ -77,7 +77,7 @@ fn get16(b: &TestBus, a: isize) -> isize {
 /// Nim `s.tick(bus)`.
 fn tick(s: &mut Spu, bus: &mut TestBus) {
     core::mem::swap(s, &mut bus.n.spu);
-    spu::tick(&mut bus.n);
+    bus.n.tick();
     core::mem::swap(s, &mut bus.n.spu);
 }
 
@@ -93,7 +93,7 @@ const LOOP: u32 = 1u32;
 const ONESHOT: u32 = 2u32;
 
 fn wr(s: &mut Spu, off: u32, v: u32) {
-    spu::write_reg(s, off, v, 0xFFFF_FFFFu32);
+    s.write_reg(off, v, 0xFFFF_FFFFu32);
 }
 
 fn master(s: &mut Spu, vol: u32) {
@@ -195,7 +195,7 @@ fn test_pcm8_ramp() {
     check(ok, "64 ramp samples through the pipeline", &bad);
     check(o[2].1 == 0x200, "pan 0 is silent on the right", "");
     check(o[66].0 == 0x200, "silent after the one-shot ends", &pair(o[66]));
-    check((spu::read_reg(&s, 0x400) & 0x8000_0000u32) == 0, "busy clear after the end", "");
+    check((s.read_reg(0x400) & 0x8000_0000u32) == 0, "busy clear after the end", "");
     // Busy clears at the start of the last sample.
     let mut s2 = new_spu();
     master(&mut s2, 127);
@@ -203,11 +203,11 @@ fn test_pcm8_ramp() {
     for _ in 0..65 {
         tick(&mut s2, &mut bus); // sample 62 playing
     }
-    let before = (spu::read_reg(&s2, 0x400) & 0x8000_0000u32) != 0;
+    let before = (s2.read_reg(0x400) & 0x8000_0000u32) != 0;
     tick(&mut s2, &mut bus); // sample 63, the last
-    let at_last = (spu::read_reg(&s2, 0x400) & 0x8000_0000u32) != 0;
+    let at_last = (s2.read_reg(0x400) & 0x8000_0000u32) != 0;
     check(before && !at_last, "busy drops when the last sample begins", "");
-    write_wav("pcm8_ramp", take_samples(&mut s));
+    write_wav("pcm8_ramp", s.take_samples());
     // Hold keeps the last sample out after a one-shot, until Hold is cleared.
     let mut s3 = new_spu();
     master(&mut s3, 127);
@@ -215,7 +215,7 @@ fn test_pcm8_ramp() {
     let h = run(&mut s3, &mut bus, 70);
     let last = expect_out((63 * 4 - 128) << 8, 127, 0, 127, false, 0);
     check(h[66].0 == last && h[69].0 == last, "Hold keeps the last sample", &pair(h[66]));
-    let v = spu::read_reg(&s3, 0x400) & !0x8000u32;
+    let v = s3.read_reg(0x400) & !0x8000u32;
     wr(&mut s3, 0x400, v);
     check(run(&mut s3, &mut bus, 1)[0].0 == 0x200, "clearing Hold silences it", "");
 }
@@ -249,7 +249,7 @@ fn test_pcm16_loop() {
     play(&mut s2, 0, PCM16, LOOP, 0x200, P { tmr: 0x10000 - 1024, len: 4, ..P::default() });
     let h = run(&mut s2, &mut bus, 12);
     check(h[5] == h[6] && h[7] == h[8] && h[5] != h[7], "TMR -1024 holds each sample two ticks", &pairs(&h));
-    write_wav("pcm16_loop", take_samples(&mut s));
+    write_wav("pcm16_loop", s.take_samples());
 }
 
 const ADPCM_TBL: [isize; 89] = [
@@ -383,7 +383,7 @@ fn test_adpcm() {
         "loop state is the decoder state arriving at the loop start",
         &format!("{} vs {}", s.ch[5].loop_pcm, dec[31]),
     );
-    write_wav("adpcm", take_samples(&mut s));
+    write_wav("adpcm", s.take_samples());
 }
 
 fn test_psg() {
@@ -431,7 +431,7 @@ fn test_psg() {
         P { tmr: 0x10000 - (16_756_991.0f64 / 3520.0).round() as isize, duty: 3, ..P::default() },
     );
     let _ = run(&mut sw, &mut bus, 32768);
-    write_wav("psg_square_440", take_samples(&mut sw));
+    write_wav("psg_square_440", sw.take_samples());
     // Noise: X=7FFFh; X>>=1, carry -> LOW and X^=6000h, else HIGH.
     let mut s = new_spu();
     master(&mut s, 127);
@@ -458,7 +458,7 @@ fn test_psg() {
     master(&mut sn, 64);
     play(&mut sn, 15, PSG, 0, 0, P { tmr: 0x10000 - 1024, ..P::default() });
     let _ = run(&mut sn, &mut bus, 32768);
-    write_wav("noise", take_samples(&mut sn));
+    write_wav("noise", sn.take_samples());
 }
 
 fn test_control() {
@@ -502,18 +502,14 @@ fn test_control() {
     o = run(&mut f, &mut bus, 5);
     check(o[4].0 == 0x3FF, "sixteen full-scale channels clip at 3FFh", "");
     // Register readback masks.
-    check(spu::read_reg(&f, 0x404) == 0 && spu::read_reg(&f, 0x408) == 0, "SAD/TMR read as zero (write-only)", "");
+    check(f.read_reg(0x404) == 0 && f.read_reg(0x408) == 0, "SAD/TMR read as zero (write-only)", "");
     wr(&mut f, 0x500, 0xFFFF_FFFFu32);
-    check(
-        spu::read_reg(&f, 0x500) == 0xBF7F,
-        "SOUNDCNT unused bits read zero",
-        &format!("{:08X}", spu::read_reg(&f, 0x500)),
-    );
+    check(f.read_reg(0x500) == 0xBF7F, "SOUNDCNT unused bits read zero", &format!("{:08X}", f.read_reg(0x500)));
     wr(&mut f, 0x400, 0x7FFF_FFFFu32);
     check(
-        spu::read_reg(&f, 0x400) == 0x7F7F_837Fu32,
+        f.read_reg(0x400) == 0x7F7F_837Fu32,
         "SOUNDxCNT unused bits read zero",
-        &format!("{:08X}", spu::read_reg(&f, 0x400)),
+        &format!("{:08X}", f.read_reg(0x400)),
     );
 }
 
@@ -544,7 +540,7 @@ fn test_capture() {
         }
     }
     check(ok, "PCM16 capture of the left mixer is the ramp", &ints(&got));
-    check((spu::read_reg(&s, 0x508) & 0x80) == 0, "one-shot capture clears its busy bit", "");
+    check((s.read_reg(0x508) & 0x80) == 0, "one-shot capture clears its busy bit", "");
     check(get16(&bus, 0x1020) == 0, "stops at SNDCAP0LEN", "");
     // PCM8, looping, from channel 2 (capture 1, bit 1), ch3 timer at half rate.
     let mut s2 = new_spu();
@@ -654,7 +650,7 @@ fn test_repeat_modes() {
         "mode 0 plays on past PNT+LEN into the following memory",
         &pair(o[3 + 8]),
     );
-    check((spu::read_reg(&s, 0x400) & 0x8000_0000u32) != 0, "mode 0 stays busy", "");
+    check((s.read_reg(0x400) & 0x8000_0000u32) != 0, "mode 0 stays busy", "");
     let mut s3 = new_spu();
     master(&mut s3, 127);
     play(&mut s3, 0, PCM16, 3, 0x800, P { pnt: 2, len: 2, pan: 0, ..P::default() });
@@ -670,12 +666,12 @@ fn test_machine() {
     // PORT: Nim's readFile raises on a missing ROM; here it panics.
     let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {}", path, e));
     let mut n = nds::new_nds(rom, Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
-    nds::run_frame(&mut n);
-    clear_samples(&mut n.spu);
+    n.run_frame();
+    n.spu.clear_samples();
     for _ in 0..30 {
-        nds::run_frame(&mut n);
+        n.run_frame();
     }
-    let frames = sample_count(&n.spu);
+    let frames = n.spu.sample_count();
     let want = 30.0 * (FRAME_CYCLES as f64) / (SPU_TICK_CYCLES as f64);
     check(
         ((frames as f64) - want).abs() <= 2.0,

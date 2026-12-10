@@ -51,15 +51,15 @@ impl PsgHost for Gb {
     }
     #[inline(always)]
     fn psg_tick(&mut self) -> CycleCount {
-        gb_apu_tick(self)
+        self.gb_apu_tick()
     }
     #[inline(always)]
     fn psg_edge(&mut self) -> CycleCount {
-        gb_apu_edge(self)
+        self.gb_apu_edge()
     }
     #[inline(always)]
     fn psg_edge_at(&mut self, t: CycleCount) -> CycleCount {
-        gb_apu_edge_at(self, t)
+        self.gb_apu_edge_at(t)
     }
     #[inline(always)]
     fn gb_apu_edge_before(&mut self) -> CycleCount {
@@ -67,11 +67,11 @@ impl PsgHost for Gb {
     }
     #[inline(always)]
     fn psg_trigger_deadline(&mut self, period: CycleCount, extra_ticks: isize) -> CycleCount {
-        gb_trigger_deadline(self, period, extra_ticks)
+        self.gb_trigger_deadline(period, extra_ticks)
     }
     #[inline(always)]
     fn psg_trigger_pickup(&mut self) -> CycleCount {
-        gb_trigger_pickup(self)
+        self.gb_trigger_pickup()
     }
     #[inline(always)]
     fn psg_noise_phase(&mut self) -> CycleCount {
@@ -79,7 +79,7 @@ impl PsgHost for Gb {
     }
     #[inline(always)]
     fn psg_fs_next_edge_in(&mut self) -> isize {
-        fs_next_edge_in(self)
+        self.fs_next_edge_in()
     }
     #[inline(always)]
     fn psg_fs_next_stage(&mut self) -> isize {
@@ -121,64 +121,68 @@ impl PsgApu for GbApu {
 pub const GB_NO_STEP: CycleCount = PSG_NO_STEP;
 pub const GB_OBS_CPU: u32 = PSG_OBS_CPU;
 
-#[inline(always)]
-pub fn gb_apu_tick(gb: &mut Gb) -> CycleCount {
-    (4 as CycleCount) << gb.scheduler.speed()
-}
+impl Gb {
+    #[inline(always)]
+    pub fn gb_apu_tick(&mut self) -> CycleCount {
+        (4 as CycleCount) << self.scheduler.speed()
+    }
 
-pub fn gb_apu_edge(gb: &mut Gb) -> CycleCount {
-    let tick = gb_apu_tick(gb);
-    let now = gb.scheduler.cycles;
-    let past = (now + tick - (gb.apu.tick_phase % tick)) % tick;
-    if past == 0 { now } else { now + (tick - past) }
-}
+    pub fn gb_apu_edge(&mut self) -> CycleCount {
+        let tick = self.gb_apu_tick();
+        let now = self.scheduler.cycles;
+        let past = (now + tick - (self.apu.tick_phase % tick)) % tick;
+        if past == 0 { now } else { now + (tick - past) }
+    }
 
-pub fn gb_apu_edge_at(gb: &mut Gb, t: CycleCount) -> CycleCount {
-    let tick = gb_apu_tick(gb);
-    let past = (t + tick - (gb.apu.tick_phase % tick)) % tick;
-    if past == 0 { t } else { t + (tick - past) }
+    pub fn gb_apu_edge_at(&mut self, t: CycleCount) -> CycleCount {
+        let tick = self.gb_apu_tick();
+        let past = (t + tick - (self.apu.tick_phase % tick)) % tick;
+        if past == 0 { t } else { t + (tick - past) }
+    }
 }
 
 pub fn gb_apu_edge_before(gb: &mut Gb) -> CycleCount {
-    let tick = gb_apu_tick(gb);
+    let tick = gb.gb_apu_tick();
     let now = gb.scheduler.cycles;
     now - ((now + tick - (gb.apu.tick_phase % tick)) % tick)
 }
 
 knob!(SQ_START_HALF_RATE_LEAD_T: isize = 4);
 
-#[inline(always)]
-pub fn gb_trigger_async(gb: &mut Gb) -> bool {
-    SQ_START_HALF_RATE_LEAD_T != 0 && gb.quirks.cgb_c_or_older && gb.scheduler.speed() != 0
-}
+impl Gb {
+    #[inline(always)]
+    pub fn gb_trigger_async(&mut self) -> bool {
+        SQ_START_HALF_RATE_LEAD_T != 0 && self.quirks.cgb_c_or_older && self.scheduler.speed() != 0
+    }
 
-pub fn gb_trigger_deadline(gb: &mut Gb, period: CycleCount, extra_ticks: isize) -> CycleCount {
-    let tick = gb_apu_tick(gb);
-    if extra_ticks == 2 && gb_trigger_async(gb) {
-        let lead = (SQ_START_HALF_RATE_LEAD_T as CycleCount) << gb.scheduler.speed();
-        let c = gb.scheduler.cycles + lead;
-        let mut e = gb_apu_edge_at(gb, c);
-        let half = 2 * tick;
-        if (e + half - (gb.apu.noise_phase % half)) % half < tick {
-            e += tick;
+    pub fn gb_trigger_deadline(&mut self, period: CycleCount, extra_ticks: isize) -> CycleCount {
+        let tick = self.gb_apu_tick();
+        if extra_ticks == 2 && self.gb_trigger_async() {
+            let lead = (SQ_START_HALF_RATE_LEAD_T as CycleCount) << self.scheduler.speed();
+            let c = self.scheduler.cycles + lead;
+            let mut e = self.gb_apu_edge_at(c);
+            let half = 2 * tick;
+            if (e + half - (self.apu.noise_phase % half)) % half < tick {
+                e += tick;
+            }
+            return e + period;
         }
-        return e + period;
+        self.gb_apu_edge() + period + extra_ticks as CycleCount * tick
     }
-    gb_apu_edge(gb) + period + extra_ticks as CycleCount * tick
-}
 
-pub fn gb_trigger_pickup(gb: &mut Gb) -> CycleCount {
-    if gb_trigger_async(gb) { PSG_NO_STEP } else { gb_apu_edge(gb) }
-}
-
-// PORT: the forward declaration of apu_div_period is not needed.
-
-pub fn fs_next_edge_in(gb: &mut Gb) -> isize {
-    let mut result = apu_div_phase(gb);
-    if gb.apu.div_skip {
-        result += apu_div_period(gb);
+    pub fn gb_trigger_pickup(&mut self) -> CycleCount {
+        if self.gb_trigger_async() { PSG_NO_STEP } else { self.gb_apu_edge() }
     }
-    result
+
+    // PORT: the forward declaration of apu_div_period is not needed.
+
+    pub fn fs_next_edge_in(&mut self) -> isize {
+        let mut result = self.apu_div_phase();
+        if self.apu.div_skip {
+            result += self.apu_div_period();
+        }
+        result
+    }
 }
 
 // ---- The output stage: DAC and PCM12/PCM34 ----
@@ -193,53 +197,64 @@ pub const GB_DAC_LUT: [f32; 16] = {
     t
 };
 
-pub fn sq_dac_input(ch: &PsgSquare) -> u8 {
-    if ch.enabled && ch.dac_enabled {
-        ((ch.sample_bit as isize * ch.current_volume as isize) as u8) & 0x0F
-    } else {
-        0u8
+impl PsgSquare {
+    pub fn sq_dac_input(&self) -> u8 {
+        if self.enabled && self.dac_enabled {
+            ((self.sample_bit as isize * self.current_volume as isize) as u8) & 0x0F
+        } else {
+            0u8
+        }
     }
 }
 
 knob!(PCM12_CH2_EDGE_ZERO: bool = true);
 
-// PORT: Nim `sq_pcm_edge_zero(ch: PsgSquare; gb: GB)` takes the channel; here
-// the machine and which square (Ch1 / Ch2).
-#[inline]
-pub fn sq_pcm_edge_zero(gb: &mut Gb, which: PsgChSel) -> bool {
-    let now = gb.scheduler.cycles;
-    let ch = gb.apu.psg_square(which);
-    ch.enabled
-        && ch.dac_enabled
-        && ch.last_step_at == now
-        && PSG_DUTY[ch.duty as usize][((ch.wave_duty_position + 7) & 7) as usize] as isize * ch.current_volume as isize
-            == 0
+impl Gb {
+    // PORT: Nim `sq_pcm_edge_zero(ch: PsgSquare; gb: GB)` takes the channel; here
+    // the machine and which square (Ch1 / Ch2).
+    #[inline]
+    pub fn sq_pcm_edge_zero(&mut self, which: PsgChSel) -> bool {
+        let now = self.scheduler.cycles;
+        let ch = self.apu.psg_square(which);
+        ch.enabled
+            && ch.dac_enabled
+            && ch.last_step_at == now
+            && PSG_DUTY[ch.duty as usize][((ch.wave_duty_position + 7) & 7) as usize] as isize
+                * ch.current_volume as isize
+                == 0
+    }
 }
 
-pub fn ch3_dac_input(ch: &PsgWave) -> u8 {
-    if ch.enabled && ch.dac_enabled {
-        let nibble = if (ch.wave_ram_position & 1) == 0 {
-            (ch.wave_ram_sample_buffer >> 4) & 0x0F
+impl PsgWave {
+    pub fn ch3_dac_input(&self) -> u8 {
+        if self.enabled && self.dac_enabled {
+            let nibble = if (self.wave_ram_position & 1) == 0 {
+                (self.wave_ram_sample_buffer >> 4) & 0x0F
+            } else {
+                self.wave_ram_sample_buffer & 0x0F
+            };
+            nibble >> self.volume_code_shift
         } else {
-            ch.wave_ram_sample_buffer & 0x0F
-        };
-        nibble >> ch.volume_code_shift
-    } else {
-        0u8
+            0u8
+        }
     }
 }
 
-pub fn ch4_dac_input(ch: &PsgNoise) -> u8 {
-    if ch.enabled && ch.dac_enabled {
-        (((!ch.lfsr & 1u16) as isize * ch.current_volume as isize) as u8) & 0x0F
-    } else {
-        0u8
+impl PsgNoise {
+    pub fn ch4_dac_input(&self) -> u8 {
+        if self.enabled && self.dac_enabled {
+            (((!self.lfsr & 1u16) as isize * self.current_volume as isize) as u8) & 0x0F
+        } else {
+            0u8
+        }
     }
 }
 
-#[inline(always)]
-pub fn psg_amplitude(ch: &PsgChannel, input: u8) -> f32 {
-    if ch.dac_enabled { GB_DAC_LUT[input as usize] } else { 0.0f32 }
+impl PsgChannel {
+    #[inline(always)]
+    pub fn psg_amplitude(&self, input: u8) -> f32 {
+        if self.dac_enabled { GB_DAC_LUT[input as usize] } else { 0.0f32 }
+    }
 }
 
 pub const GB_PSG_READ_OR: [u8; 0x14] = [

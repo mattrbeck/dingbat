@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cheats::{errors, load, run};
+use dingbat_core::nds::cheats::run;
 use dingbat_core::nds::types::{DsCheatMem, DsCheats};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -69,8 +69,8 @@ fn check(cond: bool, what: &str) {
 
 fn run1(codes: &str, m: &mut Mem, frames: isize, gamecode: u32) -> DsCheats {
     let mut result = DsCheats { gamecode: gamecode, ..Default::default() };
-    load(&mut result, &(String::from("[x] t\n") + codes + "\n"));
-    check(errors(&result) == "", &(String::from("parses: ") + &errors(&result)));
+    result.load(&(String::from("[x] t\n") + codes + "\n"));
+    check(result.errors() == "", &(String::from("parses: ") + &result.errors()));
     for _ in 0..frames {
         run(Some(&mut result), &mut hooks(m));
     }
@@ -79,8 +79,8 @@ fn run1(codes: &str, m: &mut Mem, frames: isize, gamecode: u32) -> DsCheats {
 
 fn refused(codes: &str, gamecode: u32) -> String {
     let mut e = DsCheats { gamecode: gamecode, ..Default::default() };
-    load(&mut e, &(String::from("[x] t\n") + codes + "\n"));
-    errors(&e)
+    e.load(&(String::from("[x] t\n") + codes + "\n"));
+    e.errors()
 }
 
 const GAME: u32 = 0x4B504945u32; // "EIPK" as the header's bytes read little-endian
@@ -245,7 +245,7 @@ D7000000 02000A00",
         // C5: counter + 1, IF (counter and 3) = 0 -> every fourth frame
         let mut m = Mem::default();
         let mut e = DsCheats::default();
-        load(&mut e, "[x] c\nC5000000 00000003\nD4000000 00000000\n12000B00 00000001\nD0000000 00000000\n");
+        e.load("[x] c\nC5000000 00000003\nD4000000 00000000\n12000B00 00000001\nD0000000 00000000\n");
         let mut hits = 0isize;
         for f in 0..12 {
             wr(&mut m, 0x02000B00, 0, 2);

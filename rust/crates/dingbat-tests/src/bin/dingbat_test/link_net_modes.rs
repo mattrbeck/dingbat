@@ -99,13 +99,13 @@ pub fn netlink_test(
         let t0 = Instant::now();
         let mut sent_done = false;
         while frames < timeout {
-            step_frame_net_link(&mut nl)?;
+            nl.step_frame_net_link()?;
             frames += 1;
             if linktest_finished(&nl.core.gba) && !sent_done {
-                send_bye_net_link(&mut nl, LINK_BYE_FINISHED); // tell the peer we are done; keep beaconing until it is
+                nl.send_bye_net_link(LINK_BYE_FINISHED); // tell the peer we are done; keep beaconing until it is
                 sent_done = true;
             }
-            if sent_done && peer_done(&nl) {
+            if sent_done && nl.peer_done() {
                 break;
             }
         }
@@ -114,7 +114,7 @@ pub fn netlink_test(
             println!("NETLINK LINKTEST FAIL: {who} never finished (done flag missing after {frames} frames)");
         } else {
             let failures = check_link_unit(&nl.core.gba, id, "NETLINK LINKTEST", contract);
-            println!("NETLINK {who} rounds complete: {frames} frames, {elapsed_ms} ms, {} stalls", stall_count(&nl));
+            println!("NETLINK {who} rounds complete: {frames} frames, {elapsed_ms} ms, {} stalls", nl.stall_count());
             if failures == 0 {
                 println!(
                     "NETLINK LINKTEST: PASS (unit {id}, {} {}, over TCP)",
@@ -126,7 +126,7 @@ pub fn netlink_test(
                 println!("NETLINK LINKTEST: FAIL ({failures} failed checks)");
             }
         }
-        close(&mut nl);
+        nl.close();
         Ok(())
     })();
     if let Err(e) = r {
@@ -201,9 +201,9 @@ pub fn run_spec_link(
     // path either way, as a real frontend would enable it.
     let mut nc0 = new_net_core(g0, 0, crc, true, NETLINK_LEAD, NETLINK_LEAD, speculative, true);
     let mut nc1 = new_net_core(g1, 1, crc, true, NETLINK_LEAD, NETLINK_LEAD, false, true);
-    set_echo_predict(&mut nc0, echo_predict);
+    nc0.set_echo_predict(echo_predict);
     if mispredict > 0 {
-        force_mispredict(&mut nc0, mispredict);
+        nc0.force_mispredict(mispredict);
     }
 
     // In-flight message queues: (deliver_at_step, frame_bytes).
@@ -212,7 +212,7 @@ pub fn run_spec_link(
     let mut step: isize = 0;
     let collect = |src: &mut NetCore, dst: &mut Vec<(isize, Vec<u8>)>, step: isize| {
         let due = step + (if src.hello == hsDone && delay > 0 { delay } else { 0 });
-        for f in take_outgoing(src) {
+        for f in src.take_outgoing() {
             dst.push((due, f));
         }
     };
@@ -220,7 +220,7 @@ pub fn run_spec_link(
         let mut keep: Vec<(isize, Vec<u8>)> = Vec::new();
         for (due, data) in q.drain(..) {
             if due <= step {
-                if let Err(e) = feed_net_core(dst, &data) {
+                if let Err(e) = dst.feed_net_core(&data) {
                     die(&format!("{} [LinkProtoError]", e.msg));
                 }
             } else {
@@ -237,9 +237,9 @@ pub fn run_spec_link(
         step += 1;
         deliver(&mut q01, &mut nc1, step);
         deliver(&mut q10, &mut nc0, step);
-        let r0 = try_advance(&mut nc0);
+        let r0 = nc0.try_advance();
         collect(&mut nc0, &mut q01, step);
-        let r1 = try_advance(&mut nc1);
+        let r1 = nc1.try_advance();
         collect(&mut nc1, &mut q10, step);
         if r0 == naStalled {
             result.stalls0 += 1;
@@ -250,7 +250,7 @@ pub fn run_spec_link(
         // Done once both ROMs finished AND every latched round is confirmed by a
         // real reply. Beacons flow forever while the ROMs spin, so do not wait
         // for the queues to empty.
-        let settled = (!speculative) || all_confirmed(&nc0);
+        let settled = (!speculative) || nc0.all_confirmed();
         if linktest_finished(&nc0.gba) && linktest_finished(&nc1.gba) && settled {
             break;
         }
@@ -265,10 +265,10 @@ pub fn run_spec_link(
         result.fail0 = check_link_unit(&nc0.gba, 0, "SPECLINK", contract);
         result.fail1 = check_link_unit(&nc1.gba, 1, "SPECLINK", contract);
     }
-    (result.hits, result.misses, result.rollbacks) = pred_stats(&nc0);
-    result.replay_cycles = replay_cost(&nc0);
-    result.replay_overrun = replay_overruns(&nc0);
-    result.dbg0 = debug_state(&nc0);
+    (result.hits, result.misses, result.rollbacks) = nc0.pred_stats();
+    result.replay_cycles = nc0.replay_cost();
+    result.replay_overrun = nc0.replay_overruns();
+    result.dbg0 = nc0.debug_state();
     result
 }
 
@@ -438,14 +438,14 @@ pub fn spec_link_bench(rom: &str, bios_path: &str, contract: LinkContract, delay
 // PORT: Nim's `tick` / `feed_remote` raise StateError on a failed
 // checkpoint load, uncaught here; the Rust ones return it.
 fn tick(sess: &mut RollbackSession, local_bits: u16) -> RollbackStatus {
-    match tick_session(sess, local_bits) {
+    match sess.tick_session(local_bits) {
         Ok(v) => v,
         Err(e) => die(&format!("{} [StateError]", e.msg)),
     }
 }
 
 fn feed(sess: &mut RollbackSession, frame: isize, bits: u16) {
-    if let Err(e) = feed_remote(sess, frame, bits) {
+    if let Err(e) = sess.feed_remote(frame, bits) {
         die(&format!("{} [StateError]", e.msg));
     }
 }
@@ -503,16 +503,16 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
     let applyMask = |link: &mut Link, f: usize| {
         for i in 0..10isize {
             let inp = Input::from_ord(i).unwrap();
-            handle_input(&mut link.cores[0], inp, ((p0[f] >> i) & 1) != 0);
-            handle_input(&mut link.cores[1], inp, ((p1[f] >> i) & 1) != 0);
+            link.cores[0].handle_input(inp, ((p0[f] >> i) & 1) != 0);
+            link.cores[1].handle_input(inp, ((p1[f] >> i) & 1) != 0);
         }
     };
     let mut truth = make_link();
     for f in 0..FRAMES as usize {
         applyMask(&mut truth, f);
-        step_frame_link(&mut truth);
+        truth.step_frame_link();
     }
-    let want = state_checksum(&mut truth);
+    let want = truth.state_checksum();
 
     // Two peers. A = player 0 local, B = player 1 local.
     let mut a = new_rollback_session(make_link(), 0, MAXAHEAD, 120);
@@ -569,9 +569,9 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
     check!(a.head == FRAMES && b.head == FRAMES, "peers did not both reach the end");
     check!(a.confirmed == FRAMES - 1 && b.confirmed == FRAMES - 1, "peers did not fully confirm");
     check!(a.rollbacks > 0 && b.rollbacks > 0, "no rollbacks — test would be vacuous");
-    check!(checksum(&mut a) == want, "peer A diverged from ground truth");
-    check!(checksum(&mut b) == want, "peer B diverged from ground truth");
-    check!(checksum(&mut a) == checksum(&mut b), "the two peers disagree (desync)");
+    check!(a.checksum() == want, "peer A diverged from ground truth");
+    check!(b.checksum() == want, "peer B diverged from ground truth");
+    check!(a.checksum() == b.checksum(), "the two peers disagree (desync)");
     if ok {
         println!(
             "ROLLBACKNET: PASS ({FRAMES} frames, delay {DELAY}; A rollbacks={} stalls={}, B rollbacks={} stalls={}; both peers bit-identical to ground truth)",
@@ -632,15 +632,15 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
     let fp = |link: &mut Link| -> u64 {
         let mut result = 0u64;
         for c in link.cores.iter_mut() {
-            result = sync_hash(&state_bytes(c, false), result);
+            result = sync_hash(&c.state_bytes(false), result);
         }
         result
     };
     let apply = |link: &mut Link, f: isize, off: isize| {
         for i in 0..10isize {
             let inp = Input::from_ord(i).unwrap();
-            handle_input(&mut link.cores[0], inp, ((p0(f + off) >> i) & 1) != 0);
-            handle_input(&mut link.cores[1], inp, ((p1(f + off) >> i) & 1) != 0);
+            link.cores[0].handle_input(inp, ((p0(f + off) >> i) & 1) != 0);
+            link.cores[1].handle_input(inp, ((p1(f + off) >> i) & 1) != 0);
         }
     };
 
@@ -702,7 +702,7 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
             want.push((f, fp(&mut truth)));
         }
         apply(&mut truth, f, 0);
-        step_frame_link(&mut truth);
+        truth.step_frame_link();
     }
     want.push((240, fp(&mut truth)));
 
@@ -721,8 +721,8 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
     // 2. Divergence: B's copy of A's game (core 0 on B) gets one EWRAM byte
     // A's never had; the next fingerprint must tell them apart.
     let ew = 0x02000100u32;
-    let was = read_byte_internal(&mut b.link.cores[0], ew);
-    write_byte_internal(&mut b.link.cores[0], ew, was ^ 0x5Au8);
+    let was = b.link.cores[0].read_byte_internal(ew);
+    b.link.cores[0].write_byte_internal(ew, was ^ 0x5Au8);
     run(&mut a, &mut b, 240, 0);
     let da = prints(&mut a);
     let db = prints(&mut b);
@@ -734,19 +734,19 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
 
     // 3. Re-sync at the barrier both now sit at (head 240, confirmed 239):
     // each side's own game is what it sends; both start fresh sessions.
-    let aOwn = state_bytes(&mut a.link.cores[0], false);
-    let bOwn = state_bytes(&mut b.link.cores[1], false);
+    let aOwn = a.link.cores[0].state_bytes(false);
+    let bOwn = b.link.cores[1].state_bytes(false);
     let fromStates = |local: isize| -> RollbackSession {
         let mut l = new_link(vec![mk(), mk()]);
-        assert!(load_state_bytes(&mut l.cores[0], &aOwn));
-        assert!(load_state_bytes(&mut l.cores[1], &bOwn));
+        assert!(l.cores[0].load_state_bytes(&aOwn));
+        assert!(l.cores[1].load_state_bytes(&bOwn));
         new_rollback_session(l, local, MAXAHEAD, EVERY)
     };
     let mut a2 = fromStates(0);
     let mut b2 = fromStates(1);
-    check!(fingerprint(&mut a2) == fingerprint(&mut b2), "the re-synced sessions start apart");
-    check!(state_bytes(&mut a2.link.cores[0], false) == aOwn, "A's own game changed in the re-sync");
-    check!(state_bytes(&mut b2.link.cores[1], false) == bOwn, "B's own game changed in the re-sync");
+    check!(a2.fingerprint() == b2.fingerprint(), "the re-synced sessions start apart");
+    check!(a2.link.cores[0].state_bytes(false) == aOwn, "A's own game changed in the re-sync");
+    check!(b2.link.cores[1].state_bytes(false) == bOwn, "B's own game changed in the re-sync");
 
     // 4. After it: agreement again, and with a run of the same two states with
     // every input known (frame numbers start at 0 again; inputs continue).
@@ -754,15 +754,15 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
     let ra = prints(&mut a2);
     let rb2 = prints(&mut b2);
     let mut ref2 = new_link(vec![mk(), mk()]);
-    assert!(load_state_bytes(&mut ref2.cores[0], &aOwn));
-    assert!(load_state_bytes(&mut ref2.cores[1], &bOwn));
+    assert!(ref2.cores[0].load_state_bytes(&aOwn));
+    assert!(ref2.cores[1].load_state_bytes(&bOwn));
     let mut want2: Vec<(isize, u64)> = Vec::new();
     for f in 0..120isize {
         if f > 0 && f % EVERY == 0 {
             want2.push((f, fp(&mut ref2)));
         }
         apply(&mut ref2, f, 240);
-        step_frame_link(&mut ref2);
+        ref2.step_frame_link();
     }
     want2.push((120, fp(&mut ref2)));
     check!(ra.len() == 4 && ra == rb2, "after the re-sync the peers still disagree");

@@ -35,7 +35,7 @@ fn main() {
     }
 
     let mut emu = or_die(new_gb(&bootrom, rom_path, true, run_bios, false, false));
-    post_init(&mut emu);
+    emu.post_init();
 
     let mut frames: isize = 0;
     let mut counted: isize = 0;
@@ -48,10 +48,10 @@ fn main() {
     while counted < want {
         for ev in &script {
             if ev.0 == frames {
-                handle_input(&mut emu, ev.1, ev.2);
+                emu.handle_input(ev.1, ev.2);
             }
         }
-        step_frame(&mut emu);
+        emu.step_frame();
         frames += 1;
         let now = gb_total_dots.get() as isize;
         if frames <= skip {

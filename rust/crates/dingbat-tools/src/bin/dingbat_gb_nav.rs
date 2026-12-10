@@ -87,7 +87,7 @@ fn main() {
     }
 
     let mut emu = or_die(new_gb(&bootrom, rom_path, true, run_bios, false, false));
-    post_init(&mut emu);
+    emu.post_init();
     let dmg = !emu.cgb_enabled;
 
     let chsel = get_env("GBFUZZ_CHANNELS");
@@ -100,7 +100,7 @@ fn main() {
     if get_env("GBFUZZ_BOOT_FRAMES") != "" {
         let mut n = 0;
         while n < 1000 && emu.memory.bootrom.len() > 0 {
-            step_frame(&mut emu);
+            emu.step_frame();
             n += 1;
         }
         println!("boot_frames {}", n);
@@ -117,17 +117,17 @@ fn main() {
     for f in 0..=max_frame {
         for ev in &script {
             if ev.0 == f {
-                handle_input(&mut emu, ev.1, ev.2);
+                emu.handle_input(ev.1, ev.2);
             }
         }
-        step_frame(&mut emu);
+        emu.step_frame();
         if shots.contains(&f) {
             write_ppm(&format!("{}.f{:04}.ppm", prefix, f), &emu.ppu.framebuffer, dmg);
             if get_env("GBFUZZ_DUMP") != "" {
                 write_dump(&format!("{}.f{:04}.mem", prefix, f), &emu);
             }
             if want_state {
-                if !save_state(&mut emu, &format!("{}.f{:04}.state", prefix, f), false) {
+                if !emu.save_state(&format!("{}.f{:04}.state", prefix, f), false) {
                     eprintln!("save_state failed at frame {}", f);
                 }
             }

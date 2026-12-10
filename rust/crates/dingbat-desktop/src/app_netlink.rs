@@ -21,11 +21,11 @@ pub fn link_ready(app: &mut App) -> bool {
 /// that frame single-player: states assume a frame boundary and
 /// link_mid_frame no longer holds them back. (Nim default: why = "".)
 pub fn teardown_netlink(app: &mut App, why: &str) {
-    let torn = app.netlink.is_some() && gba::mid_frame_net_link(app.netlink.as_ref().unwrap());
+    let torn = app.netlink.is_some() && app.netlink.as_ref().unwrap().mid_frame_net_link();
     teardown(&mut app.link, &mut app.gba_emu, &mut app.netlink, why);
     if torn {
         if let Some(g) = gba_emu!(app) {
-            gba::run_until_frame(g);
+            g.run_until_frame();
             note_gba_frame(app);
         }
     }
@@ -87,9 +87,9 @@ pub fn service_netlink(app: &mut App) {
     let paused = app.paused;
     let r = (|| -> Result<(), NetLinkError> {
         let nl = app.netlink.as_mut().unwrap();
-        gba::set_paused_net_link(nl, paused)?;
+        nl.set_paused_net_link(paused)?;
         if paused {
-            gba::idle_net_link(nl)?;
+            nl.idle_net_link()?;
         }
         Ok(())
     })();
@@ -98,7 +98,7 @@ pub fn service_netlink(app: &mut App) {
         teardown_netlink(app, &e.msg);
         return;
     }
-    if gba::peer_done(app.netlink.as_ref().unwrap()) {
+    if app.netlink.as_ref().unwrap().peer_done() {
         println!("NETLINK: peer disconnected — continuing single-player");
         teardown_netlink(app, "your friend disconnected");
     }
@@ -106,7 +106,7 @@ pub fn service_netlink(app: &mut App) {
 
 /// The linked core stopped inside a frame, parked on the peer: states wait.
 pub fn link_mid_frame(app: &mut App) -> bool {
-    app.netlink.is_some() && gba::mid_frame_net_link(app.netlink.as_ref().unwrap())
+    app.netlink.is_some() && app.netlink.as_ref().unwrap().mid_frame_net_link()
 }
 
 /// A same-machine or Host/Join link that is up, on either of their tabs.
@@ -114,9 +114,9 @@ pub fn render_netlink_linked(app: &mut App) {
     igText("Paired successfully");
     igText(&app.link.status);
     let nl = app.netlink.as_ref().unwrap();
-    if gba::peer_paused(nl) {
+    if nl.peer_paused() {
         igText("Your friend has paused.");
-    } else if gba::stalled(nl) {
+    } else if nl.stalled() {
         igText("Waiting for your friend...");
     }
     igText("Rewind, turbo and save-state load are paused while linked.");

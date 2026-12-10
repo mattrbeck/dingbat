@@ -128,7 +128,7 @@ fn make_emu() -> Box<Gba> {
     }
     // Built without -d:test_harness; nothing here runs the CPU.
     let mut result = new_gba("", rom_path.to_str().unwrap(), false, true, false).unwrap();
-    post_init(&mut result).unwrap();
+    result.post_init().unwrap();
     result
 }
 
@@ -144,8 +144,8 @@ fn seed_memory(gba: &mut Gba, transparent_bias: bool) {
     }
     // render_sprites rebuilds its per-line candidate list when OAM is reported
     // dirty; poking the seq directly skips that report.
-    oam_touched(gba);
-    latch_oam(gba);
+    gba.oam_touched();
+    gba.latch_oam();
     if transparent_bias {
         // Push a lot of tile data to palette index 0 so the layer walk falls
         // through to lower layers, the backdrop, and the blend-bottom search.
@@ -165,7 +165,7 @@ fn render(gba: &mut Gba, mask: u16) -> u64 {
         gba.ppu.vcount = row;
         gba.ppu.render_dirty = true;
         gba.ppu.skip_render = false;
-        scanline(gba);
+        gba.scanline();
     }
     for &v in gba.ppu.framebuffer.iter() {
         result = (result ^ (v & mask) as u64) * 0x100000001B3u64;
@@ -180,16 +180,16 @@ fn test_coefficient_clamping(emu: &mut Gba) {
         reseed(0x9E3779B97F4A7C15u64);
         seed_memory(emu, true);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, 0); // mode 0, no forced blank
-        ppu_write(emu, 0x001, 0x1F); // all BGs + OBJ enabled
+        emu.ppu_write(0x000, 0); // mode 0, no forced blank
+        emu.ppu_write(0x001, 0x1F); // all BGs + OBJ enabled
         emu.ppu.debug_layer_mask = 0x1F;
-        ppu_write(emu, 0x050, 0x0F | (mode << 6)); // BG0-3 as 1st target, blend mode
-        ppu_write(emu, 0x051, 0x3F); // everything a 2nd target
-        ppu_write(emu, coeff_reg, value);
+        emu.ppu_write(0x050, 0x0F | (mode << 6)); // BG0-3 as 1st target, blend mode
+        emu.ppu_write(0x051, 0x3F); // everything a 2nd target
+        emu.ppu_write(coeff_reg, value);
         if coeff_reg == 0x052 {
-            ppu_write(emu, 0x053, 8); // a fixed EVB so EVA is the variable
+            emu.ppu_write(0x053, 8); // a fixed EVB so EVA is the variable
         }
         render(emu, 0xFFFF)
     }
@@ -254,16 +254,16 @@ fn test_blend_hardware_values(emu: &mut Gba) {
     let mut bad: Vec<String> = Vec::new();
     for (mode, e1, e2, t, b, want) in rows {
         for a in 0x050u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
         if mode == 1 {
-            ppu_write(emu, 0x052, e1 as u8);
-            ppu_write(emu, 0x053, e2 as u8);
+            emu.ppu_write(0x052, e1 as u8);
+            emu.ppu_write(0x053, e2 as u8);
         } else {
-            ppu_write(emu, 0x054, e1 as u8);
+            emu.ppu_write(0x054, e1 as u8);
         }
         let grey = |v: isize| -> u16 { (v | (v << 5) | (v << 10)) as u16 };
-        let got = blend_colors(emu, grey(t), grey(b), mode);
+        let got = emu.blend_colors(grey(t), grey(b), mode);
         if got != grey(want) {
             bad.push(format!("({}, {}, {}, {}, {}) -> {} want {}", mode, e1, e2, t, b, got as isize & 0x1F, want));
         }
@@ -280,14 +280,14 @@ fn test_fast_slow_agree(emu: &mut Gba) {
         reseed(0xBB67AE8584CAA73Bu64);
         seed_memory(emu, true);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, bg_mode);
-        ppu_write(emu, 0x001, 0x1F);
+        emu.ppu_write(0x000, bg_mode);
+        emu.ppu_write(0x001, 0x1F);
         emu.ppu.debug_layer_mask = 0x1F;
         // blend mode 0 and no semi-transparent sprites, so no colour math anywhere
-        ppu_write(emu, 0x050, 0);
-        ppu_write(emu, 0x051, 0);
+        emu.ppu_write(0x050, 0);
+        emu.ppu_write(0x051, 0);
         for i in 0..128usize {
             let v = spr_get(emu, i, 0) & !(0b11u16 << 10); // OBJ mode 0
             spr_set(emu, i, 0, v);
@@ -300,14 +300,14 @@ fn test_fast_slow_agree(emu: &mut Gba) {
         setup(emu, bg_mode);
         // WIN0 over the entire screen; every layer enabled inside and out, colour
         // special effect (bit 5) clear in both.
-        ppu_write(emu, 0x040, 240);
-        ppu_write(emu, 0x041, 0); // WIN0H: x2 = 240, x1 = 0
-        ppu_write(emu, 0x044, 160);
-        ppu_write(emu, 0x045, 0); // WIN0V: y2 = 160, y1 = 0
-        ppu_write(emu, 0x048, 0x1F); // WININ  win0: BG0-3 + OBJ, no effect
-        ppu_write(emu, 0x04A, 0x1F); // WINOUT outside: same
-        let v = ppu_read(emu, 0x001) | 0x20; // enable WIN0
-        ppu_write(emu, 0x001, v);
+        emu.ppu_write(0x040, 240);
+        emu.ppu_write(0x041, 0); // WIN0H: x2 = 240, x1 = 0
+        emu.ppu_write(0x044, 160);
+        emu.ppu_write(0x045, 0); // WIN0V: y2 = 160, y1 = 0
+        emu.ppu_write(0x048, 0x1F); // WININ  win0: BG0-3 + OBJ, no effect
+        emu.ppu_write(0x04A, 0x1F); // WINOUT outside: same
+        let v = emu.ppu_read(0x001) | 0x20; // enable WIN0
+        emu.ppu_write(0x001, v);
         let slow = render(emu, 0xFFFF);
         check(
             fast == slow,
@@ -326,10 +326,10 @@ fn test_disabled_bg_buffers_unread(emu: &mut Gba) {
         reseed(0x3C6EF372FE94F82Bu64);
         seed_memory(emu, true);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, nxt() as u8);
+            emu.ppu_write(a, nxt() as u8);
         }
-        let v = ppu_read(emu, 0x000) & 0xF8u8;
-        ppu_write(emu, 0x000, v);
+        let v = emu.ppu_read(0x000) & 0xF8u8;
+        emu.ppu_write(0x000, v);
         emu.ppu.debug_layer_mask = 0x1F;
         let mut result = 0xCBF29CE484222325u64;
         for row in 0u16..=159u16 {
@@ -337,9 +337,9 @@ fn test_disabled_bg_buffers_unread(emu: &mut Gba) {
             emu.ppu.render_dirty = true;
             emu.ppu.skip_render = false;
             // Churn the enable bits AND the bg mode per line
-            ppu_write(emu, 0x001, nxt() as u8);
-            let v = (ppu_read(emu, 0x000) & 0xF8u8) | (nxt() % 6) as u8;
-            ppu_write(emu, 0x000, v);
+            emu.ppu_write(0x001, nxt() as u8);
+            let v = (emu.ppu_read(0x000) & 0xF8u8) | (nxt() % 6) as u8;
+            emu.ppu_write(0x000, v);
             // PORT: set[0..3] -> a bit mask
             let mut poisoned_bgs: u8 = 0;
             for bg in 0..=3usize {
@@ -353,7 +353,7 @@ fn test_disabled_bg_buffers_unread(emu: &mut Gba) {
                     }
                 }
             }
-            scanline(emu);
+            emu.scanline();
             // Still disabled and still 0xA5 => it was live throughout compositing.
             for bg in 0..=3usize {
                 if poisoned_bgs & (1 << bg) == 0 {
@@ -402,10 +402,10 @@ fn test_determinism(emu: &mut Gba) {
         reseed(0xA54FF53A5F1D36F1u64);
         seed_memory(emu, false);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, nxt() as u8);
+            emu.ppu_write(a, nxt() as u8);
         }
-        let v = ppu_read(emu, 0x000) & 0x7Fu8;
-        ppu_write(emu, 0x000, v);
+        let v = emu.ppu_read(0x000) & 0x7Fu8;
+        emu.ppu_write(0x000, v);
         emu.ppu.debug_layer_mask = 0x1F;
         render(emu, 0xFFFF)
     }
@@ -422,10 +422,10 @@ fn test_loops_agree_on_identities(emu: &mut Gba) {
         reseed(0x510E527FADE682D1u64);
         seed_memory(emu, true);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, bg_mode);
-        ppu_write(emu, 0x001, 0x1F);
+        emu.ppu_write(0x000, bg_mode);
+        emu.ppu_write(0x001, 0x1F);
         emu.ppu.debug_layer_mask = 0x1F;
         // OBJ mode 0 everywhere: a semi-transparent sprite would force alpha and
         // break the "mode 0 takes the opaque loop" premise.
@@ -433,11 +433,11 @@ fn test_loops_agree_on_identities(emu: &mut Gba) {
             let v = spr_get(emu, i, 0) & !(0b11u16 << 10);
             spr_set(emu, i, 0, v);
         }
-        ppu_write(emu, 0x050, bldcnt_lo);
-        ppu_write(emu, 0x051, bldcnt_hi);
-        ppu_write(emu, 0x052, eva);
-        ppu_write(emu, 0x053, evb);
-        ppu_write(emu, 0x054, evy);
+        emu.ppu_write(0x050, bldcnt_lo);
+        emu.ppu_write(0x051, bldcnt_hi);
+        emu.ppu_write(0x052, eva);
+        emu.ppu_write(0x053, evb);
+        emu.ppu_write(0x054, evy);
         // Compare the 15 colour bits only — see `render`'s note on bit 15.
         render(emu, 0x7FFF)
     }
@@ -474,18 +474,18 @@ fn test_blend_bottom_selection(emu: &mut Gba) {
         reseed(0x1F83D9ABFB41BD6Bu64);
         seed_memory(emu, false);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, 0); // mode 0
-        ppu_write(emu, 0x001, 0x13); // BG0 + BG1 + OBJ
+        emu.ppu_write(0x000, 0); // mode 0
+        emu.ppu_write(0x001, 0x13); // BG0 + BG1 + OBJ
         emu.ppu.debug_layer_mask = 0x1F;
-        ppu_write(emu, 0x008, 0x00); // BG0CNT priority 0
-        ppu_write(emu, 0x00A, 0x02); // BG1CNT priority 2
+        emu.ppu_write(0x008, 0x00); // BG0CNT priority 0
+        emu.ppu_write(0x00A, 0x02); // BG1CNT priority 2
         // BG0 is the 1st target; the 2nd-target set is the variable under test.
-        ppu_write(emu, 0x050, 0x01 | (1u8 << 6)); // BG0 1st target, alpha
-        ppu_write(emu, 0x051, if second_target_obj { 0x10 } else { 0x00 }); // OBJ only, or nothing
-        ppu_write(emu, 0x052, 0); // EVA = 0
-        ppu_write(emu, 0x053, 16); // EVB = 16 -> result is the bottom
+        emu.ppu_write(0x050, 0x01 | (1u8 << 6)); // BG0 1st target, alpha
+        emu.ppu_write(0x051, if second_target_obj { 0x10 } else { 0x00 }); // OBJ only, or nothing
+        emu.ppu_write(0x052, 0); // EVA = 0
+        emu.ppu_write(0x053, 16); // EVB = 16 -> result is the bottom
         // Big opaque sprites at priority 2, tiled so many columns have an OBJ pixel
         // competing with BG1.
         for i in 0..128usize {
@@ -520,10 +520,10 @@ fn test_effect_spans(emu: &mut Gba) {
         reseed(0x9B05688C2B3E6C1Fu64);
         seed_memory(emu, false);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, 0); // mode 0
-        ppu_write(emu, 0x001, 0x1F);
+        emu.ppu_write(0x000, 0); // mode 0
+        emu.ppu_write(0x001, 0x1F);
         emu.ppu.debug_layer_mask = 0x1F;
         for i in 0..128usize {
             let v = spr_get(emu, i, 0) & !(0b11u16 << 10); // OBJ mode 0
@@ -531,9 +531,9 @@ fn test_effect_spans(emu: &mut Gba) {
         }
         // brighten at full strength when enabled, so the two references differ
         // everywhere a pixel is a 1st target
-        ppu_write(emu, 0x050, if effects_on { 0x1Fu8 | (2u8 << 6) } else { 0u8 });
-        ppu_write(emu, 0x051, 0x3F);
-        ppu_write(emu, 0x054, 16); // EVY = 16
+        emu.ppu_write(0x050, if effects_on { 0x1Fu8 | (2u8 << 6) } else { 0u8 });
+        emu.ppu_write(0x051, 0x3F);
+        emu.ppu_write(0x054, 16); // EVY = 16
     }
 
     setup(emu, true);
@@ -545,15 +545,15 @@ fn test_effect_spans(emu: &mut Gba) {
 
     // Now the split line: effects inside WIN0 (left half), none outside.
     setup(emu, true);
-    ppu_write(emu, 0x040, SPLIT as u8);
-    ppu_write(emu, 0x041, 0); // WIN0H: x2 = 120, x1 = 0
-    ppu_write(emu, 0x044, 160);
-    ppu_write(emu, 0x045, 0); // WIN0V: whole screen
+    emu.ppu_write(0x040, SPLIT as u8);
+    emu.ppu_write(0x041, 0); // WIN0H: x2 = 120, x1 = 0
+    emu.ppu_write(0x044, 160);
+    emu.ppu_write(0x045, 0); // WIN0V: whole screen
     emu.ppu.win0_inside = true; // ...latched open (no line starts run)
-    ppu_write(emu, 0x048, 0x1F | 0x20); // WININ:  layers + effects
-    ppu_write(emu, 0x04A, 0x1F); // WINOUT: layers, NO effects
-    let v = ppu_read(emu, 0x001) | 0x20; // enable WIN0
-    ppu_write(emu, 0x001, v);
+    emu.ppu_write(0x048, 0x1F | 0x20); // WININ:  layers + effects
+    emu.ppu_write(0x04A, 0x1F); // WINOUT: layers, NO effects
+    let v = emu.ppu_read(0x001) | 0x20; // enable WIN0
+    emu.ppu_write(0x001, v);
     let _ = render(emu, 0xFFFF);
 
     let mut left_ok = true;
@@ -644,7 +644,7 @@ fn test_window_cover_exhaustive(emu: &mut Gba) {
     for x1 in 0..=255isize {
         for x2 in 0..=255isize {
             emu.ppu.win0h = winh(x1, x2);
-            compute_line_enables(emu);
+            emu.compute_line_enables();
             let mut covered = 0;
             for c in 0..240usize {
                 if emu.ppu.line_enables[c] == 0x1F && emu.ppu.line_effects[c] {
@@ -716,9 +716,9 @@ fn test_vertical_ranges(emu: &mut Gba) {
             for frame in 0..=1 {
                 for row in 0..=227isize {
                     emu.ppu.vcount = row as u16;
-                    latch_line_start(emu);
+                    emu.latch_line_start();
                     if frame == 1 {
-                        let f = line_window_flags(emu);
+                        let f = emu.line_window_flags();
                         if f.win0 != want(y1, y2, row) || f.win1 != want(y2, y1, row) {
                             bad += 1;
                             if first_bad.len() == 0 {
@@ -747,9 +747,9 @@ fn test_vertical_ranges(emu: &mut Gba) {
         for frame in 0..=1 {
             for r in 0..=227isize {
                 emu.ppu.vcount = r as u16;
-                latch_line_start(emu);
+                emu.latch_line_start();
                 if frame == 1 && r == row {
-                    let w0 = line_window_flags(emu).win0;
+                    let w0 = emu.line_window_flags().win0;
                     check(w0 == inside, name, "");
                 }
             }
@@ -764,7 +764,7 @@ fn test_bg_enable_delay(emu: &mut Gba) {
     println!("BG enable delay");
     fn line_start(emu: &mut Gba, row: isize) {
         emu.ppu.vcount = row as u16;
-        latch_line_start(emu);
+        emu.latch_line_start();
     }
     fn drawn(emu: &Gba) -> u16 {
         (emu.ppu.dispcnt.0 >> 8) & (emu.ppu.bg_enable_hist >> 8) & 0xF
@@ -772,14 +772,14 @@ fn test_bg_enable_delay(emu: &mut Gba) {
     fn write_late(emu: &mut Gba, v: u8) {
         // after this line's sample
         emu.ppu.line_start_cycle = emu.scheduler.cycles as i64 - 1000;
-        ppu_write(emu, 0x001, v);
+        emu.ppu_write(0x001, v);
     }
     fn write_early(emu: &mut Gba, v: u8) {
         // ahead of this line's sample
         emu.ppu.line_start_cycle = emu.scheduler.cycles as i64;
-        ppu_write(emu, 0x001, v);
+        emu.ppu_write(0x001, v);
     }
-    ppu_write(emu, 0x000, 0);
+    emu.ppu_write(0x000, 0);
     write_late(emu, 0);
     for r in 0..=2 {
         line_start(emu, r);
@@ -914,7 +914,7 @@ fn test_uniform_window_fuzz(emu: &mut Gba) {
             seen_objwin_partial += 1;
         }
 
-        let f = line_window_flags(emu);
+        let f = emu.line_window_flags();
         if !(f.win0 || f.win1 || f.objwin) {
             continue; // the pre-existing path
         }
@@ -930,9 +930,9 @@ fn test_uniform_window_fuzz(emu: &mut Gba) {
 
         let mut ubits: u16 = 0;
         let mut ueff: bool = false;
-        let fast = uniform_window_state(emu, f.win0, f.win1, f.objwin, &mut ubits, &mut ueff);
+        let fast = emu.uniform_window_state(f.win0, f.win1, f.objwin, &mut ubits, &mut ueff);
 
-        compute_line_enables(emu);
+        emu.compute_line_enables();
         let mut uniform = true;
         for c in 1..240usize {
             if emu.ppu.line_enables[c] != emu.ppu.line_enables[0] || emu.ppu.line_effects[c] != emu.ppu.line_effects[0]
@@ -1014,16 +1014,16 @@ fn test_uniform_window_frames(emu: &mut Gba) {
         reseed(seed);
         seed_memory(emu, true);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, bg_mode);
-        ppu_write(emu, 0x001, 0x1F);
+        emu.ppu_write(0x000, bg_mode);
+        emu.ppu_write(0x001, 0x1F);
         emu.ppu.debug_layer_mask = 0x1F;
-        ppu_write(emu, 0x050, (nxt() & 0xFF) as u8); // BLDCNT: random targets and mode
-        ppu_write(emu, 0x051, (nxt() & 0x3F) as u8);
-        ppu_write(emu, 0x052, (nxt() & 0x1F) as u8); // EVA
-        ppu_write(emu, 0x053, (nxt() & 0x1F) as u8); // EVB
-        ppu_write(emu, 0x054, (nxt() & 0x1F) as u8); // EVY
+        emu.ppu_write(0x050, (nxt() & 0xFF) as u8); // BLDCNT: random targets and mode
+        emu.ppu_write(0x051, (nxt() & 0x3F) as u8);
+        emu.ppu_write(0x052, (nxt() & 0x1F) as u8); // EVA
+        emu.ppu_write(0x053, (nxt() & 0x1F) as u8); // EVB
+        emu.ppu_write(0x054, (nxt() & 0x1F) as u8); // EVY
         for i in 0..128usize {
             // Keep the sprites on-screen, and give some of them OBJ-window mode so
             // line_obj_window is driven.
@@ -1074,7 +1074,7 @@ fn test_uniform_window_frames(emu: &mut Gba) {
             emu.ppu.vcount = row;
             emu.ppu.render_dirty = true;
             emu.ppu.skip_render = false;
-            scanline(emu);
+            emu.scanline();
         }
         for &v in emu.ppu.framebuffer.iter() {
             result = (result ^ v as u64) * 0x100000001B3u64;
@@ -1136,10 +1136,10 @@ fn test_uniform_window_frames(emu: &mut Gba) {
         }
         for row in 0..=159 {
             emu.ppu.vcount = row as u16;
-            let f = line_window_flags(emu);
+            let f = emu.line_window_flags();
             let mut ub: u16 = 0;
             let mut ue: bool = false;
-            if uniform_window_state(emu, f.win0, f.win1, f.objwin, &mut ub, &mut ue) {
+            if emu.uniform_window_state(f.win0, f.win1, f.objwin, &mut ub, &mut ue) {
                 result += 1;
             }
         }
@@ -1268,16 +1268,16 @@ fn ref_pixel(gba: &mut Gba, col: isize, path: &mut RefPath) -> u16 {
     *path = rpPlain;
     if top.semi && bot_second {
         *path = rpSemiAlpha;
-        return blend_colors(gba, top.color, ls[1].color, 1);
+        return gba.blend_colors(top.color, ls[1].color, 1);
     }
     if eff && top_first {
         if mode == 1 && bot_second {
             *path = rpAlpha;
-            return blend_colors(gba, top.color, ls[1].color, 1);
+            return gba.blend_colors(top.color, ls[1].color, 1);
         }
         if mode == 2 || mode == 3 {
             *path = rpShade;
-            return blend_colors(gba, top.color, 0, mode);
+            return gba.blend_colors(top.color, 0, mode);
         }
     }
     top.color
@@ -1292,23 +1292,23 @@ fn test_reference_model(emu: &mut Gba) {
         reseed(seed);
         seed_memory(emu, true);
         for a in 0x000u32..=0x055u32 {
-            ppu_write(emu, a, 0);
+            emu.ppu_write(a, 0);
         }
-        ppu_write(emu, 0x000, bg_mode);
-        ppu_write(emu, 0x001, 0x1F);
+        emu.ppu_write(0x000, bg_mode);
+        emu.ppu_write(0x001, 0x1F);
         emu.ppu.debug_layer_mask = if (nxt() & 7) == 0 { (nxt() & 0x1F) as u16 } else { 0x1F };
         for bg in 0u32..=3u32 {
             let v = (nxt() & 0x03) as u8 | (nxt() & 0x0C) as u8;
-            ppu_write(emu, 0x008 + 2 * bg, v);
+            emu.ppu_write(0x008 + 2 * bg, v);
         }
-        ppu_write(emu, 0x050, (nxt() & 0xFF) as u8); // BLDCNT: random targets and mode
-        ppu_write(emu, 0x051, (nxt() & 0x3F) as u8);
-        ppu_write(emu, 0x052, (nxt() & 0x1F) as u8); // EVA
-        ppu_write(emu, 0x053, (nxt() & 0x1F) as u8); // EVB
-        ppu_write(emu, 0x054, (nxt() & 0x1F) as u8); // EVY
+        emu.ppu_write(0x050, (nxt() & 0xFF) as u8); // BLDCNT: random targets and mode
+        emu.ppu_write(0x051, (nxt() & 0x3F) as u8);
+        emu.ppu_write(0x052, (nxt() & 0x1F) as u8); // EVA
+        emu.ppu_write(0x053, (nxt() & 0x1F) as u8); // EVB
+        emu.ppu_write(0x054, (nxt() & 0x1F) as u8); // EVY
         if directed {
-            let v = ppu_read(emu, 0x051) | 0x0F; // BG0-3 2nd targets
-            ppu_write(emu, 0x051, v);
+            let v = emu.ppu_read(0x051) | 0x0F; // BG0-3 2nd targets
+            emu.ppu_write(0x051, v);
         }
         for i in 0..128usize {
             let v = (spr_get(emu, i, 0) & !0x0300u16) & 0xFCFFu16;
@@ -1357,7 +1357,7 @@ fn test_reference_model(emu: &mut Gba) {
                     emu.ppu.vcount = row;
                     emu.ppu.render_dirty = true;
                     emu.ppu.skip_render = false;
-                    scanline(emu);
+                    emu.scanline();
                     for col in 0..240isize {
                         let mut path = rpPlain;
                         let want = ref_pixel(emu, col, &mut path);

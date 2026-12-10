@@ -1603,50 +1603,52 @@ impl NdsZero for HostPtr {
 
 pub const HOST_NIL: HostPtr = HostPtr { mem: nmNil, off: 0 };
 
-/// The bytes a `HostPtr` points at, to the end of its buffer. Main RAM is
-/// where nearly every pointer leads, so it is tested first and inline; the
-/// other buffers share one out-of-line match.
-#[inline(always)]
-pub fn host_bytes(n: &Nds, p: HostPtr) -> &[u8] {
-    if p.mem == nmMainRam {
-        return &n.main_ram[p.off as usize..];
+impl Nds {
+    /// The bytes a `HostPtr` points at, to the end of its buffer. Main RAM is
+    /// where nearly every pointer leads, so it is tested first and inline; the
+    /// other buffers share one out-of-line match.
+    #[inline(always)]
+    pub fn host_bytes(&self, p: HostPtr) -> &[u8] {
+        if p.mem == nmMainRam {
+            return &self.main_ram[p.off as usize..];
+        }
+        self.host_bytes_other(p)
     }
-    host_bytes_other(n, p)
-}
 
-fn host_bytes_other(n: &Nds, p: HostPtr) -> &[u8] {
-    let o = p.off as usize;
-    match p.mem {
-        nmNil => &[],
-        nmItcm => &n.itcm[o..],
-        nmDtcm => &n.dtcm[o..],
-        nmMainRam => &n.main_ram[o..],
-        nmBios9 => &n.bios9[o..],
-        nmBios7 => &n.bios7[o..],
-        nmSharedWram => &n.shared_wram[o..],
-        nmArm7Wram => &n.arm7_wram[o..],
+    fn host_bytes_other(&self, p: HostPtr) -> &[u8] {
+        let o = p.off as usize;
+        match p.mem {
+            nmNil => &[],
+            nmItcm => &self.itcm[o..],
+            nmDtcm => &self.dtcm[o..],
+            nmMainRam => &self.main_ram[o..],
+            nmBios9 => &self.bios9[o..],
+            nmBios7 => &self.bios7[o..],
+            nmSharedWram => &self.shared_wram[o..],
+            nmArm7Wram => &self.arm7_wram[o..],
+        }
     }
-}
 
-#[inline(always)]
-pub fn host_bytes_mut(n: &mut Nds, p: HostPtr) -> &mut [u8] {
-    if p.mem == nmMainRam {
-        return &mut n.main_ram[p.off as usize..];
+    #[inline(always)]
+    pub fn host_bytes_mut(&mut self, p: HostPtr) -> &mut [u8] {
+        if p.mem == nmMainRam {
+            return &mut self.main_ram[p.off as usize..];
+        }
+        self.host_bytes_other_mut(p)
     }
-    host_bytes_other_mut(n, p)
-}
 
-fn host_bytes_other_mut(n: &mut Nds, p: HostPtr) -> &mut [u8] {
-    let o = p.off as usize;
-    match p.mem {
-        nmNil => &mut [],
-        nmItcm => &mut n.itcm[o..],
-        nmDtcm => &mut n.dtcm[o..],
-        nmMainRam => &mut n.main_ram[o..],
-        nmBios9 => &mut n.bios9[o..],
-        nmBios7 => &mut n.bios7[o..],
-        nmSharedWram => &mut n.shared_wram[o..],
-        nmArm7Wram => &mut n.arm7_wram[o..],
+    fn host_bytes_other_mut(&mut self, p: HostPtr) -> &mut [u8] {
+        let o = p.off as usize;
+        match p.mem {
+            nmNil => &mut [],
+            nmItcm => &mut self.itcm[o..],
+            nmDtcm => &mut self.dtcm[o..],
+            nmMainRam => &mut self.main_ram[o..],
+            nmBios9 => &mut self.bios9[o..],
+            nmBios7 => &mut self.bios7[o..],
+            nmSharedWram => &mut self.shared_wram[o..],
+            nmArm7Wram => &mut self.arm7_wram[o..],
+        }
     }
 }
 

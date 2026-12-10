@@ -51,7 +51,7 @@ pub extern "C" fn dbw_load_gb(model: u32, unix_secs: f64) -> u32 {
         }
         let rom = std::mem::take(&mut p.io);
         let mut g = gb::new_gb_from_bytes(rom, None, true, false, model == 2, model == 1);
-        gb::post_init(&mut g);
+        g.post_init();
         p.gb = Some(g);
         p.gba = None;
         #[cfg(not(feature = "skip_nds"))]
@@ -72,11 +72,11 @@ pub extern "C" fn dbw_load_gba(unix_secs: f64) -> u32 {
         }
         let rom = std::mem::take(&mut p.io);
         let mut g = gba::new_gba_from_bytes(rom, None, None, false, true, false);
-        if gba::post_init(&mut g).is_err() {
+        if g.post_init().is_err() {
             return 0;
         }
         if let Some(t) = FROZEN_RTC.get() {
-            gba::enable_deterministic_rtc(&mut g, t);
+            g.enable_deterministic_rtc(t);
         }
         p.gba = Some(g);
         p.gb = None;
@@ -102,7 +102,7 @@ pub extern "C" fn dbw_load_nds(unix_secs: f64) -> u32 {
         if FROZEN_RTC.get().is_some() {
             // The lockstep tracers' date.
             let t = dingbat_core::gba::rtc_calendar::to_calendar_seconds(2004, 1, 1, 0, 0, 0);
-            ds::set_fixed_clock(&mut n, t);
+            n.set_fixed_clock(t);
         }
         p.nds = Some(n);
         p.gb = None;
@@ -117,7 +117,7 @@ pub extern "C" fn dbw_load_nds(unix_secs: f64) -> u32 {
 pub extern "C" fn dbw_touch(x: u32, y: u32, down: u32) {
     PAGE.with_borrow_mut(|p| {
         if let Some(n) = p.nds.as_mut() {
-            ds::set_touch(n, x as isize, y as isize, down != 0);
+            n.set_touch(x as isize, y as isize, down != 0);
         }
     })
 }
@@ -179,15 +179,15 @@ pub extern "C" fn dbw_key(input: u32, pressed: u32) {
         #[cfg(not(feature = "skip_nds"))]
         if let Some(n) = p.nds.as_mut() {
             if let Some(b) = DS_KEYS.get(input as usize) {
-                ds::set_button(n, *b, pressed != 0);
+                n.set_button(*b, pressed != 0);
             }
             return;
         }
         let Some(inp) = Input::ALL.get(input as usize) else { return };
         if let Some(g) = p.gb.as_mut() {
-            gb::handle_input(g, *inp, pressed != 0);
+            g.handle_input(*inp, pressed != 0);
         } else if let Some(g) = p.gba.as_mut() {
-            gba::handle_input(g, *inp, pressed != 0);
+            g.handle_input(*inp, pressed != 0);
         }
     })
 }
@@ -199,20 +199,20 @@ pub extern "C" fn dbw_frame(unix_secs: f64) {
     PAGE.with_borrow_mut(|p| {
         #[cfg(not(feature = "skip_nds"))]
         if let Some(n) = p.nds.as_mut() {
-            ds::run_frame(n);
+            n.run_frame();
             p.rgba.resize(256 * 384 * 4, 255);
             let both = n.gpu.top.iter().chain(n.gpu.bottom.iter());
             for (px, out) in both.zip(p.rgba.chunks_exact_mut(4)) {
                 out.copy_from_slice(&ds::bgr555_to_rgba(*px).to_le_bytes());
             }
-            p.audio = dingbat_core::nds::spu::take_samples(&mut n.spu);
+            p.audio = n.spu.take_samples();
             return;
         }
         let fb = if let Some(g) = p.gb.as_mut() {
-            gb::step_frame(g);
+            g.step_frame();
             &g.ppu.framebuffer
         } else if let Some(g) = p.gba.as_mut() {
-            gba::step_frame(g);
+            g.step_frame();
             &g.ppu.framebuffer
         } else {
             return;
@@ -250,13 +250,13 @@ pub extern "C" fn dbw_state_save() -> usize {
     PAGE.with_borrow_mut(|p| {
         #[cfg(not(feature = "skip_nds"))]
         if let Some(n) = p.nds.as_mut() {
-            p.io = ds_state::state_bytes(n, false);
+            p.io = n.state_bytes(false);
             return p.io.len();
         }
         if let Some(g) = p.gb.as_mut() {
-            p.io = gb::state_bytes(g, false);
+            p.io = g.state_bytes(false);
         } else if let Some(g) = p.gba.as_mut() {
-            p.io = gba::state_bytes(g, false);
+            p.io = g.state_bytes(false);
         } else {
             return 0;
         }
@@ -276,12 +276,12 @@ pub extern "C" fn dbw_state_load() -> u32 {
         let data = std::mem::take(&mut p.io);
         #[cfg(not(feature = "skip_nds"))]
         if let Some(n) = p.nds.as_mut() {
-            return ds_state::load_state_bytes(n, &data) as u32;
+            return n.load_state_bytes(&data) as u32;
         }
         if let Some(g) = p.gb.as_mut() {
-            gb::load_state_bytes(g, &data) as u32
+            g.load_state_bytes(&data) as u32
         } else if let Some(g) = p.gba.as_mut() {
-            gba::load_state_bytes(g, &data) as u32
+            g.load_state_bytes(&data) as u32
         } else {
             0
         }
@@ -329,12 +329,12 @@ pub extern "C" fn dbw_state_hash() -> u32 {
     PAGE.with_borrow_mut(|p| {
         #[cfg(not(feature = "skip_nds"))]
         if let Some(n) = p.nds.as_mut() {
-            return dingbat_core::common::serialize::fnv1a(&ds_state::state_payload(n, false));
+            return dingbat_core::common::serialize::fnv1a(&n.state_payload(false));
         }
         let st = if let Some(g) = p.gb.as_mut() {
-            gb::state_payload(g)
+            g.state_payload()
         } else if let Some(g) = p.gba.as_mut() {
-            gba::state_payload(g)
+            g.state_payload()
         } else {
             return 0;
         };

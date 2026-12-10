@@ -70,7 +70,7 @@ pub fn new_test_gb(scratch: &str) -> Box<Gb> {
     gb_testbus_write.with(|h| h.set(Some(tb_write)));
     let mut result = new_gb("", &blank_rom(scratch), true, false, false, false).unwrap_or_else(|e| die(&e.to_string()));
     result.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -114,7 +114,7 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
     gb.cpu.ime = reg(ini, "ime") != 0;
     accesses.with_borrow_mut(|v| v.clear());
     t0.set(gb.scheduler.cycles);
-    tick(gb);
+    gb.tick();
     let mcycles = ((gb.scheduler.cycles - t0.get()) / 4) as isize;
 
     // ---- state ----
@@ -124,7 +124,7 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
             diffs.push(format!("{}={}/{}", label, to_hex(got, 2), to_hex(want, 2)));
         }
     };
-    chk("a", a(&gb.cpu) as isize, reg(fin, "a"));
+    chk("a", gb.cpu.a() as isize, reg(fin, "a"));
     chk("f", (gb.cpu.af & 0xFF) as isize, reg(fin, "f"));
     chk("b", (gb.cpu.bc >> 8) as isize, reg(fin, "b"));
     chk("c", (gb.cpu.bc & 0xFF) as isize, reg(fin, "c"));

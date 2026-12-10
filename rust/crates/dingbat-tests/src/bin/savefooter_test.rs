@@ -97,7 +97,7 @@ fn main() {
         cart1.mbc3().rtc_live = [7u8, 8, 9, 10, 0];
         cart1.mbc3().rtc_latched = [1u8, 2, 3, 4, 0];
         cart1.ram_dirty = true;
-        mbc_save(cart1);
+        cart1.mbc_save();
         let mut gb2 = boot(&rom);
         let cart2 = gb2.cartridge.mbc3_ref();
         check(
@@ -195,8 +195,8 @@ fn main() {
         let gb = boot(&rom);
         let cart = &gb.cartridge;
         check(
-            nyb3(cart, HUC3_CLOCK) < 1440,
-            &format!("padded tail leaves a valid minute-of-day (got {})", nyb3(cart, HUC3_CLOCK)),
+            cart.nyb3(HUC3_CLOCK) < 1440,
+            &format!("padded tail leaves a valid minute-of-day (got {})", cart.nyb3(HUC3_CLOCK)),
         );
     }
 

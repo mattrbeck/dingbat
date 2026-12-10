@@ -2128,25 +2128,29 @@ pub struct Bus {
     pub contended: [bool; 16],
 }
 
-/// Nim `bus.ew_ptr[...]`: the buffer 02000000-02FFFFFF maps.
-#[inline(always)]
-pub fn ew_buf(bus: &Bus) -> &[u8] {
-    if bus.ewram_off { &bus.wram_chip[..] } else { &bus.wram_board[..] }
+impl Bus {
+    /// Nim `bus.ew_ptr[...]`: the buffer 02000000-02FFFFFF maps.
+    #[inline(always)]
+    pub fn ew_buf(&self) -> &[u8] {
+        if self.ewram_off { &self.wram_chip[..] } else { &self.wram_board[..] }
+    }
+
+    #[inline(always)]
+    pub fn ew_buf_mut(&mut self) -> &mut [u8] {
+        if self.ewram_off { &mut self.wram_chip[..] } else { &mut self.wram_board[..] }
+    }
 }
 
-#[inline(always)]
-pub fn ew_buf_mut(bus: &mut Bus) -> &mut [u8] {
-    if bus.ewram_off { &mut bus.wram_chip[..] } else { &mut bus.wram_board[..] }
-}
-
-/// Nim `bus.fetch_ptr[...]`.
-#[inline(always)]
-pub fn fetch_buf(gba: &Gba) -> &[u8] {
-    match gba.bus.fetch_buf {
-        FetchBuf::WramBoard => &gba.bus.wram_board[..],
-        FetchBuf::WramChip => &gba.bus.wram_chip[..],
-        FetchBuf::Rom => &gba.cartridge.rom,
-        FetchBuf::None => panic!("fetch_ptr is nil"),
+impl Gba {
+    /// Nim `bus.fetch_ptr[...]`.
+    #[inline(always)]
+    pub fn fetch_buf(&self) -> &[u8] {
+        match self.bus.fetch_buf {
+            FetchBuf::WramBoard => &self.bus.wram_board[..],
+            FetchBuf::WramChip => &self.bus.wram_chip[..],
+            FetchBuf::Rom => &self.cartridge.rom,
+            FetchBuf::None => panic!("fetch_ptr is nil"),
+        }
     }
 }
 
@@ -2279,55 +2283,60 @@ pub struct CPU {
 // The fields tick tests before every opcode (gba.nim, after the types).
 // Setters keep cpu_slow exact.
 
-#[inline]
-pub fn set_cpu_slow(cpu: &mut CPU) {
-    cpu.cpu_slow =
-        cpu.halted_v || cpu.irq_line_v || cpu.halt_wake_v || cpu.intr_wait_active_v || cpu.halt_resume_charge_v != 0;
-}
-#[inline]
-pub fn halted(cpu: &CPU) -> bool {
-    cpu.halted_v
-}
-#[inline]
-pub fn irq_line(cpu: &CPU) -> bool {
-    cpu.irq_line_v
-}
-#[inline]
-pub fn halt_wake(cpu: &CPU) -> bool {
-    cpu.halt_wake_v
-}
-#[inline]
-pub fn intr_wait_active(cpu: &CPU) -> bool {
-    cpu.intr_wait_active_v
-}
-#[inline]
-pub fn halt_resume_charge(cpu: &CPU) -> i32 {
-    cpu.halt_resume_charge_v
-}
-#[inline]
-pub fn set_halted(cpu: &mut CPU, v: bool) {
-    cpu.halted_v = v;
-    set_cpu_slow(cpu);
-}
-#[inline]
-pub fn set_irq_line(cpu: &mut CPU, v: bool) {
-    cpu.irq_line_v = v;
-    set_cpu_slow(cpu);
-}
-#[inline]
-pub fn set_halt_wake(cpu: &mut CPU, v: bool) {
-    cpu.halt_wake_v = v;
-    set_cpu_slow(cpu);
-}
-#[inline]
-pub fn set_intr_wait_active(cpu: &mut CPU, v: bool) {
-    cpu.intr_wait_active_v = v;
-    set_cpu_slow(cpu);
-}
-#[inline]
-pub fn set_halt_resume_charge(cpu: &mut CPU, v: i32) {
-    cpu.halt_resume_charge_v = v;
-    set_cpu_slow(cpu);
+impl CPU {
+    #[inline]
+    pub fn set_cpu_slow(&mut self) {
+        self.cpu_slow = self.halted_v
+            || self.irq_line_v
+            || self.halt_wake_v
+            || self.intr_wait_active_v
+            || self.halt_resume_charge_v != 0;
+    }
+    #[inline]
+    pub fn halted(&self) -> bool {
+        self.halted_v
+    }
+    #[inline]
+    pub fn irq_line(&self) -> bool {
+        self.irq_line_v
+    }
+    #[inline]
+    pub fn halt_wake(&self) -> bool {
+        self.halt_wake_v
+    }
+    #[inline]
+    pub fn intr_wait_active(&self) -> bool {
+        self.intr_wait_active_v
+    }
+    #[inline]
+    pub fn halt_resume_charge(&self) -> i32 {
+        self.halt_resume_charge_v
+    }
+    #[inline]
+    pub fn set_halted(&mut self, v: bool) {
+        self.halted_v = v;
+        self.set_cpu_slow();
+    }
+    #[inline]
+    pub fn set_irq_line(&mut self, v: bool) {
+        self.irq_line_v = v;
+        self.set_cpu_slow();
+    }
+    #[inline]
+    pub fn set_halt_wake(&mut self, v: bool) {
+        self.halt_wake_v = v;
+        self.set_cpu_slow();
+    }
+    #[inline]
+    pub fn set_intr_wait_active(&mut self, v: bool) {
+        self.intr_wait_active_v = v;
+        self.set_cpu_slow();
+    }
+    #[inline]
+    pub fn set_halt_resume_charge(&mut self, v: i32) {
+        self.halt_resume_charge_v = v;
+        self.set_cpu_slow();
+    }
 }
 
 // ---- ARM / Thumb (arm/arm.nim, arm/lut.nim, thumb/thumb.nim) ----
@@ -3093,26 +3102,28 @@ impl SchedHost for Gba {
         if kind == etAPUSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;
-            gba_dispatch(self, kind);
+            self.gba_dispatch(kind);
             self.apu.owns_audio = owned;
         } else {
-            gba_dispatch(self, kind)
+            self.gba_dispatch(kind)
         }
     }
     #[inline]
     fn sched_pump(&mut self) {
-        gba_pump(self)
+        self.gba_pump()
     }
 }
 
 // ---- gba.nim between the forward declarations and the includes ----
 
-/// Nim `template note_waits(bus, cost)`: IRQ_LAST_WAITS, a CPU access of
-/// `cost` cycles just ended.
-#[inline(always)]
-pub fn note_waits(gba: &mut Gba, cost: isize) {
-    gba.bus.lw_end = gba.scheduler.cycles + gba.bus.cycles as CycleCount;
-    gba.bus.lw_waits = (cost - 1).max(0);
+impl Gba {
+    /// Nim `template note_waits(bus, cost)`: IRQ_LAST_WAITS, a CPU access of
+    /// `cost` cycles just ended.
+    #[inline(always)]
+    pub fn note_waits(&mut self, cost: isize) {
+        self.bus.lw_end = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        self.bus.lw_waits = (cost - 1).max(0);
+    }
 }
 
 // -d:cpu_testbus, the single-instruction test build

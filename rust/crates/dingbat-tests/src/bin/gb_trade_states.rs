@@ -29,9 +29,9 @@ fn write_ppm(path: &Path, buf: &[u16]) {
 fn load(rom: &str, state: &str) -> Box<Gb> {
     enable_deterministic_gb_rtc(1_700_000_000); // freeze; state carries the value
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
-    post_init(&mut result);
+    result.post_init();
     let data = std::fs::read(state).expect("readFile");
-    if !load_state_bytes(&mut result, &data) {
+    if !result.load_state_bytes(&data) {
         // PORT: Nim raises ValueError (uncaught).
         eprintln!("Error: unhandled exception: failed to load state {} onto {} [ValueError]", state, rom);
         std::process::exit(1);
@@ -55,7 +55,7 @@ fn main() {
     let mut maxStall: isize = 0;
     for f in 0..frames {
         // No input (the trade "Please Wait!" runs with the players idle).
-        step_frame_link(&mut link);
+        link.step_frame_link();
         if link.transfers != lastTransfers {
             lastTransfers = link.transfers;
             stall = 0;

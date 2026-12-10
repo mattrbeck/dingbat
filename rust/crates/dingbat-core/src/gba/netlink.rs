@@ -60,29 +60,31 @@ fn after_ms(t: Instant, ms: isize) -> Instant {
     t + Duration::from_millis(ms.max(0) as u64)
 }
 
-// Accessors kept from the pre-netcore API
-pub fn id(nl: &NetLink) -> isize {
-    nl.core.id
-}
-pub fn peer_done(nl: &NetLink) -> bool {
-    nl.core.peer_done
-}
-pub fn stalled(nl: &NetLink) -> bool {
-    nl.core.stalled
-}
-pub fn stall_count(nl: &NetLink) -> isize {
-    nl.core.stall_count
-}
-pub fn peer_paused(nl: &NetLink) -> bool {
-    nl.core.peer_paused
-}
-/// PORT: Nim `mid_frame(nl)` (netcore's keeps the name).
-pub fn mid_frame_net_link(nl: &NetLink) -> bool {
-    mid_frame(&nl.core)
-}
-/// PORT: Nim `send_bye(nl, reason = LINK_BYE_FINISHED)` (netcore's keeps the name).
-pub fn send_bye_net_link(nl: &mut NetLink, reason: u8) {
-    send_bye(&mut nl.core, reason);
+impl NetLink {
+    // Accessors kept from the pre-netcore API
+    pub fn id(&self) -> isize {
+        self.core.id
+    }
+    pub fn peer_done(&self) -> bool {
+        self.core.peer_done
+    }
+    pub fn stalled(&self) -> bool {
+        self.core.stalled
+    }
+    pub fn stall_count(&self) -> isize {
+        self.core.stall_count
+    }
+    pub fn peer_paused(&self) -> bool {
+        self.core.peer_paused
+    }
+    /// PORT: Nim `mid_frame(nl)` (netcore's keeps the name).
+    pub fn mid_frame_net_link(&self) -> bool {
+        self.core.mid_frame()
+    }
+    /// PORT: Nim `send_bye(nl, reason = LINK_BYE_FINISHED)` (netcore's keeps the name).
+    pub fn send_bye_net_link(&mut self, reason: u8) {
+        self.core.send_bye(reason);
+    }
 }
 
 // ---------------- wire helpers ----------------
@@ -105,184 +107,186 @@ fn read_within(sock: &mut TcpStream, buf: &mut [u8], timeout_ms: isize) -> std::
     r
 }
 
-/// Push as much of wire_out into the socket as it will take right now.
-fn try_drain(nl: &mut NetLink) -> Result<(), NetLinkError> {
-    while nl.wire_pos < nl.wire_out.len() {
-        let r = nl.sock.as_mut().expect("netlink: socket closed").write(&nl.wire_out[nl.wire_pos..]);
-        match r {
-            Ok(n) if n > 0 => nl.wire_pos += n,
-            // PORT: a zero-byte send (no errno in Nim's terms) retries on the next flush.
-            Ok(_) => break,
+impl NetLink {
+    /// Push as much of wire_out into the socket as it will take right now.
+    fn try_drain(&mut self) -> Result<(), NetLinkError> {
+        while self.wire_pos < self.wire_out.len() {
+            let r = self.sock.as_mut().expect("netlink: socket closed").write(&self.wire_out[self.wire_pos..]);
+            match r {
+                Ok(n) if n > 0 => self.wire_pos += n,
+                // PORT: a zero-byte send (no errno in Nim's terms) retries on the next flush.
+                Ok(_) => break,
+                Err(err) => {
+                    if err.kind() == ErrorKind::Interrupted {
+                        continue;
+                    }
+                    if is_transient(&err) {
+                        break; // kernel buffer full; retry on next flush
+                    }
+                    // The OS's words ("Connection reset by peer") go to the log only.
+                    eprintln!("NETLINK: send failed: {}", err);
+                    return Err(net_link_error("lost the connection to your friend"));
+                }
+            }
+        }
+        if self.wire_pos >= self.wire_out.len() {
+            self.wire_out.clear();
+            self.wire_pos = 0;
+        } else if self.wire_pos > 65536 {
+            self.wire_out = self.wire_out[self.wire_pos..].to_vec();
+            self.wire_pos = 0;
+        }
+        Ok(())
+    }
+
+    fn flush_outgoing(&mut self) -> Result<(), NetLinkError> {
+        // The artificial delay applies to gameplay traffic only, not the handshake.
+        for data in self.core.take_outgoing() {
+            if self.delay_ms <= 0 || self.core.hello != hsDone {
+                self.wire_out.extend_from_slice(&data);
+            } else {
+                self.outq.push((after_ms(Instant::now(), self.delay_ms), data));
+            }
+        }
+        if self.outq.len() > 0 {
+            let t = Instant::now();
+            let mut i = 0;
+            while i < self.outq.len() && self.outq[i].0 <= t {
+                let d = core::mem::take(&mut self.outq[i].1);
+                self.wire_out.extend_from_slice(&d);
+                i += 1;
+            }
+            if i > 0 {
+                self.outq.drain(0..i);
+            }
+        }
+        self.try_drain()
+    }
+
+    // ---------------- receive pump ----------------
+
+    /// Pull whatever bytes are available into the protocol core, waiting up to
+    /// timeout_ms for the first byte. Returns true if anything arrived.
+    fn poll_socket(&mut self, timeout_ms: isize) -> Result<bool, NetLinkError> {
+        let mut buf = [0u8; 4096];
+        let r = read_within(self.sock.as_mut().expect("netlink: socket closed"), &mut buf, timeout_ms);
+        let n = match r {
+            Ok(n) => n,
             Err(err) => {
-                if err.kind() == ErrorKind::Interrupted {
-                    continue;
-                }
-                if is_transient(&err) {
-                    break; // kernel buffer full; retry on next flush
-                }
-                // The OS's words ("Connection reset by peer") go to the log only.
-                eprintln!("NETLINK: send failed: {}", err);
-                return Err(net_link_error("lost the connection to your friend"));
-            }
-        }
-    }
-    if nl.wire_pos >= nl.wire_out.len() {
-        nl.wire_out.clear();
-        nl.wire_pos = 0;
-    } else if nl.wire_pos > 65536 {
-        nl.wire_out = nl.wire_out[nl.wire_pos..].to_vec();
-        nl.wire_pos = 0;
-    }
-    Ok(())
-}
-
-fn flush_outgoing(nl: &mut NetLink) -> Result<(), NetLinkError> {
-    // The artificial delay applies to gameplay traffic only, not the handshake.
-    for data in take_outgoing(&mut nl.core) {
-        if nl.delay_ms <= 0 || nl.core.hello != hsDone {
-            nl.wire_out.extend_from_slice(&data);
-        } else {
-            nl.outq.push((after_ms(Instant::now(), nl.delay_ms), data));
-        }
-    }
-    if nl.outq.len() > 0 {
-        let t = Instant::now();
-        let mut i = 0;
-        while i < nl.outq.len() && nl.outq[i].0 <= t {
-            let d = core::mem::take(&mut nl.outq[i].1);
-            nl.wire_out.extend_from_slice(&d);
-            i += 1;
-        }
-        if i > 0 {
-            nl.outq.drain(0..i);
-        }
-    }
-    try_drain(nl)
-}
-
-// ---------------- receive pump ----------------
-
-/// Pull whatever bytes are available into the protocol core, waiting up to
-/// timeout_ms for the first byte. Returns true if anything arrived.
-fn poll_socket(nl: &mut NetLink, timeout_ms: isize) -> Result<bool, NetLinkError> {
-    let mut buf = [0u8; 4096];
-    let r = read_within(nl.sock.as_mut().expect("netlink: socket closed"), &mut buf, timeout_ms);
-    let n = match r {
-        Ok(n) => n,
-        Err(err) => {
-            // PORT: nothing within the timeout (select <= 0) or a transient recv.
-            if is_transient(&err) || err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted {
-                return Ok(false);
-            }
-            eprintln!("NETLINK: recv failed: {}", err); // the OS's words: log only
-            return Err(net_link_error("lost the connection to your friend"));
-        }
-    };
-    if n == 0 {
-        if nl.core.peer_done {
-            return Ok(false); // orderly close after BYE
-        }
-        return Err(net_link_error("your friend disconnected"));
-    }
-    if let Err(e) = feed_net_core(&mut nl.core, &buf[..n]) {
-        // A malformed stream is a broken link, not a crash: callers handle
-        // NetLinkError (the peer is untrusted input).
-        return Err(net_link_error(format!("bad data from your friend's game: {}", e.msg)));
-    }
-    Ok(true)
-}
-
-/// Service the socket once: flush delayed sends, ingest bytes (waiting up
-/// to timeout_ms), flush the core's responses.
-fn pump(nl: &mut NetLink, timeout_ms: isize) -> Result<(), NetLinkError> {
-    flush_outgoing(nl)?;
-    let _ = poll_socket(nl, timeout_ms)?;
-    flush_outgoing(nl)
-}
-
-// ---------------- frame loop ----------------
-
-/// Run the local core until a video frame completes (true) or, parked on
-/// the peer, until budget_ms of wall time has passed (false; budget_ms < 0
-/// waits as long as the stall clock allows). Err when the peer has been
-/// silent for stall_timeout_ms, not counting time it reported itself paused.
-fn advance(nl: &mut NetLink, budget_ms: isize) -> Result<bool, NetLinkError> {
-    let give_up = after_ms(Instant::now(), budget_ms.max(0));
-    loop {
-        let r = try_advance(&mut nl.core);
-        flush_outgoing(nl)?;
-        match r {
-            naFrame => {
-                nl.stalling = false;
-                return Ok(true);
-            }
-            naProgress => {
-                nl.stalling = false;
-                pump(nl, 0)?;
-            }
-            naStalled => {
-                if !nl.stalling {
-                    nl.stalling = true;
-                    nl.stall_deadline = after_ms(Instant::now(), nl.stall_timeout_ms);
-                }
-                pump(nl, 1)?;
-                let now = Instant::now();
-                if nl.core.peer_paused {
-                    // A paused peer is not a lost one: its stall clock starts again
-                    // when it resumes.
-                    nl.stall_deadline = after_ms(now, nl.stall_timeout_ms);
-                }
-                if now > nl.stall_deadline {
-                    return Err(net_link_error(format!(
-                        "stalled waiting for your friend for {}",
-                        if nl.stall_timeout_ms % 1000 == 0 {
-                            format!("{} s", nl.stall_timeout_ms / 1000)
-                        } else {
-                            format!("{} ms", nl.stall_timeout_ms)
-                        }
-                    )));
-                }
-                if budget_ms >= 0 && now >= give_up {
+                // PORT: nothing within the timeout (select <= 0) or a transient recv.
+                if is_transient(&err) || err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted {
                     return Ok(false);
                 }
+                eprintln!("NETLINK: recv failed: {}", err); // the OS's words: log only
+                return Err(net_link_error("lost the connection to your friend"));
             }
-            naHello => {
-                return Err(net_link_error(format!("link not established: {}", nl.core.hello_error)));
+        };
+        if n == 0 {
+            if self.core.peer_done {
+                return Ok(false); // orderly close after BYE
+            }
+            return Err(net_link_error("your friend disconnected"));
+        }
+        if let Err(e) = self.core.feed_net_core(&buf[..n]) {
+            // A malformed stream is a broken link, not a crash: callers handle
+            // NetLinkError (the peer is untrusted input).
+            return Err(net_link_error(format!("bad data from your friend's game: {}", e.msg)));
+        }
+        Ok(true)
+    }
+
+    /// Service the socket once: flush delayed sends, ingest bytes (waiting up
+    /// to timeout_ms), flush the core's responses.
+    fn pump(&mut self, timeout_ms: isize) -> Result<(), NetLinkError> {
+        self.flush_outgoing()?;
+        let _ = self.poll_socket(timeout_ms)?;
+        self.flush_outgoing()
+    }
+
+    // ---------------- frame loop ----------------
+
+    /// Run the local core until a video frame completes (true) or, parked on
+    /// the peer, until budget_ms of wall time has passed (false; budget_ms < 0
+    /// waits as long as the stall clock allows). Err when the peer has been
+    /// silent for stall_timeout_ms, not counting time it reported itself paused.
+    fn advance(&mut self, budget_ms: isize) -> Result<bool, NetLinkError> {
+        let give_up = after_ms(Instant::now(), budget_ms.max(0));
+        loop {
+            let r = self.core.try_advance();
+            self.flush_outgoing()?;
+            match r {
+                naFrame => {
+                    self.stalling = false;
+                    return Ok(true);
+                }
+                naProgress => {
+                    self.stalling = false;
+                    self.pump(0)?;
+                }
+                naStalled => {
+                    if !self.stalling {
+                        self.stalling = true;
+                        self.stall_deadline = after_ms(Instant::now(), self.stall_timeout_ms);
+                    }
+                    self.pump(1)?;
+                    let now = Instant::now();
+                    if self.core.peer_paused {
+                        // A paused peer is not a lost one: its stall clock starts again
+                        // when it resumes.
+                        self.stall_deadline = after_ms(now, self.stall_timeout_ms);
+                    }
+                    if now > self.stall_deadline {
+                        return Err(net_link_error(format!(
+                            "stalled waiting for your friend for {}",
+                            if self.stall_timeout_ms % 1000 == 0 {
+                                format!("{} s", self.stall_timeout_ms / 1000)
+                            } else {
+                                format!("{} ms", self.stall_timeout_ms)
+                            }
+                        )));
+                    }
+                    if budget_ms >= 0 && now >= give_up {
+                        return Ok(false);
+                    }
+                }
+                naHello => {
+                    return Err(net_link_error(format!("link not established: {}", self.core.hello_error)));
+                }
             }
         }
     }
-}
 
-/// Advance the local core one video frame, servicing the socket between
-/// slices. When the core parks on the peer this blocks until socket traffic
-/// unparks it or the stall clock runs out. For a loop that must keep
-/// handling input and drawing, use step_frame_for.
-/// PORT: Nim `step_frame(nl)`; the name is the machine's.
-pub fn step_frame_net_link(nl: &mut NetLink) -> Result<(), NetLinkError> {
-    let _ = advance(nl, -1)?;
-    Ok(())
-}
+    /// Advance the local core one video frame, servicing the socket between
+    /// slices. When the core parks on the peer this blocks until socket traffic
+    /// unparks it or the stall clock runs out. For a loop that must keep
+    /// handling input and drawing, use step_frame_for.
+    /// PORT: Nim `step_frame(nl)`; the name is the machine's.
+    pub fn step_frame_net_link(&mut self) -> Result<(), NetLinkError> {
+        let _ = self.advance(-1)?;
+        Ok(())
+    }
 
-/// step_frame that hands back after budget_ms parked on the peer: true when
-/// a frame completed, false when the core is still inside one (the next
-/// call resumes it; the stall clock keeps running across calls).
-pub fn step_frame_for(nl: &mut NetLink, budget_ms: isize) -> Result<bool, NetLinkError> {
-    advance(nl, budget_ms)
-}
+    /// step_frame that hands back after budget_ms parked on the peer: true when
+    /// a frame completed, false when the core is still inside one (the next
+    /// call resumes it; the stall clock keeps running across calls).
+    pub fn step_frame_for(&mut self, budget_ms: isize) -> Result<bool, NetLinkError> {
+        self.advance(budget_ms)
+    }
 
-/// Mirror the user's pause to the peer (CLOCK's paused bit).
-/// PORT: Nim `set_paused(nl, paused)` (netcore's keeps the name).
-pub fn set_paused_net_link(nl: &mut NetLink, paused: bool) -> Result<(), NetLinkError> {
-    set_paused(&mut nl.core, paused);
-    flush_outgoing(nl)
-}
+    /// Mirror the user's pause to the peer (CLOCK's paused bit).
+    /// PORT: Nim `set_paused(nl, paused)` (netcore's keeps the name).
+    pub fn set_paused_net_link(&mut self, paused: bool) -> Result<(), NetLinkError> {
+        self.core.set_paused(paused);
+        self.flush_outgoing()
+    }
 
-/// Service the socket without emulating (the user paused): the peer's BYE
-/// or loss is still seen, and the stall clock restarts on resume.
-/// PORT: Nim `idle(nl)`; the name is the scheduler's.
-pub fn idle_net_link(nl: &mut NetLink) -> Result<(), NetLinkError> {
-    nl.stalling = false;
-    pump(nl, 0)
+    /// Service the socket without emulating (the user paused): the peer's BYE
+    /// or loss is still seen, and the stall clock restarts on resume.
+    /// PORT: Nim `idle(nl)`; the name is the scheduler's.
+    pub fn idle_net_link(&mut self) -> Result<(), NetLinkError> {
+        self.stalling = false;
+        self.pump(0)
+    }
 }
 
 // ---------------- construction & handshake ----------------
@@ -327,44 +331,46 @@ pub fn begin_net_link(
         hello_deadline: after_ms(t, hello_timeout_ms),
     };
     // our HELLO
-    if let Err(e) = flush_outgoing(&mut result) {
+    if let Err(e) = result.flush_outgoing() {
         return Err((e, result.core.gba));
     }
     Ok(result)
 }
 
-/// Service a handshake begun by begin_net_link, waiting at most wait_ms:
-/// true once the peer's HELLO is accepted (the core now uses the link).
-/// Err on a rejection (ours goes out as a BYE), a hang-up, or no HELLO by
-/// the deadline. (Nim default: wait_ms = 0.)
-pub fn poll_hello(nl: &mut NetLink, wait_ms: isize) -> Result<bool, NetLinkError> {
-    if nl.core.hello == hsDone {
-        return Ok(true);
-    }
-    flush_outgoing(nl)?;
-    let _ = poll_socket(nl, wait_ms)?;
-    flush_outgoing(nl)?; // BYE on rejection / first CLOCK on acceptance
-    match nl.core.hello {
-        hsDone => {
-            run_net_core(&mut nl.core, |g| set_sio_driver(g, SioDriver { kind: SioDriverKind::Remote }));
-            Ok(true)
+impl NetLink {
+    /// Service a handshake begun by begin_net_link, waiting at most wait_ms:
+    /// true once the peer's HELLO is accepted (the core now uses the link).
+    /// Err on a rejection (ours goes out as a BYE), a hang-up, or no HELLO by
+    /// the deadline. (Nim default: wait_ms = 0.)
+    pub fn poll_hello(&mut self, wait_ms: isize) -> Result<bool, NetLinkError> {
+        if self.core.hello == hsDone {
+            return Ok(true);
         }
-        hsFailed => Err(net_link_error(nl.core.hello_error.clone())),
-        hsWait => {
-            if Instant::now() > nl.hello_deadline {
-                return Err(net_link_error("timed out waiting for your friend's game to answer"));
+        self.flush_outgoing()?;
+        let _ = self.poll_socket(wait_ms)?;
+        self.flush_outgoing()?; // BYE on rejection / first CLOCK on acceptance
+        match self.core.hello {
+            hsDone => {
+                self.core.run_net_core(|g| g.set_sio_driver(SioDriver { kind: SioDriverKind::Remote }));
+                Ok(true)
             }
-            Ok(false)
+            hsFailed => Err(net_link_error(self.core.hello_error.clone())),
+            hsWait => {
+                if Instant::now() > self.hello_deadline {
+                    return Err(net_link_error("timed out waiting for your friend's game to answer"));
+                }
+                Ok(false)
+            }
         }
     }
-}
 
-/// Give up a handshake in progress: a BYE if the socket takes it at once,
-/// then close. Never waits or fails; the core was never plugged in.
-pub fn abandon(nl: &mut NetLink) {
-    send_bye_net_link(nl, LINK_BYE_FINISHED);
-    let _ = flush_outgoing(nl);
-    nl.sock = None;
+    /// Give up a handshake in progress: a BYE if the socket takes it at once,
+    /// then close. Never waits or fails; the core was never plugged in.
+    pub fn abandon(&mut self) {
+        self.send_bye_net_link(LINK_BYE_FINISHED);
+        let _ = self.flush_outgoing();
+        self.sock = None;
+    }
 }
 
 /// begin_net_link, then wait for the handshake (blocking): for callers with
@@ -381,7 +387,7 @@ pub fn new_net_link(
 ) -> Result<NetLink, (NetLinkError, Box<Gba>)> {
     let mut result = begin_net_link(gba, sock, id, rom_crc, delay_ms, allow_crc_mismatch, hello_timeout_ms)?;
     loop {
-        match poll_hello(&mut result, 50) {
+        match result.poll_hello(50) {
             Ok(true) => break,
             Ok(false) => {}
             Err(e) => return Err((e, result.core.gba)),
@@ -390,44 +396,47 @@ pub fn new_net_link(
     Ok(result)
 }
 
-/// Flush our remaining bytes (the final BYE), half-close, then drain the
-/// peer until EOF: closing with unread beacons in the kernel buffer would
-/// RST the connection and the peer could lose our BYE.
-pub fn close(nl: &mut NetLink) {
-    let deadline = after_ms(Instant::now(), 3000);
-    while (nl.outq.len() > 0 || nl.wire_pos < nl.wire_out.len() || has_outgoing(&nl.core)) && Instant::now() < deadline
-    {
-        if flush_outgoing(nl).is_err() {
-            nl.sock = None;
-            return; // peer already gone; nothing left to flush to
+impl NetLink {
+    /// Flush our remaining bytes (the final BYE), half-close, then drain the
+    /// peer until EOF: closing with unread beacons in the kernel buffer would
+    /// RST the connection and the peer could lose our BYE.
+    pub fn close(&mut self) {
+        let deadline = after_ms(Instant::now(), 3000);
+        while (self.outq.len() > 0 || self.wire_pos < self.wire_out.len() || self.core.has_outgoing())
+            && Instant::now() < deadline
+        {
+            if self.flush_outgoing().is_err() {
+                self.sock = None;
+                return; // peer already gone; nothing left to flush to
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let _ = nl.sock.as_mut().expect("netlink: socket closed").shutdown(Shutdown::Write);
-    while Instant::now() < deadline {
-        let mut buf = [0u8; 4096];
-        match read_within(nl.sock.as_mut().expect("netlink: socket closed"), &mut buf, 50) {
-            Ok(0) => break, // EOF: peer gone
-            Ok(_) => {}
-            Err(err) => {
-                if is_transient(&err) || err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted {
-                    continue; // nothing within 50 ms
+        let _ = self.sock.as_mut().expect("netlink: socket closed").shutdown(Shutdown::Write);
+        while Instant::now() < deadline {
+            let mut buf = [0u8; 4096];
+            match read_within(self.sock.as_mut().expect("netlink: socket closed"), &mut buf, 50) {
+                Ok(0) => break, // EOF: peer gone
+                Ok(_) => {}
+                Err(err) => {
+                    if is_transient(&err) || err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted {
+                        continue; // nothing within 50 ms
+                    }
+                    break; // error: peer gone
                 }
-                break; // error: peer gone
             }
         }
+        self.sock = None;
     }
-    nl.sock = None;
-}
 
-/// End the link from this side: BYE, close, and unplug the core (the
-/// no-cable driver; an exchange parked on the peer completes as a pulled
-/// cable). Never fails: the peer may already be gone.
-/// (Nim default: reason = LINK_BYE_FINISHED.)
-pub fn shutdown(nl: &mut NetLink, reason: u8) {
-    send_bye_net_link(nl, reason);
-    if nl.sock.is_some() {
-        close(nl);
+    /// End the link from this side: BYE, close, and unplug the core (the
+    /// no-cable driver; an exchange parked on the peer completes as a pulled
+    /// cable). Never fails: the peer may already be gone.
+    /// (Nim default: reason = LINK_BYE_FINISHED.)
+    pub fn shutdown(&mut self, reason: u8) {
+        self.send_bye_net_link(reason);
+        if self.sock.is_some() {
+            self.close();
+        }
+        self.core.run_net_core(|g| g.set_sio_driver(SioDriver { kind: SioDriverKind::Null }));
     }
-    run_net_core(&mut nl.core, |g| set_sio_driver(g, SioDriver { kind: SioDriverKind::Null }));
 }

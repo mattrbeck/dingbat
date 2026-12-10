@@ -15,21 +15,21 @@ const MaxLatency: isize = 160; // cycles from overflow to the handler's TM0 read
 fn word(emu: &mut Gba, a: u32) -> u32 {
     let mut result = 0u32;
     for k in 0u32..=3 {
-        result = result | ((read_byte(emu, a + k) as u32) << (8 * k));
+        result = result | ((emu.read_byte(a + k) as u32) << (8 * k));
     }
     result
 }
 
 fn run(failures: &mut isize, label: &str, waitloop: bool) {
     let mut emu = new_gba("", Rom, false, true, false).expect("new_gba");
-    post_init(&mut emu).expect("post_init");
+    emu.post_init().expect("post_init");
     emu.cpu.attempt_waitloop_detection = waitloop;
     emu.storage.save_path = String::new();
-    step_frame(&mut emu); // the ROM's setup; the timer starts in it
+    emu.step_frame(); // the ROM's setup; the timer starts in it
     let start = word(&mut emu, 0x02000000);
     let t0 = emu.rebased + emu.scheduler.cycles as i64;
     for _ in 1..=Frames {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
     let taken = (word(&mut emu, 0x02000000) - start) as isize;
     let elapsed = emu.rebased + emu.scheduler.cycles as i64 - t0;

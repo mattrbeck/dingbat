@@ -119,25 +119,25 @@ pub trait SoakCore {
 
 impl SoakCore for gb::Gb {
     fn step_frame(&mut self) {
-        gb::step_frame(self)
+        self.step_frame()
     }
     fn state_payload(&mut self) -> Vec<u8> {
-        gb::state_payload(self)
+        self.state_payload()
     }
     fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
-        gb::apply_state_payload(self, payload)
+        self.apply_state_payload(payload)
     }
 }
 
 impl SoakCore for gba::Gba {
     fn step_frame(&mut self) {
-        gba::step_frame(self)
+        self.step_frame()
     }
     fn state_payload(&mut self) -> Vec<u8> {
-        gba::state_payload(self)
+        self.state_payload()
     }
     fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
-        gba::apply_state_payload(self, payload)
+        self.apply_state_payload(payload)
     }
 }
 
@@ -249,9 +249,9 @@ pub fn gb_harness_poke(gb: &mut gb::Gb, seed: u64, frame: isize) {
     }
     for _ in 0..1 + r.below(3) {
         let (lo, v) = gb_reg_write(&mut r, gb.cgb_enabled, true);
-        gb::write_byte(gb, 0xFF00 + lo as isize, v);
+        gb.write_byte(0xFF00 + lo as isize, v);
     }
-    gb::mem_flush_deferred(gb);
+    gb.mem_flush_deferred();
 }
 
 // ---- GB: the random program -------------------------------------------------
@@ -397,9 +397,9 @@ pub fn gba_harness_poke(gba: &mut gba::Gba, seed: u64, frame: isize) {
     for _ in 0..1 + r.below(3) {
         let s = gba_reg_write(&mut r);
         if s.width == 4 {
-            gba::write_word_internal(gba, 0x04000000u32 + s.off, s.val);
+            gba.write_word_internal(0x04000000u32 + s.off, s.val);
         } else {
-            gba::write_half_internal(gba, 0x04000000u32 + s.off, s.val as u16);
+            gba.write_half_internal(0x04000000u32 + s.off, s.val as u16);
         }
     }
 }
@@ -639,7 +639,7 @@ pub fn gb_maker(path: &str) -> impl Fn() -> Box<gb::Gb> {
     let path = path.to_string();
     move || {
         let mut result = gb::new_gb("", &path, true, false, false, false).expect("new_gb");
-        gb::post_init(&mut result);
+        result.post_init();
         result
     }
 }
@@ -648,7 +648,7 @@ pub fn gba_maker(path: &str) -> impl Fn() -> Box<gba::Gba> {
     let path = path.to_string();
     move || {
         let mut result = gba::new_gba("", &path, false, true, false).expect("new_gba");
-        gba::post_init(&mut result).expect("post_init");
+        result.post_init().expect("post_init");
         result
     }
 }

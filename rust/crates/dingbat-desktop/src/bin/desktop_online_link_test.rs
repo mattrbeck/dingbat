@@ -138,19 +138,19 @@ impl OnlineHost for Side {
     }
     fn capture(&mut self) -> (String, Vec<u8>) {
         if let Some(g) = self.solo_gb.as_mut() {
-            (self.rom.clone(), gb::state_bytes(g, false))
+            (self.rom.clone(), g.state_bytes(false))
         } else {
-            (self.rom.clone(), gba::state_bytes(self.solo_gba.as_mut().expect("solo_gba is nil"), false))
+            (self.rom.clone(), self.solo_gba.as_mut().expect("solo_gba is nil").state_bytes(false))
         }
     }
     fn make_gba(&mut self, p: &str) -> Result<Option<Box<Gba>>, String> {
         let mut result = gba::new_gba("", p, false, true, false).map_err(|e| e.to_string())?;
-        gba::post_init(&mut result).map_err(|e| e.to_string())?;
+        result.post_init().map_err(|e| e.to_string())?;
         Ok(Some(result))
     }
     fn make_gb(&mut self, p: &str) -> Result<Option<Box<Gb>>, String> {
         let mut result = gb::new_gb("", p, true, false, false, false).map_err(|e| e.to_string())?;
-        gb::post_init(&mut result);
+        result.post_init();
         Ok(Some(result))
     }
     fn started(&mut self) {
@@ -200,16 +200,16 @@ fn make_side(name: &str, rom: &str, tmp: &str, port: isize) -> Result<Side, Stri
     let mut solo_gb = None;
     if rom.ends_with(".gb") {
         let mut g = gb::new_gb("", rom, true, false, false, false).map_err(|e| e.to_string())?;
-        gb::post_init(&mut g);
+        g.post_init();
         for _ in 0..20 {
-            gb::run_until_frame(&mut g);
+            g.run_until_frame();
         }
         solo_gb = Some(g);
     } else {
         let mut g = gba::new_gba("", rom, false, true, false).map_err(|e| e.to_string())?;
-        gba::post_init(&mut g).map_err(|e| e.to_string())?;
+        g.post_init().map_err(|e| e.to_string())?;
         for _ in 0..20 {
-            gba::run_until_frame(&mut g);
+            g.run_until_frame();
         }
         solo_gba = Some(g);
     }

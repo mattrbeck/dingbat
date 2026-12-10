@@ -40,7 +40,7 @@ macro_rules! nds_arm_lut {
             0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)),*]
     };
     (@c $F:ty, $exec:ident, $B:ty, $fixed:ident, $a:literal, $b:literal; $($c:literal)*) => {
-        [$($exec::<$B,
+        [$($crate::nds::Nds::$exec::<$B,
             { $crate::nds::lut::lut_arm_k($a * 256 + $b * 16 + $c) & $fixed($a * 256 + $b * 16 + $c) },
             { $fixed($a * 256 + $b * 16 + $c) }> as $F),*]
     };
@@ -61,7 +61,7 @@ macro_rules! nds_thumb_lut {
             0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)),*]
     };
     (@c $F:ty, $exec:ident, $B:ty, $fixed:ident, $a:literal, $b:literal; $($c:literal)*) => {
-        [$($exec::<$B,
+        [$($crate::nds::Nds::$exec::<$B,
             { $crate::nds::lut::lut_thumb_k($a * 256 + $b * 16 + $c) & $fixed($a * 256 + $b * 16 + $c) },
             { $fixed($a * 256 + $b * 16 + $c) }> as $F),*]
     };

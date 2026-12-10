@@ -301,23 +301,20 @@ fn main() {
     let is_gb = ext == ".gb" || ext == ".gbc" || ext == ".sgb";
     let mut core = if is_gb {
         let mut c = or_die(gb::new_gb("", &rom_path, true, false, false, false));
-        gb::post_init(&mut c);
+        c.post_init();
         c.cartridge.sav_path = String::new(); // never write the game's save
         // The app keeps a Game Boy Printer on every GB game's link port.
-        gb::set_serial_driver(
-            &mut c,
-            gb::GbSerialDriver {
-                kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
-            },
-        );
-        if !power_on && !gb::load_state_bytes(&mut c, &image) {
+        c.set_serial_driver(gb::GbSerialDriver {
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+        });
+        if !power_on && !c.load_state_bytes(&image) {
             quit_msg(&format!("the state does not load: {}", last_state_error()));
         }
         Core::Gb(c)
     } else {
         let mut c = or_die(gba::new_gba("", &rom_path, false, true, false));
-        or_die(gba::post_init(&mut c));
-        if !power_on && !gba::load_state_bytes(&mut c, &image) {
+        or_die(c.post_init());
+        if !power_on && !c.load_state_bytes(&image) {
             quit_msg(&format!("the state does not load: {}", last_state_error()));
         }
         Core::Gba(c)
@@ -328,8 +325,8 @@ fn main() {
             let down = (mask & (1u16 << b)) != 0;
             let inp = Input::from_ord(b as isize).unwrap();
             match core {
-                Core::Gb(c) => gb::handle_input(c, inp, down),
-                Core::Gba(c) => gba::handle_input(c, inp, down),
+                Core::Gb(c) => c.handle_input(inp, down),
+                Core::Gba(c) => c.handle_input(inp, down),
             }
         }
     }
@@ -378,8 +375,8 @@ fn main() {
         }
         if ci < checks.len() && checks[ci].0 == frame {
             let p = match core {
-                Core::Gb(c) => gb::state_payload(c),
-                Core::Gba(c) => gba::state_payload(c),
+                Core::Gb(c) => c.state_payload(),
+                Core::Gba(c) => c.state_payload(),
             };
             if to_hex(fnv64(&p), 16) == checks[ci].1 {
                 PROGRESS.with_borrow_mut(|pr| {
@@ -402,19 +399,19 @@ fn main() {
             let mask = if f < buttons.len() as isize { buttons[f as usize] } else { 0u16 };
             hold(&mut core, mask);
             match &mut core {
-                Core::Gb(c) => gb::step_frame(c),
-                Core::Gba(c) => gba::step_frame(c),
+                Core::Gb(c) => c.step_frame(),
+                Core::Gba(c) => c.step_frame(),
             }
             if (mask & 0x8000u16) != 0 {
                 // run-ahead: its own state back on
                 match &mut core {
                     Core::Gb(c) => {
-                        let p = gb::state_payload(c);
-                        gb::apply_state_payload(c, &p)?;
+                        let p = c.state_payload();
+                        c.apply_state_payload(&p)?;
                     }
                     Core::Gba(c) => {
-                        let p = gba::state_payload(c);
-                        gba::apply_state_payload(c, &p)?;
+                        let p = c.state_payload();
+                        c.apply_state_payload(&p)?;
                     }
                 }
             }

@@ -17,7 +17,7 @@ fn main() {
     }
     let mut emu = or_die(new_gba(&args[0], &args[1], true, false, false));
     emu.test_output = Some(Box::new(new_test_output()));
-    or_die(post_init(&mut emu));
+    or_die(emu.post_init());
     if args.len() > 3 {
         match args[3].as_str() {
             "zoh" => emu.apu.dma_channels.fifo_interp = false,
@@ -30,7 +30,7 @@ fn main() {
         println!("mode: {}", args[3]);
     }
     for f in 0..parse_int(&args[2]) {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
     println!("ran {} frames", args[2]);
 }

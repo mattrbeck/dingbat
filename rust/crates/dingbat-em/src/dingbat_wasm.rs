@@ -418,7 +418,7 @@ fn make_gba(em: &mut Em, rom_path: &str, force_hle: bool) -> std::io::Result<Box
     let mode = if have_bios { em.opt_gba_bios_mode } else { 0 };
     let mut result = gba::new_gba(bios, rom_path, have_bios && em.opt_gba_run_bios, mode == 0, mode == 2)?;
     result.mp2k_hle = em.opt_mp2k_hle;
-    gba::set_fifo_interp(&mut result, em.opt_fifo_interp);
+    result.set_fifo_interp(em.opt_fifo_interp);
     Ok(result)
 }
 
@@ -428,16 +428,16 @@ fn make_gba(em: &mut Em, rom_path: &str, force_hle: bool) -> std::io::Result<Box
 pub fn sync_lcd_panel(em: &mut Em) {
     let gb = em.state_kind == ekGB && em.state_gb.is_some();
     let cgb = gb && em.state_gb.as_ref().unwrap().cgb_enabled;
-    let sgb = gb && gb::sgb_active(em.state_gb.as_mut().unwrap());
+    let sgb = gb && em.state_gb.as_mut().unwrap().sgb_active();
     let panel = lcd_response::resolve(em.lcd_on, em.state_kind == ekGBA, cgb, sgb);
     let display_gamma = if em.state_kind == ekGBA && em.color_correct { 4.0 } else { 0.0 };
-    lcd_response::set_panel(&mut em.lcd_resp, panel, display_gamma);
+    em.lcd_resp.set_panel(panel, display_gamma);
 }
 
 pub fn wasm_set_lcd_response(em: &mut Em, on: i32) {
     em.lcd_on = on != 0;
     sync_lcd_panel(em);
-    lcd_response::reset(&mut em.lcd_resp); // drop stale cell state
+    em.lcd_resp.reset(); // drop stale cell state
 }
 
 pub fn wasm_set_mp2k_hle(em: &mut Em, on: i32) {
@@ -450,7 +450,7 @@ pub fn wasm_set_mp2k_hle(em: &mut Em, on: i32) {
 pub fn wasm_set_fifo_interp(em: &mut Em, on: i32) {
     em.opt_fifo_interp = on != 0;
     if em.state_kind == ekGBA && em.state_gba.is_some() {
-        gba::set_fifo_interp(em.state_gba.as_mut().unwrap(), em.opt_fifo_interp);
+        em.state_gba.as_mut().unwrap().set_fifo_interp(em.opt_fifo_interp);
     }
 }
 
@@ -471,7 +471,7 @@ pub fn wasm_hle_audio_active(em: &mut Em) -> i32 {
         return 0;
     }
     let g = em.state_gba.as_mut().unwrap();
-    if g.mp2k.is_some() && g.mp2k.as_ref().unwrap().engaged && gba::mixer_live(g) {
+    if g.mp2k.is_some() && g.mp2k.as_ref().unwrap().engaged && g.mixer_live() {
         return 1;
     }
     if g.gs_bon.is_some() && g.gs_bon.as_ref().unwrap().engaged {
@@ -499,7 +499,7 @@ fn prepare_game_frame(em: &mut Em, src: FbSrc, pixels: isize) {
         FbSrc::GbFb => &em.state_gb.as_ref().unwrap().ppu.framebuffer,
         FbSrc::Runahead => &em.runahead_frame,
     };
-    em.game_ptr = lcd_response::apply(&mut em.lcd_resp, fb, pixels).as_ptr();
+    em.game_ptr = em.lcd_resp.apply(fb, pixels).as_ptr();
 }
 
 pub fn wasm_game_fb_ptr(em: &mut Em) -> *const c_void {
@@ -527,14 +527,14 @@ pub fn wasm_sgb_enable(em: &mut Em, on: i32) {
 }
 
 pub fn wasm_sgb_active(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && gb::sgb_active(em.state_gb.as_mut().unwrap()) { 1 } else { 0 }
+    if em.state_kind == ekGB && em.state_gb.is_some() && em.state_gb.as_mut().unwrap().sgb_active() { 1 } else { 0 }
 }
 
 pub fn wasm_sgb_border(em: &mut Em) -> i32 {
     if em.state_kind == ekGB
         && em.state_gb.is_some()
         && em.sgb_border_wanted
-        && gb::sgb_has_border(em.state_gb.as_mut().unwrap())
+        && em.state_gb.as_mut().unwrap().sgb_has_border()
     {
         1
     } else {
@@ -547,24 +547,24 @@ pub fn wasm_sgb_border_show(em: &mut Em, on: i32) {
 }
 
 pub fn wasm_sgb_border_ptr(em: &mut Em) -> *const c_void {
-    if em.state_kind == ekGB && em.state_gb.is_some() && gb::sgb_active(em.state_gb.as_mut().unwrap()) {
-        gb::sgb_border_ptr(em.state_gb.as_mut().unwrap()).as_ptr() as *const c_void
+    if em.state_kind == ekGB && em.state_gb.is_some() && em.state_gb.as_mut().unwrap().sgb_active() {
+        em.state_gb.as_mut().unwrap().sgb_border_ptr().as_ptr() as *const c_void
     } else {
         core::ptr::null()
     }
 }
 
 pub fn wasm_sgb_border_gen(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && gb::sgb_active(em.state_gb.as_mut().unwrap()) {
-        gb::sgb_border_gen(em.state_gb.as_mut().unwrap()) as i32
+    if em.state_kind == ekGB && em.state_gb.is_some() && em.state_gb.as_mut().unwrap().sgb_active() {
+        em.state_gb.as_mut().unwrap().sgb_border_gen() as i32
     } else {
         0
     }
 }
 
 pub fn wasm_sgb_backdrop(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && gb::sgb_active(em.state_gb.as_mut().unwrap()) {
-        gb::sgb_backdrop(em.state_gb.as_mut().unwrap()) as i32
+    if em.state_kind == ekGB && em.state_gb.is_some() && em.state_gb.as_mut().unwrap().sgb_active() {
+        em.state_gb.as_mut().unwrap().sgb_backdrop() as i32
     } else {
         0
     }
@@ -639,7 +639,7 @@ pub fn wasm_glow_sample(
     let out_h = if border { gb::SGB_BORDER_H } else { game_h };
     let off_x = if border { (gb::SGB_BORDER_W - GB_W) / 2 } else { 0 };
     let off_y = if border { (gb::SGB_BORDER_H - GB_H) / 2 } else { 0 };
-    let backdrop = if border { gb::sgb_backdrop(em.state_gb.as_mut().unwrap()) } else { 0u16 };
+    let backdrop = if border { em.state_gb.as_mut().unwrap().sgb_backdrop() } else { 0u16 };
     let (gw, gh) = (gw as isize, gh as isize);
 
     if em.glow_buffer.len() as isize != gw * gh {
@@ -729,8 +729,8 @@ pub fn clear_audio_buffer() {
 
 pub fn wasm_state_size(em: &mut Em) -> i32 {
     match em.state_kind {
-        ekGBA => em.state_image = pack_state(&gba::state_bytes(em.state_gba.as_mut().unwrap(), false)),
-        ekGB => em.state_image = pack_state(&gb::state_bytes(em.state_gb.as_mut().unwrap(), false)),
+        ekGBA => em.state_image = pack_state(&em.state_gba.as_mut().unwrap().state_bytes(false)),
+        ekGB => em.state_image = pack_state(&em.state_gb.as_mut().unwrap().state_bytes(false)),
         ekNone => em.state_image = Vec::new(),
     }
     em.state_image.len() as i32
@@ -738,8 +738,8 @@ pub fn wasm_state_size(em: &mut Em) -> i32 {
 
 pub fn wasm_state_plain_size(em: &mut Em) -> i32 {
     match em.state_kind {
-        ekGBA => em.state_image = gba::state_bytes(em.state_gba.as_mut().unwrap(), false),
-        ekGB => em.state_image = gb::state_bytes(em.state_gb.as_mut().unwrap(), false),
+        ekGBA => em.state_image = em.state_gba.as_mut().unwrap().state_bytes(false),
+        ekGB => em.state_image = em.state_gb.as_mut().unwrap().state_bytes(false),
         ekNone => em.state_image = Vec::new(),
     }
     em.state_image.len() as i32
@@ -760,12 +760,12 @@ pub fn wasm_flush_save(em: &mut Em) {
     match em.state_kind {
         ekGBA => {
             if let Some(g) = em.state_gba.as_mut() {
-                gba::write_save(g);
+                g.write_save();
             }
         }
         ekGB => {
             if let Some(g) = em.state_gb.as_mut() {
-                gb::mbc_save(&mut g.cartridge);
+                g.cartridge.mbc_save();
             }
         }
         ekNone => {}
@@ -805,16 +805,16 @@ pub fn wasm_set_pitch_correct_ff(em: &mut Em, on: i32) {
     let t = on != 0;
     if let Some(rb) = em.state_rollback.as_mut() {
         for core in rb.link.cores.iter_mut() {
-            gba::set_pitch_correct_ff(core, t);
+            core.set_pitch_correct_ff(t);
         }
     } else if let Some(rb) = em.state_gb_rollback.as_mut() {
         for core in rb.link.cores.iter_mut() {
-            gb::set_pitch_correct_ff(&mut core.apu, t);
+            core.apu.set_pitch_correct_ff(t);
         }
     } else {
         match em.state_kind {
-            ekGBA => gba::set_pitch_correct_ff(em.state_gba.as_mut().unwrap(), t),
-            ekGB => gb::set_pitch_correct_ff(&mut em.state_gb.as_mut().unwrap().apu, t),
+            ekGBA => em.state_gba.as_mut().unwrap().set_pitch_correct_ff(t),
+            ekGB => em.state_gb.as_mut().unwrap().apu.set_pitch_correct_ff(t),
             ekNone => {}
         }
     }
@@ -849,7 +849,7 @@ fn apply_audio_silent(em: &mut Em) {
     let (opt_silent, rb_local) = (em.opt_silent, em.rb_local);
     if let Some(rb) = em.state_rollback.as_mut() {
         for (i, core) in rb.link.cores.iter_mut().enumerate() {
-            gba::set_audio_silent(core, opt_silent || i as isize != rb_local);
+            core.set_audio_silent(opt_silent || i as isize != rb_local);
         }
     } else if let Some(rb) = em.state_gb_rollback.as_mut() {
         for (i, core) in rb.link.cores.iter_mut().enumerate() {
@@ -857,7 +857,7 @@ fn apply_audio_silent(em: &mut Em) {
         }
     } else if let Some(l) = em.state_link.as_mut() {
         for (i, core) in l.cores.iter_mut().enumerate() {
-            gba::set_audio_silent(core, opt_silent || i != 0);
+            core.set_audio_silent(opt_silent || i != 0);
         }
     } else if let Some(l) = em.state_gb_link.as_mut() {
         for (i, core) in l.cores.iter_mut().enumerate() {
@@ -865,7 +865,7 @@ fn apply_audio_silent(em: &mut Em) {
         }
     } else {
         match em.state_kind {
-            ekGBA => gba::set_audio_silent(em.state_gba.as_mut().unwrap(), opt_silent),
+            ekGBA => em.state_gba.as_mut().unwrap().set_audio_silent(opt_silent),
             ekGB => em.state_gb.as_mut().unwrap().apu.silent = opt_silent,
             ekNone => {}
         }
@@ -899,8 +899,8 @@ pub fn wasm_load_state(em: &mut Em, data: Option<&[u8]>, keep_rewind: i32) -> i3
         return 0; // loading a state mid-link would desync the pair
     }
     let ok = match em.state_kind {
-        ekGBA => gba::load_state_bytes(em.state_gba.as_mut().unwrap(), image),
-        ekGB => gb::load_state_bytes(em.state_gb.as_mut().unwrap(), image),
+        ekGBA => em.state_gba.as_mut().unwrap().load_state_bytes(image),
+        ekGB => em.state_gb.as_mut().unwrap().load_state_bytes(image),
         ekNone => false,
     };
     if ok && keep_rewind == 0 && em.rewind_history.is_some() {
@@ -917,12 +917,12 @@ pub fn bench_frames(em: &mut Em, n: i32) {
     match em.state_kind {
         ekGBA => {
             for _ in 0..n {
-                gba::step_frame(em.state_gba.as_mut().unwrap());
+                em.state_gba.as_mut().unwrap().step_frame();
             }
         }
         ekGB => {
             for _ in 0..n {
-                gb::step_frame(em.state_gb.as_mut().unwrap());
+                em.state_gb.as_mut().unwrap().step_frame();
             }
         }
         ekNone => {}
@@ -934,9 +934,9 @@ pub fn is_stopped(em: &mut Em) -> i32 {
 }
 
 pub fn wasm_rumble(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && gb::mbc_rumble(&em.state_gb.as_ref().unwrap().cartridge) {
+    if em.state_kind == ekGB && em.state_gb.is_some() && em.state_gb.as_ref().unwrap().cartridge.mbc_rumble() {
         1
-    } else if em.state_kind == ekGBA && em.state_gba.is_some() && gba::gpio_rumble(em.state_gba.as_mut().unwrap()) {
+    } else if em.state_kind == ekGBA && em.state_gba.is_some() && em.state_gba.as_mut().unwrap().gpio_rumble() {
         1
     } else {
         0
@@ -945,7 +945,7 @@ pub fn wasm_rumble(em: &mut Em) -> i32 {
 
 pub fn wasm_set_tilt(em: &mut Em, x: f64, y: f64) {
     if em.state_kind == ekGB && em.state_gb.is_some() {
-        gb::set_accelerometer(&mut em.state_gb.as_mut().unwrap().cartridge, x, y);
+        em.state_gb.as_mut().unwrap().cartridge.set_accelerometer(x, y);
     } else if em.state_kind == ekGBA && em.state_gba.is_some() {
         let g = em.state_gba.as_mut().unwrap();
         if g.bus.tilt_present {
@@ -1047,8 +1047,8 @@ fn clip_note_frame(em: &mut Em) {
     }
     if em.clip_frame_index % CLIP_SNAP_INTERVAL == 0 {
         let payload = match em.state_kind {
-            ekGBA => gba::state_payload(em.state_gba.as_mut().unwrap()),
-            ekGB => gb::state_payload(em.state_gb.as_mut().unwrap()),
+            ekGBA => em.state_gba.as_mut().unwrap().state_payload(),
+            ekGB => em.state_gb.as_mut().unwrap().state_payload(),
             ekNone => Vec::new(),
         };
         if payload.len() > 0 {
@@ -1090,8 +1090,8 @@ fn clip_note_frame(em: &mut Em) {
 
 fn clip_apply_payload(em: &mut Em, payload: &[u8]) -> bool {
     let r = match em.state_kind {
-        ekGBA => gba::apply_state_payload(em.state_gba.as_mut().unwrap(), payload),
-        ekGB => gb::apply_state_payload(em.state_gb.as_mut().unwrap(), payload),
+        ekGBA => em.state_gba.as_mut().unwrap().apply_state_payload(payload),
+        ekGB => em.state_gb.as_mut().unwrap().apply_state_payload(payload),
         ekNone => return false,
     };
     r.is_ok()
@@ -1102,8 +1102,8 @@ fn clip_set_buttons(em: &mut Em, mask: u16) {
         let down = (mask & (1u16 << i)) != 0;
         let inp = Input::from_ord(i as isize).unwrap();
         match em.state_kind {
-            ekGBA => gba::handle_input(em.state_gba.as_mut().unwrap(), inp, down),
-            ekGB => gb::handle_input(em.state_gb.as_mut().unwrap(), inp, down),
+            ekGBA => em.state_gba.as_mut().unwrap().handle_input(inp, down),
+            ekGB => em.state_gb.as_mut().unwrap().handle_input(inp, down),
             ekNone => {}
         }
     }
@@ -1214,8 +1214,8 @@ pub fn clip_begin(em: &mut Em, start_ago: i32, end_ago: i32) -> i32 {
         Err(_) => return 0,
     };
     em.clip_live_stash = match em.state_kind {
-        ekGBA => gba::state_payload(em.state_gba.as_mut().unwrap()),
-        ekGB => gb::state_payload(em.state_gb.as_mut().unwrap()),
+        ekGBA => em.state_gba.as_mut().unwrap().state_payload(),
+        ekGB => em.state_gb.as_mut().unwrap().state_payload(),
         ekNone => Vec::new(),
     };
     if em.clip_live_stash.len() == 0 {
@@ -1242,8 +1242,8 @@ pub fn clip_begin(em: &mut Em, start_ago: i32, end_ago: i32) -> i32 {
             clip_set_buttons(em, m);
         }
         match em.state_kind {
-            ekGBA => gba::step_frame(em.state_gba.as_mut().unwrap()),
-            ekGB => gb::step_frame(em.state_gb.as_mut().unwrap()),
+            ekGBA => em.state_gba.as_mut().unwrap().step_frame(),
+            ekGB => em.state_gb.as_mut().unwrap().step_frame(),
             ekNone => break,
         }
         em.clip_cursor += 1;
@@ -1283,11 +1283,11 @@ pub fn clip_tick(em: &mut Em) -> i32 {
     }
     match em.state_kind {
         ekGBA => {
-            gba::step_frame(em.state_gba.as_mut().unwrap());
+            em.state_gba.as_mut().unwrap().step_frame();
             prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
         }
         ekGB => {
-            gb::step_frame(em.state_gb.as_mut().unwrap());
+            em.state_gb.as_mut().unwrap().step_frame();
             prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
         }
         ekNone => return -1,
@@ -1318,12 +1318,9 @@ fn printer_attach(em: &mut Em) {
     if em.state_kind != ekGB || em.state_gb.is_none() {
         return;
     }
-    gb::set_serial_driver(
-        em.state_gb.as_mut().unwrap(),
-        gb::GbSerialDriver {
-            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
-        },
-    );
+    em.state_gb.as_mut().unwrap().set_serial_driver(gb::GbSerialDriver {
+        kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+    });
     em.state_printer = PrinterSlot::InCore;
 }
 
@@ -1404,7 +1401,7 @@ pub fn wasm_camera_attach(em: &mut Em) -> i32 {
             }
         }
     });
-    gb::set_camera_source(&mut em.state_gb.as_mut().unwrap().cartridge, Some(camera_source_from_buffer));
+    em.state_gb.as_mut().unwrap().cartridge.set_camera_source(Some(camera_source_from_buffer));
     CAMERA_FRAME.with_borrow(|f| f.len() as i32)
 }
 
@@ -1431,12 +1428,12 @@ pub fn set_input(em: &mut Em, input_id: i32, pressed: i32) {
     // Online, input goes through the netcore so a speculative rollback
     // replays the exact press timing.
     if em.state_net.is_some() {
-        net_call(em, |nc| gba::note_input(nc, inp, down));
+        net_call(em, |nc| nc.note_input(inp, down));
         return;
     }
     match em.state_kind {
-        ekGBA => gba::handle_input(em.state_gba.as_mut().unwrap(), inp, down),
-        ekGB => gb::handle_input(em.state_gb.as_mut().unwrap(), inp, down),
+        ekGBA => em.state_gba.as_mut().unwrap().handle_input(inp, down),
+        ekGB => em.state_gb.as_mut().unwrap().handle_input(inp, down),
         ekNone => {}
     }
 }
@@ -1477,18 +1474,15 @@ fn gb_rewind_thumb(g: &mut Gb) -> RewindThumb {
 
 fn push_rewind_gba(em: &mut Em) {
     if let (Some(rw), Some(g)) = (em.rewind_history.as_mut(), em.state_gba.as_mut()) {
-        let _ = rw.maybe_push(
-            &mut **g,
-            &mut |g: &mut Gba| gba::state_payload(g),
-            Some(&mut |g: &mut Gba| gba_rewind_thumb(g)),
-        );
+        let _ =
+            rw.maybe_push(&mut **g, &mut |g: &mut Gba| g.state_payload(), Some(&mut |g: &mut Gba| gba_rewind_thumb(g)));
     }
 }
 
 fn push_rewind_gb(em: &mut Em) {
     if let (Some(rw), Some(g)) = (em.rewind_history.as_mut(), em.state_gb.as_mut()) {
         let _ =
-            rw.maybe_push(&mut **g, &mut |g: &mut Gb| gb::state_payload(g), Some(&mut |g: &mut Gb| gb_rewind_thumb(g)));
+            rw.maybe_push(&mut **g, &mut |g: &mut Gb| g.state_payload(), Some(&mut |g: &mut Gb| gb_rewind_thumb(g)));
     }
 }
 
@@ -1503,7 +1497,7 @@ pub fn loop_tick(em: &mut Em) {
     clip_note_frame(em);
     match em.state_kind {
         ekGBA => {
-            gba::step_frame(em.state_gba.as_mut().unwrap());
+            em.state_gba.as_mut().unwrap().step_frame();
             if em.rewind_history.is_some() {
                 push_rewind_gba(em);
             }
@@ -1512,9 +1506,9 @@ pub fn loop_tick(em: &mut Em) {
             prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
         }
         ekGB => {
-            gb::step_frame(em.state_gb.as_mut().unwrap());
+            em.state_gb.as_mut().unwrap().step_frame();
             if let Some(p) = state_printer(em) {
-                gb::printer::tick_frame(p);
+                p.tick_frame();
             }
             if em.rewind_history.is_some() {
                 push_rewind_gb(em);
@@ -1547,7 +1541,7 @@ pub fn runahead_tick(em: &mut Em, n: i32) {
     clip_note_frame(em); // canonical frames only; lookahead steps are not history
     match em.state_kind {
         ekGBA => {
-            gba::step_frame(em.state_gba.as_mut().unwrap()); // canonical frame; its audio is played
+            em.state_gba.as_mut().unwrap().step_frame(); // canonical frame; its audio is played
             if em.rewind_history.is_some() {
                 push_rewind_gba(em);
             }
@@ -1556,12 +1550,12 @@ pub fn runahead_tick(em: &mut Em, n: i32) {
                 return;
             }
             let g = em.state_gba.as_mut().unwrap();
-            let snap = gba::state_payload(g);
+            let snap = g.state_payload();
             // Lookahead audio is thrown away: don't mix it. The field is set
             // directly: the restore below re-latches the sound HLEs anyway.
             g.apu.silent = true;
             for _ in 0..n as isize {
-                gba::step_frame(g);
+                g.step_frame();
             }
             g.apu.silent = em.opt_silent;
             let px = (GBA_W * GBA_H) as usize;
@@ -1570,13 +1564,13 @@ pub fn runahead_tick(em: &mut Em, n: i32) {
             }
             em.runahead_frame.copy_from_slice(&g.ppu.framebuffer[..px]);
             // snapshot came from this build one call ago; unreachable
-            let _ = gba::apply_state_payload(g, &snap);
+            let _ = g.apply_state_payload(&snap);
             prepare_game_frame(em, FbSrc::Runahead, GBA_W * GBA_H);
         }
         ekGB => {
-            gb::step_frame(em.state_gb.as_mut().unwrap());
+            em.state_gb.as_mut().unwrap().step_frame();
             if let Some(p) = state_printer(em) {
-                gb::printer::tick_frame(p);
+                p.tick_frame();
             }
             if em.rewind_history.is_some() {
                 push_rewind_gb(em);
@@ -1585,19 +1579,19 @@ pub fn runahead_tick(em: &mut Em, n: i32) {
                 prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
                 return;
             }
-            let snap = gb::state_payload(em.state_gb.as_mut().unwrap());
+            let snap = em.state_gb.as_mut().unwrap().state_payload();
             // Lookahead frames feed the printer bytes the canonical timeline has
             // not sent yet; snapshot around them so no phantom print survives.
-            let prn_snap = state_printer(em).map(|p| gb::printer::clone(p));
+            let prn_snap = state_printer(em).map(|p| p.clone());
             let opt_silent = em.opt_silent;
             let g = em.state_gb.as_mut().unwrap();
             g.apu.silent = true; // lookahead audio is thrown away
             for _ in 0..n as isize {
-                gb::step_frame(g);
+                g.step_frame();
             }
             g.apu.silent = opt_silent;
             if let Some(ps) = prn_snap {
-                gb::printer::copy_into(&ps, state_printer(em).unwrap());
+                ps.copy_into(state_printer(em).unwrap());
             }
             let g = em.state_gb.as_mut().unwrap();
             let px = (GB_W * GB_H) as usize;
@@ -1605,7 +1599,7 @@ pub fn runahead_tick(em: &mut Em, n: i32) {
                 em.runahead_frame.resize(px, 0);
             }
             em.runahead_frame.copy_from_slice(&g.ppu.framebuffer[..px]);
-            let _ = gb::apply_state_payload(g, &snap);
+            let _ = g.apply_state_payload(&snap);
             prepare_game_frame(em, FbSrc::Runahead, GB_W * GB_H);
         }
         ekNone => {}
@@ -1625,13 +1619,13 @@ pub fn wasm_rewind_pop(em: &mut Em) -> i32 {
     }
     match em.state_kind {
         ekGBA => {
-            if gba::apply_state_payload(em.state_gba.as_mut().unwrap(), &snap).is_err() {
+            if em.state_gba.as_mut().unwrap().apply_state_payload(&snap).is_err() {
                 return 0;
             }
             prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
         }
         ekGB => {
-            if gb::apply_state_payload(em.state_gb.as_mut().unwrap(), &snap).is_err() {
+            if em.state_gb.as_mut().unwrap().apply_state_payload(&snap).is_err() {
                 return 0;
             }
             prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
@@ -1646,11 +1640,11 @@ pub fn wasm_rewind_pop(em: &mut Em) -> i32 {
 fn current_payload(em: &mut Em) -> Vec<u8> {
     match em.state_kind {
         ekGBA => match em.state_gba.as_mut() {
-            Some(g) => gba::state_payload(g),
+            Some(g) => g.state_payload(),
             None => Vec::new(),
         },
         ekGB => match em.state_gb.as_mut() {
-            Some(g) => gb::state_payload(g),
+            Some(g) => g.state_payload(),
             None => Vec::new(),
         },
         ekNone => Vec::new(),
@@ -1659,8 +1653,8 @@ fn current_payload(em: &mut Em) -> Vec<u8> {
 
 fn apply_payload(em: &mut Em, payload: &[u8]) -> Result<(), dingbat_core::common::serialize::StateError> {
     match em.state_kind {
-        ekGBA => gba::apply_state_payload(em.state_gba.as_mut().unwrap(), payload),
-        ekGB => gb::apply_state_payload(em.state_gb.as_mut().unwrap(), payload),
+        ekGBA => em.state_gba.as_mut().unwrap().apply_state_payload(payload),
+        ekGB => em.state_gb.as_mut().unwrap().apply_state_payload(payload),
         ekNone => Ok(()),
     }
 }
@@ -1740,8 +1734,8 @@ pub fn wasm_rewind_scrub_state_size(em: &mut Em, sample: i32) -> i32 {
     match apply_payload(em, &snap) {
         Ok(()) => {
             em.state_image = match em.state_kind {
-                ekGBA => pack_state(&gba::state_bytes(em.state_gba.as_mut().unwrap(), true)),
-                ekGB => pack_state(&gb::state_bytes(em.state_gb.as_mut().unwrap(), true)),
+                ekGBA => pack_state(&em.state_gba.as_mut().unwrap().state_bytes(true)),
+                ekGB => pack_state(&em.state_gb.as_mut().unwrap().state_bytes(true)),
                 ekNone => Vec::new(),
             };
         }
@@ -1828,7 +1822,7 @@ pub fn wasm_rewind_commit(em: &mut Em, sample: i32) -> i32 {
     // The printer's protocol state is not in the payload, so it is now ahead
     // of the core it is wired to (see resync).
     if let Some(p) = state_printer(em) {
-        gb::printer::resync(p);
+        p.resync();
     }
     match em.state_kind {
         ekGBA => prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H),
@@ -1869,13 +1863,13 @@ fn gb_link_pixel(
 pub fn link_exit(em: &mut Em) {
     if let Some(l) = em.state_link.as_mut() {
         for core in l.cores.iter_mut() {
-            gba::write_save(core);
+            core.write_save();
         }
         em.state_link = None;
     }
     if let Some(l) = em.state_gb_link.as_mut() {
         for core in l.cores.iter_mut() {
-            gb::mbc_save(&mut core.cartridge);
+            core.cartridge.mbc_save();
         }
         em.state_gb_link = None;
     }
@@ -1890,7 +1884,7 @@ fn gb_link_init(em: &mut Em, rom1_path: &str, rom2_path: &str) -> std::io::Resul
             return Ok(0);
         }
         let mut core = gb::new_gb(bootrom, path, false, bootrom.len() > 0, false, false)?;
-        gb::post_init(&mut core);
+        core.post_init();
         cores.push(core);
     }
     em.state_gb_link = Some(gb::new_gb_link(cores));
@@ -1915,7 +1909,7 @@ pub fn link_init(em: &mut Em, rom1_path: &str, rom2_path: &str) -> i32 {
     em.net_error_msg.truncate(0);
     // Tear down any running single-core session (mirrors initFromEmscripten).
     if let Some(g) = em.state_gb.as_mut() {
-        gb::mbc_save(&mut g.cartridge);
+        g.cartridge.mbc_save();
     }
     em.state_kind = ekNone;
     em.state_gba = None;
@@ -1930,7 +1924,7 @@ pub fn link_init(em: &mut Em, rom1_path: &str, rom2_path: &str) -> i32 {
             return 0;
         }
         let Ok(mut core) = make_gba(em, path, false) else { return 0 };
-        if gba::post_init(&mut core).is_err() {
+        if core.post_init().is_err() {
             return 0;
         }
         cores.push(core);
@@ -1949,7 +1943,7 @@ pub fn link_tick(em: &mut Em) {
     if em.state_gb_link.is_some() {
         inc_frame_count();
         let l = em.state_gb_link.as_mut().unwrap();
-        gb::step_frame_link(l);
+        l.step_frame_link();
         for p in 0..=1usize {
             let fb = &l.cores[p].ppu.framebuffer;
             for i in 0..(GB_W * GB_H) as usize {
@@ -1963,7 +1957,7 @@ pub fn link_tick(em: &mut Em) {
     }
     inc_frame_count();
     let l = em.state_link.as_mut().unwrap();
-    gba::step_frame_link(l);
+    l.step_frame_link();
     for p in 0..=1usize {
         let core = &l.cores[p];
         if core.ppu.frame_static {
@@ -1995,14 +1989,14 @@ pub fn link_input(em: &mut Em, player: i32, input_id: i32, pressed: i32) {
         if player < 0 || player >= l.cores.len() as i32 {
             return;
         }
-        gb::handle_input(&mut l.cores[player as usize], inp, pressed != 0);
+        l.cores[player as usize].handle_input(inp, pressed != 0);
         return;
     }
     let Some(l) = em.state_link.as_mut() else { return };
     if player < 0 || player >= l.cores.len() as i32 {
         return;
     }
-    gba::handle_input(&mut l.cores[player as usize], inp, pressed != 0);
+    l.cores[player as usize].handle_input(inp, pressed != 0);
 }
 
 // --- Input-rollback online play ---
@@ -2044,7 +2038,7 @@ fn gb_rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, epoch: i64) -
             return Ok(0);
         }
         let mut core = gb::new_gb(bootrom, path, false, bootrom.len() > 0, false, false)?;
-        gb::post_init(&mut core);
+        core.post_init();
         cores.push(core);
     }
     // PORT: wrap_gb_rollback_audio(cores[rbLocal]): see above.
@@ -2060,13 +2054,13 @@ fn gb_rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, epoch: i64) -
 pub fn rollback_exit(em: &mut Em) {
     if let Some(rb) = em.state_rollback.as_mut() {
         for core in rb.link.cores.iter_mut() {
-            gba::write_save(core);
+            core.write_save();
         }
         em.state_rollback = None;
     }
     if let Some(rb) = em.state_gb_rollback.as_mut() {
         for core in rb.link.cores.iter_mut() {
-            gb::mbc_save(&mut core.cartridge);
+            core.cartridge.mbc_save();
         }
         em.state_gb_rollback = None;
     }
@@ -2076,7 +2070,7 @@ pub fn rollback_exit(em: &mut Em) {
 pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
     if let Some(mut rb) = em.state_gb_rollback.take() {
         let mut gcore = rb.link.cores.swap_remove(em.rb_local as usize);
-        gb::mbc_save(&mut gcore.cartridge);
+        gcore.cartridge.mbc_save();
         drop(rb);
         audioSuppressed.set(false);
         em.state_gb = Some(gcore);
@@ -2085,20 +2079,20 @@ pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
         // Every solo GB core has a printer.
         printer_attach(em);
         em.rgba_buffer.resize((GB_W * GB_H) as usize, 0);
-        lcd_response::reset(&mut em.lcd_resp);
+        em.lcd_resp.reset();
         return 1;
     }
     let Some(mut rb) = em.state_rollback.take() else { return 0 };
     let mut core = rb.link.cores.swap_remove(em.rb_local as usize);
-    gba::write_save(&mut core);
-    gba::set_sio_driver(&mut core, gba::SioDriver { kind: gba::SioDriverKind::Null }); // cable unplugged
+    core.write_save();
+    core.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null }); // cable unplugged
     drop(rb);
     audioSuppressed.set(false);
     em.state_gba = Some(core);
     em.state_kind = ekGBA;
     apply_audio_silent(em);
     em.rgba_buffer.resize((GBA_W * GBA_H) as usize, 0);
-    lcd_response::reset(&mut em.lcd_resp);
+    em.lcd_resp.reset();
     1
 }
 
@@ -2109,7 +2103,7 @@ pub fn rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, local_player
     em.net_out.truncate(0);
     em.net_error_msg.truncate(0);
     if let Some(g) = em.state_gb.as_mut() {
-        gb::mbc_save(&mut g.cartridge);
+        g.cartridge.mbc_save();
     }
     em.state_kind = ekNone;
     em.state_gba = None;
@@ -2131,10 +2125,10 @@ pub fn rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, local_player
             return 0;
         }
         let Ok(mut core) = make_gba(em, path, rb_bios_hle) else { return 0 };
-        if gba::post_init(&mut core).is_err() {
+        if core.post_init().is_err() {
             return 0;
         }
-        gba::enable_deterministic_rtc(&mut core, epoch as i64);
+        core.enable_deterministic_rtc(epoch as i64);
         cores.push(core);
     }
     // PORT: wrap_rollback_audio(cores[rbLocal]): see above.
@@ -2149,7 +2143,7 @@ pub fn rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, local_player
 
 pub fn rollback_tick(em: &mut Em, local_bits: i32) -> i32 {
     if let Some(rb) = em.state_gb_rollback.as_mut() {
-        match gb::rollback::tick_session(rb, local_bits as u16) {
+        match rb.tick_session(local_bits as u16) {
             Ok(gb::grbStalled) | Err(_) => return -1,
             Ok(_) => {}
         }
@@ -2158,7 +2152,7 @@ pub fn rollback_tick(em: &mut Em, local_bits: i32) -> i32 {
         return (em.state_gb_rollback.as_ref().unwrap().head - 1) as i32;
     }
     let Some(rb) = em.state_rollback.as_mut() else { return -1 };
-    let st = match gba::rollback::tick_session(rb, local_bits as u16) {
+    let st = match rb.tick_session(local_bits as u16) {
         Ok(s) => s,
         Err(_) => return -1,
     };
@@ -2177,13 +2171,13 @@ pub fn rollback_feed(em: &mut Em, frame: i32, bits: i32) {
     if let Some(rb) = em.state_gb_rollback.as_mut() {
         // PORT: the replay's samples are dropped (see above).
         audioSuppressed.set(true);
-        let _ = gb::rollback::feed_remote(rb, frame as isize, bits as u16);
+        let _ = rb.feed_remote(frame as isize, bits as u16);
         audioSuppressed.set(false);
         return;
     }
     let Some(rb) = em.state_rollback.as_mut() else { return };
     audioSuppressed.set(true);
-    let _ = gba::rollback::feed_remote(rb, frame as isize, bits as u16);
+    let _ = rb.feed_remote(frame as isize, bits as u16);
     audioSuppressed.set(false);
 }
 
@@ -2222,14 +2216,14 @@ pub fn rollback_load_state(em: &mut Em, player: i32, data: Option<&[u8]>) -> i32
     }
     if let Some(rb) = em.state_gb_rollback.as_mut() {
         gb::enable_deterministic_gb_rtc(em.rb_epoch); // frozen shared clock before the load
-        return if gb::load_state_bytes(&mut rb.link.cores[player as usize], image) { 1 } else { 0 };
+        return if rb.link.cores[player as usize].load_state_bytes(image) { 1 } else { 0 };
     }
     let Some(rb) = em.state_rollback.as_mut() else { return 0 };
     let core = &mut rb.link.cores[player as usize];
-    if !gba::load_state_bytes(core, image) {
+    if !core.load_state_bytes(image) {
         return 0;
     }
-    gba::enable_deterministic_rtc(core, em.rb_epoch); // both peers agree on this clock
+    core.enable_deterministic_rtc(em.rb_epoch); // both peers agree on this clock
     1
 }
 
@@ -2238,11 +2232,11 @@ pub fn rollback_dump_size(em: &mut Em, player: i32) -> i32 {
         return 0;
     }
     if let Some(rb) = em.state_gb_rollback.as_mut() {
-        em.rb_dump_image = gb::state_bytes(&mut rb.link.cores[player as usize], false);
+        em.rb_dump_image = rb.link.cores[player as usize].state_bytes(false);
         return em.rb_dump_image.len() as i32;
     }
     if let Some(rb) = em.state_rollback.as_mut() {
-        em.rb_dump_image = gba::state_bytes(&mut rb.link.cores[player as usize], false);
+        em.rb_dump_image = rb.link.cores[player as usize].state_bytes(false);
         return em.rb_dump_image.len() as i32;
     }
     0
@@ -2293,9 +2287,9 @@ pub fn rollback_set_sync_every(em: &mut Em, frames: i32) {
 pub fn rollback_fingerprint_live(em: &mut Em, outp: Option<&mut [u32; 2]>) -> i32 {
     let h: u64;
     if let Some(rb) = em.state_gb_rollback.as_mut() {
-        h = gb::rollback::fingerprint(rb);
+        h = rb.fingerprint();
     } else if let Some(rb) = em.state_rollback.as_mut() {
-        h = gba::rollback::fingerprint(rb);
+        h = rb.fingerprint();
     } else {
         return 0;
     }
@@ -2348,12 +2342,12 @@ fn refresh_cheat_rom_patches(em: &mut Em) {
     match em.state_kind {
         ekGBA => {
             if let Some(g) = em.state_gba.as_mut() {
-                gba::refresh_cheat_rom_patches(g);
+                g.refresh_cheat_rom_patches();
             }
         }
         ekGB => {
             if let Some(g) = em.state_gb.as_mut() {
-                gb::refresh_cheat_rom_patches(g);
+                g.refresh_cheat_rom_patches();
             }
         }
         ekNone => {}
@@ -2407,7 +2401,7 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
             }
         };
         g.sgb_requested = em.sgb_requested;
-        gb::post_init(&mut g);
+        g.post_init();
         em.state_gb = Some(g);
         printer_attach(em); // a printer is always plugged in on solo GB
         em.rgba_buffer.resize((GB_W * GB_H) as usize, 0);
@@ -2415,7 +2409,7 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
         em.state_kind = ekGBA;
         em.cur_rom_path = path.clone(); // remembered so netlink_attach can re-derive the ROM CRC
         let made = match make_gba(em, &path, false) {
-            Ok(mut g) => match gba::post_init(&mut g) {
+            Ok(mut g) => match g.post_init() {
                 Ok(()) => Some(g),
                 Err(_) => None,
             },
@@ -2435,7 +2429,7 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
         em.rgba_buffer.resize((GBA_W * GBA_H) as usize, 0);
         reset_frame_count();
     }
-    lcd_response::reset(&mut em.lcd_resp); // panel state is per-core (and per-resolution)
+    em.lcd_resp.reset(); // panel state is per-core (and per-resolution)
     em.rewind_history = if em.rewind_enabled { Some(new_rewind_cap(em.rewind_cap_bytes)) } else { None };
     apply_audio_silent(em);
 }
@@ -2444,7 +2438,7 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
 
 fn net_collect(em: &mut Em) {
     let Some(nc) = em.state_net.as_mut() else { return };
-    for f in gba::take_outgoing(nc) {
+    for f in nc.take_outgoing() {
         em.net_out.extend_from_slice(&f);
     }
 }
@@ -2490,7 +2484,7 @@ pub fn gba_awaiting_link(em: &mut Em) -> i32 {
     if em.state_net.is_some() || em.state_kind != ekGBA || em.state_gba.is_none() {
         return 0;
     }
-    if gba::sio_mode(em.state_gba.as_mut().unwrap()) == gba::smMulti { 1 } else { 0 }
+    if em.state_gba.as_mut().unwrap().sio_mode() == gba::smMulti { 1 } else { 0 }
 }
 
 pub fn netlink_attach(em: &mut Em, is_host: i32, allow_crc_mismatch: i32) -> i32 {
@@ -2502,7 +2496,7 @@ pub fn netlink_attach(em: &mut Em, is_host: i32, allow_crc_mismatch: i32) -> i32
     }
     em.rewind_history = None; // rewinding one side would desync the pair
     make_net_core(em, is_host, allow_crc_mismatch);
-    net_call(em, |nc| gba::rebaseline(nc));
+    net_call(em, |nc| nc.rebaseline());
     // A multi-mode transfer started under the no-cable driver is stuck busy
     // with no completion scheduled; clear it so the game's retry goes through
     // the remote driver. No data is latched.
@@ -2518,19 +2512,17 @@ pub fn netlink_exit(em: &mut Em) {
     if em.state_net.is_none() {
         return;
     }
-    net_call(em, |nc| gba::send_bye(nc, LINK_BYE_SHUTDOWN));
+    net_call(em, |nc| nc.send_bye(LINK_BYE_SHUTDOWN));
     net_collect(em);
     // PORT: Nim drops stateNet, then swaps the driver; the RemoteSioDriver's
     // detach still reaches the NetCore through its ref. Here the NetCore is
     // on board for the swap, then dropped.
     if em.state_gba.is_some() {
-        net_call(em, |nc| {
-            gba::run_net_core(nc, |g| gba::set_sio_driver(g, gba::SioDriver { kind: gba::SioDriverKind::Null }))
-        });
+        net_call(em, |nc| nc.run_net_core(|g| g.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null })));
     }
     drop_net(em);
     if let Some(g) = em.state_gba.as_mut() {
-        gba::write_save(g);
+        g.write_save();
     }
     em.rewind_history = if em.rewind_enabled { Some(new_rewind_cap(em.rewind_cap_bytes)) } else { None };
 }
@@ -2541,7 +2533,7 @@ pub fn netlink_feed(em: &mut Em, data: Option<&[u8]>) -> i32 {
         return 0;
     }
     let Some(data) = data else { return 0 };
-    match net_call(em, |nc| gba::feed_net_core(nc, data)) {
+    match net_call(em, |nc| nc.feed_net_core(data)) {
         Ok(()) => {
             net_collect(em);
             1
@@ -2581,9 +2573,9 @@ pub fn netlink_tick(em: &mut Em) -> i32 {
         em.net_error_msg = em.state_net.as_ref().unwrap().hello_error.clone();
         return 3;
     }
-    let mut r = net_call(em, |nc| gba::try_advance(nc));
+    let mut r = net_call(em, |nc| nc.try_advance());
     while r == gba::naProgress {
-        r = net_call(em, |nc| gba::try_advance(nc));
+        r = net_call(em, |nc| nc.try_advance());
     }
     net_collect(em);
     match r {
@@ -2616,7 +2608,7 @@ pub fn netlink_error_msg(em: &mut Em) -> *const c_void {
 }
 
 pub fn netlink_debug(em: &mut Em) -> *const c_void {
-    let s = if em.state_net.is_some() { net_call(em, |nc| gba::debug_state(nc)) } else { "no session".to_string() };
+    let s = if em.state_net.is_some() { net_call(em, |nc| nc.debug_state()) } else { "no session".to_string() };
     c_string(&mut em.net_debug_str, &s)
 }
 

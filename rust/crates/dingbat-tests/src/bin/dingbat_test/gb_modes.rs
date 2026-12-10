@@ -27,7 +27,7 @@ pub fn magen_test(rom_path: &str, timeout_frames: isize, require_all_green: bool
     const MagenBlue: u16 = 0x7C00u16;
     let mut emu = make_test_gb(rom_path);
     for _ in 0..timeout_frames {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
     let (mut white, mut red, mut green, mut blue, mut other) = (0isize, 0isize, 0isize, 0isize, 0isize);
     for &px in &emu.ppu.framebuffer {
@@ -171,16 +171,16 @@ pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<
     // Read-only fixtures in a shared cache dir: no .sav in, none out.
     fresh_cart(&mut result, rom)?;
     result.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut result);
+    result.post_init();
     if !audio {
         for _ in 0..frames - 1 {
-            step_frame(&mut result);
+            result.step_frame();
         }
         // The scored frame's palette transition pixels only (GbRacePx).
         gb_race_px.with_borrow_mut(|v| v.clear());
         gb_race_open.set(false);
         gb_race_on.set(true);
-        step_frame(&mut result);
+        result.step_frame();
         gb_race_on.set(false);
         return Ok(result);
     }
@@ -195,19 +195,19 @@ pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<
     }
     const per_frame: isize = 70224 / GambatteAudioProbePeriod;
     for _ in 0..frames - 3 {
-        step_frame(&mut result);
+        result.step_frame();
     }
     result.apu.probe_period = GambatteAudioProbePeriod as u32;
-    step_frame(&mut result);
+    result.step_frame();
     result.apu.probe_armed = false;
     result.apu.probe_constant = true;
     result.apu.probe_samples = 0;
     result.apu.probe_skip = per_frame + shift / GambatteAudioProbePeriod;
     result.apu.probe_limit = per_frame;
-    step_frame(&mut result);
-    step_frame(&mut result);
+    result.step_frame();
+    result.step_frame();
     if shift > 0 {
-        step_frame(&mut result);
+        result.step_frame();
     }
     Ok(result)
 }
@@ -417,7 +417,7 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
 pub fn microtest_run(rom: &str, frames: isize) -> Result<Box<Gb>, String> {
     let mut result = new_gb("", rom, true, false, false, false).map_err(|_| format!("cannot open: {rom}"))?;
     result.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut result);
+    result.post_init();
     // `--nosave` in the single-ROM path: blank the RAM mbc_load just filled and
     // detach the battery, so a .sav never lands beside a shared-cache fixture.
     for i in 0..result.cartridge.ram.len() {
@@ -428,7 +428,7 @@ pub fn microtest_run(rom: &str, frames: isize) -> Result<Box<Gb>, String> {
         if tout!(result).finished {
             break;
         }
-        step_frame(&mut result);
+        result.step_frame();
     }
     Ok(result)
 }
@@ -613,7 +613,7 @@ pub fn mbc30test_run(rom_path: &str, screen: &str, force_dmg: bool, timeout_fram
     let want_sram = screen == "sram";
     let mut emu = ok_or_die(new_gb("", rom_path, true, false, false, force_dmg));
     emu.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut emu);
+    emu.post_init();
     // A fresh chip, and no .sav written beside the cached ROM.
     for i in 0..emu.cartridge.ram.len() {
         emu.cartridge.ram[i] = 0;
@@ -622,7 +622,7 @@ pub fn mbc30test_run(rom_path: &str, screen: &str, force_dmg: bool, timeout_fram
     let mut prev: Vec<Vec<u8>> = Vec::new();
     let mut still = 0;
     for frame in 0..timeout_frames {
-        step_frame(&mut emu);
+        emu.step_frame();
         let text = mbc30_screen_text(&mut emu);
         if text == prev {
             still += 1;
@@ -841,9 +841,9 @@ pub fn docboy_fb_diff(gb: &Gb, want: &[u32]) -> Result<(isize, String), String> 
 pub fn docboy_new_gb(rom: &str, cgb: bool) -> Result<Box<Gb>, String> {
     let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|_| format!("cannot open: {rom}"))?;
     fresh_cart(&mut result, rom)?;
-    gb_set_revision(&mut result, if cgb { grCgbE } else { grDmgABC });
+    result.gb_set_revision(if cgb { grCgbE } else { grDmgABC });
     result.test_output = Some(Box::new(new_test_output()));
-    post_init(&mut result);
+    result.post_init();
     Ok(result)
 }
 
@@ -851,16 +851,16 @@ pub fn docboy_new_gb(rom: &str, cgb: bool) -> Result<Box<Gb>, String> {
 /// itself (the checks are per instruction): finish mode 3, then rebase.
 #[inline]
 pub fn docboy_end_frame(gb: &mut Gb) {
-    if gb.ppu.frame && !((gb.ppu.lcd_status & 3u8) == 3u8 && lcd_enabled(&gb.ppu) && !gb.cpu.stopped) {
+    if gb.ppu.frame && !((gb.ppu.lcd_status & 3u8) == 3u8 && gb.ppu.lcd_enabled() && !gb.cpu.stopped) {
         gb.ppu.frame = false;
-        let _ = gb_rebase(gb);
+        let _ = gb.gb_rebase();
     }
 }
 
 pub fn docboy_opcode_at_pc(gb: &mut Gb) -> isize {
     let pc = gb.cpu.pc as isize;
     if pc < 0x8000 || (0xC000..=0xFDFF).contains(&pc) || (0xFF80..=0xFFFE).contains(&pc) {
-        read_byte(gb, pc) as isize
+        gb.read_byte(pc) as isize
     } else {
         -1
     }
@@ -902,7 +902,7 @@ pub fn docboy_run_one(
         if (0xFF80..=0xFFFE).contains(&a) {
             gb.memory.hram[(a - 0xFF80) as usize] as isize
         } else {
-            read_byte(gb, a) as isize
+            gb.read_byte(a) as isize
         }
     };
     let mem_state = |gb: &mut Gb, mem: &[(isize, isize, isize)]| -> String {
@@ -934,7 +934,7 @@ pub fn docboy_run_one(
             ));
         }
         let before = gb.scheduler.cycles;
-        tick(&mut gb);
+        gb.tick();
         let dt = ((gb.scheduler.cycles - before) >> gb.memory.current_speed) as i64;
         // STOP mode freezes the scheduler (mem_tick_stopped), but DocBoy's clock
         // keeps counting: one M-cycle per stopped step, as the panel pacing does.
@@ -997,7 +997,7 @@ pub fn docboy_run_one(
                 pending = true;
             }
         }
-        if pending && (stopped_frame || (lcd_enabled(&gb.ppu) && (gb.ppu.lcd_status & 3u8) == 1u8)) {
+        if pending && (stopped_frame || (gb.ppu.lcd_enabled() && (gb.ppu.lcd_status & 3u8) == 1u8)) {
             pending = false;
             checked = true;
             let (d, first) = docboy_fb_diff(&gb, &want)?;

@@ -354,17 +354,17 @@ fn main() {
             f[i] = parse_int(d[i]);
         }
         let secs = to_calendar_seconds(f[0], f[1], f[2], f[3], f[4], f[5]);
-        rtc::set_fixed_clock(&mut n.rtc, &mut n.sched, secs);
+        n.rtc.set_fixed_clock(&mut n.sched, secs);
     }
     if save.len() > 0 && file_exists(&save) {
-        backup::set_data(&mut n.cart.backup, read_file(&save));
+        n.cart.backup.set_data(read_file(&save));
     }
     let mut slot2_save = String::new();
     if slot2.len() > 0 {
         if slot2 == "rumble" {
-            nds::insert_slot2(&mut n, s2RumblePak, Vec::new(), Vec::new());
+            n.insert_slot2(s2RumblePak, Vec::new(), Vec::new());
         } else if slot2 == "expansion" {
-            nds::insert_slot2(&mut n, s2ExpansionPak, Vec::new(), Vec::new());
+            n.insert_slot2(s2ExpansionPak, Vec::new(), Vec::new());
         } else if slot2.starts_with("gba:") {
             let parts: Vec<&str> = slot2[4..].split(',').collect();
             if parts.len() > 1 {
@@ -372,8 +372,8 @@ fn main() {
             }
             let sav =
                 if slot2_save.len() > 0 && file_exists(&slot2_save) { read_file(&slot2_save) } else { Vec::new() };
-            nds::insert_slot2(&mut n, s2GbaCart, read_file(parts[0]), sav);
-            let c = slot2::gba_cart_ref(&n.slot2).unwrap();
+            n.insert_slot2(s2GbaCart, read_file(parts[0]), sav);
+            let c = n.slot2.slot2_gba_cart_ref().unwrap();
             println!(
                 "slot2: GBA cart {}, {:?}{}",
                 extract_filename(parts[0]),
@@ -385,12 +385,12 @@ fn main() {
         }
     }
     if state_layout {
-        print!("{}", savestate::state_layout(&mut n));
+        print!("{}", n.state_layout());
         std::process::exit(0);
     }
     let mut first_frame: isize = 0;
     if state_load.len() > 0 {
-        if !savestate::load_state_bytes(&mut n, &read_file(&state_load)) {
+        if !n.load_state_bytes(&read_file(&state_load)) {
             quit_msg(&format!("--state-load {}: {:?}: {}", state_load, last_state_reject_kind(), last_state_error()));
         }
         first_frame = if state_load_frame >= 0 { state_load_frame } else { n.gpu.frame_count };
@@ -399,16 +399,16 @@ fn main() {
         perf_from = core::cmp::max(perf_from, first_frame);
     }
     if hd > 1 {
-        nds::set_hd_scale(&mut n, hd);
+        n.set_hd_scale(hd);
     }
     if gpu {
-        nds::set_gpu_export(&mut n, true);
+        n.set_gpu_export(true);
     }
     if gpu_skip {
-        nds::set_gpu_skip(&mut n, true);
+        n.set_gpu_skip(true);
     }
     if gpu_handback {
-        nds::set_gpu_handback(&mut n, true);
+        n.set_gpu_handback(true);
     }
     if gpu_dir.len() > 0 {
         std::fs::create_dir_all(&gpu_dir).unwrap_or_else(|e| panic!("{}: {}", gpu_dir, e));
@@ -423,7 +423,7 @@ fn main() {
     let mut rw = if rewind_on { Some(new_nds_rewind(REWIND_CAP_BYTES)) } else { None };
     for f in first_frame..frames {
         if mic_path.len() > 0 && f == mic_at {
-            nds::push_mic(&mut n, &mic_samples, mic_rate);
+            n.push_mic(&mic_samples, mic_rate);
         }
         if f == perf_from {
             perf_t0 = Instant::now();
@@ -448,27 +448,27 @@ fn main() {
         for p in &presses {
             if f == p.first || f == p.last {
                 if p.touch {
-                    nds::set_touch(&mut n, p.x, p.y, f == p.first);
+                    n.set_touch(p.x, p.y, f == p.first);
                 } else if p.lid {
-                    nds::set_lid(&mut n, f == p.first);
+                    n.set_lid(f == p.first);
                 } else {
-                    nds::set_button(&mut n, p.button, f == p.first);
+                    n.set_button(p.button, f == p.first);
                 }
             }
         }
         if rw.is_some() {
             nds_rewind_frame(rw.as_mut(), &mut n);
         }
-        nds::run_frame(&mut n);
+        n.run_frame();
         if rw.is_some() {
             nds_rewind_tick(rw.as_mut(), &mut n);
         }
-        if nds::powered_off(&mut n) && !was_off {
+        if n.powered_off() && !was_off {
             was_off = true;
             println!("powered off in frame {}", f);
         }
-        if rumble_log && nds::slot2_rumble(&mut n) != last_rumble {
-            last_rumble = nds::slot2_rumble(&mut n);
+        if rumble_log && n.slot2_rumble() != last_rumble {
+            last_rumble = n.slot2_rumble();
             println!("rumble frame={} strength={}", f, last_rumble);
         }
         if pcs {
@@ -489,10 +489,10 @@ fn main() {
             );
         }
         if wav.len() > 0 {
-            audio.extend(spu::take_samples(&mut n.spu));
+            audio.extend(n.spu.take_samples());
         }
         if state_hash > 0 && (f + 1) % state_hash == 0 {
-            let st = savestate::state_payload(&mut n, false);
+            let st = n.state_payload(false);
             println!("statehash {} {}", f + 1, to_hex(crc32(&st) as u64, 8));
         }
         if screen_hash > 0 && (f + 1) % screen_hash == 0 {
@@ -536,7 +536,7 @@ fn main() {
         }
         for (file, at) in &state_saves {
             if f + 1 == *at {
-                let image = savestate::state_bytes(&mut n, true);
+                let image = n.state_bytes(true);
                 write_file(file, &pack_state(&image));
                 println!("state: frame {} -> {} ({} bytes, {} packed)", at, file, image.len(), read_file(file).len());
             }
@@ -629,8 +629,8 @@ fn main() {
         write_file(&fw_out, &n.spi.firmware);
         println!("firmware: written by the run -> {}", fw_out);
     }
-    if slot2_save.len() > 0 && slot2::save_dirty(&n.slot2) {
-        let bytes = nds::slot2_save(&mut n);
+    if slot2_save.len() > 0 && n.slot2.slot2_save_dirty() {
+        let bytes = n.slot2_save();
         write_file(&slot2_save, &bytes);
         println!("slot2 save: {} bytes written -> {}", bytes.len(), slot2_save);
     }
@@ -691,8 +691,8 @@ fn main() {
             n.tm.shadows
         );
     }
-    println!("arm9 {}", cpu::reg_dump(&n.arm9));
-    println!("arm7 {}", cpu::reg_dump(&n.arm7));
+    println!("arm9 {}", n.arm9.reg_dump());
+    println!("arm7 {}", n.arm7.reg_dump());
     for (is7, a, len, file) in &dumps {
         let mut bytes = vec![0u8; *len as usize];
         for i in 0..*len {

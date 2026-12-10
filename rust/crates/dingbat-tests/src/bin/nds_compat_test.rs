@@ -7,8 +7,8 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{self, FLAG_F, FLAG_I, FLAG_T, set_cpsr, set_mode_sp};
-use dingbat_core::nds::nds::{load_nds, new_nds, powered_off, run_frame, run_until, set_button, set_touch};
+use dingbat_core::nds::cpu::{self, FLAG_F, FLAG_I, FLAG_T};
+use dingbat_core::nds::nds::{load_nds, new_nds};
 use dingbat_core::nds::spu;
 use dingbat_core::nds::types::*;
 use dingbat_core::nim::nim_float_str;
@@ -70,7 +70,7 @@ fn run9(n: &mut Nds, instr: u32, at: u32) {
     }
     n.arm9.cpsr = n.arm9.cpsr & !FLAG_T;
     n.arm9.next_pc = at;
-    cpu::step::<Arm9Bus>(n);
+    n.cpu_step::<Arm9Bus>();
 }
 
 const RUN9_AT: u32 = 0x0200_0100u32;
@@ -99,10 +99,10 @@ fn boot_regions() {
     cp15_write9(n, 0, 6, 5, 0, 0x0100_001Du32);
     let c = n.cp15.control | 1;
     cp15_write9(n, 0, 1, 0, 0, c);
-    set_cpsr(&mut n.arm9, mSYS as u32);
+    n.arm9.set_cpsr(mSYS as u32);
     n.arm9.r[0] = 0x0200_0800;
     run9(n, 0xE590_2000u32, RUN9_AT); // ldr r2, [r0]
-    cpu::step::<Arm9Bus>(n); // b . at 0x02000104 (zeroed RAM: andeq)
+    n.cpu_step::<Arm9Bus>(); // b . at 0x02000104 (zeroed RAM: andeq)
     check((n.arm9.cpsr & 0x1F) == mSYS as u32, "code and data in main RAM run with the PU on", "");
 }
 
@@ -131,7 +131,7 @@ fn setup(n: &mut Nds, ap_main: u32) {
     cp15_write9(n, 0, 5, 0, 3, 0x3000_0003u32);
     let c = n.cp15.control | 1;
     cp15_write9(n, 0, 1, 0, 0, c); // PU on
-    set_cpsr(&mut n.arm9, mSYS as u32);
+    n.arm9.set_cpsr(mSYS as u32);
 }
 
 fn protection_unit() {
@@ -191,7 +191,7 @@ fn protection_unit() {
         let mut nb = machine();
         let n = &mut *nb;
         setup(n, 2); // privileged R/W, user read-only
-        set_cpsr(&mut n.arm9, mUSR as u32);
+        n.arm9.set_cpsr(mUSR as u32);
         n.arm9.r[0] = 0x0500_0100;
         run9(n, LDR_R2_R0, RUN9_AT);
         check((n.arm9.cpsr & 0x1F) == mUSR as u32, "AP 2: user-mode load allowed", "");
@@ -206,7 +206,7 @@ fn protection_unit() {
         let mut nb = machine();
         let n = &mut *nb;
         setup(n, 1);
-        set_cpsr(&mut n.arm9, mIRQ as u32);
+        n.arm9.set_cpsr(mIRQ as u32);
         n.arm9.r[0] = 0x0500_0100;
         run9(n, LDM_USER, RUN9_AT);
         check((n.arm9.cpsr & 0x1F) == mIRQ as u32, "LDM^ (user bank) from IRQ mode over AP 1: no abort", "");
@@ -218,7 +218,7 @@ fn protection_unit() {
         setup(n, 3);
         n.arm9.r[0] = 0x0C00_0000;
         run9(n, BX_R0, RUN9_AT);
-        cpu::step::<Arm9Bus>(n); // the fetch at 0x0C000000
+        n.cpu_step::<Arm9Bus>(); // the fetch at 0x0C000000
         check(
             (n.arm9.cpsr & 0x1F) == mABT as u32 && n.arm9.next_pc == 0xFFFF_000Cu32,
             "fetch from the background region: prefetch abort (vector 0x0C)",
@@ -254,7 +254,7 @@ fn protection_unit() {
         let mut nb = machine(); // PU off: nothing aborts
         let n = &mut *nb;
         n.arm9.r[0] = 0x0C00_0000;
-        set_cpsr(&mut n.arm9, mSYS as u32);
+        n.arm9.set_cpsr(mSYS as u32);
         run9(n, STR_R1_R0, RUN9_AT);
         check((n.arm9.cpsr & 0x1F) == mSYS as u32, "protection unit off: no abort", "");
     }
@@ -274,12 +274,12 @@ fn loop_cycles(passes: u32) -> i64 {
         n.main_ram[a] = v as u8;
         n.main_ram[a + 1] = (v >> 8) as u8;
     }
-    set_cpsr(&mut n.arm9, (mSYS as u32) | FLAG_T);
+    n.arm9.set_cpsr((mSYS as u32) | FLAG_T);
     n.arm9.r[0] = passes;
     n.arm9.next_pc = 0x0200_0100;
     let mut k = 0;
     while n.arm9.next_pc != 0x0200_0104u32 && k < 100_000 {
-        cpu::step::<Arm9Bus>(n);
+        n.cpu_step::<Arm9Bus>();
         k += 1;
     }
     n.arm9.cycles
@@ -297,9 +297,9 @@ fn branch_refill() {
 
 fn go<B: ArmBus>(n: &mut Nds, arm9: bool, code: u32, num: u32, regs: &[u32]) -> i64 {
     B::write32(n, code, 0xEF000000u32 | (num << 16));
-    set_mode_sp(B::cpu(n), mSVC, if arm9 { 0x0080_3F00u32 } else { 0x0380_FF00u32 });
-    set_mode_sp(B::cpu(n), mSYS, if arm9 { 0x0080_3D00u32 } else { 0x0380_F000u32 });
-    set_cpsr(B::cpu(n), (mSYS as u32) | FLAG_I | FLAG_F);
+    B::cpu(n).set_mode_sp(mSVC, if arm9 { 0x0080_3F00u32 } else { 0x0380_FF00u32 });
+    B::cpu(n).set_mode_sp(mSYS, if arm9 { 0x0080_3D00u32 } else { 0x0380_F000u32 });
+    B::cpu(n).set_cpsr((mSYS as u32) | FLAG_I | FLAG_F);
     for (i, &v) in regs.iter().enumerate() {
         B::cpu(n).r[i] = v;
     }
@@ -307,7 +307,7 @@ fn go<B: ArmBus>(n: &mut Nds, arm9: bool, code: u32, num: u32, regs: &[u32]) -> 
     let t0 = B::cpu(n).cycles;
     let mut k = 0;
     while B::cpu(n).next_pc != code + 4 && k < 1_000_000 {
-        cpu::step::<B>(n);
+        n.cpu_step::<B>();
         k += 1;
     }
     B::cpu(n).cycles - t0
@@ -378,7 +378,7 @@ fn arm7_timing() {
         let mut nb = load_nds(&path, "", nbDirect);
         let n = &mut *nb;
         for f in 0..10 {
-            run_frame(n);
+            n.run_frame();
         }
         check(<Arm9Bus as ArmBus>::read32(n, 0x0220_0000u32) == 0x4952_4550u32, "the ARM7 finished", "");
         let res = res7;
@@ -437,7 +437,7 @@ fn arm9_timing() {
         let mut nb = load_nds(&path, "", nbDirect);
         let n = &mut *nb;
         for f in 0..70 {
-            run_frame(n);
+            n.run_frame();
         }
         check(
             cell(n, 0, 2, 0) == 0x2200,
@@ -475,7 +475,7 @@ fn spi7(n: &mut Nds, v: u16, hold: bool) {
     <Arm7Bus as ArmBus>::write16(n, 0x0400_01C0u32, 0x8002u16 | (if hold { 0x800u16 } else { 0 })); // PM, 1 MHz
     <Arm7Bus as ArmBus>::write16(n, 0x0400_01C2u32, v);
     let t = n.sched.now + 2000;
-    run_until(n, t); // the byte's time
+    n.run_until(t); // the byte's time
 }
 
 fn power_off() {
@@ -483,30 +483,30 @@ fn power_off() {
     let mut nb = machine();
     let n = &mut *nb;
     for f in 0..=2 {
-        run_frame(n);
+        n.run_frame();
     }
     for i in 0..256 * 192 {
         n.gpu.top[i] = 0x7FFF;
         n.gpu.bottom[i] = 0x001F; // something on screen
     }
     spi7(n, 0x00, true); // register 0, write
-    check(!powered_off(n), "the index byte alone doesn't power off", "");
+    check(!n.powered_off(), "the index byte alone doesn't power off", "");
     spi7(n, 0x40 | 0x0C, false); // backlights + shut down
-    check(powered_off(n), "register 0 bit 6 powers the DS off", "");
+    check(n.powered_off(), "register 0 bit 6 powers the DS off", "");
     let t0 = n.sched.now;
     let i9 = n.arm9.instr_count;
     let i7 = n.arm7.instr_count;
     let f0 = n.gpu.frame_count;
-    let _ = spu::take_samples(&mut n.spu);
+    let _ = n.spu.take_samples();
     for f in 0..=4 {
-        run_frame(n);
+        n.run_frame();
     }
     check(
         n.sched.now == t0 && n.arm9.instr_count == i9 && n.arm7.instr_count == i7,
         "both CPUs and the clock stop",
         "",
     );
-    check(n.gpu.frame_count == f0 && spu::sample_count(&n.spu) == 0, "no frames, no sound", "");
+    check(n.gpu.frame_count == f0 && n.spu.sample_count() == 0, "no frames, no sound", "");
     let mut lit = 0;
     for i in 0..256 * 192 {
         if n.gpu.top[i] != 0 || n.gpu.bottom[i] != 0 {
@@ -514,10 +514,10 @@ fn power_off() {
         }
     }
     check(lit == 0, "both screens black", &format!("{} lit pixels", lit));
-    set_button(n, nbA, true);
-    set_touch(n, 100, 100, true);
-    run_frame(n);
-    check(powered_off(n) && n.sched.now == t0, "input doesn't turn it back on", "");
+    n.set_button(nbA, true);
+    n.set_touch(100, 100, true);
+    n.run_frame();
+    check(n.powered_off() && n.sched.now == t0, "input doesn't turn it back on", "");
 }
 
 // ---------------------------------------------------------------------------
@@ -577,7 +577,7 @@ fn dma_timing() {
         let mut nb = load_nds(&path, "", nbDirect);
         let n = &mut *nb;
         for f in 0..70 {
-            run_frame(n);
+            n.run_frame();
         }
         const COLS: [(&str, f64); 6] = [
             ("main -> main, 32-bit", 18.0),

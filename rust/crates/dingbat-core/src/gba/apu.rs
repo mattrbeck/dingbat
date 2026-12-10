@@ -69,103 +69,105 @@ mod gba_audio_dump {
 #[cfg(not(target_arch = "wasm32"))]
 pub use gba_audio_dump::*;
 
-pub fn new_apu(gba: &mut Gba) -> APU {
-    let mut result = APU::default();
-    result.soundcnt_l = SOUNDCNT_L(0);
-    result.soundcnt_h = SOUNDCNT_H(0);
-    result.sound_enabled = false;
-    result.soundbias = SOUNDBIAS(0x200u16);
-    result.buffer_pos = 0;
-    result.frame_sequencer_stage = 0;
-    result.power_on_at = GBA_NO_STEP;
-    result.first_half_of_length_period = false;
-    result.sync = true;
-    result.channel_mask = [true, true, true, true, true, true];
-    result.master_volume_factor = 256;
-    result.buffer = vec![0i16; APU_BUFFER_SIZE as usize];
-    result.channel1 = new_psg_square_sweep();
-    result.channel2 = new_psg_square();
-    result.channel3 = new_psg_wave(2);
-    result.channel4 = new_psg_noise();
-    result.dma_channels = new_dma_channels(gba);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        gba_audio_dump_claim();
-    }
-    #[cfg(feature = "test_harness")]
-    {
-        result.owns_audio = false;
-    }
-    #[cfg(all(not(feature = "test_harness"), target_arch = "wasm32"))]
-    {
-        result.owns_audio = false;
-    }
-    #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
-    {
-        if audio_open(sfS16, APU_SAMPLE_RATE, true) {
-            result.owns_audio = true;
-        } else {
-            eprintln!("Warning: failed to open audio device");
+impl Gba {
+    pub fn new_apu(&mut self) -> APU {
+        let mut result = APU::default();
+        result.soundcnt_l = SOUNDCNT_L(0);
+        result.soundcnt_h = SOUNDCNT_H(0);
+        result.sound_enabled = false;
+        result.soundbias = SOUNDBIAS(0x200u16);
+        result.buffer_pos = 0;
+        result.frame_sequencer_stage = 0;
+        result.power_on_at = GBA_NO_STEP;
+        result.first_half_of_length_period = false;
+        result.sync = true;
+        result.channel_mask = [true, true, true, true, true, true];
+        result.master_volume_factor = 256;
+        result.buffer = vec![0i16; APU_BUFFER_SIZE as usize];
+        result.channel1 = new_psg_square_sweep();
+        result.channel2 = new_psg_square();
+        result.channel3 = new_psg_wave(2);
+        result.channel4 = new_psg_noise();
+        result.dma_channels = self.new_dma_channels();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            gba_audio_dump_claim();
+        }
+        #[cfg(feature = "test_harness")]
+        {
             result.owns_audio = false;
         }
-    }
-    // PORT: Nim runs these two on the new APU before the caller stores it in
-    // gba.apu; here it is installed for the calls and taken back out (the
-    // caller assigns it straight back).
-    gba.apu = result;
-    tick_frame_sequencer(gba);
-    get_sample(gba);
-    core::mem::take(&mut gba.apu)
-}
-
-// PORT: Nim `toggle_sync(apu: APU)` (name settled in PORT_NOTES).
-pub fn toggle_sync_apu(gba: &mut Gba) {
-    gba.apu.sync = !gba.apu.sync;
-}
-
-pub fn set_master_volume(gba: &mut Gba, volume: isize, mute: bool) {
-    gba.apu.master_volume_factor = (volume.clamp(0, 100) * 256 / 100) as i32;
-    gba.apu.master_muted = mute;
-}
-
-pub fn set_audio_lowpass(gba: &mut Gba, on: bool) {
-    if !on {
-        gba.apu.lp_left = 0.0;
-        gba.apu.lp_right = 0.0;
-    }
-    gba.apu.audio_lowpass = on;
-}
-
-pub fn set_fifo_interp(gba: &mut Gba, on: bool) {
-    gba.apu.dma_channels.fifo_interp = on;
-}
-
-pub fn set_pitch_correct_ff(gba: &mut Gba, on: bool) {
-    gba.apu.pitch_correct_ff = on;
-}
-
-#[inline]
-pub fn ensure_stretch(gba: &mut Gba) {
-    let apu = &mut gba.apu;
-    if !apu.stretch_engaged {
-        if apu.stretch.is_none() {
-            apu.stretch = Some(Box::new(new_time_stretch()));
-        } else {
-            apu.stretch.as_mut().unwrap().reset();
+        #[cfg(all(not(feature = "test_harness"), target_arch = "wasm32"))]
+        {
+            result.owns_audio = false;
         }
-        apu.stretch_engaged = true;
+        #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
+        {
+            if audio_open(sfS16, APU_SAMPLE_RATE, true) {
+                result.owns_audio = true;
+            } else {
+                eprintln!("Warning: failed to open audio device");
+                result.owns_audio = false;
+            }
+        }
+        // PORT: Nim runs these two on the new APU before the caller stores it in
+        // gba.apu; here it is installed for the calls and taken back out (the
+        // caller assigns it straight back).
+        self.apu = result;
+        self.tick_frame_sequencer();
+        self.get_sample();
+        core::mem::take(&mut self.apu)
     }
-}
 
-pub fn audio_ahead(gba: &mut Gba) -> bool {
-    #[cfg(any(feature = "test_harness", target_arch = "wasm32"))]
-    {
-        let _ = gba;
-        false
+    // PORT: Nim `toggle_sync(apu: APU)` (name settled in PORT_NOTES).
+    pub fn toggle_sync_apu(&mut self) {
+        self.apu.sync = !self.apu.sync;
     }
-    #[cfg(not(any(feature = "test_harness", target_arch = "wasm32")))]
-    {
-        gba.apu.sync && gba.apu.owns_audio && audio_queued() > APU_SYNC_AHEAD_BYTES
+
+    pub fn set_master_volume(&mut self, volume: isize, mute: bool) {
+        self.apu.master_volume_factor = (volume.clamp(0, 100) * 256 / 100) as i32;
+        self.apu.master_muted = mute;
+    }
+
+    pub fn set_audio_lowpass(&mut self, on: bool) {
+        if !on {
+            self.apu.lp_left = 0.0;
+            self.apu.lp_right = 0.0;
+        }
+        self.apu.audio_lowpass = on;
+    }
+
+    pub fn set_fifo_interp(&mut self, on: bool) {
+        self.apu.dma_channels.fifo_interp = on;
+    }
+
+    pub fn set_pitch_correct_ff(&mut self, on: bool) {
+        self.apu.pitch_correct_ff = on;
+    }
+
+    #[inline]
+    pub fn ensure_stretch(&mut self) {
+        let apu = &mut self.apu;
+        if !apu.stretch_engaged {
+            if apu.stretch.is_none() {
+                apu.stretch = Some(Box::new(new_time_stretch()));
+            } else {
+                apu.stretch.as_mut().unwrap().reset();
+            }
+            apu.stretch_engaged = true;
+        }
+    }
+
+    pub fn audio_ahead(&mut self) -> bool {
+        #[cfg(any(feature = "test_harness", target_arch = "wasm32"))]
+        {
+            let _ = self;
+            false
+        }
+        #[cfg(not(any(feature = "test_harness", target_arch = "wasm32")))]
+        {
+            self.apu.sync && self.apu.owns_audio && audio_queued() > APU_SYNC_AHEAD_BYTES
+        }
     }
 }
 
@@ -194,287 +196,319 @@ mod audio_dump {
         audio_dump_file.with_borrow(|x| x.is_some())
     }
 
-    pub fn audio_queued_bytes(gba: &mut Gba) -> u32 {
-        if gba.apu.owns_audio { audio_queued() } else { 0 }
+    impl Gba {
+        pub fn audio_queued_bytes(&mut self) -> u32 {
+            if self.apu.owns_audio { audio_queued() } else { 0 }
+        }
     }
 }
 #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
 pub use audio_dump::*;
 
-#[inline]
-pub fn apu_catchup_all(gba: &mut Gba) {
-    ch1_catchup(gba);
-    ch2_catchup(gba);
-    ch3_catchup(gba);
-    ch4_catchup(gba);
-}
+impl Gba {
+    #[inline]
+    pub fn apu_catchup_all(&mut self) {
+        ch1_catchup(self);
+        ch2_catchup(self);
+        ch3_catchup(self);
+        ch4_catchup(self);
+    }
 
-#[inline]
-pub fn apu_next_step(gba: &mut Gba) -> CycleCount {
-    let apu = &gba.apu;
-    let mut result = apu.channel1.next_step;
-    if apu.channel2.next_step < result {
-        result = apu.channel2.next_step;
-    }
-    if apu.channel3.next_step < result {
-        result = apu.channel3.next_step;
-    }
-    if apu.channel4.next_step < result {
-        result = apu.channel4.next_step;
-    }
-    result
-}
-
-#[inline]
-pub fn apu_rebase(gba: &mut Gba, base: CycleCount) {
-    macro_rules! adj {
-        ($ch:expr) => {
-            if $ch.next_step != GBA_NO_STEP {
-                $ch.next_step -= base;
-            }
-        };
-    }
-    adj!(gba.apu.channel1);
-    adj!(gba.apu.channel2);
-    adj!(gba.apu.channel3);
-    adj!(gba.apu.channel4);
-    if gba.apu.channel4.div_next != GBA_NO_STEP {
-        gba.apu.channel4.div_next -= base;
-    }
-    gba.apu.channel1.last_step_at = GBA_NO_STEP;
-    gba.apu.channel2.last_step_at = GBA_NO_STEP;
-    ch1_settle(gba);
-    if gba.apu.channel1.kill_at != GBA_NO_STEP {
-        gba.apu.channel1.kill_at -= base;
-    }
-    if gba.apu.power_on_at != GBA_NO_STEP {
-        gba.apu.power_on_at = if gba.apu.power_on_at >= base { gba.apu.power_on_at - base } else { GBA_NO_STEP };
-    }
-    gba.apu.dma_channels.last_update_cycle[0] -= base as i64;
-    gba.apu.dma_channels.last_update_cycle[1] -= base as i64;
-}
-
-pub fn apu_park_steps(gba: &mut Gba) {
-    gba.apu.channel1.next_step = GBA_NO_STEP;
-    gba.apu.channel2.next_step = GBA_NO_STEP;
-    gba.apu.channel3.next_step = GBA_NO_STEP;
-    gba.apu.channel4.next_step = GBA_NO_STEP;
-    gba.apu.channel4.div_next = GBA_NO_STEP;
-}
-
-// PORT: Nim `timer_overflow(apu: APU; timer)` (name settled in PORT_NOTES).
-pub fn timer_overflow_apu(gba: &mut Gba, timer: isize) -> bool {
-    timer_overflow_dma_channels(gba, timer)
-}
-
-pub fn tick_frame_sequencer(gba: &mut Gba) {
-    const OBS: u32 = FRAME_SEQ_PERIOD as u32;
-    ch1_settle(gba);
-    ch1_catchup_at(gba, OBS);
-    ch2_catchup_at(gba, OBS);
-    ch3_catchup_at(gba, OBS);
-    ch4_catchup_at(gba, OBS);
-    if gba.apu.frame_sequencer_stage == PSG_SEQ_SKIP {
-        gba.apu.frame_sequencer_stage = 0;
-        gba.apu.first_half_of_length_period = false;
-        gba.scheduler.schedule(FRAME_SEQ_PERIOD, etAPUFrameSeq);
-        return;
-    }
-    if gba.apu.frame_sequencer_stage == PSG_SEQ_FIRST {
-        gba.apu.frame_sequencer_stage = 0;
-    }
-    if halted(&gba.cpu) {
-        gba.apu.channel1.s0_slow = false;
-    }
-    psg_seq_step(gba);
-    gba.scheduler.schedule(FRAME_SEQ_PERIOD, etAPUFrameSeq);
-}
-
-#[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
-pub fn queue_frame(gba: &mut Gba, out_l: i16, out_r: i16) {
-    let pos = gba.apu.buffer_pos as usize;
-    gba.apu.buffer[pos] = out_l;
-    gba.apu.buffer[pos + 1] = out_r;
-    gba.apu.buffer_pos += 2;
-    if gba.apu.buffer_pos >= APU_BUFFER_SIZE {
-        if gba.apu.master_muted {
-            for i in 0..APU_BUFFER_SIZE as usize {
-                gba.apu.buffer[i] = 0i16;
-            }
-        } else if gba.apu.master_volume_factor != 256 {
-            let vf = gba.apu.master_volume_factor;
-            for i in 0..APU_BUFFER_SIZE as usize {
-                gba.apu.buffer[i] = (((gba.apu.buffer[i] as i32) * vf) >> 8) as i16;
-            }
+    #[inline]
+    pub fn apu_next_step(&mut self) -> CycleCount {
+        let apu = &self.apu;
+        let mut result = apu.channel1.next_step;
+        if apu.channel2.next_step < result {
+            result = apu.channel2.next_step;
         }
-        let mut queue_len = APU_BUFFER_SIZE;
-        if gba.apu.turbo {
-            if gba.apu.pitch_correct_ff && !gba.apu.silent {
-                ensure_stretch(gba);
-                let apu = &mut gba.apu;
-                let mut i = 0usize;
-                while i < APU_BUFFER_SIZE as usize {
-                    let (l, r) = (apu.buffer[i] as f32, apu.buffer[i + 1] as f32);
-                    apu.stretch.as_mut().unwrap().push(l, r);
-                    i += 2;
+        if apu.channel3.next_step < result {
+            result = apu.channel3.next_step;
+        }
+        if apu.channel4.next_step < result {
+            result = apu.channel4.next_step;
+        }
+        result
+    }
+
+    #[inline]
+    pub fn apu_rebase(&mut self, base: CycleCount) {
+        macro_rules! adj {
+            ($ch:expr) => {
+                if $ch.next_step != GBA_NO_STEP {
+                    $ch.next_step -= base;
                 }
-                let mut o = 0usize;
-                for _f in 0..(APU_BUFFER_SIZE / 4) {
-                    let (l, r) = apu.stretch.as_mut().unwrap().pull();
-                    apu.buffer[o] = l.clamp(-32768.0f32, 32767.0f32) as i16;
-                    apu.buffer[o + 1] = r.clamp(-32768.0f32, 32767.0f32) as i16;
-                    o += 2;
+            };
+        }
+        adj!(self.apu.channel1);
+        adj!(self.apu.channel2);
+        adj!(self.apu.channel3);
+        adj!(self.apu.channel4);
+        if self.apu.channel4.div_next != GBA_NO_STEP {
+            self.apu.channel4.div_next -= base;
+        }
+        self.apu.channel1.last_step_at = GBA_NO_STEP;
+        self.apu.channel2.last_step_at = GBA_NO_STEP;
+        self.ch1_settle();
+        if self.apu.channel1.kill_at != GBA_NO_STEP {
+            self.apu.channel1.kill_at -= base;
+        }
+        if self.apu.power_on_at != GBA_NO_STEP {
+            self.apu.power_on_at = if self.apu.power_on_at >= base { self.apu.power_on_at - base } else { GBA_NO_STEP };
+        }
+        self.apu.dma_channels.last_update_cycle[0] -= base as i64;
+        self.apu.dma_channels.last_update_cycle[1] -= base as i64;
+    }
+
+    pub fn apu_park_steps(&mut self) {
+        self.apu.channel1.next_step = GBA_NO_STEP;
+        self.apu.channel2.next_step = GBA_NO_STEP;
+        self.apu.channel3.next_step = GBA_NO_STEP;
+        self.apu.channel4.next_step = GBA_NO_STEP;
+        self.apu.channel4.div_next = GBA_NO_STEP;
+    }
+
+    // PORT: Nim `timer_overflow(apu: APU; timer)` (name settled in PORT_NOTES).
+    pub fn timer_overflow_apu(&mut self, timer: isize) -> bool {
+        self.timer_overflow_dma_channels(timer)
+    }
+
+    pub fn tick_frame_sequencer(&mut self) {
+        const OBS: u32 = FRAME_SEQ_PERIOD as u32;
+        self.ch1_settle();
+        ch1_catchup_at(self, OBS);
+        ch2_catchup_at(self, OBS);
+        ch3_catchup_at(self, OBS);
+        ch4_catchup_at(self, OBS);
+        if self.apu.frame_sequencer_stage == PSG_SEQ_SKIP {
+            self.apu.frame_sequencer_stage = 0;
+            self.apu.first_half_of_length_period = false;
+            self.scheduler.schedule(FRAME_SEQ_PERIOD, etAPUFrameSeq);
+            return;
+        }
+        if self.apu.frame_sequencer_stage == PSG_SEQ_FIRST {
+            self.apu.frame_sequencer_stage = 0;
+        }
+        if self.cpu.halted() {
+            self.apu.channel1.s0_slow = false;
+        }
+        psg_seq_step(self);
+        self.scheduler.schedule(FRAME_SEQ_PERIOD, etAPUFrameSeq);
+    }
+
+    #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
+    pub fn queue_frame(&mut self, out_l: i16, out_r: i16) {
+        let pos = self.apu.buffer_pos as usize;
+        self.apu.buffer[pos] = out_l;
+        self.apu.buffer[pos + 1] = out_r;
+        self.apu.buffer_pos += 2;
+        if self.apu.buffer_pos >= APU_BUFFER_SIZE {
+            if self.apu.master_muted {
+                for i in 0..APU_BUFFER_SIZE as usize {
+                    self.apu.buffer[i] = 0i16;
                 }
-                queue_len = o as isize;
+            } else if self.apu.master_volume_factor != 256 {
+                let vf = self.apu.master_volume_factor;
+                for i in 0..APU_BUFFER_SIZE as usize {
+                    self.apu.buffer[i] = (((self.apu.buffer[i] as i32) * vf) >> 8) as i16;
+                }
+            }
+            let mut queue_len = APU_BUFFER_SIZE;
+            if self.apu.turbo {
+                if self.apu.pitch_correct_ff && !self.apu.silent {
+                    self.ensure_stretch();
+                    let apu = &mut self.apu;
+                    let mut i = 0usize;
+                    while i < APU_BUFFER_SIZE as usize {
+                        let (l, r) = (apu.buffer[i] as f32, apu.buffer[i + 1] as f32);
+                        apu.stretch.as_mut().unwrap().push(l, r);
+                        i += 2;
+                    }
+                    let mut o = 0usize;
+                    for _f in 0..(APU_BUFFER_SIZE / 4) {
+                        let (l, r) = apu.stretch.as_mut().unwrap().pull();
+                        apu.buffer[o] = l.clamp(-32768.0f32, 32767.0f32) as i16;
+                        apu.buffer[o + 1] = r.clamp(-32768.0f32, 32767.0f32) as i16;
+                        o += 2;
+                    }
+                    queue_len = o as isize;
+                } else {
+                    let apu = &mut self.apu;
+                    apu.stretch_engaged = false;
+                    let mut o = 0usize;
+                    let mut i = 0usize;
+                    while i < APU_BUFFER_SIZE as usize {
+                        apu.buffer[o] = apu.buffer[i];
+                        apu.buffer[o + 1] = apu.buffer[i + 1];
+                        o += 2;
+                        i += 4;
+                    }
+                    queue_len = o as isize;
+                }
             } else {
-                let apu = &mut gba.apu;
-                apu.stretch_engaged = false;
-                let mut o = 0usize;
-                let mut i = 0usize;
-                while i < APU_BUFFER_SIZE as usize {
-                    apu.buffer[o] = apu.buffer[i];
-                    apu.buffer[o + 1] = apu.buffer[i + 1];
-                    o += 2;
-                    i += 4;
-                }
-                queue_len = o as isize;
+                self.apu.stretch_engaged = false;
             }
+            let dump = audio_dump_dest();
+            if dump {
+                // PORT: Nim `dump.writeBuffer(addr apu.buffer[0], queue_len * 2)`
+                // (native-endian int16s), then flushFile.
+                use std::io::Write;
+                let mut bytes: Vec<u8> = Vec::with_capacity(queue_len as usize * 2);
+                for i in 0..queue_len as usize {
+                    bytes.extend_from_slice(&self.apu.buffer[i].to_ne_bytes());
+                }
+                audio_dump_file.with_borrow_mut(|f| {
+                    if let Some(f) = f.as_mut() {
+                        let _ = f.write_all(&bytes);
+                        let _ = f.flush();
+                    }
+                });
+            }
+            if self.apu.owns_audio {
+                if !self.apu.sync {
+                    audio_clear();
+                }
+                while audio_queued() > APU_SYNC_BACKSTOP_BYTES {
+                    audio_wait(1);
+                }
+                // PORT: Nim `audio_put(addr apu.buffer[0], queue_len * sizeof(int16))` (bytes).
+                audio_put_s16(&self.apu.buffer[..queue_len as usize]);
+            }
+            self.apu.buffer_pos = 0;
+        }
+    }
+
+    // PORT: no Nim counterpart; the wasm path's `appendAudioSample`, as gb/apu.rs.
+    pub fn audio_out_push(&mut self, left: f32, right: f32) {
+        crate::common::web_audio::append_audio_sample(left, right);
+    }
+
+    pub fn get_sample(&mut self) {
+        if self.apu.silent {
+            if self.apu.channel1.kill_at != GBA_NO_STEP {
+                self.ch1_settle();
+                if self.apu.channel1.enabled {
+                    ch1_catchup_at(self, APU_SAMPLE_PERIOD as u32);
+                }
+            }
+            self.apu.stretch_engaged = false;
+            #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
+            {
+                if !self.apu.lookahead {
+                    self.queue_frame(0, 0);
+                }
+            }
+            self.scheduler.schedule(APU_SAMPLE_PERIOD, etAPUSample);
+            return;
+        }
+        const OBS: u32 = APU_SAMPLE_PERIOD as u32;
+        self.ch1_settle();
+        if self.apu.channel1.enabled {
+            ch1_catchup_at(self, OBS);
+        }
+        if self.apu.channel2.enabled {
+            ch2_catchup_at(self, OBS);
+        }
+        if self.apu.channel3.enabled {
+            ch3_catchup_at(self, OBS);
+        }
+        if self.apu.channel4.enabled {
+            ch4_catchup_at(self, OBS);
+        }
+        let apu = &self.apu;
+        let ch1 = if apu.channel_mask[0] { apu.channel1.sq_get_amplitude() } else { 0i16 };
+        let ch2 = if apu.channel_mask[1] { apu.channel2.sq_get_amplitude() } else { 0i16 };
+        let ch3 = if apu.channel_mask[2] { apu.channel3.ch3_get_amplitude() } else { 0i16 };
+        let ch4 = if apu.channel_mask[3] { apu.channel4.ch4_get_amplitude() } else { 0i16 };
+        let psg_muted = apu.soundcnt_h.sound_volume() == 3;
+        let l = apu.soundcnt_l;
+        let psg_sound_left: i16 = if psg_muted {
+            0i16
         } else {
-            gba.apu.stretch_engaged = false;
-        }
-        let dump = audio_dump_dest();
-        if dump {
-            // PORT: Nim `dump.writeBuffer(addr apu.buffer[0], queue_len * 2)`
-            // (native-endian int16s), then flushFile.
-            use std::io::Write;
-            let mut bytes: Vec<u8> = Vec::with_capacity(queue_len as usize * 2);
-            for i in 0..queue_len as usize {
-                bytes.extend_from_slice(&gba.apu.buffer[i].to_ne_bytes());
+            ch1 * (l.channel_1_left() as i16)
+                + ch2 * (l.channel_2_left() as i16)
+                + ch3 * (l.channel_3_left() as i16)
+                + ch4 * (l.channel_4_left() as i16)
+        };
+        let psg_sound_right: i16 = if psg_muted {
+            0i16
+        } else {
+            ch1 * (l.channel_1_right() as i16)
+                + ch2 * (l.channel_2_right() as i16)
+                + ch3 * (l.channel_3_right() as i16)
+                + ch4 * (l.channel_4_right() as i16)
+        };
+        let shift: isize = if psg_muted { 5 } else { 5 - apu.soundcnt_h.sound_volume() as isize };
+        let psg_left = ((psg_sound_left as i32) * ((l.left_volume() as i32) + 1)) >> shift;
+        let psg_right = ((psg_sound_right as i32) * ((l.right_volume() as i32) + 1)) >> shift;
+        let (mut raw_dma_a, mut raw_dma_b) = self.dma_channels_get_amplitude();
+        let mp2k_subst = self.mp2k_hle
+            && self.mp2k.is_some()
+            && self.mp2k_ref().engaged
+            && !self.mp2k_ref().fifo_foreign
+            && self.mixer_live();
+        let mp2k_watch = self.mp2k_hle
+            && self.mp2k.is_some()
+            && self.mp2k_ref().engaged
+            && self.mp2k_ref().fifo_foreign
+            && self.mixer_live()
+            && self.mp2k_ref().unlatch_watch;
+        #[cfg(feature = "mp2kwav")]
+        {
+            // The game's own FIFO output for A/B calibration, over the same span as
+            // the HLE capture; with the HLE disabled, the whole run
+            if !(self.mp2k_hle && self.mp2k.is_some())
+                || mp2k_subst
+                || mp2k_watch
+                || (self.gs_bon.is_some() && self.gs_bon_ref().engaged)
+            {
+                realDmaCapture.with(|c| {
+                    let mut c = c.borrow_mut();
+                    c.push(raw_dma_a);
+                    c.push(raw_dma_b);
+                });
             }
-            audio_dump_file.with_borrow_mut(|f| {
-                if let Some(f) = f.as_mut() {
-                    let _ = f.write_all(&bytes);
-                    let _ = f.flush();
+        }
+        let mut fine_a = 0.0f32;
+        let mut fine_b = 0.0f32;
+        if mp2k_subst {
+            let (hl, hr) = self.render_sample();
+            let m = self.mp2k();
+            m.real_abs_a += (raw_dma_a as isize).abs() as i64;
+            m.real_abs_b += (raw_dma_b as isize).abs() as i64;
+            m.hle_abs_l += (hl as isize).abs() as i64;
+            m.hle_abs_r += (hr as isize).abs() as i64;
+            m.ab_n += 1;
+            if m.overlay_hold > 0 {
+                // Overlay passthrough (on_frame): emit the real stream, keep rendering
+                #[cfg(feature = "mp2kwav")]
+                {
+                    // The capture reflects what is actually emitted
+                    mp2kWavCapture.with(|c| {
+                        let mut c = c.borrow_mut();
+                        if c.len() >= 2 {
+                            let n = c.len();
+                            c[n - 2] = raw_dma_a;
+                            c[n - 1] = raw_dma_b;
+                        }
+                    });
                 }
-            });
-        }
-        if gba.apu.owns_audio {
-            if !gba.apu.sync {
-                audio_clear();
+            } else {
+                raw_dma_a = hl;
+                raw_dma_b = hr;
+                fine_a = m.fine_a - hl as f32;
+                fine_b = m.fine_b - hr as f32;
             }
-            while audio_queued() > APU_SYNC_BACKSTOP_BYTES {
-                audio_wait(1);
-            }
-            // PORT: Nim `audio_put(addr apu.buffer[0], queue_len * sizeof(int16))` (bytes).
-            audio_put_s16(&gba.apu.buffer[..queue_len as usize]);
-        }
-        gba.apu.buffer_pos = 0;
-    }
-}
-
-// PORT: no Nim counterpart; the wasm path's `appendAudioSample`, as gb/apu.rs.
-pub fn audio_out_push(_gba: &mut Gba, left: f32, right: f32) {
-    crate::common::web_audio::append_audio_sample(left, right);
-}
-
-pub fn get_sample(gba: &mut Gba) {
-    if gba.apu.silent {
-        if gba.apu.channel1.kill_at != GBA_NO_STEP {
-            ch1_settle(gba);
-            if gba.apu.channel1.enabled {
-                ch1_catchup_at(gba, APU_SAMPLE_PERIOD as u32);
-            }
-        }
-        gba.apu.stretch_engaged = false;
-        #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
-        {
-            if !gba.apu.lookahead {
-                queue_frame(gba, 0, 0);
-            }
-        }
-        gba.scheduler.schedule(APU_SAMPLE_PERIOD, etAPUSample);
-        return;
-    }
-    const OBS: u32 = APU_SAMPLE_PERIOD as u32;
-    ch1_settle(gba);
-    if gba.apu.channel1.enabled {
-        ch1_catchup_at(gba, OBS);
-    }
-    if gba.apu.channel2.enabled {
-        ch2_catchup_at(gba, OBS);
-    }
-    if gba.apu.channel3.enabled {
-        ch3_catchup_at(gba, OBS);
-    }
-    if gba.apu.channel4.enabled {
-        ch4_catchup_at(gba, OBS);
-    }
-    let apu = &gba.apu;
-    let ch1 = if apu.channel_mask[0] { sq_get_amplitude(&apu.channel1) } else { 0i16 };
-    let ch2 = if apu.channel_mask[1] { sq_get_amplitude(&apu.channel2) } else { 0i16 };
-    let ch3 = if apu.channel_mask[2] { ch3_get_amplitude(&apu.channel3) } else { 0i16 };
-    let ch4 = if apu.channel_mask[3] { ch4_get_amplitude(&apu.channel4) } else { 0i16 };
-    let psg_muted = apu.soundcnt_h.sound_volume() == 3;
-    let l = apu.soundcnt_l;
-    let psg_sound_left: i16 = if psg_muted {
-        0i16
-    } else {
-        ch1 * (l.channel_1_left() as i16)
-            + ch2 * (l.channel_2_left() as i16)
-            + ch3 * (l.channel_3_left() as i16)
-            + ch4 * (l.channel_4_left() as i16)
-    };
-    let psg_sound_right: i16 = if psg_muted {
-        0i16
-    } else {
-        ch1 * (l.channel_1_right() as i16)
-            + ch2 * (l.channel_2_right() as i16)
-            + ch3 * (l.channel_3_right() as i16)
-            + ch4 * (l.channel_4_right() as i16)
-    };
-    let shift: isize = if psg_muted { 5 } else { 5 - apu.soundcnt_h.sound_volume() as isize };
-    let psg_left = ((psg_sound_left as i32) * ((l.left_volume() as i32) + 1)) >> shift;
-    let psg_right = ((psg_sound_right as i32) * ((l.right_volume() as i32) + 1)) >> shift;
-    let (mut raw_dma_a, mut raw_dma_b) = dma_channels_get_amplitude(gba);
-    let mp2k_subst =
-        gba.mp2k_hle && gba.mp2k.is_some() && gba.mp2k_ref().engaged && !gba.mp2k_ref().fifo_foreign && mixer_live(gba);
-    let mp2k_watch = gba.mp2k_hle
-        && gba.mp2k.is_some()
-        && gba.mp2k_ref().engaged
-        && gba.mp2k_ref().fifo_foreign
-        && mixer_live(gba)
-        && gba.mp2k_ref().unlatch_watch;
-    #[cfg(feature = "mp2kwav")]
-    {
-        // The game's own FIFO output for A/B calibration, over the same span as
-        // the HLE capture; with the HLE disabled, the whole run
-        if !(gba.mp2k_hle && gba.mp2k.is_some())
-            || mp2k_subst
-            || mp2k_watch
-            || (gba.gs_bon.is_some() && gba.gs_bon_ref().engaged)
-        {
-            realDmaCapture.with(|c| {
-                let mut c = c.borrow_mut();
-                c.push(raw_dma_a);
-                c.push(raw_dma_b);
-            });
-        }
-    }
-    let mut fine_a = 0.0f32;
-    let mut fine_b = 0.0f32;
-    if mp2k_subst {
-        let (hl, hr) = render_sample(gba);
-        let m = gba.mp2k();
-        m.real_abs_a += (raw_dma_a as isize).abs() as i64;
-        m.real_abs_b += (raw_dma_b as isize).abs() as i64;
-        m.hle_abs_l += (hl as isize).abs() as i64;
-        m.hle_abs_r += (hr as isize).abs() as i64;
-        m.ab_n += 1;
-        if m.overlay_hold > 0 {
-            // Overlay passthrough (on_frame): emit the real stream, keep rendering
+        } else if mp2k_watch {
+            let (hl, hr) = self.render_sample();
+            let m = self.mp2k();
+            m.real_abs_a += (raw_dma_a as isize).abs() as i64;
+            m.real_abs_b += (raw_dma_b as isize).abs() as i64;
+            m.hle_abs_l += (hl as isize).abs() as i64;
+            m.hle_abs_r += (hr as isize).abs() as i64;
+            m.ab_n += 1;
             #[cfg(feature = "mp2kwav")]
             {
-                // The capture reflects what is actually emitted
+                // The capture reflects what is actually emitted (the real stream)
                 mp2kWavCapture.with(|c| {
                     let mut c = c.borrow_mut();
                     if c.len() >= 2 {
@@ -484,268 +518,245 @@ pub fn get_sample(gba: &mut Gba) {
                     }
                 });
             }
-        } else {
+        } else if self.mp2k_hle && self.gs_bon.is_some() && self.gs_bon_ref().engaged {
+            let (hl, hr) = self.gs_render_sample();
             raw_dma_a = hl;
             raw_dma_b = hr;
-            fine_a = m.fine_a - hl as f32;
-            fine_b = m.fine_b - hr as f32;
         }
-    } else if mp2k_watch {
-        let (hl, hr) = render_sample(gba);
-        let m = gba.mp2k();
-        m.real_abs_a += (raw_dma_a as isize).abs() as i64;
-        m.real_abs_b += (raw_dma_b as isize).abs() as i64;
-        m.hle_abs_l += (hl as isize).abs() as i64;
-        m.hle_abs_r += (hr as isize).abs() as i64;
-        m.ab_n += 1;
-        #[cfg(feature = "mp2kwav")]
-        {
-            // The capture reflects what is actually emitted (the real stream)
-            mp2kWavCapture.with(|c| {
-                let mut c = c.borrow_mut();
-                if c.len() >= 2 {
-                    let n = c.len();
-                    c[n - 2] = raw_dma_a;
-                    c[n - 1] = raw_dma_b;
-                }
-            });
-        }
-    } else if gba.mp2k_hle && gba.gs_bon.is_some() && gba.gs_bon_ref().engaged {
-        let (hl, hr) = gs_render_sample(gba);
-        raw_dma_a = hl;
-        raw_dma_b = hr;
-    }
-    let apu = &gba.apu;
-    let h = apu.soundcnt_h;
-    let dma_a = if apu.channel_mask[4] { raw_dma_a } else { 0i16 };
-    let dma_b = if apu.channel_mask[5] { raw_dma_b } else { 0i16 };
-    let dma_a_scaled = (dma_a as i32) << h.dma_sound_a_volume();
-    let dma_b_scaled = (dma_b as i32) << h.dma_sound_b_volume();
-    let dma_left = dma_a_scaled * (h.dma_sound_a_left() as i32) + dma_b_scaled * (h.dma_sound_b_left() as i32);
-    let dma_right = dma_a_scaled * (h.dma_sound_a_right() as i32) + dma_b_scaled * (h.dma_sound_b_right() as i32);
-    let fine_ga = if apu.channel_mask[4] { (1i32 << (h.dma_sound_a_volume() as isize)) as f32 } else { 0.0f32 };
-    let fine_gb = if apu.channel_mask[5] { (1i32 << (h.dma_sound_b_volume() as isize)) as f32 } else { 0.0f32 };
-    let fine_left = fine_a * fine_ga * (h.dma_sound_a_left() as f32) + fine_b * fine_gb * (h.dma_sound_b_left() as f32);
-    let fine_right =
-        fine_a * fine_ga * (h.dma_sound_a_right() as f32) + fine_b * fine_gb * (h.dma_sound_b_right() as f32);
-    let bias = (apu.soundbias.bias_level() as i32) << 1;
-    let dac_mask = 0x3FFi32 & !(((1isize << (apu.soundbias.amplitude_resolution() as isize)) - 1) as i32);
-    let stopped = gba.cpu.stopped;
-    let total_left: i16 = if stopped {
-        0i16
-    } else {
-        ((core::cmp::max(0i32, core::cmp::min(0x3FFi32, psg_left + dma_left + bias)) & dac_mask) - bias) as i16
-    };
-    let total_right: i16 = if stopped {
-        0i16
-    } else {
-        ((core::cmp::max(0i32, core::cmp::min(0x3FFi32, psg_right + dma_right + bias)) & dac_mask) - bias) as i16
-    };
-    let emit_left = if stopped { 0.0f32 } else { ((total_left as f32) + fine_left) * 32.0f32 };
-    let emit_right = if stopped { 0.0f32 } else { ((total_right as f32) + fine_right) * 32.0f32 };
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if gba_audio_dump_on.get() {
-            if gba_audio_dump_fine.get() {
-                gba_audio_dump_write(
-                    emit_left.clamp(-32768.0f32, 32767.0f32) as i16,
-                    emit_right.clamp(-32768.0f32, 32767.0f32) as i16,
-                );
-            } else {
-                gba_audio_dump_write(total_left, total_right);
-            }
-        }
-    }
-    #[cfg(feature = "test_harness")]
-    {
-        let _ = (emit_left, emit_right);
-    }
-    #[cfg(all(not(feature = "test_harness"), target_arch = "wasm32"))]
-    {
-        let sl = emit_left / 32768.0f32;
-        let sr = emit_right / 32768.0f32;
-        if !gba.apu.turbo {
-            gba.apu.stretch_engaged = false;
-            audio_out_push(gba, sl, sr);
-        } else if gba.apu.pitch_correct_ff {
-            ensure_stretch(gba);
-            gba.apu.stretch.as_mut().unwrap().push(sl, sr);
-            gba.apu.turbo_parity = !gba.apu.turbo_parity;
-            if gba.apu.turbo_parity {
-                let (ol, orr) = gba.apu.stretch.as_mut().unwrap().pull();
-                audio_out_push(gba, ol, orr);
-            }
+        let apu = &self.apu;
+        let h = apu.soundcnt_h;
+        let dma_a = if apu.channel_mask[4] { raw_dma_a } else { 0i16 };
+        let dma_b = if apu.channel_mask[5] { raw_dma_b } else { 0i16 };
+        let dma_a_scaled = (dma_a as i32) << h.dma_sound_a_volume();
+        let dma_b_scaled = (dma_b as i32) << h.dma_sound_b_volume();
+        let dma_left = dma_a_scaled * (h.dma_sound_a_left() as i32) + dma_b_scaled * (h.dma_sound_b_left() as i32);
+        let dma_right = dma_a_scaled * (h.dma_sound_a_right() as i32) + dma_b_scaled * (h.dma_sound_b_right() as i32);
+        let fine_ga = if apu.channel_mask[4] { (1i32 << (h.dma_sound_a_volume() as isize)) as f32 } else { 0.0f32 };
+        let fine_gb = if apu.channel_mask[5] { (1i32 << (h.dma_sound_b_volume() as isize)) as f32 } else { 0.0f32 };
+        let fine_left =
+            fine_a * fine_ga * (h.dma_sound_a_left() as f32) + fine_b * fine_gb * (h.dma_sound_b_left() as f32);
+        let fine_right =
+            fine_a * fine_ga * (h.dma_sound_a_right() as f32) + fine_b * fine_gb * (h.dma_sound_b_right() as f32);
+        let bias = (apu.soundbias.bias_level() as i32) << 1;
+        let dac_mask = 0x3FFi32 & !(((1isize << (apu.soundbias.amplitude_resolution() as isize)) - 1) as i32);
+        let stopped = self.cpu.stopped;
+        let total_left: i16 = if stopped {
+            0i16
         } else {
-            gba.apu.stretch_engaged = false;
-            gba.apu.turbo_parity = !gba.apu.turbo_parity;
-            if gba.apu.turbo_parity {
-                audio_out_push(gba, sl, sr);
-            }
-        }
-    }
-    #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
-    {
-        let mut out_l = emit_left.clamp(-32768.0f32, 32767.0f32) as i16;
-        let mut out_r = emit_right.clamp(-32768.0f32, 32767.0f32) as i16;
-        if gba.apu.audio_lowpass {
-            let apu = &mut gba.apu;
-            apu.lp_left += AUDIO_LOWPASS_ALPHA * ((out_l as f32) - apu.lp_left);
-            apu.lp_right += AUDIO_LOWPASS_ALPHA * ((out_r as f32) - apu.lp_right);
-            out_l = apu.lp_left.clamp(-32768.0f32, 32767.0f32) as i16;
-            out_r = apu.lp_right.clamp(-32768.0f32, 32767.0f32) as i16;
-        }
-        queue_frame(gba, out_l, out_r);
-    }
-    gba.scheduler.schedule(APU_SAMPLE_PERIOD, etAPUSample);
-}
-
-pub fn gba_psg_read(gba: &mut Gba, address: u32) -> u8 {
-    let nr = GBA_PSG_NR[(address - 0x60) as usize] as isize;
-    if nr < 0 {
-        return 0u8;
-    }
-    let mut result = psg_read_bits(gba, nr);
-    let ch3 = &gba.apu.channel3;
-    if nr == NR30 {
-        result = result | (ch3.wave_ram_bank << 6) | (if ch3.wave_ram_dimension { 0x20u8 } else { 0u8 });
-    } else if nr == NR32 {
-        result = result | (if ch3.volume_force { 0x80u8 } else { 0u8 });
-    }
-    result
-}
-
-// PORT: Nim `[]`(apu: APU; io_addr).
-pub fn apu_read(gba: &mut Gba, io_addr: u32) -> u8 {
-    if io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH {
-        ch3_wave_read(gba, (io_addr - WAVE_RAM_LOW) as isize)
-    } else if psg_in_range(io_addr) {
-        gba_psg_read(gba, io_addr)
-    } else if dma_channels_in_range(io_addr) {
-        dma_channels_read(gba, io_addr)
-    } else {
-        match io_addr {
-            0x80..=0x81 => read(gba.apu.soundcnt_l, (io_addr & 1) as isize),
-            0x82..=0x83 => read(gba.apu.soundcnt_h, (io_addr & 1) as isize),
-            0x84 => {
-                ch1_settle(gba);
-                let apu = &gba.apu;
-                (if apu.sound_enabled { 0x80u8 } else { 0u8 })
-                    | (if apu.channel4.enabled { 0b1000u8 } else { 0u8 })
-                    | (if apu.channel3.enabled { 0b0100u8 } else { 0u8 })
-                    | (if apu.channel2.enabled { 0b0010u8 } else { 0u8 })
-                    | (if apu.channel1.enabled { 0b0001u8 } else { 0u8 })
-            }
-            0x85 | 0x86 | 0x87 => 0u8,
-            0x88..=0x89 => read(gba.apu.soundbias, (io_addr & 1) as isize),
-            0x8A | 0x8B => 0u8,
-            _ => read_open_bus_value(gba, io_addr),
-        }
-    }
-}
-
-// PORT: Nim `[]=`(apu: APU; io_addr; value).
-pub fn apu_write(gba: &mut Gba, io_addr: u32, value: u8) {
-    if !(gba.apu.sound_enabled
-        || (io_addr >= 0x82 && io_addr <= 0x89)
-        || (io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH))
-    {
-        return;
-    }
-    if ch1_in_range(io_addr) {
-        ch1_settle(gba);
-        ch1_catchup(gba);
-    } else if ch2_in_range(io_addr) {
-        ch2_catchup(gba);
-    } else if ch3_in_range(io_addr) {
-        ch3_catchup(gba);
-    } else if ch4_in_range(io_addr) {
-        ch4_catchup(gba);
-    } else if io_addr == 0x84 {
-        ch1_settle(gba);
-        apu_catchup_all(gba);
-    }
-    if psg_in_range(io_addr) {
-        let nr = GBA_PSG_NR[(io_addr - 0x60) as usize] as isize;
-        if nr >= 0 {
-            psg_write_reg(gba, nr, value);
-        }
-    } else if io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH {
-        ch3_wave_write(gba, (io_addr - WAVE_RAM_LOW) as isize, value);
-    } else if dma_channels_in_range(io_addr) {
-        dma_channels_write(gba, io_addr, value);
-    } else {
-        match io_addr {
-            0x80 => {
-                gba.apu.soundcnt_l = SOUNDCNT_L((gba.apu.soundcnt_l.0 & 0xFF00u16) | ((value as u16) & 0x77u16));
-            }
-            0x81 => {
-                gba.apu.soundcnt_l = SOUNDCNT_L((gba.apu.soundcnt_l.0 & 0x00FFu16) | ((value as u16) << 8));
-            }
-            0x82 => {
-                gba.apu.soundcnt_h = SOUNDCNT_H((gba.apu.soundcnt_h.0 & 0xFF00u16) | ((value as u16) & 0x0Fu16));
-            }
-            0x83 => {
-                if bit(value, 3) {
-                    fifo_reset(gba, 0, true);
-                }
-                if bit(value, 7) {
-                    fifo_reset(gba, 1, true);
-                }
-                gba.apu.soundcnt_h = SOUNDCNT_H((gba.apu.soundcnt_h.0 & 0x00FFu16) | (((value as u16) & 0x77u16) << 8));
-            }
-            0x84 => {
-                if (value & 0x80) == 0 && gba.apu.sound_enabled {
-                    for addr in 0x60u32..=0x81u32 {
-                        apu_write(gba, addr, 0x00u8);
-                    }
-                    let apu = &mut gba.apu;
-                    apu.sound_enabled = false;
-                    apu.channel1.wave_duty_position = 0;
-                    apu.channel2.wave_duty_position = 0;
-                    apu.channel3.wave_ram_position = 0;
-                    apu.channel1.next_step = GBA_NO_STEP;
-                    apu.channel2.next_step = GBA_NO_STEP;
-                    apu.channel3.next_step = GBA_NO_STEP;
-                    apu.channel4.next_step = GBA_NO_STEP;
-                    apu.channel4.div_next = GBA_NO_STEP;
-                    apu.channel4.div_counter = 0;
-                    apu.channel1.frequency_shadow = 0;
-                    if FIFO_MASTER_RESET {
-                        fifo_reset(gba, 0, false);
-                        fifo_reset(gba, 1, false);
-                    }
-                } else if (value & 0x80) > 0 && !gba.apu.sound_enabled {
-                    gba.apu.sound_enabled = true;
-                    gba.apu.channel3.wave_ram_sample_buffer = 0;
-                    let at = gba.scheduler.cycles + 1;
-                    let anchor = at + ((PSG_S0_APU_PHASE + 4 - ((at & 3) as u32)) & 3) as CycleCount;
-                    gba.apu.channel1.s0_anchor = (anchor & 31) as u8;
-                    gba.apu.channel1.sweep_armed = true;
-                    gba.apu.channel1.s0_slow = true;
-                    gba.apu.channel1.s0_after_shift = 0;
-                    let e = gba.scheduler.pending_at(etAPUFrameSeq);
-                    let move_ = (anchor + PSG_SEQ_GRID as CycleCount - e) & 15;
-                    if move_ != 0 {
-                        gba.scheduler.clear(etAPUFrameSeq);
-                        let c = (e + move_ - gba.scheduler.cycles) as isize;
-                        gba.scheduler.schedule(c, etAPUFrameSeq);
-                    }
-                    let to_edge = e + move_ - gba.scheduler.cycles;
-                    let skip = to_edge < (FRAME_SEQ_PERIOD / 2) as CycleCount;
-                    let apu = &mut gba.apu;
-                    apu.frame_sequencer_stage = if skip { PSG_SEQ_SKIP } else { PSG_SEQ_FIRST };
-                    apu.first_half_of_length_period = skip;
-                    apu.power_on_at = gba.scheduler.cycles;
-                    apu.channel1.length_counter = 0;
-                    apu.channel2.length_counter = 0;
-                    apu.channel3.length_counter = 0;
-                    apu.channel4.length_counter = 0;
+            ((core::cmp::max(0i32, core::cmp::min(0x3FFi32, psg_left + dma_left + bias)) & dac_mask) - bias) as i16
+        };
+        let total_right: i16 = if stopped {
+            0i16
+        } else {
+            ((core::cmp::max(0i32, core::cmp::min(0x3FFi32, psg_right + dma_right + bias)) & dac_mask) - bias) as i16
+        };
+        let emit_left = if stopped { 0.0f32 } else { ((total_left as f32) + fine_left) * 32.0f32 };
+        let emit_right = if stopped { 0.0f32 } else { ((total_right as f32) + fine_right) * 32.0f32 };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if gba_audio_dump_on.get() {
+                if gba_audio_dump_fine.get() {
+                    gba_audio_dump_write(
+                        emit_left.clamp(-32768.0f32, 32767.0f32) as i16,
+                        emit_right.clamp(-32768.0f32, 32767.0f32) as i16,
+                    );
+                } else {
+                    gba_audio_dump_write(total_left, total_right);
                 }
             }
-            0x85 => {}
-            0x88..=0x89 => write(&mut gba.apu.soundbias, value, (io_addr & 1) as isize),
-            0xA8..=0xAF => {}
-            _ => {}
+        }
+        #[cfg(feature = "test_harness")]
+        {
+            let _ = (emit_left, emit_right);
+        }
+        #[cfg(all(not(feature = "test_harness"), target_arch = "wasm32"))]
+        {
+            let sl = emit_left / 32768.0f32;
+            let sr = emit_right / 32768.0f32;
+            if !self.apu.turbo {
+                self.apu.stretch_engaged = false;
+                self.audio_out_push(sl, sr);
+            } else if self.apu.pitch_correct_ff {
+                self.ensure_stretch();
+                self.apu.stretch.as_mut().unwrap().push(sl, sr);
+                self.apu.turbo_parity = !self.apu.turbo_parity;
+                if self.apu.turbo_parity {
+                    let (ol, orr) = self.apu.stretch.as_mut().unwrap().pull();
+                    self.audio_out_push(ol, orr);
+                }
+            } else {
+                self.apu.stretch_engaged = false;
+                self.apu.turbo_parity = !self.apu.turbo_parity;
+                if self.apu.turbo_parity {
+                    self.audio_out_push(sl, sr);
+                }
+            }
+        }
+        #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
+        {
+            let mut out_l = emit_left.clamp(-32768.0f32, 32767.0f32) as i16;
+            let mut out_r = emit_right.clamp(-32768.0f32, 32767.0f32) as i16;
+            if self.apu.audio_lowpass {
+                let apu = &mut self.apu;
+                apu.lp_left += AUDIO_LOWPASS_ALPHA * ((out_l as f32) - apu.lp_left);
+                apu.lp_right += AUDIO_LOWPASS_ALPHA * ((out_r as f32) - apu.lp_right);
+                out_l = apu.lp_left.clamp(-32768.0f32, 32767.0f32) as i16;
+                out_r = apu.lp_right.clamp(-32768.0f32, 32767.0f32) as i16;
+            }
+            self.queue_frame(out_l, out_r);
+        }
+        self.scheduler.schedule(APU_SAMPLE_PERIOD, etAPUSample);
+    }
+
+    pub fn gba_psg_read(&mut self, address: u32) -> u8 {
+        let nr = GBA_PSG_NR[(address - 0x60) as usize] as isize;
+        if nr < 0 {
+            return 0u8;
+        }
+        let mut result = psg_read_bits(self, nr);
+        let ch3 = &self.apu.channel3;
+        if nr == NR30 {
+            result = result | (ch3.wave_ram_bank << 6) | (if ch3.wave_ram_dimension { 0x20u8 } else { 0u8 });
+        } else if nr == NR32 {
+            result = result | (if ch3.volume_force { 0x80u8 } else { 0u8 });
+        }
+        result
+    }
+
+    // PORT: Nim `[]`(apu: APU; io_addr).
+    pub fn apu_read(&mut self, io_addr: u32) -> u8 {
+        if io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH {
+            ch3_wave_read(self, (io_addr - WAVE_RAM_LOW) as isize)
+        } else if psg_in_range(io_addr) {
+            self.gba_psg_read(io_addr)
+        } else if dma_channels_in_range(io_addr) {
+            self.dma_channels_read(io_addr)
+        } else {
+            match io_addr {
+                0x80..=0x81 => read(self.apu.soundcnt_l, (io_addr & 1) as isize),
+                0x82..=0x83 => read(self.apu.soundcnt_h, (io_addr & 1) as isize),
+                0x84 => {
+                    self.ch1_settle();
+                    let apu = &self.apu;
+                    (if apu.sound_enabled { 0x80u8 } else { 0u8 })
+                        | (if apu.channel4.enabled { 0b1000u8 } else { 0u8 })
+                        | (if apu.channel3.enabled { 0b0100u8 } else { 0u8 })
+                        | (if apu.channel2.enabled { 0b0010u8 } else { 0u8 })
+                        | (if apu.channel1.enabled { 0b0001u8 } else { 0u8 })
+                }
+                0x85 | 0x86 | 0x87 => 0u8,
+                0x88..=0x89 => read(self.apu.soundbias, (io_addr & 1) as isize),
+                0x8A | 0x8B => 0u8,
+                _ => self.read_open_bus_value(io_addr),
+            }
+        }
+    }
+
+    // PORT: Nim `[]=`(apu: APU; io_addr; value).
+    pub fn apu_write(&mut self, io_addr: u32, value: u8) {
+        if !(self.apu.sound_enabled
+            || (io_addr >= 0x82 && io_addr <= 0x89)
+            || (io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH))
+        {
+            return;
+        }
+        if ch1_in_range(io_addr) {
+            self.ch1_settle();
+            ch1_catchup(self);
+        } else if ch2_in_range(io_addr) {
+            ch2_catchup(self);
+        } else if ch3_in_range(io_addr) {
+            ch3_catchup(self);
+        } else if ch4_in_range(io_addr) {
+            ch4_catchup(self);
+        } else if io_addr == 0x84 {
+            self.ch1_settle();
+            self.apu_catchup_all();
+        }
+        if psg_in_range(io_addr) {
+            let nr = GBA_PSG_NR[(io_addr - 0x60) as usize] as isize;
+            if nr >= 0 {
+                psg_write_reg(self, nr, value);
+            }
+        } else if io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH {
+            ch3_wave_write(self, (io_addr - WAVE_RAM_LOW) as isize, value);
+        } else if dma_channels_in_range(io_addr) {
+            self.dma_channels_write(io_addr, value);
+        } else {
+            match io_addr {
+                0x80 => {
+                    self.apu.soundcnt_l = SOUNDCNT_L((self.apu.soundcnt_l.0 & 0xFF00u16) | ((value as u16) & 0x77u16));
+                }
+                0x81 => {
+                    self.apu.soundcnt_l = SOUNDCNT_L((self.apu.soundcnt_l.0 & 0x00FFu16) | ((value as u16) << 8));
+                }
+                0x82 => {
+                    self.apu.soundcnt_h = SOUNDCNT_H((self.apu.soundcnt_h.0 & 0xFF00u16) | ((value as u16) & 0x0Fu16));
+                }
+                0x83 => {
+                    if bit(value, 3) {
+                        self.fifo_reset(0, true);
+                    }
+                    if bit(value, 7) {
+                        self.fifo_reset(1, true);
+                    }
+                    self.apu.soundcnt_h =
+                        SOUNDCNT_H((self.apu.soundcnt_h.0 & 0x00FFu16) | (((value as u16) & 0x77u16) << 8));
+                }
+                0x84 => {
+                    if (value & 0x80) == 0 && self.apu.sound_enabled {
+                        for addr in 0x60u32..=0x81u32 {
+                            self.apu_write(addr, 0x00u8);
+                        }
+                        let apu = &mut self.apu;
+                        apu.sound_enabled = false;
+                        apu.channel1.wave_duty_position = 0;
+                        apu.channel2.wave_duty_position = 0;
+                        apu.channel3.wave_ram_position = 0;
+                        apu.channel1.next_step = GBA_NO_STEP;
+                        apu.channel2.next_step = GBA_NO_STEP;
+                        apu.channel3.next_step = GBA_NO_STEP;
+                        apu.channel4.next_step = GBA_NO_STEP;
+                        apu.channel4.div_next = GBA_NO_STEP;
+                        apu.channel4.div_counter = 0;
+                        apu.channel1.frequency_shadow = 0;
+                        if FIFO_MASTER_RESET {
+                            self.fifo_reset(0, false);
+                            self.fifo_reset(1, false);
+                        }
+                    } else if (value & 0x80) > 0 && !self.apu.sound_enabled {
+                        self.apu.sound_enabled = true;
+                        self.apu.channel3.wave_ram_sample_buffer = 0;
+                        let at = self.scheduler.cycles + 1;
+                        let anchor = at + ((PSG_S0_APU_PHASE + 4 - ((at & 3) as u32)) & 3) as CycleCount;
+                        self.apu.channel1.s0_anchor = (anchor & 31) as u8;
+                        self.apu.channel1.sweep_armed = true;
+                        self.apu.channel1.s0_slow = true;
+                        self.apu.channel1.s0_after_shift = 0;
+                        let e = self.scheduler.pending_at(etAPUFrameSeq);
+                        let move_ = (anchor + PSG_SEQ_GRID as CycleCount - e) & 15;
+                        if move_ != 0 {
+                            self.scheduler.clear(etAPUFrameSeq);
+                            let c = (e + move_ - self.scheduler.cycles) as isize;
+                            self.scheduler.schedule(c, etAPUFrameSeq);
+                        }
+                        let to_edge = e + move_ - self.scheduler.cycles;
+                        let skip = to_edge < (FRAME_SEQ_PERIOD / 2) as CycleCount;
+                        let apu = &mut self.apu;
+                        apu.frame_sequencer_stage = if skip { PSG_SEQ_SKIP } else { PSG_SEQ_FIRST };
+                        apu.first_half_of_length_period = skip;
+                        apu.power_on_at = self.scheduler.cycles;
+                        apu.channel1.length_counter = 0;
+                        apu.channel2.length_counter = 0;
+                        apu.channel3.length_counter = 0;
+                        apu.channel4.length_counter = 0;
+                    }
+                }
+                0x85 => {}
+                0x88..=0x89 => write(&mut self.apu.soundbias, value, (io_addr & 1) as isize),
+                0xA8..=0xAF => {}
+                _ => {}
+            }
         }
     }
 }

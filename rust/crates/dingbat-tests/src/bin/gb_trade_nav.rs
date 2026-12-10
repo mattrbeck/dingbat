@@ -28,13 +28,13 @@ fn write_ppm(path: &Path, buf: &[u16]) {
 fn make_gb(rom: &str) -> Box<Gb> {
     enable_deterministic_gb_rtc(1_700_000_000);
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
-    post_init(&mut result);
+    result.post_init();
     result
 }
 
 fn hold(link: &mut GbLink, inp: Input, on: bool) {
     for c in 0..=1 {
-        handle_input(&mut link.cores[c], inp, on);
+        link.cores[c].handle_input(inp, on);
     }
 }
 
@@ -83,7 +83,7 @@ fn main() {
     for f in 0..frames {
         for c in 0..=1 {
             for &i in Input::ALL {
-                handle_input(&mut link.cores[c], i, false);
+                link.cores[c].handle_input(i, false);
             }
         }
         if f < enterF {
@@ -94,16 +94,16 @@ fn main() {
             let d0 = route(&eastRoute, f, enterF);
             let d1 = route(&westRoute, f, enterF);
             if d0 != Input::SELECT {
-                handle_input(&mut link.cores[0], d0, true);
+                link.cores[0].handle_input(d0, true);
             }
             if d1 != Input::SELECT {
-                handle_input(&mut link.cores[1], d1, true);
+                link.cores[1].handle_input(d1, true);
             }
         } else {
             // phase 3: press A at the console -> initiate the party-data trade
             hold(&mut link, Input::A, (f % 24) < 8);
         }
-        step_frame_link(&mut link);
+        link.step_frame_link();
         if link.transfers != lastTransfers {
             if tradeStartFrame < 0 && link.transfers > 40 {
                 tradeStartFrame = f;

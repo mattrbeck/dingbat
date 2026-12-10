@@ -24,7 +24,7 @@ impl PsgHost for Gba {
     }
     #[inline(always)]
     fn psg_length_half(&mut self) -> bool {
-        length_half(self)
+        self.length_half()
     }
     #[inline(always)]
     fn psg_cgb(&mut self) -> bool {
@@ -106,11 +106,13 @@ pub const GBA_OBS_CPU: u32 = PSG_OBS_CPU;
 
 knob!(PSG_POWER_ON_WINDOW: isize = 8);
 
-#[inline]
-pub fn length_half(gba: &mut Gba) -> bool {
-    gba.apu.first_half_of_length_period
-        || (gba.apu.power_on_at != GBA_NO_STEP
-            && gba.scheduler.cycles - gba.apu.power_on_at < PSG_POWER_ON_WINDOW as CycleCount)
+impl Gba {
+    #[inline]
+    pub fn length_half(&mut self) -> bool {
+        self.apu.first_half_of_length_period
+            || (self.apu.power_on_at != GBA_NO_STEP
+                && self.scheduler.cycles - self.apu.power_on_at < PSG_POWER_ON_WINDOW as CycleCount)
+    }
 }
 
 pub const PSG_SEQ_GRID: isize = 4;
@@ -175,13 +177,15 @@ pub fn psg_fs_next_stage(gba: &mut Gba) -> isize {
     if s >= PSG_SEQ_SKIP { 0 } else { s }
 }
 
-// PORT: Nim `ch1_settle(ch: Channel1; gba: GBA)`; every caller passes
-// `apu.channel1`, so the channel is reached through the machine.
-#[inline]
-pub fn ch1_settle(gba: &mut Gba) {
-    if gba.apu.channel1.kill_at <= gba.scheduler.cycles {
-        gba.apu.channel1.kill_at = GBA_NO_STEP;
-        gba.apu.channel1.enabled = false;
+impl Gba {
+    // PORT: Nim `ch1_settle(ch: Channel1; gba: GBA)`; every caller passes
+    // `apu.channel1`, so the channel is reached through the machine.
+    #[inline]
+    pub fn ch1_settle(&mut self) {
+        if self.apu.channel1.kill_at <= self.scheduler.cycles {
+            self.apu.channel1.kill_at = GBA_NO_STEP;
+            self.apu.channel1.enabled = false;
+        }
     }
 }
 
@@ -250,29 +254,46 @@ pub fn ch4_in_range(address: u32) -> bool {
 
 // ---- The output stage ----
 
-pub fn sq_get_amplitude(ch: &PsgSquare) -> i16 {
-    if ch.enabled && ch.dac_enabled { ((ch.sample_bit as i16) * 16 - 8) * (ch.current_volume as i16) } else { 0i16 }
-}
-
-pub fn ch3_get_amplitude(ch: &PsgWave) -> i16 {
-    if !(ch.enabled && ch.dac_enabled) {
-        return 0i16;
-    }
-    let nibble =
-        if (ch.wave_ram_position & 1) == 0 { ch.wave_ram_sample_buffer >> 4 } else { ch.wave_ram_sample_buffer & 0x0F };
-    let full = (nibble as isize - 8) * 16;
-    let quarter = full / 4;
-    if ch.volume_force {
-        return (full - quarter) as i16;
-    }
-    match ch.volume_code {
-        0u8 => 0i16,
-        1u8 => full as i16,
-        2u8 => (quarter * 2) as i16,
-        _ => quarter as i16,
+impl PsgSquare {
+    pub fn sq_get_amplitude(&self) -> i16 {
+        if self.enabled && self.dac_enabled {
+            ((self.sample_bit as i16) * 16 - 8) * (self.current_volume as i16)
+        } else {
+            0i16
+        }
     }
 }
 
-pub fn ch4_get_amplitude(ch: &PsgNoise) -> i16 {
-    if ch.enabled && ch.dac_enabled { (((!ch.lfsr & 1) as i16) * 16 - 8) * (ch.current_volume as i16) } else { 0i16 }
+impl PsgWave {
+    pub fn ch3_get_amplitude(&self) -> i16 {
+        if !(self.enabled && self.dac_enabled) {
+            return 0i16;
+        }
+        let nibble = if (self.wave_ram_position & 1) == 0 {
+            self.wave_ram_sample_buffer >> 4
+        } else {
+            self.wave_ram_sample_buffer & 0x0F
+        };
+        let full = (nibble as isize - 8) * 16;
+        let quarter = full / 4;
+        if self.volume_force {
+            return (full - quarter) as i16;
+        }
+        match self.volume_code {
+            0u8 => 0i16,
+            1u8 => full as i16,
+            2u8 => (quarter * 2) as i16,
+            _ => quarter as i16,
+        }
+    }
+}
+
+impl PsgNoise {
+    pub fn ch4_get_amplitude(&self) -> i16 {
+        if self.enabled && self.dac_enabled {
+            (((!self.lfsr & 1) as i16) * 16 - 8) * (self.current_volume as i16)
+        } else {
+            0i16
+        }
+    }
 }

@@ -68,12 +68,12 @@ pub fn online_session_cores_live(app: &mut App) {
     apply_master_volume(app);
     apply_pitch_correct_ff(app);
     apply_audio_lowpass(app);
-    lcd_response::reset(&mut app.lcd_resp);
+    app.lcd_resp.reset();
 }
 
 /// init_online's `options()`.
 pub fn online_core_options(app: &mut App) -> CoreOptions {
-    let boot = boot_settings(&app.cfg, &app.boot_overrides);
+    let boot = app.cfg.boot_settings(&app.boot_overrides);
     // No Super Game Boy: the web's and iOS's link cores have none.
     CoreOptions {
         gb_bootrom: app.cfg.gb_bootrom_path.clone(),
@@ -288,11 +288,11 @@ impl OnlineHost for App {
         match app.emu_kind {
             ekGBA => {
                 let g = gba_emu!(app).unwrap();
-                (g.rom_path.clone(), gba::state_bytes(g, false))
+                (g.rom_path.clone(), g.state_bytes(false))
             }
             ekGB => {
                 let g = gb_emu!(app).unwrap();
-                (g.rom_path.clone(), gb::state_bytes(g, false))
+                (g.rom_path.clone(), g.state_bytes(false))
             }
             ekNDS | ekNone => ("".to_string(), Vec::new()),
         }
@@ -314,7 +314,7 @@ impl OnlineHost for App {
         }
         let g = built.gba.as_mut().unwrap();
         g.mp2k_hle = app.cfg.mp2k_hle;
-        gba::set_fifo_interp(g, app.cfg.fifo_interp);
+        g.set_fifo_interp(app.cfg.fifo_interp);
         Ok(built.gba)
     }
 

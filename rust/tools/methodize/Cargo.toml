@@ -1,0 +1,14 @@
+# One-off refactoring tool: turns free functions whose first parameter is a
+# reference to a type of the crate into inherent methods, and rewrites calls.
+# Not a workspace member. Run from rust/: see src/main.rs.
+[package]
+name = "methodize"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+syn = { version = "2", features = ["full", "visit", "extra-traits"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"

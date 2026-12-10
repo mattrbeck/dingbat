@@ -398,13 +398,13 @@ fn main() {
             enabled: true,
             ..Cheat::default()
         };
-        reparse(&eng, &mut c);
+        eng.reparse(&mut c);
         eng.cheats.push(c);
         let mut rom = vec![0u8; 0x0100000];
-        apply_rom(&mut eng, &mut rom);
+        eng.apply_rom(&mut rom);
         check!(failures, "byte@0x58E2E == 0x00", rom[0x58E2E] == 0x00u8);
         check!(failures, "byte@0x58E2F == 0x21", rom[0x58E2F] == 0x21u8);
-        revert_rom(&mut eng, &mut rom);
+        eng.revert_rom(&mut rom);
         check!(failures, "reverted", rom[0x58E2E] == 0x00u8 && rom[0x58E2F] == 0x00u8);
     }
 
@@ -429,13 +429,13 @@ fn main() {
             ops: vec![CheatOp { action: caOr, address: 0x10, value: 0xF0, width: 2, ..CheatOp::default() }],
             ..Cheat::default()
         });
-        apply_ram(&eng, &mut ArrayMem { ram: &mut ram });
+        eng.apply_ram(&mut ArrayMem { ram: &mut ram });
         check!(failures, "OR: 0x0F | 0xF0 = 0xFF", ram[0x10] == 0xFF);
         eng.cheats[0].ops[0] = CheatOp { action: caAnd, address: 0x10, value: 0x0F, width: 2, ..CheatOp::default() };
-        apply_ram(&eng, &mut ArrayMem { ram: &mut ram });
+        eng.apply_ram(&mut ArrayMem { ram: &mut ram });
         check!(failures, "AND: 0xFF & 0x0F = 0x0F", ram[0x10] == 0x0F);
         eng.cheats[0].ops[0] = CheatOp { action: caAdd, address: 0x10, value: 0x01, width: 1, ..CheatOp::default() };
-        apply_ram(&eng, &mut ArrayMem { ram: &mut ram });
+        eng.apply_ram(&mut ArrayMem { ram: &mut ram });
         check!(failures, "ADD: 0x0F + 1 = 0x10", ram[0x10] == 0x10);
         // Conditional gates the following write.
         ram[0x20] = 0x05;
@@ -444,11 +444,11 @@ fn main() {
             CheatOp { action: caWrite8, address: 0x21, value: 0x99, ..CheatOp::default() },
         ];
         ram[0x21] = 0;
-        apply_ram(&eng, &mut ArrayMem { ram: &mut ram });
+        eng.apply_ram(&mut ArrayMem { ram: &mut ram });
         check!(failures, "cond true -> write applied", ram[0x21] == 0x99);
         ram[0x20] = 0x00;
         ram[0x21] = 0;
-        apply_ram(&eng, &mut ArrayMem { ram: &mut ram });
+        eng.apply_ram(&mut ArrayMem { ram: &mut ram });
         check!(failures, "cond false -> write skipped", ram[0x21] == 0x00);
     }
 
@@ -473,7 +473,7 @@ fn main() {
         store.insert(0x0300500Bu32, 0x02);
         let mut eng = new_cheat_engine(cpGBA);
         eng.cheats.push(Cheat { enabled: true, ops, ..Cheat::default() });
-        apply_ram(&eng, &mut mock_mem(&mut store));
+        eng.apply_ram(&mut mock_mem(&mut store));
         check!(failures, "wrote to *ptr = 0x02001000", *store.get(&0x02001000u32).unwrap_or(&0) == 0x63);
     }
 
@@ -499,12 +499,12 @@ fn main() {
         // Nothing held (0x03FF): write must be gated out.
         store.insert(0x04000130u32, 0xFF);
         store.insert(0x04000131u32, 0x03);
-        apply_ram(&eng, &mut mock_mem(&mut store));
+        eng.apply_ram(&mut mock_mem(&mut store));
         check!(failures, "not held -> no write", *store.get(&0x02001000u32).unwrap_or(&0) == 0x00);
         // L+R held: clear bits 8 and 9 -> 0x00FF.
         store.insert(0x04000130u32, 0xFF);
         store.insert(0x04000131u32, 0x00);
-        apply_ram(&eng, &mut mock_mem(&mut store));
+        eng.apply_ram(&mut mock_mem(&mut store));
         check!(failures, "L+R held -> write applied", *store.get(&0x02001000u32).unwrap_or(&0) == 0x63);
     }
 
@@ -528,7 +528,7 @@ fn main() {
             ..CheatOp::default()
         }];
         eng.cheats.push(c);
-        apply_rom(&mut eng, &mut rom);
+        eng.apply_rom(&mut rom);
         check!(failures, "0x0150 patched to 0xAB", rom[0x0150] == 0xABu8);
         // A non-matching compare must leave the byte alone.
         eng.cheats.push(Cheat {
@@ -543,9 +543,9 @@ fn main() {
             }],
             ..Cheat::default()
         });
-        apply_rom(&mut eng, &mut rom);
+        eng.apply_rom(&mut rom);
         check!(failures, "0x0151 untouched (compare mismatch)", rom[0x0151] == (0x0151 & 0xFF) as u8);
-        revert_rom(&mut eng, &mut rom);
+        eng.revert_rom(&mut rom);
         let mut reverted = true;
         for i in 0..rom.len() {
             if rom[i] != (i & 0xFF) as u8 {
@@ -571,7 +571,7 @@ fn main() {
             enabled: false,
             ..Cheat::default()
         });
-        let text = serialize(&eng);
+        let text = eng.serialize();
         let mut eng2 = new_cheat_engine(cpGB);
         deserialize(&mut eng2, &text);
         check!(failures, "count preserved", eng2.cheats.len() == 2);

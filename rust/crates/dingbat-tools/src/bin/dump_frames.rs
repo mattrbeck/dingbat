@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::common::lcd_response::{LcdResponse, active, apply, parse_panel, set_panel};
+use dingbat_core::common::lcd_response::{LcdResponse, parse_panel};
 use dingbat_core::common::test_output::new_test_output;
 use dingbat_core::{gb, gba};
 use dingbat_tools::nimstd::*;
@@ -29,13 +29,13 @@ macro_rules! run {
         for f in 0..=$max_frame {
             for ev in $script.iter() {
                 if ev.0 == f {
-                    $core::handle_input(&mut $emu, ev.1, ev.2);
+                    $emu.handle_input(ev.1, ev.2);
                 }
             }
-            $core::step_frame(&mut $emu);
+            $emu.step_frame();
             let clean: &[u16] = &$emu.ppu.framebuffer;
-            let is_active = active(&$resp); // apply does not change the panel
-            let ghost = apply(&mut $resp, clean, $w * $h); // == clean when the panel is off
+            let is_active = $resp.active(); // apply does not change the panel
+            let ghost = $resp.apply(clean, $w * $h); // == clean when the panel is off
             if $shots.contains(&f) {
                 write_raw(&shot_path($prefix, f, false), clean, ($w * $h) as usize);
                 if is_active {
@@ -72,15 +72,15 @@ fn main() {
     if rom_path.to_ascii_lowercase().ends_with(".gba") {
         let mut emu = or_die(gba::new_gba("", rom_path, false, true, false));
         emu.test_output = Some(Box::new(new_test_output()));
-        or_die(gba::post_init(&mut emu));
-        set_panel(&mut resp, parse_panel(&panel_arg, true, false, false), 0.0);
+        or_die(emu.post_init());
+        resp.set_panel(parse_panel(&panel_arg, true, false, false), 0.0);
         println!("240 160");
         run!(emu, gba, 240isize, 160isize, max_frame, script, shots, resp, prefix);
     } else {
         let mut emu = or_die(gb::new_gb("", rom_path, true, false, false, false));
-        gb::post_init(&mut emu);
+        emu.post_init();
         let cgb = emu.cgb_enabled;
-        set_panel(&mut resp, parse_panel(&panel_arg, false, cgb, false), 0.0);
+        resp.set_panel(parse_panel(&panel_arg, false, cgb, false), 0.0);
         println!("160 144");
         run!(emu, gb, 160isize, 144isize, max_frame, script, shots, resp, prefix);
     }

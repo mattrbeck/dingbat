@@ -13,24 +13,26 @@ pub fn tcm_size_of(reg: u32) -> u32 {
     if n < 3 { 4096u32 } else { 512u32 << n }
 }
 
-pub fn update_tcm(c: &mut Cp15) {
-    c.dtcm_base = c.dtcm_reg & 0xFFFF_F000u32;
-    c.dtcm_size = tcm_size_of(c.dtcm_reg);
-    c.itcm_size = tcm_size_of(c.itcm_reg);
-    c.dtcm_enabled = (c.control & (1u32 << 16)) != 0;
-    c.dtcm_load_mode = (c.control & (1u32 << 17)) != 0;
-    c.itcm_enabled = (c.control & (1u32 << 18)) != 0;
-    c.itcm_load_mode = (c.control & (1u32 << 19)) != 0;
-}
+impl Cp15 {
+    pub fn update_tcm(&mut self) {
+        self.dtcm_base = self.dtcm_reg & 0xFFFF_F000u32;
+        self.dtcm_size = tcm_size_of(self.dtcm_reg);
+        self.itcm_size = tcm_size_of(self.itcm_reg);
+        self.dtcm_enabled = (self.control & (1u32 << 16)) != 0;
+        self.dtcm_load_mode = (self.control & (1u32 << 17)) != 0;
+        self.itcm_enabled = (self.control & (1u32 << 18)) != 0;
+        self.itcm_load_mode = (self.control & (1u32 << 19)) != 0;
+    }
 
-pub fn reset(c: &mut Cp15) {
-    *c = Cp15::default();
-    c.control = 0x00012078u32; // reset value: DTCM on, high vectors, ITCM off
-    update_tcm(c);
-}
+    pub fn reset(&mut self) {
+        *self = Cp15::default();
+        self.control = 0x00012078u32; // reset value: DTCM on, high vectors, ITCM off
+        self.update_tcm();
+    }
 
-pub fn vector_base(c: &Cp15) -> u32 {
-    if (c.control & (1u32 << 13)) != 0 { 0xFFFF0000u32 } else { 0 }
+    pub fn vector_base(&self) -> u32 {
+        if (self.control & (1u32 << 13)) != 0 { 0xFFFF0000u32 } else { 0 }
+    }
 }
 
 pub fn ap_compact(ext: u32) -> u32 {
@@ -51,89 +53,91 @@ pub fn ap_extend(compact: u32) -> u32 {
     result
 }
 
-pub fn read(c: &Cp15, op1: u32, cn: u32, cm: u32, op2: u32) -> u32 {
-    let _ = op1;
-    match cn {
-        0 => match op2 {
-            1 => CP15_CACHE_TYPE,
-            2 => CP15_TCM_SIZE,
-            _ => CP15_ID,
-        },
-        1 => c.control,
-        2 => {
-            if op2 == 1 {
-                c.icache_cfg
-            } else {
-                c.dcache_cfg
-            }
-        }
-        3 => c.wbuf_cfg,
-        5 => match op2 {
-            0 => ap_compact(c.data_perm),
-            1 => ap_compact(c.code_perm),
-            2 => c.data_perm,
-            _ => c.code_perm,
-        },
-        6 => c.prot_regions[(cm & 7) as usize],
-        9 => {
-            if cm == 1 {
-                if op2 == 1 { c.itcm_reg } else { c.dtcm_reg }
-            } else {
-                if op2 == 1 { c.icache_lock } else { c.dcache_lock }
-            }
-        }
-        13 => {
-            if op2 == 1 { c.trace_pid } else { 0u32 } // c13,c0,0 FCSE PID reads 0
-        }
-        _ => 0,
-    }
-}
-
-pub fn write(c: &mut Cp15, op1: u32, cn: u32, cm: u32, op2: u32, v: u32) {
-    // Returns nothing; callers re-read the TCM fields afterwards.
-    let _ = op1;
-    match cn {
-        1 => {
-            c.control = (c.control & !0x000FF085u32) | (v & 0x000FF085u32) | CP15_CONTROL_FIXED;
-        }
-        2 => {
-            if op2 == 1 {
-                c.icache_cfg = v
-            } else {
-                c.dcache_cfg = v
-            }
-        }
-        3 => c.wbuf_cfg = v,
-        5 => match op2 {
-            0 => c.data_perm = ap_extend(v),
-            1 => c.code_perm = ap_extend(v),
-            2 => c.data_perm = v,
-            _ => c.code_perm = v,
-        },
-        6 => c.prot_regions[(cm & 7) as usize] = v,
-        7 => {
-            if (cm == 0 && op2 == 4) || (cm == 8 && op2 == 2) {
-                c.halt_request = true;
-            }
-            // cache maintenance: bus9 cp15_write (caches in timing)
-        }
-        9 => {
-            if cm == 1 {
+impl Cp15 {
+    pub fn read(&self, op1: u32, cn: u32, cm: u32, op2: u32) -> u32 {
+        let _ = op1;
+        match cn {
+            0 => match op2 {
+                1 => CP15_CACHE_TYPE,
+                2 => CP15_TCM_SIZE,
+                _ => CP15_ID,
+            },
+            1 => self.control,
+            2 => {
                 if op2 == 1 {
-                    c.itcm_reg = v & 0x3Eu32 // ITCM base is fixed at 0
+                    self.icache_cfg
                 } else {
-                    c.dtcm_reg = v & 0xFFFF_F03Eu32
+                    self.dcache_cfg
                 }
-            } else {
-                if op2 == 1 { c.icache_lock = v } else { c.dcache_lock = v }
             }
-        }
-        13 => {
-            if op2 == 1 {
-                c.trace_pid = v;
+            3 => self.wbuf_cfg,
+            5 => match op2 {
+                0 => ap_compact(self.data_perm),
+                1 => ap_compact(self.code_perm),
+                2 => self.data_perm,
+                _ => self.code_perm,
+            },
+            6 => self.prot_regions[(cm & 7) as usize],
+            9 => {
+                if cm == 1 {
+                    if op2 == 1 { self.itcm_reg } else { self.dtcm_reg }
+                } else {
+                    if op2 == 1 { self.icache_lock } else { self.dcache_lock }
+                }
             }
+            13 => {
+                if op2 == 1 { self.trace_pid } else { 0u32 } // c13,c0,0 FCSE PID reads 0
+            }
+            _ => 0,
         }
-        _ => {}
     }
-    update_tcm(c);
+
+    pub fn write(&mut self, op1: u32, cn: u32, cm: u32, op2: u32, v: u32) {
+        // Returns nothing; callers re-read the TCM fields afterwards.
+        let _ = op1;
+        match cn {
+            1 => {
+                self.control = (self.control & !0x000FF085u32) | (v & 0x000FF085u32) | CP15_CONTROL_FIXED;
+            }
+            2 => {
+                if op2 == 1 {
+                    self.icache_cfg = v
+                } else {
+                    self.dcache_cfg = v
+                }
+            }
+            3 => self.wbuf_cfg = v,
+            5 => match op2 {
+                0 => self.data_perm = ap_extend(v),
+                1 => self.code_perm = ap_extend(v),
+                2 => self.data_perm = v,
+                _ => self.code_perm = v,
+            },
+            6 => self.prot_regions[(cm & 7) as usize] = v,
+            7 => {
+                if (cm == 0 && op2 == 4) || (cm == 8 && op2 == 2) {
+                    self.halt_request = true;
+                }
+                // cache maintenance: bus9 cp15_write (caches in timing)
+            }
+            9 => {
+                if cm == 1 {
+                    if op2 == 1 {
+                        self.itcm_reg = v & 0x3Eu32 // ITCM base is fixed at 0
+                    } else {
+                        self.dtcm_reg = v & 0xFFFF_F03Eu32
+                    }
+                } else {
+                    if op2 == 1 { self.icache_lock = v } else { self.dcache_lock = v }
+                }
+            }
+            13 => {
+                if op2 == 1 {
+                    self.trace_pid = v;
+                }
+            }
+            _ => {}
+        }
+        self.update_tcm();
+    }
 }

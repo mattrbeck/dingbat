@@ -159,7 +159,7 @@ fn gba_shift0_stop_program(seed: u64) -> Vec<u8> {
 }
 
 fn gba_silent(e: &mut gba::Gba, on: bool) {
-    gba::set_audio_silent(e, on)
+    e.set_audio_silent(on)
 }
 fn gb_silent(e: &mut gb::Gb, on: bool) {
     e.apu.silent = on
@@ -170,7 +170,7 @@ fn gba_hle_maker(path: &str) -> impl Fn() -> Box<gba::Gba> {
     move || {
         let mut result = gba::new_gba("", &path, false, true, false).expect("new_gba");
         result.mp2k_hle = true;
-        gba::post_init(&mut result).expect("post_init");
+        result.post_init().expect("post_init");
         result
     }
 }

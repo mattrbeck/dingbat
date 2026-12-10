@@ -71,22 +71,22 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
-    post_init(&mut gb);
+    gb.post_init();
     gb.cartridge.sav_path = String::new();
     gb.trace_hook = Some(trace_hook);
     let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
         for &(pf, btn) in &presses {
             if pf == f {
-                handle_input(&mut gb, btn, true);
+                gb.handle_input(btn, true);
             }
             if pf + 6 == f {
-                handle_input(&mut gb, btn, false);
+                gb.handle_input(btn, false);
             }
         }
         if let Some((df, path)) = &dump {
             if *df == f {
-                std::fs::write(path, state_payload(&mut gb)).unwrap();
+                std::fs::write(path, gb.state_payload()).unwrap();
             }
         }
         // Transplant: continue from a payload the Nim core dumped entering
@@ -94,19 +94,19 @@ pub fn run(args: &[String]) -> i32 {
         if let Some((lf, path)) = &load {
             if *lf == f {
                 let payload = std::fs::read(path).unwrap();
-                if let Err(e) = apply_state_payload(&mut gb, &payload) {
+                if let Err(e) = gb.apply_state_payload(&payload) {
                     eprintln!("load failed: {e}");
                     return 1;
                 }
             }
         }
         TRACING.set(f == insn_frame);
-        step_frame(&mut gb);
+        gb.step_frame();
         TRACING.set(false);
         if last_only && f != frames - 1 {
             continue;
         }
-        let st = state_payload(&mut gb);
+        let st = gb.state_payload();
         let mut fb = Vec::with_capacity(gb.ppu.framebuffer.len() * 2);
         for &p in gb.ppu.framebuffer.iter() {
             fb.extend_from_slice(&p.to_le_bytes());

@@ -260,13 +260,13 @@ fn corpus_name(rom: &str, version: u32) -> String {
 
 fn new_gba_for(rom: &str) -> Box<Gba> {
     let mut result = gba::new_gba("", &rom_path(rom), false, true, false).expect("new_gba");
-    gba::post_init(&mut result).expect("post_init");
+    result.post_init().expect("post_init");
     result
 }
 
 fn new_gb_for(rom: &str) -> Box<Gb> {
     let mut result = gb::new_gb("", &rom_path(rom), true, false, false, false).expect("new_gb");
-    gb::post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -288,10 +288,10 @@ fn write_corpus(only: &str, suffix: &str) {
         for (rom, frames) in GBA_ROMS {
             let mut emu = new_gba_for(rom);
             for _ in 0..frames {
-                gba::step_frame(&mut emu);
+                emu.step_frame();
             }
             let path = Path::new(CORPUS_DIR).join(name_of(rom));
-            std::fs::write(&path, pack_state(&gba::state_bytes(&mut emu, true))).unwrap();
+            std::fs::write(&path, pack_state(&emu.state_bytes(true))).unwrap();
             println!("wrote {}", path.display());
         }
     }
@@ -299,10 +299,10 @@ fn write_corpus(only: &str, suffix: &str) {
         for (rom, frames) in GB_ROMS {
             let mut emu = new_gb_for(rom);
             for _ in 0..frames {
-                gb::step_frame(&mut emu);
+                emu.step_frame();
             }
             let path = Path::new(CORPUS_DIR).join(name_of(rom));
-            std::fs::write(&path, pack_state(&gb::state_bytes(&mut emu, true))).unwrap();
+            std::fs::write(&path, pack_state(&emu.state_bytes(true))).unwrap();
             println!("wrote {}", path.display());
         }
     }
@@ -390,25 +390,25 @@ fn run_corpus() {
             let mut emu = new_gba_for(&rom);
             // parse_state_image is the door load_state_bytes goes through, so the
             // test sees the same legacy identities a real load accepts.
-            match gba::parse_state_image(&mut emu, &data, &base) {
+            match emu.parse_state_image(&data, &base) {
                 Ok(p) => got_rev = p.rev,
                 Err(_) => {} // reported by the load below
             }
-            ok = gba::load_state_bytes(&mut emu, &data);
+            ok = emu.load_state_bytes(&data);
             // Loading is not enough: a migration that leaves the machine wedged still
             // "loads". Run real frames through the restored state.
             if ok {
                 for _ in 0..60 {
-                    gba::step_frame(&mut emu);
+                    emu.step_frame();
                 }
             }
         } else {
             let mut emu = new_gb_for(&rom);
-            match gb::parse_state_image(&mut emu, &data, &base) {
+            match emu.parse_state_image(&data, &base) {
                 Ok(p) => got_rev = p.rev,
                 Err(_) => {}
             }
-            ok = gb::load_state_bytes(&mut emu, &data);
+            ok = emu.load_state_bytes(&data);
             // The DMG shades were amber before they were greys (gb.nim DMG_COLORS):
             // an old black-and-white state comes back in the greys, palette RAM and
             // the picture it was taken on alike.
@@ -429,7 +429,7 @@ fn run_corpus() {
             }
             if ok {
                 for _ in 0..60 {
-                    gb::step_frame(&mut emu);
+                    emu.step_frame();
                 }
             }
         }
@@ -480,10 +480,10 @@ fn run_roundtrip() {
     for (rom, frames) in GBA_ROMS {
         let mut emu = new_gba_for(rom);
         for _ in 0..frames {
-            gba::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let bytes = gba::state_bytes(&mut emu, true);
-        check(gba::load_state_bytes(&mut emu, &bytes), &format!("GBA {}", rom), "");
+        let bytes = emu.state_bytes(true);
+        check(emu.load_state_bytes(&bytes), &format!("GBA {}", rom), "");
         let t = parse_state_thumbnail(&bytes);
         let (tw, th, px) = (t.w, t.h, t.pixels);
         check(tw > 0 && th > 0 && px.len() as isize == tw * th * 2, &format!("GBA {} thumbnail trailer", rom), "");
@@ -514,10 +514,10 @@ fn run_roundtrip() {
     for (rom, frames) in GB_ROMS {
         let mut emu = new_gb_for(rom);
         for _ in 0..frames {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let bytes = gb::state_bytes(&mut emu, true);
-        check(gb::load_state_bytes(&mut emu, &bytes), &format!("GB {}", rom), "");
+        let bytes = emu.state_bytes(true);
+        check(emu.load_state_bytes(&bytes), &format!("GB {}", rom), "");
         let t = parse_state_thumbnail(&bytes);
         let (tw, th, px) = (t.w, t.h, t.pixels);
         check(tw > 0 && th > 0 && px.len() as isize == tw * th * 2, &format!("GB {} thumbnail trailer", rom), "");
@@ -574,7 +574,7 @@ fn run_rom_identity() {
 
     let mut emu = new_gba_for(rom);
     for _ in 0..30 {
-        gba::step_frame(&mut emu);
+        emu.step_frame();
     }
     check(
         emu.cartridge.rom.len() > n && emu.cartridge.rom_size == n as isize,
@@ -583,26 +583,26 @@ fn run_rom_identity() {
     );
 
     // (a) the identity is the hash of the file's own bytes, capped at 1 MB.
-    let (sum, size) = rom_identity(&gba::state_bytes(&mut emu, false));
+    let (sum, size) = rom_identity(&emu.state_bytes(false));
     check(sum == fnv1a(&file[0..n.min(0x100000)]), "identity is fnv1a over the ROM file (first 1 MB)", "");
     check(size == 0x02000000u32, "rom_size field is still the fixed tag", "");
 
     // (b) no byte of the padding may reach the identity: scribbling on the pad
     // stands in for the next change to how the buffer is sized or filled.
-    let taken_before = gba::state_bytes(&mut emu, false);
+    let taken_before = emu.state_bytes(false);
     for i in n..emu.cartridge.rom.len() {
         emu.cartridge.rom[i] = 0xA5u8;
     }
-    check(rom_identity(&gba::state_bytes(&mut emu, false)).0 == sum, "buffer padding is not part of the identity", "");
-    check(gba::load_state_bytes(&mut emu, &taken_before), "a state survives a change to the buffer's size/padding", "");
+    check(rom_identity(&emu.state_bytes(false)).0 == sum, "buffer padding is not part of the identity", "");
+    check(emu.load_state_bytes(&taken_before), "a state survives a change to the buffer's size/padding", "");
 
     // (c) the two identities older builds computed for this cart, written as
     // the historical expressions rather than fetched from the code under test.
     let mut fresh = new_gba_for(rom);
     for _ in 0..30 {
-        gba::step_frame(&mut fresh);
+        fresh.step_frame();
     }
-    let img = gba::state_bytes(&mut fresh, false);
+    let img = fresh.state_bytes(false);
     // 2dfd27e .. today: the whole next_pow2 buffer, zero past the file, 32 KB
     // floor. Spelled out rather than read off cartridge.rom.len, because the
     // allocation rule is what may move underneath this test.
@@ -665,17 +665,17 @@ fn run_rom_identity() {
         &format!("current {}, pow2 {}, open-bus {}", sum, legacy_pow2, legacy_openbus),
     );
     check(
-        gba::load_state_bytes(&mut fresh, &with_checksum(&img, legacy_pow2)),
+        fresh.load_state_bytes(&with_checksum(&img, legacy_pow2)),
         "a state written between 2dfd27e and this fix still loads",
         "",
     );
     check(
-        gba::load_state_bytes(&mut fresh, &with_checksum(&img, legacy_openbus)),
+        fresh.load_state_bytes(&with_checksum(&img, legacy_openbus)),
         "a state written before 2dfd27e still loads",
         "",
     );
     check(
-        !gba::load_state_bytes(&mut fresh, &with_checksum(&img, legacy_pow2 ^ 0x5A5A5A5Au32)),
+        !fresh.load_state_bytes(&with_checksum(&img, legacy_pow2 ^ 0x5A5A5A5Au32)),
         "an identity belonging to no revision of this cart is still refused",
         "",
     );
@@ -694,13 +694,13 @@ fn run_rom_identity() {
     std::fs::write(&big_path, &big).unwrap();
     let _rm = RemoveOnDrop(vec![big_path.clone()]);
     let mut bigemu = gba::new_gba("", &big_path.to_string_lossy(), false, true, false).expect("new_gba");
-    gba::post_init(&mut bigemu).expect("post_init");
+    bigemu.post_init().expect("post_init");
     check(
         bigemu.cartridge.rom.len() == 0x400000 && bigemu.cartridge.rom_size == 0x100000,
         "1 MB cart is loaded 4x mirrored into a 4 MB buffer",
         &format!("buffer {}", bigemu.cartridge.rom.len()),
     );
-    let big_sum = rom_identity(&gba::state_bytes(&mut bigemu, false)).0;
+    let big_sum = rom_identity(&bigemu.state_bytes(false)).0;
     check(
         big_sum == fnv1a(&bigemu.cartridge.rom[0..0x100000]),
         "1 MB cart's identity is unchanged by this fix (old expression agrees)",
@@ -751,9 +751,9 @@ fn run_whole_rom() {
     let _rm = RemoveOnDrop(vec![path_a.clone(), path_a2.clone(), path_a3.clone()]);
     let boot = |p: &Path| -> Box<Gba> {
         let mut result = gba::new_gba("", &p.to_string_lossy(), false, true, false).expect("new_gba");
-        gba::post_init(&mut result).expect("post_init");
+        result.post_init().expect("post_init");
         for _ in 0..30 {
-            gba::step_frame(&mut result);
+            result.step_frame();
         }
         result
     };
@@ -775,11 +775,11 @@ fn run_whole_rom() {
         "",
     );
 
-    let plain = gba::state_bytes(&mut a, false);
-    let thumbed = gba::state_bytes(&mut a, true);
+    let plain = a.state_bytes(false);
+    let thumbed = a.state_bytes(true);
     // The premise: the header cannot tell the two carts apart.
     check(
-        rom_identity(&plain) == rom_identity(&gba::state_bytes(&mut a2, false)),
+        rom_identity(&plain) == rom_identity(&a2.state_bytes(false)),
         "the header's ROM identity is the same for both carts",
         "",
     );
@@ -796,25 +796,21 @@ fn run_whole_rom() {
         "",
     );
 
-    check(
-        gba::load_state_bytes(&mut a, &plain) && gba::load_state_bytes(&mut a, &thumbed),
-        "the cart loads its own states",
-        "",
-    );
+    check(a.load_state_bytes(&plain) && a.load_state_bytes(&thumbed), "the cart loads its own states", "");
     // PORT: state_is_for returns Result (Nim raises on a malformed image); an
     // Err is unreachable for these images and counts as not claimed.
-    check(gba::state_is_for(&mut a, &plain).unwrap_or(false), "and claims them", "");
+    check(a.state_is_for(&plain).unwrap_or(false), "and claims them", "");
     for (img, what) in [(&plain, "state"), (&thumbed, "thumbnail state")] {
         for (emu, who) in [(&mut a2, "the hack"), (&mut a3, "a cart with a's first 1 MB, shorter")] {
-            let before = gba::state_payload(emu);
-            let ok = gba::load_state_bytes(emu, img);
+            let before = emu.state_payload();
+            let ok = emu.load_state_bytes(img);
             check(
                 !ok && last_state_reject_kind() == srkWrongRom,
                 &format!("{} refuses a's {} as another game's", who, what),
                 &format!("loaded {}, kind {:?}", ok, last_state_reject_kind()),
             );
-            check(gba::state_payload(emu) == before, &format!("{} is untouched", who), "");
-            check(!gba::state_is_for(emu, img).unwrap_or(false), &format!("{} does not claim a's {}", who, what), "");
+            check(emu.state_payload() == before, &format!("{} is untouched", who), "");
+            check(!emu.state_is_for(img).unwrap_or(false), &format!("{} does not claim a's {}", who, what), "");
         }
     }
 
@@ -822,15 +818,11 @@ fn run_whole_rom() {
     let old_plain = whole_rom_less(&plain);
     let old_thumbed = whole_rom_less(&thumbed);
     check(
-        gba::load_state_bytes(&mut a, &old_plain) && gba::load_state_bytes(&mut a, &old_thumbed),
+        a.load_state_bytes(&old_plain) && a.load_state_bytes(&old_thumbed),
         "an older build's state (no trailer) loads",
         "",
     );
-    check(
-        gba::load_state_bytes(&mut a2, &old_plain),
-        "and, having only the 1 MB identity, loads in the hack too (as before)",
-        "",
-    );
+    check(a2.load_state_bytes(&old_plain), "and, having only the 1 MB identity, loads in the hack too (as before)", "");
     check(
         parse_state_thumbnail(&old_thumbed).pixels == px,
         "the thumbnail reads the same without the whole-ROM trailer",
@@ -870,7 +862,7 @@ fn run_whole_rom() {
 
     // A flagged trailer that is cut off is a short file, not an anonymous state.
     check(
-        !gba::load_state_bytes(&mut a, &plain[0..plain.len() - 4]) && last_state_reject_kind() == srkTruncated,
+        !a.load_state_bytes(&plain[0..plain.len() - 4]) && last_state_reject_kind() == srkTruncated,
         "a state whose whole-ROM trailer is cut off is refused as truncated",
         "",
     );
@@ -891,11 +883,11 @@ fn run_whole_rom() {
     }
     for (img, what) in [(&wild, "whole-ROM"), (&wild_thumb, "thumbnail")] {
         check(
-            !gba::load_state_bytes(&mut a, img) && last_state_reject_kind() == srkTruncated,
+            !a.load_state_bytes(img) && last_state_reject_kind() == srkTruncated,
             &format!("a {} trailer length past the end is refused as truncated", what),
             "",
         );
-        check(gba::state_is_for(&mut a, img).unwrap_or(false), "and the header still names the cart", "");
+        check(a.state_is_for(img).unwrap_or(false), "and the header still names the cart", "");
     }
     // A later build may lengthen the trailer: the first 8 bytes still decide.
     let mut longer = plain[0..plain.len() - 12].to_vec();
@@ -906,16 +898,16 @@ fn run_whole_rom() {
     w.write_u32(0xDEADBEEFu32);
     longer.extend_from_slice(&w.buf);
     check(
-        gba::load_state_bytes(&mut a, &longer) && !gba::load_state_bytes(&mut a2, &longer),
+        a.load_state_bytes(&longer) && !a2.load_state_bytes(&longer),
         "a longer trailer from a later build is read by its first 8 bytes",
         "",
     );
 
     // A cheat patches the ROM buffer; the identities were taken at load.
     a.cartridge.rom[MB + 0x1234] = a.cartridge.rom[MB + 0x1234] ^ 0xFFu8;
-    let patched_hash = parse_state_whole_rom(&gba::state_bytes(&mut a, false)).rom.hash;
+    let patched_hash = parse_state_whole_rom(&a.state_bytes(false)).rom.hash;
     check(
-        patched_hash == a.cartridge.rom_identity_whole && gba::load_state_bytes(&mut a, &plain),
+        patched_hash == a.cartridge.rom_identity_whole && a.load_state_bytes(&plain),
         "a patched ROM buffer does not re-identify the cart",
         "",
     );
@@ -944,18 +936,16 @@ fn run_whole_rom() {
     std::fs::write(&gb_a2, &gb_rom).unwrap();
     let _rm_gb = RemoveOnDrop(vec![gb_a.clone(), gb_a2.clone()]);
     let mut g = gb::new_gb("", &gb_a.to_string_lossy(), true, false, false, false).expect("new_gb");
-    gb::post_init(&mut g);
+    g.post_init();
     for _ in 0..30 {
-        gb::step_frame(&mut g);
+        g.step_frame();
     }
     let mut g2 = gb::new_gb("", &gb_a2.to_string_lossy(), true, false, false, false).expect("new_gb");
-    gb::post_init(&mut g2);
-    let gimg = gb::state_bytes(&mut g, true);
+    g2.post_init();
+    let gimg = g.state_bytes(true);
     check(parse_state_whole_rom(&gimg).kind == wrAbsent, "a GB state has no trailer", "");
     check(
-        gb::load_state_bytes(&mut g, &gimg)
-            && !gb::load_state_bytes(&mut g2, &gimg)
-            && last_state_reject_kind() == srkWrongRom,
+        g.load_state_bytes(&gimg) && !g2.load_state_bytes(&gimg) && last_state_reject_kind() == srkWrongRom,
         "a GB cart differing past 1 MB already refuses by the header",
         "",
     );
@@ -1010,7 +1000,7 @@ fn run_cart_shapes() {
         std::fs::write(&path, &img).unwrap();
         let _rm = RemoveOnDrop(vec![path.clone()]);
         let mut emu = gba::new_gba("", &path.to_string_lossy(), false, true, false).expect("new_gba");
-        gba::post_init(&mut emu).expect("post_init");
+        emu.post_init().expect("post_init");
         // storage_kind_tag is private, so assert on the object shape it encodes:
         // EEPROM and Flash are distinct ref types, SRAM is the plain base.
         let shape = storage_shape(&emu);
@@ -1022,14 +1012,10 @@ fn run_cart_shapes() {
         };
         check(shape == want_shape, &format!("GBA {} is detected as {}", marker, want_shape), &format!("got {}", shape));
         for _ in 0..30 {
-            gba::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let img = gba::state_bytes(&mut emu, false);
-        check(
-            gba::load_state_bytes(&mut emu, &img),
-            &format!("GBA {} state round-trips", gba::storage_type_str(want)),
-            "",
-        );
+        let img = emu.state_bytes(false);
+        check(emu.load_state_bytes(&img), &format!("GBA {} state round-trips", gba::storage_type_str(want)), "");
     }
 
     // --- GBA: the chip an undecided cart settles on, and states across that --
@@ -1051,30 +1037,30 @@ fn run_cart_shapes() {
         std::fs::write(&path, &img).unwrap();
         let _rm = RemoveOnDrop(vec![path.clone(), sav_of(&path)]);
         let mut emu = gba::new_gba("", &path.to_string_lossy(), false, true, false).expect("new_gba");
-        gba::post_init(&mut emu).expect("post_init");
+        emu.post_init().expect("post_init");
         if !emu.storage.is_pending() {
             check(false, &format!("GBA {} starts undecided", tag), &format!("got {}", storage_shape(&emu)));
             continue;
         }
         for _ in 0..5 {
-            gba::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let before = gba::state_bytes(&mut emu, false);
+        let before = emu.state_bytes(false);
         match act {
             "eeprom-window" => {
-                let _ = gba::storage_read(&mut emu, 0x0D000000u32);
+                let _ = emu.storage_read(0x0D000000u32);
             }
-            "probe-write" => gba::storage_write(&mut emu, 0x0E000000u32, 0x5Au8),
+            "probe-write" => emu.storage_write(0x0E000000u32, 0x5Au8),
             "load-then-write" => {
                 for i in 0..300 {
-                    let _ = gba::storage_read(&mut emu, 0x0E000000u32 + i as u32);
+                    let _ = emu.storage_read(0x0E000000u32 + i as u32);
                 }
-                gba::storage_write(&mut emu, 0x0E000010u32, 0x5Au8);
+                emu.storage_write(0x0E000010u32, 0x5Au8);
             }
             "sram-read" => {
-                let _ = gba::storage_read(&mut emu, 0x0E000000u32);
+                let _ = emu.storage_read(0x0E000000u32);
             }
-            "flash-command" => gba::storage_write(&mut emu, 0x0E005555u32, 0xAAu8),
+            "flash-command" => emu.storage_write(0x0E005555u32, 0xAAu8),
             _ => {}
         }
         check(
@@ -1084,21 +1070,21 @@ fn run_cart_shapes() {
         );
         if act == "load-then-write" {
             check(
-                gba::storage_read(&mut emu, 0x0E000010u32) == 0x5Au8,
+                emu.storage_read(0x0E000010u32) == 0x5Au8,
                 &format!("GBA {}: the write that settles SRAM lands", tag),
                 "",
             );
         }
         // a state from before the choice puts the cart back undecided, and one
         // from after it settles the chip again
-        let after = gba::state_bytes(&mut emu, false);
-        let ok = gba::load_state_bytes(&mut emu, &before);
+        let after = emu.state_bytes(false);
+        let ok = emu.load_state_bytes(&before);
         check(
             ok && storage_shape(&emu) == "pending",
             &format!("GBA {}: {}: an undecided state loads after the choice", tag, act),
             &format!("got {}", storage_shape(&emu)),
         );
-        let ok = gba::load_state_bytes(&mut emu, &after);
+        let ok = emu.load_state_bytes(&after);
         check(
             ok && storage_shape(&emu) == want_shape,
             &format!("GBA {}: {}: the settled state loads into an undecided cart", tag, act),
@@ -1128,12 +1114,12 @@ fn run_cart_shapes() {
         std::fs::write(&path, &rom).unwrap();
         let _rm = RemoveOnDrop(vec![path.clone(), sav_of(&path)]);
         let mut emu = gb::new_gb("", &path.to_string_lossy(), true, false, false, false).expect("new_gb");
-        gb::post_init(&mut emu);
+        emu.post_init();
         for _ in 0..30 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let img = gb::state_bytes(&mut emu, false);
-        check(gb::load_state_bytes(&mut emu, &img), &format!("GB {} state round-trips", name), "");
+        let img = emu.state_bytes(false);
+        check(emu.load_state_bytes(&img), &format!("GB {} state round-trips", name), "");
     }
 }
 
@@ -1144,28 +1130,28 @@ fn run_rejections() {
     println!("rejection: bad images are refused without disturbing the emulator");
     let mut emu = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut emu);
+        emu.step_frame();
     }
-    let good = gba::state_bytes(&mut emu, false);
-    let before = gba::state_payload(&mut emu);
+    let good = emu.state_bytes(false);
+    let before = emu.state_payload();
 
     let mut wrong_version = good.clone();
     wrong_version[8] = (STATE_VERSION as u8) + 1;
-    check(!gba::load_state_bytes(&mut emu, &wrong_version), "future version refused", "");
-    check(gba::state_payload(&mut emu) == before, "emulator untouched after version refusal", "");
+    check(!emu.load_state_bytes(&wrong_version), "future version refused", "");
+    check(emu.state_payload() == before, "emulator untouched after version refusal", "");
 
     let mut wrong_rom = good.clone();
     wrong_rom[16] = good[16] ^ 0xFFu8; // rom_checksum byte 0
-    check(!gba::load_state_bytes(&mut emu, &wrong_rom), "other ROM refused", "");
-    check(gba::state_payload(&mut emu) == before, "emulator untouched after ROM refusal", "");
+    check(!emu.load_state_bytes(&wrong_rom), "other ROM refused", "");
+    check(emu.state_payload() == before, "emulator untouched after ROM refusal", "");
 
     let mut wrong_core = good.clone();
     wrong_core[12] = ckGB as u8;
-    check(!gba::load_state_bytes(&mut emu, &wrong_core), "other core refused", "");
+    check(!emu.load_state_bytes(&wrong_core), "other core refused", "");
 
-    check(!gba::load_state_bytes(&mut emu, &good[0..good.len() / 2]), "truncated refused", "");
-    check(!gba::load_state_bytes(&mut emu, b"not a state at all"), "garbage refused", "");
-    check(gba::state_payload(&mut emu) == before, "emulator untouched after every refusal", "");
+    check(!emu.load_state_bytes(&good[0..good.len() / 2]), "truncated refused", "");
+    check(!emu.load_state_bytes(b"not a state at all"), "garbage refused", "");
+    check(emu.state_payload() == before, "emulator untouched after every refusal", "");
 }
 
 /// A file is outside input: every field the core later uses as an index, a
@@ -1190,24 +1176,20 @@ fn run_hostile_fields() {
     let offer = |marker: &str, what: &str, poke: &dyn Fn(&mut Gba)| {
         let path = cart(marker);
         let mut src = gba::new_gba("", &path, false, true, false).expect("new_gba");
-        gba::post_init(&mut src).expect("post_init");
+        src.post_init().expect("post_init");
         for _ in 0..30 {
-            gba::step_frame(&mut src);
+            src.step_frame();
         }
         poke(&mut src);
-        let img = gba::state_bytes(&mut src, false);
+        let img = src.state_bytes(false);
         let mut dst = gba::new_gba("", &path, false, true, false).expect("new_gba");
-        gba::post_init(&mut dst).expect("post_init");
+        dst.post_init().expect("post_init");
         for _ in 0..30 {
-            gba::step_frame(&mut dst);
+            dst.step_frame();
         }
-        let before = gba::state_payload(&mut dst);
-        let refused = !gba::load_state_bytes(&mut dst, &img);
-        check(
-            refused && gba::state_payload(&mut dst) == before,
-            &format!("{} is refused, emulator untouched", what),
-            "",
-        );
+        let before = dst.state_payload();
+        let refused = !dst.load_state_bytes(&img);
+        check(refused && dst.state_payload() == before, &format!("{} is refused, emulator untouched", what), "");
     };
     offer("", "a FIFO read position past the FIFO", &|e| e.apu.dma_channels.positions[0] = 0x10000006);
     offer("", "a negative FIFO fill", &|e| e.apu.dma_channels.sizes[1] = -5);
@@ -1254,9 +1236,9 @@ fn run_packed() {
     println!("packed: stored states are deflated, and read back the same");
     let mut emu = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut emu);
+        emu.step_frame();
     }
-    let plain = gba::state_bytes(&mut emu, true);
+    let plain = emu.state_bytes(true);
     let packed = pack_state(&plain);
     check(is_packed_state(&packed) && !is_packed_state(&plain), "flag marks the packed image", "");
     check(
@@ -1272,17 +1254,9 @@ fn run_packed() {
     check(unpack_state(&packed).expect("unpack_state") == plain, "unpack gives the plain image back", "");
     check(pack_state(&packed) == packed, "packing twice is packing once", "");
     check(unpack_state(&plain).expect("unpack_state") == plain, "an older, plain state passes through", "");
-    let before = gba::state_payload(&mut emu);
-    check(
-        gba::load_state_bytes(&mut emu, &packed) && gba::state_payload(&mut emu) == before,
-        "a packed state loads",
-        "",
-    );
-    check(
-        gba::state_is_for(&mut emu, &packed).unwrap_or(false),
-        "a packed state names its cart (whole-ROM trailer inside)",
-        "",
-    );
+    let before = emu.state_payload();
+    check(emu.load_state_bytes(&packed) && emu.state_payload() == before, "a packed state loads", "");
+    check(emu.state_is_for(&packed).unwrap_or(false), "a packed state names its cart (whole-ROM trailer inside)", "");
     check(
         parse_state_thumbnail(&packed) == parse_state_thumbnail(&plain) && parse_state_thumbnail(&packed).w > 0,
         "its thumbnail reads",
@@ -1293,34 +1267,30 @@ fn run_packed() {
     let k = STATE_HEADER_SIZE as usize + 40;
     damaged[k] = damaged[k] ^ 0x55u8;
     check(
-        !gba::load_state_bytes(&mut emu, &damaged)
-            && last_state_reject_kind() == srkCorrupt
-            && gba::state_payload(&mut emu) == before,
+        !emu.load_state_bytes(&damaged) && last_state_reject_kind() == srkCorrupt && emu.state_payload() == before,
         "a damaged body is refused, emulator untouched",
         "",
     );
     check(
-        !gba::load_state_bytes(&mut emu, &packed[0..packed.len() / 2]) && gba::state_payload(&mut emu) == before,
+        !emu.load_state_bytes(&packed[0..packed.len() / 2]) && emu.state_payload() == before,
         "a cut-off packed state is refused",
         "",
     );
     let mut newer = packed.clone();
     newer[8] = (STATE_VERSION as u8) + 1;
     check(
-        !gba::load_state_bytes(&mut emu, &newer) && last_state_reject_kind() == srkTooNew,
+        !emu.load_state_bytes(&newer) && last_state_reject_kind() == srkTooNew,
         "a newer container is still refused as newer",
         "",
     );
     let mut g = new_gb_for(GB_ROMS[0].0);
     for _ in 0..30 {
-        gb::step_frame(&mut g);
+        g.step_frame();
     }
-    let gplain = gb::state_bytes(&mut g, true);
+    let gplain = g.state_bytes(true);
     let gpacked = pack_state(&gplain);
     check(
-        gpacked.len() < gplain.len()
-            && gb::load_state_bytes(&mut g, &gpacked)
-            && gb::state_is_for(&mut g, &gpacked).unwrap_or(false),
+        gpacked.len() < gplain.len() && g.load_state_bytes(&gpacked) && g.state_is_for(&gpacked).unwrap_or(false),
         "a GB state packs and loads",
         &format!("{} -> {}", gplain.len(), gpacked.len()),
     );
@@ -1328,9 +1298,9 @@ fn run_packed() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("slot.state").to_string_lossy().into_owned();
     check(
-        gba::save_state(&mut emu, &path, true)
+        emu.save_state(&path, true)
             && is_packed_state(&std::fs::read(&path).unwrap_or_default())
-            && gba::load_state(&mut emu, &path),
+            && emu.load_state(&path),
         "save_state writes a packed file, load_state reads it",
         "",
     );
@@ -1580,19 +1550,19 @@ fn park_in_intr_wait(emu: &mut Gba, shifted: bool) {
     emu.cpu.r[2] = 0xCAFEBABEu32; // the caller's r2 ...
     emu.cpu.r[4] = 0x12345678u32; // ... r4 ...
     emu.cpu.r[14] = 0x08001234u32; // ... and lr
-    gba::set_intr_wait_active(&mut emu.cpu, true);
+    emu.cpu.set_intr_wait_active(true);
     emu.cpu.intr_wait_mask = 1;
     emu.cpu.intr_wait_resume_addr = 0x08000100u32;
-    gba::set_halted(&mut emu.cpu, true);
+    emu.cpu.set_halted(true);
     if shifted {
         let usp = emu.cpu.r[13];
         let v = emu.cpu.r[14];
-        gba::write_word_internal(emu, usp - 4, v);
+        emu.write_word_internal(usp - 4, v);
         let v = emu.cpu.r[2];
-        gba::write_word_internal(emu, usp - 8, v);
-        gba::write_word_internal(emu, usp - 12, 0x170u32);
+        emu.write_word_internal(usp - 8, v);
+        emu.write_word_internal(usp - 12, 0x170u32);
         let v = emu.cpu.r[4];
-        gba::write_word_internal(emu, usp - 16, v);
+        emu.write_word_internal(usp - 16, v);
         emu.cpu.r[13] = usp - 16;
         emu.cpu.r[4] = 1;
         emu.cpu.r[2] = (emu.bus.wram_chip[0x7FF8] as u32) | ((emu.bus.wram_chip[0x7FF9] as u32) << 8);
@@ -1605,22 +1575,22 @@ fn run_intr_wait_migration() {
     // (a) the shape this build produces
     let mut a = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut a);
+        a.step_frame();
     }
     park_in_intr_wait(&mut a, true);
     // Pre-rev-7 builds read RTC status as 42h (bit 1 forced); a fresh cart now
     // reads 40h. Start from 42h so the migrated status is exactly this one.
     a.bus.gpio.rtc.status = 0x42;
-    let rev4 = gba::state_payload(&mut a);
+    let rev4 = a.state_payload();
 
     // (b) the shape the old build produced for the same wait
     let mut b = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut b);
+        b.step_frame();
     }
     park_in_intr_wait(&mut b, false);
     b.bus.gpio.rtc.status = 0x42;
-    let mut rev3 = gba::state_payload(&mut b);
+    let mut rev3 = b.state_payload();
     // A rev-3 payload has no halt_resume_pop byte (rev 4) and no per-channel
     // DMA `count` (rev 5), PPU line-start latches (rev 6), RTC clock (rev 7),
     // bus prefetch state (rev 8) nor in-flight section (rev 9); every later
@@ -1637,10 +1607,10 @@ fn run_intr_wait_migration() {
     // (c) read the rev-3 payload as rev 3 and compare against (a)
     let mut c = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut c);
+        c.step_frame();
     }
     let mut migrated = false;
-    match gba::apply_state_payload_rev(&mut c, &rev3, 3) {
+    match c.apply_state_payload_rev(&rev3, 3) {
         Ok(()) => migrated = true,
         Err(e) => check(false, "rev-3 IntrWait state applies", &e.msg),
     }
@@ -1649,23 +1619,23 @@ fn run_intr_wait_migration() {
         // load gives them a fresh machine's values, where (a) has its own run's.
         let keep = rev4.len() - 1 - PSG_SEC_LEN - INFLIGHT_SEC_LEN;
         check(
-            gba::state_payload(&mut c)[0..keep] == rev4[0..keep],
+            c.state_payload()[0..keep] == rev4[0..keep],
             "migrated rev-3 payload is byte-identical to the rev-4 one",
             "",
         );
         check(c.cpu.r[13] == 0x03007F00u32 - 16, "System sp lowered by the frame", "");
         check(
-            gba::read_word_internal(&mut c, 0x03007F00u32 - 8) == 0xCAFEBABEu32,
+            c.read_word_internal(0x03007F00u32 - 8) == 0xCAFEBABEu32,
             "caller's r2 is where the resume pops it from",
             "",
         );
         check(
-            gba::read_word_internal(&mut c, 0x03007F00u32 - 16) == 0x12345678u32,
+            c.read_word_internal(0x03007F00u32 - 16) == 0x12345678u32,
             "caller's r4 is where the resume pops it from",
             "",
         );
         check(
-            gba::read_word_internal(&mut c, 0x03007F00u32 - 4) == 0x08001234u32,
+            c.read_word_internal(0x03007F00u32 - 4) == 0x08001234u32,
             "caller's lr is where the resume pops it from",
             "",
         );
@@ -1675,11 +1645,11 @@ fn run_intr_wait_migration() {
     // CPU running means the user IRQ handler owns the System stack.
     let mut d = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut d);
+        d.step_frame();
     }
     park_in_intr_wait(&mut d, false);
-    gba::set_halted(&mut d.cpu, false);
-    let mut rev3_running = gba::state_payload(&mut d);
+    d.cpu.set_halted(false);
+    let mut rev3_running = d.state_payload();
     rev3_running.remove(HALT_RESUME_POP_OFFSET);
     check(strip_inflight(&mut rev3_running), "rev-9 in-flight section located and removed (running)", "");
     check(strip_dma_fifo(&mut rev3_running), "rev-11 DMA FIFO hand-back bytes located and removed (running)", "");
@@ -1688,16 +1658,16 @@ fn run_intr_wait_migration() {
     check(strip_rtc_clock(&mut rev3_running), "rev-7 RTC status/clock fields located and removed (running)", "");
     let mut e = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut e);
+        e.step_frame();
     }
-    let untouched = gba::state_payload(&mut e);
-    let refused = gba::apply_state_payload_rev(&mut e, &rev3_running, 3).is_err();
+    let untouched = e.state_payload();
+    let refused = e.apply_state_payload_rev(&rev3_running, 3).is_err();
     check(refused, "rev-3 IntrWait state with the handler running is refused", "");
 
     // Refusing must leave the caller able to recover (load_state_bytes's
     // backup/restore).
-    gba::apply_state_payload(&mut e, &untouched).expect("apply_state_payload");
-    check(gba::state_payload(&mut e) == untouched, "the pre-load state restores cleanly", "");
+    e.apply_state_payload(&untouched).expect("apply_state_payload");
+    check(e.state_payload() == untouched, "the pre-load state restores cleanly", "");
 }
 
 /// Rev 9's section: what a frame boundary can leave in flight is carried,
@@ -1707,7 +1677,7 @@ fn run_gba_inflight() {
     println!("GBA rev 9: the in-flight section");
     let mut a = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut a);
+        a.step_frame();
     }
     let now = a.scheduler.cycles;
     // The soak's case: an interrupt line already up with another check still in
@@ -1715,7 +1685,7 @@ fn run_gba_inflight() {
     a.interrupts.reg_ie = gba::InterruptReg(1u16);
     a.interrupts.reg_if = gba::InterruptReg(1u16);
     a.interrupts.ime = true;
-    gba::set_irq_line(&mut a.cpu, true);
+    a.cpu.set_irq_line(true);
     a.cpu.irq_line_at = now - 2;
     a.scheduler.schedule(3, etInterrupts);
     // A timer raise in the synchroniser, the span a burst stalled it, the gate
@@ -1737,21 +1707,17 @@ fn run_gba_inflight() {
     a.dma.video_active = true;
     a.mmio.memctrl = 0x0E000020u32;
     let w = a.mmio.waitcnt;
-    gba::update_waitcnt(&mut a, w);
+    a.update_waitcnt(w);
     a.timer.tmd_prev[1] = 0x1234;
     a.timer.tmd_write_cycle[1] = now;
     // A sound-FIFO word read in a hand-back cycle, held for DMA1's next refill
     a.dma.fifo_chain[0] = 2;
-    let p = gba::state_payload(&mut a);
+    let p = a.state_payload();
 
     let mut b = new_gba_for(GBA_ROMS[0].0);
-    gba::apply_state_payload(&mut b, &p).expect("apply_state_payload");
-    check(gba::state_payload(&mut b) == p, "a rev-9 payload loads into a new core and re-serializes identically", "");
-    check(
-        gba::irq_line(&b.cpu) && b.cpu.irq_line_at == now - 2,
-        "the interrupt line stays up with a check in flight",
-        "",
-    );
+    b.apply_state_payload(&p).expect("apply_state_payload");
+    check(b.state_payload() == p, "a rev-9 payload loads into a new core and re-serializes identically", "");
+    check(b.cpu.irq_line() && b.cpu.irq_line_at == now - 2, "the interrupt line stays up with a check in flight", "");
     check(
         b.interrupts.pipe_raised == 0x08
             && b.interrupts.pipe_due == now + 2
@@ -1783,7 +1749,7 @@ fn run_gba_inflight() {
     // PORT: Nim catches CatchableError and Defect here; nothing to catch.
     let ran = true;
     for _ in 0..30 {
-        gba::step_frame(&mut b);
+        b.step_frame();
     }
     check(ran, "and the loaded core runs", "");
 
@@ -1793,9 +1759,9 @@ fn run_gba_inflight() {
     check(strip_dma_fifo(&mut p10), "rev-11 DMA FIFO hand-back bytes located and removed", "");
     let mut g = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut g);
+        g.step_frame();
     }
-    let loaded10 = gba::apply_state_payload_rev(&mut g, &p10, 10).is_ok();
+    let loaded10 = g.apply_state_payload_rev(&p10, 10).is_ok();
     check(loaded10, "a rev-10 payload still loads", "");
     if loaded10 {
         check(g.dma.fifo_chain[0] == 0 && g.dma.fifo_chain[1] == 0, "rev 10: no sound-FIFO word is held", "");
@@ -1807,13 +1773,13 @@ fn run_gba_inflight() {
     check(strip_dma_fifo(&mut p8), "rev-11 DMA FIFO hand-back bytes located and removed", "");
     let mut c = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut c);
+        c.step_frame();
     }
     let c_memctrl = c.mmio.memctrl;
-    let loaded = gba::apply_state_payload_rev(&mut c, &p8, 8).is_ok();
+    let loaded = c.apply_state_payload_rev(&p8, 8).is_ok();
     check(loaded, "a rev-8 payload still loads", "");
     if loaded {
-        check(!gba::irq_line(&c.cpu), "rev 8: the line is taken as low with a check pending, as before", "");
+        check(!c.cpu.irq_line(), "rev 8: the line is taken as low with a check pending, as before", "");
         check(
             c.interrupts.pipe_raised == 0
                 && c.interrupts.stall_to == 0
@@ -1834,9 +1800,9 @@ fn run_gba_inflight() {
     check(strip_dma_fifo(&mut p9), "rev-11 DMA FIFO hand-back bytes located and removed", "");
     let mut e = new_gba_for(GBA_ROMS[0].0);
     for _ in 0..30 {
-        gba::step_frame(&mut e);
+        e.step_frame();
     }
-    let loaded9 = gba::apply_state_payload_rev(&mut e, &p9, 9).is_ok();
+    let loaded9 = e.apply_state_payload_rev(&p9, 9).is_ok();
     check(loaded9, "a rev-9 payload still loads", "");
     if loaded9 {
         check(e.apu.power_on_at == gba::GBA_NO_STEP, "rev 9: no master-on window (the stamp was never carried)", "");
@@ -1851,7 +1817,7 @@ fn run_gba_inflight() {
     let at = p.len() - 1 - PSG_SEC_LEN - INFLIGHT_SEC_LEN;
     let refuses = |q: &[u8]| -> bool {
         let mut d = new_gba_for(GBA_ROMS[0].0);
-        gba::apply_state_payload(&mut d, q).is_err()
+        d.apply_state_payload(q).is_err()
     };
     let mut wild_page = p.clone();
     wild_page[at + 1 + 26] = 0x05; // fetch_page = 5 (MMIO: never cached)
@@ -1869,10 +1835,10 @@ fn run_gba_inflight() {
     check(refuses(&wild_stamp), "a cycle stamp far past the clock is refused", "");
 
     // The next revision is refused as a newer build's, not as another game's.
-    let mut future = gba::state_bytes(&mut a, false);
+    let mut future = a.state_bytes(false);
     future[13] = (GBA_PAYLOAD_VERSION as u8) + 1;
     check(
-        !gba::load_state_bytes(&mut a, &future) && last_state_reject_kind() == srkTooNew,
+        !a.load_state_bytes(&future) && last_state_reject_kind() == srkTooNew,
         "a state from the next GBA revision is refused as made by a newer dingbat",
         &format!("kind {:?}", last_state_reject_kind()),
     );
@@ -1894,41 +1860,33 @@ fn run_in_process_boundary() {
         if isGba {
             let mut e = new_gba_for(romName);
             for _ in 0..40 {
-                gba::step_frame(&mut e);
+                e.step_frame();
             }
-            inproc = gba::state_payload(&mut e);
-            fileImg = gba::state_bytes(&mut e, false);
+            inproc = e.state_payload();
+            fileImg = e.state_bytes(false);
             // in-process round trip
             for _ in 0..5 {
-                gba::step_frame(&mut e);
+                e.step_frame();
             }
-            gba::apply_state_payload(&mut e, &inproc).expect("apply_state_payload");
-            reInproc = gba::state_payload(&mut e);
+            e.apply_state_payload(&inproc).expect("apply_state_payload");
+            reInproc = e.state_payload();
             // file round trip, through the real file reader
-            check(gba::load_state_bytes(&mut e, &fileImg), &format!("{}file image loads", tag), "");
-            check(
-                gba::state_bytes(&mut e, false) == fileImg,
-                &format!("{}file image re-serializes identically", tag),
-                "",
-            );
+            check(e.load_state_bytes(&fileImg), &format!("{}file image loads", tag), "");
+            check(e.state_bytes(false) == fileImg, &format!("{}file image re-serializes identically", tag), "");
         } else {
             let mut g = new_gb_for(romName);
             for _ in 0..40 {
-                gb::step_frame(&mut g);
+                g.step_frame();
             }
-            inproc = gb::state_payload(&mut g);
-            fileImg = gb::state_bytes(&mut g, false);
+            inproc = g.state_payload();
+            fileImg = g.state_bytes(false);
             for _ in 0..5 {
-                gb::step_frame(&mut g);
+                g.step_frame();
             }
-            gb::apply_state_payload(&mut g, &inproc).expect("apply_state_payload");
-            reInproc = gb::state_payload(&mut g);
-            check(gb::load_state_bytes(&mut g, &fileImg), &format!("{}file image loads", tag), "");
-            check(
-                gb::state_bytes(&mut g, false) == fileImg,
-                &format!("{}file image re-serializes identically", tag),
-                "",
-            );
+            g.apply_state_payload(&inproc).expect("apply_state_payload");
+            reInproc = g.state_payload();
+            check(g.load_state_bytes(&fileImg), &format!("{}file image loads", tag), "");
+            check(g.state_bytes(false) == fileImg, &format!("{}file image re-serializes identically", tag), "");
         }
 
         check(reInproc == inproc, &format!("{}in-process payload round-trips byte-exactly", tag), "");
@@ -1990,7 +1948,7 @@ fn gb_test_rom(name: &str, cgb: bool, code: &[isize]) -> PathBuf {
 
 fn new_gb_at(path: &Path) -> Box<Gb> {
     let mut result = gb::new_gb("", &path.to_string_lossy(), true, false, false, false).expect("new_gb");
-    gb::post_init(&mut result);
+    result.post_init();
     result
 }
 
@@ -1998,14 +1956,14 @@ fn new_gb_at(path: &Path) -> Box<Gb> {
 /// true when every payload agrees. Advances `emu`.
 fn replays_in_new_core(emu: &mut Gb, path: &Path, frames: isize) -> bool {
     let mut twin = new_gb_at(path);
-    let img = gb::state_bytes(emu, false);
-    if !gb::load_state_bytes(&mut twin, &img) {
+    let img = emu.state_bytes(false);
+    if !twin.load_state_bytes(&img) {
         return false;
     }
     for _ in 0..frames {
-        gb::step_frame(emu);
-        gb::step_frame(&mut twin);
-        if gb::state_payload(&mut twin) != gb::state_payload(emu) {
+        emu.step_frame();
+        twin.step_frame();
+        if twin.state_payload() != emu.state_payload() {
             return false;
         }
     }
@@ -2079,8 +2037,8 @@ fn run_gb_rev6() {
         let mut emu = new_gb_at(&lcdon);
         let mut seen = 0;
         for f in 0..40 {
-            gb::step_frame(&mut emu);
-            if gb::lcd_enabled(&emu.ppu) && emu.ppu.ly == 0 && (emu.ppu.lcd_status & 3) == 2 {
+            emu.step_frame();
+            if emu.ppu.lcd_enabled() && emu.ppu.ly == 0 && (emu.ppu.lcd_status & 3) == 2 {
                 seen += 1;
                 if seen <= 3 {
                     check(
@@ -2104,8 +2062,8 @@ fn run_gb_rev6() {
         let mut mid = 0;
         let mut replay_ok = true;
         for f in 0..40 {
-            gb::step_frame(&mut emu);
-            if gb::lcd_enabled(&emu.ppu) && (emu.ppu.lcd_status & 3) == 3 {
+            emu.step_frame();
+            if emu.ppu.lcd_enabled() && (emu.ppu.lcd_status & 3) == 3 {
                 mode3 += 1;
             }
             if (emu.ppu.ly as isize) < 144 {
@@ -2123,25 +2081,21 @@ fn run_gb_rev6() {
     {
         let mut emu = new_gb_at(&stop);
         for _ in 0..3 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
         check(emu.cpu.stopped, "the STOP test ROM is in STOP mode", "");
         let mut twin = new_gb_at(&stop);
-        let img = gb::state_bytes(&mut emu, false);
-        check(
-            gb::load_state_bytes(&mut twin, &img) && twin.cpu.stopped,
-            "a state taken in STOP mode loads in STOP mode",
-            "",
-        );
+        let img = emu.state_bytes(false);
+        check(twin.load_state_bytes(&img) && twin.cpu.stopped, "a state taken in STOP mode loads in STOP mode", "");
         let mut same = true;
         for i in 0..6 {
             if i == 2 {
-                gb::handle_input(&mut emu, Input::A, true);
-                gb::handle_input(&mut twin, Input::A, true);
+                emu.handle_input(Input::A, true);
+                twin.handle_input(Input::A, true);
             }
-            gb::step_frame(&mut emu);
-            gb::step_frame(&mut twin);
-            if gb::state_payload(&mut twin) != gb::state_payload(&mut emu) {
+            emu.step_frame();
+            twin.step_frame();
+            if twin.state_payload() != emu.state_payload() {
                 same = false;
             }
         }
@@ -2150,16 +2104,14 @@ fn run_gb_rev6() {
 
     {
         let mut emu = new_gb_for(GB_ROMS[1].0);
-        gb::gb_set_revision(&mut emu, gb::grDmg0);
+        emu.gb_set_revision(gb::grDmg0);
         for _ in 0..5 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
         let mut twin = new_gb_for(GB_ROMS[1].0);
-        let img = gb::state_bytes(&mut emu, false);
+        let img = emu.state_bytes(false);
         check(
-            gb::load_state_bytes(&mut twin, &img)
-                && twin.revision == gb::grDmg0
-                && quirks_eq(&twin.quirks, &emu.quirks),
+            twin.load_state_bytes(&img) && twin.revision == gb::grDmg0 && quirks_eq(&twin.quirks, &emu.quirks),
             "the silicon revision (and its quirks) travel with the state",
             "",
         );
@@ -2178,21 +2130,19 @@ fn run_gb_rev6() {
             let path = gb_test_rom("svbk", true, &code);
             let mut emu = new_gb_at(&path);
             for _ in 0..2 {
-                gb::step_frame(&mut emu);
+                emu.step_frame();
             }
             let mut twin = new_gb_at(&path);
-            let img = gb::state_bytes(&mut emu, false);
-            let loaded = gb::load_state_bytes(&mut twin, &img);
+            let img = emu.state_bytes(false);
+            let loaded = twin.load_state_bytes(&img);
             let bank = if val <= 0 { 1 } else { val & 7 };
             check(
-                gb::read_byte(&mut emu, 0xFF70) as isize == want && emu.memory.wram_bank as isize == bank,
+                emu.read_byte(0xFF70) as isize == want && emu.memory.wram_bank as isize == bank,
                 "GB SVBK reads back what was stored",
                 &format!("stored {}", val),
             );
             check(
-                loaded
-                    && gb::read_byte(&mut twin, 0xFF70) as isize == want
-                    && twin.memory.wram_bank == emu.memory.wram_bank,
+                loaded && twin.read_byte(0xFF70) as isize == want && twin.memory.wram_bank == emu.memory.wram_bank,
                 "GB SVBK readback travels with the state",
                 &format!("stored {}", val),
             );
@@ -2238,13 +2188,13 @@ fn run_gb_rev6() {
     {
         let mut emu = new_gb_at(&idle);
         for _ in 0..3 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
         macro_rules! tick_until {
             ($cond:expr) => {{
                 let mut guard = 0;
                 while !($cond) && guard < 200_000 {
-                    gb::tick(&mut emu);
+                    emu.tick();
                     guard += 1;
                 }
             }};
@@ -2252,8 +2202,8 @@ fn run_gb_rev6() {
         // A STAT write on a CGB arms a drop CGB_STAT_ENABLE_LATENCY dots out, to
         // land at the next source change past that dot.
         tick_until!(emu.ppu.ly == 9 && (emu.ppu.lcd_status & 3) == 2 && emu.ppu.cycle_counter >= 60);
-        gb::write_byte(&mut emu, 0xFF41, 0x00);
-        gb::mem_flush_deferred(&mut emu);
+        emu.write_byte(0xFF41, 0x00);
+        emu.mem_flush_deferred();
         let armed = emu.ppu.stat_drop_pending;
         tick_until!(emu.ppu.ly == 11);
         check(
@@ -2269,7 +2219,7 @@ fn run_gb_rev6() {
         let mut emu = new_gb_at(&oamdma);
         let mut stale = 0;
         for _ in 0..20 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
             if emu.ppu.scan_line != -1 {
                 stale += 1;
             }
@@ -2286,14 +2236,14 @@ fn run_gb_rev6() {
     {
         let mut emu = new_gb_for(GB_ROMS[0].0);
         for _ in 0..5 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let edge = emu.scheduler.cycles + gb::gb_apu_tick(&mut emu);
+        let edge = emu.scheduler.cycles + emu.gb_apu_tick();
         emu.apu.channel4.restart_edge = edge;
         let mut twin = new_gb_for(GB_ROMS[0].0);
-        let img = gb::state_bytes(&mut emu, false);
+        let img = emu.state_bytes(false);
         check(
-            gb::load_state_bytes(&mut twin, &img) && twin.apu.channel4.restart_edge == edge,
+            twin.load_state_bytes(&img) && twin.apu.channel4.restart_edge == edge,
             "GB channel 4's restart edge travels with the state",
             "",
         );
@@ -2303,14 +2253,14 @@ fn run_gb_rev6() {
     {
         let mut emu = new_gb_for(GB_ROMS[0].0);
         for _ in 0..5 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
         let at = emu.scheduler.cycles;
         emu.apu.channel1.sweep_arrived_at = at;
         let mut twin = new_gb_for(GB_ROMS[0].0);
-        let img = gb::state_bytes(&mut emu, false);
+        let img = emu.state_bytes(false);
         check(
-            gb::load_state_bytes(&mut twin, &img) && twin.apu.channel1.sweep_arrived_at == at,
+            twin.load_state_bytes(&img) && twin.apu.channel1.sweep_arrived_at == at,
             "GB channel 1's last sweep arrival travels with the state",
             "",
         );
@@ -2320,21 +2270,21 @@ fn run_gb_rev6() {
     {
         let mut emu = new_gb_for(GB_ROMS[1].0);
         for _ in 0..30 {
-            gb::step_frame(&mut emu);
+            emu.step_frame();
         }
-        let before = gb::state_payload(&mut emu);
-        let good = gb::state_bytes(&mut emu, false);
+        let before = emu.state_payload();
+        let good = emu.state_bytes(false);
         let shaped = |mode: u8, cc: i32| -> Vec<u8> {
             let mut e = new_gb_for(GB_ROMS[1].0);
-            let _ = gb::load_state_bytes(&mut e, &good);
+            let _ = e.load_state_bytes(&good);
             e.ppu.lcd_status = (e.ppu.lcd_status & !3u8) | mode;
             e.ppu.ly = 10;
             e.ppu.cycle_counter = cc;
-            gb::state_bytes(&mut e, false)
+            e.state_bytes(false)
         };
         let img = shaped(3, 100);
         check(
-            !gb::load_state_bytes(&mut emu, &img)
+            !emu.load_state_bytes(&img)
                 && last_state_reject_kind() == srkCorrupt
                 && last_state_error().contains("mode 3"),
             "a mode-3 state is refused (its renderer scratch is not in the format)",
@@ -2342,21 +2292,21 @@ fn run_gb_rev6() {
         );
         let img = shaped(2, 81);
         check(
-            !gb::load_state_bytes(&mut emu, &img) && last_state_error().contains("past the end of mode 2"),
+            !emu.load_state_bytes(&img) && last_state_error().contains("past the end of mode 2"),
             "a mode-2 state past mode 2's stop dot is refused",
             "",
         );
         let img = shaped(2, 40);
-        check(gb::load_state_bytes(&mut emu, &img), "a mode-2 state before its stop dot loads", "");
-        let _ = gb::load_state_bytes(&mut emu, &good);
+        check(emu.load_state_bytes(&img), "a mode-2 state before its stop dot loads", "");
+        let _ = emu.load_state_bytes(&good);
         let mut newer = good.clone();
         newer[13] = (GB_PAYLOAD_VERSION as u8) + 1;
         check(
-            !gb::load_state_bytes(&mut emu, &newer) && last_state_reject_kind() == srkTooNew,
+            !emu.load_state_bytes(&newer) && last_state_reject_kind() == srkTooNew,
             "a GB state from a newer payload revision is refused as too new (the frontends say to update), not as another game's",
             "",
         );
-        check(gb::state_payload(&mut emu) == before, "emulator untouched after those refusals", "");
+        check(emu.state_payload() == before, "emulator untouched after those refusals", "");
     }
 }
 
@@ -2394,8 +2344,8 @@ fn run_old_bios_calls() {
     for (name, rom, resumes) in OLD_BIOS_CALLS {
         let base = format!("{}/oldstate-{}", ROM_DIR, name);
         let mut emu = new_gba_for(rom);
-        let before = gba::state_payload(&mut emu);
-        let ok = gba::load_state_bytes(&mut emu, &std::fs::read(format!("{}.state", base)).unwrap());
+        let before = emu.state_payload();
+        let ok = emu.load_state_bytes(&std::fs::read(format!("{}.state", base)).unwrap());
         if !resumes {
             check(
                 !ok && last_state_reject_kind() == srkIncompatible
@@ -2403,7 +2353,7 @@ fn run_old_bios_calls() {
                 &format!("{} is refused by name", name),
                 &last_state_error(),
             );
-            check(gba::state_payload(&mut emu) == before, &format!("{}: emulator untouched", name), "");
+            check(emu.state_payload() == before, &format!("{}: emulator untouched", name), "");
             continue;
         }
         check(ok, &format!("{} loads", name), &last_state_error());
@@ -2413,7 +2363,7 @@ fn run_old_bios_calls() {
         let want = split_lines(&std::fs::read_to_string(format!("{}.frames", base)).unwrap());
         let mut first_bad = String::new();
         for i in 0..600 {
-            gba::step_frame(&mut emu);
+            emu.step_frame();
             let got = frame_line(&emu, i);
             if got != want[i as usize] {
                 first_bad = format!("frame {}: {}, the old build {}", i, got, want[i as usize]);

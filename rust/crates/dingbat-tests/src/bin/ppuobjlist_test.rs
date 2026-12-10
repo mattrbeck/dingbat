@@ -54,7 +54,7 @@ fn make_emu() -> Box<Gba> {
         std::fs::write(&rom_path, &rom).unwrap();
     }
     let mut result = new_gba("", rom_path.to_str().unwrap(), false, true, false).unwrap();
-    post_init(&mut result).unwrap();
+    result.post_init().unwrap();
     result
 }
 
@@ -229,7 +229,7 @@ fn render_line(gba: &mut Gba, line: isize, force_scan: bool) -> LineResult {
     }
     gba.ppu.line_obj_window = false;
     gba.ppu.line_sprite_blend = false;
-    render_sprites(gba, force_scan);
+    gba.render_sprites(force_scan);
     LineResult { pixels: gba.ppu.sprite_pixels, objwin: gba.ppu.line_obj_window, blend: gba.ppu.line_sprite_blend }
 }
 
@@ -387,8 +387,8 @@ fn test_differential(emu: &mut Gba, cov: &mut Cov, tables: isize) {
             cov.cov_hbfree += 1;
         }
         emu.ppu.mosaic = MOSAIC((nxt() & 0xFFFF) as u16);
-        oam_touched(emu);
-        latch_oam(emu);
+        emu.oam_touched();
+        emu.latch_oam();
         emu.ppu.obj_list_rebuilds = 0;
         for line in 0..=159isize {
             let listed = render_line(emu, line, false);
@@ -442,8 +442,8 @@ fn test_budget(emu: &mut Gba, tables: isize) {
         fill_oam_crowd(&mut emu.ppu.oam[..], line);
         emu.ppu.dispcnt = DISPCNT(rand_dispcnt());
         emu.ppu.mosaic = MOSAIC((nxt() & 0xFFFF) as u16);
-        oam_touched(emu);
-        latch_oam(emu);
+        emu.oam_touched();
+        emu.latch_oam();
         emu.ppu.obj_list_rebuilds = 0;
         for l in core::cmp::max(0, line - 4)..=core::cmp::min(159, line + 4) {
             let listed = render_line(emu, l, false);
@@ -481,8 +481,8 @@ fn test_midframe(emu: &mut Gba, frames: isize) {
         fill_oam(&mut emu.ppu.oam[..], "mixed");
         emu.ppu.dispcnt = DISPCNT(rand_dispcnt());
         emu.ppu.mosaic = MOSAIC((nxt() & 0xFFFF) as u16);
-        oam_touched(emu);
-        latch_oam(emu);
+        emu.oam_touched();
+        emu.latch_oam();
         emu.ppu.obj_list_rebuilds = 0;
         for line in 0..=159isize {
             // A burst of OAM traffic before this line renders, the way an H-blank
@@ -500,7 +500,7 @@ fn test_midframe(emu: &mut Gba, frames: isize) {
                     } else {
                         rand_attr2()
                     };
-                    write_half_internal(emu, addr32, v);
+                    emu.write_half_internal(addr32, v);
                 } else {
                     let lo = if attr == 0 {
                         rand_attr0("mixed")
@@ -510,11 +510,11 @@ fn test_midframe(emu: &mut Gba, frames: isize) {
                         rand_attr2()
                     };
                     let hi = rand_attr2();
-                    write_word_internal(emu, addr32 & !3u32, lo as u32 | ((hi as u32) << 16));
+                    emu.write_word_internal(addr32 & !3u32, lo as u32 | ((hi as u32) << 16));
                 }
                 writes += 1;
             }
-            latch_oam(emu); // the line boundary the writes wait for
+            emu.latch_oam(); // the line boundary the writes wait for
             // The candidate path runs FIRST so it sees whatever mask state the writes
             // left; force_scan never touches the mask, so it cannot repair a stale one.
             let listed = render_line(emu, line, false);
@@ -542,15 +542,15 @@ fn test_rebuild_guard(emu: &mut Gba) {
     for f in 0..8 {
         fill_oam(&mut emu.ppu.oam[..], "mixed");
         emu.ppu.dispcnt = DISPCNT(rand_dispcnt());
-        oam_touched(emu);
-        latch_oam(emu);
+        emu.oam_touched();
+        emu.latch_oam();
         emu.ppu.obj_list_rebuilds = 0;
         for line in 0..=159isize {
             // Dirty EVERY line, which is the pathological case the guard exists for
             let a = 0x07000000u32 + (below(128) * 8) as u32;
             let v = rand_attr0("mixed");
-            write_half_internal(emu, a, v);
-            latch_oam(emu);
+            emu.write_half_internal(a, v);
+            emu.latch_oam();
             let listed = render_line(emu, line, false);
             let scanned = render_line(emu, line, true);
             let d = diff(&listed, &scanned);
@@ -580,7 +580,7 @@ fn mask_is_consistent(gba: &mut Gba) -> bool {
         return true;
     }
     let cached = gba.ppu.obj_line_mask;
-    rebuild_obj_lines(gba);
+    gba.rebuild_obj_lines();
     cached == gba.ppu.obj_line_mask
 }
 
@@ -598,14 +598,14 @@ fn test_oam_view_latch(emu: &mut Gba) {
     for i in 0..128usize {
         emu.ppu.oam[i * 8 + 1] = 0x02; // every entry disabled
     }
-    oam_touched(emu);
-    latch_oam(emu);
+    emu.oam_touched();
+    emu.latch_oam();
     // Entry 0: a 16x16 sprite at (0, 40)
     emu.ppu.oam[0] = 40;
     emu.ppu.oam[1] = 0x00;
     emu.ppu.oam[2] = 0;
     emu.ppu.oam[3] = 0x40;
-    oam_touched(emu);
+    emu.oam_touched();
     let before = render_line(emu, 40, false);
     let mut drawn_before = false;
     for c in 0..=239usize {
@@ -614,7 +614,7 @@ fn test_oam_view_latch(emu: &mut Gba) {
         }
     }
     check(emu.ppu.oam_view_stale && !drawn_before, "an OAM write alone does not reach the scan", "");
-    latch_oam(emu);
+    emu.latch_oam();
     let after = render_line(emu, 40, false);
     let mut seen = false;
     for c in 0..=15usize {
@@ -631,10 +631,10 @@ fn test_nonbus_writers(emu: &mut Gba) {
     // --- HLE RegisterRamReset (SWI 0x01) with the OAM bit set ---
     fill_oam(&mut emu.ppu.oam[..], "mixed");
     emu.ppu.dispcnt = DISPCNT(0x1000u16);
-    oam_touched(emu);
-    latch_oam(emu);
+    emu.oam_touched();
+    emu.latch_oam();
     emu.ppu.obj_list_rebuilds = 0;
-    rebuild_obj_lines(emu); // cache a mask of the pre-reset OAM
+    emu.rebuild_obj_lines(); // cache a mask of the pre-reset OAM
     let mut pre_nonempty = false;
     for line in 0..=159usize {
         if emu.ppu.obj_line_mask[line][0] != 0 || emu.ppu.obj_line_mask[line][1] != 0 {
@@ -645,21 +645,21 @@ fn test_nonbus_writers(emu: &mut Gba) {
     // real `swi 0x01` from IWRAM and let the CPU run back out to the `b .`
     // after it
     const at: u32 = 0x03000100u32;
-    write_word_internal(emu, at, 0xEF010000u32); // swi 0x01 (ARM)
-    write_word_internal(emu, at + 4, 0xEAFFFFFEu32); // b .
+    emu.write_word_internal(at, 0xEF010000u32); // swi 0x01 (ARM)
+    emu.write_word_internal(at + 4, 0xEAFFFFFEu32); // b .
     emu.cpu.cpsr.set_thumb(false);
     emu.cpu.r[0] = 0x10u32; // bit 4 = OAM
-    let _ = set_reg(emu, 15, at);
+    let _ = emu.set_reg(15, at);
     let mut returned = false;
     for i in 0..200_000 {
-        tick(emu);
+        emu.tick();
         if emu.cpu.r[15] >= at + 4 && emu.cpu.r[15] < at + 16 {
             returned = true;
             break;
         }
     }
     check(returned, "RegisterRamReset(OAM) returned to its caller", "the routine never came back out of the BIOS");
-    latch_oam(emu); // the next line start takes it
+    emu.latch_oam(); // the next line start takes it
     let mut oam_cleared = true;
     for &b in emu.ppu.oam.iter() {
         if b != 0 {
@@ -677,18 +677,18 @@ fn test_nonbus_writers(emu: &mut Gba) {
     // --- save-state load ---
     emu.ppu.obj_list_rebuilds = 0;
     fill_oam(&mut emu.ppu.oam[..], "mixed");
-    oam_touched(emu);
-    latch_oam(emu);
-    rebuild_obj_lines(emu);
+    emu.oam_touched();
+    emu.latch_oam();
+    emu.rebuild_obj_lines();
     let state_path = std::env::temp_dir().join("dingbat_ppuobjlist.state");
-    let saved = save_state(emu, state_path.to_str().unwrap(), false); // a state whose OAM is this table
+    let saved = emu.save_state(state_path.to_str().unwrap(), false); // a state whose OAM is this table
     check(saved, "save state written", "");
     fill_oam(&mut emu.ppu.oam[..], "affine-double"); // now make the live OAM different
-    oam_touched(emu);
-    latch_oam(emu);
-    rebuild_obj_lines(emu); // ...and cache a mask matching THAT
+    emu.oam_touched();
+    emu.latch_oam();
+    emu.rebuild_obj_lines(); // ...and cache a mask matching THAT
     let bytes = std::fs::read(&state_path).unwrap();
-    let loaded = load_state_bytes(emu, &bytes);
+    let loaded = emu.load_state_bytes(&bytes);
     check(loaded, "save state loaded", "");
     let c = mask_is_consistent(emu);
     check(c, "save-state load invalidated the candidate list", "stale mask survived a state load");
@@ -746,8 +746,8 @@ fn test_y_wrap_budget(emu: &mut Gba) {
     }
     for hbfree in [true, false] {
         emu.ppu.dispcnt = DISPCNT(if hbfree { 0x1060u16 } else { 0x1040u16 });
-        oam_touched(emu);
-        latch_oam(emu);
+        emu.oam_touched();
+        emu.latch_oam();
         emu.ppu.obj_list_rebuilds = 0;
         let mut drawn_top = 0;
         let mut listed_vs_scan = true;
@@ -802,10 +802,10 @@ fn test_negative_control(emu: &mut Gba) {
         fill_oam(&mut emu.ppu.oam[..], "mixed");
         emu.ppu.dispcnt = DISPCNT(0x1000u16); // mode 0, OBJ on
         emu.ppu.mosaic = MOSAIC(0u16);
-        oam_touched(emu);
-        latch_oam(emu);
+        emu.oam_touched();
+        emu.latch_oam();
         emu.ppu.obj_list_rebuilds = 0;
-        rebuild_obj_lines(emu);
+        emu.rebuild_obj_lines();
         for line in 0..=159isize {
             // Clear a set bit: "a sprite the list forgot"
             let mut victim: isize = -1;

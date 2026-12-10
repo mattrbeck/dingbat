@@ -3,8 +3,10 @@
 
 use super::*;
 
-pub fn no_backup_storage_read(gba: &mut Gba, address: u32) -> u8 {
-    0xFFu8
-}
+impl Gba {
+    pub fn no_backup_storage_read(&mut self, address: u32) -> u8 {
+        0xFFu8
+    }
 
-pub fn no_backup_storage_write(gba: &mut Gba, address: u32, value: u8) {}
+    pub fn no_backup_storage_write(&mut self, address: u32, value: u8) {}
+}

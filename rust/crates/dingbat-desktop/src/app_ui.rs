@@ -157,7 +157,7 @@ pub fn render_imgui(app: &mut App) {
                     igSeparator();
                     if igMenuItem_Bool("Clear", None, false, true) {
                         app.cfg.recents.clear();
-                        save_config(&mut app.cfg);
+                        app.cfg.save_config();
                     }
                     igEndMenu();
                 }
@@ -207,7 +207,7 @@ pub fn render_imgui(app: &mut App) {
                     if !app.cfg.rewind {
                         app.rewind.clear(); // free the history when disabled
                     }
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 // 2x Speed stays audio-paced; Fast Forward == not sync (uncapped).
                 // Enabling either clears the other (fast forward would dominate 2x).
@@ -284,40 +284,40 @@ pub fn render_imgui(app: &mut App) {
                 }
                 // Persist only when the slider edit completes, not every frame
                 if igIsItemDeactivatedAfterEdit() {
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 if igMenuItem_BoolPtr("Mute", None, &mut app.cfg.mute, true) {
                     apply_master_volume(app);
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 // WSOLA time-stretch keeps 2x audio at normal pitch.
                 if igMenuItem_BoolPtr("Pitch-correct fast-forward", None, &mut app.cfg.pitch_correct_ff, true) {
                     apply_pitch_correct_ff(app);
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 // ON: reconstructs the waveform between FIFO samples. OFF: bit-true
                 // GBA DAC output, grit included.
                 let is_gba = app.emu_kind == ekGBA;
                 if igMenuItem_BoolPtr("Audio interpolation", None, &mut app.cfg.fifo_interp, is_gba) {
                     apply_fifo_interp(app);
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 // Pair with interpolation off for the closest real-hardware sound.
                 if igMenuItem_BoolPtr("Analog filter", None, &mut app.cfg.audio_lowpass, is_gba) {
                     apply_audio_lowpass(app);
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 // When engaged (per-game detection), supersedes interpolation for the
                 // music stream.
                 if igMenuItem_BoolPtr("Enhanced music synthesis (HLE)", None, &mut app.cfg.mp2k_hle, true) {
                     apply_mp2k_hle(app);
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 igSeparator();
                 let not_ds = app.emu_kind != ekNDS;
                 if igMenuItem_BoolPtr("LCD Color Correction", None, &mut app.cfg.color_correction, not_ds) {
                     apply_color_correction(app);
-                    save_config(&mut app.cfg);
+                    app.cfg.save_config();
                 }
                 let have_gba_ch = app.emu_kind == ekGBA && gba_emu!(app).is_some();
                 let have_gb_ch = app.emu_kind == ekGB && gb_emu!(app).is_some();
@@ -356,7 +356,7 @@ pub fn render_imgui(app: &mut App) {
                             if app.emu_kind != ekNone {
                                 resize_to_output(app);
                             }
-                            save_config(&mut app.cfg);
+                            app.cfg.save_config();
                         }
                     }
                     igSeparator();
@@ -423,7 +423,7 @@ pub fn render_imgui(app: &mut App) {
                     // PORT: the getter does not exist under test_harness (as in
                     // the Nim, which cannot build this file so); 0 there.
                     #[cfg(not(feature = "test_harness"))]
-                    let queued = gba::audio_queued_bytes(g);
+                    let queued = g.audio_queued_bytes();
                     #[cfg(feature = "test_harness")]
                     let queued = {
                         let _ = g;

@@ -71,7 +71,7 @@ fn do_apply(ed: &mut ConfigEditor, cfg: &mut Config) {
     apply_keybindings_widget(&mut ed.keybindings, cfg);
     apply_controller_widget(&mut ed.controller, cfg);
     apply_general_widget(&mut ed.general, cfg);
-    save_config(cfg);
+    cfg.save_config();
 }
 
 /// Apply would change the settings file: the X asks before dropping them.
@@ -82,7 +82,7 @@ pub fn has_unapplied_edits(ed: &mut ConfigEditor, cfg: &mut Config) -> bool {
     apply_to_keybindings_widget(&mut ed.keybindings, &mut pending);
     apply_to_controller_widget(&mut ed.controller, &mut pending);
     apply_to_general_widget(&mut ed.general, &mut pending);
-    !same_file(&pending, cfg)
+    !pending.same_file(cfg)
 }
 
 fn end_captures(ed: &mut ConfigEditor) {
@@ -97,7 +97,7 @@ fn end_captures(ed: &mut ConfigEditor) {
 // what is kept lives in reset_to_defaults, so a new setting resets too.
 fn do_factory_reset(h: &mut dyn ConfigEditorHost) {
     let (ed, cfg, _fe) = h.parts();
-    reset_to_defaults(cfg);
+    cfg.reset_to_defaults();
     do_reset(ed, cfg);
     do_apply(ed, cfg);
     if h.has_live_sync() {

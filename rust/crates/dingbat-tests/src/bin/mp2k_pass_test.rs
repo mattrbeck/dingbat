@@ -42,15 +42,15 @@ fn make_emu(stereo: bool) -> Box<Gba> {
         std::fs::write(&rom_path, rom).expect("write rom");
     }
     let mut result = new_gba("", &rom_path.to_string_lossy(), false, true, false).expect("new_gba");
-    post_init(&mut result).expect("post_init");
+    result.post_init().expect("post_init");
     result.mp2k_hle = true;
     let gba = &mut *result;
-    write_word_internal(gba, 0x03007FF0u32, SIP);
-    write_word_internal(gba, SIP, IDLE);
-    write_byte_internal(gba, SIP + 0x06, 0); // maxChans: no voices
-    write_byte_internal(gba, SIP + 0x0B, 7); // pcmDmaPeriod
-    write_half_internal(gba, SIP + 0x10, 224); // pcmSamplesPerVBlank
-    write_word_internal(gba, SIP + 0x14, 13379); // pcmFreq
+    gba.write_word_internal(0x03007FF0u32, SIP);
+    gba.write_word_internal(SIP, IDLE);
+    gba.write_byte_internal(SIP + 0x06, 0); // maxChans: no voices
+    gba.write_byte_internal(SIP + 0x0B, 7); // pcmDmaPeriod
+    gba.write_half_internal(SIP + 0x10, 224); // pcmSamplesPerVBlank
+    gba.write_word_internal(SIP + 0x14, 13379); // pcmFreq
     // The sound DMAs the driver programs: special timing, FIFO A (and B).
     for c in 1..=2usize {
         if c == 2 && !stereo {
@@ -64,25 +64,25 @@ fn make_emu(stereo: bool) -> Box<Gba> {
         // FIFO target are a real frame's worth, as in a running game
         gba.dma.src[c] = gba.dma.dmasad[c] + 224u32;
     }
-    mp2k_frame_poll(gba); // opens the sound window
+    gba.mp2k_frame_poll(); // opens the sound window
     result
 }
 
 fn lock(emu: &mut Gba) {
-    write_word_internal(emu, SIP, LOCK);
+    emu.write_word_internal(SIP, LOCK);
 }
 fn unlock(emu: &mut Gba) {
-    write_word_internal(emu, SIP, IDLE);
+    emu.write_word_internal(SIP, IDLE);
 }
 fn ring_store(emu: &mut Gba, off: u32) {
-    write_byte_internal(emu, RING_A + off, 0);
+    emu.write_byte_internal(RING_A + off, 0);
 }
 
 /// One SoundMain pass: lock, the sequencer's channel stores, the mixer's
 /// first ring store (the seed), the rest of the frame, unlock.
 fn pass(emu: &mut Gba) {
     lock(emu);
-    write_byte_internal(emu, SIP + 0x50 + 0x10, 0x3C); // a sequencer store
+    emu.write_byte_internal(SIP + 0x50 + 0x10, 0x3C); // a sequencer store
     ring_store(emu, 0);
     ring_store(emu, 1);
     unlock(emu);
@@ -95,7 +95,7 @@ fn passes(emu: &mut Gba) -> isize {
 /// A V-blank: pcmDmaCounter steps, and the DMA's replay cursor keeps its
 /// place 100 bytes before the slot the pass fills, as it does in a game.
 fn set_counter(emu: &mut Gba, cnt: isize) {
-    write_byte_internal(emu, SIP + 0x04, cnt as u8); // pcmDmaCounter
+    emu.write_byte_internal(SIP + 0x04, cnt as u8); // pcmDmaCounter
     let slot = (if cnt <= 1 { 0 } else { 7 - (cnt - 1) }) % 7;
     let off = (slot * 224 - 100 + 7 * 224) % (7 * 224);
     for c in 1..=2usize {
@@ -131,14 +131,14 @@ fn engaged_emu() -> Box<Gba> {
         pass(&mut result);
     }
     drain(&mut result);
-    mp2k_frame_poll(&mut result);
+    result.mp2k_frame_poll();
     result
 }
 
 /// Nim `m.hw_latency()`: the Rust proc takes the object out of the machine.
 fn hw_lat(emu: &mut Gba) -> isize {
     let mut m = emu.mp2k.take().unwrap();
-    let r = hw_latency(emu, &mut m);
+    let r = emu.hw_latency(&mut m);
     emu.mp2k = Some(m);
     r
 }
@@ -203,7 +203,7 @@ fn main() {
         check(&mut t, c, "the first ring store closes it again");
         unlock(&mut emu);
         emu.mp2k_hle = false;
-        step_frame(&mut emu);
+        emu.step_frame();
         let c = emu.bus.snd_wlen == 0;
         check(&mut t, c, "turning the HLE off closes it");
     }
@@ -217,7 +217,7 @@ fn main() {
         pass(&mut emu);
         let c = emu.mp2k().engaged && passes(&mut emu) == 1;
         check(&mut t, c, "a second consecutive pass engages");
-        mp2k_frame_poll(&mut emu);
+        emu.mp2k_frame_poll();
         pass(&mut emu);
         let c = passes(&mut emu) == 2;
         check(&mut t, c, "engaged, every pass counts");
@@ -249,7 +249,7 @@ fn main() {
         let mut emu = make_emu(false);
         // Beast Shooter: mono, the sequencer keeps scratch words in the unplayed half.
         lock(&mut emu);
-        write_word_internal(&mut emu, RING_B + 400, 0x12345678u32);
+        emu.write_word_internal(RING_B + 400, 0x12345678u32);
         let c = emu.mp2k().armed && emu.mp2k().pass_streak == 0;
         check(&mut t, c, "a store into the half no DMA plays is not the mixer");
         ring_store(&mut emu, 0);
@@ -273,11 +273,11 @@ fn main() {
         pass(&mut emu);
         pass(&mut emu);
         lock(&mut emu);
-        mp2k_state_loaded(&mut emu);
+        emu.mp2k_state_loaded();
         ring_store(&mut emu, 0);
         let c = passes(&mut emu) == 1;
         check(&mut t, c, "a state loaded inside a pass does not run it");
-        mp2k_frame_poll(&mut emu);
+        emu.mp2k_frame_poll();
         let c = emu.bus.snd_wlen == 4;
         check(&mut t, c, "the next frame poll reopens the window");
         unlock(&mut emu);
@@ -450,7 +450,7 @@ fn main() {
     {
         let mut emu = heard_emu();
         lock(&mut emu);
-        mp2k_state_loaded(&mut emu);
+        emu.mp2k_state_loaded();
         unlock(&mut emu);
         let c = !emu.mp2k().meas_valid && emu.apu.dma_channels.watch_addr == [0u32, 0, 0, 0];
         check(&mut t, c, "a state load forgets the slots heard and watched");

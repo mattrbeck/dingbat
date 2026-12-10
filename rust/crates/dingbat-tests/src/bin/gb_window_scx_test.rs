@@ -95,11 +95,11 @@ fn black_run(dump_dir: &str, tmp_rom: &str, wx: isize, scx: isize, cgb: bool) ->
         std::fs::write(std::path::Path::new(dump_dir).join(name), &rom).unwrap();
     }
     let mut emu = new_gb("", tmp_rom, true, false, cgb, !cgb).unwrap();
-    gb_set_revision(&mut emu, if cgb { grCgbE } else { grDmgABC });
-    post_init(&mut emu);
+    emu.gb_set_revision(if cgb { grCgbE } else { grDmgABC });
+    emu.post_init();
     emu.cartridge.sav_path = String::new();
     for _ in 0..4 {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
     let black = if cgb { 0x0000u16 } else { DMG_COLORS[3] };
     let mut below = 0;

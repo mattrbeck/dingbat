@@ -371,8 +371,8 @@ fn main() {
     if is_gb {
         let mut g = dingbat_core::gb::new_gb("", &rom, true, false, false, false).unwrap();
         g.test_output = Some(Box::new(new_test_output()));
-        dingbat_core::gb::post_init(&mut g);
-        if state_path.len() > 0 && !dingbat_core::gb::load_state_bytes(&mut g, &std::fs::read(&state_path).unwrap()) {
+        g.post_init();
+        if state_path.len() > 0 && !g.load_state_bytes(&std::fs::read(&state_path).unwrap()) {
             println!("state REJECTED: {}", state_path);
             std::process::exit(1);
         }
@@ -380,8 +380,8 @@ fn main() {
     } else {
         let mut g = dingbat_core::gba::new_gba("", &rom, false, true, false).unwrap();
         g.test_output = Some(Box::new(new_test_output()));
-        dingbat_core::gba::post_init(&mut g).unwrap();
-        if state_path.len() > 0 && !dingbat_core::gba::load_state_bytes(&mut g, &std::fs::read(&state_path).unwrap()) {
+        g.post_init().unwrap();
+        if state_path.len() > 0 && !g.load_state_bytes(&std::fs::read(&state_path).unwrap()) {
             println!("state REJECTED: {}", state_path);
             std::process::exit(1);
         }
@@ -393,27 +393,23 @@ fn main() {
             let g = gb_emu.as_mut().unwrap();
             for ev in &script {
                 if ev.0 == f {
-                    dingbat_core::gb::handle_input(g, ev.1, ev.2);
+                    g.handle_input(ev.1, ev.2);
                 }
             }
-            dingbat_core::gb::step_frame(g);
+            g.step_frame();
         } else {
             let g = emu.as_mut().unwrap();
             for ev in &script {
                 if ev.0 == f {
-                    dingbat_core::gba::handle_input(g, ev.1, ev.2);
+                    g.handle_input(ev.1, ev.2);
                 }
             }
-            dingbat_core::gba::step_frame(g);
+            g.step_frame();
         }
     };
 
     let payload_now = |emu: &mut Option<Box<Gba>>, gb_emu: &mut Option<Box<Gb>>| -> Vec<u8> {
-        if is_gb {
-            dingbat_core::gb::state_payload(gb_emu.as_mut().unwrap())
-        } else {
-            dingbat_core::gba::state_payload(emu.as_mut().unwrap())
-        }
+        if is_gb { gb_emu.as_mut().unwrap().state_payload() } else { emu.as_mut().unwrap().state_payload() }
     };
 
     for f in 0..warmup {

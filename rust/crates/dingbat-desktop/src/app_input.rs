@@ -24,12 +24,12 @@ pub fn emu_pad_input(app: &mut App, inp: Input, pressed: bool) {
     match app.emu_kind {
         ekGBA => {
             if let Some(g) = gba_emu!(app) {
-                gba::handle_input(g, inp, pressed);
+                g.handle_input(inp, pressed);
             }
         }
         ekGB => {
             if let Some(g) = gb_emu!(app) {
-                gb::handle_input(g, inp, pressed);
+                g.handle_input(inp, pressed);
             }
         }
         ekNDS => {
@@ -106,11 +106,11 @@ pub fn update_rumble(app: &mut App) {
     let was_on = app.rumble_on;
     let motor_on = match app.emu_kind {
         ekGB => match gb_emu!(app) {
-            Some(g) => gb::mbc_rumble(&g.cartridge),
+            Some(g) => g.cartridge.mbc_rumble(),
             None => false,
         },
         ekGBA => match gba_emu!(app) {
-            Some(g) => gba::gpio_rumble(g),
+            Some(g) => g.gpio_rumble(),
             None => false,
         },
         ekNDS | ekNone => false,

@@ -35,7 +35,7 @@ fn rgb(r: isize, g: isize, b: isize) -> u16 {
 
 /// One frame in, the displayed value of pixel 0 out.
 fn push(r: &mut LcdResponse, frame: &mut [u16; N]) -> u16 {
-    let p = apply(r, &frame[..], N as isize);
+    let p = r.apply(&frame[..], N as isize);
     p[0]
 }
 
@@ -47,7 +47,7 @@ fn main() {
     {
         for panel in [lpDmg, lpCgb, lpAgb, lpAgs] {
             let mut r = LcdResponse::default();
-            set_panel(&mut r, panel, 0.0);
+            r.set_panel(panel, 0.0);
             // A settled cell must map to itself for every code, or static content
             // would drift.
             let mut exact = true;
@@ -59,7 +59,7 @@ fn main() {
                         exact = false;
                     }
                 }
-                reset(&mut r);
+                r.reset();
             }
             check(
                 &mut failures,
@@ -77,7 +77,7 @@ fn main() {
                     if a == b {
                         continue;
                     }
-                    reset(&mut r);
+                    r.reset();
                     let mut fa = mk(rgb(a, a, a));
                     let _ = push(&mut r, &mut fa);
                     let mut fb = mk(rgb(b, b, b));
@@ -110,10 +110,10 @@ fn main() {
     println!("=== off ===");
     {
         let mut r = LcdResponse::default();
-        set_panel(&mut r, lpOff, 0.0);
-        check(&mut failures, !active(&r), "lpOff reports inactive");
+        r.set_panel(lpOff, 0.0);
+        check(&mut failures, !r.active(), "lpOff reports inactive");
         let f = mk(rgb(9, 9, 9));
-        let p = apply(&mut r, &f[..], N as isize);
+        let p = r.apply(&f[..], N as isize);
         check(
             &mut failures,
             std::ptr::eq(p.as_ptr(), f.as_ptr()),
@@ -133,18 +133,18 @@ fn main() {
         }
         for panel in [lpDmg, lpCgb, lpAgb, lpAgs] {
             let mut r = LcdResponse::default();
-            set_panel(&mut r, panel, 0.0);
+            r.set_panel(panel, 0.0);
             let mut white = mk(rgb(31, 31, 31));
             let mut black = mk(rgb(0, 0, 0));
 
-            reset(&mut r);
+            r.reset();
             let _ = push(&mut r, &mut white);
             let mut to_dark = 0;
             while to_dark < 400 && lum(push(&mut r, &mut black)) > 0.1 {
                 to_dark += 1;
             }
 
-            reset(&mut r);
+            r.reset();
             let _ = push(&mut r, &mut black);
             let mut to_light = 0;
             while to_light < 400 && lum(push(&mut r, &mut white)) < 0.9 {
@@ -165,7 +165,7 @@ fn main() {
         fn settle_frames(panel: LcdPanel) -> isize {
             let mut result: isize = 0;
             let mut r = LcdResponse::default();
-            set_panel(&mut r, panel, 0.0);
+            r.set_panel(panel, 0.0);
             let mut black = mk(rgb(0, 0, 0));
             let mut white = mk(rgb(31, 31, 31));
             let _ = push(&mut r, &mut black);
@@ -187,7 +187,7 @@ fn main() {
     {
         for panel in [lpDmg, lpCgb, lpAgb, lpAgs] {
             let mut r = LcdResponse::default();
-            set_panel(&mut r, panel, 0.0);
+            r.set_panel(panel, 0.0);
             let mut white = mk(rgb(31, 31, 31));
             let mut black = mk(rgb(0, 0, 0));
             let _ = push(&mut r, &mut white);
@@ -231,7 +231,7 @@ fn main() {
         // a cut, a double exposure. The panel does not: measure how far each
         // direction has left to go in light; darkening should be nearly finished.
         let mut r = LcdResponse::default();
-        set_panel(&mut r, lpDmg, 0.0);
+        r.set_panel(lpDmg, 0.0);
         let mut white = mk(rgb(31, 31, 31));
         let mut black = mk(rgb(0, 0, 0));
         // Read progress in LIGHT, not codes: display gamma squashes the bright
@@ -239,10 +239,10 @@ fn main() {
         fn light(code: isize) -> f64 {
             (code as f64 / 31.0).powf(2.2)
         }
-        reset(&mut r);
+        r.reset();
         let _ = push(&mut r, &mut white);
         let dark_done = 1.0 - light((push(&mut r, &mut black) & 31) as isize);
-        reset(&mut r);
+        r.reset();
         let _ = push(&mut r, &mut black);
         let light_done = light((push(&mut r, &mut white) & 31) as isize);
         println!(
@@ -274,7 +274,7 @@ fn main() {
         // the 4th power instead of 2.2, so the AGB table is built at gamma 4.0.
         // Same guarantees as the default table:
         let mut r = LcdResponse::default();
-        set_panel(&mut r, lpAgb, 4.0);
+        r.set_panel(lpAgb, 4.0);
         let mut exact = true;
         for code in 0..=31 {
             let mut f = mk(rgb(code, code, code));
@@ -284,7 +284,7 @@ fn main() {
                     exact = false;
                 }
             }
-            reset(&mut r);
+            r.reset();
         }
         check(&mut failures, exact, "agb@4.0: a static frame is bit-exact for all 32 codes");
         let mut stuck = false;
@@ -293,7 +293,7 @@ fn main() {
                 if a == b {
                     continue;
                 }
-                reset(&mut r);
+                r.reset();
                 let mut fa = mk(rgb(a, a, a));
                 let _ = push(&mut r, &mut fa);
                 let mut fb = mk(rgb(b, b, b));
@@ -312,11 +312,11 @@ fn main() {
         // through its own chain's curve and compare the black->white trajectories.
         // They can only disagree by quantization (one top-end gamma-4 code ~12%).
         let mut r22 = LcdResponse::default();
-        set_panel(&mut r22, lpAgb, 0.0);
+        r22.set_panel(lpAgb, 0.0);
         let mut white = mk(rgb(31, 31, 31));
         let mut black = mk(rgb(0, 0, 0));
-        reset(&mut r);
-        reset(&mut r22);
+        r.reset();
+        r22.reset();
         let _ = push(&mut r, &mut black);
         let _ = push(&mut r22, &mut black);
         let mut worst = 0.0f64;

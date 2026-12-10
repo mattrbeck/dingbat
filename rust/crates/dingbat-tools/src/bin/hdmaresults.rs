@@ -38,10 +38,10 @@ fn main() {
 
     let mut emu = or_die(new_gb("", &args[0], true, false, false, false));
     let (rev, _) = gb_revision_from_name(&model);
-    gb_set_revision(&mut emu, rev);
-    post_init(&mut emu);
+    emu.gb_set_revision(rev);
+    emu.post_init();
     for _ in 0..frames {
-        step_frame(&mut emu);
+        emu.step_frame();
     }
 
     // Find the results page.

@@ -18,7 +18,7 @@ const SvcSp: u32 = 0x03007FE0;
 fn word(emu: &mut Gba, a: u32) -> u32 {
     let mut result = 0u32;
     for k in 0u32..=3 {
-        result = result | ((read_byte(emu, a + k) as u32) << (8 * k));
+        result = result | ((emu.read_byte(a + k) as u32) << (8 * k));
     }
     result
 }
@@ -77,18 +77,18 @@ fn standin_image(path: &Path) {
 
 fn run(failures: &mut isize, label: &str, bios: &str, use_hle: bool, hle_after_bios: bool) {
     let mut emu = new_gba(bios, Rom, false, use_hle, hle_after_bios).expect("new_gba");
-    post_init(&mut emu).expect("post_init");
+    emu.post_init().expect("post_init");
     let mut held = 0;
     for _ in 1..=300 {
-        step_frame(&mut emu);
+        emu.step_frame();
         // The Stops wait for the keypad interrupt: A while stopped, for a frame
         if held > 0 {
             held -= 1;
             if held == 0 {
-                handle_input(&mut emu, A, false);
+                emu.handle_input(A, false);
             }
         } else if emu.cpu.stopped {
-            handle_input(&mut emu, A, true);
+            emu.handle_input(A, true);
             held = 1;
         }
         if word(&mut emu, Done) == 0x600DD0E5u32 && held == 0 {

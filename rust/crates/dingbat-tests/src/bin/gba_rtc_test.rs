@@ -73,9 +73,9 @@ fn read_file(path: &str) -> Vec<u8> {
 
 fn boot(rom: &str, epoch: i64) -> Box<Gba> {
     let mut result = new_gba("", rom, false, true, false).expect("new_gba");
-    post_init(&mut result).expect("post_init");
+    result.post_init().expect("post_init");
     if epoch >= 0 {
-        enable_deterministic_rtc(&mut result, epoch);
+        result.enable_deterministic_rtc(epoch);
     }
     result
 }
@@ -84,10 +84,10 @@ fn boot(rom: &str, epoch: i64) -> Box<Gba> {
 // Port (GPIO)" + "Real-Time Clock").
 
 fn gpio_w(g: &mut Gba, reg: u32, v: u8) {
-    gpio_write(g, 0x08000000u32 + reg, v);
+    g.gpio_write(0x08000000u32 + reg, v);
 }
 fn gpio_r(g: &mut Gba, reg: u32) -> u8 {
-    gpio_read(g, 0x08000000u32 + reg)
+    g.gpio_read(0x08000000u32 + reg)
 }
 
 fn rtc_begin(g: &mut Gba, cmd: u8) {
@@ -222,16 +222,16 @@ const EE_BUF: u32 = 0x03000000; // bitstream out
 const EE_IN: u32 = 0x03000400; // bitstream in
 
 fn ee_dma(g: &mut Gba, src: u32, dst: u32, count: isize) {
-    write_word(g, 0x040000D4u32, src);
-    write_word(g, 0x040000D8u32, dst);
-    write_half(g, 0x040000DCu32, count as u16);
-    write_half(g, 0x040000DEu32, 0x8000u16); // enable, 16-bit, immediate
-    step_frame(g); // runs it, and settles a write
+    g.write_word(0x040000D4u32, src);
+    g.write_word(0x040000D8u32, dst);
+    g.write_half(0x040000DCu32, count as u16);
+    g.write_half(0x040000DEu32, 0x8000u16); // enable, 16-bit, immediate
+    g.step_frame(); // runs it, and settles a write
 }
 
 fn ee_send(g: &mut Gba, bits: &[isize]) {
     for (i, &b) in bits.iter().enumerate() {
-        write_half(g, EE_BUF + (2 * i) as u32, b as u16);
+        g.write_half(EE_BUF + (2 * i) as u32, b as u16);
     }
     ee_dma(g, EE_BUF, 0x0D000000u32, bits.len() as isize);
 }
@@ -254,7 +254,7 @@ fn ee_read(g: &mut Gba, blk: isize, abits: isize) -> Vec<u8> {
     for i in 0..8u32 {
         let mut v = 0u8;
         for b in 0..8u32 {
-            let h = read_half(g, EE_IN + 2 * (4 + i * 8 + b));
+            let h = g.read_half(EE_IN + 2 * (4 + i * 8 + b));
             v = (v << 1) | (h & 1) as u8;
         }
         result.push(v);
@@ -277,14 +277,14 @@ fn ee_write(g: &mut Gba, blk: isize, data: &[u8], abits: isize) {
 /// Columns Crown's boot (0x08020344, then its routine at 0x08020324)
 fn flash_probe(g: &mut Gba, half: bool) {
     if half {
-        write_half(g, 0x0DFFFFFEu32, 0xFF);
-        write_half(g, 0x0DFFFFFEu32, 0x90);
-        let _ = read_word(g, 0x09FFE000u32);
-        write_half(g, 0x0DFFFFFEu32, 0xFF);
+        g.write_half(0x0DFFFFFEu32, 0xFF);
+        g.write_half(0x0DFFFFFEu32, 0x90);
+        let _ = g.read_word(0x09FFE000u32);
+        g.write_half(0x0DFFFFFEu32, 0xFF);
     } else {
-        write_byte(g, 0x0DFFFFFEu32, 0xFFu8);
-        write_byte(g, 0x0DFFFFFFu32, 0x90u8);
-        write_byte(g, 0x0DFFFFFEu32, 0xFFu8);
+        g.write_byte(0x0DFFFFFEu32, 0xFFu8);
+        g.write_byte(0x0DFFFFFFu32, 0x90u8);
+        g.write_byte(0x0DFFFFFEu32, 0xFFu8);
     }
 }
 
@@ -498,7 +498,7 @@ fn main() {
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2031, 7, 14, 1, 21, 5, 9));
         check(t, datetime(g) == regs(2031, 7, 14, 1, 21, 5, 9), "DATE_TIME write reads back", &hex(&datetime(g)));
         check(t, g.storage.dirty, "setting the clock dirties the battery file", "");
-        enable_deterministic_rtc(g, E + 3600 + 61);
+        g.enable_deterministic_rtc(E + 3600 + 61);
         check(
             t,
             datetime(g) == regs(2031, 7, 14, 1, 22, 6, 10),
@@ -515,7 +515,7 @@ fn main() {
         check(t, rtc_read_bytes(g, CMD_TIME_R, 3) == vec![0x08u8, 0x30, 0x00], "TIME read", "");
         // a weekday counter the game sets out of step with the date is kept
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2031, 7, 14, 5, 23, 59, 58));
-        enable_deterministic_rtc(g, E + 3600 + 61 + 3);
+        g.enable_deterministic_rtc(E + 3600 + 61 + 3);
         check(
             t,
             datetime(g) == regs(2031, 7, 15, 6, 0, 0, 1),
@@ -569,7 +569,7 @@ fn main() {
         rtc_write_bytes(g, CMD_RESET, &[]);
         check(t, datetime(g) == regs(2006, 1, 1, 0, 0, 0, 0), "reset by write", "");
         check(t, g.storage.dirty, "a reset that drops a set clock rewrites the battery file", "");
-        enable_deterministic_rtc(g, E + 90);
+        g.enable_deterministic_rtc(E + 90);
         check(t, datetime(g) == regs(2006, 1, 1, 0, 0, 1, 30), "after a reset the clock runs with the source", "");
     }
 
@@ -685,11 +685,11 @@ fn main() {
         let g = &mut *g;
         check(t, g.storage.memory == chip, "plain chip-size save loads unchanged", "");
         check(t, datetime(g) == regs(2006, 1, 1, 0, 0, 0, 0), "plain save: clock is the source clock", "");
-        write_save(g);
+        g.write_save();
         check(t, read_file(&sav_path(&rtc_rom)).len() == 0x8000, "boot without changes rewrites nothing", "");
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2024, 2, 29, 4, 23, 59, 30));
-        enable_deterministic_rtc(g, E + 100);
-        write_save(g);
+        g.enable_deterministic_rtc(E + 100);
+        g.write_save();
         let file = read_file(&sav_path(&rtc_rom));
         check(t, file.len() == 0x8000 + 16, "an RTC write appends the trailer", &format!("{}", file.len()));
         check(t, file[0..0x8000] == chip[..], "chip bytes are unchanged before the trailer", "");
@@ -715,10 +715,10 @@ fn main() {
         check(t, g2.storage.memory == chip, "chip bytes intact after reload", "");
         // repeated writes at the same deterministic instant are byte-identical
         g2.storage.dirty = true;
-        write_save(g2);
+        g2.write_save();
         let a = read_file(&sav_path(&rtc_rom));
         g2.storage.dirty = true;
-        write_save(g2);
+        g2.write_save();
         check(t, read_file(&sav_path(&rtc_rom)) == a, "deterministic trailer writes are byte-identical", "");
         // two peers booting the same file at the same epoch agree
         let mut p1 = boot(&rtc_rom, E + 5000);
@@ -826,7 +826,7 @@ fn main() {
         );
         check(t, datetime(g) == regs(2006, 1, 1, 0, 0, 0, 0), "invalid trailer: source clock", "");
         g.storage.dirty = true;
-        write_save(g);
+        g.write_save();
         let mut c = TrailerClock::default();
         let w = read_file(&sav_path(&rtc_rom));
         check(
@@ -853,7 +853,7 @@ fn main() {
         check(t, datetime(g) == regs(2006, 1, 1, 0, 0, 0, 0), "trailer ignored for the clock", "");
         g.storage.memory[0] = 0x11;
         g.storage.dirty = true;
-        write_save(g);
+        g.write_save();
         let w = read_file(&sav_path(&plain));
         check(
             t,
@@ -864,7 +864,7 @@ fn main() {
         std::fs::write(sav_path(&plain), chip_image(0x8000, 2)).unwrap();
         let mut g2 = boot(&plain, E);
         g2.storage.dirty = true;
-        write_save(&mut g2);
+        g2.write_save();
         check(t, read_file(&sav_path(&plain)).len() == 0x8000, "no trailer is invented for a cart without an RTC", "");
     }
 
@@ -890,7 +890,7 @@ fn main() {
         g.storage.memory.resize(0x200, 0);
         g.storage.memory[0] = 0xA5;
         g.storage.dirty = true;
-        write_save(g);
+        g.write_save();
         let w = read_file(&sav_path(&ee));
         check(
             t,
@@ -922,7 +922,7 @@ fn main() {
         let mut g3 = boot(&ee, E + 60);
         g3.storage.memory.resize(0x200, 0);
         g3.storage.dirty = true;
-        write_save(&mut g3);
+        g3.write_save();
         check(
             t,
             read_file(&sav_path(&ee)).len() == 0x200 + 16,
@@ -940,7 +940,7 @@ fn main() {
         g.storage.memory.resize(0x200, 0); // what the first 4Kbit command does
         g.storage.memory[0x1FF] = 0x3C;
         g.storage.dirty = true;
-        write_save(&mut g);
+        g.write_save();
         let w = read_file(&sav_path(&ee));
         check(
             t,
@@ -952,12 +952,12 @@ fn main() {
         let mut g2 = boot(&ee, -1);
         g2.storage.memory.resize(0x200, 0);
         g2.storage.dirty = true;
-        write_save(&mut g2);
+        g2.write_save();
         check(t, read_file(&sav_path(&ee)).len() == 0x200, "512-byte file, 4Kbit part: 512 bytes back", "");
         rm(&sav_path(&ee));
         let mut g3 = boot(&ee, -1);
         g3.storage.dirty = true;
-        write_save(&mut g3);
+        g3.write_save();
         check(t, read_file(&sav_path(&ee)).len() == 0x2000, "no file, size undetected: 8192 bytes as before", "");
     }
 
@@ -981,7 +981,7 @@ fn main() {
                 &(state_str(ep.state) + " " + &ep.buffer.size.to_string()),
             );
         }
-        write_half(g, 0x040000DCu32, 0x1234); // an unrelated DMA3 count, as in the game
+        g.write_half(0x040000DCu32, 0x1234); // an unrelated DMA3 count, as in the game
         let got = ee_read(g, 5, 6);
         check(
             t,
@@ -1005,7 +1005,7 @@ fn main() {
         }
         check(t, g.storage.memory == want, "a write after stray stores changes block 9 only", "");
         check(t, ee_read(g, 9, 6) == data.to_vec(), "and reads back", "");
-        write_save(g);
+        g.write_save();
         check(t, read_file(&sav_path(&ee)) == want, "the file is the 512 bytes the game wrote", "");
         // a command cut short by its DMA, then a CPU store: the chip is ready again
         ee_send(g, &[1, 0, 0, 1]);
@@ -1015,7 +1015,7 @@ fn main() {
             "a 4-bit DMA leaves a write command addressing",
             "",
         );
-        write_half(g, 0x0D000000u32, 1);
+        g.write_half(0x0D000000u32, 1);
         {
             let ep = g.storage.eeprom_ref();
             check(
@@ -1036,11 +1036,11 @@ fn main() {
         bits.extend(ee_addr_bits(5, 6));
         bits.push(0);
         ee_send(g, &bits);
-        write_half(g, 0x0D000000u32, 1);
+        g.write_half(0x0D000000u32, 1);
         ee_dma(g, 0x0D000000u32, EE_IN, 68);
         let mut v = 0u8;
         for b in 0..8u32 {
-            v = (v << 1) | (read_half(g, EE_IN + 2 * (4 + b)) & 1) as u8;
+            v = (v << 1) | (g.read_half(EE_IN + 2 * (4 + b)) & 1) as u8;
         }
         check(t, v == f[40], "an addressed read keeps its data across a CPU store", "");
     }
@@ -1061,7 +1061,7 @@ fn main() {
             "a blank 4 Kbit chip: sized by the 73-bit write, which reads back",
             "",
         );
-        write_save(g);
+        g.write_save();
         check(t, read_file(&sav_path(&ee)).len() == 0x200, "and saves 512 bytes", "");
     }
 
@@ -1091,10 +1091,10 @@ fn main() {
         let g = &mut *g;
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2040, 10, 10, 3, 10, 10, 10));
         rtc_write_bytes(g, CMD_STATUS_W, &[0x42u8]);
-        let img = state_bytes(g, false);
+        let img = g.state_bytes(false);
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2001, 1, 1, 1, 1, 1, 1));
         rtc_write_bytes(g, CMD_STATUS_W, &[0x40u8]);
-        check(t, load_state_bytes(g, &img), "state loads", "");
+        check(t, g.load_state_bytes(&img), "state loads", "");
         check(
             t,
             datetime(g) == regs(2040, 10, 10, 3, 10, 10, 10) && status(g) == 0x42,
@@ -1106,7 +1106,7 @@ fn main() {
         let g2 = &mut *g2;
         check(
             t,
-            load_state_bytes(g2, &img) && datetime(g2) == regs(2040, 10, 10, 3, 10, 10, 10),
+            g2.load_state_bytes(&img) && datetime(g2) == regs(2040, 10, 10, 3, 10, 10, 10),
             "state carries the clock to another core",
             "",
         );
@@ -1117,12 +1117,12 @@ fn main() {
         rm(&sav_path(&rtc_rom));
         let mut g = boot(&rtc_rom, E);
         rtc_write_bytes(&mut g, CMD_DATETIME_W, &regs(2001, 2, 3, 6, 4, 5, 6));
-        let img = state_bytes(&mut g, false);
+        let img = g.state_bytes(false);
         let mut g2 = boot(&rtc_rom, E);
         let g2 = &mut *g2;
         check(
             t,
-            load_state_bytes(g2, &img) && datetime(g2) == regs(2001, 2, 3, 6, 4, 5, 6),
+            g2.load_state_bytes(&img) && datetime(g2) == regs(2001, 2, 3, 6, 4, 5, 6),
             "a state with a negative clock bias loads",
             &hex(&datetime(g2)),
         );
@@ -1135,8 +1135,8 @@ fn main() {
             let data = read_file(corpus);
             check(t, (1u8..=6u8).contains(&data[13]), "corpus entry predates GBA payload revision 7", "");
             let mut g = new_gba("", "tests/roms/inputrec.gba", false, true, false).expect("new_gba");
-            post_init(&mut g).expect("post_init");
-            check(t, load_state_bytes(&mut g, &data), "pre-revision-7 state loads", "");
+            g.post_init().expect("post_init");
+            check(t, g.load_state_bytes(&data), "pre-revision-7 state loads", "");
             let rtc = &g.bus.gpio.rtc;
             check(
                 t,

@@ -53,11 +53,10 @@ fn cart_host(c: Mbc) -> Box<Gb> {
 /// Select `bank` through $2000-$3FFF and read the stamp at $4000, through
 /// both the method and the flat-ROM fast path read_byte takes.
 fn rom_bank_read(c: &mut Gb, bank: isize) -> isize {
-    mbc_write(c, 0x2000, bank as u8);
-    mbc_sync_rom_map(&mut c.cartridge);
-    let slow = mbc_read(&mut c.cartridge, 0x4000) as isize | ((mbc_read(&mut c.cartridge, 0x4001) as isize) << 8);
-    let fast = mbc_read_rom_hi(&mut c.cartridge, 0x4000) as isize
-        | ((mbc_read_rom_hi(&mut c.cartridge, 0x4001) as isize) << 8);
+    c.mbc_write(0x2000, bank as u8);
+    c.cartridge.mbc_sync_rom_map();
+    let slow = c.cartridge.mbc_read(0x4000) as isize | ((c.cartridge.mbc_read(0x4001) as isize) << 8);
+    let fast = c.cartridge.mbc_read_rom_hi(0x4000) as isize | ((c.cartridge.mbc_read_rom_hi(0x4001) as isize) << 8);
     if slow != fast {
         return -1;
     }
@@ -65,11 +64,11 @@ fn rom_bank_read(c: &mut Gb, bank: isize) -> isize {
 }
 
 fn fill_ram_banks(c: &mut Gb, n: isize) {
-    mbc_write(c, 0x0000, 0x0A);
+    c.mbc_write(0x0000, 0x0A);
     for b in 0..n {
-        mbc_write(c, 0x4000, b as u8);
-        mbc_write(c, 0xA000, (0x40 + b) as u8);
-        mbc_write(c, 0xBFFF, (0x80 + b) as u8);
+        c.mbc_write(0x4000, b as u8);
+        c.mbc_write(0xA000, (0x40 + b) as u8);
+        c.mbc_write(0xBFFF, (0x80 + b) as u8);
     }
 }
 
@@ -101,10 +100,8 @@ fn main() {
         fill_ram_banks(&mut c, 8);
         ok = true;
         for b in 0..8 {
-            mbc_write(&mut c, 0x4000, b as u8);
-            if mbc_read(&mut c.cartridge, 0xA000) != (0x40 + b) as u8
-                || mbc_read(&mut c.cartridge, 0xBFFF) != (0x80 + b) as u8
-            {
+            c.mbc_write(0x4000, b as u8);
+            if c.cartridge.mbc_read(0xA000) != (0x40 + b) as u8 || c.cartridge.mbc_read(0xBFFF) != (0x80 + b) as u8 {
                 ok = false;
             }
         }
@@ -113,10 +110,10 @@ fn main() {
             c.cartridge.ram[7 * 0x2000] == 0x47 && c.cartridge.ram[0xFFFF] == 0x87,
             "RAM bank 7 is the image's last 8 KiB (the .sav layout)",
         );
-        mbc_write(&mut c, 0x4000, 0x0D);
-        check(mbc_read(&mut c.cartridge, 0xA000) == 0xFF, "RAM bank $0D (no RTC register) reads open bus");
-        mbc_write(&mut c, 0x4000, 0x08);
-        check(mbc_read(&mut c.cartridge, 0xA000) == 0xFF, "no RTC on type $13: $08 reads open bus");
+        c.mbc_write(0x4000, 0x0D);
+        check(c.cartridge.mbc_read(0xA000) == 0xFF, "RAM bank $0D (no RTC register) reads open bus");
+        c.mbc_write(0x4000, 0x08);
+        check(c.cartridge.mbc_read(0xA000) == 0xFF, "no RTC on type $13: $08 reads open bus");
     }
 
     println!("=== MBC3: 2 MiB ROM, 32 KiB RAM ===");
@@ -132,11 +129,11 @@ fn main() {
         check(ok, "ROM banks $01-$7F each map their own bank");
         check(rom_bank_read(&mut c, 0x85) == 5, "bit 7 is not wired: $85 selects bank 5");
         fill_ram_banks(&mut c, 4);
-        mbc_write(&mut c, 0x4000, 0x04);
-        mbc_write(&mut c, 0xA000, 0x99);
-        check(mbc_read(&mut c.cartridge, 0xA000) == 0xFF, "RAM bank 4 reads open bus on a 32 KiB MBC3");
-        mbc_write(&mut c, 0x4000, 0x00);
-        check(mbc_read(&mut c.cartridge, 0xA000) == 0x40, "and a write there does not reach bank 0");
+        c.mbc_write(0x4000, 0x04);
+        c.mbc_write(0xA000, 0x99);
+        check(c.cartridge.mbc_read(0xA000) == 0xFF, "RAM bank 4 reads open bus on a 32 KiB MBC3");
+        c.mbc_write(0x4000, 0x00);
+        check(c.cartridge.mbc_read(0xA000) == 0x40, "and a write there does not reach bank 0");
     }
 
     println!("=== MBC30 64 KiB battery save ===");
@@ -144,17 +141,17 @@ fn main() {
         let path = make_rom(&dir, "mbc30bat", 0x07, 0x05, 0x13);
         let mut c = cart_host(load_cartridge(&path).unwrap());
         fill_ram_banks(&mut c, 8);
-        mbc_write(&mut c, 0x0000, 0x00); // RAM disable flushes the battery file
+        c.mbc_write(0x0000, 0x00); // RAM disable flushes the battery file
         let sav = change_file_ext(&path, ".sav");
         check(
             std::path::Path::new(&sav).is_file() && std::fs::metadata(&sav).map(|m| m.len()).unwrap_or(0) == 0x10000,
             "the .sav is the full 64 KiB",
         );
         let mut c2 = cart_host(load_cartridge(&path).unwrap());
-        mbc_write(&mut c2, 0x0000, 0x0A);
-        mbc_write(&mut c2, 0x4000, 0x07);
+        c2.mbc_write(0x0000, 0x0A);
+        c2.mbc_write(0x4000, 0x07);
         check(
-            mbc_read(&mut c2.cartridge, 0xA000) == 0x47 && mbc_read(&mut c2.cartridge, 0xBFFF) == 0x87,
+            c2.cartridge.mbc_read(0xA000) == 0x47 && c2.cartridge.mbc_read(0xBFFF) == 0x87,
             "bank 7 comes back from the .sav",
         );
     }
@@ -163,21 +160,21 @@ fn main() {
     {
         let path = make_rom(&dir, "mbc30state", 0x07, 0x05, 0x13);
         let mut gb = new_gb("", &path, true, false, false, false).unwrap();
-        post_init(&mut gb);
+        gb.post_init();
         gb.cartridge.sav_path = String::new();
         fill_ram_banks(&mut gb, 8);
-        mbc_write(&mut gb, 0x2000, 0xC3);
-        mbc_write(&mut gb, 0x4000, 0x06);
-        mbc_sync_rom_map(&mut gb.cartridge);
-        let state = state_bytes(&mut gb, false);
+        gb.mbc_write(0x2000, 0xC3);
+        gb.mbc_write(0x4000, 0x06);
+        gb.cartridge.mbc_sync_rom_map();
+        let state = gb.state_bytes(false);
         let mut gb2 = new_gb("", &path, true, false, false, false).unwrap();
-        post_init(&mut gb2);
+        gb2.post_init();
         gb2.cartridge.sav_path = String::new();
-        check(load_state_bytes(&mut gb2, &state), "state loads");
-        check(mbc_read_rom_hi(&mut gb2.cartridge, 0x4000) == 0xC3, "ROM bank $C3 is mapped after the load (fast path)");
-        check(mbc_read(&mut gb2.cartridge, 0xA000) == 0x46, "RAM bank 6 is selected after the load");
-        mbc_write(&mut gb2, 0x4000, 0x07);
-        check(mbc_read(&mut gb2.cartridge, 0xBFFF) == 0x87, "RAM bank 7's contents are in the state");
+        check(gb2.load_state_bytes(&state), "state loads");
+        check(gb2.cartridge.mbc_read_rom_hi(0x4000) == 0xC3, "ROM bank $C3 is mapped after the load (fast path)");
+        check(gb2.cartridge.mbc_read(0xA000) == 0x46, "RAM bank 6 is selected after the load");
+        gb2.mbc_write(0x4000, 0x07);
+        check(gb2.cartridge.mbc_read(0xBFFF) == 0x87, "RAM bank 7's contents are in the state");
     }
 
     let _ = std::fs::remove_dir_all(&dir);
