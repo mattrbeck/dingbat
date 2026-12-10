@@ -177,7 +177,7 @@ proc request_immediate*(dma: DMA; reschedule = false) =
 proc chain_next(dma: DMA; channel: int): bool =
   ## DMA_CHAIN: at the end of `channel`'s burst, request every armed
   ## immediate channel whose request has come due under it.
-  let bus = dma.gba.bus
+  let bus {.cursor.} = dma.gba.bus
   let now = bus.sched.cycles + CycleCount(bus.cycles)
   var waiting = false
   var later = CycleCount(0)
@@ -304,13 +304,13 @@ proc trigger_fifo*(dma: DMA; fifo_channel: int) =
 proc fifo_request_due(dma: DMA; f: int; at: CycleCount): bool =
   ## Whether sound FIFO f's refill request can land on cycle `at`: one is
   ## booked there, or its timer overflows FIFO_DMA_REQUEST_DELAY before.
-  let s = dma.gba.scheduler
+  let s {.cursor.} = dma.gba.scheduler
   let kind = if f == 0: etFifoARequest else: etFifoBRequest
   for ev in s.pending:
     if ev.kind == kind and ev.cycles == at: return true
   let cnt = dma.gba.apu.soundcnt_h
   let tn = int(if f == 0: cnt.dma_sound_a_timer else: cnt.dma_sound_b_timer)
-  let tim = dma.gba.timer
+  let tim {.cursor.} = dma.gba.timer
   if not tim.tmcnt[tn].enable or tim.tmcnt[tn].cascade: return false
   let ovf = at - CycleCount(FIFO_DMA_REQUEST_DELAY)
   let next = s.pending_at(TIMER_EVENT_TYPES[tn])
@@ -320,7 +320,7 @@ proc fifo_request_due(dma: DMA; f: int; at: CycleCount): bool =
 
 proc fifo_drain(dma: DMA) =
   ## Dispatch the events due by the burst's cycle, as preempt_point does
-  let bus = dma.gba.bus
+  let bus {.cursor.} = dma.gba.bus
   dma.gba.apu.apu_catchup_all()
   if bus.sched.cycles + CycleCount(bus.cycles) >=
      min(bus.sched.next_event, dma.gba.apu.apu_next_step()):
@@ -333,7 +333,7 @@ proc fifo_handback_read(dma: DMA; channel: int; delta_source: int): bool =
   ## landing there takes the next burst's first read (FIFO_HANDBACK_CHAIN);
   ## true when the next lands as that read ends, and the burst goes on.
   let f = channel - 1
-  let bus = dma.gba.bus
+  let bus {.cursor.} = dma.gba.bus
   let bit = uint8(1 shl channel)
   let h = bus.sched.cycles + CycleCount(bus.cycles)
   if dma.fifo_chain[f] != 0 or not dma.fifo_request_due(f, h): return false
@@ -492,7 +492,7 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
     # here and runs nested via run_pending while this loop's locals hold our
     # progress.
     if preemptible:
-      let bus = dma.gba.bus
+      let bus {.cursor.} = dma.gba.bus
       # The PSG waveform deadlines are not in evbuf (gba/apu.nim) but must
       # gate the drain, or scheduler.cycles lags and schedule() anchors early.
       dma.gba.apu.apu_catchup_all()
@@ -545,7 +545,7 @@ proc run_channel(dma: DMA; channel: int; nested: bool) =
       let ctl_in_rom = ctl_region >= 0x8 and ctl_region <= 0xD and ctl_src < 0x10000000'u32
       let src_addr = if src_in_rom and not ctl_in_rom: ctl_src else: dma.src[channel]
       if src_break:
-        let bus = dma.gba.bus
+        let bus {.cursor.} = dma.gba.bus
         if bus.rom_next_addr == src_addr: bus.rom_next_addr = 1
         elif bus.rom_next_addr2 == src_addr: bus.rom_next_addr2 = 1
       src_break = DMA_ROM_BOUNDARY and ctl_in_rom and
@@ -692,7 +692,7 @@ proc run_pending*(dma: DMA) =
         continue
     let saved = dma.current_priority
     dma.current_priority = ch
-    let bus = dma.gba.bus
+    let bus {.cursor.} = dma.gba.bus
     var granted_at = bus.sched.cycles + CycleCount(bus.cycles)
     # FIFO_IRQ_CREDIT: a sound-FIFO burst's completion interrupt
     let fifo_irq_credit_kind = (ch == 1 or ch == 2) and dma.dmacnt_h[ch].start_timing == 3
@@ -805,7 +805,7 @@ proc run_pending*(dma: DMA) =
             cpu_ran = true
             bus.cycles -= int(free)
             held -= free
-        let intr = dma.gba.interrupts
+        let intr {.cursor.} = dma.gba.interrupts
         # One raised under the burst counts from its end (raise_synced): the
         # synchroniser starts again with the CPU.
         intr.stall_to = if cpu_ran: cpu_back

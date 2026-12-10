@@ -1226,7 +1226,7 @@ proc catch_up(bus: Bus) {.inline.} =
   # pure; the post-dispatch DMA pump arbitrates) and, in the accessors, while
   # a DMA burst runs (no preemption between its read and write; the DMA loop
   # drains due events at transfer boundaries).
-  let s = bus.sched
+  let s {.cursor.} = bus.sched
   if s.dispatching: return
   let target = s.cycles + CycleCount(bus.cycles)
   if target < s.next_event:

@@ -49,7 +49,7 @@ proc window_open*(intr: Interrupts) =
   ## An interrupt on its way is not a quiet event (WL_QUIET_EVENTS).
   when WL_QUIET_EVENTS: intr.gba.wl_unsafe = true
   when IRQ_LAST_WAITS:
-    let bus = intr.gba.bus
+    let bus {.cursor.} = intr.gba.bus
     bus.sync_bits = bus.sync_bits or 8
     bus.fetch_key = 0xFFFFFFFF'u32
 
@@ -77,7 +77,7 @@ proc window_ahead*(intr: Interrupts; raise_in: int) =
   when IRQ_LAST_WAITS:
     # One pending open (the soonest) and one close (the latest) serve every
     # source; a timer overflowing every few cycles books no more.
-    let s = intr.gba.scheduler
+    let s {.cursor.} = intr.gba.scheduler
     if raise_in <= IRQ_WINDOW_LEAD: intr.window_open()
     else:
       let at = s.cycles + CycleCount(raise_in - IRQ_WINDOW_LEAD)
@@ -149,7 +149,7 @@ proc schedule_raise_check*(intr: Interrupts; was_set: bool; delay: int) =
   ## clearing the bit books its own). Without this, an H-blank DMA longer
   ## than a line books a check per burst (DMA_STALLS_IRQ_SYNC pushes them
   ## all past the burst) until the event queue overflows.
-  let s = intr.gba.scheduler
+  let s {.cursor.} = intr.gba.scheduler
   if was_set and s.pending_at(etInterrupts) <= s.cycles + CycleCount(delay):
     return
   intr.schedule_interrupt_check(delay)

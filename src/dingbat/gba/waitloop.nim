@@ -492,8 +492,8 @@ const PPU_STATUS_CHANGERS = (1'u64 shl ord(etPPUSetHBlankFlag)) or
                             (1'u64 shl ord(etPPUEndHBlank))
 
 proc dyn_arm(cpu: CPU; key: uint32; t: int64) =
-  let g = cpu.gba
-  let bus = g.bus
+  let g {.cursor.} = cpu.gba
+  let bus {.cursor.} = g.bus
   cpu.dyn_key = key
   cpu.dyn_time = t
   bus.dyn_deadline = t + DYN_FIRST
@@ -523,8 +523,8 @@ proc dyn_loop*(cpu: CPU; start_addr, end_addr: uint32; arm: bool) =
   if cpu.wlt.rest_key[slot] == key and cpu.wlt.rest[slot] > 0:
     dec cpu.wlt.rest[slot]
     return
-  let g = cpu.gba
-  let bus = g.bus
+  let g {.cursor.} = cpu.gba
+  let bus {.cursor.} = g.bus
   let t = int64(bus.sched.cycles) + int64(bus.cycles)
   let live = cpu.dyn_key != 0 and t >= cpu.dyn_time and t <= bus.dyn_deadline
   if cpu.dyn_key != key:

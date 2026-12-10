@@ -157,7 +157,7 @@ proc irq_enter*(cpu: CPU) =
     if not cpu.halt_wake and not hle_body:
       let page = int(bits_range(lr, 24, 27))
       if page in 8..13:
-        let bus = cpu.gba.bus
+        let bus {.cursor.} = cpu.gba.bus
         # A hot stream has not stamped where the gamepak went idle.
         bus.rom_cool()
         if IRQ_FETCH_VIA_PREFETCH and bus.prefetch_on and
@@ -180,7 +180,7 @@ proc irq_enter*(cpu: CPU) =
         else:
           inflight = 2 * int(bus.wait16_s[page])
       elif page == 2:
-        let bus = cpu.gba.bus
+        let bus {.cursor.} = cpu.gba.bus
         inflight = (if cpu.cpsr.thumb: int(bus.wait16_n[2]) else: int(bus.wait32_n[2])) - 1
     when defined(itrace):
       let now = int64(cpu.gba.scheduler.cycles) + int64(cpu.gba.bus.cycles)
@@ -249,7 +249,7 @@ proc contend_refill(cpu: CPU; s: int) {.noinline.} =
   ## clear_pipeline's refill in palette RAM / VRAM / OAM while the renderer
   ## may hold them: each fetch waits for it like any access (contention.nim;
   ## payloads/c2code.s).
-  let bus = cpu.gba.bus
+  let bus {.cursor.} = cpu.gba.bus
   bus.contended_access = true
   bus.dyn_cont = true
   let target = cpu.r[15] and (if cpu.cpsr.thumb: not 1'u32 else: not 3'u32)
@@ -265,7 +265,7 @@ proc window_refill(cpu: CPU; s: int) {.noinline.} =
   ## REFILL_WINDOW_SPLIT: clear_pipeline's refill outside the gamepak with
   ## the DMA access window open: two fetches, each with an end a PPU-timed
   ## grant can come at, rather than one block the request waits behind.
-  let bus = cpu.gba.bus
+  let bus {.cursor.} = cpu.gba.bus
   let step = if cpu.cpsr.thumb: 2'u32 else: 4'u32
   # A burst granted at a fetch's end finds that fetch on the bus: r15 is the
   # newest fetch mid-instruction (bus.read_open_bus_word), so it moves on
@@ -299,7 +299,7 @@ proc refill_from_head(cpu: CPU; page: int; noting: bool): bool {.noinline.} =
   ## taken as a Thumb return and refills at Thumb width here
   ## (exception_return_restore leaves it). A plain branch hitting the head
   ## exactly would be misread; the dispatcher's `ldr pc` never does.
-  let bus = cpu.gba.bus
+  let bus {.cursor.} = cpu.gba.bus
   let head = bus.rom_next_addr and not 1'u32
   var thumb = cpu.cpsr.thumb
   if not thumb and cpu.spsr.thumb:
@@ -357,7 +357,7 @@ proc clear_pipeline*(cpu: CPU) =
   cpu.gba.bus.rom_ahead = (if cpu.cpsr.thumb: 4'i8 else: 8'i8)
   if page < 0x8 or page > 0xD:
     # Leaving the gamepak: the CPU stops fetching from it.
-    let bus = cpu.gba.bus
+    let bus {.cursor.} = cpu.gba.bus
     when PF_RUNS_OFF_ROM:
       # rom_ahead 0: the CPU is off the gamepak, and a head left in
       # rom_next_addr survives its branches there; anything a gamepak load
@@ -377,7 +377,7 @@ proc clear_pipeline*(cpu: CPU) =
       # landing in the refill or the branch's fetch by 2 cycles. Events due
       # by now run first: a DMA requested before the refill must cool the
       # burst before the N is charged.
-      let bus = cpu.gba.bus
+      let bus {.cursor.} = cpu.gba.bus
       # IRQ_LAST_WAITS: decided before the catch-up, which can run the check
       # and close the window.
       let noting = (bus.sync_bits and 8) != 0
@@ -557,7 +557,7 @@ proc read_instr*(cpu: CPU): uint32 {.inline.} =
 
 proc idle_synced(cpu: CPU; n: int) {.noinline.} =
   ## idle's out-of-line half: a DMA is armed or close (sync_bits != 0).
-  let bus = cpu.gba.bus
+  let bus {.cursor.} = cpu.gba.bus
   when IRQ_LAST_WAITS:
     if (bus.sync_bits and 23) == 0:    # only an interrupt's window
       bus.add_cycles(n)
@@ -772,8 +772,8 @@ proc waitloop_skip(cpu: CPU; remaining: int) {.noinline.} =
   ## dispatched at its own cycle. Out of line: tick sits on the inlining
   ## threshold.
   cpu.entered_waitloop = false
-  let s = cpu.gba.scheduler
-  let bus = cpu.gba.bus
+  let s {.cursor.} = cpu.gba.scheduler
+  let bus {.cursor.} = cpu.gba.bus
   let boundary = s.cycles + CycleCount(remaining)
   # The prefetcher's state at the iteration boundary, time made relative.
   # Two equal verdict-to-verdict periods do not prove periodicity: the
@@ -862,7 +862,7 @@ proc irq_in_last_waits(cpu: CPU): bool {.inline.} =
   ## ended the last instruction, so taken after the next one. A wake from
   ## Halt has no such access.
   when IRQ_LAST_WAITS:
-    let bus = cpu.gba.bus
+    let bus {.cursor.} = cpu.gba.bus
     let now = bus.sched.cycles
     not cpu.halt_wake and bus.lw_waits > 0 and bus.lw_end == now and
       cpu.irq_line_at > now - CycleCount(bus.lw_waits)

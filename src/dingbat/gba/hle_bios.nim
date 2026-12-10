@@ -61,7 +61,7 @@ proc set_sys_lr(cpu: CPU; v: uint32) {.inline.} =
 proc sys_stack_waits(cpu: CPU): (int, int) {.inline.} =
   ## What a nonsequential and a sequential System-stack word cost beyond the
   ## one cycle the fitted models already price (0 for IWRAM).
-  let bus = cpu.gba.bus
+  let bus {.cursor.} = cpu.gba.bus
   let page = int(bits_range(cpu.sys_sp(), 24, 27))
   (max(0, int(bus.wait32_n[page]) - 1), max(0, int(bus.wait32_s[page]) - 1))
 
@@ -180,7 +180,7 @@ proc hle_irq_now(cpu: CPU): bool {.inline.} =
 proc hle_step(cpu: CPU; remain: int): int =
   ## How much of `remain` cycles of routine time to charge before the next
   ## scheduler event (at least 1), with the scheduler caught up.
-  let bus = cpu.gba.bus
+  let bus {.cursor.} = cpu.gba.bus
   bus.catch_up()
   let now = int64(bus.sched.cycles) + int64(bus.cycles)
   let ev = min(uint64(bus.sched.next_event), 1'u64 shl 60).int64
@@ -301,7 +301,7 @@ proc hle_swi*(cpu: CPU; swi_num: uint32) =
   # plus one more sequential halfword slot (S16 - 1, the residual every
   # non-IWRAM mGBA suite column shows)
   block:
-    let bus = cpu.gba.bus
+    let bus {.cursor.} = cpu.gba.bus
     let page = int(bits_range(cpu.r[15], 24, 27))
     if cpu.cpsr.thumb:
       bus.add_cycles(int(bus.wait16_n[page]) + int(bus.wait16_s[page]))
@@ -340,7 +340,7 @@ proc hle_swi*(cpu: CPU; swi_num: uint32) =
       # re-runs its boot (~271-frame logo, ROM re-entry at scanline 126).
       # I/O deltas diffed from the real BIOS (Earthworm Jim 2 relies on
       # this reboot). Not modeled: the logo in VRAM and the jingle.
-      let bus = cpu.gba.bus
+      let bus {.cursor.} = cpu.gba.bus
       bus.write_half(0x04000000'u32, 0x0080'u16)  # DISPCNT: forced blank
       bus.write_half(0x04000004'u32, 0x0000'u16)  # DISPSTAT
       for a in countup(0x04000008'u32, 0x0400001E'u32, 2):  # BGxCNT, scrolls

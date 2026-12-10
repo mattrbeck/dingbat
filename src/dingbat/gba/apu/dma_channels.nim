@@ -308,7 +308,7 @@ proc timer_overflow*(dc: DMAChannels; timer: int): bool =
 
 proc fifo_window_open*(dc: DMAChannels) =
   ## etFifoWindow
-  let bus = dc.gba.bus
+  let bus {.cursor.} = dc.gba.bus
   when WL_QUIET_EVENTS:
     if (bus.sync_bits and 48) != 16: dc.gba.wl_unsafe = true
   bus.sync_bits = (bus.sync_bits or 16) and not 32'u8
@@ -318,7 +318,7 @@ proc fifo_window_book*(dc: DMAChannels; overflow_in: int) =
   ## `overflow_in` cycles from now; open the window FIFO_WINDOW_LEAD cycles
   ## ahead of the request. The grant closes it (dma.run_pending).
   when FIFO_DMA_WINDOW:
-    let s = dc.gba.scheduler
+    let s {.cursor.} = dc.gba.scheduler
     let open_in = overflow_in + FIFO_DMA_REQUEST_DELAY - FIFO_WINDOW_LEAD
     if open_in <= 0: dc.fifo_window_open()
     else:
@@ -332,7 +332,7 @@ proc fifo_window_stale*(dc: DMAChannels) =
   ## open: close it unless a request is on its way for a FIFO with a sound
   ## DMA armed (a granted one is closed by the internal cycles after it).
   when FIFO_DMA_WINDOW:
-    let s = dc.gba.scheduler
+    let s {.cursor.} = dc.gba.scheduler
     if (dc.gba.bus.sync_bits and 32) != 0: return
     for channel in 0..1:
       let d = dc.gba.dma.dmacnt_h[channel + 1]

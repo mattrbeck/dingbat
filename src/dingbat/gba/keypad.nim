@@ -27,7 +27,7 @@ proc check_keypad_irq(kp: Keypad) =
   ## hold (etKeypadIrq), one that turns false ends the hold and the edge.
   ## `prev_irq_condition` is the held condition: true once IF was raised for
   ## it, until the condition next turns false.
-  let s = kp.gba.scheduler
+  let s {.cursor.} = kp.gba.scheduler
   if not kp.keypad_condition():
     if s.has_event(etKeypadIrq): s.clear(etKeypadIrq)
     kp.prev_irq_condition = false
