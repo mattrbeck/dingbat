@@ -258,7 +258,7 @@ impl Gb {
             }
             0xFF07 => {
                 let select = val & 0b011;
-                let bit: isize = match select {
+                let bit: u32 = match select {
                     0b00 => 9,
                     0b01 => 3,
                     0b10 => 5,
@@ -295,7 +295,7 @@ impl Gb {
         let apu_slow = ((self.timer.tdiv >> self.apu_div_bit()) & 1) == 1;
         let tima_slow = self.timer.enabled && ((self.timer.tdiv & (1u16 << self.timer.bit_for_tima)) != 0);
         let slow_bit = if self.quirks.spsw_div_mid_taps_slow { 5 } else { SPEED_SWITCH_DIV_SLOW_BIT };
-        let slow_tap = self.timer.bit_for_tima >= slow_bit;
+        let slow_tap = self.timer.bit_for_tima as isize >= slow_bit;
         let was_enabled = self.timer.enabled;
         if slow_tap {
             self.timer.enabled = false;

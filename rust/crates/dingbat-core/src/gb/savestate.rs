@@ -108,7 +108,7 @@ impl GbTimer {
         self.tma = r.read_u8()?;
         self.enabled = r.read_bool()?;
         self.clock_select = r.read_u8()?;
-        self.bit_for_tima = r.read_i32()? as isize;
+        self.bit_for_tima = r.read_i32()? as u32;
         self.previous_bit = r.read_bool()?;
         self.countdown = r.read_i32()? as isize;
         self.hold_t = if rev >= 10 { r.read_i32()? as isize } else { 0 };
@@ -1392,7 +1392,7 @@ impl Gb {
                 src = src & !0x2000;
             }
             if self.memory.current_dma_source >= 0xE000 && self.console_is_cgb() {
-                self.memory.dma_bus = dbExternal as u8;
+                self.memory.dma_bus = dbExternal;
                 self.memory.dma_drive = DriveTristate;
                 self.memory.dma_openbus = true;
                 self.memory.dma_latch = 0xFFu8;
@@ -1407,7 +1407,7 @@ impl Gb {
                 self.memory.dma_latch = self.read_byte(latch_src as u16);
             }
         } else {
-            self.memory.dma_bus = dbNone as u8;
+            self.memory.dma_bus = dbNone;
             self.memory.dma_drive = DriveTristate;
             self.memory.dma_openbus = false;
             self.memory.dma_latch = 0;

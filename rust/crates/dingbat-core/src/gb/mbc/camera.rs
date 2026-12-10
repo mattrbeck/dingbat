@@ -5,12 +5,12 @@ use super::*;
 // register writes, ignore the 0x0A enable; during a capture the RAM window
 // reads 0x00 and ignores writes.
 
-pub const CAM_SENSOR_W: isize = 128;
-pub const CAM_SENSOR_EXTRA: isize = 8; // rows the MAC-GBD discards
-pub const CAM_H: isize = 112;
-pub const CAM_SENSOR_H: isize = CAM_H + CAM_SENSOR_EXTRA;
-pub const CAM_IMAGE_OFFSET: isize = 0x0100; // where in RAM bank 0 the tiles land
-pub const CAM_IMAGE_LEN: isize = 14 * 16 * 16;
+pub const CAM_SENSOR_W: usize = 128;
+pub const CAM_SENSOR_EXTRA: usize = 8; // rows the MAC-GBD discards
+pub const CAM_H: usize = 112;
+pub const CAM_SENSOR_H: usize = CAM_H + CAM_SENSOR_EXTRA;
+pub const CAM_IMAGE_OFFSET: usize = 0x0100; // where in RAM bank 0 the tiles land
+pub const CAM_IMAGE_LEN: usize = 14 * 16 * 16;
 
 // ---- Sensor image source ----
 
@@ -21,7 +21,7 @@ pub fn camera_test_pattern(x: isize, y: isize) -> u8 {
         v = (v + 96) & 0xFF;
     }
     let dx = x - 64;
-    let dy = y - CAM_SENSOR_H / 2;
+    let dy = y - (CAM_SENSOR_H / 2) as isize;
     if dx * dx + dy * dy < 30 * 30 {
         v = 255 - v;
     }
@@ -30,8 +30,8 @@ pub fn camera_test_pattern(x: isize, y: isize) -> u8 {
 
 impl Mbc {
     pub fn camera_pixel(&self, x: isize, y: isize) -> isize {
-        let cx = x.clamp(0, CAM_SENSOR_W - 1);
-        let cy = y.clamp(0, CAM_SENSOR_H - 1);
+        let cx = x.clamp(0, CAM_SENSOR_W as isize - 1);
+        let cy = y.clamp(0, CAM_SENSOR_H as isize - 1);
         let src = &self.camera_ref().sensor;
         if let Some(src) = src { src(cx, cy) as isize } else { camera_test_pattern(cx, cy) as isize }
     }
@@ -45,10 +45,10 @@ impl Mbc {
 
     // ---- Capture pipeline ----
 
-    pub fn cam_matrix_process(&self, value: isize, x: isize, y: isize) -> isize {
+    pub fn cam_matrix_process(&self, value: isize, x: usize, y: usize) -> isize {
         // 4x4 threshold matrix: three ascending thresholds per cell.
         let regs = &self.camera_ref().regs;
-        let base = (6 + ((y & 3) * 4 + (x & 3)) * 3) as usize;
+        let base = 6 + ((y & 3) * 4 + (x & 3)) * 3;
         if value < regs[base] as isize {
             0x00
         } else if value < regs[base + 1] as isize {
@@ -62,7 +62,7 @@ impl Mbc {
 
     pub fn camera_capture(&mut self) {
         // Run the sensor and the MAC-GBD over one frame, collapsed to one instant.
-        if (self.ram.len() as isize) < CAM_IMAGE_OFFSET + CAM_IMAGE_LEN {
+        if self.ram.len() < CAM_IMAGE_OFFSET + CAM_IMAGE_LEN {
             return;
         }
 
@@ -89,22 +89,22 @@ impl Mbc {
         let vh_bits = ((regs[1] as isize) >> 5) & 3;
         let exposure = ((regs[2] as isize) << 8) | (regs[3] as isize);
         const edge_ratio_lut: [f64; 8] = [0.50, 0.75, 1.00, 1.25, 2.00, 3.00, 4.00, 5.00];
-        let alpha = edge_ratio_lut[(((regs[4] as isize) >> 4) & 7) as usize];
+        let alpha = edge_ratio_lut[((regs[4] >> 4) & 7) as usize];
         let e3_bit = ((regs[4] as isize) >> 7) & 1;
         let i_bit = ((regs[4] as isize) >> 3) & 1;
 
         // PORT: Nim keeps both frames on the stack; here they are heap Vecs
         // (240 KiB together), zeroed as Nim's are.
-        let mut buf = vec![[0isize; CAM_SENSOR_H as usize]; CAM_SENSOR_W as usize];
-        let mut tmp = vec![[0isize; CAM_SENSOR_H as usize]; CAM_SENSOR_W as usize];
+        let mut buf = vec![[0isize; CAM_SENSOR_H]; CAM_SENSOR_W];
+        let mut tmp = vec![[0isize; CAM_SENSOR_H]; CAM_SENSOR_W];
 
         // --- exposure and level shift (gain and level control not emulated) ---
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_SENSOR_H {
-                let mut v = self.camera_pixel(i, j);
+                let mut v = self.camera_pixel(i as isize, j as isize);
                 v = (v * exposure) / 0x0300;
                 v = 128 + ((v - 128) * 1) / 8;
-                buf[i as usize][j as usize] = v.clamp(0, 255);
+                buf[i][j] = v.clamp(0, 255);
             }
         }
 
@@ -112,14 +112,14 @@ impl Mbc {
             // M64282FP register 7 bit 3 inverts the image
             for i in 0..CAM_SENSOR_W {
                 for j in 0..CAM_SENSOR_H {
-                    buf[i as usize][j as usize] = 255 - buf[i as usize][j as usize];
+                    buf[i][j] = 255 - buf[i][j];
                 }
             }
         }
 
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_SENSOR_H {
-                buf[i as usize][j as usize] = buf[i as usize][j as usize] - 128; // make signed
+                buf[i][j] = buf[i][j] - 128; // make signed
             }
         }
 
@@ -129,13 +129,13 @@ impl Mbc {
                 // plain 1-D filter
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        tmp[i as usize][j as usize] = buf[i as usize][j as usize];
+                        tmp[i][j] = buf[i][j];
                     }
                 }
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        let ms = tmp[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
-                        let px = tmp[i as usize][j as usize];
+                        let ms = tmp[i][core::cmp::min(j + 1, CAM_SENSOR_H - 1)];
+                        let px = tmp[i][j];
                         let mut v = 0;
                         if (p_bits & 1) != 0 {
                             v += px;
@@ -149,7 +149,7 @@ impl Mbc {
                         if (m_bits & 2) != 0 {
                             v -= ms;
                         }
-                        buf[i as usize][j as usize] = v.clamp(-128, 127);
+                        buf[i][j] = v.clamp(-128, 127);
                     }
                 }
             }
@@ -157,18 +157,17 @@ impl Mbc {
                 // 1-D filter with horizontal enhancement: P + (2P - MW - ME) * alpha
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        let mw = buf[core::cmp::max(0, i - 1) as usize][j as usize];
-                        let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1) as usize][j as usize];
-                        let px = buf[i as usize][j as usize];
+                        let mw = buf[i.saturating_sub(1)][j];
+                        let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1)][j];
+                        let px = buf[i][j];
                         // 0..255 on a signed buffer, as the Pan Docs sample.
-                        tmp[i as usize][j as usize] =
-                            ((px as f64 + (2 * px - mw - me) as f64 * alpha) as isize).clamp(0, 255);
+                        tmp[i][j] = ((px as f64 + (2 * px - mw - me) as f64 * alpha) as isize).clamp(0, 255);
                     }
                 }
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        let ms = tmp[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
-                        let px = tmp[i as usize][j as usize];
+                        let ms = tmp[i][core::cmp::min(j + 1, CAM_SENSOR_H - 1)];
+                        let px = tmp[i][j];
                         let mut v = 0;
                         if (p_bits & 1) != 0 {
                             v += px;
@@ -182,7 +181,7 @@ impl Mbc {
                         if (m_bits & 2) != 0 {
                             v -= ms;
                         }
-                        buf[i as usize][j as usize] = v.clamp(-128, 127);
+                        buf[i][j] = v.clamp(-128, 127);
                     }
                 }
             }
@@ -190,18 +189,18 @@ impl Mbc {
                 // 2-D enhancement: P + (4P - MN - MS - ME - MW) * alpha
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        let ms = buf[i as usize][core::cmp::min(j + 1, CAM_SENSOR_H - 1) as usize];
-                        let mn = buf[i as usize][core::cmp::max(0, j - 1) as usize];
-                        let mw = buf[core::cmp::max(0, i - 1) as usize][j as usize];
-                        let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1) as usize][j as usize];
-                        let px = buf[i as usize][j as usize];
-                        tmp[i as usize][j as usize] =
+                        let ms = buf[i][core::cmp::min(j + 1, CAM_SENSOR_H - 1)];
+                        let mn = buf[i][j.saturating_sub(1)];
+                        let mw = buf[i.saturating_sub(1)][j];
+                        let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1)][j];
+                        let px = buf[i][j];
+                        tmp[i][j] =
                             ((px as f64 + (4 * px - mw - me - mn - ms) as f64 * alpha) as isize).clamp(-128, 127);
                     }
                 }
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        buf[i as usize][j as usize] = tmp[i as usize][j as usize];
+                        buf[i][j] = tmp[i][j];
                     }
                 }
             }
@@ -209,7 +208,7 @@ impl Mbc {
                 // Pan Docs: "always the same color."
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
-                        buf[i as usize][j as usize] = 0;
+                        buf[i][j] = 0;
                     }
                 }
             }
@@ -218,21 +217,21 @@ impl Mbc {
 
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_SENSOR_H {
-                buf[i as usize][j as usize] = buf[i as usize][j as usize] + 128; // make unsigned
+                buf[i][j] = buf[i][j] + 128; // make unsigned
             }
         }
 
         // --- MAC-GBD: threshold to 2 bits and pack into Game Boy tiles ---
         // The middle rows are kept: offset by half the discarded ones.
         for i in 0..CAM_IMAGE_LEN {
-            self.ram[(CAM_IMAGE_OFFSET + i) as usize] = 0;
+            self.ram[CAM_IMAGE_OFFSET + i] = 0;
         }
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_H {
-                let level = self.cam_matrix_process(buf[i as usize][(j + CAM_SENSOR_EXTRA / 2) as usize], i, j);
+                let level = self.cam_matrix_process(buf[i][j + CAM_SENSOR_EXTRA / 2], i, j);
                 let outcolor = 3 - (level >> 6);
                 // 16 tiles across, 14 down, 2bpp interleaved
-                let base = (CAM_IMAGE_OFFSET + ((j >> 3) * 16 + (i >> 3)) * 16 + (j & 7) * 2) as usize;
+                let base = CAM_IMAGE_OFFSET + ((j >> 3) * 16 + (i >> 3)) * 16 + (j & 7) * 2;
                 if (outcolor & 1) != 0 {
                     self.ram[base] = self.ram[base] | (1u8 << (7 - (i & 7)));
                 }

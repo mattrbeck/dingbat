@@ -154,7 +154,7 @@ impl Gb {
         // What the cartridge bus carried the M-cycle before a VRAM DMA takes it,
         // as `byte + 1`, 0 = undriven.
         let mem = &self.memory;
-        if mem.dma_busy && mem.dma_bus == dbExternal as u8 {
+        if mem.dma_busy && mem.dma_bus == dbExternal {
             mem.dma_latch as i16 + 1
         } else if fetch_addr.is_some_and(|a| a < 0x8000 || (0xA000..=0xBFFF).contains(&a)) {
             opcode as i16 + 1

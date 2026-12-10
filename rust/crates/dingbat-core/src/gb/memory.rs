@@ -483,30 +483,30 @@ impl Gb {
     }
 
     #[inline]
-    pub fn dma_bus_of(&mut self, idx: u16) -> u8 {
+    pub fn dma_bus_of(&mut self, idx: u16) -> GbDmaBus {
         match idx {
-            0x0000..=0x7FFF | 0xA000..=0xBFFF => dbExternal as u8,
-            0x8000..=0x9FFF => dbVideo as u8,
+            0x0000..=0x7FFF | 0xA000..=0xBFFF => dbExternal,
+            0x8000..=0x9FFF => dbVideo,
             0xC000..=0xFDFF => {
                 if self.console_is_cgb() {
-                    dbWram as u8
+                    dbWram
                 } else {
-                    dbExternal as u8
+                    dbExternal
                 }
             }
-            _ => dbNone as u8,
+            _ => dbNone,
         }
     }
 }
 
-pub const DriveTristate: u8 = 0u8;
-pub const DriveSource: u8 = 1u8;
-pub const DriveZero: u8 = 2u8;
-pub const DriveIsolated: u8 = 3u8;
+nim_enum! {
+    pub enum DmaDrive { DriveTristate, DriveSource, DriveZero, DriveIsolated }
+}
+pub use DmaDrive::*;
 
 impl Gb {
     #[inline]
-    pub fn dma_drive_of(&mut self, idx: u16) -> u8 {
+    pub fn dma_drive_of(&mut self, idx: u16) -> DmaDrive {
         match idx {
             0x8000..=0x9FFF => {
                 if self.console_is_cgb() {
@@ -548,7 +548,7 @@ impl Gb {
     #[inline]
     pub fn dma_wram_addr(&mut self, idx: u16) -> u16 {
         if OAMDMA_WRAM_A12 != 0 {
-            if idx >= 0xC000 && idx <= 0xFDFF && self.memory.dma_bus == dbExternal as u8 && self.console_is_cgb() {
+            if idx >= 0xC000 && idx <= 0xFDFF && self.memory.dma_bus == dbExternal && self.console_is_cgb() {
                 let folded = if idx >= 0xE000 { idx - 0x2000 } else { idx };
                 let a12 = (self.memory.current_dma_source >> 12) & 1;
                 return (folded & !0x1000) | (a12 << 12);
@@ -651,7 +651,7 @@ impl Gb {
     pub fn mem_dma_classify(&mut self) {
         let raw_src = self.memory.current_dma_source;
         if raw_src >= 0xE000 && self.console_is_cgb() {
-            self.memory.dma_bus = dbExternal as u8;
+            self.memory.dma_bus = dbExternal;
             self.memory.dma_drive = DriveTristate;
             self.memory.dma_openbus = true;
         } else {

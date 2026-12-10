@@ -12,17 +12,17 @@ pub const MBC7_EE_DI: u8 = 0x02u8;
 pub const MBC7_EE_CLK: u8 = 0x40u8;
 pub const MBC7_EE_CS: u8 = 0x80u8;
 
-pub const MBC7_EE_WORDS: isize = 128;
+pub const MBC7_EE_WORDS: usize = 128;
 pub const MBC7_EE_CMD_DONE: u16 = 1u16 << 10;
 
-pub const EE_OP_EXT: isize = 0;
-pub const EE_OP_WRITE: isize = 1;
-pub const EE_OP_READ: isize = 2;
-pub const EE_OP_ERASE: isize = 3;
-pub const EE_EXT_EWDS: isize = 0;
-pub const EE_EXT_WRAL: isize = 1;
-pub const EE_EXT_ERAL: isize = 2;
-pub const EE_EXT_EWEN: isize = 3;
+nim_enum! {
+    pub enum EeOp { EE_OP_EXT, EE_OP_WRITE, EE_OP_READ, EE_OP_ERASE }
+}
+pub use EeOp::*;
+nim_enum! {
+    pub enum EeExt { EE_EXT_EWDS, EE_EXT_WRAL, EE_EXT_ERAL, EE_EXT_EWEN }
+}
+pub use EeExt::*;
 
 pub const MBC7_EE_BUSY_POLLS: isize = 4;
 
@@ -30,14 +30,14 @@ pub const MBC7_EE_BUSY_POLLS: isize = 4;
 
 impl Mbc {
     #[inline]
-    pub fn ee_load(&self, index: isize) -> u16 {
-        let i = ((index & (MBC7_EE_WORDS - 1)) * 2) as usize;
+    pub fn ee_load(&self, index: usize) -> u16 {
+        let i = (index & (MBC7_EE_WORDS - 1)) * 2;
         (self.ram[i] as u16) | ((self.ram[i + 1] as u16) << 8)
     }
 
     #[inline]
-    pub fn ee_store(&mut self, index: isize, val: u16) {
-        let i = ((index & (MBC7_EE_WORDS - 1)) * 2) as usize;
+    pub fn ee_store(&mut self, index: usize, val: u16) {
+        let i = (index & (MBC7_EE_WORDS - 1)) * 2;
         self.ram[i] = (val & 0xFF) as u8;
         self.ram[i + 1] = (val >> 8) as u8;
     }
@@ -51,16 +51,16 @@ impl Mbc {
     // ---- EEPROM protocol ----
 
     #[inline]
-    pub fn ee_opcode(&self) -> isize {
-        ((self.mbc7_ref().instr_shift >> 8) as isize) & 3
+    pub fn ee_opcode(&self) -> EeOp {
+        EeOp::ALL[((self.mbc7_ref().instr_shift >> 8) & 3) as usize]
     }
     #[inline]
-    pub fn ee_address(&self) -> isize {
-        (self.mbc7_ref().instr_shift & 0x7F) as isize
+    pub fn ee_address(&self) -> usize {
+        (self.mbc7_ref().instr_shift & 0x7F) as usize
     }
     #[inline]
-    pub fn ee_extended(&self) -> isize {
-        ((self.mbc7_ref().instr_shift >> 6) as isize) & 3
+    pub fn ee_extended(&self) -> EeExt {
+        EeExt::ALL[((self.mbc7_ref().instr_shift >> 6) & 3) as usize]
     }
     #[inline]
     pub fn ee_instruction_complete(&self) -> bool {

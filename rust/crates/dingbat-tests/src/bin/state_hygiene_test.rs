@@ -175,7 +175,7 @@ macro_rules! leaf {
 }
 
 leaf!(bool, u8, u16, u32, u64, i8, i16, i32, i64, isize, usize, f32, f64, String);
-leaf!(gb::CgbFlag, gb::GbBootModel, gb::GbRevision, gb::GbUnusableRegion, gba::WLInstrKind);
+leaf!(gb::CgbFlag, gb::GbDmaBus, gb::DmaDrive, gb::GbBootModel, gb::GbRevision, gb::GbUnusableRegion, gba::WLInstrKind);
 leaf!(scheduler::Event, gba::SpritePixel);
 leaf!(gba::PSR, gba::WAITCNT, gba::InterruptReg, gba::SOUNDCNT_L, gba::SOUNDCNT_H, gba::SOUNDBIAS);
 leaf!(gba::DMACNT, gba::TMCNT, gba::DISPCNT, gba::DISPSTAT, gba::BGCNT, gba::BGOFS, gba::BGAFF, gba::BGREF);
