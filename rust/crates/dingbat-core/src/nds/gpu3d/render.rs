@@ -100,10 +100,10 @@ pub fn page_ptr<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, reg: VramReg
 pub fn build_pages<const S: usize>(r: &mut RendererOf<S>, vram: &Vram) {
     r.mixed.clear();
     let zero = rpZero;
-    for p in 0..=31 {
+    for p in 0..32 {
         r.tex_pages[p] = page_ptr(r, vram, vrTexture, p);
     }
-    for p in 0..=7 {
+    for p in 0..8 {
         r.pal_pages[p] = if p < 6 { page_ptr(r, vram, vrTexPal, p) } else { zero };
     }
 }
@@ -148,7 +148,7 @@ pub fn wrap_coord(c: isize, size: usize, repeat: bool, fmask: usize) -> usize {
 
 pub fn mix5(c0: u32, c1: u32, k0: u32, k1: u32, sh: u32) -> u32 {
     let mut result = 0u32;
-    for i in 0..=2 {
+    for i in 0..3 {
         let a = (c0 >> (5 * i)) & 31;
         let b = (c1 >> (5 * i)) & 31;
         result = result | (((a * k0 + b * k1) >> sh) << (5 * i));
@@ -455,7 +455,7 @@ impl Edge {
         };
         result.z = li(A.z, B.z);
         if A.w == B.w {
-            for k in 0..=2 {
+            for k in 0..3 {
                 result.c[k] = li(A.c[k], B.c[k]);
             }
             result.s = li(A.s, B.s);
@@ -463,7 +463,7 @@ impl Edge {
             result.w = A.w;
         } else {
             let f = pfac(n, d, A.w, B.w, 9);
-            for k in 0..=2 {
+            for k in 0..3 {
                 result.c[k] = A.c[k] + ((B.c[k] - A.c[k]) * f >> 9);
             }
             result.s = A.s + ((B.s - A.s) * f >> 9);
@@ -1067,7 +1067,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
     }
     for y in core::cmp::max(0, ymin as isize)..core::cmp::min(HS, ymax as isize) {
         let mut ok = true;
-        for k in 0..=1 {
+        for k in 0..2 {
             if !chains[k].advance(&sx, &sy, n, y) {
                 ok = false;
             }
@@ -1322,7 +1322,7 @@ pub fn fog<const S: usize>(r: &mut RendererOf<S>, disp3dcnt: u32) {
     let step: isize = 0x400 >> shift;
     let offset = (reg16(r, 0x35C) & 0x7FFF) as isize;
     let mut table = [0i32; 32];
-    for k in 0..=31 {
+    for k in 0..32 {
         table[k] = (reg8(r, 0x360 + k) & 0x7F) as i32;
     }
     for i in 0..NPIX * S * S {

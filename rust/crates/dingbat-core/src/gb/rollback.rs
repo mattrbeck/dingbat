@@ -139,7 +139,7 @@ impl GbRollbackSession {
         let idx = (f % self.cap) as usize;
         self.ring[idx] = self.link.capture_state();
         self.ring_frame[idx] = f;
-        for p in 0..=1 {
+        for p in 0..2 {
             let j = &self.link.cores[p].joypad;
             self.ring_keys[idx][p] = HeldKeys {
                 down: j.down,
@@ -159,7 +159,7 @@ impl GbRollbackSession {
         let idx = (f % self.cap) as usize;
         assert!(self.ring_frame[idx] == f, "rollback: checkpoint for frame {} evicted (window too small?)", f);
         self.link.restore_state(&self.ring[idx])?;
-        for p in 0..=1 {
+        for p in 0..2 {
             let k = self.ring_keys[idx][p];
             let j = &mut self.link.cores[p].joypad;
             j.down = k.down;
@@ -217,7 +217,7 @@ impl GbRollbackSession {
                 }
                 let live = self.link.capture_state();
                 let mut keys = [HeldKeys::default(); 2];
-                for p in 0..=1 {
+                for p in 0..2 {
                     let j = &self.link.cores[p].joypad;
                     keys[p] = HeldKeys {
                         down: j.down,
@@ -234,7 +234,7 @@ impl GbRollbackSession {
                 self.load_ckpt(f)?;
                 h = self.fingerprint();
                 self.link.restore_state(&live)?;
-                for p in 0..=1 {
+                for p in 0..2 {
                     let k = keys[p];
                     let j = &mut self.link.cores[p].joypad;
                     j.down = k.down;

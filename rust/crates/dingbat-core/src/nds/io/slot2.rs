@@ -149,7 +149,7 @@ pub fn eeprom_command(c: &mut GbaCart) {
             }
             let base = ((bits(c, 2, abits) as isize) * 8) % c.save.len() as isize;
             let mut d = 0u64;
-            for i in 0..=7 {
+            for i in 0..8 {
                 d = (d << 8) | c.save[(base + i) as usize] as u64;
             }
             c.ee_out = d;
@@ -162,7 +162,7 @@ pub fn eeprom_command(c: &mut GbaCart) {
             }
             let base = ((bits(c, 2, abits) as isize) * 8) % c.save.len() as isize;
             let d = bits(c, 2 + abits, 64);
-            for i in 0..=7isize {
+            for i in 0..8isize {
                 c.save[(base + i) as usize] = (d >> (56 - 8 * i)) as u8;
             }
             c.dirty = true;
@@ -362,7 +362,7 @@ impl Slot2 {
                 result[5] = 0;
                 result[6] = c.rom[0xB0];
                 result[7] = c.rom[0xB1];
-                for i in 0..=3 {
+                for i in 0..4 {
                     result[8 + i] = c.rom[0xAC + i];
                 }
             }

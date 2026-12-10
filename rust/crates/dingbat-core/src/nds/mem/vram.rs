@@ -400,7 +400,7 @@ impl RegionView {
             dst.copy_from_slice(&v.page_bytes(q)[i..i + 8]);
         } else {
             self.mark_all(touch);
-            for k in 0..=7 {
+            for k in 0..8 {
                 dst[k] = v.read8(self.region, o + k);
             }
         }

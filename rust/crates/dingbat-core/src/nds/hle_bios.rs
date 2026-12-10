@@ -496,7 +496,7 @@ impl Nds {
             clear_base = 0x0380FE00u32;
             entry_ptr = 0x027FFE34u32;
         }
-        for i in (0u32..=0x1FC).step_by(4) {
+        for i in (0u32..0x1FD).step_by(4) {
             B::write32(self, clear_base + i, 0);
         }
         for (m, sp) in [(mSVC, sp_svc), (mIRQ, sp_irq)] {
@@ -509,7 +509,7 @@ impl Nds {
         let cpu = B::cpu(self);
         cpu.set_cpsr((mSYS as u32) | FLAG_F);
         cpu.r[13] = sp_sys;
-        for i in 0..=12 {
+        for i in 0..13 {
             cpu.r[i] = 0;
         }
         let entry = B::read32(self, entry_ptr);

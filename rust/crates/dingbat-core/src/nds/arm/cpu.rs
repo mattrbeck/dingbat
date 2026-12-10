@@ -67,13 +67,13 @@ impl ArmCpu {
         let nb = bank_of(nm);
         if old_mode == (mFIQ as u32) || nm == (mFIQ as u32) {
             if old_mode == (mFIQ as u32) {
-                for i in 0..=4 {
+                for i in 0..5 {
                     self.fiq_r8_12[i] = self.r[8 + i];
                     self.r[8 + i] = self.usr_r8_12[i];
                 }
             }
             if nm == (mFIQ as u32) {
-                for i in 0..=4 {
+                for i in 0..5 {
                     self.usr_r8_12[i] = self.r[8 + i];
                     self.r[8 + i] = self.fiq_r8_12[i];
                 }
@@ -805,7 +805,7 @@ impl Nds {
                 }
             }
             let mut pc_val = 0u32;
-            for i in 0..=15usize {
+            for i in 0..16usize {
                 if (list & (1u32 << i)) != 0 {
                     let v = B::read32(self, a & !3u32);
                     a += 4;
@@ -836,7 +836,7 @@ impl Nds {
             // ARMv4 stores the new base for Rb not first in the list; ARMv5 always
             // stores the old base.
             let first_bit = list & (!list + 1);
-            for i in 0..=15usize {
+            for i in 0..16usize {
                 if (list & (1u32 << i)) != 0 {
                     let cpu = B::cpu(self);
                     let mut v = if i == 15 { cpu.cur_pc + 12 } else { cpu.r[i] };
@@ -1440,7 +1440,7 @@ impl Nds {
                         // POP
                         B::cpu(self).icycles += 1;
                         let mut a = B::cpu(self).r[13];
-                        for i in 0..=7usize {
+                        for i in 0..8usize {
                             if (list & (1u32 << i)) != 0 {
                                 let v = B::read32(self, a & !3u32);
                                 B::cpu(self).r[i] = v;
@@ -1458,7 +1458,7 @@ impl Nds {
                         let nn = (count_set_bits(list) as u32) + (if r { 1u32 } else { 0u32 });
                         let mut a = B::cpu(self).r[13] - nn * 4;
                         B::cpu(self).r[13] = a;
-                        for i in 0..=7usize {
+                        for i in 0..8usize {
                             if (list & (1u32 << i)) != 0 {
                                 let v = B::cpu(self).r[i];
                                 B::write32(self, a & !3u32, v);
@@ -1506,7 +1506,7 @@ impl Nds {
                 let nn = count_set_bits(list) as u32;
                 if (instr & 0x800) != 0 {
                     B::cpu(self).icycles += 1;
-                    for i in 0..=7usize {
+                    for i in 0..8usize {
                         if (list & (1u32 << i)) != 0 {
                             let v = B::read32(self, a & !3u32);
                             B::cpu(self).r[i] = v;
@@ -1519,7 +1519,7 @@ impl Nds {
                     }
                 } else {
                     let mut first = true;
-                    for i in 0..=7usize {
+                    for i in 0..8usize {
                         if (list & (1u32 << i)) != 0 {
                             let cpu = B::cpu(self);
                             let mut v = cpu.r[i];
@@ -1625,7 +1625,7 @@ impl ArmCpu {
         self.trace -= 1;
         let mut line = format!("{:08X}: ", self.cur_pc)
             + &(if self.thumb() { format!("    {:04X}", instr & 0xFFFF) } else { format!("{:08X}", instr) });
-        for i in 0..=14 {
+        for i in 0..15 {
             line.push_str(&format!(" {:08X}", self.r[i]));
         }
         line.push_str(&format!(" {:08X}", self.cpsr));
@@ -1784,7 +1784,7 @@ impl Nds {
         if cpu.wl_have && cpu.wl_tries < WL_TRIES {
             let mut same = cpu.cpsr == cpu.wl_cpsr && cpu.spsr == cpu.wl_spsr && sig == cpu.wl_sig;
             if same {
-                for i in 0..=14 {
+                for i in 0..15 {
                     if cpu.r[i] != cpu.wl_regs[i] {
                         same = false;
                         break;
@@ -1812,7 +1812,7 @@ impl Nds {
             }
         } else {
             // no snapshot since the last touch (or it never came round again): take one
-            for i in 0..=14 {
+            for i in 0..15 {
                 cpu.wl_regs[i] = cpu.r[i];
             }
             cpu.wl_cpsr = cpu.cpsr;
@@ -1887,7 +1887,7 @@ impl Nds {
 impl ArmCpu {
     pub fn reg_dump(&self) -> String {
         let mut result = String::new();
-        for i in 0..=15 {
+        for i in 0..16 {
             result.push_str(&format!("r{}={:08X} ", i, if i == 15 { self.next_pc } else { self.r[i] }));
         }
         result.push_str(&format!("cpsr={:08X}", self.cpsr));

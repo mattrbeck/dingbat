@@ -81,10 +81,10 @@ impl SgbState {
     pub fn sgb_cmd_pal(&mut self, p: &[u8], a: usize, b: usize) {
         let c0 = sgb_le16(p, 1) & 0x7FFF;
         self.sgb_set_backdrop(c0);
-        for c in 1..=3 {
+        for c in 1..4 {
             self.pal[a * 4 + c] = sgb_le16(p, 1 + c * 2) & 0x7FFF;
         }
-        for c in 1..=3 {
+        for c in 1..4 {
             self.pal[b * 4 + c] = sgb_le16(p, 7 + c * 2) & 0x7FFF;
         }
     }

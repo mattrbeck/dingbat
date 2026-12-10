@@ -106,10 +106,10 @@ pub fn slot_images(vram: &Vram, tex: &mut Vec<u8>, pal: &mut Vec<u8>) {
             }
         }
     }
-    for p in 0..=31 {
+    for p in 0..32 {
         fill(vram, vrTexture, p, &mut tex[p * 0x4000..]);
     }
-    for p in 0..=5 {
+    for p in 0..6 {
         fill(vram, vrTexPal, p, &mut pal[p * 0x4000..]);
     }
 }

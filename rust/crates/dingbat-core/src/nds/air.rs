@@ -68,7 +68,7 @@ pub fn firmware_with_mac(fw: &[u8], mac: [u8; 6]) -> Vec<u8> {
     if result.len() < 0x200 {
         return result;
     }
-    for i in 0..=5usize {
+    for i in 0..6usize {
         result[0x36 + i] = mac[i];
     }
     let n = result[0x2C] as isize | ((result[0x2D] as isize) << 8);

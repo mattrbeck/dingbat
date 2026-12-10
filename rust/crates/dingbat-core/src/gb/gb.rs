@@ -412,20 +412,20 @@ pub fn rtc_catch_up(cart: &mut Mbc, elapsed: i64) {
 
 pub fn rtc_footer(cart: &Mbc) -> Vec<u8> {
     fn add_u32(s: &mut Vec<u8>, v: u32) {
-        for i in 0..=3 {
+        for i in 0..4 {
             s.push(((v >> (8 * i)) & 0xFF) as u8);
         }
     }
     let cart = cart.mbc3_ref();
     let mut result: Vec<u8> = Vec::new();
-    for i in 0..=4 {
+    for i in 0..5 {
         add_u32(&mut result, cart.rtc_live[i] as u32);
     }
-    for i in 0..=4 {
+    for i in 0..5 {
         add_u32(&mut result, cart.rtc_latched[i] as u32);
     }
     let ts = gb_rtc_now() as u64;
-    for i in 0..=7 {
+    for i in 0..8 {
         result.push(((ts >> (8 * i)) & 0xFF) as u8);
     }
     result
@@ -435,7 +435,7 @@ impl Mbc {
     pub fn rtc_load_footer(&mut self, data: &[u8]) {
         fn get_u32(data: &[u8], off: usize) -> u32 {
             let mut result = 0u32;
-            for i in 0..=3 {
+            for i in 0..4 {
                 result = result | ((data[off + i] as u32) << (8 * i));
             }
             result
@@ -447,10 +447,10 @@ impl Mbc {
         }
         {
             let c = self.mbc3();
-            for i in 0..=4 {
+            for i in 0..5 {
                 c.rtc_live[i] = (get_u32(data, base + i * 4) & 0xFF) as u8;
             }
-            for i in 0..=4 {
+            for i in 0..5 {
                 c.rtc_latched[i] = (get_u32(data, base + 20 + i * 4) & 0xFF) as u8;
             }
         }
@@ -533,7 +533,7 @@ pub fn huc3_footer(cart: &Mbc) -> Vec<u8> {
     let cart = cart.huc3_ref();
     let mut result: Vec<u8> = Vec::with_capacity(HUC3_FOOTER_LEN);
     let ts = cart.last_second as u64;
-    for i in 0..=7 {
+    for i in 0..8 {
         result.push(((ts >> (8 * i)) & 0xFF) as u8);
     }
     for i in 0..128 {
@@ -549,7 +549,7 @@ impl Mbc {
             return;
         }
         let mut ts: i64 = 0;
-        for i in 0..=7 {
+        for i in 0..8 {
             ts = ts | ((data[base + i] as i64) << (8 * i));
         }
         {
@@ -805,13 +805,13 @@ impl Mbc {
 
     pub fn tama5_footer(&self) -> Vec<u8> {
         let mut result: Vec<u8> = Vec::with_capacity(TAMA5_FOOTER_LEN);
-        for p in 0..=3 {
-            for i in 0..=7 {
+        for p in 0..4 {
+            for i in 0..8 {
                 result.push(self.tama5_page_nibble(p, i * 2) | (self.tama5_page_nibble(p, i * 2 + 1) << 4));
             }
         }
         let ts = self.tama5_ref().last_second as u64;
-        for i in 0..=7 {
+        for i in 0..8 {
             result.push(((ts >> (8 * i)) & 0xFF) as u8);
         }
         result
@@ -824,8 +824,8 @@ impl Mbc {
         }
         {
             let c = self.tama5();
-            for p in 0..=3usize {
-                for i in 0..=7usize {
+            for p in 0..4usize {
+                for i in 0..8usize {
                     let b = data[base + p * 8 + i];
                     if i * 2 <= 0x0C {
                         c.rtc_pages[p][i * 2] = b & 0x0F;
@@ -840,7 +840,7 @@ impl Mbc {
             }
         }
         let mut ts: i64 = 0;
-        for i in 0..=7 {
+        for i in 0..8 {
             ts = ts | ((data[base + 32 + i] as i64) << (8 * i));
         }
         let now = gb_rtc_now();

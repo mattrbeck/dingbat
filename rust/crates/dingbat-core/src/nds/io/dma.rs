@@ -53,7 +53,7 @@ impl Dma {
     }
 
     pub fn waiting(&self, t: DmaTiming) -> bool {
-        for i in 0..=3 {
+        for i in 0..4 {
             if self.ch[i].enabled && self.timing(i) == t {
                 return true;
             }
@@ -173,7 +173,7 @@ impl Nds {
     }
 
     pub fn trigger<B: DmaBus>(&mut self, t: DmaTiming) {
-        for i in 0..=3 {
+        for i in 0..4 {
             let d = B::dma(self);
             if d.ch[i].enabled && d.timing(i) == t {
                 self.transfer::<B>(i);

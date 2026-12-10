@@ -167,7 +167,7 @@ impl Rtc {
             imFreq => {
                 let f = t % TICK_HZ;
                 let sel = self.alarm1[2] & 0x1F;
-                for k in 0..=4 {
+                for k in 0..5 {
                     if (sel & (1u8 << k)) != 0 {
                         let period = TICK_HZ >> k;
                         if f % period < period / 2 {
@@ -294,7 +294,7 @@ impl Rtc {
         self.update(sched, irq);
         let mut result = self.rcnt;
         if self.gp_mode() {
-            for i in 0..=3 {
+            for i in 0..4 {
                 if (self.rcnt & (0x10u16 << i)) == 0 {
                     let high = if i == 2 { self.si_high } else { true };
                     result = (result & !(1u16 << i)) | (if high { 1u16 << i } else { 0 });
@@ -332,18 +332,18 @@ impl Rtc {
                     bcd(c.second),
                 ];
                 if self.command == 2 {
-                    for i in 0..=6 {
+                    for i in 0..7 {
                         self.buf[i] = t[i];
                     }
                 } else {
-                    for i in 0..=2 {
+                    for i in 0..3 {
                         self.buf[i] = t[4 + i];
                     }
                 }
             }
             1 => {
                 if self.count == 3 {
-                    for i in 0..=2 {
+                    for i in 0..3 {
                         self.buf[i] = self.alarm1[i];
                     }
                 } else {
@@ -351,7 +351,7 @@ impl Rtc {
                 }
             }
             5 => {
-                for i in 0..=2 {
+                for i in 0..3 {
                     self.buf[i] = self.alarm2[i];
                 }
             }
@@ -425,7 +425,7 @@ impl Rtc {
             6 => self.set_datetime(sched, false),
             1 => {
                 if self.count == 3 {
-                    for i in 0..=2 {
+                    for i in 0..3 {
                         self.alarm1[i] = self.buf[i];
                     }
                 } else {
@@ -433,7 +433,7 @@ impl Rtc {
                 }
             }
             5 => {
-                for i in 0..=2 {
+                for i in 0..3 {
                     self.alarm2[i] = self.buf[i];
                 }
             }

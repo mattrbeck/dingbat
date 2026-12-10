@@ -27,7 +27,7 @@ impl Cart {
         self.card_k2 = cartcrypt::init_key2(seed0, cartcrypt::KEY2_SEED1);
         self.con_k2 = self.card_k2.clone();
         self.card_k2_on = true;
-        for cpu in 0..=1 {
+        for cpu in 0..2 {
             self.seed_lo[cpu] = [(seed0 & 0xFFFF_FFFFu64) as u32, (cartcrypt::KEY2_SEED1 & 0xFFFF_FFFFu64) as u32];
             self.seed_hi[cpu] = [(seed0 >> 32) as u32, (cartcrypt::KEY2_SEED1 >> 32) as u32];
         }
@@ -132,7 +132,7 @@ impl Cart {
         let mut hi = ((wire[0] as u32) << 24) | ((wire[1] as u32) << 16) | ((wire[2] as u32) << 8) | wire[3] as u32;
         self.key1.decrypt64(&mut lo, &mut hi);
         let mut cmd = [0u8; 8];
-        for i in 0..=3u32 {
+        for i in 0..4u32 {
             cmd[i as usize] = (hi >> (24 - 8 * i)) as u8;
             cmd[4 + i as usize] = (lo >> (24 - 8 * i)) as u8;
         }
@@ -292,7 +292,7 @@ impl Cart {
             return self.last_word;
         }
         let mut result: u32 = 0;
-        for i in 0..=3 {
+        for i in 0..4 {
             result = result | ((self.buf[self.pos + i] as u32) << (8 * i));
         }
         self.last_word = result;
@@ -392,7 +392,7 @@ impl Cart {
             }
             0x1A8 | 0x1AC => {
                 let base = (offset - 0x1A8) as usize;
-                for i in 0..=3usize {
+                for i in 0..4usize {
                     if ((mask >> (8 * i)) & 0xFF) != 0 {
                         self.command[base + i] = ((v >> (8 * i)) & 0xFF) as u8;
                     }

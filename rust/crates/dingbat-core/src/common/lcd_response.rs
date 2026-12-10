@@ -88,10 +88,10 @@ pub fn build_lut(p: LcdPanel, gamma: f64) -> Vec<u16> {
     let tau_relax = s.tau_relax / FRAME_MS;
     let inv_g = 1.0 / gamma;
     let mut result = vec![0u16; 256 * 32];
-    for st in 0..=255isize {
+    for st in 0..256isize {
         let s_code = clampf(st as f64 / 8.0, 0.0, 31.0); // 5.3 fixed point -> 0..31
         let ls = (s_code / 31.0).powf(gamma); // cell transmittance now
-        for tg in 0..=31isize {
+        for tg in 0..32isize {
             let lt = (tg as f64 / 31.0).powf(gamma); // transmittance asked for
             let tau = if lt < ls { tau_drive * (1.0 + s.drive_knee * lt) } else { tau_relax };
             let a = 1.0 - (-1.0 / tau).exp();
@@ -284,7 +284,7 @@ mod tests {
         for panel in [lpDmg, lpCgb, lpAgb, lpAgs] {
             let mut r = LcdResponse::default();
             r.set_panel(panel, 0.0);
-            for code in 0..=31u16 {
+            for code in 0..32u16 {
                 let c = rgb(code, code, code);
                 r.push(c);
                 for _ in 0..8 {
@@ -292,8 +292,8 @@ mod tests {
                 }
                 r.reset();
             }
-            for a in 0..=31u16 {
-                for b in 0..=31u16 {
+            for a in 0..32u16 {
+                for b in 0..32u16 {
                     if a == b {
                         continue;
                     }

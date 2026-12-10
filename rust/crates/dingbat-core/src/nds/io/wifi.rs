@@ -243,7 +243,7 @@ impl Wifi {
 
     pub fn reg_mac(&self, o: isize) -> [u8; 6] {
         let mut result = [0u8; 6];
-        for i in 0..=2isize {
+        for i in 0..3isize {
             let h = self.reg(o + 2 * i);
             result[(2 * i) as usize] = (h & 0xFF) as u8;
             result[(2 * i + 1) as usize] = (h >> 8) as u8;
@@ -256,7 +256,7 @@ pub fn addr_is(b: &[u8], at: isize, a: &[u8]) -> bool {
     if (b.len() as isize) < at + 6 {
         return false;
     }
-    for i in 0..=5usize {
+    for i in 0..6usize {
         if b[at as usize + i] != a[i] {
             return false;
         }
@@ -265,7 +265,7 @@ pub fn addr_is(b: &[u8], at: isize, a: &[u8]) -> bool {
 }
 
 pub fn put_addr(b: &mut [u8], at: isize, a: &[u8]) {
-    for i in 0..=5usize {
+    for i in 0..6usize {
         b[at as usize + i] = a[i];
     }
 }
@@ -636,7 +636,7 @@ impl Wifi {
                     // the 64-bit timestamp: the sender's W_US_COUNT, in the sent copy
                     // only (GBATEK, IEEE Header 3). Assumed: as the data starts.
                     let ts = self.us_now(sched) + self.preamble_us(rate) as u64;
-                    for k in 0..=7usize {
+                    for k in 0..8usize {
                         b[24 + k] = ((ts >> (8 * k)) & 0xFF) as u8;
                     }
                 }
@@ -800,7 +800,7 @@ impl Wifi {
                 let hdr = self.tx_hdr;
                 self.ram[(hdr & 0xFFF) as usize] = if errors == 0 { 0x0001u16 } else { 0x0005u16 };
                 self.ram[((hdr + 1) & 0xFFF) as usize] = errors;
-                for slave in 1..=15isize {
+                for slave in 1..16isize {
                     if (errors & (1u16 << slave)) != 0 {
                         // W_CMD_STAT: per-slave missing-reply counters at 1D0h + slave
                         let a = 0x1D0 + slave;
@@ -951,7 +951,7 @@ impl Wifi {
         }
         let per = get16(b, 24) as i64;
         let k = count_set_bits(mask & ((1u16 << aid) - 1) & 0xFFFE) as i64;
-        for i in 0..=5usize {
+        for i in 0..6usize {
             self.reply_bssid[i] = b[10 + i];
         }
         self.reply_at = at + us_to_cycles(SIFS_US + k * (per + MP_REPLY_GAP_US));
@@ -1061,7 +1061,7 @@ impl Wifi {
         if (self.reg(0x220) & 0x20) == 0 {
             // the hardware's log at 5F6Eh..5F77h (GBATEK, Wifi RAM)
             self.ram[0xFB7] = 0x0F01;
-            for i in 0..=2isize {
+            for i in 0..3isize {
                 self.ram[(0xFB8 + i) as usize] = get16(b, 10 + 2 * i);
             }
             self.ram[0xFBB] = get16(b, 22);
@@ -1131,7 +1131,7 @@ impl Wifi {
         if self.firmware.len() < 0x200 || self.firmware[0x40] == 3 {
             return;
         }
-        for ch in 1..=14isize {
+        for ch in 1..15isize {
             let e = fw24(&self.firmware, 0xF2 + (ch - 1) * 6);
             if e != 0 && e != 0xFFFFFF && (e >> 18) as isize == index && (e & 0x3FFFF) == data {
                 self.channel = ch;

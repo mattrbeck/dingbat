@@ -174,7 +174,7 @@ pub fn build_name_to_code() -> HashMap<String, i32> {
 pub fn build_code_to_name() -> HashMap<i32, String> {
     // Reverse so the first entry for a duplicate code wins (DOLLAR/AMPERSAND = 38)
     let mut result = HashMap::new();
-    for i in (0..=KEYCODE_TABLE.len() - 1).rev() {
+    for i in (0..KEYCODE_TABLE.len()).rev() {
         let (name, code) = KEYCODE_TABLE[i];
         result.insert(code, name.to_string());
     }

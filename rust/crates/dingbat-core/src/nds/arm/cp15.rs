@@ -39,7 +39,7 @@ pub fn ap_compact(ext: u32) -> u32 {
     // c5,c0,0/1 view of the extended permissions: the low 2 bits of each
     // region's 4-bit field.
     let mut result = 0u32;
-    for i in 0u32..=7 {
+    for i in 0u32..8 {
         result = result | (((ext >> (i * 4)) & 3) << (i * 2));
     }
     result
@@ -47,7 +47,7 @@ pub fn ap_compact(ext: u32) -> u32 {
 
 pub fn ap_extend(compact: u32) -> u32 {
     let mut result = 0u32;
-    for i in 0u32..=7 {
+    for i in 0u32..8 {
         result = result | (((compact >> (i * 2)) & 3) << (i * 4));
     }
     result

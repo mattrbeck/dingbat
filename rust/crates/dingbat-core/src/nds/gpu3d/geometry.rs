@@ -125,10 +125,10 @@ impl Geometry {
 
 pub fn mul(a: &Mat, b: &Mat) -> Mat {
     let mut result: Mat = [0; 16];
-    for i in 0..=3 {
-        for j in 0..=3 {
+    for i in 0..4 {
+        for j in 0..4 {
             let mut acc = 0i64;
-            for k in 0..=3 {
+            for k in 0..4 {
                 acc += a[i * 4 + k] as i64 * b[k * 4 + j] as i64;
             }
             result[i * 4 + j] = lo32(acc >> 12);
@@ -149,21 +149,21 @@ pub fn load_param_mat(p: &[u32], kind: u8) -> Mat {
     let mut result: Mat = [0; 16];
     match kind {
         0x16 | 0x18 => {
-            for i in 0..=15 {
+            for i in 0..16 {
                 result[i] = q(i);
             }
         }
         0x17 | 0x19 => {
-            for r in 0..=3 {
-                for c in 0..=2 {
+            for r in 0..4 {
+                for c in 0..3 {
                     result[r * 4 + c] = q(r * 3 + c);
                 }
             }
             result[15] = ONE;
         }
         0x1A => {
-            for r in 0..=2 {
-                for c in 0..=2 {
+            for r in 0..3 {
+                for c in 0..3 {
                     result[r * 4 + c] = q(r * 3 + c);
                 }
             }
@@ -323,7 +323,7 @@ impl Geometry {
     pub fn vec_mul3(&self, x: i32, y: i32, z: i32) -> [i32; 3] {
         let m = self.vec;
         let mut result = [0i32; 3];
-        for c in 0..=2 {
+        for c in 0..3 {
             result[c] = lo32((x as i64 * m[c] as i64 + y as i64 * m[4 + c] as i64 + z as i64 * m[8 + c] as i64) >> 12);
         }
         result
@@ -362,7 +362,7 @@ impl Geometry {
         let n = self.vec_mul3(nx << 3, ny << 3, nz << 3);
         let mut col =
             [(self.emission[0] as i64) << 17, (self.emission[1] as i64) << 17, (self.emission[2] as i64) << 17];
-        for i in 0..=3usize {
+        for i in 0..4usize {
             if (self.attr & (1u32 << i)) == 0 {
                 continue;
             }
@@ -378,14 +378,14 @@ impl Geometry {
             shi = core::cmp::max(0i64, ((2 * shi * shi) >> 12) - ONE as i64);
             let idx = core::cmp::min(127, (shi >> 5) as usize);
             shi = (if self.shine_table_on { self.shine[idx] as i64 } else { idx as i64 * 2 }) << 4;
-            for c in 0..=2 {
+            for c in 0..3 {
                 let lc = self.light_col[i][c] as i64;
                 col[c] += self.specular[c] as i64 * lc * shi;
                 col[c] += self.diffuse[c] as i64 * lc * dif;
                 col[c] += (self.ambient[c] as i64 * lc) << 12;
             }
         }
-        for c in 0..=2 {
+        for c in 0..3 {
             col[c] = col[c] >> 17;
         }
         self.cr = core::cmp::min(31i64, col[0]) as i32;
@@ -442,7 +442,7 @@ pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> usize {
     if src.len() < MAX_CLIP - 1 {
         'inside: {
             for v in src {
-                for plane in 0..=5 {
+                for plane in 0..6 {
                     if v.plane_dist(plane) < 0 {
                         break 'inside;
                     }
@@ -662,7 +662,7 @@ impl Geometry {
     pub fn transform(&self, x: i32, y: i32, z: i32) -> [i32; 4] {
         let m = self.clip;
         let mut result = [0i32; 4];
-        for c in 0..=3 {
+        for c in 0..4 {
             result[c] = lo32(
                 (x as i64 * m[c] as i64
                     + y as i64 * m[4 + c] as i64
@@ -715,7 +715,7 @@ impl Geometry {
         let h = sext16(p[2]);
         let d = sext16(p[2] >> 16);
         let mut c: [Vertex; 8] = Default::default();
-        for i in 0..=7 {
+        for i in 0..8 {
             let t = self.transform(
                 wrap16(x as i64 + (if (i & 1) != 0 { w } else { 0 }) as i64),
                 wrap16(y as i64 + (if (i & 2) != 0 { h } else { 0 }) as i64),
@@ -827,8 +827,8 @@ impl Geometry {
             0x32 => self.set_light_vector(p[0]),
             0x33 => self.light_col[(p[0] >> 30) as usize] = rgb5(p[0], 0),
             0x34 => {
-                for i in 0..=31usize {
-                    for b in 0..=3usize {
+                for i in 0..32usize {
+                    for b in 0..4usize {
                         self.shine[i * 4 + b] = ((p[i] >> (8 * b)) & 0xFF) as u8;
                     }
                 }
@@ -856,7 +856,7 @@ impl Geometry {
             }
             0x72 => {
                 let r = self.vec_mul3(sext10(p[0]) << 3, sext10(p[0] >> 10) << 3, sext10(p[0] >> 20) << 3);
-                for i in 0..=2 {
+                for i in 0..3 {
                     self.vec_result[i] = (((((r[i] as u32) << 19) as i32) >> 19) & 0xFFFF) as u16 as i16;
                 }
             }

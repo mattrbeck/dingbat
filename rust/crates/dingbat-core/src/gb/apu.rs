@@ -650,7 +650,7 @@ impl Gb {
                     let len2 = self.apu.channel2.length_counter;
                     let len3 = self.apu.channel3.length_counter;
                     let len4 = self.apu.channel4.length_counter;
-                    for i in 0xFF10..=0xFF25 {
+                    for i in 0xFF10..0xFF26 {
                         self.apu_write(i, 0x00u8);
                     }
                     let cgb = self.cgb_enabled;

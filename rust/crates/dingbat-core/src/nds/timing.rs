@@ -64,7 +64,7 @@ impl TagCache {
     pub fn find_slot(&self, a: u32) -> isize {
         let tag = (a >> 5) + 1;
         let s = ((a >> 5) & self.set_mask) as usize * 4;
-        for i in 0..=3 {
+        for i in 0..4 {
             if self.tags[s + i] == tag {
                 return (s + i) as isize;
             }
@@ -127,7 +127,7 @@ impl MemTiming {
 impl Cp15 {
     pub fn region_of(&self, a: u32) -> isize {
         let result: isize = -1;
-        for i in (0..=7isize).rev() {
+        for i in (0..8isize).rev() {
             let r = self.prot_regions[i as usize];
             if (r & 1) == 0 {
                 continue;
@@ -171,7 +171,7 @@ impl Cp15 {
     }
 
     pub fn perm_span(&self, lo: u64, hi: u64, code: bool) -> u8 {
-        for i in 0..=7usize {
+        for i in 0..8usize {
             let r = self.prot_regions[i];
             if (r & 1) == 0 {
                 continue;
@@ -214,7 +214,7 @@ impl MemTiming {
         for p in page_region.iter_mut() {
             *p = -1;
         }
-        for i in 0..=7usize {
+        for i in 0..8usize {
             let r = cp.prot_regions[i];
             if (r & 1) == 0 {
                 continue;
@@ -234,7 +234,7 @@ impl MemTiming {
         // Nim array[-1..7, uint8]: index with (i + 1)
         let mut rd = [0u8; 9];
         let mut rc = [0u8; 9];
-        for i in -1..=7isize {
+        for i in -1..8isize {
             if i < 0 {
                 rd[(i + 1) as usize] = 0;
                 rc[(i + 1) as usize] = 0;

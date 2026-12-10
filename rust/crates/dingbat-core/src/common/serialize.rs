@@ -517,7 +517,7 @@ pub fn pack_state(image: &[u8]) -> Vec<u8> {
     }
     let h = STATE_HEADER_SIZE as usize;
     let mut result = image[0..h].to_vec();
-    for i in 0..=3 {
+    for i in 0..4 {
         result[8 + i] = ((STATE_VERSION >> (8 * i)) & 0xFF) as u8;
     }
     let flags = state_flags(image) | STATE_FLAG_DEFLATED;
@@ -543,7 +543,7 @@ pub fn unpack_state(data: &[u8]) -> Result<Vec<u8>, StateError> {
     let h = STATE_HEADER_SIZE as usize;
     // The header's payload_len is the inflated payload's.
     let mut payload_len: isize = 0;
-    for i in 0..=3 {
+    for i in 0..4 {
         payload_len = payload_len | ((data[24 + i] as isize) << (8 * i));
     }
     let body = match zlib_inflate_capped(&data[h..], STATE_PLAIN_MAX, (payload_len & 0x7FFFFFFF) + 64 * 1024) {
@@ -599,7 +599,7 @@ pub struct StateWholeRom {
 
 fn le32(data: &[u8], pos: isize) -> u32 {
     let mut result = 0u32;
-    for i in 0..=3 {
+    for i in 0..4 {
         result = result | ((data[(pos + i) as usize] as u32) << (8 * i));
     }
     result

@@ -204,7 +204,7 @@ impl Nds {
     }
 
     pub fn mmem_fetch(&mut self) {
-        for x0 in (0..=248usize).step_by(8) {
+        for x0 in (0..249usize).step_by(8) {
             if true {
                 // PORT: always set (g.mmem_req = nds.mmem_request)
                 while self.gpu.mmem_need > 0 && self.gpu.engine_a.mmem_room() && self.gpu_mmem_request() {
@@ -223,11 +223,11 @@ impl Nds {
             // PORT: always non-nil (g.gpu3d)
             self.gpu3d.set_hd(k);
         }
-        for b in 0..=3 {
+        for b in 0..4 {
             self.gpu.cap_hd[b] = Vec::new();
             self.gpu.cap_1x[b] = Vec::new();
         }
-        for s in 0..=1 {
+        for s in 0..2 {
             self.gpu.hd_rep_ok[s] = Vec::new();
             self.gpu.hd_rep[s] = Vec::new();
         }
@@ -268,7 +268,7 @@ impl Nds {
             // PORT: always non-nil (g.gpu3d)
             self.gpu3d.set_gpu(on);
         }
-        for b in 0..=3 {
+        for b in 0..4 {
             self.gpu.cap_1x[b] = Vec::new();
         }
         if on {
@@ -413,18 +413,18 @@ impl Nds {
 
     pub fn hd_restart(&mut self) {
         if self.gpu.gpu_on {
-            for b in 0..=3 {
+            for b in 0..4 {
                 self.gpu.cap_1x[b] = Vec::new();
             }
         }
         if self.gpu.hd <= 1 {
             return;
         }
-        for b in 0..=3 {
+        for b in 0..4 {
             self.gpu.cap_hd[b] = Vec::new();
             self.gpu.cap_1x[b] = Vec::new();
         }
-        for s in 0..=1 {
+        for s in 0..2 {
             self.gpu.hd_rep_ok[s] = Vec::new();
             self.gpu.hd_rep[s] = Vec::new();
         }
@@ -534,7 +534,7 @@ impl Nds {
         // the screen's rows already hold that 1x line repeated (`hd_rep`)
         let (sa, sb): (usize, usize) = if a_top { (0, 1) } else { (1, 0) };
         if self.gpu.hd_rep_ok[0].len() != 192 {
-            for s in 0..=1 {
+            for s in 0..2 {
                 self.gpu.hd_rep_ok[s] = vec![false; 192];
                 self.gpu.hd_rep[s] = vec![[0u16; 256]; 192];
             }

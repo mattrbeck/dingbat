@@ -709,21 +709,21 @@ impl GbPpu {
     #[inline]
     pub fn oam_copy_row(&mut self, dst: usize, src: usize) {
         if dst != src {
-            for i in 0..=7usize {
+            for i in 0..8usize {
                 self.sprite_table[(dst << 3) + i] = self.sprite_table[(src << 3) + i];
             }
         }
     }
 
     pub fn oam_bug_write_corrupt(&mut self, row: usize) {
-        for i in 0..=1usize {
+        for i in 0..2usize {
             oam_byte!(self, row, 0usize, i) = oam_maj(
                 oam_byte!(self, row, 0usize, i),
                 oam_byte!(self, row - 1, 0usize, i),
                 oam_byte!(self, row - 1, 2usize, i),
             );
         }
-        for i in 2..=7usize {
+        for i in 2..8usize {
             self.sprite_table[(row << 3) + i] = self.sprite_table[((row - 1) << 3) + i];
         }
     }
@@ -731,14 +731,14 @@ impl GbPpu {
     pub fn oam_bug_read_corrupt(&mut self, row: usize) {
         let pre = row - 1;
         if (row & 1) != 0 {
-            for i in 0..=1usize {
+            for i in 0..2usize {
                 let v = oam_byte!(self, pre, 0usize, i)
                     | (oam_byte!(self, row, 0usize, i) & oam_byte!(self, pre, 2usize, i));
                 oam_byte!(self, pre, 0usize, i) = v;
             }
             self.oam_copy_row(row, pre);
         } else {
-            for i in 0..=1usize {
+            for i in 0..2usize {
                 let a = oam_byte!(self, row - 2, 0usize, i);
                 let b = oam_byte!(self, pre, 0usize, i);
                 let c = oam_byte!(self, row, 0usize, i);
@@ -759,16 +759,16 @@ impl GbPpu {
         }
         let k = ((address >> 1) & 3) as usize;
         let mut xr = [0u8; 8];
-        for i in 0..=7usize {
+        for i in 0..8usize {
             xr[i] = self.sprite_table[(x << 3) + i];
         }
         if kind == obWrite {
             xr[(k << 1) + (address & 1) as usize] = val;
         }
-        for i in 0..=1usize {
+        for i in 0..2usize {
             oam_byte!(self, 0usize, 0usize, i) = oam_maj(oam_byte!(self, 0usize, 0usize, i), xr[i], xr[(k << 1) + i]);
         }
-        for i in 2..=7usize {
+        for i in 2..8usize {
             self.sprite_table[i] = xr[i];
         }
     }
@@ -781,7 +781,7 @@ impl GbPpu {
         let k = ((address >> 1) & 3) as usize;
         let mut v = [0u8; 2];
         let mut w2 = [0u8; 2];
-        for i in 0..=1usize {
+        for i in 0..2usize {
             let a = oam_byte!(self, x, k, i);
             let b = oam_byte!(self, 19usize, k, i);
             let c = oam_byte!(self, 19usize, 2usize, i);
@@ -789,7 +789,7 @@ impl GbPpu {
             w2[i] = if kind == obWrite && k == 3 { oam_maj(oam_byte!(self, x, 2usize, i), c, v[i]) } else { c };
         }
         self.oam_copy_row(x, 19);
-        for i in 0..=1usize {
+        for i in 0..2usize {
             oam_byte!(self, x, 2usize, i) = w2[i];
             oam_byte!(self, x, k, i) = v[i];
             if kind == obRead {

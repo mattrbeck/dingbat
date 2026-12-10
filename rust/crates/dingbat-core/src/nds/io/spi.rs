@@ -45,7 +45,7 @@ impl Spi {
         let mut crc = 0xFFFFu16;
         for i in a..a + 0x70 {
             crc = crc ^ self.firmware[i as usize] as u16;
-            for _ in 0..=7 {
+            for _ in 0..8 {
                 crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u16 } else { crc >> 1 };
             }
         }

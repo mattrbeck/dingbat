@@ -164,12 +164,12 @@ impl Nds {
             0x060 => self.gpu3d.write_reg(&mut self.gpu.vram, &mut self.irq9, &mut self.sched, o, v, mask),
             0x0B0..=0x0EC => {
                 let mut was = [false; 4];
-                for i in 0..=3usize {
+                for i in 0..4usize {
                     was[i] = self.dma9.ch[i].enabled;
                 }
                 self.write_reg::<Dma9Bus>(o, v, mask);
                 // a channel (re)started mid-frame waits for the next frame in mode 4
-                for i in 0..=3usize {
+                for i in 0..4usize {
                     if self.dma9.ch[i].enabled && !was[i] {
                         self.mmem_armed[i] = false;
                     }
@@ -210,7 +210,7 @@ impl Nds {
                 }
             }
             0x240 | 0x244 | 0x248 => {
-                for i in 0..=3u32 {
+                for i in 0..4u32 {
                     if ((mask >> (8 * i)) & 0xFF) != 0 {
                         let b = ((v >> (8 * i)) & 0xFF) as u8;
                         let idx = (o - 0x240) as isize + i as isize;
@@ -998,9 +998,9 @@ impl Nds {
                 // writable memory no store path watches: copy the line now, as a
                 // fetch would read it
                 let base = a & !31u32;
-                for k in 0u32..=7 {
+                for k in 0u32..8 {
                     let w = self.read9::<32, false, false>(base + 4 * k);
-                    for j in 0u32..=3 {
+                    for j in 0u32..4 {
                         self.tm.iline[slot].code[(4 * k + j) as usize] = (w >> (8 * j)) as u8;
                     }
                 }

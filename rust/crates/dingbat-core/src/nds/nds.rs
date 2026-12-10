@@ -208,7 +208,7 @@ pub const GX_DMA_BURST: isize = 112;
 
 impl Nds {
     pub fn gx_dma(&mut self) {
-        for i in 0..=3usize {
+        for i in 0..4usize {
             let mut left = self.dma9.ch[i].cur_count;
             while left > 0 && self.dma9.ch[i].enabled && self.dma9.timing(i) == dtGxFifo && self.gpu3d.fifo_wants_dma()
             {
@@ -252,7 +252,7 @@ impl Nds {
     /// Nim's `mmem_request(ctx: pointer)` callback (gpu.nim calls it as
     /// `nds::mmem_request(n)`).
     pub fn nds_mmem_request(&mut self) -> bool {
-        for i in 0..=3usize {
+        for i in 0..4usize {
             if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i) == dtMainMemDisplay {
                 let units = self.dma9.ch[i].cur_count;
                 self.transfer_units::<Dma9Bus>(i, units);
@@ -335,7 +335,7 @@ impl Nds {
             self.gpu.in_vblank = false;
         } else if self.gpu.vcount == 0 {
             self.trigger::<Dma9Bus>(dtDisplayStart);
-            for i in 0..=3usize {
+            for i in 0..4usize {
                 self.mmem_armed[i] = self.dma9.ch[i].enabled && self.dma9.timing(i) == dtMainMemDisplay;
             }
         }

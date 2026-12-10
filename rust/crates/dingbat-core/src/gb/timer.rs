@@ -40,7 +40,7 @@ pub fn nintendo_title_sum(rom: &[u8]) -> u8 {
     if rom.len() > 0x0145
         && (rom[0x014B] == 0x01 || (rom[0x014B] == 0x33 && rom[0x0144] == 0x30 && rom[0x0145] == 0x31))
     {
-        for i in 0x0134..=0x0143 {
+        for i in 0x0134..0x0144 {
             result = result + rom[i];
         }
     }
@@ -56,7 +56,7 @@ impl Gb {
             bmDmgABC | bmMgb => 0xABC8u16,
             bmSgb | bmSgb2 => {
                 let mut bits: isize = 0;
-                for i in 0x100..=0x14F {
+                for i in 0x100..0x150 {
                     if i < self.cartridge.rom.len() {
                         bits += count_set_bits(self.cartridge.rom[i]);
                     }

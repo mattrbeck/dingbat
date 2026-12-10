@@ -9,7 +9,7 @@ pub fn crc16(data: &[u8], start: u16) -> u16 {
     let mut crc = start;
     for &b in data {
         crc = crc ^ b as u16;
-        for _ in 0..=7 {
+        for _ in 0..8 {
             crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u16 } else { crc >> 1 };
         }
     }
@@ -87,7 +87,7 @@ pub fn synth_firmware() -> Vec<u8> {
     synth_w16at(&mut result, 0x2C, FW_WIFI_CONFIG_LEN);
     result[0x2F] = 3; // wifi version: firmware v5
     let mac = [0x00u8, 0x09, 0xBF, 0x12, 0x34, 0x56]; // v1-v5 form 0009BFxxxxxx
-    for i in 0..=5 {
+    for i in 0..6 {
         result[0x36 + i] = mac[i];
     }
     synth_w16at(&mut result, 0x3C, 0x3FFE); // channels 1..13 enabled
@@ -108,7 +108,7 @@ pub fn synth_firmware() -> Vec<u8> {
     for (i, &v) in FW_RF_INIT.iter().enumerate() {
         synth_w24at(&mut result, 0xCE + i as isize * 3, v);
     }
-    for ch in 1..=14isize {
+    for ch in 1..15isize {
         let (rf5, rf6) = fw_rf_channel(ch);
         synth_w24at(&mut result, 0xF2 + (ch - 1) * 6, rf5);
         synth_w24at(&mut result, 0xF5 + (ch - 1) * 6, rf6);
@@ -116,14 +116,14 @@ pub fn synth_firmware() -> Vec<u8> {
         result[(0x154 + ch - 1) as usize] = 0x10; // RF[9] TXVGC per channel: "usually 10h"
     }
     result[0x162] = 0x1A; // unknown, "usually 19h..1Ch": Assumed 1Ah
-    for i in 0x163..=0x1FF {
+    for i in 0x163..0x200 {
         result[i] = 0xFF;
     }
     let wc = crc16(&result[0x2C..=(0x2C + FW_WIFI_CONFIG_LEN - 1) as usize], 0);
     synth_w16at(&mut result, 0x2A, wc as isize);
     // Access points 1-3: zero-filled, status FFh ("not configured"), CRC16
     // (initial 0) valid.
-    for ap in 0..=2isize {
+    for ap in 0..3isize {
         let base = us - 0x400 + ap * 0x100;
         for i in 0..0x100 {
             result[(base + i) as usize] = 0;
@@ -132,7 +132,7 @@ pub fn synth_firmware() -> Vec<u8> {
         let c = crc16(&result[base as usize..=(base + 0xFD) as usize], 0);
         synth_w16at(&mut result, base + 0xFE, c as isize);
     }
-    for copy in 0..=1isize {
+    for copy in 0..2isize {
         let base = us + copy * 0x100;
         for i in 0..0x74 {
             result[(base + i) as usize] = 0; // 74h..FFh stay FFh: no extended settings

@@ -835,10 +835,10 @@ impl Mbc {
                 w.write_bool(c.ram_enabled);
                 w.write_u8(c.rom_bank_num);
                 w.write_u8(c.ram_bank_num);
-                for i in 0..=4 {
+                for i in 0..5 {
                     w.write_u8(c.rtc_live[i]);
                 }
-                for i in 0..=4 {
+                for i in 0..5 {
                     w.write_u8(c.rtc_latched[i]);
                 }
                 w.write_u8(c.rtc_latch_prev);
@@ -916,8 +916,8 @@ impl Mbc {
                 for &v in c.regs.iter() {
                     w.write_u8(v);
                 }
-                for p in 0..=3 {
-                    for i in 0..=12 {
+                for p in 0..4 {
+                    for i in 0..13 {
                         w.write_u8(c.rtc_pages[p][i]);
                     }
                 }
@@ -972,10 +972,10 @@ impl Mbc {
                 c.ram_enabled = r.read_bool()?;
                 c.rom_bank_num = r.read_u8()?;
                 c.ram_bank_num = r.read_u8()?;
-                for i in 0..=4 {
+                for i in 0..5 {
                     c.rtc_live[i] = r.read_u8()?;
                 }
-                for i in 0..=4 {
+                for i in 0..5 {
                     c.rtc_latched[i] = r.read_u8()?;
                 }
                 c.rtc_latch_prev = r.read_u8()?;
@@ -1067,8 +1067,8 @@ impl Mbc {
                 for i in 0..c.regs.len() {
                     c.regs[i] = r.read_u8()?;
                 }
-                for p in 0..=3 {
-                    for i in 0..=12 {
+                for p in 0..4 {
+                    for i in 0..13 {
                         c.rtc_pages[p][i] = r.read_u8()?;
                     }
                 }

@@ -1605,12 +1605,16 @@ pub const HOST_NIL: HostPtr = HostPtr { mem: nmNil, off: 0 };
 
 impl Nds {
     /// The bytes a `HostPtr` points at, to the end of its buffer. Main RAM is
-    /// where nearly every pointer leads, so it is tested first and inline; the
-    /// other buffers share one out-of-line match.
+    /// where nearly every pointer leads and ARM7 work RAM holds the ARM7's code,
+    /// so those two are tested first and inline; the others share one
+    /// out-of-line match.
     #[inline(always)]
     pub fn host_bytes(&self, p: HostPtr) -> &[u8] {
         if p.mem == nmMainRam {
             return &self.main_ram[p.off as usize..];
+        }
+        if p.mem == nmArm7Wram {
+            return &self.arm7_wram[p.off as usize..];
         }
         self.host_bytes_other(p)
     }
@@ -1633,6 +1637,9 @@ impl Nds {
     pub fn host_bytes_mut(&mut self, p: HostPtr) -> &mut [u8] {
         if p.mem == nmMainRam {
             return &mut self.main_ram[p.off as usize..];
+        }
+        if p.mem == nmArm7Wram {
+            return &mut self.arm7_wram[p.off as usize..];
         }
         self.host_bytes_other_mut(p)
     }

@@ -426,7 +426,7 @@ impl Nds {
         let ch3_mix = (self.spu.soundcnt & 0x2000) == 0;
         let mut add = [false; 2];
         let mut cap_chan = [0i64; 2];
-        for x in 0..=1usize {
+        for x in 0..2usize {
             let a = 2 * x;
             let b = a + 1;
             add[x] = (self.spu.cap[x].cnt & 0x81) == 0x81;
@@ -471,7 +471,7 @@ impl Nds {
             mix_r += r;
         }
         if enabled {
-            for x in 0..=1usize {
+            for x in 0..2usize {
                 if (self.spu.cap[x].cnt & 0x80) == 0 {
                     continue;
                 }
@@ -563,7 +563,7 @@ impl Spu {
             0x504 => self.bias = (merge(self.bias as u32) & 0x3FF) as u16,
             0x508 => {
                 let w = merge((self.cap[0].cnt as u32) | ((self.cap[1].cnt as u32) << 8));
-                for x in 0..=1usize {
+                for x in 0..2usize {
                     let was = (self.cap[x].cnt & 0x80) != 0;
                     self.cap[x].cnt = ((w >> (8 * x)) & 0x8F) as u8;
                     if (self.cap[x].cnt & 0x80) != 0 && !was {

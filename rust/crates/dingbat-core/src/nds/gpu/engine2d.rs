@@ -221,7 +221,7 @@ impl Engine2D {
 
     pub fn start_line(&mut self, vcount: usize) {
         let v = (vcount & 0xFF) as u16;
-        for i in 0..=1 {
+        for i in 0..2 {
             if v == (self.winv[i] >> 8) {
                 self.win_inside[i] = true;
             }
@@ -874,8 +874,8 @@ impl Engine2D {
         let mut walk = [0usize; 4];
         let mut walk_prio = [0usize; 4];
         let mut n: usize = 0;
-        for p in 0..=3 {
-            for bg in 0..=3 {
+        for p in 0..4 {
+            for bg in 0..4 {
                 if (bgs & (1u32 << bg)) != 0 && (self.bgcnt[bg] & 3) as usize == p {
                     walk[n] = bg;
                     walk_prio[n] = p;
@@ -927,7 +927,7 @@ impl Engine2D {
                         secl[x] = NO_LAYER;
                     }
                 }
-                for p in (0..=3usize).rev() {
+                for p in (0..4usize).rev() {
                     for i in (0..n).rev() {
                         if walk_prio[i] == p {
                             let bg = walk[i];
@@ -1050,8 +1050,8 @@ impl Engine2D {
         let mut walk = [0usize; 4];
         let mut walk_prio = [0usize; 4];
         let mut n: usize = 0;
-        for p in 0..=3 {
-            for bg in 0..=3 {
+        for p in 0..4 {
+            for bg in 0..4 {
                 if (bgs & (1u32 << bg)) != 0 && (self.bgcnt[bg] & 3) as usize == p {
                     walk[n] = bg;
                     walk_prio[n] = p;
@@ -1205,7 +1205,7 @@ impl Engine2D {
         if (bgs & 2) != 0 {
             self.render_text(vram, palette, 1, y);
         }
-        for bg in 2..=3 {
+        for bg in 2..4 {
             if (bgs & (1u32 << bg)) == 0 {
                 continue;
             }
@@ -1229,7 +1229,7 @@ impl Engine2D {
     }
 
     pub fn end_line(&mut self) {
-        for i in 0..=1 {
+        for i in 0..2 {
             self.bgx[i] += self.bgpb[i] as i32;
             self.bgy[i] += self.bgpd[i] as i32;
         }
@@ -1540,7 +1540,7 @@ impl Engine2D {
     pub fn latch_mosaic(&mut self, y: usize) {
         let bgs = self.shown_bgs();
         let (k2, k3) = BG23_KIND[self.bg_mode() as usize];
-        for bg in 2..=3 {
+        for bg in 2..4 {
             let k = if bg == 2 { k2 } else { k3 };
             if (bgs & (1u32 << bg)) != 0
                 && (k == BgKind::bkAffine || k == BgKind::bkExt || k == BgKind::bkLarge)

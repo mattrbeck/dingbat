@@ -44,7 +44,7 @@ impl Key1 {
     pub fn encrypt64(&self, lo: &mut u32, hi: &mut u32) {
         let mut y = *lo;
         let mut x = *hi;
-        for i in 0..=0x0F {
+        for i in 0..0x10 {
             let z = self.buf[i] ^ x;
             x = y ^ self.f(z);
             y = z;
@@ -56,7 +56,7 @@ impl Key1 {
     pub fn decrypt64(&self, lo: &mut u32, hi: &mut u32) {
         let mut y = *lo;
         let mut x = *hi;
-        for i in (0x02..=0x11).rev() {
+        for i in (0x02..0x12).rev() {
             let z = self.buf[i] ^ x;
             x = y ^ self.f(z);
             y = z;
@@ -190,7 +190,7 @@ pub fn has_secure_area(rom: &[u8]) -> bool {
 }
 
 pub fn id_is(area: &[u8]) -> bool {
-    for i in 0..=7 {
+    for i in 0..8 {
         if area[i] != SECURE_AREA_ID[i] {
             return false;
         }
@@ -231,7 +231,7 @@ pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
     }
     match secure_area_form(rom, table) {
         saDecrypted | saDestroyed => {
-            for i in 0..=7 {
+            for i in 0..8 {
                 result[i] = SECURE_AREA_ID[i];
             }
             encrypt_secure_area(table, gamecode(rom), &mut result);
@@ -264,7 +264,7 @@ pub fn boot_secure_area(rom: &[u8], table: &[u8], area: &mut [u8]) -> bool {
 
 pub fn reverse39(v: u64) -> u64 {
     let mut result: u64 = 0;
-    for i in 0..=38 {
+    for i in 0..39 {
         if (v & (1u64 << i)) != 0 {
             result = result | (1u64 << (38 - i));
         }
