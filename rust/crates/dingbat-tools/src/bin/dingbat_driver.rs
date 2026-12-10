@@ -97,9 +97,9 @@ fn rtc_xfer(emu: &mut Gba, cmd: u8, data: &[u8], nread: isize) -> Vec<u8> {
     result
 }
 
-fn reply(s: &str) {
+fn reply(s: impl AsRef<[u8]>) {
     let mut o = std::io::stdout().lock();
-    let _ = o.write_all(s.as_bytes());
+    let _ = o.write_all(s.as_ref());
     let _ = o.write_all(b"\n");
     let _ = o.flush();
 }
@@ -175,9 +175,10 @@ fn main() {
     let stub = positional[1] == "hle";
     let use_hle = stub || hle_over_image;
     if let Some(path) = &audio_path {
-        // PORT: gba_audio_dump_claim with the path --audio gave (see the header)
-        if !gba_audio_dump_claimed.get() {
-            gba_audio_dump_claimed.set(true);
+        // PORT: gba_audio_dump_claim with the path --audio gave (see the
+        // header); `--audio ""` is an empty variable, which dumps nothing
+        gba_audio_dump_claimed.set(true);
+        if !path.is_empty() {
             match std::fs::File::create(path) {
                 Ok(f) => gba_audio_dump_file.with_borrow_mut(|x| *x = Some(f)),
                 Err(_) => unhandled(&format!("cannot open: {}", path), "IOError"),
@@ -217,11 +218,17 @@ fn main() {
                 raw.pop();
             }
         }
-        let line = String::from_utf8_lossy(&raw).to_string();
-        let parts: Vec<String> = line.trim().split_ascii_whitespace().map(|s| s.to_string()).collect();
-        if parts.len() == 0 {
+        // strip + splitWhitespace over strutils' Whitespace (\v included)
+        let words: Vec<&[u8]> = raw
+            .split(|c| matches!(*c, b' ' | b'\t' | b'\x0B' | b'\r' | b'\n' | b'\x0C'))
+            .filter(|p| !p.is_empty())
+            .collect();
+        if words.len() == 0 {
             continue;
         }
+        // PORT: a word that is not UTF-8 is read lossily (only the unknown
+        // command's echo keeps its bytes)
+        let parts: Vec<String> = words.iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect();
         let emu = &mut *emu;
         let r: Result<(), String> = (|| {
             match parts[0].as_str() {
@@ -259,8 +266,7 @@ fn main() {
                     // executed outside the BIOS region. (debug)
                     #[cfg(feature = "biosdrvtrace")]
                     {
-                        let n = p_int(at(&parts, 1))?;
-                        let outs = tr.rundigest(emu, n, &mut frame);
+                        let outs = tr.rundigest(emu, at(&parts, 1), &mut frame)?;
                         reply(&format!("ok {}", outs.join(" ")));
                     }
                     #[cfg(not(feature = "biosdrvtrace"))]
@@ -585,7 +591,7 @@ fn main() {
                     std::process::exit(0);
                 }
                 _ => {
-                    reply(&format!("err unknown command {}", parts[0]));
+                    reply([&b"err unknown command "[..], words[0]].concat());
                 }
             }
             Ok(())

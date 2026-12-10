@@ -130,8 +130,10 @@ impl Trace {
     }
 
     /// rundigest N: per frame FBHASH:COUNT:PCHASH:TIMEHASH
-    pub fn rundigest(&self, emu: &mut Gba, n: isize, frame: &mut isize) -> Vec<String> {
+    pub fn rundigest(&self, emu: &mut Gba, arg: &str, frame: &mut isize) -> Result<Vec<String>, String> {
         bdPcHook.with(|c| c.set(Some(digest_pc)));
+        // parsed after the hook goes in: a bad count leaves it in, as Nim's does
+        let n = try_parse_int(arg)? as isize;
         let mut outs: Vec<String> = Vec::new();
         for _ in 1..=n {
             CNT.with(|c| c.set(0));
@@ -148,7 +150,7 @@ impl Trace {
             ));
         }
         bdPcHook.with(|c| c.set(None));
-        outs
+        Ok(outs)
     }
 
     /// apulog PATH | apulog off
