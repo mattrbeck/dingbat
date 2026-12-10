@@ -351,26 +351,36 @@ impl RegionView {
         touch[TOUCH_ALL >> 6] = touch[TOUCH_ALL >> 6] | (1u64 << (TOUCH_ALL & 63));
     }
 
-    #[inline]
+    /// `mark` for a page whose `fast` entry `q` is not nil: `pbase` holds the
+    /// same value there (rebuild_fast sets both), so the block comes from `q`.
+    #[inline(always)]
+    fn mark_page(&self, touch: &mut Touch, q: PagePtr, o: usize) {
+        let b = (q as usize + (o & (PAGE_SIZE - 1))) >> BLOCK_SHIFT;
+        touch[b >> 6] = touch[b >> 6] | (1u64 << (b & 63));
+    }
+
+    #[inline(always)]
     pub fn rd8(&self, v: &Vram, touch: &mut Touch, offset: usize) -> u8 {
         let o = offset & self.mask;
         let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
-            self.mark(v, touch, o);
-            v.page_bytes(q)[o & (PAGE_SIZE - 1)]
+            self.mark_page(touch, q, o);
+            let i = o & (PAGE_SIZE - 1);
+            if q == ZERO_BASE as PagePtr { v.zero[i] } else { v.mem[q as usize + i] }
         } else {
             self.mark_all(touch);
             v.read8(self.region, o)
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn rd16(&self, v: &Vram, touch: &mut Touch, offset: usize) -> u16 {
         let o = offset & self.mask;
         let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
-            self.mark(v, touch, o);
-            ld16(v.page_bytes(q), o & (PAGE_SIZE - 2))
+            self.mark_page(touch, q, o);
+            let i = o & (PAGE_SIZE - 2);
+            if q == ZERO_BASE as PagePtr { ld16(&v.zero, i) } else { ld16(&v.mem, q as usize + i) }
         } else {
             self.mark_all(touch);
             v.read16(self.region, o)
@@ -382,8 +392,9 @@ impl RegionView {
         let o = offset & self.mask;
         let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
-            self.mark(v, touch, o);
-            ld32(v.page_bytes(q), o & (PAGE_SIZE - 4))
+            self.mark_page(touch, q, o);
+            let i = o & (PAGE_SIZE - 4);
+            if q == ZERO_BASE as PagePtr { ld32(&v.zero, i) } else { ld32(&v.mem, q as usize + i) }
         } else {
             self.mark_all(touch);
             (v.read16(self.region, o) as u32) | ((v.read16(self.region, o + 2) as u32) << 16)
@@ -395,7 +406,7 @@ impl RegionView {
         let o = offset & self.mask;
         let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
-            self.mark(v, touch, o);
+            self.mark_page(touch, q, o);
             let i = o & (PAGE_SIZE - 8);
             dst.copy_from_slice(&v.page_bytes(q)[i..i + 8]);
         } else {

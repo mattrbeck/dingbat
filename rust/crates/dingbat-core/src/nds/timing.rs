@@ -64,12 +64,20 @@ impl TagCache {
     pub fn find_slot(&self, a: u32) -> isize {
         let tag = (a >> 5) + 1;
         let s = ((a >> 5) & self.set_mask) as usize * 4;
+        let w: &[u32; 4] = self.tags[s..s + 4].try_into().unwrap();
         for i in 0..4 {
-            if self.tags[s + i] == tag {
+            if w[i] == tag {
                 return (s + i) as isize;
             }
         }
         -1
+    }
+
+    /// The set's four tags hold `tag` (one bounds check for the set).
+    #[inline(always)]
+    fn set_has(&self, s: usize, tag: u32) -> bool {
+        let w: &[u32; 4] = self.tags[s..s + 4].try_into().unwrap();
+        w[0] == tag || w[1] == tag || w[2] == tag || w[3] == tag
     }
 
     pub fn set_index_slot(&self, v: u32) -> usize {
@@ -86,7 +94,7 @@ impl TagCache {
         let tag = (a >> 5) + 1;
         let set = ((a >> 5) & self.set_mask) as usize;
         let s = set * 4;
-        if self.tags[s] == tag || self.tags[s + 1] == tag || self.tags[s + 2] == tag || self.tags[s + 3] == tag {
+        if self.set_has(s, tag) {
             self.last = tag;
             return true;
         }
@@ -103,7 +111,7 @@ impl TagCache {
     pub fn hit_line(&mut self, a: u32) -> bool {
         let tag = (a >> 5) + 1;
         let s = ((a >> 5) & self.set_mask) as usize * 4;
-        if self.tags[s] == tag || self.tags[s + 1] == tag || self.tags[s + 2] == tag || self.tags[s + 3] == tag {
+        if self.set_has(s, tag) {
             self.last = tag;
             return true;
         }

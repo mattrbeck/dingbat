@@ -655,11 +655,11 @@ impl ArmBus for Arm7Bus {
             n.last_data7 = timing::NO_ADDR;
             n.last_fetch7 = a;
             n.wait7 += n.fseq7[1];
-            return ld32(n.host_bytes(n.fptr7), (a & 0xFFF) as usize);
+            return n.code_ld7::<4>((a & 0xFFF) as usize);
         }
         if (a >> 12) == n.fpage7 {
             n.fetch_jump7::<32>(a);
-            return ld32(n.host_bytes(n.fptr7), (a & 0xFFF) as usize);
+            return n.code_ld7::<4>((a & 0xFFF) as usize);
         }
         n.fetch_slow7::<32>(a)
     }
@@ -669,11 +669,11 @@ impl ArmBus for Arm7Bus {
             n.last_data7 = timing::NO_ADDR;
             n.last_fetch7 = a;
             n.wait7 += n.fseq7[0];
-            return ld16(n.host_bytes(n.fptr7), (a & 0xFFF) as usize) as u32;
+            return n.code_ld7::<2>((a & 0xFFF) as usize);
         }
         if (a >> 12) == n.fpage7 {
             n.fetch_jump7::<16>(a);
-            return ld16(n.host_bytes(n.fptr7), (a & 0xFFF) as usize) as u32;
+            return n.code_ld7::<2>((a & 0xFFF) as usize);
         }
         n.fetch_slow7::<16>(a)
     }

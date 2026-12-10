@@ -1613,10 +1613,10 @@ impl Engine2D {
                 // VRAM display (engine A only): a bank in LCDC mode, 256x192 BGR555
                 let bank = VramBank::ALL[((self.dispcnt >> 18) & 3) as usize];
                 let src = vram.bank_ptr(bank);
-                let base = y * 512;
-                for x in 0..256 {
-                    let i = src + base + x * 2;
-                    self.line[x] = ((vram.mem[i] as u16) | ((vram.mem[i + 1] as u16) << 8)) & 0x7FFF;
+                let base = src + y * 512;
+                let row = &vram.mem[base..base + 512];
+                for (d, s) in self.line.iter_mut().zip(row.chunks_exact(2)) {
+                    *d = u16::from_le_bytes([s[0], s[1]]) & 0x7FFF;
                 }
             }
             _ => {

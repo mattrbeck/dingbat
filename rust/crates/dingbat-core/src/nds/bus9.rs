@@ -668,29 +668,16 @@ impl Nds {
         (a >> 5) + 1 == self.tm.dcache.last || self.tm.dcache.hit_line(a)
     }
 
-    /// `size` bytes (1, 2, 4) at `p + o`, zero-extended (Nim `cast[ptr T](...)[]`).
-    #[inline(always)]
-    pub fn host_ld<const size: usize>(&self, p: HostPtr, o: usize) -> u32 {
-        let b = self.host_bytes(p);
-        if size == 4 {
-            ld32(b, o)
-        } else if size == 2 {
-            ld16(b, o) as u32
-        } else {
-            b[o] as u32
-        }
+    /// The CPU's read9 past the data TLB, out of line: inlined into
+    /// Arm9Bus::read32 and kin it made their TLB hits pay its whole frame.
+    #[inline(never)]
+    pub fn read9_cpu<const width: isize>(&mut self, a: u32) -> u32 {
+        self.read9::<width, true, true>(a)
     }
 
-    #[inline(always)]
-    pub fn host_st<const size: usize>(&mut self, p: HostPtr, o: usize, v: u32) {
-        let b = self.host_bytes_mut(p);
-        if size == 4 {
-            st32(b, o, v);
-        } else if size == 2 {
-            st16(b, o, v as u16);
-        } else {
-            b[o] = v as u8;
-        }
+    #[inline(never)]
+    pub fn write9_cpu<const width: isize>(&mut self, a: u32, v: u32) {
+        self.write9::<width, true, true>(a, v)
     }
 
     pub fn read9<const width: isize, const timed: bool, const cpu: bool>(&mut self, a: u32) -> u32 {
@@ -1091,14 +1078,14 @@ macro_rules! dtlb_read9 {
             let o = ($a & 0xFFF) as usize;
             if kind == DT_DTCM || (kind == DT_MAIN && $n.dtlb_hit9($a)) {
                 $n.last_data9 = $a;
-                return $n.host_ld::<$size>(base, o);
+                return ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o);
             }
             if kind == DT_UNC {
                 let seq = $a == $n.last_data9 + (if $size == 4 { 4u32 } else { 2u32 });
                 $n.last_data9 = $a;
                 let c = timing::data9(0x02, $size * 8, seq, &$n.slot9_t) - $n.overlap9($a);
                 $n.wait9 += c;
-                return $n.host_ld::<$size>(base, o);
+                return ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o);
             }
         }
     }};
@@ -1115,9 +1102,9 @@ macro_rules! dtlb_write9 {
             if kind == DT_DTCM {
                 $n.sched.now = $n.arm9.cycles; // sync9
                 $n.last_data9 = $a;
-                if $n.host_ld::<$size>(base, o) != $v {
+                if ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o) != $v {
                     $n.idle_epoch9 += 1;
-                    $n.host_st::<$size>(base, o, $v);
+                    st_le::<$size>($n.dtlb_mem_mut(kind), base.off as usize + o, $v);
                 }
                 return;
             }
@@ -1142,9 +1129,9 @@ macro_rules! dtlb_write9 {
                 }
                 $n.sched.now = $n.arm9.cycles;
                 $n.last_data9 = $a;
-                if $n.host_ld::<$size>(base, o) != $v {
+                if ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o) != $v {
                     $n.idle_epoch += 1;
-                    $n.host_st::<$size>(base, o, $v);
+                    st_le::<$size>($n.dtlb_mem_mut(kind), base.off as usize + o, $v);
                 }
                 return;
             }
@@ -1316,36 +1303,36 @@ impl ArmBus for Arm9Bus {
     #[inline]
     fn read8(n: &mut Nds, a: u32) -> u32 {
         dtlb_read9!(n, a, 1);
-        n.read9::<8, true, true>(a)
+        n.read9_cpu::<8>(a)
     }
     #[inline]
     fn read16(n: &mut Nds, a: u32) -> u32 {
         dtlb_read9!(n, a, 2);
-        n.read9::<16, true, true>(a)
+        n.read9_cpu::<16>(a)
     }
     #[inline]
     fn read32(n: &mut Nds, a: u32) -> u32 {
         dtlb_read9!(n, a, 4);
-        n.read9::<32, true, true>(a)
+        n.read9_cpu::<32>(a)
     }
 
     #[inline]
     fn write8(n: &mut Nds, a: u32, v: u8) {
         dtlb_write9!(n, a, v as u32, 1);
         n.sync9();
-        n.write9::<8, true, true>(a, v as u32);
+        n.write9_cpu::<8>(a, v as u32);
     }
     #[inline]
     fn write16(n: &mut Nds, a: u32, v: u16) {
         dtlb_write9!(n, a, v as u32, 2);
         n.sync9();
-        n.write9::<16, true, true>(a, v as u32);
+        n.write9_cpu::<16>(a, v as u32);
     }
     #[inline]
     fn write32(n: &mut Nds, a: u32, v: u32) {
         dtlb_write9!(n, a, v, 4);
         n.sync9();
-        n.write9::<32, true, true>(a, v);
+        n.write9_cpu::<32>(a, v);
     }
 
     #[inline(always)]
@@ -1354,7 +1341,7 @@ impl ArmBus for Arm9Bus {
             n.last_data9 = NO_ADDR;
             n.last_pc9 = a;
             n.last_fetch9 = a;
-            return n.host_ld::<4>(n.fptr9, (a & 31) as usize);
+            return n.code_ld9::<4>((a & 31) as usize);
         }
         if n.fetch_next9::<4>(a) {
             n.fline9 = a >> 5;
@@ -1362,11 +1349,11 @@ impl ArmBus for Arm9Bus {
             n.last_data9 = NO_ADDR;
             n.last_pc9 = a;
             n.last_fetch9 = a;
-            return n.host_ld::<4>(n.fptr9, 0);
+            return n.code_ld9::<4>(0);
         }
         if n.fetch_jump9(a) {
             n.fetch_jumped9(a);
-            return n.host_ld::<4>(n.fptr9, (a & 31) as usize);
+            return n.code_ld9::<4>((a & 31) as usize);
         }
         n.fetch_slow9::<4>(a)
     }
@@ -1377,7 +1364,7 @@ impl ArmBus for Arm9Bus {
             n.last_data9 = NO_ADDR;
             n.last_pc9 = a;
             n.last_fetch9 = a & !3u32;
-            return n.host_ld::<2>(n.fptr9, (a & 31) as usize);
+            return n.code_ld9::<2>((a & 31) as usize);
         }
         if n.fetch_next9::<2>(a) {
             n.fline9 = a >> 5;
@@ -1385,11 +1372,11 @@ impl ArmBus for Arm9Bus {
             n.last_data9 = NO_ADDR;
             n.last_pc9 = a;
             n.last_fetch9 = a;
-            return n.host_ld::<2>(n.fptr9, 0);
+            return n.code_ld9::<2>(0);
         }
         if n.fetch_jump9(a) {
             n.fetch_jumped9(a);
-            return n.host_ld::<2>(n.fptr9, (a & 31) as usize);
+            return n.code_ld9::<2>((a & 31) as usize);
         }
         n.fetch_slow9::<2>(a)
     }

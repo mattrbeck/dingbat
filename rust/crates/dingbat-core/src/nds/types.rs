@@ -1611,60 +1611,96 @@ impl NdsZero for HostPtr {
 pub const HOST_NIL: HostPtr = HostPtr { mem: nmNil, off: 0 };
 
 impl Nds {
-    /// The bytes a `HostPtr` points at, to the end of its buffer. Main RAM is
-    /// where nearly every pointer leads and ARM7 work RAM holds the ARM7's code,
-    /// so those two are tested first and inline; the others share one
-    /// out-of-line match.
-    #[inline(always)]
-    pub fn host_bytes(&self, p: HostPtr) -> &[u8] {
-        if p.mem == nmMainRam {
-            return &self.main_ram[p.off as usize..];
-        }
-        if p.mem == nmArm7Wram {
-            return &self.arm7_wram[p.off as usize..];
-        }
-        self.host_bytes_other(p)
-    }
-
-    fn host_bytes_other(&self, p: HostPtr) -> &[u8] {
-        let o = p.off as usize;
-        match p.mem {
+    /// The whole buffer a `HostPtr` points into. Out of line: the hot callers
+    /// test their own likely buffers first (`code_ld9`, `code_ld7`).
+    #[inline(never)]
+    pub fn host_mem(&self, m: NdsMem) -> &[u8] {
+        match m {
             nmNil => &[],
-            nmItcm => &self.itcm[o..],
-            nmDtcm => &self.dtcm[o..],
-            nmMainRam => &self.main_ram[o..],
-            nmBios9 => &self.bios9[o..],
-            nmBios7 => &self.bios7[o..],
-            nmSharedWram => &self.shared_wram[o..],
-            nmArm7Wram => &self.arm7_wram[o..],
+            nmItcm => &self.itcm,
+            nmDtcm => &self.dtcm,
+            nmMainRam => &self.main_ram,
+            nmBios9 => &self.bios9,
+            nmBios7 => &self.bios7,
+            nmSharedWram => &self.shared_wram,
+            nmArm7Wram => &self.arm7_wram,
         }
+    }
+
+    /// The bytes a `HostPtr` points at, to the end of its buffer.
+    pub fn host_bytes(&self, p: HostPtr) -> &[u8] {
+        &self.host_mem(p.mem)[p.off as usize..]
+    }
+
+    /// An ARM9 code fetch's `size` bytes at `fptr9 + o`: main RAM, then ITCM,
+    /// inline (fetch_line9 points `fptr9` at those or the BIOS).
+    #[inline(always)]
+    pub fn code_ld9<const size: usize>(&self, o: usize) -> u32 {
+        let p = self.fptr9;
+        let b: &[u8] = if p.mem == nmMainRam {
+            &self.main_ram
+        } else if p.mem == nmItcm {
+            &self.itcm
+        } else {
+            self.host_mem(p.mem)
+        };
+        ld_le::<size>(b, p.off as usize + o)
+    }
+
+    /// An ARM7 code fetch's `size` bytes at `fptr7 + o`: main RAM, ARM7 WRAM,
+    /// shared WRAM inline, the BIOS out of line (fetch_page7's four).
+    #[inline(always)]
+    pub fn code_ld7<const size: usize>(&self, o: usize) -> u32 {
+        let p = self.fptr7;
+        let b: &[u8] = if p.mem == nmMainRam {
+            &self.main_ram
+        } else if p.mem == nmArm7Wram {
+            &self.arm7_wram
+        } else if p.mem == nmSharedWram {
+            &self.shared_wram
+        } else {
+            self.host_mem(p.mem)
+        };
+        ld_le::<size>(b, p.off as usize + o)
+    }
+
+    /// The data TLB's buffer for an entry of `kind`: dtlb_fill9 points DTCM
+    /// entries into DTCM and every other kind into main RAM.
+    #[inline(always)]
+    pub fn dtlb_mem(&self, kind: u32) -> &[u8] {
+        if kind == DT_DTCM { &self.dtcm } else { &self.main_ram }
     }
 
     #[inline(always)]
-    pub fn host_bytes_mut(&mut self, p: HostPtr) -> &mut [u8] {
-        if p.mem == nmMainRam {
-            return &mut self.main_ram[p.off as usize..];
-        }
-        if p.mem == nmArm7Wram {
-            return &mut self.arm7_wram[p.off as usize..];
-        }
-        self.host_bytes_other_mut(p)
-    }
-
-    fn host_bytes_other_mut(&mut self, p: HostPtr) -> &mut [u8] {
-        let o = p.off as usize;
-        match p.mem {
-            nmNil => &mut [],
-            nmItcm => &mut self.itcm[o..],
-            nmDtcm => &mut self.dtcm[o..],
-            nmMainRam => &mut self.main_ram[o..],
-            nmBios9 => &mut self.bios9[o..],
-            nmBios7 => &mut self.bios7[o..],
-            nmSharedWram => &mut self.shared_wram[o..],
-            nmArm7Wram => &mut self.arm7_wram[o..],
-        }
+    pub fn dtlb_mem_mut(&mut self, kind: u32) -> &mut [u8] {
+        if kind == DT_DTCM { &mut self.dtcm } else { &mut self.main_ram }
     }
 }
+
+/// `size` (1, 2, 4) bytes at `b[i]`, zero-extended.
+#[inline(always)]
+pub fn ld_le<const size: usize>(b: &[u8], i: usize) -> u32 {
+    if size == 4 {
+        ld32(b, i)
+    } else if size == 2 {
+        ld16(b, i) as u32
+    } else {
+        b[i] as u32
+    }
+}
+
+#[inline(always)]
+pub fn st_le<const size: usize>(b: &mut [u8], i: usize, v: u32) {
+    if size == 4 {
+        st32(b, i, v);
+    } else if size == 2 {
+        st16(b, i, v as u16);
+    } else {
+        b[i] = v as u8;
+    }
+}
+
+impl Nds {}
 
 /// Nim `cast[ptr uint16](addr b[i])[]` and its kin (the core runs on
 /// little-endian hosts only): `ld16(&b, i)`, `st32(&mut b, i, v)`.

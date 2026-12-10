@@ -179,17 +179,34 @@ impl Gpu3d {
         }
     }
 
+    /// The queue's next command, its parameter count and start time, if it
+    /// starts by `t`.
+    #[inline(always)]
+    fn next_due(&self, t: i64) -> Option<(u8, usize, i64)> {
+        if self.swap_pending || self.fifo.is_empty() {
+            return None;
+        }
+        let cmd = self.fifo[0].cmd;
+        let n = core::cmp::max(1, CMD_PARAMS[cmd as usize]) as usize;
+        if self.fifo.len() < n {
+            return None;
+        }
+        let start = core::cmp::max(self.cur_end, self.fifo[n - 1].at);
+        if start > t { None } else { Some((cmd, n, start)) }
+    }
+
+    /// Most calls find nothing due: that test is inline, the commands (with
+    /// the geometry inlined, a large frame) out of line.
+    #[inline]
     pub fn catch_up(&mut self, _sched: &mut NdsScheduler, t: i64) {
-        while !self.swap_pending && self.fifo.len() > 0 {
-            let cmd = self.fifo[0].cmd;
-            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize]) as usize;
-            if self.fifo.len() < n {
-                return;
-            }
-            let start = core::cmp::max(self.cur_end, self.fifo[n - 1].at);
-            if start > t {
-                return;
-            }
+        if self.next_due(t).is_some() {
+            self.run_due(t);
+        }
+    }
+
+    #[inline(never)]
+    fn run_due(&mut self, t: i64) {
+        while let Some((cmd, n, start)) = self.next_due(t) {
             for i in 0..n {
                 self.ex_params[i] = self.fifo.pop_front().unwrap().param;
             }
