@@ -223,7 +223,7 @@ proc fifo_wants_dma*(g: Gpu3d): bool {.inline.} = g.fifo_level < 128
 proc fifo_irq_mode*(g: Gpu3d): uint32 {.inline.} = g.irq_mode   ## GXSTAT 30-31
 
 proc run_command(g: Gpu3d; cmd: uint8; start: int64) =
-  let geo = g.geo
+  let geo {.cursor.} = g.geo
   g.cur_cmd = cmd
   g.cur_end = start + g.cmd_cycles(cmd, geo.mode, geo.attr)
   if cmd == 0x50:
@@ -326,7 +326,7 @@ proc write_gxfifo(g: Gpu3d; v: uint32) =
 # Registers (offset = address - 0x4000000, aligned words with a byte mask)
 
 proc gxstat(g: Gpu3d): uint32 =
-  let geo = g.geo
+  let geo {.cursor.} = g.geo
   let t = g.now()
   g.catch_up(t)
   let running = t < g.cur_end
@@ -346,7 +346,7 @@ proc gxstat(g: Gpu3d): uint32 =
            (if busy: 1'u32 shl 27 else: 0) or (g.irq_mode shl 30)
 
 proc read_reg*(g: Gpu3d; offset: uint32): uint32 =
-  let geo = g.geo
+  let geo {.cursor.} = g.geo
   if offset >= 0x600: g.catch_up(g.now())
   case offset
   of 0x060:
