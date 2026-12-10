@@ -241,20 +241,20 @@ impl Nds {
     }
 }
 
-thread_local! {
-    /// Frames exported by any core in this process (never reset): a host-GPU
-    /// renderer re-uploads only the rows stamped after its upload (gpu_row_at).
-    pub static gpu_epoch: Cell<u32> = const { Cell::new(0) };
-}
+/// Frames exported by any core in this process (never reset): a host-GPU
+/// renderer re-uploads only the rows stamped after its upload (gpu_row_at).
+/// Process-wide, so a core moved to another thread does not restart it.
+pub static gpu_epoch: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The current `gpu_epoch`.
 #[inline]
-fn epoch() -> u32 {
-    gpu_epoch.with(|c| c.get())
+pub fn epoch() -> u32 {
+    gpu_epoch.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 #[inline]
 fn bump_epoch() {
-    gpu_epoch.with(|c| c.set(c.get() + 1));
+    gpu_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 impl Nds {

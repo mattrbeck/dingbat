@@ -360,5 +360,6 @@ fn main() {
             }
         }
     }
-    println!("air: {} frames, {} late", link.air.borrow().frames, link.air.borrow().late);
+    let air = wifi::lock_air(&link.air);
+    println!("air: {} frames, {} late", air.frames, air.late);
 }

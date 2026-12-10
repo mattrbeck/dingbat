@@ -1710,7 +1710,7 @@ pub fn dingbat_nds_gpu_plane(st: &mut State, second: i32) -> *const u32 {
 }
 
 pub fn dingbat_nds_gpu_epoch(_st: &mut State) -> u32 {
-    nds::gpu::gpu_epoch.with(|c| c.get())
+    nds::gpu::epoch()
 }
 
 /// Per row of dingbat_nds_gpu_plane(second), the epoch + 1 it was last

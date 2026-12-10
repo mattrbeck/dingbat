@@ -11,8 +11,19 @@
 //! `push` takes the payload already built, so its `thumb` is a plain closure.
 //! A Nim raise (a corrupt pack; in-process bytes, so unreachable) is
 //! `Err(message)`.
+//!
+//! Off the emulation thread (`set_background`, or DINGBAT_REWIND_THREAD=1 for
+//! every ring `new_rewind` makes): the emulation thread serialises, takes the
+//! thumbnail when one is due, and hands both over; a worker thread does the
+//! rest of `push` (the delta, the packing, eviction) on the ring, in order.
+//! Every other method first waits until the worker has caught up and then
+//! runs on the ring as inline, so what the ring holds and gives back never
+//! depends on timing. Dropping the ring cancels what is still queued. The web
+//! targets have no threads: there the ring stays inline.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 use super::fastpack::*;
 
@@ -48,7 +59,11 @@ pub struct ThumbEntry {
     pub packed: Vec<u8>, // fastpack'd pixels — see the note in push()
 }
 
-#[derive(Clone, Default, Debug)]
+/// While a worker owns the ring (`bg`), these fields hold only what `push`
+/// needs to decide on the emulation thread (the IDs, the thumbnail cadence,
+/// `frame_count`); the ring itself is the worker's. Read it through the
+/// methods, which wait for the worker.
+#[derive(Default, Debug)]
 pub struct Rewind {
     pub deltas: VecDeque<Delta>,      // oldest first
     pub thumbs: VecDeque<ThumbEntry>, // oldest first, sparse (one per thumb_every)
@@ -66,6 +81,169 @@ pub struct Rewind {
     pub key_every: isize,   // pushes between keyframes (0 = never)
     pub thumb_due: isize,   // pushes remaining until the next thumbnail
     pub key_due: isize,     // pushes remaining until the next keyframe
+    bg: Option<Background>,
+}
+
+impl Clone for Rewind {
+    /// The ring as it stands (waiting for a worker first), recording inline.
+    fn clone(&self) -> Self {
+        if let Some(bg) = &self.bg {
+            let mut r = bg.settled(|ring| ring.clone());
+            r.frame_count = self.frame_count;
+            return r;
+        }
+        let mut r = Rewind {
+            deltas: self.deltas.clone(),
+            thumbs: self.thumbs.clone(),
+            keys: self.keys.clone(),
+            latest: self.latest.clone(),
+            ..Default::default()
+        };
+        r.copy_scalars(self);
+        r
+    }
+}
+
+// ---- the worker
+
+/// Snapshots queued for the worker before the emulation thread waits for it.
+const BACKGROUND_QUEUE: usize = 2;
+
+/// A snapshot handed to the worker: the payload, whether `push` was given a
+/// thumbnail proc, and the picture when one was due.
+struct Job {
+    payload: Vec<u8>,
+    thumb_given: bool,
+    thumb: Option<RewindThumb>,
+}
+
+#[derive(Default)]
+struct Shared {
+    ring: Rewind, // inline; the worker takes it out while it works on a job
+    jobs: VecDeque<Job>,
+    busy: bool,
+    stop: bool,
+    dead: bool, // the worker panicked (an unwinding build only)
+}
+
+type SharedCell = Arc<(Mutex<Shared>, Condvar)>;
+
+fn lock_shared(m: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Background {
+    shared: SharedCell,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Background {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Background")
+    }
+}
+
+/// Marks the worker dead if a job panics, so a waiter fails instead of
+/// waiting for ever.
+struct DeadOnUnwind<'a>(&'a SharedCell);
+
+impl Drop for DeadOnUnwind<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let (m, cv) = &**self.0;
+            let mut g = lock_shared(m);
+            g.dead = true;
+            g.busy = false;
+            cv.notify_all();
+        }
+    }
+}
+
+fn worker(shared: SharedCell) {
+    let (m, cv) = &*shared;
+    let mut g = lock_shared(m);
+    loop {
+        while g.jobs.is_empty() && !g.stop {
+            g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+        if g.stop {
+            return;
+        }
+        let mut job = g.jobs.pop_front().unwrap();
+        let mut ring = std::mem::take(&mut g.ring);
+        g.busy = true;
+        drop(g);
+        cv.notify_all(); // room in the queue
+        {
+            let _dead = DeadOnUnwind(&shared);
+            if job.thumb_given {
+                let mut give = || job.thumb.take().unwrap_or_default();
+                ring.push(job.payload, Some(&mut give));
+            } else {
+                ring.push(job.payload, None);
+            }
+        }
+        g = lock_shared(m);
+        g.ring = ring;
+        g.busy = false;
+        cv.notify_all(); // caught up, maybe
+    }
+}
+
+impl Background {
+    fn start(ring: Rewind) -> Result<Background, Rewind> {
+        let shared: SharedCell = Arc::new((Mutex::new(Shared { ring, ..Default::default() }), Condvar::new()));
+        let s = shared.clone();
+        match std::thread::Builder::new().name("rewind".to_string()).spawn(move || worker(s)) {
+            Ok(t) => Ok(Background { shared, thread: Some(t) }),
+            Err(_) => Err(std::mem::take(&mut lock_shared(&shared.0).ring)),
+        }
+    }
+
+    fn send(&self, job: Job) {
+        let (m, cv) = &*self.shared;
+        let mut g = lock_shared(m);
+        while g.jobs.len() >= BACKGROUND_QUEUE && !g.dead {
+            g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+        assert!(!g.dead, "rewind: the worker thread died");
+        g.jobs.push_back(job);
+        cv.notify_all();
+    }
+
+    /// Runs `f` on the ring once the worker has done every job queued.
+    fn settled<R>(&self, f: impl FnOnce(&mut Rewind) -> R) -> R {
+        let (m, cv) = &*self.shared;
+        let mut g = lock_shared(m);
+        while (g.busy || !g.jobs.is_empty()) && !g.dead {
+            g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+        assert!(!g.dead, "rewind: the worker thread died");
+        f(&mut g.ring)
+    }
+}
+
+impl Drop for Background {
+    /// Cancels the queued jobs; waits for the one in hand.
+    fn drop(&mut self) {
+        {
+            let (m, cv) = &*self.shared;
+            let mut g = lock_shared(m);
+            g.stop = true;
+            g.jobs.clear();
+            cv.notify_all();
+        }
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// DINGBAT_REWIND_THREAD=1: every ring `new_rewind` makes works off the
+/// emulation thread.
+fn background_by_default() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("DINGBAT_REWIND_THREAD").as_deref() == Ok("1"))
 }
 
 /// What mem_used is made of (debug overlays, tests).
@@ -95,7 +273,18 @@ pub fn thumbs_per_second(interval: isize) -> isize {
 /// Nim's defaults: `cap = REWIND_CAP_BYTES, interval = REWIND_INTERVAL,
 /// key_every = REWIND_KEY_EVERY`.
 pub fn new_rewind(cap: isize, interval: isize, key_every: isize) -> Rewind {
-    Rewind { cap, interval, latest_id: -1, thumb_every: thumbs_per_second(interval), key_every, ..Default::default() }
+    let mut result = Rewind {
+        cap,
+        interval,
+        latest_id: -1,
+        thumb_every: thumbs_per_second(interval),
+        key_every,
+        ..Default::default()
+    };
+    if background_by_default() {
+        result.set_background(true);
+    }
+    result
 }
 
 /// dst[0..<k] ^= src[0..<k], in word-sized chunks
@@ -299,15 +488,24 @@ pub fn decode_delta(cur: &[u8], packed: &[u8]) -> Result<Vec<u8>, String> {
 
 impl Rewind {
     pub fn len(&self) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.len());
+        }
         self.deltas.len() as isize + (if !self.latest.is_empty() { 1 } else { 0 })
     }
 
     pub fn mem_used(&self) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.mem_used());
+        }
         self.total + self.latest.len() as isize + self.thumb_total + self.key_total
     }
 
     /// What the cap is held against: thumbnails only past their allowance.
     pub fn charged(&self) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.charged());
+        }
         self.total
             + self.latest.len() as isize
             + self.key_total
@@ -316,6 +514,9 @@ impl Rewind {
 
     /// What mem_used is made of (debug overlays, tests).
     pub fn mem_breakdown(&self) -> MemBreakdown {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.mem_breakdown());
+        }
         MemBreakdown {
             deltas: self.total,
             latest: self.latest.len() as isize,
@@ -325,6 +526,9 @@ impl Rewind {
     }
 
     pub fn clear(&mut self) {
+        if self.bg.is_some() {
+            return self.settled_mut(|r| r.clear());
+        }
         self.deltas.clear();
         self.thumbs.clear();
         self.keys.clear();
@@ -342,9 +546,13 @@ impl Rewind {
 
     /// ID of the oldest still-reconstructable snapshot (-1 when empty).
     pub fn oldest_id(&self) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.oldest_id());
+        }
         if !self.deltas.is_empty() { self.deltas[0].id } else { self.latest_id }
     }
 
+    /// Without waiting for a worker: this side keeps `latest_id` as the ring does.
     pub fn newest_id(&self) -> isize {
         self.latest_id
     }
@@ -352,6 +560,9 @@ impl Rewind {
     /// Thumbnails and keyframes only mean anything while their snapshot is
     /// reconstructable; eviction raises the oldest ID and pop() lowers the newest.
     pub fn drop_stale_sides(&mut self) {
+        if self.bg.is_some() {
+            return self.settled_mut(|r| r.drop_stale_sides());
+        }
         let lo = self.oldest_id();
         let hi = self.latest_id;
         while !self.thumbs.is_empty() && self.thumbs.front().unwrap().id < lo {
@@ -369,6 +580,9 @@ impl Rewind {
     }
 
     pub fn evict_oldest(&mut self) {
+        if self.bg.is_some() {
+            return self.settled_mut(|r| r.evict_oldest());
+        }
         self.total -= self.deltas.pop_front().unwrap().packed.len() as isize;
         self.drop_stale_sides();
     }
@@ -376,6 +590,9 @@ impl Rewind {
     /// Record a new snapshot (frame-boundary payloads only). `thumb` is called
     /// only on the pushes that store one. Nim's default: `thumb = nil`.
     pub fn push(&mut self, payload: Vec<u8>, thumb: Option<&mut dyn FnMut() -> RewindThumb>) {
+        if self.bg.is_some() {
+            return self.push_background(payload, thumb);
+        }
         let id = self.next_id;
         self.next_id += 1;
         if !self.latest.is_empty() {
@@ -456,6 +673,9 @@ impl Rewind {
     /// exhausted). Each call rewinds history by one snapshot (`interval`
     /// frames).
     pub fn pop(&mut self) -> Result<Vec<u8>, String> {
+        if self.bg.is_some() {
+            return self.settled_mut(|r| r.pop());
+        }
         if self.latest.is_empty() {
             return Ok(Vec::new());
         }
@@ -488,13 +708,18 @@ impl Rewind {
     /// Every retained snapshot, newest to oldest, without mutating the ring.
     /// Walks the raw chain; snapshot_at's keyframe shortcut must agree byte for
     /// byte. PORT: Nim's iterator; a decode error ends it after yielding the Err.
+    /// Off the emulation thread it walks a copy of the ring.
     pub fn snapshots_newest_first(&self) -> SnapshotsNewestFirst<'_> {
-        SnapshotsNewestFirst { rw: self, cur: Vec::new(), next: -2 }
+        let rw = if self.bg.is_some() { Cow::Owned(self.clone()) } else { Cow::Borrowed(self) };
+        SnapshotsNewestFirst { rw, cur: Vec::new(), next: -2 }
     }
 
     /// Deque position of the delta that reconstructs `id`, or -1. IDs ascend
     /// across the deque but a pop/push seam leaves gaps, so binary search.
     pub fn find_delta_pos(&self, id: isize) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.find_delta_pos(id));
+        }
         let mut lo: isize = 0;
         let mut hi: isize = self.deltas.len() as isize - 1;
         while lo <= hi {
@@ -514,6 +739,9 @@ impl Rewind {
     /// Steps back from the newest snapshot to `id`, or -1 when that ID has been
     /// evicted, rewound past, or never existed.
     pub fn index_of_id(&self, id: isize) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.index_of_id(id));
+        }
         if self.latest.is_empty() {
             return -1;
         }
@@ -526,6 +754,9 @@ impl Rewind {
 
     /// Absolute ID of the snapshot `index` steps back from the newest, or -1.
     pub fn id_at_index(&self, index: isize) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.id_at_index(index));
+        }
         if self.latest.is_empty() || index < 0 || index > self.deltas.len() as isize {
             return -1;
         }
@@ -535,6 +766,9 @@ impl Rewind {
     /// Snapshot at deque position `target_pos` (== deltas.len means `latest`)
     /// from the cheapest anchor: `latest`, or the nearest newer keyframe.
     pub fn reconstruct(&self, target_pos: isize) -> Result<Vec<u8>, String> {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.reconstruct(target_pos));
+        }
         if target_pos == self.deltas.len() as isize {
             return Ok(self.latest.clone());
         }
@@ -588,6 +822,9 @@ impl Rewind {
     /// Snapshot `index` steps back from the newest (0 = newest), reconstructed
     /// non-destructively. Empty when out of range.
     pub fn snapshot_at(&self, index: isize) -> Result<Vec<u8>, String> {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.snapshot_at(index));
+        }
         if self.latest.is_empty() || index < 0 || index > self.deltas.len() as isize {
             return Ok(Vec::new());
         }
@@ -596,6 +833,9 @@ impl Rewind {
 
     /// Same, by absolute ID; empty when the ID is no longer retained.
     pub fn snapshot_by_id(&self, id: isize) -> Result<Vec<u8>, String> {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.snapshot_by_id(id));
+        }
         let index = self.index_of_id(id);
         if index < 0 { Ok(Vec::new()) } else { self.snapshot_at(index) }
     }
@@ -606,6 +846,9 @@ impl Rewind {
     /// popping there, the payload comes keyframe-anchored and the discarded
     /// deltas are dropped unread.
     pub fn rewind_to_id(&mut self, id: isize) -> Result<Vec<u8>, String> {
+        if self.bg.is_some() {
+            return self.settled_mut(|r| r.rewind_to_id(id));
+        }
         let payload = self.snapshot_by_id(id)?;
         if payload.is_empty() {
             return Ok(Vec::new());
@@ -624,15 +867,102 @@ impl Rewind {
         Ok(payload)
     }
 
+    // --- Off the emulation thread
+
+    /// Moves the ring to a worker thread (true) or back (false, after the
+    /// worker has caught up). No-op on the web targets, or if no thread
+    /// can be started.
+    pub fn set_background(&mut self, on: bool) {
+        if on == self.bg.is_some() || cfg!(target_arch = "wasm32") {
+            return;
+        }
+        if on {
+            let ring = std::mem::take(self);
+            self.copy_scalars(&ring);
+            match Background::start(ring) {
+                Ok(bg) => self.bg = Some(bg),
+                Err(ring) => *self = ring,
+            }
+        } else {
+            let bg = self.bg.take().unwrap();
+            let frame_count = self.frame_count;
+            *self = bg.settled(std::mem::take);
+            self.frame_count = frame_count;
+        }
+    }
+
+    /// The ring works off the emulation thread.
+    pub fn background(&self) -> bool {
+        self.bg.is_some()
+    }
+
+    /// Every field but the ring's contents (and `bg`).
+    fn copy_scalars(&mut self, from: &Rewind) {
+        self.latest_id = from.latest_id;
+        self.next_id = from.next_id;
+        self.total = from.total;
+        self.thumb_total = from.thumb_total;
+        self.key_total = from.key_total;
+        self.cap = from.cap;
+        self.interval = from.interval;
+        self.frame_count = from.frame_count;
+        self.thumb_every = from.thumb_every;
+        self.key_every = from.key_every;
+        self.thumb_due = from.thumb_due;
+        self.key_due = from.key_due;
+    }
+
+    /// `f` on the worker's ring once it has caught up; this side then takes
+    /// the ring's counters (a pop or clear resets the cadence). The ring's
+    /// `frame_count` is this side's, which maybe_push keeps.
+    fn settled_mut<R>(&mut self, f: impl FnOnce(&mut Rewind) -> R) -> R {
+        let bg = self.bg.take().unwrap();
+        let frame_count = self.frame_count;
+        let result = bg.settled(|r| {
+            r.frame_count = frame_count;
+            let result = f(r);
+            self.copy_scalars(r);
+            result
+        });
+        self.bg = Some(bg);
+        result
+    }
+
+    /// `push` with a worker: this side takes the IDs and the thumbnail
+    /// decision exactly as `push` does (the worker's ring makes the same
+    /// ones), calls `thumb` when a picture is due, and hands the rest over.
+    fn push_background(&mut self, payload: Vec<u8>, thumb: Option<&mut dyn FnMut() -> RewindThumb>) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.latest_id = id;
+        let thumb_given = thumb.is_some();
+        let mut picture = None;
+        if self.thumb_every > 0 && thumb_given {
+            if self.thumb_due <= 0 {
+                self.thumb_due = self.thumb_every - 1;
+                picture = Some((thumb.unwrap())());
+            } else {
+                self.thumb_due -= 1;
+            }
+        }
+        self.bg.as_ref().unwrap().send(Job { payload, thumb_given, thumb: picture });
+    }
+
     // --- Thumbnail strip (captured at push time): constant cost per picture.
 
     pub fn thumb_count(&self) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.thumb_count());
+        }
         self.thumbs.len() as isize
     }
 
     /// Thumbnail `i` counting back from the newest (0 = newest). Empty when out
     /// of range. Newest-first to match the scrubber's own ordering.
     pub fn thumb_at(&self, i: isize) -> RewindThumb {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.thumb_at(i));
+        }
         if i < 0 || i >= self.thumbs.len() as isize {
             return RewindThumb::default();
         }
@@ -646,6 +976,9 @@ impl Rewind {
 
     /// Absolute snapshot ID behind thumbnail `i` (newest-first), or -1.
     pub fn thumb_id(&self, i: isize) -> isize {
+        if let Some(bg) = &self.bg {
+            return bg.settled(|r| r.thumb_id(i));
+        }
         if i < 0 || i >= self.thumbs.len() as isize { -1 } else { self.thumbs[self.thumbs.len() - 1 - i as usize].id }
     }
 }
@@ -653,7 +986,7 @@ impl Rewind {
 /// `Rewind::snapshots_newest_first`: yields `latest`, then each delta's
 /// reconstruction from the newest delta back.
 pub struct SnapshotsNewestFirst<'a> {
-    pub rw: &'a Rewind,
+    pub rw: Cow<'a, Rewind>,
     pub cur: Vec<u8>,
     pub next: isize, // -2: not started; then the delta index to decode next; -1: done
 }

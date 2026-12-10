@@ -13,27 +13,41 @@ knob!(APU_SPSW_TAP_LAG_T: isize = 4);
 #[cfg(not(target_arch = "wasm32"))]
 mod gb_audio_dump {
     use super::*;
-    use std::cell::{Cell, RefCell};
     use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, MutexGuard};
 
-    thread_local! {
-        pub static gb_audio_dump_file: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
-        pub static gb_audio_dump_on: Cell<bool> = const { Cell::new(false) };
-        pub static gb_audio_dump_claimed: Cell<bool> = const { Cell::new(false) };
-        pub static gb_audio_dump_pending: Cell<isize> = const { Cell::new(0) };
+    // One dump for the process, as Nim's globals: every core on every thread
+    // writes to the file the first one opened.
+    struct Dump {
+        claimed: bool,
+        file: Option<std::fs::File>,
+        pending: isize,
+    }
+    static DUMP: Mutex<Dump> = Mutex::new(Dump { claimed: false, file: None, pending: 0 });
+    static ON: AtomicBool = AtomicBool::new(false);
+
+    fn dump() -> MutexGuard<'static, Dump> {
+        DUMP.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[inline]
+    pub fn gb_audio_dump_on() -> bool {
+        ON.load(Ordering::Relaxed)
     }
 
     pub fn gb_audio_dump_claim() {
-        if gb_audio_dump_claimed.get() {
+        let mut d = dump();
+        if d.claimed {
             return;
         }
-        gb_audio_dump_claimed.set(true);
+        d.claimed = true;
         let path = std::env::var("DINGBAT_GB_AUDIO_DUMP").unwrap_or_default();
         if path.len() > 0 {
             // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
             let f = std::fs::File::create(&path).expect("DINGBAT_GB_AUDIO_DUMP: cannot open");
-            gb_audio_dump_file.with_borrow_mut(|x| *x = Some(f));
-            gb_audio_dump_on.set(true);
+            d.file = Some(f);
+            ON.store(true, Ordering::Relaxed);
         }
     }
 
@@ -44,19 +58,16 @@ mod gb_audio_dump {
         let mut bytes = [0u8; 4];
         bytes[0..2].copy_from_slice(&frame[0].to_ne_bytes());
         bytes[2..4].copy_from_slice(&frame[1].to_ne_bytes());
-        gb_audio_dump_file.with_borrow_mut(|f| {
-            if let Some(f) = f.as_mut() {
-                let _ = f.write_all(&bytes);
+        let mut d = dump();
+        if let Some(f) = d.file.as_mut() {
+            let _ = f.write_all(&bytes);
+        }
+        d.pending += 1;
+        if d.pending >= GB_SAMPLE_RATE {
+            d.pending = 0;
+            if let Some(f) = d.file.as_mut() {
+                let _ = f.flush();
             }
-        });
-        gb_audio_dump_pending.set(gb_audio_dump_pending.get() + 1);
-        if gb_audio_dump_pending.get() >= GB_SAMPLE_RATE {
-            gb_audio_dump_pending.set(0);
-            gb_audio_dump_file.with_borrow_mut(|f| {
-                if let Some(f) = f.as_mut() {
-                    let _ = f.flush();
-                }
-            });
         }
     }
 }
@@ -482,7 +493,7 @@ impl Gb {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if gb_audio_dump_on.get() {
+            if gb_audio_dump_on() {
                 gb_audio_dump_write(sample_left, sample_right);
             }
         }

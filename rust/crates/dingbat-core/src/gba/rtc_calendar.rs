@@ -4,7 +4,7 @@
 //! `CalendarTime` and `TrailerClock` are in types.rs.
 
 use super::*;
-use std::cell::Cell;
+use std::sync::RwLock;
 
 pub const RTC_TRAILER_LEN: isize = 16;
 pub const RTC_TRAILER_CONTROL_FILLER: u8 = 0x01u8;
@@ -99,21 +99,21 @@ pub fn calendar_weekday(s: i64) -> isize {
     from_calendar_seconds(s).weekday
 }
 
-thread_local! {
-    /// PORT: std Rust cannot read the host's time zone. Nim's
-    /// `local_zone_offset` asks std/times; here a host installs a hook
-    /// (unix seconds -> seconds to add for local civil time). None = UTC (0).
-    pub static LOCAL_ZONE_OFFSET_HOOK: Cell<Option<fn(i64) -> i64>> = const { Cell::new(None) };
-}
+/// PORT: std Rust cannot read the host's time zone. Nim's
+/// `local_zone_offset` asks std/times; here a host installs a hook
+/// (unix seconds -> seconds to add for local civil time). None = UTC (0).
+/// Process-wide: a core on any thread sees the hook its host installed.
+static LOCAL_ZONE_OFFSET_HOOK: RwLock<Option<fn(i64) -> i64>> = RwLock::new(None);
 
 /// PORT: installs (or with None removes) the host's UTC-offset hook.
 pub fn set_local_zone_offset_hook(f: Option<fn(i64) -> i64>) {
-    LOCAL_ZONE_OFFSET_HOOK.set(f);
+    *LOCAL_ZONE_OFFSET_HOOK.write().unwrap_or_else(|e| e.into_inner()) = f;
 }
 
 pub fn local_zone_offset(unix: i64) -> i64 {
     // PORT: through the host hook; 0 (UTC) when none is installed.
-    match LOCAL_ZONE_OFFSET_HOOK.get() {
+    let hook = *LOCAL_ZONE_OFFSET_HOOK.read().unwrap_or_else(|e| e.into_inner());
+    match hook {
         Some(f) => f(unix),
         None => 0,
     }

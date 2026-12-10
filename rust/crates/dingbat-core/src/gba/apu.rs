@@ -17,31 +17,59 @@ pub const AUDIO_LOWPASS_ALPHA: f32 = 0.90f32;
 #[cfg(not(target_arch = "wasm32"))]
 mod gba_audio_dump {
     use super::*;
-    use std::cell::{Cell, RefCell};
     use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, MutexGuard};
 
-    thread_local! {
-        pub static gba_audio_dump_file: RefCell<Option<std::io::BufWriter<std::fs::File>>> =
-            const { RefCell::new(None) };
-        pub static gba_audio_dump_on: Cell<bool> = const { Cell::new(false) };
-        pub static gba_audio_dump_fine: Cell<bool> = const { Cell::new(false) };
-        pub static gba_audio_dump_claimed: Cell<bool> = const { Cell::new(false) };
-        pub static gba_audio_dump_pending: Cell<isize> = const { Cell::new(0) };
+    // One dump for the process, as Nim's globals: every core on every thread
+    // writes to the file the first one opened.
+    struct Dump {
+        claimed: bool,
+        file: Option<std::io::BufWriter<std::fs::File>>,
+        pending: isize,
+    }
+    static DUMP: Mutex<Dump> = Mutex::new(Dump { claimed: false, file: None, pending: 0 });
+    static ON: AtomicBool = AtomicBool::new(false);
+    static FINE: AtomicBool = AtomicBool::new(false);
+
+    fn dump() -> MutexGuard<'static, Dump> {
+        DUMP.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[inline]
+    pub fn gba_audio_dump_on() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    pub fn gba_audio_dump_fine() -> bool {
+        FINE.load(Ordering::Relaxed)
+    }
+
+    /// Opens the dump at `path` (empty: no dump) unless one was claimed
+    /// already; `fine` as DINGBAT_GBA_AUDIO_DUMP_FINE=1.
+    pub fn gba_audio_dump_claim_path(path: &str, fine: bool) -> std::io::Result<()> {
+        let mut d = dump();
+        if d.claimed {
+            return Ok(());
+        }
+        d.claimed = true;
+        if path.len() > 0 {
+            d.file = Some(std::io::BufWriter::new(std::fs::File::create(path)?));
+            ON.store(true, Ordering::Relaxed);
+            FINE.store(fine, Ordering::Relaxed);
+        }
+        Ok(())
     }
 
     pub fn gba_audio_dump_claim() {
-        if gba_audio_dump_claimed.get() {
+        if dump().claimed {
             return;
         }
-        gba_audio_dump_claimed.set(true);
         let path = std::env::var("DINGBAT_GBA_AUDIO_DUMP").unwrap_or_default();
-        if path.len() > 0 {
-            // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
-            let f = std::fs::File::create(&path).expect("DINGBAT_GBA_AUDIO_DUMP: cannot open");
-            gba_audio_dump_file.with_borrow_mut(|x| *x = Some(std::io::BufWriter::new(f)));
-            gba_audio_dump_on.set(true);
-            gba_audio_dump_fine.set(std::env::var("DINGBAT_GBA_AUDIO_DUMP_FINE").unwrap_or_default() == "1");
-        }
+        let fine = std::env::var("DINGBAT_GBA_AUDIO_DUMP_FINE").unwrap_or_default() == "1";
+        // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
+        gba_audio_dump_claim_path(&path, fine).expect("DINGBAT_GBA_AUDIO_DUMP: cannot open");
     }
 
     pub fn gba_audio_dump_write(left: i16, right: i16) {
@@ -51,29 +79,24 @@ mod gba_audio_dump {
         let mut bytes = [0u8; 4];
         bytes[0..2].copy_from_slice(&frame[0].to_ne_bytes());
         bytes[2..4].copy_from_slice(&frame[1].to_ne_bytes());
-        gba_audio_dump_file.with_borrow_mut(|f| {
-            if let Some(f) = f.as_mut() {
-                let _ = f.write_all(&bytes);
+        let mut d = dump();
+        if let Some(f) = d.file.as_mut() {
+            let _ = f.write_all(&bytes);
+        }
+        d.pending += 1;
+        if d.pending >= APU_SAMPLE_RATE {
+            d.pending = 0;
+            if let Some(f) = d.file.as_mut() {
+                let _ = f.flush();
             }
-        });
-        gba_audio_dump_pending.set(gba_audio_dump_pending.get() + 1);
-        if gba_audio_dump_pending.get() >= APU_SAMPLE_RATE {
-            gba_audio_dump_pending.set(0);
-            gba_audio_dump_file.with_borrow_mut(|f| {
-                if let Some(f) = f.as_mut() {
-                    let _ = f.flush();
-                }
-            });
         }
     }
 
     /// Writes out what the dump still buffers (step_frame does at each frame's end).
     pub fn gba_audio_dump_flush() {
-        gba_audio_dump_file.with_borrow_mut(|f| {
-            if let Some(f) = f.as_mut() {
-                let _ = f.flush();
-            }
-        });
+        if let Some(f) = dump().file.as_mut() {
+            let _ = f.flush();
+        }
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -184,26 +207,23 @@ impl Gba {
 #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
 mod audio_dump {
     use super::*;
-    use std::cell::{Cell, RefCell};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
 
-    thread_local! {
-        pub static audio_dump_file: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
-        pub static audio_dump_checked: Cell<bool> = const { Cell::new(false) };
-    }
+    // One dump for the process (Nim's global), opened by the first check.
+    static AUDIO_DUMP: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
 
-    // PORT: Nim returns the File (nil when off); this returns whether it is
-    // open, and the writer reaches it through `audio_dump_file`.
-    pub fn audio_dump_dest() -> bool {
-        if !audio_dump_checked.get() {
-            audio_dump_checked.set(true);
+    // PORT: Nim returns the File (nil when off); this returns it locked.
+    pub fn audio_dump_dest() -> Option<MutexGuard<'static, std::fs::File>> {
+        let f = AUDIO_DUMP.get_or_init(|| {
             let path = std::env::var("DINGBAT_AUDIO_DUMP").unwrap_or_default();
             if path.len() > 0 {
                 // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
-                let f = std::fs::File::create(&path).expect("DINGBAT_AUDIO_DUMP: cannot open");
-                audio_dump_file.with_borrow_mut(|x| *x = Some(f));
+                Some(Mutex::new(std::fs::File::create(&path).expect("DINGBAT_AUDIO_DUMP: cannot open")))
+            } else {
+                None
             }
-        }
-        audio_dump_file.with_borrow(|x| x.is_some())
+        });
+        f.as_ref().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     impl Gba {
@@ -357,8 +377,7 @@ impl Gba {
             } else {
                 self.apu.stretch_engaged = false;
             }
-            let dump = audio_dump_dest();
-            if dump {
+            if let Some(mut f) = audio_dump_dest() {
                 // PORT: Nim `dump.writeBuffer(addr apu.buffer[0], queue_len * 2)`
                 // (native-endian int16s), then flushFile.
                 use std::io::Write;
@@ -366,12 +385,8 @@ impl Gba {
                 for i in 0..queue_len {
                     bytes.extend_from_slice(&self.apu.buffer[i].to_ne_bytes());
                 }
-                audio_dump_file.with_borrow_mut(|f| {
-                    if let Some(f) = f.as_mut() {
-                        let _ = f.write_all(&bytes);
-                        let _ = f.flush();
-                    }
-                });
+                let _ = f.write_all(&bytes);
+                let _ = f.flush();
             }
             if self.apu.owns_audio {
                 if !self.apu.sync {
@@ -564,8 +579,8 @@ impl Gba {
         let emit_right = if stopped { 0.0f32 } else { ((total_right as f32) + fine_right) * 32.0f32 };
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if gba_audio_dump_on.get() {
-                if gba_audio_dump_fine.get() {
+            if gba_audio_dump_on() {
+                if gba_audio_dump_fine() {
                     gba_audio_dump_write(
                         emit_left.clamp(-32768.0f32, 32767.0f32) as i16,
                         emit_right.clamp(-32768.0f32, 32767.0f32) as i16,

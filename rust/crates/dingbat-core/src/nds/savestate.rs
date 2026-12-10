@@ -489,7 +489,7 @@ pub struct Io<'a> {
     pub min_block: isize,
     pub blocks: Vec<(String, isize, isize)>,
     /// PORT: elem_bytes walks Nim's zero element, whose refs are nil:
-    /// RxSlot.f (an `Rc` here) is written as absent.
+    /// RxSlot.f (an `Arc` here) is written as absent.
     pub zero_elem: bool,
     // Loader
     pub data: &'a [u8],
@@ -1135,7 +1135,7 @@ impl<'a> Io<'a> {
 
     /// A frame in flight, owned by this machine's transmitter or receiver:
     /// saved by value (present flag, then its fields).
-    pub fn frame(&mut self, name: &str, x: &mut Option<Rc<AirFrame>>) -> Res {
+    pub fn frame(&mut self, name: &str, x: &mut Option<Arc<AirFrame>>) -> Res {
         if self.skip(name) {
             return Ok(());
         }
@@ -1150,7 +1150,7 @@ impl<'a> Io<'a> {
                 let mut present = x.is_some();
                 self.b(name, &mut present)?;
                 if present {
-                    // PORT: the Rc is shared and immutable: walk a copy.
+                    // PORT: the Arc is shared and immutable: walk a copy.
                     let mut f = (**x.as_ref().unwrap()).clone();
                     walk_air_frame(self, &mut f)?;
                 }
@@ -1161,7 +1161,7 @@ impl<'a> Io<'a> {
                 if present {
                     let mut f = AirFrame::default();
                     walk_air_frame(self, &mut f)?;
-                    *x = Some(Rc::new(f));
+                    *x = Some(Arc::new(f));
                 } else {
                     *x = None;
                 }
@@ -1170,10 +1170,10 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// `RxSlot.f`: as `frame`. PORT: here never nil (`Rc<AirFrame>`); Nim's
+    /// `RxSlot.f`: as `frame`. PORT: here never nil (`Arc<AirFrame>`); Nim's
     /// zero element's nil is `zero_elem`, and a state's absent frame loads
     /// as an empty one.
-    pub fn rx_frame(&mut self, name: &str, x: &mut Rc<AirFrame>) -> Res {
+    pub fn rx_frame(&mut self, name: &str, x: &mut Arc<AirFrame>) -> Res {
         if self.skip(name) {
             return Ok(());
         }
@@ -1199,7 +1199,7 @@ impl<'a> Io<'a> {
                 if present {
                     walk_air_frame(self, &mut f)?;
                 }
-                *x = Rc::new(f);
+                *x = Arc::new(f);
             }
         }
         Ok(())
@@ -2904,13 +2904,13 @@ mod tests {
         n.gpu3d.polys.push(Polygon { first: 0, count: 3, ..Polygon::default() });
         n.gpu3d.verts = vec![Vertex { x: 0x1234_5678, ..Vertex::default() }; 3];
         n.ipc.q[1].push_back(0xDEAD_BEEF);
-        n.wifi.tx_frame = Some(Rc::new(AirFrame { bytes: vec![1, 2, 3], serial: 7, ..AirFrame::default() }));
+        n.wifi.tx_frame = Some(Arc::new(AirFrame { bytes: vec![1, 2, 3], serial: 7, ..AirFrame::default() }));
         for aligned in [false, true] {
             // Nim's aligned payload cannot carry a frame being received: the
             // planes are cut to the zero element's 18 bytes (as in Nim).
             n.wifi.rx.clear();
             if !aligned {
-                let f = Rc::new(AirFrame { bytes: vec![9; 30], ..AirFrame::default() });
+                let f = Arc::new(AirFrame { bytes: vec![9; 30], ..AirFrame::default() });
                 n.wifi.rx.push(RxSlot { f, ..RxSlot::default() });
             }
             let mut s = Io::saver_cap(1 << 20);

@@ -36,12 +36,12 @@ impl<T: AirStation> AirStation for Box<T> {
 
 /// PORT: Nim makes these calls inside `post` / `deliver`; `stations[k]` is
 /// the console attached to `air` as station k.
-pub fn deliver_mail<T: AirStation>(air: &Rc<RefCell<Air>>, stations: &mut [T]) {
-    let mail = std::mem::take(&mut air.borrow_mut().mail);
+pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
+    let mail = std::mem::take(&mut wifi::lock_air(air).mail);
     if mail.is_empty() {
         return;
     }
-    let order = air.borrow().stations.clone();
+    let order = wifi::lock_air(air).stations.clone();
     for m in mail {
         match m {
             AirMail::amFrame(f) => {
@@ -81,7 +81,7 @@ pub fn firmware_with_mac(fw: &[u8], mac: [u8; 6]) -> Vec<u8> {
 }
 
 pub fn new_air_link(machines: Vec<Box<Nds>>) -> AirLink {
-    let mut result = AirLink { machines, air: Rc::new(RefCell::new(wifi::new_air())), now: 0 };
+    let mut result = AirLink { machines, air: Arc::new(Mutex::new(wifi::new_air())), now: 0 };
     for m in result.machines.iter() {
         result.now = result.now.max(m.sched.now);
     }

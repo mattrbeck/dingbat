@@ -24,6 +24,7 @@ pub use crate::{knob, nim_enum};
 pub use std::cell::RefCell;
 pub use std::collections::{HashMap, VecDeque};
 pub use std::rc::Rc;
+pub use std::sync::{Arc, Mutex, MutexGuard};
 
 pub mod knobs;
 pub use knobs::*;

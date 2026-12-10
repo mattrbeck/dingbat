@@ -481,6 +481,14 @@ pub fn new_air() -> Air {
     Air::default()
 }
 
+/// The Air the machines share, locked. Machines on one Air step one after
+/// another (air.rs), so the lock is never contended; it is what lets a
+/// machine move to another thread. A panic while it was held leaves the Air
+/// as it was, so a poisoned lock is taken as is.
+pub fn lock_air(air: &Mutex<Air>) -> MutexGuard<'_, Air> {
+    air.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Wifi {
     pub fn air_now(&self, sched: &mut NdsScheduler) -> i64 {
         sched.now + self.air_offset
@@ -488,22 +496,22 @@ impl Wifi {
 
     /// PORT: Nim's `air.stations.add w` adds the Wifi object; here its station
     /// number (types.rs `Air`).
-    pub fn attach(&mut self, air: Rc<RefCell<Air>>, firmware: Vec<u8>, offset: i64) {
-        self.station = air.borrow().stations.len() as isize;
+    pub fn attach(&mut self, air: Arc<Mutex<Air>>, firmware: Vec<u8>, offset: i64) {
+        self.station = lock_air(&air).stations.len() as isize;
         self.air_offset = offset;
         self.firmware = firmware;
-        air.borrow_mut().stations.push(self.station);
+        lock_air(&air).stations.push(self.station);
         self.air = Some(air);
     }
 
-    pub fn queue_rx(&mut self, sched: &mut NdsScheduler, f: Rc<AirFrame>) {
+    pub fn queue_rx(&mut self, sched: &mut NdsScheduler, f: Arc<AirFrame>) {
         if f.channel != 0 && self.channel != 0 && f.channel != self.channel {
             return;
         }
         let mut s =
             RxSlot { start_at: f.data_at - self.air_offset, end_at: f.stop - self.air_offset, started: false, f };
         if s.start_at < sched.now {
-            self.air.as_ref().unwrap().borrow_mut().late += 1;
+            lock_air(self.air.as_ref().unwrap()).late += 1;
             s.start_at = sched.now;
             s.end_at = s.end_at.max(s.start_at);
         }
@@ -516,7 +524,7 @@ impl Air {
     /// PORT: Nim calls `queue_rx` on every other station at once; here the
     /// frame goes into `air.mail` and the AirLink hands it to every station but
     /// `f.sender` (types.rs `AirMail`).
-    pub fn post(&mut self, f: Rc<AirFrame>) {
+    pub fn post(&mut self, f: Arc<AirFrame>) {
         self.frames += 1;
         self.mail.push(AirMail::amFrame(f));
     }
@@ -598,7 +606,7 @@ impl Wifi {
         f.start = now + self.air_offset;
         f.data_at = f.start + us_to_cycles(pre);
         f.stop = f.data_at + us_to_cycles(air_us(rate, f.bytes.len() as isize + 4));
-        let f = Rc::new(f);
+        let f = Arc::new(f);
         self.tx_src = src;
         self.tx_hdr = hdr;
         self.tx_frame = Some(f.clone());
@@ -609,7 +617,7 @@ impl Wifi {
         *self.reg_mut(0x214) = 3; // W_RF_STATUS: TX
         *self.reg_mut(0x19C) = 0x0044; // TX.ON, RX.ON low (data phase not yet)
         if self.air.is_some() {
-            self.air.as_ref().unwrap().borrow_mut().post(f);
+            lock_air(self.air.as_ref().unwrap()).post(f);
         }
         self.reschedule(sched);
     }
@@ -1071,12 +1079,12 @@ impl Wifi {
             && ftype != 1
             && ![0xCu16, 0xD, 0xE, 0xF].contains(&t)
             && self.air.is_some()
-            && f.sender < self.air.as_ref().unwrap().borrow().stations.len() as isize
+            && f.sender < lock_air(self.air.as_ref().unwrap()).stations.len() as isize
         {
             // the hardware ACKs a station frame by itself
             // PORT: Nim calls `got_ack` on the sender's Wifi at once; here mail
             // for the AirLink (types.rs `AirMail`).
-            self.air.as_ref().unwrap().borrow_mut().mail.push(AirMail::amAck { station: f.sender, serial: f.serial });
+            lock_air(self.air.as_ref().unwrap()).mail.push(AirMail::amAck { station: f.sender, serial: f.serial });
         }
     }
 

@@ -177,14 +177,8 @@ fn main() {
     if let Some(path) = &audio_path {
         // PORT: gba_audio_dump_claim with the path --audio gave (see the
         // header); `--audio ""` is an empty variable, which dumps nothing
-        gba_audio_dump_claimed.set(true);
-        if !path.is_empty() {
-            match std::fs::File::create(path) {
-                Ok(f) => gba_audio_dump_file.with_borrow_mut(|x| *x = Some(std::io::BufWriter::new(f))),
-                Err(_) => unhandled(&format!("cannot open: {}", path), "IOError"),
-            }
-            gba_audio_dump_on.set(true);
-            gba_audio_dump_fine.set(get_env("DINGBAT_GBA_AUDIO_DUMP_FINE") == "1");
+        if gba_audio_dump_claim_path(path, get_env("DINGBAT_GBA_AUDIO_DUMP_FINE") == "1").is_err() {
+            unhandled(&format!("cannot open: {}", path), "IOError");
         }
     }
     let mut emu =

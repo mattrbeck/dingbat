@@ -49,9 +49,14 @@ impl<T: NdsZero> NdsZero for RefCell<T> {
         RefCell::new(T::nds_zero())
     }
 }
-impl<T: NdsZero> NdsZero for Rc<T> {
+impl<T: NdsZero> NdsZero for Mutex<T> {
     fn nds_zero() -> Self {
-        Rc::new(T::nds_zero())
+        Mutex::new(T::nds_zero())
+    }
+}
+impl<T: NdsZero> NdsZero for Arc<T> {
+    fn nds_zero() -> Self {
+        Arc::new(T::nds_zero())
     }
 }
 
@@ -894,7 +899,7 @@ pub use FrameKind::*;
 
 nds_struct! {
     /// A frame is not changed once on the air: Nim shares the ref between
-    /// the sender and every receiver; here an `Rc`.
+    /// the sender and every receiver; here an `Arc`.
     pub struct AirFrame {
         pub sender: isize,
         pub serial: isize,
@@ -914,7 +919,7 @@ nds_struct! {
 /// hands it over before that machine runs again (NDS_SPLIT.md, "Air").
 #[derive(Clone)]
 pub enum AirMail {
-    amFrame(Rc<AirFrame>),
+    amFrame(Arc<AirFrame>),
     amAck { station: isize, serial: isize },
 }
 
@@ -931,7 +936,7 @@ nds_struct! {
 
 nds_struct! {
     pub struct RxSlot {
-        pub f: Rc<AirFrame>,
+        pub f: Arc<AirFrame>,
         pub start_at: i64,
         pub end_at: i64,
         pub started: bool,
@@ -945,7 +950,7 @@ pub use TxStage::*;
 
 nds_struct! {
     /// PORT: cursors `sched`, `irq` -> parameters; `air` is shared between
-    /// machines (an `Rc<RefCell>`); wifilog's `log_last`/`log_repeat` dropped.
+    /// machines (an `Arc<Mutex>`, so a machine can move between threads); wifilog's `log_last`/`log_repeat` dropped.
     pub struct Wifi {
         pub regs: Vec<u16> = zeroed(WIFI_REGS),
         pub ram: Vec<u16> = zeroed(0x1000),
@@ -966,7 +971,7 @@ nds_struct! {
         pub tx_stage: TxStage,
         pub tx_at: i64,
         pub tx_hdr: isize,
-        pub tx_frame: Option<Rc<AirFrame>>,
+        pub tx_frame: Option<Arc<AirFrame>>,
         pub tx_serial: isize,
         pub tx_acked: bool,
         pub beacon_due: bool,
@@ -975,7 +980,7 @@ nds_struct! {
         pub reply_at: i64,
         pub reply_bssid: [u8; 6],
         pub rx: Vec<RxSlot>,
-        pub air: Option<Rc<RefCell<Air>>>,
+        pub air: Option<Arc<Mutex<Air>>>,
         pub station: isize,
         pub air_offset: i64,
         pub channel: isize,
@@ -1833,7 +1838,7 @@ nds_struct! {
 nds_struct! {
     pub struct AirLink {
         pub machines: Vec<Box<Nds>>,
-        pub air: Rc<RefCell<Air>>,
+        pub air: Arc<Mutex<Air>>,
         pub now: i64,
     }
 }

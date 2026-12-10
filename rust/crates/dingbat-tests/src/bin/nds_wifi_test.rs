@@ -57,7 +57,7 @@ fn read16(x: &mut Station, a: u32) -> u16 {
     x.w.read16(&mut x.s, &mut x.irq, a)
 }
 
-fn new_station(air: Option<&Rc<RefCell<Air>>>, mac: [u8; 6], fw: Vec<u8>) -> Station {
+fn new_station(air: Option<&Arc<Mutex<Air>>>, mac: [u8; 6], fw: Vec<u8>) -> Station {
     let mut result = Station { s: sched::new_nds_scheduler(), w: wifi::new_wifi(), irq: IrqCtl::default() };
     if let Some(air) = air {
         result.w.attach(air.clone(), fw, 0);
@@ -160,7 +160,7 @@ const BCAST: [u8; 6] = [0xFFu8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
 
 fn beacon_and_filter() {
     println!("beacons over the air");
-    let air = Rc::new(RefCell::new(wifi::new_air()));
+    let air = Arc::new(Mutex::new(wifi::new_air()));
     let mut st = [
         new_station(Some(&air), MAC_A, vec![]),
         new_station(Some(&air), MAC_B, vec![]),
@@ -219,7 +219,7 @@ fn beacon_and_filter() {
     );
     check(rd(&mut st[2], 0x054) == 0x600, "X (RXFILTER bit 0 clear) ignores another BSS's beacon", "");
     // a different channel hears nothing
-    let air2 = Rc::new(RefCell::new(wifi::new_air()));
+    let air2 = Arc::new(Mutex::new(wifi::new_air()));
     let mut fw = vec![0u8; 0x200];
     fw[0x40] = 2;
     for ch in 1..=14usize {
@@ -248,7 +248,7 @@ fn beacon_and_filter() {
 
 fn unicast_ack() {
     println!("station frames: ACK and retries");
-    let air = Rc::new(RefCell::new(wifi::new_air()));
+    let air = Arc::new(Mutex::new(wifi::new_air()));
     let mut st = [new_station(Some(&air), MAC_A, vec![]), new_station(Some(&air), MAC_B, vec![])];
     let body = [0x50u8, 0x49, 0x4E, 0x47];
     // to B: received and ACKed on the first try
@@ -294,7 +294,7 @@ fn unicast_ack() {
 
 fn rx_ring() {
     println!("RX ring");
-    let air = Rc::new(RefCell::new(wifi::new_air()));
+    let air = Arc::new(Mutex::new(wifi::new_air()));
     let mut st = [new_station(Some(&air), MAC_A, vec![]), new_station(Some(&air), MAC_B, vec![])];
     // a small ring at 1000h..1040h: room for one 52-byte entry, not two
     write16(&mut st[1], 0x04808050u32, 0x5000);
@@ -424,12 +424,11 @@ fn main() {
                     link.machines[H].set_button(nbA, false);
                 }
             }
-            println!(
-                "  ({} frames, {} frames on the air, {} late)",
-                f,
-                link.air.borrow().frames,
-                link.air.borrow().late
-            );
+            let (aired, late) = {
+                let air = wifi::lock_air(&link.air);
+                (air.frames, air.late)
+            };
+            println!("  ({} frames, {} frames on the air, {} late)", f, aired, late);
             let host = &link.machines[H];
             let client = &link.machines[C];
             check(res(host, 0) == RES_MAGIC && res(client, 0) == RES_MAGIC, "both finished", "");
@@ -515,7 +514,7 @@ fn main() {
                 "client: 8 CMD ACKs, RXHDR 801Dh",
                 &hex(res(client, 13) as u64),
             );
-            check(link.air.borrow().late == 0, "no frame reached a receiver late", "");
+            check(wifi::lock_air(&link.air).late == 0, "no frame reached a receiver late", "");
             // the same run with the machines stepped in the other order inside each
             // quantum: identical results (docs/nds/wifi.md, Lockstep)
             let host2 = machine(fw.clone(), true);
@@ -530,7 +529,7 @@ fn main() {
                     link2.machines[H2].set_button(nbA, false);
                 }
             }
-            let mut same = link2.air.borrow().frames == link.air.borrow().frames;
+            let mut same = wifi::lock_air(&link2.air).frames == wifi::lock_air(&link.air).frames;
             let host = &link.machines[H];
             let client = &link.machines[C];
             let host2 = &link2.machines[H2];

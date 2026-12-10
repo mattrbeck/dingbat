@@ -305,11 +305,9 @@ impl Mbc {
 pub const RTC_SECOND_CYCLES: isize = 4194304;
 pub const MINUTES_PER_DAY: isize = 60 * 24;
 
-thread_local! {
-    /// Deterministic-RTC override for netplay: >= 0 freezes the clock at that
-    /// unix second; -1 = real, free-running clock.
-    pub static gbRtcNowOverride: Cell<i64> = const { Cell::new(-1) };
-}
+/// Deterministic-RTC override for netplay: >= 0 freezes the clock at that
+/// unix second; -1 = real, free-running clock. Process-wide, as in Nim.
+pub static gbRtcNowOverride: crate::common::host::SharedI64 = crate::common::host::SharedI64::new(-1);
 
 pub fn enable_deterministic_gb_rtc(epoch: i64) {
     gbRtcNowOverride.set(epoch);

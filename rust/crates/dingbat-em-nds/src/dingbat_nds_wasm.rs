@@ -365,7 +365,7 @@ pub fn nds_gpu_plane2(ds: &mut Ds) -> *const c_void {
 }
 
 pub fn nds_gpu_epoch() -> u32 {
-    gpu::gpu_epoch.with(|c| c.get())
+    gpu::epoch()
 }
 
 /// Per row of nds_gpu_plane (second: nds_gpu_plane2), the epoch + 1 it was
