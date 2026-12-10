@@ -9,7 +9,7 @@ impl IrqCtl {
     }
 
     #[inline]
-    pub fn raise_bit(&mut self, bit: isize) {
+    pub fn raise_bit(&mut self, bit: usize) {
         self.iff = self.iff | (1u32 << bit);
     }
 

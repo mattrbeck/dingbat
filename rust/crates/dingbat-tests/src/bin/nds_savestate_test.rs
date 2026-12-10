@@ -172,7 +172,7 @@ fn gx_dma_setup(n: &mut Nds) {
 fn dma_running(n: &mut Nds) -> bool {
     for d in [&n.dma9, &n.dma7] {
         for i in 0..=3 {
-            if d.ch[i].enabled && d.ch[i].cur_count > 0 && d.timing(i as isize) != dtImmediate {
+            if d.ch[i].enabled && d.ch[i].cur_count > 0 && d.timing(i) != dtImmediate {
                 return true;
             }
         }
@@ -793,7 +793,7 @@ fn hostile_fields() {
         &path3d,
         None,
     );
-    offer("a 3D frame drawn to line -16777216", |n| n.gpu3d.done_lines = -16777216, &path3d, None);
+    offer("a 3D frame drawn to line -16777216", |n| n.gpu3d.done_lines = -16777216isize as usize, &path3d, None);
     offer("an ARM7 instruction with 2^62 internal cycles to charge", |n| n.arm7.icycles = 1i64 << 62, &path, None);
     offer("a sound channel 2^32 - 84 words long", |n| n.spu.ch[3].len = 0xFFFF_FFACu32, &path, None);
     offer("an ADPCM decoder sample of 2^31 - 2^24", |n| n.spu.ch[3].adpcm_pcm = 0x7F00_0000, &path, None);

@@ -21,8 +21,8 @@ impl Mic {
             return;
         }
         self.acc += dt * self.rate as i64;
-        let whole = self.acc / sched::MASTER_HZ as i64;
-        self.acc -= whole * sched::MASTER_HZ as i64;
+        let whole = self.acc / sched::MASTER_HZ;
+        self.acc -= whole * sched::MASTER_HZ;
         if whole >= (self.buf.len() as isize - self.rd) as i64 {
             self.rd = self.buf.len() as isize; // ran dry: the next push plays from its start
             self.acc = 0;
@@ -64,7 +64,7 @@ impl Mic {
         }
         let a = self.buf[self.rd as usize] as isize;
         let b = if self.rd + 1 < self.buf.len() as isize { self.buf[(self.rd + 1) as usize] as isize } else { a };
-        a + (((b - a) as i64 * self.acc) / sched::MASTER_HZ as i64) as isize
+        a + (((b - a) as i64 * self.acc) / sched::MASTER_HZ) as isize
     }
 
     pub fn queued(&self) -> isize {

@@ -14,8 +14,8 @@ pub fn new_dma(is9: bool) -> Dma {
 }
 
 impl Dma {
-    pub fn timing(&self, i: isize) -> DmaTiming {
-        let c = self.ch[i as usize].cnt;
+    pub fn timing(&self, i: usize) -> DmaTiming {
+        let c = self.ch[i].cnt;
         if self.is9 {
             DmaTiming::from_ord(((c >> 27) & 7) as isize).unwrap()
         } else {
@@ -34,8 +34,8 @@ impl Dma {
         }
     }
 
-    pub fn count_of(&self, i: isize) -> u32 {
-        let c = self.ch[i as usize].cnt;
+    pub fn count_of(&self, i: usize) -> u32 {
+        let c = self.ch[i].cnt;
         let mut result: u32;
         if self.is9 {
             result = c & 0x1F_FFFF;
@@ -54,7 +54,7 @@ impl Dma {
 
     pub fn waiting(&self, t: DmaTiming) -> bool {
         for i in 0..=3 {
-            if self.ch[i as usize].enabled && self.timing(i) == t {
+            if self.ch[i].enabled && self.timing(i) == t {
                 return true;
             }
         }
@@ -95,8 +95,8 @@ pub fn unit_cycles9(src: u32, dst: u32, word: bool) -> i64 {
 }
 
 impl Nds {
-    pub fn transfer_units<B: DmaBus>(&mut self, i: isize, units: u32) {
-        let iu = i as usize;
+    pub fn transfer_units<B: DmaBus>(&mut self, i: usize, units: u32) {
+        let iu = i;
         let d = B::dma(self);
         let is9 = d.is9;
         let c = &mut d.ch[iu];
@@ -152,7 +152,7 @@ impl Nds {
             return;
         }
         if (d.ch[iu].cnt & (1u32 << 30)) != 0 {
-            B::irq(self).raise_bit(irqDma0.ord() + i);
+            B::irq(self).raise_bit(irqDma0.ord() as usize + i);
         }
         let d = B::dma(self);
         let repeat = (d.ch[iu].cnt & (1u32 << 25)) != 0;
@@ -167,15 +167,15 @@ impl Nds {
         }
     }
 
-    pub fn transfer<B: DmaBus>(&mut self, i: isize) {
-        let units = B::dma(self).ch[i as usize].cur_count;
+    pub fn transfer<B: DmaBus>(&mut self, i: usize) {
+        let units = B::dma(self).ch[i].cur_count;
         self.transfer_units::<B>(i, units);
     }
 
     pub fn trigger<B: DmaBus>(&mut self, t: DmaTiming) {
-        for i in 0..=3isize {
+        for i in 0..=3 {
             let d = B::dma(self);
-            if d.ch[i as usize].enabled && d.timing(i) == t {
+            if d.ch[i].enabled && d.timing(i) == t {
                 self.transfer::<B>(i);
             }
         }
@@ -206,8 +206,8 @@ impl Nds {
             }
             return;
         }
-        let i = ((offset - 0xB0) / 12) as isize;
-        let iu = i as usize;
+        let i = ((offset - 0xB0) / 12) as usize;
+        let iu = i;
         // ARM7 (GBA limits): SAD 27 bits on DMA0, DAD 27 bits on DMA0-2
         let src_mask = if !d.is9 && i == 0 { 0x07FF_FFFFu32 } else { 0x0FFF_FFFFu32 };
         let dst_mask = if !d.is9 && i < 3 { 0x07FF_FFFFu32 } else { 0x0FFF_FFFFu32 };

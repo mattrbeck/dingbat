@@ -7,13 +7,13 @@
 
 use crate::nds::*;
 
-pub const PAGE_SHIFT: isize = 14;
-pub const PAGE_SIZE: isize = 1 << PAGE_SHIFT;
-pub const BANK_SIZE: [isize; 9] =
+pub const PAGE_SHIFT: usize = 14;
+pub const PAGE_SIZE: usize = 1 << PAGE_SHIFT;
+pub const BANK_SIZE: [usize; 9] =
     [128 * 1024, 128 * 1024, 128 * 1024, 128 * 1024, 64 * 1024, 16 * 1024, 16 * 1024, 32 * 1024, 16 * 1024];
 pub const BANK_LCDC: [u32; 9] =
     [0x06800000u32, 0x06820000, 0x06840000, 0x06860000, 0x06880000, 0x06890000, 0x06894000, 0x06898000, 0x068A0000];
-pub const REGION_SIZE: [isize; 12] = [
+pub const REGION_SIZE: [usize; 12] = [
     656 * 1024,
     512 * 1024,
     256 * 1024,
@@ -28,8 +28,8 @@ pub const REGION_SIZE: [isize; 12] = [
     16 * 1024,
 ];
 
-pub const fn bank_offsets() -> [isize; 9] {
-    let mut result = [0isize; 9];
+pub const fn bank_offsets() -> [usize; 9] {
+    let mut result = [0usize; 9];
     let mut acc = 0;
     let mut b = 0;
     while b < 9 {
@@ -40,10 +40,10 @@ pub const fn bank_offsets() -> [isize; 9] {
     result
 }
 
-pub const BANK_OFFSET: [isize; 9] = bank_offsets();
+pub const BANK_OFFSET: [usize; 9] = bank_offsets();
 
 #[inline(always)]
-pub fn bank_offset(b: VramBank) -> isize {
+pub fn bank_offset(b: VramBank) -> usize {
     BANK_OFFSET[b as usize]
 }
 
@@ -56,9 +56,9 @@ impl Vram {
 }
 
 pub fn new_vram() -> Vram {
-    let mut result = Vram { mem: zeroed(VRAM_TOTAL as usize), zero: zeroed(PAGE_SIZE as usize), ..Default::default() };
+    let mut result = Vram { mem: zeroed(VRAM_TOTAL), zero: zeroed(PAGE_SIZE), ..Default::default() };
     for &r in VramRegion::ALL {
-        let n = (REGION_SIZE[r as usize] >> PAGE_SHIFT) as usize;
+        let n = REGION_SIZE[r as usize] >> PAGE_SHIFT;
         result.pages[r as usize] = vec![0u16; n];
         result.fast[r as usize] = vec![PAGE_NIL; n];
         result.wfast[r as usize] = vec![PAGE_NIL; n];
@@ -69,13 +69,13 @@ pub fn new_vram() -> Vram {
 }
 
 impl Vram {
-    pub fn map_bank(&mut self, r: VramRegion, offset: isize, b: VramBank) {
+    pub fn map_bank(&mut self, r: VramRegion, offset: usize, b: VramBank) {
         let first = offset >> PAGE_SHIFT;
         let n = core::cmp::max(1, BANK_SIZE[b as usize] >> PAGE_SHIFT);
         for i in 0..n {
             let p = first + i;
-            if p < self.pages[r as usize].len() as isize {
-                self.pages[r as usize][p as usize] = self.pages[r as usize][p as usize] | (1u16 << b.ord());
+            if p < self.pages[r as usize].len() {
+                self.pages[r as usize][p] = self.pages[r as usize][p] | (1u16 << b.ord());
             }
         }
     }
@@ -93,12 +93,12 @@ impl Vram {
             if (c & 0x80) == 0 {
                 continue;
             }
-            let mst = (c & 7) as isize;
-            let ofs = ((c >> 3) & 3) as isize;
-            let fg_slot = || -> isize { (ofs & 1) * 0x4000 + (ofs >> 1) * 0x10000 };
+            let mst = c & 7;
+            let ofs = ((c >> 3) & 3) as usize;
+            let fg_slot = || -> usize { (ofs & 1) * 0x4000 + (ofs >> 1) * 0x10000 };
             match b {
                 vbA | vbB | vbC | vbD => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as isize, b),
+                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
                     1 => self.map_bank(vrABg, ofs * 0x20000, b),
                     2 => {
                         if matches!(b, vbA | vbB) {
@@ -119,7 +119,7 @@ impl Vram {
                     _ => {}
                 },
                 vbE => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as isize, b),
+                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
                     1 => self.map_bank(vrABg, 0, b),
                     2 => self.map_bank(vrAObj, 0, b),
                     3 => self.map_bank(vrTexPal, 0, b),
@@ -127,7 +127,7 @@ impl Vram {
                     _ => {}
                 },
                 vbF | vbG => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as isize, b),
+                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
                     1 => self.map_bank(vrABg, fg_slot(), b),
                     2 => self.map_bank(vrAObj, fg_slot(), b),
                     3 => self.map_bank(vrTexPal, (ofs & 1) * 0x4000 + (ofs >> 1) * 0x10000, b),
@@ -136,13 +136,13 @@ impl Vram {
                     _ => {}
                 },
                 vbH => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as isize, b),
+                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
                     1 => self.map_bank(vrBBg, 0, b),
                     2 => self.map_bank(vrBBgExtPal, 0, b),
                     _ => {}
                 },
                 vbI => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as isize, b),
+                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
                     1 => self.map_bank(vrBBg, 0x8000, b),
                     2 => self.map_bank(vrBObj, 0, b),
                     3 => self.map_bank(vrBObjExtPal, 0, b),
@@ -162,7 +162,7 @@ impl Vram {
     }
 
     #[inline]
-    pub fn locate(&self, r: VramRegion, offset: isize, b: VramBank) -> isize {
+    pub fn locate(&self, r: VramRegion, offset: usize, b: VramBank) -> usize {
         bank_offset(b) + (offset & (BANK_SIZE[b as usize] - 1))
     }
 
@@ -182,7 +182,7 @@ impl Vram {
                     while (m & (1u16 << b)) == 0 {
                         b += 1;
                     }
-                    let i = self.locate(r, (p as isize) << PAGE_SHIFT, VramBank::ALL[b]);
+                    let i = self.locate(r, p << PAGE_SHIFT, VramBank::ALL[b]);
                     let q = i as PagePtr;
                     self.fast[r_][p] = q;
                     self.wfast[r_][p] = q;
@@ -196,31 +196,31 @@ impl Vram {
         }
     }
 
-    pub fn read8(&self, r: VramRegion, offset: isize) -> u8 {
+    pub fn read8(&self, r: VramRegion, offset: usize) -> u8 {
         let o = offset % REGION_SIZE[r as usize];
-        let mask = self.pages[r as usize][(o >> PAGE_SHIFT) as usize];
+        let mask = self.pages[r as usize][o >> PAGE_SHIFT];
         if mask == 0 {
             return 0;
         }
         let mut result = 0u8;
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                result = result | self.mem[self.locate(r, o, b) as usize];
+                result = result | self.mem[self.locate(r, o, b)];
             }
         }
         result
     }
 
     #[inline]
-    pub fn read16(&self, r: VramRegion, offset: isize) -> u16 {
+    pub fn read16(&self, r: VramRegion, offset: usize) -> u16 {
         let o = offset % REGION_SIZE[r as usize];
-        let q = self.fast[r as usize][(o >> PAGE_SHIFT) as usize];
+        let q = self.fast[r as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
-            let i = (o & (PAGE_SIZE - 2)) as usize;
+            let i = o & (PAGE_SIZE - 2);
             let pg = self.page_bytes(q);
             return (pg[i] as u16) | ((pg[i + 1] as u16) << 8);
         }
-        let mask = self.pages[r as usize][(o >> PAGE_SHIFT) as usize];
+        let mask = self.pages[r as usize][o >> PAGE_SHIFT];
         if mask == 0 {
             return 0;
         }
@@ -228,7 +228,7 @@ impl Vram {
             // one bank: the common case
             for &b in VramBank::ALL {
                 if (mask & (1u16 << b.ord())) != 0 {
-                    let i = self.locate(r, o, b) as usize;
+                    let i = self.locate(r, o, b);
                     return (self.mem[i] as u16) | ((self.mem[i + 1] as u16) << 8);
                 }
             }
@@ -236,7 +236,7 @@ impl Vram {
         let mut result = 0u16;
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                let i = self.locate(r, o, b) as usize;
+                let i = self.locate(r, o, b);
                 result = result | (self.mem[i] as u16) | ((self.mem[i + 1] as u16) << 8);
             }
         }
@@ -244,22 +244,22 @@ impl Vram {
     }
 
     #[inline]
-    pub fn read32(&self, r: VramRegion, offset: isize) -> u32 {
+    pub fn read32(&self, r: VramRegion, offset: usize) -> u32 {
         (self.read16(r, offset) as u32) | ((self.read16(r, offset + 2) as u32) << 16)
     }
 
-    pub fn write8(&mut self, r: VramRegion, offset: isize, value: u8) {
+    pub fn write8(&mut self, r: VramRegion, offset: usize, value: u8) {
         if matches!(r, vrTexture | vrTexPal) {
             self.tex_gen += 1;
         }
         let o = offset % REGION_SIZE[r as usize];
-        let mask = self.pages[r as usize][(o >> PAGE_SHIFT) as usize];
+        let mask = self.pages[r as usize][o >> PAGE_SHIFT];
         if mask == 0 {
             return;
         }
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                let i = self.locate(r, o, b) as usize;
+                let i = self.locate(r, o, b);
                 if self.mem[i] != value {
                     self.vgen[i >> BLOCK_SHIFT] += 1;
                     self.mem[i] = value;
@@ -268,18 +268,18 @@ impl Vram {
         }
     }
 
-    pub fn write16(&mut self, r: VramRegion, offset: isize, value: u16) {
+    pub fn write16(&mut self, r: VramRegion, offset: usize, value: u16) {
         if matches!(r, vrTexture | vrTexPal) {
             self.tex_gen += 1;
         }
         let o = offset % REGION_SIZE[r as usize];
-        let pg = (o >> PAGE_SHIFT) as usize;
+        let pg = o >> PAGE_SHIFT;
         let q = self.wfast[r as usize][pg];
         if q != PAGE_NIL {
             // PORT: `q` is never the zero page here (wfast is nil there)
-            let p = q as usize + (o & (PAGE_SIZE - 2)) as usize;
+            let p = q as usize + (o & (PAGE_SIZE - 2));
             if ld16(&self.mem, p) != value {
-                self.vgen[((self.pbase[r as usize][pg] as isize + (o & (PAGE_SIZE - 2))) >> BLOCK_SHIFT) as usize] += 1;
+                self.vgen[(self.pbase[r as usize][pg] as usize + (o & (PAGE_SIZE - 2))) >> BLOCK_SHIFT] += 1;
                 st16(&mut self.mem, p, value);
             }
             return;
@@ -288,32 +288,32 @@ impl Vram {
         self.write8(r, offset + 1, (value >> 8) as u8);
     }
 
-    pub fn write32(&mut self, r: VramRegion, offset: isize, value: u32) {
+    pub fn write32(&mut self, r: VramRegion, offset: usize, value: u32) {
         self.write16(r, offset, value as u16);
         self.write16(r, offset + 2, (value >> 16) as u16);
     }
 }
 
-pub fn arm9_region(a: u32, offset: &mut isize) -> VramRegion {
+pub fn arm9_region(a: u32, offset: &mut usize) -> VramRegion {
     match (a >> 20) & 0xE {
         0x0 => {
-            *offset = (a & 0x7FFFF) as isize;
+            *offset = (a & 0x7FFFF) as usize;
             vrABg
         }
         0x2 => {
-            *offset = (a & 0x1FFFF) as isize;
+            *offset = (a & 0x1FFFF) as usize;
             vrBBg
         }
         0x4 => {
-            *offset = (a & 0x3FFFF) as isize;
+            *offset = (a & 0x3FFFF) as usize;
             vrAObj
         }
         0x6 => {
-            *offset = (a & 0x1FFFF) as isize;
+            *offset = (a & 0x1FFFF) as usize;
             vrBObj
         }
         _ => {
-            *offset = (a & 0xFFFFF) as isize % (656 * 1024);
+            *offset = (a & 0xFFFFF) as usize % (656 * 1024);
             vrLcdc
         }
     }
@@ -321,13 +321,13 @@ pub fn arm9_region(a: u32, offset: &mut isize) -> VramRegion {
 
 impl Vram {
     #[inline]
-    pub fn page_banks(&self, r: VramRegion, page: isize) -> u16 {
-        self.pages[r as usize][page as usize]
+    pub fn page_banks(&self, r: VramRegion, page: usize) -> u16 {
+        self.pages[r as usize][page]
     }
 
     /// PORT: Nim returns a pointer to the bank's first byte; here its index in `v.mem`.
     pub fn bank_ptr(&self, b: VramBank) -> usize {
-        bank_offset(b) as usize
+        bank_offset(b)
     }
 
     // ---------------------------------------------------------------------------
@@ -341,24 +341,23 @@ impl Vram {
 
 impl RegionView {
     #[inline(always)]
-    pub fn mark(&self, v: &Vram, touch: &mut Touch, o: isize) {
-        let b =
-            (v.pbase[self.region as usize][(o >> PAGE_SHIFT) as usize] as isize + (o & (PAGE_SIZE - 1))) >> BLOCK_SHIFT;
-        touch[(b >> 6) as usize] = touch[(b >> 6) as usize] | (1u64 << (b & 63));
+    pub fn mark(&self, v: &Vram, touch: &mut Touch, o: usize) {
+        let b = (v.pbase[self.region as usize][o >> PAGE_SHIFT] as usize + (o & (PAGE_SIZE - 1))) >> BLOCK_SHIFT;
+        touch[b >> 6] = touch[b >> 6] | (1u64 << (b & 63));
     }
 
     #[inline(always)]
     pub fn mark_all(&self, touch: &mut Touch) {
-        touch[(TOUCH_ALL >> 6) as usize] = touch[(TOUCH_ALL >> 6) as usize] | (1u64 << (TOUCH_ALL & 63));
+        touch[TOUCH_ALL >> 6] = touch[TOUCH_ALL >> 6] | (1u64 << (TOUCH_ALL & 63));
     }
 
     #[inline]
-    pub fn rd8(&self, v: &Vram, touch: &mut Touch, offset: isize) -> u8 {
+    pub fn rd8(&self, v: &Vram, touch: &mut Touch, offset: usize) -> u8 {
         let o = offset & self.mask;
-        let q = v.fast[self.region as usize][(o >> PAGE_SHIFT) as usize];
+        let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
             self.mark(v, touch, o);
-            v.page_bytes(q)[(o & (PAGE_SIZE - 1)) as usize]
+            v.page_bytes(q)[o & (PAGE_SIZE - 1)]
         } else {
             self.mark_all(touch);
             v.read8(self.region, o)
@@ -366,12 +365,12 @@ impl RegionView {
     }
 
     #[inline]
-    pub fn rd16(&self, v: &Vram, touch: &mut Touch, offset: isize) -> u16 {
+    pub fn rd16(&self, v: &Vram, touch: &mut Touch, offset: usize) -> u16 {
         let o = offset & self.mask;
-        let q = v.fast[self.region as usize][(o >> PAGE_SHIFT) as usize];
+        let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
             self.mark(v, touch, o);
-            ld16(v.page_bytes(q), (o & (PAGE_SIZE - 2)) as usize)
+            ld16(v.page_bytes(q), o & (PAGE_SIZE - 2))
         } else {
             self.mark_all(touch);
             v.read16(self.region, o)
@@ -379,12 +378,12 @@ impl RegionView {
     }
 
     #[inline]
-    pub fn rd32(&self, v: &Vram, touch: &mut Touch, offset: isize) -> u32 {
+    pub fn rd32(&self, v: &Vram, touch: &mut Touch, offset: usize) -> u32 {
         let o = offset & self.mask;
-        let q = v.fast[self.region as usize][(o >> PAGE_SHIFT) as usize];
+        let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
             self.mark(v, touch, o);
-            ld32(v.page_bytes(q), (o & (PAGE_SIZE - 4)) as usize)
+            ld32(v.page_bytes(q), o & (PAGE_SIZE - 4))
         } else {
             self.mark_all(touch);
             (v.read16(self.region, o) as u32) | ((v.read16(self.region, o + 2) as u32) << 16)
@@ -392,17 +391,17 @@ impl RegionView {
     }
 
     #[inline]
-    pub fn fetch8(&self, v: &Vram, touch: &mut Touch, offset: isize, dst: &mut [u8; 8]) {
+    pub fn fetch8(&self, v: &Vram, touch: &mut Touch, offset: usize, dst: &mut [u8; 8]) {
         let o = offset & self.mask;
-        let q = v.fast[self.region as usize][(o >> PAGE_SHIFT) as usize];
+        let q = v.fast[self.region as usize][o >> PAGE_SHIFT];
         if q != PAGE_NIL {
             self.mark(v, touch, o);
-            let i = (o & (PAGE_SIZE - 8)) as usize;
+            let i = o & (PAGE_SIZE - 8);
             dst.copy_from_slice(&v.page_bytes(q)[i..i + 8]);
         } else {
             self.mark_all(touch);
             for k in 0..=7 {
-                dst[k] = v.read8(self.region, o + k as isize);
+                dst[k] = v.read8(self.region, o + k);
             }
         }
     }

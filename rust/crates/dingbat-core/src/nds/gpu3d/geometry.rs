@@ -4,9 +4,9 @@
 
 use crate::nds::*;
 
-pub const HD_SUB: isize = 192;
-pub const MAX_POLYS: isize = 2048;
-pub const MAX_VERTS: isize = 6144;
+pub const HD_SUB: i64 = 192;
+pub const MAX_POLYS: usize = 2048;
+pub const MAX_VERTS: usize = 6144;
 pub const MAX_CLIP: usize = 16;
 pub const ONE: i32 = 0x1000;
 pub const IDENTITY: Mat = [ONE, 0, 0, 0, 0, ONE, 0, 0, 0, 0, ONE, 0, 0, 0, 0, ONE];
@@ -106,8 +106,8 @@ pub fn new_geometry() -> Geometry {
         one_dot_depth: 0x7FFF,
         ..Default::default()
     };
-    result.polys = Vec::with_capacity(MAX_POLYS as usize);
-    result.verts = Vec::with_capacity(MAX_VERTS as usize);
+    result.polys = Vec::with_capacity(MAX_POLYS);
+    result.verts = Vec::with_capacity(MAX_VERTS);
     result
 }
 
@@ -226,8 +226,8 @@ impl Geometry {
                 if self.pos_sp >= 31 {
                     self.stack_error = true;
                 }
-                self.pos_stack[(self.pos_sp & 31) as usize] = self.pos;
-                self.vec_stack[(self.pos_sp & 31) as usize] = self.vec;
+                self.pos_stack[self.pos_sp & 31] = self.pos;
+                self.vec_stack[self.pos_sp & 31] = self.vec;
                 self.pos_sp = (self.pos_sp + 1) & 63;
             }
             _ => {
@@ -243,7 +243,7 @@ impl Geometry {
     pub fn mtx_pop(&mut self, p: u32) {
         match self.mode {
             0 => {
-                self.proj_sp = (self.proj_sp - 1) & 1;
+                self.proj_sp = self.proj_sp.wrapping_sub(1) & 1;
                 if self.proj_sp != 0 {
                     self.stack_error = true;
                 }
@@ -251,17 +251,17 @@ impl Geometry {
                 self.update_clip();
             }
             1 | 2 => {
-                let n = (((p << 26) as i32) >> 26) as isize;
-                self.pos_sp = (self.pos_sp - n) & 63;
+                let n = ((p << 26) as i32) >> 26;
+                self.pos_sp = self.pos_sp.wrapping_sub(n as usize) & 63;
                 if self.pos_sp >= 31 {
                     self.stack_error = true;
                 }
-                self.pos = self.pos_stack[(self.pos_sp & 31) as usize];
-                self.vec = self.vec_stack[(self.pos_sp & 31) as usize];
+                self.pos = self.pos_stack[self.pos_sp & 31];
+                self.vec = self.vec_stack[self.pos_sp & 31];
                 self.update_clip();
             }
             _ => {
-                self.tex_sp = (self.tex_sp - 1) & 1;
+                self.tex_sp = self.tex_sp.wrapping_sub(1) & 1;
                 if self.tex_sp != 0 {
                     self.stack_error = true;
                 }
@@ -274,12 +274,12 @@ impl Geometry {
         match self.mode {
             0 => self.proj_stack = self.proj,
             1 | 2 => {
-                let n = (p & 31) as isize;
+                let n = (p & 31) as usize;
                 if n == 31 {
                     self.stack_error = true;
                 }
-                self.pos_stack[n as usize] = self.pos;
-                self.vec_stack[n as usize] = self.vec;
+                self.pos_stack[n] = self.pos;
+                self.vec_stack[n] = self.vec;
             }
             _ => self.tex_stack = self.tex,
         }
@@ -292,12 +292,12 @@ impl Geometry {
                 self.update_clip();
             }
             1 | 2 => {
-                let n = (p & 31) as isize;
+                let n = (p & 31) as usize;
                 if n == 31 {
                     self.stack_error = true;
                 }
-                self.pos = self.pos_stack[n as usize];
-                self.vec = self.vec_stack[n as usize];
+                self.pos = self.pos_stack[n];
+                self.vec = self.vec_stack[n];
                 self.update_clip();
             }
             _ => self.tex = self.tex_stack,
@@ -314,7 +314,7 @@ impl Geometry {
 // ---------------------------------------------------------------------------
 // Lighting
 
-pub fn rgb5(v: u32, shift: isize) -> [i32; 3] {
+pub fn rgb5(v: u32, shift: u32) -> [i32; 3] {
     let c = v >> shift;
     [(c & 31) as i32, ((c >> 5) & 31) as i32, ((c >> 10) & 31) as i32]
 }
@@ -376,8 +376,8 @@ impl Geometry {
                 >> 12))
                 .clamp(0i64, ONE as i64);
             shi = core::cmp::max(0i64, ((2 * shi * shi) >> 12) - ONE as i64);
-            let idx = core::cmp::min(127, (shi >> 5) as isize);
-            shi = (if self.shine_table_on { self.shine[idx as usize] as i64 } else { idx as i64 * 2 }) << 4;
+            let idx = core::cmp::min(127, (shi >> 5) as usize);
+            shi = (if self.shine_table_on { self.shine[idx] as i64 } else { idx as i64 * 2 }) << 4;
             for c in 0..=2 {
                 let lc = self.light_col[i][c] as i64;
                 col[c] += self.specular[c] as i64 * lc * shi;
@@ -399,7 +399,7 @@ impl Geometry {
 
 impl Vertex {
     #[inline(always)]
-    pub fn plane_dist(&self, plane: isize) -> i64 {
+    pub fn plane_dist(&self, plane: usize) -> i64 {
         match plane {
             0 => self.w as i64 + self.x as i64,
             1 => self.w as i64 - self.x as i64,
@@ -410,7 +410,7 @@ impl Vertex {
         }
     }
 
-    pub fn intersect(&self, b: &Vertex, da: i64, db: i64, plane: isize) -> Vertex {
+    pub fn intersect(&self, b: &Vertex, da: i64, db: i64, plane: usize) -> Vertex {
         let den = da - db;
         let lerp = |af: i32, bf: i32| -> i32 { lo32(af as i64 + floor_div((bf as i64 - af as i64) * da, den)) };
         let clerp = |af: i32, bf: i32| -> i32 { (af as i64 - floor_div(-(bf as i64 - af as i64) * da, den)) as i32 };
@@ -438,7 +438,7 @@ impl Vertex {
     }
 }
 
-pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> isize {
+pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> usize {
     if src.len() < MAX_CLIP - 1 {
         'inside: {
             for v in src {
@@ -451,7 +451,7 @@ pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> isize {
             for i in 0..src.len() {
                 dst[i] = src[i].clone();
             }
-            return src.len() as isize;
+            return src.len();
         }
     }
     let mut a: [Vertex; MAX_CLIP] = Default::default();
@@ -460,7 +460,7 @@ pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> isize {
     for i in 0..n {
         a[i] = src[i].clone();
     }
-    const ORDER: [isize; 6] = [4, 5, 2, 3, 0, 1];
+    const ORDER: [usize; 6] = [4, 5, 2, 3, 0, 1];
     for plane in ORDER {
         let mut m = 0usize;
         for i in 0..n {
@@ -492,7 +492,7 @@ pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> isize {
     for i in 0..n {
         dst[i] = a[i].clone();
     }
-    n as isize
+    n
 }
 
 impl Geometry {
@@ -510,8 +510,8 @@ impl Geometry {
         let vw = (self.vp_x2 - self.vp_x1 + 1) as i64;
         let vh = (self.vp_y2 - self.vp_y1 + 1) as i64;
         [
-            lo32((v.x as i64 + w) * vw * HD_SUB as i64 / (2 * w) + self.vp_x1 as i64 * HD_SUB as i64),
-            lo32((w - v.y as i64) * vh * HD_SUB as i64 / (2 * w) + (191 - self.vp_y2) as i64 * HD_SUB as i64),
+            lo32((v.x as i64 + w) * vw * HD_SUB / (2 * w) + self.vp_x1 as i64 * HD_SUB),
+            lo32((w - v.y as i64) * vh * HD_SUB / (2 * w) + (191 - self.vp_y2) as i64 * HD_SUB),
         ]
     }
 
@@ -529,7 +529,7 @@ impl Geometry {
             }
         }
         let mut cv: [Vertex; MAX_CLIP] = Default::default();
-        let n = clip_polygon(src, &mut cv) as usize;
+        let n = clip_polygon(src, &mut cv);
         if n == 0 {
             self.strip_shared = false;
             return;
@@ -579,9 +579,9 @@ impl Geometry {
                 }
             }
         }
-        let new_verts: isize =
-            if in_strip && self.strip_shared && !clipped { if self.prim == 2 { 1 } else { 2 } } else { n as isize };
-        if self.polys.len() as isize >= MAX_POLYS || self.vram_count + new_verts > MAX_VERTS {
+        let new_verts: usize =
+            if in_strip && self.strip_shared && !clipped { if self.prim == 2 { 1 } else { 2 } } else { n };
+        if self.polys.len() >= MAX_POLYS || self.vram_count + new_verts > MAX_VERTS {
             self.overflow = true;
             return;
         }
@@ -603,7 +603,7 @@ impl Geometry {
         for i in 0..n {
             self.verts.push(cv[i].clone());
         }
-        if self.hd_on && self.hpos.len() as isize == self.verts.len() as isize - n as isize {
+        if self.hd_on && self.hpos.len() + n == self.verts.len() {
             for i in 0..n {
                 let h = self.hd_screen(&cv[i]);
                 self.hpos.push(h);
@@ -613,7 +613,7 @@ impl Geometry {
     }
 
     pub fn add_vertex(&mut self, v: Vertex) {
-        self.vbuf[self.nbuf as usize] = v;
+        self.vbuf[self.nbuf] = v;
         self.nbuf += 1;
         // PORT: the polygon's vertices are copied out of vbuf before emit_polygon
         // (Nim passes a view of vbuf; emit_polygon does not touch vbuf).
@@ -740,7 +740,7 @@ impl Geometry {
 
     pub fn execute(&mut self, cmd: u8, p: &[u32]) {
         match cmd {
-            0x10 => self.mode = (p[0] & 3) as isize,
+            0x10 => self.mode = (p[0] & 3) as usize,
             0x11 => self.mtx_push(),
             0x12 => self.mtx_pop(p[0]),
             0x13 => self.mtx_store(p[0]),
@@ -835,7 +835,7 @@ impl Geometry {
             }
             0x40 => {
                 self.attr = self.attr_next;
-                self.prim = (p[0] & 3) as isize;
+                self.prim = (p[0] & 3) as usize;
                 self.nbuf = 0;
                 self.strip_odd = false;
                 self.strip_shared = false;

@@ -14,7 +14,7 @@
 
 use crate::gba::storage_chip::storage_bytes;
 use crate::nds::*;
-use std::cell::Cell;
+use std::sync::OnceLock;
 
 // Fields each object does not save. Everything else is saved.
 // (Names of Nim cursors and debug fields types.rs no longer has are kept:
@@ -349,6 +349,37 @@ impl Num for u8 {
     }
 }
 
+/// A field stored as a Nim `int` (8 bytes): `isize`, or `usize` for one that
+/// is never negative.
+pub trait NimInt: Copy {
+    fn to_i64(self) -> i64;
+    fn from_i64(v: i64) -> Option<Self>;
+}
+
+impl NimInt for isize {
+    #[inline]
+    fn to_i64(self) -> i64 {
+        self as i64
+    }
+    #[inline]
+    fn from_i64(v: i64) -> Option<Self> {
+        isize::try_from(v).ok()
+    }
+}
+
+impl NimInt for usize {
+    #[inline]
+    fn to_i64(self) -> i64 {
+        self as i64
+    }
+    #[inline]
+    /// What `isize` accepts, the same bits (a negative one is refused by the
+    /// field's check, as it was).
+    fn from_i64(v: i64) -> Option<Self> {
+        isize::try_from(v).ok().map(|x| x as usize)
+    }
+}
+
 /// A Nim enum field (an int32 of its ordinal) or set element type.
 pub trait StEnum: Copy + core::fmt::Debug + 'static {
     const NIM: &'static str;
@@ -645,7 +676,7 @@ impl<'a> Io<'a> {
     }
 
     /// Nim `int`: 8 bytes (states move between 64-bit and 32-bit builds).
-    pub fn int(&mut self, name: &str, x: &mut isize) -> Res {
+    pub fn int<T: NimInt>(&mut self, name: &str, x: &mut T) -> Res {
         if self.skip(name) {
             return Ok(());
         }
@@ -653,15 +684,17 @@ impl<'a> Io<'a> {
             IoMode::Layout => self.note(name, "int"),
             IoMode::Saver => {
                 let at = self.pos;
-                self.put(&(*x as i64).to_le_bytes());
+                self.put(&x.to_i64().to_le_bytes());
                 self.note_block(name, at, self.pos - at);
             }
             IoMode::Loader => {
                 let v = i64::read_le(self.get(8)?);
-                if v < isize::MIN as i64 || v > isize::MAX as i64 {
-                    return Err(state_error(&format!("DS state field '{name}' does not fit this build's int")));
+                match T::from_i64(v) {
+                    Some(t) => *x = t,
+                    None => {
+                        return Err(state_error(&format!("DS state field '{name}' does not fit this build's int")));
+                    }
                 }
-                *x = v as isize;
             }
         }
         Ok(())
@@ -2014,10 +2047,7 @@ pub fn rom_identity(rom: &[u8]) -> u32 {
     result
 }
 
-thread_local! {
-    /// 0 = not computed.
-    static layout_hash_cache: Cell<u32> = const { Cell::new(0) };
-}
+static LAYOUT_HASH: OnceLock<u32> = OnceLock::new();
 
 impl Nds {
     /// The payload's field walk as text: every saved field with its type, by
@@ -2029,10 +2059,7 @@ impl Nds {
     }
 
     pub fn layout_hash(&mut self) -> u32 {
-        if layout_hash_cache.get() == 0 {
-            layout_hash_cache.set(fnv1a(self.state_layout().as_bytes()) | 1);
-        }
-        layout_hash_cache.get()
+        *LAYOUT_HASH.get_or_init(|| fnv1a(self.state_layout().as_bytes()) | 1)
     }
 
     /// The layout hash of this build's layout without the newest k of
@@ -2290,8 +2317,8 @@ impl AirFrame {
 impl Nds {
     /// The master clock and what is dated by it.
     pub fn check_clocks(&mut self) -> Res {
-        let fc = sched::FRAME_CYCLES as i64;
-        let lc = sched::LINE_CYCLES as i64;
+        let fc = sched::FRAME_CYCLES;
+        let lc = sched::LINE_CYCLES;
         let time_in = check_range64;
         let now = self.sched.now;
         time_in(now, 0, MAX_CLOCK, "sched.now")?;
@@ -2354,7 +2381,7 @@ impl Nds {
         for e in g.fifo.iter() {
             dated(e.at, "gpu3d.fifo")?;
         }
-        check_range(g.done_lines, 0, 192, "gpu3d.done_lines")?;
+        check_range(g.done_lines as isize, 0, 192, "gpu3d.done_lines")?;
         let r = &self.rtc;
         for v in [r.offset, r.adj_since, r.fixed_start, r.last_ticks] {
             dated(v, "rtc ticks")?;
@@ -2367,7 +2394,7 @@ impl Nds {
         let m = &self.spi.mic;
         time_in(m.last, 0, now, "mic.last")?;
         check_range(m.rate, 0, 1 << 20, "mic.rate")?;
-        time_in(m.acc, 0, sched::MASTER_HZ as i64 - 1, "mic.acc")?;
+        time_in(m.acc, 0, sched::MASTER_HZ - 1, "mic.acc")?;
         // `next` is the earliest booking, kept by the scheduler as events come
         // and go
         let mut seen = 0u32;
@@ -2399,7 +2426,7 @@ impl Nds {
             for &r in c.rr.iter() {
                 check_range(r as isize, 0, 3, &format!("{name}.rr"))?;
             }
-            check_range(c.victim, 0, c.tags.len() as isize - 1, &format!("{name}.victim"))?;
+            check_range(c.victim as isize, 0, c.tags.len() as isize - 1, &format!("{name}.victim"))?;
         }
         let in_its_set = |line1: u32, slot: usize, c: &TagCache, name: &str| -> Res {
             check_range64(line1 as i64, 0, lines, name)?;
@@ -2444,7 +2471,7 @@ impl Nds {
                 continue;
             }
             let line = (line1 - 1) as usize;
-            t.slot_of[line] += timing::IC_ONE as u16;
+            t.slot_of[line] += timing::IC_ONE;
             if kept {
                 t.page_apart[line >> 7] += 1;
             }
@@ -2462,16 +2489,16 @@ impl Nds {
         // the renderer's colour buffer is the state's
         self.gpu3d.px_ok = true;
         let g = &self.gpu3d.geo;
-        check_range(g.nbuf, 0, 3, "geometry.nbuf")?;
-        check_range(self.gpu3d.pk_left, 0, 32, "gpu3d.pk_left")?;
-        check_range(g.vram_count, 0, geometry::MAX_VERTS as isize, "geometry.vram_count")?;
+        check_range(g.nbuf as isize, 0, 3, "geometry.nbuf")?;
+        check_range(self.gpu3d.pk_left as isize, 0, 32, "gpu3d.pk_left")?;
+        check_range(g.vram_count as isize, 0, geometry::MAX_VERTS as isize, "geometry.vram_count")?;
         // what the commands mask them to (geometry.nim), so their next step
         // cannot overflow
-        check_range(g.mode, 0, 3, "geometry.mode")?;
-        check_range(g.prim, 0, 3, "geometry.prim")?;
-        check_range(g.proj_sp, 0, 1, "geometry.proj_sp")?;
-        check_range(g.tex_sp, 0, 1, "geometry.tex_sp")?;
-        check_range(g.pos_sp, 0, 63, "geometry.pos_sp")?;
+        check_range(g.mode as isize, 0, 3, "geometry.mode")?;
+        check_range(g.prim as isize, 0, 3, "geometry.prim")?;
+        check_range(g.proj_sp as isize, 0, 1, "geometry.proj_sp")?;
+        check_range(g.tex_sp as isize, 0, 1, "geometry.tex_sp")?;
+        check_range(g.pos_sp as isize, 0, 63, "geometry.pos_sp")?;
         for v in [g.vp_x1, g.vp_y1, g.vp_x2, g.vp_y2] {
             check_range(v as isize, 0, 255, "geometry.viewport")?; // VIEWPORT's bytes
         }
@@ -2485,7 +2512,7 @@ impl Nds {
         }
         let c = &self.cart;
         check_range(c.buf.len() as isize, 0, 0x4000, "cart.buf")?;
-        check_range(c.pos, 0, c.buf.len() as isize, "cart.pos")?;
+        check_range(c.pos as isize, 0, c.buf.len() as isize, "cart.pos")?;
         check_range(c.sec_pos, 0, i32::MAX as isize, "cart.sec_pos")?;
         if (c.pos & 3) != 0 || (c.buf.len() & 3) != 0 {
             return Err(state_error("DS state card transfer is not word aligned"));
@@ -2559,10 +2586,10 @@ impl Nds {
             check_range(s2.ee_out_left, 0, 68, "slot2.ee_out_left")?;
         }
         for e in [&self.gpu.engine_a, &self.gpu.engine_b] {
-            check_range(e.mmem_rd, 0, MMEM_FIFO_WORDS as isize * 2 - 1, "engine.mmem_rd")?;
-            check_range(e.mmem_n, 0, MMEM_FIFO_WORDS as isize * 2, "engine.mmem_n")?;
+            check_range(e.mmem_rd as isize, 0, MMEM_FIFO_WORDS as isize * 2 - 1, "engine.mmem_rd")?;
+            check_range(e.mmem_n as isize, 0, MMEM_FIFO_WORDS as isize * 2, "engine.mmem_n")?;
         }
-        check_range(self.gpu.vcount, 0, sched::LINES as isize - 1, "gpu.vcount")?;
+        check_range(self.gpu.vcount as isize, 0, sched::LINES as isize - 1, "gpu.vcount")?;
         check_range(self.gpu.mmem_need, 0, 256 * 192, "gpu.mmem_need")?;
         check_range(self.vcount_write, -1, sched::LINES as isize - 1, "vcount_write")?;
         self.check_clocks()?;

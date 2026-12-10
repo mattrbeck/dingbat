@@ -14,8 +14,8 @@ use crate::nds::gpuexport::GPU_HEADER;
 use crate::nds::*;
 use std::cell::Cell;
 
-pub const RENDER_START_LINE: isize = 214;
-pub const CACHE_LINES: isize = 48;
+pub const RENDER_START_LINE: usize = 214;
+pub const CACHE_LINES: usize = 48;
 
 pub fn new_gpu3d() -> Gpu3d {
     // PORT: the vram/irq cursor parameters are gone.
@@ -26,7 +26,7 @@ pub fn new_gpu3d() -> Gpu3d {
         rdlines: 46,
         hd_scale: 1,
         px_need: true,
-        render_t0: -((sched::LINES as isize - RENDER_START_LINE) as i64) * sched::LINE_CYCLES as i64,
+        render_t0: -((sched::LINES - RENDER_START_LINE) as i64) * sched::LINE_CYCLES,
         ..Default::default()
     }
 }
@@ -44,8 +44,8 @@ pub fn alpha5(p: u32) -> u32 {
 // ---------------------------------------------------------------------------
 // FIFO and command timing
 
-pub const PIPE: isize = 4;
-pub const FIFO_SIZE: isize = 256;
+pub const PIPE: usize = 4;
+pub const FIFO_SIZE: usize = 256;
 pub const NEVER: i64 = i64::MAX;
 
 pub const CMD_CYCLES: [i16; 256] = {
@@ -118,7 +118,7 @@ pub fn untimed() -> bool {
     false
 }
 
-pub fn cmd_cycles(cmd: u8, mode: isize, attr: u32) -> i64 {
+pub fn cmd_cycles(cmd: u8, mode: usize, attr: u32) -> i64 {
     if untimed() {
         return 0;
     }
@@ -130,13 +130,8 @@ pub fn cmd_cycles(cmd: u8, mode: isize, attr: u32) -> i64 {
             }
         }
         0x21 => {
-            let mut lights = 0isize;
-            for i in 0..=3u32 {
-                if (attr & (1u32 << i)) != 0 {
-                    lights += 1;
-                }
-            }
-            n += core::cmp::max(0, lights - 1) as i64;
+            let lights = (attr & 0xF).count_ones();
+            n += lights.saturating_sub(1) as i64;
         }
         _ => {}
     }
@@ -157,8 +152,8 @@ impl Gpu3d {
     }
 
     #[inline]
-    pub fn fifo_level(&self) -> isize {
-        core::cmp::min(FIFO_SIZE, core::cmp::max(0, self.fifo.len() as isize - PIPE))
+    pub fn fifo_level(&self) -> usize {
+        core::cmp::min(FIFO_SIZE, self.fifo.len().saturating_sub(PIPE))
     }
 
     #[inline]
@@ -179,7 +174,7 @@ impl Gpu3d {
             self.swap_req = self.ex_params[0] & 3;
             self.cur_end = start;
         } else {
-            let np = core::cmp::max(0, CMD_PARAMS[cmd as usize] as isize) as usize;
+            let np = core::cmp::max(0, CMD_PARAMS[cmd as usize]) as usize;
             self.geo.execute(cmd, &self.ex_params[0..np]);
         }
     }
@@ -187,22 +182,22 @@ impl Gpu3d {
     pub fn catch_up(&mut self, _sched: &mut NdsScheduler, t: i64) {
         while !self.swap_pending && self.fifo.len() > 0 {
             let cmd = self.fifo[0].cmd;
-            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize] as isize);
-            if (self.fifo.len() as isize) < n {
+            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize]) as usize;
+            if self.fifo.len() < n {
                 return;
             }
-            let start = core::cmp::max(self.cur_end, self.fifo[(n - 1) as usize].at);
+            let start = core::cmp::max(self.cur_end, self.fifo[n - 1].at);
             if start > t {
                 return;
             }
-            for i in 0..n as usize {
+            for i in 0..n {
                 self.ex_params[i] = self.fifo.pop_front().unwrap().param;
             }
             self.run_command(cmd, start);
         }
     }
 
-    pub fn wake_at(&mut self, _sched: &mut NdsScheduler, below: isize) -> i64 {
+    pub fn wake_at(&mut self, _sched: &mut NdsScheduler, below: usize) -> i64 {
         if self.fifo_level() < below {
             return NEVER;
         }
@@ -210,17 +205,17 @@ impl Gpu3d {
             return NEVER;
         }
         let mut t = self.cur_end;
-        let mut i = 0isize;
-        let mut left = self.fifo.len() as isize;
-        while i < self.fifo.len() as isize {
-            let cmd = self.fifo[i as usize].cmd;
-            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize] as isize);
-            if i + n > self.fifo.len() as isize {
+        let mut i = 0;
+        let mut left = self.fifo.len();
+        while i < self.fifo.len() {
+            let cmd = self.fifo[i].cmd;
+            let n = core::cmp::max(1, CMD_PARAMS[cmd as usize]) as usize;
+            if i + n > self.fifo.len() {
                 return NEVER;
             }
-            let start = core::cmp::max(t, self.fifo[(i + n - 1) as usize].at);
+            let start = core::cmp::max(t, self.fifo[i + n - 1].at);
             left -= n;
-            if core::cmp::min(FIFO_SIZE, core::cmp::max(0, left - PIPE)) < below {
+            if core::cmp::min(FIFO_SIZE, left.saturating_sub(PIPE)) < below {
                 return start;
             }
             if cmd == 0x50 {
@@ -261,7 +256,7 @@ impl Gpu3d {
     pub fn push(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler, cmd: u8, param: u32) {
         let mut t = self.write_time(sched);
         self.catch_up(sched, t);
-        if !untimed() && self.fifo.len() as isize >= FIFO_SIZE + PIPE {
+        if !untimed() && self.fifo.len() >= FIFO_SIZE + PIPE {
             t = if self.swap_pending {
                 core::cmp::max(t, self.next_vblank + 2 * SWAP_CYCLES)
             } else {
@@ -288,7 +283,7 @@ impl Gpu3d {
                 continue;
             }
             self.pk_cmd = c;
-            self.pk_left = n as isize;
+            self.pk_left = n as usize;
             return;
         }
     }
@@ -350,26 +345,25 @@ impl Gpu3d {
             0x634 => self.geo.vec_result[2] as u16 as u32,
             0x640..=0x67C => self.geo.clip[((offset - 0x640) >> 2) as usize] as u32,
             0x680..=0x6A0 => {
-                let k = ((offset - 0x680) >> 2) as isize;
-                self.geo.vec[((k / 3) * 4 + k % 3) as usize] as u32
+                let k = ((offset - 0x680) >> 2) as usize;
+                self.geo.vec[(k / 3) * 4 + k % 3] as u32
             }
             _ => 0,
         }
     }
 
-    pub fn due_lines(&self, t: i64) -> isize {
+    pub fn due_lines(&self, t: i64) -> usize {
         if untimed() {
             return 192;
         }
         if t < self.render_t0 {
             return 0;
         }
-        let first_take =
-            self.render_t0 + (sched::LINES as isize - RENDER_START_LINE) as i64 * sched::LINE_CYCLES as i64;
+        let first_take = self.render_t0 + (sched::LINES - RENDER_START_LINE) as i64 * sched::LINE_CYCLES;
         if t < first_take {
             return CACHE_LINES;
         }
-        core::cmp::min(192, CACHE_LINES + 1 + ((t - first_take) / sched::LINE_CYCLES as i64) as isize)
+        core::cmp::min(192, CACHE_LINES + 1 + ((t - first_take) / sched::LINE_CYCLES) as usize)
     }
 
     pub fn drawing_dots(&self) -> bool {
@@ -399,7 +393,7 @@ macro_rules! hd_color_mut {
 }
 
 impl Gpu3d {
-    pub fn draw_lines(&mut self, vram: &mut Vram, n: isize) {
+    pub fn draw_lines(&mut self, vram: &mut Vram, n: usize) {
         if n <= self.done_lines {
             return;
         }
@@ -408,15 +402,15 @@ impl Gpu3d {
             self.scratch_ok = true;
         }
         if self.px_ok {
-            let a = (self.done_lines * 256) as usize;
-            let b = (n * 256) as usize;
+            let a = self.done_lines * 256;
+            let b = n * 256;
             self.frame[a..b].copy_from_slice(&self.ren.color[a..b]);
         }
         if self.hd_scale > 1 {
             let k = self.hd_scale;
             let row = 256 * k * k;
-            let a = (self.done_lines * row) as usize;
-            let b = (n * row) as usize;
+            let a = self.done_lines * row;
+            let b = n * row;
             let src = hd_color!(self);
             self.hd_frame[a..b].copy_from_slice(&src[a..b]);
         }
@@ -522,7 +516,7 @@ impl Gpu3d {
             }
         }
         self.rendered = false;
-        self.render_t0 = t + (RENDER_START_LINE - 192) as i64 * sched::LINE_CYCLES as i64;
+        self.render_t0 = t + (RENDER_START_LINE - 192) as i64 * sched::LINE_CYCLES;
         self.done_lines = 0;
         self.scratch_ok = false;
         self.px_need = true;
@@ -536,8 +530,8 @@ impl Gpu3d {
         for i in 0..self.verts.len() {
             let mut v = self.verts[i].clone();
             if exact {
-                v.sx = floor_div(self.hpos[i][0] as i64 * k as i64, HD_SUB as i64) as i32;
-                v.sy = floor_div(self.hpos[i][1] as i64 * k as i64, HD_SUB as i64) as i32;
+                v.sx = floor_div(self.hpos[i][0] as i64 * k as i64, HD_SUB) as i32;
+                v.sy = floor_div(self.hpos[i][1] as i64 * k as i64, HD_SUB) as i32;
             } else {
                 v.sx = v.sx * k as i32 + (k / 2) as i32;
                 v.sy = v.sy * k as i32 + (k / 2) as i32;
@@ -617,7 +611,7 @@ impl Gpu3d {
             return;
         }
         if self.done_lines == 0 {
-            if (self.gpu_scene.len() as isize) < GPU_HEADER || self.gpu_scene[6] != self.gpu_last[6] {
+            if self.gpu_scene.len() < GPU_HEADER || self.gpu_scene[6] != self.gpu_last[6] {
                 self.gpu_scene = self.gpu_last.clone();
             }
             self.gpu_late.clear();
@@ -648,7 +642,7 @@ impl Gpu3d {
         self.scratch_ok = false;
     }
 
-    pub fn set_hd(&mut self, scale: isize) {
+    pub fn set_hd(&mut self, scale: usize) {
         let k = scale.clamp(1, 4);
         if k == self.hd_scale {
             return;
@@ -670,10 +664,10 @@ impl Gpu3d {
             self.hd_frame = Vec::new();
             return;
         }
-        self.hd_frame = vec![0u32; (256 * k * 192 * k) as usize];
+        self.hd_frame = vec![0u32; 256 * k * 192 * k];
         for y in 0..192 * k {
             for x in 0..256 * k {
-                self.hd_frame[(y * 256 * k + x) as usize] = self.frame[((y / k) * 256 + x / k) as usize];
+                self.hd_frame[y * 256 * k + x] = self.frame[(y / k) * 256 + x / k];
             }
         }
         self.reuse_ok = false;
@@ -689,7 +683,7 @@ impl Gpu3d {
         self.hpos.clear();
         for y in 0..192 * k {
             for x in 0..256 * k {
-                self.hd_frame[(y * 256 * k + x) as usize] = self.frame[((y / k) * 256 + x / k) as usize];
+                self.hd_frame[y * 256 * k + x] = self.frame[(y / k) * 256 + x / k];
             }
         }
         self.reuse_ok = false;
@@ -820,14 +814,14 @@ impl Gpu3d {
         }
     }
 
-    pub fn render_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: isize) {
+    pub fn render_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: usize) {
         let n = core::cmp::max(y + 1, self.due_lines(sched.now()));
         self.draw_lines(vram, n);
-        let a = (y * 256) as usize;
+        let a = y * 256;
         self.line.copy_from_slice(&self.frame[a..a + 256]);
     }
 
-    pub fn touch_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: isize) {
+    pub fn touch_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: usize) {
         let n = core::cmp::max(y + 1, self.due_lines(sched.now()));
         self.draw_lines(vram, n);
     }
@@ -836,7 +830,7 @@ impl Gpu3d {
         if self.scratch_ok && !self.px_ok {
             render::render_frame(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
             self.px_ok = true;
-            let b = (self.done_lines * 256) as usize;
+            let b = self.done_lines * 256;
             self.frame[..b].copy_from_slice(&self.ren.color[..b]);
         }
     }

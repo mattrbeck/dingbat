@@ -135,10 +135,10 @@ fn bank_w8(g: &mut Nds, b: VramBank, off: isize, v: u8) {
 
 fn frame(g: &mut Nds) {
     for v in 0..263isize {
-        g.gpu.vcount = v;
+        g.gpu.vcount = v as usize;
         g.start_line();
         if v < 192 {
-            g.render_line(v);
+            g.render_line(v as usize);
         }
     }
 }
@@ -237,8 +237,8 @@ fn put_font4(g: &mut Nds, r: VramRegion, base: isize, ink: isize) {
                     word = word | ((ink as u32) << (x * 4));
                 }
             }
-            g.gpu.vram.write16(r, base + t * 32 + row * 4, word as u16);
-            g.gpu.vram.write16(r, base + t * 32 + row * 4 + 2, (word >> 16) as u16);
+            g.gpu.vram.write16(r, (base + t * 32 + row * 4) as usize, word as u16);
+            g.gpu.vram.write16(r, (base + t * 32 + row * 4 + 2) as usize, (word >> 16) as u16);
         }
     }
 }
@@ -251,7 +251,7 @@ fn put_font8(g: &mut Nds, r: VramRegion, base: isize, ink: isize) {
             for x in (0..=7isize).step_by(2) {
                 let lo = if (bits & (1 << x)) != 0 { ink } else { 0 };
                 let hi = if (bits & (1 << (x + 1))) != 0 { ink } else { 0 };
-                g.gpu.vram.write16(r, base + t * 64 + row * 8 + x, (lo | (hi << 8)) as u16);
+                g.gpu.vram.write16(r, (base + t * 64 + row * 8 + x) as usize, (lo | (hi << 8)) as u16);
             }
         }
     }
@@ -260,7 +260,7 @@ fn put_font8(g: &mut Nds, r: VramRegion, base: isize, ink: isize) {
 fn put_text(g: &mut Nds, r: VramRegion, map: isize, tx: isize, ty: isize, s: &str, attr: u16) {
     for (i, ch) in s.bytes().enumerate() {
         let t = core::cmp::max(0, font_find(ch));
-        g.gpu.vram.write16(r, map + ((ty * 32) + tx + i as isize) * 2, (t as u16) | attr);
+        g.gpu.vram.write16(r, (map + ((ty * 32) + tx + i as isize) * 2) as usize, (t as u16) | attr);
     }
 }
 
@@ -326,7 +326,7 @@ fn scene_extpal() {
     g.gpu.palette[5] = rgb(31, 0, 0); // must NOT show
     // one 8bpp 8x8 OBJ, ext palette 4
     for i in 0..32isize {
-        g.gpu.vram.write16(vrAObj, i * 2, 0x0909);
+        g.gpu.vram.write16(vrAObj, (i * 2) as usize, 0x0909);
     }
     g.gpu.oam[0] = 100 | 0x2000; // y=100, 8bpp
     g.gpu.oam[1] = 20;
@@ -359,8 +359,12 @@ fn scene_affine_bitmap() {
             } else {
                 0u16 // alpha 0: see BG3 through
             };
-            g.gpu.vram.write16(vrABg, 0x20000 + (y * 256 + x) * 2, c);
-            g.gpu.vram.write16(vrABg, y * 256 + (x & !1), ((1 + (x >> 5)) as u16) | (((1 + (x >> 5)) as u16) << 8));
+            g.gpu.vram.write16(vrABg, (0x20000 + (y * 256 + x) * 2) as usize, c);
+            g.gpu.vram.write16(
+                vrABg,
+                (y * 256 + (x & !1)) as usize,
+                ((1 + (x >> 5)) as u16) | (((1 + (x >> 5)) as u16) << 8),
+            );
         }
     }
     for i in 1..=8isize {
@@ -382,13 +386,13 @@ fn scene_affine_bitmap() {
     reg32(&mut g.gpu.engine_b, 0, 0x0001_0402);
     reg(&mut g.gpu.engine_b, 0x0C, 0x2000 | (1 << 2) | (0 << 8));
     for i in 0..256isize {
-        g.gpu.vram.write16(vrBBg, i * 2, (((i & 1) + 1) | ((((i + 1) & 1) + 1) << 8)) as u16);
+        g.gpu.vram.write16(vrBBg, (i * 2) as usize, (((i & 1) + 1) | ((((i + 1) & 1) + 1) << 8)) as u16);
     }
     for t in 1..=2isize {
         for p in 0..32isize {
             g.gpu.vram.write16(
                 vrBBg,
-                0x4000 + t * 64 + p * 2,
+                (0x4000 + t * 64 + p * 2) as usize,
                 (t * 0x0101 + (if p % 4 == 0 { 0x0202 } else { 0 })) as u16,
             );
         }
@@ -413,7 +417,7 @@ fn scene_affine_bitmap() {
     for y in 0..1024isize {
         for x in (0..=511isize).step_by(2) {
             let v = (1 + ((y >> 7) & 7)) as u16;
-            g2.gpu.vram.write16(vrABg, y * 512 + x, v | (v << 8));
+            g2.gpu.vram.write16(vrABg, (y * 512 + x) as usize, v | (v << 8));
         }
     }
     for i in 1..=8isize {
@@ -441,7 +445,7 @@ fn scene_objs() {
     // 4bpp 16x16 sprite, tile 2 (= byte 128): each 8x8 tile a solid colour 1..4
     for t in 0..=3isize {
         for p in 0..16isize {
-            g.gpu.vram.write16(vrAObj, 128 + t * 32 + p * 2, ((t + 1) * 0x1111) as u16);
+            g.gpu.vram.write16(vrAObj, (128 + t * 32 + p * 2) as usize, ((t + 1) * 0x1111) as u16);
         }
     }
     for i in 0..128usize {
@@ -463,7 +467,7 @@ fn scene_objs() {
         for x in 0..16isize {
             g.gpu.vram.write16(
                 vrAObj,
-                1024 + (y * 16 + x) * 2,
+                (1024 + (y * 16 + x) * 2) as usize,
                 if x < 12 { rgb(31, x * 2, y * 4) | 0x8000 } else { 0 },
             );
         }
@@ -504,12 +508,12 @@ fn scene_windows_blend() {
     g.gpu.vram.write_cnt(vbB, 0x82);
     // BG0 solid colour 1 everywhere (4bpp tile 1), BG1 solid colour 2, priority 1
     for p in 0..16isize {
-        g.gpu.vram.write16(vrABg, 0x4000 + 32 + p * 2, 0x1111);
-        g.gpu.vram.write16(vrABg, 0x4000 + 64 + p * 2, 0x2222);
+        g.gpu.vram.write16(vrABg, (0x4000 + 32 + p * 2) as usize, 0x1111);
+        g.gpu.vram.write16(vrABg, (0x4000 + 64 + p * 2) as usize, 0x2222);
     }
     for i in 0..1024isize {
-        g.gpu.vram.write16(vrABg, 0x0000 + i * 2, 1);
-        g.gpu.vram.write16(vrABg, 0x0800 + i * 2, 2);
+        g.gpu.vram.write16(vrABg, (0x0000 + i * 2) as usize, 1);
+        g.gpu.vram.write16(vrABg, (0x0800 + i * 2) as usize, 2);
     }
     g.gpu.palette[0] = rgb(0, 0, 0);
     g.gpu.palette[1] = rgb(20, 0, 0);
@@ -527,7 +531,7 @@ fn scene_windows_blend() {
     reg(&mut g.gpu.engine_a, 0x50, 0x01 | (1 << 6) | (0x02 << 8));
     reg(&mut g.gpu.engine_a, 0x52, 8 | (8 << 8));
     for p in 0..128isize {
-        g.gpu.vram.write16(vrAObj, p * 2, 0x3333);
+        g.gpu.vram.write16(vrAObj, (p * 2) as usize, 0x3333);
     }
     g.gpu.palette[256 + 3] = rgb(31, 31, 31);
     for i in 0..128usize {
@@ -625,10 +629,10 @@ fn scene_3d_capture() {
     g.gpu.vram.write_cnt(vbA, 0x81);
     // BG1 solid blue under the 3D layer
     for p in 0..16isize {
-        g.gpu.vram.write16(vrABg, 0x4000 + 32 + p * 2, 0x1111);
+        g.gpu.vram.write16(vrABg, (0x4000 + 32 + p * 2) as usize, 0x1111);
     }
     for i in 0..1024isize {
-        g.gpu.vram.write16(vrABg, 0x0800 + i * 2, 1);
+        g.gpu.vram.write16(vrABg, (0x0800 + i * 2) as usize, 1);
     }
     g.gpu.palette[1] = rgb(0, 0, 30);
     reg(&mut g.gpu.engine_a, 0x0A, (1 << 2) | (1 << 8) | 1);
@@ -640,12 +644,12 @@ fn scene_3d_capture() {
     g.gpu.vram.write_cnt(vbD, 0x80); // D in LCDC: capture target
     reg32(&mut g.gpu.engine_a, 0x64, 0x8000_0000u32 | (3 << 16) | (3 << 20)); // A->D, 256x192
     for v in 0..263isize {
-        g.gpu.vcount = v;
+        g.gpu.vcount = v as usize;
         g.start_line();
         if v < 192 {
             // emulate a 3D renderer: render_line is the stub; pre-fill after it
             g.gpu.engine_a.line3d = l3Gpu3d;
-            g.render_line(v);
+            g.render_line(v as usize);
         }
     }
     // The stub cleared the line, so 3D is transparent: BG1 shows, capture holds it
@@ -717,9 +721,9 @@ fn scene_3d_capture() {
     reg32(&mut g.gpu.engine_a, 0, 0x0001_0000);
     reg32(&mut g.gpu.engine_a, 0x64, 0x8000_0000u32 | (2 << 16) | (1 << 20)); // 256x64 into C
     for v in 0..192isize {
-        g.gpu.vcount = v;
+        g.gpu.vcount = v as usize;
         g.start_line();
-        g.render_line(v);
+        g.render_line(v as usize);
     }
     check((g.gpu.engine_a.dispcapcnt & 0x8000_0000u32) != 0, "256x64 capture still busy on line 191", "");
     g.gpu.vcount = 192;
@@ -807,7 +811,7 @@ fn scene_composite_fuzz() {
         // the selector says which and the line is passed to render_line
         g.gpu.engine_a.line3d = if r.rand(1) == 0 { l3None } else { l3Gpu3d };
         for v in 0..263isize {
-            g.gpu.vcount = v;
+            g.gpu.vcount = v as usize;
             g.start_line();
             if v >= 192 {
                 continue;
@@ -823,10 +827,10 @@ fn scene_composite_fuzz() {
                     (&mut g.gpu.engine_b, &g.gpu.palette[512..], &mut g.gpu.oam[512..], &gpu::NONE3D)
                 };
                 composite_by_search.with(|c| c.set(false));
-                e.render_line(&mut g.gpu.vram, palette, oam, l3, v, false);
+                e.render_line(&mut g.gpu.vram, palette, oam, l3, v as usize, false);
                 let painted = e.line;
                 composite_by_search.with(|c| c.set(true));
-                e.render_line(&mut g.gpu.vram, palette, oam, l3, v, false);
+                e.render_line(&mut g.gpu.vram, palette, oam, l3, v as usize, false);
                 composite_by_search.with(|c| c.set(false));
                 lines += 1;
                 if e.line != painted {

@@ -430,7 +430,7 @@ fn backup_files() {
     b.set_data(sv);
     let _ = spi(&mut b, &[0x03u8, 0x00, 0x00, 0], &cmd_pcs(2));
     check(
-        b.kind == bkEeprom && b.dropped == 300 * KB - 64 * KB && !b.dirty,
+        b.kind == bkEeprom && b.dropped == (300 * KB - 64 * KB) as usize && !b.dirty,
         "non-padding past the chip: counted in `dropped`, not stored",
         "",
     );
@@ -461,7 +461,7 @@ fn backup_files() {
     for ch in "SAVE-|".bytes() {
         sv.push(ch);
     }
-    check(image_len(&sv) == 8 * KB, "image_len finds the footer", "");
+    check(image_len(&sv) == (8 * KB) as usize, "image_len finds the footer", "");
     b.set_data(sv);
     check(b.kind == bkEeprom && b.data.len() as isize == 8 * KB && b.dirty, "8K + footer: 8K EEPROM, stored raw", "");
     // no file: a FLASH grows to what the game addresses (1M, 8M games)

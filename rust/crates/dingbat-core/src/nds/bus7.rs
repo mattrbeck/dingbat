@@ -214,30 +214,30 @@ impl Nds {
 
     /// 0x03xxxxxx on the ARM7: the shared WRAM part it owns, or its own WRAM.
     #[inline]
-    pub fn wram7(&mut self, a: u32, shared: &mut bool) -> isize {
+    pub fn wram7(&mut self, a: u32, shared: &mut bool) -> usize {
         if a < 0x03800000u32 {
             *shared = true;
             match self.wramcnt {
-                1 => return (a & 0x3FFF) as isize,
-                2 => return 0x4000 + (a & 0x3FFF) as isize,
-                3 => return (a & 0x7FFF) as isize,
+                1 => return (a & 0x3FFF) as usize,
+                2 => return 0x4000 + (a & 0x3FFF) as usize,
+                3 => return (a & 0x7FFF) as usize,
                 _ => {}
             }
         }
         *shared = false;
-        (a & 0xFFFF) as isize
+        (a & 0xFFFF) as usize
     }
 }
 
 /// read7's `rd` template.
 #[inline(always)]
-pub fn read7_rd<const width: isize>(s: &[u8], i: isize) -> u32 {
+pub fn read7_rd<const width: isize>(s: &[u8], i: usize) -> u32 {
     if width == 32 {
         rd32(s, i)
     } else if width == 16 {
         rd16(s, i)
     } else {
-        s[i as usize] as u32
+        s[i] as u32
     }
 }
 
@@ -250,7 +250,7 @@ impl Nds {
                 if a >= 0x4000 {
                     0u32
                 } else if self.arm7.cur_pc < (if a < self.biosprot { self.biosprot } else { 0x4000u32 }) {
-                    read7_rd::<width>(&self.bios7, a as isize)
+                    read7_rd::<width>(&self.bios7, a as usize)
                 } else if width == 32 {
                     0xFFFF_FFFFu32
                 } else if width == 16 {
@@ -261,10 +261,10 @@ impl Nds {
             }
             0x02 => {
                 // memory's side of anything the ARM9's data cache holds (bus9.nim dc_*)
-                if self.dc_apart((a & 0x3FFFFF) as isize) {
-                    self.dc_mem_read::<width>((a & 0x3FFFFF) as isize)
+                if self.dc_apart((a & 0x3FFFFF) as usize) {
+                    self.dc_mem_read::<width>((a & 0x3FFFFF) as usize)
                 } else {
-                    read7_rd::<width>(&self.main_ram, (a & 0x3FFFFF) as isize)
+                    read7_rd::<width>(&self.main_ram, (a & 0x3FFFFF) as usize)
                 }
             }
             0x03 => {
@@ -311,7 +311,7 @@ impl Nds {
             }
             0x06 => {
                 self.dev7 = true;
-                let off = (a & 0x3FFFF) as isize;
+                let off = (a & 0x3FFFF) as usize;
                 // PORT: dropped when defined(nds_cap_survey)
                 if width == 32 {
                     self.gpu.vram.read32(vrArm7, off)
@@ -336,8 +336,7 @@ impl Nds {
 /// write7's `wr` template: store `v` at `i`; true when memory changed
 /// (the caller bumps its epoch, as Nim's `inc ep` before the store).
 #[inline(always)]
-pub fn write7_wr<const width: isize>(s: &mut [u8], i: isize, v: u32) -> bool {
-    let i = i as usize;
+pub fn write7_wr<const width: isize>(s: &mut [u8], i: usize, v: u32) -> bool {
     if width == 32 {
         if ld32(s, i) != v {
             st32(s, i, v);
@@ -363,8 +362,8 @@ impl Nds {
         }
         match a >> 24 {
             0x02 => {
-                let i = (a & 0x3FFFFF) as isize;
-                let held = self.tm.slot_of[(i >> 5) as usize];
+                let i = (a & 0x3FFFFF) as usize;
+                let held = self.tm.slot_of[i >> 5];
                 if held != 0 {
                     // memory behind the ARM9's caches changes
                     if held >= timing::IC_ONE {
@@ -405,7 +404,7 @@ impl Nds {
                 self.io7_write(a & !3u32, v << sh, mask);
             }
             0x06 => {
-                let off = (a & 0x3FFFF) as isize;
+                let off = (a & 0x3FFFF) as usize;
                 if width == 32 {
                     self.gpu.vram.write32(vrArm7, off, v);
                 } else if width == 16 {
@@ -524,8 +523,8 @@ impl Nds {
                 self.fptr7 = HostPtr { mem: nmBios7, off: a & 0x3000 };
             }
             0x02 => {
-                let p = ((a & 0x3FFFFF) >> 12) as isize;
-                if self.tm.page_apart[p as usize] != 0 {
+                let p = ((a & 0x3FFFFF) >> 12) as usize;
+                if self.tm.page_apart[p] != 0 {
                     return;
                 }
                 self.fptr7 = HostPtr { mem: nmMainRam, off: (p << 12) as u32 };

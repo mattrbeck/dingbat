@@ -268,12 +268,12 @@ impl Nds {
     }
 
     #[inline]
-    pub fn shared_wram9(&self, a: u32, ok: &mut bool) -> isize {
+    pub fn shared_wram9(&self, a: u32, ok: &mut bool) -> usize {
         *ok = true;
         match self.wramcnt {
-            0 => (a & 0x7FFF) as isize,
-            1 => 0x4000 + (a & 0x3FFF) as isize,
-            2 => (a & 0x3FFF) as isize,
+            0 => (a & 0x7FFF) as usize,
+            1 => 0x4000 + (a & 0x3FFF) as usize,
+            2 => (a & 0x3FFF) as usize,
             _ => {
                 *ok = false;
                 0
@@ -314,6 +314,15 @@ fn u16s_put<const width: isize>(p: &mut [u16], i: usize, v: u32) {
     }
 }
 
+/// What the ARM9 protection unit is asked to allow; indexes `pu_ok`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum PuAccess {
+    paExec,
+    paRead,
+    paWrite,
+}
+
 // --- ARM9 data cache contents (timing.nim DcLine) ------------------------
 
 impl Nds {
@@ -323,53 +332,52 @@ impl Nds {
     }
 
     #[inline(always)]
-    pub fn dc_hit(&self, a: u32, slot: isize) -> bool {
-        self.dc_through(a) && self.tm.dline[slot as usize].tag1 == (a >> 5) + 1
+    pub fn dc_hit(&self, a: u32, slot: usize) -> bool {
+        self.dc_through(a) && self.tm.dline[slot].tag1 == (a >> 5) + 1
     }
 
     #[inline(always)]
-    pub fn dc_slot1(&self, line: isize) -> isize {
-        (self.tm.slot_of[line as usize] & 0xFF) as isize
+    pub fn dc_slot1(&self, line: usize) -> usize {
+        (self.tm.slot_of[line] & 0xFF) as usize
     }
 
     #[inline(always)]
-    pub fn dc_apart(&self, i: isize) -> bool {
-        self.tm.page_apart[(i >> 12) as usize] != 0
+    pub fn dc_apart(&self, i: usize) -> bool {
+        self.tm.page_apart[i >> 12] != 0
             && self.dc_slot1(i >> 5) != 0
-            && self.tm.dline[(self.dc_slot1(i >> 5) - 1) as usize].shadowed
+            && self.tm.dline[self.dc_slot1(i >> 5) - 1].shadowed
     }
 
     // --- ARM9 instruction cache contents (timing.nim IcLine) ------------------
 
     #[inline(never)]
-    pub fn ic_keep(&mut self, line: isize) {
+    pub fn ic_keep(&mut self, line: usize) {
         let s = self.tm.icache.set_slots(line as u32);
-        for i in s..s + 4 {
-            let iu = i as usize;
+        for iu in s..s + 4 {
             if self.tm.iline[iu].line1 == (line + 1) as u32 && !self.tm.iline[iu].kept {
-                let slot = self.dc_slot1(line) - 1;
-                if slot >= 0 && self.tm.dline[slot as usize].shadowed {
-                    let ram = self.tm.dline[slot as usize].ram; // memory's side
+                let slot1 = self.dc_slot1(line);
+                if slot1 != 0 && self.tm.dline[slot1 - 1].shadowed {
+                    let ram = self.tm.dline[slot1 - 1].ram; // memory's side
                     self.tm.iline[iu].code = ram;
                 } else {
-                    let b = (line * 32) as usize;
+                    let b = line * 32;
                     self.tm.iline[iu].code.copy_from_slice(&self.main_ram[b..b + 32]);
                 }
                 self.tm.iline[iu].kept = true;
                 self.page_apart_now(line >> 7);
-                self.tm.page_apart[(line >> 7) as usize] += 1;
+                self.tm.page_apart[line >> 7] += 1;
                 self.idle_epoch += 1;
             }
         }
     }
 
-    pub fn ic_drop(&mut self, slot: isize) {
-        let s = slot as usize;
+    pub fn ic_drop(&mut self, slot: usize) {
+        let s = slot;
         let line1 = self.tm.iline[s].line1;
         if line1 != 0 {
             self.tm.slot_of[(line1 - 1) as usize] -= IC_ONE;
             if self.tm.iline[s].kept {
-                self.tm.page_apart[((line1 - 1) as isize >> 7) as usize] -= 1;
+                self.tm.page_apart[(line1 - 1) as usize >> 7] -= 1;
             }
         }
         self.tm.iline[s].line1 = 0;
@@ -378,32 +386,32 @@ impl Nds {
 
     pub fn ic_invalidate_all(&mut self) {
         for slot in 0..self.tm.iline.len() {
-            self.ic_drop(slot as isize);
+            self.ic_drop(slot);
         }
         self.tm.icache.invalidate();
     }
 
-    pub fn dc_shadow(&mut self, slot: isize) {
-        let s = slot as usize;
+    pub fn dc_shadow(&mut self, slot: usize) {
+        let s = slot;
         if !self.tm.dline[s].shadowed {
             let b = (self.tm.dline[s].line1 - 1) as usize * 32;
             self.tm.dline[s].ram.copy_from_slice(&self.main_ram[b..b + 32]);
             self.tm.dline[s].shadowed = true;
             self.tm.shadows += 1;
-            let p = ((self.tm.dline[s].line1 - 1) as isize) >> 7;
+            let p = (self.tm.dline[s].line1 - 1) as usize >> 7;
             self.page_apart_now(p);
-            self.tm.page_apart[(((self.tm.dline[s].line1 - 1) as isize) >> 7) as usize] += 1;
+            self.tm.page_apart[p] += 1;
         }
     }
 
-    pub fn dc_drop(&mut self, slot: isize, write_back: bool) {
-        let s = slot as usize;
+    pub fn dc_drop(&mut self, slot: usize, write_back: bool) {
+        let s = slot;
         let line1 = self.tm.dline[s].line1;
         if line1 == 0 {
             return;
         }
         if write_back && self.tm.dline[s].dirty && self.tm.slot_of[(line1 - 1) as usize] >= IC_ONE {
-            self.ic_keep((line1 - 1) as isize); // the CPU's copy reaches memory
+            self.ic_keep((line1 - 1) as usize); // the CPU's copy reaches memory
         }
         if self.tm.dline[s].shadowed {
             if !(write_back && self.tm.dline[s].dirty) {
@@ -411,24 +419,24 @@ impl Nds {
                 self.main_ram[b..b + 32].copy_from_slice(&self.tm.dline[s].ram);
             }
             self.tm.shadows -= 1;
-            self.tm.page_apart[(((line1 - 1) as isize) >> 7) as usize] -= 1;
+            self.tm.page_apart[(line1 - 1) as usize >> 7] -= 1;
         }
         self.tm.slot_of[(line1 - 1) as usize] = self.tm.slot_of[(line1 - 1) as usize] & 0xFF00u16;
         self.tm.dline[s] = DcLine::default();
     }
 
-    pub fn dc_clean(&mut self, slot: isize) {
-        let s = slot as usize;
+    pub fn dc_clean(&mut self, slot: usize) {
+        let s = slot;
         if self.tm.dline[s].dirty {
-            let line = (self.tm.dline[s].line1 - 1) as isize;
-            if self.tm.slot_of[line as usize] >= IC_ONE {
+            let line = (self.tm.dline[s].line1 - 1) as usize;
+            if self.tm.slot_of[line] >= IC_ONE {
                 self.ic_keep(line); // the CPU's copy reaches memory
             }
             self.tm.dline[s].dirty = false;
             if self.tm.dline[s].shadowed {
                 self.tm.dline[s].shadowed = false;
                 self.tm.shadows -= 1;
-                self.tm.page_apart[(((self.tm.dline[s].line1 - 1) as isize) >> 7) as usize] -= 1;
+                self.tm.page_apart[(self.tm.dline[s].line1 - 1) as usize >> 7] -= 1;
             }
         }
     }
@@ -438,23 +446,23 @@ impl Nds {
         self.dc_drop(slot, true);
         if (a >> 24) == 2 {
             let line = (a & 0x3FFFFF) >> 5;
-            let other = self.dc_slot1(line as isize);
+            let other = self.dc_slot1(line as usize);
             if other != 0 {
                 // the same RAM line cached under another mirror: one copy kept (Assumed)
                 self.dc_drop(other - 1, true);
                 self.tm.dcache.clear_slot(other - 1);
             }
-            self.tm.dline[slot as usize].line1 = line + 1;
-            self.tm.dline[slot as usize].tag1 = (a >> 5) + 1;
+            self.tm.dline[slot].line1 = line + 1;
+            self.tm.dline[slot].tag1 = (a >> 5) + 1;
             self.tm.slot_of[line as usize] = (self.tm.slot_of[line as usize] & 0xFF00u16) | (slot + 1) as u16;
         }
     }
 
-    pub fn dc_mem_read<const width: isize>(&mut self, i: isize) -> u32 {
-        let slot = self.dc_slot1(i >> 5) - 1;
-        if slot >= 0 && self.tm.dline[slot as usize].shadowed {
-            let j = (i & 31) as usize;
-            let r = &self.tm.dline[slot as usize].ram;
+    pub fn dc_mem_read<const width: isize>(&mut self, i: usize) -> u32 {
+        let slot1 = self.dc_slot1(i >> 5);
+        if slot1 != 0 && self.tm.dline[slot1 - 1].shadowed {
+            let j = i & 31;
+            let r = &self.tm.dline[slot1 - 1].ram;
             if width == 32 {
                 (r[j] as u32) | ((r[j + 1] as u32) << 8) | ((r[j + 2] as u32) << 16) | ((r[j + 3] as u32) << 24)
             } else if width == 16 {
@@ -468,7 +476,7 @@ impl Nds {
             } else if width == 16 {
                 rd16(&self.main_ram, i)
             } else {
-                self.main_ram[i as usize] as u32
+                self.main_ram[i] as u32
             }
         }
     }
@@ -488,10 +496,10 @@ fn dc_put<const width: isize>(b: &mut [u8], o: usize, v: u32) {
 }
 
 impl Nds {
-    pub fn dc_write<const width: isize>(&mut self, i: isize, v: u32, through: bool, write_back: bool) {
+    pub fn dc_write<const width: isize>(&mut self, i: usize, v: u32, through: bool, write_back: bool) {
         let slot = self.dc_slot1(i >> 5) - 1;
-        let s = slot as usize;
-        let cpu = i as usize; // `cpu`: main_ram at i
+        let s = slot;
+        let cpu = i; // `cpu`: main_ram at i
         if through {
             if write_back || self.tm.dline[s].dirty {
                 if !self.tm.dline[s].dirty {
@@ -502,18 +510,18 @@ impl Nds {
             } else {
                 dc_put::<width>(&mut self.main_ram, cpu, v);
                 if self.tm.dline[s].shadowed {
-                    dc_put::<width>(&mut self.tm.dline[s].ram, (i & 31) as usize, v);
+                    dc_put::<width>(&mut self.tm.dline[s].ram, i & 31, v);
                 }
             }
         } else {
             self.dc_shadow(slot);
-            dc_put::<width>(&mut self.tm.dline[s].ram, (i & 31) as usize, v);
+            dc_put::<width>(&mut self.tm.dline[s].ram, i & 31, v);
         }
     }
 
     pub fn dc_invalidate_all(&mut self) {
         for slot in 0..self.tm.dline.len() {
-            self.dc_drop(slot as isize, false);
+            self.dc_drop(slot, false);
         }
         self.tm.dcache.invalidate();
     }
@@ -574,10 +582,10 @@ impl Nds {
     }
 
     #[inline(never)]
-    pub fn pu_refuse9(&mut self, a: u32, kind: isize, key: u32) -> bool {
+    pub fn pu_refuse9(&mut self, a: u32, kind: PuAccess, key: u32) -> bool {
         let priv_ = (key & 0x8000_0000u32) == 0;
         let need = match kind {
-            2 => {
+            PuAccess::paWrite => {
                 if priv_ {
                     PERM_PRIV_W
                 } else {
@@ -592,22 +600,32 @@ impl Nds {
                 }
             }
         };
-        if self.tm.allowed(&self.cp15, a, need, kind == 0) {
+        if self.tm.allowed(&self.cp15, a, need, kind == PuAccess::paExec) {
             self.pu_ok[kind as usize] = key;
             return false;
         }
         if self.dma9.dma_access {
             return false;
         }
-        self.arm9.abort = if kind == 0 { cpu::ABORT_PREFETCH } else { cpu::ABORT_DATA };
+        self.arm9.abort = if kind == PuAccess::paExec { cpu::ABORT_PREFETCH } else { cpu::ABORT_DATA };
         true
     }
 
+    /// `kind`: a `PuAccess` as an integer.
     #[inline(always)]
     pub fn pu_check9<const kind: isize>(&mut self, a: u32) -> bool {
         let user = (self.arm9.cpsr & 0x1F) == 0x10 && !self.arm9.bank_xfer;
         let key = (a >> 12) | (if user { 0x8000_0000u32 } else { 0u32 });
-        if key == self.pu_ok[kind as usize] { false } else { self.pu_refuse9(a, kind, key) }
+        if key == self.pu_ok[kind as usize] {
+            false
+        } else {
+            let access = match kind {
+                0 => PuAccess::paExec,
+                1 => PuAccess::paRead,
+                _ => PuAccess::paWrite,
+            };
+            self.pu_refuse9(a, access, key)
+        }
     }
 
     // --- ARM9 data TLB ----------------------------------------------------------
@@ -628,13 +646,13 @@ impl Nds {
         }
         let li = (i as u16) | (if write { 0x8000u16 } else { 0u16 });
         if (kind & 3) == DT_MAIN || ((kind & 3) == DT_UNC && self.tm.data_cachable(a)) {
-            if self.dtlb_dlogged < DTLB_LOG as isize {
-                self.dtlb_dlog[self.dtlb_dlogged as usize] = li;
+            if self.dtlb_dlogged < DTLB_LOG {
+                self.dtlb_dlog[self.dtlb_dlogged] = li;
             }
             self.dtlb_dlogged += 1;
         } else {
-            if self.dtlb_logged < DTLB_LOG as isize {
-                self.dtlb_log[self.dtlb_logged as usize] = li;
+            if self.dtlb_logged < DTLB_LOG {
+                self.dtlb_log[self.dtlb_logged] = li;
             }
             self.dtlb_logged += 1;
         }
@@ -694,7 +712,7 @@ impl Nds {
                 }
                 self.charge9_tcm(a, true);
             }
-            return rd!(self.itcm, (a & 0x7FFF) as isize);
+            return rd!(self.itcm, (a & 0x7FFF) as usize);
         }
         if self.in_dtcm(a, false) {
             if cpu {
@@ -703,7 +721,7 @@ impl Nds {
             if timed {
                 self.charge9_tcm(a, false);
             }
-            let i = ((a - self.cp15.dtcm_base) & 0x3FFF) as isize;
+            let i = ((a - self.cp15.dtcm_base) & 0x3FFF) as usize;
             return rd!(self.dtcm, i);
         }
         if timed {
@@ -721,7 +739,7 @@ impl Nds {
                         self.dtlb_fill9(a, false, DT_UNC);
                     }
                 }
-                let i = (a & 0x3FFFFF) as isize;
+                let i = (a & 0x3FFFFF) as usize;
                 if self.dc_apart(i) && !self.dc_hit(a, self.dc_slot1(i >> 5) - 1) {
                     self.dc_mem_read::<width>(i)
                 } else {
@@ -772,7 +790,7 @@ impl Nds {
                 if cpu {
                     self.dev9 = true;
                 }
-                let mut off: isize = 0;
+                let mut off: usize = 0;
                 let r = vram::arm9_region(a, &mut off);
                 // PORT: dropped when defined(nds_cap_survey)
                 if width == 32 {
@@ -801,7 +819,7 @@ impl Nds {
             }
             0xFF => {
                 if a >= 0xFFFF0000u32 {
-                    rd!(self.bios9, (a & 0xFFF) as isize)
+                    rd!(self.bios9, (a & 0xFFF) as usize)
                 } else {
                     0u32
                 }
@@ -854,7 +872,7 @@ impl Nds {
             if timed {
                 self.charge9_tcm(a, false);
             }
-            let i = ((a - self.cp15.dtcm_base) & 0x3FFF) as isize;
+            let i = ((a - self.cp15.dtcm_base) & 0x3FFF) as usize;
             wr!(self.dtcm, i, self.idle_epoch9);
             return;
         }
@@ -874,10 +892,10 @@ impl Nds {
                         | (if self.tm.data_buffered(a) { DT_BUF } else { 0u32 });
                     self.dtlb_fill9(a, true, kind);
                 }
-                let i = (a & 0x3FFFFF) as isize;
-                let held = self.tm.slot_of[(i >> 5) as usize];
-                let slot = (held & 0xFF) as isize;
-                if held == 0 || (slot != 0 && self.tm.dline[(slot - 1) as usize].dirty && self.dc_hit(a, slot - 1)) {
+                let i = (a & 0x3FFFFF) as usize;
+                let held = self.tm.slot_of[i >> 5];
+                let slot = (held & 0xFF) as usize;
+                if held == 0 || (slot != 0 && self.tm.dline[slot - 1].dirty && self.dc_hit(a, slot - 1)) {
                     wr!(self.main_ram, i, self.idle_epoch); // uncached, or a store into an already dirty line
                 } else if slot == 0 {
                     self.ic_keep(i >> 5); // only the instruction cache holds the line
@@ -924,7 +942,7 @@ impl Nds {
                     // the lines of the OBJs it moves
                     let is_a = (a & 0x400) == 0;
                     if (a >> 24) == 7 {
-                        let k = ((i & 0x3FF) >> 1) as isize;
+                        let k = ((i & 0x3FF) >> 1);
                         let (e, oam) = if is_a {
                             (&mut self.gpu.engine_a, &mut self.gpu.oam[..512])
                         } else {
@@ -953,7 +971,7 @@ impl Nds {
             }
             0x06 => {
                 if width != 8 {
-                    let mut off: isize = 0;
+                    let mut off: usize = 0;
                     let r = vram::arm9_region(a, &mut off);
                     if width == 32 {
                         self.gpu.vram.write32(r, off, v);
@@ -973,7 +991,7 @@ impl Nds {
         match a >> 24 {
             0x02 => {
                 let line = (a & 0x3FFFFF) >> 5;
-                self.tm.iline[slot as usize].line1 = line + 1;
+                self.tm.iline[slot].line1 = line + 1;
                 self.tm.slot_of[line as usize] += IC_ONE;
             }
             0x03 | 0x05 | 0x06 | 0x07 => {
@@ -983,10 +1001,10 @@ impl Nds {
                 for k in 0u32..=7 {
                     let w = self.read9::<32, false, false>(base + 4 * k);
                     for j in 0u32..=3 {
-                        self.tm.iline[slot as usize].code[(4 * k + j) as usize] = (w >> (8 * j)) as u8;
+                        self.tm.iline[slot].code[(4 * k + j) as usize] = (w >> (8 * j)) as u8;
                     }
                 }
-                self.tm.iline[slot as usize].kept = true;
+                self.tm.iline[slot].kept = true;
             }
             _ => {} // BIOS (read-only), I/O and the GBA slot: read live
         }
@@ -1010,7 +1028,7 @@ impl Nds {
             }
         }
         if (a >> 24) == 0x02 {
-            self.dc_mem_read::<width>((a & 0x3FFFFF) as isize)
+            self.dc_mem_read::<width>((a & 0x3FFFFF) as usize)
         } else {
             self.read9::<width, false, false>(a)
         }
@@ -1104,12 +1122,12 @@ macro_rules! dtlb_write9 {
                 return;
             }
             let held = $n.tm.slot_of[(($a & 0x3FFFFF) >> 5) as usize];
-            let ds = (held & 0xFF) as isize;
+            let ds = (held & 0xFF) as usize;
             if held == 0
                 || ((kind & 3) == DT_MAIN
                     && ds != 0
-                    && $n.tm.dline[(ds - 1) as usize].tag1 == ($a >> 5) + 1
-                    && $n.tm.dline[(ds - 1) as usize].dirty)
+                    && $n.tm.dline[ds - 1].tag1 == ($a >> 5) + 1
+                    && $n.tm.dline[ds - 1].dirty)
             {
                 if held != 0 {
                     $n.tm.dcache.last = ($a >> 5) + 1;
@@ -1137,9 +1155,9 @@ macro_rules! dtlb_write9 {
 impl Nds {
     #[inline(never)]
     pub fn line_clean9(&mut self, a: u32) -> bool {
-        let line = ((a & 0x3FFFFF) >> 5) as isize;
+        let line = ((a & 0x3FFFFF) >> 5) as usize;
         let ds = self.dc_slot1(line);
-        if ds != 0 && self.tm.dline[(ds - 1) as usize].shadowed {
+        if ds != 0 && self.tm.dline[ds - 1].shadowed {
             return false;
         }
         let slot = self.tm.icache.find_slot(a);
@@ -1181,7 +1199,7 @@ impl Nds {
         }
         self.fetch_line9(a);
         if self.cp15.itcm_enabled && a < self.cp15.itcm_size {
-            return rd!(self.itcm, (a & 0x7FFF) as isize);
+            return rd!(self.itcm, (a & 0x7FFF) as usize);
         }
         // PORT: `ic_code(a, int(size) * 8)`: the width as a branch (no const
         // arithmetic on generic parameters).
@@ -1191,10 +1209,10 @@ impl Nds {
             if self.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] != 0 {
                 return if size == 4 { self.ic_code::<32>(a) } else { self.ic_code::<16>(a) };
             }
-            return rd!(self.main_ram, (a & 0x3FFFFF) as isize);
+            return rd!(self.main_ram, (a & 0x3FFFFF) as usize);
         }
         if a >= 0xFFFF0000u32 {
-            return rd!(self.bios9, (a & 0xFFF) as isize);
+            return rd!(self.bios9, (a & 0xFFF) as usize);
         }
         self.dev9 = true; // code in shared WRAM or a device (VRAM, ...)
         if size == 4 { self.ic_code::<32>(a) } else { self.ic_code::<16>(a) }
@@ -1471,7 +1489,7 @@ impl ArmBus for Arm9Bus {
                     if op2 == 1 {
                         n.tm.dcache.find_slot(v)
                     } else if op2 == 2 {
-                        n.tm.dcache.set_index_slot(v)
+                        n.tm.dcache.set_index_slot(v) as isize
                     } else {
                         -1
                     }
@@ -1483,8 +1501,8 @@ impl ArmBus for Arm9Bus {
                         } else if op2 == 1 {
                             let slot = n.tm.icache.find_slot(v);
                             if slot >= 0 {
-                                n.ic_drop(slot);
-                                n.tm.icache.clear_slot(slot);
+                                n.ic_drop(slot as usize);
+                                n.tm.icache.clear_slot(slot as usize);
                             }
                         }
                     }
@@ -1501,22 +1519,22 @@ impl ArmBus for Arm9Bus {
                         } else if op2 == 1 {
                             let slot = dslot(&*n);
                             if slot >= 0 {
-                                n.dc_drop(slot, false);
-                                n.tm.dcache.clear_slot(slot);
+                                n.dc_drop(slot as usize, false);
+                                n.tm.dcache.clear_slot(slot as usize);
                             }
                         }
                     }
                     10 => {
                         let slot = dslot(&*n);
                         if slot >= 0 {
-                            n.dc_clean(slot);
+                            n.dc_clean(slot as usize);
                         }
                     }
                     14 => {
                         let slot = dslot(&*n);
                         if slot >= 0 {
-                            n.dc_drop(slot, true);
-                            n.tm.dcache.clear_slot(slot);
+                            n.dc_drop(slot as usize, true);
+                            n.tm.dcache.clear_slot(slot as usize);
                         }
                     }
                     _ => {}

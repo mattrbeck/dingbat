@@ -2,8 +2,8 @@
 
 use crate::nds::*;
 
-pub const KB: isize = 1024;
-pub const FLASH_SIZES: [isize; 4] = [256 * KB, 512 * KB, 1024 * KB, 8192 * KB];
+pub const KB: usize = 1024;
+pub const FLASH_SIZES: [usize; 4] = [256 * KB, 512 * KB, 1024 * KB, 8192 * KB];
 pub const FOOTER_MARK: &[u8] = b"|<--Snip above here to create a raw sav by excluding this ";
 
 pub fn new_backup() -> Backup {
@@ -18,7 +18,7 @@ pub fn addr_bytes(k: BackupKind) -> isize {
     }
 }
 
-pub fn chip_size(k: BackupKind, have: isize) -> isize {
+pub fn chip_size(k: BackupKind, have: usize) -> usize {
     match k {
         bkEeprom512 => 512,
         bkEeprom => {
@@ -45,38 +45,32 @@ pub fn chip_size(k: BackupKind, have: isize) -> isize {
     }
 }
 
-pub fn image_len(save: &[u8]) -> isize {
-    let len = save.len() as isize;
+pub fn image_len(save: &[u8]) -> usize {
+    let len = save.len();
     let result = len;
-    let m = FOOTER_MARK.len() as isize;
-    for i in core::cmp::max(0, len - 1024)..=(len - m) {
-        let mut hit = true;
-        for k in 0..m {
-            if save[(i + k) as usize] != FOOTER_MARK[k as usize] {
-                hit = false;
-                break;
+    let m = FOOTER_MARK.len();
+    if len >= m {
+        for i in len.saturating_sub(1024)..=(len - m) {
+            if save[i..i + m] == *FOOTER_MARK {
+                return i;
             }
-        }
-        if hit {
-            return i;
         }
     }
     result
 }
 
-pub fn is_padding(d: &[u8], size: isize) -> bool {
+pub fn is_padding(d: &[u8], size: usize) -> bool {
     let mut ff = true;
     let mut zero = true;
     let mut mirror = true;
-    for i in size..d.len() as isize {
-        let iu = i as usize;
+    for iu in size..d.len() {
         if d[iu] != 0xFF {
             ff = false;
         }
         if d[iu] != 0x00 {
             zero = false;
         }
-        if size == 0 || d[iu] != d[(i % size) as usize] {
+        if size == 0 || d[iu] != d[iu % size] {
             mirror = false;
         }
     }
@@ -85,7 +79,7 @@ pub fn is_padding(d: &[u8], size: isize) -> bool {
 
 impl Backup {
     pub fn fit(&mut self, k: BackupKind) {
-        let have = self.data.len() as isize;
+        let have = self.data.len();
         let size = chip_size(k, have);
         self.kind = k;
         if have == size {
@@ -98,9 +92,9 @@ impl Backup {
                 self.dropped, size
             );
         }
-        self.data.resize(size as usize, 0);
+        self.data.resize(size, 0);
         for i in have..size {
-            self.data[i as usize] = 0xFF;
+            self.data[i] = 0xFF;
         }
         if self.loaded && self.dropped == 0 {
             self.dirty = true;
@@ -109,8 +103,8 @@ impl Backup {
 
     pub fn set_data(&mut self, save: Vec<u8>) {
         let n = image_len(&save);
-        self.data = save[0..n as usize].to_vec();
-        self.dirty = n != save.len() as isize;
+        self.data = save[0..n].to_vec();
+        self.dirty = n != save.len();
         self.loaded = n > 0;
         self.written = false;
         self.flash_cmds = false;
@@ -143,7 +137,7 @@ impl Backup {
     }
 
     pub fn flash_id(&self) -> [u8; 3] {
-        let n = self.data.len() as isize;
+        let n = self.data.len();
         if n == 8192 * KB {
             [0xC2u8, 0x20, 0x17]
         } else if n == 1024 * KB {
@@ -155,11 +149,11 @@ impl Backup {
         }
     }
 
-    pub fn page_size(&self) -> isize {
+    pub fn page_size(&self) -> usize {
         match self.kind {
             bkEeprom512 => 16,
             bkEeprom => {
-                if self.data.len() as isize <= 8 * KB {
+                if self.data.len() <= 8 * KB {
                     32
                 } else {
                     128
@@ -170,11 +164,11 @@ impl Backup {
         }
     }
 
-    pub fn protected(&self, i: isize) -> bool {
+    pub fn protected(&self, i: usize) -> bool {
         if self.kind == bkFlash {
             return false;
         }
-        let len = self.data.len() as isize;
+        let len = self.data.len();
         match (self.status >> 2) & 3 {
             0 => false,
             1 => i >= len - len / 4,
@@ -184,18 +178,18 @@ impl Backup {
     }
 
     #[inline]
-    pub fn mask_addr(&self, a: u32) -> isize {
-        if self.data.len() == 0 { 0 } else { (a % (self.data.len() as u32)) as isize }
+    pub fn mask_addr(&self, a: u32) -> usize {
+        if self.data.len() == 0 { 0 } else { (a % (self.data.len() as u32)) as usize }
     }
 
     pub fn reach(&mut self) {
-        if self.detected && self.kind == bkFlash && self.address as isize >= self.data.len() as isize {
+        if self.detected && self.kind == bkFlash && self.address as usize >= self.data.len() {
             for s in FLASH_SIZES {
-                if s > self.address as isize {
-                    let had = self.data.len() as isize;
-                    self.data.resize(s as usize, 0);
+                if s > self.address as usize {
+                    let had = self.data.len();
+                    self.data.resize(s, 0);
                     for i in had..s {
-                        self.data[i as usize] = 0xFF;
+                        self.data[i] = 0xFF;
                     }
                     return;
                 }
@@ -216,17 +210,17 @@ impl Backup {
         }
     }
 
-    pub fn to_eeprom128k(&mut self, i: isize, v: u8) -> bool {
-        if !self.detected || self.flash_cmds || (v & !self.data[i as usize]) == 0 {
+    pub fn to_eeprom128k(&mut self, i: usize, v: u8) -> bool {
+        if !self.detected || self.flash_cmds || (v & !self.data[i]) == 0 {
             return false;
         }
-        for k in 128 * KB..self.data.len() as isize {
-            if self.data[k as usize] != 0xFF {
+        for k in 128 * KB..self.data.len() {
+            if self.data[k] != 0xFF {
                 return false;
             }
         }
         self.kind = bkEeprom128k;
-        self.data.resize((128 * KB) as usize, 0);
+        self.data.resize(128 * KB, 0);
         self.detected = false;
         true
     }
@@ -241,7 +235,7 @@ impl Backup {
                     self.dummy -= 1;
                     return 0xFF;
                 }
-                result = if self.data.len() > 0 { self.data[i as usize] } else { 0xFF };
+                result = if self.data.len() > 0 { self.data[i] } else { 0xFF };
             }
             0x02 | 0x0A => {
                 if (self.status & 2) != 0 && self.data.len() > 0 {
@@ -252,8 +246,7 @@ impl Backup {
                         self.flash_cmds = true;
                     }
                     if !self.protected(i) {
-                        self.data[i as usize] =
-                            if self.kind == bkFlash && self.cmd == 0x02 { self.data[i as usize] & v } else { v };
+                        self.data[i] = if self.kind == bkFlash && self.cmd == 0x02 { self.data[i] & v } else { v };
                         self.dirty = true;
                         self.written = true;
                     }
@@ -304,8 +297,8 @@ impl Backup {
         }
         self.reach();
         let base = self.mask_addr(self.address & !(size - 1));
-        for i in 0..core::cmp::min(size as isize, self.data.len() as isize - base) {
-            self.data[(base + i) as usize] = 0xFF;
+        for i in 0..core::cmp::min(size as usize, self.data.len() - base) {
+            self.data[base + i] = 0xFF;
         }
         self.dirty = true;
         self.written = true;

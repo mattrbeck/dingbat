@@ -192,11 +192,11 @@ impl Wifi {
 }
 
 pub fn us_to_cycles(us: i64) -> i64 {
-    (us * sched::MASTER_HZ as i64 + 999_999) / 1_000_000
+    (us * sched::MASTER_HZ + 999_999) / 1_000_000
 }
 
 pub fn cycles_to_us(c: i64) -> i64 {
-    let hz = sched::MASTER_HZ as i64;
+    let hz = sched::MASTER_HZ;
     (c / hz) * 1_000_000 + ((c % hz) * 1_000_000) / hz
 }
 

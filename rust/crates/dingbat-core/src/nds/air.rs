@@ -114,7 +114,7 @@ impl AirLink {
             for m in self.machines.iter_mut() {
                 m.frame_done = false;
             }
-            self.step(sched::FRAME_CYCLES as i64);
+            self.step(sched::FRAME_CYCLES);
         }
     }
 }

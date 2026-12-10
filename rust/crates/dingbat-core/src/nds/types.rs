@@ -129,7 +129,7 @@ nds_struct! {
         pub rr: Vec<u8>,
         pub set_mask: u32,
         pub last: u32,
-        pub victim: isize,
+        pub victim: usize,
     }
 }
 
@@ -326,12 +326,12 @@ nds_struct! {
 
 // ---- mem/vram.nim ----
 
-pub const VRAM_TOTAL: isize = 656 * 1024;
-pub const BLOCK_SHIFT: isize = 10;
-pub const ZERO_BASE: isize = VRAM_TOTAL;
-pub const VRAM_BLOCKS: usize = ((VRAM_TOTAL >> BLOCK_SHIFT) + 1) as usize;
-pub const TOUCH_WORDS: usize = (VRAM_BLOCKS + 63) / 64;
-pub const TOUCH_ALL: isize = (TOUCH_WORDS * 64 - 1) as isize;
+pub const VRAM_TOTAL: usize = 656 * 1024;
+pub const BLOCK_SHIFT: usize = 10;
+pub const ZERO_BASE: usize = VRAM_TOTAL;
+pub const VRAM_BLOCKS: usize = (VRAM_TOTAL >> BLOCK_SHIFT) + 1;
+pub const TOUCH_WORDS: usize = VRAM_BLOCKS.div_ceil(64);
+pub const TOUCH_ALL: usize = TOUCH_WORDS * 64 - 1;
 
 pub type Touch = [u64; TOUCH_WORDS];
 
@@ -374,7 +374,7 @@ nds_struct! {
     /// gone: `pages`/`pbase` are `v.fast[region]`/`v.pbase[region]`, and
     /// rd8/rd16/rd32/fetch8 take `(w, v: &Vram, touch: &mut Touch, ...)`.
     pub struct RegionView {
-        pub mask: isize,
+        pub mask: usize,
         pub region: VramRegion,
     }
 }
@@ -585,7 +585,7 @@ nds_struct! {
         pub written: bool,
         pub flash_cmds: bool,
         pub force: BackupKind,
-        pub dropped: isize,
+        pub dropped: usize,
     }
 }
 
@@ -618,7 +618,7 @@ nds_struct! {
         pub romctrl: u32,
         pub command: [u8; 8],
         pub buf: Vec<u8>,
-        pub pos: isize,
+        pub pos: usize,
         pub last_word: u32,
         pub owner_arm7: bool,
         pub backup: Backup,
@@ -1038,8 +1038,8 @@ nds_struct! {
         pub mos_bgx: [i32; 2],
         pub mos_bgy: [i32; 2],
         pub mmem_fifo: [u16; MMEM_FIFO_WORDS * 2],
-        pub mmem_rd: isize,
-        pub mmem_n: isize,
+        pub mmem_rd: usize,
+        pub mmem_n: usize,
         pub mmem_last: u16,
         pub mmem_line: [u16; 256],
         pub bgpix: [[u16; 256]; 4],
@@ -1141,7 +1141,7 @@ nds_struct! {
         pub capturing: bool,
         pub mmem_need: isize,
         pub powcnt1: u16,
-        pub vcount: isize,
+        pub vcount: usize,
         pub in_hblank: bool,
         pub in_vblank: bool,
         pub stat9: DispStat,
@@ -1149,7 +1149,7 @@ nds_struct! {
         pub top: Vec<u16> = zeroed(256 * 192),
         pub bottom: Vec<u16> = zeroed(256 * 192),
         pub frame_count: isize,
-        pub hd: isize,
+        pub hd: usize,
         pub hd_top: Vec<u16>,
         pub hd_bottom: Vec<u16>,
         pub hd_sub: [u32; 256],
@@ -1232,7 +1232,7 @@ nds_struct! {
 
 nds_struct! {
     pub struct Geometry {
-        pub mode: isize,
+        pub mode: usize,
         pub proj: Mat,
         pub pos: Mat,
         pub vec: Mat,
@@ -1242,9 +1242,9 @@ nds_struct! {
         pub tex_stack: Mat,
         pub pos_stack: [Mat; 32],
         pub vec_stack: [Mat; 32],
-        pub proj_sp: isize,
-        pub pos_sp: isize,
-        pub tex_sp: isize,
+        pub proj_sp: usize,
+        pub pos_sp: usize,
+        pub tex_sp: usize,
         pub stack_error: bool,
         pub vx: i32,
         pub vy: i32,
@@ -1260,9 +1260,9 @@ nds_struct! {
         pub attr: u32,
         pub teximage: u32,
         pub pltt_base: u32,
-        pub prim: isize,
+        pub prim: usize,
         pub vbuf: [Vertex; 4],
-        pub nbuf: isize,
+        pub nbuf: usize,
         pub strip_odd: bool,
         pub strip_shared: bool,
         pub light_vec: [[i32; 3]; 4],
@@ -1283,7 +1283,7 @@ nds_struct! {
         pub hpos: Vec<[i32; 2]>,
         pub polys: Vec<Polygon>,
         pub verts: Vec<Vertex>,
-        pub vram_count: isize,
+        pub vram_count: usize,
         pub overflow: bool,
         pub pos_result: [i32; 4],
         pub vec_result: [i16; 3],
@@ -1293,9 +1293,9 @@ nds_struct! {
 
 // ---- gpu3d/render.nim ----
 
-pub const W: isize = 256;
-pub const H: isize = 192;
-pub const NPIX: isize = W * H;
+pub const W: usize = 256;
+pub const H: usize = 192;
+pub const NPIX: usize = W * H;
 
 nds_struct! {
     pub struct Px {
@@ -1338,11 +1338,11 @@ pub struct RendererOf<const S: usize> {
     pub zero_page: Vec<u8>,
     pub mixed: Vec<Vec<u8>>,
     pub order: Vec<i64>,
-    pub line_cost: [i32; H as usize],
+    pub line_cost: [i32; H],
     pub tc_gen: u64,
     pub tc_pool: Vec<u32>,
-    pub tc_used: isize,
-    pub tc_index: HashMap<u64, isize>,
+    pub tc_used: usize,
+    pub tc_index: HashMap<u64, usize>,
     pub rdlines: u32,
     pub underflow: bool,
 }
@@ -1350,15 +1350,15 @@ pub struct RendererOf<const S: usize> {
 impl<const S: usize> Default for RendererOf<S> {
     fn default() -> Self {
         RendererOf {
-            color: zeroed(NPIX as usize * S * S),
-            px: zeroed(NPIX as usize * S * S),
+            color: zeroed(NPIX * S * S),
+            px: zeroed(NPIX * S * S),
             regs: [0; 40],
             tex_pages: [rpZero; 32],
             pal_pages: [rpZero; 8],
             zero_page: Vec::new(),
             mixed: Vec::new(),
             order: Vec::new(),
-            line_cost: [0; H as usize],
+            line_cost: [0; H],
             tc_gen: 0,
             tc_pool: Vec::new(),
             tc_used: 0,
@@ -1381,14 +1381,14 @@ nds_struct! {
         pub attr: u32,
         pub tex: u32,
         pub pltt: u32,
-        /// PORT: Nim `ptr UncheckedArray[uint32]` into `tc_pool`: its index, -1 = nil.
-        pub tc: isize = -1,
-        pub sw: isize,
-        pub th: isize,
+        /// PORT: Nim `ptr UncheckedArray[uint32]` into `tc_pool`: its index, None = nil.
+        pub tc: Option<usize>,
+        pub sw: usize,
+        pub th: usize,
         pub rep_s: bool,
         pub rep_t: bool,
-        pub fmask_s: isize,
-        pub fmask_t: isize,
+        pub fmask_s: usize,
+        pub fmask_t: usize,
         pub id: u8,
         pub alpha: i32,
         pub mode: u32,
@@ -1454,10 +1454,10 @@ nds_struct! {
 
 nds_struct! {
     pub struct Chain {
-        pub cur: isize,
-        pub nxt: isize,
-        pub dir: isize,
-        pub built: isize,
+        pub cur: usize,
+        pub nxt: usize,
+        pub dir: usize,
+        pub built: Option<usize>,
         pub e: Edge,
     }
 }
@@ -1499,7 +1499,7 @@ nds_struct! {
         pub fifo: VecDeque<FifoEntry>,
         pub pk_cmds: u32,
         pub pk_cmd: u8,
-        pub pk_left: isize,
+        pub pk_left: usize,
         pub ex_params: [u32; 32],
         pub cur_cmd: u8,
         pub cur_end: i64,
@@ -1527,10 +1527,10 @@ nds_struct! {
         pub underflow_next: bool,
         pub line: [u32; 256],
         pub render_t0: i64,
-        pub done_lines: isize,
+        pub done_lines: usize,
         pub scratch_ok: bool,
         pub frame: Vec<u32> = zeroed(256 * 192),
-        pub hd_scale: isize,
+        pub hd_scale: usize,
         pub hpos: Vec<[i32; 2]>,
         pub hd_verts: Vec<Vertex>,
         pub hd2: Option<Box<RendererOf<2>>>,
@@ -1546,7 +1546,7 @@ nds_struct! {
         pub gpu_tex_ver: u32,
         pub gpu_tex_gen: u64,
         pub gpu_late: Vec<Vec<u32>>,
-        pub gpu_late_line: Vec<isize>,
+        pub gpu_late_line: Vec<usize>,
         pub gpu_late_frame: isize,
         pub gpu_frame: isize,
         pub gpu_skip: bool,
@@ -1756,8 +1756,8 @@ nds_struct! {
         pub wtlb9: Vec<DtlbEntry> = vec![DtlbEntry::default(); DTLB_SIZE],
         pub dtlb_log: [u16; DTLB_LOG],
         pub dtlb_dlog: [u16; DTLB_LOG],
-        pub dtlb_logged: isize,
-        pub dtlb_dlogged: isize,
+        pub dtlb_logged: usize,
+        pub dtlb_dlogged: usize,
         pub mmem_armed: [bool; 4],
         pub frame_done: bool,
         pub sleeping: bool,

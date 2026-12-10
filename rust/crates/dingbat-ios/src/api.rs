@@ -870,7 +870,7 @@ fn nds_flush(st: &mut State) {
 // blocking backstop past 4096.
 
 pub const NDS_AUDIO_RATE: isize = (nds::spu::SAMPLE_RATE + 0.5) as isize; // 32728 (32728.498)
-pub const NDS_FRAME_SAMPLES: isize = nds::sched::FRAME_CYCLES / nds::spu::SPU_TICK_CYCLES; // 547 a frame
+pub const NDS_FRAME_SAMPLES: isize = (nds::sched::FRAME_CYCLES / nds::spu::SPU_TICK_CYCLES) as isize; // 547 a frame
 const NDS_SYNC_AHEAD_BYTES: u32 = 512u32 * 8;
 const NDS_SYNC_BACKSTOP_BYTES: u32 = 4096u32 * 8;
 
@@ -898,7 +898,7 @@ fn nds_queue_audio(st: &mut State) {
         ..
     } = &mut *st;
     let n_ = cores.nds_();
-    let made = n_.spu.sample_count();
+    let made = n_.spu.sample_count() as isize;
     let n = if n_.asleep() { isize::max(made, NDS_FRAME_SAMPLES) } else { made };
     if n == 0 {
         return;

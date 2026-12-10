@@ -29,8 +29,8 @@ use dingbat_core::nds::{Nds, backup, boot, gpu, nds, savestate, spu};
 pub const NDS_W: isize = 256; // the picture: top screen over bottom
 pub const NDS_SCREEN_H: isize = 192;
 pub const NDS_H: isize = 2 * NDS_SCREEN_H;
-pub const NDS_FRAME_CYCLES: isize = dingbat_core::nds::sched::FRAME_CYCLES; // master cycles a frame (59.8261 Hz)
-pub const NDS_MASTER_HZ: isize = dingbat_core::nds::sched::MASTER_HZ;
+pub const NDS_FRAME_CYCLES: isize = dingbat_core::nds::sched::FRAME_CYCLES as isize; // master cycles a frame (59.8261 Hz)
+pub const NDS_MASTER_HZ: isize = dingbat_core::nds::sched::MASTER_HZ as isize;
 /// Frames between battery writes while the game keeps writing its chip
 /// (a GB/GBA battery is written every frame; a DS save is up to 8 MB)
 const NDS_SAVE_EVERY: isize = 60;
@@ -531,7 +531,7 @@ pub fn compose(g: &mut NdsGame, dst: &mut Vec<u16>, hd: bool) {
 // sample frames: ahead past 512 queued, blocking backstop past 4096.
 
 pub const NDS_AUDIO_RATE: isize = (spu::SAMPLE_RATE + 0.5) as isize; // 32728 (32728.498)
-const NDS_FRAME_SAMPLES: isize = NDS_FRAME_CYCLES / spu::SPU_TICK_CYCLES; // 547 a frame
+const NDS_FRAME_SAMPLES: isize = NDS_FRAME_CYCLES / spu::SPU_TICK_CYCLES as isize; // 547 a frame
 const NDS_SYNC_AHEAD_BYTES: u32 = 512u32 * 8;
 const NDS_SYNC_BACKSTOP_BYTES: u32 = 4096u32 * 8;
 
@@ -567,7 +567,7 @@ pub fn audio_ahead(g: &mut NdsGame) -> bool {
 /// the SPU makes nothing, so a frame of silence keeps the device clock
 /// pacing frames at real speed.
 pub fn queue_audio(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bool) {
-    let made = g.core.spu.sample_count();
+    let made = g.core.spu.sample_count() as isize;
     let n = if g.core.asleep() { core::cmp::max(made, NDS_FRAME_SAMPLES) } else { made };
     if n == 0 {
         return;

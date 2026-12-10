@@ -97,23 +97,23 @@ impl Cart {
         }
     }
 
-    pub fn fill_chip_id(&mut self, len: isize) {
+    pub fn fill_chip_id(&mut self, len: usize) {
         for i in 0..len {
-            self.buf[i as usize] = ((self.chip_id >> (8 * (i & 3))) & 0xFF) as u8;
+            self.buf[i] = ((self.chip_id >> (8 * (i & 3))) & 0xFF) as u8;
         }
     }
 
-    pub fn reply_raw(&mut self, cmd: [u8; 8], len: isize) {
+    pub fn reply_raw(&mut self, cmd: [u8; 8], len: usize) {
         match cmd[0] {
             0x00 => {
                 for i in 0..len {
-                    self.buf[i as usize] = self.rom_byte(i & 0xFFF);
+                    self.buf[i] = self.rom_byte((i & 0xFFF) as isize);
                 }
             }
             0x90 => self.fill_chip_id(len),
             0x3C => {
                 for i in 0..len {
-                    self.buf[i as usize] = 0xFF;
+                    self.buf[i] = 0xFF;
                 }
                 if self.key1_table.len() > 0 {
                     self.mode = cmKey1;
@@ -121,13 +121,13 @@ impl Cart {
             }
             _ => {
                 for i in 0..len {
-                    self.buf[i as usize] = 0xFF;
+                    self.buf[i] = 0xFF;
                 }
             }
         }
     }
 
-    pub fn reply_key1(&mut self, wire: [u8; 8], len: isize) -> [u8; 8] {
+    pub fn reply_key1(&mut self, wire: [u8; 8], len: usize) -> [u8; 8] {
         let mut lo = ((wire[4] as u32) << 24) | ((wire[5] as u32) << 16) | ((wire[6] as u32) << 8) | wire[7] as u32;
         let mut hi = ((wire[0] as u32) << 24) | ((wire[1] as u32) << 16) | ((wire[2] as u32) << 8) | wire[3] as u32;
         self.key1.decrypt64(&mut lo, &mut hi);
@@ -143,7 +143,7 @@ impl Cart {
         self.last_cmd = cmd;
         let result = cmd;
         for i in 0..len {
-            self.buf[i as usize] = 0;
+            self.buf[i] = 0;
         }
         match cmd[0] >> 4 {
             0x1 => self.fill_chip_id(len),
@@ -151,14 +151,14 @@ impl Cart {
                 let blk = (((cmd[0] as isize) & 0xF) << 12) | ((cmd[1] as isize) << 4) | ((cmd[2] as isize) >> 4);
                 let base = blk * 0x1000;
                 for i in 0..len {
-                    let a = base + ((self.sec_pos + i) & 0xFFF);
-                    self.buf[i as usize] = if a >= 0x4000 && a < 0x8000 && self.secure.len() == 0x4000 {
+                    let a = base + ((self.sec_pos + i as isize) & 0xFFF);
+                    self.buf[i] = if a >= 0x4000 && a < 0x8000 && self.secure.len() == 0x4000 {
                         self.secure[(a - 0x4000) as usize]
                     } else {
                         self.rom_byte(a)
                     };
                 }
-                self.sec_pos += len;
+                self.sec_pos += len as isize;
             }
             _ => {}
         }
@@ -184,7 +184,7 @@ impl Cart {
         }
     }
 
-    pub fn reply_main(&mut self, cmd: [u8; 8], len: isize) {
+    pub fn reply_main(&mut self, cmd: [u8; 8], len: usize) {
         match cmd[0] {
             0xB7 => {
                 let mut a =
@@ -193,13 +193,13 @@ impl Cart {
                     a = 0x8000 + (a & 0x1FF);
                 }
                 for i in 0..len {
-                    self.buf[i as usize] = self.rom_byte((a & !0xFFF) + ((a + i) & 0xFFF));
+                    self.buf[i] = self.rom_byte((a & !0xFFF) + ((a + i as isize) & 0xFFF));
                 }
             }
             0xB8 => self.fill_chip_id(len),
             _ => {
                 for i in 0..len {
-                    self.buf[i as usize] = 0;
+                    self.buf[i] = 0;
                 }
             }
         }
@@ -224,18 +224,18 @@ impl Cart {
 
     pub fn start_transfer(&mut self, irq9: &mut IrqCtl, irq7: &mut IrqCtl, sched: &mut NdsScheduler) {
         let bs = (self.romctrl >> 24) & 7;
-        let len: isize = if bs == 0 {
+        let len: usize = if bs == 0 {
             0
         } else if bs == 7 {
             4
         } else {
             0x100 << bs
         };
-        self.buf.resize(len as usize, 0);
+        self.buf.resize(len, 0);
         self.pos = 0;
         if self.rom.len() == 0 || self.in_reset {
             for i in 0..len {
-                self.buf[i as usize] = 0xFF;
+                self.buf[i] = 0xFF;
             }
         } else {
             let con_cmd = (self.romctrl & (1u32 << 22)) != 0;
@@ -253,18 +253,18 @@ impl Cart {
             let _ = cmd;
             let mut gap = vec![0u8; if gaps { (self.romctrl & 0x1FFF) as usize } else { 0 }];
             self.crypt_stream(&mut gap, card_on, con_data);
-            let gap2 = ((self.romctrl >> 16) & 0x3F) as isize;
-            let mut i: isize = 0;
+            let gap2 = ((self.romctrl >> 16) & 0x3F) as usize;
+            let mut i = 0;
             while i < len {
                 let n = core::cmp::min(0x200, len - i);
                 // PORT: Nim passes c.buf's slice as the stream while crypt_stream
                 // takes c; the buffer is moved out around the call.
                 let mut buf = core::mem::take(&mut self.buf);
-                self.crypt_stream(&mut buf[i as usize..(i + n) as usize], card_on, con_data);
+                self.crypt_stream(&mut buf[i..i + n], card_on, con_data);
                 self.buf = buf;
                 i += n;
                 if gaps && i < len && gap2 > 0 {
-                    gap.resize(gap2 as usize, 0);
+                    gap.resize(gap2, 0);
                     self.crypt_stream(&mut gap, card_on, con_data);
                 }
             }
@@ -282,7 +282,7 @@ impl Cart {
     }
 
     pub fn word_ready(&mut self) {
-        if (self.romctrl & 0x8000_0000u32) != 0 && self.pos < self.buf.len() as isize {
+        if (self.romctrl & 0x8000_0000u32) != 0 && self.pos < self.buf.len() {
             self.romctrl = self.romctrl | 0x0080_0000u32;
         }
     }
@@ -293,12 +293,12 @@ impl Cart {
         }
         let mut result: u32 = 0;
         for i in 0..=3 {
-            result = result | ((self.buf[(self.pos + i) as usize] as u32) << (8 * i));
+            result = result | ((self.buf[self.pos + i] as u32) << (8 * i));
         }
         self.last_word = result;
         self.pos += 4;
         self.romctrl = self.romctrl & !0x0080_0000u32;
-        if self.pos >= self.buf.len() as isize {
+        if self.pos >= self.buf.len() {
             self.romctrl = self.romctrl & !0x8000_0000u32;
             self.finish_irq(irq9, irq7);
         } else {
@@ -325,7 +325,7 @@ impl Cart {
 
 pub fn spi_byte_cycles(cnt: u16) -> i64 {
     const HZ: [i64; 4] = [4_000_000i64, 2_000_000, 1_000_000, 512 * 1024];
-    (8 * sched::MASTER_HZ as i64 + HZ[(cnt & 3) as usize] - 1) / HZ[(cnt & 3) as usize]
+    (8 * sched::MASTER_HZ + HZ[(cnt & 3) as usize] - 1) / HZ[(cnt & 3) as usize]
 }
 
 impl Cart {

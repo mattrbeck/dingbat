@@ -9,7 +9,7 @@ use core::cmp::{max, min};
 // DTLB_SIZE, DT_DTCM, DT_MAIN, DT_UNC, DT_BUF, DTLB_LOG and the types
 // (NdsBoot, the bus tags, DtlbEntry, Nds) are in types.rs.
 
-pub const MAIN_RAM_SIZE: isize = 4 * 1024 * 1024;
+pub const MAIN_RAM_SIZE: usize = 4 * 1024 * 1024;
 pub const ARM9_CYCLES_PER_INSTR: isize = 1;
 pub const ARM7_CYCLES_PER_INSTR: isize = 0;
 pub const SLICE: isize = 64;
@@ -119,8 +119,8 @@ impl Nds {
     #[inline]
     pub fn dtlb_clear(&mut self, dlog: bool) {
         let logged = if dlog { self.dtlb_dlogged } else { self.dtlb_logged };
-        for k in 0..min(logged, DTLB_LOG as isize) {
-            let l = if dlog { self.dtlb_dlog[k as usize] } else { self.dtlb_log[k as usize] };
+        for k in 0..min(logged, DTLB_LOG) {
+            let l = if dlog { self.dtlb_dlog[k] } else { self.dtlb_log[k] };
             let i = (l & 0x7FFF) as usize;
             if (l & 0x8000) != 0 {
                 self.wtlb9[i].tag = NO_PAGE;
@@ -136,7 +136,7 @@ impl Nds {
     }
 
     pub fn dtlb_off(&mut self) {
-        if self.dtlb_logged > DTLB_LOG as isize || self.dtlb_dlogged > DTLB_LOG as isize {
+        if self.dtlb_logged > DTLB_LOG || self.dtlb_dlogged > DTLB_LOG {
             for i in 0..DTLB_SIZE {
                 self.rtlb9[i].tag = NO_PAGE;
                 self.wtlb9[i].tag = NO_PAGE;
@@ -150,7 +150,7 @@ impl Nds {
     }
 
     pub fn dtlb_dc_switched(&mut self) {
-        if self.dtlb_dlogged > DTLB_LOG as isize {
+        if self.dtlb_dlogged > DTLB_LOG {
             self.dtlb_off();
         } else {
             self.dtlb_clear(true);
@@ -164,39 +164,35 @@ impl Nds {
     }
 
     #[inline]
-    pub fn page_apart_now(&mut self, p: isize) {
-        if (self.fline9 >> 19) == 2 && ((self.fline9 >> 7) & 0x3FF) as isize == p {
+    pub fn page_apart_now(&mut self, p: usize) {
+        if (self.fline9 >> 19) == 2 && ((self.fline9 >> 7) & 0x3FF) as usize == p {
             self.fline9 = NO_PAGE;
         }
-        if (self.fpage7 >> 12) == 2 && (self.fpage7 & 0x3FF) as isize == p {
+        if (self.fpage7 >> 12) == 2 && (self.fpage7 & 0x3FF) as usize == p {
             self.fpage7 = NO_PAGE;
         }
-        let e = &mut self.rtlb9[(p & (DTLB_SIZE as isize - 1)) as usize];
-        if (e.tag >> 12) == 2 && (e.tag & 0x3FF) as isize == p {
+        let e = &mut self.rtlb9[p & (DTLB_SIZE - 1)];
+        if (e.tag >> 12) == 2 && (e.tag & 0x3FF) as usize == p {
             e.tag = NO_PAGE;
         }
     }
 }
 
 #[inline(always)]
-pub fn rd16(s: &[u8], i: isize) -> u32 {
-    let i = i as usize;
+pub fn rd16(s: &[u8], i: usize) -> u32 {
     (s[i] as u32) | ((s[i + 1] as u32) << 8)
 }
 #[inline(always)]
-pub fn rd32(s: &[u8], i: isize) -> u32 {
-    let i = i as usize;
+pub fn rd32(s: &[u8], i: usize) -> u32 {
     (s[i] as u32) | ((s[i + 1] as u32) << 8) | ((s[i + 2] as u32) << 16) | ((s[i + 3] as u32) << 24)
 }
 #[inline(always)]
-pub fn wr16(s: &mut [u8], i: isize, v: u32) {
-    let i = i as usize;
+pub fn wr16(s: &mut [u8], i: usize, v: u32) {
     s[i] = v as u8;
     s[i + 1] = (v >> 8) as u8;
 }
 #[inline(always)]
-pub fn wr32(s: &mut [u8], i: isize, v: u32) {
-    let i = i as usize;
+pub fn wr32(s: &mut [u8], i: usize, v: u32) {
     s[i] = v as u8;
     s[i + 1] = (v >> 8) as u8;
     s[i + 2] = (v >> 16) as u8;
@@ -214,13 +210,10 @@ impl Nds {
     pub fn gx_dma(&mut self) {
         for i in 0..=3usize {
             let mut left = self.dma9.ch[i].cur_count;
-            while left > 0
-                && self.dma9.ch[i].enabled
-                && self.dma9.timing(i as isize) == dtGxFifo
-                && self.gpu3d.fifo_wants_dma()
+            while left > 0 && self.dma9.ch[i].enabled && self.dma9.timing(i) == dtGxFifo && self.gpu3d.fifo_wants_dma()
             {
                 let units = min(left, GX_DMA_BURST as u32);
-                self.transfer_units::<Dma9Bus>(i as isize, units);
+                self.transfer_units::<Dma9Bus>(i, units);
                 left -= units;
             }
         }
@@ -260,9 +253,9 @@ impl Nds {
     /// `nds::mmem_request(n)`).
     pub fn nds_mmem_request(&mut self) -> bool {
         for i in 0..=3usize {
-            if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i as isize) == dtMainMemDisplay {
+            if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i) == dtMainMemDisplay {
                 let units = self.dma9.ch[i].cur_count;
-                self.transfer_units::<Dma9Bus>(i as isize, units);
+                self.transfer_units::<Dma9Bus>(i, units);
                 return true;
             }
         }
@@ -314,7 +307,7 @@ impl Nds {
     pub fn on_line_end(&mut self) {
         self.gpu.in_hblank = false;
         if self.vcount_write >= 0 {
-            self.gpu.vcount = self.vcount_write;
+            self.gpu.vcount = self.vcount_write as usize;
             self.vcount_write = -1;
         } else {
             self.gpu.vcount += 1;
@@ -324,9 +317,9 @@ impl Nds {
         }
         self.line_start = self.sched.now;
         // the next line 192, for a write stalled behind a pending swap
-        let to_vblank = (VISIBLE_LINES - self.gpu.vcount + LINES) % LINES;
+        let to_vblank = (VISIBLE_LINES + LINES - self.gpu.vcount) % LINES;
         self.gpu3d.next_vblank =
-            self.line_start + (if to_vblank == 0 { LINES } else { to_vblank }) as i64 * LINE_CYCLES as i64;
+            self.line_start + (if to_vblank == 0 { LINES } else { to_vblank }) as i64 * LINE_CYCLES;
         self.start_line();
         if self.gpu.vcount == VISIBLE_LINES {
             self.gpu.in_vblank = true;
@@ -343,18 +336,18 @@ impl Nds {
         } else if self.gpu.vcount == 0 {
             self.trigger::<Dma9Bus>(dtDisplayStart);
             for i in 0..=3usize {
-                self.mmem_armed[i] = self.dma9.ch[i].enabled && self.dma9.timing(i as isize) == dtMainMemDisplay;
+                self.mmem_armed[i] = self.dma9.ch[i].enabled && self.dma9.timing(i) == dtMainMemDisplay;
             }
         }
-        if self.gpu.vcount == self.gpu.stat9.vcount_setting as isize {
+        if self.gpu.vcount == self.gpu.stat9.vcount_setting as usize {
             self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqVCount);
         }
-        if self.gpu.vcount == self.gpu.stat7.vcount_setting as isize {
+        if self.gpu.vcount == self.gpu.stat7.vcount_setting as usize {
             self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqVCount);
         }
-        let t = self.line_start + HBLANK_CYCLES as i64;
+        let t = self.line_start + HBLANK_CYCLES;
         sched::schedule(&mut self.sched, t, evHBlank);
-        let t = self.line_start + LINE_CYCLES as i64;
+        let t = self.line_start + LINE_CYCLES;
         sched::schedule(&mut self.sched, t, evLineEnd);
     }
 
@@ -379,7 +372,7 @@ impl Nds {
             }
             evSpuSample => {
                 self.tick();
-                self.spu.next_tick += spu::SPU_TICK_CYCLES as i64;
+                self.spu.next_tick += spu::SPU_TICK_CYCLES;
                 let t = self.spu.next_tick;
                 sched::schedule(&mut self.sched, t, evSpuSample);
             }
@@ -403,8 +396,8 @@ pub fn read_file_bytes(path: &str) -> std::io::Result<Vec<u8>> {
 }
 
 pub fn can_firmware_boot(bios9: &[u8], bios7: &[u8], firmware: &[u8]) -> bool {
-    bios9.len() as isize >= hle_bios::BIOS9_SIZE as isize
-        && bios7.len() as isize >= hle_bios::BIOS7_SIZE as isize
+    bios9.len() as isize >= hle_bios::BIOS9_SIZE
+        && bios7.len() as isize >= hle_bios::BIOS7_SIZE
         && firmware.len() >= 256 * 1024
 }
 
@@ -419,13 +412,13 @@ pub fn new_nds(
     let mut n: Box<Nds> = Box::new(Nds::default());
     n.sched = sched::new_nds_scheduler();
     n.vcount_write = -1;
-    n.main_ram = vec![0u8; MAIN_RAM_SIZE as usize];
+    n.main_ram = vec![0u8; MAIN_RAM_SIZE];
     n.shared_wram = vec![0u8; 32 * 1024];
     n.arm7_wram = vec![0u8; 64 * 1024];
     n.itcm = vec![0u8; 32 * 1024];
     n.dtcm = vec![0u8; 16 * 1024];
-    n.hle_bios9 = force_hle || (bios9.len() as isize) < hle_bios::BIOS9_SIZE as isize;
-    n.hle_bios7 = force_hle || (bios7.len() as isize) < hle_bios::BIOS7_SIZE as isize;
+    n.hle_bios9 = force_hle || (bios9.len() as isize) < hle_bios::BIOS9_SIZE;
+    n.hle_bios7 = force_hle || (bios7.len() as isize) < hle_bios::BIOS7_SIZE;
     n.bios9 = if n.hle_bios9 { hle_bios::hle_bios9_image() } else { bios9.clone() };
     n.bios7 = if n.hle_bios7 { hle_bios::hle_bios7_image() } else { bios7.clone() };
     n.irq9 = IrqCtl::default();
@@ -434,7 +427,7 @@ pub fn new_nds(
     n.gpu = gpu::new_gpu();
     n.gpu3d = gpu3d::new_gpu3d();
     // PORT: dropped cursor wiring `n.gpu3d.sched = n.sched`
-    n.gpu3d.next_vblank = VISIBLE_LINES as i64 * LINE_CYCLES as i64;
+    n.gpu3d.next_vblank = VISIBLE_LINES as i64 * LINE_CYCLES;
     // PORT: dropped cursor wiring `n.gpu.gpu3d = n.gpu3d`, `n.gpu.mmem_req =
     // mmem_request`, `n.gpu.mmem_ctx = n` (gpu.rs calls nds::mmem_request(n))
     n.timers9 = Timers { first_event: evTimer9_0, ..Default::default() };
@@ -472,7 +465,7 @@ pub fn new_nds(
     n.last_fetch9 = NO_ADDR;
     n.last_data9 = NO_ADDR;
     n.last_pc9 = NO_ADDR;
-    n.dtlb_logged = DTLB_LOG as isize + 1; // every entry (tags start at 0, a page)
+    n.dtlb_logged = DTLB_LOG + 1; // every entry (tags start at 0, a page)
     n.dtlb_dlogged = 0;
     n.fetch_paths_off();
     n.last_fetch7 = NO_ADDR;
@@ -489,8 +482,8 @@ pub fn new_nds(
         }
         boot::direct_boot(&mut n);
     }
-    sched::schedule(&mut n.sched, HBLANK_CYCLES as i64, evHBlank);
-    sched::schedule(&mut n.sched, LINE_CYCLES as i64, evLineEnd);
+    sched::schedule(&mut n.sched, HBLANK_CYCLES, evHBlank);
+    sched::schedule(&mut n.sched, LINE_CYCLES, evLineEnd);
     let t = n.spu.next_tick;
     sched::schedule(&mut n.sched, t, evSpuSample);
     n
@@ -682,7 +675,7 @@ impl Nds {
         self.frame_done = false;
         if self.asleep() {
             // a frame's worth of sleep; the screens show what they last showed
-            self.sleep_for(FRAME_CYCLES as i64);
+            self.sleep_for(FRAME_CYCLES);
             if self.spi.power_off {
                 self.show_power_off();
             }
@@ -690,9 +683,9 @@ impl Nds {
                 return;
             }
         }
-        let limit = self.sched.now + 2 * FRAME_CYCLES as i64;
+        let limit = self.sched.now + 2 * FRAME_CYCLES;
         while !self.frame_done && self.sched.now < limit {
-            let t = min(limit, self.sched.now + LINE_CYCLES as i64);
+            let t = min(limit, self.sched.now + LINE_CYCLES);
             self.run_until(t);
             if self.asleep() {
                 if self.spi.power_off {
@@ -740,7 +733,7 @@ impl Nds {
     }
 
     pub fn hd_scale(&mut self) -> isize {
-        self.gpu.hd
+        self.gpu.hd as isize
     }
 
     pub fn set_gpu_export(&mut self, on: bool) {
@@ -807,13 +800,13 @@ impl Nds {
         let a = a & !((width / 8 - 1) as u32);
         match a >> 24 {
             0x02 => {
-                let i = (a & 0x3FFFFF) as isize;
+                let i = (a & 0x3FFFFF) as usize;
                 if width == 32 {
                     rd32(&self.main_ram, i)
                 } else if width == 16 {
                     rd16(&self.main_ram, i)
                 } else {
-                    self.main_ram[i as usize] as u32
+                    self.main_ram[i] as u32
                 }
             }
             0x03 => self.read7::<width>(a),
@@ -839,16 +832,16 @@ impl Nds {
         let a = a & !((width / 8 - 1) as u32);
         match a >> 24 {
             0x02 => {
-                let i = (a & 0x3FFFFF) as isize;
+                let i = (a & 0x3FFFFF) as usize;
                 self.write7::<width>(a, v);
-                if (self.tm.slot_of[(i >> 5) as usize] & 0xFF) != 0 {
+                if (self.tm.slot_of[(i >> 5)] & 0xFF) != 0 {
                     // the ARM9's copy of a line its data cache holds
                     if width == 32 {
                         wr32(&mut self.main_ram, i, v);
                     } else if width == 16 {
                         wr16(&mut self.main_ram, i, v);
                     } else {
-                        self.main_ram[i as usize] = v as u8;
+                        self.main_ram[i] = v as u8;
                     }
                 }
             }

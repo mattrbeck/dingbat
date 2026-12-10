@@ -10,10 +10,10 @@ use crate::nds::*;
 // Firmware flash busy times, GBATEK "DS Firmware Serial Flash Memory"
 // (typical figures): page write 11 ms, page program 1.2 ms, page erase
 // 10 ms, sector erase 1 s.
-pub const FLASH_PW_CYCLES: i64 = sched::MASTER_HZ as i64 * 11 / 1000;
-pub const FLASH_PP_CYCLES: i64 = sched::MASTER_HZ as i64 * 12 / 10000;
-pub const FLASH_PE_CYCLES: i64 = sched::MASTER_HZ as i64 * 10 / 1000;
-pub const FLASH_SE_CYCLES: i64 = sched::MASTER_HZ as i64;
+pub const FLASH_PW_CYCLES: i64 = sched::MASTER_HZ * 11 / 1000;
+pub const FLASH_PP_CYCLES: i64 = sched::MASTER_HZ * 12 / 10000;
+pub const FLASH_PE_CYCLES: i64 = sched::MASTER_HZ * 10 / 1000;
+pub const FLASH_SE_CYCLES: i64 = sched::MASTER_HZ;
 // TSC2046 temperature diodes: 738 and 881 in 12 bits at 25 C (Assumed room temperature).
 pub const TSC_TEMP0: u16 = 738;
 pub const TSC_TEMP1: u16 = 881;
@@ -452,7 +452,7 @@ impl Spi {
         const HZ: [i64; 4] = [4_000_000i64, 2_000_000, 1_000_000, 512 * 1024];
         let bits = if wide { 16i64 } else { 8i64 };
         let hz = HZ[(self.cnt & 3) as usize];
-        self.busy_until = sched.now + (bits * sched::MASTER_HZ as i64 + hz - 1) / hz;
+        self.busy_until = sched.now + (bits * sched::MASTER_HZ + hz - 1) / hz;
         sched::schedule(sched, self.busy_until, evSpi);
     }
 

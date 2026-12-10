@@ -20,7 +20,7 @@ pub const STAT1_READ_CLEARS: u8 = 0xF0u8;
 pub const STAT2_INT2AE: u8 = 0x40u8;
 
 pub fn cycles_to_ticks(c: i64) -> i64 {
-    let m = sched::MASTER_HZ as i64;
+    let m = sched::MASTER_HZ;
     (c / m) * TICK_HZ + (c % m) * TICK_HZ / m
 }
 
@@ -189,7 +189,7 @@ impl Rtc {
             }
             im32k => {
                 // PORT: `r.sched != nil` is true.
-                result = result || ((self.clock_cycles(sched) * 2 * TICK_HZ / sched::MASTER_HZ as i64) & 1) == 0;
+                result = result || ((self.clock_cycles(sched) * 2 * TICK_HZ / sched::MASTER_HZ) & 1) == 0;
             }
         }
         result
@@ -269,7 +269,7 @@ impl Rtc {
             sched::cancel(sched, evRtc);
             return;
         }
-        let cycles = ((next - t) * sched::MASTER_HZ as i64 + TICK_HZ - 1) / TICK_HZ;
+        let cycles = ((next - t) * sched::MASTER_HZ + TICK_HZ - 1) / TICK_HZ;
         self.next_due = self.clock_cycles(sched) + core::cmp::max(cycles, 1);
         let at = self.next_due - self.slept;
         sched::schedule(sched, at, evRtc);

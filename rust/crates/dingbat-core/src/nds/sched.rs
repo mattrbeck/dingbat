@@ -2,15 +2,15 @@
 
 use crate::nds::*;
 
-pub const MASTER_HZ: isize = 67_027_964;
-pub const SYS_HZ: isize = MASTER_HZ / 2;
-pub const DOT_CYCLES: isize = 12;
-pub const LINE_DOTS: isize = 355;
-pub const LINE_CYCLES: isize = DOT_CYCLES * LINE_DOTS;
-pub const HBLANK_CYCLES: isize = 3212;
-pub const LINES: isize = 263;
-pub const VISIBLE_LINES: isize = 192;
-pub const FRAME_CYCLES: isize = LINE_CYCLES * LINES;
+pub const MASTER_HZ: i64 = 67_027_964;
+pub const SYS_HZ: i64 = MASTER_HZ / 2;
+pub const DOT_CYCLES: i64 = 12;
+pub const LINE_DOTS: i64 = 355;
+pub const LINE_CYCLES: i64 = DOT_CYCLES * LINE_DOTS;
+pub const HBLANK_CYCLES: i64 = 3212;
+pub const LINES: usize = 263;
+pub const VISIBLE_LINES: usize = 192;
+pub const FRAME_CYCLES: i64 = LINE_CYCLES * LINES as i64;
 
 pub fn new_nds_scheduler() -> NdsScheduler {
     NdsScheduler { next: i64::MAX, ..Default::default() }
@@ -75,18 +75,18 @@ pub fn pop_due(s: &mut NdsScheduler, kind: &mut NdsEvent, at: &mut i64) -> bool 
     if s.next > s.now {
         return false;
     }
-    let mut best: isize = -1;
+    let mut best: Option<usize> = None;
     for i in 0..s.events.len() {
-        if s.events[i].at <= s.now && (best < 0 || s.events[i].at < s.events[best as usize].at) {
-            best = i as isize;
+        if s.events[i].at <= s.now && best.is_none_or(|b| s.events[i].at < s.events[b].at) {
+            best = Some(i);
         }
     }
-    if best < 0 {
+    let Some(best) = best else {
         return false;
-    }
-    *kind = s.events[best as usize].kind;
-    *at = s.events[best as usize].at;
-    s.events.swap_remove(best as usize); // Nim `del`
+    };
+    *kind = s.events[best].kind;
+    *at = s.events[best].at;
+    s.events.swap_remove(best); // Nim `del`
     s.refresh();
     true
 }

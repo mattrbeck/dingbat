@@ -176,7 +176,7 @@ pub fn direct_boot(n: &mut Nds) {
         eprintln!("nds: ROM too small for a header; nothing to boot");
         return;
     }
-    let hdr32 = |o: isize| -> u32 { rd32(&rom, o) };
+    let hdr32 = |o: usize| -> u32 { rd32(&rom, o) };
     let arm9_off = hdr32(0x20) as isize;
     let arm9_entry = hdr32(0x24);
     let arm9_ram = hdr32(0x28);
@@ -225,8 +225,8 @@ pub fn direct_boot(n: &mut Nds) {
         n.main_ram[0x3FFE00 + i] = rom[i];
     }
     // Boot info (GBATEK 12.2)
-    let m32 = |n: &mut Nds, a: u32, v: u32| wr32(&mut n.main_ram, (a & 0x3FFFFF) as isize, v);
-    let m16 = |n: &mut Nds, a: u32, v: u32| wr16(&mut n.main_ram, (a & 0x3FFFFF) as isize, v);
+    let m32 = |n: &mut Nds, a: u32, v: u32| wr32(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
+    let m16 = |n: &mut Nds, a: u32, v: u32| wr16(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
     let chip = n.cart.chip_id;
     m32(n, 0x027FF800u32, chip);
     m32(n, 0x027FF804u32, chip);

@@ -23,7 +23,7 @@ pub const ABORT_DATA: u8 = 1u8; // a data access the protection unit refused
 pub const ABORT_PREFETCH: u8 = 2u8; // an opcode fetch it refused
 
 #[inline]
-pub fn bank_of(mode: u32) -> isize {
+pub fn bank_of(mode: u32) -> usize {
     match mode & 0x1F {
         0x10 | 0x1F => 0,
         0x11 => 1,
@@ -63,8 +63,8 @@ impl ArmCpu {
             return;
         }
         self.wl_bump += 1;
-        let ob = bank_of(old_mode) as usize;
-        let nb = bank_of(nm) as usize;
+        let ob = bank_of(old_mode);
+        let nb = bank_of(nm);
         if old_mode == (mFIQ as u32) || nm == (mFIQ as u32) {
             if old_mode == (mFIQ as u32) {
                 for i in 0..=4 {
@@ -102,7 +102,7 @@ impl ArmCpu {
         if b == bank_of(self.cpsr) {
             self.r[13] = sp;
         } else {
-            self.bank_sp_lr[b as usize][0] = sp;
+            self.bank_sp_lr[b][0] = sp;
         }
     }
 
@@ -336,9 +336,9 @@ impl ArmCpu {
     }
 
     #[inline]
-    pub fn reg_pc12(&self, idx: isize) -> u32 {
+    pub fn reg_pc12(&self, idx: usize) -> u32 {
         // A register operand read during a register-specified shift: r15 reads +12.
-        if idx == 15 { self.cur_pc + 12 } else { self.r[idx as usize] }
+        if idx == 15 { self.cur_pc + 12 } else { self.r[idx] }
     }
 
     // ---------------------------------------------------------------------------
@@ -348,8 +348,8 @@ impl ArmCpu {
     pub fn arm_data_processing(&mut self, instr: u32) {
         let opcode = (instr >> 21) & 0xF;
         let s = (instr & (1u32 << 20)) != 0;
-        let rn = ((instr >> 16) & 0xF) as isize;
-        let rd = ((instr >> 12) & 0xF) as isize;
+        let rn = ((instr >> 16) & 0xF) as usize;
+        let rd = ((instr >> 12) & 0xF) as usize;
         let mut carry = self.flag(FLAG_C);
         let op2: u32;
         let op1: u32;
@@ -359,18 +359,18 @@ impl ArmCpu {
             if rot != 0 {
                 carry = (op2 >> 31) != 0;
             }
-            op1 = self.r[rn as usize];
+            op1 = self.r[rn];
         } else {
-            let rm = (instr & 0xF) as isize;
+            let rm = (instr & 0xF) as usize;
             let kind = (instr >> 5) & 3;
             if (instr & 0x10) != 0 {
                 self.icycles += 1;
-                let amount = self.reg_pc12(((instr >> 8) & 0xF) as isize) & 0xFF;
+                let amount = self.reg_pc12(((instr >> 8) & 0xF) as usize) & 0xFF;
                 op2 = self.shift_value(kind, self.reg_pc12(rm), amount, true, &mut carry);
                 op1 = self.reg_pc12(rn);
             } else {
-                op2 = self.shift_value(kind, self.r[rm as usize], (instr >> 7) & 0x1F, false, &mut carry);
-                op1 = self.r[rn as usize];
+                op2 = self.shift_value(kind, self.r[rm], (instr >> 7) & 0x1F, false, &mut carry);
+                op1 = self.r[rn];
             }
         }
         let cin = if self.flag(FLAG_C) { 1u32 } else { 0u32 };
@@ -438,7 +438,7 @@ impl ArmCpu {
                 }
                 self.jump(res);
             } else {
-                self.r[rd as usize] = res;
+                self.r[rd] = res;
             }
         } else if rd == 15 && s {
             // TSTP/TEQP/CMPP/CMNP: legacy 26-bit forms; restore the PSR anyway
@@ -447,10 +447,9 @@ impl ArmCpu {
     }
 
     pub fn arm_mrs(&mut self, instr: u32) {
-        let rd = ((instr >> 12) & 0xF) as isize;
+        let rd = ((instr >> 12) & 0xF) as usize;
         // User and System have no SPSR: reading it gives the CPSR
-        self.r[rd as usize] =
-            if (instr & (1u32 << 22)) != 0 && bank_of(self.cpsr) != 0 { self.spsr } else { self.cpsr };
+        self.r[rd] = if (instr & (1u32 << 22)) != 0 && bank_of(self.cpsr) != 0 { self.spsr } else { self.cpsr };
     }
 
     pub fn arm_msr<B: ArmBus>(&mut self, instr: u32) {
@@ -578,12 +577,12 @@ impl Nds {
 
 impl ArmCpu {
     #[inline]
-    pub fn write_reg_load<B: ArmBus>(&mut self, rd: isize, v: u32) {
+    pub fn write_reg_load<B: ArmBus>(&mut self, rd: usize, v: u32) {
         // A load into rd; r15 interworks on ARMv5.
         if rd == 15 {
             self.jump_load::<B>(v);
         } else {
-            self.r[rd as usize] = v;
+            self.r[rd] = v;
         }
     }
 }
@@ -610,8 +609,8 @@ impl Nds {
         let byt = (instr & (1u32 << 22)) != 0;
         let w = (instr & (1u32 << 21)) != 0;
         let load = (instr & (1u32 << 20)) != 0;
-        let rn = ((instr >> 16) & 0xF) as isize;
-        let rd = ((instr >> 12) & 0xF) as isize;
+        let rn = ((instr >> 16) & 0xF) as usize;
+        let rd = ((instr >> 12) & 0xF) as usize;
         let offset: u32;
         if (instr & (1u32 << 25)) != 0 {
             let cpu = B::cpu(self);
@@ -626,7 +625,7 @@ impl Nds {
         } else {
             offset = instr & 0xFFF;
         }
-        let base = B::cpu(self).r[rn as usize];
+        let base = B::cpu(self).r[rn];
         let offset_addr = if u { base + offset } else { base - offset };
         let a = if p { offset_addr } else { base };
         self.single_access::<B>(load);
@@ -634,19 +633,19 @@ impl Nds {
             let v = if byt { B::read8(self, a) } else { self.load_word_rotated::<B>(a) };
             let cpu = B::cpu(self);
             if (!p || w) && rn != rd {
-                cpu.r[rn as usize] = offset_addr;
+                cpu.r[rn] = offset_addr;
             }
             cpu.write_reg_load::<B>(rd, v);
         } else {
             let cpu = B::cpu(self);
-            let v = if rd == 15 { cpu.cur_pc + 12 } else { cpu.r[rd as usize] };
+            let v = if rd == 15 { cpu.cur_pc + 12 } else { cpu.r[rd] };
             if byt {
                 B::write8(self, a, v as u8);
             } else {
                 B::write32(self, a & !3u32, v);
             }
             if !p || w {
-                B::cpu(self).r[rn as usize] = offset_addr;
+                B::cpu(self).r[rn] = offset_addr;
             }
         }
     }
@@ -657,8 +656,8 @@ impl Nds {
         let u = (instr & (1u32 << 23)) != 0;
         let w = (instr & (1u32 << 21)) != 0;
         let load = (instr & (1u32 << 20)) != 0;
-        let rn = ((instr >> 16) & 0xF) as isize;
-        let rd = ((instr >> 12) & 0xF) as isize;
+        let rn = ((instr >> 16) & 0xF) as usize;
+        let rd = ((instr >> 12) & 0xF) as usize;
         let sh = (instr >> 5) & 3;
         let cpu = B::cpu(self);
         let offset = if (instr & (1u32 << 22)) != 0 {
@@ -666,7 +665,7 @@ impl Nds {
         } else {
             cpu.r[(instr & 0xF) as usize]
         };
-        let base = cpu.r[rn as usize];
+        let base = cpu.r[rn];
         let offset_addr = if u { base + offset } else { base - offset };
         let a = if p { offset_addr } else { base };
         let wb = !p || w;
@@ -698,17 +697,17 @@ impl Nds {
             }
             let cpu = B::cpu(self);
             if wb && rn != rd {
-                cpu.r[rn as usize] = offset_addr;
+                cpu.r[rn] = offset_addr;
             }
             cpu.write_reg_load::<B>(rd, v);
         } else {
             match sh {
                 1 => {
                     let cpu = B::cpu(self);
-                    let v = if rd == 15 { cpu.cur_pc + 12 } else { cpu.r[rd as usize] };
+                    let v = if rd == 15 { cpu.cur_pc + 12 } else { cpu.r[rd] };
                     B::write16(self, a & !1u32, v as u16);
                     if wb {
-                        B::cpu(self).r[rn as usize] = offset_addr;
+                        B::cpu(self).r[rn] = offset_addr;
                     }
                 }
                 2 => {
@@ -722,15 +721,15 @@ impl Nds {
                         let hi = B::read32(self, (a + 4) & !3u32);
                         let cpu = B::cpu(self);
                         if wb && rn != rd && rn != rd + 1 {
-                            cpu.r[rn as usize] = offset_addr;
+                            cpu.r[rn] = offset_addr;
                         }
-                        cpu.r[rd as usize] = lo;
+                        cpu.r[rd] = lo;
                         cpu.write_reg_load::<B>(rd + 1, hi);
                     } else {
                         // ARM7TDMI: no transfer, no exception, but the base is written
                         // back (arm7wrestler, hardware-verified)
                         if wb {
-                            B::cpu(self).r[rn as usize] = offset_addr;
+                            B::cpu(self).r[rn] = offset_addr;
                         }
                     }
                 }
@@ -741,17 +740,17 @@ impl Nds {
                             B::cpu(self).undefined_instr();
                             return;
                         }
-                        let v0 = B::cpu(self).r[rd as usize];
+                        let v0 = B::cpu(self).r[rd];
                         B::write32(self, a & !3u32, v0);
                         let cpu = B::cpu(self);
-                        let v1 = if rd + 1 == 15 { cpu.cur_pc + 12 } else { cpu.r[(rd + 1) as usize] };
+                        let v1 = if rd + 1 == 15 { cpu.cur_pc + 12 } else { cpu.r[(rd + 1)] };
                         B::write32(self, (a + 4) & !3u32, v1);
                         if wb {
-                            B::cpu(self).r[rn as usize] = offset_addr;
+                            B::cpu(self).r[rn] = offset_addr;
                         }
                     } else {
                         if wb {
-                            B::cpu(self).r[rn as usize] = offset_addr; // as LDRD above
+                            B::cpu(self).r[rn] = offset_addr; // as LDRD above
                         }
                     }
                 }
@@ -766,10 +765,10 @@ impl Nds {
         let s = (instr & (1u32 << 22)) != 0;
         let w = (instr & (1u32 << 21)) != 0;
         let load = (instr & (1u32 << 20)) != 0;
-        let rn = ((instr >> 16) & 0xF) as isize;
+        let rn = ((instr >> 16) & 0xF) as usize;
         let mut list = instr & 0xFFFF;
         let mut count = count_set_bits(list) as u32;
-        let base = B::cpu(self).r[rn as usize];
+        let base = B::cpu(self).r[rn];
         if list == 0 {
             // Empty list: ARMv4 transfers r15 and steps the base by 0x40; ARMv5
             // transfers nothing but still steps the base.
@@ -806,14 +805,14 @@ impl Nds {
                 }
             }
             let mut pc_val = 0u32;
-            for i in 0..=15isize {
+            for i in 0..=15usize {
                 if (list & (1u32 << i)) != 0 {
                     let v = B::read32(self, a & !3u32);
                     a += 4;
                     if i == 15 {
                         pc_val = v;
                     } else {
-                        B::cpu(self).r[i as usize] = v;
+                        B::cpu(self).r[i] = v;
                     }
                 }
             }
@@ -823,7 +822,7 @@ impl Nds {
                 cpu.bank_xfer = false;
             }
             if wb {
-                cpu.r[rn as usize] = new_base;
+                cpu.r[rn] = new_base;
             }
             if (list & 0x8000) != 0 {
                 if s {
@@ -837,10 +836,10 @@ impl Nds {
             // ARMv4 stores the new base for Rb not first in the list; ARMv5 always
             // stores the old base.
             let first_bit = list & (!list + 1);
-            for i in 0..=15isize {
+            for i in 0..=15usize {
                 if (list & (1u32 << i)) != 0 {
                     let cpu = B::cpu(self);
-                    let mut v = if i == 15 { cpu.cur_pc + 12 } else { cpu.r[i as usize] };
+                    let mut v = if i == 15 { cpu.cur_pc + 12 } else { cpu.r[i] };
                     if !B::ARMV5 {
                         if i == rn && w && first_bit != rn_bit {
                             v = new_base;
@@ -856,7 +855,7 @@ impl Nds {
                 cpu.bank_xfer = false;
             }
             if w {
-                cpu.r[rn as usize] = new_base;
+                cpu.r[rn] = new_base;
             }
         }
     }
@@ -988,7 +987,7 @@ impl Nds {
             if cp == 15 {
                 let op1 = (instr >> 21) & 7;
                 let cn = (instr >> 16) & 0xF;
-                let rd = ((instr >> 12) & 0xF) as isize;
+                let rd = ((instr >> 12) & 0xF) as usize;
                 let cm = instr & 0xF;
                 let op2 = (instr >> 5) & 7;
                 if (instr & (1u32 << 20)) != 0 {
@@ -997,11 +996,11 @@ impl Nds {
                     if rd == 15 {
                         cpu.cpsr = (cpu.cpsr & 0x0FFF_FFFFu32) | (v & 0xF000_0000u32);
                     } else {
-                        cpu.r[rd as usize] = v;
+                        cpu.r[rd] = v;
                     }
                 } else {
                     let cpu = B::cpu(self);
-                    let v = if rd == 15 { cpu.cur_pc + 12 } else { cpu.r[rd as usize] };
+                    let v = if rd == 15 { cpu.cur_pc + 12 } else { cpu.r[rd] };
                     B::cp15_write(self, op1, cn, cm, op2, v);
                     B::cpu(self).attn = true; // wait for interrupt (C7,C0,4) halts
                 }
@@ -1013,12 +1012,12 @@ impl Nds {
             // (arm7wrestler); p15 and the rest are undefined.
             if cp == 14 {
                 if (instr & (1u32 << 20)) != 0 {
-                    let rd = ((instr >> 12) & 0xF) as isize;
+                    let rd = ((instr >> 12) & 0xF) as usize;
                     let cpu = B::cpu(self);
                     if rd == 15 {
                         cpu.cpsr = cpu.cpsr & 0x0FFF_FFFFu32;
                     } else {
-                        cpu.r[rd as usize] = 0;
+                        cpu.r[rd] = 0;
                     }
                 }
                 return;

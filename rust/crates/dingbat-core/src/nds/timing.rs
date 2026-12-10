@@ -34,10 +34,10 @@ impl SlotTiming {
 }
 
 impl TagCache {
-    pub fn init_cache(&mut self, size: isize) {
+    pub fn init_cache(&mut self, size: usize) {
         let sets = size / (32 * 4);
-        self.tags = vec![0u32; (sets * 4) as usize];
-        self.rr = vec![0u8; sets as usize];
+        self.tags = vec![0u32; sets * 4];
+        self.rr = vec![0u8; sets];
         self.set_mask = (sets - 1) as u32;
         self.last = 0;
     }
@@ -50,50 +50,50 @@ impl TagCache {
     }
 
     #[inline]
-    pub fn slot_tag(&self, i: isize) -> u32 {
-        self.tags[i as usize]
+    pub fn slot_tag(&self, i: usize) -> u32 {
+        self.tags[i]
     }
 
-    pub fn clear_slot(&mut self, i: isize) {
-        if self.last == self.tags[i as usize] {
+    pub fn clear_slot(&mut self, i: usize) {
+        if self.last == self.tags[i] {
             self.last = 0;
         }
-        self.tags[i as usize] = 0;
+        self.tags[i] = 0;
     }
 
     pub fn find_slot(&self, a: u32) -> isize {
         let tag = (a >> 5) + 1;
-        let s = ((a >> 5) & self.set_mask) as isize * 4;
+        let s = ((a >> 5) & self.set_mask) as usize * 4;
         for i in 0..=3 {
-            if self.tags[(s + i) as usize] == tag {
-                return s + i;
+            if self.tags[s + i] == tag {
+                return (s + i) as isize;
             }
         }
         -1
     }
 
-    pub fn set_index_slot(&self, v: u32) -> isize {
-        ((v >> 5) & self.set_mask) as isize * 4 + (v >> 30) as isize
+    pub fn set_index_slot(&self, v: u32) -> usize {
+        ((v >> 5) & self.set_mask) as usize * 4 + (v >> 30) as usize
     }
 
     #[inline]
-    pub fn set_slots(&self, line: u32) -> isize {
-        (line & self.set_mask) as isize * 4
+    pub fn set_slots(&self, line: u32) -> usize {
+        (line & self.set_mask) as usize * 4
     }
 
     #[inline(never)]
     pub fn lookup_slow(&mut self, a: u32, allocate: bool) -> bool {
         let tag = (a >> 5) + 1;
-        let set = ((a >> 5) & self.set_mask) as isize;
-        let s = (set * 4) as usize;
+        let set = ((a >> 5) & self.set_mask) as usize;
+        let s = set * 4;
         if self.tags[s] == tag || self.tags[s + 1] == tag || self.tags[s + 2] == tag || self.tags[s + 3] == tag {
             self.last = tag;
             return true;
         }
         if allocate {
-            self.victim = s as isize + self.rr[set as usize] as isize;
-            self.tags[self.victim as usize] = tag;
-            self.rr[set as usize] = (self.rr[set as usize] + 1) & 3;
+            self.victim = s + self.rr[set] as usize;
+            self.tags[self.victim] = tag;
+            self.rr[set] = (self.rr[set] + 1) & 3;
             self.last = tag;
         }
         false
@@ -102,7 +102,7 @@ impl TagCache {
     #[inline]
     pub fn hit_line(&mut self, a: u32) -> bool {
         let tag = (a >> 5) + 1;
-        let s = (((a >> 5) & self.set_mask) as isize * 4) as usize;
+        let s = ((a >> 5) & self.set_mask) as usize * 4;
         if self.tags[s] == tag || self.tags[s + 1] == tag || self.tags[s + 2] == tag || self.tags[s + 3] == tag {
             self.last = tag;
             return true;
@@ -227,8 +227,8 @@ impl MemTiming {
             if lo >= hi {
                 continue;
             }
-            for p in ((lo - 0x0200_0000u64) >> 12) as isize..((hi - 0x0200_0000u64) >> 12) as isize {
-                page_region[p as usize] = i as i8;
+            for p in ((lo - 0x0200_0000u64) >> 12) as usize..((hi - 0x0200_0000u64) >> 12) as usize {
+                page_region[p] = i as i8;
             }
         }
         // Nim array[-1..7, uint8]: index with (i + 1)

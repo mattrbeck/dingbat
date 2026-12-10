@@ -12,30 +12,36 @@ pub const BG_LAYER_MASK: u32 = 0x1F00;
 pub const OBJ_SEMI: u8 = 0x10;
 pub const OBJ_BITMAP: u8 = 0x20;
 pub const OBJ_WINDOW: u8 = 0x40;
-pub const LAYER_OBJ: isize = 4;
-pub const LAYER_BD: isize = 5;
+pub const LAYER_OBJ: usize = 4;
+pub const LAYER_BD: usize = 5;
 pub const OPAQUE: u16 = 0x8000;
 
-pub const OBJ_SIZES: [[(isize, isize); 4]; 3] = [
+pub const OBJ_SIZES: [[(usize, usize); 4]; 3] = [
     [(8, 8), (16, 16), (32, 32), (64, 64)],
     [(16, 8), (32, 8), (32, 16), (64, 32)],
     [(8, 16), (8, 32), (16, 32), (32, 64)],
 ];
 
-pub const bkNone: isize = 0;
-pub const bkText: isize = 1;
-pub const bkAffine: isize = 2;
-pub const bkExt: isize = 3;
-pub const bkLarge: isize = 4;
-pub const BG23_KIND: [(isize, isize); 8] = [
-    (bkText, bkText),
-    (bkText, bkAffine),
-    (bkAffine, bkAffine),
-    (bkText, bkExt),
-    (bkAffine, bkExt),
-    (bkExt, bkExt),
-    (bkLarge, bkNone),
-    (bkNone, bkNone),
+/// What BG2 or BG3 is in a BG mode.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum BgKind {
+    bkNone,
+    bkText,
+    bkAffine,
+    bkExt,
+    bkLarge,
+}
+
+pub const BG23_KIND: [(BgKind, BgKind); 8] = [
+    (BgKind::bkText, BgKind::bkText),
+    (BgKind::bkText, BgKind::bkAffine),
+    (BgKind::bkAffine, BgKind::bkAffine),
+    (BgKind::bkText, BgKind::bkExt),
+    (BgKind::bkAffine, BgKind::bkExt),
+    (BgKind::bkExt, BgKind::bkExt),
+    (BgKind::bkLarge, BgKind::bkNone),
+    (BgKind::bkNone, BgKind::bkNone),
 ];
 
 pub fn new_engine2d(id: EngineId) -> Engine2D {
@@ -95,35 +101,35 @@ impl Engine2D {
 }
 
 #[inline]
-pub fn merge16(old: u16, v: u32, mask: u32, shift: isize) -> u16 {
+pub fn merge16(old: u16, v: u32, mask: u32, shift: u32) -> u16 {
     let m = ((mask >> shift) & 0xFFFF) as u16;
     (old & !m) | ((((v >> shift) & 0xFFFF) as u16) & m)
 }
 
 impl Engine2D {
     pub fn mmem_push(&mut self, v: u32) {
-        if self.mmem_n > (MMEM_FIFO_WORDS * 2 - 2) as isize {
+        if self.mmem_n > MMEM_FIFO_WORDS * 2 - 2 {
             return;
         }
         for p in [(v & 0xFFFF) as u16, (v >> 16) as u16] {
-            self.mmem_fifo[((self.mmem_rd + self.mmem_n) % (MMEM_FIFO_WORDS as isize * 2)) as usize] = p;
+            self.mmem_fifo[(self.mmem_rd + self.mmem_n) % (MMEM_FIFO_WORDS * 2)] = p;
             self.mmem_n += 1;
         }
     }
 
     #[inline]
     pub fn mmem_room(&self) -> bool {
-        self.mmem_n <= (MMEM_FIFO_WORDS * 2 - 8) as isize
+        self.mmem_n <= MMEM_FIFO_WORDS * 2 - 8
     }
 
-    pub fn mmem_take(&mut self, x0: isize) {
+    pub fn mmem_take(&mut self, x0: usize) {
         for x in x0..x0 + 8 {
             if self.mmem_n > 0 {
-                self.mmem_last = self.mmem_fifo[self.mmem_rd as usize];
-                self.mmem_rd = (self.mmem_rd + 1) % (MMEM_FIFO_WORDS as isize * 2);
+                self.mmem_last = self.mmem_fifo[self.mmem_rd];
+                self.mmem_rd = (self.mmem_rd + 1) % (MMEM_FIFO_WORDS * 2);
                 self.mmem_n -= 1;
             }
-            self.mmem_line[x as usize] = self.mmem_last;
+            self.mmem_line[x] = self.mmem_last;
         }
     }
 
@@ -213,7 +219,7 @@ impl Engine2D {
     // ---------------------------------------------------------------------------
     // Line latches (every line, V-blank included)
 
-    pub fn start_line(&mut self, vcount: isize) {
+    pub fn start_line(&mut self, vcount: usize) {
         let v = (vcount & 0xFF) as u16;
         for i in 0..=1 {
             if v == (self.winv[i] >> 8) {
@@ -297,59 +303,58 @@ pub fn blend_3d(p: u32, below: u16, lb: u8, lo: &mut u8) -> u16 {
 
 impl Engine2D {
     #[inline(always)]
-    pub fn mosaic_bg_h(&self) -> isize {
-        (self.mosaic & 0xF) as isize + 1
+    pub fn mosaic_bg_h(&self) -> usize {
+        (self.mosaic & 0xF) as usize + 1
     }
     #[inline(always)]
-    pub fn mosaic_bg_v(&self) -> isize {
-        ((self.mosaic >> 4) & 0xF) as isize + 1
+    pub fn mosaic_bg_v(&self) -> usize {
+        ((self.mosaic >> 4) & 0xF) as usize + 1
     }
     #[inline(always)]
-    pub fn mosaic_obj_h(&self) -> isize {
-        ((self.mosaic >> 8) & 0xF) as isize + 1
+    pub fn mosaic_obj_h(&self) -> usize {
+        ((self.mosaic >> 8) & 0xF) as usize + 1
     }
     #[inline(always)]
-    pub fn mosaic_obj_v(&self) -> isize {
-        ((self.mosaic >> 12) & 0xF) as isize + 1
+    pub fn mosaic_obj_v(&self) -> usize {
+        ((self.mosaic >> 12) & 0xF) as usize + 1
     }
 
-    pub fn apply_mosaic_h(&mut self, bg: isize) {
+    pub fn apply_mosaic_h(&mut self, bg: usize) {
         let h = self.mosaic_bg_h();
-        let bg = bg as usize;
         if h > 1 && (self.bgcnt[bg] & 0x40) != 0 {
-            for x in 0..256isize {
-                self.bgpix[bg][x as usize] = self.bgpix[bg][(x - x % h) as usize];
+            for x in 0..256 {
+                self.bgpix[bg][x] = self.bgpix[bg][x - x % h];
             }
         }
     }
 
     #[inline]
-    pub fn ext_slot(&self, bg: isize) -> isize {
+    pub fn ext_slot(&self, bg: usize) -> usize {
         let mut result = bg;
-        if bg < 2 && (self.bgcnt[bg as usize] & 0x2000) != 0 {
+        if bg < 2 && (self.bgcnt[bg] & 0x2000) != 0 {
             result += 2;
         }
         result
     }
 
-    pub fn render_text(&mut self, vram: &Vram, palette: &[u16], bg: isize, y: isize) {
-        let bgu = bg as usize;
+    pub fn render_text(&mut self, vram: &Vram, palette: &[u16], bg: usize, y: usize) {
+        let bgu = bg;
         let cnt = self.bgcnt[bgu];
         let w = vram.view(self.bg_region());
-        let mut char_base = ((cnt >> 2) & 0xF) as isize * 0x4000;
-        let mut screen_base = ((cnt >> 8) & 0x1F) as isize * 0x800;
+        let mut char_base = ((cnt >> 2) & 0xF) as usize * 0x4000;
+        let mut screen_base = ((cnt >> 8) & 0x1F) as usize * 0x800;
         if self.id == engA {
-            char_base += ((self.dispcnt >> 24) & 7) as isize * 0x10000;
-            screen_base += ((self.dispcnt >> 27) & 7) as isize * 0x10000;
+            char_base += ((self.dispcnt >> 24) & 7) as usize * 0x10000;
+            screen_base += ((self.dispcnt >> 27) & 7) as usize * 0x10000;
         }
-        let size = (cnt >> 14) as isize;
-        let wmask: isize = if (size & 1) != 0 { 511 } else { 255 };
-        let hmask: isize = if (size & 2) != 0 { 511 } else { 255 };
+        let size = cnt >> 14;
+        let wmask: usize = if (size & 1) != 0 { 511 } else { 255 };
+        let hmask: usize = if (size & 2) != 0 { 511 } else { 255 };
         let mut vy = y;
         if (cnt & 0x40) != 0 {
             vy -= vy % self.mosaic_bg_v();
         }
-        let yy = (vy + self.bgvofs[bgu] as isize) & hmask;
+        let yy = (vy + self.bgvofs[bgu] as usize) & hmask;
         let ty = yy >> 3;
         let row = yy & 7;
         let mut row_base = screen_base + (ty & 31) * 64;
@@ -361,14 +366,14 @@ impl Engine2D {
         let xw = vram.view(self.bg_ext_region());
         let ext_base = self.ext_slot(bg) * 0x2000;
         let pal = palette;
-        let hofs = self.bghofs[bgu] as isize;
-        let mut x: isize = 0;
+        let hofs = self.bghofs[bgu] as usize;
+        let mut x: usize = 0;
         while x < 256 {
             let xx = (x + hofs) & wmask;
             let tx = xx >> 3;
             let se = w.rd16(vram, &mut self.touch, row_base + (tx & 31) * 2 + (if tx >= 32 { 0x800 } else { 0 }));
-            let tile = (se & 0x3FF) as isize;
-            let fx: isize = if (se & 0x400) != 0 { 7 } else { 0 };
+            let tile = (se & 0x3FF) as usize;
+            let fx: usize = if (se & 0x400) != 0 { 7 } else { 0 };
             let r = if (se & 0x800) != 0 { 7 - row } else { row };
             let x0 = xx & 7;
             let span = core::cmp::min(8 - x0, 256 - x);
@@ -378,40 +383,38 @@ impl Engine2D {
                 if u64::from_le_bytes(row8) == 0 {
                     // a transparent tile row, common on UI layers
                     for k in 0..span {
-                        self.bgpix[bgu][(x + k) as usize] = 0;
+                        self.bgpix[bgu][x + k] = 0;
                     }
                 } else if ext {
-                    let pbase = ext_base + (se >> 12) as isize * 512;
+                    let pbase = ext_base + (se >> 12) as usize * 512;
                     for k in 0..span {
-                        let idx = row8[((x0 + k) ^ fx) as usize] as isize;
-                        self.bgpix[bgu][(x + k) as usize] =
+                        let idx = row8[(x0 + k) ^ fx] as usize;
+                        self.bgpix[bgu][x + k] =
                             if idx == 0 { 0u16 } else { xw.rd16(vram, &mut self.touch, pbase + idx * 2) | OPAQUE };
                     }
                 } else {
                     for k in 0..span {
-                        let idx = row8[((x0 + k) ^ fx) as usize] as isize;
-                        self.bgpix[bgu][(x + k) as usize] = if idx == 0 { 0u16 } else { pal[idx as usize] | OPAQUE };
+                        let idx = row8[(x0 + k) ^ fx] as usize;
+                        self.bgpix[bgu][x + k] = if idx == 0 { 0u16 } else { pal[idx] | OPAQUE };
                     }
                 }
             } else {
                 let bits = w.rd32(vram, &mut self.touch, char_base + tile * 32 + r * 4);
-                let bank = (se >> 12) as isize * 16;
+                let bank = (se >> 12) as usize * 16;
                 if bits == 0 {
                     for k in 0..span {
-                        self.bgpix[bgu][(x + k) as usize] = 0;
+                        self.bgpix[bgu][x + k] = 0;
                     }
                 } else if fx == 0 && span == 8 {
                     // whole unflipped tile row: no per-dot flip or span arithmetic
-                    for k in 0..8isize {
-                        let idx = ((bits >> ((k as u32) * 4)) & 0xF) as isize;
-                        self.bgpix[bgu][(x + k) as usize] =
-                            if idx == 0 { 0u16 } else { pal[(bank + idx) as usize] | OPAQUE };
+                    for k in 0..8 {
+                        let idx = ((bits >> ((k as u32) * 4)) & 0xF) as usize;
+                        self.bgpix[bgu][x + k] = if idx == 0 { 0u16 } else { pal[bank + idx] | OPAQUE };
                     }
                 } else {
                     for k in 0..span {
-                        let idx = ((bits >> ((((x0 + k) ^ fx) as u32) * 4)) & 0xF) as isize;
-                        self.bgpix[bgu][(x + k) as usize] =
-                            if idx == 0 { 0u16 } else { pal[(bank + idx) as usize] | OPAQUE };
+                        let idx = ((bits >> ((((x0 + k) ^ fx) as u32) * 4)) & 0xF) as usize;
+                        self.bgpix[bgu][x + k] = if idx == 0 { 0u16 } else { pal[bank + idx] | OPAQUE };
                     }
                 }
             }
@@ -427,15 +430,15 @@ impl Engine2D {
             }
             return;
         }
-        let hofs = self.bghofs[0] as isize;
-        for x in 0..256isize {
+        let hofs = self.bghofs[0] as usize;
+        for x in 0..256 {
             let sx = (x + hofs) & 511;
             if sx >= 256 {
-                self.bgpix[0][x as usize] = 0;
+                self.bgpix[0][x] = 0;
                 continue;
             }
-            let p = line3d[sx as usize];
-            self.bgpix[0][x as usize] = if gpu3d::alpha5(p) == 0 { 0u16 } else { gpu3d::to_bgr555(p) | OPAQUE };
+            let p = line3d[sx];
+            self.bgpix[0][x] = if gpu3d::alpha5(p) == 0 { 0u16 } else { gpu3d::to_bgr555(p) | OPAQUE };
         }
     }
 }
@@ -444,14 +447,14 @@ impl Engine2D {
 /// sees `px`/`py` (named by the caller: `|px, py| expr`).
 macro_rules! affine_walk {
     ($e:ident, $bg:expr, $y:expr, $width:expr, $height:expr, |$px:ident, $py:ident| $sample:expr) => {{
-        let bg_: isize = $bg;
-        let y_: isize = $y;
-        let width_: isize = $width;
-        let height_: isize = $height;
-        let i = (bg_ - 2) as usize;
+        let bg_: usize = $bg;
+        let y_: usize = $y;
+        let width_ = $width as isize;
+        let height_ = $height as isize;
+        let i = bg_ - 2;
         let mut rx = $e.bgx[i];
         let mut ry = $e.bgy[i];
-        if ($e.bgcnt[bg_ as usize] & 0x40) != 0 {
+        if ($e.bgcnt[bg_] & 0x40) != 0 {
             if y_ % $e.mosaic_bg_v() == 0 {
                 $e.mos_bgx[i] = rx;
                 $e.mos_bgy[i] = ry;
@@ -462,58 +465,60 @@ macro_rules! affine_walk {
         }
         let pa = $e.bgpa[i] as i32;
         let pc = $e.bgpc[i] as i32;
-        let wrap = ($e.bgcnt[bg_ as usize] & 0x2000) != 0;
+        let wrap = ($e.bgcnt[bg_] & 0x2000) != 0;
         for x in 0..256usize {
-            let mut $px = (rx >> 8) as isize;
-            let mut $py = (ry >> 8) as isize;
+            let mut px = (rx >> 8) as isize;
+            let mut py = (ry >> 8) as isize;
             rx += pa;
             ry += pc;
             if wrap {
-                $px = $px & (width_ - 1);
-                $py = $py & (height_ - 1);
-            } else if $px < 0 || $px >= width_ || $py < 0 || $py >= height_ {
-                $e.bgpix[bg_ as usize][x] = 0;
+                px = px & (width_ - 1);
+                py = py & (height_ - 1);
+            } else if px < 0 || px >= width_ || py < 0 || py >= height_ {
+                $e.bgpix[bg_][x] = 0;
                 continue;
             }
+            let $px = px as usize;
+            let $py = py as usize;
             let s: u16 = $sample;
-            $e.bgpix[bg_ as usize][x] = s;
+            $e.bgpix[bg_][x] = s;
         }
         $e.apply_mosaic_h(bg_);
     }};
 }
 
 impl Engine2D {
-    pub fn render_affine(&mut self, vram: &Vram, palette: &[u16], bg: isize, y: isize) {
-        let cnt = self.bgcnt[bg as usize];
+    pub fn render_affine(&mut self, vram: &Vram, palette: &[u16], bg: usize, y: usize) {
+        let cnt = self.bgcnt[bg];
         let w = vram.view(self.bg_region());
-        let mut char_base = ((cnt >> 2) & 0xF) as isize * 0x4000;
-        let mut screen_base = ((cnt >> 8) & 0x1F) as isize * 0x800;
+        let mut char_base = ((cnt >> 2) & 0xF) as usize * 0x4000;
+        let mut screen_base = ((cnt >> 8) & 0x1F) as usize * 0x800;
         if self.id == engA {
-            char_base += ((self.dispcnt >> 24) & 7) as isize * 0x10000;
-            screen_base += ((self.dispcnt >> 27) & 7) as isize * 0x10000;
+            char_base += ((self.dispcnt >> 24) & 7) as usize * 0x10000;
+            screen_base += ((self.dispcnt >> 27) & 7) as usize * 0x10000;
         }
-        let size: isize = 128 << (cnt >> 14);
+        let size: usize = 128 << (cnt >> 14);
         let tiles = size >> 3;
         let pal = palette;
         affine_walk!(self, bg, y, size, size, |px, py| {
-            let tile = w.rd8(vram, &mut self.touch, screen_base + (py >> 3) * tiles + (px >> 3)) as isize;
-            let idx = w.rd8(vram, &mut self.touch, char_base + tile * 64 + (py & 7) * 8 + (px & 7)) as isize;
-            if idx == 0 { 0u16 } else { pal[idx as usize] | OPAQUE }
+            let tile = w.rd8(vram, &mut self.touch, screen_base + (py >> 3) * tiles + (px >> 3)) as usize;
+            let idx = w.rd8(vram, &mut self.touch, char_base + tile * 64 + (py & 7) * 8 + (px & 7)) as usize;
+            if idx == 0 { 0u16 } else { pal[idx] | OPAQUE }
         });
     }
 
-    pub fn render_ext(&mut self, vram: &Vram, palette: &[u16], bg: isize, y: isize) {
-        let cnt = self.bgcnt[bg as usize];
+    pub fn render_ext(&mut self, vram: &Vram, palette: &[u16], bg: usize, y: usize) {
+        let cnt = self.bgcnt[bg];
         let w = vram.view(self.bg_region());
         let pal = palette;
         if (cnt & 0x80) == 0 {
-            let mut char_base = ((cnt >> 2) & 0xF) as isize * 0x4000;
-            let mut screen_base = ((cnt >> 8) & 0x1F) as isize * 0x800;
+            let mut char_base = ((cnt >> 2) & 0xF) as usize * 0x4000;
+            let mut screen_base = ((cnt >> 8) & 0x1F) as usize * 0x800;
             if self.id == engA {
-                char_base += ((self.dispcnt >> 24) & 7) as isize * 0x10000;
-                screen_base += ((self.dispcnt >> 27) & 7) as isize * 0x10000;
+                char_base += ((self.dispcnt >> 24) & 7) as usize * 0x10000;
+                screen_base += ((self.dispcnt >> 27) & 7) as usize * 0x10000;
             }
-            let size: isize = 128 << (cnt >> 14);
+            let size: usize = 128 << (cnt >> 14);
             let tiles = size >> 3;
             let ext = (self.dispcnt & 0x4000_0000u32) != 0;
             let xw = vram.view(self.bg_ext_region());
@@ -522,19 +527,19 @@ impl Engine2D {
                 let se = w.rd16(vram, &mut self.touch, screen_base + ((py >> 3) * tiles + (px >> 3)) * 2);
                 let tx = if (se & 0x400) != 0 { 7 - (px & 7) } else { px & 7 };
                 let ty = if (se & 0x800) != 0 { 7 - (py & 7) } else { py & 7 };
-                let idx = w.rd8(vram, &mut self.touch, char_base + (se & 0x3FF) as isize * 64 + ty * 8 + tx) as isize;
+                let idx = w.rd8(vram, &mut self.touch, char_base + (se & 0x3FF) as usize * 64 + ty * 8 + tx) as usize;
                 if idx == 0 {
                     0u16
                 } else if ext {
-                    xw.rd16(vram, &mut self.touch, ext_base + ((se >> 12) as isize * 256 + idx) * 2) | OPAQUE
+                    xw.rd16(vram, &mut self.touch, ext_base + ((se >> 12) as usize * 256 + idx) * 2) | OPAQUE
                 } else {
-                    pal[idx as usize] | OPAQUE
+                    pal[idx] | OPAQUE
                 }
             });
         } else {
-            const SIZES: [(isize, isize); 4] = [(128, 128), (256, 256), (512, 256), (512, 512)];
+            const SIZES: [(usize, usize); 4] = [(128, 128), (256, 256), (512, 256), (512, 512)];
             let (bw, bh) = SIZES[(cnt >> 14) as usize];
-            let base = ((cnt >> 8) & 0x1F) as isize * 0x4000;
+            let base = ((cnt >> 8) & 0x1F) as usize * 0x4000;
             if (cnt & 4) != 0 {
                 affine_walk!(self, bg, y, bw, bh, |px, py| {
                     let c = w.rd16(vram, &mut self.touch, base + (py * bw + px) * 2);
@@ -542,28 +547,28 @@ impl Engine2D {
                 });
             } else {
                 affine_walk!(self, bg, y, bw, bh, |px, py| {
-                    let idx = w.rd8(vram, &mut self.touch, base + py * bw + px) as isize;
-                    if idx == 0 { 0u16 } else { pal[idx as usize] | OPAQUE }
+                    let idx = w.rd8(vram, &mut self.touch, base + py * bw + px) as usize;
+                    if idx == 0 { 0u16 } else { pal[idx] | OPAQUE }
                 });
             }
         }
     }
 
-    pub fn render_large(&mut self, vram: &Vram, palette: &[u16], y: isize) {
+    pub fn render_large(&mut self, vram: &Vram, palette: &[u16], y: usize) {
         let cnt = self.bgcnt[2];
         let w = vram.view(self.bg_region());
         let pal = palette;
-        let (bw, bh): (isize, isize) = if (cnt & 0x4000) != 0 { (1024, 512) } else { (512, 1024) };
+        let (bw, bh): (usize, usize) = if (cnt & 0x4000) != 0 { (1024, 512) } else { (512, 1024) };
         affine_walk!(self, 2, y, bw, bh, |px, py| {
-            let idx = w.rd8(vram, &mut self.touch, py * bw + px) as isize;
-            if idx == 0 { 0u16 } else { pal[idx as usize] | OPAQUE }
+            let idx = w.rd8(vram, &mut self.touch, py * bw + px) as usize;
+            if idx == 0 { 0u16 } else { pal[idx] | OPAQUE }
         });
     }
 
     // ---------------------------------------------------------------------------
     // OBJs
 
-    pub fn render_objs(&mut self, vram: &Vram, palette: &[u16], oam: &[u16], y: isize) {
+    pub fn render_objs(&mut self, vram: &Vram, palette: &[u16], oam: &[u16], y: usize) {
         for x in 0..256 {
             self.objprio[x] = 4;
             self.objattr[x] = 0;
@@ -579,12 +584,12 @@ impl Engine2D {
         let pal = &palette[256..];
         let dc = self.dispcnt;
         let map1d = (dc & 0x10) != 0;
-        let tile_shift: isize = if map1d { 5 + ((dc >> 20) & 3) as isize } else { 5 };
+        let tile_shift: u32 = if map1d { 5 + ((dc >> 20) & 3) } else { 5 };
         let ext = (dc & 0x8000_0000u32) != 0;
         let bmp_1d = (dc & 0x40) != 0;
         let bmp_wide = (dc & 0x20) != 0;
-        let bmp_bound: isize = if self.id == engA && (dc & 0x40_0000) != 0 { 256 } else { 128 };
-        let mos_h = self.mosaic_obj_h();
+        let bmp_bound: usize = if self.id == engA && (dc & 0x40_0000) != 0 { 256 } else { 128 };
+        let mos_h = self.mosaic_obj_h() as isize;
         let mos_v = self.mosaic_obj_v();
         for i in 0..128usize {
             let a0 = oam[i * 4];
@@ -594,12 +599,13 @@ impl Engine2D {
             if !affine && (a0 & 0x200) != 0 {
                 continue; // disabled
             }
-            let shape = (a0 >> 14) as isize;
+            let shape = (a0 >> 14) as usize;
             if shape == 3 {
                 continue;
             }
-            let mode = ((a0 >> 10) & 3) as isize;
-            let (ow, oh) = OBJ_SIZES[shape as usize][(a1 >> 14) as usize];
+            let mode = (a0 >> 10) & 3;
+            let (ow, oh) = OBJ_SIZES[shape][(a1 >> 14) as usize];
+            let (ow, oh) = (ow as isize, oh as isize);
             let mut bw = ow;
             let mut bh = oh;
             if affine && (a0 & 0x200) != 0 {
@@ -608,7 +614,7 @@ impl Engine2D {
                 bh *= 2;
             }
             // Y wraps mod 256 (a sprite near the bottom also shows at the top)
-            let line_in = (y - (a0 & 0xFF) as isize) & 0xFF;
+            let line_in = (y.wrapping_sub((a0 & 0xFF) as usize) & 0xFF) as isize;
             if line_in >= bh {
                 continue;
             }
@@ -623,7 +629,7 @@ impl Engine2D {
             let mut iy = line_in;
             if mosaic {
                 let ym = y - y % mos_v;
-                iy = (ym - (a0 & 0xFF) as isize) & 0xFF;
+                iy = (ym.wrapping_sub((a0 & 0xFF) as usize) & 0xFF) as isize;
             }
             let mut pa: isize = 0x100;
             let mut pb: isize = 0;
@@ -639,12 +645,12 @@ impl Engine2D {
             let flip_x = !affine && (a1 & 0x1000) != 0;
             let flip_y = !affine && (a1 & 0x2000) != 0;
             let prio = ((a2 >> 10) & 3) as u8;
-            let tile = (a2 & 0x3FF) as isize;
+            let tile = (a2 & 0x3FF) as usize;
             let is8 = (a0 & 0x2000) != 0;
-            let palnum = (a2 >> 12) as isize;
+            let palnum = (a2 >> 12) as usize;
             // bitmap OBJ addressing; alpha 0 hides it
-            let mut bmp_base: isize = 0;
-            let mut bmp_stride: isize = 0;
+            let mut bmp_base: usize = 0;
+            let mut bmp_stride: usize = 0;
             if mode == 3 {
                 if palnum == 0 {
                     continue;
@@ -654,9 +660,9 @@ impl Engine2D {
                         continue; // reserved combination
                     }
                     bmp_base = tile * bmp_bound;
-                    bmp_stride = ow;
+                    bmp_stride = ow as usize;
                 } else {
-                    let mask_x: isize = if bmp_wide { 0x1F } else { 0x0F };
+                    let mask_x: usize = if bmp_wide { 0x1F } else { 0x0F };
                     bmp_base = (tile & mask_x) * 0x10 + (tile & !mask_x) * 0x80;
                     bmp_stride = if bmp_wide { 256 } else { 128 };
                 }
@@ -695,6 +701,7 @@ impl Engine2D {
                         continue;
                     }
                 }
+                let (tx, ty, ow) = (tx as usize, ty as usize, ow as usize);
                 let color: u16;
                 if mode == 3 {
                     let c = w.rd16(vram, &mut self.touch, bmp_base + (ty * bmp_stride + tx) * 2);
@@ -703,36 +710,32 @@ impl Engine2D {
                     }
                     color = c;
                 } else {
-                    let idx: isize;
+                    let idx: usize;
                     if is8 {
-                        let a: isize;
+                        let a: usize;
                         if map1d {
                             a = (tile << tile_shift) + ((ty >> 3) * (ow >> 3) + (tx >> 3)) * 64;
                         } else {
                             a = (tile & !1) * 32 + (ty >> 3) * 0x400 + (tx >> 3) * 64;
                         }
-                        idx = w.rd8(vram, &mut self.touch, a + (ty & 7) * 8 + (tx & 7)) as isize;
+                        idx = w.rd8(vram, &mut self.touch, a + (ty & 7) * 8 + (tx & 7)) as usize;
                         if idx == 0 {
                             continue;
                         }
-                        color = if ext {
-                            xw.rd16(vram, &mut self.touch, (palnum * 256 + idx) * 2)
-                        } else {
-                            pal[idx as usize]
-                        };
+                        color = if ext { xw.rd16(vram, &mut self.touch, (palnum * 256 + idx) * 2) } else { pal[idx] };
                     } else {
-                        let a: isize;
+                        let a: usize;
                         if map1d {
                             a = (tile << tile_shift) + ((ty >> 3) * (ow >> 3) + (tx >> 3)) * 32;
                         } else {
                             a = tile * 32 + (ty >> 3) * 0x400 + (tx >> 3) * 32;
                         }
                         let b = w.rd8(vram, &mut self.touch, a + (ty & 7) * 4 + ((tx & 7) >> 1));
-                        idx = ((b >> (((tx & 1) as u8) * 4)) & 0xF) as isize;
+                        idx = ((b >> (((tx & 1) as u8) * 4)) & 0xF) as usize;
                         if idx == 0 {
                             continue;
                         }
-                        color = pal[(palnum * 16 + idx) as usize];
+                        color = pal[palnum * 16 + idx];
                     }
                 }
                 if mode == 2 {
@@ -814,8 +817,8 @@ macro_rules! effect_dot {
      $eva:expr, $evb:expr, $evy:expr, $ctop:expr, $csec:expr, $SEC:expr, $cout:expr, $lo:ident) => {{
         let ed_x: usize = $x;
         let ed_m: u32 = $m;
-        let ed_l0: isize = $l0;
-        let ed_l1: isize = $l1;
+        let ed_l0: usize = $l0;
+        let ed_l1: usize = $l1;
         let ed_p3: u32 = $p3;
         let ed_is3d: bool = $is3d;
         let ed_bld: u32 = $bld;
@@ -830,7 +833,7 @@ macro_rules! effect_dot {
         if (ed_m & 0x20) != 0 {
             let mut c: u16 = $ctop;
             let bot_second =
-                if $SEC { ed_l1 != NO_LAYER as isize && (ed_bld & (0x100u32 << ed_l1)) != 0 } else { false };
+                if $SEC { ed_l1 != NO_LAYER as usize && (ed_bld & (0x100u32 << ed_l1)) != 0 } else { false };
             let attr = $e.objattr[ed_x];
             if ed_l0 == LAYER_OBJ && (attr & (OBJ_SEMI | OBJ_BITMAP)) != 0 && bot_second {
                 if (attr & OBJ_BITMAP) != 0 {
@@ -868,14 +871,14 @@ impl Engine2D {
         windows: bool,
         hp: Option<&mut HdPaint>,
     ) {
-        let mut walk = [0isize; 4];
-        let mut walk_prio = [0isize; 4];
-        let mut n: isize = 0;
-        for p in 0..=3isize {
-            for bg in 0..=3isize {
-                if (bgs & (1u32 << bg)) != 0 && (self.bgcnt[bg as usize] & 3) as isize == p {
-                    walk[n as usize] = bg;
-                    walk_prio[n as usize] = p;
+        let mut walk = [0usize; 4];
+        let mut walk_prio = [0usize; 4];
+        let mut n: usize = 0;
+        for p in 0..=3 {
+            for bg in 0..=3 {
+                if (bgs & (1u32 << bg)) != 0 && (self.bgcnt[bg] & 3) as usize == p {
+                    walk[n] = bg;
+                    walk_prio[n] = p;
                     n += 1;
                 }
             }
@@ -924,12 +927,12 @@ impl Engine2D {
                         secl[x] = NO_LAYER;
                     }
                 }
-                for p in (0..=3isize).rev() {
-                    for i in (0..=n - 1).rev() {
-                        if walk_prio[i as usize] == p {
-                            let bg = walk[i as usize];
+                for p in (0..=3usize).rev() {
+                    for i in (0..n).rev() {
+                        if walk_prio[i] == p {
+                            let bg = walk[i];
                             for x in 0..256usize {
-                                let c = self.bgpix[bg as usize][x];
+                                let c = self.bgpix[bg][x];
                                 lay!(
                                     x,
                                     (c >> 15) & (if $WIN { ((self.winmask[x] >> bg) as u16) & 1 } else { 1u16 }),
@@ -963,14 +966,11 @@ impl Engine2D {
             ($WIN:expr, $SEC:expr) => {{
                 for x in 0..256usize {
                     let m: u32 = if $WIN { self.winmask[x] as u32 } else { 0x3Fu32 };
-                    let l0 = topl[x] as isize;
-                    let l1 = if $SEC { secl[x] as isize } else { NO_LAYER as isize };
+                    let l0 = topl[x] as usize;
+                    let l1 = if $SEC { secl[x] as usize } else { NO_LAYER as usize };
                     // the 3D pixel, if layer 0 is the top or second layer
-                    let p3: u32 = if is3d && (l0 == 0 || l1 == 0) {
-                        line3d[((x as isize + self.bghofs[0] as isize) & 511) as usize]
-                    } else {
-                        0u32
-                    };
+                    let p3: u32 =
+                        if is3d && (l0 == 0 || l1 == 0) { line3d[(x + self.bghofs[0] as usize) & 511] } else { 0u32 };
                     let mut lo: u8 = 0;
                     effect_dot!(
                         self, x, m, l0, l1, p3, is3d, bld, mode, eva, evb, evy, top[x], sec[x], $SEC, top[x], lo
@@ -1047,14 +1047,14 @@ thread_local! {
 
 impl Engine2D {
     pub fn composite_search(&mut self, palette: &[u16], line3d: &[u32; 256], bgs: u32, windows: bool) {
-        let mut walk = [0isize; 4];
-        let mut walk_prio = [0isize; 4];
-        let mut n: isize = 0;
-        for p in 0..=3isize {
-            for bg in 0..=3isize {
-                if (bgs & (1u32 << bg)) != 0 && (self.bgcnt[bg as usize] & 3) as isize == p {
-                    walk[n as usize] = bg;
-                    walk_prio[n as usize] = p;
+        let mut walk = [0usize; 4];
+        let mut walk_prio = [0usize; 4];
+        let mut n: usize = 0;
+        for p in 0..=3 {
+            for bg in 0..=3 {
+                if (bgs & (1u32 << bg)) != 0 && (self.bgcnt[bg] & 3) as usize == p {
+                    walk[n] = bg;
+                    walk_prio[n] = p;
                     n += 1;
                 }
             }
@@ -1075,12 +1075,12 @@ impl Engine2D {
                 for x in 0..256usize {
                     let m: u32 = if $WIN { self.winmask[x] as u32 } else { 0x3Fu32 };
                     let need2 = if $FX { want2 && (m & 0x20) != 0 } else { false };
-                    let mut found: isize = 0;
-                    let mut l0: isize = 0;
-                    let mut l1: isize = 0;
+                    let mut found: usize = 0;
+                    let mut l0: usize = 0;
+                    let mut l1: usize = 0;
                     let mut c0: u16 = 0;
                     let mut c1: u16 = 0;
-                    let op = self.objprio[x] as isize;
+                    let op = self.objprio[x] as usize;
                     let mut obj_pending = obj_on && op < 4 && (if $WIN { (m & 0x10) != 0 } else { true });
                     'search: {
                         macro_rules! take {
@@ -1098,14 +1098,14 @@ impl Engine2D {
                                 }
                             }};
                         }
-                        for i in 0..n as usize {
+                        for i in 0..n {
                             if obj_pending && op <= walk_prio[i] {
                                 obj_pending = false;
                                 take!(LAYER_OBJ, self.objpix[x]);
                             }
                             let bg = walk[i];
                             if (if $WIN { (m & (1u32 << bg)) != 0 } else { true }) {
-                                let c = self.bgpix[bg as usize][x];
+                                let c = self.bgpix[bg][x];
                                 if (c & OPAQUE) != 0 {
                                     take!(bg, c & 0x7FFF);
                                 }
@@ -1120,7 +1120,7 @@ impl Engine2D {
                     if $FX {
                         // the 3D pixel (if layer 0 or 1 is it) and the layers' 6-bit low bits
                         let p3: u32 = if is3d && (l0 == 0 || (found == 2 && l1 == 0)) {
-                            line3d[((x as isize + self.bghofs[0] as isize) & 511) as usize]
+                            line3d[(x + self.bghofs[0] as usize) & 511]
                         } else {
                             0u32
                         };
@@ -1168,7 +1168,7 @@ impl Engine2D {
     }
 
     pub fn shown_bgs(&self) -> u32 {
-        let mode = self.bg_mode() as isize;
+        let mode = self.bg_mode();
         let mut result = (self.dispcnt & BG_LAYER_MASK) >> 8;
         let (k2, k3) = BG23_KIND[mode as usize];
         if mode == 7 || (mode == 6 && self.id == engB) {
@@ -1177,16 +1177,16 @@ impl Engine2D {
         if mode == 6 {
             result = result & 0x5; // BG0 (3D) and BG2 only
         }
-        if k2 == bkNone {
+        if k2 == BgKind::bkNone {
             result = result & !4u32;
         }
-        if k3 == bkNone {
+        if k3 == BgKind::bkNone {
             result = result & !8u32;
         }
         result
     }
 
-    pub fn render_gfx(&mut self, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: isize) {
+    pub fn render_gfx(&mut self, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: usize) {
         if (self.dispcnt & 0x80) != 0 {
             // forced blank
             for x in 0..256 {
@@ -1194,7 +1194,7 @@ impl Engine2D {
             }
             return;
         }
-        let mode = self.bg_mode() as isize;
+        let mode = self.bg_mode();
         let bgs = self.shown_bgs();
         let (k2, k3) = BG23_KIND[mode as usize];
         self.render_objs(vram, palette, oam, y);
@@ -1205,19 +1205,17 @@ impl Engine2D {
         if (bgs & 2) != 0 {
             self.render_text(vram, palette, 1, y);
         }
-        for bg in 2..=3isize {
+        for bg in 2..=3 {
             if (bgs & (1u32 << bg)) == 0 {
                 continue;
             }
             let k = if bg == 2 { k2 } else { k3 };
-            if k == bkText {
-                self.render_text(vram, palette, bg, y)
-            } else if k == bkAffine {
-                self.render_affine(vram, palette, bg, y)
-            } else if k == bkExt {
-                self.render_ext(vram, palette, bg, y)
-            } else if k == bkLarge {
-                self.render_large(vram, palette, y)
+            match k {
+                BgKind::bkText => self.render_text(vram, palette, bg, y),
+                BgKind::bkAffine => self.render_affine(vram, palette, bg, y),
+                BgKind::bkExt => self.render_ext(vram, palette, bg, y),
+                BgKind::bkLarge => self.render_large(vram, palette, y),
+                BgKind::bkNone => {}
             }
         }
         #[cfg(feature = "test_harness")]
@@ -1272,7 +1270,7 @@ impl Engine2D {
         }
     }
 
-    pub fn render_bg_line(&mut self, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: isize) {
+    pub fn render_bg_line(&mut self, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: usize) {
         self.render_gfx(vram, palette, oam, line3d, y);
         self.line = self.gfx;
     }
@@ -1316,9 +1314,9 @@ impl Engine2D {
     }
 
     pub fn hd_prepare(&mut self, palette: &[u16], line3d: &[u32; 256], hp: &mut HdPaint) {
-        let hofs = self.bghofs[0] as isize;
-        for x in 0..256isize {
-            self.bgpix[0][x as usize] = if ((x + hofs) & 511) < 256 { OPAQUE } else { 0u16 };
+        let hofs = self.bghofs[0] as usize;
+        for x in 0..256 {
+            self.bgpix[0][x] = if ((x + hofs) & 511) < 256 { OPAQUE } else { 0u16 };
         }
         let windows = self.compute_windows();
         let bgs = self.shown_bgs();
@@ -1329,10 +1327,10 @@ impl Engine2D {
         hp.bfactor = bf;
     }
 
-    pub fn hd_dot(&self, hp: &HdPaint, x: isize, p: u32, gfx_out: &mut u16, line_out: &mut u16) {
-        let xu = x as usize;
-        let l0 = hp.topl[xu] as isize;
-        let l1 = hp.secl[xu] as isize;
+    pub fn hd_dot(&self, hp: &HdPaint, x: usize, p: u32, gfx_out: &mut u16, line_out: &mut u16) {
+        let xu = x;
+        let l0 = hp.topl[xu] as usize;
+        let l1 = hp.secl[xu] as usize;
         if l0 != 0 && l1 != 0 {
             return;
         }
@@ -1381,13 +1379,13 @@ impl Engine2D {
         &mut self,
         palette: &[u16],
         line3d: &[u32; 256],
-        y: isize,
+        y: usize,
         hp: &mut HdPaint,
         plane: &mut [u32],
         info: &mut [u32],
         clear3d: bool,
     ) -> bool {
-        let yu = y as usize;
+        let yu = y;
         if self.lc_valid[yu]
             && self.gp_valid[yu]
             && self.gp_key[yu].line_key_eq(&self.lc_key[yu])
@@ -1439,25 +1437,25 @@ impl Engine2D {
         if !affine && (a0 & 0x200) != 0 {
             return; // disabled
         }
-        let shape = (a0 >> 14) as isize;
+        let shape = (a0 >> 14) as usize;
         if shape == 3 {
             return;
         }
-        let mut bh = OBJ_SIZES[shape as usize][(a1 >> 14) as usize].1;
+        let mut bh = OBJ_SIZES[shape][(a1 >> 14) as usize].1;
         if affine && (a0 & 0x200) != 0 {
             bh *= 2; // double size
         }
-        let top = (a0 & 0xFF) as isize;
+        let top = (a0 & 0xFF) as usize;
         for d in 0..bh {
             let y = (top + d) & 0xFF; // Y wraps mod 256
             if y < 192 {
-                self.lgen[y as usize] += 1;
+                self.lgen[y] += 1;
             }
         }
     }
 
-    pub fn oam_store(&mut self, oam: &mut [u16], k: isize, v: u16) {
-        let ku = k as usize;
+    pub fn oam_store(&mut self, oam: &mut [u16], k: usize, v: u16) {
+        let ku = k;
         if oam[ku] == v {
             return;
         }
@@ -1474,15 +1472,15 @@ impl Engine2D {
             }
             return;
         }
-        let iu = i as usize;
+        let iu = i;
         self.bump_obj_lines(oam[iu * 4], oam[iu * 4 + 1]);
         oam[ku] = v;
         self.bump_obj_lines(oam[iu * 4], oam[iu * 4 + 1]);
     }
 
-    pub fn line_key(&self, vram: &Vram, y: isize) -> LineKey {
+    pub fn line_key(&self, vram: &Vram, y: usize) -> LineKey {
         LineKey {
-            gen_: self.mem_gen + vram.remap_gen + self.lgen[y as usize],
+            gen_: self.mem_gen + vram.remap_gen + self.lgen[y],
             dispcnt: self.dispcnt,
             bgcnt: self.bgcnt,
             bghofs: self.bghofs,
@@ -1539,18 +1537,18 @@ impl LineKey {
 }
 
 impl Engine2D {
-    pub fn latch_mosaic(&mut self, y: isize) {
+    pub fn latch_mosaic(&mut self, y: usize) {
         let bgs = self.shown_bgs();
         let (k2, k3) = BG23_KIND[self.bg_mode() as usize];
-        for bg in 2..=3isize {
+        for bg in 2..=3 {
             let k = if bg == 2 { k2 } else { k3 };
             if (bgs & (1u32 << bg)) != 0
-                && (k == bkAffine || k == bkExt || k == bkLarge)
-                && (self.bgcnt[bg as usize] & 0x40) != 0
+                && (k == BgKind::bkAffine || k == BgKind::bkExt || k == BgKind::bkLarge)
+                && (self.bgcnt[bg] & 0x40) != 0
                 && y % self.mosaic_bg_v() == 0
             {
-                self.mos_bgx[(bg - 2) as usize] = self.bgx[(bg - 2) as usize];
-                self.mos_bgy[(bg - 2) as usize] = self.bgy[(bg - 2) as usize];
+                self.mos_bgx[bg - 2] = self.bgx[bg - 2];
+                self.mos_bgy[bg - 2] = self.bgy[bg - 2];
             }
         }
     }
@@ -1561,7 +1559,7 @@ impl Engine2D {
         palette: &[u16],
         oam: &mut [u16],
         line3d: &[u32; 256],
-        y: isize,
+        y: usize,
         need_gfx: bool,
     ) {
         if !self.enabled {
@@ -1577,7 +1575,7 @@ impl Engine2D {
         let mut key = LineKey::default();
         if cache {
             key = self.line_key(vram, y);
-            let yu = y as usize;
+            let yu = y;
             if self.lc_valid[yu]
             && self.lc_key[yu].line_key_eq(&key)
             && (self.line3d == l3None || self.lc_3d[yu] == *line3d)
@@ -1616,9 +1614,9 @@ impl Engine2D {
                 let bank = VramBank::ALL[((self.dispcnt >> 18) & 3) as usize];
                 let src = vram.bank_ptr(bank);
                 let base = y * 512;
-                for x in 0..256isize {
-                    let i = src + (base + x * 2) as usize;
-                    self.line[x as usize] = ((vram.mem[i] as u16) | ((vram.mem[i + 1] as u16) << 8)) & 0x7FFF;
+                for x in 0..256 {
+                    let i = src + base + x * 2;
+                    self.line[x] = ((vram.mem[i] as u16) | ((vram.mem[i + 1] as u16) << 8)) & 0x7FFF;
                 }
             }
             _ => {
@@ -1630,8 +1628,8 @@ impl Engine2D {
         }
         let lsb = dm == 1 && self.lsb_on;
         self.apply_master_brightness(lsb);
-        if cache && (self.touch[(TOUCH_ALL >> 6) as usize] & (1u64 << (TOUCH_ALL & 63))) == 0 {
-            let yu = y as usize;
+        if cache && (self.touch[TOUCH_ALL >> 6] & (1u64 << (TOUCH_ALL & 63))) == 0 {
+            let yu = y;
             self.lc_valid[yu] = true;
             self.lc_key[yu] = key;
             self.lc_touch[yu] = self.touch;
@@ -1644,7 +1642,7 @@ impl Engine2D {
                 self.lc_3d[yu] = *line3d;
             }
         } else if y < 192 {
-            self.lc_valid[y as usize] = false; // overlapping banks, capture, other display modes
+            self.lc_valid[y] = false; // overlapping banks, capture, other display modes
         }
     }
 }

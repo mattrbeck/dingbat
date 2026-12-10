@@ -8,10 +8,10 @@
 
 use crate::nds::*;
 
-pub const SPU_TICK_CYCLES: isize = 2048;
+pub const SPU_TICK_CYCLES: i64 = 2048;
 pub const SAMPLE_RATE: f64 = 33_513_982.0 / 1024.0;
 pub const TIMER_STEP: u32 = 512u32;
-pub const MAX_FRAMES: isize = 32768;
+pub const MAX_FRAMES: usize = 32768;
 
 pub const FMT_PCM8: u32 = 0u32;
 pub const FMT_PCM16: u32 = 1u32;
@@ -30,11 +30,11 @@ pub const ADPCM_TABLE: [i32; 89] = [
 pub const ADPCM_INDEX: [i32; 8] = [-1i32, -1, -1, -1, 2, 4, 6, 8];
 
 pub const CNT_MASK: u32 = 0xFF7F_837Fu32;
-pub const DIV_SHIFT: [isize; 4] = [0, 1, 2, 4];
+pub const DIV_SHIFT: [u32; 4] = [0, 1, 2, 4];
 
 pub fn new_spu() -> Spu {
     let mut result = Spu { bias: 0x200, ..Default::default() };
-    result.next_tick = SPU_TICK_CYCLES as i64;
+    result.next_tick = SPU_TICK_CYCLES;
     result
 }
 
@@ -42,8 +42,8 @@ pub fn new_spu() -> Spu {
 // Output buffer
 
 impl Spu {
-    pub fn sample_count(&self) -> isize {
-        self.samples.len() as isize / 2
+    pub fn sample_count(&self) -> usize {
+        self.samples.len() / 2
     }
 
     pub fn clear_samples(&mut self) {
@@ -56,7 +56,7 @@ impl Spu {
 }
 
 pub fn wav_bytes(samples: &[f32]) -> Vec<u8> {
-    fn le(d: &mut Vec<u8>, x: u32, n: isize) {
+    fn le(d: &mut Vec<u8>, x: u32, n: u32) {
         for k in 0..n {
             d.push(((x >> (8 * k)) & 0xFF) as u8);
         }
@@ -157,8 +157,8 @@ impl SpuChannel {
 }
 
 impl Nds {
-    pub fn fill(&mut self, i: isize) {
-        let iu = i as usize;
+    pub fn fill(&mut self, i: usize) {
+        let iu = i;
         while self.spu.ch[iu].fetched < self.spu.ch[iu].sw + FIFO_WORDS as i32 {
             let a = self.spu.ch[iu].stream_addr(self.spu.ch[iu].fetched);
             let w = Arm7Bus::spu_read32(self, a);
@@ -169,8 +169,8 @@ impl Nds {
     }
 
     #[inline]
-    pub fn fetch_word(&mut self, i: isize, wi: i32, looped: bool) -> u32 {
-        let iu = i as usize;
+    pub fn fetch_word(&mut self, i: usize, wi: i32, looped: bool) -> u32 {
+        let iu = i;
         if wi != self.spu.ch[iu].cur_word || looped {
             self.spu.ch[iu].sw += 1;
             self.spu.ch[iu].cur_word = wi;
@@ -185,8 +185,8 @@ impl Nds {
 // Channels
 
 impl Spu {
-    pub fn start(&mut self, i: isize) {
-        let c = &mut self.ch[i as usize];
+    pub fn start(&mut self, i: usize) {
+        let c = &mut self.ch[i];
         c.active = true;
         c.ctr = c.tmr as u32;
         c.sw = 0;
@@ -220,8 +220,8 @@ impl SpuChannel {
 }
 
 impl Nds {
-    pub fn spu_step(&mut self, i: isize) {
-        let iu = i as usize;
+    pub fn spu_step(&mut self, i: usize) {
+        let iu = i;
         self.spu.ch[iu].pos += 1;
         if self.spu.ch[iu].pos < 0 {
             self.spu.ch[iu].output = 0;
@@ -322,8 +322,8 @@ impl Nds {
         }
     }
 
-    pub fn advance(&mut self, i: isize) {
-        let iu = i as usize;
+    pub fn advance(&mut self, i: usize) {
+        let iu = i;
         self.spu.ch[iu].ctr += TIMER_STEP;
         while self.spu.ch[iu].ctr >= 0x10000u32 && self.spu.ch[iu].active {
             let c = &mut self.spu.ch[iu];
@@ -335,11 +335,11 @@ impl Nds {
     // ---------------------------------------------------------------------------
     // Capture
 
-    pub fn capture_store(&mut self, x: isize, value: i32) {
-        let xu = x as usize;
+    pub fn capture_store(&mut self, x: usize, value: i32) {
+        let xu = x;
         let k = &mut self.spu.cap[xu];
         let pcm8 = (k.cnt & 8) != 0;
-        let frac_bits: isize = if pcm8 { 16 } else { 8 };
+        let frac_bits: u32 = if pcm8 { 16 } else { 8 };
         let mut v = value >> frac_bits;
         if value < 0 && (value & (1i32 << (frac_bits - 1))) != 0 {
             v += 1;
@@ -373,8 +373,8 @@ impl Nds {
 }
 
 impl Spu {
-    pub fn start_capture(&mut self, x: isize) {
-        let xu = x as usize;
+    pub fn start_capture(&mut self, x: usize) {
+        let xu = x;
         let tmr = self.ch[1 + 2 * xu].tmr;
         let k = &mut self.cap[xu];
         k.addr_cur = k.dad;
@@ -410,7 +410,7 @@ impl Nds {
         if enabled {
             for i in 0..16usize {
                 if self.spu.ch[i].active {
-                    self.advance(i as isize);
+                    self.advance(i);
                 }
             }
             for i in 0..16usize {
@@ -485,7 +485,7 @@ impl Nds {
                 self.spu.cap[x].ctr += TIMER_STEP;
                 while self.spu.cap[x].ctr >= 0x10000u32 && (self.spu.cap[x].cnt & 0x80) != 0 {
                     self.spu.cap[x].ctr = self.spu.cap[x].ctr - 0x10000u32 + self.spu.ch[1 + 2 * x].tmr as u32;
-                    self.capture_store(x as isize, src);
+                    self.capture_store(x, src);
                 }
             }
         }
@@ -499,7 +499,7 @@ impl Nds {
         let s = &mut self.spu;
         s.last_l = (out_l + s.bias as i64).clamp(0, 0x3FF) as u16;
         s.last_r = (out_r + s.bias as i64).clamp(0, 0x3FF) as u16;
-        if s.samples.len() as isize >= MAX_FRAMES * 2 {
+        if s.samples.len() >= MAX_FRAMES * 2 {
             s.samples.clear();
         }
         s.samples.push((s.last_l as f32 - 512f32) / 512f32);
@@ -530,31 +530,31 @@ impl Spu {
         let merge = |old: u32| -> u32 { (old & !mask) | (v & mask) };
         match offset {
             0x400..=0x4FC => {
-                let i = ((offset - 0x400) >> 4) as isize;
+                let i = ((offset - 0x400) >> 4) as usize;
                 match offset & 0xF {
                     0x0 => {
-                        let c = &mut self.ch[i as usize];
+                        let c = &mut self.ch[i];
                         let was = (c.cnt & 0x8000_0000u32) != 0;
                         c.cnt = merge(c.cnt) & CNT_MASK;
                         let now = (c.cnt & 0x8000_0000u32) != 0;
                         if now && !was {
                             self.start(i);
                         } else if was && !now {
-                            self.ch[i as usize].stop();
+                            self.ch[i].stop();
                         }
                     }
                     0x4 => {
-                        let c = &mut self.ch[i as usize];
+                        let c = &mut self.ch[i];
                         c.sad = merge(c.sad) & 0x07FF_FFFCu32;
                     }
                     0x8 => {
-                        let c = &mut self.ch[i as usize];
+                        let c = &mut self.ch[i];
                         let w = merge((c.tmr as u32) | ((c.pnt as u32) << 16));
                         c.tmr = (w & 0xFFFF) as u16;
                         c.pnt = (w >> 16) as u16;
                     }
                     _ => {
-                        let c = &mut self.ch[i as usize];
+                        let c = &mut self.ch[i];
                         c.len = merge(c.len) & 0x3F_FFFFu32;
                     }
                 }
@@ -567,7 +567,7 @@ impl Spu {
                     let was = (self.cap[x].cnt & 0x80) != 0;
                     self.cap[x].cnt = ((w >> (8 * x)) & 0x8F) as u8;
                     if (self.cap[x].cnt & 0x80) != 0 && !was {
-                        self.start_capture(x as isize);
+                        self.start_capture(x);
                     }
                 }
             }

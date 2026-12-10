@@ -20,7 +20,7 @@ impl Gpu {
     pub fn dispstat_read(&self, s: &DispStat) -> u16 {
         let mut result = (if self.in_vblank { 1u16 } else { 0 })
             | (if self.in_hblank { 2u16 } else { 0 })
-            | (if self.vcount == s.vcount_setting as isize { 4u16 } else { 0 });
+            | (if self.vcount == s.vcount_setting as usize { 4u16 } else { 0 });
         if s.vblank_irq {
             result = result | 8;
         }
@@ -91,7 +91,7 @@ impl Nds {
     }
 }
 
-pub const CAPTURE_SIZE: [(isize, isize); 4] = [(128, 128), (256, 64), (256, 128), (256, 192)];
+pub const CAPTURE_SIZE: [(usize, usize); 4] = [(128, 128), (256, 64), (256, 128), (256, 192)];
 
 /// Nim `none3d`: the 3D line engine A composites when the host GPU draws the
 /// 3D and the CPU skipped it: all transparent.
@@ -110,7 +110,7 @@ macro_rules! line3d_a {
 }
 
 impl Nds {
-    pub fn capture_line(&mut self, y: isize) {
+    pub fn capture_line(&mut self, y: usize) {
         let cap = self.gpu.engine_a.dispcapcnt;
         let (w, h) = CAPTURE_SIZE[((cap >> 20) & 3) as usize];
         if y >= h {
@@ -124,15 +124,15 @@ impl Nds {
         let b_fifo = (cap & (1u32 << 25)) != 0;
         let dst = self.gpu.vram.bank_ptr(dst_bank);
         let write_ok = self.gpu.vram.lcdc_mapped(dst_bank);
-        let wbase = ((cap >> 18) & 3) as isize * 0x8000 + y * w * 2;
+        let wbase = ((cap >> 18) & 3) as usize * 0x8000 + y * w * 2;
         // source B: VRAM reads the DISPCNT bank; the read offset is ignored in
         // VRAM display mode, where the display already reads that bank from 0
         let rbank = self.gpu.vram.bank_ptr(VramBank::ALL[((self.gpu.engine_a.dispcnt >> 18) & 3) as usize]);
-        let roff = if self.gpu.engine_a.display_mode() == 2 { 0 } else { ((cap >> 26) & 3) as isize * 0x8000 };
+        let roff = if self.gpu.engine_a.display_mode() == 2 { 0 } else { ((cap >> 26) & 3) as usize * 0x8000 };
         let rbase = roff + y * w * 2;
         let l3 = true; // PORT: always non-nil (addr g.gpu3d.line)
         for x in 0..w {
-            let xu = x as usize;
+            let xu = x;
             let mut ca: u16 = 0;
             let mut cb: u16 = 0;
             if src != 1 {
@@ -151,7 +151,7 @@ impl Nds {
                 if b_fifo {
                     cb = self.gpu.engine_a.mmem_line[xu];
                 } else {
-                    let i = rbank + ((rbase + x * 2) & 0x1FFFF) as usize;
+                    let i = rbank + ((rbase + x * 2) & 0x1FFFF);
                     cb = (self.gpu.vram.mem[i] as u16) | ((self.gpu.vram.mem[i + 1] as u16) << 8);
                 }
             }
@@ -176,7 +176,7 @@ impl Nds {
                 }
             }
             if write_ok {
-                let i = dst + ((wbase + x * 2) & 0x1FFFF) as usize;
+                let i = dst + ((wbase + x * 2) & 0x1FFFF);
                 self.gpu.vram.mem[i] = c as u8;
                 self.gpu.vram.mem[i + 1] = (c >> 8) as u8;
             }
@@ -204,7 +204,7 @@ impl Nds {
     }
 
     pub fn mmem_fetch(&mut self) {
-        for x0 in (0..=248isize).step_by(8) {
+        for x0 in (0..=248usize).step_by(8) {
             if true {
                 // PORT: always set (g.mmem_req = nds.mmem_request)
                 while self.gpu.mmem_need > 0 && self.gpu.engine_a.mmem_room() && self.gpu_mmem_request() {
@@ -216,7 +216,7 @@ impl Nds {
     }
 
     pub fn set_hd(&mut self, scale: isize) {
-        let k = scale.clamp(1, 4);
+        let k = scale.clamp(1, 4) as usize;
         self.gpu.hd = k;
         self.gpu.engine_a.hd_on = k > 1;
         if true {
@@ -235,8 +235,8 @@ impl Nds {
             self.gpu.hd_top = Vec::new();
             self.gpu.hd_bottom = Vec::new();
         } else {
-            self.gpu.hd_top = vec![0u16; (256 * k * 192 * k) as usize];
-            self.gpu.hd_bottom = vec![0u16; (256 * k * 192 * k) as usize];
+            self.gpu.hd_top = vec![0u16; (256 * k * 192 * k)];
+            self.gpu.hd_bottom = vec![0u16; (256 * k * 192 * k)];
         }
     }
 }
@@ -295,24 +295,24 @@ impl Nds {
         && !self.gpu3d.px_need
     }
 
-    pub fn gpu_valid(&mut self, y: isize) {
+    pub fn gpu_valid(&mut self, y: usize) {
         let capc = self.gpu.engine_a.dispcapcnt;
         let bank = ((self.gpu.engine_a.dispcnt >> 18) & 3) as usize;
         let have = self.gpu.cap_1x[bank].len() > 0;
         let (cw, _) = CAPTURE_SIZE[((capc >> 20) & 3) as usize];
-        let roff = if self.gpu.engine_a.display_mode() == 2 { 0 } else { ((capc >> 26) & 3) as isize * 0x8000 };
+        let roff = if self.gpu.engine_a.display_mode() == 2 { 0 } else { ((capc >> 26) & 3) as usize * 0x8000 };
         let rbase = roff + y * cw * 2;
-        let p2 = (y * 1024) as usize;
-        self.gpu.gpu_row2_at[y as usize] = epoch() + 1;
-        for x in 0..256isize {
-            let xu = x as usize;
+        let p2 = (y * 1024);
+        self.gpu.gpu_row2_at[y] = epoch() + 1;
+        for x in 0..256usize {
+            let xu = x;
             let mut v = 0u32;
             if have {
-                if self.gpu.cap_1x[bank][(y * 256 + x) as usize] == ((self.gpu.hd_vline[xu] as u32) | 0x10000u32) {
+                if self.gpu.cap_1x[bank][(y * 256 + x)] == ((self.gpu.hd_vline[xu] as u32) | 0x10000u32) {
                     v = 1;
                 }
                 if x < cw
-                    && self.gpu.cap_1x[bank][(((rbase + x * 2) & 0x1FFFF) >> 1) as usize]
+                    && self.gpu.cap_1x[bank][(((rbase + x * 2) & 0x1FFFF) >> 1)]
                         == ((self.gpu.hd_bline[xu] as u32) | 0x10000u32)
                 {
                     v = v | 2;
@@ -327,7 +327,7 @@ impl Nds {
         }
     }
 
-    pub fn gpu_line(&mut self, y: isize, a_top: bool, lcd_on: bool, cap: bool) {
+    pub fn gpu_line(&mut self, y: usize, a_top: bool, lcd_on: bool, cap: bool) {
         let dm = self.gpu.engine_a.display_mode();
         let shown = lcd_on && self.gpu.engine_a.enabled;
         let capc = self.gpu.engine_a.dispcapcnt;
@@ -338,7 +338,7 @@ impl Nds {
         let paint = true // PORT: always non-nil (g.gpu3d)
         && self.gpu.engine_a.hd_gfx_3d()
         && (shown && dm == 1 || cap_gfx);
-        let info = (y * 8) as usize;
+        let info = (y * 8);
         if self.gpu.gpu_cpu {
             for i in 0..8 {
                 self.gpu.gpu_lines[info + i] = 0;
@@ -353,7 +353,7 @@ impl Nds {
             let painted = paint && {
                 let clear3d = self.gpu.engine_a.line3d == l3None3d;
                 let l3 = line3d_a!(self);
-                let yu = y as usize;
+                let yu = y;
                 self.gpu.engine_a.gpu_paint_line(
                     &self.gpu.palette[..512],
                     l3,
@@ -365,7 +365,7 @@ impl Nds {
                 )
             };
             if painted {
-                self.gpu.gpu_row_at[y as usize] = epoch() + 1;
+                self.gpu.gpu_row_at[y] = epoch() + 1;
             }
             self.gpu.gpu_lines[info + 4] = capc;
             self.gpu.gpu_lines[info + 5] = (self.gpu.engine_a.dispcnt >> 18) & 3;
@@ -390,9 +390,9 @@ impl Nds {
         }
         if self.gpu.gpu_cpu {
             if self.gpu.cap_1x[dst_bank].len() > 0 {
-                let wbase = ((capc >> 18) & 3) as isize * 0x8000 + y * cw * 2;
+                let wbase = ((capc >> 18) & 3) as usize * 0x8000 + y * cw * 2;
                 for x in 0..cw {
-                    self.gpu.cap_1x[dst_bank][(((wbase + x * 2) & 0x1FFFF) >> 1) as usize] = 0;
+                    self.gpu.cap_1x[dst_bank][(((wbase + x * 2) & 0x1FFFF) >> 1)] = 0;
                 }
             }
             return;
@@ -401,9 +401,9 @@ impl Nds {
             self.gpu.cap_1x[dst_bank] = vec![0u32; 65536];
         }
         let dst = self.gpu.vram.bank_ptr(VramBank::ALL[dst_bank]);
-        let wbase = ((capc >> 18) & 3) as isize * 0x8000 + y * cw * 2;
+        let wbase = ((capc >> 18) & 3) as usize * 0x8000 + y * cw * 2;
         for x in 0..cw {
-            let wd = (((wbase + x * 2) & 0x1FFFF) >> 1) as usize;
+            let wd = (((wbase + x * 2) & 0x1FFFF) >> 1);
             self.gpu.cap_1x[dst_bank][wd] = (((self.gpu.vram.mem[dst + wd * 2] as u16)
                 | ((self.gpu.vram.mem[dst + wd * 2 + 1] as u16) << 8))
                 as u32)
@@ -433,8 +433,8 @@ impl Nds {
         let k = self.gpu.hd;
         for y in 0..192 * k {
             for x in 0..256 * k {
-                self.gpu.hd_top[(y * 256 * k + x) as usize] = self.gpu.top[((y / k) * 256 + x / k) as usize];
-                self.gpu.hd_bottom[(y * 256 * k + x) as usize] = self.gpu.bottom[((y / k) * 256 + x / k) as usize];
+                self.gpu.hd_top[(y * 256 * k + x)] = self.gpu.top[((y / k) * 256 + x / k)];
+                self.gpu.hd_bottom[(y * 256 * k + x)] = self.gpu.bottom[((y / k) * 256 + x / k)];
             }
         }
         if true {
@@ -478,15 +478,15 @@ impl Nds {
 impl Gpu {
     /// Nim template `hd_rows(g, buf, j)`: the index of row j's first dot in `buf`.
     #[inline(always)]
-    pub fn hd_rows(&self, j: isize) -> usize {
-        (j * 256 * self.hd) as usize
+    pub fn hd_rows(&self, j: usize) -> usize {
+        (j * 256 * self.hd)
     }
 
     #[inline]
-    pub fn shadow(&self, bank: isize, dot: isize, sub: isize, v1: u16) -> u16 {
-        let b = bank as usize;
-        if self.cap_1x[b].len() > 0 && self.cap_1x[b][dot as usize] == ((v1 as u32) | 0x10000u32) {
-            self.cap_hd[b][(dot * self.hd * self.hd + sub) as usize]
+    pub fn shadow(&self, bank: usize, dot: usize, sub: usize, v1: u16) -> u16 {
+        let b = bank;
+        if self.cap_1x[b].len() > 0 && self.cap_1x[b][dot] == ((v1 as u32) | 0x10000u32) {
+            self.cap_hd[b][(dot * self.hd * self.hd + sub)]
         } else {
             v1
         }
@@ -494,30 +494,30 @@ impl Gpu {
 }
 
 impl Nds {
-    pub fn hd_pre(&mut self, y: isize) {
+    pub fn hd_pre(&mut self, y: usize) {
         let capc = self.gpu.engine_a.dispcapcnt;
         let vb = self.gpu.vram.bank_ptr(VramBank::ALL[((self.gpu.engine_a.dispcnt >> 18) & 3) as usize]);
         if self.gpu.engine_a.display_mode() == 2 {
-            for x in 0..256isize {
-                let d = (y * 256 + x) as usize;
-                self.gpu.hd_vline[x as usize] =
+            for x in 0..256usize {
+                let d = (y * 256 + x);
+                self.gpu.hd_vline[x] =
                     (self.gpu.vram.mem[vb + d * 2] as u16) | ((self.gpu.vram.mem[vb + d * 2 + 1] as u16) << 8);
             }
         }
         let (cw, _) = CAPTURE_SIZE[((capc >> 20) & 3) as usize];
-        let roff = if self.gpu.engine_a.display_mode() == 2 { 0 } else { ((capc >> 26) & 3) as isize * 0x8000 };
+        let roff = if self.gpu.engine_a.display_mode() == 2 { 0 } else { ((capc >> 26) & 3) as usize * 0x8000 };
         let rbase = roff + y * cw * 2;
         for x in 0..cw {
-            let rd = (((rbase + x * 2) & 0x1FFFF) >> 1) as usize;
-            self.gpu.hd_bline[x as usize] =
+            let rd = (((rbase + x * 2) & 0x1FFFF) >> 1);
+            self.gpu.hd_bline[x] =
                 (self.gpu.vram.mem[vb + rd * 2] as u16) | ((self.gpu.vram.mem[vb + rd * 2 + 1] as u16) << 8);
         }
     }
 
-    pub fn hd_line(&mut self, y: isize, a_top: bool, lcd_on: bool, cap: bool) {
+    pub fn hd_line(&mut self, y: usize, a_top: bool, lcd_on: bool, cap: bool) {
         let k = self.gpu.hd;
         let wk = 256 * k;
-        let yu = y as usize;
+        let yu = y;
         // PORT: `g3` is n.gpu3d (always non-nil); `ta` / `tb` (pointers to
         // hd_top / hd_bottom) are these macros
         macro_rules! ta {
@@ -577,29 +577,29 @@ impl Nds {
         let hd3 = true /* PORT: always non-nil (g3) */ && self.gpu3d.hd_scale == k;
         // PORT: dropped when defined(hd_nocomposite)
         let has3d = hd3 && self.gpu.engine_a.hd_gfx_3d();
-        if self.gpu.hd_a_gfx.len() != (k * wk) as usize {
-            self.gpu.hd_a_gfx.resize((k * wk) as usize, 0);
+        if self.gpu.hd_a_gfx.len() != (k * wk) {
+            self.gpu.hd_a_gfx.resize((k * wk), 0);
         }
-        if self.gpu.hd_a_line.len() != (k * wk) as usize {
-            self.gpu.hd_a_line.resize((k * wk) as usize, 0);
+        if self.gpu.hd_a_line.len() != (k * wk) {
+            self.gpu.hd_a_line.resize((k * wk), 0);
         }
         // engine A's composite at HD (only where it holds 3D: else the 1x one)
         if has3d && (dm == 1 || cap_gfx) {
             // l1x = addr g3.line: n.gpu3d.line
-            let hofs = self.gpu.engine_a.bghofs[0] as isize;
+            let hofs = self.gpu.engine_a.bghofs[0] as usize;
             let mut prepared = false;
             let mut clear_done = false;
             // per dot, the last 3D pixel composited and its results (first the 1x
             // pixel's): a sub-dot repeating it costs a compare
             for x in 0..256usize {
-                let sx = (x as isize + hofs) & 511;
-                self.gpu.hd_lp[x] = if sx < 256 { self.gpu3d.line[sx as usize] } else { 0u32 };
+                let sx = (x + hofs) & 511;
+                self.gpu.hd_lp[x] = if sx < 256 { self.gpu3d.line[sx] } else { 0u32 };
                 self.gpu.hd_lg[x] = self.gpu.engine_a.gfx[x];
                 self.gpu.hd_ld[x] = self.gpu.engine_a.line[x];
             }
             // WG / WL: the composite (capture) and display results are wanted
             let direct = lcd_on && self.gpu.engine_a.enabled && dm == 1;
-            let ku = k as usize;
+            let ku = k;
             macro_rules! sub_dots {
                 ($WG:expr, $WL:expr) => {{
                     for j in 0..k {
@@ -622,7 +622,7 @@ impl Nds {
                             let mut lp = self.gpu.hd_lp[x];
                             let mut lg = self.gpu.hd_lg[x];
                             let mut ld = self.gpu.hd_ld[x];
-                            let sx = (x as isize + hofs) & 511;
+                            let sx = (x as usize + hofs) & 511;
                             if sx >= 256 {
                                 for i in 0..ku {
                                     if $WG {
@@ -668,7 +668,7 @@ impl Nds {
                                             );
                                             prepared = true;
                                         }
-                                        self.gpu.engine_a.hd_dot(&self.gpu.hd_paint, x as isize, p, &mut gg, &mut dd);
+                                        self.gpu.engine_a.hd_dot(&self.gpu.hd_paint, x as usize, p, &mut gg, &mut dd);
                                     }
                                     lp = p;
                                     lg = gg;
@@ -711,16 +711,16 @@ impl Nds {
             let bank = ((self.gpu.engine_a.dispcnt >> 18) & 3) as usize;
             let have = self.gpu.cap_1x[bank].len() > 0;
             let kk = k * k;
-            for x in 0..256isize {
-                let v1 = self.gpu.hd_vline[x as usize];
+            for x in 0..256usize {
+                let v1 = self.gpu.hd_vline[x];
                 let d = y * 256 + x;
-                if have && self.gpu.cap_1x[bank][d as usize] == ((v1 as u32) | 0x10000u32) {
+                if have && self.gpu.cap_1x[bank][d] == ((v1 as u32) | 0x10000u32) {
                     let base = d * kk;
                     for j in 0..k {
                         let row = (y * k + j) * wk + x * k;
                         for i in 0..k {
-                            let c = self.gpu.cap_hd[bank][(base + j * k + i) as usize] & 0x7FFF;
-                            ta!()[(row + i) as usize] = c;
+                            let c = self.gpu.cap_hd[bank][(base + j * k + i)] & 0x7FFF;
+                            ta!()[(row + i)] = c;
                         }
                     }
                 } else {
@@ -728,24 +728,24 @@ impl Nds {
                     for j in 0..k {
                         let row = (y * k + j) * wk + x * k;
                         for i in 0..k {
-                            ta!()[(row + i) as usize] = c;
+                            ta!()[(row + i)] = c;
                         }
                     }
                 }
             }
         } else if lcd_on && a_enabled && dm == 2 {
-            let bank = ((self.gpu.engine_a.dispcnt >> 18) & 3) as isize;
+            let bank = ((self.gpu.engine_a.dispcnt >> 18) & 3) as usize;
             for j in 0..k {
                 let row = (y * k + j) * wk;
                 for i in 0..k {
-                    for x in 0..256isize {
-                        let s = self.gpu.shadow(bank, y * 256 + x, j * k + i, self.gpu.hd_vline[x as usize]) & 0x7FFF;
-                        self.gpu.hd_out[x as usize] = s;
+                    for x in 0..256usize {
+                        let s = self.gpu.shadow(bank, y * 256 + x, j * k + i, self.gpu.hd_vline[x]) & 0x7FFF;
+                        self.gpu.hd_out[x] = s;
                     }
                     self.gpu.engine_a.hd_bright(&mut self.gpu.hd_out);
-                    for x in 0..256isize {
-                        let c = self.gpu.hd_out[x as usize];
-                        ta!()[(row + x * k + i) as usize] = c;
+                    for x in 0..256usize {
+                        let c = self.gpu.hd_out[x];
+                        ta!()[(row + x * k + i)] = c;
                     }
                 }
             }
@@ -765,8 +765,8 @@ impl Nds {
         if self.gpu.cap_1x[dst_bank].len() == 0 {
             self.gpu.cap_1x[dst_bank] = vec![0u32; 65536];
         }
-        if self.gpu.cap_hd[dst_bank].len() != (65536 * kk) as usize {
-            self.gpu.cap_hd[dst_bank] = vec![0u16; (65536 * kk) as usize];
+        if self.gpu.cap_hd[dst_bank].len() != (65536 * kk) {
+            self.gpu.cap_hd[dst_bank] = vec![0u16; (65536 * kk)];
             for v in self.gpu.cap_1x[dst_bank].iter_mut() {
                 *v = 0;
             }
@@ -775,9 +775,9 @@ impl Nds {
         let eva = core::cmp::min(16u32, capc & 0x1F);
         let evb = core::cmp::min(16u32, (capc >> 8) & 0x1F);
         let b_fifo = (capc & (1u32 << 25)) != 0;
-        let wbase = ((capc >> 18) & 3) as isize * 0x8000 + y * cw * 2;
-        let rb = ((self.gpu.engine_a.dispcnt >> 18) & 3) as isize;
-        let roff = if dm == 2 { 0 } else { ((capc >> 26) & 3) as isize * 0x8000 };
+        let wbase = ((capc >> 18) & 3) as usize * 0x8000 + y * cw * 2;
+        let rb = ((self.gpu.engine_a.dispcnt >> 18) & 3) as usize;
+        let roff = if dm == 2 { 0 } else { ((capc >> 26) & 3) as usize * 0x8000 };
         let rbase = roff + y * cw * 2;
         let l3 = true; // PORT: always non-nil (addr g3.line)
         if csrc == 0 && !a_3d {
@@ -786,15 +786,13 @@ impl Nds {
                 let wd = ((wbase + x * 2) & 0x1FFFF) >> 1;
                 for j in 0..k {
                     for i in 0..k {
-                        let c = (if has3d {
-                            self.gpu.hd_a_gfx[(j * wk + x * k + i) as usize]
-                        } else {
-                            self.gpu.engine_a.gfx[x as usize]
-                        }) | 0x8000;
-                        self.gpu.cap_hd[dst_bank][(wd * kk + j * k + i) as usize] = c;
+                        let c =
+                            (if has3d { self.gpu.hd_a_gfx[(j * wk + x * k + i)] } else { self.gpu.engine_a.gfx[x] })
+                                | 0x8000;
+                        self.gpu.cap_hd[dst_bank][(wd * kk + j * k + i)] = c;
                     }
                 }
-                let wdu = wd as usize;
+                let wdu = wd;
                 self.gpu.cap_1x[dst_bank][wdu] = (((self.gpu.vram.mem[dst + wdu * 2] as u16)
                     | ((self.gpu.vram.mem[dst + wdu * 2 + 1] as u16) << 8))
                     as u32)
@@ -803,7 +801,7 @@ impl Nds {
             return;
         }
         for x in 0..cw {
-            let xu = x as usize;
+            let xu = x;
             let wd = ((wbase + x * 2) & 0x1FFFF) >> 1;
             let rd = ((rbase + x * 2) & 0x1FFFF) >> 1;
             let rv1 = self.gpu.hd_bline[xu];
@@ -814,7 +812,7 @@ impl Nds {
                     if csrc != 1 {
                         if a_3d {
                             if hd3 {
-                                let p = self.gpu3d.hd_frame[((y * k + j) * wk + x * k + i) as usize];
+                                let p = self.gpu3d.hd_frame[((y * k + j) * wk + x * k + i)];
                                 ca = gpu3d::to_bgr555(p) | (if gpu3d::alpha5(p) != 0 { 0x8000u16 } else { 0 });
                             } else if l3 {
                                 ca = gpu3d::to_bgr555(self.gpu3d.line[xu])
@@ -822,7 +820,7 @@ impl Nds {
                             }
                         } else {
                             ca = (if has3d {
-                                self.gpu.hd_a_gfx[(j * wk + x * k + i) as usize]
+                                self.gpu.hd_a_gfx[(j * wk + x * k + i)]
                             } else {
                                 self.gpu.engine_a.gfx[xu]
                             }) | 0x8000;
@@ -855,11 +853,11 @@ impl Nds {
                             c = cc;
                         }
                     }
-                    self.gpu.cap_hd[dst_bank][(wd * kk + j * k + i) as usize] = c;
+                    self.gpu.cap_hd[dst_bank][(wd * kk + j * k + i)] = c;
                 }
             }
             // what the 1x capture left there: the HD copy stands for it while it stays
-            let wdu = wd as usize;
+            let wdu = wd;
             self.gpu.cap_1x[dst_bank][wdu] = (((self.gpu.vram.mem[dst + wdu * 2] as u16)
                 | ((self.gpu.vram.mem[dst + wdu * 2 + 1] as u16) << 8))
                 as u32)
@@ -867,7 +865,7 @@ impl Nds {
         }
     }
 
-    pub fn render_line(&mut self, y: isize) {
+    pub fn render_line(&mut self, y: usize) {
         let cap = self.gpu.capturing && self.gpu.engine_a.enabled;
         // the main-memory FIFO runs when display mode 3 or capture source B reads it
         if self.gpu.engine_a.display_mode() == 3
@@ -930,7 +928,7 @@ impl Nds {
         self.gpu.engine_b.end_line();
         let a_top = (self.gpu.powcnt1 & 0x8000) != 0;
         let lcd_on = (self.gpu.powcnt1 & 1) != 0;
-        let base = (y * 256) as usize;
+        let base = (y * 256);
         if lcd_on {
             if a_top {
                 self.gpu.top[base..base + 256].copy_from_slice(&self.gpu.engine_a.line);
