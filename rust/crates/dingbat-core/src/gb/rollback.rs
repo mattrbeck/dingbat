@@ -210,7 +210,7 @@ impl GbRollbackSession {
                 // The live HeldKeys go back too: load_ckpt puts frame f's in, and
                 // the next frame's joypad interrupt edge reads them. And the APU's
                 // output: the two loads here go unheard.
-                let mut audio: Vec<(bool, isize)> = Vec::new();
+                let mut audio: Vec<(bool, usize)> = Vec::new();
                 for c in self.link.cores.iter_mut() {
                     audio.push((c.apu.owns_audio, c.apu.buffer_pos));
                     c.apu.owns_audio = false;

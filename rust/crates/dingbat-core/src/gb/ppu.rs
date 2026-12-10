@@ -696,7 +696,7 @@ pub use OamBugKind::*;
 /// Nim template `oam_byte(ppu, row, word, lane)`: an lvalue into `sprite_table`.
 macro_rules! oam_byte {
     ($ppu:expr, $row:expr, $word:expr, $lane:expr) => {
-        $ppu.sprite_table[((($row) << 3) + (($word) << 1) + ($lane)) as usize]
+        $ppu.sprite_table[(($row) << 3) + (($word) << 1) + ($lane)]
     };
 }
 
@@ -707,43 +707,43 @@ pub fn oam_maj(a: u8, b: u8, c: u8) -> u8 {
 
 impl GbPpu {
     #[inline]
-    pub fn oam_copy_row(&mut self, dst: isize, src: isize) {
+    pub fn oam_copy_row(&mut self, dst: usize, src: usize) {
         if dst != src {
-            for i in 0..=7isize {
-                self.sprite_table[((dst << 3) + i) as usize] = self.sprite_table[((src << 3) + i) as usize];
+            for i in 0..=7usize {
+                self.sprite_table[(dst << 3) + i] = self.sprite_table[(src << 3) + i];
             }
         }
     }
 
-    pub fn oam_bug_write_corrupt(&mut self, row: isize) {
-        for i in 0..=1isize {
-            oam_byte!(self, row, 0isize, i) = oam_maj(
-                oam_byte!(self, row, 0isize, i),
-                oam_byte!(self, row - 1, 0isize, i),
-                oam_byte!(self, row - 1, 2isize, i),
+    pub fn oam_bug_write_corrupt(&mut self, row: usize) {
+        for i in 0..=1usize {
+            oam_byte!(self, row, 0usize, i) = oam_maj(
+                oam_byte!(self, row, 0usize, i),
+                oam_byte!(self, row - 1, 0usize, i),
+                oam_byte!(self, row - 1, 2usize, i),
             );
         }
-        for i in 2..=7isize {
-            self.sprite_table[((row << 3) + i) as usize] = self.sprite_table[(((row - 1) << 3) + i) as usize];
+        for i in 2..=7usize {
+            self.sprite_table[(row << 3) + i] = self.sprite_table[((row - 1) << 3) + i];
         }
     }
 
-    pub fn oam_bug_read_corrupt(&mut self, row: isize) {
+    pub fn oam_bug_read_corrupt(&mut self, row: usize) {
         let pre = row - 1;
         if (row & 1) != 0 {
-            for i in 0..=1isize {
-                let v = oam_byte!(self, pre, 0isize, i)
-                    | (oam_byte!(self, row, 0isize, i) & oam_byte!(self, pre, 2isize, i));
-                oam_byte!(self, pre, 0isize, i) = v;
+            for i in 0..=1usize {
+                let v = oam_byte!(self, pre, 0usize, i)
+                    | (oam_byte!(self, row, 0usize, i) & oam_byte!(self, pre, 2usize, i));
+                oam_byte!(self, pre, 0usize, i) = v;
             }
             self.oam_copy_row(row, pre);
         } else {
-            for i in 0..=1isize {
-                let a = oam_byte!(self, row - 2, 0isize, i);
-                let b = oam_byte!(self, pre, 0isize, i);
-                let c = oam_byte!(self, row, 0isize, i);
-                let d = oam_byte!(self, pre, 2isize, i);
-                oam_byte!(self, pre, 0isize, i) = (b & (a | c | d)) | (a & c & d);
+            for i in 0..=1usize {
+                let a = oam_byte!(self, row - 2, 0usize, i);
+                let b = oam_byte!(self, pre, 0usize, i);
+                let c = oam_byte!(self, row, 0usize, i);
+                let d = oam_byte!(self, pre, 2usize, i);
+                oam_byte!(self, pre, 0usize, i) = (b & (a | c | d)) | (a & c & d);
             }
             self.oam_copy_row(row, pre);
             self.oam_copy_row(pre & !1, pre);
@@ -753,21 +753,20 @@ impl GbPpu {
     }
 
     pub fn oam_bug_scan_start(&mut self, address: u16, kind: OamBugKind, val: u8) {
-        let x = ((address & 0xFF) as isize) >> 3;
+        let x = ((address & 0xFF) >> 3) as usize;
         if x >= 20 {
             return;
         }
-        let k = ((address >> 1) as isize) & 3;
+        let k = ((address >> 1) & 3) as usize;
         let mut xr = [0u8; 8];
-        for i in 0..=7isize {
-            xr[i as usize] = self.sprite_table[((x << 3) + i) as usize];
+        for i in 0..=7usize {
+            xr[i] = self.sprite_table[(x << 3) + i];
         }
         if kind == obWrite {
-            xr[((k << 1) + ((address & 1) as isize)) as usize] = val;
+            xr[(k << 1) + (address & 1) as usize] = val;
         }
-        for i in 0..=1isize {
-            oam_byte!(self, 0isize, 0isize, i) =
-                oam_maj(oam_byte!(self, 0isize, 0isize, i), xr[i as usize], xr[((k << 1) + i) as usize]);
+        for i in 0..=1usize {
+            oam_byte!(self, 0usize, 0usize, i) = oam_maj(oam_byte!(self, 0usize, 0usize, i), xr[i], xr[(k << 1) + i]);
         }
         for i in 2..=7usize {
             self.sprite_table[i] = xr[i];
@@ -775,27 +774,26 @@ impl GbPpu {
     }
 
     pub fn oam_bug_scan_end(&mut self, address: u16, kind: OamBugKind) {
-        let x = ((address & 0xFF) as isize) >> 3;
+        let x = ((address & 0xFF) >> 3) as usize;
         if x >= 20 {
             return;
         }
-        let k = ((address >> 1) as isize) & 3;
+        let k = ((address >> 1) & 3) as usize;
         let mut v = [0u8; 2];
         let mut w2 = [0u8; 2];
-        for i in 0..=1isize {
+        for i in 0..=1usize {
             let a = oam_byte!(self, x, k, i);
-            let b = oam_byte!(self, 19isize, k, i);
-            let c = oam_byte!(self, 19isize, 2isize, i);
-            v[i as usize] = if kind == obRead && k == 3 { b | (a & c) } else { oam_maj(a, b, c) };
-            w2[i as usize] =
-                if kind == obWrite && k == 3 { oam_maj(oam_byte!(self, x, 2isize, i), c, v[i as usize]) } else { c };
+            let b = oam_byte!(self, 19usize, k, i);
+            let c = oam_byte!(self, 19usize, 2usize, i);
+            v[i] = if kind == obRead && k == 3 { b | (a & c) } else { oam_maj(a, b, c) };
+            w2[i] = if kind == obWrite && k == 3 { oam_maj(oam_byte!(self, x, 2usize, i), c, v[i]) } else { c };
         }
         self.oam_copy_row(x, 19);
-        for i in 0..=1isize {
-            oam_byte!(self, x, 2isize, i) = w2[i as usize];
-            oam_byte!(self, x, k, i) = v[i as usize];
+        for i in 0..=1usize {
+            oam_byte!(self, x, 2usize, i) = w2[i];
+            oam_byte!(self, x, k, i) = v[i];
             if kind == obRead {
-                oam_byte!(self, 19isize, k, i) = v[i as usize];
+                oam_byte!(self, 19usize, k, i) = v[i];
             }
         }
     }
@@ -827,9 +825,9 @@ impl Gb {
                     self.ppu.oam_bug_scan_end(address, kind);
                 }
             } else if kind == obRead {
-                self.ppu.oam_bug_read_corrupt(row);
+                self.ppu.oam_bug_read_corrupt(row as usize);
             } else {
-                self.ppu.oam_bug_write_corrupt(row);
+                self.ppu.oam_bug_write_corrupt(row as usize);
             }
         } else if kind != obIdu
             && self.ppu.cycle_counter + 4i32 > self.ppu.gb_line_end()

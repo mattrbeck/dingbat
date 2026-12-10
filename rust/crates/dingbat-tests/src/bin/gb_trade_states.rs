@@ -50,7 +50,7 @@ fn main() {
     std::fs::create_dir_all(&shotdir).expect("createDir");
     let mut link = new_gb_link(vec![load(&p[0], &p[1]), load(&p[2], &p[3])]);
 
-    let mut lastTransfers: isize = -1;
+    let mut lastTransfers: usize = usize::MAX;
     let mut stall: isize = 0;
     let mut maxStall: isize = 0;
     for f in 0..frames {

@@ -2526,7 +2526,7 @@ pub fn tick(h: &mut dyn OnlineHost, local_bits: u16) -> isize {
 /// Transfers on the emulated cable: a linked game keeps it moving.
 pub fn transfers(ol: &OnlineLink) -> isize {
     if let Some(r) = ol.rb_gb.as_ref() {
-        r.link.transfers
+        r.link.transfers as isize
     } else if let Some(r) = ol.rb_gba.as_ref() {
         r.link.transfers
     } else {

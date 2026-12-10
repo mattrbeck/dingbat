@@ -36,7 +36,7 @@ pub struct GbLink {
     active: Vec<bool>,
     frame_done: Vec<bool>,
     // Completed transfers; not advancing = idle (as gba/link.rs).
-    pub transfers: isize,
+    pub transfers: usize,
     // PORT: stand-ins for lent machines (rule 2); no Nim counterpart.
     spares: Vec<Box<Gb>>,
 }
@@ -47,7 +47,7 @@ pub struct LockstepGbSerialDriver {
     // PORT: Nim's `link` ref; here the link itself, on board only while this
     // core runs (rule 2).
     pub link: Option<GbLink>,
-    pub id: isize,
+    pub id: usize,
 }
 
 // ---------------- lending (PORT: rules 2 and 3) ----------------
@@ -63,41 +63,41 @@ impl Gb {
 
 impl GbLink {
     /// Run `run` on core i with the link on board its driver (rule 2).
-    fn lend<R>(&mut self, i: isize, run: impl FnOnce(&mut Gb) -> R) -> R {
+    fn lend<R>(&mut self, i: usize, run: impl FnOnce(&mut Gb) -> R) -> R {
         let spare = match self.spares.pop() {
             Some(s) => s,
             None => Box::default(),
         };
-        let mut core = core::mem::replace(&mut self.cores[i as usize], spare);
+        let mut core = core::mem::replace(&mut self.cores[i], spare);
         core.lockstep_driver().link = Some(core::mem::take(self));
         let r = run(&mut core);
         *self = core.lockstep_driver().link.take().expect("GB link: lent core lost its link");
-        let spare = core::mem::replace(&mut self.cores[i as usize], core);
+        let spare = core::mem::replace(&mut self.cores[i], core);
         self.spares.push(spare);
         r
     }
 
     /// Swap `gb` (core i, lent) with the stand-in in its slot; a second call
     /// swaps back (rule 3).
-    fn park(&mut self, i: isize, gb: &mut Gb) {
-        core::mem::swap(gb, &mut *self.cores[i as usize]);
+    fn park(&mut self, i: usize, gb: &mut Gb) {
+        core::mem::swap(gb, &mut *self.cores[i]);
     }
 
     // ---------------- clock plumbing ----------------
 
-    fn now(&self, i: isize) -> i64 {
-        self.offsets[i as usize] + self.cores[i as usize].scheduler.cycles as i64
+    fn now(&self, i: usize) -> i64 {
+        self.offsets[i] + self.cores[i].scheduler.cycles as i64
     }
 
     /// Advance core i until its global clock reaches `target` (the network
     /// transport boundary).
-    fn run_to(&mut self, i: isize, target: i64) {
-        if self.active[i as usize] {
+    fn run_to(&mut self, i: usize, target: i64) {
+        if self.active[i] {
             return; // already being advanced up-stack
         }
-        self.active[i as usize] = true;
+        self.active[i] = true;
         // PORT: offsets[i] read once: nothing moves it while core i runs.
-        let offset = self.offsets[i as usize];
+        let offset = self.offsets[i];
         let mut steps = FRAME_STEP_LIMIT;
         self.lend(i, |gb| {
             while offset + (gb.scheduler.cycles as i64) < target && steps > 0 {
@@ -105,7 +105,7 @@ impl GbLink {
                 steps -= 1;
             }
         });
-        self.active[i as usize] = false;
+        self.active[i] = false;
     }
 
     /// Advance every core by one video frame, interleaved in bounded slices:
@@ -117,32 +117,32 @@ impl GbLink {
         }
         let mut steps = FRAME_STEP_LIMIT * self.cores.len() as isize; // see FRAME_STEP_LIMIT
         loop {
-            let mut best: isize = -1;
+            let mut best: Option<usize> = None;
             let mut best_t = i64::MAX;
             for i in 0..self.cores.len() {
                 if self.frame_done[i] {
                     continue;
                 }
-                let t = self.now(i as isize);
+                let t = self.now(i);
                 if t < best_t {
-                    best = i as isize;
+                    best = Some(i);
                     best_t = t;
                 }
             }
-            if best < 0 {
+            let Some(best) = best else {
                 break;
-            }
-            let local_target = self.cores[best as usize].scheduler.cycles + LINK_SLICE as CycleCount;
-            self.active[best as usize] = true;
+            };
+            let local_target = self.cores[best].scheduler.cycles + LINK_SLICE as CycleCount;
+            self.active[best] = true;
             self.lend(best, |gb| {
                 while gb.scheduler.cycles < local_target && !gb.ppu.frame && steps > 0 {
                     gb.tick();
                     steps -= 1;
                 }
             });
-            self.active[best as usize] = false;
-            if self.cores[best as usize].ppu.frame || steps == 0 {
-                self.frame_done[best as usize] = true;
+            self.active[best] = false;
+            if self.cores[best].ppu.frame || steps == 0 {
+                self.frame_done[best] = true;
             }
         }
         for i in 0..self.cores.len() {
@@ -168,29 +168,23 @@ thread_local! {
 // ---------------- transfer resolution ----------------
 
 impl GbLink {
-    fn peer_of(&self, m: isize) -> isize {
+    fn peer_of(&self, m: usize) -> Option<usize> {
         // A link cable connects exactly two units.
-        for i in 0..self.cores.len() as isize {
-            if i != m {
-                return i;
-            }
-        }
-        -1
+        (0..self.cores.len()).find(|&i| i != m)
     }
 
-    fn complete_transfer(&mut self, m: isize) {
+    fn complete_transfer(&mut self, m: usize) {
         // Core m's master transfer shifted its 8th bit: advance the peer and swap.
         // The slave completes (SC.7 clear + IRQ) only if listening.
-        let mu = m as usize;
-        let p = self.peer_of(m);
-        if p < 0 {
+        let mu = m;
+        let Some(p) = self.peer_of(m) else {
             self.cores[mu].serial_finish_transfer();
             return;
-        }
+        };
         let t = self.now(m);
         self.run_to(p, t);
         self.transfers += 1;
-        let pu = p as usize;
+        let pu = p;
         // Captured before the exchange rewrites SB; for the gbLinkTrace hook.
         let master_out = self.cores[mu].serial.out_latch;
         let mut slave_out = 0xFFu8;
@@ -220,7 +214,7 @@ impl GbLink {
             let slave_sc = self.cores[pu].serial.sc;
             let hook = onGbTransfer.with(|h| h.borrow_mut().take());
             if let Some(mut f) = hook {
-                f(m, master_out, slave_out, slave_sc, slave_got_irq);
+                f(m as isize, master_out, slave_out, slave_sc, slave_got_irq);
                 onGbTransfer.with(|h| *h.borrow_mut() = Some(f));
             }
         }
@@ -261,7 +255,7 @@ pub fn new_gb_link(cores: Vec<Box<Gb>>) -> GbLink {
     };
     for i in 0..n {
         result.cores[i].set_serial_driver(GbSerialDriver {
-            kind: GbSerialDriverKind::Lockstep(LockstepGbSerialDriver { link: None, id: i as isize }),
+            kind: GbSerialDriverKind::Lockstep(LockstepGbSerialDriver { link: None, id: i }),
         });
     }
     // Identical state AND input make both cores master on the same cycle and
@@ -279,7 +273,7 @@ pub fn new_gb_link(cores: Vec<Box<Gb>>) -> GbLink {
 pub struct GbLinkSnapshot {
     payloads: Vec<Vec<u8>>, // each core's state_payload
     offsets: Vec<i64>,      // per-core global-clock rebase
-    transfers: isize,       // cable activity counter (kept so idle detection
+    transfers: usize,       // cable activity counter (kept so idle detection
                             // doesn't jump backwards across a rollback)
 }
 

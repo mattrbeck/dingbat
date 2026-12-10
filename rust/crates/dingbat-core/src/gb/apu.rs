@@ -339,17 +339,17 @@ impl Gb {
 impl GbApu {
     #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
     pub fn queue_frame(&mut self, sample_left: f32, sample_right: f32) {
-        self.buffer[self.buffer_pos as usize] = sample_left;
-        self.buffer[self.buffer_pos as usize + 1] = sample_right;
+        self.buffer[self.buffer_pos] = sample_left;
+        self.buffer[self.buffer_pos + 1] = sample_right;
         self.buffer_pos += 2;
         if self.buffer_pos >= GB_APU_BUFFER_SIZE {
             if self.master_muted {
-                for i in 0..GB_APU_BUFFER_SIZE as usize {
+                for i in 0..GB_APU_BUFFER_SIZE {
                     self.buffer[i] = 0.0f32;
                 }
             } else if self.master_volume_factor != 1.0f32 {
                 let vf = self.master_volume_factor;
-                for i in 0..GB_APU_BUFFER_SIZE as usize {
+                for i in 0..GB_APU_BUFFER_SIZE {
                     self.buffer[i] = self.buffer[i] * vf;
                 }
             }
@@ -358,7 +358,7 @@ impl GbApu {
                 if self.pitch_correct_ff && !self.silent {
                     self.ensure_stretch();
                     let mut i = 0usize;
-                    while i < GB_APU_BUFFER_SIZE as usize {
+                    while i < GB_APU_BUFFER_SIZE {
                         let (l, r) = (self.buffer[i], self.buffer[i + 1]);
                         self.stretch.as_mut().unwrap().push(l, r);
                         i += 2;
@@ -370,18 +370,18 @@ impl GbApu {
                         self.buffer[o + 1] = r;
                         o += 2;
                     }
-                    queue_len = o as isize;
+                    queue_len = o;
                 } else {
                     self.stretch_engaged = false;
                     let mut o = 0usize;
                     let mut i = 0usize;
-                    while i < GB_APU_BUFFER_SIZE as usize {
+                    while i < GB_APU_BUFFER_SIZE {
                         self.buffer[o] = self.buffer[i];
                         self.buffer[o + 1] = self.buffer[i + 1];
                         o += 2;
                         i += 4;
                     }
-                    queue_len = o as isize;
+                    queue_len = o;
                 }
             } else {
                 self.stretch_engaged = false;
@@ -394,7 +394,7 @@ impl GbApu {
                     audio_wait(1);
                 }
                 // PORT: Nim `audio_put(addr apu.buffer[0], queue_len * 4)` (bytes).
-                audio_put_f32(&self.buffer[..queue_len as usize]);
+                audio_put_f32(&self.buffer[..queue_len]);
             }
             self.buffer_pos = 0;
         }
@@ -526,7 +526,7 @@ impl Gb {
         result.sync = !headless;
         result.channel_mask = [true, true, true, true];
         result.master_volume_factor = 1.0f32;
-        result.buffer = vec![0.0f32; GB_APU_BUFFER_SIZE as usize];
+        result.buffer = vec![0.0f32; GB_APU_BUFFER_SIZE];
         result.channel1 = new_psg_square_sweep();
         result.channel2 = new_psg_square();
         result.channel3 = new_psg_wave(1);

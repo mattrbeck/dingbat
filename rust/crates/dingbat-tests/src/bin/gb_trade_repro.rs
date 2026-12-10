@@ -164,7 +164,7 @@ fn trade(rom1: &str, rom2: &str, nav1: &str, nav2: &str, frames: isize, shotdir:
     if shotdir.len() > 0 {
         std::fs::create_dir_all(shotdir).expect("createDir");
     }
-    let mut max_transfers: isize = 0;
+    let mut max_transfers: usize = 0;
     let mut link_seen_frame: isize = -1;
     for f in 0..frames {
         apply(&mut link, &mut drivers, f);

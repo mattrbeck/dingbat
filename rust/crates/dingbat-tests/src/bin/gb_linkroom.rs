@@ -82,7 +82,7 @@ fn main() {
     // clock, 0x02 internal clock. hSerialReceive ($FFCE): last byte received.
     let hram = |link: &GbLink, c: usize, addr16: usize| -> u8 { link.cores[c].memory.hram[addr16 - 0xFF80] };
     let mut lastStatus = [0u8, 0];
-    let mut lastTransfers: isize = 0;
+    let mut lastTransfers: usize = 0;
     let mut stalledFrames: isize = 0;
     let skew = std::env::var("GB_INPUT_SKEW").map(|v| v.len() > 0).unwrap_or(false);
     for f in 0..frames {

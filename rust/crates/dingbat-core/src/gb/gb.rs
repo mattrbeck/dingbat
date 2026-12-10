@@ -66,7 +66,7 @@ pub const GB_WIDTH: usize = 160;
 pub const GB_HEIGHT: usize = 144;
 pub const GB_CLOCK_SPEED: isize = 4194304;
 
-pub const GB_APU_BUFFER_SIZE: isize = 256;
+pub const GB_APU_BUFFER_SIZE: usize = 256;
 pub const GB_SYNC_AHEAD_BYTES: u32 = 4096u32;
 pub const GB_SYNC_BACKSTOP_BYTES: u32 = 32768u32;
 pub const GB_SAMPLE_RATE: isize = 32768;
@@ -433,25 +433,25 @@ pub fn rtc_footer(cart: &Mbc) -> Vec<u8> {
 
 impl Mbc {
     pub fn rtc_load_footer(&mut self, data: &[u8]) {
-        fn get_u32(data: &[u8], off: isize) -> u32 {
+        fn get_u32(data: &[u8], off: usize) -> u32 {
             let mut result = 0u32;
             for i in 0..=3 {
-                result = result | ((data[(off + i) as usize] as u32) << (8 * i));
+                result = result | ((data[off + i] as u32) << (8 * i));
             }
             result
         }
-        let base = self.ram.len() as isize;
-        let extra = data.len() as isize - base;
+        let base = self.ram.len();
+        let extra = data.len().wrapping_sub(base);
         if extra != 44 && extra != 48 {
             return;
         }
         {
             let c = self.mbc3();
-            for i in 0..=4isize {
-                c.rtc_live[i as usize] = (get_u32(data, base + i * 4) & 0xFF) as u8;
+            for i in 0..=4 {
+                c.rtc_live[i] = (get_u32(data, base + i * 4) & 0xFF) as u8;
             }
-            for i in 0..=4isize {
-                c.rtc_latched[i as usize] = (get_u32(data, base + 20 + i * 4) & 0xFF) as u8;
+            for i in 0..=4 {
+                c.rtc_latched[i] = (get_u32(data, base + 20 + i * 4) & 0xFF) as u8;
             }
         }
         let mut ts: i64 = get_u32(data, base + 40) as i64;
@@ -465,25 +465,23 @@ impl Mbc {
 }
 
 // HuC3's clock: nibble addresses inside its register window.
-pub const HUC3_SNAPSHOT: isize = 0x00;
-pub const HUC3_CLOCK: isize = 0x10;
-pub const HUC3_CLOCK_LEN: isize = 7;
-pub const HUC3_EVENT: isize = 0x58;
+pub const HUC3_SNAPSHOT: usize = 0x00;
+pub const HUC3_CLOCK: usize = 0x10;
+pub const HUC3_CLOCK_LEN: usize = 7;
+pub const HUC3_EVENT: usize = 0x58;
 pub const HUC3_DAY_WRAP: isize = 0x1000;
 
 impl Mbc {
-    pub fn nyb3(&self, at: isize) -> isize {
+    pub fn nyb3(&self, at: usize) -> isize {
         let c = self.huc3_ref();
-        (c.regs[at as usize] as isize)
-            | ((c.regs[(at + 1) as usize] as isize) << 4)
-            | ((c.regs[(at + 2) as usize] as isize) << 8)
+        (c.regs[at] as isize) | ((c.regs[at + 1] as isize) << 4) | ((c.regs[at + 2] as isize) << 8)
     }
 
-    pub fn set_nyb3(&mut self, at: isize, v: isize) {
+    pub fn set_nyb3(&mut self, at: usize, v: isize) {
         let c = self.huc3();
-        c.regs[at as usize] = (v & 0xF) as u8;
-        c.regs[(at + 1) as usize] = ((v >> 4) & 0xF) as u8;
-        c.regs[(at + 2) as usize] = ((v >> 8) & 0xF) as u8;
+        c.regs[at] = (v & 0xF) as u8;
+        c.regs[at + 1] = ((v >> 4) & 0xF) as u8;
+        c.regs[at + 2] = ((v >> 8) & 0xF) as u8;
     }
 
     pub fn huc3_now_minutes(&self) -> isize {
@@ -529,11 +527,11 @@ impl Gb {
     }
 }
 
-pub const HUC3_FOOTER_LEN: isize = 8 + 128;
+pub const HUC3_FOOTER_LEN: usize = 8 + 128;
 
 pub fn huc3_footer(cart: &Mbc) -> Vec<u8> {
     let cart = cart.huc3_ref();
-    let mut result: Vec<u8> = Vec::with_capacity(HUC3_FOOTER_LEN as usize);
+    let mut result: Vec<u8> = Vec::with_capacity(HUC3_FOOTER_LEN);
     let ts = cart.last_second as u64;
     for i in 0..=7 {
         result.push(((ts >> (8 * i)) & 0xFF) as u8);
@@ -547,7 +545,7 @@ pub fn huc3_footer(cart: &Mbc) -> Vec<u8> {
 impl Mbc {
     pub fn huc3_load_footer(&mut self, data: &[u8]) {
         let base = self.ram.len();
-        if data.len() as isize - base as isize != HUC3_FOOTER_LEN {
+        if data.len().wrapping_sub(base) != HUC3_FOOTER_LEN {
             return;
         }
         let mut ts: i64 = 0;
@@ -791,13 +789,13 @@ impl Gb {
     }
 }
 
-pub const TAMA5_FOOTER_LEN: isize = 4 * 8 + 8;
+pub const TAMA5_FOOTER_LEN: usize = 4 * 8 + 8;
 
 impl Mbc {
-    pub fn tama5_page_nibble(&self, page: isize, reg: isize) -> u8 {
+    pub fn tama5_page_nibble(&self, page: usize, reg: usize) -> u8 {
         let c = self.tama5_ref();
         if reg <= 0x0C {
-            c.rtc_pages[page as usize][reg as usize]
+            c.rtc_pages[page][reg]
         } else if reg == 0x0D {
             c.page_reg & 0x0F
         } else {
@@ -806,7 +804,7 @@ impl Mbc {
     }
 
     pub fn tama5_footer(&self) -> Vec<u8> {
-        let mut result: Vec<u8> = Vec::with_capacity(TAMA5_FOOTER_LEN as usize);
+        let mut result: Vec<u8> = Vec::with_capacity(TAMA5_FOOTER_LEN);
         for p in 0..=3 {
             for i in 0..=7 {
                 result.push(self.tama5_page_nibble(p, i * 2) | (self.tama5_page_nibble(p, i * 2 + 1) << 4));
@@ -821,7 +819,7 @@ impl Mbc {
 
     pub fn tama5_load_footer(&mut self, data: &[u8]) {
         let base = self.ram.len();
-        if data.len() as isize - base as isize != TAMA5_FOOTER_LEN {
+        if data.len().wrapping_sub(base) != TAMA5_FOOTER_LEN {
             return;
         }
         {
@@ -857,11 +855,11 @@ impl Mbc {
     }
 }
 
-pub const MBC6_FOOTER_LEN: isize = 0x100000 + 0x100 + 1;
+pub const MBC6_FOOTER_LEN: usize = 0x100000 + 0x100 + 1;
 
 pub fn mbc6_footer(cart: &Mbc) -> Vec<u8> {
     let cart = cart.mbc6_ref();
-    let mut result: Vec<u8> = Vec::with_capacity(MBC6_FOOTER_LEN as usize);
+    let mut result: Vec<u8> = Vec::with_capacity(MBC6_FOOTER_LEN);
     for b in cart.flash.iter() {
         result.push(*b);
     }
@@ -875,7 +873,7 @@ pub fn mbc6_footer(cart: &Mbc) -> Vec<u8> {
 impl Mbc {
     pub fn mbc6_load_footer(&mut self, data: &[u8]) {
         let base = self.ram.len();
-        if data.len() as isize - base as isize != MBC6_FOOTER_LEN {
+        if data.len().wrapping_sub(base) != MBC6_FOOTER_LEN {
             return;
         }
         let c = self.mbc6();

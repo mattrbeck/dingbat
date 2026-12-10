@@ -3,11 +3,11 @@
 
 use super::*;
 
-pub const PRN_MAX_IMAGE: isize = 160 * 200 / 4; // 8 KiB printer RAM
-pub const PRN_BAND_TILES: isize = 40; // DATA bands are 20x2 tiles
+pub const PRN_MAX_IMAGE: usize = 160 * 200 / 4; // 8 KiB printer RAM
+pub const PRN_BAND_TILES: usize = 40; // DATA bands are 20x2 tiles
 pub const PRN_FRAMES_PER_ROW_NUM: isize = 15;
 pub const PRN_FRAMES_PER_ROW_DEN: isize = 2;
-pub const PRN_MIN_PHOTO_ROWS: isize = 24;
+pub const PRN_MIN_PHOTO_ROWS: usize = 24;
 
 pub const ST_CHECKSUM: u8 = 0x01u8;
 pub const ST_PRINTING: u8 = 0x02u8;
@@ -32,8 +32,8 @@ pub struct GbPrinter {
     pub state: PrnState,
     pub cmd: u8,
     pub compressed: bool,
-    pub length: isize,
-    pub data_left: isize,
+    pub length: usize,
+    pub data_left: usize,
     pub payload: Vec<u8>,
     pub chk: u16,
     pub chk_recv: u16,
@@ -83,19 +83,19 @@ pub fn new_gb_printer() -> GbPrinter {
 
 impl GbPrinter {
     pub fn render_buffer_to_strip(&mut self, palette: u8) {
-        let bands = self.buffer.len() as isize / (PRN_BAND_TILES * 16);
+        let bands = self.buffer.len() / (PRN_BAND_TILES * 16);
         for band in 0..bands {
             let base = band * PRN_BAND_TILES * 16;
-            for y in 0..16isize {
+            for y in 0..16usize {
                 let tile_row = y >> 3;
                 let y7 = y & 7;
-                for x in 0..160isize {
+                for x in 0..160usize {
                     let tile_col = x >> 3;
                     let tile_idx = tile_row * 20 + tile_col;
                     let off = base + tile_idx * 16 + y7 * 2;
                     let bit = 7 - (x & 7);
-                    let lo = (self.buffer[off as usize] >> bit) & 1;
-                    let hi = (self.buffer[(off + 1) as usize] >> bit) & 1;
+                    let lo = (self.buffer[off] >> bit) & 1;
+                    let hi = (self.buffer[off + 1] >> bit) & 1;
                     let shade = (hi << 1) | lo;
                     self.strip.push((palette >> (shade * 2)) & 3);
                 }
@@ -104,7 +104,7 @@ impl GbPrinter {
     }
 
     pub fn emit_strip(&mut self) {
-        if self.strip.len() as isize / 160 >= PRN_MIN_PHOTO_ROWS {
+        if self.strip.len() / 160 >= PRN_MIN_PHOTO_ROWS {
             self.outbox.push(self.strip.clone());
         }
         self.strip = Vec::new();
@@ -148,26 +148,26 @@ impl GbPrinter {
 
 pub fn rle_decode(payload: &[u8]) -> Vec<u8> {
     let mut result: Vec<u8> = Vec::new();
-    let mut i: isize = 0;
-    while i < payload.len() as isize && (result.len() as isize) < PRN_MAX_IMAGE {
-        let b = payload[i as usize] as isize;
+    let mut i: usize = 0;
+    while i < payload.len() && result.len() < PRN_MAX_IMAGE {
+        let b = payload[i] as usize;
         i += 1;
         if (b & 0x80) != 0 {
-            if i >= payload.len() as isize {
+            if i >= payload.len() {
                 break;
             }
             let n = (b & 0x7F) + 2;
             for _ in 0..n {
-                result.push(payload[i as usize]);
+                result.push(payload[i]);
             }
             i += 1;
         } else {
             let n = (b & 0x7F) + 1;
             for j in 0..n {
-                if i + j >= payload.len() as isize {
+                if i + j >= payload.len() {
                     break;
                 }
-                result.push(payload[(i + j) as usize]);
+                result.push(payload[i + j]);
             }
             i += n;
         }
@@ -205,8 +205,8 @@ impl GbPrinter {
             0x04 => {
                 // DATA: append a band (empty payload = the conventional flush)
                 let chunk = if self.compressed { rle_decode(&self.payload) } else { self.payload.clone() };
-                if chunk.len() as isize == PRN_BAND_TILES * 16 {
-                    if self.buffer.len() as isize + chunk.len() as isize <= PRN_MAX_IMAGE {
+                if chunk.len() == PRN_BAND_TILES * 16 {
+                    if self.buffer.len() + chunk.len() <= PRN_MAX_IMAGE {
                         self.buffer.extend_from_slice(&chunk);
                     }
                 }
@@ -276,13 +276,13 @@ impl GbPrinter {
             }
             psLenLo => {
                 result = 0;
-                self.length = b as isize;
+                self.length = b as usize;
                 self.chk += b as u16;
                 self.state = psLenHi;
             }
             psLenHi => {
                 result = 0;
-                self.length = self.length | ((b as isize) << 8);
+                self.length = self.length | ((b as usize) << 8);
                 self.chk += b as u16;
                 self.data_left = self.length;
                 self.payload.truncate(0);
@@ -290,12 +290,12 @@ impl GbPrinter {
             }
             psData => {
                 result = 0;
-                if (self.payload.len() as isize) < PRN_MAX_IMAGE {
+                if self.payload.len() < PRN_MAX_IMAGE {
                     self.payload.push(b);
                 }
                 self.chk += b as u16;
                 self.data_left -= 1;
-                if self.data_left <= 0 {
+                if self.data_left == 0 {
                     self.state = psChkLo;
                 }
             }

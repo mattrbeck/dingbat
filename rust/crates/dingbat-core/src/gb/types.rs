@@ -791,7 +791,7 @@ pub type GbChannel4 = PsgNoise;
 pub struct GbApu {
     pub sound_enabled: bool,
     pub buffer: Vec<f32>,
-    pub buffer_pos: isize,
+    pub buffer_pos: usize,
     pub frame_sequencer_stage: isize,
     pub tick_phase: CycleCount,
     pub noise_phase: CycleCount,
@@ -944,7 +944,7 @@ pub struct Gb {
     pub run_bios: bool,
     pub cartridge: Mbc,
     pub rom_size: u32,
-    pub ram_size: isize,
+    pub ram_size: usize,
     pub cgb_flag: CgbFlag,
     pub boot_model: GbBootModel,
     pub revision: GbRevision,

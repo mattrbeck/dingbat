@@ -12,7 +12,7 @@ impl Mbc {
                 // copy the running clock into the snapshot registers
                 for i in 0..HUC3_CLOCK_LEN {
                     let c = self.huc3();
-                    c.regs[(HUC3_SNAPSHOT + i) as usize] = c.regs[(HUC3_CLOCK + i) as usize];
+                    c.regs[HUC3_SNAPSHOT + i] = c.regs[HUC3_CLOCK + i];
                 }
             }
             0x1 => {
@@ -21,7 +21,7 @@ impl Mbc {
                 let before = self.huc3_now_minutes();
                 for i in 0..HUC3_CLOCK_LEN {
                     let c = self.huc3();
-                    c.regs[(HUC3_CLOCK + i) as usize] = c.regs[(HUC3_SNAPSHOT + i) as usize];
+                    c.regs[HUC3_CLOCK + i] = c.regs[HUC3_SNAPSHOT + i];
                 }
                 let delta = self.huc3_now_minutes() - before;
                 if delta != 0 {

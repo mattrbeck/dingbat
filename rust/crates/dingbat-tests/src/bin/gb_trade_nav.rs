@@ -76,7 +76,7 @@ fn main() {
     let eastRoute = [Input::RIGHT, Input::RIGHT, Input::UP, Input::UP, Input::UP, Input::LEFT]; // core 0 (guest)
     let navEnd = enterF + (westRoute.len().max(eastRoute.len()) as isize) * MOVE;
 
-    let mut lastTransfers: isize = 0;
+    let mut lastTransfers: usize = 0;
     let mut stall: isize = 0;
     let mut maxStallAfterTrade: isize = 0;
     let mut tradeStartFrame: isize = -1;
