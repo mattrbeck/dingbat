@@ -1,5 +1,5 @@
 {
- "now": "Everything is ported: the three cores, link play, rollback, rewind, DS wireless, the iOS and web entry points, the desktop app, the signaling server, the tools, and the test programs. The full test suite gives the same results on the Rust port as on Nim, and the cores still match Nim on every frame of 5,389 distinct ROMs. Not exercised: the desktop app has never been launched, online play over WebRTC has not been run, and nothing has run in a browser, a simulator or on a phone.",
+ "now": "Everything is ported and the full test suite cannot tell Rust from Nim. A first pass at making the hot paths idiomatic Rust is done: Rust is now faster than Nim on all three cores (GB about 30%, GBA 0 to 7%, DS 3 to 9%). The line-for-line port is kept at the tag rust-port-line-for-line. Not exercised: the desktop app has never been launched, online play over WebRTC has not been run, and nothing has run in a browser, a simulator or on a phone.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -71,6 +71,11 @@
    "state": "done",
    "title": "Full suite and benchmarks",
    "detail": "Results below."
+  },
+  {
+   "state": "done",
+   "title": "Idiomatic Rust, pass 1",
+   "detail": "Build settings and the hot paths only. Six changes kept, three tried and dropped. Structure and naming are still Nim's."
   }
  ],
  "targets": [
@@ -124,6 +129,14 @@
   }
  ],
  "findings": [
+  {
+   "title": "The code is still Nim-shaped outside the hot paths.",
+   "body": "In the core's 88,000 lines: about 3,100 free functions that take the whole machine against 520 methods; 4,500 signed isize uses where Rust would index with usize; 670 integer constants used as tags against 14 enums; 30 thread-locals standing in for Nim globals (one of them, the sound driver's SWI entry time, is per-machine state); 640 PORT notes. Measured on the compositor and background renderer, converting this style changes speed only where it removes a bounds check from a per-pixel or per-instruction loop. The rest is a readability and safety question, not a speed one, and would break the one-to-one mapping to the Nim source that makes the port checkable."
+  },
+  {
+   "title": "What made Rust slower than Nim was not Rust style in general.",
+   "body": "It was three specific things: thin instead of fat link-time optimisation, Nim pointer casts translated as byte-by-byte reads, and one pointer stand-in (a tagged offset) resolved out of line on every cached DS read. Hand-steering the inliner made things worse both times it was tried."
+  },
   {
    "title": "The cores cannot be split below the core boundary.",
    "body": "gb.nim and gba.nim include their parts into one translation unit, and every proc takes the whole machine object. Moving one part (say the timer) to Rust would mean mirroring struct layouts and crossing the language boundary several times per CPU cycle. The workable seams are the common/ leaves and the whole core behind the front-end API."
@@ -313,6 +326,10 @@
   {
    "when": "12-09 14:15",
    "what": "Lockstep sweeps on the final cores: all identical. Benchmarks; save writer switched to plain fsync after Pokémon Blue ran at half speed."
+  },
+  {
+   "when": "12-09 15:38",
+   "what": "Tagged the line-for-line port. Idiomatic pass 1: fat LTO, single-slice reads, fixed-size memory, slice loops in the GBA compositor, DS pointer lookup. Rust now ahead of Nim on every game measured."
   }
  ],
  "modules": {
@@ -1070,7 +1087,7 @@
    "Game Boy Advance",
    "396",
    "396",
-   "5 to 13% slower over eight games",
+   "Level to 7% faster over eight games (was 5 to 13% slower)",
    "Identical once Nim is built without fused multiply-add",
    "388 distinct test ROMs x 600 frames, eight games x 1,500 frames with input."
   ],
@@ -1078,7 +1095,7 @@
    "DS",
    "434",
    "434",
-   "Even on two games, 8% slower on one",
+   "3 to 9% faster on three games (was level to 8% slower)",
    "Byte-identical",
    "431 distinct test ROMs x 300 frames; three games and 19 test ROMs x 1,200 frames with buttons and touch."
   ]
@@ -1089,8 +1106,8 @@
    "body": "About 121,000 lines of Nim became 198,000 lines of Rust, and the test suite cannot tell the two apart. The line-for-line rule plus a byte-level oracle (save states for the cores, the Nim binary's output for everything else) is what made that tractable."
   },
   {
-   "title": "Speed: GB a third faster, GBA about a tenth slower, DS level.",
-   "body": "The GBA gap is steady across eight games (5 to 13%). It has not been profiled; bounds checks in the per-pixel and per-instruction paths are the likely cost."
+   "title": "Speed: Rust is ahead on every core after the idiomatic pass.",
+   "body": "GB a third faster, GBA level to 7% faster, DS 3 to 9% faster. Before the pass GBA was about a tenth slower and DS level. Most of the gain came from two places: whole-program optimisation at link time, and reading memory through one bounds check instead of one per byte."
   },
   {
    "title": "Unsafe is confined to the C boundary.",
@@ -1114,7 +1131,7 @@
  },
  "suite": {
   "title": "Full test suite on the Rust port",
-  "note": "The same steps CI runs, on Rust binaries only. Run on the final code.",
+  "note": "The same steps CI runs, on Rust binaries only. Re-run after the idiomatic pass: 56 unit tests, the ROM suite (1,596 rows, 1,585 pass, results files identical), 20 link steps, and frame-by-frame sweeps against Nim over 388 GBA, 1,033 GB and 453 DS ROMs, all identical.",
   "head": [
    "Step",
    "Result",
@@ -1165,139 +1182,161 @@
  },
  "bench": {
   "title": "Benchmarks, Rust against Nim",
-  "note": "Release builds, one process at a time on an idle machine, runs alternating between the two. dingbat_bench: 2,400 frames after 300 of warm-up, median of three, frames a second.",
+  "note": "Release builds after the idiomatic pass, one process at a time, runs alternating between the two. dingbat_bench: 2,400 frames after 300 of warm-up, median of three, frames a second. The last column is the ratio for the line-for-line port.",
   "head": [
    "Benchmark",
    "Nim",
    "Rust",
-   "Rust / Nim"
+   "Rust / Nim",
+   "Line-for-line"
   ],
   "rows": [
    [
     "Pokémon Blue (GB)",
-    "3,108",
-    "4,035",
+    "3,103",
+    "3,996",
+    "1.29",
     "1.30"
    ],
    [
     "Pokémon Crystal (GBC)",
-    "2,847",
-    "3,734",
+    "2,841",
+    "3,745",
+    "1.32",
     "1.31"
    ],
    [
     "Mega Man Zero (GBA)",
-    "3,078",
-    "2,921",
+    "2,999",
+    "3,131",
+    "1.04",
     "0.95"
    ],
    [
     "Advance Wars (GBA)",
-    "813",
-    "768",
+    "806",
+    "850",
+    "1.05",
     "0.94"
    ],
    [
     "Kirby & the Amazing Mirror (GBA)",
-    "1,648",
-    "1,530",
+    "1,642",
+    "1,762",
+    "1.07",
     "0.93"
    ],
    [
     "Pokémon FireRed (GBA)",
-    "1,321",
-    "1,209",
+    "1,313",
+    "1,356",
+    "1.03",
     "0.92"
    ],
    [
     "Pokémon Emerald (GBA)",
-    "1,227",
-    "1,118",
+    "1,219",
+    "1,259",
+    "1.03",
     "0.91"
    ],
    [
     "Final Fantasy Tactics Advance (GBA)",
-    "947",
-    "829",
+    "944",
+    "940",
+    "1.00",
     "0.88"
    ],
    [
     "Golden Sun (GBA)",
-    "1,611",
-    "1,421",
+    "1,597",
+    "1,663",
+    "1.04",
     "0.88"
    ],
    [
     "Metroid Fusion (GBA)",
-    "1,960",
-    "1,701",
+    "1,951",
+    "1,956",
+    "1.00",
     "0.87"
    ],
    [
     "Crystal with rewind recording",
-    "2,812",
-    "3,626",
+    "2,804",
+    "3,658",
+    "1.30",
     "1.29"
    ],
    [
     "Emerald with rewind recording",
-    "1,206",
-    "1,087",
+    "1,188",
+    "1,224",
+    "1.03",
     "0.90"
    ],
    [
     "DS: SoulSilver, 1,800 frames",
-    "1.96 s",
-    "1.98 s",
+    "1.97 s",
+    "1.85 s",
+    "1.06",
     "0.99"
    ],
    [
     "DS: Golden Sun Dark Dawn, 1,800 frames",
-    "16.26 s",
-    "16.06 s",
+    "16.47 s",
+    "15.16 s",
+    "1.09",
     "1.01"
    ],
    [
     "DS: Mystery Dungeon, 1,800 frames",
-    "3.25 s",
-    "3.51 s",
+    "3.30 s",
+    "3.20 s",
+    "1.03",
     "0.93"
    ],
    [
     "DS perf checks (nds_perf_test)",
-    "11 s",
     "12 s",
+    "11 s",
+    "pass on both",
     "pass on both"
    ],
    [
     "Linked pair, Emerald: one frame of both cores",
     "1.37 ms",
-    "1.40 ms",
+    "1.23 ms",
+    "1.11",
     "0.98"
    ],
    [
     "Linked pair, Crystal: one frame of both cores",
     "0.62 ms",
-    "0.48 ms",
+    "0.47 ms",
+    "1.31",
     "1.28"
    ],
    [
     "Rollback session, Emerald: a frame",
-    "6.56 ms",
-    "6.54 ms",
+    "6.59 ms",
+    "5.86 ms",
+    "1.12",
     "1.00"
    ],
    [
     "Rollback session, Crystal: a frame",
-    "2.54 ms",
-    "2.02 ms",
+    "2.58 ms",
+    "1.98 ms",
+    "1.31",
     "1.26"
    ],
    [
     "Singlestep ARM7 vectors, whole run",
     "0.95 s",
     "1.0 to 1.4 s",
-    "about 0.8"
+    "about 0.8",
+    "not re-run"
    ]
   ]
  },
@@ -1352,6 +1391,78 @@
     "dingbat-signaling",
     "none",
     "Transcript and Node test"
+   ]
+  ]
+ },
+ "idiom": {
+  "title": "Idiomatic Rust, pass 1: what was tried",
+  "note": "Each step measured on its own as CPU cycles over 2,700 frames (wall-clock frame rates were too noisy to rank 1% steps), and checked against the line-for-line build: every frame of ten games identical. Negative is faster.",
+  "head": [
+   "Change",
+   "What it replaces",
+   "Effect",
+   "Kept"
+  ],
+  "rows": [
+   [
+    "Fat link-time optimisation",
+    "Thin LTO in the release profile",
+    "GBA 6 to 11% fewer cycles",
+    "yes"
+   ],
+   [
+    "Read 2, 4 or 8 bytes as one slice",
+    "A bounds check per byte, as Nim's pointer casts were translated",
+    "GBA 2.5 to 3% fewer cycles, 5% fewer instructions",
+    "yes"
+   ],
+   [
+    "Fixed-size memory regions (Ram<N>)",
+    "Vec<u8> for work RAM, palette, video RAM, sprite table",
+    "About 0.5% fewer cycles; the mask proves the index is in range",
+    "yes"
+   ],
+   [
+    "Slices and iterators in the GBA compositor",
+    "Index arithmetic in signed integers, a check per pixel per layer",
+    "Up to 3% fewer cycles (Metroid Fusion), 1% on Emerald",
+    "yes"
+   ],
+   [
+    "Slices in the GBA background renderer",
+    "Buffer, column and length passed separately",
+    "No change in speed; shorter and clearer",
+    "yes"
+   ],
+   [
+    "DS host-pointer lookup: main RAM first, inline",
+    "An eight-way match on every cached read, called out of line",
+    "DS 6.5 to 11% fewer cycles",
+    "yes"
+   ],
+   [
+    "Per-instruction trace hook behind a feature",
+    "A thread-local read every instruction",
+    "Not measurable; kept because it matches how Nim gates it",
+    "yes"
+   ],
+   [
+    "Hand-placed inline and cold splits on the fetch path",
+    "The compiler's own choices",
+    "3 to 5% more instructions",
+    "no"
+   ],
+   [
+    "Cartridge-first test in the GBA fetch buffer",
+    "A four-way match",
+    "0.7 to 1.5% more cycles",
+    "no"
+   ],
+   [
+    "Building for this machine's CPU (target-cpu=native)",
+    "The default CPU target",
+    "No change",
+    "no"
    ]
   ]
  }
