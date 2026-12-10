@@ -1,5 +1,5 @@
 {
- "now": "Everything is ported, restructured into Rust's own shape (methods, unsigned indices, enums) and tuned. Rust is faster than the shipped Nim build on every core: GB 31 to 40%, GBA 13 to 19%, DS 5 to 8%. Two compiler flags found along the way would give Nim most of the GBA and DS gain. The full suite, the frame-by-frame sweeps and the 235-game playtest train all pass on the Rust code. Rollback points: tags rust-port-line-for-line and rust-idiomatic-pass-1. Not exercised: the desktop app has never been launched, online play over WebRTC has not been run, and nothing has run in a browser, a simulator or on a phone.",
+ "now": "Round 4 is done: threads, more tuning, profile-guided builds and Nim backports. Against the shipped Nim build Rust now uses 25 to 28% fewer CPU cycles on GB, 18 to 28% on GBA and 6 to 15% on DS; built profile-guided, 35 to 41%, 33 to 41% and 16 to 26%. Nim with one flag, five small patches and the same profile-guided recipe gets 14 to 32% itself.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -91,6 +91,21 @@
    "state": "done",
    "title": "Suite, sweeps and playtest train on the final code",
    "detail": "All pass. The train drove the Rust core for the first time: 235 games, every frame hash and save equal to Nim's."
+  },
+  {
+   "state": "done",
+   "title": "Round 4: threads",
+   "detail": "DS 3D rasteriser in bands on worker threads; rewind packing on a worker; machines Send. All off by default, byte-identical on."
+  },
+  {
+   "state": "done",
+   "title": "Round 4: tuning, profile-guided builds, Nim backports",
+   "detail": "Profile diffs against Nim function by function. Rust: GBA fetch, DS memory paths, rasteriser spans, a build script. Nim: one flag, five patches on a branch."
+  },
+  {
+   "state": "done",
+   "title": "Round 4: suite, sweeps, train",
+   "detail": "Full suite on head c4e8c01e: 56 unit tests pass; 1,596 ROM rows, 1,585 pass, 11 fail as in Nim; all six results files identical to the committed ones; link 20 of 20. Lockstep against Nim, every ROM identical: GBA 388 + 8 games, GB 1,033 + 2 games, DS 431 + 22 games. Nim patch branch claude/nim-perf-flags (3f3d6ee0): CI's steps 44 pass, 2 fail on this machine only; playtest train 20261210-112925-1c CLEAN, 235 games, 0 changed."
   }
  ],
  "targets": [
@@ -145,6 +160,14 @@
  ],
  "findings": [
   {
+   "title": "A profile only fits the build it was recorded on.",
+   "body": "Rust's profile-guided optimisation matches functions by the shape of their code, so a profile recorded on the tracer (which has a per-instruction hook) did nothing for the bench. Each product needs a profile from a binary with the same core features; pgo.sh records on a hook-free bench. Native only: no wasm, and iOS would need a profile from a Mac build with the same features (not tried)."
+  },
+  {
+   "title": "Threaded code is not wired to anything a person uses.",
+   "body": "Rasteriser threads and the rewind worker are reachable by a call or an environment variable. On iOS, push_rewind asks for the oldest snapshot id after every capture, which waits for the worker and would undo most of the gain there. Scoped threads are spawned per frame (about 30 microseconds); a persistent pool would need owned band buffers and a copy."
+  },
+  {
    "title": "What is still Nim-shaped.",
    "body": "common/ (396 isize uses) and the DS I/O modules (wifi, SPI, cart, RTC, boot) were not converted; 2,744 isize uses remain in the core against 4,504 before. Enum variants keep Nim's names (nmMainRam). 27 thread-locals remain, all debug or test hooks or process-wide GPU cache keys. About 660 PORT notes still point at the Nim lines they came from."
   },
@@ -153,12 +176,12 @@
    "body": "Nim's `for i in 0..239` was ported as `0..=239`. LLVM leaves loops over an inclusive range scalar, so line clears and copies ran a byte at a time. Rewriting 313 loops as `0..240` cut GBA cycles by 10 to 14%. rust/tools/exclusive_loops.py does the rewrite and lists what it leaves."
   },
   {
-   "title": "Nim can take two of these gains with flags alone.",
-   "body": "--overflowChecks:off (5 to 10% fewer cycles) and link-time optimisation (2 to 7%). Together: GBA 10 to 16%, GB 10%, DS 8 to 15% fewer cycles, with traces identical to the release build on ten games and SoulSilver. The web build already has both through -d:danger; the native and iOS builds do not."
+   "title": "Nim can take one flag, not two.",
+   "body": "--overflowChecks:off for release builds passes every CI step and the playtest train comes back clean (235 games, no hash moved). LTO does not: with -flto the DS core raises an index error loading its own aligned (rewind) snapshot, and passes again with stack traces or sanitizers on, so it is latent undefined behaviour or a miscompile. Not found. UBSan separately flags a misaligned 64-bit access in common/rewind.nim xor_bytes_at."
   },
   {
-   "title": "Rust is behind a flag-tuned Nim on DS.",
-   "body": "Against Nim built with those two flags, Rust is level to 6% ahead on GBA, 16 to 21% ahead on GB and 3 to 9% behind on DS. The DS gap is spread over the ARM9 bus, the 3D command list and the rasteriser's fill loop (12 to 14% more instructions), with no single hotspot: it is the price of slice lookups where Nim holds raw pointers."
+   "title": "Rust is now ahead of a tuned Nim on DS too.",
+   "body": "Against Nim with the overflow check off and the DS patches, Rust uses 3 to 6% fewer cycles on the three games. Two test ROMs still retire about 3% more instructions (fw_power: the ARM7 I/O read match; 2d_text: the text renderer), both with fewer cycles."
   },
   {
    "title": "Possible bugs carried over from Nim, not fixed.",
@@ -385,6 +408,22 @@
   {
    "when": "12-10 03:30",
    "what": "Playtest train on the Rust driver: 235 games, frames and saves equal to Nim, audio equal to Nim without fused multiply-add."
+  },
+  {
+   "when": "12-10 07:48",
+   "what": "Nim with the overflow check off: CI steps pass, playtest train clean. LTO dropped: it breaks a DS rewind test."
+  },
+  {
+   "when": "12-10 10:30",
+   "what": "Per-game sweep: 235 GBA games, 11 GB, 22 DS. No game slower in Rust; two idle DS test ROMs were, and are fixed."
+  },
+  {
+   "when": "12-10 13:00",
+   "what": "Threads merged: rasteriser bands, rewind worker, Send machines. Profile-guided builds measured for Rust and Nim."
+  },
+  {
+   "when": "12-10 17:00",
+   "what": "Tuning merged (GBA fetch, DS memory paths, rasteriser spans). Final cycles table, suite, sweeps and train on the final code."
   }
  ],
  "modules": {
@@ -1134,7 +1173,7 @@
    "Game Boy / Color",
    "4,559",
    "4,559",
-   "31 to 40% faster (Pokémon Blue, Crystal)",
+   "25 to 28% fewer cycles (profile-guided: 35 to 41%)",
    "Identical once Nim is built without fused multiply-add",
    "1,033 ROMs x 600 frames, 3,524 x 40 frames, two games 1,500 frames with input."
   ],
@@ -1142,7 +1181,7 @@
    "Game Boy Advance",
    "396 + 235",
    "396 + 235",
-   "13 to 19% faster over eight games (line-for-line: 5 to 13% slower)",
+   "18 to 28% fewer cycles over eight games (profile-guided: 33 to 41%)",
    "Identical once Nim is built without fused multiply-add",
    "388 distinct test ROMs x 600 frames, eight games x 1,500 frames with input, and the 235-game playtest train in four configurations."
   ],
@@ -1150,7 +1189,7 @@
    "DS",
    "434",
    "434",
-   "5 to 8% faster on three games (line-for-line: level to 8% slower)",
+   "6 to 15% fewer cycles on three games (profile-guided: 16 to 26%)",
    "Byte-identical",
    "431 distinct test ROMs x 300 frames; three games and 19 test ROMs x 1,200 frames with buttons and touch."
   ]
@@ -1162,7 +1201,11 @@
   },
   {
    "title": "Speed: Rust is ahead of shipped Nim on every core.",
-   "body": "GB 31 to 40% faster, GBA 13 to 19%, DS 5 to 8%. The line-for-line port was GB 30% faster, GBA about a tenth slower, DS level. The gains came from whole-program optimisation, single-check memory reads, and loops written so the compiler can vectorise them. Nim with two extra compiler flags closes the GBA gap and passes Rust on DS."
+   "body": "Fewer CPU cycles than shipped Nim: GB 25 to 28%, GBA 18 to 28%, DS 6 to 15%; with a profile-guided build 35 to 41%, 33 to 41% and 16 to 26%. No game in the 235-game corpus, the GB library or the DS set is slower. Nim is not standing still either: the overflow flag, five source patches and a profile-guided build take 14 to 32% off Nim, which is where plain Rust is; Rust profile-guided stays 2 to 25% ahead of that."
+  },
+  {
+   "title": "Threads are where Rust does something Nim cannot.",
+   "body": "Nim builds with threads off. In Rust the DS rasteriser now draws in bands on worker threads and rewind packs on a worker, both without unsafe and both byte-identical; the compiler checks that machines can cross threads. 4x HD 3D is 40% faster on four threads, and a 2 to 3 ms stall every tenth DS frame is gone from the emulation thread."
   },
   {
    "title": "Unsafe is confined to the C boundary.",
@@ -1174,7 +1217,7 @@
   },
   {
    "title": "Decisions that are yours.",
-   "body": "Whether to continue; whether to turn on --overflowChecks:off and LTO for native Nim now; whether a panic should abort or be caught at the iOS and web boundaries; which compressor rewind uses on Apple platforms; whether CORE_ID should hash the Rust tree."
+   "body": "Whether to continue; whether to land the Nim side now (overflow check off, five patches: train clean; profile-guided native builds are a further step); whether threads get a setting in the front ends; whether a panic should abort or be caught at the iOS and web boundaries; which compressor rewind uses on Apple platforms; whether CORE_ID should hash the Rust tree."
   }
  ],
  "default_state": {
@@ -1713,6 +1756,295 @@
     "22.17 (-14%)",
     "24.10 (-6%)",
     "23.87 (-7%)"
+   ]
+  ]
+ },
+ "final": {
+  "title": "CPU cycles on the final code: Nim and Rust, plain and profile-guided",
+  "note": "Billions of cycles, best of three, one process at a time on a quiet machine: 2,400 frames (DS: 900). Percentages are against the Nim release build as shipped. \"Nim patched\" is the overflow check off plus the five source patches. Profile-guided builds were trained on Crystal, Emerald, Golden Sun, SoulSilver and Dark Dawn; the other eight games were not in the training set.",
+  "head": [
+   "Game",
+   "Nim release",
+   "Nim patched",
+   "Nim patched, profile-guided",
+   "Rust, last round",
+   "Rust now",
+   "Rust now, profile-guided"
+  ],
+  "rows": [
+   [
+    "Pokémon Blue (GB)",
+    "2.58",
+    "2.35 (-9%)",
+    "1.83 (-29%)",
+    "1.94 (-25%)",
+    "1.95 (-25%)",
+    "1.67 (-35%)"
+   ],
+   [
+    "Pokémon Crystal (GBC)",
+    "2.95",
+    "2.70 (-8%)",
+    "2.00 (-32%)",
+    "2.10 (-29%)",
+    "2.12 (-28%)",
+    "1.75 (-41%)"
+   ],
+   [
+    "Advance Wars (GBA)",
+    "10.46",
+    "9.02 (-14%)",
+    "8.17 (-22%)",
+    "8.92 (-15%)",
+    "8.55 (-18%)",
+    "6.63 (-37%)"
+   ],
+   [
+    "Final Fantasy Tactics Advance (GBA)",
+    "9.00",
+    "7.89 (-12%)",
+    "7.53 (-16%)",
+    "7.83 (-13%)",
+    "7.20 (-20%)",
+    "5.94 (-34%)"
+   ],
+   [
+    "Golden Sun (GBA)",
+    "5.15",
+    "4.77 (-7%)",
+    "4.27 (-17%)",
+    "4.43 (-14%)",
+    "4.10 (-20%)",
+    "3.33 (-35%)"
+   ],
+   [
+    "Kirby & the Amazing Mirror (GBA)",
+    "5.74",
+    "5.04 (-12%)",
+    "4.53 (-21%)",
+    "4.73 (-18%)",
+    "4.15 (-28%)",
+    "3.41 (-41%)"
+   ],
+   [
+    "Mega Man Zero (GBA)",
+    "2.99",
+    "2.65 (-11%)",
+    "2.43 (-19%)",
+    "2.53 (-15%)",
+    "2.34 (-22%)",
+    "1.93 (-36%)"
+   ],
+   [
+    "Metroid Fusion (GBA)",
+    "4.30",
+    "3.72 (-13%)",
+    "3.37 (-22%)",
+    "3.66 (-15%)",
+    "3.44 (-20%)",
+    "2.89 (-33%)"
+   ],
+   [
+    "Pokémon Emerald (GBA)",
+    "7.20",
+    "6.05 (-16%)",
+    "5.48 (-24%)",
+    "5.90 (-18%)",
+    "5.27 (-27%)",
+    "4.32 (-40%)"
+   ],
+   [
+    "Pokémon FireRed (GBA)",
+    "6.67",
+    "5.61 (-16%)",
+    "5.06 (-24%)",
+    "5.53 (-17%)",
+    "4.92 (-26%)",
+    "4.00 (-40%)"
+   ],
+   [
+    "Golden Sun: Dark Dawn (DS)",
+    "25.90",
+    "23.39 (-10%)",
+    "19.97 (-23%)",
+    "24.15 (-7%)",
+    "22.03 (-15%)",
+    "19.29 (-26%)"
+   ],
+   [
+    "Pokémon SoulSilver (DS)",
+    "3.82",
+    "3.41 (-11%)",
+    "3.01 (-21%)",
+    "3.55 (-7%)",
+    "3.29 (-14%)",
+    "2.87 (-25%)"
+   ],
+   [
+    "Pokémon Mystery Dungeon (DS)",
+    "5.20",
+    "5.03 (-3%)",
+    "4.46 (-14%)",
+    "5.03 (-3%)",
+    "4.88 (-6%)",
+    "4.39 (-16%)"
+   ]
+  ]
+ },
+ "round4": {
+  "title": "Round 4: what was tried",
+  "note": "Each change measured as instructions and cycles (best of three) on at least three games and kept only if both improved; every kept change checked byte-identical on 304 ROMs. \"Back to Nim\" says whether the same change was made in the Nim source.",
+  "head": [
+   "Change",
+   "Effect",
+   "Kept",
+   "Back to Nim?"
+  ],
+  "rows": [
+   [
+    "Profile-guided build (rust/tools/pgo.sh)",
+    "GB 14 to 18% fewer cycles, GBA 16 to 22%, DS 10 to 13%, on top of everything else",
+    "yes, as a script",
+    "Yes: the same recipe gives Nim 5 to 26%. Only the playtest driver uses it today."
+   ],
+   [
+    "GBA instruction fetch without a stack frame",
+    "GBA 1 to 9% fewer cycles on 14 games",
+    "yes",
+    "No. Nim's fetch was already frameless."
+   ],
+   [
+    "GBA save-type string search: block screen instead of byte scan",
+    "1.3 billion instructions off every load of a 16 MB ROM",
+    "yes",
+    "Yes: memmem on macOS steps a byte at a time; a skip table fixes it."
+   ],
+   [
+    "DS: code fetch and data-TLB hits reach their buffer inline",
+    "SoulSilver 9% fewer cycles, others 2 to 3%",
+    "yes",
+    "No."
+   ],
+   [
+    "DS: framebuffer display mode copies a line as one slice",
+    "Idle framebuffer ROMs from 36% more instructions than tuned Nim to 4% fewer",
+    "yes",
+    "No."
+   ],
+   [
+    "DS: ARM9 data access past the TLB out of line; 3D command test inline",
+    "Dark Dawn 4% fewer cycles",
+    "yes",
+    "No."
+   ],
+   [
+    "DS rasteriser: rows walked as slices; toon polygons get specialised spans",
+    "Dark Dawn 2% at 1x, 9% at 4x HD; span loops now 9% under Nim's",
+    "yes",
+    "The toon specialisation could go back; not done."
+   ],
+   [
+    "Nim: {.cursor.} on hot-path component locals (GBA, DS geometry)",
+    "Nim GBA 1 to 4%, Dark Dawn 1%",
+    "Nim only",
+    "Is the backport. ARC was counting a reference per call."
+   ],
+   [
+    "Nim: GB read_byte tests for ROM before the address case",
+    "Nim GB 1 to 5% fewer cycles",
+    "Nim only",
+    "Is the backport."
+   ],
+   [
+    "Nim: DS 3D FIFO reads the deque ring directly",
+    "Nim Dark Dawn 3% fewer cycles",
+    "Nim only",
+    "Is the backport. std/deques len is not inlined."
+   ],
+   [
+    "Nim: LTO",
+    "2 to 7% fewer cycles",
+    "no",
+    "Breaks a DS test: the core refuses its own rewind snapshot. Cause not found."
+   ],
+   [
+    "Nim: --panics:on",
+    "GB 2 to 3%, GBA nothing",
+    "no",
+    "Changes what a Defect does."
+   ],
+   [
+    "Rust: #[inline(always)] on fetch; inline host_mem match; vector sprite reset",
+    "Fewer instructions, same or more cycles",
+    "no",
+    "-"
+   ]
+  ]
+ },
+ "threads": {
+  "title": "Threads",
+  "note": "Nim is built with threads off, so none of this has a Nim counterpart. Every switch defaults to off and is compiled out on wasm; output is byte-identical with it on. No front end is wired to the switches yet (environment variables DINGBAT_RASTER_THREADS and DINGBAT_REWIND_THREAD, or the calls named here).",
+  "head": [
+   "Change",
+   "What it does",
+   "Measured"
+  ],
+  "rows": [
+   [
+    "DS software 3D on worker threads (Gpu3d::set_raster_threads)",
+    "Each frame is cut into bands of rows; scoped threads take bands from a queue. split_at_mut gives each band its own rows, so the compiler proves no two threads share a pixel.",
+    "Dark Dawn, 900 frames, 1 to 4 threads: 6.6 to 6.0 s at 1x, 10.4 to 7.9 s at 2x HD, 19.3 to 11.7 s at 4x HD. Nim: 7.8 s at 1x."
+   ],
+   [
+    "Rewind packing on a worker (Rewind::set_background)",
+    "The emulation thread serialises and hands the snapshot over; the worker does the delta, packing and eviction. Readers wait for the queue, so results never depend on timing.",
+    "Emulation-thread cost per capture: Dark Dawn 1.66 ms (worst 3.4) to 0.003 ms; SoulSilver 0.85 ms to 0.002 ms. Ring digests equal."
+   ],
+   [
+    "Machines are Send, checked at compile time",
+    "DS wireless moved from Rc/RefCell to Arc/Mutex; seven process-wide settings moved from thread-locals to atomics. A test builds each machine on one thread and runs it on another.",
+    "No cost: wireless test 39.26 G instructions before and after."
+   ]
+  ]
+ },
+ "pergame": {
+  "title": "Per-game check for regressions",
+  "note": "Every game's scripted input from the playtest corpus replayed through a Nim driver and the Rust driver (round 3 code), counting instructions and cycles. Games near parity were re-timed three times.",
+  "head": [
+   "Set",
+   "Games",
+   "Rust / Nim instructions",
+   "Rust / Nim cycles",
+   "Slower in Rust"
+  ],
+  "rows": [
+   [
+    "GBA playtest corpus, 1.9 million frames",
+    "235",
+    "0.73 to 0.92, median 0.86",
+    "0.69 to 0.98, median 0.85 (single runs on a busy machine; the twelve highest re-timed three times came out 0.85 to 0.91)",
+    "none"
+   ],
+   [
+    "GB / GBC library",
+    "11",
+    "0.64 to 0.69",
+    "0.70 to 0.76",
+    "none"
+   ],
+   [
+    "DS: three games",
+    "3",
+    "0.89 to 0.93",
+    "0.93 to 0.97",
+    "none"
+   ],
+   [
+    "DS: 19 test ROMs",
+    "19",
+    "0.70 to 1.04",
+    "0.76 to 1.05",
+    "two idle framebuffer ROMs, 3 to 5%; fixed this round (now 4% under Nim)"
    ]
   ]
  }
