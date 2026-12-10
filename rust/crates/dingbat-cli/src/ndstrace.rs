@@ -61,6 +61,14 @@ pub fn run(args: &[String]) -> i32 {
     };
     let mut n = new_nds(bytes, vec![], vec![], vec![], true, NdsBoot::nbDirect);
     n.set_fixed_clock(to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    // HD 3D (2-4): each line then also prints the HD 3D frame's hash
+    let hd: isize = std::env::var("DINGBAT_HD_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    if hd > 1 {
+        n.set_hd_scale(hd);
+    }
+    if let Some(t) = std::env::var("DINGBAT_RASTER_THREADS").ok().and_then(|v| v.parse().ok()) {
+        n.gpu3d.set_raster_threads(t);
+    }
     let mut audio = std::env::var("TRACE_AUDIO").ok().map(|p| std::fs::File::create(p).unwrap());
     let last_only = std::env::var("TRACE_LAST").as_deref() == Ok("1");
     for f in 0..frames {
@@ -105,7 +113,7 @@ pub fn run(args: &[String]) -> i32 {
             continue;
         }
         let st = n.state_payload(false);
-        println!(
+        print!(
             "F {f} top={:08X} bot={:08X} st={:08X} len={} pc9={:08X} pc7={:08X}",
             hash16(&n.gpu.top),
             hash16(&n.gpu.bottom),
@@ -114,6 +122,14 @@ pub fn run(args: &[String]) -> i32 {
             n.arm9.r[15],
             n.arm7.r[15]
         );
+        if hd > 1 {
+            let mut bytes = Vec::with_capacity(n.gpu3d.hd_frame.len() * 4);
+            for v in &n.gpu3d.hd_frame {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            print!(" hd={:08X} hdlen={}", fnv1a(&bytes), n.gpu3d.hd_frame.len());
+        }
+        println!();
     }
     0
 }

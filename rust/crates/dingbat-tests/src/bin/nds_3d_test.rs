@@ -13,7 +13,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::nds::gpu3d::{alpha5, sched_nil};
-use dingbat_core::nds::render::{cost_bound, costs_fit, render_costs};
+use dingbat_core::nds::render::{self, cost_bound, costs_fit, render_costs};
 use dingbat_core::nds::*;
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
@@ -146,7 +146,47 @@ fn wake_at(t: &mut G3, below: isize) -> i64 {
 
 /// Nim `new_gpu3d(vram, irq)`: untimed until given a scheduler.
 fn new_g3(v: Vram, irq: IrqCtl) -> G3 {
-    G3 { g: Box::new(gpu3d::new_gpu3d()), v, irq, sched: sched::new_nds_scheduler(), timed: false }
+    let mut g = Box::new(gpu3d::new_gpu3d());
+    g.set_raster_threads(raster_threads());
+    G3 { g, v, irq, sched: sched::new_nds_scheduler(), timed: false }
+}
+
+/// DINGBAT_RASTER_THREADS: the 3D rasteriser's threads for every engine and
+/// machine here (the results must not change).
+fn raster_threads() -> usize {
+    std::env::var("DINGBAT_RASTER_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(1)
+}
+
+/// The scene drawn again on 1 thread and on 2, 3 and 4 (bands of rows),
+/// natively and at HD scales 2 and 4: the same dots, line costs and RDLINES.
+fn check_threads(g: &mut G3, name: &str) {
+    let base = (*g.g).clone();
+    let mut one = base.clone();
+    one.set_raster_threads(1);
+    render::render_frame(&mut one.ren, &g.v, &one.polys, &one.verts, one.disp3dcnt, one.ren_param, &mut one.raster);
+    for t in [2usize, 3, 4] {
+        let mut h = base.clone();
+        h.set_raster_threads(t);
+        render::render_frame(&mut h.ren, &g.v, &h.polys, &h.verts, h.disp3dcnt, h.ren_param, &mut h.raster);
+        check(
+            h.ren.color == one.ren.color
+                && h.ren.line_cost == one.ren.line_cost
+                && h.ren.rdlines == one.ren.rdlines
+                && h.ren.underflow == one.ren.underflow,
+            &format!("{}: drawn on {} threads", name, t),
+        );
+    }
+    for k in [2usize, 4] {
+        let mut hd = Vec::new();
+        for t in [1usize, 4] {
+            let mut h = base.clone();
+            h.set_raster_threads(t);
+            h.set_hd(k);
+            h.render_hd(&mut g.v);
+            hd.push(if k == 2 { h.hd2.as_ref().unwrap().color.clone() } else { h.hd4.as_ref().unwrap().color.clone() });
+        }
+        check(hd[0] == hd[1], &format!("{}: HD x{} drawn on 4 threads", name, k));
+    }
 }
 
 fn fx(v: f64) -> u32 {
@@ -217,6 +257,7 @@ fn finish(g: &mut G3, name: &str) {
     cmd(g, 0x50, &[0]); // SWAP_BUFFERS
     on_vblank(g);
     render_frame(g);
+    check_threads(g, name);
     // the host-GPU skip's pass (render_costs) walks the same spans without
     // drawing: the same line costs, RDLINES and underflow flag
     let costs = g.g.ren.line_cost;
@@ -1232,7 +1273,9 @@ fn file_exists(path: &str) -> bool {
 /// A machine runs timed (Nim: the machine's Gpu3d has its scheduler).
 fn load_machine(path: &str) -> Box<Nds> {
     sched_nil.with(|c| c.set(false));
-    nds::load_nds(path, "", nbDirect)
+    let mut n = nds::load_nds(path, "", nbDirect);
+    n.gpu3d.set_raster_threads(raster_threads());
+    n
 }
 
 fn rom_scenes() {

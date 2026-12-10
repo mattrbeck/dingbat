@@ -233,6 +233,7 @@ pub const GPU3D_SKIP: &[&str] = &[
     "cost_fits",
     "gpu_idle",
     "gpu_owed",
+    "raster", // PORT: the Rust rasteriser's threads; no Nim field
 ];
 pub const GEO_SKIP: &[&str] = &["hd_on", "hpos"]; // HD rendering's vertex positions (docs/nds/hd3d.md)
 pub const RENDER_SKIP: &[&str] =

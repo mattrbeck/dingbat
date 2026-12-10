@@ -1560,6 +1560,8 @@ nds_struct! {
         pub cost_fits: isize,
         pub gpu_idle: bool,
         pub gpu_owed: bool,
+        /// Not in the Nim: the rasteriser's threads (render.rs `Raster`).
+        pub raster: crate::nds::render::Raster = Default::default(),
     }
 }
 

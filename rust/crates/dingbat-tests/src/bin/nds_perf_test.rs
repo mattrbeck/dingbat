@@ -71,6 +71,12 @@ fn file(p: &str) -> Vec<u8> {
     }
 }
 
+/// DINGBAT_RASTER_THREADS: the 3D rasteriser's threads (the results must
+/// not change).
+fn raster_threads() -> usize {
+    std::env::var("DINGBAT_RASTER_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(1)
+}
+
 fn machine(rom: &str, skip: bool) -> Box<Nds> {
     let b = bios_dir();
     let mut result = nds::new_nds(
@@ -82,6 +88,7 @@ fn machine(rom: &str, skip: bool) -> Box<Nds> {
         nbDirect,
     );
     result.rtc.set_fixed_clock(&mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    result.gpu3d.set_raster_threads(raster_threads());
     result.arm9.wl_on = skip;
     result.arm7.wl_on = skip;
     result.gpu3d.reuse_on = skip;

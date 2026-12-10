@@ -551,6 +551,7 @@ impl Gpu3d {
                 &self.hd_verts,
                 self.disp3dcnt,
                 self.ren_param,
+                &mut self.raster,
             ),
             3 => render::render_frame(
                 self.hd3.as_mut().unwrap(),
@@ -559,6 +560,7 @@ impl Gpu3d {
                 &self.hd_verts,
                 self.disp3dcnt,
                 self.ren_param,
+                &mut self.raster,
             ),
             _ => render::render_frame(
                 self.hd4.as_mut().unwrap(),
@@ -567,6 +569,7 @@ impl Gpu3d {
                 &self.hd_verts,
                 self.disp3dcnt,
                 self.ren_param,
+                &mut self.raster,
             ),
         }
     }
@@ -672,6 +675,12 @@ impl Gpu3d {
         }
         self.reuse_ok = false;
         self.scratch_ok = false;
+    }
+
+    /// Threads the software rasteriser draws a frame on (1: the caller's
+    /// only; the web targets keep 1). The frame comes out the same.
+    pub fn set_raster_threads(&mut self, n: usize) {
+        self.raster.set_threads(n);
     }
 
     pub fn hd_restart(&mut self, vram: &mut Vram) {
@@ -786,7 +795,15 @@ impl Gpu3d {
         }
         // PORT: dropped when defined(nds_noraster) (the 1x frame left undrawn).
         if self.drawing_dots() {
-            render::render_frame(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
+            render::render_frame(
+                &mut self.ren,
+                vram,
+                &self.polys,
+                &self.verts,
+                self.disp3dcnt,
+                self.ren_param,
+                &mut self.raster,
+            );
             self.px_ok = true;
         } else {
             if render::costs_fit(&mut self.ren, &self.polys, &self.verts) {
@@ -828,7 +845,15 @@ impl Gpu3d {
 
     pub fn settle_dots(&mut self, vram: &mut Vram) {
         if self.scratch_ok && !self.px_ok {
-            render::render_frame(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
+            render::render_frame(
+                &mut self.ren,
+                vram,
+                &self.polys,
+                &self.verts,
+                self.disp3dcnt,
+                self.ren_param,
+                &mut self.raster,
+            );
             self.px_ok = true;
             let b = self.done_lines * 256;
             self.frame[..b].copy_from_slice(&self.ren.color[..b]);

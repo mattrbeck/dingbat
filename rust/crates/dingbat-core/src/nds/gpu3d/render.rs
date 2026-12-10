@@ -3,9 +3,15 @@
 //! PORT: the `{.push quirky.}` pragma is dropped; the `{.push checks: off.}`
 //! region keeps Rust's index checks (an index Nim would read out of bounds
 //! panics). `when defined(r3dprof)` profiling is dropped. Texture and
-//! palette page pointers are `RenderPage`s, so tex8/tex16/pal16 and the
-//! procs that reach them take `vram: &Vram` (after the renderer);
-//! `PolyCtx.tc` is an index into `tc_pool` (-1 = nil).
+//! palette page pointers are `RenderPage`s, read through a `View` (with the
+//! Vram); `PolyCtx.tc` is an index into the texel pool (-1 = nil).
+//!
+//! Not in the Nim: a frame can be drawn as several bands of rows on worker
+//! threads (`Raster`). The drawing procs take a `View` (read by all) and a
+//! `Band` (that band's rows of the buffers, and a texel cache). A texel
+//! cache only remembers what `texel_uv` returns for texture memory that has
+//! not changed since (`Vram.tex_gen` moves with every remap and every write
+//! a texture or palette page can see), so each worker can keep its own.
 
 #![allow(non_snake_case)]
 
@@ -24,6 +30,83 @@ pub const LINE_BUS_CYCLES: i64 = 2130;
 pub const CACHE_LINES: usize = 48;
 pub const RENDER_LEAD: usize = 49;
 
+/// What every row of a frame reads and none writes: the register file and
+/// the texture and palette pages.
+pub struct View<'a> {
+    pub vram: &'a Vram,
+    pub regs: &'a [u32; 40],
+    pub tex_pages: &'a [RenderPage; 32],
+    pub pal_pages: &'a [RenderPage; 8],
+    pub zero_page: &'a [u8],
+    pub mixed: &'a [Vec<u8>],
+}
+
+/// A texel cache (`tc_*` of a renderer, or a worker's own).
+#[derive(Default)]
+pub struct TexCache {
+    pub tgen: u64,
+    pub pool: Vec<u32>,
+    pub used: usize,
+    pub index: HashMap<u64, usize>,
+}
+
+pub struct TcRef<'a> {
+    pub tgen: &'a mut u64,
+    pub pool: &'a mut Vec<u32>,
+    pub used: &'a mut usize,
+    pub index: &'a mut HashMap<u64, usize>,
+}
+
+impl TexCache {
+    pub fn by_ref(&mut self) -> TcRef<'_> {
+        TcRef { tgen: &mut self.tgen, pool: &mut self.pool, used: &mut self.used, index: &mut self.index }
+    }
+}
+
+/// Rows `y0..y1` of a frame: those rows of the pixel buffers (and, at S = 1,
+/// of the line costs), and the texel cache its spans fill. A row's dots
+/// depend only on that row, so bands can be drawn in any order or at once.
+pub struct Band<'a> {
+    pub y0: isize,
+    pub y1: isize,
+    pub color: &'a mut [u32],
+    pub px: &'a mut [Px],
+    pub line_cost: &'a mut [i32],
+    pub tc: TcRef<'a>,
+}
+
+/// The renderer's parts as one band of the whole frame, the rest read-only.
+fn whole<'a, const S: usize>(r: &'a mut RendererOf<S>, vram: &'a Vram) -> (View<'a>, &'a [i64], Band<'a>) {
+    let RendererOf {
+        color,
+        px,
+        regs,
+        tex_pages,
+        pal_pages,
+        zero_page,
+        mixed,
+        order,
+        line_cost,
+        tc_gen,
+        tc_pool,
+        tc_used,
+        tc_index,
+        ..
+    } = r;
+    (
+        View { vram, regs, tex_pages, pal_pages, zero_page, mixed },
+        order,
+        Band {
+            y0: 0,
+            y1: (H * S) as isize,
+            color,
+            px,
+            line_cost,
+            tc: TcRef { tgen: tc_gen, pool: tc_pool, used: tc_used, index: tc_index },
+        },
+    )
+}
+
 pub fn new_renderer() -> Renderer {
     let mut result = Renderer { zero_page: vec![0u8; 0x4000], ..Default::default() };
     result.order = Vec::with_capacity(MAX_POLYS);
@@ -41,12 +124,22 @@ pub fn new_renderer_hd<const S: usize>() -> RendererOf<S> {
 
 #[inline(always)]
 pub fn reg16<const S: usize>(r: &RendererOf<S>, offset: usize) -> u32 {
-    (r.regs[(offset - 0x320) >> 2] >> (8 * ((offset - 0x320) & 2))) & 0xFFFFu32
+    rg16(&r.regs, offset)
 }
 
 #[inline(always)]
 pub fn reg8<const S: usize>(r: &RendererOf<S>, offset: usize) -> u32 {
-    (r.regs[(offset - 0x320) >> 2] >> (8 * ((offset - 0x320) & 3))) & 0xFFu32
+    rg8(&r.regs, offset)
+}
+
+#[inline(always)]
+pub fn rg16(regs: &[u32; 40], offset: usize) -> u32 {
+    (regs[(offset - 0x320) >> 2] >> (8 * ((offset - 0x320) & 2))) & 0xFFFFu32
+}
+
+#[inline(always)]
+pub fn rg8(regs: &[u32; 40], offset: usize) -> u32 {
+    (regs[(offset - 0x320) >> 2] >> (8 * ((offset - 0x320) & 3))) & 0xFFu32
 }
 
 #[inline(always)]
@@ -109,26 +202,26 @@ pub fn build_pages<const S: usize>(r: &mut RendererOf<S>, vram: &Vram) {
 }
 
 #[inline(always)]
-fn page_byte<const S: usize>(r: &RendererOf<S>, vram: &Vram, pg: RenderPage, i: usize) -> u8 {
+fn page_byte(r: &View, pg: RenderPage, i: usize) -> u8 {
     match pg {
         rpZero => r.zero_page[i],
-        rpVram(o) => vram.mem[o as usize + i],
+        rpVram(o) => r.vram.mem[o as usize + i],
         rpMixed(k) => r.mixed[k as usize][i],
     }
 }
 
 #[inline(always)]
-pub fn tex8<const S: usize>(r: &RendererOf<S>, vram: &Vram, a: usize) -> u32 {
-    page_byte(r, vram, r.tex_pages[(a >> 14) & 31], a & 0x3FFF) as u32
+pub fn tex8(r: &View, a: usize) -> u32 {
+    page_byte(r, r.tex_pages[(a >> 14) & 31], a & 0x3FFF) as u32
 }
 #[inline(always)]
-pub fn tex16<const S: usize>(r: &RendererOf<S>, vram: &Vram, a: usize) -> u32 {
-    tex8(r, vram, a) | (tex8(r, vram, a + 1) << 8)
+pub fn tex16(r: &View, a: usize) -> u32 {
+    tex8(r, a) | (tex8(r, a + 1) << 8)
 }
 #[inline(always)]
-pub fn pal16<const S: usize>(r: &RendererOf<S>, vram: &Vram, a: usize) -> u32 {
-    (page_byte(r, vram, r.pal_pages[(a >> 14) & 7], a & 0x3FFF) as u32)
-        | ((page_byte(r, vram, r.pal_pages[((a + 1) >> 14) & 7], (a + 1) & 0x3FFF) as u32) << 8)
+pub fn pal16(r: &View, a: usize) -> u32 {
+    (page_byte(r, r.pal_pages[(a >> 14) & 7], a & 0x3FFF) as u32)
+        | ((page_byte(r, r.pal_pages[((a + 1) >> 14) & 7], (a + 1) & 0x3FFF) as u32) << 8)
 }
 
 #[inline(always)]
@@ -156,7 +249,7 @@ pub fn mix5(c0: u32, c1: u32, k0: u32, k1: u32, sh: u32) -> u32 {
     result
 }
 
-pub fn texel_uv<const S: usize>(r: &RendererOf<S>, vram: &Vram, tex: u32, pltt: u32, u: usize, v: usize) -> u32 {
+pub fn texel_uv(r: &View, tex: u32, pltt: u32, u: usize, v: usize) -> u32 {
     let sw = 8usize << ((tex >> 20) & 7);
     let base = (tex & 0xFFFF) as usize * 8;
     let pbase = pltt as usize * 16;
@@ -164,41 +257,41 @@ pub fn texel_uv<const S: usize>(r: &RendererOf<S>, vram: &Vram, tex: u32, pltt: 
     let i = v * sw + u;
     match (tex >> 26) & 7 {
         1 => {
-            let b = tex8(r, vram, base + i);
+            let b = tex8(r, base + i);
             let a = (b >> 5) * 4 + (b >> 6);
-            rgb6(pal16(r, vram, pbase + (b & 31) as usize * 2)) | (a << 24)
+            rgb6(pal16(r, pbase + (b & 31) as usize * 2)) | (a << 24)
         }
         2 => {
-            let idx = (tex8(r, vram, base + (i >> 2)) >> ((i & 3) * 2)) & 3;
+            let idx = (tex8(r, base + (i >> 2)) >> ((i & 3) * 2)) & 3;
             if idx == 0 && zero_clear {
                 0u32
             } else {
-                rgb6(pal16(r, vram, pltt as usize * 8 + idx as usize * 2)) | (31u32 << 24)
+                rgb6(pal16(r, pltt as usize * 8 + idx as usize * 2)) | (31u32 << 24)
             }
         }
         3 => {
-            let idx = (tex8(r, vram, base + (i >> 1)) >> ((i & 1) * 4)) & 15;
-            if idx == 0 && zero_clear { 0u32 } else { rgb6(pal16(r, vram, pbase + idx as usize * 2)) | (31u32 << 24) }
+            let idx = (tex8(r, base + (i >> 1)) >> ((i & 1) * 4)) & 15;
+            if idx == 0 && zero_clear { 0u32 } else { rgb6(pal16(r, pbase + idx as usize * 2)) | (31u32 << 24) }
         }
         4 => {
-            let idx = tex8(r, vram, base + i);
-            if idx == 0 && zero_clear { 0u32 } else { rgb6(pal16(r, vram, pbase + idx as usize * 2)) | (31u32 << 24) }
+            let idx = tex8(r, base + i);
+            if idx == 0 && zero_clear { 0u32 } else { rgb6(pal16(r, pbase + idx as usize * 2)) | (31u32 << 24) }
         }
         5 => {
             let blk = base + ((v >> 2) * (sw >> 2) + (u >> 2)) * 4;
-            let bits = (tex8(r, vram, blk + (v & 3)) >> ((u & 3) * 2)) & 3;
+            let bits = (tex8(r, blk + (v & 3)) >> ((u & 3) * 2)) & 3;
             let slot = (blk >> 17) & 3;
             let ia = 0x20000 + ((blk & 0x1FFFF) >> 1) + (if slot == 2 { 0x10000 } else { 0 });
-            let info = tex16(r, vram, ia);
+            let info = tex16(r, ia);
             let pa = pbase + (info & 0x3FFF) as usize * 4;
-            let c0 = pal16(r, vram, pa);
-            let c1 = pal16(r, vram, pa + 2);
+            let c0 = pal16(r, pa);
+            let c1 = pal16(r, pa + 2);
             let c = match info >> 14 {
                 0 => {
                     if bits == 3 {
                         0x8000u32
                     } else {
-                        pal16(r, vram, pa + bits as usize * 2)
+                        pal16(r, pa + bits as usize * 2)
                     }
                 }
                 1 => match bits {
@@ -207,7 +300,7 @@ pub fn texel_uv<const S: usize>(r: &RendererOf<S>, vram: &Vram, tex: u32, pltt: 
                     2 => mix5(c0, c1, 1, 1, 1),
                     _ => 0x8000u32,
                 },
-                2 => pal16(r, vram, pa + bits as usize * 2),
+                2 => pal16(r, pa + bits as usize * 2),
                 _ => match bits {
                     0 => c0,
                     1 => c1,
@@ -218,11 +311,11 @@ pub fn texel_uv<const S: usize>(r: &RendererOf<S>, vram: &Vram, tex: u32, pltt: 
             if c == 0x8000u32 { 0u32 } else { rgb6(c & 0x7FFF) | (31u32 << 24) }
         }
         6 => {
-            let b = tex8(r, vram, base + i);
-            rgb6(pal16(r, vram, pbase + (b & 7) as usize * 2)) | ((b >> 3) << 24)
+            let b = tex8(r, base + i);
+            rgb6(pal16(r, pbase + (b & 7) as usize * 2)) | ((b >> 3) << 24)
         }
         7 => {
-            let c = tex16(r, vram, base + i * 2);
+            let c = tex16(r, base + i * 2);
             rgb6(c) | (if (c & 0x8000) == 0 { 0u32 } else { 31u32 << 24 })
         }
         _ => 0u32,
@@ -235,11 +328,11 @@ pub const TC_MAX_TEX: usize = 1 << 18;
 
 /// The texel buffer for this texture: its first index in `tc_pool` (None: too
 /// large to cache).
-pub fn tex_cached<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, tex: u32, pltt: u32) -> Option<usize> {
-    if r.tc_gen != vram.tex_gen {
-        r.tc_gen = vram.tex_gen;
-        r.tc_index.clear();
-        r.tc_used = 0;
+pub fn tex_cached(r: &mut TcRef, vram: &Vram, tex: u32, pltt: u32) -> Option<usize> {
+    if *r.tgen != vram.tex_gen {
+        *r.tgen = vram.tex_gen;
+        r.index.clear();
+        *r.used = 0;
     }
     let n = (8usize << ((tex >> 20) & 7)) * (8usize << ((tex >> 23) & 7));
     if n > TC_MAX_TEX {
@@ -247,37 +340,37 @@ pub fn tex_cached<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, tex: u32, 
     }
     let fmt = (tex >> 26) & 7;
     let key = (((tex & 0x3FF0_FFFFu32) as u64) << 16) | (if fmt == 7 { 0u32 } else { pltt & 0x1FFF }) as u64;
-    if let Some(&at) = r.tc_index.get(&key) {
+    if let Some(&at) = r.index.get(&key) {
         return Some(at);
     }
-    if r.tc_pool.len() == 0 {
-        r.tc_pool = vec![0u32; TC_POOL];
+    if r.pool.len() == 0 {
+        *r.pool = vec![0u32; TC_POOL];
     }
-    if r.tc_used + n > TC_POOL {
-        r.tc_index.clear();
-        r.tc_used = 0;
+    if *r.used + n > TC_POOL {
+        r.index.clear();
+        *r.used = 0;
     }
-    let at = r.tc_used;
-    r.tc_used += n;
+    let at = *r.used;
+    *r.used += n;
     for i in at..at + n {
-        r.tc_pool[i] = NOT_DECODED;
+        r.pool[i] = NOT_DECODED;
     }
-    r.tc_index.insert(key, at);
+    r.index.insert(key, at);
     Some(at)
 }
 
 #[inline(always)]
-pub fn tex_at<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, c: &PolyCtx, s: i64, t: i64) -> u32 {
+pub fn tex_at(r: &View, tc: &mut TcRef, c: &PolyCtx, s: i64, t: i64) -> u32 {
     let u = wrap_coord((s >> 4) as isize, c.sw, c.rep_s, c.fmask_s);
     let v = wrap_coord((t >> 4) as isize, c.th, c.rep_t, c.fmask_t);
-    let Some(tc) = c.tc else {
-        return texel_uv(r, vram, c.tex, c.pltt, u, v);
+    let Some(at) = c.tc else {
+        return texel_uv(r, c.tex, c.pltt, u, v);
     };
-    let i = tc + v * c.sw + u;
-    let mut result = r.tc_pool[i];
+    let i = at + v * c.sw + u;
+    let mut result = tc.pool[i];
     if result == NOT_DECODED {
-        result = texel_uv(r, vram, c.tex, c.pltt, u, v);
-        r.tc_pool[i] = result;
+        result = texel_uv(r, c.tex, c.pltt, u, v);
+        tc.pool[i] = result;
     }
     result
 }
@@ -285,44 +378,44 @@ pub fn tex_at<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, c: &PolyCtx, s
 // ---------------------------------------------------------------------------
 // Rear plane
 
-pub fn clear<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, disp3dcnt: u32) {
+pub fn clear<const S: usize>(r: &View, b: &mut Band, disp3dcnt: u32) {
     let cc = r.regs[(0x350 - 0x320) >> 2];
     let id = ((cc >> 24) & 0x3F) as u8;
     let s = S;
     if (disp3dcnt & 0x4000) != 0 {
-        let ofs = reg16(r, 0x356);
-        for y in 0..H * s {
+        let ofs = rg16(r.regs, 0x356);
+        for y in b.y0 as usize..b.y1 as usize {
             let yy = (y / s + ((ofs >> 8) & 0xFF) as usize) & 0xFF;
             for x in 0..W * s {
                 let xx = (x / s + (ofs & 0xFF) as usize) & 0xFF;
-                let c = tex16(r, vram, 0x40000 + (yy * 256 + xx) * 2);
-                let d = tex16(r, vram, 0x60000 + (yy * 256 + xx) * 2);
-                let i = y * W * s + x;
-                r.color[i] = rgb6(c) | (if (c & 0x8000) != 0 { 31u32 << 24 } else { 0 });
+                let c = tex16(r, 0x40000 + (yy * 256 + xx) * 2);
+                let d = tex16(r, 0x60000 + (yy * 256 + xx) * 2);
+                let i = (y - b.y0 as usize) * W * s + x;
+                b.color[i] = rgb6(c) | (if (c & 0x8000) != 0 { 31u32 << 24 } else { 0 });
                 let d15 = d & 0x7FFF;
-                r.px[i].depth = d15 * 0x200 + ((d15 + 1) / 0x8000) * 0x1FF;
-                r.px[i].opaque_id = id;
-                r.px[i].trans_id = NO_ID;
-                r.px[i].aacov = 31;
-                r.px[i].below = r.color[i];
-                r.px[i].below_depth = r.px[i].depth;
-                r.px[i].flags = if (d & 0x8000) != 0 { FLAG_FOG } else { 0 };
+                b.px[i].depth = d15 * 0x200 + ((d15 + 1) / 0x8000) * 0x1FF;
+                b.px[i].opaque_id = id;
+                b.px[i].trans_id = NO_ID;
+                b.px[i].aacov = 31;
+                b.px[i].below = b.color[i];
+                b.px[i].below_depth = b.px[i].depth;
+                b.px[i].flags = if (d & 0x8000) != 0 { FLAG_FOG } else { 0 };
             }
         }
     } else {
         let c = rgb6(cc) | (((cc >> 16) & 31) << 24);
-        let d15 = reg16(r, 0x354) & 0x7FFF;
+        let d15 = rg16(r.regs, 0x354) & 0x7FFF;
         let d = d15 * 0x200 + ((d15 + 1) / 0x8000) * 0x1FF;
         let f = if (cc & 0x8000) != 0 { FLAG_FOG } else { 0u8 };
-        for i in 0..NPIX * s * s {
-            r.color[i] = c;
-            r.px[i].depth = d;
-            r.px[i].opaque_id = id;
-            r.px[i].trans_id = NO_ID;
-            r.px[i].aacov = 31;
-            r.px[i].below = c;
-            r.px[i].below_depth = d;
-            r.px[i].flags = f;
+        for i in 0..b.color.len() {
+            b.color[i] = c;
+            b.px[i].depth = d;
+            b.px[i].opaque_id = id;
+            b.px[i].trans_id = NO_ID;
+            b.px[i].aacov = 31;
+            b.px[i].below = c;
+            b.px[i].below_depth = d;
+            b.px[i].flags = f;
         }
     }
 }
@@ -475,16 +568,7 @@ impl Edge {
 }
 
 #[inline(always)]
-pub fn blend_texel<const S: usize>(
-    r: &RendererOf<S>,
-    c: &PolyCtx,
-    textured: bool,
-    mode: u32,
-    vr: i32,
-    vg: i32,
-    vb: i32,
-    tx: u32,
-) -> u32 {
+pub fn blend_texel(r: &View, c: &PolyCtx, textured: bool, mode: u32, vr: i32, vg: i32, vb: i32, tx: u32) -> u32 {
     let av = c.alpha;
     let (tr, tg, tb, ta): (i32, i32, i32, i32);
     if textured {
@@ -509,7 +593,7 @@ pub fn blend_texel<const S: usize>(
             pack((tr * ta + vr * (31 - ta)) >> 5, (tg * ta + vg * (31 - ta)) >> 5, (tb * ta + vb * (31 - ta)) >> 5, av)
         }
         2 => {
-            let sc = rgb6(reg16(r, 0x380 + (vr >> 1) as usize * 2));
+            let sc = rgb6(rg16(r.regs, 0x380 + (vr >> 1) as usize * 2));
             let sr = ch(sc, 0);
             let sg = ch(sc, 1);
             let sb = ch(sc, 2);
@@ -586,6 +670,8 @@ pub const K_NOAA: u32 = 64;
 pub const K_WBUF: u32 = 128;
 pub const K_ZBUF: u32 = 256;
 pub const K_INR: u32 = 512;
+/// As K_SIMPLE, but the polygon is in toon/highlight mode (2).
+pub const K_TOON: u32 = 1024;
 
 #[inline(always)]
 pub fn kf(K: u32, yes: u32, no: u32, dyn_: bool) -> bool {
@@ -599,12 +685,13 @@ pub fn kf(K: u32, yes: u32, no: u32, dyn_: bool) -> bool {
 }
 
 #[inline(always)]
-pub fn plot_k<const S: usize, const K: u32>(
-    r: &mut RendererOf<S>,
-    vram: &Vram,
+pub fn plot_k<const K: u32>(
+    p: &mut Px,
+    col: &mut u32,
+    tc: &mut TcRef,
+    vw: &View,
     c: &PolyCtx,
     x: isize,
-    y: isize,
     L: &EndAttr,
     R: &EndAttr,
     sp: &mut SpanStep,
@@ -612,11 +699,17 @@ pub fn plot_k<const S: usize, const K: u32>(
     cov: i32,
     role: u8,
 ) {
-    let simple = (K & K_SIMPLE) != 0;
+    // no wire-frame, edge-mark overlap rule or equal-depth test
+    let simple = (K & (K_SIMPLE | K_TOON)) != 0;
     let textured = kf(K, K_TEX, K_UNTEX, c.textured);
     let aa = kf(K, K_AA, K_NOAA, c.aa);
-    let mode = if simple { 0u32 } else { c.mode };
-    let i = (y * (W * S) as isize + x) as usize;
+    let mode = if (K & K_SIMPLE) != 0 {
+        0u32
+    } else if (K & K_TOON) != 0 {
+        2u32
+    } else {
+        c.mode
+    };
     let d = sp.len;
     let n = (x - L.x as isize) as i64;
     let eqw = kf(K, K_EQW, K_PERSP, sp.eqw);
@@ -654,11 +747,11 @@ pub fn plot_k<const S: usize, const K: u32>(
     };
     let dv = if kf(K, K_WBUF, K_ZBUF, c.wbuffer) { w } else { z };
     let dval = if (K & K_INR) != 0 { dv as u32 } else { core::cmp::max(0i64, core::cmp::min(dv, 0xFF_FFFFi64)) as u32 };
-    let old = r.px[i].depth;
+    let old = p.depth;
     let mut pass =
         if !simple && (c.attr & 0x4000) != 0 { (dval as i64 - old as i64).abs() <= 0x200 } else { dval < old };
-    if !simple && c.curse && role != 0 && r.px[i].opaque_id == c.id && r.px[i].trans_id == NO_ID {
-        let was = r.px[i].flags;
+    if !simple && c.curse && role != 0 && p.opaque_id == c.id && p.trans_id == NO_ID {
+        let was = p.flags;
         if (role == ROLE_LEFT && (was & ROLE_RIGHT) != 0) || (role == ROLE_TOP && (was & ROLE_BOTTOM) != 0) {
             pass = true;
         } else if (role == ROLE_RIGHT && (was & ROLE_LEFT) != 0) || (role == ROLE_BOTTOM && (was & ROLE_TOP) != 0) {
@@ -668,19 +761,19 @@ pub fn plot_k<const S: usize, const K: u32>(
     if mode == 3 {
         if c.id == 0 {
             if !pass {
-                r.px[i].flags = r.px[i].flags | FLAG_STENCIL;
+                p.flags = p.flags | FLAG_STENCIL;
             }
             return;
         }
-        if (r.px[i].flags & FLAG_STENCIL) == 0 {
+        if (p.flags & FLAG_STENCIL) == 0 {
             return;
         }
-        r.px[i].flags = r.px[i].flags & !FLAG_STENCIL;
-        if !pass || r.px[i].opaque_id == c.id {
+        p.flags = p.flags & !FLAG_STENCIL;
+        if !pass || p.opaque_id == c.id {
             return;
         }
     } else if !pass {
-        if !aa || (r.px[i].aacov >= 31 && (r.px[i].flags & FLAG_EDGE) == 0) || dval >= r.px[i].below_depth {
+        if !aa || (p.aacov >= 31 && (p.flags & FLAG_EDGE) == 0) || dval >= p.below_depth {
             return;
         }
     }
@@ -696,9 +789,9 @@ pub fn plot_k<const S: usize, const K: u32>(
     let vb = c6(L.c[2], R.c[2]);
     let mut tx = 0u32;
     if textured {
-        tx = tex_at(r, vram, c, at(L.s, R.s), at(L.t, R.t));
+        tx = tex_at(vw, tc, c, at(L.s, R.s), at(L.t, R.t));
     }
-    let mut px = blend_texel(r, c, textured, mode, vr, vg, vb, tx);
+    let mut px = blend_texel(vw, c, textured, mode, vr, vg, vb, tx);
     if !simple && c.wire {
         px = px | (31u32 << 24);
     }
@@ -719,117 +812,82 @@ pub fn plot_k<const S: usize, const K: u32>(
     };
     if !pass {
         if a == 31 {
-            r.px[i].below = px;
-            r.px[i].below_depth = dval;
+            p.below = px;
+            p.below_depth = dval;
         } else {
-            r.px[i].below = blend_into(r.px[i].below);
+            p.below = blend_into(p.below);
             if (c.attr & 0x800) != 0 {
-                r.px[i].below_depth = dval;
+                p.below_depth = dval;
             }
         }
         return;
     }
     if a == 31 && mode != 3 {
-        r.px[i].below = r.color[i];
-        r.px[i].below_depth = r.px[i].depth;
-        r.px[i].aacov = cov as u8;
-        r.color[i] = px;
-        r.px[i].depth = dval;
-        r.px[i].opaque_id = c.id;
-        r.px[i].trans_id = NO_ID;
-        r.px[i].flags = (if c.fog { FLAG_FOG } else { 0u8 }) | (if edge { FLAG_EDGE | role } else { 0u8 });
+        p.below = *col;
+        p.below_depth = p.depth;
+        p.aacov = cov as u8;
+        *col = px;
+        p.depth = dval;
+        p.opaque_id = c.id;
+        p.trans_id = NO_ID;
+        p.flags = (if c.fog { FLAG_FOG } else { 0u8 }) | (if edge { FLAG_EDGE | role } else { 0u8 });
     } else {
-        if r.px[i].trans_id == c.id {
+        if p.trans_id == c.id {
             return;
         }
-        r.color[i] = blend_into(r.color[i]);
-        if aa && (r.px[i].aacov < 31 || (r.px[i].flags & FLAG_EDGE) != 0) {
-            r.px[i].below = blend_into(r.px[i].below);
+        *col = blend_into(*col);
+        if aa && (p.aacov < 31 || (p.flags & FLAG_EDGE) != 0) {
+            p.below = blend_into(p.below);
         }
         if (c.attr & 0x800) != 0 {
-            r.px[i].depth = dval;
+            p.depth = dval;
         }
-        r.px[i].trans_id = c.id;
+        p.trans_id = c.id;
         if !c.fog {
-            r.px[i].flags = r.px[i].flags & !FLAG_FOG;
+            p.flags = p.flags & !FLAG_FOG;
         }
     }
 }
 
 /// `go!(K)` with K the facts that hold for this polygon and span (`generic`
-/// when the polygon is not K_SIMPLE, or with `kin` = K_INR when the span is
-/// not in range).
+/// when the polygon is neither K_SIMPLE nor K_TOON, or with `kin` = K_INR when
+/// the span is not in range).
 macro_rules! by_kind {
     ($c:expr, $sp:expr, $kin:expr, $generic:expr, $go:ident) => {
-        if $c.wire || $c.curse || $c.mode != 0 || ($c.attr & 0x4000) != 0 || ($kin != 0 && !$sp.inr) {
+        if $c.wire || $c.curse || ($c.mode != 0 && $c.mode != 2) || ($c.attr & 0x4000) != 0 || ($kin != 0 && !$sp.inr) {
             $generic
-        } else if $c.textured {
-            if $sp.eqw {
-                if $c.aa {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_AA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_AA | K_ZBUF)
-                    }
-                } else {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_NOAA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_NOAA | K_ZBUF)
-                    }
-                }
-            } else {
-                if $c.aa {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_AA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_AA | K_ZBUF)
-                    }
-                } else {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_NOAA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_NOAA | K_ZBUF)
-                    }
-                }
-            }
+        } else if $c.mode == 0 {
+            by_kind!(@tex $c, $sp, K_SIMPLE | $kin, $go)
         } else {
-            if $sp.eqw {
-                if $c.aa {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_AA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_AA | K_ZBUF)
-                    }
-                } else {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_NOAA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_NOAA | K_ZBUF)
-                    }
-                }
-            } else {
-                if $c.aa {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_AA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_AA | K_ZBUF)
-                    }
-                } else {
-                    if $c.wbuffer {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_NOAA | K_WBUF)
-                    } else {
-                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_NOAA | K_ZBUF)
-                    }
-                }
-            }
+            by_kind!(@tex $c, $sp, K_TOON | $kin, $go)
+        }
+    };
+    (@tex $c:expr, $sp:expr, $b:expr, $go:ident) => {
+        if $c.textured {
+            by_kind!(@w $c, $sp, $b | K_TEX, $go)
+        } else {
+            by_kind!(@w $c, $sp, $b | K_UNTEX, $go)
+        }
+    };
+    (@w $c:expr, $sp:expr, $b:expr, $go:ident) => {
+        if $sp.eqw {
+            by_kind!(@aa $c, $b | K_EQW, $go)
+        } else {
+            by_kind!(@aa $c, $b | K_PERSP, $go)
+        }
+    };
+    (@aa $c:expr, $b:expr, $go:ident) => {
+        if $c.aa {
+            if $c.wbuffer { $go!($b | K_AA | K_WBUF) } else { $go!($b | K_AA | K_ZBUF) }
+        } else {
+            if $c.wbuffer { $go!($b | K_NOAA | K_WBUF) } else { $go!($b | K_NOAA | K_ZBUF) }
         }
     };
 }
 
 pub fn plot<const S: usize>(
-    r: &mut RendererOf<S>,
-    vram: &Vram,
+    r: &mut Band,
+    vw: &View,
     c: &PolyCtx,
     x: isize,
     y: isize,
@@ -840,17 +898,19 @@ pub fn plot<const S: usize>(
     cov: i32,
     role: u8,
 ) {
+    let i = ((y - r.y0) * (W * S) as isize + x) as usize;
+    let (p, col, tc) = (&mut r.px[i], &mut r.color[i], &mut r.tc);
     macro_rules! go {
         ($k:expr) => {
-            plot_k::<S, { $k }>(r, vram, c, x, y, L, R, sp, edge, cov, role)
+            plot_k::<{ $k }>(p, col, tc, vw, c, x, L, R, sp, edge, cov, role)
         };
     }
     by_kind!(c, sp, 0, go!(0), go);
 }
 
 pub fn fill_k<const S: usize, const K: u32>(
-    r: &mut RendererOf<S>,
-    vram: &Vram,
+    r: &mut Band,
+    vw: &View,
     c: &PolyCtx,
     y: isize,
     x0: isize,
@@ -865,15 +925,21 @@ pub fn fill_k<const S: usize, const K: u32>(
     let ll = L.clone();
     let rl = R.clone();
     let mut st = sp.clone();
-    for x in x0..x1 {
-        plot_k::<S, K>(r, vram, &cl, x, y, &ll, &rl, &mut st, edge, 31, role);
+    // the row's dots as slices: one range check for the span, none per dot
+    let at = ((y - r.y0) * (W * S) as isize) as usize;
+    let (a, b) = (at + x0 as usize, at + x1 as usize);
+    let (px, color, tc) = (&mut r.px[a..b], &mut r.color[a..b], &mut r.tc);
+    let mut x = x0;
+    for (p, col) in px.iter_mut().zip(color.iter_mut()) {
+        plot_k::<K>(p, col, tc, vw, &cl, x, &ll, &rl, &mut st, edge, 31, role);
+        x += 1;
     }
     *sp = st;
 }
 
 pub fn fill<const S: usize>(
-    r: &mut RendererOf<S>,
-    vram: &Vram,
+    r: &mut Band,
+    vw: &View,
     c: &PolyCtx,
     y: isize,
     x0: isize,
@@ -889,7 +955,7 @@ pub fn fill<const S: usize>(
     }
     macro_rules! go {
         ($k:expr) => {
-            fill_k::<S, { $k }>(r, vram, c, y, x0, x1, L, R, sp, edge, role)
+            fill_k::<S, { $k }>(r, vw, c, y, x0, x1, L, R, sp, edge, role)
         };
     }
     by_kind!(c, sp, K_INR, go!(0), go);
@@ -920,16 +986,16 @@ impl Edge {
 }
 
 #[inline]
-pub fn charge<const S: usize>(r: &mut RendererOf<S>, y: isize, x0: isize, x1: isize) {
+pub fn charge<const S: usize>(r: &mut Band, y: isize, x0: isize, x1: isize) {
     if S == 1 {
         let w = core::cmp::max(0, core::cmp::min(W as isize, x1) - core::cmp::max(0, x0));
-        r.line_cost[y as usize] += (RENDER_POLY_CYCLES + w / RENDER_DOTS_PER_CYCLE) as i32;
+        r.line_cost[(y - r.y0) as usize] += (RENDER_POLY_CYCLES + w / RENDER_DOTS_PER_CYCLE) as i32;
     }
 }
 
 pub fn draw_polygon<const S: usize, const P: bool>(
-    r: &mut RendererOf<S>,
-    vram: &Vram,
+    r: &mut Band,
+    vw: &View,
     poly: &Polygon,
     verts: &[Vertex],
     disp3dcnt: u32,
@@ -941,6 +1007,19 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         return;
     }
     let n = poly.count as usize;
+    // a band that is not the whole frame passes over polygons outside its
+    // rows (the whole frame keeps the Nim's texel cache calls)
+    if r.y0 != 0 || r.y1 != HS {
+        let (mut top, mut bottom) = (i32::MAX, i32::MIN);
+        for v in &verts[poly.first as usize..poly.first as usize + n] {
+            top = core::cmp::min(top, v.sy);
+            bottom = core::cmp::max(bottom, v.sy);
+        }
+        let end = if top == bottom { top as isize + 1 } else { bottom as isize };
+        if end <= r.y0 || top as isize >= r.y1 {
+            return;
+        }
+    }
     let mut sx = [0i32; 16];
     let mut sy = [0i32; 16];
     let mut va: [VAttr; 16] = Default::default();
@@ -970,7 +1049,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         wbuffer,
         highlight: (disp3dcnt & 2) != 0,
         blend: (disp3dcnt & 8) != 0,
-        aref: if (disp3dcnt & 4) != 0 { (reg8(r, 0x340) & 31) as i32 } else { 0i32 },
+        aref: if (disp3dcnt & 4) != 0 { (rg8(vw.regs, 0x340) & 31) as i32 } else { 0i32 },
         aa: (disp3dcnt & 0x10) != 0,
         wire,
         curse: (disp3dcnt & 0x30) == 0x20 && !poly.translucent && ((poly.attr >> 4) & 3) != 3,
@@ -984,7 +1063,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         c.fmask_s = if (poly.tex & 0x40000) != 0 { c.sw - 1 } else { 0 };
         c.fmask_t = if (poly.tex & 0x80000) != 0 { c.th - 1 } else { 0 };
         if P {
-            c.tc = tex_cached(r, vram, poly.tex, poly.pltt);
+            c.tc = tex_cached(&mut r.tc, vw.vram, poly.tex, poly.pltt);
         }
     }
     let mut line = true;
@@ -1006,7 +1085,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
     let full = wire || line || (disp3dcnt & 0x30) != 0 || (poly.translucent && c.blend);
     let aa = (disp3dcnt & 0x10) != 0 && !poly.translucent;
     if ymin == ymax {
-        if ymin < 0 || ymin as isize >= HS {
+        if ymin < 0 || ymin as isize >= HS || (ymin as isize) < r.y0 || ymin as isize >= r.y1 {
             return;
         }
         let mut li = 0usize;
@@ -1022,13 +1101,13 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         let L = EndAttr { x: sx[li], c: va[li].c, s: va[li].s, t: va[li].t, z: va[li].z, w: va[li].w };
         let R = EndAttr { x: sx[ri], c: va[ri].c, s: va[ri].s, t: va[ri].t, z: va[ri].z, w: va[ri].w };
         let mut sp = L.span_step(&R);
-        charge(r, ymin as isize, sx[li] as isize, core::cmp::max(sx[ri] as isize, sx[li] as isize + 1));
+        charge::<S>(r, ymin as isize, sx[li] as isize, core::cmp::max(sx[ri] as isize, sx[li] as isize + 1));
         if !P {
             return;
         }
-        fill(
+        fill::<S>(
             r,
-            vram,
+            vw,
             &c,
             ymin as isize,
             core::cmp::max(0, sx[li] as isize),
@@ -1065,7 +1144,13 @@ pub fn draw_polygon<const S: usize, const P: bool>(
             }
         }
     }
-    for y in core::cmp::max(0, ymin as isize)..core::cmp::min(HS, ymax as isize) {
+    // A band can start the chains at its own first row: below ymax a chain
+    // stops at the first vertex past y (it never laps the polygon), so its
+    // place at y does not depend on the rows walked before. Rows above 0
+    // were never walked.
+    let rows =
+        core::cmp::max(core::cmp::max(0, ymin as isize), r.y0)..core::cmp::min(core::cmp::min(HS, ymax as isize), r.y1);
+    for y in rows {
         let mut ok = true;
         for k in 0..2 {
             if !chains[k].advance(&sx, &sy, n, y) {
@@ -1095,7 +1180,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
             let xs: i32 = if lfill { if pl.xmaj { lr.e - 1 } else { lr.s } } else { lr.e };
             let xe: i32 = if rfill { rr.s } else { rr.s - 1 };
             if xs <= xe + 1 {
-                charge(r, y, xs as isize, xe as isize + 1);
+                charge::<S>(r, y, xs as isize, xe as isize + 1);
                 if !P {
                     continue;
                 }
@@ -1113,7 +1198,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
                             } else {
                                 $e.aa_cov(y, $cx as isize, $right, 0)
                             };
-                            plot(r, vram, &c, x as isize, y, &EL, &ER, &mut sp, true, cv, 0);
+                            plot::<S>(r, vw, &c, x as isize, y, &EL, &ER, &mut sp, true, cv, 0);
                         }
                     }};
                 }
@@ -1138,9 +1223,9 @@ pub fn draw_polygon<const S: usize, const P: bool>(
                     }
                     let a: i32 = if lfill { xs + 1 } else { xs };
                     let b: i32 = if rfill && !(lfill && xe == xs) { xe - 1 } else { xe };
-                    fill(
+                    fill::<S>(
                         r,
-                        vram,
+                        vw,
                         &c,
                         y,
                         core::cmp::max(0, a as isize),
@@ -1162,7 +1247,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         let re = re0;
         let L = le.edge_run(y, false);
         let R = re.edge_run(y, true);
-        charge(r, y, L.s as isize, R.e as isize);
+        charge::<S>(r, y, L.s as isize, R.e as isize);
         if !P {
             continue;
         }
@@ -1183,11 +1268,11 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         if wire && y != ymin as isize && !last_flat {
             for x in core::cmp::max(0, L.s as isize)..core::cmp::min(WS, L.e as isize) {
                 let cv = if aa { le.aa_cov(y, x, false, 0) } else { 31i32 };
-                plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, lrole);
+                plot::<S>(r, vw, &c, x, y, &EL, &ER, &mut sp, true, cv, lrole);
             }
             for x in core::cmp::max(0, core::cmp::max(R.s, L.e) as isize)..core::cmp::min(WS, R.e as isize) {
                 let cv = if aa { re.aa_cov(y, x, true, L.e) } else { 31i32 };
-                plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, rrole);
+                plot::<S>(r, vw, &c, x, y, &EL, &ER, &mut sp, true, cv, rrole);
             }
             continue;
         }
@@ -1196,11 +1281,11 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         if aa {
             for x in core::cmp::max(0, L.s as isize)..core::cmp::min(WS, L.e as isize) {
                 let cv = le.aa_cov(y, x, false, 0);
-                plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, lrole);
+                plot::<S>(r, vw, &c, x, y, &EL, &ER, &mut sp, true, cv, lrole);
             }
-            fill(
+            fill::<S>(
                 r,
-                vram,
+                vw,
                 &c,
                 y,
                 core::cmp::max(0, L.e as isize),
@@ -1213,18 +1298,18 @@ pub fn draw_polygon<const S: usize, const P: bool>(
             );
             for x in core::cmp::max(0, core::cmp::max(R.s, L.e) as isize)..core::cmp::min(WS, R.e as isize) {
                 let cv = re.aa_cov(y, x, true, L.e);
-                plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, cv, rrole);
+                plot::<S>(r, vw, &c, x, y, &EL, &ER, &mut sp, true, cv, rrole);
             }
             continue;
         }
         if ldraw {
             for x in core::cmp::max(0, L.s as isize)..core::cmp::min(WS, L.e as isize) {
-                plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, 31, lrole);
+                plot::<S>(r, vw, &c, x, y, &EL, &ER, &mut sp, true, 31, lrole);
             }
         }
-        fill(
+        fill::<S>(
             r,
-            vram,
+            vw,
             &c,
             y,
             core::cmp::max(0, L.e as isize),
@@ -1237,7 +1322,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         );
         if rdraw {
             for x in core::cmp::max(0, core::cmp::max(R.s, L.e) as isize)..core::cmp::min(WS, R.e as isize) {
-                plot(r, vram, &c, x, y, &EL, &ER, &mut sp, true, 31, rrole);
+                plot::<S>(r, vw, &c, x, y, &EL, &ER, &mut sp, true, 31, rrole);
             }
         }
     }
@@ -1246,23 +1331,26 @@ pub fn draw_polygon<const S: usize, const P: bool>(
 // ---------------------------------------------------------------------------
 // Post passes
 
-pub fn edge_mark<const S: usize>(r: &mut RendererOf<S>, aa: bool) {
+/// `color`: rows `y0..` of the frame; `px`: the whole frame's (a dot's
+/// neighbours may be in the rows of another band).
+pub fn edge_mark<const S: usize>(r: &View, color: &mut [u32], px: &[Px], y0: isize, aa: bool) {
     let cc = r.regs[(0x350 - 0x320) >> 2];
     let clear_id = ((cc >> 24) & 0x3F) as u8;
-    let d15 = reg16(r, 0x354) & 0x7FFF;
+    let d15 = rg16(r.regs, 0x354) & 0x7FFF;
     let clear_depth = d15 * 0x200 + ((d15 + 1) / 0x8000) * 0x1FF;
     let WS = (W * S) as isize;
     let HS = (H * S) as isize;
+    let y1 = y0 + color.len() as isize / WS;
+    let base = (y0 * WS) as usize;
     let mut marked: Vec<i32> = Vec::new();
-    for y in 0..HS {
+    for y in y0..y1 {
         for x in 0..WS {
             let i = (y * WS + x) as usize;
-            if (r.px[i].flags & FLAG_EDGE) == 0 {
+            if (px[i].flags & FLAG_EDGE) == 0 {
                 continue;
             }
-            let id = r.px[i].opaque_id;
-            let d = r.px[i].depth;
-            let px = &r.px;
+            let id = px[i].opaque_id;
+            let d = px[i].depth;
             let differs = |xx: isize, yy: isize| -> bool {
                 if xx < 0 || xx >= WS || yy < 0 || yy >= HS {
                     id != clear_id && d < clear_depth
@@ -1277,41 +1365,44 @@ pub fn edge_mark<const S: usize>(r: &mut RendererOf<S>, aa: bool) {
     }
     for &i in &marked {
         let i = i as usize;
-        let ec = rgb6(reg16(r, 0x330 + (r.px[i].opaque_id >> 3) as usize * 2));
+        let ci = i - base;
+        let ec = rgb6(rg16(r.regs, 0x330 + (px[i].opaque_id >> 3) as usize * 2));
         if aa {
-            let o = r.px[i].below;
+            let o = px[i].below;
             let mixe = |k: u32| -> i32 { (ch(ec, k) * 17 + ch(o, k) * 15) >> 5 };
-            r.color[i] = if (o >> 24) == 0 {
+            color[ci] = if (o >> 24) == 0 {
                 ec | (16u32 << 24)
             } else {
-                pack(mixe(0), mixe(1), mixe(2), 0) | (r.color[i] & 0xFF00_0000u32)
+                pack(mixe(0), mixe(1), mixe(2), 0) | (color[ci] & 0xFF00_0000u32)
             };
         } else {
-            r.color[i] = ec | (r.color[i] & 0xFF00_0000u32);
+            color[ci] = ec | (color[ci] & 0xFF00_0000u32);
         }
     }
 }
 
-pub fn anti_alias<const S: usize>(r: &mut RendererOf<S>) {
-    for i in 0..NPIX * S * S {
-        let cov = r.px[i].aacov as i32;
+/// `color` and `px`: the same rows.
+pub fn anti_alias(color: &mut [u32], px: &[Px]) {
+    for i in 0..color.len() {
+        let cov = px[i].aacov as i32;
         if cov >= 31 {
             continue;
         }
-        let o = r.px[i].below;
-        let px = r.color[i];
-        let mixa = |k: u32| -> i32 { (ch(px, k) * (cov + 1) + ch(o, k) * (31 - cov)) >> 5 };
-        r.color[i] = if cov == 0 {
+        let o = px[i].below;
+        let p = color[i];
+        let mixa = |k: u32| -> i32 { (ch(p, k) * (cov + 1) + ch(o, k) * (31 - cov)) >> 5 };
+        color[i] = if cov == 0 {
             o
         } else if (o >> 24) == 0 {
-            (px & 0x00FF_FFFFu32) | ((cov as u32) << 24)
+            (p & 0x00FF_FFFFu32) | ((cov as u32) << 24)
         } else {
             pack(mixa(0), mixa(1), mixa(2), 31)
         };
     }
 }
 
-pub fn fog<const S: usize>(r: &mut RendererOf<S>, disp3dcnt: u32) {
+/// `color` and `px`: the same rows.
+pub fn fog(r: &View, color: &mut [u32], px: &[Px], disp3dcnt: u32) {
     let fc = r.regs[(0x358 - 0x320) >> 2];
     let fr = expand6(fc & 31) as i32;
     let fg = expand6((fc >> 5) & 31) as i32;
@@ -1320,16 +1411,16 @@ pub fn fog<const S: usize>(r: &mut RendererOf<S>, disp3dcnt: u32) {
     let alpha_only = (disp3dcnt & 0x40) != 0;
     let shift = ((disp3dcnt >> 8) & 15) as isize;
     let step: isize = 0x400 >> shift;
-    let offset = (reg16(r, 0x35C) & 0x7FFF) as isize;
+    let offset = (rg16(r.regs, 0x35C) & 0x7FFF) as isize;
     let mut table = [0i32; 32];
     for k in 0..32 {
-        table[k] = (reg8(r, 0x360 + k) & 0x7F) as i32;
+        table[k] = (rg8(r.regs, 0x360 + k) & 0x7F) as i32;
     }
-    for i in 0..NPIX * S * S {
-        if (r.px[i].flags & FLAG_FOG) == 0 {
+    for i in 0..color.len() {
+        if (px[i].flags & FLAG_FOG) == 0 {
             continue;
         }
-        let d = (r.px[i].depth >> 9) as isize;
+        let d = (px[i].depth >> 9) as isize;
         let mut dens: i32;
         if step == 0 {
             dens = if d < offset + step { table[0] } else { table[31] };
@@ -1348,14 +1439,14 @@ pub fn fog<const S: usize>(r: &mut RendererOf<S>, disp3dcnt: u32) {
         if dens >= 127 {
             dens = 128;
         }
-        let o = r.color[i];
+        let o = color[i];
         let oa = (o >> 24) as i32;
         let na = (fa * dens + oa * (128 - dens)) >> 7;
         if alpha_only {
-            r.color[i] = (o & 0x00FF_FFFFu32) | ((na as u32) << 24);
+            color[i] = (o & 0x00FF_FFFFu32) | ((na as u32) << 24);
         } else {
             let mixc = |k: u32, fcc: i32| -> i32 { (fcc * dens + ch(o, k) * (128 - dens)) >> 7 };
-            r.color[i] = pack(mixc(0, fr), mixc(1, fg), mixc(2, fb), na);
+            color[i] = pack(mixc(0, fr), mixc(1, fg), mixc(2, fb), na);
         }
     }
 }
@@ -1392,22 +1483,14 @@ pub fn budget<const S: usize>(r: &mut RendererOf<S>) {
     r.rdlines = (fewest - 2).clamp(0, 46) as u32;
 }
 
-pub fn render_frame_body<const S: usize>(
-    r: &mut RendererOf<S>,
-    vram: &Vram,
-    polys: &[Polygon],
-    verts: &[Vertex],
-    disp3dcnt: u32,
-    swap_param: u32,
-) {
+/// Pages, line costs and polygon order for a frame (before any band).
+fn prepare<const S: usize>(r: &mut RendererOf<S>, vram: &Vram, polys: &[Polygon], swap_param: u32) {
     build_pages(r, vram);
-    clear(r, vram, disp3dcnt);
     if S == 1 {
         for y in 0..H {
             r.line_cost[y] = 0;
         }
     }
-    let wbuffer = (swap_param & 2) != 0;
     let key = |i: usize| -> i64 {
         ((polys[i].ymax as i64 + 0x400) << 40) | ((polys[i].ymin as i64 + 0x400) << 20) | i as i64
     };
@@ -1428,19 +1511,205 @@ pub fn render_frame_body<const S: usize>(
     if !manual {
         r.order[n_opaque..].sort();
     }
-    // PORT: indexed walk of `order` (draw_polygon does not change it).
-    for j in 0..r.order.len() {
-        let k = r.order[j];
-        draw_polygon::<S, true>(r, vram, &polys[(k & 0xFFFFF) as usize], verts, disp3dcnt, wbuffer);
+}
+
+/// A band's rows: clear, every polygon in order, then the post passes that
+/// read only the band's own dots (edge marking reads its neighbours':
+/// `finish_band`, once every band is drawn).
+fn draw_band<const S: usize>(
+    vw: &View,
+    b: &mut Band,
+    order: &[i64],
+    polys: &[Polygon],
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    swap_param: u32,
+) {
+    let wbuffer = (swap_param & 2) != 0;
+    clear::<S>(vw, b, disp3dcnt);
+    for &k in order {
+        draw_polygon::<S, true>(b, vw, &polys[(k & 0xFFFFF) as usize], verts, disp3dcnt, wbuffer);
     }
     if (disp3dcnt & 0x10) != 0 {
-        anti_alias(r);
+        anti_alias(b.color, b.px);
     }
-    if (disp3dcnt & 0x20) != 0 {
-        edge_mark(r, (disp3dcnt & 0x10) != 0);
+    if (disp3dcnt & 0x20) == 0 && (disp3dcnt & 0x80) != 0 {
+        fog(vw, b.color, b.px, disp3dcnt);
     }
+}
+
+/// Edge marking then fog for the rows of `color` from `y0`; `px` is the
+/// whole frame's.
+fn finish_band<const S: usize>(vw: &View, color: &mut [u32], px: &[Px], y0: usize, disp3dcnt: u32) {
+    edge_mark::<S>(vw, color, px, y0 as isize, (disp3dcnt & 0x10) != 0);
     if (disp3dcnt & 0x80) != 0 {
-        fog(r, disp3dcnt);
+        let a = y0 * W * S;
+        fog(vw, color, &px[a..a + color.len()], disp3dcnt);
+    }
+}
+
+pub fn render_frame_body<const S: usize>(
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    polys: &[Polygon],
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    swap_param: u32,
+) {
+    prepare(r, vram, polys, swap_param);
+    {
+        let (vw, order, mut b) = whole(r, vram);
+        draw_band::<S>(&vw, &mut b, order, polys, verts, disp3dcnt, swap_param);
+        if (disp3dcnt & 0x20) != 0 {
+            finish_band::<S>(&vw, b.color, b.px, 0, disp3dcnt);
+        }
+    }
+    if S == 1 {
+        budget(r);
+    }
+}
+
+/// The most threads a frame is drawn on.
+pub const MAX_RASTER_THREADS: usize = 8;
+
+/// Bands per thread: more than one, so a thread that finishes early (fewer
+/// polygons in its rows, or a faster core) takes another.
+pub const BANDS_PER_THREAD: usize = 4;
+
+/// The rasteriser's threads (not in the Nim). `threads` <= 1 draws the whole
+/// frame on the caller's thread and makes none. More cuts each frame into
+/// bands of rows, drawn that many at once: by the caller's thread and
+/// scoped threads that end before `render_frame` returns, so none outlives a
+/// frame (a save state or a dropped machine never meets one). The threads
+/// past the caller's fill texel caches of their own, kept here.
+pub struct Raster {
+    pub threads: usize,
+    pub caches: Vec<TexCache>,
+}
+
+impl Default for Raster {
+    fn default() -> Self {
+        Raster { threads: 1, caches: Vec::new() }
+    }
+}
+
+/// A copy starts with empty texel caches (they only save decoding).
+impl Clone for Raster {
+    fn clone(&self) -> Self {
+        Raster { threads: self.threads, caches: Vec::new() }
+    }
+}
+
+impl Raster {
+    /// 1 on the web targets, which have no threads.
+    pub fn set_threads(&mut self, n: usize) {
+        self.threads = if cfg!(target_family = "wasm") { 1 } else { n.clamp(1, MAX_RASTER_THREADS) };
+        self.caches.truncate(self.threads - 1);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl TcRef<'_> {
+    fn reborrow(&mut self) -> TcRef<'_> {
+        TcRef { tgen: &mut *self.tgen, pool: &mut *self.pool, used: &mut *self.used, index: &mut *self.index }
+    }
+}
+
+/// `f(worker, item)` for every item, on as many threads as workers (the
+/// caller's and scoped ones), each taking the next item when it is free.
+/// Which thread does which item varies; the items must not depend on it.
+#[cfg(not(target_family = "wasm"))]
+fn share_out<W: Send, T: Send>(workers: Vec<W>, items: Vec<T>, f: impl Fn(&mut W, T) + Sync) {
+    let queue = std::sync::Mutex::new(items.into_iter());
+    let next = || queue.lock().unwrap().next();
+    let (next, f) = (&next, &f);
+    std::thread::scope(|s| {
+        let mut ws = workers.into_iter();
+        let mut mine = ws.next().unwrap();
+        for mut w in ws {
+            s.spawn(move || {
+                while let Some(t) = next() {
+                    f(&mut w, t);
+                }
+            });
+        }
+        while let Some(t) = next() {
+            f(&mut mine, t);
+        }
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn render_bands<const S: usize>(
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    polys: &[Polygon],
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    swap_param: u32,
+    raster: &mut Raster,
+) {
+    prepare(r, vram, polys, swap_param);
+    let n = raster.threads;
+    let nb = n * BANDS_PER_THREAD;
+    let row = W * S;
+    let cut = |k: usize| -> usize { H * S * k / nb };
+    raster.caches.resize_with(n - 1, TexCache::default);
+    {
+        let RendererOf {
+            color,
+            px,
+            regs,
+            tex_pages,
+            pal_pages,
+            zero_page,
+            mixed,
+            order,
+            line_cost,
+            tc_gen,
+            tc_pool,
+            tc_used,
+            tc_index,
+            ..
+        } = &mut *r;
+        let vw = View { vram, regs, tex_pages, pal_pages, zero_page, mixed };
+        let vw = &vw;
+        let order: &[i64] = order;
+        let mut tcs = vec![TcRef { tgen: tc_gen, pool: tc_pool, used: tc_used, index: tc_index }];
+        tcs.extend(raster.caches.iter_mut().map(|c| c.by_ref()));
+        // (y0, y1, colour, dots, line costs) of each band
+        let mut bands = Vec::with_capacity(nb);
+        let (mut cr, mut pr, mut lr) = (&mut color[..], &mut px[..], &mut line_cost[..]);
+        for k in 0..nb {
+            let (y0, y1) = (cut(k), cut(k + 1));
+            let (c, rest) = core::mem::take(&mut cr).split_at_mut((y1 - y0) * row);
+            cr = rest;
+            let (p, rest) = core::mem::take(&mut pr).split_at_mut((y1 - y0) * row);
+            pr = rest;
+            let mut l: &mut [i32] = &mut [];
+            if S == 1 {
+                let (a, rest) = core::mem::take(&mut lr).split_at_mut(y1 - y0);
+                l = a;
+                lr = rest;
+            }
+            bands.push((y0 as isize, y1 as isize, c, p, l));
+        }
+        share_out(tcs, bands, |tc: &mut TcRef, (y0, y1, color, px, line_cost)| {
+            let mut b = Band { y0, y1, color, px, line_cost, tc: tc.reborrow() };
+            draw_band::<S>(vw, &mut b, order, polys, verts, disp3dcnt, swap_param);
+        });
+        if (disp3dcnt & 0x20) != 0 {
+            let px: &[Px] = px;
+            let mut rest = Vec::with_capacity(nb);
+            let mut cr = &mut color[..];
+            for k in 0..nb {
+                let (y0, y1) = (cut(k), cut(k + 1));
+                let (c, more) = core::mem::take(&mut cr).split_at_mut((y1 - y0) * row);
+                cr = more;
+                rest.push((y0, c));
+            }
+            share_out(vec![(); n], rest, |_, (y0, c)| finish_band::<S>(vw, c, px, y0, disp3dcnt));
+        }
     }
     if S == 1 {
         budget(r);
@@ -1454,8 +1723,14 @@ pub fn render_frame<const S: usize>(
     verts: &[Vertex],
     disp3dcnt: u32,
     swap_param: u32,
+    raster: &mut Raster,
 ) {
     // PORT: dropped when defined(r3dprof)
+    #[cfg(not(target_family = "wasm"))]
+    if raster.threads > 1 {
+        return render_bands(r, vram, polys, verts, disp3dcnt, swap_param, raster);
+    }
+    let _ = raster;
     render_frame_body(r, vram, polys, verts, disp3dcnt, swap_param);
 }
 
@@ -1471,8 +1746,11 @@ pub fn render_costs(
         r.line_cost[y] = 0;
     }
     let wbuffer = (swap_param & 2) != 0;
-    for p in polys {
-        draw_polygon::<1, false>(r, vram, p, verts, disp3dcnt, wbuffer);
+    {
+        let (vw, _, mut b) = whole(r, vram);
+        for p in polys {
+            draw_polygon::<1, false>(&mut b, &vw, p, verts, disp3dcnt, wbuffer);
+        }
     }
     budget(r);
 }

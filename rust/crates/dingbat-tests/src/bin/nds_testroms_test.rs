@@ -98,8 +98,15 @@ fn tiny_rom() -> Vec<u8> {
     result
 }
 
+/// DINGBAT_RASTER_THREADS: the 3D rasteriser's threads (the results must
+/// not change).
+fn threaded(mut n: Box<Nds>) -> Box<Nds> {
+    n.gpu3d.set_raster_threads(std::env::var("DINGBAT_RASTER_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(1));
+    n
+}
+
 fn machine() -> Box<Nds> {
-    new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect)
+    threaded(new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect))
 }
 
 fn roms_dir() -> String {
@@ -115,7 +122,7 @@ fn load_rom(rel: &str) -> Option<Box<Nds>> {
         println!("  [SKIP] {} not in the ROM cache (tests/nds/README.md, Building)", rel);
         return None;
     }
-    Some(new_nds(std::fs::read(&path).unwrap(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect))
+    Some(threaded(new_nds(std::fs::read(&path).unwrap(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect)))
 }
 
 const T3D_CHARS: &[u8] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!_/,()+=><";

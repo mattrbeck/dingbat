@@ -83,6 +83,9 @@ fn machine(rom: &str, force_hle: bool, boot: NdsBoot, firmware: Vec<u8>) -> Box<
     // read different times, and the clock's last-update time is saved
     let r = &mut *result;
     r.rtc.set_fixed_clock(&mut r.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
+    // DINGBAT_RASTER_THREADS: the 3D rasteriser's threads (the results must
+    // not change)
+    r.gpu3d.set_raster_threads(std::env::var("DINGBAT_RASTER_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(1));
     result
 }
 
