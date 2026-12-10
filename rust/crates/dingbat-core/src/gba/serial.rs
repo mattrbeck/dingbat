@@ -15,11 +15,7 @@ use super::*;
 pub fn sio_mode(gba: &mut Gba) -> SioMode {
     let serial = &gba.serial;
     if bit(serial.rcnt, 15) {
-        if bit(serial.rcnt, 14) {
-            smJoyBus
-        } else {
-            smGeneralPurpose
-        }
+        if bit(serial.rcnt, 14) { smJoyBus } else { smGeneralPurpose }
     } else {
         match (serial.siocnt >> 12) & 3 {
             0 => smNormal8,
@@ -80,18 +76,14 @@ pub fn sio_driver_kind(gba: &Gba) -> SioDriverKind {
 
 pub fn sio_attached(gba: &mut Gba) {
     match sio_driver_kind(gba) {
-        SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => {
-            sio_driver_attached(gba)
-        }
+        SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => sio_driver_attached(gba),
         SioDriverKind::Lockstep { .. } | SioDriverKind::Remote => sio_driver_attached(gba),
     }
 }
 
 pub fn sio_detached(gba: &mut Gba) {
     match sio_driver_kind(gba) {
-        SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => {
-            sio_driver_detached(gba)
-        }
+        SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => sio_driver_detached(gba),
         SioDriverKind::Lockstep { .. } => sio_driver_detached(gba),
         SioDriverKind::Remote => remote_sio_driver_detached(gba),
     }
@@ -179,15 +171,11 @@ pub fn sio_driver_pin_state(gba: &mut Gba, mode: SioMode) -> u16 {
 pub fn sio_driver_siocnt_status(gba: &mut Gba, mode: SioMode) -> u16 {
     match mode {
         smNormal8 | smNormal32 => {
-            if bit(sio_pin_state(gba, mode), 2) {
-                0x0004u16
-            } else {
-                0u16
-            } // SI
+            if bit(sio_pin_state(gba, mode), 2) { 0x0004u16 } else { 0u16 } // SI
         }
         // No connection: SI=1 (child), SD=1 (pulled high), ID=0, Error=0
         smMulti => 0x000Cu16,
-        smUart => 0u16, // send-full/receive-empty/error flags read 0 when idle
+        smUart => 0u16,                           // send-full/receive-empty/error flags read 0 when idle
         smGeneralPurpose | smJoyBus => 0x0004u16, // SI high
     }
 }
@@ -285,10 +273,7 @@ pub fn loopback_sio_driver_complete(gba: &mut Gba, mode: SioMode) {
 
 pub fn new_serial(gba: &mut Gba) -> Serial {
     let _ = gba;
-    Serial {
-        driver: Some(Box::new(SioDriver { kind: SioDriverKind::Null })),
-        ..Default::default()
-    }
+    Serial { driver: Some(Box::new(SioDriver { kind: SioDriverKind::Null })), ..Default::default() }
 }
 
 /// Bind a link-cable driver. Drivers are not serialized.
@@ -422,11 +407,7 @@ pub fn serial_read(gba: &mut Gba, io_addr: u32) -> u8 {
         0x12A..=0x12B => {
             // SIODATA8 / SIOMLT_SEND: not readable in UART mode
             let mode = sio_mode(gba);
-            if mode == smUart {
-                0u8
-            } else {
-                read(gba.serial.siodata8, (io_addr & 1) as isize)
-            }
+            if mode == smUart { 0u8 } else { read(gba.serial.siodata8, (io_addr & 1) as isize) }
         }
         0x134..=0x135 => {
             let v = read_rcnt(gba);
@@ -482,8 +463,7 @@ pub fn serial_write(gba: &mut Gba, io_addr: u32, value: u8) {
         0x158..=0x159 => {
             // JOYSTAT: only bits 4-5 (general purpose) are CPU-writable
             if (io_addr & 1) == 0 {
-                gba.serial.joystat =
-                    (gba.serial.joystat & !0x0030u16) | ((value as u16) & 0x0030u16);
+                gba.serial.joystat = (gba.serial.joystat & !0x0030u16) | ((value as u16) & 0x0030u16);
             }
         }
         0x15A..=0x15B => {}

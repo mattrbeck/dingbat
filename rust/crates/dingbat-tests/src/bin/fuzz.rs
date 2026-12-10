@@ -267,7 +267,10 @@ fn gba_one(f: &mut Fuzz, data: &[u8]) {
 
 fn nds_setup(f: &mut Fuzz) {
     let dir = std::env::var("DINGBAT_NDS_ROMS").unwrap_or_else(|_| {
-        Path::new(&std::env::var("HOME").unwrap_or_default()).join(".cache/dingbat-nds/roms").to_string_lossy().into_owned()
+        Path::new(&std::env::var("HOME").unwrap_or_default())
+            .join(".cache/dingbat-nds/roms")
+            .to_string_lossy()
+            .into_owned()
     });
     for rom in ["homebrew-ex/dual_screen.nds", "3d/3d_sort.nds", "armwrestler.nds", "homebrew-ex/2Dplus3D.nds"] {
         let path = Path::new(&dir).join(rom);
@@ -296,11 +299,18 @@ fn nds_one(f: &mut Fuzz, data: &[u8]) {
     }
     let idx = data[0] as usize % f.nds_machines.len();
     let m = &mut f.nds_machines[idx];
-    assert!(nds_savestate::load_state_bytes(&mut m.nds, &m.home), "a DS machine refuses its own state: {}", last_state_error());
+    assert!(
+        nds_savestate::load_state_bytes(&mut m.nds, &m.home),
+        "a DS machine refuses its own state: {}",
+        last_state_error()
+    );
     let mut image = m.home.clone();
     let mut i = 1usize;
     while i + 5 <= data.len() {
-        let off = ((data[i] as isize) | ((data[i + 1] as isize) << 8) | ((data[i + 2] as isize) << 16) | ((data[i + 3] as isize) << 24))
+        let off = ((data[i] as isize)
+            | ((data[i + 1] as isize) << 8)
+            | ((data[i + 2] as isize) << 16)
+            | ((data[i + 3] as isize) << 24))
             % image.len() as isize;
         image[off as usize] = data[i + 4];
         i += 5;

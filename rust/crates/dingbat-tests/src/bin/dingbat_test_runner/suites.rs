@@ -27,8 +27,14 @@ fn or_die<T>(r: Result<T, String>, kind: &str) -> T {
     }
 }
 
-pub fn run_dbsuite(harness: &str, previous: &HashMap<String, bool>, previous_counts: &HashMap<String, isize>,
-                   regressions: &mut Vec<String>, groups: &mut Vec<DbsuiteGroup>, bios_path: &str) -> SuiteResults {
+pub fn run_dbsuite(
+    harness: &str,
+    previous: &HashMap<String, bool>,
+    previous_counts: &HashMap<String, isize>,
+    regressions: &mut Vec<String>,
+    groups: &mut Vec<DbsuiteGroup>,
+    bios_path: &str,
+) -> SuiteResults {
     println!("\n=== {} ===", DbsuiteSuiteName);
     let rom = join(&join(&join("tests", "roms"), "dbsuite"), "dbsuite.gba");
     let mut cmd = format!("{} {} --mode=mgba-suite --timeout=20000", quote_shell(harness), quote_shell(&rom));
@@ -46,11 +52,10 @@ pub fn run_dbsuite(harness: &str, previous: &HashMap<String, bool>, previous_cou
         if words.len() < 2 {
             continue;
         }
-        reported.insert(words[0].clone(), DbsuiteCase {
-            name: words[0].clone(),
-            status: words[1].clone(),
-            detail: words[2..].join(" "),
-        });
+        reported.insert(
+            words[0].clone(),
+            DbsuiteCase { name: words[0].clone(), status: words[1].clone(), detail: words[2..].join(" ") },
+        );
     }
     let listing = or_die(
         parse_json(&read_file(&join(&join(&join("tests", "roms"), "dbsuite"), "cases.json"))),
@@ -112,12 +117,15 @@ pub fn generate_dbsuite_detail_md(groups: &[DbsuiteGroup]) -> String {
     lines.push("".into());
     lines.push(provenance_line());
     lines.push("".into());
-    lines.push(concat!(
-        "tests/roms/dbsuite/dbsuite.gba (cartridge build) in dingbat. Every ",
-        "expected value is an AGB SP (AGS-001) answer; each case's source ",
-        "comment in tests/roms/dbsuite/ gives its provenance. A case that is not ",
-        "PASS here is dingbat disagreeing with the console."
-    ).into());
+    lines.push(
+        concat!(
+            "tests/roms/dbsuite/dbsuite.gba (cartridge build) in dingbat. Every ",
+            "expected value is an AGB SP (AGS-001) answer; each case's source ",
+            "comment in tests/roms/dbsuite/ gives its provenance. A case that is not ",
+            "PASS here is dingbat disagreeing with the console."
+        )
+        .into(),
+    );
     lines.push("".into());
     let mut p = 0isize;
     let mut t = 0isize;
@@ -152,19 +160,50 @@ pub const Sm83TestsRev: &str = "f9c30210245dd691661db39f5ace022c465ecc2f";
 pub const Arm7tdmiTestsRev: &str = "e3097d88d428752736b949d94c094d5da50f0db6";
 pub const Arm7tdmiPrefixBytes: i64 = 2 * 1024 * 1024;
 pub const Arm7tdmiFiles: [&str; 45] = [
-    "arm_b_bl", "arm_bx", "arm_cdp", "arm_data_proc_immediate",
-    "arm_data_proc_immediate_shift", "arm_data_proc_register_shift",
-    "arm_ldm_stm", "arm_ldr_str_immediate_offset", "arm_ldr_str_register_offset",
-    "arm_ldrh_strh", "arm_ldrsb_ldrsh", "arm_mcr_mrc", "arm_mrs", "arm_msr_imm",
-    "arm_msr_reg", "arm_mul_mla", "arm_mull_mlal", "arm_stc_ldc", "arm_swi",
-    "arm_swp", "thumb_add_cmp_mov_hi", "thumb_add_sp_or_pc", "thumb_add_sub",
-    "thumb_add_sub_sp", "thumb_b", "thumb_bcc", "thumb_bl_blx_prefix",
-    "thumb_bl_suffix", "thumb_bx", "thumb_data_proc", "thumb_ldm_stm",
-    "thumb_ldr_pc_rel", "thumb_ldr_str_imm_offset", "thumb_ldr_str_reg_offset",
-    "thumb_ldr_str_sp_rel", "thumb_ldrb_strb_imm_offset",
-    "thumb_ldrh_strh_imm_offset", "thumb_ldrh_strh_reg_offset",
-    "thumb_ldrsb_strb_reg_offset", "thumb_ldrsh_ldrsb_reg_offset",
-    "thumb_lsl_lsr_asr", "thumb_mov_cmp_add_sub", "thumb_push_pop", "thumb_swi",
+    "arm_b_bl",
+    "arm_bx",
+    "arm_cdp",
+    "arm_data_proc_immediate",
+    "arm_data_proc_immediate_shift",
+    "arm_data_proc_register_shift",
+    "arm_ldm_stm",
+    "arm_ldr_str_immediate_offset",
+    "arm_ldr_str_register_offset",
+    "arm_ldrh_strh",
+    "arm_ldrsb_ldrsh",
+    "arm_mcr_mrc",
+    "arm_mrs",
+    "arm_msr_imm",
+    "arm_msr_reg",
+    "arm_mul_mla",
+    "arm_mull_mlal",
+    "arm_stc_ldc",
+    "arm_swi",
+    "arm_swp",
+    "thumb_add_cmp_mov_hi",
+    "thumb_add_sp_or_pc",
+    "thumb_add_sub",
+    "thumb_add_sub_sp",
+    "thumb_b",
+    "thumb_bcc",
+    "thumb_bl_blx_prefix",
+    "thumb_bl_suffix",
+    "thumb_bx",
+    "thumb_data_proc",
+    "thumb_ldm_stm",
+    "thumb_ldr_pc_rel",
+    "thumb_ldr_str_imm_offset",
+    "thumb_ldr_str_reg_offset",
+    "thumb_ldr_str_sp_rel",
+    "thumb_ldrb_strb_imm_offset",
+    "thumb_ldrh_strh_imm_offset",
+    "thumb_ldrh_strh_reg_offset",
+    "thumb_ldrsb_strb_reg_offset",
+    "thumb_ldrsh_ldrsb_reg_offset",
+    "thumb_lsl_lsr_asr",
+    "thumb_mov_cmp_add_sub",
+    "thumb_push_pop",
+    "thumb_swi",
     "thumb_undefined_bcc",
 ];
 
@@ -178,8 +217,11 @@ pub fn ensure_sm83_vectors() -> String {
 }
 
 pub fn ensure_arm7tdmi_vectors() -> String {
-    let result = join(&SingleStepCacheDir, "arm7tdmi-") + &Arm7tdmiTestsRev[..7] + "-"
-        + &(Arm7tdmiPrefixBytes / (1024 * 1024)).to_string() + "m";
+    let result = join(&SingleStepCacheDir, "arm7tdmi-")
+        + &Arm7tdmiTestsRev[..7]
+        + "-"
+        + &(Arm7tdmiPrefixBytes / (1024 * 1024)).to_string()
+        + "m";
     create_dir(&result);
     let mut announced = false;
     for f in Arm7tdmiFiles {
@@ -188,11 +230,17 @@ pub fn ensure_arm7tdmi_vectors() -> String {
             continue;
         }
         if !announced {
-            println!("Downloading SingleStepTests/ARM7TDMI (first {} MB of each file)...", Arm7tdmiPrefixBytes / (1024 * 1024));
+            println!(
+                "Downloading SingleStepTests/ARM7TDMI (first {} MB of each file)...",
+                Arm7tdmiPrefixBytes / (1024 * 1024)
+            );
             announced = true;
         }
         download_file(
-            &("https://raw.githubusercontent.com/SingleStepTests/ARM7TDMI/".to_string() + Arm7tdmiTestsRev + "/v1/" + f
+            &("https://raw.githubusercontent.com/SingleStepTests/ARM7TDMI/".to_string()
+                + Arm7tdmiTestsRev
+                + "/v1/"
+                + f
                 + ".json.bin"),
             &(path.clone() + ".part"),
             Arm7tdmiPrefixBytes as isize,
@@ -231,9 +279,15 @@ pub fn sst_group(suite: &str, stem: &str) -> String {
     format!("sm83/{}0-{}F", c, c)
 }
 
-pub fn run_singlestep_suite(suite: &str, title: &str, vector_dir: &str, previous: &HashMap<String, bool>,
-                            previous_counts: &HashMap<String, isize>, regressions: &mut Vec<String>,
-                            detail: &mut Vec<(String, Vec<SstRow>)>) -> SuiteResults {
+pub fn run_singlestep_suite(
+    suite: &str,
+    title: &str,
+    vector_dir: &str,
+    previous: &HashMap<String, bool>,
+    previous_counts: &HashMap<String, isize>,
+    regressions: &mut Vec<String>,
+    detail: &mut Vec<(String, Vec<SstRow>)>,
+) -> SuiteResults {
     println!("\n=== {} ===", title);
     let exe = join(&get_current_dir(), "singlestep_test");
     if !file_exists(&exe) {
@@ -311,7 +365,13 @@ pub fn run_singlestep_suite(suite: &str, title: &str, vector_dir: &str, previous
             txt.push_str(&(" (".to_string() + &notes.join(", ") + ")"));
         }
         println!("  [{}] {} - {}", if ok { "PASS" } else { "FAIL" }, r.name, txt);
-        results.push(TestResult { name: r.name.clone(), passed: ok, output: txt, always_detail: true, ..Default::default() });
+        results.push(TestResult {
+            name: r.name.clone(),
+            passed: ok,
+            output: txt,
+            always_detail: true,
+            ..Default::default()
+        });
         if was_passing(previous, title, &r.name) && !ok {
             regressions.push(r.name.clone());
         } else if previous_counts.contains_key(&r.name) && r.pass < previous_counts[&r.name] {
@@ -350,16 +410,23 @@ pub fn generate_singlestep_detail_md(detail: &[(String, Vec<SstRow>)]) -> String
             for k in &r.known {
                 ks.push(format!("{} {}", k.0, k.1));
             }
-            lines.push(format!("| {} | {} | {} | {} | {} | ", r.name, r.cases, r.pass, r.state, r.bus)
-                + &format!("{} | {} |", r.access, ks.join("; ")));
+            lines.push(
+                format!("| {} | {} | {} | {} | {} | ", r.name, r.cases, r.pass, r.state, r.bus)
+                    + &format!("{} | {} |", r.access, ks.join("; ")),
+            );
         }
         lines.push("".into());
     }
     lines.join("\n")
 }
 
-pub fn run_mgba_suite(harness: &str, previous: &HashMap<String, bool>, regressions: &mut Vec<String>,
-                      detail: &mut Vec<MgbaSuiteDetail>, bios_path: &str) -> SuiteResults {
+pub fn run_mgba_suite(
+    harness: &str,
+    previous: &HashMap<String, bool>,
+    regressions: &mut Vec<String>,
+    detail: &mut Vec<MgbaSuiteDetail>,
+    bios_path: &str,
+) -> SuiteResults {
     println!("\n=== GBA - mGBA Test Suite ===");
     // The suite ROM tracks mattrbeck/mgba-suite-auto's LATEST release, so the
     // sha1 is what tests/results_mgba_suite.md was baselined on; a mismatch is
@@ -367,7 +434,9 @@ pub fn run_mgba_suite(harness: &str, previous: &HashMap<String, bool>, regressio
     const MgbaSuiteSha1: &str = "35d330ee6b6ab0004c473d0f62c2c91b2f34f60a";
     let rom_path = ensure_rom_download(
         "https://github.com/mattrbeck/mgba-suite-auto/releases/latest/download/suite.gba",
-        "mgba-suite.gba", MgbaSuiteSha1);
+        "mgba-suite.gba",
+        MgbaSuiteSha1,
+    );
     let mut cmd = format!("{} {} --mode=mgba-suite --timeout=36000", quote_shell(harness), quote_shell(&rom_path));
     if bios_path.len() > 0 {
         cmd.push_str(&format!(" --bios={}", quote_shell(bios_path)));
@@ -413,7 +482,9 @@ pub fn run_mgba_suite(harness: &str, previous: &HashMap<String, bool>, regressio
                     tests: current_tests.clone(),
                     ..Default::default()
                 });
-                if was_passing(previous, "GBA - mGBA Test Suite", &("mgba-suite/".to_string() + &current_suite)) && !passed {
+                if was_passing(previous, "GBA - mGBA Test Suite", &("mgba-suite/".to_string() + &current_suite))
+                    && !passed
+                {
                     regressions.push("mgba-suite/".to_string() + &current_suite);
                 }
                 seen_suites.push(current_suite.clone());
@@ -463,7 +534,12 @@ pub fn run_mgba_suite(harness: &str, previous: &HashMap<String, bool>, regressio
             timed_out: true,
             ..Default::default()
         });
-        detail.push(MgbaSuiteDetail { name: current_suite.clone(), tests: current_tests, timed_out: true, ..Default::default() });
+        detail.push(MgbaSuiteDetail {
+            name: current_suite.clone(),
+            tests: current_tests,
+            timed_out: true,
+            ..Default::default()
+        });
     }
     SuiteResults { suite_name: "GBA - mGBA Test Suite".into(), results }
 }
@@ -660,9 +736,14 @@ pub fn build_gambatte_rows(gambatte_dir: &str) -> Vec<GambatteRow> {
     rows
 }
 
-pub fn run_gambatte_suite(harness: &str, previous: &HashMap<String, bool>, previous_counts: &HashMap<String, isize>,
-                          regressions: &mut Vec<String>, groups: &mut Vec<GambatteGroup>, gb_test_roms_dir: &str)
-                          -> SuiteResults {
+pub fn run_gambatte_suite(
+    harness: &str,
+    previous: &HashMap<String, bool>,
+    previous_counts: &HashMap<String, isize>,
+    regressions: &mut Vec<String>,
+    groups: &mut Vec<GambatteGroup>,
+    gb_test_roms_dir: &str,
+) -> SuiteResults {
     println!("\n=== Game Boy - gambatte ===");
     let gambatte_dir = join(gb_test_roms_dir, "gambatte");
     if !dir_exists(&gambatte_dir) {
@@ -1035,7 +1116,8 @@ pub fn build_docboy_rows(tests: &str, skips: &mut DocboySkips) -> Result<Vec<Doc
                     if t.has_key("rom2") {
                         row.kind = "fb2".into();
                         row.rom2 = join(&roms, &t.at("rom2")?.get_str());
-                        row.expected = join(&refs, &t.at("framebuffer")?.get_str()) + "|"
+                        row.expected = join(&refs, &t.at("framebuffer")?.get_str())
+                            + "|"
                             + &join(&refs, &t.at("framebuffer2")?.get_str());
                     } else {
                         row.kind = "fb".into();
@@ -1057,7 +1139,9 @@ pub fn build_docboy_rows(tests: &str, skips: &mut DocboySkips) -> Result<Vec<Doc
                 }
                 let mut name = manifest.to_string() + "/" + &change_file_ext(&rom, "");
                 if row.kind == "fb2" {
-                    name.push_str(&(" + ".to_string() + &change_file_ext(&extract_filename(&t.at("rom2")?.get_str()), "")));
+                    name.push_str(
+                        &(" + ".to_string() + &change_file_ext(&extract_filename(&t.at("rom2")?.get_str()), "")),
+                    );
                 }
                 *seen.entry(name.clone()).or_insert(0) += 1;
                 if seen[&name] > 1 {
@@ -1076,8 +1160,13 @@ pub fn build_docboy_rows(tests: &str, skips: &mut DocboySkips) -> Result<Vec<Doc
     Ok(result)
 }
 
-pub fn run_docboy_suite(harness: &str, previous: &HashMap<String, bool>, previous_counts: &HashMap<String, isize>,
-                        regressions: &mut Vec<String>, groups: &mut Vec<DocboyGroup>) -> SuiteResults {
+pub fn run_docboy_suite(
+    harness: &str,
+    previous: &HashMap<String, bool>,
+    previous_counts: &HashMap<String, isize>,
+    regressions: &mut Vec<String>,
+    groups: &mut Vec<DocboyGroup>,
+) -> SuiteResults {
     println!("\n=== {} ===", DocboySuiteName);
     let mut skips = DocboySkips::default();
     let tests_dir = ensure_docboy_tests();
@@ -1087,14 +1176,24 @@ pub fn run_docboy_suite(harness: &str, previous: &HashMap<String, bool>, previou
     };
     println!(
         "  {} rows; not scored: {} disabled upstream, {} vendored from other suites, {} DocboyNotScored",
-        rows.len(), skips.disabled, skips.vendored, skips.not_scored
+        rows.len(),
+        skips.disabled,
+        skips.vendored,
+        skips.not_scored
     );
     let mut list_lines: Vec<String> = Vec::new();
     for r in &rows {
         list_lines.push(
-            [r.dev.clone(), r.kind.clone(), r.instr.to_string(), r.expected.clone(), r.rom.clone(), r.rom2.clone(),
-             r.input.clone()]
-                .join("\t"),
+            [
+                r.dev.clone(),
+                r.kind.clone(),
+                r.instr.to_string(),
+                r.expected.clone(),
+                r.rom.clone(),
+                r.rom2.clone(),
+                r.input.clone(),
+            ]
+            .join("\t"),
         );
     }
     let verdicts = run_sharded_batch(harness, "docboy", "dingbat-docboy", "DOC", &list_lines);
@@ -1103,11 +1202,14 @@ pub fn run_docboy_suite(harness: &str, previous: &HashMap<String, bool>, previou
     for (i, row) in rows.iter().enumerate() {
         if !by_group.contains_key(&row.group) {
             order.push(row.group.clone());
-            by_group.insert(row.group.clone(), DocboyGroup {
-                name: row.group.clone(),
-                device: if row.dev == "dmg" { "DMG dmgABC".into() } else { "CGB cgbE".into() },
-                ..Default::default()
-            });
+            by_group.insert(
+                row.group.clone(),
+                DocboyGroup {
+                    name: row.group.clone(),
+                    device: if row.dev == "dmg" { "DMG dmgABC".into() } else { "CGB cgbE".into() },
+                    ..Default::default()
+                },
+            );
         }
         let (passed, detail) = split_verdict(&verdicts[i]);
         if let Some(g) = by_group.get_mut(&row.group) {

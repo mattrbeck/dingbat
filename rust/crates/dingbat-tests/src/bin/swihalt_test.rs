@@ -4,8 +4,8 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::gba::*;
 use dingbat_core::common::input::Input::*;
+use dingbat_core::gba::*;
 use std::path::Path;
 
 const Rom: &str = "tests/roms/swihalt.gba";
@@ -118,10 +118,7 @@ fn run(failures: &mut isize, label: &str, bios: &str, use_hle: bool, hle_after_b
     }
     if word(&mut emu, Done) != 0x600DD0E5u32 {
         bad += 1;
-        let msg = format!(
-            "{}: never finished (pc {:08X}, cpsr {:08X})",
-            label, emu.cpu.r[15], emu.cpu.cpsr.0
-        );
+        let msg = format!("{}: never finished (pc {:08X}, cpsr {:08X})", label, emu.cpu.r[15], emu.cpu.cpsr.0);
         fail(failures, &msg);
     }
     let svc = emu.cpu.reg_banks[mode_bank(modeSVC) as usize][5];

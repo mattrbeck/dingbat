@@ -265,11 +265,7 @@ fn main() {
         pass(&mut emu);
         pass(&mut emu);
         let c = !emu.mp2k().engaged;
-        check(
-            &mut t,
-            c,
-            "a DMA playing from outside pcmBuffer (a game streaming around the engine) never engages",
-        );
+        check(&mut t, c, "a DMA playing from outside pcmBuffer (a game streaming around the engine) never engages");
     }
 
     {
@@ -408,10 +404,8 @@ fn main() {
             }
         }
         let c = emu.mp2k().dbg_steps == 0 && trims >= 3;
-        let msg = format!(
-            "a persisting one is trimmed a sample a frame once the average passes 0.6 ({} of 6 frames)",
-            trims
-        );
+        let msg =
+            format!("a persisting one is trimmed a sample a frame once the average passes 0.6 ({} of 6 frames)", trims);
         check(&mut t, c, &msg);
     }
 

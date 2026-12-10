@@ -384,8 +384,7 @@ pub fn gs_on_frame(gba: &mut Gba) {
             if retrig {
                 if gba.gs_bon().resync_pending && !started && !synth {
                     let remaining = grd32(gba, base + GSC_CT);
-                    s.src_index =
-                        if remaining >= 1u32 && remaining <= size { size - remaining } else { 0u32 };
+                    s.src_index = if remaining >= 1u32 && remaining <= size { size - remaining } else { 0u32 };
                     s.age = 1;
                 } else {
                     s.src_index = 0;

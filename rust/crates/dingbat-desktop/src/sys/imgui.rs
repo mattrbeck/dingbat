@@ -13,12 +13,12 @@
 //! bucket that needs a wrapper D1 has not written yet puts it in its own
 //! `extra_dN.rs` (re-exported below), after grepping sys/ for it.
 
-pub use super::cimgui_types::*;
 pub use super::CPtr;
+pub use super::cimgui_types::*;
 
 use super::cimgui_fns as c;
 use super::cstr;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 
 // Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
@@ -141,7 +141,9 @@ pub fn ImGuiIO_ClearInputMouse(self_: CPtr<ImGuiIO>) {
 
 pub fn ImFontAtlas_AddFontDefault(self_: CPtr<ImFontAtlas>, font_cfg: Option<&ImFontConfig>) -> Option<CPtr<ImFont>> {
     // SAFETY: a live atlas (io.Fonts); the config is copied by ImGui.
-    CPtr::new(unsafe { c::ImFontAtlas_AddFontDefault(self_.as_ptr(), font_cfg.map_or(null(), |f| f as *const ImFontConfig)) })
+    CPtr::new(unsafe {
+        c::ImFontAtlas_AddFontDefault(self_.as_ptr(), font_cfg.map_or(null(), |f| f as *const ImFontConfig))
+    })
 }
 
 /// `io.Fonts` as a handle (the field is a raw pointer).
@@ -188,7 +190,12 @@ pub fn igEnd() {
     unsafe { c::igEnd() }
 }
 
-pub fn igBeginChild_Str(str_id: &str, size: ImVec2, child_flags: ImGuiChildFlags, window_flags: ImGuiWindowFlags) -> bool {
+pub fn igBeginChild_Str(
+    str_id: &str,
+    size: ImVec2,
+    child_flags: ImGuiChildFlags,
+    window_flags: ImGuiWindowFlags,
+) -> bool {
     let s = cstr(str_id);
     // SAFETY: a NUL-terminated id.
     unsafe { c::igBeginChild_Str(s.as_ptr(), size, child_flags, window_flags) }
@@ -768,9 +775,16 @@ pub fn ImDrawList_AddRect(
     unsafe { c::ImDrawList_AddRect(self_.as_ptr(), p_min, p_max, col, rounding, flags, thickness) }
 }
 
-pub fn ImDrawList_PushClipRect(self_: CPtr<ImDrawList>, clip_rect_min: ImVec2, clip_rect_max: ImVec2, intersect_with_current_clip_rect: bool) {
+pub fn ImDrawList_PushClipRect(
+    self_: CPtr<ImDrawList>,
+    clip_rect_min: ImVec2,
+    clip_rect_max: ImVec2,
+    intersect_with_current_clip_rect: bool,
+) {
     // SAFETY: a live draw list.
-    unsafe { c::ImDrawList_PushClipRect(self_.as_ptr(), clip_rect_min, clip_rect_max, intersect_with_current_clip_rect) }
+    unsafe {
+        c::ImDrawList_PushClipRect(self_.as_ptr(), clip_rect_min, clip_rect_max, intersect_with_current_clip_rect)
+    }
 }
 
 pub fn ImDrawList_PopClipRect(self_: CPtr<ImDrawList>) {
@@ -780,7 +794,12 @@ pub fn ImDrawList_PopClipRect(self_: CPtr<ImDrawList>) {
 
 /// The Nim passes `nil, 0` for the user data; a pointer given must be
 /// readable for `userdata_size` bytes (ImGui copies them).
-pub fn ImDrawList_AddCallback(self_: CPtr<ImDrawList>, callback: ImDrawCallback, userdata: *mut c_void, userdata_size: usize) {
+pub fn ImDrawList_AddCallback(
+    self_: CPtr<ImDrawList>,
+    callback: ImDrawCallback,
+    userdata: *mut c_void,
+    userdata_size: usize,
+) {
     assert!(userdata_size == 0 || !userdata.is_null());
     // SAFETY: a live draw list; the callback is called by the renderer
     // backend with this list, or is one of ImGui's markers.

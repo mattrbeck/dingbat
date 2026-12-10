@@ -28,8 +28,14 @@ pub const bkAffine: isize = 2;
 pub const bkExt: isize = 3;
 pub const bkLarge: isize = 4;
 pub const BG23_KIND: [(isize, isize); 8] = [
-    (bkText, bkText), (bkText, bkAffine), (bkAffine, bkAffine), (bkText, bkExt),
-    (bkAffine, bkExt), (bkExt, bkExt), (bkLarge, bkNone), (bkNone, bkNone),
+    (bkText, bkText),
+    (bkText, bkAffine),
+    (bkAffine, bkAffine),
+    (bkText, bkExt),
+    (bkAffine, bkExt),
+    (bkExt, bkExt),
+    (bkLarge, bkNone),
+    (bkNone, bkNone),
 ];
 
 pub fn new_engine2d(id: EngineId) -> Engine2D {
@@ -75,7 +81,11 @@ pub fn read_reg(e: &Engine2D, offset: u32) -> u32 {
         0x48 => (e.winin as u32) | ((e.winout as u32) << 16),
         0x50 => (e.bldcnt as u32) | ((e.bldalpha as u32) << 16),
         0x64 => {
-            if e.id == engA { e.dispcapcnt } else { 0 }
+            if e.id == engA {
+                e.dispcapcnt
+            } else {
+                0
+            }
         }
         0x6C => e.master_bright as u32,
         _ => 0,
@@ -274,9 +284,7 @@ pub fn lsb3d(p: u32) -> u8 {
 #[inline]
 pub fn blend_3d(p: u32, below: u16, lb: u8, lo: &mut u8) -> u16 {
     let a = gpu3d::alpha5(p);
-    let mix = |i: u32| -> u32 {
-        (((p >> (8 * i)) & 0x3F) * (a + 1) + ch6(below, lb, i) * (31 - a) + 16) >> 5
-    };
+    let mix = |i: u32| -> u32 { (((p >> (8 * i)) & 0x3F) * (a + 1) + ch6(below, lb, i) * (31 - a) + 16) >> 5 };
     pack6(mix(0), mix(1), mix(2), lo)
 }
 
@@ -927,7 +935,8 @@ pub fn composite_k<const EXPORT: bool>(
                     for x in 0..256usize {
                         lay!(
                             x,
-                            ((e.objprio[x] == op) as u16) & (if $WIN { ((e.winmask[x] >> 4) as u16) & 1 } else { 1u16 }),
+                            ((e.objprio[x] == op) as u16)
+                                & (if $WIN { ((e.winmask[x] >> 4) as u16) & 1 } else { 1u16 }),
                             e.objpix[x],
                             LAYER_OBJ as u8,
                             $TOPL,
@@ -1137,17 +1146,9 @@ pub fn composite_search(e: &mut Engine2D, palette: &[u16], line3d: &[u32; 256], 
 
     e.lsb_on = effects;
     if windows {
-        if effects {
-            pixel_loop!(true, true)
-        } else {
-            pixel_loop!(true, false)
-        }
+        if effects { pixel_loop!(true, true) } else { pixel_loop!(true, false) }
     } else {
-        if effects {
-            pixel_loop!(false, true)
-        } else {
-            pixel_loop!(false, false)
-        }
+        if effects { pixel_loop!(false, true) } else { pixel_loop!(false, false) }
     }
 }
 
@@ -1170,14 +1171,7 @@ pub fn shown_bgs(e: &Engine2D) -> u32 {
     result
 }
 
-pub fn render_gfx(
-    e: &mut Engine2D,
-    vram: &mut Vram,
-    palette: &[u16],
-    oam: &mut [u16],
-    line3d: &[u32; 256],
-    y: isize,
-) {
+pub fn render_gfx(e: &mut Engine2D, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: isize) {
     if (e.dispcnt & 0x80) != 0 {
         // forced blank
         for x in 0..256 {
@@ -1191,11 +1185,7 @@ pub fn render_gfx(
     render_objs(e, vram, palette, oam, y);
     let windows = compute_windows(e);
     if (bgs & 1) != 0 {
-        if bg0_is_3d(e) {
-            render_3d(e, line3d)
-        } else {
-            render_text(e, vram, palette, 0, y)
-        }
+        if bg0_is_3d(e) { render_3d(e, line3d) } else { render_text(e, vram, palette, 0, y) }
     }
     if (bgs & 2) != 0 {
         render_text(e, vram, palette, 1, y);
@@ -1338,8 +1328,23 @@ pub fn hd_dot(e: &Engine2D, hp: &HdPaint, x: isize, p: u32, gfx_out: &mut u16, l
     let mut c = ctop;
     let mut lo: u8 = 0;
     effect_dot!(
-        e, xu, m, l0, l1, p, true, hp.bld, hp.mode, hp.eva, hp.evb, hp.evy, ctop,
-        (if l1 == 0 { c3 } else { hp.sec[xu] }), true, c, lo
+        e,
+        xu,
+        m,
+        l0,
+        l1,
+        p,
+        true,
+        hp.bld,
+        hp.mode,
+        hp.eva,
+        hp.evb,
+        hp.evy,
+        ctop,
+        (if l1 == 0 { c3 } else { hp.sec[xu] }),
+        true,
+        c,
+        lo
     );
     *gfx_out = c;
     if hp.bmode != 0 {
@@ -1369,11 +1374,7 @@ pub fn gpu_paint_line(
     clear3d: bool,
 ) -> bool {
     let yu = y as usize;
-    if e.lc_valid[yu]
-        && e.gp_valid[yu]
-        && line_key_eq(&e.gp_key[yu], &e.lc_key[yu])
-        && e.gp_vsum[yu] == e.lc_vsum[yu]
-    {
+    if e.lc_valid[yu] && e.gp_valid[yu] && line_key_eq(&e.gp_key[yu], &e.lc_key[yu]) && e.gp_vsum[yu] == e.lc_vsum[yu] {
         e.gp_reused += 1;
         return false;
     }
@@ -1393,8 +1394,7 @@ pub fn gpu_paint_line(
     for x in 0..256usize {
         let m: u32 = if hp.windows { e.winmask[x] as u32 } else { 0x3Fu32 };
         plane[x * 4] = (hp.top[x] as u32) | ((hp.sec[x] as u32) << 16);
-        plane[x * 4 + 1] =
-            (hp.topl[x] as u32) | ((hp.secl[x] as u32) << 8) | (m << 16) | ((e.objattr[x] as u32) << 24);
+        plane[x * 4 + 1] = (hp.topl[x] as u32) | ((hp.secl[x] as u32) << 8) | (m << 16) | ((e.objattr[x] as u32) << 24);
         plane[x * 4 + 2] = (cl[x] as u32) | ((e.line[x] as u32) << 16);
         plane[x * 4 + 3] = cg[x] as u32;
     }

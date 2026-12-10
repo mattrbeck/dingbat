@@ -27,11 +27,15 @@ use std::ffi::c_void;
 use dingbat_core::common::cheats::{self, CheatEngine};
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lcd_response::{self, LcdResponse};
-use dingbat_core::common::linkproto::{crc32, LINK_BYE_SHUTDOWN};
-use dingbat_core::common::linksync::{bios_identity, BiosIdentity, CORE_ID};
-use dingbat_core::common::rewind::{new_rewind, Rewind, RewindThumb, REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY};
+use dingbat_core::common::linkproto::{LINK_BYE_SHUTDOWN, crc32};
+use dingbat_core::common::linksync::{BiosIdentity, CORE_ID, bios_identity};
+use dingbat_core::common::rewind::{
+    REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, RewindThumb, new_rewind,
+};
 use dingbat_core::common::rom_exts::GB_ROM_EXTS;
-use dingbat_core::common::serialize::{bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error};
+use dingbat_core::common::serialize::{
+    bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
+};
 use dingbat_core::common::web_audio::{audioBuffer, audioSuppressed, slowmoStretch};
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, NetCore, RollbackSession};
@@ -63,9 +67,9 @@ pub enum PrinterSlot {
 
 #[derive(Clone, Default)]
 pub struct ClipAnchor {
-    pub frame: isize,       // canonical frame index this state is the start of
-    pub packed: Vec<u8>,    // zlib'd state payload
-    pub thumb: Vec<u8>,     // zlib'd BGR555 thumbnail (may be empty)
+    pub frame: isize,    // canonical frame index this state is the start of
+    pub packed: Vec<u8>, // zlib'd state payload
+    pub thumb: Vec<u8>,  // zlib'd BGR555 thumbnail (may be empty)
     pub tw: isize,
     pub th: isize,
 }
@@ -299,7 +303,8 @@ fn net_call<R>(em: &mut Em, f: impl FnOnce(&mut NetCore) -> R) -> R {
 fn drop_state_gb(em: &mut Em) {
     if let Some(mut g) = em.state_gb.take() {
         if let PrinterSlot::InCore = em.state_printer {
-            let p = core::mem::take(&mut g.serial.driver.as_mut().expect("serial driver is nil").printer_driver().printer);
+            let p =
+                core::mem::take(&mut g.serial.driver.as_mut().expect("serial driver is nil").printer_driver().printer);
             em.state_printer = PrinterSlot::Detached(p);
         }
     }
@@ -526,7 +531,11 @@ pub fn wasm_sgb_active(em: &mut Em) -> i32 {
 }
 
 pub fn wasm_sgb_border(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && em.sgb_border_wanted && gb::sgb_has_border(em.state_gb.as_mut().unwrap()) {
+    if em.state_kind == ekGB
+        && em.state_gb.is_some()
+        && em.sgb_border_wanted
+        && gb::sgb_has_border(em.state_gb.as_mut().unwrap())
+    {
         1
     } else {
         0
@@ -601,7 +610,16 @@ fn unpack(v: u16) -> u32 {
     0xFF000000u32 | ((b * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (r * 255 / 31)
 }
 
-pub fn wasm_glow_sample(em: &mut Em, gw: i32, gh: i32, remap: i32, p0: u32, p1: u32, p2: u32, p3: u32) -> *const c_void {
+pub fn wasm_glow_sample(
+    em: &mut Em,
+    gw: i32,
+    gh: i32,
+    remap: i32,
+    p0: u32,
+    p1: u32,
+    p2: u32,
+    p3: u32,
+) -> *const c_void {
     if gw <= 0 || gh <= 0 {
         return core::ptr::null();
     }
@@ -628,7 +646,11 @@ pub fn wasm_glow_sample(em: &mut Em, gw: i32, gh: i32, remap: i32, p0: u32, p1: 
         em.glow_buffer.resize((gw * gh) as usize, 0);
     }
     let is_gb = em.state_kind == ekGB;
-    let fb: &[u16] = if is_gb { &em.state_gb.as_ref().unwrap().ppu.framebuffer } else { &em.state_gba.as_ref().unwrap().ppu.framebuffer };
+    let fb: &[u16] = if is_gb {
+        &em.state_gb.as_ref().unwrap().ppu.framebuffer
+    } else {
+        &em.state_gba.as_ref().unwrap().ppu.framebuffer
+    };
     let lut: &[u32] = if is_gb { &em.color_lut_gbc } else { &em.color_lut_gba };
     let bp: &[u16] = if border { &em.state_gb.as_ref().unwrap().sgb.as_ref().unwrap().border } else { &[] };
     for y in 0..gh {
@@ -677,7 +699,11 @@ pub fn wasm_fb_ptr(em: &mut Em) -> *const c_void {
         em.rgba_buffer.resize(pixels as usize, 0);
     }
     let is_gb = em.state_kind == ekGB;
-    let fb: &[u16] = if is_gb { &em.state_gb.as_ref().unwrap().ppu.framebuffer } else { &em.state_gba.as_ref().unwrap().ppu.framebuffer };
+    let fb: &[u16] = if is_gb {
+        &em.state_gb.as_ref().unwrap().ppu.framebuffer
+    } else {
+        &em.state_gba.as_ref().unwrap().ppu.framebuffer
+    };
     let lut: &[u32] = if is_gb { &em.color_lut_gbc } else { &em.color_lut_gba };
     for i in 0..pixels as usize {
         em.rgba_buffer[i] = lut[(fb[i] & 0x7FFF) as usize];
@@ -934,7 +960,10 @@ pub fn wasm_set_tilt(em: &mut Em, x: f64, y: f64) {
 }
 
 pub fn wasm_cart_has_tilt(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && matches!(em.state_gb.as_ref().unwrap().cartridge.kind, gb::MbcKind::Mbc7(_)) {
+    if em.state_kind == ekGB
+        && em.state_gb.is_some()
+        && matches!(em.state_gb.as_ref().unwrap().cartridge.kind, gb::MbcKind::Mbc7(_))
+    {
         1
     } else if em.state_kind == ekGBA && em.state_gba.is_some() && em.state_gba.as_ref().unwrap().bus.tilt_present {
         1
@@ -1291,7 +1320,9 @@ fn printer_attach(em: &mut Em) {
     }
     gb::set_serial_driver(
         em.state_gb.as_mut().unwrap(),
-        gb::GbSerialDriver { kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }) },
+        gb::GbSerialDriver {
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+        },
     );
     em.state_printer = PrinterSlot::InCore;
 }
@@ -1345,11 +1376,16 @@ pub fn printer_take_ptr(em: &mut Em) -> *const c_void {
 // --- GB Camera webcam source ---
 
 fn camera_source_from_buffer(x: isize, y: isize) -> u8 {
-    CAMERA_FRAME.with_borrow(|f| if f.len() as isize == CAM_SRC_W * CAM_SRC_H { f[(y * CAM_SRC_W + x) as usize] } else { 0x80u8 })
+    CAMERA_FRAME.with_borrow(|f| {
+        if f.len() as isize == CAM_SRC_W * CAM_SRC_H { f[(y * CAM_SRC_W + x) as usize] } else { 0x80u8 }
+    })
 }
 
 pub fn wasm_cart_has_camera(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && matches!(em.state_gb.as_ref().unwrap().cartridge.kind, gb::MbcKind::PocketCamera(_)) {
+    if em.state_kind == ekGB
+        && em.state_gb.is_some()
+        && matches!(em.state_gb.as_ref().unwrap().cartridge.kind, gb::MbcKind::PocketCamera(_))
+    {
         1
     } else {
         0
@@ -1441,13 +1477,18 @@ fn gb_rewind_thumb(g: &mut Gb) -> RewindThumb {
 
 fn push_rewind_gba(em: &mut Em) {
     if let (Some(rw), Some(g)) = (em.rewind_history.as_mut(), em.state_gba.as_mut()) {
-        let _ = rw.maybe_push(&mut **g, &mut |g: &mut Gba| gba::state_payload(g), Some(&mut |g: &mut Gba| gba_rewind_thumb(g)));
+        let _ = rw.maybe_push(
+            &mut **g,
+            &mut |g: &mut Gba| gba::state_payload(g),
+            Some(&mut |g: &mut Gba| gba_rewind_thumb(g)),
+        );
     }
 }
 
 fn push_rewind_gb(em: &mut Em) {
     if let (Some(rw), Some(g)) = (em.rewind_history.as_mut(), em.state_gb.as_mut()) {
-        let _ = rw.maybe_push(&mut **g, &mut |g: &mut Gb| gb::state_payload(g), Some(&mut |g: &mut Gb| gb_rewind_thumb(g)));
+        let _ =
+            rw.maybe_push(&mut **g, &mut |g: &mut Gb| gb::state_payload(g), Some(&mut |g: &mut Gb| gb_rewind_thumb(g)));
     }
 }
 
@@ -1808,7 +1849,13 @@ pub fn link_set_shades(em: &mut Em, player: i32, on: i32, p0: u32, p1: u32, p2: 
 }
 
 #[inline]
-fn gb_link_pixel(link_shade_on: &[bool; 2], link_shades: &[[u32; 4]; 2], color_lut_gbc: &[u32], p: usize, v: u16) -> u32 {
+fn gb_link_pixel(
+    link_shade_on: &[bool; 2],
+    link_shades: &[[u32; 4]; 2],
+    color_lut_gbc: &[u32],
+    p: usize,
+    v: u16,
+) -> u32 {
     let raw = v & 0x7FFFu16;
     if link_shade_on[p] {
         let shade = gb::dmg_shade(raw);

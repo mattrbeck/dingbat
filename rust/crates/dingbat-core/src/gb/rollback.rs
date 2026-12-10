@@ -44,23 +44,23 @@ pub use GbRbStatus::*;
 #[derive(Clone, Default)]
 pub struct GbRollbackSession {
     pub link: GbLink,
-    pub local: isize,      // local player index (0 or 1); remote = 1-local
-    pub head: isize,       // next frame to simulate; frames [0, head) done
-    pub confirmed: isize,  // highest frame with real remote input (contiguous); -1 = none
-    pub max_ahead: isize,  // head may lead confirmed by at most this (window)
-    pub rollbacks: isize,  // telemetry: rollbacks performed
-    pub stalls: isize,     // telemetry: ticks that stalled on the window
-    pub replaying: bool,   // true while re-simulating rolled-back frames
-    local_in: Vec<u16>,    // local player's input per frame
-    remote_in: Vec<u16>,   // remote player's input per frame (valid iff remote_known)
+    pub local: isize,     // local player index (0 or 1); remote = 1-local
+    pub head: isize,      // next frame to simulate; frames [0, head) done
+    pub confirmed: isize, // highest frame with real remote input (contiguous); -1 = none
+    pub max_ahead: isize, // head may lead confirmed by at most this (window)
+    pub rollbacks: isize, // telemetry: rollbacks performed
+    pub stalls: isize,    // telemetry: ticks that stalled on the window
+    pub replaying: bool,  // true while re-simulating rolled-back frames
+    local_in: Vec<u16>,   // local player's input per frame
+    remote_in: Vec<u16>,  // remote player's input per frame (valid iff remote_known)
     remote_known: Vec<bool>,
-    used_remote: Vec<u16>, // remote input actually applied per frame (misprediction check)
-    ring: Vec<GbLinkSnapshot>, // checkpoint ring; slot (f mod cap) holds state BEFORE frame f
-    ring_frame: Vec<isize>,    // frame each ring slot currently holds (-1 = empty)
+    used_remote: Vec<u16>,         // remote input actually applied per frame (misprediction check)
+    ring: Vec<GbLinkSnapshot>,     // checkpoint ring; slot (f mod cap) holds state BEFORE frame f
+    ring_frame: Vec<isize>,        // frame each ring slot currently holds (-1 = empty)
     ring_keys: Vec<[HeldKeys; 2]>, // each core's HeldKeys entering that frame
-    cap: isize,                // ring capacity (> max_ahead so the frontier never evicts)
-    pub sync_every: isize,     // fingerprint every this many frames (0 = never)
-    sync_next: isize,          // the next frame whose state-before is fingerprinted
+    cap: isize,                    // ring capacity (> max_ahead so the frontier never evicts)
+    pub sync_every: isize,         // fingerprint every this many frames (0 = never)
+    sync_next: isize,              // the next frame whose state-before is fingerprinted
     pub sync_out: Vec<(isize, u64)>, // final fingerprints, oldest first (the transport ships them)
     // PORT: the front end's ReplayMute cursor (online_link.nim): while set,
     // the local core's replays go unheard (its `replay_mute`). Default off.
@@ -156,11 +156,7 @@ fn store_ckpt(sess: &mut GbRollbackSession, f: isize) {
 
 fn load_ckpt(sess: &mut GbRollbackSession, f: isize) -> Result<(), StateError> {
     let idx = (f % sess.cap) as usize;
-    assert!(
-        sess.ring_frame[idx] == f,
-        "rollback: checkpoint for frame {} evicted (window too small?)",
-        f
-    );
+    assert!(sess.ring_frame[idx] == f, "rollback: checkpoint for frame {} evicted (window too small?)", f);
     restore_state(&mut sess.link, &sess.ring[idx])?;
     for p in 0..=1 {
         let k = sess.ring_keys[idx][p];

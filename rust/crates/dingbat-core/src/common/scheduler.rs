@@ -214,11 +214,7 @@ impl Scheduler {
 
     /// The kinds of the pending events due before `t`, soonest first.
     pub fn due_before(&self, t: CycleCount) -> impl Iterator<Item = EventType> + '_ {
-        self.evbuf[..self.nevents as usize]
-            .iter()
-            .rev()
-            .take_while(move |e| e.cycles < t)
-            .map(|e| e.kind)
+        self.evbuf[..self.nevents as usize].iter().rev().take_while(move |e| e.cycles < t).map(|e| e.kind)
     }
 
     pub fn rebase(&mut self, keep_phase_mask: CycleCount) -> CycleCount {
@@ -226,11 +222,7 @@ impl Scheduler {
         for i in 0..self.nevents as usize {
             self.evbuf[i].cycles -= base;
         }
-        self.next_event = if self.nevents > 0 {
-            self.evbuf[self.nevents as usize - 1].cycles
-        } else {
-            CycleCount::MAX
-        };
+        self.next_event = if self.nevents > 0 { self.evbuf[self.nevents as usize - 1].cycles } else { CycleCount::MAX };
         self.cycles -= base;
         base
     }
@@ -284,8 +276,7 @@ impl Scheduler {
                 let _ = r.read_u64()?;
             }
         }
-        self.next_event =
-            if n > 0 { self.evbuf[n as usize - 1].cycles } else { CycleCount::MAX };
+        self.next_event = if n > 0 { self.evbuf[n as usize - 1].cycles } else { CycleCount::MAX };
         Ok(())
     }
 
@@ -298,19 +289,11 @@ impl Scheduler {
         for i in 0..self.nevents as usize {
             if self.evbuf[i].kind != etIME && self.evbuf[i].kind != etGbLycEdge {
                 let remaining = self.evbuf[i].cycles - self.cycles;
-                let rescaled = if speed > old {
-                    remaining << (speed - old)
-                } else {
-                    remaining >> (old - speed)
-                };
+                let rescaled = if speed > old { remaining << (speed - old) } else { remaining >> (old - speed) };
                 self.evbuf[i].cycles = self.cycles + rescaled;
             }
         }
-        self.next_event = if self.nevents > 0 {
-            self.evbuf[self.nevents as usize - 1].cycles
-        } else {
-            CycleCount::MAX
-        };
+        self.next_event = if self.nevents > 0 { self.evbuf[self.nevents as usize - 1].cycles } else { CycleCount::MAX };
     }
 }
 

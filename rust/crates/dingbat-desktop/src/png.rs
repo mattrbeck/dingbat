@@ -37,7 +37,13 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 /// file). Err where stb_image raises (STBIException).
 // PORT: 8-bit, non-interlaced RGB and RGBA only (what the app loads); any
 // other PNG is an Err.
-pub fn load_from_memory(buffer: &[u8], x: &mut isize, y: &mut isize, channels_in_file: &mut isize, desired_channels: isize) -> Result<Vec<u8>, String> {
+pub fn load_from_memory(
+    buffer: &[u8],
+    x: &mut isize,
+    y: &mut isize,
+    channels_in_file: &mut isize,
+    desired_channels: isize,
+) -> Result<Vec<u8>, String> {
     if buffer.len() < 8 || buffer[..8] != SIG {
         return Err("not a PNG".to_string());
     }
@@ -87,7 +93,8 @@ pub fn load_from_memory(buffer: &[u8], x: &mut isize, y: &mut isize, channels_in
     }
     let stride = w * n;
     let raw_len = h * (stride + 1);
-    let raw = zlib_inflate_capped(&idat, raw_len as isize, raw_len as isize).map_err(|_| "corrupt PNG: bad image data".to_string())?;
+    let raw = zlib_inflate_capped(&idat, raw_len as isize, raw_len as isize)
+        .map_err(|_| "corrupt PNG: bad image data".to_string())?;
     if raw.len() < raw_len {
         return Err("corrupt PNG: not enough pixels".to_string());
     }

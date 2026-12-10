@@ -9,8 +9,7 @@ use std::cell::{Cell, RefCell};
 /// A knob whose `-d:` name differs from the const's (Nim `{.intdefine: "NAME".}`).
 macro_rules! knob_named {
     ($name:ident : $t:ty = $d:expr, $env:literal) => {
-        pub const $name: $t =
-            $crate::nim::knob_i(option_env!(concat!("DINGBAT_", $env)), ($d) as i64) as $t;
+        pub const $name: $t = $crate::nim::knob_i(option_env!(concat!("DINGBAT_", $env)), ($d) as i64) as $t;
     };
 }
 
@@ -25,11 +24,7 @@ knob!(DMG_BOOT_PHASE: isize = 397);
 
 #[inline(always)]
 pub fn irq_mode_of(ppu: &GbPpu) -> u8 {
-    if STAT_IRQ_SPLIT {
-        if STAT_IRQ_LEAD != 0 { ppu.irq_mode } else { mode_flag(ppu) }
-    } else {
-        mode_flag(ppu)
-    }
+    if STAT_IRQ_SPLIT { if STAT_IRQ_LEAD != 0 { ppu.irq_mode } else { mode_flag(ppu) } } else { mode_flag(ppu) }
 }
 
 #[inline(always)]
@@ -59,11 +54,7 @@ pub fn irq_m1_of(gb: &mut Gb) -> u8 {
 #[inline(always)]
 pub fn irq_ly_of(ppu: &GbPpu) -> u8 {
     if STAT_IRQ_SPLIT {
-        if STAT_IRQ_LEAD != 0 || STAT_LYC_LEAD != 0 || STAT_LYC_LY_LEAD_ANY {
-            ppu.irq_ly
-        } else {
-            ppu.ly
-        }
+        if STAT_IRQ_LEAD != 0 || STAT_LYC_LEAD != 0 || STAT_LYC_LY_LEAD_ANY { ppu.irq_ly } else { ppu.ly }
     } else {
         ppu.ly
     }
@@ -96,13 +87,8 @@ fn pram_store_u16(a: &mut [u8; 64], i: usize, v: u16) {
 }
 
 pub fn new_ppu_base(cgb: bool) -> GbPpu {
-    let mut result = GbPpu {
-        lcd_control: 0x00,
-        lcd_status: 0x80,
-        first_line: true,
-        current_window_line: 0,
-        ..GbPpu::default()
-    };
+    let mut result =
+        GbPpu { lcd_control: 0x00, lcd_status: 0x80, first_line: true, current_window_line: 0, ..GbPpu::default() };
     result.vram[0] = zeroed::<u8>(0x2000);
     result.vram[1] = zeroed::<u8>(0x2000);
     result.sprite_table = zeroed::<u8>(0xA0);
@@ -164,11 +150,8 @@ pub fn skip_boot_ppu(gb: &mut Gb) {
         }
     }
     if gb.cgb_enabled {
-        let phase = if gb.cgb_flag == cgbNone && gb.boot_model == bmCgbABCDE {
-            CGB_COMPAT_BOOT_PHASE
-        } else {
-            CGB_BOOT_PHASE
-        };
+        let phase =
+            if gb.cgb_flag == cgbNone && gb.boot_model == bmCgbABCDE { CGB_COMPAT_BOOT_PHASE } else { CGB_BOOT_PHASE };
         gb.ppu.ly = (144 + phase / 456) as u8;
         gb.ppu.cycle_counter = (phase % 456) as i32;
         gb.ppu.lcd_status = (gb.ppu.lcd_status & !3u8) | 1u8;
@@ -366,8 +349,7 @@ pub fn lcdon_latched_mode(ppu: &GbPpu, ds: bool) -> u8 {
             && m != 3u8
             && ppu.stat_prev_mode == 3u8
             && (ppu.lcd_status & 3u8) == 0u8
-            && ppu.cycle_counter - ppu.stat_chg_dot
-                < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
+            && ppu.cycle_counter - ppu.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
         {
             m = 3u8;
         }
@@ -419,11 +401,7 @@ pub fn cpu_vram_open(ppu: &GbPpu, is_write: bool, cgb: bool, ds: bool) -> bool {
     }
     if lcdon_latched_mode(ppu, ds) == 3 {
         if VRAM_READ_M0_OPEN_DOTS != 0 || VRAM_READ_M0_OPEN_DOTS_DS != 0 {
-            let mut want = if ds {
-                VRAM_READ_M0_OPEN_DOTS_DS as i32
-            } else {
-                VRAM_READ_M0_OPEN_DOTS as i32
-            };
+            let mut want = if ds { VRAM_READ_M0_OPEN_DOTS_DS as i32 } else { VRAM_READ_M0_OPEN_DOTS as i32 };
             if LCD_ON_LINE0_LOCK_LEAD != 0 {
                 if ppu.first_line {
                     want += LCD_ON_LINE0_LOCK_LEAD;
@@ -442,8 +420,7 @@ pub fn cpu_vram_open(ppu: &GbPpu, is_write: bool, cgb: bool, ds: bool) -> bool {
                 && ppu.first_line
                 && (ppu.lcd_status & 3u8) == 3u8
                 && ppu.stat_prev_mode == 2u8
-                && ppu.cycle_counter - ppu.stat_chg_dot
-                    < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
+                && ppu.cycle_counter - ppu.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
             {
                 return true;
             }
@@ -489,11 +466,7 @@ knob!(CRAM_LOCK_LINE0_EXTRA_DS: isize = -1);
 #[inline(never)]
 pub fn cpu_cram_open_dots(gb: &mut Gb, is_write: bool) -> bool {
     let ds = gb.memory.current_speed != 0;
-    let at = if is_write {
-        gb.ppu.cycle_counter
-    } else {
-        gb.ppu.cycle_counter - (if ds { 2i32 } else { 4i32 })
-    };
+    let at = if is_write { gb.ppu.cycle_counter } else { gb.ppu.cycle_counter - (if ds { 2i32 } else { 4i32 }) };
     let m = gb.ppu.lcd_status & 3u8;
     let since = at - gb.ppu.stat_chg_dot;
     if m == 3u8 {
@@ -509,11 +482,7 @@ pub fn cpu_cram_open_dots(gb: &mut Gb, is_write: bool) -> bool {
     }
     if m == 0u8 && gb.ppu.stat_prev_mode == 3u8 {
         return since
-            >= (if ds && CRAM_LOCK_OFF_LAT_DS >= 0 {
-                CRAM_LOCK_OFF_LAT_DS as i32
-            } else {
-                CRAM_LOCK_OFF_LAT as i32
-            });
+            >= (if ds && CRAM_LOCK_OFF_LAT_DS >= 0 { CRAM_LOCK_OFF_LAT_DS as i32 } else { CRAM_LOCK_OFF_LAT as i32 });
     }
     true
 }
@@ -576,30 +545,15 @@ knob!(OAM_WRITE_M2_TAIL: isize = 1);
 
 /// Nim defaults: `mcycle_dots = 0; open_late = false; ds = false; cgb = true`.
 #[inline]
-pub fn cpu_oam_open(
-    ppu: &GbPpu,
-    is_write: bool,
-    mcycle_dots: i32,
-    open_late: bool,
-    ds: bool,
-    cgb: bool,
-) -> bool {
+pub fn cpu_oam_open(ppu: &GbPpu, is_write: bool, mcycle_dots: i32, open_late: bool, ds: bool, cgb: bool) -> bool {
     if !lcd_enabled(ppu) {
         return true;
     }
     let live = ppu.lcd_status & 3u8;
     if is_write {
         // PORT: dropped when defined(gb_oamw_trace)
-        let open_lag = if ds {
-            OAM_WRITE_OPEN_LAG_DOTS_DS as i32
-        } else {
-            OAM_WRITE_OPEN_LAG_DOTS as i32
-        };
-        let close_lag = if ds {
-            OAM_WRITE_CLOSE_LAG_DOTS_DS as i32
-        } else {
-            OAM_WRITE_CLOSE_LAG_DOTS as i32
-        };
+        let open_lag = if ds { OAM_WRITE_OPEN_LAG_DOTS_DS as i32 } else { OAM_WRITE_OPEN_LAG_DOTS as i32 };
+        let close_lag = if ds { OAM_WRITE_CLOSE_LAG_DOTS_DS as i32 } else { OAM_WRITE_CLOSE_LAG_DOTS as i32 };
         if live == 3 {
             if OAM_WRITE_M3_GAP_DOTS_DMG != 0 {
                 if !cgb
@@ -662,20 +616,14 @@ pub fn cpu_oam_open(
             }
         }
         if OAM_READ_M0_OPEN_DOTS != 0 || OAM_READ_M0_OPEN_DOTS_DS != 0 {
-            let mut want = (if ds {
-                OAM_READ_M0_OPEN_DOTS_DS as i32
-            } else {
-                OAM_READ_M0_OPEN_DOTS as i32
-            }) + (open_late as i32);
+            let mut want =
+                (if ds { OAM_READ_M0_OPEN_DOTS_DS as i32 } else { OAM_READ_M0_OPEN_DOTS as i32 }) + (open_late as i32);
             if LCD_ON_LINE0_LOCK_LEAD != 0 {
                 if ppu.first_line {
                     want += LCD_ON_LINE0_LOCK_LEAD;
                 }
             }
-            if live == 0u8
-                && ppu.stat_prev_mode == 3u8
-                && ppu.cycle_counter - ppu.stat_chg_dot >= want
-            {
+            if live == 0u8 && ppu.stat_prev_mode == 3u8 && ppu.cycle_counter - ppu.stat_chg_dot >= want {
                 return true;
             }
         }
@@ -685,12 +633,7 @@ pub fn cpu_oam_open(
         return true;
     }
     if OAM_READ_M2_LAG_DOTS_DS != 0 {
-        if ds
-            && !open_late
-            && live == 2u8
-            && lag != 2u8
-            && ppu.cycle_counter < OAM_READ_M2_LAG_DOTS_DS as i32
-        {
+        if ds && !open_late && live == 2u8 && lag != 2u8 && ppu.cycle_counter < OAM_READ_M2_LAG_DOTS_DS as i32 {
             return true;
         }
     }
@@ -745,8 +688,7 @@ pub fn oam_bug_read_corrupt(ppu: &mut GbPpu, row: isize) {
     let pre = row - 1;
     if (row & 1) != 0 {
         for i in 0..=1isize {
-            let v = oam_byte!(ppu, pre, 0isize, i)
-                | (oam_byte!(ppu, row, 0isize, i) & oam_byte!(ppu, pre, 2isize, i));
+            let v = oam_byte!(ppu, pre, 0isize, i) | (oam_byte!(ppu, row, 0isize, i) & oam_byte!(ppu, pre, 2isize, i));
             oam_byte!(ppu, pre, 0isize, i) = v;
         }
         oam_copy_row(ppu, row, pre);
@@ -800,11 +742,8 @@ pub fn oam_bug_scan_end(ppu: &mut GbPpu, address: u16, kind: OamBugKind) {
         let b = oam_byte!(ppu, 19isize, k, i);
         let c = oam_byte!(ppu, 19isize, 2isize, i);
         v[i as usize] = if kind == obRead && k == 3 { b | (a & c) } else { oam_maj(a, b, c) };
-        w2[i as usize] = if kind == obWrite && k == 3 {
-            oam_maj(oam_byte!(ppu, x, 2isize, i), c, v[i as usize])
-        } else {
-            c
-        };
+        w2[i as usize] =
+            if kind == obWrite && k == 3 { oam_maj(oam_byte!(ppu, x, 2isize, i), c, v[i as usize]) } else { c };
     }
     oam_copy_row(ppu, x, 19);
     for i in 0..=1isize {
@@ -881,8 +820,8 @@ pub fn hblank_interrupt_enabled(ppu: &GbPpu) -> bool {
 /// Defined only when STAT_ENABLE_EARLY in Nim.
 #[inline(never)]
 pub fn stat_enables_leading(gb: &mut Gb) -> u8 {
-    let lat = (if gb.cgb_enabled { CGB_STAT_ENABLE_LATENCY } else { STAT_ENABLE_LATENCY }) as i32
-        >> gb.memory.current_speed;
+    let lat =
+        (if gb.cgb_enabled { CGB_STAT_ENABLE_LATENCY } else { STAT_ENABLE_LATENCY }) as i32 >> gb.memory.current_speed;
     let mut elapsed = gb.ppu.cycle_counter - (gb.ppu.stat_wr_dot as i32);
     if elapsed < 0 {
         elapsed += gb_line_end(&gb.ppu);
@@ -897,11 +836,7 @@ pub fn stat_enables_leading(gb: &mut Gb) -> u8 {
 #[inline(always)]
 pub fn stat_enables_now(gb: &mut Gb) -> u8 {
     if STAT_ENABLE_EARLY {
-        if gb.memory.deferred_reg == 0xFF41u16 {
-            stat_enables_leading(gb)
-        } else {
-            gb.ppu.lcd_status
-        }
+        if gb.memory.deferred_reg == 0xFF41u16 { stat_enables_leading(gb) } else { gb.ppu.lcd_status }
     } else {
         gb.ppu.lcd_status
     }
@@ -949,11 +884,7 @@ pub fn stat_m0_tail(gb: &mut Gb) -> i32 {
     if (gb.ppu.lcd_status & 3u8) != 0u8 || gb.ppu.stat_prev_mode != 3u8 {
         return 0i32;
     }
-    let mut tail = if gb.cgb_enabled {
-        STAT_M0_FIELD_TAIL_CGB as i32
-    } else {
-        STAT_M0_FIELD_TAIL as i32
-    };
+    let mut tail = if gb.cgb_enabled { STAT_M0_FIELD_TAIL_CGB as i32 } else { STAT_M0_FIELD_TAIL as i32 };
     if STAT_M0_TAIL_SPEED_SCALED {
         tail = tail >> gb.memory.current_speed;
     }
@@ -979,8 +910,7 @@ knob!(STAT_M2_DMA_READS_0: isize = 1);
 
 #[inline]
 pub fn stat_read_mode(gb: &mut Gb) -> u8 {
-    let mut t = STAT_READ_SAMPLE as i32
-        + (STAT_READ_SAMPLE_DS_ADD as i32) * (gb.memory.current_speed as i32);
+    let mut t = STAT_READ_SAMPLE as i32 + (STAT_READ_SAMPLE_DS_ADD as i32) * (gb.memory.current_speed as i32);
     if LCD_ON_STAT_READ_LAG != 0 {
         if gb.ppu.first_line {
             t += LCD_ON_STAT_READ_LAG;
@@ -995,18 +925,11 @@ pub fn stat_read_mode(gb: &mut Gb) -> u8 {
         }
     }
     if STAT_READ_M1_LAG != 0 {
-        if (gb.ppu.lcd_status & 3u8) == 1u8
-            && gb.ppu.ly == 144u8
-            && gb.memory.current_speed == 0u8
-        {
+        if (gb.ppu.lcd_status & 3u8) == 1u8 && gb.ppu.ly == 144u8 && gb.memory.current_speed == 0u8 {
             t += STAT_READ_M1_LAG as i32;
         }
     }
-    if gb.ppu.cycle_counter - gb.ppu.stat_chg_dot < t {
-        gb.ppu.stat_prev_mode
-    } else {
-        gb.ppu.lcd_status & 3u8
-    }
+    if gb.ppu.cycle_counter - gb.ppu.stat_chg_dot < t { gb.ppu.stat_prev_mode } else { gb.ppu.lcd_status & 3u8 }
 }
 
 pub const M2_144_EARLY_DOT_SS: i32 = 452i32;
@@ -1047,8 +970,7 @@ pub fn m2_lead_mcycles(gb: &mut Gb) -> i32 {
     if STAT_M2_LEAD_CGB == 0 {
         STAT_M2_LEAD as i32
     } else {
-        STAT_M2_LEAD as i32
-            + (if m2_lead_console_cgb(gb) { STAT_M2_LEAD_CGB as i32 } else { 0i32 })
+        STAT_M2_LEAD as i32 + (if m2_lead_console_cgb(gb) { STAT_M2_LEAD_CGB as i32 } else { 0i32 })
     }
 }
 
@@ -1099,8 +1021,7 @@ pub fn m0_source(gb: &mut Gb) -> bool {
                 && (gb.stat_hold & STAT_HOLD_M0) == 0
                 && gb.cgb_enabled
                 && gb.memory.current_speed == 0u8
-                && (gb.ppu.cycle_counter >= gb_line_end(&gb.ppu) - STAT_LYC_LY_LEAD_DOTS as i32
-                    || gb.ppu.ly == 144u8))
+                && (gb.ppu.cycle_counter >= gb_line_end(&gb.ppu) - STAT_LYC_LY_LEAD_DOTS as i32 || gb.ppu.ly == 144u8))
     } else {
         irq_m0_of(&gb.ppu) == 0
     }
@@ -1108,11 +1029,7 @@ pub fn m0_source(gb: &mut Gb) -> bool {
 
 #[inline(always)]
 pub fn m2_pulse_last(gb: &mut Gb) -> i32 {
-    if gb.cgb_enabled && gb.memory.current_speed == 0u8 {
-        CGB_M2_PULSE_SS as i32
-    } else {
-        STAT_M2_PULSE as i32
-    }
+    if gb.cgb_enabled && gb.memory.current_speed == 0u8 { CGB_M2_PULSE_SS as i32 } else { STAT_M2_PULSE as i32 }
 }
 
 #[inline]
@@ -1130,8 +1047,7 @@ pub fn m2_source(gb: &mut Gb) -> bool {
     if STAT_M2_PULSE == -1 {
         irq_mode_of(&gb.ppu) == 2
     } else if STAT_M2_PULSE == -2 {
-        irq_mode_of(&gb.ppu) == 2
-            && gb.ppu.cycle_counter < ((4isize >> gb.memory.current_speed) as i32)
+        irq_mode_of(&gb.ppu) == 2 && gb.ppu.cycle_counter < ((4isize >> gb.memory.current_speed) as i32)
     } else {
         irq_mode_of(&gb.ppu) == 2 && gb.ppu.cycle_counter <= m2_pulse_last(gb)
     }
@@ -1180,9 +1096,7 @@ pub fn m2_line144(gb: &mut Gb) -> bool {
     } else if gb.ppu.ly == 143 {
         mode_flag(&gb.ppu) == 0
             && gb.ppu.cycle_counter >= M2_144_EARLY_DOT(gb)
-            && !(CGB_LINE_END_ACTIVE
-                && (gb.stat_hold & STAT_HOLD_M2_144) == 0
-                && cgb_line_end_past(gb))
+            && !(CGB_LINE_END_ACTIVE && (gb.stat_hold & STAT_HOLD_M2_144) == 0 && cgb_line_end_past(gb))
             && (if M2_144_EARLY_DMG && M2_144_EARLY_DMG_HALT {
                 gb.cgb_enabled || !gb.cpu.halted
             } else {
@@ -1204,8 +1118,7 @@ knob_named!(LY153_READ_SNAP_D: isize = LY153_SNAP_DOT_D, "LY153_READ_SNAP");
 knob_named!(LY153_READ_SNAP_CGB_D: isize = LY153_SNAP_DOT_D + 1, "LY153_READ_SNAP_CGB");
 pub const LY153_READ_SNAP: i32 = LY153_READ_SNAP_D as i32;
 pub const LY153_READ_SNAP_CGB: i32 = LY153_READ_SNAP_CGB_D as i32;
-pub const LY153_READ_SPLIT: bool =
-    LY153_READ_SNAP != LY153_SNAP_DOT + 1 || LY153_READ_SNAP_CGB != LY153_SNAP_DOT + 1;
+pub const LY153_READ_SPLIT: bool = LY153_READ_SNAP != LY153_SNAP_DOT + 1 || LY153_READ_SNAP_CGB != LY153_SNAP_DOT + 1;
 
 knob_named!(LY_EDGE_AND_D: isize = 1, "LY_EDGE_AND");
 pub const LY_EDGE_AND: bool = LY_EDGE_AND_D != 0;
@@ -1217,17 +1130,13 @@ pub fn ly_edge_rippling(gb: &mut Gb) -> bool {
     } else {
         gb.ppu.cycle_counter >= gb_line_end(&gb.ppu) - 1i32
             && (gb.ppu.cycle_counter == gb_line_end(&gb.ppu)
-                || !(gb.cgb_enabled
-                    && (gb.quirks.ly_read_edge_late || gb.memory.current_speed == 1u8)))
+                || !(gb.cgb_enabled && (gb.quirks.ly_read_edge_late || gb.memory.current_speed == 1u8)))
     }
 }
 
 #[inline(never)]
 pub fn lyc_settling(ppu: &GbPpu) -> bool {
-    mode_flag(ppu) == 1u8
-        && ppu.ly == 0u8
-        && ppu.cycle_counter >= LY153_SNAP_DOT
-        && ppu.cycle_counter < LYC_RELATCH_DOT
+    mode_flag(ppu) == 1u8 && ppu.ly == 0u8 && ppu.cycle_counter >= LY153_SNAP_DOT && ppu.cycle_counter < LYC_RELATCH_DOT
 }
 
 knob!(LYC_SRC_RELATCH_LEAD: isize = 1);
@@ -1238,8 +1147,7 @@ pub fn lyc_src_relatch_dot(gb: &mut Gb) -> i32 {
     if LYC_SRC_RELATCH_LEAD == 0 {
         LYC_RELATCH_DOT
     } else {
-        LYC_RELATCH_DOT
-            - (LYC_SRC_RELATCH_LEAD as i32) * ((4isize >> gb.memory.current_speed) as i32)
+        LYC_RELATCH_DOT - (LYC_SRC_RELATCH_LEAD as i32) * ((4isize >> gb.memory.current_speed) as i32)
             + LYC_SRC_RELATCH_ADJ as i32
     }
 }
@@ -1290,11 +1198,7 @@ pub fn halt_m0_tail_blind(gb: &mut Gb) -> bool {
         gb.ppu.cycle_counter - gb.ppu.stat_chg_dot
     };
     let blind = if gb.cgb_enabled {
-        if gb.memory.current_speed != 0 {
-            CGB_M0_HALT_BLIND_DS_DOTS as i32
-        } else {
-            CGB_M0_HALT_BLIND_DOTS as i32
-        }
+        if gb.memory.current_speed != 0 { CGB_M0_HALT_BLIND_DS_DOTS as i32 } else { CGB_M0_HALT_BLIND_DOTS as i32 }
     } else {
         (M0_HALT_BLIND_DOTS >> gb.memory.current_speed) as i32
     };
@@ -1316,11 +1220,7 @@ pub fn stat_level_with(gb: &mut Gb, en: u8, lyc: u8) -> bool {
         !settling || gb.ppu.cycle_counter >= lyc_src_relatch_dot(gb)
     };
     (irq_ly_of(&gb.ppu) == lyc && (en & 0x40u8) != 0 && src_settled)
-        || (CGB_LYC153_SRC_HOLD
-            && settling
-            && lyc == 153u8
-            && (en & 0x40u8) != 0
-            && lyc153_src_held(gb))
+        || (CGB_LYC153_SRC_HOLD && settling && lyc == 153u8 && (en & 0x40u8) != 0 && lyc153_src_held(gb))
         || (m2_source(gb) && (en & 0x20u8) != 0)
         || ((en & 0x20u8) != 0 && m2_line144(gb))
         || (m0_source(gb) && (en & 0x08u8) != 0)

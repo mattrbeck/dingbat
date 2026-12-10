@@ -50,17 +50,17 @@ pub struct ThumbEntry {
 
 #[derive(Clone, Default, Debug)]
 pub struct Rewind {
-    pub deltas: VecDeque<Delta>,     // oldest first
+    pub deltas: VecDeque<Delta>,      // oldest first
     pub thumbs: VecDeque<ThumbEntry>, // oldest first, sparse (one per thumb_every)
-    pub keys: VecDeque<KeyFrame>,    // oldest first, sparse (one per key_every)
-    pub latest: Vec<u8>,             // newest snapshot payload, uncompressed
-    pub latest_id: isize,            // ID of `latest` (-1 when empty)
-    pub next_id: isize,              // never reset, never reused
-    pub total: isize,                // compressed bytes retained across deltas
+    pub keys: VecDeque<KeyFrame>,     // oldest first, sparse (one per key_every)
+    pub latest: Vec<u8>,              // newest snapshot payload, uncompressed
+    pub latest_id: isize,             // ID of `latest` (-1 when empty)
+    pub next_id: isize,               // never reset, never reused
+    pub total: isize,                 // compressed bytes retained across deltas
     pub thumb_total: isize,
     pub key_total: isize,
-    pub cap: isize,                  // eviction threshold for charged()
-    pub interval: isize,             // emulated frames between snapshots
+    pub cap: isize,      // eviction threshold for charged()
+    pub interval: isize, // emulated frames between snapshots
     pub frame_count: isize,
     pub thumb_every: isize, // pushes between thumbnails (0 = never)
     pub key_every: isize,   // pushes between keyframes (0 = never)
@@ -95,14 +95,7 @@ pub fn thumbs_per_second(interval: isize) -> isize {
 /// Nim's defaults: `cap = REWIND_CAP_BYTES, interval = REWIND_INTERVAL,
 /// key_every = REWIND_KEY_EVERY`.
 pub fn new_rewind(cap: isize, interval: isize, key_every: isize) -> Rewind {
-    Rewind {
-        cap,
-        interval,
-        latest_id: -1,
-        thumb_every: thumbs_per_second(interval),
-        key_every,
-        ..Default::default()
-    }
+    Rewind { cap, interval, latest_id: -1, thumb_every: thumbs_per_second(interval), key_every, ..Default::default() }
 }
 
 /// dst[0..<k] ^= src[0..<k], in word-sized chunks
@@ -536,11 +529,7 @@ impl Rewind {
         if self.latest.is_empty() || index < 0 || index > self.deltas.len() as isize {
             return -1;
         }
-        if index == 0 {
-            self.latest_id
-        } else {
-            self.deltas[(self.deltas.len() as isize - index) as usize].id
-        }
+        if index == 0 { self.latest_id } else { self.deltas[(self.deltas.len() as isize - index) as usize].id }
     }
 
     /// Snapshot at deque position `target_pos` (== deltas.len means `latest`)
@@ -657,11 +646,7 @@ impl Rewind {
 
     /// Absolute snapshot ID behind thumbnail `i` (newest-first), or -1.
     pub fn thumb_id(&self, i: isize) -> isize {
-        if i < 0 || i >= self.thumbs.len() as isize {
-            -1
-        } else {
-            self.thumbs[self.thumbs.len() - 1 - i as usize].id
-        }
+        if i < 0 || i >= self.thumbs.len() as isize { -1 } else { self.thumbs[self.thumbs.len() - 1 - i as usize].id }
     }
 }
 

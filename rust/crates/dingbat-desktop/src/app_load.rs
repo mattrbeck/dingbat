@@ -99,8 +99,7 @@ pub fn window_scale(app: &mut App) -> isize {
         return app.scale;
     }
     let mut result = app.scale;
-    while result > 1
-        && NDS_H as f64 * window_units(app.window.unwrap(), result) + 40.0 * ui_scale() as f64 > r.h as f64
+    while result > 1 && NDS_H as f64 * window_units(app.window.unwrap(), result) + 40.0 * ui_scale() as f64 > r.h as f64
     {
         result -= 1;
     }
@@ -127,11 +126,7 @@ pub fn display_ui_scale(window: CPtr<SDL_Window>) -> f32 {
     }
     let d = get_window_pixel_density(window);
     let s = get_window_display_scale(window);
-    if d <= 0.0 || s <= 0.0 {
-        1.0f32
-    } else {
-        s / d
-    }
+    if d <= 0.0 || s <= 0.0 { 1.0f32 } else { s / d }
 }
 
 /// Nim `parseFloat`: the whole string must be a number (ValueError otherwise).
@@ -694,11 +689,7 @@ pub fn save_cheats(app: &mut App) {
     }
     let eng = eng.unwrap();
     let r: std::io::Result<()> = if eng.cheats.len() == 0 {
-        if file_exists(&path) {
-            std::fs::remove_file(&path)
-        } else {
-            Ok(())
-        }
+        if file_exists(&path) { std::fs::remove_file(&path) } else { Ok(()) }
     } else {
         write_file_atomic(&path, serialize(eng).as_bytes(), false)
     };
@@ -840,8 +831,7 @@ pub fn state_reject_sentence(app: &mut App) -> String {
     // One sentence per StateRejectKind, saying what to do about it; never raw
     // exception text, never two causes on one message.
     if app.netlink.is_some() {
-        return "Save states can't be loaded while the link cable is connected. ".to_string()
-            + "Disconnect first.";
+        return "Save states can't be loaded while the link cable is connected. ".to_string() + "Disconnect first.";
     }
     match last_state_reject_kind() {
         srkNotAState => "That file isn't a dingbat save state.".to_string(),
@@ -885,7 +875,14 @@ pub fn delete_state_slot(app: &mut App, slot: isize) {
     }
     let id = state_identity(app);
     let prior = state_prior_identity(app);
-    let paths = state_delete_paths(&states_dir(), &rom, id, slot, &mut |d: &[u8]| state_is_ours(app, d).unwrap_or(false), prior);
+    let paths = state_delete_paths(
+        &states_dir(),
+        &rom,
+        id,
+        slot,
+        &mut |d: &[u8]| state_is_ours(app, d).unwrap_or(false),
+        prior,
+    );
     for path in paths {
         match std::fs::remove_file(&path) {
             Ok(()) => println!("State deleted: {}", path),

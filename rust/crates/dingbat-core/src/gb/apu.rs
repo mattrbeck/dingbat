@@ -151,18 +151,12 @@ pub fn apu_rebase(gb: &mut Gb, base: CycleCount) {
         apu.channel4.div_next -= base;
     }
     if apu.channel4.restart_edge != GB_NO_STEP {
-        apu.channel4.restart_edge = if apu.channel4.restart_edge >= base {
-            apu.channel4.restart_edge - base
-        } else {
-            GB_NO_STEP
-        };
+        apu.channel4.restart_edge =
+            if apu.channel4.restart_edge >= base { apu.channel4.restart_edge - base } else { GB_NO_STEP };
     }
     if apu.channel1.sweep_arrived_at != GB_NO_STEP {
-        apu.channel1.sweep_arrived_at = if apu.channel1.sweep_arrived_at >= base {
-            apu.channel1.sweep_arrived_at - base
-        } else {
-            GB_NO_STEP
-        };
+        apu.channel1.sweep_arrived_at =
+            if apu.channel1.sweep_arrived_at >= base { apu.channel1.sweep_arrived_at - base } else { GB_NO_STEP };
     }
     macro_rules! adj_sweep {
         ($field:ident) => {
@@ -241,11 +235,8 @@ pub fn apu_spsw_rephase(gb: &mut Gb) {
     gb.apu.spsw_rephase_pending = false;
     apu_catchup_all(gb);
     let sh = gb.scheduler.speed();
-    let lead = ((if gb.quirks.spsw_apu_rephase_2mhz {
-        APU_SPSW_REPHASE_LEAD3_T
-    } else {
-        APU_SPSW_REPHASE_LEAD_T
-    }) as CycleCount)
+    let lead = ((if gb.quirks.spsw_apu_rephase_2mhz { APU_SPSW_REPHASE_LEAD3_T } else { APU_SPSW_REPHASE_LEAD_T })
+        as CycleCount)
         << sh;
     for which in [Ch1, Ch2] {
         let ch = gb.apu.psg_square(which);
@@ -407,9 +398,7 @@ pub fn get_sample(gb: &mut Gb) {
     if gb.apu.silent && gb.apu.probe_period == 0 {
         let c1 = &gb.apu.channel1;
         if c1.enabled
-            && (c1.sweep_stop_at != PSG_NO_STEP
-                || c1.sweep_check_at != PSG_NO_STEP
-                || c1.sweep_load_at != PSG_NO_STEP)
+            && (c1.sweep_stop_at != PSG_NO_STEP || c1.sweep_check_at != PSG_NO_STEP || c1.sweep_load_at != PSG_NO_STEP)
         {
             ch1_catchup_at(gb, GB_SAMPLE_PERIOD as u32);
         }
@@ -437,26 +426,10 @@ pub fn get_sample(gb: &mut Gb) {
         ch4_catchup_at(gb, OBS);
     }
     let apu = &mut gb.apu;
-    let c1 = if apu.channel_mask[0] {
-        psg_amplitude(&apu.channel1, sq_dac_input(&apu.channel1))
-    } else {
-        0.0f32
-    };
-    let c2 = if apu.channel_mask[1] {
-        psg_amplitude(&apu.channel2, sq_dac_input(&apu.channel2))
-    } else {
-        0.0f32
-    };
-    let c3 = if apu.channel_mask[2] {
-        psg_amplitude(&apu.channel3, ch3_dac_input(&apu.channel3))
-    } else {
-        0.0f32
-    };
-    let c4 = if apu.channel_mask[3] {
-        psg_amplitude(&apu.channel4, ch4_dac_input(&apu.channel4))
-    } else {
-        0.0f32
-    };
+    let c1 = if apu.channel_mask[0] { psg_amplitude(&apu.channel1, sq_dac_input(&apu.channel1)) } else { 0.0f32 };
+    let c2 = if apu.channel_mask[1] { psg_amplitude(&apu.channel2, sq_dac_input(&apu.channel2)) } else { 0.0f32 };
+    let c3 = if apu.channel_mask[2] { psg_amplitude(&apu.channel3, ch3_dac_input(&apu.channel3)) } else { 0.0f32 };
+    let c4 = if apu.channel_mask[3] { psg_amplitude(&apu.channel4, ch4_dac_input(&apu.channel4)) } else { 0.0f32 };
     let mix_left = GB_MASTER_VOLUME[apu.left_volume as usize]
         * ((if (apu.nr51 & 0x80) != 0 { c4 } else { 0.0f32 })
             + (if (apu.nr51 & 0x40) != 0 { c3 } else { 0.0f32 })
@@ -710,8 +683,7 @@ pub fn apu_write(gb: &mut Gb, idx: isize, val: u8) {
                 gb.apu.noise_phase = gb.scheduler.cycles % (2 * t);
                 gb.apu.channel3.wave_ram_sample_buffer = 0;
                 let tap = 12 + gb.scheduler.speed() as isize;
-                gb.apu.div_skip =
-                    (((gb.timer.tdiv + APU_POWERON_TAP_LEAD as u16) >> tap) & 1) != 0;
+                gb.apu.div_skip = (((gb.timer.tdiv + APU_POWERON_TAP_LEAD as u16) >> tap) & 1) != 0;
                 gb.apu.first_half_of_length_period = gb.apu.div_skip;
             }
         }

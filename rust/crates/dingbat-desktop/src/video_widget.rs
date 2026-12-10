@@ -11,7 +11,7 @@ use dingbat_core::common::config::*;
 
 #[derive(Clone, Debug, Default)]
 pub struct VideoWidget {
-    pub filter: i32,   // VideoFilter ordinal (smoothing + screen looks)
+    pub filter: i32,    // VideoFilter ordinal (smoothing + screen looks)
     pub lcd_resp: bool, // panel-response model on/off (panel resolved from the machine)
     pub preserve_aspect: bool,
     pub sgb_enable: bool,

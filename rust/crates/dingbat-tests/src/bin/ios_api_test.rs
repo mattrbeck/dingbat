@@ -445,10 +445,7 @@ fn run(st: &mut State) -> isize {
         let one = staged("tests/roms/linktest.gba");
         let two = path_s(&tmp().join("linktest-p2.gba"));
         fs::copy(&one, &two).expect("copyFile");
-        t.check(
-            dingbat_link_init(st, Some(&one), Some(&two)) == 1 && dingbat_link_active(st) == 1,
-            "two cores linked",
-        );
+        t.check(dingbat_link_init(st, Some(&one), Some(&two)) == 1 && dingbat_link_active(st) == 1, "two cores linked");
         for _ in 0..240 {
             dingbat_link_tick(st);
         }
@@ -474,10 +471,7 @@ fn run(st: &mut State) -> isize {
             dingbat_link_tick(st);
         }
         t.check(fbHash(st, 0, 160 * 144) != 0u64, "GB frames run");
-        t.check(
-            dingbat_load_rom(st, &g1, None) == 0 && dingbat_link_active(st) == 0,
-            "loading a game ends the pair",
-        );
+        t.check(dingbat_load_rom(st, &g1, None) == 0 && dingbat_link_active(st) == 0, "loading a game ends the pair");
     }
 
     println!("GB: LCD response");
@@ -629,10 +623,7 @@ fn run(st: &mut State) -> isize {
             capped.size > 0 && capped.powerOn == 0 && capped.start == (FAULT - 600) as isize,
             &format!("the capped report starts at the anchor 10 s back (frame {})", capped.start),
         );
-        t.check(
-            capped.inputs.len() == 601,
-            &format!("{} frames of buttons from the clip ring", capped.inputs.len()),
-        );
+        t.check(capped.inputs.len() == 601, &format!("{} frames of buttons from the clip ring", capped.inputs.len()));
         st.fault_inject_frame = -1;
         t.check(applyState(st, &capped.state, false), "its state loads");
         replay(st, &capped.inputs);
@@ -665,10 +656,7 @@ fn run(st: &mut State) -> isize {
         dingbat_set_fast_forward(st, 1); // nothing drains the audio ring here
         let rom = ndsStaged("fb_both.nds", b"");
         t.check(dingbat_load_rom(st, &rom, None) == 0, "loads");
-        t.check(
-            dingbat_is_nds(st) == 1 && dingbat_is_gb(st) == 0 && dingbat_loaded(st) == 1,
-            "a DS core runs",
-        );
+        t.check(dingbat_is_nds(st) == 1 && dingbat_is_gb(st) == 0 && dingbat_loaded(st) == 1, "a DS core runs");
         t.check(
             dingbat_fb_width(st) == 256
                 && dingbat_fb_height(st) == 384
@@ -800,7 +788,9 @@ fn run(st: &mut State) -> isize {
         }
         let plain = frameHash(st);
         t.check(
-            dingbat_nds_gpu_frames(st) == 0 && dingbat_nds_gpu_scene(st).is_null() && dingbat_nds_gpu_lines(st).is_null(),
+            dingbat_nds_gpu_frames(st) == 0
+                && dingbat_nds_gpu_scene(st).is_null()
+                && dingbat_nds_gpu_lines(st).is_null(),
             "off by default: no export",
         );
         dingbat_nds_set_gpu(st, 1);
@@ -950,10 +940,7 @@ fn run(st: &mut State) -> isize {
         let s = takeState(st);
         t.check(s.starts_with(b"DGBSTATE"), "a DS state");
         let stamp = frameHash(st);
-        t.check(
-            dingbat_reset(st) == 0 && dingbat_is_nds(st) == 1 && ndsFrames(st) == 0,
-            "reset reboots in place",
-        );
+        t.check(dingbat_reset(st) == 0 && dingbat_is_nds(st) == 1 && ndsFrames(st) == 0, "reset reboots in place");
         t.check(applyState(st, &s, false) && frameHash(st) == stamp, "the state loads after the reset");
         let junk = b"not a state at all";
         t.check(!applyState(st, junk, false) && dingbat_state_error_kind(st) == 1, "junk refused as not a state");
@@ -996,10 +983,7 @@ fn run(st: &mut State) -> isize {
         for _ in 0..20 {
             dingbat_run_frame(st);
         }
-        t.check(
-            dingbat_rewind_pop(st) == 0 && dingbat_rewind_scrub_generate(st, 16) == 0,
-            "rewind off: no ring",
-        );
+        t.check(dingbat_rewind_pop(st) == 0 && dingbat_rewind_scrub_generate(st, 16) == 0, "rewind off: no ring");
         dingbat_set_rewind(st, 1, 0);
     }
 
@@ -1076,10 +1060,7 @@ fn run(st: &mut State) -> isize {
             "the first boot's write is on disk",
         );
         dingbat_unload(st, 1);
-        t.check(
-            dingbat_loaded(st) == 0 && dingbat_is_nds(st) == 0 && dingbat_game_fb(st).is_null(),
-            "unloaded",
-        );
+        t.check(dingbat_loaded(st) == 0 && dingbat_is_nds(st) == 0 && dingbat_game_fb(st).is_null(), "unloaded");
         t.check(dingbat_load_rom(st, &rom, None) == 0, "loads again");
         for _ in 0..30 {
             dingbat_run_frame(st);
@@ -1228,10 +1209,7 @@ fn run(st: &mut State) -> isize {
             peakR = f32::max(peakR, r);
         }
         // 60 frames of 1120380 master cycles, a sample every 2048: 60 x 547.06.
-        t.check(
-            total >= 60 * 546 && total <= 60 * 548,
-            &format!("a frame's worth of samples a frame: {}", total),
-        );
+        t.check(total >= 60 * 546 && total <= 60 * 548, &format!("a frame's worth of samples a frame: {}", total));
         t.check(peakL > 0.01 && peakR > 0.01, "both channels sound");
         t.check(dingbat_audio_ahead(st) == 0, "drained: not ahead");
         dingbat_run_frame(st);

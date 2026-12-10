@@ -172,7 +172,14 @@ pub fn render_cheats_widget(h: &mut dyn CheatsHost) {
         igSetNextItemWidth(-1.0);
         let _ = igInputTextWithHint("##name", "name (optional)", &mut h.w().name_buf, 0, None, null_mut());
         let hint = if h.w().platform == cpGBA { HINT_GBA } else { HINT_GB };
-        let _ = igInputTextMultiline("##codes", &mut h.w().code_buf, ImVec2 { x: -1.0, y: ui_px(60.0) }, 0, None, null_mut());
+        let _ = igInputTextMultiline(
+            "##codes",
+            &mut h.w().code_buf,
+            ImVec2 { x: -1.0, y: ui_px(60.0) },
+            0,
+            None,
+            null_mut(),
+        );
         igTextColored(dim(), hint);
         if igButton("Add", ImVec2 { x: 0.0, y: 0.0 }) {
             do_add(h);

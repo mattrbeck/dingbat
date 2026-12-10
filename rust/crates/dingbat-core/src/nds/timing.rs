@@ -304,7 +304,11 @@ pub fn data9(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
         0x08 | 0x09 => 2 * (slot_rom(st, width, seq) + (if seq { 0 } else { 3 })),
         0x0A => 2 * (st.ram + (if seq { 0 } else { 3 })),
         _ => {
-            if seq { 2 } else { 8 }
+            if seq {
+                2
+            } else {
+                8
+            }
         }
     }
 }
@@ -320,7 +324,11 @@ pub fn code7(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
             }
         }
         0x06 => {
-            if width == 32 { 4 } else { 2 }
+            if width == 32 {
+                4
+            } else {
+                2
+            }
         }
         0x08 | 0x09 => 2 * slot_rom(st, width, seq),
         0x0A => 2 * st.ram,
@@ -333,11 +341,7 @@ pub fn wifi7(cnt: u16, a: u32, width: isize, seq: bool) -> i64 {
     const first: [i64; 4] = [10, 8, 6, 18];
     let ws1 = (a & 0x8000u32) != 0;
     let n = if ws1 { first[((cnt >> 3) & 3) as usize] } else { first[(cnt & 3) as usize] };
-    let s = if ws1 {
-        if (cnt & 0x20) != 0 { 4i64 } else { 10 }
-    } else {
-        if (cnt & 0x04) != 0 { 4i64 } else { 6 }
-    };
+    let s = if ws1 { if (cnt & 0x20) != 0 { 4i64 } else { 10 } } else { if (cnt & 0x04) != 0 { 4i64 } else { 6 } };
     let one = if seq { s } else { n };
     2 * (if width == 32 { one + s } else { one })
 }
@@ -353,7 +357,11 @@ pub fn data7(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
             }
         }
         0x06 => {
-            if width == 32 && seq { 4 } else { 2 }
+            if width == 32 && seq {
+                4
+            } else {
+                2
+            }
         }
         0x08 | 0x09 => 2 * (slot_rom(st, width, seq) - (if seq { 0 } else { 1 })),
         0x0A => 2 * (st.ram - (if seq { 0 } else { 1 })),

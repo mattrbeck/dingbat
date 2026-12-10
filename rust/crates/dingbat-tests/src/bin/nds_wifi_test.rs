@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::air::{deliver_mail, firmware_with_mac, new_air_link, run_frames, AirStation, AIR_QUANTUM};
+use dingbat_core::nds::air::{AIR_QUANTUM, AirStation, deliver_mail, firmware_with_mac, new_air_link, run_frames};
 use dingbat_core::nds::*;
 use std::cell::Cell;
 
@@ -23,11 +23,7 @@ fn check(cond: bool, msg: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", msg);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            msg,
-            if detail.len() > 0 { format!("  ({})", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", msg, if detail.len() > 0 { format!("  ({})", detail) } else { String::new() });
         failures.with(|f| f.set(f.get() + 1));
     }
 }
@@ -261,11 +257,7 @@ fn unicast_ack() {
     write16(&mut st[0], 0x048080A0u32, 0x8100);
     write16(&mut st[0], 0x048080AEu32, 1);
     run(&mut st, us(5_000));
-    check(
-        ram16(&st[0], 0x200) == 0x0001 && rd(&mut st[0], 0x0B8) == 0x0001,
-        "TXHDR 0001h, W_TXSTAT 0001h: ACKed",
-        "",
-    );
+    check(ram16(&st[0], 0x200) == 0x0001 && rd(&mut st[0], 0x0B8) == 0x0001, "TXHDR 0001h, W_TXSTAT 0001h: ACKed", "");
     check((rd(&mut st[0], 0x02C) & 0xFF) == 7, "no retry used", "");
     check((ram16(&st[1], 0xC00) & 0x800F) == 0x0008, "B stored a data frame (no BSSID match)", "");
     // to a station nobody is: 1 + 7 tries, then status 0003h
@@ -584,11 +576,7 @@ fn main() {
             }
             check(res(&client, 0) == RES_MAGIC, "finished", &format!("{} frames", f));
             check(res(&client, 3) == 0, "no beacons", "");
-            check(
-                (res(&client, 8) & 0x1FF) == 0x100,
-                "the PING fails (TXHDR 0003h)",
-                &hex(res(&client, 8) as u64),
-            );
+            check((res(&client, 8) & 0x1FF) == 0x100, "the PING fails (TXHDR 0003h)", &hex(res(&client, 8) as u64));
             check(res(&client, 15) == 8, "W_TX_ERR_COUNT 8", &format!("{}", res(&client, 15)));
         }
     }

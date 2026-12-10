@@ -133,11 +133,8 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
         }
         wlLoadStoreRegisterOffset | wlLoadStoreSignExtended => {
             // Register-offset loads count as reads; the stores do not
-            let load = if kind == wlLoadStoreRegisterOffset {
-                bit(instr, 11)
-            } else {
-                bit(instr, 10) || bit(instr, 11)
-            };
+            let load =
+                if kind == wlLoadStoreRegisterOffset { bit(instr, 11) } else { bit(instr, 10) || bit(instr, 11) };
             let ro = bits_range(instr, 6, 8);
             let rb = bits_range(instr, 3, 5);
             let rd = bits_range(instr, 0, 2);
@@ -291,8 +288,7 @@ pub fn scan_arm_loop(gba: &mut Gba, start_addr: u32, end_addr: u32, first_load: 
         let i = read_word_internal(gba, cur_addr);
         if (i & 0x0F000000u32) == 0x0A000000u32 && (i >> 28) < 0xEu32 {
             // B<cond> out of the loop, on flags this iteration set
-            let target =
-                (cur_addr as isize + 8 + ((((bits_range(i, 0, 23) << 8) as i32) >> 6) as isize)) as u32;
+            let target = (cur_addr as isize + 8 + ((((bits_range(i, 0, 23) << 8) as i32) >> 6) as isize)) as u32;
             if !flags_set || (target >= start_addr && target <= end_addr) {
                 return WL_DYN;
             }
@@ -464,8 +460,7 @@ pub fn wl_key<const arm: bool>(start_addr: u32, end_addr: u32) -> u32 {
 #[inline]
 pub fn note_never(gba: &mut Gba, key: u32) {
     let cpu = &mut gba.cpu;
-    if key != cpu.never_keys[0] && key != cpu.never_keys[1] && key != cpu.never_keys[2] && key != cpu.never_keys[3]
-    {
+    if key != cpu.never_keys[0] && key != cpu.never_keys[1] && key != cpu.never_keys[2] && key != cpu.never_keys[3] {
         cpu.never_keys[3] = cpu.never_keys[2];
         cpu.never_keys[2] = cpu.never_keys[1];
         cpu.never_keys[1] = cpu.never_keys[0];
@@ -490,19 +485,11 @@ pub fn ram_body_ptr(gba: &Gba, start_addr: u32, end_addr: u32) -> Option<&[u8]> 
     match start_addr >> 24 {
         2 => {
             let o = start_addr & bus.ew_mask;
-            if o + n - 1 <= bus.ew_mask {
-                Some(&ew_buf(bus)[o as usize..(o + n) as usize])
-            } else {
-                None
-            }
+            if o + n - 1 <= bus.ew_mask { Some(&ew_buf(bus)[o as usize..(o + n) as usize]) } else { None }
         }
         3 => {
             let o = start_addr & 0x7FFFu32;
-            if o + n <= 0x8000u32 {
-                Some(&bus.wram_chip[o as usize..(o + n) as usize])
-            } else {
-                None
-            }
+            if o + n <= 0x8000u32 { Some(&bus.wram_chip[o as usize..(o + n) as usize]) } else { None }
         }
         _ => None,
     }
@@ -693,9 +680,7 @@ pub fn dyn_loop(gba: &mut Gba, start_addr: u32, end_addr: u32, arm: bool) {
     if !gba.cpu.attempt_waitloop_detection || start_addr >= end_addr || end_addr - start_addr > DYN_BODY_MAX as u32 {
         return;
     }
-    if start_addr >= 0x10000000u32
-        || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= gba.bus.rom_len)
-    {
+    if start_addr >= 0x10000000u32 || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= gba.bus.rom_len) {
         return;
     }
     let key = start_addr | 1u32 | (if arm { 0xF0000000u32 } else { 0xE0000000u32 });
@@ -781,9 +766,7 @@ pub fn analyze_loop<const arm: bool>(gba: &mut Gba, start_addr: u32, end_addr: u
         return;
     }
     // Code outside real memory is open bus: never judged
-    if start_addr >= 0x10000000u32
-        || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= gba.bus.rom_len)
-    {
+    if start_addr >= 0x10000000u32 || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= gba.bus.rom_len) {
         return;
     }
     gba.cpu.wl_dyn = false;
@@ -819,11 +802,8 @@ pub fn analyze_loop<const arm: bool>(gba: &mut Gba, start_addr: u32, end_addr: u
     if dispatched {
         // Events that ran at PCs start+4 .. first_load+4 all preceded the
         // first read
-        let last = if gba.cpu.last_waitloop_first_load == WL_NO_LOAD {
-            end_addr
-        } else {
-            gba.cpu.last_waitloop_first_load
-        };
+        let last =
+            if gba.cpu.last_waitloop_first_load == WL_NO_LOAD { end_addr } else { gba.cpu.last_waitloop_first_load };
         let pc = gba.last_dispatch_pc;
         fresh = pc >= start_addr + LEAD && pc <= last + LEAD;
         if WL_QUIET_EVENTS {

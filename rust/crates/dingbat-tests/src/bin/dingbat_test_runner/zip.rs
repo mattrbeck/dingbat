@@ -132,8 +132,7 @@ pub fn open_zip_archive(zip_path: &str) -> Result<ZipArchiveReader, String> {
             e += 4 + len;
         }
         pos += extra_len + comment_len;
-        let is_dir = (external_attr & 0x10) != 0 || (external_attr & (0o040000 << 16)) != 0
-            || name.ends_with('/');
+        let is_dir = (external_attr & 0x10) != 0 || (external_attr & (0o040000 << 16)) != 0 || name.ends_with('/');
         records.push(ZipArchiveRecord {
             is_dir,
             file_header_offset: header_offset as usize,

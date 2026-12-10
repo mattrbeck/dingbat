@@ -287,8 +287,10 @@ fn main() {
     {
         let head: Vec<isize> = vec![0x3E, 0x10, 0xE0, 0x00, 0xE0, 0x04, 0x3E, 0x05, 0xE0, 0x07, 0xAF, 0xE0, 0x05];
         let tail: Vec<isize> = vec![0xF0, 0x05, 0xEA, 0x00, 0xC0, 0x18, 0xFE];
-        let idle = rom_file(&[head.clone(), vec![0xF0, 0x00, 0xCB, 0x47, 0x20, 0xFA], tail.clone()].concat(), false, &[]);
-        let busy = rom_file(&[head.clone(), vec![0xF0, 0x00, 0x1F, 0x1C, 0x38, 0xFA], tail.clone()].concat(), false, &[]);
+        let idle =
+            rom_file(&[head.clone(), vec![0xF0, 0x00, 0xCB, 0x47, 0x20, 0xFA], tail.clone()].concat(), false, &[]);
+        let busy =
+            rom_file(&[head.clone(), vec![0xF0, 0x00, 0x1F, 0x1C, 0x38, 0xFA], tail.clone()].concat(), false, &[]);
         for k in (-1500isize..=1500).step_by(11) {
             let t = 70224 + k;
             let a = wram(&run(&idle, &format!("{}:a:press", t), 3), 0xC000);

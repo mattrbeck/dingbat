@@ -34,13 +34,13 @@ pub fn render_menu_items(d: &mut GbDebug) {
     let _ = igMenuItem_BoolPtr("BG Maps", None, &mut d.bgmap_window, true);
 }
 
-const SWATCH_FLAGS: i32 = ImGuiColorEditFlags_NoAlpha as i32 |
-    ImGuiColorEditFlags_NoPicker as i32 |
-    ImGuiColorEditFlags_NoOptions as i32 |
-    ImGuiColorEditFlags_NoInputs as i32 |
-    ImGuiColorEditFlags_NoLabel as i32 |
-    ImGuiColorEditFlags_NoSidePreview as i32 |
-    ImGuiColorEditFlags_NoDragDrop as i32;
+const SWATCH_FLAGS: i32 = ImGuiColorEditFlags_NoAlpha as i32
+    | ImGuiColorEditFlags_NoPicker as i32
+    | ImGuiColorEditFlags_NoOptions as i32
+    | ImGuiColorEditFlags_NoInputs as i32
+    | ImGuiColorEditFlags_NoLabel as i32
+    | ImGuiColorEditFlags_NoSidePreview as i32
+    | ImGuiColorEditFlags_NoDragDrop as i32;
 
 fn pram_color(pram: &[u8; 64], idx: isize) -> u16 {
     // Little-endian BGR555 pairs, red in the low 5 bits.
@@ -109,8 +109,12 @@ fn upload_texture(tex: &mut u64, buf: &[u32], w: isize, h: isize) {
 
 fn debug_image(tex: u64, w: f32, h: f32) {
     pr::ui_nearest_begin();
-    igImage(ImTextureRef { _TexData: std::ptr::null_mut(), _TexID: tex as ImTextureID },
-            ImVec2 { x: w, y: h }, ImVec2 { x: 0.0, y: 0.0 }, ImVec2 { x: 1.0, y: 1.0 });
+    igImage(
+        ImTextureRef { _TexData: std::ptr::null_mut(), _TexID: tex as ImTextureID },
+        ImVec2 { x: w, y: h },
+        ImVec2 { x: 0.0, y: 0.0 },
+        ImVec2 { x: 1.0, y: 1.0 },
+    );
     pr::ui_nearest_end();
 }
 
@@ -125,11 +129,7 @@ const DMG_GREYS: [u32; 4] = [0xFFFFFFFFu32, 0xFFAAAAAAu32, 0xFF555555u32, 0xFF00
 
 fn shade_rgba(gb: &Gb, color: u8) -> u32 {
     // CGB tiles have no single palette, so show the raw index as a grey ramp.
-    if gb.cgb_enabled {
-        DMG_GREYS[color as usize]
-    } else {
-        DMG_GREYS[gb.ppu.bgp[color as usize] as usize]
-    }
+    if gb.cgb_enabled { DMG_GREYS[color as usize] } else { DMG_GREYS[gb.ppu.bgp[color as usize] as usize] }
 }
 
 const TILE_COLS: isize = 16;
@@ -203,12 +203,11 @@ fn build_bg_map(d: &mut GbDebug, gb: &mut Gb, map_base: isize) {
                 for col in 0..8isize {
                     let shift = if (attrs & 0x20) != 0 { col } else { 7 - col };
                     let color = (((b2 >> shift) & 1) << 1) | ((b1 >> shift) & 1);
-                    d.bgmap_buf[((ty * 8 + row) * MAP_PX + tx * 8 + col) as usize] =
-                        if cgb {
-                            bgr555_to_rgba8(pram_color(&ppu.pram, (attrs & 0b111) as isize * 4 + color as isize))
-                        } else {
-                            DMG_GREYS[ppu.bgp[color as usize] as usize]
-                        };
+                    d.bgmap_buf[((ty * 8 + row) * MAP_PX + tx * 8 + col) as usize] = if cgb {
+                        bgr555_to_rgba8(pram_color(&ppu.pram, (attrs & 0b111) as isize * 4 + color as isize))
+                    } else {
+                        DMG_GREYS[ppu.bgp[color as usize] as usize]
+                    };
                 }
             }
         }
@@ -256,10 +255,12 @@ fn render_bg_map_tab(d: &mut GbDebug, gb: &mut Gb, label: &str, map_base: isize,
 fn render_bgmap_window(d: &mut GbDebug, gb: &mut Gb) {
     if igBegin("BG Maps", Some(&mut d.bgmap_window), 0) {
         let bg_map_hi = bg_tile_map(&gb.ppu) != 0;
-        igText(&format!("LCDC: BG map {}   window map {}   tile data {}",
-                        if bg_map_hi { "0x9C00" } else { "0x9800" },
-                        if window_tile_map(&gb.ppu) != 0 { "0x9C00" } else { "0x9800" },
-                        if bg_window_tile_data(&gb.ppu) != 0 { "0x8000 (unsigned)" } else { "0x8800 (signed)" }));
+        igText(&format!(
+            "LCDC: BG map {}   window map {}   tile data {}",
+            if bg_map_hi { "0x9C00" } else { "0x9800" },
+            if window_tile_map(&gb.ppu) != 0 { "0x9C00" } else { "0x9800" },
+            if bg_window_tile_data(&gb.ppu) != 0 { "0x8000 (unsigned)" } else { "0x8800 (signed)" }
+        ));
         igText(&format!("SCX: {:3}  SCY: {:3}", gb.ppu.scx as i32, gb.ppu.scy as i32));
         if igBeginTabBar("BgMapTabBar", 0) {
             render_bg_map_tab(d, gb, "0x9800", 0x1800, !bg_map_hi);

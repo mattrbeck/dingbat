@@ -15,7 +15,9 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, unused)]
 
-use dingbat_core::common::serialize::{STATE_FLAG_WHOLE_ROM, WHOLE_ROM_TRAILER_LEN, set_last_state_error, last_state_error};
+use dingbat_core::common::serialize::{
+    STATE_FLAG_WHOLE_ROM, WHOLE_ROM_TRAILER_LEN, last_state_error, set_last_state_error,
+};
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
 use dingbat_desktop::game_load::nimos::*;
@@ -39,10 +41,8 @@ fn check(cond: bool, msg: &str) {
 
 fn create_temp_dir(prefix: &str) -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
-    let p = join_path(
-        &std::env::temp_dir().to_string_lossy(),
-        &format!("{}{}_{:08x}", prefix, std::process::id(), nanos),
-    );
+    let p =
+        join_path(&std::env::temp_dir().to_string_lossy(), &format!("{}{}_{:08x}", prefix, std::process::id(), nanos));
     std::fs::create_dir_all(&p).unwrap();
     p
 }
@@ -236,10 +236,7 @@ fn main() {
         g.storage.save_path = good.clone();
         gba::write_save(&mut g);
         check(
-            !g.storage.dirty
-                && g.storage.save_error.len() == 0
-                && file_exists(&good)
-                && read_file(&good)[0] == 0x5A,
+            !g.storage.dirty && g.storage.save_error.len() == 0 && file_exists(&good) && read_file(&good)[0] == 0x5A,
             "GBA: a write that lands clears the error and saves the RAM",
         );
         let st = &mut g.storage;
@@ -389,10 +386,7 @@ fn main() {
         let a_own = join_path(&sdir, &state_file_name(&a_rom, a_id, 0));
         let b_own = join_path(&sdir, &state_file_name(&b_rom, b_id, 0));
         check(a_own != b_own, "two games named Pokemon.gba get different Quick slot files");
-        check(
-            state_file_name(&a_rom, a_id, 3) != state_file_name(&a_rom, a_id, 0),
-            "each slot has its own file",
-        );
+        check(state_file_name(&a_rom, a_id, 3) != state_file_name(&a_rom, a_id, 0), "each slot has its own file");
         // PORT: `a_ours` / `b_ours` are closures at each call (they borrow the core).
         macro_rules! ours {
             ($g:expr) => {
@@ -409,16 +403,10 @@ fn main() {
         // A state an older build wrote under the bare file name, for A.
         let legacy = join_path(&sdir, &legacy_state_file_name(&a_rom, 0));
         check(gba::save_state(&mut a, &legacy, false), "an older build's Quick slot file for A");
-        check(
-            state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == legacy,
-            "A reads its older-build Quick slot",
-        );
+        check(state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id) == legacy, "A reads its older-build Quick slot");
         let p = state_read_path(&sdir, &a_rom, a_id, 0, ours!(a), a_id);
         check(gba::load_state(&mut a, &p), "and loads it");
-        check(
-            state_read_path(&sdir, &b_rom, b_id, 0, ours!(b), b_id) == b_own,
-            "B never reads A's older-build file",
-        );
+        check(state_read_path(&sdir, &b_rom, b_id, 0, ours!(b), b_id) == b_own, "B never reads A's older-build file");
         check(
             !state_delete_paths(&sdir, &b_rom, b_id, 0, ours!(b), b_id).contains(&legacy),
             "B's Delete never removes A's older-build file",
@@ -446,10 +434,7 @@ fn main() {
         check(gb::save_state(&mut g, &path, false), "a GB state saves");
         check(gb::state_is_for(&mut g, &read_file(&path)).unwrap(), "its header names its cart");
         let mut other = boot_gba(&make_gba_rom(&dir, "gba_ident", "", 0, 0x1000, 0));
-        check(
-            !gba::state_is_for(&mut other, &read_file(&path)).unwrap(),
-            "a GBA cart does not claim a GB state",
-        );
+        check(!gba::state_is_for(&mut other, &read_file(&path)).unwrap(), "a GBA cart does not claim a GB state");
     }
 
     println!("=== A hack that differs only past 1 MB keeps its own slots ===");
@@ -486,15 +471,15 @@ fn main() {
         let p = slot_read(&sdir, &mut a);
         check(gba::load_state(&mut a, &p), "and loads it");
         check(slot_read(&sdir, &mut h) == h_own, "the hack still shows its own file");
-        check(slot_dels(&sdir, &mut a) == vec![prior.clone()], "the original's Delete removes the previous build's file");
+        check(
+            slot_dels(&sdir, &mut a) == vec![prior.clone()],
+            "the original's Delete removes the previous build's file",
+        );
 
         // A file under the previous name that says which cart it is for
         std::fs::remove_file(&h_own).unwrap();
         check(gba::save_state(&mut a, &prior, false), "a state naming the original, under the previous name");
-        check(
-            slot_read(&sdir, &mut h) == h_own && !file_exists(&h_own),
-            "the hack's empty slot does not show it",
-        );
+        check(slot_read(&sdir, &mut h) == h_own && !file_exists(&h_own), "the hack's empty slot does not show it");
         check(!slot_dels(&sdir, &mut h).contains(&prior), "the hack's Delete never removes it");
         check(slot_read(&sdir, &mut a) == prior, "the original's slot does");
 
@@ -584,7 +569,8 @@ fn main() {
         let big_hack = make_gba_rom(&dir, "Emerald", "lock-hack", 0, 0x200000, 1);
         let (mut w6, mut w7) = (GameLock::default(), GameLock::default());
         check(
-            open_game(&mut w6, &locks, &big_orig, true) == rfNone && open_game(&mut w7, &locks, &big_hack, true) == rfNone,
+            open_game(&mut w6, &locks, &big_orig, true) == rfNone
+                && open_game(&mut w7, &locks, &big_hack, true) == rfNone,
             "a same-named hack that differs only past 1 MB opens beside the original: its slots are its own",
         );
 
@@ -637,10 +623,7 @@ fn main() {
         let w = GameLock::default();
         let mut c = GameLock::default();
         let unlockable = make_gba_rom(&dir, "Unlockable", "", 0, 0x1000, 0);
-        check(
-            claim_files(&w, &blocked, &unlockable, &mut c) && !c.files.held,
-            "the load goes ahead unlocked",
-        );
+        check(claim_files(&w, &blocked, &unlockable, &mut c) && !c.files.held, "the load goes ahead unlocked");
     }
 
     std::fs::remove_dir_all(&dir).unwrap();

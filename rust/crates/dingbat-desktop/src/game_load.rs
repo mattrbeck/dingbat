@@ -506,7 +506,13 @@ pub mod nimos {
                     name = path[name_pos..].to_string();
                 }
                 break;
-            } else if p[iu] == b'.' && iu > 0 && iu < p.len() - 1 && !is_sep(p[iu - 1]) && p[iu + 1] != b'.' && dot_pos == 0 {
+            } else if p[iu] == b'.'
+                && iu > 0
+                && iu < p.len() - 1
+                && !is_sep(p[iu - 1])
+                && p[iu + 1] != b'.'
+                && dot_pos == 0
+            {
                 dot_pos = iu;
             }
             i -= 1;

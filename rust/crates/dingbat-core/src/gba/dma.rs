@@ -54,7 +54,7 @@ pub fn dma_read(gba: &mut Gba, io_addr: u32) -> u8 {
     let reg = ((io_addr - 0xB0u32) % 12) as isize;
     let ci = channel as usize;
     match reg {
-        8 | 9 => 0u8, // dmacnt_l is write-only
+        8 | 9 => 0u8,                                 // dmacnt_l is write-only
         10 => read(gba.dma.dmacnt_h[ci], 0) & 0xE0u8, // bits 0-4 not readable
         11 => {
             // game_pak (bit 11) not readable for DMA0-2
@@ -133,15 +133,11 @@ pub fn dma_write(gba: &mut Gba, io_addr: u32, value: u8) {
                 if gba.dma.dmacnt_h[ci].start_timing() == 0 {
                     // Immediate: requests the bus DMA_START_DELAY cycles after the
                     // enable write. Each channel requests at its own imm_due.
-                    let due = gba.scheduler.cycles
-                        + gba.bus.cycles as CycleCount
-                        + DMA_START_DELAY as CycleCount;
+                    let due = gba.scheduler.cycles + gba.bus.cycles as CycleCount + DMA_START_DELAY as CycleCount;
                     gba.dma.imm_due[ci] = due;
                     if IMM_IDLE_GRANT {
                         // Another channel armed a moment earlier keeps its own request.
-                        if (gba.bus.sync_bits & 1) == 0
-                            || gba.bus.imm_at < due - DMA_START_DELAY as CycleCount
-                        {
+                        if (gba.bus.sync_bits & 1) == 0 || gba.bus.imm_at < due - DMA_START_DELAY as CycleCount {
                             gba.bus.imm_at = due;
                         }
                     }
@@ -248,10 +244,7 @@ pub fn grant_follows(gba: &mut Gba, channel: isize) -> bool {
         if !gba.dma.dmacnt_h[c].enable() {
             continue;
         }
-        if (ch == 1 || ch == 2)
-            && gba.dma.dmacnt_h[c].start_timing() == 3
-            && gba.apu.dma_channels.sizes[c - 1] >= 16
-        {
+        if (ch == 1 || ch == 2) && gba.dma.dmacnt_h[c].start_timing() == 3 && gba.apu.dma_channels.sizes[c - 1] >= 16 {
             continue;
         }
         return true;
@@ -393,8 +386,7 @@ pub fn fifo_request_due(gba: &mut Gba, f: isize, at: CycleCount) -> bool {
     if next == CycleCount::MAX || ovf < next {
         return false;
     }
-    let period = TIMER_PERIODS[gba.timer.tmcnt[t].frequency() as usize]
-        * (0x10000 - gba.timer.tmd[t] as isize);
+    let period = TIMER_PERIODS[gba.timer.tmcnt[t].frequency() as usize] * (0x10000 - gba.timer.tmd[t] as isize);
     (ovf - next) % period as CycleCount == 0
 }
 
@@ -402,9 +394,7 @@ pub fn fifo_request_due(gba: &mut Gba, f: isize, at: CycleCount) -> bool {
 pub fn fifo_drain(gba: &mut Gba) {
     apu_catchup_all(gba);
     let next_step = apu_next_step(gba);
-    if gba.scheduler.cycles + gba.bus.cycles as CycleCount
-        >= core::cmp::min(gba.scheduler.next_event, next_step)
-    {
+    if gba.scheduler.cycles + gba.bus.cycles as CycleCount >= core::cmp::min(gba.scheduler.next_event, next_step) {
         let inside = gba.bus.in_catch_up;
         catch_up(gba);
         gba.bus.in_catch_up = inside;
@@ -486,8 +476,7 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
     // bits say; the burst's own address (`ctl_src`) still moves as programmed.
     let src_page = bits_range(gba.dma.src[ci], 24, 27);
     let src_in_rom = src_page >= 0x8 && src_page <= 0xD;
-    let delta_source =
-        if src_in_rom { word_size } else { dma_addr_delta(source_control, word_size) };
+    let delta_source = if src_in_rom { word_size } else { dma_addr_delta(source_control, word_size) };
     let delta_ctl = dma_addr_delta(source_control, word_size);
     let delta_dest = dma_addr_delta(dest_ctrl, word_size);
 
@@ -495,8 +484,7 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
     // when defined(dmacount), when defined(hdmalog)
     // Handlers and catch-up run an event at its own cycle, so this is the
     // cycle the burst was requested at (read_open_bus_value).
-    gba.bus.dma_request_at =
-        if gba.bus.dma_deferred { gba.bus.dma_deferred_from } else { gba.scheduler.cycles };
+    gba.bus.dma_request_at = if gba.bus.dma_deferred { gba.bus.dma_deferred_from } else { gba.scheduler.cycles };
     // FIFO_OBUS_TAKEOVER: a sound-FIFO request takes the bus a cycle before its
     // event (defer_fifo_request)
     if FIFO_OBUS_TAKEOVER {
@@ -518,11 +506,7 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
             gba.bus.dma_request_at
         };
         if DMA_SEES_REFILL_FETCH {
-            gba.bus.dma_bus_tail = if nested || gba.bus.in_catch_up {
-                0
-            } else {
-                gba.scheduler.tick_left as isize
-            };
+            gba.bus.dma_bus_tail = if nested || gba.bus.in_catch_up { 0 } else { gba.scheduler.tick_left as isize };
         }
         // and one the CPU has moved on from is not on the bus
         if !nested
@@ -533,18 +517,15 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
         }
     }
     // The cycle the ROM bus changes hands, before burst cycles are charged.
-    gba.bus.dma_grant_now = gba.scheduler.cycles + gba.bus.cycles as CycleCount
-        - (2 - DMA_LEAD_CYCLES) as CycleCount;
+    gba.bus.dma_grant_now = gba.scheduler.cycles + gba.bus.cycles as CycleCount - (2 - DMA_LEAD_CYCLES) as CycleCount;
     gba.bus.dma_first_rom = true;
 
     // CPU->DMA bus hand-off cost. A channel that preempts another mid-burst
     // pays nothing. FIFO_HANDBACK_CHAIN's read and the rest of its burst start
     // with the bus already the DMA's.
     let fifo_burst = start_timing == 3 && (channel == 1 || channel == 2);
-    let chain_read =
-        FIFO_HANDBACK_CHAIN && fifo_burst && matches!(gba.dma.fifo_chain[ci - 1], 1u8 | 3u8);
-    let resumed =
-        FIFO_HANDBACK_CHAIN && fifo_burst && matches!(gba.dma.fifo_chain[ci - 1], 2u8 | 4u8);
+    let chain_read = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(gba.dma.fifo_chain[ci - 1], 1u8 | 3u8);
+    let resumed = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(gba.dma.fifo_chain[ci - 1], 2u8 | 4u8);
     if !nested {
         if gba.dma.chained {
             gba.dma.chained = false;
@@ -560,8 +541,7 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
         // that follows another with the CPU kept off the bus between them
         // (DMA_BUS_BACK_TO_BACK) or halted since (DMA_BUS_WHILE_HALTED)
         if !nested {
-            gba.bus.dma_bus_fresh =
-                !((DMA_BUS_BACK_TO_BACK || DMA_BUS_WHILE_HALTED) && gba.bus.dma_bus_kept);
+            gba.bus.dma_bus_fresh = !((DMA_BUS_BACK_TO_BACK || DMA_BUS_WHILE_HALTED) && gba.bus.dma_bus_kept);
         }
     }
     // start both burst trackers cold, but for a read chained onto the burst
@@ -589,8 +569,7 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
 
     // PORT: computed whatever DMA_READS_CPU_BUS says (Nim declares it under
     // `when DMA_READS_CPU_BUS`); a pure read, used only under that knob.
-    let touches_iwram =
-        bits_range(gba.dma.src[ci], 24, 27) == 3 || bits_range(gba.dma.dst[ci], 24, 27) == 3;
+    let touches_iwram = bits_range(gba.dma.src[ci], 24, 27) == 3 || bits_range(gba.dma.dst[ci], 24, 27) == 3;
     let mut ctl_src = gba.dma.src[ci];
     let mut src_break = false; // the read before was of a block's last unit
     let mut first_xfer: isize = 0;
@@ -677,13 +656,10 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
                         gba.bus.rom_next_addr2 = 1;
                     }
                 }
-                src_break = DMA_ROM_BOUNDARY
-                    && ctl_in_rom
-                    && (ctl_src & 0x1FFFFu32) >= (0x20000 - word_size) as u32;
+                src_break = DMA_ROM_BOUNDARY && ctl_in_rom && (ctl_src & 0x1FFFFu32) >= (0x20000 - word_size) as u32;
                 ctl_src = (ctl_src as isize + delta_ctl) as u32;
                 let src_region = bits_range(src_addr, 24, 27);
-                let src_accessible =
-                    src_region != 0x0 && src_region != 0x1 && src_addr < 0x10000000u32;
+                let src_accessible = src_region != 0x0 && src_region != 0x1 && src_addr < 0x10000000u32;
                 // Only DMA3 can write the gamepak bus; channels 0-2 drop such writes
                 let dst_writable = channel == 3 || gba.dma.dst[ci] < 0x08000000u32;
                 // A source the DMA cannot read still costs its read cycle; the
@@ -775,8 +751,7 @@ pub fn run_channel(gba: &mut Gba, channel: isize, nested: bool) {
                 let l = gba.dma.latch[ci];
                 write_word(gba, d, l);
                 if FIFO_LEVEL_AT_OVERFLOW {
-                    gba.dma.fifo_word_at[ci - 1][0] =
-                        gba.scheduler.cycles + gba.bus.cycles as CycleCount;
+                    gba.dma.fifo_word_at[ci - 1][0] = gba.scheduler.cycles + gba.bus.cycles as CycleCount;
                 }
                 gba.dma.dst[ci] = (gba.dma.dst[ci] as isize + delta_dest) as u32;
                 first_xfer = 1;
@@ -854,9 +829,8 @@ pub fn run_pending(gba: &mut Gba) {
         gba.dma.pending = gba.dma.pending & !((1isize << ch) as u8);
         // FIFO_DMA_WINDOW: a sound FIFO's grant closes the window its request
         // was made in at the CPU's next internal cycles
-        let fifo_window = (gba.bus.sync_bits & 16) != 0
-            && (ch == 1 || ch == 2)
-            && gba.dma.dmacnt_h[c].start_timing() == 3;
+        let fifo_window =
+            (gba.bus.sync_bits & 16) != 0 && (ch == 1 || ch == 2) && gba.dma.dmacnt_h[c].start_timing() == 3;
         if fifo_window {
             gba.bus.sync_bits = gba.bus.sync_bits | 32;
         }
@@ -978,10 +952,8 @@ pub fn run_pending(gba: &mut Gba) {
                         {
                             // Granted inside a run of internal cycles: the rest of them ran
                             // under the burst (bus.idle_window).
-                            let free = core::cmp::min(
-                                held,
-                                core::cmp::max(gba.bus.idle_until - granted_at, 1 as CycleCount),
-                            );
+                            let free =
+                                core::cmp::min(held, core::cmp::max(gba.bus.idle_until - granted_at, 1 as CycleCount));
                             gba.bus.cycles -= free as isize;
                             held -= free;
                             gba.bus.dma_held = 0;
@@ -1021,10 +993,8 @@ pub fn run_pending(gba: &mut Gba) {
                 };
                 gba.interrupts.stall_from = gba.interrupts.stall_to - held;
                 // A recognition due before the CPU stopped is not held back.
-                let stall_start =
-                    if DMA_STALL_FROM_CPU_STOP { gba.interrupts.stall_from } else { granted_at };
-                gba.interrupts.stall_pushed =
-                    gba.scheduler.delay_pending(etInterrupts, stall_start, held);
+                let stall_start = if DMA_STALL_FROM_CPU_STOP { gba.interrupts.stall_from } else { granted_at };
+                gba.interrupts.stall_pushed = gba.scheduler.delay_pending(etInterrupts, stall_start, held);
                 if gba.interrupts.pipe_raised != 0 && gba.interrupts.pipe_at >= stall_start {
                     // Raised under this burst and drained at a transfer boundary before
                     // this span was known: count it from the burst's end instead.
@@ -1038,9 +1008,7 @@ pub fn run_pending(gba: &mut Gba) {
                 } else if gba.interrupts.pipe_raised != 0 && gba.interrupts.pipe_due > stall_start {
                     gba.interrupts.pipe_due += held;
                 }
-                if gba.interrupts.pipe_raised != 0
-                    && gba.scheduler.pending_at(etInterrupts) > gba.interrupts.pipe_due
-                {
+                if gba.interrupts.pipe_raised != 0 && gba.scheduler.pending_at(etInterrupts) > gba.interrupts.pipe_due {
                     // The raise's own check was drained inside the burst
                     // (preempt_point), leaving delay_pending nothing to move.
                     let d = if gba.interrupts.pipe_due > gba.scheduler.cycles {
@@ -1059,11 +1027,7 @@ pub fn run_pending(gba: &mut Gba) {
                             0
                         };
                         let was_set = gba.dma.irq_was_set;
-                        schedule_raise_check(
-                            gba,
-                            was_set,
-                            ahead + pf_extra + IRQ_SYNC_DELAY - fifo_irq_credit,
-                        );
+                        schedule_raise_check(gba, was_set, ahead + pf_extra + IRQ_SYNC_DELAY - fifo_irq_credit);
                     }
                 }
             }
@@ -1082,8 +1046,7 @@ pub fn run_pending(gba: &mut Gba) {
             gba.bus.pf_wait_to = 0;
         }
         if saved == 4 {
-            gba.bus.dma_stall_total +=
-                (gba.scheduler.cycles + gba.bus.cycles as CycleCount - granted_at) as i64;
+            gba.bus.dma_stall_total += (gba.scheduler.cycles + gba.bus.cycles as CycleCount - granted_at) as i64;
         }
         // The CPU (or a paused outer burst) resumes with a nonsequential access.
         gba.bus.dma_active = saved < 4;
@@ -1093,8 +1056,7 @@ pub fn run_pending(gba: &mut Gba) {
         if late_chain {
             // ... so the CPU's stream goes on behind it
             gba.bus.rom_next_addr = late_next;
-            gba.bus.rom_free_since =
-                late_free + (gba.scheduler.cycles + gba.bus.cycles as CycleCount - granted_at);
+            gba.bus.rom_free_since = late_free + (gba.scheduler.cycles + gba.bus.cycles as CycleCount - granted_at);
         }
         if DMA_KEEPS_PREFETCH {
             if saved == 4 && gba.bus.prefetch_on && gba.bus.dma_first_rom && cpu_stream != 1 {

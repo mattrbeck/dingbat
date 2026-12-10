@@ -275,9 +275,7 @@ pub fn psg_sweep_trigger_extra<H: PsgHost>(h: &mut H) -> u8 {
 pub fn gb_env_expire(ch: &mut PsgEnvChannel, extra: isize) {
     ch.volume_envelope_timer = (if ch.period != 0 { ch.period } else { 8u8 }) + extra as u8;
     if ch.period != 0 {
-        if (ch.current_volume < 0xF && ch.envelope_add_mode)
-            || (ch.current_volume > 0 && !ch.envelope_add_mode)
-        {
+        if (ch.current_volume < 0xF && ch.envelope_add_mode) || (ch.current_volume > 0 && !ch.envelope_add_mode) {
             if ch.envelope_add_mode {
                 ch.current_volume += 1;
             } else {
@@ -466,11 +464,7 @@ pub fn sq_trigger<H: PsgHost>(h: &mut H, which: PsgChSel, starting: bool) {
     let nd = h.psg_trigger_deadline(p, extra);
     h.psg_square(which).next_step = nd;
     if !H::PSG_AGB {
-        let sa = if pickup == PSG_NO_STEP {
-            PSG_NO_STEP
-        } else {
-            pickup + extra as CycleCount * h.psg_tick()
-        };
+        let sa = if pickup == PSG_NO_STEP { PSG_NO_STEP } else { pickup + extra as CycleCount * h.psg_tick() };
         h.psg_square(which).start_at = sa;
     }
     if H::PSG_AGB {
@@ -503,8 +497,7 @@ pub fn sweep_tick_len<H: PsgHost>(h: &mut H) -> CycleCount {
 
 #[inline]
 pub fn ch1_sweep_sum(ch: &PsgSweepSquare) -> isize {
-    ch.frequency_shadow as isize
-        + (if ch.negate { -(ch.sweep_operand as isize) } else { ch.sweep_operand as isize })
+    ch.frequency_shadow as isize + (if ch.negate { -(ch.sweep_operand as isize) } else { ch.sweep_operand as isize })
 }
 
 pub fn ch1_sweep_start<H: PsgHost>(h: &mut H, t0: CycleCount) {
@@ -533,10 +526,7 @@ pub fn ch1_sweep_t0<H: PsgHost>(h: &mut H) -> CycleCount {
 pub fn ch1_sweep_arrive<H: PsgHost>(h: &mut H, at: CycleCount) {
     let tick = sweep_tick_len(h);
     let ch = h.psg_ch1();
-    if ch.sweep_check_at != PSG_NO_STEP
-        && ch.sweep_arrived_at != PSG_NO_STEP
-        && at == ch.sweep_arrived_at + 2 * tick
-    {
+    if ch.sweep_check_at != PSG_NO_STEP && ch.sweep_arrived_at != PSG_NO_STEP && at == ch.sweep_arrived_at + 2 * tick {
         ch.sweep_load_at = at + tick + 1;
         ch.sweep_load_kind = SWEEP_LOAD_ARRIVAL;
         ch.sweep_arrived_at = PSG_NO_STEP;
@@ -659,8 +649,8 @@ pub fn ch1_sweep_due<H: PsgHost>(h: &mut H) {
 // GBA only.
 pub fn ch1_sweep_calc(ch: &mut PsgSweepSquare) -> u16 {
     let shifted = ch.frequency_shadow >> ch.shift;
-    let calculated = ch.frequency_shadow as u32
-        + (if ch.negate { -(shifted as isize) } else { shifted as isize }) as u32;
+    let calculated =
+        ch.frequency_shadow as u32 + (if ch.negate { -(shifted as isize) } else { shifted as isize }) as u32;
     if ch.negate {
         ch.negate_used = true;
     }
@@ -817,8 +807,7 @@ pub fn ch1_trigger_sweep<H: PsgHost>(h: &mut H) {
         ch.negate_used = false;
         ch.sweep_stop_at = PSG_NO_STEP;
         if ch.sweep_load_at != PSG_NO_STEP
-            && (ch.sweep_load_kind == SWEEP_LOAD_REASSERT
-                || ch.sweep_load_kind == SWEEP_LOAD_REASSERT_ONLY)
+            && (ch.sweep_load_kind == SWEEP_LOAD_REASSERT || ch.sweep_load_kind == SWEEP_LOAD_REASSERT_ONLY)
         {
             ch.sweep_arrival_after = true;
         } else if !ch1_sweep_trigger_pending(ch) {
@@ -891,10 +880,7 @@ pub fn ch1_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                     let ch = h.psg_ch1();
                     ch.sweep_timer = ch.sweep_period;
                     ch1_sweep_clock(h);
-                } else if old_shift != 0
-                    && h.psg_ch1().shift == 0
-                    && h.psg_ch1().sweep_check_at != PSG_NO_STEP
-                {
+                } else if old_shift != 0 && h.psg_ch1().shift == 0 && h.psg_ch1().sweep_check_at != PSG_NO_STEP {
                     let tick = sweep_tick_len(h);
                     let t0 = ch1_sweep_t0(h);
                     let e = h.psg_edge();
@@ -908,11 +894,8 @@ pub fn ch1_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                 } else if old_shift == 0 && h.psg_ch1().shift != 0 && h.psg_ch1().sweep_frozen != 0 {
                     let tick = sweep_tick_len(h);
                     let left = h.psg_ch1().sweep_frozen as CycleCount - 1;
-                    let wait = if h.psg_cgb() {
-                        left * tick + tick / 2
-                    } else {
-                        core::cmp::max(left * tick, tick) - tick / 2
-                    };
+                    let wait =
+                        if h.psg_cgb() { left * tick + tick / 2 } else { core::cmp::max(left * tick, tick) - tick / 2 };
                     let v = h.gb_apu_edge_before() + wait;
                     let ch = h.psg_ch1();
                     ch.sweep_check_at = v;
@@ -991,8 +974,7 @@ pub fn ch3_catchup_slow<H: PsgHost>(h: &mut H, observer_period: u32) {
         }
     }
     ch.wave_fetched = true;
-    ch.wave_ram_sample_buffer =
-        ch.wave_ram[(ch3_bank_base::<H>(ch) + (ch.wave_ram_position / 2) as isize) as usize];
+    ch.wave_ram_sample_buffer = ch.wave_ram[(ch3_bank_base::<H>(ch) + (ch.wave_ram_position / 2) as isize) as usize];
     ch.next_step += steps * period;
     if H::PSG_AGB {
         ch.arm_delay = period as u32;
@@ -1361,9 +1343,7 @@ pub fn ch4_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
             let old_inc = ch4_inc_period(h);
             let now = h.psg_now();
             let ch = h.psg_ch4();
-            let landed = ch.div_next != PSG_NO_STEP
-                && ch.div_next <= now
-                && (now - ch.div_next) % old_inc == 0;
+            let landed = ch.div_next != PSG_NO_STEP && ch.div_next <= now && (now - ch.div_next) % old_inc == 0;
             ch4_advance_divisor(h);
             let ch = h.psg_ch4();
             let running = ch.div_next != PSG_NO_STEP;
@@ -1403,10 +1383,7 @@ pub fn ch4_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                 let prev_edge = h.psg_ch4().restart_edge;
                 let edge = ch4_restart_edge(h, was_running);
                 if edge == PSG_NO_STEP {
-                } else if was_running
-                    && h.psg_ch4().divisor_code == 0
-                    && psg_noise_slow_restart(h, edge)
-                {
+                } else if was_running && h.psg_ch4().divisor_code == 0 && psg_noise_slow_restart(h, edge) {
                 } else if was_running && !H::PSG_AGB && ch4_held_start_pulse(h, prev_edge, edge) {
                 } else if was_running {
                     ch4_advance_divisor(h);
@@ -1451,19 +1428,35 @@ pub fn psg_read_bits<H: PsgHost>(h: &mut H, nr: isize) -> u8 {
         NR11 => h.psg_ch1().duty << 6,
         NR12 => read_nrx2(h.psg_ch1()),
         NR14 => {
-            if h.psg_ch1().length_enable { 0x40u8 } else { 0u8 }
+            if h.psg_ch1().length_enable {
+                0x40u8
+            } else {
+                0u8
+            }
         }
         NR21 => h.psg_ch2().duty << 6,
         NR22 => read_nrx2(h.psg_ch2()),
         NR24 => {
-            if h.psg_ch2().length_enable { 0x40u8 } else { 0u8 }
+            if h.psg_ch2().length_enable {
+                0x40u8
+            } else {
+                0u8
+            }
         }
         NR30 => {
-            if h.psg_ch3().dac_enabled { 0x80u8 } else { 0u8 }
+            if h.psg_ch3().dac_enabled {
+                0x80u8
+            } else {
+                0u8
+            }
         }
         NR32 => h.psg_ch3().volume_code << 5,
         NR34 => {
-            if h.psg_ch3().length_enable { 0x40u8 } else { 0u8 }
+            if h.psg_ch3().length_enable {
+                0x40u8
+            } else {
+                0u8
+            }
         }
         NR42 => read_nrx2(h.psg_ch4()),
         NR43 => {
@@ -1471,7 +1464,11 @@ pub fn psg_read_bits<H: PsgHost>(h: &mut H, nr: isize) -> u8 {
             (ch.clock_shift << 4) | (ch.width_mode << 3) | ch.divisor_code
         }
         NR44 => {
-            if h.psg_ch4().length_enable { 0x40u8 } else { 0u8 }
+            if h.psg_ch4().length_enable {
+                0x40u8
+            } else {
+                0u8
+            }
         }
         _ => 0u8,
     }

@@ -11,7 +11,9 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::nds::boot::synth_firmware;
-use dingbat_core::nds::cart::{chip_id_for, new_cart, power_on, read_data, read_reg, set_key1_table, word_ready, write_reg};
+use dingbat_core::nds::cart::{
+    chip_id_for, new_cart, power_on, read_data, read_reg, set_key1_table, word_ready, write_reg,
+};
 use dingbat_core::nds::cartcrypt::*;
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::sched::{new_nds_scheduler, next_at, pop_due};
@@ -493,10 +495,15 @@ fn main() {
     {
         println!("firmware user settings");
         let mut fw = synth_firmware();
-        check(user_settings(&new_spi(fw.clone())) == 0x3FF00, "two valid copies: the one whose counter is one more", "");
+        check(
+            user_settings(&new_spi(fw.clone())) == 0x3FF00,
+            "two valid copies: the one whose counter is one more",
+            "",
+        );
         fw[0x3FF00 + 0x10] = fw[0x3FF00 + 0x10] ^ 1;
         check(user_settings(&new_spi(fw.clone())) == 0x3FE00, "a copy with a bad CRC is skipped", "");
-        let n = new_nds(fake_rom(0x20000, saDestroyed, &fake_table()), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+        let n =
+            new_nds(fake_rom(0x20000, saDestroyed, &fake_table()), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
         check(
             n.main_ram[0x3FFC80..0x3FFCF0] == synth_firmware()[0x3FF00..0x3FF70],
             "direct boot copies the current copy to 0x27FFC80",
@@ -568,7 +575,8 @@ fn main() {
         for ap in 0..=2isize {
             let b = 0x3FA00 + ap * 0x100;
             check(
-                fw[(b + 0xE7) as usize] == 0xFF && crc16_0(&fw[b as usize..=(b + 0xFD) as usize]) == fw16(&fw, b + 0xFE) as u16,
+                fw[(b + 0xE7) as usize] == 0xFF
+                    && crc16_0(&fw[b as usize..=(b + 0xFD) as usize]) == fw16(&fw, b + 0xFE) as u16,
                 &format!("access point {}: not configured, CRC valid", ap + 1),
                 "",
             );

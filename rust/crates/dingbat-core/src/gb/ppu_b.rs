@@ -16,8 +16,7 @@ pub fn ppu_handle_stat_interrupt(gb: &mut Gb) {
     set_coincidence_flag(&mut gb.ppu, v);
     if settling
         && gb.ppu.lyc == 153u8
-        && (gb.quirks.lyc_compare_hold
-            || (LYC153_HOLD_DS != 0 && gb.memory.current_speed != 0u8 && gb.cgb_enabled))
+        && (gb.quirks.lyc_compare_hold || (LYC153_HOLD_DS != 0 && gb.memory.current_speed != 0u8 && gb.cgb_enabled))
     {
         set_coincidence_flag(&mut gb.ppu, true);
     }
@@ -32,14 +31,8 @@ pub fn ppu_handle_stat_interrupt(gb: &mut Gb) {
         };
     }
     let en = stat_enables_now(gb);
-    let stat_flag = (irq_ly_of(&gb.ppu) == lyc_sampled_of(gb)
-        && (en & 0x40u8) != 0
-        && src_settled!())
-        || (CGB_LYC153_SRC_HOLD
-            && settling
-            && gb.ppu.lyc == 153u8
-            && (en & 0x40u8) != 0
-            && lyc153_src_held(gb))
+    let stat_flag = (irq_ly_of(&gb.ppu) == lyc_sampled_of(gb) && (en & 0x40u8) != 0 && src_settled!())
+        || (CGB_LYC153_SRC_HOLD && settling && gb.ppu.lyc == 153u8 && (en & 0x40u8) != 0 && lyc153_src_held(gb))
         || (m2_source(gb) && (en & 0x20u8) != 0)
         || ((en & 0x20u8) != 0 && m2_line144(gb))
         || (m0_source(gb) && (en & 0x08u8) != 0)
@@ -63,11 +56,7 @@ pub fn ppu_handle_stat_interrupt(gb: &mut Gb) {
 #[inline]
 pub fn lyc_sample_step_dot(gb: &mut Gb) -> i32 {
     gb_line_end(&gb.ppu)
-        - (if gb.memory.current_speed == 0u8 {
-            STAT_LYC_LY_LEAD_DOTS as i32
-        } else {
-            STAT_LYC_LY_LEAD_DS as i32
-        })
+        - (if gb.memory.current_speed == 0u8 { STAT_LYC_LY_LEAD_DOTS as i32 } else { STAT_LYC_LY_LEAD_DS as i32 })
 }
 
 #[inline(never)]
@@ -219,9 +208,7 @@ pub fn ppu_copy_hdma_block(gb: &mut Gb, in_cpu_cycle: bool, charge_overhead: boo
         ppu_flush_hdma_bytes(gb);
     }
     // PORT: Nim's `fp = gb.fifo_ppu` alias is `gb.ppu` here.
-    let port = VDMA_M3_PORT != 0
-        && lcd_enabled(&gb.ppu)
-        && (mode_flag(&gb.ppu) >= 2u8 || gb.ppu.first_line);
+    let port = VDMA_M3_PORT != 0 && lcd_enabled(&gb.ppu) && (mode_flag(&gb.ppu) >= 2u8 || gb.ppu.first_line);
     if VDMA_M3_PORT != 0 {
         if hold {
             gb.ppu.vdma_held_lost = 0u16;
@@ -374,10 +361,7 @@ pub fn ppu_hdma_wake(gb: &mut Gb, lead_paid: i32) {
     if !gb.ppu.hdma_block_due {
         return;
     }
-    let margin = core::cmp::max(
-        0i32,
-        ((HDMA_WAKE_M0_MARGIN >> (gb.memory.current_speed as isize)) as i32) - lead_paid,
-    );
+    let margin = core::cmp::max(0i32, ((HDMA_WAKE_M0_MARGIN >> (gb.memory.current_speed as isize)) as i32) - lead_paid);
     if gb.ppu.hdma_active
         && (gb.ppu.lcd_status & 3u8) == 0u8
         && (HDMA_WAKE_M0_MARGIN == 0 || gb.ppu.cycle_counter + margin < gb_line_end(&gb.ppu))
@@ -390,9 +374,7 @@ pub fn ppu_hdma_wake(gb: &mut Gb, lead_paid: i32) {
 
 #[inline(always)]
 pub fn hdma_halt_mdots(gb: &mut Gb) -> i32 {
-    (4isize
-        >> ((gb.memory.current_speed ^ (if gb.hdma_switch_stall { 1u8 } else { 0u8 })) as isize))
-        as i32
+    (4isize >> ((gb.memory.current_speed ^ (if gb.hdma_switch_stall { 1u8 } else { 0u8 })) as isize)) as i32
 }
 
 pub fn ppu_hdma_block_untimed(gb: &mut Gb) {
@@ -484,8 +466,7 @@ pub fn win_line_wy(gb: &mut Gb) -> u8 {
     let mut result = gb.ppu.wy_cmp;
     if WIN_LINE_CHECK_DOT_SS != 0 && WIN_CHECK_DEFER_ANY {
         if gb.ppu.win_check_dot >= 0 && gb.memory.current_speed == 0u8 {
-            if ((gb.ppu.win_check_wr & 1u8) != 0
-                && gb.ppu.win_check_dot <= WIN_LINE_CHECK_DOT_SS as i32)
+            if ((gb.ppu.win_check_wr & 1u8) != 0 && gb.ppu.win_check_dot <= WIN_LINE_CHECK_DOT_SS as i32)
                 || ((gb.ppu.win_check_wr & 2u8) != 0
                     && gb.ppu.win_check_dot2 >= 0
                     && gb.ppu.win_check_dot2 <= WIN_LINE_CHECK_DOT_SS as i32)
@@ -528,8 +509,7 @@ pub fn set_mode_flag(gb: &mut Gb, mode: u8) {
         if STAT_MODE3_LAG != 0 || STAT_MODE3_LAG_CGB != 0 {
             gb.ppu.stat_chg_dot = gb.ppu.cycle_counter
                 + (if mode == 3 {
-                    STAT_MODE3_LAG as i32
-                        + (if gb.cgb_enabled { STAT_MODE3_LAG_CGB as i32 } else { 0i32 })
+                    STAT_MODE3_LAG as i32 + (if gb.cgb_enabled { STAT_MODE3_LAG_CGB as i32 } else { 0i32 })
                 } else {
                     0i32
                 });
@@ -570,11 +550,8 @@ pub fn set_mode_flag(gb: &mut Gb, mode: u8) {
         if hdma_since_halt < 0 {
             hdma_since_halt += gb_line_end(&gb.ppu);
         }
-        let hdma_blind_lag = (if gb.memory.current_speed != 0u8 {
-            HDMA_HALT_BLIND_LAG_DS
-        } else {
-            HDMA_HALT_BLIND_LAG
-        }) as i32;
+        let hdma_blind_lag =
+            (if gb.memory.current_speed != 0u8 { HDMA_HALT_BLIND_LAG_DS } else { HDMA_HALT_BLIND_LAG }) as i32;
         if (!hdma_cpu_stopped) || hdma_since_halt <= hdma_blind_lag {
             gb.ppu.hdma_seen_mode = mode;
         }
@@ -587,8 +564,7 @@ pub fn set_mode_flag(gb: &mut Gb, mode: u8) {
             if hdma_cpu_stopped
                 && hdma_halt_first
                 && gb.ppu.cycle_counter >= gb.ppu.hdma_halt_dot
-                && gb.ppu.cycle_counter + HDMA_GRANT_FETCH_DOTS as i32
-                    <= gb.ppu.hdma_halt_dot + hdma_halt_mdots(gb)
+                && gb.ppu.cycle_counter + HDMA_GRANT_FETCH_DOTS as i32 <= gb.ppu.hdma_halt_dot + hdma_halt_mdots(gb)
             {
                 ppu_hdma_halt_takenuest(gb);
                 return;
@@ -616,9 +592,7 @@ pub fn set_mode_flag(gb: &mut Gb, mode: u8) {
                 if since_wake < 0 {
                     since_wake += gb_line_end(&gb.ppu);
                 }
-                if since_wake
-                    <= (HDMA_WAKE_BLIND_DOTS >> (gb.memory.current_speed as isize)) as i32
-                {
+                if since_wake <= (HDMA_WAKE_BLIND_DOTS >> (gb.memory.current_speed as isize)) as i32 {
                     return;
                 }
             }
@@ -655,9 +629,8 @@ pub fn set_mode_flag(gb: &mut Gb, mode: u8) {
             } else if HDMA_STEAL_LEAD_DOTS >= 0 {
                 gb.ppu.hdma_block_due = true;
                 gb.ppu.hdma_due_delay = 0;
-                gb.ppu.hdma_due_deadline = gb.ppu.cycle_counter
-                    + HDMA_STEAL_LEAD_DOTS as i32
-                    + (4isize >> gb.memory.current_speed) as i32;
+                gb.ppu.hdma_due_deadline =
+                    gb.ppu.cycle_counter + HDMA_STEAL_LEAD_DOTS as i32 + (4isize >> gb.memory.current_speed) as i32;
             } else if HDMA_STEAL_DELAY_M != 0 {
                 gb.ppu.hdma_block_due = true;
                 gb.ppu.hdma_due_delay = (HDMA_STEAL_DELAY_M - 1) as i8;
@@ -678,12 +651,7 @@ pub fn ly_advance_line(gb: &mut Gb) {
 #[inline(never)]
 pub fn ly_advance_vblank(gb: &mut Gb) {
     if STAT_LYC_LY_LEAD_ANY && LYC_STEPPED_VBLANK_SHUT != 0 {
-        if (if gb.memory.current_speed == 0u8 {
-            STAT_LYC_LY_LEAD_DOTS
-        } else {
-            STAT_LYC_LY_LEAD_DS
-        }) != 0
-        {
+        if (if gb.memory.current_speed == 0u8 { STAT_LYC_LY_LEAD_DOTS } else { STAT_LYC_LY_LEAD_DS }) != 0 {
             ppu_handle_stat_interrupt(gb);
             return;
         }
@@ -914,10 +882,7 @@ pub fn win_check_now(gb: &mut Gb) {
             return;
         }
     }
-    if lcd_enabled(&gb.ppu)
-        && window_enabled(&gb.ppu)
-        && (gb.ppu.lcd_status & 3u8) != 1u8
-        && gb.ppu.ly == gb.ppu.wy_cmp
+    if lcd_enabled(&gb.ppu) && window_enabled(&gb.ppu) && (gb.ppu.lcd_status & 3u8) != 1u8 && gb.ppu.ly == gb.ppu.wy_cmp
     {
         // PORT: dropped when defined(gb_win_trace)
         // PORT: declared under `when WIN_HEAD_LATE_DOT != 0` in Nim.
@@ -963,11 +928,7 @@ pub fn ppu_latch_wy(gb: &mut Gb, val: u8) {
         }
     }
     gb.ppu.wy_cmp = val;
-    if gb.ppu.ly == val
-        && (gb.ppu.lcd_status & 3u8) != 1u8
-        && lcd_enabled(&gb.ppu)
-        && window_enabled(&gb.ppu)
-    {
+    if gb.ppu.ly == val && (gb.ppu.lcd_status & 3u8) != 1u8 && lcd_enabled(&gb.ppu) && window_enabled(&gb.ppu) {
         gb.ppu.window_trigger = true;
         fifo_arm_window(&mut gb.ppu);
     }
@@ -1027,16 +988,14 @@ pub fn ppu_store_lcdc(gb: &mut Gb, val: u8) {
     if CGB_TDSEL_ANY {
         if (moved & 0x10u8) != 0 && gb.ppu.cgb {
             gb.ppu.tdsel_dot = gb.ppu.cycle_counter
-                + core::cmp::max(0isize, CGB_TDSEL_LATENCY - gb.memory.current_speed as isize)
-                    as i32;
+                + core::cmp::max(0isize, CGB_TDSEL_LATENCY - gb.memory.current_speed as isize) as i32;
         }
     }
     if CGB_MAP_ANY {
         if (moved & 0x48u8) != 0 && gb.ppu.cgb {
             gb.ppu.map_old = (val ^ moved) & 0x48u8;
             gb.ppu.map_dot = gb.ppu.cycle_counter
-                + core::cmp::max(0isize, CGB_MAP_LATENCY - gb.memory.current_speed as isize)
-                    as i32;
+                + core::cmp::max(0isize, CGB_MAP_LATENCY - gb.memory.current_speed as isize) as i32;
         }
     }
     if flip2 {
@@ -1113,10 +1072,7 @@ pub fn sprite_tile_bytes(s: GbSprite, line: u8, sprite_height: isize) -> (u16, u
     }
     let sprite_row = (line as isize - actual_y) & 7;
     if sprite_y_flip(s) {
-        (
-            tile_ptr + ((7 - sprite_row) as u16) * 2,
-            tile_ptr + ((7 - sprite_row) as u16) * 2 + 1,
-        )
+        (tile_ptr + ((7 - sprite_row) as u16) * 2, tile_ptr + ((7 - sprite_row) as u16) * 2 + 1)
     } else {
         (tile_ptr + (sprite_row as u16) * 2, tile_ptr + (sprite_row as u16) * 2 + 1)
     }
@@ -1131,14 +1087,8 @@ pub fn ppu_read(gb: &mut Gb, idx: isize) -> u8 {
             gb.ppu.vram[bank][(idx - 0x8000) as usize]
         }
         0xFE00..=0xFE9F => {
-            let open = cpu_oam_open(
-                &gb.ppu,
-                false,
-                0i32,
-                gb.quirks.oam_read_open_late,
-                gb.memory.current_speed != 0,
-                true,
-            );
+            let open =
+                cpu_oam_open(&gb.ppu, false, 0i32, gb.quirks.oam_read_open_late, gb.memory.current_speed != 0, true);
             // PORT: dropped when defined(gb_oamr_trace)
             if open { gb.ppu.sprite_table[(idx - 0xFE00) as usize] } else { 0xFFu8 }
         }
@@ -1180,9 +1130,7 @@ pub fn ppu_read(gb: &mut Gb, idx: isize) -> u8 {
             if LY153_READ_SPLIT {
                 if gb.ppu.ly == 153u8
                     && gb.ppu.cycle_counter
-                        >= (if gb.cgb_enabled
-                            && (gb.quirks.ly_read_edge_late || gb.memory.current_speed == 1u8)
-                        {
+                        >= (if gb.cgb_enabled && (gb.quirks.ly_read_edge_late || gb.memory.current_speed == 1u8) {
                             LY153_READ_SNAP_CGB as i32
                         } else {
                             LY153_READ_SNAP as i32
@@ -1208,7 +1156,11 @@ pub fn ppu_read(gb: &mut Gb, idx: isize) -> u8 {
         0xFF4A => gb.ppu.wy,
         0xFF4B => gb.ppu.wx,
         0xFF4F => {
-            if gb.cgb_enabled { 0xFEu8 | gb.ppu.vram_bank } else { 0xFFu8 }
+            if gb.cgb_enabled {
+                0xFEu8 | gb.ppu.vram_bank
+            } else {
+                0xFFu8
+            }
         }
         0xFF51..=0xFF54 => 0xFFu8,
         0xFF55 => {
@@ -1234,9 +1186,7 @@ pub fn ppu_read(gb: &mut Gb, idx: isize) -> u8 {
         }
         0xFF6A => {
             if gb.cgb_enabled {
-                0x40u8
-                    | (if gb.ppu.obj_auto_increment { 0x80u8 } else { 0u8 })
-                    | gb.ppu.obj_palette_index
+                0x40u8 | (if gb.ppu.obj_auto_increment { 0x80u8 } else { 0u8 }) | gb.ppu.obj_palette_index
             } else {
                 0xFFu8
             }
@@ -1275,9 +1225,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
                     }
                 }
                 gb.ppu.ly = 0;
-                gb.ppu.cycle_counter = (LCD_ON_HEAD_START as isize
-                    - (4isize >> gb.memory.current_speed))
-                    as i32;
+                gb.ppu.cycle_counter = (LCD_ON_HEAD_START as isize - (4isize >> gb.memory.current_speed)) as i32;
                 if STAT_IRQ_SPLIT {
                     gb.ppu.irq_ly = 0;
                 }
@@ -1298,9 +1246,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
                 hdma_lcd_off_block = lcd_enabled(&gb.ppu)
                     && (val & 0x80u8) == 0u8
                     && gb.ppu.hdma_active
-                    && (HDMA_LCD_OFF_EDGE == 0
-                        || gb.ppu.hdma_block_due
-                        || !ppu_hdma_hblank_level(gb));
+                    && (HDMA_LCD_OFF_EDGE == 0 || gb.ppu.hdma_block_due || !ppu_hdma_hblank_level(gb));
             }
             if CGB_LCDC_LATENCY_ANY {
                 if gb.cgb_enabled && ((gb.ppu.lcd_control ^ val) & 0x80u8) == 0 {
@@ -1326,9 +1272,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
                     } else {
                         if OBJ_ABORT_LATE {
                             let last = gb.ppu.obj_abort_last;
-                            if gb.ppu.cycle_counter > last
-                                && gb.ppu.cycle_counter <= last + OBJ_ABORT_LEAD as i32
-                            {
+                            if gb.ppu.cycle_counter > last && gb.ppu.cycle_counter <= last + OBJ_ABORT_LEAD as i32 {
                                 fifo_obj_abort_late(gb);
                             }
                         }
@@ -1357,8 +1301,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
             ppu_defer_machinery_write(gb, idx, val);
             let en = stat_write_drop_enables(&gb.ppu, val);
             let lyc = gb.ppu.lyc;
-            let lat = (if gb.cgb_enabled { CGB_STAT_ENABLE_LATENCY } else { STAT_ENABLE_LATENCY })
-                as i32;
+            let lat = (if gb.cgb_enabled { CGB_STAT_ENABLE_LATENCY } else { STAT_ENABLE_LATENCY }) as i32;
             stat_drop_arm(gb, en, lyc, lat);
         }
         0xFF42 => {
@@ -1429,8 +1372,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
             gb.memory.write_deferred = true;
             if !latched
                 && (LYC_DROP_BOUNDARY_SKIP == 0
-                    || gb.ppu.cycle_counter + (4i32 >> gb.memory.current_speed)
-                        < gb_line_end(&gb.ppu))
+                    || gb.ppu.cycle_counter + (4i32 >> gb.memory.current_speed) < gb_line_end(&gb.ppu))
             {
                 let en = gb.ppu.lcd_status;
                 stat_drop_arm(gb, en, val, LYC_DROP_LATENCY_DMG as i32);
@@ -1460,12 +1402,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
                 _ => ppu_update_palette(&mut gb.ppu.obp1, val),
             }
             let latency = gb_mixer_latency(gb);
-            mixer_write_repaint(
-                gb,
-                MIXER_PALETTE_BACK as i32,
-                latency,
-                if or_pixel { 1i32 } else { 0i32 },
-            );
+            mixer_write_repaint(gb, MIXER_PALETTE_BACK as i32, latency, if or_pixel { 1i32 } else { 0i32 });
             #[cfg(feature = "test_harness")]
             {
                 if or_pixel {
@@ -1497,8 +1434,7 @@ pub fn ppu_write(gb: &mut Gb, idx: isize, val: u8) {
             // PORT: dropped when defined(gb_win_trace)
             if CGB_WX_LATENCY != 0 {
                 if gb.cgb_enabled
-                    && (gb.quirks.wx_write_late
-                        || (CGB_WX_LATE_SS != 0 && gb.memory.current_speed == 0u8))
+                    && (gb.quirks.wx_write_late || (CGB_WX_LATE_SS != 0 && gb.memory.current_speed == 0u8))
                 {
                     ppu_park_pipeline_write(gb, idx, val);
                 } else {

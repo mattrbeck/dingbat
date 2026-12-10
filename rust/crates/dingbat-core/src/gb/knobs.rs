@@ -66,8 +66,7 @@ const _: () = assert!(
     STAT_IRQ_LEAD == 0 || STAT_LYC_LEAD == 0 || STAT_IRQ_LEAD == STAT_LYC_LEAD,
     "STAT_IRQ_LEAD and STAT_LYC_LEAD drive one domain: set one, or set both equal"
 );
-pub const STAT_DOMAIN_LEAD: isize =
-    if STAT_IRQ_LEAD > STAT_LYC_LEAD { STAT_IRQ_LEAD } else { STAT_LYC_LEAD };
+pub const STAT_DOMAIN_LEAD: isize = if STAT_IRQ_LEAD > STAT_LYC_LEAD { STAT_IRQ_LEAD } else { STAT_LYC_LEAD };
 
 knob!(STAT_READ_SAMPLE: isize = 2);
 knob!(STAT_READ_SAMPLE_DS_ADD: isize = 1);
@@ -81,8 +80,7 @@ knob!(STAT_MODE3_LAG_CGB: isize = 0);
 
 pub const STAT_M0_TAIL_ANY: bool = STAT_M0_FIELD_TAIL != 0 || STAT_M0_FIELD_TAIL_CGB != 0;
 
-pub const STAT_MODE_LAG_ANY: bool =
-    STAT_M0_TAIL_ANY || STAT_MODE3_LAG != 0 || STAT_MODE3_LAG_CGB != 0;
+pub const STAT_MODE_LAG_ANY: bool = STAT_M0_TAIL_ANY || STAT_MODE3_LAG != 0 || STAT_MODE3_LAG_CGB != 0;
 
 pub const STAT_NO_HOLD: i32 = -1024i32;
 
@@ -244,11 +242,8 @@ knob!(CGB_LCDC_MIXER_LATENCY: isize = 1);
 knob!(CGB_LATENCY_CAP: isize = 1);
 pub const CGB_LCDC_LATENCY_ANY: bool = CGB_LCDC_LATENCY != 0;
 pub const CGB_WY_LATENCY_ANY: bool = CGB_WY_LATENCY != 0 || CGB_WY_LATCH_LATENCY != 0;
-pub const CGB_WRITE_LATENCY_ANY: bool = CGB_WX_LATENCY != 0
-    || CGB_SCY_LATENCY != 0
-    || CGB_SCX_LATENCY != 0
-    || CGB_LCDC_LATENCY_ANY
-    || CGB_WY_LATENCY_ANY;
+pub const CGB_WRITE_LATENCY_ANY: bool =
+    CGB_WX_LATENCY != 0 || CGB_SCY_LATENCY != 0 || CGB_SCX_LATENCY != 0 || CGB_LCDC_LATENCY_ANY || CGB_WY_LATENCY_ANY;
 
 knob!(LCD_ON_LINE0_TRIM: i32 = 0);
 knob!(LCD_ON_LINE1_TRIM: i32 = 0);

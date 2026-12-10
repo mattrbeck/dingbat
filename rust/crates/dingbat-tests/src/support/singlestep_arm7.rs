@@ -61,8 +61,8 @@ pub struct CaseResult {
     pub bus_ok: bool,
     pub access_ok: bool,
     pub why: String,
-    pub sig: String,      // what differed, without values (for bucketing)
-    pub psr_xor: u32,     // CPSR/SPSR bits that differ, all PSRs together
+    pub sig: String,  // what differed, without values (for bucketing)
+    pub psr_xor: u32, // CPSR/SPSR bits that differ, all PSRs together
     pub regs_differ: bool,
 }
 
@@ -108,7 +108,14 @@ fn lane(t: &Txn, size: isize, address: u32) -> u32 {
     if size < t.size {
         result = result >> ((address & ((t.size - 1) as u32)) * 8);
     }
-    result & (if size == 1 { 0xFFu32 } else if size == 2 { 0xFFFFu32 } else { 0xFFFFFFFFu32 })
+    result
+        & (if size == 1 {
+            0xFFu32
+        } else if size == 2 {
+            0xFFFFu32
+        } else {
+            0xFFFFFFFFu32
+        })
 }
 
 fn tb_read(gba: &mut Gba, kind: isize, size: isize, address: u32) -> u32 {
@@ -498,7 +505,9 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
     for i in 0..=6 {
         chk!(format!("fiq{}", i + 8), got.fiq[i], want.fiq[i]);
     }
-    for (n, g, w) in [("svc", got.svc, want.svc), ("abt", got.abt, want.abt), ("irq", got.irq, want.irq), ("und", got.und, want.und)] {
+    for (n, g, w) in
+        [("svc", got.svc, want.svc), ("abt", got.abt, want.abt), ("irq", got.irq, want.irq), ("und", got.und, want.und)]
+    {
         chk!(format!("{}13", n), g[0], w[0]);
         chk!(format!("{}14", n), g[1], w[1]);
     }
@@ -537,7 +546,8 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
             let e = mine[i];
             let mask = !((t.size - 1) as u32);
             if e.kind != t.kind || e.size != t.size || (e.address & mask) != (t.address & mask) {
-                bus_why = format!("#{} {}:{}:{:08X}/{}:{}:{:08X}", i, e.kind, e.size, e.address, t.kind, t.size, t.address);
+                bus_why =
+                    format!("#{} {}:{}:{:08X}/{}:{}:{:08X}", i, e.kind, e.size, e.address, t.kind, t.size, t.address);
                 break;
             }
             if t.kind != 0 && (e.data & size_mask(t.size)) != (t.data & size_mask(t.size)) {
@@ -651,7 +661,8 @@ pub fn known_divergence(stem: &str, c: &ArmCase, r: &CaseResult) -> String {
             return "hardware (sst u.mul_rd15, u.mla_rd15): a multiply does not write r15".to_string();
         }
         if rs == 15 || rm == 15 || (acc && rd == 15) {
-            return "hardware (sst u.mul_rm15, u.mul_rs15, u.mla_rn15): r15 as a multiply operand reads PC+8".to_string();
+            return "hardware (sst u.mul_rm15, u.mul_rs15, u.mla_rn15): r15 as a multiply operand reads PC+8"
+                .to_string();
         }
     } else if stem == "arm_mull_mlal" {
         let hi = ((op >> 16) & 15) as isize;

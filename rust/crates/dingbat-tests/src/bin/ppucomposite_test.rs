@@ -17,11 +17,7 @@ fn check(cond: bool, name: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", name);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            name,
-            if detail.len() > 0 { format!("  {}", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", name, if detail.len() > 0 { format!("  {}", detail) } else { String::new() });
         failures.with(|f| f.set(f.get() + 1));
     }
 }
@@ -96,11 +92,7 @@ fn test_pack_domain() {
             }
         }
     }
-    check(
-        mismatches == 0,
-        "no lane leaves [0, 0x1F] and pack == pack_sat",
-        &format!("mismatches={}", mismatches),
-    );
+    check(mismatches == 0, "no lane leaves [0, 0x1F] and pack == pack_sat", &format!("mismatches={}", mismatches));
     // The bound must be tight: brighten must reach exactly 31 and darken exactly 0.
     check(
         max_lane == 0x1F && min_lane == 0,
@@ -226,18 +218,38 @@ fn test_blend_hardware_values(emu: &mut Gba) {
     println!("colour effects round as photographed on hardware");
     const rows: [(isize, isize, isize, isize, isize, isize); 30] = [
         // alpha: (t*EVA + b*EVB) >> 4
-        (1, 7, 9, 2, 28, 16), (1, 7, 9, 0, 28, 15), (1, 7, 9, 1, 28, 16),
-        (1, 5, 6, 18, 29, 16), (1, 5, 6, 13, 31, 15), (1, 5, 6, 14, 31, 16),
-        (1, 11, 9, 7, 21, 16), (1, 11, 9, 0, 28, 15), (1, 11, 9, 1, 28, 16),
-        (1, 20, 0, 11, 0, 11), (1, 20, 0, 3, 0, 3), (1, 20, 0, 10, 0, 10),
+        (1, 7, 9, 2, 28, 16),
+        (1, 7, 9, 0, 28, 15),
+        (1, 7, 9, 1, 28, 16),
+        (1, 5, 6, 18, 29, 16),
+        (1, 5, 6, 13, 31, 15),
+        (1, 5, 6, 14, 31, 16),
+        (1, 11, 9, 7, 21, 16),
+        (1, 11, 9, 0, 28, 15),
+        (1, 11, 9, 1, 28, 16),
+        (1, 20, 0, 11, 0, 11),
+        (1, 20, 0, 3, 0, 3),
+        (1, 20, 0, 10, 0, 10),
         // darken: t*(16-EVY) >> 4
-        (3, 7, 0, 24, 0, 13), (3, 7, 0, 27, 0, 15), (3, 7, 0, 28, 0, 15),
-        (3, 3, 0, 24, 0, 19), (3, 3, 0, 19, 0, 15), (3, 3, 0, 18, 0, 14),
-        (3, 11, 0, 24, 0, 7), (3, 11, 0, 29, 0, 9), (3, 11, 0, 31, 0, 9),
+        (3, 7, 0, 24, 0, 13),
+        (3, 7, 0, 27, 0, 15),
+        (3, 7, 0, 28, 0, 15),
+        (3, 3, 0, 24, 0, 19),
+        (3, 3, 0, 19, 0, 15),
+        (3, 3, 0, 18, 0, 14),
+        (3, 11, 0, 24, 0, 7),
+        (3, 11, 0, 29, 0, 9),
+        (3, 11, 0, 31, 0, 9),
         // brighten: t + ((31-t)*EVY >> 4)
-        (2, 7, 0, 4, 0, 15), (2, 7, 0, 6, 0, 16), (2, 7, 0, 2, 0, 14),
-        (2, 3, 0, 12, 0, 15), (2, 3, 0, 11, 0, 14), (2, 3, 0, 10, 0, 13),
-        (2, 11, 0, 1, 0, 21), (2, 11, 0, 2, 0, 21), (2, 11, 0, 4, 0, 22),
+        (2, 7, 0, 4, 0, 15),
+        (2, 7, 0, 6, 0, 16),
+        (2, 7, 0, 2, 0, 14),
+        (2, 3, 0, 12, 0, 15),
+        (2, 3, 0, 11, 0, 14),
+        (2, 3, 0, 10, 0, 13),
+        (2, 11, 0, 1, 0, 21),
+        (2, 11, 0, 2, 0, 21),
+        (2, 11, 0, 4, 0, 22),
     ];
     let mut bad: Vec<String> = Vec::new();
     for (mode, e1, e2, t, b, want) in rows {
@@ -253,16 +265,7 @@ fn test_blend_hardware_values(emu: &mut Gba) {
         let grey = |v: isize| -> u16 { (v | (v << 5) | (v << 10)) as u16 };
         let got = blend_colors(emu, grey(t), grey(b), mode);
         if got != grey(want) {
-            bad.push(format!(
-                "({}, {}, {}, {}, {}) -> {} want {}",
-                mode,
-                e1,
-                e2,
-                t,
-                b,
-                got as isize & 0x1F,
-                want
-            ));
+            bad.push(format!("({}, {}, {}, {}, {}) -> {} want {}", mode, e1, e2, t, b, got as isize & 0x1F, want));
         }
     }
     check(bad.len() == 0, &format!("all {} photographed rows", rows.len()), &bad.join("; "));
@@ -669,10 +672,7 @@ fn test_window_cover_exhaustive(emu: &mut Gba) {
             if cov != want {
                 bad += 1;
                 if first_bad.len() == 0 {
-                    first_bad = format!(
-                        "x1={} x2={}: window_cover={:?} but {} columns written",
-                        x1, x2, cov, covered
-                    );
+                    first_bad = format!("x1={} x2={}: window_cover={:?} but {} columns written", x1, x2, cov, covered);
                 }
             }
         }
@@ -827,11 +827,7 @@ fn test_uniform_window_fuzz(emu: &mut Gba) {
     // A pool of coordinates that clusters on every boundary the code branches on.
     const EDGES: [isize; 15] = [0, 1, 2, 119, 120, 121, 159, 160, 161, 238, 239, 240, 241, 254, 255];
     fn coord() -> isize {
-        if (nxt() & 1) == 0 {
-            EDGES[(nxt() as isize % EDGES.len() as isize) as usize]
-        } else {
-            (nxt() & 0xFF) as isize
-        }
+        if (nxt() & 1) == 0 { EDGES[(nxt() as isize % EDGES.len() as isize) as usize] } else { (nxt() & 0xFF) as isize }
     }
 
     let mut unsound = 0;
@@ -863,11 +859,7 @@ fn test_uniform_window_fuzz(emu: &mut Gba) {
         // Masks: half the time from a tiny set so different sources collide,
         // half the time fully random.
         fn mask() -> isize {
-            if (nxt() & 1) == 0 {
-                [0isize, 0x1F, 0x07][(nxt() as isize % 3) as usize]
-            } else {
-                (nxt() & 0x1F) as isize
-            }
+            if (nxt() & 1) == 0 { [0isize, 0x1F, 0x07][(nxt() as isize % 3) as usize] } else { (nxt() & 0x1F) as isize }
         }
         fn flag() -> bool {
             (nxt() & 1) == 0
@@ -943,8 +935,7 @@ fn test_uniform_window_fuzz(emu: &mut Gba) {
         compute_line_enables(emu);
         let mut uniform = true;
         for c in 1..240usize {
-            if emu.ppu.line_enables[c] != emu.ppu.line_enables[0]
-                || emu.ppu.line_effects[c] != emu.ppu.line_effects[0]
+            if emu.ppu.line_enables[c] != emu.ppu.line_enables[0] || emu.ppu.line_effects[c] != emu.ppu.line_effects[0]
             {
                 uniform = false;
                 break;
@@ -999,18 +990,12 @@ fn test_uniform_window_fuzz(emu: &mut Gba) {
     check(
         fired > total / 20 && seen_nonuniform > total / 20,
         "the fuzz produced both kinds of line in quantity",
-        &format!(
-            "fast={} truly_uniform={} nonuniform={} of {}",
-            fired, truly_uniform, seen_nonuniform, total
-        ),
+        &format!("fast={} truly_uniform={} nonuniform={} of {}", fired, truly_uniform, seen_nonuniform, total),
     );
     check(
         seen_both_windows > 100 && seen_wrapped_h > 100 && seen_objwin_partial > 100,
         "the fuzz reached both-windows, wrapped-x and partial-OBJ-window cases",
-        &format!(
-            "both={} wrapped={} objwin={}",
-            seen_both_windows, seen_wrapped_h, seen_objwin_partial
-        ),
+        &format!("both={} wrapped={} objwin={}", seen_both_windows, seen_wrapped_h, seen_objwin_partial),
     );
     // Conservative misses are printed, not asserted.
     println!(
@@ -1172,11 +1157,7 @@ fn test_uniform_window_frames(emu: &mut Gba) {
 fn in_winh(h: WINH, col: isize) -> bool {
     let x1 = h.x1() as isize;
     let x2 = h.x2() as isize;
-    if x1 <= x2 {
-        col >= x1 && col < x2
-    } else {
-        col < x2 || col >= x1
-    }
+    if x1 <= x2 { col >= x1 && col < x2 } else { col < x2 || col >= x1 }
 }
 
 struct RefWindow {
@@ -1208,10 +1189,7 @@ fn ref_window(gba: &Gba, col: isize) -> RefWindow {
             eff: gba.ppu.winout.obj_window_color_special_effect(),
         };
     }
-    RefWindow {
-        bits: gba.ppu.winout.outside_enable_bits() & dbg,
-        eff: gba.ppu.winout.outside_color_special_effect(),
-    }
+    RefWindow { bits: gba.ppu.winout.outside_enable_bits() & dbg, eff: gba.ppu.winout.outside_color_special_effect() }
 }
 
 #[derive(Clone, Copy, Default)]

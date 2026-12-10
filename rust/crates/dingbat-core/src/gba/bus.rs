@@ -135,10 +135,7 @@ pub fn write_waitcnt(gba: &mut Gba, w: WAITCNT) {
         gba.bus.pf_paused = true;
         gba.bus.pf_count = have as i8;
         gba.bus.rom_hot = false;
-    } else if w.gamepack_prefetch_buffer()
-        && !gba.bus.prefetch_on
-        && bus_now(gba) > gba.bus.rom_free_since
-    {
+    } else if w.gamepack_prefetch_buffer() && !gba.bus.prefetch_on && bus_now(gba) > gba.bus.rom_free_since {
         gba.bus.rom_next_addr = 1;
         gba.bus.rom_hot = false;
         gba.bus.pf_running = false;
@@ -216,8 +213,7 @@ pub fn rom_access_cycles(gba: &mut Gba, address: u32, is32: bool, fetch: bool) -
             gba.bus.rom_next_addr = address;
         }
     } else if fetch || !ROM_DATA_NONSEQ {
-        seq = address == gba.bus.rom_next_addr
-            && (gba.bus.prefetch_on || contiguous || (fetch && gba.bus.pf_paused));
+        seq = address == gba.bus.rom_next_addr && (gba.bus.prefetch_on || contiguous || (fetch && gba.bus.pf_paused));
     } else {
         seq = address == gba.bus.rom_next_addr && contiguous && (address & 0x1FFFFu32) != 0;
     }
@@ -300,11 +296,7 @@ pub fn rom_fetch_cycles<const is32: bool>(gba: &mut Gba, address: u32, page: isi
     // PORT: dropped when defined(pftrace) / defined(itrace)
     if address == gba.bus.rom_next_addr && (gba.bus.prefetch_on || gba.bus.pf_paused) {
         let unbuffered = ((address + gba.bus.rom_ahead as u32) & 0x1FFFFu32) == 0
-            || (if is32 {
-                (address & 2) != 0 && (gba.bus.pf_paused || now > gba.bus.rom_free_since)
-            } else {
-                false
-            });
+            || (if is32 { (address & 2) != 0 && (gba.bus.pf_paused || now > gba.bus.rom_free_since) } else { false });
         if unbuffered {
             cost = rom_fetch_unbuffered(gba, now, page, if is32 { 2 } else { 1 });
         } else {
@@ -377,11 +369,7 @@ pub fn access_cycles(gba: &mut Gba, address: u32, is32: bool, fetch: bool) -> is
         }
     } else {
         let c = (if is32 { gba.bus.wait32_n[page as usize] } else { gba.bus.wait16_n[page as usize] }) as isize;
-        if gba.bus.contended[page as usize] {
-            contend_cost(gba, address, is32, c)
-        } else {
-            c
-        }
+        if gba.bus.contended[page as usize] { contend_cost(gba, address, is32, c) } else { c }
     }
 }
 
@@ -598,11 +586,7 @@ pub fn oam_store32(gba: &mut Gba, offset: u32, val: u32) {
 #[inline]
 pub fn rom_read8(gba: &mut Gba, address: u32) -> u8 {
     let idx = address & 0x01FFFFFFu32;
-    if idx < gba.bus.rom_len {
-        gba.cartridge.rom[idx as usize]
-    } else {
-        rom_open_bus(idx)
-    }
+    if idx < gba.bus.rom_len { gba.cartridge.rom[idx as usize] } else { rom_open_bus(idx) }
 }
 
 #[inline]
@@ -1031,11 +1015,7 @@ pub fn swap_bios_word(gba: &mut Gba, address: u32) -> u32 {
 }
 
 pub fn swap_low_word(gba: &mut Gba, address: u32) -> u32 {
-    if bits_range(address, 24, 27) == 0x2 {
-        swap_bios_word(gba, address)
-    } else {
-        read_open_bus_word(gba, address)
-    }
+    if bits_range(address, 24, 27) == 0x2 { swap_bios_word(gba, address) } else { read_open_bus_word(gba, address) }
 }
 
 #[inline(never)]

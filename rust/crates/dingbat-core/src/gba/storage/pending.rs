@@ -29,16 +29,10 @@ pub fn flash_candidate(c: u32) -> StorageType {
 
 /// PORT: returns the whole Storage (kind Pending).
 pub fn new_pending_storage(gba: &mut Gba) -> Storage {
-    let mut result = Storage {
-        kind: StorageKind::Pending(PendingStorage::default()),
-        ..Default::default()
-    };
+    let mut result = Storage { kind: StorageKind::Pending(PendingStorage::default()), ..Default::default() };
     // PORT: always non-nil (gba.cartridge)
-    result.pending().eeprom_floor = if true && gba.cartridge.rom_size > 0x1000000 {
-        0x0DFFFF00u32
-    } else {
-        0x0D000000u32
-    };
+    result.pending().eeprom_floor =
+        if true && gba.cartridge.rom_size > 0x1000000 { 0x0DFFFF00u32 } else { 0x0D000000u32 };
     result
 }
 
@@ -101,9 +95,7 @@ pub fn pending_storage_write(gba: &mut Gba, address: u32, value: u8) {
         storage_write(gba, address, value);
         return;
     }
-    if gba.storage.pending_ref().sram_reads >= SRAM_LOAD_READS
-        && gba.storage.candidates & (1u32 << stSRAM.ord()) != 0
-    {
+    if gba.storage.pending_ref().sram_reads >= SRAM_LOAD_READS && gba.storage.candidates & (1u32 << stSRAM.ord()) != 0 {
         settle_storage(gba, stSRAM);
         storage_write(gba, address, value);
     } else {

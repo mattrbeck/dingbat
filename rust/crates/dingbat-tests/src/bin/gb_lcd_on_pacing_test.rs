@@ -44,13 +44,29 @@ fn check(cond: bool, msg: &str) {
 fn program(idle: isize) -> Vec<isize> {
     vec![
         0xF3, // di
-        0xF0, 0x44, 0xFE, 0x90, // wait: ldh a,[LY]; cp 144
-        0x20, 0xFA, //   jr nz,wait
-        0xAF, 0xE0, 0x40, // xor a; ldh [LCDC],a      LCD off in vblank
-        0x01, idle & 0xFF, idle >> 8, // ld bc,idle
-        0x0B, 0x78, 0xB1, 0x20, 0xFB, //   dec bc; ld a,b; or c; jr nz
-        0x3E, 0x91, 0xE0, 0x40, // ld a,$91; ldh [LCDC],a   LCD on
-        0x18, 0xFE, // jr -2
+        0xF0,
+        0x44,
+        0xFE,
+        0x90, // wait: ldh a,[LY]; cp 144
+        0x20,
+        0xFA, //   jr nz,wait
+        0xAF,
+        0xE0,
+        0x40, // xor a; ldh [LCDC],a      LCD off in vblank
+        0x01,
+        idle & 0xFF,
+        idle >> 8, // ld bc,idle
+        0x0B,
+        0x78,
+        0xB1,
+        0x20,
+        0xFB, //   dec bc; ld a,b; or c; jr nz
+        0x3E,
+        0x91,
+        0xE0,
+        0x40, // ld a,$91; ldh [LCDC],a   LCD on
+        0x18,
+        0xFE, // jr -2
     ]
 }
 

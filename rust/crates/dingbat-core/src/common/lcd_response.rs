@@ -240,8 +240,9 @@ pub fn resolve(on: bool, gba: bool, cgb: bool, sgb: bool) -> LcdPanel {
 /// Tolerant parse for config files: `auto` and the panel names are all ON.
 pub fn parse_enabled(s: &str) -> bool {
     match s {
-        "auto" | "on" | "true" | "yes" | "dmg" | "cgb" | "gbc" | "agb" | "agb001" | "gba" | "ags" | "ags101"
-        | "sp" => true,
+        "auto" | "on" | "true" | "yes" | "dmg" | "cgb" | "gbc" | "agb" | "agb001" | "gba" | "ags" | "ags101" | "sp" => {
+            true
+        }
         _ => false,
     }
 }

@@ -57,9 +57,7 @@ pub fn load_cpu_state(cpu: &mut GbCpu, r: &mut Reader, rev: u32) -> Result<(), S
     cpu.locked = if rev >= 4 { r.read_bool()? } else { false };
     cpu.stopped = if rev >= 6 { r.read_bool()? } else { false };
     if cpu.stopped && !(cpu.halted && cpu.locked) {
-        return Err(state_error(
-            "save state has the CPU in STOP mode without the halt that goes with it",
-        ));
+        return Err(state_error("save state has the CPU in STOP mode without the halt that goes with it"));
     }
     cpu.cached_hl = -1; // per-instruction scratch
     cpu.ime_set_cycle = 0; // ditto
@@ -604,11 +602,7 @@ pub fn save_apu_state(gb: &mut Gb, w: &mut Writer) {
     }
     // rev 10
     for ch in [&gb.apu.channel1.base, &gb.apu.channel2] {
-        write_deadline(
-            w,
-            if ch.start_at != GB_NO_STEP && ch.start_at >= now { ch.start_at } else { GB_NO_STEP },
-            now,
-        );
+        write_deadline(w, if ch.start_at != GB_NO_STEP && ch.start_at >= now { ch.start_at } else { GB_NO_STEP }, now);
     }
     // rev 11
     let edge = gb.apu.channel4.restart_edge;
@@ -617,11 +611,7 @@ pub fn save_apu_state(gb: &mut Gb, w: &mut Writer) {
     // rev 12
     let arrived = gb.apu.channel1.sweep_arrived_at;
     let tick = gb_apu_tick(gb);
-    write_deadline(
-        w,
-        if arrived != GB_NO_STEP && arrived + 2 * tick >= now { arrived } else { GB_NO_STEP },
-        now,
-    );
+    write_deadline(w, if arrived != GB_NO_STEP && arrived + 2 * tick >= now { arrived } else { GB_NO_STEP }, now);
 }
 
 /// A rev <= 8 state's sweep unit.
@@ -721,11 +711,7 @@ pub fn load_apu_state(gb: &mut Gb, r: &mut Reader, rev: u32) -> Result<(), State
         gb.apu.env_late_pending = if rev >= 8 { r.read_bool()? } else { false };
         if rev < 8 {
             let odd_next = (gb.apu.frame_sequencer_stage & 1) == 1;
-            for ch in [
-                &mut gb.apu.channel1.base.base,
-                &mut gb.apu.channel2.base,
-                &mut gb.apu.channel4.base,
-            ] {
+            for ch in [&mut gb.apu.channel1.base.base, &mut gb.apu.channel2.base, &mut gb.apu.channel4.base] {
                 if ch.env_extra_tick != 0 {
                     ch.env_extra_tick = if odd_next { 1u8 } else { 2u8 };
                 }
@@ -746,17 +732,12 @@ pub fn load_apu_state(gb: &mut Gb, r: &mut Reader, rev: u32) -> Result<(), State
         for ch in [&mut gb.apu.channel1.base, &mut gb.apu.channel2] {
             ch.start_at = if rev >= 10 { read_deadline(r, now, "start_at")? } else { GB_NO_STEP };
         }
-        gb.apu.channel4.restart_edge =
-            if rev >= 11 { read_deadline(r, now, "ch4.restart_edge")? } else { GB_NO_STEP };
+        gb.apu.channel4.restart_edge = if rev >= 11 { read_deadline(r, now, "ch4.restart_edge")? } else { GB_NO_STEP };
         gb.apu.channel1.sweep_arrived_at =
             if rev >= 12 { read_deadline(r, now, "ch1.sweep_arrived_at")? } else { GB_NO_STEP };
     } else {
         gb.apu.div_skip = false;
-        for ch in [
-            &mut gb.apu.channel1.base.base,
-            &mut gb.apu.channel2.base,
-            &mut gb.apu.channel4.base,
-        ] {
+        for ch in [&mut gb.apu.channel1.base.base, &mut gb.apu.channel2.base, &mut gb.apu.channel4.base] {
             ch.env_extra_tick = 0;
         }
         ch1_sweep_from_rev8(&mut gb.apu.channel1);
@@ -1092,10 +1073,7 @@ pub fn check_sched_state(s: &Scheduler) -> Result<(), StateError> {
     }
     for ev in s.events() {
         if ev.cycles - s.cycles > MAX_EVENT_HORIZON {
-            return Err(state_error(&format!(
-                "save state scheduler event {:?} is behind the clock",
-                ev.kind
-            )));
+            return Err(state_error(&format!("save state scheduler event {:?} is behind the clock", ev.kind)));
         }
     }
     Ok(())
@@ -1433,16 +1411,7 @@ pub fn state_bytes(gb: &mut Gb, thumbnail: bool) -> Vec<u8> {
         let cs = gb_rom_checksum(gb);
         let sz = gb_rom_size(gb);
         let thumb = gb_thumbnail(gb);
-        make_state_bytes(
-            ckGB,
-            cs,
-            sz,
-            &payload,
-            &thumb,
-            GB_THUMB_W as u16,
-            GB_THUMB_H as u16,
-            WholeRom::default(),
-        )
+        make_state_bytes(ckGB, cs, sz, &payload, &thumb, GB_THUMB_W as u16, GB_THUMB_H as u16, WholeRom::default())
     } else {
         let cs = gb_rom_checksum(gb);
         let sz = gb_rom_size(gb);

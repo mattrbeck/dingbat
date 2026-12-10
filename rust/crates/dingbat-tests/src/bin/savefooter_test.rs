@@ -118,10 +118,7 @@ fn main() {
         let cart = &gb.cartridge;
         check(
             cart.mbc3_ref().rtc_live == [6u8, 11, 4, 101, 0],
-            &format!(
-                "48-byte footer: 90061 s of catch-up lands on 6/11/4/101 (got {:?})",
-                cart.mbc3_ref().rtc_live
-            ),
+            &format!("48-byte footer: 90061 s of catch-up lands on 6/11/4/101 (got {:?})", cart.mbc3_ref().rtc_live),
         );
         check(cart.mbc3_ref().rtc_latched == [1u8, 2, 3, 4, 5], "latched registers load as stated, un-caught-up");
         check(cart.ram[100] == ((100 * 3 + 7) & 0xFF) as u8, "RAM loads alongside the footer");

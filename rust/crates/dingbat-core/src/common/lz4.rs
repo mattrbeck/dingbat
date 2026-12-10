@@ -92,8 +92,7 @@ pub fn lz4_compress(s: &[u8]) -> Vec<u8> {
                 let lit_len = m_start - anchor;
                 // measure the match forward
                 let mut m_len = MIN_MATCH_LEN;
-                while m_start + m_len + 8 <= match_limit
-                    && read_u64(s, m_cand + m_len) == read_u64(s, m_start + m_len)
+                while m_start + m_len + 8 <= match_limit && read_u64(s, m_cand + m_len) == read_u64(s, m_start + m_len)
                 {
                     m_len += 8;
                 }

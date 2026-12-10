@@ -44,19 +44,19 @@ struct Ring {
      * only (a clip's replay, which is not heard), 2 nowhere (its silent
      * pre-roll), 3 both (Record, which captures what is heard). */
     mode: i32,
-    cap: Vec<f32>,     /* PORT: g_cap + g_cap_alloc */
-    cap_frames: usize, /* frames held */
-    target: i32,       /* ~33 ms; slow motion asks for more (DRC_TARGET) */
-    free: i32,         /* fast-forward: no rate control, play what is there */
-    primed: i32,       /* playing; else waiting for the ring to refill */
-    fill: f64,         /* smoothed depth */
-    t: f64,            /* position between hist[1] and hist[2] */
-    integ: f64,        /* the clocks' steady offset, learnt */
+    cap: Vec<f32>,       /* PORT: g_cap + g_cap_alloc */
+    cap_frames: usize,   /* frames held */
+    target: i32,         /* ~33 ms; slow motion asks for more (DRC_TARGET) */
+    free: i32,           /* fast-forward: no rate control, play what is there */
+    primed: i32,         /* playing; else waiting for the ring to refill */
+    fill: f64,           /* smoothed depth */
+    t: f64,              /* position between hist[1] and hist[2] */
+    integ: f64,          /* the clocks' steady offset, learnt */
     hist: [[f32; 2]; 4], /* x[-1], x[0], x[1], x[2] for Catmull-Rom */
     underruns: u32,
-    gain: f32,         /* of the sound being read, fading in */
-    tail: [f32; 2],    /* the sample a fade-out starts from */
-    tail_left: i32,    /* frames of it still to come */
+    gain: f32,      /* of the sound being read, fading in */
+    tail: [f32; 2], /* the sample a fade-out starts from */
+    tail_left: i32, /* frames of it still to come */
 }
 
 static RING: Mutex<Ring> = Mutex::new(Ring {

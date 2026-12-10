@@ -194,9 +194,7 @@ pub fn volume_step(ch: &mut PsgEnvChannel) {
         }
         if ch.volume_envelope_timer == 0 {
             ch.volume_envelope_timer = ch.period;
-            if (ch.current_volume < 0xF && ch.envelope_add_mode)
-                || (ch.current_volume > 0 && !ch.envelope_add_mode)
-            {
+            if (ch.current_volume < 0xF && ch.envelope_add_mode) || (ch.current_volume > 0 && !ch.envelope_add_mode) {
                 if ch.envelope_add_mode {
                     ch.current_volume += 1;
                 } else {

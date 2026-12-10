@@ -1,9 +1,9 @@
 //! Port of src/dingbat/nds/nds.nim (one namespace with nds.nim's includes).
 
+use crate::nds::sched::{FRAME_CYCLES, HBLANK_CYCLES, LINE_CYCLES, LINES, VISIBLE_LINES};
+use crate::nds::timing::NO_ADDR;
 use crate::nds::*;
 use crate::nds::{boot::*, bus7::*, bus9::*};
-use crate::nds::sched::{FRAME_CYCLES, HBLANK_CYCLES, LINES, LINE_CYCLES, VISIBLE_LINES};
-use crate::nds::timing::NO_ADDR;
 use core::cmp::{max, min};
 
 // DTLB_SIZE, DT_DTCM, DT_MAIN, DT_UNC, DT_BUF, DTLB_LOG and the types
@@ -318,8 +318,7 @@ pub fn on_line_end(n: &mut Nds) {
     n.line_start = n.sched.now;
     // the next line 192, for a write stalled behind a pending swap
     let to_vblank = (VISIBLE_LINES - n.gpu.vcount + LINES) % LINES;
-    n.gpu3d.next_vblank =
-        n.line_start + (if to_vblank == 0 { LINES } else { to_vblank }) as i64 * LINE_CYCLES as i64;
+    n.gpu3d.next_vblank = n.line_start + (if to_vblank == 0 { LINES } else { to_vblank }) as i64 * LINE_CYCLES as i64;
     gpu::start_line(n);
     if n.gpu.vcount == VISIBLE_LINES {
         n.gpu.in_vblank = true;
@@ -491,25 +490,15 @@ pub fn new_nds(
 /// PORT: Nim raises IOError from readFile to the caller; here an
 /// unreadable file (one that exists but cannot be read) panics.
 pub fn load_nds(rom_path: &str, bios_dir: &str, boot: NdsBoot) -> Box<Nds> {
-    let dir = if bios_dir.len() > 0 {
-        bios_dir.to_string()
-    } else {
-        std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default()
-    };
+    let dir =
+        if bios_dir.len() > 0 { bios_dir.to_string() } else { std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default() };
     let join = |f: &str| std::path::Path::new(&dir).join(f).to_string_lossy().into_owned();
     let read = |p: &str| read_file_bytes(p).unwrap_or_else(|e| panic!("{}: {}", p, e));
     let rom = read(rom_path);
     let bios9 = read(&join("bios9.bin"));
     let bios7 = read(&join("bios7.bin"));
     let firmware = read(&join("firmware.bin"));
-    new_nds(
-        rom,
-        bios9,
-        bios7,
-        firmware,
-        std::env::var("DINGBAT_NDS_HLE").unwrap_or_default() == "1",
-        boot,
-    )
+    new_nds(rom, bios9, bios7, firmware, std::env::var("DINGBAT_NDS_HLE").unwrap_or_default() == "1", boot)
 }
 
 // ---------------------------------------------------------------------------
@@ -563,17 +552,10 @@ pub fn sleep_for(n: &mut Nds, cycles: i64) {
 
 #[inline(never)]
 pub fn slice_cut(n: &mut Nds) -> i64 {
-    let wakes = if n.long_h9 {
-        <Arm9Bus as ArmBus>::irq_wake(n)
-    } else {
-        <Arm7Bus as ArmBus>::irq_wake(n)
-    };
+    let wakes = if n.long_h9 { <Arm9Bus as ArmBus>::irq_wake(n) } else { <Arm7Bus as ArmBus>::irq_wake(n) };
     if wakes || sched::next_at(&n.sched) != n.long_next || asleep(n) {
         let c = max(n.sched.now, n.slice_from);
-        n.cut_at = min(
-            n.cut_at,
-            n.slice_from + SLICE as i64 * ((c - n.slice_from) / SLICE as i64 + 1),
-        );
+        n.cut_at = min(n.cut_at, n.slice_from + SLICE as i64 * ((c - n.slice_from) / SLICE as i64 + 1));
     }
     n.cut_at
 }

@@ -13,12 +13,10 @@
 //! inside run_net_core and read the NetCore through the core (`net_of`).
 use super::*;
 use crate::common::linkproto::{
-    encode_bye, encode_clock, encode_hello, encode_reply, encode_transfer, kind, next,
-    LinkHello, LinkMsg, LinkDecoder, LinkProtoError, LinkTransfer, MsgBye, MsgClock, MsgHello,
-    MsgReply, MsgTransfer, LINKPROTO_VERSION, LINK_BYE_MISMATCH,
-    LINK_CLOCK_BLOCKED, LINK_CLOCK_PAUSED, LINK_CLOCK_SO, LINK_MODE_GPIO, LINK_MODE_JOYBUS,
-    LINK_MODE_MULTI, LINK_MODE_NORMAL32, LINK_MODE_NORMAL8, LINK_MODE_UART,
-    LINK_REPLY_LISTENING, LINK_SYSTEM_GBA,
+    LINK_BYE_MISMATCH, LINK_CLOCK_BLOCKED, LINK_CLOCK_PAUSED, LINK_CLOCK_SO, LINK_MODE_GPIO, LINK_MODE_JOYBUS,
+    LINK_MODE_MULTI, LINK_MODE_NORMAL8, LINK_MODE_NORMAL32, LINK_MODE_UART, LINK_REPLY_LISTENING, LINK_SYSTEM_GBA,
+    LINKPROTO_VERSION, LinkDecoder, LinkHello, LinkMsg, LinkProtoError, LinkTransfer, MsgBye, MsgClock, MsgHello,
+    MsgReply, MsgTransfer, encode_bye, encode_clock, encode_hello, encode_reply, encode_transfer, kind, next,
 };
 use std::collections::VecDeque;
 
@@ -82,7 +80,7 @@ pub use NetAdvance::*;
 /// rollback and confirmed/corrected against arriving REPLYs.
 #[derive(Clone, Copy, Default)]
 pub struct RoundEntry {
-    pub cycle: i64,      // transfer start S (the round's key)
+    pub cycle: i64, // transfer start S (the round's key)
     pub mode: u8,
     pub peer_data: u32,  // the peer word we latched (predicted or real)
     pub listening: bool, // peer-was-listening flag we latched
@@ -149,9 +147,9 @@ pub struct NetCore {
     pub phase: NetPhase,
     pub round_cycle: i64, // transfer start S (master: ours; slave: from wire)
     pub round_duration: isize,
-    pub round_mode: u8,   // wire transfer mode (LINK_MODE_*)
-    pub round_out: u32,   // our sampled outgoing word
-    pub round_in: u32,    // the peer's word
+    pub round_mode: u8,        // wire transfer mode (LINK_MODE_*)
+    pub round_out: u32,        // our sampled outgoing word
+    pub round_in: u32,         // the peer's word
     pub round_listening: bool, // peer was in a compatible mode (REPLY flag)
     pub got_reply: bool,
     pub reply_wait: bool, // completion fired at S+D with no REPLY: clock parked
@@ -162,13 +160,13 @@ pub struct NetCore {
     pub stalled: bool,  // "Waiting for your friend" telemetry
     pub stall_count: isize,
     // ---- speculative execution (GGPO-style rollback) ----
-    pub speculative: bool,    // OFF: everything below is inert
-    pub window_cycles: i64,   // bound on how far ahead of confirmed we may run
-    pub has_mastered: bool,   // this side initiates transfers (widens its lead)
-    pub round_predicted: bool, // the in-flight round's completion was a prediction
-    pub replaying: bool,      // inside rollback re-emulation (suppress the outbox)
-    pub replay_cursor: isize, // next round_log index to re-supply during replay
-    pub confirmed_cycle: i64, // rounds up to here are confirmed by the peer
+    pub speculative: bool,                 // OFF: everything below is inert
+    pub window_cycles: i64,                // bound on how far ahead of confirmed we may run
+    pub has_mastered: bool,                // this side initiates transfers (widens its lead)
+    pub round_predicted: bool,             // the in-flight round's completion was a prediction
+    pub replaying: bool,                   // inside rollback re-emulation (suppress the outbox)
+    pub replay_cursor: isize,              // next round_log index to re-supply during replay
+    pub confirmed_cycle: i64,              // rounds up to here are confirmed by the peer
     pub checkpoints: VecDeque<Checkpoint>, // one frame-boundary snapshot per frame
     pub round_log: Vec<RoundEntry>,        // rounds latched since confirmed_cycle
     pub input_log: Vec<InputEvent>,        // host keypresses since confirmed_cycle
@@ -181,7 +179,7 @@ pub struct NetCore {
     pub force_wrong: isize,           // test hook: mispredict the next N rounds
     pub pred_hits: isize,
     pub pred_misses: isize,
-    pub rollbacks: isize, // telemetry
+    pub rollbacks: isize,      // telemetry
     pub replay_cycles: i64,    // total cycles re-emulated by rollbacks
     pub replay_overrun: isize, // times replay ran past the log (lossy idle-latch fallback)
     /// PORT: what stands in for this NetCore while it travels with its core
@@ -505,8 +503,7 @@ fn slave_finish(nc: &mut NetCore) {
                 if is32 {
                     nc.gba.serial.siodata32 = nc.round_in;
                 } else {
-                    nc.gba.serial.siodata8 =
-                        (nc.gba.serial.siodata8 & 0xFF00u16) | (nc.round_in & 0xFF) as u16;
+                    nc.gba.serial.siodata8 = (nc.gba.serial.siodata8 & 0xFF00u16) | (nc.round_in & 0xFF) as u16;
                 }
                 // GBATEK: the master's clock shifts both registers whether or not the
                 // slave started; the slave only gets busy-clear/IRQ if it did.
@@ -529,13 +526,8 @@ fn slave_sample(nc: &mut NetCore) {
         mine = nc.gba.serial.siodata8 as u32;
     }
     nc.round_out = mine;
-    let msg = encode_reply(
-        now(nc),
-        nc.round_cycle,
-        nc.round_mode,
-        if listening { LINK_REPLY_LISTENING } else { 0u8 },
-        mine,
-    );
+    let msg =
+        encode_reply(now(nc), nc.round_cycle, nc.round_mode, if listening { LINK_REPLY_LISTENING } else { 0u8 }, mine);
     send_msg(nc, msg);
     if listening {
         nc.gba.serial.siocnt = nc.gba.serial.siocnt | 0x0080u16; // children show busy
@@ -570,13 +562,7 @@ fn immediate_reply(nc: &mut NetCore, m: LinkTransfer) {
         }
         _ => {}
     }
-    let msg = encode_reply(
-        now(nc),
-        m.clock,
-        m.mode,
-        if listening { LINK_REPLY_LISTENING } else { 0u8 },
-        mine,
-    );
+    let msg = encode_reply(now(nc), m.clock, m.mode, if listening { LINK_REPLY_LISTENING } else { 0u8 }, mine);
     send_msg(nc, msg);
 }
 
@@ -622,11 +608,7 @@ fn handle_remote_transfer(nc: &mut NetCore, m: LinkTransfer) {
 /// Local start-bit rising edge: send TRANSFER and schedule our own
 /// completion through the normal etSerial path.
 fn master_start(nc: &mut NetCore, mode: u8) {
-    let dur = if mode == WIRE_MULTI {
-        multi_transfer_cycles(&mut nc.gba)
-    } else {
-        normal_transfer_cycles(&mut nc.gba)
-    };
+    let dur = if mode == WIRE_MULTI { multi_transfer_cycles(&mut nc.gba) } else { normal_transfer_cycles(&mut nc.gba) };
     nc.has_mastered = true; // initiators get the speculative lead
     nc.phase = npMasterWait;
     nc.round_cycle = now(nc);
@@ -849,8 +831,7 @@ fn rollback_and_replay(nc: &mut NetCore, from_cycle: i64) {
     // Cursor at the first round that re-fires (see replay_start).
     let start_cycle = replay_start(&cp);
     nc.replay_cursor = 0;
-    while nc.replay_cursor < nc.round_log.len() as isize
-        && nc.round_log[nc.replay_cursor as usize].cycle < start_cycle
+    while nc.replay_cursor < nc.round_log.len() as isize && nc.round_log[nc.replay_cursor as usize].cycle < start_cycle
     {
         nc.replay_cursor += 1;
     }
@@ -905,18 +886,12 @@ fn handle_hello(nc: &mut NetCore, m: LinkHello) {
     if m.version != LINKPROTO_VERSION {
         reject_hello(
             nc,
-            format!(
-                "protocol version mismatch (you have {}, your friend has {})",
-                LINKPROTO_VERSION, m.version
-            ),
+            format!("protocol version mismatch (you have {}, your friend has {})", LINKPROTO_VERSION, m.version),
         );
     } else if m.system != LINK_SYSTEM_GBA {
         reject_hello(nc, format!("emulated-system mismatch (your friend's system {})", m.system));
     } else if m.unit as isize == nc.id {
-        reject_hello(
-            nc,
-            format!("both sides claim unit {} (one must host, the other join)", nc.id),
-        );
+        reject_hello(nc, format!("both sides claim unit {} (one must host, the other join)", nc.id));
     } else if m.rom_crc != nc.rom_crc && nc.strict_crc {
         reject_hello(
             nc,
@@ -1063,11 +1038,7 @@ pub fn remote_sio_driver_siocnt_status(gba: &mut Gba, mode: SioMode) -> u16 {
         smNormal8 | smNormal32 => {
             // SI = the peer's last reported SO while it is in a normal mode; else high.
             let nc = net_of(gba);
-            if peer_in_normal(nc) {
-                if nc.peer_so { 0x0004u16 } else { 0x0000u16 }
-            } else {
-                0x0004u16
-            }
+            if peer_in_normal(nc) { if nc.peer_so { 0x0004u16 } else { 0x0000u16 } } else { 0x0004u16 }
         }
         _ => sio_driver_siocnt_status(gba, mode),
     }

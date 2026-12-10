@@ -1,12 +1,11 @@
 //! Port of src/dingbat/nds/bus9.nim (one namespace with nds.nim's includes).
 
-use crate::nds::*;
-use crate::nds::{boot::*, bus7::*, nds::*};
 use crate::nds::cpu::{arm_fixed, exec_arm_k, exec_thumb_k, thumb_fixed};
 use crate::nds::timing::{
-    BRANCH9, FILL_BIOS, FILL_MAIN, IC_ONE, NO_ADDR, PERM_PRIV_R, PERM_PRIV_W, PERM_USER_R, PERM_USER_W,
-    WBUF_WRITE,
+    BRANCH9, FILL_BIOS, FILL_MAIN, IC_ONE, NO_ADDR, PERM_PRIV_R, PERM_PRIV_W, PERM_USER_R, PERM_USER_W, WBUF_WRITE,
 };
+use crate::nds::*;
+use crate::nds::{boot::*, bus7::*, nds::*};
 use core::cmp::max;
 
 // `armv5(Arm9Bus)` is `<Arm9Bus as ArmBus>::ARMV5` (true), below.
@@ -569,10 +568,18 @@ pub fn pu_refuse9(n: &mut Nds, a: u32, kind: isize, key: u32) -> bool {
     let priv_ = (key & 0x8000_0000u32) == 0;
     let need = match kind {
         2 => {
-            if priv_ { PERM_PRIV_W } else { PERM_USER_W }
+            if priv_ {
+                PERM_PRIV_W
+            } else {
+                PERM_USER_W
+            }
         }
         _ => {
-            if priv_ { PERM_PRIV_R } else { PERM_USER_R }
+            if priv_ {
+                PERM_PRIV_R
+            } else {
+                PERM_USER_R
+            }
         }
     };
     if timing::allowed(&n.tm, &n.cp15, a, need, kind == 0) {
@@ -783,7 +790,11 @@ pub fn read9<const width: isize, const timed: bool, const cpu: bool>(n: &mut Nds
             slot2_read::<width>(n, a, true)
         }
         0xFF => {
-            if a >= 0xFFFF0000u32 { rd!(n.bios9, (a & 0xFFF) as isize) } else { 0u32 }
+            if a >= 0xFFFF0000u32 {
+                rd!(n.bios9, (a & 0xFFF) as isize)
+            } else {
+                0u32
+            }
         }
         _ => {
             note_unmapped(n, "arm9", a, false);
@@ -979,7 +990,10 @@ pub fn ic_code<const width: isize>(n: &mut Nds, a: u32) -> u32 {
             let j = (a & 31) as usize;
             let c = &n.tm.iline[slot as usize].code;
             if width == 32 {
-                return (c[j] as u32) | ((c[j + 1] as u32) << 8) | ((c[j + 2] as u32) << 16) | ((c[j + 3] as u32) << 24);
+                return (c[j] as u32)
+                    | ((c[j + 1] as u32) << 8)
+                    | ((c[j + 2] as u32) << 16)
+                    | ((c[j + 3] as u32) << 24);
             } else {
                 return (c[j] as u32) | ((c[j + 1] as u32) << 8);
             }
@@ -1186,23 +1200,18 @@ pub fn fetch_next9<const size: u32>(n: &mut Nds, a: u32) -> bool {
         && (a & 0xFFFu32) != 0
         && (n.fitcm9
             || (timing::hit_line(&mut n.tm.icache, a)
-                && ((a >> 24) != 0x02
-                    || n.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] == 0
-                    || line_clean9(n, a))))
+                && ((a >> 24) != 0x02 || n.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] == 0 || line_clean9(n, a))))
 }
 
 #[inline(always)]
 pub fn fetch_jump9(n: &mut Nds, a: u32) -> bool {
     (a >> 12) == (n.fline9 >> 7)
-        && ((a >> 12)
-            | (if (n.arm9.cpsr & 0x1F) == 0x10 && !n.arm9.bank_xfer { 0x8000_0000u32 } else { 0u32 }))
+        && ((a >> 12) | (if (n.arm9.cpsr & 0x1F) == 0x10 && !n.arm9.bank_xfer { 0x8000_0000u32 } else { 0u32 }))
             == n.pu_ok[0]
         && ((a >> 5) == n.fline9
             || n.fitcm9
             || (timing::hit_line(&mut n.tm.icache, a)
-                && ((a >> 24) != 0x02
-                    || n.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] == 0
-                    || line_clean9(n, a))))
+                && ((a >> 24) != 0x02 || n.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] == 0 || line_clean9(n, a))))
 }
 
 #[inline(always)]
@@ -1220,10 +1229,7 @@ pub fn fetch_jumped9(n: &mut Nds, a: u32) {
     n.last_fetch9 = a & !3u32;
     n.wait9 += BRANCH9;
     // the line's bytes: the page is one block on the host (ITCM, main RAM, BIOS)
-    n.fptr9 = HostPtr {
-        off: (n.fptr9.off as i64 + ((a >> 5) as i64 - n.fline9 as i64) * 32) as u32,
-        ..n.fptr9
-    };
+    n.fptr9 = HostPtr { off: (n.fptr9.off as i64 + ((a >> 5) as i64 - n.fline9 as i64) * 32) as u32, ..n.fptr9 };
     n.fline9 = a >> 5;
 }
 

@@ -48,13 +48,11 @@ pub const fn knob_b(s: Option<&str>, default: bool) -> bool {
 #[macro_export]
 macro_rules! knob {
     ($name:ident : bool = $d:expr) => {
-        pub const $name: bool =
-            $crate::nim::knob_b(option_env!(concat!("DINGBAT_", stringify!($name))), $d);
+        pub const $name: bool = $crate::nim::knob_b(option_env!(concat!("DINGBAT_", stringify!($name))), $d);
     };
     ($name:ident : $t:ty = $d:expr) => {
         pub const $name: $t =
-            $crate::nim::knob_i(option_env!(concat!("DINGBAT_", stringify!($name))), ($d) as i64)
-                as $t;
+            $crate::nim::knob_i(option_env!(concat!("DINGBAT_", stringify!($name))), ($d) as i64) as $t;
     };
 }
 

@@ -22,7 +22,11 @@ pub fn chip_size(k: BackupKind, have: isize) -> isize {
     match k {
         bkEeprom512 => 512,
         bkEeprom => {
-            if have >= 1 && have <= 8 * KB { 8 * KB } else { 64 * KB }
+            if have >= 1 && have <= 8 * KB {
+                8 * KB
+            } else {
+                64 * KB
+            }
         }
         bkFram => 32 * KB,
         bkEeprom128k => 128 * KB,
@@ -154,7 +158,11 @@ pub fn page_size(b: &Backup) -> isize {
     match b.kind {
         bkEeprom512 => 16,
         bkEeprom => {
-            if b.data.len() as isize <= 8 * KB { 32 } else { 128 }
+            if b.data.len() as isize <= 8 * KB {
+                32
+            } else {
+                128
+            }
         }
         bkEeprom128k | bkFlash => 256,
         _ => 0,
@@ -243,8 +251,7 @@ pub fn data_byte(b: &mut Backup, v: u8) -> u8 {
                     b.flash_cmds = true;
                 }
                 if !protected(b, i) {
-                    b.data[i as usize] =
-                        if b.kind == bkFlash && b.cmd == 0x02 { b.data[i as usize] & v } else { v };
+                    b.data[i as usize] = if b.kind == bkFlash && b.cmd == 0x02 { b.data[i as usize] & v } else { v };
                     b.dirty = true;
                     b.written = true;
                 }

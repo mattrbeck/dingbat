@@ -9,9 +9,9 @@
 //! keep the `sched` parameter PORT_NOTES fixes but do not read it.
 //! The `{.push quirky.}` pragma is dropped.
 
-use crate::nds::*;
-use crate::nds::geometry::{floor_div, CMD_PARAMS, HD_SUB};
+use crate::nds::geometry::{CMD_PARAMS, HD_SUB, floor_div};
 use crate::nds::gpuexport::GPU_HEADER;
+use crate::nds::*;
 use std::cell::Cell;
 
 pub const RENDER_START_LINE: isize = 214;
@@ -51,12 +51,42 @@ pub const NEVER: i64 = i64::MAX;
 pub const CMD_CYCLES: [i16; 256] = {
     let mut c = [0i16; 256];
     const LIST: &[(usize, i16)] = &[
-        (0x10, 1), (0x11, 17), (0x12, 36), (0x13, 17), (0x14, 36), (0x15, 19),
-        (0x16, 34), (0x17, 30), (0x18, 35), (0x19, 31), (0x1A, 28), (0x1B, 22),
-        (0x1C, 22), (0x20, 1), (0x21, 9), (0x22, 1), (0x23, 9), (0x24, 8),
-        (0x25, 8), (0x26, 8), (0x27, 8), (0x28, 8), (0x29, 1), (0x2A, 1),
-        (0x2B, 1), (0x30, 4), (0x31, 4), (0x32, 6), (0x33, 1), (0x34, 32),
-        (0x40, 1), (0x41, 1), (0x50, 392), (0x60, 1), (0x70, 103), (0x71, 9),
+        (0x10, 1),
+        (0x11, 17),
+        (0x12, 36),
+        (0x13, 17),
+        (0x14, 36),
+        (0x15, 19),
+        (0x16, 34),
+        (0x17, 30),
+        (0x18, 35),
+        (0x19, 31),
+        (0x1A, 28),
+        (0x1B, 22),
+        (0x1C, 22),
+        (0x20, 1),
+        (0x21, 9),
+        (0x22, 1),
+        (0x23, 9),
+        (0x24, 8),
+        (0x25, 8),
+        (0x26, 8),
+        (0x27, 8),
+        (0x28, 8),
+        (0x29, 1),
+        (0x2A, 1),
+        (0x2B, 1),
+        (0x30, 4),
+        (0x31, 4),
+        (0x32, 6),
+        (0x33, 1),
+        (0x34, 32),
+        (0x40, 1),
+        (0x41, 1),
+        (0x50, 392),
+        (0x60, 1),
+        (0x70, 103),
+        (0x71, 9),
         (0x72, 5),
     ];
     let mut k = 0;
@@ -394,7 +424,13 @@ pub fn render_reg_changing(g: &mut Gpu3d, vram: &mut Vram, sched: &mut NdsSchedu
 }
 
 pub fn write_reg(
-    g: &mut Gpu3d, vram: &mut Vram, irq: &mut IrqCtl, sched: &mut NdsScheduler, offset: u32, v: u32, mask: u32,
+    g: &mut Gpu3d,
+    vram: &mut Vram,
+    irq: &mut IrqCtl,
+    sched: &mut NdsScheduler,
+    offset: u32,
+    v: u32,
+    mask: u32,
 ) {
     match offset {
         0x060 => {

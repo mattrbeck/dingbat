@@ -20,11 +20,7 @@ fn check(t: &mut T, cond: bool, msg: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", msg);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            msg,
-            if detail.len() > 0 { format!("  ({})", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", msg, if detail.len() > 0 { format!("  ({})", detail) } else { String::new() });
         t.failures += 1;
     }
 }
@@ -163,15 +159,7 @@ fn cal(y: isize, mo: isize, d: isize, h: isize, mi: isize, s: isize) -> i64 {
 
 /// Expected 24-hour DATE_TIME register bytes (PM flag per the datasheet).
 fn regs(y: isize, mo: isize, d: isize, wd: isize, h: isize, mi: isize, s: isize) -> Vec<u8> {
-    vec![
-        bcd(y % 100),
-        bcd(mo),
-        bcd(d),
-        wd as u8,
-        bcd(h) | (if h >= 12 { 0x80u8 } else { 0u8 }),
-        bcd(mi),
-        bcd(s),
-    ]
+    vec![bcd(y % 100), bcd(mo), bcd(d), wd as u8, bcd(h) | (if h >= 12 { 0x80u8 } else { 0u8 }), bcd(mi), bcd(s)]
 }
 
 fn chip_image(n: usize, seed: usize) -> Vec<u8> {
@@ -367,12 +355,7 @@ fn main() {
         check(t, c.weekday == 1 && c.latch == 1643287972, "FlashGBX example: Monday, latch 1643287972", "");
         check(t, !c.has_status, "FlashGBX 0x01 status byte is filler, not a status", "");
         let back = encode_trailer(c.seconds, c.weekday, 0x40, c.latch);
-        check(
-            t,
-            back[4] == 0x17,
-            "written hour is the 24-hour value without the PM flag",
-            &format!("{:02X}", back[4]),
-        );
+        check(t, back[4] == 0x17, "written hour is the 24-hour value without the PM flag", &format!("{:02X}", back[4]));
     }
 
     {
@@ -496,12 +479,7 @@ fn main() {
         let mut g = boot(&rtc_rom, E);
         let g = &mut *g;
         check(t, g.storage.rtc_cart && g.storage.rtc, "SIIRTC_V marks an RTC cart", "");
-        check(
-            t,
-            status(g) == 0x40,
-            "no battery record: status 40h (24-hour)",
-            &format!("{:02X}", status(g)),
-        );
+        check(t, status(g) == 0x40, "no battery record: status 40h (24-hour)", &format!("{:02X}", status(g)));
         check(
             t,
             datetime(g) == regs(2006, 1, 1, 0, 0, 0, 0),
@@ -628,12 +606,7 @@ fn main() {
         );
         // a game setting the clock turns it into a set clock
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2031, 7, 14, 1, 21, 5, 9));
-        check(
-            t,
-            !g.bus.gpio.rtc.bias_host && g.bus.gpio.rtc.bias_set,
-            "a game write replaces host-following",
-            "",
-        );
+        check(t, !g.bus.gpio.rtc.bias_host && g.bus.gpio.rtc.bias_set, "a game write replaces host-following", "");
     }
 
     {
@@ -645,12 +618,7 @@ fn main() {
         }
         std::fs::write(sav_path(&rtc_rom), &f).unwrap();
         let g = boot(&rtc_rom, -1);
-        check(
-            t,
-            g.bus.gpio.rtc.bias_set && !g.bus.gpio.rtc.bias_host,
-            "a set-clock trailer is not host time",
-            "",
-        );
+        check(t, g.bus.gpio.rtc.bias_set && !g.bus.gpio.rtc.bias_host, "a set-clock trailer is not host time", "");
         rm(&sav_path(&rtc_rom));
     }
 
@@ -897,12 +865,7 @@ fn main() {
         let mut g2 = boot(&plain, E);
         g2.storage.dirty = true;
         write_save(&mut g2);
-        check(
-            t,
-            read_file(&sav_path(&plain)).len() == 0x8000,
-            "no trailer is invented for a cart without an RTC",
-            "",
-        );
+        check(t, read_file(&sav_path(&plain)).len() == 0x8000, "no trailer is invented for a cart without an RTC", "");
     }
 
     {
@@ -921,12 +884,7 @@ fn main() {
             "8192+16 file: all 8192 chip bytes, no trailer bytes",
             "",
         );
-        check(
-            t,
-            datetime(g) == regs(2012, 12, 12, 3, 12, 13, 12),
-            "8192+16 file: clock resumed",
-            &hex(&datetime(g)),
-        );
+        check(t, datetime(g) == regs(2012, 12, 12, 3, 12, 13, 12), "8192+16 file: clock resumed", &hex(&datetime(g)));
         // the game's first command reveals a 4Kbit part: the buffer shrinks, the
         // file does not (eeprom_file_tail)
         g.storage.memory.resize(0x200, 0);
@@ -1000,12 +958,7 @@ fn main() {
         let mut g3 = boot(&ee, -1);
         g3.storage.dirty = true;
         write_save(&mut g3);
-        check(
-            t,
-            read_file(&sav_path(&ee)).len() == 0x2000,
-            "no file, size undetected: 8192 bytes as before",
-            "",
-        );
+        check(t, read_file(&sav_path(&ee)).len() == 0x2000, "no file, size undetected: 8192 bytes as before", "");
     }
 
     // ===========================================================================

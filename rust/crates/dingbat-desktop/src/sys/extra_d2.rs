@@ -9,7 +9,7 @@ use super::imgui::*;
 use super::sdl::*;
 
 #[allow(unused_imports)]
-use super::{cstr, from_cstr, CPtr};
+use super::{CPtr, cstr, from_cstr};
 #[allow(unused_imports)]
 use std::ffi::c_void;
 

@@ -38,8 +38,7 @@ pub fn cgb_boot_header_t(rom: &[u8]) -> isize {
 pub fn nintendo_title_sum(rom: &[u8]) -> u8 {
     let mut result: u8 = 0;
     if rom.len() > 0x0145
-        && (rom[0x014B] == 0x01
-            || (rom[0x014B] == 0x33 && rom[0x0144] == 0x30 && rom[0x0145] == 0x31))
+        && (rom[0x014B] == 0x01 || (rom[0x014B] == 0x33 && rom[0x0144] == 0x30 && rom[0x0145] == 0x31))
     {
         for i in 0x0134..=0x0143 {
             result = result + rom[i];
@@ -65,13 +64,10 @@ pub fn skip_boot_timer(gb: &mut Gb) {
         }
         bmCgb0 => 0x2880u16,
         bmAgb => 0x2678u16,
-        bmCgbABCDE => {
-            ((if native { 0x1E9C } else { 0x2678 }) + cgb_boot_header_t(&gb.cartridge.rom)) as u16
-        }
+        bmCgbABCDE => ((if native { 0x1E9C } else { 0x2678 }) + cgb_boot_header_t(&gb.cartridge.rom)) as u16,
     };
     if gb.boot_model == bmCgbABCDE {
-        gb.apu.frame_sequencer_stage =
-            (gb.apu.frame_sequencer_stage + gb.timer.tdiv as isize / 8192) & 7;
+        gb.apu.frame_sequencer_stage = (gb.apu.frame_sequencer_stage + gb.timer.tdiv as isize / 8192) & 7;
         gb.apu.first_half_of_length_period = (gb.apu.frame_sequencer_stage & 1) == 1;
     }
 }
@@ -288,8 +284,7 @@ knob!(SPSW_DIV_RESET_RELOAD_LATE: isize = 1);
 pub fn timer_speed_switch_div_reset_split(gb: &mut Gb) {
     timer_tick(gb, SPEED_SWITCH_DIV_RESET_T_SLOW);
     let apu_slow = ((gb.timer.tdiv >> apu_div_bit(gb)) & 1) == 1;
-    let tima_slow =
-        gb.timer.enabled && ((gb.timer.tdiv & (1u16 << gb.timer.bit_for_tima)) != 0);
+    let tima_slow = gb.timer.enabled && ((gb.timer.tdiv & (1u16 << gb.timer.bit_for_tima)) != 0);
     let slow_bit = if gb.quirks.spsw_div_mid_taps_slow { 5 } else { SPEED_SWITCH_DIV_SLOW_BIT };
     let slow_tap = gb.timer.bit_for_tima >= slow_bit;
     let was_enabled = gb.timer.enabled;

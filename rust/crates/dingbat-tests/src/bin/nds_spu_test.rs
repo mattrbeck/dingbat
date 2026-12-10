@@ -178,7 +178,11 @@ fn test_pcm8_ramp() {
     master(&mut s, 127);
     play(&mut s, 0, PCM8, ONESHOT, 0x100, P { pnt: 0, len: 16, pan: 0, ..P::default() }); // 64 samples
     let o = run(&mut s, &mut bus, 70);
-    check(o[0].0 == 0x200 && o[1].0 == 0x200, "silent during the start delay", &format!("{} {}", pair(o[0]), pair(o[1])));
+    check(
+        o[0].0 == 0x200 && o[1].0 == 0x200,
+        "silent during the start delay",
+        &format!("{} {}", pair(o[0]), pair(o[1])),
+    );
     let mut ok = true;
     let mut bad = String::new();
     for k in 0..64isize {
@@ -418,7 +422,14 @@ fn test_psg() {
     // Square at a musical rate for the WAV: 440 Hz = sample rate 3520 Hz.
     let mut sw = new_spu();
     master(&mut sw, 64);
-    play(&mut sw, 9, PSG, 0, 0, P { tmr: 0x10000 - (16_756_991.0f64 / 3520.0).round() as isize, duty: 3, ..P::default() });
+    play(
+        &mut sw,
+        9,
+        PSG,
+        0,
+        0,
+        P { tmr: 0x10000 - (16_756_991.0f64 / 3520.0).round() as isize, duty: 3, ..P::default() },
+    );
     let _ = run(&mut sw, &mut bus, 32768);
     write_wav("psg_square_440", take_samples(&mut sw));
     // Noise: X=7FFFh; X>>=1, carry -> LOW and X^=6000h, else HIGH.
@@ -493,7 +504,11 @@ fn test_control() {
     // Register readback masks.
     check(spu::read_reg(&f, 0x404) == 0 && spu::read_reg(&f, 0x408) == 0, "SAD/TMR read as zero (write-only)", "");
     wr(&mut f, 0x500, 0xFFFF_FFFFu32);
-    check(spu::read_reg(&f, 0x500) == 0xBF7F, "SOUNDCNT unused bits read zero", &format!("{:08X}", spu::read_reg(&f, 0x500)));
+    check(
+        spu::read_reg(&f, 0x500) == 0xBF7F,
+        "SOUNDCNT unused bits read zero",
+        &format!("{:08X}", spu::read_reg(&f, 0x500)),
+    );
     wr(&mut f, 0x400, 0x7FFF_FFFFu32);
     check(
         spu::read_reg(&f, 0x400) == 0x7F7F_837Fu32,
@@ -548,7 +563,11 @@ fn test_capture() {
     // The first capture lands on ch2's next sample (1); eight samples into a
     // one-word loop leave the second word, samples 5..8, in place.
     let want8: Vec<isize> = vec![(5 - 8) * 8, (6 - 8) * 8, (7 - 8) * 8, (8 - 8) * 8];
-    check(b8 == want8, "PCM8 looped capture of channel 2 wraps at SNDCAP1LEN", &format!("{} want {}", ints(&b8), ints(&want8)));
+    check(
+        b8 == want8,
+        "PCM8 looped capture of channel 2 wraps at SNDCAP1LEN",
+        &format!("{} want {}", ints(&b8), ints(&want8)),
+    );
     check(bus.mem(0x2004) == 0, "nothing past the loop", "");
 }
 

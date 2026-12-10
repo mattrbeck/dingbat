@@ -15,7 +15,7 @@ mod ndsrun;
 
 use dingbat_core::common::rewind::REWIND_CAP_BYTES;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
-use dingbat_core::nds::rewinding::{new_nds_rewind, nds_rewind_frame, nds_rewind_tick};
+use dingbat_core::nds::rewinding::{nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
 use dingbat_core::nds::*;
 use ndsrun::*;
 use std::time::Instant;
@@ -193,8 +193,18 @@ fn main() {
     let opts = getopt(
         &args,
         &[
-            "help", "iolog", "pcs", "spilog", "rumble-log", "cartlog", "state-layout", "text-shots", "gpu", "gpu-skip",
-            "gpu-handback", "rewind",
+            "help",
+            "iolog",
+            "pcs",
+            "spilog",
+            "rumble-log",
+            "cartlog",
+            "state-layout",
+            "text-shots",
+            "gpu",
+            "gpu-skip",
+            "gpu-handback",
+            "rewind",
         ],
     );
     for o in opts {
@@ -360,7 +370,8 @@ fn main() {
             if parts.len() > 1 {
                 slot2_save = parts[1].to_string();
             }
-            let sav = if slot2_save.len() > 0 && file_exists(&slot2_save) { read_file(&slot2_save) } else { Vec::new() };
+            let sav =
+                if slot2_save.len() > 0 && file_exists(&slot2_save) { read_file(&slot2_save) } else { Vec::new() };
             nds::insert_slot2(&mut n, s2GbaCart, read_file(parts[0]), sav);
             let c = slot2::gba_cart_ref(&n.slot2).unwrap();
             println!(
@@ -380,12 +391,7 @@ fn main() {
     let mut first_frame: isize = 0;
     if state_load.len() > 0 {
         if !savestate::load_state_bytes(&mut n, &read_file(&state_load)) {
-            quit_msg(&format!(
-                "--state-load {}: {:?}: {}",
-                state_load,
-                last_state_reject_kind(),
-                last_state_error()
-            ));
+            quit_msg(&format!("--state-load {}: {:?}: {}", state_load, last_state_reject_kind(), last_state_error()));
         }
         first_frame = if state_load_frame >= 0 { state_load_frame } else { n.gpu.frame_count };
         // keys and stylus held at the state's frame are in the state (input)
@@ -501,11 +507,8 @@ fn main() {
         }
         if gpu_dumps.contains(&(f + 1)) {
             // Nim `gpu_dir / "f" & $(f + 1) & "_"`
-            let dir_f = if gpu_dir.is_empty() {
-                "f".to_string()
-            } else {
-                format!("{}/f", gpu_dir.trim_end_matches('/'))
-            };
+            let dir_f =
+                if gpu_dir.is_empty() { "f".to_string() } else { format!("{}/f", gpu_dir.trim_end_matches('/')) };
             let pre = format!("{}{}_", dir_f, f + 1);
             let put = |name: &str, data: &[u8]| write_file(&format!("{}{}.bin", pre, name), data);
             put("scene", &bytes_u32(&n.gpu3d.gpu_scene));

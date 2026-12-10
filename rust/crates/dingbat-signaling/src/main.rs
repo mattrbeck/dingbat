@@ -69,10 +69,10 @@ const MaxNotesPerWindow: isize = 10; // POST /bye per IP per RzWindowSec
 struct Conn {
     uid: usize, // PORT: identity for the live set (Nim hashes the ref)
     sock: TcpStream,
-    buf: RefCell<Vec<u8>>,  // bytes read from the socket but not yet consumed
-    frag: RefCell<Vec<u8>>, // payload of an in-progress fragmented message
-    code: RefCell<String>,  // room this socket belongs to ("" = none yet)
-    id: RefCell<String>,    // the page's id from its rendezvous ("" = none)
+    buf: RefCell<Vec<u8>>,           // bytes read from the socket but not yet consumed
+    frag: RefCell<Vec<u8>>,          // payload of an in-progress fragmented message
+    code: RefCell<String>,           // room this socket belongs to ("" = none yet)
+    id: RefCell<String>,             // the page's id from its rendezvous ("" = none)
     peer: RefCell<Option<Rc<Conn>>>, // set once paired; None while unpaired
     closed: Cell<bool>,
     createdAt: Cell<f64>,
@@ -91,7 +91,7 @@ struct Conn {
 struct Room {
     host: Rc<Conn>,
     guest: Option<Rc<Conn>>,
-    expireAt: f64, // Inf once paired; a TTL deadline while waiting
+    expireAt: f64,  // Inf once paired; a TTL deadline while waiting
     relayed: isize, // lifetime bytes relayed post-pair, both directions
 }
 
@@ -112,9 +112,9 @@ struct Note {
 struct State {
     rooms: HashMap<String, Room>,
     conns: HashMap<usize, Rc<Conn>>,
-    ipConns: HashMap<Vec<u8>, isize>,   // ip -> live post-handshake sockets
-    ipWaiting: HashMap<Vec<u8>, isize>, // ip -> unclaimed waiting rooms hosted
-    rzWindows: HashMap<Vec<u8>, RzWin>, // ip -> rendezvous attempts this window
+    ipConns: HashMap<Vec<u8>, isize>,      // ip -> live post-handshake sockets
+    ipWaiting: HashMap<Vec<u8>, isize>,    // ip -> unclaimed waiting rooms hosted
+    rzWindows: HashMap<Vec<u8>, RzWin>,    // ip -> rendezvous attempts this window
     oauthWindows: HashMap<Vec<u8>, RzWin>, // ip -> token-broker calls this window
     noteWindows: HashMap<Vec<u8>, RzWin>,  // ip -> POST /bye this window
     notes: HashMap<String, Note>,          // retry code -> the goodbye left on it
@@ -189,16 +189,7 @@ fn load_cfg() -> Cfg {
     };
     let oauthTokenUrl = get_env("GOOGLE_OAUTH_TOKEN_URL", "https://oauth2.googleapis.com/token");
     let oauthEnabled = oauthClientId.len() > 0 && oauthSecret.len() > 0;
-    Cfg {
-        statsEnabled,
-        minClient,
-        noteTtl,
-        allowedOrigins,
-        oauthClientId,
-        oauthSecret,
-        oauthTokenUrl,
-        oauthEnabled,
-    }
+    Cfg { statsEnabled, minClient, noteTtl, allowedOrigins, oauthClientId, oauthSecret, oauthTokenUrl, oauthEnabled }
 }
 
 // ---- std helpers (Nim's strutils/json/uri on bytes) ----
@@ -340,9 +331,7 @@ fn get_str(j: &Value, key: &str, default: &str) -> String {
 /// `j{key}.getInt(default)`.
 fn get_int(j: &Value, key: &str, default: i64) -> i64 {
     match j.get(key) {
-        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => {
-            n.as_i64().unwrap_or_else(|| n.as_u64().unwrap() as i64)
-        }
+        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64().unwrap_or_else(|| n.as_u64().unwrap() as i64),
         _ => default,
     }
 }
@@ -847,8 +836,7 @@ async fn onText(c: &Rc<Conn>, text: Vec<u8>) {
     let room = st(|s| s.rooms.get(&code).cloned());
     match room {
         None => {
-            let (busy, waiting) = st(|s| (s.rooms.len() >= MaxRooms,
-                                          s.ipWaiting.get(&ip).copied().unwrap_or(0)));
+            let (busy, waiting) = st(|s| (s.rooms.len() >= MaxRooms, s.ipWaiting.get(&ip).copied().unwrap_or(0)));
             if busy {
                 fail(c.clone(), "server busy — try again shortly".to_string()).await;
                 return;
@@ -859,7 +847,10 @@ async fn onText(c: &Rc<Conn>, text: Vec<u8>) {
             }
             *c.code.borrow_mut() = code.clone();
             st(|s| {
-                s.rooms.insert(code.clone(), Room { host: c.clone(), guest: None, expireAt: epochTime() + RoomTtl, relayed: 0 });
+                s.rooms.insert(
+                    code.clone(),
+                    Room { host: c.clone(), guest: None, expireAt: epochTime() + RoomTtl, relayed: 0 },
+                );
                 bumpIp(&mut s.ipWaiting, &ip);
             });
             sendText(c, br#"{"t":"waiting"}"#).await;
@@ -898,8 +889,9 @@ async fn httpReply(c: &Rc<Conn>, status: &str, body: &str, origin: &[u8], extra:
     if c.closed.get() {
         return;
     }
-    let mut head = format!("HTTP/1.1 {}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n{}",
-                           status, extra).into_bytes();
+    let mut head =
+        format!("HTTP/1.1 {}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n{}", status, extra)
+            .into_bytes();
     if origin.len() > 0 && originAllowed(origin) {
         head.extend_from_slice(b"Access-Control-Allow-Origin: ");
         head.extend_from_slice(origin);
@@ -921,9 +913,18 @@ async fn curlPost(url: &str, form: &str) -> String {
     let spawned = (|| -> io::Result<std::process::Child> {
         let writer2 = writer.try_clone()?;
         Command::new("curl")
-            .args(["-sS", "--max-time", &CurlTimeoutSec.to_string(),
-                   "-H", "Content-Type: application/x-www-form-urlencoded",
-                   "--data-binary", "@-", "-w", "\n%{http_code}", url])
+            .args([
+                "-sS",
+                "--max-time",
+                &CurlTimeoutSec.to_string(),
+                "-H",
+                "Content-Type: application/x-www-form-urlencoded",
+                "--data-binary",
+                "@-",
+                "-w",
+                "\n%{http_code}",
+                url,
+            ])
             .stdin(Stdio::piped())
             .stdout(writer)
             .stderr(writer2)
@@ -987,8 +988,11 @@ async fn brokerCall(c: &Rc<Conn>, form: String, origin: &[u8], keepRefresh: bool
     let obj = j.as_ref().filter(|v| v.is_object());
     if code == "200" && obj.is_some() && get_str(obj.unwrap(), "access_token", "").len() > 0 {
         let j = obj.unwrap();
-        let mut o = format!("{{\"access_token\":{},\"expires_in\":{}",
-                            escape_json(&get_str(j, "access_token", "")), get_int(j, "expires_in", 3600));
+        let mut o = format!(
+            "{{\"access_token\":{},\"expires_in\":{}",
+            escape_json(&get_str(j, "access_token", "")),
+            get_int(j, "expires_in", 3600)
+        );
         if keepRefresh && get_str(j, "refresh_token", "").len() > 0 {
             o.push_str(&format!(",\"refresh_token\":{}", escape_json(&get_str(j, "refresh_token", ""))));
         }
@@ -1078,9 +1082,18 @@ async fn handleOAuth(c: &Rc<Conn>, meth: &[u8], path: &[u8], origin: &[u8], cont
             httpReply(c, "400 Bad Request", r#"{"error":"bad_request"}"#, origin, "").await;
             return Ok(());
         }
-        brokerCall(c, formEncode(&[("grant_type", "refresh_token"), ("client_id", &cf.oauthClientId),
-                                   ("client_secret", &cf.oauthSecret), ("refresh_token", &rt)]),
-                   origin, false).await;
+        brokerCall(
+            c,
+            formEncode(&[
+                ("grant_type", "refresh_token"),
+                ("client_id", &cf.oauthClientId),
+                ("client_secret", &cf.oauthSecret),
+                ("refresh_token", &rt),
+            ]),
+            origin,
+            false,
+        )
+        .await;
     } else {
         let code = get_str(&j, "code", "");
         let verifier = get_str(&j, "code_verifier", "");
@@ -1102,9 +1115,13 @@ async fn handleOAuth(c: &Rc<Conn>, meth: &[u8], path: &[u8], origin: &[u8], cont
             httpReply(c, "400 Bad Request", r#"{"error":"bad_request"}"#, origin, "").await;
             return Ok(());
         }
-        let mut fields: Vec<(&str, &str)> = vec![("grant_type", "authorization_code"),
-            ("client_id", &cf.oauthClientId), ("client_secret", &cf.oauthSecret),
-            ("code", &code), ("redirect_uri", &redirect)];
+        let mut fields: Vec<(&str, &str)> = vec![
+            ("grant_type", "authorization_code"),
+            ("client_id", &cf.oauthClientId),
+            ("client_secret", &cf.oauthSecret),
+            ("code", &code),
+            ("redirect_uri", &redirect),
+        ];
         if verifier.len() > 0 {
             fields.push(("code_verifier", &verifier));
         }
@@ -1203,8 +1220,10 @@ async fn handshake(c: &Rc<Conn>) -> io::Result<bool> {
                 // Not a WebSocket upgrade: health probe. The room count is only
                 // reported under SIGNAL_STATS=1 (a live count is a recon gift).
                 let body = if cfg().statsEnabled {
-                    format!("dingbat signaling server: {} live room(s). Connect via WebSocket.\n",
-                            st(|s| s.rooms.len()))
+                    format!(
+                        "dingbat signaling server: {} live room(s). Connect via WebSocket.\n",
+                        st(|s| s.rooms.len())
+                    )
                 } else {
                     "dingbat signaling server. Connect via WebSocket.\n".to_string()
                 };
@@ -1343,7 +1362,9 @@ async fn reaper() {
 /// (AF_INET; "" = 0.0.0.0), `listen()`.
 fn bind_listener(port: u16, addr: &str) -> io::Result<TcpListener> {
     let realaddr = if addr.is_empty() { "0.0.0.0" } else { addr };
-    let sa: SocketAddr = (realaddr, port).to_socket_addrs()?.find(|a| a.is_ipv4())
+    let sa: SocketAddr = (realaddr, port)
+        .to_socket_addrs()?
+        .find(|a| a.is_ipv4())
         .ok_or_else(|| io::Error::other(format!("address: {} port: {}", realaddr, port)))?;
     let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
     s.set_reuse_address(true)?;

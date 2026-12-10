@@ -1,7 +1,7 @@
 //! window_restore.nim's CoreFoundation preferences calls. Owner: bucket D2.
 
 use std::ffi::{c_char, c_void};
-use std::ptr::{null, NonNull};
+use std::ptr::{NonNull, null};
 
 pub const kCFStringEncodingUTF8: u32 = 0x08000100;
 
@@ -11,7 +11,11 @@ mod c {
     unsafe extern "C" {
         pub static kCFPreferencesCurrentApplication: *const c_void;
         pub fn CFStringCreateWithCString(alloc: *const c_void, cStr: *const c_char, encoding: u32) -> *const c_void;
-        pub fn CFPreferencesGetAppBooleanValue(key: *const c_void, applicationID: *const c_void, keyExistsAndHasValidFormat: *mut u8) -> u8;
+        pub fn CFPreferencesGetAppBooleanValue(
+            key: *const c_void,
+            applicationID: *const c_void,
+            keyExistsAndHasValidFormat: *mut u8,
+        ) -> u8;
         pub fn CFRelease(cf: *const c_void);
     }
 }
@@ -34,9 +38,15 @@ pub fn CFStringCreateWithCString(c_str: &str, encoding: u32) -> Option<CFTypeRef
     NonNull::new(unsafe { c::CFStringCreateWithCString(null(), s.as_ptr(), encoding) } as *mut c_void).map(CFTypeRef)
 }
 
-pub fn CFPreferencesGetAppBooleanValue(key: CFTypeRef, application_id: CFTypeRef, key_exists_and_has_valid_format: &mut u8) -> u8 {
+pub fn CFPreferencesGetAppBooleanValue(
+    key: CFTypeRef,
+    application_id: CFTypeRef,
+    key_exists_and_has_valid_format: &mut u8,
+) -> u8 {
     // SAFETY: two live CFStrings and a local to write.
-    unsafe { c::CFPreferencesGetAppBooleanValue(key.0.as_ptr(), application_id.0.as_ptr(), key_exists_and_has_valid_format) }
+    unsafe {
+        c::CFPreferencesGetAppBooleanValue(key.0.as_ptr(), application_id.0.as_ptr(), key_exists_and_has_valid_format)
+    }
 }
 
 /// Takes the reference: the caller's copy is gone after this.

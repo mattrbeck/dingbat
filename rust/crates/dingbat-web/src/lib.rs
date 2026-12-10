@@ -124,8 +124,18 @@ pub extern "C" fn dbw_touch(x: u32, y: u32, down: u32) {
 
 #[cfg(not(feature = "skip_nds"))]
 const DS_KEYS: [NdsButton; 12] = [
-    NdsButton::nbUp, NdsButton::nbDown, NdsButton::nbLeft, NdsButton::nbRight, NdsButton::nbA, NdsButton::nbB,
-    NdsButton::nbSelect, NdsButton::nbStart, NdsButton::nbL, NdsButton::nbR, NdsButton::nbX, NdsButton::nbY,
+    NdsButton::nbUp,
+    NdsButton::nbDown,
+    NdsButton::nbLeft,
+    NdsButton::nbRight,
+    NdsButton::nbA,
+    NdsButton::nbB,
+    NdsButton::nbSelect,
+    NdsButton::nbStart,
+    NdsButton::nbL,
+    NdsButton::nbR,
+    NdsButton::nbX,
+    NdsButton::nbY,
 ];
 
 fn core_kind(p: &Page) -> u32 {
@@ -133,7 +143,13 @@ fn core_kind(p: &Page) -> u32 {
     if p.nds.is_some() {
         return 3;
     }
-    if p.gba.is_some() { 2 } else if p.gb.is_some() { 1 } else { 0 }
+    if p.gba.is_some() {
+        2
+    } else if p.gb.is_some() {
+        1
+    } else {
+        0
+    }
 }
 
 /// Width of the running core's screen in pixels (0 with nothing loaded).

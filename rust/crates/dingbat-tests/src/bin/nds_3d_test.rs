@@ -485,10 +485,22 @@ fn perspective(g: &mut G3, fovy: f64, aspect: f64, n: f64, f: f64) {
     load4x4(
         g,
         [
-            c / aspect, 0.0, 0.0, 0.0,
-            0.0, c, 0.0, 0.0,
-            0.0, 0.0, (n + f) / (n - f), -1.0,
-            0.0, 0.0, 2.0 * n * f / (n - f), 0.0,
+            c / aspect,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            c,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            (n + f) / (n - f),
+            -1.0,
+            0.0,
+            0.0,
+            2.0 * n * f / (n - f),
+            0.0,
         ],
     );
     cmd(g, 0x10, &[2]);
@@ -506,7 +518,8 @@ const FACES: [Face; 6] = [
 
 fn cube(g: &mut G3, lit: bool) {
     let faces = FACES;
-    const cols: [(isize, isize, isize); 6] = [(31, 0, 0), (0, 31, 0), (0, 0, 31), (31, 31, 0), (31, 0, 31), (0, 31, 31)];
+    const cols: [(isize, isize, isize); 6] =
+        [(31, 0, 0), (0, 31, 0), (0, 0, 31), (31, 31, 0), (31, 0, 31), (0, 31, 31)];
     cmd(g, 0x40, &[1]);
     for (i, (n, u, v)) in faces.iter().enumerate() {
         if lit {
@@ -928,11 +941,7 @@ fn scene_overlap_edges() {
         cmd(&mut g, 0x10, &[2]);
         cmd(&mut g, 0x15, &[]);
         fn v16(g: &mut G3, x: isize, y: isize, z: isize) {
-            cmd(
-                g,
-                0x23,
-                &[((x as i16) as u16 as u32) | (((y as i16) as u16 as u32) << 16), (z as i16) as u16 as u32],
-            );
+            cmd(g, 0x23, &[((x as i16) as u16 as u32) | (((y as i16) as u16 as u32) << 16), (z as i16) as u16 as u32]);
         }
         cmd(&mut g, 0x29, &[(31u32 << 16) | 0xC0 | (wid << 24)]);
         cmd(&mut g, 0x40, &[0]);
@@ -1093,10 +1102,7 @@ fn scene_timing() {
     // 260 entries left: below half (FIFO 127, PIPE 4) after 260 - 131 more
     // starts, 19 cycles apart
     let w = wake_at(&mut g, 128);
-    check(
-        w == g.g.next_vblank + 2 * 392 + 2 * 19 * (260 - 131),
-        &format!("wake_at(128): {}", w - g.g.next_vblank),
-    );
+    check(w == g.g.next_vblank + 2 * 392 + 2 * 19 * (260 - 131), &format!("wake_at(128): {}", w - g.g.next_vblank));
 }
 
 fn scene_budget() {
@@ -1343,7 +1349,10 @@ fn rom_render_timing() {
         "CLR: CLEAR_COLOR at 200 on lines 0-47, at 230 down to ~108, at 60 below",
     );
     upto(&mut n, &mut f, 38);
-    check(bands(&n, &[(0, 47, RED), (48, 107, GREEN), (110, 191, BLUE)]), "TOON: the toon table read per line the same way");
+    check(
+        bands(&n, &[(0, 47, RED), (48, 107, GREEN), (110, 191, BLUE)]),
+        "TOON: the toon table read per line the same way",
+    );
     upto(&mut n, &mut f, 58);
     check(bands(&n, &[(0, 47, YELLOW), (48, 191, BLUE)]), "FOG: DISP3DCNT fog bit read per line");
     upto(&mut n, &mut f, 78);
@@ -1392,12 +1401,32 @@ fn rom_disp_bright() {
         if v > 0 { 2 * v + 1 } else { 0 }
     }
     const C3: [[isize; 3]; 12] = [
-        [31, 31, 31], [17, 9, 3], [1, 2, 3], [16, 16, 16], [31, 0, 15], [5, 25, 30],
-        [31, 31, 31], [0, 0, 0], [17, 9, 3], [10, 20, 30], [29, 3, 11], [2, 31, 8],
+        [31, 31, 31],
+        [17, 9, 3],
+        [1, 2, 3],
+        [16, 16, 16],
+        [31, 0, 15],
+        [5, 25, 30],
+        [31, 31, 31],
+        [0, 0, 0],
+        [17, 9, 3],
+        [10, 20, 30],
+        [29, 3, 11],
+        [2, 31, 8],
     ];
     const C2: [[isize; 3]; 12] = [
-        [0, 0, 0], [0, 0, 0], [31, 31, 31], [1, 1, 1], [15, 31, 0], [9, 3, 27],
-        [31, 31, 31], [31, 31, 31], [30, 1, 16], [20, 10, 0], [3, 3, 3], [16, 16, 16],
+        [0, 0, 0],
+        [0, 0, 0],
+        [31, 31, 31],
+        [1, 1, 1],
+        [15, 31, 0],
+        [9, 3, 27],
+        [31, 31, 31],
+        [31, 31, 31],
+        [30, 1, 16],
+        [20, 10, 0],
+        [3, 3, 3],
+        [16, 16, 16],
     ];
     fn master(v: isize, mb: u16) -> isize {
         let mode = (mb >> 14) as isize;
@@ -1415,10 +1444,22 @@ fn rom_disp_bright() {
         [c & 31, (c >> 5) & 31, (c >> 10) & 31]
     }
     const DIGITS: [&str; 16] = [
-        "####.##.##.####", ".#.##..#..#.###", "###..#####..###", "###..####..####",
-        "#.##.####..#..#", "####..###..####", "####..####.####", "###..#..#..#..#",
-        "####.#####.####", "####.####..####", "####.#####.##.#", "##.#.###.#.###.",
-        "####..#..#..###", "##.#.##.##.###.", "####..####..###", "####..####..#..",
+        "####.##.##.####",
+        ".#.##..#..#.###",
+        "###..#####..###",
+        "###..####..####",
+        "#.##.####..#..#",
+        "####..###..####",
+        "####..####.####",
+        "###..#..#..#..#",
+        "####.#####.####",
+        "####.####..####",
+        "####.#####.##.#",
+        "##.#.###.#.###.",
+        "####..#..#..###",
+        "##.#.##.##.###.",
+        "####..####..###",
+        "####..####..#..",
     ];
     /// t3d_print's 3x5 glyphs (drawn 2x wide in rows 1-5 of a cell) read
     /// back from the bottom screen; -1 if a cell holds no hex digit
@@ -1429,7 +1470,11 @@ fn rom_disp_bright() {
             for gy in 1..=5isize {
                 for gx in 0..=2isize {
                     let x = (col + d) * 8 + gx * 2 + 1;
-                    bits.push(if (n.gpu.bottom[((row * 8 + gy) * 256 + x) as usize] & 0x7FFF) != 0 { '#' } else { '.' });
+                    bits.push(if (n.gpu.bottom[((row * 8 + gy) * 256 + x) as usize] & 0x7FFF) != 0 {
+                        '#'
+                    } else {
+                        '.'
+                    });
                 }
             }
             let k = match DIGITS.iter().position(|&s| s == bits) {
@@ -1465,9 +1510,7 @@ fn rom_disp_bright() {
         let bld = if page1 {
             0x0010_0241u32
         } else {
-            0x2503u32
-                | (((v >> 12) as u32) << 6)
-                | ((((v & 0x1F) as u32) | ((((v >> 6) & 0x1F) as u32) << 8)) << 16)
+            0x2503u32 | (((v >> 12) as u32) << 6) | ((((v & 0x1F) as u32) | ((((v >> 6) & 0x1F) as u32) << 8)) << 16)
         };
         let bldy = v & 0x1F;
         if f < 12 {

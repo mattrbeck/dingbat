@@ -21,11 +21,7 @@ where
 {
     #[inline]
     fn extract_bit(byte: u8, index: usize) -> bool {
-        let bit_index = if cfg!(target_endian = "big") {
-            7 - (index % 8)
-        } else {
-            index % 8
-        };
+        let bit_index = if cfg!(target_endian = "big") { 7 - (index % 8) } else { index % 8 };
         let mask = 1 << bit_index;
         byte & mask == mask
     }
@@ -40,18 +36,12 @@ where
     pub unsafe fn raw_get_bit(this: *const Self, index: usize) -> bool {
         debug_assert!(index / 8 < core::mem::size_of::<Storage>());
         let byte_index = index / 8;
-        let byte = unsafe {
-            *(core::ptr::addr_of!((*this).storage) as *const u8).offset(byte_index as isize)
-        };
+        let byte = unsafe { *(core::ptr::addr_of!((*this).storage) as *const u8).offset(byte_index as isize) };
         Self::extract_bit(byte, index)
     }
     #[inline]
     fn change_bit(byte: u8, index: usize, val: bool) -> u8 {
-        let bit_index = if cfg!(target_endian = "big") {
-            7 - (index % 8)
-        } else {
-            index % 8
-        };
+        let bit_index = if cfg!(target_endian = "big") { 7 - (index % 8) } else { index % 8 };
         let mask = 1 << bit_index;
         if val { byte | mask } else { byte & !mask }
     }
@@ -66,9 +56,7 @@ where
     pub unsafe fn raw_set_bit(this: *mut Self, index: usize, val: bool) {
         debug_assert!(index / 8 < core::mem::size_of::<Storage>());
         let byte_index = index / 8;
-        let byte = unsafe {
-            (core::ptr::addr_of_mut!((*this).storage) as *mut u8).offset(byte_index as isize)
-        };
+        let byte = unsafe { (core::ptr::addr_of_mut!((*this).storage) as *mut u8).offset(byte_index as isize) };
         unsafe { *byte = Self::change_bit(*byte, index, val) };
     }
     #[inline]
@@ -79,11 +67,7 @@ where
         let mut val = 0;
         for i in 0..(bit_width as usize) {
             if self.get_bit(i + bit_offset) {
-                let index = if cfg!(target_endian = "big") {
-                    bit_width as usize - 1 - i
-                } else {
-                    i
-                };
+                let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
                 val |= 1 << index;
             }
         }
@@ -97,11 +81,7 @@ where
         let mut val = 0;
         for i in 0..(bit_width as usize) {
             if unsafe { Self::raw_get_bit(this, i + bit_offset) } {
-                let index = if cfg!(target_endian = "big") {
-                    bit_width as usize - 1 - i
-                } else {
-                    i
-                };
+                let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
                 val |= 1 << index;
             }
         }
@@ -115,11 +95,7 @@ where
         for i in 0..(bit_width as usize) {
             let mask = 1 << i;
             let val_bit_is_set = val & mask == mask;
-            let index = if cfg!(target_endian = "big") {
-                bit_width as usize - 1 - i
-            } else {
-                i
-            };
+            let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
             self.set_bit(index + bit_offset, val_bit_is_set);
         }
     }
@@ -131,11 +107,7 @@ where
         for i in 0..(bit_width as usize) {
             let mask = 1 << i;
             let val_bit_is_set = val & mask == mask;
-            let index = if cfg!(target_endian = "big") {
-                bit_width as usize - 1 - i
-            } else {
-                i
-            };
+            let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
             unsafe { Self::raw_set_bit(this, index + bit_offset, val_bit_is_set) };
         }
     }
@@ -182,14 +154,11 @@ pub struct ImVector_const_charPtr {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_const_charPtr"][::core::mem::size_of::<ImVector_const_charPtr>() - 16usize];
-    ["Alignment of ImVector_const_charPtr"]
-        [::core::mem::align_of::<ImVector_const_charPtr>() - 8usize];
-    ["Offset of field: ImVector_const_charPtr::Size"]
-        [::core::mem::offset_of!(ImVector_const_charPtr, Size) - 0usize];
+    ["Alignment of ImVector_const_charPtr"][::core::mem::align_of::<ImVector_const_charPtr>() - 8usize];
+    ["Offset of field: ImVector_const_charPtr::Size"][::core::mem::offset_of!(ImVector_const_charPtr, Size) - 0usize];
     ["Offset of field: ImVector_const_charPtr::Capacity"]
         [::core::mem::offset_of!(ImVector_const_charPtr, Capacity) - 4usize];
-    ["Offset of field: ImVector_const_charPtr::Data"]
-        [::core::mem::offset_of!(ImVector_const_charPtr, Data) - 8usize];
+    ["Offset of field: ImVector_const_charPtr::Data"][::core::mem::offset_of!(ImVector_const_charPtr, Data) - 8usize];
 };
 impl Default for ImVector_const_charPtr {
     fn default() -> Self {
@@ -252,20 +221,14 @@ pub type ImWchar32 = ::core::ffi::c_uint;
 pub type ImWchar16 = ::core::ffi::c_ushort;
 pub type ImWchar = ImWchar16;
 pub type ImGuiSelectionUserData = ImS64;
-pub type ImGuiInputTextCallback = ::core::option::Option<
-    unsafe extern "C" fn(data: *mut ImGuiInputTextCallbackData) -> ::core::ffi::c_int,
->;
-pub type ImGuiSizeCallback =
-    ::core::option::Option<unsafe extern "C" fn(data: *mut ImGuiSizeCallbackData)>;
+pub type ImGuiInputTextCallback =
+    ::core::option::Option<unsafe extern "C" fn(data: *mut ImGuiInputTextCallbackData) -> ::core::ffi::c_int>;
+pub type ImGuiSizeCallback = ::core::option::Option<unsafe extern "C" fn(data: *mut ImGuiSizeCallbackData)>;
 pub type ImGuiMemAllocFunc = ::core::option::Option<
-    unsafe extern "C" fn(
-        sz: usize,
-        user_data: *mut ::core::ffi::c_void,
-    ) -> *mut ::core::ffi::c_void,
+    unsafe extern "C" fn(sz: usize, user_data: *mut ::core::ffi::c_void) -> *mut ::core::ffi::c_void,
 >;
-pub type ImGuiMemFreeFunc = ::core::option::Option<
-    unsafe extern "C" fn(ptr: *mut ::core::ffi::c_void, user_data: *mut ::core::ffi::c_void),
->;
+pub type ImGuiMemFreeFunc =
+    ::core::option::Option<unsafe extern "C" fn(ptr: *mut ::core::ffi::c_void, user_data: *mut ::core::ffi::c_void)>;
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct ImVec2 {
@@ -307,10 +270,8 @@ pub struct ImTextureRef {
 const _: () = {
     ["Size of ImTextureRef"][::core::mem::size_of::<ImTextureRef>() - 16usize];
     ["Alignment of ImTextureRef"][::core::mem::align_of::<ImTextureRef>() - 8usize];
-    ["Offset of field: ImTextureRef::_TexData"]
-        [::core::mem::offset_of!(ImTextureRef, _TexData) - 0usize];
-    ["Offset of field: ImTextureRef::_TexID"]
-        [::core::mem::offset_of!(ImTextureRef, _TexID) - 8usize];
+    ["Offset of field: ImTextureRef::_TexData"][::core::mem::offset_of!(ImTextureRef, _TexData) - 0usize];
+    ["Offset of field: ImTextureRef::_TexID"][::core::mem::offset_of!(ImTextureRef, _TexID) - 8usize];
 };
 impl Default for ImTextureRef {
     fn default() -> Self {
@@ -1028,8 +989,7 @@ pub struct ImGuiTableSortSpecs {
 const _: () = {
     ["Size of ImGuiTableSortSpecs"][::core::mem::size_of::<ImGuiTableSortSpecs>() - 16usize];
     ["Alignment of ImGuiTableSortSpecs"][::core::mem::align_of::<ImGuiTableSortSpecs>() - 8usize];
-    ["Offset of field: ImGuiTableSortSpecs::Specs"]
-        [::core::mem::offset_of!(ImGuiTableSortSpecs, Specs) - 0usize];
+    ["Offset of field: ImGuiTableSortSpecs::Specs"][::core::mem::offset_of!(ImGuiTableSortSpecs, Specs) - 0usize];
     ["Offset of field: ImGuiTableSortSpecs::SpecsCount"]
         [::core::mem::offset_of!(ImGuiTableSortSpecs, SpecsCount) - 8usize];
     ["Offset of field: ImGuiTableSortSpecs::SpecsDirty"]
@@ -1054,10 +1014,8 @@ pub struct ImGuiTableColumnSortSpecs {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiTableColumnSortSpecs"]
-        [::core::mem::size_of::<ImGuiTableColumnSortSpecs>() - 12usize];
-    ["Alignment of ImGuiTableColumnSortSpecs"]
-        [::core::mem::align_of::<ImGuiTableColumnSortSpecs>() - 4usize];
+    ["Size of ImGuiTableColumnSortSpecs"][::core::mem::size_of::<ImGuiTableColumnSortSpecs>() - 12usize];
+    ["Alignment of ImGuiTableColumnSortSpecs"][::core::mem::align_of::<ImGuiTableColumnSortSpecs>() - 4usize];
     ["Offset of field: ImGuiTableColumnSortSpecs::ColumnUserID"]
         [::core::mem::offset_of!(ImGuiTableColumnSortSpecs, ColumnUserID) - 0usize];
     ["Offset of field: ImGuiTableColumnSortSpecs::ColumnIndex"]
@@ -1153,99 +1111,67 @@ pub struct ImGuiStyle {
 const _: () = {
     ["Size of ImGuiStyle"][::core::mem::size_of::<ImGuiStyle>() - 1300usize];
     ["Alignment of ImGuiStyle"][::core::mem::align_of::<ImGuiStyle>() - 4usize];
-    ["Offset of field: ImGuiStyle::FontSizeBase"]
-        [::core::mem::offset_of!(ImGuiStyle, FontSizeBase) - 0usize];
-    ["Offset of field: ImGuiStyle::FontScaleMain"]
-        [::core::mem::offset_of!(ImGuiStyle, FontScaleMain) - 4usize];
-    ["Offset of field: ImGuiStyle::FontScaleDpi"]
-        [::core::mem::offset_of!(ImGuiStyle, FontScaleDpi) - 8usize];
+    ["Offset of field: ImGuiStyle::FontSizeBase"][::core::mem::offset_of!(ImGuiStyle, FontSizeBase) - 0usize];
+    ["Offset of field: ImGuiStyle::FontScaleMain"][::core::mem::offset_of!(ImGuiStyle, FontScaleMain) - 4usize];
+    ["Offset of field: ImGuiStyle::FontScaleDpi"][::core::mem::offset_of!(ImGuiStyle, FontScaleDpi) - 8usize];
     ["Offset of field: ImGuiStyle::Alpha"][::core::mem::offset_of!(ImGuiStyle, Alpha) - 12usize];
-    ["Offset of field: ImGuiStyle::DisabledAlpha"]
-        [::core::mem::offset_of!(ImGuiStyle, DisabledAlpha) - 16usize];
-    ["Offset of field: ImGuiStyle::WindowPadding"]
-        [::core::mem::offset_of!(ImGuiStyle, WindowPadding) - 20usize];
-    ["Offset of field: ImGuiStyle::WindowRounding"]
-        [::core::mem::offset_of!(ImGuiStyle, WindowRounding) - 28usize];
-    ["Offset of field: ImGuiStyle::WindowBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, WindowBorderSize) - 32usize];
+    ["Offset of field: ImGuiStyle::DisabledAlpha"][::core::mem::offset_of!(ImGuiStyle, DisabledAlpha) - 16usize];
+    ["Offset of field: ImGuiStyle::WindowPadding"][::core::mem::offset_of!(ImGuiStyle, WindowPadding) - 20usize];
+    ["Offset of field: ImGuiStyle::WindowRounding"][::core::mem::offset_of!(ImGuiStyle, WindowRounding) - 28usize];
+    ["Offset of field: ImGuiStyle::WindowBorderSize"][::core::mem::offset_of!(ImGuiStyle, WindowBorderSize) - 32usize];
     ["Offset of field: ImGuiStyle::WindowBorderHoverPadding"]
         [::core::mem::offset_of!(ImGuiStyle, WindowBorderHoverPadding) - 36usize];
-    ["Offset of field: ImGuiStyle::WindowMinSize"]
-        [::core::mem::offset_of!(ImGuiStyle, WindowMinSize) - 40usize];
-    ["Offset of field: ImGuiStyle::WindowTitleAlign"]
-        [::core::mem::offset_of!(ImGuiStyle, WindowTitleAlign) - 48usize];
+    ["Offset of field: ImGuiStyle::WindowMinSize"][::core::mem::offset_of!(ImGuiStyle, WindowMinSize) - 40usize];
+    ["Offset of field: ImGuiStyle::WindowTitleAlign"][::core::mem::offset_of!(ImGuiStyle, WindowTitleAlign) - 48usize];
     ["Offset of field: ImGuiStyle::WindowMenuButtonPosition"]
         [::core::mem::offset_of!(ImGuiStyle, WindowMenuButtonPosition) - 56usize];
-    ["Offset of field: ImGuiStyle::ChildRounding"]
-        [::core::mem::offset_of!(ImGuiStyle, ChildRounding) - 60usize];
-    ["Offset of field: ImGuiStyle::ChildBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, ChildBorderSize) - 64usize];
-    ["Offset of field: ImGuiStyle::PopupRounding"]
-        [::core::mem::offset_of!(ImGuiStyle, PopupRounding) - 68usize];
-    ["Offset of field: ImGuiStyle::PopupBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, PopupBorderSize) - 72usize];
-    ["Offset of field: ImGuiStyle::FramePadding"]
-        [::core::mem::offset_of!(ImGuiStyle, FramePadding) - 76usize];
-    ["Offset of field: ImGuiStyle::FrameRounding"]
-        [::core::mem::offset_of!(ImGuiStyle, FrameRounding) - 84usize];
-    ["Offset of field: ImGuiStyle::FrameBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, FrameBorderSize) - 88usize];
-    ["Offset of field: ImGuiStyle::ItemSpacing"]
-        [::core::mem::offset_of!(ImGuiStyle, ItemSpacing) - 92usize];
-    ["Offset of field: ImGuiStyle::ItemInnerSpacing"]
-        [::core::mem::offset_of!(ImGuiStyle, ItemInnerSpacing) - 100usize];
-    ["Offset of field: ImGuiStyle::CellPadding"]
-        [::core::mem::offset_of!(ImGuiStyle, CellPadding) - 108usize];
+    ["Offset of field: ImGuiStyle::ChildRounding"][::core::mem::offset_of!(ImGuiStyle, ChildRounding) - 60usize];
+    ["Offset of field: ImGuiStyle::ChildBorderSize"][::core::mem::offset_of!(ImGuiStyle, ChildBorderSize) - 64usize];
+    ["Offset of field: ImGuiStyle::PopupRounding"][::core::mem::offset_of!(ImGuiStyle, PopupRounding) - 68usize];
+    ["Offset of field: ImGuiStyle::PopupBorderSize"][::core::mem::offset_of!(ImGuiStyle, PopupBorderSize) - 72usize];
+    ["Offset of field: ImGuiStyle::FramePadding"][::core::mem::offset_of!(ImGuiStyle, FramePadding) - 76usize];
+    ["Offset of field: ImGuiStyle::FrameRounding"][::core::mem::offset_of!(ImGuiStyle, FrameRounding) - 84usize];
+    ["Offset of field: ImGuiStyle::FrameBorderSize"][::core::mem::offset_of!(ImGuiStyle, FrameBorderSize) - 88usize];
+    ["Offset of field: ImGuiStyle::ItemSpacing"][::core::mem::offset_of!(ImGuiStyle, ItemSpacing) - 92usize];
+    ["Offset of field: ImGuiStyle::ItemInnerSpacing"][::core::mem::offset_of!(ImGuiStyle, ItemInnerSpacing) - 100usize];
+    ["Offset of field: ImGuiStyle::CellPadding"][::core::mem::offset_of!(ImGuiStyle, CellPadding) - 108usize];
     ["Offset of field: ImGuiStyle::TouchExtraPadding"]
         [::core::mem::offset_of!(ImGuiStyle, TouchExtraPadding) - 116usize];
-    ["Offset of field: ImGuiStyle::IndentSpacing"]
-        [::core::mem::offset_of!(ImGuiStyle, IndentSpacing) - 124usize];
+    ["Offset of field: ImGuiStyle::IndentSpacing"][::core::mem::offset_of!(ImGuiStyle, IndentSpacing) - 124usize];
     ["Offset of field: ImGuiStyle::ColumnsMinSpacing"]
         [::core::mem::offset_of!(ImGuiStyle, ColumnsMinSpacing) - 128usize];
-    ["Offset of field: ImGuiStyle::ScrollbarSize"]
-        [::core::mem::offset_of!(ImGuiStyle, ScrollbarSize) - 132usize];
+    ["Offset of field: ImGuiStyle::ScrollbarSize"][::core::mem::offset_of!(ImGuiStyle, ScrollbarSize) - 132usize];
     ["Offset of field: ImGuiStyle::ScrollbarRounding"]
         [::core::mem::offset_of!(ImGuiStyle, ScrollbarRounding) - 136usize];
-    ["Offset of field: ImGuiStyle::ScrollbarPadding"]
-        [::core::mem::offset_of!(ImGuiStyle, ScrollbarPadding) - 140usize];
-    ["Offset of field: ImGuiStyle::GrabMinSize"]
-        [::core::mem::offset_of!(ImGuiStyle, GrabMinSize) - 144usize];
-    ["Offset of field: ImGuiStyle::GrabRounding"]
-        [::core::mem::offset_of!(ImGuiStyle, GrabRounding) - 148usize];
+    ["Offset of field: ImGuiStyle::ScrollbarPadding"][::core::mem::offset_of!(ImGuiStyle, ScrollbarPadding) - 140usize];
+    ["Offset of field: ImGuiStyle::GrabMinSize"][::core::mem::offset_of!(ImGuiStyle, GrabMinSize) - 144usize];
+    ["Offset of field: ImGuiStyle::GrabRounding"][::core::mem::offset_of!(ImGuiStyle, GrabRounding) - 148usize];
     ["Offset of field: ImGuiStyle::LogSliderDeadzone"]
         [::core::mem::offset_of!(ImGuiStyle, LogSliderDeadzone) - 152usize];
-    ["Offset of field: ImGuiStyle::ImageBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, ImageBorderSize) - 156usize];
-    ["Offset of field: ImGuiStyle::TabRounding"]
-        [::core::mem::offset_of!(ImGuiStyle, TabRounding) - 160usize];
-    ["Offset of field: ImGuiStyle::TabBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, TabBorderSize) - 164usize];
-    ["Offset of field: ImGuiStyle::TabMinWidthBase"]
-        [::core::mem::offset_of!(ImGuiStyle, TabMinWidthBase) - 168usize];
+    ["Offset of field: ImGuiStyle::ImageBorderSize"][::core::mem::offset_of!(ImGuiStyle, ImageBorderSize) - 156usize];
+    ["Offset of field: ImGuiStyle::TabRounding"][::core::mem::offset_of!(ImGuiStyle, TabRounding) - 160usize];
+    ["Offset of field: ImGuiStyle::TabBorderSize"][::core::mem::offset_of!(ImGuiStyle, TabBorderSize) - 164usize];
+    ["Offset of field: ImGuiStyle::TabMinWidthBase"][::core::mem::offset_of!(ImGuiStyle, TabMinWidthBase) - 168usize];
     ["Offset of field: ImGuiStyle::TabMinWidthShrink"]
         [::core::mem::offset_of!(ImGuiStyle, TabMinWidthShrink) - 172usize];
     ["Offset of field: ImGuiStyle::TabCloseButtonMinWidthSelected"]
         [::core::mem::offset_of!(ImGuiStyle, TabCloseButtonMinWidthSelected) - 176usize];
     ["Offset of field: ImGuiStyle::TabCloseButtonMinWidthUnselected"]
         [::core::mem::offset_of!(ImGuiStyle, TabCloseButtonMinWidthUnselected) - 180usize];
-    ["Offset of field: ImGuiStyle::TabBarBorderSize"]
-        [::core::mem::offset_of!(ImGuiStyle, TabBarBorderSize) - 184usize];
+    ["Offset of field: ImGuiStyle::TabBarBorderSize"][::core::mem::offset_of!(ImGuiStyle, TabBarBorderSize) - 184usize];
     ["Offset of field: ImGuiStyle::TabBarOverlineSize"]
         [::core::mem::offset_of!(ImGuiStyle, TabBarOverlineSize) - 188usize];
     ["Offset of field: ImGuiStyle::TableAngledHeadersAngle"]
         [::core::mem::offset_of!(ImGuiStyle, TableAngledHeadersAngle) - 192usize];
     ["Offset of field: ImGuiStyle::TableAngledHeadersTextAlign"]
         [::core::mem::offset_of!(ImGuiStyle, TableAngledHeadersTextAlign) - 196usize];
-    ["Offset of field: ImGuiStyle::TreeLinesFlags"]
-        [::core::mem::offset_of!(ImGuiStyle, TreeLinesFlags) - 204usize];
-    ["Offset of field: ImGuiStyle::TreeLinesSize"]
-        [::core::mem::offset_of!(ImGuiStyle, TreeLinesSize) - 208usize];
+    ["Offset of field: ImGuiStyle::TreeLinesFlags"][::core::mem::offset_of!(ImGuiStyle, TreeLinesFlags) - 204usize];
+    ["Offset of field: ImGuiStyle::TreeLinesSize"][::core::mem::offset_of!(ImGuiStyle, TreeLinesSize) - 208usize];
     ["Offset of field: ImGuiStyle::TreeLinesRounding"]
         [::core::mem::offset_of!(ImGuiStyle, TreeLinesRounding) - 212usize];
     ["Offset of field: ImGuiStyle::ColorButtonPosition"]
         [::core::mem::offset_of!(ImGuiStyle, ColorButtonPosition) - 216usize];
-    ["Offset of field: ImGuiStyle::ButtonTextAlign"]
-        [::core::mem::offset_of!(ImGuiStyle, ButtonTextAlign) - 220usize];
+    ["Offset of field: ImGuiStyle::ButtonTextAlign"][::core::mem::offset_of!(ImGuiStyle, ButtonTextAlign) - 220usize];
     ["Offset of field: ImGuiStyle::SelectableTextAlign"]
         [::core::mem::offset_of!(ImGuiStyle, SelectableTextAlign) - 228usize];
     ["Offset of field: ImGuiStyle::SeparatorTextBorderSize"]
@@ -1262,14 +1188,11 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiStyle, DockingNodeHasCloseButton) - 272usize];
     ["Offset of field: ImGuiStyle::DockingSeparatorSize"]
         [::core::mem::offset_of!(ImGuiStyle, DockingSeparatorSize) - 276usize];
-    ["Offset of field: ImGuiStyle::MouseCursorScale"]
-        [::core::mem::offset_of!(ImGuiStyle, MouseCursorScale) - 280usize];
-    ["Offset of field: ImGuiStyle::AntiAliasedLines"]
-        [::core::mem::offset_of!(ImGuiStyle, AntiAliasedLines) - 284usize];
+    ["Offset of field: ImGuiStyle::MouseCursorScale"][::core::mem::offset_of!(ImGuiStyle, MouseCursorScale) - 280usize];
+    ["Offset of field: ImGuiStyle::AntiAliasedLines"][::core::mem::offset_of!(ImGuiStyle, AntiAliasedLines) - 284usize];
     ["Offset of field: ImGuiStyle::AntiAliasedLinesUseTex"]
         [::core::mem::offset_of!(ImGuiStyle, AntiAliasedLinesUseTex) - 285usize];
-    ["Offset of field: ImGuiStyle::AntiAliasedFill"]
-        [::core::mem::offset_of!(ImGuiStyle, AntiAliasedFill) - 286usize];
+    ["Offset of field: ImGuiStyle::AntiAliasedFill"][::core::mem::offset_of!(ImGuiStyle, AntiAliasedFill) - 286usize];
     ["Offset of field: ImGuiStyle::CurveTessellationTol"]
         [::core::mem::offset_of!(ImGuiStyle, CurveTessellationTol) - 288usize];
     ["Offset of field: ImGuiStyle::CircleTessellationMaxError"]
@@ -1277,16 +1200,14 @@ const _: () = {
     ["Offset of field: ImGuiStyle::Colors"][::core::mem::offset_of!(ImGuiStyle, Colors) - 296usize];
     ["Offset of field: ImGuiStyle::HoverStationaryDelay"]
         [::core::mem::offset_of!(ImGuiStyle, HoverStationaryDelay) - 1272usize];
-    ["Offset of field: ImGuiStyle::HoverDelayShort"]
-        [::core::mem::offset_of!(ImGuiStyle, HoverDelayShort) - 1276usize];
+    ["Offset of field: ImGuiStyle::HoverDelayShort"][::core::mem::offset_of!(ImGuiStyle, HoverDelayShort) - 1276usize];
     ["Offset of field: ImGuiStyle::HoverDelayNormal"]
         [::core::mem::offset_of!(ImGuiStyle, HoverDelayNormal) - 1280usize];
     ["Offset of field: ImGuiStyle::HoverFlagsForTooltipMouse"]
         [::core::mem::offset_of!(ImGuiStyle, HoverFlagsForTooltipMouse) - 1284usize];
     ["Offset of field: ImGuiStyle::HoverFlagsForTooltipNav"]
         [::core::mem::offset_of!(ImGuiStyle, HoverFlagsForTooltipNav) - 1288usize];
-    ["Offset of field: ImGuiStyle::_MainScale"]
-        [::core::mem::offset_of!(ImGuiStyle, _MainScale) - 1292usize];
+    ["Offset of field: ImGuiStyle::_MainScale"][::core::mem::offset_of!(ImGuiStyle, _MainScale) - 1292usize];
     ["Offset of field: ImGuiStyle::_NextFrameFontSizeBase"]
         [::core::mem::offset_of!(ImGuiStyle, _NextFrameFontSizeBase) - 1296usize];
 };
@@ -1312,12 +1233,10 @@ const _: () = {
     ["Size of ImGuiKeyData"][::core::mem::size_of::<ImGuiKeyData>() - 16usize];
     ["Alignment of ImGuiKeyData"][::core::mem::align_of::<ImGuiKeyData>() - 4usize];
     ["Offset of field: ImGuiKeyData::Down"][::core::mem::offset_of!(ImGuiKeyData, Down) - 0usize];
-    ["Offset of field: ImGuiKeyData::DownDuration"]
-        [::core::mem::offset_of!(ImGuiKeyData, DownDuration) - 4usize];
+    ["Offset of field: ImGuiKeyData::DownDuration"][::core::mem::offset_of!(ImGuiKeyData, DownDuration) - 4usize];
     ["Offset of field: ImGuiKeyData::DownDurationPrev"]
         [::core::mem::offset_of!(ImGuiKeyData, DownDurationPrev) - 8usize];
-    ["Offset of field: ImGuiKeyData::AnalogValue"]
-        [::core::mem::offset_of!(ImGuiKeyData, AnalogValue) - 12usize];
+    ["Offset of field: ImGuiKeyData::AnalogValue"][::core::mem::offset_of!(ImGuiKeyData, AnalogValue) - 12usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -1330,12 +1249,9 @@ pub struct ImVector_ImWchar {
 const _: () = {
     ["Size of ImVector_ImWchar"][::core::mem::size_of::<ImVector_ImWchar>() - 16usize];
     ["Alignment of ImVector_ImWchar"][::core::mem::align_of::<ImVector_ImWchar>() - 8usize];
-    ["Offset of field: ImVector_ImWchar::Size"]
-        [::core::mem::offset_of!(ImVector_ImWchar, Size) - 0usize];
-    ["Offset of field: ImVector_ImWchar::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImWchar, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImWchar::Data"]
-        [::core::mem::offset_of!(ImVector_ImWchar, Data) - 8usize];
+    ["Offset of field: ImVector_ImWchar::Size"][::core::mem::offset_of!(ImVector_ImWchar, Size) - 0usize];
+    ["Offset of field: ImVector_ImWchar::Capacity"][::core::mem::offset_of!(ImVector_ImWchar, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImWchar::Data"][::core::mem::offset_of!(ImVector_ImWchar, Data) - 8usize];
 };
 impl Default for ImVector_ImWchar {
     fn default() -> Self {
@@ -1465,25 +1381,18 @@ pub struct ImGuiIO {
 const _: () = {
     ["Size of ImGuiIO"][::core::mem::size_of::<ImGuiIO>() - 3064usize];
     ["Alignment of ImGuiIO"][::core::mem::align_of::<ImGuiIO>() - 8usize];
-    ["Offset of field: ImGuiIO::ConfigFlags"]
-        [::core::mem::offset_of!(ImGuiIO, ConfigFlags) - 0usize];
-    ["Offset of field: ImGuiIO::BackendFlags"]
-        [::core::mem::offset_of!(ImGuiIO, BackendFlags) - 4usize];
-    ["Offset of field: ImGuiIO::DisplaySize"]
-        [::core::mem::offset_of!(ImGuiIO, DisplaySize) - 8usize];
+    ["Offset of field: ImGuiIO::ConfigFlags"][::core::mem::offset_of!(ImGuiIO, ConfigFlags) - 0usize];
+    ["Offset of field: ImGuiIO::BackendFlags"][::core::mem::offset_of!(ImGuiIO, BackendFlags) - 4usize];
+    ["Offset of field: ImGuiIO::DisplaySize"][::core::mem::offset_of!(ImGuiIO, DisplaySize) - 8usize];
     ["Offset of field: ImGuiIO::DisplayFramebufferScale"]
         [::core::mem::offset_of!(ImGuiIO, DisplayFramebufferScale) - 16usize];
     ["Offset of field: ImGuiIO::DeltaTime"][::core::mem::offset_of!(ImGuiIO, DeltaTime) - 24usize];
-    ["Offset of field: ImGuiIO::IniSavingRate"]
-        [::core::mem::offset_of!(ImGuiIO, IniSavingRate) - 28usize];
-    ["Offset of field: ImGuiIO::IniFilename"]
-        [::core::mem::offset_of!(ImGuiIO, IniFilename) - 32usize];
-    ["Offset of field: ImGuiIO::LogFilename"]
-        [::core::mem::offset_of!(ImGuiIO, LogFilename) - 40usize];
+    ["Offset of field: ImGuiIO::IniSavingRate"][::core::mem::offset_of!(ImGuiIO, IniSavingRate) - 28usize];
+    ["Offset of field: ImGuiIO::IniFilename"][::core::mem::offset_of!(ImGuiIO, IniFilename) - 32usize];
+    ["Offset of field: ImGuiIO::LogFilename"][::core::mem::offset_of!(ImGuiIO, LogFilename) - 40usize];
     ["Offset of field: ImGuiIO::UserData"][::core::mem::offset_of!(ImGuiIO, UserData) - 48usize];
     ["Offset of field: ImGuiIO::Fonts"][::core::mem::offset_of!(ImGuiIO, Fonts) - 56usize];
-    ["Offset of field: ImGuiIO::FontDefault"]
-        [::core::mem::offset_of!(ImGuiIO, FontDefault) - 64usize];
+    ["Offset of field: ImGuiIO::FontDefault"][::core::mem::offset_of!(ImGuiIO, FontDefault) - 64usize];
     ["Offset of field: ImGuiIO::FontAllowUserScaling"]
         [::core::mem::offset_of!(ImGuiIO, FontAllowUserScaling) - 72usize];
     ["Offset of field: ImGuiIO::ConfigNavSwapGamepadButtons"]
@@ -1518,12 +1427,10 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiIO, ConfigViewportsNoDefaultParent) - 87usize];
     ["Offset of field: ImGuiIO::ConfigViewportsPlatformFocusSetsImGuiFocus"]
         [::core::mem::offset_of!(ImGuiIO, ConfigViewportsPlatformFocusSetsImGuiFocus) - 88usize];
-    ["Offset of field: ImGuiIO::ConfigDpiScaleFonts"]
-        [::core::mem::offset_of!(ImGuiIO, ConfigDpiScaleFonts) - 89usize];
+    ["Offset of field: ImGuiIO::ConfigDpiScaleFonts"][::core::mem::offset_of!(ImGuiIO, ConfigDpiScaleFonts) - 89usize];
     ["Offset of field: ImGuiIO::ConfigDpiScaleViewports"]
         [::core::mem::offset_of!(ImGuiIO, ConfigDpiScaleViewports) - 90usize];
-    ["Offset of field: ImGuiIO::MouseDrawCursor"]
-        [::core::mem::offset_of!(ImGuiIO, MouseDrawCursor) - 91usize];
+    ["Offset of field: ImGuiIO::MouseDrawCursor"][::core::mem::offset_of!(ImGuiIO, MouseDrawCursor) - 91usize];
     ["Offset of field: ImGuiIO::ConfigMacOSXBehaviors"]
         [::core::mem::offset_of!(ImGuiIO, ConfigMacOSXBehaviors) - 92usize];
     ["Offset of field: ImGuiIO::ConfigInputTrickleEventQueue"]
@@ -1548,14 +1455,10 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiIO, MouseDoubleClickTime) - 108usize];
     ["Offset of field: ImGuiIO::MouseDoubleClickMaxDist"]
         [::core::mem::offset_of!(ImGuiIO, MouseDoubleClickMaxDist) - 112usize];
-    ["Offset of field: ImGuiIO::MouseDragThreshold"]
-        [::core::mem::offset_of!(ImGuiIO, MouseDragThreshold) - 116usize];
-    ["Offset of field: ImGuiIO::KeyRepeatDelay"]
-        [::core::mem::offset_of!(ImGuiIO, KeyRepeatDelay) - 120usize];
-    ["Offset of field: ImGuiIO::KeyRepeatRate"]
-        [::core::mem::offset_of!(ImGuiIO, KeyRepeatRate) - 124usize];
-    ["Offset of field: ImGuiIO::ConfigErrorRecovery"]
-        [::core::mem::offset_of!(ImGuiIO, ConfigErrorRecovery) - 128usize];
+    ["Offset of field: ImGuiIO::MouseDragThreshold"][::core::mem::offset_of!(ImGuiIO, MouseDragThreshold) - 116usize];
+    ["Offset of field: ImGuiIO::KeyRepeatDelay"][::core::mem::offset_of!(ImGuiIO, KeyRepeatDelay) - 120usize];
+    ["Offset of field: ImGuiIO::KeyRepeatRate"][::core::mem::offset_of!(ImGuiIO, KeyRepeatRate) - 124usize];
+    ["Offset of field: ImGuiIO::ConfigErrorRecovery"][::core::mem::offset_of!(ImGuiIO, ConfigErrorRecovery) - 128usize];
     ["Offset of field: ImGuiIO::ConfigErrorRecoveryEnableAssert"]
         [::core::mem::offset_of!(ImGuiIO, ConfigErrorRecoveryEnableAssert) - 129usize];
     ["Offset of field: ImGuiIO::ConfigErrorRecoveryEnableDebugLog"]
@@ -1566,10 +1469,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiIO, ConfigDebugIsDebuggerPresent) - 132usize];
     ["Offset of field: ImGuiIO::ConfigDebugHighlightIdConflicts"]
         [::core::mem::offset_of!(ImGuiIO, ConfigDebugHighlightIdConflicts) - 133usize];
-    ["Offset of field: ImGuiIO::ConfigDebugHighlightIdConflictsShowItemPicker"][::core::mem::offset_of!(
-        ImGuiIO,
-        ConfigDebugHighlightIdConflictsShowItemPicker
-    ) - 134usize];
+    ["Offset of field: ImGuiIO::ConfigDebugHighlightIdConflictsShowItemPicker"]
+        [::core::mem::offset_of!(ImGuiIO, ConfigDebugHighlightIdConflictsShowItemPicker) - 134usize];
     ["Offset of field: ImGuiIO::ConfigDebugBeginReturnValueOnce"]
         [::core::mem::offset_of!(ImGuiIO, ConfigDebugBeginReturnValueOnce) - 135usize];
     ["Offset of field: ImGuiIO::ConfigDebugBeginReturnValueLoop"]
@@ -1578,29 +1479,21 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiIO, ConfigDebugIgnoreFocusLoss) - 137usize];
     ["Offset of field: ImGuiIO::ConfigDebugIniSettings"]
         [::core::mem::offset_of!(ImGuiIO, ConfigDebugIniSettings) - 138usize];
-    ["Offset of field: ImGuiIO::BackendPlatformName"]
-        [::core::mem::offset_of!(ImGuiIO, BackendPlatformName) - 144usize];
-    ["Offset of field: ImGuiIO::BackendRendererName"]
-        [::core::mem::offset_of!(ImGuiIO, BackendRendererName) - 152usize];
+    ["Offset of field: ImGuiIO::BackendPlatformName"][::core::mem::offset_of!(ImGuiIO, BackendPlatformName) - 144usize];
+    ["Offset of field: ImGuiIO::BackendRendererName"][::core::mem::offset_of!(ImGuiIO, BackendRendererName) - 152usize];
     ["Offset of field: ImGuiIO::BackendPlatformUserData"]
         [::core::mem::offset_of!(ImGuiIO, BackendPlatformUserData) - 160usize];
     ["Offset of field: ImGuiIO::BackendRendererUserData"]
         [::core::mem::offset_of!(ImGuiIO, BackendRendererUserData) - 168usize];
     ["Offset of field: ImGuiIO::BackendLanguageUserData"]
         [::core::mem::offset_of!(ImGuiIO, BackendLanguageUserData) - 176usize];
-    ["Offset of field: ImGuiIO::WantCaptureMouse"]
-        [::core::mem::offset_of!(ImGuiIO, WantCaptureMouse) - 184usize];
-    ["Offset of field: ImGuiIO::WantCaptureKeyboard"]
-        [::core::mem::offset_of!(ImGuiIO, WantCaptureKeyboard) - 185usize];
-    ["Offset of field: ImGuiIO::WantTextInput"]
-        [::core::mem::offset_of!(ImGuiIO, WantTextInput) - 186usize];
-    ["Offset of field: ImGuiIO::WantSetMousePos"]
-        [::core::mem::offset_of!(ImGuiIO, WantSetMousePos) - 187usize];
-    ["Offset of field: ImGuiIO::WantSaveIniSettings"]
-        [::core::mem::offset_of!(ImGuiIO, WantSaveIniSettings) - 188usize];
+    ["Offset of field: ImGuiIO::WantCaptureMouse"][::core::mem::offset_of!(ImGuiIO, WantCaptureMouse) - 184usize];
+    ["Offset of field: ImGuiIO::WantCaptureKeyboard"][::core::mem::offset_of!(ImGuiIO, WantCaptureKeyboard) - 185usize];
+    ["Offset of field: ImGuiIO::WantTextInput"][::core::mem::offset_of!(ImGuiIO, WantTextInput) - 186usize];
+    ["Offset of field: ImGuiIO::WantSetMousePos"][::core::mem::offset_of!(ImGuiIO, WantSetMousePos) - 187usize];
+    ["Offset of field: ImGuiIO::WantSaveIniSettings"][::core::mem::offset_of!(ImGuiIO, WantSaveIniSettings) - 188usize];
     ["Offset of field: ImGuiIO::NavActive"][::core::mem::offset_of!(ImGuiIO, NavActive) - 189usize];
-    ["Offset of field: ImGuiIO::NavVisible"]
-        [::core::mem::offset_of!(ImGuiIO, NavVisible) - 190usize];
+    ["Offset of field: ImGuiIO::NavVisible"][::core::mem::offset_of!(ImGuiIO, NavVisible) - 190usize];
     ["Offset of field: ImGuiIO::Framerate"][::core::mem::offset_of!(ImGuiIO, Framerate) - 192usize];
     ["Offset of field: ImGuiIO::MetricsRenderVertices"]
         [::core::mem::offset_of!(ImGuiIO, MetricsRenderVertices) - 196usize];
@@ -1610,17 +1503,13 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiIO, MetricsRenderWindows) - 204usize];
     ["Offset of field: ImGuiIO::MetricsActiveWindows"]
         [::core::mem::offset_of!(ImGuiIO, MetricsActiveWindows) - 208usize];
-    ["Offset of field: ImGuiIO::MouseDelta"]
-        [::core::mem::offset_of!(ImGuiIO, MouseDelta) - 212usize];
+    ["Offset of field: ImGuiIO::MouseDelta"][::core::mem::offset_of!(ImGuiIO, MouseDelta) - 212usize];
     ["Offset of field: ImGuiIO::Ctx"][::core::mem::offset_of!(ImGuiIO, Ctx) - 224usize];
     ["Offset of field: ImGuiIO::MousePos"][::core::mem::offset_of!(ImGuiIO, MousePos) - 232usize];
     ["Offset of field: ImGuiIO::MouseDown"][::core::mem::offset_of!(ImGuiIO, MouseDown) - 240usize];
-    ["Offset of field: ImGuiIO::MouseWheel"]
-        [::core::mem::offset_of!(ImGuiIO, MouseWheel) - 248usize];
-    ["Offset of field: ImGuiIO::MouseWheelH"]
-        [::core::mem::offset_of!(ImGuiIO, MouseWheelH) - 252usize];
-    ["Offset of field: ImGuiIO::MouseSource"]
-        [::core::mem::offset_of!(ImGuiIO, MouseSource) - 256usize];
+    ["Offset of field: ImGuiIO::MouseWheel"][::core::mem::offset_of!(ImGuiIO, MouseWheel) - 248usize];
+    ["Offset of field: ImGuiIO::MouseWheelH"][::core::mem::offset_of!(ImGuiIO, MouseWheelH) - 252usize];
+    ["Offset of field: ImGuiIO::MouseSource"][::core::mem::offset_of!(ImGuiIO, MouseSource) - 256usize];
     ["Offset of field: ImGuiIO::MouseHoveredViewport"]
         [::core::mem::offset_of!(ImGuiIO, MouseHoveredViewport) - 260usize];
     ["Offset of field: ImGuiIO::KeyCtrl"][::core::mem::offset_of!(ImGuiIO, KeyCtrl) - 264usize];
@@ -1631,46 +1520,33 @@ const _: () = {
     ["Offset of field: ImGuiIO::KeysData"][::core::mem::offset_of!(ImGuiIO, KeysData) - 272usize];
     ["Offset of field: ImGuiIO::WantCaptureMouseUnlessPopupClose"]
         [::core::mem::offset_of!(ImGuiIO, WantCaptureMouseUnlessPopupClose) - 2752usize];
-    ["Offset of field: ImGuiIO::MousePosPrev"]
-        [::core::mem::offset_of!(ImGuiIO, MousePosPrev) - 2756usize];
-    ["Offset of field: ImGuiIO::MouseClickedPos"]
-        [::core::mem::offset_of!(ImGuiIO, MouseClickedPos) - 2764usize];
-    ["Offset of field: ImGuiIO::MouseClickedTime"]
-        [::core::mem::offset_of!(ImGuiIO, MouseClickedTime) - 2808usize];
-    ["Offset of field: ImGuiIO::MouseClicked"]
-        [::core::mem::offset_of!(ImGuiIO, MouseClicked) - 2848usize];
-    ["Offset of field: ImGuiIO::MouseDoubleClicked"]
-        [::core::mem::offset_of!(ImGuiIO, MouseDoubleClicked) - 2853usize];
-    ["Offset of field: ImGuiIO::MouseClickedCount"]
-        [::core::mem::offset_of!(ImGuiIO, MouseClickedCount) - 2858usize];
+    ["Offset of field: ImGuiIO::MousePosPrev"][::core::mem::offset_of!(ImGuiIO, MousePosPrev) - 2756usize];
+    ["Offset of field: ImGuiIO::MouseClickedPos"][::core::mem::offset_of!(ImGuiIO, MouseClickedPos) - 2764usize];
+    ["Offset of field: ImGuiIO::MouseClickedTime"][::core::mem::offset_of!(ImGuiIO, MouseClickedTime) - 2808usize];
+    ["Offset of field: ImGuiIO::MouseClicked"][::core::mem::offset_of!(ImGuiIO, MouseClicked) - 2848usize];
+    ["Offset of field: ImGuiIO::MouseDoubleClicked"][::core::mem::offset_of!(ImGuiIO, MouseDoubleClicked) - 2853usize];
+    ["Offset of field: ImGuiIO::MouseClickedCount"][::core::mem::offset_of!(ImGuiIO, MouseClickedCount) - 2858usize];
     ["Offset of field: ImGuiIO::MouseClickedLastCount"]
         [::core::mem::offset_of!(ImGuiIO, MouseClickedLastCount) - 2868usize];
-    ["Offset of field: ImGuiIO::MouseReleased"]
-        [::core::mem::offset_of!(ImGuiIO, MouseReleased) - 2878usize];
-    ["Offset of field: ImGuiIO::MouseReleasedTime"]
-        [::core::mem::offset_of!(ImGuiIO, MouseReleasedTime) - 2888usize];
-    ["Offset of field: ImGuiIO::MouseDownOwned"]
-        [::core::mem::offset_of!(ImGuiIO, MouseDownOwned) - 2928usize];
+    ["Offset of field: ImGuiIO::MouseReleased"][::core::mem::offset_of!(ImGuiIO, MouseReleased) - 2878usize];
+    ["Offset of field: ImGuiIO::MouseReleasedTime"][::core::mem::offset_of!(ImGuiIO, MouseReleasedTime) - 2888usize];
+    ["Offset of field: ImGuiIO::MouseDownOwned"][::core::mem::offset_of!(ImGuiIO, MouseDownOwned) - 2928usize];
     ["Offset of field: ImGuiIO::MouseDownOwnedUnlessPopupClose"]
         [::core::mem::offset_of!(ImGuiIO, MouseDownOwnedUnlessPopupClose) - 2933usize];
     ["Offset of field: ImGuiIO::MouseWheelRequestAxisSwap"]
         [::core::mem::offset_of!(ImGuiIO, MouseWheelRequestAxisSwap) - 2938usize];
     ["Offset of field: ImGuiIO::MouseCtrlLeftAsRightClick"]
         [::core::mem::offset_of!(ImGuiIO, MouseCtrlLeftAsRightClick) - 2939usize];
-    ["Offset of field: ImGuiIO::MouseDownDuration"]
-        [::core::mem::offset_of!(ImGuiIO, MouseDownDuration) - 2940usize];
+    ["Offset of field: ImGuiIO::MouseDownDuration"][::core::mem::offset_of!(ImGuiIO, MouseDownDuration) - 2940usize];
     ["Offset of field: ImGuiIO::MouseDownDurationPrev"]
         [::core::mem::offset_of!(ImGuiIO, MouseDownDurationPrev) - 2960usize];
     ["Offset of field: ImGuiIO::MouseDragMaxDistanceAbs"]
         [::core::mem::offset_of!(ImGuiIO, MouseDragMaxDistanceAbs) - 2980usize];
     ["Offset of field: ImGuiIO::MouseDragMaxDistanceSqr"]
         [::core::mem::offset_of!(ImGuiIO, MouseDragMaxDistanceSqr) - 3020usize];
-    ["Offset of field: ImGuiIO::PenPressure"]
-        [::core::mem::offset_of!(ImGuiIO, PenPressure) - 3040usize];
-    ["Offset of field: ImGuiIO::AppFocusLost"]
-        [::core::mem::offset_of!(ImGuiIO, AppFocusLost) - 3044usize];
-    ["Offset of field: ImGuiIO::AppAcceptingEvents"]
-        [::core::mem::offset_of!(ImGuiIO, AppAcceptingEvents) - 3045usize];
+    ["Offset of field: ImGuiIO::PenPressure"][::core::mem::offset_of!(ImGuiIO, PenPressure) - 3040usize];
+    ["Offset of field: ImGuiIO::AppFocusLost"][::core::mem::offset_of!(ImGuiIO, AppFocusLost) - 3044usize];
+    ["Offset of field: ImGuiIO::AppAcceptingEvents"][::core::mem::offset_of!(ImGuiIO, AppAcceptingEvents) - 3045usize];
     ["Offset of field: ImGuiIO::InputQueueSurrogate"]
         [::core::mem::offset_of!(ImGuiIO, InputQueueSurrogate) - 3046usize];
     ["Offset of field: ImGuiIO::InputQueueCharacters"]
@@ -1704,10 +1580,8 @@ pub struct ImGuiInputTextCallbackData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputTextCallbackData"]
-        [::core::mem::size_of::<ImGuiInputTextCallbackData>() - 64usize];
-    ["Alignment of ImGuiInputTextCallbackData"]
-        [::core::mem::align_of::<ImGuiInputTextCallbackData>() - 8usize];
+    ["Size of ImGuiInputTextCallbackData"][::core::mem::size_of::<ImGuiInputTextCallbackData>() - 64usize];
+    ["Alignment of ImGuiInputTextCallbackData"][::core::mem::align_of::<ImGuiInputTextCallbackData>() - 8usize];
     ["Offset of field: ImGuiInputTextCallbackData::Ctx"]
         [::core::mem::offset_of!(ImGuiInputTextCallbackData, Ctx) - 0usize];
     ["Offset of field: ImGuiInputTextCallbackData::EventFlag"]
@@ -1755,12 +1629,10 @@ pub struct ImGuiSizeCallbackData {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiSizeCallbackData"][::core::mem::size_of::<ImGuiSizeCallbackData>() - 32usize];
-    ["Alignment of ImGuiSizeCallbackData"]
-        [::core::mem::align_of::<ImGuiSizeCallbackData>() - 8usize];
+    ["Alignment of ImGuiSizeCallbackData"][::core::mem::align_of::<ImGuiSizeCallbackData>() - 8usize];
     ["Offset of field: ImGuiSizeCallbackData::UserData"]
         [::core::mem::offset_of!(ImGuiSizeCallbackData, UserData) - 0usize];
-    ["Offset of field: ImGuiSizeCallbackData::Pos"]
-        [::core::mem::offset_of!(ImGuiSizeCallbackData, Pos) - 8usize];
+    ["Offset of field: ImGuiSizeCallbackData::Pos"][::core::mem::offset_of!(ImGuiSizeCallbackData, Pos) - 8usize];
     ["Offset of field: ImGuiSizeCallbackData::CurrentSize"]
         [::core::mem::offset_of!(ImGuiSizeCallbackData, CurrentSize) - 16usize];
     ["Offset of field: ImGuiSizeCallbackData::DesiredSize"]
@@ -1792,8 +1664,7 @@ pub struct ImGuiWindowClass {
 const _: () = {
     ["Size of ImGuiWindowClass"][::core::mem::size_of::<ImGuiWindowClass>() - 32usize];
     ["Alignment of ImGuiWindowClass"][::core::mem::align_of::<ImGuiWindowClass>() - 4usize];
-    ["Offset of field: ImGuiWindowClass::ClassId"]
-        [::core::mem::offset_of!(ImGuiWindowClass, ClassId) - 0usize];
+    ["Offset of field: ImGuiWindowClass::ClassId"][::core::mem::offset_of!(ImGuiWindowClass, ClassId) - 0usize];
     ["Offset of field: ImGuiWindowClass::ParentViewportId"]
         [::core::mem::offset_of!(ImGuiWindowClass, ParentViewportId) - 4usize];
     ["Offset of field: ImGuiWindowClass::FocusRouteParentWindowId"]
@@ -1828,20 +1699,13 @@ const _: () = {
     ["Size of ImGuiPayload"][::core::mem::size_of::<ImGuiPayload>() - 64usize];
     ["Alignment of ImGuiPayload"][::core::mem::align_of::<ImGuiPayload>() - 8usize];
     ["Offset of field: ImGuiPayload::Data"][::core::mem::offset_of!(ImGuiPayload, Data) - 0usize];
-    ["Offset of field: ImGuiPayload::DataSize"]
-        [::core::mem::offset_of!(ImGuiPayload, DataSize) - 8usize];
-    ["Offset of field: ImGuiPayload::SourceId"]
-        [::core::mem::offset_of!(ImGuiPayload, SourceId) - 12usize];
-    ["Offset of field: ImGuiPayload::SourceParentId"]
-        [::core::mem::offset_of!(ImGuiPayload, SourceParentId) - 16usize];
-    ["Offset of field: ImGuiPayload::DataFrameCount"]
-        [::core::mem::offset_of!(ImGuiPayload, DataFrameCount) - 20usize];
-    ["Offset of field: ImGuiPayload::DataType"]
-        [::core::mem::offset_of!(ImGuiPayload, DataType) - 24usize];
-    ["Offset of field: ImGuiPayload::Preview"]
-        [::core::mem::offset_of!(ImGuiPayload, Preview) - 57usize];
-    ["Offset of field: ImGuiPayload::Delivery"]
-        [::core::mem::offset_of!(ImGuiPayload, Delivery) - 58usize];
+    ["Offset of field: ImGuiPayload::DataSize"][::core::mem::offset_of!(ImGuiPayload, DataSize) - 8usize];
+    ["Offset of field: ImGuiPayload::SourceId"][::core::mem::offset_of!(ImGuiPayload, SourceId) - 12usize];
+    ["Offset of field: ImGuiPayload::SourceParentId"][::core::mem::offset_of!(ImGuiPayload, SourceParentId) - 16usize];
+    ["Offset of field: ImGuiPayload::DataFrameCount"][::core::mem::offset_of!(ImGuiPayload, DataFrameCount) - 20usize];
+    ["Offset of field: ImGuiPayload::DataType"][::core::mem::offset_of!(ImGuiPayload, DataType) - 24usize];
+    ["Offset of field: ImGuiPayload::Preview"][::core::mem::offset_of!(ImGuiPayload, Preview) - 57usize];
+    ["Offset of field: ImGuiPayload::Delivery"][::core::mem::offset_of!(ImGuiPayload, Delivery) - 58usize];
 };
 impl Default for ImGuiPayload {
     fn default() -> Self {
@@ -1861,8 +1725,7 @@ pub struct ImGuiOnceUponAFrame {
 const _: () = {
     ["Size of ImGuiOnceUponAFrame"][::core::mem::size_of::<ImGuiOnceUponAFrame>() - 4usize];
     ["Alignment of ImGuiOnceUponAFrame"][::core::mem::align_of::<ImGuiOnceUponAFrame>() - 4usize];
-    ["Offset of field: ImGuiOnceUponAFrame::RefFrame"]
-        [::core::mem::offset_of!(ImGuiOnceUponAFrame, RefFrame) - 0usize];
+    ["Offset of field: ImGuiOnceUponAFrame::RefFrame"][::core::mem::offset_of!(ImGuiOnceUponAFrame, RefFrame) - 0usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -1895,16 +1758,12 @@ pub struct ImVector_ImGuiTextRange {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiTextRange"]
-        [::core::mem::size_of::<ImVector_ImGuiTextRange>() - 16usize];
-    ["Alignment of ImVector_ImGuiTextRange"]
-        [::core::mem::align_of::<ImVector_ImGuiTextRange>() - 8usize];
-    ["Offset of field: ImVector_ImGuiTextRange::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiTextRange, Size) - 0usize];
+    ["Size of ImVector_ImGuiTextRange"][::core::mem::size_of::<ImVector_ImGuiTextRange>() - 16usize];
+    ["Alignment of ImVector_ImGuiTextRange"][::core::mem::align_of::<ImVector_ImGuiTextRange>() - 8usize];
+    ["Offset of field: ImVector_ImGuiTextRange::Size"][::core::mem::offset_of!(ImVector_ImGuiTextRange, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiTextRange::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiTextRange, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiTextRange::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiTextRange, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiTextRange::Data"][::core::mem::offset_of!(ImVector_ImGuiTextRange, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiTextRange {
     fn default() -> Self {
@@ -1926,12 +1785,9 @@ pub struct ImGuiTextFilter {
 const _: () = {
     ["Size of ImGuiTextFilter"][::core::mem::size_of::<ImGuiTextFilter>() - 280usize];
     ["Alignment of ImGuiTextFilter"][::core::mem::align_of::<ImGuiTextFilter>() - 8usize];
-    ["Offset of field: ImGuiTextFilter::InputBuf"]
-        [::core::mem::offset_of!(ImGuiTextFilter, InputBuf) - 0usize];
-    ["Offset of field: ImGuiTextFilter::Filters"]
-        [::core::mem::offset_of!(ImGuiTextFilter, Filters) - 256usize];
-    ["Offset of field: ImGuiTextFilter::CountGrep"]
-        [::core::mem::offset_of!(ImGuiTextFilter, CountGrep) - 272usize];
+    ["Offset of field: ImGuiTextFilter::InputBuf"][::core::mem::offset_of!(ImGuiTextFilter, InputBuf) - 0usize];
+    ["Offset of field: ImGuiTextFilter::Filters"][::core::mem::offset_of!(ImGuiTextFilter, Filters) - 256usize];
+    ["Offset of field: ImGuiTextFilter::CountGrep"][::core::mem::offset_of!(ImGuiTextFilter, CountGrep) - 272usize];
 };
 impl Default for ImGuiTextFilter {
     fn default() -> Self {
@@ -1954,8 +1810,7 @@ const _: () = {
     ["Size of ImVector_char"][::core::mem::size_of::<ImVector_char>() - 16usize];
     ["Alignment of ImVector_char"][::core::mem::align_of::<ImVector_char>() - 8usize];
     ["Offset of field: ImVector_char::Size"][::core::mem::offset_of!(ImVector_char, Size) - 0usize];
-    ["Offset of field: ImVector_char::Capacity"]
-        [::core::mem::offset_of!(ImVector_char, Capacity) - 4usize];
+    ["Offset of field: ImVector_char::Capacity"][::core::mem::offset_of!(ImVector_char, Capacity) - 4usize];
     ["Offset of field: ImVector_char::Data"][::core::mem::offset_of!(ImVector_char, Data) - 8usize];
 };
 impl Default for ImVector_char {
@@ -1976,8 +1831,7 @@ pub struct ImGuiTextBuffer {
 const _: () = {
     ["Size of ImGuiTextBuffer"][::core::mem::size_of::<ImGuiTextBuffer>() - 16usize];
     ["Alignment of ImGuiTextBuffer"][::core::mem::align_of::<ImGuiTextBuffer>() - 8usize];
-    ["Offset of field: ImGuiTextBuffer::Buf"]
-        [::core::mem::offset_of!(ImGuiTextBuffer, Buf) - 0usize];
+    ["Offset of field: ImGuiTextBuffer::Buf"][::core::mem::offset_of!(ImGuiTextBuffer, Buf) - 0usize];
 };
 impl Default for ImGuiTextBuffer {
     fn default() -> Self {
@@ -2003,10 +1857,8 @@ pub union ImGuiStoragePair__bindgen_ty_1 {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiStoragePair__bindgen_ty_1"]
-        [::core::mem::size_of::<ImGuiStoragePair__bindgen_ty_1>() - 8usize];
-    ["Alignment of ImGuiStoragePair__bindgen_ty_1"]
-        [::core::mem::align_of::<ImGuiStoragePair__bindgen_ty_1>() - 8usize];
+    ["Size of ImGuiStoragePair__bindgen_ty_1"][::core::mem::size_of::<ImGuiStoragePair__bindgen_ty_1>() - 8usize];
+    ["Alignment of ImGuiStoragePair__bindgen_ty_1"][::core::mem::align_of::<ImGuiStoragePair__bindgen_ty_1>() - 8usize];
     ["Offset of field: ImGuiStoragePair__bindgen_ty_1::val_i"]
         [::core::mem::offset_of!(ImGuiStoragePair__bindgen_ty_1, val_i) - 0usize];
     ["Offset of field: ImGuiStoragePair__bindgen_ty_1::val_f"]
@@ -2027,8 +1879,7 @@ impl Default for ImGuiStoragePair__bindgen_ty_1 {
 const _: () = {
     ["Size of ImGuiStoragePair"][::core::mem::size_of::<ImGuiStoragePair>() - 16usize];
     ["Alignment of ImGuiStoragePair"][::core::mem::align_of::<ImGuiStoragePair>() - 8usize];
-    ["Offset of field: ImGuiStoragePair::key"]
-        [::core::mem::offset_of!(ImGuiStoragePair, key) - 0usize];
+    ["Offset of field: ImGuiStoragePair::key"][::core::mem::offset_of!(ImGuiStoragePair, key) - 0usize];
 };
 impl Default for ImGuiStoragePair {
     fn default() -> Self {
@@ -2048,10 +1899,8 @@ pub struct ImVector_ImGuiStoragePair {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiStoragePair"]
-        [::core::mem::size_of::<ImVector_ImGuiStoragePair>() - 16usize];
-    ["Alignment of ImVector_ImGuiStoragePair"]
-        [::core::mem::align_of::<ImVector_ImGuiStoragePair>() - 8usize];
+    ["Size of ImVector_ImGuiStoragePair"][::core::mem::size_of::<ImVector_ImGuiStoragePair>() - 16usize];
+    ["Alignment of ImVector_ImGuiStoragePair"][::core::mem::align_of::<ImVector_ImGuiStoragePair>() - 8usize];
     ["Offset of field: ImVector_ImGuiStoragePair::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiStoragePair, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiStoragePair::Capacity"]
@@ -2108,24 +1957,18 @@ pub struct ImGuiListClipper {
 const _: () = {
     ["Size of ImGuiListClipper"][::core::mem::size_of::<ImGuiListClipper>() - 56usize];
     ["Alignment of ImGuiListClipper"][::core::mem::align_of::<ImGuiListClipper>() - 8usize];
-    ["Offset of field: ImGuiListClipper::Ctx"]
-        [::core::mem::offset_of!(ImGuiListClipper, Ctx) - 0usize];
+    ["Offset of field: ImGuiListClipper::Ctx"][::core::mem::offset_of!(ImGuiListClipper, Ctx) - 0usize];
     ["Offset of field: ImGuiListClipper::DisplayStart"]
         [::core::mem::offset_of!(ImGuiListClipper, DisplayStart) - 8usize];
-    ["Offset of field: ImGuiListClipper::DisplayEnd"]
-        [::core::mem::offset_of!(ImGuiListClipper, DisplayEnd) - 12usize];
-    ["Offset of field: ImGuiListClipper::ItemsCount"]
-        [::core::mem::offset_of!(ImGuiListClipper, ItemsCount) - 16usize];
+    ["Offset of field: ImGuiListClipper::DisplayEnd"][::core::mem::offset_of!(ImGuiListClipper, DisplayEnd) - 12usize];
+    ["Offset of field: ImGuiListClipper::ItemsCount"][::core::mem::offset_of!(ImGuiListClipper, ItemsCount) - 16usize];
     ["Offset of field: ImGuiListClipper::ItemsHeight"]
         [::core::mem::offset_of!(ImGuiListClipper, ItemsHeight) - 20usize];
-    ["Offset of field: ImGuiListClipper::StartPosY"]
-        [::core::mem::offset_of!(ImGuiListClipper, StartPosY) - 24usize];
+    ["Offset of field: ImGuiListClipper::StartPosY"][::core::mem::offset_of!(ImGuiListClipper, StartPosY) - 24usize];
     ["Offset of field: ImGuiListClipper::StartSeekOffsetY"]
         [::core::mem::offset_of!(ImGuiListClipper, StartSeekOffsetY) - 32usize];
-    ["Offset of field: ImGuiListClipper::TempData"]
-        [::core::mem::offset_of!(ImGuiListClipper, TempData) - 40usize];
-    ["Offset of field: ImGuiListClipper::Flags"]
-        [::core::mem::offset_of!(ImGuiListClipper, Flags) - 48usize];
+    ["Offset of field: ImGuiListClipper::TempData"][::core::mem::offset_of!(ImGuiListClipper, TempData) - 40usize];
+    ["Offset of field: ImGuiListClipper::Flags"][::core::mem::offset_of!(ImGuiListClipper, Flags) - 48usize];
 };
 impl Default for ImGuiListClipper {
     fn default() -> Self {
@@ -2174,10 +2017,8 @@ pub struct ImVector_ImGuiSelectionRequest {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiSelectionRequest"]
-        [::core::mem::size_of::<ImVector_ImGuiSelectionRequest>() - 16usize];
-    ["Alignment of ImVector_ImGuiSelectionRequest"]
-        [::core::mem::align_of::<ImVector_ImGuiSelectionRequest>() - 8usize];
+    ["Size of ImVector_ImGuiSelectionRequest"][::core::mem::size_of::<ImVector_ImGuiSelectionRequest>() - 16usize];
+    ["Alignment of ImVector_ImGuiSelectionRequest"][::core::mem::align_of::<ImVector_ImGuiSelectionRequest>() - 8usize];
     ["Offset of field: ImVector_ImGuiSelectionRequest::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiSelectionRequest, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiSelectionRequest::Capacity"]
@@ -2208,8 +2049,7 @@ pub struct ImGuiMultiSelectIO {
 const _: () = {
     ["Size of ImGuiMultiSelectIO"][::core::mem::size_of::<ImGuiMultiSelectIO>() - 40usize];
     ["Alignment of ImGuiMultiSelectIO"][::core::mem::align_of::<ImGuiMultiSelectIO>() - 8usize];
-    ["Offset of field: ImGuiMultiSelectIO::Requests"]
-        [::core::mem::offset_of!(ImGuiMultiSelectIO, Requests) - 0usize];
+    ["Offset of field: ImGuiMultiSelectIO::Requests"][::core::mem::offset_of!(ImGuiMultiSelectIO, Requests) - 0usize];
     ["Offset of field: ImGuiMultiSelectIO::RangeSrcItem"]
         [::core::mem::offset_of!(ImGuiMultiSelectIO, RangeSrcItem) - 16usize];
     ["Offset of field: ImGuiMultiSelectIO::NavIdItem"]
@@ -2246,10 +2086,8 @@ pub struct ImGuiSelectionRequest {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiSelectionRequest"][::core::mem::size_of::<ImGuiSelectionRequest>() - 24usize];
-    ["Alignment of ImGuiSelectionRequest"]
-        [::core::mem::align_of::<ImGuiSelectionRequest>() - 8usize];
-    ["Offset of field: ImGuiSelectionRequest::Type"]
-        [::core::mem::offset_of!(ImGuiSelectionRequest, Type) - 0usize];
+    ["Alignment of ImGuiSelectionRequest"][::core::mem::align_of::<ImGuiSelectionRequest>() - 8usize];
+    ["Offset of field: ImGuiSelectionRequest::Type"][::core::mem::offset_of!(ImGuiSelectionRequest, Type) - 0usize];
     ["Offset of field: ImGuiSelectionRequest::Selected"]
         [::core::mem::offset_of!(ImGuiSelectionRequest, Selected) - 4usize];
     ["Offset of field: ImGuiSelectionRequest::RangeDirection"]
@@ -2275,20 +2113,15 @@ pub struct ImGuiSelectionBasicStorage {
     pub PreserveOrder: bool,
     pub UserData: *mut ::core::ffi::c_void,
     pub AdapterIndexToStorageId: ::core::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ImGuiSelectionBasicStorage,
-            idx: ::core::ffi::c_int,
-        ) -> ImGuiID,
+        unsafe extern "C" fn(self_: *mut ImGuiSelectionBasicStorage, idx: ::core::ffi::c_int) -> ImGuiID,
     >,
     pub _SelectionOrder: ::core::ffi::c_int,
     pub _Storage: ImGuiStorage,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiSelectionBasicStorage"]
-        [::core::mem::size_of::<ImGuiSelectionBasicStorage>() - 48usize];
-    ["Alignment of ImGuiSelectionBasicStorage"]
-        [::core::mem::align_of::<ImGuiSelectionBasicStorage>() - 8usize];
+    ["Size of ImGuiSelectionBasicStorage"][::core::mem::size_of::<ImGuiSelectionBasicStorage>() - 48usize];
+    ["Alignment of ImGuiSelectionBasicStorage"][::core::mem::align_of::<ImGuiSelectionBasicStorage>() - 8usize];
     ["Offset of field: ImGuiSelectionBasicStorage::Size"]
         [::core::mem::offset_of!(ImGuiSelectionBasicStorage, Size) - 0usize];
     ["Offset of field: ImGuiSelectionBasicStorage::PreserveOrder"]
@@ -2316,19 +2149,13 @@ impl Default for ImGuiSelectionBasicStorage {
 pub struct ImGuiSelectionExternalStorage {
     pub UserData: *mut ::core::ffi::c_void,
     pub AdapterSetItemSelected: ::core::option::Option<
-        unsafe extern "C" fn(
-            self_: *mut ImGuiSelectionExternalStorage,
-            idx: ::core::ffi::c_int,
-            selected: bool,
-        ),
+        unsafe extern "C" fn(self_: *mut ImGuiSelectionExternalStorage, idx: ::core::ffi::c_int, selected: bool),
     >,
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiSelectionExternalStorage"]
-        [::core::mem::size_of::<ImGuiSelectionExternalStorage>() - 16usize];
-    ["Alignment of ImGuiSelectionExternalStorage"]
-        [::core::mem::align_of::<ImGuiSelectionExternalStorage>() - 8usize];
+    ["Size of ImGuiSelectionExternalStorage"][::core::mem::size_of::<ImGuiSelectionExternalStorage>() - 16usize];
+    ["Alignment of ImGuiSelectionExternalStorage"][::core::mem::align_of::<ImGuiSelectionExternalStorage>() - 8usize];
     ["Offset of field: ImGuiSelectionExternalStorage::UserData"]
         [::core::mem::offset_of!(ImGuiSelectionExternalStorage, UserData) - 0usize];
     ["Offset of field: ImGuiSelectionExternalStorage::AdapterSetItemSelected"]
@@ -2343,9 +2170,8 @@ impl Default for ImGuiSelectionExternalStorage {
         }
     }
 }
-pub type ImDrawCallback = ::core::option::Option<
-    unsafe extern "C" fn(parent_list: *const ImDrawList, cmd: *const ImDrawCmd),
->;
+pub type ImDrawCallback =
+    ::core::option::Option<unsafe extern "C" fn(parent_list: *const ImDrawList, cmd: *const ImDrawCmd)>;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct ImDrawCmd {
@@ -2365,16 +2191,11 @@ const _: () = {
     ["Alignment of ImDrawCmd"][::core::mem::align_of::<ImDrawCmd>() - 8usize];
     ["Offset of field: ImDrawCmd::ClipRect"][::core::mem::offset_of!(ImDrawCmd, ClipRect) - 0usize];
     ["Offset of field: ImDrawCmd::TexRef"][::core::mem::offset_of!(ImDrawCmd, TexRef) - 16usize];
-    ["Offset of field: ImDrawCmd::VtxOffset"]
-        [::core::mem::offset_of!(ImDrawCmd, VtxOffset) - 32usize];
-    ["Offset of field: ImDrawCmd::IdxOffset"]
-        [::core::mem::offset_of!(ImDrawCmd, IdxOffset) - 36usize];
-    ["Offset of field: ImDrawCmd::ElemCount"]
-        [::core::mem::offset_of!(ImDrawCmd, ElemCount) - 40usize];
-    ["Offset of field: ImDrawCmd::UserCallback"]
-        [::core::mem::offset_of!(ImDrawCmd, UserCallback) - 48usize];
-    ["Offset of field: ImDrawCmd::UserCallbackData"]
-        [::core::mem::offset_of!(ImDrawCmd, UserCallbackData) - 56usize];
+    ["Offset of field: ImDrawCmd::VtxOffset"][::core::mem::offset_of!(ImDrawCmd, VtxOffset) - 32usize];
+    ["Offset of field: ImDrawCmd::IdxOffset"][::core::mem::offset_of!(ImDrawCmd, IdxOffset) - 36usize];
+    ["Offset of field: ImDrawCmd::ElemCount"][::core::mem::offset_of!(ImDrawCmd, ElemCount) - 40usize];
+    ["Offset of field: ImDrawCmd::UserCallback"][::core::mem::offset_of!(ImDrawCmd, UserCallback) - 48usize];
+    ["Offset of field: ImDrawCmd::UserCallbackData"][::core::mem::offset_of!(ImDrawCmd, UserCallbackData) - 56usize];
     ["Offset of field: ImDrawCmd::UserCallbackDataSize"]
         [::core::mem::offset_of!(ImDrawCmd, UserCallbackDataSize) - 64usize];
     ["Offset of field: ImDrawCmd::UserCallbackDataOffset"]
@@ -2415,12 +2236,9 @@ pub struct ImDrawCmdHeader {
 const _: () = {
     ["Size of ImDrawCmdHeader"][::core::mem::size_of::<ImDrawCmdHeader>() - 40usize];
     ["Alignment of ImDrawCmdHeader"][::core::mem::align_of::<ImDrawCmdHeader>() - 8usize];
-    ["Offset of field: ImDrawCmdHeader::ClipRect"]
-        [::core::mem::offset_of!(ImDrawCmdHeader, ClipRect) - 0usize];
-    ["Offset of field: ImDrawCmdHeader::TexRef"]
-        [::core::mem::offset_of!(ImDrawCmdHeader, TexRef) - 16usize];
-    ["Offset of field: ImDrawCmdHeader::VtxOffset"]
-        [::core::mem::offset_of!(ImDrawCmdHeader, VtxOffset) - 32usize];
+    ["Offset of field: ImDrawCmdHeader::ClipRect"][::core::mem::offset_of!(ImDrawCmdHeader, ClipRect) - 0usize];
+    ["Offset of field: ImDrawCmdHeader::TexRef"][::core::mem::offset_of!(ImDrawCmdHeader, TexRef) - 16usize];
+    ["Offset of field: ImDrawCmdHeader::VtxOffset"][::core::mem::offset_of!(ImDrawCmdHeader, VtxOffset) - 32usize];
 };
 impl Default for ImDrawCmdHeader {
     fn default() -> Self {
@@ -2442,12 +2260,9 @@ pub struct ImVector_ImDrawCmd {
 const _: () = {
     ["Size of ImVector_ImDrawCmd"][::core::mem::size_of::<ImVector_ImDrawCmd>() - 16usize];
     ["Alignment of ImVector_ImDrawCmd"][::core::mem::align_of::<ImVector_ImDrawCmd>() - 8usize];
-    ["Offset of field: ImVector_ImDrawCmd::Size"]
-        [::core::mem::offset_of!(ImVector_ImDrawCmd, Size) - 0usize];
-    ["Offset of field: ImVector_ImDrawCmd::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImDrawCmd, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImDrawCmd::Data"]
-        [::core::mem::offset_of!(ImVector_ImDrawCmd, Data) - 8usize];
+    ["Offset of field: ImVector_ImDrawCmd::Size"][::core::mem::offset_of!(ImVector_ImDrawCmd, Size) - 0usize];
+    ["Offset of field: ImVector_ImDrawCmd::Capacity"][::core::mem::offset_of!(ImVector_ImDrawCmd, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImDrawCmd::Data"][::core::mem::offset_of!(ImVector_ImDrawCmd, Data) - 8usize];
 };
 impl Default for ImVector_ImDrawCmd {
     fn default() -> Self {
@@ -2469,12 +2284,9 @@ pub struct ImVector_ImDrawIdx {
 const _: () = {
     ["Size of ImVector_ImDrawIdx"][::core::mem::size_of::<ImVector_ImDrawIdx>() - 16usize];
     ["Alignment of ImVector_ImDrawIdx"][::core::mem::align_of::<ImVector_ImDrawIdx>() - 8usize];
-    ["Offset of field: ImVector_ImDrawIdx::Size"]
-        [::core::mem::offset_of!(ImVector_ImDrawIdx, Size) - 0usize];
-    ["Offset of field: ImVector_ImDrawIdx::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImDrawIdx, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImDrawIdx::Data"]
-        [::core::mem::offset_of!(ImVector_ImDrawIdx, Data) - 8usize];
+    ["Offset of field: ImVector_ImDrawIdx::Size"][::core::mem::offset_of!(ImVector_ImDrawIdx, Size) - 0usize];
+    ["Offset of field: ImVector_ImDrawIdx::Capacity"][::core::mem::offset_of!(ImVector_ImDrawIdx, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImDrawIdx::Data"][::core::mem::offset_of!(ImVector_ImDrawIdx, Data) - 8usize];
 };
 impl Default for ImVector_ImDrawIdx {
     fn default() -> Self {
@@ -2495,10 +2307,8 @@ pub struct ImDrawChannel {
 const _: () = {
     ["Size of ImDrawChannel"][::core::mem::size_of::<ImDrawChannel>() - 32usize];
     ["Alignment of ImDrawChannel"][::core::mem::align_of::<ImDrawChannel>() - 8usize];
-    ["Offset of field: ImDrawChannel::_CmdBuffer"]
-        [::core::mem::offset_of!(ImDrawChannel, _CmdBuffer) - 0usize];
-    ["Offset of field: ImDrawChannel::_IdxBuffer"]
-        [::core::mem::offset_of!(ImDrawChannel, _IdxBuffer) - 16usize];
+    ["Offset of field: ImDrawChannel::_CmdBuffer"][::core::mem::offset_of!(ImDrawChannel, _CmdBuffer) - 0usize];
+    ["Offset of field: ImDrawChannel::_IdxBuffer"][::core::mem::offset_of!(ImDrawChannel, _IdxBuffer) - 16usize];
 };
 impl Default for ImDrawChannel {
     fn default() -> Self {
@@ -2519,14 +2329,11 @@ pub struct ImVector_ImDrawChannel {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImDrawChannel"][::core::mem::size_of::<ImVector_ImDrawChannel>() - 16usize];
-    ["Alignment of ImVector_ImDrawChannel"]
-        [::core::mem::align_of::<ImVector_ImDrawChannel>() - 8usize];
-    ["Offset of field: ImVector_ImDrawChannel::Size"]
-        [::core::mem::offset_of!(ImVector_ImDrawChannel, Size) - 0usize];
+    ["Alignment of ImVector_ImDrawChannel"][::core::mem::align_of::<ImVector_ImDrawChannel>() - 8usize];
+    ["Offset of field: ImVector_ImDrawChannel::Size"][::core::mem::offset_of!(ImVector_ImDrawChannel, Size) - 0usize];
     ["Offset of field: ImVector_ImDrawChannel::Capacity"]
         [::core::mem::offset_of!(ImVector_ImDrawChannel, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImDrawChannel::Data"]
-        [::core::mem::offset_of!(ImVector_ImDrawChannel, Data) - 8usize];
+    ["Offset of field: ImVector_ImDrawChannel::Data"][::core::mem::offset_of!(ImVector_ImDrawChannel, Data) - 8usize];
 };
 impl Default for ImVector_ImDrawChannel {
     fn default() -> Self {
@@ -2548,12 +2355,9 @@ pub struct ImDrawListSplitter {
 const _: () = {
     ["Size of ImDrawListSplitter"][::core::mem::size_of::<ImDrawListSplitter>() - 24usize];
     ["Alignment of ImDrawListSplitter"][::core::mem::align_of::<ImDrawListSplitter>() - 8usize];
-    ["Offset of field: ImDrawListSplitter::_Current"]
-        [::core::mem::offset_of!(ImDrawListSplitter, _Current) - 0usize];
-    ["Offset of field: ImDrawListSplitter::_Count"]
-        [::core::mem::offset_of!(ImDrawListSplitter, _Count) - 4usize];
-    ["Offset of field: ImDrawListSplitter::_Channels"]
-        [::core::mem::offset_of!(ImDrawListSplitter, _Channels) - 8usize];
+    ["Offset of field: ImDrawListSplitter::_Current"][::core::mem::offset_of!(ImDrawListSplitter, _Current) - 0usize];
+    ["Offset of field: ImDrawListSplitter::_Count"][::core::mem::offset_of!(ImDrawListSplitter, _Count) - 4usize];
+    ["Offset of field: ImDrawListSplitter::_Channels"][::core::mem::offset_of!(ImDrawListSplitter, _Channels) - 8usize];
 };
 impl Default for ImDrawListSplitter {
     fn default() -> Self {
@@ -2596,12 +2400,9 @@ pub struct ImVector_ImDrawVert {
 const _: () = {
     ["Size of ImVector_ImDrawVert"][::core::mem::size_of::<ImVector_ImDrawVert>() - 16usize];
     ["Alignment of ImVector_ImDrawVert"][::core::mem::align_of::<ImVector_ImDrawVert>() - 8usize];
-    ["Offset of field: ImVector_ImDrawVert::Size"]
-        [::core::mem::offset_of!(ImVector_ImDrawVert, Size) - 0usize];
-    ["Offset of field: ImVector_ImDrawVert::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImDrawVert, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImDrawVert::Data"]
-        [::core::mem::offset_of!(ImVector_ImDrawVert, Data) - 8usize];
+    ["Offset of field: ImVector_ImDrawVert::Size"][::core::mem::offset_of!(ImVector_ImDrawVert, Size) - 0usize];
+    ["Offset of field: ImVector_ImDrawVert::Capacity"][::core::mem::offset_of!(ImVector_ImDrawVert, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImDrawVert::Data"][::core::mem::offset_of!(ImVector_ImDrawVert, Data) - 8usize];
 };
 impl Default for ImVector_ImDrawVert {
     fn default() -> Self {
@@ -2623,12 +2424,9 @@ pub struct ImVector_ImVec2 {
 const _: () = {
     ["Size of ImVector_ImVec2"][::core::mem::size_of::<ImVector_ImVec2>() - 16usize];
     ["Alignment of ImVector_ImVec2"][::core::mem::align_of::<ImVector_ImVec2>() - 8usize];
-    ["Offset of field: ImVector_ImVec2::Size"]
-        [::core::mem::offset_of!(ImVector_ImVec2, Size) - 0usize];
-    ["Offset of field: ImVector_ImVec2::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImVec2, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImVec2::Data"]
-        [::core::mem::offset_of!(ImVector_ImVec2, Data) - 8usize];
+    ["Offset of field: ImVector_ImVec2::Size"][::core::mem::offset_of!(ImVector_ImVec2, Size) - 0usize];
+    ["Offset of field: ImVector_ImVec2::Capacity"][::core::mem::offset_of!(ImVector_ImVec2, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImVec2::Data"][::core::mem::offset_of!(ImVector_ImVec2, Data) - 8usize];
 };
 impl Default for ImVector_ImVec2 {
     fn default() -> Self {
@@ -2650,12 +2448,9 @@ pub struct ImVector_ImVec4 {
 const _: () = {
     ["Size of ImVector_ImVec4"][::core::mem::size_of::<ImVector_ImVec4>() - 16usize];
     ["Alignment of ImVector_ImVec4"][::core::mem::align_of::<ImVector_ImVec4>() - 8usize];
-    ["Offset of field: ImVector_ImVec4::Size"]
-        [::core::mem::offset_of!(ImVector_ImVec4, Size) - 0usize];
-    ["Offset of field: ImVector_ImVec4::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImVec4, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImVec4::Data"]
-        [::core::mem::offset_of!(ImVector_ImVec4, Data) - 8usize];
+    ["Offset of field: ImVector_ImVec4::Size"][::core::mem::offset_of!(ImVector_ImVec4, Size) - 0usize];
+    ["Offset of field: ImVector_ImVec4::Capacity"][::core::mem::offset_of!(ImVector_ImVec4, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImVec4::Data"][::core::mem::offset_of!(ImVector_ImVec4, Data) - 8usize];
 };
 impl Default for ImVector_ImVec4 {
     fn default() -> Self {
@@ -2676,14 +2471,11 @@ pub struct ImVector_ImTextureRef {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImTextureRef"][::core::mem::size_of::<ImVector_ImTextureRef>() - 16usize];
-    ["Alignment of ImVector_ImTextureRef"]
-        [::core::mem::align_of::<ImVector_ImTextureRef>() - 8usize];
-    ["Offset of field: ImVector_ImTextureRef::Size"]
-        [::core::mem::offset_of!(ImVector_ImTextureRef, Size) - 0usize];
+    ["Alignment of ImVector_ImTextureRef"][::core::mem::align_of::<ImVector_ImTextureRef>() - 8usize];
+    ["Offset of field: ImVector_ImTextureRef::Size"][::core::mem::offset_of!(ImVector_ImTextureRef, Size) - 0usize];
     ["Offset of field: ImVector_ImTextureRef::Capacity"]
         [::core::mem::offset_of!(ImVector_ImTextureRef, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImTextureRef::Data"]
-        [::core::mem::offset_of!(ImVector_ImTextureRef, Data) - 8usize];
+    ["Offset of field: ImVector_ImTextureRef::Data"][::core::mem::offset_of!(ImVector_ImTextureRef, Data) - 8usize];
 };
 impl Default for ImVector_ImTextureRef {
     fn default() -> Self {
@@ -2706,8 +2498,7 @@ const _: () = {
     ["Size of ImVector_ImU8"][::core::mem::size_of::<ImVector_ImU8>() - 16usize];
     ["Alignment of ImVector_ImU8"][::core::mem::align_of::<ImVector_ImU8>() - 8usize];
     ["Offset of field: ImVector_ImU8::Size"][::core::mem::offset_of!(ImVector_ImU8, Size) - 0usize];
-    ["Offset of field: ImVector_ImU8::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImU8, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImU8::Capacity"][::core::mem::offset_of!(ImVector_ImU8, Capacity) - 4usize];
     ["Offset of field: ImVector_ImU8::Data"][::core::mem::offset_of!(ImVector_ImU8, Data) - 8usize];
 };
 impl Default for ImVector_ImU8 {
@@ -2743,35 +2534,23 @@ pub struct ImDrawList {
 const _: () = {
     ["Size of ImDrawList"][::core::mem::size_of::<ImDrawList>() - 224usize];
     ["Alignment of ImDrawList"][::core::mem::align_of::<ImDrawList>() - 8usize];
-    ["Offset of field: ImDrawList::CmdBuffer"]
-        [::core::mem::offset_of!(ImDrawList, CmdBuffer) - 0usize];
-    ["Offset of field: ImDrawList::IdxBuffer"]
-        [::core::mem::offset_of!(ImDrawList, IdxBuffer) - 16usize];
-    ["Offset of field: ImDrawList::VtxBuffer"]
-        [::core::mem::offset_of!(ImDrawList, VtxBuffer) - 32usize];
+    ["Offset of field: ImDrawList::CmdBuffer"][::core::mem::offset_of!(ImDrawList, CmdBuffer) - 0usize];
+    ["Offset of field: ImDrawList::IdxBuffer"][::core::mem::offset_of!(ImDrawList, IdxBuffer) - 16usize];
+    ["Offset of field: ImDrawList::VtxBuffer"][::core::mem::offset_of!(ImDrawList, VtxBuffer) - 32usize];
     ["Offset of field: ImDrawList::Flags"][::core::mem::offset_of!(ImDrawList, Flags) - 48usize];
-    ["Offset of field: ImDrawList::_VtxCurrentIdx"]
-        [::core::mem::offset_of!(ImDrawList, _VtxCurrentIdx) - 52usize];
+    ["Offset of field: ImDrawList::_VtxCurrentIdx"][::core::mem::offset_of!(ImDrawList, _VtxCurrentIdx) - 52usize];
     ["Offset of field: ImDrawList::_Data"][::core::mem::offset_of!(ImDrawList, _Data) - 56usize];
-    ["Offset of field: ImDrawList::_VtxWritePtr"]
-        [::core::mem::offset_of!(ImDrawList, _VtxWritePtr) - 64usize];
-    ["Offset of field: ImDrawList::_IdxWritePtr"]
-        [::core::mem::offset_of!(ImDrawList, _IdxWritePtr) - 72usize];
+    ["Offset of field: ImDrawList::_VtxWritePtr"][::core::mem::offset_of!(ImDrawList, _VtxWritePtr) - 64usize];
+    ["Offset of field: ImDrawList::_IdxWritePtr"][::core::mem::offset_of!(ImDrawList, _IdxWritePtr) - 72usize];
     ["Offset of field: ImDrawList::_Path"][::core::mem::offset_of!(ImDrawList, _Path) - 80usize];
-    ["Offset of field: ImDrawList::_CmdHeader"]
-        [::core::mem::offset_of!(ImDrawList, _CmdHeader) - 96usize];
-    ["Offset of field: ImDrawList::_Splitter"]
-        [::core::mem::offset_of!(ImDrawList, _Splitter) - 136usize];
-    ["Offset of field: ImDrawList::_ClipRectStack"]
-        [::core::mem::offset_of!(ImDrawList, _ClipRectStack) - 160usize];
-    ["Offset of field: ImDrawList::_TextureStack"]
-        [::core::mem::offset_of!(ImDrawList, _TextureStack) - 176usize];
+    ["Offset of field: ImDrawList::_CmdHeader"][::core::mem::offset_of!(ImDrawList, _CmdHeader) - 96usize];
+    ["Offset of field: ImDrawList::_Splitter"][::core::mem::offset_of!(ImDrawList, _Splitter) - 136usize];
+    ["Offset of field: ImDrawList::_ClipRectStack"][::core::mem::offset_of!(ImDrawList, _ClipRectStack) - 160usize];
+    ["Offset of field: ImDrawList::_TextureStack"][::core::mem::offset_of!(ImDrawList, _TextureStack) - 176usize];
     ["Offset of field: ImDrawList::_CallbacksDataBuf"]
         [::core::mem::offset_of!(ImDrawList, _CallbacksDataBuf) - 192usize];
-    ["Offset of field: ImDrawList::_FringeScale"]
-        [::core::mem::offset_of!(ImDrawList, _FringeScale) - 208usize];
-    ["Offset of field: ImDrawList::_OwnerName"]
-        [::core::mem::offset_of!(ImDrawList, _OwnerName) - 216usize];
+    ["Offset of field: ImDrawList::_FringeScale"][::core::mem::offset_of!(ImDrawList, _FringeScale) - 208usize];
+    ["Offset of field: ImDrawList::_OwnerName"][::core::mem::offset_of!(ImDrawList, _OwnerName) - 216usize];
 };
 impl Default for ImDrawList {
     fn default() -> Self {
@@ -2792,14 +2571,11 @@ pub struct ImVector_ImDrawListPtr {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImDrawListPtr"][::core::mem::size_of::<ImVector_ImDrawListPtr>() - 16usize];
-    ["Alignment of ImVector_ImDrawListPtr"]
-        [::core::mem::align_of::<ImVector_ImDrawListPtr>() - 8usize];
-    ["Offset of field: ImVector_ImDrawListPtr::Size"]
-        [::core::mem::offset_of!(ImVector_ImDrawListPtr, Size) - 0usize];
+    ["Alignment of ImVector_ImDrawListPtr"][::core::mem::align_of::<ImVector_ImDrawListPtr>() - 8usize];
+    ["Offset of field: ImVector_ImDrawListPtr::Size"][::core::mem::offset_of!(ImVector_ImDrawListPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImDrawListPtr::Capacity"]
         [::core::mem::offset_of!(ImVector_ImDrawListPtr, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImDrawListPtr::Data"]
-        [::core::mem::offset_of!(ImVector_ImDrawListPtr, Data) - 8usize];
+    ["Offset of field: ImVector_ImDrawListPtr::Data"][::core::mem::offset_of!(ImVector_ImDrawListPtr, Data) - 8usize];
 };
 impl Default for ImVector_ImDrawListPtr {
     fn default() -> Self {
@@ -2819,10 +2595,8 @@ pub struct ImVector_ImTextureDataPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImTextureDataPtr"]
-        [::core::mem::size_of::<ImVector_ImTextureDataPtr>() - 16usize];
-    ["Alignment of ImVector_ImTextureDataPtr"]
-        [::core::mem::align_of::<ImVector_ImTextureDataPtr>() - 8usize];
+    ["Size of ImVector_ImTextureDataPtr"][::core::mem::size_of::<ImVector_ImTextureDataPtr>() - 16usize];
+    ["Alignment of ImVector_ImTextureDataPtr"][::core::mem::align_of::<ImVector_ImTextureDataPtr>() - 8usize];
     ["Offset of field: ImVector_ImTextureDataPtr::Size"]
         [::core::mem::offset_of!(ImVector_ImTextureDataPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImTextureDataPtr::Capacity"]
@@ -2858,24 +2632,15 @@ const _: () = {
     ["Size of ImDrawData"][::core::mem::size_of::<ImDrawData>() - 72usize];
     ["Alignment of ImDrawData"][::core::mem::align_of::<ImDrawData>() - 8usize];
     ["Offset of field: ImDrawData::Valid"][::core::mem::offset_of!(ImDrawData, Valid) - 0usize];
-    ["Offset of field: ImDrawData::CmdListsCount"]
-        [::core::mem::offset_of!(ImDrawData, CmdListsCount) - 4usize];
-    ["Offset of field: ImDrawData::TotalIdxCount"]
-        [::core::mem::offset_of!(ImDrawData, TotalIdxCount) - 8usize];
-    ["Offset of field: ImDrawData::TotalVtxCount"]
-        [::core::mem::offset_of!(ImDrawData, TotalVtxCount) - 12usize];
-    ["Offset of field: ImDrawData::CmdLists"]
-        [::core::mem::offset_of!(ImDrawData, CmdLists) - 16usize];
-    ["Offset of field: ImDrawData::DisplayPos"]
-        [::core::mem::offset_of!(ImDrawData, DisplayPos) - 32usize];
-    ["Offset of field: ImDrawData::DisplaySize"]
-        [::core::mem::offset_of!(ImDrawData, DisplaySize) - 40usize];
-    ["Offset of field: ImDrawData::FramebufferScale"]
-        [::core::mem::offset_of!(ImDrawData, FramebufferScale) - 48usize];
-    ["Offset of field: ImDrawData::OwnerViewport"]
-        [::core::mem::offset_of!(ImDrawData, OwnerViewport) - 56usize];
-    ["Offset of field: ImDrawData::Textures"]
-        [::core::mem::offset_of!(ImDrawData, Textures) - 64usize];
+    ["Offset of field: ImDrawData::CmdListsCount"][::core::mem::offset_of!(ImDrawData, CmdListsCount) - 4usize];
+    ["Offset of field: ImDrawData::TotalIdxCount"][::core::mem::offset_of!(ImDrawData, TotalIdxCount) - 8usize];
+    ["Offset of field: ImDrawData::TotalVtxCount"][::core::mem::offset_of!(ImDrawData, TotalVtxCount) - 12usize];
+    ["Offset of field: ImDrawData::CmdLists"][::core::mem::offset_of!(ImDrawData, CmdLists) - 16usize];
+    ["Offset of field: ImDrawData::DisplayPos"][::core::mem::offset_of!(ImDrawData, DisplayPos) - 32usize];
+    ["Offset of field: ImDrawData::DisplaySize"][::core::mem::offset_of!(ImDrawData, DisplaySize) - 40usize];
+    ["Offset of field: ImDrawData::FramebufferScale"][::core::mem::offset_of!(ImDrawData, FramebufferScale) - 48usize];
+    ["Offset of field: ImDrawData::OwnerViewport"][::core::mem::offset_of!(ImDrawData, OwnerViewport) - 56usize];
+    ["Offset of field: ImDrawData::Textures"][::core::mem::offset_of!(ImDrawData, Textures) - 64usize];
 };
 impl Default for ImDrawData {
     fn default() -> Self {
@@ -2922,14 +2687,11 @@ pub struct ImVector_ImTextureRect {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImTextureRect"][::core::mem::size_of::<ImVector_ImTextureRect>() - 16usize];
-    ["Alignment of ImVector_ImTextureRect"]
-        [::core::mem::align_of::<ImVector_ImTextureRect>() - 8usize];
-    ["Offset of field: ImVector_ImTextureRect::Size"]
-        [::core::mem::offset_of!(ImVector_ImTextureRect, Size) - 0usize];
+    ["Alignment of ImVector_ImTextureRect"][::core::mem::align_of::<ImVector_ImTextureRect>() - 8usize];
+    ["Offset of field: ImVector_ImTextureRect::Size"][::core::mem::offset_of!(ImVector_ImTextureRect, Size) - 0usize];
     ["Offset of field: ImVector_ImTextureRect::Capacity"]
         [::core::mem::offset_of!(ImVector_ImTextureRect, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImTextureRect::Data"]
-        [::core::mem::offset_of!(ImVector_ImTextureRect, Data) - 8usize];
+    ["Offset of field: ImVector_ImTextureRect::Data"][::core::mem::offset_of!(ImVector_ImTextureRect, Data) - 8usize];
 };
 impl Default for ImVector_ImTextureRect {
     fn default() -> Self {
@@ -2964,36 +2726,22 @@ pub struct ImTextureData {
 const _: () = {
     ["Size of ImTextureData"][::core::mem::size_of::<ImTextureData>() - 88usize];
     ["Alignment of ImTextureData"][::core::mem::align_of::<ImTextureData>() - 8usize];
-    ["Offset of field: ImTextureData::UniqueID"]
-        [::core::mem::offset_of!(ImTextureData, UniqueID) - 0usize];
-    ["Offset of field: ImTextureData::Status"]
-        [::core::mem::offset_of!(ImTextureData, Status) - 4usize];
+    ["Offset of field: ImTextureData::UniqueID"][::core::mem::offset_of!(ImTextureData, UniqueID) - 0usize];
+    ["Offset of field: ImTextureData::Status"][::core::mem::offset_of!(ImTextureData, Status) - 4usize];
     ["Offset of field: ImTextureData::BackendUserData"]
         [::core::mem::offset_of!(ImTextureData, BackendUserData) - 8usize];
-    ["Offset of field: ImTextureData::TexID"]
-        [::core::mem::offset_of!(ImTextureData, TexID) - 16usize];
-    ["Offset of field: ImTextureData::Format"]
-        [::core::mem::offset_of!(ImTextureData, Format) - 24usize];
-    ["Offset of field: ImTextureData::Width"]
-        [::core::mem::offset_of!(ImTextureData, Width) - 28usize];
-    ["Offset of field: ImTextureData::Height"]
-        [::core::mem::offset_of!(ImTextureData, Height) - 32usize];
-    ["Offset of field: ImTextureData::BytesPerPixel"]
-        [::core::mem::offset_of!(ImTextureData, BytesPerPixel) - 36usize];
-    ["Offset of field: ImTextureData::Pixels"]
-        [::core::mem::offset_of!(ImTextureData, Pixels) - 40usize];
-    ["Offset of field: ImTextureData::UsedRect"]
-        [::core::mem::offset_of!(ImTextureData, UsedRect) - 48usize];
-    ["Offset of field: ImTextureData::UpdateRect"]
-        [::core::mem::offset_of!(ImTextureData, UpdateRect) - 56usize];
-    ["Offset of field: ImTextureData::Updates"]
-        [::core::mem::offset_of!(ImTextureData, Updates) - 64usize];
-    ["Offset of field: ImTextureData::UnusedFrames"]
-        [::core::mem::offset_of!(ImTextureData, UnusedFrames) - 80usize];
-    ["Offset of field: ImTextureData::RefCount"]
-        [::core::mem::offset_of!(ImTextureData, RefCount) - 84usize];
-    ["Offset of field: ImTextureData::UseColors"]
-        [::core::mem::offset_of!(ImTextureData, UseColors) - 86usize];
+    ["Offset of field: ImTextureData::TexID"][::core::mem::offset_of!(ImTextureData, TexID) - 16usize];
+    ["Offset of field: ImTextureData::Format"][::core::mem::offset_of!(ImTextureData, Format) - 24usize];
+    ["Offset of field: ImTextureData::Width"][::core::mem::offset_of!(ImTextureData, Width) - 28usize];
+    ["Offset of field: ImTextureData::Height"][::core::mem::offset_of!(ImTextureData, Height) - 32usize];
+    ["Offset of field: ImTextureData::BytesPerPixel"][::core::mem::offset_of!(ImTextureData, BytesPerPixel) - 36usize];
+    ["Offset of field: ImTextureData::Pixels"][::core::mem::offset_of!(ImTextureData, Pixels) - 40usize];
+    ["Offset of field: ImTextureData::UsedRect"][::core::mem::offset_of!(ImTextureData, UsedRect) - 48usize];
+    ["Offset of field: ImTextureData::UpdateRect"][::core::mem::offset_of!(ImTextureData, UpdateRect) - 56usize];
+    ["Offset of field: ImTextureData::Updates"][::core::mem::offset_of!(ImTextureData, Updates) - 64usize];
+    ["Offset of field: ImTextureData::UnusedFrames"][::core::mem::offset_of!(ImTextureData, UnusedFrames) - 80usize];
+    ["Offset of field: ImTextureData::RefCount"][::core::mem::offset_of!(ImTextureData, RefCount) - 84usize];
+    ["Offset of field: ImTextureData::UseColors"][::core::mem::offset_of!(ImTextureData, UseColors) - 86usize];
     ["Offset of field: ImTextureData::WantDestroyNextFrame"]
         [::core::mem::offset_of!(ImTextureData, WantDestroyNextFrame) - 87usize];
 };
@@ -3040,54 +2788,38 @@ const _: () = {
     ["Size of ImFontConfig"][::core::mem::size_of::<ImFontConfig>() - 144usize];
     ["Alignment of ImFontConfig"][::core::mem::align_of::<ImFontConfig>() - 8usize];
     ["Offset of field: ImFontConfig::Name"][::core::mem::offset_of!(ImFontConfig, Name) - 0usize];
-    ["Offset of field: ImFontConfig::FontData"]
-        [::core::mem::offset_of!(ImFontConfig, FontData) - 40usize];
-    ["Offset of field: ImFontConfig::FontDataSize"]
-        [::core::mem::offset_of!(ImFontConfig, FontDataSize) - 48usize];
+    ["Offset of field: ImFontConfig::FontData"][::core::mem::offset_of!(ImFontConfig, FontData) - 40usize];
+    ["Offset of field: ImFontConfig::FontDataSize"][::core::mem::offset_of!(ImFontConfig, FontDataSize) - 48usize];
     ["Offset of field: ImFontConfig::FontDataOwnedByAtlas"]
         [::core::mem::offset_of!(ImFontConfig, FontDataOwnedByAtlas) - 52usize];
-    ["Offset of field: ImFontConfig::MergeMode"]
-        [::core::mem::offset_of!(ImFontConfig, MergeMode) - 53usize];
-    ["Offset of field: ImFontConfig::PixelSnapH"]
-        [::core::mem::offset_of!(ImFontConfig, PixelSnapH) - 54usize];
-    ["Offset of field: ImFontConfig::PixelSnapV"]
-        [::core::mem::offset_of!(ImFontConfig, PixelSnapV) - 55usize];
-    ["Offset of field: ImFontConfig::OversampleH"]
-        [::core::mem::offset_of!(ImFontConfig, OversampleH) - 56usize];
-    ["Offset of field: ImFontConfig::OversampleV"]
-        [::core::mem::offset_of!(ImFontConfig, OversampleV) - 57usize];
-    ["Offset of field: ImFontConfig::EllipsisChar"]
-        [::core::mem::offset_of!(ImFontConfig, EllipsisChar) - 58usize];
-    ["Offset of field: ImFontConfig::SizePixels"]
-        [::core::mem::offset_of!(ImFontConfig, SizePixels) - 60usize];
-    ["Offset of field: ImFontConfig::GlyphRanges"]
-        [::core::mem::offset_of!(ImFontConfig, GlyphRanges) - 64usize];
+    ["Offset of field: ImFontConfig::MergeMode"][::core::mem::offset_of!(ImFontConfig, MergeMode) - 53usize];
+    ["Offset of field: ImFontConfig::PixelSnapH"][::core::mem::offset_of!(ImFontConfig, PixelSnapH) - 54usize];
+    ["Offset of field: ImFontConfig::PixelSnapV"][::core::mem::offset_of!(ImFontConfig, PixelSnapV) - 55usize];
+    ["Offset of field: ImFontConfig::OversampleH"][::core::mem::offset_of!(ImFontConfig, OversampleH) - 56usize];
+    ["Offset of field: ImFontConfig::OversampleV"][::core::mem::offset_of!(ImFontConfig, OversampleV) - 57usize];
+    ["Offset of field: ImFontConfig::EllipsisChar"][::core::mem::offset_of!(ImFontConfig, EllipsisChar) - 58usize];
+    ["Offset of field: ImFontConfig::SizePixels"][::core::mem::offset_of!(ImFontConfig, SizePixels) - 60usize];
+    ["Offset of field: ImFontConfig::GlyphRanges"][::core::mem::offset_of!(ImFontConfig, GlyphRanges) - 64usize];
     ["Offset of field: ImFontConfig::GlyphExcludeRanges"]
         [::core::mem::offset_of!(ImFontConfig, GlyphExcludeRanges) - 72usize];
-    ["Offset of field: ImFontConfig::GlyphOffset"]
-        [::core::mem::offset_of!(ImFontConfig, GlyphOffset) - 80usize];
+    ["Offset of field: ImFontConfig::GlyphOffset"][::core::mem::offset_of!(ImFontConfig, GlyphOffset) - 80usize];
     ["Offset of field: ImFontConfig::GlyphMinAdvanceX"]
         [::core::mem::offset_of!(ImFontConfig, GlyphMinAdvanceX) - 88usize];
     ["Offset of field: ImFontConfig::GlyphMaxAdvanceX"]
         [::core::mem::offset_of!(ImFontConfig, GlyphMaxAdvanceX) - 92usize];
     ["Offset of field: ImFontConfig::GlyphExtraAdvanceX"]
         [::core::mem::offset_of!(ImFontConfig, GlyphExtraAdvanceX) - 96usize];
-    ["Offset of field: ImFontConfig::FontNo"]
-        [::core::mem::offset_of!(ImFontConfig, FontNo) - 100usize];
+    ["Offset of field: ImFontConfig::FontNo"][::core::mem::offset_of!(ImFontConfig, FontNo) - 100usize];
     ["Offset of field: ImFontConfig::FontLoaderFlags"]
         [::core::mem::offset_of!(ImFontConfig, FontLoaderFlags) - 104usize];
     ["Offset of field: ImFontConfig::RasterizerMultiply"]
         [::core::mem::offset_of!(ImFontConfig, RasterizerMultiply) - 108usize];
     ["Offset of field: ImFontConfig::RasterizerDensity"]
         [::core::mem::offset_of!(ImFontConfig, RasterizerDensity) - 112usize];
-    ["Offset of field: ImFontConfig::Flags"]
-        [::core::mem::offset_of!(ImFontConfig, Flags) - 116usize];
-    ["Offset of field: ImFontConfig::DstFont"]
-        [::core::mem::offset_of!(ImFontConfig, DstFont) - 120usize];
-    ["Offset of field: ImFontConfig::FontLoader"]
-        [::core::mem::offset_of!(ImFontConfig, FontLoader) - 128usize];
-    ["Offset of field: ImFontConfig::FontLoaderData"]
-        [::core::mem::offset_of!(ImFontConfig, FontLoaderData) - 136usize];
+    ["Offset of field: ImFontConfig::Flags"][::core::mem::offset_of!(ImFontConfig, Flags) - 116usize];
+    ["Offset of field: ImFontConfig::DstFont"][::core::mem::offset_of!(ImFontConfig, DstFont) - 120usize];
+    ["Offset of field: ImFontConfig::FontLoader"][::core::mem::offset_of!(ImFontConfig, FontLoader) - 128usize];
+    ["Offset of field: ImFontConfig::FontLoaderData"][::core::mem::offset_of!(ImFontConfig, FontLoaderData) - 136usize];
 };
 impl Default for ImFontConfig {
     fn default() -> Self {
@@ -3118,8 +2850,7 @@ pub struct ImFontGlyph {
 const _: () = {
     ["Size of ImFontGlyph"][::core::mem::size_of::<ImFontGlyph>() - 44usize];
     ["Alignment of ImFontGlyph"][::core::mem::align_of::<ImFontGlyph>() - 4usize];
-    ["Offset of field: ImFontGlyph::AdvanceX"]
-        [::core::mem::offset_of!(ImFontGlyph, AdvanceX) - 4usize];
+    ["Offset of field: ImFontGlyph::AdvanceX"][::core::mem::offset_of!(ImFontGlyph, AdvanceX) - 4usize];
     ["Offset of field: ImFontGlyph::X0"][::core::mem::offset_of!(ImFontGlyph, X0) - 8usize];
     ["Offset of field: ImFontGlyph::Y0"][::core::mem::offset_of!(ImFontGlyph, Y0) - 12usize];
     ["Offset of field: ImFontGlyph::X1"][::core::mem::offset_of!(ImFontGlyph, X1) - 16usize];
@@ -3128,8 +2859,7 @@ const _: () = {
     ["Offset of field: ImFontGlyph::V0"][::core::mem::offset_of!(ImFontGlyph, V0) - 28usize];
     ["Offset of field: ImFontGlyph::U1"][::core::mem::offset_of!(ImFontGlyph, U1) - 32usize];
     ["Offset of field: ImFontGlyph::V1"][::core::mem::offset_of!(ImFontGlyph, V1) - 36usize];
-    ["Offset of field: ImFontGlyph::PackId"]
-        [::core::mem::offset_of!(ImFontGlyph, PackId) - 40usize];
+    ["Offset of field: ImFontGlyph::PackId"][::core::mem::offset_of!(ImFontGlyph, PackId) - 40usize];
 };
 impl ImFontGlyph {
     #[inline]
@@ -3302,12 +3032,9 @@ pub struct ImVector_ImU32 {
 const _: () = {
     ["Size of ImVector_ImU32"][::core::mem::size_of::<ImVector_ImU32>() - 16usize];
     ["Alignment of ImVector_ImU32"][::core::mem::align_of::<ImVector_ImU32>() - 8usize];
-    ["Offset of field: ImVector_ImU32::Size"]
-        [::core::mem::offset_of!(ImVector_ImU32, Size) - 0usize];
-    ["Offset of field: ImVector_ImU32::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImU32, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImU32::Data"]
-        [::core::mem::offset_of!(ImVector_ImU32, Data) - 8usize];
+    ["Offset of field: ImVector_ImU32::Size"][::core::mem::offset_of!(ImVector_ImU32, Size) - 0usize];
+    ["Offset of field: ImVector_ImU32::Capacity"][::core::mem::offset_of!(ImVector_ImU32, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImU32::Data"][::core::mem::offset_of!(ImVector_ImU32, Data) - 8usize];
 };
 impl Default for ImVector_ImU32 {
     fn default() -> Self {
@@ -3325,10 +3052,8 @@ pub struct ImFontGlyphRangesBuilder {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImFontGlyphRangesBuilder"]
-        [::core::mem::size_of::<ImFontGlyphRangesBuilder>() - 16usize];
-    ["Alignment of ImFontGlyphRangesBuilder"]
-        [::core::mem::align_of::<ImFontGlyphRangesBuilder>() - 8usize];
+    ["Size of ImFontGlyphRangesBuilder"][::core::mem::size_of::<ImFontGlyphRangesBuilder>() - 16usize];
+    ["Alignment of ImFontGlyphRangesBuilder"][::core::mem::align_of::<ImFontGlyphRangesBuilder>() - 8usize];
     ["Offset of field: ImFontGlyphRangesBuilder::UsedChars"]
         [::core::mem::offset_of!(ImFontGlyphRangesBuilder, UsedChars) - 0usize];
 };
@@ -3360,10 +3085,8 @@ const _: () = {
     ["Offset of field: ImFontAtlasRect::y"][::core::mem::offset_of!(ImFontAtlasRect, y) - 2usize];
     ["Offset of field: ImFontAtlasRect::w"][::core::mem::offset_of!(ImFontAtlasRect, w) - 4usize];
     ["Offset of field: ImFontAtlasRect::h"][::core::mem::offset_of!(ImFontAtlasRect, h) - 6usize];
-    ["Offset of field: ImFontAtlasRect::uv0"]
-        [::core::mem::offset_of!(ImFontAtlasRect, uv0) - 8usize];
-    ["Offset of field: ImFontAtlasRect::uv1"]
-        [::core::mem::offset_of!(ImFontAtlasRect, uv1) - 16usize];
+    ["Offset of field: ImFontAtlasRect::uv0"][::core::mem::offset_of!(ImFontAtlasRect, uv0) - 8usize];
+    ["Offset of field: ImFontAtlasRect::uv1"][::core::mem::offset_of!(ImFontAtlasRect, uv1) - 16usize];
 };
 pub const ImFontAtlasFlags_None: ImFontAtlasFlags_ = 0;
 pub const ImFontAtlasFlags_NoPowerOfTwoHeight: ImFontAtlasFlags_ = 1;
@@ -3381,12 +3104,9 @@ pub struct ImVector_ImFontPtr {
 const _: () = {
     ["Size of ImVector_ImFontPtr"][::core::mem::size_of::<ImVector_ImFontPtr>() - 16usize];
     ["Alignment of ImVector_ImFontPtr"][::core::mem::align_of::<ImVector_ImFontPtr>() - 8usize];
-    ["Offset of field: ImVector_ImFontPtr::Size"]
-        [::core::mem::offset_of!(ImVector_ImFontPtr, Size) - 0usize];
-    ["Offset of field: ImVector_ImFontPtr::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImFontPtr, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImFontPtr::Data"]
-        [::core::mem::offset_of!(ImVector_ImFontPtr, Data) - 8usize];
+    ["Offset of field: ImVector_ImFontPtr::Size"][::core::mem::offset_of!(ImVector_ImFontPtr, Size) - 0usize];
+    ["Offset of field: ImVector_ImFontPtr::Capacity"][::core::mem::offset_of!(ImVector_ImFontPtr, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImFontPtr::Data"][::core::mem::offset_of!(ImVector_ImFontPtr, Data) - 8usize];
 };
 impl Default for ImVector_ImFontPtr {
     fn default() -> Self {
@@ -3407,14 +3127,11 @@ pub struct ImVector_ImFontConfig {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImFontConfig"][::core::mem::size_of::<ImVector_ImFontConfig>() - 16usize];
-    ["Alignment of ImVector_ImFontConfig"]
-        [::core::mem::align_of::<ImVector_ImFontConfig>() - 8usize];
-    ["Offset of field: ImVector_ImFontConfig::Size"]
-        [::core::mem::offset_of!(ImVector_ImFontConfig, Size) - 0usize];
+    ["Alignment of ImVector_ImFontConfig"][::core::mem::align_of::<ImVector_ImFontConfig>() - 8usize];
+    ["Offset of field: ImVector_ImFontConfig::Size"][::core::mem::offset_of!(ImVector_ImFontConfig, Size) - 0usize];
     ["Offset of field: ImVector_ImFontConfig::Capacity"]
         [::core::mem::offset_of!(ImVector_ImFontConfig, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImFontConfig::Data"]
-        [::core::mem::offset_of!(ImVector_ImFontConfig, Data) - 8usize];
+    ["Offset of field: ImVector_ImFontConfig::Data"][::core::mem::offset_of!(ImVector_ImFontConfig, Data) - 8usize];
 };
 impl Default for ImVector_ImFontConfig {
     fn default() -> Self {
@@ -3434,8 +3151,7 @@ pub struct ImVector_ImDrawListSharedDataPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImDrawListSharedDataPtr"]
-        [::core::mem::size_of::<ImVector_ImDrawListSharedDataPtr>() - 16usize];
+    ["Size of ImVector_ImDrawListSharedDataPtr"][::core::mem::size_of::<ImVector_ImDrawListSharedDataPtr>() - 16usize];
     ["Alignment of ImVector_ImDrawListSharedDataPtr"]
         [::core::mem::align_of::<ImVector_ImDrawListSharedDataPtr>() - 8usize];
     ["Offset of field: ImVector_ImDrawListSharedDataPtr::Size"]
@@ -3493,63 +3209,39 @@ const _: () = {
     ["Size of ImFontAtlas"][::core::mem::size_of::<ImFontAtlas>() - 736usize];
     ["Alignment of ImFontAtlas"][::core::mem::align_of::<ImFontAtlas>() - 8usize];
     ["Offset of field: ImFontAtlas::Flags"][::core::mem::offset_of!(ImFontAtlas, Flags) - 0usize];
-    ["Offset of field: ImFontAtlas::TexDesiredFormat"]
-        [::core::mem::offset_of!(ImFontAtlas, TexDesiredFormat) - 4usize];
-    ["Offset of field: ImFontAtlas::TexGlyphPadding"]
-        [::core::mem::offset_of!(ImFontAtlas, TexGlyphPadding) - 8usize];
-    ["Offset of field: ImFontAtlas::TexMinWidth"]
-        [::core::mem::offset_of!(ImFontAtlas, TexMinWidth) - 12usize];
-    ["Offset of field: ImFontAtlas::TexMinHeight"]
-        [::core::mem::offset_of!(ImFontAtlas, TexMinHeight) - 16usize];
-    ["Offset of field: ImFontAtlas::TexMaxWidth"]
-        [::core::mem::offset_of!(ImFontAtlas, TexMaxWidth) - 20usize];
-    ["Offset of field: ImFontAtlas::TexMaxHeight"]
-        [::core::mem::offset_of!(ImFontAtlas, TexMaxHeight) - 24usize];
-    ["Offset of field: ImFontAtlas::UserData"]
-        [::core::mem::offset_of!(ImFontAtlas, UserData) - 32usize];
-    ["Offset of field: ImFontAtlas::TexRef"]
-        [::core::mem::offset_of!(ImFontAtlas, TexRef) - 40usize];
-    ["Offset of field: ImFontAtlas::TexData"]
-        [::core::mem::offset_of!(ImFontAtlas, TexData) - 56usize];
-    ["Offset of field: ImFontAtlas::TexList"]
-        [::core::mem::offset_of!(ImFontAtlas, TexList) - 64usize];
-    ["Offset of field: ImFontAtlas::Locked"]
-        [::core::mem::offset_of!(ImFontAtlas, Locked) - 80usize];
+    ["Offset of field: ImFontAtlas::TexDesiredFormat"][::core::mem::offset_of!(ImFontAtlas, TexDesiredFormat) - 4usize];
+    ["Offset of field: ImFontAtlas::TexGlyphPadding"][::core::mem::offset_of!(ImFontAtlas, TexGlyphPadding) - 8usize];
+    ["Offset of field: ImFontAtlas::TexMinWidth"][::core::mem::offset_of!(ImFontAtlas, TexMinWidth) - 12usize];
+    ["Offset of field: ImFontAtlas::TexMinHeight"][::core::mem::offset_of!(ImFontAtlas, TexMinHeight) - 16usize];
+    ["Offset of field: ImFontAtlas::TexMaxWidth"][::core::mem::offset_of!(ImFontAtlas, TexMaxWidth) - 20usize];
+    ["Offset of field: ImFontAtlas::TexMaxHeight"][::core::mem::offset_of!(ImFontAtlas, TexMaxHeight) - 24usize];
+    ["Offset of field: ImFontAtlas::UserData"][::core::mem::offset_of!(ImFontAtlas, UserData) - 32usize];
+    ["Offset of field: ImFontAtlas::TexRef"][::core::mem::offset_of!(ImFontAtlas, TexRef) - 40usize];
+    ["Offset of field: ImFontAtlas::TexData"][::core::mem::offset_of!(ImFontAtlas, TexData) - 56usize];
+    ["Offset of field: ImFontAtlas::TexList"][::core::mem::offset_of!(ImFontAtlas, TexList) - 64usize];
+    ["Offset of field: ImFontAtlas::Locked"][::core::mem::offset_of!(ImFontAtlas, Locked) - 80usize];
     ["Offset of field: ImFontAtlas::RendererHasTextures"]
         [::core::mem::offset_of!(ImFontAtlas, RendererHasTextures) - 81usize];
-    ["Offset of field: ImFontAtlas::TexIsBuilt"]
-        [::core::mem::offset_of!(ImFontAtlas, TexIsBuilt) - 82usize];
+    ["Offset of field: ImFontAtlas::TexIsBuilt"][::core::mem::offset_of!(ImFontAtlas, TexIsBuilt) - 82usize];
     ["Offset of field: ImFontAtlas::TexPixelsUseColors"]
         [::core::mem::offset_of!(ImFontAtlas, TexPixelsUseColors) - 83usize];
-    ["Offset of field: ImFontAtlas::TexUvScale"]
-        [::core::mem::offset_of!(ImFontAtlas, TexUvScale) - 84usize];
-    ["Offset of field: ImFontAtlas::TexUvWhitePixel"]
-        [::core::mem::offset_of!(ImFontAtlas, TexUvWhitePixel) - 92usize];
+    ["Offset of field: ImFontAtlas::TexUvScale"][::core::mem::offset_of!(ImFontAtlas, TexUvScale) - 84usize];
+    ["Offset of field: ImFontAtlas::TexUvWhitePixel"][::core::mem::offset_of!(ImFontAtlas, TexUvWhitePixel) - 92usize];
     ["Offset of field: ImFontAtlas::Fonts"][::core::mem::offset_of!(ImFontAtlas, Fonts) - 104usize];
-    ["Offset of field: ImFontAtlas::Sources"]
-        [::core::mem::offset_of!(ImFontAtlas, Sources) - 120usize];
-    ["Offset of field: ImFontAtlas::TexUvLines"]
-        [::core::mem::offset_of!(ImFontAtlas, TexUvLines) - 136usize];
-    ["Offset of field: ImFontAtlas::TexNextUniqueID"]
-        [::core::mem::offset_of!(ImFontAtlas, TexNextUniqueID) - 664usize];
+    ["Offset of field: ImFontAtlas::Sources"][::core::mem::offset_of!(ImFontAtlas, Sources) - 120usize];
+    ["Offset of field: ImFontAtlas::TexUvLines"][::core::mem::offset_of!(ImFontAtlas, TexUvLines) - 136usize];
+    ["Offset of field: ImFontAtlas::TexNextUniqueID"][::core::mem::offset_of!(ImFontAtlas, TexNextUniqueID) - 664usize];
     ["Offset of field: ImFontAtlas::FontNextUniqueID"]
         [::core::mem::offset_of!(ImFontAtlas, FontNextUniqueID) - 668usize];
     ["Offset of field: ImFontAtlas::DrawListSharedDatas"]
         [::core::mem::offset_of!(ImFontAtlas, DrawListSharedDatas) - 672usize];
-    ["Offset of field: ImFontAtlas::Builder"]
-        [::core::mem::offset_of!(ImFontAtlas, Builder) - 688usize];
-    ["Offset of field: ImFontAtlas::FontLoader"]
-        [::core::mem::offset_of!(ImFontAtlas, FontLoader) - 696usize];
-    ["Offset of field: ImFontAtlas::FontLoaderName"]
-        [::core::mem::offset_of!(ImFontAtlas, FontLoaderName) - 704usize];
-    ["Offset of field: ImFontAtlas::FontLoaderData"]
-        [::core::mem::offset_of!(ImFontAtlas, FontLoaderData) - 712usize];
-    ["Offset of field: ImFontAtlas::FontLoaderFlags"]
-        [::core::mem::offset_of!(ImFontAtlas, FontLoaderFlags) - 720usize];
-    ["Offset of field: ImFontAtlas::RefCount"]
-        [::core::mem::offset_of!(ImFontAtlas, RefCount) - 724usize];
-    ["Offset of field: ImFontAtlas::OwnerContext"]
-        [::core::mem::offset_of!(ImFontAtlas, OwnerContext) - 728usize];
+    ["Offset of field: ImFontAtlas::Builder"][::core::mem::offset_of!(ImFontAtlas, Builder) - 688usize];
+    ["Offset of field: ImFontAtlas::FontLoader"][::core::mem::offset_of!(ImFontAtlas, FontLoader) - 696usize];
+    ["Offset of field: ImFontAtlas::FontLoaderName"][::core::mem::offset_of!(ImFontAtlas, FontLoaderName) - 704usize];
+    ["Offset of field: ImFontAtlas::FontLoaderData"][::core::mem::offset_of!(ImFontAtlas, FontLoaderData) - 712usize];
+    ["Offset of field: ImFontAtlas::FontLoaderFlags"][::core::mem::offset_of!(ImFontAtlas, FontLoaderFlags) - 720usize];
+    ["Offset of field: ImFontAtlas::RefCount"][::core::mem::offset_of!(ImFontAtlas, RefCount) - 724usize];
+    ["Offset of field: ImFontAtlas::OwnerContext"][::core::mem::offset_of!(ImFontAtlas, OwnerContext) - 728usize];
 };
 impl Default for ImFontAtlas {
     fn default() -> Self {
@@ -3571,12 +3263,9 @@ pub struct ImVector_float {
 const _: () = {
     ["Size of ImVector_float"][::core::mem::size_of::<ImVector_float>() - 16usize];
     ["Alignment of ImVector_float"][::core::mem::align_of::<ImVector_float>() - 8usize];
-    ["Offset of field: ImVector_float::Size"]
-        [::core::mem::offset_of!(ImVector_float, Size) - 0usize];
-    ["Offset of field: ImVector_float::Capacity"]
-        [::core::mem::offset_of!(ImVector_float, Capacity) - 4usize];
-    ["Offset of field: ImVector_float::Data"]
-        [::core::mem::offset_of!(ImVector_float, Data) - 8usize];
+    ["Offset of field: ImVector_float::Size"][::core::mem::offset_of!(ImVector_float, Size) - 0usize];
+    ["Offset of field: ImVector_float::Capacity"][::core::mem::offset_of!(ImVector_float, Capacity) - 4usize];
+    ["Offset of field: ImVector_float::Data"][::core::mem::offset_of!(ImVector_float, Data) - 8usize];
 };
 impl Default for ImVector_float {
     fn default() -> Self {
@@ -3598,12 +3287,9 @@ pub struct ImVector_ImU16 {
 const _: () = {
     ["Size of ImVector_ImU16"][::core::mem::size_of::<ImVector_ImU16>() - 16usize];
     ["Alignment of ImVector_ImU16"][::core::mem::align_of::<ImVector_ImU16>() - 8usize];
-    ["Offset of field: ImVector_ImU16::Size"]
-        [::core::mem::offset_of!(ImVector_ImU16, Size) - 0usize];
-    ["Offset of field: ImVector_ImU16::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImU16, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImU16::Data"]
-        [::core::mem::offset_of!(ImVector_ImU16, Data) - 8usize];
+    ["Offset of field: ImVector_ImU16::Size"][::core::mem::offset_of!(ImVector_ImU16, Size) - 0usize];
+    ["Offset of field: ImVector_ImU16::Capacity"][::core::mem::offset_of!(ImVector_ImU16, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImU16::Data"][::core::mem::offset_of!(ImVector_ImU16, Data) - 8usize];
 };
 impl Default for ImVector_ImU16 {
     fn default() -> Self {
@@ -3625,12 +3311,10 @@ pub struct ImVector_ImFontGlyph {
 const _: () = {
     ["Size of ImVector_ImFontGlyph"][::core::mem::size_of::<ImVector_ImFontGlyph>() - 16usize];
     ["Alignment of ImVector_ImFontGlyph"][::core::mem::align_of::<ImVector_ImFontGlyph>() - 8usize];
-    ["Offset of field: ImVector_ImFontGlyph::Size"]
-        [::core::mem::offset_of!(ImVector_ImFontGlyph, Size) - 0usize];
+    ["Offset of field: ImVector_ImFontGlyph::Size"][::core::mem::offset_of!(ImVector_ImFontGlyph, Size) - 0usize];
     ["Offset of field: ImVector_ImFontGlyph::Capacity"]
         [::core::mem::offset_of!(ImVector_ImFontGlyph, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImFontGlyph::Data"]
-        [::core::mem::offset_of!(ImVector_ImFontGlyph, Data) - 8usize];
+    ["Offset of field: ImVector_ImFontGlyph::Data"][::core::mem::offset_of!(ImVector_ImFontGlyph, Data) - 8usize];
 };
 impl Default for ImVector_ImFontGlyph {
     fn default() -> Self {
@@ -3664,31 +3348,22 @@ pub struct ImFontBaked {
 const _: () = {
     ["Size of ImFontBaked"][::core::mem::size_of::<ImFontBaked>() - 104usize];
     ["Alignment of ImFontBaked"][::core::mem::align_of::<ImFontBaked>() - 8usize];
-    ["Offset of field: ImFontBaked::IndexAdvanceX"]
-        [::core::mem::offset_of!(ImFontBaked, IndexAdvanceX) - 0usize];
+    ["Offset of field: ImFontBaked::IndexAdvanceX"][::core::mem::offset_of!(ImFontBaked, IndexAdvanceX) - 0usize];
     ["Offset of field: ImFontBaked::FallbackAdvanceX"]
         [::core::mem::offset_of!(ImFontBaked, FallbackAdvanceX) - 16usize];
     ["Offset of field: ImFontBaked::Size"][::core::mem::offset_of!(ImFontBaked, Size) - 20usize];
     ["Offset of field: ImFontBaked::RasterizerDensity"]
         [::core::mem::offset_of!(ImFontBaked, RasterizerDensity) - 24usize];
-    ["Offset of field: ImFontBaked::IndexLookup"]
-        [::core::mem::offset_of!(ImFontBaked, IndexLookup) - 32usize];
-    ["Offset of field: ImFontBaked::Glyphs"]
-        [::core::mem::offset_of!(ImFontBaked, Glyphs) - 48usize];
+    ["Offset of field: ImFontBaked::IndexLookup"][::core::mem::offset_of!(ImFontBaked, IndexLookup) - 32usize];
+    ["Offset of field: ImFontBaked::Glyphs"][::core::mem::offset_of!(ImFontBaked, Glyphs) - 48usize];
     ["Offset of field: ImFontBaked::FallbackGlyphIndex"]
         [::core::mem::offset_of!(ImFontBaked, FallbackGlyphIndex) - 64usize];
-    ["Offset of field: ImFontBaked::Ascent"]
-        [::core::mem::offset_of!(ImFontBaked, Ascent) - 68usize];
-    ["Offset of field: ImFontBaked::Descent"]
-        [::core::mem::offset_of!(ImFontBaked, Descent) - 72usize];
-    ["Offset of field: ImFontBaked::LastUsedFrame"]
-        [::core::mem::offset_of!(ImFontBaked, LastUsedFrame) - 80usize];
-    ["Offset of field: ImFontBaked::BakedId"]
-        [::core::mem::offset_of!(ImFontBaked, BakedId) - 84usize];
-    ["Offset of field: ImFontBaked::ContainerFont"]
-        [::core::mem::offset_of!(ImFontBaked, ContainerFont) - 88usize];
-    ["Offset of field: ImFontBaked::FontLoaderDatas"]
-        [::core::mem::offset_of!(ImFontBaked, FontLoaderDatas) - 96usize];
+    ["Offset of field: ImFontBaked::Ascent"][::core::mem::offset_of!(ImFontBaked, Ascent) - 68usize];
+    ["Offset of field: ImFontBaked::Descent"][::core::mem::offset_of!(ImFontBaked, Descent) - 72usize];
+    ["Offset of field: ImFontBaked::LastUsedFrame"][::core::mem::offset_of!(ImFontBaked, LastUsedFrame) - 80usize];
+    ["Offset of field: ImFontBaked::BakedId"][::core::mem::offset_of!(ImFontBaked, BakedId) - 84usize];
+    ["Offset of field: ImFontBaked::ContainerFont"][::core::mem::offset_of!(ImFontBaked, ContainerFont) - 88usize];
+    ["Offset of field: ImFontBaked::FontLoaderDatas"][::core::mem::offset_of!(ImFontBaked, FontLoaderDatas) - 96usize];
 };
 impl Default for ImFontBaked {
     fn default() -> Self {
@@ -3873,10 +3548,8 @@ pub struct ImVector_ImFontConfigPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImFontConfigPtr"]
-        [::core::mem::size_of::<ImVector_ImFontConfigPtr>() - 16usize];
-    ["Alignment of ImVector_ImFontConfigPtr"]
-        [::core::mem::align_of::<ImVector_ImFontConfigPtr>() - 8usize];
+    ["Size of ImVector_ImFontConfigPtr"][::core::mem::size_of::<ImVector_ImFontConfigPtr>() - 16usize];
+    ["Alignment of ImVector_ImFontConfigPtr"][::core::mem::align_of::<ImVector_ImFontConfigPtr>() - 8usize];
     ["Offset of field: ImVector_ImFontConfigPtr::Size"]
         [::core::mem::offset_of!(ImVector_ImFontConfigPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImFontConfigPtr::Capacity"]
@@ -3914,22 +3587,17 @@ const _: () = {
     ["Size of ImFont"][::core::mem::size_of::<ImFont>() - 72usize];
     ["Alignment of ImFont"][::core::mem::align_of::<ImFont>() - 8usize];
     ["Offset of field: ImFont::LastBaked"][::core::mem::offset_of!(ImFont, LastBaked) - 0usize];
-    ["Offset of field: ImFont::ContainerAtlas"]
-        [::core::mem::offset_of!(ImFont, ContainerAtlas) - 8usize];
+    ["Offset of field: ImFont::ContainerAtlas"][::core::mem::offset_of!(ImFont, ContainerAtlas) - 8usize];
     ["Offset of field: ImFont::Flags"][::core::mem::offset_of!(ImFont, Flags) - 16usize];
     ["Offset of field: ImFont::CurrentRasterizerDensity"]
         [::core::mem::offset_of!(ImFont, CurrentRasterizerDensity) - 20usize];
     ["Offset of field: ImFont::FontId"][::core::mem::offset_of!(ImFont, FontId) - 24usize];
     ["Offset of field: ImFont::LegacySize"][::core::mem::offset_of!(ImFont, LegacySize) - 28usize];
     ["Offset of field: ImFont::Sources"][::core::mem::offset_of!(ImFont, Sources) - 32usize];
-    ["Offset of field: ImFont::EllipsisChar"]
-        [::core::mem::offset_of!(ImFont, EllipsisChar) - 48usize];
-    ["Offset of field: ImFont::FallbackChar"]
-        [::core::mem::offset_of!(ImFont, FallbackChar) - 50usize];
-    ["Offset of field: ImFont::Used8kPagesMap"]
-        [::core::mem::offset_of!(ImFont, Used8kPagesMap) - 52usize];
-    ["Offset of field: ImFont::EllipsisAutoBake"]
-        [::core::mem::offset_of!(ImFont, EllipsisAutoBake) - 53usize];
+    ["Offset of field: ImFont::EllipsisChar"][::core::mem::offset_of!(ImFont, EllipsisChar) - 48usize];
+    ["Offset of field: ImFont::FallbackChar"][::core::mem::offset_of!(ImFont, FallbackChar) - 50usize];
+    ["Offset of field: ImFont::Used8kPagesMap"][::core::mem::offset_of!(ImFont, Used8kPagesMap) - 52usize];
+    ["Offset of field: ImFont::EllipsisAutoBake"][::core::mem::offset_of!(ImFont, EllipsisAutoBake) - 53usize];
     ["Offset of field: ImFont::RemapPairs"][::core::mem::offset_of!(ImFont, RemapPairs) - 56usize];
 };
 impl Default for ImFont {
@@ -3985,25 +3653,19 @@ const _: () = {
     ["Size of ImGuiViewport"][::core::mem::size_of::<ImGuiViewport>() - 112usize];
     ["Alignment of ImGuiViewport"][::core::mem::align_of::<ImGuiViewport>() - 8usize];
     ["Offset of field: ImGuiViewport::ID"][::core::mem::offset_of!(ImGuiViewport, ID) - 0usize];
-    ["Offset of field: ImGuiViewport::Flags"]
-        [::core::mem::offset_of!(ImGuiViewport, Flags) - 4usize];
+    ["Offset of field: ImGuiViewport::Flags"][::core::mem::offset_of!(ImGuiViewport, Flags) - 4usize];
     ["Offset of field: ImGuiViewport::Pos"][::core::mem::offset_of!(ImGuiViewport, Pos) - 8usize];
-    ["Offset of field: ImGuiViewport::Size"]
-        [::core::mem::offset_of!(ImGuiViewport, Size) - 16usize];
+    ["Offset of field: ImGuiViewport::Size"][::core::mem::offset_of!(ImGuiViewport, Size) - 16usize];
     ["Offset of field: ImGuiViewport::FramebufferScale"]
         [::core::mem::offset_of!(ImGuiViewport, FramebufferScale) - 24usize];
-    ["Offset of field: ImGuiViewport::WorkPos"]
-        [::core::mem::offset_of!(ImGuiViewport, WorkPos) - 32usize];
-    ["Offset of field: ImGuiViewport::WorkSize"]
-        [::core::mem::offset_of!(ImGuiViewport, WorkSize) - 40usize];
-    ["Offset of field: ImGuiViewport::DpiScale"]
-        [::core::mem::offset_of!(ImGuiViewport, DpiScale) - 48usize];
+    ["Offset of field: ImGuiViewport::WorkPos"][::core::mem::offset_of!(ImGuiViewport, WorkPos) - 32usize];
+    ["Offset of field: ImGuiViewport::WorkSize"][::core::mem::offset_of!(ImGuiViewport, WorkSize) - 40usize];
+    ["Offset of field: ImGuiViewport::DpiScale"][::core::mem::offset_of!(ImGuiViewport, DpiScale) - 48usize];
     ["Offset of field: ImGuiViewport::ParentViewportId"]
         [::core::mem::offset_of!(ImGuiViewport, ParentViewportId) - 52usize];
     ["Offset of field: ImGuiViewport::ParentViewport"]
         [::core::mem::offset_of!(ImGuiViewport, ParentViewport) - 56usize];
-    ["Offset of field: ImGuiViewport::DrawData"]
-        [::core::mem::offset_of!(ImGuiViewport, DrawData) - 64usize];
+    ["Offset of field: ImGuiViewport::DrawData"][::core::mem::offset_of!(ImGuiViewport, DrawData) - 64usize];
     ["Offset of field: ImGuiViewport::RendererUserData"]
         [::core::mem::offset_of!(ImGuiViewport, RendererUserData) - 72usize];
     ["Offset of field: ImGuiViewport::PlatformUserData"]
@@ -4039,10 +3701,8 @@ pub struct ImVector_ImGuiPlatformMonitor {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiPlatformMonitor"]
-        [::core::mem::size_of::<ImVector_ImGuiPlatformMonitor>() - 16usize];
-    ["Alignment of ImVector_ImGuiPlatformMonitor"]
-        [::core::mem::align_of::<ImVector_ImGuiPlatformMonitor>() - 8usize];
+    ["Size of ImVector_ImGuiPlatformMonitor"][::core::mem::size_of::<ImVector_ImGuiPlatformMonitor>() - 16usize];
+    ["Alignment of ImVector_ImGuiPlatformMonitor"][::core::mem::align_of::<ImVector_ImGuiPlatformMonitor>() - 8usize];
     ["Offset of field: ImVector_ImGuiPlatformMonitor::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiPlatformMonitor, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiPlatformMonitor::Capacity"]
@@ -4068,10 +3728,8 @@ pub struct ImVector_ImGuiViewportPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiViewportPtr"]
-        [::core::mem::size_of::<ImVector_ImGuiViewportPtr>() - 16usize];
-    ["Alignment of ImVector_ImGuiViewportPtr"]
-        [::core::mem::align_of::<ImVector_ImGuiViewportPtr>() - 8usize];
+    ["Size of ImVector_ImGuiViewportPtr"][::core::mem::size_of::<ImVector_ImGuiViewportPtr>() - 16usize];
+    ["Alignment of ImVector_ImGuiViewportPtr"][::core::mem::align_of::<ImVector_ImGuiViewportPtr>() - 8usize];
     ["Offset of field: ImVector_ImGuiViewportPtr::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiViewportPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiViewportPtr::Capacity"]
@@ -4091,23 +3749,16 @@ impl Default for ImVector_ImGuiViewportPtr {
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct ImGuiPlatformIO {
-    pub Platform_GetClipboardTextFn: ::core::option::Option<
-        unsafe extern "C" fn(ctx: *mut ImGuiContext) -> *const ::core::ffi::c_char,
-    >,
-    pub Platform_SetClipboardTextFn: ::core::option::Option<
-        unsafe extern "C" fn(ctx: *mut ImGuiContext, text: *const ::core::ffi::c_char),
-    >,
+    pub Platform_GetClipboardTextFn:
+        ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext) -> *const ::core::ffi::c_char>,
+    pub Platform_SetClipboardTextFn:
+        ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext, text: *const ::core::ffi::c_char)>,
     pub Platform_ClipboardUserData: *mut ::core::ffi::c_void,
-    pub Platform_OpenInShellFn: ::core::option::Option<
-        unsafe extern "C" fn(ctx: *mut ImGuiContext, path: *const ::core::ffi::c_char) -> bool,
-    >,
+    pub Platform_OpenInShellFn:
+        ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext, path: *const ::core::ffi::c_char) -> bool>,
     pub Platform_OpenInShellUserData: *mut ::core::ffi::c_void,
     pub Platform_SetImeDataFn: ::core::option::Option<
-        unsafe extern "C" fn(
-            ctx: *mut ImGuiContext,
-            viewport: *mut ImGuiViewport,
-            data: *mut ImGuiPlatformImeData,
-        ),
+        unsafe extern "C" fn(ctx: *mut ImGuiContext, viewport: *mut ImGuiViewport, data: *mut ImGuiPlatformImeData),
     >,
     pub Platform_ImeUserData: *mut ::core::ffi::c_void,
     pub Platform_LocaleDecimalPoint: ImWchar,
@@ -4115,41 +3766,27 @@ pub struct ImGuiPlatformIO {
     pub Renderer_TextureMaxHeight: ::core::ffi::c_int,
     pub Renderer_RenderState: *mut ::core::ffi::c_void,
     pub Platform_CreateWindow: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
-    pub Platform_DestroyWindow:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
+    pub Platform_DestroyWindow: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
     pub Platform_ShowWindow: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
-    pub Platform_SetWindowPos:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, pos: ImVec2)>,
-    pub Platform_GetWindowPos:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> ImVec2>,
-    pub Platform_SetWindowSize:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, size: ImVec2)>,
-    pub Platform_GetWindowSize:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> ImVec2>,
+    pub Platform_SetWindowPos: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, pos: ImVec2)>,
+    pub Platform_GetWindowPos: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> ImVec2>,
+    pub Platform_SetWindowSize: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, size: ImVec2)>,
+    pub Platform_GetWindowSize: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> ImVec2>,
     pub Platform_GetWindowFramebufferScale:
         ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> ImVec2>,
-    pub Platform_SetWindowFocus:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
-    pub Platform_GetWindowFocus:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> bool>,
-    pub Platform_GetWindowMinimized:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> bool>,
-    pub Platform_SetWindowTitle: ::core::option::Option<
-        unsafe extern "C" fn(vp: *mut ImGuiViewport, str_: *const ::core::ffi::c_char),
-    >,
-    pub Platform_SetWindowAlpha:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, alpha: f32)>,
+    pub Platform_SetWindowFocus: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
+    pub Platform_GetWindowFocus: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> bool>,
+    pub Platform_GetWindowMinimized: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> bool>,
+    pub Platform_SetWindowTitle:
+        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, str_: *const ::core::ffi::c_char)>,
+    pub Platform_SetWindowAlpha: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, alpha: f32)>,
     pub Platform_UpdateWindow: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
-    pub Platform_RenderWindow: ::core::option::Option<
-        unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void),
-    >,
-    pub Platform_SwapBuffers: ::core::option::Option<
-        unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void),
-    >,
-    pub Platform_GetWindowDpiScale:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> f32>,
-    pub Platform_OnChangedViewport:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
+    pub Platform_RenderWindow:
+        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void)>,
+    pub Platform_SwapBuffers:
+        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void)>,
+    pub Platform_GetWindowDpiScale: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> f32>,
+    pub Platform_OnChangedViewport: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
     pub Platform_GetWindowWorkAreaInsets:
         ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport) -> ImVec4>,
     pub Platform_CreateVkSurface: ::core::option::Option<
@@ -4161,16 +3798,12 @@ pub struct ImGuiPlatformIO {
         ) -> ::core::ffi::c_int,
     >,
     pub Renderer_CreateWindow: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
-    pub Renderer_DestroyWindow:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
-    pub Renderer_SetWindowSize:
-        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, size: ImVec2)>,
-    pub Renderer_RenderWindow: ::core::option::Option<
-        unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void),
-    >,
-    pub Renderer_SwapBuffers: ::core::option::Option<
-        unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void),
-    >,
+    pub Renderer_DestroyWindow: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport)>,
+    pub Renderer_SetWindowSize: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, size: ImVec2)>,
+    pub Renderer_RenderWindow:
+        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void)>,
+    pub Renderer_SwapBuffers:
+        ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, render_arg: *mut ::core::ffi::c_void)>,
     pub Monitors: ImVector_ImGuiPlatformMonitor,
     pub Textures: ImVector_ImTextureDataPtr,
     pub Viewports: ImVector_ImGuiViewportPtr,
@@ -4251,12 +3884,9 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiPlatformIO, Renderer_RenderWindow) - 264usize];
     ["Offset of field: ImGuiPlatformIO::Renderer_SwapBuffers"]
         [::core::mem::offset_of!(ImGuiPlatformIO, Renderer_SwapBuffers) - 272usize];
-    ["Offset of field: ImGuiPlatformIO::Monitors"]
-        [::core::mem::offset_of!(ImGuiPlatformIO, Monitors) - 280usize];
-    ["Offset of field: ImGuiPlatformIO::Textures"]
-        [::core::mem::offset_of!(ImGuiPlatformIO, Textures) - 296usize];
-    ["Offset of field: ImGuiPlatformIO::Viewports"]
-        [::core::mem::offset_of!(ImGuiPlatformIO, Viewports) - 312usize];
+    ["Offset of field: ImGuiPlatformIO::Monitors"][::core::mem::offset_of!(ImGuiPlatformIO, Monitors) - 280usize];
+    ["Offset of field: ImGuiPlatformIO::Textures"][::core::mem::offset_of!(ImGuiPlatformIO, Textures) - 296usize];
+    ["Offset of field: ImGuiPlatformIO::Viewports"][::core::mem::offset_of!(ImGuiPlatformIO, Viewports) - 312usize];
 };
 impl Default for ImGuiPlatformIO {
     fn default() -> Self {
@@ -4281,8 +3911,7 @@ pub struct ImGuiPlatformMonitor {
 const _: () = {
     ["Size of ImGuiPlatformMonitor"][::core::mem::size_of::<ImGuiPlatformMonitor>() - 48usize];
     ["Alignment of ImGuiPlatformMonitor"][::core::mem::align_of::<ImGuiPlatformMonitor>() - 8usize];
-    ["Offset of field: ImGuiPlatformMonitor::MainPos"]
-        [::core::mem::offset_of!(ImGuiPlatformMonitor, MainPos) - 0usize];
+    ["Offset of field: ImGuiPlatformMonitor::MainPos"][::core::mem::offset_of!(ImGuiPlatformMonitor, MainPos) - 0usize];
     ["Offset of field: ImGuiPlatformMonitor::MainSize"]
         [::core::mem::offset_of!(ImGuiPlatformMonitor, MainSize) - 8usize];
     ["Offset of field: ImGuiPlatformMonitor::WorkPos"]
@@ -4413,8 +4042,7 @@ pub struct ImBitVector {
 const _: () = {
     ["Size of ImBitVector"][::core::mem::size_of::<ImBitVector>() - 16usize];
     ["Alignment of ImBitVector"][::core::mem::align_of::<ImBitVector>() - 8usize];
-    ["Offset of field: ImBitVector::Storage"]
-        [::core::mem::offset_of!(ImBitVector, Storage) - 0usize];
+    ["Offset of field: ImBitVector::Storage"][::core::mem::offset_of!(ImBitVector, Storage) - 0usize];
 };
 impl Default for ImBitVector {
     fn default() -> Self {
@@ -4438,8 +4066,7 @@ const _: () = {
     ["Size of ImVector_int"][::core::mem::size_of::<ImVector_int>() - 16usize];
     ["Alignment of ImVector_int"][::core::mem::align_of::<ImVector_int>() - 8usize];
     ["Offset of field: ImVector_int::Size"][::core::mem::offset_of!(ImVector_int, Size) - 0usize];
-    ["Offset of field: ImVector_int::Capacity"]
-        [::core::mem::offset_of!(ImVector_int, Capacity) - 4usize];
+    ["Offset of field: ImVector_int::Capacity"][::core::mem::offset_of!(ImVector_int, Capacity) - 4usize];
     ["Offset of field: ImVector_int::Data"][::core::mem::offset_of!(ImVector_int, Data) - 8usize];
 };
 impl Default for ImVector_int {
@@ -4461,10 +4088,8 @@ pub struct ImGuiTextIndex {
 const _: () = {
     ["Size of ImGuiTextIndex"][::core::mem::size_of::<ImGuiTextIndex>() - 24usize];
     ["Alignment of ImGuiTextIndex"][::core::mem::align_of::<ImGuiTextIndex>() - 8usize];
-    ["Offset of field: ImGuiTextIndex::Offsets"]
-        [::core::mem::offset_of!(ImGuiTextIndex, Offsets) - 0usize];
-    ["Offset of field: ImGuiTextIndex::EndOffset"]
-        [::core::mem::offset_of!(ImGuiTextIndex, EndOffset) - 16usize];
+    ["Offset of field: ImGuiTextIndex::Offsets"][::core::mem::offset_of!(ImGuiTextIndex, Offsets) - 0usize];
+    ["Offset of field: ImGuiTextIndex::EndOffset"][::core::mem::offset_of!(ImGuiTextIndex, EndOffset) - 16usize];
 };
 impl Default for ImGuiTextIndex {
     fn default() -> Self {
@@ -4506,8 +4131,7 @@ const _: () = {
         [::core::mem::offset_of!(ImDrawListSharedData, TexUvLines) - 8usize];
     ["Offset of field: ImDrawListSharedData::FontAtlas"]
         [::core::mem::offset_of!(ImDrawListSharedData, FontAtlas) - 16usize];
-    ["Offset of field: ImDrawListSharedData::Font"]
-        [::core::mem::offset_of!(ImDrawListSharedData, Font) - 24usize];
+    ["Offset of field: ImDrawListSharedData::Font"][::core::mem::offset_of!(ImDrawListSharedData, Font) - 24usize];
     ["Offset of field: ImDrawListSharedData::FontSize"]
         [::core::mem::offset_of!(ImDrawListSharedData, FontSize) - 32usize];
     ["Offset of field: ImDrawListSharedData::FontScale"]
@@ -4554,8 +4178,7 @@ pub struct ImDrawDataBuilder {
 const _: () = {
     ["Size of ImDrawDataBuilder"][::core::mem::size_of::<ImDrawDataBuilder>() - 32usize];
     ["Alignment of ImDrawDataBuilder"][::core::mem::align_of::<ImDrawDataBuilder>() - 8usize];
-    ["Offset of field: ImDrawDataBuilder::Layers"]
-        [::core::mem::offset_of!(ImDrawDataBuilder, Layers) - 0usize];
+    ["Offset of field: ImDrawDataBuilder::Layers"][::core::mem::offset_of!(ImDrawDataBuilder, Layers) - 0usize];
     ["Offset of field: ImDrawDataBuilder::LayerData1"]
         [::core::mem::offset_of!(ImDrawDataBuilder, LayerData1) - 16usize];
 };
@@ -4579,8 +4202,7 @@ pub struct ImFontStackData {
 const _: () = {
     ["Size of ImFontStackData"][::core::mem::size_of::<ImFontStackData>() - 16usize];
     ["Alignment of ImFontStackData"][::core::mem::align_of::<ImFontStackData>() - 8usize];
-    ["Offset of field: ImFontStackData::Font"]
-        [::core::mem::offset_of!(ImFontStackData, Font) - 0usize];
+    ["Offset of field: ImFontStackData::Font"][::core::mem::offset_of!(ImFontStackData, Font) - 0usize];
     ["Offset of field: ImFontStackData::FontSizeBeforeScaling"]
         [::core::mem::offset_of!(ImFontStackData, FontSizeBeforeScaling) - 8usize];
     ["Offset of field: ImFontStackData::FontSizeAfterScaling"]
@@ -4708,11 +4330,7 @@ impl ImGuiStyleVarInfo {
         }
     }
     #[inline]
-    pub fn new_bitfield_1(
-        Count: ImU32,
-        DataType: ImGuiDataType,
-        Offset: ImU32,
-    ) -> __BindgenBitfieldUnit<[u8; 4usize]> {
+    pub fn new_bitfield_1(Count: ImU32, DataType: ImGuiDataType, Offset: ImU32) -> __BindgenBitfieldUnit<[u8; 4usize]> {
         let mut __bindgen_bitfield_unit: __BindgenBitfieldUnit<[u8; 4usize]> = Default::default();
         __bindgen_bitfield_unit.set(0usize, 8u8, {
             let Count: u32 = unsafe { ::core::mem::transmute(Count) };
@@ -4740,8 +4358,7 @@ const _: () = {
     ["Size of ImGuiColorMod"][::core::mem::size_of::<ImGuiColorMod>() - 20usize];
     ["Alignment of ImGuiColorMod"][::core::mem::align_of::<ImGuiColorMod>() - 4usize];
     ["Offset of field: ImGuiColorMod::Col"][::core::mem::offset_of!(ImGuiColorMod, Col) - 0usize];
-    ["Offset of field: ImGuiColorMod::BackupValue"]
-        [::core::mem::offset_of!(ImGuiColorMod, BackupValue) - 4usize];
+    ["Offset of field: ImGuiColorMod::BackupValue"][::core::mem::offset_of!(ImGuiColorMod, BackupValue) - 4usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -4757,10 +4374,8 @@ pub union ImGuiStyleMod__bindgen_ty_1 {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiStyleMod__bindgen_ty_1"]
-        [::core::mem::size_of::<ImGuiStyleMod__bindgen_ty_1>() - 8usize];
-    ["Alignment of ImGuiStyleMod__bindgen_ty_1"]
-        [::core::mem::align_of::<ImGuiStyleMod__bindgen_ty_1>() - 4usize];
+    ["Size of ImGuiStyleMod__bindgen_ty_1"][::core::mem::size_of::<ImGuiStyleMod__bindgen_ty_1>() - 8usize];
+    ["Alignment of ImGuiStyleMod__bindgen_ty_1"][::core::mem::align_of::<ImGuiStyleMod__bindgen_ty_1>() - 4usize];
     ["Offset of field: ImGuiStyleMod__bindgen_ty_1::BackupInt"]
         [::core::mem::offset_of!(ImGuiStyleMod__bindgen_ty_1, BackupInt) - 0usize];
     ["Offset of field: ImGuiStyleMod__bindgen_ty_1::BackupFloat"]
@@ -4779,8 +4394,7 @@ impl Default for ImGuiStyleMod__bindgen_ty_1 {
 const _: () = {
     ["Size of ImGuiStyleMod"][::core::mem::size_of::<ImGuiStyleMod>() - 12usize];
     ["Alignment of ImGuiStyleMod"][::core::mem::align_of::<ImGuiStyleMod>() - 4usize];
-    ["Offset of field: ImGuiStyleMod::VarIdx"]
-        [::core::mem::offset_of!(ImGuiStyleMod, VarIdx) - 0usize];
+    ["Offset of field: ImGuiStyleMod::VarIdx"][::core::mem::offset_of!(ImGuiStyleMod, VarIdx) - 0usize];
 };
 impl Default for ImGuiStyleMod {
     fn default() -> Self {
@@ -4800,8 +4414,7 @@ pub struct ImGuiDataTypeStorage {
 const _: () = {
     ["Size of ImGuiDataTypeStorage"][::core::mem::size_of::<ImGuiDataTypeStorage>() - 8usize];
     ["Alignment of ImGuiDataTypeStorage"][::core::mem::align_of::<ImGuiDataTypeStorage>() - 1usize];
-    ["Offset of field: ImGuiDataTypeStorage::Data"]
-        [::core::mem::offset_of!(ImGuiDataTypeStorage, Data) - 0usize];
+    ["Offset of field: ImGuiDataTypeStorage::Data"][::core::mem::offset_of!(ImGuiDataTypeStorage, Data) - 0usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -4815,14 +4428,10 @@ pub struct ImGuiDataTypeInfo {
 const _: () = {
     ["Size of ImGuiDataTypeInfo"][::core::mem::size_of::<ImGuiDataTypeInfo>() - 32usize];
     ["Alignment of ImGuiDataTypeInfo"][::core::mem::align_of::<ImGuiDataTypeInfo>() - 8usize];
-    ["Offset of field: ImGuiDataTypeInfo::Size"]
-        [::core::mem::offset_of!(ImGuiDataTypeInfo, Size) - 0usize];
-    ["Offset of field: ImGuiDataTypeInfo::Name"]
-        [::core::mem::offset_of!(ImGuiDataTypeInfo, Name) - 8usize];
-    ["Offset of field: ImGuiDataTypeInfo::PrintFmt"]
-        [::core::mem::offset_of!(ImGuiDataTypeInfo, PrintFmt) - 16usize];
-    ["Offset of field: ImGuiDataTypeInfo::ScanFmt"]
-        [::core::mem::offset_of!(ImGuiDataTypeInfo, ScanFmt) - 24usize];
+    ["Offset of field: ImGuiDataTypeInfo::Size"][::core::mem::offset_of!(ImGuiDataTypeInfo, Size) - 0usize];
+    ["Offset of field: ImGuiDataTypeInfo::Name"][::core::mem::offset_of!(ImGuiDataTypeInfo, Name) - 8usize];
+    ["Offset of field: ImGuiDataTypeInfo::PrintFmt"][::core::mem::offset_of!(ImGuiDataTypeInfo, PrintFmt) - 16usize];
+    ["Offset of field: ImGuiDataTypeInfo::ScanFmt"][::core::mem::offset_of!(ImGuiDataTypeInfo, ScanFmt) - 24usize];
 };
 impl Default for ImGuiDataTypeInfo {
     fn default() -> Self {
@@ -4953,8 +4562,7 @@ pub struct ImGuiComboPreviewData {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiComboPreviewData"][::core::mem::size_of::<ImGuiComboPreviewData>() - 48usize];
-    ["Alignment of ImGuiComboPreviewData"]
-        [::core::mem::align_of::<ImGuiComboPreviewData>() - 4usize];
+    ["Alignment of ImGuiComboPreviewData"][::core::mem::align_of::<ImGuiComboPreviewData>() - 4usize];
     ["Offset of field: ImGuiComboPreviewData::PreviewRect"]
         [::core::mem::offset_of!(ImGuiComboPreviewData, PreviewRect) - 0usize];
     ["Offset of field: ImGuiComboPreviewData::BackupCursorPos"]
@@ -4989,16 +4597,14 @@ pub struct ImGuiGroupData {
 const _: () = {
     ["Size of ImGuiGroupData"][::core::mem::size_of::<ImGuiGroupData>() - 56usize];
     ["Alignment of ImGuiGroupData"][::core::mem::align_of::<ImGuiGroupData>() - 4usize];
-    ["Offset of field: ImGuiGroupData::WindowID"]
-        [::core::mem::offset_of!(ImGuiGroupData, WindowID) - 0usize];
+    ["Offset of field: ImGuiGroupData::WindowID"][::core::mem::offset_of!(ImGuiGroupData, WindowID) - 0usize];
     ["Offset of field: ImGuiGroupData::BackupCursorPos"]
         [::core::mem::offset_of!(ImGuiGroupData, BackupCursorPos) - 4usize];
     ["Offset of field: ImGuiGroupData::BackupCursorMaxPos"]
         [::core::mem::offset_of!(ImGuiGroupData, BackupCursorMaxPos) - 12usize];
     ["Offset of field: ImGuiGroupData::BackupCursorPosPrevLine"]
         [::core::mem::offset_of!(ImGuiGroupData, BackupCursorPosPrevLine) - 20usize];
-    ["Offset of field: ImGuiGroupData::BackupIndent"]
-        [::core::mem::offset_of!(ImGuiGroupData, BackupIndent) - 28usize];
+    ["Offset of field: ImGuiGroupData::BackupIndent"][::core::mem::offset_of!(ImGuiGroupData, BackupIndent) - 28usize];
     ["Offset of field: ImGuiGroupData::BackupGroupOffset"]
         [::core::mem::offset_of!(ImGuiGroupData, BackupGroupOffset) - 32usize];
     ["Offset of field: ImGuiGroupData::BackupCurrLineSize"]
@@ -5013,8 +4619,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiGroupData, BackupHoveredIdIsAlive) - 53usize];
     ["Offset of field: ImGuiGroupData::BackupIsSameLine"]
         [::core::mem::offset_of!(ImGuiGroupData, BackupIsSameLine) - 54usize];
-    ["Offset of field: ImGuiGroupData::EmitItem"]
-        [::core::mem::offset_of!(ImGuiGroupData, EmitItem) - 55usize];
+    ["Offset of field: ImGuiGroupData::EmitItem"][::core::mem::offset_of!(ImGuiGroupData, EmitItem) - 55usize];
 };
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -5032,22 +4637,17 @@ pub struct ImGuiMenuColumns {
 const _: () = {
     ["Size of ImGuiMenuColumns"][::core::mem::size_of::<ImGuiMenuColumns>() - 28usize];
     ["Alignment of ImGuiMenuColumns"][::core::mem::align_of::<ImGuiMenuColumns>() - 4usize];
-    ["Offset of field: ImGuiMenuColumns::TotalWidth"]
-        [::core::mem::offset_of!(ImGuiMenuColumns, TotalWidth) - 0usize];
+    ["Offset of field: ImGuiMenuColumns::TotalWidth"][::core::mem::offset_of!(ImGuiMenuColumns, TotalWidth) - 0usize];
     ["Offset of field: ImGuiMenuColumns::NextTotalWidth"]
         [::core::mem::offset_of!(ImGuiMenuColumns, NextTotalWidth) - 4usize];
-    ["Offset of field: ImGuiMenuColumns::Spacing"]
-        [::core::mem::offset_of!(ImGuiMenuColumns, Spacing) - 8usize];
-    ["Offset of field: ImGuiMenuColumns::OffsetIcon"]
-        [::core::mem::offset_of!(ImGuiMenuColumns, OffsetIcon) - 10usize];
+    ["Offset of field: ImGuiMenuColumns::Spacing"][::core::mem::offset_of!(ImGuiMenuColumns, Spacing) - 8usize];
+    ["Offset of field: ImGuiMenuColumns::OffsetIcon"][::core::mem::offset_of!(ImGuiMenuColumns, OffsetIcon) - 10usize];
     ["Offset of field: ImGuiMenuColumns::OffsetLabel"]
         [::core::mem::offset_of!(ImGuiMenuColumns, OffsetLabel) - 12usize];
     ["Offset of field: ImGuiMenuColumns::OffsetShortcut"]
         [::core::mem::offset_of!(ImGuiMenuColumns, OffsetShortcut) - 14usize];
-    ["Offset of field: ImGuiMenuColumns::OffsetMark"]
-        [::core::mem::offset_of!(ImGuiMenuColumns, OffsetMark) - 16usize];
-    ["Offset of field: ImGuiMenuColumns::Widths"]
-        [::core::mem::offset_of!(ImGuiMenuColumns, Widths) - 18usize];
+    ["Offset of field: ImGuiMenuColumns::OffsetMark"][::core::mem::offset_of!(ImGuiMenuColumns, OffsetMark) - 16usize];
+    ["Offset of field: ImGuiMenuColumns::Widths"][::core::mem::offset_of!(ImGuiMenuColumns, Widths) - 18usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -5057,10 +4657,8 @@ pub struct ImGuiInputTextDeactivatedState {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputTextDeactivatedState"]
-        [::core::mem::size_of::<ImGuiInputTextDeactivatedState>() - 24usize];
-    ["Alignment of ImGuiInputTextDeactivatedState"]
-        [::core::mem::align_of::<ImGuiInputTextDeactivatedState>() - 8usize];
+    ["Size of ImGuiInputTextDeactivatedState"][::core::mem::size_of::<ImGuiInputTextDeactivatedState>() - 24usize];
+    ["Alignment of ImGuiInputTextDeactivatedState"][::core::mem::align_of::<ImGuiInputTextDeactivatedState>() - 8usize];
     ["Offset of field: ImGuiInputTextDeactivatedState::ID"]
         [::core::mem::offset_of!(ImGuiInputTextDeactivatedState, ID) - 0usize];
     ["Offset of field: ImGuiInputTextDeactivatedState::TextA"]
@@ -5106,28 +4704,20 @@ pub struct ImGuiInputTextState {
 const _: () = {
     ["Size of ImGuiInputTextState"][::core::mem::size_of::<ImGuiInputTextState>() - 128usize];
     ["Alignment of ImGuiInputTextState"][::core::mem::align_of::<ImGuiInputTextState>() - 8usize];
-    ["Offset of field: ImGuiInputTextState::Ctx"]
-        [::core::mem::offset_of!(ImGuiInputTextState, Ctx) - 0usize];
-    ["Offset of field: ImGuiInputTextState::Stb"]
-        [::core::mem::offset_of!(ImGuiInputTextState, Stb) - 8usize];
-    ["Offset of field: ImGuiInputTextState::Flags"]
-        [::core::mem::offset_of!(ImGuiInputTextState, Flags) - 16usize];
-    ["Offset of field: ImGuiInputTextState::ID"]
-        [::core::mem::offset_of!(ImGuiInputTextState, ID) - 20usize];
-    ["Offset of field: ImGuiInputTextState::TextLen"]
-        [::core::mem::offset_of!(ImGuiInputTextState, TextLen) - 24usize];
-    ["Offset of field: ImGuiInputTextState::TextSrc"]
-        [::core::mem::offset_of!(ImGuiInputTextState, TextSrc) - 32usize];
-    ["Offset of field: ImGuiInputTextState::TextA"]
-        [::core::mem::offset_of!(ImGuiInputTextState, TextA) - 40usize];
+    ["Offset of field: ImGuiInputTextState::Ctx"][::core::mem::offset_of!(ImGuiInputTextState, Ctx) - 0usize];
+    ["Offset of field: ImGuiInputTextState::Stb"][::core::mem::offset_of!(ImGuiInputTextState, Stb) - 8usize];
+    ["Offset of field: ImGuiInputTextState::Flags"][::core::mem::offset_of!(ImGuiInputTextState, Flags) - 16usize];
+    ["Offset of field: ImGuiInputTextState::ID"][::core::mem::offset_of!(ImGuiInputTextState, ID) - 20usize];
+    ["Offset of field: ImGuiInputTextState::TextLen"][::core::mem::offset_of!(ImGuiInputTextState, TextLen) - 24usize];
+    ["Offset of field: ImGuiInputTextState::TextSrc"][::core::mem::offset_of!(ImGuiInputTextState, TextSrc) - 32usize];
+    ["Offset of field: ImGuiInputTextState::TextA"][::core::mem::offset_of!(ImGuiInputTextState, TextA) - 40usize];
     ["Offset of field: ImGuiInputTextState::TextToRevertTo"]
         [::core::mem::offset_of!(ImGuiInputTextState, TextToRevertTo) - 56usize];
     ["Offset of field: ImGuiInputTextState::CallbackTextBackup"]
         [::core::mem::offset_of!(ImGuiInputTextState, CallbackTextBackup) - 72usize];
     ["Offset of field: ImGuiInputTextState::BufCapacity"]
         [::core::mem::offset_of!(ImGuiInputTextState, BufCapacity) - 88usize];
-    ["Offset of field: ImGuiInputTextState::Scroll"]
-        [::core::mem::offset_of!(ImGuiInputTextState, Scroll) - 92usize];
+    ["Offset of field: ImGuiInputTextState::Scroll"][::core::mem::offset_of!(ImGuiInputTextState, Scroll) - 92usize];
     ["Offset of field: ImGuiInputTextState::LineCount"]
         [::core::mem::offset_of!(ImGuiInputTextState, LineCount) - 100usize];
     ["Offset of field: ImGuiInputTextState::WrapWidth"]
@@ -5140,8 +4730,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiInputTextState, CursorCenterY) - 113usize];
     ["Offset of field: ImGuiInputTextState::SelectedAllMouseLock"]
         [::core::mem::offset_of!(ImGuiInputTextState, SelectedAllMouseLock) - 114usize];
-    ["Offset of field: ImGuiInputTextState::Edited"]
-        [::core::mem::offset_of!(ImGuiInputTextState, Edited) - 115usize];
+    ["Offset of field: ImGuiInputTextState::Edited"][::core::mem::offset_of!(ImGuiInputTextState, Edited) - 115usize];
     ["Offset of field: ImGuiInputTextState::WantReloadUserBuf"]
         [::core::mem::offset_of!(ImGuiInputTextState, WantReloadUserBuf) - 116usize];
     ["Offset of field: ImGuiInputTextState::LastMoveDirectionLR"]
@@ -5212,22 +4801,17 @@ pub struct ImGuiNextWindowData {
 const _: () = {
     ["Size of ImGuiNextWindowData"][::core::mem::size_of::<ImGuiNextWindowData>() - 160usize];
     ["Alignment of ImGuiNextWindowData"][::core::mem::align_of::<ImGuiNextWindowData>() - 8usize];
-    ["Offset of field: ImGuiNextWindowData::HasFlags"]
-        [::core::mem::offset_of!(ImGuiNextWindowData, HasFlags) - 0usize];
-    ["Offset of field: ImGuiNextWindowData::PosCond"]
-        [::core::mem::offset_of!(ImGuiNextWindowData, PosCond) - 4usize];
-    ["Offset of field: ImGuiNextWindowData::SizeCond"]
-        [::core::mem::offset_of!(ImGuiNextWindowData, SizeCond) - 8usize];
+    ["Offset of field: ImGuiNextWindowData::HasFlags"][::core::mem::offset_of!(ImGuiNextWindowData, HasFlags) - 0usize];
+    ["Offset of field: ImGuiNextWindowData::PosCond"][::core::mem::offset_of!(ImGuiNextWindowData, PosCond) - 4usize];
+    ["Offset of field: ImGuiNextWindowData::SizeCond"][::core::mem::offset_of!(ImGuiNextWindowData, SizeCond) - 8usize];
     ["Offset of field: ImGuiNextWindowData::CollapsedCond"]
         [::core::mem::offset_of!(ImGuiNextWindowData, CollapsedCond) - 12usize];
     ["Offset of field: ImGuiNextWindowData::DockCond"]
         [::core::mem::offset_of!(ImGuiNextWindowData, DockCond) - 16usize];
-    ["Offset of field: ImGuiNextWindowData::PosVal"]
-        [::core::mem::offset_of!(ImGuiNextWindowData, PosVal) - 20usize];
+    ["Offset of field: ImGuiNextWindowData::PosVal"][::core::mem::offset_of!(ImGuiNextWindowData, PosVal) - 20usize];
     ["Offset of field: ImGuiNextWindowData::PosPivotVal"]
         [::core::mem::offset_of!(ImGuiNextWindowData, PosPivotVal) - 28usize];
-    ["Offset of field: ImGuiNextWindowData::SizeVal"]
-        [::core::mem::offset_of!(ImGuiNextWindowData, SizeVal) - 36usize];
+    ["Offset of field: ImGuiNextWindowData::SizeVal"][::core::mem::offset_of!(ImGuiNextWindowData, SizeVal) - 36usize];
     ["Offset of field: ImGuiNextWindowData::ContentSizeVal"]
         [::core::mem::offset_of!(ImGuiNextWindowData, ContentSizeVal) - 44usize];
     ["Offset of field: ImGuiNextWindowData::ScrollVal"]
@@ -5250,8 +4834,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiNextWindowData, BgAlphaVal) - 104usize];
     ["Offset of field: ImGuiNextWindowData::ViewportId"]
         [::core::mem::offset_of!(ImGuiNextWindowData, ViewportId) - 108usize];
-    ["Offset of field: ImGuiNextWindowData::DockId"]
-        [::core::mem::offset_of!(ImGuiNextWindowData, DockId) - 112usize];
+    ["Offset of field: ImGuiNextWindowData::DockId"][::core::mem::offset_of!(ImGuiNextWindowData, DockId) - 112usize];
     ["Offset of field: ImGuiNextWindowData::WindowClass"]
         [::core::mem::offset_of!(ImGuiNextWindowData, WindowClass) - 116usize];
     ["Offset of field: ImGuiNextWindowData::MenuBarOffsetMinVal"]
@@ -5294,28 +4877,20 @@ pub struct ImGuiNextItemData {
 const _: () = {
     ["Size of ImGuiNextItemData"][::core::mem::size_of::<ImGuiNextItemData>() - 56usize];
     ["Alignment of ImGuiNextItemData"][::core::mem::align_of::<ImGuiNextItemData>() - 8usize];
-    ["Offset of field: ImGuiNextItemData::HasFlags"]
-        [::core::mem::offset_of!(ImGuiNextItemData, HasFlags) - 0usize];
-    ["Offset of field: ImGuiNextItemData::ItemFlags"]
-        [::core::mem::offset_of!(ImGuiNextItemData, ItemFlags) - 4usize];
+    ["Offset of field: ImGuiNextItemData::HasFlags"][::core::mem::offset_of!(ImGuiNextItemData, HasFlags) - 0usize];
+    ["Offset of field: ImGuiNextItemData::ItemFlags"][::core::mem::offset_of!(ImGuiNextItemData, ItemFlags) - 4usize];
     ["Offset of field: ImGuiNextItemData::FocusScopeId"]
         [::core::mem::offset_of!(ImGuiNextItemData, FocusScopeId) - 8usize];
     ["Offset of field: ImGuiNextItemData::SelectionUserData"]
         [::core::mem::offset_of!(ImGuiNextItemData, SelectionUserData) - 16usize];
-    ["Offset of field: ImGuiNextItemData::Width"]
-        [::core::mem::offset_of!(ImGuiNextItemData, Width) - 24usize];
-    ["Offset of field: ImGuiNextItemData::Shortcut"]
-        [::core::mem::offset_of!(ImGuiNextItemData, Shortcut) - 28usize];
+    ["Offset of field: ImGuiNextItemData::Width"][::core::mem::offset_of!(ImGuiNextItemData, Width) - 24usize];
+    ["Offset of field: ImGuiNextItemData::Shortcut"][::core::mem::offset_of!(ImGuiNextItemData, Shortcut) - 28usize];
     ["Offset of field: ImGuiNextItemData::ShortcutFlags"]
         [::core::mem::offset_of!(ImGuiNextItemData, ShortcutFlags) - 32usize];
-    ["Offset of field: ImGuiNextItemData::OpenVal"]
-        [::core::mem::offset_of!(ImGuiNextItemData, OpenVal) - 36usize];
-    ["Offset of field: ImGuiNextItemData::OpenCond"]
-        [::core::mem::offset_of!(ImGuiNextItemData, OpenCond) - 37usize];
-    ["Offset of field: ImGuiNextItemData::RefVal"]
-        [::core::mem::offset_of!(ImGuiNextItemData, RefVal) - 38usize];
-    ["Offset of field: ImGuiNextItemData::StorageId"]
-        [::core::mem::offset_of!(ImGuiNextItemData, StorageId) - 48usize];
+    ["Offset of field: ImGuiNextItemData::OpenVal"][::core::mem::offset_of!(ImGuiNextItemData, OpenVal) - 36usize];
+    ["Offset of field: ImGuiNextItemData::OpenCond"][::core::mem::offset_of!(ImGuiNextItemData, OpenCond) - 37usize];
+    ["Offset of field: ImGuiNextItemData::RefVal"][::core::mem::offset_of!(ImGuiNextItemData, RefVal) - 38usize];
+    ["Offset of field: ImGuiNextItemData::StorageId"][::core::mem::offset_of!(ImGuiNextItemData, StorageId) - 48usize];
 };
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -5333,22 +4908,16 @@ pub struct ImGuiLastItemData {
 const _: () = {
     ["Size of ImGuiLastItemData"][::core::mem::size_of::<ImGuiLastItemData>() - 80usize];
     ["Alignment of ImGuiLastItemData"][::core::mem::align_of::<ImGuiLastItemData>() - 4usize];
-    ["Offset of field: ImGuiLastItemData::ID"]
-        [::core::mem::offset_of!(ImGuiLastItemData, ID) - 0usize];
-    ["Offset of field: ImGuiLastItemData::ItemFlags"]
-        [::core::mem::offset_of!(ImGuiLastItemData, ItemFlags) - 4usize];
+    ["Offset of field: ImGuiLastItemData::ID"][::core::mem::offset_of!(ImGuiLastItemData, ID) - 0usize];
+    ["Offset of field: ImGuiLastItemData::ItemFlags"][::core::mem::offset_of!(ImGuiLastItemData, ItemFlags) - 4usize];
     ["Offset of field: ImGuiLastItemData::StatusFlags"]
         [::core::mem::offset_of!(ImGuiLastItemData, StatusFlags) - 8usize];
-    ["Offset of field: ImGuiLastItemData::Rect"]
-        [::core::mem::offset_of!(ImGuiLastItemData, Rect) - 12usize];
-    ["Offset of field: ImGuiLastItemData::NavRect"]
-        [::core::mem::offset_of!(ImGuiLastItemData, NavRect) - 28usize];
+    ["Offset of field: ImGuiLastItemData::Rect"][::core::mem::offset_of!(ImGuiLastItemData, Rect) - 12usize];
+    ["Offset of field: ImGuiLastItemData::NavRect"][::core::mem::offset_of!(ImGuiLastItemData, NavRect) - 28usize];
     ["Offset of field: ImGuiLastItemData::DisplayRect"]
         [::core::mem::offset_of!(ImGuiLastItemData, DisplayRect) - 44usize];
-    ["Offset of field: ImGuiLastItemData::ClipRect"]
-        [::core::mem::offset_of!(ImGuiLastItemData, ClipRect) - 60usize];
-    ["Offset of field: ImGuiLastItemData::Shortcut"]
-        [::core::mem::offset_of!(ImGuiLastItemData, Shortcut) - 76usize];
+    ["Offset of field: ImGuiLastItemData::ClipRect"][::core::mem::offset_of!(ImGuiLastItemData, ClipRect) - 60usize];
+    ["Offset of field: ImGuiLastItemData::Shortcut"][::core::mem::offset_of!(ImGuiLastItemData, Shortcut) - 76usize];
 };
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -5364,10 +4933,8 @@ pub struct ImGuiTreeNodeStackData {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiTreeNodeStackData"][::core::mem::size_of::<ImGuiTreeNodeStackData>() - 40usize];
-    ["Alignment of ImGuiTreeNodeStackData"]
-        [::core::mem::align_of::<ImGuiTreeNodeStackData>() - 4usize];
-    ["Offset of field: ImGuiTreeNodeStackData::ID"]
-        [::core::mem::offset_of!(ImGuiTreeNodeStackData, ID) - 0usize];
+    ["Alignment of ImGuiTreeNodeStackData"][::core::mem::align_of::<ImGuiTreeNodeStackData>() - 4usize];
+    ["Offset of field: ImGuiTreeNodeStackData::ID"][::core::mem::offset_of!(ImGuiTreeNodeStackData, ID) - 0usize];
     ["Offset of field: ImGuiTreeNodeStackData::TreeFlags"]
         [::core::mem::offset_of!(ImGuiTreeNodeStackData, TreeFlags) - 4usize];
     ["Offset of field: ImGuiTreeNodeStackData::ItemFlags"]
@@ -5398,10 +4965,8 @@ pub struct ImGuiErrorRecoveryState {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiErrorRecoveryState"]
-        [::core::mem::size_of::<ImGuiErrorRecoveryState>() - 22usize];
-    ["Alignment of ImGuiErrorRecoveryState"]
-        [::core::mem::align_of::<ImGuiErrorRecoveryState>() - 2usize];
+    ["Size of ImGuiErrorRecoveryState"][::core::mem::size_of::<ImGuiErrorRecoveryState>() - 22usize];
+    ["Alignment of ImGuiErrorRecoveryState"][::core::mem::align_of::<ImGuiErrorRecoveryState>() - 2usize];
     ["Offset of field: ImGuiErrorRecoveryState::SizeOfWindowStack"]
         [::core::mem::offset_of!(ImGuiErrorRecoveryState, SizeOfWindowStack) - 0usize];
     ["Offset of field: ImGuiErrorRecoveryState::SizeOfIDStack"]
@@ -5438,18 +5003,15 @@ pub struct ImGuiWindowStackData {
 const _: () = {
     ["Size of ImGuiWindowStackData"][::core::mem::size_of::<ImGuiWindowStackData>() - 120usize];
     ["Alignment of ImGuiWindowStackData"][::core::mem::align_of::<ImGuiWindowStackData>() - 8usize];
-    ["Offset of field: ImGuiWindowStackData::Window"]
-        [::core::mem::offset_of!(ImGuiWindowStackData, Window) - 0usize];
+    ["Offset of field: ImGuiWindowStackData::Window"][::core::mem::offset_of!(ImGuiWindowStackData, Window) - 0usize];
     ["Offset of field: ImGuiWindowStackData::ParentLastItemDataBackup"]
         [::core::mem::offset_of!(ImGuiWindowStackData, ParentLastItemDataBackup) - 8usize];
     ["Offset of field: ImGuiWindowStackData::StackSizesInBegin"]
         [::core::mem::offset_of!(ImGuiWindowStackData, StackSizesInBegin) - 88usize];
     ["Offset of field: ImGuiWindowStackData::DisabledOverrideReenable"]
         [::core::mem::offset_of!(ImGuiWindowStackData, DisabledOverrideReenable) - 110usize];
-    ["Offset of field: ImGuiWindowStackData::DisabledOverrideReenableAlphaBackup"][::core::mem::offset_of!(
-        ImGuiWindowStackData,
-        DisabledOverrideReenableAlphaBackup
-    ) - 112usize];
+    ["Offset of field: ImGuiWindowStackData::DisabledOverrideReenableAlphaBackup"]
+        [::core::mem::offset_of!(ImGuiWindowStackData, DisabledOverrideReenableAlphaBackup) - 112usize];
 };
 impl Default for ImGuiWindowStackData {
     fn default() -> Self {
@@ -5471,10 +5033,8 @@ pub struct ImGuiShrinkWidthItem {
 const _: () = {
     ["Size of ImGuiShrinkWidthItem"][::core::mem::size_of::<ImGuiShrinkWidthItem>() - 12usize];
     ["Alignment of ImGuiShrinkWidthItem"][::core::mem::align_of::<ImGuiShrinkWidthItem>() - 4usize];
-    ["Offset of field: ImGuiShrinkWidthItem::Index"]
-        [::core::mem::offset_of!(ImGuiShrinkWidthItem, Index) - 0usize];
-    ["Offset of field: ImGuiShrinkWidthItem::Width"]
-        [::core::mem::offset_of!(ImGuiShrinkWidthItem, Width) - 4usize];
+    ["Offset of field: ImGuiShrinkWidthItem::Index"][::core::mem::offset_of!(ImGuiShrinkWidthItem, Index) - 0usize];
+    ["Offset of field: ImGuiShrinkWidthItem::Width"][::core::mem::offset_of!(ImGuiShrinkWidthItem, Width) - 4usize];
     ["Offset of field: ImGuiShrinkWidthItem::InitialWidth"]
         [::core::mem::offset_of!(ImGuiShrinkWidthItem, InitialWidth) - 8usize];
 };
@@ -5488,10 +5048,8 @@ pub struct ImGuiPtrOrIndex {
 const _: () = {
     ["Size of ImGuiPtrOrIndex"][::core::mem::size_of::<ImGuiPtrOrIndex>() - 16usize];
     ["Alignment of ImGuiPtrOrIndex"][::core::mem::align_of::<ImGuiPtrOrIndex>() - 8usize];
-    ["Offset of field: ImGuiPtrOrIndex::Ptr"]
-        [::core::mem::offset_of!(ImGuiPtrOrIndex, Ptr) - 0usize];
-    ["Offset of field: ImGuiPtrOrIndex::Index"]
-        [::core::mem::offset_of!(ImGuiPtrOrIndex, Index) - 8usize];
+    ["Offset of field: ImGuiPtrOrIndex::Ptr"][::core::mem::offset_of!(ImGuiPtrOrIndex, Ptr) - 0usize];
+    ["Offset of field: ImGuiPtrOrIndex::Index"][::core::mem::offset_of!(ImGuiPtrOrIndex, Index) - 8usize];
 };
 impl Default for ImGuiPtrOrIndex {
     fn default() -> Self {
@@ -5512,12 +5070,9 @@ pub struct ImGuiDeactivatedItemData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiDeactivatedItemData"]
-        [::core::mem::size_of::<ImGuiDeactivatedItemData>() - 12usize];
-    ["Alignment of ImGuiDeactivatedItemData"]
-        [::core::mem::align_of::<ImGuiDeactivatedItemData>() - 4usize];
-    ["Offset of field: ImGuiDeactivatedItemData::ID"]
-        [::core::mem::offset_of!(ImGuiDeactivatedItemData, ID) - 0usize];
+    ["Size of ImGuiDeactivatedItemData"][::core::mem::size_of::<ImGuiDeactivatedItemData>() - 12usize];
+    ["Alignment of ImGuiDeactivatedItemData"][::core::mem::align_of::<ImGuiDeactivatedItemData>() - 4usize];
+    ["Offset of field: ImGuiDeactivatedItemData::ID"][::core::mem::offset_of!(ImGuiDeactivatedItemData, ID) - 0usize];
     ["Offset of field: ImGuiDeactivatedItemData::ElapseFrame"]
         [::core::mem::offset_of!(ImGuiDeactivatedItemData, ElapseFrame) - 4usize];
     ["Offset of field: ImGuiDeactivatedItemData::HasBeenEditedBefore"]
@@ -5545,22 +5100,17 @@ pub struct ImGuiPopupData {
 const _: () = {
     ["Size of ImGuiPopupData"][::core::mem::size_of::<ImGuiPopupData>() - 56usize];
     ["Alignment of ImGuiPopupData"][::core::mem::align_of::<ImGuiPopupData>() - 8usize];
-    ["Offset of field: ImGuiPopupData::PopupId"]
-        [::core::mem::offset_of!(ImGuiPopupData, PopupId) - 0usize];
-    ["Offset of field: ImGuiPopupData::Window"]
-        [::core::mem::offset_of!(ImGuiPopupData, Window) - 8usize];
+    ["Offset of field: ImGuiPopupData::PopupId"][::core::mem::offset_of!(ImGuiPopupData, PopupId) - 0usize];
+    ["Offset of field: ImGuiPopupData::Window"][::core::mem::offset_of!(ImGuiPopupData, Window) - 8usize];
     ["Offset of field: ImGuiPopupData::RestoreNavWindow"]
         [::core::mem::offset_of!(ImGuiPopupData, RestoreNavWindow) - 16usize];
     ["Offset of field: ImGuiPopupData::ParentNavLayer"]
         [::core::mem::offset_of!(ImGuiPopupData, ParentNavLayer) - 24usize];
     ["Offset of field: ImGuiPopupData::OpenFrameCount"]
         [::core::mem::offset_of!(ImGuiPopupData, OpenFrameCount) - 28usize];
-    ["Offset of field: ImGuiPopupData::OpenParentId"]
-        [::core::mem::offset_of!(ImGuiPopupData, OpenParentId) - 32usize];
-    ["Offset of field: ImGuiPopupData::OpenPopupPos"]
-        [::core::mem::offset_of!(ImGuiPopupData, OpenPopupPos) - 36usize];
-    ["Offset of field: ImGuiPopupData::OpenMousePos"]
-        [::core::mem::offset_of!(ImGuiPopupData, OpenMousePos) - 44usize];
+    ["Offset of field: ImGuiPopupData::OpenParentId"][::core::mem::offset_of!(ImGuiPopupData, OpenParentId) - 32usize];
+    ["Offset of field: ImGuiPopupData::OpenPopupPos"][::core::mem::offset_of!(ImGuiPopupData, OpenPopupPos) - 36usize];
+    ["Offset of field: ImGuiPopupData::OpenMousePos"][::core::mem::offset_of!(ImGuiPopupData, OpenMousePos) - 44usize];
 };
 impl Default for ImGuiPopupData {
     fn default() -> Self {
@@ -5578,17 +5128,12 @@ pub struct ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN"][::core::mem::size_of::<
-        ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN,
-    >() - 20usize];
+    ["Size of ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN"]
+        [::core::mem::size_of::<ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN>() - 20usize];
     ["Alignment of ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN"]
-        [::core::mem::align_of::<ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN>(
-        ) - 4usize];
-    ["Offset of field: ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN::Storage"][::core::mem::offset_of!(
-        ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN,
-        Storage
-    )
-        - 0usize];
+        [::core::mem::align_of::<ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN>() - 4usize];
+    ["Offset of field: ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN::Storage"]
+        [::core::mem::offset_of!(ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN, Storage) - 0usize];
 };
 pub type ImBitArrayForNamedKeys = ImBitArray_ImGuiKey_NamedKey_COUNT__lessImGuiKey_NamedKey_BEGIN;
 pub const ImGuiInputEventType_None: ImGuiInputEventType = 0;
@@ -5616,14 +5161,10 @@ pub struct ImGuiInputEventMousePos {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputEventMousePos"]
-        [::core::mem::size_of::<ImGuiInputEventMousePos>() - 12usize];
-    ["Alignment of ImGuiInputEventMousePos"]
-        [::core::mem::align_of::<ImGuiInputEventMousePos>() - 4usize];
-    ["Offset of field: ImGuiInputEventMousePos::PosX"]
-        [::core::mem::offset_of!(ImGuiInputEventMousePos, PosX) - 0usize];
-    ["Offset of field: ImGuiInputEventMousePos::PosY"]
-        [::core::mem::offset_of!(ImGuiInputEventMousePos, PosY) - 4usize];
+    ["Size of ImGuiInputEventMousePos"][::core::mem::size_of::<ImGuiInputEventMousePos>() - 12usize];
+    ["Alignment of ImGuiInputEventMousePos"][::core::mem::align_of::<ImGuiInputEventMousePos>() - 4usize];
+    ["Offset of field: ImGuiInputEventMousePos::PosX"][::core::mem::offset_of!(ImGuiInputEventMousePos, PosX) - 0usize];
+    ["Offset of field: ImGuiInputEventMousePos::PosY"][::core::mem::offset_of!(ImGuiInputEventMousePos, PosY) - 4usize];
     ["Offset of field: ImGuiInputEventMousePos::MouseSource"]
         [::core::mem::offset_of!(ImGuiInputEventMousePos, MouseSource) - 8usize];
 };
@@ -5645,10 +5186,8 @@ pub struct ImGuiInputEventMouseWheel {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputEventMouseWheel"]
-        [::core::mem::size_of::<ImGuiInputEventMouseWheel>() - 12usize];
-    ["Alignment of ImGuiInputEventMouseWheel"]
-        [::core::mem::align_of::<ImGuiInputEventMouseWheel>() - 4usize];
+    ["Size of ImGuiInputEventMouseWheel"][::core::mem::size_of::<ImGuiInputEventMouseWheel>() - 12usize];
+    ["Alignment of ImGuiInputEventMouseWheel"][::core::mem::align_of::<ImGuiInputEventMouseWheel>() - 4usize];
     ["Offset of field: ImGuiInputEventMouseWheel::WheelX"]
         [::core::mem::offset_of!(ImGuiInputEventMouseWheel, WheelX) - 0usize];
     ["Offset of field: ImGuiInputEventMouseWheel::WheelY"]
@@ -5674,10 +5213,8 @@ pub struct ImGuiInputEventMouseButton {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputEventMouseButton"]
-        [::core::mem::size_of::<ImGuiInputEventMouseButton>() - 12usize];
-    ["Alignment of ImGuiInputEventMouseButton"]
-        [::core::mem::align_of::<ImGuiInputEventMouseButton>() - 4usize];
+    ["Size of ImGuiInputEventMouseButton"][::core::mem::size_of::<ImGuiInputEventMouseButton>() - 12usize];
+    ["Alignment of ImGuiInputEventMouseButton"][::core::mem::align_of::<ImGuiInputEventMouseButton>() - 4usize];
     ["Offset of field: ImGuiInputEventMouseButton::Button"]
         [::core::mem::offset_of!(ImGuiInputEventMouseButton, Button) - 0usize];
     ["Offset of field: ImGuiInputEventMouseButton::Down"]
@@ -5701,10 +5238,8 @@ pub struct ImGuiInputEventMouseViewport {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputEventMouseViewport"]
-        [::core::mem::size_of::<ImGuiInputEventMouseViewport>() - 4usize];
-    ["Alignment of ImGuiInputEventMouseViewport"]
-        [::core::mem::align_of::<ImGuiInputEventMouseViewport>() - 4usize];
+    ["Size of ImGuiInputEventMouseViewport"][::core::mem::size_of::<ImGuiInputEventMouseViewport>() - 4usize];
+    ["Alignment of ImGuiInputEventMouseViewport"][::core::mem::align_of::<ImGuiInputEventMouseViewport>() - 4usize];
     ["Offset of field: ImGuiInputEventMouseViewport::HoveredViewportID"]
         [::core::mem::offset_of!(ImGuiInputEventMouseViewport, HoveredViewportID) - 0usize];
 };
@@ -5719,10 +5254,8 @@ pub struct ImGuiInputEventKey {
 const _: () = {
     ["Size of ImGuiInputEventKey"][::core::mem::size_of::<ImGuiInputEventKey>() - 12usize];
     ["Alignment of ImGuiInputEventKey"][::core::mem::align_of::<ImGuiInputEventKey>() - 4usize];
-    ["Offset of field: ImGuiInputEventKey::Key"]
-        [::core::mem::offset_of!(ImGuiInputEventKey, Key) - 0usize];
-    ["Offset of field: ImGuiInputEventKey::Down"]
-        [::core::mem::offset_of!(ImGuiInputEventKey, Down) - 4usize];
+    ["Offset of field: ImGuiInputEventKey::Key"][::core::mem::offset_of!(ImGuiInputEventKey, Key) - 0usize];
+    ["Offset of field: ImGuiInputEventKey::Down"][::core::mem::offset_of!(ImGuiInputEventKey, Down) - 4usize];
     ["Offset of field: ImGuiInputEventKey::AnalogValue"]
         [::core::mem::offset_of!(ImGuiInputEventKey, AnalogValue) - 8usize];
 };
@@ -5744,8 +5277,7 @@ pub struct ImGuiInputEventText {
 const _: () = {
     ["Size of ImGuiInputEventText"][::core::mem::size_of::<ImGuiInputEventText>() - 4usize];
     ["Alignment of ImGuiInputEventText"][::core::mem::align_of::<ImGuiInputEventText>() - 4usize];
-    ["Offset of field: ImGuiInputEventText::Char"]
-        [::core::mem::offset_of!(ImGuiInputEventText, Char) - 0usize];
+    ["Offset of field: ImGuiInputEventText::Char"][::core::mem::offset_of!(ImGuiInputEventText, Char) - 0usize];
 };
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -5754,10 +5286,8 @@ pub struct ImGuiInputEventAppFocused {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputEventAppFocused"]
-        [::core::mem::size_of::<ImGuiInputEventAppFocused>() - 1usize];
-    ["Alignment of ImGuiInputEventAppFocused"]
-        [::core::mem::align_of::<ImGuiInputEventAppFocused>() - 1usize];
+    ["Size of ImGuiInputEventAppFocused"][::core::mem::size_of::<ImGuiInputEventAppFocused>() - 1usize];
+    ["Alignment of ImGuiInputEventAppFocused"][::core::mem::align_of::<ImGuiInputEventAppFocused>() - 1usize];
     ["Offset of field: ImGuiInputEventAppFocused::Focused"]
         [::core::mem::offset_of!(ImGuiInputEventAppFocused, Focused) - 0usize];
 };
@@ -5783,10 +5313,8 @@ pub union ImGuiInputEvent__bindgen_ty_1 {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiInputEvent__bindgen_ty_1"]
-        [::core::mem::size_of::<ImGuiInputEvent__bindgen_ty_1>() - 12usize];
-    ["Alignment of ImGuiInputEvent__bindgen_ty_1"]
-        [::core::mem::align_of::<ImGuiInputEvent__bindgen_ty_1>() - 4usize];
+    ["Size of ImGuiInputEvent__bindgen_ty_1"][::core::mem::size_of::<ImGuiInputEvent__bindgen_ty_1>() - 12usize];
+    ["Alignment of ImGuiInputEvent__bindgen_ty_1"][::core::mem::align_of::<ImGuiInputEvent__bindgen_ty_1>() - 4usize];
     ["Offset of field: ImGuiInputEvent__bindgen_ty_1::MousePos"]
         [::core::mem::offset_of!(ImGuiInputEvent__bindgen_ty_1, MousePos) - 0usize];
     ["Offset of field: ImGuiInputEvent__bindgen_ty_1::MouseWheel"]
@@ -5815,12 +5343,9 @@ impl Default for ImGuiInputEvent__bindgen_ty_1 {
 const _: () = {
     ["Size of ImGuiInputEvent"][::core::mem::size_of::<ImGuiInputEvent>() - 28usize];
     ["Alignment of ImGuiInputEvent"][::core::mem::align_of::<ImGuiInputEvent>() - 4usize];
-    ["Offset of field: ImGuiInputEvent::Type"]
-        [::core::mem::offset_of!(ImGuiInputEvent, Type) - 0usize];
-    ["Offset of field: ImGuiInputEvent::Source"]
-        [::core::mem::offset_of!(ImGuiInputEvent, Source) - 4usize];
-    ["Offset of field: ImGuiInputEvent::EventId"]
-        [::core::mem::offset_of!(ImGuiInputEvent, EventId) - 8usize];
+    ["Offset of field: ImGuiInputEvent::Type"][::core::mem::offset_of!(ImGuiInputEvent, Type) - 0usize];
+    ["Offset of field: ImGuiInputEvent::Source"][::core::mem::offset_of!(ImGuiInputEvent, Source) - 4usize];
+    ["Offset of field: ImGuiInputEvent::EventId"][::core::mem::offset_of!(ImGuiInputEvent, EventId) - 8usize];
     ["Offset of field: ImGuiInputEvent::AddedByTestEngine"]
         [::core::mem::offset_of!(ImGuiInputEvent, AddedByTestEngine) - 24usize];
 };
@@ -5850,8 +5375,7 @@ const _: () = {
     ["Alignment of ImGuiKeyRoutingData"][::core::mem::align_of::<ImGuiKeyRoutingData>() - 4usize];
     ["Offset of field: ImGuiKeyRoutingData::NextEntryIndex"]
         [::core::mem::offset_of!(ImGuiKeyRoutingData, NextEntryIndex) - 0usize];
-    ["Offset of field: ImGuiKeyRoutingData::Mods"]
-        [::core::mem::offset_of!(ImGuiKeyRoutingData, Mods) - 2usize];
+    ["Offset of field: ImGuiKeyRoutingData::Mods"][::core::mem::offset_of!(ImGuiKeyRoutingData, Mods) - 2usize];
     ["Offset of field: ImGuiKeyRoutingData::RoutingCurrScore"]
         [::core::mem::offset_of!(ImGuiKeyRoutingData, RoutingCurrScore) - 4usize];
     ["Offset of field: ImGuiKeyRoutingData::RoutingNextScore"]
@@ -5870,10 +5394,8 @@ pub struct ImVector_ImGuiKeyRoutingData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiKeyRoutingData"]
-        [::core::mem::size_of::<ImVector_ImGuiKeyRoutingData>() - 16usize];
-    ["Alignment of ImVector_ImGuiKeyRoutingData"]
-        [::core::mem::align_of::<ImVector_ImGuiKeyRoutingData>() - 8usize];
+    ["Size of ImVector_ImGuiKeyRoutingData"][::core::mem::size_of::<ImVector_ImGuiKeyRoutingData>() - 16usize];
+    ["Alignment of ImVector_ImGuiKeyRoutingData"][::core::mem::align_of::<ImVector_ImGuiKeyRoutingData>() - 8usize];
     ["Offset of field: ImVector_ImGuiKeyRoutingData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiKeyRoutingData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiKeyRoutingData::Capacity"]
@@ -5901,8 +5423,7 @@ pub struct ImGuiKeyRoutingTable {
 const _: () = {
     ["Size of ImGuiKeyRoutingTable"][::core::mem::size_of::<ImGuiKeyRoutingTable>() - 344usize];
     ["Alignment of ImGuiKeyRoutingTable"][::core::mem::align_of::<ImGuiKeyRoutingTable>() - 8usize];
-    ["Offset of field: ImGuiKeyRoutingTable::Index"]
-        [::core::mem::offset_of!(ImGuiKeyRoutingTable, Index) - 0usize];
+    ["Offset of field: ImGuiKeyRoutingTable::Index"][::core::mem::offset_of!(ImGuiKeyRoutingTable, Index) - 0usize];
     ["Offset of field: ImGuiKeyRoutingTable::Entries"]
         [::core::mem::offset_of!(ImGuiKeyRoutingTable, Entries) - 312usize];
     ["Offset of field: ImGuiKeyRoutingTable::EntriesNext"]
@@ -5929,10 +5450,8 @@ pub struct ImGuiKeyOwnerData {
 const _: () = {
     ["Size of ImGuiKeyOwnerData"][::core::mem::size_of::<ImGuiKeyOwnerData>() - 12usize];
     ["Alignment of ImGuiKeyOwnerData"][::core::mem::align_of::<ImGuiKeyOwnerData>() - 4usize];
-    ["Offset of field: ImGuiKeyOwnerData::OwnerCurr"]
-        [::core::mem::offset_of!(ImGuiKeyOwnerData, OwnerCurr) - 0usize];
-    ["Offset of field: ImGuiKeyOwnerData::OwnerNext"]
-        [::core::mem::offset_of!(ImGuiKeyOwnerData, OwnerNext) - 4usize];
+    ["Offset of field: ImGuiKeyOwnerData::OwnerCurr"][::core::mem::offset_of!(ImGuiKeyOwnerData, OwnerCurr) - 0usize];
+    ["Offset of field: ImGuiKeyOwnerData::OwnerNext"][::core::mem::offset_of!(ImGuiKeyOwnerData, OwnerNext) - 4usize];
     ["Offset of field: ImGuiKeyOwnerData::LockThisFrame"]
         [::core::mem::offset_of!(ImGuiKeyOwnerData, LockThisFrame) - 8usize];
     ["Offset of field: ImGuiKeyOwnerData::LockUntilRelease"]
@@ -5975,12 +5494,9 @@ pub struct ImGuiListClipperRange {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiListClipperRange"][::core::mem::size_of::<ImGuiListClipperRange>() - 12usize];
-    ["Alignment of ImGuiListClipperRange"]
-        [::core::mem::align_of::<ImGuiListClipperRange>() - 4usize];
-    ["Offset of field: ImGuiListClipperRange::Min"]
-        [::core::mem::offset_of!(ImGuiListClipperRange, Min) - 0usize];
-    ["Offset of field: ImGuiListClipperRange::Max"]
-        [::core::mem::offset_of!(ImGuiListClipperRange, Max) - 4usize];
+    ["Alignment of ImGuiListClipperRange"][::core::mem::align_of::<ImGuiListClipperRange>() - 4usize];
+    ["Offset of field: ImGuiListClipperRange::Min"][::core::mem::offset_of!(ImGuiListClipperRange, Min) - 0usize];
+    ["Offset of field: ImGuiListClipperRange::Max"][::core::mem::offset_of!(ImGuiListClipperRange, Max) - 4usize];
     ["Offset of field: ImGuiListClipperRange::PosToIndexConvert"]
         [::core::mem::offset_of!(ImGuiListClipperRange, PosToIndexConvert) - 8usize];
     ["Offset of field: ImGuiListClipperRange::PosToIndexOffsetMin"]
@@ -5997,10 +5513,8 @@ pub struct ImVector_ImGuiListClipperRange {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiListClipperRange"]
-        [::core::mem::size_of::<ImVector_ImGuiListClipperRange>() - 16usize];
-    ["Alignment of ImVector_ImGuiListClipperRange"]
-        [::core::mem::align_of::<ImVector_ImGuiListClipperRange>() - 8usize];
+    ["Size of ImVector_ImGuiListClipperRange"][::core::mem::size_of::<ImVector_ImGuiListClipperRange>() - 16usize];
+    ["Alignment of ImVector_ImGuiListClipperRange"][::core::mem::align_of::<ImVector_ImGuiListClipperRange>() - 8usize];
     ["Offset of field: ImVector_ImGuiListClipperRange::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiListClipperRange, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiListClipperRange::Capacity"]
@@ -6034,12 +5548,10 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiListClipperData, ListClipper) - 0usize];
     ["Offset of field: ImGuiListClipperData::LossynessOffset"]
         [::core::mem::offset_of!(ImGuiListClipperData, LossynessOffset) - 8usize];
-    ["Offset of field: ImGuiListClipperData::StepNo"]
-        [::core::mem::offset_of!(ImGuiListClipperData, StepNo) - 12usize];
+    ["Offset of field: ImGuiListClipperData::StepNo"][::core::mem::offset_of!(ImGuiListClipperData, StepNo) - 12usize];
     ["Offset of field: ImGuiListClipperData::ItemsFrozen"]
         [::core::mem::offset_of!(ImGuiListClipperData, ItemsFrozen) - 16usize];
-    ["Offset of field: ImGuiListClipperData::Ranges"]
-        [::core::mem::offset_of!(ImGuiListClipperData, Ranges) - 24usize];
+    ["Offset of field: ImGuiListClipperData::Ranges"][::core::mem::offset_of!(ImGuiListClipperData, Ranges) - 24usize];
 };
 impl Default for ImGuiListClipperData {
     fn default() -> Self {
@@ -6114,22 +5626,15 @@ pub struct ImGuiNavItemData {
 const _: () = {
     ["Size of ImGuiNavItemData"][::core::mem::size_of::<ImGuiNavItemData>() - 56usize];
     ["Alignment of ImGuiNavItemData"][::core::mem::align_of::<ImGuiNavItemData>() - 8usize];
-    ["Offset of field: ImGuiNavItemData::Window"]
-        [::core::mem::offset_of!(ImGuiNavItemData, Window) - 0usize];
-    ["Offset of field: ImGuiNavItemData::ID"]
-        [::core::mem::offset_of!(ImGuiNavItemData, ID) - 8usize];
+    ["Offset of field: ImGuiNavItemData::Window"][::core::mem::offset_of!(ImGuiNavItemData, Window) - 0usize];
+    ["Offset of field: ImGuiNavItemData::ID"][::core::mem::offset_of!(ImGuiNavItemData, ID) - 8usize];
     ["Offset of field: ImGuiNavItemData::FocusScopeId"]
         [::core::mem::offset_of!(ImGuiNavItemData, FocusScopeId) - 12usize];
-    ["Offset of field: ImGuiNavItemData::RectRel"]
-        [::core::mem::offset_of!(ImGuiNavItemData, RectRel) - 16usize];
-    ["Offset of field: ImGuiNavItemData::ItemFlags"]
-        [::core::mem::offset_of!(ImGuiNavItemData, ItemFlags) - 32usize];
-    ["Offset of field: ImGuiNavItemData::DistBox"]
-        [::core::mem::offset_of!(ImGuiNavItemData, DistBox) - 36usize];
-    ["Offset of field: ImGuiNavItemData::DistCenter"]
-        [::core::mem::offset_of!(ImGuiNavItemData, DistCenter) - 40usize];
-    ["Offset of field: ImGuiNavItemData::DistAxial"]
-        [::core::mem::offset_of!(ImGuiNavItemData, DistAxial) - 44usize];
+    ["Offset of field: ImGuiNavItemData::RectRel"][::core::mem::offset_of!(ImGuiNavItemData, RectRel) - 16usize];
+    ["Offset of field: ImGuiNavItemData::ItemFlags"][::core::mem::offset_of!(ImGuiNavItemData, ItemFlags) - 32usize];
+    ["Offset of field: ImGuiNavItemData::DistBox"][::core::mem::offset_of!(ImGuiNavItemData, DistBox) - 36usize];
+    ["Offset of field: ImGuiNavItemData::DistCenter"][::core::mem::offset_of!(ImGuiNavItemData, DistCenter) - 40usize];
+    ["Offset of field: ImGuiNavItemData::DistAxial"][::core::mem::offset_of!(ImGuiNavItemData, DistAxial) - 44usize];
     ["Offset of field: ImGuiNavItemData::SelectionUserData"]
         [::core::mem::offset_of!(ImGuiNavItemData, SelectionUserData) - 48usize];
 };
@@ -6152,10 +5657,8 @@ pub struct ImGuiFocusScopeData {
 const _: () = {
     ["Size of ImGuiFocusScopeData"][::core::mem::size_of::<ImGuiFocusScopeData>() - 8usize];
     ["Alignment of ImGuiFocusScopeData"][::core::mem::align_of::<ImGuiFocusScopeData>() - 4usize];
-    ["Offset of field: ImGuiFocusScopeData::ID"]
-        [::core::mem::offset_of!(ImGuiFocusScopeData, ID) - 0usize];
-    ["Offset of field: ImGuiFocusScopeData::WindowID"]
-        [::core::mem::offset_of!(ImGuiFocusScopeData, WindowID) - 4usize];
+    ["Offset of field: ImGuiFocusScopeData::ID"][::core::mem::offset_of!(ImGuiFocusScopeData, ID) - 0usize];
+    ["Offset of field: ImGuiFocusScopeData::WindowID"][::core::mem::offset_of!(ImGuiFocusScopeData, WindowID) - 4usize];
 };
 pub const ImGuiTypingSelectFlags_None: ImGuiTypingSelectFlags_ = 0;
 pub const ImGuiTypingSelectFlags_AllowBackspace: ImGuiTypingSelectFlags_ = 1;
@@ -6173,10 +5676,8 @@ pub struct ImGuiTypingSelectRequest {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiTypingSelectRequest"]
-        [::core::mem::size_of::<ImGuiTypingSelectRequest>() - 24usize];
-    ["Alignment of ImGuiTypingSelectRequest"]
-        [::core::mem::align_of::<ImGuiTypingSelectRequest>() - 8usize];
+    ["Size of ImGuiTypingSelectRequest"][::core::mem::size_of::<ImGuiTypingSelectRequest>() - 24usize];
+    ["Alignment of ImGuiTypingSelectRequest"][::core::mem::align_of::<ImGuiTypingSelectRequest>() - 8usize];
     ["Offset of field: ImGuiTypingSelectRequest::Flags"]
         [::core::mem::offset_of!(ImGuiTypingSelectRequest, Flags) - 0usize];
     ["Offset of field: ImGuiTypingSelectRequest::SearchBufferLen"]
@@ -6212,8 +5713,7 @@ pub struct ImGuiTypingSelectState {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiTypingSelectState"][::core::mem::size_of::<ImGuiTypingSelectState>() - 104usize];
-    ["Alignment of ImGuiTypingSelectState"]
-        [::core::mem::align_of::<ImGuiTypingSelectState>() - 8usize];
+    ["Alignment of ImGuiTypingSelectState"][::core::mem::align_of::<ImGuiTypingSelectState>() - 8usize];
     ["Offset of field: ImGuiTypingSelectState::Request"]
         [::core::mem::offset_of!(ImGuiTypingSelectState, Request) - 0usize];
     ["Offset of field: ImGuiTypingSelectState::SearchBuffer"]
@@ -6259,10 +5759,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiOldColumnData, OffsetNorm) - 0usize];
     ["Offset of field: ImGuiOldColumnData::OffsetNormBeforeResize"]
         [::core::mem::offset_of!(ImGuiOldColumnData, OffsetNormBeforeResize) - 4usize];
-    ["Offset of field: ImGuiOldColumnData::Flags"]
-        [::core::mem::offset_of!(ImGuiOldColumnData, Flags) - 8usize];
-    ["Offset of field: ImGuiOldColumnData::ClipRect"]
-        [::core::mem::offset_of!(ImGuiOldColumnData, ClipRect) - 12usize];
+    ["Offset of field: ImGuiOldColumnData::Flags"][::core::mem::offset_of!(ImGuiOldColumnData, Flags) - 8usize];
+    ["Offset of field: ImGuiOldColumnData::ClipRect"][::core::mem::offset_of!(ImGuiOldColumnData, ClipRect) - 12usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -6273,10 +5771,8 @@ pub struct ImVector_ImGuiOldColumnData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiOldColumnData"]
-        [::core::mem::size_of::<ImVector_ImGuiOldColumnData>() - 16usize];
-    ["Alignment of ImVector_ImGuiOldColumnData"]
-        [::core::mem::align_of::<ImVector_ImGuiOldColumnData>() - 8usize];
+    ["Size of ImVector_ImGuiOldColumnData"][::core::mem::size_of::<ImVector_ImGuiOldColumnData>() - 16usize];
+    ["Alignment of ImVector_ImGuiOldColumnData"][::core::mem::align_of::<ImVector_ImGuiOldColumnData>() - 8usize];
     ["Offset of field: ImVector_ImGuiOldColumnData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiOldColumnData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiOldColumnData::Capacity"]
@@ -6319,24 +5815,16 @@ const _: () = {
     ["Size of ImGuiOldColumns"][::core::mem::size_of::<ImGuiOldColumns>() - 136usize];
     ["Alignment of ImGuiOldColumns"][::core::mem::align_of::<ImGuiOldColumns>() - 8usize];
     ["Offset of field: ImGuiOldColumns::ID"][::core::mem::offset_of!(ImGuiOldColumns, ID) - 0usize];
-    ["Offset of field: ImGuiOldColumns::Flags"]
-        [::core::mem::offset_of!(ImGuiOldColumns, Flags) - 4usize];
-    ["Offset of field: ImGuiOldColumns::IsFirstFrame"]
-        [::core::mem::offset_of!(ImGuiOldColumns, IsFirstFrame) - 8usize];
+    ["Offset of field: ImGuiOldColumns::Flags"][::core::mem::offset_of!(ImGuiOldColumns, Flags) - 4usize];
+    ["Offset of field: ImGuiOldColumns::IsFirstFrame"][::core::mem::offset_of!(ImGuiOldColumns, IsFirstFrame) - 8usize];
     ["Offset of field: ImGuiOldColumns::IsBeingResized"]
         [::core::mem::offset_of!(ImGuiOldColumns, IsBeingResized) - 9usize];
-    ["Offset of field: ImGuiOldColumns::Current"]
-        [::core::mem::offset_of!(ImGuiOldColumns, Current) - 12usize];
-    ["Offset of field: ImGuiOldColumns::Count"]
-        [::core::mem::offset_of!(ImGuiOldColumns, Count) - 16usize];
-    ["Offset of field: ImGuiOldColumns::OffMinX"]
-        [::core::mem::offset_of!(ImGuiOldColumns, OffMinX) - 20usize];
-    ["Offset of field: ImGuiOldColumns::OffMaxX"]
-        [::core::mem::offset_of!(ImGuiOldColumns, OffMaxX) - 24usize];
-    ["Offset of field: ImGuiOldColumns::LineMinY"]
-        [::core::mem::offset_of!(ImGuiOldColumns, LineMinY) - 28usize];
-    ["Offset of field: ImGuiOldColumns::LineMaxY"]
-        [::core::mem::offset_of!(ImGuiOldColumns, LineMaxY) - 32usize];
+    ["Offset of field: ImGuiOldColumns::Current"][::core::mem::offset_of!(ImGuiOldColumns, Current) - 12usize];
+    ["Offset of field: ImGuiOldColumns::Count"][::core::mem::offset_of!(ImGuiOldColumns, Count) - 16usize];
+    ["Offset of field: ImGuiOldColumns::OffMinX"][::core::mem::offset_of!(ImGuiOldColumns, OffMinX) - 20usize];
+    ["Offset of field: ImGuiOldColumns::OffMaxX"][::core::mem::offset_of!(ImGuiOldColumns, OffMaxX) - 24usize];
+    ["Offset of field: ImGuiOldColumns::LineMinY"][::core::mem::offset_of!(ImGuiOldColumns, LineMinY) - 28usize];
+    ["Offset of field: ImGuiOldColumns::LineMaxY"][::core::mem::offset_of!(ImGuiOldColumns, LineMaxY) - 32usize];
     ["Offset of field: ImGuiOldColumns::HostCursorPosY"]
         [::core::mem::offset_of!(ImGuiOldColumns, HostCursorPosY) - 36usize];
     ["Offset of field: ImGuiOldColumns::HostCursorMaxPosX"]
@@ -6347,10 +5835,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiOldColumns, HostBackupClipRect) - 60usize];
     ["Offset of field: ImGuiOldColumns::HostBackupParentWorkRect"]
         [::core::mem::offset_of!(ImGuiOldColumns, HostBackupParentWorkRect) - 76usize];
-    ["Offset of field: ImGuiOldColumns::Columns"]
-        [::core::mem::offset_of!(ImGuiOldColumns, Columns) - 96usize];
-    ["Offset of field: ImGuiOldColumns::Splitter"]
-        [::core::mem::offset_of!(ImGuiOldColumns, Splitter) - 112usize];
+    ["Offset of field: ImGuiOldColumns::Columns"][::core::mem::offset_of!(ImGuiOldColumns, Columns) - 96usize];
+    ["Offset of field: ImGuiOldColumns::Splitter"][::core::mem::offset_of!(ImGuiOldColumns, Splitter) - 112usize];
 };
 impl Default for ImGuiOldColumns {
     fn default() -> Self {
@@ -6385,10 +5871,8 @@ pub struct ImGuiBoxSelectState {
 const _: () = {
     ["Size of ImGuiBoxSelectState"][::core::mem::size_of::<ImGuiBoxSelectState>() - 104usize];
     ["Alignment of ImGuiBoxSelectState"][::core::mem::align_of::<ImGuiBoxSelectState>() - 8usize];
-    ["Offset of field: ImGuiBoxSelectState::ID"]
-        [::core::mem::offset_of!(ImGuiBoxSelectState, ID) - 0usize];
-    ["Offset of field: ImGuiBoxSelectState::IsActive"]
-        [::core::mem::offset_of!(ImGuiBoxSelectState, IsActive) - 4usize];
+    ["Offset of field: ImGuiBoxSelectState::ID"][::core::mem::offset_of!(ImGuiBoxSelectState, ID) - 0usize];
+    ["Offset of field: ImGuiBoxSelectState::IsActive"][::core::mem::offset_of!(ImGuiBoxSelectState, IsActive) - 4usize];
     ["Offset of field: ImGuiBoxSelectState::IsStarting"]
         [::core::mem::offset_of!(ImGuiBoxSelectState, IsStarting) - 5usize];
     ["Offset of field: ImGuiBoxSelectState::IsStartedFromVoid"]
@@ -6403,8 +5887,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiBoxSelectState, EndPosRel) - 20usize];
     ["Offset of field: ImGuiBoxSelectState::ScrollAccum"]
         [::core::mem::offset_of!(ImGuiBoxSelectState, ScrollAccum) - 28usize];
-    ["Offset of field: ImGuiBoxSelectState::Window"]
-        [::core::mem::offset_of!(ImGuiBoxSelectState, Window) - 40usize];
+    ["Offset of field: ImGuiBoxSelectState::Window"][::core::mem::offset_of!(ImGuiBoxSelectState, Window) - 40usize];
     ["Offset of field: ImGuiBoxSelectState::UnclipMode"]
         [::core::mem::offset_of!(ImGuiBoxSelectState, UnclipMode) - 48usize];
     ["Offset of field: ImGuiBoxSelectState::UnclipRect"]
@@ -6489,12 +5972,9 @@ pub struct ImGuiMultiSelectTempData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiMultiSelectTempData"]
-        [::core::mem::size_of::<ImGuiMultiSelectTempData>() - 96usize];
-    ["Alignment of ImGuiMultiSelectTempData"]
-        [::core::mem::align_of::<ImGuiMultiSelectTempData>() - 8usize];
-    ["Offset of field: ImGuiMultiSelectTempData::IO"]
-        [::core::mem::offset_of!(ImGuiMultiSelectTempData, IO) - 0usize];
+    ["Size of ImGuiMultiSelectTempData"][::core::mem::size_of::<ImGuiMultiSelectTempData>() - 96usize];
+    ["Alignment of ImGuiMultiSelectTempData"][::core::mem::align_of::<ImGuiMultiSelectTempData>() - 8usize];
+    ["Offset of field: ImGuiMultiSelectTempData::IO"][::core::mem::offset_of!(ImGuiMultiSelectTempData, IO) - 0usize];
     ["Offset of field: ImGuiMultiSelectTempData::Storage"]
         [::core::mem::offset_of!(ImGuiMultiSelectTempData, Storage) - 40usize];
     ["Offset of field: ImGuiMultiSelectTempData::FocusScopeId"]
@@ -6550,12 +6030,9 @@ pub struct ImGuiMultiSelectState {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiMultiSelectState"][::core::mem::size_of::<ImGuiMultiSelectState>() - 40usize];
-    ["Alignment of ImGuiMultiSelectState"]
-        [::core::mem::align_of::<ImGuiMultiSelectState>() - 8usize];
-    ["Offset of field: ImGuiMultiSelectState::Window"]
-        [::core::mem::offset_of!(ImGuiMultiSelectState, Window) - 0usize];
-    ["Offset of field: ImGuiMultiSelectState::ID"]
-        [::core::mem::offset_of!(ImGuiMultiSelectState, ID) - 8usize];
+    ["Alignment of ImGuiMultiSelectState"][::core::mem::align_of::<ImGuiMultiSelectState>() - 8usize];
+    ["Offset of field: ImGuiMultiSelectState::Window"][::core::mem::offset_of!(ImGuiMultiSelectState, Window) - 0usize];
+    ["Offset of field: ImGuiMultiSelectState::ID"][::core::mem::offset_of!(ImGuiMultiSelectState, ID) - 8usize];
     ["Offset of field: ImGuiMultiSelectState::LastFrameActive"]
         [::core::mem::offset_of!(ImGuiMultiSelectState, LastFrameActive) - 12usize];
     ["Offset of field: ImGuiMultiSelectState::LastSelectionSize"]
@@ -6615,16 +6092,12 @@ pub struct ImVector_ImGuiWindowPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiWindowPtr"]
-        [::core::mem::size_of::<ImVector_ImGuiWindowPtr>() - 16usize];
-    ["Alignment of ImVector_ImGuiWindowPtr"]
-        [::core::mem::align_of::<ImVector_ImGuiWindowPtr>() - 8usize];
-    ["Offset of field: ImVector_ImGuiWindowPtr::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiWindowPtr, Size) - 0usize];
+    ["Size of ImVector_ImGuiWindowPtr"][::core::mem::size_of::<ImVector_ImGuiWindowPtr>() - 16usize];
+    ["Alignment of ImVector_ImGuiWindowPtr"][::core::mem::align_of::<ImVector_ImGuiWindowPtr>() - 8usize];
+    ["Offset of field: ImVector_ImGuiWindowPtr::Size"][::core::mem::offset_of!(ImVector_ImGuiWindowPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiWindowPtr::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiWindowPtr, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiWindowPtr::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiWindowPtr, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiWindowPtr::Data"][::core::mem::offset_of!(ImVector_ImGuiWindowPtr, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiWindowPtr {
     fn default() -> Self {
@@ -6675,41 +6148,25 @@ const _: () = {
     ["Size of ImGuiDockNode"][::core::mem::size_of::<ImGuiDockNode>() - 208usize];
     ["Alignment of ImGuiDockNode"][::core::mem::align_of::<ImGuiDockNode>() - 8usize];
     ["Offset of field: ImGuiDockNode::ID"][::core::mem::offset_of!(ImGuiDockNode, ID) - 0usize];
-    ["Offset of field: ImGuiDockNode::SharedFlags"]
-        [::core::mem::offset_of!(ImGuiDockNode, SharedFlags) - 4usize];
-    ["Offset of field: ImGuiDockNode::LocalFlags"]
-        [::core::mem::offset_of!(ImGuiDockNode, LocalFlags) - 8usize];
+    ["Offset of field: ImGuiDockNode::SharedFlags"][::core::mem::offset_of!(ImGuiDockNode, SharedFlags) - 4usize];
+    ["Offset of field: ImGuiDockNode::LocalFlags"][::core::mem::offset_of!(ImGuiDockNode, LocalFlags) - 8usize];
     ["Offset of field: ImGuiDockNode::LocalFlagsInWindows"]
         [::core::mem::offset_of!(ImGuiDockNode, LocalFlagsInWindows) - 12usize];
-    ["Offset of field: ImGuiDockNode::MergedFlags"]
-        [::core::mem::offset_of!(ImGuiDockNode, MergedFlags) - 16usize];
-    ["Offset of field: ImGuiDockNode::State"]
-        [::core::mem::offset_of!(ImGuiDockNode, State) - 20usize];
-    ["Offset of field: ImGuiDockNode::ParentNode"]
-        [::core::mem::offset_of!(ImGuiDockNode, ParentNode) - 24usize];
-    ["Offset of field: ImGuiDockNode::ChildNodes"]
-        [::core::mem::offset_of!(ImGuiDockNode, ChildNodes) - 32usize];
-    ["Offset of field: ImGuiDockNode::Windows"]
-        [::core::mem::offset_of!(ImGuiDockNode, Windows) - 48usize];
-    ["Offset of field: ImGuiDockNode::TabBar"]
-        [::core::mem::offset_of!(ImGuiDockNode, TabBar) - 64usize];
+    ["Offset of field: ImGuiDockNode::MergedFlags"][::core::mem::offset_of!(ImGuiDockNode, MergedFlags) - 16usize];
+    ["Offset of field: ImGuiDockNode::State"][::core::mem::offset_of!(ImGuiDockNode, State) - 20usize];
+    ["Offset of field: ImGuiDockNode::ParentNode"][::core::mem::offset_of!(ImGuiDockNode, ParentNode) - 24usize];
+    ["Offset of field: ImGuiDockNode::ChildNodes"][::core::mem::offset_of!(ImGuiDockNode, ChildNodes) - 32usize];
+    ["Offset of field: ImGuiDockNode::Windows"][::core::mem::offset_of!(ImGuiDockNode, Windows) - 48usize];
+    ["Offset of field: ImGuiDockNode::TabBar"][::core::mem::offset_of!(ImGuiDockNode, TabBar) - 64usize];
     ["Offset of field: ImGuiDockNode::Pos"][::core::mem::offset_of!(ImGuiDockNode, Pos) - 72usize];
-    ["Offset of field: ImGuiDockNode::Size"]
-        [::core::mem::offset_of!(ImGuiDockNode, Size) - 80usize];
-    ["Offset of field: ImGuiDockNode::SizeRef"]
-        [::core::mem::offset_of!(ImGuiDockNode, SizeRef) - 88usize];
-    ["Offset of field: ImGuiDockNode::SplitAxis"]
-        [::core::mem::offset_of!(ImGuiDockNode, SplitAxis) - 96usize];
-    ["Offset of field: ImGuiDockNode::WindowClass"]
-        [::core::mem::offset_of!(ImGuiDockNode, WindowClass) - 100usize];
-    ["Offset of field: ImGuiDockNode::LastBgColor"]
-        [::core::mem::offset_of!(ImGuiDockNode, LastBgColor) - 132usize];
-    ["Offset of field: ImGuiDockNode::HostWindow"]
-        [::core::mem::offset_of!(ImGuiDockNode, HostWindow) - 136usize];
-    ["Offset of field: ImGuiDockNode::VisibleWindow"]
-        [::core::mem::offset_of!(ImGuiDockNode, VisibleWindow) - 144usize];
-    ["Offset of field: ImGuiDockNode::CentralNode"]
-        [::core::mem::offset_of!(ImGuiDockNode, CentralNode) - 152usize];
+    ["Offset of field: ImGuiDockNode::Size"][::core::mem::offset_of!(ImGuiDockNode, Size) - 80usize];
+    ["Offset of field: ImGuiDockNode::SizeRef"][::core::mem::offset_of!(ImGuiDockNode, SizeRef) - 88usize];
+    ["Offset of field: ImGuiDockNode::SplitAxis"][::core::mem::offset_of!(ImGuiDockNode, SplitAxis) - 96usize];
+    ["Offset of field: ImGuiDockNode::WindowClass"][::core::mem::offset_of!(ImGuiDockNode, WindowClass) - 100usize];
+    ["Offset of field: ImGuiDockNode::LastBgColor"][::core::mem::offset_of!(ImGuiDockNode, LastBgColor) - 132usize];
+    ["Offset of field: ImGuiDockNode::HostWindow"][::core::mem::offset_of!(ImGuiDockNode, HostWindow) - 136usize];
+    ["Offset of field: ImGuiDockNode::VisibleWindow"][::core::mem::offset_of!(ImGuiDockNode, VisibleWindow) - 144usize];
+    ["Offset of field: ImGuiDockNode::CentralNode"][::core::mem::offset_of!(ImGuiDockNode, CentralNode) - 152usize];
     ["Offset of field: ImGuiDockNode::OnlyNodeWithWindows"]
         [::core::mem::offset_of!(ImGuiDockNode, OnlyNodeWithWindows) - 160usize];
     ["Offset of field: ImGuiDockNode::CountNodeWithWindows"]
@@ -6722,12 +6179,10 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiDockNode, LastFrameFocused) - 180usize];
     ["Offset of field: ImGuiDockNode::LastFocusedNodeId"]
         [::core::mem::offset_of!(ImGuiDockNode, LastFocusedNodeId) - 184usize];
-    ["Offset of field: ImGuiDockNode::SelectedTabId"]
-        [::core::mem::offset_of!(ImGuiDockNode, SelectedTabId) - 188usize];
+    ["Offset of field: ImGuiDockNode::SelectedTabId"][::core::mem::offset_of!(ImGuiDockNode, SelectedTabId) - 188usize];
     ["Offset of field: ImGuiDockNode::WantCloseTabId"]
         [::core::mem::offset_of!(ImGuiDockNode, WantCloseTabId) - 192usize];
-    ["Offset of field: ImGuiDockNode::RefViewportId"]
-        [::core::mem::offset_of!(ImGuiDockNode, RefViewportId) - 196usize];
+    ["Offset of field: ImGuiDockNode::RefViewportId"][::core::mem::offset_of!(ImGuiDockNode, RefViewportId) - 196usize];
 };
 impl Default for ImGuiDockNode {
     fn default() -> Self {
@@ -7268,13 +6723,11 @@ impl ImGuiDockNode {
             WantMouseMove as u64
         });
         __bindgen_bitfield_unit.set(18usize, 1u8, {
-            let WantHiddenTabBarUpdate: u8 =
-                unsafe { ::core::mem::transmute(WantHiddenTabBarUpdate) };
+            let WantHiddenTabBarUpdate: u8 = unsafe { ::core::mem::transmute(WantHiddenTabBarUpdate) };
             WantHiddenTabBarUpdate as u64
         });
         __bindgen_bitfield_unit.set(19usize, 1u8, {
-            let WantHiddenTabBarToggle: u8 =
-                unsafe { ::core::mem::transmute(WantHiddenTabBarToggle) };
+            let WantHiddenTabBarToggle: u8 = unsafe { ::core::mem::transmute(WantHiddenTabBarToggle) };
             WantHiddenTabBarToggle as u64
         });
         __bindgen_bitfield_unit
@@ -7299,8 +6752,7 @@ pub struct ImGuiWindowDockStyle {
 const _: () = {
     ["Size of ImGuiWindowDockStyle"][::core::mem::size_of::<ImGuiWindowDockStyle>() - 32usize];
     ["Alignment of ImGuiWindowDockStyle"][::core::mem::align_of::<ImGuiWindowDockStyle>() - 4usize];
-    ["Offset of field: ImGuiWindowDockStyle::Colors"]
-        [::core::mem::offset_of!(ImGuiWindowDockStyle, Colors) - 0usize];
+    ["Offset of field: ImGuiWindowDockStyle::Colors"][::core::mem::offset_of!(ImGuiWindowDockStyle, Colors) - 0usize];
 };
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -7311,10 +6763,8 @@ pub struct ImVector_ImGuiDockRequest {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiDockRequest"]
-        [::core::mem::size_of::<ImVector_ImGuiDockRequest>() - 16usize];
-    ["Alignment of ImVector_ImGuiDockRequest"]
-        [::core::mem::align_of::<ImVector_ImGuiDockRequest>() - 8usize];
+    ["Size of ImVector_ImGuiDockRequest"][::core::mem::size_of::<ImVector_ImGuiDockRequest>() - 16usize];
+    ["Alignment of ImVector_ImGuiDockRequest"][::core::mem::align_of::<ImVector_ImGuiDockRequest>() - 8usize];
     ["Offset of field: ImVector_ImGuiDockRequest::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiDockRequest, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiDockRequest::Capacity"]
@@ -7340,10 +6790,8 @@ pub struct ImVector_ImGuiDockNodeSettings {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiDockNodeSettings"]
-        [::core::mem::size_of::<ImVector_ImGuiDockNodeSettings>() - 16usize];
-    ["Alignment of ImVector_ImGuiDockNodeSettings"]
-        [::core::mem::align_of::<ImVector_ImGuiDockNodeSettings>() - 8usize];
+    ["Size of ImVector_ImGuiDockNodeSettings"][::core::mem::size_of::<ImVector_ImGuiDockNodeSettings>() - 16usize];
+    ["Alignment of ImVector_ImGuiDockNodeSettings"][::core::mem::align_of::<ImVector_ImGuiDockNodeSettings>() - 8usize];
     ["Offset of field: ImVector_ImGuiDockNodeSettings::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiDockNodeSettings, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiDockNodeSettings::Capacity"]
@@ -7372,10 +6820,8 @@ pub struct ImGuiDockContext {
 const _: () = {
     ["Size of ImGuiDockContext"][::core::mem::size_of::<ImGuiDockContext>() - 56usize];
     ["Alignment of ImGuiDockContext"][::core::mem::align_of::<ImGuiDockContext>() - 8usize];
-    ["Offset of field: ImGuiDockContext::Nodes"]
-        [::core::mem::offset_of!(ImGuiDockContext, Nodes) - 0usize];
-    ["Offset of field: ImGuiDockContext::Requests"]
-        [::core::mem::offset_of!(ImGuiDockContext, Requests) - 16usize];
+    ["Offset of field: ImGuiDockContext::Nodes"][::core::mem::offset_of!(ImGuiDockContext, Nodes) - 0usize];
+    ["Offset of field: ImGuiDockContext::Requests"][::core::mem::offset_of!(ImGuiDockContext, Requests) - 16usize];
     ["Offset of field: ImGuiDockContext::NodesSettings"]
         [::core::mem::offset_of!(ImGuiDockContext, NodesSettings) - 32usize];
     ["Offset of field: ImGuiDockContext::WantFullRebuild"]
@@ -7423,24 +6869,17 @@ const _: () = {
     ["Alignment of ImGuiViewportP"][::core::mem::align_of::<ImGuiViewportP>() - 8usize];
     ["Offset of field: ImGuiViewportP::_ImGuiViewport"]
         [::core::mem::offset_of!(ImGuiViewportP, _ImGuiViewport) - 0usize];
-    ["Offset of field: ImGuiViewportP::Window"]
-        [::core::mem::offset_of!(ImGuiViewportP, Window) - 112usize];
-    ["Offset of field: ImGuiViewportP::Idx"]
-        [::core::mem::offset_of!(ImGuiViewportP, Idx) - 120usize];
+    ["Offset of field: ImGuiViewportP::Window"][::core::mem::offset_of!(ImGuiViewportP, Window) - 112usize];
+    ["Offset of field: ImGuiViewportP::Idx"][::core::mem::offset_of!(ImGuiViewportP, Idx) - 120usize];
     ["Offset of field: ImGuiViewportP::LastFrameActive"]
         [::core::mem::offset_of!(ImGuiViewportP, LastFrameActive) - 124usize];
     ["Offset of field: ImGuiViewportP::LastFocusedStampCount"]
         [::core::mem::offset_of!(ImGuiViewportP, LastFocusedStampCount) - 128usize];
-    ["Offset of field: ImGuiViewportP::LastNameHash"]
-        [::core::mem::offset_of!(ImGuiViewportP, LastNameHash) - 132usize];
-    ["Offset of field: ImGuiViewportP::LastPos"]
-        [::core::mem::offset_of!(ImGuiViewportP, LastPos) - 136usize];
-    ["Offset of field: ImGuiViewportP::LastSize"]
-        [::core::mem::offset_of!(ImGuiViewportP, LastSize) - 144usize];
-    ["Offset of field: ImGuiViewportP::Alpha"]
-        [::core::mem::offset_of!(ImGuiViewportP, Alpha) - 152usize];
-    ["Offset of field: ImGuiViewportP::LastAlpha"]
-        [::core::mem::offset_of!(ImGuiViewportP, LastAlpha) - 156usize];
+    ["Offset of field: ImGuiViewportP::LastNameHash"][::core::mem::offset_of!(ImGuiViewportP, LastNameHash) - 132usize];
+    ["Offset of field: ImGuiViewportP::LastPos"][::core::mem::offset_of!(ImGuiViewportP, LastPos) - 136usize];
+    ["Offset of field: ImGuiViewportP::LastSize"][::core::mem::offset_of!(ImGuiViewportP, LastSize) - 144usize];
+    ["Offset of field: ImGuiViewportP::Alpha"][::core::mem::offset_of!(ImGuiViewportP, Alpha) - 152usize];
+    ["Offset of field: ImGuiViewportP::LastAlpha"][::core::mem::offset_of!(ImGuiViewportP, LastAlpha) - 156usize];
     ["Offset of field: ImGuiViewportP::LastFocusedHadNavWindow"]
         [::core::mem::offset_of!(ImGuiViewportP, LastFocusedHadNavWindow) - 160usize];
     ["Offset of field: ImGuiViewportP::PlatformMonitor"]
@@ -7449,8 +6888,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiViewportP, BgFgDrawListsLastFrame) - 164usize];
     ["Offset of field: ImGuiViewportP::BgFgDrawLists"]
         [::core::mem::offset_of!(ImGuiViewportP, BgFgDrawLists) - 176usize];
-    ["Offset of field: ImGuiViewportP::DrawDataP"]
-        [::core::mem::offset_of!(ImGuiViewportP, DrawDataP) - 192usize];
+    ["Offset of field: ImGuiViewportP::DrawDataP"][::core::mem::offset_of!(ImGuiViewportP, DrawDataP) - 192usize];
     ["Offset of field: ImGuiViewportP::DrawDataBuilder"]
         [::core::mem::offset_of!(ImGuiViewportP, DrawDataBuilder) - 264usize];
     ["Offset of field: ImGuiViewportP::LastPlatformPos"]
@@ -7459,10 +6897,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiViewportP, LastPlatformSize) - 304usize];
     ["Offset of field: ImGuiViewportP::LastRendererSize"]
         [::core::mem::offset_of!(ImGuiViewportP, LastRendererSize) - 312usize];
-    ["Offset of field: ImGuiViewportP::WorkInsetMin"]
-        [::core::mem::offset_of!(ImGuiViewportP, WorkInsetMin) - 320usize];
-    ["Offset of field: ImGuiViewportP::WorkInsetMax"]
-        [::core::mem::offset_of!(ImGuiViewportP, WorkInsetMax) - 328usize];
+    ["Offset of field: ImGuiViewportP::WorkInsetMin"][::core::mem::offset_of!(ImGuiViewportP, WorkInsetMin) - 320usize];
+    ["Offset of field: ImGuiViewportP::WorkInsetMax"][::core::mem::offset_of!(ImGuiViewportP, WorkInsetMax) - 328usize];
     ["Offset of field: ImGuiViewportP::BuildWorkInsetMin"]
         [::core::mem::offset_of!(ImGuiViewportP, BuildWorkInsetMin) - 336usize];
     ["Offset of field: ImGuiViewportP::BuildWorkInsetMax"]
@@ -7497,26 +6933,20 @@ pub struct ImGuiWindowSettings {
 const _: () = {
     ["Size of ImGuiWindowSettings"][::core::mem::size_of::<ImGuiWindowSettings>() - 36usize];
     ["Alignment of ImGuiWindowSettings"][::core::mem::align_of::<ImGuiWindowSettings>() - 4usize];
-    ["Offset of field: ImGuiWindowSettings::ID"]
-        [::core::mem::offset_of!(ImGuiWindowSettings, ID) - 0usize];
-    ["Offset of field: ImGuiWindowSettings::Pos"]
-        [::core::mem::offset_of!(ImGuiWindowSettings, Pos) - 4usize];
-    ["Offset of field: ImGuiWindowSettings::Size"]
-        [::core::mem::offset_of!(ImGuiWindowSettings, Size) - 8usize];
+    ["Offset of field: ImGuiWindowSettings::ID"][::core::mem::offset_of!(ImGuiWindowSettings, ID) - 0usize];
+    ["Offset of field: ImGuiWindowSettings::Pos"][::core::mem::offset_of!(ImGuiWindowSettings, Pos) - 4usize];
+    ["Offset of field: ImGuiWindowSettings::Size"][::core::mem::offset_of!(ImGuiWindowSettings, Size) - 8usize];
     ["Offset of field: ImGuiWindowSettings::ViewportPos"]
         [::core::mem::offset_of!(ImGuiWindowSettings, ViewportPos) - 12usize];
     ["Offset of field: ImGuiWindowSettings::ViewportId"]
         [::core::mem::offset_of!(ImGuiWindowSettings, ViewportId) - 16usize];
-    ["Offset of field: ImGuiWindowSettings::DockId"]
-        [::core::mem::offset_of!(ImGuiWindowSettings, DockId) - 20usize];
-    ["Offset of field: ImGuiWindowSettings::ClassId"]
-        [::core::mem::offset_of!(ImGuiWindowSettings, ClassId) - 24usize];
+    ["Offset of field: ImGuiWindowSettings::DockId"][::core::mem::offset_of!(ImGuiWindowSettings, DockId) - 20usize];
+    ["Offset of field: ImGuiWindowSettings::ClassId"][::core::mem::offset_of!(ImGuiWindowSettings, ClassId) - 24usize];
     ["Offset of field: ImGuiWindowSettings::DockOrder"]
         [::core::mem::offset_of!(ImGuiWindowSettings, DockOrder) - 28usize];
     ["Offset of field: ImGuiWindowSettings::Collapsed"]
         [::core::mem::offset_of!(ImGuiWindowSettings, Collapsed) - 30usize];
-    ["Offset of field: ImGuiWindowSettings::IsChild"]
-        [::core::mem::offset_of!(ImGuiWindowSettings, IsChild) - 31usize];
+    ["Offset of field: ImGuiWindowSettings::IsChild"][::core::mem::offset_of!(ImGuiWindowSettings, IsChild) - 31usize];
     ["Offset of field: ImGuiWindowSettings::WantApply"]
         [::core::mem::offset_of!(ImGuiWindowSettings, WantApply) - 32usize];
     ["Offset of field: ImGuiWindowSettings::WantDelete"]
@@ -7527,12 +6957,10 @@ const _: () = {
 pub struct ImGuiSettingsHandler {
     pub TypeName: *const ::core::ffi::c_char,
     pub TypeHash: ImGuiID,
-    pub ClearAllFn: ::core::option::Option<
-        unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler),
-    >,
-    pub ReadInitFn: ::core::option::Option<
-        unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler),
-    >,
+    pub ClearAllFn:
+        ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler)>,
+    pub ReadInitFn:
+        ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler)>,
     pub ReadOpenFn: ::core::option::Option<
         unsafe extern "C" fn(
             ctx: *mut ImGuiContext,
@@ -7548,15 +6976,10 @@ pub struct ImGuiSettingsHandler {
             line: *const ::core::ffi::c_char,
         ),
     >,
-    pub ApplyAllFn: ::core::option::Option<
-        unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler),
-    >,
+    pub ApplyAllFn:
+        ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler)>,
     pub WriteAllFn: ::core::option::Option<
-        unsafe extern "C" fn(
-            ctx: *mut ImGuiContext,
-            handler: *mut ImGuiSettingsHandler,
-            out_buf: *mut ImGuiTextBuffer,
-        ),
+        unsafe extern "C" fn(ctx: *mut ImGuiContext, handler: *mut ImGuiSettingsHandler, out_buf: *mut ImGuiTextBuffer),
     >,
     pub UserData: *mut ::core::ffi::c_void,
 }
@@ -7630,11 +7053,7 @@ impl Default for ImGuiLocEntry {
     }
 }
 pub type ImGuiErrorCallback = ::core::option::Option<
-    unsafe extern "C" fn(
-        ctx: *mut ImGuiContext,
-        user_data: *mut ::core::ffi::c_void,
-        msg: *const ::core::ffi::c_char,
-    ),
+    unsafe extern "C" fn(ctx: *mut ImGuiContext, user_data: *mut ::core::ffi::c_void, msg: *const ::core::ffi::c_char),
 >;
 pub const ImGuiDebugLogFlags_None: ImGuiDebugLogFlags_ = 0;
 pub const ImGuiDebugLogFlags_EventError: ImGuiDebugLogFlags_ = 1;
@@ -7759,14 +7178,12 @@ pub struct ImGuiStackLevelInfo {
 const _: () = {
     ["Size of ImGuiStackLevelInfo"][::core::mem::size_of::<ImGuiStackLevelInfo>() - 12usize];
     ["Alignment of ImGuiStackLevelInfo"][::core::mem::align_of::<ImGuiStackLevelInfo>() - 4usize];
-    ["Offset of field: ImGuiStackLevelInfo::ID"]
-        [::core::mem::offset_of!(ImGuiStackLevelInfo, ID) - 0usize];
+    ["Offset of field: ImGuiStackLevelInfo::ID"][::core::mem::offset_of!(ImGuiStackLevelInfo, ID) - 0usize];
     ["Offset of field: ImGuiStackLevelInfo::QueryFrameCount"]
         [::core::mem::offset_of!(ImGuiStackLevelInfo, QueryFrameCount) - 4usize];
     ["Offset of field: ImGuiStackLevelInfo::QuerySuccess"]
         [::core::mem::offset_of!(ImGuiStackLevelInfo, QuerySuccess) - 5usize];
-    ["Offset of field: ImGuiStackLevelInfo::DataType"]
-        [::core::mem::offset_of!(ImGuiStackLevelInfo, DataType) - 6usize];
+    ["Offset of field: ImGuiStackLevelInfo::DataType"][::core::mem::offset_of!(ImGuiStackLevelInfo, DataType) - 6usize];
     ["Offset of field: ImGuiStackLevelInfo::DescOffset"]
         [::core::mem::offset_of!(ImGuiStackLevelInfo, DescOffset) - 8usize];
 };
@@ -7779,10 +7196,8 @@ pub struct ImVector_ImGuiStackLevelInfo {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiStackLevelInfo"]
-        [::core::mem::size_of::<ImVector_ImGuiStackLevelInfo>() - 16usize];
-    ["Alignment of ImVector_ImGuiStackLevelInfo"]
-        [::core::mem::align_of::<ImVector_ImGuiStackLevelInfo>() - 8usize];
+    ["Size of ImVector_ImGuiStackLevelInfo"][::core::mem::size_of::<ImVector_ImGuiStackLevelInfo>() - 16usize];
+    ["Alignment of ImVector_ImGuiStackLevelInfo"][::core::mem::align_of::<ImVector_ImGuiStackLevelInfo>() - 8usize];
     ["Offset of field: ImVector_ImGuiStackLevelInfo::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiStackLevelInfo, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiStackLevelInfo::Capacity"]
@@ -7819,12 +7234,9 @@ const _: () = {
     ["Alignment of ImGuiIDStackTool"][::core::mem::align_of::<ImGuiIDStackTool>() - 8usize];
     ["Offset of field: ImGuiIDStackTool::LastActiveFrame"]
         [::core::mem::offset_of!(ImGuiIDStackTool, LastActiveFrame) - 0usize];
-    ["Offset of field: ImGuiIDStackTool::StackLevel"]
-        [::core::mem::offset_of!(ImGuiIDStackTool, StackLevel) - 4usize];
-    ["Offset of field: ImGuiIDStackTool::QueryMainId"]
-        [::core::mem::offset_of!(ImGuiIDStackTool, QueryMainId) - 8usize];
-    ["Offset of field: ImGuiIDStackTool::Results"]
-        [::core::mem::offset_of!(ImGuiIDStackTool, Results) - 16usize];
+    ["Offset of field: ImGuiIDStackTool::StackLevel"][::core::mem::offset_of!(ImGuiIDStackTool, StackLevel) - 4usize];
+    ["Offset of field: ImGuiIDStackTool::QueryMainId"][::core::mem::offset_of!(ImGuiIDStackTool, QueryMainId) - 8usize];
+    ["Offset of field: ImGuiIDStackTool::Results"][::core::mem::offset_of!(ImGuiIDStackTool, Results) - 16usize];
     ["Offset of field: ImGuiIDStackTool::QueryHookActive"]
         [::core::mem::offset_of!(ImGuiIDStackTool, QueryHookActive) - 32usize];
     ["Offset of field: ImGuiIDStackTool::OptHexEncodeNonAsciiChars"]
@@ -7847,9 +7259,8 @@ impl Default for ImGuiIDStackTool {
         }
     }
 }
-pub type ImGuiContextHookCallback = ::core::option::Option<
-    unsafe extern "C" fn(ctx: *mut ImGuiContext, hook: *mut ImGuiContextHook),
->;
+pub type ImGuiContextHookCallback =
+    ::core::option::Option<unsafe extern "C" fn(ctx: *mut ImGuiContext, hook: *mut ImGuiContextHook)>;
 pub const ImGuiContextHookType_NewFramePre: ImGuiContextHookType = 0;
 pub const ImGuiContextHookType_NewFramePost: ImGuiContextHookType = 1;
 pub const ImGuiContextHookType_EndFramePre: ImGuiContextHookType = 2;
@@ -7872,16 +7283,11 @@ pub struct ImGuiContextHook {
 const _: () = {
     ["Size of ImGuiContextHook"][::core::mem::size_of::<ImGuiContextHook>() - 32usize];
     ["Alignment of ImGuiContextHook"][::core::mem::align_of::<ImGuiContextHook>() - 8usize];
-    ["Offset of field: ImGuiContextHook::HookId"]
-        [::core::mem::offset_of!(ImGuiContextHook, HookId) - 0usize];
-    ["Offset of field: ImGuiContextHook::Type"]
-        [::core::mem::offset_of!(ImGuiContextHook, Type) - 4usize];
-    ["Offset of field: ImGuiContextHook::Owner"]
-        [::core::mem::offset_of!(ImGuiContextHook, Owner) - 8usize];
-    ["Offset of field: ImGuiContextHook::Callback"]
-        [::core::mem::offset_of!(ImGuiContextHook, Callback) - 16usize];
-    ["Offset of field: ImGuiContextHook::UserData"]
-        [::core::mem::offset_of!(ImGuiContextHook, UserData) - 24usize];
+    ["Offset of field: ImGuiContextHook::HookId"][::core::mem::offset_of!(ImGuiContextHook, HookId) - 0usize];
+    ["Offset of field: ImGuiContextHook::Type"][::core::mem::offset_of!(ImGuiContextHook, Type) - 4usize];
+    ["Offset of field: ImGuiContextHook::Owner"][::core::mem::offset_of!(ImGuiContextHook, Owner) - 8usize];
+    ["Offset of field: ImGuiContextHook::Callback"][::core::mem::offset_of!(ImGuiContextHook, Callback) - 16usize];
+    ["Offset of field: ImGuiContextHook::UserData"][::core::mem::offset_of!(ImGuiContextHook, UserData) - 24usize];
 };
 impl Default for ImGuiContextHook {
     fn default() -> Self {
@@ -7901,16 +7307,12 @@ pub struct ImVector_ImFontAtlasPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImFontAtlasPtr"]
-        [::core::mem::size_of::<ImVector_ImFontAtlasPtr>() - 16usize];
-    ["Alignment of ImVector_ImFontAtlasPtr"]
-        [::core::mem::align_of::<ImVector_ImFontAtlasPtr>() - 8usize];
-    ["Offset of field: ImVector_ImFontAtlasPtr::Size"]
-        [::core::mem::offset_of!(ImVector_ImFontAtlasPtr, Size) - 0usize];
+    ["Size of ImVector_ImFontAtlasPtr"][::core::mem::size_of::<ImVector_ImFontAtlasPtr>() - 16usize];
+    ["Alignment of ImVector_ImFontAtlasPtr"][::core::mem::align_of::<ImVector_ImFontAtlasPtr>() - 8usize];
+    ["Offset of field: ImVector_ImFontAtlasPtr::Size"][::core::mem::offset_of!(ImVector_ImFontAtlasPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImFontAtlasPtr::Capacity"]
         [::core::mem::offset_of!(ImVector_ImFontAtlasPtr, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImFontAtlasPtr::Data"]
-        [::core::mem::offset_of!(ImVector_ImFontAtlasPtr, Data) - 8usize];
+    ["Offset of field: ImVector_ImFontAtlasPtr::Data"][::core::mem::offset_of!(ImVector_ImFontAtlasPtr, Data) - 8usize];
 };
 impl Default for ImVector_ImFontAtlasPtr {
     fn default() -> Self {
@@ -7930,10 +7332,8 @@ pub struct ImVector_ImGuiInputEvent {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiInputEvent"]
-        [::core::mem::size_of::<ImVector_ImGuiInputEvent>() - 16usize];
-    ["Alignment of ImVector_ImGuiInputEvent"]
-        [::core::mem::align_of::<ImVector_ImGuiInputEvent>() - 8usize];
+    ["Size of ImVector_ImGuiInputEvent"][::core::mem::size_of::<ImVector_ImGuiInputEvent>() - 16usize];
+    ["Alignment of ImVector_ImGuiInputEvent"][::core::mem::align_of::<ImVector_ImGuiInputEvent>() - 8usize];
     ["Offset of field: ImVector_ImGuiInputEvent::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiInputEvent, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiInputEvent::Capacity"]
@@ -7959,10 +7359,8 @@ pub struct ImVector_ImGuiWindowStackData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiWindowStackData"]
-        [::core::mem::size_of::<ImVector_ImGuiWindowStackData>() - 16usize];
-    ["Alignment of ImVector_ImGuiWindowStackData"]
-        [::core::mem::align_of::<ImVector_ImGuiWindowStackData>() - 8usize];
+    ["Size of ImVector_ImGuiWindowStackData"][::core::mem::size_of::<ImVector_ImGuiWindowStackData>() - 16usize];
+    ["Alignment of ImVector_ImGuiWindowStackData"][::core::mem::align_of::<ImVector_ImGuiWindowStackData>() - 8usize];
     ["Offset of field: ImVector_ImGuiWindowStackData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiWindowStackData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiWindowStackData::Capacity"]
@@ -7989,14 +7387,11 @@ pub struct ImVector_ImGuiColorMod {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImGuiColorMod"][::core::mem::size_of::<ImVector_ImGuiColorMod>() - 16usize];
-    ["Alignment of ImVector_ImGuiColorMod"]
-        [::core::mem::align_of::<ImVector_ImGuiColorMod>() - 8usize];
-    ["Offset of field: ImVector_ImGuiColorMod::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiColorMod, Size) - 0usize];
+    ["Alignment of ImVector_ImGuiColorMod"][::core::mem::align_of::<ImVector_ImGuiColorMod>() - 8usize];
+    ["Offset of field: ImVector_ImGuiColorMod::Size"][::core::mem::offset_of!(ImVector_ImGuiColorMod, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiColorMod::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiColorMod, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiColorMod::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiColorMod, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiColorMod::Data"][::core::mem::offset_of!(ImVector_ImGuiColorMod, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiColorMod {
     fn default() -> Self {
@@ -8017,14 +7412,11 @@ pub struct ImVector_ImGuiStyleMod {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImGuiStyleMod"][::core::mem::size_of::<ImVector_ImGuiStyleMod>() - 16usize];
-    ["Alignment of ImVector_ImGuiStyleMod"]
-        [::core::mem::align_of::<ImVector_ImGuiStyleMod>() - 8usize];
-    ["Offset of field: ImVector_ImGuiStyleMod::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiStyleMod, Size) - 0usize];
+    ["Alignment of ImVector_ImGuiStyleMod"][::core::mem::align_of::<ImVector_ImGuiStyleMod>() - 8usize];
+    ["Offset of field: ImVector_ImGuiStyleMod::Size"][::core::mem::offset_of!(ImVector_ImGuiStyleMod, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiStyleMod::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiStyleMod, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiStyleMod::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiStyleMod, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiStyleMod::Data"][::core::mem::offset_of!(ImVector_ImGuiStyleMod, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiStyleMod {
     fn default() -> Self {
@@ -8044,10 +7436,8 @@ pub struct ImVector_ImFontStackData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImFontStackData"]
-        [::core::mem::size_of::<ImVector_ImFontStackData>() - 16usize];
-    ["Alignment of ImVector_ImFontStackData"]
-        [::core::mem::align_of::<ImVector_ImFontStackData>() - 8usize];
+    ["Size of ImVector_ImFontStackData"][::core::mem::size_of::<ImVector_ImFontStackData>() - 16usize];
+    ["Alignment of ImVector_ImFontStackData"][::core::mem::align_of::<ImVector_ImFontStackData>() - 8usize];
     ["Offset of field: ImVector_ImFontStackData::Size"]
         [::core::mem::offset_of!(ImVector_ImFontStackData, Size) - 0usize];
     ["Offset of field: ImVector_ImFontStackData::Capacity"]
@@ -8073,10 +7463,8 @@ pub struct ImVector_ImGuiFocusScopeData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiFocusScopeData"]
-        [::core::mem::size_of::<ImVector_ImGuiFocusScopeData>() - 16usize];
-    ["Alignment of ImVector_ImGuiFocusScopeData"]
-        [::core::mem::align_of::<ImVector_ImGuiFocusScopeData>() - 8usize];
+    ["Size of ImVector_ImGuiFocusScopeData"][::core::mem::size_of::<ImVector_ImGuiFocusScopeData>() - 16usize];
+    ["Alignment of ImVector_ImGuiFocusScopeData"][::core::mem::align_of::<ImVector_ImGuiFocusScopeData>() - 8usize];
     ["Offset of field: ImVector_ImGuiFocusScopeData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiFocusScopeData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiFocusScopeData::Capacity"]
@@ -8102,16 +7490,12 @@ pub struct ImVector_ImGuiItemFlags {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiItemFlags"]
-        [::core::mem::size_of::<ImVector_ImGuiItemFlags>() - 16usize];
-    ["Alignment of ImVector_ImGuiItemFlags"]
-        [::core::mem::align_of::<ImVector_ImGuiItemFlags>() - 8usize];
-    ["Offset of field: ImVector_ImGuiItemFlags::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiItemFlags, Size) - 0usize];
+    ["Size of ImVector_ImGuiItemFlags"][::core::mem::size_of::<ImVector_ImGuiItemFlags>() - 16usize];
+    ["Alignment of ImVector_ImGuiItemFlags"][::core::mem::align_of::<ImVector_ImGuiItemFlags>() - 8usize];
+    ["Offset of field: ImVector_ImGuiItemFlags::Size"][::core::mem::offset_of!(ImVector_ImGuiItemFlags, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiItemFlags::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiItemFlags, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiItemFlags::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiItemFlags, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiItemFlags::Data"][::core::mem::offset_of!(ImVector_ImGuiItemFlags, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiItemFlags {
     fn default() -> Self {
@@ -8131,16 +7515,12 @@ pub struct ImVector_ImGuiGroupData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiGroupData"]
-        [::core::mem::size_of::<ImVector_ImGuiGroupData>() - 16usize];
-    ["Alignment of ImVector_ImGuiGroupData"]
-        [::core::mem::align_of::<ImVector_ImGuiGroupData>() - 8usize];
-    ["Offset of field: ImVector_ImGuiGroupData::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiGroupData, Size) - 0usize];
+    ["Size of ImVector_ImGuiGroupData"][::core::mem::size_of::<ImVector_ImGuiGroupData>() - 16usize];
+    ["Alignment of ImVector_ImGuiGroupData"][::core::mem::align_of::<ImVector_ImGuiGroupData>() - 8usize];
+    ["Offset of field: ImVector_ImGuiGroupData::Size"][::core::mem::offset_of!(ImVector_ImGuiGroupData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiGroupData::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiGroupData, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiGroupData::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiGroupData, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiGroupData::Data"][::core::mem::offset_of!(ImVector_ImGuiGroupData, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiGroupData {
     fn default() -> Self {
@@ -8160,16 +7540,12 @@ pub struct ImVector_ImGuiPopupData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiPopupData"]
-        [::core::mem::size_of::<ImVector_ImGuiPopupData>() - 16usize];
-    ["Alignment of ImVector_ImGuiPopupData"]
-        [::core::mem::align_of::<ImVector_ImGuiPopupData>() - 8usize];
-    ["Offset of field: ImVector_ImGuiPopupData::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiPopupData, Size) - 0usize];
+    ["Size of ImVector_ImGuiPopupData"][::core::mem::size_of::<ImVector_ImGuiPopupData>() - 16usize];
+    ["Alignment of ImVector_ImGuiPopupData"][::core::mem::align_of::<ImVector_ImGuiPopupData>() - 8usize];
+    ["Offset of field: ImVector_ImGuiPopupData::Size"][::core::mem::offset_of!(ImVector_ImGuiPopupData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiPopupData::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiPopupData, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiPopupData::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiPopupData, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiPopupData::Data"][::core::mem::offset_of!(ImVector_ImGuiPopupData, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiPopupData {
     fn default() -> Self {
@@ -8189,8 +7565,7 @@ pub struct ImVector_ImGuiTreeNodeStackData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiTreeNodeStackData"]
-        [::core::mem::size_of::<ImVector_ImGuiTreeNodeStackData>() - 16usize];
+    ["Size of ImVector_ImGuiTreeNodeStackData"][::core::mem::size_of::<ImVector_ImGuiTreeNodeStackData>() - 16usize];
     ["Alignment of ImVector_ImGuiTreeNodeStackData"]
         [::core::mem::align_of::<ImVector_ImGuiTreeNodeStackData>() - 8usize];
     ["Offset of field: ImVector_ImGuiTreeNodeStackData::Size"]
@@ -8218,10 +7593,8 @@ pub struct ImVector_ImGuiViewportPPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiViewportPPtr"]
-        [::core::mem::size_of::<ImVector_ImGuiViewportPPtr>() - 16usize];
-    ["Alignment of ImVector_ImGuiViewportPPtr"]
-        [::core::mem::align_of::<ImVector_ImGuiViewportPPtr>() - 8usize];
+    ["Size of ImVector_ImGuiViewportPPtr"][::core::mem::size_of::<ImVector_ImGuiViewportPPtr>() - 16usize];
+    ["Alignment of ImVector_ImGuiViewportPPtr"][::core::mem::align_of::<ImVector_ImGuiViewportPPtr>() - 8usize];
     ["Offset of field: ImVector_ImGuiViewportPPtr::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiViewportPPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiViewportPPtr::Capacity"]
@@ -8248,14 +7621,11 @@ pub struct ImVector_unsigned_char {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_unsigned_char"][::core::mem::size_of::<ImVector_unsigned_char>() - 16usize];
-    ["Alignment of ImVector_unsigned_char"]
-        [::core::mem::align_of::<ImVector_unsigned_char>() - 8usize];
-    ["Offset of field: ImVector_unsigned_char::Size"]
-        [::core::mem::offset_of!(ImVector_unsigned_char, Size) - 0usize];
+    ["Alignment of ImVector_unsigned_char"][::core::mem::align_of::<ImVector_unsigned_char>() - 8usize];
+    ["Offset of field: ImVector_unsigned_char::Size"][::core::mem::offset_of!(ImVector_unsigned_char, Size) - 0usize];
     ["Offset of field: ImVector_unsigned_char::Capacity"]
         [::core::mem::offset_of!(ImVector_unsigned_char, Capacity) - 4usize];
-    ["Offset of field: ImVector_unsigned_char::Data"]
-        [::core::mem::offset_of!(ImVector_unsigned_char, Data) - 8usize];
+    ["Offset of field: ImVector_unsigned_char::Data"][::core::mem::offset_of!(ImVector_unsigned_char, Data) - 8usize];
 };
 impl Default for ImVector_unsigned_char {
     fn default() -> Self {
@@ -8275,10 +7645,8 @@ pub struct ImVector_ImGuiListClipperData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiListClipperData"]
-        [::core::mem::size_of::<ImVector_ImGuiListClipperData>() - 16usize];
-    ["Alignment of ImVector_ImGuiListClipperData"]
-        [::core::mem::align_of::<ImVector_ImGuiListClipperData>() - 8usize];
+    ["Size of ImVector_ImGuiListClipperData"][::core::mem::size_of::<ImVector_ImGuiListClipperData>() - 16usize];
+    ["Alignment of ImVector_ImGuiListClipperData"][::core::mem::align_of::<ImVector_ImGuiListClipperData>() - 8usize];
     ["Offset of field: ImVector_ImGuiListClipperData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiListClipperData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiListClipperData::Capacity"]
@@ -8304,10 +7672,8 @@ pub struct ImVector_ImGuiTableTempData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiTableTempData"]
-        [::core::mem::size_of::<ImVector_ImGuiTableTempData>() - 16usize];
-    ["Alignment of ImVector_ImGuiTableTempData"]
-        [::core::mem::align_of::<ImVector_ImGuiTableTempData>() - 8usize];
+    ["Size of ImVector_ImGuiTableTempData"][::core::mem::size_of::<ImVector_ImGuiTableTempData>() - 16usize];
+    ["Alignment of ImVector_ImGuiTableTempData"][::core::mem::align_of::<ImVector_ImGuiTableTempData>() - 8usize];
     ["Offset of field: ImVector_ImGuiTableTempData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiTableTempData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiTableTempData::Capacity"]
@@ -8335,12 +7701,9 @@ pub struct ImVector_ImGuiTable {
 const _: () = {
     ["Size of ImVector_ImGuiTable"][::core::mem::size_of::<ImVector_ImGuiTable>() - 16usize];
     ["Alignment of ImVector_ImGuiTable"][::core::mem::align_of::<ImVector_ImGuiTable>() - 8usize];
-    ["Offset of field: ImVector_ImGuiTable::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiTable, Size) - 0usize];
-    ["Offset of field: ImVector_ImGuiTable::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImGuiTable, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiTable::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiTable, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiTable::Size"][::core::mem::offset_of!(ImVector_ImGuiTable, Size) - 0usize];
+    ["Offset of field: ImVector_ImGuiTable::Capacity"][::core::mem::offset_of!(ImVector_ImGuiTable, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImGuiTable::Data"][::core::mem::offset_of!(ImVector_ImGuiTable, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiTable {
     fn default() -> Self {
@@ -8363,12 +7726,9 @@ pub struct ImPool_ImGuiTable {
 const _: () = {
     ["Size of ImPool_ImGuiTable"][::core::mem::size_of::<ImPool_ImGuiTable>() - 40usize];
     ["Alignment of ImPool_ImGuiTable"][::core::mem::align_of::<ImPool_ImGuiTable>() - 8usize];
-    ["Offset of field: ImPool_ImGuiTable::Buf"]
-        [::core::mem::offset_of!(ImPool_ImGuiTable, Buf) - 0usize];
-    ["Offset of field: ImPool_ImGuiTable::Map"]
-        [::core::mem::offset_of!(ImPool_ImGuiTable, Map) - 16usize];
-    ["Offset of field: ImPool_ImGuiTable::FreeIdx"]
-        [::core::mem::offset_of!(ImPool_ImGuiTable, FreeIdx) - 32usize];
+    ["Offset of field: ImPool_ImGuiTable::Buf"][::core::mem::offset_of!(ImPool_ImGuiTable, Buf) - 0usize];
+    ["Offset of field: ImPool_ImGuiTable::Map"][::core::mem::offset_of!(ImPool_ImGuiTable, Map) - 16usize];
+    ["Offset of field: ImPool_ImGuiTable::FreeIdx"][::core::mem::offset_of!(ImPool_ImGuiTable, FreeIdx) - 32usize];
     ["Offset of field: ImPool_ImGuiTable::AliveCount"]
         [::core::mem::offset_of!(ImPool_ImGuiTable, AliveCount) - 36usize];
 };
@@ -8392,12 +7752,10 @@ pub struct ImVector_ImGuiTabBar {
 const _: () = {
     ["Size of ImVector_ImGuiTabBar"][::core::mem::size_of::<ImVector_ImGuiTabBar>() - 16usize];
     ["Alignment of ImVector_ImGuiTabBar"][::core::mem::align_of::<ImVector_ImGuiTabBar>() - 8usize];
-    ["Offset of field: ImVector_ImGuiTabBar::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiTabBar, Size) - 0usize];
+    ["Offset of field: ImVector_ImGuiTabBar::Size"][::core::mem::offset_of!(ImVector_ImGuiTabBar, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiTabBar::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiTabBar, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiTabBar::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiTabBar, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiTabBar::Data"][::core::mem::offset_of!(ImVector_ImGuiTabBar, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiTabBar {
     fn default() -> Self {
@@ -8420,12 +7778,9 @@ pub struct ImPool_ImGuiTabBar {
 const _: () = {
     ["Size of ImPool_ImGuiTabBar"][::core::mem::size_of::<ImPool_ImGuiTabBar>() - 40usize];
     ["Alignment of ImPool_ImGuiTabBar"][::core::mem::align_of::<ImPool_ImGuiTabBar>() - 8usize];
-    ["Offset of field: ImPool_ImGuiTabBar::Buf"]
-        [::core::mem::offset_of!(ImPool_ImGuiTabBar, Buf) - 0usize];
-    ["Offset of field: ImPool_ImGuiTabBar::Map"]
-        [::core::mem::offset_of!(ImPool_ImGuiTabBar, Map) - 16usize];
-    ["Offset of field: ImPool_ImGuiTabBar::FreeIdx"]
-        [::core::mem::offset_of!(ImPool_ImGuiTabBar, FreeIdx) - 32usize];
+    ["Offset of field: ImPool_ImGuiTabBar::Buf"][::core::mem::offset_of!(ImPool_ImGuiTabBar, Buf) - 0usize];
+    ["Offset of field: ImPool_ImGuiTabBar::Map"][::core::mem::offset_of!(ImPool_ImGuiTabBar, Map) - 16usize];
+    ["Offset of field: ImPool_ImGuiTabBar::FreeIdx"][::core::mem::offset_of!(ImPool_ImGuiTabBar, FreeIdx) - 32usize];
     ["Offset of field: ImPool_ImGuiTabBar::AliveCount"]
         [::core::mem::offset_of!(ImPool_ImGuiTabBar, AliveCount) - 36usize];
 };
@@ -8447,10 +7802,8 @@ pub struct ImVector_ImGuiPtrOrIndex {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiPtrOrIndex"]
-        [::core::mem::size_of::<ImVector_ImGuiPtrOrIndex>() - 16usize];
-    ["Alignment of ImVector_ImGuiPtrOrIndex"]
-        [::core::mem::align_of::<ImVector_ImGuiPtrOrIndex>() - 8usize];
+    ["Size of ImVector_ImGuiPtrOrIndex"][::core::mem::size_of::<ImVector_ImGuiPtrOrIndex>() - 16usize];
+    ["Alignment of ImVector_ImGuiPtrOrIndex"][::core::mem::align_of::<ImVector_ImGuiPtrOrIndex>() - 8usize];
     ["Offset of field: ImVector_ImGuiPtrOrIndex::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiPtrOrIndex, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiPtrOrIndex::Capacity"]
@@ -8476,10 +7829,8 @@ pub struct ImVector_ImGuiShrinkWidthItem {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiShrinkWidthItem"]
-        [::core::mem::size_of::<ImVector_ImGuiShrinkWidthItem>() - 16usize];
-    ["Alignment of ImVector_ImGuiShrinkWidthItem"]
-        [::core::mem::align_of::<ImVector_ImGuiShrinkWidthItem>() - 8usize];
+    ["Size of ImVector_ImGuiShrinkWidthItem"][::core::mem::size_of::<ImVector_ImGuiShrinkWidthItem>() - 16usize];
+    ["Alignment of ImVector_ImGuiShrinkWidthItem"][::core::mem::align_of::<ImVector_ImGuiShrinkWidthItem>() - 8usize];
     ["Offset of field: ImVector_ImGuiShrinkWidthItem::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiShrinkWidthItem, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiShrinkWidthItem::Capacity"]
@@ -8534,10 +7885,8 @@ pub struct ImVector_ImGuiMultiSelectState {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiMultiSelectState"]
-        [::core::mem::size_of::<ImVector_ImGuiMultiSelectState>() - 16usize];
-    ["Alignment of ImVector_ImGuiMultiSelectState"]
-        [::core::mem::align_of::<ImVector_ImGuiMultiSelectState>() - 8usize];
+    ["Size of ImVector_ImGuiMultiSelectState"][::core::mem::size_of::<ImVector_ImGuiMultiSelectState>() - 16usize];
+    ["Alignment of ImVector_ImGuiMultiSelectState"][::core::mem::align_of::<ImVector_ImGuiMultiSelectState>() - 8usize];
     ["Offset of field: ImVector_ImGuiMultiSelectState::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiMultiSelectState, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiMultiSelectState::Capacity"]
@@ -8564,10 +7913,8 @@ pub struct ImPool_ImGuiMultiSelectState {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImPool_ImGuiMultiSelectState"]
-        [::core::mem::size_of::<ImPool_ImGuiMultiSelectState>() - 40usize];
-    ["Alignment of ImPool_ImGuiMultiSelectState"]
-        [::core::mem::align_of::<ImPool_ImGuiMultiSelectState>() - 8usize];
+    ["Size of ImPool_ImGuiMultiSelectState"][::core::mem::size_of::<ImPool_ImGuiMultiSelectState>() - 40usize];
+    ["Alignment of ImPool_ImGuiMultiSelectState"][::core::mem::align_of::<ImPool_ImGuiMultiSelectState>() - 8usize];
     ["Offset of field: ImPool_ImGuiMultiSelectState::Buf"]
         [::core::mem::offset_of!(ImPool_ImGuiMultiSelectState, Buf) - 0usize];
     ["Offset of field: ImPool_ImGuiMultiSelectState::Map"]
@@ -8597,12 +7944,9 @@ pub struct ImVector_ImGuiID {
 const _: () = {
     ["Size of ImVector_ImGuiID"][::core::mem::size_of::<ImVector_ImGuiID>() - 16usize];
     ["Alignment of ImVector_ImGuiID"][::core::mem::align_of::<ImVector_ImGuiID>() - 8usize];
-    ["Offset of field: ImVector_ImGuiID::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiID, Size) - 0usize];
-    ["Offset of field: ImVector_ImGuiID::Capacity"]
-        [::core::mem::offset_of!(ImVector_ImGuiID, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiID::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiID, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiID::Size"][::core::mem::offset_of!(ImVector_ImGuiID, Size) - 0usize];
+    ["Offset of field: ImVector_ImGuiID::Capacity"][::core::mem::offset_of!(ImVector_ImGuiID, Capacity) - 4usize];
+    ["Offset of field: ImVector_ImGuiID::Data"][::core::mem::offset_of!(ImVector_ImGuiID, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiID {
     fn default() -> Self {
@@ -8622,10 +7966,8 @@ pub struct ImVector_ImGuiSettingsHandler {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiSettingsHandler"]
-        [::core::mem::size_of::<ImVector_ImGuiSettingsHandler>() - 16usize];
-    ["Alignment of ImVector_ImGuiSettingsHandler"]
-        [::core::mem::align_of::<ImVector_ImGuiSettingsHandler>() - 8usize];
+    ["Size of ImVector_ImGuiSettingsHandler"][::core::mem::size_of::<ImVector_ImGuiSettingsHandler>() - 16usize];
+    ["Alignment of ImVector_ImGuiSettingsHandler"][::core::mem::align_of::<ImVector_ImGuiSettingsHandler>() - 8usize];
     ["Offset of field: ImVector_ImGuiSettingsHandler::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiSettingsHandler, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiSettingsHandler::Capacity"]
@@ -8672,8 +8014,7 @@ pub struct ImChunkStream_ImGuiTableSettings {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImChunkStream_ImGuiTableSettings"]
-        [::core::mem::size_of::<ImChunkStream_ImGuiTableSettings>() - 16usize];
+    ["Size of ImChunkStream_ImGuiTableSettings"][::core::mem::size_of::<ImChunkStream_ImGuiTableSettings>() - 16usize];
     ["Alignment of ImChunkStream_ImGuiTableSettings"]
         [::core::mem::align_of::<ImChunkStream_ImGuiTableSettings>() - 8usize];
     ["Offset of field: ImChunkStream_ImGuiTableSettings::Buf"]
@@ -8697,10 +8038,8 @@ pub struct ImVector_ImGuiContextHook {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiContextHook"]
-        [::core::mem::size_of::<ImVector_ImGuiContextHook>() - 16usize];
-    ["Alignment of ImVector_ImGuiContextHook"]
-        [::core::mem::align_of::<ImVector_ImGuiContextHook>() - 8usize];
+    ["Size of ImVector_ImGuiContextHook"][::core::mem::size_of::<ImVector_ImGuiContextHook>() - 16usize];
+    ["Alignment of ImVector_ImGuiContextHook"][::core::mem::align_of::<ImVector_ImGuiContextHook>() - 8usize];
     ["Offset of field: ImVector_ImGuiContextHook::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiContextHook, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiContextHook::Capacity"]
@@ -8985,11 +8324,7 @@ pub struct ImGuiContext {
     pub UserTextures: ImVector_ImTextureDataPtr,
     pub DockContext: ImGuiDockContext,
     pub DockNodeWindowMenuHandler: ::core::option::Option<
-        unsafe extern "C" fn(
-            ctx: *mut ImGuiContext,
-            node: *mut ImGuiDockNode,
-            tab_bar: *mut ImGuiTabBar,
-        ),
+        unsafe extern "C" fn(ctx: *mut ImGuiContext, node: *mut ImGuiDockNode, tab_bar: *mut ImGuiTabBar),
     >,
     pub SettingsLoaded: bool,
     pub SettingsDirtyTimer: f32,
@@ -9053,27 +8388,19 @@ pub struct ImGuiContext {
 const _: () = {
     ["Size of ImGuiContext"][::core::mem::size_of::<ImGuiContext>() - 11392usize];
     ["Alignment of ImGuiContext"][::core::mem::align_of::<ImGuiContext>() - 8usize];
-    ["Offset of field: ImGuiContext::Initialized"]
-        [::core::mem::offset_of!(ImGuiContext, Initialized) - 0usize];
+    ["Offset of field: ImGuiContext::Initialized"][::core::mem::offset_of!(ImGuiContext, Initialized) - 0usize];
     ["Offset of field: ImGuiContext::IO"][::core::mem::offset_of!(ImGuiContext, IO) - 8usize];
-    ["Offset of field: ImGuiContext::PlatformIO"]
-        [::core::mem::offset_of!(ImGuiContext, PlatformIO) - 3072usize];
-    ["Offset of field: ImGuiContext::Style"]
-        [::core::mem::offset_of!(ImGuiContext, Style) - 3400usize];
+    ["Offset of field: ImGuiContext::PlatformIO"][::core::mem::offset_of!(ImGuiContext, PlatformIO) - 3072usize];
+    ["Offset of field: ImGuiContext::Style"][::core::mem::offset_of!(ImGuiContext, Style) - 3400usize];
     ["Offset of field: ImGuiContext::ConfigFlagsCurrFrame"]
         [::core::mem::offset_of!(ImGuiContext, ConfigFlagsCurrFrame) - 4700usize];
     ["Offset of field: ImGuiContext::ConfigFlagsLastFrame"]
         [::core::mem::offset_of!(ImGuiContext, ConfigFlagsLastFrame) - 4704usize];
-    ["Offset of field: ImGuiContext::FontAtlases"]
-        [::core::mem::offset_of!(ImGuiContext, FontAtlases) - 4712usize];
-    ["Offset of field: ImGuiContext::Font"]
-        [::core::mem::offset_of!(ImGuiContext, Font) - 4728usize];
-    ["Offset of field: ImGuiContext::FontBaked"]
-        [::core::mem::offset_of!(ImGuiContext, FontBaked) - 4736usize];
-    ["Offset of field: ImGuiContext::FontSize"]
-        [::core::mem::offset_of!(ImGuiContext, FontSize) - 4744usize];
-    ["Offset of field: ImGuiContext::FontSizeBase"]
-        [::core::mem::offset_of!(ImGuiContext, FontSizeBase) - 4748usize];
+    ["Offset of field: ImGuiContext::FontAtlases"][::core::mem::offset_of!(ImGuiContext, FontAtlases) - 4712usize];
+    ["Offset of field: ImGuiContext::Font"][::core::mem::offset_of!(ImGuiContext, Font) - 4728usize];
+    ["Offset of field: ImGuiContext::FontBaked"][::core::mem::offset_of!(ImGuiContext, FontBaked) - 4736usize];
+    ["Offset of field: ImGuiContext::FontSize"][::core::mem::offset_of!(ImGuiContext, FontSize) - 4744usize];
+    ["Offset of field: ImGuiContext::FontSizeBase"][::core::mem::offset_of!(ImGuiContext, FontSizeBase) - 4748usize];
     ["Offset of field: ImGuiContext::FontBakedScale"]
         [::core::mem::offset_of!(ImGuiContext, FontBakedScale) - 4752usize];
     ["Offset of field: ImGuiContext::FontRasterizerDensity"]
@@ -9082,10 +8409,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, CurrentDpiScale) - 4760usize];
     ["Offset of field: ImGuiContext::DrawListSharedData"]
         [::core::mem::offset_of!(ImGuiContext, DrawListSharedData) - 4768usize];
-    ["Offset of field: ImGuiContext::Time"]
-        [::core::mem::offset_of!(ImGuiContext, Time) - 5336usize];
-    ["Offset of field: ImGuiContext::FrameCount"]
-        [::core::mem::offset_of!(ImGuiContext, FrameCount) - 5344usize];
+    ["Offset of field: ImGuiContext::Time"][::core::mem::offset_of!(ImGuiContext, Time) - 5336usize];
+    ["Offset of field: ImGuiContext::FrameCount"][::core::mem::offset_of!(ImGuiContext, FrameCount) - 5344usize];
     ["Offset of field: ImGuiContext::FrameCountEnded"]
         [::core::mem::offset_of!(ImGuiContext, FrameCountEnded) - 5348usize];
     ["Offset of field: ImGuiContext::FrameCountPlatformEnded"]
@@ -9098,14 +8423,11 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, WithinFrameScope) - 5364usize];
     ["Offset of field: ImGuiContext::WithinFrameScopeWithImplicitWindow"]
         [::core::mem::offset_of!(ImGuiContext, WithinFrameScopeWithImplicitWindow) - 5365usize];
-    ["Offset of field: ImGuiContext::GcCompactAll"]
-        [::core::mem::offset_of!(ImGuiContext, GcCompactAll) - 5366usize];
+    ["Offset of field: ImGuiContext::GcCompactAll"][::core::mem::offset_of!(ImGuiContext, GcCompactAll) - 5366usize];
     ["Offset of field: ImGuiContext::TestEngineHookItems"]
         [::core::mem::offset_of!(ImGuiContext, TestEngineHookItems) - 5367usize];
-    ["Offset of field: ImGuiContext::TestEngine"]
-        [::core::mem::offset_of!(ImGuiContext, TestEngine) - 5368usize];
-    ["Offset of field: ImGuiContext::ContextName"]
-        [::core::mem::offset_of!(ImGuiContext, ContextName) - 5376usize];
+    ["Offset of field: ImGuiContext::TestEngine"][::core::mem::offset_of!(ImGuiContext, TestEngine) - 5368usize];
+    ["Offset of field: ImGuiContext::ContextName"][::core::mem::offset_of!(ImGuiContext, ContextName) - 5376usize];
     ["Offset of field: ImGuiContext::InputEventsQueue"]
         [::core::mem::offset_of!(ImGuiContext, InputEventsQueue) - 5392usize];
     ["Offset of field: ImGuiContext::InputEventsTrail"]
@@ -9114,32 +8436,27 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, InputEventsNextMouseSource) - 5424usize];
     ["Offset of field: ImGuiContext::InputEventsNextEventId"]
         [::core::mem::offset_of!(ImGuiContext, InputEventsNextEventId) - 5428usize];
-    ["Offset of field: ImGuiContext::Windows"]
-        [::core::mem::offset_of!(ImGuiContext, Windows) - 5432usize];
+    ["Offset of field: ImGuiContext::Windows"][::core::mem::offset_of!(ImGuiContext, Windows) - 5432usize];
     ["Offset of field: ImGuiContext::WindowsFocusOrder"]
         [::core::mem::offset_of!(ImGuiContext, WindowsFocusOrder) - 5448usize];
     ["Offset of field: ImGuiContext::WindowsTempSortBuffer"]
         [::core::mem::offset_of!(ImGuiContext, WindowsTempSortBuffer) - 5464usize];
     ["Offset of field: ImGuiContext::CurrentWindowStack"]
         [::core::mem::offset_of!(ImGuiContext, CurrentWindowStack) - 5480usize];
-    ["Offset of field: ImGuiContext::WindowsById"]
-        [::core::mem::offset_of!(ImGuiContext, WindowsById) - 5496usize];
+    ["Offset of field: ImGuiContext::WindowsById"][::core::mem::offset_of!(ImGuiContext, WindowsById) - 5496usize];
     ["Offset of field: ImGuiContext::WindowsActiveCount"]
         [::core::mem::offset_of!(ImGuiContext, WindowsActiveCount) - 5512usize];
     ["Offset of field: ImGuiContext::WindowsBorderHoverPadding"]
         [::core::mem::offset_of!(ImGuiContext, WindowsBorderHoverPadding) - 5516usize];
     ["Offset of field: ImGuiContext::DebugBreakInWindow"]
         [::core::mem::offset_of!(ImGuiContext, DebugBreakInWindow) - 5520usize];
-    ["Offset of field: ImGuiContext::CurrentWindow"]
-        [::core::mem::offset_of!(ImGuiContext, CurrentWindow) - 5528usize];
-    ["Offset of field: ImGuiContext::HoveredWindow"]
-        [::core::mem::offset_of!(ImGuiContext, HoveredWindow) - 5536usize];
+    ["Offset of field: ImGuiContext::CurrentWindow"][::core::mem::offset_of!(ImGuiContext, CurrentWindow) - 5528usize];
+    ["Offset of field: ImGuiContext::HoveredWindow"][::core::mem::offset_of!(ImGuiContext, HoveredWindow) - 5536usize];
     ["Offset of field: ImGuiContext::HoveredWindowUnderMovingWindow"]
         [::core::mem::offset_of!(ImGuiContext, HoveredWindowUnderMovingWindow) - 5544usize];
     ["Offset of field: ImGuiContext::HoveredWindowBeforeClear"]
         [::core::mem::offset_of!(ImGuiContext, HoveredWindowBeforeClear) - 5552usize];
-    ["Offset of field: ImGuiContext::MovingWindow"]
-        [::core::mem::offset_of!(ImGuiContext, MovingWindow) - 5560usize];
+    ["Offset of field: ImGuiContext::MovingWindow"][::core::mem::offset_of!(ImGuiContext, MovingWindow) - 5560usize];
     ["Offset of field: ImGuiContext::WheelingWindow"]
         [::core::mem::offset_of!(ImGuiContext, WheelingWindow) - 5568usize];
     ["Offset of field: ImGuiContext::WheelingWindowRefMousePos"]
@@ -9158,8 +8475,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, DebugDrawIdConflictsId) - 5612usize];
     ["Offset of field: ImGuiContext::DebugHookIdInfoId"]
         [::core::mem::offset_of!(ImGuiContext, DebugHookIdInfoId) - 5616usize];
-    ["Offset of field: ImGuiContext::HoveredId"]
-        [::core::mem::offset_of!(ImGuiContext, HoveredId) - 5620usize];
+    ["Offset of field: ImGuiContext::HoveredId"][::core::mem::offset_of!(ImGuiContext, HoveredId) - 5620usize];
     ["Offset of field: ImGuiContext::HoveredIdPreviousFrame"]
         [::core::mem::offset_of!(ImGuiContext, HoveredIdPreviousFrame) - 5624usize];
     ["Offset of field: ImGuiContext::HoveredIdPreviousFrameItemCount"]
@@ -9174,12 +8490,10 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, HoveredIdIsDisabled) - 5641usize];
     ["Offset of field: ImGuiContext::ItemUnclipByLog"]
         [::core::mem::offset_of!(ImGuiContext, ItemUnclipByLog) - 5642usize];
-    ["Offset of field: ImGuiContext::ActiveId"]
-        [::core::mem::offset_of!(ImGuiContext, ActiveId) - 5644usize];
+    ["Offset of field: ImGuiContext::ActiveId"][::core::mem::offset_of!(ImGuiContext, ActiveId) - 5644usize];
     ["Offset of field: ImGuiContext::ActiveIdIsAlive"]
         [::core::mem::offset_of!(ImGuiContext, ActiveIdIsAlive) - 5648usize];
-    ["Offset of field: ImGuiContext::ActiveIdTimer"]
-        [::core::mem::offset_of!(ImGuiContext, ActiveIdTimer) - 5652usize];
+    ["Offset of field: ImGuiContext::ActiveIdTimer"][::core::mem::offset_of!(ImGuiContext, ActiveIdTimer) - 5652usize];
     ["Offset of field: ImGuiContext::ActiveIdIsJustActivated"]
         [::core::mem::offset_of!(ImGuiContext, ActiveIdIsJustActivated) - 5656usize];
     ["Offset of field: ImGuiContext::ActiveIdAllowOverlap"]
@@ -9208,8 +8522,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, DeactivatedItemData) - 5696usize];
     ["Offset of field: ImGuiContext::ActiveIdValueOnActivation"]
         [::core::mem::offset_of!(ImGuiContext, ActiveIdValueOnActivation) - 5708usize];
-    ["Offset of field: ImGuiContext::LastActiveId"]
-        [::core::mem::offset_of!(ImGuiContext, LastActiveId) - 5716usize];
+    ["Offset of field: ImGuiContext::LastActiveId"][::core::mem::offset_of!(ImGuiContext, LastActiveId) - 5716usize];
     ["Offset of field: ImGuiContext::LastActiveIdTimer"]
         [::core::mem::offset_of!(ImGuiContext, LastActiveIdTimer) - 5720usize];
     ["Offset of field: ImGuiContext::LastKeyModsChangeTime"]
@@ -9220,8 +8533,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, LastKeyboardKeyPressTime) - 5744usize];
     ["Offset of field: ImGuiContext::KeysMayBeCharInput"]
         [::core::mem::offset_of!(ImGuiContext, KeysMayBeCharInput) - 5752usize];
-    ["Offset of field: ImGuiContext::KeysOwnerData"]
-        [::core::mem::offset_of!(ImGuiContext, KeysOwnerData) - 5772usize];
+    ["Offset of field: ImGuiContext::KeysOwnerData"][::core::mem::offset_of!(ImGuiContext, KeysOwnerData) - 5772usize];
     ["Offset of field: ImGuiContext::KeysRoutingTable"]
         [::core::mem::offset_of!(ImGuiContext, KeysRoutingTable) - 7632usize];
     ["Offset of field: ImGuiContext::ActiveIdUsingNavDirMask"]
@@ -9234,42 +8546,32 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, CurrentFocusScopeId) - 7988usize];
     ["Offset of field: ImGuiContext::CurrentItemFlags"]
         [::core::mem::offset_of!(ImGuiContext, CurrentItemFlags) - 7992usize];
-    ["Offset of field: ImGuiContext::DebugLocateId"]
-        [::core::mem::offset_of!(ImGuiContext, DebugLocateId) - 7996usize];
-    ["Offset of field: ImGuiContext::NextItemData"]
-        [::core::mem::offset_of!(ImGuiContext, NextItemData) - 8000usize];
-    ["Offset of field: ImGuiContext::LastItemData"]
-        [::core::mem::offset_of!(ImGuiContext, LastItemData) - 8056usize];
+    ["Offset of field: ImGuiContext::DebugLocateId"][::core::mem::offset_of!(ImGuiContext, DebugLocateId) - 7996usize];
+    ["Offset of field: ImGuiContext::NextItemData"][::core::mem::offset_of!(ImGuiContext, NextItemData) - 8000usize];
+    ["Offset of field: ImGuiContext::LastItemData"][::core::mem::offset_of!(ImGuiContext, LastItemData) - 8056usize];
     ["Offset of field: ImGuiContext::NextWindowData"]
         [::core::mem::offset_of!(ImGuiContext, NextWindowData) - 8136usize];
     ["Offset of field: ImGuiContext::DebugShowGroupRects"]
         [::core::mem::offset_of!(ImGuiContext, DebugShowGroupRects) - 8296usize];
     ["Offset of field: ImGuiContext::DebugFlashStyleColorIdx"]
         [::core::mem::offset_of!(ImGuiContext, DebugFlashStyleColorIdx) - 8300usize];
-    ["Offset of field: ImGuiContext::ColorStack"]
-        [::core::mem::offset_of!(ImGuiContext, ColorStack) - 8304usize];
-    ["Offset of field: ImGuiContext::StyleVarStack"]
-        [::core::mem::offset_of!(ImGuiContext, StyleVarStack) - 8320usize];
-    ["Offset of field: ImGuiContext::FontStack"]
-        [::core::mem::offset_of!(ImGuiContext, FontStack) - 8336usize];
+    ["Offset of field: ImGuiContext::ColorStack"][::core::mem::offset_of!(ImGuiContext, ColorStack) - 8304usize];
+    ["Offset of field: ImGuiContext::StyleVarStack"][::core::mem::offset_of!(ImGuiContext, StyleVarStack) - 8320usize];
+    ["Offset of field: ImGuiContext::FontStack"][::core::mem::offset_of!(ImGuiContext, FontStack) - 8336usize];
     ["Offset of field: ImGuiContext::FocusScopeStack"]
         [::core::mem::offset_of!(ImGuiContext, FocusScopeStack) - 8352usize];
     ["Offset of field: ImGuiContext::ItemFlagsStack"]
         [::core::mem::offset_of!(ImGuiContext, ItemFlagsStack) - 8368usize];
-    ["Offset of field: ImGuiContext::GroupStack"]
-        [::core::mem::offset_of!(ImGuiContext, GroupStack) - 8384usize];
+    ["Offset of field: ImGuiContext::GroupStack"][::core::mem::offset_of!(ImGuiContext, GroupStack) - 8384usize];
     ["Offset of field: ImGuiContext::OpenPopupStack"]
         [::core::mem::offset_of!(ImGuiContext, OpenPopupStack) - 8400usize];
     ["Offset of field: ImGuiContext::BeginPopupStack"]
         [::core::mem::offset_of!(ImGuiContext, BeginPopupStack) - 8416usize];
-    ["Offset of field: ImGuiContext::TreeNodeStack"]
-        [::core::mem::offset_of!(ImGuiContext, TreeNodeStack) - 8432usize];
-    ["Offset of field: ImGuiContext::Viewports"]
-        [::core::mem::offset_of!(ImGuiContext, Viewports) - 8448usize];
+    ["Offset of field: ImGuiContext::TreeNodeStack"][::core::mem::offset_of!(ImGuiContext, TreeNodeStack) - 8432usize];
+    ["Offset of field: ImGuiContext::Viewports"][::core::mem::offset_of!(ImGuiContext, Viewports) - 8448usize];
     ["Offset of field: ImGuiContext::CurrentViewport"]
         [::core::mem::offset_of!(ImGuiContext, CurrentViewport) - 8464usize];
-    ["Offset of field: ImGuiContext::MouseViewport"]
-        [::core::mem::offset_of!(ImGuiContext, MouseViewport) - 8472usize];
+    ["Offset of field: ImGuiContext::MouseViewport"][::core::mem::offset_of!(ImGuiContext, MouseViewport) - 8472usize];
     ["Offset of field: ImGuiContext::MouseLastHoveredViewport"]
         [::core::mem::offset_of!(ImGuiContext, MouseLastHoveredViewport) - 8480usize];
     ["Offset of field: ImGuiContext::PlatformLastFocusedViewportId"]
@@ -9290,26 +8592,20 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, NavHighlightItemUnderNav) - 8573usize];
     ["Offset of field: ImGuiContext::NavMousePosDirty"]
         [::core::mem::offset_of!(ImGuiContext, NavMousePosDirty) - 8574usize];
-    ["Offset of field: ImGuiContext::NavIdIsAlive"]
-        [::core::mem::offset_of!(ImGuiContext, NavIdIsAlive) - 8575usize];
-    ["Offset of field: ImGuiContext::NavId"]
-        [::core::mem::offset_of!(ImGuiContext, NavId) - 8576usize];
-    ["Offset of field: ImGuiContext::NavWindow"]
-        [::core::mem::offset_of!(ImGuiContext, NavWindow) - 8584usize];
+    ["Offset of field: ImGuiContext::NavIdIsAlive"][::core::mem::offset_of!(ImGuiContext, NavIdIsAlive) - 8575usize];
+    ["Offset of field: ImGuiContext::NavId"][::core::mem::offset_of!(ImGuiContext, NavId) - 8576usize];
+    ["Offset of field: ImGuiContext::NavWindow"][::core::mem::offset_of!(ImGuiContext, NavWindow) - 8584usize];
     ["Offset of field: ImGuiContext::NavFocusScopeId"]
         [::core::mem::offset_of!(ImGuiContext, NavFocusScopeId) - 8592usize];
-    ["Offset of field: ImGuiContext::NavLayer"]
-        [::core::mem::offset_of!(ImGuiContext, NavLayer) - 8596usize];
-    ["Offset of field: ImGuiContext::NavActivateId"]
-        [::core::mem::offset_of!(ImGuiContext, NavActivateId) - 8600usize];
+    ["Offset of field: ImGuiContext::NavLayer"][::core::mem::offset_of!(ImGuiContext, NavLayer) - 8596usize];
+    ["Offset of field: ImGuiContext::NavActivateId"][::core::mem::offset_of!(ImGuiContext, NavActivateId) - 8600usize];
     ["Offset of field: ImGuiContext::NavActivateDownId"]
         [::core::mem::offset_of!(ImGuiContext, NavActivateDownId) - 8604usize];
     ["Offset of field: ImGuiContext::NavActivatePressedId"]
         [::core::mem::offset_of!(ImGuiContext, NavActivatePressedId) - 8608usize];
     ["Offset of field: ImGuiContext::NavActivateFlags"]
         [::core::mem::offset_of!(ImGuiContext, NavActivateFlags) - 8612usize];
-    ["Offset of field: ImGuiContext::NavFocusRoute"]
-        [::core::mem::offset_of!(ImGuiContext, NavFocusRoute) - 8616usize];
+    ["Offset of field: ImGuiContext::NavFocusRoute"][::core::mem::offset_of!(ImGuiContext, NavFocusRoute) - 8616usize];
     ["Offset of field: ImGuiContext::NavHighlightActivatedId"]
         [::core::mem::offset_of!(ImGuiContext, NavHighlightActivatedId) - 8632usize];
     ["Offset of field: ImGuiContext::NavHighlightActivatedTimer"]
@@ -9324,28 +8620,24 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, NavLastValidSelectionUserData) - 8656usize];
     ["Offset of field: ImGuiContext::NavCursorHideFrames"]
         [::core::mem::offset_of!(ImGuiContext, NavCursorHideFrames) - 8664usize];
-    ["Offset of field: ImGuiContext::NavAnyRequest"]
-        [::core::mem::offset_of!(ImGuiContext, NavAnyRequest) - 8665usize];
+    ["Offset of field: ImGuiContext::NavAnyRequest"][::core::mem::offset_of!(ImGuiContext, NavAnyRequest) - 8665usize];
     ["Offset of field: ImGuiContext::NavInitRequest"]
         [::core::mem::offset_of!(ImGuiContext, NavInitRequest) - 8666usize];
     ["Offset of field: ImGuiContext::NavInitRequestFromMove"]
         [::core::mem::offset_of!(ImGuiContext, NavInitRequestFromMove) - 8667usize];
-    ["Offset of field: ImGuiContext::NavInitResult"]
-        [::core::mem::offset_of!(ImGuiContext, NavInitResult) - 8672usize];
+    ["Offset of field: ImGuiContext::NavInitResult"][::core::mem::offset_of!(ImGuiContext, NavInitResult) - 8672usize];
     ["Offset of field: ImGuiContext::NavMoveSubmitted"]
         [::core::mem::offset_of!(ImGuiContext, NavMoveSubmitted) - 8728usize];
     ["Offset of field: ImGuiContext::NavMoveScoringItems"]
         [::core::mem::offset_of!(ImGuiContext, NavMoveScoringItems) - 8729usize];
     ["Offset of field: ImGuiContext::NavMoveForwardToNextFrame"]
         [::core::mem::offset_of!(ImGuiContext, NavMoveForwardToNextFrame) - 8730usize];
-    ["Offset of field: ImGuiContext::NavMoveFlags"]
-        [::core::mem::offset_of!(ImGuiContext, NavMoveFlags) - 8732usize];
+    ["Offset of field: ImGuiContext::NavMoveFlags"][::core::mem::offset_of!(ImGuiContext, NavMoveFlags) - 8732usize];
     ["Offset of field: ImGuiContext::NavMoveScrollFlags"]
         [::core::mem::offset_of!(ImGuiContext, NavMoveScrollFlags) - 8736usize];
     ["Offset of field: ImGuiContext::NavMoveKeyMods"]
         [::core::mem::offset_of!(ImGuiContext, NavMoveKeyMods) - 8740usize];
-    ["Offset of field: ImGuiContext::NavMoveDir"]
-        [::core::mem::offset_of!(ImGuiContext, NavMoveDir) - 8744usize];
+    ["Offset of field: ImGuiContext::NavMoveDir"][::core::mem::offset_of!(ImGuiContext, NavMoveDir) - 8744usize];
     ["Offset of field: ImGuiContext::NavMoveDirForDebug"]
         [::core::mem::offset_of!(ImGuiContext, NavMoveDirForDebug) - 8748usize];
     ["Offset of field: ImGuiContext::NavMoveClipDir"]
@@ -9356,8 +8648,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, NavScoringNoClipRect) - 8772usize];
     ["Offset of field: ImGuiContext::NavScoringDebugCount"]
         [::core::mem::offset_of!(ImGuiContext, NavScoringDebugCount) - 8788usize];
-    ["Offset of field: ImGuiContext::NavTabbingDir"]
-        [::core::mem::offset_of!(ImGuiContext, NavTabbingDir) - 8792usize];
+    ["Offset of field: ImGuiContext::NavTabbingDir"][::core::mem::offset_of!(ImGuiContext, NavTabbingDir) - 8792usize];
     ["Offset of field: ImGuiContext::NavTabbingCounter"]
         [::core::mem::offset_of!(ImGuiContext, NavTabbingCounter) - 8796usize];
     ["Offset of field: ImGuiContext::NavMoveResultLocal"]
@@ -9406,8 +8697,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, NavWindowingAccumDeltaPos) - 9100usize];
     ["Offset of field: ImGuiContext::NavWindowingAccumDeltaSize"]
         [::core::mem::offset_of!(ImGuiContext, NavWindowingAccumDeltaSize) - 9108usize];
-    ["Offset of field: ImGuiContext::DimBgRatio"]
-        [::core::mem::offset_of!(ImGuiContext, DimBgRatio) - 9116usize];
+    ["Offset of field: ImGuiContext::DimBgRatio"][::core::mem::offset_of!(ImGuiContext, DimBgRatio) - 9116usize];
     ["Offset of field: ImGuiContext::DragDropActive"]
         [::core::mem::offset_of!(ImGuiContext, DragDropActive) - 9120usize];
     ["Offset of field: ImGuiContext::DragDropWithinSource"]
@@ -9450,24 +8740,20 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, ClipperTempDataStacked) - 9296usize];
     ["Offset of field: ImGuiContext::ClipperTempData"]
         [::core::mem::offset_of!(ImGuiContext, ClipperTempData) - 9304usize];
-    ["Offset of field: ImGuiContext::CurrentTable"]
-        [::core::mem::offset_of!(ImGuiContext, CurrentTable) - 9320usize];
+    ["Offset of field: ImGuiContext::CurrentTable"][::core::mem::offset_of!(ImGuiContext, CurrentTable) - 9320usize];
     ["Offset of field: ImGuiContext::DebugBreakInTable"]
         [::core::mem::offset_of!(ImGuiContext, DebugBreakInTable) - 9328usize];
     ["Offset of field: ImGuiContext::TablesTempDataStacked"]
         [::core::mem::offset_of!(ImGuiContext, TablesTempDataStacked) - 9332usize];
     ["Offset of field: ImGuiContext::TablesTempData"]
         [::core::mem::offset_of!(ImGuiContext, TablesTempData) - 9336usize];
-    ["Offset of field: ImGuiContext::Tables"]
-        [::core::mem::offset_of!(ImGuiContext, Tables) - 9352usize];
+    ["Offset of field: ImGuiContext::Tables"][::core::mem::offset_of!(ImGuiContext, Tables) - 9352usize];
     ["Offset of field: ImGuiContext::TablesLastTimeActive"]
         [::core::mem::offset_of!(ImGuiContext, TablesLastTimeActive) - 9392usize];
     ["Offset of field: ImGuiContext::DrawChannelsTempMergeBuffer"]
         [::core::mem::offset_of!(ImGuiContext, DrawChannelsTempMergeBuffer) - 9408usize];
-    ["Offset of field: ImGuiContext::CurrentTabBar"]
-        [::core::mem::offset_of!(ImGuiContext, CurrentTabBar) - 9424usize];
-    ["Offset of field: ImGuiContext::TabBars"]
-        [::core::mem::offset_of!(ImGuiContext, TabBars) - 9432usize];
+    ["Offset of field: ImGuiContext::CurrentTabBar"][::core::mem::offset_of!(ImGuiContext, CurrentTabBar) - 9424usize];
+    ["Offset of field: ImGuiContext::TabBars"][::core::mem::offset_of!(ImGuiContext, TabBars) - 9432usize];
     ["Offset of field: ImGuiContext::CurrentTabBarStack"]
         [::core::mem::offset_of!(ImGuiContext, CurrentTabBarStack) - 9472usize];
     ["Offset of field: ImGuiContext::ShrinkWidthBuffer"]
@@ -9494,8 +8780,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, HoverItemUnlockedStationaryId) - 9696usize];
     ["Offset of field: ImGuiContext::HoverWindowUnlockedStationaryId"]
         [::core::mem::offset_of!(ImGuiContext, HoverWindowUnlockedStationaryId) - 9700usize];
-    ["Offset of field: ImGuiContext::MouseCursor"]
-        [::core::mem::offset_of!(ImGuiContext, MouseCursor) - 9704usize];
+    ["Offset of field: ImGuiContext::MouseCursor"][::core::mem::offset_of!(ImGuiContext, MouseCursor) - 9704usize];
     ["Offset of field: ImGuiContext::MouseStationaryTimer"]
         [::core::mem::offset_of!(ImGuiContext, MouseStationaryTimer) - 9708usize];
     ["Offset of field: ImGuiContext::MouseLastValidPos"]
@@ -9510,8 +8795,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, InputTextPasswordFontBackupBaked) - 9896usize];
     ["Offset of field: ImGuiContext::InputTextPasswordFontBackupFlags"]
         [::core::mem::offset_of!(ImGuiContext, InputTextPasswordFontBackupFlags) - 10000usize];
-    ["Offset of field: ImGuiContext::TempInputId"]
-        [::core::mem::offset_of!(ImGuiContext, TempInputId) - 10004usize];
+    ["Offset of field: ImGuiContext::TempInputId"][::core::mem::offset_of!(ImGuiContext, TempInputId) - 10004usize];
     ["Offset of field: ImGuiContext::DataTypeZeroValue"]
         [::core::mem::offset_of!(ImGuiContext, DataTypeZeroValue) - 10008usize];
     ["Offset of field: ImGuiContext::BeginMenuDepth"]
@@ -9572,10 +8856,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, PlatformImeData) - 10312usize];
     ["Offset of field: ImGuiContext::PlatformImeDataPrev"]
         [::core::mem::offset_of!(ImGuiContext, PlatformImeDataPrev) - 10332usize];
-    ["Offset of field: ImGuiContext::UserTextures"]
-        [::core::mem::offset_of!(ImGuiContext, UserTextures) - 10352usize];
-    ["Offset of field: ImGuiContext::DockContext"]
-        [::core::mem::offset_of!(ImGuiContext, DockContext) - 10368usize];
+    ["Offset of field: ImGuiContext::UserTextures"][::core::mem::offset_of!(ImGuiContext, UserTextures) - 10352usize];
+    ["Offset of field: ImGuiContext::DockContext"][::core::mem::offset_of!(ImGuiContext, DockContext) - 10368usize];
     ["Offset of field: ImGuiContext::DockNodeWindowMenuHandler"]
         [::core::mem::offset_of!(ImGuiContext, DockNodeWindowMenuHandler) - 10424usize];
     ["Offset of field: ImGuiContext::SettingsLoaded"]
@@ -9590,44 +8872,31 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, SettingsWindows) - 10472usize];
     ["Offset of field: ImGuiContext::SettingsTables"]
         [::core::mem::offset_of!(ImGuiContext, SettingsTables) - 10488usize];
-    ["Offset of field: ImGuiContext::Hooks"]
-        [::core::mem::offset_of!(ImGuiContext, Hooks) - 10504usize];
-    ["Offset of field: ImGuiContext::HookIdNext"]
-        [::core::mem::offset_of!(ImGuiContext, HookIdNext) - 10520usize];
+    ["Offset of field: ImGuiContext::Hooks"][::core::mem::offset_of!(ImGuiContext, Hooks) - 10504usize];
+    ["Offset of field: ImGuiContext::HookIdNext"][::core::mem::offset_of!(ImGuiContext, HookIdNext) - 10520usize];
     ["Offset of field: ImGuiContext::LocalizationTable"]
         [::core::mem::offset_of!(ImGuiContext, LocalizationTable) - 10528usize];
-    ["Offset of field: ImGuiContext::LogEnabled"]
-        [::core::mem::offset_of!(ImGuiContext, LogEnabled) - 10632usize];
-    ["Offset of field: ImGuiContext::LogFlags"]
-        [::core::mem::offset_of!(ImGuiContext, LogFlags) - 10636usize];
-    ["Offset of field: ImGuiContext::LogWindow"]
-        [::core::mem::offset_of!(ImGuiContext, LogWindow) - 10640usize];
-    ["Offset of field: ImGuiContext::LogFile"]
-        [::core::mem::offset_of!(ImGuiContext, LogFile) - 10648usize];
-    ["Offset of field: ImGuiContext::LogBuffer"]
-        [::core::mem::offset_of!(ImGuiContext, LogBuffer) - 10656usize];
-    ["Offset of field: ImGuiContext::LogNextPrefix"]
-        [::core::mem::offset_of!(ImGuiContext, LogNextPrefix) - 10672usize];
-    ["Offset of field: ImGuiContext::LogNextSuffix"]
-        [::core::mem::offset_of!(ImGuiContext, LogNextSuffix) - 10680usize];
-    ["Offset of field: ImGuiContext::LogLinePosY"]
-        [::core::mem::offset_of!(ImGuiContext, LogLinePosY) - 10688usize];
+    ["Offset of field: ImGuiContext::LogEnabled"][::core::mem::offset_of!(ImGuiContext, LogEnabled) - 10632usize];
+    ["Offset of field: ImGuiContext::LogFlags"][::core::mem::offset_of!(ImGuiContext, LogFlags) - 10636usize];
+    ["Offset of field: ImGuiContext::LogWindow"][::core::mem::offset_of!(ImGuiContext, LogWindow) - 10640usize];
+    ["Offset of field: ImGuiContext::LogFile"][::core::mem::offset_of!(ImGuiContext, LogFile) - 10648usize];
+    ["Offset of field: ImGuiContext::LogBuffer"][::core::mem::offset_of!(ImGuiContext, LogBuffer) - 10656usize];
+    ["Offset of field: ImGuiContext::LogNextPrefix"][::core::mem::offset_of!(ImGuiContext, LogNextPrefix) - 10672usize];
+    ["Offset of field: ImGuiContext::LogNextSuffix"][::core::mem::offset_of!(ImGuiContext, LogNextSuffix) - 10680usize];
+    ["Offset of field: ImGuiContext::LogLinePosY"][::core::mem::offset_of!(ImGuiContext, LogLinePosY) - 10688usize];
     ["Offset of field: ImGuiContext::LogLineFirstItem"]
         [::core::mem::offset_of!(ImGuiContext, LogLineFirstItem) - 10692usize];
-    ["Offset of field: ImGuiContext::LogDepthRef"]
-        [::core::mem::offset_of!(ImGuiContext, LogDepthRef) - 10696usize];
+    ["Offset of field: ImGuiContext::LogDepthRef"][::core::mem::offset_of!(ImGuiContext, LogDepthRef) - 10696usize];
     ["Offset of field: ImGuiContext::LogDepthToExpand"]
         [::core::mem::offset_of!(ImGuiContext, LogDepthToExpand) - 10700usize];
     ["Offset of field: ImGuiContext::LogDepthToExpandDefault"]
         [::core::mem::offset_of!(ImGuiContext, LogDepthToExpandDefault) - 10704usize];
-    ["Offset of field: ImGuiContext::ErrorCallback"]
-        [::core::mem::offset_of!(ImGuiContext, ErrorCallback) - 10712usize];
+    ["Offset of field: ImGuiContext::ErrorCallback"][::core::mem::offset_of!(ImGuiContext, ErrorCallback) - 10712usize];
     ["Offset of field: ImGuiContext::ErrorCallbackUserData"]
         [::core::mem::offset_of!(ImGuiContext, ErrorCallbackUserData) - 10720usize];
     ["Offset of field: ImGuiContext::ErrorTooltipLockedPos"]
         [::core::mem::offset_of!(ImGuiContext, ErrorTooltipLockedPos) - 10728usize];
-    ["Offset of field: ImGuiContext::ErrorFirst"]
-        [::core::mem::offset_of!(ImGuiContext, ErrorFirst) - 10736usize];
+    ["Offset of field: ImGuiContext::ErrorFirst"][::core::mem::offset_of!(ImGuiContext, ErrorFirst) - 10736usize];
     ["Offset of field: ImGuiContext::ErrorCountCurrentFrame"]
         [::core::mem::offset_of!(ImGuiContext, ErrorCountCurrentFrame) - 10740usize];
     ["Offset of field: ImGuiContext::StackSizesInNewFrame"]
@@ -9636,12 +8905,9 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, StackSizesInBeginForCurrentWindow) - 10768usize];
     ["Offset of field: ImGuiContext::DebugDrawIdConflictsCount"]
         [::core::mem::offset_of!(ImGuiContext, DebugDrawIdConflictsCount) - 10776usize];
-    ["Offset of field: ImGuiContext::DebugLogFlags"]
-        [::core::mem::offset_of!(ImGuiContext, DebugLogFlags) - 10780usize];
-    ["Offset of field: ImGuiContext::DebugLogBuf"]
-        [::core::mem::offset_of!(ImGuiContext, DebugLogBuf) - 10784usize];
-    ["Offset of field: ImGuiContext::DebugLogIndex"]
-        [::core::mem::offset_of!(ImGuiContext, DebugLogIndex) - 10800usize];
+    ["Offset of field: ImGuiContext::DebugLogFlags"][::core::mem::offset_of!(ImGuiContext, DebugLogFlags) - 10780usize];
+    ["Offset of field: ImGuiContext::DebugLogBuf"][::core::mem::offset_of!(ImGuiContext, DebugLogBuf) - 10784usize];
+    ["Offset of field: ImGuiContext::DebugLogIndex"][::core::mem::offset_of!(ImGuiContext, DebugLogIndex) - 10800usize];
     ["Offset of field: ImGuiContext::DebugLogSkippedErrors"]
         [::core::mem::offset_of!(ImGuiContext, DebugLogSkippedErrors) - 10824usize];
     ["Offset of field: ImGuiContext::DebugLogAutoDisableFlags"]
@@ -9688,8 +8954,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiContext, WantCaptureKeyboardNextFrame) - 11304usize];
     ["Offset of field: ImGuiContext::WantTextInputNextFrame"]
         [::core::mem::offset_of!(ImGuiContext, WantTextInputNextFrame) - 11308usize];
-    ["Offset of field: ImGuiContext::TempBuffer"]
-        [::core::mem::offset_of!(ImGuiContext, TempBuffer) - 11312usize];
+    ["Offset of field: ImGuiContext::TempBuffer"][::core::mem::offset_of!(ImGuiContext, TempBuffer) - 11312usize];
     ["Offset of field: ImGuiContext::TempKeychordName"]
         [::core::mem::offset_of!(ImGuiContext, TempKeychordName) - 11328usize];
 };
@@ -9737,9 +9002,7 @@ impl ImGuiContext {
         }
     }
     #[inline]
-    pub fn new_bitfield_1(
-        ActiveIdMouseButton: ::core::ffi::c_int,
-    ) -> __BindgenBitfieldUnit<[u8; 1usize]> {
+    pub fn new_bitfield_1(ActiveIdMouseButton: ::core::ffi::c_int) -> __BindgenBitfieldUnit<[u8; 1usize]> {
         let mut __bindgen_bitfield_unit: __BindgenBitfieldUnit<[u8; 1usize]> = Default::default();
         __bindgen_bitfield_unit.set(0usize, 8u8, {
             let ActiveIdMouseButton: u32 = unsafe { ::core::mem::transmute(ActiveIdMouseButton) };
@@ -9820,8 +9083,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiWindowTempData, IsSameLine) - 64usize];
     ["Offset of field: ImGuiWindowTempData::IsSetPos"]
         [::core::mem::offset_of!(ImGuiWindowTempData, IsSetPos) - 65usize];
-    ["Offset of field: ImGuiWindowTempData::Indent"]
-        [::core::mem::offset_of!(ImGuiWindowTempData, Indent) - 68usize];
+    ["Offset of field: ImGuiWindowTempData::Indent"][::core::mem::offset_of!(ImGuiWindowTempData, Indent) - 68usize];
     ["Offset of field: ImGuiWindowTempData::ColumnsOffset"]
         [::core::mem::offset_of!(ImGuiWindowTempData, ColumnsOffset) - 72usize];
     ["Offset of field: ImGuiWindowTempData::GroupOffset"]
@@ -9901,10 +9163,8 @@ pub struct ImVector_ImGuiOldColumns {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiOldColumns"]
-        [::core::mem::size_of::<ImVector_ImGuiOldColumns>() - 16usize];
-    ["Alignment of ImVector_ImGuiOldColumns"]
-        [::core::mem::align_of::<ImVector_ImGuiOldColumns>() - 8usize];
+    ["Size of ImVector_ImGuiOldColumns"][::core::mem::size_of::<ImVector_ImGuiOldColumns>() - 16usize];
+    ["Alignment of ImVector_ImGuiOldColumns"][::core::mem::align_of::<ImVector_ImGuiOldColumns>() - 8usize];
     ["Offset of field: ImVector_ImGuiOldColumns::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiOldColumns, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiOldColumns::Capacity"]
@@ -10056,123 +9316,81 @@ const _: () = {
     ["Offset of field: ImGuiWindow::Flags"][::core::mem::offset_of!(ImGuiWindow, Flags) - 20usize];
     ["Offset of field: ImGuiWindow::FlagsPreviousFrame"]
         [::core::mem::offset_of!(ImGuiWindow, FlagsPreviousFrame) - 24usize];
-    ["Offset of field: ImGuiWindow::ChildFlags"]
-        [::core::mem::offset_of!(ImGuiWindow, ChildFlags) - 28usize];
-    ["Offset of field: ImGuiWindow::WindowClass"]
-        [::core::mem::offset_of!(ImGuiWindow, WindowClass) - 32usize];
-    ["Offset of field: ImGuiWindow::Viewport"]
-        [::core::mem::offset_of!(ImGuiWindow, Viewport) - 64usize];
-    ["Offset of field: ImGuiWindow::ViewportId"]
-        [::core::mem::offset_of!(ImGuiWindow, ViewportId) - 72usize];
-    ["Offset of field: ImGuiWindow::ViewportPos"]
-        [::core::mem::offset_of!(ImGuiWindow, ViewportPos) - 76usize];
+    ["Offset of field: ImGuiWindow::ChildFlags"][::core::mem::offset_of!(ImGuiWindow, ChildFlags) - 28usize];
+    ["Offset of field: ImGuiWindow::WindowClass"][::core::mem::offset_of!(ImGuiWindow, WindowClass) - 32usize];
+    ["Offset of field: ImGuiWindow::Viewport"][::core::mem::offset_of!(ImGuiWindow, Viewport) - 64usize];
+    ["Offset of field: ImGuiWindow::ViewportId"][::core::mem::offset_of!(ImGuiWindow, ViewportId) - 72usize];
+    ["Offset of field: ImGuiWindow::ViewportPos"][::core::mem::offset_of!(ImGuiWindow, ViewportPos) - 76usize];
     ["Offset of field: ImGuiWindow::ViewportAllowPlatformMonitorExtend"]
         [::core::mem::offset_of!(ImGuiWindow, ViewportAllowPlatformMonitorExtend) - 84usize];
     ["Offset of field: ImGuiWindow::Pos"][::core::mem::offset_of!(ImGuiWindow, Pos) - 88usize];
     ["Offset of field: ImGuiWindow::Size"][::core::mem::offset_of!(ImGuiWindow, Size) - 96usize];
-    ["Offset of field: ImGuiWindow::SizeFull"]
-        [::core::mem::offset_of!(ImGuiWindow, SizeFull) - 104usize];
-    ["Offset of field: ImGuiWindow::ContentSize"]
-        [::core::mem::offset_of!(ImGuiWindow, ContentSize) - 112usize];
+    ["Offset of field: ImGuiWindow::SizeFull"][::core::mem::offset_of!(ImGuiWindow, SizeFull) - 104usize];
+    ["Offset of field: ImGuiWindow::ContentSize"][::core::mem::offset_of!(ImGuiWindow, ContentSize) - 112usize];
     ["Offset of field: ImGuiWindow::ContentSizeIdeal"]
         [::core::mem::offset_of!(ImGuiWindow, ContentSizeIdeal) - 120usize];
     ["Offset of field: ImGuiWindow::ContentSizeExplicit"]
         [::core::mem::offset_of!(ImGuiWindow, ContentSizeExplicit) - 128usize];
-    ["Offset of field: ImGuiWindow::WindowPadding"]
-        [::core::mem::offset_of!(ImGuiWindow, WindowPadding) - 136usize];
-    ["Offset of field: ImGuiWindow::WindowRounding"]
-        [::core::mem::offset_of!(ImGuiWindow, WindowRounding) - 144usize];
+    ["Offset of field: ImGuiWindow::WindowPadding"][::core::mem::offset_of!(ImGuiWindow, WindowPadding) - 136usize];
+    ["Offset of field: ImGuiWindow::WindowRounding"][::core::mem::offset_of!(ImGuiWindow, WindowRounding) - 144usize];
     ["Offset of field: ImGuiWindow::WindowBorderSize"]
         [::core::mem::offset_of!(ImGuiWindow, WindowBorderSize) - 148usize];
-    ["Offset of field: ImGuiWindow::TitleBarHeight"]
-        [::core::mem::offset_of!(ImGuiWindow, TitleBarHeight) - 152usize];
-    ["Offset of field: ImGuiWindow::MenuBarHeight"]
-        [::core::mem::offset_of!(ImGuiWindow, MenuBarHeight) - 156usize];
-    ["Offset of field: ImGuiWindow::DecoOuterSizeX1"]
-        [::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeX1) - 160usize];
-    ["Offset of field: ImGuiWindow::DecoOuterSizeY1"]
-        [::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeY1) - 164usize];
-    ["Offset of field: ImGuiWindow::DecoOuterSizeX2"]
-        [::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeX2) - 168usize];
-    ["Offset of field: ImGuiWindow::DecoOuterSizeY2"]
-        [::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeY2) - 172usize];
-    ["Offset of field: ImGuiWindow::DecoInnerSizeX1"]
-        [::core::mem::offset_of!(ImGuiWindow, DecoInnerSizeX1) - 176usize];
-    ["Offset of field: ImGuiWindow::DecoInnerSizeY1"]
-        [::core::mem::offset_of!(ImGuiWindow, DecoInnerSizeY1) - 180usize];
-    ["Offset of field: ImGuiWindow::NameBufLen"]
-        [::core::mem::offset_of!(ImGuiWindow, NameBufLen) - 184usize];
-    ["Offset of field: ImGuiWindow::MoveId"]
-        [::core::mem::offset_of!(ImGuiWindow, MoveId) - 188usize];
+    ["Offset of field: ImGuiWindow::TitleBarHeight"][::core::mem::offset_of!(ImGuiWindow, TitleBarHeight) - 152usize];
+    ["Offset of field: ImGuiWindow::MenuBarHeight"][::core::mem::offset_of!(ImGuiWindow, MenuBarHeight) - 156usize];
+    ["Offset of field: ImGuiWindow::DecoOuterSizeX1"][::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeX1) - 160usize];
+    ["Offset of field: ImGuiWindow::DecoOuterSizeY1"][::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeY1) - 164usize];
+    ["Offset of field: ImGuiWindow::DecoOuterSizeX2"][::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeX2) - 168usize];
+    ["Offset of field: ImGuiWindow::DecoOuterSizeY2"][::core::mem::offset_of!(ImGuiWindow, DecoOuterSizeY2) - 172usize];
+    ["Offset of field: ImGuiWindow::DecoInnerSizeX1"][::core::mem::offset_of!(ImGuiWindow, DecoInnerSizeX1) - 176usize];
+    ["Offset of field: ImGuiWindow::DecoInnerSizeY1"][::core::mem::offset_of!(ImGuiWindow, DecoInnerSizeY1) - 180usize];
+    ["Offset of field: ImGuiWindow::NameBufLen"][::core::mem::offset_of!(ImGuiWindow, NameBufLen) - 184usize];
+    ["Offset of field: ImGuiWindow::MoveId"][::core::mem::offset_of!(ImGuiWindow, MoveId) - 188usize];
     ["Offset of field: ImGuiWindow::TabId"][::core::mem::offset_of!(ImGuiWindow, TabId) - 192usize];
-    ["Offset of field: ImGuiWindow::ChildId"]
-        [::core::mem::offset_of!(ImGuiWindow, ChildId) - 196usize];
-    ["Offset of field: ImGuiWindow::PopupId"]
-        [::core::mem::offset_of!(ImGuiWindow, PopupId) - 200usize];
-    ["Offset of field: ImGuiWindow::Scroll"]
-        [::core::mem::offset_of!(ImGuiWindow, Scroll) - 204usize];
-    ["Offset of field: ImGuiWindow::ScrollMax"]
-        [::core::mem::offset_of!(ImGuiWindow, ScrollMax) - 212usize];
-    ["Offset of field: ImGuiWindow::ScrollTarget"]
-        [::core::mem::offset_of!(ImGuiWindow, ScrollTarget) - 220usize];
+    ["Offset of field: ImGuiWindow::ChildId"][::core::mem::offset_of!(ImGuiWindow, ChildId) - 196usize];
+    ["Offset of field: ImGuiWindow::PopupId"][::core::mem::offset_of!(ImGuiWindow, PopupId) - 200usize];
+    ["Offset of field: ImGuiWindow::Scroll"][::core::mem::offset_of!(ImGuiWindow, Scroll) - 204usize];
+    ["Offset of field: ImGuiWindow::ScrollMax"][::core::mem::offset_of!(ImGuiWindow, ScrollMax) - 212usize];
+    ["Offset of field: ImGuiWindow::ScrollTarget"][::core::mem::offset_of!(ImGuiWindow, ScrollTarget) - 220usize];
     ["Offset of field: ImGuiWindow::ScrollTargetCenterRatio"]
         [::core::mem::offset_of!(ImGuiWindow, ScrollTargetCenterRatio) - 228usize];
     ["Offset of field: ImGuiWindow::ScrollTargetEdgeSnapDist"]
         [::core::mem::offset_of!(ImGuiWindow, ScrollTargetEdgeSnapDist) - 236usize];
-    ["Offset of field: ImGuiWindow::ScrollbarSizes"]
-        [::core::mem::offset_of!(ImGuiWindow, ScrollbarSizes) - 244usize];
-    ["Offset of field: ImGuiWindow::ScrollbarX"]
-        [::core::mem::offset_of!(ImGuiWindow, ScrollbarX) - 252usize];
-    ["Offset of field: ImGuiWindow::ScrollbarY"]
-        [::core::mem::offset_of!(ImGuiWindow, ScrollbarY) - 253usize];
+    ["Offset of field: ImGuiWindow::ScrollbarSizes"][::core::mem::offset_of!(ImGuiWindow, ScrollbarSizes) - 244usize];
+    ["Offset of field: ImGuiWindow::ScrollbarX"][::core::mem::offset_of!(ImGuiWindow, ScrollbarX) - 252usize];
+    ["Offset of field: ImGuiWindow::ScrollbarY"][::core::mem::offset_of!(ImGuiWindow, ScrollbarY) - 253usize];
     ["Offset of field: ImGuiWindow::ScrollbarXStabilizeEnabled"]
         [::core::mem::offset_of!(ImGuiWindow, ScrollbarXStabilizeEnabled) - 254usize];
     ["Offset of field: ImGuiWindow::ScrollbarXStabilizeToggledHistory"]
         [::core::mem::offset_of!(ImGuiWindow, ScrollbarXStabilizeToggledHistory) - 255usize];
-    ["Offset of field: ImGuiWindow::ViewportOwned"]
-        [::core::mem::offset_of!(ImGuiWindow, ViewportOwned) - 256usize];
-    ["Offset of field: ImGuiWindow::Active"]
-        [::core::mem::offset_of!(ImGuiWindow, Active) - 257usize];
-    ["Offset of field: ImGuiWindow::WasActive"]
-        [::core::mem::offset_of!(ImGuiWindow, WasActive) - 258usize];
-    ["Offset of field: ImGuiWindow::WriteAccessed"]
-        [::core::mem::offset_of!(ImGuiWindow, WriteAccessed) - 259usize];
-    ["Offset of field: ImGuiWindow::Collapsed"]
-        [::core::mem::offset_of!(ImGuiWindow, Collapsed) - 260usize];
+    ["Offset of field: ImGuiWindow::ViewportOwned"][::core::mem::offset_of!(ImGuiWindow, ViewportOwned) - 256usize];
+    ["Offset of field: ImGuiWindow::Active"][::core::mem::offset_of!(ImGuiWindow, Active) - 257usize];
+    ["Offset of field: ImGuiWindow::WasActive"][::core::mem::offset_of!(ImGuiWindow, WasActive) - 258usize];
+    ["Offset of field: ImGuiWindow::WriteAccessed"][::core::mem::offset_of!(ImGuiWindow, WriteAccessed) - 259usize];
+    ["Offset of field: ImGuiWindow::Collapsed"][::core::mem::offset_of!(ImGuiWindow, Collapsed) - 260usize];
     ["Offset of field: ImGuiWindow::WantCollapseToggle"]
         [::core::mem::offset_of!(ImGuiWindow, WantCollapseToggle) - 261usize];
-    ["Offset of field: ImGuiWindow::SkipItems"]
-        [::core::mem::offset_of!(ImGuiWindow, SkipItems) - 262usize];
-    ["Offset of field: ImGuiWindow::SkipRefresh"]
-        [::core::mem::offset_of!(ImGuiWindow, SkipRefresh) - 263usize];
-    ["Offset of field: ImGuiWindow::Appearing"]
-        [::core::mem::offset_of!(ImGuiWindow, Appearing) - 264usize];
-    ["Offset of field: ImGuiWindow::Hidden"]
-        [::core::mem::offset_of!(ImGuiWindow, Hidden) - 265usize];
+    ["Offset of field: ImGuiWindow::SkipItems"][::core::mem::offset_of!(ImGuiWindow, SkipItems) - 262usize];
+    ["Offset of field: ImGuiWindow::SkipRefresh"][::core::mem::offset_of!(ImGuiWindow, SkipRefresh) - 263usize];
+    ["Offset of field: ImGuiWindow::Appearing"][::core::mem::offset_of!(ImGuiWindow, Appearing) - 264usize];
+    ["Offset of field: ImGuiWindow::Hidden"][::core::mem::offset_of!(ImGuiWindow, Hidden) - 265usize];
     ["Offset of field: ImGuiWindow::IsFallbackWindow"]
         [::core::mem::offset_of!(ImGuiWindow, IsFallbackWindow) - 266usize];
-    ["Offset of field: ImGuiWindow::IsExplicitChild"]
-        [::core::mem::offset_of!(ImGuiWindow, IsExplicitChild) - 267usize];
-    ["Offset of field: ImGuiWindow::HasCloseButton"]
-        [::core::mem::offset_of!(ImGuiWindow, HasCloseButton) - 268usize];
+    ["Offset of field: ImGuiWindow::IsExplicitChild"][::core::mem::offset_of!(ImGuiWindow, IsExplicitChild) - 267usize];
+    ["Offset of field: ImGuiWindow::HasCloseButton"][::core::mem::offset_of!(ImGuiWindow, HasCloseButton) - 268usize];
     ["Offset of field: ImGuiWindow::ResizeBorderHovered"]
         [::core::mem::offset_of!(ImGuiWindow, ResizeBorderHovered) - 269usize];
     ["Offset of field: ImGuiWindow::ResizeBorderHeld"]
         [::core::mem::offset_of!(ImGuiWindow, ResizeBorderHeld) - 270usize];
-    ["Offset of field: ImGuiWindow::BeginCount"]
-        [::core::mem::offset_of!(ImGuiWindow, BeginCount) - 272usize];
+    ["Offset of field: ImGuiWindow::BeginCount"][::core::mem::offset_of!(ImGuiWindow, BeginCount) - 272usize];
     ["Offset of field: ImGuiWindow::BeginCountPreviousFrame"]
         [::core::mem::offset_of!(ImGuiWindow, BeginCountPreviousFrame) - 274usize];
     ["Offset of field: ImGuiWindow::BeginOrderWithinParent"]
         [::core::mem::offset_of!(ImGuiWindow, BeginOrderWithinParent) - 276usize];
     ["Offset of field: ImGuiWindow::BeginOrderWithinContext"]
         [::core::mem::offset_of!(ImGuiWindow, BeginOrderWithinContext) - 278usize];
-    ["Offset of field: ImGuiWindow::FocusOrder"]
-        [::core::mem::offset_of!(ImGuiWindow, FocusOrder) - 280usize];
-    ["Offset of field: ImGuiWindow::AutoFitFramesX"]
-        [::core::mem::offset_of!(ImGuiWindow, AutoFitFramesX) - 282usize];
-    ["Offset of field: ImGuiWindow::AutoFitFramesY"]
-        [::core::mem::offset_of!(ImGuiWindow, AutoFitFramesY) - 283usize];
+    ["Offset of field: ImGuiWindow::FocusOrder"][::core::mem::offset_of!(ImGuiWindow, FocusOrder) - 280usize];
+    ["Offset of field: ImGuiWindow::AutoFitFramesX"][::core::mem::offset_of!(ImGuiWindow, AutoFitFramesX) - 282usize];
+    ["Offset of field: ImGuiWindow::AutoFitFramesY"][::core::mem::offset_of!(ImGuiWindow, AutoFitFramesY) - 283usize];
     ["Offset of field: ImGuiWindow::AutoFitOnlyGrows"]
         [::core::mem::offset_of!(ImGuiWindow, AutoFitOnlyGrows) - 284usize];
     ["Offset of field: ImGuiWindow::AutoPosLastDirection"]
@@ -10185,61 +9403,42 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiWindow, HiddenFramesForRenderOnly) - 294usize];
     ["Offset of field: ImGuiWindow::DisableInputsFrames"]
         [::core::mem::offset_of!(ImGuiWindow, DisableInputsFrames) - 295usize];
-    ["Offset of field: ImGuiWindow::SetWindowPosVal"]
-        [::core::mem::offset_of!(ImGuiWindow, SetWindowPosVal) - 300usize];
+    ["Offset of field: ImGuiWindow::SetWindowPosVal"][::core::mem::offset_of!(ImGuiWindow, SetWindowPosVal) - 300usize];
     ["Offset of field: ImGuiWindow::SetWindowPosPivot"]
         [::core::mem::offset_of!(ImGuiWindow, SetWindowPosPivot) - 308usize];
-    ["Offset of field: ImGuiWindow::IDStack"]
-        [::core::mem::offset_of!(ImGuiWindow, IDStack) - 320usize];
+    ["Offset of field: ImGuiWindow::IDStack"][::core::mem::offset_of!(ImGuiWindow, IDStack) - 320usize];
     ["Offset of field: ImGuiWindow::DC"][::core::mem::offset_of!(ImGuiWindow, DC) - 336usize];
     ["Offset of field: ImGuiWindow::OuterRectClipped"]
         [::core::mem::offset_of!(ImGuiWindow, OuterRectClipped) - 608usize];
-    ["Offset of field: ImGuiWindow::InnerRect"]
-        [::core::mem::offset_of!(ImGuiWindow, InnerRect) - 624usize];
-    ["Offset of field: ImGuiWindow::InnerClipRect"]
-        [::core::mem::offset_of!(ImGuiWindow, InnerClipRect) - 640usize];
-    ["Offset of field: ImGuiWindow::WorkRect"]
-        [::core::mem::offset_of!(ImGuiWindow, WorkRect) - 656usize];
-    ["Offset of field: ImGuiWindow::ParentWorkRect"]
-        [::core::mem::offset_of!(ImGuiWindow, ParentWorkRect) - 672usize];
-    ["Offset of field: ImGuiWindow::ClipRect"]
-        [::core::mem::offset_of!(ImGuiWindow, ClipRect) - 688usize];
+    ["Offset of field: ImGuiWindow::InnerRect"][::core::mem::offset_of!(ImGuiWindow, InnerRect) - 624usize];
+    ["Offset of field: ImGuiWindow::InnerClipRect"][::core::mem::offset_of!(ImGuiWindow, InnerClipRect) - 640usize];
+    ["Offset of field: ImGuiWindow::WorkRect"][::core::mem::offset_of!(ImGuiWindow, WorkRect) - 656usize];
+    ["Offset of field: ImGuiWindow::ParentWorkRect"][::core::mem::offset_of!(ImGuiWindow, ParentWorkRect) - 672usize];
+    ["Offset of field: ImGuiWindow::ClipRect"][::core::mem::offset_of!(ImGuiWindow, ClipRect) - 688usize];
     ["Offset of field: ImGuiWindow::ContentRegionRect"]
         [::core::mem::offset_of!(ImGuiWindow, ContentRegionRect) - 704usize];
-    ["Offset of field: ImGuiWindow::HitTestHoleSize"]
-        [::core::mem::offset_of!(ImGuiWindow, HitTestHoleSize) - 720usize];
+    ["Offset of field: ImGuiWindow::HitTestHoleSize"][::core::mem::offset_of!(ImGuiWindow, HitTestHoleSize) - 720usize];
     ["Offset of field: ImGuiWindow::HitTestHoleOffset"]
         [::core::mem::offset_of!(ImGuiWindow, HitTestHoleOffset) - 724usize];
-    ["Offset of field: ImGuiWindow::LastFrameActive"]
-        [::core::mem::offset_of!(ImGuiWindow, LastFrameActive) - 728usize];
+    ["Offset of field: ImGuiWindow::LastFrameActive"][::core::mem::offset_of!(ImGuiWindow, LastFrameActive) - 728usize];
     ["Offset of field: ImGuiWindow::LastFrameJustFocused"]
         [::core::mem::offset_of!(ImGuiWindow, LastFrameJustFocused) - 732usize];
-    ["Offset of field: ImGuiWindow::LastTimeActive"]
-        [::core::mem::offset_of!(ImGuiWindow, LastTimeActive) - 736usize];
+    ["Offset of field: ImGuiWindow::LastTimeActive"][::core::mem::offset_of!(ImGuiWindow, LastTimeActive) - 736usize];
     ["Offset of field: ImGuiWindow::ItemWidthDefault"]
         [::core::mem::offset_of!(ImGuiWindow, ItemWidthDefault) - 740usize];
-    ["Offset of field: ImGuiWindow::StateStorage"]
-        [::core::mem::offset_of!(ImGuiWindow, StateStorage) - 744usize];
-    ["Offset of field: ImGuiWindow::ColumnsStorage"]
-        [::core::mem::offset_of!(ImGuiWindow, ColumnsStorage) - 760usize];
-    ["Offset of field: ImGuiWindow::FontWindowScale"]
-        [::core::mem::offset_of!(ImGuiWindow, FontWindowScale) - 776usize];
+    ["Offset of field: ImGuiWindow::StateStorage"][::core::mem::offset_of!(ImGuiWindow, StateStorage) - 744usize];
+    ["Offset of field: ImGuiWindow::ColumnsStorage"][::core::mem::offset_of!(ImGuiWindow, ColumnsStorage) - 760usize];
+    ["Offset of field: ImGuiWindow::FontWindowScale"][::core::mem::offset_of!(ImGuiWindow, FontWindowScale) - 776usize];
     ["Offset of field: ImGuiWindow::FontWindowScaleParents"]
         [::core::mem::offset_of!(ImGuiWindow, FontWindowScaleParents) - 780usize];
-    ["Offset of field: ImGuiWindow::FontRefSize"]
-        [::core::mem::offset_of!(ImGuiWindow, FontRefSize) - 784usize];
-    ["Offset of field: ImGuiWindow::SettingsOffset"]
-        [::core::mem::offset_of!(ImGuiWindow, SettingsOffset) - 788usize];
-    ["Offset of field: ImGuiWindow::DrawList"]
-        [::core::mem::offset_of!(ImGuiWindow, DrawList) - 792usize];
-    ["Offset of field: ImGuiWindow::DrawListInst"]
-        [::core::mem::offset_of!(ImGuiWindow, DrawListInst) - 800usize];
-    ["Offset of field: ImGuiWindow::ParentWindow"]
-        [::core::mem::offset_of!(ImGuiWindow, ParentWindow) - 1024usize];
+    ["Offset of field: ImGuiWindow::FontRefSize"][::core::mem::offset_of!(ImGuiWindow, FontRefSize) - 784usize];
+    ["Offset of field: ImGuiWindow::SettingsOffset"][::core::mem::offset_of!(ImGuiWindow, SettingsOffset) - 788usize];
+    ["Offset of field: ImGuiWindow::DrawList"][::core::mem::offset_of!(ImGuiWindow, DrawList) - 792usize];
+    ["Offset of field: ImGuiWindow::DrawListInst"][::core::mem::offset_of!(ImGuiWindow, DrawListInst) - 800usize];
+    ["Offset of field: ImGuiWindow::ParentWindow"][::core::mem::offset_of!(ImGuiWindow, ParentWindow) - 1024usize];
     ["Offset of field: ImGuiWindow::ParentWindowInBeginStack"]
         [::core::mem::offset_of!(ImGuiWindow, ParentWindowInBeginStack) - 1032usize];
-    ["Offset of field: ImGuiWindow::RootWindow"]
-        [::core::mem::offset_of!(ImGuiWindow, RootWindow) - 1040usize];
+    ["Offset of field: ImGuiWindow::RootWindow"][::core::mem::offset_of!(ImGuiWindow, RootWindow) - 1040usize];
     ["Offset of field: ImGuiWindow::RootWindowPopupTree"]
         [::core::mem::offset_of!(ImGuiWindow, RootWindowPopupTree) - 1048usize];
     ["Offset of field: ImGuiWindow::RootWindowDockTree"]
@@ -10252,10 +9451,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiWindow, ParentWindowForFocusRoute) - 1080usize];
     ["Offset of field: ImGuiWindow::NavLastChildNavWindow"]
         [::core::mem::offset_of!(ImGuiWindow, NavLastChildNavWindow) - 1088usize];
-    ["Offset of field: ImGuiWindow::NavLastIds"]
-        [::core::mem::offset_of!(ImGuiWindow, NavLastIds) - 1096usize];
-    ["Offset of field: ImGuiWindow::NavRectRel"]
-        [::core::mem::offset_of!(ImGuiWindow, NavRectRel) - 1104usize];
+    ["Offset of field: ImGuiWindow::NavLastIds"][::core::mem::offset_of!(ImGuiWindow, NavLastIds) - 1096usize];
+    ["Offset of field: ImGuiWindow::NavRectRel"][::core::mem::offset_of!(ImGuiWindow, NavRectRel) - 1104usize];
     ["Offset of field: ImGuiWindow::NavPreferredScoringPosRel"]
         [::core::mem::offset_of!(ImGuiWindow, NavPreferredScoringPosRel) - 1136usize];
     ["Offset of field: ImGuiWindow::NavRootFocusScopeId"]
@@ -10266,16 +9463,11 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiWindow, MemoryDrawListVtxCapacity) - 1160usize];
     ["Offset of field: ImGuiWindow::MemoryCompacted"]
         [::core::mem::offset_of!(ImGuiWindow, MemoryCompacted) - 1164usize];
-    ["Offset of field: ImGuiWindow::DockOrder"]
-        [::core::mem::offset_of!(ImGuiWindow, DockOrder) - 1166usize];
-    ["Offset of field: ImGuiWindow::DockStyle"]
-        [::core::mem::offset_of!(ImGuiWindow, DockStyle) - 1168usize];
-    ["Offset of field: ImGuiWindow::DockNode"]
-        [::core::mem::offset_of!(ImGuiWindow, DockNode) - 1200usize];
-    ["Offset of field: ImGuiWindow::DockNodeAsHost"]
-        [::core::mem::offset_of!(ImGuiWindow, DockNodeAsHost) - 1208usize];
-    ["Offset of field: ImGuiWindow::DockId"]
-        [::core::mem::offset_of!(ImGuiWindow, DockId) - 1216usize];
+    ["Offset of field: ImGuiWindow::DockOrder"][::core::mem::offset_of!(ImGuiWindow, DockOrder) - 1166usize];
+    ["Offset of field: ImGuiWindow::DockStyle"][::core::mem::offset_of!(ImGuiWindow, DockStyle) - 1168usize];
+    ["Offset of field: ImGuiWindow::DockNode"][::core::mem::offset_of!(ImGuiWindow, DockNode) - 1200usize];
+    ["Offset of field: ImGuiWindow::DockNodeAsHost"][::core::mem::offset_of!(ImGuiWindow, DockNodeAsHost) - 1208usize];
+    ["Offset of field: ImGuiWindow::DockId"][::core::mem::offset_of!(ImGuiWindow, DockId) - 1216usize];
 };
 impl Default for ImGuiWindow {
     fn default() -> Self {
@@ -10428,23 +9620,19 @@ impl ImGuiWindow {
     ) -> __BindgenBitfieldUnit<[u8; 4usize]> {
         let mut __bindgen_bitfield_unit: __BindgenBitfieldUnit<[u8; 4usize]> = Default::default();
         __bindgen_bitfield_unit.set(0usize, 8u8, {
-            let SetWindowPosAllowFlags: u32 =
-                unsafe { ::core::mem::transmute(SetWindowPosAllowFlags) };
+            let SetWindowPosAllowFlags: u32 = unsafe { ::core::mem::transmute(SetWindowPosAllowFlags) };
             SetWindowPosAllowFlags as u64
         });
         __bindgen_bitfield_unit.set(8usize, 8u8, {
-            let SetWindowSizeAllowFlags: u32 =
-                unsafe { ::core::mem::transmute(SetWindowSizeAllowFlags) };
+            let SetWindowSizeAllowFlags: u32 = unsafe { ::core::mem::transmute(SetWindowSizeAllowFlags) };
             SetWindowSizeAllowFlags as u64
         });
         __bindgen_bitfield_unit.set(16usize, 8u8, {
-            let SetWindowCollapsedAllowFlags: u32 =
-                unsafe { ::core::mem::transmute(SetWindowCollapsedAllowFlags) };
+            let SetWindowCollapsedAllowFlags: u32 = unsafe { ::core::mem::transmute(SetWindowCollapsedAllowFlags) };
             SetWindowCollapsedAllowFlags as u64
         });
         __bindgen_bitfield_unit.set(24usize, 8u8, {
-            let SetWindowDockAllowFlags: u32 =
-                unsafe { ::core::mem::transmute(SetWindowDockAllowFlags) };
+            let SetWindowDockAllowFlags: u32 = unsafe { ::core::mem::transmute(SetWindowDockAllowFlags) };
             SetWindowDockAllowFlags as u64
         });
         __bindgen_bitfield_unit
@@ -10641,28 +9829,20 @@ const _: () = {
     ["Alignment of ImGuiTabItem"][::core::mem::align_of::<ImGuiTabItem>() - 8usize];
     ["Offset of field: ImGuiTabItem::ID"][::core::mem::offset_of!(ImGuiTabItem, ID) - 0usize];
     ["Offset of field: ImGuiTabItem::Flags"][::core::mem::offset_of!(ImGuiTabItem, Flags) - 4usize];
-    ["Offset of field: ImGuiTabItem::Window"]
-        [::core::mem::offset_of!(ImGuiTabItem, Window) - 8usize];
+    ["Offset of field: ImGuiTabItem::Window"][::core::mem::offset_of!(ImGuiTabItem, Window) - 8usize];
     ["Offset of field: ImGuiTabItem::LastFrameVisible"]
         [::core::mem::offset_of!(ImGuiTabItem, LastFrameVisible) - 16usize];
     ["Offset of field: ImGuiTabItem::LastFrameSelected"]
         [::core::mem::offset_of!(ImGuiTabItem, LastFrameSelected) - 20usize];
-    ["Offset of field: ImGuiTabItem::Offset"]
-        [::core::mem::offset_of!(ImGuiTabItem, Offset) - 24usize];
-    ["Offset of field: ImGuiTabItem::Width"]
-        [::core::mem::offset_of!(ImGuiTabItem, Width) - 28usize];
-    ["Offset of field: ImGuiTabItem::ContentWidth"]
-        [::core::mem::offset_of!(ImGuiTabItem, ContentWidth) - 32usize];
-    ["Offset of field: ImGuiTabItem::RequestedWidth"]
-        [::core::mem::offset_of!(ImGuiTabItem, RequestedWidth) - 36usize];
-    ["Offset of field: ImGuiTabItem::NameOffset"]
-        [::core::mem::offset_of!(ImGuiTabItem, NameOffset) - 40usize];
-    ["Offset of field: ImGuiTabItem::BeginOrder"]
-        [::core::mem::offset_of!(ImGuiTabItem, BeginOrder) - 44usize];
+    ["Offset of field: ImGuiTabItem::Offset"][::core::mem::offset_of!(ImGuiTabItem, Offset) - 24usize];
+    ["Offset of field: ImGuiTabItem::Width"][::core::mem::offset_of!(ImGuiTabItem, Width) - 28usize];
+    ["Offset of field: ImGuiTabItem::ContentWidth"][::core::mem::offset_of!(ImGuiTabItem, ContentWidth) - 32usize];
+    ["Offset of field: ImGuiTabItem::RequestedWidth"][::core::mem::offset_of!(ImGuiTabItem, RequestedWidth) - 36usize];
+    ["Offset of field: ImGuiTabItem::NameOffset"][::core::mem::offset_of!(ImGuiTabItem, NameOffset) - 40usize];
+    ["Offset of field: ImGuiTabItem::BeginOrder"][::core::mem::offset_of!(ImGuiTabItem, BeginOrder) - 44usize];
     ["Offset of field: ImGuiTabItem::IndexDuringLayout"]
         [::core::mem::offset_of!(ImGuiTabItem, IndexDuringLayout) - 46usize];
-    ["Offset of field: ImGuiTabItem::WantClose"]
-        [::core::mem::offset_of!(ImGuiTabItem, WantClose) - 48usize];
+    ["Offset of field: ImGuiTabItem::WantClose"][::core::mem::offset_of!(ImGuiTabItem, WantClose) - 48usize];
 };
 impl Default for ImGuiTabItem {
     fn default() -> Self {
@@ -10683,14 +9863,11 @@ pub struct ImVector_ImGuiTabItem {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_ImGuiTabItem"][::core::mem::size_of::<ImVector_ImGuiTabItem>() - 16usize];
-    ["Alignment of ImVector_ImGuiTabItem"]
-        [::core::mem::align_of::<ImVector_ImGuiTabItem>() - 8usize];
-    ["Offset of field: ImVector_ImGuiTabItem::Size"]
-        [::core::mem::offset_of!(ImVector_ImGuiTabItem, Size) - 0usize];
+    ["Alignment of ImVector_ImGuiTabItem"][::core::mem::align_of::<ImVector_ImGuiTabItem>() - 8usize];
+    ["Offset of field: ImVector_ImGuiTabItem::Size"][::core::mem::offset_of!(ImVector_ImGuiTabItem, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiTabItem::Capacity"]
         [::core::mem::offset_of!(ImVector_ImGuiTabItem, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImGuiTabItem::Data"]
-        [::core::mem::offset_of!(ImVector_ImGuiTabItem, Data) - 8usize];
+    ["Offset of field: ImVector_ImGuiTabItem::Data"][::core::mem::offset_of!(ImVector_ImGuiTabItem, Data) - 8usize];
 };
 impl Default for ImVector_ImGuiTabItem {
     fn default() -> Self {
@@ -10749,70 +9926,52 @@ const _: () = {
     ["Offset of field: ImGuiTabBar::Tabs"][::core::mem::offset_of!(ImGuiTabBar, Tabs) - 8usize];
     ["Offset of field: ImGuiTabBar::Flags"][::core::mem::offset_of!(ImGuiTabBar, Flags) - 24usize];
     ["Offset of field: ImGuiTabBar::ID"][::core::mem::offset_of!(ImGuiTabBar, ID) - 28usize];
-    ["Offset of field: ImGuiTabBar::SelectedTabId"]
-        [::core::mem::offset_of!(ImGuiTabBar, SelectedTabId) - 32usize];
+    ["Offset of field: ImGuiTabBar::SelectedTabId"][::core::mem::offset_of!(ImGuiTabBar, SelectedTabId) - 32usize];
     ["Offset of field: ImGuiTabBar::NextSelectedTabId"]
         [::core::mem::offset_of!(ImGuiTabBar, NextSelectedTabId) - 36usize];
-    ["Offset of field: ImGuiTabBar::VisibleTabId"]
-        [::core::mem::offset_of!(ImGuiTabBar, VisibleTabId) - 40usize];
+    ["Offset of field: ImGuiTabBar::VisibleTabId"][::core::mem::offset_of!(ImGuiTabBar, VisibleTabId) - 40usize];
     ["Offset of field: ImGuiTabBar::CurrFrameVisible"]
         [::core::mem::offset_of!(ImGuiTabBar, CurrFrameVisible) - 44usize];
     ["Offset of field: ImGuiTabBar::PrevFrameVisible"]
         [::core::mem::offset_of!(ImGuiTabBar, PrevFrameVisible) - 48usize];
-    ["Offset of field: ImGuiTabBar::BarRect"]
-        [::core::mem::offset_of!(ImGuiTabBar, BarRect) - 52usize];
+    ["Offset of field: ImGuiTabBar::BarRect"][::core::mem::offset_of!(ImGuiTabBar, BarRect) - 52usize];
     ["Offset of field: ImGuiTabBar::BarRectPrevWidth"]
         [::core::mem::offset_of!(ImGuiTabBar, BarRectPrevWidth) - 68usize];
     ["Offset of field: ImGuiTabBar::CurrTabsContentsHeight"]
         [::core::mem::offset_of!(ImGuiTabBar, CurrTabsContentsHeight) - 72usize];
     ["Offset of field: ImGuiTabBar::PrevTabsContentsHeight"]
         [::core::mem::offset_of!(ImGuiTabBar, PrevTabsContentsHeight) - 76usize];
-    ["Offset of field: ImGuiTabBar::WidthAllTabs"]
-        [::core::mem::offset_of!(ImGuiTabBar, WidthAllTabs) - 80usize];
+    ["Offset of field: ImGuiTabBar::WidthAllTabs"][::core::mem::offset_of!(ImGuiTabBar, WidthAllTabs) - 80usize];
     ["Offset of field: ImGuiTabBar::WidthAllTabsIdeal"]
         [::core::mem::offset_of!(ImGuiTabBar, WidthAllTabsIdeal) - 84usize];
-    ["Offset of field: ImGuiTabBar::ScrollingAnim"]
-        [::core::mem::offset_of!(ImGuiTabBar, ScrollingAnim) - 88usize];
-    ["Offset of field: ImGuiTabBar::ScrollingTarget"]
-        [::core::mem::offset_of!(ImGuiTabBar, ScrollingTarget) - 92usize];
+    ["Offset of field: ImGuiTabBar::ScrollingAnim"][::core::mem::offset_of!(ImGuiTabBar, ScrollingAnim) - 88usize];
+    ["Offset of field: ImGuiTabBar::ScrollingTarget"][::core::mem::offset_of!(ImGuiTabBar, ScrollingTarget) - 92usize];
     ["Offset of field: ImGuiTabBar::ScrollingTargetDistToVisibility"]
         [::core::mem::offset_of!(ImGuiTabBar, ScrollingTargetDistToVisibility) - 96usize];
-    ["Offset of field: ImGuiTabBar::ScrollingSpeed"]
-        [::core::mem::offset_of!(ImGuiTabBar, ScrollingSpeed) - 100usize];
+    ["Offset of field: ImGuiTabBar::ScrollingSpeed"][::core::mem::offset_of!(ImGuiTabBar, ScrollingSpeed) - 100usize];
     ["Offset of field: ImGuiTabBar::ScrollingRectMinX"]
         [::core::mem::offset_of!(ImGuiTabBar, ScrollingRectMinX) - 104usize];
     ["Offset of field: ImGuiTabBar::ScrollingRectMaxX"]
         [::core::mem::offset_of!(ImGuiTabBar, ScrollingRectMaxX) - 108usize];
-    ["Offset of field: ImGuiTabBar::SeparatorMinX"]
-        [::core::mem::offset_of!(ImGuiTabBar, SeparatorMinX) - 112usize];
-    ["Offset of field: ImGuiTabBar::SeparatorMaxX"]
-        [::core::mem::offset_of!(ImGuiTabBar, SeparatorMaxX) - 116usize];
+    ["Offset of field: ImGuiTabBar::SeparatorMinX"][::core::mem::offset_of!(ImGuiTabBar, SeparatorMinX) - 112usize];
+    ["Offset of field: ImGuiTabBar::SeparatorMaxX"][::core::mem::offset_of!(ImGuiTabBar, SeparatorMaxX) - 116usize];
     ["Offset of field: ImGuiTabBar::ReorderRequestTabId"]
         [::core::mem::offset_of!(ImGuiTabBar, ReorderRequestTabId) - 120usize];
     ["Offset of field: ImGuiTabBar::ReorderRequestOffset"]
         [::core::mem::offset_of!(ImGuiTabBar, ReorderRequestOffset) - 124usize];
-    ["Offset of field: ImGuiTabBar::BeginCount"]
-        [::core::mem::offset_of!(ImGuiTabBar, BeginCount) - 126usize];
-    ["Offset of field: ImGuiTabBar::WantLayout"]
-        [::core::mem::offset_of!(ImGuiTabBar, WantLayout) - 127usize];
+    ["Offset of field: ImGuiTabBar::BeginCount"][::core::mem::offset_of!(ImGuiTabBar, BeginCount) - 126usize];
+    ["Offset of field: ImGuiTabBar::WantLayout"][::core::mem::offset_of!(ImGuiTabBar, WantLayout) - 127usize];
     ["Offset of field: ImGuiTabBar::VisibleTabWasSubmitted"]
         [::core::mem::offset_of!(ImGuiTabBar, VisibleTabWasSubmitted) - 128usize];
-    ["Offset of field: ImGuiTabBar::TabsAddedNew"]
-        [::core::mem::offset_of!(ImGuiTabBar, TabsAddedNew) - 129usize];
+    ["Offset of field: ImGuiTabBar::TabsAddedNew"][::core::mem::offset_of!(ImGuiTabBar, TabsAddedNew) - 129usize];
     ["Offset of field: ImGuiTabBar::ScrollButtonEnabled"]
         [::core::mem::offset_of!(ImGuiTabBar, ScrollButtonEnabled) - 130usize];
-    ["Offset of field: ImGuiTabBar::TabsActiveCount"]
-        [::core::mem::offset_of!(ImGuiTabBar, TabsActiveCount) - 132usize];
-    ["Offset of field: ImGuiTabBar::LastTabItemIdx"]
-        [::core::mem::offset_of!(ImGuiTabBar, LastTabItemIdx) - 134usize];
-    ["Offset of field: ImGuiTabBar::ItemSpacingY"]
-        [::core::mem::offset_of!(ImGuiTabBar, ItemSpacingY) - 136usize];
-    ["Offset of field: ImGuiTabBar::FramePadding"]
-        [::core::mem::offset_of!(ImGuiTabBar, FramePadding) - 140usize];
-    ["Offset of field: ImGuiTabBar::BackupCursorPos"]
-        [::core::mem::offset_of!(ImGuiTabBar, BackupCursorPos) - 148usize];
-    ["Offset of field: ImGuiTabBar::TabsNames"]
-        [::core::mem::offset_of!(ImGuiTabBar, TabsNames) - 160usize];
+    ["Offset of field: ImGuiTabBar::TabsActiveCount"][::core::mem::offset_of!(ImGuiTabBar, TabsActiveCount) - 132usize];
+    ["Offset of field: ImGuiTabBar::LastTabItemIdx"][::core::mem::offset_of!(ImGuiTabBar, LastTabItemIdx) - 134usize];
+    ["Offset of field: ImGuiTabBar::ItemSpacingY"][::core::mem::offset_of!(ImGuiTabBar, ItemSpacingY) - 136usize];
+    ["Offset of field: ImGuiTabBar::FramePadding"][::core::mem::offset_of!(ImGuiTabBar, FramePadding) - 140usize];
+    ["Offset of field: ImGuiTabBar::BackupCursorPos"][::core::mem::offset_of!(ImGuiTabBar, BackupCursorPos) - 148usize];
+    ["Offset of field: ImGuiTabBar::TabsNames"][::core::mem::offset_of!(ImGuiTabBar, TabsNames) - 160usize];
 };
 impl Default for ImGuiTabBar {
     fn default() -> Self {
@@ -10872,34 +10031,23 @@ pub struct ImGuiTableColumn {
 const _: () = {
     ["Size of ImGuiTableColumn"][::core::mem::size_of::<ImGuiTableColumn>() - 116usize];
     ["Alignment of ImGuiTableColumn"][::core::mem::align_of::<ImGuiTableColumn>() - 4usize];
-    ["Offset of field: ImGuiTableColumn::Flags"]
-        [::core::mem::offset_of!(ImGuiTableColumn, Flags) - 0usize];
-    ["Offset of field: ImGuiTableColumn::WidthGiven"]
-        [::core::mem::offset_of!(ImGuiTableColumn, WidthGiven) - 4usize];
-    ["Offset of field: ImGuiTableColumn::MinX"]
-        [::core::mem::offset_of!(ImGuiTableColumn, MinX) - 8usize];
-    ["Offset of field: ImGuiTableColumn::MaxX"]
-        [::core::mem::offset_of!(ImGuiTableColumn, MaxX) - 12usize];
+    ["Offset of field: ImGuiTableColumn::Flags"][::core::mem::offset_of!(ImGuiTableColumn, Flags) - 0usize];
+    ["Offset of field: ImGuiTableColumn::WidthGiven"][::core::mem::offset_of!(ImGuiTableColumn, WidthGiven) - 4usize];
+    ["Offset of field: ImGuiTableColumn::MinX"][::core::mem::offset_of!(ImGuiTableColumn, MinX) - 8usize];
+    ["Offset of field: ImGuiTableColumn::MaxX"][::core::mem::offset_of!(ImGuiTableColumn, MaxX) - 12usize];
     ["Offset of field: ImGuiTableColumn::WidthRequest"]
         [::core::mem::offset_of!(ImGuiTableColumn, WidthRequest) - 16usize];
-    ["Offset of field: ImGuiTableColumn::WidthAuto"]
-        [::core::mem::offset_of!(ImGuiTableColumn, WidthAuto) - 20usize];
-    ["Offset of field: ImGuiTableColumn::WidthMax"]
-        [::core::mem::offset_of!(ImGuiTableColumn, WidthMax) - 24usize];
+    ["Offset of field: ImGuiTableColumn::WidthAuto"][::core::mem::offset_of!(ImGuiTableColumn, WidthAuto) - 20usize];
+    ["Offset of field: ImGuiTableColumn::WidthMax"][::core::mem::offset_of!(ImGuiTableColumn, WidthMax) - 24usize];
     ["Offset of field: ImGuiTableColumn::StretchWeight"]
         [::core::mem::offset_of!(ImGuiTableColumn, StretchWeight) - 28usize];
     ["Offset of field: ImGuiTableColumn::InitStretchWeightOrWidth"]
         [::core::mem::offset_of!(ImGuiTableColumn, InitStretchWeightOrWidth) - 32usize];
-    ["Offset of field: ImGuiTableColumn::ClipRect"]
-        [::core::mem::offset_of!(ImGuiTableColumn, ClipRect) - 36usize];
-    ["Offset of field: ImGuiTableColumn::UserID"]
-        [::core::mem::offset_of!(ImGuiTableColumn, UserID) - 52usize];
-    ["Offset of field: ImGuiTableColumn::WorkMinX"]
-        [::core::mem::offset_of!(ImGuiTableColumn, WorkMinX) - 56usize];
-    ["Offset of field: ImGuiTableColumn::WorkMaxX"]
-        [::core::mem::offset_of!(ImGuiTableColumn, WorkMaxX) - 60usize];
-    ["Offset of field: ImGuiTableColumn::ItemWidth"]
-        [::core::mem::offset_of!(ImGuiTableColumn, ItemWidth) - 64usize];
+    ["Offset of field: ImGuiTableColumn::ClipRect"][::core::mem::offset_of!(ImGuiTableColumn, ClipRect) - 36usize];
+    ["Offset of field: ImGuiTableColumn::UserID"][::core::mem::offset_of!(ImGuiTableColumn, UserID) - 52usize];
+    ["Offset of field: ImGuiTableColumn::WorkMinX"][::core::mem::offset_of!(ImGuiTableColumn, WorkMinX) - 56usize];
+    ["Offset of field: ImGuiTableColumn::WorkMaxX"][::core::mem::offset_of!(ImGuiTableColumn, WorkMaxX) - 60usize];
+    ["Offset of field: ImGuiTableColumn::ItemWidth"][::core::mem::offset_of!(ImGuiTableColumn, ItemWidth) - 64usize];
     ["Offset of field: ImGuiTableColumn::ContentMaxXFrozen"]
         [::core::mem::offset_of!(ImGuiTableColumn, ContentMaxXFrozen) - 68usize];
     ["Offset of field: ImGuiTableColumn::ContentMaxXUnfrozen"]
@@ -10908,8 +10056,7 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTableColumn, ContentMaxXHeadersUsed) - 76usize];
     ["Offset of field: ImGuiTableColumn::ContentMaxXHeadersIdeal"]
         [::core::mem::offset_of!(ImGuiTableColumn, ContentMaxXHeadersIdeal) - 80usize];
-    ["Offset of field: ImGuiTableColumn::NameOffset"]
-        [::core::mem::offset_of!(ImGuiTableColumn, NameOffset) - 84usize];
+    ["Offset of field: ImGuiTableColumn::NameOffset"][::core::mem::offset_of!(ImGuiTableColumn, NameOffset) - 84usize];
     ["Offset of field: ImGuiTableColumn::DisplayOrder"]
         [::core::mem::offset_of!(ImGuiTableColumn, DisplayOrder) - 86usize];
     ["Offset of field: ImGuiTableColumn::IndexWithinEnabledSet"]
@@ -10918,24 +10065,20 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTableColumn, PrevEnabledColumn) - 90usize];
     ["Offset of field: ImGuiTableColumn::NextEnabledColumn"]
         [::core::mem::offset_of!(ImGuiTableColumn, NextEnabledColumn) - 92usize];
-    ["Offset of field: ImGuiTableColumn::SortOrder"]
-        [::core::mem::offset_of!(ImGuiTableColumn, SortOrder) - 94usize];
+    ["Offset of field: ImGuiTableColumn::SortOrder"][::core::mem::offset_of!(ImGuiTableColumn, SortOrder) - 94usize];
     ["Offset of field: ImGuiTableColumn::DrawChannelCurrent"]
         [::core::mem::offset_of!(ImGuiTableColumn, DrawChannelCurrent) - 96usize];
     ["Offset of field: ImGuiTableColumn::DrawChannelFrozen"]
         [::core::mem::offset_of!(ImGuiTableColumn, DrawChannelFrozen) - 98usize];
     ["Offset of field: ImGuiTableColumn::DrawChannelUnfrozen"]
         [::core::mem::offset_of!(ImGuiTableColumn, DrawChannelUnfrozen) - 100usize];
-    ["Offset of field: ImGuiTableColumn::IsEnabled"]
-        [::core::mem::offset_of!(ImGuiTableColumn, IsEnabled) - 102usize];
+    ["Offset of field: ImGuiTableColumn::IsEnabled"][::core::mem::offset_of!(ImGuiTableColumn, IsEnabled) - 102usize];
     ["Offset of field: ImGuiTableColumn::IsUserEnabled"]
         [::core::mem::offset_of!(ImGuiTableColumn, IsUserEnabled) - 103usize];
     ["Offset of field: ImGuiTableColumn::IsUserEnabledNextFrame"]
         [::core::mem::offset_of!(ImGuiTableColumn, IsUserEnabledNextFrame) - 104usize];
-    ["Offset of field: ImGuiTableColumn::IsVisibleX"]
-        [::core::mem::offset_of!(ImGuiTableColumn, IsVisibleX) - 105usize];
-    ["Offset of field: ImGuiTableColumn::IsVisibleY"]
-        [::core::mem::offset_of!(ImGuiTableColumn, IsVisibleY) - 106usize];
+    ["Offset of field: ImGuiTableColumn::IsVisibleX"][::core::mem::offset_of!(ImGuiTableColumn, IsVisibleX) - 105usize];
+    ["Offset of field: ImGuiTableColumn::IsVisibleY"][::core::mem::offset_of!(ImGuiTableColumn, IsVisibleY) - 106usize];
     ["Offset of field: ImGuiTableColumn::IsRequestOutput"]
         [::core::mem::offset_of!(ImGuiTableColumn, IsRequestOutput) - 107usize];
     ["Offset of field: ImGuiTableColumn::IsSkipItems"]
@@ -11063,13 +10206,11 @@ impl ImGuiTableColumn {
             SortDirection as u64
         });
         __bindgen_bitfield_unit.set(2usize, 2u8, {
-            let SortDirectionsAvailCount: u8 =
-                unsafe { ::core::mem::transmute(SortDirectionsAvailCount) };
+            let SortDirectionsAvailCount: u8 = unsafe { ::core::mem::transmute(SortDirectionsAvailCount) };
             SortDirectionsAvailCount as u64
         });
         __bindgen_bitfield_unit.set(4usize, 4u8, {
-            let SortDirectionsAvailMask: u8 =
-                unsafe { ::core::mem::transmute(SortDirectionsAvailMask) };
+            let SortDirectionsAvailMask: u8 = unsafe { ::core::mem::transmute(SortDirectionsAvailMask) };
             SortDirectionsAvailMask as u64
         });
         __bindgen_bitfield_unit
@@ -11085,10 +10226,8 @@ pub struct ImGuiTableCellData {
 const _: () = {
     ["Size of ImGuiTableCellData"][::core::mem::size_of::<ImGuiTableCellData>() - 8usize];
     ["Alignment of ImGuiTableCellData"][::core::mem::align_of::<ImGuiTableCellData>() - 4usize];
-    ["Offset of field: ImGuiTableCellData::BgColor"]
-        [::core::mem::offset_of!(ImGuiTableCellData, BgColor) - 0usize];
-    ["Offset of field: ImGuiTableCellData::Column"]
-        [::core::mem::offset_of!(ImGuiTableCellData, Column) - 4usize];
+    ["Offset of field: ImGuiTableCellData::BgColor"][::core::mem::offset_of!(ImGuiTableCellData, BgColor) - 0usize];
+    ["Offset of field: ImGuiTableCellData::Column"][::core::mem::offset_of!(ImGuiTableCellData, Column) - 4usize];
 };
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -11102,8 +10241,7 @@ pub struct ImGuiTableHeaderData {
 const _: () = {
     ["Size of ImGuiTableHeaderData"][::core::mem::size_of::<ImGuiTableHeaderData>() - 16usize];
     ["Alignment of ImGuiTableHeaderData"][::core::mem::align_of::<ImGuiTableHeaderData>() - 4usize];
-    ["Offset of field: ImGuiTableHeaderData::Index"]
-        [::core::mem::offset_of!(ImGuiTableHeaderData, Index) - 0usize];
+    ["Offset of field: ImGuiTableHeaderData::Index"][::core::mem::offset_of!(ImGuiTableHeaderData, Index) - 0usize];
     ["Offset of field: ImGuiTableHeaderData::TextColor"]
         [::core::mem::offset_of!(ImGuiTableHeaderData, TextColor) - 4usize];
     ["Offset of field: ImGuiTableHeaderData::BgColor0"]
@@ -11124,8 +10262,7 @@ pub struct ImGuiTableInstanceData {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImGuiTableInstanceData"][::core::mem::size_of::<ImGuiTableInstanceData>() - 24usize];
-    ["Alignment of ImGuiTableInstanceData"]
-        [::core::mem::align_of::<ImGuiTableInstanceData>() - 4usize];
+    ["Alignment of ImGuiTableInstanceData"][::core::mem::align_of::<ImGuiTableInstanceData>() - 4usize];
     ["Offset of field: ImGuiTableInstanceData::TableInstanceID"]
         [::core::mem::offset_of!(ImGuiTableInstanceData, TableInstanceID) - 0usize];
     ["Offset of field: ImGuiTableInstanceData::LastOuterHeight"]
@@ -11147,12 +10284,9 @@ pub struct ImSpan_ImGuiTableColumn {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImSpan_ImGuiTableColumn"]
-        [::core::mem::size_of::<ImSpan_ImGuiTableColumn>() - 16usize];
-    ["Alignment of ImSpan_ImGuiTableColumn"]
-        [::core::mem::align_of::<ImSpan_ImGuiTableColumn>() - 8usize];
-    ["Offset of field: ImSpan_ImGuiTableColumn::Data"]
-        [::core::mem::offset_of!(ImSpan_ImGuiTableColumn, Data) - 0usize];
+    ["Size of ImSpan_ImGuiTableColumn"][::core::mem::size_of::<ImSpan_ImGuiTableColumn>() - 16usize];
+    ["Alignment of ImSpan_ImGuiTableColumn"][::core::mem::align_of::<ImSpan_ImGuiTableColumn>() - 8usize];
+    ["Offset of field: ImSpan_ImGuiTableColumn::Data"][::core::mem::offset_of!(ImSpan_ImGuiTableColumn, Data) - 0usize];
     ["Offset of field: ImSpan_ImGuiTableColumn::DataEnd"]
         [::core::mem::offset_of!(ImSpan_ImGuiTableColumn, DataEnd) - 8usize];
 };
@@ -11173,10 +10307,8 @@ pub struct ImSpan_ImGuiTableColumnIdx {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImSpan_ImGuiTableColumnIdx"]
-        [::core::mem::size_of::<ImSpan_ImGuiTableColumnIdx>() - 16usize];
-    ["Alignment of ImSpan_ImGuiTableColumnIdx"]
-        [::core::mem::align_of::<ImSpan_ImGuiTableColumnIdx>() - 8usize];
+    ["Size of ImSpan_ImGuiTableColumnIdx"][::core::mem::size_of::<ImSpan_ImGuiTableColumnIdx>() - 16usize];
+    ["Alignment of ImSpan_ImGuiTableColumnIdx"][::core::mem::align_of::<ImSpan_ImGuiTableColumnIdx>() - 8usize];
     ["Offset of field: ImSpan_ImGuiTableColumnIdx::Data"]
         [::core::mem::offset_of!(ImSpan_ImGuiTableColumnIdx, Data) - 0usize];
     ["Offset of field: ImSpan_ImGuiTableColumnIdx::DataEnd"]
@@ -11199,10 +10331,8 @@ pub struct ImSpan_ImGuiTableCellData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImSpan_ImGuiTableCellData"]
-        [::core::mem::size_of::<ImSpan_ImGuiTableCellData>() - 16usize];
-    ["Alignment of ImSpan_ImGuiTableCellData"]
-        [::core::mem::align_of::<ImSpan_ImGuiTableCellData>() - 8usize];
+    ["Size of ImSpan_ImGuiTableCellData"][::core::mem::size_of::<ImSpan_ImGuiTableCellData>() - 16usize];
+    ["Alignment of ImSpan_ImGuiTableCellData"][::core::mem::align_of::<ImSpan_ImGuiTableCellData>() - 8usize];
     ["Offset of field: ImSpan_ImGuiTableCellData::Data"]
         [::core::mem::offset_of!(ImSpan_ImGuiTableCellData, Data) - 0usize];
     ["Offset of field: ImSpan_ImGuiTableCellData::DataEnd"]
@@ -11226,8 +10356,7 @@ pub struct ImVector_ImGuiTableInstanceData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiTableInstanceData"]
-        [::core::mem::size_of::<ImVector_ImGuiTableInstanceData>() - 16usize];
+    ["Size of ImVector_ImGuiTableInstanceData"][::core::mem::size_of::<ImVector_ImGuiTableInstanceData>() - 16usize];
     ["Alignment of ImVector_ImGuiTableInstanceData"]
         [::core::mem::align_of::<ImVector_ImGuiTableInstanceData>() - 8usize];
     ["Offset of field: ImVector_ImGuiTableInstanceData::Size"]
@@ -11399,14 +10528,11 @@ const _: () = {
     ["Offset of field: ImGuiTable::ID"][::core::mem::offset_of!(ImGuiTable, ID) - 0usize];
     ["Offset of field: ImGuiTable::Flags"][::core::mem::offset_of!(ImGuiTable, Flags) - 4usize];
     ["Offset of field: ImGuiTable::RawData"][::core::mem::offset_of!(ImGuiTable, RawData) - 8usize];
-    ["Offset of field: ImGuiTable::TempData"]
-        [::core::mem::offset_of!(ImGuiTable, TempData) - 16usize];
-    ["Offset of field: ImGuiTable::Columns"]
-        [::core::mem::offset_of!(ImGuiTable, Columns) - 24usize];
+    ["Offset of field: ImGuiTable::TempData"][::core::mem::offset_of!(ImGuiTable, TempData) - 16usize];
+    ["Offset of field: ImGuiTable::Columns"][::core::mem::offset_of!(ImGuiTable, Columns) - 24usize];
     ["Offset of field: ImGuiTable::DisplayOrderToIndex"]
         [::core::mem::offset_of!(ImGuiTable, DisplayOrderToIndex) - 40usize];
-    ["Offset of field: ImGuiTable::RowCellData"]
-        [::core::mem::offset_of!(ImGuiTable, RowCellData) - 56usize];
+    ["Offset of field: ImGuiTable::RowCellData"][::core::mem::offset_of!(ImGuiTable, RowCellData) - 56usize];
     ["Offset of field: ImGuiTable::EnabledMaskByDisplayOrder"]
         [::core::mem::offset_of!(ImGuiTable, EnabledMaskByDisplayOrder) - 72usize];
     ["Offset of field: ImGuiTable::EnabledMaskByIndex"]
@@ -11415,58 +10541,35 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTable, VisibleMaskByIndex) - 88usize];
     ["Offset of field: ImGuiTable::SettingsLoadedFlags"]
         [::core::mem::offset_of!(ImGuiTable, SettingsLoadedFlags) - 96usize];
-    ["Offset of field: ImGuiTable::SettingsOffset"]
-        [::core::mem::offset_of!(ImGuiTable, SettingsOffset) - 100usize];
-    ["Offset of field: ImGuiTable::LastFrameActive"]
-        [::core::mem::offset_of!(ImGuiTable, LastFrameActive) - 104usize];
-    ["Offset of field: ImGuiTable::ColumnsCount"]
-        [::core::mem::offset_of!(ImGuiTable, ColumnsCount) - 108usize];
-    ["Offset of field: ImGuiTable::CurrentRow"]
-        [::core::mem::offset_of!(ImGuiTable, CurrentRow) - 112usize];
-    ["Offset of field: ImGuiTable::CurrentColumn"]
-        [::core::mem::offset_of!(ImGuiTable, CurrentColumn) - 116usize];
-    ["Offset of field: ImGuiTable::InstanceCurrent"]
-        [::core::mem::offset_of!(ImGuiTable, InstanceCurrent) - 120usize];
+    ["Offset of field: ImGuiTable::SettingsOffset"][::core::mem::offset_of!(ImGuiTable, SettingsOffset) - 100usize];
+    ["Offset of field: ImGuiTable::LastFrameActive"][::core::mem::offset_of!(ImGuiTable, LastFrameActive) - 104usize];
+    ["Offset of field: ImGuiTable::ColumnsCount"][::core::mem::offset_of!(ImGuiTable, ColumnsCount) - 108usize];
+    ["Offset of field: ImGuiTable::CurrentRow"][::core::mem::offset_of!(ImGuiTable, CurrentRow) - 112usize];
+    ["Offset of field: ImGuiTable::CurrentColumn"][::core::mem::offset_of!(ImGuiTable, CurrentColumn) - 116usize];
+    ["Offset of field: ImGuiTable::InstanceCurrent"][::core::mem::offset_of!(ImGuiTable, InstanceCurrent) - 120usize];
     ["Offset of field: ImGuiTable::InstanceInteracted"]
         [::core::mem::offset_of!(ImGuiTable, InstanceInteracted) - 122usize];
-    ["Offset of field: ImGuiTable::RowPosY1"]
-        [::core::mem::offset_of!(ImGuiTable, RowPosY1) - 124usize];
-    ["Offset of field: ImGuiTable::RowPosY2"]
-        [::core::mem::offset_of!(ImGuiTable, RowPosY2) - 128usize];
-    ["Offset of field: ImGuiTable::RowMinHeight"]
-        [::core::mem::offset_of!(ImGuiTable, RowMinHeight) - 132usize];
-    ["Offset of field: ImGuiTable::RowCellPaddingY"]
-        [::core::mem::offset_of!(ImGuiTable, RowCellPaddingY) - 136usize];
-    ["Offset of field: ImGuiTable::RowTextBaseline"]
-        [::core::mem::offset_of!(ImGuiTable, RowTextBaseline) - 140usize];
-    ["Offset of field: ImGuiTable::RowIndentOffsetX"]
-        [::core::mem::offset_of!(ImGuiTable, RowIndentOffsetX) - 144usize];
+    ["Offset of field: ImGuiTable::RowPosY1"][::core::mem::offset_of!(ImGuiTable, RowPosY1) - 124usize];
+    ["Offset of field: ImGuiTable::RowPosY2"][::core::mem::offset_of!(ImGuiTable, RowPosY2) - 128usize];
+    ["Offset of field: ImGuiTable::RowMinHeight"][::core::mem::offset_of!(ImGuiTable, RowMinHeight) - 132usize];
+    ["Offset of field: ImGuiTable::RowCellPaddingY"][::core::mem::offset_of!(ImGuiTable, RowCellPaddingY) - 136usize];
+    ["Offset of field: ImGuiTable::RowTextBaseline"][::core::mem::offset_of!(ImGuiTable, RowTextBaseline) - 140usize];
+    ["Offset of field: ImGuiTable::RowIndentOffsetX"][::core::mem::offset_of!(ImGuiTable, RowIndentOffsetX) - 144usize];
     ["Offset of field: ImGuiTable::RowBgColorCounter"]
         [::core::mem::offset_of!(ImGuiTable, RowBgColorCounter) - 152usize];
-    ["Offset of field: ImGuiTable::RowBgColor"]
-        [::core::mem::offset_of!(ImGuiTable, RowBgColor) - 156usize];
+    ["Offset of field: ImGuiTable::RowBgColor"][::core::mem::offset_of!(ImGuiTable, RowBgColor) - 156usize];
     ["Offset of field: ImGuiTable::BorderColorStrong"]
         [::core::mem::offset_of!(ImGuiTable, BorderColorStrong) - 164usize];
-    ["Offset of field: ImGuiTable::BorderColorLight"]
-        [::core::mem::offset_of!(ImGuiTable, BorderColorLight) - 168usize];
-    ["Offset of field: ImGuiTable::BorderX1"]
-        [::core::mem::offset_of!(ImGuiTable, BorderX1) - 172usize];
-    ["Offset of field: ImGuiTable::BorderX2"]
-        [::core::mem::offset_of!(ImGuiTable, BorderX2) - 176usize];
-    ["Offset of field: ImGuiTable::HostIndentX"]
-        [::core::mem::offset_of!(ImGuiTable, HostIndentX) - 180usize];
-    ["Offset of field: ImGuiTable::MinColumnWidth"]
-        [::core::mem::offset_of!(ImGuiTable, MinColumnWidth) - 184usize];
-    ["Offset of field: ImGuiTable::OuterPaddingX"]
-        [::core::mem::offset_of!(ImGuiTable, OuterPaddingX) - 188usize];
-    ["Offset of field: ImGuiTable::CellPaddingX"]
-        [::core::mem::offset_of!(ImGuiTable, CellPaddingX) - 192usize];
-    ["Offset of field: ImGuiTable::CellSpacingX1"]
-        [::core::mem::offset_of!(ImGuiTable, CellSpacingX1) - 196usize];
-    ["Offset of field: ImGuiTable::CellSpacingX2"]
-        [::core::mem::offset_of!(ImGuiTable, CellSpacingX2) - 200usize];
-    ["Offset of field: ImGuiTable::InnerWidth"]
-        [::core::mem::offset_of!(ImGuiTable, InnerWidth) - 204usize];
+    ["Offset of field: ImGuiTable::BorderColorLight"][::core::mem::offset_of!(ImGuiTable, BorderColorLight) - 168usize];
+    ["Offset of field: ImGuiTable::BorderX1"][::core::mem::offset_of!(ImGuiTable, BorderX1) - 172usize];
+    ["Offset of field: ImGuiTable::BorderX2"][::core::mem::offset_of!(ImGuiTable, BorderX2) - 176usize];
+    ["Offset of field: ImGuiTable::HostIndentX"][::core::mem::offset_of!(ImGuiTable, HostIndentX) - 180usize];
+    ["Offset of field: ImGuiTable::MinColumnWidth"][::core::mem::offset_of!(ImGuiTable, MinColumnWidth) - 184usize];
+    ["Offset of field: ImGuiTable::OuterPaddingX"][::core::mem::offset_of!(ImGuiTable, OuterPaddingX) - 188usize];
+    ["Offset of field: ImGuiTable::CellPaddingX"][::core::mem::offset_of!(ImGuiTable, CellPaddingX) - 192usize];
+    ["Offset of field: ImGuiTable::CellSpacingX1"][::core::mem::offset_of!(ImGuiTable, CellSpacingX1) - 196usize];
+    ["Offset of field: ImGuiTable::CellSpacingX2"][::core::mem::offset_of!(ImGuiTable, CellSpacingX2) - 200usize];
+    ["Offset of field: ImGuiTable::InnerWidth"][::core::mem::offset_of!(ImGuiTable, InnerWidth) - 204usize];
     ["Offset of field: ImGuiTable::ColumnsGivenWidth"]
         [::core::mem::offset_of!(ImGuiTable, ColumnsGivenWidth) - 208usize];
     ["Offset of field: ImGuiTable::ColumnsAutoFitWidth"]
@@ -11477,56 +10580,40 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTable, ResizedColumnNextWidth) - 220usize];
     ["Offset of field: ImGuiTable::ResizeLockMinContentsX2"]
         [::core::mem::offset_of!(ImGuiTable, ResizeLockMinContentsX2) - 224usize];
-    ["Offset of field: ImGuiTable::RefScale"]
-        [::core::mem::offset_of!(ImGuiTable, RefScale) - 228usize];
+    ["Offset of field: ImGuiTable::RefScale"][::core::mem::offset_of!(ImGuiTable, RefScale) - 228usize];
     ["Offset of field: ImGuiTable::AngledHeadersHeight"]
         [::core::mem::offset_of!(ImGuiTable, AngledHeadersHeight) - 232usize];
     ["Offset of field: ImGuiTable::AngledHeadersSlope"]
         [::core::mem::offset_of!(ImGuiTable, AngledHeadersSlope) - 236usize];
-    ["Offset of field: ImGuiTable::OuterRect"]
-        [::core::mem::offset_of!(ImGuiTable, OuterRect) - 240usize];
-    ["Offset of field: ImGuiTable::InnerRect"]
-        [::core::mem::offset_of!(ImGuiTable, InnerRect) - 256usize];
-    ["Offset of field: ImGuiTable::WorkRect"]
-        [::core::mem::offset_of!(ImGuiTable, WorkRect) - 272usize];
-    ["Offset of field: ImGuiTable::InnerClipRect"]
-        [::core::mem::offset_of!(ImGuiTable, InnerClipRect) - 288usize];
-    ["Offset of field: ImGuiTable::BgClipRect"]
-        [::core::mem::offset_of!(ImGuiTable, BgClipRect) - 304usize];
+    ["Offset of field: ImGuiTable::OuterRect"][::core::mem::offset_of!(ImGuiTable, OuterRect) - 240usize];
+    ["Offset of field: ImGuiTable::InnerRect"][::core::mem::offset_of!(ImGuiTable, InnerRect) - 256usize];
+    ["Offset of field: ImGuiTable::WorkRect"][::core::mem::offset_of!(ImGuiTable, WorkRect) - 272usize];
+    ["Offset of field: ImGuiTable::InnerClipRect"][::core::mem::offset_of!(ImGuiTable, InnerClipRect) - 288usize];
+    ["Offset of field: ImGuiTable::BgClipRect"][::core::mem::offset_of!(ImGuiTable, BgClipRect) - 304usize];
     ["Offset of field: ImGuiTable::Bg0ClipRectForDrawCmd"]
         [::core::mem::offset_of!(ImGuiTable, Bg0ClipRectForDrawCmd) - 320usize];
     ["Offset of field: ImGuiTable::Bg2ClipRectForDrawCmd"]
         [::core::mem::offset_of!(ImGuiTable, Bg2ClipRectForDrawCmd) - 336usize];
-    ["Offset of field: ImGuiTable::HostClipRect"]
-        [::core::mem::offset_of!(ImGuiTable, HostClipRect) - 352usize];
+    ["Offset of field: ImGuiTable::HostClipRect"][::core::mem::offset_of!(ImGuiTable, HostClipRect) - 352usize];
     ["Offset of field: ImGuiTable::HostBackupInnerClipRect"]
         [::core::mem::offset_of!(ImGuiTable, HostBackupInnerClipRect) - 368usize];
-    ["Offset of field: ImGuiTable::OuterWindow"]
-        [::core::mem::offset_of!(ImGuiTable, OuterWindow) - 384usize];
-    ["Offset of field: ImGuiTable::InnerWindow"]
-        [::core::mem::offset_of!(ImGuiTable, InnerWindow) - 392usize];
-    ["Offset of field: ImGuiTable::ColumnsNames"]
-        [::core::mem::offset_of!(ImGuiTable, ColumnsNames) - 400usize];
-    ["Offset of field: ImGuiTable::DrawSplitter"]
-        [::core::mem::offset_of!(ImGuiTable, DrawSplitter) - 416usize];
+    ["Offset of field: ImGuiTable::OuterWindow"][::core::mem::offset_of!(ImGuiTable, OuterWindow) - 384usize];
+    ["Offset of field: ImGuiTable::InnerWindow"][::core::mem::offset_of!(ImGuiTable, InnerWindow) - 392usize];
+    ["Offset of field: ImGuiTable::ColumnsNames"][::core::mem::offset_of!(ImGuiTable, ColumnsNames) - 400usize];
+    ["Offset of field: ImGuiTable::DrawSplitter"][::core::mem::offset_of!(ImGuiTable, DrawSplitter) - 416usize];
     ["Offset of field: ImGuiTable::InstanceDataFirst"]
         [::core::mem::offset_of!(ImGuiTable, InstanceDataFirst) - 424usize];
     ["Offset of field: ImGuiTable::InstanceDataExtra"]
         [::core::mem::offset_of!(ImGuiTable, InstanceDataExtra) - 448usize];
-    ["Offset of field: ImGuiTable::SortSpecsSingle"]
-        [::core::mem::offset_of!(ImGuiTable, SortSpecsSingle) - 464usize];
-    ["Offset of field: ImGuiTable::SortSpecsMulti"]
-        [::core::mem::offset_of!(ImGuiTable, SortSpecsMulti) - 480usize];
-    ["Offset of field: ImGuiTable::SortSpecs"]
-        [::core::mem::offset_of!(ImGuiTable, SortSpecs) - 496usize];
-    ["Offset of field: ImGuiTable::SortSpecsCount"]
-        [::core::mem::offset_of!(ImGuiTable, SortSpecsCount) - 512usize];
+    ["Offset of field: ImGuiTable::SortSpecsSingle"][::core::mem::offset_of!(ImGuiTable, SortSpecsSingle) - 464usize];
+    ["Offset of field: ImGuiTable::SortSpecsMulti"][::core::mem::offset_of!(ImGuiTable, SortSpecsMulti) - 480usize];
+    ["Offset of field: ImGuiTable::SortSpecs"][::core::mem::offset_of!(ImGuiTable, SortSpecs) - 496usize];
+    ["Offset of field: ImGuiTable::SortSpecsCount"][::core::mem::offset_of!(ImGuiTable, SortSpecsCount) - 512usize];
     ["Offset of field: ImGuiTable::ColumnsEnabledCount"]
         [::core::mem::offset_of!(ImGuiTable, ColumnsEnabledCount) - 514usize];
     ["Offset of field: ImGuiTable::ColumnsEnabledFixedCount"]
         [::core::mem::offset_of!(ImGuiTable, ColumnsEnabledFixedCount) - 516usize];
-    ["Offset of field: ImGuiTable::DeclColumnsCount"]
-        [::core::mem::offset_of!(ImGuiTable, DeclColumnsCount) - 518usize];
+    ["Offset of field: ImGuiTable::DeclColumnsCount"][::core::mem::offset_of!(ImGuiTable, DeclColumnsCount) - 518usize];
     ["Offset of field: ImGuiTable::AngledHeadersCount"]
         [::core::mem::offset_of!(ImGuiTable, AngledHeadersCount) - 520usize];
     ["Offset of field: ImGuiTable::HoveredColumnBody"]
@@ -11537,16 +10624,12 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTable, HighlightColumnHeader) - 526usize];
     ["Offset of field: ImGuiTable::AutoFitSingleColumn"]
         [::core::mem::offset_of!(ImGuiTable, AutoFitSingleColumn) - 528usize];
-    ["Offset of field: ImGuiTable::ResizedColumn"]
-        [::core::mem::offset_of!(ImGuiTable, ResizedColumn) - 530usize];
+    ["Offset of field: ImGuiTable::ResizedColumn"][::core::mem::offset_of!(ImGuiTable, ResizedColumn) - 530usize];
     ["Offset of field: ImGuiTable::LastResizedColumn"]
         [::core::mem::offset_of!(ImGuiTable, LastResizedColumn) - 532usize];
-    ["Offset of field: ImGuiTable::HeldHeaderColumn"]
-        [::core::mem::offset_of!(ImGuiTable, HeldHeaderColumn) - 534usize];
-    ["Offset of field: ImGuiTable::ReorderColumn"]
-        [::core::mem::offset_of!(ImGuiTable, ReorderColumn) - 536usize];
-    ["Offset of field: ImGuiTable::ReorderColumnDir"]
-        [::core::mem::offset_of!(ImGuiTable, ReorderColumnDir) - 538usize];
+    ["Offset of field: ImGuiTable::HeldHeaderColumn"][::core::mem::offset_of!(ImGuiTable, HeldHeaderColumn) - 534usize];
+    ["Offset of field: ImGuiTable::ReorderColumn"][::core::mem::offset_of!(ImGuiTable, ReorderColumn) - 536usize];
+    ["Offset of field: ImGuiTable::ReorderColumnDir"][::core::mem::offset_of!(ImGuiTable, ReorderColumnDir) - 538usize];
     ["Offset of field: ImGuiTable::LeftMostEnabledColumn"]
         [::core::mem::offset_of!(ImGuiTable, LeftMostEnabledColumn) - 540usize];
     ["Offset of field: ImGuiTable::RightMostEnabledColumn"]
@@ -11559,48 +10642,38 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTable, ContextPopupColumn) - 548usize];
     ["Offset of field: ImGuiTable::FreezeRowsRequest"]
         [::core::mem::offset_of!(ImGuiTable, FreezeRowsRequest) - 550usize];
-    ["Offset of field: ImGuiTable::FreezeRowsCount"]
-        [::core::mem::offset_of!(ImGuiTable, FreezeRowsCount) - 552usize];
+    ["Offset of field: ImGuiTable::FreezeRowsCount"][::core::mem::offset_of!(ImGuiTable, FreezeRowsCount) - 552usize];
     ["Offset of field: ImGuiTable::FreezeColumnsRequest"]
         [::core::mem::offset_of!(ImGuiTable, FreezeColumnsRequest) - 554usize];
     ["Offset of field: ImGuiTable::FreezeColumnsCount"]
         [::core::mem::offset_of!(ImGuiTable, FreezeColumnsCount) - 556usize];
     ["Offset of field: ImGuiTable::RowCellDataCurrent"]
         [::core::mem::offset_of!(ImGuiTable, RowCellDataCurrent) - 558usize];
-    ["Offset of field: ImGuiTable::DummyDrawChannel"]
-        [::core::mem::offset_of!(ImGuiTable, DummyDrawChannel) - 560usize];
+    ["Offset of field: ImGuiTable::DummyDrawChannel"][::core::mem::offset_of!(ImGuiTable, DummyDrawChannel) - 560usize];
     ["Offset of field: ImGuiTable::Bg2DrawChannelCurrent"]
         [::core::mem::offset_of!(ImGuiTable, Bg2DrawChannelCurrent) - 562usize];
     ["Offset of field: ImGuiTable::Bg2DrawChannelUnfrozen"]
         [::core::mem::offset_of!(ImGuiTable, Bg2DrawChannelUnfrozen) - 564usize];
-    ["Offset of field: ImGuiTable::NavLayer"]
-        [::core::mem::offset_of!(ImGuiTable, NavLayer) - 566usize];
-    ["Offset of field: ImGuiTable::IsLayoutLocked"]
-        [::core::mem::offset_of!(ImGuiTable, IsLayoutLocked) - 567usize];
-    ["Offset of field: ImGuiTable::IsInsideRow"]
-        [::core::mem::offset_of!(ImGuiTable, IsInsideRow) - 568usize];
-    ["Offset of field: ImGuiTable::IsInitializing"]
-        [::core::mem::offset_of!(ImGuiTable, IsInitializing) - 569usize];
-    ["Offset of field: ImGuiTable::IsSortSpecsDirty"]
-        [::core::mem::offset_of!(ImGuiTable, IsSortSpecsDirty) - 570usize];
-    ["Offset of field: ImGuiTable::IsUsingHeaders"]
-        [::core::mem::offset_of!(ImGuiTable, IsUsingHeaders) - 571usize];
+    ["Offset of field: ImGuiTable::NavLayer"][::core::mem::offset_of!(ImGuiTable, NavLayer) - 566usize];
+    ["Offset of field: ImGuiTable::IsLayoutLocked"][::core::mem::offset_of!(ImGuiTable, IsLayoutLocked) - 567usize];
+    ["Offset of field: ImGuiTable::IsInsideRow"][::core::mem::offset_of!(ImGuiTable, IsInsideRow) - 568usize];
+    ["Offset of field: ImGuiTable::IsInitializing"][::core::mem::offset_of!(ImGuiTable, IsInitializing) - 569usize];
+    ["Offset of field: ImGuiTable::IsSortSpecsDirty"][::core::mem::offset_of!(ImGuiTable, IsSortSpecsDirty) - 570usize];
+    ["Offset of field: ImGuiTable::IsUsingHeaders"][::core::mem::offset_of!(ImGuiTable, IsUsingHeaders) - 571usize];
     ["Offset of field: ImGuiTable::IsContextPopupOpen"]
         [::core::mem::offset_of!(ImGuiTable, IsContextPopupOpen) - 572usize];
     ["Offset of field: ImGuiTable::DisableDefaultContextMenu"]
         [::core::mem::offset_of!(ImGuiTable, DisableDefaultContextMenu) - 573usize];
     ["Offset of field: ImGuiTable::IsSettingsRequestLoad"]
         [::core::mem::offset_of!(ImGuiTable, IsSettingsRequestLoad) - 574usize];
-    ["Offset of field: ImGuiTable::IsSettingsDirty"]
-        [::core::mem::offset_of!(ImGuiTable, IsSettingsDirty) - 575usize];
+    ["Offset of field: ImGuiTable::IsSettingsDirty"][::core::mem::offset_of!(ImGuiTable, IsSettingsDirty) - 575usize];
     ["Offset of field: ImGuiTable::IsDefaultDisplayOrder"]
         [::core::mem::offset_of!(ImGuiTable, IsDefaultDisplayOrder) - 576usize];
     ["Offset of field: ImGuiTable::IsResetAllRequest"]
         [::core::mem::offset_of!(ImGuiTable, IsResetAllRequest) - 577usize];
     ["Offset of field: ImGuiTable::IsResetDisplayOrderRequest"]
         [::core::mem::offset_of!(ImGuiTable, IsResetDisplayOrderRequest) - 578usize];
-    ["Offset of field: ImGuiTable::IsUnfrozenRows"]
-        [::core::mem::offset_of!(ImGuiTable, IsUnfrozenRows) - 579usize];
+    ["Offset of field: ImGuiTable::IsUnfrozenRows"][::core::mem::offset_of!(ImGuiTable, IsUnfrozenRows) - 579usize];
     ["Offset of field: ImGuiTable::IsDefaultSizingPolicy"]
         [::core::mem::offset_of!(ImGuiTable, IsDefaultSizingPolicy) - 580usize];
     ["Offset of field: ImGuiTable::IsActiveIdAliveBeforeTable"]
@@ -11611,10 +10684,8 @@ const _: () = {
         [::core::mem::offset_of!(ImGuiTable, HasScrollbarYCurr) - 583usize];
     ["Offset of field: ImGuiTable::HasScrollbarYPrev"]
         [::core::mem::offset_of!(ImGuiTable, HasScrollbarYPrev) - 584usize];
-    ["Offset of field: ImGuiTable::MemoryCompacted"]
-        [::core::mem::offset_of!(ImGuiTable, MemoryCompacted) - 585usize];
-    ["Offset of field: ImGuiTable::HostSkipItems"]
-        [::core::mem::offset_of!(ImGuiTable, HostSkipItems) - 586usize];
+    ["Offset of field: ImGuiTable::MemoryCompacted"][::core::mem::offset_of!(ImGuiTable, MemoryCompacted) - 585usize];
+    ["Offset of field: ImGuiTable::HostSkipItems"][::core::mem::offset_of!(ImGuiTable, HostSkipItems) - 586usize];
 };
 impl Default for ImGuiTable {
     fn default() -> Self {
@@ -11718,10 +10789,8 @@ pub struct ImVector_ImGuiTableHeaderData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImGuiTableHeaderData"]
-        [::core::mem::size_of::<ImVector_ImGuiTableHeaderData>() - 16usize];
-    ["Alignment of ImVector_ImGuiTableHeaderData"]
-        [::core::mem::align_of::<ImVector_ImGuiTableHeaderData>() - 8usize];
+    ["Size of ImVector_ImGuiTableHeaderData"][::core::mem::size_of::<ImVector_ImGuiTableHeaderData>() - 16usize];
+    ["Alignment of ImVector_ImGuiTableHeaderData"][::core::mem::align_of::<ImVector_ImGuiTableHeaderData>() - 8usize];
     ["Offset of field: ImVector_ImGuiTableHeaderData::Size"]
         [::core::mem::offset_of!(ImVector_ImGuiTableHeaderData, Size) - 0usize];
     ["Offset of field: ImVector_ImGuiTableHeaderData::Capacity"]
@@ -11812,10 +10881,8 @@ pub struct ImGuiTableColumnSettings {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImGuiTableColumnSettings"]
-        [::core::mem::size_of::<ImGuiTableColumnSettings>() - 16usize];
-    ["Alignment of ImGuiTableColumnSettings"]
-        [::core::mem::align_of::<ImGuiTableColumnSettings>() - 4usize];
+    ["Size of ImGuiTableColumnSettings"][::core::mem::size_of::<ImGuiTableColumnSettings>() - 16usize];
+    ["Alignment of ImGuiTableColumnSettings"][::core::mem::align_of::<ImGuiTableColumnSettings>() - 4usize];
     ["Offset of field: ImGuiTableColumnSettings::WidthOrWeight"]
         [::core::mem::offset_of!(ImGuiTableColumnSettings, WidthOrWeight) - 0usize];
     ["Offset of field: ImGuiTableColumnSettings::UserID"]
@@ -11963,12 +11030,9 @@ pub struct ImGuiTableSettings {
 const _: () = {
     ["Size of ImGuiTableSettings"][::core::mem::size_of::<ImGuiTableSettings>() - 20usize];
     ["Alignment of ImGuiTableSettings"][::core::mem::align_of::<ImGuiTableSettings>() - 4usize];
-    ["Offset of field: ImGuiTableSettings::ID"]
-        [::core::mem::offset_of!(ImGuiTableSettings, ID) - 0usize];
-    ["Offset of field: ImGuiTableSettings::SaveFlags"]
-        [::core::mem::offset_of!(ImGuiTableSettings, SaveFlags) - 4usize];
-    ["Offset of field: ImGuiTableSettings::RefScale"]
-        [::core::mem::offset_of!(ImGuiTableSettings, RefScale) - 8usize];
+    ["Offset of field: ImGuiTableSettings::ID"][::core::mem::offset_of!(ImGuiTableSettings, ID) - 0usize];
+    ["Offset of field: ImGuiTableSettings::SaveFlags"][::core::mem::offset_of!(ImGuiTableSettings, SaveFlags) - 4usize];
+    ["Offset of field: ImGuiTableSettings::RefScale"][::core::mem::offset_of!(ImGuiTableSettings, RefScale) - 8usize];
     ["Offset of field: ImGuiTableSettings::ColumnsCount"]
         [::core::mem::offset_of!(ImGuiTableSettings, ColumnsCount) - 12usize];
     ["Offset of field: ImGuiTableSettings::ColumnsCountMax"]
@@ -11982,18 +11046,11 @@ pub struct ImFontLoader {
     pub Name: *const ::core::ffi::c_char,
     pub LoaderInit: ::core::option::Option<unsafe extern "C" fn(atlas: *mut ImFontAtlas) -> bool>,
     pub LoaderShutdown: ::core::option::Option<unsafe extern "C" fn(atlas: *mut ImFontAtlas)>,
-    pub FontSrcInit: ::core::option::Option<
-        unsafe extern "C" fn(atlas: *mut ImFontAtlas, src: *mut ImFontConfig) -> bool,
-    >,
-    pub FontSrcDestroy: ::core::option::Option<
-        unsafe extern "C" fn(atlas: *mut ImFontAtlas, src: *mut ImFontConfig),
-    >,
+    pub FontSrcInit:
+        ::core::option::Option<unsafe extern "C" fn(atlas: *mut ImFontAtlas, src: *mut ImFontConfig) -> bool>,
+    pub FontSrcDestroy: ::core::option::Option<unsafe extern "C" fn(atlas: *mut ImFontAtlas, src: *mut ImFontConfig)>,
     pub FontSrcContainsGlyph: ::core::option::Option<
-        unsafe extern "C" fn(
-            atlas: *mut ImFontAtlas,
-            src: *mut ImFontConfig,
-            codepoint: ImWchar,
-        ) -> bool,
+        unsafe extern "C" fn(atlas: *mut ImFontAtlas, src: *mut ImFontConfig, codepoint: ImWchar) -> bool,
     >,
     pub FontBakedInit: ::core::option::Option<
         unsafe extern "C" fn(
@@ -12029,18 +11086,13 @@ const _: () = {
     ["Size of ImFontLoader"][::core::mem::size_of::<ImFontLoader>() - 80usize];
     ["Alignment of ImFontLoader"][::core::mem::align_of::<ImFontLoader>() - 8usize];
     ["Offset of field: ImFontLoader::Name"][::core::mem::offset_of!(ImFontLoader, Name) - 0usize];
-    ["Offset of field: ImFontLoader::LoaderInit"]
-        [::core::mem::offset_of!(ImFontLoader, LoaderInit) - 8usize];
-    ["Offset of field: ImFontLoader::LoaderShutdown"]
-        [::core::mem::offset_of!(ImFontLoader, LoaderShutdown) - 16usize];
-    ["Offset of field: ImFontLoader::FontSrcInit"]
-        [::core::mem::offset_of!(ImFontLoader, FontSrcInit) - 24usize];
-    ["Offset of field: ImFontLoader::FontSrcDestroy"]
-        [::core::mem::offset_of!(ImFontLoader, FontSrcDestroy) - 32usize];
+    ["Offset of field: ImFontLoader::LoaderInit"][::core::mem::offset_of!(ImFontLoader, LoaderInit) - 8usize];
+    ["Offset of field: ImFontLoader::LoaderShutdown"][::core::mem::offset_of!(ImFontLoader, LoaderShutdown) - 16usize];
+    ["Offset of field: ImFontLoader::FontSrcInit"][::core::mem::offset_of!(ImFontLoader, FontSrcInit) - 24usize];
+    ["Offset of field: ImFontLoader::FontSrcDestroy"][::core::mem::offset_of!(ImFontLoader, FontSrcDestroy) - 32usize];
     ["Offset of field: ImFontLoader::FontSrcContainsGlyph"]
         [::core::mem::offset_of!(ImFontLoader, FontSrcContainsGlyph) - 40usize];
-    ["Offset of field: ImFontLoader::FontBakedInit"]
-        [::core::mem::offset_of!(ImFontLoader, FontBakedInit) - 48usize];
+    ["Offset of field: ImFontLoader::FontBakedInit"][::core::mem::offset_of!(ImFontLoader, FontBakedInit) - 48usize];
     ["Offset of field: ImFontLoader::FontBakedDestroy"]
         [::core::mem::offset_of!(ImFontLoader, FontBakedDestroy) - 56usize];
     ["Offset of field: ImFontLoader::FontBakedLoadGlyph"]
@@ -12206,10 +11258,8 @@ pub struct ImFontAtlasPostProcessData {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImFontAtlasPostProcessData"]
-        [::core::mem::size_of::<ImFontAtlasPostProcessData>() - 64usize];
-    ["Alignment of ImFontAtlasPostProcessData"]
-        [::core::mem::align_of::<ImFontAtlasPostProcessData>() - 8usize];
+    ["Size of ImFontAtlasPostProcessData"][::core::mem::size_of::<ImFontAtlasPostProcessData>() - 64usize];
+    ["Alignment of ImFontAtlasPostProcessData"][::core::mem::align_of::<ImFontAtlasPostProcessData>() - 8usize];
     ["Offset of field: ImFontAtlasPostProcessData::FontAtlas"]
         [::core::mem::offset_of!(ImFontAtlasPostProcessData, FontAtlas) - 0usize];
     ["Offset of field: ImFontAtlasPostProcessData::Font"]
@@ -12250,8 +11300,7 @@ pub struct stbrp_context_opaque {
 const _: () = {
     ["Size of stbrp_context_opaque"][::core::mem::size_of::<stbrp_context_opaque>() - 80usize];
     ["Alignment of stbrp_context_opaque"][::core::mem::align_of::<stbrp_context_opaque>() - 1usize];
-    ["Offset of field: stbrp_context_opaque::data"]
-        [::core::mem::offset_of!(stbrp_context_opaque, data) - 0usize];
+    ["Offset of field: stbrp_context_opaque::data"][::core::mem::offset_of!(stbrp_context_opaque, data) - 0usize];
 };
 impl Default for stbrp_context_opaque {
     fn default() -> Self {
@@ -12272,14 +11321,11 @@ pub struct ImVector_stbrp_node_im {
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
     ["Size of ImVector_stbrp_node_im"][::core::mem::size_of::<ImVector_stbrp_node_im>() - 16usize];
-    ["Alignment of ImVector_stbrp_node_im"]
-        [::core::mem::align_of::<ImVector_stbrp_node_im>() - 8usize];
-    ["Offset of field: ImVector_stbrp_node_im::Size"]
-        [::core::mem::offset_of!(ImVector_stbrp_node_im, Size) - 0usize];
+    ["Alignment of ImVector_stbrp_node_im"][::core::mem::align_of::<ImVector_stbrp_node_im>() - 8usize];
+    ["Offset of field: ImVector_stbrp_node_im::Size"][::core::mem::offset_of!(ImVector_stbrp_node_im, Size) - 0usize];
     ["Offset of field: ImVector_stbrp_node_im::Capacity"]
         [::core::mem::offset_of!(ImVector_stbrp_node_im, Capacity) - 4usize];
-    ["Offset of field: ImVector_stbrp_node_im::Data"]
-        [::core::mem::offset_of!(ImVector_stbrp_node_im, Data) - 8usize];
+    ["Offset of field: ImVector_stbrp_node_im::Data"][::core::mem::offset_of!(ImVector_stbrp_node_im, Data) - 8usize];
 };
 impl Default for ImVector_stbrp_node_im {
     fn default() -> Self {
@@ -12299,10 +11345,8 @@ pub struct ImVector_ImFontAtlasRectEntry {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImFontAtlasRectEntry"]
-        [::core::mem::size_of::<ImVector_ImFontAtlasRectEntry>() - 16usize];
-    ["Alignment of ImVector_ImFontAtlasRectEntry"]
-        [::core::mem::align_of::<ImVector_ImFontAtlasRectEntry>() - 8usize];
+    ["Size of ImVector_ImFontAtlasRectEntry"][::core::mem::size_of::<ImVector_ImFontAtlasRectEntry>() - 16usize];
+    ["Alignment of ImVector_ImFontAtlasRectEntry"][::core::mem::align_of::<ImVector_ImFontAtlasRectEntry>() - 8usize];
     ["Offset of field: ImVector_ImFontAtlasRectEntry::Size"]
         [::core::mem::offset_of!(ImVector_ImFontAtlasRectEntry, Size) - 0usize];
     ["Offset of field: ImVector_ImFontAtlasRectEntry::Capacity"]
@@ -12328,16 +11372,12 @@ pub struct ImVector_ImFontBakedPtr {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImVector_ImFontBakedPtr"]
-        [::core::mem::size_of::<ImVector_ImFontBakedPtr>() - 16usize];
-    ["Alignment of ImVector_ImFontBakedPtr"]
-        [::core::mem::align_of::<ImVector_ImFontBakedPtr>() - 8usize];
-    ["Offset of field: ImVector_ImFontBakedPtr::Size"]
-        [::core::mem::offset_of!(ImVector_ImFontBakedPtr, Size) - 0usize];
+    ["Size of ImVector_ImFontBakedPtr"][::core::mem::size_of::<ImVector_ImFontBakedPtr>() - 16usize];
+    ["Alignment of ImVector_ImFontBakedPtr"][::core::mem::align_of::<ImVector_ImFontBakedPtr>() - 8usize];
+    ["Offset of field: ImVector_ImFontBakedPtr::Size"][::core::mem::offset_of!(ImVector_ImFontBakedPtr, Size) - 0usize];
     ["Offset of field: ImVector_ImFontBakedPtr::Capacity"]
         [::core::mem::offset_of!(ImVector_ImFontBakedPtr, Capacity) - 4usize];
-    ["Offset of field: ImVector_ImFontBakedPtr::Data"]
-        [::core::mem::offset_of!(ImVector_ImFontBakedPtr, Data) - 8usize];
+    ["Offset of field: ImVector_ImFontBakedPtr::Data"][::core::mem::offset_of!(ImVector_ImFontBakedPtr, Data) - 8usize];
 };
 impl Default for ImVector_ImFontBakedPtr {
     fn default() -> Self {
@@ -12357,10 +11397,8 @@ pub struct ImStableVector_ImFontBaked__32 {
 }
 #[allow(clippy::unnecessary_operation, clippy::identity_op)]
 const _: () = {
-    ["Size of ImStableVector_ImFontBaked__32"]
-        [::core::mem::size_of::<ImStableVector_ImFontBaked__32>() - 24usize];
-    ["Alignment of ImStableVector_ImFontBaked__32"]
-        [::core::mem::align_of::<ImStableVector_ImFontBaked__32>() - 8usize];
+    ["Size of ImStableVector_ImFontBaked__32"][::core::mem::size_of::<ImStableVector_ImFontBaked__32>() - 24usize];
+    ["Alignment of ImStableVector_ImFontBaked__32"][::core::mem::align_of::<ImStableVector_ImFontBaked__32>() - 8usize];
     ["Offset of field: ImStableVector_ImFontBaked__32::Size"]
         [::core::mem::offset_of!(ImStableVector_ImFontBaked__32, Size) - 0usize];
     ["Offset of field: ImStableVector_ImFontBaked__32::Capacity"]
@@ -12409,8 +11447,7 @@ const _: () = {
         [::core::mem::offset_of!(ImFontAtlasBuilder, PackContext) - 0usize];
     ["Offset of field: ImFontAtlasBuilder::PackNodes"]
         [::core::mem::offset_of!(ImFontAtlasBuilder, PackNodes) - 80usize];
-    ["Offset of field: ImFontAtlasBuilder::Rects"]
-        [::core::mem::offset_of!(ImFontAtlasBuilder, Rects) - 96usize];
+    ["Offset of field: ImFontAtlasBuilder::Rects"][::core::mem::offset_of!(ImFontAtlasBuilder, Rects) - 96usize];
     ["Offset of field: ImFontAtlasBuilder::RectsIndex"]
         [::core::mem::offset_of!(ImFontAtlasBuilder, RectsIndex) - 112usize];
     ["Offset of field: ImFontAtlasBuilder::TempBuffer"]
@@ -12437,8 +11474,7 @@ const _: () = {
         [::core::mem::offset_of!(ImFontAtlasBuilder, PreloadedAllGlyphsRanges) - 185usize];
     ["Offset of field: ImFontAtlasBuilder::BakedPool"]
         [::core::mem::offset_of!(ImFontAtlasBuilder, BakedPool) - 192usize];
-    ["Offset of field: ImFontAtlasBuilder::BakedMap"]
-        [::core::mem::offset_of!(ImFontAtlasBuilder, BakedMap) - 216usize];
+    ["Offset of field: ImFontAtlasBuilder::BakedMap"][::core::mem::offset_of!(ImFontAtlasBuilder, BakedMap) - 216usize];
     ["Offset of field: ImFontAtlasBuilder::BakedDiscardedCount"]
         [::core::mem::offset_of!(ImFontAtlasBuilder, BakedDiscardedCount) - 232usize];
     ["Offset of field: ImFontAtlasBuilder::PackIdMouseCursors"]

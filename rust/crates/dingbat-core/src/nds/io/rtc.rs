@@ -5,8 +5,8 @@
 //! `r.sched == nil` is false and `r.irq != nil` true. `sleep_advance` takes
 //! the machine.
 
-use crate::nds::*;
 use crate::gba::rtc_calendar::*;
+use crate::nds::*;
 
 pub const TICK_HZ: i64 = 32768i64;
 pub const MINUTE_TICKS: i64 = 60 * TICK_HZ;
@@ -82,7 +82,11 @@ pub fn param_bytes(cmd: isize, stat2: u8) -> isize {
         2 => 7,
         6 | 5 => 3,
         1 => {
-            if (stat2 & 0x04) != 0 { 3 } else { 1 }
+            if (stat2 & 0x04) != 0 {
+                3
+            } else {
+                1
+            }
         }
         _ => 1,
     }

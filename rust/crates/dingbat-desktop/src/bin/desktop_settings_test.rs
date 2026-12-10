@@ -49,19 +49,31 @@ const E_ACUTE: i32 = 233; // a French keyboard's e-acute key
 
 /// Every field the file carries.
 fn same_settings(a: &Config, b: &Config) -> bool {
-    a.explorer_dir == b.explorer_dir && a.keybindings == b.keybindings &&
-        a.controller_bindings == b.controller_bindings && a.recents == b.recents &&
-        a.run_bios == b.run_bios && a.bios_path == b.bios_path &&
-        a.gb_bootrom_path == b.gb_bootrom_path &&
-        a.gb_rumble == b.gb_rumble && a.use_hle == b.use_hle &&
-        a.hle_after_bios == b.hle_after_bios && a.volume == b.volume &&
-        a.mute == b.mute && a.color_correction == b.color_correction &&
-        a.video_filter == b.video_filter && a.lcd_response == b.lcd_response &&
-        a.preserve_aspect == b.preserve_aspect && a.sgb_enable == b.sgb_enable &&
-        a.sgb_border == b.sgb_border && a.rewind == b.rewind &&
-        a.pitch_correct_ff == b.pitch_correct_ff && a.audio_lowpass == b.audio_lowpass &&
-        a.fifo_interp == b.fifo_interp && a.mp2k_hle == b.mp2k_hle &&
-        a.frame_size == b.frame_size && a.fullscreen == b.fullscreen
+    a.explorer_dir == b.explorer_dir
+        && a.keybindings == b.keybindings
+        && a.controller_bindings == b.controller_bindings
+        && a.recents == b.recents
+        && a.run_bios == b.run_bios
+        && a.bios_path == b.bios_path
+        && a.gb_bootrom_path == b.gb_bootrom_path
+        && a.gb_rumble == b.gb_rumble
+        && a.use_hle == b.use_hle
+        && a.hle_after_bios == b.hle_after_bios
+        && a.volume == b.volume
+        && a.mute == b.mute
+        && a.color_correction == b.color_correction
+        && a.video_filter == b.video_filter
+        && a.lcd_response == b.lcd_response
+        && a.preserve_aspect == b.preserve_aspect
+        && a.sgb_enable == b.sgb_enable
+        && a.sgb_border == b.sgb_border
+        && a.rewind == b.rewind
+        && a.pitch_correct_ff == b.pitch_correct_ff
+        && a.audio_lowpass == b.audio_lowpass
+        && a.fifo_interp == b.fifo_interp
+        && a.mp2k_hle == b.mp2k_hle
+        && a.frame_size == b.frame_size
+        && a.fullscreen == b.fullscreen
 }
 
 fn get_or(t: &HashMap<i32, Input>, k: i32, d: Input) -> Input {
@@ -164,7 +176,11 @@ fn main() {
         let mut cfg = load_config_file(&path);
         check(f, cfg.volume == 100 && cfg.notice.len() > 0, "defaults, and a notice for the user");
         check(f, !file_exists_(&path), "the damaged file is gone from the settings path");
-        check(f, file_exists_(&format!("{}.bad", path)) && read_file(&format!("{}.bad", path)) == GARBAGE, "kept byte for byte as .bad");
+        check(
+            f,
+            file_exists_(&format!("{}.bad", path)) && read_file(&format!("{}.bad", path)) == GARBAGE,
+            "kept byte for byte as .bad",
+        );
         cfg.volume = 55;
         save_config_file(&mut cfg, &path);
         check(f, load_config_file(&path).volume == 55, "the next save writes a good file");
@@ -175,8 +191,12 @@ fn main() {
         cfg.notice = String::new();
         save_config_file(&mut cfg, &path);
         check(f, load_config_file(&path).volume == 55 && cfg.notice.len() > 0, "a save over a damaged file says so");
-        check(f, read_file(&format!("{}.bad2", path)) == format!("{}#2", GARBAGE) && read_file(&format!("{}.bad", path)) == GARBAGE,
-              "each damaged file keeps its own name");
+        check(
+            f,
+            read_file(&format!("{}.bad2", path)) == format!("{}#2", GARBAGE)
+                && read_file(&format!("{}.bad", path)) == GARBAGE,
+            "each damaged file keeps its own name",
+        );
     }
 
     println!("A settings folder that cannot be written");
@@ -218,16 +238,30 @@ fn main() {
         check(f, boot.use_hle && !boot.run_bios, "--hle boots HLE without the intro");
         save_config_file(&mut cfg, &path);
         let next = load_config_file(&path);
-        check(f, !next.use_hle && next.run_bios && next.bios_path == bios,
-              "the next start still has the real BIOS the user chose");
+        check(
+            f,
+            !next.use_hle && next.run_bios && next.bios_path == bios,
+            "the next start still has the real BIOS the user chose",
+        );
         let skip = boot_settings(&next, &BootOverrides { run_bios: Some(false), ..Default::default() });
         check(f, !skip.run_bios && !skip.use_hle, "--skip-bios skips a saved intro");
-        check(f, boot_settings(&new_config(), &BootOverrides { run_bios: Some(true), bios_path: bios.clone(), ..Default::default() }).run_bios,
-              "--run-bios with a BIOS argument runs the intro");
+        check(
+            f,
+            boot_settings(
+                &new_config(),
+                &BootOverrides { run_bios: Some(true), bios_path: bios.clone(), ..Default::default() },
+            )
+            .run_bios,
+            "--run-bios with a BIOS argument runs the intro",
+        );
         let arg = boot_settings(&new_config(), &BootOverrides { bios_path: bios.clone(), ..Default::default() });
         check(f, arg.bios_path == bios && !arg.use_hle, "a BIOS argument means the real BIOS");
-        check(f, describe(&BootOverrides { use_hle: true, run_bios: Some(false), ..Default::default() }) == "--hle, --skip-bios",
-              "the Settings window names the overrides");
+        check(
+            f,
+            describe(&BootOverrides { use_hle: true, run_bios: Some(false), ..Default::default() })
+                == "--hle, --skip-bios",
+            "the Settings window names the overrides",
+        );
     }
 
     println!("Real BIOS or the intro without a BIOS file falls back to HLE");
@@ -250,7 +284,11 @@ fn main() {
         cfg.bios_path = j(&dir, "gba_bios.bin");
         boot = boot_settings(&cfg, &BootOverrides::default());
         check(f, !boot.use_hle && boot.hle_after_bios && boot.note.len() == 0, "with the file: as configured");
-        check(f, boot_settings(&new_config(), &BootOverrides::default()).note.len() == 0, "HLE with no file needs no note");
+        check(
+            f,
+            boot_settings(&new_config(), &BootOverrides::default()).note.len() == 0,
+            "HLE with no file needs no note",
+        );
     }
 
     println!("Reset to Defaults resets every setting and keeps the user's data");
@@ -289,8 +327,11 @@ fn main() {
         want.bios_path = j(&dir, "gba_bios.bin");
         want.gb_bootrom_path = j(&dir, "dmg_boot.bin");
         check(f, cfg.fifo_interp, "Audio interpolation back on");
-        check(f, same_settings(&cfg, &want) && cfg.frame_size == want.frame_size,
-              "every other setting is the default; paths and recents kept");
+        check(
+            f,
+            same_settings(&cfg, &want) && cfg.frame_size == want.frame_size,
+            "every other setting is the default; paths and recents kept",
+        );
     }
 
     println!("Frame size is saved");
@@ -326,8 +367,11 @@ fn main() {
         check(f, same_file(&pending, &cfg), "an untouched copy: nothing to ask about");
         pending.keybindings.insert(E_ACUTE, Input::A);
         pending.controller_bindings.insert(3, Input::START);
-        check(f, !cfg.keybindings.contains_key(&E_ACUTE) && cfg.controller_bindings[&3] == Input::B,
-              "the copy's edits never reach the live settings");
+        check(
+            f,
+            !cfg.keybindings.contains_key(&E_ACUTE) && cfg.controller_bindings[&3] == Input::B,
+            "the copy's edits never reach the live settings",
+        );
         check(f, !same_file(&pending, &cfg), "a new binding is an edit");
         // The widget rebuilds its tables on Apply: order must not count
         pending = cfg.clone();
@@ -356,8 +400,20 @@ fn main() {
         check(f, edited(&|c| c.sgb_enable = true), "Super Game Boy mode");
         check(f, edited(&|c| c.sgb_border = false), "Show SGB border");
         check(f, edited(&|c| c.gb_rumble = false), "Rumble");
-        check(f, edited(&|c| { c.keybindings.remove(&KP_8); }), "an unbound key");
-        check(f, edited(&|c| { c.controller_bindings.insert(0, Input::R); }), "a pad button");
+        check(
+            f,
+            edited(&|c| {
+                c.keybindings.remove(&KP_8);
+            }),
+            "an unbound key",
+        );
+        check(
+            f,
+            edited(&|c| {
+                c.controller_bindings.insert(0, Input::R);
+            }),
+            "a pad button",
+        );
     }
 
     println!("Fullscreen at start follows the platform");
@@ -370,8 +426,7 @@ fn main() {
         check(f, load_config_file(&path).fullscreen, "quitting fullscreen is remembered");
         check(f, start_fullscreen(true, true), "quit fullscreen, windows restored: fullscreen");
         check(f, !start_fullscreen(true, false), "quit fullscreen, windows closed at quit: a window");
-        check(f, !start_fullscreen(false, true) && !start_fullscreen(false, false),
-              "quit in a window: a window");
+        check(f, !start_fullscreen(false, true) && !start_fullscreen(false, false), "quit in a window: a window");
         // macOS "Close windows when quitting an application": the key is its inverse
         check(f, restores_windows(true, true), "NSQuitAlwaysKeepsWindows = 1 (switch off): restore");
         check(f, !restores_windows(false, true), "NSQuitAlwaysKeepsWindows = 0 (switch on): do not");
@@ -381,13 +436,20 @@ fn main() {
             // The CoreFoundation read agrees with what `defaults` says for this user
             // PORT: execCmdEx runs through the shell with stderr folded into
             // the output.
-            let (text, code) = match std::process::Command::new("/bin/sh").arg("-c").arg("defaults read -g NSQuitAlwaysKeepsWindows 2>&1").output() {
+            let (text, code) = match std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("defaults read -g NSQuitAlwaysKeepsWindows 2>&1")
+                .output()
+            {
                 Ok(o) => (String::from_utf8_lossy(&o.stdout).into_owned(), o.status.code().unwrap_or(-1)),
                 Err(_) => (String::new(), -1),
             };
             let want = code == 0 && text.trim() == "1";
-            check(f, system_restores_windows() == want,
-                  &format!("system_restores_windows() = {} as `defaults read -g` gives", want));
+            check(
+                f,
+                system_restores_windows() == want,
+                &format!("system_restores_windows() = {} as `defaults read -g` gives", want),
+            );
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -416,24 +478,38 @@ fn main() {
         // The menu's own toggle lands late: a resize read before the Space is up
         // must not turn it back off
         believed = true; // set_fullscreen(true)
-        check(f, reading(&mut t, &mut believed, false) == fcNone && believed, "the menu's fullscreen survives a stale resize");
+        check(
+            f,
+            reading(&mut t, &mut believed, false) == fcNone && believed,
+            "the menu's fullscreen survives a stale resize",
+        );
         check(f, reading(&mut t, &mut believed, true) == fcNone && believed, "and stays when the Space is up");
         // A Game Boy game loaded while fullscreen (resize_to_output defers), then
         // the menu leaves: the window is sized when it is a window again
         t.refit = true;
         believed = false; // set_fullscreen(false)
         check(f, !take_refit(&mut t, true), "not sized while still fullscreen");
-        check(f, reading(&mut t, &mut believed, false) == fcNone && take_refit(&mut t, false), "sized once it is a window");
+        check(
+            f,
+            reading(&mut t, &mut believed, false) == fcNone && take_refit(&mut t, false),
+            "sized once it is a window",
+        );
         check(f, !take_refit(&mut t, false), "sized once");
         // ...and when the green button leaves
         check(f, reading(&mut t, &mut believed, true) == fcEntered, "green button in again");
         t.refit = true;
-        check(f, reading(&mut t, &mut believed, false) == fcLeft && take_refit(&mut t, false),
-              "green button out after a GB load: sized to the GB picture");
+        check(
+            f,
+            reading(&mut t, &mut believed, false) == fcLeft && take_refit(&mut t, false),
+            "green button out after a GB load: sized to the GB picture",
+        );
         // Started fullscreen: the window is created windowed and animates in
         let mut t2 = FullscreenTrack::default();
-        check(f, observe(&mut t2, false, true) == fcNone && observe(&mut t2, true, true) == fcNone,
-              "starting fullscreen is not undone by the first resize");
+        check(
+            f,
+            observe(&mut t2, false, true) == fcNone && observe(&mut t2, true, true) == fcNone,
+            "starting fullscreen is not undone by the first resize",
+        );
     }
 
     {
@@ -443,22 +519,28 @@ fn main() {
         let path = j(&dir, "rev.yml");
         fs::write(&path, "---\nvolume: 40\npitch_correct_ff: false\naudio_lowpass: false\n").unwrap();
         let mut old = load_config_file(&path);
-        check(f, old.pitch_correct_ff && old.audio_lowpass && old.volume == 40,
-              "a rev-1 file takes the new audio defaults and keeps the rest");
+        check(
+            f,
+            old.pitch_correct_ff && old.audio_lowpass && old.volume == 40,
+            "a rev-1 file takes the new audio defaults and keeps the rest",
+        );
         old.volume = 41;
         save_config_file(&mut old, &path);
         let text = read_file(&path);
-        check(f, text.contains("defaults_rev: 2") && text.contains("pitch_correct_ff: true") &&
-              text.contains("audio_lowpass: true"), "the next save writes them at rev 2");
+        check(
+            f,
+            text.contains("defaults_rev: 2")
+                && text.contains("pitch_correct_ff: true")
+                && text.contains("audio_lowpass: true"),
+            "the next save writes them at rev 2",
+        );
         let mut again = load_config_file(&path);
         again.pitch_correct_ff = false;
         again.audio_lowpass = false;
         save_config_file(&mut again, &path);
         let back = load_config_file(&path);
-        check(f, !back.pitch_correct_ff && !back.audio_lowpass,
-              "turned off at rev 2, they stay off");
-        check(f, new_config().pitch_correct_ff && new_config().audio_lowpass,
-              "a fresh install starts with both on");
+        check(f, !back.pitch_correct_ff && !back.audio_lowpass, "turned off at rev 2, they stay off");
+        check(f, new_config().pitch_correct_ff && new_config().audio_lowpass, "a fresh install starts with both on");
     }
 
     let _ = fs::remove_dir_all(&dir);

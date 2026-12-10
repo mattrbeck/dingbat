@@ -33,14 +33,14 @@ fn render_palettes(d: &mut GbaDebug, gba: &mut Gba) {
     if igBeginTabItem("Palettes", None, 0) {
         // PORT: Nim views pram as UncheckedArray[uint16]: little-endian pairs.
         let pram = &gba.ppu.pram;
-        let flags = ImGuiColorEditFlags_NoAlpha as i32 |
-            ImGuiColorEditFlags_NoPicker as i32 |
-            ImGuiColorEditFlags_NoOptions as i32 |
-            ImGuiColorEditFlags_NoInputs as i32 |
-            ImGuiColorEditFlags_NoLabel as i32 |
-            ImGuiColorEditFlags_NoSidePreview as i32 |
-            ImGuiColorEditFlags_NoDragDrop as i32 |
-            ImGuiColorEditFlags_NoBorder as i32;
+        let flags = ImGuiColorEditFlags_NoAlpha as i32
+            | ImGuiColorEditFlags_NoPicker as i32
+            | ImGuiColorEditFlags_NoOptions as i32
+            | ImGuiColorEditFlags_NoInputs as i32
+            | ImGuiColorEditFlags_NoLabel as i32
+            | ImGuiColorEditFlags_NoSidePreview as i32
+            | ImGuiColorEditFlags_NoDragDrop as i32
+            | ImGuiColorEditFlags_NoBorder as i32;
         igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing as i32, ImVec2 { x: 0.0, y: 0.0 });
         for palette_set in 0..2usize {
             igBeginGroup();
@@ -110,9 +110,10 @@ fn layer_bits_str(bits: u16) -> String {
 }
 
 fn irq_bits_str(v: u16) -> String {
-    const names: [&str; 14] = ["VBlank", "HBlank", "VCount", "Timer0", "Timer1", "Timer2",
-                               "Timer3", "Serial", "DMA0", "DMA1", "DMA2", "DMA3",
-                               "Keypad", "GamePak"];
+    const names: [&str; 14] = [
+        "VBlank", "HBlank", "VCount", "Timer0", "Timer1", "Timer2", "Timer3", "Serial", "DMA0", "DMA1", "DMA2", "DMA3",
+        "Keypad", "GamePak",
+    ];
     let mut result = String::new();
     for i in 0..names.len() {
         if ((v >> i) & 1) != 0 {
@@ -131,8 +132,8 @@ fn irq_bits_str(v: u16) -> String {
 fn render_io_display(d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
     let dc = ppu.dispcnt;
-    tx(&(format!("DISPCNT  {:04X}  mode {}, frame {}, ", dc.to_u16(), dc.bg_mode(), dc.display_frame_select() as u16) +
-         &format!("forced blank {}, obj {}D", onoff(dc.forced_blank()), if dc.obj_mapping_1d() { '1' } else { '2' })));
+    tx(&(format!("DISPCNT  {:04X}  mode {}, frame {}, ", dc.to_u16(), dc.bg_mode(), dc.display_frame_select() as u16)
+        + &format!("forced blank {}, obj {}D", onoff(dc.forced_blank()), if dc.obj_mapping_1d() { '1' } else { '2' })));
     tx(&format!("  layers: {}", layer_bits_str(dc.default_enable_bits() as u16)));
     let mut wins = String::new();
     if dc.window_0_display() {
@@ -149,8 +150,8 @@ fn render_io_display(d: &mut GbaDebug, gba: &mut Gba) {
     }
     tx(&format!("  windows:{}", wins));
     let ds = ppu.dispstat;
-    tx(&(format!("DISPSTAT {:04X}  vblank {}, hblank {}, ", ds.to_u16(), onoff(ds.vblank()), onoff(ds.hblank())) +
-         &format!("vcounter {}", onoff(ds.vcounter()))));
+    tx(&(format!("DISPSTAT {:04X}  vblank {}, hblank {}, ", ds.to_u16(), onoff(ds.vblank()), onoff(ds.hblank()))
+        + &format!("vcounter {}", onoff(ds.vcounter()))));
     let mut irqs = String::new();
     if ds.vblank_irq_enable() {
         irqs.push_str(" vblank");
@@ -172,9 +173,15 @@ fn render_io_backgrounds(d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
     for bg in 0..=3usize {
         let cnt = ppu.bgcnt[bg];
-        tx(&(format!("BG{}CNT {:04X}  prio {}, char {}, ", bg, cnt.to_u16(), cnt.priority(), cnt.character_base_block()) +
-             &format!("screen {}, {}bpp, ", cnt.screen_base_block(), if cnt.color_mode_8bpp() { 8 } else { 4 }) +
-             &format!("size {}", cnt.screen_size()) + (if cnt.mosaic() { ", mosaic" } else { "" })));
+        tx(&(format!(
+            "BG{}CNT {:04X}  prio {}, char {}, ",
+            bg,
+            cnt.to_u16(),
+            cnt.priority(),
+            cnt.character_base_block()
+        ) + &format!("screen {}, {}bpp, ", cnt.screen_base_block(), if cnt.color_mode_8bpp() { 8 } else { 4 })
+            + &format!("size {}", cnt.screen_size())
+            + (if cnt.mosaic() { ", mosaic" } else { "" })));
         tx(&format!("  HOFS {:>3}  VOFS {:>3}", ppu.bghofs[bg].offset(), ppu.bgvofs[bg].offset()));
     }
 }
@@ -209,27 +216,39 @@ fn render_io_blending(d: &mut GbaDebug, gba: &mut Gba) {
     }
     tx(&format!("  1st: {}", first));
     tx(&format!("  2nd: {}", second));
-    tx(&(format!("BLDALPHA {:04X}  eva {}, ", ppu.bldalpha.to_u16(), ppu.bldalpha.eva_coefficient()) +
-         &format!("evb {}", ppu.bldalpha.evb_coefficient())));
+    tx(&(format!("BLDALPHA {:04X}  eva {}, ", ppu.bldalpha.to_u16(), ppu.bldalpha.eva_coefficient())
+        + &format!("evb {}", ppu.bldalpha.evb_coefficient())));
     tx(&format!("BLDY     {:04X}  evy {}", ppu.bldy.to_u16(), ppu.bldy.evy_coefficient()));
 }
 
 fn render_io_windows(d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
-    tx(&format!("WIN0  x {:>3}..{:>3}  y {:>3}..{:>3}", ppu.win0h.x1(), ppu.win0h.x2(), ppu.win0v.y1(), ppu.win0v.y2()));
-    tx(&format!("WIN1  x {:>3}..{:>3}  y {:>3}..{:>3}", ppu.win1h.x1(), ppu.win1h.x2(), ppu.win1v.y1(), ppu.win1v.y2()));
+    tx(&format!(
+        "WIN0  x {:>3}..{:>3}  y {:>3}..{:>3}",
+        ppu.win0h.x1(),
+        ppu.win0h.x2(),
+        ppu.win0v.y1(),
+        ppu.win0v.y2()
+    ));
+    tx(&format!(
+        "WIN1  x {:>3}..{:>3}  y {:>3}..{:>3}",
+        ppu.win1h.x1(),
+        ppu.win1h.x2(),
+        ppu.win1v.y1(),
+        ppu.win1v.y2()
+    ));
     let wi = ppu.winin;
     tx(&format!("WININ  {:04X}", wi.to_u16()));
-    tx(&(format!("  win0: {}", layer_bits_str(wi.window_0_enable_bits() as u16)) +
-         (if wi.window_0_color_special_effect() { " +effect" } else { "" })));
-    tx(&(format!("  win1: {}", layer_bits_str(wi.window_1_enable_bits() as u16)) +
-         (if wi.window_1_color_special_effect() { " +effect" } else { "" })));
+    tx(&(format!("  win0: {}", layer_bits_str(wi.window_0_enable_bits() as u16))
+        + (if wi.window_0_color_special_effect() { " +effect" } else { "" })));
+    tx(&(format!("  win1: {}", layer_bits_str(wi.window_1_enable_bits() as u16))
+        + (if wi.window_1_color_special_effect() { " +effect" } else { "" })));
     let wo = ppu.winout;
     tx(&format!("WINOUT {:04X}", wo.to_u16()));
-    tx(&(format!("  outside: {}", layer_bits_str(wo.outside_enable_bits() as u16)) +
-         (if wo.outside_color_special_effect() { " +effect" } else { "" })));
-    tx(&(format!("  objwin:  {}", layer_bits_str(wo.obj_window_enable_bits() as u16)) +
-         (if wo.obj_window_color_special_effect() { " +effect" } else { "" })));
+    tx(&(format!("  outside: {}", layer_bits_str(wo.outside_enable_bits() as u16))
+        + (if wo.outside_color_special_effect() { " +effect" } else { "" })));
+    tx(&(format!("  objwin:  {}", layer_bits_str(wo.obj_window_enable_bits() as u16))
+        + (if wo.obj_window_color_special_effect() { " +effect" } else { "" })));
 }
 
 fn render_io_timers(d: &mut GbaDebug, gba: &mut Gba) {
@@ -254,10 +273,11 @@ fn render_io_dma(d: &mut GbaDebug, gba: &mut Gba) {
     const timings: [&str; 4] = ["immediate", "vblank", "hblank", "special"];
     for n in 0..=3usize {
         let cnt = dma.dmacnt_h[n];
-        tx(&(format!("DMA{}  src {:08X}  dst {:08X}  ", n, dma.dmasad[n], dma.dmadad[n]) +
-             &format!("count {:04X}  ctrl {:04X}", dma.dmacnt_l[n], cnt.to_u16())));
+        tx(&(format!("DMA{}  src {:08X}  dst {:08X}  ", n, dma.dmasad[n], dma.dmadad[n])
+            + &format!("count {:04X}  ctrl {:04X}", dma.dmacnt_l[n], cnt.to_u16())));
         if cnt.enable() {
-            let mut flags = format!("{}, {}-bit", timings[cnt.start_timing() as usize], if cnt.xfer_type() == 1 { 32 } else { 16 });
+            let mut flags =
+                format!("{}, {}-bit", timings[cnt.start_timing() as usize], if cnt.xfer_type() == 1 { 32 } else { 16 });
             if cnt.repeat() {
                 flags.push_str(", repeat");
             }
@@ -281,8 +301,7 @@ fn render_io_interrupts(d: &mut GbaDebug, gba: &mut Gba) {
 fn render_io_keypad(d: &mut GbaDebug, gba: &mut Gba) {
     let ki = gba.keypad.keyinput;
     let v = ki.to_u16();
-    const names: [&str; 10] = ["A", "B", "Select", "Start", "Right", "Left", "Up", "Down",
-                               "R", "L"];
+    const names: [&str; 10] = ["A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L"];
     let mut pressed = String::new();
     for i in 0..names.len() {
         if ((v >> i) & 1) == 0 {
@@ -367,10 +386,8 @@ pub fn render_windows(d: &mut GbaDebug, gba: &mut Gba) {
 
     if d.exp_window {
         let _ = igBegin("Experimental Settings", Some(&mut d.exp_window), 0);
-        let _ = igCheckbox("Attempt waitloop detection",
-                           &mut gba.cpu.attempt_waitloop_detection);
-        let _ = igCheckbox("Cache waitloop results",
-                           &mut gba.cpu.cache_waitloop_results);
+        let _ = igCheckbox("Attempt waitloop detection", &mut gba.cpu.attempt_waitloop_detection);
+        let _ = igCheckbox("Cache waitloop results", &mut gba.cpu.cache_waitloop_results);
         let elapsed = gba.scheduler.cycles - gba.frame_start_cycles;
         let progress = elapsed as f32 / 280896.0f32;
         igProgressBar(progress, ImVec2 { x: 0.0, y: 0.0 }, None);

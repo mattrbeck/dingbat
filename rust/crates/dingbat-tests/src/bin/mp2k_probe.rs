@@ -368,25 +368,36 @@ fn main() {
         let sad1 = dbgHookSad.with(last_hex);
         let sad2 = dbgHookSad2.with(last_hex);
         let some = emu.mp2k.is_some();
-        let (fifo_level, predict, pred_ok, pred_bad, seq_late, fifo_target, lat_avg, slot_off, slot_locked, lat_count, engaged) =
-            if some {
-                let m = emu.mp2k_ref();
-                (
-                    m.fifo_w - m.fifo_r,
-                    m.predict,
-                    m.pred_ok,
-                    m.pred_bad,
-                    m.seq_late,
-                    m.fifo_target,
-                    m.lat_avg as isize,
-                    m.slot_off,
-                    m.slot_locked,
-                    m.lat_count,
-                    m.engaged,
-                )
-            } else {
-                (0, false, 0, 0, 0, 0, 0, 0, false, 0, false)
-            };
+        let (
+            fifo_level,
+            predict,
+            pred_ok,
+            pred_bad,
+            seq_late,
+            fifo_target,
+            lat_avg,
+            slot_off,
+            slot_locked,
+            lat_count,
+            engaged,
+        ) = if some {
+            let m = emu.mp2k_ref();
+            (
+                m.fifo_w - m.fifo_r,
+                m.predict,
+                m.pred_ok,
+                m.pred_bad,
+                m.seq_late,
+                m.fifo_target,
+                m.lat_avg as isize,
+                m.slot_off,
+                m.slot_locked,
+                m.lat_count,
+                m.engaged,
+            )
+        } else {
+            (0, false, 0, 0, 0, 0, 0, 0, false, 0, false)
+        };
         let cap_n = mp2kWavCapture.with(|c| c.borrow().len() as isize) / 2;
         let reverb = read_byte_internal(&mut emu, sip + SI_REVERB);
         let master = read_byte_internal(&mut emu, sip + SI_MASTER_VOL);
@@ -452,11 +463,8 @@ fn main() {
     let real = realDmaCapture.with(|c| c.borrow().clone());
     write_wav(&format!("{}.hle.wav", prefix), &hle);
     write_wav(&format!("{}.real.wav", prefix), &real);
-    let (engaged, seq_late) = if emu.mp2k.is_some() {
-        (emu.mp2k_ref().engaged, emu.mp2k_ref().seq_late)
-    } else {
-        (false, 0)
-    };
+    let (engaged, seq_late) =
+        if emu.mp2k.is_some() { (emu.mp2k_ref().engaged, emu.mp2k_ref().seq_late) } else { (false, 0) };
     println!(
         "{}",
         jobj(vec![

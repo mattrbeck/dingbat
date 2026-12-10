@@ -50,11 +50,7 @@ pub fn stop_key_condition(gba: &mut Gba) -> bool {
     let kp = &gba.keypad;
     let mask = kp.keycnt.0 & 0x03FFu16;
     let pressed = !kp.keyinput.0 & 0x03FFu16;
-    if kp.keycnt.irq_condition() {
-        (pressed & mask) == mask
-    } else {
-        (pressed & mask) != 0
-    }
+    if kp.keycnt.irq_condition() { (pressed & mask) == mask } else { (pressed & mask) != 0 }
 }
 
 #[cfg(feature = "test_harness")]

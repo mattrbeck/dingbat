@@ -16,13 +16,43 @@ pub const CMD_PARAMS: [i8; 256] = {
     let mut p = [-1i8; 256];
     p[0x00] = 0;
     const LIST: &[(usize, i8)] = &[
-        (0x10, 1), (0x11, 0), (0x12, 1), (0x13, 1), (0x14, 1), (0x15, 0),
-        (0x16, 16), (0x17, 12), (0x18, 16), (0x19, 12), (0x1A, 9),
-        (0x1B, 3), (0x1C, 3), (0x20, 1), (0x21, 1), (0x22, 1), (0x23, 2),
-        (0x24, 1), (0x25, 1), (0x26, 1), (0x27, 1), (0x28, 1), (0x29, 1),
-        (0x2A, 1), (0x2B, 1), (0x30, 1), (0x31, 1), (0x32, 1), (0x33, 1),
-        (0x34, 32), (0x40, 1), (0x41, 0), (0x50, 1), (0x60, 1),
-        (0x70, 3), (0x71, 2), (0x72, 1),
+        (0x10, 1),
+        (0x11, 0),
+        (0x12, 1),
+        (0x13, 1),
+        (0x14, 1),
+        (0x15, 0),
+        (0x16, 16),
+        (0x17, 12),
+        (0x18, 16),
+        (0x19, 12),
+        (0x1A, 9),
+        (0x1B, 3),
+        (0x1C, 3),
+        (0x20, 1),
+        (0x21, 1),
+        (0x22, 1),
+        (0x23, 2),
+        (0x24, 1),
+        (0x25, 1),
+        (0x26, 1),
+        (0x27, 1),
+        (0x28, 1),
+        (0x29, 1),
+        (0x2A, 1),
+        (0x2B, 1),
+        (0x30, 1),
+        (0x31, 1),
+        (0x32, 1),
+        (0x33, 1),
+        (0x34, 32),
+        (0x40, 1),
+        (0x41, 0),
+        (0x50, 1),
+        (0x60, 1),
+        (0x70, 3),
+        (0x71, 2),
+        (0x72, 1),
     ];
     let mut k = 0;
     while k < LIST.len() {
@@ -287,9 +317,7 @@ pub fn vec_mul3(g: &Geometry, x: i32, y: i32, z: i32) -> [i32; 3] {
     let m = g.vec;
     let mut result = [0i32; 3];
     for c in 0..=2 {
-        result[c] = lo32(
-            (x as i64 * m[c] as i64 + y as i64 * m[4 + c] as i64 + z as i64 * m[8 + c] as i64) >> 12,
-        );
+        result[c] = lo32((x as i64 * m[c] as i64 + y as i64 * m[4 + c] as i64 + z as i64 * m[8 + c] as i64) >> 12);
     }
     result
 }
@@ -648,7 +676,8 @@ pub fn submit_vertex(g: &mut Geometry) {
         );
     }
     let c = transform(g, g.vx, g.vy, g.vz);
-    let v = Vertex { x: c[0], y: c[1], z: c[2], w: c[3], r: g.cr, g: g.cg, b: g.cb, s: g.s, t: g.t, ..Default::default() };
+    let v =
+        Vertex { x: c[0], y: c[1], z: c[2], w: c[3], r: g.cr, g: g.cg, b: g.cb, s: g.s, t: g.t, ..Default::default() };
     add_vertex(g, v);
 }
 
@@ -709,8 +738,12 @@ pub fn execute(g: &mut Geometry, cmd: u8, p: &[u32]) {
             g.t_in = sext16(p[0] >> 16);
             if (g.teximage >> 30) == 1 {
                 let m = g.tex;
-                g.s = wrap16((g.s_in as i64 * m[0] as i64 + g.t_in as i64 * m[4] as i64 + m[8] as i64 + m[12] as i64) >> 12);
-                g.t = wrap16((g.s_in as i64 * m[1] as i64 + g.t_in as i64 * m[5] as i64 + m[9] as i64 + m[13] as i64) >> 12);
+                g.s = wrap16(
+                    (g.s_in as i64 * m[0] as i64 + g.t_in as i64 * m[4] as i64 + m[8] as i64 + m[12] as i64) >> 12,
+                );
+                g.t = wrap16(
+                    (g.s_in as i64 * m[1] as i64 + g.t_in as i64 * m[5] as i64 + m[9] as i64 + m[13] as i64) >> 12,
+                );
             } else {
                 g.s = g.s_in;
                 g.t = g.t_in;

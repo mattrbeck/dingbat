@@ -109,14 +109,26 @@ fn lz4_dec(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
     lz4_decompress(s, hint).map_err(|e| e.message().to_string())
 }
 
-fn enc_zlib(src: &[u8]) -> Vec<u8> { compress_zlib(src, BestSpeed) }
-fn dec_zlib(src: &[u8], hint: usize) -> Result<Vec<u8>, String> { uncompress_zlib(src) }
+fn enc_zlib(src: &[u8]) -> Vec<u8> {
+    compress_zlib(src, BestSpeed)
+}
+fn dec_zlib(src: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    uncompress_zlib(src)
+}
 
-fn enc_zlib_none(src: &[u8]) -> Vec<u8> { compress_zlib(src, NoCompression) }
-fn dec_zlib_none(src: &[u8], hint: usize) -> Result<Vec<u8>, String> { uncompress_zlib(src) }
+fn enc_zlib_none(src: &[u8]) -> Vec<u8> {
+    compress_zlib(src, NoCompression)
+}
+fn dec_zlib_none(src: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    uncompress_zlib(src)
+}
 
-fn enc_deflate(src: &[u8]) -> Vec<u8> { compress_deflate(src, BestSpeed) }
-fn dec_deflate(src: &[u8], hint: usize) -> Result<Vec<u8>, String> { uncompress_deflate(src) }
+fn enc_deflate(src: &[u8]) -> Vec<u8> {
+    compress_deflate(src, BestSpeed)
+}
+fn dec_deflate(src: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    uncompress_deflate(src)
+}
 
 // --- sparse block codec -------------------------------------------------
 // The delta is an XOR, so "unchanged" is a zero byte: a bitmap of which
@@ -185,38 +197,90 @@ fn sparse_decode(src: &[u8]) -> Vec<u8> {
     result
 }
 
-fn enc_sparse64(s: &[u8]) -> Vec<u8> { sparse_encode(s, 64) }
-fn dec_sparse64(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(s)) }
-fn enc_sparse256(s: &[u8]) -> Vec<u8> { sparse_encode(s, 256) }
-fn dec_sparse256(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(s)) }
-fn enc_sparse16(s: &[u8]) -> Vec<u8> { sparse_encode(s, 16) }
-fn dec_sparse16(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(s)) }
-fn enc_sparse32(s: &[u8]) -> Vec<u8> { sparse_encode(s, 32) }
-fn dec_sparse32(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(s)) }
-fn enc_sparse32_zlib(s: &[u8]) -> Vec<u8> { compress_zlib(&sparse_encode(s, 32), BestSpeed) }
-fn dec_sparse32_zlib(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress_zlib(s)?)) }
-fn enc_sparse64_zlib_d(s: &[u8]) -> Vec<u8> { compress_zlib(&sparse_encode(s, 64), DefaultCompression) }
-fn dec_sparse64_zlib_d(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress_zlib(s)?)) }
-fn enc_zlib_default(s: &[u8]) -> Vec<u8> { compress_zlib(s, DefaultCompression) }
-fn dec_zlib_default(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { uncompress_zlib(s) }
-fn enc_sparse4k(s: &[u8]) -> Vec<u8> { sparse_encode(s, 4096) }
-fn dec_sparse4k(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(s)) }
+fn enc_sparse64(s: &[u8]) -> Vec<u8> {
+    sparse_encode(s, 64)
+}
+fn dec_sparse64(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(s))
+}
+fn enc_sparse256(s: &[u8]) -> Vec<u8> {
+    sparse_encode(s, 256)
+}
+fn dec_sparse256(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(s))
+}
+fn enc_sparse16(s: &[u8]) -> Vec<u8> {
+    sparse_encode(s, 16)
+}
+fn dec_sparse16(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(s))
+}
+fn enc_sparse32(s: &[u8]) -> Vec<u8> {
+    sparse_encode(s, 32)
+}
+fn dec_sparse32(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(s))
+}
+fn enc_sparse32_zlib(s: &[u8]) -> Vec<u8> {
+    compress_zlib(&sparse_encode(s, 32), BestSpeed)
+}
+fn dec_sparse32_zlib(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress_zlib(s)?))
+}
+fn enc_sparse64_zlib_d(s: &[u8]) -> Vec<u8> {
+    compress_zlib(&sparse_encode(s, 64), DefaultCompression)
+}
+fn dec_sparse64_zlib_d(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress_zlib(s)?))
+}
+fn enc_zlib_default(s: &[u8]) -> Vec<u8> {
+    compress_zlib(s, DefaultCompression)
+}
+fn dec_zlib_default(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    uncompress_zlib(s)
+}
+fn enc_sparse4k(s: &[u8]) -> Vec<u8> {
+    sparse_encode(s, 4096)
+}
+fn dec_sparse4k(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(s))
+}
 
 // --- sparse block, then zlib on the packed body -------------------------
-fn enc_sparse64_zlib(s: &[u8]) -> Vec<u8> { compress_zlib(&sparse_encode(s, 64), BestSpeed) }
-fn dec_sparse64_zlib(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress_zlib(s)?)) }
-fn enc_sparse256_zlib(s: &[u8]) -> Vec<u8> { compress_zlib(&sparse_encode(s, 256), BestSpeed) }
-fn dec_sparse256_zlib(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress_zlib(s)?)) }
+fn enc_sparse64_zlib(s: &[u8]) -> Vec<u8> {
+    compress_zlib(&sparse_encode(s, 64), BestSpeed)
+}
+fn dec_sparse64_zlib(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress_zlib(s)?))
+}
+fn enc_sparse256_zlib(s: &[u8]) -> Vec<u8> {
+    compress_zlib(&sparse_encode(s, 256), BestSpeed)
+}
+fn dec_sparse256_zlib(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress_zlib(s)?))
+}
 
 // --- sparse block, then LZ4 on the packed body --------------------------
-fn enc_sparse64_lz4(s: &[u8]) -> Vec<u8> { lz4_compress(&sparse_encode(s, 64)) }
-fn dec_sparse64_lz4(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(&lz4_dec(s, 0)?)) }
-fn enc_sparse256_lz4(s: &[u8]) -> Vec<u8> { lz4_compress(&sparse_encode(s, 256)) }
-fn dec_sparse256_lz4(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { Ok(sparse_decode(&lz4_dec(s, 0)?)) }
+fn enc_sparse64_lz4(s: &[u8]) -> Vec<u8> {
+    lz4_compress(&sparse_encode(s, 64))
+}
+fn dec_sparse64_lz4(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&lz4_dec(s, 0)?))
+}
+fn enc_sparse256_lz4(s: &[u8]) -> Vec<u8> {
+    lz4_compress(&sparse_encode(s, 256))
+}
+fn dec_sparse256_lz4(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&lz4_dec(s, 0)?))
+}
 
 // --- plain LZ4 ----------------------------------------------------------
-fn enc_lz4(s: &[u8]) -> Vec<u8> { lz4_compress(s) }
-fn dec_lz4(s: &[u8], hint: usize) -> Result<Vec<u8>, String> { lz4_dec(s, hint) }
+fn enc_lz4(s: &[u8]) -> Vec<u8> {
+    lz4_compress(s)
+}
+fn dec_lz4(s: &[u8], hint: usize) -> Result<Vec<u8>, String> {
+    lz4_dec(s, hint)
+}
 
 fn codecs() -> Vec<Codec> {
     vec![

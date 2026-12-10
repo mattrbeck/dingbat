@@ -8,8 +8,8 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::gba::*;
 use dingbat_core::common::input::Input::*;
+use dingbat_core::gba::*;
 use std::io::Write;
 
 struct Drive {

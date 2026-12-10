@@ -20,8 +20,6 @@ mod cimgui_fns;
 #[allow(warnings, unsafe_op_in_unsafe_fn)]
 pub mod cimgui_types;
 #[cfg(feature = "imgui")]
-pub mod imgui;
-#[cfg(feature = "imgui")]
 pub mod extra_d2;
 #[cfg(feature = "imgui")]
 pub mod extra_d3;
@@ -31,26 +29,28 @@ pub mod extra_d4;
 pub mod extra_d5;
 #[cfg(feature = "imgui")]
 pub mod extra_d6;
+#[cfg(feature = "imgui")]
+pub mod imgui;
 
-#[cfg(feature = "sdl")]
-pub mod sdl;
 #[cfg(feature = "sdl")]
 pub mod imgui_sdl3;
+#[cfg(feature = "sdl")]
+pub mod sdl;
 
-#[cfg(all(feature = "sdl", target_os = "macos", not(feature = "opengl")))]
-pub mod metal;
-#[cfg(all(feature = "sdl", any(not(target_os = "macos"), feature = "opengl")))]
-pub mod gl;
 #[cfg(feature = "sdl")]
 pub mod audio;
+#[cfg(all(feature = "sdl", any(not(target_os = "macos"), feature = "opengl")))]
+pub mod gl;
+#[cfg(all(feature = "sdl", target_os = "macos", not(feature = "opengl")))]
+pub mod metal;
 #[cfg(feature = "gui_driver")]
 pub mod objc;
 
-pub mod rtc;
-pub mod net;
-pub mod host_time;
 #[cfg(target_os = "macos")]
 pub mod cf;
+pub mod host_time;
+pub mod net;
+pub mod rtc;
 // D3: desktop_persist_test's rlimit/signal calls (headless, so not extra_d3)
 #[cfg(unix)]
 pub mod posix;

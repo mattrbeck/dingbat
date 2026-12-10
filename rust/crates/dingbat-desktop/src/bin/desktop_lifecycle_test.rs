@@ -22,8 +22,8 @@ use dingbat_core::common::linkproto::crc32;
 use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
-use dingbat_desktop::game_load::*;
 use dingbat_desktop::game_load::nimos::*;
+use dingbat_desktop::game_load::*;
 
 /// Nim's `doAssert`: an unhandled AssertionDefect, exit code 1.
 macro_rules! do_assert {
@@ -43,10 +43,8 @@ macro_rules! do_assert {
 
 fn create_temp_dir(prefix: &str) -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
-    let p = join_path(
-        &std::env::temp_dir().to_string_lossy(),
-        &format!("{}{}_{:08x}", prefix, std::process::id(), nanos),
-    );
+    let p =
+        join_path(&std::env::temp_dir().to_string_lossy(), &format!("{}{}_{:08x}", prefix, std::process::id(), nanos));
     std::fs::create_dir_all(&p).unwrap();
     p
 }

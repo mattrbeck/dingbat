@@ -82,11 +82,7 @@ fn expected_attr(x: isize, y: isize) -> u8 {
 }
 
 fn expected_border_tile(tx: isize, ty: isize) -> isize {
-    if tx >= 6 && tx < 26 && ty >= 5 && ty < 23 {
-        0
-    } else {
-        1 + ((tx + ty) % 15)
-    }
+    if tx >= 6 && tx < 26 && ty >= 5 && ty < 23 { 0 } else { 1 + ((tx + ty) % 15) }
 }
 
 /// Nim's `let s = m.sgb` (a ref alias): the adapter of `g`.
@@ -433,10 +429,14 @@ fn main() {
                 0x0A,
                 1,
                 &[
-                    0x07u8, 0x00, // palette 0 <- system palette 7
-                    0x40u8, 0x01, // palette 1 <- system palette 320
-                    0x02u8, 0x00, // palette 2 <- system palette 2
-                    0x09u8, 0x00, // palette 3 <- system palette 9
+                    0x07u8,
+                    0x00, // palette 0 <- system palette 7
+                    0x40u8,
+                    0x01, // palette 1 <- system palette 320
+                    0x02u8,
+                    0x00, // palette 2 <- system palette 2
+                    0x09u8,
+                    0x00,         // palette 3 <- system palette 9
                     0x80u8 | 3u8, // apply ATF 3
                 ],
             ),

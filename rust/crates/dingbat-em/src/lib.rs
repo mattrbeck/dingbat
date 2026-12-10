@@ -10,7 +10,7 @@
 
 pub mod dingbat_wasm;
 
-use core::ffi::{c_char, c_int, c_void, CStr};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::AtomicI32;
 use dingbat_wasm as w;
 use dingbat_wasm::with_em;
@@ -117,7 +117,19 @@ unsafe extern "C" {
 /// returns it: the local civil time of `unix` read back as if UTC, minus
 /// `unix` (what `-local(fromUnix(unix)).utcOffset` computes).
 pub fn host_local_zone_offset(unix: i64) -> i64 {
-    let mut tm = Tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: core::ptr::null() };
+    let mut tm = Tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: core::ptr::null(),
+    };
     // SAFETY: both pointers name live locals of the right C types.
     if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
         return 0;
@@ -254,7 +266,15 @@ pub extern "C" fn wasm_panel_gbc() -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn wasm_glow_sample(gw: c_int, gh: c_int, remap: c_int, p0: u32, p1: u32, p2: u32, p3: u32) -> *mut c_void {
+pub extern "C" fn wasm_glow_sample(
+    gw: c_int,
+    gh: c_int,
+    remap: c_int,
+    p0: u32,
+    p1: u32,
+    p2: u32,
+    p3: u32,
+) -> *mut c_void {
     with_em(|em| ptr_out(w::wasm_glow_sample(em, gw, gh, remap, p0, p1, p2, p3)))
 }
 
@@ -597,7 +617,12 @@ pub extern "C" fn rollback_exit_to_single() -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rollback_init(rom1_path: *const c_char, rom2_path: *const c_char, localPlayer: c_int, epoch: f64) -> c_int {
+pub extern "C" fn rollback_init(
+    rom1_path: *const c_char,
+    rom2_path: *const c_char,
+    localPlayer: c_int,
+    epoch: f64,
+) -> c_int {
     let (a, b) = (str_in(rom1_path), str_in(rom2_path));
     with_em(|em| w::rollback_init(em, &a, &b, localPlayer, epoch))
 }

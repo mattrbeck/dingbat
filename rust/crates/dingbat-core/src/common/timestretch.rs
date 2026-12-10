@@ -58,9 +58,8 @@ pub fn new_time_stretch() -> TimeStretch {
         // Nim: `0.5'f32 - 0.5'f32 * cos(2.0'f32 * PI * float32(n) / float32(FRAME))`
         // is float64 throughout (PI is float64), stored as float32.
         result.win[n as usize] = (0.5f32 as f64
-            - 0.5f32 as f64
-                * (2.0f32 as f64 * core::f64::consts::PI * (n as f32) as f64 / (FRAME as f32) as f64)
-                    .cos()) as f32;
+            - 0.5f32 as f64 * (2.0f32 as f64 * core::f64::consts::PI * (n as f32) as f64 / (FRAME as f32) as f64).cos())
+            as f32;
     }
     result
 }

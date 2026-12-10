@@ -15,8 +15,7 @@ fn trace_hook(gb: &mut Gb, pc: u16, opcode: u8) {
     if TRACING.get() {
         println!(
             "I {:04X} {:02X} af={:04X} bc={:04X} de={:04X} hl={:04X} sp={:04X} cyc={} ly={}",
-            pc, opcode, gb.cpu.af, gb.cpu.bc, gb.cpu.de, gb.cpu.hl, gb.cpu.sp,
-            gb.scheduler.cycles as u64, gb.ppu.ly
+            pc, opcode, gb.cpu.af, gb.cpu.bc, gb.cpu.de, gb.cpu.hl, gb.cpu.sp, gb.scheduler.cycles as u64, gb.ppu.ly
         );
     }
 }
@@ -114,7 +113,12 @@ pub fn run(args: &[String]) -> i32 {
         }
         println!(
             "F {} fb={:08X} st={:08X} len={} pc={:04X} cyc={}",
-            f, fnv1a(&fb), fnv1a(&st), st.len(), gb.cpu.pc, gb.scheduler.cycles as u64
+            f,
+            fnv1a(&fb),
+            fnv1a(&st),
+            st.len(),
+            gb.cpu.pc,
+            gb.scheduler.cycles as u64
         );
     }
     if let Some(path) = ppm {

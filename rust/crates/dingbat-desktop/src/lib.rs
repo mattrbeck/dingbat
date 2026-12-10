@@ -50,11 +50,11 @@ pub mod config_editor;
 pub mod controller_widget;
 #[cfg(feature = "gui")]
 pub mod gb_debug;
+#[cfg(feature = "gui_driver")]
+pub mod gui_driver;
 #[cfg(feature = "gui")]
 pub mod keybindings_widget;
 #[cfg(feature = "gui")]
 pub mod presenter;
 #[cfg(all(feature = "gui", any(not(target_os = "macos"), feature = "opengl")))]
 pub mod presenter_gl;
-#[cfg(feature = "gui_driver")]
-pub mod gui_driver;

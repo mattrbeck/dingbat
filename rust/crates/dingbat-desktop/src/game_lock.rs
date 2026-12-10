@@ -20,7 +20,9 @@
 //! and LockFileEx.
 #![forbid(unsafe_code)]
 
-use crate::game_load::nimos::{absolute_path, change_file_ext, expand_filename, extract_filename, join_path, parent_dir};
+use crate::game_load::nimos::{
+    absolute_path, change_file_ext, expand_filename, extract_filename, join_path, parent_dir,
+};
 use crate::persist::state_file_name;
 use dingbat_core::nim_enum;
 use std::fs::{File, OpenOptions, TryLockError};

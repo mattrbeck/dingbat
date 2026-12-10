@@ -29,11 +29,7 @@ fn find_cimgui() -> PathBuf {
         .map(|rd| {
             rd.filter_map(|e| e.ok())
                 .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with("imguin-1.92.4.0-"))
-                })
+                .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("imguin-1.92.4.0-")))
                 .map(|p| p.join("imguin/private/cimgui"))
                 .filter(|p| p.join("imgui/imgui.h").exists())
                 .collect()
@@ -132,9 +128,8 @@ fn main() {
 
     if online {
         println!("cargo:rerun-if-env-changed=DINGBAT_WEBRTC_PREFIX");
-        let prefix = env::var_os("DINGBAT_WEBRTC_PREFIX")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| repo.join("deps/webrtc"));
+        let prefix =
+            env::var_os("DINGBAT_WEBRTC_PREFIX").map(PathBuf::from).unwrap_or_else(|| repo.join("deps/webrtc"));
         let lib = prefix.join("lib/libwebrtcdc.a");
         println!("cargo:rerun-if-env-changed=DINGBAT_WEBRTC_CHECK_ONLY");
         if !lib.exists() && env::var_os("DINGBAT_WEBRTC_CHECK_ONLY").is_some() {

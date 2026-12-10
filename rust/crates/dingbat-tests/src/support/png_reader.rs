@@ -247,12 +247,7 @@ pub fn read_png(path: &str) -> Result<PngImage, String> {
         }
     } else {
         // Sub-byte greyscale (1/2/4-bit)
-        assert!(
-            color_type == 0,
-            "unsupported PNG color type {} at bit depth {}",
-            color_type,
-            bit_depth
-        );
+        assert!(color_type == 0, "unsupported PNG color type {} at bit depth {}", color_type, bit_depth);
         result.channels = 1;
         result.pixels = vec![0u8; width as usize * height as usize];
 

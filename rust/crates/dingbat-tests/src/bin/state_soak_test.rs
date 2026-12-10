@@ -155,7 +155,8 @@ fn soak<T: SoakCore, F: Fn() -> Box<T>>(
                 }
             }
             if fnv(&q) != live[g as usize] {
-                let what = format!("replay after a rewind of {} diverged at frame {}: {}", depth, g, diff_note(&before, &q));
+                let what =
+                    format!("replay after a rewind of {} diverged at frame {}: {}", depth, g, diff_note(&before, &q));
                 if replay_known.len() == 0 {
                     fail(&format!("{} seed {}: {}", label, seed, what));
                     return;

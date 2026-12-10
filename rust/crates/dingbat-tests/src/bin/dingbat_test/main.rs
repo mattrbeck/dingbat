@@ -18,10 +18,10 @@ macro_rules! tout {
     };
 }
 
-#[path = "../../support/png_reader.rs"]
-mod png_reader;
 #[path = "../../support/gb_timed_input.rs"]
 mod gb_timed_input;
+#[path = "../../support/png_reader.rs"]
+mod png_reader;
 
 mod gb_modes;
 mod gba_modes;
@@ -31,13 +31,13 @@ mod link_net_modes;
 use std::io::Write;
 
 use dingbat_core::common::input::Input;
-use dingbat_core::common::test_output::{new_test_output, TestOutput};
+use dingbat_core::common::test_output::{TestOutput, new_test_output};
 use dingbat_core::gb as gbcore;
 use dingbat_core::gba as gbacore;
 
 use gb_modes::*;
+use gb_timed_input::{TimedInput, TimedInputSyntax, arm_timed_inputs, parse_timed_inputs, timed_inputs_left};
 use gba_modes::*;
-use gb_timed_input::{arm_timed_inputs, parse_timed_inputs, timed_inputs_left, TimedInput, TimedInputSyntax};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TestMode {
@@ -279,11 +279,7 @@ pub fn change_file_ext(path: &str, ext: &str) -> String {
         }
         i -= 1;
     }
-    if ext_pos < 0 {
-        format!("{path}{ext}")
-    } else {
-        format!("{}{ext}", &path[..ext_pos as usize])
-    }
+    if ext_pos < 0 { format!("{path}{ext}") } else { format!("{}{ext}", &path[..ext_pos as usize]) }
 }
 
 /// `path.extractFilename`
@@ -843,7 +839,9 @@ fn main() {
     }
 
     if rom_path.len() == 0 {
-        println!("Usage: dingbat_test <rom_path> --mode <serial|sram|mooneye|mgba|mgba-suite|jsmolka|fuzzarm|microtest|screenshot|stateroundtrip> [--timeout <frames>] [--frames <warmup>] [--screenshot <path.ppm>] [--max-fails <n>] [--nosave] [--screen-check] [--cgb|--dmg|--sgb] [--cgb-rev <0|A|B|C|D|E>] [--model <token>]");
+        println!(
+            "Usage: dingbat_test <rom_path> --mode <serial|sram|mooneye|mgba|mgba-suite|jsmolka|fuzzarm|microtest|screenshot|stateroundtrip> [--timeout <frames>] [--frames <warmup>] [--screenshot <path.ppm>] [--max-fails <n>] [--nosave] [--screen-check] [--cgb|--dmg|--sgb] [--cgb-rev <0|A|B|C|D|E>] [--model <token>]"
+        );
         nim_quit(1);
     }
 
@@ -1119,12 +1117,8 @@ fn main() {
         }
         if timed_inputs.len() > 0 && timed_inputs_left() > 0 {
             stderr_line(
-                format!(
-                    "INPUT: {} of {} --input event(s) never applied",
-                    timed_inputs_left(),
-                    timed_inputs.len()
-                )
-                .as_bytes(),
+                format!("INPUT: {} of {} --input event(s) never applied", timed_inputs_left(), timed_inputs.len())
+                    .as_bytes(),
             );
         }
         // --screen-check: the panel settles and shows more than one shade. No
@@ -1240,10 +1234,9 @@ fn main() {
             println!("microtest mode is Game Boy only");
             nim_quit(1);
         }
-        tmStateRoundtrip | tmRewindTest | tmLinkTest | tmNormLinkTest | tmNorm32LinkTest | tmAttachTest
-        | tmNetLink | tmSpecLink | tmSpecLinkBench | tmRollback | tmRollbackNet | tmRollbackSync
-        | tmGbLinkTest | tmJsmolka | tmFuzzArm | tmMagenGreen | tmMagenNoRed | tmGambatte | tmMbc30Test
-        | tmDocboy => {} // handled (and exited) above
+        tmStateRoundtrip | tmRewindTest | tmLinkTest | tmNormLinkTest | tmNorm32LinkTest | tmAttachTest | tmNetLink
+        | tmSpecLink | tmSpecLinkBench | tmRollback | tmRollbackNet | tmRollbackSync | tmGbLinkTest | tmJsmolka
+        | tmFuzzArm | tmMagenGreen | tmMagenNoRed | tmGambatte | tmMbc30Test | tmDocboy => {} // handled (and exited) above
     }
 
     if output.len() > 0 {

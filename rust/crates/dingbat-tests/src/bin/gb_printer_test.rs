@@ -139,10 +139,7 @@ fn main() {
         check(last(&send(&mut prn, &pkt(0x04, &band(0x00, 0x00)))) == 0x08, "a second DATA replies $08");
         check(last(&send(&mut prn, &pkt(0x04, &[]))) == 0x08, "the empty DATA replies $08");
         check(last(&send(&mut prn, &status_pkt)) == 0x08, "the empty DATA changes nothing");
-        check(
-            last(&send(&mut prn, &pkt(0x02, &[1u8, 0x13, 0xE4, 0x40]))) == 0x08,
-            "PRINT's own reply is still $08",
-        );
+        check(last(&send(&mut prn, &pkt(0x02, &[1u8, 0x13, 0xE4, 0x40]))) == 0x08, "PRINT's own reply is still $08");
         check(printing(&prn), "PRINT starts the print");
         let mut polls = 0;
         let mut busy = 0;
@@ -194,10 +191,7 @@ fn main() {
             seen == vec![0x06u8, 0x04],
             &format!("polls 10 frames apart read $06, then $04 and nothing after (got {})", seq_str(&seen)),
         );
-        check(
-            prn.outbox.len() == 1 && prn.outbox[0].len() == 160 * 48,
-            "the print ran to its end under slow polls",
-        );
+        check(prn.outbox.len() == 1 && prn.outbox[0].len() == 160 * 48, "the print ran to its end under slow polls");
         for _ in 0..600 {
             tick_frame(&mut prn);
         }
@@ -289,10 +283,7 @@ fn main() {
         let _ = send(&mut prn, &pkt(0x02, &[1u8, 0, 0xE4, 0x40]));
         check(last(&send(&mut prn, &status_pkt)) == 0x06, "printing");
         let _ = send(&mut prn, &pkt(0x08, &[]));
-        check(
-            !printing(&prn) && last(&send(&mut prn, &status_pkt)) == 0x00,
-            "BREAK stops the print: $00",
-        );
+        check(!printing(&prn) && last(&send(&mut prn, &status_pkt)) == 0x00, "BREAK stops the print: $00");
         let bad = send(&mut prn, &build_packet(0x04, &band(0, 0), false, true));
         check(last(&bad) == 0x01, "a bad checksum reports bit 0 alone");
         check(last(&send(&mut prn, &status_pkt)) == 0x00, "and the rejected DATA is not waiting");
@@ -323,10 +314,7 @@ fn main() {
             tick_frame(&mut prn);
         }
         let _ = send(&mut prn, &pkt(0x0F, &[]));
-        check(
-            prn.outbox.len() == 1 && prn.outbox[0][0] == 1,
-            "lo-plane bits decode to shade 1 under identity palette",
-        );
+        check(prn.outbox.len() == 1 && prn.outbox[0][0] == 1, "lo-plane bits decode to shade 1 under identity palette");
         let mut prn2 = new_gb_printer();
         for _ in 0..3 {
             let _ = send(&mut prn2, &pkt(0x04, &band(0xFF, 0xFF))); // shade 3
@@ -335,10 +323,7 @@ fn main() {
         while printing(&prn2) {
             tick_frame(&mut prn2);
         }
-        check(
-            prn2.outbox.len() == 1 && prn2.outbox[0][0] == 0,
-            "shade 3 under inverted palette 0x1B maps to 0",
-        );
+        check(prn2.outbox.len() == 1 && prn2.outbox[0][0] == 0, "shade 3 under inverted palette 0x1B maps to 0");
     }
 
     println!("multi-print strips (sheets=0 appends)");
@@ -376,10 +361,7 @@ fn main() {
             tick_frame(&mut prn);
         }
         let _ = send(&mut prn, &pkt(0x0F, &[]));
-        check(
-            prn.outbox.len() == 0 || prn.outbox[0].len() == 0,
-            "rejected DATA never reached the buffer",
-        );
+        check(prn.outbox.len() == 0 || prn.outbox[0].len() == 0, "rejected DATA never reached the buffer");
     }
 
     println!("rle compression");
@@ -402,10 +384,7 @@ fn main() {
         while printing(&prn) {
             tick_frame(&mut prn);
         }
-        check(
-            prn.outbox.len() == 1 && prn.outbox[0].len() == 160 * 48,
-            "three decompressed bands = a 48-row strip",
-        );
+        check(prn.outbox.len() == 1 && prn.outbox[0].len() == 160 * 48, "three decompressed bands = a 48-row strip");
     }
 
     println!("resync after garbage");

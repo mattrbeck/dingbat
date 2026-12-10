@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use super::cimgui_types::ImDrawData;
 use super::extra_d2::PixelSlice;
 use super::sdl::SDL_FunctionPointer;
-use super::{cstr, from_cstr, CPtr};
+use super::{CPtr, cstr, from_cstr};
 
 pub type GLenum = u32;
 pub type GLuint = u32;
@@ -272,7 +272,15 @@ pub fn glPixelStorei(pname: GLenum, param: GLint) {
 }
 
 /// The Nim sets GL_PACK_ALIGNMENT to 1 first; the check assumes it.
-pub fn glReadPixels(x: GLint, y: GLint, width: GLsizei, height: GLsizei, format: GLenum, type_: GLenum, pixels: &mut [u8]) {
+pub fn glReadPixels(
+    x: GLint,
+    y: GLint,
+    width: GLsizei,
+    height: GLsizei,
+    format: GLenum,
+    type_: GLenum,
+    pixels: &mut [u8],
+) {
     assert!(pixels.len() >= image_bytes(width, height, format, type_, 1));
     // SAFETY: room for the rectangle at pack alignment 1, checked above.
     unsafe { (f().glReadPixels)(x, y, width, height, format, type_, pixels.as_mut_ptr() as *mut c_void) }
@@ -288,7 +296,17 @@ pub fn glShaderSource(shader: GLuint, count: GLsizei, string: &[&str]) {
 }
 
 /// `pixels` None is the Nim's nil (storage only).
-pub fn glTexImage2D<P: PixelSlice + ?Sized>(target: GLenum, level: GLint, internalformat: GLint, width: GLsizei, height: GLsizei, border: GLint, format: GLenum, type_: GLenum, pixels: Option<&P>) {
+pub fn glTexImage2D<P: PixelSlice + ?Sized>(
+    target: GLenum,
+    level: GLint,
+    internalformat: GLint,
+    width: GLsizei,
+    height: GLsizei,
+    border: GLint,
+    format: GLenum,
+    type_: GLenum,
+    pixels: Option<&P>,
+) {
     let p = match pixels {
         Some(px) => {
             assert!(px.byte_len() >= image_bytes(width, height, format, type_, 4));
@@ -306,7 +324,17 @@ pub fn glTexParameteri(target: GLenum, pname: GLenum, param: GLint) {
     unsafe { (f().glTexParameteri)(target, pname, param) }
 }
 
-pub fn glTexSubImage2D<P: PixelSlice + ?Sized>(target: GLenum, level: GLint, xoffset: GLint, yoffset: GLint, width: GLsizei, height: GLsizei, format: GLenum, type_: GLenum, pixels: &P) {
+pub fn glTexSubImage2D<P: PixelSlice + ?Sized>(
+    target: GLenum,
+    level: GLint,
+    xoffset: GLint,
+    yoffset: GLint,
+    width: GLsizei,
+    height: GLsizei,
+    format: GLenum,
+    type_: GLenum,
+    pixels: &P,
+) {
     assert!(pixels.byte_len() >= image_bytes(width, height, format, type_, 4));
     // SAFETY: the whole rectangle at the default unpack alignment, checked
     // above; GL copies it.

@@ -351,7 +351,17 @@ impl OnlineHost for App {
     fn bios(&mut self) -> BiosIdentity {
         let o = online_core_options(self);
         // PORT: an unreadable image (Nim's readFile raise) reads as no BIOS.
-        bios_identity(&o.bios_path, if o.use_hle { 0 } else if o.hle_after_bios { 2 } else { 1 }).unwrap_or_default()
+        bios_identity(
+            &o.bios_path,
+            if o.use_hle {
+                0
+            } else if o.hle_after_bios {
+                2
+            } else {
+                1
+            },
+        )
+        .unwrap_or_default()
     }
 
     fn has_resynced(&self) -> bool {

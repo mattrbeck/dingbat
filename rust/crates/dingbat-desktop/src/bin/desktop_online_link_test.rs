@@ -399,7 +399,8 @@ fn main_() -> Result<(), String> {
         let cached = j(&j(&j(&tmp, "c"), "cache"), &format!("rbrom{}.gba", 1 - a.ol.rb_local));
         check(std::path::Path::new(&cached).is_file(), "the friend's ROM was written to the cache");
         check(
-            std::fs::read(&cached).map_err(|e| e.to_string())?.len() == std::fs::read(&other).map_err(|e| e.to_string())?.len(),
+            std::fs::read(&cached).map_err(|e| e.to_string())?.len()
+                == std::fs::read(&other).map_err(|e| e.to_string())?.len(),
             "it is the friend's game, not ours",
         );
         check(run_frames(&mut a, &mut b, 300, 60000), "300 frames confirmed");

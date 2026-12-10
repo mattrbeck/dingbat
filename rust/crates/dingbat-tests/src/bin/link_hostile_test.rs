@@ -141,7 +141,8 @@ fn refuses(g: &mut Gb, image: &[u8], field: &str) -> bool {
 }
 
 fn new_headless_gb(path: &str) -> Box<Gb> {
-    let mut g = gb::new_gb("", path, true, false, false, false).unwrap_or_else(|e| panic!("cannot open {}: {}", path, e));
+    let mut g =
+        gb::new_gb("", path, true, false, false, false).unwrap_or_else(|e| panic!("cannot open {}: {}", path, e));
     gb::post_init(&mut g);
     g
 }
@@ -245,10 +246,7 @@ fn state_fields(c: &mut Checks) {
             check(
                 c,
                 len == 0x200 && (address as usize) * 8 + 8 <= len,
-                &format!(
-                    "GBA EEPROM: a state's shift register cannot address past a 4 Kbit chip (block {})",
-                    address
-                ),
+                &format!("GBA EEPROM: a state's shift register cannot address past a 4 Kbit chip (block {})", address),
             );
         } else {
             check(c, true, &format!("GBA EEPROM: the state is refused ({})", last_state_error()));

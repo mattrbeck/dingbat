@@ -170,8 +170,8 @@ pub fn eeprom_storage_write(gba: &mut Gba, address: u32, value: u8) {
         let StorageKind::Eeprom(ep) = kind else { panic!("storage is not EEPROM") };
         if ep.buffer.size == addr_bits(ep.eeprom_size.unwrap()) {
             // No wider than the part's address
-            ep.address = (ep.buffer.value as u32)
-                & (if ep.eeprom_size.unwrap() == eeprom4k { 0x3Fu32 } else { 0x3FFu32 });
+            ep.address =
+                (ep.buffer.value as u32) & (if ep.eeprom_size.unwrap() == eeprom4k { 0x3Fu32 } else { 0x3FFu32 });
             if ep.state & es_bit(esWrite) != 0 {
                 // PORT: Nim stores a uint64 0 through a cast over `memory`:
                 // the 8 bytes at address * 8.

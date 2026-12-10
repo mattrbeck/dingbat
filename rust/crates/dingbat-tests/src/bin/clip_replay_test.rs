@@ -270,11 +270,7 @@ fn clipCase<T: ClipEmu>(failures: &mut isize, lbl: &str, emu: &mut T, hasPicture
     // PORT: try/except CatchableError over uncompress + apply_state_payload.
     match uncompress(&anchors[pick].1).and_then(|p| emu.apply_state_payload(&p).map_err(|e| e.to_string())) {
         Ok(()) => restored = true,
-        Err(msg) => check(
-            failures,
-            false,
-            &(format!("{}: anchor {} would not load: ", lbl, anchors[pick].0) + &msg),
-        ),
+        Err(msg) => check(failures, false, &(format!("{}: anchor {} would not load: ", lbl, anchors[pick].0) + &msg)),
     }
     if !restored {
         return;

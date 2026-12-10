@@ -3,7 +3,7 @@
 //! `note_waits` and the Sprite accessors are in types.rs.
 
 use super::*;
-use crate::common::cheats::{apply_ram, apply_rom, cpGBA, new_cheat_engine, MemHooks};
+use crate::common::cheats::{MemHooks, apply_ram, apply_rom, cpGBA, new_cheat_engine};
 
 // gba.nim 1764 (between the includes): -d:mp2kwav's throwaway A/B capture
 // buffers (see mp2k.rs).
@@ -248,9 +248,7 @@ pub fn wl_passable(gba: &mut Gba, kind: EventType) -> bool {
             // the H-blank one lands 31 cycles on (wl_crossable keeps the period under).
             !(vcount < 160 && armed(gba, 2)) && !(vcount == 159 && armed(gba, 1))
         }
-        etPPUSetHBlankFlag => {
-            !st.hblank_irq_enable() && (vcount >= 160 || (!gba.bus.dma_deferred && !armed(gba, 2)))
-        }
+        etPPUSetHBlankFlag => !st.hblank_irq_enable() && (vcount >= 160 || (!gba.bus.dma_deferred && !armed(gba, 2))),
         etHDMARequest => {
             // defer_dma_request reads the CPU's access only for a deferral or with a
             // window open; trigger_hdma requests nothing with no channel armed

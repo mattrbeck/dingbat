@@ -141,7 +141,10 @@ pub fn samesuite_model_for(base: &str) -> String {
         return String::new();
     }
     let head = to_lower_ascii(&tok);
-    if head == "a" || head.starts_with("cgb") || head.starts_with("dmg") || head.starts_with("agb")
+    if head == "a"
+        || head.starts_with("cgb")
+        || head.starts_with("dmg")
+        || head.starts_with("agb")
         || head.starts_with("mgb")
     {
         return tok;
@@ -501,8 +504,17 @@ pub fn build_gbmicrotest_tests(dir: &str) -> Vec<TestDef> {
     tests
 }
 
-pub fn shot(name: &str, rom: &str, png: &str, timeout: isize, color: bool, cgb: bool, no_save: bool, model: &str,
-            press: &str) -> TestDef {
+pub fn shot(
+    name: &str,
+    rom: &str,
+    png: &str,
+    timeout: isize,
+    color: bool,
+    cgb: bool,
+    no_save: bool,
+    model: &str,
+    press: &str,
+) -> TestDef {
     TestDef {
         name: name.into(),
         rom_path: rom.into(),
@@ -521,8 +533,18 @@ pub fn shot(name: &str, rom: &str, png: &str, timeout: isize, color: bool, cgb: 
 pub fn build_small_screenshot_tests(roms_dir: &str) -> Vec<TestDef> {
     let mut tests: Vec<TestDef> = Vec::new();
     #[allow(clippy::too_many_arguments)]
-    fn add_if(tests: &mut Vec<TestDef>, name: &str, rom: &str, png: &str, timeout: isize, color: bool, cgb: bool,
-              no_save: bool, model: &str, press: &str) {
+    fn add_if(
+        tests: &mut Vec<TestDef>,
+        name: &str,
+        rom: &str,
+        png: &str,
+        timeout: isize,
+        color: bool,
+        cgb: bool,
+        no_save: bool,
+        model: &str,
+        press: &str,
+    ) {
         if file_exists(rom) && file_exists(png) {
             tests.push(shot(name, rom, png, timeout, color, cgb, no_save, model, press));
         }
@@ -530,45 +552,155 @@ pub fn build_small_screenshot_tests(roms_dir: &str) -> Vec<TestDef> {
 
     // BullyGB (Hacktix). The only bundled reference is a CGB capture.
     let bully = join(roms_dir, "bully");
-    add_if(&mut tests, "bully/bully", &join(&bully, "bully.gb"), &join(&bully, "bully.png"), 120, true, true, false,
-           "", "");
+    add_if(
+        &mut tests,
+        "bully/bully",
+        &join(&bully, "bully.gb"),
+        &join(&bully, "bully.png"),
+        120,
+        true,
+        true,
+        false,
+        "",
+        "",
+    );
 
     // strikethrough (Hacktix): both devices scored.
     let strike = join(roms_dir, "strikethrough");
-    add_if(&mut tests, "strikethrough/strikethrough-dmg", &join(&strike, "strikethrough.gb"),
-           &join(&strike, "strikethrough-dmg.png"), 60, false, false, false, "", "");
-    add_if(&mut tests, "strikethrough/strikethrough-cgb", &join(&strike, "strikethrough.gb"),
-           &join(&strike, "strikethrough-cgb.png"), 60, true, true, false, "", "");
+    add_if(
+        &mut tests,
+        "strikethrough/strikethrough-dmg",
+        &join(&strike, "strikethrough.gb"),
+        &join(&strike, "strikethrough-dmg.png"),
+        60,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
+    add_if(
+        &mut tests,
+        "strikethrough/strikethrough-cgb",
+        &join(&strike, "strikethrough.gb"),
+        &join(&strike, "strikethrough-cgb.png"),
+        60,
+        true,
+        true,
+        false,
+        "",
+        "",
+    );
 
     // scribbltests (Hacktix).
     let scribbl = join(roms_dir, "scribbltests");
-    add_if(&mut tests, "scribbltests/lycscx", &join(&join(&scribbl, "lycscx"), "lycscx.gb"),
-           &join(&join(&scribbl, "lycscx"), "lycscx-cgb-dmg.png"), 30, false, false, false, "", "");
-    add_if(&mut tests, "scribbltests/lycscy", &join(&join(&scribbl, "lycscy"), "lycscy.gb"),
-           &join(&join(&scribbl, "lycscy"), "lycscy-cgb-dmg.png"), 30, false, false, false, "", "");
-    add_if(&mut tests, "scribbltests/palettely", &join(&join(&scribbl, "palettely"), "palettely.gb"),
-           &join(&join(&scribbl, "palettely"), "palettely-dmg.png"), 30, false, false, false, "", "");
-    add_if(&mut tests, "scribbltests/scxly", &join(&join(&scribbl, "scxly"), "scxly.gb"),
-           &join(&join(&scribbl, "scxly"), "scxly-dmg.png"), 30, false, false, false, "", "");
-    add_if(&mut tests, "scribbltests/statcount-auto", &join(&join(&scribbl, "statcount"), "statcount-auto.gb"),
-           &join(&join(&scribbl, "statcount"), "statcount_auto-cgb-dmg.png"), 300, false, false, false, "", "");
+    add_if(
+        &mut tests,
+        "scribbltests/lycscx",
+        &join(&join(&scribbl, "lycscx"), "lycscx.gb"),
+        &join(&join(&scribbl, "lycscx"), "lycscx-cgb-dmg.png"),
+        30,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
+    add_if(
+        &mut tests,
+        "scribbltests/lycscy",
+        &join(&join(&scribbl, "lycscy"), "lycscy.gb"),
+        &join(&join(&scribbl, "lycscy"), "lycscy-cgb-dmg.png"),
+        30,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
+    add_if(
+        &mut tests,
+        "scribbltests/palettely",
+        &join(&join(&scribbl, "palettely"), "palettely.gb"),
+        &join(&join(&scribbl, "palettely"), "palettely-dmg.png"),
+        30,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
+    add_if(
+        &mut tests,
+        "scribbltests/scxly",
+        &join(&join(&scribbl, "scxly"), "scxly.gb"),
+        &join(&join(&scribbl, "scxly"), "scxly-dmg.png"),
+        30,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
+    add_if(
+        &mut tests,
+        "scribbltests/statcount-auto",
+        &join(&join(&scribbl, "statcount"), "statcount-auto.gb"),
+        &join(&join(&scribbl, "statcount"), "statcount_auto-cgb-dmg.png"),
+        300,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
 
     // turtle-tests (Powerlated) — window Y-trigger behavior.
     let turtle = join(roms_dir, "turtle-tests");
     for name in ["window_y_trigger", "window_y_trigger_wx_offscreen"] {
-        add_if(&mut tests, &("turtle-tests/".to_string() + name), &join(&join(&turtle, name), &(name.to_string() + ".gb")),
-               &join(&join(&turtle, name), &(name.to_string() + ".png")), 60, false, false, false, "", "");
+        add_if(
+            &mut tests,
+            &("turtle-tests/".to_string() + name),
+            &join(&join(&turtle, name), &(name.to_string() + ".gb")),
+            &join(&join(&turtle, name), &(name.to_string() + ".png")),
+            60,
+            false,
+            false,
+            false,
+            "",
+            "",
+        );
     }
 
     // cgb-acid-hell (mattcurrie). Finishes on LD B,B.
     let hell = join(roms_dir, "cgb-acid-hell");
-    add_if(&mut tests, "cgb-acid-hell/cgb-acid-hell", &join(&hell, "cgb-acid-hell.gbc"),
-           &join(&hell, "cgb-acid-hell.png"), 120, true, true, false, "", "");
+    add_if(
+        &mut tests,
+        "cgb-acid-hell/cgb-acid-hell",
+        &join(&hell, "cgb-acid-hell.gbc"),
+        &join(&hell, "cgb-acid-hell.png"),
+        120,
+        true,
+        true,
+        false,
+        "",
+        "",
+    );
 
     // little-things-gb (pinobatch).
     let little = join(roms_dir, "little-things-gb");
-    add_if(&mut tests, "little-things-gb/firstwhite", &join(&little, "firstwhite.gb"),
-           &join(&little, "firstwhite-dmg-cgb.png"), 60, false, false, false, "", "");
+    add_if(
+        &mut tests,
+        "little-things-gb/firstwhite",
+        &join(&little, "firstwhite.gb"),
+        &join(&little, "firstwhite-dmg-cgb.png"),
+        60,
+        false,
+        false,
+        false,
+        "",
+        "",
+    );
     // tellinglys: the eight keys pressed one after another, timed (--input);
     // the schedule is DocBoy's manifest entry for this ROM.
     const TellinglysInput: &str = concat!(
@@ -582,14 +714,32 @@ pub fn build_small_screenshot_tests(roms_dir: &str) -> Vec<TestDef> {
     );
     let tl_rom = join(&little, "tellinglys.gb");
     if file_exists(&tl_rom) && file_exists(&join(&little, "tellinglys-dmg.png")) {
-        let mut t = shot("little-things-gb/tellinglys-dmg", &tl_rom, &join(&little, "tellinglys-dmg.png"), 720, false,
-                         false, false, "", "");
+        let mut t = shot(
+            "little-things-gb/tellinglys-dmg",
+            &tl_rom,
+            &join(&little, "tellinglys-dmg.png"),
+            720,
+            false,
+            false,
+            false,
+            "",
+            "",
+        );
         t.input = TellinglysInput.into();
         tests.push(t);
     }
     if file_exists(&tl_rom) && file_exists(&join(&little, "tellinglys-cgb.png")) {
-        let mut t = shot("little-things-gb/tellinglys-cgb", &tl_rom, &join(&little, "tellinglys-cgb.png"), 720, true,
-                         true, false, "", "");
+        let mut t = shot(
+            "little-things-gb/tellinglys-cgb",
+            &tl_rom,
+            &join(&little, "tellinglys-cgb.png"),
+            720,
+            true,
+            true,
+            false,
+            "",
+            "",
+        );
         t.input = TellinglysInput.into();
         tests.push(t);
     }
@@ -597,8 +747,18 @@ pub fn build_small_screenshot_tests(roms_dir: &str) -> Vec<TestDef> {
     // MBC3 bank tester: only the DMG test is scored (NotScored). Battery-backed,
     // hence --nosave.
     let mbc3 = join(roms_dir, "mbc3-tester");
-    add_if(&mut tests, "mbc3-tester/mbc3-tester", &join(&mbc3, "mbc3-tester.gb"), &join(&mbc3, "mbc3-tester-dmg.png"),
-           60, false, false, true, "", "");
+    add_if(
+        &mut tests,
+        "mbc3-tester/mbc3-tester",
+        &join(&mbc3, "mbc3-tester.gb"),
+        &join(&mbc3, "mbc3-tester-dmg.png"),
+        60,
+        false,
+        false,
+        true,
+        "",
+        "",
+    );
 
     // rtc3test (aaaaaa123456789): the MBC3 clock; --press drives its menu.
     let rtc = join(roms_dir, "rtc3test");
@@ -607,10 +767,30 @@ pub fn build_small_screenshot_tests(roms_dir: &str) -> Vec<TestDef> {
         ("range-tests", "60:down,80:a", 800),
         ("sub-second-writes", "60:down,80:down,100:a", 1900),
     ] {
-        add_if(&mut tests, &("rtc3test/".to_string() + sub + "-dmg"), &join(&rtc, "rtc3test.gb"),
-               &join(&rtc, &("rtc3test-".to_string() + sub + "-dmg.png")), frames, false, false, true, "", press);
-        add_if(&mut tests, &("rtc3test/".to_string() + sub + "-cgb"), &join(&rtc, "rtc3test.gb"),
-               &join(&rtc, &("rtc3test-".to_string() + sub + "-cgb.png")), frames, true, true, true, "", press);
+        add_if(
+            &mut tests,
+            &("rtc3test/".to_string() + sub + "-dmg"),
+            &join(&rtc, "rtc3test.gb"),
+            &join(&rtc, &("rtc3test-".to_string() + sub + "-dmg.png")),
+            frames,
+            false,
+            false,
+            true,
+            "",
+            press,
+        );
+        add_if(
+            &mut tests,
+            &("rtc3test/".to_string() + sub + "-cgb"),
+            &join(&rtc, "rtc3test.gb"),
+            &join(&rtc, &("rtc3test-".to_string() + sub + "-cgb.png")),
+            frames,
+            true,
+            true,
+            true,
+            "",
+            press,
+        );
     }
     tests
 }
@@ -701,9 +881,19 @@ pub fn build_age_tests(age_dir: &str) -> Vec<TestDef> {
                 let ms = if models.len() == 0 { vec![String::new()] } else { models.clone() };
                 for m in &ms {
                     let mut t = shot(
-                        &("age/".to_string() + &rel + "-" + device
+                        &("age/".to_string()
+                            + &rel
+                            + "-"
+                            + device
                             + &(if models.len() > 1 { "@".to_string() + m } else { String::new() })),
-                        &rom, png, 120, cgb, cgb, false, "", "",
+                        &rom,
+                        png,
+                        120,
+                        cgb,
+                        cgb,
+                        false,
+                        "",
+                        "",
                     );
                     t.model = m.clone();
                     t.dmg = !cgb; // see the DMG arms below
@@ -769,13 +959,31 @@ pub fn build_wilbertpol_tests(roms_dir: &str) -> Vec<TestDef> {
         const WilbertpolCgbRep: &str = "cgbe";
         // The two screenshot ROMs.
         if rel == join("manual-only", "sprite_priority.gb") {
-            tests.push(shot(&name, &rom, &join(&parent_dir(&rom), "sprite_priority-dmg.png"), 120, false, false, false,
-                            "", ""));
+            tests.push(shot(
+                &name,
+                &rom,
+                &join(&parent_dir(&rom), "sprite_priority-dmg.png"),
+                120,
+                false,
+                false,
+                false,
+                "",
+                "",
+            ));
             continue;
         }
         if rel == join("madness", "mgb_oam_dma_halt_sprites.gb") {
-            let mut t = shot(&name, &rom, &join(&parent_dir(&rom), "mgb_oam_dma_halt_sprites_expected.png"), 120,
-                             false, false, false, "", "");
+            let mut t = shot(
+                &name,
+                &rom,
+                &join(&parent_dir(&rom), "mgb_oam_dma_halt_sprites_expected.png"),
+                120,
+                false,
+                false,
+                false,
+                "",
+                "",
+            );
             // Same 255/176/104 grey ramp as the Gekkio test of this name; see there.
             t.grey_tolerance = 32;
             t.model = "mgb".into();
@@ -818,10 +1026,14 @@ pub fn build_wilbertpol_tests(roms_dir: &str) -> Vec<TestDef> {
 pub fn build_acid2_tests() -> Vec<TestDef> {
     let mut tests: Vec<TestDef> = Vec::new();
     let dmg_rom = ensure_rom_download(
-        "https://github.com/mattcurrie/dmg-acid2/releases/download/v1.0/dmg-acid2.gb", "dmg-acid2.gb", "");
+        "https://github.com/mattcurrie/dmg-acid2/releases/download/v1.0/dmg-acid2.gb",
+        "dmg-acid2.gb",
+        "",
+    );
     let dmg_ref = ensure_png_download(
         "https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/img/reference-dmg.png",
-        "dmg-acid2-reference.png");
+        "dmg-acid2-reference.png",
+    );
     tests.push(TestDef {
         name: "acid2/dmg-acid2".into(),
         rom_path: dmg_rom,
@@ -832,10 +1044,14 @@ pub fn build_acid2_tests() -> Vec<TestDef> {
         ..Default::default()
     });
     let cgb_rom = ensure_rom_download(
-        "https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc", "cgb-acid2.gbc", "");
+        "https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc",
+        "cgb-acid2.gbc",
+        "",
+    );
     let cgb_ref = ensure_png_download(
         "https://raw.githubusercontent.com/mattcurrie/cgb-acid2/master/img/reference.png",
-        "cgb-acid2-reference.png");
+        "cgb-acid2-reference.png",
+    );
     tests.push(TestDef {
         name: "acid2/cgb-acid2".into(),
         rom_path: cgb_rom,
@@ -864,7 +1080,8 @@ pub fn ensure_shootout_file(rel: &str) -> String {
     create_dir(&parent_dir(&path));
     download_file(
         &("https://raw.githubusercontent.com/gbdev/GBEmulatorShootout/".to_string() + ShootoutRev + "/testroms/" + rel),
-        &path, 0,
+        &path,
+        0,
     );
     path
 }
@@ -1063,11 +1280,8 @@ pub fn ensure_github_tree(repo: &str, rev: &str, prefix: &str, cache_dir: &str) 
 pub fn build_alyosha_tests(alyosha: &str, png183: &str, jsmolka: &str) -> Vec<TestDef> {
     let mut result: Vec<TestDef> = Vec::new();
     const DrawOnly: [&str; 3] = ["Sprite_Disable_Midline", "Sprite_Disable_on_VRAM_Access", "stripes_x_offset"];
-    const NoHardwareVerdict: [&str; 3] = [
-        "unsafe/prefetcher_branch_thumb_arm_2",
-        "unsafe/fifo_dma_disable_jam",
-        "unsafe/fifo_dma_disable_jam_2",
-    ];
+    const NoHardwareVerdict: [&str; 3] =
+        ["unsafe/prefetcher_branch_thumb_arm_2", "unsafe/fifo_dma_disable_jam", "unsafe/fifo_dma_disable_jam_2"];
     let mut seen: Vec<String> = Vec::new();
     for rom in walk_dir_rec(jsmolka, false) {
         if rom.ends_with(".gba") {
@@ -1116,18 +1330,27 @@ pub const RtcTestSha1: &str = "b76a045b79b2c7ec73787a73ceee8508355af43e";
 // PeterLemon/GBA: bare-metal BIOS-call ROMs, each shipping the frame it draws.
 pub const PeterLemonRev: &str = "efdb535c9c6212c154379c947e758e173fd1e03d";
 pub const PeterLemonBios: [&str; 25] = [
-    "Arithmetic/ARCTAN/BIOSARCTAN", "Arithmetic/DIV/BIOSDIV",
-    "Arithmetic/SQRT/BIOSSQRT", "Decompress/BIT/1BPP/BIOSBIT1BPP",
-    "Decompress/BIT/2BPP/BIOSBIT2BPP", "Decompress/BIT/4BPP/BIOSBIT4BPP",
-    "Decompress/BIT/8BPP/BIOSBIT8BPP", "Decompress/DIFF/BIOSDIFF",
-    "Decompress/HUFFMAN/BIOSHUFFMAN", "Decompress/LZ77/BIOSLZ77",
-    "Decompress/RLE/BIOSRLE", "MemoryCopy/CPUFASTSET/BIOSCPUFASTSET",
-    "MemoryCopy/CPUSET/BIOSCPUSET", "Misc/CHECKSUM/BIOSCHECKSUM",
+    "Arithmetic/ARCTAN/BIOSARCTAN",
+    "Arithmetic/DIV/BIOSDIV",
+    "Arithmetic/SQRT/BIOSSQRT",
+    "Decompress/BIT/1BPP/BIOSBIT1BPP",
+    "Decompress/BIT/2BPP/BIOSBIT2BPP",
+    "Decompress/BIT/4BPP/BIOSBIT4BPP",
+    "Decompress/BIT/8BPP/BIOSBIT8BPP",
+    "Decompress/DIFF/BIOSDIFF",
+    "Decompress/HUFFMAN/BIOSHUFFMAN",
+    "Decompress/LZ77/BIOSLZ77",
+    "Decompress/RLE/BIOSRLE",
+    "MemoryCopy/CPUFASTSET/BIOSCPUFASTSET",
+    "MemoryCopy/CPUSET/BIOSCPUSET",
+    "Misc/CHECKSUM/BIOSCHECKSUM",
     "Reset/RegisterRam/BIOSRegisterRamReset",
     "RotationScaling/BGAffineSet/BIOSBGAFFINESET",
-    "RotationScaling/OBJAffineSet/BIOSOBJAFFINESET", "Sound/Bias/BIOSSoundBias",
+    "RotationScaling/OBJAffineSet/BIOSOBJAFFINESET",
+    "Sound/Bias/BIOSSoundBias",
     "Sound/ChannelClear/BIOSSoundChannelClear",
-    "Sound/DriverInit/BIOSSoundDriverInit", "Sound/DriverMain/BIOSSoundDriverMain",
+    "Sound/DriverInit/BIOSSoundDriverInit",
+    "Sound/DriverMain/BIOSSoundDriverMain",
     "Sound/DriverMode/BIOSSoundDriverMode",
     "Sound/DriverVSync/BIOSSoundDriverVSync",
     "Sound/GetJumpList/BIOSSoundGetJumpList",
@@ -1212,8 +1435,11 @@ pub fn build_gba_misc_tests() -> Vec<TestDef> {
 
     // zaydlang/AGBEEG-Aging-Cartridge v0.0.2: one test per CI-port check.
     for check in [
-        "ROM_ACCESS_DURING_PREFETCH", "TOGGLE_PREFETCHER", "SWP_LOCKS_BUS",
-        "LDM_DOES_NOT_LOCK_BUS", "STM_DOES_NOT_LOCK_BUS",
+        "ROM_ACCESS_DURING_PREFETCH",
+        "TOGGLE_PREFETCHER",
+        "SWP_LOCKS_BUS",
+        "LDM_DOES_NOT_LOCK_BUS",
+        "STM_DOES_NOT_LOCK_BUS",
         "CPU_RUNS_IDLES_DURING_DMA",
     ] {
         result.push(TestDef {
@@ -1284,8 +1510,10 @@ pub fn build_nba_hwtest_tests() -> Vec<TestDef> {
 
 pub fn build_hwverified_tests() -> Vec<TestDef> {
     let mut result: Vec<TestDef> = Vec::new();
-    for rom in ["msrtbit", "psrmask", "thumbcmp", "ldmuser", "pcwb", "bxdecode",
-                "irqwin", "dmabyte", "capdma", "sweep", "iomap", "irqstorm"] {
+    for rom in [
+        "msrtbit", "psrmask", "thumbcmp", "ldmuser", "pcwb", "bxdecode", "irqwin", "dmabyte", "capdma", "sweep",
+        "iomap", "irqstorm",
+    ] {
         result.push(TestDef {
             name: "hwverified/".to_string() + rom,
             rom_path: join("tests/roms/hwverified", &(rom.to_string() + ".gba")),
@@ -1303,9 +1531,14 @@ pub fn build_hwverified_tests() -> Vec<TestDef> {
 pub fn build_jsmolka_tests(dir: &str) -> Vec<TestDef> {
     let mut tests: Vec<TestDef> = Vec::new();
     for (group, rom) in [
-        ("arm", "arm"), ("thumb", "thumb"), ("memory", "memory"),
-        ("bios", "bios"), ("save", "none"), ("save", "sram"),
-        ("save", "flash64"), ("save", "flash128"),
+        ("arm", "arm"),
+        ("thumb", "thumb"),
+        ("memory", "memory"),
+        ("bios", "bios"),
+        ("save", "none"),
+        ("save", "sram"),
+        ("save", "flash64"),
+        ("save", "flash128"),
         ("unsafe", "unsafe"),
     ] {
         tests.push(TestDef {
@@ -1373,11 +1606,21 @@ pub const MagenRelease: &str = "0.5.0";
 
 pub fn build_magen_tests() -> Vec<TestDef> {
     let mut tests: Vec<TestDef> = Vec::new();
-    for rom in ["hblank_vram_dma", "key0_lock_after_boot", "mbc_oob_sram_mbc1",
-                "mbc_oob_sram_mbc3", "mbc_oob_sram_mbc5", "ppu_disabled_state",
-                "bg_oam_priority"] {
+    for rom in [
+        "hblank_vram_dma",
+        "key0_lock_after_boot",
+        "mbc_oob_sram_mbc1",
+        "mbc_oob_sram_mbc3",
+        "mbc_oob_sram_mbc5",
+        "ppu_disabled_state",
+        "bg_oam_priority",
+    ] {
         let path = ensure_rom_download(
-            &("https://github.com/alloncm/MagenTests/releases/download/".to_string() + MagenRelease + "/" + rom + ".gbc"),
+            &("https://github.com/alloncm/MagenTests/releases/download/".to_string()
+                + MagenRelease
+                + "/"
+                + rom
+                + ".gbc"),
             &("magen-".to_string() + MagenRelease + "-" + rom + ".gbc"),
             "",
         );
@@ -1407,7 +1650,8 @@ pub fn build_mbc_tests() -> Vec<TestDef> {
         Mbc30TestSha,
     );
     let deltabeard = ensure_rom_download(
-        &("https://github.com/deltabeard/simple-mbc3O-test/releases/download/".to_string() + Mbc3oTestRelease
+        &("https://github.com/deltabeard/simple-mbc3O-test/releases/download/".to_string()
+            + Mbc3oTestRelease
             + "/mbc3Otest.gb"),
         &("deltabeard-simple-mbc3O-test-".to_string() + Mbc3oTestRelease + "-mbc3Otest.gb"),
         Mbc3oTestSha,
@@ -1628,10 +1872,7 @@ pub const NotScored: &[(&str, &str)] = &[
     ),
     (
         "mooneye-wilbertpol utils/, logic-analysis/",
-        concat!(
-            "tools and analysis ",
-            "captures, not pass/fail tests. (build_wilbertpol_tests)",
-        ),
+        concat!("tools and analysis ", "captures, not pass/fail tests. (build_wilbertpol_tests)",),
     ),
     (
         "DocBoy: 645 rows its own manifests disable",

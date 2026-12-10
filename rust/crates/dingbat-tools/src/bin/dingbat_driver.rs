@@ -23,8 +23,18 @@ use dingbat_tools::nimstd::*;
 use std::io::{BufRead, Write};
 
 /// Protocol key bits, GBA KEYINPUT order
-const KEY_ORDER: [Input; 10] =
-    [Input::A, Input::B, Input::SELECT, Input::START, Input::RIGHT, Input::LEFT, Input::UP, Input::DOWN, Input::R, Input::L];
+const KEY_ORDER: [Input; 10] = [
+    Input::A,
+    Input::B,
+    Input::SELECT,
+    Input::START,
+    Input::RIGHT,
+    Input::LEFT,
+    Input::UP,
+    Input::DOWN,
+    Input::R,
+    Input::L,
+];
 
 /// FNV-1a over BGR555 pixels; every driver hashes the same 15-bit values
 fn fb_hash(buf: &[u16]) -> u64 {
@@ -176,7 +186,8 @@ fn main() {
             gba_audio_dump_fine.set(get_env("DINGBAT_GBA_AUDIO_DUMP_FINE") == "1");
         }
     }
-    let mut emu = or_die(new_gba(if stub { "" } else { &positional[1] }, &rom_path, run_bios && !use_hle, use_hle, false));
+    let mut emu =
+        or_die(new_gba(if stub { "" } else { &positional[1] }, &rom_path, run_bios && !use_hle, use_hle, false));
     emu.test_output = Some(Box::new(new_test_output()));
     or_die(post_init(&mut emu));
     emu.cpu.attempt_waitloop_detection = waitloop;
@@ -373,8 +384,16 @@ fn main() {
                         }
                     }
                     for r in [
-                        p.win0h.0, p.win1h.0, p.win0v.0, p.win1v.0, p.winin.0, p.winout.0, p.mosaic.0, p.bldcnt.0,
-                        p.bldalpha.0, p.bldy.0,
+                        p.win0h.0,
+                        p.win1h.0,
+                        p.win0v.0,
+                        p.win1v.0,
+                        p.winin.0,
+                        p.winout.0,
+                        p.mosaic.0,
+                        p.bldcnt.0,
+                        p.bldalpha.0,
+                        p.bldy.0,
                     ] {
                         s.push_str(&format!(" {}", to_hex(r as u64, 4)));
                     }

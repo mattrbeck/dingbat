@@ -212,8 +212,7 @@ pub fn sq_pcm_edge_zero(gb: &mut Gb, which: PsgChSel) -> bool {
     ch.enabled
         && ch.dac_enabled
         && ch.last_step_at == now
-        && PSG_DUTY[ch.duty as usize][((ch.wave_duty_position + 7) & 7) as usize] as isize
-            * ch.current_volume as isize
+        && PSG_DUTY[ch.duty as usize][((ch.wave_duty_position + 7) & 7) as usize] as isize * ch.current_volume as isize
             == 0
 }
 

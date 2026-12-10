@@ -90,13 +90,8 @@ fn black_run(dump_dir: &str, tmp_rom: &str, wx: isize, scx: isize, cgb: bool) ->
     let rom = make_rom(&program(wx, scx), cgb);
     std::fs::write(tmp_rom, &rom).unwrap();
     if dump_dir.len() > 0 {
-        let name = format!(
-            "{}_wx{}_scx{}{}",
-            if cgb { "cgb" } else { "dmg" },
-            wx,
-            scx,
-            if cgb { ".gbc" } else { ".gb" }
-        );
+        let name =
+            format!("{}_wx{}_scx{}{}", if cgb { "cgb" } else { "dmg" }, wx, scx, if cgb { ".gbc" } else { ".gb" });
         std::fs::write(std::path::Path::new(dump_dir).join(name), &rom).unwrap();
     }
     let mut emu = new_gb("", tmp_rom, true, false, cgb, !cgb).unwrap();
@@ -138,10 +133,8 @@ fn expect(wx: isize, s: isize) -> (isize, isize) {
 
 fn main() {
     let dump_dir = std::env::var("DINGBAT_WINSCX_ROMS").unwrap_or_default();
-    let tmp_rom = std::env::temp_dir()
-        .join(format!("dingbat_winscx_{}.gb", std::process::id()))
-        .to_string_lossy()
-        .into_owned();
+    let tmp_rom =
+        std::env::temp_dir().join(format!("dingbat_winscx_{}.gb", std::process::id())).to_string_lossy().into_owned();
 
     println!("Window position, WX x SCX & 7");
     for cgb in [false, true] {
@@ -165,10 +158,7 @@ fn main() {
                         ),
                     );
                 }
-                check(
-                    got[8].1 == 0,
-                    &format!("{} WX={} SCX={}: {} black pixels below line 8", dev, wx, s, got[8].1),
-                );
+                check(got[8].1 == 0, &format!("{} WX={} SCX={}: {} black pixels below line 8", dev, wx, s, got[8].1));
             }
         }
     }

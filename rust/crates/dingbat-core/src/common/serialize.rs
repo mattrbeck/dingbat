@@ -98,9 +98,7 @@ pub fn state_error_kind(msg: &str, kind: StateRejectKind) -> StateError {
 
 pub fn check_range(v: isize, lo: isize, hi: isize, field: &str) -> Result<(), StateError> {
     if v < lo || v > hi {
-        return Err(state_error(&format!(
-            "save state field '{field}' is out of range ({v} not in {lo}..{hi})"
-        )));
+        return Err(state_error(&format!("save state field '{field}' is out of range ({v} not in {lo}..{hi})")));
     }
     Ok(())
 }
@@ -116,9 +114,7 @@ pub fn check_one_of(v: isize, allowed: &[isize], field: &str) -> Result<(), Stat
 
 pub fn check_no_undefined_bits(v: u32, width: isize, field: &str) -> Result<(), StateError> {
     if width < 32 && (v >> width) != 0 {
-        return Err(state_error(&format!(
-            "save state field '{field}' has undefined bits set (0x{v:08X})"
-        )));
+        return Err(state_error(&format!("save state field '{field}' has undefined bits set (0x{v:08X})")));
     }
     Ok(())
 }
@@ -308,9 +304,7 @@ impl Reader {
     pub fn expect_tag(&mut self, tag: u8) -> Result<(), StateError> {
         let got = self.read_u8()?;
         if got != tag {
-            return Err(state_error(
-                "state section marker mismatch (corrupt or incompatible state)",
-            ));
+            return Err(state_error("state section marker mismatch (corrupt or incompatible state)"));
         }
         Ok(())
     }
@@ -393,8 +387,7 @@ pub fn make_state_bytes(
     thumb_h: u16,
     whole_rom: WholeRom,
 ) -> Vec<u8> {
-    let has_thumb =
-        thumbnail.len() as isize == thumb_w as isize * thumb_h as isize * 2 && thumb_w > 0 && thumb_h > 0;
+    let has_thumb = thumbnail.len() as isize == thumb_w as isize * thumb_h as isize * 2 && thumb_w > 0 && thumb_h > 0;
     let mut flags = if has_thumb { STATE_FLAG_THUMBNAIL } else { 0u16 };
     if whole_rom.known {
         flags = flags | STATE_FLAG_WHOLE_ROM;
@@ -465,16 +458,7 @@ pub fn write_state_file(
     create_parent_dir(path)?;
     write_file_atomic(
         path,
-        &pack_state(&make_state_bytes(
-            core,
-            rom_checksum,
-            rom_size,
-            payload,
-            thumbnail,
-            thumb_w,
-            thumb_h,
-            whole_rom,
-        )),
+        &pack_state(&make_state_bytes(core, rom_checksum, rom_size, payload, thumbnail, thumb_w, thumb_h, whole_rom)),
         true,
     )
 }
@@ -706,10 +690,7 @@ pub fn parse_state_payload(
     let file_rev = r.read_u8()?;
     let _ = r.read_u16()?; // flags (read by parse_state_thumbnail)
     if file_core != core as u8 {
-        return Err(state_error_kind(
-            "save state was created by a different core (GBA/GB/DS mismatch)",
-            srkWrongCore,
-        ));
+        return Err(state_error_kind("save state was created by a different core (GBA/GB/DS mismatch)", srkWrongCore));
     }
     // Byte 13 was the always-zero `slot` field before v7; 0 means "derive".
     let rev = if file_rev == 0 { legacy_payload_version(core, version) } else { file_rev as u32 };
@@ -739,10 +720,7 @@ pub fn parse_state_payload(
         match t.kind {
             wrAbsent => {}
             wrUnreadable => {
-                return Err(state_error_kind(
-                    "save state is truncated (its ROM identity is cut off)",
-                    srkTruncated,
-                ));
+                return Err(state_error_kind("save state is truncated (its ROM identity is cut off)", srkTruncated));
             }
             wrPresent => {
                 if t.rom.hash != whole_rom.hash || t.rom.size != whole_rom.size {
@@ -913,8 +891,8 @@ mod tests {
         let e = parse_state_payload(&img[..img.len() - 10], ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
         assert_eq!((e.kind, e.msg.as_str()), (srkTruncated, "save state is truncated or corrupt"));
         // a packed image cut short: the zlib body does not inflate
-        let e = parse_state_payload(&packed[..packed.len() - 10], ckGB, 7, 8, "t", &[], WholeRom::default())
-            .unwrap_err();
+        let e =
+            parse_state_payload(&packed[..packed.len() - 10], ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
         assert_eq!(
             (e.kind, e.msg.as_str()),
             (srkCorrupt, "save state is truncated or corrupt (its compressed body does not unpack)")
@@ -928,7 +906,10 @@ mod tests {
         assert_eq!(parse_state_payload(&newer, ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind, srkTooNew);
         let mut damaged = img.clone();
         damaged[40] ^= 1;
-        assert_eq!(parse_state_payload(&damaged, ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind, srkCorrupt);
+        assert_eq!(
+            parse_state_payload(&damaged, ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind,
+            srkCorrupt
+        );
         // the quiet readers leave the reject kind alone
         set_last_state_reject_kind(srkNone);
         let wr_img = pack_state(&make_state_bytes_plain(ckGBA, 7, 8, &p, WR));

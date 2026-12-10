@@ -45,13 +45,8 @@ pub fn new_cart(rom: Vec<u8>) -> Cart {
     let ir = size > 0x0C && rom[0x0C] == b'I';
     let sel = if size > 0x13 { rom[0x13] } else { 0u8 };
     // PORT: cursors irq9, irq7, sched not stored.
-    let mut result = Cart {
-        rom,
-        chip_id: chip_id_for(size, ir),
-        backup: backup::new_backup(),
-        mode: cmMain,
-        ..Default::default()
-    };
+    let mut result =
+        Cart { rom, chip_id: chip_id_for(size, ir), backup: backup::new_backup(), mode: cmMain, ..Default::default() };
     if size == 0 {
         result.chip_id = 0xFFFF_FFFFu32;
     }
@@ -189,7 +184,8 @@ pub fn after_key1(c: &mut Cart) {
 pub fn reply_main(c: &mut Cart, cmd: [u8; 8], len: isize) {
     match cmd[0] {
         0xB7 => {
-            let mut a = ((cmd[1] as isize) << 24) | ((cmd[2] as isize) << 16) | ((cmd[3] as isize) << 8) | cmd[4] as isize;
+            let mut a =
+                ((cmd[1] as isize) << 24) | ((cmd[2] as isize) << 16) | ((cmd[3] as isize) << 8) | cmd[4] as isize;
             if a < 0x8000 {
                 a = 0x8000 + (a & 0x1FF);
             }

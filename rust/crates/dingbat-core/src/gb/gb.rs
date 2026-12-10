@@ -4,19 +4,41 @@ use super::*;
 
 use std::cell::Cell;
 
-use crate::common::cheats::{apply_ram, apply_rom, cpGB, new_cheat_engine, MemHooks};
+use crate::common::cheats::{MemHooks, apply_ram, apply_rom, cpGB, new_cheat_engine};
 
 // ==================== FETCHER ORDER ====================
 
 /// Nim `array[-5 .. 23, FetchStage]`: index with `(step + 5) as usize`.
 pub const FETCHER_ORDER: [FetchStage; 29] = [
-    fsSleep, fsSleep, fsSleep, fsSleep, fsSleep,
-    fsSleep, fsGetTile, fsSleep, fsGetTileDataLow,
-    fsSleep, fsGetTileDataHigh, fsSleep, fsPushPixel,
-    fsSleep, fsSleep, fsSleep, fsGetTileDataLow,
-    fsSleep, fsGetTileDataHigh, fsSleep, fsPushPixel,
-    fsSleep, fsGetTile, fsSleep, fsSleep,
-    fsSleep, fsGetTileDataHigh, fsSleep, fsPushPixel,
+    fsSleep,
+    fsSleep,
+    fsSleep,
+    fsSleep,
+    fsSleep,
+    fsSleep,
+    fsGetTile,
+    fsSleep,
+    fsGetTileDataLow,
+    fsSleep,
+    fsGetTileDataHigh,
+    fsSleep,
+    fsPushPixel,
+    fsSleep,
+    fsSleep,
+    fsSleep,
+    fsGetTileDataLow,
+    fsSleep,
+    fsGetTileDataHigh,
+    fsSleep,
+    fsPushPixel,
+    fsSleep,
+    fsGetTile,
+    fsSleep,
+    fsSleep,
+    fsSleep,
+    fsGetTileDataHigh,
+    fsSleep,
+    fsPushPixel,
 ];
 const _: () = assert!(
     WIN_LINE_START_WX - 2 <= 5,
@@ -66,10 +88,8 @@ pub const GB_DC_CHARGE: f32 = 0.9946383125f32;
 pub const GB_FRAME_SEQ_RATE: isize = 512;
 pub const GB_FRAME_SEQ_PERIOD: isize = GB_CLOCK_SPEED / GB_FRAME_SEQ_RATE;
 
-pub const POST_BOOT_RA_TILE: [u8; 16] = [
-    0x3Cu8, 0x00, 0x42, 0x00, 0xB9, 0x00, 0xA5, 0x00,
-    0xB9, 0x00, 0xA5, 0x00, 0x42, 0x00, 0x3C, 0x00,
-];
+pub const POST_BOOT_RA_TILE: [u8; 16] =
+    [0x3Cu8, 0x00, 0x42, 0x00, 0xB9, 0x00, 0xA5, 0x00, 0xB9, 0x00, 0xA5, 0x00, 0x42, 0x00, 0x3C, 0x00];
 
 pub fn write_boot_logo(rom: &[u8], vram: &mut [u8]) {
     if rom.len() < 0x134 || vram.len() < 400 {
@@ -469,10 +489,7 @@ pub fn huc3_advance_to(cart: &mut Mbc, now: i64) {
         return;
     }
     cart.huc3().last_second += elapsed * 60;
-    huc3_advance_minutes(
-        cart,
-        core::cmp::min(elapsed, (HUC3_DAY_WRAP * MINUTES_PER_DAY) as i64) as isize,
-    );
+    huc3_advance_minutes(cart, core::cmp::min(elapsed, (HUC3_DAY_WRAP * MINUTES_PER_DAY) as i64) as isize);
 }
 
 pub fn huc3_rtc_schedule(gb: &mut Gb) {
@@ -599,7 +616,11 @@ pub fn tama5_set_hour24(cart: &mut Mbc, h: isize) {
 pub fn tama5_days_in_month(month: isize, leap_counter: isize) -> isize {
     match month {
         2 => {
-            if leap_counter == 0 { 29 } else { 28 }
+            if leap_counter == 0 {
+                29
+            } else {
+                28
+            }
         }
         4 | 6 | 9 | 11 => 30,
         _ => 31,
@@ -634,8 +655,7 @@ pub fn tama5_advance(cart: &mut Mbc, seconds: i64) {
     let c = cart.tama5();
     let mut dow = (c.rtc_pages[0][6] as isize) % 7;
     let mut day = core::cmp::max((c.rtc_pages[0][8] as isize) * 10 + (c.rtc_pages[0][7] as isize), 1);
-    let mut month =
-        ((c.rtc_pages[0][0x0A] as isize) * 10 + (c.rtc_pages[0][9] as isize)).clamp(1, 12);
+    let mut month = ((c.rtc_pages[0][0x0A] as isize) * 10 + (c.rtc_pages[0][9] as isize)).clamp(1, 12);
     let mut year = (c.rtc_pages[0][0x0C] as isize) * 10 + (c.rtc_pages[0][0x0B] as isize);
     let mut leap = (c.rtc_pages[1][0x0B] & 3) as isize;
     while days > 0 {
@@ -887,11 +907,7 @@ pub fn mbc_load(cart: &mut Mbc) -> std::io::Result<()> {
 
 #[inline]
 pub fn gb_mixer_latency(gb: &mut Gb) -> i32 {
-    if gb.cgb_enabled && !gb.quirks.mixer_write_immediate {
-        CGB_MIXER_LATENCY as i32
-    } else {
-        0i32
-    }
+    if gb.cgb_enabled && !gb.quirks.mixer_write_immediate { CGB_MIXER_LATENCY as i32 } else { 0i32 }
 }
 
 #[inline]

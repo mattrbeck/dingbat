@@ -23,10 +23,10 @@
 #[cfg(not(feature = "cpu_testbus"))]
 compile_error!("singlestep_test needs --features cpu_testbus (the CPU's test-bus hooks)");
 
-#[path = "../support/singlestep_sm83.rs"]
-mod singlestep_sm83;
 #[path = "../support/singlestep_arm7.rs"]
 mod singlestep_arm7;
+#[path = "../support/singlestep_sm83.rs"]
+mod singlestep_sm83;
 
 struct Tally {
     cases: isize,
@@ -40,7 +40,16 @@ struct Tally {
 }
 
 fn new_tally() -> Tally {
-    Tally { cases: 0, pass: 0, state: 0, bus: 0, access: 0, shown: 0, known: init_count_table(), sigs: init_count_table() }
+    Tally {
+        cases: 0,
+        pass: 0,
+        state: 0,
+        bus: 0,
+        access: 0,
+        shown: 0,
+        known: init_count_table(),
+        sigs: init_count_table(),
+    }
 }
 
 fn report(suite: &str, stem: &str, t: &mut Tally, show: isize) {

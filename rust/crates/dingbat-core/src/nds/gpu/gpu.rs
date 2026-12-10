@@ -303,8 +303,7 @@ pub fn gpu_valid(n: &mut Nds, y: isize) {
             }
         }
         n.gpu.gpu_plane2[p2 + xu * 4] = (n.gpu.engine_a.gfx[xu] as u32) | ((n.gpu.hd_vline[xu] as u32) << 16);
-        n.gpu.gpu_plane2[p2 + xu * 4 + 1] =
-            (n.gpu.hd_bline[xu] as u32) | ((n.gpu.engine_a.mmem_line[xu] as u32) << 16);
+        n.gpu.gpu_plane2[p2 + xu * 4 + 1] = (n.gpu.hd_bline[xu] as u32) | ((n.gpu.engine_a.mmem_line[xu] as u32) << 16);
         n.gpu.gpu_plane2[p2 + xu * 4 + 2] = v;
         n.gpu.gpu_plane2[p2 + xu * 4 + 3] = 0;
     }
@@ -388,9 +387,9 @@ pub fn gpu_line(n: &mut Nds, y: isize, a_top: bool, lcd_on: bool, cap: bool) {
     let wbase = ((capc >> 18) & 3) as isize * 0x8000 + y * cw * 2;
     for x in 0..cw {
         let wd = (((wbase + x * 2) & 0x1FFFF) >> 1) as usize;
-        n.gpu.cap_1x[dst_bank][wd] =
-            (((n.gpu.vram.mem[dst + wd * 2] as u16) | ((n.gpu.vram.mem[dst + wd * 2 + 1] as u16) << 8)) as u32)
-                | 0x10000u32;
+        n.gpu.cap_1x[dst_bank][wd] = (((n.gpu.vram.mem[dst + wd * 2] as u16)
+            | ((n.gpu.vram.mem[dst + wd * 2 + 1] as u16) << 8)) as u32)
+            | 0x10000u32;
     }
 }
 
@@ -479,7 +478,8 @@ pub fn hd_pre(n: &mut Nds, y: isize) {
     if engine2d::display_mode(&n.gpu.engine_a) == 2 {
         for x in 0..256isize {
             let d = (y * 256 + x) as usize;
-            n.gpu.hd_vline[x as usize] = (n.gpu.vram.mem[vb + d * 2] as u16) | ((n.gpu.vram.mem[vb + d * 2 + 1] as u16) << 8);
+            n.gpu.hd_vline[x as usize] =
+                (n.gpu.vram.mem[vb + d * 2] as u16) | ((n.gpu.vram.mem[vb + d * 2 + 1] as u16) << 8);
         }
     }
     let (cw, _) = CAPTURE_SIZE[((capc >> 20) & 3) as usize];
@@ -487,7 +487,8 @@ pub fn hd_pre(n: &mut Nds, y: isize) {
     let rbase = roff + y * cw * 2;
     for x in 0..cw {
         let rd = (((rbase + x * 2) & 0x1FFFF) >> 1) as usize;
-        n.gpu.hd_bline[x as usize] = (n.gpu.vram.mem[vb + rd * 2] as u16) | ((n.gpu.vram.mem[vb + rd * 2 + 1] as u16) << 8);
+        n.gpu.hd_bline[x as usize] =
+            (n.gpu.vram.mem[vb + rd * 2] as u16) | ((n.gpu.vram.mem[vb + rd * 2 + 1] as u16) << 8);
     }
 }
 
@@ -774,9 +775,9 @@ pub fn hd_line(n: &mut Nds, y: isize, a_top: bool, lcd_on: bool, cap: bool) {
                 }
             }
             let wdu = wd as usize;
-            n.gpu.cap_1x[dst_bank][wdu] =
-                (((n.gpu.vram.mem[dst + wdu * 2] as u16) | ((n.gpu.vram.mem[dst + wdu * 2 + 1] as u16) << 8)) as u32)
-                    | 0x10000u32;
+            n.gpu.cap_1x[dst_bank][wdu] = (((n.gpu.vram.mem[dst + wdu * 2] as u16)
+                | ((n.gpu.vram.mem[dst + wdu * 2 + 1] as u16) << 8)) as u32)
+                | 0x10000u32;
         }
         return;
     }
@@ -834,9 +835,9 @@ pub fn hd_line(n: &mut Nds, y: isize, a_top: bool, lcd_on: bool, cap: bool) {
         }
         // what the 1x capture left there: the HD copy stands for it while it stays
         let wdu = wd as usize;
-        n.gpu.cap_1x[dst_bank][wdu] =
-            (((n.gpu.vram.mem[dst + wdu * 2] as u16) | ((n.gpu.vram.mem[dst + wdu * 2 + 1] as u16) << 8)) as u32)
-                | 0x10000u32;
+        n.gpu.cap_1x[dst_bank][wdu] = (((n.gpu.vram.mem[dst + wdu * 2] as u16)
+            | ((n.gpu.vram.mem[dst + wdu * 2 + 1] as u16) << 8)) as u32)
+            | 0x10000u32;
     }
 }
 
@@ -844,9 +845,7 @@ pub fn render_line(n: &mut Nds, y: isize) {
     let cap = n.gpu.capturing && n.gpu.engine_a.enabled;
     // the main-memory FIFO runs when display mode 3 or capture source B reads it
     if engine2d::display_mode(&n.gpu.engine_a) == 3
-        || cap
-            && (n.gpu.engine_a.dispcapcnt & (1u32 << 25)) != 0
-            && ((n.gpu.engine_a.dispcapcnt >> 29) & 3) != 0
+        || cap && (n.gpu.engine_a.dispcapcnt & (1u32 << 25)) != 0 && ((n.gpu.engine_a.dispcapcnt >> 29) & 3) != 0
     {
         mmem_fetch(n);
     }
@@ -865,9 +864,8 @@ pub fn render_line(n: &mut Nds, y: isize) {
     } else {
         n.gpu.engine_a.line3d = l3None;
     }
-    let need_gfx = cap
-        && ((n.gpu.engine_a.dispcapcnt >> 29) & 3) != 1
-        && (n.gpu.engine_a.dispcapcnt & (1u32 << 24)) == 0;
+    let need_gfx =
+        cap && ((n.gpu.engine_a.dispcapcnt >> 29) & 3) != 1 && (n.gpu.engine_a.dispcapcnt & (1u32 << 24)) == 0;
     // PORT: dropped when defined(nds_cap_survey)
     {
         let l3 = line3d_a!(n);

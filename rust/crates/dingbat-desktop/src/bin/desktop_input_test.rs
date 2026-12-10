@@ -99,7 +99,14 @@ fn reset_all(t: &mut T) {
 
 fn main() {
     let bindings: HashMap<i32, Input> = HashMap::from([(KZ, Input::A), (KS, Input::R), (KRIGHT, Input::RIGHT)]);
-    let mut t = T { bindings: bindings.clone(), h: HeldInput::default(), core: 0, shortcuts: vec![], rewinding: false, captured: vec![] };
+    let mut t = T {
+        bindings: bindings.clone(),
+        h: HeldInput::default(),
+        core: 0,
+        shortcuts: vec![],
+        rewinding: false,
+        captured: vec![],
+    };
     let t = &mut t;
 
     // -- Finding 6: a game key let go while Cmd/Ctrl is down -----------------------
@@ -306,12 +313,15 @@ fn main() {
         reset_all(t);
         let mut toggles = 0;
         for rep in [false, true, true, true] {
-            if route_key(&mut t.h, &bindings, KEY_TAB, true, rep, false, false, false, &HashMap::new()) == krFastForward {
+            if route_key(&mut t.h, &bindings, KEY_TAB, true, rep, false, false, false, &HashMap::new()) == krFastForward
+            {
                 toggles += 1;
             }
         }
         do_assert!(toggles == 1, "holding Tab toggled fast forward on key repeat");
-        do_assert!(route_key(&mut t.h, &bindings, KEY_TAB, false, false, false, false, false, &HashMap::new()) == krNone);
+        do_assert!(
+            route_key(&mut t.h, &bindings, KEY_TAB, false, false, false, false, false, &HashMap::new()) == krNone
+        );
     }
 
     // trigger_clears_2x

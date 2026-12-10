@@ -34,7 +34,11 @@ pub fn is_leap(year: isize) -> bool {
 pub fn days_in_month(year: isize, month: isize) -> isize {
     match month {
         2 => {
-            if is_leap(year) { 29 } else { 28 }
+            if is_leap(year) {
+                29
+            } else {
+                28
+            }
         }
         4 | 6 | 9 | 11 => 30,
         _ => 31,
@@ -68,14 +72,7 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (y, m, d)
 }
 
-pub fn to_calendar_seconds(
-    year: isize,
-    month: isize,
-    day: isize,
-    hour: isize,
-    minute: isize,
-    second: isize,
-) -> i64 {
+pub fn to_calendar_seconds(year: isize, month: isize, day: isize, hour: isize, minute: isize, second: isize) -> i64 {
     days_from_civil(year as i64, month as i64, day as i64) * 86400
         + hour as i64 * 3600
         + minute as i64 * 60
@@ -201,11 +198,7 @@ pub fn normalize_datetime(
 // ---- Trailer ----
 
 pub fn trailer_offset(file_len: isize) -> isize {
-    if file_len >= RTC_TRAILER_LEN && file_len % 512 == RTC_TRAILER_LEN {
-        file_len - RTC_TRAILER_LEN
-    } else {
-        -1
-    }
+    if file_len >= RTC_TRAILER_LEN && file_len % 512 == RTC_TRAILER_LEN { file_len - RTC_TRAILER_LEN } else { -1 }
 }
 
 pub fn trailer_hour(raw: u8) -> isize {

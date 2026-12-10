@@ -14,27 +14,29 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 
-use dingbat_core::common::rewind::{Rewind, REWIND_CAP_BYTES};
+use dingbat_core::common::rewind::{REWIND_CAP_BYTES, Rewind};
 use dingbat_core::common::serialize::{last_state_error, last_state_reject_kind, pack_state, set_last_state_error};
 use dingbat_core::nds::gpu;
-use dingbat_core::nds::rewinding::{new_nds_rewind, nds_rewind_frame, nds_rewind_tick, nds_save_chip, NDS_RW_THUMB_H, NDS_RW_THUMB_W};
-use dingbat_core::nds::{backup, boot, cheats, nds, savestate, slot2, spu};
+use dingbat_core::nds::rewinding::{
+    NDS_RW_THUMB_H, NDS_RW_THUMB_W, nds_rewind_frame, nds_rewind_tick, nds_save_chip, new_nds_rewind,
+};
 use dingbat_core::nds::{DsCheatMem, DsCheats, HdSide, Nds, NdsButton, Slot2Kind, nbDirect};
+use dingbat_core::nds::{backup, boot, cheats, nds, savestate, slot2, spu};
 
 pub struct Ds {
     pub core: Option<Box<Nds>>,
     pub rom_buf: Vec<u8>,
     pub fb_top: Vec<u32>,
     pub fb_bottom: Vec<u32>,
-    pub status: Vec<u8>,       // NUL-terminated (Nim's cstring(status))
-    pub state_image: Vec<u8>,  // the last nds_state_size() result
-    pub last_bios9: Vec<u8>,   // what nds_reboot reuses
+    pub status: Vec<u8>,      // NUL-terminated (Nim's cstring(status))
+    pub state_image: Vec<u8>, // the last nds_state_size() result
+    pub last_bios9: Vec<u8>,  // what nds_reboot reuses
     pub last_bios7: Vec<u8>,
     pub last_firmware: Vec<u8>,
-    pub hd_scale: isize,       // HD 3D (docs/nds/hd3d.md): kept across boots, a display setting
-    pub gpu_on: bool,          // host-GPU 3D export (docs/nds/gpu3d.md): kept across boots
-    pub gpu_skip: bool,        // ...and its skip of the CPU's 3D where the machine reads none
-    pub gpu_handback: bool,    // ...and its handback of frames the CPU draws whole (at 1x)
+    pub hd_scale: isize,            // HD 3D (docs/nds/hd3d.md): kept across boots, a display setting
+    pub gpu_on: bool,               // host-GPU 3D export (docs/nds/gpu3d.md): kept across boots
+    pub gpu_skip: bool,             // ...and its skip of the CPU's 3D where the machine reads none
+    pub gpu_handback: bool,         // ...and its handback of frames the CPU draws whole (at 1x)
     pub screens_replaced_at: isize, // the export's frame count when the screens were last replaced
     // Run-ahead's screens (nds_runahead): shown instead of the machine's own
     // until the next frame runs.
@@ -45,7 +47,7 @@ pub struct Ds {
     pub ahead_valid: bool,
     pub synth_fw: Vec<u8>,
     pub cheat_list: Option<DsCheats>,
-    pub cheat_err: Vec<u8>,    // NUL-terminated
+    pub cheat_err: Vec<u8>, // NUL-terminated
     pub rewind_wanted: bool,
     pub rewind_cap: isize,
     pub rewind_ring: Option<Rewind>,
@@ -121,7 +123,8 @@ pub fn nds_rom_alloc(ds: &mut Ds, len: i32) -> *mut c_void {
 }
 
 fn boot_with(ds: &mut Ds, rom: Vec<u8>, save: &[u8]) {
-    let mut core = nds::new_nds(rom, ds.last_bios9.clone(), ds.last_bios7.clone(), ds.last_firmware.clone(), false, nbDirect);
+    let mut core =
+        nds::new_nds(rom, ds.last_bios9.clone(), ds.last_bios7.clone(), ds.last_firmware.clone(), false, nbDirect);
     ds.screens_replaced_at = -1;
     if ds.hd_scale > 1 {
         nds::set_hd_scale(&mut core, ds.hd_scale);
@@ -203,7 +206,13 @@ pub fn nds_frame_count(ds: &mut Ds) -> i32 {
 
 pub fn nds_powered_off(ds: &mut Ds) -> i32 {
     match ds.core.as_mut() {
-        Some(c) => if nds::powered_off(c) { 1 } else { 0 },
+        Some(c) => {
+            if nds::powered_off(c) {
+                1
+            } else {
+                0
+            }
+        }
         None => 0,
     }
 }
@@ -650,7 +659,8 @@ fn the_cheats(ds: &mut Ds) -> &mut DsCheats {
 fn cheats_follow_game(ds: &mut Ds) {
     let rom = &ds.core.as_ref().unwrap().cart.rom;
     if rom.len() >= 0x160 {
-        let gamecode = (rom[0x0C] as u32) | ((rom[0x0D] as u32) << 8) | ((rom[0x0E] as u32) << 16) | ((rom[0x0F] as u32) << 24);
+        let gamecode =
+            (rom[0x0C] as u32) | ((rom[0x0D] as u32) << 8) | ((rom[0x0E] as u32) << 16) | ((rom[0x0F] as u32) << 24);
         let crc16 = (rom[0x15E] as u32) | ((rom[0x15F] as u32) << 8);
         let l = the_cheats(ds);
         l.gamecode = gamecode;

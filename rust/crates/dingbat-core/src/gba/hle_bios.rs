@@ -14,11 +14,7 @@ pub fn div_align_shifts(n: u32, d: u32) -> isize {
         return 0;
     }
     let s = d.leading_zeros() as isize - n.leading_zeros() as isize; // >= 1 here
-    if (d << (s - 1) as u32) >= (n >> 1) {
-        s - 1
-    } else {
-        s
-    }
+    if (d << (s - 1) as u32) >= (n >> 1) { s - 1 } else { s }
 }
 
 #[inline]
@@ -56,20 +52,12 @@ pub fn svc_sp(gba: &mut Gba) -> u32 {
 
 #[inline]
 pub fn sys_sp(gba: &mut Gba) -> u32 {
-    if mode_bank(CpuMode(gba.cpu.cpsr.mode() as u8)) == 0 {
-        gba.cpu.r[13]
-    } else {
-        gba.cpu.reg_banks[0][5]
-    }
+    if mode_bank(CpuMode(gba.cpu.cpsr.mode() as u8)) == 0 { gba.cpu.r[13] } else { gba.cpu.reg_banks[0][5] }
 }
 
 #[inline]
 pub fn sys_lr(gba: &mut Gba) -> u32 {
-    if mode_bank(CpuMode(gba.cpu.cpsr.mode() as u8)) == 0 {
-        gba.cpu.r[14]
-    } else {
-        gba.cpu.reg_banks[0][6]
-    }
+    if mode_bank(CpuMode(gba.cpu.cpsr.mode() as u8)) == 0 { gba.cpu.r[14] } else { gba.cpu.reg_banks[0][6] }
 }
 
 #[inline]
@@ -86,19 +74,12 @@ pub fn set_sys_lr(gba: &mut Gba, v: u32) {
 #[inline]
 pub fn sys_stack_waits(gba: &mut Gba) -> (isize, isize) {
     let page = bits_range(sys_sp(gba), 24, 27) as usize;
-    (
-        0.max(gba.bus.wait32_n[page] as isize - 1),
-        0.max(gba.bus.wait32_s[page] as isize - 1),
-    )
+    (0.max(gba.bus.wait32_n[page] as isize - 1), 0.max(gba.bus.wait32_s[page] as isize - 1))
 }
 
 #[inline]
 pub fn stack_block(waits: (isize, isize), words: isize) -> isize {
-    if words <= 0 {
-        0
-    } else {
-        waits.0 + (words - 1) * waits.1
-    }
+    if words <= 0 { 0 } else { waits.0 + (words - 1) * waits.1 }
 }
 
 pub fn swi_frame(swi_num: u32) -> (isize, isize, isize) {
@@ -159,8 +140,7 @@ pub fn check_intr_wait(gba: &mut Gba) {
             set_sys_sp(gba, usp);
         }
         gba.bus.bios_latch = 0xE3A02004u32;
-        let n = INTRWAIT_TUNE + swi_stack_exit(gba, 0x04)
-            - (if HALT_WAKE_RUNS_ONE { HALT_WAKE_INSTR_COST } else { 0 });
+        let n = INTRWAIT_TUNE + swi_stack_exit(gba, 0x04) - (if HALT_WAKE_RUNS_ONE { HALT_WAKE_INSTR_COST } else { 0 });
         add_cycles(gba, n);
     } else {
         // Re-halt with the registers a handler finds during the wait
@@ -252,11 +232,7 @@ pub fn hle_handler_refill_extra(gba: &mut Gba, cur: u32) -> isize {
 
 #[inline]
 pub fn hle_park_frame_extra(gba: &mut Gba, cur: u32) -> isize {
-    if hle_irq_now(gba) {
-        0
-    } else {
-        hle_handler_refill_extra(gba, cur)
-    }
+    if hle_irq_now(gba) { 0 } else { hle_handler_refill_extra(gba, cur) }
 }
 
 // (hle_sound.nim is included here: hle_sound.rs)
@@ -383,8 +359,14 @@ pub fn hle_swi(gba: &mut Gba, swi_num: u32) {
                 write_half(gba, 0x04000088u32, 0x0200u16); // SOUNDBIAS
                 // DMA + timers off (counters stay frozen)
                 for a in [
-                    0x040000BAu32, 0x040000C6u32, 0x040000D2u32, 0x040000DEu32,
-                    0x04000102u32, 0x04000106u32, 0x0400010Au32, 0x0400010Eu32,
+                    0x040000BAu32,
+                    0x040000C6u32,
+                    0x040000D2u32,
+                    0x040000DEu32,
+                    0x04000102u32,
+                    0x04000106u32,
+                    0x0400010Au32,
+                    0x0400010Eu32,
                 ] {
                     write_half(gba, a, 0);
                 }
@@ -448,8 +430,7 @@ pub fn hle_swi(gba: &mut Gba, swi_num: u32) {
             // Stop
             add_cycles(gba, -HALT_RETURN_COST);
             set_halt_resume_charge(&mut gba.cpu, HALT_RETURN_COST as i32 + stk_exit as i32);
-            gba.cpu.halt_resume_addr =
-                if gba.cpu.cpsr.thumb() { gba.cpu.r[15] - 2 } else { gba.cpu.r[15] - 4 };
+            gba.cpu.halt_resume_addr = if gba.cpu.cpsr.thumb() { gba.cpu.r[15] - 2 } else { gba.cpu.r[15] - 4 };
             // As Halt; r2 holds the 0x80 it wrote to HALTCNT
             let a = svc_sp(gba) - 8;
             let r12 = gba.cpu.r[12];

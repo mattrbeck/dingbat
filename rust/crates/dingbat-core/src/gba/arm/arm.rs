@@ -44,11 +44,8 @@ pub fn exception_return_restore(gba: &mut Gba) {
     switch_mode(gba, new_mode);
     gba.cpu.cpsr = PSR(old_spsr);
     let bank = mode_bank(new_mode);
-    gba.cpu.spsr = PSR(if bank == 0 || bank == UNDEF_BANK {
-        gba.cpu.cpsr.0
-    } else {
-        gba.cpu.spsr_banks[bank as usize]
-    });
+    gba.cpu.spsr =
+        PSR(if bank == 0 || bank == UNDEF_BANK { gba.cpu.cpsr.0 } else { gba.cpu.spsr_banks[bank as usize] });
     if was_irq_disabled && !gba.cpu.cpsr.irq_disable() {
         // No IRQ_GATE_DELAY on an exception return's SPSR restore.
         schedule_interrupt_check(gba, 0);
@@ -184,11 +181,7 @@ pub fn mul_mask(lo: isize, hi: isize) -> u64 {
 
 #[inline]
 pub fn mul_sext(value: u64, from_size: isize, to_size: isize) -> u64 {
-    if bit(value, from_size - 1) {
-        value | mul_mask(from_size, to_size)
-    } else {
-        value
-    }
+    if bit(value, from_size - 1) { value | mul_mask(from_size, to_size) } else { value }
 }
 
 #[inline]
@@ -220,21 +213,12 @@ pub const CORRECTION_ROR: [isize; 4] = [23, 15, 7, 31];
 
 pub fn mul_booth_carry(flavor: MulFlavor, multiplicand32: u32, multiplier32: u32, accumulator: u64) -> bool {
     let signed = flavor == mfShort || flavor == mfLongSigned;
-    let mut multiplier = if signed {
-        mul_sext(multiplier32 as u64, 32, 34)
-    } else {
-        multiplier32 as u64 & 0x1FFFFFFFFu64
-    };
-    let multiplicand = if signed {
-        mul_sext(multiplicand32 as u64, 32, 34)
-    } else {
-        multiplicand32 as u64 & 0x1FFFFFFFFu64
-    };
+    let mut multiplier =
+        if signed { mul_sext(multiplier32 as u64, 32, 34) } else { multiplier32 as u64 & 0x1FFFFFFFFu64 };
+    let multiplicand =
+        if signed { mul_sext(multiplicand32 as u64, 32, 34) } else { multiplicand32 as u64 & 0x1FFFFFFFFu64 };
 
-    let mut csa = MulCsa {
-        output: accumulator,
-        carry: if bit(multiplier, 0) { !multiplicand } else { 0u64 },
-    };
+    let mut csa = MulCsa { output: accumulator, carry: if bit(multiplier, 0) { !multiplicand } else { 0u64 } };
     let mut acc_shift_register = accumulator >> 34;
 
     let mut partial_sum = MulU128 { lo: csa.output & 1, hi: 0 };
@@ -252,8 +236,7 @@ pub fn mul_booth_carry(flavor: MulFlavor, multiplicand32: u32, multiplier32: u32
         for i in 0..4isize {
             chunk_csa.output = chunk_csa.output & 0x1FFFFFFFFu64;
             chunk_csa.carry = chunk_csa.carry & 0x1FFFFFFFFu64;
-            let (addend, booth_c) =
-                booth_recode(multiplicand, ((multiplier >> (2 * i)) & 0b111) as u32);
+            let (addend, booth_c) = booth_recode(multiplicand, ((multiplier >> (2 * i)) & 0b111) as u32);
             let mut res = MulCsa {
                 output: chunk_csa.output ^ (addend & 0x1FFFFFFFFu64) ^ chunk_csa.carry,
                 carry: (chunk_csa.output & (addend & 0x1FFFFFFFFu64))
@@ -266,9 +249,8 @@ pub fn mul_booth_carry(flavor: MulFlavor, multiplicand32: u32, multiplier32: u32
             res.output = res.output >> 2;
             res.carry = res.carry >> 2;
             // TransH/High handling: acc_shift_register holds the upper acc bits
-            let magic = bit(acc_shift_register, 0) as u64
-                + (!bit(chunk_csa.carry, 32)) as u64
-                + (!bit(addend, 33)) as u64;
+            let magic =
+                bit(acc_shift_register, 0) as u64 + (!bit(chunk_csa.carry, 32)) as u64 + (!bit(addend, 33)) as u64;
             res.output = res.output | (magic << 31);
             res.carry = res.carry | (((!bit(acc_shift_register, 1)) as u64) << 32);
             acc_shift_register = acc_shift_register >> 2;
@@ -303,11 +285,7 @@ pub fn mul_booth_carry(flavor: MulFlavor, multiplicand32: u32, multiplier32: u32
 
     partial_carry = mul_ror128(partial_carry, CORRECTION_ROR[(iterations - 1) as usize]);
 
-    if flavor == mfShort && iterations == 4 {
-        bit(partial_carry.hi, 31)
-    } else {
-        bit(partial_carry.hi, 63)
-    }
+    if flavor == mfShort && iterations == 4 { bit(partial_carry.hi, 31) } else { bit(partial_carry.hi, 63) }
 }
 
 pub fn arm_multiply<const accumulate: bool, const set_cond: bool>(gba: &mut Gba, instr: u32) {
@@ -333,26 +311,17 @@ pub fn arm_multiply<const accumulate: bool, const set_cond: bool>(gba: &mut Gba,
     step_arm(gba);
 }
 
-pub fn arm_multiply_long<const signed: bool, const accumulate: bool, const set_cond: bool>(
-    gba: &mut Gba,
-    instr: u32,
-) {
+pub fn arm_multiply_long<const signed: bool, const accumulate: bool, const set_cond: bool>(gba: &mut Gba, instr: u32) {
     let rdhi = bits_range(instr, 16, 19) as isize;
     let rdlo = bits_range(instr, 12, 15) as isize;
     let rs = bits_range(instr, 8, 11) as isize;
     let rm = bits_range(instr, 0, 3) as isize;
     let rm_val = gba.cpu.r[rm as usize];
     let rs_val = gba.cpu.r[rs as usize];
-    let acc = if accumulate {
-        ((gba.cpu.r[rdhi as usize] as u64) << 32) | gba.cpu.r[rdlo as usize] as u64
-    } else {
-        0u64
-    };
-    let mut res: u64 = if signed {
-        ((rm_val as i32 as i64) * (rs_val as i32 as i64)) as u64
-    } else {
-        rm_val as u64 * rs_val as u64
-    };
+    let acc =
+        if accumulate { ((gba.cpu.r[rdhi as usize] as u64) << 32) | gba.cpu.r[rdlo as usize] as u64 } else { 0u64 };
+    let mut res: u64 =
+        if signed { ((rm_val as i32 as i64) * (rs_val as i32 as i64)) as u64 } else { rm_val as u64 * rs_val as u64 };
     idle(gba, mul_i_cycles(rs_val, signed) + (if accumulate { 2 } else { 1 }));
     if accumulate {
         res += acc;
@@ -502,11 +471,7 @@ pub fn arm_single_data_transfer<
     // Base writeback with rn=15 (UNPREDICTABLE): see arm.nim.
     let pc_writeback = write_back || !pre_addressing;
     if load {
-        let value = if byte_quantity {
-            read_byte(gba, address) as u32
-        } else {
-            read_word_rotate(gba, address)
-        };
+        let value = if byte_quantity { read_byte(gba, address) as u32 } else { read_word_rotate(gba, address) };
         idle(gba, 1);
         if pc_writeback {
             if rn != 15 {
@@ -626,11 +591,7 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
             if user_bank {
                 (r(rn), 0u16) // transfers and writeback in the user bank
             } else {
-                (
-                    (r(rn)),
-                    (if bit(instr, 20) { list } else { 0u16 })
-                        | (if bit(instr, 21) { r(rn) } else { 0u16 }),
-                )
+                ((r(rn)), (if bit(instr, 20) { list } else { 0u16 }) | (if bit(instr, 21) { r(rn) } else { 0u16 }))
             }
         }
         0b101 => {
@@ -643,12 +604,7 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
 
 pub fn glitch_cond(gba: &mut Gba, cond: u32) -> bool {
     // check_cond, kept apart (see arm.nim).
-    let (n, z, c, v) = (
-        gba.cpu.cpsr.negative(),
-        gba.cpu.cpsr.zero(),
-        gba.cpu.cpsr.carry(),
-        gba.cpu.cpsr.overflow(),
-    );
+    let (n, z, c, v) = (gba.cpu.cpsr.negative(), gba.cpu.cpsr.zero(), gba.cpu.cpsr.carry(), gba.cpu.cpsr.overflow());
     match cond {
         0x0 => z,
         0x1 => !z,
@@ -690,9 +646,9 @@ pub fn ldm_glitch_restore(gba: &mut Gba, ran: bool) {
 pub fn ldm_user_glitch(gba: &mut Gba) {
     let mode = CpuMode(gba.cpu.cpsr.mode() as u8);
     let banked = match mode_bank(mode) {
-        1 => 0x7F00u16,          // FIQ: r8-r14
+        1 => 0x7F00u16,             // FIQ: r8-r14
         2 | 3 | 4 | 5 => 0x6000u16, // IRQ, SVC, ABT, UND: r13-r14
-        _ => 0u16,               // User/System, undefined patterns
+        _ => 0u16,                  // User/System, undefined patterns
     };
     if banked == 0 {
         return;
@@ -707,8 +663,7 @@ pub fn ldm_user_glitch(gba: &mut Gba) {
     for i in 8..=14isize {
         if bit(reads, i) {
             gba.cpu.ldm_glitch_saved[i as usize] = gba.cpu.r[i as usize];
-            gba.cpu.r[i as usize] =
-                gba.cpu.r[i as usize] | gba.cpu.reg_banks[user_bank as usize][(i - 8) as usize];
+            gba.cpu.r[i as usize] = gba.cpu.r[i as usize] | gba.cpu.reg_banks[user_bank as usize][(i - 8) as usize];
         }
     }
     gba.cpu.ldm_glitch = reads;

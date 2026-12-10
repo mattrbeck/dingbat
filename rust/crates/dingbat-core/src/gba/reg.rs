@@ -28,9 +28,30 @@ macro_rules! reg_bytes16 {
         }
     )* };
 }
-reg_bytes16!(WAITCNT, InterruptReg, SOUNDCNT_L, SOUNDCNT_H, SOUNDBIAS, DMACNT, TMCNT, DISPCNT,
-    DISPSTAT, BGCNT, BGOFS, BGAFF, WINH, WINV, WININ, WINOUT, MOSAIC, BLDCNT, BLDALPHA, BLDY,
-    KEYINPUT, KEYCNT);
+reg_bytes16!(
+    WAITCNT,
+    InterruptReg,
+    SOUNDCNT_L,
+    SOUNDCNT_H,
+    SOUNDBIAS,
+    DMACNT,
+    TMCNT,
+    DISPCNT,
+    DISPSTAT,
+    BGCNT,
+    BGOFS,
+    BGAFF,
+    WINH,
+    WINV,
+    WININ,
+    WINOUT,
+    MOSAIC,
+    BLDCNT,
+    BLDALPHA,
+    BLDY,
+    KEYINPUT,
+    KEYCNT
+);
 
 impl RegBytes for BGREF {
     #[inline(always)]

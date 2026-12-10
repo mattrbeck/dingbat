@@ -6,7 +6,7 @@
 
 use crate::api::{self, with_state};
 use crate::audio;
-use core::ffi::{c_char, c_void, CStr};
+use core::ffi::{CStr, c_char, c_void};
 use std::cell::RefCell;
 use std::ffi::CString;
 
@@ -83,7 +83,19 @@ unsafe extern "C" {
 /// localtime fails, as std/times.
 #[cfg(unix)]
 fn host_local_zone_offset(unix: i64) -> i64 {
-    let mut tm = Tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: core::ptr::null() };
+    let mut tm = Tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: core::ptr::null(),
+    };
     // SAFETY: both pointers name live locals of the right C types; time_t is 64-bit here.
     if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
         return 0;
@@ -326,8 +338,7 @@ pub unsafe extern "C" fn dingbat_load_rom_bytes(
     bios_path: *const c_char,
 ) -> i32 {
     // SAFETY: the caller's contract above.
-    let (data, persist, bios) =
-        unsafe { (slice_in(data.cast::<u8>(), len), str_in(persist_path), str_in(bios_path)) };
+    let (data, persist, bios) = unsafe { (slice_in(data.cast::<u8>(), len), str_in(persist_path), str_in(bios_path)) };
     with_state(|st| api::dingbat_load_rom_bytes(st, data, persist.as_deref(), bios.as_deref()))
 }
 

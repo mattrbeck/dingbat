@@ -112,9 +112,7 @@ pub fn quit_msg(msg: &str) -> ! {
 /// Nim `parseInt` (PORT: an invalid number quits instead of raising).
 pub fn parse_int(s: &str) -> isize {
     let t = s.strip_prefix('+').unwrap_or(s);
-    t.replace('_', "")
-        .parse::<isize>()
-        .unwrap_or_else(|_| quit_msg(&format!("invalid integer: {}", s)))
+    t.replace('_', "").parse::<isize>().unwrap_or_else(|_| quit_msg(&format!("invalid integer: {}", s)))
 }
 
 /// Nim `parseHexInt` (an optional 0x/# prefix, underscores skipped; PORT: an
@@ -259,7 +257,11 @@ pub fn bg_text(n: &mut Nds, engine_b: bool, bg: isize, offset: isize) -> String 
             let t = ((<Arm9Bus as ArmBus>::read16(n, base + ((y * 32 + x) as u32) * 2) & 0x3FF) as isize) + offset;
             line.push(if t >= 32 && t < 127 { t as u8 as char } else { '.' });
         }
-        result.push_str(line.trim_end_matches(|c: char| c == ' ' || c == '\t' || c == '\x0B' || c == '\r' || c == '\n' || c == '\x0C'));
+        result.push_str(
+            line.trim_end_matches(|c: char| {
+                c == ' ' || c == '\t' || c == '\x0B' || c == '\r' || c == '\n' || c == '\x0C'
+            }),
+        );
         result.push('\n');
     }
     result

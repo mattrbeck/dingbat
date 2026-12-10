@@ -28,12 +28,13 @@ pub fn mbc5_read(cart: &mut Mbc, idx: isize) -> u8 {
     match idx {
         0x0000..=0x3FFF => cart.rom[idx as usize],
         0x4000..=0x7FFF => {
-            cart.rom[(mbc_rom_bank_offset(cart, mbc5_of_ref(cart).rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
+            cart.rom
+                [(mbc_rom_bank_offset(cart, mbc5_of_ref(cart).rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
         }
         0xA000..=0xBFFF => {
             if mbc5_of_ref(cart).ram_enabled && cart.ram.len() > 0 {
-                cart.ram[(mbc_ram_bank_offset(cart, mbc5_of_ref(cart).ram_bank_num as isize) + mbc_ram_offset(cart, idx))
-                    as usize]
+                cart.ram[(mbc_ram_bank_offset(cart, mbc5_of_ref(cart).ram_bank_num as isize)
+                    + mbc_ram_offset(cart, idx)) as usize]
             } else {
                 0xFFu8
             }

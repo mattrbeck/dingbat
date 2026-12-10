@@ -61,7 +61,11 @@ pub fn read(c: &Cp15, op1: u32, cn: u32, cm: u32, op2: u32) -> u32 {
         },
         1 => c.control,
         2 => {
-            if op2 == 1 { c.icache_cfg } else { c.dcache_cfg }
+            if op2 == 1 {
+                c.icache_cfg
+            } else {
+                c.dcache_cfg
+            }
         }
         3 => c.wbuf_cfg,
         5 => match op2 {
@@ -121,11 +125,7 @@ pub fn write(c: &mut Cp15, op1: u32, cn: u32, cm: u32, op2: u32, v: u32) {
                     c.dtcm_reg = v & 0xFFFF_F03Eu32
                 }
             } else {
-                if op2 == 1 {
-                    c.icache_lock = v
-                } else {
-                    c.dcache_lock = v
-                }
+                if op2 == 1 { c.icache_lock = v } else { c.dcache_lock = v }
             }
         }
         13 => {

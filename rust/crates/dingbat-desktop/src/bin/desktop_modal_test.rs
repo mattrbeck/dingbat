@@ -293,10 +293,8 @@ fn ui_string_literals() -> Vec<(String, usize, String)> {
     let mut files: Vec<PathBuf> = vec![];
     rs_files(&desktop.join("src"), Some(&desktop.join("src").join("bin")), &mut files);
     rs_files(&crates.join("dingbat-core").join("src"), None, &mut files);
-    let mut rel: Vec<(String, PathBuf)> = files
-        .into_iter()
-        .map(|p| (p.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/"), p))
-        .collect();
+    let mut rel: Vec<(String, PathBuf)> =
+        files.into_iter().map(|p| (p.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/"), p)).collect();
     do_assert!(rel.len() > 0, format!("no sources under {}", crates.display()));
     rel.sort();
     let mut result = vec![];
@@ -366,7 +364,14 @@ fn main() {
     io.BackendFlags = io.BackendFlags | ImGuiBackendFlags_RendererHasTextures as i32;
     let _ = ImFontAtlas_AddFontDefault(io_fonts(io), None);
 
-    let mut t = T { io, first: String::new(), first_hint: String::new(), second: String::new(), second_hint: String::new(), wants_keyboard: false };
+    let mut t = T {
+        io,
+        first: String::new(),
+        first_hint: String::new(),
+        second: String::new(),
+        second_hint: String::new(),
+        wants_keyboard: false,
+    };
     let t = &mut t;
 
     for k in [ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Escape] {
@@ -452,7 +457,10 @@ fn main() {
                 }
             }
         }
-        do_assert!(missing.len() == 0, "characters the desktop's font can't draw:\n  ".to_string() + &missing.join("\n  "));
+        do_assert!(
+            missing.len() == 0,
+            "characters the desktop's font can't draw:\n  ".to_string() + &missing.join("\n  ")
+        );
     }
 
     igDestroyContext(None);

@@ -170,11 +170,7 @@ pub fn dc_is_open(dc: isize) -> bool {
 }
 
 pub fn dc_buffered(dc: isize) -> isize {
-    if dc < 0 {
-        0
-    } else {
-        0.max(rtcGetBufferedAmount(dc as i32) as isize)
-    }
+    if dc < 0 { 0 } else { 0.max(rtcGetBufferedAmount(dc as i32) as isize) }
 }
 
 pub fn dc_set_low_threshold(dc: isize, n: isize) {

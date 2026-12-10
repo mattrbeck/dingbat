@@ -563,10 +563,7 @@ pub fn imm_refill_handover(gba: &mut Gba) {
 macro_rules! imm_fetch {
     ($gba:ident, $address:ident, $fetch:expr) => {
         if IMM_FETCH_WAIT {
-            if ($gba.bus.sync_bits & 3) == 1
-                && !$gba.bus.dma_active
-                && imm_fetch_page(bits_range($address, 24, 27))
-            {
+            if ($gba.bus.sync_bits & 3) == 1 && !$gba.bus.dma_active && imm_fetch_page(bits_range($address, 24, 27)) {
                 imm_refill_handover($gba);
                 let result;
                 if ($gba.bus.sync_bits & 3) == 1 && !$gba.bus.dma_active {
@@ -593,10 +590,7 @@ macro_rules! imm_fetch {
 macro_rules! fifo_fetch {
     ($gba:ident, $address:ident, $fetch:expr) => {
         if FIFO_FETCH_WINDOW {
-            if ($gba.bus.sync_bits & 16) != 0
-                && !$gba.bus.dma_active
-                && imm_fetch_page(bits_range($address, 24, 27))
-            {
+            if ($gba.bus.sync_bits & 16) != 0 && !$gba.bus.dma_active && imm_fetch_page(bits_range($address, 24, 27)) {
                 $gba.bus.sync_bits = $gba.bus.sync_bits & !16u8;
                 let before = $gba.bus.cycles;
                 let result = $fetch;
@@ -614,10 +608,7 @@ macro_rules! fifo_fetch {
                 catch_up_access($gba, cost);
                 if IRQ_LAST_WAITS {
                     let fnow = bus_now($gba);
-                    if ($gba.bus.sync_bits & 8) != 0
-                        && $gba.bus.dma_end_at > fstart
-                        && $gba.bus.dma_end_at <= fnow
-                    {
+                    if ($gba.bus.sync_bits & 8) != 0 && $gba.bus.dma_end_at > fstart && $gba.bus.dma_end_at <= fnow {
                         $gba.bus.lw_end = fnow;
                         $gba.bus.lw_waits = (fnow - fstart) as isize - 1;
                     }
@@ -969,11 +960,7 @@ pub fn fetch_bus_word(gba: &mut Gba, pc: u32) -> u32 {
         } else if pc_region == 0x0 || pc_region == 0x3 {
             let older = if pc < 2 { code_half(gba, pc & !1u32) } else { code_half(gba, (pc - 2) & !1u32) };
             let newer = code_half(gba, pc & !1u32);
-            if (pc & 2) != 0 {
-                (newer << 16) | older
-            } else {
-                (older << 16) | newer
-            }
+            if (pc & 2) != 0 { (newer << 16) | older } else { (older << 16) | newer }
         } else {
             let opcode = code_half(gba, pc & !1u32);
             (opcode << 16) | opcode
@@ -1047,11 +1034,8 @@ pub fn dma_bus_word(gba: &mut Gba) -> u32 {
                     } else {
                         gba.bus.iwram_latch
                     };
-                    let mask = if gba.bus.load_size == 2 {
-                        0xFFFFu32 << ((a & 2) * 8)
-                    } else {
-                        0xFFu32 << ((a & 3) * 8)
-                    };
+                    let mask =
+                        if gba.bus.load_size == 2 { 0xFFFFu32 << ((a & 2) * 8) } else { 0xFFu32 << ((a & 3) * 8) };
                     return (w & mask) | (other & !mask);
                 }
             }

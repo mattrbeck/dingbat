@@ -6,11 +6,11 @@
 //! The game never sees these keys (held_input.rs `modal_key_of`).
 #![forbid(unsafe_code)]
 
+pub use crate::held_input::ModalKey;
+pub use crate::held_input::ModalKey::*;
 use crate::held_input::*;
 use crate::sys::imgui::*;
 use crate::util::*;
-pub use crate::held_input::ModalKey;
-pub use crate::held_input::ModalKey::*;
 
 /// Inside a BeginPopupModal: this frame's Escape or Return, as the modal
 /// takes it (held_input.rs `modal_key_of`). Repeats are not presses, so a

@@ -192,8 +192,7 @@ pub fn render_link_network(app: &mut App) {
     igSeparator();
     igText("To join, enter the host's address:");
     igSetNextItemWidth(ui_px(200.0));
-    let _ = igInputTextWithHint("##link_host", "127.0.0.1", &mut app.link.host_buf, 0, None,
-                                std::ptr::null_mut());
+    let _ = igInputTextWithHint("##link_host", "127.0.0.1", &mut app.link.host_buf, 0, None, std::ptr::null_mut());
     igSameLine(0.0, -1.0);
     if igButton("Join game", ImVec2 { x: 0.0, y: 0.0 }) {
         link_cancel_setup(app);
@@ -219,11 +218,8 @@ pub fn render_link_window(app: &mut App) {
                     ltLocal => "This computer",
                     ltNetwork => "Over the network",
                 };
-                let flags = if app.link_tab_pick && tab == app.link_tab {
-                    ImGuiTabItemFlags_SetSelected as i32
-                } else {
-                    0
-                };
+                let flags =
+                    if app.link_tab_pick && tab == app.link_tab { ImGuiTabItemFlags_SetSelected as i32 } else { 0 };
                 if igBeginTabItem(label, None, flags) {
                     app.link_tab = tab;
                     match tab {

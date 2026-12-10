@@ -180,10 +180,7 @@ fn main() {
         let busy = write_word(c, 5, 0x1234);
         check(busy > 0, &format!("WRITE: DO reads Busy (0) before Ready, polls = {}", busy));
         check(read_words(c, 5, 1) == vec![0x1234u16], "WRITE then READ returns the word");
-        check(
-            c.cartridge.ram[10] == 0x34 && c.cartridge.ram[11] == 0x12,
-            "word 5 is little-endian at ram[10..11]",
-        );
+        check(c.cartridge.ram[10] == 0x34 && c.cartridge.ram[11] == 0x12, "word 5 is little-endian at ram[10..11]");
         check(c.cartridge.ram_dirty, "programming dirties the save");
 
         let _ = write_word(c, 6, 0xBEEF);
@@ -192,10 +189,7 @@ fn main() {
         check(read_words(c, 127, 2) == vec![0xFFFFu16, 0x0001u16], "sequential READ wraps from word 127 to word 0");
 
         check(simple(c, OP_ERASE, 5) > 0, "ERASE: busy cycle");
-        check(
-            read_words(c, 5, 2) == vec![0xFFFFu16, 0xBEEFu16],
-            "ERASE fills only the addressed word with ones",
-        );
+        check(read_words(c, 5, 2) == vec![0xFFFFu16, 0xBEEFu16], "ERASE fills only the addressed word with ones");
 
         instruction(c, OP_EXT, EXT_WRAL);
         send(c, 0xA5C3, 16);
@@ -267,10 +261,7 @@ fn main() {
             "address bits 0-3 and 8-11 are ignored",
         );
         mbc_write(c, 0x2000, 0x83);
-        check(
-            mbc_rom_map(&c.cartridge) == (0, mbc_rom_bank_offset(&c.cartridge, 3)),
-            "ROM bank register keeps 7 bits",
-        );
+        check(mbc_rom_map(&c.cartridge) == (0, mbc_rom_bank_offset(&c.cartridge, 3)), "ROM bank register keeps 7 bits");
     }
 
     println!("=== accelerometer latch ===");

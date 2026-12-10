@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{self, set_cpsr, set_mode_sp, FLAG_F, FLAG_I, FLAG_T};
+use dingbat_core::nds::cpu::{self, FLAG_F, FLAG_I, FLAG_T, set_cpsr, set_mode_sp};
 use dingbat_core::nds::nds::{load_nds, new_nds, powered_off, run_frame, run_until, set_button, set_touch};
 use dingbat_core::nds::spu;
 use dingbat_core::nds::types::*;
@@ -340,7 +340,11 @@ fn hle_swi_cost() {
                 ("CpuFastSet copy", 0x0Cu32, 200u32),
                 ("GetCRC16", 0x0Eu32, 300u32),
             ] {
-                let regs = if num == 0x0E { vec![0xFFFFu32, 0x0200_1000u32, r2] } else { vec![0x0200_1000u32, 0x0200_8000u32, r2] };
+                let regs = if num == 0x0E {
+                    vec![0xFFFFu32, 0x0200_1000u32, r2]
+                } else {
+                    vec![0x0200_1000u32, 0x0200_8000u32, r2]
+                };
                 let real = cost(&bios9, &bios7, false, arm9, num, &regs);
                 let hle = cost(&bios9, &bios7, true, arm9, num, &regs);
                 check(
@@ -388,7 +392,11 @@ fn arm7_timing() {
         // next fetch nonsequential (N32 9 instead of S32 2; bus7.nim
         // break_fetch7). The reference: 157 / 157 / 49 / 85.
         check(res(n, 16) == 173, "main-RAM code, 8 LDR main RAM: each LDR's next fetch N", &format!("{}", res(n, 16)));
-        check(res(n, 17) == 165, "main-RAM code, 8 STR main RAM: each STR's next fetch N (2N)", &format!("{}", res(n, 17)));
+        check(
+            res(n, 17) == 165,
+            "main-RAM code, 8 STR main RAM: each STR's next fetch N (2N)",
+            &format!("{}", res(n, 17)),
+        );
         check(res(n, 18) == 29, "main-RAM code, 8 MOV: sequential fetches S32 2", &format!("{}", res(n, 18)));
         check(res(n, 19) == 52, "main-RAM code, a word copy LDR + STR", &format!("{}", res(n, 19)));
         check(res(n, 21) == 101, "main-RAM code, 8 LDR WRAM: the fetch after each N", &format!("{}", res(n, 21)));
@@ -431,9 +439,17 @@ fn arm9_timing() {
         for f in 0..70 {
             run_frame(n);
         }
-        check(cell(n, 0, 2, 0) == 0x2200, "8 LDR from I/O: 4 bus cycles each (NDS9/DATA N32)", &to_hex32(cell(n, 0, 2, 0)));
+        check(
+            cell(n, 0, 2, 0) == 0x2200,
+            "8 LDR from I/O: 4 bus cycles each (NDS9/DATA N32)",
+            &to_hex32(cell(n, 0, 2, 0)),
+        );
         check(cell(n, 0, 2, 2) == 0x2200, "8 STR to I/O: 4 each (STR 1S+1N in parallel)", &to_hex32(cell(n, 0, 2, 2)));
-        check(cell(n, 0, 17, 0) == 0x2600, "8 x (LDR I/O + TST of it): no interlock cycle", &to_hex32(cell(n, 0, 17, 0)));
+        check(
+            cell(n, 0, 17, 0) == 0x2600,
+            "8 x (LDR I/O + TST of it): no interlock cycle",
+            &to_hex32(cell(n, 0, 17, 0)),
+        );
         check(cell(n, 0, 7, 0) == 0x600, "8 LDR from DTCM: 0.5 each (TCM)", &to_hex32(cell(n, 0, 7, 0)));
         check(cell(n, 0, 5, 0) == 0x5200, "8 LDR uncached main RAM: 10 each", &to_hex32(cell(n, 0, 5, 0)));
         check(cell(n, 0, 10, 0) == 0x2A00, "8 LDR VRAM: 5 each", &to_hex32(cell(n, 0, 10, 0)));
@@ -442,7 +458,11 @@ fn arm9_timing() {
             "uncached main-RAM code, 8 LDR I/O: codetime + datatime - 2",
             &to_hex32(cell(n, 1, 14, 0)),
         );
-        check(cell(n, 1, 2, 0) == 0x200, "SUBS/BGT from the cache: 4 cycles (GBATEK WaitByLoop)", &to_hex32(cell(n, 1, 2, 0)));
+        check(
+            cell(n, 1, 2, 0) == 0x200,
+            "SUBS/BGT from the cache: 4 cycles (GBATEK WaitByLoop)",
+            &to_hex32(cell(n, 1, 2, 0)),
+        );
     }
 }
 
@@ -513,9 +533,22 @@ fn power_off() {
 /// wide in rows 1-5 of an 8x8 cell); -1 where a cell holds no hex digit.
 fn text_hex(n: &Nds, col: isize, row: isize, digits: isize) -> isize {
     const DIGITS: [&str; 16] = [
-        "####.##.##.####", ".#.##..#..#.###", "###..#####..###", "###..####..####", "#.##.####..#..#", "####..###..####",
-        "####..####.####", "###..#..#..#..#", "####.#####.####", "####.####..####", "####.#####.##.#", "##.#.###.#.###.",
-        "####..#..#..###", "##.#.##.##.###.", "####..####..###", "####..####..#..",
+        "####.##.##.####",
+        ".#.##..#..#.###",
+        "###..#####..###",
+        "###..####..####",
+        "#.##.####..#..#",
+        "####..###..####",
+        "####..####.####",
+        "###..#..#..#..#",
+        "####.#####.####",
+        "####.####..####",
+        "####.#####.##.#",
+        "##.#.###.#.###.",
+        "####..#..#..###",
+        "##.#.##.##.###.",
+        "####..####..###",
+        "####..####..#..",
     ];
     let mut result: isize = 0;
     for d in 0..digits {
@@ -597,7 +630,10 @@ fn hle_logo() {
 
 fn m32(n: &Nds, a: u32) -> u32 {
     let i = (a & 0x3FFFFF) as usize;
-    (n.main_ram[i] as u32) | ((n.main_ram[i + 1] as u32) << 8) | ((n.main_ram[i + 2] as u32) << 16) | ((n.main_ram[i + 3] as u32) << 24)
+    (n.main_ram[i] as u32)
+        | ((n.main_ram[i + 1] as u32) << 8)
+        | ((n.main_ram[i + 2] as u32) << 16)
+        | ((n.main_ram[i + 3] as u32) << 24)
 }
 
 fn boot_info() {

@@ -19,8 +19,8 @@ pub fn cycles_until_overflow(gba: &mut Gba, num: isize) -> isize {
     let n = num as usize;
     let period = TIMER_PERIODS[gba.timer.tmcnt[n].frequency() as usize];
     let anchor = gba.timer.cycle_enabled[n];
-    let target = period as CycleCount
-        * (anchor / period as CycleCount + (0x10000 - gba.timer.tm[n] as isize) as CycleCount);
+    let target =
+        period as CycleCount * (anchor / period as CycleCount + (0x10000 - gba.timer.tm[n] as isize) as CycleCount);
     (target - gba.scheduler.cycles) as isize
 }
 
@@ -28,18 +28,13 @@ pub fn cycles_until_overflow(gba: &mut Gba, num: isize) -> isize {
 pub fn effective_reload(gba: &mut Gba, num: isize) -> u16 {
     let n = num as usize;
     // A reload written on the overflow cycle or the one before is not yet visible.
-    if gba.scheduler.cycles <= gba.timer.tmd_write_cycle[n] + 1 {
-        gba.timer.tmd_prev[n]
-    } else {
-        gba.timer.tmd[n]
-    }
+    if gba.scheduler.cycles <= gba.timer.tmd_write_cycle[n] + 1 { gba.timer.tmd_prev[n] } else { gba.timer.tmd[n] }
 }
 
 pub fn timer_overflow_event(gba: &mut Gba, num: isize, scheduled: bool) {
     // PORT: dropped when defined(itrace)
     let n = num as usize;
-    let at_start =
-        TIMER_START_OVERFLOW && scheduled && gba.scheduler.cycles == gba.timer.cycle_enabled[n];
+    let at_start = TIMER_START_OVERFLOW && scheduled && gba.scheduler.cycles == gba.timer.cycle_enabled[n];
     if !at_start {
         gba.timer.tm[n] = effective_reload(gba, num);
         gba.timer.cycle_enabled[n] = gba.scheduler.cycles;
@@ -96,11 +91,8 @@ pub fn get_current_tm(gba: &mut Gba, num: isize) -> u16 {
             return gba.timer.tm[n];
         }
         gba.timer.tm[n]
-            + ticks_between(
-                gba.timer.cycle_enabled[n],
-                now,
-                TIMER_PERIODS[gba.timer.tmcnt[n].frequency() as usize],
-            ) as u16
+            + ticks_between(gba.timer.cycle_enabled[n], now, TIMER_PERIODS[gba.timer.tmcnt[n].frequency() as usize])
+                as u16
     } else {
         gba.timer.tm[n]
     }
@@ -161,11 +153,7 @@ pub fn timer_write(gba: &mut Gba, io_addr: u32, value: u8) {
                     let now = write_now(gba);
                     if gba.timer.tm[n] == 0xFFFFu16
                         && !gba.timer.tmcnt[n].cascade()
-                        && ticks_between(
-                            now - 1,
-                            now,
-                            TIMER_PERIODS[gba.timer.tmcnt[n].frequency() as usize],
-                        ) > 0
+                        && ticks_between(now - 1, now, TIMER_PERIODS[gba.timer.tmcnt[n].frequency() as usize]) > 0
                     {
                         start_ovf = TIMER_START_OVERFLOW;
                         if gba.timer.tmcnt[n].irq_enable() {
@@ -200,8 +188,7 @@ pub fn timer_write(gba: &mut Gba, io_addr: u32, value: u8) {
                     // The count goes on for a cycle after the stopping write.
                     if !was_cascade {
                         let now = write_now(gba);
-                        let extra =
-                            ticks_between(now, now + TIMER_STOP_DELAY as CycleCount, old_period);
+                        let extra = ticks_between(now, now + TIMER_STOP_DELAY as CycleCount, old_period);
                         if extra > 0 {
                             if gba.timer.tm[n] == 0xFFFFu16 {
                                 // That cycle runs under the old control bits.

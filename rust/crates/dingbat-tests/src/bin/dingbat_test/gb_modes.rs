@@ -1,9 +1,9 @@
 //! The single-core GB modes of `tests/dingbat_test.nim`: MagenTests, the
 //! batched gambatte / GBMicrotest / DocBoy scorers and ZoomTen's mbc30test.
-use super::*;
 use super::change_file_ext;
+use super::*;
 use dingbat_core::gb::*;
-use png_reader::{read_png, PngImage};
+use png_reader::{PngImage, read_png};
 use std::collections::HashMap;
 use std::io::BufRead;
 
@@ -54,11 +54,7 @@ pub fn magen_test(rom_path: &str, timeout_frames: isize, require_all_green: bool
         "{:.1}% correct ({good}/{total} pixels; white {white} red {red} green {green} blue {blue} other {other}{why})",
         pct
     );
-    if good == total {
-        0
-    } else {
-        1
-    }
+    if good == total { 0 } else { 1 }
 }
 
 // ==================== gambatte suite (batched) ====================
@@ -288,10 +284,8 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
             // comparison's colour space, to see WHERE a png row disagrees.
             let dump_dir = get_env("DINGBAT_GAM_DUMP");
             if dump_dir.len() > 0 {
-                let path = path_join(
-                    &dump_dir,
-                    &format!("{idx}_{dev}_{}.ppm", change_file_ext(&extract_filename(rom), "")),
-                );
+                let path =
+                    path_join(&dump_dir, &format!("{idx}_{dev}_{}.ppm", change_file_ext(&extract_filename(rom), "")));
                 let mut f: Vec<u8> = format!("P6\n{GB_WIDTH} {GB_HEIGHT}\n255\n").into_bytes();
                 for i in 0..(GB_WIDTH * GB_HEIGHT) as usize {
                     let p = gambatte_pixel(fb[i], cgb);

@@ -16,11 +16,11 @@
 mod builders;
 mod json;
 mod nimlib;
+#[path = "../../support/png_reader.rs"]
+mod png_reader;
 mod results;
 mod suites;
 mod zip;
-#[path = "../../support/png_reader.rs"]
-mod png_reader;
 
 pub use builders::*;
 pub use json::*;
@@ -423,11 +423,17 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
         tmMbc30Test => "mbc30test",
     };
     if test.mode == tmScreenshot {
-        let tmp_ppm = join(&get_temp_dir(), "dingbat_test_") + &split_file(&test.rom_path).1
-            + "-" + &get_current_process_id().to_string() + ".ppm";
+        let tmp_ppm = join(&get_temp_dir(), "dingbat_test_")
+            + &split_file(&test.rom_path).1
+            + "-"
+            + &get_current_process_id().to_string()
+            + ".ppm";
         let mut cmd = format!(
             "{} {} --mode=screenshot --timeout={} --screenshot={}",
-            quote_shell(harness_path), quote_shell(&test.rom_path), test.timeout, quote_shell(&tmp_ppm)
+            quote_shell(harness_path),
+            quote_shell(&test.rom_path),
+            test.timeout,
+            quote_shell(&tmp_ppm)
         );
         if test.color {
             cmd.push_str(" --color");
@@ -462,7 +468,12 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
         }
         let (run_output, run_code) = exec_cmd_ex(&cmd, false);
         if run_code != 0 {
-            return TestResult { name: test.name.clone(), passed: false, output: strip(&run_output), ..Default::default() };
+            return TestResult {
+                name: test.name.clone(),
+                passed: false,
+                output: strip(&run_output),
+                ..Default::default()
+            };
         }
         if test.console_verdict {
             remove_file(&tmp_ppm);
@@ -489,7 +500,12 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
                     };
                 }
             }
-            return TestResult { name: test.name.clone(), passed: false, output: "not reported".into(), ..Default::default() };
+            return TestResult {
+                name: test.name.clone(),
+                passed: false,
+                output: "not reported".into(),
+                ..Default::default()
+            };
         }
         if test.verdict_glyphs.len() > 0 {
             let text = read_verdict_text(&read_ppm_rgb(&tmp_ppm), &load_verdict_glyphs(&test.verdict_glyphs));
@@ -638,7 +654,8 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
         }
         let pct = 100.0 * best_matched as f64 / best_total as f64;
         let passed = best_matched == best_total;
-        let which = if test.alt_pngs.len() > 0 { " vs ".to_string() + &extract_filename(&best_name) } else { String::new() };
+        let which =
+            if test.alt_pngs.len() > 0 { " vs ".to_string() + &extract_filename(&best_name) } else { String::new() };
         TestResult {
             name: test.name.clone(),
             passed,
@@ -648,7 +665,10 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
     } else {
         let mut cmd = format!(
             "{} {} --mode={} --timeout={}",
-            quote_shell(harness_path), quote_shell(&test.rom_path), mode_str, test.timeout
+            quote_shell(harness_path),
+            quote_shell(&test.rom_path),
+            mode_str,
+            test.timeout
         );
         if test.cgb {
             cmd.push_str(" --cgb");
@@ -889,17 +909,23 @@ fn main() {
         apu_suites.push(run_suite(
             "Game Boy - Blargg dmg_sound",
             &build_blargg_sound_tests(&join(&join(&gb_roms, "blargg"), "dmg_sound"), "dmg_sound", false),
-            &harness, &no_previous, &mut apu_regressions,
+            &harness,
+            &no_previous,
+            &mut apu_regressions,
         ));
         apu_suites.push(run_suite(
             "Game Boy - Blargg cgb_sound",
             &build_blargg_sound_tests(&join(&join(&gb_roms, "blargg"), "cgb_sound"), "cgb_sound", true),
-            &harness, &no_previous, &mut apu_regressions,
+            &harness,
+            &no_previous,
+            &mut apu_regressions,
         ));
         apu_suites.push(run_suite(
             "Game Boy - SameSuite APU",
             &build_samesuite_apu_tests(&join(&gb_roms, "same-suite")),
-            &harness, &no_previous, &mut apu_regressions,
+            &harness,
+            &no_previous,
+            &mut apu_regressions,
         ));
         let mut apu_total = 0usize;
         let mut apu_pass = 0usize;
@@ -923,17 +949,32 @@ fn main() {
         let mut sst_suites: Vec<SuiteResults> = Vec::new();
         let v = ensure_sm83_vectors();
         sst_suites.push(run_singlestep_suite(
-            "sm83", "Game Boy - SingleStepTests SM83", &v, &no_previous, &HashMap::new(),
-            &mut sst_regressions, &mut sst_detail,
+            "sm83",
+            "Game Boy - SingleStepTests SM83",
+            &v,
+            &no_previous,
+            &HashMap::new(),
+            &mut sst_regressions,
+            &mut sst_detail,
         ));
         let v = ensure_arm7tdmi_vectors();
         sst_suites.push(run_singlestep_suite(
-            "arm7tdmi", "GBA - SingleStepTests ARM7TDMI", &v, &no_previous, &HashMap::new(),
-            &mut sst_regressions, &mut sst_detail,
+            "arm7tdmi",
+            "GBA - SingleStepTests ARM7TDMI",
+            &v,
+            &no_previous,
+            &HashMap::new(),
+            &mut sst_regressions,
+            &mut sst_detail,
         ));
         println!();
         for suite in &sst_suites {
-            println!("{}: {}/{} pass", suite.suite_name, suite.results.iter().filter(|r| r.passed).count(), suite.results.len());
+            println!(
+                "{}: {}/{} pass",
+                suite.suite_name,
+                suite.results.iter().filter(|r| r.passed).count(),
+                suite.results.len()
+            );
         }
         std::process::exit(0);
     }
@@ -943,7 +984,8 @@ fn main() {
     if docboy_only {
         let mut docboy_regressions: Vec<String> = Vec::new();
         let mut docboy_groups: Vec<DocboyGroup> = Vec::new();
-        let r = run_docboy_suite(&harness, &HashMap::new(), &HashMap::new(), &mut docboy_regressions, &mut docboy_groups);
+        let r =
+            run_docboy_suite(&harness, &HashMap::new(), &HashMap::new(), &mut docboy_regressions, &mut docboy_groups);
         let mut p = 0isize;
         let mut t = 0isize;
         for g in &docboy_groups {
@@ -952,7 +994,11 @@ fn main() {
         }
         println!(
             "\n{}: {}/{} pass ({}/{} sections green)",
-            r.suite_name, p, t, r.results.iter().filter(|x| x.passed).count(), r.results.len()
+            r.suite_name,
+            p,
+            t,
+            r.results.iter().filter(|x| x.passed).count(),
+            r.results.len()
         );
         std::process::exit(0);
     }
@@ -983,16 +1029,33 @@ fn main() {
         let t = build_hwverified_tests();
         gba_suites.push(run_suite("GBA - hwverified (AGS-001)", &t, &harness, &no_previous, &mut gba_regressions));
         let mut dbsuite_groups: Vec<DbsuiteGroup> = Vec::new();
-        gba_suites.push(run_dbsuite(&harness, &no_previous, &HashMap::new(), &mut gba_regressions, &mut dbsuite_groups, &bios_path));
+        gba_suites.push(run_dbsuite(
+            &harness,
+            &no_previous,
+            &HashMap::new(),
+            &mut gba_regressions,
+            &mut dbsuite_groups,
+            &bios_path,
+        ));
         let mut sst_detail: Vec<(String, Vec<SstRow>)> = Vec::new();
         let v = ensure_arm7tdmi_vectors();
         gba_suites.push(run_singlestep_suite(
-            "arm7tdmi", "GBA - SingleStepTests ARM7TDMI", &v, &no_previous, &HashMap::new(),
-            &mut gba_regressions, &mut sst_detail,
+            "arm7tdmi",
+            "GBA - SingleStepTests ARM7TDMI",
+            &v,
+            &no_previous,
+            &HashMap::new(),
+            &mut gba_regressions,
+            &mut sst_detail,
         ));
         println!();
         for suite in &gba_suites {
-            println!("{}: {}/{} pass", suite.suite_name, suite.results.iter().filter(|r| r.passed).count(), suite.results.len());
+            println!(
+                "{}: {}/{} pass",
+                suite.suite_name,
+                suite.results.iter().filter(|r| r.passed).count(),
+                suite.results.len()
+            );
         }
         std::process::exit(0);
     }
@@ -1049,7 +1112,14 @@ fn main() {
     all_suites.push(run_suite("GBA - hwverified (AGS-001)", &t, &harness, &previous, &mut regressions));
 
     let mut dbsuite_groups: Vec<DbsuiteGroup> = Vec::new();
-    all_suites.push(run_dbsuite(&harness, &previous, &previous_counts, &mut regressions, &mut dbsuite_groups, &bios_path));
+    all_suites.push(run_dbsuite(
+        &harness,
+        &previous,
+        &previous_counts,
+        &mut regressions,
+        &mut dbsuite_groups,
+        &bios_path,
+    ));
 
     let fuzzarm_tests = build_fuzzarm_tests(&ensure_fuzzarm_test_roms());
     all_suites.push(run_suite("GBA - FuzzARM", &fuzzarm_tests, &harness, &previous, &mut regressions));
@@ -1088,7 +1158,14 @@ fn main() {
     all_suites.push(run_suite("Game Boy - Mooneye (wilbertpol)", &t, &harness, &previous, &mut regressions));
 
     let mut gambatte_groups: Vec<GambatteGroup> = Vec::new();
-    all_suites.push(run_gambatte_suite(&harness, &previous, &previous_counts, &mut regressions, &mut gambatte_groups, &gb_test_roms_dir));
+    all_suites.push(run_gambatte_suite(
+        &harness,
+        &previous,
+        &previous_counts,
+        &mut regressions,
+        &mut gambatte_groups,
+        &gb_test_roms_dir,
+    ));
 
     let mut docboy_groups: Vec<DocboyGroup> = Vec::new();
     all_suites.push(run_docboy_suite(&harness, &previous, &previous_counts, &mut regressions, &mut docboy_groups));
@@ -1096,11 +1173,23 @@ fn main() {
     let mut sst_detail: Vec<(String, Vec<SstRow>)> = Vec::new();
     let v = ensure_sm83_vectors();
     all_suites.push(run_singlestep_suite(
-        "sm83", "Game Boy - SingleStepTests SM83", &v, &previous, &previous_counts, &mut regressions, &mut sst_detail,
+        "sm83",
+        "Game Boy - SingleStepTests SM83",
+        &v,
+        &previous,
+        &previous_counts,
+        &mut regressions,
+        &mut sst_detail,
     ));
     let v = ensure_arm7tdmi_vectors();
     all_suites.push(run_singlestep_suite(
-        "arm7tdmi", "GBA - SingleStepTests ARM7TDMI", &v, &previous, &previous_counts, &mut regressions, &mut sst_detail,
+        "arm7tdmi",
+        "GBA - SingleStepTests ARM7TDMI",
+        &v,
+        &previous,
+        &previous_counts,
+        &mut regressions,
+        &mut sst_detail,
     ));
 
     create_dir(&results_dir);

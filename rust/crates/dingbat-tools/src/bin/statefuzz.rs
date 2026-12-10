@@ -22,13 +22,13 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::serialize::{
-    Reader, STATE_HEADER_SIZE, fnv1a, last_state_error, last_state_reject_kind, set_last_state_error,
-    set_last_state_reject_kind, StateRejectKind,
+    Reader, STATE_HEADER_SIZE, StateRejectKind, fnv1a, last_state_error, last_state_reject_kind, set_last_state_error,
+    set_last_state_reject_kind,
 };
 use dingbat_core::common::test_output::new_test_output;
-use dingbat_core::nim::nim_float_str;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::types::Nds;
+use dingbat_core::nim::nim_float_str;
 use dingbat_core::{gb, gba, nds};
 use dingbat_tools::nimstd::*;
 use std::cell::{Cell, RefCell};
@@ -207,10 +207,15 @@ thread_local! {
 }
 
 fn temp_path(tag: &str) -> String {
-    let p = std::env::temp_dir().join(format!("statefuzz_{}_{}_{}", std::process::id(), tag, NEXT_TMP.with(|c| {
-        c.set(c.get() + 1);
-        c.get()
-    })));
+    let p = std::env::temp_dir().join(format!(
+        "statefuzz_{}_{}_{}",
+        std::process::id(),
+        tag,
+        NEXT_TMP.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        })
+    ));
     p.to_string_lossy().into_owned()
 }
 
@@ -292,8 +297,30 @@ fn run_core_child(rom: &str, mutant: &[u8], post: isize, load_label: &str, run_l
 const NDS_BLOCK_MIN: isize = 256;
 /// The blocks a sweep leaves alone (see the Nim).
 const NDS_NOT_FUZZED: [&str; 24] = [
-    "main_ram", "shared_wram", "arm7_wram", "itcm", "dtcm", "palette", "oam", "mem", "data", "save", "exp_ram", "ram",
-    "mmem_line", "top", "bottom", "color", "frame", "line", "slot_of", "page_apart", "dperm", "cperm", "mdperm", "mcperm",
+    "main_ram",
+    "shared_wram",
+    "arm7_wram",
+    "itcm",
+    "dtcm",
+    "palette",
+    "oam",
+    "mem",
+    "data",
+    "save",
+    "exp_ram",
+    "ram",
+    "mmem_line",
+    "top",
+    "bottom",
+    "color",
+    "frame",
+    "line",
+    "slot_of",
+    "page_apart",
+    "dperm",
+    "cperm",
+    "mdperm",
+    "mcperm",
 ];
 /// A mutant whose load and frames take longer has hung the machine
 const HANG_SECONDS: f64 = 20.0;
@@ -304,7 +331,8 @@ fn nds_machine(rom: Vec<u8>) -> Box<Nds> {
         let p = join_path(&b, name);
         if b.len() == 0 || !std::path::Path::new(&p).is_file() { Vec::new() } else { read_file(&p) }
     };
-    let mut result = nds::nds::new_nds(rom, file("bios9.bin"), file("bios7.bin"), file("firmware.bin"), false, nds::types::nbDirect);
+    let mut result =
+        nds::nds::new_nds(rom, file("bios9.bin"), file("bios7.bin"), file("firmware.bin"), false, nds::types::nbDirect);
     let secs = to_calendar_seconds(2004, 1, 1, 0, 0, 0);
     let r = &mut *result;
     nds::rtc::set_fixed_clock(&mut r.rtc, &mut r.sched, secs);
@@ -583,7 +611,11 @@ fn nds_main(args: &[String]) -> ! {
             println!(
                 "  changed {}{}",
                 changed.join(" "),
-                if mutant.len() < base.len() { format!(" (cut to {})", mutant.len() as isize - hs) } else { String::new() }
+                if mutant.len() < base.len() {
+                    format!(" (cut to {})", mutant.len() as isize - hs)
+                } else {
+                    String::new()
+                }
             );
         }
     }
@@ -645,7 +677,9 @@ fn main() {
         child_core(&args[2..]);
     }
     if args.len() < 2 {
-        println!("usage: statefuzz <rom> <iterations|sweep|poke|reject|dump|blocks|where> [seed|byteval|path] [post_frames]");
+        println!(
+            "usage: statefuzz <rom> <iterations|sweep|poke|reject|dump|blocks|where> [seed|byteval|path] [post_frames]"
+        );
         std::process::exit(2);
     }
     let rom = args[0].clone();

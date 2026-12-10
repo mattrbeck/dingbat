@@ -70,8 +70,14 @@ fn buf_str(buf: &mut [u8; BUF_SIZE]) -> String {
 }
 
 const DS_FILES: [(&str, &str); 3] = [
-    ("DS ARM9 BIOS:", concat!("bios9.bin (4 KB). Optional: without it the DS's ARM9 ", "BIOS calls are answered by HLE.")),
-    ("DS ARM7 BIOS:", concat!("bios7.bin (16 KB). Optional: without it the DS's ARM7 ", "BIOS calls are answered by HLE.")),
+    (
+        "DS ARM9 BIOS:",
+        concat!("bios9.bin (4 KB). Optional: without it the DS's ARM9 ", "BIOS calls are answered by HLE."),
+    ),
+    (
+        "DS ARM7 BIOS:",
+        concat!("bios7.bin (16 KB). Optional: without it the DS's ARM7 ", "BIOS calls are answered by HLE."),
+    ),
     (
         "DS firmware:",
         concat!(
@@ -97,16 +103,27 @@ fn render_ds(b: &mut BiosSelection, fe: &mut FileExplorer, cfg: &mut Config) {
             igPushStyleColor_Vec4(ImGuiCol_Text as i32, RED_TEXT_COL);
         }
         igSetNextItemWidth(ui_px(280.0));
-        let _ = igInputTextWithHint(&("##nds_file".to_string() + &i.to_string()), "optional", &mut b.ds_bufs[i], 0, None, null_mut());
+        let _ = igInputTextWithHint(
+            &("##nds_file".to_string() + &i.to_string()),
+            "optional",
+            &mut b.ds_bufs[i],
+            0,
+            None,
+            null_mut(),
+        );
         if !valid {
             igPopStyleColor(1);
         }
         igSameLine(0.0, -1.0);
         let browse = igButton(&("Browse##nds_file".to_string() + &i.to_string()), ImVec2 { x: 0.0, y: 0.0 });
         let idx = i;
-        render_file_explorer(fe, cfg, &label[0..label.len() - 1], browse, &[], &mut |path: &str| set_buf(&mut b.ds_bufs[idx], path));
+        render_file_explorer(fe, cfg, &label[0..label.len() - 1], browse, &[], &mut |path: &str| {
+            set_buf(&mut b.ds_bufs[idx], path)
+        });
     }
-    igTextDisabled(&("DS games use these from the next DS game loaded. A save ".to_string() + "state made with one BIOS"));
+    igTextDisabled(
+        &("DS games use these from the next DS game loaded. A save ".to_string() + "state made with one BIOS"),
+    );
     igTextDisabled("does not load on the other (HLE or a dump).");
 }
 

@@ -146,7 +146,7 @@ pub fn huc3_write(gb: &mut Gb, idx: isize, val: u8) {
         }
         0x2000..=0x3FFF => cart.huc3().rom_bank_num = val & 0x7F,
         0x4000..=0x5FFF => cart.huc3().ram_bank_num = val, // width undocumented
-        0x6000..=0x7FFF => {}                             // games write 0x01 at boot
+        0x6000..=0x7FFF => {}                              // games write 0x01 at boot
         0xA000..=0xBFFF => {
             if huc3_window_write(cart, val) {
                 return;

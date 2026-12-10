@@ -629,11 +629,7 @@ pub fn slot_timing(gba: &mut Gba, m: &mut Mp2kHle, level: isize, nominal: f32) -
     // whole `gba` are done.
     let dc = &mut gba.apu.dma_channels;
     let cnt = m.pend_cnt;
-    let slot = if period > 0 {
-        ((if cnt <= 1 { 0 } else { period - (cnt - 1) }) + m.slot_off) % period
-    } else {
-        0
-    };
+    let slot = if period > 0 { ((if cnt <= 1 { 0 } else { period - (cnt - 1) }) + m.slot_off) % period } else { 0 };
     let now = m.apu_clock;
     let now_cyc = gba.scheduler.cycles as i64;
     let f = mp2k_fmax(nominal, 1.0f32);

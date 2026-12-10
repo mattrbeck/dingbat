@@ -31,14 +31,16 @@ use dingbat_core::common::audio_out::{
 use dingbat_core::common::cheats;
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lcd_response::{self, LcdResponse};
-use dingbat_core::common::linksync::{bios_identity, CORE_ID};
-use dingbat_core::common::rewind::{new_rewind, Rewind, RewindThumb, REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY};
+use dingbat_core::common::linksync::{CORE_ID, bios_identity};
+use dingbat_core::common::rewind::{
+    REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, RewindThumb, new_rewind,
+};
 use dingbat_core::common::rom_exts::{GB_ROM_EXTS, ROM_EXTS};
 use dingbat_core::common::serialize::{
-    bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
-    set_last_state_reject_kind, srkNone, StateError,
+    StateError, bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
+    set_last_state_reject_kind, srkNone,
 };
-use dingbat_core::common::timestretch::{new_time_stretch, TimeStretch};
+use dingbat_core::common::timestretch::{TimeStretch, new_time_stretch};
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, RollbackSession};
 use dingbat_core::nds::{self, Nds, NdsButton, NdsButton::*};
@@ -70,9 +72,9 @@ pub const CLIP_CAP_BYTES: isize = 24 * 1024 * 1024;
 
 #[derive(Clone, Default)]
 pub struct ClipAnchor {
-    pub frame: isize,     // canonical frame index this state is the start of
-    pub packed: Vec<u8>,  // zlib'd state payload
-    pub thumb: Vec<u8>,   // zlib'd BGR555 thumbnail (may be empty)
+    pub frame: isize,    // canonical frame index this state is the start of
+    pub packed: Vec<u8>, // zlib'd state payload
+    pub thumb: Vec<u8>,  // zlib'd BGR555 thumbnail (may be empty)
     pub tw: isize,
     pub th: isize,
 }
@@ -182,10 +184,10 @@ pub struct State {
     pub clip_cap_bytes: isize,
     pub clip_anchors: Vec<ClipAnchor>,
     pub clip_anchor_bytes: isize,
-    pub clip_inputs: Vec<u16>, // button mask per canonical frame
+    pub clip_inputs: Vec<u16>,    // button mask per canonical frame
     pub clip_inputs_start: isize, // absolute frame of clipInputs[0]
-    pub clip_frame_index: isize, // canonical frames since core init
-    pub clip_cur_buttons: u16, // live mask, mirrored from set_input
+    pub clip_frame_index: isize,  // canonical frames since core init
+    pub clip_cur_buttons: u16,    // live mask, mirrored from set_input
     pub clip_live_stash: Vec<u8>, // live state while a replay runs
     pub clip_cursor: isize,
     pub clip_end: isize,
@@ -225,9 +227,9 @@ pub struct State {
     pub game_ptr: *const u16,
 
     pub nds_composite: Vec<u16>,
-    pub nds_hd_scale: isize, // kept across DS boots, a display setting
-    pub nds_gpu_on: bool, // the export
-    pub nds_gpu_skip: bool, // ...and the skip of the CPU's 3D where the machine reads none
+    pub nds_hd_scale: isize,    // kept across DS boots, a display setting
+    pub nds_gpu_on: bool,       // the export
+    pub nds_gpu_skip: bool,     // ...and the skip of the CPU's 3D where the machine reads none
     pub nds_gpu_handback: bool, // ...and the handback of frames the CPU draws whole (at 1x)
     pub nds_hd_composite: Vec<u16>,
     pub nds_hd_k: isize, // the scale ndsHdComposite was built at
@@ -237,7 +239,7 @@ pub struct State {
     pub nds_bios7_path: String,
     pub nds_firmware_path: String,
     pub nds_flash_path: String, // where the console's flash is kept ("" = nowhere)
-    pub nds_bios9: Vec<u8>, // what the running game booted on (a reset reuses them)
+    pub nds_bios9: Vec<u8>,     // what the running game booted on (a reset reuses them)
     pub nds_bios7: Vec<u8>,
     pub nds_fw_base: Vec<u8>, // the firmware base the running core's flash was written on
     pub nds_save_path: String,
@@ -251,23 +253,23 @@ pub struct State {
     pub nds_turbo_parity: bool,
 
     // --- Core faults ---
-    pub core_fault: String, // "" while the core is sound, else what stopped it
-    pub core_fault_frame: isize, // canonical frame (clipFrameIndex) it stopped on; -1 on the DS
-    pub core_fault_count: isize, // faults since this game was loaded (a reset keeps it)
-    pub core_fault_same: bool, // this fault came on the frame the last one did
-    pub last_fault_frame: isize, // -1 once frame numbers stop being comparable
+    pub core_fault: String,                 // "" while the core is sound, else what stopped it
+    pub core_fault_frame: isize,            // canonical frame (clipFrameIndex) it stopped on; -1 on the DS
+    pub core_fault_count: isize,            // faults since this game was loaded (a reset keeps it)
+    pub core_fault_same: bool,              // this fault came on the frame the last one did
+    pub last_fault_frame: isize,            // -1 once frame numbers stop being comparable
     pub rewind_frames: Vec<(isize, isize)>, // (rewind snapshot id, clipFrameIndex it starts)
     /// Raise an IndexDefect inside the frame that starts at this clipFrameIndex,
     /// as a core bug would: tests/ios_api_test.nim, and DEBUG app builds.
     pub fault_inject_frame: isize,
 
     // Session replay (a fault's bug report).
-    pub seg_max_runs: isize, // the cap in force (tests lower it)
-    pub seg_payload: Vec<u8>, // the start; "" = power-on
-    pub seg_frame: isize, // clipFrameIndex it starts
+    pub seg_max_runs: isize,       // the cap in force (tests lower it)
+    pub seg_payload: Vec<u8>,      // the start; "" = power-on
+    pub seg_frame: isize,          // clipFrameIndex it starts
     pub seg_runs: Vec<(u16, u32)>, // (buttons or SEG_AHEAD, frames)
-    pub seg_ok: bool, // false: too long, the DS, a link session
-    pub ahead_frame: bool, // the frame being noted runs with run-ahead
+    pub seg_ok: bool,              // false: too long, the DS, a link session
+    pub ahead_frame: bool,         // the frame being noted runs with run-ahead
 
     pub runahead_frame: Vec<u16>,
     pub nds_top_rgba: Vec<u32>,
@@ -805,7 +807,9 @@ fn read_flash_record(path: &str) -> (Vec<u8>, Vec<u8>) {
         return (Vec::new(), Vec::new());
     }
     let lp = raw.len() - m - 4;
-    let blen = (raw[lp] as isize) | ((raw[lp + 1] as isize) << 8) | ((raw[lp + 2] as isize) << 16)
+    let blen = (raw[lp] as isize)
+        | ((raw[lp + 1] as isize) << 8)
+        | ((raw[lp + 2] as isize) << 16)
         | ((raw[lp + 3] as isize) << 24);
     if blen < 0 || blen > lp as isize {
         return (Vec::new(), Vec::new());
@@ -1324,11 +1328,7 @@ fn push_rewind(st: &mut State) {
                 let _ = rw.maybe_push(
                     cores.gb_(),
                     &mut |g: &mut Gb| gb::state_payload(g),
-                    Some(&mut |g: &mut Gb| RewindThumb {
-                        w: GB_W,
-                        h: GB_H,
-                        pixels: bgr555_bytes(&g.ppu.framebuffer),
-                    }),
+                    Some(&mut |g: &mut Gb| RewindThumb { w: GB_W, h: GB_H, pixels: bgr555_bytes(&g.ppu.framebuffer) }),
                 );
             }
             ekNDS => nds::rewinding::nds_rewind_tick(Some(rw), cores.nds_()),
@@ -1744,7 +1744,11 @@ pub fn dingbat_nds_gpu_current(st: &mut State) -> i32 {
     let at = st.nds_screens_replaced_at;
     match nds_gpu_ready(st) {
         Some(n) => {
-            if n.gpu.gpu_frames > 0 && !nds::nds::powered_off(n) && n.gpu.gpu_frames != at { 1 } else { 0 }
+            if n.gpu.gpu_frames > 0 && !nds::nds::powered_off(n) && n.gpu.gpu_frames != at {
+                1
+            } else {
+                0
+            }
         }
         None => 0,
     }
@@ -1881,7 +1885,16 @@ fn unpack(v: u16) -> u32 {
 
 /// Point-sample the composited picture into a gw x gh RGBA8888 buffer (R
 /// first in memory). One sample per cell.
-pub fn dingbat_glow_sample(st: &mut State, gw: i32, gh: i32, remap: i32, p0: u32, p1: u32, p2: u32, p3: u32) -> *const u32 {
+pub fn dingbat_glow_sample(
+    st: &mut State,
+    gw: i32,
+    gh: i32,
+    remap: i32,
+    p0: u32,
+    p1: u32,
+    p2: u32,
+    p3: u32,
+) -> *const u32 {
     if gw <= 0 || gh <= 0 {
         return core::ptr::null();
     }
@@ -1900,7 +1913,8 @@ pub fn dingbat_glow_sample(st: &mut State, gw: i32, gh: i32, remap: i32, p0: u32
             let oy = ((2 * y + 1) * NDS_H) / (2 * gh);
             for x in 0..gw {
                 let ox = ((2 * x + 1) * NDS_W) / (2 * gw);
-                glow_buffer[(y * gw + x) as usize] = nds::nds::bgr555_to_rgba(fb[(oy * NDS_W + ox) as usize] & 0x7FFFu16);
+                glow_buffer[(y * gw + x) as usize] =
+                    nds::nds::bgr555_to_rgba(fb[(oy * NDS_W + ox) as usize] & 0x7FFFu16);
             }
         }
         return glow_buffer.as_ptr();
@@ -2165,7 +2179,9 @@ fn camera_source_from_buffer(x: isize, y: isize) -> u8 {
 }
 
 pub fn dingbat_cart_has_camera(st: &mut State) -> i32 {
-    if st.state_kind == ekGB && st.cores.gb().map_or(false, |g| matches!(g.cartridge.kind, gb::MbcKind::PocketCamera(_))) {
+    if st.state_kind == ekGB
+        && st.cores.gb().map_or(false, |g| matches!(g.cartridge.kind, gb::MbcKind::PocketCamera(_)))
+    {
         1
     } else {
         0
@@ -2294,11 +2310,7 @@ pub fn dingbat_state_size(st: &mut State) -> i32 {
         ekGB => pack_state(&gb::state_bytes(st.cores.gb_(), true)),
         ekNDS => {
             let n = st.cores.nds_();
-            if nds::nds::powered_off(n) {
-                Vec::new()
-            } else {
-                pack_state(&nds::savestate::state_bytes(n, true))
-            }
+            if nds::nds::powered_off(n) { Vec::new() } else { pack_state(&nds::savestate::state_bytes(n, true)) }
         }
         ekNone => Vec::new(),
     };
@@ -2695,7 +2707,8 @@ fn clip_note_frame(st: &mut State) {
     if st.clip_frame_index % CLIP_SNAP_INTERVAL == 0 {
         let payload = current_payload(st);
         if !payload.is_empty() {
-            let mut a = ClipAnchor { frame: st.clip_frame_index, packed: zlib_compress(&payload), ..Default::default() };
+            let mut a =
+                ClipAnchor { frame: st.clip_frame_index, packed: zlib_compress(&payload), ..Default::default() };
             let (w, h) = if st.state_kind == ekGB { (GB_W, GB_H) } else { (GBA_W, GBA_H) };
             let fb = live_fb(st).unwrap();
             a.thumb = zlib_compress(&bgr555_bytes(&fb[..(w * h) as usize]));
@@ -3280,7 +3293,13 @@ fn rb_become_live(st: &mut State) {
 /// core this player drives; `epoch` the shared unix-seconds RTC seed. The
 /// solo core is flushed and dropped. 1, or 0 with no game loaded. A DS game
 /// (either side) returns 0 up front with nothing touched.
-pub fn dingbat_rollback_init(st: &mut State, rom0: Option<&str>, rom1: Option<&str>, local_player: i32, epoch: f64) -> i32 {
+pub fn dingbat_rollback_init(
+    st: &mut State,
+    rom0: Option<&str>,
+    rom1: Option<&str>,
+    local_player: i32,
+    epoch: f64,
+) -> i32 {
     if let (Some(r0), Some(r1)) = (rom0, rom1) {
         if is_nds_file(r0) || is_nds_file(r1) {
             return 0;
@@ -3323,7 +3342,8 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
     if GB_ROM_EXTS.contains(&ext_lower(&st.rb_rom_paths[0]).as_str()) {
         // As the web build: the cart header picks the model, and the boot ROM
         // only when one is installed.
-        let bootrom = if !st.bios_path.is_empty() && file_exists(&st.bios_path) { st.bios_path.clone() } else { String::new() };
+        let bootrom =
+            if !st.bios_path.is_empty() && file_exists(&st.bios_path) { st.bios_path.clone() } else { String::new() };
         gb::enable_deterministic_gb_rtc(st.rb_epoch); // applies to the cart and state loads
         let mut cores: Vec<Box<Gb>> = Vec::new();
         for path in st.rb_rom_paths.iter() {
@@ -3507,8 +3527,11 @@ pub fn dingbat_rollback_exit_to_single(st: &mut State) -> i32 {
         return 0;
     }
     st.rom_path = st.rb_rom_paths[local].clone();
-    st.rewind_history =
-        if st.rewind_enabled { Some(Box::new(new_rewind(st.rewind_cap_bytes, REWIND_INTERVAL, REWIND_KEY_EVERY))) } else { None };
+    st.rewind_history = if st.rewind_enabled {
+        Some(Box::new(new_rewind(st.rewind_cap_bytes, REWIND_INTERVAL, REWIND_KEY_EVERY)))
+    } else {
+        None
+    };
     clip_reset(st);
     lcd_response::reset(&mut st.lcd_resp);
     apply_audio(st);
@@ -3642,7 +3665,8 @@ pub fn dingbat_link_init(st: &mut State, rom0: Option<&str>, rom1: Option<&str>)
 fn link_init_try(st: &mut State, paths: &[String; 2]) -> Res<bool> {
     let io = |e: std::io::Error| Fault::new("IOError", &e.to_string());
     if GB_ROM_EXTS.contains(&ext_lower(&paths[0]).as_str()) {
-        let bootrom = if !st.bios_path.is_empty() && file_exists(&st.bios_path) { st.bios_path.clone() } else { String::new() };
+        let bootrom =
+            if !st.bios_path.is_empty() && file_exists(&st.bios_path) { st.bios_path.clone() } else { String::new() };
         let mut cores: Vec<Box<Gb>> = Vec::new();
         for path in paths.iter() {
             if !file_exists(path) {

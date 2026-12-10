@@ -17,13 +17,13 @@
 #![forbid(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_void, CString};
+use std::ffi::{CString, c_void};
 use std::io::Write;
 
 use crate::presenter as pr;
-use crate::sys::sdl::*;
 #[cfg(target_os = "macos")]
 use crate::sys::objc::*;
+use crate::sys::sdl::*;
 
 type Window = CPtr<SDL_Window>;
 
@@ -176,8 +176,8 @@ extern "C" fn pad_rumble_cb(userdata: *mut c_void, low: u16, high: u16) -> bool 
 /// `[nswindow toggleFullScreen:nil]`: the green button's own action.
 #[cfg(target_os = "macos")]
 fn ns_toggle_fullscreen(window: Window) -> Result<(), String> {
-    let ns = get_pointer_property(get_window_properties(window),
-                                  PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut());
+    let ns =
+        get_pointer_property(get_window_properties(window), PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut());
     if ns.is_null() {
         return Err("no NSWindow".to_string());
     }
@@ -190,8 +190,8 @@ fn ns_toggle_fullscreen(window: Window) -> Result<(), String> {
 /// reach the glass while the user keeps working.
 #[cfg(target_os = "macos")]
 fn ns_float(window: Window) -> Result<(), String> {
-    let ns = get_pointer_property(get_window_properties(window),
-                                  PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut());
+    let ns =
+        get_pointer_property(get_window_properties(window), PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut());
     if ns.is_null() {
         return Err("no NSWindow".to_string());
     }
@@ -320,7 +320,11 @@ fn read_new_lines() {
             continue;
         }
         let head = format!("{} {}", parts[0], parts[1]);
-        let rest = if t.len() > head.len() { strip(&String::from_utf8_lossy(&t.as_bytes()[head.len()..])) } else { String::new() };
+        let rest = if t.len() > head.len() {
+            strip(&String::from_utf8_lossy(&t.as_bytes()[head.len()..]))
+        } else {
+            String::new()
+        };
         pending.with_borrow_mut(|p| p.push(Step { id: parts[0].clone(), words: parts[1..].to_vec(), rest }));
     }
     cmd_pos.set(last_nl + 1);
@@ -446,8 +450,14 @@ fn run(window: Window, s: &Step) -> Result<bool, String> {
             }
             pending.with_borrow_mut(|p| {
                 p.insert(0, Step { id: String::new(), words: up, rest: String::new() });
-                p.insert(0, Step { id: String::new(), words: vec!["frames".to_string(), "3".to_string()], rest: String::new() });
-                p.insert(0, Step { id: String::new(), words: vec!["frames".to_string(), "3".to_string()], rest: String::new() });
+                p.insert(
+                    0,
+                    Step { id: String::new(), words: vec!["frames".to_string(), "3".to_string()], rest: String::new() },
+                );
+                p.insert(
+                    0,
+                    Step { id: String::new(), words: vec!["frames".to_string(), "3".to_string()], rest: String::new() },
+                );
             });
             ack(&s.id, "ok");
             return Ok(true);

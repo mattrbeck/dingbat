@@ -13,8 +13,8 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::serialize::{
-    fnv1a_more, last_state_error, last_state_reject_kind, make_state_bytes_plain, pack_state, parse_state_thumbnail,
-    CoreKind::ckNDS, StateRejectKind::*, WholeRom, STATE_HEADER_SIZE,
+    CoreKind::ckNDS, STATE_HEADER_SIZE, StateRejectKind::*, WholeRom, fnv1a_more, last_state_error,
+    last_state_reject_kind, make_state_bytes_plain, pack_state, parse_state_thumbnail,
 };
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::gba::types::StorageType::*;
@@ -27,8 +27,8 @@ use dingbat_core::nds::gpu3d;
 use dingbat_core::nds::nds::{insert_slot2, new_nds, push_mic, run_frame, run_until, set_button, set_hd_scale};
 use dingbat_core::nds::rtc::set_fixed_clock;
 use dingbat_core::nds::savestate::{
-    load_own_payload, load_state_bytes, load_state_payload, rom_identity, state_blocks, state_bytes, state_is_for,
-    state_payload, state_payload_older, THUMB_H, THUMB_W,
+    THUMB_H, THUMB_W, load_own_payload, load_state_bytes, load_state_payload, rom_identity, state_blocks, state_bytes,
+    state_is_for, state_payload, state_payload_older,
 };
 use dingbat_core::nds::sched::{self, FRAME_CYCLES, MASTER_HZ};
 use dingbat_core::nds::slot2;
@@ -63,7 +63,8 @@ fn join(a: &str, b: &str) -> String {
 }
 
 fn rom_dir() -> String {
-    std::env::var("DINGBAT_NDS_ROMS").unwrap_or_else(|_| join(&std::env::var("HOME").unwrap_or_default(), ".cache/dingbat-nds/roms"))
+    std::env::var("DINGBAT_NDS_ROMS")
+        .unwrap_or_else(|_| join(&std::env::var("HOME").unwrap_or_default(), ".cache/dingbat-nds/roms"))
 }
 
 fn bios_dir() -> String {
@@ -82,7 +83,8 @@ fn machine(rom: &str, force_hle: bool, boot: NdsBoot, firmware: Vec<u8>) -> Box<
     let bd = bios_dir();
     let b = if bd.len() > 0 { bd } else { String::new() };
     let fw = if firmware.len() > 0 { firmware } else { file(&join(&b, "firmware.bin")) };
-    let mut result = new_nds(file(rom), file(&join(&b, "bios9.bin")), file(&join(&b, "bios7.bin")), fw, force_hle, boot);
+    let mut result =
+        new_nds(file(rom), file(&join(&b, "bios9.bin")), file(&join(&b, "bios7.bin")), fw, force_hle, boot);
     // the RTC on emulated time (as ndsrun --rtc): on the host clock two runs
     // read different times, and the clock's last-update time is saved
     let r = &mut *result;
@@ -305,7 +307,11 @@ fn round_trip(c: &Case) {
     let packed = pack_state(&image);
     let mut pb = mk(&path);
     let p = &mut *pb;
-    check(load_state_bytes(p, &packed) && run_hash(p, 90) == want, &format!("{}: the packed state does the same", c.name), "");
+    check(
+        load_state_bytes(p, &packed) && run_hash(p, 90) == want,
+        &format!("{}: the packed state does the same", c.name),
+        "",
+    );
     println!("    state {} bytes, packed {}; save {} us, load {} us", image.len(), packed.len(), t_save, t_load);
 }
 
@@ -543,11 +549,7 @@ fn wifi_pair() {
         step(&mut link, 1001);
         steps += 1;
     }
-    check(
-        link.machines[0].wifi.tx_frame.is_some() || link.machines[1].wifi.rx.len() > 0,
-        "a frame is in flight",
-        "",
-    );
+    check(link.machines[0].wifi.tx_frame.is_some() || link.machines[1].wifi.rx.len() > 0, "a frame is in flight", "");
     let sh = state_bytes(&mut link.machines[0], false);
     let sc = state_bytes(&mut link.machines[1], false);
     run_frames(&mut link, 120);
@@ -557,7 +559,8 @@ fn wifi_pair() {
     let mut link2 = new_air_link(vec![h2, c2]);
     run_frames(&mut link2, 120);
     let (h2p, hostp) = (state_payload(&mut link2.machines[0], false), state_payload(&mut link.machines[0], false));
-    let ok = h2p == hostp && state_payload(&mut link2.machines[1], false) == state_payload(&mut link.machines[1], false);
+    let ok =
+        h2p == hostp && state_payload(&mut link2.machines[1], false) == state_payload(&mut link.machines[1], false);
     check(ok, "120 frames on, both machines match the original pair in every saved field", "");
 }
 
@@ -601,7 +604,9 @@ fn refusals() {
         "",
     );
     check(
-        !load_state_bytes(a, &image[0..image.len() / 3]) && last_state_reject_kind() == srkTruncated && state_payload(a, false) == before,
+        !load_state_bytes(a, &image[0..image.len() / 3])
+            && last_state_reject_kind() == srkTruncated
+            && state_payload(a, false) == before,
         "a cut-off state is refused (srkTruncated)",
         "",
     );
@@ -614,18 +619,23 @@ fn refusals() {
     // the payload's preamble: magic, layout hash, BIOS kind, BIOS hashes
     let rom_id = rom_identity(&a.cart.rom);
     let rom_len = a.cart.rom.len() as u32;
-    let remade = |payload: &[u8]| -> Vec<u8> { make_state_bytes_plain(ckNDS, rom_id, rom_len, payload, WholeRom::default()) };
+    let remade =
+        |payload: &[u8]| -> Vec<u8> { make_state_bytes_plain(ckNDS, rom_id, rom_len, payload, WholeRom::default()) };
     let mut other_layout = before.clone();
     other_layout[4] = other_layout[4] ^ 1;
     check(
-        !load_state_bytes(a, &remade(&other_layout)) && last_state_reject_kind() == srkIncompatible && state_payload(a, false) == before,
+        !load_state_bytes(a, &remade(&other_layout))
+            && last_state_reject_kind() == srkIncompatible
+            && state_payload(a, false) == before,
         "another build's layout is refused (srkIncompatible)",
         &last_state_error(),
     );
     let mut other_bios = before.clone();
     other_bios[12] = other_bios[12] ^ 1;
     check(
-        !load_state_bytes(a, &remade(&other_bios)) && last_state_reject_kind() == srkIncompatible && state_payload(a, false) == before,
+        !load_state_bytes(a, &remade(&other_bios))
+            && last_state_reject_kind() == srkIncompatible
+            && state_payload(a, false) == before,
         "another BIOS's state is refused (srkIncompatible)",
         &last_state_error(),
     );
@@ -654,7 +664,9 @@ fn refusals() {
         }
         let hs = state_bytes(h, false);
         check(
-            !load_state_bytes(a, &hs) && last_state_reject_kind() == srkIncompatible && state_payload(a, false) == before,
+            !load_state_bytes(a, &hs)
+                && last_state_reject_kind() == srkIncompatible
+                && state_payload(a, false) == before,
             "an HLE-BIOS state is refused on the real BIOS (srkIncompatible)",
             &last_state_error(),
         );
@@ -913,8 +925,20 @@ fn main() {
             cond: Some(card_busy),
             ..Default::default()
         },
-        Case { name: "Simple_Quad", rom: "built/Simple_Quad.nds", frames: 25, moment: "mid-frame", ..Default::default() },
-        Case { name: "2Dplus3D", rom: "homebrew-ex/2Dplus3D.nds", frames: 40, moment: "mid-frame", ..Default::default() },
+        Case {
+            name: "Simple_Quad",
+            rom: "built/Simple_Quad.nds",
+            frames: 25,
+            moment: "mid-frame",
+            ..Default::default()
+        },
+        Case {
+            name: "2Dplus3D",
+            rom: "homebrew-ex/2Dplus3D.nds",
+            frames: 40,
+            moment: "mid-frame",
+            ..Default::default()
+        },
         Case {
             name: "slot2_probe + GBA cart",
             rom: "slot2_probe.nds",

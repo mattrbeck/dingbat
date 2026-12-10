@@ -8,9 +8,9 @@
 
 #![allow(non_upper_case_globals)]
 
+use crate::nds::cpu::{arm_fixed, exec_arm_k, exec_thumb_k, thumb_fixed};
 use crate::nds::*;
 use crate::nds::{boot::*, bus9::*, nds::*};
-use crate::nds::cpu::{arm_fixed, exec_arm_k, exec_thumb_k, thumb_fixed};
 
 // The dispatch tables (arm/cpu.nim `dispatch_tables(Arm7Bus)`).
 pub static ARM_TABLE7: [ArmExec; 4096] = crate::nds_arm_lut!(ArmExec, exec_arm_k, Arm7Bus, arm_fixed);
@@ -32,8 +32,17 @@ pub fn io7_steady(a: u32) -> bool {
         return false;
     }
     match a & 0x00FF_FFFCu32 {
-        0x004 | 0x0B0..=0x0DC | 0x130 | 0x180 | 0x184 | 0x1A4 | 0x204 | 0x208..=0x214 | 0x240
-        | 0x300..=0x308 | 0x400..=0x51C => true,
+        0x004
+        | 0x0B0..=0x0DC
+        | 0x130
+        | 0x180
+        | 0x184
+        | 0x1A4
+        | 0x204
+        | 0x208..=0x214
+        | 0x240
+        | 0x300..=0x308
+        | 0x400..=0x51C => true,
         _ => false,
     }
 }
@@ -123,8 +132,8 @@ pub fn io7_write(n: &mut Nds, a: u32, v: u32, mask: u32) {
                 n.slot7_t = timing::slot_timing(n.exmem7_lo);
             }
             if (mask & 0x003F_0000u32) != 0 && (n.powcnt2 & 2) != 0 {
-                n.wifiwaitcnt = (n.wifiwaitcnt & !(((mask >> 16) & 0x3F) as u16))
-                    | (((v >> 16) & (mask >> 16) & 0x3F) as u16);
+                n.wifiwaitcnt =
+                    (n.wifiwaitcnt & !(((mask >> 16) & 0x3F) as u16)) | (((v >> 16) & (mask >> 16) & 0x3F) as u16);
             }
         }
         0x0B0..=0x0DC => dma::write_reg::<Arm7Bus>(n, o, v, mask),
@@ -520,10 +529,7 @@ pub fn fetch_page7(n: &mut Nds, a: u32) {
         }
         _ => return,
     }
-    n.fseq7 = [
-        timing::code7(a >> 24, 16, true, &n.slot7_t),
-        timing::code7(a >> 24, 32, true, &n.slot7_t),
-    ];
+    n.fseq7 = [timing::code7(a >> 24, 16, true, &n.slot7_t), timing::code7(a >> 24, 32, true, &n.slot7_t)];
     n.fjump7 = [
         timing::code7(a >> 24, 16, false, &n.slot7_t) + n.fseq7[0],
         timing::code7(a >> 24, 32, false, &n.slot7_t) + n.fseq7[1],

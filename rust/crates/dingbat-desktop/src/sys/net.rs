@@ -84,10 +84,14 @@ mod win {
     pub const SO_EXCLUSIVEADDRUSE: i32 = !SO_REUSEADDR;
     #[link(name = "ws2_32")]
     unsafe extern "system" {
-        pub fn select(nfds: i32, readfds: *mut FdSet, writefds: *mut FdSet,
-                      exceptfds: *mut FdSet, timeout: *const Timeval) -> i32;
-        pub fn setsockopt(s: usize, level: i32, optname: i32, optval: *const i8,
-                          optlen: i32) -> i32;
+        pub fn select(
+            nfds: i32,
+            readfds: *mut FdSet,
+            writefds: *mut FdSet,
+            exceptfds: *mut FdSet,
+            timeout: *const Timeval,
+        ) -> i32;
+        pub fn setsockopt(s: usize, level: i32, optname: i32, optval: *const i8, optlen: i32) -> i32;
     }
 }
 
@@ -137,8 +141,13 @@ pub fn set_exclusive_addr_use<S: AsNetFd>(s: &S) -> io::Result<()> {
     let one: i32 = 1;
     // SAFETY: a 4-byte option value on the stack, valid for the call.
     let r = unsafe {
-        win::setsockopt(s.as_raw_socket() as usize, win::SOL_SOCKET, win::SO_EXCLUSIVEADDRUSE,
-                        &one as *const i32 as *const i8, 4)
+        win::setsockopt(
+            s.as_raw_socket() as usize,
+            win::SOL_SOCKET,
+            win::SO_EXCLUSIVEADDRUSE,
+            &one as *const i32 as *const i8,
+            4,
+        )
     };
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }

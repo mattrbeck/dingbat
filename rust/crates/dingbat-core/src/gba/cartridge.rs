@@ -31,11 +31,7 @@ pub fn new_cartridge_from_bytes(data: Vec<u8>) -> Cartridge {
     }
     // Identity hashed once, as loaded (the cheat engine patches `rom`)
     let idn = sz.min(0x100000);
-    result.rom_identity = if idn <= 0 {
-        fnv1a(&result.rom[0..0])
-    } else {
-        fnv1a(&result.rom[0..idn as usize])
-    };
+    result.rom_identity = if idn <= 0 { fnv1a(&result.rom[0..0]) } else { fnv1a(&result.rom[0..idn as usize]) };
     result.rom_identity_whole = if sz <= idn {
         result.rom_identity
     } else {

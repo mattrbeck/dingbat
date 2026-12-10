@@ -4,8 +4,10 @@
 //! rewind chain and DocBoy's two-player rows. The networked / speculative /
 //! RollbackSession modes are in `link_net_modes.rs`.
 use super::*;
-use dingbat_core::common::rewind::{new_rewind, REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY};
-use dingbat_core::gba::{capture_state, handle_input, new_link, restore_state, state_checksum, step_frame_link, Gba, Link};
+use dingbat_core::common::rewind::{REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, new_rewind};
+use dingbat_core::gba::{
+    Gba, Link, capture_state, handle_input, new_link, restore_state, state_checksum, step_frame_link,
+};
 use std::collections::HashMap;
 
 pub use super::link_net_modes::{netlink_test, rollback_net_test, rollback_sync_test, spec_link_bench, spec_link_test};

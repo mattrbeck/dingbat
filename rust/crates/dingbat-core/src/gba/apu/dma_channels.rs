@@ -199,9 +199,7 @@ pub fn timer_overflow_dma_channels(gba: &mut Gba, timer: isize) -> bool {
                 let tg = gba.apu.dma_channels.tags[c][pos];
                 if tg != 0u32 {
                     for k in 0..=3usize {
-                        if gba.apu.dma_channels.watch_addr[k] == tg
-                            && gba.apu.dma_channels.watch_clock[k] < 0
-                        {
+                        if gba.apu.dma_channels.watch_addr[k] == tg && gba.apu.dma_channels.watch_clock[k] < 0 {
                             let clk = gba.mp2k().apu_clock;
                             gba.apu.dma_channels.watch_clock[k] = clk;
                             gba.apu.dma_channels.watch_cyc[k] = gba.scheduler.cycles as i64;
@@ -227,10 +225,8 @@ pub fn timer_overflow_dma_channels(gba: &mut Gba, timer: isize) -> bool {
             let req = if FIFO_REQ_BEFORE_POP { want } else { gba.apu.dma_channels.sizes[c] < 16 };
             if req {
                 if FIFO_DMA_REQUEST_DELAY > 0 {
-                    gba.scheduler.schedule(
-                        FIFO_DMA_REQUEST_DELAY,
-                        if channel == 0 { etFifoARequest } else { etFifoBRequest },
-                    );
+                    gba.scheduler
+                        .schedule(FIFO_DMA_REQUEST_DELAY, if channel == 0 { etFifoARequest } else { etFifoBRequest });
                 } else {
                     trigger_fifo(gba, channel);
                 }
@@ -307,11 +303,7 @@ pub fn fifo_window_at_start(gba: &mut Gba, timer: isize, overflow_in: isize) {
                 gba.apu.soundcnt_h.dma_sound_b_timer() as isize
             };
             let d = gba.dma.dmacnt_h[channel + 1];
-            if ch_timer == timer
-                && d.enable()
-                && d.start_timing() == 3
-                && gba.apu.dma_channels.sizes[channel] < 16
-            {
+            if ch_timer == timer && d.enable() && d.start_timing() == 3 && gba.apu.dma_channels.sizes[channel] < 16 {
                 fifo_window_book(gba, overflow_in);
                 return;
             }

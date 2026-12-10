@@ -21,53 +21,218 @@ use std::cell::Cell;
 // the tables are Nim's.)
 pub const NDS_SKIP: &[&str] = &[
     // owned subsystems: sections of their own (io_machine)
-    "sched", "arm9", "arm7", "gpu", "gpu3d", "irq9", "irq7", "timers9", "timers7", "dma9", "dma7", "ipc",
-    "divsqrt", "input", "spi", "cart", "spu", "rtc", "wifi", "slot2", "tm", // its own section, without the derived tables
-    "bios9", "bios7", // supplied on load
-    "hle_bios9", "hle_bios7", // checked against the loading machine (preamble)
+    "sched",
+    "arm9",
+    "arm7",
+    "gpu",
+    "gpu3d",
+    "irq9",
+    "irq7",
+    "timers9",
+    "timers7",
+    "dma9",
+    "dma7",
+    "ipc",
+    "divsqrt",
+    "input",
+    "spi",
+    "cart",
+    "spu",
+    "rtc",
+    "wifi",
+    "slot2",
+    "tm", // its own section, without the derived tables
+    "bios9",
+    "bios7", // supplied on load
+    "hle_bios9",
+    "hle_bios7",   // checked against the loading machine (preamble)
     "state_rooms", // aligned payloads' bookkeeping (io_room)
-    "unmapped_log", "iolog", "watch", "io_last", "io_repeat", // debug logging
-    "idle_epoch", "idle_epoch9", "idle_epoch7", "ev_epoch", "dev9", "dev7", // idle-loop skipping, re-proved after a load
-    "fline9", "fptr9", "fitcm9", "fpage7", "fptr7", "fseq7", "fjump7", // fetch fast paths, off after a load
-    "rtlb9", "wtlb9", "dtlb_log", "dtlb_dlog", "dtlb_logged", "dtlb_dlogged", // ARM9 data TLB, off after a load
-    "long_on", "long_slice", "long_h9", "slice_from", "long_next", "cut_at", // run_until's long slices
-    "ovl9", "ovlx9", "ovl_top9", // one opcode's data overlap (bus9.nim), stale between opcodes
+    "unmapped_log",
+    "iolog",
+    "watch",
+    "io_last",
+    "io_repeat", // debug logging
+    "idle_epoch",
+    "idle_epoch9",
+    "idle_epoch7",
+    "ev_epoch",
+    "dev9",
+    "dev7", // idle-loop skipping, re-proved after a load
+    "fline9",
+    "fptr9",
+    "fitcm9",
+    "fpage7",
+    "fptr7",
+    "fseq7",
+    "fjump7", // fetch fast paths, off after a load
+    "rtlb9",
+    "wtlb9",
+    "dtlb_log",
+    "dtlb_dlog",
+    "dtlb_logged",
+    "dtlb_dlogged", // ARM9 data TLB, off after a load
+    "long_on",
+    "long_slice",
+    "long_h9",
+    "slice_from",
+    "long_next",
+    "cut_at", // run_until's long slices
+    "ovl9",
+    "ovlx9",
+    "ovl_top9", // one opcode's data overlap (bus9.nim), stale between opcodes
 ];
 pub const CPU_SKIP: &[&str] = &[
-    "bus", "trace", "profiling", "profile", "cprofile", "attn",
+    "bus",
+    "trace",
+    "profiling",
+    "profile",
+    "cprofile",
+    "attn",
     // idle-loop skipping: a fresh detector proves the same loops again
-    "wl_on", "wl_until", "wl_bump", "wl_head", "wl_other", "wl_epoch", "wl_have", "wl_tries", "wl_idle", "wl_cycles",
-    "wl_instrs", "wl_fails", "wl_skipped", "wl_cold", "wl_regs", "wl_cpsr", "wl_spsr", "wl_sig", "wl_ev",
+    "wl_on",
+    "wl_until",
+    "wl_bump",
+    "wl_head",
+    "wl_other",
+    "wl_epoch",
+    "wl_have",
+    "wl_tries",
+    "wl_idle",
+    "wl_cycles",
+    "wl_instrs",
+    "wl_fails",
+    "wl_skipped",
+    "wl_cold",
+    "wl_regs",
+    "wl_cpsr",
+    "wl_spsr",
+    "wl_sig",
+    "wl_ev",
 ];
 // cachability by address and the cache enables: update_regions(cp15)
 pub const TIMING_SKIP: &[&str] = &["ic_on", "dc_on", "icode", "idata", "ibuf", "mcode", "mdata", "mbuf"];
 pub const GPU_SKIP: &[&str] = &[
-    "vram", "engine_a", "engine_b", "gpu3d", "mmem_req", "mmem_ctx",
+    "vram",
+    "engine_a",
+    "engine_b",
+    "gpu3d",
+    "mmem_req",
+    "mmem_ctx",
     // HD 3D: the frontend's setting and its pictures (docs/nds/hd3d.md)
-    "hd", "hd_top", "hd_bottom", "hd_sub", "hd_out", "hd_out2", "hd_a_gfx", "hd_a_line", "cap_hd", "cap_1x",
-    "hd_vline", "hd_bline", "hd_clear_gfx", "hd_clear_line", "hd_paint", "hd_lp", "hd_lg", "hd_ld", "hd_rep_ok",
+    "hd",
+    "hd_top",
+    "hd_bottom",
+    "hd_sub",
+    "hd_out",
+    "hd_out2",
+    "hd_a_gfx",
+    "hd_a_line",
+    "cap_hd",
+    "cap_1x",
+    "hd_vline",
+    "hd_bline",
+    "hd_clear_gfx",
+    "hd_clear_line",
+    "hd_paint",
+    "hd_lp",
+    "hd_lg",
+    "hd_ld",
+    "hd_rep_ok",
     "hd_rep",
     // host-GPU rendering's composite planes (docs/nds/gpu3d.md)
-    "gpu_on", "gpu_plane", "gpu_plane2", "gpu_lines", "gpu_paint", "gpu_frames", "gpu_row_at", "gpu_row2_at",
-    "gpu_handback", "gpu_cpu", "gpu_frame_cpu", "want_dots",
+    "gpu_on",
+    "gpu_plane",
+    "gpu_plane2",
+    "gpu_lines",
+    "gpu_paint",
+    "gpu_frames",
+    "gpu_row_at",
+    "gpu_row2_at",
+    "gpu_handback",
+    "gpu_cpu",
+    "gpu_frame_cpu",
+    "want_dots",
 ];
-pub const VRAM_SKIP: &[&str] =
-    &["pages", "fast", "wfast", "zero", "vramstat", "tex_gen", "vgen", "remap_gen", "pbase"];
+pub const VRAM_SKIP: &[&str] = &["pages", "fast", "wfast", "zero", "vramstat", "tex_gen", "vgen", "remap_gen", "pbase"];
 pub const ENGINE_SKIP: &[&str] = &[
-    "vram", "palette", "oam", "line3d", "line", "gfx", "lsb", "lsb_on", "bgpix", "objpix", "objprio", "objattr",
-    "winmask", "line_semi", "line_objwin", "obj_prios", "lc_on", "mem_gen", "lgen", "touch", "lc_valid", "lc_key",
-    "lc_touch", "lc_vsum", "lc_line", "lc_3d", "lc_reused", "hd_on", "gp_valid", "gp_key", "gp_vsum", "gp_reused",
+    "vram",
+    "palette",
+    "oam",
+    "line3d",
+    "line",
+    "gfx",
+    "lsb",
+    "lsb_on",
+    "bgpix",
+    "objpix",
+    "objprio",
+    "objattr",
+    "winmask",
+    "line_semi",
+    "line_objwin",
+    "obj_prios",
+    "lc_on",
+    "mem_gen",
+    "lgen",
+    "touch",
+    "lc_valid",
+    "lc_key",
+    "lc_touch",
+    "lc_vsum",
+    "lc_line",
+    "lc_3d",
+    "lc_reused",
+    "hd_on",
+    "gp_valid",
+    "gp_key",
+    "gp_vsum",
+    "gp_reused",
     "gp_on",
 ];
 pub const GPU3D_SKIP: &[&str] = &[
-    "geo", "ren", "vram", "irq", "sched", "reuse_on", "reuse_ok", "reused", "last_gen", "last_disp3dcnt",
-    "last_param", "last_regs", "last_polys", "last_verts", "last_is_cur",
+    "geo",
+    "ren",
+    "vram",
+    "irq",
+    "sched",
+    "reuse_on",
+    "reuse_ok",
+    "reused",
+    "last_gen",
+    "last_disp3dcnt",
+    "last_param",
+    "last_regs",
+    "last_polys",
+    "last_verts",
+    "last_is_cur",
     // HD rendering: the frontend's display setting and its pictures (docs/nds/hd3d.md)
-    "hd_scale", "hpos", "hd_verts", "hd2", "hd3", "hd4", "hd_frame", "last_hpos",
+    "hd_scale",
+    "hpos",
+    "hd_verts",
+    "hd2",
+    "hd3",
+    "hd4",
+    "hd_frame",
+    "last_hpos",
     // host-GPU rendering's export (docs/nds/gpu3d.md)
-    "gpu_on", "gpu_scene", "gpu_gen", "gpu_tex", "gpu_pal", "gpu_tex_ver", "gpu_tex_gen", "gpu_late",
-    "gpu_late_line", "gpu_late_frame", "gpu_frame", "gpu_last", "gpu_skip", "px_need", "px_ok", "cost_fits",
-    "gpu_idle", "gpu_owed",
+    "gpu_on",
+    "gpu_scene",
+    "gpu_gen",
+    "gpu_tex",
+    "gpu_pal",
+    "gpu_tex_ver",
+    "gpu_tex_gen",
+    "gpu_late",
+    "gpu_late_line",
+    "gpu_late_frame",
+    "gpu_frame",
+    "gpu_last",
+    "gpu_skip",
+    "px_need",
+    "px_ok",
+    "cost_fits",
+    "gpu_idle",
+    "gpu_owed",
 ];
 pub const GEO_SKIP: &[&str] = &["hd_on", "hpos"]; // HD rendering's vertex positions (docs/nds/hd3d.md)
 pub const RENDER_SKIP: &[&str] =
@@ -99,17 +264,17 @@ pub const ADDED_FIELDS: &[(&str, &str)] = &[
 /// every other seq must match the loading machine's length (-1).
 pub fn var_seq_max(name: &str) -> isize {
     match name {
-        "events" => 64,                         // NdsScheduler: one per kind
-        "buf" => 1 << 20,                       // Cart: one ROMCTRL block; Mic: its queue
-        "data" => 16 * 1024 * 1024,             // Backup: the save chip
-        "detect" => 64,                         // Backup: bytes held in bkAuto
-        "save" => 1 << 20,                      // Slot2: the GBA cart's save chip
-        "rx" => 256,                            // Wifi: frames being received
-        "bytes" => 1 << 16,                     // AirFrame: one frame
-        "polys" => geometry::MAX_POLYS as isize, // Polygon RAM (either side)
+        "events" => 64,                               // NdsScheduler: one per kind
+        "buf" => 1 << 20,                             // Cart: one ROMCTRL block; Mic: its queue
+        "data" => 16 * 1024 * 1024,                   // Backup: the save chip
+        "detect" => 64,                               // Backup: bytes held in bkAuto
+        "save" => 1 << 20,                            // Slot2: the GBA cart's save chip
+        "rx" => 256,                                  // Wifi: frames being received
+        "bytes" => 1 << 16,                           // AirFrame: one frame
+        "polys" => geometry::MAX_POLYS as isize,      // Polygon RAM (either side)
         "verts" => geometry::MAX_POLYS as isize * 10, // clipped polygons: up to 10 each
-        "fifo" => 1 << 20,                      // GX FIFO: unbounded behind a swap
-        "q" => 16,                              // IPC FIFOs
+        "fifo" => 1 << 20,                            // GX FIFO: unbounded behind a swap
+        "q" => 16,                                    // IPC FIFOs
         _ => -1,
     }
 }
@@ -205,8 +370,19 @@ macro_rules! st_enum {
     )*};
 }
 st_enum!(
-    NdsEvent, NdsButton, FlashState, StorageType, FlashStateFlag, RtcState, TxStage, FrameKind, BackupKind,
-    BackupPhase, IrPhase, EngineId, CardMode,
+    NdsEvent,
+    NdsButton,
+    FlashState,
+    StorageType,
+    FlashStateFlag,
+    RtcState,
+    TxStage,
+    FrameKind,
+    BackupKind,
+    BackupPhase,
+    IrPhase,
+    EngineId,
+    CardMode,
 );
 
 fn enum_low<E: StEnum>() -> isize {
@@ -1822,10 +1998,12 @@ pub fn rom_identity(rom: &[u8]) -> u32 {
     let h = len.min(ROM_ID_HEADER);
     let mut result = fnv1a(&rom[0..h as usize]);
     if len >= 0x30 {
-        let off = (rom[0x20] as u32 | ((rom[0x21] as u32) << 8) | ((rom[0x22] as u32) << 16) | ((rom[0x23] as u32) << 24))
-            as isize;
-        let size = (rom[0x2C] as u32 | ((rom[0x2D] as u32) << 8) | ((rom[0x2E] as u32) << 16) | ((rom[0x2F] as u32) << 24))
-            as isize;
+        let off =
+            (rom[0x20] as u32 | ((rom[0x21] as u32) << 8) | ((rom[0x22] as u32) << 16) | ((rom[0x23] as u32) << 24))
+                as isize;
+        let size =
+            (rom[0x2C] as u32 | ((rom[0x2D] as u32) << 8) | ((rom[0x2E] as u32) << 16) | ((rom[0x2F] as u32) << 24))
+                as isize;
         if off >= ROM_ID_HEADER && off < len {
             let last = len.min(off + size.min(ROM_ID_ARM9)) - 1;
             if last >= off {
@@ -1937,8 +2115,7 @@ fn set_save_dirty(s: &mut Slot2, on: bool) {
 pub fn slot2_identity(n: &Nds) -> u32 {
     let c = gba_cart_ref(&n.slot2);
     let len = if let Some(c) = c { c.rom.len() } else { 0 };
-    let mut result =
-        if len > 0 { fnv1a(&c.unwrap().rom[0..len.min(0xC0)]) } else { fnv1a(&[]) };
+    let mut result = if len > 0 { fnv1a(&c.unwrap().rom[0..len.min(0xC0)]) } else { fnv1a(&[]) };
     result = (result ^ len as u32) * 0x01000193u32;
     result
 }
@@ -2542,10 +2719,7 @@ pub fn load_state_bytes(n: &mut Nds, data: &[u8]) -> bool {
         if sp.rev != NDS_PAYLOAD_VERSION {
             // no older DS revision exists to migrate from yet
             return Err(state_error_kind(
-                &format!(
-                    "DS state payload revision {} is not this build's ({})",
-                    sp.rev, NDS_PAYLOAD_VERSION
-                ),
+                &format!("DS state payload revision {} is not this build's ({})", sp.rev, NDS_PAYLOAD_VERSION),
                 srkIncompatible,
             ));
         }
@@ -2650,8 +2824,21 @@ mod tests {
         covers!(Geometry, walk_geometry, GEO_SKIP);
         // RendererOf is not an nds_struct: its fields by hand (types.rs order)
         let ren_fields = [
-            "color", "px", "regs", "tex_pages", "pal_pages", "zero_page", "mixed", "order", "line_cost", "tc_gen",
-            "tc_pool", "tc_used", "tc_index", "rdlines", "underflow",
+            "color",
+            "px",
+            "regs",
+            "tex_pages",
+            "pal_pages",
+            "zero_page",
+            "mixed",
+            "order",
+            "line_cost",
+            "tc_gen",
+            "tc_pool",
+            "tc_used",
+            "tc_index",
+            "rdlines",
+            "underflow",
         ];
         let mut r = Renderer::default();
         assert_eq!(visited(&mut r, walk_renderer), expected(&ren_fields, RENDER_SKIP));

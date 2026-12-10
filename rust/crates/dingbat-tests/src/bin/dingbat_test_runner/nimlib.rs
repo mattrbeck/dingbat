@@ -76,7 +76,9 @@ pub fn parse_int(s: &str) -> Result<isize, String> {
     let mut v: i64 = 0;
     while i < b.len() {
         if b[i].is_ascii_digit() {
-            v = v.checked_mul(10).and_then(|x| x.checked_add((b[i] - b'0') as i64))
+            v = v
+                .checked_mul(10)
+                .and_then(|x| x.checked_add((b[i] - b'0') as i64))
                 .ok_or_else(|| format!("invalid integer: {}", s))?;
             i += 1;
         } else if b[i] == b'_' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
@@ -121,11 +123,7 @@ pub fn parse_hex_int(s: &str) -> Result<isize, String> {
 /// strutils.toHex(x, len): the low `len` hex digits, upper case.
 pub fn to_hex(x: u64, len: usize) -> String {
     let full = format!("{:016X}", x);
-    if len >= 16 {
-        format!("{:0>width$}", full, width = len)
-    } else {
-        full[16 - len..].to_string()
-    }
+    if len >= 16 { format!("{:0>width$}", full, width = len) } else { full[16 - len..].to_string() }
 }
 
 // ---- std/os paths (posix) ----
@@ -237,8 +235,7 @@ pub fn split_file(path: &str) -> (String, String, String) {
                 name = path[name_pos..].to_string();
             }
             break;
-        } else if b[iu] == b'.' && iu > 0 && iu < b.len() - 1 && b[iu - 1] != b'/'
-            && b[iu + 1] != b'.' && dot_pos == 0
+        } else if b[iu] == b'.' && iu > 0 && iu < b.len() - 1 && b[iu - 1] != b'/' && b[iu + 1] != b'.' && dot_pos == 0
         {
             dot_pos = iu;
         }
@@ -276,11 +273,7 @@ fn search_ext_pos(path: &str) -> isize {
 pub fn change_file_ext(filename: &str, ext: &str) -> String {
     let norm = if ext.is_empty() || ext.starts_with('.') { ext.to_string() } else { format!(".{}", ext) };
     let ext_pos = search_ext_pos(filename);
-    if ext_pos < 0 {
-        format!("{}{}", filename, norm)
-    } else {
-        format!("{}{}", &filename[..ext_pos as usize], norm)
-    }
+    if ext_pos < 0 { format!("{}{}", filename, norm) } else { format!("{}{}", &filename[..ext_pos as usize], norm) }
 }
 
 /// os.splitPath(path).tail
@@ -302,7 +295,11 @@ pub fn parent_dir(path: &str) -> String {
         Some(0) => "/".to_string(),
         Some(p) => n[..p].to_string(),
         None => {
-            if n == ".." || n == "." || n.is_empty() || n.ends_with('/') { String::new() } else { ".".to_string() }
+            if n == ".." || n == "." || n.is_empty() || n.ends_with('/') {
+                String::new()
+            } else {
+                ".".to_string()
+            }
         }
     }
 }
@@ -467,7 +464,11 @@ pub fn walk_dir(dir: &str) -> Vec<(PathComponent, String)> {
         let kind = match entry.file_type() {
             Ok(ft) if ft.is_dir() => pcDir,
             Ok(ft) if ft.is_symlink() => {
-                if std::path::Path::new(&path).is_dir() { pcLinkToDir } else { pcLinkToFile }
+                if std::path::Path::new(&path).is_dir() {
+                    pcLinkToDir
+                } else {
+                    pcLinkToFile
+                }
             }
             _ => pcFile,
         };
@@ -498,10 +499,8 @@ pub fn walk_dir_rec(dir: &str, relative: bool) -> Vec<String> {
 
 /// os.quoteShell (posix).
 pub fn quote_shell(s: &str) -> String {
-    let safe = |c: u8| {
-        matches!(c, b'%' | b'+' | b'-' | b'.' | b'/' | b'_' | b':' | b'=' | b'@')
-            || c.is_ascii_alphanumeric()
-    };
+    let safe =
+        |c: u8| matches!(c, b'%' | b'+' | b'-' | b'.' | b'/' | b'_' | b':' | b'=' | b'@') || c.is_ascii_alphanumeric();
     if s.is_empty() {
         "''".to_string()
     } else if s.bytes().all(safe) {

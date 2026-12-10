@@ -248,8 +248,7 @@ pub fn apu_rebase(gba: &mut Gba, base: CycleCount) {
         gba.apu.channel1.kill_at -= base;
     }
     if gba.apu.power_on_at != GBA_NO_STEP {
-        gba.apu.power_on_at =
-            if gba.apu.power_on_at >= base { gba.apu.power_on_at - base } else { GBA_NO_STEP };
+        gba.apu.power_on_at = if gba.apu.power_on_at >= base { gba.apu.power_on_at - base } else { GBA_NO_STEP };
     }
     gba.apu.dma_channels.last_update_cycle[0] -= base as i64;
     gba.apu.dma_channels.last_update_cycle[1] -= base as i64;
@@ -437,11 +436,8 @@ pub fn get_sample(gba: &mut Gba) {
     let psg_left = ((psg_sound_left as i32) * ((l.left_volume() as i32) + 1)) >> shift;
     let psg_right = ((psg_sound_right as i32) * ((l.right_volume() as i32) + 1)) >> shift;
     let (mut raw_dma_a, mut raw_dma_b) = dma_channels_get_amplitude(gba);
-    let mp2k_subst = gba.mp2k_hle
-        && gba.mp2k.is_some()
-        && gba.mp2k_ref().engaged
-        && !gba.mp2k_ref().fifo_foreign
-        && mixer_live(gba);
+    let mp2k_subst =
+        gba.mp2k_hle && gba.mp2k.is_some() && gba.mp2k_ref().engaged && !gba.mp2k_ref().fifo_foreign && mixer_live(gba);
     let mp2k_watch = gba.mp2k_hle
         && gba.mp2k.is_some()
         && gba.mp2k_ref().engaged
@@ -526,8 +522,7 @@ pub fn get_sample(gba: &mut Gba) {
     let dma_a_scaled = (dma_a as i32) << h.dma_sound_a_volume();
     let dma_b_scaled = (dma_b as i32) << h.dma_sound_b_volume();
     let dma_left = dma_a_scaled * (h.dma_sound_a_left() as i32) + dma_b_scaled * (h.dma_sound_b_left() as i32);
-    let dma_right =
-        dma_a_scaled * (h.dma_sound_a_right() as i32) + dma_b_scaled * (h.dma_sound_b_right() as i32);
+    let dma_right = dma_a_scaled * (h.dma_sound_a_right() as i32) + dma_b_scaled * (h.dma_sound_b_right() as i32);
     let fine_ga = if apu.channel_mask[4] { (1i32 << (h.dma_sound_a_volume() as isize)) as f32 } else { 0.0f32 };
     let fine_gb = if apu.channel_mask[5] { (1i32 << (h.dma_sound_b_volume() as isize)) as f32 } else { 0.0f32 };
     let fine_left = fine_a * fine_ga * (h.dma_sound_a_left() as f32) + fine_b * fine_gb * (h.dma_sound_b_left() as f32);
@@ -681,15 +676,13 @@ pub fn apu_write(gba: &mut Gba, io_addr: u32, value: u8) {
     } else {
         match io_addr {
             0x80 => {
-                gba.apu.soundcnt_l =
-                    SOUNDCNT_L((gba.apu.soundcnt_l.0 & 0xFF00u16) | ((value as u16) & 0x77u16));
+                gba.apu.soundcnt_l = SOUNDCNT_L((gba.apu.soundcnt_l.0 & 0xFF00u16) | ((value as u16) & 0x77u16));
             }
             0x81 => {
                 gba.apu.soundcnt_l = SOUNDCNT_L((gba.apu.soundcnt_l.0 & 0x00FFu16) | ((value as u16) << 8));
             }
             0x82 => {
-                gba.apu.soundcnt_h =
-                    SOUNDCNT_H((gba.apu.soundcnt_h.0 & 0xFF00u16) | ((value as u16) & 0x0Fu16));
+                gba.apu.soundcnt_h = SOUNDCNT_H((gba.apu.soundcnt_h.0 & 0xFF00u16) | ((value as u16) & 0x0Fu16));
             }
             0x83 => {
                 if bit(value, 3) {
@@ -698,8 +691,7 @@ pub fn apu_write(gba: &mut Gba, io_addr: u32, value: u8) {
                 if bit(value, 7) {
                     fifo_reset(gba, 1, true);
                 }
-                gba.apu.soundcnt_h =
-                    SOUNDCNT_H((gba.apu.soundcnt_h.0 & 0x00FFu16) | (((value as u16) & 0x77u16) << 8));
+                gba.apu.soundcnt_h = SOUNDCNT_H((gba.apu.soundcnt_h.0 & 0x00FFu16) | (((value as u16) & 0x77u16) << 8));
             }
             0x84 => {
                 if (value & 0x80) == 0 && gba.apu.sound_enabled {

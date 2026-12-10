@@ -12,7 +12,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::nds::cpu::{
-    arm_fixed, exec_arm_k, exec_thumb_k, mode, new_arm_cpu, set_cpsr, step, thumb, thumb_fixed, FLAG_Q, FLAG_T,
+    FLAG_Q, FLAG_T, arm_fixed, exec_arm_k, exec_thumb_k, mode, new_arm_cpu, set_cpsr, step, thumb, thumb_fixed,
 };
 use dingbat_core::nds::types::*;
 use std::cell::Cell;

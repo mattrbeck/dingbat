@@ -9,7 +9,7 @@
 
 use dingbat_desktop::sys::imgui::*;
 use dingbat_desktop::sys::imgui_sdl3::ImGui_ImplSDL3_NewFrame;
-use dingbat_desktop::sys::sdl::{self, SDL_Event, SDL_INIT_EVENTS, SDL_INIT_VIDEO, EventExt};
+use dingbat_desktop::sys::sdl::{self, EventExt, SDL_Event, SDL_INIT_EVENTS, SDL_INIT_VIDEO};
 
 fn main() {
     let mut fails = 0;

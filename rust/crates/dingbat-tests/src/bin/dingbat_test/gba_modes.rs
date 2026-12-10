@@ -95,11 +95,7 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
         if fb_ok { " MATCH" } else { " MISMATCH" }
     );
     println!("ROUNDTRIP full state:  {}", if state_ok { "MATCH" } else { "MISMATCH" });
-    if fb_ok && state_ok {
-        0
-    } else {
-        1
-    }
+    if fb_ok && state_ok { 0 } else { 1 }
 }
 
 // --- linktest ROM helpers (tests/roms/linktest.s EWRAM contract) ---
@@ -153,10 +149,7 @@ pub fn check_linktest_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         );
     }
     let irqs = ew16(g, 0x808);
-    check(
-        irqs == LINKTEST_ROUNDS as u16,
-        format!("{who} serial IRQ count: got {irqs}, expected {LINKTEST_ROUNDS}"),
-    );
+    check(irqs == LINKTEST_ROUNDS as u16, format!("{who} serial IRQ count: got {irqs}, expected {LINKTEST_ROUNDS}"));
     failures
 }
 
@@ -180,10 +173,7 @@ pub fn check_normlink_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
     // Internal-clock bit (SIOCNT bit 0): set on the master, clear on the slave.
     let ictl = ew16(g, 0x804) & 0x0001u16;
     let expected_ictl = if unit == 0 { 0x0001u16 } else { 0x0000u16 };
-    check(
-        ictl == expected_ictl,
-        format!("{who} internal-clock bit: got {ictl}, expected {expected_ictl}"),
-    );
+    check(ictl == expected_ictl, format!("{who} internal-clock bit: got {ictl}, expected {expected_ictl}"));
     for k in 0..NORMLINK_ROUNDS {
         let got = ew16(g, k * 2);
         let expected = (if unit == 0 { 0xD0u16 } else { 0xC0u16 }) | k as u16;
@@ -197,10 +187,7 @@ pub fn check_normlink_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         );
     }
     let irqs = ew16(g, 0x808);
-    check(
-        irqs == NORMLINK_ROUNDS as u16,
-        format!("{who} serial IRQ count: got {irqs}, expected {NORMLINK_ROUNDS}"),
-    );
+    check(irqs == NORMLINK_ROUNDS as u16, format!("{who} serial IRQ count: got {irqs}, expected {NORMLINK_ROUNDS}"));
     failures
 }
 
@@ -219,10 +206,7 @@ pub fn check_norm32link_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
     let who = if unit == 0 { "master" } else { "slave" };
     let ictl = ew16(g, 0x804) & 0x0001u16;
     let expected_ictl = if unit == 0 { 0x0001u16 } else { 0x0000u16 };
-    check(
-        ictl == expected_ictl,
-        format!("{who} internal-clock bit: got {ictl}, expected {expected_ictl}"),
-    );
+    check(ictl == expected_ictl, format!("{who} internal-clock bit: got {ictl}, expected {expected_ictl}"));
     for k in 0..NORMLINK_ROUNDS {
         let got = ew32(g, k * 4);
         let expected = (if unit == 0 { 0x5A5A0000u32 } else { 0xA5A50000u32 }) | k as u32;
@@ -236,10 +220,7 @@ pub fn check_norm32link_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         );
     }
     let irqs = ew16(g, 0x808);
-    check(
-        irqs == NORMLINK_ROUNDS as u16,
-        format!("{who} serial IRQ count: got {irqs}, expected {NORMLINK_ROUNDS}"),
-    );
+    check(irqs == NORMLINK_ROUNDS as u16, format!("{who} serial IRQ count: got {irqs}, expected {NORMLINK_ROUNDS}"));
     failures
 }
 
@@ -397,11 +378,7 @@ pub fn fuzzarm_done_addr(rom_path: &str) -> u32 {
         }
         off += 4;
     }
-    if hits == 1 {
-        found
-    } else {
-        0
-    }
+    if hits == 1 { found } else { 0 }
 }
 
 /// The test count, read out of the image: `run_tests` opens with
@@ -414,7 +391,10 @@ pub fn fuzzarm_test_count(rom_path: &str) -> isize {
         Err(_) => return 0,
     };
     let word = |off: usize| -> u32 {
-        (data[off] as u32) | ((data[off + 1] as u32) << 8) | ((data[off + 2] as u32) << 16) | ((data[off + 3] as u32) << 24)
+        (data[off] as u32)
+            | ((data[off + 1] as u32) << 8)
+            | ((data[off + 2] as u32) << 16)
+            | ((data[off + 3] as u32) << 24)
     };
     let mut off = 0usize;
     while off + 24 <= data.len() {
@@ -591,7 +571,8 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
         }
         groups.sort_by(|a, b| b.1.cmp(&a.1));
         stderr_line(
-            format!("  --- FuzzARM failure classes ({} failures, {} classes) ---", fails.len(), groups.len()).as_bytes(),
+            format!("  --- FuzzARM failure classes ({} failures, {} classes) ---", fails.len(), groups.len())
+                .as_bytes(),
         );
         for (key, n) in &groups {
             let mut line = format!("  {:>6}  ", n).into_bytes();

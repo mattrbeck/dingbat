@@ -213,7 +213,11 @@ fn main() {
         let (ops, err) = parse_cheat(cpGBA, "7881A409 E2026E0C\n8E883EFF 92E9660D", cfAuto);
         check!(failures, "Emerald WTW parses", err.len() == 0 && ops.len() == 1);
         check!(failures, "is a ROM patch", ops.len() == 1 && ops[0].action == caRomPatch);
-        check!(failures, format!("patch addr 0x08092C06 (got {:08X})", ops[0].address), ops[0].address == 0x08092C06u32);
+        check!(
+            failures,
+            format!("patch addr 0x08092C06 (got {:08X})", ops[0].address),
+            ops[0].address == 0x08092C06u32
+        );
         check!(
             failures,
             format!("patch value 0x2000 width 2 (got {:04X}/{})", ops[0].value, ops[0].width),
@@ -260,11 +264,7 @@ fn main() {
         // code)": a KEYINPUT gate on the buttons in yyyy (active low).
         let (ops, err) = parse_cheat(cpGBA, "D0000020 0300", cfAuto);
         check!(failures, "CB joypad gate parses", err.len() == 0 && ops.len() == 1);
-        check!(
-            failures,
-            "gate on L+R",
-            ops[0].action == caIfButtons && ops[0].value == 0x0300 && ops[0].skip == 1
-        );
+        check!(failures, "gate on L+R", ops[0].action == caIfButtons && ops[0].value == 0x0300 && ops[0].skip == 1);
     }
     {
         // Pokémon Emerald 99 Rare Candies in PC (published CodeBreaker):
@@ -458,7 +458,11 @@ fn main() {
         let (ops, err) = parse_cheat(cpGBA, "42305008 00000063", cfGbaRaw);
         check!(failures, "indirect parses", err.len() == 0 && ops.len() == 1);
         check!(failures, "action indirect", ops[0].action == caIndirect);
-        check!(failures, format!("pointer addr 0x03005008 (got {:08X})", ops[0].address), ops[0].address == 0x03005008u32);
+        check!(
+            failures,
+            format!("pointer addr 0x03005008 (got {:08X})", ops[0].address),
+            ops[0].address == 0x03005008u32
+        );
         check!(failures, "width 2", ops[0].width == 2);
         check!(failures, "value 0x63", ops[0].value == 0x63);
         // Apply: pointer at 0x03005008 -> 0x02001000; the write must land there.
@@ -483,7 +487,11 @@ fn main() {
             "emits gate + write",
             ops.len() == 2 && ops[0].action == caIfButtons && ops[1].action == caWrite16
         );
-        check!(failures, format!("write addr 0x02001000 (got {:08X})", ops[1].address), ops[1].address == 0x02001000u32);
+        check!(
+            failures,
+            format!("write addr 0x02001000 (got {:08X})", ops[1].address),
+            ops[1].address == 0x02001000u32
+        );
         let mut eng = new_cheat_engine(cpGBA);
         eng.cheats.push(Cheat { enabled: true, ops, ..Cheat::default() });
         // KEYINPUT 0x04000130 is active-low. L=bit9(0x200), R=bit8(0x100).
@@ -551,7 +559,12 @@ fn main() {
     println!("== serialize / deserialize round-trip ==");
     {
         let mut eng = new_cheat_engine(cpGB);
-        eng.cheats.push(Cheat { name: "Money".to_string(), codes: "019947D3".to_string(), enabled: true, ..Cheat::default() });
+        eng.cheats.push(Cheat {
+            name: "Money".to_string(),
+            codes: "019947D3".to_string(),
+            enabled: true,
+            ..Cheat::default()
+        });
         eng.cheats.push(Cheat {
             name: "GG lives".to_string(),
             codes: "010-178-CE1".to_string(),

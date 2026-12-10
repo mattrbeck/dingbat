@@ -445,7 +445,13 @@ fn str_(code: &mut Vec<u32>, rd: isize, rn: isize, off: u32) {
 }
 fn store(code: &mut Vec<u32>, s: GbaStore) {
     // r4/r6/r7 cover offsets 0x000-0x0FF / 0x100-0x1FF / 0x200-0x2FF
-    let base = if s.off >= 0x200 { 7 } else if s.off >= 0x100 { 6 } else { 4 };
+    let base = if s.off >= 0x200 {
+        7
+    } else if s.off >= 0x100 {
+        6
+    } else {
+        4
+    };
     let off = s.off & 0xFF;
     load(code, 5, s.val);
     if s.width == 4 {

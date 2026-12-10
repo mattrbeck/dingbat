@@ -9,8 +9,8 @@
 
 #![allow(non_snake_case)]
 
+use crate::nds::geometry::{MAX_POLYS, floor_div};
 use crate::nds::*;
-use crate::nds::geometry::{floor_div, MAX_POLYS};
 
 pub const NO_ID: u8 = 0xFF;
 pub const FLAG_FOG: u8 = 1;
@@ -136,7 +136,13 @@ pub fn pal16<const S: usize>(r: &RendererOf<S>, vram: &Vram, a: isize) -> u32 {
 #[inline(always)]
 pub fn wrap_coord(c: isize, size: isize, repeat: bool, fmask: isize) -> isize {
     if !repeat {
-        return if c < 0 { 0 } else if c > size - 1 { size - 1 } else { c };
+        return if c < 0 {
+            0
+        } else if c > size - 1 {
+            size - 1
+        } else {
+            c
+        };
     }
     let m = c & (size - 1);
     if (c & size) != 0 { m ^ fmask } else { m }
@@ -174,19 +180,11 @@ pub fn texel_uv<const S: usize>(r: &RendererOf<S>, vram: &Vram, tex: u32, pltt: 
         }
         3 => {
             let idx = (tex8(r, vram, base + (i >> 1)) >> ((i & 1) * 4)) & 15;
-            if idx == 0 && zero_clear {
-                0u32
-            } else {
-                rgb6(pal16(r, vram, pbase + idx as isize * 2)) | (31u32 << 24)
-            }
+            if idx == 0 && zero_clear { 0u32 } else { rgb6(pal16(r, vram, pbase + idx as isize * 2)) | (31u32 << 24) }
         }
         4 => {
             let idx = tex8(r, vram, base + i);
-            if idx == 0 && zero_clear {
-                0u32
-            } else {
-                rgb6(pal16(r, vram, pbase + idx as isize * 2)) | (31u32 << 24)
-            }
+            if idx == 0 && zero_clear { 0u32 } else { rgb6(pal16(r, vram, pbase + idx as isize * 2)) | (31u32 << 24) }
         }
         5 => {
             let blk = base + ((v >> 2) * (sw >> 2) + (u >> 2)) * 4;
@@ -347,16 +345,8 @@ pub fn make_edge(sx: &[i32], sy: &[i32], a: isize, b: isize) -> Edge {
         core::mem::swap(&mut a, &mut b);
     }
     let (au, bu) = (a as usize, b as usize);
-    let mut result = Edge {
-        x0: sx[au],
-        y0: sy[au],
-        x1: sx[bu],
-        y1: sy[bu],
-        a: a as i32,
-        b: b as i32,
-        fwd,
-        ..Default::default()
-    };
+    let mut result =
+        Edge { x0: sx[au], y0: sy[au], x1: sx[bu], y1: sy[bu], a: a as i32, b: b as i32, fwd, ..Default::default() };
     let dx = (sx[bu] - sx[au]) as i64;
     let dy = (sy[bu] - sy[au]) as i64;
     result.slope = if dx.abs() == dy {
@@ -481,7 +471,14 @@ pub fn edge_end(e: &Edge, va: &[VAttr], y: isize, x: i32) -> EndAttr {
 
 #[inline(always)]
 pub fn blend_texel<const S: usize>(
-    r: &RendererOf<S>, c: &PolyCtx, textured: bool, mode: u32, vr: i32, vg: i32, vb: i32, tx: u32,
+    r: &RendererOf<S>,
+    c: &PolyCtx,
+    textured: bool,
+    mode: u32,
+    vr: i32,
+    vg: i32,
+    vb: i32,
+    tx: u32,
 ) -> u32 {
     let av = c.alpha;
     let (tr, tg, tb, ta): (i32, i32, i32, i32);
@@ -504,12 +501,7 @@ pub fn blend_texel<const S: usize>(
             if ta == 31 {
                 return pack(tr, tg, tb, av);
             }
-            pack(
-                (tr * ta + vr * (31 - ta)) >> 5,
-                (tg * ta + vg * (31 - ta)) >> 5,
-                (tb * ta + vb * (31 - ta)) >> 5,
-                av,
-            )
+            pack((tr * ta + vr * (31 - ta)) >> 5, (tg * ta + vg * (31 - ta)) >> 5, (tb * ta + vb * (31 - ta)) >> 5, av)
         }
         2 => {
             let sc = rgb6(reg16(r, 0x380 + (vr >> 1) as isize * 2));
@@ -599,8 +591,17 @@ pub fn kf(K: isize, yes: isize, no: isize, dyn_: bool) -> bool {
 
 #[inline(always)]
 pub fn plot_k<const S: usize, const K: isize>(
-    r: &mut RendererOf<S>, vram: &Vram, c: &PolyCtx, x: isize, y: isize, L: &EndAttr, R: &EndAttr,
-    sp: &mut SpanStep, edge: bool, cov: i32, role: u8,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    c: &PolyCtx,
+    x: isize,
+    y: isize,
+    L: &EndAttr,
+    R: &EndAttr,
+    sp: &mut SpanStep,
+    edge: bool,
+    cov: i32,
+    role: u8,
 ) {
     let simple = (K & K_SIMPLE) != 0;
     let textured = kf(K, K_TEX, K_UNTEX, c.textured);
@@ -643,14 +644,10 @@ pub fn plot_k<const S: usize, const K: isize>(
         }
     };
     let dv = if kf(K, K_WBUF, K_ZBUF, c.wbuffer) { w } else { z };
-    let dval =
-        if (K & K_INR) != 0 { dv as u32 } else { core::cmp::max(0i64, core::cmp::min(dv, 0xFF_FFFFi64)) as u32 };
+    let dval = if (K & K_INR) != 0 { dv as u32 } else { core::cmp::max(0i64, core::cmp::min(dv, 0xFF_FFFFi64)) as u32 };
     let old = r.px[i].depth;
-    let mut pass = if !simple && (c.attr & 0x4000) != 0 {
-        (dval as i64 - old as i64).abs() <= 0x200
-    } else {
-        dval < old
-    };
+    let mut pass =
+        if !simple && (c.attr & 0x4000) != 0 { (dval as i64 - old as i64).abs() <= 0x200 } else { dval < old };
     if !simple && c.curse && role != 0 && r.px[i].opaque_id == c.id && r.px[i].trans_id == NO_ID {
         let was = r.px[i].flags;
         if (role == ROLE_LEFT && (was & ROLE_RIGHT) != 0) || (role == ROLE_TOP && (was & ROLE_BOTTOM) != 0) {
@@ -760,29 +757,61 @@ macro_rules! by_kind {
         } else if $c.textured {
             if $sp.eqw {
                 if $c.aa {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_AA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_AA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_AA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_AA | K_ZBUF)
+                    }
                 } else {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_NOAA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_NOAA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_NOAA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_EQW | K_NOAA | K_ZBUF)
+                    }
                 }
             } else {
                 if $c.aa {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_AA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_AA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_AA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_AA | K_ZBUF)
+                    }
                 } else {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_NOAA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_NOAA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_NOAA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_TEX | K_PERSP | K_NOAA | K_ZBUF)
+                    }
                 }
             }
         } else {
             if $sp.eqw {
                 if $c.aa {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_AA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_AA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_AA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_AA | K_ZBUF)
+                    }
                 } else {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_NOAA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_NOAA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_NOAA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_EQW | K_NOAA | K_ZBUF)
+                    }
                 }
             } else {
                 if $c.aa {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_AA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_AA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_AA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_AA | K_ZBUF)
+                    }
                 } else {
-                    if $c.wbuffer { $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_NOAA | K_WBUF) } else { $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_NOAA | K_ZBUF) }
+                    if $c.wbuffer {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_NOAA | K_WBUF)
+                    } else {
+                        $go!(K_SIMPLE | $kin | K_UNTEX | K_PERSP | K_NOAA | K_ZBUF)
+                    }
                 }
             }
         }
@@ -790,8 +819,17 @@ macro_rules! by_kind {
 }
 
 pub fn plot<const S: usize>(
-    r: &mut RendererOf<S>, vram: &Vram, c: &PolyCtx, x: isize, y: isize, L: &EndAttr, R: &EndAttr,
-    sp: &mut SpanStep, edge: bool, cov: i32, role: u8,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    c: &PolyCtx,
+    x: isize,
+    y: isize,
+    L: &EndAttr,
+    R: &EndAttr,
+    sp: &mut SpanStep,
+    edge: bool,
+    cov: i32,
+    role: u8,
 ) {
     macro_rules! go {
         ($k:expr) => {
@@ -802,8 +840,17 @@ pub fn plot<const S: usize>(
 }
 
 pub fn fill_k<const S: usize, const K: isize>(
-    r: &mut RendererOf<S>, vram: &Vram, c: &PolyCtx, y: isize, x0: isize, x1: isize, L: &EndAttr, R: &EndAttr,
-    sp: &mut SpanStep, edge: bool, role: u8,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    c: &PolyCtx,
+    y: isize,
+    x0: isize,
+    x1: isize,
+    L: &EndAttr,
+    R: &EndAttr,
+    sp: &mut SpanStep,
+    edge: bool,
+    role: u8,
 ) {
     let cl = c.clone();
     let ll = L.clone();
@@ -816,8 +863,17 @@ pub fn fill_k<const S: usize, const K: isize>(
 }
 
 pub fn fill<const S: usize>(
-    r: &mut RendererOf<S>, vram: &Vram, c: &PolyCtx, y: isize, x0: isize, x1: isize, L: &EndAttr, R: &EndAttr,
-    sp: &mut SpanStep, edge: bool, role: u8,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    c: &PolyCtx,
+    y: isize,
+    x0: isize,
+    x1: isize,
+    L: &EndAttr,
+    R: &EndAttr,
+    sp: &mut SpanStep,
+    edge: bool,
+    role: u8,
 ) {
     if x0 >= x1 {
         return;
@@ -861,7 +917,12 @@ pub fn charge<const S: usize>(r: &mut RendererOf<S>, y: isize, x0: isize, x1: is
 }
 
 pub fn draw_polygon<const S: usize, const P: bool>(
-    r: &mut RendererOf<S>, vram: &Vram, poly: &Polygon, verts: &[Vertex], disp3dcnt: u32, wbuffer: bool,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    poly: &Polygon,
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    wbuffer: bool,
 ) {
     let WS = W * S as isize;
     let HS = H * S as isize;
@@ -1317,7 +1378,12 @@ pub fn budget<const S: usize>(r: &mut RendererOf<S>) {
 }
 
 pub fn render_frame_body<const S: usize>(
-    r: &mut RendererOf<S>, vram: &Vram, polys: &[Polygon], verts: &[Vertex], disp3dcnt: u32, swap_param: u32,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    polys: &[Polygon],
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    swap_param: u32,
 ) {
     build_pages(r, vram);
     clear(r, vram, disp3dcnt);
@@ -1367,14 +1433,24 @@ pub fn render_frame_body<const S: usize>(
 }
 
 pub fn render_frame<const S: usize>(
-    r: &mut RendererOf<S>, vram: &Vram, polys: &[Polygon], verts: &[Vertex], disp3dcnt: u32, swap_param: u32,
+    r: &mut RendererOf<S>,
+    vram: &Vram,
+    polys: &[Polygon],
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    swap_param: u32,
 ) {
     // PORT: dropped when defined(r3dprof)
     render_frame_body(r, vram, polys, verts, disp3dcnt, swap_param);
 }
 
 pub fn render_costs(
-    r: &mut Renderer, vram: &Vram, polys: &[Polygon], verts: &[Vertex], disp3dcnt: u32, swap_param: u32,
+    r: &mut Renderer,
+    vram: &Vram,
+    polys: &[Polygon],
+    verts: &[Vertex],
+    disp3dcnt: u32,
+    swap_param: u32,
 ) {
     for y in 0..H as usize {
         r.line_cost[y] = 0;

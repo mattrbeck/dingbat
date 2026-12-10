@@ -15,11 +15,7 @@ fn check(cond: bool, name: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", name);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            name,
-            if detail.len() > 0 { format!("  {}", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", name, if detail.len() > 0 { format!("  {}", detail) } else { String::new() });
         failures.with(|f| f.set(f.get() + 1));
     }
 }
@@ -217,8 +213,8 @@ fn synthetic() {
         write_half_internal(g, IO + 0x08, 0x1F00);
         write_half_internal(g, IO + 0x0C, 0x5084);
         for r in [
-            0x10u32, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x1C, 0x1E, 0x22, 0x24, 0x32, 0x34, 0x40, 0x42,
-            0x44, 0x46, 0x48, 0x4A, 0x4C, 0x50, 0x52, 0x54,
+            0x10u32, 0x12, 0x14, 0x16, 0x18, 0x1A, 0x1C, 0x1E, 0x22, 0x24, 0x32, 0x34, 0x40, 0x42, 0x44, 0x46, 0x48,
+            0x4A, 0x4C, 0x50, 0x52, 0x54,
         ] {
             write_half_internal(g, IO + r, 0);
         }
@@ -334,10 +330,8 @@ fn main() {
             roms.push(item.to_string());
         }
     }
-    let frames: isize = std::env::var("DINGBAT_RENDER_SKIP_FRAMES")
-        .unwrap_or_else(|_| "300".to_string())
-        .parse()
-        .unwrap();
+    let frames: isize =
+        std::env::var("DINGBAT_RENDER_SKIP_FRAMES").unwrap_or_else(|_| "300".to_string()).parse().unwrap();
     for r in &roms {
         run_rom(r, frames);
     }

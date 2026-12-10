@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{reg_dump, set_cpsr, set_mode_sp, step, FLAG_F, FLAG_I, FLAG_T};
+use dingbat_core::nds::cpu::{FLAG_F, FLAG_I, FLAG_T, reg_dump, set_cpsr, set_mode_sp, step};
 use dingbat_core::nds::nds::{new_nds, run_until};
 use dingbat_core::nds::types::*;
 use std::cell::{Cell, RefCell};
@@ -258,10 +258,10 @@ struct Case {
     setup: Setup,
     windows: Vec<(u32, isize)>,
     readback: Readback,
-    ignore: u32,                  // registers (16 = cpsr) not compared with the real BIOS (bit set)
-    expect_mem: Vec<Vec<u8>>,     // HLE-only check, per window (empty = skip)
+    ignore: u32,                    // registers (16 = cpsr) not compared with the real BIOS (bit set)
+    expect_mem: Vec<Vec<u8>>,       // HLE-only check, per window (empty = skip)
     expect_regs: Vec<(isize, u32)>, // HLE-only check (16 = cpsr)
-    watch: Vec<Watch>,            // memory words read back after the run, and what the HLE must leave in them
+    watch: Vec<Watch>,              // memory words read back after the run, and what the HLE must leave in them
     expect_return: bool,
 }
 
@@ -335,8 +335,7 @@ fn run_case(c: &Case, hle: bool) -> Outcome {
     if let Some(setup) = &c.setup {
         setup(&mut n);
     }
-    let mut result =
-        if c.arm9 { run_cpu::<Arm9Bus>(&mut n, c, CODE9) } else { run_cpu::<Arm7Bus>(&mut n, c, CODE7) };
+    let mut result = if c.arm9 { run_cpu::<Arm9Bus>(&mut n, c, CODE9) } else { run_cpu::<Arm7Bus>(&mut n, c, CODE7) };
     for &(a, len) in &c.windows {
         result.mem.push(get(&mut n, a, len));
     }
@@ -439,7 +438,14 @@ fn run(c: &Case) {
 }
 
 fn base_case(name: &str, arm9: bool, num: u32) -> Case {
-    Case { name: name.to_string(), arm9: arm9, num: num, regs: default_regs(), expect_return: true, ..Default::default() }
+    Case {
+        name: name.to_string(),
+        arm9: arm9,
+        num: num,
+        regs: default_regs(),
+        expect_return: true,
+        ..Default::default()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -623,14 +629,23 @@ fn huff_stream(size: isize, bits: isize) -> (Vec<u8>, Vec<u8>) {
 /// always-null close) and +0x180 (the open at +0x80).
 fn install_callbacks(n: &mut Nds) {
     let code = [
-        0xE5900000u32, 0xE12FFF1Eu32, // open: ldr r0,[r0]
-        0xE58F0004u32, 0xE3A00000u32, 0xE12FFF1Eu32, 0, // close
-        0xE5D00000u32, 0xE12FFF1Eu32, // get8
-        0xE1D000B0u32, 0xE12FFF1Eu32, // get16
-        0xE5900000u32, 0xE12FFF1Eu32, // get32
+        0xE5900000u32,
+        0xE12FFF1Eu32, // open: ldr r0,[r0]
+        0xE58F0004u32,
+        0xE3A00000u32,
+        0xE12FFF1Eu32,
+        0, // close
+        0xE5D00000u32,
+        0xE12FFF1Eu32, // get8
+        0xE1D000B0u32,
+        0xE12FFF1Eu32, // get16
+        0xE5900000u32,
+        0xE12FFF1Eu32, // get32
         0x47707800u32, // thumb get8
-        0xE3E00000u32, 0xE12FFF1Eu32, // open -> -1
-        0xE3E00000u32, 0xE12FFF1Eu32, // close -> -1
+        0xE3E00000u32,
+        0xE12FFF1Eu32, // open -> -1
+        0xE3E00000u32,
+        0xE12FFF1Eu32, // close -> -1
     ];
     for (i, &w) in code.iter().enumerate() {
         w32(n, CB + (i * 4) as u32, w);
@@ -674,10 +689,20 @@ fn flags_addr(arm9: bool) -> u32 {
 /// in the word below it.
 fn install_irq_handler(n: &mut Nds, arm9: bool) {
     let code = [
-        0xE3A0C301u32, 0xE59C1210u32, 0xE59C2214u32, 0xE0011002u32,
-        0xE58C1214u32, 0xE59F0018u32, 0xE5902000u32, 0xE1822001u32,
-        0xE5802000u32, 0xE5102004u32, 0xE2822001u32, 0xE5002004u32,
-        0xE12FFF1Eu32, flags_addr(arm9),
+        0xE3A0C301u32,
+        0xE59C1210u32,
+        0xE59C2214u32,
+        0xE0011002u32,
+        0xE58C1214u32,
+        0xE59F0018u32,
+        0xE5902000u32,
+        0xE1822001u32,
+        0xE5802000u32,
+        0xE5102004u32,
+        0xE2822001u32,
+        0xE5002004u32,
+        0xE12FFF1Eu32,
+        flags_addr(arm9),
     ];
     let base = HANDLER + if arm9 { 0u32 } else { 0x100u32 };
     for (i, &w) in code.iter().enumerate() {
@@ -708,11 +733,7 @@ fn start_timer0(n: &mut Nds, arm9: bool) {
 }
 
 fn set_ime(n: &mut Nds, arm9: bool, v: u32) {
-    if arm9 {
-        w32(n, 0x04000208u32, v)
-    } else {
-        w32_7(n, 0x04000208u32, v)
-    }
+    if arm9 { w32(n, 0x04000208u32, v) } else { w32_7(n, 0x04000208u32, v) }
 }
 
 /// Check word, handler call count, IME, IF.
@@ -755,56 +776,56 @@ fn log_addr(arm9: bool) -> u32 {
 /// above it and the call count irq_words reads the word below.
 fn install_probe_handler(n: &mut Nds, arm9: bool, check_word: u32) {
     let code = [
-        0xE92D5FFFu32, // stmfd sp!, {r0-r12, lr}
-        0xE10F8000u32, // mrs   r8, cpsr
-        0xE14F9000u32, // mrs   r9, spsr
-        0xE59F40B4u32, // ldr   r4, log
-        0xE5945000u32, // ldr   r5, [r4]
-        0xE2856001u32, // add   r6, r5, #1
-        0xE5846000u32, // str   r6, [r4]           ; calls
-        0xE3550000u32, // cmp   r5, #0
-        0x1A00001Au32, // bne   ack                ; only the first call logs
-        0xE5848038u32, // str   r8, [r4, #56]      ; cpsr
-        0xE584903Cu32, // str   r9, [r4, #60]      ; spsr
-        0xE28DA038u32, // add   r10, sp, #56
-        0xE584A040u32, // str   r10, [r4, #64]     ; sp_irq at entry
-        0xE3A05000u32, // mov   r5, #0
-        0xE79D6105u32, // 1: ldr r6, [sp, r5, lsl #2]
-        0xE0847105u32, // add   r7, r4, r5, lsl #2
-        0xE5876004u32, // str   r6, [r7, #4]       ; r0-r12
-        0xE2855001u32, // add   r5, r5, #1
-        0xE355000Du32, // cmp   r5, #13
-        0xBAFFFFF9u32, // blt   1b
-        0xE3A05000u32, // mov   r5, #0
-        0xE79A6105u32, // 2: ldr r6, [r10, r5, lsl #2]
-        0xE0847105u32, // add   r7, r4, r5, lsl #2
-        0xE5876044u32, // str   r6, [r7, #68]      ; the BIOS's six words
-        0xE2855001u32, // add   r5, r5, #1
-        0xE3550006u32, // cmp   r5, #6
-        0xBAFFFFF9u32, // blt   2b
-        0xE3C8601Fu32, // bic   r6, r8, #0x1F
-        0xE3866013u32, // orr   r6, r6, #0x13
-        0xE121F006u32, // msr   cpsr_c, r6         ; Supervisor
-        0xE584D05Cu32, // str   sp, [r4, #92]
-        0xE584E060u32, // str   lr, [r4, #96]
-        0xE386601Fu32, // orr   r6, r6, #0x1F
-        0xE121F006u32, // msr   cpsr_c, r6         ; System
-        0xE584D064u32, // str   sp, [r4, #100]
-        0xE121F008u32, // msr   cpsr_c, r8         ; back to IRQ
-        0xE3A0C301u32, // ack: mov r12, #0x04000000
-        0xE59C1210u32, // ldr   r1, [r12, #0x210]
-        0xE59C2214u32, // ldr   r2, [r12, #0x214]
-        0xE0011002u32, // and   r1, r1, r2
-        0xE58C1214u32, // str   r1, [r12, #0x214]  ; acknowledge IE & IF
-        0xE59F0020u32, // ldr   r0, check
-        0xE5902000u32, // ldr   r2, [r0]
-        0xE1822001u32, // orr   r2, r2, r1
-        0xE5802000u32, // str   r2, [r0]           ; into the check word
-        0xE5102004u32, // ldr   r2, [r0, #-4]
-        0xE2822001u32, // add   r2, r2, #1
-        0xE5002004u32, // str   r2, [r0, #-4]      ; irq_words' call count
-        0xE8BD5FFFu32, // ldmfd sp!, {r0-r12, lr}
-        0xE12FFF1Eu32, // bx    lr
+        0xE92D5FFFu32,  // stmfd sp!, {r0-r12, lr}
+        0xE10F8000u32,  // mrs   r8, cpsr
+        0xE14F9000u32,  // mrs   r9, spsr
+        0xE59F40B4u32,  // ldr   r4, log
+        0xE5945000u32,  // ldr   r5, [r4]
+        0xE2856001u32,  // add   r6, r5, #1
+        0xE5846000u32,  // str   r6, [r4]           ; calls
+        0xE3550000u32,  // cmp   r5, #0
+        0x1A00001Au32,  // bne   ack                ; only the first call logs
+        0xE5848038u32,  // str   r8, [r4, #56]      ; cpsr
+        0xE584903Cu32,  // str   r9, [r4, #60]      ; spsr
+        0xE28DA038u32,  // add   r10, sp, #56
+        0xE584A040u32,  // str   r10, [r4, #64]     ; sp_irq at entry
+        0xE3A05000u32,  // mov   r5, #0
+        0xE79D6105u32,  // 1: ldr r6, [sp, r5, lsl #2]
+        0xE0847105u32,  // add   r7, r4, r5, lsl #2
+        0xE5876004u32,  // str   r6, [r7, #4]       ; r0-r12
+        0xE2855001u32,  // add   r5, r5, #1
+        0xE355000Du32,  // cmp   r5, #13
+        0xBAFFFFF9u32,  // blt   1b
+        0xE3A05000u32,  // mov   r5, #0
+        0xE79A6105u32,  // 2: ldr r6, [r10, r5, lsl #2]
+        0xE0847105u32,  // add   r7, r4, r5, lsl #2
+        0xE5876044u32,  // str   r6, [r7, #68]      ; the BIOS's six words
+        0xE2855001u32,  // add   r5, r5, #1
+        0xE3550006u32,  // cmp   r5, #6
+        0xBAFFFFF9u32,  // blt   2b
+        0xE3C8601Fu32,  // bic   r6, r8, #0x1F
+        0xE3866013u32,  // orr   r6, r6, #0x13
+        0xE121F006u32,  // msr   cpsr_c, r6         ; Supervisor
+        0xE584D05Cu32,  // str   sp, [r4, #92]
+        0xE584E060u32,  // str   lr, [r4, #96]
+        0xE386601Fu32,  // orr   r6, r6, #0x1F
+        0xE121F006u32,  // msr   cpsr_c, r6         ; System
+        0xE584D064u32,  // str   sp, [r4, #100]
+        0xE121F008u32,  // msr   cpsr_c, r8         ; back to IRQ
+        0xE3A0C301u32,  // ack: mov r12, #0x04000000
+        0xE59C1210u32,  // ldr   r1, [r12, #0x210]
+        0xE59C2214u32,  // ldr   r2, [r12, #0x214]
+        0xE0011002u32,  // and   r1, r1, r2
+        0xE58C1214u32,  // str   r1, [r12, #0x214]  ; acknowledge IE & IF
+        0xE59F0020u32,  // ldr   r0, check
+        0xE5902000u32,  // ldr   r2, [r0]
+        0xE1822001u32,  // orr   r2, r2, r1
+        0xE5802000u32,  // str   r2, [r0]           ; into the check word
+        0xE5102004u32,  // ldr   r2, [r0, #-4]
+        0xE2822001u32,  // add   r2, r2, #1
+        0xE5002004u32,  // str   r2, [r0, #-4]      ; irq_words' call count
+        0xE8BD5FFFu32,  // ldmfd sp!, {r0-r12, lr}
+        0xE12FFF1Eu32,  // bx    lr
         log_addr(arm9), // log:
         check_word,     // check:
     ];
@@ -816,11 +837,7 @@ fn install_probe_handler(n: &mut Nds, arm9: bool, check_word: u32) {
         w32(n, log_addr(arm9) + (i * 4) as u32, 0);
     }
     for (a, v) in [(check_word + 4, base), (check_word, 0u32), (check_word - 4, 0u32)] {
-        if arm9 {
-            w32(n, a, v)
-        } else {
-            w32_7(n, a, v)
-        }
+        if arm9 { w32(n, a, v) } else { w32_7(n, a, v) }
     }
 }
 
@@ -842,11 +859,7 @@ fn stack_tops(arm9: bool) -> StackTops {
 
 fn fill_stack(n: &mut Nds, arm9: bool, top: u32) {
     for k in 1u32..=16 {
-        if arm9 {
-            w32(n, top - 4 * k, SENTINEL)
-        } else {
-            w32_7(n, top - 4 * k, SENTINEL)
-        }
+        if arm9 { w32(n, top - 4 * k, SENTINEL) } else { w32_7(n, top - 4 * k, SENTINEL) }
     }
 }
 
@@ -855,11 +868,7 @@ fn watch(c: &mut Case, name: &str, a: u32, expect: u32, mask: u32) {
 }
 
 fn caller_cpsr(c: &Case) -> u32 {
-    (mSYS as u32)
-        | (if c.irqs_on { 0u32 } else { FLAG_I })
-        | FLAG_F
-        | (if c.thumb { FLAG_T } else { 0u32 })
-        | c.flags
+    (mSYS as u32) | (if c.irqs_on { 0u32 } else { FLAG_I }) | FLAG_F | (if c.thumb { FLAG_T } else { 0u32 }) | c.flags
 }
 
 /// What the SWI dispatcher leaves for a SWI that runs as guest code: four
@@ -912,10 +921,19 @@ fn readback<F: Fn(&mut Nds) -> Vec<u32> + 'static>(f: F) -> Readback {
 
 fn div_cases() {
     let pairs = [
-        (1234i32, 10i32), (-1234i32, 10i32), (1234i32, -10i32),
-        (-1234i32, -10i32), (0i32, 7i32), (7i32, 7i32), (1i32, 3i32),
-        (i32::MIN, -1i32), (i32::MIN, 1i32), (i32::MAX, 2i32),
-        (100000i32, 3i32), (-5i32, 2i32), (0x12345678i32, 0x1234i32),
+        (1234i32, 10i32),
+        (-1234i32, 10i32),
+        (1234i32, -10i32),
+        (-1234i32, -10i32),
+        (0i32, 7i32),
+        (7i32, 7i32),
+        (1i32, 3i32),
+        (i32::MIN, -1i32),
+        (i32::MIN, 1i32),
+        (i32::MAX, 2i32),
+        (100000i32, 3i32),
+        (-5i32, 2i32),
+        (0x12345678i32, 0x1234i32),
     ];
     for arm9 in [true, false] {
         for &(a, b) in &pairs {
@@ -966,8 +984,22 @@ fn div_random_cases() {
 fn sqrt_cases() {
     for arm9 in [true, false] {
         for x in [
-            0u32, 1, 2, 3, 4, 15, 16, 17, 0xFF, 0xFFFF, 0x10000, 0x12345678,
-            0x40000000, 0x7FFFFFFF, 0xFFFFFFFFu32, 0xFFFE0001u32,
+            0u32,
+            1,
+            2,
+            3,
+            4,
+            15,
+            16,
+            17,
+            0xFF,
+            0xFFFF,
+            0x10000,
+            0x12345678,
+            0x40000000,
+            0x7FFFFFFF,
+            0xFFFFFFFFu32,
+            0xFFFE0001u32,
         ] {
             let mut c = base_case(&format!("Sqrt({})", h(x)), arm9, 0x0D);
             c.regs[0] = x;
@@ -1049,9 +1081,14 @@ fn bitunpack_cases() {
     let data = Rc::new(random_bytes(16, 256));
     for arm9 in [true, false] {
         for (sw, dw, offset) in [
-            (1isize, 4isize, 0u32), (1, 8, 0x80000001u32), (2, 8, 3u32),
-            (4, 8, 0x10u32), (4, 16, 0x80000000u32),
-            (8, 32, 0x12345u32), (2, 4, 1u32), (8, 8, 0u32),
+            (1isize, 4isize, 0u32),
+            (1, 8, 0x80000001u32),
+            (2, 8, 3u32),
+            (4, 8, 0x10u32),
+            (4, 16, 0x80000000u32),
+            (8, 32, 0x12345u32),
+            (2, 4, 1u32),
+            (8, 8, 0u32),
         ] {
             let mut c = base_case(&format!("BitUnPack {}->{} {}", sw, dw, h(offset)), arm9, 0x10);
             c.regs[0] = SRC;
@@ -1194,8 +1231,7 @@ fn callback_cases() {
                 }
                 {
                     let (s, d) = rl_stream(size);
-                    let mut c =
-                        base_case(&format!("RLUnCompReadByCallbackWrite16bit {}{}", size, suffix), arm9, 0x15);
+                    let mut c = base_case(&format!("RLUnCompReadByCallbackWrite16bit {}{}", size, suffix), arm9, 0x15);
                     c.regs[0] = SRC;
                     c.regs[1] = DST;
                     c.regs[2] = 0;
@@ -1214,8 +1250,7 @@ fn callback_cases() {
             }
             for (size, bits) in [(4isize, 8isize), (0x40, 4), (0x200, 8), (0x400, 4)] {
                 let (s, d) = huff_stream(size, bits);
-                let mut c =
-                    base_case(&format!("HuffUnCompReadByCallback {}-bit {}{}", bits, size, suffix), arm9, 0x13);
+                let mut c = base_case(&format!("HuffUnCompReadByCallback {}-bit {}{}", bits, size, suffix), arm9, 0x13);
                 c.regs[0] = SRC;
                 c.regs[1] = DST;
                 c.regs[2] = INFO + 0x400;
@@ -1431,11 +1466,7 @@ fn irq_cases() {
             c.setup = setup(move |n| {
                 install_irq_handler(n, arm9);
                 set_ime(n, arm9, 1);
-                if arm9 {
-                    w32(n, f, 1u32 << 3)
-                } else {
-                    w32_7(n, f, 1u32 << 3)
-                }
+                if arm9 { w32(n, f, 1u32 << 3) } else { w32_7(n, f, 1u32 << 3) }
             });
             c.irqs_on = true;
             c.limit = 400_000;
@@ -1558,11 +1589,7 @@ fn irq_cases() {
             c.setup = setup(move |n| {
                 install_irq_handler(n, arm9);
                 start_timer0(n, arm9);
-                if arm9 {
-                    w32(n, 0x04000208u32, 1)
-                } else {
-                    w32_7(n, 0x04000208u32, 1)
-                }
+                if arm9 { w32(n, 0x04000208u32, 1) } else { w32_7(n, 0x04000208u32, 1) }
             });
             c.irqs_on = true;
             c.readback = irq_words(arm9);
@@ -1573,11 +1600,7 @@ fn irq_cases() {
             c.setup = setup(move |n| {
                 install_irq_handler(n, arm9);
                 start_timer0(n, arm9);
-                if arm9 {
-                    w32(n, 0x04000208u32, 1)
-                } else {
-                    w32_7(n, 0x04000208u32, 1)
-                }
+                if arm9 { w32(n, 0x04000208u32, 1) } else { w32_7(n, 0x04000208u32, 1) }
             });
             c.readback = readback(move |n| {
                 let f = flags_addr(arm9);
@@ -1609,11 +1632,7 @@ fn softreset_cases() {
         c.setup = setup(move |n| {
             w32(n, if arm9 { 0x027FFE24u32 } else { 0x027FFE34u32 }, ret);
             w32(n, ret, 0xEAFFFFFEu32);
-            if arm9 {
-                w32(n, DTCM_BASE + 0x3FF0, 0x11111111u32)
-            } else {
-                w32_7(n, 0x0380FFF0u32, 0x11111111u32)
-            }
+            if arm9 { w32(n, DTCM_BASE + 0x3FF0, 0x11111111u32) } else { w32_7(n, 0x0380FFF0u32, 0x11111111u32) }
         });
         c.readback = readback(move |n| {
             if arm9 { vec![r32(n, DTCM_BASE + 0x3FF0), n.cp15.control] } else { vec![r32_7(n, 0x0380FFF0u32)] }
@@ -1848,13 +1867,15 @@ fn intr_wait_frame_cases() {
             watch(c, "handler's mode, state, I and F", log + 4 * LOG_CPSR, (mIRQ as u32) | FLAG_I, 0xFF);
         };
         for (r0, mask, pre) in [
-            (1u32, 8u32, 0u32), (0u32, 8u32, 0u32),
-            (0u32, 8u32, 8u32), (1u32, 8u32, 8u32),
-            (1u32, 9u32, 0u32), (0u32, 9u32, 1u32),
+            (1u32, 8u32, 0u32),
+            (0u32, 8u32, 0u32),
+            (0u32, 8u32, 8u32),
+            (1u32, 8u32, 8u32),
+            (1u32, 9u32, 0u32),
+            (0u32, 9u32, 1u32),
             (1u32, 0x28u32, 0u32),
         ] {
-            let mut c =
-                base_case(&format!("IntrWait frame ({}, {}), check word {}", r0, h(mask), h(pre)), arm9, 0x04);
+            let mut c = base_case(&format!("IntrWait frame ({}, {}), check word {}", r0, h(mask), h(pre)), arm9, 0x04);
             c.regs[0] = r0;
             c.regs[1] = mask;
             c.setup = setup(move |n| {
@@ -1895,13 +1916,45 @@ fn intr_wait_frame_cases() {
 /// follow the DTCM, so once more with the DTCM moved.
 fn irq_entry_cases() {
     const names: [&str; 39] = [
-        "handler calls", "r0 at the handler", "r1", "r2", "r3", "r4", "r5", "r6",
-        "r7", "r8", "r9", "r10", "r11", "r12", "cpsr at the handler (but F)",
-        "spsr at the handler", "sp_irq at the handler", "stored r0", "stored r1",
-        "stored r2", "stored r3", "stored r12", "stored lr", "pc after", "r0 after",
-        "r1 after", "r2 after", "r3 after", "r4 after", "r5 after", "r6 after",
-        "r7 after", "r8 after", "r9 after", "r10 after", "r11 after", "r12 after",
-        "cpsr after", "sp_irq after",
+        "handler calls",
+        "r0 at the handler",
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5",
+        "r6",
+        "r7",
+        "r8",
+        "r9",
+        "r10",
+        "r11",
+        "r12",
+        "cpsr at the handler (but F)",
+        "spsr at the handler",
+        "sp_irq at the handler",
+        "stored r0",
+        "stored r1",
+        "stored r2",
+        "stored r3",
+        "stored r12",
+        "stored lr",
+        "pc after",
+        "r0 after",
+        "r1 after",
+        "r2 after",
+        "r3 after",
+        "r4 after",
+        "r5 after",
+        "r6 after",
+        "r7 after",
+        "r8 after",
+        "r9 after",
+        "r10 after",
+        "r11 after",
+        "r12 after",
+        "cpsr after",
+        "sp_irq after",
     ];
     const status: u32 = (mSYS as u32) | 0xA0000000u32; // N, C; IRQs on
     for (arm9, dtcm) in [(true, DTCM_BASE), (true, 0x00A00000u32), (false, 0u32)] {
@@ -1978,7 +2031,11 @@ fn irq_entry_cases() {
         expect.extend([status, irq_top]);
         let hle = go(true);
         for (i, name) in names.iter().enumerate() {
-            check(hle[i] == expect[i], &format!("{}: HLE {} = {}", tag, name, h(expect[i])), &format!("got {}", h(hle[i])));
+            check(
+                hle[i] == expect[i],
+                &format!("{}: HLE {} = {}", tag, name, h(expect[i])),
+                &format!("got {}", h(hle[i])),
+            );
         }
         if have_real.get() {
             let real = go(false);

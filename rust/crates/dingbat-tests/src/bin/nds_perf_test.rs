@@ -26,11 +26,7 @@ fn check(cond: bool, msg: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", msg);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            msg,
-            if detail.len() > 0 { format!("  ({})", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", msg, if detail.len() > 0 { format!("  ({})", detail) } else { String::new() });
         failures.with(|c| c.set(c.get() + 1));
     }
 }
@@ -195,10 +191,15 @@ fn tiny_rom() -> Vec<u8> {
 const LOOP: [u32; 2] = [0xE251_1001u32, 0x1AFF_FFFDu32]; // SUBS r1, r1, #1; BNE back
 const IO: u32 = 0xE3A0_0301u32; // MOV r0, #0x04000000
 const ACK_HANDLER: [u32; 9] = [
-    IO, 0xE280_0C02u32, 0xE280_0014u32, // r0 = IF
-    0xE3A0_1801u32, 0xE580_1000u32, // IF = bit 16 (IPC sync)
-    0xE3A0_1008u32, 0xE580_1000u32, // IF = bit 3 (timer 0)
-    0xE285_5001u32, 0xE12F_FF1Eu32, // r5 += 1; BX LR
+    IO,
+    0xE280_0C02u32,
+    0xE280_0014u32, // r0 = IF
+    0xE3A0_1801u32,
+    0xE580_1000u32, // IF = bit 16 (IPC sync)
+    0xE3A0_1008u32,
+    0xE580_1000u32, // IF = bit 3 (timer 0)
+    0xE285_5001u32,
+    0xE12F_FF1Eu32, // r5 += 1; BX LR
 ];
 
 fn w7_32(n: &mut Nds, a: u32, v: u32) {
@@ -360,10 +361,17 @@ const RAM_WAIT: [u32; 3] = [0xE593_1000u32, 0xE351_0000u32, 0x0AFF_FFFCu32];
 // no epoch); then r6 += timer 0's counter (when it saw the line), r2 += 1,
 // back to 100 after 189
 const VCOUNT_WAIT: [u32; 12] = [
-    IO, 0xE3A0_2064u32,
-    0xE1D0_10B6u32, 0xE151_0002u32, 0x1AFF_FFFCu32, // wait: LDRH VCOUNT; CMP; BNE
-    0xE280_4C01u32, 0xE1D4_50B0u32, 0xE086_6005u32, // r6 += TM0CNT_L
-    0xE282_2001u32, 0xE352_00BEu32, 0x03A0_2064u32, // r2 += 1; == 190: 100
+    IO,
+    0xE3A0_2064u32,
+    0xE1D0_10B6u32,
+    0xE151_0002u32,
+    0x1AFF_FFFCu32, // wait: LDRH VCOUNT; CMP; BNE
+    0xE280_4C01u32,
+    0xE1D4_50B0u32,
+    0xE086_6005u32, // r6 += TM0CNT_L
+    0xE282_2001u32,
+    0xE352_00BEu32,
+    0x03A0_2064u32, // r2 += 1; == 190: 100
     0xEAFF_FFF5u32, // B wait
 ];
 
@@ -379,20 +387,33 @@ fn timer0_on(n: &mut Nds, arm9: bool) {
 // handler that wakes the halted ARM7 (IPCSYNC): the interrupt is work, so
 // the machine is not quiet (nds.nim quiet) and the wake lands in its step
 const WAKE_HANDLER: [u32; 9] = [
-    IO, 0xE3A0_1A02u32, 0xE580_1180u32, // IPCSYNC: IRQ to the ARM7
-    0xE280_0C02u32, 0xE280_0014u32,
-    0xE3A0_1008u32, 0xE580_1000u32, // IF = timer 0
-    0xE285_5001u32, 0xE12F_FF1Eu32, // r5 += 1; BX LR
+    IO,
+    0xE3A0_1A02u32,
+    0xE580_1180u32, // IPCSYNC: IRQ to the ARM7
+    0xE280_0C02u32,
+    0xE280_0014u32,
+    0xE3A0_1008u32,
+    0xE580_1000u32, // IF = timer 0
+    0xE285_5001u32,
+    0xE12F_FF1Eu32, // r5 += 1; BX LR
 ];
 const WOKEN_HANDLER: [u32; 9] = [
-    IO, 0xE280_4C01u32, 0xE1D4_50B0u32, 0xE086_6005u32, // r6 += TM0CNT_L
-    0xE280_0C02u32, 0xE280_0014u32,
-    0xE3A0_1801u32, 0xE580_1000u32, // IF = IPC sync
+    IO,
+    0xE280_4C01u32,
+    0xE1D4_50B0u32,
+    0xE086_6005u32, // r6 += TM0CNT_L
+    0xE280_0C02u32,
+    0xE280_0014u32,
+    0xE3A0_1801u32,
+    0xE580_1000u32, // IF = IPC sync
     0xE12F_FF1Eu32,
 ];
 const HALT_LOOP: [u32; 5] = [
-    IO, 0xE280_0C03u32, 0xE3A0_1080u32, // r0 = HALTCNT - 1, r1 = halt
-    0xE5C0_1001u32, 0xEAFF_FFFDu32, // loop: STRB r1, [r0, #1]; B loop
+    IO,
+    0xE280_0C03u32,
+    0xE3A0_1080u32, // r0 = HALTCNT - 1, r1 = halt
+    0xE5C0_1001u32,
+    0xEAFF_FFFDu32, // loop: STRB r1, [r0, #1]; B loop
 ];
 
 fn main() {

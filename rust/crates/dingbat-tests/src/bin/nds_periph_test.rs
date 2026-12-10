@@ -16,8 +16,8 @@ use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::input;
 use dingbat_core::nds::mic;
 use dingbat_core::nds::nds::{new_nds, push_mic, run_frame, set_button, set_lid, set_touch};
-use dingbat_core::nds::rtc::{self, new_rtc, TICK_HZ};
-use dingbat_core::nds::sched::{self, is_scheduled, new_nds_scheduler, next_at, pop_due, MASTER_HZ};
+use dingbat_core::nds::rtc::{self, TICK_HZ, new_rtc};
+use dingbat_core::nds::sched::{self, MASTER_HZ, is_scheduled, new_nds_scheduler, next_at, pop_due};
 use dingbat_core::nds::spi::{self, new_spi};
 use dingbat_core::nds::types::*;
 use dingbat_core::nim::nim_float_str;
@@ -625,7 +625,11 @@ fn sleep_lid() {
     }
     let slept = (rtc::now_ticks(&mut n.rtc, &mut n.sched) - ticks0) as f64 / TICK_HZ as f64;
     check(!n.sleeping && n.sched.now >= t1, "the minute carry's SI IRQ ends sleep", "");
-    check(slept > 1.0 && slept < 61.0 && frames > 50, "the RTC counted the sleep", &format!("{} s", nim_float_str(slept)));
+    check(
+        slept > 1.0 && slept < 61.0 && frames > 50,
+        "the RTC counted the sleep",
+        &format!("{} s", nim_float_str(slept)),
+    );
     // power off
     n.spi.power_off = true;
     let t2 = n.sched.now;
@@ -639,7 +643,10 @@ fn sleep_lid() {
 
 fn res(n: &Nds, i: isize) -> u32 {
     let a = (0x200000 + i * 4) as usize; // 0x02200000 in main RAM
-    (n.main_ram[a] as u32) | ((n.main_ram[a + 1] as u32) << 8) | ((n.main_ram[a + 2] as u32) << 16) | ((n.main_ram[a + 3] as u32) << 24)
+    (n.main_ram[a] as u32)
+        | ((n.main_ram[a + 1] as u32) << 8)
+        | ((n.main_ram[a + 2] as u32) << 16)
+        | ((n.main_ram[a + 3] as u32) << 24)
 }
 
 fn periph_rom() {
@@ -695,7 +702,11 @@ fn periph_rom() {
         check(res(n, 5) == res(n, 3) && (res(n, 6) & 0x80) == 0, "IF.23 when busy drops", "");
         check(res(n, 7) == 0x0D, "SPIDATA keeps the last reply during a transfer", "");
         check((20..=35).contains(&(res(n, 8) as isize - 2 * 268)), "16-bit mode: 16 bits", &format!("{}", res(n, 8)));
-        check(res(n, 10) == 0x810F800Fu32 && res(n, 11) == 0x80FF80F0u32, "RCNT: inputs pulled up, outputs as driven", "");
+        check(
+            res(n, 10) == 0x810F800Fu32 && res(n, 11) == 0x80FF80F0u32,
+            "RCNT: inputs pulled up, outputs as driven",
+            "",
+        );
         check(
             res(n, 12) == 0x0D && res(n, 13) == 0x0D && res(n, 15) == 0x0F0D0301u32,
             "power manager registers (old DS)",
@@ -713,7 +724,9 @@ fn periph_rom() {
         );
         check(res(n, 25) == 0x007F003Fu32, "pen down only while PENIRQ is enabled", "");
         check(
-            (res(n, 26) as isize - 33513982).abs() < 100 && (res(n, 27) as isize - 2094624).abs() < 100 && res(n, 28) == 4,
+            (res(n, 26) as isize - 33513982).abs() < 100
+                && (res(n, 27) as isize - 2094624).abs() < 100
+                && res(n, 28) == 4,
             "RTC 1 Hz / 16 Hz periods, 2+8 Hz falls",
             &format!("{} {}", res(n, 26), res(n, 27)),
         );

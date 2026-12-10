@@ -18,8 +18,7 @@ pub fn key1_table_from_bios7(bios7: &[u8]) -> Vec<u8> {
     if (bios7.len() as isize) < KEY1_TABLE_OFFSET + KEY1_TABLE_SIZE {
         return Vec::new();
     }
-    let mut result =
-        bios7[KEY1_TABLE_OFFSET as usize..=(KEY1_TABLE_OFFSET + KEY1_TABLE_SIZE - 1) as usize].to_vec();
+    let mut result = bios7[KEY1_TABLE_OFFSET as usize..=(KEY1_TABLE_OFFSET + KEY1_TABLE_SIZE - 1) as usize].to_vec();
     let mut any = false;
     for &b in result.iter() {
         if b != 0 {

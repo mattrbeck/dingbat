@@ -294,11 +294,7 @@ pub fn cont_obj_free(gba: &mut Gba, want_oam: bool, line: isize, t: isize) -> is
         } else {
             // PORT: dropped when defined(contObjVerify)
         }
-        let f = if want_oam {
-            cont_next_free(&gba.ppu.cont_oam, d)
-        } else {
-            cont_next_free(&gba.ppu.cont_objv, d)
-        };
+        let f = if want_oam { cont_next_free(&gba.ppu.cont_oam, d) } else { cont_next_free(&gba.ppu.cont_objv, d) };
         if f < 1232 + OBJ_SCAN_START {
             return base + f;
         }
@@ -313,8 +309,7 @@ pub fn contend_wait(gba: &mut Gba, address: u32, is32: bool, cost: isize) -> isi
     if address >= 0x10000000u32 {
         return 0;
     }
-    let mut dot = (gba.scheduler.cycles as i64 + (gba.bus.cycles - cost) as i64
-        - gba.ppu.line_start_cycle) as isize;
+    let mut dot = (gba.scheduler.cycles as i64 + (gba.bus.cycles - cost) as i64 - gba.ppu.line_start_cycle) as isize;
     let mut line = gba.ppu.vcount as isize;
     while dot >= 1232 {
         dot -= 1232;
@@ -337,8 +332,7 @@ pub fn contend_wait_ahead(gba: &mut Gba, address: u32, is32: bool, ahead: isize)
     if gba.ppu.dispcnt.forced_blank() && !bit(gba.ppu.dispcnt.0, 12) {
         return 0;
     }
-    let d = gba.scheduler.cycles as i64 + gba.bus.cycles as i64 + ahead as i64
-        - gba.ppu.line_start_cycle;
+    let d = gba.scheduler.cycles as i64 + gba.bus.cycles as i64 + ahead as i64 - gba.ppu.line_start_cycle;
     if d < 0 {
         return 0;
     }

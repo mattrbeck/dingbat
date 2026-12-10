@@ -68,8 +68,7 @@ fn die(msg: &str) -> ! {
 pub fn new_test_gb(scratch: &str) -> Box<Gb> {
     gb_testbus_read.with(|h| h.set(Some(tb_read)));
     gb_testbus_write.with(|h| h.set(Some(tb_write)));
-    let mut result = new_gb("", &blank_rom(scratch), true, false, false, false)
-        .unwrap_or_else(|e| die(&e.to_string()));
+    let mut result = new_gb("", &blank_rom(scratch), true, false, false, false).unwrap_or_else(|e| die(&e.to_string()));
     result.test_output = Some(Box::new(new_test_output()));
     post_init(&mut result);
     result

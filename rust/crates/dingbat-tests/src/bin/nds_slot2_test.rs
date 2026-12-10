@@ -99,7 +99,11 @@ fn rumble_pak() {
         }
     }
     check(ok == 0x1000, "GBATEK detection loop at 6 cycles: every halfword reads (i AND FFFDh)", &format!("{}", ok));
-    check(rom_read16(s, 0x0800_0000u32, 18) == 0xFFFD, "18 cycles (the libnds detection setting): 0x08000000 reads FFFDh", "");
+    check(
+        rom_read16(s, 0x0800_0000u32, 18) == 0xFFFD,
+        "18 cycles (the libnds detection setting): 0x08000000 reads FFFDh",
+        "",
+    );
     check((rom_read16(s, 0x0800_00B2u32, 18) & 0xFF) != 0x96, "no GBA header (B2h is not 96h)", "");
     check(rumble(s) == 0, "still before any write", "");
     rom_write(s, 0x0800_1000u32, 2, 16);
@@ -174,11 +178,7 @@ fn gba_flash() {
         "",
     );
     cmd(s, 0x90);
-    check(
-        (ram_read8(s, 0x0A00_0000u32) | (ram_read8(s, 0x0A00_0001u32) << 8)) == 0x1362,
-        "ID mode: Sanyo 1362h",
-        "",
-    );
+    check((ram_read8(s, 0x0A00_0000u32) | (ram_read8(s, 0x0A00_0001u32) << 8)) == 0x1362, "ID mode: Sanyo 1362h", "");
     cmd(s, 0xF0);
     cmd(s, 0xB0);
     ram_write8(s, 0x0A00_0000u32, 1);
@@ -281,26 +281,88 @@ fn timing(i: usize) -> bool {
 // below) and 65-67 (boot info: GBATEK's FFh; the reference leaves 0000FFFF,
 // 0, 0) agrees with the reference runs.
 const EMPTY: [u32; 82] = [
-    0x0000FE08u32, 0x0000FFEF, 0x0000FFFF, 0xFE89FE88u32, // 0-3   10 cycles
-    0x00000000, 0x000055E7, 0x0000FFFF, 0x00810080, // 4-7   8
-    0x00000000, 0x000055E7, 0x0000FFFF, 0x00810080, // 8-11  6
-    0x0000FFFF, 0x0000FFFF, 0x0000FFFF, 0xFFFFFFFFu32, // 12-15 18
-    0x0000FE08, 0x0000FFEF, 0x0000FFFF, 0xFE89FE88u32, // 16-19 10 + 4
-    0x000000FF, 0x0000FFFF, 0xFFFFFFFFu32, 0x000000FF, // 20-23 SRAM
-    0x00000000, 0x00000000, 0x00000000, // 24-26 ARM9 not owner
-    0x0000FE08, 0x0000FFEF, 0x00000000, 0x000055E7, // 27-34 ARM7 owner
-    0x00000000, 0x000055E7, 0x0000FFFF, 0x0000FFFF, //
-    0x000000FF, 0x0000608C, 0x00006080, 0x00000000, // 35-38
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 39-52 timing
+    0x0000FE08u32,
+    0x0000FFEF,
+    0x0000FFFF,
+    0xFE89FE88u32, // 0-3   10 cycles
+    0x00000000,
+    0x000055E7,
+    0x0000FFFF,
+    0x00810080, // 4-7   8
+    0x00000000,
+    0x000055E7,
+    0x0000FFFF,
+    0x00810080, // 8-11  6
+    0x0000FFFF,
+    0x0000FFFF,
+    0x0000FFFF,
+    0xFFFFFFFFu32, // 12-15 18
+    0x0000FE08,
+    0x0000FFEF,
+    0x0000FFFF,
+    0xFE89FE88u32, // 16-19 10 + 4
+    0x000000FF,
+    0x0000FFFF,
+    0xFFFFFFFFu32,
+    0x000000FF, // 20-23 SRAM
+    0x00000000,
+    0x00000000,
+    0x00000000, // 24-26 ARM9 not owner
+    0x0000FE08,
+    0x0000FFEF,
+    0x00000000,
+    0x000055E7, // 27-34 ARM7 owner
+    0x00000000,
+    0x000055E7,
+    0x0000FFFF,
+    0x0000FFFF, //
+    0x000000FF,
+    0x0000608C,
+    0x00006080,
+    0x00000000, // 35-38
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,          // 39-52 timing
     0x00000800, // 53 rumble loop
-    0x00590058, 0x005B005A, 0x005D005C, 0x005F005E, // 54-57 header
-    0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, // 58-62
-    0xFE5FFE5Eu32, 0x0000FFFF, // 63-64
-    0xFFFFFFFFu32, 0xFFFF00FFu32, 0xFFFFFFFFu32, // 65-67 boot info (flags 00h)
-    0x0000E8FF, 0x0000607F, 0x000000FF, 0x0000FE09, // 68-71
-    0x0000FE08, 0x0000FE09, 0x0000FE08, 0x0000FE08, 0xFE09FE08u32, // 72-76
-    0x0000FE6A, 0xFE6BFE6Au32, 0xFE6BFE6Au32, // 77-79 GPIO
-    0, 0, // 80-81 timing
+    0x00590058,
+    0x005B005A,
+    0x005D005C,
+    0x005F005E, // 54-57 header
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x00000000, // 58-62
+    0xFE5FFE5Eu32,
+    0x0000FFFF, // 63-64
+    0xFFFFFFFFu32,
+    0xFFFF00FFu32,
+    0xFFFFFFFFu32, // 65-67 boot info (flags 00h)
+    0x0000E8FF,
+    0x0000607F,
+    0x000000FF,
+    0x0000FE09, // 68-71
+    0x0000FE08,
+    0x0000FE09,
+    0x0000FE08,
+    0x0000FE08,
+    0xFE09FE08u32, // 72-76
+    0x0000FE6A,
+    0xFE6BFE6Au32,
+    0xFE6BFE6Au32, // 77-79 GPIO
+    0,
+    0, // 80-81 timing
 ];
 
 /// The empty slot with AD1 pulled low: every ROM-region halfword AND FFFDh
@@ -309,8 +371,8 @@ const EMPTY: [u32; 82] = [
 fn rumble_expect() -> [u32; 82] {
     let mut result = EMPTY;
     for i in [
-        0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 27, 28, 29, 30, 31, 32, 33, 34, 58, 59, 60, 61, 62, 71, 72, 73, 74,
-        75, 77,
+        0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 27, 28, 29, 30, 31, 32, 33, 34, 58, 59, 60, 61, 62, 71, 72,
+        73, 74, 75, 77,
     ] {
         result[i] = result[i] & 0xFFFD;
     }
@@ -326,9 +388,9 @@ fn rumble_expect() -> [u32; 82] {
 /// register's address: FFFFh here, 0 there).
 fn expansion_expect() -> [u32; 82] {
     let mut result = EMPTY;
-    for i in [
-        0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 27, 28, 29, 30, 31, 32, 33, 34, 58, 62, 71, 73, 74, 75, 77,
-    ] {
+    for i in
+        [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 27, 28, 29, 30, 31, 32, 33, 34, 58, 62, 71, 73, 74, 75, 77]
+    {
         result[i] = 0xFFFF;
     }
     for i in [3, 7, 11, 15, 19, 56, 63, 78, 79] {
@@ -419,7 +481,9 @@ fn probe() {
         let cart = gba_rom(0x10_0000, "FLASH1M_V103");
         let g = run_probe(&rom, s2GbaCart, cart.clone());
         check(
-            g[0] == rom16(&cart, 0) && g[1] == rom16(&cart, 0xABCE) && g[3] == (rom16(&cart, 0x100) | (rom16(&cart, 0x102) << 16)),
+            g[0] == rom16(&cart, 0)
+                && g[1] == rom16(&cart, 0xABCE)
+                && g[3] == (rom16(&cart, 0x100) | (rom16(&cart, 0x102) << 16)),
             "ROM halfwords and words from the image",
             "",
         );

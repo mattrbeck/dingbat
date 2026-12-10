@@ -177,10 +177,7 @@ fn trade(rom1: &str, rom2: &str, nav1: &str, nav2: &str, frames: isize, shotdir:
         }
         if shotdir.len() > 0 && f % 300 == 0 {
             for c in 0..2usize {
-                write_ppm(
-                    &Path::new(shotdir).join(format!("c{}_f{:0>6}.ppm", c, f)),
-                    &link.cores[c].ppu.framebuffer,
-                );
+                write_ppm(&Path::new(shotdir).join(format!("c{}_f{:0>6}.ppm", c, f)), &link.cores[c].ppu.framebuffer);
             }
         }
     }

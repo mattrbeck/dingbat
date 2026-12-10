@@ -140,8 +140,15 @@ pub fn render_config_editor(h: &mut dyn ConfigEditorHost) {
     // and cannot host the negative-sized footer child below. Height clamps to
     // the viewport so the pinned action row never falls off a small window.
     let work_h = igGetMainViewport().unwrap().WorkSize.y;
-    igSetNextWindowPos(ImVec2 { x: ui_px(60.0), y: ui_px(28.0) }, ImGuiCond_FirstUseEver as i32, ImVec2 { x: 0.0, y: 0.0 });
-    igSetNextWindowSize(ImVec2 { x: ui_px(560.0), y: ui_px(460.0).min(work_h - ui_px(56.0)) }, ImGuiCond_FirstUseEver as i32);
+    igSetNextWindowPos(
+        ImVec2 { x: ui_px(60.0), y: ui_px(28.0) },
+        ImGuiCond_FirstUseEver as i32,
+        ImVec2 { x: 0.0, y: 0.0 },
+    );
+    igSetNextWindowSize(
+        ImVec2 { x: ui_px(560.0), y: ui_px(460.0).min(work_h - ui_px(56.0)) },
+        ImGuiCond_FirstUseEver as i32,
+    );
     let shown = igBegin("Settings", Some(&mut ed.open), 0);
     // The X: a capture in progress ends with it; edits Apply would save are
     // asked about first, and the window stays open until the answer.
@@ -156,7 +163,12 @@ pub fn render_config_editor(h: &mut dyn ConfigEditorHost) {
         // The tab pane reserves room for the action row: a too-short window
         // scrolls the pane, never the buttons.
         let footer = igGetFrameHeightWithSpacing() + ui_px(10.0);
-        let _ = igBeginChild_Str("##settings_tabs", ImVec2 { x: 0.0, y: -footer }, 0 as ImGuiChildFlags, 0 as ImGuiWindowFlags);
+        let _ = igBeginChild_Str(
+            "##settings_tabs",
+            ImVec2 { x: 0.0, y: -footer },
+            0 as ImGuiChildFlags,
+            0 as ImGuiWindowFlags,
+        );
         if igBeginTabBar("SettingsTabBar", 0) {
             ed.keybindings.visible = igBeginTabItem("Keybindings", None, 0);
             if ed.keybindings.visible {

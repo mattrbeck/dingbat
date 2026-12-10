@@ -189,7 +189,8 @@ pub fn render_imgui(app: &mut App) {
 
             if igBeginMenu("Emulation", true) {
                 let mut should_reset = false;
-                let _ = igMenuItem_BoolPtr(&("Reset  ".to_string() + MOD_KEY_STR + "+R"), None, &mut should_reset, true);
+                let _ =
+                    igMenuItem_BoolPtr(&("Reset  ".to_string() + MOD_KEY_STR + "+R"), None, &mut should_reset, true);
                 let _ = igMenuItem_BoolPtr(&("Pause  ".to_string() + MOD_KEY_STR + "+P"), None, &mut app.paused, true);
                 // Off while linked: the link paces both sides.
                 let no_netlink = app.netlink.is_none();
@@ -325,15 +326,23 @@ pub fn render_imgui(app: &mut App) {
                         const CH_NAMES: [&str; 6] = ["PSG1", "PSG2", "PSG3", "PSG4", "DMA-A", "DMA-B"];
                         let g = gba_emu!(app).unwrap();
                         for ch in 0..=5 {
-                            let _ = igMenuItem_BoolPtr(CH_NAMES[ch], Some(&(ch + 1).to_string()),
-                                                       &mut g.apu.channel_mask[ch], true);
+                            let _ = igMenuItem_BoolPtr(
+                                CH_NAMES[ch],
+                                Some(&(ch + 1).to_string()),
+                                &mut g.apu.channel_mask[ch],
+                                true,
+                            );
                         }
                     } else if have_gb_ch {
                         const CH_NAMES: [&str; 4] = ["Pulse 1", "Pulse 2", "Wave", "Noise"];
                         let b = gb_emu!(app).unwrap();
                         for ch in 0..=3 {
-                            let _ = igMenuItem_BoolPtr(CH_NAMES[ch], Some(&(ch + 1).to_string()),
-                                                       &mut b.apu.channel_mask[ch], true);
+                            let _ = igMenuItem_BoolPtr(
+                                CH_NAMES[ch],
+                                Some(&(ch + 1).to_string()),
+                                &mut b.apu.channel_mask[ch],
+                                true,
+                            );
                         }
                     }
                     igEndMenu();

@@ -13,9 +13,11 @@
 //! - save states in the desktop's slot files; HD 3D screens.
 #![forbid(unsafe_code)]
 
-use crate::game_load::nimos::{change_file_ext, extract_filename, file_exists, parent_dir, split_file};
 use crate::game_load::ROM_EXTS;
+use crate::game_load::nimos::{change_file_ext, extract_filename, file_exists, parent_dir, split_file};
 use dingbat_core::common::atomicfile::write_file_atomic;
+#[cfg(not(feature = "test_harness"))]
+use dingbat_core::common::audio_out::{audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait, sfF32};
 use dingbat_core::common::input::{DsInput, Input};
 use dingbat_core::common::serialize::{
     last_state_error, pack_state, set_last_state_error, set_last_state_reject_kind, srkNoFile, srkNone,
@@ -23,8 +25,6 @@ use dingbat_core::common::serialize::{
 use dingbat_core::common::timestretch::{TimeStretch, new_time_stretch};
 use dingbat_core::nds::NdsButton::{self, *};
 use dingbat_core::nds::{Nds, backup, boot, gpu, nds, savestate, spu};
-#[cfg(not(feature = "test_harness"))]
-use dingbat_core::common::audio_out::{audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait, sfF32};
 
 pub const NDS_W: isize = 256; // the picture: top screen over bottom
 pub const NDS_SCREEN_H: isize = 192;
@@ -180,7 +180,10 @@ fn read_flash_record(path: &str) -> (Vec<u8>, String) {
         return (Vec::new(), String::new());
     }
     let lp = raw.len() - m - 4;
-    let blen = raw[lp] as isize | ((raw[lp + 1] as isize) << 8) | ((raw[lp + 2] as isize) << 16) | ((raw[lp + 3] as isize) << 24);
+    let blen = raw[lp] as isize
+        | ((raw[lp + 1] as isize) << 8)
+        | ((raw[lp + 2] as isize) << 16)
+        | ((raw[lp + 3] as isize) << 24);
     if blen < 0 || blen > lp as isize {
         return (Vec::new(), String::new());
     }
@@ -235,7 +238,14 @@ pub fn build_nds(rom_path: &str, paths: &NdsPaths) -> BuiltNds {
     let dump = read_bytes(&paths.firmware);
     let base = fw_base_of(&dump);
     let firmware = firmware_for(&paths.flash, dump, &base);
-    let core = nds::new_nds(rom, read_bytes(&paths.bios9), read_bytes(&paths.bios7), firmware, false, dingbat_core::nds::nbDirect);
+    let core = nds::new_nds(
+        rom,
+        read_bytes(&paths.bios9),
+        read_bytes(&paths.bios7),
+        firmware,
+        false,
+        dingbat_core::nds::nbDirect,
+    );
     let mut g = NdsGame {
         core,
         rom_path: rom_path.to_string(),

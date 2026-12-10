@@ -139,8 +139,8 @@ pub fn sgb_cmd_attr_blk(s: &mut SgbState, d: &[u8]) {
         let line_on = do_line || (do_in != do_out);
         for y in 0..SGB_ATTR_H {
             for x in 0..SGB_ATTR_W {
-                let on_edge = ((x == x1 || x == x2) && y >= y1 && y <= y2)
-                    || ((y == y1 || y == y2) && x >= x1 && x <= x2);
+                let on_edge =
+                    ((x == x1 || x == x2) && y >= y1 && y <= y2) || ((y == y1 || y == y2) && x >= x1 && x <= x2);
                 if on_edge {
                     if line_on {
                         sgb_set_attr(s, x, y, line_pal);
@@ -191,7 +191,18 @@ pub fn sgb_cmd_attr_div(s: &mut SgbState, d: &[u8]) {
     for y in 0..SGB_ATTR_H {
         for x in 0..SGB_ATTR_W {
             let k = if horiz { y } else { x };
-            sgb_set_attr(s, x, y, if k < coord { p_hi } else if k == coord { p_ln } else { p_lo });
+            sgb_set_attr(
+                s,
+                x,
+                y,
+                if k < coord {
+                    p_hi
+                } else if k == coord {
+                    p_ln
+                } else {
+                    p_lo
+                },
+            );
         }
     }
 }
@@ -264,8 +275,7 @@ pub fn sgb_render_border(s: &mut SgbState) {
                         | (((p2 >> sh) & 1) << 2)
                         | (((p3 >> sh) & 1) << 3)) as isize;
                     if ci != 0 {
-                        s.border[(dst + col) as usize] =
-                            (s.border_pal[(pbase + ci) as usize] & 0x7FFF) | SGB_OPAQUE;
+                        s.border[(dst + col) as usize] = (s.border_pal[(pbase + ci) as usize] & 0x7FFF) | SGB_OPAQUE;
                         opaque = true;
                     }
                 }
@@ -388,7 +398,7 @@ pub fn sgb_execute(gb: &mut Gb, d: &[u8]) {
             }
         }
         0x17 => gb.sgb.as_mut().unwrap().mask = d[1] & 3, // MASK_EN
-        _ => {} // sound / SNES-CPU / SNES-UI commands
+        _ => {}                                           // sound / SNES-CPU / SNES-UI commands
     }
 }
 

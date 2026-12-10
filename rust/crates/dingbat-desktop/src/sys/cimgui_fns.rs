@@ -107,11 +107,7 @@ unsafe extern "C" {
     pub fn igStyleColorsClassic(dst: *mut ImGuiStyle);
 }
 unsafe extern "C" {
-    pub fn igBegin(
-        name: *const ::core::ffi::c_char,
-        p_open: *mut bool,
-        flags: ImGuiWindowFlags,
-    ) -> bool;
+    pub fn igBegin(name: *const ::core::ffi::c_char, p_open: *mut bool, flags: ImGuiWindowFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igEnd();
@@ -219,11 +215,7 @@ unsafe extern "C" {
     pub fn igSetWindowSize_Str(name: *const ::core::ffi::c_char, size: ImVec2, cond: ImGuiCond);
 }
 unsafe extern "C" {
-    pub fn igSetWindowCollapsed_Str(
-        name: *const ::core::ffi::c_char,
-        collapsed: bool,
-        cond: ImGuiCond,
-    );
+    pub fn igSetWindowCollapsed_Str(name: *const ::core::ffi::c_char, collapsed: bool, cond: ImGuiCond);
 }
 unsafe extern "C" {
     pub fn igSetWindowFocus_Str(name: *const ::core::ffi::c_char);
@@ -412,10 +404,7 @@ unsafe extern "C" {
     pub fn igPushID_Str(str_id: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
-    pub fn igPushID_StrStr(
-        str_id_begin: *const ::core::ffi::c_char,
-        str_id_end: *const ::core::ffi::c_char,
-    );
+    pub fn igPushID_StrStr(str_id_begin: *const ::core::ffi::c_char, str_id_end: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igPushID_Ptr(ptr_id: *const ::core::ffi::c_void);
@@ -430,10 +419,7 @@ unsafe extern "C" {
     pub fn igGetID_Str(str_id: *const ::core::ffi::c_char) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn igGetID_StrStr(
-        str_id_begin: *const ::core::ffi::c_char,
-        str_id_end: *const ::core::ffi::c_char,
-    ) -> ImGuiID;
+    pub fn igGetID_StrStr(str_id_begin: *const ::core::ffi::c_char, str_id_end: *const ::core::ffi::c_char) -> ImGuiID;
 }
 unsafe extern "C" {
     pub fn igGetID_Ptr(ptr_id: *const ::core::ffi::c_void) -> ImGuiID;
@@ -442,10 +428,7 @@ unsafe extern "C" {
     pub fn igGetID_Int(int_id: ::core::ffi::c_int) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn igTextUnformatted(
-        text: *const ::core::ffi::c_char,
-        text_end: *const ::core::ffi::c_char,
-    );
+    pub fn igTextUnformatted(text: *const ::core::ffi::c_char, text_end: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igText(fmt: *const ::core::ffi::c_char, ...);
@@ -475,11 +458,7 @@ unsafe extern "C" {
     pub fn igSmallButton(label: *const ::core::ffi::c_char) -> bool;
 }
 unsafe extern "C" {
-    pub fn igInvisibleButton(
-        str_id: *const ::core::ffi::c_char,
-        size: ImVec2,
-        flags: ImGuiButtonFlags,
-    ) -> bool;
+    pub fn igInvisibleButton(str_id: *const ::core::ffi::c_char, size: ImVec2, flags: ImGuiButtonFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igArrowButton(str_id: *const ::core::ffi::c_char, dir: ImGuiDir) -> bool;
@@ -521,10 +500,7 @@ unsafe extern "C" {
     pub fn igTextLink(label: *const ::core::ffi::c_char) -> bool;
 }
 unsafe extern "C" {
-    pub fn igTextLinkOpenURL(
-        label: *const ::core::ffi::c_char,
-        url: *const ::core::ffi::c_char,
-    ) -> bool;
+    pub fn igTextLinkOpenURL(label: *const ::core::ffi::c_char, url: *const ::core::ffi::c_char) -> bool;
 }
 unsafe extern "C" {
     pub fn igImage(tex_ref: ImTextureRef, image_size: ImVec2, uv0: ImVec2, uv1: ImVec2);
@@ -1008,25 +984,13 @@ unsafe extern "C" {
     ) -> bool;
 }
 unsafe extern "C" {
-    pub fn igColorEdit3(
-        label: *const ::core::ffi::c_char,
-        col: *mut f32,
-        flags: ImGuiColorEditFlags,
-    ) -> bool;
+    pub fn igColorEdit3(label: *const ::core::ffi::c_char, col: *mut f32, flags: ImGuiColorEditFlags) -> bool;
 }
 unsafe extern "C" {
-    pub fn igColorEdit4(
-        label: *const ::core::ffi::c_char,
-        col: *mut f32,
-        flags: ImGuiColorEditFlags,
-    ) -> bool;
+    pub fn igColorEdit4(label: *const ::core::ffi::c_char, col: *mut f32, flags: ImGuiColorEditFlags) -> bool;
 }
 unsafe extern "C" {
-    pub fn igColorPicker3(
-        label: *const ::core::ffi::c_char,
-        col: *mut f32,
-        flags: ImGuiColorEditFlags,
-    ) -> bool;
+    pub fn igColorPicker3(label: *const ::core::ffi::c_char, col: *mut f32, flags: ImGuiColorEditFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igColorPicker4(
@@ -1051,18 +1015,10 @@ unsafe extern "C" {
     pub fn igTreeNode_Str(label: *const ::core::ffi::c_char) -> bool;
 }
 unsafe extern "C" {
-    pub fn igTreeNode_StrStr(
-        str_id: *const ::core::ffi::c_char,
-        fmt: *const ::core::ffi::c_char,
-        ...
-    ) -> bool;
+    pub fn igTreeNode_StrStr(str_id: *const ::core::ffi::c_char, fmt: *const ::core::ffi::c_char, ...) -> bool;
 }
 unsafe extern "C" {
-    pub fn igTreeNode_Ptr(
-        ptr_id: *const ::core::ffi::c_void,
-        fmt: *const ::core::ffi::c_char,
-        ...
-    ) -> bool;
+    pub fn igTreeNode_Ptr(ptr_id: *const ::core::ffi::c_void, fmt: *const ::core::ffi::c_char, ...) -> bool;
 }
 unsafe extern "C" {
     pub fn igTreeNodeEx_Str(label: *const ::core::ffi::c_char, flags: ImGuiTreeNodeFlags) -> bool;
@@ -1096,10 +1052,7 @@ unsafe extern "C" {
     pub fn igGetTreeNodeToLabelSpacing() -> f32;
 }
 unsafe extern "C" {
-    pub fn igCollapsingHeader_TreeNodeFlags(
-        label: *const ::core::ffi::c_char,
-        flags: ImGuiTreeNodeFlags,
-    ) -> bool;
+    pub fn igCollapsingHeader_TreeNodeFlags(label: *const ::core::ffi::c_char, flags: ImGuiTreeNodeFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igCollapsingHeader_BoolPtr(
@@ -1242,11 +1195,7 @@ unsafe extern "C" {
     pub fn igValue_Uint(prefix: *const ::core::ffi::c_char, v: ::core::ffi::c_uint);
 }
 unsafe extern "C" {
-    pub fn igValue_Float(
-        prefix: *const ::core::ffi::c_char,
-        v: f32,
-        float_format: *const ::core::ffi::c_char,
-    );
+    pub fn igValue_Float(prefix: *const ::core::ffi::c_char, v: f32, float_format: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igBeginMenuBar() -> bool;
@@ -1301,11 +1250,7 @@ unsafe extern "C" {
     pub fn igBeginPopup(str_id: *const ::core::ffi::c_char, flags: ImGuiWindowFlags) -> bool;
 }
 unsafe extern "C" {
-    pub fn igBeginPopupModal(
-        name: *const ::core::ffi::c_char,
-        p_open: *mut bool,
-        flags: ImGuiWindowFlags,
-    ) -> bool;
+    pub fn igBeginPopupModal(name: *const ::core::ffi::c_char, p_open: *mut bool, flags: ImGuiWindowFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igEndPopup();
@@ -1323,22 +1268,13 @@ unsafe extern "C" {
     pub fn igCloseCurrentPopup();
 }
 unsafe extern "C" {
-    pub fn igBeginPopupContextItem(
-        str_id: *const ::core::ffi::c_char,
-        popup_flags: ImGuiPopupFlags,
-    ) -> bool;
+    pub fn igBeginPopupContextItem(str_id: *const ::core::ffi::c_char, popup_flags: ImGuiPopupFlags) -> bool;
 }
 unsafe extern "C" {
-    pub fn igBeginPopupContextWindow(
-        str_id: *const ::core::ffi::c_char,
-        popup_flags: ImGuiPopupFlags,
-    ) -> bool;
+    pub fn igBeginPopupContextWindow(str_id: *const ::core::ffi::c_char, popup_flags: ImGuiPopupFlags) -> bool;
 }
 unsafe extern "C" {
-    pub fn igBeginPopupContextVoid(
-        str_id: *const ::core::ffi::c_char,
-        popup_flags: ImGuiPopupFlags,
-    ) -> bool;
+    pub fn igBeginPopupContextVoid(str_id: *const ::core::ffi::c_char, popup_flags: ImGuiPopupFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igIsPopupOpen_Str(str_id: *const ::core::ffi::c_char, flags: ImGuiPopupFlags) -> bool;
@@ -1409,11 +1345,7 @@ unsafe extern "C" {
     pub fn igTableGetHoveredColumn() -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igTableSetBgColor(
-        target: ImGuiTableBgTarget,
-        color: ImU32,
-        column_n: ::core::ffi::c_int,
-    );
+    pub fn igTableSetBgColor(target: ImGuiTableBgTarget, color: ImU32, column_n: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn igColumns(count: ::core::ffi::c_int, id: *const ::core::ffi::c_char, borders: bool);
@@ -1446,11 +1378,7 @@ unsafe extern "C" {
     pub fn igEndTabBar();
 }
 unsafe extern "C" {
-    pub fn igBeginTabItem(
-        label: *const ::core::ffi::c_char,
-        p_open: *mut bool,
-        flags: ImGuiTabItemFlags,
-    ) -> bool;
+    pub fn igBeginTabItem(label: *const ::core::ffi::c_char, p_open: *mut bool, flags: ImGuiTabItemFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igEndTabItem();
@@ -1525,10 +1453,8 @@ unsafe extern "C" {
     pub fn igBeginDragDropTarget() -> bool;
 }
 unsafe extern "C" {
-    pub fn igAcceptDragDropPayload(
-        type_: *const ::core::ffi::c_char,
-        flags: ImGuiDragDropFlags,
-    ) -> *const ImGuiPayload;
+    pub fn igAcceptDragDropPayload(type_: *const ::core::ffi::c_char, flags: ImGuiDragDropFlags)
+    -> *const ImGuiPayload;
 }
 unsafe extern "C" {
     pub fn igEndDragDropTarget();
@@ -1543,11 +1469,7 @@ unsafe extern "C" {
     pub fn igEndDisabled();
 }
 unsafe extern "C" {
-    pub fn igPushClipRect(
-        clip_rect_min: ImVec2,
-        clip_rect_max: ImVec2,
-        intersect_with_current_clip_rect: bool,
-    );
+    pub fn igPushClipRect(clip_rect_min: ImVec2, clip_rect_max: ImVec2, intersect_with_current_clip_rect: bool);
 }
 unsafe extern "C" {
     pub fn igPopClipRect();
@@ -1664,14 +1586,7 @@ unsafe extern "C" {
     pub fn igColorConvertFloat4ToU32(in_: ImVec4) -> ImU32;
 }
 unsafe extern "C" {
-    pub fn igColorConvertHSVtoRGB(
-        h: f32,
-        s: f32,
-        v: f32,
-        out_r: *mut f32,
-        out_g: *mut f32,
-        out_b: *mut f32,
-    );
+    pub fn igColorConvertHSVtoRGB(h: f32, s: f32, v: f32, out_r: *mut f32, out_g: *mut f32, out_b: *mut f32);
 }
 unsafe extern "C" {
     pub fn igIsKeyDown_Nil(key: ImGuiKey) -> bool;
@@ -1686,8 +1601,7 @@ unsafe extern "C" {
     pub fn igIsKeyChordPressed_Nil(key_chord: ImGuiKeyChord) -> bool;
 }
 unsafe extern "C" {
-    pub fn igGetKeyPressedAmount(key: ImGuiKey, repeat_delay: f32, rate: f32)
-    -> ::core::ffi::c_int;
+    pub fn igGetKeyPressedAmount(key: ImGuiKey, repeat_delay: f32, rate: f32) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn igGetKeyName(key: ImGuiKey) -> *const ::core::ffi::c_char;
@@ -1832,9 +1746,7 @@ unsafe extern "C" {
     pub fn igFindViewportByID(id: ImGuiID) -> *mut ImGuiViewport;
 }
 unsafe extern "C" {
-    pub fn igFindViewportByPlatformHandle(
-        platform_handle: *mut ::core::ffi::c_void,
-    ) -> *mut ImGuiViewport;
+    pub fn igFindViewportByPlatformHandle(platform_handle: *mut ::core::ffi::c_void) -> *mut ImGuiViewport;
 }
 unsafe extern "C" {
     pub fn ImGuiTableSortSpecs_ImGuiTableSortSpecs() -> *mut ImGuiTableSortSpecs;
@@ -1963,10 +1875,7 @@ unsafe extern "C" {
     pub fn ImGuiPayload_Clear(self_: *mut ImGuiPayload);
 }
 unsafe extern "C" {
-    pub fn ImGuiPayload_IsDataType(
-        self_: *mut ImGuiPayload,
-        type_: *const ::core::ffi::c_char,
-    ) -> bool;
+    pub fn ImGuiPayload_IsDataType(self_: *mut ImGuiPayload, type_: *const ::core::ffi::c_char) -> bool;
 }
 unsafe extern "C" {
     pub fn ImGuiPayload_IsPreview(self_: *mut ImGuiPayload) -> bool;
@@ -1981,19 +1890,13 @@ unsafe extern "C" {
     pub fn ImGuiOnceUponAFrame_destroy(self_: *mut ImGuiOnceUponAFrame);
 }
 unsafe extern "C" {
-    pub fn ImGuiTextFilter_ImGuiTextFilter(
-        default_filter: *const ::core::ffi::c_char,
-    ) -> *mut ImGuiTextFilter;
+    pub fn ImGuiTextFilter_ImGuiTextFilter(default_filter: *const ::core::ffi::c_char) -> *mut ImGuiTextFilter;
 }
 unsafe extern "C" {
     pub fn ImGuiTextFilter_destroy(self_: *mut ImGuiTextFilter);
 }
 unsafe extern "C" {
-    pub fn ImGuiTextFilter_Draw(
-        self_: *mut ImGuiTextFilter,
-        label: *const ::core::ffi::c_char,
-        width: f32,
-    ) -> bool;
+    pub fn ImGuiTextFilter_Draw(self_: *mut ImGuiTextFilter, label: *const ::core::ffi::c_char, width: f32) -> bool;
 }
 unsafe extern "C" {
     pub fn ImGuiTextFilter_PassFilter(
@@ -2071,19 +1974,13 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn ImGuiStoragePair_ImGuiStoragePair_Int(
-        _key: ImGuiID,
-        _val: ::core::ffi::c_int,
-    ) -> *mut ImGuiStoragePair;
+    pub fn ImGuiStoragePair_ImGuiStoragePair_Int(_key: ImGuiID, _val: ::core::ffi::c_int) -> *mut ImGuiStoragePair;
 }
 unsafe extern "C" {
     pub fn ImGuiStoragePair_destroy(self_: *mut ImGuiStoragePair);
 }
 unsafe extern "C" {
-    pub fn ImGuiStoragePair_ImGuiStoragePair_Float(
-        _key: ImGuiID,
-        _val: f32,
-    ) -> *mut ImGuiStoragePair;
+    pub fn ImGuiStoragePair_ImGuiStoragePair_Float(_key: ImGuiID, _val: f32) -> *mut ImGuiStoragePair;
 }
 unsafe extern "C" {
     pub fn ImGuiStoragePair_ImGuiStoragePair_Ptr(
@@ -2117,17 +2014,10 @@ unsafe extern "C" {
     pub fn ImGuiStorage_SetFloat(self_: *mut ImGuiStorage, key: ImGuiID, val: f32);
 }
 unsafe extern "C" {
-    pub fn ImGuiStorage_GetVoidPtr(
-        self_: *mut ImGuiStorage,
-        key: ImGuiID,
-    ) -> *mut ::core::ffi::c_void;
+    pub fn ImGuiStorage_GetVoidPtr(self_: *mut ImGuiStorage, key: ImGuiID) -> *mut ::core::ffi::c_void;
 }
 unsafe extern "C" {
-    pub fn ImGuiStorage_SetVoidPtr(
-        self_: *mut ImGuiStorage,
-        key: ImGuiID,
-        val: *mut ::core::ffi::c_void,
-    );
+    pub fn ImGuiStorage_SetVoidPtr(self_: *mut ImGuiStorage, key: ImGuiID, val: *mut ::core::ffi::c_void);
 }
 unsafe extern "C" {
     pub fn ImGuiStorage_GetIntRef(
@@ -2137,18 +2027,10 @@ unsafe extern "C" {
     ) -> *mut ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn ImGuiStorage_GetBoolRef(
-        self_: *mut ImGuiStorage,
-        key: ImGuiID,
-        default_val: bool,
-    ) -> *mut bool;
+    pub fn ImGuiStorage_GetBoolRef(self_: *mut ImGuiStorage, key: ImGuiID, default_val: bool) -> *mut bool;
 }
 unsafe extern "C" {
-    pub fn ImGuiStorage_GetFloatRef(
-        self_: *mut ImGuiStorage,
-        key: ImGuiID,
-        default_val: f32,
-    ) -> *mut f32;
+    pub fn ImGuiStorage_GetFloatRef(self_: *mut ImGuiStorage, key: ImGuiID, default_val: f32) -> *mut f32;
 }
 unsafe extern "C" {
     pub fn ImGuiStorage_GetVoidPtrRef(
@@ -2170,11 +2052,7 @@ unsafe extern "C" {
     pub fn ImGuiListClipper_destroy(self_: *mut ImGuiListClipper);
 }
 unsafe extern "C" {
-    pub fn ImGuiListClipper_Begin(
-        self_: *mut ImGuiListClipper,
-        items_count: ::core::ffi::c_int,
-        items_height: f32,
-    );
+    pub fn ImGuiListClipper_Begin(self_: *mut ImGuiListClipper, items_count: ::core::ffi::c_int, items_height: f32);
 }
 unsafe extern "C" {
     pub fn ImGuiListClipper_End(self_: *mut ImGuiListClipper);
@@ -2183,10 +2061,7 @@ unsafe extern "C" {
     pub fn ImGuiListClipper_Step(self_: *mut ImGuiListClipper) -> bool;
 }
 unsafe extern "C" {
-    pub fn ImGuiListClipper_IncludeItemByIndex(
-        self_: *mut ImGuiListClipper,
-        item_index: ::core::ffi::c_int,
-    );
+    pub fn ImGuiListClipper_IncludeItemByIndex(self_: *mut ImGuiListClipper, item_index: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn ImGuiListClipper_IncludeItemsByIndex(
@@ -2196,10 +2071,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn ImGuiListClipper_SeekCursorForItem(
-        self_: *mut ImGuiListClipper,
-        item_index: ::core::ffi::c_int,
-    );
+    pub fn ImGuiListClipper_SeekCursorForItem(self_: *mut ImGuiListClipper, item_index: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn ImColor_ImColor_Nil() -> *mut ImColor;
@@ -2237,19 +2109,13 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn ImGuiSelectionBasicStorage_Contains(
-        self_: *mut ImGuiSelectionBasicStorage,
-        id: ImGuiID,
-    ) -> bool;
+    pub fn ImGuiSelectionBasicStorage_Contains(self_: *mut ImGuiSelectionBasicStorage, id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
     pub fn ImGuiSelectionBasicStorage_Clear(self_: *mut ImGuiSelectionBasicStorage);
 }
 unsafe extern "C" {
-    pub fn ImGuiSelectionBasicStorage_Swap(
-        self_: *mut ImGuiSelectionBasicStorage,
-        r: *mut ImGuiSelectionBasicStorage,
-    );
+    pub fn ImGuiSelectionBasicStorage_Swap(self_: *mut ImGuiSelectionBasicStorage, r: *mut ImGuiSelectionBasicStorage);
 }
 unsafe extern "C" {
     pub fn ImGuiSelectionBasicStorage_SetItemSelected(
@@ -2272,8 +2138,7 @@ unsafe extern "C" {
     ) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn ImGuiSelectionExternalStorage_ImGuiSelectionExternalStorage()
-    -> *mut ImGuiSelectionExternalStorage;
+    pub fn ImGuiSelectionExternalStorage_ImGuiSelectionExternalStorage() -> *mut ImGuiSelectionExternalStorage;
 }
 unsafe extern "C" {
     pub fn ImGuiSelectionExternalStorage_destroy(self_: *mut ImGuiSelectionExternalStorage);
@@ -2355,13 +2220,7 @@ unsafe extern "C" {
     pub fn ImDrawList_GetClipRectMax(pOut: *mut ImVec2, self_: *mut ImDrawList);
 }
 unsafe extern "C" {
-    pub fn ImDrawList_AddLine(
-        self_: *mut ImDrawList,
-        p1: ImVec2,
-        p2: ImVec2,
-        col: ImU32,
-        thickness: f32,
-    );
+    pub fn ImDrawList_AddLine(self_: *mut ImDrawList, p1: ImVec2, p2: ImVec2, col: ImU32, thickness: f32);
 }
 unsafe extern "C" {
     pub fn ImDrawList_AddRect(
@@ -2407,14 +2266,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn ImDrawList_AddQuadFilled(
-        self_: *mut ImDrawList,
-        p1: ImVec2,
-        p2: ImVec2,
-        p3: ImVec2,
-        p4: ImVec2,
-        col: ImU32,
-    );
+    pub fn ImDrawList_AddQuadFilled(self_: *mut ImDrawList, p1: ImVec2, p2: ImVec2, p3: ImVec2, p4: ImVec2, col: ImU32);
 }
 unsafe extern "C" {
     pub fn ImDrawList_AddTriangle(
@@ -2427,13 +2279,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn ImDrawList_AddTriangleFilled(
-        self_: *mut ImDrawList,
-        p1: ImVec2,
-        p2: ImVec2,
-        p3: ImVec2,
-        col: ImU32,
-    );
+    pub fn ImDrawList_AddTriangleFilled(self_: *mut ImDrawList, p1: ImVec2, p2: ImVec2, p3: ImVec2, col: ImU32);
 }
 unsafe extern "C" {
     pub fn ImDrawList_AddCircle(
@@ -2620,12 +2466,7 @@ unsafe extern "C" {
     pub fn ImDrawList_PathFillConcave(self_: *mut ImDrawList, col: ImU32);
 }
 unsafe extern "C" {
-    pub fn ImDrawList_PathStroke(
-        self_: *mut ImDrawList,
-        col: ImU32,
-        flags: ImDrawFlags,
-        thickness: f32,
-    );
+    pub fn ImDrawList_PathStroke(self_: *mut ImDrawList, col: ImU32, flags: ImDrawFlags, thickness: f32);
 }
 unsafe extern "C" {
     pub fn ImDrawList_PathArcTo(
@@ -2707,11 +2548,7 @@ unsafe extern "C" {
     pub fn ImDrawList_ChannelsSetCurrent(self_: *mut ImDrawList, n: ::core::ffi::c_int);
 }
 unsafe extern "C" {
-    pub fn ImDrawList_PrimReserve(
-        self_: *mut ImDrawList,
-        idx_count: ::core::ffi::c_int,
-        vtx_count: ::core::ffi::c_int,
-    );
+    pub fn ImDrawList_PrimReserve(self_: *mut ImDrawList, idx_count: ::core::ffi::c_int, vtx_count: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn ImDrawList_PrimUnreserve(
@@ -2733,10 +2570,7 @@ unsafe extern "C" {
     pub fn ImDrawList_PrimVtx(self_: *mut ImDrawList, pos: ImVec2, uv: ImVec2, col: ImU32);
 }
 unsafe extern "C" {
-    pub fn ImDrawList__SetDrawListSharedData(
-        self_: *mut ImDrawList,
-        data: *mut ImDrawListSharedData,
-    );
+    pub fn ImDrawList__SetDrawListSharedData(self_: *mut ImDrawList, data: *mut ImDrawListSharedData);
 }
 unsafe extern "C" {
     pub fn ImDrawList__ResetForNewFrame(self_: *mut ImDrawList);
@@ -2763,10 +2597,7 @@ unsafe extern "C" {
     pub fn ImDrawList__SetTexture(self_: *mut ImDrawList, tex_ref: ImTextureRef);
 }
 unsafe extern "C" {
-    pub fn ImDrawList__CalcCircleAutoSegmentCount(
-        self_: *mut ImDrawList,
-        radius: f32,
-    ) -> ::core::ffi::c_int;
+    pub fn ImDrawList__CalcCircleAutoSegmentCount(self_: *mut ImDrawList, radius: f32) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn ImDrawList__PathArcToFastEx(
@@ -2889,10 +2720,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn ImFontGlyphRangesBuilder_AddRanges(
-        self_: *mut ImFontGlyphRangesBuilder,
-        ranges: *const ImWchar,
-    );
+    pub fn ImFontGlyphRangesBuilder_AddRanges(self_: *mut ImFontGlyphRangesBuilder, ranges: *const ImWchar);
 }
 unsafe extern "C" {
     pub fn ImFontGlyphRangesBuilder_BuildRanges(
@@ -2913,16 +2741,10 @@ unsafe extern "C" {
     pub fn ImFontAtlas_destroy(self_: *mut ImFontAtlas);
 }
 unsafe extern "C" {
-    pub fn ImFontAtlas_AddFont(
-        self_: *mut ImFontAtlas,
-        font_cfg: *const ImFontConfig,
-    ) -> *mut ImFont;
+    pub fn ImFontAtlas_AddFont(self_: *mut ImFontAtlas, font_cfg: *const ImFontConfig) -> *mut ImFont;
 }
 unsafe extern "C" {
-    pub fn ImFontAtlas_AddFontDefault(
-        self_: *mut ImFontAtlas,
-        font_cfg: *const ImFontConfig,
-    ) -> *mut ImFont;
+    pub fn ImFontAtlas_AddFontDefault(self_: *mut ImFontAtlas, font_cfg: *const ImFontConfig) -> *mut ImFont;
 }
 unsafe extern "C" {
     pub fn ImFontAtlas_AddFontFromFileTTF(
@@ -3017,8 +2839,7 @@ unsafe extern "C" {
     pub fn ImFontBaked_FindGlyph(self_: *mut ImFontBaked, c: ImWchar) -> *mut ImFontGlyph;
 }
 unsafe extern "C" {
-    pub fn ImFontBaked_FindGlyphNoFallback(self_: *mut ImFontBaked, c: ImWchar)
-    -> *mut ImFontGlyph;
+    pub fn ImFontBaked_FindGlyphNoFallback(self_: *mut ImFontBaked, c: ImWchar) -> *mut ImFontGlyph;
 }
 unsafe extern "C" {
     pub fn ImFontBaked_GetCharAdvance(self_: *mut ImFontBaked, c: ImWchar) -> f32;
@@ -3042,11 +2863,7 @@ unsafe extern "C" {
     pub fn ImFont_GetDebugName(self_: *mut ImFont) -> *const ::core::ffi::c_char;
 }
 unsafe extern "C" {
-    pub fn ImFont_GetFontBaked(
-        self_: *mut ImFont,
-        font_size: f32,
-        density: f32,
-    ) -> *mut ImFontBaked;
+    pub fn ImFont_GetFontBaked(self_: *mut ImFont, font_size: f32, density: f32) -> *mut ImFontBaked;
 }
 unsafe extern "C" {
     pub fn ImFont_CalcTextSizeA(
@@ -3144,23 +2961,13 @@ unsafe extern "C" {
     pub fn ImGuiPlatformImeData_destroy(self_: *mut ImGuiPlatformImeData);
 }
 unsafe extern "C" {
-    pub fn igImHashData(
-        data: *const ::core::ffi::c_void,
-        data_size: usize,
-        seed: ImGuiID,
-    ) -> ImGuiID;
+    pub fn igImHashData(data: *const ::core::ffi::c_void, data_size: usize, seed: ImGuiID) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn igImHashStr(
-        data: *const ::core::ffi::c_char,
-        data_size: usize,
-        seed: ImGuiID,
-    ) -> ImGuiID;
+    pub fn igImHashStr(data: *const ::core::ffi::c_char, data_size: usize, seed: ImGuiID) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn igImHashSkipUncontributingPrefix(
-        label: *const ::core::ffi::c_char,
-    ) -> *const ::core::ffi::c_char;
+    pub fn igImHashSkipUncontributingPrefix(label: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
 }
 unsafe extern "C" {
     pub fn igImQsort(
@@ -3191,10 +2998,7 @@ unsafe extern "C" {
     pub fn igImCountSetBits(v: ::core::ffi::c_uint) -> ::core::ffi::c_uint;
 }
 unsafe extern "C" {
-    pub fn igImStricmp(
-        str1: *const ::core::ffi::c_char,
-        str2: *const ::core::ffi::c_char,
-    ) -> ::core::ffi::c_int;
+    pub fn igImStricmp(str1: *const ::core::ffi::c_char, str2: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn igImStrnicmp(
@@ -3204,11 +3008,7 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igImStrncpy(
-        dst: *mut ::core::ffi::c_char,
-        src: *const ::core::ffi::c_char,
-        count: usize,
-    );
+    pub fn igImStrncpy(dst: *mut ::core::ffi::c_char, src: *const ::core::ffi::c_char, count: usize);
 }
 unsafe extern "C" {
     pub fn igImStrdup(str_: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;
@@ -3288,13 +3088,10 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igImParseFormatFindStart(
-        format: *const ::core::ffi::c_char,
-    ) -> *const ::core::ffi::c_char;
+    pub fn igImParseFormatFindStart(format: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
 }
 unsafe extern "C" {
-    pub fn igImParseFormatFindEnd(format: *const ::core::ffi::c_char)
-    -> *const ::core::ffi::c_char;
+    pub fn igImParseFormatFindEnd(format: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
 }
 unsafe extern "C" {
     pub fn igImParseFormatTrimDecorations(
@@ -3324,10 +3121,7 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igImTextCharToUtf8(
-        out_buf: *mut ::core::ffi::c_char,
-        c: ::core::ffi::c_uint,
-    ) -> ::core::ffi::c_int;
+    pub fn igImTextCharToUtf8(out_buf: *mut ::core::ffi::c_char, c: ::core::ffi::c_uint) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn igImTextStrToUtf8(
@@ -3366,10 +3160,7 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igImTextCountUtf8BytesFromStr(
-        in_text: *const ImWchar,
-        in_text_end: *const ImWchar,
-    ) -> ::core::ffi::c_int;
+    pub fn igImTextCountUtf8BytesFromStr(in_text: *const ImWchar, in_text_end: *const ImWchar) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn igImTextFindPreviousUtf8Codepoint(
@@ -3416,10 +3207,7 @@ unsafe extern "C" {
     ) -> *const ::core::ffi::c_char;
 }
 unsafe extern "C" {
-    pub fn igImFileOpen(
-        filename: *const ::core::ffi::c_char,
-        mode: *const ::core::ffi::c_char,
-    ) -> ImFileHandle;
+    pub fn igImFileOpen(filename: *const ::core::ffi::c_char, mode: *const ::core::ffi::c_char) -> ImFileHandle;
 }
 unsafe extern "C" {
     pub fn igImFileClose(file: ImFileHandle) -> bool;
@@ -3428,20 +3216,10 @@ unsafe extern "C" {
     pub fn igImFileGetSize(file: ImFileHandle) -> ImU64;
 }
 unsafe extern "C" {
-    pub fn igImFileRead(
-        data: *mut ::core::ffi::c_void,
-        size: ImU64,
-        count: ImU64,
-        file: ImFileHandle,
-    ) -> ImU64;
+    pub fn igImFileRead(data: *mut ::core::ffi::c_void, size: ImU64, count: ImU64, file: ImFileHandle) -> ImU64;
 }
 unsafe extern "C" {
-    pub fn igImFileWrite(
-        data: *const ::core::ffi::c_void,
-        size: ImU64,
-        count: ImU64,
-        file: ImFileHandle,
-    ) -> ImU64;
+    pub fn igImFileWrite(data: *const ::core::ffi::c_void, size: ImU64, count: ImU64, file: ImFileHandle) -> ImU64;
 }
 unsafe extern "C" {
     pub fn igImFileLoadToMemory(
@@ -3557,14 +3335,7 @@ unsafe extern "C" {
     pub fn igImExponentialMovingAverage(avg: f32, sample: f32, n: ::core::ffi::c_int) -> f32;
 }
 unsafe extern "C" {
-    pub fn igImBezierCubicCalc(
-        pOut: *mut ImVec2,
-        p1: ImVec2,
-        p2: ImVec2,
-        p3: ImVec2,
-        p4: ImVec2,
-        t: f32,
-    );
+    pub fn igImBezierCubicCalc(pOut: *mut ImVec2, p1: ImVec2, p2: ImVec2, p3: ImVec2, p4: ImVec2, t: f32);
 }
 unsafe extern "C" {
     pub fn igImBezierCubicClosestPoint(
@@ -3642,10 +3413,7 @@ unsafe extern "C" {
     pub fn ImVec2ih_destroy(self_: *mut ImVec2ih);
 }
 unsafe extern "C" {
-    pub fn ImVec2ih_ImVec2ih_short(
-        _x: ::core::ffi::c_short,
-        _y: ::core::ffi::c_short,
-    ) -> *mut ImVec2ih;
+    pub fn ImVec2ih_ImVec2ih_short(_x: ::core::ffi::c_short, _y: ::core::ffi::c_short) -> *mut ImVec2ih;
 }
 unsafe extern "C" {
     pub fn ImVec2ih_ImVec2ih_Vec2(rhs: ImVec2) -> *mut ImVec2ih;
@@ -3818,10 +3586,7 @@ unsafe extern "C" {
     pub fn ImDrawListSharedData_destroy(self_: *mut ImDrawListSharedData);
 }
 unsafe extern "C" {
-    pub fn ImDrawListSharedData_SetCircleTessellationMaxError(
-        self_: *mut ImDrawListSharedData,
-        max_error: f32,
-    );
+    pub fn ImDrawListSharedData_SetCircleTessellationMaxError(self_: *mut ImDrawListSharedData, max_error: f32);
 }
 unsafe extern "C" {
     pub fn ImDrawDataBuilder_ImDrawDataBuilder() -> *mut ImDrawDataBuilder;
@@ -3836,10 +3601,7 @@ unsafe extern "C" {
     ) -> *mut ::core::ffi::c_void;
 }
 unsafe extern "C" {
-    pub fn ImGuiStyleMod_ImGuiStyleMod_Int(
-        idx: ImGuiStyleVar,
-        v: ::core::ffi::c_int,
-    ) -> *mut ImGuiStyleMod;
+    pub fn ImGuiStyleMod_ImGuiStyleMod_Int(idx: ImGuiStyleVar, v: ::core::ffi::c_int) -> *mut ImGuiStyleMod;
 }
 unsafe extern "C" {
     pub fn ImGuiStyleMod_destroy(self_: *mut ImGuiStyleMod);
@@ -3863,11 +3625,7 @@ unsafe extern "C" {
     pub fn ImGuiMenuColumns_destroy(self_: *mut ImGuiMenuColumns);
 }
 unsafe extern "C" {
-    pub fn ImGuiMenuColumns_Update(
-        self_: *mut ImGuiMenuColumns,
-        spacing: f32,
-        window_reappearing: bool,
-    );
+    pub fn ImGuiMenuColumns_Update(self_: *mut ImGuiMenuColumns, spacing: f32, window_reappearing: bool);
 }
 unsafe extern "C" {
     pub fn ImGuiMenuColumns_DeclColumns(
@@ -3882,16 +3640,13 @@ unsafe extern "C" {
     pub fn ImGuiMenuColumns_CalcNextTotalWidth(self_: *mut ImGuiMenuColumns, update_offsets: bool);
 }
 unsafe extern "C" {
-    pub fn ImGuiInputTextDeactivatedState_ImGuiInputTextDeactivatedState()
-    -> *mut ImGuiInputTextDeactivatedState;
+    pub fn ImGuiInputTextDeactivatedState_ImGuiInputTextDeactivatedState() -> *mut ImGuiInputTextDeactivatedState;
 }
 unsafe extern "C" {
     pub fn ImGuiInputTextDeactivatedState_destroy(self_: *mut ImGuiInputTextDeactivatedState);
 }
 unsafe extern "C" {
-    pub fn ImGuiInputTextDeactivatedState_ClearFreeMemory(
-        self_: *mut ImGuiInputTextDeactivatedState,
-    );
+    pub fn ImGuiInputTextDeactivatedState_ClearFreeMemory(self_: *mut ImGuiInputTextDeactivatedState);
 }
 unsafe extern "C" {
     pub fn ImGuiInputTextState_ImGuiInputTextState() -> *mut ImGuiInputTextState;
@@ -3906,16 +3661,10 @@ unsafe extern "C" {
     pub fn ImGuiInputTextState_ClearFreeMemory(self_: *mut ImGuiInputTextState);
 }
 unsafe extern "C" {
-    pub fn ImGuiInputTextState_OnKeyPressed(
-        self_: *mut ImGuiInputTextState,
-        key: ::core::ffi::c_int,
-    );
+    pub fn ImGuiInputTextState_OnKeyPressed(self_: *mut ImGuiInputTextState, key: ::core::ffi::c_int);
 }
 unsafe extern "C" {
-    pub fn ImGuiInputTextState_OnCharPressed(
-        self_: *mut ImGuiInputTextState,
-        c: ::core::ffi::c_uint,
-    );
+    pub fn ImGuiInputTextState_OnCharPressed(self_: *mut ImGuiInputTextState, c: ::core::ffi::c_uint);
 }
 unsafe extern "C" {
     pub fn ImGuiInputTextState_GetPreferredOffsetX(self_: *mut ImGuiInputTextState) -> f32;
@@ -3936,14 +3685,10 @@ unsafe extern "C" {
     pub fn ImGuiInputTextState_GetCursorPos(self_: *mut ImGuiInputTextState) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn ImGuiInputTextState_GetSelectionStart(
-        self_: *mut ImGuiInputTextState,
-    ) -> ::core::ffi::c_int;
+    pub fn ImGuiInputTextState_GetSelectionStart(self_: *mut ImGuiInputTextState) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn ImGuiInputTextState_GetSelectionEnd(
-        self_: *mut ImGuiInputTextState,
-    ) -> ::core::ffi::c_int;
+    pub fn ImGuiInputTextState_GetSelectionEnd(self_: *mut ImGuiInputTextState) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn ImGuiInputTextState_SelectAll(self_: *mut ImGuiInputTextState);
@@ -3988,9 +3733,7 @@ unsafe extern "C" {
     pub fn ImGuiErrorRecoveryState_destroy(self_: *mut ImGuiErrorRecoveryState);
 }
 unsafe extern "C" {
-    pub fn ImGuiPtrOrIndex_ImGuiPtrOrIndex_Ptr(
-        ptr: *mut ::core::ffi::c_void,
-    ) -> *mut ImGuiPtrOrIndex;
+    pub fn ImGuiPtrOrIndex_ImGuiPtrOrIndex_Ptr(ptr: *mut ::core::ffi::c_void) -> *mut ImGuiPtrOrIndex;
 }
 unsafe extern "C" {
     pub fn ImGuiPtrOrIndex_destroy(self_: *mut ImGuiPtrOrIndex);
@@ -4032,10 +3775,8 @@ unsafe extern "C" {
     pub fn ImGuiKeyOwnerData_destroy(self_: *mut ImGuiKeyOwnerData);
 }
 unsafe extern "C" {
-    pub fn ImGuiListClipperRange_FromIndices(
-        min: ::core::ffi::c_int,
-        max: ::core::ffi::c_int,
-    ) -> ImGuiListClipperRange;
+    pub fn ImGuiListClipperRange_FromIndices(min: ::core::ffi::c_int, max: ::core::ffi::c_int)
+    -> ImGuiListClipperRange;
 }
 unsafe extern "C" {
     pub fn ImGuiListClipperRange_FromPositions(
@@ -4052,10 +3793,7 @@ unsafe extern "C" {
     pub fn ImGuiListClipperData_destroy(self_: *mut ImGuiListClipperData);
 }
 unsafe extern "C" {
-    pub fn ImGuiListClipperData_Reset(
-        self_: *mut ImGuiListClipperData,
-        clipper: *mut ImGuiListClipper,
-    );
+    pub fn ImGuiListClipperData_Reset(self_: *mut ImGuiListClipperData, clipper: *mut ImGuiListClipper);
 }
 unsafe extern "C" {
     pub fn ImGuiNavItemData_ImGuiNavItemData() -> *mut ImGuiNavItemData;
@@ -4169,11 +3907,7 @@ unsafe extern "C" {
     pub fn ImGuiViewportP_ClearRequestFlags(self_: *mut ImGuiViewportP);
 }
 unsafe extern "C" {
-    pub fn ImGuiViewportP_CalcWorkRectPos(
-        pOut: *mut ImVec2,
-        self_: *mut ImGuiViewportP,
-        inset_min: ImVec2,
-    );
+    pub fn ImGuiViewportP_CalcWorkRectPos(pOut: *mut ImVec2, self_: *mut ImGuiViewportP, inset_min: ImVec2);
 }
 unsafe extern "C" {
     pub fn ImGuiViewportP_CalcWorkRectSize(
@@ -4202,8 +3936,7 @@ unsafe extern "C" {
     pub fn ImGuiWindowSettings_destroy(self_: *mut ImGuiWindowSettings);
 }
 unsafe extern "C" {
-    pub fn ImGuiWindowSettings_GetName(self_: *mut ImGuiWindowSettings)
-    -> *mut ::core::ffi::c_char;
+    pub fn ImGuiWindowSettings_GetName(self_: *mut ImGuiWindowSettings) -> *mut ::core::ffi::c_char;
 }
 unsafe extern "C" {
     pub fn ImGuiSettingsHandler_ImGuiSettingsHandler() -> *mut ImGuiSettingsHandler;
@@ -4242,10 +3975,7 @@ unsafe extern "C" {
     pub fn ImGuiContext_destroy(self_: *mut ImGuiContext);
 }
 unsafe extern "C" {
-    pub fn ImGuiWindow_ImGuiWindow(
-        context: *mut ImGuiContext,
-        name: *const ::core::ffi::c_char,
-    ) -> *mut ImGuiWindow;
+    pub fn ImGuiWindow_ImGuiWindow(context: *mut ImGuiContext, name: *const ::core::ffi::c_char) -> *mut ImGuiWindow;
 }
 unsafe extern "C" {
     pub fn ImGuiWindow_destroy(self_: *mut ImGuiWindow);
@@ -4258,10 +3988,7 @@ unsafe extern "C" {
     ) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn ImGuiWindow_GetID_Ptr(
-        self_: *mut ImGuiWindow,
-        ptr: *const ::core::ffi::c_void,
-    ) -> ImGuiID;
+    pub fn ImGuiWindow_GetID_Ptr(self_: *mut ImGuiWindow, ptr: *const ::core::ffi::c_void) -> ImGuiID;
 }
 unsafe extern "C" {
     pub fn ImGuiWindow_GetID_Int(self_: *mut ImGuiWindow, n: ::core::ffi::c_int) -> ImGuiID;
@@ -4330,9 +4057,7 @@ unsafe extern "C" {
     pub fn ImGuiTableSettings_destroy(self_: *mut ImGuiTableSettings);
 }
 unsafe extern "C" {
-    pub fn ImGuiTableSettings_GetColumnSettings(
-        self_: *mut ImGuiTableSettings,
-    ) -> *mut ImGuiTableColumnSettings;
+    pub fn ImGuiTableSettings_GetColumnSettings(self_: *mut ImGuiTableSettings) -> *mut ImGuiTableColumnSettings;
 }
 unsafe extern "C" {
     pub fn igGetIO_ContextPtr(ctx: *mut ImGuiContext) -> *mut ImGuiIO;
@@ -4374,16 +4099,10 @@ unsafe extern "C" {
     ) -> bool;
 }
 unsafe extern "C" {
-    pub fn igIsWindowWithinBeginStackOf(
-        window: *mut ImGuiWindow,
-        potential_parent: *mut ImGuiWindow,
-    ) -> bool;
+    pub fn igIsWindowWithinBeginStackOf(window: *mut ImGuiWindow, potential_parent: *mut ImGuiWindow) -> bool;
 }
 unsafe extern "C" {
-    pub fn igIsWindowAbove(
-        potential_above: *mut ImGuiWindow,
-        potential_below: *mut ImGuiWindow,
-    ) -> bool;
+    pub fn igIsWindowAbove(potential_above: *mut ImGuiWindow, potential_below: *mut ImGuiWindow) -> bool;
 }
 unsafe extern "C" {
     pub fn igIsWindowNavFocusable(window: *mut ImGuiWindow) -> bool;
@@ -4395,11 +4114,7 @@ unsafe extern "C" {
     pub fn igSetWindowSize_WindowPtr(window: *mut ImGuiWindow, size: ImVec2, cond: ImGuiCond);
 }
 unsafe extern "C" {
-    pub fn igSetWindowCollapsed_WindowPtr(
-        window: *mut ImGuiWindow,
-        collapsed: bool,
-        cond: ImGuiCond,
-    );
+    pub fn igSetWindowCollapsed_WindowPtr(window: *mut ImGuiWindow, collapsed: bool, cond: ImGuiCond);
 }
 unsafe extern "C" {
     pub fn igSetWindowHitTestHole(window: *mut ImGuiWindow, pos: ImVec2, size: ImVec2);
@@ -4408,10 +4123,7 @@ unsafe extern "C" {
     pub fn igSetWindowHiddenAndSkipItemsForCurrentFrame(window: *mut ImGuiWindow);
 }
 unsafe extern "C" {
-    pub fn igSetWindowParentWindowForFocusRoute(
-        window: *mut ImGuiWindow,
-        parent_window: *mut ImGuiWindow,
-    );
+    pub fn igSetWindowParentWindowForFocusRoute(window: *mut ImGuiWindow, parent_window: *mut ImGuiWindow);
 }
 unsafe extern "C" {
     pub fn igWindowRectAbsToRel(pOut: *mut ImRect, window: *mut ImGuiWindow, r: ImRect);
@@ -4452,9 +4164,7 @@ unsafe extern "C" {
     pub fn igFindWindowDisplayIndex(window: *mut ImGuiWindow) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igFindBottomMostVisibleWindowWithinBeginStack(
-        window: *mut ImGuiWindow,
-    ) -> *mut ImGuiWindow;
+    pub fn igFindBottomMostVisibleWindowWithinBeginStack(window: *mut ImGuiWindow) -> *mut ImGuiWindow;
 }
 unsafe extern "C" {
     pub fn igSetNextWindowRefreshPolicy(flags: ImGuiWindowRefreshFlags);
@@ -4472,11 +4182,7 @@ unsafe extern "C" {
     pub fn igUnregisterFontAtlas(atlas: *mut ImFontAtlas);
 }
 unsafe extern "C" {
-    pub fn igSetCurrentFont(
-        font: *mut ImFont,
-        font_size_before_scaling: f32,
-        font_size_after_scaling: f32,
-    );
+    pub fn igSetCurrentFont(font: *mut ImFont, font_size_before_scaling: f32, font_size_after_scaling: f32);
 }
 unsafe extern "C" {
     pub fn igUpdateCurrentFontSize(restore_font_size_after_scaling: f32);
@@ -4533,11 +4239,7 @@ unsafe extern "C" {
     pub fn igStartMouseMovingWindow(window: *mut ImGuiWindow);
 }
 unsafe extern "C" {
-    pub fn igStartMouseMovingWindowOrNode(
-        window: *mut ImGuiWindow,
-        node: *mut ImGuiDockNode,
-        undock: bool,
-    );
+    pub fn igStartMouseMovingWindowOrNode(window: *mut ImGuiWindow, node: *mut ImGuiDockNode, undock: bool);
 }
 unsafe extern "C" {
     pub fn igStopMouseMovingWindow();
@@ -4579,14 +4281,10 @@ unsafe extern "C" {
     pub fn igSetCurrentViewport(window: *mut ImGuiWindow, viewport: *mut ImGuiViewportP);
 }
 unsafe extern "C" {
-    pub fn igGetViewportPlatformMonitor(
-        viewport: *mut ImGuiViewport,
-    ) -> *const ImGuiPlatformMonitor;
+    pub fn igGetViewportPlatformMonitor(viewport: *mut ImGuiViewport) -> *const ImGuiPlatformMonitor;
 }
 unsafe extern "C" {
-    pub fn igFindHoveredViewportFromPlatformWindowStack(
-        mouse_platform_pos: ImVec2,
-    ) -> *mut ImGuiViewportP;
+    pub fn igFindHoveredViewportFromPlatformWindowStack(mouse_platform_pos: ImVec2) -> *mut ImGuiViewportP;
 }
 unsafe extern "C" {
     pub fn igMarkIniSettingsDirty_Nil();
@@ -4604,9 +4302,7 @@ unsafe extern "C" {
     pub fn igRemoveSettingsHandler(type_name: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
-    pub fn igFindSettingsHandler(
-        type_name: *const ::core::ffi::c_char,
-    ) -> *mut ImGuiSettingsHandler;
+    pub fn igFindSettingsHandler(type_name: *const ::core::ffi::c_char) -> *mut ImGuiSettingsHandler;
 }
 unsafe extern "C" {
     pub fn igCreateNewWindowSettings(name: *const ::core::ffi::c_char) -> *mut ImGuiWindowSettings;
@@ -4633,18 +4329,10 @@ unsafe extern "C" {
     pub fn igSetScrollY_WindowPtr(window: *mut ImGuiWindow, scroll_y: f32);
 }
 unsafe extern "C" {
-    pub fn igSetScrollFromPosX_WindowPtr(
-        window: *mut ImGuiWindow,
-        local_x: f32,
-        center_x_ratio: f32,
-    );
+    pub fn igSetScrollFromPosX_WindowPtr(window: *mut ImGuiWindow, local_x: f32, center_x_ratio: f32);
 }
 unsafe extern "C" {
-    pub fn igSetScrollFromPosY_WindowPtr(
-        window: *mut ImGuiWindow,
-        local_y: f32,
-        center_y_ratio: f32,
-    );
+    pub fn igSetScrollFromPosY_WindowPtr(window: *mut ImGuiWindow, local_y: f32, center_y_ratio: f32);
 }
 unsafe extern "C" {
     pub fn igScrollToItem(flags: ImGuiScrollFlags);
@@ -4653,12 +4341,7 @@ unsafe extern "C" {
     pub fn igScrollToRect(window: *mut ImGuiWindow, rect: ImRect, flags: ImGuiScrollFlags);
 }
 unsafe extern "C" {
-    pub fn igScrollToRectEx(
-        pOut: *mut ImVec2,
-        window: *mut ImGuiWindow,
-        rect: ImRect,
-        flags: ImGuiScrollFlags,
-    );
+    pub fn igScrollToRectEx(pOut: *mut ImVec2, window: *mut ImGuiWindow, rect: ImRect, flags: ImGuiScrollFlags);
 }
 unsafe extern "C" {
     pub fn igScrollToBringRectIntoView(window: *mut ImGuiWindow, rect: ImRect);
@@ -4716,12 +4399,7 @@ unsafe extern "C" {
     pub fn igItemSize_Rect(bb: ImRect, text_baseline_y: f32);
 }
 unsafe extern "C" {
-    pub fn igItemAdd(
-        bb: ImRect,
-        id: ImGuiID,
-        nav_bb: *const ImRect,
-        extra_flags: ImGuiItemFlags,
-    ) -> bool;
+    pub fn igItemAdd(bb: ImRect, id: ImGuiID, nav_bb: *const ImRect, extra_flags: ImGuiItemFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igItemHoverable(bb: ImRect, id: ImGuiID, item_flags: ImGuiItemFlags) -> bool;
@@ -4789,10 +4467,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igLogSetNextTextDecoration(
-        prefix: *const ::core::ffi::c_char,
-        suffix: *const ::core::ffi::c_char,
-    );
+    pub fn igLogSetNextTextDecoration(prefix: *const ::core::ffi::c_char, suffix: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igBeginChildEx(
@@ -4817,16 +4492,10 @@ unsafe extern "C" {
     pub fn igOpenPopupEx(id: ImGuiID, popup_flags: ImGuiPopupFlags);
 }
 unsafe extern "C" {
-    pub fn igClosePopupToLevel(
-        remaining: ::core::ffi::c_int,
-        restore_focus_to_window_under_popup: bool,
-    );
+    pub fn igClosePopupToLevel(remaining: ::core::ffi::c_int, restore_focus_to_window_under_popup: bool);
 }
 unsafe extern "C" {
-    pub fn igClosePopupsOverWindow(
-        ref_window: *mut ImGuiWindow,
-        restore_focus_to_window_under_popup: bool,
-    );
+    pub fn igClosePopupsOverWindow(ref_window: *mut ImGuiWindow, restore_focus_to_window_under_popup: bool);
 }
 unsafe extern "C" {
     pub fn igClosePopupsExceptModals();
@@ -4861,10 +4530,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igBeginTooltipEx(
-        tooltip_flags: ImGuiTooltipFlags,
-        extra_window_flags: ImGuiWindowFlags,
-    ) -> bool;
+    pub fn igBeginTooltipEx(tooltip_flags: ImGuiTooltipFlags, extra_window_flags: ImGuiWindowFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igBeginTooltipHidden() -> bool;
@@ -4879,11 +4545,7 @@ unsafe extern "C" {
     ) -> bool;
 }
 unsafe extern "C" {
-    pub fn igBeginMenuEx(
-        label: *const ::core::ffi::c_char,
-        icon: *const ::core::ffi::c_char,
-        enabled: bool,
-    ) -> bool;
+    pub fn igBeginMenuEx(label: *const ::core::ffi::c_char, icon: *const ::core::ffi::c_char, enabled: bool) -> bool;
 }
 unsafe extern "C" {
     pub fn igMenuItemEx(
@@ -4962,12 +4624,7 @@ unsafe extern "C" {
     pub fn igSetNavWindow(window: *mut ImGuiWindow);
 }
 unsafe extern "C" {
-    pub fn igSetNavID(
-        id: ImGuiID,
-        nav_layer: ImGuiNavLayer,
-        focus_scope_id: ImGuiID,
-        rect_rel: ImRect,
-    );
+    pub fn igSetNavID(id: ImGuiID, nav_layer: ImGuiNavLayer, focus_scope_id: ImGuiID, rect_rel: ImRect);
 }
 unsafe extern "C" {
     pub fn igSetNavFocusScope(focus_scope_id: ImGuiID);
@@ -5036,19 +4693,10 @@ unsafe extern "C" {
     pub fn igGetNavTweakPressedAmount(axis: ImGuiAxis) -> f32;
 }
 unsafe extern "C" {
-    pub fn igCalcTypematicRepeatAmount(
-        t0: f32,
-        t1: f32,
-        repeat_delay: f32,
-        repeat_rate: f32,
-    ) -> ::core::ffi::c_int;
+    pub fn igCalcTypematicRepeatAmount(t0: f32, t1: f32, repeat_delay: f32, repeat_rate: f32) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igGetTypematicRepeatRate(
-        flags: ImGuiInputFlags,
-        repeat_delay: *mut f32,
-        repeat_rate: *mut f32,
-    );
+    pub fn igGetTypematicRepeatRate(flags: ImGuiInputFlags, repeat_delay: *mut f32, repeat_rate: *mut f32);
 }
 unsafe extern "C" {
     pub fn igTeleportMousePos(pos: ImVec2);
@@ -5081,31 +4729,19 @@ unsafe extern "C" {
     pub fn igIsKeyDown_ID(key: ImGuiKey, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
-    pub fn igIsKeyPressed_InputFlags(
-        key: ImGuiKey,
-        flags: ImGuiInputFlags,
-        owner_id: ImGuiID,
-    ) -> bool;
+    pub fn igIsKeyPressed_InputFlags(key: ImGuiKey, flags: ImGuiInputFlags, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
     pub fn igIsKeyReleased_ID(key: ImGuiKey, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
-    pub fn igIsKeyChordPressed_InputFlags(
-        key_chord: ImGuiKeyChord,
-        flags: ImGuiInputFlags,
-        owner_id: ImGuiID,
-    ) -> bool;
+    pub fn igIsKeyChordPressed_InputFlags(key_chord: ImGuiKeyChord, flags: ImGuiInputFlags, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
     pub fn igIsMouseDown_ID(button: ImGuiMouseButton, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
-    pub fn igIsMouseClicked_InputFlags(
-        button: ImGuiMouseButton,
-        flags: ImGuiInputFlags,
-        owner_id: ImGuiID,
-    ) -> bool;
+    pub fn igIsMouseClicked_InputFlags(button: ImGuiMouseButton, flags: ImGuiInputFlags, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
     pub fn igIsMouseReleased_ID(button: ImGuiMouseButton, owner_id: ImGuiID) -> bool;
@@ -5114,18 +4750,10 @@ unsafe extern "C" {
     pub fn igIsMouseDoubleClicked_ID(button: ImGuiMouseButton, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
-    pub fn igShortcut_ID(
-        key_chord: ImGuiKeyChord,
-        flags: ImGuiInputFlags,
-        owner_id: ImGuiID,
-    ) -> bool;
+    pub fn igShortcut_ID(key_chord: ImGuiKeyChord, flags: ImGuiInputFlags, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
-    pub fn igSetShortcutRouting(
-        key_chord: ImGuiKeyChord,
-        flags: ImGuiInputFlags,
-        owner_id: ImGuiID,
-    ) -> bool;
+    pub fn igSetShortcutRouting(key_chord: ImGuiKeyChord, flags: ImGuiInputFlags, owner_id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
     pub fn igTestShortcutRouting(key_chord: ImGuiKeyChord, owner_id: ImGuiID) -> bool;
@@ -5140,11 +4768,7 @@ unsafe extern "C" {
     pub fn igDockContextShutdown(ctx: *mut ImGuiContext);
 }
 unsafe extern "C" {
-    pub fn igDockContextClearNodes(
-        ctx: *mut ImGuiContext,
-        root_id: ImGuiID,
-        clear_settings_refs: bool,
-    );
+    pub fn igDockContextClearNodes(ctx: *mut ImGuiContext, root_id: ImGuiID, clear_settings_refs: bool);
 }
 unsafe extern "C" {
     pub fn igDockContextRebuildNodes(ctx: *mut ImGuiContext);
@@ -5296,10 +4920,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igDockBuilderCopyWindowSettings(
-        src_name: *const ::core::ffi::c_char,
-        dst_name: *const ::core::ffi::c_char,
-    );
+    pub fn igDockBuilderCopyWindowSettings(src_name: *const ::core::ffi::c_char, dst_name: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igDockBuilderFinish(node_id: ImGuiID);
@@ -5320,8 +4941,7 @@ unsafe extern "C" {
     pub fn igBeginDragDropTargetCustom(bb: ImRect, id: ImGuiID) -> bool;
 }
 unsafe extern "C" {
-    pub fn igBeginDragDropTargetViewport(viewport: *mut ImGuiViewport, p_bb: *const ImRect)
-    -> bool;
+    pub fn igBeginDragDropTargetViewport(viewport: *mut ImGuiViewport, p_bb: *const ImRect) -> bool;
 }
 unsafe extern "C" {
     pub fn igClearDragDrop();
@@ -5336,8 +4956,7 @@ unsafe extern "C" {
     pub fn igRenderDragDropTargetRectEx(draw_list: *mut ImDrawList, bb: ImRect);
 }
 unsafe extern "C" {
-    pub fn igGetTypingSelectRequest(flags: ImGuiTypingSelectFlags)
-    -> *mut ImGuiTypingSelectRequest;
+    pub fn igGetTypingSelectRequest(flags: ImGuiTypingSelectFlags) -> *mut ImGuiTypingSelectRequest;
 }
 unsafe extern "C" {
     pub fn igTypingSelectFindMatch(
@@ -5392,11 +5011,7 @@ unsafe extern "C" {
     pub fn igEndBoxSelect(scope_rect: ImRect, ms_flags: ImGuiMultiSelectFlags);
 }
 unsafe extern "C" {
-    pub fn igMultiSelectItemHeader(
-        id: ImGuiID,
-        p_selected: *mut bool,
-        p_button_flags: *mut ImGuiButtonFlags,
-    );
+    pub fn igMultiSelectItemHeader(id: ImGuiID, p_selected: *mut bool, p_button_flags: *mut ImGuiButtonFlags);
 }
 unsafe extern "C" {
     pub fn igMultiSelectItemFooter(id: ImGuiID, p_selected: *mut bool, p_pressed: *mut bool);
@@ -5423,11 +5038,7 @@ unsafe extern "C" {
     pub fn igSetWindowClipRectBeforeSetChannel(window: *mut ImGuiWindow, clip_rect: ImRect);
 }
 unsafe extern "C" {
-    pub fn igBeginColumns(
-        str_id: *const ::core::ffi::c_char,
-        count: ::core::ffi::c_int,
-        flags: ImGuiOldColumnFlags,
-    );
+    pub fn igBeginColumns(str_id: *const ::core::ffi::c_char, count: ::core::ffi::c_int, flags: ImGuiOldColumnFlags);
 }
 unsafe extern "C" {
     pub fn igEndColumns();
@@ -5442,8 +5053,7 @@ unsafe extern "C" {
     pub fn igPopColumnsBackground();
 }
 unsafe extern "C" {
-    pub fn igGetColumnsID(str_id: *const ::core::ffi::c_char, count: ::core::ffi::c_int)
-    -> ImGuiID;
+    pub fn igGetColumnsID(str_id: *const ::core::ffi::c_char, count: ::core::ffi::c_int) -> ImGuiID;
 }
 unsafe extern "C" {
     pub fn igFindOrCreateColumns(window: *mut ImGuiWindow, id: ImGuiID) -> *mut ImGuiOldColumns;
@@ -5535,10 +5145,7 @@ unsafe extern "C" {
     pub fn igTableDrawBorders(table: *mut ImGuiTable);
 }
 unsafe extern "C" {
-    pub fn igTableDrawDefaultContextMenu(
-        table: *mut ImGuiTable,
-        flags_for_section_to_display: ImGuiTableFlags,
-    );
+    pub fn igTableDrawDefaultContextMenu(table: *mut ImGuiTable, flags_for_section_to_display: ImGuiTableFlags);
 }
 unsafe extern "C" {
     pub fn igTableBeginContextMenuPopup(table: *mut ImGuiTable) -> bool;
@@ -5553,8 +5160,7 @@ unsafe extern "C" {
     ) -> *mut ImGuiTableInstanceData;
 }
 unsafe extern "C" {
-    pub fn igTableGetInstanceID(table: *mut ImGuiTable, instance_no: ::core::ffi::c_int)
-    -> ImGuiID;
+    pub fn igTableGetInstanceID(table: *mut ImGuiTable, instance_no: ::core::ffi::c_int) -> ImGuiID;
 }
 unsafe extern "C" {
     pub fn igTableSortSpecsSanitize(table: *mut ImGuiTable);
@@ -5584,11 +5190,7 @@ unsafe extern "C" {
     pub fn igTableEndCell(table: *mut ImGuiTable);
 }
 unsafe extern "C" {
-    pub fn igTableGetCellBgRect(
-        pOut: *mut ImRect,
-        table: *const ImGuiTable,
-        column_n: ::core::ffi::c_int,
-    );
+    pub fn igTableGetCellBgRect(pOut: *mut ImRect, table: *const ImGuiTable, column_n: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn igTableGetColumnName_TablePtr(
@@ -5604,8 +5206,7 @@ unsafe extern "C" {
     ) -> ImGuiID;
 }
 unsafe extern "C" {
-    pub fn igTableCalcMaxColumnWidth(table: *const ImGuiTable, column_n: ::core::ffi::c_int)
-    -> f32;
+    pub fn igTableCalcMaxColumnWidth(table: *const ImGuiTable, column_n: ::core::ffi::c_int) -> f32;
 }
 unsafe extern "C" {
     pub fn igTableSetColumnWidthAutoSingle(table: *mut ImGuiTable, column_n: ::core::ffi::c_int);
@@ -5641,10 +5242,7 @@ unsafe extern "C" {
     pub fn igTableSettingsAddSettingsHandler();
 }
 unsafe extern "C" {
-    pub fn igTableSettingsCreate(
-        id: ImGuiID,
-        columns_count: ::core::ffi::c_int,
-    ) -> *mut ImGuiTableSettings;
+    pub fn igTableSettingsCreate(id: ImGuiID, columns_count: ::core::ffi::c_int) -> *mut ImGuiTableSettings;
 }
 unsafe extern "C" {
     pub fn igTableSettingsFindByID(id: ImGuiID) -> *mut ImGuiTableSettings;
@@ -5665,37 +5263,22 @@ unsafe extern "C" {
     pub fn igTabBarFindTabByID(tab_bar: *mut ImGuiTabBar, tab_id: ImGuiID) -> *mut ImGuiTabItem;
 }
 unsafe extern "C" {
-    pub fn igTabBarFindTabByOrder(
-        tab_bar: *mut ImGuiTabBar,
-        order: ::core::ffi::c_int,
-    ) -> *mut ImGuiTabItem;
+    pub fn igTabBarFindTabByOrder(tab_bar: *mut ImGuiTabBar, order: ::core::ffi::c_int) -> *mut ImGuiTabItem;
 }
 unsafe extern "C" {
-    pub fn igTabBarFindMostRecentlySelectedTabForActiveWindow(
-        tab_bar: *mut ImGuiTabBar,
-    ) -> *mut ImGuiTabItem;
+    pub fn igTabBarFindMostRecentlySelectedTabForActiveWindow(tab_bar: *mut ImGuiTabBar) -> *mut ImGuiTabItem;
 }
 unsafe extern "C" {
     pub fn igTabBarGetCurrentTab(tab_bar: *mut ImGuiTabBar) -> *mut ImGuiTabItem;
 }
 unsafe extern "C" {
-    pub fn igTabBarGetTabOrder(
-        tab_bar: *mut ImGuiTabBar,
-        tab: *mut ImGuiTabItem,
-    ) -> ::core::ffi::c_int;
+    pub fn igTabBarGetTabOrder(tab_bar: *mut ImGuiTabBar, tab: *mut ImGuiTabItem) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
-    pub fn igTabBarGetTabName(
-        tab_bar: *mut ImGuiTabBar,
-        tab: *mut ImGuiTabItem,
-    ) -> *const ::core::ffi::c_char;
+    pub fn igTabBarGetTabName(tab_bar: *mut ImGuiTabBar, tab: *mut ImGuiTabItem) -> *const ::core::ffi::c_char;
 }
 unsafe extern "C" {
-    pub fn igTabBarAddTab(
-        tab_bar: *mut ImGuiTabBar,
-        tab_flags: ImGuiTabItemFlags,
-        window: *mut ImGuiWindow,
-    );
+    pub fn igTabBarAddTab(tab_bar: *mut ImGuiTabBar, tab_flags: ImGuiTabItemFlags, window: *mut ImGuiWindow);
 }
 unsafe extern "C" {
     pub fn igTabBarRemoveTab(tab_bar: *mut ImGuiTabBar, tab_id: ImGuiID);
@@ -5710,18 +5293,10 @@ unsafe extern "C" {
     pub fn igTabBarQueueFocus_Str(tab_bar: *mut ImGuiTabBar, tab_name: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
-    pub fn igTabBarQueueReorder(
-        tab_bar: *mut ImGuiTabBar,
-        tab: *mut ImGuiTabItem,
-        offset: ::core::ffi::c_int,
-    );
+    pub fn igTabBarQueueReorder(tab_bar: *mut ImGuiTabBar, tab: *mut ImGuiTabItem, offset: ::core::ffi::c_int);
 }
 unsafe extern "C" {
-    pub fn igTabBarQueueReorderFromMousePos(
-        tab_bar: *mut ImGuiTabBar,
-        tab: *mut ImGuiTabItem,
-        mouse_pos: ImVec2,
-    );
+    pub fn igTabBarQueueReorderFromMousePos(tab_bar: *mut ImGuiTabBar, tab: *mut ImGuiTabItem, mouse_pos: ImVec2);
 }
 unsafe extern "C" {
     pub fn igTabBarProcessReorder(tab_bar: *mut ImGuiTabBar) -> bool;
@@ -5736,11 +5311,7 @@ unsafe extern "C" {
     ) -> bool;
 }
 unsafe extern "C" {
-    pub fn igTabItemSpacing(
-        str_id: *const ::core::ffi::c_char,
-        flags: ImGuiTabItemFlags,
-        width: f32,
-    );
+    pub fn igTabItemSpacing(str_id: *const ::core::ffi::c_char, flags: ImGuiTabItemFlags, width: f32);
 }
 unsafe extern "C" {
     pub fn igTabItemCalcSize_Str(
@@ -5753,12 +5324,7 @@ unsafe extern "C" {
     pub fn igTabItemCalcSize_WindowPtr(pOut: *mut ImVec2, window: *mut ImGuiWindow);
 }
 unsafe extern "C" {
-    pub fn igTabItemBackground(
-        draw_list: *mut ImDrawList,
-        bb: ImRect,
-        flags: ImGuiTabItemFlags,
-        col: ImU32,
-    );
+    pub fn igTabItemBackground(draw_list: *mut ImDrawList, bb: ImRect, flags: ImGuiTabItemFlags, col: ImU32);
 }
 unsafe extern "C" {
     pub fn igTabItemLabelAndCloseButton(
@@ -5825,13 +5391,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igRenderFrame(
-        p_min: ImVec2,
-        p_max: ImVec2,
-        fill_col: ImU32,
-        borders: bool,
-        rounding: f32,
-    );
+    pub fn igRenderFrame(p_min: ImVec2, p_max: ImVec2, fill_col: ImU32, borders: bool, rounding: f32);
 }
 unsafe extern "C" {
     pub fn igRenderFrameBorder(p_min: ImVec2, p_max: ImVec2, rounding: f32);
@@ -5868,13 +5428,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igRenderArrow(
-        draw_list: *mut ImDrawList,
-        pos: ImVec2,
-        col: ImU32,
-        dir: ImGuiDir,
-        scale: f32,
-    );
+    pub fn igRenderArrow(draw_list: *mut ImDrawList, pos: ImVec2, col: ImU32, dir: ImGuiDir, scale: f32);
 }
 unsafe extern "C" {
     pub fn igRenderBullet(draw_list: *mut ImDrawList, pos: ImVec2, col: ImU32);
@@ -5914,28 +5468,16 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igCalcRoundingFlagsForRectInRect(
-        r_in: ImRect,
-        r_outer: ImRect,
-        threshold: f32,
-    ) -> ImDrawFlags;
+    pub fn igCalcRoundingFlagsForRectInRect(r_in: ImRect, r_outer: ImRect, threshold: f32) -> ImDrawFlags;
 }
 unsafe extern "C" {
-    pub fn igTextEx(
-        text: *const ::core::ffi::c_char,
-        text_end: *const ::core::ffi::c_char,
-        flags: ImGuiTextFlags,
-    );
+    pub fn igTextEx(text: *const ::core::ffi::c_char, text_end: *const ::core::ffi::c_char, flags: ImGuiTextFlags);
 }
 unsafe extern "C" {
     pub fn igTextAligned(align_x: f32, size_x: f32, fmt: *const ::core::ffi::c_char, ...);
 }
 unsafe extern "C" {
-    pub fn igButtonEx(
-        label: *const ::core::ffi::c_char,
-        size_arg: ImVec2,
-        flags: ImGuiButtonFlags,
-    ) -> bool;
+    pub fn igButtonEx(label: *const ::core::ffi::c_char, size_arg: ImVec2, flags: ImGuiButtonFlags) -> bool;
 }
 unsafe extern "C" {
     pub fn igArrowButtonEx(
@@ -5969,18 +5511,10 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igCheckboxFlags_S64Ptr(
-        label: *const ::core::ffi::c_char,
-        flags: *mut ImS64,
-        flags_value: ImS64,
-    ) -> bool;
+    pub fn igCheckboxFlags_S64Ptr(label: *const ::core::ffi::c_char, flags: *mut ImS64, flags_value: ImS64) -> bool;
 }
 unsafe extern "C" {
-    pub fn igCheckboxFlags_U64Ptr(
-        label: *const ::core::ffi::c_char,
-        flags: *mut ImU64,
-        flags_value: ImU64,
-    ) -> bool;
+    pub fn igCheckboxFlags_U64Ptr(label: *const ::core::ffi::c_char, flags: *mut ImU64, flags_value: ImU64) -> bool;
 }
 unsafe extern "C" {
     pub fn igCloseButton(id: ImGuiID, pos: ImVec2) -> bool;
@@ -6186,11 +5720,7 @@ unsafe extern "C" {
     pub fn igIsItemActiveAsInputText() -> bool;
 }
 unsafe extern "C" {
-    pub fn igColorTooltip(
-        text: *const ::core::ffi::c_char,
-        col: *const f32,
-        flags: ImGuiColorEditFlags,
-    );
+    pub fn igColorTooltip(text: *const ::core::ffi::c_char, col: *const f32, flags: ImGuiColorEditFlags);
 }
 unsafe extern "C" {
     pub fn igColorEditOptionsPopup(col: *const f32, flags: ImGuiColorEditFlags);
@@ -6311,10 +5841,7 @@ unsafe extern "C" {
     ) -> bool;
 }
 unsafe extern "C" {
-    pub fn igDebugBreakButtonTooltip(
-        keyboard_only: bool,
-        description_of_location: *const ::core::ffi::c_char,
-    );
+    pub fn igDebugBreakButtonTooltip(keyboard_only: bool, description_of_location: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igShowFontAtlas(atlas: *mut ImFontAtlas);
@@ -6354,11 +5881,7 @@ unsafe extern "C" {
     pub fn igDebugNodeFont(font: *mut ImFont);
 }
 unsafe extern "C" {
-    pub fn igDebugNodeFontGlyphesForSrcMask(
-        font: *mut ImFont,
-        baked: *mut ImFontBaked,
-        src_mask: ::core::ffi::c_int,
-    );
+    pub fn igDebugNodeFontGlyphesForSrcMask(font: *mut ImFont, baked: *mut ImFontBaked, src_mask: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn igDebugNodeFontGlyph(font: *mut ImFont, glyph: *const ImFontGlyph);
@@ -6398,10 +5921,7 @@ unsafe extern "C" {
     pub fn igDebugNodeWindowSettings(settings: *mut ImGuiWindowSettings);
 }
 unsafe extern "C" {
-    pub fn igDebugNodeWindowsList(
-        windows: *mut ImVector_ImGuiWindowPtr,
-        label: *const ::core::ffi::c_char,
-    );
+    pub fn igDebugNodeWindowsList(windows: *mut ImVector_ImGuiWindowPtr, label: *const ::core::ffi::c_char);
 }
 unsafe extern "C" {
     pub fn igDebugNodeWindowsListByBeginStackParent(
@@ -6424,11 +5944,7 @@ unsafe extern "C" {
     pub fn igDebugRenderKeyboardPreview(draw_list: *mut ImDrawList);
 }
 unsafe extern "C" {
-    pub fn igDebugRenderViewportThumbnail(
-        draw_list: *mut ImDrawList,
-        viewport: *mut ImGuiViewportP,
-        bb: ImRect,
-    );
+    pub fn igDebugRenderViewportThumbnail(draw_list: *mut ImDrawList, viewport: *mut ImGuiViewportP, bb: ImRect);
 }
 unsafe extern "C" {
     pub fn ImFontLoader_ImFontLoader() -> *mut ImFontLoader;
@@ -6446,10 +5962,7 @@ unsafe extern "C" {
     pub fn igImFontAtlasRectId_GetGeneration(id: ImFontAtlasRectId) -> ::core::ffi::c_uint;
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasRectId_Make(
-        index_idx: ::core::ffi::c_int,
-        gen_idx: ::core::ffi::c_int,
-    ) -> ImFontAtlasRectId;
+    pub fn igImFontAtlasRectId_Make(index_idx: ::core::ffi::c_int, gen_idx: ::core::ffi::c_int) -> ImFontAtlasRectId;
 }
 unsafe extern "C" {
     pub fn ImFontAtlasBuilder_ImFontAtlasBuilder() -> *mut ImFontAtlasBuilder;
@@ -6467,10 +5980,7 @@ unsafe extern "C" {
     pub fn igImFontAtlasBuildMain(atlas: *mut ImFontAtlas);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasBuildSetupFontLoader(
-        atlas: *mut ImFontAtlas,
-        font_loader: *const ImFontLoader,
-    );
+    pub fn igImFontAtlasBuildSetupFontLoader(atlas: *mut ImFontAtlas, font_loader: *const ImFontLoader);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasBuildUpdatePointers(atlas: *mut ImFontAtlas);
@@ -6500,18 +6010,10 @@ unsafe extern "C" {
     pub fn igImFontAtlasTextureMakeSpace(atlas: *mut ImFontAtlas);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasTextureRepack(
-        atlas: *mut ImFontAtlas,
-        w: ::core::ffi::c_int,
-        h: ::core::ffi::c_int,
-    );
+    pub fn igImFontAtlasTextureRepack(atlas: *mut ImFontAtlas, w: ::core::ffi::c_int, h: ::core::ffi::c_int);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasTextureGrow(
-        atlas: *mut ImFontAtlas,
-        old_w: ::core::ffi::c_int,
-        old_h: ::core::ffi::c_int,
-    );
+    pub fn igImFontAtlasTextureGrow(atlas: *mut ImFontAtlas, old_w: ::core::ffi::c_int, old_h: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasTextureCompact(atlas: *mut ImFontAtlas);
@@ -6520,11 +6022,7 @@ unsafe extern "C" {
     pub fn igImFontAtlasTextureGetSizeEstimate(pOut: *mut ImVec2i, atlas: *mut ImFontAtlas);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasBuildSetupFontSpecialGlyphs(
-        atlas: *mut ImFontAtlas,
-        font: *mut ImFont,
-        src: *mut ImFontConfig,
-    );
+    pub fn igImFontAtlasBuildSetupFontSpecialGlyphs(atlas: *mut ImFontAtlas, font: *mut ImFont, src: *mut ImFontConfig);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasBuildLegacyPreloadAllGlyphRanges(atlas: *mut ImFontAtlas);
@@ -6538,20 +6036,13 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasBuildDiscardBakes(
-        atlas: *mut ImFontAtlas,
-        unused_frames: ::core::ffi::c_int,
-    );
+    pub fn igImFontAtlasBuildDiscardBakes(atlas: *mut ImFontAtlas, unused_frames: ::core::ffi::c_int);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasFontSourceInit(atlas: *mut ImFontAtlas, src: *mut ImFontConfig) -> bool;
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasFontSourceAddToFont(
-        atlas: *mut ImFontAtlas,
-        font: *mut ImFont,
-        src: *mut ImFontConfig,
-    );
+    pub fn igImFontAtlasFontSourceAddToFont(atlas: *mut ImFontAtlas, font: *mut ImFont, src: *mut ImFontConfig);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasFontDestroySourceData(atlas: *mut ImFontAtlas, src: *mut ImFontConfig);
@@ -6563,18 +6054,10 @@ unsafe extern "C" {
     pub fn igImFontAtlasFontDestroyOutput(atlas: *mut ImFontAtlas, font: *mut ImFont);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasFontDiscardBakes(
-        atlas: *mut ImFontAtlas,
-        font: *mut ImFont,
-        unused_frames: ::core::ffi::c_int,
-    );
+    pub fn igImFontAtlasFontDiscardBakes(atlas: *mut ImFontAtlas, font: *mut ImFont, unused_frames: ::core::ffi::c_int);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasBakedGetId(
-        font_id: ImGuiID,
-        baked_size: f32,
-        rasterizer_density: f32,
-    ) -> ImGuiID;
+    pub fn igImFontAtlasBakedGetId(font_id: ImGuiID, baked_size: f32, rasterizer_density: f32) -> ImGuiID;
 }
 unsafe extern "C" {
     pub fn igImFontAtlasBakedGetOrAdd(
@@ -6602,11 +6085,7 @@ unsafe extern "C" {
     ) -> *mut ImFontBaked;
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasBakedDiscard(
-        atlas: *mut ImFontAtlas,
-        font: *mut ImFont,
-        baked: *mut ImFontBaked,
-    );
+    pub fn igImFontAtlasBakedDiscard(atlas: *mut ImFontAtlas, font: *mut ImFont, baked: *mut ImFontBaked);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasBakedAddFontGlyph(
@@ -6657,16 +6136,10 @@ unsafe extern "C" {
     ) -> ImFontAtlasRectId;
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasPackGetRect(
-        atlas: *mut ImFontAtlas,
-        id: ImFontAtlasRectId,
-    ) -> *mut ImTextureRect;
+    pub fn igImFontAtlasPackGetRect(atlas: *mut ImFontAtlas, id: ImFontAtlasRectId) -> *mut ImTextureRect;
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasPackGetRectSafe(
-        atlas: *mut ImFontAtlas,
-        id: ImFontAtlasRectId,
-    ) -> *mut ImTextureRect;
+    pub fn igImFontAtlasPackGetRectSafe(atlas: *mut ImFontAtlas, id: ImFontAtlasRectId) -> *mut ImTextureRect;
 }
 unsafe extern "C" {
     pub fn igImFontAtlasPackDiscardRect(atlas: *mut ImFontAtlas, id: ImFontAtlasRectId);
@@ -6679,23 +6152,13 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasAddDrawListSharedData(
-        atlas: *mut ImFontAtlas,
-        data: *mut ImDrawListSharedData,
-    );
+    pub fn igImFontAtlasAddDrawListSharedData(atlas: *mut ImFontAtlas, data: *mut ImDrawListSharedData);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasRemoveDrawListSharedData(
-        atlas: *mut ImFontAtlas,
-        data: *mut ImDrawListSharedData,
-    );
+    pub fn igImFontAtlasRemoveDrawListSharedData(atlas: *mut ImFontAtlas, data: *mut ImDrawListSharedData);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasUpdateDrawListsTextures(
-        atlas: *mut ImFontAtlas,
-        old_tex: ImTextureRef,
-        new_tex: ImTextureRef,
-    );
+    pub fn igImFontAtlasUpdateDrawListsTextures(atlas: *mut ImFontAtlas, old_tex: ImTextureRef, new_tex: ImTextureRef);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasUpdateDrawListsSharedData(atlas: *mut ImFontAtlas);
@@ -6716,10 +6179,7 @@ unsafe extern "C" {
     pub fn igImFontAtlasTextureBlockPostProcess(data: *mut ImFontAtlasPostProcessData);
 }
 unsafe extern "C" {
-    pub fn igImFontAtlasTextureBlockPostProcessMultiply(
-        data: *mut ImFontAtlasPostProcessData,
-        multiply_factor: f32,
-    );
+    pub fn igImFontAtlasTextureBlockPostProcessMultiply(data: *mut ImFontAtlasPostProcessData, multiply_factor: f32);
 }
 unsafe extern "C" {
     pub fn igImFontAtlasTextureBlockFill(
@@ -6776,11 +6236,7 @@ unsafe extern "C" {
     ) -> bool;
 }
 unsafe extern "C" {
-    pub fn ImGuiTextBuffer_appendf(
-        self_: *mut ImGuiTextBuffer,
-        fmt: *const ::core::ffi::c_char,
-        ...
-    );
+    pub fn ImGuiTextBuffer_appendf(self_: *mut ImGuiTextBuffer, fmt: *const ::core::ffi::c_char, ...);
 }
 unsafe extern "C" {
     pub fn igGET_FLT_MAX() -> f32;
@@ -6803,16 +6259,12 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn ImGuiPlatformIO_Set_Platform_GetWindowPos(
         platform_io: *mut ImGuiPlatformIO,
-        user_callback: ::core::option::Option<
-            unsafe extern "C" fn(vp: *mut ImGuiViewport, out_pos: *mut ImVec2),
-        >,
+        user_callback: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, out_pos: *mut ImVec2)>,
     );
 }
 unsafe extern "C" {
     pub fn ImGuiPlatformIO_Set_Platform_GetWindowSize(
         platform_io: *mut ImGuiPlatformIO,
-        user_callback: ::core::option::Option<
-            unsafe extern "C" fn(vp: *mut ImGuiViewport, out_size: *mut ImVec2),
-        >,
+        user_callback: ::core::option::Option<unsafe extern "C" fn(vp: *mut ImGuiViewport, out_size: *mut ImVec2)>,
     );
 }

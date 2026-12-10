@@ -90,11 +90,7 @@ pub fn new_gb_fifo_ppu(gb: &mut Gb) -> GbFifoPpu {
 
 pub fn fifo_arm_window(ppu: &mut GbFifoPpu) {
     if WIN_EN_REVOKE_ANY {
-        if ppu.win_defer > 0u8
-            && !ppu.win_revoking
-            && !window_enabled(ppu)
-            && ppu.fetching_window
-            && ppu.fetcher_x == 0
+        if ppu.win_defer > 0u8 && !ppu.win_revoking && !window_enabled(ppu) && ppu.fetching_window && ppu.fetcher_x == 0
         {
             ppu.win_revoking = true;
             ppu.win_defer = CGB_WIN_REVOKE_LAG as u8;
@@ -117,11 +113,7 @@ pub fn fifo_arm_window(ppu: &mut GbFifoPpu) {
     } else if ppu.window_trigger {
         let target = (ppu.wx as i32) - 7;
         let first = -((7 & (ppu.scx as isize)) as i32);
-        if WIN_START_PRE_PIXEL != 0 {
-            if target == first - 1 { first } else { target }
-        } else {
-            target
-        }
+        if WIN_START_PRE_PIXEL != 0 { if target == first - 1 { first } else { target } } else { target }
     } else {
         WIN_LX_OFF
     };
@@ -310,9 +302,7 @@ pub fn oam_dma_frozen(gb: &mut Gb) -> bool {
     if OAMDMA_FREEZE_BUS == 0 {
         false
     } else {
-        gb.memory.dma_busy
-            && gb.cpu.halted
-            && !matches!(gb.boot_model, bmCgb0 | bmCgbABCDE | bmAgb)
+        gb.memory.dma_busy && gb.cpu.halted && !matches!(gb.boot_model, bmCgb0 | bmCgbABCDE | bmAgb)
     }
 }
 
@@ -333,8 +323,7 @@ pub fn oam_dma_frozen_bus(gb: &mut Gb) -> (u8, u8) {
         }
         drv = read_byte(gb, src);
     }
-    let w = ((gb.ppu.sprite_table[(dst + 1) as usize] as u16) << 8)
-        | (gb.ppu.sprite_table[dst as usize] as u16);
+    let w = ((gb.ppu.sprite_table[(dst + 1) as usize] as u16) << 8) | (gb.ppu.sprite_table[dst as usize] as u16);
     let v = (w | ((drv as u16) * 0x0101u16)) & 0xFFFCu16;
     ((v & 0xFFu16) as u8, (v >> 8) as u8)
 }
@@ -443,8 +432,7 @@ knob!(SCX_FINE_BORROW_DMG_LEAD: isize = 1);
 pub fn fifo_arm_scx(ppu: &mut GbFifoPpu) {
     if SCX_FINE_LATCH_LIVE {
         if ppu.scx_latch_until >= 0i32 && ppu.cycle_counter <= ppu.scx_latch_until {
-            let want: isize =
-                ((ppu.scx & 7) as isize) - (if ppu.cgb { 0 } else { SCX_FINE_BORROW_DMG_LEAD });
+            let want: isize = ((ppu.scx & 7) as isize) - (if ppu.cgb { 0 } else { SCX_FINE_BORROW_DMG_LEAD });
             let mut extra = 0i32;
             if SCX_FINE_LATCH_WRAP != 0 {
                 let consumed = (ppu.cycle_counter - (ppu.scx_latch_slot as i32)) & 7i32;
@@ -467,20 +455,16 @@ pub fn fifo_arm_scx(ppu: &mut GbFifoPpu) {
     }
     if SCX_WRAP_BORROW != 0 {
         ppu.scx_tile = ((ppu.scx as isize) >> 3)
-            - SCX_FINE_BORROW
-                * core::cmp::max(0, (ppu.scx_fine - ((ppu.scx as isize) & 7) + 7) >> 3);
+            - SCX_FINE_BORROW * core::cmp::max(0, (ppu.scx_fine - ((ppu.scx as isize) & 7) + 7) >> 3);
     } else {
-        ppu.scx_tile = ((ppu.scx as isize) >> 3)
-            - SCX_FINE_BORROW * ((((ppu.scx as isize) & 7) < ppu.scx_fine) as isize);
+        ppu.scx_tile =
+            ((ppu.scx as isize) >> 3) - SCX_FINE_BORROW * ((((ppu.scx as isize) & 7) < ppu.scx_fine) as isize);
     }
 }
 
 pub fn fifo_scx_store_stall(ppu: &mut GbFifoPpu, old_scx: u8) {
     if SCX_STORE_STALL_DOTS != 0 {
-        if mode_flag(ppu) == 3u8
-            && ppu.smooth_scroll_sampled
-            && ((ppu.scx as isize) & 7) < ((old_scx as isize) & 7)
-        {
+        if mode_flag(ppu) == 3u8 && ppu.smooth_scroll_sampled && ((ppu.scx as isize) & 7) < ((old_scx as isize) & 7) {
             ppu.scx_stall += SCX_STORE_STALL_DOTS;
         }
     }
@@ -515,11 +499,8 @@ pub fn fifo_sample_smooth_scroll(ppu: &mut GbFifoPpu) {
         ppu.scx_latch_until = ppu.cycle_counter + ((ppu.scx & 7) as i32);
         if SCX_LATCH_LCDON_EXTRA != 0 || SCX_LATCH_LCDON_EXTRA_CGB != 0 {
             if ppu.first_line {
-                ppu.scx_latch_until += if ppu.cgb {
-                    SCX_LATCH_LCDON_EXTRA_CGB as i32
-                } else {
-                    SCX_LATCH_LCDON_EXTRA as i32
-                };
+                ppu.scx_latch_until +=
+                    if ppu.cgb { SCX_LATCH_LCDON_EXTRA_CGB as i32 } else { SCX_LATCH_LCDON_EXTRA as i32 };
             }
         }
         if SCX_FINE_LATCH_WRAP != 0 {
@@ -653,11 +634,7 @@ pub fn try_push_bg_pixels(gb: &mut Gb) -> bool {
             let shift = if flip { col } else { 7 - col };
             let color = (((hi >> shift) & 0x1) << 1) | ((lo >> shift) & 0x1);
             gb.ppu.fifo.data[col as usize] = GbPixel {
-                color: if BG_EN_AT_MIX == 0 {
-                    if bg_en { color } else { 0u8 }
-                } else {
-                    color
-                },
+                color: if BG_EN_AT_MIX == 0 { if bg_en { color } else { 0u8 } } else { color },
                 palette: palette,
                 oam_idx: 0,
                 obj_to_bg: obj_to_bg,
@@ -689,11 +666,7 @@ pub fn fifo_head_window(ppu: &mut GbFifoPpu) {
         }
     }
     if WIN_LINE_START_LATCH != 0 {
-        if !ppu.fetching_window
-            && window_enabled(ppu)
-            && ppu.window_trigger
-            && ppu.wx < (WIN_LINE_START_WX as u8)
-        {
+        if !ppu.fetching_window && window_enabled(ppu) && ppu.window_trigger && ppu.wx < (WIN_LINE_START_WX as u8) {
             ppu.fetching_window = true;
             ppu.current_window_line += 1;
             fifo_arm_window(ppu);
@@ -707,11 +680,7 @@ pub fn fifo_head_window(ppu: &mut GbFifoPpu) {
 }
 
 pub fn fifo_head_window_late(ppu: &mut GbFifoPpu) {
-    if ppu.fetching_window
-        || !ppu.dropped_first_fetch
-        || !window_enabled(ppu)
-        || ppu.wx >= (WIN_LINE_START_WX as u8)
-    {
+    if ppu.fetching_window || !ppu.dropped_first_fetch || !window_enabled(ppu) || ppu.wx >= (WIN_LINE_START_WX as u8) {
         return;
     }
     if ppu.lx > -((7 & (ppu.scx as isize)) as i32) {
@@ -795,12 +764,8 @@ pub fn tick_bg_fetcher(gb: &mut Gb) {
             if WIN_EN_ABORT != 0 {
                 if gb.ppu.fetching_window
                     && (!window_enabled(&gb.ppu)
-                        || (CGB_WE_ENABLE_FETCH_LATE != 0
-                            && gb.ppu.cgb
-                            && gb.ppu.cycle_counter < gb.we_on_dot))
-                    && (CGB_WE_DISABLE_LATE == 0
-                        || !gb.ppu.cgb
-                        || gb.ppu.cycle_counter >= gb.we_off_dot)
+                        || (CGB_WE_ENABLE_FETCH_LATE != 0 && gb.ppu.cgb && gb.ppu.cycle_counter < gb.we_on_dot))
+                    && (CGB_WE_DISABLE_LATE == 0 || !gb.ppu.cgb || gb.ppu.cycle_counter >= gb.we_off_dot)
                 {
                     if CGB_WIN_CUT_PLANES {
                         residue = gb.ppu.win_idx_residue;
@@ -825,8 +790,7 @@ pub fn tick_bg_fetcher(gb: &mut Gb) {
             }
             let (map, offset): (isize, isize) = if gb.ppu.fetching_window {
                 let m: isize = if (map_bits & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
-                let o = (gb.ppu.fetcher_x & 0x1F)
-                    + (((gb.ppu.current_window_line >> 3) * 32) & 0x3FF);
+                let o = (gb.ppu.fetcher_x & 0x1F) + (((gb.ppu.current_window_line >> 3) * 32) & 0x3FF);
                 (m, o)
             } else {
                 let m: isize = if (map_bits & 0x08u8) == 0 { 0x1800 } else { 0x1C00 };
@@ -869,44 +833,37 @@ pub fn tick_bg_fetcher(gb: &mut Gb) {
                     }
                 }
             }
-            let tile_num: isize =
-                if sel { gb.ppu.tile_num as isize } else { (gb.ppu.tile_num as i8) as isize };
+            let tile_num: isize = if sel { gb.ppu.tile_num as isize } else { (gb.ppu.tile_num as i8) as isize };
             let tile_data_tbl: isize = if sel { 0x0000 } else { 0x1000 };
             let tile_ptr = tile_data_tbl + 16 * tile_num;
             let bank_num = ((gb.ppu.tile_attrs & 0b0000_1000) >> 3) as isize;
-            let mut tile_row: isize = if gb.ppu.fetching_window
-                && (!WIN_OFF_BG_ROW || gb.ppu.cgb || window_enabled(&gb.ppu))
-            {
-                gb.ppu.current_window_line & 7
-            } else if gb.quirks.scy_fetch_latch {
-                ((gb.ppu.ly as isize) + (gb.ppu.fetch_scy as isize)) & 7
-            } else {
-                ((gb.ppu.ly as isize) + (gb.ppu.scy as isize)) & 7
-            };
+            let mut tile_row: isize =
+                if gb.ppu.fetching_window && (!WIN_OFF_BG_ROW || gb.ppu.cgb || window_enabled(&gb.ppu)) {
+                    gb.ppu.current_window_line & 7
+                } else if gb.quirks.scy_fetch_latch {
+                    ((gb.ppu.ly as isize) + (gb.ppu.fetch_scy as isize)) & 7
+                } else {
+                    ((gb.ppu.ly as isize) + (gb.ppu.scy as isize)) & 7
+                };
             if (gb.ppu.tile_attrs & 0b0100_0000) != 0 {
                 tile_row = 7 - tile_row;
             }
-            let low_plane =
-                FETCHER_ORDER[(gb.ppu.fetch_counter + 5) as usize] == fsGetTileDataLow;
+            let low_plane = FETCHER_ORDER[(gb.ppu.fetch_counter + 5) as usize] == fsGetTileDataLow;
             let off = tile_ptr + tile_row * 2 + (if low_plane { 0 } else { 1 });
             let mut data = gb.ppu.vram[bank_num as usize][off as usize];
             if CGB_TDSEL_GLITCH {
                 if glitch != 0 {
                     if glitch < 0 {
                         data = gb.ppu.tile_num;
-                        gb.ppu.tdsel_addr = ((16 * (gb.ppu.tile_num as isize)
-                            + tile_row * 2
-                            + (if low_plane { 0 } else { 1 }))
-                            | (bank_num << TDSEL_ADDR_BANK)
-                            | (if CGB_TDSEL_IDX_DOTS > 0 {
-                                ((gb.ppu.cycle_counter as isize) + CGB_TDSEL_IDX_DOTS + 1)
-                                    << TDSEL_IDX_SHIFT
-                            } else {
-                                0
-                            })) as i32;
-                    } else if CGB_TDSEL_IDX_DOTS > 0
-                        && (gb.ppu.tdsel_addr >> TDSEL_IDX_SHIFT) > gb.ppu.cycle_counter
-                    {
+                        gb.ppu.tdsel_addr =
+                            ((16 * (gb.ppu.tile_num as isize) + tile_row * 2 + (if low_plane { 0 } else { 1 }))
+                                | (bank_num << TDSEL_ADDR_BANK)
+                                | (if CGB_TDSEL_IDX_DOTS > 0 {
+                                    ((gb.ppu.cycle_counter as isize) + CGB_TDSEL_IDX_DOTS + 1) << TDSEL_IDX_SHIFT
+                                } else {
+                                    0
+                                })) as i32;
+                    } else if CGB_TDSEL_IDX_DOTS > 0 && (gb.ppu.tdsel_addr >> TDSEL_IDX_SHIFT) > gb.ppu.cycle_counter {
                         data = gb.ppu.tile_num;
                     } else if gb.ppu.tdsel_addr != TDSEL_ADDR_OFF {
                         data = gb.ppu.vram[((gb.ppu.tdsel_addr >> TDSEL_ADDR_BANK) & 1) as usize]
@@ -995,8 +952,7 @@ pub fn obj_oam_dma_read(gb: &mut Gb) {
             } else {
                 0
             });
-        let mut src = (gb.memory.current_dma_source as isize)
-            + core::cmp::min(gb.memory.dma_position + lead - 1, 0x9F);
+        let mut src = (gb.memory.current_dma_source as isize) + core::cmp::min(gb.memory.dma_position + lead - 1, 0x9F);
         if src >= 0xE000 {
             src = src & !0x2000;
         }
@@ -1013,20 +969,13 @@ pub fn sprite_merge_planes(gb: &mut Gb, s: GbSprite, lo: u8, hi: u8, lx: i32) {
         let lsb = (lo >> shift) & 0x1;
         let msb = (hi >> shift) & 0x1;
         let color = (msb << 1) | lsb;
-        let px = GbPixel {
-            color: color,
-            palette: palette,
-            oam_idx: s.oam_idx,
-            obj_to_bg: sprite_priority(s),
-        };
+        let px = GbPixel { color: color, palette: palette, oam_idx: s.oam_idx, obj_to_bg: sprite_priority(s) };
         let fifo_col = col + (s.x as isize) - 8 - (lx as isize);
         if fifo_col >= 0 {
             if fifo_col >= gb.ppu.fifo_sprite.size {
                 fifo_push(&mut gb.ppu.fifo_sprite, px);
             } else if (px.color != 0 && fifo_get(&gb.ppu.fifo_sprite, fifo_col).color == 0)
-                || (gb.cgb_native
-                    && px.oam_idx <= fifo_get(&gb.ppu.fifo_sprite, fifo_col).oam_idx
-                    && px.color != 0)
+                || (gb.cgb_native && px.oam_idx <= fifo_get(&gb.ppu.fifo_sprite, fifo_col).oam_idx && px.color != 0)
             {
                 fifo_set(&mut gb.ppu.fifo_sprite, fifo_col, px);
             }
@@ -1063,10 +1012,7 @@ pub fn sprite_fetch_merge(gb: &mut Gb) {
         }
     }
     while gb.ppu.fifo_sprite.size < 8 {
-        fifo_push(
-            &mut gb.ppu.fifo_sprite,
-            GbPixel { color: 0, palette: 0, oam_idx: 0xFF, obj_to_bg: 0 },
-        );
+        fifo_push(&mut gb.ppu.fifo_sprite, GbPixel { color: 0, palette: 0, oam_idx: 0xFF, obj_to_bg: 0 });
     }
     if hi_dot > gb.ppu.cycle_counter {
         gb.ppu.obj_fix_from = gb.ppu.cycle_counter + 1;
@@ -1095,20 +1041,12 @@ pub fn sprite_fetch_merge(gb: &mut Gb) {
 /// Nim template `m0_source_lead` (defined under `when STAT_IRQ_SPLIT`).
 #[inline(always)]
 pub fn m0_source_lead(ppu: &GbFifoPpu, lead: i32) -> i32 {
-    if STAT_M0_LEAD_T != 0 && !STAT_M0_LEAD_FIRST_LINE {
-        if ppu.first_line { 0i32 } else { lead }
-    } else {
-        lead
-    }
+    if STAT_M0_LEAD_T != 0 && !STAT_M0_LEAD_FIRST_LINE { if ppu.first_line { 0i32 } else { lead } } else { lead }
 }
 
 pub fn tick_sprite_fetcher(gb: &mut Gb) -> bool {
     // PORT: Nim declares `bg_hold` only under `when OBJ_BG_RUN == 4`.
-    let bg_hold = if OBJ_BG_RUN == 4 {
-        gb.ppu.obj_tile_fx != (gb.ppu.fetcher_x as i32)
-    } else {
-        false
-    };
+    let bg_hold = if OBJ_BG_RUN == 4 { gb.ppu.obj_tile_fx != (gb.ppu.fetcher_x as i32) } else { false };
     if OBJ_BG_RUN == 4 {
         if gb.ppu.obj_penalty <= 0 {
             gb.ppu.fetching_sprite = false;
@@ -1169,8 +1107,7 @@ knob!(LY0_PIPE_MCYCLES: isize = 0);
 
 pub const LY0_PIPE_ANY: bool = LY0_PIPE_MCYCLES != 0 || M3_PIPE_AHEAD != 0 || CGB_PIPE_MCYCLES != 0;
 
-pub const M3_PIPE_LEAD_ANY: bool =
-    M3_PIPE_MCYCLES != 0 || M3_PIPE_DELAY != 0 || M3_END_EARLY != 0 || LY0_PIPE_ANY;
+pub const M3_PIPE_LEAD_ANY: bool = M3_PIPE_MCYCLES != 0 || M3_PIPE_DELAY != 0 || M3_END_EARLY != 0 || LY0_PIPE_ANY;
 
 /// Nim template `m3_retire_lx`.
 #[inline(always)]
@@ -1213,8 +1150,7 @@ pub fn fifo_win_retrig_cgb(gb: &mut Gb) {
         2 => {
             if gb.ppu.fetching_window && gb.ppu.fetcher_x > 0 {
                 let m: isize = if (gb.ppu.lcd_control & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
-                let o = ((gb.ppu.fetcher_x - 1) & 0x1F)
-                    + (((gb.ppu.current_window_line >> 3) * 32) & 0x3FF);
+                let o = ((gb.ppu.fetcher_x - 1) & 0x1F) + (((gb.ppu.current_window_line >> 3) * 32) & 0x3FF);
                 let num = gb.ppu.vram[0][(m + o) as usize];
                 let attrs = gb.ppu.vram[1][(m + o) as usize];
                 let sel = bg_window_tile_data(&gb.ppu) != 0;
@@ -1241,13 +1177,11 @@ pub fn window_refuse_start(ppu: &mut GbFifoPpu) {
             if ppu.fifo.size == 8 && ppu.window_trigger {
                 if WIN_EN_HOLD_ZERO == 2 {
                     let h = (ppu.fifo.head - 1) & 15;
-                    ppu.fifo.data[h as usize] =
-                        GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
+                    ppu.fifo.data[h as usize] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
                     ppu.fifo.head = h;
                     ppu.fifo.size += 1;
                 } else {
-                    ppu.fifo.data[ppu.fifo.head as usize] =
-                        GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
+                    ppu.fifo.data[ppu.fifo.head as usize] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
                 }
             }
         }
@@ -1269,11 +1203,7 @@ pub fn obj_yields_to_window(ppu: &GbFifoPpu) -> bool {
 
 #[inline]
 pub fn win_start_reaches_pixels(ppu: &GbFifoPpu) -> bool {
-    if DMG_WIN_START_LAST_PX == 0 {
-        true
-    } else {
-        ppu.cgb || ppu.fetching_window || (ppu.wx as isize) != GB_WIDTH + 6
-    }
+    if DMG_WIN_START_LAST_PX == 0 { true } else { ppu.cgb || ppu.fetching_window || (ppu.wx as isize) != GB_WIDTH + 6 }
 }
 
 #[inline]
@@ -1292,16 +1222,11 @@ pub fn fifo_mix(gb: &mut Gb, bg_px: GbPixel, sp_px: GbPixel, x: i32) -> u16 {
     let use_sprite = sprite_wins(gb, bg_color, bg_px.obj_to_bg, sp_px);
     // PORT: Nim keeps `arr_pram = addr ppu.obj_pram[0]` / `addr ppu.pram[0]`;
     // the array is picked by `use_sprite` at the read below.
-    let (px_color, px_palette) =
-        if use_sprite { (sp_px.color, sp_px.palette) } else { (bg_color, bg_px.palette) };
+    let (px_color, px_palette) = if use_sprite { (sp_px.color, sp_px.palette) } else { (bg_color, bg_px.palette) };
     let final_color: isize = if gb.cgb_native {
         px_color as isize
     } else {
-        let p = if use_sprite {
-            if sp_px.palette == 0 { gb.ppu.obp0 } else { gb.ppu.obp1 }
-        } else {
-            gb.ppu.bgp
-        };
+        let p = if use_sprite { if sp_px.palette == 0 { gb.ppu.obp0 } else { gb.ppu.obp1 } } else { gb.ppu.bgp };
         p[px_color as usize] as isize
     };
     if gb.ppu.sgb_attr {
@@ -1344,10 +1269,7 @@ pub fn mixer_tail_front(ppu: &GbFifoPpu, back: i32, head: i32) -> (i32, i32, i32
         let mut run = 0i32;
         if MIXER_TAIL_DOTS != 0 {
             run = ppu.mix_run;
-            if ppu.fetching_sprite
-                || ppu.lx >= (GB_WIDTH as i32)
-                || (ppu.fifo.size == 0 && ppu.lx == ppu.mix_run)
-            {
+            if ppu.fetching_sprite || ppu.lx >= (GB_WIDTH as i32) || (ppu.fifo.size == 0 && ppu.lx == ppu.mix_run) {
                 front = ppu.cycle_counter - ppu.tail_dot0;
                 run = 0i32;
             }

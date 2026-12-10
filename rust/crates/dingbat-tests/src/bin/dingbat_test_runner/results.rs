@@ -111,9 +111,15 @@ pub fn generate_results_md(unordered: &[SuiteResults], docboy_failing: isize, do
             .filter(|it| it.suite_name == "Game Boy - DocBoy")
             .map(|it| it.results.iter().filter(|r| !r.passed).count())
             .fold(0, |a, b| a + b);
-        unit.push_str(&(" DocBoy's ".to_string() + &red.to_string() + " red rows are " + &docboy_failing.to_string()
-            + " failing ROMs of " + &docboy_roms.to_string()
-            + " ([results_docboy.md](results_docboy.md))."));
+        unit.push_str(
+            &(" DocBoy's ".to_string()
+                + &red.to_string()
+                + " red rows are "
+                + &docboy_failing.to_string()
+                + " failing ROMs of "
+                + &docboy_roms.to_string()
+                + " ([results_docboy.md](results_docboy.md))."),
+        );
     }
     lines.push(unit);
     lines.push("".into());
@@ -124,10 +130,23 @@ pub fn generate_results_md(unordered: &[SuiteResults], docboy_failing: isize, do
     for suite in &suites {
         let p = suite.results.iter().filter(|it| it.passed).count();
         let page = detail_page(&suite.suite_name);
-        let name = if page.len() > 0 { "[".to_string() + &suite.suite_name + "](" + &page + ")" } else { suite.suite_name.clone() };
+        let name = if page.len() > 0 {
+            "[".to_string() + &suite.suite_name + "](" + &page + ")"
+        } else {
+            suite.suite_name.clone()
+        };
         let status = if suite.results.len() > 0 && p == suite.results.len() { "\u{1F44C}" } else { "\u{1F440}" };
-        lines.push("| ".to_string() + &name + " | " + &p.to_string() + " | " + &suite.results.len().to_string() + " | "
-            + status + " |");
+        lines.push(
+            "| ".to_string()
+                + &name
+                + " | "
+                + &p.to_string()
+                + " | "
+                + &suite.results.len().to_string()
+                + " | "
+                + status
+                + " |",
+        );
     }
     lines.push("".into());
 
@@ -137,8 +156,15 @@ pub fn generate_results_md(unordered: &[SuiteResults], docboy_failing: isize, do
         if suite.results.len() > 0 && p == suite.results.len() {
             continue;
         }
-        lines.push("## ".to_string() + &suite.suite_name + " (" + &p.to_string() + "/" + &suite.results.len().to_string()
-            + ")");
+        lines.push(
+            "## ".to_string()
+                + &suite.suite_name
+                + " ("
+                + &p.to_string()
+                + "/"
+                + &suite.results.len().to_string()
+                + ")",
+        );
         lines.push("".into());
         lines.push("| Test | Device | Result |".into());
         lines.push("|------|--------|--------|".into());
@@ -152,23 +178,39 @@ pub fn generate_results_md(unordered: &[SuiteResults], docboy_failing: isize, do
         let page = detail_page(&suite.suite_name);
         if suite.suite_name == DbsuiteSuiteName {
             lines.push("".into());
-            lines.push("One row per dbsuite sub-suite (tests/roms/dbsuite). See ".to_string()
-                + "[detailed results](" + &page + ") for every case that is not a pass.");
+            lines.push(
+                "One row per dbsuite sub-suite (tests/roms/dbsuite). See ".to_string()
+                    + "[detailed results]("
+                    + &page
+                    + ") for every case that is not a pass.",
+            );
         } else if suite.suite_name.contains("SingleStepTests") {
             lines.push("".into());
-            lines.push("One row per vector file (ARM7TDMI) or opcode block (SM83), ".to_string()
-                + "green when every failure is a known divergence. See "
-                + "[detailed results](" + &page + ") for the checks and the "
-                + "divergences per row, tests/README.md for the evidence.");
+            lines.push(
+                "One row per vector file (ARM7TDMI) or opcode block (SM83), ".to_string()
+                    + "green when every failure is a known divergence. See "
+                    + "[detailed results]("
+                    + &page
+                    + ") for the checks and the "
+                    + "divergences per row, tests/README.md for the evidence.",
+            );
         } else if suite.suite_name == "Game Boy - gambatte" {
             lines.push("".into());
-            lines.push("Each row is one gambatte subdirectory. See ".to_string()
-                + "[detailed results](" + &page + ") for individual test outcomes.");
+            lines.push(
+                "Each row is one gambatte subdirectory. See ".to_string()
+                    + "[detailed results]("
+                    + &page
+                    + ") for individual test outcomes.",
+            );
         } else if suite.suite_name == "Game Boy - DocBoy" {
             lines.push("".into());
-            lines.push("Each row is one section of a DocBoy manifest ".to_string()
-                + "(`docboy/<manifest>/<section>`). See "
-                + "[detailed results](" + &page + ") for individual test outcomes.");
+            lines.push(
+                "Each row is one section of a DocBoy manifest ".to_string()
+                    + "(`docboy/<manifest>/<section>`). See "
+                    + "[detailed results]("
+                    + &page
+                    + ") for individual test outcomes.",
+            );
         } else if page.len() > 0 {
             lines.push("".into());
             lines.push("See [detailed results](".to_string() + &page + ") for individual test outcomes.");
@@ -180,10 +222,13 @@ pub fn generate_results_md(unordered: &[SuiteResults], docboy_failing: isize, do
     // as a potential result row, and these must never be keyed by the gate.
     lines.push("## Deliberately not scored".into());
     lines.push("".into());
-    lines.push(concat!(
-        "Everything skipped on purpose, with the reason and the builder ",
-        "that skips it. If a suite's row count looks short, the answer is here."
-    ).into());
+    lines.push(
+        concat!(
+            "Everything skipped on purpose, with the reason and the builder ",
+            "that skips it. If a suite's row count looks short, the answer is here."
+        )
+        .into(),
+    );
     lines.push("".into());
     for (what, why) in NotScored {
         lines.push("- **".to_string() + what + "** \u{2014} " + why);
@@ -253,7 +298,9 @@ pub fn load_previous_results(path: &str) -> HashMap<String, bool> {
         }
     }
     for line in split_lines(&content) {
-        if line.starts_with("| ") && !line.starts_with("| Test") && !line.starts_with("|---")
+        if line.starts_with("| ")
+            && !line.starts_with("| Test")
+            && !line.starts_with("|---")
             && !line.starts_with("| Suite")
         {
             let parts: Vec<String> = line.split('|').map(strip).collect();
@@ -367,8 +414,13 @@ pub fn device_label(t: &TestDef) -> String {
     result
 }
 
-pub fn run_suite(name: &str, tests: &[TestDef], harness: &str, previous: &HashMap<String, bool>,
-                 regressions: &mut Vec<String>) -> SuiteResults {
+pub fn run_suite(
+    name: &str,
+    tests: &[TestDef],
+    harness: &str,
+    previous: &HashMap<String, bool>,
+    regressions: &mut Vec<String>,
+) -> SuiteResults {
     println!("\n=== {} ===", name);
     let mut results: Vec<TestResult> = Vec::new();
     for test in tests {
@@ -389,7 +441,13 @@ pub fn run_suite(name: &str, tests: &[TestDef], harness: &str, previous: &HashMa
     SuiteResults { suite_name: name.to_string(), results }
 }
 
-pub fn run_sharded_batch(harness: &str, mode: &str, work_name: &str, prefix: &str, list_lines: &[String]) -> Vec<String> {
+pub fn run_sharded_batch(
+    harness: &str,
+    mode: &str,
+    work_name: &str,
+    prefix: &str,
+    list_lines: &[String],
+) -> Vec<String> {
     let mut result: Vec<String> = vec![String::new(); list_lines.len()];
     if list_lines.len() == 0 {
         return result;
@@ -473,8 +531,13 @@ pub fn split_verdict(v: &str) -> (bool, String) {
     }
 }
 
-pub fn run_microtest_suite(name: &str, tests: &[TestDef], harness: &str, previous: &HashMap<String, bool>,
-                           regressions: &mut Vec<String>) -> SuiteResults {
+pub fn run_microtest_suite(
+    name: &str,
+    tests: &[TestDef],
+    harness: &str,
+    previous: &HashMap<String, bool>,
+    regressions: &mut Vec<String>,
+) -> SuiteResults {
     println!("\n=== {} ===", name);
     let mut list_lines: Vec<String> = Vec::new();
     for t in tests {
@@ -485,7 +548,13 @@ pub fn run_microtest_suite(name: &str, tests: &[TestDef], harness: &str, previou
     for (i, t) in tests.iter().enumerate() {
         let (passed, detail) = split_verdict(&verdicts[i]);
         println!("  [{}] {} - {}", if passed { "PASS" } else { "FAIL" }, t.name, detail);
-        results.push(TestResult { name: t.name.clone(), passed, output: detail, device: device_label(t), ..Default::default() });
+        results.push(TestResult {
+            name: t.name.clone(),
+            passed,
+            output: detail,
+            device: device_label(t),
+            ..Default::default()
+        });
         if was_passing(previous, name, &t.name) && !passed {
             regressions.push(t.name.clone());
         }

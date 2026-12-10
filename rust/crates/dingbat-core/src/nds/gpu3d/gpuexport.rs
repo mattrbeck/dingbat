@@ -1,7 +1,7 @@
 //! Port of src/dingbat/nds/gpu3d/gpuexport.nim.
 
-use crate::nds::*;
 use crate::nds::geometry::HD_SUB;
+use crate::nds::*;
 
 pub const GPU_MAGIC: u32 = 0x31443347;
 pub const GPU_HEADER: isize = 48;
@@ -11,8 +11,15 @@ pub const TEX_IMAGE_SIZE: isize = 0x80000;
 pub const PAL_IMAGE_SIZE: isize = 0x18000;
 
 pub fn export_scene(
-    dst: &mut Vec<u32>, polys: &[Polygon], verts: &[Vertex], hpos: &[[i32; 2]], disp3dcnt: u32, swap_param: u32,
-    regs: &[u32; 40], gen_: u32, tex_ver: u32,
+    dst: &mut Vec<u32>,
+    polys: &[Polygon],
+    verts: &[Vertex],
+    hpos: &[[i32; 2]],
+    disp3dcnt: u32,
+    swap_param: u32,
+    regs: &[u32; 40],
+    gen_: u32,
+    tex_ver: u32,
 ) {
     let exact = hpos.len() == verts.len();
     dst.resize(

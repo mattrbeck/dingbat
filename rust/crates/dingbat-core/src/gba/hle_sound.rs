@@ -38,9 +38,7 @@ pub const SD_FRAME_WORDS: isize = 9; // r4-r9, r12, return address, caller CPSR
 pub const SD_MAIN_FRAME_WORDS: isize = 15; // SoundDriverMain's depth below the dispatcher
 
 // Samples per V-blank for rate indices 0-15
-pub const SD_SPV: [u32; 16] = [
-    61857u32, 96, 132, 176, 224, 264, 304, 352, 448, 528, 608, 672, 704, 0xFFFF, 0xFFFF, 31,
-];
+pub const SD_SPV: [u32; 16] = [61857u32, 96, 132, 176, 224, 264, 304, 352, 448, 528, 608, 672, 704, 0xFFFF, 0xFFFF, 31];
 
 thread_local! {
     // The SWI's start (hle_swi), for register writes placed at the cycle the
@@ -93,8 +91,7 @@ pub fn sd_ident(gba: &mut Gba, area: u32) -> u32 {
     if area < 0x02000000u32 {
         let o = (area & 0x3FFCu32) as usize;
         let b = &gba.bus.bios;
-        return b[o] as u32 | ((b[o + 1] as u32) << 8) | ((b[o + 2] as u32) << 16)
-            | ((b[o + 3] as u32) << 24);
+        return b[o] as u32 | ((b[o + 1] as u32) << 8) | ((b[o + 2] as u32) << 16) | ((b[o + 3] as u32) << 24);
     }
     read_word_internal(gba, area)
 }
@@ -104,11 +101,7 @@ pub const SD_R3: u32 = 0x170u32;
 #[inline]
 pub fn sd_x(gba: &mut Gba, area: u32, word: bool) -> isize {
     let page = bits_range(area, 24, 27) as usize;
-    if word {
-        gba.bus.wait32_n[page] as isize - 1
-    } else {
-        gba.bus.wait16_n[page] as isize - 1
-    }
+    if word { gba.bus.wait32_n[page] as isize - 1 } else { gba.bus.wait16_n[page] as isize - 1 }
 }
 
 #[inline]
@@ -277,16 +270,22 @@ pub fn sd_park(gba: &mut Gba, words: isize) {
         let refill = if gba.cpu.cpsr.thumb() {
             bus.wait16_n[page] as isize + 2 * bus.wait16_s[page] as isize - 1
         } else {
-            bus.wait32_n[page] as isize + bus.wait32_s[page] as isize + bus.wait16_s[page] as isize
-                - 1
+            bus.wait32_n[page] as isize + bus.wait32_s[page] as isize + bus.wait16_s[page] as isize - 1
         };
         let n = -(refill - 2) + (bus.wait16_n[page] as isize - 1);
         add_cycles(gba, n);
     }
     let fb = sys_sp(gba) - 8 - (words * 4) as u32;
     let vals = [
-        gba.cpu.r[4], gba.cpu.r[5], gba.cpu.r[6], gba.cpu.r[7], gba.cpu.r[8], gba.cpu.r[9],
-        gba.cpu.r[12], ret, caller,
+        gba.cpu.r[4],
+        gba.cpu.r[5],
+        gba.cpu.r[6],
+        gba.cpu.r[7],
+        gba.cpu.r[8],
+        gba.cpu.r[9],
+        gba.cpu.r[12],
+        ret,
+        caller,
     ];
     for (i, v) in vals.into_iter().enumerate() {
         write_word_internal(gba, fb + (i * 4) as u32, v);
@@ -446,8 +445,7 @@ pub fn sd_init(gba: &mut Gba) {
     // fields (three words, two bytes) and the spv read back; two byte fields
     let x = 1014 * sd_x(gba, area, true) + 4 * sd_x(gba, area, false);
     let r = sd_rate(4);
-    let d = SD_INIT_POLL0 + r.cost + x - SD_ENTRY_SKEW - sd_rate_tail(gba, r, area) - SD_RS_INIT
-        - over;
+    let d = SD_INIT_POLL0 + r.cost + x - SD_ENTRY_SKEW - sd_rate_tail(gba, r, area) - SD_RS_INIT - over;
     sd_enter(gba, SD_PH_INIT, d, 0, 0);
 }
 
@@ -547,14 +545,10 @@ pub fn sd_vsync(gba: &mut Gba) {
         write_byte_internal(gba, area + 4, period);
         let e0 = sd_elapsed(gba) + sd_owed.get();
         let p = SD_VS_DMA + sd_n16x(gba) + sd_x(gba, area, true) + 4 * sd_x(gba, area, false);
-        for (i, (a, v)) in [
-            (0x040000C6u32, 0u16),
-            (0x040000D2u32, 0u16),
-            (0x040000C6u32, 0xB600u16),
-            (0x040000D2u32, 0xB600u16),
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, (a, v)) in
+            [(0x040000C6u32, 0u16), (0x040000D2u32, 0u16), (0x040000C6u32, 0xB600u16), (0x040000D2u32, 0xB600u16)]
+                .into_iter()
+                .enumerate()
         {
             sd_at(gba, p + 2 * i as isize);
             write_half(gba, a, v);
@@ -662,10 +656,7 @@ pub fn sd_wrap_cost(n: isize, k: isize) -> isize {
     let result;
     if k <= fours * 4 {
         let later = fours - 1 - (k - 1) / 4;
-        result = 34
-            + 31 * later
-            + (if pair != 0 { 17 } else { 0 })
-            + (if single != 0 { 4 } else { 0 });
+        result = 34 + 31 * later + (if pair != 0 { 17 } else { 0 }) + (if single != 0 { 4 } else { 0 });
     } else if k <= fours * 4 + 2 * pair {
         result = 20 + (if single != 0 { 4 } else { 0 });
     } else {
@@ -764,10 +755,7 @@ pub fn sd_mix(gba: &mut Gba, area: u32) -> isize {
         // The other tap is the next slot, the ring's first after its last
         let nxt = if slot + 1 < period { spv } else { (-(slot as i32) * (spv as i32)) as u32 };
         for i in 0u32..spv {
-            let x = sd_s8(gba, b0 + i)
-                + sd_s8(gba, a0 + i)
-                + sd_s8(gba, b0 + nxt + i)
-                + sd_s8(gba, a0 + nxt + i);
+            let x = sd_s8(gba, b0 + i) + sd_s8(gba, a0 + i) + sd_s8(gba, b0 + nxt + i) + sd_s8(gba, a0 + nxt + i);
             let mut y = (((x * reverb) >> 9) & 0xFF) as u8;
             if y >= 0x80u8 {
                 y += 1; // a negative byte moves one step toward zero
@@ -1174,20 +1162,12 @@ pub const SD_TVPS_PIT_MOD: isize = 46;
 
 #[inline]
 pub fn sd_xh(gba: &mut Gba, a: u32) -> isize {
-    if a >= 0x10000000u32 {
-        0
-    } else {
-        gba.bus.wait16_n[bits_range(a, 24, 27) as usize] as isize - 1
-    }
+    if a >= 0x10000000u32 { 0 } else { gba.bus.wait16_n[bits_range(a, 24, 27) as usize] as isize - 1 }
 }
 
 #[inline]
 pub fn sd_xw(gba: &mut Gba, a: u32) -> isize {
-    if a >= 0x10000000u32 {
-        0
-    } else {
-        gba.bus.wait32_n[bits_range(a, 24, 27) as usize] as isize - 1
-    }
+    if a >= 0x10000000u32 { 0 } else { gba.bus.wait32_n[bits_range(a, 24, 27) as usize] as isize - 1 }
 }
 
 // Nim's dirty template `sd_acc_templates(bus, acc)`: defines, in the caller's
@@ -1199,62 +1179,62 @@ macro_rules! sd_acc_templates {
     ($d:tt $gba:ident $acc:ident) => {
         #[allow(unused_macros)]
         macro_rules! rb {
-            ($d a:expr) => {{
-                let aa: u32 = $d a;
-                $acc += sd_xh($gba, aa);
-                read_byte_internal($gba, aa)
-            }};
-        }
+                    ($d a:expr) => {{
+                        let aa: u32 = $d a;
+                        $acc += sd_xh($gba, aa);
+                        read_byte_internal($gba, aa)
+                    }};
+                }
         #[allow(unused_macros)]
         macro_rules! sb {
-            ($d a:expr) => {{
-                let v: u8 = rb!($d a);
-                (v as i8) as isize
-            }};
-        }
+                    ($d a:expr) => {{
+                        let v: u8 = rb!($d a);
+                        (v as i8) as isize
+                    }};
+                }
         #[allow(unused_macros)]
         macro_rules! wb {
-            ($d a:expr, $d v:expr) => {{
-                let aa: u32 = $d a;
-                $acc += sd_xh($gba, aa);
-                let vv: u8 = $d v;
-                write_byte_internal($gba, aa, vv)
-            }};
-        }
+                    ($d a:expr, $d v:expr) => {{
+                        let aa: u32 = $d a;
+                        $acc += sd_xh($gba, aa);
+                        let vv: u8 = $d v;
+                        write_byte_internal($gba, aa, vv)
+                    }};
+                }
         #[allow(unused_macros)]
         macro_rules! rh {
-            ($d a:expr) => {{
-                let aa: u32 = $d a;
-                $acc += sd_xh($gba, aa);
-                read_half_internal($gba, aa)
-            }};
-        }
+                    ($d a:expr) => {{
+                        let aa: u32 = $d a;
+                        $acc += sd_xh($gba, aa);
+                        read_half_internal($gba, aa)
+                    }};
+                }
         #[allow(unused_macros)]
         macro_rules! wh {
-            ($d a:expr, $d v:expr) => {{
-                let aa: u32 = $d a;
-                $acc += sd_xh($gba, aa);
-                let vv: u16 = $d v;
-                write_half_internal($gba, aa, vv)
-            }};
-        }
+                    ($d a:expr, $d v:expr) => {{
+                        let aa: u32 = $d a;
+                        $acc += sd_xh($gba, aa);
+                        let vv: u16 = $d v;
+                        write_half_internal($gba, aa, vv)
+                    }};
+                }
         #[allow(unused_macros)]
         macro_rules! rw {
-            ($d a:expr) => {{
-                let aa: u32 = $d a;
-                $acc += sd_xw($gba, aa);
-                read_word_internal($gba, aa)
-            }};
-        }
+                    ($d a:expr) => {{
+                        let aa: u32 = $d a;
+                        $acc += sd_xw($gba, aa);
+                        read_word_internal($gba, aa)
+                    }};
+                }
         #[allow(unused_macros)]
         macro_rules! ww {
-            ($d a:expr, $d v:expr) => {{
-                let aa: u32 = $d a;
-                $acc += sd_xw($gba, aa);
-                let vv: u32 = $d v;
-                write_word_internal($gba, aa, vv)
-            }};
-        }
+                    ($d a:expr, $d v:expr) => {{
+                        let aa: u32 = $d a;
+                        $acc += sd_xw($gba, aa);
+                        let vv: u32 = $d v;
+                        write_word_internal($gba, aa, vv)
+                    }};
+                }
     };
 }
 
@@ -1603,8 +1583,8 @@ pub fn sd_jl_run(gba: &mut Gba, kind: SdJl) -> isize {
                 put!(4, gba.cpu.r[14]);
             }
         }
-        jlPrio | jlTempo | jlKeysh | jlVoice | jlVol | jlPan | jlBend | jlBendr | jlLfos
-        | jlLfodl | jlMod | jlModt | jlTune => put!(4, gba.cpu.r[0]),
+        jlPrio | jlTempo | jlKeysh | jlVoice | jlVol | jlPan | jlBend | jlBendr | jlLfos | jlLfodl | jlMod | jlModt
+        | jlTune => put!(4, gba.cpu.r[0]),
         jlPort => put!(4, port_addr),
         jlEndtie => {
             put!(8, gba.cpu.r[4]);

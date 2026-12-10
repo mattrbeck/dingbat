@@ -4,8 +4,8 @@
 //! SlotGbaCart(c)` -> `match &mut s.dev { SlotGbaCart(c) => .. }`.
 //! `set[FlashStateFlag]` is a `u32` mask.
 
-use crate::nds::*;
 use crate::gba::storage_chip::*;
+use crate::nds::*;
 
 pub const EXP_HEADER: [u16; 8] = [0xFFFFu16, 0x0000, 0x2400, 0x2424, 0xFFFF, 0xFFFF, 0xFFFF, 0x7FFF];
 pub const EXP_RAM_BASE: u32 = 0x0100_0000u32;
@@ -67,7 +67,11 @@ pub fn insert_gba(s: &mut Slot2, rom: Vec<u8>, save: Vec<u8>) {
     let mut c = GbaCart { rom, save_type, has_rtc, flash_state: 1u32 << fsReady.ord(), ..Default::default() };
     let size: isize = match c.save_type {
         stEEPROM => {
-            if save.len() == 0x200 { 0x200 } else { 0x2000 }
+            if save.len() == 0x200 {
+                0x200
+            } else {
+                0x2000
+            }
         }
         _ => storage_bytes(c.save_type),
     };
@@ -321,7 +325,11 @@ pub fn rumble(s: &Slot2) -> isize {
     match &s.dev {
         SlotRumblePak(r) => core::cmp::min(255, r.rumble_last * 64),
         SlotGbaCart(c) => {
-            if (c.gpio_dir & 8) != 0 && (c.gpio_data & 8) != 0 { 255 } else { 0 }
+            if (c.gpio_dir & 8) != 0 && (c.gpio_data & 8) != 0 {
+                255
+            } else {
+                0
+            }
         }
         _ => 0,
     }

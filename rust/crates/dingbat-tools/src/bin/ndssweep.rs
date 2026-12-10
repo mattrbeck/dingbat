@@ -19,7 +19,9 @@
 #[path = "../../../dingbat-tests/src/support/json_lite.rs"]
 mod json_lite;
 
-use dingbat_core::nds::nds::{asleep, bgr555_to_rgba, load_nds, powered_off, run_frame, run_until, set_button, set_touch};
+use dingbat_core::nds::nds::{
+    asleep, bgr555_to_rgba, load_nds, powered_off, run_frame, run_until, set_button, set_touch,
+};
 use dingbat_core::nds::sched::{FRAME_CYCLES, LINE_CYCLES};
 use dingbat_core::nds::*;
 use dingbat_tools::nimstd::*;
@@ -479,7 +481,10 @@ fn run_pool(jobs: &[Job], width: isize, timeout: f64) {
                 if !done {
                     let _ = p.kill();
                     let _ = p.wait();
-                    write_file(&format!("{}.timeout", jb.err), format!("killed after {} s\n", nim_float_str(timeout)).as_bytes());
+                    write_file(
+                        &format!("{}.timeout", jb.err),
+                        format!("killed after {} s\n", nim_float_str(timeout)).as_bytes(),
+                    );
                 }
                 any = true;
             } else {
@@ -542,8 +547,17 @@ fn split_name(path: &str) -> String {
 }
 
 fn sweep(
-    roms: &[String], outdir: &str, bios: &str, press: &str, core: &str, ndsref: &str, frames: isize, shots: &[isize],
-    width: isize, timeout: f64, report_only: bool,
+    roms: &[String],
+    outdir: &str,
+    bios: &str,
+    press: &str,
+    core: &str,
+    ndsref: &str,
+    frames: isize,
+    shots: &[isize],
+    width: isize,
+    timeout: f64,
+    report_only: bool,
 ) {
     create_dir(outdir);
     let self_ = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -562,12 +576,11 @@ fn sweep(
     for rom in roms {
         let d = join_path(outdir, &split_name(rom));
         create_dir(&d);
-        let mut args: Vec<String> = [
-            "--one", rom, "--out", &d, "--frames", &frames.to_string(), "--shots", &shots_s, "--press", press,
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+        let mut args: Vec<String> =
+            ["--one", rom, "--out", &d, "--frames", &frames.to_string(), "--shots", &shots_s, "--press", press]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
         if bios.len() > 0 {
             args.extend(["--bios".to_string(), bios.to_string()]);
         }
@@ -578,7 +591,10 @@ fn sweep(
             let mut r = rom.clone();
             let hdr = read_file(rom);
             if hdr.len() > 0x30 {
-                let off = (hdr[0x20] as u32) | ((hdr[0x21] as u32) << 8) | ((hdr[0x22] as u32) << 16) | ((hdr[0x23] as u32) << 24);
+                let off = (hdr[0x20] as u32)
+                    | ((hdr[0x21] as u32) << 8)
+                    | ((hdr[0x22] as u32) << 16)
+                    | ((hdr[0x23] as u32) << 24);
                 if off >= 0x4000u32 && off < 0x8000u32 {
                     r = join_path(&d, "reloc.nds");
                     let reloc = join_path(&tools_dir(), "ndsref/ndsreloc");
@@ -587,8 +603,21 @@ fn sweep(
                 }
             }
             let mut rargs: Vec<String> = [
-                "--core", core, &r, "--frames", &frames.to_string(), "--shots", &ref_shots_s, "--press", press, "--depth5",
-                "--no-final", "--out", &join_path(&d, "ref"), "--wav", &join_path(&d, "ref.wav"),
+                "--core",
+                core,
+                &r,
+                "--frames",
+                &frames.to_string(),
+                "--shots",
+                &ref_shots_s,
+                "--press",
+                press,
+                "--depth5",
+                "--no-final",
+                "--out",
+                &join_path(&d, "ref"),
+                "--wav",
+                &join_path(&d, "ref.wav"),
             ]
             .iter()
             .map(|s| s.to_string())
@@ -604,11 +633,13 @@ fn sweep(
     }
 
     // --- the table
-    let mut tsv = "rom\tstatus\tdiff_max\taligned_max\tdiffs\tours\tref\taudio_ours\taudio_ref\tunmapped\texc\tms_frame\tnotes\n"
-        .to_string();
-    let mut md = "| ROM | status | diff % | aligned diff % (offset) | ours | reference | audio RMS ours / ref | ms/frame |\n\
+    let mut tsv =
+        "rom\tstatus\tdiff_max\taligned_max\tdiffs\tours\tref\taudio_ours\taudio_ref\tunmapped\texc\tms_frame\tnotes\n"
+            .to_string();
+    let mut md =
+        "| ROM | status | diff % | aligned diff % (offset) | ours | reference | audio RMS ours / ref | ms/frame |\n\
                   |---|---|---|---|---|---|---|---|\n"
-        .to_string();
+            .to_string();
     for rom in roms {
         let name = split_name(rom);
         let d = join_path(outdir, &name);
@@ -742,9 +773,8 @@ fn sweep(
         // when the picture is far from the reference's too
         let off = j.as_ref().map(|j| j_bool(j, "power_off")).unwrap_or(false);
         let stuck = exc > 0 || (j.as_ref().map(|j| j_bool(j, "hang")).unwrap_or(false) && !off);
-        let ours_broken = j.is_none()
-            || (ours_blank_all && !ref_blank_all)
-            || (stuck && (core.len() == 0 || amax >= BROKEN_DIFF));
+        let ours_broken =
+            j.is_none() || (ours_blank_all && !ref_blank_all) || (stuck && (core.len() == 0 || amax >= BROKEN_DIFF));
         let silent_only = j.as_ref().map(|j| j_float(j, "audio_peak") < SILENT).unwrap_or(false) && rpeak > 0.01;
         if core.len() == 0 {
             status = if ours_broken { "broken" } else { "ran" }.to_string();
@@ -782,7 +812,10 @@ fn sweep(
             if offs.len() > 0 {
                 format!(
                     " ({})",
-                    offs.iter().map(|&it| format!("{}{}", if it > 0 { "+" } else { "" }, it)).collect::<Vec<_>>().join(",")
+                    offs.iter()
+                        .map(|&it| format!("{}{}", if it > 0 { "+" } else { "" }, it))
+                        .collect::<Vec<_>>()
+                        .join(",")
                 )
             } else {
                 String::new()
@@ -854,8 +887,7 @@ fn main() {
     let mut core = get_env("NDSSWEEP_CORE"); // the reference core (docs/dev/oracles.md)
     let mut ndsref = String::new();
     let mut bios = String::new();
-    let mut width =
-        1isize.max(std::thread::available_parallelism().map(|n| n.get() as isize).unwrap_or(1) - 1);
+    let mut width = 1isize.max(std::thread::available_parallelism().map(|n| n.get() as isize).unwrap_or(1) - 1);
     let mut timeout = 300.0f64;
     let mut only: Vec<String> = Vec::new();
     let mut report_only = false;

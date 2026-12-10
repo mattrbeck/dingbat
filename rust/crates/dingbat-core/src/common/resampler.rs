@@ -14,12 +14,7 @@ pub struct Resampler<T> {
 }
 
 pub fn new_resampler<T: Default>() -> Resampler<T> {
-    let mut result = Resampler::<T> {
-        data: Default::default(),
-        ratio: 0.0,
-        mu: 0.0,
-        output: Vec::new(),
-    };
+    let mut result = Resampler::<T> { data: Default::default(), ratio: 0.0, mu: 0.0, output: Vec::new() };
     result.mu = 0.0;
     result.ratio = 1.0;
     result
@@ -50,9 +45,7 @@ where
             let b = self.data[0] - self.data[1] - a;
             let c = self.data[2] - self.data[0];
             let d = self.data[1];
-            self.output.push(
-                a * self.mu * self.mu * self.mu + b * self.mu * self.mu + c * self.mu + d,
-            );
+            self.output.push(a * self.mu * self.mu * self.mu + b * self.mu * self.mu + c * self.mu + d);
             self.mu += self.ratio;
         }
         self.mu -= 1.0;

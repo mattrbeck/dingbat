@@ -318,7 +318,8 @@ pub fn camera_read(cart: &mut Mbc, idx: isize) -> u8 {
         0x0000..=0x3FFF => cart.rom[idx as usize],
         0x4000..=0x7FFF => {
             // Any ROM bank (0 included): no remap away from 0
-            cart.rom[(mbc_rom_bank_offset(cart, cart.camera_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
+            cart.rom
+                [(mbc_rom_bank_offset(cart, cart.camera_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
         }
         0xA000..=0xBFFF => {
             if cart.camera_ref().regs_mapped {
@@ -327,8 +328,8 @@ pub fn camera_read(cart: &mut Mbc, idx: isize) -> u8 {
                 0x00u8 // capture in progress: the MAC-GBD has the RAM to itself
             } else if cart.ram.len() > 0 {
                 // No ram_enabled test: reads are always enabled.
-                cart.ram
-                    [(mbc_ram_bank_offset(cart, cart.camera_ref().ram_bank_num as isize) + mbc_ram_offset(cart, idx)) as usize]
+                cart.ram[(mbc_ram_bank_offset(cart, cart.camera_ref().ram_bank_num as isize)
+                    + mbc_ram_offset(cart, idx)) as usize]
             } else {
                 0xFFu8
             }

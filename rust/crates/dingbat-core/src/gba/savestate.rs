@@ -1091,10 +1091,7 @@ pub fn load_inflight_state(gba: &mut Gba, r: &mut Reader, rev: u32) -> Result<()
     let page = r.read_u32()?;
     // Only install_fetch_cache sets it, and only to a cacheable page
     if page != 0xFFFFFFFFu32 && ![2u32, 3, 8, 9, 0xA, 0xB, 0xC].contains(&page) {
-        return Err(state_error(&format!(
-            "save state field 'bus.fetch_page' has an impossible value ({})",
-            page
-        )));
+        return Err(state_error(&format!("save state field 'bus.fetch_page' has an impossible value ({})", page)));
     }
     bus.fetch_page = page;
     // The fast path is keyed on the page unless a window sent fetches to the
@@ -1131,11 +1128,9 @@ pub fn load_inflight_state(gba: &mut Gba, r: &mut Reader, rev: u32) -> Result<()
     intr.pipe_raised = r.read_u16()?;
     intr.pipe_new = r.read_u16()?;
     intr.pipe_bits = r.read_u16()?;
-    for (v, name) in [
-        (intr.pipe_raised, "intr.pipe_raised"),
-        (intr.pipe_new, "intr.pipe_new"),
-        (intr.pipe_bits, "intr.pipe_bits"),
-    ] {
+    for (v, name) in
+        [(intr.pipe_raised, "intr.pipe_raised"), (intr.pipe_new, "intr.pipe_new"), (intr.pipe_bits, "intr.pipe_bits")]
+    {
         check_no_undefined_bits(v as u32, 14, name)?;
     }
     intr.pipe_sampled = r.read_bool()?;
@@ -1774,16 +1769,7 @@ pub fn state_bytes(gba: &mut Gba, thumbnail: bool) -> Vec<u8> {
         let cs = gba_rom_checksum(gba);
         let thumb = gba_thumbnail(gba);
         let whole = gba_whole_rom(gba);
-        make_state_bytes(
-            ckGBA,
-            cs,
-            GBA_STATE_ROM_TAG,
-            &payload,
-            &thumb,
-            GBA_THUMB_W as u16,
-            GBA_THUMB_H as u16,
-            whole,
-        )
+        make_state_bytes(ckGBA, cs, GBA_STATE_ROM_TAG, &payload, &thumb, GBA_THUMB_W as u16, GBA_THUMB_H as u16, whole)
     } else {
         let cs = gba_rom_checksum(gba);
         let whole = gba_whole_rom(gba);

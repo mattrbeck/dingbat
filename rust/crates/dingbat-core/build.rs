@@ -24,7 +24,8 @@ fn main() {
     let root = manifest.join("../../..");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     // PORT: the trees named are the Nim core's, as linksync.nim names them.
-    let trees = static_exec(&root, &["rev-parse", "HEAD:src/dingbat/gba", "HEAD:src/dingbat/gb", "HEAD:src/dingbat/common"]);
+    let trees =
+        static_exec(&root, &["rev-parse", "HEAD:src/dingbat/gba", "HEAD:src/dingbat/gb", "HEAD:src/dingbat/common"]);
     std::fs::write(out.join("core_trees.txt"), trees).unwrap();
     let t = static_exec(&root, &["show", "-s", "--format=%ct", "HEAD"]);
     std::fs::write(out.join("build_time.txt"), t).unwrap();

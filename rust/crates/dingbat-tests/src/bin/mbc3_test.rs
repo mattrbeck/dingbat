@@ -56,8 +56,8 @@ fn rom_bank_read(c: &mut Gb, bank: isize) -> isize {
     mbc_write(c, 0x2000, bank as u8);
     mbc_sync_rom_map(&mut c.cartridge);
     let slow = mbc_read(&mut c.cartridge, 0x4000) as isize | ((mbc_read(&mut c.cartridge, 0x4001) as isize) << 8);
-    let fast =
-        mbc_read_rom_hi(&mut c.cartridge, 0x4000) as isize | ((mbc_read_rom_hi(&mut c.cartridge, 0x4001) as isize) << 8);
+    let fast = mbc_read_rom_hi(&mut c.cartridge, 0x4000) as isize
+        | ((mbc_read_rom_hi(&mut c.cartridge, 0x4001) as isize) << 8);
     if slow != fast {
         return -1;
     }

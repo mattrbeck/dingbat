@@ -4,11 +4,7 @@ use super::*;
 
 pub fn new_interrupts(gba: &mut Gba) -> Interrupts {
     let _ = gba;
-    let mut result = Interrupts {
-        win_open_at: CycleCount::MAX,
-        win_close_at: CycleCount::MAX,
-        ..Default::default()
-    };
+    let mut result = Interrupts { win_open_at: CycleCount::MAX, win_close_at: CycleCount::MAX, ..Default::default() };
     result.reg_ie = InterruptReg::default();
     result.reg_if = InterruptReg::default();
     result.ime = false;
@@ -170,8 +166,7 @@ pub fn raise_synced(gba: &mut Gba, bit: isize, late: isize) {
                 gba.interrupts.pipe2_new = 0;
                 schedule_interrupt_check(gba, IRQ_SYNC_DELAY + late);
             }
-            gba.interrupts.pipe2_new =
-                gba.interrupts.pipe2_new | ((1u16 << bit as u32) & !gba.interrupts.reg_if.0);
+            gba.interrupts.pipe2_new = gba.interrupts.pipe2_new | ((1u16 << bit as u32) & !gba.interrupts.reg_if.0);
             gba.interrupts.pipe2_raised = gba.interrupts.pipe2_raised | (1u16 << bit as u32);
             set_interrupt_flag(gba, bit);
             return;
@@ -212,16 +207,12 @@ pub fn unstall(gba: &mut Gba, ran: isize) {
             return;
         }
         let now = gba.scheduler.cycles + gba.bus.cycles as CycleCount;
-        let new_from = core::cmp::min(
-            gba.interrupts.stall_to,
-            gba.interrupts.stall_from + ran as CycleCount,
-        );
+        let new_from = core::cmp::min(gba.interrupts.stall_to, gba.interrupts.stall_from + ran as CycleCount);
         if gba.interrupts.stall_pushed {
             // A recognition the burst pushed back gets those cycles back
             gba.scheduler.advance_pending(etInterrupts, now, ran as CycleCount);
             if gba.interrupts.pipe_raised != 0 && gba.interrupts.pipe_due > now {
-                gba.interrupts.pipe_due =
-                    core::cmp::max(now + 1, gba.interrupts.pipe_due - ran as CycleCount);
+                gba.interrupts.pipe_due = core::cmp::max(now + 1, gba.interrupts.pipe_due - ran as CycleCount);
             }
         } else if gba.interrupts.pipe_raised != 0
             && gba.interrupts.pipe_at >= gba.interrupts.stall_from

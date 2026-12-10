@@ -89,7 +89,10 @@ const LoadScratch: &[(&str, &str)] = &[
     ("ppu.obj_fix_*", "read only inside obj_fix_from..obj_hi_dot, both off after a load and per line"),
     ("ppu.map_old", "read only while the dot < map_dot, int32.low after a load and per line"),
     ("ppu.win_pad_lx", "read only while win_pad != 0; the load zeroes it"),
-    ("ppu.win_bg_push", "int32.low at every mode-3 entry, written by a mid-line window start before its abort reads it"),
+    (
+        "ppu.win_bg_push",
+        "int32.low at every mode-3 entry, written by a mid-line window start before its abort reads it",
+    ),
     ("ppu.read_mode", "rewritten at the start of every PPU tick, before a CPU read samples it"),
     ("ppu.stat_wr_dot", "read only while a STAT write is parked (deferred_reg $FF41)"),
     ("ppu.stat_prev_mode", "read only within stat_chg_dot's window (-1024 after a load) or after a mode change"),
@@ -105,7 +108,10 @@ const LoadScratch: &[(&str, &str)] = &[
     ("bus.dma_grant_now", "seeded and consumed within one burst"),
     ("bus.dma_bus_kept", "set per grant in run_pending before run_channel reads it"),
     ("dma.irq_was_set", "read only under irq_after_burst, cleared after the burst"),
-    ("dma.fifo_rom_next", "read only with fifo_chain 1 or 3, which only a burst after the load arms (writing it first)"),
+    (
+        "dma.fifo_rom_next",
+        "read only with fifo_chain 1 or 3, which only a burst after the load arms (writing it first)",
+    ),
     ("cpu.ldm_glitch_*", "matter only under ldm_glitch, which the load zeroes"),
     ("gba.frame_start_cycles", "rewritten at every step_frame; read by the debugger only"),
     ("ppu.line_bg_enables", "set for every drawn line before a renderer reads it"),
@@ -118,16 +124,25 @@ const LoadScratch: &[(&str, &str)] = &[
     ("ppu.line_enables", "all 240 columns written by compute_line_enables right before the reads"),
     ("ppu.line_effects", "as line_enables"),
     // ---- GBA caches
-    ("cpu.dyn_*", WaitloopGba), ("bus.dyn_*", WaitloopGba),
-    ("cpu.identified_*", WaitloopGba), ("cpu.last_*", WaitloopGba),
-    ("cpu.waitloop_first_load*", WaitloopGba), ("cpu.never_keys", WaitloopGba),
-    ("cpu.branch_dest", WaitloopGba), ("cpu.branch_dest2", WaitloopGba),
-    ("cpu.swi_count", WaitloopGba), ("cpu.irq_count", WaitloopGba),
-    ("gba.last_dispatch_pc", WaitloopGba), ("gba.dispatch_count", WaitloopGba),
-    ("gba.dma_bursts", WaitloopGba), ("gba.verdict_kinds", WaitloopGba),
+    ("cpu.dyn_*", WaitloopGba),
+    ("bus.dyn_*", WaitloopGba),
+    ("cpu.identified_*", WaitloopGba),
+    ("cpu.last_*", WaitloopGba),
+    ("cpu.waitloop_first_load*", WaitloopGba),
+    ("cpu.never_keys", WaitloopGba),
+    ("cpu.branch_dest", WaitloopGba),
+    ("cpu.branch_dest2", WaitloopGba),
+    ("cpu.swi_count", WaitloopGba),
+    ("cpu.irq_count", WaitloopGba),
+    ("gba.last_dispatch_pc", WaitloopGba),
+    ("gba.dispatch_count", WaitloopGba),
+    ("gba.dma_bursts", WaitloopGba),
+    ("gba.verdict_kinds", WaitloopGba),
     ("gba.dyn_kinds", WaitloopGba),
-    ("bus.io_read", WaitloopGba), ("bus.volatile_read", WaitloopGba),
-    ("bus.volatile_pc", WaitloopGba), ("bus.contended_access", WaitloopGba),
+    ("bus.io_read", WaitloopGba),
+    ("bus.volatile_read", WaitloopGba),
+    ("bus.volatile_pc", WaitloopGba),
+    ("bus.contended_access", WaitloopGba),
     ("ppu.cont_*", "GBA contention tables keyed by register state; the load sets the keys stale, rebuilt before use"),
     ("ppu.obj_line_mask", "derived from OAM; the load marks the object list dirty, rebuilt before use"),
     ("bus.fetch_mask", "read only when the page is fetch_key, installed with it (the load reinstalls or clears it)"),
@@ -205,14 +220,24 @@ impl Walk for Resampler<f32> {
 }
 
 macro_rules! walk_field {
-    (same walk $a:ident $o:ident $f:ident) => { $a.$f.same(&$o.$f) };
-    (same flat $a:ident $o:ident $f:ident) => { $a.$f.same(&$o.$f) };
-    (same skip $a:ident $o:ident $f:ident) => { true };
+    (same walk $a:ident $o:ident $f:ident) => {
+        $a.$f.same(&$o.$f)
+    };
+    (same flat $a:ident $o:ident $f:ident) => {
+        $a.$f.same(&$o.$f)
+    };
+    (same skip $a:ident $o:ident $f:ident) => {
+        true
+    };
     (walk walk $a:ident $o:ident $f:ident $p:ident $acc:ident) => {
         $a.$f.walk(&$o.$f, &format!("{}.{}", $p, stringify!($f)), $acc)
     };
-    (walk flat $a:ident $o:ident $f:ident $p:ident $acc:ident) => { $a.$f.walk(&$o.$f, $p, $acc) };
-    (walk skip $a:ident $o:ident $f:ident $p:ident $acc:ident) => { () };
+    (walk flat $a:ident $o:ident $f:ident $p:ident $acc:ident) => {
+        $a.$f.walk(&$o.$f, $p, $acc)
+    };
+    (walk skip $a:ident $o:ident $f:ident $p:ident $acc:ident) => {
+        ()
+    };
 }
 
 macro_rules! walk_struct {

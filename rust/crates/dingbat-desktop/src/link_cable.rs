@@ -18,8 +18,8 @@
 #![forbid(unsafe_code)]
 
 use crate::sys::net::*;
-use dingbat_core::common::linkproto::{crc32, LINK_BYE_FINISHED};
-use dingbat_core::gba::{abandon, begin_net_link, poll_hello, shutdown, Gba, NetLink};
+use dingbat_core::common::linkproto::{LINK_BYE_FINISHED, crc32};
+use dingbat_core::gba::{Gba, NetLink, abandon, begin_net_link, poll_hello, shutdown};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::io;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -58,13 +58,13 @@ pub struct LinkCable {
     /// Zero-config pairing: probe LINK_AUTO_HOST, failing that host,
     /// until a peer appears. `setup` still tracks the socket phase.
     pub auto: bool,
-    pub auto_port: isize,         // the port auto-pairing uses (tests move it)
-    pub port: i32,                // Advanced: the Host/Join port input
-    pub host_buf: [u8; 64],       // Advanced: the Join address input
-    pub status: String,           // last error / status line shown in the window
-    pub hello_timeout_ms: isize,  // how long a handshake waits for the peer's HELLO
-    pub delay_ms: isize,          // --netlink-delay-ms: simulated send latency
-    pub window_prev: bool,        // the window was open last iteration
+    pub auto_port: isize,        // the port auto-pairing uses (tests move it)
+    pub port: i32,               // Advanced: the Host/Join port input
+    pub host_buf: [u8; 64],      // Advanced: the Join address input
+    pub status: String,          // last error / status line shown in the window
+    pub hello_timeout_ms: isize, // how long a handshake waits for the peer's HELLO
+    pub delay_ms: isize,         // --netlink-delay-ms: simulated send latency
+    pub window_prev: bool,       // the window was open last iteration
     pub server: Option<Socket>,
     pub conn: Option<Socket>,     // a connect attempt still in progress
     pub conn_ms: i64,             // when that attempt began
@@ -314,8 +314,7 @@ fn auto_listen(lc: &mut LinkCable) -> bool {
 /// the window shows the outcome rather than "Waiting to pair...".
 /// PORT: `gba` is the app's slot (None = Nim nil); the core moves into the
 /// handshake.
-pub fn begin_handshake(lc: &mut LinkCable, sock: Socket, id: isize, gba: &mut Option<Box<Gba>>,
-                       rom_path: &str) {
+pub fn begin_handshake(lc: &mut LinkCable, sock: Socket, id: isize, gba: &mut Option<Box<Gba>>, rom_path: &str) {
     lc.auto = false;
     lc.setup = lsNone;
     if gba.is_none() {
@@ -339,8 +338,7 @@ pub fn begin_handshake(lc: &mut LinkCable, sock: Socket, id: isize, gba: &mut Op
         }
     };
     let core = gba.take().unwrap();
-    match begin_net_link(core, TcpStream::from(sock), id, crc32(&rom), lc.delay_ms, true,
-                         lc.hello_timeout_ms) {
+    match begin_net_link(core, TcpStream::from(sock), id, crc32(&rom), lc.delay_ms, true, lc.hello_timeout_ms) {
         Ok(nl) => lc.pending = Some(nl),
         Err((e, core)) => {
             *gba = Some(core);
@@ -376,9 +374,12 @@ fn poll_handshake(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>) -> Option<NetL
     let nl = lc.pending.take().unwrap();
     lc.setup = lsNone;
     let id = dingbat_core::gba::id(&nl);
-    println!("NETLINK: linked as unit {}{}{}", id,
-             if id == 0 { " (host)" } else { " (guest)" },
-             if lc.delay_ms > 0 { format!(", +{} ms send delay", lc.delay_ms) } else { String::new() });
+    println!(
+        "NETLINK: linked as unit {}{}{}",
+        id,
+        if id == 0 { " (host)" } else { " (guest)" },
+        if lc.delay_ms > 0 { format!(", +{} ms send delay", lc.delay_ms) } else { String::new() }
+    );
     lc.status = format!("Linked as {}", if id == 0 { "host (unit 0)" } else { "guest (unit 1)" });
     Some(nl)
 }
@@ -460,8 +461,12 @@ fn start_connect(host: &str, port: isize) -> (Option<Socket>, isize) {
 /// or start the next connect attempt when one is due. Returns the new link
 /// when a peer paired. Never waits on the network.
 /// PORT: `gba` None is the Nim nil; Some is the app's slot.
-pub fn service_setup(lc: &mut LinkCable, gba: Option<&mut Option<Box<Gba>>>, rom_path: &str,
-                     now_ms: i64) -> Option<NetLink> {
+pub fn service_setup(
+    lc: &mut LinkCable,
+    gba: Option<&mut Option<Box<Gba>>>,
+    rom_path: &str,
+    now_ms: i64,
+) -> Option<NetLink> {
     let gba = match gba {
         Some(g) => g,
         None => {
@@ -563,8 +568,7 @@ pub fn service_setup(lc: &mut LinkCable, gba: Option<&mut Option<Box<Gba>>>, rom
 /// Drive pairing off the Link Cable window: opening it starts auto-pairing
 /// (nothing else in progress); while it is closed nothing hosts or joins,
 /// so a peer can't link to a window nobody is looking at.
-pub fn update_auto(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, window: bool, ready: bool,
-                   linked: bool) {
+pub fn update_auto(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, window: bool, ready: bool, linked: bool) {
     if window && !lc.window_prev {
         if ready && !linked && lc.setup == lsNone {
             auto_start(lc, ready, linked);

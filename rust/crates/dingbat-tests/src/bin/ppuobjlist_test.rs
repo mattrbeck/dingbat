@@ -15,11 +15,7 @@ fn check(cond: bool, name: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", name);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            name,
-            if detail.len() > 0 { format!("  {}", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", name, if detail.len() > 0 { format!("  {}", detail) } else { String::new() });
         failures.with(|f| f.set(f.get() + 1));
     }
 }
@@ -103,15 +99,12 @@ fn expected_covers(oam: &[u8], s_idx: isize, line: isize) -> bool {
 
 // Y values on every boundary of the wrap logic (0, last visible line, the
 // 159/160 threshold, the region that wraps to the top).
-const HOT_Y: [isize; 25] = [
-    0, 1, 7, 8, 63, 64, 128, 129, 152, 153, 158, 159, 160, 161, 168, 191, 192, 200, 224, 240, 248,
-    250, 252, 254, 255,
-];
+const HOT_Y: [isize; 25] =
+    [0, 1, 7, 8, 63, 64, 128, 129, 152, 153, 158, 159, 160, 161, 168, 191, 192, 200, 224, 240, 248, 250, 252, 254, 255];
 // X values around 0, the right edge, the 239/240 signed threshold, and the
 // far-left wrap where a 64-wide sprite is partly on screen.
-const HOT_X: [isize; 20] = [
-    0, 1, 8, 232, 239, 240, 241, 248, 256, 320, 383, 384, 448, 456, 480, 496, 504, 505, 508, 511,
-];
+const HOT_X: [isize; 20] =
+    [0, 1, 8, 232, 239, 240, 241, 248, 256, 320, 383, 384, 448, 456, 480, 496, 504, 505, 508, 511];
 
 fn rand_attr0(class: &str) -> u16 {
     let y = pick(&HOT_Y) as u16;
@@ -237,19 +230,12 @@ fn render_line(gba: &mut Gba, line: isize, force_scan: bool) -> LineResult {
     gba.ppu.line_obj_window = false;
     gba.ppu.line_sprite_blend = false;
     render_sprites(gba, force_scan);
-    LineResult {
-        pixels: gba.ppu.sprite_pixels,
-        objwin: gba.ppu.line_obj_window,
-        blend: gba.ppu.line_sprite_blend,
-    }
+    LineResult { pixels: gba.ppu.sprite_pixels, objwin: gba.ppu.line_obj_window, blend: gba.ppu.line_sprite_blend }
 }
 
 /// Nim's `$` on a SpritePixel object.
 fn sp_str(p: SpritePixel) -> String {
-    format!(
-        "(priority: {}, palette: {}, blends: {}, window: {})",
-        p.priority, p.palette, p.blends, p.window
-    )
+    format!("(priority: {}, palette: {}, blends: {}, window: {})", p.priority, p.palette, p.blends, p.window)
 }
 
 fn diff(a: &LineResult, b: &LineResult) -> String {
@@ -271,23 +257,23 @@ fn diff(a: &LineResult, b: &LineResult) -> String {
 // PORT: the module-level counters live in one struct owned by main.
 #[derive(Default)]
 struct Cov {
-    cov_sprite_px: isize,  // a coloured OBJ pixel landed
-    cov_window_px: isize,  // an OBJ-window pixel landed
-    cov_blend_px: isize,   // a semi-transparent OBJ pixel landed
-    cov_budget: isize,     // the OBJ cycle budget cut the list short
-    cov_dbl_only: isize,   // a line covered ONLY because of double-size doubling
-    cov_wrap_y: isize,     // a line covered by a sprite whose raw Y is > 159
-    cov_wrap_128: isize,   // a top line covered by a 128-tall sprite at Y 129-159
-    cov_wrap_x: isize,     // an on-line sprite whose raw X is > 239
-    cov_candidates: isize, // total candidate bits set
-    cov_lines: isize,      // lines rendered
-    cov_mosaic: isize,     // on-line sprites with the OBJ mosaic bit set
-    cov_shape3: isize,     // on-line attempts at the prohibited shape 3
+    cov_sprite_px: isize,            // a coloured OBJ pixel landed
+    cov_window_px: isize,            // an OBJ-window pixel landed
+    cov_blend_px: isize,             // a semi-transparent OBJ pixel landed
+    cov_budget: isize,               // the OBJ cycle budget cut the list short
+    cov_dbl_only: isize,             // a line covered ONLY because of double-size doubling
+    cov_wrap_y: isize,               // a line covered by a sprite whose raw Y is > 159
+    cov_wrap_128: isize,             // a top line covered by a 128-tall sprite at Y 129-159
+    cov_wrap_x: isize,               // an on-line sprite whose raw X is > 239
+    cov_candidates: isize,           // total candidate bits set
+    cov_lines: isize,                // lines rendered
+    cov_mosaic: isize,               // on-line sprites with the OBJ mosaic bit set
+    cov_shape3: isize,               // on-line attempts at the prohibited shape 3
     cov_shape_size: [[isize; 4]; 3], // every legal shape x size combo
-    cov_map1d: isize,      // tables rendered with 1D OBJ mapping
-    cov_map2d: isize,      // ...and with 2D
-    cov_8bpp: isize,       // on-line 256-colour sprites
-    cov_hbfree: isize,     // tables with the halved (954) OBJ cycle budget
+    cov_map1d: isize,                // tables rendered with 1D OBJ mapping
+    cov_map2d: isize,                // ...and with 2D
+    cov_8bpp: isize,                 // on-line 256-colour sprites
+    cov_hbfree: isize,               // tables with the halved (954) OBJ cycle budget
 }
 
 fn note_coverage(cov: &mut Cov, oam: &[u8], line: isize, r: &LineResult) {
@@ -382,8 +368,7 @@ fn mask_bit(gba: &Gba, line: isize, s: isize) -> bool {
 // 1. The main differential sweep.
 fn test_differential(emu: &mut Gba, cov: &mut Cov, tables: isize) {
     println!("Differential: candidate list vs full 128-entry scan");
-    const CLASSES: [&str; 7] =
-        ["uniform", "mixed", "affine", "affine-double", "disabled", "objwindow", "shape3"];
+    const CLASSES: [&str; 7] = ["uniform", "mixed", "affine", "affine-double", "disabled", "objwindow", "shape3"];
     let mut mismatches = 0;
     let mut mask_mismatches = 0;
     let mut first_detail = String::new();
@@ -543,11 +528,7 @@ fn test_midframe(emu: &mut Gba, frames: isize) {
             }
         }
     }
-    check(
-        mismatches == 0,
-        &format!("OAM rewritten between scanlines ({} writes): identical", writes),
-        &detail,
-    );
+    check(mismatches == 0, &format!("OAM rewritten between scanlines ({} writes): identical", writes), &detail);
 }
 
 // 4. The rebuild-storm fallback: past OBJ_LIST_REBUILD_LIMIT rebuilds in one
@@ -891,11 +872,7 @@ fn test_coverage(cov: &Cov) {
         &format!("both OBJ VRAM mappings used (1D {} / 2D {})", cov.cov_map1d, cov.cov_map2d),
         "",
     );
-    check(
-        cov.cov_hbfree > 10,
-        &format!("the halved 954-cycle OBJ budget used on {} tables", cov.cov_hbfree),
-        "",
-    );
+    check(cov.cov_hbfree > 10, &format!("the halved 954-cycle OBJ budget used on {} tables", cov.cov_hbfree), "");
     let mut missing = String::new();
     for shape in 0..=2usize {
         for size in 0..=3usize {

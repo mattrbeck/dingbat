@@ -28,8 +28,8 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::common::input::*;
 use dingbat_core::common::input::Input::*;
+use dingbat_core::common::input::*;
 use dingbat_core::common::linkproto::crc32;
 use dingbat_core::gba::*;
 use std::io::Write;
@@ -611,10 +611,7 @@ fn main() {
         let _ = std::fs::create_dir_all(&cfg.shotdir);
     }
 
-    println!(
-        "trade_repro path={} frames={} delay={} fr={} em={}",
-        pathSel, cfg.frames, cfg.delay, cfg.rom0, cfg.rom1
-    );
+    println!("trade_repro path={} frames={} delay={} fr={} em={}", pathSel, cfg.frames, cfg.delay, cfg.rom0, cfg.rom1);
     let _ = std::io::stdout().flush();
     let v = match pathSel.as_str() {
         "lockstep" => runLockstep(&cfg),

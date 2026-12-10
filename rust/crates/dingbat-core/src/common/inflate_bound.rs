@@ -82,7 +82,8 @@ fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Ve
     let mut s = inflate_open(src, raw);
     // `hint` is the size expected, from whoever wrote the stream: where the
     // buffer starts, held to what a stream this long could plausibly need.
-    let mut dst = vec![0u8; 0isize.max(limit.min((len * 16 + 4096).min(if hint > 0 { hint } else { len * 4 }))) as usize];
+    let mut dst =
+        vec![0u8; 0isize.max(limit.min((len * 16 + 4096).min(if hint > 0 { hint } else { len * 4 }))) as usize];
     let mut op = 0usize;
     let mut made = 0usize;
     let mut left = 0usize;

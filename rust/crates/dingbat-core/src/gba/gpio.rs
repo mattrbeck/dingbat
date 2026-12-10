@@ -6,19 +6,12 @@ use super::*;
 pub const SOLAR_DARK: u8 = 0xE8u8; // sensor light level with no sunlight
 
 pub fn new_gpio(gba: &mut Gba) -> GPIO {
-    let mut result = GPIO {
-        data: 0,
-        direction: 0,
-        allow_reads: false,
-        rtc: new_rtc(gba),
-        ..Default::default()
-    };
+    let mut result = GPIO { data: 0, direction: 0, allow_reads: false, rtc: new_rtc(gba), ..Default::default() };
     // Gyro carts (WarioWare: Twisted!) have no RTC
     // PORT: always non-nil (gba.cartridge)
     let gc = game_code(&gba.cartridge);
     result.gyro_present = true && (gc == b"RZWE" || gc == b"RZWJ" || gc == b"RZWP");
-    result.solar_present =
-        true && (gc[0..=2] == *b"U3I" || gc[0..=2] == *b"U32" || gc[0..=2] == *b"U33");
+    result.solar_present = true && (gc[0..=2] == *b"U3I" || gc[0..=2] == *b"U32" || gc[0..=2] == *b"U33");
     result.solar_level = SOLAR_DARK;
     // An RTC cart's clock persists in its battery file: the trailer read with
     // the save resumes it.

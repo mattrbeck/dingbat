@@ -9,18 +9,23 @@ use crate::nds::*;
 
 pub const PAGE_SHIFT: isize = 14;
 pub const PAGE_SIZE: isize = 1 << PAGE_SHIFT;
-pub const BANK_SIZE: [isize; 9] = [
-    128 * 1024, 128 * 1024, 128 * 1024, 128 * 1024,
-    64 * 1024, 16 * 1024, 16 * 1024, 32 * 1024, 16 * 1024,
-];
-pub const BANK_LCDC: [u32; 9] = [
-    0x06800000u32, 0x06820000, 0x06840000, 0x06860000,
-    0x06880000, 0x06890000, 0x06894000, 0x06898000, 0x068A0000,
-];
+pub const BANK_SIZE: [isize; 9] =
+    [128 * 1024, 128 * 1024, 128 * 1024, 128 * 1024, 64 * 1024, 16 * 1024, 16 * 1024, 32 * 1024, 16 * 1024];
+pub const BANK_LCDC: [u32; 9] =
+    [0x06800000u32, 0x06820000, 0x06840000, 0x06860000, 0x06880000, 0x06890000, 0x06894000, 0x06898000, 0x068A0000];
 pub const REGION_SIZE: [isize; 12] = [
-    656 * 1024, 512 * 1024, 256 * 1024, 128 * 1024,
-    128 * 1024, 256 * 1024, 512 * 1024, 96 * 1024,
-    32 * 1024, 16 * 1024, 32 * 1024, 16 * 1024,
+    656 * 1024,
+    512 * 1024,
+    256 * 1024,
+    128 * 1024,
+    128 * 1024,
+    256 * 1024,
+    512 * 1024,
+    96 * 1024,
+    32 * 1024,
+    16 * 1024,
+    32 * 1024,
+    16 * 1024,
 ];
 
 pub const fn bank_offsets() -> [isize; 9] {
@@ -49,11 +54,7 @@ pub fn page_bytes(v: &Vram, q: PagePtr) -> &[u8] {
 }
 
 pub fn new_vram() -> Vram {
-    let mut result = Vram {
-        mem: zeroed(VRAM_TOTAL as usize),
-        zero: zeroed(PAGE_SIZE as usize),
-        ..Default::default()
-    };
+    let mut result = Vram { mem: zeroed(VRAM_TOTAL as usize), zero: zeroed(PAGE_SIZE as usize), ..Default::default() };
     for &r in VramRegion::ALL {
         let n = (REGION_SIZE[r as usize] >> PAGE_SHIFT) as usize;
         result.pages[r as usize] = vec![0u16; n];

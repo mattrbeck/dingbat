@@ -129,9 +129,8 @@ pub fn irq_enter(gba: &mut Gba) {
         }
         let lr = gba.cpu.r[15] - (if gba.cpu.cpsr.thumb() { 0u32 } else { 4u32 });
         let mut inflight: isize = 0;
-        let hle_body = halt_resume_charge(&gba.cpu) != 0
-            && !gba.cpu.halt_resume_pop
-            && lr - 4 == gba.cpu.halt_resume_addr;
+        let hle_body =
+            halt_resume_charge(&gba.cpu) != 0 && !gba.cpu.halt_resume_pop && lr - 4 == gba.cpu.halt_resume_addr;
         if !halt_wake(&gba.cpu) && !hle_body {
             let page = bits_range(lr, 24, 27) as isize;
             if (8..=13).contains(&page) {
@@ -149,23 +148,19 @@ pub fn irq_enter(gba: &mut Gba) {
                     let now = gba.scheduler.cycles + gba.bus.cycles as CycleCount;
                     let seq = gba.bus.rom_next_addr == lr - 4 && now == gba.bus.rom_free_since;
                     inflight = if gba.cpu.cpsr.thumb() {
-                        (if seq { gba.bus.wait16_s[page as usize] } else { gba.bus.wait16_n[page as usize] })
-                            as isize
+                        (if seq { gba.bus.wait16_s[page as usize] } else { gba.bus.wait16_n[page as usize] }) as isize
                             - 1
                     } else {
-                        (if seq { gba.bus.wait32_s[page as usize] } else { gba.bus.wait32_n[page as usize] })
-                            as isize
+                        (if seq { gba.bus.wait32_s[page as usize] } else { gba.bus.wait32_n[page as usize] }) as isize
                             - 1
                     };
                 } else {
                     inflight = 2 * gba.bus.wait16_s[page as usize] as isize;
                 }
             } else if page == 2 {
-                inflight = (if gba.cpu.cpsr.thumb() {
-                    gba.bus.wait16_n[2] as isize
-                } else {
-                    gba.bus.wait32_n[2] as isize
-                }) - 1;
+                inflight =
+                    (if gba.cpu.cpsr.thumb() { gba.bus.wait16_n[2] as isize } else { gba.bus.wait32_n[2] as isize })
+                        - 1;
             }
         }
         // PORT: dropped when defined(itrace)
@@ -274,11 +269,7 @@ pub fn window_refill(gba: &mut Gba, s: isize) {
 #[inline(never)]
 pub fn leave_rom(gba: &mut Gba, old_ahead: i8) {
     rom_cool(gba);
-    if gba.bus.prefetch_on
-        && !gba.bus.pf_paused
-        && gba.bus.fetch_page - 0x8 <= 5
-        && (gba.bus.rom_next_addr & 1) == 0
-    {
+    if gba.bus.prefetch_on && !gba.bus.pf_paused && gba.bus.fetch_page - 0x8 <= 5 && (gba.bus.rom_next_addr & 1) == 0 {
         gba.bus.rom_next_addr = (gba.bus.rom_next_addr + old_ahead as u32) | 1;
     } else {
         gba.bus.rom_next_addr = 1;
@@ -448,8 +439,7 @@ pub fn clear_pipeline(gba: &mut Gba) {
                     gba.bus.access_write = false;
                     catch_up_access(gba, n);
                     both = s;
-                    let after_first =
-                        gba.bus.dma_end_at == gba.scheduler.cycles + gba.bus.cycles as CycleCount;
+                    let after_first = gba.bus.dma_end_at == gba.scheduler.cycles + gba.bus.cycles as CycleCount;
                     if after_first {
                         if DMA_KEEPS_PREFETCH && gba.bus.prefetch_on && gba.bus.dma_first_rom {
                             both = core::cmp::max(1, s - gba.bus.dma_held);
@@ -466,9 +456,7 @@ pub fn clear_pipeline(gba: &mut Gba) {
                     both = 0;
                     // One granted at the end of the second leaves the burst
                     // broken for the target's own fetch.
-                    if !after_first
-                        && gba.bus.dma_end_at == gba.scheduler.cycles + gba.bus.cycles as CycleCount
-                    {
+                    if !after_first && gba.bus.dma_end_at == gba.scheduler.cycles + gba.bus.cycles as CycleCount {
                         if DMA_KEEPS_PREFETCH && gba.bus.prefetch_on && gba.bus.dma_first_rom {
                             credit = gba.bus.dma_held;
                         } else {
@@ -496,12 +484,10 @@ pub fn clear_pipeline(gba: &mut Gba) {
                 return;
             }
             if streamed {
-                gba.bus.rom_hot =
-                    gba.bus.rom_free_since == gba.scheduler.cycles + gba.bus.cycles as CycleCount;
+                gba.bus.rom_hot = gba.bus.rom_free_since == gba.scheduler.cycles + gba.bus.cycles as CycleCount;
                 return;
             }
-            gba.bus.rom_free_since =
-                gba.scheduler.cycles + gba.bus.cycles as CycleCount - credit as CycleCount;
+            gba.bus.rom_free_since = gba.scheduler.cycles + gba.bus.cycles as CycleCount - credit as CycleCount;
             gba.bus.rom_hot = credit == 0;
             return;
         }
@@ -944,17 +930,10 @@ pub fn irq_in_last_waits(gba: &mut Gba) -> bool {
 pub fn tick_checks(gba: &mut Gba) -> bool {
     // IRQ before the IntrWait re-halt check: the handler must run (and set
     // the BIOS mirror flags) or IntrWait re-halts forever.
-    if !halted(&gba.cpu)
-        && irq_line(&gba.cpu)
-        && !gba.cpu.cpsr.irq_disable()
-        && !irq_in_last_waits(gba)
-    {
+    if !halted(&gba.cpu) && irq_line(&gba.cpu) && !gba.cpu.cpsr.irq_disable() && !irq_in_last_waits(gba) {
         // A halted CPU's interrupt input is synchronised on a stopped clock:
         // the wake comes first, the exception an instruction later.
-        if HALT_WAKE_RUNS_ONE
-            && halt_wake(&gba.cpu)
-            && (!gba.bus.stub_bios || gba.cpu.r[15] < 0x4000u32)
-        {
+        if HALT_WAKE_RUNS_ONE && halt_wake(&gba.cpu) && (!gba.bus.stub_bios || gba.cpu.r[15] < 0x4000u32) {
         } else {
             if HALT_WAKE_RUNS_ONE && halt_wake(&gba.cpu) {
                 // The HLE's stand-in for that instruction (3 cycles), taken

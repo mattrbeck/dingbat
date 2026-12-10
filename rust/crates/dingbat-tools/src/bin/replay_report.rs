@@ -443,7 +443,12 @@ fn main() {
     let (matched, first_miss, last_match) = PROGRESS.with_borrow(|p| (p.matched, p.first_miss, p.last_match));
     PROGRESS.with_borrow(|p| verdict(p));
     println!("replayed {} frames without a fault", f);
-    if fault.is_some() && get_int(jget(fault, "count")) > 0 && first_miss < 0 && checks.len() > 0 && f >= buttons.len() as isize {
+    if fault.is_some()
+        && get_int(jget(fault, "count")) > 0
+        && first_miss < 0
+        && checks.len() > 0
+        && f >= buttons.len() as isize
+    {
         println!("the device faulted on the last of them; the replay matched it all the way and ran it clean:");
         if power_on {
             println!("this build does not reach the fault (fixed, or another setting: see the report's settings)");

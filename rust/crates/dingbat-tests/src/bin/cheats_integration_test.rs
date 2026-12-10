@@ -28,7 +28,8 @@ fn main() {
         let mut gb = gb::new_gb("", "tests/roms/gblinktest.gb", true, false, false, false).expect("new_gb");
         gb::post_init(&mut gb);
         // 014200C0 -> write 0x42 to 0xC000 (WRAM, byte-swapped address).
-        let mut c = Cheat { name: "poke".to_string(), codes: "014200C0".to_string(), enabled: true, ..Cheat::default() };
+        let mut c =
+            Cheat { name: "poke".to_string(), codes: "014200C0".to_string(), enabled: true, ..Cheat::default() };
         reparse(gb.cheats.as_deref().unwrap(), &mut c);
         check!(failures, "parsed", c.error.len() == 0 && c.ops.len() == 1);
         gb.cheats.as_deref_mut().unwrap().cheats.push(c);

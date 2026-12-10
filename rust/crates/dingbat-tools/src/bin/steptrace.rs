@@ -92,7 +92,12 @@ fn io_hook(emu: &mut Gba, address: u32, value: u8) {
             INWIN.with(|c| c.set(false));
         }
     } else if logging() && !emu.bus.dma_active {
-        acc_add(format!(" IO{}={}@{}", to_hex(a as u64, 3), to_hex(value as u64, 2), now(emu) - STEP_T0.with(|c| c.get())));
+        acc_add(format!(
+            " IO{}={}@{}",
+            to_hex(a as u64, 3),
+            to_hex(value as u64, 2),
+            now(emu) - STEP_T0.with(|c| c.get())
+        ));
     }
 }
 

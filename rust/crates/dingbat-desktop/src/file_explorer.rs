@@ -160,7 +160,12 @@ pub fn render_file_explorer(
                 } else {
                     "[D] ".to_string() + &entry.name + "/"
                 };
-                if igSelectable_Bool(&label, is_selected, ImGuiSelectableFlags_AllowDoubleClick as i32, ImVec2 { x: 0.0, y: 0.0 }) {
+                if igSelectable_Bool(
+                    &label,
+                    is_selected,
+                    ImGuiSelectableFlags_AllowDoubleClick as i32,
+                    ImVec2 { x: 0.0, y: 0.0 },
+                ) {
                     if entry.is_file {
                         fe.selected_idx = idx as isize;
                         if igIsMouseDoubleClicked_Nil(0) {

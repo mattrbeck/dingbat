@@ -26,14 +26,14 @@
 
 use crate::rtc::*;
 use dingbat_core::common::linkproto::crc32;
-use dingbat_core::common::linksync::{bios_force_hle, BiosIdentity, BUILD_TIME, CORE_ID};
+use dingbat_core::common::linksync::{BUILD_TIME, BiosIdentity, CORE_ID, bios_force_hle};
 use dingbat_core::common::rom_exts::GB_ROM_EXTS;
 use dingbat_core::common::serialize::{fnv1a, pack_state};
 use dingbat_core::gb;
 use dingbat_core::gb::{Gb, GbRollbackSession};
 use dingbat_core::gba;
 use dingbat_core::gba::{Gba, RollbackSession};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -116,16 +116,44 @@ struct Timer {
 #[derive(Clone)]
 enum TimerFn {
     /// arm(): `if ol.session == s: fn()`
-    Arm { s: SessionRef, f: ArmFn },
-    WatchSetup { s: SessionRef },
-    Ping { s: SessionRef },
+    Arm {
+        s: SessionRef,
+        f: ArmFn,
+    },
+    WatchSetup {
+        s: SessionRef,
+    },
+    Ping {
+        s: SessionRef,
+    },
     AwayCard,
-    RsDial { rb: RbRef, s: SessionRef },
-    GiveUp { rb: RbRef, s: SessionRef },
-    DiscGrace { s: SessionRef, peer: PeerRef },
-    ResumeAnswer { rb: RbRef, s: SessionRef, peer: PeerRef },
-    PairDeadline { rb: RbRef, s: SessionRef, peer: PeerRef },
-    Rewait { rb: RbRef, s: SessionRef, ws: SigRef },
+    RsDial {
+        rb: RbRef,
+        s: SessionRef,
+    },
+    GiveUp {
+        rb: RbRef,
+        s: SessionRef,
+    },
+    DiscGrace {
+        s: SessionRef,
+        peer: PeerRef,
+    },
+    ResumeAnswer {
+        rb: RbRef,
+        s: SessionRef,
+        peer: PeerRef,
+    },
+    PairDeadline {
+        rb: RbRef,
+        s: SessionRef,
+        peer: PeerRef,
+    },
+    Rewait {
+        rb: RbRef,
+        s: SessionRef,
+        ws: SigRef,
+    },
 }
 
 /// The `fn` arm() is given.
@@ -429,7 +457,7 @@ pub struct OnlineLink {
     // mute_replays below).
     pub resume_give_up: isize,
     pub session_bios_hle: bool, // make_gba: build on HLE without an image (the friend's BIOS differs)
-    link_id: u64, // PORT: which events are this link's (pump_network)
+    link_id: u64,               // PORT: which events are this link's (pump_network)
 }
 
 // The network's objects by id, for every link in the process: the event
@@ -446,10 +474,8 @@ thread_local! {
 }
 
 fn randomize() {
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(1);
+    let t =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
     rng_state.set(t | 1);
 }
 
@@ -464,10 +490,7 @@ fn rand(max: isize) -> isize {
 }
 
 fn epoch_time() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 fn now(h: &mut dyn OnlineHost) -> i64 {
@@ -1249,7 +1272,8 @@ fn sig_on_message(h: &mut dyn OnlineHost, cb: SigCb, ws: &SigRef, m: &Value) {
                     log(h, "redial: waiting for the friend");
                     rb.borrow_mut().rs_attempt = 0;
                     cancel(&rb.borrow().rs_rewait);
-                    let t = schedule(h, REWAIT_INTERVAL, TimerFn::Rewait { rb: rb.clone(), s: s.clone(), ws: ws.clone() });
+                    let t =
+                        schedule(h, REWAIT_INTERVAL, TimerFn::Rewait { rb: rb.clone(), s: s.clone(), ws: ws.clone() });
                     rb.borrow_mut().rs_rewait = Some(t);
                 }
                 "paired" => {
@@ -1731,11 +1755,8 @@ fn find_local_rom(h: &mut dyn OnlineHost, want: RomIdentity, near: &str) -> Vec<
             Err(_) => return Vec::new(),
         };
         // pcFile / pcLinkToFile
-        let is_file = if ft.is_symlink() {
-            !std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false)
-        } else {
-            ft.is_file()
-        };
+        let is_file =
+            if ft.is_symlink() { !std::fs::metadata(&path).map(|m| m.is_dir()).unwrap_or(false) } else { ft.is_file() };
         if !is_file {
             continue;
         }
@@ -1842,7 +1863,8 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
             rc.apu.silent = true;
             rc.apu.owns_audio = false;
             // mute_replays(cores[local]): see above
-            h.ol().rb_gb = Some(gb::new_gb_rollback_session(gb::new_gb_link(cores), local, PREDICTION_WINDOW, SYNC_EVERY));
+            h.ol().rb_gb =
+                Some(gb::new_gb_rollback_session(gb::new_gb_link(cores), local, PREDICTION_WINDOW, SYNC_EVERY));
             h.ol().rb_gb.as_mut().unwrap().mute_replays = true; // ol.mute.gb = ol.rb_gb
         } else {
             let mut cores: Vec<Box<Gba>> = Vec::new();
@@ -2034,10 +2056,7 @@ fn mark_live(ol: &mut OnlineLink, rb: &RbRef) {
     }
     let _ = (|| -> std::io::Result<()> {
         std::fs::create_dir_all(parent_dir(&ol.live_path))?;
-        std::fs::write(
-            &ol.live_path,
-            json!({"code": code, "id": ol.page_id, "at": epoch_time()}).to_string(),
-        )
+        std::fs::write(&ol.live_path, json!({"code": code, "id": ol.page_id, "at": epoch_time()}).to_string())
     })();
 }
 
@@ -2153,11 +2172,7 @@ fn beats(a: Press, b: Press) -> bool {
 
 /// PORT: Nim's `reg: var Press` is the RB's register for `kind`.
 fn press_reg(rb: &mut RB, kind: u8) -> &mut Press {
-    if kind == K_SPEED {
-        &mut rb.speed_reg
-    } else {
-        &mut rb.pause_reg
-    }
+    if kind == K_SPEED { &mut rb.speed_reg } else { &mut rb.pause_reg }
 }
 
 fn press(kind: u8, rb: &RbRef, on: bool, s: &SessionRef) {
@@ -2338,7 +2353,8 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
                 // A friend that names its whole ROM also answers for ours; both sides
                 // then compare whole ROMs, an older build the first 1 MB.
                 if answers {
-                    r.remote_rom_id = RomIdentity { len: read32(data, 9), crc: read32(data, 13), fnv: read32(data, 17) };
+                    r.remote_rom_id =
+                        RomIdentity { len: read32(data, 9), crc: read32(data, 13), fnv: read32(data, 17) };
                     r.has_remote_rom_id = true;
                 }
                 if data.len() >= HELLO_BUILD_LEN {
@@ -2582,7 +2598,12 @@ pub fn sync_stats(ol: &OnlineLink) -> SyncStats {
     if let Some(s) = &ol.session {
         if let Some(rb) = &s.borrow().rb {
             let r = rb.borrow();
-            result = SyncStats { checks: r.sync_checks, mismatches: r.sync_mismatches, resyncs: r.resyncs, ms: r.resync_ms.clone() };
+            result = SyncStats {
+                checks: r.sync_checks,
+                mismatches: r.sync_mismatches,
+                resyncs: r.resyncs,
+                ms: r.resync_ms.clone(),
+            };
         }
     }
     result
@@ -2741,7 +2762,8 @@ fn resync_warn(h: &mut dyn OnlineHost, rb: &RbRef) {
             return;
         }
         r.resync_warned = true;
-        let mut m = "The link keeps drifting out of sync with your friend's game. If it goes on, report a bug.".to_string();
+        let mut m =
+            "The link keeps drifting out of sync with your friend's game. If it goes on, report a bug.".to_string();
         if r.peer_core != 0 && CORE_ID != 0 && r.peer_core != CORE_ID {
             m = "You and your friend run different versions of dingbat's emulator, so your games keep drifting apart. "
                 .to_string()
@@ -3284,11 +3306,8 @@ fn rs_adopt(h: &mut dyn OnlineHost, rb: &RbRef, s: &SessionRef, peer: &PeerRef) 
         p.on_closed = Some(PeerClosed::Adopted { s: s.clone() });
         p.on_low = Some(PeerLow::Wire { s: s.clone() });
     }
-    let t = schedule(
-        h,
-        RESUME_ANSWER_DEADLINE,
-        TimerFn::ResumeAnswer { rb: rb.clone(), s: s.clone(), peer: peer.clone() },
-    );
+    let t =
+        schedule(h, RESUME_ANSWER_DEADLINE, TimerFn::ResumeAnswer { rb: rb.clone(), s: s.clone(), peer: peer.clone() });
     rb.borrow_mut().rs_timer = Some(t);
     let away = if h.away() { 1u8 } else { 0u8 };
     let flags = away | (if h.paused() { 2u8 } else { 0 }) | (if h.double() { 4u8 } else { 0 });
@@ -3323,11 +3342,8 @@ fn rs_start_rtc(h: &mut dyn OnlineHost, rb: &RbRef, s: &SessionRef, ws: &SigRef,
         r.rs_sdp_in = false;
     }
     cancel(&rb.borrow().rs_timer);
-    let t = schedule(
-        h,
-        RESUME_PAIR_DEADLINE,
-        TimerFn::PairDeadline { rb: rb.clone(), s: s.clone(), peer: peer.clone() },
-    );
+    let t =
+        schedule(h, RESUME_PAIR_DEADLINE, TimerFn::PairDeadline { rb: rb.clone(), s: s.clone(), peer: peer.clone() });
     rb.borrow_mut().rs_timer = Some(t);
     let mut p = peer.borrow_mut();
     p.on_desc = Some(PeerSend::Sig { ws: ws.clone() });
@@ -3403,10 +3419,7 @@ fn resume_in(h: &mut dyn OnlineHost, data: &[u8], rb: &RbRef, s: &SessionRef) {
         send_input_wire(f, b, s);
     }
     let t = now(h);
-    log(
-        h,
-        &format!("resumed after {} (resent {} inputs from frame {})", fmt_away(t - since), gap.len(), theirs + 1),
-    );
+    log(h, &format!("resumed after {} (resent {} inputs from frame {})", fmt_away(t - since), gap.len(), theirs + 1));
     toast(h.ol(), "Reconnected - link resumed");
     if (flags & 1) != 0 {
         peer_away(h, true);
@@ -3457,10 +3470,13 @@ fn bye_url(ol: &OnlineLink) -> String {
     } else {
         None
     };
-    format!("{}/bye", match slash {
-        Some(i) => &u[..i],
-        None => &u[..],
-    })
+    format!(
+        "{}/bye",
+        match slash {
+            Some(i) => &u[..i],
+            None => &u[..],
+        }
+    )
 }
 
 fn post_bye(ol: &OnlineLink, code: &str, id: &str, why: &str) -> bool {

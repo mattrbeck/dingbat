@@ -12,7 +12,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::input::Input;
-use dingbat_core::common::lcd_response::{apply, parse_panel, set_panel, LcdResponse};
+use dingbat_core::common::lcd_response::{LcdResponse, apply, parse_panel, set_panel};
 use dingbat_core::common::test_output::new_test_output;
 use dingbat_core::gb;
 use dingbat_core::gb::Gb;

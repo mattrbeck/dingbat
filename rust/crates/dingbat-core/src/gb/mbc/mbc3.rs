@@ -115,7 +115,8 @@ pub fn mbc3_write(gb: &mut Gb, idx: isize, val: u8) {
                 let cart = &mut gb.cartridge;
                 if cart.mbc3().ram_enabled && cart.ram.len() > 0 {
                     cart.ram_dirty = true;
-                    let o = mbc_ram_bank_offset(cart, cart.mbc3_ref().ram_bank_num as isize) + mbc_ram_offset(cart, idx);
+                    let o =
+                        mbc_ram_bank_offset(cart, cart.mbc3_ref().ram_bank_num as isize) + mbc_ram_offset(cart, idx);
                     cart.ram[o as usize] = val;
                 }
             } else if ram_bank_num >= 0x08 && ram_bank_num <= 0x0C {

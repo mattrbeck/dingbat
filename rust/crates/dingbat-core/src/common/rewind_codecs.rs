@@ -114,22 +114,54 @@ fn lz4_dec(s: &[u8]) -> Result<Vec<u8>, String> {
     lz4_decompress(s, 0).map_err(|e| e.message().to_string())
 }
 
-pub fn enc_zlib(s: &[u8]) -> Vec<u8> { compress(s, BEST_SPEED) }
-pub fn dec_zlib(s: &[u8]) -> Result<Vec<u8>, String> { uncompress(s) }
-pub fn enc_zlib_def(s: &[u8]) -> Vec<u8> { compress(s, DEFAULT_COMPRESSION) }
-pub fn enc_lz4(s: &[u8]) -> Vec<u8> { lz4_compress(s) }
-pub fn dec_lz4(s: &[u8]) -> Result<Vec<u8>, String> { lz4_dec(s) }
-pub fn enc_s32_z(s: &[u8]) -> Vec<u8> { compress(&sparse_encode(s, 32), BEST_SPEED) }
-pub fn dec_s32_z(s: &[u8]) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress(s)?)) }
-pub fn enc_s64_z(s: &[u8]) -> Vec<u8> { compress(&sparse_encode(s, 64), BEST_SPEED) }
-pub fn dec_s64_z(s: &[u8]) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress(s)?)) }
-pub fn enc_s256_z(s: &[u8]) -> Vec<u8> { compress(&sparse_encode(s, 256), BEST_SPEED) }
-pub fn dec_s256_z(s: &[u8]) -> Result<Vec<u8>, String> { Ok(sparse_decode(&uncompress(s)?)) }
-pub fn enc_s64_zd(s: &[u8]) -> Vec<u8> { compress(&sparse_encode(s, 64), DEFAULT_COMPRESSION) }
-pub fn enc_s64_l(s: &[u8]) -> Vec<u8> { lz4_compress(&sparse_encode(s, 64)) }
-pub fn dec_s64_l(s: &[u8]) -> Result<Vec<u8>, String> { Ok(sparse_decode(&lz4_dec(s)?)) }
-pub fn enc_s64(s: &[u8]) -> Vec<u8> { sparse_encode(s, 64) }
-pub fn dec_s64(s: &[u8]) -> Result<Vec<u8>, String> { Ok(sparse_decode(s)) }
+pub fn enc_zlib(s: &[u8]) -> Vec<u8> {
+    compress(s, BEST_SPEED)
+}
+pub fn dec_zlib(s: &[u8]) -> Result<Vec<u8>, String> {
+    uncompress(s)
+}
+pub fn enc_zlib_def(s: &[u8]) -> Vec<u8> {
+    compress(s, DEFAULT_COMPRESSION)
+}
+pub fn enc_lz4(s: &[u8]) -> Vec<u8> {
+    lz4_compress(s)
+}
+pub fn dec_lz4(s: &[u8]) -> Result<Vec<u8>, String> {
+    lz4_dec(s)
+}
+pub fn enc_s32_z(s: &[u8]) -> Vec<u8> {
+    compress(&sparse_encode(s, 32), BEST_SPEED)
+}
+pub fn dec_s32_z(s: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress(s)?))
+}
+pub fn enc_s64_z(s: &[u8]) -> Vec<u8> {
+    compress(&sparse_encode(s, 64), BEST_SPEED)
+}
+pub fn dec_s64_z(s: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress(s)?))
+}
+pub fn enc_s256_z(s: &[u8]) -> Vec<u8> {
+    compress(&sparse_encode(s, 256), BEST_SPEED)
+}
+pub fn dec_s256_z(s: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&uncompress(s)?))
+}
+pub fn enc_s64_zd(s: &[u8]) -> Vec<u8> {
+    compress(&sparse_encode(s, 64), DEFAULT_COMPRESSION)
+}
+pub fn enc_s64_l(s: &[u8]) -> Vec<u8> {
+    lz4_compress(&sparse_encode(s, 64))
+}
+pub fn dec_s64_l(s: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(&lz4_dec(s)?))
+}
+pub fn enc_s64(s: &[u8]) -> Vec<u8> {
+    sparse_encode(s, 64)
+}
+pub fn dec_s64(s: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(sparse_decode(s))
+}
 
 pub fn rewind_codecs() -> Vec<Codec> {
     vec![
@@ -155,11 +187,7 @@ fn format_float(x: f64, prec: usize) -> String {
 pub fn bakeoff(deltas: &[Vec<u8>], reps: isize) -> Result<String, String> {
     let cs = rewind_codecs();
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!(
-        "deltas={} rawBytes={}",
-        deltas.len(),
-        if !deltas.is_empty() { deltas[0].len() } else { 0 }
-    ));
+    lines.push(format!("deltas={} rawBytes={}", deltas.len(), if !deltas.is_empty() { deltas[0].len() } else { 0 }));
     lines.push("codec                     bytes  ratio   enc_ms   dec_ms".to_string());
     let mut base_size = 0.0f64;
     for c in 0..cs.len() {

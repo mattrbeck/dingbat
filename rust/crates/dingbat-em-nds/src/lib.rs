@@ -87,7 +87,19 @@ unsafe extern "C" {
 #[cfg(target_os = "emscripten")]
 /// Nim std/times' local offset (see dingbat-em's lib.rs).
 pub fn host_local_zone_offset(unix: i64) -> i64 {
-    let mut tm = Tm { tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0, tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: core::ptr::null() };
+    let mut tm = Tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: core::ptr::null(),
+    };
     // SAFETY: both pointers name live locals of the right C types.
     if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
         return 0;
@@ -114,8 +126,18 @@ pub extern "C" fn nds_rom_alloc(len: c_int) -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn nds_boot(b9: *mut c_void, b9_len: c_int, b7: *mut c_void, b7_len: c_int, fw: *mut c_void, fw_len: c_int, save: *mut c_void, save_len: c_int) -> c_int {
-    let (b9, b7, fw, save) = (bytes_in(b9, b9_len), bytes_in(b7, b7_len), bytes_in(fw, fw_len), bytes_in(save, save_len));
+pub extern "C" fn nds_boot(
+    b9: *mut c_void,
+    b9_len: c_int,
+    b7: *mut c_void,
+    b7_len: c_int,
+    fw: *mut c_void,
+    fw_len: c_int,
+    save: *mut c_void,
+    save_len: c_int,
+) -> c_int {
+    let (b9, b7, fw, save) =
+        (bytes_in(b9, b9_len), bytes_in(b7, b7_len), bytes_in(fw, fw_len), bytes_in(save, save_len));
     with_ds(|ds| w::nds_boot(ds, b9, b7, fw, save))
 }
 
@@ -131,7 +153,16 @@ pub extern "C" fn nds_unload() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn nds_load(rom: *mut c_void, rom_len: c_int, b9: *mut c_void, b9_len: c_int, b7: *mut c_void, b7_len: c_int, fw: *mut c_void, fw_len: c_int) -> c_int {
+pub extern "C" fn nds_load(
+    rom: *mut c_void,
+    rom_len: c_int,
+    b9: *mut c_void,
+    b9_len: c_int,
+    b7: *mut c_void,
+    b7_len: c_int,
+    fw: *mut c_void,
+    fw_len: c_int,
+) -> c_int {
     let (rom, b9, b7, fw) = (bytes_in(rom, rom_len), bytes_in(b9, b9_len), bytes_in(b7, b7_len), bytes_in(fw, fw_len));
     with_ds(|ds| w::nds_load(ds, rom, b9, b7, fw))
 }
@@ -323,7 +354,13 @@ pub extern "C" fn nds_audio_clear() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn nds_insert_slot2(kind: c_int, rom: *mut c_void, rom_len: c_int, save: *mut c_void, save_len: c_int) -> c_int {
+pub extern "C" fn nds_insert_slot2(
+    kind: c_int,
+    rom: *mut c_void,
+    rom_len: c_int,
+    save: *mut c_void,
+    save_len: c_int,
+) -> c_int {
     let (rom, save) = (bytes_in(rom, rom_len), bytes_in(save, save_len));
     with_ds(|ds| w::nds_insert_slot2(ds, kind, rom, save))
 }

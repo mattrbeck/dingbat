@@ -302,13 +302,7 @@ pub fn mp2k_dump_voices() {
             continue;
         }
         let rr = (ksq[k] / kn[k] as f64).sqrt() * 128.0;
-        println!(
-            "{}\t{}\t{:.3}\t{:.2}",
-            if k == 0 { "PCM " } else { "BDPCM" },
-            kn[k],
-            rr,
-            (kpk[k] * 128.0) as f64
-        );
+        println!("{}\t{}\t{:.3}\t{:.2}", if k == 0 { "PCM " } else { "BDPCM" }, kn[k], rr, (kpk[k] * 128.0) as f64);
     }
 }
 
@@ -361,11 +355,7 @@ pub fn rd32(gba: &mut Gba, a: u32) -> u32 {
 
 #[inline]
 pub fn wave_u8(gba: &mut Gba, s: &Mp2kSampler, rmask: u32, byteoff: u32) -> u8 {
-    if s.in_rom {
-        gba.cartridge.rom[((s.rom_off + byteoff) & rmask) as usize]
-    } else {
-        rd8(gba, s.wave_data + byteoff)
-    }
+    if s.in_rom { gba.cartridge.rom[((s.rom_off + byteoff) & rmask) as usize] } else { rd8(gba, s.wave_data + byteoff) }
 }
 
 pub fn bdpcm_decode_block(gba: &mut Gba, s: &mut Mp2kSampler, rmask: u32, blk: u32) {
@@ -675,11 +665,7 @@ pub fn apply_pending(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
             }
         } else {
             vr = (rd8(gba, base + SC_ENV_VR as u32) as f32) / 256.0f32;
-            vl = if m.mono_mode != 0 {
-                vr
-            } else {
-                (rd8(gba, base + SC_ENV_VL as u32) as f32) / 256.0f32
-            };
+            vl = if m.mono_mode != 0 { vr } else { (rd8(gba, base + SC_ENV_VL as u32) as f32) / 256.0f32 };
             vr_to = vr;
             vl_to = vl;
         }
@@ -772,7 +758,8 @@ pub fn apply_pending(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
                 let our_pos = if s.reversed { s.start_off + s.src_index } else { s.src_index };
                 #[cfg(feature = "mp2kwav")]
                 {
-                    if std::env::var("DINGBAT_POSDUMP").unwrap_or_default() == i.to_string() && dbgRetrigLog.get() < 400 {
+                    if std::env::var("DINGBAT_POSDUMP").unwrap_or_default() == i.to_string() && dbgRetrigLog.get() < 400
+                    {
                         println!(
                             "pos ch{} pass={} engine={} ours={}+{:.2} diff={}",
                             i,
@@ -873,11 +860,7 @@ pub fn pipeline_src(gba: &mut Gba, m: &mut Mp2kHle) -> f32 {
         }
     }
     let sb = ring_slot_bytes(gba, m);
-    if sb > 0 && dma_rate(gba, m, sb) >= MP2K_FIFO_FAST_RATE {
-        MP2K_FIFO_PIPELINE_FAST
-    } else {
-        MP2K_FIFO_PIPELINE
-    }
+    if sb > 0 && dma_rate(gba, m, sb) >= MP2K_FIFO_FAST_RATE { MP2K_FIFO_PIPELINE_FAST } else { MP2K_FIFO_PIPELINE }
 }
 
 pub fn pipeline_apu(gba: &mut Gba, m: &mut Mp2kHle, sb: isize) -> f32 {
@@ -977,11 +960,7 @@ pub fn measure_latency(gba: &mut Gba, m: &mut Mp2kHle) {
         return;
     }
     let curoff = cur - base;
-    let prevoff = if m.lat_prev_src >= base && m.lat_prev_src - base < ring {
-        m.lat_prev_src - base
-    } else {
-        curoff
-    };
+    let prevoff = if m.lat_prev_src >= base && m.lat_prev_src - base < ring { m.lat_prev_src - base } else { curoff };
     m.lat_prev_src = cur;
     let moved = (curoff + ring - prevoff) % ring;
     let rate = dma_rate(gba, m, sb);
@@ -995,11 +974,7 @@ pub fn measure_latency(gba: &mut Gba, m: &mut Mp2kHle) {
         if moved > 0u32 && dist < moved {
             let xoff = start - (start % MP2K_FIFO_REFILL);
             let past = (curoff + ring - xoff) % ring;
-            let n: isize = if past == 0u32 {
-                -1
-            } else {
-                ((past - MP2K_FIFO_REFILL) / MP2K_FIFO_REFILL) as isize
-            };
+            let n: isize = if past == 0u32 { -1 } else { ((past - MP2K_FIFO_REFILL) / MP2K_FIFO_REFILL) as isize };
             let cross = ((gba.dma.fifo_xfer_cycle[c as usize] - m.lat_at[i as usize]) as f32)
                 - (n as f32) * (MP2K_FIFO_REFILL as f32) * src_cycles;
             let queue = ((MP2K_FIFO_REFILL - 1) as f32) + ((start - xoff) as f32) + pipeline_src(gba, m);

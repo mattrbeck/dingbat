@@ -2,8 +2,7 @@
 
 use super::*;
 
-pub const SPRITE_PIXEL_DEFAULT: SpritePixel =
-    SpritePixel { priority: 4, palette: 0, blends: false, window: false };
+pub const SPRITE_PIXEL_DEFAULT: SpritePixel = SpritePixel { priority: 4, palette: 0, blends: false, window: false };
 
 const SPRITE_TAKEN: isize = 0x40;
 
@@ -78,8 +77,7 @@ pub const FB_EXIT_HOLD_LINES: u8 = 3u8;
 
 pub fn contend_mask_update(gba: &mut Gba) {
     let on = CONTENTION
-        && ((!gba.ppu.dispcnt.forced_blank() && gba.ppu.fb_hold == 0)
-            || bit(gba.ppu.dispcnt.0, 12))
+        && ((!gba.ppu.dispcnt.forced_blank() && gba.ppu.fb_hold == 0) || bit(gba.ppu.dispcnt.0, 12))
         && (gba.ppu.vcount < 160 || gba.ppu.vcount == 227);
     // PORT: always non-nil (Nim: `if ppu.gba.bus != nil`)
     for page in 5..=7 {
@@ -112,8 +110,7 @@ pub fn latch_line_start(gba: &mut Gba) {
     gba.ppu.line_start_cycle = gba.scheduler.cycles as i64;
     gba.ppu.line_start_bg_bits = (gba.ppu.dispcnt.0 >> 8) & 0xF;
     gba.ppu.bg_enable_cycle = [-1i32, -1, -1, -1];
-    gba.ppu.bg_enable_hist =
-        ((gba.ppu.bg_enable_hist << 4) | ((gba.ppu.dispcnt.0 >> 8) & 0xF)) & 0xFFF;
+    gba.ppu.bg_enable_hist = ((gba.ppu.bg_enable_hist << 4) | ((gba.ppu.dispcnt.0 >> 8) & 0xF)) & 0xFFF;
     if gba.ppu.fb_hold > 0 {
         gba.ppu.fb_hold -= 1;
         if gba.ppu.fb_hold == 0 {
@@ -134,9 +131,8 @@ pub fn latch_line_start(gba: &mut Gba) {
         gba.ppu.win1_inside = false;
     }
     if vc == 0 {
-        let latches = gba.ppu.bg_enable_hist as u32
-            | ((gba.ppu.win0_inside as u32) << 12)
-            | ((gba.ppu.win1_inside as u32) << 13);
+        let latches =
+            gba.ppu.bg_enable_hist as u32 | ((gba.ppu.win0_inside as u32) << 12) | ((gba.ppu.win1_inside as u32) << 13);
         if latches != gba.ppu.frame_start_latches {
             gba.ppu.frame_start_latches = latches;
             gba.ppu.render_dirty = true;
@@ -185,8 +181,7 @@ pub fn start_hblank(gba: &mut Gba) {
         }
         let next = (gba.ppu.vcount as isize + 1) % 228;
         if (gba.ppu.dispstat.vblank_irq_enable() && next == 160)
-            || (gba.ppu.dispstat.vcounter_irq_enable()
-                && next == gba.ppu.dispstat.vcount_setting() as isize)
+            || (gba.ppu.dispstat.vcounter_irq_enable() && next == gba.ppu.dispstat.vcount_setting() as isize)
         {
             window_ahead(gba, 272);
         }
@@ -336,9 +331,7 @@ pub fn unpack_bg4_span_scalar(dst: &mut [u8], row: u32, x_in_tile: usize, flip_x
 #[inline]
 pub fn unpack_bg4_span(dst: &mut [u8], row: u32, x_in_tile: usize, flip_x_mask: usize, bank: u8) {
     // A whole tile row at once: spread the eight nibbles to bytes.
-    if let (true, Ok(whole)) =
-        (cfg!(target_endian = "little") && x_in_tile == 0, <&mut [u8; 8]>::try_from(&mut *dst))
-    {
+    if let (true, Ok(whole)) = (cfg!(target_endian = "little") && x_in_tile == 0, <&mut [u8; 8]>::try_from(&mut *dst)) {
         let mut v = row as u64;
         v = ((v << 16) | v) & 0x0000FFFF0000FFFFu64;
         v = ((v << 8) | v) & 0x00FF00FF00FF00FFu64;
@@ -382,8 +375,7 @@ pub fn render_reg_bg_impl<const swar: bool>(gba: &mut Gba, bg: isize) {
     let tile_y = effective_row >> 3;
     let is_8bpp = bgcnt.color_mode_8bpp();
     let ty_base = tile_y as isize * 32;
-    let ty_extra: isize =
-        if tile_y as isize >= 32 && bgcnt.screen_size() == 0b11 { 0x0400 } else { 0 };
+    let ty_extra: isize = if tile_y as isize >= 32 && bgcnt.screen_size() == 0b11 { 0x0400 } else { 0 };
     let row_in_tile = effective_row & 7;
     let ppu = &mut gba.ppu;
     let line = &mut ppu.layer_palettes[bg as usize];
@@ -482,19 +474,12 @@ pub fn render_aff_bg(gba: &mut Gba, bg: isize) {
             px = ((px % sp) + sp) % sp;
             py = ((py % sp) + sp) % sp;
         }
-        if !(px >= 0
-            && (px as isize) < size_pixels
-            && py >= 0
-            && (py as isize) < size_pixels)
-        {
+        if !(px >= 0 && (px as isize) < size_pixels && py >= 0 && (py as isize) < size_pixels) {
             continue;
         }
-        let tile_id = gba.ppu.vram
-            [(screen_base + (py >> 3) as u32 * size_tiles as u32 + (px >> 3) as u32) as usize];
-        let pal_idx = gba.ppu.vram[(character_base
-            + 0x40u32 * tile_id as u32
-            + (8 * (py & 7)) as u32
-            + (px & 7) as u32) as usize];
+        let tile_id = gba.ppu.vram[(screen_base + (py >> 3) as u32 * size_tiles as u32 + (px >> 3) as u32) as usize];
+        let pal_idx = gba.ppu.vram
+            [(character_base + 0x40u32 * tile_id as u32 + (8 * (py & 7)) as u32 + (px & 7) as u32) as usize];
         gba.ppu.layer_palettes[bg as usize][col] = pal_idx;
     }
     if bgcnt.mosaic() {
@@ -531,8 +516,7 @@ pub fn render_bitmap(gba: &mut Gba) {
         }
     }
     let (width, height) = if mode == 5 { (160i32, 128i32) } else { (240i32, 160i32) };
-    let base: u32 =
-        if mode != 3 && gba.ppu.dispcnt.display_frame_select() { 0xA000u32 } else { 0 };
+    let base: u32 = if mode != 3 && gba.ppu.dispcnt.display_frame_select() { 0xA000u32 } else { 0 };
     match mode {
         3 | 5 => {
             // PORT: `vram_u16` (a uint16 view of vram from `base`) -> read_u16_ptr.
@@ -542,10 +526,8 @@ pub fn render_bitmap(gba: &mut Gba) {
                 int_x += dx as i32;
                 int_y += dy as i32;
                 if px >= 0 && px < width && py >= 0 && py < height {
-                    gba.ppu.bg2_direct[col] = read_u16_ptr(
-                        &gba.ppu.vram[..],
-                        base + (py as u32 * width as u32 + px as u32) * 2,
-                    );
+                    gba.ppu.bg2_direct[col] =
+                        read_u16_ptr(&gba.ppu.vram[..], base + (py as u32 * width as u32 + px as u32) * 2);
                     gba.ppu.bg2_direct_opaque[col] = true;
                 }
             }
@@ -557,8 +539,7 @@ pub fn render_bitmap(gba: &mut Gba) {
                 int_x += dx as i32;
                 int_y += dy as i32;
                 if px >= 0 && px < width && py >= 0 && py < height {
-                    gba.ppu.layer_palettes[2][col] =
-                        gba.ppu.vram[(base + py as u32 * 240 + px as u32) as usize];
+                    gba.ppu.layer_palettes[2][col] = gba.ppu.vram[(base + py as u32 * 240 + px as u32) as usize];
                 }
             }
         }
@@ -636,8 +617,7 @@ pub fn rebuild_obj_lines(gba: &mut Gba) {
         for r in 0..g.h {
             let line = (g.y + r) & 0xFF;
             if line < 160 {
-                gba.ppu.obj_line_mask[line as usize][word] =
-                    gba.ppu.obj_line_mask[line as usize][word] | mbit;
+                gba.ppu.obj_line_mask[line as usize][word] = gba.ppu.obj_line_mask[line as usize][word] | mbit;
             }
         }
     }
@@ -689,14 +669,10 @@ pub fn render_sprites_impl(gba: &mut Gba, force_scan: bool) {
                 let pd: isize;
                 if affine {
                     let oam_affine_entry = bits_range(sprite.attr1, 9, 13) as isize;
-                    pa = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4) as usize).aff_param
-                        as isize;
-                    pb = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 1) as usize)
-                        .aff_param as isize;
-                    pc = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 2) as usize)
-                        .aff_param as isize;
-                    pd = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 3) as usize)
-                        .aff_param as isize;
+                    pa = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4) as usize).aff_param as isize;
+                    pb = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 1) as usize).aff_param as isize;
+                    pc = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 2) as usize).aff_param as isize;
+                    pd = sprite_at(&gba.ppu.oam_view[..], (oam_affine_entry * 4 + 3) as usize).aff_param as isize;
                 } else {
                     pa = 0x100;
                     pb = 0;
@@ -711,16 +687,8 @@ pub fn render_sprites_impl(gba: &mut Gba, force_scan: bool) {
                     break 'one_sprite;
                 }
                 let obj_mosaic = bit(sprite.attr0, 12);
-                let mosaic_h: isize = if obj_mosaic {
-                    gba.ppu.mosaic.obj_mosiac_h_size() as isize + 1
-                } else {
-                    1
-                };
-                let vc_m = if obj_mosaic {
-                    vc - vc % (gba.ppu.mosaic.obj_mosiac_v_size() as isize + 1)
-                } else {
-                    vc
-                };
+                let mosaic_h: isize = if obj_mosaic { gba.ppu.mosaic.obj_mosiac_h_size() as isize + 1 } else { 1 };
+                let vc_m = if obj_mosaic { vc - vc % (gba.ppu.mosaic.obj_mosiac_v_size() as isize + 1) } else { vc };
                 let iy = row - (vc - vc_m) - (height >> 1);
                 let flip_x = bit(sprite.attr1, 12) && !affine;
                 let flip_y = bit(sprite.attr1, 13) && !affine;
@@ -765,16 +733,13 @@ pub fn render_sprites_impl(gba: &mut Gba, force_scan: bool) {
                             tile_id = tile_id & !1;
                         }
                         pal_idx = gba.ppu.vram[(base
-                            + ((tile_id as u32 * 0x20
-                                + offset as u32 * 0x40
-                                + tile_y as u32 * 8
-                                + tile_x as u32)
+                            + ((tile_id as u32 * 0x20 + offset as u32 * 0x40 + tile_y as u32 * 8 + tile_x as u32)
                                 & 0x7FFF)) as usize] as u32;
                     } else {
                         tile_id += offset;
                         let palettes = gba.ppu.vram[(base
-                            + ((tile_id as u32 * 0x20 + tile_y as u32 * 4 + ((tile_x as u32) >> 1))
-                                & 0x7FFF)) as usize];
+                            + ((tile_id as u32 * 0x20 + tile_y as u32 * 4 + ((tile_x as u32) >> 1)) & 0x7FFF))
+                            as usize];
                         pal_idx = ((palettes >> ((tile_x & 1) as u32 * 4)) & 0xF) as u32;
                         if pal_idx > 0 {
                             pal_idx += (bits_range(sprite.attr2, 12, 15) as u32) << 4;
@@ -1043,10 +1008,7 @@ pub fn blend_colors(gba: &mut Gba, top_u16: u16, bot_u16: u16, blend_mode: isize
         1 => {
             let eva = core::cmp::min(16, gba.ppu.bldalpha.eva_coefficient() as isize) as u64;
             let evb = core::cmp::min(16, gba.ppu.bldalpha.evb_coefficient() as isize) as u64;
-            bgr16_pack_sat(
-                ((bgr16_spread(top_u16) * eva + bgr16_spread(bot_u16) * evb) >> 4)
-                    & BGR_LANE_MASK,
-            )
+            bgr16_pack_sat(((bgr16_spread(top_u16) * eva + bgr16_spread(bot_u16) * evb) >> 4) & BGR_LANE_MASK)
         }
         2 => {
             let evy = core::cmp::min(16, gba.ppu.bldy.evy_coefficient() as isize) as u64;
@@ -1080,14 +1042,7 @@ pub struct SpanWalk {
 // The opaque/shade/blend loop templates are macro_rules! over the same
 // locals, instantiated per walk length as in Nim.
 
-pub fn composite_span_opaque(
-    gba: &mut Gba,
-    w: SpanWalk,
-    row_base: u32,
-    lo: isize,
-    hi: isize,
-    obj_enable: bool,
-) {
+pub fn composite_span_opaque(gba: &mut Gba, w: SpanWalk, row_base: u32, lo: isize, hi: isize, obj_enable: bool) {
     let ppu = &mut gba.ppu;
     let pram = &ppu.pram;
     // An index into the 512 palette entries; the mask is what lets the
@@ -1167,14 +1122,7 @@ pub fn composite_span_opaque(
     }
 }
 
-pub fn composite_span_shade(
-    gba: &mut Gba,
-    w: SpanWalk,
-    row_base: u32,
-    lo: isize,
-    hi: isize,
-    obj_enable: bool,
-) {
+pub fn composite_span_shade(gba: &mut Gba, w: SpanWalk, row_base: u32, lo: isize, hi: isize, obj_enable: bool) {
     let ppu = &mut gba.ppu;
     if lo >= hi {
         return;
@@ -1273,14 +1221,7 @@ pub fn composite_span_shade(
     }
 }
 
-pub fn composite_span(
-    gba: &mut Gba,
-    row_base: u32,
-    lo: isize,
-    hi: isize,
-    enable_bits: u16,
-    effects: bool,
-) {
+pub fn composite_span(gba: &mut Gba, row_base: u32, lo: isize, hi: isize, enable_bits: u16, effects: bool) {
     let obj_enable = bit(enable_bits, 4);
     let mut w = SpanWalk::default();
     let mut appear = 0x20u16;
@@ -1304,8 +1245,7 @@ pub fn composite_span(
 
     let semi_obj = obj_enable && gba.ppu.line_sprite_blend;
     let can_blend = if effects {
-        semi_obj
-            || (gba.ppu.bldcnt.blend_mode() != 0 && (gba.ppu.bldcnt.0 & 0x3Fu16 & appear) != 0)
+        semi_obj || (gba.ppu.bldcnt.blend_mode() != 0 && (gba.ppu.bldcnt.0 & 0x3Fu16 & appear) != 0)
     } else {
         semi_obj && (gba.ppu.bldcnt.0 & 0x3F00u16) != 0
     };
@@ -1344,9 +1284,7 @@ pub fn composite_span(
     let white = bgr16_spread(0x7FFFu16);
 
     let alpha = |top_u16: u16, bot_u16: u16| -> u16 {
-        bgr16_pack_sat(
-            ((bgr16_spread(top_u16) * eva + bgr16_spread(bot_u16) * evb) >> 4) & BGR_LANE_MASK,
-        )
+        bgr16_pack_sat(((bgr16_spread(top_u16) * eva + bgr16_spread(bot_u16) * evb) >> 4) & BGR_LANE_MASK)
     };
 
     let brighten_darken = |top_u16: u16| -> u16 {
@@ -1488,8 +1426,7 @@ pub fn composite_span(
 pub fn composite(gba: &mut Gba, row_base: u32) {
     compute_layer_walk(gba);
     let dbg_mask = gba.ppu.debug_layer_mask;
-    let LineWindowFlags { win0: win0_on, win1: win1_on, objwin: objwin_on } =
-        line_window_flags(gba);
+    let LineWindowFlags { win0: win0_on, win1: win1_on, objwin: objwin_on } = line_window_flags(gba);
     if !(win0_on || win1_on || objwin_on) {
         let any_window = gba.ppu.dispcnt.window_0_display()
             || gba.ppu.dispcnt.window_1_display()
@@ -1506,8 +1443,7 @@ pub fn composite(gba: &mut Gba, row_base: u32) {
     }
     let mut ubits: u16 = 0;
     let mut ueff: bool = false;
-    if !gba.ppu.disable_uniform_window
-        && uniform_window_state(gba, win0_on, win1_on, objwin_on, &mut ubits, &mut ueff)
+    if !gba.ppu.disable_uniform_window && uniform_window_state(gba, win0_on, win1_on, objwin_on, &mut ubits, &mut ueff)
     {
         composite_span(gba, row_base, 0, 240, ubits, ueff);
         return;
@@ -1518,10 +1454,7 @@ pub fn composite(gba: &mut Gba, row_base: u32) {
         let bits = gba.ppu.line_enables[col as usize];
         let eff = gba.ppu.line_effects[col as usize];
         let mut e = col + 1;
-        while e < 240
-            && gba.ppu.line_enables[e as usize] == bits
-            && gba.ppu.line_effects[e as usize] == eff
-        {
+        while e < 240 && gba.ppu.line_enables[e as usize] == bits && gba.ppu.line_effects[e as usize] == eff {
             e += 1;
         }
         composite_span(gba, row_base, col, e, bits, eff);
@@ -1550,8 +1483,7 @@ pub fn midline_bg_enable(gba: &mut Gba, bg: isize) {
     for x in 0..=7usize {
         gba.ppu.layer_palettes[b][x] = early[x];
     }
-    let hidden: i32 =
-        if t < BG_PIXEL0_CYCLE as i32 { 0 } else { (t - BG_PIXEL0_CYCLE as i32) / 4 + 1 };
+    let hidden: i32 = if t < BG_PIXEL0_CYCLE as i32 { 0 } else { (t - BG_PIXEL0_CYCLE as i32) / 4 + 1 };
     for x in 0..core::cmp::min(hidden as isize, 240) {
         gba.ppu.layer_palettes[b][x as usize] = 0;
     }
@@ -1585,8 +1517,7 @@ pub fn scanline(gba: &mut Gba) {
         }
         return;
     }
-    gba.ppu.line_bg_enables =
-        (gba.ppu.dispcnt.0 >> 8) & (gba.ppu.bg_enable_hist >> 8) & 0xF;
+    gba.ppu.line_bg_enables = (gba.ppu.dispcnt.0 >> 8) & (gba.ppu.bg_enable_hist >> 8) & 0xF;
     for bg in 0..=3isize {
         if bit(gba.ppu.line_bg_enables, bg) {
             for c in 0..=239usize {
@@ -1674,9 +1605,7 @@ pub fn ppu_read(gba: &mut Gba, io_addr: u32) -> u8 {
         0x002..=0x003 => 0u8,
         0x004 => {
             let mut line = gba.ppu.vcount as isize;
-            if (gba.scheduler.cycles as i64) - gba.ppu.line_start_cycle
-                < VCOUNT_MATCH_DELAY as i64
-            {
+            if (gba.scheduler.cycles as i64) - gba.ppu.line_start_cycle < VCOUNT_MATCH_DELAY as i64 {
                 line = (line + 227) % 228;
                 gba.bus.volatile_read = true;
                 gba.bus.volatile_pc = gba.cpu.r[15];
@@ -1687,9 +1616,7 @@ pub fn ppu_read(gba: &mut Gba, io_addr: u32) -> u8 {
         }
         0x005 => read(gba.ppu.dispstat, 1),
         0x006..=0x007 => read(gba.ppu.vcount, (io_addr & 1) as isize),
-        0x008 | 0x00A | 0x00C | 0x00E => {
-            read(gba.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 0)
-        }
+        0x008 | 0x00A | 0x00C | 0x00E => read(gba.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 0),
         0x009 | 0x00B => read(gba.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 1) & 0xDFu8,
         0x00D | 0x00F => read(gba.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 1),
         0x048..=0x049 => read(gba.ppu.winin, (io_addr & 1) as isize) & 0x3Fu8,
@@ -1712,8 +1639,7 @@ pub fn write_dispcnt(gba: &mut Gba, io_addr: u32, value: u8) {
     gba.ppu.cont_regs_stale = true;
     let rose = ((gba.ppu.dispcnt.0 >> 8) & 0xF) & !before;
     if rose != 0 {
-        let t = (gba.scheduler.cycles as i64 + gba.bus.cycles as i64 - gba.ppu.line_start_cycle)
-            as i32;
+        let t = (gba.scheduler.cycles as i64 + gba.bus.cycles as i64 - gba.ppu.line_start_cycle) as i32;
         for b in 0..=3isize {
             if bit(rose, b) {
                 gba.ppu.bg_enable_cycle[b as usize] = t;
@@ -1721,8 +1647,7 @@ pub fn write_dispcnt(gba: &mut Gba, io_addr: u32, value: u8) {
         }
     }
     if (gba.scheduler.cycles as i64) - gba.ppu.line_start_cycle < BG_ENABLE_LATCH_CYCLE as i64 {
-        gba.ppu.bg_enable_hist =
-            (gba.ppu.bg_enable_hist & 0xFF0u16) | ((gba.ppu.dispcnt.0 >> 8) & 0xF);
+        gba.ppu.bg_enable_hist = (gba.ppu.bg_enable_hist & 0xFF0u16) | ((gba.ppu.dispcnt.0 >> 8) & 0xF);
     }
 }
 
@@ -1758,13 +1683,9 @@ macro_rules! dirty_if_changed {
 pub fn ppu_write(gba: &mut Gba, io_addr: u32, value: u8) {
     match io_addr {
         0x000..=0x001 => {
-            dirty_if_changed!(
-                gba,
-                (gba.ppu.dispcnt, gba.ppu.bg_enable_cycle, gba.ppu.bg_enable_hist),
-                {
-                    write_dispcnt(gba, io_addr, value);
-                }
-            );
+            dirty_if_changed!(gba, (gba.ppu.dispcnt, gba.ppu.bg_enable_cycle, gba.ppu.bg_enable_hist), {
+                write_dispcnt(gba, io_addr, value);
+            });
         }
         0x002..=0x003 => {}
         0x004..=0x005 => {

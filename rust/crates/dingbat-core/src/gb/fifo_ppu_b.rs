@@ -88,11 +88,7 @@ pub fn fifo_obj_walked_past(ppu: &mut GbFifoPpu) -> bool {
 
 #[inline]
 pub fn win_start_carries(ppu: &GbFifoPpu) -> bool {
-    if DMG_WIN_LAST_PX_CARRY == 0 {
-        false
-    } else {
-        !ppu.cgb && ppu.lx == GB_WIDTH as i32 - 1
-    }
+    if DMG_WIN_LAST_PX_CARRY == 0 { false } else { !ppu.cgb && ppu.lx == GB_WIDTH as i32 - 1 }
 }
 
 #[inline(never)]
@@ -256,8 +252,7 @@ pub fn tick_shifter(gb: &mut Gb) {
             }
             gb.ppu.obj_penalty = pen;
             if OBJ_ABORT_LATE {
-                gb.ppu.obj_abort_last =
-                    if idx < 0 { OBJ_ABORT_LAST_OFF } else { gb.ppu.cycle_counter + pen };
+                gb.ppu.obj_abort_last = if idx < 0 { OBJ_ABORT_LAST_OFF } else { gb.ppu.cycle_counter + pen };
             }
             if STAT_M0_TAIL_ANY && STAT_M0_FIELD_TAIL_ABSORB {
                 gb.ppu.obj_dots_line += pen;
@@ -375,10 +370,7 @@ pub fn fetch_work_pending(ppu: &GbFifoPpu, for_irq: bool) -> bool {
         {
             return true;
         }
-    } else if obj_fetch_on(ppu)
-        && ppu.sprites.len() > 0
-        && ppu.sprites[0].x as isize <= obj_x_max - last_px as isize
-    {
+    } else if obj_fetch_on(ppu) && ppu.sprites.len() > 0 && ppu.sprites[0].x as isize <= obj_x_max - last_px as isize {
         return true;
     }
     if WIN_TAIL_FETCH != 0 {
@@ -393,9 +385,7 @@ pub fn fetch_work_pending(ppu: &GbFifoPpu, for_irq: bool) -> bool {
                         return ppu.cycle_counter < ppu.win_tail_end;
                     }
                 }
-                if ppu.lx < GB_WIDTH as i32 - 1
-                    || (CGB_WIN_TAIL_LAST != 0 && ppu.cgb && !ppu.obj_last_px)
-                {
+                if ppu.lx < GB_WIDTH as i32 - 1 || (CGB_WIN_TAIL_LAST != 0 && ppu.cgb && !ppu.obj_last_px) {
                     return true;
                 }
             }
@@ -626,10 +616,7 @@ pub fn fifo_skip_target(gb: &mut Gb, m: u8) -> i32 {
         };
         if WIN_CHECK_DEFER_ANY {
             // A pending comparator sample is a stop of its own (WIN_CHECK_DEFER).
-            if gb.ppu.win_check_dot >= 0
-                && gb.ppu.win_check_dot < tgt
-                && gb.ppu.cycle_counter <= gb.ppu.win_check_dot
-            {
+            if gb.ppu.win_check_dot >= 0 && gb.ppu.win_check_dot < tgt && gb.ppu.cycle_counter <= gb.ppu.win_check_dot {
                 tgt = gb.ppu.win_check_dot;
             }
         }
@@ -679,14 +666,11 @@ pub fn fifo_line153_edge(gb: &mut Gb) {
         }
         ppu_handle_stat_interrupt(gb);
     } else if gb.ppu.ly == 0
-        && (gb.ppu.cycle_counter == LYC_RELATCH_DOT as i32
-            || gb.ppu.cycle_counter == lyc_src_relatch_dot(gb))
+        && (gb.ppu.cycle_counter == LYC_RELATCH_DOT as i32 || gb.ppu.cycle_counter == lyc_src_relatch_dot(gb))
     {
         // Far side: the comparator re-latches.
         if CGB_LYC153_SRC_HOLD {
-            if gb.cgb_enabled
-                && gb.memory.deferred_reg == 0xFF41u16
-                && gb.ppu.cycle_counter == lyc_src_relatch_dot(gb)
+            if gb.cgb_enabled && gb.memory.deferred_reg == 0xFF41u16 && gb.ppu.cycle_counter == lyc_src_relatch_dot(gb)
             {
                 gb.stat_hold = STAT_LYC153_HELD;
                 ppu_handle_stat_interrupt(gb);
@@ -697,18 +681,13 @@ pub fn fifo_line153_edge(gb: &mut Gb) {
     }
 }
 
-pub const M0_LOOKAHEAD_REACHABLE: bool = STAT_DOMAIN_LEAD != 0
-    || !M3_AHEAD_HOLD
-    || (STAT_M0_LEAD_T as isize) > 4 * (M3_PIPE_AHEAD as isize);
+pub const M0_LOOKAHEAD_REACHABLE: bool =
+    STAT_DOMAIN_LEAD != 0 || !M3_AHEAD_HOLD || (STAT_M0_LEAD_T as isize) > 4 * (M3_PIPE_AHEAD as isize);
 
 /// Nim template: STAT_LYC_LY_LEAD_DOTS / _DS for the speed the CPU is in.
 #[inline(always)]
 pub fn lyc_lead_dots(gb: &mut Gb) -> i32 {
-    if gb.memory.current_speed == 0 {
-        STAT_LYC_LY_LEAD_DOTS as i32
-    } else {
-        STAT_LYC_LY_LEAD_DS as i32
-    }
+    if gb.memory.current_speed == 0 { STAT_LYC_LY_LEAD_DOTS as i32 } else { STAT_LYC_LY_LEAD_DS as i32 }
 }
 
 pub fn fifo_cgb_line_end(gb: &mut Gb) {
@@ -837,9 +816,7 @@ pub fn vdma_dot_busy(gb: &mut Gb, dot: i32) -> bool {
     }
     // The background fetcher does not step under an object's head-arm fetch,
     // nor on its tail dot.
-    if gb.ppu.fetching_sprite
-        && (gb.ppu.obj_penalty <= 0 || gb.ppu.obj_tile_fx != gb.ppu.fetcher_x as i32)
-    {
+    if gb.ppu.fetching_sprite && (gb.ppu.obj_penalty <= 0 || gb.ppu.obj_tile_fx != gb.ppu.fetcher_x as i32) {
         return false;
     }
     // Tile map, low plane, high plane: a two-dot step ending on its read.
@@ -950,11 +927,7 @@ pub fn fifo_plain_ok(gb: &mut Gb, n: isize) -> bool {
 }
 
 /// PORT: Nim's `win, spr, sgb: static bool` are const generics.
-pub fn fifo_plain_span_of<const WIN: bool, const SPR: bool, const SGB: bool>(
-    gb: &mut Gb,
-    n: isize,
-    blocks: bool,
-) {
+pub fn fifo_plain_span_of<const WIN: bool, const SPR: bool, const SGB: bool>(gb: &mut Gb, n: isize, blocks: bool) {
     let row: isize = GB_WIDTH * gb.ppu.ly as isize;
     // fifo_mix with an empty OBJ FIFO: the BG entry through LCDC.0 and its palette.
     let native = gb.cgb_native;
@@ -1004,8 +977,7 @@ pub fn fifo_plain_span_of<const WIN: bool, const SPR: bool, const SGB: bool>(
         () => {{
             let (m, o): (isize, isize) = if WIN {
                 let m: isize = if (gb.ppu.lcd_control & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
-                let o: isize =
-                    (gb.ppu.fetcher_x & 0x1F) + (((gb.ppu.current_window_line >> 3) * 32) & 0x3FF);
+                let o: isize = (gb.ppu.fetcher_x & 0x1F) + (((gb.ppu.current_window_line >> 3) * 32) & 0x3FF);
                 (m, o)
             } else {
                 let m: isize = if (gb.ppu.lcd_control & 0x08u8) == 0 { 0x1800 } else { 0x1C00 };
@@ -1263,19 +1235,14 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
         let mut remaining = cycles;
         // PORT: Nim declares `lead` only under this `when`; every reader is
         // compiled under a condition that implies it.
-        let lead: i32 = if STAT_IRQ_SPLIT && (STAT_M0_LEAD_DOMAIN || M0_LOOKAHEAD_REACHABLE) {
-            stat_irq_lead(gb)
-        } else {
-            0i32
-        };
+        let lead: i32 =
+            if STAT_IRQ_SPLIT && (STAT_M0_LEAD_DOMAIN || M0_LOOKAHEAD_REACHABLE) { stat_irq_lead(gb) } else { 0i32 };
         while remaining > 0 {
             // Modes 0, 1 and 2 have no per-dot work: jump to the next dot that does.
             let m = mode_flag(&gb.ppu);
             if m != 3 {
                 let target = fifo_skip_target(gb, m);
-                if gb.ppu.cycle_counter < target
-                    && (m != 1 || gb.ppu.cycle_counter > LYC_RELATCH_DOT as i32)
-                {
+                if gb.ppu.cycle_counter < target && (m != 1 || gb.ppu.cycle_counter > LYC_RELATCH_DOT as i32) {
                     let skip = min(remaining, (target - gb.ppu.cycle_counter) as isize);
                     gb.ppu.cycle_counter += skip as i32;
                     remaining -= skip;
@@ -1334,10 +1301,7 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                         }
                     }
                     if STAT_IRQ_SPLIT && M0_LOOKAHEAD_REACHABLE {
-                        if gb.ppu.lx >= m0_hook_lx
-                            && gb.ppu.irq_mode == 3
-                            && fifo_irq_m0_ready(&gb.ppu, px_lead)
-                        {
+                        if gb.ppu.lx >= m0_hook_lx && gb.ppu.irq_mode == 3 && fifo_irq_m0_ready(&gb.ppu, px_lead) {
                             ppu_set_irq_mode(gb, 0u8);
                         }
                     }
@@ -1376,9 +1340,8 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                         if WIN_LINE_START_LATCH != 0 {
                             fifo_reset_bg(&mut gb.ppu, false);
                         } else {
-                            let fw = window_enabled(&gb.ppu)
-                                && gb.ppu.wx < WIN_LINE_START_WX as u8
-                                && gb.ppu.window_trigger;
+                            let fw =
+                                window_enabled(&gb.ppu) && gb.ppu.wx < WIN_LINE_START_WX as u8 && gb.ppu.window_trigger;
                             fifo_reset_bg(&mut gb.ppu, fw);
                         }
                         fifo_reset_sprite(&mut gb.ppu);
@@ -1406,8 +1369,7 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                         }
                         if M3_PIPE_LEAD_ANY {
                             // Per line: the M-cycle half is 4 dots at normal speed, 2 in double.
-                            gb.ppu.m3_lead = (M3_PIPE_MCYCLES as isize
-                                * (4isize >> gb.memory.current_speed)
+                            gb.ppu.m3_lead = (M3_PIPE_MCYCLES as isize * (4isize >> gb.memory.current_speed)
                                 + M3_PIPE_DELAY as isize
                                 + M3_END_EARLY as isize) as i32;
                             // M3_END_EARLY's share is not paid back at the head.
@@ -1527,10 +1489,7 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                 }
                 0 => {
                     // H-Blank. The line-144 mode 2 STAT source one M-cycle early.
-                    if gb.ppu.cycle_counter == M2_144_EARLY_DOT(gb)
-                        && gb.ppu.ly == 143
-                        && m2_144_early_active(gb)
-                    {
+                    if gb.ppu.cycle_counter == M2_144_EARLY_DOT(gb) && gb.ppu.ly == 143 && m2_144_early_active(gb) {
                         ppu_handle_stat_interrupt(gb);
                     }
                     if STAT_LYC_LY_LEAD_ANY {
@@ -1637,11 +1596,7 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                     }
                     if STAT_LYC_LY_LEAD_ANY {
                         let ld = lyc_lead_dots(gb);
-                        if ld != 0
-                            && gb.ppu.ly != 0u8
-                            && gb.ppu.ly != 153u8
-                            && gb.ppu.cycle_counter == 456 - ld
-                        {
+                        if ld != 0 && gb.ppu.ly != 0u8 && gb.ppu.ly != 153u8 && gb.ppu.cycle_counter == 456 - ld {
                             fifo_lyc_ly_lead(gb);
                         }
                     }
@@ -1649,14 +1604,10 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                     if STAT_M2_LY0_LEAD != 0 {
                         // A STAT write in flight that clears the enable is the
                         // enable this rise sees.
-                        if gb.ppu.ly == 0u8
-                            && lyc_lead_dots(gb) != 0
-                            && gb.ppu.cycle_counter == 456 - lyc_lead_dots(gb)
+                        if gb.ppu.ly == 0u8 && lyc_lead_dots(gb) != 0 && gb.ppu.cycle_counter == 456 - lyc_lead_dots(gb)
                         {
                             gb.m2_ly0_up = true;
-                            if !(gb.memory.deferred_reg == 0xFF41u16
-                                && (gb.memory.deferred_val & 0x20u8) == 0u8)
-                            {
+                            if !(gb.memory.deferred_reg == 0xFF41u16 && (gb.memory.deferred_val & 0x20u8) == 0u8) {
                                 ppu_handle_stat_interrupt(gb);
                             }
                         }
@@ -1734,9 +1685,7 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
                         }
                     }
                     // Snapback and re-latch: fifo_line153_edge.
-                    if gb.ppu.cycle_counter >= LY153_SNAP_DOT as i32
-                        && gb.ppu.cycle_counter <= LYC_RELATCH_DOT as i32
-                    {
+                    if gb.ppu.cycle_counter >= LY153_SNAP_DOT as i32 && gb.ppu.cycle_counter <= LYC_RELATCH_DOT as i32 {
                         fifo_line153_edge(gb);
                     }
                 }
@@ -1775,11 +1724,7 @@ pub fn fifo_tick_slow(gb: &mut Gb, cycles: isize) {
 /// Nim template: the fast paths' own question about a CGB LYC write in flight.
 #[inline(always)]
 pub fn lyc_none_in_flight(gb: &mut Gb) -> bool {
-    if CGB_LYC_CMP_LATCH {
-        if LYC_STOP_FOLDED { true } else { gb.lyc_land_left < 0 }
-    } else {
-        true
-    }
+    if CGB_LYC_CMP_LATCH { if LYC_STOP_FOLDED { true } else { gb.lyc_land_left < 0 } } else { true }
 }
 
 #[inline]
@@ -1797,10 +1742,7 @@ pub fn fifo_tick(gb: &mut Gb, cycles: isize) {
         let next = gb.ppu.cycle_counter + cycles as i32;
         // `<=`: landing exactly on the target leaves the transition for the
         // next entry, as the loop does.
-        if next <= target
-            && (m != 1 || gb.ppu.cycle_counter > LYC_RELATCH_DOT as i32)
-            && lyc_none_in_flight(gb)
-        {
+        if next <= target && (m != 1 || gb.ppu.cycle_counter > LYC_RELATCH_DOT as i32) && lyc_none_in_flight(gb) {
             gb.ppu.cycle_counter = next;
             return;
         }

@@ -19,11 +19,7 @@ fn check(cond: bool, name: &str, detail: &str) {
     if cond {
         println!("  [PASS] {}", name);
     } else {
-        println!(
-            "  [FAIL] {}{}",
-            name,
-            if detail.len() > 0 { format!("  {}", detail) } else { String::new() }
-        );
+        println!("  [FAIL] {}{}", name, if detail.len() > 0 { format!("  {}", detail) } else { String::new() });
         failures.with(|f| f.set(f.get() + 1));
     }
 }
@@ -85,8 +81,14 @@ fn test_shapes() {
     println!("every reachable (x_in_tile, span) shape, both flips, all 16 banks");
     reseed(0x9E3779B97F4A7C15u64);
     let mut rows: Vec<u32> = vec![
-        0x00000000u32, 0xFFFFFFFFu32, 0x0F0F0F0Fu32, 0xF0F0F0F0u32, 0x01234567u32, 0x89ABCDEFu32,
-        0x11111111u32, 0x88888888u32,
+        0x00000000u32,
+        0xFFFFFFFFu32,
+        0x0F0F0F0Fu32,
+        0xF0F0F0F0u32,
+        0x01234567u32,
+        0x89ABCDEFu32,
+        0x11111111u32,
+        0x88888888u32,
     ];
     for _ in 0..120 {
         rows.push(nxt());
@@ -114,8 +116,7 @@ fn test_shapes() {
 }
 
 // The "context" is what the OTHER nibbles hold while one is swept.
-const CONTEXTS: [u32; 6] =
-    [0x00000000u32, 0xFFFFFFFFu32, 0x0F0F0F0Fu32, 0xF0F0F0F0u32, 0x88888888u32, 0x11111111u32];
+const CONTEXTS: [u32; 6] = [0x00000000u32, 0xFFFFFFFFu32, 0x0F0F0F0Fu32, 0xF0F0F0F0u32, 0x88888888u32, 0x11111111u32];
 
 fn nib_mask(i: isize) -> u32 {
     0xFu32 << (4 * i)
@@ -452,8 +453,7 @@ fn render_three_ways(
     if slow != model && mismatch_model.len() == 0 {
         for i in 0..240 {
             if slow[i] != model[i] {
-                *mismatch_model =
-                    format!("{} col={} renderer={:02X} model={:02X}", ctx(emu), i, slow[i], model[i]);
+                *mismatch_model = format!("{} col={} renderer={:02X} model={:02X}", ctx(emu), i, slow[i], model[i]);
                 break;
             }
         }
@@ -599,11 +599,7 @@ fn test_8bpp_unchanged(emu: &mut Gba) {
         }
     }
     check(bad_fast.len() == 0, "8bpp: SWAR build == scalar build", &bad_fast);
-    check(
-        bad_model.len() == 0,
-        &format!("8bpp: renderer == independent model over {} lines", lines),
-        &bad_model,
-    );
+    check(bad_model.len() == 0, &format!("8bpp: renderer == independent model over {} lines", lines), &bad_model);
     check(cov.transparent_tiles > 0, "8bpp: the transparent path was exercised", "");
 }
 
@@ -618,10 +614,7 @@ fn test_exhaustive() {
     let total = 0x1_0000_0000u64;
     let lo = total * shard as u64 / shards as u64;
     let hi = total * (shard + 1) as u64 / shards as u64;
-    println!(
-        "EXHAUSTIVE 2^32 x 16 banks x 2 flips, shard {}/{} rows [{:09X}, {:09X})",
-        shard, shards, lo, hi
-    );
+    println!("EXHAUSTIVE 2^32 x 16 banks x 2 flips, shard {}/{} rows [{:09X}, {:09X})", shard, shards, lo, hi);
     let mut bad = String::new();
     let mut r = lo;
     while r < hi {

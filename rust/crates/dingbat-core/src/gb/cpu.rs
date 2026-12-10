@@ -33,8 +33,7 @@ pub fn skip_boot_cpu(gb: &mut Gb) {
         }
         bmDmgABC | bmMgb => {
             let rom = &gb.cartridge.rom;
-            let f = 0x80u16
-                | (if rom.len() > 0x014D && rom[0x014D] == 0 { 0u16 } else { 0x30u16 });
+            let f = 0x80u16 | (if rom.len() > 0x014D && rom[0x014D] == 0 { 0u16 } else { 0x30u16 });
             gb.cpu.af = (if gb.boot_model == bmMgb { 0xFF00u16 } else { 0x0100u16 }) | f;
             gb.cpu.bc = 0x0013;
             gb.cpu.de = 0x00D8;
@@ -68,9 +67,7 @@ pub fn skip_boot_cpu(gb: &mut Gb) {
                 if gb.boot_model == bmAgb {
                     let half = (b & 0x0F) == 0x0F;
                     b = b + 1;
-                    gb.cpu.af = 0x1100u16
-                        | (if b == 0 { 0x80u16 } else { 0u16 })
-                        | (if half { 0x20u16 } else { 0u16 });
+                    gb.cpu.af = 0x1100u16 | (if b == 0 { 0x80u16 } else { 0u16 }) | (if half { 0x20u16 } else { 0u16 });
                     gb.cpu.hl = if b == 0x44u8 || b == 0x59u8 { 0x991Au16 } else { 0x007Cu16 };
                 } else {
                     gb.cpu.af = 0x1180;
@@ -185,8 +182,7 @@ pub fn hdma_grant(gb: &mut Gb, slack: i32, pc: u16, opcode: u8, point: isize) {
     }
     let hblank = ppu_hdma_hblank_level(gb);
     let start_req = gb.hdma_start_req
-        && (hblank
-            || (mode_flag(&gb.ppu) == 2u8 && gb.ppu.cycle_counter <= HDMA_START_REQ_LAG as i32));
+        && (hblank || (mode_flag(&gb.ppu) == 2u8 && gb.ppu.cycle_counter <= HDMA_START_REQ_LAG as i32));
     if gb.ppu.hdma_active && (hblank || start_req) {
         if gb.ppu.hdma_due_deadline == i32::MAX {
             gb.ppu.hdma_due_deadline = gb.ppu.cycle_counter;
@@ -222,13 +218,9 @@ knob!(HALT_PENDING_RUN_VIEW: bool = true);
 
 pub fn cpu_halt(gb: &mut Gb) {
     // The deciding IME is the one the HALT was FETCHED with.
-    let ime_at_fetch =
-        gb.cpu.ime && gb.cpu.ime_set_cycle + (4 as CycleCount) <= gb.scheduler.cycles;
-    let pending = if HALT_PENDING_RUN_VIEW {
-        interrupt_ready_run(&gb.interrupts)
-    } else {
-        interrupt_ready(&gb.interrupts)
-    };
+    let ime_at_fetch = gb.cpu.ime && gb.cpu.ime_set_cycle + (4 as CycleCount) <= gb.scheduler.cycles;
+    let pending =
+        if HALT_PENDING_RUN_VIEW { interrupt_ready_run(&gb.interrupts) } else { interrupt_ready(&gb.interrupts) };
     if pending && (HALT_IME_PENDING_REDO != 0 || !ime_at_fetch) {
         gb.cpu.halt_bug = true;
         gb.cpu.halted = false;
@@ -314,22 +306,12 @@ pub fn dispatch_interrupt(gb: &mut Gb) {
     gb.cpu.sp = gb.cpu.sp - 1;
     gb.cpu.pc = interrupt;
     let sample_t = if gb.memory.current_speed == 1 { IRQ_SAMPLE_T_DS } else { IRQ_SAMPLE_T };
-    let rest = mem_write_head(
-        gb,
-        gb.cpu.sp as isize,
-        (pushed_pc & 0xFF) as u8,
-        sample_t - 4 * DISPATCH_PUSH_MCYCLE,
-    );
+    let rest = mem_write_head(gb, gb.cpu.sp as isize, (pushed_pc & 0xFF) as u8, sample_t - 4 * DISPATCH_PUSH_MCYCLE);
     clear_interrupt(&mut gb.interrupts, interrupt);
     let cpu_line = interrupt == INT_TIMER || interrupt == INT_SERIAL;
-    let clear_t = sample_t
-        + (if cpu_line && gb.cgb_enabled { IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD } else { 0 });
+    let clear_t = sample_t + (if cpu_line && gb.cgb_enabled { IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD } else { 0 });
     if SERIAL_CPU_SAMPLE_T < 4 {
-        if interrupt == INT_SERIAL
-            && clear_t < 20
-            && serial_cpu_pre(gb)
-            && serial_edge_finished_byte(&gb.serial)
-        {
+        if interrupt == INT_SERIAL && clear_t < 20 && serial_cpu_pre(gb) && serial_edge_finished_byte(&gb.serial) {
             gb.interrupts.serial_interrupt = true;
         }
     }
@@ -411,11 +393,7 @@ pub fn halt_lead_live(gb: &mut Gb) -> bool {
         } else {
             true
         })
-        && (if CGB_HALT_LEAD_LYC_ONLY != 0 {
-            (gb.ppu.lcd_status & 0x38u8) == 0u8
-        } else {
-            true
-        })
+        && (if CGB_HALT_LEAD_LYC_ONLY != 0 { (gb.ppu.lcd_status & 0x38u8) == 0u8 } else { true })
 }
 
 /// One halted M-cycle; returns whether it ends with the CPU awake.
@@ -515,13 +493,7 @@ pub fn cpu_exec_fetched(gb: &mut Gb, opcode: u8) {
     if HDMA_GRANT_FETCH_DOTS >= 0 {
         // Hand-over point 2: the instruction boundary, BEFORE handle_interrupts.
         if gb.ppu.hdma_block_due {
-            hdma_grant(
-                gb,
-                (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32,
-                gb.cpu.pc,
-                opcode,
-                2,
-            );
+            hdma_grant(gb, (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32, gb.cpu.pc, opcode, 2);
         }
     }
     if HDMA_STEAL_DELAY_M != 0 && HDMA_STEAL_LEAD_DOTS < 0 && HDMA_GRANT_FETCH_DOTS < 0 {
@@ -557,13 +529,7 @@ pub fn cpu_run_latched(gb: &mut Gb) {
     gb.cpu.cached_hl = -1;
     mem_tick_extra(gb, cycles_taken);
     if gb.ppu.hdma_block_due {
-        hdma_grant(
-            gb,
-            (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32,
-            gb.cpu.pc,
-            gb.hdma_latch,
-            2,
-        );
+        hdma_grant(gb, (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32, gb.cpu.pc, gb.hdma_latch, 2);
     }
     handle_interrupts(gb);
 }
@@ -572,9 +538,7 @@ pub fn cpu_run_latched(gb: &mut Gb) {
 #[inline(never)]
 pub fn cpu_halt_wake(gb: &mut Gb) {
     if DMG_HALT_MIN_MCYCLES > 1 {
-        if !gb.cgb_enabled
-            && gb.scheduler.cycles - gb.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount
-        {
+        if !gb.cgb_enabled && gb.scheduler.cycles - gb.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount {
             return;
         }
     }
@@ -674,10 +638,9 @@ pub fn wl_scan(gb: &mut Gb, head: isize, last: isize) -> WlScan {
         let mut c = 4isize;
         let mut ra = -1isize; // address read, if any
         match op {
-            0x00 => {}                                                  // NOP
+            0x00 => {}                                                                                            // NOP
             0x07 | 0x0F | 0x17 | 0x1F | 0x27 | 0x2F | 0x37 | 0x3F => {} // A rotates, DAA, CPL, SCF, CCF
-            0x04 | 0x05 | 0x0C | 0x0D | 0x14 | 0x15 | 0x1C | 0x1D | 0x24 | 0x25 | 0x2C | 0x2D
-            | 0x3C | 0x3D => {} // INC/DEC r
+            0x04 | 0x05 | 0x0C | 0x0D | 0x14 | 0x15 | 0x1C | 0x1D | 0x24 | 0x25 | 0x2C | 0x2D | 0x3C | 0x3D => {} // INC/DEC r
             0x06 | 0x0E | 0x16 | 0x1E | 0x26 | 0x2E | 0x3E => {
                 // LD r,n
                 len = 2;
@@ -786,11 +749,7 @@ pub fn wl_scan(gb: &mut Gb, head: isize, last: isize) -> WlScan {
 /// non-APU scheduler event, the PPU's next stop, a timer overflow. 0 when
 /// something in flight rules a skip out. Nim default: period = 0.
 pub fn wl_horizon(gb: &mut Gb, reads_ly: bool, reads_stat: bool, period: isize) -> isize {
-    if gb.memory.requested_oam_dma
-        || gb.memory.dma_position <= 0xA0
-        || gb.memory.dma_busy
-        || gb.memory.write_deferred
-    {
+    if gb.memory.requested_oam_dma || gb.memory.dma_position <= 0xA0 || gb.memory.dma_busy || gb.memory.write_deferred {
         return 0;
     }
     if CGB_WRITE_LATENCY_ANY {
@@ -850,10 +809,7 @@ pub fn wl_horizon(gb: &mut Gb, reads_ly: bool, reads_stat: bool, period: isize) 
         // STAT reads the mode a few dots back from a change: the copied
         // iteration, begun `period` cycles ago, must be clear of it.
         if gb.ppu.first_line
-            || gb.ppu.cycle_counter
-                - gb.ppu.stat_chg_dot
-                - ((period >> gb.memory.current_speed) as i32)
-                < 32i32
+            || gb.ppu.cycle_counter - gb.ppu.stat_chg_dot - ((period >> gb.memory.current_speed) as i32) < 32i32
         {
             return 0;
         }
@@ -869,10 +825,7 @@ pub fn wl_horizon(gb: &mut Gb, reads_ly: bool, reads_stat: bool, period: isize) 
             if ev.cycles <= s.cycles {
                 return 0;
             }
-            result = core::cmp::min(
-                result,
-                core::cmp::min(ev.cycles - s.cycles, i32::MAX as CycleCount) as isize,
-            );
+            result = core::cmp::min(result, core::cmp::min(ev.cycles - s.cycles, i32::MAX as CycleCount) as isize);
             break;
         }
     }

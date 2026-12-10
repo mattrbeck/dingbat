@@ -130,8 +130,17 @@ pub fn gl_init(window: Window) -> bool {
     // RGB5_A1 with 1_5_5_5_REV is the core's border format: BGR555 in bits 0-14,
     // opaque flag in bit 15.
     border_tex.set(new_texture(GL_TEXTURE1, GL_NEAREST));
-    glTexImage2D::<[u16]>(GL_TEXTURE_2D, 0, GL_RGB5_A1 as GLint, 256 as GLsizei, 224 as GLsizei,
-                          0, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, None);
+    glTexImage2D::<[u16]>(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGB5_A1 as GLint,
+        256 as GLsizei,
+        224 as GLsizei,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_SHORT_1_5_5_5_REV,
+        None,
+    );
     glActiveTexture(GL_TEXTURE0);
     let mut vao: GLuint = 0;
     glGenVertexArrays(1, std::slice::from_mut(&mut vao));
@@ -172,8 +181,17 @@ pub fn gl_shutdown() {
 
 pub fn gl_logo_upload(px: &[u8], w: isize, h: isize) {
     logo_tex.set(new_texture(GL_TEXTURE0, GL_NEAREST));
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA as GLint, w as GLsizei, h as GLsizei, 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, Some(px));
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGBA as GLint,
+        w as GLsizei,
+        h as GLsizei,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        Some(px),
+    );
 }
 
 /// Storage once per size; per-frame uploads use glTexSubImage2D
@@ -181,22 +199,39 @@ pub fn gl_logo_upload(px: &[u8], w: isize, h: isize) {
 pub fn gl_game_alloc(w: isize, h: isize) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, game_tex.get());
-    glTexImage2D::<[u16]>(GL_TEXTURE_2D, 0, GL_RGB5 as GLint, w as GLsizei, h as GLsizei, 0,
-                          GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, None);
+    glTexImage2D::<[u16]>(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGB5 as GLint,
+        w as GLsizei,
+        h as GLsizei,
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_SHORT_1_5_5_5_REV,
+        None,
+    );
 }
 
 pub fn gl_game_upload(y0: isize, w: isize, h: isize, px: &[u16]) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, game_tex.get());
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0 as GLint, w as GLsizei, h as GLsizei,
-                    GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, px);
+    glTexSubImage2D(
+        GL_TEXTURE_2D,
+        0,
+        0,
+        y0 as GLint,
+        w as GLsizei,
+        h as GLsizei,
+        GL_RGBA,
+        GL_UNSIGNED_SHORT_1_5_5_5_REV,
+        px,
+    );
 }
 
 pub fn gl_border_upload(px: &[u16]) {
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, border_tex.get());
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256 as GLsizei, 224 as GLsizei,
-                    GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, px);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256 as GLsizei, 224 as GLsizei, GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, px);
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -216,8 +251,7 @@ pub fn gl_draw_game(x: isize, y: isize, w: isize, h: isize, pw: isize, ph: isize
     glBindTexture(GL_TEXTURE_2D, border_tex.get());
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, game_tex.get());
-    glUniform3f(loc_.sgb_backdrop, look.sgb_backdrop[0], look.sgb_backdrop[1],
-                look.sgb_backdrop[2]);
+    glUniform3f(loc_.sgb_backdrop, look.sgb_backdrop[0], look.sgb_backdrop[1], look.sgb_backdrop[2]);
     let pal = look.dmg_pal;
     glUniform3fv(loc_.dmg_pal, 4, &pal);
     glUniform1f(loc_.tex_width, look.tex_width);
@@ -252,8 +286,7 @@ pub fn gl_draw_logo(aspect: f32, scale: f32) {
 pub fn gl_read(x: isize, y: isize, w: isize, h: isize) -> Vec<u8> {
     let mut pix = vec![0u8; (w * h * 3) as usize];
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(x as GLint, y as GLint, w as GLsizei, h as GLsizei, GL_RGB,
-                 GL_UNSIGNED_BYTE, &mut pix);
+    glReadPixels(x as GLint, y as GLint, w as GLsizei, h as GLsizei, GL_RGB, GL_UNSIGNED_BYTE, &mut pix);
     let mut result = vec![0u8; pix.len()];
     let stride = (w * 3) as usize;
     for row in 0..h as usize {
@@ -300,17 +333,37 @@ pub fn gl_ui_texture<P: PixelSlice + ?Sized>(tex: &mut u64, px: &P, w: isize, h:
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE as GLint);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE as GLint);
     if bgr555 {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB5 as GLint, w as GLsizei, h as GLsizei, 0,
-                     GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, Some(px));
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGB5 as GLint,
+            w as GLsizei,
+            h as GLsizei,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_SHORT_1_5_5_5_REV,
+            Some(px),
+        );
     } else {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8 as GLint, w as GLsizei, h as GLsizei, 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, Some(px));
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGBA8 as GLint,
+            w as GLsizei,
+            h as GLsizei,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            Some(px),
+        );
     }
     glBindTexture(GL_TEXTURE_2D, prev as GLuint);
 }
 
 pub fn gl_info() -> Vec<String> {
-    vec!["OpenGL".to_string(),
-         format!("  Version: {}", glGetString(GL_VERSION)),
-         format!("  Shading: {}", glGetString(GL_SHADING_LANGUAGE_VERSION))]
+    vec![
+        "OpenGL".to_string(),
+        format!("  Version: {}", glGetString(GL_VERSION)),
+        format!("  Shading: {}", glGetString(GL_SHADING_LANGUAGE_VERSION)),
+    ]
 }

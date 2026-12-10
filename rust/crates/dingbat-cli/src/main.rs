@@ -15,7 +15,9 @@ fn main() {
         #[cfg(not(feature = "skip_nds"))]
         Some("ndstrace") => ndstrace::run(&args[1..]),
         _ => {
-            eprintln!("usage: dingbat-rs gbtrace|gbatrace|ndstrace <rom> <frames> [--dmg|--cgb] [--press=<frame>:<btn>,...] [--insn=<frame>] [--dump=<frame>:<path>] [--load=<frame>:<path>] [--ppm=<path>]");
+            eprintln!(
+                "usage: dingbat-rs gbtrace|gbatrace|ndstrace <rom> <frames> [--dmg|--cgb] [--press=<frame>:<btn>,...] [--insn=<frame>] [--dump=<frame>:<path>] [--load=<frame>:<path>] [--ppm=<path>]"
+            );
             2
         }
     };

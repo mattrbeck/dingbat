@@ -21,12 +21,12 @@ mod zip_writer;
 
 use dingbat_core::common::config::*;
 use dingbat_core::common::input::{DsInput, DsInput::*, Input::*};
-use dingbat_desktop::game_load::nimos::file_exists;
 use dingbat_core::common::rewind::*;
 use dingbat_core::common::serialize::{last_state_reject_kind, srkNoFile, srkNotAState};
 use dingbat_core::nds::{Nds, input as ds_input, savestate};
-use dingbat_desktop::game_load::*;
+use dingbat_desktop::game_load::nimos::file_exists;
 use dingbat_desktop::game_load::nimos::*;
+use dingbat_desktop::game_load::*;
 use dingbat_desktop::held_input as hi;
 use dingbat_desktop::held_input::{HeldInput, ds_input_bit, krNone};
 use dingbat_desktop::nds_game::*;
@@ -48,10 +48,8 @@ fn check(cond: bool, msg: &str) {
 
 fn create_temp_dir(prefix: &str) -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
-    let p = join_path(
-        &std::env::temp_dir().to_string_lossy(),
-        &format!("{}{}_{:08x}", prefix, std::process::id(), nanos),
-    );
+    let p =
+        join_path(&std::env::temp_dir().to_string_lossy(), &format!("{}{}_{:08x}", prefix, std::process::id(), nanos));
     std::fs::create_dir_all(&p).unwrap();
     p
 }
@@ -146,7 +144,17 @@ fn main() {
         check(hi::held(&h) == 0 && hi::ds_held(&h) == 0, "nothing is held");
         let _ = hi::route_key(&mut h, &default_keybindings(), d, false, false, false, false, false, &none);
         // With a DS game's bindings (passed only while one runs)
-        let _ = hi::route_key(&mut h, &default_keybindings(), d, true, false, false, false, false, &default_ds_keybindings());
+        let _ = hi::route_key(
+            &mut h,
+            &default_keybindings(),
+            d,
+            true,
+            false,
+            false,
+            false,
+            false,
+            &default_ds_keybindings(),
+        );
         check(hi::ds_held(&h) == ds_input_bit(dsX) && hi::held(&h) == 0, "a DS game's D is X");
         check(hi::take_ds_changes(&mut h) == (ds_input_bit(dsX), 0), "the core is told X");
         let _ = hi::route_key(&mut h, &default_keybindings(), d, false, false, false, false, false, &none);
@@ -247,10 +255,7 @@ fn main() {
 
     println!("On: .nds files open");
     {
-        check(
-            ROM_DIALOG_EXTS_DS.contains(&"nds") && ROM_EXTS_DS.contains(&".nds"),
-            "the dialog lists .nds",
-        );
+        check(ROM_DIALOG_EXTS_DS.contains(&"nds") && ROM_EXTS_DS.contains(&".nds"), "the dialog lists .nds");
         let z = join_path(&dir, "only_ds.zip");
         let got = extract_zip_rom(&join_path(&dir, "zip-cache"), &z, &ROM_EXTS_DS);
         check(got.ends_with("game.nds") && file_exists(&got), "a zip's DS game is extracted");
@@ -322,10 +327,7 @@ fn main() {
         check(!g.core.input.lid_closed, "and opens");
         // Save states in a slot file
         let slot = join_path(&join_path(&dir, "states"), "dual_screen.state");
-        check(
-            save_state_file(&mut g, &slot) && read_file(&slot).starts_with(b"DGBSTATE"),
-            "a state is written",
-        );
+        check(save_state_file(&mut g, &slot) && read_file(&slot).starts_with(b"DGBSTATE"), "a state is written");
         let stamp = savestate::state_payload(&mut g.core, false);
         for _ in 0..30 {
             run_frame(&mut g, 100, true, true);
@@ -383,10 +385,7 @@ fn main() {
                 && again.as_ref().unwrap().core.cart.backup.data[3] == 0x5A,
             "the next boot starts from it",
         );
-        check(
-            again.as_ref().unwrap().core.spi.firmware[0x3FE00 + 6] == 0x41,
-            "and from the flash the last game wrote",
-        );
+        check(again.as_ref().unwrap().core.spi.firmware[0x3FE00 + 6] == 0x41, "and from the flash the last game wrote");
     }
 
     println!("On: HD 3D (the 3D resolution)");
@@ -400,7 +399,8 @@ fn main() {
         let (mut plain, mut g) = (plain.unwrap(), g.unwrap());
         check(hd_scale(&mut g) == 1 && screen_size(&mut g) == (256, 384), "native: 256x384");
         check(
-            top_screen(&g).as_ptr() == g.core.gpu.top.as_ptr() && bottom_screen(&g).as_ptr() == g.core.gpu.bottom.as_ptr(),
+            top_screen(&g).as_ptr() == g.core.gpu.top.as_ptr()
+                && bottom_screen(&g).as_ptr() == g.core.gpu.bottom.as_ptr(),
             "the presenter uploads the 1x screens",
         );
         for _ in 0..30 {
@@ -476,7 +476,9 @@ fn main() {
         check(g.core.gpu.hd_top.len() == 512 * 384, "and the next frame draws at 2x");
         set_hd(&mut g, 1);
         check(
-            hd_scale(&mut g) == 1 && screen_size(&mut g) == (256, 384) && top_screen(&g).as_ptr() == g.core.gpu.top.as_ptr(),
+            hd_scale(&mut g) == 1
+                && screen_size(&mut g) == (256, 384)
+                && top_screen(&g).as_ptr() == g.core.gpu.top.as_ptr(),
             "back to native: 256x384",
         );
         compose(&mut g, &mut hd, true);

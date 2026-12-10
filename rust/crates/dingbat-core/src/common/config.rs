@@ -100,13 +100,32 @@ pub const KEYCODE_TABLE: &[(&str, i32)] = &[
     ("caret", 94),
     ("underscore", 95),
     ("backquote", 96),
-    ("a", 97), ("b", 98), ("c", 99), ("d", 100),
-    ("e", 101), ("f", 102), ("g", 103), ("h", 104),
-    ("i", 105), ("j", 106), ("k", 107), ("l", 108),
-    ("m", 109), ("n", 110), ("o", 111), ("p", 112),
-    ("q", 113), ("r", 114), ("s", 115), ("t", 116),
-    ("u", 117), ("v", 118), ("w", 119), ("x", 120),
-    ("y", 121), ("z", 122),
+    ("a", 97),
+    ("b", 98),
+    ("c", 99),
+    ("d", 100),
+    ("e", 101),
+    ("f", 102),
+    ("g", 103),
+    ("h", 104),
+    ("i", 105),
+    ("j", 106),
+    ("k", 107),
+    ("l", 108),
+    ("m", 109),
+    ("n", 110),
+    ("o", 111),
+    ("p", 112),
+    ("q", 113),
+    ("r", 114),
+    ("s", 115),
+    ("t", 116),
+    ("u", 117),
+    ("v", 118),
+    ("w", 119),
+    ("x", 120),
+    ("y", 121),
+    ("z", 122),
     ("delete", 127),
     // Scancode-masked keycodes
     ("capslock", SC_CAPSLOCK | SDLK_SCANCODE_MASK),
@@ -262,8 +281,21 @@ pub fn parse_enum_ds_input(s: &str) -> Result<DsInput, String> {
 // Controller button names by SDL_GameControllerButton ordinal, matching
 // SDL_GameControllerGetStringForButton; a table so the wasm build links no SDL.
 pub const CONTROLLER_BUTTON_NAMES: [&str; 15] = [
-    "a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick",
-    "leftshoulder", "rightshoulder", "dpup", "dpdown", "dpleft", "dpright",
+    "a",
+    "b",
+    "x",
+    "y",
+    "back",
+    "guide",
+    "start",
+    "leftstick",
+    "rightstick",
+    "leftshoulder",
+    "rightshoulder",
+    "dpup",
+    "dpdown",
+    "dpleft",
+    "dpright",
 ];
 
 pub fn controller_button_name(button: i32) -> String {
@@ -287,18 +319,18 @@ pub fn controller_button_from_name(name: &str) -> i32 {
 // Default controller bindings, by SDL_GameControllerButton ordinal.
 // X/Y intentionally duplicate A/B (GBA-style face buttons on a 4-button pad).
 pub const DEFAULT_CONTROLLER_MAPPING: [(i32, Input); 12] = [
-    (0, Input::A),       // a
-    (1, Input::B),       // b
-    (2, Input::A),       // x
-    (3, Input::B),       // y
-    (4, Input::SELECT),  // back
-    (6, Input::START),   // start
-    (9, Input::L),       // leftshoulder
-    (10, Input::R),      // rightshoulder
-    (11, Input::UP),     // dpup
-    (12, Input::DOWN),   // dpdown
-    (13, Input::LEFT),   // dpleft
-    (14, Input::RIGHT),  // dpright
+    (0, Input::A),      // a
+    (1, Input::B),      // b
+    (2, Input::A),      // x
+    (3, Input::B),      // y
+    (4, Input::SELECT), // back
+    (6, Input::START),  // start
+    (9, Input::L),      // leftshoulder
+    (10, Input::R),     // rightshoulder
+    (11, Input::UP),    // dpup
+    (12, Input::DOWN),  // dpdown
+    (13, Input::LEFT),  // dpleft
+    (14, Input::RIGHT), // dpright
 ];
 
 const _: () = {
@@ -482,7 +514,7 @@ pub struct Config {
     pub controller_bindings: HashMap<i32, Input>, // SDL_GamepadButton ordinal (SDL 2's numbers) → Input
     pub recents: Vec<String>,
     pub run_bios: bool,
-    pub bios_path: String,       // GBA BIOS path
+    pub bios_path: String, // GBA BIOS path
     pub headless: bool,
     pub gb_bootrom_path: String, // GB/GBC boot ROM path
     pub gb_rumble: bool,         // GB MBC5 and GBA GPIO; "gb_" kept for config-file compat
@@ -679,11 +711,8 @@ pub const CONFIG_DEFAULTS_REV: isize = 2;
 
 pub fn parse_config(j: &JsonNode) -> Config {
     let mut cfg = new_config();
-    let defaults_rev = if j.has_key("defaults_rev") && j.idx("defaults_rev").is_int() {
-        j.idx("defaults_rev").get_int(1)
-    } else {
-        1
-    };
+    let defaults_rev =
+        if j.has_key("defaults_rev") && j.idx("defaults_rev").is_int() { j.idx("defaults_rev").get_int(1) } else { 1 };
     if j.has_key("explorer_dir") && j.idx("explorer_dir").is_string() {
         cfg.explorer_dir = j.idx("explorer_dir").get_str(&get_current_dir());
     }
@@ -894,11 +923,7 @@ pub fn yaml_str(s: &str) -> String {
             break;
         }
     }
-    if needs_quote {
-        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-    } else {
-        s.to_string()
-    }
+    if needs_quote { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")) } else { s.to_string() }
 }
 
 pub type ConfigEntry = (String, String); // (key, text); "gba.hle" sits under "gba:"
@@ -1469,8 +1494,9 @@ pub fn guess_type(scalar: &[u8]) -> TypeHint {
         ythDecimal | ythExponent => yTypeFloat,
         ythPointINF => yTypeFloatInf,
         ythPointNAN => yTypeFloatNaN,
-        ythDay2 | ythSecond2 | ythFraction | ythAfterTimeZ | ythTzHour1 | ythTzHour2 | ythTzMinute1
-        | ythTzMinute2 => yTypeTimestamp,
+        ythDay2 | ythSecond2 | ythFraction | ythAfterTimeZ | ythTzHour1 | ythTzHour2 | ythTzMinute1 | ythTzMinute2 => {
+            yTypeTimestamp
+        }
         _ => yTypeUnknown,
     }
 }
@@ -1702,7 +1728,9 @@ impl<'a> YamlReader<'a> {
                 self.end_line_after(had_ws)?;
                 Ok(JString(s))
             }
-            b'|' | b'>' | b'&' | b'*' | b'!' => Err("unsupported YAML (block scalar, anchor, alias or tag)".to_string()),
+            b'|' | b'>' | b'&' | b'*' | b'!' => {
+                Err("unsupported YAML (block scalar, anchor, alias or tag)".to_string())
+            }
             b'@' | b'`' | b',' | b']' | b'}' | b'#' => Err("a plain scalar cannot start here".to_string()),
             _ => {
                 let (text, key) = self.plain_line(false)?;
@@ -2173,10 +2201,10 @@ impl<'a> YamlReader<'a> {
                 let s = self.parse_quoted()?;
                 Ok((JString(s.clone()), Some(s)))
             }
-            b'-' | b'?' | b':' if self.ends_token(1) || flow_end(self.at(1)) => {
-                Err("unexpected indicator".to_string())
+            b'-' | b'?' | b':' if self.ends_token(1) || flow_end(self.at(1)) => Err("unexpected indicator".to_string()),
+            b'|' | b'>' | b'&' | b'*' | b'!' => {
+                Err("unsupported YAML (block scalar, anchor, alias or tag)".to_string())
             }
-            b'|' | b'>' | b'&' | b'*' | b'!' => Err("unsupported YAML (block scalar, anchor, alias or tag)".to_string()),
             b'@' | b'`' | b',' | b']' | b'}' | b'#' => Err("a plain scalar cannot start here".to_string()),
             _ => {
                 let mut text: Vec<u8> = vec![];
@@ -2205,10 +2233,14 @@ impl<'a> YamlReader<'a> {
                         self.i += 1;
                         let blank = self.skip_blank_lines();
                         let d = self.at(0);
-                        if self.eof() || flow_end(d) || d == b'#' || (d == b':' && {
-                            let e = self.at(1);
-                            e == 0 || e == b'\n' || is_ws(e) || flow_end(e)
-                        }) {
+                        if self.eof()
+                            || flow_end(d)
+                            || d == b'#'
+                            || (d == b':' && {
+                                let e = self.at(1);
+                                e == 0 || e == b'\n' || is_ws(e) || flow_end(e)
+                            })
+                        {
                             self.i = save;
                             break;
                         }

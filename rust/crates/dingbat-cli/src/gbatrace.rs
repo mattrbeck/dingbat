@@ -14,11 +14,7 @@ fn trace_hook(gba: &mut Gba) {
         for i in 0..16 {
             line.push_str(&format!(" {:08X}", gba.cpu.r[i]));
         }
-        println!(
-            "{line} cpsr={:08X} t={}",
-            gba.cpu.cpsr.0,
-            gba.scheduler.cycles as i64 + gba.bus.cycles as i64
-        );
+        println!("{line} cpsr={:08X} t={}", gba.cpu.cpsr.0, gba.scheduler.cycles as i64 + gba.bus.cycles as i64);
     }
 }
 
@@ -111,10 +107,7 @@ pub fn run(args: &[String]) -> i32 {
         for &p in gba.ppu.framebuffer.iter() {
             fb.extend_from_slice(&p.to_le_bytes());
         }
-        println!(
-            "F {} fb={:08X} st={:08X} len={} pc={:08X}",
-            f, fnv1a(&fb), fnv1a(&st), st.len(), gba.cpu.r[15]
-        );
+        println!("F {} fb={:08X} st={:08X} len={} pc={:08X}", f, fnv1a(&fb), fnv1a(&st), st.len(), gba.cpu.r[15]);
     }
     if let Some(path) = ppm {
         let mut out = "P6\n240 160\n255\n".to_string().into_bytes();

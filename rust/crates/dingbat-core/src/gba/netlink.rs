@@ -312,16 +312,7 @@ pub fn begin_net_link(
     if let Err(e) = sock.set_nonblocking(true) {
         return Err((net_link_error(e.to_string()), gba));
     }
-    let core = new_net_core(
-        gba,
-        id,
-        rom_crc,
-        !allow_crc_mismatch,
-        NETLINK_LEAD,
-        NETLINK_LEAD,
-        false,
-        false,
-    );
+    let core = new_net_core(gba, id, rom_crc, !allow_crc_mismatch, NETLINK_LEAD, NETLINK_LEAD, false, false);
     let t = Instant::now();
     let mut result = NetLink {
         core,
@@ -404,8 +395,7 @@ pub fn new_net_link(
 /// RST the connection and the peer could lose our BYE.
 pub fn close(nl: &mut NetLink) {
     let deadline = after_ms(Instant::now(), 3000);
-    while (nl.outq.len() > 0 || nl.wire_pos < nl.wire_out.len() || has_outgoing(&nl.core))
-        && Instant::now() < deadline
+    while (nl.outq.len() > 0 || nl.wire_pos < nl.wire_out.len() || has_outgoing(&nl.core)) && Instant::now() < deadline
     {
         if flush_outgoing(nl).is_err() {
             nl.sock = None;

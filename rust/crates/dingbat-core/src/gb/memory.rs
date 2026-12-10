@@ -27,14 +27,10 @@ pub fn new_gb_memory(gb: &mut Gb) -> GbMemory {
         }
     }
     result.bootrom = Vec::new();
-    if gb.bootrom_path.len() > 0
-        && gb.run_bios
-        && std::path::Path::new(&gb.bootrom_path).is_file()
-    {
+    if gb.bootrom_path.len() > 0 && gb.run_bios && std::path::Path::new(&gb.bootrom_path).is_file() {
         // PORT: Nim's readFile raises out of the constructor on an I/O error;
         // here that is a panic, keeping the by-value signature.
-        let raw = std::fs::read(&gb.bootrom_path)
-            .unwrap_or_else(|e| panic!("cannot read {}: {}", gb.bootrom_path, e));
+        let raw = std::fs::read(&gb.bootrom_path).unwrap_or_else(|e| panic!("cannot read {}: {}", gb.bootrom_path, e));
         result.bootrom = vec![0u8; raw.len()];
         for i in 0..raw.len() {
             result.bootrom[i] = raw[i];
@@ -78,8 +74,7 @@ knob!(BOOT_CH1_PHASE_DMG_T: isize = 728);
 knob!(BOOT_CH1_PHASE_CGB_T: isize = 1612);
 knob!(BOOT_CH1_PHASE_CGB_COMPAT_T: isize = 1600);
 
-pub const BOOT_STACK_RESIDUE_CGB: [u8; 11] =
-    [0x71u8, 0x02, 0x4D, 0x01, 0xC1, 0xFF, 0x0D, 0x00, 0xD3, 0x05, 0xF9];
+pub const BOOT_STACK_RESIDUE_CGB: [u8; 11] = [0x71u8, 0x02, 0x4D, 0x01, 0xC1, 0xFF, 0x0D, 0x00, 0xD3, 0x05, 0xF9];
 pub const BOOT_STACK_RESIDUE_CGB_COMPAT: [u8; 11] =
     [0x71u8, 0x02, 0x4D, 0x01, 0x00, 0xFF, 0x0D, 0x00, 0xF5, 0x05, 0xF9];
 pub const BOOT_STACK_RESIDUE_DMG: [u8; 3] = [0x39u8, 0x01, 0x2E];
@@ -92,11 +87,7 @@ pub fn skip_boot_hram(gb: &mut Gb) {
                     gb.memory.hram[i] = gb.cartridge.rom[0x104 + i];
                 }
             }
-            let residue = if gb.cgb_flag != cgbNone {
-                BOOT_STACK_RESIDUE_CGB
-            } else {
-                BOOT_STACK_RESIDUE_CGB_COMPAT
-            };
+            let residue = if gb.cgb_flag != cgbNone { BOOT_STACK_RESIDUE_CGB } else { BOOT_STACK_RESIDUE_CGB_COMPAT };
             for (i, b) in residue.iter().enumerate() {
                 gb.memory.hram[0xFFF2 - 0xFF80 + i] = *b;
             }
@@ -142,11 +133,8 @@ pub fn skip_boot_memory(gb: &mut Gb) {
         ch.sample_bit = PSG_DUTY[ch.duty as usize][ch.wave_duty_position as usize];
         ch.next_step = now + (STEP - phase % STEP) as CycleCount;
         #[allow(unused_mut)]
-        let mut stage: isize = if matches!(gb.boot_model, bmCgb0 | bmCgbABCDE | bmAgb) {
-            BOOT_FS_STAGE_CGB
-        } else {
-            BOOT_FS_STAGE_DMG
-        };
+        let mut stage: isize =
+            if matches!(gb.boot_model, bmCgb0 | bmCgbABCDE | bmAgb) { BOOT_FS_STAGE_CGB } else { BOOT_FS_STAGE_DMG };
         #[cfg(feature = "test_harness")]
         {
             let env_stage = std::env::var("DINGBAT_BOOT_FS_STAGE").unwrap_or_default();
@@ -216,11 +204,7 @@ pub fn mem_tick_bus(gb: &mut Gb, cycles: isize, from_cpu: bool, defer_hdma: bool
         gb.memory.cycle_tick_count += cycles;
     }
     if HDMA_STEAL_LEAD_DOTS >= 0 {
-        if gb.ppu.hdma_block_due
-            && from_cpu
-            && !defer_hdma
-            && gb.ppu.cycle_counter >= gb.ppu.hdma_due_deadline
-        {
+        if gb.ppu.hdma_block_due && from_cpu && !defer_hdma && gb.ppu.cycle_counter >= gb.ppu.hdma_due_deadline {
             mem_land_hdma_due(gb);
         }
     }
@@ -327,14 +311,7 @@ pub fn unusable_index(gb: &mut Gb, idx: isize) -> isize {
 
 #[inline(never)]
 pub fn read_unusable(gb: &mut Gb, idx: isize) -> u8 {
-    if !cpu_oam_open(
-        &gb.ppu,
-        false,
-        0,
-        gb.quirks.oam_read_open_late,
-        gb.memory.current_speed != 0,
-        true,
-    ) {
+    if !cpu_oam_open(&gb.ppu, false, 0, gb.quirks.oam_read_open_late, gb.memory.current_speed != 0, true) {
         return 0xFFu8;
     }
     match gb.quirks.unusable_region {
@@ -362,10 +339,7 @@ pub fn write_unusable(gb: &mut Gb, idx: isize, val: u8) {
 }
 
 pub fn read_byte(gb: &mut Gb, idx: isize) -> u8 {
-    if gb.memory.bootrom.len() > 0
-        && idx < gb.memory.bootrom.len() as isize
-        && (idx < 0x100 || idx >= 0x200)
-    {
+    if gb.memory.bootrom.len() > 0 && idx < gb.memory.bootrom.len() as isize && (idx < 0x100 || idx >= 0x200) {
         return gb.memory.bootrom[idx as usize];
     }
     match idx {
@@ -387,9 +361,7 @@ pub fn read_byte(gb: &mut Gb, idx: isize) -> u8 {
         0xFF40..=0xFF45 | 0xFF47..=0xFF4B => ppu_read(gb, idx),
         0xFF4D => {
             if gb.cgb_ext_io {
-                0x7Eu8
-                    | (gb.memory.current_speed << 7)
-                    | (if gb.memory.requested_speed_switch { 1u8 } else { 0u8 })
+                0x7Eu8 | (gb.memory.current_speed << 7) | (if gb.memory.requested_speed_switch { 1u8 } else { 0u8 })
             } else {
                 0xFFu8
             }
@@ -398,7 +370,11 @@ pub fn read_byte(gb: &mut Gb, idx: isize) -> u8 {
         0xFF51..=0xFF55 => ppu_read(gb, idx),
         0xFF68..=0xFF6B => ppu_read(gb, idx),
         0xFF56 => {
-            if gb.cgb_ext_io { (gb.memory.rp & 0xC1u8) | 0x3Eu8 } else { 0xFFu8 }
+            if gb.cgb_ext_io {
+                (gb.memory.rp & 0xC1u8) | 0x3Eu8
+            } else {
+                0xFFu8
+            }
         }
         0xFF70 => {
             if gb.cgb_ext_io {
@@ -408,19 +384,39 @@ pub fn read_byte(gb: &mut Gb, idx: isize) -> u8 {
             }
         }
         0xFF6C => {
-            if gb.cgb_ext_io { 0xFEu8 | gb.memory.opri } else { 0xFFu8 }
+            if gb.cgb_ext_io {
+                0xFEu8 | gb.memory.opri
+            } else {
+                0xFFu8
+            }
         }
         0xFF72 => {
-            if gb.cgb_enabled { gb.memory.ff72 } else { 0xFFu8 }
+            if gb.cgb_enabled {
+                gb.memory.ff72
+            } else {
+                0xFFu8
+            }
         }
         0xFF73 => {
-            if gb.cgb_enabled { gb.memory.ff73 } else { 0xFFu8 }
+            if gb.cgb_enabled {
+                gb.memory.ff73
+            } else {
+                0xFFu8
+            }
         }
         0xFF74 => {
-            if gb.cgb_ext_io { gb.memory.ff74 } else { 0xFFu8 }
+            if gb.cgb_ext_io {
+                gb.memory.ff74
+            } else {
+                0xFFu8
+            }
         }
         0xFF75 => {
-            if gb.cgb_enabled { gb.memory.ff75 | 0x8Fu8 } else { 0xFFu8 }
+            if gb.cgb_enabled {
+                gb.memory.ff75 | 0x8Fu8
+            } else {
+                0xFFu8
+            }
         }
         0xFF76 => {
             if gb.cgb_enabled {
@@ -469,7 +465,11 @@ pub fn dma_bus_of(gb: &mut Gb, idx: isize) -> u8 {
         0x0000..=0x7FFF | 0xA000..=0xBFFF => dbExternal as u8,
         0x8000..=0x9FFF => dbVideo as u8,
         0xC000..=0xFDFF => {
-            if console_is_cgb(gb) { dbWram as u8 } else { dbExternal as u8 }
+            if console_is_cgb(gb) {
+                dbWram as u8
+            } else {
+                dbExternal as u8
+            }
         }
         _ => dbNone as u8,
     }
@@ -484,10 +484,18 @@ pub const DriveIsolated: u8 = 3u8;
 pub fn dma_drive_of(gb: &mut Gb, idx: isize) -> u8 {
     match idx {
         0x8000..=0x9FFF => {
-            if console_is_cgb(gb) { DriveZero } else { DriveTristate }
+            if console_is_cgb(gb) {
+                DriveZero
+            } else {
+                DriveTristate
+            }
         }
         0xC000..=0xFDFF => {
-            if console_is_cgb(gb) { DriveIsolated } else { DriveSource }
+            if console_is_cgb(gb) {
+                DriveIsolated
+            } else {
+                DriveSource
+            }
         }
         _ => DriveTristate,
     }
@@ -513,11 +521,7 @@ knob!(OAMDMA_WRAM_A12: isize = 1);
 #[inline]
 pub fn dma_wram_addr(gb: &mut Gb, idx: isize) -> isize {
     if OAMDMA_WRAM_A12 != 0 {
-        if idx >= 0xC000
-            && idx <= 0xFDFF
-            && gb.memory.dma_bus == dbExternal as u8
-            && console_is_cgb(gb)
-        {
+        if idx >= 0xC000 && idx <= 0xFDFF && gb.memory.dma_bus == dbExternal as u8 && console_is_cgb(gb) {
             let folded = if idx >= 0xE000 { idx - 0x2000 } else { idx };
             let a12 = (gb.memory.current_dma_source as isize >> 12) & 1;
             return (folded & !0x1000) | (a12 << 12);
@@ -553,9 +557,7 @@ pub fn mem_tick_if_read(gb: &mut Gb) {
         let dots = mem_mdots(&gb.memory);
         let mut head = core::cmp::min(dots, IF_READ_SAMPLE_T >> gb.memory.current_speed);
         if IF_READ_M2_144_TIE_DS != 0 {
-            if gb.memory.current_speed != 0
-                && gb.ppu.ly == 143u8
-                && gb.ppu.cycle_counter == M2_144_EARLY_DOT_DS as i32
+            if gb.memory.current_speed != 0 && gb.ppu.ly == 143u8 && gb.ppu.cycle_counter == M2_144_EARLY_DOT_DS as i32
             {
                 head = 1;
             }
@@ -873,10 +875,7 @@ pub fn mem_write(gb: &mut Gb, idx: isize, val: u8) {
             mem_flush_deferred(gb);
         }
         return;
-    } else if VRAM_WRITE_M3_END_DOTS != 0
-        && (idx & 0xE000) == 0x8000
-        && (gb.ppu.lcd_status & 3u8) == 3u8
-    {
+    } else if VRAM_WRITE_M3_END_DOTS != 0 && (idx & 0xE000) == 0x8000 && (gb.ppu.lcd_status & 3u8) == 3u8 {
         mem_write_vram_m3(gb, idx, val);
         return;
     } else {
@@ -1018,11 +1017,8 @@ pub fn mem_dma_tick(gb: &mut Gb, cycles: isize) {
     for _ in 0..cycles {
         if gb.memory.requested_oam_dma {
             gb.memory.next_dma_counter += 1;
-            let start: isize = if CGB_OAM_DMA_START_T != 8 {
-                if console_is_cgb(gb) { CGB_OAM_DMA_START_T } else { 8 }
-            } else {
-                8
-            };
+            let start: isize =
+                if CGB_OAM_DMA_START_T != 8 { if console_is_cgb(gb) { CGB_OAM_DMA_START_T } else { 8 } } else { 8 };
             if gb.memory.next_dma_counter as isize == start {
                 if OAM_SCAN_DMA_LOCK != 0 {
                     fifo_oam_lock_change(gb, true);
@@ -1042,8 +1038,7 @@ pub fn mem_dma_tick(gb: &mut Gb, cycles: isize) {
                         if gb.memory.dma_openbus {
                             gb.memory.dma_latch = 0xFFu8;
                         } else {
-                            let mut src =
-                                gb.memory.current_dma_source as isize + gb.memory.dma_position;
+                            let mut src = gb.memory.current_dma_source as isize + gb.memory.dma_position;
                             if src >= 0xE000 {
                                 src = src & !0x2000;
                             }
@@ -1133,20 +1128,12 @@ knob!(SPEED_SWITCH_ENTRY_IRQ_CHECK: isize = 1);
 pub fn mem_stall_until_irq(gb: &mut Gb, stall_cycles: isize, ppu_debt: &mut isize) -> isize {
     const STEP: isize = 4;
     let irq = &gb.interrupts;
-    if !(irq.vblank_enabled
-        || irq.lcd_stat_enabled
-        || irq.timer_enabled
-        || irq.serial_enabled
-        || irq.joypad_enabled)
-    {
+    if !(irq.vblank_enabled || irq.lcd_stat_enabled || irq.timer_enabled || irq.serial_enabled || irq.joypad_enabled) {
         mem_tick_stalled(gb, stall_cycles, true, 0);
         return stall_cycles;
     }
-    let hold: isize = if SPEED_SWITCH_HALT_PPU_LEAD != 0 {
-        CGB_HALT_PPU_LEAD_DOTS >> gb.memory.current_speed
-    } else {
-        0
-    };
+    let hold: isize =
+        if SPEED_SWITCH_HALT_PPU_LEAD != 0 { CGB_HALT_PPU_LEAD_DOTS >> gb.memory.current_speed } else { 0 };
     let mut pre: isize = 0;
     if SPEED_SWITCH_ENTRY_IRQ_CHECK != 0 {
         pre = core::cmp::max(0, spsw_extra_dots(&gb.memory) - hold);
@@ -1343,8 +1330,7 @@ pub fn stop_instr(gb: &mut Gb) -> bool {
                 if hdma_live {
                     gb.hdma_switch_stall = false;
                     gb.hdma_halt_open = false;
-                    let lead_paid = (CGB_HALT_PPU_LEAD_DOTS >> gb.memory.current_speed) as i32
-                        - ppu_debt as i32;
+                    let lead_paid = (CGB_HALT_PPU_LEAD_DOTS >> gb.memory.current_speed) as i32 - ppu_debt as i32;
                     if HDMA_WAKE_BLIND_DOTS > 0 {
                         gb.hdma_wake_dot = if spent < STALL_CYCLES {
                             gb.ppu.cycle_counter

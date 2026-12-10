@@ -31,10 +31,10 @@ pub use dingbat_core::common::rewind::*;
 pub use dingbat_core::common::serialize::*;
 // The two cores share many names (run_until_frame, state_bytes, ...): they
 // are called qualified, `gba::run_until_frame(g)`, `gb::state_bytes(g, ..)`.
+pub use dingbat_core::common::lcd_response;
 pub use dingbat_core::gb::{self, Gb, GbLink, GbRollbackSession};
 pub use dingbat_core::gba::{self, Gba, Link, NetLink, NetLinkError, RollbackSession};
 pub use dingbat_core::nds;
-pub use dingbat_core::common::lcd_response;
 pub use dingbat_core::{knob, nim_enum};
 
 pub use dingbat_desktop::sys::imgui::*;
@@ -48,6 +48,8 @@ pub use dingbat_desktop::game_load::*;
 pub use dingbat_desktop::game_lock::*;
 pub use dingbat_desktop::gb_debug::*;
 pub use dingbat_desktop::gba_debug::*;
+#[cfg(feature = "gui_driver")]
+pub use dingbat_desktop::gui_driver::*;
 pub use dingbat_desktop::held_input::*;
 pub use dingbat_desktop::keybindings_widget::*;
 pub use dingbat_desktop::link_cable::*;
@@ -60,13 +62,11 @@ pub use dingbat_desktop::save_states_widget::*;
 pub use dingbat_desktop::sys::imgui_sdl3::*;
 pub use dingbat_desktop::util::*;
 pub use dingbat_desktop::window_restore::*;
-#[cfg(feature = "gui_driver")]
-pub use dingbat_desktop::gui_driver::*;
 // `from dingbat/frontend/presenter as pr import nil`
-pub use dingbat_desktop::presenter as pr;
 pub use dingbat_desktop::png;
-pub use dingbat_desktop::{game_load, game_lock, gb_debug, gba_debug, held_input, nds_game, online_link, persist};
+pub use dingbat_desktop::presenter as pr;
 pub use dingbat_desktop::rtc::net_init;
+pub use dingbat_desktop::{game_load, game_lock, gb_debug, gba_debug, held_input, nds_game, online_link, persist};
 // dingbat.nim's `active` is OnlineLink's (lcd_response's is not used here).
 pub use dingbat_desktop::online_link::active;
 // The binding keycode mask: config.nim's (sdl3's is the same value).
@@ -326,12 +326,12 @@ pub struct App {
     // PORT: the session owns that core; gba_emu!/gb_emu! find it there.
     pub online: Option<OnlineLink>,
     pub online_code: [u8; CODE_MAX as usize + 1], // the Link Cable window's code box
-    pub online_paused: bool,     // app.paused as last told to (or by) the friend
-    pub online_turbo: bool,      // 2x Speed, the same
-    pub online_moved_at: u64,    // last frame the session advanced (getTicks)
-    pub online_froze: bool,      // the snapshot paused the game; setup still running
-    pub online_was_paused: bool, // and whether it was paused before that
-    pub toast: String,           // a line under the game for a few seconds
+    pub online_paused: bool,                      // app.paused as last told to (or by) the friend
+    pub online_turbo: bool,                       // 2x Speed, the same
+    pub online_moved_at: u64,                     // last frame the session advanced (getTicks)
+    pub online_froze: bool,                       // the snapshot paused the game; setup still running
+    pub online_was_paused: bool,                  // and whether it was paused before that
+    pub toast: String,                            // a line under the game for a few seconds
     pub toast_until: u64,
     pub fullscreen: bool,
     pub fs_track: FullscreenTrack, // the window's real state (window_restore.nim)
@@ -579,11 +579,7 @@ pub fn path_join(a: &str, b: &str) -> String {
     if a.is_empty() {
         return b.to_string();
     }
-    if a.ends_with('/') {
-        format!("{a}{b}")
-    } else {
-        format!("{a}/{b}")
-    }
+    if a.ends_with('/') { format!("{a}{b}") } else { format!("{a}/{b}") }
 }
 
 /// Nim `fileExists`.

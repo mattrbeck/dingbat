@@ -115,10 +115,7 @@ fn main() {
         }
         if f % 120 == 0 {
             for c in 0..=1usize {
-                write_ppm(
-                    &Path::new(&shotdir).join(format!("c{}_f{:0>5}.ppm", c, f)),
-                    &link.cores[c].ppu.framebuffer,
-                );
+                write_ppm(&Path::new(&shotdir).join(format!("c{}_f{:0>5}.ppm", c, f)), &link.cores[c].ppu.framebuffer);
             }
             println!("frame {}: transfers={} (stalled {}f)", f, link.transfers, stalledFrames);
         }
@@ -129,10 +126,6 @@ fn main() {
     println!("DONE: {} total transfers over the cable", link.transfers);
     #[cfg(feature = "gbLinkTrace")]
     {
-        println!(
-            "both-internal (peer also clocking) transfers: {} of {}",
-            bothInternalCount.get(),
-            link.transfers
-        );
+        println!("both-internal (peer also clocking) transfers: {} of {}", bothInternalCount.get(), link.transfers);
     }
 }

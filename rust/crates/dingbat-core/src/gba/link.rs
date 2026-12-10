@@ -48,9 +48,7 @@ pub struct Link {
 /// PORT: run `f` on core i with the link travelling inside it (see the top).
 pub fn run_linked_core<R>(link: &mut Link, i: isize, f: impl FnOnce(&mut Gba) -> R) -> R {
     let i = i as usize;
-    let stand_in = link.stand_in[i]
-        .take()
-        .expect("link: core is already running up the stack");
+    let stand_in = link.stand_in[i].take().expect("link: core is already running up the stack");
     let mut g = core::mem::replace(&mut link.cores[i], stand_in);
     g.serial.travel = SioTravel::Lockstep(core::mem::take(link));
     let r = f(&mut g);
@@ -392,11 +390,11 @@ pub fn new_link(cores: Vec<Box<Gba>>) -> Link {
 
 #[derive(Clone, Default)]
 pub struct LinkSnapshot {
-    pub payloads: Vec<Vec<u8>>,         // each core's state_payload
-    pub offsets: Vec<i64>,              // per-core global-clock rebase
-    pub multi_active: bool,             // in-flight multi round straddling the boundary
+    pub payloads: Vec<Vec<u8>>, // each core's state_payload
+    pub offsets: Vec<i64>,      // per-core global-clock rebase
+    pub multi_active: bool,     // in-flight multi round straddling the boundary
     pub multi_data: [u16; 4],
-    pub multi_recv: Vec<[u16; 4]>,      // each core's SIOMULTI0-3 receive latches
+    pub multi_recv: Vec<[u16; 4]>, // each core's SIOMULTI0-3 receive latches
 }
 
 /// Frame-boundary only. `active`/`frame_done` are transient, so omitted.

@@ -2,7 +2,7 @@
 //! `gba/netlink.rs` or `gba/rollback.rs`: the networked link test, the
 //! speculative-rollback link checks and the RollbackSession tests.
 use super::*;
-use dingbat_core::common::linkproto::{crc32, LINK_BYE_FINISHED};
+use dingbat_core::common::linkproto::{LINK_BYE_FINISHED, crc32};
 use dingbat_core::common::linksync::sync_hash;
 use dingbat_core::gba::*;
 use std::net::{TcpListener, TcpStream};
@@ -90,8 +90,8 @@ pub fn netlink_test(
         Err(e) => die(&format!("cannot open: {rom} ({e}) [IOError]")),
     };
     let r = (|| -> Result<(), NetLinkError> {
-        let mut nl = new_net_link(emu, sock, id, crc32(&rom_bytes), delay_ms, false, HELLO_TIMEOUT_MS)
-            .map_err(|(e, _)| e)?;
+        let mut nl =
+            new_net_link(emu, sock, id, crc32(&rom_bytes), delay_ms, false, HELLO_TIMEOUT_MS).map_err(|(e, _)| e)?;
         println!(
             "NETLINK: linked as unit {id} ({who}){}",
             if delay_ms > 0 { format!(", +{delay_ms} ms send delay") } else { String::new() }
@@ -114,10 +114,7 @@ pub fn netlink_test(
             println!("NETLINK LINKTEST FAIL: {who} never finished (done flag missing after {frames} frames)");
         } else {
             let failures = check_link_unit(&nl.core.gba, id, "NETLINK LINKTEST", contract);
-            println!(
-                "NETLINK {who} rounds complete: {frames} frames, {elapsed_ms} ms, {} stalls",
-                stall_count(&nl)
-            );
+            println!("NETLINK {who} rounds complete: {frames} frames, {elapsed_ms} ms, {} stalls", stall_count(&nl));
             if failures == 0 {
                 println!(
                     "NETLINK LINKTEST: PASS (unit {id}, {} {}, over TCP)",
@@ -403,10 +400,7 @@ pub fn spec_link_bench(rom: &str, bios_path: &str, contract: LinkContract, delay
             new_p.hash0 == base.hash0 && new_p.hash1 == base.hash1,
             format!("NEW predictor (delay {d}) diverged from blocking path")
         );
-        require!(
-            new_p.replay_overrun == 0,
-            format!("NEW predictor (delay {d}) hit the lossy replay-overrun path")
-        );
+        require!(new_p.replay_overrun == 0, format!("NEW predictor (delay {d}) hit the lossy replay-overrun path"));
         // At real latency the echo predictor eliminates the rollback re-emulation
         // the old one wastes on the symmetric handshake.
         if d > 0 {
@@ -547,10 +541,18 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
             }
         }
         q_ba = keepBA;
-        if a.head < FRAMES && { let bits = p0[a.head as usize]; tick(&mut a, bits) } == rbAdvanced {
+        if a.head < FRAMES && {
+            let bits = p0[a.head as usize];
+            tick(&mut a, bits)
+        } == rbAdvanced
+        {
             q_ab.push((step + DELAY, a.head - 1, p0[(a.head - 1) as usize]));
         }
-        if b.head < FRAMES && { let bits = p1[b.head as usize]; tick(&mut b, bits) } == rbAdvanced {
+        if b.head < FRAMES && {
+            let bits = p1[b.head as usize];
+            tick(&mut b, bits)
+        } == rbAdvanced
+        {
             q_ba.push((step + DELAY, b.head - 1, p1[(b.head - 1) as usize]));
         }
     }

@@ -98,11 +98,7 @@ pub fn irq_read(irq: &GbInterrupts, idx: isize) -> u8 {
         0xFF0F => {
             // PORT: dropped when defined(gb_if_split_control) (the control build
             // returning the live byte).
-            if IF_READ_SAMPLE_T < 4 {
-                irq.if_prev
-            } else {
-                irq_packed(irq)
-            }
+            if IF_READ_SAMPLE_T < 4 { irq.if_prev } else { irq_packed(irq) }
         }
         0xFFFF => {
             irq.top_3_ie_bits

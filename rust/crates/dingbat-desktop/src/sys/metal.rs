@@ -7,7 +7,7 @@ use std::ffi::{c_char, c_int, c_void};
 
 use super::cimgui_types::{ImDrawCallback, ImDrawCmd, ImDrawData, ImDrawList};
 use super::extra_d2::PixelSlice;
-use super::{cstr, from_cstr, CPtr};
+use super::{CPtr, cstr, from_cstr};
 
 mod c {
     use super::*;

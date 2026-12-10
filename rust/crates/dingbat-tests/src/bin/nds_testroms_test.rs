@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cpu::{set_cpsr, ABORT_PREFETCH, FLAG_I};
+use dingbat_core::nds::cpu::{ABORT_PREFETCH, FLAG_I, set_cpsr};
 use dingbat_core::nds::nds::{dtlb_off, fetch_paths_off, new_nds, run_frame, run_until, set_button};
 use dingbat_core::nds::savestate::{load_state_bytes, state_bytes, state_payload};
 use dingbat_core::nds::timing::find_slot;
@@ -124,7 +124,8 @@ const T3D_CHARS: &[u8] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!_/,()+=><";
 
 /// Nim `strip(leading = false)`.
 fn strip_trailing(s: &str) -> String {
-    s.trim_end_matches(|c: char| c == ' ' || c == '\t' || c == '\x0B' || c == '\r' || c == '\n' || c == '\x0C').to_string()
+    s.trim_end_matches(|c: char| c == ' ' || c == '\t' || c == '\x0B' || c == '\r' || c == '\n' || c == '\x0C')
+        .to_string()
 }
 
 /// Nim `strip`.
@@ -440,7 +441,9 @@ fn fetch_fast_paths() {
     let _ = b_read32(n, C + 32); // D-cache line C+32 filled...
     b_write32(n, C + 36, 0x6666_6666u32); // ...and dirtied: the page is apart
     check(
-        b_fetch32(n, C) == 0x5000_0000u32 && b_fetch32(n, C + 4) == 0x5000_0001u32 && b_fetch32(n, C + 8) == 0x5000_0002u32,
+        b_fetch32(n, C) == 0x5000_0000u32
+            && b_fetch32(n, C + 4) == 0x5000_0001u32
+            && b_fetch32(n, C + 8) == 0x5000_0002u32,
         "ARM9: sequential in a clean line of a page apart",
         "",
     );
@@ -735,7 +738,9 @@ fn fetch_jumps() {
                 hex32(c.pu_ok[0])
             );
         }
-        if same7 && (v7[0] != v7[1] || a.wait7 != c.wait7 || a.last_fetch7 != c.last_fetch7 || a.last_data7 != c.last_data7) {
+        if same7
+            && (v7[0] != v7[1] || a.wait7 != c.wait7 || a.last_fetch7 != c.last_fetch7 || a.last_data7 != c.last_data7)
+        {
             same7 = false;
             where_.push_str(&format!(" arm7@{}", step));
         }
@@ -1035,7 +1040,16 @@ fn icache_stale_rom() {
         let t = t3d_text(n);
         // GBATEK's semantics (the file's header); the reference runs model no
         // cache contents (docs/dev/oracles.md)
-        let want = ["STR   1 1 2", "MIR   1 1 2", "DMA   1 1 2", "THM   1 1 2", "OFF   1 2 1 2", "PRE   1 2", "WB    1 1 2", "EVI   1 2"];
+        let want = [
+            "STR   1 1 2",
+            "MIR   1 1 2",
+            "DMA   1 1 2",
+            "THM   1 1 2",
+            "OFF   1 2 1 2",
+            "PRE   1 2",
+            "WB    1 1 2",
+            "EVI   1 2",
+        ];
         for (i, w) in want.iter().enumerate() {
             check(t[2 + i] == *w, &format!("row {}: {}", 2 + i, w), &t[2 + i]);
         }
@@ -1196,11 +1210,7 @@ fn polyrastertest_rom() {
         // and swapped rows"), 73 before "Overlapping edges with edge marking"
         // and the swapped x-major coverage; the hardware passes 77
         check(passed == 77, "77 of 77 pass", &format!("{}", passed));
-        check(
-            fails.len() == 0,
-            "none failing",
-            &fails.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","),
-        );
+        check(fails.len() == 0, "none failing", &fails.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
     }
 }
 

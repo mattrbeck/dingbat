@@ -133,7 +133,7 @@ fn run(failures: &mut isize, bios: &str) {
                     }
                     races.push((id.clone(), (console, Vec::new())));
                 }
-                races.iter_mut().find(|(k, _)| *k == id).unwrap().1 .1.push(got);
+                races.iter_mut().find(|(k, _)| *k == id).unwrap().1.1.push(got);
                 continue;
             }
             let want = if bios.len() == 0 && cell.has_key("hle_want") {

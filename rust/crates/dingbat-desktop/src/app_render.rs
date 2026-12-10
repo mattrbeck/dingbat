@@ -15,9 +15,8 @@ pub fn bgr555_to_rgb(px: u16, correct: bool, gbc: bool) -> [u8; 3] {
         let r = r5.powf(2.2) * lum;
         let g = g5.powf(2.2) * lum;
         let b = b5.powf(2.2) * lum;
-        let mixed = [0.82 * r + 0.240 * g - 0.060 * b,
-                     0.125 * r + 0.665 * g + 0.210 * b,
-                     0.195 * r + 0.075 * g + 0.730 * b];
+        let mixed =
+            [0.82 * r + 0.240 * g - 0.060 * b, 0.125 * r + 0.665 * g + 0.210 * b, 0.195 * r + 0.075 * g + 0.730 * b];
         for i in 0..=2 {
             result[i] = 255.0f64.min((0.0f64.max(1.0f64.min(mixed[i])).powf(1.0 / 2.2) * 255.0).round()) as u8;
         }
@@ -25,9 +24,11 @@ pub fn bgr555_to_rgb(px: u16, correct: bool, gbc: bool) -> [u8; 3] {
         let r = r5.powf(4.0);
         let g = g5.powf(4.0);
         let b = b5.powf(4.0);
-        let mixed = [(0.0 * b + 50.0 * g + 240.0 * r) / 255.0,
-                     (30.0 * b + 230.0 * g + 10.0 * r) / 255.0,
-                     (220.0 * b + 10.0 * g + 50.0 * r) / 255.0];
+        let mixed = [
+            (0.0 * b + 50.0 * g + 240.0 * r) / 255.0,
+            (30.0 * b + 230.0 * g + 10.0 * r) / 255.0,
+            (220.0 * b + 10.0 * g + 50.0 * r) / 255.0,
+        ];
         for i in 0..=2 {
             result[i] = 255.0f64.min((mixed[i].powf(1.0 / 2.2) * 255.0).round()) as u8;
         }
@@ -171,8 +172,11 @@ pub fn upload_frame(app: &mut App, fb: FrameSrc, w: isize, h: isize) {
     let cgb = gb && gb_emu!(app).unwrap().cgb_enabled;
     let sgb = gb && gb::sgb_active(gb_emu!(app).unwrap());
     let panel = lcd_response::resolve(app.cfg.lcd_response, app.emu_kind == ekGBA, cgb, sgb);
-    lcd_response::set_panel(&mut app.lcd_resp, panel,
-                            if app.emu_kind == ekGBA && app.cfg.color_correction { 4.0 } else { 0.0 });
+    lcd_response::set_panel(
+        &mut app.lcd_resp,
+        panel,
+        if app.emu_kind == ekGBA && app.cfg.color_correction { 4.0 } else { 0.0 },
+    );
     let src: &[u16] = match fb {
         fsGba => &gba_emu!(app).unwrap().ppu.framebuffer,
         fsGb => &gb_emu!(app).unwrap().ppu.framebuffer,
@@ -234,9 +238,11 @@ pub fn render_game(app: &mut App) {
             app.look.scan_width = if border { gb::SGB_BORDER_W as f32 } else { GB_W as f32 };
             if border {
                 let bd = gb::sgb_backdrop(gb_emu!(app).unwrap());
-                app.look.sgb_backdrop = [((bd & 0x1F) as f64 / 31.0) as f32,
-                                         (((bd >> 5) & 0x1F) as f64 / 31.0) as f32,
-                                         (((bd >> 10) & 0x1F) as f64 / 31.0) as f32];
+                app.look.sgb_backdrop = [
+                    ((bd & 0x1F) as f64 / 31.0) as f32,
+                    (((bd >> 5) & 0x1F) as f64 / 31.0) as f32,
+                    (((bd >> 10) & 0x1F) as f64 / 31.0) as f32,
+                ];
                 let r#gen = gb::sgb_border_gen(gb_emu!(app).unwrap());
                 if r#gen != app.border_gen {
                     app.border_gen = r#gen;

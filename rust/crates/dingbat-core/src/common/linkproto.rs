@@ -274,10 +274,7 @@ pub fn next(d: &mut LinkDecoder, msg: &mut LinkMsg) -> Result<bool, LinkProtoErr
     }
     let kind = LinkMsgType::from_ord(type_byte as isize).unwrap();
     if plen != payload_len(d, kind) {
-        return Err(link_proto_error(format!(
-            "bad payload length {} for message type {}",
-            plen, type_byte
-        )));
+        return Err(link_proto_error(format!("bad payload length {} for message type {}", plen, type_byte)));
     }
     *msg = match kind {
         lmHello => MsgHello(LinkHello {

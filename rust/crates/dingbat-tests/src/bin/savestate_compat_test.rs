@@ -25,8 +25,8 @@ use dingbat_core::common::input::*;
 use dingbat_core::common::scheduler::*;
 use dingbat_core::common::serialize::*;
 use dingbat_core::gb;
-use dingbat_core::gba;
 use dingbat_core::gb::Gb;
+use dingbat_core::gba;
 use dingbat_core::gba::Gba;
 
 thread_local! {
@@ -162,10 +162,7 @@ const _: () = {
         "an EepromStateFlag was appended without pinning it here"
     );
 
-    assert!(
-        gba::eeprom4k as isize == 0 && gba::eeprom64k as isize == 1,
-        "EepromSize ordinals are save-state format"
-    );
+    assert!(gba::eeprom4k as isize == 0 && gba::eeprom64k as isize == 1, "EepromSize ordinals are save-state format");
 
     assert!(
         gba::rtcWaiting as isize == 0
@@ -375,13 +372,8 @@ fn run_corpus() {
         let ver = file_version(&data);
         let core = if file_core(&data) == ckGBA as u8 { ckGBA } else { ckGB };
         let want_rev = if ver >= 7 { data[13] as u32 } else { legacy_payload_version(core, ver) };
-        let label = format!(
-            "{} (container v{}, {} rev {})",
-            base,
-            ver,
-            if core == ckGBA { "GBA" } else { "GB" },
-            want_rev
-        );
+        let label =
+            format!("{} (container v{}, {} rev {})", base, ver, if core == ckGBA { "GBA" } else { "GB" }, want_rev);
         if !Path::new(&rom_path(&rom)).is_file() {
             check(false, &label, &format!("ROM {} is missing from {}", rom, ROM_DIR));
             continue;
@@ -494,11 +486,7 @@ fn run_roundtrip() {
         check(gba::load_state_bytes(&mut emu, &bytes), &format!("GBA {}", rom), "");
         let t = parse_state_thumbnail(&bytes);
         let (tw, th, px) = (t.w, t.h, t.pixels);
-        check(
-            tw > 0 && th > 0 && px.len() as isize == tw * th * 2,
-            &format!("GBA {} thumbnail trailer", rom),
-            "",
-        );
+        check(tw > 0 && th > 0 && px.len() as isize == tw * th * 2, &format!("GBA {} thumbnail trailer", rom), "");
         // The loader refuses a GBA state with no pending PPU event (step_frame's
         // `while ppu.frame == 0` would never end), and one with two links of the
         // chain or an H-blank flag without its end of H-blank; assert every
@@ -532,11 +520,7 @@ fn run_roundtrip() {
         check(gb::load_state_bytes(&mut emu, &bytes), &format!("GB {}", rom), "");
         let t = parse_state_thumbnail(&bytes);
         let (tw, th, px) = (t.w, t.h, t.pixels);
-        check(
-            tw > 0 && th > 0 && px.len() as isize == tw * th * 2,
-            &format!("GB {} thumbnail trailer", rom),
-            "",
-        );
+        check(tw > 0 && th > 0 && px.len() as isize == tw * th * 2, &format!("GB {} thumbnail trailer", rom), "");
         // The GB rev 2 -> 3 migration defaults dots_since_frame to 0, legitimate
         // only because the counter resets at every frame push and states are
         // written at frame boundaries. Assert the premise.
@@ -609,16 +593,8 @@ fn run_rom_identity() {
     for i in n..emu.cartridge.rom.len() {
         emu.cartridge.rom[i] = 0xA5u8;
     }
-    check(
-        rom_identity(&gba::state_bytes(&mut emu, false)).0 == sum,
-        "buffer padding is not part of the identity",
-        "",
-    );
-    check(
-        gba::load_state_bytes(&mut emu, &taken_before),
-        "a state survives a change to the buffer's size/padding",
-        "",
-    );
+    check(rom_identity(&gba::state_bytes(&mut emu, false)).0 == sum, "buffer padding is not part of the identity", "");
+    check(gba::load_state_bytes(&mut emu, &taken_before), "a state survives a change to the buffer's size/padding", "");
 
     // (c) the two identities older builds computed for this cart, written as
     // the historical expressions rather than fetched from the code under test.
@@ -838,11 +814,7 @@ fn run_whole_rom() {
                 &format!("loaded {}, kind {:?}", ok, last_state_reject_kind()),
             );
             check(gba::state_payload(emu) == before, &format!("{} is untouched", who), "");
-            check(
-                !gba::state_is_for(emu, img).unwrap_or(false),
-                &format!("{} does not claim a's {}", who, what),
-                "",
-            );
+            check(!gba::state_is_for(emu, img).unwrap_or(false), &format!("{} does not claim a's {}", who, what), "");
         }
     }
 
@@ -870,7 +842,15 @@ fn run_whole_rom() {
     // bytes past the payload ignored. It gets the same payload out.
     for img in [&plain, &thumbed] {
         let mut got: Vec<u8> = Vec::new();
-        match parse_state_payload(img, ckGBA, a.cartridge.rom_identity, 0x02000000u32, "state data", &[], WholeRom::default()) {
+        match parse_state_payload(
+            img,
+            ckGBA,
+            a.cartridge.rom_identity,
+            0x02000000u32,
+            "state data",
+            &[],
+            WholeRom::default(),
+        ) {
             Ok(p) => got = p.payload,
             Err(_) => {}
         }
@@ -1040,11 +1020,7 @@ fn run_cart_shapes() {
             gba::stNone => "pending",
             _ => "sram",
         };
-        check(
-            shape == want_shape,
-            &format!("GBA {} is detected as {}", marker, want_shape),
-            &format!("got {}", shape),
-        );
+        check(shape == want_shape, &format!("GBA {} is detected as {}", marker, want_shape), &format!("got {}", shape));
         for _ in 0..30 {
             gba::step_frame(&mut emu);
         }
@@ -1227,7 +1203,11 @@ fn run_hostile_fields() {
         }
         let before = gba::state_payload(&mut dst);
         let refused = !gba::load_state_bytes(&mut dst, &img);
-        check(refused && gba::state_payload(&mut dst) == before, &format!("{} is refused, emulator untouched", what), "");
+        check(
+            refused && gba::state_payload(&mut dst) == before,
+            &format!("{} is refused, emulator untouched", what),
+            "",
+        );
     };
     offer("", "a FIFO read position past the FIFO", &|e| e.apu.dma_channels.positions[0] = 0x10000006);
     offer("", "a negative FIFO fill", &|e| e.apu.dma_channels.sizes[1] = -5);
@@ -1265,11 +1245,7 @@ fn run_hostile_fields() {
     for i in 0..MAX_EVENTS as isize + 8 {
         s.schedule(1000 + i, etPPUStartLine);
     }
-    check(
-        s.events().count() == MAX_EVENTS,
-        "a full scheduler drops an event instead of overrunning its buffer",
-        "",
-    );
+    check(s.events().count() == MAX_EVENTS, "a full scheduler drops an event instead of overrunning its buffer", "");
 }
 
 /// pack_state is how every stored state is written (.state files, the
@@ -1312,11 +1288,7 @@ fn run_packed() {
         "its thumbnail reads",
         "",
     );
-    check(
-        parse_state_whole_rom(&packed) == parse_state_whole_rom(&plain),
-        "its whole-ROM trailer reads",
-        "",
-    );
+    check(parse_state_whole_rom(&packed) == parse_state_whole_rom(&plain), "its whole-ROM trailer reads", "");
     let mut damaged = packed.clone();
     let k = STATE_HEADER_SIZE as usize + 40;
     damaged[k] = damaged[k] ^ 0x55u8;
@@ -1399,8 +1371,7 @@ const DMA_FIFO_LEN: usize = 2;
 // The PPU section (tag GBA_SEC_PPU) gained its line-start latches at rev 6.
 const PPU_TAG: u8 = 0xCB;
 const APU_TAG: u8 = 0xCC;
-const PPU_PRE_LEN: usize =
-    1 + 6 + 4 * 6 + 2 * (4 * 2 + 2 * 12) + 10 * 2 + 0x400 + 0x18000 + 0x400 + 4 + 0x9600 * 2;
+const PPU_PRE_LEN: usize = 1 + 6 + 4 * 6 + 2 * (4 * 2 + 2 * 12) + 10 * 2 + 0x400 + 0x18000 + 0x400 + 4 + 0x9600 * 2;
 const PPU_LATCH_LEN: usize = 2 + 1 + 1 + 0x400 + 1;
 
 // The GPIO section (tag GBA_SEC_GPIO) at rev 7: the RTC's irq + m24 bools
@@ -1775,11 +1746,7 @@ fn run_gba_inflight() {
 
     let mut b = new_gba_for(GBA_ROMS[0].0);
     gba::apply_state_payload(&mut b, &p).expect("apply_state_payload");
-    check(
-        gba::state_payload(&mut b) == p,
-        "a rev-9 payload loads into a new core and re-serializes identically",
-        "",
-    );
+    check(gba::state_payload(&mut b) == p, "a rev-9 payload loads into a new core and re-serializes identically", "");
     check(
         gba::irq_line(&b.cpu) && b.cpu.irq_line_at == now - 2,
         "the interrupt line stays up with a check in flight",
@@ -1831,11 +1798,7 @@ fn run_gba_inflight() {
     let loaded10 = gba::apply_state_payload_rev(&mut g, &p10, 10).is_ok();
     check(loaded10, "a rev-10 payload still loads", "");
     if loaded10 {
-        check(
-            g.dma.fifo_chain[0] == 0 && g.dma.fifo_chain[1] == 0,
-            "rev 10: no sound-FIFO word is held",
-            "",
-        );
+        check(g.dma.fifo_chain[0] == 0 && g.dma.fifo_chain[1] == 0, "rev 10: no sound-FIFO word is held", "");
     }
 
     // Rev 8: the same payload without the section loads as that build did.
@@ -1861,11 +1824,7 @@ fn run_gba_inflight() {
             "rev 8: the rest starts as a new machine has it",
             "",
         );
-        check(
-            c.mmio.memctrl == c_memctrl,
-            "rev 8: memory control keeps the running game's value, as before",
-            "",
-        );
+        check(c.mmio.memctrl == c_memctrl, "rev 8: memory control keeps the running game's value, as before", "");
     }
 
     // Rev 9: the same payload without the PSG section loads as that build did.
@@ -1880,11 +1839,7 @@ fn run_gba_inflight() {
     let loaded9 = gba::apply_state_payload_rev(&mut e, &p9, 9).is_ok();
     check(loaded9, "a rev-9 payload still loads", "");
     if loaded9 {
-        check(
-            e.apu.power_on_at == gba::GBA_NO_STEP,
-            "rev 9: no master-on window (the stamp was never carried)",
-            "",
-        );
+        check(e.apu.power_on_at == gba::GBA_NO_STEP, "rev 9: no master-on window (the stamp was never carried)", "");
         check(
             e.apu.channel1.kill_at == gba::GBA_NO_STEP && !e.apu.channel1.sweep_armed,
             "rev 9: clear spare bits read as a disarmed shift-0 check",
@@ -2117,14 +2072,8 @@ fn run_gb_rev6() {
     let spsw = gb_test_rom("spsw", true, &[0xF3, 0x3E, 0x01, 0xE0, 0x4D, 0x10, 0x00, 0xC3, 0x51, 0x01]);
     // LCD off, both P1 groups selected, STOP (no button held: STOP mode).
     let stop = gb_test_rom("stop", false, &[0xF3, 0x3E, 0x00, 0xE0, 0x40, 0xE0, 0x00, 0x10, 0x00, 0x18, 0xFE]);
-    let _rm = RemoveOnDrop(vec![
-        lcdon.clone(),
-        sav_of(&lcdon),
-        spsw.clone(),
-        sav_of(&spsw),
-        stop.clone(),
-        sav_of(&stop),
-    ]);
+    let _rm =
+        RemoveOnDrop(vec![lcdon.clone(), sav_of(&lcdon), spsw.clone(), sav_of(&spsw), stop.clone(), sav_of(&stop)]);
 
     {
         let mut emu = new_gb_at(&lcdon);
@@ -2196,11 +2145,7 @@ fn run_gb_rev6() {
                 same = false;
             }
         }
-        check(
-            same && !twin.cpu.stopped,
-            "the loaded STOP wakes on a button, in step with the original",
-            "",
-        );
+        check(same && !twin.cpu.stopped, "the loaded STOP wakes on a button, in step with the original", "");
     }
 
     {
@@ -2212,7 +2157,9 @@ fn run_gb_rev6() {
         let mut twin = new_gb_for(GB_ROMS[1].0);
         let img = gb::state_bytes(&mut emu, false);
         check(
-            gb::load_state_bytes(&mut twin, &img) && twin.revision == gb::grDmg0 && quirks_eq(&twin.quirks, &emu.quirks),
+            gb::load_state_bytes(&mut twin, &img)
+                && twin.revision == gb::grDmg0
+                && quirks_eq(&twin.quirks, &emu.quirks),
             "the silicon revision (and its quirks) travel with the state",
             "",
         );
@@ -2243,7 +2190,9 @@ fn run_gb_rev6() {
                 &format!("stored {}", val),
             );
             check(
-                loaded && gb::read_byte(&mut twin, 0xFF70) as isize == want && twin.memory.wram_bank == emu.memory.wram_bank,
+                loaded
+                    && gb::read_byte(&mut twin, 0xFF70) as isize == want
+                    && twin.memory.wram_bank == emu.memory.wram_bank,
                 "GB SVBK readback travels with the state",
                 &format!("stored {}", val),
             );
@@ -2263,10 +2212,26 @@ fn run_gb_rev6() {
     }
     let loop_at = 0x150 + dmacode.len() as isize;
     dmacode.extend_from_slice(&[
-        0xF0, 0x44, 0xFE, 50, 0x20, 0xFA, // wait LY == 50
-        0x3E, 0xC0, 0xCD, 0x80, 0xFF, // OAM DMA from $C000
-        0xF0, 0x44, 0xFE, 50, 0x28, 0xFA, // wait LY != 50
-        0xC3, loop_at & 0xFF, loop_at >> 8,
+        0xF0,
+        0x44,
+        0xFE,
+        50,
+        0x20,
+        0xFA, // wait LY == 50
+        0x3E,
+        0xC0,
+        0xCD,
+        0x80,
+        0xFF, // OAM DMA from $C000
+        0xF0,
+        0x44,
+        0xFE,
+        50,
+        0x28,
+        0xFA, // wait LY != 50
+        0xC3,
+        loop_at & 0xFF,
+        loop_at >> 8,
     ]);
     let oamdma = gb_test_rom("oamdma", false, &dmacode);
     let _rm2 = RemoveOnDrop(vec![idle.clone(), sav_of(&idle), oamdma.clone(), sav_of(&oamdma)]);
@@ -2455,11 +2420,7 @@ fn run_old_bios_calls() {
                 break;
             }
         }
-        check(
-            first_bad.len() == 0,
-            &format!("{} runs on as the old build did (600 frames)", name),
-            &first_bad,
-        );
+        check(first_bad.len() == 0, &format!("{} runs on as the old build did (600 frames)", name), &first_bad);
     }
 }
 
@@ -2468,10 +2429,7 @@ fn main() {
     // Run from the repo root: the ROM and corpus paths are relative to it.
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 2 && args[1] == "--write-corpus" {
-        write_corpus(
-            if args.len() >= 3 { &args[2] } else { "" },
-            if args.len() >= 4 { &args[3] } else { "" },
-        );
+        write_corpus(if args.len() >= 3 { &args[2] } else { "" }, if args.len() >= 4 { &args[3] } else { "" });
         std::process::exit(0);
     }
     run_roundtrip();

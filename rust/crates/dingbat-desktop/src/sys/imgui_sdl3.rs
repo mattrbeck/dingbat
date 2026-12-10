@@ -2,8 +2,8 @@
 //! (imgui_impl_sdl3.cpp, compiled by build.rs), declared against
 //! sdl3-sys's types. Owner: bucket D1.
 
-use super::sdl::{SDL_Event, SDL_GLContext, SDL_Window};
 use super::CPtr;
+use super::sdl::{SDL_Event, SDL_GLContext, SDL_Window};
 
 mod c {
     use super::*;

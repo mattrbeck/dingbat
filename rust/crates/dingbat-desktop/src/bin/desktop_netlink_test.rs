@@ -14,15 +14,15 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::linkproto::{
-    encode_clock, encode_hello, feed, kind, next, LinkDecoder, LinkMsg, LinkMsgType, MsgClock,
-    LINK_CLOCK_PAUSED, LINK_MODE_MULTI, LINK_MODE_NORMAL8, LINK_SYSTEM_GBA, lmBye, lmHello,
+    LINK_CLOCK_PAUSED, LINK_MODE_MULTI, LINK_MODE_NORMAL8, LINK_SYSTEM_GBA, LinkDecoder, LinkMsg, LinkMsgType,
+    MsgClock, encode_clock, encode_hello, feed, kind, lmBye, lmHello, next,
 };
 use dingbat_core::gba::{
-    id, new_gba, peer_paused, post_init, run_until_frame, set_paused_net_link, stalled,
-    step_frame_for, Gba, NetLink, SioDriverKind,
+    Gba, NetLink, SioDriverKind, id, new_gba, peer_paused, post_init, run_until_frame, set_paused_net_link, stalled,
+    step_frame_for,
 };
 use dingbat_desktop::link_cable::*;
-use dingbat_desktop::sys::net::{select_read, SOMAXCONN};
+use dingbat_desktop::sys::net::{SOMAXCONN, select_read};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -173,8 +173,11 @@ fn main() {
                 break;
             }
         }
-        check(f, raised.starts_with("NetLinkError"),
-              &format!("the bad frame raises NetLinkError, which the main loop catches (got {})", raised));
+        check(
+            f,
+            raised.starts_with("NetLinkError"),
+            &format!("the bad frame raises NetLinkError, which the main loop catches (got {})", raised),
+        );
         teardown(&mut lc, &mut gba, &mut nl, "test");
         drop(peer);
     }
@@ -202,8 +205,11 @@ fn main() {
             }
             worst = worst.max(ms_since(c0));
         }
-        check(f, !lost && worst < 200,
-              &format!("a stalled frame hands back to the loop (longest call {} ms, budget 20)", worst));
+        check(
+            f,
+            !lost && worst < 200,
+            &format!("a stalled frame hands back to the loop (longest call {} ms, budget 20)", worst),
+        );
         // Now it says it paused. (Skipped if the frame blocks: that would hang.)
         nl.as_mut().unwrap().stall_timeout_ms = 300;
         clock(&mut peer, 0, LINK_MODE_NORMAL8, LINK_CLOCK_PAUSED);
@@ -225,8 +231,11 @@ fn main() {
                 break;
             }
         }
-        check(f, lost && ms_since(t1) < 2000,
-              &format!("a resumed peer that stops answering still times out ({} ms)", ms_since(t1)));
+        check(
+            f,
+            lost && ms_since(t1) < 2000,
+            &format!("a resumed peer that stops answering still times out ({} ms)", ms_since(t1)),
+        );
         let _ = read_msgs(&mut peer, 50); // drain what the host sent so far
         // This side's pause reaches the peer as CLOCK's paused bit.
         let mut gba2 = Some(new_core());
@@ -275,14 +284,19 @@ fn main() {
             }
         }
         let busy_before = (nl.as_ref().unwrap().core.gba.serial.siocnt & 0x80) != 0;
-        check(f, stalled(nl.as_ref().unwrap()) && busy_before,
-              "the parent's transfer is parked waiting for the REPLY (SIOCNT busy)");
+        check(
+            f,
+            stalled(nl.as_ref().unwrap()) && busy_before,
+            "the parent's transfer is parked waiting for the REPLY (SIOCNT busy)",
+        );
         teardown(&mut lc, &mut gba, &mut nl, "lost the connection to your friend");
         check(f, nl.is_none(), "the link is gone");
-        check(f, gba.as_ref().map_or(false, |g| (g.serial.siocnt & 0x80) == 0),
-              "the parked transfer completed as a pulled cable (SIOCNT not busy)");
-        check(f, lc.status.starts_with("Link ended: "),
-              &format!("the window says the link ended ({})", lc.status));
+        check(
+            f,
+            gba.as_ref().map_or(false, |g| (g.serial.siocnt & 0x80) == 0),
+            "the parked transfer completed as a pulled cable (SIOCNT not busy)",
+        );
+        check(f, lc.status.starts_with("Link ended: "), &format!("the window says the link ended ({})", lc.status));
         let mut got_bye = false;
         for m in read_msgs(&mut peer, 200) {
             if kind(&m) == lmBye {
@@ -302,15 +316,21 @@ fn main() {
         let (b, _) = server.accept().unwrap();
         lc.auto = true;
         begin_handshake(&mut lc, a, 1, &mut None, ROM);
-        check(f, lc.setup == lsNone && service_setup(&mut lc, None, ROM, 0).is_none(),
-              "no GBA core (a GB game is loaded): refused, no crash");
+        check(
+            f,
+            lc.setup == lsNone && service_setup(&mut lc, None, ROM, 0).is_none(),
+            "no GBA core (a GB game is loaded): refused, no crash",
+        );
         check(f, !lc.auto, "auto-pairing stopped, so the window shows why");
         drop(b);
         let c = connect_sock(BASE_PORT + 4);
         let (d, _) = server.accept().unwrap();
         begin_handshake(&mut lc, c, 1, &mut Some(new_core()), "/nonexistent/moved.gba");
-        check(f, lc.setup == lsNone && lc.status.starts_with("Handshake failed"),
-              "ROM file moved away: refused with a status line, no crash");
+        check(
+            f,
+            lc.setup == lsNone && lc.status.starts_with("Handshake failed"),
+            "ROM file moved away: refused with a status line, no crash",
+        );
         drop(d);
         drop(server);
         // Setup that outlives its GBA game is dropped, not handed a nil core.
@@ -319,8 +339,11 @@ fn main() {
         start_host(&mut lc2, true);
         let mut e = connect_peer(BASE_PORT + 5);
         hello(&mut e);
-        check(f, service_setup(&mut lc2, None, "", 0).is_none() && lc2.setup == lsNone,
-              "a pending Host with a GB game loaded is cancelled");
+        check(
+            f,
+            service_setup(&mut lc2, None, "", 0).is_none() && lc2.setup == lsNone,
+            "a pending Host with a GB game loaded is cancelled",
+        );
         drop(e);
     }
 
@@ -334,8 +357,11 @@ fn main() {
         for _ in 0..1000 {
             let _ = service_setup(&mut lc, Some(&mut gba), ROM, 0);
         }
-        check(f, probes(&lc) == 1,
-              &format!("1000 iterations in the same millisecond make one attempt ({})", probes(&lc)));
+        check(
+            f,
+            probes(&lc) == 1,
+            &format!("1000 iterations in the same millisecond make one attempt ({})", probes(&lc)),
+        );
         check(f, lc.setup == lsConnecting, "and a Join is still trying");
         let _ = service_setup(&mut lc, Some(&mut gba), ROM, LINK_PROBE_INTERVAL_MS as i64 - 1);
         let _ = service_setup(&mut lc, Some(&mut gba), ROM, LINK_PROBE_INTERVAL_MS as i64);
@@ -344,16 +370,18 @@ fn main() {
             // Windows retries a refused localhost connect for about 2 s before
             // reporting it, so the first attempt may still be in flight here: the
             // pacing law is "no more than one attempt per interval".
-            check(f, (1..=2).contains(&probes(&lc)),
-                  &format!("the next attempt waits LINK_PROBE_INTERVAL_MS ({})", probes(&lc)));
+            check(
+                f,
+                (1..=2).contains(&probes(&lc)),
+                &format!("the next attempt waits LINK_PROBE_INTERVAL_MS ({})", probes(&lc)),
+            );
         }
         #[cfg(not(windows))]
         check(f, probes(&lc) == 2, "the next attempt waits LINK_PROBE_INTERVAL_MS");
         let _ = service_setup(&mut lc, Some(&mut gba), ROM, LINK_JOIN_GIVE_UP_MS as i64 - 1);
         check(f, lc.setup == lsConnecting, "Join keeps trying for its five seconds");
         let _ = service_setup(&mut lc, Some(&mut gba), ROM, LINK_JOIN_GIVE_UP_MS as i64);
-        check(f, lc.setup == lsNone && lc.status.starts_with("Couldn't reach"),
-              "and then gives up with a status line");
+        check(f, lc.setup == lsNone && lc.status.starts_with("Couldn't reach"), "and then gives up with a status line");
         // Auto-pair: three refused probes (~0.5 s), then host.
         let mut la = init_link_cable();
         la.auto_port = BASE_PORT + 7;
@@ -367,8 +395,11 @@ fn main() {
             t += 10;
             let _ = service_setup(&mut la, Some(&mut gba), ROM, t);
         }
-        check(f, la.setup == lsListening && t >= 2 * LINK_PROBE_INTERVAL_MS as i64,
-              &format!("auto-pair hosts after {} probes ({} ms)", LINK_AUTO_CONNECT_TRIES, t));
+        check(
+            f,
+            la.setup == lsListening && t >= 2 * LINK_PROBE_INTERVAL_MS as i64,
+            &format!("auto-pair hosts after {} probes ({} ms)", LINK_AUTO_CONNECT_TRIES, t),
+        );
         auto_stop(&mut la, &mut gba);
     }
 
@@ -393,8 +424,11 @@ fn main() {
             nl = service_setup(&mut lc, Some(&mut gba), ROM, ms_since(t0));
         }
         check(f, select_read(&listener, 0) > 0, "the probe went to 127.0.0.1, not the Join box's address");
-        check(f, nl.is_none() && !lc.auto && lc.status.starts_with("Handshake failed"),
-              "the failed handshake ends auto-pairing with a reason, not \"Waiting to pair...\"");
+        check(
+            f,
+            nl.is_none() && !lc.auto && lc.status.starts_with("Handshake failed"),
+            "the failed handshake ends auto-pairing with a reason, not \"Waiting to pair...\"",
+        );
         drop(listener);
     }
 
@@ -487,13 +521,24 @@ fn main() {
         let took = ms_since(t0);
         check(f, saw_handshake, "connected, then waited for the HELLO in its own phase");
         check(f, worst < 100, &format!("no call waited on the peer (longest {} ms)", worst));
-        check(f, nl.is_none() && lc.setup == lsNone && lc.status.starts_with("Handshake failed") &&
-              lc.status.contains("timed out"),
-              &format!("gave up with a reason ({})", lc.status));
-        check(f, took >= 600 && took < 2000,
-              &format!("at the handshake's deadline, counted in wall time ({} ms)", took));
-        check(f, !plugged && !gba.as_ref().map_or(true, |g| is_remote(g)),
-              "the game ran on its own cable throughout: the link never plugged in");
+        check(
+            f,
+            nl.is_none()
+                && lc.setup == lsNone
+                && lc.status.starts_with("Handshake failed")
+                && lc.status.contains("timed out"),
+            &format!("gave up with a reason ({})", lc.status),
+        );
+        check(
+            f,
+            took >= 600 && took < 2000,
+            &format!("at the handshake's deadline, counted in wall time ({} ms)", took),
+        );
+        check(
+            f,
+            !plugged && !gba.as_ref().map_or(true, |g| is_remote(g)),
+            "the game ran on its own cable throughout: the link never plugged in",
+        );
         drop(listener);
     }
 
@@ -520,17 +565,26 @@ fn main() {
                     let _ = service_setup(&mut lc, Some(&mut Some(new_core())), ROM, ms_since(t0));
                 }
             }
-            check(f, lc.setup == lsNone && service_setup(&mut lc, Some(&mut gba), ROM, ms_since(t0)).is_none(),
-                  &format!("{}: the handshake is over", how));
+            check(
+                f,
+                lc.setup == lsNone && service_setup(&mut lc, Some(&mut gba), ROM, ms_since(t0)).is_none(),
+                &format!("{}: the handshake is over", how),
+            );
             let mut kinds: Vec<LinkMsgType> = Vec::new();
             for m in read_msgs(&mut peer, 300) {
                 kinds.push(kind(&m));
             }
-            check(f, kinds == vec![lmHello, lmBye],
-                  &format!("{}: the peer got our HELLO, then a BYE ({})", how, kinds_str(&kinds)));
+            check(
+                f,
+                kinds == vec![lmHello, lmBye],
+                &format!("{}: the peer got our HELLO, then a BYE ({})", how, kinds_str(&kinds)),
+            );
             let mut buf = [0u8; 16];
-            check(f, select_read(&peer.sock, 200) > 0 && matches!(peer.sock.read(&mut buf), Ok(0)),
-                  &format!("{}: and the socket is closed", how));
+            check(
+                f,
+                select_read(&peer.sock, 200) > 0 && matches!(peer.sock.read(&mut buf), Ok(0)),
+                &format!("{}: and the socket is closed", how),
+            );
             drop(peer);
         }
         drop(listener);
@@ -574,9 +628,11 @@ fn main() {
                 t += 50; // the Join's give-up clock, fast-forwarded
             }
             check(f, worst < 100, &format!("no call waited on the unanswered connect (longest {} ms)", worst));
-            check(f, lc.setup == lsNone && lc.status.starts_with("Couldn't reach"),
-                  &format!("and the Join gave up after its {} ms with a reason ({})",
-                           LINK_JOIN_GIVE_UP_MS, lc.status));
+            check(
+                f,
+                lc.setup == lsNone && lc.status.starts_with("Couldn't reach"),
+                &format!("and the Join gave up after its {} ms with a reason ({})", LINK_JOIN_GIVE_UP_MS, lc.status),
+            );
         }
         drop(fill);
         drop(full);
@@ -587,13 +643,22 @@ fn main() {
         let mut host = init_link_cable();
         let mut guest = init_link_cable();
         let t0 = Instant::now();
-        check(f, start_cli(&mut host, BASE_PORT + 15, "", true) &&
-              start_cli(&mut guest, 0, &format!("127.0.0.1:{}", BASE_PORT + 15), true),
-              "both open the window on their status");
-        check(f, ms_since(t0) < 100 && host.setup == lsListening && guest.setup == lsConnecting,
-              &format!("--listen hosts and --connect joins without waiting for the peer ({} ms)", ms_since(t0)));
-        check(f, join_host(&guest) == "127.0.0.1" && guest.port as isize == BASE_PORT + 15,
-              "--connect fills the Join box");
+        check(
+            f,
+            start_cli(&mut host, BASE_PORT + 15, "", true)
+                && start_cli(&mut guest, 0, &format!("127.0.0.1:{}", BASE_PORT + 15), true),
+            "both open the window on their status",
+        );
+        check(
+            f,
+            ms_since(t0) < 100 && host.setup == lsListening && guest.setup == lsConnecting,
+            &format!("--listen hosts and --connect joins without waiting for the peer ({} ms)", ms_since(t0)),
+        );
+        check(
+            f,
+            join_host(&guest) == "127.0.0.1" && guest.port as isize == BASE_PORT + 15,
+            "--connect fills the Join box",
+        );
         // One thread, both windows' loops interleaved: only possible when neither
         // the accept, the connect nor the handshake waits on the other side.
         let mut ga = Some(new_core());
@@ -611,12 +676,18 @@ fn main() {
             }
             worst = worst.max(ms_since(c0));
         }
-        check(f, la.is_some() && lb.is_some() && id(la.as_ref().unwrap()) == 0 && id(lb.as_ref().unwrap()) == 1,
-              "the two paired as host and guest");
+        check(
+            f,
+            la.is_some() && lb.is_some() && id(la.as_ref().unwrap()) == 0 && id(lb.as_ref().unwrap()) == 1,
+            "the two paired as host and guest",
+        );
         check(f, worst < 100, &format!("no iteration waited on the other (longest {} ms)", worst));
-        check(f, la.as_ref().map_or(false, |n| is_remote(&n.core.gba)) &&
-              lb.as_ref().map_or(false, |n| is_remote(&n.core.gba)),
-              "both cores now talk through the link");
+        check(
+            f,
+            la.as_ref().map_or(false, |n| is_remote(&n.core.gba))
+                && lb.as_ref().map_or(false, |n| is_remote(&n.core.gba)),
+            "both cores now talk through the link",
+        );
         let mut frames = 0;
         let t1 = Instant::now();
         while frames < 30 && ms_since(t1) < 5000 {
@@ -629,11 +700,18 @@ fn main() {
         teardown(&mut host, &mut ga, &mut la, "");
         teardown(&mut guest, &mut gb, &mut lb, "");
         let mut bad = init_link_cable();
-        check(f, !start_cli(&mut bad, BASE_PORT + 16, "", false) && bad.setup == lsNone,
-              "a GB game: no link, the game runs single-player");
-        check(f, start_cli(&mut bad, 0, "host:x", true) && bad.setup == lsNone &&
-              bad.status.starts_with("--connect wants HOST:PORT"),
-              "a bad --connect is shown in the window, not a crash");
+        check(
+            f,
+            !start_cli(&mut bad, BASE_PORT + 16, "", false) && bad.setup == lsNone,
+            "a GB game: no link, the game runs single-player",
+        );
+        check(
+            f,
+            start_cli(&mut bad, 0, "host:x", true)
+                && bad.setup == lsNone
+                && bad.status.starts_with("--connect wants HOST:PORT"),
+            "a bad --connect is shown in the window, not a crash",
+        );
     }
 
     // ---- Low: --connect HOST:x ----

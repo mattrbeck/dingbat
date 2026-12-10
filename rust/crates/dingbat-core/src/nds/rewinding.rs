@@ -4,8 +4,8 @@
 //!
 //! PORT: Nim's nilable `Rewind` ref is `Option<&mut Rewind>` here.
 
+use crate::common::rewind::{REWIND_INTERVAL, Rewind, RewindThumb, new_rewind};
 use crate::nds::*;
-use crate::common::rewind::{new_rewind, Rewind, RewindThumb, REWIND_INTERVAL};
 
 pub const NDS_RW_THUMB_W: isize = 256; // both screens whole, top above bottom
 pub const NDS_RW_THUMB_H: isize = 384;

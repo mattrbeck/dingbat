@@ -128,11 +128,7 @@ pub fn jump_load<B: ArmBus>(cpu: &mut ArmCpu, target: u32) {
     // A load into r15 (LDR, LDM, POP): ARMv5 interworks unless CP15 control
     // bit 15 is set; ARMv4 stays in the current state.
     if B::ARMV5 {
-        if cpu.no_load_interwork {
-            jump(cpu, target)
-        } else {
-            jump_interwork(cpu, target)
-        }
+        if cpu.no_load_interwork { jump(cpu, target) } else { jump_interwork(cpu, target) }
     } else {
         jump(cpu, target);
     }
@@ -161,11 +157,7 @@ pub fn count_exc(cpu: &mut ArmCpu) {
 pub fn undefined_instr(cpu: &mut ArmCpu) {
     // PORT: `when defined(ndstrace) or not defined(release)` -> debug_assertions
     if cfg!(debug_assertions) {
-        eprintln!(
-            "nds cpu: undefined instruction at 0x{:08X}{}",
-            cpu.cur_pc,
-            if thumb(cpu) { " (thumb)" } else { "" }
-        );
+        eprintln!("nds cpu: undefined instruction at 0x{:08X}{}", cpu.cur_pc, if thumb(cpu) { " (thumb)" } else { "" });
     }
     count_exc(cpu);
     let lr = cpu.next_pc;
@@ -608,7 +600,8 @@ pub fn arm_single_transfer<B: ArmBus>(n: &mut Nds, instr: u32) {
     if (instr & (1u32 << 25)) != 0 {
         let cpu = B::cpu(n);
         let mut carry = flag(cpu, FLAG_C);
-        offset = shift_value(cpu, (instr >> 5) & 3, cpu.r[(instr & 0xF) as usize], (instr >> 7) & 0x1F, false, &mut carry);
+        offset =
+            shift_value(cpu, (instr >> 5) & 3, cpu.r[(instr & 0xF) as usize], (instr >> 7) & 0x1F, false, &mut carry);
     } else {
         offset = instr & 0xFFF;
     }
@@ -647,11 +640,8 @@ pub fn arm_halfword_transfer<B: ArmBus>(n: &mut Nds, instr: u32) {
     let rd = ((instr >> 12) & 0xF) as isize;
     let sh = (instr >> 5) & 3;
     let cpu = B::cpu(n);
-    let offset = if (instr & (1u32 << 22)) != 0 {
-        ((instr >> 4) & 0xF0) | (instr & 0xF)
-    } else {
-        cpu.r[(instr & 0xF) as usize]
-    };
+    let offset =
+        if (instr & (1u32 << 22)) != 0 { ((instr >> 4) & 0xF0) | (instr & 0xF) } else { cpu.r[(instr & 0xF) as usize] };
     let base = cpu.r[rn as usize];
     let offset_addr = if u { base + offset } else { base - offset };
     let a = if p { offset_addr } else { base };
@@ -764,11 +754,8 @@ pub fn arm_block_transfer<B: ArmBus>(n: &mut Nds, instr: u32) {
         }
         count = 16;
     }
-    let start = if u {
-        if p { base + 4 } else { base }
-    } else {
-        if p { base - count * 4 } else { base - count * 4 + 4 }
-    };
+    let start =
+        if u { if p { base + 4 } else { base } } else { if p { base - count * 4 } else { base - count * 4 + 4 } };
     let new_base = if u { base + count * 4 } else { base - count * 4 };
     let rn_bit = 1u32 << rn;
     // S without a loaded r15: the user-bank registers are transferred, but the
@@ -1177,7 +1164,8 @@ pub fn thumb_dispatch<B: ArmBus>(n: &mut Nds, instr: u32) {
             let rd = (instr & 7) as usize;
             let a = cpu.r[((instr >> 3) & 7) as usize];
             let b = if (instr & 0x400) != 0 { (instr >> 6) & 7 } else { cpu.r[((instr >> 6) & 7) as usize] };
-            cpu.r[rd] = if (instr & 0x200) != 0 { sub_flags(cpu, a, b, 1, true) } else { add_flags(cpu, a, b, 0, true) };
+            cpu.r[rd] =
+                if (instr & 0x200) != 0 { sub_flags(cpu, a, b, 1, true) } else { add_flags(cpu, a, b, 0, true) };
         }
         4..=7 => {
             // mov/cmp/add/sub imm8
@@ -1263,11 +1251,7 @@ pub fn thumb_dispatch<B: ArmBus>(n: &mut Nds, instr: u32) {
                 match (instr >> 8) & 3 {
                     0 => {
                         let res = (if rd == 15 { pc4 } else { cpu.r[rd] }) + sv;
-                        if rd == 15 {
-                            jump(cpu, res)
-                        } else {
-                            cpu.r[rd] = res
-                        }
+                        if rd == 15 { jump(cpu, res) } else { cpu.r[rd] = res }
                     }
                     1 => {
                         let _ = sub_flags(cpu, if rd == 15 { pc4 } else { cpu.r[rd] }, sv, 1, true);
@@ -1379,11 +1363,8 @@ pub fn thumb_dispatch<B: ArmBus>(n: &mut Nds, instr: u32) {
             let a = B::cpu(n).r[((instr >> 3) & 7) as usize] + ((instr >> 6) & 0x1F) * 2;
             single_access::<B>(n, (instr & 0x800) != 0);
             if (instr & 0x800) != 0 {
-                let v = if B::ARMV5 {
-                    B::read16(n, a & !1u32)
-                } else {
-                    B::read16(n, a & !1u32).rotate_right((a & 1) * 8)
-                };
+                let v =
+                    if B::ARMV5 { B::read16(n, a & !1u32) } else { B::read16(n, a & !1u32).rotate_right((a & 1) * 8) };
                 B::cpu(n).r[rd] = v;
             } else {
                 let v = B::cpu(n).r[rd];
@@ -1577,9 +1558,9 @@ pub fn exec_thumb_k<B: ArmBus, const K: u32, const M: u32>(n: &mut Nds, instr: u
 pub const fn thumb_fixed(i: u32) -> u32 {
     let top = i >> 5; // bits 15-11
     match top {
-        3 => 0xFE00u32,                // ADD/SUB: bits 10-9
-        8 => 0xFFC0u32,                // ALU ops (bits 9-6), hi-register ops and BX/BLX
-        10 | 11 => 0xFE00u32,          // LDR/STR register offset: bits 11-9
+        3 => 0xFE00u32,                 // ADD/SUB: bits 10-9
+        8 => 0xFFC0u32,                 // ALU ops (bits 9-6), hi-register ops and BX/BLX
+        10 | 11 => 0xFE00u32,           // LDR/STR register offset: bits 11-9
         22 | 23 | 26 | 27 => 0xFF00u32, // ADD SP / PUSH / POP / BKPT, conditional branch / SWI
         _ => 0xF800u32,
     }

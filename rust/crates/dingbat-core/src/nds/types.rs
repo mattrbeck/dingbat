@@ -56,8 +56,12 @@ impl<T: NdsZero> NdsZero for Rc<T> {
 }
 
 macro_rules! nds_init {
-    ($t:ty) => { <$t as NdsZero>::nds_zero() };
-    ($t:ty, $e:expr) => { $e };
+    ($t:ty) => {
+        <$t as NdsZero>::nds_zero()
+    };
+    ($t:ty, $e:expr) => {
+        $e
+    };
 }
 
 /// A Nim object: the struct (all fields pub, Nim order), `Default` = Nim's
@@ -1827,7 +1831,28 @@ nds_struct! {
 
 // Every enum field's zero value is its first member (Nim's zero).
 zero_via_default!(
-    NdsEvent, CpuMode, VramBank, VramRegion, IrqSource, NdsButton, DmaTiming, SecureAreaForm,
-    BackupKind, BackupPhase, IrPhase, CardMode, FlashState, RtcState, IntMode, Slot2Kind,
-    FrameKind, TxStage, EngineId, Line3d, NdsBoot, NdsMem, DsCheatKind, StorageType,
+    NdsEvent,
+    CpuMode,
+    VramBank,
+    VramRegion,
+    IrqSource,
+    NdsButton,
+    DmaTiming,
+    SecureAreaForm,
+    BackupKind,
+    BackupPhase,
+    IrPhase,
+    CardMode,
+    FlashState,
+    RtcState,
+    IntMode,
+    Slot2Kind,
+    FrameKind,
+    TxStage,
+    EngineId,
+    Line3d,
+    NdsBoot,
+    NdsMem,
+    DsCheatKind,
+    StorageType,
 );

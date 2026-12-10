@@ -132,8 +132,7 @@ pub fn rtc_apply_trailer(gba: &mut Gba, t: &[u8]) -> bool {
     rtc.bias = clock.seconds - clock.latch;
     rtc.bias_set = true;
     rtc.wday_bias = ((clock.weekday - calendar_weekday(clock.seconds)) % 7 + 7) % 7;
-    rtc.bias_host = rtc.wday_bias == 0
-        && (rtc.bias - local_zone_offset(clock.latch)).abs() <= RTC_HOST_TRAILER_SLACK;
+    rtc.bias_host = rtc.wday_bias == 0 && (rtc.bias - local_zone_offset(clock.latch)).abs() <= RTC_HOST_TRAILER_SLACK;
     if clock.has_status {
         rtc_set_status(gba, clock.status);
     }
@@ -252,15 +251,7 @@ pub fn rtc_execute_write(gba: &mut Gba) {
                 b[i] = rtc_written_byte(gba, i as isize);
             }
             let status = gba.bus.gpio.rtc.status;
-            let (cal, wday) = normalize_datetime(
-                b[0],
-                b[1],
-                b[2],
-                written_hour(b[4], status) as u8,
-                b[5],
-                b[6],
-                b[3],
-            );
+            let (cal, wday) = normalize_datetime(b[0], b[1], b[2], written_hour(b[4], status) as u8, b[5], b[6], b[3]);
             rtc_set_clock(gba, cal, wday);
         }
         3 => {
@@ -387,11 +378,7 @@ pub fn rtc_write(gba: &mut Gba, value: u8, prev: u8, direction: u8) {
     let cs = bit(value, 2);
     if !cs {
         let rtc = &gba.bus.gpio.rtc;
-        if rtc.cs
-            && rtc.state == rtcWriting
-            && rtc.reg == 1
-            && (rtc.buffer.size == 8 || rtc.buffer.size == 16)
-        {
+        if rtc.cs && rtc.state == rtcWriting && rtc.reg == 1 && (rtc.buffer.size == 8 || rtc.buffer.size == 16) {
             let v = rtc.buffer.value as u8;
             rtc_commit_status(gba, v);
         }

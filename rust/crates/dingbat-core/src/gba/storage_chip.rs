@@ -215,10 +215,7 @@ pub fn flash_write(
                     eprintln!("Unsupported flash command {:02X}", value);
                 }
             }
-        } else if *state & fs_bit(fsPrepareErase) != 0
-            && (a & 0x0FFFu32) == 0
-            && value == FLASH_CMD_ERASE_CHUNK
-        {
+        } else if *state & fs_bit(fsPrepareErase) != 0 && (a & 0x0FFFu32) == 0 && value == FLASH_CMD_ERASE_CHUNK {
             for i in 0..0x1000isize {
                 memory[(0x10000 * *bank as isize + a as isize + i) as usize] = 0xFF;
             }

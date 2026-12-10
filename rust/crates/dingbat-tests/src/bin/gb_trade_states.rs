@@ -65,10 +65,7 @@ fn main() {
         }
         if f % 60 == 0 || f == frames - 1 {
             for c in 0..=1usize {
-                write_ppm(
-                    &Path::new(&shotdir).join(format!("c{}_f{:0>5}.ppm", c, f)),
-                    &link.cores[c].ppu.framebuffer,
-                );
+                write_ppm(&Path::new(&shotdir).join(format!("c{}_f{:0>5}.ppm", c, f)), &link.cores[c].ppu.framebuffer);
             }
             println!("frame {}: transfers={} stall={}", f, link.transfers, stall);
         }

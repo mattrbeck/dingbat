@@ -129,10 +129,17 @@ pub fn render_save_states_widget(h: &mut dyn SaveStatesHost) {
     // Position is pinned too: imgui's cascading default y=60 pushed even a
     // height-clamped window past the bottom edge.
     let work_h = igGetMainViewport().unwrap().WorkSize.y;
-    igSetNextWindowPos(ImVec2 { x: ui_px(60.0), y: ui_px(28.0) }, ImGuiCond_FirstUseEver as i32, ImVec2 { x: 0.0, y: 0.0 });
+    igSetNextWindowPos(
+        ImVec2 { x: ui_px(60.0), y: ui_px(28.0) },
+        ImGuiCond_FirstUseEver as i32,
+        ImVec2 { x: 0.0, y: 0.0 },
+    );
     // Width 470: 3 x 136px cells + 2 x 10 spacing + padding + room for the grid
     // child's scrollbar, which otherwise eats the third column's captions.
-    igSetNextWindowSize(ImVec2 { x: ui_px(470.0), y: ui_px(500.0).min(work_h - ui_px(56.0)) }, ImGuiCond_FirstUseEver as i32);
+    igSetNextWindowSize(
+        ImVec2 { x: ui_px(470.0), y: ui_px(500.0).min(work_h - ui_px(56.0)) },
+        ImGuiCond_FirstUseEver as i32,
+    );
     if igBegin("Save States", Some(&mut h.w().window), 0) {
         if !h.w().have_rom {
             igTextUnformatted("Load a game to use save states.");
@@ -144,7 +151,8 @@ pub fn render_save_states_widget(h: &mut dyn SaveStatesHost) {
             // The grid child reserves room for the action row: a too-small window
             // scrolls the grid, never the buttons.
             let footer = igGetFrameHeightWithSpacing() + ui_px(10.0);
-            let _ = igBeginChild_Str("##slots", ImVec2 { x: 0.0, y: -footer }, 0 as ImGuiChildFlags, 0 as ImGuiWindowFlags);
+            let _ =
+                igBeginChild_Str("##slots", ImVec2 { x: 0.0, y: -footer }, 0 as ImGuiChildFlags, 0 as ImGuiWindowFlags);
             // Every cell is the same fixed-size button, thumbnail or not (sizing to
             // the thumbnail misaligned the rows). Thumbnails are letterboxed inside
             // it; the inset leaves a ring of button color so the selected state

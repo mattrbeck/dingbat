@@ -87,8 +87,7 @@ const THUMB_H: isize = 8;
 /// Pixels encode the step, so a thumbnail can be traced back to the frame it
 /// was captured on (that is what "evicted in lockstep" has to mean).
 fn thumb_of(c: &FakeCore) -> RewindThumb {
-    let mut result =
-        RewindThumb { w: THUMB_W, h: THUMB_H, pixels: vec![0u8; (THUMB_W * THUMB_H * 2) as usize] };
+    let mut result = RewindThumb { w: THUMB_W, h: THUMB_H, pixels: vec![0u8; (THUMB_W * THUMB_H * 2) as usize] };
     for i in 0..4 {
         result.pixels[i] = ((c.step >> (i * 8)) & 0xFF) as u8;
     }
@@ -472,10 +471,7 @@ fn main() {
             rw.push(payload(&c), Some(&mut || thumb_of(&c)));
         }
         check("new IDs are not recycled", rw.newest_id() > before_id);
-        check(
-            "a popped ID does not resolve",
-            popped_ids.iter().all(|&it| rw.snapshot_by_id(it).unwrap().len() == 0),
-        );
+        check("a popped ID does not resolve", popped_ids.iter().all(|&it| rw.snapshot_by_id(it).unwrap().len() == 0));
         verify_all(&rw, "across the seam", 1);
         let mut seam_thumbs = true;
         for t in 0..rw.thumb_count() {
@@ -531,15 +527,9 @@ fn main() {
         let before_len = rw.len();
         let before_id = rw.newest_id();
         check("commit to an unknown ID is empty", rw.rewind_to_id(9999).unwrap().len() == 0);
-        check(
-            "commit to an unknown ID mutates nothing",
-            rw.len() == before_len && rw.newest_id() == before_id,
-        );
+        check("commit to an unknown ID mutates nothing", rw.len() == before_len && rw.newest_id() == before_id);
         check("commit to the head is a no-op", rw.rewind_to_id(before_id).unwrap().len() > 0);
-        check(
-            "commit to the head leaves the ring alone",
-            rw.len() == before_len && rw.newest_id() == before_id,
-        );
+        check("commit to the head leaves the ring alone", rw.len() == before_len && rw.newest_id() == before_id);
     }
 
     {
@@ -550,10 +540,7 @@ fn main() {
         let target = rw.id_at_index(25);
         let dropped: Vec<isize> = (0..25).map(|it| rw.id_at_index(it)).collect();
         let _ = rw.rewind_to_id(target).unwrap();
-        check(
-            "commit drops the future's IDs",
-            dropped.iter().all(|&it| rw.snapshot_by_id(it).unwrap().len() == 0),
-        );
+        check("commit drops the future's IDs", dropped.iter().all(|&it| rw.snapshot_by_id(it).unwrap().len() == 0));
         let mut future_thumbs = true;
         for t in 0..rw.thumb_count() {
             if rw.thumb_id(t) > rw.newest_id() {
@@ -582,10 +569,7 @@ fn main() {
             rw.push(payload(&c), Some(&mut || thumb_of(&c)));
         }
         check("IDs are not recycled after a commit", rw.newest_id() > target);
-        check(
-            "committed-away IDs stay gone",
-            dropped.iter().all(|&it| rw.snapshot_by_id(it).unwrap().len() == 0),
-        );
+        check("committed-away IDs stay gone", dropped.iter().all(|&it| rw.snapshot_by_id(it).unwrap().len() == 0));
         verify_all(&rw, "after commit + resume", 1);
     }
 
@@ -611,10 +595,7 @@ fn main() {
             [("empty", b""), ("one byte", b"x"), ("noise", &noise), ("a sparse delta", &sparse)];
         for (name, s) in cases {
             let p = fast_pack(s);
-            check(
-                &format!("round trip: {} ({} -> {} bytes)", name, s.len(), p.len()),
-                fast_unpack(&p).unwrap() == s,
-            );
+            check(&format!("round trip: {} ({} -> {} bytes)", name, s.len(), p.len()), fast_unpack(&p).unwrap() == s);
         }
         check("a sparse delta packs small", fast_pack(&sparse).len() < sparse.len() / 20);
         check(

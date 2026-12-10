@@ -40,8 +40,11 @@ fn main() {
         "  LCDC = 0x{:02X}   BGP = {:?}   OBP0 = {:?}   OBP1 = {:?}",
         emu.ppu.lcd_control, emu.ppu.bgp, emu.ppu.obp0, emu.ppu.obp1
     );
-    let tiles: Vec<String> =
-        if args.len() > 3 { args[3..].to_vec() } else { vec!["0x30".to_string(), "0x38".to_string(), "0x3A".to_string()] };
+    let tiles: Vec<String> = if args.len() > 3 {
+        args[3..].to_vec()
+    } else {
+        vec!["0x30".to_string(), "0x38".to_string(), "0x3A".to_string()]
+    };
     for t in &tiles {
         let n = parse_hex_int(&t.replace("0x", ""));
         let mut rows: Vec<String> = Vec::new();

@@ -16,11 +16,11 @@
 //!
 //! Owner: bucket D1 (DESKTOP_SPLIT.md), as for imgui.rs.
 
-pub use sdl3_sys::everything::*;
 pub use super::CPtr;
+pub use sdl3_sys::everything::*;
 
-pub(crate) use super::from_cstr;
 use super::cstr;
+pub(crate) use super::from_cstr;
 use std::ffi::c_void;
 
 // Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
@@ -303,7 +303,12 @@ pub fn close_gamepad(gamepad: CPtr<SDL_Gamepad>) {
     unsafe { SDL_CloseGamepad(gamepad.as_ptr()) }
 }
 
-pub fn rumble_gamepad(gamepad: CPtr<SDL_Gamepad>, low_frequency_rumble: u16, high_frequency_rumble: u16, duration_ms: u32) -> bool {
+pub fn rumble_gamepad(
+    gamepad: CPtr<SDL_Gamepad>,
+    low_frequency_rumble: u16,
+    high_frequency_rumble: u16,
+    duration_ms: u32,
+) -> bool {
     // SAFETY: a live pad.
     unsafe { SDL_RumbleGamepad(gamepad.as_ptr(), low_frequency_rumble, high_frequency_rumble, duration_ms) }
 }

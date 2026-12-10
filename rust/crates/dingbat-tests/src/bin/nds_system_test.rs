@@ -14,13 +14,13 @@
 use dingbat_core::common::host::unix_now;
 use dingbat_core::gba::rtc_calendar::{from_bcd, from_calendar_seconds, local_zone_offset};
 use dingbat_core::nds::backup::{deselect, image_len, new_backup, set_data, transfer};
+use dingbat_core::nds::cart;
 use dingbat_core::nds::cart::new_cart;
 use dingbat_core::nds::divsqrt::{self, new_divsqrt};
 use dingbat_core::nds::ipc::{self, new_ipc};
 use dingbat_core::nds::rtc::{self, new_rtc};
 use dingbat_core::nds::sched::{new_nds_scheduler, next_at, pop_due};
 use dingbat_core::nds::types::*;
-use dingbat_core::nds::cart;
 use std::cell::Cell;
 
 thread_local! {
@@ -198,11 +198,7 @@ fn rtc_unit() {
         t[i] = rtc_in(g);
     }
     rtc_end(g);
-    check(
-        t[0] == 0x31 && t[1] == 0x07 && t[2] == 0x04 && t[3] == 0x05,
-        "written date reads back with its weekday",
-        "",
-    );
+    check(t[0] == 0x31 && t[1] == 0x07 && t[2] == 0x04 && t[3] == 0x05, "written date reads back with its weekday", "");
     check(
         (t[4] & 0x3F) == 0x23 && (t[4] & 0x40) != 0 && t[5] == 0x59,
         "hour reads back with the PM flag (bit 6) in 24-hour mode",
@@ -340,7 +336,11 @@ fn backup_chips() {
         let _ = spi(&mut b, &w, &[0x100u32]);
         let p = page as usize;
         check(
-            b.data[p - 2] == 0xA0 && b.data[p - 1] == 0xA1 && b.data[0] == 0xA2 && b.data[1] == 0xA3 && b.data[p] == 0xFF,
+            b.data[p - 2] == 0xA0
+                && b.data[p - 1] == 0xA1
+                && b.data[0] == 0xA2
+                && b.data[1] == 0xA3
+                && b.data[p] == 0xFF,
             &format!("{}K EEPROM: a write wraps in its {}-byte page", size / KB, page),
             "",
         );
@@ -383,7 +383,9 @@ fn backup_chips() {
 fn backup_files() {
     println!("save files");
     // sizes that name a chip
-    for (size, k) in [(512, bkEeprom512), (8 * KB, bkEeprom), (32 * KB, bkFram), (64 * KB, bkEeprom), (128 * KB, bkEeprom128k)] {
+    for (size, k) in
+        [(512, bkEeprom512), (8 * KB, bkEeprom), (32 * KB, bkFram), (64 * KB, bkEeprom), (128 * KB, bkEeprom128k)]
+    {
         let mut b = new_backup();
         set_data(&mut b, filled(size, 0x5A));
         check(b.kind == k && b.data.len() as isize == size && !b.dirty, &format!("{} bytes: {:?}", size, k), "");
@@ -583,7 +585,10 @@ fn cart_unit() {
     cart::word_ready(&mut c);
     check(cart::data_ready(&c), "DRQ set when the word arrives", "");
     let w = cart::read_data(&mut c, &mut irq9, &mut irq7, &mut s);
-    let want = (rom[0x8000] as u32) | ((rom[0x8001] as u32) << 8) | ((rom[0x8002] as u32) << 16) | ((rom[0x8003] as u32) << 24);
+    let want = (rom[0x8000] as u32)
+        | ((rom[0x8001] as u32) << 8)
+        | ((rom[0x8002] as u32) << 16)
+        | ((rom[0x8003] as u32) << 24);
     check(w == want && !cart::data_ready(&c), "first word is ROM 0x8000, DRQ clears", "");
     check(next_at(&s) == s.now + 4 * 10, "next word 4 card bytes later", "");
     for k in 1..128 {

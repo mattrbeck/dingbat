@@ -241,8 +241,7 @@ pub fn ch2_in_range(address: u32) -> bool {
 }
 #[inline]
 pub fn ch3_in_range(address: u32) -> bool {
-    (address >= RANGE_CH3_LOW && address <= RANGE_CH3_HIGH)
-        || (address >= WAVE_RAM_LOW && address <= WAVE_RAM_HIGH)
+    (address >= RANGE_CH3_LOW && address <= RANGE_CH3_HIGH) || (address >= WAVE_RAM_LOW && address <= WAVE_RAM_HIGH)
 }
 #[inline]
 pub fn ch4_in_range(address: u32) -> bool {
@@ -252,22 +251,15 @@ pub fn ch4_in_range(address: u32) -> bool {
 // ---- The output stage ----
 
 pub fn sq_get_amplitude(ch: &PsgSquare) -> i16 {
-    if ch.enabled && ch.dac_enabled {
-        ((ch.sample_bit as i16) * 16 - 8) * (ch.current_volume as i16)
-    } else {
-        0i16
-    }
+    if ch.enabled && ch.dac_enabled { ((ch.sample_bit as i16) * 16 - 8) * (ch.current_volume as i16) } else { 0i16 }
 }
 
 pub fn ch3_get_amplitude(ch: &PsgWave) -> i16 {
     if !(ch.enabled && ch.dac_enabled) {
         return 0i16;
     }
-    let nibble = if (ch.wave_ram_position & 1) == 0 {
-        ch.wave_ram_sample_buffer >> 4
-    } else {
-        ch.wave_ram_sample_buffer & 0x0F
-    };
+    let nibble =
+        if (ch.wave_ram_position & 1) == 0 { ch.wave_ram_sample_buffer >> 4 } else { ch.wave_ram_sample_buffer & 0x0F };
     let full = (nibble as isize - 8) * 16;
     let quarter = full / 4;
     if ch.volume_force {
@@ -282,9 +274,5 @@ pub fn ch3_get_amplitude(ch: &PsgWave) -> i16 {
 }
 
 pub fn ch4_get_amplitude(ch: &PsgNoise) -> i16 {
-    if ch.enabled && ch.dac_enabled {
-        (((!ch.lfsr & 1) as i16) * 16 - 8) * (ch.current_volume as i16)
-    } else {
-        0i16
-    }
+    if ch.enabled && ch.dac_enabled { (((!ch.lfsr & 1) as i16) * 16 - 8) * (ch.current_volume as i16) } else { 0i16 }
 }

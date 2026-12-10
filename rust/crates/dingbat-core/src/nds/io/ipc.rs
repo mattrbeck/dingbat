@@ -42,9 +42,7 @@ pub fn recv_q(q: &mut [VecDeque<u32>; 2], is9: bool) -> &mut VecDeque<u32> {
 
 pub fn read_sync(p: &Ipc, is9: bool) -> u32 {
     let (me, other) = sides_ref(p, is9);
-    ((other.sync_out & 0xF) as u32)
-        | ((me.sync_out as u32) << 8)
-        | (if me.sync_irq_enable { 0x4000u32 } else { 0 })
+    ((other.sync_out & 0xF) as u32) | ((me.sync_out as u32) << 8) | (if me.sync_irq_enable { 0x4000u32 } else { 0 })
 }
 
 pub fn write_sync(p: &mut Ipc, irq9: &mut IrqCtl, irq7: &mut IrqCtl, is9: bool, v: u32, mask: u32) {
