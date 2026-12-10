@@ -76,7 +76,7 @@ impl Mbc {
         }
     }
 
-    pub fn huc3_window_read(&self, idx: isize) -> u8 {
+    pub fn huc3_window_read(&self, idx: u16) -> u8 {
         // A12-A0 do not reach the chip: the window aliases one register.
         let c = self.huc3_ref();
         match c.mode {
@@ -85,7 +85,7 @@ impl Mbc {
             0x0E => 0xC0u8, // IR, as HuC1
             0x00 | 0x0A => {
                 if self.ram.len() > 0 {
-                    self.ram[(self.mbc_ram_bank_offset(c.ram_bank_num as isize) + self.mbc_ram_offset(idx)) as usize]
+                    self.ram[self.mbc_ram_bank_offset(c.ram_bank_num as usize) + self.mbc_ram_offset(idx)]
                 } else {
                     0xFFu8
                 }
@@ -117,17 +117,16 @@ impl Mbc {
         }
     }
 
-    pub fn huc3_rom_map(&self) -> (isize, isize) {
-        (0, self.mbc_rom_bank_offset(self.huc3_ref().rom_bank_num as isize))
+    pub fn huc3_rom_map(&self) -> (usize, usize) {
+        (0, self.mbc_rom_bank_offset(self.huc3_ref().rom_bank_num as usize))
     }
 
-    pub fn huc3_read(&mut self, idx: isize) -> u8 {
+    pub fn huc3_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x3FFF => self.rom[idx as usize],
             0x4000..=0x7FFF => {
                 // Bank 0 is mappable here, as on MBC5
-                self.rom
-                    [(self.mbc_rom_bank_offset(self.huc3_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
+                self.rom[self.mbc_rom_bank_offset(self.huc3_ref().rom_bank_num as usize) + mbc_rom_offset(idx)]
             }
             0xA000..=0xBFFF => self.huc3_window_read(idx),
             _ => 0xFFu8,
@@ -136,7 +135,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn huc3_write(&mut self, idx: isize, val: u8) {
+    pub fn huc3_write(&mut self, idx: u16, val: u8) {
         let cart = &mut self.cartridge;
         match idx {
             0x0000..=0x1FFF => {
@@ -156,8 +155,8 @@ impl Gb {
                 }
                 if cart.huc3().mode == 0x0A && cart.ram.len() > 0 {
                     cart.ram_dirty = true;
-                    let o = cart.mbc_ram_bank_offset(cart.huc3_ref().ram_bank_num as isize) + cart.mbc_ram_offset(idx);
-                    cart.ram[o as usize] = val;
+                    let o = cart.mbc_ram_bank_offset(cart.huc3_ref().ram_bank_num as usize) + cart.mbc_ram_offset(idx);
+                    cart.ram[o] = val;
                 }
             }
             _ => {}

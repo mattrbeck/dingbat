@@ -340,7 +340,7 @@ impl Gb {
             if src >= 0xE000 {
                 src = src & !0x2000;
             }
-            drv = self.read_byte(src);
+            drv = self.read_byte(src as u16);
         }
         let w =
             ((self.ppu.sprite_table[(dst + 1) as usize] as u16) << 8) | (self.ppu.sprite_table[dst as usize] as u16);
@@ -1006,7 +1006,7 @@ impl Gb {
             if src >= 0xE000 {
                 src = src & !0x2000;
             }
-            b = self.read_byte(src);
+            b = self.read_byte(src as u16);
         }
         self.ppu.sprites[0].tile_num = b;
         self.ppu.sprites[0].attributes = b;

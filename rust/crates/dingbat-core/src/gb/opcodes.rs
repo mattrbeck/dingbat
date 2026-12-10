@@ -17,7 +17,7 @@ impl GbCpu {
     #[inline]
     pub fn cpu_sub_a(&mut self, val: u8, with_carry: bool) {
         let carry = if with_carry && self.fc() { 1u8 } else { 0u8 };
-        let result_i = self.a() as isize - val as isize - carry as isize;
+        let result_i = self.a() as i16 - val as i16 - carry as i16;
         self.set_fh((self.a() & 0x0F) < (val & 0x0F) + carry);
         self.set_fc(result_i < 0);
         self.set_a((result_i & 0xFF) as u8);
@@ -98,16 +98,16 @@ impl Gb {
         self.oam_bug_if(self.cpu.sp, obIdu);
         self.mem_tick_components(4, true, false);
         self.cpu.sp = self.cpu.sp - 1;
-        self.mem_write(self.cpu.sp as isize, (val >> 8) as u8);
+        self.mem_write(self.cpu.sp, (val >> 8) as u8);
         self.cpu.sp = self.cpu.sp - 1;
-        self.mem_write(self.cpu.sp as isize, (val & 0xFF) as u8);
+        self.mem_write(self.cpu.sp, (val & 0xFF) as u8);
     }
 
     #[inline]
     pub fn cpu_pop16(&mut self) -> u16 {
-        let lo = self.mem_read_data(self.cpu.sp as isize);
+        let lo = self.mem_read_data(self.cpu.sp);
         let hi_addr = self.cpu.sp + 1u16;
-        let hi = self.mem_read_data(hi_addr as isize);
+        let hi = self.mem_read_data(hi_addr);
         self.cpu.sp = self.cpu.sp + 2;
         (lo as u16) | ((hi as u16) << 8)
     }
@@ -115,9 +115,9 @@ impl Gb {
     // Little-endian u16 at PC; PC advances by two.
     #[inline]
     pub fn cpu_read_u16(&mut self) -> u16 {
-        let lo = self.mem_read(self.cpu.pc as isize) as u16;
+        let lo = self.mem_read(self.cpu.pc) as u16;
         self.cpu.cpu_inc_pc();
-        let hi = self.mem_read(self.cpu.pc as isize) as u16;
+        let hi = self.mem_read(self.cpu.pc) as u16;
         self.cpu.cpu_inc_pc();
         (hi << 8) | lo
     }
@@ -152,27 +152,27 @@ impl GbCpu {
 
 impl Gb {
     // 0x00 NOP
-    pub fn op_00(&mut self) -> isize {
+    pub fn op_00(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         4
     }
 
     // 0x01 LD BC,u16
-    pub fn op_01(&mut self) -> isize {
+    pub fn op_01(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.bc = self.cpu_read_u16();
         12
     }
 
     // 0x02 LD (BC),A
-    pub fn op_02(&mut self) -> isize {
+    pub fn op_02(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.mem_write(self.cpu.bc as isize, self.cpu.a());
+        self.mem_write(self.cpu.bc, self.cpu.a());
         8
     }
 
     // 0x03 INC BC
-    pub fn op_03(&mut self) -> isize {
+    pub fn op_03(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.bc, obIdu);
         self.cpu.bc = self.cpu.bc + 1;
@@ -180,7 +180,7 @@ impl Gb {
     }
 
     // 0x04 INC B
-    pub fn op_04(&mut self) -> isize {
+    pub fn op_04(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         let nv = self.cpu.cpu_inc8(v);
@@ -189,7 +189,7 @@ impl Gb {
     }
 
     // 0x05 DEC B
-    pub fn op_05(&mut self) -> isize {
+    pub fn op_05(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         let nv = self.cpu.cpu_dec8(v);
@@ -198,16 +198,16 @@ impl Gb {
     }
 
     // 0x06 LD B,u8
-    pub fn op_06(&mut self) -> isize {
+    pub fn op_06(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_b(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x07 RLCA
-    pub fn op_07(&mut self) -> isize {
+    pub fn op_07(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = (self.cpu.a() << 1) | (self.cpu.a() >> 7);
         self.cpu.set_a(v);
@@ -220,15 +220,15 @@ impl Gb {
     }
 
     // 0x08 LD (u16),SP
-    pub fn op_08(&mut self) -> isize {
+    pub fn op_08(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
-        self.mem_write_word(u16 as isize, self.cpu.sp);
+        self.mem_write_word(u16, self.cpu.sp);
         20
     }
 
     // 0x09 ADD HL,BC
-    pub fn op_09(&mut self) -> isize {
+    pub fn op_09(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.bc;
         self.cpu.cpu_add_hl(v);
@@ -236,15 +236,15 @@ impl Gb {
     }
 
     // 0x0A LD A,(BC)
-    pub fn op_0a(&mut self) -> isize {
+    pub fn op_0a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read_data(self.cpu.bc as isize);
+        let v = self.mem_read_data(self.cpu.bc);
         self.cpu.set_a(v);
         8
     }
 
     // 0x0B DEC BC
-    pub fn op_0b(&mut self) -> isize {
+    pub fn op_0b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.bc, obIdu);
         self.cpu.bc = self.cpu.bc - 1;
@@ -252,7 +252,7 @@ impl Gb {
     }
 
     // 0x0C INC C
-    pub fn op_0c(&mut self) -> isize {
+    pub fn op_0c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         let nv = self.cpu.cpu_inc8(v);
@@ -261,7 +261,7 @@ impl Gb {
     }
 
     // 0x0D DEC C
-    pub fn op_0d(&mut self) -> isize {
+    pub fn op_0d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         let nv = self.cpu.cpu_dec8(v);
@@ -270,16 +270,16 @@ impl Gb {
     }
 
     // 0x0E LD C,u8
-    pub fn op_0e(&mut self) -> isize {
+    pub fn op_0e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_c(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x0F RRCA
-    pub fn op_0f(&mut self) -> isize {
+    pub fn op_0f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let fl = (self.cpu.a() & 0x01) != 0;
         self.cpu.set_fc(fl);
@@ -292,7 +292,7 @@ impl Gb {
     }
 
     // 0x10 STOP
-    pub fn op_10(&mut self) -> isize {
+    pub fn op_10(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if self.stop_instr() {
             self.cpu.cpu_inc_pc();
@@ -306,21 +306,21 @@ impl Gb {
     }
 
     // 0x11 LD DE,u16
-    pub fn op_11(&mut self) -> isize {
+    pub fn op_11(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.de = self.cpu_read_u16();
         12
     }
 
     // 0x12 LD (DE),A
-    pub fn op_12(&mut self) -> isize {
+    pub fn op_12(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.mem_write(self.cpu.de as isize, self.cpu.a());
+        self.mem_write(self.cpu.de, self.cpu.a());
         8
     }
 
     // 0x13 INC DE
-    pub fn op_13(&mut self) -> isize {
+    pub fn op_13(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.de, obIdu);
         self.cpu.de = self.cpu.de + 1;
@@ -328,7 +328,7 @@ impl Gb {
     }
 
     // 0x14 INC D
-    pub fn op_14(&mut self) -> isize {
+    pub fn op_14(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         let nv = self.cpu.cpu_inc8(v);
@@ -337,7 +337,7 @@ impl Gb {
     }
 
     // 0x15 DEC D
-    pub fn op_15(&mut self) -> isize {
+    pub fn op_15(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         let nv = self.cpu.cpu_dec8(v);
@@ -346,16 +346,16 @@ impl Gb {
     }
 
     // 0x16 LD D,u8
-    pub fn op_16(&mut self) -> isize {
+    pub fn op_16(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_d(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x17 RLA
-    pub fn op_17(&mut self) -> isize {
+    pub fn op_17(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let old_carry = self.cpu.fc();
         let fl = (self.cpu.a() & 0x80) != 0;
@@ -369,17 +369,17 @@ impl Gb {
     }
 
     // 0x18 JR i8
-    pub fn op_18(&mut self) -> isize {
+    pub fn op_18(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as i8;
+        let offset = self.mem_read(self.cpu.pc) as i8;
         self.cpu.cpu_inc_pc();
         self.cpu.wl_jr_back(offset);
-        self.cpu.pc = (self.cpu.pc as isize + offset as isize) as u16;
+        self.cpu.pc = self.cpu.pc.wrapping_add_signed(offset as i16);
         12
     }
 
     // 0x19 ADD HL,DE
-    pub fn op_19(&mut self) -> isize {
+    pub fn op_19(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.de;
         self.cpu.cpu_add_hl(v);
@@ -387,15 +387,15 @@ impl Gb {
     }
 
     // 0x1A LD A,(DE)
-    pub fn op_1a(&mut self) -> isize {
+    pub fn op_1a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read_data(self.cpu.de as isize);
+        let v = self.mem_read_data(self.cpu.de);
         self.cpu.set_a(v);
         8
     }
 
     // 0x1B DEC DE
-    pub fn op_1b(&mut self) -> isize {
+    pub fn op_1b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.de, obIdu);
         self.cpu.de = self.cpu.de - 1;
@@ -403,7 +403,7 @@ impl Gb {
     }
 
     // 0x1C INC E
-    pub fn op_1c(&mut self) -> isize {
+    pub fn op_1c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         let nv = self.cpu.cpu_inc8(v);
@@ -412,7 +412,7 @@ impl Gb {
     }
 
     // 0x1D DEC E
-    pub fn op_1d(&mut self) -> isize {
+    pub fn op_1d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         let nv = self.cpu.cpu_dec8(v);
@@ -421,16 +421,16 @@ impl Gb {
     }
 
     // 0x1E LD E,u8
-    pub fn op_1e(&mut self) -> isize {
+    pub fn op_1e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_e(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x1F RRA
-    pub fn op_1f(&mut self) -> isize {
+    pub fn op_1f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let old_carry = self.cpu.fc();
         let fl = (self.cpu.a() & 0x01) != 0;
@@ -444,35 +444,35 @@ impl Gb {
     }
 
     // 0x20 JR NZ,i8
-    pub fn op_20(&mut self) -> isize {
+    pub fn op_20(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as i8;
+        let offset = self.mem_read(self.cpu.pc) as i8;
         self.cpu.cpu_inc_pc();
         if !self.cpu.fz() {
             self.cpu.wl_jr_back(offset);
-            self.cpu.pc = (self.cpu.pc as isize + offset as isize) as u16;
+            self.cpu.pc = self.cpu.pc.wrapping_add_signed(offset as i16);
             return 12;
         }
         8
     }
 
     // 0x21 LD HL,u16
-    pub fn op_21(&mut self) -> isize {
+    pub fn op_21(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.hl = self.cpu_read_u16();
         12
     }
 
     // 0x22 LD (HL+),A
-    pub fn op_22(&mut self) -> isize {
+    pub fn op_22(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.mem_write(self.cpu.hl as isize, self.cpu.a());
+        self.mem_write(self.cpu.hl, self.cpu.a());
         self.cpu.hl = self.cpu.hl + 1;
         8
     }
 
     // 0x23 INC HL
-    pub fn op_23(&mut self) -> isize {
+    pub fn op_23(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.hl, obIdu);
         self.cpu.hl = self.cpu.hl + 1;
@@ -480,7 +480,7 @@ impl Gb {
     }
 
     // 0x24 INC H
-    pub fn op_24(&mut self) -> isize {
+    pub fn op_24(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         let nv = self.cpu.cpu_inc8(v);
@@ -489,7 +489,7 @@ impl Gb {
     }
 
     // 0x25 DEC H
-    pub fn op_25(&mut self) -> isize {
+    pub fn op_25(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         let nv = self.cpu.cpu_dec8(v);
@@ -498,16 +498,16 @@ impl Gb {
     }
 
     // 0x26 LD H,u8
-    pub fn op_26(&mut self) -> isize {
+    pub fn op_26(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_h(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x27 DAA
-    pub fn op_27(&mut self) -> isize {
+    pub fn op_27(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if !self.cpu.fn_() {
             if self.cpu.fc() || self.cpu.a() > 0x99 {
@@ -536,20 +536,20 @@ impl Gb {
     }
 
     // 0x28 JR Z,i8
-    pub fn op_28(&mut self) -> isize {
+    pub fn op_28(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as i8;
+        let offset = self.mem_read(self.cpu.pc) as i8;
         self.cpu.cpu_inc_pc();
         if self.cpu.fz() {
             self.cpu.wl_jr_back(offset);
-            self.cpu.pc = (self.cpu.pc as isize + offset as isize) as u16;
+            self.cpu.pc = self.cpu.pc.wrapping_add_signed(offset as i16);
             return 12;
         }
         8
     }
 
     // 0x29 ADD HL,HL
-    pub fn op_29(&mut self) -> isize {
+    pub fn op_29(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let fl = ((self.cpu.hl & 0x0FFF) as u32 + (self.cpu.hl & 0x0FFF) as u32) > 0x0FFF;
         self.cpu.set_fh(fl);
@@ -561,16 +561,16 @@ impl Gb {
     }
 
     // 0x2A LD A,(HL+)
-    pub fn op_2a(&mut self) -> isize {
+    pub fn op_2a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read_data(self.cpu.hl as isize);
+        let v = self.mem_read_data(self.cpu.hl);
         self.cpu.set_a(v);
         self.cpu.hl = self.cpu.hl + 1;
         8
     }
 
     // 0x2B DEC HL
-    pub fn op_2b(&mut self) -> isize {
+    pub fn op_2b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.hl, obIdu);
         self.cpu.hl = self.cpu.hl - 1;
@@ -578,7 +578,7 @@ impl Gb {
     }
 
     // 0x2C INC L
-    pub fn op_2c(&mut self) -> isize {
+    pub fn op_2c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         let nv = self.cpu.cpu_inc8(v);
@@ -587,7 +587,7 @@ impl Gb {
     }
 
     // 0x2D DEC L
-    pub fn op_2d(&mut self) -> isize {
+    pub fn op_2d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         let nv = self.cpu.cpu_dec8(v);
@@ -596,16 +596,16 @@ impl Gb {
     }
 
     // 0x2E LD L,u8
-    pub fn op_2e(&mut self) -> isize {
+    pub fn op_2e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_l(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x2F CPL
-    pub fn op_2f(&mut self) -> isize {
+    pub fn op_2f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = !self.cpu.a();
         self.cpu.set_a(v);
@@ -615,35 +615,35 @@ impl Gb {
     }
 
     // 0x30 JR NC,i8
-    pub fn op_30(&mut self) -> isize {
+    pub fn op_30(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as i8;
+        let offset = self.mem_read(self.cpu.pc) as i8;
         self.cpu.cpu_inc_pc();
         if !self.cpu.fc() {
             self.cpu.wl_jr_back(offset);
-            self.cpu.pc = (self.cpu.pc as isize + offset as isize) as u16;
+            self.cpu.pc = self.cpu.pc.wrapping_add_signed(offset as i16);
             return 12;
         }
         8
     }
 
     // 0x31 LD SP,u16
-    pub fn op_31(&mut self) -> isize {
+    pub fn op_31(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.sp = self.cpu_read_u16();
         12
     }
 
     // 0x32 LD (HL-),A
-    pub fn op_32(&mut self) -> isize {
+    pub fn op_32(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.mem_write(self.cpu.hl as isize, self.cpu.a());
+        self.mem_write(self.cpu.hl, self.cpu.a());
         self.cpu.hl = self.cpu.hl - 1;
         8
     }
 
     // 0x33 INC SP
-    pub fn op_33(&mut self) -> isize {
+    pub fn op_33(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.sp, obIdu);
         self.cpu.sp = self.cpu.sp + 1;
@@ -651,7 +651,7 @@ impl Gb {
     }
 
     // 0x34 INC (HL)
-    pub fn op_34(&mut self) -> isize {
+    pub fn op_34(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         let nv = self.cpu.cpu_inc8(v);
@@ -660,7 +660,7 @@ impl Gb {
     }
 
     // 0x35 DEC (HL)
-    pub fn op_35(&mut self) -> isize {
+    pub fn op_35(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         let nv = self.cpu.cpu_dec8(v);
@@ -669,16 +669,16 @@ impl Gb {
     }
 
     // 0x36 LD (HL),u8
-    pub fn op_36(&mut self) -> isize {
+    pub fn op_36(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(v);
         12
     }
 
     // 0x37 SCF
-    pub fn op_37(&mut self) -> isize {
+    pub fn op_37(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.set_fc(true);
         self.cpu.set_fn(false);
@@ -687,20 +687,20 @@ impl Gb {
     }
 
     // 0x38 JR C,i8
-    pub fn op_38(&mut self) -> isize {
+    pub fn op_38(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as i8;
+        let offset = self.mem_read(self.cpu.pc) as i8;
         self.cpu.cpu_inc_pc();
         if self.cpu.fc() {
             self.cpu.wl_jr_back(offset);
-            self.cpu.pc = (self.cpu.pc as isize + offset as isize) as u16;
+            self.cpu.pc = self.cpu.pc.wrapping_add_signed(offset as i16);
             return 12;
         }
         8
     }
 
     // 0x39 ADD HL,SP
-    pub fn op_39(&mut self) -> isize {
+    pub fn op_39(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.sp;
         self.cpu.cpu_add_hl(v);
@@ -708,16 +708,16 @@ impl Gb {
     }
 
     // 0x3A LD A,(HL-)
-    pub fn op_3a(&mut self) -> isize {
+    pub fn op_3a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read_data(self.cpu.hl as isize);
+        let v = self.mem_read_data(self.cpu.hl);
         self.cpu.set_a(v);
         self.cpu.hl = self.cpu.hl - 1;
         8
     }
 
     // 0x3B DEC SP
-    pub fn op_3b(&mut self) -> isize {
+    pub fn op_3b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.oam_bug_if(self.cpu.sp, obIdu);
         self.cpu.sp = self.cpu.sp - 1;
@@ -725,7 +725,7 @@ impl Gb {
     }
 
     // 0x3C INC A
-    pub fn op_3c(&mut self) -> isize {
+    pub fn op_3c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         let nv = self.cpu.cpu_inc8(v);
@@ -734,7 +734,7 @@ impl Gb {
     }
 
     // 0x3D DEC A
-    pub fn op_3d(&mut self) -> isize {
+    pub fn op_3d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         let nv = self.cpu.cpu_dec8(v);
@@ -743,16 +743,16 @@ impl Gb {
     }
 
     // 0x3E LD A,u8
-    pub fn op_3e(&mut self) -> isize {
+    pub fn op_3e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.set_a(v);
         self.cpu.cpu_inc_pc();
         8
     }
 
     // 0x3F CCF
-    pub fn op_3f(&mut self) -> isize {
+    pub fn op_3f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = !self.cpu.fc();
         self.cpu.set_fc(v);
@@ -762,7 +762,7 @@ impl Gb {
     }
 
     // 0x40 LD B,B
-    pub fn op_40(&mut self) -> isize {
+    pub fn op_40(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_b(v);
@@ -797,7 +797,7 @@ impl Gb {
     }
 
     // 0x41 LD B,C
-    pub fn op_41(&mut self) -> isize {
+    pub fn op_41(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_b(v);
@@ -805,7 +805,7 @@ impl Gb {
     }
 
     // 0x42 LD B,D
-    pub fn op_42(&mut self) -> isize {
+    pub fn op_42(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_b(v);
@@ -813,7 +813,7 @@ impl Gb {
     }
 
     // 0x43 LD B,E
-    pub fn op_43(&mut self) -> isize {
+    pub fn op_43(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_b(v);
@@ -821,7 +821,7 @@ impl Gb {
     }
 
     // 0x44 LD B,H
-    pub fn op_44(&mut self) -> isize {
+    pub fn op_44(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_b(v);
@@ -829,7 +829,7 @@ impl Gb {
     }
 
     // 0x45 LD B,L
-    pub fn op_45(&mut self) -> isize {
+    pub fn op_45(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_b(v);
@@ -837,7 +837,7 @@ impl Gb {
     }
 
     // 0x46 LD B,(HL)
-    pub fn op_46(&mut self) -> isize {
+    pub fn op_46(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_b(v);
@@ -845,7 +845,7 @@ impl Gb {
     }
 
     // 0x47 LD B,A
-    pub fn op_47(&mut self) -> isize {
+    pub fn op_47(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_b(v);
@@ -853,7 +853,7 @@ impl Gb {
     }
 
     // 0x48 LD C,B
-    pub fn op_48(&mut self) -> isize {
+    pub fn op_48(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_c(v);
@@ -861,7 +861,7 @@ impl Gb {
     }
 
     // 0x49 LD C,C
-    pub fn op_49(&mut self) -> isize {
+    pub fn op_49(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_c(v);
@@ -869,7 +869,7 @@ impl Gb {
     }
 
     // 0x4A LD C,D
-    pub fn op_4a(&mut self) -> isize {
+    pub fn op_4a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_c(v);
@@ -877,7 +877,7 @@ impl Gb {
     }
 
     // 0x4B LD C,E
-    pub fn op_4b(&mut self) -> isize {
+    pub fn op_4b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_c(v);
@@ -885,7 +885,7 @@ impl Gb {
     }
 
     // 0x4C LD C,H
-    pub fn op_4c(&mut self) -> isize {
+    pub fn op_4c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_c(v);
@@ -893,7 +893,7 @@ impl Gb {
     }
 
     // 0x4D LD C,L
-    pub fn op_4d(&mut self) -> isize {
+    pub fn op_4d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_c(v);
@@ -901,7 +901,7 @@ impl Gb {
     }
 
     // 0x4E LD C,(HL)
-    pub fn op_4e(&mut self) -> isize {
+    pub fn op_4e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_c(v);
@@ -909,7 +909,7 @@ impl Gb {
     }
 
     // 0x4F LD C,A
-    pub fn op_4f(&mut self) -> isize {
+    pub fn op_4f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_c(v);
@@ -917,7 +917,7 @@ impl Gb {
     }
 
     // 0x50 LD D,B
-    pub fn op_50(&mut self) -> isize {
+    pub fn op_50(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_d(v);
@@ -925,7 +925,7 @@ impl Gb {
     }
 
     // 0x51 LD D,C
-    pub fn op_51(&mut self) -> isize {
+    pub fn op_51(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_d(v);
@@ -933,7 +933,7 @@ impl Gb {
     }
 
     // 0x52 LD D,D
-    pub fn op_52(&mut self) -> isize {
+    pub fn op_52(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_d(v);
@@ -941,7 +941,7 @@ impl Gb {
     }
 
     // 0x53 LD D,E
-    pub fn op_53(&mut self) -> isize {
+    pub fn op_53(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_d(v);
@@ -949,7 +949,7 @@ impl Gb {
     }
 
     // 0x54 LD D,H
-    pub fn op_54(&mut self) -> isize {
+    pub fn op_54(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_d(v);
@@ -957,7 +957,7 @@ impl Gb {
     }
 
     // 0x55 LD D,L
-    pub fn op_55(&mut self) -> isize {
+    pub fn op_55(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_d(v);
@@ -965,7 +965,7 @@ impl Gb {
     }
 
     // 0x56 LD D,(HL)
-    pub fn op_56(&mut self) -> isize {
+    pub fn op_56(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_d(v);
@@ -973,7 +973,7 @@ impl Gb {
     }
 
     // 0x57 LD D,A
-    pub fn op_57(&mut self) -> isize {
+    pub fn op_57(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_d(v);
@@ -981,7 +981,7 @@ impl Gb {
     }
 
     // 0x58 LD E,B
-    pub fn op_58(&mut self) -> isize {
+    pub fn op_58(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_e(v);
@@ -989,7 +989,7 @@ impl Gb {
     }
 
     // 0x59 LD E,C
-    pub fn op_59(&mut self) -> isize {
+    pub fn op_59(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_e(v);
@@ -997,7 +997,7 @@ impl Gb {
     }
 
     // 0x5A LD E,D
-    pub fn op_5a(&mut self) -> isize {
+    pub fn op_5a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_e(v);
@@ -1005,7 +1005,7 @@ impl Gb {
     }
 
     // 0x5B LD E,E
-    pub fn op_5b(&mut self) -> isize {
+    pub fn op_5b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_e(v);
@@ -1013,7 +1013,7 @@ impl Gb {
     }
 
     // 0x5C LD E,H
-    pub fn op_5c(&mut self) -> isize {
+    pub fn op_5c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_e(v);
@@ -1021,7 +1021,7 @@ impl Gb {
     }
 
     // 0x5D LD E,L
-    pub fn op_5d(&mut self) -> isize {
+    pub fn op_5d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_e(v);
@@ -1029,7 +1029,7 @@ impl Gb {
     }
 
     // 0x5E LD E,(HL)
-    pub fn op_5e(&mut self) -> isize {
+    pub fn op_5e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_e(v);
@@ -1037,7 +1037,7 @@ impl Gb {
     }
 
     // 0x5F LD E,A
-    pub fn op_5f(&mut self) -> isize {
+    pub fn op_5f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_e(v);
@@ -1045,7 +1045,7 @@ impl Gb {
     }
 
     // 0x60 LD H,B
-    pub fn op_60(&mut self) -> isize {
+    pub fn op_60(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_h(v);
@@ -1053,7 +1053,7 @@ impl Gb {
     }
 
     // 0x61 LD H,C
-    pub fn op_61(&mut self) -> isize {
+    pub fn op_61(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_h(v);
@@ -1061,7 +1061,7 @@ impl Gb {
     }
 
     // 0x62 LD H,D
-    pub fn op_62(&mut self) -> isize {
+    pub fn op_62(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_h(v);
@@ -1069,7 +1069,7 @@ impl Gb {
     }
 
     // 0x63 LD H,E
-    pub fn op_63(&mut self) -> isize {
+    pub fn op_63(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_h(v);
@@ -1077,7 +1077,7 @@ impl Gb {
     }
 
     // 0x64 LD H,H
-    pub fn op_64(&mut self) -> isize {
+    pub fn op_64(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_h(v);
@@ -1085,7 +1085,7 @@ impl Gb {
     }
 
     // 0x65 LD H,L
-    pub fn op_65(&mut self) -> isize {
+    pub fn op_65(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_h(v);
@@ -1093,7 +1093,7 @@ impl Gb {
     }
 
     // 0x66 LD H,(HL)
-    pub fn op_66(&mut self) -> isize {
+    pub fn op_66(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_h(v);
@@ -1101,7 +1101,7 @@ impl Gb {
     }
 
     // 0x67 LD H,A
-    pub fn op_67(&mut self) -> isize {
+    pub fn op_67(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_h(v);
@@ -1109,7 +1109,7 @@ impl Gb {
     }
 
     // 0x68 LD L,B
-    pub fn op_68(&mut self) -> isize {
+    pub fn op_68(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_l(v);
@@ -1117,7 +1117,7 @@ impl Gb {
     }
 
     // 0x69 LD L,C
-    pub fn op_69(&mut self) -> isize {
+    pub fn op_69(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_l(v);
@@ -1125,7 +1125,7 @@ impl Gb {
     }
 
     // 0x6A LD L,D
-    pub fn op_6a(&mut self) -> isize {
+    pub fn op_6a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_l(v);
@@ -1133,7 +1133,7 @@ impl Gb {
     }
 
     // 0x6B LD L,E
-    pub fn op_6b(&mut self) -> isize {
+    pub fn op_6b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_l(v);
@@ -1141,7 +1141,7 @@ impl Gb {
     }
 
     // 0x6C LD L,H
-    pub fn op_6c(&mut self) -> isize {
+    pub fn op_6c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_l(v);
@@ -1149,7 +1149,7 @@ impl Gb {
     }
 
     // 0x6D LD L,L
-    pub fn op_6d(&mut self) -> isize {
+    pub fn op_6d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_l(v);
@@ -1157,7 +1157,7 @@ impl Gb {
     }
 
     // 0x6E LD L,(HL)
-    pub fn op_6e(&mut self) -> isize {
+    pub fn op_6e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_l(v);
@@ -1165,7 +1165,7 @@ impl Gb {
     }
 
     // 0x6F LD L,A
-    pub fn op_6f(&mut self) -> isize {
+    pub fn op_6f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_l(v);
@@ -1173,63 +1173,63 @@ impl Gb {
     }
 
     // 0x70 LD (HL),B
-    pub fn op_70(&mut self) -> isize {
+    pub fn op_70(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.b());
         8
     }
 
     // 0x71 LD (HL),C
-    pub fn op_71(&mut self) -> isize {
+    pub fn op_71(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.c());
         8
     }
 
     // 0x72 LD (HL),D
-    pub fn op_72(&mut self) -> isize {
+    pub fn op_72(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.d());
         8
     }
 
     // 0x73 LD (HL),E
-    pub fn op_73(&mut self) -> isize {
+    pub fn op_73(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.e());
         8
     }
 
     // 0x74 LD (HL),H
-    pub fn op_74(&mut self) -> isize {
+    pub fn op_74(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.h());
         8
     }
 
     // 0x75 LD (HL),L
-    pub fn op_75(&mut self) -> isize {
+    pub fn op_75(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.l());
         8
     }
 
     // 0x76 HALT
-    pub fn op_76(&mut self) -> isize {
+    pub fn op_76(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_halt();
         4
     }
 
     // 0x77 LD (HL),A
-    pub fn op_77(&mut self) -> isize {
+    pub fn op_77(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.set_cpu_memory_at_hl(self.cpu.a());
         8
     }
 
     // 0x78 LD A,B
-    pub fn op_78(&mut self) -> isize {
+    pub fn op_78(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.set_a(v);
@@ -1237,7 +1237,7 @@ impl Gb {
     }
 
     // 0x79 LD A,C
-    pub fn op_79(&mut self) -> isize {
+    pub fn op_79(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.set_a(v);
@@ -1245,7 +1245,7 @@ impl Gb {
     }
 
     // 0x7A LD A,D
-    pub fn op_7a(&mut self) -> isize {
+    pub fn op_7a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.set_a(v);
@@ -1253,7 +1253,7 @@ impl Gb {
     }
 
     // 0x7B LD A,E
-    pub fn op_7b(&mut self) -> isize {
+    pub fn op_7b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.set_a(v);
@@ -1261,7 +1261,7 @@ impl Gb {
     }
 
     // 0x7C LD A,H
-    pub fn op_7c(&mut self) -> isize {
+    pub fn op_7c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.set_a(v);
@@ -1269,7 +1269,7 @@ impl Gb {
     }
 
     // 0x7D LD A,L
-    pub fn op_7d(&mut self) -> isize {
+    pub fn op_7d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.set_a(v);
@@ -1277,7 +1277,7 @@ impl Gb {
     }
 
     // 0x7E LD A,(HL)
-    pub fn op_7e(&mut self) -> isize {
+    pub fn op_7e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.set_a(v);
@@ -1285,7 +1285,7 @@ impl Gb {
     }
 
     // 0x7F LD A,A
-    pub fn op_7f(&mut self) -> isize {
+    pub fn op_7f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.set_a(v);
@@ -1293,7 +1293,7 @@ impl Gb {
     }
 
     // 0x80 ADD A,B
-    pub fn op_80(&mut self) -> isize {
+    pub fn op_80(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_add_a(v, false);
@@ -1301,7 +1301,7 @@ impl Gb {
     }
 
     // 0x81 ADD A,C
-    pub fn op_81(&mut self) -> isize {
+    pub fn op_81(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_add_a(v, false);
@@ -1309,7 +1309,7 @@ impl Gb {
     }
 
     // 0x82 ADD A,D
-    pub fn op_82(&mut self) -> isize {
+    pub fn op_82(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_add_a(v, false);
@@ -1317,7 +1317,7 @@ impl Gb {
     }
 
     // 0x83 ADD A,E
-    pub fn op_83(&mut self) -> isize {
+    pub fn op_83(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_add_a(v, false);
@@ -1325,7 +1325,7 @@ impl Gb {
     }
 
     // 0x84 ADD A,H
-    pub fn op_84(&mut self) -> isize {
+    pub fn op_84(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_add_a(v, false);
@@ -1333,7 +1333,7 @@ impl Gb {
     }
 
     // 0x85 ADD A,L
-    pub fn op_85(&mut self) -> isize {
+    pub fn op_85(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_add_a(v, false);
@@ -1341,7 +1341,7 @@ impl Gb {
     }
 
     // 0x86 ADD A,(HL)
-    pub fn op_86(&mut self) -> isize {
+    pub fn op_86(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_add_a(v, false);
@@ -1349,7 +1349,7 @@ impl Gb {
     }
 
     // 0x87 ADD A,A
-    pub fn op_87(&mut self) -> isize {
+    pub fn op_87(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_add_a(v, false);
@@ -1357,7 +1357,7 @@ impl Gb {
     }
 
     // 0x88 ADC A,B
-    pub fn op_88(&mut self) -> isize {
+    pub fn op_88(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_add_a(v, true);
@@ -1365,7 +1365,7 @@ impl Gb {
     }
 
     // 0x89 ADC A,C
-    pub fn op_89(&mut self) -> isize {
+    pub fn op_89(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_add_a(v, true);
@@ -1373,7 +1373,7 @@ impl Gb {
     }
 
     // 0x8A ADC A,D
-    pub fn op_8a(&mut self) -> isize {
+    pub fn op_8a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_add_a(v, true);
@@ -1381,7 +1381,7 @@ impl Gb {
     }
 
     // 0x8B ADC A,E
-    pub fn op_8b(&mut self) -> isize {
+    pub fn op_8b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_add_a(v, true);
@@ -1389,7 +1389,7 @@ impl Gb {
     }
 
     // 0x8C ADC A,H
-    pub fn op_8c(&mut self) -> isize {
+    pub fn op_8c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_add_a(v, true);
@@ -1397,7 +1397,7 @@ impl Gb {
     }
 
     // 0x8D ADC A,L
-    pub fn op_8d(&mut self) -> isize {
+    pub fn op_8d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_add_a(v, true);
@@ -1405,7 +1405,7 @@ impl Gb {
     }
 
     // 0x8E ADC A,(HL)
-    pub fn op_8e(&mut self) -> isize {
+    pub fn op_8e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_add_a(v, true);
@@ -1413,7 +1413,7 @@ impl Gb {
     }
 
     // 0x8F ADC A,A
-    pub fn op_8f(&mut self) -> isize {
+    pub fn op_8f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_add_a(v, true);
@@ -1421,7 +1421,7 @@ impl Gb {
     }
 
     // 0x90 SUB A,B
-    pub fn op_90(&mut self) -> isize {
+    pub fn op_90(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_sub_a(v, false);
@@ -1429,7 +1429,7 @@ impl Gb {
     }
 
     // 0x91 SUB A,C
-    pub fn op_91(&mut self) -> isize {
+    pub fn op_91(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_sub_a(v, false);
@@ -1437,7 +1437,7 @@ impl Gb {
     }
 
     // 0x92 SUB A,D
-    pub fn op_92(&mut self) -> isize {
+    pub fn op_92(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_sub_a(v, false);
@@ -1445,7 +1445,7 @@ impl Gb {
     }
 
     // 0x93 SUB A,E
-    pub fn op_93(&mut self) -> isize {
+    pub fn op_93(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_sub_a(v, false);
@@ -1453,7 +1453,7 @@ impl Gb {
     }
 
     // 0x94 SUB A,H
-    pub fn op_94(&mut self) -> isize {
+    pub fn op_94(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_sub_a(v, false);
@@ -1461,7 +1461,7 @@ impl Gb {
     }
 
     // 0x95 SUB A,L
-    pub fn op_95(&mut self) -> isize {
+    pub fn op_95(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_sub_a(v, false);
@@ -1469,7 +1469,7 @@ impl Gb {
     }
 
     // 0x96 SUB A,(HL)
-    pub fn op_96(&mut self) -> isize {
+    pub fn op_96(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_sub_a(v, false);
@@ -1477,7 +1477,7 @@ impl Gb {
     }
 
     // 0x97 SUB A,A
-    pub fn op_97(&mut self) -> isize {
+    pub fn op_97(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_sub_a(v, false);
@@ -1485,7 +1485,7 @@ impl Gb {
     }
 
     // 0x98 SBC A,B
-    pub fn op_98(&mut self) -> isize {
+    pub fn op_98(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_sub_a(v, true);
@@ -1493,7 +1493,7 @@ impl Gb {
     }
 
     // 0x99 SBC A,C
-    pub fn op_99(&mut self) -> isize {
+    pub fn op_99(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_sub_a(v, true);
@@ -1501,7 +1501,7 @@ impl Gb {
     }
 
     // 0x9A SBC A,D
-    pub fn op_9a(&mut self) -> isize {
+    pub fn op_9a(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_sub_a(v, true);
@@ -1509,7 +1509,7 @@ impl Gb {
     }
 
     // 0x9B SBC A,E
-    pub fn op_9b(&mut self) -> isize {
+    pub fn op_9b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_sub_a(v, true);
@@ -1517,7 +1517,7 @@ impl Gb {
     }
 
     // 0x9C SBC A,H
-    pub fn op_9c(&mut self) -> isize {
+    pub fn op_9c(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_sub_a(v, true);
@@ -1525,7 +1525,7 @@ impl Gb {
     }
 
     // 0x9D SBC A,L
-    pub fn op_9d(&mut self) -> isize {
+    pub fn op_9d(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_sub_a(v, true);
@@ -1533,7 +1533,7 @@ impl Gb {
     }
 
     // 0x9E SBC A,(HL)
-    pub fn op_9e(&mut self) -> isize {
+    pub fn op_9e(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_sub_a(v, true);
@@ -1541,7 +1541,7 @@ impl Gb {
     }
 
     // 0x9F SBC A,A
-    pub fn op_9f(&mut self) -> isize {
+    pub fn op_9f(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_sub_a(v, true);
@@ -1549,7 +1549,7 @@ impl Gb {
     }
 
     // 0xA0 AND A,B
-    pub fn op_a0(&mut self) -> isize {
+    pub fn op_a0(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_and_a(v);
@@ -1557,7 +1557,7 @@ impl Gb {
     }
 
     // 0xA1 AND A,C
-    pub fn op_a1(&mut self) -> isize {
+    pub fn op_a1(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_and_a(v);
@@ -1565,7 +1565,7 @@ impl Gb {
     }
 
     // 0xA2 AND A,D
-    pub fn op_a2(&mut self) -> isize {
+    pub fn op_a2(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_and_a(v);
@@ -1573,7 +1573,7 @@ impl Gb {
     }
 
     // 0xA3 AND A,E
-    pub fn op_a3(&mut self) -> isize {
+    pub fn op_a3(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_and_a(v);
@@ -1581,7 +1581,7 @@ impl Gb {
     }
 
     // 0xA4 AND A,H
-    pub fn op_a4(&mut self) -> isize {
+    pub fn op_a4(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_and_a(v);
@@ -1589,7 +1589,7 @@ impl Gb {
     }
 
     // 0xA5 AND A,L
-    pub fn op_a5(&mut self) -> isize {
+    pub fn op_a5(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_and_a(v);
@@ -1597,7 +1597,7 @@ impl Gb {
     }
 
     // 0xA6 AND A,(HL)
-    pub fn op_a6(&mut self) -> isize {
+    pub fn op_a6(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_and_a(v);
@@ -1605,7 +1605,7 @@ impl Gb {
     }
 
     // 0xA7 AND A,A
-    pub fn op_a7(&mut self) -> isize {
+    pub fn op_a7(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_and_a(v);
@@ -1613,7 +1613,7 @@ impl Gb {
     }
 
     // 0xA8 XOR A,B
-    pub fn op_a8(&mut self) -> isize {
+    pub fn op_a8(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_xor_a(v);
@@ -1621,7 +1621,7 @@ impl Gb {
     }
 
     // 0xA9 XOR A,C
-    pub fn op_a9(&mut self) -> isize {
+    pub fn op_a9(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_xor_a(v);
@@ -1629,7 +1629,7 @@ impl Gb {
     }
 
     // 0xAA XOR A,D
-    pub fn op_aa(&mut self) -> isize {
+    pub fn op_aa(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_xor_a(v);
@@ -1637,7 +1637,7 @@ impl Gb {
     }
 
     // 0xAB XOR A,E
-    pub fn op_ab(&mut self) -> isize {
+    pub fn op_ab(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_xor_a(v);
@@ -1645,7 +1645,7 @@ impl Gb {
     }
 
     // 0xAC XOR A,H
-    pub fn op_ac(&mut self) -> isize {
+    pub fn op_ac(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_xor_a(v);
@@ -1653,7 +1653,7 @@ impl Gb {
     }
 
     // 0xAD XOR A,L
-    pub fn op_ad(&mut self) -> isize {
+    pub fn op_ad(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_xor_a(v);
@@ -1661,7 +1661,7 @@ impl Gb {
     }
 
     // 0xAE XOR A,(HL)
-    pub fn op_ae(&mut self) -> isize {
+    pub fn op_ae(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_xor_a(v);
@@ -1669,7 +1669,7 @@ impl Gb {
     }
 
     // 0xAF XOR A,A
-    pub fn op_af(&mut self) -> isize {
+    pub fn op_af(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_xor_a(v);
@@ -1677,7 +1677,7 @@ impl Gb {
     }
 
     // 0xB0 OR A,B
-    pub fn op_b0(&mut self) -> isize {
+    pub fn op_b0(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_or_a(v);
@@ -1685,7 +1685,7 @@ impl Gb {
     }
 
     // 0xB1 OR A,C
-    pub fn op_b1(&mut self) -> isize {
+    pub fn op_b1(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_or_a(v);
@@ -1693,7 +1693,7 @@ impl Gb {
     }
 
     // 0xB2 OR A,D
-    pub fn op_b2(&mut self) -> isize {
+    pub fn op_b2(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_or_a(v);
@@ -1701,7 +1701,7 @@ impl Gb {
     }
 
     // 0xB3 OR A,E
-    pub fn op_b3(&mut self) -> isize {
+    pub fn op_b3(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_or_a(v);
@@ -1709,7 +1709,7 @@ impl Gb {
     }
 
     // 0xB4 OR A,H
-    pub fn op_b4(&mut self) -> isize {
+    pub fn op_b4(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_or_a(v);
@@ -1717,7 +1717,7 @@ impl Gb {
     }
 
     // 0xB5 OR A,L
-    pub fn op_b5(&mut self) -> isize {
+    pub fn op_b5(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_or_a(v);
@@ -1725,7 +1725,7 @@ impl Gb {
     }
 
     // 0xB6 OR A,(HL)
-    pub fn op_b6(&mut self) -> isize {
+    pub fn op_b6(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_or_a(v);
@@ -1733,7 +1733,7 @@ impl Gb {
     }
 
     // 0xB7 OR A,A
-    pub fn op_b7(&mut self) -> isize {
+    pub fn op_b7(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_or_a(v);
@@ -1741,7 +1741,7 @@ impl Gb {
     }
 
     // 0xB8 CP A,B
-    pub fn op_b8(&mut self) -> isize {
+    pub fn op_b8(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.b();
         self.cpu.cpu_cp_a(v);
@@ -1749,7 +1749,7 @@ impl Gb {
     }
 
     // 0xB9 CP A,C
-    pub fn op_b9(&mut self) -> isize {
+    pub fn op_b9(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.c();
         self.cpu.cpu_cp_a(v);
@@ -1757,7 +1757,7 @@ impl Gb {
     }
 
     // 0xBA CP A,D
-    pub fn op_ba(&mut self) -> isize {
+    pub fn op_ba(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.d();
         self.cpu.cpu_cp_a(v);
@@ -1765,7 +1765,7 @@ impl Gb {
     }
 
     // 0xBB CP A,E
-    pub fn op_bb(&mut self) -> isize {
+    pub fn op_bb(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.e();
         self.cpu.cpu_cp_a(v);
@@ -1773,7 +1773,7 @@ impl Gb {
     }
 
     // 0xBC CP A,H
-    pub fn op_bc(&mut self) -> isize {
+    pub fn op_bc(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.h();
         self.cpu.cpu_cp_a(v);
@@ -1781,7 +1781,7 @@ impl Gb {
     }
 
     // 0xBD CP A,L
-    pub fn op_bd(&mut self) -> isize {
+    pub fn op_bd(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.l();
         self.cpu.cpu_cp_a(v);
@@ -1789,7 +1789,7 @@ impl Gb {
     }
 
     // 0xBE CP A,(HL)
-    pub fn op_be(&mut self) -> isize {
+    pub fn op_be(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu_memory_at_hl();
         self.cpu.cpu_cp_a(v);
@@ -1797,7 +1797,7 @@ impl Gb {
     }
 
     // 0xBF CP A,A
-    pub fn op_bf(&mut self) -> isize {
+    pub fn op_bf(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.cpu.a();
         self.cpu.cpu_cp_a(v);
@@ -1805,7 +1805,7 @@ impl Gb {
     }
 
     // 0xC0 RET NZ
-    pub fn op_c0(&mut self) -> isize {
+    pub fn op_c0(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if !self.cpu.fz() {
             self.mem_tick_components(4, true, false);
@@ -1816,14 +1816,14 @@ impl Gb {
     }
 
     // 0xC1 POP BC
-    pub fn op_c1(&mut self) -> isize {
+    pub fn op_c1(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.bc = self.cpu_pop16();
         12
     }
 
     // 0xC2 JP NZ,u16
-    pub fn op_c2(&mut self) -> isize {
+    pub fn op_c2(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if !self.cpu.fz() {
@@ -1835,7 +1835,7 @@ impl Gb {
     }
 
     // 0xC3 JP u16
-    pub fn op_c3(&mut self) -> isize {
+    pub fn op_c3(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         self.cpu.wl_jp_back(u16);
@@ -1844,7 +1844,7 @@ impl Gb {
     }
 
     // 0xC4 CALL NZ,u16
-    pub fn op_c4(&mut self) -> isize {
+    pub fn op_c4(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if !self.cpu.fz() {
@@ -1856,23 +1856,23 @@ impl Gb {
     }
 
     // 0xC5 PUSH BC
-    pub fn op_c5(&mut self) -> isize {
+    pub fn op_c5(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.bc);
         16
     }
 
     // 0xC6 ADD A,u8
-    pub fn op_c6(&mut self) -> isize {
+    pub fn op_c6(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_add_a(v, false);
         8
     }
 
     // 0xC7 RST 0x00
-    pub fn op_c7(&mut self) -> isize {
+    pub fn op_c7(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0000u16;
@@ -1880,7 +1880,7 @@ impl Gb {
     }
 
     // 0xC8 RET Z
-    pub fn op_c8(&mut self) -> isize {
+    pub fn op_c8(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if self.cpu.fz() {
             self.mem_tick_components(4, true, false);
@@ -1891,14 +1891,14 @@ impl Gb {
     }
 
     // 0xC9 RET
-    pub fn op_c9(&mut self) -> isize {
+    pub fn op_c9(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.pc = self.cpu_pop16();
         16
     }
 
     // 0xCA JP Z,u16
-    pub fn op_ca(&mut self) -> isize {
+    pub fn op_ca(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if self.cpu.fz() {
@@ -1910,14 +1910,14 @@ impl Gb {
     }
 
     // 0xCB PREFIX CB
-    pub fn op_cb(&mut self) -> isize {
+    pub fn op_cb(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let cb_op = self.mem_read(self.cpu.pc as isize);
+        let cb_op = self.mem_read(self.cpu.pc);
         CB_PREFIXED[cb_op as usize](self)
     }
 
     // 0xCC CALL Z,u16
-    pub fn op_cc(&mut self) -> isize {
+    pub fn op_cc(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if self.cpu.fz() {
@@ -1929,7 +1929,7 @@ impl Gb {
     }
 
     // 0xCD CALL u16
-    pub fn op_cd(&mut self) -> isize {
+    pub fn op_cd(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         self.cpu_push16(self.cpu.pc);
@@ -1938,16 +1938,16 @@ impl Gb {
     }
 
     // 0xCE ADC A,u8
-    pub fn op_ce(&mut self) -> isize {
+    pub fn op_ce(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_add_a(v, true);
         8
     }
 
     // 0xCF RST 0x08
-    pub fn op_cf(&mut self) -> isize {
+    pub fn op_cf(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0008u16;
@@ -1955,7 +1955,7 @@ impl Gb {
     }
 
     // 0xD0 RET NC
-    pub fn op_d0(&mut self) -> isize {
+    pub fn op_d0(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if !self.cpu.fc() {
             self.mem_tick_components(4, true, false);
@@ -1966,14 +1966,14 @@ impl Gb {
     }
 
     // 0xD1 POP DE
-    pub fn op_d1(&mut self) -> isize {
+    pub fn op_d1(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.de = self.cpu_pop16();
         12
     }
 
     // 0xD2 JP NC,u16
-    pub fn op_d2(&mut self) -> isize {
+    pub fn op_d2(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if !self.cpu.fc() {
@@ -1985,13 +1985,13 @@ impl Gb {
     }
 
     // 0xD3 UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_d3(&mut self) -> isize {
+    pub fn op_d3(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xD4 CALL NC,u16
-    pub fn op_d4(&mut self) -> isize {
+    pub fn op_d4(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if !self.cpu.fc() {
@@ -2003,23 +2003,23 @@ impl Gb {
     }
 
     // 0xD5 PUSH DE
-    pub fn op_d5(&mut self) -> isize {
+    pub fn op_d5(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.de);
         16
     }
 
     // 0xD6 SUB A,u8
-    pub fn op_d6(&mut self) -> isize {
+    pub fn op_d6(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_sub_a(v, false);
         8
     }
 
     // 0xD7 RST 0x10
-    pub fn op_d7(&mut self) -> isize {
+    pub fn op_d7(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0010u16;
@@ -2027,7 +2027,7 @@ impl Gb {
     }
 
     // 0xD8 RET C
-    pub fn op_d8(&mut self) -> isize {
+    pub fn op_d8(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if self.cpu.fc() {
             self.mem_tick_components(4, true, false);
@@ -2038,7 +2038,7 @@ impl Gb {
     }
 
     // 0xD9 RETI
-    pub fn op_d9(&mut self) -> isize {
+    pub fn op_d9(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.ime = true;
         self.cpu.pc = self.cpu_pop16();
@@ -2046,7 +2046,7 @@ impl Gb {
     }
 
     // 0xDA JP C,u16
-    pub fn op_da(&mut self) -> isize {
+    pub fn op_da(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if self.cpu.fc() {
@@ -2058,13 +2058,13 @@ impl Gb {
     }
 
     // 0xDB UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_db(&mut self) -> isize {
+    pub fn op_db(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xDC CALL C,u16
-    pub fn op_dc(&mut self) -> isize {
+    pub fn op_dc(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
         if self.cpu.fc() {
@@ -2076,22 +2076,22 @@ impl Gb {
     }
 
     // 0xDD UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_dd(&mut self) -> isize {
+    pub fn op_dd(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xDE SBC A,u8
-    pub fn op_de(&mut self) -> isize {
+    pub fn op_de(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_sub_a(v, true);
         8
     }
 
     // 0xDF RST 0x18
-    pub fn op_df(&mut self) -> isize {
+    pub fn op_df(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0018u16;
@@ -2099,58 +2099,58 @@ impl Gb {
     }
 
     // 0xE0 LD (0xFF00+u8),A
-    pub fn op_e0(&mut self) -> isize {
+    pub fn op_e0(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as u16;
+        let offset = self.mem_read(self.cpu.pc) as u16;
         self.cpu.cpu_inc_pc();
-        self.mem_write((0xFF00u16 + offset) as isize, self.cpu.a());
+        self.mem_write(0xFF00u16 + offset, self.cpu.a());
         12
     }
 
     // 0xE1 POP HL
-    pub fn op_e1(&mut self) -> isize {
+    pub fn op_e1(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.hl = self.cpu_pop16();
         12
     }
 
     // 0xE2 LD (0xFF00+C),A
-    pub fn op_e2(&mut self) -> isize {
+    pub fn op_e2(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.mem_write((0xFF00u16 + self.cpu.c() as u16) as isize, self.cpu.a());
+        self.mem_write(0xFF00u16 + self.cpu.c() as u16, self.cpu.a());
         8
     }
 
     // 0xE3 UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_e3(&mut self) -> isize {
+    pub fn op_e3(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xE4 UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_e4(&mut self) -> isize {
+    pub fn op_e4(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xE5 PUSH HL
-    pub fn op_e5(&mut self) -> isize {
+    pub fn op_e5(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.hl);
         16
     }
 
     // 0xE6 AND A,u8
-    pub fn op_e6(&mut self) -> isize {
+    pub fn op_e6(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_and_a(v);
         8
     }
 
     // 0xE7 RST 0x20
-    pub fn op_e7(&mut self) -> isize {
+    pub fn op_e7(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0020u16;
@@ -2158,12 +2158,12 @@ impl Gb {
     }
 
     // 0xE8 ADD SP,i8
-    pub fn op_e8(&mut self) -> isize {
+    pub fn op_e8(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let raw = self.mem_read(self.cpu.pc as isize);
+        let raw = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         let offset = raw as i8;
-        let r = (self.cpu.sp as isize + offset as isize) as u16;
+        let r = self.cpu.sp.wrapping_add_signed(offset as i16);
         let fl = ((self.cpu.sp & 0x000Fu16) + (raw as u16 & 0x000Fu16)) > 0x000Fu16;
         self.cpu.set_fh(fl);
         let fl = ((self.cpu.sp & 0x00FFu16) + (raw as u16 & 0x00FFu16)) > 0x00FFu16;
@@ -2175,34 +2175,34 @@ impl Gb {
     }
 
     // 0xE9 JP HL
-    pub fn op_e9(&mut self) -> isize {
+    pub fn op_e9(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.pc = self.cpu.hl;
         4
     }
 
     // 0xEA LD (u16),A
-    pub fn op_ea(&mut self) -> isize {
+    pub fn op_ea(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
-        self.mem_write(u16 as isize, self.cpu.a());
+        self.mem_write(u16, self.cpu.a());
         16
     }
 
     // 0xEB UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_eb(&mut self) -> isize {
+    pub fn op_eb(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xEC UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_ec(&mut self) -> isize {
+    pub fn op_ec(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xED UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_ed(&mut self) -> isize {
+    pub fn op_ed(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         #[cfg(feature = "test_harness")]
         {
@@ -2226,16 +2226,16 @@ impl Gb {
     }
 
     // 0xEE XOR A,u8
-    pub fn op_ee(&mut self) -> isize {
+    pub fn op_ee(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_xor_a(v);
         8
     }
 
     // 0xEF RST 0x28
-    pub fn op_ef(&mut self) -> isize {
+    pub fn op_ef(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0028u16;
@@ -2243,61 +2243,61 @@ impl Gb {
     }
 
     // 0xF0 LD A,(0xFF00+u8)
-    pub fn op_f0(&mut self) -> isize {
+    pub fn op_f0(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let offset = self.mem_read(self.cpu.pc as isize) as u16;
+        let offset = self.mem_read(self.cpu.pc) as u16;
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read((0xFF00u16 + offset) as isize);
+        let v = self.mem_read(0xFF00u16 + offset);
         self.cpu.set_a(v);
         12
     }
 
     // 0xF1 POP AF
-    pub fn op_f1(&mut self) -> isize {
+    pub fn op_f1(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.af = self.cpu_pop16() & 0xFFF0u16;
         12
     }
 
     // 0xF2 LD A,(0xFF00+C)
-    pub fn op_f2(&mut self) -> isize {
+    pub fn op_f2(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read((0xFF00u16 + self.cpu.c() as u16) as isize);
+        let v = self.mem_read(0xFF00u16 + self.cpu.c() as u16);
         self.cpu.set_a(v);
         8
     }
 
     // 0xF3 DI
-    pub fn op_f3(&mut self) -> isize {
+    pub fn op_f3(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.ime = false;
         4
     }
 
     // 0xF4 UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_f4(&mut self) -> isize {
+    pub fn op_f4(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xF5 PUSH AF
-    pub fn op_f5(&mut self) -> isize {
+    pub fn op_f5(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.af);
         16
     }
 
     // 0xF6 OR A,u8
-    pub fn op_f6(&mut self) -> isize {
+    pub fn op_f6(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_or_a(v);
         8
     }
 
     // 0xF7 RST 0x30
-    pub fn op_f7(&mut self) -> isize {
+    pub fn op_f7(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0030u16;
@@ -2305,12 +2305,12 @@ impl Gb {
     }
 
     // 0xF8 LD HL,SP+i8
-    pub fn op_f8(&mut self) -> isize {
+    pub fn op_f8(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let raw = self.mem_read(self.cpu.pc as isize);
+        let raw = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         let offset = raw as i8;
-        let r = (self.cpu.sp as isize + offset as isize) as u16;
+        let r = self.cpu.sp.wrapping_add_signed(offset as i16);
         let fl = ((self.cpu.sp & 0x000Fu16) + (raw as u16 & 0x000Fu16)) > 0x000Fu16;
         self.cpu.set_fh(fl);
         let fl = ((self.cpu.sp & 0x00FFu16) + (raw as u16 & 0x00FFu16)) > 0x00FFu16;
@@ -2322,51 +2322,51 @@ impl Gb {
     }
 
     // 0xF9 LD SP,HL
-    pub fn op_f9(&mut self) -> isize {
+    pub fn op_f9(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu.sp = self.cpu.hl;
         8
     }
 
     // 0xFA LD A,(u16)
-    pub fn op_fa(&mut self) -> isize {
+    pub fn op_fa(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let u16 = self.cpu_read_u16();
-        let v = self.mem_read_data(u16 as isize);
+        let v = self.mem_read_data(u16);
         self.cpu.set_a(v);
         16
     }
 
     // 0xFB EI (enable interrupts, delayed by one instruction via scheduler)
-    pub fn op_fb(&mut self) -> isize {
+    pub fn op_fb(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.scheduler.schedule_gb(4, etIME);
         4
     }
 
     // 0xFC UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_fc(&mut self) -> isize {
+    pub fn op_fc(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xFD UNDEFINED — locks the CPU up (Pan Docs); see cpu_lock
-    pub fn op_fd(&mut self) -> isize {
+    pub fn op_fd(&mut self) -> u32 {
         self.cpu.cpu_lock();
         4
     }
 
     // 0xFE CP A,u8
-    pub fn op_fe(&mut self) -> isize {
+    pub fn op_fe(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        let v = self.mem_read(self.cpu.pc as isize);
+        let v = self.mem_read(self.cpu.pc);
         self.cpu.cpu_inc_pc();
         self.cpu.cpu_cp_a(v);
         8
     }
 
     // 0xFF RST 0x38
-    pub fn op_ff(&mut self) -> isize {
+    pub fn op_ff(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.cpu_push16(self.cpu.pc);
         self.cpu.pc = 0x0038u16;
@@ -2374,7 +2374,7 @@ impl Gb {
     }
 }
 
-pub static UNPREFIXED: [fn(&mut Gb) -> isize; 256] = [
+pub static UNPREFIXED: [fn(&mut Gb) -> u32; 256] = [
     Gb::op_00,
     Gb::op_01,
     Gb::op_02,

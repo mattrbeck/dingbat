@@ -206,7 +206,7 @@ knob!(SPEED_SWITCH_DIV_SLOW_BIT: isize = 9);
 knob!(SPEED_SWITCH_DIV_RESET_T: isize = 8);
 
 impl GbTimer {
-    pub fn timer_read(&self, idx: isize) -> u8 {
+    pub fn timer_read(&self, idx: u16) -> u8 {
         // PORT: dropped when defined(gb_div_read_trace)
         match idx {
             0xFF04 => (self.tdiv >> 8) as u8,
@@ -219,7 +219,7 @@ impl GbTimer {
 }
 
 impl Gb {
-    pub fn timer_write(&mut self, idx: isize, val: u8) {
+    pub fn timer_write(&mut self, idx: u16, val: u8) {
         match idx {
             0xFF04 => {
                 let apu_before = (self.timer.tdiv >> self.apu_div_bit()) & 1;

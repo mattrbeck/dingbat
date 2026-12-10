@@ -83,7 +83,7 @@ impl GbCpu {
 
 impl Gb {
     #[inline(always)]
-    pub fn operand<const R: isize>(&mut self) -> u8 {
+    pub fn operand<const R: u8>(&mut self) -> u8 {
         if R == 0 {
             self.cpu.b()
         } else if R == 1 {
@@ -105,7 +105,7 @@ impl Gb {
 
     /// Nim `operand=`.
     #[inline(always)]
-    pub fn set_operand<const R: isize>(&mut self, val: u8) {
+    pub fn set_operand<const R: u8>(&mut self, val: u8) {
         if R == 0 {
             self.cpu.set_b(val);
         } else if R == 1 {
@@ -125,7 +125,7 @@ impl Gb {
         }
     }
 
-    pub fn cb_rot<const OP: isize, const R: isize>(&mut self) -> isize {
+    pub fn cb_rot<const OP: u8, const R: u8>(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let res = if OP == 0 {
             let v = self.operand::<R>();
@@ -156,7 +156,7 @@ impl Gb {
         if R == 6 { 16 } else { 8 }
     }
 
-    pub fn cb_bit<const N: isize, const R: isize>(&mut self) -> isize {
+    pub fn cb_bit<const N: u8, const R: u8>(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.operand::<R>();
         self.cpu.set_fz((v & (1u8 << N)) == 0);
@@ -165,14 +165,14 @@ impl Gb {
         if R == 6 { 12 } else { 8 }
     }
 
-    pub fn cb_res<const N: isize, const R: isize>(&mut self) -> isize {
+    pub fn cb_res<const N: u8, const R: u8>(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.operand::<R>() & !(1u8 << N);
         self.set_operand::<R>(v);
         if R == 6 { 16 } else { 8 }
     }
 
-    pub fn cb_set<const N: isize, const R: isize>(&mut self) -> isize {
+    pub fn cb_set<const N: u8, const R: u8>(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         let v = self.operand::<R>() | (1u8 << N);
         self.set_operand::<R>(v);
@@ -182,7 +182,7 @@ impl Gb {
 
 // Dispatch table: Nim builds it with the cbLutBuilder macro from the decode
 // grid; written out here, entry i = <quadrant handler>::<(i >> 3) & 7, i & 7>.
-pub static CB_PREFIXED: [fn(&mut Gb) -> isize; 256] = [
+pub static CB_PREFIXED: [fn(&mut Gb) -> u32; 256] = [
     Gb::cb_rot::<0, 0>,
     Gb::cb_rot::<0, 1>,
     Gb::cb_rot::<0, 2>,

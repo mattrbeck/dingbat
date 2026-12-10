@@ -84,7 +84,7 @@ impl Gb {
 
     pub fn cpu_memory_at_hl(&mut self) -> u8 {
         if self.cpu.cached_hl < 0 {
-            self.cpu.cached_hl = self.mem_read_data(self.cpu.hl as isize) as isize;
+            self.cpu.cached_hl = self.mem_read_data(self.cpu.hl) as isize;
         }
         self.cpu.cached_hl as u8
     }
@@ -92,7 +92,7 @@ impl Gb {
     /// Nim `cpu_memory_at_hl=`.
     pub fn set_cpu_memory_at_hl(&mut self, val: u8) {
         self.cpu.cached_hl = val as isize;
-        self.mem_write(self.cpu.hl as isize, val);
+        self.mem_write(self.cpu.hl, val);
     }
 }
 
@@ -138,46 +138,55 @@ pub const VDMA_ONE_MCYCLE_OPS: [u64; 4] = {
     ops
 };
 
+/// Where a CPU hands the bus to an owed HBlank block: the HALT of the
+/// HDMA_HALT_REQ = 0 control build, the end of an opcode fetch, or an
+/// instruction boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum HandOver {
+    Halt,
+    Fetch,
+    Boundary,
+}
+
 impl Gb {
-    pub fn vdma_bus_residue(&mut self, fetch_addr: isize, opcode: u8) -> i16 {
+    pub fn vdma_bus_residue(&mut self, fetch_addr: Option<u16>, opcode: u8) -> i16 {
         // What the cartridge bus carried the M-cycle before a VRAM DMA takes it,
         // as `byte + 1`, 0 = undriven.
         let mem = &self.memory;
         if mem.dma_busy && mem.dma_bus == dbExternal as u8 {
             mem.dma_latch as i16 + 1
-        } else if fetch_addr >= 0 && (fetch_addr < 0x8000 || (0xA000..=0xBFFF).contains(&fetch_addr)) {
+        } else if fetch_addr.is_some_and(|a| a < 0x8000 || (0xA000..=0xBFFF).contains(&a)) {
             opcode as i16 + 1
         } else {
             0i16
         }
     }
 
-    pub fn vdma_hand_over_residue(&mut self, pc: u16, opcode: u8, point: isize) -> i16 {
-        let fa = if point == 1 {
-            pc as isize
+    pub fn vdma_hand_over_residue(&mut self, pc: u16, opcode: u8, point: HandOver) -> i16 {
+        let fa = if point == HandOver::Fetch {
+            Some(pc)
         } else if (VDMA_ONE_MCYCLE_OPS[(opcode >> 6) as usize] >> (opcode & 63)) & 1 != 0 {
-            pc as isize - 1
+            pc.checked_sub(1)
         } else {
-            -1
+            None
         };
         self.vdma_bus_residue(fa, opcode)
     }
 
-    /// An owed HBlank block taking the bus at a CPU hand-over point: end of an
-    /// opcode fetch (`point` 1), an instruction boundary (2), or the HALT of the
-    /// HDMA_HALT_REQ = 0 control build (0). Nim defaults: pc = 0, opcode = 0,
-    /// point = 0.
+    /// An owed HBlank block taking the bus at a CPU hand-over point. Nim
+    /// defaults: pc = 0, opcode = 0, point = Halt.
     #[inline(never)]
-    pub fn hdma_grant(&mut self, slack: i32, pc: u16, opcode: u8, point: isize) {
+    pub fn hdma_grant(&mut self, slack: i32, pc: u16, opcode: u8, point: HandOver) {
         if GDMA_GRANT_FETCH != 0 {
             if self.gdma_req {
-                if point != 1 {
+                if point != HandOver::Fetch {
                     return;
                 }
                 self.gdma_req = false;
                 self.ppu.hdma_block_due = false;
                 if VDMA_BUS_RESIDUE != 0 {
-                    self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, 1);
+                    self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, HandOver::Fetch);
                 }
                 self.ppu_run_gdma();
                 if VDMA_BUS_RESIDUE != 0 {
@@ -197,12 +206,12 @@ impl Gb {
             if self.ppu.cycle_counter + slack >= self.ppu.hdma_due_deadline || (start_req && !hblank) {
                 self.hdma_start_req = false;
                 if VDMA_BUS_RESIDUE != 0 {
-                    if point != 0 {
+                    if point != HandOver::Halt {
                         self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, point);
                     }
                 }
                 if HDMA_BOUNDARY_ACQUIRE != 0 {
-                    self.hdma_boundary_grant = point == 2;
+                    self.hdma_boundary_grant = point == HandOver::Boundary;
                 }
                 self.ppu_step_hdma(HDMA_GRANT_FETCH_HOLD, true);
                 if HDMA_BOUNDARY_ACQUIRE != 0 {
@@ -258,7 +267,7 @@ impl Gb {
                     }
                 } else {
                     if self.ppu.hdma_block_due && self.ppu.hdma_due_deadline != i32::MAX {
-                        self.hdma_grant(HDMA_GRANT_FETCH_DOTS as i32, 0u16, 0u8, 0);
+                        self.hdma_grant(HDMA_GRANT_FETCH_DOTS as i32, 0u16, 0u8, HandOver::Halt);
                     }
                 }
             }
@@ -306,8 +315,8 @@ impl Gb {
                 waits -= 4;
                 if self.ppu.hdma_block_due {
                     let pc = self.cpu.pc;
-                    let op = self.read_byte(self.cpu.pc as isize);
-                    self.hdma_grant(0, pc, op, 1);
+                    let op = self.read_byte(self.cpu.pc);
+                    self.hdma_grant(0, pc, op, HandOver::Fetch);
                 }
             }
         }
@@ -315,14 +324,13 @@ impl Gb {
         self.oam_bug_if(self.cpu.sp, obIdu);
         self.mem_tick_components(4, true, false);
         self.cpu.sp = self.cpu.sp - 1;
-        self.mem_write(self.cpu.sp as isize, (self.cpu.pc >> 8) as u8);
+        self.mem_write(self.cpu.sp, (self.cpu.pc >> 8) as u8);
         // The line is chosen between the push bytes, not at the clear.
         let interrupt = self.interrupts.highest_priority();
         self.cpu.sp = self.cpu.sp - 1;
         self.cpu.pc = interrupt;
         let sample_t = if self.memory.current_speed == 1 { IRQ_SAMPLE_T_DS } else { IRQ_SAMPLE_T };
-        let rest =
-            self.mem_write_head(self.cpu.sp as isize, (pushed_pc & 0xFF) as u8, sample_t - 4 * DISPATCH_PUSH_MCYCLE);
+        let rest = self.mem_write_head(self.cpu.sp, (pushed_pc & 0xFF) as u8, sample_t - 4 * DISPATCH_PUSH_MCYCLE);
         self.interrupts.clear_interrupt(interrupt);
         let cpu_line = interrupt == INT_TIMER || interrupt == INT_SERIAL;
         let clear_t = sample_t + (if cpu_line && self.cgb_enabled { IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD } else { 0 });
@@ -503,7 +511,7 @@ impl Gb {
         if HDMA_GRANT_FETCH_DOTS >= 0 {
             // Hand-over point 1: end of the opcode fetch.
             if self.ppu.hdma_block_due {
-                self.hdma_grant(0, self.cpu.pc, opcode, 1);
+                self.hdma_grant(0, self.cpu.pc, opcode, HandOver::Fetch);
             }
         }
         if STAT_M0_TAIL_MAX_MC != 0 {
@@ -515,7 +523,12 @@ impl Gb {
         if HDMA_GRANT_FETCH_DOTS >= 0 {
             // Hand-over point 2: the instruction boundary, BEFORE handle_interrupts.
             if self.ppu.hdma_block_due {
-                self.hdma_grant((HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32, self.cpu.pc, opcode, 2);
+                self.hdma_grant(
+                    (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32,
+                    self.cpu.pc,
+                    opcode,
+                    HandOver::Boundary,
+                );
             }
         }
         if HDMA_STEAL_DELAY_M != 0 && HDMA_STEAL_LEAD_DOTS < 0 && HDMA_GRANT_FETCH_DOTS < 0 {
@@ -536,7 +549,7 @@ impl Gb {
 
     /// The byte a HALT's or STOP's execute cycle latched, run as an opcode with no
     /// read and no PC step; returns its T-count, the first M-cycle already run.
-    pub fn cpu_latched_op(&mut self) -> isize {
+    pub fn cpu_latched_op(&mut self) -> u32 {
         self.memory.mem_reset_cycle_count();
         self.mem_tick_components(4, true, false);
         self.hdma_absorb = false;
@@ -551,7 +564,12 @@ impl Gb {
         self.cpu.cached_hl = -1;
         self.mem_tick_extra(cycles_taken);
         if self.ppu.hdma_block_due {
-            self.hdma_grant((HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32, self.cpu.pc, self.hdma_latch, 2);
+            self.hdma_grant(
+                (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32,
+                self.cpu.pc,
+                self.hdma_latch,
+                HandOver::Boundary,
+            );
         }
         self.handle_interrupts();
     }
@@ -567,7 +585,7 @@ impl Gb {
         // PORT: dropped when defined(gb_halt_trace)
         if CGB_HALT_EXIT_MCYCLES != 0 {
             if self.cgb_enabled {
-                self.mem_tick_extra(4 * CGB_HALT_EXIT_MCYCLES);
+                self.mem_tick_extra((4 * CGB_HALT_EXIT_MCYCLES) as u32);
             }
         }
         // PORT: dropped when defined(gb_dma_trace)
@@ -620,7 +638,7 @@ pub struct WlScan {
 
 impl Gb {
     /// Is a read of `a` side-effect free, and constant between idle stops?
-    pub fn wl_read_ok(&mut self, a: isize, sc: &mut WlScan) -> bool {
+    pub fn wl_read_ok(&mut self, a: u16, sc: &mut WlScan) -> bool {
         match a {
             0x0000..=0x7FFF | 0xC000..=0xFDFF | 0xFF80..=0xFFFF | 0xFF0F => true,
             0xFF00 => self.sgb.is_none(),
@@ -639,30 +657,31 @@ impl Gb {
 }
 
 #[inline]
-pub fn wl_code_ok(a: isize) -> bool {
+pub fn wl_code_ok(a: u32) -> bool {
     a < 0x8000 || (a >= 0xC000 && a < 0xE000) || (a >= 0xFF80 && a < 0xFFFF)
 }
 
 impl Gb {
     /// Decode head..last as one straight line (no internal branch taken) of
     /// side-effect-free instructions ending in the backward branch at `last`.
-    pub fn wl_scan(&mut self, head: isize, last: isize) -> WlScan {
+    pub fn wl_scan(&mut self, head: u16, last: u16) -> WlScan {
+        let (head, last) = (head as u32, last as u32);
         let mut result = WlScan::default();
         if last < head || last - head > 64 || !wl_code_ok(head) || !wl_code_ok(last + 2) {
             return result;
         }
         macro_rules! rd {
             ($a:expr) => {
-                self.read_byte($a) as isize
+                self.read_byte($a as u16) as u16
             };
         }
         let mut pc = head;
         let mut cyc = 0isize;
         while pc <= last {
             let op = rd!(pc);
-            let mut len = 1isize;
+            let mut len = 1;
             let mut c = 4isize;
-            let mut ra = -1isize; // address read, if any
+            let mut ra: Option<u16> = None; // address read, if any
             match op {
                 0x00 => {}                                                                                            // NOP
                 0x07 | 0x0F | 0x17 | 0x1F | 0x27 | 0x2F | 0x37 | 0x3F => {} // A rotates, DAA, CPL, SCF, CCF
@@ -679,18 +698,18 @@ impl Gb {
                 }
                 0x0A => {
                     // LD A,(BC)
-                    ra = self.cpu.bc as isize;
+                    ra = Some(self.cpu.bc);
                     c = 8;
                 }
                 0x1A => {
                     // LD A,(DE)
-                    ra = self.cpu.de as isize;
+                    ra = Some(self.cpu.de);
                     c = 8;
                 }
                 0x40..=0x6F | 0x78..=0xBF => {
                     // LD r,r' and ALU A,r
                     if (op & 7) == 6 {
-                        ra = self.cpu.hl as isize;
+                        ra = Some(self.cpu.hl);
                         c = 8;
                     }
                 }
@@ -703,18 +722,18 @@ impl Gb {
                     // LDH A,(n)
                     len = 2;
                     c = 12;
-                    ra = 0xFF00 + rd!(pc + 1);
+                    ra = Some(0xFF00 + rd!(pc + 1));
                 }
                 0xF2 => {
                     // LD A,(C)
                     c = 8;
-                    ra = 0xFF00 + self.cpu.c() as isize;
+                    ra = Some(0xFF00 + self.cpu.c() as u16);
                 }
                 0xFA => {
                     // LD A,(nn)
                     len = 3;
                     c = 16;
-                    ra = rd!(pc + 1) | (rd!(pc + 2) << 8);
+                    ra = Some(rd!(pc + 1) | (rd!(pc + 2) << 8));
                 }
                 0xCB => {
                     let cb = rd!(pc + 1);
@@ -723,7 +742,7 @@ impl Gb {
                     if (cb & 7) == 6 {
                         if cb >= 0x40 && cb < 0x80 {
                             // BIT b,(HL)
-                            ra = self.cpu.hl as isize;
+                            ra = Some(self.cpu.hl);
                             c = 12;
                         } else {
                             // writes (HL)
@@ -756,7 +775,9 @@ impl Gb {
                 }
                 _ => return result,
             }
-            if ra >= 0 && !self.wl_read_ok(ra, &mut result) {
+            if let Some(ra) = ra
+                && !self.wl_read_ok(ra, &mut result)
+            {
                 return result;
             }
             cyc += c;
@@ -896,7 +917,7 @@ impl Gb {
             && self.wl_horizon(false, false, 0) > 0
         {
             // Horizon before decode: the decode only shortens it.
-            let sc = self.wl_scan(self.cpu.pc as isize, self.cpu.wl_from as isize);
+            let sc = self.wl_scan(self.cpu.pc, self.cpu.wl_from);
             if sc.ok && now - self.cpu.wl_stamp == sc.period as CycleCount {
                 let h = self.wl_horizon(sc.reads_ly, sc.reads_stat, sc.period);
                 let n = (h - 1) / sc.period;
@@ -975,7 +996,7 @@ impl Gb {
         #[cfg(feature = "trace_hook")]
         if let Some(hook) = self.trace_hook {
             let pc = self.cpu.pc;
-            let op = self.read_byte(self.cpu.pc as isize);
+            let op = self.read_byte(self.cpu.pc);
             hook(self, pc, op);
         }
         // PORT: dropped when defined(gb_idlecheck)
@@ -984,7 +1005,7 @@ impl Gb {
                 self.wl_head_check();
             }
         }
-        let opcode = self.mem_read(self.cpu.pc as isize);
+        let opcode = self.mem_read(self.cpu.pc);
         self.cpu_exec_fetched(opcode);
     }
 }

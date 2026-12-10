@@ -176,9 +176,9 @@ impl Gb {
         }
         self.ppu.hdma_bytes_held = false;
         let lost: u16 = if VDMA_M3_PORT != 0 { self.ppu.vdma_held_lost } else { 0u16 };
-        for byte in 0..0x10isize {
+        for byte in 0..0x10u16 {
             if ((lost >> byte) & 1u16) == 0u16 {
-                let idx = self.ppu.hdma_held_dst as isize + byte;
+                let idx = self.ppu.hdma_held_dst + byte;
                 let v = self.ppu.hdma_held[byte as usize];
                 self.write_byte(idx, v);
             }
@@ -206,8 +206,8 @@ impl Gb {
     }
 
     pub fn ppu_copy_hdma_block(&mut self, in_cpu_cycle: bool, charge_overhead: bool) -> bool {
-        let src_base = self.ppu.hdma_src as isize;
-        let dst_base = 0x8000isize | ((self.ppu.hdma_dst & 0x1FF0u16) as isize);
+        let src_base = self.ppu.hdma_src;
+        let dst_base = 0x8000u16 | (self.ppu.hdma_dst & 0x1FF0u16);
         let src_legal = src_base < 0x8000 || (src_base >= 0xA000 && src_base < 0xE000);
         let hold = HDMA_VISIBLE_DOTS != 0 && in_cpu_cycle;
         if hold {
@@ -242,7 +242,7 @@ impl Gb {
         // value expression reads.
         macro_rules! copy_bytes {
             ($byte:ident, $value:expr) => {
-                for $byte in 0..0x10isize {
+                for $byte in 0..0x10u16 {
                     let val: u8 = $value;
                     if VDMA_M3_PORT != 0 {
                         let lost = port
@@ -322,7 +322,7 @@ impl Gb {
             }
         }
         if hold {
-            self.ppu.hdma_held_dst = dst_base as i32;
+            self.ppu.hdma_held_dst = dst_base;
             self.ppu.hdma_hold_from = self.ppu.cycle_counter;
             self.ppu.hdma_hold_until = self.ppu.cycle_counter + HDMA_VISIBLE_DOTS as i32;
             self.ppu.hdma_bytes_held = true;
@@ -385,10 +385,10 @@ impl Gb {
     }
 
     pub fn ppu_hdma_block_untimed(&mut self) {
-        let src_base = self.ppu.hdma_src as isize;
-        let dst_base = 0x8000isize | ((self.ppu.hdma_dst & 0x1FF0u16) as isize);
+        let src_base = self.ppu.hdma_src;
+        let dst_base = 0x8000u16 | (self.ppu.hdma_dst & 0x1FF0u16);
         let src_legal = src_base < 0x8000 || (src_base >= 0xA000 && src_base < 0xE000);
-        for byte in 0..0x10isize {
+        for byte in 0..0x10u16 {
             let v = if src_legal { self.read_byte(src_base + byte) } else { 0xFFu8 };
             self.write_byte(dst_base + byte, v);
         }
@@ -401,7 +401,7 @@ impl Gb {
         // PORT: dropped when defined(gb_dma_trace)
         self.ppu.hdma_block_due = false;
         self.hdma_halt_open = false;
-        let pc = self.cpu.pc as isize;
+        let pc = self.cpu.pc;
         self.hdma_latch = self.read_byte(pc);
         if self.hdma_switch_stall && self.memory.current_speed == 1u8 {
             self.ppu_hdma_block_untimed();
@@ -799,7 +799,7 @@ impl Gb {
 
     // ---- Which half of a CPU write moves, and which does not ----
 
-    pub fn ppu_write_machinery(&mut self, idx: isize, val: u8) {
+    pub fn ppu_write_machinery(&mut self, idx: u16, val: u8) {
         self.fifo_sync();
         match idx {
             0xFF41 => {
@@ -828,13 +828,13 @@ impl Gb {
         }
     }
 
-    pub fn ppu_defer_machinery_write(&mut self, idx: isize, val: u8) {
+    pub fn ppu_defer_machinery_write(&mut self, idx: u16, val: u8) {
         if self.memory.deferred_reg != 0 {
-            let reg = self.memory.deferred_reg as isize;
+            let reg = self.memory.deferred_reg;
             let v = self.memory.deferred_val;
             self.ppu_write_machinery(reg, v);
         }
-        self.memory.deferred_reg = idx as u16;
+        self.memory.deferred_reg = idx;
         self.memory.deferred_val = val;
         self.memory.write_deferred = true;
     }
@@ -1033,7 +1033,7 @@ impl Gb {
         }
     }
 
-    pub fn ppu_apply_pipeline_write(&mut self, idx: isize, val: u8) {
+    pub fn ppu_apply_pipeline_write(&mut self, idx: u16, val: u8) {
         match idx {
             0xFF40 => self.ppu_store_lcdc(val),
             0xFF42 => self.ppu_store_scy(val),
@@ -1047,13 +1047,13 @@ impl Gb {
         }
     }
 
-    pub fn ppu_park_pipeline_write(&mut self, idx: isize, val: u8) {
+    pub fn ppu_park_pipeline_write(&mut self, idx: u16, val: u8) {
         if self.memory.pipe_reg != 0 {
-            let reg = self.memory.pipe_reg as isize;
+            let reg = self.memory.pipe_reg;
             let v = self.memory.pipe_val;
             self.ppu_apply_pipeline_write(reg, v);
         }
-        self.memory.pipe_reg = idx as u16;
+        self.memory.pipe_reg = idx;
         self.memory.pipe_val = val;
         self.memory.write_deferred = true;
     }
@@ -1108,7 +1108,7 @@ pub fn sprite_tile_bytes(s: GbSprite, line: u8, sprite_height: isize) -> (u16, u
 // PPU register read/write
 
 impl Gb {
-    pub fn ppu_read(&mut self, idx: isize) -> u8 {
+    pub fn ppu_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x8000..=0x9FFF => {
                 let bank = self.ppu.vram_bank as usize;
@@ -1237,7 +1237,7 @@ impl Gb {
         }
     }
 
-    pub fn ppu_write(&mut self, idx: isize, val: u8) {
+    pub fn ppu_write(&mut self, idx: u16, val: u8) {
         self.fifo_sync();
         match idx {
             0x8000..=0x9FFF => {

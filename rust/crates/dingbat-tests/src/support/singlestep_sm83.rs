@@ -36,14 +36,16 @@ fn mcycle_now(gb: &mut Gb) -> isize {
     ((gb.scheduler.cycles - t0.get()) / 4) as isize - 1
 }
 
-fn tb_read(gb: &mut Gb, address: isize) -> u8 {
+fn tb_read(gb: &mut Gb, address: u16) -> u8 {
+    let address = address as isize;
     let result = mem.with_borrow(|m| m[(address & 0xFFFF) as usize]);
     let a = Access { m: mcycle_now(gb), write: false, address: address & 0xFFFF, value: result };
     accesses.with_borrow_mut(|v| v.push(a));
     result
 }
 
-fn tb_write(gb: &mut Gb, address: isize, value: u8) {
+fn tb_write(gb: &mut Gb, address: u16, value: u8) {
+    let address = address as isize;
     mem.with_borrow_mut(|m| m[(address & 0xFFFF) as usize] = value);
     let a = Access { m: mcycle_now(gb), write: true, address: address & 0xFFFF, value };
     accesses.with_borrow_mut(|v| v.push(a));

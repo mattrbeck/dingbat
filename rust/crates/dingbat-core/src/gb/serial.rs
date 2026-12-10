@@ -243,7 +243,7 @@ impl Gb {
         if self.cgb_ext_io { 0x7Cu8 } else { 0x7Eu8 }
     }
 
-    pub fn serial_read(&mut self, idx: isize) -> u8 {
+    pub fn serial_read(&mut self, idx: u16) -> u8 {
         if SERIAL_CPU_SAMPLE_T < 4 {
             if self.serial_cpu_pre() {
                 // PORT: dropped when defined(gb_serial_trace)
@@ -265,7 +265,7 @@ impl Gb {
 knob!(SERIAL_SC_WRITE_LEAD_T: isize = 4);
 
 impl Gb {
-    pub fn serial_write_commit(&mut self, idx: isize, val: u8) {
+    pub fn serial_write_commit(&mut self, idx: u16, val: u8) {
         match idx {
             0xFF01 => {
                 self.serial.sb = val;
@@ -313,7 +313,7 @@ impl Gb {
         }
     }
 
-    pub fn serial_write(&mut self, idx: isize, val: u8) {
+    pub fn serial_write(&mut self, idx: u16, val: u8) {
         if SERIAL_CPU_SAMPLE_T < 4 {
             if self.serial_cpu_pre()
                 && !(self.serial.serial_edge_finished_byte()

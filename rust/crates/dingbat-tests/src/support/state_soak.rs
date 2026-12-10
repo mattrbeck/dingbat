@@ -249,7 +249,7 @@ pub fn gb_harness_poke(gb: &mut gb::Gb, seed: u64, frame: isize) {
     }
     for _ in 0..1 + r.below(3) {
         let (lo, v) = gb_reg_write(&mut r, gb.cgb_enabled, true);
-        gb.write_byte(0xFF00 + lo as isize, v);
+        gb.write_byte(0xFF00 + lo as u16, v);
     }
     gb.mem_flush_deferred();
 }

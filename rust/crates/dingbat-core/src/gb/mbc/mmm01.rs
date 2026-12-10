@@ -4,58 +4,58 @@ use super::*;
 // 0x0000-0x7FFF; once mapped it acts as an MBC1 with write-lock masks.
 
 impl Mbc {
-    pub fn mmm01_rom_offset(&self, bank: isize) -> isize {
+    pub fn mmm01_rom_offset(&self, bank: usize) -> usize {
         // Byte offset in the ROM *file* of a 16 KiB cartridge bank; rom_rotate is
         // applied here, not by shuffling the buffer.
-        let mut o = (bank * 0x4000) % self.rom.len() as isize + self.mmm01_ref().rom_rotate;
-        if o >= self.rom.len() as isize {
-            o -= self.rom.len() as isize;
+        let mut o = (bank * 0x4000) % self.rom.len() + self.mmm01_ref().rom_rotate;
+        if o >= self.rom.len() {
+            o -= self.rom.len();
         }
         o
     }
 
-    pub fn mmm01_menu_bank(&self) -> isize {
-        self.rom.len() as isize / 0x4000 - 2
+    pub fn mmm01_menu_bank(&self) -> usize {
+        self.rom.len() / 0x4000 - 2
     }
 
-    pub fn mmm01_low_bank(&self) -> isize {
+    pub fn mmm01_low_bank(&self) -> usize {
         // Only masked bits of ROM Bank Low reach here: bank 0 of the game.
         let c = self.mmm01_ref();
-        let low = (c.rom_bank_low & c.rom_bank_mask) as isize;
+        let low = (c.rom_bank_low & c.rom_bank_mask) as usize;
         let mid = if c.multiplex {
             // Mode 0: masked RAM Bank Low; mode 1: all of it (as MBC1).
-            if c.mbc1_mode { c.ram_bank_low as isize } else { (c.ram_bank_low & c.ram_bank_mask) as isize }
+            if c.mbc1_mode { c.ram_bank_low as usize } else { (c.ram_bank_low & c.ram_bank_mask) as usize }
         } else {
-            c.rom_bank_mid as isize
+            c.rom_bank_mid as usize
         };
-        low | (mid << 5) | ((c.rom_bank_high as isize) << 7)
+        low | (mid << 5) | ((c.rom_bank_high as usize) << 7)
     }
 
-    pub fn mmm01_high_bank(&self) -> isize {
+    pub fn mmm01_high_bank(&self) -> usize {
         // Unmasked bits all zero -> | 1; the register is unchanged.
         let c = self.mmm01_ref();
-        let mut low = c.rom_bank_low as isize;
-        if (low & !(c.rom_bank_mask as isize) & 0x1F) == 0 {
+        let mut low = c.rom_bank_low as usize;
+        if (low & !(c.rom_bank_mask as usize) & 0x1F) == 0 {
             low = low | 1;
         }
-        let mid = if c.multiplex { c.ram_bank_low as isize } else { c.rom_bank_mid as isize };
-        low | (mid << 5) | ((c.rom_bank_high as isize) << 7)
+        let mid = if c.multiplex { c.ram_bank_low as usize } else { c.rom_bank_mid as usize };
+        low | (mid << 5) | ((c.rom_bank_high as usize) << 7)
     }
 
-    pub fn mmm01_ram_bank(&self) -> isize {
+    pub fn mmm01_ram_bank(&self) -> usize {
         let c = self.mmm01_ref();
         if c.multiplex {
             // ROM Bank Mid stands in for the borrowed RAM Bank Low.
-            (c.rom_bank_mid as isize) | ((c.ram_bank_high as isize) << 2)
+            (c.rom_bank_mid as usize) | ((c.ram_bank_high as usize) << 2)
         } else if c.mbc1_mode {
-            (c.ram_bank_low as isize) | ((c.ram_bank_high as isize) << 2)
+            (c.ram_bank_low as usize) | ((c.ram_bank_high as usize) << 2)
         } else {
             // Mode 0: unmasked bits of RAM Bank Low read as 0.
-            ((c.ram_bank_low & c.ram_bank_mask) as isize) | ((c.ram_bank_high as isize) << 2)
+            ((c.ram_bank_low & c.ram_bank_mask) as usize) | ((c.ram_bank_high as usize) << 2)
         }
     }
 
-    pub fn mmm01_rom_map(&self) -> (isize, isize) {
+    pub fn mmm01_rom_map(&self) -> (usize, usize) {
         // Unmapped: the two halves of the menu.
         (
             self.mmm01_rom_offset(if self.mmm01_ref().mapped { self.mmm01_low_bank() } else { self.mmm01_menu_bank() }),
@@ -67,21 +67,21 @@ impl Mbc {
         )
     }
 
-    pub fn mmm01_read(&mut self, idx: isize) -> u8 {
+    pub fn mmm01_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x3FFF => {
                 let bank = if self.mmm01_ref().mapped { self.mmm01_low_bank() } else { self.mmm01_menu_bank() };
-                self.rom[(self.mmm01_rom_offset(bank) + idx) as usize]
+                self.rom[self.mmm01_rom_offset(bank) + idx as usize]
             }
             0x4000..=0x7FFF => {
                 // Unmapped: fixed second half of the menu.
                 let bank = if self.mmm01_ref().mapped { self.mmm01_high_bank() } else { self.mmm01_menu_bank() + 1 };
-                self.rom[(self.mmm01_rom_offset(bank) + mbc_rom_offset(idx)) as usize]
+                self.rom[self.mmm01_rom_offset(bank) + mbc_rom_offset(idx)]
             }
             0xA000..=0xBFFF => {
                 // RAM access while unmapped is unknown; only the enable gates.
                 if self.mmm01_ref().ram_enabled && self.ram.len() > 0 {
-                    self.ram[(self.mbc_ram_bank_offset(self.mmm01_ram_bank()) + self.mbc_ram_offset(idx)) as usize]
+                    self.ram[self.mbc_ram_bank_offset(self.mmm01_ram_bank()) + self.mbc_ram_offset(idx)]
                 } else {
                     0xFFu8
                 }
@@ -92,7 +92,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn mmm01_write(&mut self, idx: isize, val: u8) {
+    pub fn mmm01_write(&mut self, idx: u16, val: u8) {
         let cart = &mut self.cartridge;
         match idx {
             0x0000..=0x1FFF => {
@@ -145,7 +145,7 @@ impl Gb {
                 if cart.mmm01().ram_enabled && cart.ram.len() > 0 {
                     cart.ram_dirty = true;
                     let o = cart.mbc_ram_bank_offset(cart.mmm01_ram_bank()) + cart.mbc_ram_offset(idx);
-                    cart.ram[o as usize] = val;
+                    cart.ram[o] = val;
                 }
             }
             _ => {}

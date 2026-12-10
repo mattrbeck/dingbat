@@ -265,7 +265,7 @@ impl Mbc {
         }
     }
 
-    pub fn mbc7_reg_read(&mut self, reg: isize) -> u8 {
+    pub fn mbc7_reg_read(&mut self, reg: u16) -> u8 {
         // Register select = address bits 4-7.
         match reg {
             0x2 => (self.mbc7_ref().x_sample & 0xFF) as u8,
@@ -278,7 +278,7 @@ impl Mbc {
         }
     }
 
-    pub fn mbc7_reg_write(&mut self, reg: isize, val: u8) {
+    pub fn mbc7_reg_write(&mut self, reg: u16, val: u8) {
         match reg {
             0x0 => {
                 // $55 erases the latched data.
@@ -310,16 +310,15 @@ impl Mbc {
         self.mbc7_ref().ram_enabled && self.mbc7_ref().ram_enable2
     }
 
-    pub fn mbc7_rom_map(&self) -> (isize, isize) {
-        (0, self.mbc_rom_bank_offset(self.mbc7_ref().rom_bank_num as isize))
+    pub fn mbc7_rom_map(&self) -> (usize, usize) {
+        (0, self.mbc_rom_bank_offset(self.mbc7_ref().rom_bank_num as usize))
     }
 
-    pub fn mbc7_read(&mut self, idx: isize) -> u8 {
+    pub fn mbc7_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x3FFF => self.rom[idx as usize],
             0x4000..=0x7FFF => {
-                self.rom
-                    [(self.mbc_rom_bank_offset(self.mbc7_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
+                self.rom[self.mbc_rom_bank_offset(self.mbc7_ref().rom_bank_num as usize) + mbc_rom_offset(idx)]
             }
             0xA000..=0xAFFF => {
                 if self.mbc7_registers_enabled() {
@@ -334,7 +333,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn mbc7_write(&mut self, idx: isize, val: u8) {
+    pub fn mbc7_write(&mut self, idx: u16, val: u8) {
         let cart = &mut self.cartridge;
         match idx {
             0x0000..=0x1FFF => {

@@ -1,7 +1,7 @@
 use super::*;
 
 impl Gb {
-    pub fn rtc_write(&mut self, reg: isize, val: u8) {
+    pub fn rtc_write(&mut self, reg: usize, val: u8) {
         self.cartridge.ram_dirty = true;
         match reg {
             0 => {
@@ -49,30 +49,29 @@ impl Mbc {
         if self.rom.len() > 0x4000 * 128 { 0xFFu8 } else { 0x7Fu8 }
     }
 
-    pub fn mbc3_rom_map(&self) -> (isize, isize) {
-        (0, self.mbc_rom_bank_offset(self.mbc3_ref().rom_bank_num as isize))
+    pub fn mbc3_rom_map(&self) -> (usize, usize) {
+        (0, self.mbc_rom_bank_offset(self.mbc3_ref().rom_bank_num as usize))
     }
 
-    pub fn mbc3_read(&mut self, idx: isize) -> u8 {
+    pub fn mbc3_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x3FFF => self.rom[idx as usize],
             0x4000..=0x7FFF => {
-                self.rom
-                    [(self.mbc_rom_bank_offset(self.mbc3_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
+                self.rom[self.mbc_rom_bank_offset(self.mbc3_ref().rom_bank_num as usize) + mbc_rom_offset(idx)]
             }
             0xA000..=0xBFFF => {
                 let ram_bank_num = self.mbc3_ref().ram_bank_num;
                 if ram_bank_num <= self.mbc3_ram_bank_top() {
                     if self.mbc3_ref().ram_enabled && self.ram.len() > 0 {
-                        self.ram[(self.mbc_ram_bank_offset(ram_bank_num as isize) + self.mbc_ram_offset(idx)) as usize]
+                        self.ram[self.mbc_ram_bank_offset(ram_bank_num as usize) + self.mbc_ram_offset(idx)]
                     } else {
                         0xFFu8
                     }
                 } else if ram_bank_num >= 0x08 && ram_bank_num <= 0x0C {
                     if self.mbc3_ref().has_rtc && self.mbc3_ref().ram_enabled {
                         const masks: [u8; 5] = [0x3Fu8, 0x3F, 0x1F, 0xFF, 0xC1];
-                        let reg = ram_bank_num as isize - 8;
-                        self.mbc3_ref().rtc_latched[reg as usize] & masks[reg as usize]
+                        let reg = (ram_bank_num - 8) as usize;
+                        self.mbc3_ref().rtc_latched[reg] & masks[reg]
                     } else {
                         0xFFu8
                     }
@@ -86,7 +85,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn mbc3_write(&mut self, idx: isize, val: u8) {
+    pub fn mbc3_write(&mut self, idx: u16, val: u8) {
         match idx {
             0x0000..=0x1FFF => {
                 let enabling = (val & 0x0F) == 0x0A;
@@ -122,12 +121,12 @@ impl Gb {
                     if cart.mbc3().ram_enabled && cart.ram.len() > 0 {
                         cart.ram_dirty = true;
                         let o =
-                            cart.mbc_ram_bank_offset(cart.mbc3_ref().ram_bank_num as isize) + cart.mbc_ram_offset(idx);
-                        cart.ram[o as usize] = val;
+                            cart.mbc_ram_bank_offset(cart.mbc3_ref().ram_bank_num as usize) + cart.mbc_ram_offset(idx);
+                        cart.ram[o] = val;
                     }
                 } else if ram_bank_num >= 0x08 && ram_bank_num <= 0x0C {
                     if self.cartridge.mbc3().has_rtc && self.cartridge.mbc3().ram_enabled {
-                        let reg = self.cartridge.mbc3().ram_bank_num as isize - 8;
+                        let reg = (self.cartridge.mbc3().ram_bank_num - 8) as usize;
                         self.rtc_write(reg, val);
                     }
                 }

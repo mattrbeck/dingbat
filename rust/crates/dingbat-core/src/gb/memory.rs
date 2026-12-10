@@ -45,14 +45,14 @@ impl Gb {
         self.memory.write_deferred = false;
         if CGB_WRITE_LATENCY_ANY {
             if self.memory.pipe_reg != 0 {
-                let preg = self.memory.pipe_reg as isize;
+                let preg = self.memory.pipe_reg;
                 let pval = self.memory.pipe_val;
                 self.memory.pipe_reg = 0;
                 self.ppu_apply_pipeline_write(preg, pval);
             }
         }
         if self.memory.deferred_reg != 0 {
-            let reg = self.memory.deferred_reg as isize;
+            let reg = self.memory.deferred_reg;
             let v = self.memory.deferred_val;
             self.memory.deferred_reg = 0;
             if CGB_LYC153_SRC_HOLD {
@@ -256,7 +256,7 @@ impl Gb {
 
     #[inline(never)]
     pub fn mem_tick_ppu_latched(&mut self) {
-        let reg = self.memory.pipe_reg as isize;
+        let reg = self.memory.pipe_reg;
         let val = self.memory.pipe_val;
         self.memory.pipe_reg = 0;
         let mdots = self.memory.mem_mdots();
@@ -315,8 +315,8 @@ impl GbMemory {
 }
 
 impl Gb {
-    pub fn mem_tick_extra(&mut self, total_expected: isize) {
-        let remaining = total_expected - self.memory.cycle_tick_count;
+    pub fn mem_tick_extra(&mut self, total_expected: u32) {
+        let remaining = total_expected as isize - self.memory.cycle_tick_count;
         if remaining > 0 {
             self.mem_tick_components(remaining, true, false);
         }
@@ -324,13 +324,13 @@ impl Gb {
     }
 
     #[inline]
-    pub fn unusable_index(&mut self, idx: isize) -> isize {
+    pub fn unusable_index(&mut self, idx: u16) -> usize {
         let a = if self.quirks.unusable_region == urRamMasked { idx & !0x18 } else { idx };
-        a - 0xFEA0
+        (a - 0xFEA0) as usize
     }
 
     #[inline(never)]
-    pub fn read_unusable(&mut self, idx: isize) -> u8 {
+    pub fn read_unusable(&mut self, idx: u16) -> u8 {
         if !self.ppu.cpu_oam_open(false, 0, self.quirks.oam_read_open_late, self.memory.current_speed != 0, true) {
             return 0xFFu8;
         }
@@ -342,24 +342,25 @@ impl Gb {
             }
             urRamMasked | urRamPlain => {
                 let i = self.unusable_index(idx);
-                self.memory.unusable[i as usize]
+                self.memory.unusable[i]
             }
         }
     }
 
     #[inline]
-    pub fn write_unusable(&mut self, idx: isize, val: u8) {
+    pub fn write_unusable(&mut self, idx: u16, val: u8) {
         match self.quirks.unusable_region {
             urZero | urNibbleEcho => {}
             urRamMasked | urRamPlain => {
                 let i = self.unusable_index(idx);
-                self.memory.unusable[i as usize] = val;
+                self.memory.unusable[i] = val;
             }
         }
     }
 
-    pub fn read_byte(&mut self, idx: isize) -> u8 {
-        if self.memory.bootrom.len() > 0 && idx < self.memory.bootrom.len() as isize && (idx < 0x100 || idx >= 0x200) {
+    pub fn read_byte(&mut self, idx: u16) -> u8 {
+        if self.memory.bootrom.len() > 0 && (idx as usize) < self.memory.bootrom.len() && (idx < 0x100 || idx >= 0x200)
+        {
             return self.memory.bootrom[idx as usize];
         }
         match idx {
@@ -482,7 +483,7 @@ impl Gb {
     }
 
     #[inline]
-    pub fn dma_bus_of(&mut self, idx: isize) -> u8 {
+    pub fn dma_bus_of(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x7FFF | 0xA000..=0xBFFF => dbExternal as u8,
             0x8000..=0x9FFF => dbVideo as u8,
@@ -505,7 +506,7 @@ pub const DriveIsolated: u8 = 3u8;
 
 impl Gb {
     #[inline]
-    pub fn dma_drive_of(&mut self, idx: isize) -> u8 {
+    pub fn dma_drive_of(&mut self, idx: u16) -> u8 {
         match idx {
             0x8000..=0x9FFF => {
                 if self.console_is_cgb() {
@@ -526,7 +527,7 @@ impl Gb {
     }
 
     #[inline]
-    pub fn mem_read_open(&mut self, idx: isize) -> u8 {
+    pub fn mem_read_open(&mut self, idx: u16) -> u8 {
         if (idx & 0xE000) == 0x8000 {
             if HDMA_VISIBLE_DOTS != 0 {
                 if self.ppu.hdma_bytes_held {
@@ -545,11 +546,11 @@ knob!(OAMDMA_WRAM_A12: isize = 1);
 
 impl Gb {
     #[inline]
-    pub fn dma_wram_addr(&mut self, idx: isize) -> isize {
+    pub fn dma_wram_addr(&mut self, idx: u16) -> u16 {
         if OAMDMA_WRAM_A12 != 0 {
             if idx >= 0xC000 && idx <= 0xFDFF && self.memory.dma_bus == dbExternal as u8 && self.console_is_cgb() {
                 let folded = if idx >= 0xE000 { idx - 0x2000 } else { idx };
-                let a12 = (self.memory.current_dma_source as isize >> 12) & 1;
+                let a12 = (self.memory.current_dma_source >> 12) & 1;
                 return (folded & !0x1000) | (a12 << 12);
             }
         }
@@ -557,13 +558,13 @@ impl Gb {
     }
 
     #[inline(never)]
-    pub fn mem_read_busy(&mut self, idx: isize) -> u8 {
+    pub fn mem_read_busy(&mut self, idx: u16) -> u8 {
         if idx >= 0xFE00 && idx <= 0xFEFF {
             return 0xFFu8;
         }
         if self.dma_bus_of(idx) == self.memory.dma_bus {
             if self.memory.dma_drive == DriveZero {
-                let addr = 0xFE00 + self.memory.dma_position - 1;
+                let addr = (0xFE00 + self.memory.dma_position as u16).wrapping_sub(1);
                 self.ppu_write(addr, 0u8);
             }
             return self.memory.dma_latch;
@@ -610,7 +611,7 @@ impl Gb {
 
     #[inline]
     #[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
-    pub fn mem_read(&mut self, idx: isize) -> u8 {
+    pub fn mem_read(&mut self, idx: u16) -> u8 {
         #[cfg(feature = "cpu_testbus")]
         {
             self.mem_tick_components(4, true, false);
@@ -632,14 +633,14 @@ impl Gb {
     }
 
     #[inline(never)]
-    pub fn mem_read_oam_bug(&mut self, idx: isize) {
+    pub fn mem_read_oam_bug(&mut self, idx: u16) {
         if !self.memory.dma_busy {
-            self.oam_bug_access(obRead, idx as u16, 0);
+            self.oam_bug_access(obRead, idx, 0);
         }
     }
 
     #[inline]
-    pub fn mem_read_data(&mut self, idx: isize) -> u8 {
+    pub fn mem_read_data(&mut self, idx: u16) -> u8 {
         #[cfg(not(feature = "cpu_testbus"))]
         if (idx & 0xFF00) == 0xFE00 {
             self.mem_read_oam_bug(idx);
@@ -648,7 +649,7 @@ impl Gb {
     }
 
     pub fn mem_dma_classify(&mut self) {
-        let raw_src = self.memory.current_dma_source as isize;
+        let raw_src = self.memory.current_dma_source;
         if raw_src >= 0xE000 && self.console_is_cgb() {
             self.memory.dma_bus = dbExternal as u8;
             self.memory.dma_drive = DriveTristate;
@@ -674,7 +675,7 @@ impl GbMemory {
 }
 
 impl Gb {
-    pub fn write_byte(&mut self, idx: isize, val: u8) {
+    pub fn write_byte(&mut self, idx: u16, val: u8) {
         self.memory.write_count += 1;
         if (idx >= 0x8000 && idx < 0xA000) || (idx >= 0xFE00 && idx < 0xFF80) {
             self.fifo_sync();
@@ -776,7 +777,7 @@ impl Gb {
     }
 
     #[inline]
-    pub fn mem_write_open(&mut self, idx: isize, val: u8, sampled_late: bool) {
+    pub fn mem_write_open(&mut self, idx: u16, val: u8, sampled_late: bool) {
         if (idx & 0xE000) == 0x8000 {
             if HDMA_VISIBLE_DOTS != 0 {
                 if self.ppu.hdma_bytes_held {
@@ -801,7 +802,7 @@ impl Gb {
     }
 
     #[inline(never)]
-    pub fn mem_write_busy(&mut self, idx: isize, val: u8) {
+    pub fn mem_write_busy(&mut self, idx: u16, val: u8) {
         if idx >= 0xFE00 && idx <= 0xFEFF {
             return;
         }
@@ -813,7 +814,7 @@ impl Gb {
                     _ => val,
                 };
                 self.memory.dma_latch = driven;
-                let addr = 0xFE00 + self.memory.dma_position - 1;
+                let addr = (0xFE00 + self.memory.dma_position as u16).wrapping_sub(1);
                 self.ppu_write(addr, driven);
             }
             return;
@@ -844,7 +845,7 @@ knob!(VRAM_WRITE_M3_END_DOTS_DS: isize = 0);
 
 impl Gb {
     #[inline(never)]
-    pub fn mem_write_vram_m3(&mut self, idx: isize, val: u8) {
+    pub fn mem_write_vram_m3(&mut self, idx: u16, val: u8) {
         let dots = self.memory.mem_mdots();
         let pre = core::cmp::min(
             dots,
@@ -864,7 +865,7 @@ impl Gb {
 
     #[inline]
     #[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
-    pub fn mem_write(&mut self, idx: isize, val: u8) {
+    pub fn mem_write(&mut self, idx: u16, val: u8) {
         #[cfg(feature = "cpu_testbus")]
         {
             self.mem_tick_components(4, true, false);
@@ -872,14 +873,14 @@ impl Gb {
             return;
         }
         if HDMA_STEAL_LEAD_DOTS >= 0 {
-            self.mem_tick_bus(4, true, HDMA_WRITE_DEFER_LO <= idx && idx <= HDMA_WRITE_DEFER_HI);
+            self.mem_tick_bus(4, true, HDMA_WRITE_DEFER_LO <= idx as isize && idx as isize <= HDMA_WRITE_DEFER_HI);
         } else {
             self.mem_tick_bus(4, true, false);
         }
         if self.memory.dma_busy {
             self.mem_write_busy(idx, val);
         } else if idx >= 0xFE00 && idx <= 0xFEFF {
-            self.oam_bug_access(obWrite, idx as u16, val);
+            self.oam_bug_access(obWrite, idx, val);
             if OAM_WRITE_SAMPLE_END != 0 && idx <= 0xFE9F {
                 self.mem_tick_ppu(4, false);
                 self.mem_write_open(idx, val, true);
@@ -916,8 +917,8 @@ impl Gb {
         }
         if HDMA_STEAL_LEAD_DOTS >= 0 {
             if self.ppu.hdma_block_due
-                && HDMA_WRITE_DEFER_LO <= idx
-                && idx <= HDMA_WRITE_DEFER_HI
+                && HDMA_WRITE_DEFER_LO <= idx as isize
+                && idx as isize <= HDMA_WRITE_DEFER_HI
                 && self.ppu.cycle_counter >= self.ppu.hdma_due_deadline
             {
                 self.mem_land_hdma_due();
@@ -932,7 +933,7 @@ impl Gb {
 
     #[inline(never)]
     #[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
-    pub fn mem_write_head(&mut self, idx: isize, val: u8, head_t: isize) -> isize {
+    pub fn mem_write_head(&mut self, idx: u16, val: u8, head_t: isize) -> isize {
         #[cfg(feature = "cpu_testbus")]
         {
             self.mem_tick_components(4, true, false);
@@ -943,7 +944,7 @@ impl Gb {
         if self.memory.dma_busy {
             self.mem_write_busy(idx, val);
         } else if idx >= 0xFE00 && idx <= 0xFEFF {
-            self.oam_bug_access(obWrite, idx as u16, val);
+            self.oam_bug_access(obWrite, idx, val);
             if OAM_WRITE_SAMPLE_END != 0 && idx <= 0xFE9F {
                 self.mem_tick_ppu(4, false);
                 self.mem_write_open(idx, val, true);
@@ -975,19 +976,19 @@ impl Gb {
         }
     }
 
-    pub fn mem_read_word(&mut self, idx: isize) -> u16 {
-        (self.mem_read(idx) as u16) | ((self.mem_read((idx + 1) & 0xFFFF) as u16) << 8)
+    pub fn mem_read_word(&mut self, idx: u16) -> u16 {
+        (self.mem_read(idx) as u16) | ((self.mem_read(idx.wrapping_add(1)) as u16) << 8)
     }
 
-    pub fn mem_write_word(&mut self, idx: isize, val: u16) {
+    pub fn mem_write_word(&mut self, idx: u16, val: u16) {
         self.mem_write(idx, (val & 0xFF) as u8);
-        self.mem_write((idx + 1) & 0xFFFF, (val >> 8) as u8);
+        self.mem_write(idx.wrapping_add(1), (val >> 8) as u8);
     }
 
     pub fn mem_vdma_bus_capture(&mut self, src_lo: u8, val: u8) {
         if self.memory.dma_position <= 0xA0 && src_lo < 0xA0u8 {
             self.memory.dma_latch = val;
-            self.write_byte(0xFE00 + src_lo as isize, val);
+            self.write_byte(0xFE00 + src_lo as u16, val);
         }
     }
 
@@ -1074,13 +1075,13 @@ impl Gb {
                             if self.memory.dma_openbus {
                                 self.memory.dma_latch = 0xFFu8;
                             } else {
-                                let mut src = self.memory.current_dma_source as isize + self.memory.dma_position;
+                                let mut src = self.memory.current_dma_source + self.memory.dma_position as u16;
                                 if src >= 0xE000 {
                                     src = src & !0x2000;
                                 }
                                 self.memory.dma_latch = self.read_byte(src);
                             }
-                            let addr = 0xFE00 + self.memory.dma_position;
+                            let addr = 0xFE00 + self.memory.dma_position as u16;
                             let latch = self.memory.dma_latch;
                             self.write_byte(addr, latch);
                         }

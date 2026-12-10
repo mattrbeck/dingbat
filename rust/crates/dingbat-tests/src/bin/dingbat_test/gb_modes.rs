@@ -860,7 +860,7 @@ pub fn docboy_end_frame(gb: &mut Gb) {
 pub fn docboy_opcode_at_pc(gb: &mut Gb) -> isize {
     let pc = gb.cpu.pc as isize;
     if pc < 0x8000 || (0xC000..=0xFDFF).contains(&pc) || (0xFF80..=0xFFFE).contains(&pc) {
-        gb.read_byte(pc) as isize
+        gb.read_byte(pc as u16) as isize
     } else {
         -1
     }
@@ -902,7 +902,7 @@ pub fn docboy_run_one(
         if (0xFF80..=0xFFFE).contains(&a) {
             gb.memory.hram[(a - 0xFF80) as usize] as isize
         } else {
-            gb.read_byte(a) as isize
+            gb.read_byte(a as u16) as isize
         }
     };
     let mem_state = |gb: &mut Gb, mem: &[(isize, isize, isize)]| -> String {

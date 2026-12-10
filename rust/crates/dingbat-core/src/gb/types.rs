@@ -61,7 +61,7 @@ pub struct GbQuirks {
 #[derive(Clone, Default)]
 pub struct Mbc {
     pub rom_identity: u32,
-    pub rom_file_size: isize,
+    pub rom_file_size: usize,
     pub rom: Vec<u8>,
     pub ram: Vec<u8>,
     pub sav_path: String,
@@ -70,8 +70,8 @@ pub struct Mbc {
     pub save_error: String,
     pub save_error_new: bool,
     pub flat_rom: bool,
-    pub rom_lo_base: isize,
-    pub rom_hi_base: isize,
+    pub rom_lo_base: usize,
+    pub rom_hi_base: usize,
     pub kind: MbcKind,
 }
 
@@ -238,7 +238,7 @@ pub struct Mmm01 {
     pub mbc1_mode: bool,
     pub mode_locked: bool,
     pub multiplex: bool,
-    pub rom_rotate: isize,
+    pub rom_rotate: usize,
 }
 
 #[derive(Clone, Default)]
@@ -553,7 +553,7 @@ pub struct GbPpu {
     pub hdma_bytes_held: bool,
     pub hdma_hold_from: i32,
     pub hdma_hold_until: i32,
-    pub hdma_held_dst: i32,
+    pub hdma_held_dst: u16,
     pub hdma_held: [u8; 16],
     pub lcd_on_first_frame: bool,
     pub panel_blank: bool,

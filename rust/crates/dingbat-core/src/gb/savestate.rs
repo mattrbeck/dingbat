@@ -1387,11 +1387,11 @@ impl Gb {
         }
         // Derived OAM-DMA bus state; must run after the MBC/PPU sections.
         if self.memory.dma_busy {
-            let mut src = self.memory.current_dma_source as isize;
+            let mut src = self.memory.current_dma_source;
             if src >= 0xE000 {
                 src = src & !0x2000;
             }
-            if self.memory.current_dma_source as isize >= 0xE000 && self.console_is_cgb() {
+            if self.memory.current_dma_source >= 0xE000 && self.console_is_cgb() {
                 self.memory.dma_bus = dbExternal as u8;
                 self.memory.dma_drive = DriveTristate;
                 self.memory.dma_openbus = true;
@@ -1404,7 +1404,7 @@ impl Gb {
                 if latch_src >= 0xE000 {
                     latch_src = latch_src & !0x2000;
                 }
-                self.memory.dma_latch = self.read_byte(latch_src);
+                self.memory.dma_latch = self.read_byte(latch_src as u16);
             }
         } else {
             self.memory.dma_bus = dbNone as u8;

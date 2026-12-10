@@ -560,14 +560,14 @@ impl Gb {
         core::mem::replace(&mut self.apu, prev)
     }
 
-    pub fn apu_read(&mut self, idx: isize) -> u8 {
+    pub fn apu_read(&mut self, idx: u16) -> u8 {
         if idx >= 0xFF30 {
             ch3_catchup(self);
         } else if idx == 0xFF26 {
             ch1_sweep_due(self);
         }
         match idx {
-            0xFF10..=0xFF23 => psg_read_bits(self, idx - 0xFF10) | GB_PSG_READ_OR[(idx - 0xFF10) as usize],
+            0xFF10..=0xFF23 => psg_read_bits(self, (idx - 0xFF10) as isize) | GB_PSG_READ_OR[(idx - 0xFF10) as usize],
             0xFF24 => {
                 let apu = &self.apu;
                 (if apu.left_enable { 0x80u8 } else { 0u8 })
@@ -585,7 +585,7 @@ impl Gb {
                     | (if apu.channel2.enabled { 0b0010u8 } else { 0u8 })
                     | (if apu.channel1.enabled { 0b0001u8 } else { 0u8 })
             }
-            0xFF30..=0xFF3F => ch3_wave_read(self, idx - 0xFF30),
+            0xFF30..=0xFF3F => ch3_wave_read(self, (idx - 0xFF30) as isize),
             _ => 0xFFu8,
         }
     }
@@ -601,7 +601,7 @@ impl Gb {
         }
     }
 
-    pub fn apu_write(&mut self, idx: isize, val: u8) {
+    pub fn apu_write(&mut self, idx: u16, val: u8) {
         self.apu_env_late_due();
         if !self.apu.sound_enabled && idx != 0xFF26 && !(0xFF30..=0xFF3F).contains(&idx) {
             if !self.cgb_enabled {
@@ -629,13 +629,13 @@ impl Gb {
             return;
         }
         match idx {
-            0xFF10..=0xFF23 => self.apu_catchup_reg(idx - 0xFF10),
+            0xFF10..=0xFF23 => self.apu_catchup_reg((idx - 0xFF10) as isize),
             0xFF30..=0xFF3F => ch3_catchup(self),
             0xFF26 => self.apu_catchup_all(),
             _ => {}
         }
         match idx {
-            0xFF10..=0xFF23 => psg_write_reg(self, idx - 0xFF10, val),
+            0xFF10..=0xFF23 => psg_write_reg(self, (idx - 0xFF10) as isize, val),
             0xFF24 => {
                 let apu = &mut self.apu;
                 apu.left_enable = (val & 0x80) != 0;
@@ -702,7 +702,7 @@ impl Gb {
                     self.apu.first_half_of_length_period = self.apu.div_skip;
                 }
             }
-            0xFF30..=0xFF3F => ch3_wave_write(self, idx - 0xFF30, val),
+            0xFF30..=0xFF3F => ch3_wave_write(self, (idx - 0xFF30) as isize, val),
             _ => {}
         }
     }

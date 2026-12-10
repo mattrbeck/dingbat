@@ -108,7 +108,7 @@ fn gb_rom() -> Vec<u8> {
 }
 
 fn gw(cgb: &mut Gb, a: isize, v: u8) {
-    cgb.write_byte(a, v);
+    cgb.write_byte(a as u16, v);
 }
 fn gb_reset(cgb: &mut Gb) {
     gw(cgb, 0xFF26, 0x00);

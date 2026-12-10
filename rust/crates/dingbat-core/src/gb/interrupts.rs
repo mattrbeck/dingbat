@@ -94,7 +94,7 @@ impl GbInterrupts {
 
     // What a CPU read of $FF0F sees: the byte latched part way through the
     // M-cycle (IF_READ_SAMPLE_T). See interrupts.nim for the evidence.
-    pub fn irq_read(&self, idx: isize) -> u8 {
+    pub fn irq_read(&self, idx: u16) -> u8 {
         match idx {
             0xFF0F => {
                 // PORT: dropped when defined(gb_if_split_control) (the control build
@@ -133,7 +133,7 @@ impl GbInterrupts {
         }
     }
 
-    pub fn irq_write(&mut self, idx: isize, val: u8) {
+    pub fn irq_write(&mut self, idx: u16, val: u8) {
         match idx {
             0xFF0F => {
                 self.vblank_interrupt = (val & 0x01) != 0;

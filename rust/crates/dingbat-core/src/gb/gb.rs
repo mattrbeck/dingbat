@@ -276,28 +276,28 @@ impl GbCpu {
 // ==================== MBC HELPERS (shared) ====================
 
 impl Mbc {
-    pub fn mbc_rom_bank_offset(&self, bank_num: isize) -> isize {
-        (bank_num * 0x4000) % (self.rom.len() as isize)
+    pub fn mbc_rom_bank_offset(&self, bank_num: usize) -> usize {
+        (bank_num * 0x4000) % self.rom.len()
     }
 }
 
-pub fn mbc_rom_offset(idx: isize) -> isize {
-    idx - 0x4000
+pub fn mbc_rom_offset(idx: u16) -> usize {
+    (idx - 0x4000) as usize
 }
 
 impl Mbc {
-    pub fn mbc_ram_bank_offset(&self, bank_num: isize) -> isize {
+    pub fn mbc_ram_bank_offset(&self, bank_num: usize) -> usize {
         if self.ram.len() == 0 {
             return 0;
         }
-        (bank_num * 0x2000) % (self.ram.len() as isize)
+        (bank_num * 0x2000) % self.ram.len()
     }
 
-    pub fn mbc_ram_offset(&self, idx: isize) -> isize {
+    pub fn mbc_ram_offset(&self, idx: u16) -> usize {
         if self.ram.len() >= 0x2000 || self.ram.len() == 0 {
-            idx - 0xA000
+            (idx - 0xA000) as usize
         } else {
-            (idx - 0xA000) % (self.ram.len() as isize)
+            (idx - 0xA000) as usize % self.ram.len()
         }
     }
 }
@@ -986,8 +986,8 @@ pub const GB_APU_EVENTS: u64 = (1u64 << (etAPUFrameSeq as u64))
 #[cfg(feature = "cpu_testbus")]
 thread_local! {
     // PORT: the driver's machine global (gbref) is the hooks' first parameter.
-    pub static gb_testbus_read: core::cell::Cell<Option<fn(&mut Gb, isize) -> u8>> = const { core::cell::Cell::new(None) };
-    pub static gb_testbus_write: core::cell::Cell<Option<fn(&mut Gb, isize, u8)>> = const { core::cell::Cell::new(None) };
+    pub static gb_testbus_read: core::cell::Cell<Option<fn(&mut Gb, u16) -> u8>> = const { core::cell::Cell::new(None) };
+    pub static gb_testbus_write: core::cell::Cell<Option<fn(&mut Gb, u16, u8)>> = const { core::cell::Cell::new(None) };
 }
 
 // ==================== HARDWARE REVISION ====================
@@ -1323,40 +1323,39 @@ struct GbCheatHooks<'a> {
 
 impl<'a> MemHooks for GbCheatHooks<'a> {
     fn read8(&mut self, a: u32) -> u8 {
-        self.gb.read_byte((a & 0xFFFF) as isize)
+        self.gb.read_byte(a as u16)
     }
     fn read16(&mut self, a: u32) -> u16 {
-        (self.gb.read_byte((a & 0xFFFF) as isize) as u16)
-            | ((self.gb.read_byte(((a + 1) & 0xFFFF) as isize) as u16) << 8)
+        (self.gb.read_byte(a as u16) as u16) | ((self.gb.read_byte(a.wrapping_add(1) as u16) as u16) << 8)
     }
     fn read32(&mut self, a: u32) -> u32 {
         let mut v = 0u32;
         for i in 0u32..4u32 {
-            v = v | ((self.gb.read_byte(((a + i) & 0xFFFF) as isize) as u32) << (i * 8));
+            v = v | ((self.gb.read_byte(a.wrapping_add(i) as u16) as u32) << (i * 8));
         }
         v
     }
     fn write8(&mut self, a: u32, v: u8) {
         // A GameShark code's SRAM bank rides bits 16-23: an external-RAM target
         // writes THAT bank's storage directly, not through the MBC.
-        let idx = (a & 0xFFFF) as isize;
+        let idx = a as u16;
         // PORT: Nim's `cart != nil` is always true here.
         if (0xA000..=0xBFFF).contains(&idx) && self.gb.cartridge.ram.len() > 0 {
             let cart = &mut self.gb.cartridge;
-            let off = cart.mbc_ram_bank_offset(((a >> 16) & 0xFF) as isize) + cart.mbc_ram_offset(idx);
-            cart.ram[off as usize] = v;
+            let off = cart.mbc_ram_bank_offset(((a >> 16) & 0xFF) as usize) + cart.mbc_ram_offset(idx);
+            cart.ram[off] = v;
             cart.ram_dirty = true;
         } else {
             self.gb.write_byte(idx, v);
         }
     }
     fn write16(&mut self, a: u32, v: u16) {
-        self.gb.write_byte((a & 0xFFFF) as isize, v as u8);
-        self.gb.write_byte(((a + 1) & 0xFFFF) as isize, (v >> 8) as u8);
+        self.gb.write_byte(a as u16, v as u8);
+        self.gb.write_byte(a.wrapping_add(1) as u16, (v >> 8) as u8);
     }
     fn write32(&mut self, a: u32, v: u32) {
         for i in 0u32..4u32 {
-            self.gb.write_byte(((a + i) & 0xFFFF) as isize, (v >> (i * 8)) as u8);
+            self.gb.write_byte(a.wrapping_add(i) as u16, (v >> (i * 8)) as u8);
         }
     }
 }

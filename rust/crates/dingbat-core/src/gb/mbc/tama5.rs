@@ -6,13 +6,13 @@ use super::*;
 // Writing register 7 commits ((6) << 4) | (7) as an address-or-command.
 
 impl Mbc {
-    pub fn tama5_rom_bank(&self) -> isize {
+    pub fn tama5_rom_bank(&self) -> usize {
         // Register 0 drives RA14-17, register 1 RA18: 32 banks.
         let c = self.tama5_ref();
-        ((c.regs[0] & 0x0F) as isize) | (((c.regs[1] & 0x01) as isize) << 4)
+        ((c.regs[0] & 0x0F) as usize) | (((c.regs[1] & 0x01) as usize) << 4)
     }
 
-    pub fn tama5_tama6(&mut self, command: isize) {
+    pub fn tama5_tama6(&mut self, command: usize) {
         // The MCU's command set (post #1).
         match command {
             0x00 => self.tama5().page_reg = self.tama5().page_reg & !0x08u8, // TIMER ENABLE off
@@ -50,8 +50,8 @@ impl Mbc {
     pub fn tama5_rtc_access(&mut self) {
         // One 4-bit TC8521AM register: number in register 4, value in 5; register
         // 7 bit 0 = read, bits 1-2 = page.
-        let page = ((self.tama5().regs[7] as isize) >> 1) & 3;
-        let num = (self.tama5().regs[4] as isize) & 0x0F;
+        let page = ((self.tama5().regs[7] as usize) >> 1) & 3;
+        let num = (self.tama5().regs[4] as usize) & 0x0F;
         if num >= 0x0D {
             // D, E, F are shared across pages and writes are filtered out. E and F
             // read zero; D is the PAGE register.
@@ -62,33 +62,33 @@ impl Mbc {
             return;
         }
         // Unwired RTC bits ignore writes and read zero.
-        let mask = TAMA5_RTC_MASK[page as usize][num as usize];
+        let mask = TAMA5_RTC_MASK[page][num];
         let c = self.tama5();
         if (c.regs[7] & 1) != 0 {
-            c.regs[0x0C] = c.rtc_pages[page as usize][num as usize] & mask;
+            c.regs[0x0C] = c.rtc_pages[page][num] & mask;
         } else {
-            c.rtc_pages[page as usize][num as usize] = c.regs[5] & mask;
+            c.rtc_pages[page][num] = c.regs[5] & mask;
             self.ram_dirty = true;
         }
     }
 
     pub fn tama5_execute(&mut self) {
         // Run the address-or-command that a write to register 7 just completed.
-        let cmd = ((self.tama5().regs[6] as isize) << 4) | (self.tama5().regs[7] as isize);
+        let cmd = ((self.tama5().regs[6] as usize) << 4) | (self.tama5().regs[7] as usize);
         match cmd >> 5 {
             0 => {
                 // 0x00-0x1F: SRAM write, value staged in registers 4 (low) and 5.
                 let a = cmd & 0x1F;
-                if a < self.ram.len() as isize {
+                if a < self.ram.len() {
                     let v = (self.tama5().regs[4] & 0x0F) | ((self.tama5().regs[5] & 0x0F) << 4);
-                    self.ram[a as usize] = v;
+                    self.ram[a] = v;
                     self.ram_dirty = true;
                 }
             }
             1 => {
                 // 0x20-0x3F: SRAM read, answered in registers C (low) and D (high)
                 let a = cmd & 0x1F;
-                let v = if a < self.ram.len() as isize { self.ram[a as usize] } else { 0xFFu8 };
+                let v = if a < self.ram.len() { self.ram[a] } else { 0xFFu8 };
                 self.tama5().regs[0x0C] = v & 0x0F;
                 self.tama5().regs[0x0D] = v >> 4;
             }
@@ -106,12 +106,10 @@ impl Mbc {
         }
     }
 
-    pub fn tama5_read(&mut self, idx: isize) -> u8 {
+    pub fn tama5_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x3FFF => self.rom[idx as usize],
-            0x4000..=0x7FFF => {
-                self.rom[(self.mbc_rom_bank_offset(self.tama5_rom_bank()) + mbc_rom_offset(idx)) as usize]
-            }
+            0x4000..=0x7FFF => self.rom[self.mbc_rom_bank_offset(self.tama5_rom_bank()) + mbc_rom_offset(idx)],
             0xA000..=0xBFFF => {
                 // Only A0 is decoded.
                 if (idx & 1) != 0 {
@@ -130,7 +128,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn tama5_write(&mut self, idx: isize, val: u8) {
+    pub fn tama5_write(&mut self, idx: u16, val: u8) {
         let cart = &mut self.cartridge;
         match idx {
             0xA000..=0xBFFF => {

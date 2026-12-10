@@ -54,7 +54,7 @@ fn make_cart() -> Box<Gb> {
     result
 }
 
-const PORT: isize = 0xA080;
+const PORT: u16 = 0xA080;
 const CS: u8 = 0x80u8;
 const CLK: u8 = 0x40u8;
 const DI: u8 = 0x02u8;
@@ -258,7 +258,10 @@ fn main() {
         );
         check(c.cartridge.mbc_read(0xAF25) == c.cartridge.mbc_read(0xA020), "address bits 0-3 and 8-11 are ignored");
         c.mbc_write(0x2000, 0x83);
-        check(c.cartridge.mbc_rom_map() == (0, c.cartridge.mbc_rom_bank_offset(3)), "ROM bank register keeps 7 bits");
+        check(
+            c.cartridge.mbc_rom_map() == Some((0, c.cartridge.mbc_rom_bank_offset(3))),
+            "ROM bank register keeps 7 bits",
+        );
     }
 
     println!("=== accelerometer latch ===");

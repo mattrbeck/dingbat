@@ -274,7 +274,7 @@ impl Mbc {
 // ---- Register file ----
 
 impl Gb {
-    pub fn camera_reg_write(&mut self, idx: isize, val: u8) {
+    pub fn camera_reg_write(&mut self, idx: u16, val: u8) {
         let reg = (idx - 0xA000) & 0x7F; // mirrored every 0x80 bytes
         if reg == 0 {
             // Only the low 3 bits are stored.
@@ -313,22 +313,22 @@ impl Gb {
 }
 
 impl Mbc {
-    pub fn camera_reg_read(&self, idx: isize) -> u8 {
+    pub fn camera_reg_read(&self, idx: u16) -> u8 {
         // Write-only except A000; the others read $00.
         if ((idx - 0xA000) & 0x7F) == 0 { self.camera_ref().regs[0] & 0x07 } else { 0x00u8 }
     }
 
-    pub fn camera_rom_map(&self) -> (isize, isize) {
-        (0, self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as isize))
+    pub fn camera_rom_map(&self) -> (usize, usize) {
+        (0, self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as usize))
     }
 
-    pub fn camera_read(&mut self, idx: isize) -> u8 {
+    pub fn camera_read(&mut self, idx: u16) -> u8 {
         match idx {
             0x0000..=0x3FFF => self.rom[idx as usize],
             0x4000..=0x7FFF => {
                 // Any ROM bank (0 included): no remap away from 0
                 self.rom
-                    [(self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as isize) + mbc_rom_offset(idx)) as usize]
+                    [(self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as usize) + mbc_rom_offset(idx)) as usize]
             }
             0xA000..=0xBFFF => {
                 if self.camera_ref().regs_mapped {
@@ -337,7 +337,7 @@ impl Mbc {
                     0x00u8 // capture in progress: the MAC-GBD has the RAM to itself
                 } else if self.ram.len() > 0 {
                     // No ram_enabled test: reads are always enabled.
-                    self.ram[(self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as isize)
+                    self.ram[(self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as usize)
                         + self.mbc_ram_offset(idx)) as usize]
                 } else {
                     0xFFu8
@@ -349,7 +349,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn camera_write(&mut self, idx: isize, val: u8) {
+    pub fn camera_write(&mut self, idx: u16, val: u8) {
         match idx {
             0x0000..=0x1FFF => {
                 let cart = &mut self.cartridge;
@@ -373,7 +373,7 @@ impl Gb {
                     let cart = &mut self.cartridge;
                     if (cart.camera().regs[0] & 1) == 0 && cart.camera().ram_enabled && cart.ram.len() > 0 {
                         cart.ram_dirty = true;
-                        let o = cart.mbc_ram_bank_offset(cart.camera_ref().ram_bank_num as isize)
+                        let o = cart.mbc_ram_bank_offset(cart.camera_ref().ram_bank_num as usize)
                             + cart.mbc_ram_offset(idx);
                         cart.ram[o as usize] = val;
                     }

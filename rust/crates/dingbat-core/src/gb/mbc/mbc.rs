@@ -21,12 +21,12 @@ impl core::ops::DerefMut for Mbc5Rumble {
     }
 }
 
-pub fn header_logo_ok(rom: &[u8], base: isize) -> bool {
-    if base < 0 || base + 0x34 > rom.len() as isize {
+pub fn header_logo_ok(rom: &[u8], base: usize) -> bool {
+    if base + 0x34 > rom.len() {
         return false;
     }
     for i in 0x04..0x34 {
-        if rom[(base + i) as usize] != rom[(0x100 + i) as usize] {
+        if rom[base + i] != rom[0x100 + i] {
             return false;
         }
     }
@@ -47,7 +47,7 @@ pub fn is_mbc1_multicart(rom: &[u8]) -> bool {
 }
 
 impl Mbc {
-    pub fn mbc_read(&mut self, idx: isize) -> u8 {
+    pub fn mbc_read(&mut self, idx: u16) -> u8 {
         match self.kind {
             MbcKind::Rom => self.rom_read(idx),
             MbcKind::Mbc1(_) => self.mbc1_read(idx),
@@ -67,7 +67,7 @@ impl Mbc {
 }
 
 impl Gb {
-    pub fn mbc_write(&mut self, idx: isize, val: u8) {
+    pub fn mbc_write(&mut self, idx: u16, val: u8) {
         match self.cartridge.kind {
             MbcKind::Rom => self.rom_write(idx, val),
             MbcKind::Mbc1(_) => self.mbc1_write(idx, val),
@@ -87,9 +87,9 @@ impl Gb {
 }
 
 impl Mbc {
-    // Flat-ROM window cache: see mbc.nim. (-1, -1) keeps the dispatcher.
-    pub fn mbc_rom_map(&self) -> (isize, isize) {
-        match self.kind {
+    // Flat-ROM window cache: see mbc.nim. None keeps the dispatcher.
+    pub fn mbc_rom_map(&self) -> Option<(usize, usize)> {
+        Some(match self.kind {
             MbcKind::Rom => self.rom_rom_map(),
             MbcKind::Mbc1(_) => self.mbc1_rom_map(),
             MbcKind::Mbc2(_) => self.mbc2_rom_map(),
@@ -102,28 +102,27 @@ impl Mbc {
             MbcKind::Mmm01(_) => self.mmm01_rom_map(),
             MbcKind::PocketCamera(_) => self.camera_rom_map(),
             // Base method: MBC6 and TAMA5 opt out.
-            MbcKind::Mbc6(_) | MbcKind::Tama5(_) => (-1, -1),
-        }
+            MbcKind::Mbc6(_) | MbcKind::Tama5(_) => return None,
+        })
     }
 
     pub fn mbc_sync_rom_map(&mut self) {
-        let (lo, hi) = self.mbc_rom_map();
-        self.rom_lo_base = lo;
-        self.rom_hi_base = hi;
-        self.flat_rom = lo >= 0 && hi >= 0;
+        let map = self.mbc_rom_map();
+        (self.rom_lo_base, self.rom_hi_base) = map.unwrap_or_default();
+        self.flat_rom = map.is_some();
     }
 
     // PORT: dropped when defined(mbc_map_check) (mbc_map_fail and the cross-check
     // branches of mbc_read_rom_lo / mbc_read_rom_hi).
 
     #[inline]
-    pub fn mbc_read_rom_lo(&mut self, idx: isize) -> u8 {
-        if self.flat_rom { self.rom[(self.rom_lo_base + idx) as usize] } else { self.mbc_read(idx) }
+    pub fn mbc_read_rom_lo(&mut self, idx: u16) -> u8 {
+        if self.flat_rom { self.rom[self.rom_lo_base + idx as usize] } else { self.mbc_read(idx) }
     }
 
     #[inline]
-    pub fn mbc_read_rom_hi(&mut self, idx: isize) -> u8 {
-        if self.flat_rom { self.rom[(self.rom_hi_base + (idx - 0x4000)) as usize] } else { self.mbc_read(idx) }
+    pub fn mbc_read_rom_hi(&mut self, idx: u16) -> u8 {
+        if self.flat_rom { self.rom[self.rom_hi_base + mbc_rom_offset(idx)] } else { self.mbc_read(idx) }
     }
 
     // Frontends poll this each frame to drive controller/haptic rumble.
@@ -201,16 +200,16 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
 
     // MMM01: the real header sits with the menu in the last 32 KiB.
     let mut cart_type = rom[0x0147];
-    let mut hdr_base: isize = 0;
-    let mut mmm01_rotate: isize = 0;
+    let mut hdr_base: usize = 0;
+    let mut mmm01_rotate: usize = 0;
     if [0x0Bu8, 0x0C, 0x0D].contains(&cart_type) {
         mmm01_rotate = 0x8000;
     } else if rom.len() > 0x8000
         && [0x0Bu8, 0x0C, 0x0D].contains(&rom[rom.len() - 0x8000 + 0x0147])
-        && header_logo_ok(&rom, rom.len() as isize - 0x8000 + 0x0100)
+        && header_logo_ok(&rom, rom.len() - 0x8000 + 0x0100)
     {
-        hdr_base = rom.len() as isize - 0x8000;
-        cart_type = rom[(hdr_base + 0x0147) as usize];
+        hdr_base = rom.len() - 0x8000;
+        cart_type = rom[hdr_base + 0x0147];
     }
 
     let has_ram = [
@@ -221,7 +220,7 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
     let has_battery = [0x03u8, 0x06, 0x09, 0x0D, 0x0F, 0x10, 0x13, 0x1B, 0x1E, 0x20, 0x22, 0xFC, 0xFD, 0xFE, 0xFF]
         .contains(&cart_type);
 
-    let ram_sz: usize = match rom[(hdr_base + 0x0149) as usize] {
+    let ram_sz: usize = match rom[hdr_base + 0x0149] {
         0x01 => 0x0800,
         0x02 => 0x2000,
         0x03 => 0x2000 * 4,
@@ -320,6 +319,6 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
     cart.mbc_sync_rom_map();
     // Identity from the file's bytes without padding.
     cart.rom_identity = fnv1a(&cart.rom[0..raw.len()]);
-    cart.rom_file_size = raw.len() as isize;
+    cart.rom_file_size = raw.len();
     Ok(cart)
 }
