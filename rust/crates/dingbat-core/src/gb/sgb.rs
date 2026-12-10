@@ -3,10 +3,10 @@
 
 use super::*;
 
-pub const SGB_ATTR_W: isize = 20;
-pub const SGB_ATTR_H: isize = 18;
-pub const SGB_BORDER_W: isize = 256;
-pub const SGB_BORDER_H: isize = 224;
+pub const SGB_ATTR_W: usize = 20;
+pub const SGB_ATTR_H: usize = 18;
+pub const SGB_BORDER_W: usize = 256;
+pub const SGB_BORDER_H: usize = 224;
 
 // Bit 15 of a BGR555 word is unused, so the border image carries "opaque"
 // there; SNES colour 0 is transparent.
@@ -26,8 +26,8 @@ pub fn new_sgb_state() -> SgbState {
             result.pal[p * 4 + c] = DMG_COLORS[c];
         }
     }
-    result.border = zeroed((SGB_BORDER_W * SGB_BORDER_H) as usize);
-    result.frozen = zeroed((GB_WIDTH * GB_HEIGHT) as usize);
+    result.border = zeroed(SGB_BORDER_W * SGB_BORDER_H);
+    result.frozen = zeroed(GB_WIDTH * GB_HEIGHT);
     result
 }
 
@@ -35,25 +35,25 @@ pub fn new_sgb_state() -> SgbState {
 
 impl SgbState {
     #[inline]
-    pub fn sgb_set_attr(&mut self, x: isize, y: isize, pal: u8) {
-        if x >= 0 && x < SGB_ATTR_W && y >= 0 && y < SGB_ATTR_H {
-            self.attr[(y * SGB_ATTR_W + x) as usize] = pal & 3;
+    pub fn sgb_set_attr(&mut self, x: usize, y: usize, pal: u8) {
+        if x < SGB_ATTR_W && y < SGB_ATTR_H {
+            self.attr[y * SGB_ATTR_W + x] = pal & 3;
         }
     }
 
     /// Copy Attribute File `n` (90 bytes: 18 lines x 5 bytes x 4 cells, MSB pair
     /// first) into the live attribute map.
-    pub fn sgb_apply_atf(&mut self, n: isize) {
-        if n < 0 || n > 44 {
+    pub fn sgb_apply_atf(&mut self, n: usize) {
+        if n > 44 {
             return;
         }
         let base = n * 90;
         for row in 0..SGB_ATTR_H {
             for b in 0..5 {
-                let byt = self.atf[(base + row * 5 + b) as usize];
+                let byt = self.atf[base + row * 5 + b];
                 for k in 0..4 {
                     let x = b * 4 + k;
-                    self.attr[(row * SGB_ATTR_W + x) as usize] = (byt >> (6 - k * 2)) & 3;
+                    self.attr[row * SGB_ATTR_W + x] = (byt >> (6 - k * 2)) & 3;
                 }
             }
         }
@@ -63,8 +63,8 @@ impl SgbState {
 // ==================== palette commands ====================
 
 #[inline]
-pub fn sgb_le16(p: &[u8], i: isize) -> u16 {
-    (p[i as usize] as u16) | ((p[(i + 1) as usize] as u16) << 8)
+pub fn sgb_le16(p: &[u8], i: usize) -> u16 {
+    (p[i] as u16) | ((p[i + 1] as u16) << 8)
 }
 
 impl SgbState {
@@ -78,22 +78,22 @@ impl SgbState {
 
     /// PAL01/23/03/12: palette `a` gets colours 0-3, palette `b` gets 1-3 and
     /// shares the colour 0 just written.
-    pub fn sgb_cmd_pal(&mut self, p: &[u8], a: isize, b: isize) {
+    pub fn sgb_cmd_pal(&mut self, p: &[u8], a: usize, b: usize) {
         let c0 = sgb_le16(p, 1) & 0x7FFF;
         self.sgb_set_backdrop(c0);
         for c in 1..=3 {
-            self.pal[(a * 4 + c) as usize] = sgb_le16(p, 1 + c * 2) & 0x7FFF;
+            self.pal[a * 4 + c] = sgb_le16(p, 1 + c * 2) & 0x7FFF;
         }
         for c in 1..=3 {
-            self.pal[(b * 4 + c) as usize] = sgb_le16(p, 7 + c * 2) & 0x7FFF;
+            self.pal[b * 4 + c] = sgb_le16(p, 7 + c * 2) & 0x7FFF;
         }
     }
 
     pub fn sgb_cmd_pal_set(&mut self, p: &[u8]) {
         for i in 0..4 {
-            let id = (sgb_le16(p, 1 + i * 2) as isize) & 0x1FF;
+            let id = (sgb_le16(p, 1 + i * 2) as usize) & 0x1FF;
             for c in 0..4 {
-                self.pal[(i * 4 + c) as usize] = self.syspal[(id * 4 + c) as usize] & 0x7FFF;
+                self.pal[i * 4 + c] = self.syspal[id * 4 + c] & 0x7FFF;
             }
         }
         // The four palettes still share one colour 0 (the backdrop).
@@ -101,7 +101,7 @@ impl SgbState {
         self.sgb_set_backdrop(c0);
         let flags = p[9];
         if (flags & 0x80) != 0 {
-            self.sgb_apply_atf((flags & 0x3F) as isize);
+            self.sgb_apply_atf((flags & 0x3F) as usize);
         }
         if (flags & 0x40) != 0 {
             self.mask = 0;
@@ -111,18 +111,18 @@ impl SgbState {
     // ==================== attribute commands ====================
 
     pub fn sgb_cmd_attr_blk(&mut self, d: &[u8]) {
-        let n = core::cmp::min(d[1] as isize, 0x12);
+        let n = core::cmp::min(d[1] as usize, 0x12);
         for i in 0..n {
-            let o = (2 + i * 6) as usize;
+            let o = 2 + i * 6;
             if o + 5 >= d.len() {
                 break;
             }
             let ctrl = d[o] & 7;
             let pals = d[o + 1];
-            let x1 = (d[o + 2] & 0x1F) as isize;
-            let y1 = (d[o + 3] & 0x1F) as isize;
-            let x2 = (d[o + 4] & 0x1F) as isize;
-            let y2 = (d[o + 5] & 0x1F) as isize;
+            let x1 = (d[o + 2] & 0x1F) as usize;
+            let y1 = (d[o + 3] & 0x1F) as usize;
+            let x2 = (d[o + 4] & 0x1F) as usize;
+            let y2 = (d[o + 5] & 0x1F) as usize;
             let p_in = pals & 3;
             let p_line = (pals >> 2) & 3;
             let p_out = (pals >> 4) & 3;
@@ -163,14 +163,14 @@ impl SgbState {
     }
 
     pub fn sgb_cmd_attr_lin(&mut self, d: &[u8]) {
-        let n = core::cmp::min(d[1] as isize, 0x6E);
+        let n = core::cmp::min(d[1] as usize, 0x6E);
         for i in 0..n {
-            let o = (2 + i) as usize;
+            let o = 2 + i;
             if o >= d.len() {
                 break;
             }
             let v = d[o];
-            let line = (v & 0x1F) as isize;
+            let line = (v & 0x1F) as usize;
             let pal = (v >> 5) & 3;
             if (v & 0x80) != 0 {
                 for x in 0..SGB_ATTR_W {
@@ -190,7 +190,7 @@ impl SgbState {
         let p_hi = (v >> 2) & 3; // above / left
         let p_ln = (v >> 4) & 3;
         let horiz = (v & 0x40) != 0;
-        let coord = (d[2] & 0x1F) as isize;
+        let coord = (d[2] & 0x1F) as usize;
         for y in 0..SGB_ATTR_H {
             for x in 0..SGB_ATTR_W {
                 let k = if horiz { y } else { x };
@@ -210,12 +210,12 @@ impl SgbState {
     }
 
     pub fn sgb_cmd_attr_chr(&mut self, d: &[u8]) {
-        let mut x = (d[1] & 0x1F) as isize;
-        let mut y = (d[2] & 0x1F) as isize;
-        let count = core::cmp::min(sgb_le16(d, 3) as isize, 360);
+        let mut x = (d[1] & 0x1F) as usize;
+        let mut y = (d[2] & 0x1F) as usize;
+        let count = core::cmp::min(sgb_le16(d, 3) as usize, 360);
         let top_down = (d[5] & 1) != 0;
         for i in 0..count {
-            let o = (6 + (i >> 2)) as usize;
+            let o = 6 + (i >> 2);
             if o >= d.len() {
                 break;
             }
@@ -252,33 +252,32 @@ impl SgbState {
             self.border[i] = 0;
         }
         let mut opaque = false;
-        for ty in 0..28isize {
-            for tx in 0..32isize {
-                let e = self.map[(ty * 32 + tx) as usize];
-                let tile = (e & 0xFF) as isize;
-                let pal = ((e >> 10) & 7) as isize;
+        for ty in 0..28usize {
+            for tx in 0..32usize {
+                let e = self.map[ty * 32 + tx];
+                let tile = (e & 0xFF) as usize;
+                let pal = ((e >> 10) & 7) as usize;
                 // Only palettes 4-6 exist for the border; 0-3 are the GB screen's.
                 let pbase = (if pal >= 4 && pal <= 6 { pal - 4 } else { 0 }) * 16;
                 let xflip = (e & 0x4000) != 0;
                 let yflip = (e & 0x8000) != 0;
                 let tbase = tile * 32;
-                for row in 0..8isize {
+                for row in 0..8usize {
                     let sr = if yflip { 7 - row } else { row };
-                    let p0 = self.chr[(tbase + sr * 2) as usize];
-                    let p1 = self.chr[(tbase + sr * 2 + 1) as usize];
-                    let p2 = self.chr[(tbase + 16 + sr * 2) as usize];
-                    let p3 = self.chr[(tbase + 16 + sr * 2 + 1) as usize];
+                    let p0 = self.chr[tbase + sr * 2];
+                    let p1 = self.chr[tbase + sr * 2 + 1];
+                    let p2 = self.chr[tbase + 16 + sr * 2];
+                    let p3 = self.chr[tbase + 16 + sr * 2 + 1];
                     let dst = (ty * 8 + row) * SGB_BORDER_W + tx * 8;
-                    for col in 0..8isize {
+                    for col in 0..8usize {
                         let sc = if xflip { 7 - col } else { col };
                         let sh = 7 - sc;
                         let ci = (((p0 >> sh) & 1)
                             | (((p1 >> sh) & 1) << 1)
                             | (((p2 >> sh) & 1) << 2)
-                            | (((p3 >> sh) & 1) << 3)) as isize;
+                            | (((p3 >> sh) & 1) << 3)) as usize;
                         if ci != 0 {
-                            self.border[(dst + col) as usize] =
-                                (self.border_pal[(pbase + ci) as usize] & 0x7FFF) | SGB_OPAQUE;
+                            self.border[dst + col] = (self.border_pal[pbase + ci] & 0x7FFF) | SGB_OPAQUE;
                             opaque = true;
                         }
                     }
@@ -298,17 +297,17 @@ impl Gb {
     /// character $00-$FF through its BG map cell (SCX/SCY, LCDC.3) and LCDC.4.
     pub fn sgb_read_transfer(&mut self, dst: &mut [u8; 4096]) {
         let ppu = &self.ppu;
-        let map_base: isize = if (ppu.lcd_control & 0x08u8) != 0 { 0x1C00 } else { 0x1800 };
+        let map_base: usize = if (ppu.lcd_control & 0x08u8) != 0 { 0x1C00 } else { 0x1800 };
         let signed_tiles = (ppu.lcd_control & 0x10u8) == 0;
-        for n in 0..256isize {
+        for n in 0..256usize {
             let cx = n % 20;
             let cy = n / 20;
-            let mx = ((cx * 8 + ppu.scx as isize) >> 3) & 31;
-            let my = ((cy * 8 + ppu.scy as isize) >> 3) & 31;
-            let tn = ppu.vram[0][(map_base + my * 32 + mx) as usize];
-            let tile_addr = if signed_tiles { 0x1000 + (tn as i8) as isize * 16 } else { tn as isize * 16 };
-            for k in 0..16isize {
-                dst[(n * 16 + k) as usize] = ppu.vram[0][((tile_addr + k) & 0x1FFF) as usize];
+            let mx = ((cx * 8 + ppu.scx as usize) >> 3) & 31;
+            let my = ((cy * 8 + ppu.scy as usize) >> 3) & 31;
+            let tn = ppu.vram[0][map_base + my * 32 + mx];
+            let tile_addr = if signed_tiles { (0x1000 + (tn as i8) as isize * 16) as usize } else { tn as usize * 16 };
+            for k in 0..16usize {
+                dst[n * 16 + k] = ppu.vram[0][(tile_addr + k) & 0x1FFF];
             }
         }
     }
@@ -334,9 +333,9 @@ impl Gb {
             }
             0x13 => {
                 // CHR_TRN: 128 tiles into the low or high half of border CHR RAM
-                let base = ((arg as isize) & 1) * 4096;
-                for i in 0..4096isize {
-                    s.chr[(base + i) as usize] = buf[i as usize];
+                let base = ((arg as usize) & 1) * 4096;
+                for i in 0..4096usize {
+                    s.chr[base + i] = buf[i];
                 }
                 s.border_dirty = true;
             }
@@ -397,7 +396,7 @@ impl Gb {
             0x16 => {
                 // ATTR_SET
                 let s = self.sgb.as_mut().unwrap();
-                s.sgb_apply_atf((d[1] & 0x3F) as isize);
+                s.sgb_apply_atf((d[1] & 0x3F) as usize);
                 if (d[1] & 0x40) != 0 {
                     s.mask = 0;
                 }
@@ -455,7 +454,7 @@ impl Gb {
         }
         if prev == 1 {
             // P15 was the line held low -> a 1 bit
-            s.packet[(s.bit_count >> 3) as usize] = s.packet[(s.bit_count >> 3) as usize] | (1u8 << (s.bit_count & 7));
+            s.packet[s.bit_count >> 3] = s.packet[s.bit_count >> 3] | (1u8 << (s.bit_count & 7));
         }
         s.bit_count += 1;
         if s.bit_count < 128 {
@@ -463,7 +462,7 @@ impl Gb {
         }
         // Packet complete.
         if s.pkt_index == 0 {
-            s.pkt_total = (s.packet[0] & 7) as isize;
+            s.pkt_total = (s.packet[0] & 7) as usize;
             if s.pkt_total == 0 {
                 // length 0 is not a valid header
                 s.receiving = false;
@@ -472,7 +471,7 @@ impl Gb {
         }
         if s.pkt_index < 7 {
             for i in 0..16 {
-                s.group[(s.pkt_index * 16 + i) as usize] = s.packet[i as usize];
+                s.group[s.pkt_index * 16 + i] = s.packet[i];
             }
         }
         s.pkt_index += 1;

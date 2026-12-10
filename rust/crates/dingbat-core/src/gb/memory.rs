@@ -586,7 +586,7 @@ impl Gb {
             if IF_READ_M2_144_TIE_DS != 0 {
                 if self.memory.current_speed != 0
                     && self.ppu.ly == 143u8
-                    && self.ppu.cycle_counter == M2_144_EARLY_DOT_DS as i32
+                    && self.ppu.cycle_counter == M2_144_EARLY_DOT_DS
                 {
                     head = 1;
                 }
@@ -790,7 +790,7 @@ impl Gb {
         } else if idx >= 0xFE00 && idx <= 0xFE9F {
             if !self.ppu.cpu_oam_open(
                 true,
-                if sampled_late { 0i32 } else { (4 >> self.memory.current_speed) as i32 },
+                if sampled_late { 0i32 } else { (4 >> self.memory.current_speed) },
                 false,
                 self.memory.current_speed != 0u8,
                 self.cgb_enabled,
@@ -1146,11 +1146,7 @@ impl Gb {
         let ppu_cycles = (cycles >> self.memory.current_speed) + extra - ppu_hold;
         self.fifo_tick(ppu_cycles);
         if first_chunk {
-            let dots = if self.memory.current_speed == 1 {
-                APU_SPSW_EXTRA_DOTS as isize
-            } else {
-                APU_SPSW_EXTRA_DOTS_SINGLE as isize
-            };
+            let dots = if self.memory.current_speed == 1 { APU_SPSW_EXTRA_DOTS } else { APU_SPSW_EXTRA_DOTS_SINGLE };
             self.apu_stall_extra(dots);
             self.apu_spsw_rephase();
         }
@@ -1241,7 +1237,7 @@ knob!(STOP_RTC_RUNS: isize = 1);
 
 impl Gb {
     pub fn mem_tick_stopped(&mut self) {
-        self.ppu.dots_since_frame += (4 >> self.memory.current_speed) as i32;
+        self.ppu.dots_since_frame += (4 >> self.memory.current_speed);
         if self.ppu.dots_since_frame >= DOTS_PER_FRAME as i32 {
             self.ppu.dots_since_frame = 0;
             self.ppu.frame = true;

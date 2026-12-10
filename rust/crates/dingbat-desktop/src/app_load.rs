@@ -65,7 +65,7 @@ pub fn output_size(app: &mut App) -> (isize, isize) {
         ekGBA => (GBA_W, GBA_H),
         ekGB => {
             if sgb_border_active(app) {
-                (gb::SGB_BORDER_W, gb::SGB_BORDER_H)
+                (gb::SGB_BORDER_W as isize, gb::SGB_BORDER_H as isize)
             } else {
                 (GB_W, GB_H)
             }

@@ -426,11 +426,11 @@ pub struct SgbState {
     pub prev_lines: u8,
     pub receiving: bool,
     pub pending: bool,
-    pub bit_count: isize,
+    pub bit_count: usize,
     pub packet: [u8; 16],
     pub group: [u8; 7 * 16],
-    pub pkt_index: isize,
-    pub pkt_total: isize,
+    pub pkt_index: usize,
+    pub pkt_total: usize,
     pub pal: [u16; 4 * 4],
     pub attr: [u8; 20 * 18],
     /// 512 * 4 entries
@@ -502,8 +502,8 @@ pub struct GbMixHold {
 #[derive(Clone, Copy, Default)]
 pub struct GbPixelFifo {
     pub data: [GbPixel; 16],
-    pub head: isize,
-    pub tail: isize,
+    pub head: usize,
+    pub tail: usize,
     pub size: isize,
 }
 
@@ -740,8 +740,8 @@ pub struct GbFifoPpu {
     pub win_revoking: bool,
     pub wd_dot: i32,
     pub wd_win_hold: u8,
-    pub wd_head: isize,
-    pub wd_tail: isize,
+    pub wd_head: usize,
+    pub wd_tail: usize,
     pub wd_size: isize,
     pub wd_fetcher_x: isize,
     pub wd_fetch_counter: isize,

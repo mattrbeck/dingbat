@@ -7,6 +7,9 @@ use png_reader::{PngImage, read_png};
 use std::collections::HashMap;
 use std::io::BufRead;
 
+const GB_WIDTH: isize = dingbat_core::gb::GB_WIDTH as isize;
+const GB_HEIGHT: isize = dingbat_core::gb::GB_HEIGHT as isize;
+
 // ==================== alloncm/MagenTests ====================
 //
 // CGB test ROMs whose verdict is the screen colour (src/common.asm: WHITE

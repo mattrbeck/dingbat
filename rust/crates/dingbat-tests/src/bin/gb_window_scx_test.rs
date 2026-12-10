@@ -13,6 +13,9 @@ use std::cell::Cell;
 
 use dingbat_core::gb::*;
 
+const GB_WIDTH: isize = dingbat_core::gb::GB_WIDTH as isize;
+const GB_HEIGHT: isize = dingbat_core::gb::GB_HEIGHT as isize;
+
 thread_local! {
     static failures: Cell<isize> = const { Cell::new(0) };
     static checks: Cell<isize> = const { Cell::new(0) };

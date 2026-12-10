@@ -630,7 +630,7 @@ impl Gb {
                     let mut dl = self.ppu.cycle_counter + HDMA_GRANT_FETCH_DOTS as i32;
                     if HDMA_LCDON_LINE0_LAG != 0 && LCD_ON_STAT_READ_LAG != 0 {
                         if self.ppu.first_line {
-                            dl += LCD_ON_STAT_READ_LAG as i32;
+                            dl += LCD_ON_STAT_READ_LAG;
                         }
                     }
                     let le = self.ppu.gb_line_end();
@@ -1166,9 +1166,9 @@ impl Gb {
                             >= (if self.cgb_enabled
                                 && (self.quirks.ly_read_edge_late || self.memory.current_speed == 1u8)
                             {
-                                LY153_READ_SNAP_CGB as i32
+                                LY153_READ_SNAP_CGB
                             } else {
-                                LY153_READ_SNAP as i32
+                                LY153_READ_SNAP
                             })
                     {
                         0u8

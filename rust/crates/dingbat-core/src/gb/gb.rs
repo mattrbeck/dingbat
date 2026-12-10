@@ -62,8 +62,8 @@ pub fn dmg_shade(v: u16) -> isize {
 pub const CGB_COMPAT_BG_COLORS: [u16; 4] = [0x7FFFu16, 0x1BEFu16, 0x6180u16, 0x0000u16];
 pub const CGB_COMPAT_OBJ_COLORS: [u16; 4] = [0x7FFFu16, 0x421Fu16, 0x1CF2u16, 0x0000u16];
 
-pub const GB_WIDTH: isize = 160;
-pub const GB_HEIGHT: isize = 144;
+pub const GB_WIDTH: usize = 160;
+pub const GB_HEIGHT: usize = 144;
 pub const GB_CLOCK_SPEED: isize = 4194304;
 
 pub const GB_APU_BUFFER_SIZE: isize = 256;
@@ -122,14 +122,14 @@ pub fn write_boot_logo(rom: &[u8], vram: &mut [u8]) {
 impl GbPixelFifo {
     #[inline]
     pub fn fifo_push(&mut self, p: GbPixel) {
-        self.data[self.tail as usize] = p;
+        self.data[self.tail] = p;
         self.tail = (self.tail + 1) & 15;
         self.size += 1;
     }
 
     #[inline]
     pub fn fifo_shift(&mut self) -> GbPixel {
-        let result = self.data[self.head as usize];
+        let result = self.data[self.head];
         self.head = (self.head + 1) & 15;
         self.size -= 1;
         result
@@ -143,13 +143,13 @@ impl GbPixelFifo {
     }
 
     #[inline]
-    pub fn fifo_get(&self, idx: isize) -> GbPixel {
-        self.data[((self.head + idx) & 15) as usize]
+    pub fn fifo_get(&self, idx: usize) -> GbPixel {
+        self.data[(self.head + idx) & 15]
     }
 
     #[inline]
-    pub fn fifo_set(&mut self, idx: isize, p: GbPixel) {
-        self.data[((self.head + idx) & 15) as usize] = p;
+    pub fn fifo_set(&mut self, idx: usize, p: GbPixel) {
+        self.data[(self.head + idx) & 15] = p;
     }
 }
 

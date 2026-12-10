@@ -333,7 +333,7 @@ fn main() {
 
     fn framebuffer(core: &Core) -> (&[u16], isize, isize) {
         match core {
-            Core::Gb(c) => (&c.ppu.framebuffer, gb::GB_WIDTH, gb::GB_HEIGHT),
+            Core::Gb(c) => (&c.ppu.framebuffer, gb::GB_WIDTH as isize, gb::GB_HEIGHT as isize),
             Core::Gba(c) => (&c.ppu.framebuffer, 240, 160),
         }
     }

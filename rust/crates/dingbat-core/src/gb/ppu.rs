@@ -106,7 +106,7 @@ pub fn new_ppu_base(cgb: bool) -> GbPpu {
     result.vram[0] = zeroed::<u8>(0x2000);
     result.vram[1] = zeroed::<u8>(0x2000);
     result.sprite_table = zeroed::<u8>(0xA0);
-    result.framebuffer = zeroed::<u16>((GB_WIDTH * GB_HEIGHT) as usize);
+    result.framebuffer = zeroed::<u16>(GB_WIDTH * GB_HEIGHT);
     result.bgp = [0u8, 0, 0, 0];
     result.obp0 = [0u8, 0, 0, 0];
     result.obp1 = [0u8, 0, 0, 0];

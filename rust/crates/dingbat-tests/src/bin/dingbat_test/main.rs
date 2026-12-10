@@ -1169,7 +1169,13 @@ fn main() {
         }
 
         if mode == tmScreenshot && screenshot_path.len() > 0 {
-            write_ppm(&screenshot_path, &emu.ppu.framebuffer, gbcore::GB_WIDTH, gbcore::GB_HEIGHT, color_mode);
+            write_ppm(
+                &screenshot_path,
+                &emu.ppu.framebuffer,
+                gbcore::GB_WIDTH as isize,
+                gbcore::GB_HEIGHT as isize,
+                color_mode,
+            );
             println!("{screenshot_path}");
             nim_quit(0);
         }

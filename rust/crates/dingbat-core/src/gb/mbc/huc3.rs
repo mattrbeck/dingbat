@@ -10,30 +10,25 @@ impl Mbc {
         match arg {
             0x0 => {
                 // copy the running clock into the snapshot registers
-                for i in 0..HUC3_CLOCK_LEN as isize {
+                for i in 0..HUC3_CLOCK_LEN {
                     let c = self.huc3();
-                    c.regs[(HUC3_SNAPSHOT as isize + i) as usize] = c.regs[(HUC3_CLOCK as isize + i) as usize];
+                    c.regs[(HUC3_SNAPSHOT + i) as usize] = c.regs[(HUC3_CLOCK + i) as usize];
                 }
             }
             0x1 => {
                 // copy the snapshot back onto the running clock, shifting the event
                 // deadline by the amount the clock moved
                 let before = self.huc3_now_minutes();
-                for i in 0..HUC3_CLOCK_LEN as isize {
+                for i in 0..HUC3_CLOCK_LEN {
                     let c = self.huc3();
-                    c.regs[(HUC3_CLOCK as isize + i) as usize] = c.regs[(HUC3_SNAPSHOT as isize + i) as usize];
+                    c.regs[(HUC3_CLOCK + i) as usize] = c.regs[(HUC3_SNAPSHOT + i) as usize];
                 }
                 let delta = self.huc3_now_minutes() - before;
                 if delta != 0 {
-                    let shifted = self.nyb3(HUC3_EVENT as isize + 3) * MINUTES_PER_DAY as isize
-                        + self.nyb3(HUC3_EVENT as isize)
-                        + delta;
+                    let shifted = self.nyb3(HUC3_EVENT + 3) * MINUTES_PER_DAY + self.nyb3(HUC3_EVENT) + delta;
                     if shifted >= 0 {
-                        self.set_nyb3(HUC3_EVENT as isize, shifted % MINUTES_PER_DAY as isize);
-                        self.set_nyb3(
-                            HUC3_EVENT as isize + 3,
-                            (shifted / MINUTES_PER_DAY as isize) % HUC3_DAY_WRAP as isize,
-                        );
+                        self.set_nyb3(HUC3_EVENT, shifted % MINUTES_PER_DAY);
+                        self.set_nyb3(HUC3_EVENT + 3, (shifted / MINUTES_PER_DAY) % HUC3_DAY_WRAP);
                     }
                 }
                 self.ram_dirty = true;

@@ -844,7 +844,7 @@ impl Gb {
             dots = self.ppu.lazy_end - self.ppu.cycle_counter;
         } else {
             let m = self.ppu.lcd_status & 3u8;
-            if m == 1 && self.ppu.cycle_counter <= LYC_RELATCH_DOT as i32 {
+            if m == 1 && self.ppu.cycle_counter <= LYC_RELATCH_DOT {
                 return 0;
             }
             dots = self.fifo_skip_target(m) - self.ppu.cycle_counter;

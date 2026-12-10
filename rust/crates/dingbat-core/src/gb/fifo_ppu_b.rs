@@ -23,18 +23,18 @@ impl Gb {
         let clear = GbPixel { color: 0, palette: 0, oam_idx: 0xFF, obj_to_bg: 0 };
         for col in 0..8isize {
             let shift = if sprite_x_flip(s) { col } else { 7 - col };
-            let color = ((((hi >> shift) & 0x1) << 1) | ((lo >> shift) & 0x1)) as u8;
+            let color = ((((hi >> shift) & 0x1) << 1) | ((lo >> shift) & 0x1));
             let px = GbPixel { color, palette, oam_idx: s.oam_idx, obj_to_bg: sprite_priority(s) };
             let x = col as i32 + s.x as i32 - 8;
             let k = x - self.ppu.lx;
             if k >= 0 {
                 // Still in the FIFO.
                 if k < self.ppu.fifo_sprite.size as i32 {
-                    let cur = self.ppu.fifo_sprite.fifo_get(k as isize);
+                    let cur = self.ppu.fifo_sprite.fifo_get(k as usize);
                     if cur.oam_idx == s.oam_idx && cur.color != 0 {
-                        self.ppu.fifo_sprite.fifo_set(k as isize, if color != 0 { px } else { clear });
+                        self.ppu.fifo_sprite.fifo_set(k as usize, if color != 0 { px } else { clear });
                     } else if cur.color == 0 && color != 0 {
-                        self.ppu.fifo_sprite.fifo_set(k as isize, px);
+                        self.ppu.fifo_sprite.fifo_set(k as usize, px);
                     }
                 }
             } else if x >= 0 {
@@ -48,7 +48,7 @@ impl Gb {
                             held.sp = if color != 0 { px } else { clear };
                             self.ppu.mix[hidx] = held;
                             let v = self.fifo_mix(held.bg, held.sp, x);
-                            let fi = (GB_WIDTH * self.ppu.ly as isize + x as isize) as usize;
+                            let fi = GB_WIDTH * self.ppu.ly as usize + x as usize;
                             self.ppu.framebuffer[fi] = v;
                         }
                     }
@@ -71,7 +71,7 @@ impl Gb {
             }
             let lx = self.ppu.lx;
             let v = self.fifo_mix(bg_px, sp_px, lx);
-            let fi = (GB_WIDTH * self.ppu.ly as isize + lx as isize) as usize;
+            let fi = GB_WIDTH * self.ppu.ly as usize + lx as usize;
             self.ppu.framebuffer[fi] = v;
         }
         self.ppu.lx += 1;
@@ -150,17 +150,17 @@ impl Gb {
         let flip = (self.ppu.tile_attrs & 0b0010_0000) != 0;
         for i in 0..r {
             let shift = if flip { i } else { 7 - i };
-            let slot = ((self.ppu.fifo.head + i) & 15) as usize;
+            let slot = (self.ppu.fifo.head.wrapping_add_signed(i)) & 15;
             let attrs = self.ppu.tile_attrs;
             self.ppu.fifo.data[slot] = GbPixel {
-                color: ((((hi_e >> shift) & 1) << 1) | ((lo_e >> shift) & 1)) as u8,
+                color: ((((hi_e >> shift) & 1) << 1) | ((lo_e >> shift) & 1)),
                 palette: attrs & 0x7,
                 oam_idx: 0,
                 obj_to_bg: (attrs & 0x80) >> 7,
             };
         }
         self.ppu.fifo.size = r;
-        self.ppu.fifo.tail = (self.ppu.fifo.head + r) & 15;
+        self.ppu.fifo.tail = self.ppu.fifo.head.wrapping_add_signed(r) & 15;
         // The restart's tile: the BG map at the fetcher's column, then the planes
         // its reads reach before the push `r` dots on.
         let m: isize = if (self.ppu.lcd_control & 0x08u8) == 0 { 0x1800 } else { 0x1C00 };
@@ -206,9 +206,9 @@ impl GbFifoPpu {
         if self.lx != self.win_pad_lx {
             return;
         }
-        self.fifo.head = (self.fifo.head - pad) & 15;
+        self.fifo.head = self.fifo.head.wrapping_add_signed(-pad) & 15;
         self.fifo.size += pad;
-        let h = self.fifo.head as usize;
+        let h = self.fifo.head;
         self.fifo.data[h] = GbPixel::default();
     }
 }
@@ -243,16 +243,16 @@ impl Gb {
                 let idx = 8 - self.ppu.fifo.size as i32 - lag;
                 let tile = self.ppu.fetcher_x as i32 + (if idx < 0 { -1i32 } else { 0i32 });
                 // This dot is the first of the penalty, so the countdown is one short.
-                let mut pen = OBJ_FETCH_DOTS as i32 - 1;
+                let mut pen = OBJ_FETCH_DOTS - 1;
                 let mut slide = 0i32;
                 if self.ppu.obj_tile_fx != tile {
                     self.ppu.obj_tile_fx = tile;
                     // Pan Docs' X = 0 exception: a flat 11 regardless of SCX.
                     let sub = if self.ppu.sprites[0].x == 0 { 0i32 } else { idx & 7 };
-                    pen += max(0i32, (7 - sub) - (OBJ_WAIT_SUB as i32 - 1));
+                    pen += max(0i32, (7 - sub) - (OBJ_WAIT_SUB - 1));
                     if OBJ_HEAD_SLIDE != 0 {
                         if idx < 0 {
-                            slide = max(0i32, sub - (8 - OBJ_WAIT_SUB as i32));
+                            slide = max(0i32, sub - (8 - OBJ_WAIT_SUB));
                         }
                     }
                 }
@@ -267,9 +267,9 @@ impl Gb {
                     self.ppu.obj_dots_line += pen;
                 }
                 self.ppu.obj_hi_dot = (if idx < 0 {
-                    self.ppu.cycle_counter + OBJ_PLANE1_HEAD as i32 + slide
+                    self.ppu.cycle_counter + OBJ_PLANE1_HEAD + slide
                 } else {
-                    self.ppu.cycle_counter + pen + OBJ_PLANE1_LAG as i32
+                    self.ppu.cycle_counter + pen + OBJ_PLANE1_LAG
                 }) - (if self.cgb_enabled { CGB_OBJ_SIZE_LATENCY as i32 } else { 0i32 });
                 // PORT: dropped when defined(gb_m3_trace)
                 return;
@@ -341,7 +341,7 @@ impl Gb {
                             self.ppu.fifo_pad_unpop();
                         }
                     }
-                    if self.ppu.fetch_counter == WIN_REACT_PHASE as isize
+                    if self.ppu.fetch_counter == WIN_REACT_PHASE
                         && self.ppu.win_react_last_park()
                         && self.ppu.window_enabled()
                     {
@@ -369,21 +369,21 @@ impl Gb {
 impl GbFifoPpu {
     #[inline]
     pub fn fetch_work_pending(&self, for_irq: bool) -> bool {
-        let obj_x_max: isize = GB_WIDTH + 7;
-        let wx_max: isize = GB_WIDTH + 6;
+        let obj_x_max: usize = GB_WIDTH + 7;
+        let wx_max: usize = GB_WIDTH + 6;
         let last_px = for_irq && M0_REQ_LAST_PX != 0;
         if self.fetching_sprite {
             // The object in the fetcher is still at the head of the list.
             if !(last_px
                 && self.sprites.len() > 0
-                && self.sprites[0].x as isize == obj_x_max
+                && self.sprites[0].x as usize == obj_x_max
                 && self.lx == GB_WIDTH as i32 - 1)
             {
                 return true;
             }
         } else if self.obj_fetch_on()
             && self.sprites.len() > 0
-            && self.sprites[0].x as isize <= obj_x_max - last_px as isize
+            && self.sprites[0].x as usize <= obj_x_max - last_px as usize
         {
             return true;
         }
@@ -409,7 +409,7 @@ impl GbFifoPpu {
         if !self.fetching_window
             && self.window_trigger
             && self.window_enabled()
-            && self.wx as isize <= wx_max - last_px as isize
+            && self.wx as usize <= wx_max - last_px as usize
             && (WIN_TAIL_PASSED_MATCH == 0 || self.win_lx >= self.lx)
         {
             return true;
@@ -420,12 +420,12 @@ impl GbFifoPpu {
     #[inline]
     pub fn fetcher_retired(&self) -> bool {
         if !M3_PIPE_LEAD_ANY {
-            self.lx as isize >= GB_WIDTH
+            self.lx >= GB_WIDTH as i32
         } else {
             if self.lx < self.m3_retire_lx() {
                 return false;
             }
-            if self.lx as isize >= GB_WIDTH {
+            if self.lx >= GB_WIDTH as i32 {
                 return true;
             }
             !self.fetch_work_pending(false)
@@ -530,7 +530,7 @@ impl Gb {
         if self.ppu.cgb {
             if CGB_WIN_REVOKE_DS_TRIM != 0 {
                 if self.memory.current_speed != 0 {
-                    extra = CGB_WIN_REVOKE_DS_TRIM as isize;
+                    extra = CGB_WIN_REVOKE_DS_TRIM;
                 }
             }
         } else {
@@ -605,11 +605,7 @@ impl Gb {
     /// Nim template: the dot the mode 2 -> 3 boundary lands on.
     #[inline(always)]
     pub fn m3_start_dot(&mut self) -> i32 {
-        if M3_GRID_EARLY != 0 {
-            80i32 - (M3_GRID_EARLY as isize * (4isize >> self.memory.current_speed)) as i32
-        } else {
-            80i32
-        }
+        if M3_GRID_EARLY != 0 { 80i32 - (M3_GRID_EARLY * (4isize >> self.memory.current_speed)) as i32 } else { 80i32 }
     }
 
     /// Nim template: the next dot of this line an idle mode has something to do on.
@@ -685,8 +681,7 @@ impl Gb {
             }
             self.ppu_handle_stat_interrupt();
         } else if self.ppu.ly == 0
-            && (self.ppu.cycle_counter == LYC_RELATCH_DOT as i32
-                || self.ppu.cycle_counter == self.lyc_src_relatch_dot())
+            && (self.ppu.cycle_counter == LYC_RELATCH_DOT || self.ppu.cycle_counter == self.lyc_src_relatch_dot())
         {
             // Far side: the comparator re-latches.
             if CGB_LYC153_SRC_HOLD {
@@ -704,8 +699,7 @@ impl Gb {
     }
 }
 
-pub const M0_LOOKAHEAD_REACHABLE: bool =
-    STAT_DOMAIN_LEAD != 0 || !M3_AHEAD_HOLD || (STAT_M0_LEAD_T as isize) > 4 * (M3_PIPE_AHEAD as isize);
+pub const M0_LOOKAHEAD_REACHABLE: bool = STAT_DOMAIN_LEAD != 0 || !M3_AHEAD_HOLD || STAT_M0_LEAD_T > 4 * M3_PIPE_AHEAD;
 
 impl Gb {
     /// Nim template: STAT_LYC_LY_LEAD_DOTS / _DS for the speed the CPU is in.
@@ -726,7 +720,7 @@ impl Gb {
         } else {
             self.ppu.lyc + 1
         };
-        if self.ppu.ly as isize + 1 == GB_HEIGHT {
+        if self.ppu.ly as usize + 1 == GB_HEIGHT {
             if VBLANK_IRQ_LEAD != 0 {
                 self.interrupts.vblank_interrupt = true;
                 self.vbl_early = true;
@@ -747,7 +741,7 @@ impl Gb {
         self.ppu_handle_stat_interrupt();
         // 5. Line 143's OAM pulse ends.
         self.stat_hold = 0;
-        if self.ppu.ly as isize + 1 == GB_HEIGHT {
+        if self.ppu.ly as usize + 1 == GB_HEIGHT {
             self.ppu_handle_stat_interrupt();
         }
     }
@@ -761,7 +755,7 @@ impl Gb {
             }
         }
         self.ppu.irq_ly = self.ppu.ly + 1;
-        if self.ppu.irq_ly as isize == GB_HEIGHT {
+        if self.ppu.irq_ly as usize == GB_HEIGHT {
             // Entering vblank (STAT_M1_LEAD, VBLANK_IRQ_LEAD).
             if VBLANK_IRQ_LEAD != 0 {
                 self.interrupts.vblank_interrupt = true;
@@ -789,7 +783,7 @@ impl Gb {
             }
         } else {
             self.ppu.irq_ly += 1;
-            self.ppu.irq_mode = if self.ppu.irq_ly as isize == GB_HEIGHT { 1u8 } else { 2u8 };
+            self.ppu.irq_mode = if self.ppu.irq_ly as usize == GB_HEIGHT { 1u8 } else { 2u8 };
         }
         self.ppu_handle_stat_interrupt();
     }
@@ -830,7 +824,7 @@ impl Gb {
         // An object's two plane reads, OBJ_PLANE_GAP apart (steps, so the low one
         // starts a dot before its read).
         let hi = self.ppu.obj_hi_dot + (if self.cgb_enabled { CGB_OBJ_SIZE_LATENCY as i32 } else { 0i32 });
-        if dot >= hi - OBJ_PLANE_GAP as i32 - 1 && dot <= hi {
+        if dot >= hi - OBJ_PLANE_GAP - 1 && dot <= hi {
             return true;
         }
         // No fetch: the head delay, and the head's discarded fetch.
@@ -876,7 +870,7 @@ impl Gb {
         let dot0 = self.ppu.cycle_counter;
         let mut busy = 0u32;
         let mut i = 0i32;
-        while (self.ppu.lx as isize) < GB_WIDTH && i < 64 {
+        while self.ppu.lx < GB_WIDTH as i32 && i < 64 {
             if i < 32 && self.vdma_dot_busy(dot0 + i) {
                 busy = busy | (1u32 << i);
             }
@@ -900,7 +894,7 @@ impl Gb {
             }
         }
         let mut guard = 0isize;
-        while (self.ppu.lx as isize) < GB_WIDTH && guard < 64 {
+        while self.ppu.lx < GB_WIDTH as i32 && guard < 64 {
             self.fifo_pipeline_dot();
             guard += 1;
         }
@@ -959,11 +953,11 @@ impl Gb {
 
     /// PORT: Nim's `win, spr, sgb: static bool` are const generics.
     pub fn fifo_plain_span_of<const WIN: bool, const SPR: bool, const SGB: bool>(&mut self, n: isize, blocks: bool) {
-        let row: isize = GB_WIDTH * self.ppu.ly as isize;
+        let row: usize = GB_WIDTH * self.ppu.ly as usize;
         // fifo_mix with an empty OBJ FIFO: the BG entry through LCDC.0 and its palette.
         let native = self.cgb_native;
         let bg_on = self.ppu.bg_display() || native;
-        let cell_row: isize = if SGB { (self.ppu.ly as isize >> 3) * SGB_ATTR_W as isize } else { 0 };
+        let cell_row: usize = if SGB { (self.ppu.ly as usize >> 3) * SGB_ATTR_W } else { 0 };
         macro_rules! emit {
             () => {{
                 // As fifo_emit_pixel: the OBJ FIFO pops with the BG one.
@@ -983,21 +977,20 @@ impl Gb {
                     if has_sp {
                         let lx = self.ppu.lx;
                         let v = self.fifo_mix(bg_px, sp_px, lx);
-                        self.ppu.framebuffer[(row + lx as isize) as usize] = v;
+                        self.ppu.framebuffer[row + lx as usize] = v;
                     } else {
                         let c = if bg_on { bg_px.color } else { 0u8 };
-                        let final_: isize = if native { c as isize } else { self.ppu.bgp[c as usize] as isize };
+                        let final_: usize = if native { c as usize } else { self.ppu.bgp[c as usize] as usize };
                         if SGB {
-                            let cell = cell_row + (self.ppu.lx >> 3) as isize;
+                            let cell = cell_row + (self.ppu.lx >> 3) as usize;
                             let sgb = self.sgb.as_ref().unwrap();
-                            let v = sgb.pal[((sgb.attr[cell as usize] as isize) * 4 + final_) as usize];
-                            let fi = (row + self.ppu.lx as isize) as usize;
+                            let v = sgb.pal[sgb.attr[cell] as usize * 4 + final_];
+                            let fi = row + self.ppu.lx as usize;
                             self.ppu.framebuffer[fi] = v;
                         } else {
-                            let o = ((bg_px.palette as isize) * 4 + final_) * 2;
-                            let v =
-                                (self.ppu.pram[o as usize] as u16) | ((self.ppu.pram[(o + 1) as usize] as u16) << 8);
-                            let fi = (row + self.ppu.lx as isize) as usize;
+                            let o = (bg_px.palette as usize * 4 + final_) * 2;
+                            let v = (self.ppu.pram[o] as u16) | ((self.ppu.pram[o + 1] as u16) << 8);
+                            let fi = row + self.ppu.lx as usize;
                             self.ppu.framebuffer[fi] = v;
                         }
                     }
@@ -1283,7 +1276,7 @@ impl Gb {
                 let m = self.ppu.mode_flag();
                 if m != 3 {
                     let target = self.fifo_skip_target(m);
-                    if self.ppu.cycle_counter < target && (m != 1 || self.ppu.cycle_counter > LYC_RELATCH_DOT as i32) {
+                    if self.ppu.cycle_counter < target && (m != 1 || self.ppu.cycle_counter > LYC_RELATCH_DOT) {
                         let skip = min(remaining, (target - self.ppu.cycle_counter) as isize);
                         self.ppu.cycle_counter += skip as i32;
                         remaining -= skip;
@@ -1329,7 +1322,7 @@ impl Gb {
                         // fetcher_retired, opened up (fifo_tail_m0_request).
                         if M3_PIPE_LEAD_ANY && M0_REQ_LAST_PX != 0 && STAT_IRQ_SPLIT {
                             if self.ppu.lx >= self.ppu.m3_retire_lx() {
-                                if self.ppu.lx as isize >= GB_WIDTH || !self.ppu.fetch_work_pending(false) {
+                                if self.ppu.lx >= GB_WIDTH as i32 || !self.ppu.fetch_work_pending(false) {
                                     break;
                                 }
                                 if self.ppu.irq_mode == 3u8 {
@@ -1414,11 +1407,11 @@ impl Gb {
                             }
                             if M3_PIPE_LEAD_ANY {
                                 // Per line: the M-cycle half is 4 dots at normal speed, 2 in double.
-                                self.ppu.m3_lead = (M3_PIPE_MCYCLES as isize * (4isize >> self.memory.current_speed)
-                                    + M3_PIPE_DELAY as isize
-                                    + M3_END_EARLY as isize) as i32;
+                                self.ppu.m3_lead = (M3_PIPE_MCYCLES * (4isize >> self.memory.current_speed)
+                                    + M3_PIPE_DELAY
+                                    + M3_END_EARLY) as i32;
                                 // M3_END_EARLY's share is not paid back at the head.
-                                self.ppu.m3_delay = (self.ppu.m3_lead as isize - M3_END_EARLY as isize) as u8;
+                                self.ppu.m3_delay = (self.ppu.m3_lead as isize - M3_END_EARLY) as u8;
                                 self.ppu.m3_hold = 0;
                             }
                             self.ppu.smooth_scroll_sampled = false;
@@ -1458,15 +1451,15 @@ impl Gb {
                             }
                             if LY0_PIPE_ANY {
                                 // The pipeline advance, both halves paid here.
-                                let base: isize = M3_PIPE_AHEAD as isize
+                                let base: isize = M3_PIPE_AHEAD
                                     + (if CGB_PIPE_MCYCLES != 0 {
-                                        if self.ppu.cgb { CGB_PIPE_MCYCLES as isize } else { 0 }
+                                        if self.ppu.cgb { CGB_PIPE_MCYCLES } else { 0 }
                                     } else {
                                         0
                                     });
                                 // LY0_PIPE_MCYCLES is a DIFFERENCE: line 0 takes the max.
                                 let mc: isize = if self.ppu.ly == 0 && !self.ppu.first_line {
-                                    max(base, LY0_PIPE_MCYCLES as isize)
+                                    max(base, LY0_PIPE_MCYCLES)
                                 } else {
                                     base
                                 };
@@ -1498,7 +1491,7 @@ impl Gb {
                             }
                             if DMG_WIN_LAST_PX_CARRY != 0 {
                                 // A WX = 166 match survives into the next line on a DMG.
-                                if !self.ppu.cgb && self.ppu.wx as isize == GB_WIDTH + 6 && self.ppu.window_trigger {
+                                if !self.ppu.cgb && self.ppu.wx as usize == GB_WIDTH + 6 && self.ppu.window_trigger {
                                     self.ppu.win_carry = true;
                                 }
                             }
@@ -1593,7 +1586,7 @@ impl Gb {
                                 self.ppu.irq_ly = self.ppu.ly;
                             }
                             self.ppu.read_mode = self.ppu.read_mode | LY_JUST_CHANGED;
-                            if self.ppu.ly as isize == GB_HEIGHT {
+                            if self.ppu.ly as usize == GB_HEIGHT {
                                 if LY_BLIND_SCOPE >= 2 {
                                     self.ly_advance_vblank_entry();
                                 } else {
@@ -1733,7 +1726,7 @@ impl Gb {
                             if STAT_M0_LEAD_DOMAIN {
                                 if self.ppu.ly == 153
                                     && self.ppu.irq_ly == 153
-                                    && self.ppu.cycle_counter >= LY153_SNAP_DOT as i32 - lead
+                                    && self.ppu.cycle_counter >= LY153_SNAP_DOT - lead
                                 {
                                     self.ppu.irq_ly = 0;
                                     self.ppu_handle_stat_interrupt();
@@ -1741,9 +1734,7 @@ impl Gb {
                             }
                         }
                         // Snapback and re-latch: fifo_line153_edge.
-                        if self.ppu.cycle_counter >= LY153_SNAP_DOT as i32
-                            && self.ppu.cycle_counter <= LYC_RELATCH_DOT as i32
-                        {
+                        if self.ppu.cycle_counter >= LY153_SNAP_DOT && self.ppu.cycle_counter <= LYC_RELATCH_DOT {
                             self.fifo_line153_edge();
                         }
                     }
@@ -1800,10 +1791,7 @@ impl Gb {
             let next = self.ppu.cycle_counter + cycles as i32;
             // `<=`: landing exactly on the target leaves the transition for the
             // next entry, as the loop does.
-            if next <= target
-                && (m != 1 || self.ppu.cycle_counter > LYC_RELATCH_DOT as i32)
-                && self.lyc_none_in_flight()
-            {
+            if next <= target && (m != 1 || self.ppu.cycle_counter > LYC_RELATCH_DOT) && self.lyc_none_in_flight() {
                 self.ppu.cycle_counter = next;
                 return;
             }
@@ -1811,7 +1799,7 @@ impl Gb {
             // Switched off and settled: nothing to redo until a write or the blank frame.
             if self.ppu.off_wc == self.memory.write_count
                 && !self.ppu.hdma_bytes_held
-                && (self.ppu.dots_since_frame as isize) < DOTS_PER_FRAME as isize
+                && (self.ppu.dots_since_frame as isize) < DOTS_PER_FRAME
             {
                 return;
             }

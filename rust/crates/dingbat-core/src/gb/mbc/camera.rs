@@ -327,8 +327,7 @@ impl Mbc {
             0x0000..=0x3FFF => self.rom[idx as usize],
             0x4000..=0x7FFF => {
                 // Any ROM bank (0 included): no remap away from 0
-                self.rom
-                    [(self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as usize) + mbc_rom_offset(idx)) as usize]
+                self.rom[(self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as usize) + mbc_rom_offset(idx))]
             }
             0xA000..=0xBFFF => {
                 if self.camera_ref().regs_mapped {
@@ -337,8 +336,8 @@ impl Mbc {
                     0x00u8 // capture in progress: the MAC-GBD has the RAM to itself
                 } else if self.ram.len() > 0 {
                     // No ram_enabled test: reads are always enabled.
-                    self.ram[(self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as usize)
-                        + self.mbc_ram_offset(idx)) as usize]
+                    self.ram
+                        [(self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as usize) + self.mbc_ram_offset(idx))]
                 } else {
                     0xFFu8
                 }
@@ -375,7 +374,7 @@ impl Gb {
                         cart.ram_dirty = true;
                         let o = cart.mbc_ram_bank_offset(cart.camera_ref().ram_bank_num as usize)
                             + cart.mbc_ram_offset(idx);
-                        cart.ram[o as usize] = val;
+                        cart.ram[o] = val;
                     }
                 }
             }

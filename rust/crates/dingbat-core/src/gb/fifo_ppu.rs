@@ -253,13 +253,13 @@ impl Gb {
     #[inline(never)]
     pub fn fifo_scan_sprites_lcdc2(&mut self) -> Vec<GbSprite> {
         let mut result: Vec<GbSprite> = Vec::new();
-        let mut sprite_addr: isize = 0;
+        let mut sprite_addr: usize = 0;
         while sprite_addr <= 0x9C {
             let s = GbSprite {
-                y: self.ppu.sprite_table[sprite_addr as usize],
-                x: self.ppu.sprite_table[(sprite_addr + 1) as usize],
-                tile_num: self.ppu.sprite_table[(sprite_addr + 2) as usize],
-                attributes: self.ppu.sprite_table[(sprite_addr + 3) as usize],
+                y: self.ppu.sprite_table[sprite_addr],
+                x: self.ppu.sprite_table[sprite_addr + 1],
+                tile_num: self.ppu.sprite_table[sprite_addr + 2],
+                attributes: self.ppu.sprite_table[sprite_addr + 3],
                 oam_idx: sprite_addr as u8,
             };
             let d = ((sprite_addr >> 1) as i32) + OBJ_SCAN_DOT_ADJ;
@@ -287,13 +287,13 @@ impl Gb {
         self.ppu.lcdc2_flip[0] = NO_LCDC2_FLIP;
         self.ppu.lcdc2_flip[1] = NO_LCDC2_FLIP;
         let mut result: Vec<GbSprite> = Vec::new();
-        let mut sprite_addr: isize = 0;
+        let mut sprite_addr: usize = 0;
         while sprite_addr <= 0x9C {
             let s = GbSprite {
-                y: self.ppu.sprite_table[sprite_addr as usize],
-                x: self.ppu.sprite_table[(sprite_addr + 1) as usize],
-                tile_num: self.ppu.sprite_table[(sprite_addr + 2) as usize],
-                attributes: self.ppu.sprite_table[(sprite_addr + 3) as usize],
+                y: self.ppu.sprite_table[sprite_addr],
+                x: self.ppu.sprite_table[sprite_addr + 1],
+                tile_num: self.ppu.sprite_table[sprite_addr + 2],
+                attributes: self.ppu.sprite_table[sprite_addr + 3],
                 oam_idx: sprite_addr as u8,
             };
             if sprite_on_line(s, self.ppu.ly, self.ppu.sprite_height()) {
@@ -352,15 +352,15 @@ impl Gb {
 impl GbFifoPpu {
     #[inline]
     pub fn scan_latch_burst(&mut self) {
-        let mut a: isize = 0x9C;
+        let mut a: usize = 0x9C;
         if self.sprites.len() >= 10 {
             a = 0;
             for s in self.sprites.iter() {
-                a = core::cmp::max(a, s.oam_idx as isize);
+                a = core::cmp::max(a, s.oam_idx as usize);
             }
         }
-        self.scan_y_latch = self.sprite_table[a as usize];
-        self.scan_x_latch = self.sprite_table[(a + 1) as usize];
+        self.scan_y_latch = self.sprite_table[a];
+        self.scan_x_latch = self.sprite_table[a + 1];
     }
 }
 
@@ -378,7 +378,7 @@ impl Gb {
             self.ppu.scan_line = self.ppu.ly as i32;
         }
         while self.ppu.scan_next < 40 && 2 * self.ppu.scan_next + OBJ_SCAN_DOT_ADJ < upto {
-            let sprite_addr = (self.ppu.scan_next as isize) * 4;
+            let sprite_addr = (self.ppu.scan_next as usize) * 4;
             let dot = 2 * self.ppu.scan_next + OBJ_SCAN_DOT_ADJ;
             self.ppu.scan_next += 1;
             if blocked == sbCpu {
@@ -395,14 +395,14 @@ impl Gb {
                     }
                 }
             } else {
-                self.ppu.scan_y_latch = self.ppu.sprite_table[sprite_addr as usize];
-                self.ppu.scan_x_latch = self.ppu.sprite_table[(sprite_addr + 1) as usize];
+                self.ppu.scan_y_latch = self.ppu.sprite_table[sprite_addr];
+                self.ppu.scan_x_latch = self.ppu.sprite_table[sprite_addr + 1];
             }
             let s = GbSprite {
                 y: self.ppu.scan_y_latch,
                 x: self.ppu.scan_x_latch,
-                tile_num: self.ppu.sprite_table[(sprite_addr + 2) as usize],
-                attributes: self.ppu.sprite_table[(sprite_addr + 3) as usize],
+                tile_num: self.ppu.sprite_table[sprite_addr + 2],
+                attributes: self.ppu.sprite_table[sprite_addr + 3],
                 oam_idx: sprite_addr as u8,
             };
             if self.obj_scan_on_line(s, dot) {
@@ -1024,12 +1024,12 @@ impl Gb {
             if fifo_col >= 0 {
                 if fifo_col >= self.ppu.fifo_sprite.size {
                     self.ppu.fifo_sprite.fifo_push(px);
-                } else if (px.color != 0 && self.ppu.fifo_sprite.fifo_get(fifo_col).color == 0)
+                } else if (px.color != 0 && self.ppu.fifo_sprite.fifo_get(fifo_col as usize).color == 0)
                     || (self.cgb_native
-                        && px.oam_idx <= self.ppu.fifo_sprite.fifo_get(fifo_col).oam_idx
+                        && px.oam_idx <= self.ppu.fifo_sprite.fifo_get(fifo_col as usize).oam_idx
                         && px.color != 0)
                 {
-                    self.ppu.fifo_sprite.fifo_set(fifo_col, px);
+                    self.ppu.fifo_sprite.fifo_set(fifo_col as usize, px);
                 }
             }
         }
@@ -1057,10 +1057,10 @@ impl Gb {
             b_lo = sprite_tile_bytes(s, self.ppu.ly, self.ppu.obj_height_at(hi_dot - OBJ_PLANE_GAP)).0;
             b_hi = sprite_tile_bytes(s, self.ppu.ly, h_hi).1;
         }
-        let bank: isize = if self.cgb_native { sprite_bank_num(s) as isize } else { 0 };
+        let bank: usize = if self.cgb_native { sprite_bank_num(s) as usize } else { 0 };
         if CGB_TDSEL_GLITCH {
             if self.ppu.cgb {
-                self.ppu.tdsel_addr = ((b_hi as isize) | (bank << TDSEL_ADDR_BANK)) as i32;
+                self.ppu.tdsel_addr = ((b_hi as usize) | (bank << TDSEL_ADDR_BANK)) as i32;
             }
         }
         while self.ppu.fifo_sprite.size < 8 {
@@ -1069,14 +1069,14 @@ impl Gb {
         if hi_dot > self.ppu.cycle_counter {
             self.ppu.obj_fix_from = self.ppu.cycle_counter + 1;
             self.ppu.obj_fix_bank = bank as i32;
-            self.ppu.obj_fix_lo = self.ppu.vram[bank as usize][b_lo as usize];
+            self.ppu.obj_fix_lo = self.ppu.vram[bank][b_lo as usize];
             self.ppu.obj_fix_h = h_hi as u8;
             self.ppu.obj_fix_s = s;
         } else {
             self.ppu.obj_fix_from = OBJ_FIX_OFF;
         }
-        let lo = self.ppu.vram[bank as usize][b_lo as usize];
-        let hi = self.ppu.vram[bank as usize][b_hi as usize];
+        let lo = self.ppu.vram[bank][b_lo as usize];
+        let hi = self.ppu.vram[bank][b_hi as usize];
         let lx = self.ppu.lx;
         self.sprite_merge_planes(s, lo, hi, lx);
         self.ppu.fetching_sprite = self.ppu.sprites.len() > 0 && self.ppu.sprites[0].x == s.x;
@@ -1173,7 +1173,7 @@ impl GbFifoPpu {
     #[inline(always)]
     pub fn m3_retire_lx(&self) -> i32 {
         if M3_PIPE_MCYCLES == 0 {
-            (GB_WIDTH - M3_PIPE_DELAY - M3_END_EARLY) as i32
+            GB_WIDTH as i32 - (M3_PIPE_DELAY + M3_END_EARLY) as i32
         } else {
             (GB_WIDTH as i32) - self.m3_lead
         }
@@ -1191,9 +1191,9 @@ const _: () = assert!(
 
 impl GbFifoPpu {
     pub fn window_reactivate(&mut self) {
-        let h = (self.fifo.head - 1) & 15;
-        self.fifo.data[h as usize] = self.fifo.data[self.fifo.head as usize];
-        self.fifo.data[self.fifo.head as usize] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
+        let h = self.fifo.head.wrapping_sub(1) & 15;
+        self.fifo.data[h] = self.fifo.data[self.fifo.head];
+        self.fifo.data[self.fifo.head] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
         self.fifo.head = h;
         self.fifo.size += 1;
     }
@@ -1242,13 +1242,12 @@ impl GbFifoPpu {
             if WIN_EN_HOLD_ZERO != 0 {
                 if self.fifo.size == 8 && self.window_trigger {
                     if WIN_EN_HOLD_ZERO == 2 {
-                        let h = (self.fifo.head - 1) & 15;
-                        self.fifo.data[h as usize] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
+                        let h = self.fifo.head.wrapping_sub(1) & 15;
+                        self.fifo.data[h] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
                         self.fifo.head = h;
                         self.fifo.size += 1;
                     } else {
-                        self.fifo.data[self.fifo.head as usize] =
-                            GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
+                        self.fifo.data[self.fifo.head] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
                     }
                 }
             }
@@ -1273,7 +1272,7 @@ impl GbFifoPpu {
         if DMG_WIN_START_LAST_PX == 0 {
             true
         } else {
-            self.cgb || self.fetching_window || (self.wx as isize) != GB_WIDTH + 6
+            self.cgb || self.fetching_window || self.wx as usize != GB_WIDTH + 6
         }
     }
 }
@@ -1296,19 +1295,19 @@ impl Gb {
         // PORT: Nim keeps `arr_pram = addr ppu.obj_pram[0]` / `addr ppu.pram[0]`;
         // the array is picked by `use_sprite` at the read below.
         let (px_color, px_palette) = if use_sprite { (sp_px.color, sp_px.palette) } else { (bg_color, bg_px.palette) };
-        let final_color: isize = if self.cgb_native {
-            px_color as isize
+        let final_color: usize = if self.cgb_native {
+            px_color as usize
         } else {
             let p =
                 if use_sprite { if sp_px.palette == 0 { self.ppu.obp0 } else { self.ppu.obp1 } } else { self.ppu.bgp };
-            p[px_color as usize] as isize
+            p[px_color as usize] as usize
         };
         if self.ppu.sgb_attr {
-            let cell = ((self.ppu.ly as isize) >> 3) * (SGB_ATTR_W as isize) + ((x as isize) >> 3);
+            let cell = (self.ppu.ly as usize >> 3) * SGB_ATTR_W + (x as usize >> 3);
             let sgb = self.sgb.as_ref().unwrap();
-            return sgb.pal[((sgb.attr[cell as usize] as isize) * 4 + final_color) as usize];
+            return sgb.pal[sgb.attr[cell] as usize * 4 + final_color];
         }
-        let pal_offset = (((px_palette as isize) * 4 + final_color) * 2) as usize;
+        let pal_offset = (px_palette as usize * 4 + final_color) * 2;
         // PORT: Nim's `cast[ptr uint16](arr_pram + pal_offset)[]` is a native
         // (little-endian on every target) 16-bit read.
         let arr = if use_sprite { &self.ppu.obj_pram } else { &self.ppu.pram };
@@ -1328,7 +1327,7 @@ impl Gb {
         let hi = core::cmp::min(top, self.ppu.lx - 1);
         while x <= hi {
             let h = self.ppu.mix[(x & ((MIX_HOLD as i32) - 1)) as usize];
-            let idx = (GB_WIDTH * (self.ppu.ly as isize) + (x as isize)) as usize;
+            let idx = GB_WIDTH * self.ppu.ly as usize + x as usize;
             let c = self.fifo_mix(h.bg, h.sp, x);
             self.ppu.framebuffer[idx] = c;
             x += 1;

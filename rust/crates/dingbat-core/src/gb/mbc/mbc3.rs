@@ -8,7 +8,7 @@ impl Gb {
                 self.cartridge.mbc3().rtc_live[0] = val & 0x3F;
                 // Writing the seconds register resets the sub-second divider
                 if self.cartridge.rtc_halted() {
-                    self.cartridge.mbc3().rtc_halt_remaining = RTC_SECOND_CYCLES as isize;
+                    self.cartridge.mbc3().rtc_halt_remaining = RTC_SECOND_CYCLES;
                 } else {
                     self.rtc_schedule_full();
                 }

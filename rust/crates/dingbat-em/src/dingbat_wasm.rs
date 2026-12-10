@@ -635,10 +635,10 @@ pub fn wasm_glow_sample(
     let game_h = if em.state_kind == ekGB { GB_H } else { GBA_H };
 
     let border = wasm_sgb_border(em) != 0;
-    let out_w = if border { gb::SGB_BORDER_W } else { game_w };
-    let out_h = if border { gb::SGB_BORDER_H } else { game_h };
-    let off_x = if border { (gb::SGB_BORDER_W - GB_W) / 2 } else { 0 };
-    let off_y = if border { (gb::SGB_BORDER_H - GB_H) / 2 } else { 0 };
+    let out_w = if border { gb::SGB_BORDER_W as isize } else { game_w };
+    let out_h = if border { gb::SGB_BORDER_H as isize } else { game_h };
+    let off_x = if border { (gb::SGB_BORDER_W as isize - GB_W) / 2 } else { 0 };
+    let off_y = if border { (gb::SGB_BORDER_H as isize - GB_H) / 2 } else { 0 };
     let backdrop = if border { em.state_gb.as_mut().unwrap().sgb_backdrop() } else { 0u16 };
     let (gw, gh) = (gw as isize, gh as isize);
 
@@ -658,8 +658,8 @@ pub fn wasm_glow_sample(
         for x in 0..gw {
             let ox = ((2 * x + 1) * out_w) / (2 * gw);
             let px: u32;
-            if border && (bp[(oy * gb::SGB_BORDER_W + ox) as usize] & 0x8000u16) != 0 {
-                px = unpack(bp[(oy * gb::SGB_BORDER_W + ox) as usize] & 0x7FFFu16);
+            if border && (bp[(oy * gb::SGB_BORDER_W as isize + ox) as usize] & 0x8000u16) != 0 {
+                px = unpack(bp[(oy * gb::SGB_BORDER_W as isize + ox) as usize] & 0x7FFFu16);
             } else {
                 let gx = ox - off_x;
                 let gy = oy - off_y;

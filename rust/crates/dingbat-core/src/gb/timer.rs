@@ -194,7 +194,7 @@ impl Gb {
         let mut result = period - (self.timer.tdiv as isize & (period - 1));
         if APU_SPSW_TAP_LAG_T != 0 {
             if self.apu.spsw_fs_lag && self.memory.current_speed == 1 {
-                result += APU_SPSW_TAP_LAG_T as isize;
+                result += APU_SPSW_TAP_LAG_T;
             }
         }
         result

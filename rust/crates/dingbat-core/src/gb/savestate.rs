@@ -236,7 +236,7 @@ impl GbMemory {
         // rev 9
         w.write_u8(self.opri);
         // rev 10
-        w.write_bool(self.ppu_mdot_shift == PPU_SIT_OUT as isize);
+        w.write_bool(self.ppu_mdot_shift == PPU_SIT_OUT);
     }
 
     pub fn load_mem_state(&mut self, r: &mut Reader, rev: u32) -> Result<(), StateError> {
@@ -275,7 +275,7 @@ impl GbMemory {
         }
         self.opri = if rev >= 9 { r.read_u8()? & 0x01u8 } else { 0u8 };
         let sits_out = rev >= 10 && r.read_bool()?;
-        self.ppu_mdot_shift = if sits_out { PPU_SIT_OUT as isize } else { self.current_speed as isize };
+        self.ppu_mdot_shift = if sits_out { PPU_SIT_OUT } else { self.current_speed as isize };
         self.cycle_tick_count = 0; // per-instruction scratch, zero between frames
         // Derived. dma_bus / dma_drive / dma_latch are re-derived in gb_apply_state.
         self.dma_busy = self.dma_position > 0 && self.dma_position <= 0xA0;
@@ -359,7 +359,7 @@ impl Gb {
                 self.ppu.ly as isize
             )));
         }
-        if self.ppu.ly as isize >= GB_HEIGHT && ppu_mode != 1 {
+        if self.ppu.ly as usize >= GB_HEIGHT && ppu_mode != 1 {
             return Err(state_error(&format!(
                 "save state has PPU mode {} on line {}, which is a vblank line: only mode 1 exists there",
                 ppu_mode, self.ppu.ly as isize
@@ -1202,11 +1202,11 @@ impl SgbState {
         self.receiving = r.read_bool()?;
         // `pending` is derived: exactly one select line low means a pulse is in flight.
         self.pending = self.prev_lines == 1 || self.prev_lines == 2;
-        self.bit_count = r.read_u16()? as isize;
+        self.bit_count = r.read_u16()? as usize;
         r.read_bytes(&mut self.packet)?;
         r.read_bytes(&mut self.group)?;
-        self.pkt_index = r.read_u8()? as isize;
-        self.pkt_total = r.read_u8()? as isize;
+        self.pkt_index = r.read_u8()? as usize;
+        self.pkt_total = r.read_u8()? as usize;
         for i in 0..self.pal.len() {
             self.pal[i] = r.read_u16()?;
         }
