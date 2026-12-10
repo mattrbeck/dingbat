@@ -102,7 +102,7 @@ impl Gba {
     pub fn timer_raise_due(&mut self) -> CycleCount {
         let mut result = CycleCount::MAX;
         const kinds: [EventType; 4] = [etTimer0, etTimer1, etTimer2, etTimer3];
-        for n in 0..=3usize {
+        for n in 0..4usize {
             let c = self.timer.tmcnt[n];
             if c.enable() && c.irq_enable() && !c.cascade() {
                 result = core::cmp::min(result, self.scheduler.pending_at(kinds[n]));

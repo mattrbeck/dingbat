@@ -31,11 +31,11 @@ impl Gba {
             wlt: Box::new(WLTables::default()),
             ..Default::default()
         };
-        for i in 0..=15 {
+        for i in 0..16 {
             result.r[i] = 0;
         }
-        for bank in 0..=5 {
-            for reg in 0..=6 {
+        for bank in 0..6 {
+            for reg in 0..7 {
                 result.reg_banks[bank][reg] = 0;
             }
             result.spsr_banks[bank] = modeSYS.0 as u32;
@@ -78,7 +78,7 @@ impl Gba {
         if new_mode == modeFIQ || old_mode == modeFIQ {
             let old_fiq: usize = if old_mode == modeFIQ { 1 } else { 0 };
             let new_fiq: usize = if new_mode == modeFIQ { 1 } else { 0 };
-            for idx in 0..=4usize {
+            for idx in 0..5usize {
                 self.cpu.reg_banks[old_fiq][idx] = self.cpu.r[8 + idx];
                 self.cpu.r[8 + idx] = self.cpu.reg_banks[new_fiq][idx];
             }
@@ -234,7 +234,7 @@ impl Gba {
         self.bus.dyn_cont = true;
         let target = self.cpu.r[15] & (if self.cpu.cpsr.thumb() { !1u32 } else { !3u32 });
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
-        for f in 0u32..=1u32 {
+        for f in 0u32..2u32 {
             self.add_cycles(s);
             let is32 = !self.cpu.cpsr.thumb();
             let w = self.contend_wait(target + f * step, is32, s);
@@ -253,7 +253,7 @@ impl Gba {
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
         // A burst granted at a fetch's end finds that fetch on the bus: r15 moves
         // on after each sync, not before.
-        for _ in 0..=1 {
+        for _ in 0..2 {
             self.add_cycles(s);
             self.window_fetch_sync(s);
             self.cpu.r[15] += step;

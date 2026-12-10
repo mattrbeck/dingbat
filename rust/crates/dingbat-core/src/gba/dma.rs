@@ -30,7 +30,7 @@ impl Gba {
     pub fn new_dma(&mut self) -> DMA {
         let _ = self;
         let mut result = DMA { current_priority: 4, ..Default::default() };
-        for i in 0..=3usize {
+        for i in 0..4usize {
             result.dmasad[i] = 0;
             result.dmadad[i] = 0;
             result.dmacnt_l[i] = 0;
@@ -164,7 +164,7 @@ impl Gba {
         let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
         let mut later: CycleCount = 0;
         let mut waiting = false;
-        for channel in 0..=3usize {
+        for channel in 0..4usize {
             if self.dma.dmacnt_h[channel].enable()
                 && self.dma.dmacnt_h[channel].start_timing() == 0
                 && (self.dma.imm_blocked & (1u8 << channel)) == 0
@@ -197,7 +197,7 @@ impl Gba {
         let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
         let mut waiting = false;
         let mut later: CycleCount = 0;
-        for ch in 0..=3usize {
+        for ch in 0..4usize {
             if ch != channel
                 && self.dma.dmacnt_h[ch].enable()
                 && self.dma.dmacnt_h[ch].start_timing() == 0
@@ -254,7 +254,7 @@ impl Gba {
     }
 
     pub fn armed(&mut self, timing: DmaStartTiming) -> bool {
-        for channel in 0..=3usize {
+        for channel in 0..4usize {
             if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == timing as u16 {
                 return true;
             }
@@ -276,7 +276,7 @@ impl Gba {
         if !(self.ppu.vcount == 159 && self.armed(dmaVBlank)) {
             self.close_access_window();
         }
-        for channel in 0..=3usize {
+        for channel in 0..4usize {
             if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == 2 {
                 // HBlank
                 // HDMA_DROP_BUSY: a request that finds the channel's own burst still
@@ -291,7 +291,7 @@ impl Gba {
 
     pub fn trigger_vdma(&mut self) {
         self.close_access_window();
-        for channel in 0..=3usize {
+        for channel in 0..4usize {
             if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == 1 {
                 // VBlank
                 self.request(channel);

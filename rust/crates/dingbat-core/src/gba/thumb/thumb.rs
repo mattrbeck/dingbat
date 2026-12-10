@@ -90,7 +90,7 @@ impl Gba {
             if load {
                 // ldmia
                 self.cpu.r[rb] = final_addr; // writeback immediately
-                for idx in 0..=7usize {
+                for idx in 0..8usize {
                     if bit(list, idx as isize) {
                         let v = self.read_word(address);
                         self.set_reg(idx, v);
@@ -101,7 +101,7 @@ impl Gba {
             } else {
                 // stmia
                 let mut first_transfer = false;
-                for idx in 0..=7usize {
+                for idx in 0..8usize {
                     if bit(list, idx as isize) {
                         let v = self.cpu.r[idx];
                         self.write_word(address, v);
@@ -152,7 +152,7 @@ impl Gba {
             }
         }
         if pop {
-            for idx in 0..=7usize {
+            for idx in 0..8usize {
                 if bit(list, idx as isize) {
                     let v = self.read_word(address);
                     self.set_reg(idx, v);
@@ -171,7 +171,7 @@ impl Gba {
             // PUSH is STMDB: the stores run upward from the lowest address, lr last.
             address -= 4u32 * (count_set_bits(list) + (if pclr { 1 } else { 0 })) as u32;
             let mut a = address;
-            for idx in 0..=7usize {
+            for idx in 0..8usize {
                 if bit(list, idx as isize) {
                     let v = self.cpu.r[idx];
                     self.write_word(a, v);

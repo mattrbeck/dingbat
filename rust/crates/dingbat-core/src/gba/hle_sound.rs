@@ -1824,7 +1824,7 @@ impl Gba {
             self.cpu.r[5] += 0x50;
         }
         if self.cpu.r[7] == 0 {
-            for i in 0..=3usize {
+            for i in 0..4usize {
                 let a = self.cpu.r[13] + (i * 4) as u32;
                 self.cpu.r[4 + i] = self.read_word_internal(a);
             }

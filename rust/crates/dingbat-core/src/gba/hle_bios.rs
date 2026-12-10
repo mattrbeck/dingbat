@@ -343,7 +343,7 @@ impl Gba {
                     // re-runs its boot. I/O deltas diffed from the real BIOS.
                     self.write_half(0x04000000u32, 0x0080u16); // DISPCNT: forced blank
                     self.write_half(0x04000004u32, 0x0000u16); // DISPSTAT
-                    for a in (0x04000008u32..=0x0400001Eu32).step_by(2) {
+                    for a in (0x04000008u32..0x0400001Fu32).step_by(2) {
                         // BGxCNT, scrolls
                         self.write_half(a, 0);
                     }
@@ -356,14 +356,14 @@ impl Gba {
                         self.write_word(base + 8, 0); // X
                         self.write_word(base + 12, 0); // Y
                     }
-                    for a in (0x04000040u32..=0x04000054u32).step_by(2) {
+                    for a in (0x04000040u32..0x04000055u32).step_by(2) {
                         // WIN/MOSAIC/BLD
                         self.write_half(a, 0);
                     }
                     // Sound: channel registers cleared while the master enable is on,
                     // FIFOs reset, master off
                     self.write_half(0x04000084u32, 0x0080u16);
-                    for a in (0x04000060u32..=0x04000080u32).step_by(2) {
+                    for a in (0x04000060u32..0x04000081u32).step_by(2) {
                         self.write_half(a, 0);
                     }
                     self.write_half(0x04000082u32, 0x880Eu16);
@@ -402,7 +402,7 @@ impl Gba {
                     // register file
                     self.switch_mode(modeSYS);
                     self.cpu.cpsr = PSR(modeSYS.0 as u32);
-                    for i in 0..=12 {
+                    for i in 0..13 {
                         self.cpu.r[i] = 0;
                     }
                     self.cpu.r[13] = 0x03007F00u32;
@@ -423,7 +423,7 @@ impl Gba {
                     // switch_mode so the live r13/r14 rebank (a direct CPSR write would not)
                     self.switch_mode(modeSYS);
                     self.cpu.cpsr = PSR(modeSYS.0 as u32);
-                    for i in 0..=12 {
+                    for i in 0..13 {
                         self.cpu.r[i] = 0;
                     }
                     self.cpu.r[13] = 0x03007F00u32;

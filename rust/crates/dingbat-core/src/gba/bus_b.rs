@@ -486,7 +486,7 @@ impl Gba {
         } else {
             (now - self.bus.sd_tw_start) as i64
         };
-        for k in 0u32..=3u32 {
+        for k in 0u32..4u32 {
             let a = (address & !3u32) + k;
             let n = self.bus.sd_tw_n as u32;
             let o = if a >= self.bus.sd_tw_a0 && a < self.bus.sd_tw_a0 + n {
@@ -1025,7 +1025,7 @@ impl Gba {
                             };
                             let mut w = self.bus.load_io & lanes;
                             self.bus.dma_bus_fresh = false;
-                            for k in 0u32..=3u32 {
+                            for k in 0u32..4u32 {
                                 if (lanes & (0xFFu32 << (8 * k))) == 0 {
                                     w = w | ((self.read_byte_internal((a & !3u32) + k) as u32) << (8 * k));
                                 }

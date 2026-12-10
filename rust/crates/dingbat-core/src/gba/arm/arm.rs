@@ -642,7 +642,7 @@ impl Gba {
         let (_, writes) = arm_glitch_regs(self.cpu.ldm_glitch_instr);
         let cond = self.cpu.ldm_glitch_instr >> 28;
         let keep = if ran && self.glitch_cond(cond) { writes } else { 0u16 };
-        for i in 8..=14usize {
+        for i in 8..15usize {
             if bit(self.cpu.ldm_glitch, i as isize) && !bit(keep, i as isize) {
                 self.cpu.r[i] = self.cpu.ldm_glitch_saved[i];
             }
@@ -669,7 +669,7 @@ impl Gba {
             return;
         }
         let user_bank = mode_bank(modeUSR);
-        for i in 8..=14usize {
+        for i in 8..15usize {
             if bit(reads, i as isize) {
                 self.cpu.ldm_glitch_saved[i] = self.cpu.r[i];
                 self.cpu.r[i] = self.cpu.r[i] | self.cpu.reg_banks[user_bank][i - 8];
@@ -729,7 +729,7 @@ impl Gba {
             }
         }
         let mut first_transfer = false;
-        for idx in 0..=15usize {
+        for idx in 0..16usize {
             if bit(list, idx as isize) {
                 if load {
                     let value = self.read_word(address);

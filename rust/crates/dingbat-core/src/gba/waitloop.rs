@@ -677,7 +677,7 @@ impl Gba {
         self.cpu.dyn_key = key;
         self.cpu.dyn_time = t;
         self.bus.dyn_deadline = t + DYN_FIRST as i64;
-        for i in 0..=14 {
+        for i in 0..15 {
             self.cpu.dyn_regs[i] = self.cpu.r[i];
         }
         self.cpu.dyn_regs[15] = self.cpu.cpsr.0;
@@ -733,7 +733,7 @@ impl Gba {
             && !self.bus.dyn_vol
             && self.cpu.cpsr.0 == self.cpu.dyn_regs[15];
         if same {
-            for i in 0..=14 {
+            for i in 0..15 {
                 if self.cpu.r[i] != self.cpu.dyn_regs[i] {
                     same = false;
                     break;

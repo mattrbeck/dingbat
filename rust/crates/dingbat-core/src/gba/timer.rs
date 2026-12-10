@@ -70,7 +70,7 @@ impl Gba {
     pub fn new_timer(&mut self) -> Timer {
         let _ = self;
         let mut result = Timer::default();
-        for i in 0..=3usize {
+        for i in 0..4usize {
             result.tmcnt[i] = TMCNT::default();
             result.tmd[i] = 0;
             result.tm[i] = 0;

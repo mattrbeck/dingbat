@@ -237,7 +237,7 @@ pub fn parse_trailer(t: &[u8], clock: &mut TrailerClock) -> bool {
         return false;
     }
     let mut latch = 0u64;
-    for i in 0..=7 {
+    for i in 0..8 {
         latch = latch | ((t[8 + i] as u64) << (8 * i));
     }
     if latch == 0 || latch >= MAX_PLAUSIBLE_LATCH as u64 {
@@ -262,7 +262,7 @@ pub fn encode_trailer(seconds: i64, weekday: isize, status: u8, latch: i64) -> [
     result[5] = bcd(c.minute);
     result[6] = bcd(c.second);
     result[7] = status & S3511_STATUS_RW_BITS;
-    for i in 0..=7 {
+    for i in 0..8 {
         result[8 + i] = (((latch as u64) >> (8 * i)) & 0xFF) as u8;
     }
     result

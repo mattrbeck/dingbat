@@ -30,8 +30,8 @@ impl Gba {
     pub fn new_dma_channels(&mut self) -> DMAChannels {
         let _ = self;
         let mut result = DMAChannels::default();
-        for ch in 0..=1usize {
-            for i in 0..=31usize {
+        for ch in 0..2usize {
+            for i in 0..32usize {
                 result.fifos[ch][i] = 0;
             }
             result.positions[ch] = 0;
@@ -63,7 +63,7 @@ impl Gba {
                 return;
             }
         }
-        for i in 0..=31usize {
+        for i in 0..32usize {
             dc.fifos[c][i] = 0;
         }
         dc.positions[c] = 0;
@@ -141,7 +141,7 @@ impl Gba {
                 return result;
             }
         }
-        for c in 0..=1usize {
+        for c in 0..2usize {
             let ch_timer = if c == 0 {
                 self.apu.soundcnt_h.dma_sound_a_timer() as usize
             } else {
@@ -195,7 +195,7 @@ impl Gba {
                     let sample = (self.apu.dma_channels.fifos[c][pos] as i16) << 1;
                     let tg = self.apu.dma_channels.tags[c][pos];
                     if tg != 0u32 {
-                        for k in 0..=3usize {
+                        for k in 0..4usize {
                             if self.apu.dma_channels.watch_addr[k] == tg && self.apu.dma_channels.watch_clock[k] < 0 {
                                 let clk = self.mp2k().apu_clock;
                                 self.apu.dma_channels.watch_clock[k] = clk;
@@ -270,7 +270,7 @@ impl Gba {
             if (self.bus.sync_bits & 32) != 0 {
                 return;
             }
-            for channel in 0..=1usize {
+            for channel in 0..2usize {
                 let d = self.dma.dmacnt_h[channel + 1];
                 if d.enable()
                     && d.start_timing() == 3
@@ -293,7 +293,7 @@ impl Gba {
             if !self.apu.sound_enabled {
                 return;
             }
-            for channel in 0..=1usize {
+            for channel in 0..2usize {
                 let ch_timer = if channel == 0 {
                     self.apu.soundcnt_h.dma_sound_a_timer() as usize
                 } else {
@@ -332,7 +332,7 @@ impl Gba {
             return (dc.latches[0], dc.latches[1]);
         }
         let mut res: [i16; 2] = [0; 2];
-        for ch in 0..=1usize {
+        for ch in 0..2usize {
             if dc.inv_period[ch] == 0.0f32 {
                 res[ch] = dc.latches[ch];
             } else {

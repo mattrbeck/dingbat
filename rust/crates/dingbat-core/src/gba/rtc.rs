@@ -193,7 +193,7 @@ impl Gba {
                 let cal = self.rtc_calendar_now();
                 let wd = self.rtc_weekday_of(cal);
                 let r = datetime_registers(cal, wd, self.bus.gpio.rtc.status);
-                for i in 4..=6 {
+                for i in 4..7 {
                     bytes.push(r[i]);
                 }
             }
@@ -255,7 +255,7 @@ impl Gba {
             2 => {
                 // DATE_TIME: year, month, day, weekday, hour, minute, second
                 let mut b = [0u8; 7];
-                for i in 0..=6 {
+                for i in 0..7 {
                     b[i] = self.rtc_written_byte(i);
                 }
                 let status = self.bus.gpio.rtc.status;
@@ -266,7 +266,7 @@ impl Gba {
             3 => {
                 // TIME: hour, minute, second on the current date
                 let mut b = [0u8; 3];
-                for i in 0..=2 {
+                for i in 0..3 {
                     b[i] = self.rtc_written_byte(i);
                 }
                 let now = self.rtc_calendar_now();

@@ -373,7 +373,7 @@ impl Gba {
         let mut acc = (self.wave_u8(s, rmask, base) as i8) as isize;
         s.blk[0] = acc as i8;
         let mut n: usize = 1;
-        for k in 1u32..=32u32 {
+        for k in 1u32..33u32 {
             let d = self.wave_u8(s, rmask, base + k);
             if k > 1u32 {
                 acc = ((((acc + BDPCM_LUT[(d >> 4) as usize] as isize) & 0xFF) as u8) as i8) as isize;
@@ -423,11 +423,11 @@ impl Gba {
         m.meas_valid = false;
         m.place_big = 0;
         let dc = &mut self.apu.dma_channels;
-        for k in 0..=3 {
+        for k in 0..4 {
             dc.watch_addr[k] = 0;
         }
-        for ch in 0..=1 {
-            for i in 0..=31 {
+        for ch in 0..2 {
+            for i in 0..32 {
                 dc.tags[ch][i] = 0;
             }
         }
@@ -457,7 +457,7 @@ impl Gba {
     pub fn fifo_topology(&mut self, m: &mut Mp2kHle) -> Mp2kMono {
         let mut fed_a = false;
         let mut fed_b = false;
-        for c in 1..=2usize {
+        for c in 1..3usize {
             if self.dma.dmacnt_h[c].enable() && self.dma.dmacnt_h[c].start_timing() == 3 {
                 if self.dma.dmadad[c] == 0x040000A0u32 {
                     fed_a = true;

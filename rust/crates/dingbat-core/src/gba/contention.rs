@@ -81,7 +81,7 @@ impl Gba {
                     }
                 }
                 if self.ppu.dispcnt.bg_mode() == 1 && bit(en, 2) {
-                    for n in 0..=242isize {
+                    for n in 0..243isize {
                         cont_set(&mut self.ppu.cont_bg, 33 + 4 * n);
                         cont_set(&mut self.ppu.cont_bg, 34 + 4 * n);
                     }
@@ -90,14 +90,14 @@ impl Gba {
             }
             2 => {
                 if bit(en, 2) {
-                    for n in 0..=242isize {
+                    for n in 0..243isize {
                         cont_set(&mut self.ppu.cont_bg, 33 + 4 * n);
                         cont_set(&mut self.ppu.cont_bg, 34 + 4 * n);
                     }
                     cont_set(&mut self.ppu.cont_bg, 1005);
                 }
                 if bit(en, 3) {
-                    for n in 0..=243isize {
+                    for n in 0..244isize {
                         cont_set(&mut self.ppu.cont_bg, 31 + 4 * n);
                         cont_set(&mut self.ppu.cont_bg, 32 + 4 * n);
                     }
@@ -105,7 +105,7 @@ impl Gba {
             }
             3 | 4 | 5 => {
                 if bit(en, 2) {
-                    for n in 0..=242isize {
+                    for n in 0..243isize {
                         cont_set(&mut self.ppu.cont_bg, 34 + 4 * n);
                     }
                 }
@@ -120,7 +120,7 @@ impl Gba {
         if self.ppu.fb_hold > 0 {
             k = k | 0x80u32;
         }
-        for n in 0..=3usize {
+        for n in 0..4usize {
             if self.ppu.bgcnt[n].color_mode_8bpp() {
                 k = k | (1u32 << (16 + n));
             }
@@ -218,7 +218,7 @@ impl Gba {
                 let look: isize;
                 let n: isize;
                 if bit(s.attr0, 8) {
-                    for j in 1..=4isize {
+                    for j in 1..5isize {
                         oam_at!(w + 2 * j);
                     }
                     look = w + 10;
@@ -288,7 +288,7 @@ impl Gba {
             d += 1232;
             base -= 1232;
         }
-        for _hop in 0..=2 {
+        for _hop in 0..3 {
             let key = ((l as i64) << 8) | (((self.ppu.dispcnt.0 >> 5) & 0xFF) as i64);
             if key != self.ppu.cont_obj_key {
                 self.cont_build_obj(l, key);

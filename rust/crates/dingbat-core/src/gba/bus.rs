@@ -14,7 +14,7 @@ pub const SRAM_WAITS: [isize; 4] = [4, 3, 2, 8];
 
 impl Gba {
     pub fn update_waitcnt(&mut self, w: WAITCNT) {
-        for page in 0..=7usize {
+        for page in 0..8usize {
             self.bus.wait16_n[page] = ACCESS_TIMING_TABLE[0][page] as i8;
             self.bus.wait16_s[page] = ACCESS_TIMING_TABLE[0][page] as i8;
             self.bus.wait32_n[page] = ACCESS_TIMING_TABLE[1][page] as i8;
@@ -63,7 +63,7 @@ impl Gba {
             w.wait_state_1_second_access() as usize,
             w.wait_state_2_second_access() as usize,
         ];
-        for ws in 0..=2usize {
+        for ws in 0..3usize {
             let n = ROM_N_WAITS[n_first[ws]] + 1;
             let s = ROM_S_WAITS[ws][n_second[ws]] + 1;
             for page in [8 + ws * 2, 9 + ws * 2] {
@@ -81,7 +81,7 @@ impl Gba {
             self.bus.wait32_s[page] = sram;
         }
         self.bus.prefetch_on = w.gamepack_prefetch_buffer();
-        for page in 0x8..=0xDusize {
+        for page in 0x8..0xEusize {
             let s = self.bus.wait16_s[page] as isize;
             let mut m = 0u64;
             for e in 0..64isize.min(8 * s) {
@@ -428,9 +428,9 @@ impl Gba {
                 }
             }
             let mut sum = 0u32;
-            for a in (0..=0x3FFCusize).step_by(4) {
+            for a in (0..0x3FFDusize).step_by(4) {
                 if a != HLE_BIOS_CHECKSUM_FIX {
-                    for k in 0..=3usize {
+                    for k in 0..4usize {
                         sum += (result.bios[a + k] as u32) << (8 * k);
                     }
                 }

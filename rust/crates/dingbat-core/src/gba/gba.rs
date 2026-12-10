@@ -291,7 +291,7 @@ impl Gba {
                     // A FIFO it drives neither asks for a refill nor books a window for
                     // one (dma_channels.timer_overflow): 17 bytes or more before the pop
                     let sh = self.apu.soundcnt_h;
-                    for ch in 0..=1usize {
+                    for ch in 0..2usize {
                         let t = if ch == 0 { sh.dma_sound_a_timer() as usize } else { sh.dma_sound_b_timer() as usize };
                         if t == num && self.apu.dma_channels.sizes[ch] < 17 {
                             return false;
@@ -575,7 +575,7 @@ impl Gba {
         // PORT: dropped when defined(switrace)
         self.apu_rebase(base);
         // FIFO transfer stamps and the MP2K HLE's slot hooks are absolute too
-        for c in 1..=2usize {
+        for c in 1..3usize {
             self.dma.fifo_xfer_cycle[c] -= base as i64;
         }
         self.ppu.line_start_cycle -= base as i64;
@@ -583,13 +583,13 @@ impl Gba {
             for i in 0..self.mp2k().lat_n as usize {
                 self.mp2k().lat_at[i] -= base as i64;
             }
-            for k in 0..=3usize {
+            for k in 0..4usize {
                 self.mp2k().watch_pass_cyc[k] -= base as i64;
                 self.apu.dma_channels.watch_cyc[k] -= base as i64;
             }
             self.mp2k().meas_cyc -= base as i64;
         }
-        for i in 0..=3usize {
+        for i in 0..4usize {
             if self.timer.cycle_enabled[i] >= base {
                 self.timer.cycle_enabled[i] -= base;
             } else if self.timer.tmcnt[i].enable() && !self.timer.tmcnt[i].cascade() {
@@ -651,7 +651,7 @@ impl Gba {
         } else {
             self.bus.access_start = 0;
         }
-        for ch in 0..=3usize {
+        for ch in 0..4usize {
             if self.dma.imm_due[ch] >= base {
                 self.dma.imm_due[ch] -= base;
             } else {
@@ -663,8 +663,8 @@ impl Gba {
                 self.dma.busy_until[ch] = 0;
             }
         }
-        for f in 0..=1usize {
-            for i in 0..=3usize {
+        for f in 0..2usize {
+            for i in 0..4usize {
                 if self.dma.fifo_word_at[f][i] >= base {
                     self.dma.fifo_word_at[f][i] -= base;
                 } else {

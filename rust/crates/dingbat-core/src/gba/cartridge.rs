@@ -25,7 +25,7 @@ pub fn new_cartridge_from_bytes(data: Vec<u8>) -> Cartridge {
     result.rom_size = sz;
     result.rom[..sz as usize].copy_from_slice(&data[..sz as usize]);
     if sz == 0x100000 {
-        for i in 1..=3isize {
+        for i in 1..4isize {
             result.rom.copy_within(0..sz as usize, (i * sz) as usize);
         }
     }

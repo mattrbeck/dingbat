@@ -705,7 +705,7 @@ impl Gba {
                 }
                 0x84 => {
                     if (value & 0x80) == 0 && self.apu.sound_enabled {
-                        for addr in 0x60u32..=0x81u32 {
+                        for addr in 0x60u32..0x82u32 {
                             self.apu_write(addr, 0x00u8);
                         }
                         let apu = &mut self.apu;

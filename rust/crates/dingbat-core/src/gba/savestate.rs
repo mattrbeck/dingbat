@@ -33,17 +33,17 @@ impl Gba {
     pub fn save_cpu_state(&mut self, w: &mut Writer) {
         let cpu = &self.cpu;
         w.write_tag(GBA_SEC_CPU);
-        for i in 0..=15usize {
+        for i in 0..16usize {
             w.write_u32(cpu.r[i]);
         }
         w.write_u32(cpu.cpsr.0);
         w.write_u32(cpu.spsr.0);
-        for bank in 0..=5usize {
-            for reg in 0..=6usize {
+        for bank in 0..6usize {
+            for reg in 0..7usize {
                 w.write_u32(cpu.reg_banks[bank][reg]);
             }
         }
-        for bank in 0..=5usize {
+        for bank in 0..6usize {
             w.write_u32(cpu.spsr_banks[bank]);
         }
         w.write_u32(cpu.pipeline.buffer[0]);
@@ -64,17 +64,17 @@ impl Gba {
     pub fn load_cpu_state(&mut self, r: &mut Reader, rev: u32) -> Result<(), StateError> {
         r.expect_tag(GBA_SEC_CPU)?;
         let cpu = &mut self.cpu;
-        for i in 0..=15usize {
+        for i in 0..16usize {
             cpu.r[i] = r.read_u32()?;
         }
         cpu.cpsr = PSR(r.read_u32()?);
         cpu.spsr = PSR(r.read_u32()?);
-        for bank in 0..=5usize {
-            for reg in 0..=6usize {
+        for bank in 0..6usize {
+            for reg in 0..7usize {
                 cpu.reg_banks[bank][reg] = r.read_u32()?;
             }
         }
-        for bank in 0..=5usize {
+        for bank in 0..6usize {
             cpu.spsr_banks[bank] = r.read_u32()?;
         }
         cpu.pipeline.buffer[0] = r.read_u32()?;
@@ -253,7 +253,7 @@ impl Gba {
     pub fn save_timer_state(&mut self, w: &mut Writer) {
         let tim = &self.timer;
         w.write_tag(GBA_SEC_TIMER);
-        for i in 0..=3usize {
+        for i in 0..4usize {
             w.write_u16(tim.tmcnt[i].0);
             w.write_u16(tim.tmd[i]);
             w.write_u16(tim.tm[i]);
@@ -264,7 +264,7 @@ impl Gba {
     pub fn load_timer_state(&mut self, r: &mut Reader) -> Result<(), StateError> {
         r.expect_tag(GBA_SEC_TIMER)?;
         let tim = &mut self.timer;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             tim.tmcnt[i] = TMCNT(r.read_u16()?);
             tim.tmd[i] = r.read_u16()?;
             tim.tm[i] = r.read_u16()?;
@@ -308,7 +308,7 @@ impl Gba {
     pub fn save_dma_state(&mut self, w: &mut Writer) {
         let dma = &self.dma;
         w.write_tag(GBA_SEC_DMA);
-        for i in 0..=3usize {
+        for i in 0..4usize {
             w.write_u32(dma.dmasad[i]);
             w.write_u32(dma.dmadad[i]);
             w.write_u32(dma.src[i]);
@@ -335,7 +335,7 @@ impl Gba {
     pub fn load_dma_state(&mut self, r: &mut Reader, rev: u32) -> Result<(), StateError> {
         r.expect_tag(GBA_SEC_DMA)?;
         let dma = &mut self.dma;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             dma.dmasad[i] = r.read_u32()?;
             dma.dmadad[i] = r.read_u32()?;
             dma.src[i] = r.read_u32()?;
@@ -348,7 +348,7 @@ impl Gba {
             dma.count[i] = if rev >= 5 { r.read_u16()? } else { dma.dmacnt_l[i] };
         }
         // Rev <= 10 builds took no read in a hand-back cycle: nothing held
-        for f in 0..=1usize {
+        for f in 0..2usize {
             dma.fifo_chain[f] = if rev >= 11 { r.read_u8()? } else { 0u8 };
         }
         // IMM_NEEDS_EDGE: the channels switched to immediate without an enable
@@ -362,11 +362,11 @@ impl Gba {
         dma.pending = 0;
         dma.current_priority = 4;
         // Every burst has let go of the bus by an instruction boundary
-        for i in 0..=3usize {
+        for i in 0..4usize {
             dma.busy_until[i] = 0;
         }
-        for f in 0..=1usize {
-            for i in 0..=3usize {
+        for f in 0..2usize {
+            for i in 0..4usize {
                 dma.fifo_word_at[f][i] = 0;
             }
         }
@@ -488,16 +488,16 @@ impl Gba {
         w.write_u16(ppu.dispcnt.0);
         w.write_u16(ppu.dispstat.0);
         w.write_u16(ppu.vcount);
-        for i in 0..=3usize {
+        for i in 0..4usize {
             w.write_u16(ppu.bgcnt[i].0);
             w.write_u16(ppu.bghofs[i].0);
             w.write_u16(ppu.bgvofs[i].0);
         }
-        for bg in 0..=1usize {
-            for i in 0..=3usize {
+        for bg in 0..2usize {
+            for i in 0..4usize {
                 w.write_u16(ppu.bgaff[bg][i].0);
             }
-            for i in 0..=1usize {
+            for i in 0..2usize {
                 w.write_u32(ppu.bgref[bg][i].0);
                 w.write_i32(ppu.bgref_int[bg][i]);
                 w.write_i32(ppu.mosaic_bgref_int[bg][i]);
@@ -530,16 +530,16 @@ impl Gba {
         ppu.dispcnt = DISPCNT(r.read_u16()?);
         ppu.dispstat = DISPSTAT(r.read_u16()?);
         ppu.vcount = r.read_u16()?;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             ppu.bgcnt[i] = BGCNT(r.read_u16()?);
             ppu.bghofs[i] = BGOFS(r.read_u16()?);
             ppu.bgvofs[i] = BGOFS(r.read_u16()?);
         }
-        for bg in 0..=1usize {
-            for i in 0..=3usize {
+        for bg in 0..2usize {
+            for i in 0..4usize {
                 ppu.bgaff[bg][i] = BGAFF(r.read_u16()?);
             }
-            for i in 0..=1usize {
+            for i in 0..2usize {
                 ppu.bgref[bg][i] = BGREF(r.read_u32()?);
                 ppu.bgref_int[bg][i] = r.read_i32()?;
                 ppu.mosaic_bgref_int[bg][i] = r.read_i32()?;
@@ -718,8 +718,8 @@ impl Gba {
         }
         {
             let dc = &self.apu.dma_channels;
-            for f in 0..=1usize {
-                for i in 0..=31usize {
+            for f in 0..2usize {
+                for i in 0..32usize {
                     w.write_i8(dc.fifos[f][i]);
                 }
                 w.write_i32(dc.positions[f] as i32);
@@ -810,8 +810,8 @@ impl Gba {
         }
         {
             let dc = &mut apu.dma_channels;
-            for f in 0..=1usize {
-                for i in 0..=31usize {
+            for f in 0..2usize {
+                for i in 0..32usize {
                     dc.fifos[f][i] = r.read_i8()?;
                 }
                 let position = r.read_i32()? as isize;
@@ -1031,7 +1031,7 @@ impl Gba {
         w.write_stamp(cpu.irq_line_at);
         w.write_bool(cpu.refill_pending);
         w.write_u32(cpu.copy_cont_pc);
-        for i in 0..=2usize {
+        for i in 0..3usize {
             w.write_u32(cpu.copy_cont_regs[i]);
         }
         let bus = &self.bus;
@@ -1072,13 +1072,13 @@ impl Gba {
         w.write_stamp(intr.stall_to);
         w.write_bool(intr.stall_pushed);
         let tim = &self.timer;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             w.write_u16(tim.tm_pre[i]);
             w.write_u16(tim.tmd_prev[i]);
             w.write_stamp(tim.tmd_write_cycle[i]);
         }
         w.write_bool(self.dma.video_active);
-        for i in 0..=3usize {
+        for i in 0..4usize {
             w.write_stamp(self.dma.imm_due[i]);
         }
         w.write_u32(self.mmio.memctrl);
@@ -1106,7 +1106,7 @@ impl Gba {
         cpu.irq_line_at = r.read_stamp(now, "cpu.irq_line_at")?;
         cpu.refill_pending = r.read_bool()?;
         cpu.copy_cont_pc = r.read_u32()?;
-        for i in 0..=2usize {
+        for i in 0..3usize {
             cpu.copy_cont_regs[i] = r.read_u32()?;
         }
         let bus = &mut self.bus;
@@ -1164,13 +1164,13 @@ impl Gba {
         intr.stall_to = r.read_stamp(now, "intr.stall_to")?;
         intr.stall_pushed = r.read_bool()?;
         let tim = &mut self.timer;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             tim.tm_pre[i] = r.read_u16()?;
             tim.tmd_prev[i] = r.read_u16()?;
             tim.tmd_write_cycle[i] = r.read_stamp(now, "timer.tmd_write_cycle")?;
         }
         self.dma.video_active = r.read_bool()?;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             self.dma.imm_due[i] = r.read_stamp(now, "dma.imm_due")?;
         }
         self.mmio.memctrl = r.read_u32()?;
@@ -1243,12 +1243,12 @@ impl Gba {
         intr.stall_from = 0;
         intr.stall_to = 0;
         intr.stall_pushed = false;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             self.timer.tmd_prev[i] = 0;
             self.timer.tmd_write_cycle[i] = 0; // tm_pre: load_timer_state set it to tm
         }
         self.dma.video_active = false;
-        for i in 0..=3usize {
+        for i in 0..4usize {
             self.dma.imm_due[i] = 0;
         }
         // arm_delay: apu_extract_state_events set the current period;

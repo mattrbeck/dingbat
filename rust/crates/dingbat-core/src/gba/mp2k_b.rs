@@ -81,7 +81,7 @@ impl Gba {
             if !m.fifo_foreign {
                 let mut provenance = m.fifo_cpu_bytes - m.fifo_cpu_last >= 64;
                 m.fifo_cpu_last = m.fifo_cpu_bytes;
-                for c in 1..=2usize {
+                for c in 1..3usize {
                     if self.dma.dmacnt_h[c].enable()
                         && self.dma.dmacnt_h[c].start_timing() == 3
                         && (self.dma.dmadad[c] == 0x040000A0u32 || self.dma.dmadad[c] == 0x040000A4u32)
@@ -173,7 +173,7 @@ impl Gba {
         let lo = sip + SI_PCM_BUFFER;
         let hi = lo + 2u32 * MP2K_PCM_HALF;
         let mut result = false;
-        for k in 0..=1usize {
+        for k in 0..2usize {
             let c = k + 1;
             m.ring_len[k] = 0;
             if self.dma.dmacnt_h[c].enable()
@@ -241,7 +241,7 @@ impl Gba {
                 if self.sound_rings(m, sip) {
                     m.armed = true;
                     let mut hi = sip + 4u32;
-                    for k in 0..=1usize {
+                    for k in 0..2usize {
                         if m.ring_len[k] > 0u32 {
                             hi = hi.max(m.ring_base[k] + m.ring_len[k]);
                         }
@@ -263,7 +263,7 @@ impl Gba {
         if !m.armed {
             return;
         }
-        for k in 0..=1usize {
+        for k in 0..2usize {
             if m.ring_len[k] > 0u32 && a + w > m.ring_base[k] && a < m.ring_base[k] + m.ring_len[k] {
                 m.armed = false;
                 self.bus.snd_wlen = 4;
@@ -644,7 +644,7 @@ impl Gba {
         let f = mp2k_fmax(nominal, 1.0f32);
         let frames8 = ((8.0f32 * f) as i64) * (APU_SAMPLE_PERIOD as i64);
         let mut best: isize = -1;
-        for k in 0..=3usize {
+        for k in 0..4usize {
             if dc.watch_addr[k] == 0u32 {
                 continue;
             }
@@ -668,7 +668,7 @@ impl Gba {
             m.meas_pass = m.watch_pass[b];
             m.meas_slot = m.watch_slot[b];
             m.meas_cyc = m.watch_pass_cyc[b];
-            for k in 0..=3usize {
+            for k in 0..4usize {
                 if dc.watch_addr[k] != 0u32 && m.watch_pass_cyc[k] <= m.meas_cyc {
                     dc.watch_addr[k] = 0;
                 }
@@ -676,7 +676,7 @@ impl Gba {
         }
         if m.pass_store != 0u32 && period > 0 {
             let mut w: isize = -1;
-            for k in 0..=3usize {
+            for k in 0..4usize {
                 if dc.watch_addr[k] == 0u32 {
                     w = k as isize;
                     break;
@@ -684,7 +684,7 @@ impl Gba {
             }
             if w < 0 {
                 w = 0;
-                for k in 1..=3usize {
+                for k in 1..4usize {
                     if m.watch_pass_cyc[k] < m.watch_pass_cyc[w as usize] {
                         w = k as isize;
                     }
