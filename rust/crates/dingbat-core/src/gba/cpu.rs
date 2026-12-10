@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn mode_bank(m: CpuMode) -> isize {
+pub fn mode_bank(m: CpuMode) -> usize {
     // Dispatch on the raw ordinal: `m` can hold any 5-bit pattern.
     match m {
         modeUSR | modeSYS => 0,
@@ -47,10 +47,10 @@ impl Gba {
     }
 
     pub fn skip_bios(&mut self) {
-        self.cpu.reg_banks[mode_bank(modeUSR) as usize][5] = 0x03007F00u32;
+        self.cpu.reg_banks[mode_bank(modeUSR)][5] = 0x03007F00u32;
         self.cpu.r[13] = 0x03007F00u32;
-        self.cpu.reg_banks[mode_bank(modeIRQ) as usize][5] = 0x03007FA0u32;
-        self.cpu.reg_banks[mode_bank(modeSVC) as usize][5] = 0x03007FE0u32;
+        self.cpu.reg_banks[mode_bank(modeIRQ)][5] = 0x03007FA0u32;
+        self.cpu.reg_banks[mode_bank(modeSVC)][5] = 0x03007FE0u32;
         self.cpu.r[15] = 0x08000000u32;
         // The BIOS branches to the entry point, leaving it in LR
         self.cpu.r[14] = 0x08000000u32;
@@ -83,17 +83,17 @@ impl Gba {
                 self.cpu.r[8 + idx] = self.cpu.reg_banks[new_fiq][idx];
             }
         }
-        self.cpu.reg_banks[old_bank as usize][5] = self.cpu.r[13];
-        self.cpu.reg_banks[old_bank as usize][6] = self.cpu.r[14];
-        self.cpu.spsr_banks[old_high as usize] = self.cpu.spsr.0;
+        self.cpu.reg_banks[old_bank][5] = self.cpu.r[13];
+        self.cpu.reg_banks[old_bank][6] = self.cpu.r[14];
+        self.cpu.spsr_banks[old_high] = self.cpu.spsr.0;
         if new_bank == UNDEF_BANK {
-            self.cpu.reg_banks[UNDEF_BANK as usize][5] = 0;
-            self.cpu.reg_banks[UNDEF_BANK as usize][6] = 0;
+            self.cpu.reg_banks[UNDEF_BANK][5] = 0;
+            self.cpu.reg_banks[UNDEF_BANK][6] = 0;
         }
-        self.cpu.r[13] = self.cpu.reg_banks[new_bank as usize][5];
-        self.cpu.r[14] = self.cpu.reg_banks[new_bank as usize][6];
+        self.cpu.r[13] = self.cpu.reg_banks[new_bank][5];
+        self.cpu.r[14] = self.cpu.reg_banks[new_bank][6];
         // Load the destination mode's banked SPSR and nothing else.
-        self.cpu.spsr = PSR(self.cpu.spsr_banks[new_high as usize]);
+        self.cpu.spsr = PSR(self.cpu.spsr_banks[new_high]);
         self.cpu.cpsr.set_mode(new_mode.0 as u32);
         if new_bank == UNDEF_BANK {
             self.scheduler.clear(etUndefMode);
@@ -133,7 +133,7 @@ impl Gba {
             let hle_body =
                 self.cpu.halt_resume_charge() != 0 && !self.cpu.halt_resume_pop && lr - 4 == self.cpu.halt_resume_addr;
             if !self.cpu.halt_wake() && !hle_body {
-                let page = bits_range(lr, 24, 27) as isize;
+                let page = bits_range(lr, 24, 27) as usize;
                 if (8..=13).contains(&page) {
                     // A hot stream has not stamped where the gamepak went idle.
                     self.rom_cool();
@@ -149,16 +149,12 @@ impl Gba {
                         let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
                         let seq = self.bus.rom_next_addr == lr - 4 && now == self.bus.rom_free_since;
                         inflight = if self.cpu.cpsr.thumb() {
-                            (if seq { self.bus.wait16_s[page as usize] } else { self.bus.wait16_n[page as usize] })
-                                as isize
-                                - 1
+                            (if seq { self.bus.wait16_s[page] } else { self.bus.wait16_n[page] }) as isize - 1
                         } else {
-                            (if seq { self.bus.wait32_s[page as usize] } else { self.bus.wait32_n[page as usize] })
-                                as isize
-                                - 1
+                            (if seq { self.bus.wait32_s[page] } else { self.bus.wait32_n[page] }) as isize - 1
                         };
                     } else {
-                        inflight = 2 * self.bus.wait16_s[page as usize] as isize;
+                        inflight = 2 * self.bus.wait16_s[page] as isize;
                     }
                 } else if page == 2 {
                     inflight = (if self.cpu.cpsr.thumb() {
@@ -286,7 +282,7 @@ impl Gba {
     }
 
     #[inline(never)]
-    pub fn refill_from_head(&mut self, page: isize, noting: bool) -> bool {
+    pub fn refill_from_head(&mut self, page: usize, noting: bool) -> bool {
         let head = self.bus.rom_next_addr & !1u32;
         let mut thumb = self.cpu.cpsr.thumb();
         if !thumb && self.cpu.spsr.thumb() {
@@ -352,7 +348,7 @@ impl Gba {
         self.cpu.pipeline.clear();
         self.cpu.refill_pending = true;
         // Refill = two sequential fetches at the destination.
-        let page = bits_range(self.cpu.r[15], 24, 27) as isize;
+        let page = bits_range(self.cpu.r[15], 24, 27) as usize;
         // The refill's prefetch check needs the lead the branch ran at.
         let old_ahead = self.bus.rom_ahead;
         self.bus.rom_ahead = if self.cpu.cpsr.thumb() { 4i8 } else { 8i8 };
@@ -391,9 +387,9 @@ impl Gba {
                     }
                 }
                 let (n, s) = if self.cpu.cpsr.thumb() {
-                    (self.bus.wait16_n[page as usize] as isize, self.bus.wait16_s[page as usize] as isize)
+                    (self.bus.wait16_n[page] as isize, self.bus.wait16_s[page] as isize)
                 } else {
-                    (self.bus.wait32_n[page as usize] as isize, self.bus.wait32_s[page as usize] as isize)
+                    (self.bus.wait32_n[page] as isize, self.bus.wait32_s[page] as isize)
                 };
                 let mut both = n + s;
                 let mut last = s; // the refill's second access
@@ -425,9 +421,9 @@ impl Gba {
                         // final cycle has committed and the fetch waits it out.
                         let elapsed = (now - self.bus.rom_free_since) as isize;
                         let commit = if elapsed < 64 {
-                            ((self.bus.pf_commit[page as usize] >> elapsed) & 1u64) != 0
+                            ((self.bus.pf_commit[page] >> elapsed) & 1u64) != 0
                         } else {
-                            let sp = self.bus.wait16_s[page as usize] as isize;
+                            let sp = self.bus.wait16_s[page] as isize;
                             elapsed < 8 * sp && elapsed % sp == sp - 1
                         };
                         if commit && BRANCH_COMMIT_WAIT {
@@ -502,12 +498,8 @@ impl Gba {
                 return;
             }
         }
-        let s = if self.cpu.cpsr.thumb() {
-            self.bus.wait16_s[page as usize] as isize
-        } else {
-            self.bus.wait32_s[page as usize] as isize
-        };
-        if self.bus.contended[page as usize] {
+        let s = if self.cpu.cpsr.thumb() { self.bus.wait16_s[page] as isize } else { self.bus.wait32_s[page] as isize };
+        if self.bus.contended[page] {
             self.contend_refill(s);
             return;
         }
@@ -629,8 +621,8 @@ pub fn mul_i_cycles(rs: u32, signed_early_term: bool) -> isize {
 
 impl Gba {
     #[inline]
-    pub fn set_reg(&mut self, reg: isize, value: u32) -> u32 {
-        self.cpu.r[reg as usize] = value;
+    pub fn set_reg(&mut self, reg: usize, value: u32) -> u32 {
+        self.cpu.r[reg] = value;
         if reg == 15 {
             self.clear_pipeline();
         }

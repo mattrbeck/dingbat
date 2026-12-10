@@ -21,7 +21,7 @@ impl Gba {
             self.bus.wait32_s[page] = ACCESS_TIMING_TABLE[1][page] as i8;
         }
         {
-            let ws = bits_range(self.mmio.memctrl, 24, 27) as isize;
+            let ws = bits_range(self.mmio.memctrl, 24, 27);
             let half = (1 + 15 - ws) as i8;
             self.bus.wait16_n[2] = half;
             self.bus.wait16_s[2] = half;
@@ -54,18 +54,18 @@ impl Gba {
             self.bus.sync_bits = self.bus.sync_bits & !SB_SWAP;
         }
         let n_first = [
-            w.wait_state_0_first_access() as isize,
-            w.wait_state_1_first_access() as isize,
-            w.wait_state_2_first_access() as isize,
+            w.wait_state_0_first_access() as usize,
+            w.wait_state_1_first_access() as usize,
+            w.wait_state_2_first_access() as usize,
         ];
         let n_second = [
-            w.wait_state_0_second_access() as isize,
-            w.wait_state_1_second_access() as isize,
-            w.wait_state_2_second_access() as isize,
+            w.wait_state_0_second_access() as usize,
+            w.wait_state_1_second_access() as usize,
+            w.wait_state_2_second_access() as usize,
         ];
         for ws in 0..=2usize {
-            let n = ROM_N_WAITS[n_first[ws] as usize] + 1;
-            let s = ROM_S_WAITS[ws][n_second[ws] as usize] + 1;
+            let n = ROM_N_WAITS[n_first[ws]] + 1;
+            let s = ROM_S_WAITS[ws][n_second[ws]] + 1;
             for page in [8 + ws * 2, 9 + ws * 2] {
                 self.bus.wait16_n[page] = n as i8;
                 self.bus.wait16_s[page] = s as i8;
@@ -144,8 +144,8 @@ impl Gba {
         self.update_waitcnt(w);
     }
 
-    pub fn pf_serve_stopped(&mut self, now: CycleCount, page: isize, halves: isize) -> isize {
-        let s = self.bus.wait16_s[page as usize] as isize;
+    pub fn pf_serve_stopped(&mut self, now: CycleCount, page: usize, halves: isize) -> isize {
+        let s = self.bus.wait16_s[page] as isize;
         if !self.bus.pf_paused {
             self.bus.pf_paused = true;
             self.bus.pf_count = 8;
@@ -158,15 +158,15 @@ impl Gba {
         let missing = halves - self.bus.pf_count as isize;
         self.bus.pf_paused = false;
         self.bus.pf_running = false;
-        let cost = wait + self.bus.wait16_n[page as usize] as isize + (missing - 1) * s;
+        let cost = wait + self.bus.wait16_n[page] as isize + (missing - 1) * s;
         self.bus.rom_free_since = now + cost as CycleCount;
         cost
     }
 
     #[inline]
-    pub fn pf_serve(&mut self, now: CycleCount, page: isize, halves: isize) -> isize {
+    pub fn pf_serve(&mut self, now: CycleCount, page: usize, halves: isize) -> isize {
         if !self.bus.pf_paused {
-            let s = self.bus.wait16_s[page as usize] as isize;
+            let s = self.bus.wait16_s[page] as isize;
             let need = halves * s;
             if now <= self.bus.rom_free_since {
                 self.bus.rom_free_since += need as CycleCount;
@@ -188,7 +188,7 @@ knob!(ROM_DATA_NONSEQ: bool = true);
 impl Gba {
     #[inline]
     pub fn rom_access_cycles(&mut self, address: u32, is32: bool, fetch: bool) -> isize {
-        let page = bits_range(address, 24, 27) as isize;
+        let page = bits_range(address, 24, 27) as usize;
         let now = self.bus_now();
         let contiguous = now == self.bus.rom_free_since;
         let was_paused = self.bus.pf_paused;
@@ -229,11 +229,9 @@ impl Gba {
             new_free_since = self.bus.rom_free_since;
         } else {
             if seq {
-                cost =
-                    (if is32 { self.bus.wait32_s[page as usize] } else { self.bus.wait16_s[page as usize] }) as isize;
+                cost = (if is32 { self.bus.wait32_s[page] } else { self.bus.wait16_s[page] }) as isize;
             } else {
-                cost =
-                    (if is32 { self.bus.wait32_n[page as usize] } else { self.bus.wait16_n[page as usize] }) as isize;
+                cost = (if is32 { self.bus.wait32_n[page] } else { self.bus.wait16_n[page] }) as isize;
             }
             new_free_since = now + cost as CycleCount;
             self.bus.pf_running = false;
@@ -249,9 +247,9 @@ impl Gba {
         {
             let elapsed = if now > self.bus.rom_free_since { (now - self.bus.rom_free_since) as isize } else { 0 };
             let commit = if elapsed < 64 {
-                ((self.bus.pf_commit[page as usize] >> elapsed) & 1u64) != 0
+                ((self.bus.pf_commit[page] >> elapsed) & 1u64) != 0
             } else {
-                let s = self.bus.wait16_s[page as usize] as isize;
+                let s = self.bus.wait16_s[page] as isize;
                 elapsed < 8 * s && elapsed % s == s - 1
             };
             if commit {
@@ -261,7 +259,7 @@ impl Gba {
         } else if !fetch && self.bus.dma_active && self.bus.dma_first_rom {
             self.bus.dma_first_rom = false;
             if self.bus.prefetch_on && !was_paused && self.bus.fetch_page - 0x8 <= 5 {
-                let s = self.bus.wait16_s[page as usize] as isize;
+                let s = self.bus.wait16_s[page] as isize;
                 let k = (now - self.bus.dma_grant_now) as isize;
                 let idle = if now > self.bus.rom_free_since { (now - self.bus.rom_free_since) as isize } else { 0 };
                 if k % s == 0 && idle < 8 * s {
@@ -277,8 +275,8 @@ impl Gba {
     }
 
     #[inline(never)]
-    pub fn rom_fetch_unbuffered(&mut self, now: CycleCount, page: isize, halves: isize) -> isize {
-        let s = self.bus.wait16_s[page as usize] as isize;
+    pub fn rom_fetch_unbuffered(&mut self, now: CycleCount, page: usize, halves: isize) -> isize {
+        let s = self.bus.wait16_s[page] as isize;
         let mut wait: isize = 0;
         if self.bus.rom_free_since >= now {
             wait = (self.bus.rom_free_since - now) as isize;
@@ -288,7 +286,7 @@ impl Gba {
                 wait = 1;
             }
         }
-        let cost = wait + self.bus.wait16_n[page as usize] as isize + (halves - 1) * s;
+        let cost = wait + self.bus.wait16_n[page] as isize + (halves - 1) * s;
         self.bus.rom_free_since = now + cost as CycleCount;
         self.bus.pf_paused = false;
         self.bus.pf_running = false;
@@ -296,7 +294,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn rom_fetch_cycles<const is32: bool>(&mut self, address: u32, page: isize) -> isize {
+    pub fn rom_fetch_cycles<const is32: bool>(&mut self, address: u32, page: usize) -> isize {
         let now = self.bus_now();
         let cost: isize;
         // PORT: dropped when defined(pftrace) / defined(itrace)
@@ -320,9 +318,9 @@ impl Gba {
             }
         } else {
             cost = if address == self.bus.rom_next_addr && now == self.bus.rom_free_since {
-                (if is32 { self.bus.wait32_s[page as usize] } else { self.bus.wait16_s[page as usize] }) as isize
+                (if is32 { self.bus.wait32_s[page] } else { self.bus.wait16_s[page] }) as isize
             } else {
-                (if is32 { self.bus.wait32_n[page as usize] } else { self.bus.wait16_n[page as usize] }) as isize
+                (if is32 { self.bus.wait32_n[page] } else { self.bus.wait16_n[page] }) as isize
             };
             self.bus.rom_free_since = now + cost as CycleCount;
             self.bus.pf_paused = false;
@@ -370,25 +368,25 @@ impl Gba {
         if bits_range(address, 28, 31) > 0 {
             return 1;
         }
-        let page = bits_range(address, 24, 27) as isize;
+        let page = bits_range(address, 24, 27) as usize;
         if page >= 0x8 {
             if page <= 0xD {
                 self.rom_access_cycles(address, is32, fetch)
             } else {
-                self.bus.wait16_n[page as usize] as isize // SRAM: 8-bit bus, same cost either way
+                self.bus.wait16_n[page] as isize // SRAM: 8-bit bus, same cost either way
             }
         } else {
-            let c = (if is32 { self.bus.wait32_n[page as usize] } else { self.bus.wait16_n[page as usize] }) as isize;
-            if self.bus.contended[page as usize] { self.contend_cost(address, is32, c) } else { c }
+            let c = (if is32 { self.bus.wait32_n[page] } else { self.bus.wait16_n[page] }) as isize;
+            if self.bus.contended[page] { self.contend_cost(address, is32, c) } else { c }
         }
     }
 }
 
-pub fn write_stub_u32(bios: &mut [u8], offset: isize, value: u32) {
-    bios[(offset + 0) as usize] = value as u8;
-    bios[(offset + 1) as usize] = (value >> 8) as u8;
-    bios[(offset + 2) as usize] = (value >> 16) as u8;
-    bios[(offset + 3) as usize] = (value >> 24) as u8;
+pub fn write_stub_u32(bios: &mut [u8], offset: usize, value: u32) {
+    bios[offset] = value as u8;
+    bios[offset + 1] = (value >> 8) as u8;
+    bios[offset + 2] = (value >> 16) as u8;
+    bios[offset + 3] = (value >> 24) as u8;
 }
 
 impl Gba {
@@ -426,14 +424,14 @@ impl Gba {
             result.stub_bios = true;
             for seg in HLE_BIOS_SEGMENTS {
                 for (i, b) in seg.1.iter().enumerate() {
-                    result.bios[seg.0 as usize + i] = *b;
+                    result.bios[seg.0 + i] = *b;
                 }
             }
             let mut sum = 0u32;
-            for a in (0..=0x3FFCisize).step_by(4) {
+            for a in (0..=0x3FFCusize).step_by(4) {
                 if a != HLE_BIOS_CHECKSUM_FIX {
-                    for k in 0..=3isize {
-                        sum += (result.bios[(a + k) as usize] as u32) << (8 * k);
+                    for k in 0..=3usize {
+                        sum += (result.bios[a + k] as u32) << (8 * k);
                     }
                 }
             }
@@ -452,8 +450,8 @@ impl Gba {
 }
 
 #[inline]
-pub fn bus_page(address: u32) -> isize {
-    bits_range(address, 24, 27) as isize
+pub fn bus_page(address: u32) -> usize {
+    bits_range(address, 24, 27) as usize
 }
 
 pub const TILT_X_CENTER: isize = 0x392;
@@ -580,7 +578,7 @@ impl Gba {
                 let e = offset & !7u32;
                 let a0 = if (offset & 2) == 0 { old } else { read_u16_ptr(&self.ppu.oam[..], e) };
                 let a1 = if (offset & 2) != 0 { old } else { read_u16_ptr(&self.ppu.oam[..], e + 2) };
-                self.cont_obj_entry_moved((offset >> 3) as isize, a0, a1);
+                self.cont_obj_entry_moved((offset >> 3) as usize, a0, a1);
             }
         }
     }
@@ -593,7 +591,7 @@ impl Gba {
             self.ppu.render_dirty = true;
             write_u32_ptr(&mut self.ppu.oam[..], offset, val);
             if (offset & 4) == 0 && ((old ^ val) & 0xC000C3FFu32) != 0 {
-                self.cont_obj_entry_moved((offset >> 3) as isize, old as u16, (old >> 16) as u16);
+                self.cont_obj_entry_moved((offset >> 3) as usize, old as u16, (old >> 16) as u16);
             }
         }
     }
@@ -826,7 +824,7 @@ impl Gba {
 
     /// Nim `template sndWatch(bus, a, w, v)`.
     #[inline(always)]
-    pub fn snd_watch(&mut self, a: u32, w: isize, v: u32) {
+    pub fn snd_watch(&mut self, a: u32, w: u32, v: u32) {
         if (a - self.bus.snd_wbase) < self.bus.snd_wlen {
             self.mp2k_sound_write(a, w, v);
         }

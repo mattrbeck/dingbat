@@ -18,28 +18,28 @@ impl Gba {
     }
 }
 
-pub fn addr_bits(sz: EepromSize) -> isize {
+pub fn addr_bits(sz: EepromSize) -> usize {
     match sz {
         eeprom4k => 6,
         eeprom64k => 14,
     }
 }
 
-pub fn file_size(sz: EepromSize) -> isize {
+pub fn file_size(sz: EepromSize) -> usize {
     match sz {
         eeprom4k => 0x200,
         eeprom64k => 0x2000,
     }
 }
 
-pub fn eeprom_size_from_dma_length(length: isize) -> EepromSize {
+pub fn eeprom_size_from_dma_length(length: u16) -> EepromSize {
     if length == 9 || length == 73 { eeprom4k } else { eeprom64k }
 }
 
 // EepromBuffer procs
 
 impl EepromBuffer {
-    pub fn push_eeprom_buffer(&mut self, value: isize) {
+    pub fn push_eeprom_buffer(&mut self, value: u8) {
         self.size += 1;
         self.value = (self.value << 1) | (value as u64 & 1);
     }
@@ -63,7 +63,7 @@ impl Gba {
             let s = sz.unwrap();
             self.storage.eeprom().eeprom_size = sz;
             let old_len = self.storage.memory.len();
-            self.storage.memory.resize(file_size(s) as usize, 0);
+            self.storage.memory.resize(file_size(s), 0);
             for i in old_len..self.storage.memory.len() {
                 self.storage.memory[i] = 0xFF;
             }
@@ -106,8 +106,8 @@ impl Gba {
                 }
                 return 1u8;
             } else if ep.state == es_bit(esRead) {
-                let base = ep.address as isize * 8 + ep.read_bits / 8;
-                let value = (memory[base as usize] >> ((7 - ep.read_bits) & 7)) & 1;
+                let base = ep.address as usize * 8 + ep.read_bits / 8;
+                let value = (memory[base] >> (7usize.wrapping_sub(ep.read_bits) & 7)) & 1;
                 ep.read_bits += 1;
                 if ep.read_bits == 64 {
                     ep.state = es_bit(esReady);
@@ -147,7 +147,7 @@ impl Gba {
             ep.buffer.clear_eeprom_buffer();
             return;
         }
-        let v = (value & 1) as isize;
+        let v = value & 1;
         self.storage.eeprom().buffer.push_eeprom_buffer(v);
         if self.storage.eeprom_ref().state == es_bit(esReady) {
             let ep = self.storage.eeprom();
@@ -168,7 +168,7 @@ impl Gba {
         } else if self.storage.eeprom_ref().state & es_bit(esAddress) != 0 {
             if self.storage.eeprom_ref().eeprom_size.is_none() {
                 // DMA3's count is this command's length
-                let len = self.dma.dmacnt_l[3] as isize;
+                let len = self.dma.dmacnt_l[3];
                 self.set_eeprom_size(Some(eeprom_size_from_dma_length(len)));
             }
             let Storage { memory, kind, .. } = &mut self.storage;
@@ -191,11 +191,11 @@ impl Gba {
             {
                 let Storage { memory, kind, dirty, .. } = &mut self.storage;
                 let StorageKind::Eeprom(ep) = kind else { panic!("storage is not EEPROM") };
-                let base = ep.address as isize * 8 + ep.wrote_bits / 8;
+                let base = ep.address as usize * 8 + ep.wrote_bits / 8;
                 let bit_pos = 7 - (ep.wrote_bits & 7);
-                let cur = memory[base as usize];
+                let cur = memory[base];
                 let mask = 1u8 << bit_pos;
-                memory[base as usize] = (cur & !mask) | ((v as u8) << bit_pos);
+                memory[base] = (cur & !mask) | (v << bit_pos);
                 *dirty = true;
                 ep.wrote_bits += 1;
                 done = ep.wrote_bits == 64;

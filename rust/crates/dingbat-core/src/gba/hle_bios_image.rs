@@ -4,11 +4,11 @@
 
 use super::*;
 
-pub const HLE_BIOS_CHECKSUM_FIX: isize = 0x05BC;
+pub const HLE_BIOS_CHECKSUM_FIX: usize = 0x05BC;
 pub const HLE_BIOS_INTRWAIT_WAKE: u32 = 0x0354u32;
 
 // PORT: Nim `seq[tuple[offset: int, bytes: seq[uint8]]]` -> a static slice of tuples.
-pub static HLE_BIOS_SEGMENTS: &[(isize, &[u8])] = &[
+pub static HLE_BIOS_SEGMENTS: &[(usize, &[u8])] = &[
     (
         0x0000,
         &[

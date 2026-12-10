@@ -209,18 +209,27 @@ pub const WL_MEMORY_QUIET_KINDS: u64 = kind_bit(etAPUSample)
     | kind_bit(etFifoBRequest)
     | kind_bit(etDMA);
 
-pub const WL_ACCEPT: isize = 0; // a waitloop by the scan
-pub const WL_DYN: isize = 1; // not by the scan, but it might be by what it does (dyn_loop)
-pub const WL_NEVER: isize = 2; // carries a register from one iteration to the next: never
+/// A loop's verdict, from the scan or the verdict cache.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(u8)]
+pub enum WlVerdict {
+    /// a waitloop by the scan
+    #[default]
+    Accept,
+    /// not by the scan, but it might be by what it does (dyn_loop)
+    Dyn,
+    /// carries a register from one iteration to the next: never
+    Never,
+}
 
 impl Gba {
     /// Whether the Thumb body [start_addr, end_addr) reads only and carries no
-    /// register between iterations (WL_ACCEPT); else WL_NEVER or WL_DYN.
-    pub fn scan_thumb_loop(&mut self, start_addr: u32, end_addr: u32, first_load: &mut u32) -> isize {
+    /// register between iterations (WlVerdict::Accept); else WlVerdict::Never or WlVerdict::Dyn.
+    pub fn scan_thumb_loop(&mut self, start_addr: u32, end_addr: u32, first_load: &mut u32) -> WlVerdict {
         let mut written_bits: u16 = 0;
         let mut never_write: u16 = 0;
         let mut flags_set = false;
-        let mut stores = false; // stores something: WL_DYN at best
+        let mut stores = false; // stores something: WlVerdict::Dyn at best
         let mut cur_addr = start_addr;
         while cur_addr < end_addr {
             let instr = self.read_half_internal(cur_addr) as u16;
@@ -229,7 +238,7 @@ impl Gba {
                 // A second way out, on flags this iteration set
                 let target = cur_addr + 4 + (((instr & 0xFF) as u8 as i8 as i32) * 2) as u32;
                 if !flags_set || (target >= start_addr && target <= end_addr) || bits_range(instr, 8, 11) >= 0xE {
-                    return WL_DYN;
+                    return WlVerdict::Dyn;
                 }
                 cur_addr += 2;
                 continue;
@@ -242,7 +251,7 @@ impl Gba {
             let parsed = parse_wl_instr(kind, instr);
             // Something the scan cannot follow (a call, bx, push/pop)
             if parsed.is_none() {
-                return WL_DYN;
+                return WlVerdict::Dyn;
             }
             let p = parsed.unwrap();
             if !p.read_only {
@@ -264,18 +273,18 @@ impl Gba {
             // Fold in this instruction's writes before checking (subs r2, #1)
             written_bits = written_bits | p.write_bits;
             if (written_bits & never_write) > 0 {
-                return WL_NEVER;
+                return WlVerdict::Never;
             }
             if (p.write_bits & (1u16 << 15)) > 0 {
-                return WL_NEVER;
+                return WlVerdict::Never;
             }
             cur_addr += 2;
         }
-        if stores { WL_DYN } else { WL_ACCEPT }
+        if stores { WlVerdict::Dyn } else { WlVerdict::Accept }
     }
 
     /// The ARM counterpart of scan_thumb_loop.
-    pub fn scan_arm_loop(&mut self, start_addr: u32, end_addr: u32, first_load: &mut u32) -> isize {
+    pub fn scan_arm_loop(&mut self, start_addr: u32, end_addr: u32, first_load: &mut u32) -> WlVerdict {
         let mut written_bits: u16 = 0;
         let mut never_write: u16 = 0;
         let mut flags_set = false;
@@ -291,13 +300,13 @@ impl Gba {
                 // B<cond> out of the loop, on flags this iteration set
                 let target = (cur_addr as isize + 8 + ((((bits_range(i, 0, 23) << 8) as i32) >> 6) as isize)) as u32;
                 if !flags_set || (target >= start_addr && target <= end_addr) {
-                    return WL_DYN;
+                    return WlVerdict::Dyn;
                 }
                 cur_addr += 4;
                 continue;
             }
             if (i >> 28) != 0xEu32 {
-                return WL_DYN;
+                return WlVerdict::Dyn;
             }
             let rd = bits_range(i, 12, 15);
             let rn = bits_range(i, 16, 19);
@@ -308,7 +317,7 @@ impl Gba {
                     // MUL / MLA (rd is bits 16-19 here)
                     let mrd = bits_range(i, 16, 19);
                     if mrd == 15 {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     reads = reg_bit(bits_range(i, 0, 3)) | reg_bit(bits_range(i, 8, 11));
                     if bit(i, 21) {
@@ -321,11 +330,11 @@ impl Gba {
                 } else if (i & 0x0E000090u32) == 0x00000090u32 {
                     // Halfword and signed transfers (long multiplies and swaps: DYN)
                     if (i & 0x60u32) == 0 {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     let load = bit(i, 20);
                     if rd == 15 && load {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     reads = reg_bit(rn);
                     if !bit(i, 22) {
@@ -339,7 +348,7 @@ impl Gba {
                     }
                     if !bit(i, 24) || bit(i, 21) {
                         if rn == 15 {
-                            return WL_DYN;
+                            return WlVerdict::Dyn;
                         }
                         writes = writes | (1u16 << rn);
                     }
@@ -351,13 +360,13 @@ impl Gba {
                     let s = bit(i, 20);
                     let test = op >= 8 && op <= 11;
                     if test && !s {
-                        return WL_DYN; // MRS / MSR / BX
+                        return WlVerdict::Dyn; // MRS / MSR / BX
                     }
                     if rd == 15 && !test {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     if [5u32, 6, 7].contains(&op) && !flags_set {
-                        return WL_DYN; // ADC SBC RSC
+                        return WlVerdict::Dyn; // ADC SBC RSC
                     }
                     if !(op == 13 || op == 15) {
                         reads = reg_bit(rn);
@@ -366,14 +375,14 @@ impl Gba {
                         let rm = bits_range(i, 0, 3);
                         if bit(i, 4) {
                             if bit(i, 7) || rm == 15 {
-                                return WL_DYN;
+                                return WlVerdict::Dyn;
                             }
                             reads = reads | reg_bit(rm) | reg_bit(bits_range(i, 8, 11));
                         } else {
                             reads = reads | reg_bit(rm);
                             // RRX reads the carry
                             if bits_range(i, 5, 6) == 3 && bits_range(i, 7, 11) == 0 && !flags_set {
-                                return WL_DYN;
+                                return WlVerdict::Dyn;
                             }
                         }
                     }
@@ -388,12 +397,12 @@ impl Gba {
                 // LDR / LDRB / STR / STRB
                 let load = bit(i, 20);
                 if rd == 15 && load {
-                    return WL_DYN;
+                    return WlVerdict::Dyn;
                 }
                 reads = reg_bit(rn);
                 if bit(i, 25) {
                     if bit(i, 4) {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     reads = reads | reg_bit(bits_range(i, 0, 3));
                 }
@@ -405,7 +414,7 @@ impl Gba {
                 }
                 if !bit(i, 24) || bit(i, 21) {
                     if rn == 15 {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     writes = writes | (1u16 << rn);
                 }
@@ -416,12 +425,12 @@ impl Gba {
                 // LDM / STM
                 let list = (i & 0xFFFFu32) as u16;
                 if bit(i, 22) || rn == 15 {
-                    return WL_DYN;
+                    return WlVerdict::Dyn;
                 }
                 reads = reg_bit(rn);
                 if bit(i, 20) {
                     if (list & 0x8000u16) != 0 {
-                        return WL_DYN;
+                        return WlVerdict::Dyn;
                     }
                     writes = list;
                 } else {
@@ -432,16 +441,16 @@ impl Gba {
                     writes = writes | (1u16 << rn);
                 }
             } else {
-                return WL_DYN;
+                return WlVerdict::Dyn;
             }
             never_write = never_write | (reads & !written_bits);
             written_bits = written_bits | writes;
             if (written_bits & never_write) > 0 {
-                return WL_NEVER;
+                return WlVerdict::Never;
             }
             cur_addr += 4;
         }
-        if stores { WL_DYN } else { WL_ACCEPT }
+        if stores { WlVerdict::Dyn } else { WlVerdict::Accept }
     }
 }
 
@@ -500,14 +509,14 @@ impl Gba {
     }
 
     /// Whether RAM code judged a waitloop is still byte for byte what was judged.
-    pub fn ram_body_same(&mut self, slot: isize, start_addr: u32, end_addr: u32) -> bool {
-        let n = (end_addr - start_addr) as isize;
+    pub fn ram_body_same(&mut self, slot: usize, start_addr: u32, end_addr: u32) -> bool {
+        let n = (end_addr - start_addr) as usize;
         if let Some(p) = self.ram_body_ptr(start_addr, end_addr) {
             // PORT: equalMem over the RAM -> slice comparison
-            return p[..n as usize] == self.cpu.wlt.verdict_body[slot as usize][..n as usize];
+            return p[..n] == self.cpu.wlt.verdict_body[slot][..n];
         }
         for i in 0..n {
-            if self.read_byte_internal(start_addr + i as u32) != self.cpu.wlt.verdict_body[slot as usize][i as usize] {
+            if self.read_byte_internal(start_addr + i as u32) != self.cpu.wlt.verdict_body[slot][i] {
                 return false;
             }
         }
@@ -548,7 +557,7 @@ impl Gba {
             self.cpu.entered_waitloop = true;
             return;
         }
-        let vslot = ((key ^ (key >> 13)) & (WL_VERDICT_SLOTS - 1) as u32) as isize;
+        let vslot = ((key ^ (key >> 13)) & (WL_VERDICT_SLOTS - 1) as u32) as usize;
         if self.cpu.cache_waitloop_results {
             if key == self.cpu.last_non_waitloop {
                 self.note_never(key);
@@ -559,15 +568,15 @@ impl Gba {
                 return;
             }
             // Direct-mapped memory of the sets below (0 empty)
-            if self.cpu.wlt.verdict_key[vslot as usize] == key {
-                if self.cpu.wlt.verdict[vslot as usize] == WL_ACCEPT as u8 {
+            if self.cpu.wlt.verdict_key[vslot] == key {
+                if self.cpu.wlt.verdict[vslot] == WlVerdict::Accept {
                     // (RAM code under MEMCNT's swap is not judged at all: below)
                     if (self.bus.sync_bits & SB_SWAP) == 0 && self.ram_body_same(vslot, start_addr, end_addr) {
-                        self.cpu.last_waitloop_first_load = self.cpu.wlt.verdict_load[vslot as usize];
+                        self.cpu.last_waitloop_first_load = self.cpu.wlt.verdict_load[vslot];
                         self.cpu.entered_waitloop = true;
                         return;
                     }
-                } else if self.cpu.wlt.verdict[vslot as usize] == WL_NEVER as u8 {
+                } else if self.cpu.wlt.verdict[vslot] == WlVerdict::Never {
                     self.cpu.last_non_waitloop = key;
                     self.note_never(key);
                 } else {
@@ -579,15 +588,15 @@ impl Gba {
             if self.cpu.identified_non_waitloops.contains(&key) {
                 self.cpu.last_non_waitloop = key;
                 self.note_never(key);
-                self.cpu.wlt.verdict_key[vslot as usize] = key;
-                self.cpu.wlt.verdict[vslot as usize] = WL_NEVER as u8;
+                self.cpu.wlt.verdict_key[vslot] = key;
+                self.cpu.wlt.verdict[vslot] = WlVerdict::Never;
                 return;
             }
             if self.cpu.identified_dyn_loops.contains(&key) {
                 self.cpu.last_dyn_loop = key;
                 self.cpu.wl_dyn = true;
-                self.cpu.wlt.verdict_key[vslot as usize] = key;
-                self.cpu.wlt.verdict[vslot as usize] = WL_DYN as u8;
+                self.cpu.wlt.verdict_key[vslot] = key;
+                self.cpu.wlt.verdict[vslot] = WlVerdict::Dyn;
                 return;
             }
         }
@@ -613,25 +622,27 @@ impl Gba {
         } else {
             self.scan_thumb_loop(start_addr, end_addr, &mut first_load)
         };
-        if verdict == WL_ACCEPT && ((end_addr - start_addr) > scan_len as u32 || (!arm && end_addr - start_addr < 2)) {
-            verdict = WL_DYN;
+        if verdict == WlVerdict::Accept
+            && ((end_addr - start_addr) > scan_len as u32 || (!arm && end_addr - start_addr < 2))
+        {
+            verdict = WlVerdict::Dyn;
         }
-        if verdict == WL_NEVER {
+        if verdict == WlVerdict::Never {
             if self.cpu.cache_waitloop_results {
                 self.cpu.identified_non_waitloops.insert(key);
                 self.cpu.last_non_waitloop = key;
                 self.note_never(key);
-                self.cpu.wlt.verdict_key[vslot as usize] = key;
-                self.cpu.wlt.verdict[vslot as usize] = WL_NEVER as u8;
+                self.cpu.wlt.verdict_key[vslot] = key;
+                self.cpu.wlt.verdict[vslot] = WlVerdict::Never;
             }
             return;
         }
-        if verdict == WL_DYN {
+        if verdict == WlVerdict::Dyn {
             if self.cpu.cache_waitloop_results {
                 self.cpu.identified_dyn_loops.insert(key);
                 self.cpu.last_dyn_loop = key;
-                self.cpu.wlt.verdict_key[vslot as usize] = key;
-                self.cpu.wlt.verdict[vslot as usize] = WL_DYN as u8;
+                self.cpu.wlt.verdict_key[vslot] = key;
+                self.cpu.wlt.verdict[vslot] = WlVerdict::Dyn;
             }
             self.cpu.wl_dyn = true;
             return;
@@ -641,12 +652,12 @@ impl Gba {
             self.cpu.waitloop_first_load.insert(key, first_load);
             self.cpu.last_waitloop = key;
         } else if self.cpu.cache_waitloop_results {
-            self.cpu.wlt.verdict_key[vslot as usize] = key;
-            self.cpu.wlt.verdict[vslot as usize] = WL_ACCEPT as u8;
-            self.cpu.wlt.verdict_load[vslot as usize] = first_load;
+            self.cpu.wlt.verdict_key[vslot] = key;
+            self.cpu.wlt.verdict[vslot] = WlVerdict::Accept;
+            self.cpu.wlt.verdict_load[vslot] = first_load;
             for i in 0u32..(end_addr - start_addr) {
                 let b = self.read_byte_internal(start_addr + i);
-                self.cpu.wlt.verdict_body[vslot as usize][i as usize] = b;
+                self.cpu.wlt.verdict_body[vslot][i as usize] = b;
             }
             // (read the same way ram_body_same compares: the bytes as stored)
         }

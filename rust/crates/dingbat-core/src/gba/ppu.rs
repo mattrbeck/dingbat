@@ -4,7 +4,7 @@ use super::*;
 
 pub const SPRITE_PIXEL_DEFAULT: SpritePixel = SpritePixel { priority: 4, palette: 0, blends: false, window: false };
 
-const SPRITE_TAKEN: isize = 0x40;
+const SPRITE_TAKEN: usize = 0x40;
 
 pub const SIZES: [[[isize; 2]; 4]; 3] = [
     [[8, 8], [16, 16], [32, 32], [64, 64]],
@@ -167,7 +167,7 @@ knob!(VBLANK_DMA_REQUEST_DELAY: isize = 2);
 impl Gba {
     pub fn start_hblank(&mut self) {
         if DMA_ACCESS_WINDOW {
-            if (self.ppu.vcount < 160 && self.armed(2)) || (self.ppu.vcount == 159 && self.armed(1)) {
+            if (self.ppu.vcount < 160 && self.armed(dmaHBlank)) || (self.ppu.vcount == 159 && self.armed(dmaVBlank)) {
                 if WL_QUIET_EVENTS {
                     if (self.bus.sync_bits & 2) == 0 {
                         self.wl_unsafe = true;
@@ -187,9 +187,9 @@ impl Gba {
             if self.ppu.dispstat.hblank_irq_enable() {
                 self.window_ahead(HBLANK_FLAG_DELAY);
             }
-            let next = (self.ppu.vcount as isize + 1) % 228;
+            let next = (self.ppu.vcount + 1) % 228;
             if (self.ppu.dispstat.vblank_irq_enable() && next == 160)
-                || (self.ppu.dispstat.vcounter_irq_enable() && next == self.ppu.dispstat.vcount_setting() as isize)
+                || (self.ppu.dispstat.vcounter_irq_enable() && next == self.ppu.dispstat.vcount_setting())
             {
                 self.window_ahead(272);
             }
@@ -218,7 +218,7 @@ impl Gba {
     pub fn end_hblank(&mut self) {
         self.scheduler.schedule(0, etPPUStartLine);
         self.ppu.dispstat.set_hblank(false);
-        self.ppu.vcount = ((self.ppu.vcount as isize + 1) % 228) as u16;
+        self.ppu.vcount = (self.ppu.vcount + 1) % 228;
         self.latch_line_start();
         if self.ppu.vcount == 160 || self.ppu.vcount == 227 || self.ppu.vcount == 0 {
             self.contend_mask_update();
@@ -359,15 +359,15 @@ pub fn unpack_bg4_span(dst: &mut [u8], row: u32, x_in_tile: usize, flip_x_mask: 
 }
 
 impl Gba {
-    pub fn render_reg_bg_impl<const swar: bool>(&mut self, bg: isize) {
-        if !bit(self.ppu.line_bg_enables, bg) {
+    pub fn render_reg_bg_impl<const swar: bool>(&mut self, bg: usize) {
+        if !bit(self.ppu.line_bg_enables, bg as isize) {
             return;
         }
-        let bgcnt = self.ppu.bgcnt[bg as usize];
-        let bghofs = self.ppu.bghofs[bg as usize];
-        let bgvofs = self.ppu.bgvofs[bg as usize];
+        let bgcnt = self.ppu.bgcnt[bg];
+        let bghofs = self.ppu.bghofs[bg];
+        let bgvofs = self.ppu.bgvofs[bg];
         // PORT: dropped when defined(bgtrace)
-        let (bg_width, bg_height): (isize, isize) = match bgcnt.screen_size() {
+        let (bg_width, bg_height): (usize, usize) = match bgcnt.screen_size() {
             0b00 => (0x0FF, 0x0FF),
             0b01 => (0x1FF, 0x0FF),
             0b10 => (0x0FF, 0x1FF),
@@ -377,32 +377,32 @@ impl Gba {
         };
         let screen_base = 0x800u32 * bgcnt.screen_base_block() as u32;
         let character_base = 0x4000u32 * bgcnt.character_base_block() as u32;
-        let mut vc = self.ppu.vcount as u32;
+        let mut vc = self.ppu.vcount as usize;
         if bgcnt.mosaic() {
-            vc -= vc % (self.ppu.mosaic.bg_mosiac_v_size() as u32 + 1);
+            vc -= vc % (self.ppu.mosaic.bg_mosiac_v_size() as usize + 1);
         }
-        let effective_row = (vc + bgvofs.offset() as u32) & bg_height as u32;
+        let effective_row = (vc + bgvofs.offset() as usize) & bg_height;
         let tile_y = effective_row >> 3;
         let is_8bpp = bgcnt.color_mode_8bpp();
-        let ty_base = tile_y as isize * 32;
-        let ty_extra: isize = if tile_y as isize >= 32 && bgcnt.screen_size() == 0b11 { 0x0400 } else { 0 };
+        let ty_base = tile_y * 32;
+        let ty_extra: usize = if tile_y >= 32 && bgcnt.screen_size() == 0b11 { 0x0400 } else { 0 };
         let row_in_tile = effective_row & 7;
         let ppu = &mut self.ppu;
-        let line = &mut ppu.layer_palettes[bg as usize];
+        let line = &mut ppu.layer_palettes[bg];
         let vram = &ppu.vram;
         let hofs = bghofs.offset() as usize;
         let mut col = 0usize;
         while col < 240 {
-            let effective_col = (col + hofs) & bg_width as usize;
+            let effective_col = (col + hofs) & bg_width;
             let tile_x = effective_col >> 3;
             let x_in_tile = effective_col & 7;
             let span = core::cmp::min(8 - x_in_tile, 240 - col);
-            let se_idx = ty_base as usize + tile_x + (if tile_x >= 32 { 0x03E0 } else { 0 }) + ty_extra as usize;
+            let se_idx = ty_base + tile_x + (if tile_x >= 32 { 0x03E0 } else { 0 }) + ty_extra;
             let se_at = screen_base as usize + se_idx * 2;
             let screen_entry = u16::from_le_bytes(*vram[se_at..].first_chunk::<2>().unwrap());
             let tile_id = bits_range(screen_entry, 0, 9) as usize;
             let flip_x_mask = 7 * ((screen_entry >> 10) & 1) as usize;
-            let y = (row_in_tile as usize) ^ (7 * ((screen_entry >> 11) & 1) as usize);
+            let y = row_in_tile ^ (7 * ((screen_entry >> 11) & 1) as usize);
             let dst = &mut line[col..col + span];
             if is_8bpp {
                 let tile_base = character_base as usize + tile_id * 0x40 + y * 8;
@@ -431,32 +431,31 @@ impl Gba {
             col += span;
         }
         if bgcnt.mosaic() {
-            let h = self.ppu.mosaic.bg_mosiac_h_size() as isize + 1;
+            let h = self.ppu.mosaic.bg_mosiac_h_size() as usize + 1;
             if h > 1 {
-                for col in 0..=239isize {
-                    self.ppu.layer_palettes[bg as usize][col as usize] =
-                        self.ppu.layer_palettes[bg as usize][(col - col % h) as usize];
+                for col in 0..=239usize {
+                    self.ppu.layer_palettes[bg][col] = self.ppu.layer_palettes[bg][col - col % h];
                 }
             }
         }
     }
 
     #[inline]
-    pub fn render_reg_bg(&mut self, bg: isize) {
+    pub fn render_reg_bg(&mut self, bg: usize) {
         self.render_reg_bg_impl::<true>(bg);
     }
 
     #[cfg(feature = "test_harness")]
-    pub fn render_reg_bg_scalar(&mut self, bg: isize) {
+    pub fn render_reg_bg_scalar(&mut self, bg: usize) {
         self.render_reg_bg_impl::<false>(bg);
     }
 
-    pub fn render_aff_bg(&mut self, bg: isize) {
-        if !bit(self.ppu.line_bg_enables, bg) {
+    pub fn render_aff_bg(&mut self, bg: usize) {
+        if !bit(self.ppu.line_bg_enables, bg as isize) {
             return;
         }
-        let bgcnt = self.ppu.bgcnt[bg as usize];
-        let bg_idx = (bg - 2) as usize;
+        let bgcnt = self.ppu.bgcnt[bg];
+        let bg_idx = bg - 2;
         let dx = self.ppu.bgaff[bg_idx][0].num();
         let dy = self.ppu.bgaff[bg_idx][2].num();
         let mut int_x = self.ppu.bgref_int[bg_idx][0];
@@ -470,8 +469,8 @@ impl Gba {
                 int_y = self.ppu.mosaic_bgref_int[bg_idx][1];
             }
         }
-        let size_tiles: isize = 16 << bgcnt.screen_size();
-        let size_pixels: isize = size_tiles << 3;
+        let size_tiles: u32 = 16 << bgcnt.screen_size();
+        let size_pixels = (size_tiles << 3) as i32;
         let screen_base = 0x800u32 * bgcnt.screen_base_block() as u32;
         let character_base = 0x4000u32 * bgcnt.character_base_block() as u32;
         for col in 0..=239usize {
@@ -480,32 +479,30 @@ impl Gba {
             int_x += dx as i32;
             int_y += dy as i32;
             if bgcnt.affine_wrap() {
-                let sp = size_pixels as i32;
+                let sp = size_pixels;
                 px = ((px % sp) + sp) % sp;
                 py = ((py % sp) + sp) % sp;
             }
-            if !(px >= 0 && (px as isize) < size_pixels && py >= 0 && (py as isize) < size_pixels) {
+            if !(px >= 0 && px < size_pixels && py >= 0 && py < size_pixels) {
                 continue;
             }
-            let tile_id =
-                self.ppu.vram[(screen_base + (py >> 3) as u32 * size_tiles as u32 + (px >> 3) as u32) as usize];
+            let tile_id = self.ppu.vram[(screen_base + (py >> 3) as u32 * size_tiles + (px >> 3) as u32) as usize];
             let pal_idx = self.ppu.vram
                 [(character_base + 0x40u32 * tile_id as u32 + (8 * (py & 7)) as u32 + (px & 7) as u32) as usize];
-            self.ppu.layer_palettes[bg as usize][col] = pal_idx;
+            self.ppu.layer_palettes[bg][col] = pal_idx;
         }
         if bgcnt.mosaic() {
-            let h = self.ppu.mosaic.bg_mosiac_h_size() as isize + 1;
+            let h = self.ppu.mosaic.bg_mosiac_h_size() as usize + 1;
             if h > 1 {
-                for col in 0..=239isize {
-                    self.ppu.layer_palettes[bg as usize][col as usize] =
-                        self.ppu.layer_palettes[bg as usize][(col - col % h) as usize];
+                for col in 0..=239usize {
+                    self.ppu.layer_palettes[bg][col] = self.ppu.layer_palettes[bg][col - col % h];
                 }
             }
         }
     }
 
     pub fn render_bitmap(&mut self) {
-        let mode = self.ppu.dispcnt.bg_mode() as isize;
+        let mode = self.ppu.dispcnt.bg_mode();
         self.ppu.bitmap_direct = mode != 4;
         for col in 0..=239 {
             self.ppu.bg2_direct_opaque[col] = false;
@@ -557,11 +554,10 @@ impl Gba {
             _ => {}
         }
         if self.ppu.bgcnt[2].mosaic() {
-            let h = self.ppu.mosaic.bg_mosiac_h_size() as isize + 1;
+            let h = self.ppu.mosaic.bg_mosiac_h_size() as usize + 1;
             if h > 1 {
-                for col in 0..=239isize {
-                    let src = (col - col % h) as usize;
-                    let col = col as usize;
+                for col in 0..=239usize {
+                    let src = col - col % h;
                     if mode == 4 {
                         self.ppu.layer_palettes[2][col] = self.ppu.layer_palettes[2][src];
                     } else {
@@ -616,8 +612,8 @@ impl Gba {
         for l in self.ppu.obj_line_mask.iter_mut() {
             *l = [0u64; 2];
         }
-        for s_idx in 0..128isize {
-            let sprite = sprite_at(&self.ppu.oam_view[..], s_idx as usize);
+        for s_idx in 0..128usize {
+            let sprite = sprite_at(&self.ppu.oam_view[..], s_idx);
             if affine_mode(sprite) == 0b10 {
                 continue;
             }
@@ -625,8 +621,8 @@ impl Gba {
             if g.x + g.w < 0 {
                 continue;
             }
-            let word = (s_idx >> 6) as usize;
-            let mbit = 1u64 << ((s_idx & 63) as u32);
+            let word = s_idx >> 6;
+            let mbit = 1u64 << (s_idx & 63);
             for r in 0..g.h {
                 let line = (g.y + r) & 0xFF;
                 if line < 160 {
@@ -657,7 +653,7 @@ impl Gba {
         macro_rules! obj_entry {
             ($s_idx:expr) => {
                 'one_sprite: {
-                    let sprite = sprite_at(&self.ppu.oam_view[..], ($s_idx) as usize);
+                    let sprite = sprite_at(&self.ppu.oam_view[..], $s_idx);
                     if affine_mode(sprite) == 0b10 {
                         break 'one_sprite;
                     }
@@ -681,11 +677,11 @@ impl Gba {
                     let pc: isize;
                     let pd: isize;
                     if affine {
-                        let oam_affine_entry = bits_range(sprite.attr1, 9, 13) as isize;
-                        pa = sprite_at(&self.ppu.oam_view[..], (oam_affine_entry * 4) as usize).aff_param as isize;
-                        pb = sprite_at(&self.ppu.oam_view[..], (oam_affine_entry * 4 + 1) as usize).aff_param as isize;
-                        pc = sprite_at(&self.ppu.oam_view[..], (oam_affine_entry * 4 + 2) as usize).aff_param as isize;
-                        pd = sprite_at(&self.ppu.oam_view[..], (oam_affine_entry * 4 + 3) as usize).aff_param as isize;
+                        let oam_affine_entry = bits_range(sprite.attr1, 9, 13) as usize;
+                        pa = sprite_at(&self.ppu.oam_view[..], oam_affine_entry * 4).aff_param as isize;
+                        pb = sprite_at(&self.ppu.oam_view[..], oam_affine_entry * 4 + 1).aff_param as isize;
+                        pc = sprite_at(&self.ppu.oam_view[..], oam_affine_entry * 4 + 2).aff_param as isize;
+                        pd = sprite_at(&self.ppu.oam_view[..], oam_affine_entry * 4 + 3).aff_param as isize;
                     } else {
                         pa = 0x100;
                         pb = 0;
@@ -696,7 +692,7 @@ impl Gba {
                     if orig_width == 0 {
                         break 'one_sprite;
                     }
-                    if bitmap_mode && (bits_range(sprite.attr2, 0, 9) as isize) < 512 {
+                    if bitmap_mode && bits_range(sprite.attr2, 0, 9) < 512 {
                         break 'one_sprite;
                     }
                     let obj_mosaic = bit(sprite.attr0, 12);
@@ -727,12 +723,12 @@ impl Gba {
                         if flip_y {
                             tex_y = orig_height - tex_y - 1;
                         }
-                        let tile_x = tex_x & 7;
-                        let tile_y = tex_y & 7;
-                        let mut tile_id = bits_range(sprite.attr2, 0, 9) as isize;
-                        let mut offset = tex_y >> 3;
+                        let tile_x = (tex_x & 7) as u32;
+                        let tile_y = (tex_y & 7) as u32;
+                        let mut tile_id = bits_range(sprite.attr2, 0, 9) as u32;
+                        let mut offset = (tex_y >> 3) as u32;
                         if self.ppu.dispcnt.obj_mapping_1d() {
-                            offset *= orig_width >> 3;
+                            offset *= (orig_width >> 3) as u32;
                         } else {
                             if bit(sprite.attr0, 13) {
                                 offset *= 0x10;
@@ -740,37 +736,36 @@ impl Gba {
                                 offset *= 0x20;
                             }
                         }
-                        offset += tex_x >> 3;
+                        offset += (tex_x >> 3) as u32;
                         let mut pal_idx: u32;
                         if bit(sprite.attr0, 13) {
                             if !self.ppu.dispcnt.obj_mapping_1d() {
                                 tile_id = tile_id & !1;
                             }
-                            pal_idx = self.ppu.vram[(base
-                                + ((tile_id as u32 * 0x20 + offset as u32 * 0x40 + tile_y as u32 * 8 + tile_x as u32)
-                                    & 0x7FFF)) as usize] as u32;
+                            pal_idx = self.ppu.vram
+                                [(base + ((tile_id * 0x20 + offset * 0x40 + tile_y * 8 + tile_x) & 0x7FFF)) as usize]
+                                as u32;
                         } else {
                             tile_id += offset;
-                            let palettes = self.ppu.vram[(base
-                                + ((tile_id as u32 * 0x20 + tile_y as u32 * 4 + ((tile_x as u32) >> 1)) & 0x7FFF))
-                                as usize];
-                            pal_idx = ((palettes >> ((tile_x & 1) as u32 * 4)) & 0xF) as u32;
+                            let palettes = self.ppu.vram
+                                [(base + ((tile_id * 0x20 + tile_y * 4 + (tile_x >> 1)) & 0x7FFF)) as usize];
+                            pal_idx = ((palettes >> ((tile_x & 1) * 4)) & 0xF) as u32;
                             if pal_idx > 0 {
                                 pal_idx += (bits_range(sprite.attr2, 12, 15) as u32) << 4;
                             }
                         }
-                        let obj_mode = bits_range(sprite.attr0, 10, 11) as isize;
-                        let spr_priority = bits_range(sprite.attr2, 10, 11) as isize;
+                        let obj_mode = bits_range(sprite.attr0, 10, 11);
+                        let spr_priority = bits_range(sprite.attr2, 10, 11);
                         let c = col as usize;
                         if obj_mode == 0b10 {
                             if pal_idx > 0 {
                                 self.ppu.sprite_pixels[c].window = true;
                                 self.ppu.line_obj_window = true;
                             }
-                        } else if spr_priority < self.ppu.sprite_pixels[c].priority as isize
+                        } else if spr_priority < self.ppu.sprite_pixels[c].priority
                             || self.ppu.sprite_pixels[c].palette == 0
                         {
-                            self.ppu.sprite_pixels[c].priority = spr_priority as u16;
+                            self.ppu.sprite_pixels[c].priority = spr_priority;
                             if pal_idx > 0 {
                                 self.ppu.sprite_pixels[c].palette = pal_idx as u16;
                                 self.ppu.sprite_pixels[c].blends = obj_mode == 0b01;
@@ -799,7 +794,7 @@ impl Gba {
                 if obj_cycles <= 0 {
                     return;
                 }
-                let s_idx = m.trailing_zeros() as isize;
+                let s_idx = m.trailing_zeros() as usize;
                 m = m & (m - 1);
                 obj_entry!(s_idx);
             }
@@ -808,12 +803,12 @@ impl Gba {
                 if obj_cycles <= 0 {
                     return;
                 }
-                let s_idx = 64 + m.trailing_zeros() as isize;
+                let s_idx = 64 + m.trailing_zeros() as usize;
                 m = m & (m - 1);
                 obj_entry!(s_idx);
             }
         } else {
-            for s_idx in 0..128isize {
+            for s_idx in 0..128usize {
                 if obj_cycles <= 0 {
                     return;
                 }
@@ -829,21 +824,21 @@ impl Gba {
     }
 
     pub fn fill_window_cols(&mut self, winh: WINH, bits: u16, effect: bool) {
-        let x1 = winh.x1() as isize;
-        let x2 = winh.x2() as isize;
+        let x1 = winh.x1() as usize;
+        let x2 = winh.x2() as usize;
         if x1 <= x2 {
             for col in x1..core::cmp::min(x2, 240) {
-                self.ppu.line_enables[col as usize] = bits;
-                self.ppu.line_effects[col as usize] = effect;
+                self.ppu.line_enables[col] = bits;
+                self.ppu.line_effects[col] = effect;
             }
         } else {
             for col in 0..core::cmp::min(x2, 240) {
-                self.ppu.line_enables[col as usize] = bits;
-                self.ppu.line_effects[col as usize] = effect;
+                self.ppu.line_enables[col] = bits;
+                self.ppu.line_effects[col] = effect;
             }
             for col in core::cmp::min(x1, 240)..240 {
-                self.ppu.line_enables[col as usize] = bits;
-                self.ppu.line_effects[col as usize] = effect;
+                self.ppu.line_enables[col] = bits;
+                self.ppu.line_effects[col] = effect;
             }
         }
     }
@@ -856,8 +851,8 @@ pub use WinCover::*;
 
 #[inline]
 pub fn window_cover(winh: WINH) -> WinCover {
-    let x1 = winh.x1() as isize;
-    let x2 = winh.x2() as isize;
+    let x1 = winh.x1();
+    let x2 = winh.x2();
     let a = core::cmp::min(x2, 240);
     if x1 <= x2 {
         if x1 == 0 && a == 240 {
@@ -973,15 +968,15 @@ impl Gba {
     }
 
     pub fn compute_layer_walk(&mut self) {
-        let mut n: isize = 0;
-        for p in 0..=3isize {
-            for bg in 0..=3isize {
-                if self.ppu.bgcnt[bg as usize].priority() as isize == p
-                    && bit(self.ppu.line_bg_enables, bg)
-                    && bit(self.ppu.debug_layer_mask, bg)
+        let mut n: usize = 0;
+        for p in 0..=3u16 {
+            for bg in 0..=3usize {
+                if self.ppu.bgcnt[bg].priority() == p
+                    && bit(self.ppu.line_bg_enables, bg as isize)
+                    && bit(self.ppu.debug_layer_mask, bg as isize)
                 {
-                    self.ppu.walk_bgs[n as usize] = bg as i8;
-                    self.ppu.walk_prios[n as usize] = p as i8;
+                    self.ppu.walk_bgs[n] = bg as i8;
+                    self.ppu.walk_prios[n] = p as i8;
                     n += 1;
                 }
             }
@@ -1020,22 +1015,22 @@ pub fn bgr16_pack(v: u64) -> u16 {
 }
 
 impl Gba {
-    pub fn blend_colors(&mut self, top_u16: u16, bot_u16: u16, blend_mode: isize) -> u16 {
+    pub fn blend_colors(&mut self, top_u16: u16, bot_u16: u16, blend_mode: u16) -> u16 {
         match blend_mode {
             0 => top_u16,
             1 => {
-                let eva = core::cmp::min(16, self.ppu.bldalpha.eva_coefficient() as isize) as u64;
-                let evb = core::cmp::min(16, self.ppu.bldalpha.evb_coefficient() as isize) as u64;
+                let eva = core::cmp::min(16, self.ppu.bldalpha.eva_coefficient() as u64);
+                let evb = core::cmp::min(16, self.ppu.bldalpha.evb_coefficient() as u64);
                 bgr16_pack_sat(((bgr16_spread(top_u16) * eva + bgr16_spread(bot_u16) * evb) >> 4) & BGR_LANE_MASK)
             }
             2 => {
-                let evy = core::cmp::min(16, self.ppu.bldy.evy_coefficient() as isize) as u64;
+                let evy = core::cmp::min(16, self.ppu.bldy.evy_coefficient() as u64);
                 let s = bgr16_spread(top_u16);
                 let d = (((bgr16_spread(0x7FFFu16) - s) * evy) >> 4) & BGR_LANE_MASK;
                 bgr16_pack_sat(s + d)
             }
             3 => {
-                let evy = core::cmp::min(16, self.ppu.bldy.evy_coefficient() as isize) as u64;
+                let evy = core::cmp::min(16, self.ppu.bldy.evy_coefficient() as u64);
                 bgr16_pack(((bgr16_spread(top_u16) * (16u64 - evy)) >> 4) & BGR_LANE_MASK)
             }
             _ => top_u16,
@@ -1047,7 +1042,7 @@ impl Gba {
 /// here it holds the BG index of that row.
 #[derive(Clone, Copy, Default)]
 pub struct SpanWalk {
-    pub n: isize,
+    pub n: usize,
     pub prio: [i32; 4],
     pub layer: [i32; 4],
     pub direct: [bool; 4],
@@ -1062,7 +1057,7 @@ pub struct SpanWalk {
 // locals, instantiated per walk length as in Nim.
 
 impl Gba {
-    pub fn composite_span_opaque(&mut self, w: SpanWalk, row_base: u32, lo: isize, hi: isize, obj_enable: bool) {
+    pub fn composite_span_opaque(&mut self, w: SpanWalk, row_base: u32, lo: usize, hi: usize, obj_enable: bool) {
         let ppu = &mut self.ppu;
         let pram = &ppu.pram;
         // An index into the 512 palette entries; the mask is what lets the
@@ -1076,7 +1071,6 @@ impl Gba {
         if lo >= hi {
             return;
         }
-        let (lo, hi) = (lo as usize, hi as usize);
         let out = &mut ppu.framebuffer[row_base as usize + lo..row_base as usize + hi];
         let n = out.len();
         let sprites = &ppu.sprite_pixels[lo..hi][..n];
@@ -1142,7 +1136,7 @@ impl Gba {
         }
     }
 
-    pub fn composite_span_shade(&mut self, w: SpanWalk, row_base: u32, lo: isize, hi: isize, obj_enable: bool) {
+    pub fn composite_span_shade(&mut self, w: SpanWalk, row_base: u32, lo: usize, hi: usize, obj_enable: bool) {
         let ppu = &mut self.ppu;
         if lo >= hi {
             return;
@@ -1153,7 +1147,6 @@ impl Gba {
             let o = (i & 0x1FF) * 2;
             u16::from_le_bytes([pram[o], pram[o + 1]])
         };
-        let (lo, hi) = (lo as usize, hi as usize);
         let out = &mut ppu.framebuffer[row_base as usize + lo..row_base as usize + hi];
         let n = out.len();
         let sprites = &ppu.sprite_pixels[lo..hi][..n];
@@ -1164,7 +1157,7 @@ impl Gba {
         let backdrop = pram_u16(0);
         let sel_obj = bit(bld, 4);
         let sel_bd = bit(bld, 5);
-        let evy = core::cmp::min(16, ppu.bldy.evy_coefficient() as isize) as u64;
+        let evy = core::cmp::min(16, ppu.bldy.evy_coefficient() as u64);
         let brighten = ppu.bldcnt.blend_mode() == 2;
         let white = bgr16_spread(0x7FFFu16);
         let shade = |c: u16| -> u16 {
@@ -1241,7 +1234,7 @@ impl Gba {
         }
     }
 
-    pub fn composite_span(&mut self, row_base: u32, lo: isize, hi: isize, enable_bits: u16, effects: bool) {
+    pub fn composite_span(&mut self, row_base: u32, lo: usize, hi: usize, enable_bits: u16, effects: bool) {
         let obj_enable = bit(enable_bits, 4);
         let mut w = SpanWalk::default();
         let mut appear = 0x20u16;
@@ -1249,17 +1242,17 @@ impl Gba {
             appear = appear | 0x10u16;
         }
         for i in 0..self.ppu.walk_n {
-            let bg = self.ppu.walk_bgs[i as usize] as isize;
-            if bit(enable_bits, bg) {
-                let k = w.n as usize;
-                w.prio[k] = self.ppu.walk_prios[i as usize] as i32;
+            let bg = self.ppu.walk_bgs[i] as usize;
+            if bit(enable_bits, bg as isize) {
+                let k = w.n;
+                w.prio[k] = self.ppu.walk_prios[i] as i32;
                 w.layer[k] = bg as i32;
                 w.direct[k] = self.ppu.bitmap_direct && bg == 2;
-                w.sel1[k] = effects && bit(self.ppu.bldcnt.0, bg);
-                w.sel2[k] = bit(self.ppu.bldcnt.0, bg + 8);
-                w.row[k] = bg as usize;
+                w.sel1[k] = effects && bit(self.ppu.bldcnt.0, bg as isize);
+                w.sel2[k] = bit(self.ppu.bldcnt.0, bg as isize + 8);
+                w.row[k] = bg;
                 appear = appear | (1u16 << bg);
-                w.n = k as isize + 1;
+                w.n = k + 1;
             }
         }
 
@@ -1288,7 +1281,6 @@ impl Gba {
             let o = (i & 0x1FF) * 2;
             u16::from_le_bytes([pram[o], pram[o + 1]])
         };
-        let (lo, hi) = (lo as usize, hi as usize);
         let out = &mut ppu.framebuffer[row_base as usize + lo..row_base as usize + hi];
         let n = out.len();
         let sprites = &ppu.sprite_pixels[lo..hi][..n];
@@ -1296,11 +1288,11 @@ impl Gba {
         let bg2o = &ppu.bg2_direct_opaque[lo..hi][..n];
         let rows: [&[u8]; 4] = core::array::from_fn(|i| &ppu.layer_palettes[w.row[i] & 3][lo..hi][..n]);
         let bld = ppu.bldcnt.0;
-        let blend_mode = ppu.bldcnt.blend_mode() as isize;
+        let blend_mode = ppu.bldcnt.blend_mode();
         let backdrop = pram_u16(0);
-        let eva = core::cmp::min(16, ppu.bldalpha.eva_coefficient() as isize) as u64;
-        let evb = core::cmp::min(16, ppu.bldalpha.evb_coefficient() as isize) as u64;
-        let evy = core::cmp::min(16, ppu.bldy.evy_coefficient() as isize) as u64;
+        let eva = core::cmp::min(16, ppu.bldalpha.eva_coefficient() as u64);
+        let evb = core::cmp::min(16, ppu.bldalpha.evb_coefficient() as u64);
+        let evy = core::cmp::min(16, ppu.bldy.evy_coefficient() as u64);
         let white = bgr16_spread(0x7FFFu16);
 
         let alpha = |top_u16: u16, bot_u16: u16| -> u16 {
@@ -1332,7 +1324,8 @@ impl Gba {
                     if obj_enable && spal != 0 {
                         sprio = sp.priority as i32;
                     }
-                    let mut idx: isize = ($NN as isize) | SPRITE_TAKEN;
+                    let nn: usize = $NN;
+                    let mut idx: usize = nn | SPRITE_TAKEN;
                     let mut top_color = backdrop;
                     let mut top_blends = false;
                     let mut top_selected = sel1_bd;
@@ -1342,7 +1335,7 @@ impl Gba {
                                 top_color = pram_u16(0x100 + spal);
                                 top_blends = sp.blends;
                                 top_selected = sel1_obj;
-                                idx = (i as isize) | SPRITE_TAKEN;
+                                idx = i | SPRITE_TAKEN;
                                 break 'found;
                             }
                             if $DIRECT {
@@ -1350,7 +1343,7 @@ impl Gba {
                                     if bg2o[c] {
                                         top_color = bg2d[c];
                                         top_selected = w.sel1[i];
-                                        idx = i as isize + 1;
+                                        idx = i + 1;
                                         break 'found;
                                     }
                                     continue;
@@ -1360,7 +1353,7 @@ impl Gba {
                             if palette != 0 {
                                 top_color = pram_u16(palette);
                                 top_selected = w.sel1[i];
-                                idx = i as isize + 1;
+                                idx = i + 1;
                                 break 'found;
                             }
                         }
@@ -1380,8 +1373,8 @@ impl Gba {
                         let mut bot_selected = sel2_bd;
                         let mut bot_color = backdrop;
                         'bfound: {
-                            while bidx < $NN as isize {
-                                let b = bidx as usize;
+                            while bidx < nn {
+                                let b = bidx;
                                 if bsprio <= w.prio[b] {
                                     bot_color = pram_u16(0x100 + spal);
                                     bot_selected = sel2_obj;
@@ -1470,12 +1463,12 @@ impl Gba {
             return;
         }
         self.compute_line_enables();
-        let mut col: isize = 0;
+        let mut col: usize = 0;
         while col < 240 {
-            let bits = self.ppu.line_enables[col as usize];
-            let eff = self.ppu.line_effects[col as usize];
+            let bits = self.ppu.line_enables[col];
+            let eff = self.ppu.line_effects[col];
             let mut e = col + 1;
-            while e < 240 && self.ppu.line_enables[e as usize] == bits && self.ppu.line_effects[e as usize] == eff {
+            while e < 240 && self.ppu.line_enables[e] == bits && self.ppu.line_effects[e] == eff {
                 e += 1;
             }
             self.composite_span(row_base, col, e, bits, eff);
@@ -1487,11 +1480,10 @@ impl Gba {
 pub const BG_PIXEL0_CYCLE: isize = 44;
 
 impl Gba {
-    pub fn midline_bg_enable(&mut self, bg: isize) {
-        if !bit(self.ppu.line_bg_enables, bg) || bit(self.ppu.line_start_bg_bits, bg) {
+    pub fn midline_bg_enable(&mut self, b: usize) {
+        if !bit(self.ppu.line_bg_enables, b as isize) || bit(self.ppu.line_start_bg_bits, b as isize) {
             return;
         }
-        let b = bg as usize;
         let t = self.ppu.bg_enable_cycle[b];
         if t < 0 {
             return;
@@ -1499,7 +1491,7 @@ impl Gba {
         let line = self.ppu.layer_palettes[b];
         let hofs = self.ppu.bghofs[b];
         self.ppu.bghofs[b] = BGOFS((hofs.0 - 2) & 0x1FF);
-        self.render_reg_bg(bg);
+        self.render_reg_bg(b);
         let early = self.ppu.layer_palettes[b];
         self.ppu.bghofs[b] = hofs;
         self.ppu.layer_palettes[b] = line;
@@ -1507,8 +1499,8 @@ impl Gba {
             self.ppu.layer_palettes[b][x] = early[x];
         }
         let hidden: i32 = if t < BG_PIXEL0_CYCLE as i32 { 0 } else { (t - BG_PIXEL0_CYCLE as i32) / 4 + 1 };
-        for x in 0..core::cmp::min(hidden as isize, 240) {
-            self.ppu.layer_palettes[b][x as usize] = 0;
+        for x in 0..core::cmp::min(hidden as usize, 240) {
+            self.ppu.layer_palettes[b][x] = 0;
         }
     }
 
@@ -1541,10 +1533,10 @@ impl Gba {
             return;
         }
         self.ppu.line_bg_enables = (self.ppu.dispcnt.0 >> 8) & (self.ppu.bg_enable_hist >> 8) & 0xF;
-        for bg in 0..=3isize {
-            if bit(self.ppu.line_bg_enables, bg) {
+        for bg in 0..=3usize {
+            if bit(self.ppu.line_bg_enables, bg as isize) {
                 for c in 0..=239usize {
-                    self.ppu.layer_palettes[bg as usize][c] = 0;
+                    self.ppu.layer_palettes[bg][c] = 0;
                 }
             }
         }
@@ -1561,7 +1553,7 @@ impl Gba {
                 self.render_reg_bg(2);
                 self.render_reg_bg(3);
                 if self.ppu.bg_enable_cycle != [-1i32, -1, -1, -1] {
-                    for b in 0..=3isize {
+                    for b in 0..=3usize {
                         self.midline_bg_enable(b);
                     }
                 }
@@ -1572,7 +1564,7 @@ impl Gba {
                 self.render_reg_bg(0);
                 self.render_reg_bg(1);
                 if self.ppu.bg_enable_cycle != [-1i32, -1, -1, -1] {
-                    for b in 0..=1isize {
+                    for b in 0..=1usize {
                         self.midline_bg_enable(b);
                     }
                 }
@@ -1624,29 +1616,29 @@ impl Gba {
     /// Nim `[]`(ppu, io_addr).
     pub fn ppu_read(&mut self, io_addr: u32) -> u8 {
         match io_addr {
-            0x000..=0x001 => read(self.ppu.dispcnt, (io_addr & 1) as isize),
+            0x000..=0x001 => read(self.ppu.dispcnt, (io_addr & 1) as usize),
             0x002..=0x003 => 0u8,
             0x004 => {
-                let mut line = self.ppu.vcount as isize;
+                let mut line = self.ppu.vcount;
                 if (self.scheduler.cycles as i64) - self.ppu.line_start_cycle < VCOUNT_MATCH_DELAY as i64 {
                     line = (line + 227) % 228;
                     self.bus.volatile_read = true;
                     self.bus.volatile_pc = self.cpu.r[15];
                     self.bus.dyn_vol = true;
                 }
-                let live = line == self.ppu.dispstat.vcount_setting() as isize;
+                let live = line == self.ppu.dispstat.vcount_setting();
                 (read(self.ppu.dispstat, 0) & !0x04u8) | (if live { 0x04u8 } else { 0u8 })
             }
             0x005 => read(self.ppu.dispstat, 1),
-            0x006..=0x007 => read(self.ppu.vcount, (io_addr & 1) as isize),
+            0x006..=0x007 => read(self.ppu.vcount, (io_addr & 1) as usize),
             0x008 | 0x00A | 0x00C | 0x00E => read(self.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 0),
             0x009 | 0x00B => read(self.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 1) & 0xDFu8,
             0x00D | 0x00F => read(self.ppu.bgcnt[((io_addr - 0x008) >> 1) as usize], 1),
-            0x048..=0x049 => read(self.ppu.winin, (io_addr & 1) as isize) & 0x3Fu8,
-            0x04A..=0x04B => read(self.ppu.winout, (io_addr & 1) as isize) & 0x3Fu8,
+            0x048..=0x049 => read(self.ppu.winin, (io_addr & 1) as usize) & 0x3Fu8,
+            0x04A..=0x04B => read(self.ppu.winout, (io_addr & 1) as usize) & 0x3Fu8,
             0x050 => read(self.ppu.bldcnt, 0),
             0x051 => read(self.ppu.bldcnt, 1) & 0x3Fu8,
-            0x052..=0x053 => read(self.ppu.bldalpha, (io_addr & 1) as isize) & 0x1Fu8,
+            0x052..=0x053 => read(self.ppu.bldalpha, (io_addr & 1) as usize) & 0x1Fu8,
             _ => self.read_open_bus_value(io_addr),
         }
     }
@@ -1654,7 +1646,7 @@ impl Gba {
     pub fn write_dispcnt(&mut self, io_addr: u32, value: u8) {
         let before = (self.ppu.dispcnt.0 >> 8) & 0xF;
         let was_blank = self.ppu.dispcnt.forced_blank();
-        write(&mut self.ppu.dispcnt, value, (io_addr & 1) as isize);
+        write(&mut self.ppu.dispcnt, value, (io_addr & 1) as usize);
         if was_blank && !self.ppu.dispcnt.forced_blank() {
             self.ppu.fb_hold = FB_EXIT_HOLD_LINES;
         }
@@ -1663,9 +1655,9 @@ impl Gba {
         let rose = ((self.ppu.dispcnt.0 >> 8) & 0xF) & !before;
         if rose != 0 {
             let t = (self.scheduler.cycles as i64 + self.bus.cycles as i64 - self.ppu.line_start_cycle) as i32;
-            for b in 0..=3isize {
-                if bit(rose, b) {
-                    self.ppu.bg_enable_cycle[b as usize] = t;
+            for b in 0..=3usize {
+                if bit(rose, b as isize) {
+                    self.ppu.bg_enable_cycle[b] = t;
                 }
             }
         }
@@ -1679,11 +1671,9 @@ impl Gba {
             let preserved = (self.ppu.dispstat.0 as u8) & 0x07u8;
             write(&mut self.ppu.dispstat, (value & 0x38u8) | preserved, 0);
         } else {
-            let was = self.ppu.dispstat.vcount_setting() as isize == self.ppu.vcount as isize;
+            let was = self.ppu.dispstat.vcount_setting() == self.ppu.vcount;
             write(&mut self.ppu.dispstat, value, 1);
-            if !was
-                && self.ppu.dispstat.vcount_setting() as isize == self.ppu.vcount as isize
-                && self.ppu.dispstat.vcounter_irq_enable()
+            if !was && self.ppu.dispstat.vcount_setting() == self.ppu.vcount && self.ppu.dispstat.vcounter_irq_enable()
             {
                 self.interrupts.reg_if.set_vcounter(true);
                 self.schedule_interrupt_check(PPU_IRQ_SYNC_DELAY);
@@ -1722,7 +1712,7 @@ impl Gba {
             0x008..=0x00F => {
                 let i = ((io_addr - 0x008) >> 1) as usize;
                 dirty_if_changed!(self, self.ppu.bgcnt[i], {
-                    write(&mut self.ppu.bgcnt[i], value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.bgcnt[i], value, (io_addr & 1) as usize);
                 });
                 self.ppu.cont_regs_stale = true;
             }
@@ -1731,26 +1721,26 @@ impl Gba {
                 self.ppu.cont_regs_stale = true;
                 if bit(io_addr, 1) {
                     dirty_if_changed!(self, self.ppu.bgvofs[bg_num], {
-                        write(&mut self.ppu.bgvofs[bg_num], value, (io_addr & 1) as isize);
+                        write(&mut self.ppu.bgvofs[bg_num], value, (io_addr & 1) as usize);
                     });
                 } else {
                     dirty_if_changed!(self, self.ppu.bghofs[bg_num], {
-                        write(&mut self.ppu.bghofs[bg_num], value, (io_addr & 1) as isize);
+                        write(&mut self.ppu.bghofs[bg_num], value, (io_addr & 1) as usize);
                     });
                 }
             }
             0x020..=0x03F => {
                 let bg_num = ((io_addr & 0x10) >> 4) as usize;
-                let offs = (io_addr & 0xF) as isize;
+                let offs = (io_addr & 0xF) as usize;
                 if offs >= 8 {
                     let o = offs - 8;
-                    let r = (o >> 2) as usize;
+                    let r = o >> 2;
                     dirty_if_changed!(self, (self.ppu.bgref[bg_num][r], self.ppu.bgref_int[bg_num][r]), {
                         write(&mut self.ppu.bgref[bg_num][r], value, o & 3);
                         self.ppu.bgref_int[bg_num][r] = self.ppu.bgref[bg_num][r].num();
                     });
                 } else {
-                    let a = (offs >> 1) as usize;
+                    let a = offs >> 1;
                     dirty_if_changed!(self, self.ppu.bgaff[bg_num][a], {
                         write(&mut self.ppu.bgaff[bg_num][a], value, offs & 1);
                     });
@@ -1758,53 +1748,53 @@ impl Gba {
             }
             0x040..=0x041 => {
                 dirty_if_changed!(self, self.ppu.win0h, {
-                    write(&mut self.ppu.win0h, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.win0h, value, (io_addr & 1) as usize);
                 });
             }
             0x042..=0x043 => {
                 dirty_if_changed!(self, self.ppu.win1h, {
-                    write(&mut self.ppu.win1h, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.win1h, value, (io_addr & 1) as usize);
                 });
             }
             0x044..=0x045 => {
                 dirty_if_changed!(self, self.ppu.win0v, {
-                    write(&mut self.ppu.win0v, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.win0v, value, (io_addr & 1) as usize);
                 });
             }
             0x046..=0x047 => {
                 dirty_if_changed!(self, self.ppu.win1v, {
-                    write(&mut self.ppu.win1v, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.win1v, value, (io_addr & 1) as usize);
                 });
             }
             0x048..=0x049 => {
                 dirty_if_changed!(self, self.ppu.winin, {
-                    write(&mut self.ppu.winin, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.winin, value, (io_addr & 1) as usize);
                 });
             }
             0x04A..=0x04B => {
                 dirty_if_changed!(self, self.ppu.winout, {
-                    write(&mut self.ppu.winout, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.winout, value, (io_addr & 1) as usize);
                 });
             }
             0x04C..=0x04D => {
                 dirty_if_changed!(self, self.ppu.mosaic, {
-                    write(&mut self.ppu.mosaic, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.mosaic, value, (io_addr & 1) as usize);
                 });
             }
             0x050..=0x051 => {
                 dirty_if_changed!(self, self.ppu.bldcnt, {
-                    write(&mut self.ppu.bldcnt, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.bldcnt, value, (io_addr & 1) as usize);
                 });
                 self.ppu.cont_regs_stale = true;
             }
             0x052..=0x053 => {
                 dirty_if_changed!(self, self.ppu.bldalpha, {
-                    write(&mut self.ppu.bldalpha, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.bldalpha, value, (io_addr & 1) as usize);
                 });
             }
             0x054..=0x055 => {
                 dirty_if_changed!(self, self.ppu.bldy, {
-                    write(&mut self.ppu.bldy, value, (io_addr & 1) as isize);
+                    write(&mut self.ppu.bldy, value, (io_addr & 1) as usize);
                 });
             }
             _ => {}

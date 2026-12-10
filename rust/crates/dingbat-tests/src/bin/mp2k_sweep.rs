@@ -343,7 +343,7 @@ fn main() {
         ("place_steps", jint(m.dbg_steps)),
         ("seq_late", jint(m.seq_late)),
         ("retrig", jint(dbgRetrigCount.get())),
-        ("mono", jint(m.mono_mode)),
+        ("mono", jint(m.mono_mode as isize)),
         ("foreign", jbool(m.fifo_foreign)),
         ("reverb", jint(m.dbg_reverb)),
         ("pcm_rate", jint(m.dbg_pcm_rate)),

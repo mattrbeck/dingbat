@@ -54,13 +54,13 @@ impl Gba {
             0x120..=0x12B | 0x134..=0x15B => self.serial_read(io_addr),
             0x130..=0x133 => self.keypad_read(io_addr),
             0x200..=0x203 | 0x208..=0x209 => self.interrupts_read(io_addr),
-            0x204..=0x205 => read(self.mmio.waitcnt, (io_addr & 1) as isize),
+            0x204..=0x205 => read(self.mmio.waitcnt, (io_addr & 1) as usize),
             0x206..=0x207 | 0x20A..=0x20B | 0x302..=0x303 => 0u8,
             0x300 => self.mmio.postflg,
             _ => {
                 // Internal memory control: 0x04000800, mirrored every 64K of IO space
                 if (0x800u32..=0x803u32).contains(&(io_addr & 0xFFFFu32)) {
-                    return read(self.mmio.memctrl, (io_addr & 3) as isize);
+                    return read(self.mmio.memctrl, (io_addr & 3) as usize);
                 }
                 #[cfg(feature = "test_harness")]
                 {
@@ -108,7 +108,7 @@ impl Gba {
             0x130..=0x133 => self.keypad_write(io_addr, value),
             0x200..=0x203 | 0x208..=0x209 => self.interrupts_write(io_addr, value),
             0x204..=0x205 => {
-                write(&mut self.mmio.waitcnt, value, (io_addr & 1) as isize);
+                write(&mut self.mmio.waitcnt, value, (io_addr & 1) as usize);
                 let w = self.mmio.waitcnt;
                 self.write_waitcnt(w);
             }
@@ -140,7 +140,7 @@ impl Gba {
                     // Internal memory control: the EWRAM wait field, the board WRAM
                     // enable (bit 5) and the swap (bit 0) are live (see update_waitcnt).
                     let was = self.mmio.memctrl & 0x21u32;
-                    write(&mut self.mmio.memctrl, value, (io_addr & 3) as isize);
+                    write(&mut self.mmio.memctrl, value, (io_addr & 3) as usize);
                     let w = self.mmio.waitcnt;
                     self.update_waitcnt(w);
                     if (self.mmio.memctrl & 0x21u32) != was {

@@ -82,16 +82,16 @@ impl Gba {
     }
 
     pub fn thumb_multiple_load_store<const load: bool>(&mut self, instr: u32) {
-        let rb = bits_range(instr, 8, 10) as isize;
+        let rb = bits_range(instr, 8, 10) as usize;
         let list = bits_range(instr, 0, 7);
-        let mut address = self.cpu.r[rb as usize];
+        let mut address = self.cpu.r[rb];
         if list != 0 {
             let final_addr = 4u32 * count_set_bits(list) as u32 + address;
             if load {
                 // ldmia
-                self.cpu.r[rb as usize] = final_addr; // writeback immediately
-                for idx in 0..=7isize {
-                    if bit(list, idx) {
+                self.cpu.r[rb] = final_addr; // writeback immediately
+                for idx in 0..=7usize {
+                    if bit(list, idx as isize) {
                         let v = self.read_word(address);
                         self.set_reg(idx, v);
                         address += 4;
@@ -101,13 +101,13 @@ impl Gba {
             } else {
                 // stmia
                 let mut first_transfer = false;
-                for idx in 0..=7isize {
-                    if bit(list, idx) {
-                        let v = self.cpu.r[idx as usize];
+                for idx in 0..=7usize {
+                    if bit(list, idx as isize) {
+                        let v = self.cpu.r[idx];
                         self.write_word(address, v);
                         address += 4;
                         if !first_transfer {
-                            self.cpu.r[rb as usize] = final_addr; // writeback after first transfer
+                            self.cpu.r[rb] = final_addr; // writeback after first transfer
                         }
                         first_transfer = true;
                     }
@@ -152,8 +152,8 @@ impl Gba {
             }
         }
         if pop {
-            for idx in 0..=7isize {
-                if bit(list, idx) {
+            for idx in 0..=7usize {
+                if bit(list, idx as isize) {
                     let v = self.read_word(address);
                     self.set_reg(idx, v);
                     address += 4;
@@ -171,9 +171,9 @@ impl Gba {
             // PUSH is STMDB: the stores run upward from the lowest address, lr last.
             address -= 4u32 * (count_set_bits(list) + (if pclr { 1 } else { 0 })) as u32;
             let mut a = address;
-            for idx in 0..=7isize {
-                if bit(list, idx) {
-                    let v = self.cpu.r[idx as usize];
+            for idx in 0..=7usize {
+                if bit(list, idx as isize) {
+                    let v = self.cpu.r[idx];
                     self.write_word(a, v);
                     a += 4;
                 }
@@ -202,36 +202,36 @@ impl Gba {
     }
 
     pub fn thumb_load_address<const source: bool>(&mut self, instr: u32) {
-        let rd = bits_range(instr, 8, 10) as isize;
+        let rd = bits_range(instr, 8, 10) as usize;
         let imm = bits_range(instr, 0, 7) << 2;
-        self.cpu.r[rd as usize] = (if source { self.cpu.r[13] } else { self.cpu.r[15] & !2u32 }) + imm;
+        self.cpu.r[rd] = (if source { self.cpu.r[13] } else { self.cpu.r[15] & !2u32 }) + imm;
         self.step_thumb();
     }
 
     pub fn thumb_sp_relative_load_store<const load: bool>(&mut self, instr: u32) {
-        let rd = bits_range(instr, 8, 10) as isize;
+        let rd = bits_range(instr, 8, 10) as usize;
         let address = self.cpu.r[13] + (bits_range(instr, 0, 7) << 2);
         if load {
             let value = self.read_word_rotate(address);
             self.idle(1);
             self.set_reg(rd, value);
         } else {
-            let v = self.cpu.r[rd as usize];
+            let v = self.cpu.r[rd];
             self.write_word(address, v);
         }
         self.step_thumb();
     }
 
     pub fn thumb_load_store_halfword<const load: bool>(&mut self, instr: u32) {
-        let rb = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
-        let address = self.cpu.r[rb as usize] + (bits_range(instr, 6, 10) << 1);
+        let rb = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
+        let address = self.cpu.r[rb] + (bits_range(instr, 6, 10) << 1);
         if load {
             let value = self.read_half_rotate(address);
             self.idle(1);
             self.set_reg(rd, value);
         } else {
-            let v = self.cpu.r[rd as usize] as u16;
+            let v = self.cpu.r[rd] as u16;
             self.write_half(address, v);
         }
         self.step_thumb();
@@ -239,12 +239,12 @@ impl Gba {
 
     pub fn thumb_load_store_immediate_offset<const bq_and_load: u32>(&mut self, instr: u32) {
         let offset = bits_range(instr, 6, 10);
-        let rb = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
-        let base_addr = self.cpu.r[rb as usize];
+        let rb = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
+        let base_addr = self.cpu.r[rb];
         if bq_and_load == 0b00 {
             // str
-            let v = self.cpu.r[rd as usize];
+            let v = self.cpu.r[rd];
             self.write_word(base_addr + (offset << 2), v);
         } else if bq_and_load == 0b01 {
             // ldr
@@ -253,7 +253,7 @@ impl Gba {
             self.set_reg(rd, value);
         } else if bq_and_load == 0b10 {
             // strb
-            let v = self.cpu.r[rd as usize] as u8;
+            let v = self.cpu.r[rd] as u8;
             self.write_byte(base_addr + offset, v);
         } else {
             // ldrb
@@ -265,13 +265,13 @@ impl Gba {
     }
 
     pub fn thumb_load_store_sign_extended<const hs: u32>(&mut self, instr: u32) {
-        let ro = bits_range(instr, 6, 8) as isize;
-        let rb = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
-        let address = self.cpu.r[rb as usize] + self.cpu.r[ro as usize];
+        let ro = bits_range(instr, 6, 8) as usize;
+        let rb = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
+        let address = self.cpu.r[rb] + self.cpu.r[ro];
         if hs == 0b00 {
             // strh
-            let v = self.cpu.r[rd as usize] as u16;
+            let v = self.cpu.r[rd] as u16;
             self.write_half(address, v);
         } else if hs == 0b01 {
             // ldsb
@@ -293,17 +293,17 @@ impl Gba {
     }
 
     pub fn thumb_load_store_register_offset<const lb_and_bq: u32>(&mut self, instr: u32) {
-        let ro = bits_range(instr, 6, 8) as isize;
-        let rb = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
-        let address = self.cpu.r[rb as usize] + self.cpu.r[ro as usize];
+        let ro = bits_range(instr, 6, 8) as usize;
+        let rb = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
+        let address = self.cpu.r[rb] + self.cpu.r[ro];
         if lb_and_bq == 0b00 {
             // str
-            let v = self.cpu.r[rd as usize];
+            let v = self.cpu.r[rd];
             self.write_word(address, v);
         } else if lb_and_bq == 0b01 {
             // strb
-            let v = self.cpu.r[rd as usize] as u8;
+            let v = self.cpu.r[rd] as u8;
             self.write_byte(address, v);
         } else if lb_and_bq == 0b10 {
             // ldr
@@ -321,7 +321,7 @@ impl Gba {
 
     pub fn thumb_pc_relative_load(&mut self, instr: u32) {
         let imm = bits_range(instr, 0, 7);
-        let rd = bits_range(instr, 8, 10) as isize;
+        let rd = bits_range(instr, 8, 10) as usize;
         let a = (self.cpu.r[15] & !2u32) + (imm << 2);
         let value = self.read_word(a);
         self.idle(1);
@@ -332,8 +332,8 @@ impl Gba {
     // PORT: the forward declaration of thumb_restore_runs_next is not needed.
 
     pub fn thumb_high_reg_branch_exchange<const op: u32, const h1: bool, const h2: bool>(&mut self, instr: u32) {
-        let mut rs = bits_range(instr, 3, 5) as isize;
-        let mut rd = bits_range(instr, 0, 2) as isize;
+        let mut rs = bits_range(instr, 3, 5) as usize;
+        let mut rd = bits_range(instr, 0, 2) as usize;
         if h1 {
             rd += 8;
         }
@@ -341,7 +341,7 @@ impl Gba {
             rs += 8;
         }
         if op == 0b00 {
-            let (a, b) = (self.cpu.r[rd as usize], self.cpu.r[rs as usize]);
+            let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
             let v = self.add(a, b, false);
             self.set_reg(rd, v);
         } else if op == 0b01 {
@@ -380,24 +380,24 @@ impl Gba {
                         }
                     }
                 } else {
-                    let (a, b) = (self.cpu.r[rd as usize], self.cpu.r[rs as usize]);
+                    let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
                     self.sub(a, b, true);
                 }
             } else {
-                let (a, b) = (self.cpu.r[rd as usize], self.cpu.r[rs as usize]);
+                let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
                 self.sub(a, b, true);
             }
         } else if op == 0b10 {
-            let v = self.cpu.r[rs as usize];
+            let v = self.cpu.r[rs];
             self.set_reg(rd, v);
         } else {
             // 0b11: BX
-            if bit(self.cpu.r[rs as usize], 0) {
-                let v = self.cpu.r[rs as usize];
+            if bit(self.cpu.r[rs], 0) {
+                let v = self.cpu.r[rs];
                 self.set_reg(15, v);
             } else {
                 self.cpu.cpsr.set_thumb(false);
-                let v = self.cpu.r[rs as usize];
+                let v = self.cpu.r[rs];
                 self.set_reg(15, v);
             }
         }
@@ -408,78 +408,77 @@ impl Gba {
     }
 
     pub fn thumb_alu_operations<const op: u32>(&mut self, instr: u32) {
-        let rs = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
+        let rs = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
         let mut barrel_carry = self.cpu.cpsr.carry(); // read/written only by the shift ops
         // The shifts take Rs's bottom byte, as ARM's register-specified shift does.
-        let (rsu, rdu) = (rs as usize, rd as usize);
         let res: u32;
         if op == 0b0000 {
-            let v = self.cpu.r[rdu] & self.cpu.r[rsu];
+            let v = self.cpu.r[rd] & self.cpu.r[rs];
             res = self.set_reg(rd, v);
         } else if op == 0b0001 {
-            let v = self.cpu.r[rdu] ^ self.cpu.r[rsu];
+            let v = self.cpu.r[rd] ^ self.cpu.r[rs];
             res = self.set_reg(rd, v);
         } else if op == 0b0010 {
             self.idle(1); // register-specified shift
-            let (w, b) = (self.cpu.r[rdu], self.cpu.r[rsu] & 0xFFu32);
+            let (w, b) = (self.cpu.r[rd], self.cpu.r[rs] & 0xFFu32);
             let v = self.lsl(w, b, &mut barrel_carry);
             res = self.set_reg(rd, v);
             self.cpu.cpsr.set_carry(barrel_carry);
         } else if op == 0b0011 {
             self.idle(1); // register-specified shift
-            let (w, b) = (self.cpu.r[rdu], self.cpu.r[rsu] & 0xFFu32);
+            let (w, b) = (self.cpu.r[rd], self.cpu.r[rs] & 0xFFu32);
             let v = self.lsr(w, b, false, &mut barrel_carry);
             res = self.set_reg(rd, v);
             self.cpu.cpsr.set_carry(barrel_carry);
         } else if op == 0b0100 {
             self.idle(1); // register-specified shift
-            let (w, b) = (self.cpu.r[rdu], self.cpu.r[rsu] & 0xFFu32);
+            let (w, b) = (self.cpu.r[rd], self.cpu.r[rs] & 0xFFu32);
             let v = self.asr(w, b, false, &mut barrel_carry);
             res = self.set_reg(rd, v);
             self.cpu.cpsr.set_carry(barrel_carry);
         } else if op == 0b0101 {
-            let (a, b) = (self.cpu.r[rdu], self.cpu.r[rsu]);
+            let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
             let v = self.adc(a, b, true);
             res = self.set_reg(rd, v);
         } else if op == 0b0110 {
-            let (a, b) = (self.cpu.r[rdu], self.cpu.r[rsu]);
+            let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
             let v = self.sbc(a, b, true);
             res = self.set_reg(rd, v);
         } else if op == 0b0111 {
             self.idle(1); // register-specified shift
-            let (w, b) = (self.cpu.r[rdu], self.cpu.r[rsu] & 0xFFu32);
+            let (w, b) = (self.cpu.r[rd], self.cpu.r[rs] & 0xFFu32);
             let v = self.ror(w, b, false, &mut barrel_carry);
             res = self.set_reg(rd, v);
             self.cpu.cpsr.set_carry(barrel_carry);
         } else if op == 0b1000 {
-            res = self.cpu.r[rdu] & self.cpu.r[rsu];
+            res = self.cpu.r[rd] & self.cpu.r[rs];
         } else if op == 0b1001 {
-            let b = self.cpu.r[rsu];
+            let b = self.cpu.r[rs];
             let v = self.sub(0u32, b, true);
             res = self.set_reg(rd, v);
         } else if op == 0b1010 {
-            let (a, b) = (self.cpu.r[rdu], self.cpu.r[rsu]);
+            let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
             res = self.sub(a, b, true);
         } else if op == 0b1011 {
-            let (a, b) = (self.cpu.r[rdu], self.cpu.r[rsu]);
+            let (a, b) = (self.cpu.r[rd], self.cpu.r[rs]);
             res = self.add(a, b, true);
         } else if op == 0b1100 {
-            let v = self.cpu.r[rdu] | self.cpu.r[rsu];
+            let v = self.cpu.r[rd] | self.cpu.r[rs];
             res = self.set_reg(rd, v);
         } else if op == 0b1101 {
-            let n = mul_i_cycles(self.cpu.r[rdu], true);
+            let n = mul_i_cycles(self.cpu.r[rd], true);
             self.idle(n); // thumb mul: Rd is the multiplier
             // Thumb MUL is MULS: C is the Booth remainder carry (arm.nim).
-            let c = mul_booth_carry(mfShort, self.cpu.r[rsu], self.cpu.r[rdu], 0u64);
+            let c = mul_booth_carry(mfShort, self.cpu.r[rs], self.cpu.r[rd], 0u64);
             self.cpu.cpsr.set_carry(c);
-            let v = self.cpu.r[rsu] * self.cpu.r[rdu];
+            let v = self.cpu.r[rs] * self.cpu.r[rd];
             res = self.set_reg(rd, v);
         } else if op == 0b1110 {
-            let v = self.cpu.r[rdu] & !self.cpu.r[rsu];
+            let v = self.cpu.r[rd] & !self.cpu.r[rs];
             res = self.set_reg(rd, v);
         } else {
-            let v = !self.cpu.r[rsu];
+            let v = !self.cpu.r[rs];
             res = self.set_reg(rd, v);
         }
         self.set_neg_and_zero_flags(res);
@@ -487,21 +486,21 @@ impl Gba {
     }
 
     pub fn thumb_move_compare_add_subtract<const op: u32>(&mut self, instr: u32) {
-        let rd = bits_range(instr, 8, 10) as isize;
+        let rd = bits_range(instr, 8, 10) as usize;
         let offset = bits_range(instr, 0, 7);
         if op == 0b00 {
             self.set_reg(rd, offset);
-            let v = self.cpu.r[rd as usize];
+            let v = self.cpu.r[rd];
             self.set_neg_and_zero_flags(v);
         } else if op == 0b01 {
-            let a = self.cpu.r[rd as usize];
+            let a = self.cpu.r[rd];
             self.sub(a, offset, true);
         } else if op == 0b10 {
-            let a = self.cpu.r[rd as usize];
+            let a = self.cpu.r[rd];
             let v = self.add(a, offset, true);
             self.set_reg(rd, v);
         } else {
-            let a = self.cpu.r[rd as usize];
+            let a = self.cpu.r[rd];
             let v = self.sub(a, offset, true);
             self.set_reg(rd, v);
         }
@@ -512,15 +511,15 @@ impl Gba {
     // its path (`cpu::sub`) here.
     pub fn thumb_add_subtract<const imm_flag: bool, const sub: bool>(&mut self, instr: u32) {
         let imm = bits_range(instr, 6, 8);
-        let rs = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
+        let rs = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
         let operand = if imm_flag { imm } else { self.cpu.r[imm as usize] };
         if sub {
-            let a = self.cpu.r[rs as usize];
+            let a = self.cpu.r[rs];
             let v = self.sub(a, operand, true);
             self.set_reg(rd, v);
         } else {
-            let a = self.cpu.r[rs as usize];
+            let a = self.cpu.r[rs];
             let v = self.add(a, operand, true);
             self.set_reg(rd, v);
         }
@@ -529,25 +528,25 @@ impl Gba {
 
     pub fn thumb_move_shifted_register<const op: u32>(&mut self, instr: u32) {
         let offset = bits_range(instr, 6, 10);
-        let rs = bits_range(instr, 3, 5) as isize;
-        let rd = bits_range(instr, 0, 2) as isize;
+        let rs = bits_range(instr, 3, 5) as usize;
+        let rd = bits_range(instr, 0, 2) as usize;
         let mut carry_out = self.cpu.cpsr.carry();
         if op == 0b00 {
-            let w = self.cpu.r[rs as usize];
+            let w = self.cpu.r[rs];
             let v = self.lsl(w, offset, &mut carry_out);
             self.set_reg(rd, v);
         } else if op == 0b01 {
-            let w = self.cpu.r[rs as usize];
+            let w = self.cpu.r[rs];
             let v = self.lsr(w, offset, true, &mut carry_out);
             self.set_reg(rd, v);
         } else if op == 0b10 {
-            let w = self.cpu.r[rs as usize];
+            let w = self.cpu.r[rs];
             let v = self.asr(w, offset, true, &mut carry_out);
             self.set_reg(rd, v);
         } else {
             // encodes thumb add/subtract
         }
-        let v = self.cpu.r[rd as usize];
+        let v = self.cpu.r[rd];
         self.set_neg_and_zero_flags(v);
         self.cpu.cpsr.set_carry(carry_out);
         self.step_thumb();

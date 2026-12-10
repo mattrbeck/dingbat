@@ -283,13 +283,13 @@ impl Gba {
 
     pub fn hle_swi(&mut self, swi_num: u32) {
         let t_entry = self.hle_body_start();
-        sd_swi_t0.set(t_entry); // the sound driver places its register writes from here
+        self.sd_swi_t0 = t_entry; // the sound driver places its register writes from here
         let _rfs_entry = self.bus.rom_free_since;
         // Unused continuation field, kept in save states: always cleared
         self.cpu.copy_cont_pc = 0;
         // Init, Mode, VSync and VSyncOff pay the dispatch charge themselves
         if [0x1Au32, 0x1B, 0x1D, 0x28].contains(&swi_num) && self.bus.stub_bios {
-            sd_owed.set(SWI_HLE_BASE);
+            self.sd_owed = SWI_HLE_BASE;
         } else {
             self.hle_busy(SWI_HLE_BASE);
         }

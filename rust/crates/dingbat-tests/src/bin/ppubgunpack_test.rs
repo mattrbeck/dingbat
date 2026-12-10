@@ -407,7 +407,7 @@ fn render_three_ways(
     for i in 0..240 {
         emu.ppu.layer_palettes[b][i] = 0xE7;
     }
-    emu.render_reg_bg(bg);
+    emu.render_reg_bg(bg as usize);
     let fast = emu.ppu.layer_palettes[b];
     let mut canary_ok = true;
     if bg < 3 {
@@ -420,7 +420,7 @@ fn render_three_ways(
     for i in 0..240 {
         emu.ppu.layer_palettes[b][i] = 0xE7;
     }
-    emu.render_reg_bg_scalar(bg);
+    emu.render_reg_bg_scalar(bg as usize);
     let slow = emu.ppu.layer_palettes[b];
 
     let ctx = |gba: &Gba| -> String {

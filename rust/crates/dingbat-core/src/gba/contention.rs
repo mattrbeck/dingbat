@@ -2,19 +2,17 @@
 
 use super::*;
 
-pub const CONT_DOTS: isize = CONT_WORDS * 32;
+pub const CONT_DOTS: isize = CONT_WORDS as isize * 32;
 
 /// Nim `array[CONT_WORDS, uint32]`.
-pub type ContMap = [u32; CONT_WORDS as usize];
+pub type ContMap = [u32; CONT_WORDS];
 
 // PORT: `{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}`
 // has no counterpart; indexing stays checked.
 
 #[inline]
 pub fn cont_clear(m: &mut ContMap) {
-    for i in 0..CONT_WORDS as usize {
-        m[i] = 0;
-    }
+    m.fill(0);
 }
 
 #[inline]
@@ -29,16 +27,16 @@ pub fn cont_next_free(m: &ContMap, t: isize) -> isize {
     if t >= CONT_DOTS {
         return t;
     }
-    let mut i = t >> 5;
-    let mut w = (!m[i as usize]) & (0xFFFFFFFFu32 << (t & 31));
+    let mut i = (t >> 5) as usize;
+    let mut w = (!m[i]) & (0xFFFFFFFFu32 << (t & 31));
     while w == 0 {
         i += 1;
         if i >= CONT_WORDS {
             return CONT_DOTS;
         }
-        w = !m[i as usize];
+        w = !m[i];
     }
-    (i << 5) + w.trailing_zeros() as isize
+    ((i << 5) + w.trailing_zeros() as usize) as isize
 }
 
 pub fn cont_text_bg(m: &mut ContMap, n: isize, bpp8: bool, hofs: isize) {
@@ -72,7 +70,7 @@ impl Gba {
             return;
         }
         let en = (self.ppu.dispcnt.0 >> 8) & 0xF;
-        match self.ppu.dispcnt.bg_mode() as isize {
+        match self.ppu.dispcnt.bg_mode() {
             0 | 1 => {
                 let texts = if self.ppu.dispcnt.bg_mode() == 0 { 4 } else { 2 };
                 for n in 0..texts {
@@ -146,7 +144,7 @@ impl Gba {
         if (key & 0x80u32) != 0 {
             return;
         }
-        let mode = self.ppu.dispcnt.bg_mode() as isize;
+        let mode = self.ppu.dispcnt.bg_mode();
         if mode == 3 {
             return;
         }
@@ -174,8 +172,8 @@ pub fn cont_obj_on_line(s: Sprite, target: isize) -> bool {
 
 /// Nim `cont_obj_on_line(sp: ptr UncheckedArray[Sprite]; e, target)`.
 #[inline]
-pub fn cont_obj_on_line_oam(oam: &[u8], e: isize, target: isize) -> bool {
-    cont_obj_on_line(sprite_at(oam, e as usize), target)
+pub fn cont_obj_on_line_oam(oam: &[u8], e: usize, target: isize) -> bool {
+    cont_obj_on_line(sprite_at(oam, e), target)
 }
 
 impl Gba {
@@ -201,7 +199,7 @@ impl Gba {
             };
         }
         let mut p = OBJ_SCAN_START;
-        let mut i: isize = 0;
+        let mut i: usize = 0;
         let mut done = false;
         while !done && i < 128 && p < limit {
             oam_at!(p);
@@ -214,7 +212,7 @@ impl Gba {
             let mut w = p + 2;
             loop {
                 oam_at!(w);
-                let s = sprite_at(&self.ppu.oam[..], e as usize);
+                let s = sprite_at(&self.ppu.oam[..], e);
                 let g = obj_geometry(s);
                 let v: isize;
                 let look: isize;
@@ -264,7 +262,7 @@ impl Gba {
 
     // PORT: dropped when defined(contObjVerify)
 
-    pub fn cont_obj_entry_moved(&mut self, e: isize, old0: u16, old1: u16) {
+    pub fn cont_obj_entry_moved(&mut self, e: usize, old0: u16, old1: u16) {
         if self.ppu.cont_obj_key < 0 {
             return;
         }

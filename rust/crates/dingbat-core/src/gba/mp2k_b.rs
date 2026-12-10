@@ -38,7 +38,7 @@ impl Gba {
                 m.resync_pending = false;
             } else {
                 for i in 0..MP2K_MAX_CHANNELS {
-                    m.samplers[i as usize].active = false;
+                    m.samplers[i].active = false;
                 }
             }
             self.snapshot_pass(m, sound_info);
@@ -48,7 +48,7 @@ impl Gba {
             if m.fifo_foreign {
                 let mut any_active = false;
                 for i in 0..MP2K_MAX_CHANNELS {
-                    if m.samplers[i as usize].active {
+                    if m.samplers[i].active {
                         any_active = true;
                     }
                 }
@@ -131,7 +131,7 @@ impl Gba {
                 }
                 let mut any_active = false;
                 for i in 0..MP2K_MAX_CHANNELS {
-                    if m.samplers[i as usize].active {
+                    if m.samplers[i].active {
                         any_active = true;
                     }
                 }
@@ -148,9 +148,8 @@ impl Gba {
         #[cfg(feature = "mp2kwav")]
         {
             {
-                let c = self.fifo_dma(m);
-                if c > 0 {
-                    let base = self.dma.dmasad[c as usize];
+                if let Some(c) = self.fifo_dma(m) {
+                    let base = self.dma.dmasad[c];
                     let mut ring: Vec<u8> = Vec::new();
                     for i in 0..1584u32 {
                         ring.push(self.rd8(base + i));
@@ -162,7 +161,7 @@ impl Gba {
             dbgHookDmaSrc2.with(|v| v.borrow_mut().push(self.dma.src[2]));
             dbgHookSad.with(|v| v.borrow_mut().push(self.dma.dmasad[1]));
             dbgHookSad2.with(|v| v.borrow_mut().push(self.dma.dmasad[2]));
-            let cnt = self.rd8(sound_info + SI_DMA_COUNTER as u32) as isize;
+            let cnt = self.rd8(sound_info + SI_DMA_COUNTER) as isize;
             dbgHookCnt.with(|v| v.borrow_mut().push(cnt));
         }
         m.frame_seen = true;
@@ -171,7 +170,7 @@ impl Gba {
     }
 
     pub fn sound_rings(&mut self, m: &mut Mp2kHle, sip: u32) -> bool {
-        let lo = sip + SI_PCM_BUFFER as u32;
+        let lo = sip + SI_PCM_BUFFER;
         let hi = lo + 2u32 * MP2K_PCM_HALF;
         let mut result = false;
         for k in 0..=1usize {
@@ -203,7 +202,7 @@ impl Gba {
             return;
         }
         m.dbg_hook_fires += 1;
-        let cnt = self.rd8(sip + SI_DMA_COUNTER as u32) as isize;
+        let cnt = self.rd8(sip + SI_DMA_COUNTER) as isize;
         let nominal = ((m.rev_spv as f32) * (APU_SAMPLE_RATE as f32) / (m.pcm_sample_rate.max(1) as f32)) as i64;
         let same = m.engaged
             && m.fifo_primed
@@ -222,13 +221,13 @@ impl Gba {
     /// Nim `mp2k_sound_write(m, a, w, v)`. PORT: takes `gba.mp2k` out for the
     /// body (`mp2k_sound_write_m`) and puts it back.
     #[inline(never)]
-    pub fn mp2k_sound_write(&mut self, a: u32, w: isize, v: u32) {
+    pub fn mp2k_sound_write(&mut self, a: u32, w: u32, v: u32) {
         let mut mb = self.mp2k.take().expect("gba.mp2k is nil");
         self.mp2k_sound_write_m(&mut mb, a, w, v);
         self.mp2k = Some(mb);
     }
 
-    pub fn mp2k_sound_write_m(&mut self, m: &mut Mp2kHle, a: u32, w: isize, v: u32) {
+    pub fn mp2k_sound_write_m(&mut self, m: &mut Mp2kHle, a: u32, w: u32, v: u32) {
         let sip = m.wsip;
         if a < sip + 4u32 {
             let sh = ((a - sip) as u64) * 8;
@@ -265,7 +264,7 @@ impl Gba {
             return;
         }
         for k in 0..=1usize {
-            if m.ring_len[k] > 0u32 && a + (w as u32) > m.ring_base[k] && a < m.ring_base[k] + m.ring_len[k] {
+            if m.ring_len[k] > 0u32 && a + w > m.ring_base[k] && a < m.ring_base[k] + m.ring_len[k] {
                 m.armed = false;
                 self.bus.snd_wlen = 4;
                 #[cfg(feature = "mp2kwav")]
@@ -281,7 +280,7 @@ impl Gba {
         let sip = self.rd32(MP2K_SOUNDINFO_PTR_ADDR);
         let mut ident = 0u32;
         if (sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32 {
-            ident = self.rd32(sip + SI_MAGIC as u32);
+            ident = self.rd32(sip + SI_MAGIC);
         }
         let live = ident == MP2K_IDENT_IDLE
             || ident == MP2K_IDENT_LOCK
@@ -294,7 +293,7 @@ impl Gba {
             if m.engaged {
                 m.engaged = false;
                 for i in 0..MP2K_MAX_CHANNELS {
-                    m.samplers[i as usize].active = false;
+                    m.samplers[i].active = false;
                 }
             }
             m.wsip = 0;
@@ -344,24 +343,24 @@ impl Gba {
     pub fn fetch_taps(&mut self, s: &mut Mp2kSampler, rmask: u32) {
         let i = s.src_index;
         if s.tap_i != 0xFFFFFFFFu32 && i > s.tap_i && i - s.tap_i < MP2K_TAPS as u32 {
-            let d = (i - s.tap_i) as isize;
-            let mut tb = s.tap_base as isize + d;
+            let d = (i - s.tap_i) as usize;
+            let mut tb = s.tap_base + d;
             if tb + MP2K_TAPS > MP2K_TAP_BUF {
                 for t in 0..MP2K_TAPS - d {
-                    s.taps[t as usize] = s.taps[(tb + t) as usize];
+                    s.taps[t] = s.taps[tb + t];
                 }
                 tb = 0;
             }
-            s.tap_base = tb as i32;
+            s.tap_base = tb;
             for t in MP2K_TAPS - d..MP2K_TAPS {
                 let v = self.src_at(s, rmask, (i as i64) + (t as i64) - (MP2K_TAP_OFF as i64));
-                s.taps[(tb + t) as usize] = v;
+                s.taps[tb + t] = v;
             }
         } else {
             s.tap_base = 0;
             for t in 0..MP2K_TAPS {
                 let v = self.src_at(s, rmask, (i as i64) + (t as i64) - (MP2K_TAP_OFF as i64));
-                s.taps[t as usize] = v;
+                s.taps[t] = v;
             }
         }
         s.tap_i = i;
@@ -407,17 +406,17 @@ impl Gba {
             }
         }
         const STEP_PER_HZ: f32 = 1.0f32 / (APU_SAMPLE_RATE as f32);
-        let mode: isize = if m.resample_mode == 2 {
-            2
+        let mode = if m.resample_mode == 2 {
+            Mp2kInterp::Hold
         } else if m.resample_mode == 1 || !cubic {
-            1
+            Mp2kInterp::Linear
         } else if m.quality {
-            3
+            Mp2kInterp::Sinc
         } else {
-            0
+            Mp2kInterp::Cubic
         };
         for i in 0..MP2K_MAX_CHANNELS {
-            let s = &mut m.samplers[i as usize];
+            let s = &mut m.samplers[i];
             if !s.active || s.ended {
                 continue;
             }
@@ -432,15 +431,15 @@ impl Gba {
                 if s.tap_i != s.src_index {
                     self.fetch_taps(s, rmask);
                 }
-                let T = (s.tap_base as isize + MP2K_TAP_OFF) as usize;
+                let T = s.tap_base + MP2K_TAP_OFF;
                 let sample: f32;
                 match mode {
-                    2 => sample = s.taps[T],
-                    1 => sample = s.taps[T] + (s.taps[T + 1] - s.taps[T]) * s.phase_frac,
-                    3 => {
+                    Mp2kInterp::Hold => sample = s.taps[T],
+                    Mp2kInterp::Linear => sample = s.taps[T] + (s.taps[T + 1] - s.taps[T]) * s.phase_frac,
+                    Mp2kInterp::Sinc => {
                         sample = s.sinc_sample(step);
                     }
-                    _ => {
+                    Mp2kInterp::Cubic => {
                         sample = catmull_rom(s.taps[T - 1], s.taps[T], s.taps[T + 1], s.taps[T + 2], s.phase_frac);
                     }
                 }
@@ -542,9 +541,9 @@ impl Gba {
         let mut fa = ri;
         let mut fb = li;
         match m.mono_mode {
-            1 => fb = 0.0,
-            2 => fa = 0.0,
-            _ => {}
+            Mp2kMono::FifoA => fb = 0.0,
+            Mp2kMono::FifoB => fa = 0.0,
+            Mp2kMono::Stereo => {}
         }
         (fa, fb)
     }
@@ -570,12 +569,15 @@ impl Gba {
             }
             w.push((dbgPassStore.get(), pass, 0));
         });
-        let c = self.fifo_dma(m);
+        let fifo = self.fifo_dma(m);
         let sb = self.ring_slot_bytes(m);
-        if c > 0 && sb > 0 && m.pend_period > 0 {
+        if let Some(c) = fifo
+            && sb > 0
+            && m.pend_period > 0
+        {
             let cnt = m.pend_cnt;
             let slot = ((if cnt <= 1 { 0 } else { m.pend_period - (cnt - 1) }) + m.slot_off) % m.pend_period;
-            let a = self.dma.dmasad[c as usize] + (slot * sb) as u32;
+            let a = self.dma.dmasad[c] + (slot * sb) as u32;
             dbgWatch.with(|w| w.borrow_mut().push((a, pass, 1)));
         }
         let tgt = m.fifo_target;

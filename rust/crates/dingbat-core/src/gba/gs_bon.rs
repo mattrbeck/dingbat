@@ -10,7 +10,7 @@ use super::*;
 
 pub const GS_SOUNDINFO_PTR_ADDR: u32 = 0x03007FF0u32;
 pub const GS_IDENT: u32 = 0x68736D53u32;
-pub const GS_MAX_CHANNELS: isize = 12;
+pub const GS_MAX_CHANNELS: usize = 12;
 pub const GS_REV_SLOT_LEN: isize = 1024;
 
 #[derive(Clone, Copy)]
@@ -20,7 +20,7 @@ pub struct GsBonBuild {
     pub fp_first: u32,
     pub fp_crc: u32,
     pub entry_off: u32,
-    pub max_chans: isize,
+    pub max_chans: usize,
     pub rev_model: GsRevModel,
     pub rev_insn_off: u32,
     pub db_delay_frames: f32,
@@ -55,7 +55,7 @@ pub const GSC_CT: u32 = 0x18;
 pub const GSC_FREQ: u32 = 0x20;
 pub const GSC_WAVE: u32 = 0x24;
 pub const GSC_CUR: u32 = 0x28;
-pub const GSC_SIZE: isize = 64;
+pub const GSC_SIZE: u32 = 64;
 
 pub const GSI_REVERB: u32 = 0x05;
 pub const GSI_MAX_CHANS: u32 = 0x06;
@@ -92,7 +92,7 @@ impl Gba {
 
     pub fn gs_state_loaded(&mut self) {
         let g = self.gs_bon();
-        for i in 0..GS_MAX_CHANNELS as usize {
+        for i in 0..GS_MAX_CHANNELS {
             g.samplers[i] = GsBonSampler::default();
         }
         for v in g.out_delay.iter_mut() {
@@ -136,7 +136,7 @@ impl Gba {
             let g = self.gs_bon();
             if ident != GS_IDENT {
                 g.engaged = false;
-                for i in 0..GS_MAX_CHANNELS as usize {
+                for i in 0..GS_MAX_CHANNELS {
                     g.samplers[i].active = false;
                 }
             } else {
@@ -167,7 +167,7 @@ impl Gba {
                 if self.gs_crc32(base, b.fp_len) == b.fp_crc {
                     let g = self.gs_bon();
                     g.sound_info = sip;
-                    g.build = bi as isize;
+                    g.build = bi;
                     g.fp_addr = base;
                     g.hook_addr = base + b.entry_off;
                     g.rev_insn_addr = if b.rev_insn_off != 0 { base + b.rev_insn_off } else { 0u32 };
@@ -280,8 +280,8 @@ impl Gba {
 
     pub fn gs_on_frame(&mut self) {
         let sound_info = self.gs_bon().sound_info;
-        let mut maxc = self.grd8(sound_info + GSI_MAX_CHANS) as isize;
-        let build = self.gs_bon().build as usize;
+        let mut maxc = self.grd8(sound_info + GSI_MAX_CHANS) as usize;
+        let build = self.gs_bon().build;
         if maxc > GS_BUILDS[build].max_chans {
             maxc = GS_BUILDS[build].max_chans;
         }
@@ -328,13 +328,13 @@ impl Gba {
         }
         self.gs_bon().frame_pos = 0;
         for i in 0..GS_MAX_CHANNELS {
-            let mut s = self.gs_bon().samplers[i as usize];
+            let mut s = self.gs_bon().samplers[i];
             'body: {
                 if i >= maxc {
                     s.active = false;
                     break 'body;
                 }
-                let base = sound_info + (0x50 + i * GSC_SIZE) as u32;
+                let base = sound_info + 0x50 + i as u32 * GSC_SIZE;
                 let status = self.grd8(base + GSC_STATUS);
                 if (status & GS_ON) == 0 {
                     s.active = false;
@@ -448,7 +448,7 @@ impl Gba {
                 s.vol_l1 = gl;
                 s.vol_r1 = gr;
             }
-            self.gs_bon().samplers[i as usize] = s;
+            self.gs_bon().samplers[i] = s;
         }
         self.gs_bon().engaged_frames += 1;
         self.gs_bon().resync_pending = false;
@@ -568,7 +568,7 @@ impl Gba {
                 21024.0f32 / (APU_SAMPLE_RATE as f32)
             };
             let rmask = self.cartridge.rom_mask;
-            for i in 0..GS_MAX_CHANNELS as usize {
+            for i in 0..GS_MAX_CHANNELS {
                 let mut s = self.gs_bon().samplers[i];
                 if !s.active {
                     continue;
@@ -620,7 +620,7 @@ impl Gba {
                 g.rev_ring[cur + 1] = outr_f;
                 g.rev_pos += 1;
             }
-            let mk = if g.makeup > 0.0f32 { g.makeup } else { GS_BUILDS[g.build as usize].makeup };
+            let mk = if g.makeup > 0.0f32 { g.makeup } else { GS_BUILDS[g.build].makeup };
             let li = (outl_f * 128.0f32 * mk) as i32;
             let ri = (outr_f * 128.0f32 * mk) as i32;
             outl = li.clamp(-256, 254) as i16;

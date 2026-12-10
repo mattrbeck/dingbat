@@ -251,24 +251,24 @@ impl Gba {
                 // It opens the H-blank / V-blank DMA window. The IRQ windows it books
                 // (IRQ_LAST_WAITS) are only bookings: IrqWindowOpen is not passable, and
                 // the H-blank one lands 31 cycles on (wl_crossable keeps the period under).
-                !(vcount < 160 && self.armed(2)) && !(vcount == 159 && self.armed(1))
+                !(vcount < 160 && self.armed(dmaHBlank)) && !(vcount == 159 && self.armed(dmaVBlank))
             }
             etPPUSetHBlankFlag => {
-                !st.hblank_irq_enable() && (vcount >= 160 || (!self.bus.dma_deferred && !self.armed(2)))
+                !st.hblank_irq_enable() && (vcount >= 160 || (!self.bus.dma_deferred && !self.armed(dmaHBlank)))
             }
             etHDMARequest => {
                 // defer_dma_request reads the CPU's access only for a deferral or with a
                 // window open; trigger_hdma requests nothing with no channel armed
-                !self.bus.dma_deferred && !self.armed(2)
+                !self.bus.dma_deferred && !self.armed(dmaHBlank)
             }
             etPPUEndHBlank => {
                 // Not lines 160, 227 or 0 (contention and flags change there); no V-count
                 // match to raise, no video capture to request
-                let next = (vcount as isize + 1) % 228;
+                let next = (vcount + 1) % 228;
                 next != 0
                     && next != 160
                     && next != 227
-                    && !(st.vcounter_irq_enable() && next == st.vcount_setting() as isize)
+                    && !(st.vcounter_irq_enable() && next == st.vcount_setting())
                     && !(self.dma.dmacnt_h[3].enable() && self.dma.dmacnt_h[3].start_timing() == 3)
             }
             etTimer0 | etTimer1 | etTimer2 | etTimer3 => {
@@ -453,8 +453,8 @@ impl Gba {
             }
             etFifoARequest | etFifoBRequest => {
                 self.wl_mark();
-                let f: isize = if kind == etFifoARequest { 0 } else { 1 };
-                let d = self.dma.dmacnt_h[(f + 1) as usize];
+                let f: usize = if kind == etFifoARequest { 0 } else { 1 };
+                let d = self.dma.dmacnt_h[f + 1];
                 if d.enable() && d.start_timing() == 3 {
                     // Special: a sound DMA to request
                     if !self.defer_fifo_request(kind) {

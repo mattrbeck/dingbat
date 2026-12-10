@@ -956,6 +956,8 @@ walk_struct!(gba::Gba {
     skip cheats,
     skip test_output,
     skip replay_mute, // PORT: the Rust front ends' replay mute; no Nim field
+    skip sd_swi_t0,
+    skip sd_owed,
 });
 walk_struct!(gba::CPU {
     walk r,

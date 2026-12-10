@@ -79,11 +79,11 @@ impl Gba {
         }
         cpu.pipeline.buffer[0] = r.read_u32()?;
         cpu.pipeline.buffer[1] = r.read_u32()?;
-        cpu.pipeline.pos = r.read_u8()? as isize;
-        cpu.pipeline.size = r.read_u8()? as isize;
+        cpu.pipeline.pos = r.read_u8()? as usize;
+        cpu.pipeline.size = r.read_u8()? as usize;
         // `shift`/`peek` index the two-word buffer with `pos` before masking it
-        check_range(cpu.pipeline.pos, 0, 1, "pipeline.pos")?;
-        check_range(cpu.pipeline.size, 0, 2, "pipeline.size")?;
+        check_range(cpu.pipeline.pos as isize, 0, 1, "pipeline.pos")?;
+        check_range(cpu.pipeline.size as isize, 0, 2, "pipeline.size")?;
         let v = r.read_bool()?;
         cpu.set_halted(v);
         cpu.stopped = r.read_bool()?;
@@ -419,12 +419,11 @@ impl Gba {
             return Err(new_state_error("invalid RTC state in save state"));
         }
         rtc.state = RtcState::from_ord(st as isize).unwrap();
-        rtc.reg = r.read_i32()? as isize;
-        rtc.buffer.size = r.read_i32()? as isize;
+        rtc.reg = r.read_i32()? as isize as usize;
+        let bits = r.read_i32()? as isize;
         rtc.buffer.value = r.read_u64()?;
         // The bit count is a shift amount (rtc_rising, rtc_falling): legal only
         // inside the transfer the state is in
-        let bits = rtc.buffer.size;
         check_range(bits, 0, 64, "rtc.buffer.size")?;
         match rtc.state {
             rtcCommand => check_range(bits, 0, 7, "rtc.buffer.size")?,
@@ -433,11 +432,12 @@ impl Gba {
                 if rtc.reg == 1 {
                     check_range(bits, 0, 16, "rtc.buffer.size")?;
                 } else if rtc_register_bytes(rtc.reg) > 0 {
-                    check_range(bits, 0, rtc_register_bytes(rtc.reg) * 8 - 1, "rtc.buffer.size")?;
+                    check_range(bits, 0, (rtc_register_bytes(rtc.reg) * 8 - 1) as isize, "rtc.buffer.size")?;
                 }
             }
             _ => {}
         }
+        rtc.buffer.size = bits as usize;
         if rev >= 7 {
             rtc.status = r.read_u8()? & S3511_STATUS_RW_BITS;
         } else {
@@ -814,11 +814,13 @@ impl Gba {
                 for i in 0..=31usize {
                     dc.fifos[f][i] = r.read_i8()?;
                 }
-                dc.positions[f] = r.read_i32()? as isize;
-                dc.sizes[f] = r.read_i32()? as isize;
+                let position = r.read_i32()? as isize;
+                let size = r.read_i32()? as isize;
                 // Both index `fifos` (dma_channels.nim) unmasked
-                check_range(dc.positions[f], 0, 31, "fifo.position")?;
-                check_range(dc.sizes[f], 0, 32, "fifo.size")?;
+                check_range(position, 0, 31, "fifo.position")?;
+                check_range(size, 0, 32, "fifo.size")?;
+                dc.positions[f] = position as usize;
+                dc.sizes[f] = size as usize;
                 dc.latches[f] = r.read_i16()?;
             }
         }
@@ -959,21 +961,25 @@ impl Gba {
             let est = r.read_u16()?;
             check_no_undefined_bits(est as u32, EepromStateFlag::COUNT as isize, "eeprom.state")?;
             ep.state = est as u32;
-            ep.buffer.size = r.read_i32()? as isize;
-            check_range(ep.buffer.size, 0, 64, "eeprom.buffer.size")?; // bits into a u64
+            let size = r.read_i32()? as isize;
+            check_range(size, 0, 64, "eeprom.buffer.size")?; // bits into a u64
+            ep.buffer.size = size as usize;
             ep.buffer.value = r.read_u64()?;
             ep.address = r.read_u32()?;
             // The address reaches the unmasked write before the next 10-bit mask
             check_range(ep.address as isize, 0, 0x3FF, "eeprom.address")?;
-            ep.ignored_reads = r.read_i32()? as isize;
-            ep.read_bits = r.read_i32()? as isize;
-            ep.wrote_bits = r.read_i32()? as isize;
+            let ignored_reads = r.read_i32()? as isize;
+            let read_bits = r.read_i32()? as isize;
+            let wrote_bits = r.read_i32()? as isize;
             // address * 8 + wrote_bits div 8 indexes `memory` directly, and the
             // counters stop only by reaching exactly 64 (which resets them), so 64
             // itself would run on past the block
-            check_range(ep.ignored_reads, 0, 4, "eeprom.ignored_reads")?;
-            check_range(ep.read_bits, 0, 63, "eeprom.read_bits")?;
-            check_range(ep.wrote_bits, 0, 63, "eeprom.wrote_bits")?;
+            check_range(ignored_reads, 0, 4, "eeprom.ignored_reads")?;
+            check_range(read_bits, 0, 63, "eeprom.read_bits")?;
+            check_range(wrote_bits, 0, 63, "eeprom.wrote_bits")?;
+            ep.ignored_reads = ignored_reads as usize;
+            ep.read_bits = read_bits as usize;
+            ep.wrote_bits = wrote_bits as usize;
             // A 10-bit address can exceed a 4 Kbit part
             if ep.address as isize * 8 + 8 > mem_len {
                 return Err(state_error(&format!(
@@ -1511,7 +1517,7 @@ impl Gba {
         }
         let next = self.cpu.r[15] - (if self.cpu.cpsr.thumb() { 4u32 } else { 8u32 });
         let in_irq = CpuMode(self.cpu.cpsr.mode() as u8) == modeIRQ;
-        let irq_sp = if in_irq { self.cpu.r[13] } else { self.cpu.reg_banks[mode_bank(modeIRQ) as usize][5] };
+        let irq_sp = if in_irq { self.cpu.r[13] } else { self.cpu.reg_banks[mode_bank(modeIRQ)][5] };
         // The return addresses of interrupts in flight: 0 = none
         let lr_reg = if in_irq && [0x18u32, 0x128u32].contains(&next) { self.cpu.r[14] } else { 0u32 };
         let framed = irq_sp >= 0x03007F00u32 && irq_sp <= IRQ_STACK_TOP - 24;
@@ -1549,7 +1555,7 @@ impl Gba {
             if CpuMode(self.cpu.cpsr.mode() as u8) == modeSVC {
                 self.cpu.r[13] = ssp - 4;
             } else {
-                self.cpu.reg_banks[mode_bank(modeSVC) as usize][5] = ssp - 4;
+                self.cpu.reg_banks[mode_bank(modeSVC)][5] = ssp - 4;
             }
         }
         if next == OLD_INTRWAIT_WAKE {

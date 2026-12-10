@@ -310,7 +310,7 @@ pub fn load_cases(path: &str) -> Result<Vec<ArmCase>, String> {
 // ---- running a case ----
 
 fn bank_of(mode: u32) -> isize {
-    mode_bank(CpuMode((mode & 0x1F) as u8))
+    mode_bank(CpuMode((mode & 0x1F) as u8)) as isize
 }
 
 fn load_state(gba: &mut Gba, s: &ArmState) {

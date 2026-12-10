@@ -17,7 +17,7 @@ pub const DMA_SRC_MASK: [u32; 4] = [0x07FFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32,
 pub const DMA_DST_MASK: [u32; 4] = [0x0FFFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32];
 pub const DMA_LEN_MASK: [u16; 4] = [0x3FFFu16, 0x3FFFu16, 0x3FFFu16, 0xFFFFu16];
 
-pub fn dma_addr_delta(ctrl: isize, word_size: isize) -> isize {
+pub fn dma_addr_delta(ctrl: u16, word_size: isize) -> isize {
     // ctrl: 0=Increment, 1=Decrement, 2=Fixed, 3=IncrementReload
     match ctrl {
         0 | 3 => word_size, // Increment / IncrementReload
@@ -44,23 +44,22 @@ impl Gba {
 
     /// Latch a request; run_pending grants it in priority order.
     #[inline]
-    pub fn request(&mut self, channel: isize) {
-        self.dma.pending = self.dma.pending | (1isize << channel) as u8;
+    pub fn request(&mut self, channel: usize) {
+        self.dma.pending = self.dma.pending | (1u8 << channel);
         self.scheduler.pump_requested = true;
     }
 
     /// Nim `[]` on DMA.
     pub fn dma_read(&mut self, io_addr: u32) -> u8 {
-        let channel = ((io_addr - 0xB0u32) / 12) as isize;
-        let reg = ((io_addr - 0xB0u32) % 12) as isize;
-        let ci = channel as usize;
+        let channel = ((io_addr - 0xB0u32) / 12) as usize;
+        let reg = ((io_addr - 0xB0u32) % 12) as usize;
         match reg {
-            8 | 9 => 0u8,                                  // dmacnt_l is write-only
-            10 => read(self.dma.dmacnt_h[ci], 0) & 0xE0u8, // bits 0-4 not readable
+            8 | 9 => 0u8,                                       // dmacnt_l is write-only
+            10 => read(self.dma.dmacnt_h[channel], 0) & 0xE0u8, // bits 0-4 not readable
             11 => {
                 // game_pak (bit 11) not readable for DMA0-2
                 let mask = if channel < 3 { 0xF7u8 } else { 0xFFu8 };
-                read(self.dma.dmacnt_h[ci], 1) & mask
+                read(self.dma.dmacnt_h[channel], 1) & mask
             }
             _ => self.read_open_bus_value(io_addr),
         }
@@ -68,76 +67,75 @@ impl Gba {
 }
 
 #[inline]
-pub fn write_reg_byte(reg: &mut u32, byte_idx: isize, value: u8, mask: u32) {
+pub fn write_reg_byte(reg: &mut u32, byte_idx: usize, value: u8, mask: u32) {
     let shift = 8 * byte_idx;
-    let m = 0xFFu32 << shift as u32;
-    *reg = ((*reg & !m) | ((value as u32) << shift as u32)) & mask;
+    let m = 0xFFu32 << shift;
+    *reg = ((*reg & !m) | ((value as u32) << shift)) & mask;
 }
 
 #[inline]
-pub fn write_reg_byte16(reg: &mut u16, byte_idx: isize, value: u8, mask: u16) {
+pub fn write_reg_byte16(reg: &mut u16, byte_idx: usize, value: u8, mask: u16) {
     let shift = 8 * byte_idx;
-    let m = 0xFFu16 << shift as u32;
-    *reg = ((*reg & !m) | ((value as u16) << shift as u32)) & mask;
+    let m = 0xFFu16 << shift;
+    *reg = ((*reg & !m) | ((value as u16) << shift)) & mask;
 }
 
 impl Gba {
     /// Nim `[]=` on DMA.
     pub fn dma_write(&mut self, io_addr: u32, value: u8) {
-        let channel = ((io_addr - 0xB0u32) / 12) as isize;
-        let reg = ((io_addr - 0xB0u32) % 12) as isize;
-        let ci = channel as usize;
+        let channel = ((io_addr - 0xB0u32) / 12) as usize;
+        let reg = ((io_addr - 0xB0u32) % 12) as usize;
         match reg {
             0 | 1 | 2 | 3 => {
                 // dmasad
-                write_reg_byte(&mut self.dma.dmasad[ci], reg, value, DMA_SRC_MASK[ci]);
+                write_reg_byte(&mut self.dma.dmasad[channel], reg, value, DMA_SRC_MASK[channel]);
             }
             4 | 5 | 6 | 7 => {
                 // dmadad
-                write_reg_byte(&mut self.dma.dmadad[ci], reg - 4, value, DMA_DST_MASK[ci]);
+                write_reg_byte(&mut self.dma.dmadad[channel], reg - 4, value, DMA_DST_MASK[channel]);
             }
             8 | 9 => {
                 // dmacnt_l
-                write_reg_byte16(&mut self.dma.dmacnt_l[ci], reg - 8, value, DMA_LEN_MASK[ci]);
+                write_reg_byte16(&mut self.dma.dmacnt_l[channel], reg - 8, value, DMA_LEN_MASK[channel]);
             }
             10 | 11 => {
                 // dmacnt_h
-                let enabled = self.dma.dmacnt_h[ci].enable();
+                let enabled = self.dma.dmacnt_h[channel].enable();
                 // Byte stores to CNT_H: an upper-byte store also copies its bit 7 into
                 // the low byte's bit 7; a low-byte store drops bit 7.
                 if self.bus.byte_io_write {
                     if (io_addr & 1) == 1 {
-                        let lo = read(self.dma.dmacnt_h[ci], 0);
-                        write(&mut self.dma.dmacnt_h[ci], (lo & 0x7Fu8) | (value & 0x80u8), 0);
+                        let lo = read(self.dma.dmacnt_h[channel], 0);
+                        write(&mut self.dma.dmacnt_h[channel], (lo & 0x7Fu8) | (value & 0x80u8), 0);
                     } else {
-                        write(&mut self.dma.dmacnt_h[ci], value & 0x7Fu8, 0);
+                        write(&mut self.dma.dmacnt_h[channel], value & 0x7Fu8, 0);
                         return;
                     }
                 }
-                let timing_before = self.dma.dmacnt_h[ci].start_timing();
-                write(&mut self.dma.dmacnt_h[ci], value, (io_addr & 1) as isize);
+                let timing_before = self.dma.dmacnt_h[channel].start_timing();
+                write(&mut self.dma.dmacnt_h[channel], value, (io_addr & 1) as usize);
                 if channel == 1 || channel == 2 {
-                    self.dma.fifo_chain[ci - 1] = 0;
+                    self.dma.fifo_chain[channel - 1] = 0;
                 }
                 if IMM_NEEDS_EDGE {
-                    let bit = (1isize << channel) as u8;
-                    if !self.dma.dmacnt_h[ci].enable() || !enabled {
+                    let bit = 1u8 << channel;
+                    if !self.dma.dmacnt_h[channel].enable() || !enabled {
                         self.dma.imm_blocked = self.dma.imm_blocked & !bit;
-                    } else if self.dma.dmacnt_h[ci].start_timing() == 0 && timing_before != 0 {
+                    } else if self.dma.dmacnt_h[channel].start_timing() == 0 && timing_before != 0 {
                         self.dma.imm_blocked = self.dma.imm_blocked | bit;
                     }
                 }
-                if self.dma.dmacnt_h[ci].enable() && !enabled {
+                if self.dma.dmacnt_h[channel].enable() && !enabled {
                     // Addresses are force-aligned to the transfer size.
-                    let align = if self.dma.dmacnt_h[ci].xfer_type() != 0 { !3u32 } else { !1u32 };
-                    self.dma.src[ci] = self.dma.dmasad[ci] & align;
-                    self.dma.dst[ci] = self.dma.dmadad[ci] & align;
-                    self.dma.count[ci] = self.dma.dmacnt_l[ci];
-                    if self.dma.dmacnt_h[ci].start_timing() == 0 {
+                    let align = if self.dma.dmacnt_h[channel].xfer_type() != 0 { !3u32 } else { !1u32 };
+                    self.dma.src[channel] = self.dma.dmasad[channel] & align;
+                    self.dma.dst[channel] = self.dma.dmadad[channel] & align;
+                    self.dma.count[channel] = self.dma.dmacnt_l[channel];
+                    if self.dma.dmacnt_h[channel].start_timing() == 0 {
                         // Immediate: requests the bus DMA_START_DELAY cycles after the
                         // enable write. Each channel requests at its own imm_due.
                         let due = self.scheduler.cycles + self.bus.cycles as CycleCount + DMA_START_DELAY as CycleCount;
-                        self.dma.imm_due[ci] = due;
+                        self.dma.imm_due[channel] = due;
                         if IMM_IDLE_GRANT {
                             // Another channel armed a moment earlier keeps its own request.
                             if (self.bus.sync_bits & 1) == 0 || self.bus.imm_at < due - DMA_START_DELAY as CycleCount {
@@ -166,16 +164,15 @@ impl Gba {
         let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
         let mut later: CycleCount = 0;
         let mut waiting = false;
-        for channel in 0..=3isize {
-            let ci = channel as usize;
-            if self.dma.dmacnt_h[ci].enable()
-                && self.dma.dmacnt_h[ci].start_timing() == 0
-                && (self.dma.imm_blocked & (1isize << channel) as u8) == 0
+        for channel in 0..=3usize {
+            if self.dma.dmacnt_h[channel].enable()
+                && self.dma.dmacnt_h[channel].start_timing() == 0
+                && (self.dma.imm_blocked & (1u8 << channel)) == 0
             {
-                if self.dma.imm_due[ci] <= now {
+                if self.dma.imm_due[channel] <= now {
                     self.request(channel);
-                } else if !waiting || self.dma.imm_due[ci] < later {
-                    later = self.dma.imm_due[ci];
+                } else if !waiting || self.dma.imm_due[channel] < later {
+                    later = self.dma.imm_due[channel];
                     waiting = true;
                 }
             }
@@ -195,24 +192,23 @@ impl Gba {
 
     /// DMA_CHAIN: at the end of `channel`'s burst, request every armed
     /// immediate channel whose request has come due under it.
-    pub fn chain_next(&mut self, channel: isize) -> bool {
+    pub fn chain_next(&mut self, channel: usize) -> bool {
         let mut result = false;
         let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
         let mut waiting = false;
         let mut later: CycleCount = 0;
-        for ch in 0..=3isize {
-            let c = ch as usize;
+        for ch in 0..=3usize {
             if ch != channel
-                && self.dma.dmacnt_h[c].enable()
-                && self.dma.dmacnt_h[c].start_timing() == 0
-                && (self.dma.imm_blocked & (1isize << ch) as u8) == 0
+                && self.dma.dmacnt_h[ch].enable()
+                && self.dma.dmacnt_h[ch].start_timing() == 0
+                && (self.dma.imm_blocked & (1u8 << ch)) == 0
             {
-                if self.dma.imm_due[c] <= now {
+                if self.dma.imm_due[ch] <= now {
                     self.request(ch);
                     result = true;
-                } else if !waiting || self.dma.imm_due[c] < later {
+                } else if !waiting || self.dma.imm_due[ch] < later {
                     waiting = true;
-                    later = self.dma.imm_due[c];
+                    later = self.dma.imm_due[ch];
                 }
             }
         }
@@ -238,18 +234,17 @@ impl Gba {
     /// DMA_PENDING_CHAIN: at the end of `channel`'s burst, whether run_pending
     /// grants next another request that was already latched when this burst
     /// was granted.
-    pub fn grant_follows(&mut self, channel: isize) -> bool {
-        let mut p = self.dma.pending & self.dma.pending_at_grant & !((1isize << channel) as u8);
+    pub fn grant_follows(&mut self, channel: usize) -> bool {
+        let mut p = self.dma.pending & self.dma.pending_at_grant & !(1u8 << channel);
         while p != 0 {
-            let ch = p.trailing_zeros() as isize;
-            p = p & !((1isize << ch) as u8);
-            let c = ch as usize;
-            if !self.dma.dmacnt_h[c].enable() {
+            let ch = p.trailing_zeros() as usize;
+            p = p & !(1u8 << ch);
+            if !self.dma.dmacnt_h[ch].enable() {
                 continue;
             }
             if (ch == 1 || ch == 2)
-                && self.dma.dmacnt_h[c].start_timing() == 3
-                && self.apu.dma_channels.sizes[c - 1] >= 16
+                && self.dma.dmacnt_h[ch].start_timing() == 3
+                && self.apu.dma_channels.sizes[ch - 1] >= 16
             {
                 continue;
             }
@@ -258,9 +253,9 @@ impl Gba {
         false
     }
 
-    pub fn armed(&mut self, timing: isize) -> bool {
+    pub fn armed(&mut self, timing: DmaStartTiming) -> bool {
         for channel in 0..=3usize {
-            if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() as isize == timing {
+            if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == timing as u16 {
                 return true;
             }
         }
@@ -278,16 +273,15 @@ impl Gba {
 
     pub fn trigger_hdma(&mut self) {
         // Line 159's window stays open for the V-blank DMA behind it.
-        if !(self.ppu.vcount == 159 && self.armed(1)) {
+        if !(self.ppu.vcount == 159 && self.armed(dmaVBlank)) {
             self.close_access_window();
         }
-        for channel in 0..=3isize {
-            let ci = channel as usize;
-            if self.dma.dmacnt_h[ci].enable() && self.dma.dmacnt_h[ci].start_timing() == 2 {
+        for channel in 0..=3usize {
+            if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == 2 {
                 // HBlank
                 // HDMA_DROP_BUSY: a request that finds the channel's own burst still
                 // running is lost.
-                if HDMA_DROP_BUSY && self.scheduler.cycles < self.dma.busy_until[ci] {
+                if HDMA_DROP_BUSY && self.scheduler.cycles < self.dma.busy_until[channel] {
                     continue;
                 }
                 self.request(channel);
@@ -297,9 +291,8 @@ impl Gba {
 
     pub fn trigger_vdma(&mut self) {
         self.close_access_window();
-        for channel in 0..=3isize {
-            let ci = channel as usize;
-            if self.dma.dmacnt_h[ci].enable() && self.dma.dmacnt_h[ci].start_timing() == 1 {
+        for channel in 0..=3usize {
+            if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == 1 {
                 // VBlank
                 self.request(channel);
             }
@@ -328,18 +321,16 @@ impl Gba {
         }
     }
 
-    pub fn trigger_fifo(&mut self, fifo_channel: isize) {
-        let ch = fifo_channel + 1;
-        let c = ch as usize;
-        let f = fifo_channel as usize;
-        if self.dma.dmacnt_h[c].enable() && self.dma.dmacnt_h[c].start_timing() == 3 {
+    pub fn trigger_fifo(&mut self, f: usize) {
+        let ch = f + 1;
+        if self.dma.dmacnt_h[ch].enable() && self.dma.dmacnt_h[ch].start_timing() == 3 {
             // Special
             // FIFO_DROP_BUSY: a refill request that finds the channel's own burst
             // still holding the bus is lost.
             if FIFO_DROP_BUSY {
                 let now = self.scheduler.cycles;
                 if FIFO_CART_CHAIN_LATE {
-                    if now == self.dma.busy_until[c]
+                    if now == self.dma.busy_until[ch]
                         && self.dma.fifo_chain[f] == 0
                         && self.bus.fetch_page - 0x8 <= 5
                         && !self.bus.prefetch_on
@@ -350,11 +341,11 @@ impl Gba {
                         return;
                     }
                 }
-                if now < self.dma.busy_until[c] {
+                if now < self.dma.busy_until[ch] {
                     // FIFO_HANDBACK_CHAIN: one landing in the burst's last cycle, the
                     // hand-back, takes the next burst's first read there
                     if FIFO_HANDBACK_CHAIN {
-                        if now + 1 == self.dma.busy_until[c] && self.dma.fifo_chain[f] == 0 {
+                        if now + 1 == self.dma.busy_until[ch] && self.dma.fifo_chain[f] == 0 {
                             self.dma.fifo_chain[f] = 1;
                             self.request(ch);
                         }
@@ -364,7 +355,7 @@ impl Gba {
                 // FIFO_CHAIN_GOES_ON: one landing as that hand-back read ends keeps the
                 // bus for the rest of its burst
                 if FIFO_CHAIN_GOES_ON {
-                    if now == self.dma.busy_until[c] && self.dma.fifo_chain[f] == 2 {
+                    if now == self.dma.busy_until[ch] && self.dma.fifo_chain[f] == 2 {
                         self.dma.fifo_chain[f] = 4;
                     }
                 }
@@ -374,7 +365,7 @@ impl Gba {
     }
 
     /// Whether sound FIFO f's refill request can land on cycle `at`.
-    pub fn fifo_request_due(&mut self, f: isize, at: CycleCount) -> bool {
+    pub fn fifo_request_due(&mut self, f: usize, at: CycleCount) -> bool {
         let kind = if f == 0 { etFifoARequest } else { etFifoBRequest };
         for ev in self.scheduler.pending() {
             if ev.kind == kind && ev.cycles == at {
@@ -382,8 +373,7 @@ impl Gba {
             }
         }
         let cnt = self.apu.soundcnt_h;
-        let tn = (if f == 0 { cnt.dma_sound_a_timer() } else { cnt.dma_sound_b_timer() }) as isize;
-        let t = tn as usize;
+        let t = (if f == 0 { cnt.dma_sound_a_timer() } else { cnt.dma_sound_b_timer() }) as usize;
         if !self.timer.tmcnt[t].enable() || self.timer.tmcnt[t].cascade() {
             return false;
         }
@@ -409,32 +399,31 @@ impl Gba {
     }
 
     /// FIFO_CHAIN_GOES_ON, at a sound-FIFO burst's hand-back cycle.
-    pub fn fifo_handback_read(&mut self, channel: isize, delta_source: isize) -> bool {
-        let f = (channel - 1) as usize;
-        let ci = channel as usize;
-        let bit = (1isize << channel) as u8;
+    pub fn fifo_handback_read(&mut self, channel: usize, delta_source: isize) -> bool {
+        let f = channel - 1;
+        let bit = 1u8 << channel;
         let h = self.scheduler.cycles + self.bus.cycles as CycleCount;
         if self.dma.fifo_chain[f] != 0 || !self.fifo_request_due(channel - 1, h) {
             return false;
         }
-        self.dma.busy_until[ci] = h + 1;
+        self.dma.busy_until[channel] = h + 1;
         self.fifo_drain();
         if (self.dma.pending & bit) == 0 || self.dma.fifo_chain[f] != 1 {
             return false;
         }
         self.dma.pending = self.dma.pending & !bit;
-        let a = self.dma.src[ci];
-        self.dma.latch[ci] = self.read_word(a);
+        let a = self.dma.src[channel];
+        self.dma.latch[channel] = self.read_word(a);
         if self.bus.sd_tw_active {
-            let a = self.dma.src[ci];
-            let w = self.dma.latch[ci];
-            self.dma.latch[ci] = self.sd_tw_word(a, w);
+            let a = self.dma.src[channel];
+            let w = self.dma.latch[channel];
+            self.dma.latch[channel] = self.sd_tw_word(a, w);
         }
-        self.bus.dma_open_bus = self.dma.latch[ci];
-        self.dma.src[ci] = (self.dma.src[ci] as isize + delta_source) as u32;
+        self.bus.dma_open_bus = self.dma.latch[channel];
+        self.dma.src[channel] = (self.dma.src[channel] as isize + delta_source) as u32;
         self.dma.fifo_chain[f] = 2;
         let e = self.scheduler.cycles + self.bus.cycles as CycleCount;
-        self.dma.busy_until[ci] = e;
+        self.dma.busy_until[channel] = e;
         if !self.fifo_request_due(channel - 1, e) {
             return false;
         }
@@ -444,19 +433,18 @@ impl Gba {
         }
         self.dma.pending = self.dma.pending & !bit;
         self.dma.fifo_chain[f] = 0;
-        self.dma.busy_until[ci] = CycleCount::MAX;
+        self.dma.busy_until[channel] = CycleCount::MAX;
         true
     }
 
-    pub fn run_channel(&mut self, channel: isize, nested: bool) {
-        let ci = channel as usize;
-        let start_timing = self.dma.dmacnt_h[ci].start_timing() as isize;
-        let source_control = self.dma.dmacnt_h[ci].source_control() as isize;
-        let dest_control = self.dma.dmacnt_h[ci].dest_control() as isize;
-        let mut word_size: isize = 2isize << self.dma.dmacnt_h[ci].xfer_type() as u32; // 2 or 4
-        let mut len = self.dma.count[ci] as isize;
+    pub fn run_channel(&mut self, channel: usize, nested: bool) {
+        let start_timing = self.dma.dmacnt_h[channel].start_timing();
+        let source_control = self.dma.dmacnt_h[channel].source_control();
+        let dest_control = self.dma.dmacnt_h[channel].dest_control();
+        let mut word_size: isize = 2isize << self.dma.dmacnt_h[channel].xfer_type() as u32; // 2 or 4
+        let mut len = self.dma.count[channel] as usize;
         if len == 0 {
-            len = DMA_LEN_MASK[ci] as isize + 1;
+            len = DMA_LEN_MASK[channel] as usize + 1;
         }
         let mut dest_ctrl = dest_control;
 
@@ -481,7 +469,7 @@ impl Gba {
 
         // A gamepak ROM source gives successive data whatever the source control
         // bits say; the burst's own address (`ctl_src`) still moves as programmed.
-        let src_page = bits_range(self.dma.src[ci], 24, 27);
+        let src_page = bits_range(self.dma.src[channel], 24, 27);
         let src_in_rom = src_page >= 0x8 && src_page <= 0xD;
         let delta_source = if src_in_rom { word_size } else { dma_addr_delta(source_control, word_size) };
         let delta_ctl = dma_addr_delta(source_control, word_size);
@@ -534,8 +522,8 @@ impl Gba {
         // pays nothing. FIFO_HANDBACK_CHAIN's read and the rest of its burst start
         // with the bus already the DMA's.
         let fifo_burst = start_timing == 3 && (channel == 1 || channel == 2);
-        let chain_read = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(self.dma.fifo_chain[ci - 1], 1u8 | 3u8);
-        let resumed = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(self.dma.fifo_chain[ci - 1], 2u8 | 4u8);
+        let chain_read = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(self.dma.fifo_chain[channel - 1], 1u8 | 3u8);
+        let resumed = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(self.dma.fifo_chain[channel - 1], 2u8 | 4u8);
         if !nested {
             if self.dma.chained {
                 self.dma.chained = false;
@@ -545,7 +533,7 @@ impl Gba {
         }
 
         self.bus.dma_active = true;
-        self.dma.busy_until[ci] = CycleCount::MAX;
+        self.dma.busy_until[channel] = CycleCount::MAX;
         if DMA_READS_CPU_BUS {
             // A nested burst finds the outer one's word on the bus, and so does one
             // that follows another with the CPU kept off the bus between them
@@ -557,7 +545,7 @@ impl Gba {
         // start both burst trackers cold, but for a read chained onto the burst
         // before, which never let go of the bus (FIFO_HANDBACK_CHAIN)
         if chain_read {
-            self.bus.rom_next_addr = self.dma.fifo_rom_next[ci - 1];
+            self.bus.rom_next_addr = self.dma.fifo_rom_next[channel - 1];
             self.bus.rom_next_addr2 = 1;
         } else {
             self.bus.rom_next_addr = 1;
@@ -570,8 +558,7 @@ impl Gba {
         // a hardware trigger; otherwise they dispatch after the burst.
         let mut preemptible = false;
         for ch2 in 0..channel {
-            let c2 = ch2 as usize;
-            if self.dma.dmacnt_h[c2].enable() && self.dma.dmacnt_h[c2].start_timing() != 0 {
+            if self.dma.dmacnt_h[ch2].enable() && self.dma.dmacnt_h[ch2].start_timing() != 0 {
                 preemptible = true;
                 break;
             }
@@ -579,43 +566,44 @@ impl Gba {
 
         // PORT: computed whatever DMA_READS_CPU_BUS says (Nim declares it under
         // `when DMA_READS_CPU_BUS`); a pure read, used only under that knob.
-        let touches_iwram = bits_range(self.dma.src[ci], 24, 27) == 3 || bits_range(self.dma.dst[ci], 24, 27) == 3;
-        let mut ctl_src = self.dma.src[ci];
+        let touches_iwram =
+            bits_range(self.dma.src[channel], 24, 27) == 3 || bits_range(self.dma.dst[channel], 24, 27) == 3;
+        let mut ctl_src = self.dma.src[channel];
         let mut src_break = false; // the read before was of a block's last unit
-        let mut first_xfer: isize = 0;
+        let mut first_xfer: usize = 0;
         if FIFO_HANDBACK_CHAIN {
             if chain_read {
                 // The next burst's first read, on the bus the last one kept; its write
                 // waits for the FIFO's next request
-                let a = self.dma.src[ci];
-                self.dma.latch[ci] = self.read_word(a);
+                let a = self.dma.src[channel];
+                self.dma.latch[channel] = self.read_word(a);
                 if self.bus.sd_tw_active {
-                    let a = self.dma.src[ci];
-                    let w = self.dma.latch[ci];
-                    self.dma.latch[ci] = self.sd_tw_word(a, w);
+                    let a = self.dma.src[channel];
+                    let w = self.dma.latch[channel];
+                    self.dma.latch[channel] = self.sd_tw_word(a, w);
                 }
-                self.bus.dma_open_bus = self.dma.latch[ci];
-                self.dma.src[ci] = (self.dma.src[ci] as isize + delta_source) as u32;
-                self.dma.fifo_chain[ci - 1] = 2;
-                self.dma.busy_until[ci] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                self.bus.dma_open_bus = self.dma.latch[channel];
+                self.dma.src[channel] = (self.dma.src[channel] as isize + delta_source) as u32;
+                self.dma.fifo_chain[channel - 1] = 2;
+                self.dma.busy_until[channel] = self.scheduler.cycles + self.bus.cycles as CycleCount;
                 return;
             }
             if resumed {
                 // The word read in that hand-back goes first: its write alone
                 // PORT: read whatever FIFO_HELD_WORD_LOST says (Nim: under `when`);
                 // a pure read, used only under that knob.
-                let kept = self.apu.dma_channels.sizes[ci - 1];
-                let d = self.dma.dst[ci];
-                let l = self.dma.latch[ci];
+                let kept = self.apu.dma_channels.sizes[channel - 1];
+                let d = self.dma.dst[channel];
+                let l = self.dma.latch[channel];
                 self.write_word(d, l);
                 if FIFO_HELD_WORD_LOST {
-                    self.apu.dma_channels.sizes[ci - 1] = kept;
+                    self.apu.dma_channels.sizes[channel - 1] = kept;
                 }
                 if FIFO_LEVEL_AT_OVERFLOW {
-                    self.dma.fifo_word_at[ci - 1][0] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                    self.dma.fifo_word_at[channel - 1][0] = self.scheduler.cycles + self.bus.cycles as CycleCount;
                 }
-                self.dma.dst[ci] = (self.dma.dst[ci] as isize + delta_dest) as u32;
-                self.dma.fifo_chain[ci - 1] = 0;
+                self.dma.dst[channel] = (self.dma.dst[channel] as isize + delta_dest) as u32;
+                self.dma.fifo_chain[channel - 1] = 0;
                 first_xfer = 1;
             }
         }
@@ -658,7 +646,7 @@ impl Gba {
                     // the memory its own address names
                     let ctl_region = bits_range(ctl_src, 24, 27);
                     let ctl_in_rom = ctl_region >= 0x8 && ctl_region <= 0xD && ctl_src < 0x10000000u32;
-                    let src_addr = if src_in_rom && !ctl_in_rom { ctl_src } else { self.dma.src[ci] };
+                    let src_addr = if src_in_rom && !ctl_in_rom { ctl_src } else { self.dma.src[channel] };
                     if src_break {
                         if self.bus.rom_next_addr == src_addr {
                             self.bus.rom_next_addr = 1;
@@ -672,7 +660,7 @@ impl Gba {
                     let src_region = bits_range(src_addr, 24, 27);
                     let src_accessible = src_region != 0x0 && src_region != 0x1 && src_addr < 0x10000000u32;
                     // Only DMA3 can write the gamepak bus; channels 0-2 drop such writes
-                    let dst_writable = channel == 3 || self.dma.dst[ci] < 0x08000000u32;
+                    let dst_writable = channel == 3 || self.dma.dst[channel] < 0x08000000u32;
                     // A source the DMA cannot read still costs its read cycle; the
                     // latch keeps its value.
                     if !src_accessible {
@@ -680,16 +668,16 @@ impl Gba {
                     }
                     if word_size == 4 {
                         if src_accessible {
-                            self.dma.latch[ci] = self.read_word(src_addr);
+                            self.dma.latch[channel] = self.read_word(src_addr);
                             if src_region >= 0x8 && src_region <= 0xD && self.bus.rom_skew != 0 {
                                 // the cartridge's count is not at this address
                                 let a = src_addr + self.bus.rom_skew;
-                                self.dma.latch[ci] = self.read_word_internal(a);
+                                self.dma.latch[channel] = self.read_word_internal(a);
                             }
                             if self.bus.sd_tw_active && start_timing == 3 {
                                 // a sound FIFO DMA during an HLE SoundDriverMain pass
-                                let w = self.dma.latch[ci];
-                                self.dma.latch[ci] = self.sd_tw_word(src_addr, w);
+                                let w = self.dma.latch[channel];
+                                self.dma.latch[channel] = self.sd_tw_word(src_addr, w);
                             }
                         }
                         if DMA_PREEMPT_AFTER_READ {
@@ -702,12 +690,12 @@ impl Gba {
                             }
                         }
                         if dst_writable {
-                            let d = self.dma.dst[ci];
-                            let l = self.dma.latch[ci];
+                            let d = self.dma.dst[channel];
+                            let l = self.dma.latch[channel];
                             self.write_word(d, l);
                         }
                         if $stamp {
-                            self.dma.fifo_word_at[ci - 1][xfer as usize] =
+                            self.dma.fifo_word_at[channel - 1][xfer] =
                                 self.scheduler.cycles + self.bus.cycles as CycleCount;
                         }
                     } else {
@@ -717,7 +705,7 @@ impl Gba {
                                 let a = src_addr + self.bus.rom_skew;
                                 half = self.read_half_internal(a) as u32;
                             }
-                            self.dma.latch[ci] = half | (half << 16);
+                            self.dma.latch[channel] = half | (half << 16);
                         }
                         if DMA_PREEMPT_AFTER_READ {
                             preempt_point!();
@@ -725,21 +713,21 @@ impl Gba {
                         if dst_writable {
                             // The whole latch is driven; the store takes the half the
                             // destination's address bit 1 names.
-                            let d = self.dma.dst[ci];
-                            let v = (self.dma.latch[ci] >> ((self.dma.dst[ci] & 2) * 8)) as u16;
+                            let d = self.dma.dst[channel];
+                            let v = (self.dma.latch[channel] >> ((self.dma.dst[channel] & 2) * 8)) as u16;
                             self.write_half(d, v);
                         }
                     }
                     // The moved word stays on the data bus for open-bus reads.
-                    self.bus.dma_open_bus = self.dma.latch[ci];
+                    self.bus.dma_open_bus = self.dma.latch[channel];
                     if DMA_READS_CPU_BUS {
                         self.bus.dma_bus_fresh = false;
                         if touches_iwram {
-                            self.bus.iwram_latch = self.dma.latch[ci];
+                            self.bus.iwram_latch = self.dma.latch[channel];
                         }
                     }
-                    self.dma.src[ci] = (self.dma.src[ci] as isize + delta_source) as u32;
-                    self.dma.dst[ci] = (self.dma.dst[ci] as isize + delta_dest) as u32;
+                    self.dma.src[channel] = (self.dma.src[channel] as isize + delta_source) as u32;
+                    self.dma.dst[channel] = (self.dma.dst[channel] as isize + delta_dest) as u32;
                 }
             };
         }
@@ -758,13 +746,13 @@ impl Gba {
             if FIFO_CHAIN_GOES_ON {
                 if fifo_burst && !nested && self.fifo_handback_read(channel, delta_source) {
                     // the read's write, then the other three, with no hand-back between
-                    let d = self.dma.dst[ci];
-                    let l = self.dma.latch[ci];
+                    let d = self.dma.dst[channel];
+                    let l = self.dma.latch[channel];
                     self.write_word(d, l);
                     if FIFO_LEVEL_AT_OVERFLOW {
-                        self.dma.fifo_word_at[ci - 1][0] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                        self.dma.fifo_word_at[channel - 1][0] = self.scheduler.cycles + self.bus.cycles as CycleCount;
                     }
-                    self.dma.dst[ci] = (self.dma.dst[ci] as isize + delta_dest) as u32;
+                    self.dma.dst[channel] = (self.dma.dst[channel] as isize + delta_dest) as u32;
                     first_xfer = 1;
                     goes_on = true;
                     went_on = true;
@@ -774,7 +762,7 @@ impl Gba {
 
         if FIFO_HANDBACK_CHAIN {
             if fifo_burst {
-                self.dma.fifo_rom_next[ci - 1] = self.bus.rom_next_addr;
+                self.dma.fifo_rom_next[channel - 1] = self.bus.rom_next_addr;
             }
         }
 
@@ -787,26 +775,26 @@ impl Gba {
                 }
             }
         }
-        self.dma.busy_until[ci] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        self.dma.busy_until[channel] = self.scheduler.cycles + self.bus.cycles as CycleCount;
 
         if start_timing == 3 && (channel == 1 || channel == 2) {
-            self.dma.fifo_xfer_cycle[ci] = self.scheduler.cycles as i64;
+            self.dma.fifo_xfer_cycle[channel] = self.scheduler.cycles as i64;
         }
 
         if dest_ctrl == 3 {
             // IncrementReload
-            self.dma.dst[ci] = self.dma.dmadad[ci];
+            self.dma.dst[channel] = self.dma.dmadad[channel];
         }
 
-        if !self.dma.dmacnt_h[ci].repeat() || start_timing == 0 {
+        if !self.dma.dmacnt_h[channel].repeat() || start_timing == 0 {
             // not (repeat && not Immediate)
-            self.dma.dmacnt_h[ci].set_enable(false);
+            self.dma.dmacnt_h[channel].set_enable(false);
         } else {
             // Repeat reloads the count from DMACNT_L.
-            self.dma.count[ci] = self.dma.dmacnt_l[ci];
+            self.dma.count[channel] = self.dma.dmacnt_l[channel];
         }
 
-        if self.dma.dmacnt_h[ci].irq_enable() {
+        if self.dma.dmacnt_h[channel].irq_enable() {
             let bit = IRQ_DMA_BIT_BASE + channel;
             let was_set = (self.interrupts.reg_if.0 & (1u16 << bit as u32)) != 0;
             self.set_interrupt_flag(bit);
@@ -832,29 +820,28 @@ impl Gba {
         // until the next grant here
         let mut bus_driven = false;
         while self.dma.pending != 0 {
-            let ch = self.dma.pending.trailing_zeros() as isize;
+            let ch = self.dma.pending.trailing_zeros() as usize;
             if ch >= self.dma.current_priority {
                 break; // waits for the equal/higher-priority burst in progress
             }
-            let c = ch as usize;
-            self.dma.pending = self.dma.pending & !((1isize << ch) as u8);
+            self.dma.pending = self.dma.pending & !(1u8 << ch);
             // FIFO_DMA_WINDOW: a sound FIFO's grant closes the window its request
             // was made in at the CPU's next internal cycles
             let fifo_window =
-                (self.bus.sync_bits & 16) != 0 && (ch == 1 || ch == 2) && self.dma.dmacnt_h[c].start_timing() == 3;
+                (self.bus.sync_bits & 16) != 0 && (ch == 1 || ch == 2) && self.dma.dmacnt_h[ch].start_timing() == 3;
             if fifo_window {
                 self.bus.sync_bits = self.bus.sync_bits | 32;
             }
             // A burst between request and grant may have rewritten this channel's CNT_H.
-            if !self.dma.dmacnt_h[c].enable() {
+            if !self.dma.dmacnt_h[ch].enable() {
                 continue;
             }
             // FIFO_GRANT_RECHECK (refuted, off): a request is granted as made.
-            if FIFO_GRANT_RECHECK && (ch == 1 || ch == 2) && self.dma.dmacnt_h[c].start_timing() == 3 {
-                if self.apu.dma_channels.sizes[c - 1] >= 16 {
+            if FIFO_GRANT_RECHECK && (ch == 1 || ch == 2) && self.dma.dmacnt_h[ch].start_timing() == 3 {
+                if self.apu.dma_channels.sizes[ch - 1] >= 16 {
                     // a hand-back read not granted at once is not taken later
-                    if matches!(self.dma.fifo_chain[c - 1], 1u8 | 3u8) {
-                        self.dma.fifo_chain[c - 1] = 0;
+                    if matches!(self.dma.fifo_chain[ch - 1], 1u8 | 3u8) {
+                        self.dma.fifo_chain[ch - 1] = 0;
                     }
                     continue;
                 }
@@ -863,11 +850,11 @@ impl Gba {
             self.dma.current_priority = ch;
             let granted_at = self.scheduler.cycles + self.bus.cycles as CycleCount;
             // FIFO_IRQ_CREDIT: a sound-FIFO burst's completion interrupt
-            let fifo_irq_credit_kind = (ch == 1 || ch == 2) && self.dma.dmacnt_h[c].start_timing() == 3;
+            let fifo_irq_credit_kind = (ch == 1 || ch == 2) && self.dma.dmacnt_h[ch].start_timing() == 3;
             let fifo_irq_credit = if fifo_irq_credit_kind { FIFO_IRQ_CREDIT } else { 0 };
             // FIFO_CART_CHAIN_LATE: a hand-back read granted after the CPU's gamepak
             // fetch on its cycle was charged came before that fetch on the bus
-            let late_chain = FIFO_CART_CHAIN_LATE && (ch == 1 || ch == 2) && self.dma.fifo_chain[c - 1] == 3;
+            let late_chain = FIFO_CART_CHAIN_LATE && (ch == 1 || ch == 2) && self.dma.fifo_chain[ch - 1] == 3;
             let late_next = self.bus.rom_next_addr;
             let late_free = self.bus.rom_free_since;
             if DMA_KEEPS_PREFETCH {
@@ -903,7 +890,7 @@ impl Gba {
             } else {
                 0
             };
-            let own_end = self.dma.busy_until[c]; // this channel's burst before
+            let own_end = self.dma.busy_until[ch]; // this channel's burst before
             self.run_channel(ch, saved < 4);
             if DMA_BUS_WHILE_HALTED {
                 if saved == 4 {
@@ -984,7 +971,7 @@ impl Gba {
                             }
                             self.bus.dma_end_at = self.scheduler.cycles + self.bus.cycles as CycleCount;
                         } else if IMM_IDLE_GRANT
-                            && self.dma.dmacnt_h[c].start_timing() == 0
+                            && self.dma.dmacnt_h[ch].start_timing() == 0
                             && self.bus.imm_idle_from <= granted_at
                             && granted_at < self.bus.imm_idle_until
                         {

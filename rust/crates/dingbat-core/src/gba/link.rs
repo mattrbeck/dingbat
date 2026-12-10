@@ -47,8 +47,7 @@ pub struct Link {
 
 impl Link {
     /// PORT: run `f` on core i with the link travelling inside it (see the top).
-    pub fn run_linked_core<R>(&mut self, i: isize, f: impl FnOnce(&mut Gba) -> R) -> R {
-        let i = i as usize;
+    pub fn run_linked_core<R>(&mut self, i: usize, f: impl FnOnce(&mut Gba) -> R) -> R {
         let stand_in = self.stand_in[i].take().expect("link: core is already running up the stack");
         let mut g = core::mem::replace(&mut self.cores[i], stand_in);
         g.serial.travel = SioTravel::Lockstep(core::mem::take(self));
@@ -65,7 +64,7 @@ impl Link {
 impl Gba {
     /// PORT: a driver method's view of its link: the link out of the running
     /// core, the core's contents in its slot, `f(link, id)`, then both back.
-    fn with_link<R>(&mut self, f: impl FnOnce(&mut Link, isize) -> R) -> R {
+    fn with_link<R>(&mut self, f: impl FnOnce(&mut Link, usize) -> R) -> R {
         let id = match self.sio_driver_kind() {
             SioDriverKind::Lockstep { id } => id,
             _ => unreachable!("not a lockstep driver"),
@@ -74,9 +73,9 @@ impl Gba {
             SioTravel::Lockstep(l) => l,
             _ => panic!("lockstep driver called outside its link's step"),
         };
-        core::mem::swap(&mut *link.cores[id as usize], self);
+        core::mem::swap(&mut *link.cores[id], self);
         let r = f(&mut link, id);
-        core::mem::swap(&mut *link.cores[id as usize], self);
+        core::mem::swap(&mut *link.cores[id], self);
         self.serial.travel = SioTravel::Lockstep(link);
         r
     }
@@ -85,8 +84,8 @@ impl Gba {
 // ---------------- clock plumbing ----------------
 
 impl Link {
-    fn now(&self, i: isize) -> i64 {
-        self.offsets[i as usize] + self.cores[i as usize].scheduler.cycles as i64
+    fn now(&self, i: usize) -> i64 {
+        self.offsets[i] + self.cores[i].scheduler.cycles as i64
     }
 }
 
@@ -104,21 +103,21 @@ impl Gba {
 
 impl Link {
     /// Advance core i until its global clock reaches `target`.
-    fn run_to(&mut self, i: isize, target: i64) {
-        if self.active[i as usize] {
+    fn run_to(&mut self, i: usize, target: i64) {
+        if self.active[i] {
             return; // already being advanced up-stack
         }
-        self.active[i as usize] = true;
+        self.active[i] = true;
         let mut steps = FRAME_STEP_LIMIT;
         // PORT: offsets[i] read once: nothing a step runs changes it.
-        let offset = self.offsets[i as usize];
+        let offset = self.offsets[i];
         self.run_linked_core(i, |gba| {
             while offset + (gba.scheduler.cycles as i64) < target && steps > 0 {
                 gba.advance_once();
                 steps -= 1;
             }
         });
-        self.active[i as usize] = false;
+        self.active[i] = false;
     }
 
     /// Advance every core one video frame, always stepping the core with the
@@ -131,32 +130,32 @@ impl Link {
         }
         let mut steps = FRAME_STEP_LIMIT * self.cores.len() as isize; // see FRAME_STEP_LIMIT
         loop {
-            let mut best: isize = -1;
+            let mut best: Option<usize> = None;
             let mut best_t = i64::MAX;
             for i in 0..self.cores.len() {
                 if self.frame_done[i] {
                     continue;
                 }
-                let t = self.now(i as isize);
+                let t = self.now(i);
                 if t < best_t {
-                    best = i as isize;
+                    best = Some(i);
                     best_t = t;
                 }
             }
-            if best < 0 {
+            let Some(best) = best else {
                 break;
-            }
-            let local_target = self.cores[best as usize].scheduler.cycles + LINK_SLICE as CycleCount;
-            self.active[best as usize] = true;
+            };
+            let local_target = self.cores[best].scheduler.cycles + LINK_SLICE as CycleCount;
+            self.active[best] = true;
             self.run_linked_core(best, |gba| {
                 while gba.scheduler.cycles < local_target && gba.ppu.frame == 0 && steps > 0 {
                     gba.advance_once();
                     steps -= 1;
                 }
             });
-            self.active[best as usize] = false;
-            if self.cores[best as usize].ppu.frame > 0 || steps == 0 {
-                self.frame_done[best as usize] = true;
+            self.active[best] = false;
+            if self.cores[best].ppu.frame > 0 || steps == 0 {
+                self.frame_done[best] = true;
             }
         }
         for i in 0..self.cores.len() {
@@ -166,7 +165,7 @@ impl Link {
 
     // ---------------- multi-player (16-bit) mode ----------------
 
-    fn start_multi(&mut self, parent: isize) {
+    fn start_multi(&mut self, parent: usize) {
         // Parent start bit: children advance to the start cycle and show busy.
         // Words latch at completion (complete_multi).
         if self.multi_active {
@@ -175,28 +174,28 @@ impl Link {
         self.multi_active = true;
         self.transfers += 1;
         let start_t = self.now(parent);
-        for i in 0..self.cores.len() as isize {
+        for i in 0..self.cores.len() {
             if i != parent {
                 self.run_to(i, start_t);
-                let serial = &mut self.cores[i as usize];
+                let serial = &mut self.cores[i];
                 if serial.sio_mode() == smMulti {
                     serial.serial.siocnt = serial.serial.siocnt | 0x0080u16; // children show busy
                 }
             }
         }
-        let pserial = &mut self.cores[parent as usize];
+        let pserial = &mut self.cores[parent];
         let c = pserial.multi_transfer_cycles();
         pserial.schedule_sio_completion(c);
     }
 
-    fn complete_multi(&mut self, parent: isize) {
+    fn complete_multi(&mut self, parent: usize) {
         if !self.multi_active {
             // Mode was switched mid-flight; just clear busy on the initiator.
-            self.cores[parent as usize].finish_sio_transfer();
+            self.cores[parent].finish_sio_transfer();
             return;
         }
         let done_t = self.now(parent);
-        for i in 0..self.cores.len() as isize {
+        for i in 0..self.cores.len() {
             if i != parent {
                 self.run_to(i, done_t);
             }
@@ -225,12 +224,9 @@ impl Link {
         // if the next transfer completed first the IF bits would merge and the
         // handler would count one word for two (cross-game trade "communication
         // error"). Drain each IRQ-driven peer, bounded to one round and the frame.
-        for i in 0..self.cores.len() as isize {
-            if i != parent
-                && self.cores[i as usize].sio_mode() == smMulti
-                && self.cores[i as usize].interrupts.reg_ie.serial()
-            {
-                let deadline = self.cores[i as usize].scheduler.cycles + 2336 as CycleCount;
+        for i in 0..self.cores.len() {
+            if i != parent && self.cores[i].sio_mode() == smMulti && self.cores[i].interrupts.reg_ie.serial() {
+                let deadline = self.cores[i].scheduler.cycles + 2336 as CycleCount;
                 self.run_linked_core(i, |g| {
                     while g.interrupts.reg_if.serial() && g.scheduler.cycles < deadline && g.ppu.frame == 0 {
                         g.advance_once();
@@ -244,28 +240,21 @@ impl Link {
 
     // ---------------- normal (8/32-bit) mode ----------------
 
-    fn normal_peer(&self, m: isize) -> isize {
+    fn normal_peer(&self, m: usize) -> Option<usize> {
         // A normal-mode cable connects exactly two units.
-        for i in 0..self.cores.len() as isize {
-            if i != m {
-                return i;
-            }
-        }
-        -1
+        (0..self.cores.len()).find(|&i| i != m)
     }
 
-    fn complete_normal(&mut self, m: isize) {
+    fn complete_normal(&mut self, m: usize) {
         // Full-duplex exchange. GBATEK: the master's clock shifts both registers
         // whether or not the slave set its start bit; the slave gets busy-clear
         // and IRQ only if it had started.
-        let p = self.normal_peer(m);
-        if p < 0 {
-            self.cores[m as usize].finish_sio_transfer();
+        let Some(p) = self.normal_peer(m) else {
+            self.cores[m].finish_sio_transfer();
             return;
-        }
+        };
         let t = self.now(m);
         self.run_to(p, t);
-        let (m, p) = (m as usize, p as usize);
         let is32 = self.cores[m].sio_mode() == smNormal32;
         let pmode = self.cores[p].sio_mode();
         if pmode == smNormal8 || pmode == smNormal32 {
@@ -322,9 +311,8 @@ impl Gba {
             }),
             smNormal8 | smNormal32 => self.with_link(|link, id| {
                 // SI = the peer's SO (SIOCNT bit 3) while it is in a normal mode; else high.
-                let p = link.normal_peer(id);
-                if p >= 0 {
-                    let ps = &mut link.cores[p as usize];
+                if let Some(p) = link.normal_peer(id) {
+                    let ps = &mut link.cores[p];
                     let pm = ps.sio_mode();
                     if pm == smNormal8 || pm == smNormal32 {
                         if bit(ps.serial.siocnt, 3) { 0x0004u16 } else { 0x0000u16 }
@@ -346,7 +334,7 @@ impl Gba {
                     // internal clock: this unit is the master
                     self.with_link(|link, id| {
                         link.transfers += 1;
-                        let serial = &mut link.cores[id as usize];
+                        let serial = &mut link.cores[id];
                         let c = serial.normal_transfer_cycles();
                         serial.schedule_sio_completion(c);
                     });
@@ -357,7 +345,7 @@ impl Gba {
                     link.start_multi(id);
                 } else {
                     // Children can't initiate; their start bit is a read-only busy flag.
-                    let serial = &mut link.cores[id as usize].serial;
+                    let serial = &mut link.cores[id].serial;
                     serial.siocnt = serial.siocnt & !0x0080u16;
                 }
             }),
@@ -390,7 +378,7 @@ pub fn new_link(cores: Vec<Box<Gba>>) -> Link {
     };
     for i in 0..n {
         let core = &mut result.cores[i];
-        core.set_sio_driver(SioDriver { kind: SioDriverKind::Lockstep { id: i as isize } });
+        core.set_sio_driver(SioDriver { kind: SioDriverKind::Lockstep { id: i } });
         core.cpu.wl_cross_events = false; // advance_once's step stays one event
     }
     result

@@ -51,9 +51,8 @@ impl Gba {
         result
     }
 
-    pub fn fifo_reset(&mut self, channel: isize, by_bit: bool) {
+    pub fn fifo_reset(&mut self, c: usize, by_bit: bool) {
         let dc = &mut self.apu.dma_channels;
-        let c = channel as usize;
         if FIFO_RESET_KEEPS_WORD {
             let played = dc.positions[c] % 4;
             if by_bit && played != 0 && dc.sizes[c] > 0 {
@@ -79,18 +78,17 @@ impl Gba {
     }
 
     pub fn dma_channels_write(&mut self, address: u32, value: u8) {
-        let channel = bit(address, 2) as isize;
-        let c = channel as usize;
+        let c = bit(address, 2) as usize;
         let mut tag = 0u32;
         if self.mp2k.is_some() {
             let d = &self.dma;
             let by_fifo_dma = self.bus.dma_active
                 && (d.current_priority == 1 || d.current_priority == 2)
-                && d.dmacnt_h[d.current_priority as usize].start_timing() == 3;
+                && d.dmacnt_h[d.current_priority].start_timing() == 3;
             if !by_fifo_dma {
                 self.mp2k().fifo_cpu_bytes += 1;
             } else {
-                tag = d.src[d.current_priority as usize] + ((address - DMA_CHANNELS_RANGE_LOW) & 3u32);
+                tag = d.src[d.current_priority] + ((address - DMA_CHANNELS_RANGE_LOW) & 3u32);
             }
         }
         #[cfg(feature = "mp2kwav")]
@@ -101,8 +99,8 @@ impl Gba {
         });
         let dc = &mut self.apu.dma_channels;
         if dc.sizes[c] < 32 {
-            dc.tags[c][((dc.positions[c] + dc.sizes[c]) % 32) as usize] = tag;
-            dc.fifos[c][((dc.positions[c] + dc.sizes[c]) % 32) as usize] = value as i8;
+            dc.tags[c][(dc.positions[c] + dc.sizes[c]) % 32] = tag;
+            dc.fifos[c][(dc.positions[c] + dc.sizes[c]) % 32] = value as i8;
             dc.sizes[c] += 1;
             if FIFO_WORD_WRAP {
                 if dc.sizes[c] == 32 {
@@ -121,10 +119,9 @@ impl Gba {
     }
 
     #[inline]
-    pub fn push_fifo_sample(&mut self, channel: isize, sample: i16) {
+    pub fn push_fifo_sample(&mut self, c: usize, sample: i16) {
         let now = self.scheduler.cycles as i64;
         let dc = &mut self.apu.dma_channels;
-        let c = channel as usize;
         dc.hist[c][0] = dc.hist[c][1];
         dc.hist[c][1] = dc.hist[c][2];
         dc.hist[c][2] = dc.hist[c][3];
@@ -137,23 +134,22 @@ impl Gba {
     }
 
     // PORT: Nim `timer_overflow(dc: DMAChannels; timer)` (name settled in PORT_NOTES).
-    pub fn timer_overflow_dma_channels(&mut self, timer: isize) -> bool {
+    pub fn timer_overflow_dma_channels(&mut self, timer: usize) -> bool {
         let mut result = false;
         if FIFO_MASTER_RESET {
             if !self.apu.sound_enabled {
                 return result;
             }
         }
-        for channel in 0..=1isize {
-            let c = channel as usize;
-            let ch_timer = if channel == 0 {
-                self.apu.soundcnt_h.dma_sound_a_timer() as isize
+        for c in 0..=1usize {
+            let ch_timer = if c == 0 {
+                self.apu.soundcnt_h.dma_sound_a_timer() as usize
             } else {
-                self.apu.soundcnt_h.dma_sound_b_timer() as isize
+                self.apu.soundcnt_h.dma_sound_b_timer() as usize
             };
             if timer == ch_timer {
                 let mut level = self.apu.dma_channels.sizes[c];
-                let mut landed = self.apu.dma_channels.sizes[c];
+                let mut landed = self.apu.dma_channels.sizes[c] as isize;
                 if FIFO_LEVEL_AT_OVERFLOW {
                     let now = self.scheduler.cycles;
                     for t in self.dma.fifo_word_at[c] {
@@ -172,7 +168,7 @@ impl Gba {
                             v[c] += 1;
                             d.set(v);
                         });
-                        let dtg = self.apu.dma_channels.tags[c][self.apu.dma_channels.positions[c] as usize];
+                        let dtg = self.apu.dma_channels.tags[c][self.apu.dma_channels.positions[c]];
                         if dtg != 0u32 {
                             dbgWatch.with(|w| {
                                 let mut w = w.borrow_mut();
@@ -195,7 +191,7 @@ impl Gba {
                         }
                     }
                     // PORT: the `log` call is dropped.
-                    let pos = self.apu.dma_channels.positions[c] as usize;
+                    let pos = self.apu.dma_channels.positions[c];
                     let sample = (self.apu.dma_channels.fifos[c][pos] as i16) << 1;
                     let tg = self.apu.dma_channels.tags[c][pos];
                     if tg != 0u32 {
@@ -208,7 +204,7 @@ impl Gba {
                         }
                     }
                     self.apu.dma_channels.latches[c] = sample;
-                    self.push_fifo_sample(channel, sample);
+                    self.push_fifo_sample(c, sample);
                     let dc = &mut self.apu.dma_channels;
                     dc.positions[c] = (dc.positions[c] + 1) % 32;
                     dc.sizes[c] -= 1;
@@ -221,17 +217,15 @@ impl Gba {
                     });
                     // PORT: the `log` call is dropped.
                     self.apu.dma_channels.latches[c] = 0;
-                    self.push_fifo_sample(channel, 0);
+                    self.push_fifo_sample(c, 0);
                 }
                 let req = if FIFO_REQ_BEFORE_POP { want } else { self.apu.dma_channels.sizes[c] < 16 };
                 if req {
                     if FIFO_DMA_REQUEST_DELAY > 0 {
-                        self.scheduler.schedule(
-                            FIFO_DMA_REQUEST_DELAY,
-                            if channel == 0 { etFifoARequest } else { etFifoBRequest },
-                        );
+                        self.scheduler
+                            .schedule(FIFO_DMA_REQUEST_DELAY, if c == 0 { etFifoARequest } else { etFifoBRequest });
                     } else {
-                        self.trigger_fifo(channel);
+                        self.trigger_fifo(c);
                     }
                 } else if FIFO_DMA_WINDOW && self.apu.dma_channels.sizes[c] < 16 {
                     let d = self.dma.dmacnt_h[c + 1];
@@ -294,16 +288,16 @@ impl Gba {
         }
     }
 
-    pub fn fifo_window_at_start(&mut self, timer: isize, overflow_in: isize) {
+    pub fn fifo_window_at_start(&mut self, timer: usize, overflow_in: isize) {
         if FIFO_DMA_WINDOW {
             if !self.apu.sound_enabled {
                 return;
             }
             for channel in 0..=1usize {
                 let ch_timer = if channel == 0 {
-                    self.apu.soundcnt_h.dma_sound_a_timer() as isize
+                    self.apu.soundcnt_h.dma_sound_a_timer() as usize
                 } else {
-                    self.apu.soundcnt_h.dma_sound_b_timer() as isize
+                    self.apu.soundcnt_h.dma_sound_b_timer() as usize
                 };
                 let d = self.dma.dmacnt_h[channel + 1];
                 if ch_timer == timer && d.enable() && d.start_timing() == 3 && self.apu.dma_channels.sizes[channel] < 16

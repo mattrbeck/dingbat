@@ -1192,7 +1192,7 @@ fn run_hostile_fields() {
         check(refused && dst.state_payload() == before, &format!("{} is refused, emulator untouched", what), "");
     };
     offer("", "a FIFO read position past the FIFO", &|e| e.apu.dma_channels.positions[0] = 0x10000006);
-    offer("", "a negative FIFO fill", &|e| e.apu.dma_channels.sizes[1] = -5);
+    offer("", "a negative FIFO fill", &|e| e.apu.dma_channels.sizes[1] = -5isize as usize);
     offer("", "a pipeline position past its two words", &|e| e.cpu.pipeline.pos = 5);
     offer("", "a square duty past PSG_DUTY", &|e| e.apu.channel2.duty = 9);
     offer("", "a sweep shift of 40", &|e| e.apu.channel1.shift = 40);

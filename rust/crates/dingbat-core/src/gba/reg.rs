@@ -8,19 +8,19 @@
 use super::*;
 
 pub trait RegBytes: Copy {
-    fn reg_read(self, byte_num: isize) -> u8;
-    fn reg_write(&mut self, value: u8, byte_num: isize);
+    fn reg_read(self, byte_num: usize) -> u8;
+    fn reg_write(&mut self, value: u8, byte_num: usize);
 }
 
 macro_rules! reg_bytes16 {
     ($($t:ident),*) => { $(
         impl RegBytes for $t {
             #[inline(always)]
-            fn reg_read(self, byte_num: isize) -> u8 {
+            fn reg_read(self, byte_num: usize) -> u8 {
                 (self.0 >> (8 * byte_num) as u32) as u8
             }
             #[inline(always)]
-            fn reg_write(&mut self, value: u8, byte_num: isize) {
+            fn reg_write(&mut self, value: u8, byte_num: usize) {
                 let shift = (8 * byte_num) as u32;
                 let mask = !(0xFFu16 << shift);
                 *self = $t((mask & self.0) | ((value as u16) << shift));
@@ -55,11 +55,11 @@ reg_bytes16!(
 
 impl RegBytes for BGREF {
     #[inline(always)]
-    fn reg_read(self, byte_num: isize) -> u8 {
+    fn reg_read(self, byte_num: usize) -> u8 {
         (self.0 >> (8 * byte_num) as u32) as u8
     }
     #[inline(always)]
-    fn reg_write(&mut self, value: u8, byte_num: isize) {
+    fn reg_write(&mut self, value: u8, byte_num: usize) {
         let shift = (8 * byte_num) as u32;
         let mask = !(0xFFu32 << shift);
         *self = BGREF((mask & self.0) | ((value as u32) << shift));
@@ -68,11 +68,11 @@ impl RegBytes for BGREF {
 
 impl RegBytes for u16 {
     #[inline(always)]
-    fn reg_read(self, byte_num: isize) -> u8 {
+    fn reg_read(self, byte_num: usize) -> u8 {
         (self >> (8 * byte_num) as u32) as u8
     }
     #[inline(always)]
-    fn reg_write(&mut self, value: u8, byte_num: isize) {
+    fn reg_write(&mut self, value: u8, byte_num: usize) {
         let shift = (8 * byte_num) as u32;
         let mask = !(0xFFu16 << shift);
         *self = (mask & *self) | ((value as u16) << shift);
@@ -81,11 +81,11 @@ impl RegBytes for u16 {
 
 impl RegBytes for u32 {
     #[inline(always)]
-    fn reg_read(self, byte_num: isize) -> u8 {
+    fn reg_read(self, byte_num: usize) -> u8 {
         (self >> (8 * byte_num) as u32) as u8
     }
     #[inline(always)]
-    fn reg_write(&mut self, value: u8, byte_num: isize) {
+    fn reg_write(&mut self, value: u8, byte_num: usize) {
         let shift = (8 * byte_num) as u32;
         let mask = !(0xFFu32 << shift);
         *self = (mask & *self) | ((value as u32) << shift);
@@ -94,13 +94,13 @@ impl RegBytes for u32 {
 
 /// Nim `read(reg, byte_num)`: byte `byte_num` of the register.
 #[inline(always)]
-pub fn read<R: RegBytes>(reg: R, byte_num: isize) -> u8 {
+pub fn read<R: RegBytes>(reg: R, byte_num: usize) -> u8 {
     reg.reg_read(byte_num)
 }
 
 /// Nim `write(reg, value, byte_num)`: replace byte `byte_num`.
 #[inline(always)]
-pub fn write<R: RegBytes>(reg: &mut R, value: u8, byte_num: isize) {
+pub fn write<R: RegBytes>(reg: &mut R, value: u8, byte_num: usize) {
     reg.reg_write(value, byte_num)
 }
 

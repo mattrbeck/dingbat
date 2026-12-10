@@ -382,44 +382,44 @@ impl Gba {
                     let shift = 8 * (io_addr - 0x120);
                     (self.serial.siodata32 >> shift) as u8
                 } else if mode == smMulti {
-                    read(self.serial.multi_recv[((io_addr - 0x120) / 2) as usize], (io_addr & 1) as isize)
+                    read(self.serial.multi_recv[((io_addr - 0x120) / 2) as usize], (io_addr & 1) as usize)
                 } else {
                     0u8
                 }
             }
             0x124..=0x125 => {
                 if self.sio_mode() == smMulti {
-                    read(self.serial.multi_recv[2], (io_addr & 1) as isize)
+                    read(self.serial.multi_recv[2], (io_addr & 1) as usize)
                 } else {
                     0u8
                 }
             }
             0x126..=0x127 => {
                 if self.sio_mode() == smMulti {
-                    read(self.serial.multi_recv[3], (io_addr & 1) as isize)
+                    read(self.serial.multi_recv[3], (io_addr & 1) as usize)
                 } else {
                     0u8
                 }
             }
             0x128..=0x129 => {
                 let v = self.read_siocnt();
-                read(v, (io_addr & 1) as isize)
+                read(v, (io_addr & 1) as usize)
             }
             0x12A..=0x12B => {
                 // SIODATA8 / SIOMLT_SEND: not readable in UART mode
                 let mode = self.sio_mode();
-                if mode == smUart { 0u8 } else { read(self.serial.siodata8, (io_addr & 1) as isize) }
+                if mode == smUart { 0u8 } else { read(self.serial.siodata8, (io_addr & 1) as usize) }
             }
             0x134..=0x135 => {
                 let v = self.read_rcnt();
-                read(v, (io_addr & 1) as isize)
+                read(v, (io_addr & 1) as usize)
             }
             0x136..=0x139 => 0u8,
-            0x140..=0x141 => read(self.serial.joycnt, (io_addr & 1) as isize),
+            0x140..=0x141 => read(self.serial.joycnt, (io_addr & 1) as usize),
             0x142..=0x14F => 0u8,
             0x150..=0x153 => 0u8, // JOY_RECV: not CPU-readable
             0x154..=0x157 => 0u8, // JOY_TRANS: write-only from the CPU side
-            0x158..=0x159 => read(self.serial.joystat, (io_addr & 1) as isize),
+            0x158..=0x159 => read(self.serial.joystat, (io_addr & 1) as usize),
             0x15A..=0x15B => 0u8,
             _ => 0u8,
         }
@@ -434,22 +434,22 @@ impl Gba {
                 let mask = !(0xFFu32 << shift);
                 self.serial.siodata32 = (self.serial.siodata32 & mask) | ((value as u32) << shift);
             }
-            0x124..=0x125 => write(&mut self.serial.siomulti2, value, (io_addr & 1) as isize),
-            0x126..=0x127 => write(&mut self.serial.siomulti3, value, (io_addr & 1) as isize),
+            0x124..=0x125 => write(&mut self.serial.siomulti2, value, (io_addr & 1) as usize),
+            0x126..=0x127 => write(&mut self.serial.siomulti3, value, (io_addr & 1) as usize),
             0x128..=0x129 => {
                 let old_val = self.serial.siocnt;
                 let old_mode = self.sio_mode();
-                write(&mut self.serial.siocnt, value, (io_addr & 1) as isize);
+                write(&mut self.serial.siocnt, value, (io_addr & 1) as usize);
                 self.notify_mode_change(old_mode);
                 self.write_siocnt(old_val);
                 // PORT: dropped when defined(linkTrace)
             }
             0x12A..=0x12B => {
-                write(&mut self.serial.siodata8, value, (io_addr & 1) as isize);
+                write(&mut self.serial.siodata8, value, (io_addr & 1) as usize);
             }
             0x134..=0x135 => {
                 let old_mode = self.sio_mode();
-                write(&mut self.serial.rcnt, value, (io_addr & 1) as isize);
+                write(&mut self.serial.rcnt, value, (io_addr & 1) as usize);
                 self.notify_mode_change(old_mode);
             }
             0x136..=0x139 => {}

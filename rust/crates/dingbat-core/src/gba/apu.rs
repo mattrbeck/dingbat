@@ -3,8 +3,8 @@
 use super::*;
 use crate::common::timestretch::*;
 
-pub const APU_CHANNELS: isize = 2;
-pub const APU_BUFFER_SIZE: isize = 256;
+pub const APU_CHANNELS: usize = 2;
+pub const APU_BUFFER_SIZE: usize = 256;
 pub const APU_SYNC_AHEAD_BYTES: u32 = 2048u32;
 pub const APU_SYNC_BACKSTOP_BYTES: u32 = 16384u32;
 pub const FRAME_SEQ_RATE: isize = 512;
@@ -83,7 +83,7 @@ impl Gba {
         result.sync = true;
         result.channel_mask = [true, true, true, true, true, true];
         result.master_volume_factor = 256;
-        result.buffer = vec![0i16; APU_BUFFER_SIZE as usize];
+        result.buffer = vec![0i16; APU_BUFFER_SIZE];
         result.channel1 = new_psg_square_sweep();
         result.channel2 = new_psg_square();
         result.channel3 = new_psg_wave(2);
@@ -268,7 +268,7 @@ impl Gba {
     }
 
     // PORT: Nim `timer_overflow(apu: APU; timer)` (name settled in PORT_NOTES).
-    pub fn timer_overflow_apu(&mut self, timer: isize) -> bool {
+    pub fn timer_overflow_apu(&mut self, timer: usize) -> bool {
         self.timer_overflow_dma_channels(timer)
     }
 
@@ -297,18 +297,18 @@ impl Gba {
 
     #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
     pub fn queue_frame(&mut self, out_l: i16, out_r: i16) {
-        let pos = self.apu.buffer_pos as usize;
+        let pos = self.apu.buffer_pos;
         self.apu.buffer[pos] = out_l;
         self.apu.buffer[pos + 1] = out_r;
         self.apu.buffer_pos += 2;
         if self.apu.buffer_pos >= APU_BUFFER_SIZE {
             if self.apu.master_muted {
-                for i in 0..APU_BUFFER_SIZE as usize {
+                for i in 0..APU_BUFFER_SIZE {
                     self.apu.buffer[i] = 0i16;
                 }
             } else if self.apu.master_volume_factor != 256 {
                 let vf = self.apu.master_volume_factor;
-                for i in 0..APU_BUFFER_SIZE as usize {
+                for i in 0..APU_BUFFER_SIZE {
                     self.apu.buffer[i] = (((self.apu.buffer[i] as i32) * vf) >> 8) as i16;
                 }
             }
@@ -318,7 +318,7 @@ impl Gba {
                     self.ensure_stretch();
                     let apu = &mut self.apu;
                     let mut i = 0usize;
-                    while i < APU_BUFFER_SIZE as usize {
+                    while i < APU_BUFFER_SIZE {
                         let (l, r) = (apu.buffer[i] as f32, apu.buffer[i + 1] as f32);
                         apu.stretch.as_mut().unwrap().push(l, r);
                         i += 2;
@@ -330,19 +330,19 @@ impl Gba {
                         apu.buffer[o + 1] = r.clamp(-32768.0f32, 32767.0f32) as i16;
                         o += 2;
                     }
-                    queue_len = o as isize;
+                    queue_len = o;
                 } else {
                     let apu = &mut self.apu;
                     apu.stretch_engaged = false;
                     let mut o = 0usize;
                     let mut i = 0usize;
-                    while i < APU_BUFFER_SIZE as usize {
+                    while i < APU_BUFFER_SIZE {
                         apu.buffer[o] = apu.buffer[i];
                         apu.buffer[o + 1] = apu.buffer[i + 1];
                         o += 2;
                         i += 4;
                     }
-                    queue_len = o as isize;
+                    queue_len = o;
                 }
             } else {
                 self.apu.stretch_engaged = false;
@@ -352,8 +352,8 @@ impl Gba {
                 // PORT: Nim `dump.writeBuffer(addr apu.buffer[0], queue_len * 2)`
                 // (native-endian int16s), then flushFile.
                 use std::io::Write;
-                let mut bytes: Vec<u8> = Vec::with_capacity(queue_len as usize * 2);
-                for i in 0..queue_len as usize {
+                let mut bytes: Vec<u8> = Vec::with_capacity(queue_len * 2);
+                for i in 0..queue_len {
                     bytes.extend_from_slice(&self.apu.buffer[i].to_ne_bytes());
                 }
                 audio_dump_file.with_borrow_mut(|f| {
@@ -371,7 +371,7 @@ impl Gba {
                     audio_wait(1);
                 }
                 // PORT: Nim `audio_put(addr apu.buffer[0], queue_len * sizeof(int16))` (bytes).
-                audio_put_s16(&self.apu.buffer[..queue_len as usize]);
+                audio_put_s16(&self.apu.buffer[..queue_len]);
             }
             self.apu.buffer_pos = 0;
         }
@@ -437,7 +437,7 @@ impl Gba {
                 + ch3 * (l.channel_3_right() as i16)
                 + ch4 * (l.channel_4_right() as i16)
         };
-        let shift: isize = if psg_muted { 5 } else { 5 - apu.soundcnt_h.sound_volume() as isize };
+        let shift: u16 = if psg_muted { 5 } else { 5 - apu.soundcnt_h.sound_volume() };
         let psg_left = ((psg_sound_left as i32) * ((l.left_volume() as i32) + 1)) >> shift;
         let psg_right = ((psg_sound_right as i32) * ((l.right_volume() as i32) + 1)) >> shift;
         let (mut raw_dma_a, mut raw_dma_b) = self.dma_channels_get_amplitude();
@@ -531,8 +531,8 @@ impl Gba {
         let dma_b_scaled = (dma_b as i32) << h.dma_sound_b_volume();
         let dma_left = dma_a_scaled * (h.dma_sound_a_left() as i32) + dma_b_scaled * (h.dma_sound_b_left() as i32);
         let dma_right = dma_a_scaled * (h.dma_sound_a_right() as i32) + dma_b_scaled * (h.dma_sound_b_right() as i32);
-        let fine_ga = if apu.channel_mask[4] { (1i32 << (h.dma_sound_a_volume() as isize)) as f32 } else { 0.0f32 };
-        let fine_gb = if apu.channel_mask[5] { (1i32 << (h.dma_sound_b_volume() as isize)) as f32 } else { 0.0f32 };
+        let fine_ga = if apu.channel_mask[4] { (1i32 << h.dma_sound_a_volume()) as f32 } else { 0.0f32 };
+        let fine_gb = if apu.channel_mask[5] { (1i32 << h.dma_sound_b_volume()) as f32 } else { 0.0f32 };
         let fine_left =
             fine_a * fine_ga * (h.dma_sound_a_left() as f32) + fine_b * fine_gb * (h.dma_sound_b_left() as f32);
         let fine_right =
@@ -633,8 +633,8 @@ impl Gba {
             self.dma_channels_read(io_addr)
         } else {
             match io_addr {
-                0x80..=0x81 => read(self.apu.soundcnt_l, (io_addr & 1) as isize),
-                0x82..=0x83 => read(self.apu.soundcnt_h, (io_addr & 1) as isize),
+                0x80..=0x81 => read(self.apu.soundcnt_l, (io_addr & 1) as usize),
+                0x82..=0x83 => read(self.apu.soundcnt_h, (io_addr & 1) as usize),
                 0x84 => {
                     self.ch1_settle();
                     let apu = &self.apu;
@@ -645,7 +645,7 @@ impl Gba {
                         | (if apu.channel1.enabled { 0b0001u8 } else { 0u8 })
                 }
                 0x85 | 0x86 | 0x87 => 0u8,
-                0x88..=0x89 => read(self.apu.soundbias, (io_addr & 1) as isize),
+                0x88..=0x89 => read(self.apu.soundbias, (io_addr & 1) as usize),
                 0x8A | 0x8B => 0u8,
                 _ => self.read_open_bus_value(io_addr),
             }
@@ -753,7 +753,7 @@ impl Gba {
                     }
                 }
                 0x85 => {}
-                0x88..=0x89 => write(&mut self.apu.soundbias, value, (io_addr & 1) as isize),
+                0x88..=0x89 => write(&mut self.apu.soundbias, value, (io_addr & 1) as usize),
                 0xA8..=0xAF => {}
                 _ => {}
             }

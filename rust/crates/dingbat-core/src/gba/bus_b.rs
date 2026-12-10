@@ -89,7 +89,7 @@ impl Gba {
                 let c = if self.bus.dma_active {
                     self.rom_access_cycles(address, false, true)
                 } else {
-                    self.rom_fetch_cycles::<false>(address, page as isize)
+                    self.rom_fetch_cycles::<false>(address, page as usize)
                 };
                 self.bus.cycles += c;
                 if self.bus.rom_free_since == self.bus_now() {
@@ -134,7 +134,7 @@ impl Gba {
                 let c = if self.bus.dma_active {
                     self.rom_access_cycles(address, true, true)
                 } else {
-                    self.rom_fetch_cycles::<true>(address, page as isize)
+                    self.rom_fetch_cycles::<true>(address, page as usize)
                 };
                 self.bus.cycles += c;
                 if self.bus.rom_free_since == self.bus_now() {
@@ -440,22 +440,22 @@ impl Gba {
         self.read_half_internal(address)
     }
 
-    pub fn sd_tw_begin(&mut self, a0: u32, n: isize) {
+    pub fn sd_tw_begin(&mut self, a0: u32, n: usize) {
         self.bus.sd_tw_active = true;
         self.bus.sd_tw_start = self.bus_now();
         self.bus.sd_tw_a0 = a0;
         self.bus.sd_tw_n = n;
-        self.bus.sd_tw_pre.resize((2 * n) as usize, 0);
-        self.bus.sd_tw_head.resize((2 * n) as usize, 0);
-        self.bus.sd_tw_tail.resize((2 * n) as usize, 0);
+        self.bus.sd_tw_pre.resize(2 * n, 0);
+        self.bus.sd_tw_head.resize(2 * n, 0);
+        self.bus.sd_tw_tail.resize(2 * n, 0);
         for i in 0..n {
             let v = self.read_byte_internal(a0 + i as u32);
-            self.bus.sd_tw_pre[i as usize] = v;
+            self.bus.sd_tw_pre[i] = v;
             let v = self.read_byte_internal(a0 + 0x630u32 + i as u32);
-            self.bus.sd_tw_pre[(n + i) as usize] = v;
+            self.bus.sd_tw_pre[n + i] = v;
         }
         for i in 0..2 * n {
-            self.bus.sd_tw_head[i as usize] = -1;
+            self.bus.sd_tw_head[i] = -1;
         }
         self.bus.sd_tw_next.clear();
         self.bus.sd_tw_t.clear();
@@ -463,18 +463,18 @@ impl Gba {
     }
 
     #[inline]
-    pub fn sd_tw_rec(&mut self, o: isize, t: isize, v: u8) {
+    pub fn sd_tw_rec(&mut self, o: usize, t: isize, v: u8) {
         let e = self.bus.sd_tw_t.len() as i32;
         self.bus.sd_tw_t.push(t as i32);
         self.bus.sd_tw_v.push(v);
         self.bus.sd_tw_next.push(-1);
-        if self.bus.sd_tw_head[o as usize] < 0 {
-            self.bus.sd_tw_head[o as usize] = e;
+        if self.bus.sd_tw_head[o] < 0 {
+            self.bus.sd_tw_head[o] = e;
         } else {
-            let tail = self.bus.sd_tw_tail[o as usize];
+            let tail = self.bus.sd_tw_tail[o];
             self.bus.sd_tw_next[tail as usize] = e;
         }
-        self.bus.sd_tw_tail[o as usize] = e;
+        self.bus.sd_tw_tail[o] = e;
     }
 
     pub fn sd_tw_word(&mut self, address: u32, word: u32) -> u32 {
@@ -488,18 +488,16 @@ impl Gba {
         };
         for k in 0u32..=3u32 {
             let a = (address & !3u32) + k;
-            let mut o: isize = -1;
             let n = self.bus.sd_tw_n as u32;
-            if a >= self.bus.sd_tw_a0 && a < self.bus.sd_tw_a0 + n {
-                o = (a - self.bus.sd_tw_a0) as isize;
+            let o = if a >= self.bus.sd_tw_a0 && a < self.bus.sd_tw_a0 + n {
+                (a - self.bus.sd_tw_a0) as usize
             } else if a >= self.bus.sd_tw_a0 + 0x630u32 && a < self.bus.sd_tw_a0 + 0x630u32 + n {
-                o = (n + (a - self.bus.sd_tw_a0 - 0x630u32)) as isize;
-            }
-            if o < 0 {
+                (n + (a - self.bus.sd_tw_a0 - 0x630u32)) as usize
+            } else {
                 continue;
-            }
-            let mut v = self.bus.sd_tw_pre[o as usize];
-            let mut e = self.bus.sd_tw_head[o as usize];
+            };
+            let mut v = self.bus.sd_tw_pre[o];
+            let mut e = self.bus.sd_tw_head[o];
             while e >= 0 && self.bus.sd_tw_t[e as usize] as i64 <= dt {
                 v = self.bus.sd_tw_v[e as usize];
                 e = self.bus.sd_tw_next[e as usize];
@@ -715,7 +713,7 @@ impl Gba {
     }
 
     #[inline(never)]
-    pub fn note_store(&mut self, address: u32, width: isize, value: u32) {
+    pub fn note_store(&mut self, address: u32, width: u32, value: u32) {
         if self.scheduler.cycles as i64 + self.bus.cycles as i64 > self.bus.dyn_deadline {
             self.bus.track_changes = false;
             self.cpu.dyn_key = 0;

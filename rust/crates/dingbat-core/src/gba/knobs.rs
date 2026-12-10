@@ -7,11 +7,11 @@ use super::*;
 // PORT: dropped `gba_quirky` / QUIRKY_CORE (`{.push quirky: on.}`, a Nim
 // code-generation switch with no Rust meaning).
 
-pub const CONT_WORDS: isize = 40;
+pub const CONT_WORDS: usize = 40;
 knob!(CONTENTION: bool = true);
 
-pub const WL_VERDICT_SLOTS: isize = 256;
-pub const DYN_REST_SLOTS: isize = 256;
+pub const WL_VERDICT_SLOTS: usize = 256;
+pub const DYN_REST_SLOTS: usize = 256;
 
 knob!(ROM_REFILL_ORDERED: bool = true);
 knob!(BRANCH_COMMIT_WAIT: bool = true);
@@ -64,7 +64,7 @@ knob!(IMM_ACCESS_WAIT: bool = true);
 knob!(IMM_FETCH_WAIT: bool = true);
 knob!(IMM_IDLE_GRANT: bool = true);
 knob!(DMA_REGRAB: isize = 0);
-pub const UNDEF_BANK: isize = 6;
+pub const UNDEF_BANK: usize = 6;
 
 // gba.nim, among the glue procs
 knob!(SKIP_BIOS_PRESCALER_PHASE: isize = 776);

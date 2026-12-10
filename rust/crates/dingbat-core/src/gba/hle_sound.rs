@@ -3,7 +3,6 @@
 //! stay in the Nim file.
 
 use super::*;
-use std::cell::Cell;
 
 pub const SD_IDENT: u32 = 0x68736D53u32; // SoundArea ident when idle ('Smsh')
 pub const SD_INFO_PTR: u32 = 0x03007FF0u32; // BIOS variable: the SoundArea pointer
@@ -40,17 +39,9 @@ pub const SD_MAIN_FRAME_WORDS: isize = 15; // SoundDriverMain's depth below the 
 // Samples per V-blank for rate indices 0-15
 pub const SD_SPV: [u32; 16] = [61857u32, 96, 132, 176, 224, 264, 304, 352, 448, 528, 608, 672, 704, 0xFFFF, 0xFFFF, 31];
 
-thread_local! {
-    // The SWI's start (hle_swi), for register writes placed at the cycle the
-    // real routine makes them.
-    pub static sd_swi_t0: Cell<i64> = const { Cell::new(0) };
-    // The dispatch charge Init, Mode, VSync and VSyncOff still owe.
-    pub static sd_owed: Cell<isize> = const { Cell::new(0) };
-}
-
 impl Gba {
     pub fn sd_settle(&mut self, over: isize) -> isize {
-        sd_owed.set(0);
+        self.sd_owed = 0;
         if over < 0 {
             self.idle(-over);
             return 0;
@@ -59,15 +50,15 @@ impl Gba {
     }
 
     pub fn sd_pay(&mut self) {
-        if sd_owed.get() > 0 {
-            self.idle(sd_owed.get());
+        if self.sd_owed > 0 {
+            self.idle(self.sd_owed);
         }
-        sd_owed.set(0);
+        self.sd_owed = 0;
     }
 
     #[inline]
     pub fn sd_elapsed(&mut self) -> isize {
-        (self.scheduler.cycles as i64 + self.bus.cycles as i64 - sd_swi_t0.get()) as isize
+        (self.scheduler.cycles as i64 + self.bus.cycles as i64 - self.sd_swi_t0) as isize
     }
 
     pub fn sd_at(&mut self, stamp: isize) {
@@ -123,7 +114,7 @@ pub struct SdRate {
     pub cost: isize, // the four divisions' input-dependent part
 }
 
-pub fn sd_rate(index: isize) -> SdRate {
+pub fn sd_rate(index: u32) -> SdRate {
     let mut result = SdRate::default();
     let spv = SD_SPV[(index & 15) as usize];
     result.spv = spv;
@@ -142,7 +133,7 @@ pub fn sd_rate(index: isize) -> SdRate {
 }
 
 impl Gba {
-    pub fn sd_write_rate_fields(&mut self, area: u32, index: isize) -> SdRate {
+    pub fn sd_write_rate_fields(&mut self, area: u32, index: u32) -> SdRate {
         let result = sd_rate(index);
         self.write_byte_internal(area + 0x08, index as u8);
         self.write_word_internal(area + 0x10, result.spv);
@@ -153,11 +144,11 @@ impl Gba {
     }
 
     #[inline]
-    pub fn sd_rate_index(&mut self, routine: u32) -> isize {
+    pub fn sd_rate_index(&mut self, routine: u32) -> u32 {
         match routine {
             1 => 4,
-            2 => self.cpu.r[5] as isize,
-            _ => self.cpu.r[7] as isize,
+            2 => self.cpu.r[5],
+            _ => self.cpu.r[7],
         }
     }
 
@@ -418,7 +409,7 @@ impl Gba {
 
     pub fn sd_init(&mut self) {
         let area = self.cpu.r[0];
-        let e0 = self.sd_elapsed() + sd_owed.get();
+        let e0 = self.sd_elapsed() + self.sd_owed;
         let p = SD_IN_DMA + self.sd_n16x();
         self.sd_at(p);
         self.write_half(0x040000C6u32, 0);
@@ -475,7 +466,7 @@ impl Gba {
         self.write_word_internal(area, SD_IDENT + 1);
         // 143 cycles with no field set; per field, measured over all 16 subsets
         let mut cost = 143 - 82 + 2 * self.sd_x(area, true);
-        let e0 = self.sd_elapsed() + sd_owed.get();
+        let e0 = self.sd_elapsed() + self.sd_owed;
         let mut w = 0isize; // the register writes' own cycles
         // (the D/A write lands after the other fields, the DMA stop after it)
         let mut p = SD_MO_BIAS + self.sd_n16x() + 2 * self.sd_x(area, true);
@@ -507,7 +498,7 @@ impl Gba {
             cost += 12; // + the register write's own cycle
             p += SD_MO_DMA_B - SD_MO_DMA;
         }
-        let index = ((mode >> 16) & 0xF) as isize;
+        let index = (mode >> 16) & 0xF;
         if index == 0 {
             let sp = self.sys_sp();
             self.sd_resid(sp, rsMode, area, 0);
@@ -533,7 +524,7 @@ impl Gba {
         self.sd_clear_buffer(area);
         let x_clear = 792 * self.sd_x(area, true) + 4 * self.sd_x(area, true) + self.sd_x(area, false);
         let d = SD_MODE_CLEAR_END + (cost - (143 - 82)) + x_clear - SD_ENTRY_SKEW - over;
-        self.sd_enter(SD_PH_MODE_A, d, area, index as u32);
+        self.sd_enter(SD_PH_MODE_A, d, area, index);
     }
 
     pub fn sd_vsync(&mut self) {
@@ -554,7 +545,7 @@ impl Gba {
             // are restarted (disable, re-enable: the source reloads)
             let period = self.read_byte_internal(area + 0x0B);
             self.write_byte_internal(area + 4, period);
-            let e0 = self.sd_elapsed() + sd_owed.get();
+            let e0 = self.sd_elapsed() + self.sd_owed;
             let p = SD_VS_DMA + self.sd_n16x() + self.sd_x(area, true) + 4 * self.sd_x(area, false);
             for (i, (a, v)) in
                 [(0x040000C6u32, 0u16), (0x040000D2u32, 0u16), (0x040000C6u32, 0xB600u16), (0x040000D2u32, 0xB600u16)]
@@ -593,7 +584,7 @@ impl Gba {
             return;
         }
         self.write_word_internal(area, ident + 1);
-        let e0 = self.sd_elapsed() + sd_owed.get();
+        let e0 = self.sd_elapsed() + self.sd_owed;
         let p = SD_VO_DMA + self.sd_n16x() + 2 * self.sd_x(area, true);
         self.sd_at(p);
         self.write_half(0x040000C6u32, 0);
@@ -738,7 +729,7 @@ impl Gba {
         let a0 = area + SD_BUF + ((slot as i32) * (spv as i32)) as u32;
         let b0 = a0 + 0x630;
         // the slot's writes, timed, for a sound DMA that drains it meanwhile
-        let n = spv as isize;
+        let n = spv as usize;
         self.sd_tw_begin(a0, n);
         // (the slot multiply takes a cycle more for 256 samples or more)
         // (the SoundInfo reads before the mix: three words, four bytes)
@@ -754,8 +745,8 @@ impl Gba {
                 self.write_byte_internal(b0 + i, 0);
                 self.write_byte_internal(a0 + i, 0);
                 let t = SD_TW_OFF + result + (i / 16) as isize * (12 + 8 * aw);
-                self.sd_tw_rec(n + i as isize, t, 0);
-                self.sd_tw_rec(i as isize, t, 0);
+                self.sd_tw_rec(n + i as usize, t, 0);
+                self.sd_tw_rec(i as usize, t, 0);
             }
             // word stores, 16 bytes of each half per 20 cycles, the 4 or 8 bytes
             // over a multiple of 16 for 2 or 6 more
@@ -776,8 +767,8 @@ impl Gba {
                 self.write_byte_internal(b0 + i, y);
                 self.write_byte_internal(a0 + i, y);
                 let t = SD_TW_OFF + result + i as isize * (22 + 6 * ab);
-                self.sd_tw_rec(n + i as isize, t, y);
-                self.sd_tw_rec(i as isize, t, y);
+                self.sd_tw_rec(n + i as usize, t, y);
+                self.sd_tw_rec(i as usize, t, y);
             }
             // four byte reads and two stores a sample: 28 each (smain.c)
             result += spv as isize * (22 + 6 * ab) - 1;
@@ -991,8 +982,8 @@ impl Gba {
                 // (the channel's first store comes SD_TW_FIRST before the end of its
                 // setup's cost)
                 let tw = SD_TW_OFF + result - (if i == 0 { SD_TW_FIRST } else { 0 });
-                self.sd_tw_rec(n + i as isize, tw, yb as u8);
-                self.sd_tw_rec(i as isize, tw, ya as u8);
+                self.sd_tw_rec(n + i as usize, tw, yb as u8);
+                self.sd_tw_rec(i as usize, tw, ya as u8);
                 outs += 1;
                 if fixed {
                     k = 0;
@@ -1912,7 +1903,7 @@ impl Gba {
                 SD_PH_MODE_A => {
                     let area = self.cpu.r[4];
                     self.write_word_internal(area, SD_IDENT + 1);
-                    let index = self.cpu.r[5] as isize;
+                    let index = self.cpu.r[5];
                     let r = self.sd_write_rate_fields(area, index);
                     self.cpu.r[9] = SD_PH_SFS_B | (2u32 << 8);
                     let x = 4 * self.sd_x(area, true) + 2 * self.sd_x(area, false);
@@ -1925,7 +1916,7 @@ impl Gba {
                 }
                 SD_PH_SFS_A => {
                     let area = self.cpu.r[4];
-                    let index = self.cpu.r[7] as isize;
+                    let index = self.cpu.r[7];
                     let r = self.sd_write_rate_fields(area, index);
                     let d4 = sd_div_cost(280896, r.spv);
                     self.cpu.r[9] = SD_PH_SFS_B;
@@ -1934,12 +1925,12 @@ impl Gba {
                     self.sd_delay(SD_SFS_STOP + r.cost - d4 + x, 4);
                 }
                 SD_PH_SFS_B => {
-                    let r = sd_rate(self.cpu.r[7] as isize);
+                    let r = sd_rate(self.cpu.r[7]);
                     let area = self.cpu.r[4];
                     self.sd_rate_stop(3, r, area);
                 }
                 SFS_B_MODE => {
-                    let r = sd_rate(self.cpu.r[5] as isize);
+                    let r = sd_rate(self.cpu.r[5]);
                     let area = self.cpu.r[4];
                     self.sd_rate_stop(2, r, area);
                 }

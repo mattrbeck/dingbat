@@ -1650,8 +1650,8 @@ pub struct TrailerClock {
 #[derive(Clone, Copy, Default)]
 pub struct Pipeline {
     pub buffer: [u32; 2],
-    pub pos: isize,
-    pub size: isize,
+    pub pos: usize,
+    pub size: usize,
 }
 
 // ---- Storage (storage.nim, storage/*.nim) ----
@@ -1722,7 +1722,7 @@ pub use EepromSize::*;
 
 #[derive(Clone, Copy, Default)]
 pub struct EepromBuffer {
-    pub size: isize,
+    pub size: usize,
     pub value: u64,
 }
 
@@ -1733,9 +1733,9 @@ pub struct EEPROM {
     pub state: u32,
     pub buffer: EepromBuffer,
     pub address: u32,
-    pub ignored_reads: isize,
-    pub read_bits: isize,
-    pub wrote_bits: isize,
+    pub ignored_reads: usize,
+    pub read_bits: usize,
+    pub wrote_bits: usize,
     pub busy_until: CycleCount,
 }
 
@@ -1863,7 +1863,7 @@ pub enum SioDriverKind {
     /// `LoopbackSioDriver`: SO wired to SI.
     Loopback,
     /// link.nim `LockstepSioDriver` (`id`: cable position, 0 = multi parent).
-    Lockstep { id: isize },
+    Lockstep { id: usize },
     /// netcore.nim `RemoteSioDriver`.
     Remote,
 }
@@ -1937,7 +1937,7 @@ pub struct DMA {
     pub chained: bool,
     pub irq_after_burst: bool,
     pub irq_was_set: bool,
-    pub current_priority: isize,
+    pub current_priority: usize,
     pub video_active: bool,
 }
 
@@ -1950,7 +1950,7 @@ pub use RtcState::*;
 
 #[derive(Clone, Copy, Default)]
 pub struct RtcBuffer {
-    pub size: isize,
+    pub size: usize,
     pub value: u64,
 }
 
@@ -1960,7 +1960,7 @@ pub struct RTC {
     pub sio: bool,
     pub cs: bool,
     pub state: RtcState,
-    pub reg: isize,
+    pub reg: usize,
     pub buffer: RtcBuffer,
     pub status: u8,
     pub irq: bool,
@@ -2099,7 +2099,7 @@ pub struct Bus {
     pub sd_tw_active: bool,
     pub sd_tw_start: CycleCount,
     pub sd_tw_a0: u32,
-    pub sd_tw_n: isize,
+    pub sd_tw_n: usize,
     pub sd_tw_pre: Vec<u8>,
     pub sd_tw_head: Vec<i32>,
     pub sd_tw_tail: Vec<i32>,
@@ -2172,24 +2172,24 @@ pub use WLInstrKind::*;
 /// Nim `WLTables = ref object`, owned by `CPU.wlt`.
 #[derive(Clone)]
 pub struct WLTables {
-    pub verdict_key: [u32; WL_VERDICT_SLOTS as usize],
-    pub verdict: [u8; WL_VERDICT_SLOTS as usize],
-    pub verdict_load: [u32; WL_VERDICT_SLOTS as usize],
+    pub verdict_key: [u32; WL_VERDICT_SLOTS],
+    pub verdict: [WlVerdict; WL_VERDICT_SLOTS],
+    pub verdict_load: [u32; WL_VERDICT_SLOTS],
     /// WL_VERDICT_SLOTS entries (8 KiB, so a Vec).
     pub verdict_body: Vec<[u8; 32]>,
-    pub rest_key: [u32; DYN_REST_SLOTS as usize],
-    pub rest: [i32; DYN_REST_SLOTS as usize],
+    pub rest_key: [u32; DYN_REST_SLOTS],
+    pub rest: [i32; DYN_REST_SLOTS],
 }
 
 impl Default for WLTables {
     fn default() -> Self {
         WLTables {
-            verdict_key: [0; WL_VERDICT_SLOTS as usize],
-            verdict: [0; WL_VERDICT_SLOTS as usize],
-            verdict_load: [0; WL_VERDICT_SLOTS as usize],
-            verdict_body: vec![[0u8; 32]; WL_VERDICT_SLOTS as usize],
-            rest_key: [0; DYN_REST_SLOTS as usize],
-            rest: [0; DYN_REST_SLOTS as usize],
+            verdict_key: [0; WL_VERDICT_SLOTS],
+            verdict: [WlVerdict::Accept; WL_VERDICT_SLOTS],
+            verdict_load: [0; WL_VERDICT_SLOTS],
+            verdict_body: vec![[0u8; 32]; WL_VERDICT_SLOTS],
+            rest_key: [0; DYN_REST_SLOTS],
+            rest: [0; DYN_REST_SLOTS],
         }
     }
 }
@@ -2437,7 +2437,7 @@ pub struct PPU {
     pub bg_enable_cycle: [i32; 4],
     pub walk_bgs: [i8; 4],
     pub walk_prios: [i8; 4],
-    pub walk_n: isize,
+    pub walk_n: usize,
     pub line_enables: [u16; 240],
     pub line_effects: [bool; 240],
     pub line_sprite_blend: bool,
@@ -2452,12 +2452,12 @@ pub struct PPU {
     pub disable_uniform_window: bool,
     pub cont_regs_stale: bool,
     pub cont_bg_key: u32,
-    pub cont_bg: [u32; CONT_WORDS as usize],
+    pub cont_bg: [u32; CONT_WORDS],
     pub cont_pram_key: u32,
-    pub cont_pram: [u32; CONT_WORDS as usize],
+    pub cont_pram: [u32; CONT_WORDS],
     pub cont_obj_key: i64,
-    pub cont_objv: [u32; CONT_WORDS as usize],
-    pub cont_oam: [u32; CONT_WORDS as usize],
+    pub cont_objv: [u32; CONT_WORDS],
+    pub cont_oam: [u32; CONT_WORDS],
 }
 
 impl Default for PPU {
@@ -2521,12 +2521,12 @@ impl Default for PPU {
             disable_uniform_window: false,
             cont_regs_stale: false,
             cont_bg_key: 0,
-            cont_bg: [0; CONT_WORDS as usize],
+            cont_bg: [0; CONT_WORDS],
             cont_pram_key: 0,
-            cont_pram: [0; CONT_WORDS as usize],
+            cont_pram: [0; CONT_WORDS],
             cont_obj_key: 0,
-            cont_objv: [0; CONT_WORDS as usize],
-            cont_oam: [0; CONT_WORDS as usize],
+            cont_objv: [0; CONT_WORDS],
+            cont_oam: [0; CONT_WORDS],
         }
     }
 }
@@ -2544,8 +2544,8 @@ pub type Channel4 = PsgNoise;
 #[derive(Clone, Default)]
 pub struct DMAChannels {
     pub fifos: [[i8; 32]; 2],
-    pub positions: [isize; 2],
-    pub sizes: [isize; 2],
+    pub positions: [usize; 2],
+    pub sizes: [usize; 2],
     pub latches: [i16; 2],
     pub hist: [[i16; 4]; 2],
     pub last_update_cycle: [i64; 2],
@@ -2564,7 +2564,7 @@ pub struct APU {
     pub sound_enabled: bool,
     pub soundbias: SOUNDBIAS,
     pub buffer: Vec<i16>,
-    pub buffer_pos: isize,
+    pub buffer_pos: usize,
     pub frame_sequencer_stage: isize,
     pub first_half_of_length_period: bool,
     pub power_on_at: CycleCount,
@@ -2631,7 +2631,7 @@ pub struct Mp2kSampler {
     pub src_index: u32,
     pub phase_frac: f32,
     pub taps: [f32; 128],
-    pub tap_base: i32,
+    pub tap_base: usize,
     pub tap_i: u32,
     pub ended: bool,
     pub vol_l: f32,
@@ -2673,6 +2673,19 @@ impl Default for Mp2kSampler {
             chk_off: 0,
         }
     }
+}
+
+/// Which sound FIFOs the driver's DMA feeds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(u8)]
+pub enum Mp2kMono {
+    /// Both, or neither: stereo.
+    #[default]
+    Stereo = 0,
+    /// FIFO A only.
+    FifoA = 1,
+    /// FIFO B only.
+    FifoB = 2,
 }
 
 /// Nim `Mp2kHle = ref object`, held as `gba.mp2k: Option<Box<Mp2kHle>>`.
@@ -2728,8 +2741,8 @@ pub struct Mp2kHle {
     pub pend_period: isize,
     pub pend_spv: isize,
     pub pend_cnt: isize,
-    pub pend_maxc: isize,
-    pub pend_mono: isize,
+    pub pend_maxc: usize,
+    pub pend_mono: Mp2kMono,
     pub pend_dma_src: u32,
     pub predict: bool,
     pub pred_ok: isize,
@@ -2772,7 +2785,7 @@ pub struct Mp2kHle {
     pub frame_n: isize,
     pub fifo_target: isize,
     pub fifo_primed: bool,
-    pub mono_mode: isize,
+    pub mono_mode: Mp2kMono,
     pub fifo_foreign: bool,
     pub foreign_streak: isize,
     pub fifo_cpu_bytes: isize,
@@ -2852,7 +2865,7 @@ impl Default for Mp2kHle {
             pend_spv: 0,
             pend_cnt: 0,
             pend_maxc: 0,
-            pend_mono: 0,
+            pend_mono: Mp2kMono::Stereo,
             pend_dma_src: 0,
             predict: false,
             pred_ok: 0,
@@ -2895,7 +2908,7 @@ impl Default for Mp2kHle {
             frame_n: 0,
             fifo_target: 0,
             fifo_primed: false,
-            mono_mode: 0,
+            mono_mode: Mp2kMono::Stereo,
             fifo_foreign: false,
             foreign_streak: 0,
             fifo_cpu_bytes: 0,
@@ -2973,7 +2986,7 @@ pub use GsRevModel::*;
 #[derive(Clone, Default)]
 pub struct GsBonHle {
     pub engaged: bool,
-    pub build: isize,
+    pub build: usize,
     pub fp_addr: u32,
     pub hook_addr: u32,
     pub sound_info: u32,
@@ -3067,6 +3080,11 @@ pub struct Gba {
     // sample leaves the audio queue alone. Set only by a rollback session
     // with `mute_replays` (gba/rollback.rs), for its replays. Not saved.
     pub replay_mute: bool,
+    /// The SWI's start (hle_swi), for register writes the sound driver HLE
+    /// places at the cycle the real routine makes them. Not saved.
+    pub sd_swi_t0: i64,
+    /// The dispatch charge Init, Mode, VSync and VSyncOff still owe. Not saved.
+    pub sd_owed: isize,
 }
 
 impl Gba {

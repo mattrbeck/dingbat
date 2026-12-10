@@ -152,7 +152,7 @@ impl Gba {
     }
 }
 
-pub fn rtc_register_bytes(reg: isize) -> isize {
+pub fn rtc_register_bytes(reg: usize) -> usize {
     match reg {
         1 => 1, // CONTROL
         2 => 7, // DATE_TIME
@@ -207,12 +207,12 @@ impl Gba {
         for (i, &b) in bytes.iter().enumerate() {
             rtc.buffer.value = rtc.buffer.value | ((b as u64) << (8 * i));
         }
-        rtc.buffer.size = 8 * bytes.len() as isize;
+        rtc.buffer.size = 8 * bytes.len();
         rtc.sio = true;
         // PORT: dropped when defined(rtc_trace)
     }
 
-    pub fn rtc_written_byte(&mut self, i: isize) -> u8 {
+    pub fn rtc_written_byte(&mut self, i: usize) -> u8 {
         ((self.bus.gpio.rtc.buffer.value >> (8 * i)) & 0xFFu64) as u8
     }
 
@@ -256,7 +256,7 @@ impl Gba {
                 // DATE_TIME: year, month, day, weekday, hour, minute, second
                 let mut b = [0u8; 7];
                 for i in 0..=6 {
-                    b[i] = self.rtc_written_byte(i as isize);
+                    b[i] = self.rtc_written_byte(i);
                 }
                 let status = self.bus.gpio.rtc.status;
                 let (cal, wday) =
@@ -267,7 +267,7 @@ impl Gba {
                 // TIME: hour, minute, second on the current date
                 let mut b = [0u8; 3];
                 for i in 0..=2 {
-                    b[i] = self.rtc_written_byte(i as isize);
+                    b[i] = self.rtc_written_byte(i);
                 }
                 let now = self.rtc_calendar_now();
                 let c = from_calendar_seconds(now);
@@ -317,7 +317,7 @@ impl Gba {
         if (cmd >> 4) != 0b0110u8 {
             return; // not a command: the next eight bits are
         }
-        rtc.reg = ((cmd >> 1) & 7u8) as isize;
+        rtc.reg = ((cmd >> 1) & 7u8) as usize;
         // PORT: dropped when defined(rtc_trace)
         if rtc.reg == 0 || rtc.reg == 6 {
             // Strobes take no parameter in either direction
@@ -372,7 +372,7 @@ impl Gba {
         if rtc.state != rtcReading {
             return;
         }
-        let top = rtc.buffer.size - 1;
+        let top = rtc.buffer.size.wrapping_sub(1);
         if pulled_low {
             rtc.buffer.value = rtc.buffer.value & !(1u64 << top);
         }

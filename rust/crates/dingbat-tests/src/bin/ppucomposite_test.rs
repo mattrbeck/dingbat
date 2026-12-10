@@ -263,7 +263,7 @@ fn test_blend_hardware_values(emu: &mut Gba) {
             emu.ppu_write(0x054, e1 as u8);
         }
         let grey = |v: isize| -> u16 { (v | (v << 5) | (v << 10)) as u16 };
-        let got = emu.blend_colors(grey(t), grey(b), mode);
+        let got = emu.blend_colors(grey(t), grey(b), mode as u16);
         if got != grey(want) {
             bad.push(format!("({}, {}, {}, {}, {}) -> {} want {}", mode, e1, e2, t, b, got as isize & 0x1F, want));
         }
@@ -1277,7 +1277,7 @@ fn ref_pixel(gba: &mut Gba, col: isize, path: &mut RefPath) -> u16 {
         }
         if mode == 2 || mode == 3 {
             *path = rpShade;
-            return gba.blend_colors(top.color, 0, mode);
+            return gba.blend_colors(top.color, 0, mode as u16);
         }
     }
     top.color

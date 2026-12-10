@@ -22,40 +22,40 @@ pub const MP2K_IDENT_IDLE: u32 = 0x68736D53;
 pub const MP2K_IDENT_LOCK: u32 = 0x68736D54;
 pub const MP2K_IDENT_IDLE_VOFF: u32 = 0x68736D5D;
 pub const MP2K_IDENT_LOCK_VOFF: u32 = 0x68736D5E;
-pub const MP2K_MAX_CHANNELS: isize = 12;
+pub const MP2K_MAX_CHANNELS: usize = 12;
 pub const MP2K_PCM_HALF: u32 = 1584;
 pub const MP2K_HOOK_STALE_MAX: i32 = 4;
 
 // SoundChannel field offsets
-pub const SC_STATUS: isize = 0x00;
-pub const SC_TYPE: isize = 0x01;
-pub const SC_VOL_R: isize = 0x02;
-pub const SC_VOL_L: isize = 0x03;
-pub const SC_ATTACK: isize = 0x04;
-pub const SC_DECAY: isize = 0x05;
-pub const SC_SUSTAIN: isize = 0x06;
-pub const SC_RELEASE: isize = 0x07;
-pub const SC_ENV_VOL: isize = 0x09;
-pub const SC_ECHO_VOL: isize = 0x0C;
-pub const SC_ECHO_LEN: isize = 0x0D;
-pub const SC_ENV_VR: isize = 0x0A;
-pub const SC_ENV_VL: isize = 0x0B;
-pub const SC_COUNT: isize = 0x18;
-pub const SC_FREQ: isize = 0x20;
-pub const SC_WAVE: isize = 0x24;
-pub const SC_SIZE: isize = 64;
+pub const SC_STATUS: u32 = 0x00;
+pub const SC_TYPE: u32 = 0x01;
+pub const SC_VOL_R: u32 = 0x02;
+pub const SC_VOL_L: u32 = 0x03;
+pub const SC_ATTACK: u32 = 0x04;
+pub const SC_DECAY: u32 = 0x05;
+pub const SC_SUSTAIN: u32 = 0x06;
+pub const SC_RELEASE: u32 = 0x07;
+pub const SC_ENV_VOL: u32 = 0x09;
+pub const SC_ECHO_VOL: u32 = 0x0C;
+pub const SC_ECHO_LEN: u32 = 0x0D;
+pub const SC_ENV_VR: u32 = 0x0A;
+pub const SC_ENV_VL: u32 = 0x0B;
+pub const SC_COUNT: u32 = 0x18;
+pub const SC_FREQ: u32 = 0x20;
+pub const SC_WAVE: u32 = 0x24;
+pub const SC_SIZE: u32 = 64;
 
 // SoundInfo field offsets
-pub const SI_MAGIC: isize = 0x00;
-pub const SI_DMA_COUNTER: isize = 0x04;
-pub const SI_REVERB: isize = 0x05;
-pub const SI_MAX_CHANS: isize = 0x06;
-pub const SI_MASTER_VOL: isize = 0x07;
-pub const SI_DMA_PERIOD: isize = 0x0B;
-pub const SI_SPV: isize = 0x10;
-pub const SI_PCM_RATE: isize = 0x14;
-pub const SI_CHANNELS: isize = 0x50;
-pub const SI_PCM_BUFFER: isize = 0x350;
+pub const SI_MAGIC: u32 = 0x00;
+pub const SI_DMA_COUNTER: u32 = 0x04;
+pub const SI_REVERB: u32 = 0x05;
+pub const SI_MAX_CHANS: u32 = 0x06;
+pub const SI_MASTER_VOL: u32 = 0x07;
+pub const SI_DMA_PERIOD: u32 = 0x0B;
+pub const SI_SPV: u32 = 0x10;
+pub const SI_PCM_RATE: u32 = 0x14;
+pub const SI_CHANNELS: u32 = 0x50;
+pub const SI_PCM_BUFFER: u32 = 0x350;
 
 // channel.type bits
 pub const TYPE_CGB: u8 = 0x07;
@@ -74,9 +74,9 @@ pub const CH_ON: u8 = 0xC7;
 
 pub const BDPCM_LUT: [i8; 16] = {
     let mut t = [0i8; 16];
-    let mut n: isize = 0;
+    let mut n: usize = 0;
     while n < 16 {
-        t[n as usize] = if n < 8 { (n * n) as i8 } else { (-((16 - n) * (16 - n))) as i8 };
+        t[n] = if n < 8 { (n * n) as i8 } else { (-(((16 - n) * (16 - n)) as isize)) as i8 };
         n += 1;
     }
     t
@@ -92,24 +92,33 @@ pub const MP2K_FIFO_GUARD: isize = 16;
 pub const MP2K_FIFO_PIPELINE: f32 = 3.5f32;
 pub const MP2K_FIFO_PIPELINE_FAST: f32 = 2.0f32;
 pub const MP2K_FIFO_FAST_RATE: f32 = 35000.0f32;
-pub const MP2K_TAPS: isize = 64;
-pub const MP2K_TAP_BUF: isize = 128;
-pub const MP2K_TAP_OFF: isize = 31;
+pub const MP2K_TAPS: usize = 64;
+pub const MP2K_TAP_BUF: usize = 128;
+pub const MP2K_TAP_OFF: usize = 31;
 pub const MP2K_SINC_HALF: f32 = 8.0f32;
 pub const MP2K_SINC_MAX_STEP: f32 = 4.0f32;
 pub const MP2K_SINC_CUTOFF: f32 = 0.46f32;
-pub const MP2K_SINC_RES: isize = 512;
+pub const MP2K_SINC_RES: usize = 512;
 pub const MP2K_FIFO_REFILL: u32 = 16;
 
-pub const MP2K_SINC_PHASE_TAPS: isize = 2 * (MP2K_SINC_HALF as isize);
-
-thread_local! {
-    pub static mp2kSincProto: RefCell<[f32; (MP2K_SINC_HALF as usize) * (MP2K_SINC_RES as usize) + 2]> =
-        const { RefCell::new([0.0f32; (MP2K_SINC_HALF as usize) * (MP2K_SINC_RES as usize) + 2]) };
-    pub static mp2kSincPhase: RefCell<[f32; (MP2K_SINC_RES as usize) * (MP2K_SINC_PHASE_TAPS as usize)]> =
-        const { RefCell::new([0.0f32; (MP2K_SINC_RES as usize) * (MP2K_SINC_PHASE_TAPS as usize)]) };
-    pub static mp2kSincReady: Cell<bool> = const { Cell::new(false) };
+/// How a voice reads between source samples.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mp2kInterp {
+    Cubic,
+    Linear,
+    Hold,
+    Sinc,
 }
+
+pub const MP2K_SINC_PHASE_TAPS: usize = 2 * (MP2K_SINC_HALF as usize);
+
+/// The windowed-sinc prototype and its per-phase normalised rows.
+pub struct Mp2kSinc {
+    pub proto: Vec<f32>,
+    pub phase: Vec<f32>,
+}
+
+pub static MP2K_SINC: std::sync::LazyLock<Mp2kSinc> = std::sync::LazyLock::new(make_sinc_table);
 
 /// Nim `min(x, y)` on float32 (system/comparisons.nim).
 #[inline(always)]
@@ -135,67 +144,63 @@ pub fn mp2k_fclamp(x: f32, a: f32, b: f32) -> f32 {
     x
 }
 
-pub fn build_sinc_table() {
-    if mp2kSincReady.get() {
-        return;
+fn make_sinc_table() -> Mp2kSinc {
+    let mut proto = vec![0.0f32; (MP2K_SINC_HALF as usize) * MP2K_SINC_RES + 2];
+    let mut phase = vec![0.0f32; MP2K_SINC_RES * MP2K_SINC_PHASE_TAPS];
+    // PORT: Nim folds float64(MP2K_SINC_CUTOFF) at compile time from the
+    // const's unrounded 0.46, not the float32 0.46'f32 (the C reads fc = 0.92).
+    let fc = 2.0 * 0.46f64;
+    for i in 0..proto.len() {
+        let x = (i as f64) / (MP2K_SINC_RES as f64);
+        let arg = core::f64::consts::PI * fc * x;
+        let sinc = if arg.abs() < 1e-9 { 1.0 } else { arg.sin() / arg };
+        let wn = if x >= (MP2K_SINC_HALF as f64) {
+            0.0
+        } else {
+            0.5 + 0.5 * (core::f64::consts::PI * x / (MP2K_SINC_HALF as f64)).cos()
+        };
+        proto[i] = (fc * sinc * wn) as f32;
     }
-    mp2kSincProto.with(|pr| {
-        mp2kSincPhase.with(|ph| {
-            let mut proto = pr.borrow_mut();
-            let mut phase = ph.borrow_mut();
-            // PORT: Nim folds float64(MP2K_SINC_CUTOFF) at compile time from the
-            // const's unrounded 0.46, not the float32 0.46'f32 (the C reads fc = 0.92).
-            let fc = 2.0 * 0.46f64;
-            for i in 0..proto.len() {
-                let x = (i as f64) / (MP2K_SINC_RES as f64);
-                let arg = core::f64::consts::PI * fc * x;
-                let sinc = if arg.abs() < 1e-9 { 1.0 } else { arg.sin() / arg };
-                let wn = if x >= (MP2K_SINC_HALF as f64) {
-                    0.0
-                } else {
-                    0.5 + 0.5 * (core::f64::consts::PI * x / (MP2K_SINC_HALF as f64)).cos()
-                };
-                proto[i] = (fc * sinc * wn) as f32;
-            }
-            const H: isize = MP2K_SINC_HALF as isize;
-            for p in 0..MP2K_SINC_RES {
-                let mut wsum = 0.0f32;
-                let row = p * MP2K_SINC_PHASE_TAPS;
-                for j in 0..MP2K_SINC_PHASE_TAPS {
-                    let off = j - (H - 1);
-                    let dist = if off <= 0 { (-off) * MP2K_SINC_RES + p } else { off * MP2K_SINC_RES - p };
-                    let w = proto[dist as usize];
-                    phase[(row + j) as usize] = w;
-                    wsum += w;
-                }
-                let inv = 1.0f32 / wsum;
-                for j in 0..MP2K_SINC_PHASE_TAPS {
-                    phase[(row + j) as usize] *= inv;
-                }
-            }
-        })
-    });
-    mp2kSincReady.set(true);
+    const H: usize = MP2K_SINC_HALF as usize;
+    for p in 0..MP2K_SINC_RES {
+        let mut wsum = 0.0f32;
+        let row = p * MP2K_SINC_PHASE_TAPS;
+        for j in 0..MP2K_SINC_PHASE_TAPS {
+            let dist = if j <= H - 1 { (H - 1 - j) * MP2K_SINC_RES + p } else { (j - (H - 1)) * MP2K_SINC_RES - p };
+            let w = proto[dist];
+            phase[row + j] = w;
+            wsum += w;
+        }
+        let inv = 1.0f32 / wsum;
+        for j in 0..MP2K_SINC_PHASE_TAPS {
+            phase[row + j] *= inv;
+        }
+    }
+    Mp2kSinc { proto, phase }
+}
+
+pub fn build_sinc_table() {
+    std::sync::LazyLock::force(&MP2K_SINC);
 }
 
 /// Nim `dot4(taps: ptr UncheckedArray[float32]; t0; w: ptr UncheckedArray[float32]; w0, n)`.
 #[inline]
-pub fn dot4(taps: &[f32], t0: isize, w: &[f32], w0: isize, n: isize) -> f32 {
+pub fn dot4(taps: &[f32], t0: usize, w: &[f32], w0: usize, n: usize) -> f32 {
     let mut a0 = 0.0f32;
     let mut a1 = 0.0f32;
     let mut a2 = 0.0f32;
     let mut a3 = 0.0f32;
-    let mut j: isize = 0;
+    let mut j: usize = 0;
     while j + 4 <= n {
-        a0 += taps[(t0 + j) as usize] * w[(w0 + j) as usize];
-        a1 += taps[(t0 + j + 1) as usize] * w[(w0 + j + 1) as usize];
-        a2 += taps[(t0 + j + 2) as usize] * w[(w0 + j + 2) as usize];
-        a3 += taps[(t0 + j + 3) as usize] * w[(w0 + j + 3) as usize];
+        a0 += taps[t0 + j] * w[w0 + j];
+        a1 += taps[t0 + j + 1] * w[w0 + j + 1];
+        a2 += taps[t0 + j + 2] * w[w0 + j + 2];
+        a3 += taps[t0 + j + 3] * w[w0 + j + 3];
         j += 4;
     }
     let mut acc = (a0 + a1) + (a2 + a3);
     while j < n {
-        acc += taps[(t0 + j) as usize] * w[(w0 + j) as usize];
+        acc += taps[t0 + j] * w[w0 + j];
         j += 1;
     }
     acc
@@ -205,40 +210,38 @@ impl Mp2kSampler {
     #[inline]
     pub fn sinc_sample(&self, step: f32) -> f32 {
         let frac = self.phase_frac;
-        let tb = self.tap_base as isize;
+        let tb = self.tap_base;
         let taps: &[f32] = &self.taps[..];
         if step <= 1.0f32 {
-            let row = ((frac * (MP2K_SINC_RES as f32)) as isize) * MP2K_SINC_PHASE_TAPS;
-            let t0 = tb + MP2K_TAP_OFF - ((MP2K_SINC_HALF as isize) - 1);
-            return mp2kSincPhase.with(|ph| dot4(taps, t0, &ph.borrow()[..], row, MP2K_SINC_PHASE_TAPS));
+            let row = ((frac * (MP2K_SINC_RES as f32)) as usize) * MP2K_SINC_PHASE_TAPS;
+            let t0 = tb + MP2K_TAP_OFF - ((MP2K_SINC_HALF as usize) - 1);
+            return dot4(taps, t0, &MP2K_SINC.phase[..], row, MP2K_SINC_PHASE_TAPS);
         }
         let st = mp2k_fmin(step, MP2K_SINC_MAX_STEP);
         let inv = 1.0f32 / st;
         let half = MP2K_SINC_HALF * st;
         let sc = inv * (MP2K_SINC_RES as f32);
-        let nl = (((half - frac) as isize) + 1).min(MP2K_TAP_OFF + 1);
-        let nr = ((half + frac) as isize).min(MP2K_TAPS - 1 - MP2K_TAP_OFF);
-        let mut w = [0.0f32; MP2K_TAPS as usize];
+        let nl = (((half - frac) as isize) + 1).min(MP2K_TAP_OFF as isize + 1) as usize;
+        let nr = ((half + frac) as isize).min((MP2K_TAPS - 1 - MP2K_TAP_OFF) as isize) as usize;
+        let mut w = [0.0f32; MP2K_TAPS];
         let mut wsum = 0.0f32;
         let mut x = frac * sc;
-        mp2kSincProto.with(|pr| {
-            let proto = pr.borrow();
-            for j in 0..nl {
-                let v = proto[(x as isize) as usize];
-                w[(nl - 1 - j) as usize] = v;
-                wsum += v;
-                x += sc;
-            }
-            x = (1.0f32 - frac) * sc;
-            for j in 0..nr {
-                let v = proto[(x as isize) as usize];
-                w[(nl + j) as usize] = v;
-                wsum += v;
-                x += sc;
-            }
-        });
+        let proto = &MP2K_SINC.proto;
+        for j in 0..nl {
+            let v = proto[(x as isize) as usize];
+            w[nl - 1 - j] = v;
+            wsum += v;
+            x += sc;
+        }
+        x = (1.0f32 - frac) * sc;
+        for j in 0..nr {
+            let v = proto[(x as isize) as usize];
+            w[nl + j] = v;
+            wsum += v;
+            x += sc;
+        }
         let acc = dot4(taps, tb + MP2K_TAP_OFF + 1 - nl, &w[..], 0, nl + nr);
-        if wsum > 1e-6f32 { acc / wsum } else { self.taps[(tb + MP2K_TAP_OFF) as usize] }
+        if wsum > 1e-6f32 { acc / wsum } else { self.taps[tb + MP2K_TAP_OFF] }
     }
 }
 
@@ -369,16 +372,16 @@ impl Gba {
         let base = blk * BDPCM_BLOCK_BYTES;
         let mut acc = (self.wave_u8(s, rmask, base) as i8) as isize;
         s.blk[0] = acc as i8;
-        let mut n: isize = 1;
+        let mut n: usize = 1;
         for k in 1u32..=32u32 {
             let d = self.wave_u8(s, rmask, base + k);
             if k > 1u32 {
                 acc = ((((acc + BDPCM_LUT[(d >> 4) as usize] as isize) & 0xFF) as u8) as i8) as isize;
-                s.blk[n as usize] = acc as i8;
+                s.blk[n] = acc as i8;
                 n += 1;
             }
             acc = ((((acc + BDPCM_LUT[(d & 0x0F) as usize] as isize) & 0xFF) as u8) as i8) as isize;
-            s.blk[n as usize] = acc as i8;
+            s.blk[n] = acc as i8;
             n += 1;
         }
         s.blk_index = blk;
@@ -400,7 +403,7 @@ impl Gba {
     pub fn mp2k_state_loaded(&mut self) {
         let m = self.mp2k.as_deref_mut().expect("gba.mp2k is nil");
         for i in 0..MP2K_MAX_CHANNELS {
-            m.samplers[i as usize] = Mp2kSampler::default();
+            m.samplers[i] = Mp2kSampler::default();
         }
         m.pend_valid = false;
         m.armed = false;
@@ -451,7 +454,7 @@ impl Gba {
         m.hook_stale = 0;
     }
 
-    pub fn fifo_topology(&mut self, m: &mut Mp2kHle) -> isize {
+    pub fn fifo_topology(&mut self, m: &mut Mp2kHle) -> Mp2kMono {
         let mut fed_a = false;
         let mut fed_b = false;
         for c in 1..=2usize {
@@ -464,55 +467,55 @@ impl Gba {
             }
         }
         if fed_a && !fed_b {
-            1
+            Mp2kMono::FifoA
         } else if fed_b && !fed_a {
-            2
+            Mp2kMono::FifoB
         } else {
-            0
+            Mp2kMono::Stereo
         }
     }
 
     pub fn timer_play_rate(&mut self, m: &mut Mp2kHle) -> f32 {
         let nominal = m.pcm_sample_rate.max(1) as f32;
-        let t = (if m.mono_mode == 2 {
+        let t = (if m.mono_mode == Mp2kMono::FifoB {
             self.apu.soundcnt_h.dma_sound_b_timer()
         } else {
             self.apu.soundcnt_h.dma_sound_a_timer()
-        }) as isize;
-        let tc = self.timer.tmcnt[t as usize];
+        }) as usize;
+        let tc = self.timer.tmcnt[t];
         if !tc.enable() || tc.cascade() {
             return nominal;
         }
         const PRESCALE: [isize; 4] = [1, 64, 256, 1024];
-        let cycles = (65536 - self.timer.tmd[t as usize] as isize) * PRESCALE[tc.frequency() as usize];
+        let cycles = (65536 - self.timer.tmd[t] as isize) * PRESCALE[tc.frequency() as usize];
         let r = (CPU_CLOCK_SPEED as f32) / (cycles as f32);
         if (r - nominal).abs() > nominal * 0.01f32 { nominal } else { r }
     }
 
     pub fn snapshot_pass(&mut self, m: &mut Mp2kHle, sound_info: u32) {
-        let mut maxc = self.rd8(sound_info + SI_MAX_CHANS as u32) as isize;
+        let mut maxc = self.rd8(sound_info + SI_MAX_CHANS) as usize;
         if maxc > MP2K_MAX_CHANNELS {
             maxc = MP2K_MAX_CHANNELS;
         }
         m.pend_maxc = maxc;
         for i in 0..MP2K_MAX_CHANNELS {
-            let p = &mut m.pend[i as usize];
+            let p = &mut m.pend[i];
             if i >= maxc {
                 p.status = 0;
                 continue;
             }
-            let base = sound_info + (SI_CHANNELS + i * SC_SIZE) as u32;
-            p.status = self.rd8(base + SC_STATUS as u32);
-            p.ctype = self.rd8(base + SC_TYPE as u32);
-            p.wave = self.rd32(base + SC_WAVE as u32);
-            p.freq = self.rd32(base + SC_FREQ as u32);
-            p.ct = self.rd32(base + SC_COUNT as u32);
+            let base = sound_info + (SI_CHANNELS + i as u32 * SC_SIZE);
+            p.status = self.rd8(base + SC_STATUS);
+            p.ctype = self.rd8(base + SC_TYPE);
+            p.wave = self.rd32(base + SC_WAVE);
+            p.freq = self.rd32(base + SC_FREQ);
+            p.ct = self.rd32(base + SC_COUNT);
         }
-        m.pend_reverb = self.rd8(sound_info + SI_REVERB as u32);
-        m.pend_rate = self.rd32(sound_info + SI_PCM_RATE as u32).min(0x7FFFFFFFu32) as isize;
-        m.pend_period = self.rd8(sound_info + SI_DMA_PERIOD as u32) as isize;
-        m.pend_spv = self.rd16(sound_info + SI_SPV as u32) as isize;
-        m.pend_cnt = self.rd8(sound_info + SI_DMA_COUNTER as u32) as isize;
+        m.pend_reverb = self.rd8(sound_info + SI_REVERB);
+        m.pend_rate = self.rd32(sound_info + SI_PCM_RATE).min(0x7FFFFFFFu32) as isize;
+        m.pend_period = self.rd8(sound_info + SI_DMA_PERIOD) as isize;
+        m.pend_spv = self.rd16(sound_info + SI_SPV) as isize;
+        m.pend_cnt = self.rd8(sound_info + SI_DMA_COUNTER) as isize;
         if m.pend_rate != m.cnt_rate || m.pend_spv != m.cnt_spv {
             m.cnt_rate = m.pend_rate;
             m.cnt_spv = m.pend_spv;
@@ -532,22 +535,22 @@ impl Gba {
         m.pend_dma_src = self.dma.src[1];
         m.pend_valid = true;
         if m.predict {
-            let master = self.rd8(sound_info + SI_MASTER_VOL as u32) as isize + 1;
+            let master = self.rd8(sound_info + SI_MASTER_VOL) as isize + 1;
             for i in 0..maxc {
-                let p = &mut m.pend[i as usize];
+                let p = &mut m.pend[i];
                 p.pvalid = false;
                 if (p.status & CH_ON) == 0 {
                     continue;
                 }
-                let base = sound_info + (SI_CHANNELS + i * SC_SIZE) as u32;
-                let mut ev = self.rd8(base + SC_ENV_VOL as u32) as isize;
-                let atk = self.rd8(base + SC_ATTACK as u32) as isize;
-                let dec = self.rd8(base + SC_DECAY as u32) as isize;
-                let sus = self.rd8(base + SC_SUSTAIN as u32) as isize;
-                let rel = self.rd8(base + SC_RELEASE as u32) as isize;
+                let base = sound_info + (SI_CHANNELS + i as u32 * SC_SIZE);
+                let mut ev = self.rd8(base + SC_ENV_VOL) as isize;
+                let atk = self.rd8(base + SC_ATTACK) as isize;
+                let dec = self.rd8(base + SC_DECAY) as isize;
+                let sus = self.rd8(base + SC_SUSTAIN) as isize;
+                let rel = self.rd8(base + SC_RELEASE) as isize;
                 let phase = p.status & CH_ENV;
-                let echo = self.rd8(base + SC_ECHO_VOL as u32) as isize;
-                let echo_len = self.rd8(base + SC_ECHO_LEN as u32) as isize;
+                let echo = self.rd8(base + SC_ECHO_VOL) as isize;
+                let echo_len = self.rd8(base + SC_ECHO_LEN) as isize;
                 let env_rule = |ev: isize, phase: isize, status: u8| -> (isize, isize) {
                     if (status & CH_START) != 0 {
                         let e = atk.min(255);
@@ -574,11 +577,11 @@ impl Gba {
                 let (ev2, _) = env_rule(ev1, phase1, p.status & !CH_START);
                 ev = ev1;
                 let mvs = (ev * master) >> 4;
-                let vr = self.rd8(base + SC_VOL_R as u32) as isize;
-                let vl = self.rd8(base + SC_VOL_L as u32) as isize;
+                let vr = self.rd8(base + SC_VOL_R) as isize;
+                let vl = self.rd8(base + SC_VOL_L) as isize;
                 let mvs_f = ((ev * master) as f32) * (1.0f32 / 16.0f32);
                 let mvs_f2 = ((ev2 * master) as f32) * (1.0f32 / 16.0f32);
-                if m.pend_mono != 0 {
+                if m.pend_mono != Mp2kMono::Stereo {
                     p.pr = ((mvs * ((vr + vl) >> 1)) >> 8) as u8;
                     p.pl = 0;
                     p.prf = mvs_f * ((vr + vl) as f32) * (1.0f32 / 131072.0f32);
@@ -606,7 +609,7 @@ impl Gba {
         m.dbg_reverb = m.reverb_strength;
         m.dbg_pcm_rate = m.pcm_sample_rate;
         #[cfg(feature = "mp2kwav")]
-        dbgMaster.set(self.rd8(sound_info + SI_MASTER_VOL as u32) as isize);
+        dbgMaster.set(self.rd8(sound_info + SI_MASTER_VOL) as isize);
         m.rev_period = m.pend_period;
         if m.rev_period < 1 {
             m.rev_period = 1;
@@ -633,8 +636,8 @@ impl Gba {
         m.rev_phase = 0.0;
         m.rev_cell = -1;
         for i in 0..MP2K_MAX_CHANNELS {
-            let s = &mut m.samplers[i as usize];
-            let p = &m.pend[i as usize];
+            let s = &mut m.samplers[i];
+            let p = &m.pend[i];
             if i >= m.pend_maxc || (p.status & CH_ON) == 0 {
                 s.active = false;
                 continue;
@@ -644,8 +647,8 @@ impl Gba {
                 s.active = false;
                 continue;
             }
-            let base = sound_info + (SI_CHANNELS + i * SC_SIZE) as u32;
-            let live = self.rd8(base + SC_STATUS as u32);
+            let base = sound_info + (SI_CHANNELS + i as u32 * SC_SIZE);
+            let live = self.rd8(base + SC_STATUS);
             if !m.predict && (live & CH_ON) == 0 && (p.status & CH_STOP) != 0 {
                 s.active = false;
                 continue;
@@ -657,22 +660,22 @@ impl Gba {
             if m.predict && p.pvalid {
                 if m.quality {
                     vr = p.prf;
-                    vl = if m.mono_mode != 0 { vr } else { p.plf };
+                    vl = if m.mono_mode != Mp2kMono::Stereo { vr } else { p.plf };
                     vr_to = p.prf2;
-                    vl_to = if m.mono_mode != 0 { vr_to } else { p.plf2 };
+                    vl_to = if m.mono_mode != Mp2kMono::Stereo { vr_to } else { p.plf2 };
                 } else {
                     vr = (p.pr as f32) / 256.0f32;
-                    vl = if m.mono_mode != 0 { vr } else { (p.pl as f32) / 256.0f32 };
+                    vl = if m.mono_mode != Mp2kMono::Stereo { vr } else { (p.pl as f32) / 256.0f32 };
                     vr_to = vr;
                     vl_to = vl;
                 }
-                if p.pr == 0 && (m.mono_mode != 0 || p.pl == 0) && (p.status & CH_STOP) != 0 {
+                if p.pr == 0 && (m.mono_mode != Mp2kMono::Stereo || p.pl == 0) && (p.status & CH_STOP) != 0 {
                     s.active = false;
                     continue;
                 }
             } else {
-                vr = (self.rd8(base + SC_ENV_VR as u32) as f32) / 256.0f32;
-                vl = if m.mono_mode != 0 { vr } else { (self.rd8(base + SC_ENV_VL as u32) as f32) / 256.0f32 };
+                vr = (self.rd8(base + SC_ENV_VR) as f32) / 256.0f32;
+                vl = if m.mono_mode != Mp2kMono::Stereo { vr } else { (self.rd8(base + SC_ENV_VL) as f32) / 256.0f32 };
                 vr_to = vr;
                 vl_to = vl;
             }
@@ -697,8 +700,8 @@ impl Gba {
                         i,
                         p.status as isize & 0xFF,
                         p.ct as isize,
-                        self.rd8(base + SC_ENV_VR as u32) as isize,
-                        self.rd8(base + SC_ENV_VL as u32) as isize,
+                        self.rd8(base + SC_ENV_VR) as isize,
+                        self.rd8(base + SC_ENV_VL) as isize,
                         p.freq as isize,
                         self.rd32(wave + 12) as isize
                     );
@@ -823,17 +826,12 @@ impl Gba {
         }
     }
 
-    pub fn fifo_dma(&mut self, m: &mut Mp2kHle) -> isize {
-        for k in 1..=2isize {
-            let ku = k as usize;
-            if self.dma.dmacnt_h[ku].enable()
-                && self.dma.dmacnt_h[ku].start_timing() == 3
-                && (self.dma.dmadad[ku] == 0x040000A0u32 || self.dma.dmadad[ku] == 0x040000A4u32)
-            {
-                return k;
-            }
-        }
-        -1
+    pub fn fifo_dma(&mut self, m: &mut Mp2kHle) -> Option<usize> {
+        (1..=2usize).find(|&k| {
+            self.dma.dmacnt_h[k].enable()
+                && self.dma.dmacnt_h[k].start_timing() == 3
+                && (self.dma.dmadad[k] == 0x040000A0u32 || self.dma.dmadad[k] == 0x040000A4u32)
+        })
     }
 
     pub fn ring_slot_bytes(&mut self, m: &mut Mp2kHle) -> isize {
@@ -883,12 +881,11 @@ impl Gba {
         if sb <= 0 || period <= 0 {
             return 0;
         }
-        let c = self.fifo_dma(m);
-        if c < 0 {
+        let Some(c) = self.fifo_dma(m) else {
             return 0;
-        }
-        let base = self.dma.dmasad[c as usize];
-        let src = if c == 1 { m.pend_dma_src } else { self.dma.src[c as usize] };
+        };
+        let base = self.dma.dmasad[c];
+        let src = if c == 1 { m.pend_dma_src } else { self.dma.src[c] };
         if src < base {
             return 0;
         }
@@ -912,11 +909,10 @@ impl Gba {
         if sb <= 0 || period <= 0 || sb * period > m.ring_copy.len() as isize {
             return;
         }
-        let c = self.fifo_dma(m);
-        if c < 0 {
+        let Some(c) = self.fifo_dma(m) else {
             return;
-        }
-        let base = self.dma.dmasad[c as usize];
+        };
+        let base = self.dma.dmasad[c];
         let n = sb * period;
         if m.ring_copy_valid {
             let mut changed: isize = -1;
@@ -957,14 +953,17 @@ impl Gba {
     }
 
     pub fn measure_latency(&mut self, m: &mut Mp2kHle) {
-        let c = self.fifo_dma(m);
+        let fifo = self.fifo_dma(m);
         let sb = self.ring_slot_bytes(m);
-        if c < 0 || sb <= 0 {
+        let Some(c) = fifo else {
+            return;
+        };
+        if sb <= 0 {
             return;
         }
-        let base = self.dma.dmasad[c as usize];
+        let base = self.dma.dmasad[c];
         let ring = (m.pend_period * sb) as u32;
-        let cur = self.dma.src[c as usize];
+        let cur = self.dma.src[c];
         if cur < base || cur - base >= ring {
             return;
         }
@@ -985,7 +984,7 @@ impl Gba {
                 let xoff = start - (start % MP2K_FIFO_REFILL);
                 let past = (curoff + ring - xoff) % ring;
                 let n: isize = if past == 0u32 { -1 } else { ((past - MP2K_FIFO_REFILL) / MP2K_FIFO_REFILL) as isize };
-                let cross = ((self.dma.fifo_xfer_cycle[c as usize] - m.lat_at[i as usize]) as f32)
+                let cross = ((self.dma.fifo_xfer_cycle[c] - m.lat_at[i as usize]) as f32)
                     - (n as f32) * (MP2K_FIFO_REFILL as f32) * src_cycles;
                 let queue = ((MP2K_FIFO_REFILL - 1) as f32) + ((start - xoff) as f32) + self.pipeline_src(m);
                 let lat = cross / (APU_SAMPLE_PERIOD as f32) + queue * (APU_SAMPLE_RATE as f32) / rate;
@@ -1000,7 +999,7 @@ impl Gba {
                             prevoff,
                             xoff,
                             n,
-                            self.dma.fifo_xfer_cycle[c as usize] - now_cyc,
+                            self.dma.fifo_xfer_cycle[c] - now_cyc,
                             m.lat_at[i as usize] - now_cyc,
                             nim_float32_str(cross),
                             nim_float32_str(queue),
@@ -1045,9 +1044,9 @@ impl Gba {
 
 pub fn check_predictions(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
     for i in 0..m.pend_maxc {
-        let p = &m.pend[i as usize];
-        let base = sound_info + (SI_CHANNELS + i * SC_SIZE) as u32;
-        let st = gba.rd8(base + SC_STATUS as u32);
+        let p = &m.pend[i];
+        let base = sound_info + (SI_CHANNELS + i as u32 * SC_SIZE);
+        let st = gba.rd8(base + SC_STATUS);
         if (p.status & CH_ON) == 0 && (st & CH_ON) != 0 && (st & CH_START) == 0 {
             m.seq_late += 1;
         }
@@ -1057,16 +1056,16 @@ pub fn check_predictions(gba: &mut Gba, m: &mut Mp2kHle, sound_info: u32) {
         if (st & CH_START) != 0 || (st & CH_ON) == 0 {
             continue;
         }
-        let r = gba.rd8(base + SC_ENV_VR as u32) as isize;
-        let l = gba.rd8(base + SC_ENV_VL as u32) as isize;
-        if (r - p.pr as isize).abs() <= 1 && (m.pend_mono != 0 || (l - p.pl as isize).abs() <= 1) {
+        let r = gba.rd8(base + SC_ENV_VR) as isize;
+        let l = gba.rd8(base + SC_ENV_VL) as isize;
+        if (r - p.pr as isize).abs() <= 1 && (m.pend_mono != Mp2kMono::Stereo || (l - p.pl as isize).abs() <= 1) {
             m.pred_ok += 1;
         } else {
             m.pred_bad += 1;
             #[cfg(feature = "mp2kwav")]
             {
                 if std::env::var("DINGBAT_PREDDUMP").unwrap_or_default() == "1" && m.pred_bad <= 40 {
-                    let b = |gba: &mut Gba, o: isize| gba.rd8(base + o as u32) as isize;
+                    let b = |gba: &mut Gba, o: u32| gba.rd8(base + o) as isize;
                     println!(
                         "predmiss ch{} snap st={:02X} pred r{} l{} actual r{} l{} now st={:02X} ev={} a{} d{} s{} r{} rV{} lV{} +C..F {}/{}/{}/{} +10..13 {}/{}/{}/{}",
                         i,

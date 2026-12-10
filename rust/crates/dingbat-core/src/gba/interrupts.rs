@@ -14,15 +14,15 @@ impl Gba {
     }
 }
 
-pub const IRQ_TIMER_BIT_BASE: isize = 3;
-pub const IRQ_DMA_BIT_BASE: isize = 8;
+pub const IRQ_TIMER_BIT_BASE: usize = 3;
+pub const IRQ_DMA_BIT_BASE: usize = 8;
 // Stop mode wakes only on serial (7), keypad (12), and game pak (13)
 pub const STOP_WAKE_MASK: u16 = 0x3080u16;
 
 impl Gba {
     #[inline]
-    pub fn set_interrupt_flag(&mut self, bit: isize) {
-        self.interrupts.reg_if = InterruptReg(self.interrupts.reg_if.0 | (1u16 << bit as u32));
+    pub fn set_interrupt_flag(&mut self, bit: usize) {
+        self.interrupts.reg_if = InterruptReg(self.interrupts.reg_if.0 | (1u16 << bit));
         if WL_QUIET_EVENTS {
             self.wl_unsafe = true;
         }
@@ -156,7 +156,7 @@ impl Gba {
     }
 
     /// Nim default: `late = 0`.
-    pub fn raise_synced(&mut self, bit: isize, late: isize) {
+    pub fn raise_synced(&mut self, bit: usize, late: isize) {
         let now = self.scheduler.cycles + late as CycleCount;
         // PORT: dropped when defined(itrace)
         if (IRQ_PIPE_STRICT & 1) != 0 {
@@ -166,7 +166,7 @@ impl Gba {
         }
         if IRQ_PIPE_PER_SOURCE {
             if self.interrupts.pipe_raised != 0
-                && ((1u16 << bit as u32) & self.interrupts.pipe_raised) == 0
+                && ((1u16 << bit) & self.interrupts.pipe_raised) == 0
                 && self.stalled_for(now) == 0
                 && now + IRQ_SYNC_DELAY as CycleCount > self.interrupts.pipe_due
             {
@@ -176,9 +176,8 @@ impl Gba {
                     self.interrupts.pipe2_new = 0;
                     self.schedule_interrupt_check(IRQ_SYNC_DELAY + late);
                 }
-                self.interrupts.pipe2_new =
-                    self.interrupts.pipe2_new | ((1u16 << bit as u32) & !self.interrupts.reg_if.0);
-                self.interrupts.pipe2_raised = self.interrupts.pipe2_raised | (1u16 << bit as u32);
+                self.interrupts.pipe2_new = self.interrupts.pipe2_new | ((1u16 << bit) & !self.interrupts.reg_if.0);
+                self.interrupts.pipe2_raised = self.interrupts.pipe2_raised | (1u16 << bit);
                 self.set_interrupt_flag(bit);
                 return;
             }
@@ -196,10 +195,10 @@ impl Gba {
             self.interrupts.pipe_at = now;
             self.interrupts.pipe_due = now + delay as CycleCount;
             // Only a bit this raise sets is hidden from a read on its cycle.
-            self.interrupts.pipe_new = (1u16 << bit as u32) & !self.interrupts.reg_if.0;
+            self.interrupts.pipe_new = (1u16 << bit) & !self.interrupts.reg_if.0;
             self.schedule_interrupt_check(delay + late);
         }
-        self.interrupts.pipe_raised = self.interrupts.pipe_raised | (1u16 << bit as u32);
+        self.interrupts.pipe_raised = self.interrupts.pipe_raised | (1u16 << bit);
         self.set_interrupt_flag(bit);
     }
 
@@ -335,7 +334,7 @@ impl Gba {
     /// Nim `[]` on Interrupts.
     pub fn interrupts_read(&mut self, io_addr: u32) -> u8 {
         match io_addr {
-            0x200..=0x201 => read(self.interrupts.reg_ie, (io_addr & 1) as isize),
+            0x200..=0x201 => read(self.interrupts.reg_ie, (io_addr & 1) as usize),
             0x202..=0x203 => {
                 let mut v = self.interrupts.reg_if.0;
                 if self.interrupts.pipe_raised != 0
@@ -343,7 +342,7 @@ impl Gba {
                 {
                     v = v & !self.interrupts.pipe_new;
                 }
-                read(InterruptReg(v), (io_addr & 1) as isize)
+                read(InterruptReg(v), (io_addr & 1) as usize)
             }
             0x208 => {
                 if self.interrupts.ime {
@@ -364,7 +363,7 @@ impl Gba {
         self.pipe_sample(now);
         let was_deliverable = self.irq_deliverable();
         match io_addr {
-            0x200..=0x201 => write(&mut self.interrupts.reg_ie, value, (io_addr & 1) as isize),
+            0x200..=0x201 => write(&mut self.interrupts.reg_ie, value, (io_addr & 1) as usize),
             0x202..=0x203 => {
                 let v = (value as u16) << (8 * (io_addr & 1));
                 self.interrupts.reg_if = InterruptReg(self.interrupts.reg_if.0 & !v);

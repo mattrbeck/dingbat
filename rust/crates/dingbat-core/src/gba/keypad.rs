@@ -77,9 +77,9 @@ impl Gba {
                         keyinput_last_read.with(|c| c.set(v));
                     }
                 }
-                read(self.keypad.keyinput, (io_addr & 1) as isize)
+                read(self.keypad.keyinput, (io_addr & 1) as usize)
             }
-            0x132..=0x133 => read(self.keypad.keycnt, (io_addr & 1) as isize),
+            0x132..=0x133 => read(self.keypad.keycnt, (io_addr & 1) as usize),
             // PORT: Nim raises an (uncaught) Exception; a panic here.
             _ => panic!("Unreachable keypad read {}", hex_str_u32(io_addr, true)),
         }

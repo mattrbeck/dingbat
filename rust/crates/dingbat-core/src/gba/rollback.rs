@@ -164,7 +164,7 @@ impl RollbackSession {
             } else {
                 // A load drops the APU's half-filled buffer and, natively, the host's
                 // audio queue: the two loads here go unheard.
-                let mut audio: Vec<(bool, isize)> = Vec::new();
+                let mut audio: Vec<(bool, usize)> = Vec::new();
                 for c in self.link.cores.iter_mut() {
                     audio.push((c.apu.owns_audio, c.apu.buffer_pos));
                     c.apu.owns_audio = false;
