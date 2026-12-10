@@ -42,6 +42,12 @@ proc storage_bytes*(t: StorageType): int =
   of stFLASH1M:  0x20000
   of stNone:     0
 
+proc has(content, s: string): bool =
+  # strutils' contains is libc memmem, which on macOS steps through a 16 MB
+  # ROM a byte at a time: over a billion instructions at load for these scans.
+  # The skip table moves by up to the string's length.
+  initSkipTable(s).find(content, s) >= 0
+
 proc find_storage_type*(content: string): StorageType =
   ## Scan the ROM image for backup type identifiers.
   # A cart that names every non-EEPROM library carries no chip at all: Top
@@ -49,17 +55,17 @@ proc find_storage_type*(content: string): StorageType =
   # two flash IDs at boot and disables its menu if any answers (anti-copier
   # check on a board with no backup memory; TCRF). Pairs of these strings
   # (Rockman EXE 4.5, One Piece) are real chips.
-  if content.contains("SRAM_V") and content.contains("FLASH512_V") and
-     content.contains("FLASH1M_V"):
+  if content.has("SRAM_V") and content.has("FLASH512_V") and
+     content.has("FLASH1M_V"):
     return stNone
   # SRAM and one flash library: flash (Rockman EXE 4.5 waits on a flash
   # answer and never saves to SRAM).
-  if content.contains("SRAM_V") and not content.contains("EEPROM_V"):
+  if content.has("SRAM_V") and not content.has("EEPROM_V"):
     for t in [stFLASH512, stFLASH1M, stFLASH]:
-      if content.contains(match_str(t)):
+      if content.has(match_str(t)):
         return t
   for t in StorageType:
-    if t != stNone and content.contains(match_str(t)):
+    if t != stNone and content.has(match_str(t)):
       return t
   # No library string (FRAM's SRAM_F_V among them: the same interface as
   # SRAM). The GBA core lets the game's accesses choose instead
@@ -71,7 +77,7 @@ proc names_no_save_library*(content: string): bool =
   ## routine, or with no save (Famicom Mini Vol. 04 Excitebike (J) saves to
   ## a 64 Kbit EEPROM with no EEPROM_V string).
   for s in ["EEPROM_V", "SRAM_V", "SRAM_F_V", "FLASH_V", "FLASH512_V", "FLASH1M_V"]:
-    if content.contains(s):
+    if content.has(s):
       return false
   true
 
@@ -85,13 +91,13 @@ proc storage_candidates*(content: string): set[StorageType] =
   ## memory, chooses (storage/pending.nim; docs/dev/playtest-bugs.md §105). FRAM (SRAM_F_V) answers as SRAM.
   if names_no_save_library(content):
     return {stEEPROM, stSRAM, stFLASH512, stFLASH1M}
-  if not content.contains("EEPROM_V"):
+  if not content.has("EEPROM_V"):
     return {}
   result = {stEEPROM}
-  if content.contains("SRAM_V") or content.contains("SRAM_F_V"):
+  if content.has("SRAM_V") or content.has("SRAM_F_V"):
     result.incl stSRAM
   for t in [stFLASH512, stFLASH1M, stFLASH]:
-    if content.contains(match_str(t)):
+    if content.has(match_str(t)):
       result.incl t
   if result.card < 2:
     result = {}
@@ -102,7 +108,7 @@ proc rom_has_rtc*(content: string): bool =
   ## the 7,906-ROM compatibility library it occurs in exactly the Pokemon
   ## Ruby/Sapphire/Emerald, Boktai 1-3, Rockman EXE 4.5, Sennen Kazoku and
   ## both Legendz families (and their hacks/translations), and no others.
-  content.contains("SIIRTC_V")
+  content.has("SIIRTC_V")
 
 # ---------------------------------------------------------------------------
 # FLASH (GBATEK "GBA Cart Backup Flash ROM"): JEDEC-style command sequences
