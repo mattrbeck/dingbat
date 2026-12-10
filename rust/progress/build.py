@@ -209,6 +209,7 @@ tr.s-todo .path:first-child {{ color: var(--muted); }}
 <div><h2>Evaluation</h2><p class="note">Each Rust core against its Nim original: every frame's pixels and the whole save state must be byte-identical.</p></div>
 <div class="scroll"><table><thead><tr><th>Core</th><th class="num">ROMs run</th><th class="num">Identical</th><th>Speed, Rust vs Nim</th><th>Audio</th><th>Notes</th></tr></thead><tbody>{results}</tbody></table></div>
 <ul class="findings">{verdict}</ul>
+{table("round5")}
 {table("final")}
 {table("round4")}
 {table("threads")}

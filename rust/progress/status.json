@@ -1,5 +1,5 @@
 {
- "now": "Round 4 is done: threads, more tuning, profile-guided builds and Nim backports. Against the shipped Nim build Rust now uses 25 to 28% fewer CPU cycles on GB, 18 to 28% on GBA and 6 to 15% on DS; built profile-guided, 35 to 41%, 33 to 41% and 16 to 26%. Nim with one flag, five small patches and the same profile-guided recipe gets 14 to 32% itself.",
+ "now": "Round 5 is under way. The Nim flag and five backported patches are on main (5315d346, CI green). Five agents are running: the Nim LTO failure hunt, two canonical-Rust passes over the cores, the Rust web build, and the Rust core inside the iOS app. Rust speed is not being re-measured until the clean-up merges.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -106,6 +106,21 @@
    "state": "done",
    "title": "Round 4: suite, sweeps, train",
    "detail": "Full suite on head c4e8c01e: 56 unit tests pass; 1,596 ROM rows, 1,585 pass, 11 fail as in Nim; all six results files identical to the committed ones; link 20 of 20. Lockstep against Nim, every ROM identical: GBA 388 + 8 games, GB 1,033 + 2 games, DS 431 + 22 games. Nim patch branch claude/nim-perf-flags (3f3d6ee0): CI's steps 44 pass, 2 fail on this machine only; playtest train 20261210-112925-1c CLEAN, 235 games, 0 changed."
+  },
+  {
+   "state": "done",
+   "title": "Round 5: Nim patches on main",
+   "detail": "Overflow checks off for native release builds plus five source patches: 3 to 16% fewer cycles than before. CI green."
+  },
+  {
+   "state": "wip",
+   "title": "Round 5: canonical Rust, LTO hunt, wasm, iOS",
+   "detail": "Five agents in parallel; see the steps table."
+  },
+  {
+   "state": "todo",
+   "title": "Round 5: merge, verify, measure",
+   "detail": "Suite and lockstep on the merged code, then wasm, iOS and profile-guided numbers."
   }
  ],
  "targets": [
@@ -424,6 +439,10 @@
   {
    "when": "12-10 17:00",
    "what": "Tuning merged (GBA fetch, DS memory paths, rasteriser spans). Final cycles table, suite, sweeps and train on the final code."
+  },
+  {
+   "when": "12-10 15:40",
+   "what": "Round 5 started: Nim patches landed on main; five agents running (Nim LTO hunt, canonical Rust for GB/GBA and DS, web build, iOS app)."
   }
  ],
  "modules": {
@@ -2045,6 +2064,77 @@
     "0.70 to 1.04",
     "0.76 to 1.05",
     "two idle framebuffer ROMs, 3 to 5%; fixed this round (now 4% under Nim)"
+   ]
+  ]
+ },
+ "round5": {
+  "title": "Round 5: steps",
+  "note": "Five agents work in their own worktrees; heavy builds take turns through one lock so the machine is not pinned. Speed measurements on the Rust side wait until the clean-up passes are merged.",
+  "head": [
+   "Step",
+   "Status",
+   "Where it stands"
+  ],
+  "rows": [
+   [
+    "Land the Nim overflow flag and five backported patches on main",
+    "Done",
+    "main 34f57c24..5315d346, six commits; CI's Test Suite, Build and Pages deploy passed."
+   ],
+   [
+    "Find why the Nim DS core breaks under LTO and fix the cause",
+    "Running",
+    "Agent on branch claude/nim-lto-ub. No result yet."
+   ],
+   [
+    "Canonical Rust, GB and GBA cores",
+    "Running",
+    "4 commits so far: naming and unused-code lints back on, dead procs deleted, I/O registers as register tables."
+   ],
+   [
+    "Canonical Rust, DS core",
+    "Running",
+    "2 commits so far: lints back on, Rust names, dead code and always-true branches removed."
+   ],
+   [
+    "Canonical Rust, shared code, export crates, enum names",
+    "Next",
+    "Starts when the two core passes are merged: it crosses their files."
+   ],
+   [
+    "Rust cores as the web build: run them, frame-identical against Nim wasm, browser tests, speed harness",
+    "Running",
+    "Node harness written (frames, audio, states, speed). Modules building."
+   ],
+   [
+    "Rust core inside the iOS app; rewind worker and raster threads wired; profile-guided iOS builds",
+    "Running",
+    "Static library builds; DINGBAT_CORE=rust links the app against it. Simulator run by the lead once it links; the phone needs Matt."
+   ],
+   [
+    "GBA: fewer scheduler events (prototype)",
+    "Sizing",
+    "Counting events per kind on three games. The PPU schedules 4 to 5 events per scanline; most can be computed on read instead."
+   ],
+   [
+    "Merge, full suite, lockstep against Nim",
+    "Next",
+    "After the clean-up passes."
+   ],
+   [
+    "Measure: wasm speed Nim vs Rust, iOS simulator run, profile-guided iOS builds",
+    "Next",
+    "After the merge, on a quiet machine."
+   ],
+   [
+    "Clean up worktrees, branches, build directories",
+    "Partly",
+    "148 GB of build output and four merged agent worktrees removed; the rest at the end."
+   ],
+   [
+    "Decide whether to move to Rust",
+    "Matt",
+    "Wants the wasm and iOS numbers first."
    ]
   ]
  }
