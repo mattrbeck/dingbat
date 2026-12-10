@@ -45,7 +45,7 @@
 ## The renderer's per-line budget (RDLINES_COUNT, DISP3DCNT.12) comes from
 ## render.nim's line costs at each frame's render, latched at V-blank.
 
-import std/[deques, math]
+import std/[deques, importutils, math]
 import ../mem/vram
 import ../io/irq
 import ../sched
@@ -211,12 +211,21 @@ proc write_time(g: Gpu3d): int64 {.inline.} =
   ## is held by a full FIFO.
   max(g.now(), g.stall_until)
 
+# std/deques' `len` is not inline and its `[]` checks the index against it,
+# a call per look: the queue walks below read the ring directly
+privateAccess(Deque)
+
+template qlen(g: Gpu3d): int = int(g.fifo.tail - g.fifo.head)
+
+template qat(g: Gpu3d; i: int): FifoEntry =
+  g.fifo.data[int((g.fifo.head + uint(i)) and uint(g.fifo.data.len - 1))]
+
 proc fifo_level(g: Gpu3d): int {.inline.} =
   ## FIFO entries as GXSTAT counts them: the first PIPE entries queued
   ## behind a stalled command sit in the PIPE, not the FIFO (3d_status on the
   ## reference runs, docs/dev/oracles.md: 40 queued behind SWAP_BUFFERS read
   ## as 36)
-  min(FIFO_SIZE, max(0, g.fifo.len - PIPE))
+  min(FIFO_SIZE, max(0, g.qlen - PIPE))
 
 proc fifo_wants_dma*(g: Gpu3d): bool {.inline.} = g.fifo_level < 128
 
@@ -237,11 +246,11 @@ proc run_command(g: Gpu3d; cmd: uint8; start: int64) =
 proc catch_up*(g: Gpu3d; t: int64) =
   ## Start every command whose start time is at or before `t`: the engine
   ## is free and its last parameter has arrived.
-  while not g.swap_pending and g.fifo.len > 0:
-    let cmd = g.fifo[0].cmd
+  while not g.swap_pending and g.qlen > 0:
+    let cmd = g.qat(0).cmd
     let n = max(1, int(CMD_PARAMS[cmd]))
-    if g.fifo.len < n: return
-    let start = max(g.cur_end, g.fifo[n - 1].at)
+    if g.qlen < n: return
+    let start = max(g.cur_end, g.qat(n - 1).at)
     if start > t: return
     for i in 0 ..< n: g.ex_params[i] = g.fifo.popFirst().param
     g.run_command(cmd, start)
@@ -255,12 +264,12 @@ proc wake_at*(g: Gpu3d; below: int): int64 =
   if g.swap_pending: return NEVER
   var t = g.cur_end
   var i = 0
-  var left = g.fifo.len
-  while i < g.fifo.len:
-    let cmd = g.fifo[i].cmd
+  var left = g.qlen
+  while i < g.qlen:
+    let cmd = g.qat(i).cmd
     let n = max(1, int(CMD_PARAMS[cmd]))
-    if i + n > g.fifo.len: return NEVER
-    let start = max(t, g.fifo[i + n - 1].at)
+    if i + n > g.qlen: return NEVER
+    let start = max(t, g.qat(i + n - 1).at)
     left -= n
     if min(FIFO_SIZE, max(0, left - PIPE)) < below: return start
     if cmd == 0x50: return NEVER
@@ -285,7 +294,7 @@ proc update_irq*(g: Gpu3d) =
 proc push(g: Gpu3d; cmd: uint8; param: uint32) =
   var t = g.write_time()
   g.catch_up(t)
-  if g.sched != nil and g.fifo.len >= FIFO_SIZE + PIPE:
+  if g.sched != nil and g.qlen >= FIFO_SIZE + PIPE:
     # FIFO full: "the STR opcode gets freezed" until the next command
     # leaves the FIFO (GBATEK "Sending Commands by Ports"); behind a pending
     # swap that is V-blank + the swap's 392 cycles
@@ -330,7 +339,7 @@ proc gxstat(g: Gpu3d): uint32 =
   let t = g.now()
   g.catch_up(t)
   let running = t < g.cur_end
-  let busy = running or g.fifo.len > 0 or g.swap_pending or g.pk_left > 0
+  let busy = running or g.qlen > 0 or g.swap_pending or g.pk_left > 0
   # bit 0 while a test runs, bit 14 while a push/pop does (GBATEK);
   # MTX_STORE/RESTORE are not stack-busy (3d_timing_cmds MID on the
   # reference runs, docs/dev/oracles.md)
