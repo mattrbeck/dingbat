@@ -360,6 +360,11 @@ proc read_byte*(mem: GbMemory; gb: GB; idx: int): uint8 =
   if mem.bootrom.len > 0 and idx < mem.bootrom.len and
      (idx < 0x100 or idx >= 0x200):
     return mem.bootrom[idx]
+  # The ROM (every opcode fetch) ahead of the case: clang lowers its ranges
+  # as a compare chain that reaches the ROM last.
+  if idx >= 0 and idx < 0x8000:
+    return (if idx < 0x4000: mbc_read_rom_lo(gb.cartridge, idx)
+            else: mbc_read_rom_hi(gb.cartridge, idx))
   case idx
   of 0x0000..0x3FFF: mbc_read_rom_lo(gb.cartridge, idx)
   of 0x4000..0x7FFF: mbc_read_rom_hi(gb.cartridge, idx)
