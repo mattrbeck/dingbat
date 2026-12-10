@@ -71,6 +71,23 @@ knob!(OBUS_BOUNDARY_HALF: bool = true);
 // (obus_stamp, obus_drive_word, obus_drive_half).
 
 impl Gba {
+    /// A gamepak fetch off the hot stream, entered as a tail call so the hot
+    /// and on-chip fetches need no stack frame.
+    #[inline(never)]
+    pub fn fetch_half_rom_cold(&mut self, address: u32, page: u32) -> u16 {
+        self.rom_cool();
+        let c = if self.bus.dma_active {
+            self.rom_access_cycles(address, false, true)
+        } else {
+            self.rom_fetch_cycles::<false>(address, page as usize)
+        };
+        self.bus.cycles += c;
+        if self.bus.rom_free_since == self.bus_now() {
+            self.bus.rom_hot = true;
+        }
+        read_u16_ptr_raw(self.fetch_buf(), (address & self.bus.fetch_mask) & !1u32)
+    }
+
     #[inline]
     pub fn fetch_half_cached(&mut self, address: u32, page: u32) -> u16 {
         if page >= 0x8 {
@@ -85,21 +102,24 @@ impl Gba {
                 self.bus.cycles += self.bus.wait16_s[page as usize] as isize;
                 self.bus.rom_next_addr = address + 2;
             } else {
-                self.rom_cool();
-                let c = if self.bus.dma_active {
-                    self.rom_access_cycles(address, false, true)
-                } else {
-                    self.rom_fetch_cycles::<false>(address, page as usize)
-                };
-                self.bus.cycles += c;
-                if self.bus.rom_free_since == self.bus_now() {
-                    self.bus.rom_hot = true;
-                }
+                return self.fetch_half_rom_cold(address, page);
             }
         } else {
             self.bus.cycles += self.bus.fetch_c16;
         }
-        read_u16_ptr_raw(self.fetch_buf(), (address & self.bus.fetch_mask) & !1u32)
+        // Every call here is a tail call: no stack frame on these paths.
+        let o = (address & self.bus.fetch_mask) & !1u32;
+        match self.fetch_mem().get(o as usize..o as usize + 2) {
+            Some(b) => u16::from_le_bytes([b[0], b[1]]),
+            None => self.fetch_half_unmapped(o),
+        }
+    }
+
+    /// Panics as the plain read does (`fetch_buf`, then the slice).
+    #[cold]
+    #[inline(never)]
+    pub fn fetch_half_unmapped(&self, o: u32) -> u16 {
+        read_u16_ptr_raw(self.fetch_buf(), o)
     }
 
     #[inline]
@@ -117,6 +137,22 @@ impl Gba {
         }
     }
 
+    /// As fetch_half_rom_cold.
+    #[inline(never)]
+    pub fn fetch_word_rom_cold(&mut self, address: u32, page: u32) -> u32 {
+        self.rom_cool();
+        let c = if self.bus.dma_active {
+            self.rom_access_cycles(address, true, true)
+        } else {
+            self.rom_fetch_cycles::<true>(address, page as usize)
+        };
+        self.bus.cycles += c;
+        if self.bus.rom_free_since == self.bus_now() {
+            self.bus.rom_hot = true;
+        }
+        read_u32_ptr_raw(self.fetch_buf(), (address & self.bus.fetch_mask) & !3u32)
+    }
+
     #[inline]
     pub fn fetch_word_cached(&mut self, address: u32, page: u32) -> u32 {
         if page >= 0x8 {
@@ -130,21 +166,24 @@ impl Gba {
                 self.bus.cycles += self.bus.wait32_s[page as usize] as isize;
                 self.bus.rom_next_addr = address + 4;
             } else {
-                self.rom_cool();
-                let c = if self.bus.dma_active {
-                    self.rom_access_cycles(address, true, true)
-                } else {
-                    self.rom_fetch_cycles::<true>(address, page as usize)
-                };
-                self.bus.cycles += c;
-                if self.bus.rom_free_since == self.bus_now() {
-                    self.bus.rom_hot = true;
-                }
+                return self.fetch_word_rom_cold(address, page);
             }
         } else {
             self.bus.cycles += self.bus.fetch_c32;
         }
-        read_u32_ptr_raw(self.fetch_buf(), (address & self.bus.fetch_mask) & !3u32)
+        // Every call here is a tail call: no stack frame on these paths.
+        let o = (address & self.bus.fetch_mask) & !3u32;
+        match self.fetch_mem().get(o as usize..o as usize + 4) {
+            Some(b) => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            None => self.fetch_word_unmapped(o),
+        }
+    }
+
+    /// Panics as the plain read does (`fetch_buf`, then the slice).
+    #[cold]
+    #[inline(never)]
+    pub fn fetch_word_unmapped(&self, o: u32) -> u32 {
+        read_u32_ptr_raw(self.fetch_buf(), o)
     }
 
     #[inline]

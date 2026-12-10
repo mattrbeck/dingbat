@@ -40,7 +40,11 @@ pub fn storage_bytes(t: StorageType) -> isize {
 }
 
 // PORT: Nim's `content.contains(s)` (std/strutils) on the ROM as a string;
-// the ROM is bytes here.
+// the ROM is bytes here. Nim's find is libc memmem; a byte-at-a-time scan
+// of a 16 MB ROM a dozen times over cost 1.3 billion instructions at load.
+// Blocks of 64 candidate ends are screened for the needle's last two bytes
+// with no branch inside the block (the screen vectorises); only a block with
+// a hit is compared position by position.
 pub fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     let n = needle.len();
     if n == 0 {
@@ -49,15 +53,22 @@ pub fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     if hay.len() < n {
         return false;
     }
-    let first = needle[0];
-    let mut i = 0;
-    while i + n <= hay.len() {
-        if hay[i] == first && &hay[i..i + n] == needle {
+    if n == 1 {
+        return hay.contains(&needle[0]);
+    }
+    const W: usize = 64;
+    let (a, b) = (needle[n - 2], needle[n - 1]);
+    let at = |e: usize| hay[e] == b && hay[e + 1 - n..=e] == *needle;
+    let mut start = n - 1; // first candidate end in this block
+    while start + W <= hay.len() {
+        let blk: &[u8; W + 1] = hay[start - 1..start + W].try_into().unwrap();
+        let hit = (0..W).fold(false, |h, i| h | ((blk[i] == a) & (blk[i + 1] == b)));
+        if hit && (start..start + W).any(at) {
             return true;
         }
-        i += 1;
+        start += W;
     }
-    false
+    (start..hay.len()).any(at)
 }
 
 pub fn find_storage_type(content: &[u8]) -> StorageType {

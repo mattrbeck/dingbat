@@ -2152,6 +2152,18 @@ impl Gba {
             FetchBuf::None => panic!("fetch_ptr is nil"),
         }
     }
+
+    /// `fetch_buf`, empty where it would panic (the caller's bounds check
+    /// then takes its own panic path).
+    #[inline(always)]
+    pub fn fetch_mem(&self) -> &[u8] {
+        match self.bus.fetch_buf {
+            FetchBuf::WramBoard => &self.bus.wram_board[..],
+            FetchBuf::WramChip => &self.bus.wram_chip[..],
+            FetchBuf::Rom => &self.cartridge.rom,
+            FetchBuf::None => &[],
+        }
+    }
 }
 
 // ---- Waitloop detector (cpu.nim, waitloop.nim) ----
