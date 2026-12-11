@@ -2113,8 +2113,8 @@
    ],
    [
     "GBA: fewer scheduler events (prototype)",
-    "Sizing",
-    "Counting events per kind on three games. The PPU schedules 4 to 5 events per scanline; most can be computed on read instead."
+    "Sized",
+    "Measured on three games: about 2,000 events a frame, of which 1,072 are PPU line events (4 to 5 per scanline, all 228 lines) and 548 are one-per-audio-sample events. Both kinds can mostly be computed on demand. The change itself follows the GBA clean-up merge."
    ],
    [
     "Merge, full suite, lockstep against Nim",

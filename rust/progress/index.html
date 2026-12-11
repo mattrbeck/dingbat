@@ -64,12 +64,12 @@ tr:last-child td { border-bottom: 0; }
 tr.s-todo .path:first-child { color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 8px; }
 </style></head><body><main>
-<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-10 14:55 · commit 3e429bf7</span></div>
+<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-10 16:45 · commit 84aa8be2</span></div>
 <p class="now"><b>Now:</b> Round 5 is under way. The Nim flag and five backported patches are on main (5315d346, CI green). Five agents are running: the Nim LTO failure hunt, two canonical-Rust passes over the cores, the Rust web build, and the Rust core inside the iOS app. Rust speed is not being re-measured until the clean-up merges.</p>
 <div class="tiles">
 <div class="tile"><b>100.0%</b><span>of Nim lines ported (120,873 / 120,873)</span></div>
 <div class="tile"><b>91.9%</b><span>parity-verified against the Nim original</span></div>
-<div class="tile"><b>201,506</b><span>lines of Rust written</span></div>
+<div class="tile"><b>201,495</b><span>lines of Rust written</span></div>
 <div class="tile"><b>0</b><span>unsafe sites in the core (2,510 in the C-boundary layers)</span></div>
 <div class="tile"><b>6 / 6</b><span>targets building</span></div>
 </div>
@@ -158,7 +158,7 @@ tr.s-todo .path:first-child { color: var(--muted); }
 <tr><td>Canonical Rust, shared code, export crates, enum names</td><td>Next</td><td>Starts when the two core passes are merged: it crosses their files.</td></tr>
 <tr><td>Rust cores as the web build: run them, frame-identical against Nim wasm, browser tests, speed harness</td><td>Running</td><td>Node harness written (frames, audio, states, speed). Modules building.</td></tr>
 <tr><td>Rust core inside the iOS app; rewind worker and raster threads wired; profile-guided iOS builds</td><td>Running</td><td>Static library builds; DINGBAT_CORE=rust links the app against it. Simulator run by the lead once it links; the phone needs Matt.</td></tr>
-<tr><td>GBA: fewer scheduler events (prototype)</td><td>Sizing</td><td>Counting events per kind on three games. The PPU schedules 4 to 5 events per scanline; most can be computed on read instead.</td></tr>
+<tr><td>GBA: fewer scheduler events (prototype)</td><td>Sized</td><td>Measured on three games: about 2,000 events a frame, of which 1,072 are PPU line events (4 to 5 per scanline, all 228 lines) and 548 are one-per-audio-sample events. Both kinds can mostly be computed on demand. The change itself follows the GBA clean-up merge.</td></tr>
 <tr><td>Merge, full suite, lockstep against Nim</td><td>Next</td><td>After the clean-up passes.</td></tr>
 <tr><td>Measure: wasm speed Nim vs Rust, iOS simulator run, profile-guided iOS builds</td><td>Next</td><td>After the merge, on a quiet machine.</td></tr>
 <tr><td>Clean up worktrees, branches, build directories</td><td>Partly</td><td>148 GB of build output and four merged agent worktrees removed; the rest at the end.</td></tr>
@@ -375,7 +375,7 @@ tr.s-todo .path:first-child { color: var(--muted); }
 <tr class="s-verified"><td class="path">gba/contention.nim</td><td class="num">364</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/contention.rs</td><td class="num">407</td><td class="note">Lockstep-identical to Nim.</td></tr>
 <tr class="s-verified"><td class="path">gba/cpu.nim</td><td class="num">1,055</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/cpu.rs</td><td class="num">1,093</td><td class="note">Lockstep-identical to Nim.</td></tr>
 <tr class="s-verified"><td class="path">gba/dma.nim</td><td class="num">880</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/dma.rs</td><td class="num">1,074</td><td class="note">Lockstep-identical to Nim.</td></tr>
-<tr class="s-verified"><td class="path">gba/gba.nim</td><td class="num">2,386</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/gba.rs</td><td class="num">819</td><td class="note">Lockstep-identical to Nim.</td></tr>
+<tr class="s-verified"><td class="path">gba/gba.nim</td><td class="num">2,386</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/gba.rs</td><td class="num">816</td><td class="note">Lockstep-identical to Nim.</td></tr>
 <tr class="s-verified"><td class="path">gba/gpio.nim</td><td class="num">119</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/gpio.rs</td><td class="num">152</td><td class="note">Lockstep-identical to Nim.</td></tr>
 <tr class="s-verified"><td class="path">gba/gs_bon.nim</td><td class="num">609</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/gs_bon.rs</td><td class="num">660</td><td class="note">Lockstep-identical to Nim.</td></tr>
 <tr class="s-verified"><td class="path">gba/hle_bios.nim</td><td class="num">475</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/gba/hle_bios.rs</td><td class="num">506</td><td class="note">Lockstep-identical to Nim.</td></tr>
