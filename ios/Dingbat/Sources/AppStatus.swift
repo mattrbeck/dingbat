@@ -140,7 +140,8 @@ final class AppStatus: ObservableObject {
         }
 
         UserDefaults.standard.set(try? JSONEncoder().encode(banners), forKey: Self.bannersKey)
-        self.banners = Self.showable(banners)
+        let shown = Self.showable(banners)
+        if shown != self.banners { Motion.moving(Motion.arrive(Motion.base)) { self.banners = shown } }
     }
 
     private static func showable(_ list: [Announcement]) -> [Announcement] {
@@ -154,7 +155,7 @@ final class AppStatus: ObservableObject {
         dismissed.removeAll { $0 == a.id }
         dismissed.append(a.id)
         UserDefaults.standard.set(Array(dismissed.suffix(Self.idsMax)), forKey: Self.dismissedKey)
-        withAnimation(.easeOut(duration: 0.2)) { banners.removeAll { $0.id == a.id } }
+        Motion.moving(Motion.leave(Motion.quick)) { banners.removeAll { $0.id == a.id } }
     }
 
     private func applyRequired(_ list: [[String: Any]]) {
@@ -173,7 +174,9 @@ final class AppStatus: ObservableObject {
         }
         let message = (r["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? "This version of dingbat has a problem that the update fixes."
-        required = Required(message: message, url: (r["url"] as? String).flatMap(URL.init(string:)))
+        withAnimation(Motion.arrive(Motion.base)) {
+            required = Required(message: message, url: (r["url"] as? String).flatMap(URL.init(string:)))
+        }
     }
 }
 

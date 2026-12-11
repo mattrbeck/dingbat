@@ -285,7 +285,7 @@ extension View {
     func padScrollFollow(_ proxy: ScrollViewProxy) -> some View {
         onReceive(PadNav.shared.$focused) { k in
             guard let k, PadNav.shared.showing else { return }
-            withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(k) }
+            withAnimation(Motion.arrive(Motion.quick)) { proxy.scrollTo(k) }
         }
     }
 }

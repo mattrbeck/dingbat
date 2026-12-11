@@ -396,6 +396,7 @@ enum HomeActions {
         Task { @MainActor in
             await RomLibrary.shared.delete(e)
             model.toast(DriveSync.shared.enrolled ? "Deleted from all your devices" : "Deleted from this device")
+            Haptic.success()
         }
     }
 

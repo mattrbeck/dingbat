@@ -29,6 +29,9 @@ final class GameSession: NSObject, ObservableObject {
             #endif
         }
     }
+    /// Frames stepped by hand since the pause: the player is reading the
+    /// picture, so it shows undimmed (PictureVeil).
+    @Published private(set) var stepping = false
     @Published private(set) var speed: Speed = .normal
     @Published private(set) var rewinding = false
     @Published private(set) var fps: Int = 0
@@ -1113,6 +1116,7 @@ final class GameSession: NSObject, ObservableObject {
     func setPaused(_ p: Bool, relay: Bool = true) {
         guard game != nil, paused != p else { return }
         paused = p
+        if stepping { stepping = false }
         if relay && NetLink.shared.linked { NetLink.shared.sendPause(p) }
         // A CAMetalDisplayLink presents every refresh: it stops while paused.
         if p && metalLinked {
@@ -1203,6 +1207,7 @@ final class GameSession: NSObject, ObservableObject {
     func stepFrame() {
         guard game != nil, !NetLink.shared.linked, !twoPlayer else { return }
         if !paused { setPaused(true) }
+        if !stepping { stepping = true }
         dingbat_run_frame()
         dingbat_audio_clear()
         sessionMoved = true

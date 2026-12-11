@@ -42,6 +42,12 @@ final class NativeTouchesUITests: XCTestCase {
     private var paused: Bool { state() & 1 != 0 }
     private var menuOpen: Bool { state() & 2 != 0 }
     private var running: Bool { state() & 4 != 0 && state() & 1 == 0 }
+    // Motion (DebugEvents bits 40-44).
+    private var menuSeenIn: Bool { state() & (1 << 40) != 0 }
+    private var menuSeenOut: Bool { state() & (1 << 41) != 0 }
+    private var menuGrew: Bool { state() & (1 << 42) != 0 }
+    private var dimmed: Bool { state() & (1 << 43) != 0 }
+    private var reduceMotion: Bool { state() & (1 << 44) != 0 }
 
     private func post(_ name: String) { notify_post("com.mattrb.dingbat.debug." + name) }
 
@@ -96,6 +102,59 @@ final class NativeTouchesUITests: XCTestCase {
         a.name = name
         a.lifetime = .keepAlways
         add(a)
+    }
+
+    // MARK: motion
+
+    /// The game menu is drawn part-way on its way in and on its way out (a
+    /// transition on the wrong view cuts instead), growing from its corner
+    /// unless Reduce Motion is on; once closed it is gone. DB_REDUCE_MOTION=1
+    /// (native-touches.mjs) runs this with the simulator's Reduce Motion on.
+    func testMenuAnimatesInAndOut() {
+        let app = launch()
+        let wantReduced = ProcessInfo.processInfo.environment["DB_REDUCE_MOTION"] != nil
+        XCTAssertEqual(reduceMotion, wantReduced, "Reduce Motion as the run asked")
+        XCTAssertFalse(menuSeenIn || menuSeenOut, "no menu yet")
+        let menu = app.buttons["Menu"].firstMatch
+        menu.tap()
+        until("the menu opens") { menuOpen }
+        until("the menu animates in") { menuSeenIn }
+        XCTAssertTrue(app.buttons["Save States"].waitForExistence(timeout: 3))
+        snap(app, "menu-open")
+        menu.tap()
+        until("the menu closes") { !menuOpen }
+        until("the menu animates out") { menuSeenOut }
+        until("the closed menu is gone") { !app.buttons["Save States"].exists }
+        XCTAssertEqual(menuGrew, !wantReduced, "it grows from its corner only without Reduce Motion")
+        until("the game is back") { running }
+    }
+
+    /// A paused game's picture dims; stepping frames shows it as it is, and
+    /// so does a sheet over it.
+    func testPauseDimsThePicture() {
+        let app = launch()
+        XCTAssertFalse(dimmed, "a running game is not dimmed")
+        let pause = app.buttons["Pause / Resume"].firstMatch
+        pause.tap()
+        until("paused") { paused }
+        until("the paused picture dims") { dimmed }
+        snap(app, "paused-dimmed")
+        app.buttons["Step one frame"].firstMatch.tap()
+        until("a stepped frame shows undimmed") { !dimmed }
+        XCTAssertTrue(paused, "still paused")
+        pause.tap()
+        until("resumed") { running }
+        XCTAssertFalse(dimmed)
+        pause.tap()
+        until("paused again dims again") { paused && dimmed }
+        app.buttons["Menu"].firstMatch.tap()
+        until("the menu opens") { menuOpen }
+        app.buttons["Save States"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+        until("under a sheet the picture is not dimmed") { !dimmed }
+        app.buttons["Close"].firstMatch.tap()
+        until("the sheet gone, it is dimmed again") { dimmed }
+        XCTAssertTrue(paused, "the player's pause outlives the sheet")
     }
 
     // MARK: system pauses
@@ -477,7 +536,7 @@ final class NativeTouchesUITests: XCTestCase {
     }
 
     /// The library head's Add pictures (web .lib-thumbs): drawn 28 pt tall,
-    /// smaller than Add a game (34), its touch area 44 pt (what VoiceOver
+    /// smaller than Add games (34), its touch area 44 pt (what VoiceOver
     /// and this test see as its frame), so a tap 5 pt under the drawn
     /// capsule still lands. It relies on linktest.gba never getting a
     /// picture (its screen is blank white), so the button is up until a run
@@ -495,12 +554,12 @@ final class NativeTouchesUITests: XCTestCase {
         print("NATIVE: offer after \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
         if notNow.exists { notNow.tap(); sleep(1) }
         let thumbs = app.buttons["Add pictures"].firstMatch
-        let add = app.buttons["Add a game"].firstMatch
+        let add = app.buttons["Add games"].firstMatch
         XCTAssertTrue(thumbs.waitForExistence(timeout: 5) && add.exists, "the library head's two buttons")
-        print("NATIVE: Add pictures \(thumbs.frame), Add a game \(add.frame)")
+        print("NATIVE: Add pictures \(thumbs.frame), Add games \(add.frame)")
         snap(app, "library-head")
         XCTAssertEqual(thumbs.frame.height, 44, accuracy: 0.5, "a 44 pt touch area")
-        XCTAssertEqual(thumbs.frame.midY, add.frame.midY, accuracy: 1, "on Add a game's line")
+        XCTAssertEqual(thumbs.frame.midY, add.frame.midY, accuracy: 1, "on Add games' line")
         XCTAssertLessThanOrEqual(thumbs.frame.maxX, add.frame.minX, "beside it, before it")
         // The drawn capsule is the middle 28 pt: 19 pt under the middle is
         // 5 pt below it.
@@ -627,7 +686,7 @@ final class NativeTouchesUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-audio.muted", "YES"]
         app.launch()
-        XCTAssertTrue(app.buttons["Add a game"].firstMatch.waitForExistence(timeout: 10), "home")
+        XCTAssertTrue(app.buttons["Add games"].firstMatch.waitForExistence(timeout: 10), "home")
         sleep(3)
         XCTAssertFalse(app.buttons["Add pictures"].exists, "still gone after a relaunch, and no offer")
         app.terminate()

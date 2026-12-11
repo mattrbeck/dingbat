@@ -269,6 +269,7 @@ const openNetConnect = async (attach) => {
   if (netFrozeGame) {
     paused = true;
     document.body.classList.add("paused");
+    document.body.classList.remove("stepping"); // a pause starts dimmed (showPauseChoice)
     pauseButton.classList.add("paused", "active");
   }
   setTimeout(() => {

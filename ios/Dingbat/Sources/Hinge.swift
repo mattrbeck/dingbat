@@ -25,7 +25,7 @@ final class HingeState: ObservableObject {
 
     func set(partlyOpen: Bool) {
         let v = forced ?? partlyOpen
-        if v != halfFolded { withAnimation(.easeOut(duration: 0.25)) { halfFolded = v } }
+        if v != halfFolded { Motion.moving(Motion.arrive(Motion.base)) { halfFolded = v } }
     }
 }
 

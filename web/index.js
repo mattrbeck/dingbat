@@ -42,6 +42,18 @@ window.addEventListener("keydown", (e) => {
   }
 }
 
+// --- Motion ---
+// styles.css's scale (--t-press to --t-move, --ease-out, --ease-in), for the
+// timers and the Web Animations that have to agree with it.
+const MOTION = { press: 90, quick: 140, base: 220, move: 300 };
+const EASE_OUT = "cubic-bezier(.2,.8,.2,1)";
+const EASE_IN = "cubic-bezier(.4,0,1,1)";
+// Whether anything may move or fade under script: Web Animations exist and
+// the system has not asked for less motion.
+const canAnimate = () =>
+  typeof document.body.animate === "function" &&
+  !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 // Browser-chord escape hatch: on the home screen modifier chords belong to
 // the browser (Cmd/Ctrl+R, Alt+Left). Window capture hides the chord from
 // every app handler while the default action still fires. Stands down in
@@ -718,8 +730,10 @@ const modalFocusables = (overlay) =>
   modalControls(overlay).filter((n) => n.type !== "radio" || n.checked ||
     !overlay.querySelector(`input[type="radio"][name="${n.name}"]:checked`));
 
-// An element focus can go to: in the document and laid out.
-const focusShown = (el) => !!el && el.isConnected !== false && el.offsetParent !== null;
+// An element focus can go to: in the document and laid out, and not in a
+// surface that has closed and is only painted for its exit.
+const focusShown = (el) => !!el && el.isConnected !== false && el.offsetParent !== null &&
+  !el.closest?.("[hidden]");
 // The home screen's own way in, whichever is on screen: the library head's
 // Add games, a library of one's, or the empty state's.
 const homeFocusFallback = () =>
@@ -1150,6 +1164,23 @@ new MutationObserver(() => {
   menuBtn.setAttribute("aria-expanded", String(!menuDropdown.hidden));
   document.body.classList.toggle("game-menu-open", !menuDropdown.hidden);
 }).observe(menuDropdown, { attributes: true, attributeFilter: ["hidden"] });
+
+// A menu, popover or dialog that has closed is still painted for its exit
+// (styles.css "Exits"). Focus left inside goes at once, as display:none
+// took it, so no key reaches what has closed.
+{
+  const closed = new MutationObserver((recs) => {
+    for (const { target } of recs) {
+      const el = /** @type {HTMLElement} */ (target);
+      const shut = el.hidden || (el.classList.contains("modal-overlay") && !el.classList.contains("open"));
+      const at = /** @type {HTMLElement | null} */ (document.activeElement);
+      if (shut && at && at !== document.body && el.contains(at)) at.blur();
+    }
+  });
+  for (const el of document.querySelectorAll("#menu-dropdown, #account-pop, #nds-panel, #tile-menu, .modal-overlay")) {
+    closed.observe(el, { attributes: true, attributeFilter: ["hidden", "class"] });
+  }
+}
 
 menuDropdown.addEventListener("scroll", updateMenuScrollHint, { passive: true });
 window.addEventListener("resize", updateMenuScrollHint);
@@ -2248,8 +2279,106 @@ const syncHomeCurrent = () => {
   setLibFit(libNames.length - (inLib ? 1 : 0));
 };
 
+// --- The library moves, it doesn't jump ------------------------------------
+// A change in which tiles show (a filter, a game added or removed, a sort)
+// is played rather than cut: a tile still there slides from where it was,
+// one that left fades out where it stood, a new one fades in. The DOM is
+// already as it will be when any of it starts (FLIP): `hidden`, the grid's
+// children and the count are never behind. Only tiles on screen take part;
+// nothing does with a game running, before the first picture, while the
+// page is arriving, or under reduced motion.
+const LIB_MOVE_ID = "lib-move";
+// Tiles fading out, each with what puts it back as it was.
+const libLeaving = new Map();
+const libSettleLeaving = () => {
+  for (const settle of [...libLeaving.values()]) settle();
+};
+const libOnScreen = (r) => r.bottom > 0 && r.top < window.innerHeight;
+
+// Every tile on screen, by game: where it is painted now (a slide in flight
+// counts from where it has got to) and its box in the grid's own terms.
+const libTileRects = () => {
+  const at = new Map();
+  if (!canAnimate() || document.body.classList.contains("running") ||
+      document.documentElement.classList?.contains("home-pending") ||
+      homeScroller.classList.contains("home-arriving")) return at;
+  libSettleLeaving();
+  for (const t of gameTileEls()) {
+    const r = t.getBoundingClientRect();
+    if (!r.width) continue;
+    at.set(t.dataset.rom, { el: t, r, box: [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight] });
+  }
+  return at;
+};
+
+// A tile that has left, painted where it stood while it fades: `hidden`
+// (so not a tile to the filter, the pad or a test) and out of the grid's
+// flow (styles.css .lib-leaving).
+const libFadeOut = (el, [x, y, w, h], ghost) => {
+  el.hidden = true;
+  el.inert = true; // painted, but nothing to focus or press
+  el.classList.add("lib-leaving");
+  el.style.left = x + "px";
+  el.style.top = y + "px";
+  el.style.width = w + "px";
+  el.style.height = h + "px";
+  if (ghost) {
+    // The old render's node, for a game no longer in the grid: it is not
+    // that game's tile to anything that looks.
+    delete el.dataset.rom;
+    el.setAttribute("aria-hidden", "true");
+    homeRecent.after(el);
+  }
+  const a = el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }],
+    { duration: MOTION.quick, easing: EASE_IN });
+  a.id = LIB_MOVE_ID;
+  const settle = () => {
+    if (!libLeaving.delete(el)) return;
+    a.cancel();
+    if (ghost) { el.remove(); return; }
+    el.inert = false;
+    el.classList.remove("lib-leaving");
+    for (const k of ["left", "top", "width", "height"]) el.style[k] = "";
+  };
+  libLeaving.set(el, settle);
+  a.finished.then(settle, settle);
+};
+
+// `before`: libTileRects() from before the change. The grid is as it will be.
+const playLibMove = (before) => {
+  if (!before.size) return;
+  const still = new Set();
+  for (const t of gameTileEls()) {
+    for (const a of t.getAnimations()) if (a.id === LIB_MOVE_ID) a.cancel();
+    const r = t.getBoundingClientRect();
+    if (!r.width) continue;
+    const name = t.dataset.rom;
+    still.add(name);
+    const was = before.get(name);
+    if (!was) {
+      if (!libOnScreen(r)) continue;
+      // After the leavers have gone, into the room the slide is making.
+      t.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }],
+        { duration: MOTION.base, delay: MOTION.press, easing: EASE_OUT, fill: "backwards" }).id = LIB_MOVE_ID;
+      continue;
+    }
+    const dx = was.r.left - r.left, dy = was.r.top - r.top;
+    if ((Math.abs(dx) < 1 && Math.abs(dy) < 1) || !(libOnScreen(r) || libOnScreen(was.r))) continue;
+    t.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+      { duration: MOTION.move, easing: EASE_OUT }).id = LIB_MOVE_ID;
+  }
+  for (const [name, was] of before) {
+    if (still.has(name) || !libOnScreen(was.r)) continue;
+    // Filtered out, its node is still the grid's; removed, it is the old
+    // render's, and nobody's.
+    libFadeOut(was.el, was.box, was.el.parentNode !== homeRecent);
+  }
+};
+
 // Hide the tiles the filter excludes; the count and the empty note follow.
-const applyLibFilter = () => {
+// `before`: where the tiles were, when the caller has changed more than the
+// filter (refreshHomeRecent's new grid).
+const applyLibFilter = (before = libTileRects()) => {
   let shown = 0, total = 0;
   for (let t of /** @type {HTMLCollectionOf<HTMLElement>} */ (homeRecent.children)) {
     if (!t.classList.contains("home-tile")) continue;
@@ -2266,6 +2395,7 @@ const applyLibFilter = () => {
       ? total + (total === 1 ? " game" : " games")
       : shown + " of " + total;
   }
+  playLibMove(before);
 };
 
 // The chips: one per system present (only when there is more than one),
@@ -4026,7 +4156,7 @@ const renderSyncIndicator = () => {
   let show = s !== "idle" && driveLinked();
   document.body.classList.toggle("sync-shown", show);
   syncIndicator.hidden = !show;
-  if (!show) { syncIndicator.innerHTML = ""; return; }
+  if (!show) return; // the last glyph stays in for the exit (styles.css)
   syncIndicator.className = "sync-" + s;
   syncIndicator.title = SYNC_DESCS[s] || "";
   syncIndicator.setAttribute("aria-label", SYNC_DESCS[s] || "");
@@ -6689,8 +6819,8 @@ const revealHome = () => {
   const inner = document.getElementById("home-inner");
   noteHomeHeight(inner);
   for (const el of /** @type {HTMLCollectionOf<HTMLElement>} */ (inner?.children ?? [])) {
-    if (el.id !== "home-brand" && el.animate) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+    if (el.id !== "home-brand" && canAnimate()) {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.base, easing: EASE_OUT });
     }
   }
 };
@@ -7816,13 +7946,24 @@ const LONG_PRESS_SLOP = 10; // px of travel that makes it a scroll, not a press
 // The phone breakpoint of styles.css.
 const tileMenuIsSheet = () => matchMedia("(max-width: 759px)").matches;
 
+// Closed is `hidden`, at once. The rows stay in for the exit (styles.css
+// #tile-menu[hidden]) and go when it is over, unless the menu has opened
+// again by then.
+let tileMenuEmptyTimer = 0;
+const emptyTileMenu = () => {
+  clearTimeout(tileMenuEmptyTimer);
+  tileMenuEmptyTimer = 0;
+  tileMenuHead.replaceChildren();
+  tileMenuItems.replaceChildren();
+  if (tileMenuPicUrl) { URL.revokeObjectURL(tileMenuPicUrl); tileMenuPicUrl = null; }
+};
+
 const closeTileMenu = () => {
   if (tileMenu.hidden) return;
   tileMenu.hidden = true;
   tileMenuScrim.hidden = true;
-  tileMenuHead.replaceChildren();
-  tileMenuItems.replaceChildren();
-  if (tileMenuPicUrl) { URL.revokeObjectURL(tileMenuPicUrl); tileMenuPicUrl = null; }
+  clearTimeout(tileMenuEmptyTimer);
+  tileMenuEmptyTimer = setTimeout(emptyTileMenu, MOTION.base);
   for (let t of homeRecent.children) t.classList.remove("menu-open");
   homeScroller.removeEventListener("scroll", closeTileMenu);
   window.removeEventListener("resize", closeTileMenu);
@@ -8196,6 +8337,7 @@ const openTileMenu = async (name, anchor, tile, at = null) => {
   let [localRoms, withSaves, kept, moments] = await Promise.all(
     [localRomSet(), romsWithSaveData(), getKeptSave(name), hasEarlierMoments(name)]);
   let f = { ...gameFlags(name, localRoms, new Set(withSaves)), kept, moments };
+  emptyTileMenu(); // the last menu's rows, if its exit is still running
   tileMenuFor = name;
   tileMenuAnchor = anchor;
   // The card is drawn only for a single core, so a loaded game under it is
@@ -8366,6 +8508,19 @@ const childOf = (el, cls) => el && [...el.children].find((c) => c.classList.cont
 const DL_ICON = '<svg viewBox="0 0 24 24">' + DL_PATH + "</svg>";
 const SPIN_ICON = '<svg class="sync-spin" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v3.5h-3.5"/></svg>';
 
+// What a tile said over its picture is no longer its overlay at once (the
+// next paint must not find it): the node is re-classed, fades where it is
+// and is then removed.
+const TILE_LOAD_OUT_ID = "tile-load-out";
+const fadeTileLoadOut = (launch, over) => {
+  if (!canAnimate()) { launch.removeChild(over); return; }
+  over.className = "home-tile-load-out";
+  const a = over.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION.press, easing: EASE_IN });
+  a.id = TILE_LOAD_OUT_ID;
+  const done = () => { if (over.parentNode === launch) launch.removeChild(over); };
+  a.finished.then(done, done);
+};
+
 // Brings one tile in line with its entry, or its absence. Every render calls
 // it, so the state outlives the grid being rebuilt under it.
 const paintTileLoad = (tile) => {
@@ -8381,11 +8536,16 @@ const paintTileLoad = (tile) => {
   tile.classList.toggle("is-failed", failed);
 
   let over = childOf(launch, "home-tile-load");
-  if (!busy && !failed) { if (over) launch.removeChild(over); }
-  else if (launch) {
+  if (!busy && !failed) {
+    if (over) fadeTileLoadOut(launch, over);
+    if (s) s.said = false;
+  } else if (launch) {
     if (!over) {
       over = document.createElement("span");
-      over.className = "home-tile-load";
+      // Fades in the first time this load says anything, not again for
+      // every grid rebuilt under it.
+      over.className = s.said ? "home-tile-load" : "home-tile-load arriving";
+      s.said = true;
       let label = document.createElement("span");
       label.className = "home-tile-load-label";
       let sub = document.createElement("span");
@@ -8429,7 +8589,11 @@ const paintTileLoad = (tile) => {
     check.className = "home-tile-done";
     check.setAttribute("role", "img");
     check.setAttribute("aria-label", "On this device");
-    check.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+    // pathLength: the stroke draws in as a dash of 1 (styles.css tile-done-draw).
+    check.innerHTML = '<svg viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7"/></svg>';
+    // Its animation starts where the tick's moment has got to.
+    s.doneAt ??= performance.now();
+    check.style.setProperty("--done-at", Math.round(s.doneAt - performance.now()) + "ms");
     tile.appendChild(check);
   } else if (s?.stage !== "done" && check) tile.removeChild(check);
 };
@@ -8741,12 +8905,14 @@ const refreshHomeRecent = async () => {
     .catch(() => {});
   // Filtered before the commit: a fresh render is already filtered.
   for (let t of tiles) t.hidden = !libTileMatches(t);
+  // Where the old grid's tiles are, for the move to the new one's.
+  const before = libTileRects();
   // The one DOM commit, atomic: no zero-height moment.
   homeRecent.replaceChildren(...tiles);
   syncHomeCurrent(); // mark the new tiles
   // A menu open on a game that just left the library (deleted elsewhere).
   if (tileMenuFor && !roms.some((r) => r.name === tileMenuFor)) closeTileMenu();
-  applyLibFilter(); // the count and the empty note
+  applyLibFilter(before); // the count and the empty note
   homeArtUrls.forEach(URL.revokeObjectURL);
   homeArtUrls = artUrls;
   // The page just changed height: the crossover point moved with it.
@@ -9027,7 +9193,7 @@ document.getElementById("load-save").addEventListener("click", () => {
 // grows upward, so a toast (which may carry a tap target) never moves once
 // on screen. The cap retires the oldest first.
 const TOAST_MAX = 3;
-const TOAST_FADE_MS = 220; // keep in sync with .toast-item.leaving in styles.css
+const TOAST_FADE_MS = MOTION.quick; // .toast-item.leaving in styles.css
 const toastHost = document.getElementById("toast");
 // Live toasts, newest first: { el, msg, label, game, timer, gone } records
 // (expandos on the element fail the types/ typecheck). `game`: an offer
@@ -10602,7 +10768,8 @@ const selectSlot = (s) => {
   updateStatesButtons();
 };
 
-const renderStatesGrid = async () => {
+// `landed`: the slot a save has just gone into, shown landing (styles.css).
+const renderStatesGrid = async (landed = -1) => {
   const name = currentOriginalName;
   statesEmpty.hidden = !!name;
   statesHint.hidden = !name;
@@ -10621,7 +10788,8 @@ const renderStatesGrid = async () => {
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className =
-      "state-slot" + (has ? "" : " empty") + (s === selectedSlot ? " selected" : "");
+      "state-slot" + (has ? "" : " empty") + (s === selectedSlot ? " selected" : "") +
+      (s === landed ? " landed" : "");
     cell.dataset.slot = /** @type {*} */ (s);
     // Built as nodes: the picture and the time are stored values.
     const thumb = document.createElement(meta.thumb ? "img" : "div");
@@ -10671,7 +10839,7 @@ statesSaveBtn.addEventListener("click", async () => {
   if (!currentOriginalName) return;
   if (await saveToSlot(selectedSlot)) {
     showToast("Saved to slot " + (selectedSlot + 1));
-    await renderStatesGrid();
+    await renderStatesGrid(selectedSlot);
   }
 });
 
@@ -12579,7 +12747,8 @@ const zoomFrameAt = (s, px, py) => {
 const resetFrameZoom = () => {
   if (zoomS === 1) return;
   canvasEl.classList.add("zoom-ease");
-  setTimeout(() => canvasEl.classList.remove("zoom-ease"), 250);
+  // A little past the glide (styles.css #canvas.zoom-ease).
+  setTimeout(() => canvasEl.classList.remove("zoom-ease"), MOTION.base + 30);
   setFrameZoom(1, 0, 0);
 };
 
@@ -14587,11 +14756,13 @@ document.addEventListener("drop", (e) => {
 });
 
 // The pause button's icon/title and body.paused for the player's pause choice.
+// A pause starts dimmed (styles.css); body.stepping is frameAdvance's.
 const showPauseChoice = (on) => {
   pauseButton.classList.toggle("paused", on);
   pauseButton.classList.toggle("active", on);
   pauseButton.title = on ? "Resume" : "Pause";
   document.body.classList.toggle("paused", on);
+  document.body.classList.remove("stepping");
 };
 const togglePause = (fromRemote) => {
   audioHold = false;
@@ -14748,6 +14919,8 @@ speed2xButton.addEventListener("click", () => {
 const frameAdvance = () => {
   if (typeof Module === "undefined" || !Module._loop_tick) return;
   if (!paused || !currentRomName || !speedControlsOk()) return;
+  // Stepped, the picture is being read: the pause's dim lifts and stays off.
+  document.body.classList.add("stepping");
   if (ndsGameLoaded()) {
     ndsStepFrame();
     drawGame();
@@ -16102,6 +16275,9 @@ const showMainMenu = () => {
   // Where the screen is, before it goes: the picture flies from here.
   const from = !linkMode && document.body.classList.contains("running")
     ? canvasEl.getBoundingClientRect() : null;
+  // Dimmed by a pause (styles.css), it leaves dimmed and brightens on the way.
+  const dim = from && typeof getComputedStyle === "function"
+    ? getComputedStyle(canvasEl).filter : "";
   stopClipRecording(); // don't keep recording a frozen frame from the menu
   releaseFlight();
   dismissGameToasts();
@@ -16121,7 +16297,7 @@ const showMainMenu = () => {
   drawPausedHero();
   refreshHomeRecent();
   updateCanvasScaling();
-  if (from?.width) flyHome(from);
+  if (from?.width) flyHome(from, dim);
 };
 
 const resumeGame = () => {
@@ -16408,7 +16584,7 @@ const heroSwapIn = (els) => {
   if (!canFly()) return;
   for (const el of els) {
     el.animate([{ opacity: 0 }, { opacity: 1 }],
-      { duration: 260, easing: "ease-out" }).id = HERO_SWAP_ID;
+      { duration: MOTION.base, easing: EASE_OUT }).id = HERO_SWAP_ID;
   }
 };
 
@@ -16605,13 +16781,11 @@ heroPlay.addEventListener("click", () => {
 // Nothing fills forwards (see "The brand, twice"): every element made here is
 // removed when its animation ends, and every animation is tagged.
 const FLIGHT_MS = 460;
-const FLIGHT_EASE = "cubic-bezier(.2,.8,.2,1)";
+const FLIGHT_EASE = EASE_OUT;
 const POWER_ON_MS = 700;
 const FLIGHT_ID = "home-flight";
 
-const canFly = () =>
-  typeof document.body.animate === "function" &&
-  !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canFly = canAnimate;
 
 // A copy of what is on screen: a canvas's pixels, or any other picture cloned.
 const flierContent = (src) => {
@@ -16625,7 +16799,7 @@ const flierContent = (src) => {
   return /** @type {Element} */ (src.cloneNode?.(true) ?? document.createElement("div"));
 };
 
-const flyPicture = (content, from, to, { dark = false, land = null, radius = 0 } = {}) =>
+const flyPicture = (content, from, to, { dark = false, land = null, radius = 0, dim = "" } = {}) =>
   new Promise((resolve) => {
     if (!canFly() || !from?.width || !to?.width) { resolve(false); return; }
     const el = document.createElement("div");
@@ -16661,6 +16835,11 @@ const flyPicture = (content, from, to, { dark = false, land = null, radius = 0 }
        { transform: "none" }],
       { duration: FLIGHT_MS, easing: FLIGHT_EASE, fill: "backwards" });
     a.id = FLIGHT_ID;
+    // The screen's own dim, lifting as it would have there.
+    if (dim && dim !== "none") {
+      el.animate([{ filter: dim }, { filter: "none" }],
+        { duration: MOTION.press, easing: EASE_IN }).id = FLIGHT_ID;
+    }
     // Linear and full length, so the offsets are wall clock (iteration easing
     // would remap them); its tail agrees with the stylesheet (opacity 1).
     if (shade) {
@@ -16730,13 +16909,13 @@ const arriveHome = () => {
   homeScroller.classList.add("home-arriving");
   homeArriveTimer = setTimeout(() => homeScroller.classList.remove("home-arriving"), HOME_ARRIVE_MS);
 };
-const flyHome = (from) => {
+const flyHome = (from, dim = "") => {
   if (!canFly() || heroCard.hidden) return;
   homeScroller.scrollTop = 0; // the hero is where the game comes back to
   arriveHome();
   const to = heroShot.getBoundingClientRect();
   heroShot.style.visibility = "hidden";
-  flyPicture(flierContent(heroCanvas), from, to, { radius: 14 })
+  flyPicture(flierContent(heroCanvas), from, to, { radius: 14, dim })
     .then(() => { heroShot.style.visibility = ""; });
 };
 
@@ -17215,11 +17394,36 @@ thumbsModal.addEventListener("click", (e) => {
 // --- Screenshot ---
 // The console's own picture (nativeFrameCanvas), read straight from the
 // core: no render task to wait for, and a paused game is not stepped.
+const SHOT_FLASH_ID = "shot-flash";
+// One soft flash over each picture on screen. Made for the flash, tagged and
+// removed when it ends (see "Flights"); the screenshot is the core's frame,
+// already read, so the flash cannot be in it.
+const flashPicture = () => {
+  if (!canAnimate()) return;
+  const s = stageEl.getBoundingClientRect();
+  for (const c of document.querySelectorAll("#canvas, .link-pane canvas")) {
+    const r = c.getBoundingClientRect();
+    if (!r.width) continue;
+    const el = document.createElement("div");
+    el.className = "shot-flash";
+    el.style.left = (r.left - s.left - stageEl.clientLeft) + "px";
+    el.style.top = (r.top - s.top - stageEl.clientTop) + "px";
+    el.style.width = r.width + "px";
+    el.style.height = r.height + "px";
+    stageEl.appendChild(el);
+    const a = el.animate([{ opacity: 0.18 }, { opacity: 0 }], { duration: MOTION.base, easing: EASE_OUT });
+    a.id = SHOT_FLASH_ID;
+    const done = () => el.remove();
+    a.finished.then(done, done);
+  }
+};
+
 const takeScreenshot = () => {
   menuDropdown.hidden = true;
   if (!currentRomName) return;
   const frame = nativeFrameCanvas();
   if (!frame || typeof frame.toBlob !== "function") return;
+  flashPicture();
   frame.toBlob((blob) => {
     if (!blob) return;
     let a = document.createElement("a");

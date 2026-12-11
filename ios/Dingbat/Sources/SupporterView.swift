@@ -27,7 +27,10 @@ struct SupporterView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if store.unlocked { thanks } else { offer }
+            ZStack(alignment: .top) {
+                if store.unlocked { thanks.transition(.opacity) } else { offer.transition(.opacity) }
+            }
+            .animation(Motion.arrive(Motion.base), value: store.unlocked)
             topBar
         }
         .foregroundColor(palette.text)
@@ -107,8 +110,9 @@ struct SupporterView: View {
             })
         }
         .onReceive(timer) { _ in
-            guard !held else { return }
-            withAnimation(.easeInOut(duration: 0.35)) { slide = (slide + 1) % Perk.all.count }
+            // Under Reduce Motion the cards turn only by hand.
+            guard !held, !Motion.reduced else { return }
+            withAnimation(Motion.arrive(Motion.move)) { slide = (slide + 1) % Perk.all.count }
         }
     }
 
@@ -128,7 +132,7 @@ struct SupporterView: View {
     private func step(_ d: Int) {
         held = true
         let n = Perk.all.count
-        withAnimation(.easeInOut(duration: 0.3)) { slide = (slide + d + n) % n }
+        Motion.moving(Motion.arrive(Motion.move)) { slide = (slide + d + n) % n }
     }
 
     private var dots: some View {
@@ -136,7 +140,7 @@ struct SupporterView: View {
             ForEach(Perk.all.indices, id: \.self) { i in
                 Button {
                     held = true
-                    withAnimation(.easeInOut(duration: 0.3)) { slide = i }
+                    Motion.moving(Motion.arrive(Motion.move)) { slide = i }
                 } label: {
                     Capsule()
                         .fill(i == slide ? palette.accent : palette.surface3)
@@ -148,7 +152,7 @@ struct SupporterView: View {
                 .accessibilityLabel("Show " + Perk.all[i].title)
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: slide)
+        .animation(Motion.reduced ? nil : Motion.arrive(Motion.base), value: slide)
     }
 
     private var buyBar: some View {
@@ -207,7 +211,7 @@ struct SupporterView: View {
         note = nil
         Task {
             switch await store.buy(tier: tier) {
-            case .purchased: UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case .purchased: Haptic.success()
             case .pending: note = "Waiting for approval. Everything unlocks as soon as it's approved."
             case .cancelled: break
             case .failed(let why): failure = why

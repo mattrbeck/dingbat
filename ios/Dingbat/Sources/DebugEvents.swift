@@ -30,7 +30,10 @@ import notify
 /// State: `com.mattrb.dingbat.debug.state` (notify_get_state), bit 0 the game
 /// paused, bit 1 the menu open, bit 2 a game running, bits 8-15 the first
 /// extended gamepad's playerIndex + 1 (0 none), bits 16-24 what the last
-/// GCControllerDidDisconnect saw (lastDisconnect).
+/// GCControllerDidDisconnect saw (lastDisconnect). Motion: bit 40 the game
+/// menu has been drawn part-way in, bit 41 part-way out, bit 42 either with
+/// its growth (never under Reduce Motion), bit 43 the picture is dimmed
+/// (PictureVeil), bit 44 Reduce Motion is on.
 enum DebugEvents {
     static let prefix = "com.mattrb.dingbat.debug."
     private static var stateToken: Int32 = 0
@@ -117,6 +120,11 @@ enum DebugEvents {
         }
         v |= lastDisconnect << 16
         v |= UInt64(min(GCController.controllers().filter { $0.extendedGamepad != nil }.count, 255)) << 32
+        if Motion.seen.contains("menu-in") { v |= 1 << 40 }
+        if Motion.seen.contains("menu-out") { v |= 1 << 41 }
+        if Motion.seen.contains("menu-in-grows") || Motion.seen.contains("menu-out-grows") { v |= 1 << 42 }
+        if Motion.veil > 0 { v |= 1 << 43 }
+        if Motion.reduced { v |= 1 << 44 }
         notify_set_state(stateToken, v)
     }
 }

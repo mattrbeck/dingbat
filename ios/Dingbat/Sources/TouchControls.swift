@@ -142,6 +142,26 @@ private func gradient(_ c: [Color]) -> LinearGradient {
     LinearGradient(colors: c, startPoint: .top, endPoint: .bottom)
 }
 
+/// A pad's two looks. The pressed one shows at once (a press is never
+/// eased); on release it fades away over the resting look, which is already
+/// back underneath. Both are drawn at the pad's own frame: nothing here
+/// sizes or places a control.
+private struct PressFade<Look: View>: View {
+    let pressed: Bool
+    @ViewBuilder let look: (Bool) -> Look
+
+    var body: some View {
+        ZStack {
+            look(false)
+                .opacity(pressed ? 0 : 1)
+                .animation(nil, value: pressed)
+            look(true)
+                .opacity(pressed ? 1 : 0)
+                .animation(pressed ? nil : Motion.letGo(), value: pressed)
+        }
+    }
+}
+
 // MARK: - The controls
 
 /// Every pad, drawn at its frame. Hit testing is off: TouchRouter takes
@@ -153,6 +173,7 @@ struct TouchControls: View {
     let frames: ControlFrames
     let geometry: PlayGeometry
     @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var skin: PadSkin {
         let look: PadLook
@@ -221,8 +242,8 @@ struct TouchControls: View {
         }
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         // Opening or resuming a game: the controls rise a little into place
-        // (web controls-in, 0.42 s).
-        .offset(y: shown ? 0 : 28)
+        // (web controls-in, 0.42 s), or only fade in under Reduce Motion.
+        .offset(y: shown || reduceMotion ? 0 : 28)
         .opacity(shown ? 1 : 0)
         .onAppear {
             withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.42).delay(0.08)) { shown = true }
@@ -279,24 +300,25 @@ struct DPadView: View {
 
     @ViewBuilder
     private func arm(_ id: Int, size s: CGFloat, lineWidth lw: CGFloat) -> some View {
-        let pressed = lit.contains(id)
         let turn = Self.turns[id]
         let (y0, y1) = Self.cellY[id]
-        ZStack {
-            if let fill = skin.fill(.dpad, pressed: pressed) {
-                ArmShape(turn: turn, inset: 0, closed: true)
-                    .fill(LinearGradient(colors: fill, startPoint: UnitPoint(x: 0.5, y: y0),
-                                         endPoint: UnitPoint(x: 0.5, y: y1)))
+        PressFade(pressed: lit.contains(id)) { pressed in
+            ZStack {
+                if let fill = skin.fill(.dpad, pressed: pressed) {
+                    ArmShape(turn: turn, inset: 0, closed: true)
+                        .fill(LinearGradient(colors: fill, startPoint: UnitPoint(x: 0.5, y: y0),
+                                             endPoint: UnitPoint(x: 0.5, y: y1)))
+                }
+                ArmShape(turn: turn, inset: lw / 2, closed: false)
+                    .stroke(skin.border(.dpad, pressed: pressed), style: StrokeStyle(lineWidth: lw, lineJoin: .round))
+                if skin.seeThrough {
+                    Chevron(turn: turn)
+                        .stroke(skin.label(.dpad, pressed: pressed),
+                                style: StrokeStyle(lineWidth: s / 3 * 0.36 * 2.6 / 24, lineCap: .round, lineJoin: .round))
+                }
             }
-            ArmShape(turn: turn, inset: lw / 2, closed: false)
-                .stroke(skin.border(.dpad, pressed: pressed), style: StrokeStyle(lineWidth: lw, lineJoin: .round))
-            if skin.seeThrough {
-                Chevron(turn: turn)
-                    .stroke(skin.label(.dpad, pressed: pressed),
-                            style: StrokeStyle(lineWidth: s / 3 * 0.36 * 2.6 / 24, lineCap: .round, lineJoin: .round))
-            }
+            .shadow(color: pressed ? skin.p.accentGlow : .clear, radius: pressed ? 7 : 0)
         }
-        .shadow(color: pressed ? skin.p.accentGlow : .clear, radius: pressed ? 7 : 0)
     }
 }
 
@@ -352,19 +374,21 @@ struct FaceButton: View {
     var body: some View {
         GeometryReader { geo in
             let d = geo.size.width
-            ZStack {
-                if let fill = skin.fill(.face, pressed: pressed) {
-                    Circle().fill(gradient(fill))
-                    if !pressed {
-                        Circle().trim(from: 0.6, to: 0.9).stroke(skin.insetHi, lineWidth: 1).padding(1.5)
+            PressFade(pressed: pressed) { pressed in
+                ZStack {
+                    if let fill = skin.fill(.face, pressed: pressed) {
+                        Circle().fill(gradient(fill))
+                        if !pressed {
+                            Circle().trim(from: 0.6, to: 0.9).stroke(skin.insetHi, lineWidth: 1).padding(1.5)
+                        }
                     }
+                    Circle().strokeBorder(skin.border(.face, pressed: pressed), lineWidth: skin.borderWidth(.face))
+                    Text(label)
+                        .font(.system(size: d * 0.32, weight: .semibold))
+                        .foregroundColor(skin.label(.face, pressed: pressed))
                 }
-                Circle().strokeBorder(skin.border(.face, pressed: pressed), lineWidth: skin.borderWidth(.face))
-                Text(label)
-                    .font(.system(size: d * 0.32, weight: .semibold))
-                    .foregroundColor(skin.label(.face, pressed: pressed))
+                .modifier(PadShadow(skin: skin, pressed: pressed))
             }
-            .modifier(PadShadow(skin: skin, pressed: pressed))
         }
     }
 }
@@ -379,18 +403,20 @@ struct ShoulderKey: View {
 
     var body: some View {
         let shape = CornerRect(top: short ? 8 : 10, bottom: short ? 5 : 6)
-        ZStack {
-            if let fill = skin.fill(.pad, pressed: pressed) {
-                shape.fill(gradient(fill))
+        PressFade(pressed: pressed) { pressed in
+            ZStack {
+                if let fill = skin.fill(.pad, pressed: pressed) {
+                    shape.fill(gradient(fill))
+                }
+                shape.inset(by: skin.borderWidth(.pad) / 2)
+                    .stroke(skin.border(.pad, pressed: pressed), lineWidth: skin.borderWidth(.pad))
+                Text(label)
+                    .font(.system(size: short ? 12 : 15, weight: .semibold))
+                    .tracking(short ? 1.4 : 1.8)
+                    .foregroundColor(skin.label(.pad, pressed: pressed))
             }
-            shape.inset(by: skin.borderWidth(.pad) / 2)
-                .stroke(skin.border(.pad, pressed: pressed), lineWidth: skin.borderWidth(.pad))
-            Text(label)
-                .font(.system(size: short ? 12 : 15, weight: .semibold))
-                .tracking(short ? 1.4 : 1.8)
-                .foregroundColor(skin.label(.pad, pressed: pressed))
+            .modifier(PadShadow(skin: skin, pressed: pressed))
         }
-        .modifier(PadShadow(skin: skin, pressed: pressed))
     }
 }
 
@@ -401,19 +427,21 @@ struct PillKey: View {
     let pressed: Bool
 
     var body: some View {
-        ZStack {
-            if let fill = skin.fill(.pill, pressed: pressed) {
-                Capsule().fill(gradient(fill))
+        PressFade(pressed: pressed) { pressed in
+            ZStack {
+                if let fill = skin.fill(.pill, pressed: pressed) {
+                    Capsule().fill(gradient(fill))
+                }
+                Capsule().strokeBorder(skin.border(.pill, pressed: pressed), lineWidth: skin.borderWidth(.pill))
+                Text(label.uppercased())
+                    .font(.system(size: font, weight: .semibold))
+                    .tracking(font * 0.14)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundColor(skin.label(.pill, pressed: pressed))
             }
-            Capsule().strokeBorder(skin.border(.pill, pressed: pressed), lineWidth: skin.borderWidth(.pill))
-            Text(label.uppercased())
-                .font(.system(size: font, weight: .semibold))
-                .tracking(font * 0.14)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundColor(skin.label(.pill, pressed: pressed))
+            .modifier(PadShadow(skin: skin, pressed: pressed))
         }
-        .modifier(PadShadow(skin: skin, pressed: pressed))
     }
 }
 
@@ -426,22 +454,24 @@ struct CirclePillKey: View {
     let pressed: Bool
 
     var body: some View {
-        ZStack {
-            if let fill = skin.fill(.pill, pressed: pressed) {
-                Circle().fill(gradient(fill))
+        PressFade(pressed: pressed) { pressed in
+            ZStack {
+                if let fill = skin.fill(.pill, pressed: pressed) {
+                    Circle().fill(gradient(fill))
+                }
+                Circle().strokeBorder(skin.border(.pill, pressed: pressed), lineWidth: skin.borderWidth(.pill))
             }
-            Circle().strokeBorder(skin.border(.pill, pressed: pressed), lineWidth: skin.borderWidth(.pill))
-        }
-        .modifier(PadShadow(skin: skin, pressed: pressed))
-        .overlay(alignment: .top) {
-            Text(label.uppercased())
-                .font(.system(size: 8, weight: .semibold))
-                .tracking(0.8)
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundColor(skin.label(.pill, pressed: pressed).opacity(0.8))
-                .shadow(color: skin.halo ?? .clear, radius: skin.halo == nil ? 0 : 1)
-                .offset(y: 31)
+            .modifier(PadShadow(skin: skin, pressed: pressed))
+            .overlay(alignment: .top) {
+                Text(label.uppercased())
+                    .font(.system(size: 8, weight: .semibold))
+                    .tracking(0.8)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundColor(skin.label(.pill, pressed: pressed).opacity(0.8))
+                    .shadow(color: skin.halo ?? .clear, radius: skin.halo == nil ? 0 : 1)
+                    .offset(y: 31)
+            }
         }
     }
 }
@@ -474,14 +504,16 @@ struct JoystickView: View {
                     }
                 }
                 .modifier(PadShadow(skin: skin, pressed: false))
-                ZStack {
-                    if let fill = skin.fill(.pad, pressed: active) {
-                        Circle().fill(gradient(fill))
+                PressFade(pressed: active) { active in
+                    ZStack {
+                        if let fill = skin.fill(.pad, pressed: active) {
+                            Circle().fill(gradient(fill))
+                        }
+                        Circle().strokeBorder(skin.border(.pad, pressed: active), lineWidth: skin.borderWidth(.pad))
                     }
-                    Circle().strokeBorder(skin.border(.pad, pressed: active), lineWidth: skin.borderWidth(.pad))
+                    .modifier(PadShadow(skin: skin, pressed: active, halo: false))
                 }
                 .frame(width: s * 0.44, height: s * 0.44)
-                .modifier(PadShadow(skin: skin, pressed: active, halo: false))
                 .offset(state.joyKnob)
             }
             .offset(state.joyBase)
@@ -733,7 +765,7 @@ final class TouchRouterView: UIView {
         joyTouch = nil
         joyBits = []
         joy.joyRim = nil
-        withAnimation(.easeOut(duration: 0.16)) {
+        withAnimation(Motion.arrive(Motion.quick)) {
             joy.joyBase = .zero
             joy.joyKnob = .zero
         }

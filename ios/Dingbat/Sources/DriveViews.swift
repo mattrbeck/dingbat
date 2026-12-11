@@ -80,16 +80,19 @@ struct AccountButton: View {
     @ViewBuilder private var badge: some View {
         ZStack {
             Circle().fill(palette.topbarTop).frame(width: 14, height: 14)
+            // One mark gives way to the next.
             switch kind {
             case "syncing":
-                ProgressView().scaleEffect(0.45).tint(palette.accent)
+                ProgressView().scaleEffect(0.45).tint(palette.accent).transition(.opacity)
             case "attention":
-                Text("!").font(.system(size: 10, weight: .heavy)).foregroundColor(palette.accent)
+                Text("!").font(.system(size: 10, weight: .heavy)).foregroundColor(palette.accent).transition(.opacity)
             default:
                 Image(systemName: "checkmark").font(.system(size: 7, weight: .heavy)).foregroundColor(palette.live)
+                    .transition(.opacity)
             }
         }
         .frame(width: 14, height: 14)
+        .animation(Motion.arrive(Motion.quick), value: kind)
     }
 }
 
@@ -207,11 +210,16 @@ struct SyncIndicator: View {
     var body: some View {
         if drive.linked, drive.status != .idle {
             HStack(spacing: 4) {
-                switch drive.status {
-                case .syncing: ProgressView().scaleEffect(0.55).tint(palette.statusInk)
-                case .offline, .paused: Image(systemName: "icloud.slash").font(.system(size: 11, weight: .semibold))
-                default: Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                // One mark gives way to the next.
+                let mark = drive.status == .syncing ? 0 : drive.status == .offline || drive.status == .paused ? 1 : 2
+                ZStack {
+                    switch mark {
+                    case 0: ProgressView().scaleEffect(0.55).tint(palette.statusInk).transition(.opacity)
+                    case 1: Image(systemName: "icloud.slash").font(.system(size: 11, weight: .semibold)).transition(.opacity)
+                    default: Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).transition(.opacity)
+                    }
                 }
+                .animation(Motion.arrive(Motion.quick), value: mark)
                 if hSize == .regular {
                     Text(drive.status.word)
                         .font(.system(size: 11))  // a word, not a live number

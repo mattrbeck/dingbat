@@ -644,7 +644,7 @@ struct PlayLayout<Stage: View, Bar: View>: View {
             .frame(width: g.size.width)
             .shadow(color: .black.opacity(barDown ? 0.55 : 0), radius: 13, y: 10)
             .offset(y: barDown ? 0 : -(g.bar.maxY + 30))
-            .animation(.easeOut(duration: 0.2), value: barDown)
+            .animation(Motion.reduced ? nil : Motion.shown(barDown, Motion.base), value: barDown)
         } else {
             barLayerStandard(g)
         }
@@ -668,7 +668,7 @@ struct PlayLayout<Stage: View, Bar: View>: View {
                 .overlay(Rectangle().fill(palette.frameLine).frame(height: 1), alignment: .bottom)
                 .shadow(color: .black.opacity(barDown ? 0.55 : 0), radius: 13, y: 10)
                 .offset(y: barDown ? 0 : -(PlayGeometry.barHeight + 30))
-                .animation(.easeOut(duration: 0.2), value: barDown)
+                .animation(Motion.reduced ? nil : Motion.shown(barDown, Motion.base), value: barDown)
         case .portrait, .tabletLandscape:
             // The bar's colour runs up behind the status area.
             Group {

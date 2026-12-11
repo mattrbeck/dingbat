@@ -150,7 +150,7 @@ struct ExportView: View {
         do {
             let url = try GameExport.package(entry, c)
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
-            withAnimation(.easeOut(duration: 0.15)) {
+            withAnimation(Motion.arrive(Motion.quick)) {
                 done = (url, c.count, size, Set(c.map(\.kind)))
                 Haptic.success()
             }

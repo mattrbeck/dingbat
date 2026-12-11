@@ -14,15 +14,27 @@ struct PlayView: View {
         PlayLayout(stage: StageOrPair(), bar: TopBar())
             // The toasts under the menu: the open menu draws over them.
             .overlay { ToastStack(inPlay: true) }
+            // Each dropdown's transition is on the view that comes and goes,
+            // and its animation here, so it plays however the flag was set.
+            // On its way out it takes no touches: the game has them back.
             .overlay(alignment: .topLeading) {
-                if model.menuOpen {
-                    GameMenu()
+                ZStack(alignment: .topLeading) {
+                    if model.menuOpen {
+                        GameMenu().transition(.pop(from: .topLeading, tag: "menu"))
+                    }
                 }
+                .animation(Motion.shown(model.menuOpen), value: model.menuOpen)
+                .allowsHitTesting(model.menuOpen)
             }
             .overlay(alignment: .topTrailing) {
-                if nds.panelOpen && session.isNDS && !model.menuOpen {
-                    NdsPanel()
+                let panel = nds.panelOpen && session.isNDS && !model.menuOpen
+                ZStack(alignment: .topTrailing) {
+                    if panel {
+                        NdsPanel().transition(.pop(from: .topTrailing, tag: "nds-panel"))
+                    }
                 }
+                .animation(Motion.shown(panel), value: panel)
+                .allowsHitTesting(panel)
             }
             .overlay { ClipProgressView() }
             .statusBarHidden(true)
@@ -119,12 +131,8 @@ struct GameStage: View {
                     // view carries no effect at all.
                     .overlay { if session.isNDS && nds.lidClosed { Color.black.opacity(0.65).allowsHitTesting(false) } }
                     .overlay { if session.isNDS { NdsStylus() } }
-                    // The friend is away: the frozen picture dims under the card.
-                    .overlay {
-                        if link.peerAwayShown != nil || link.reconnectingSince != nil {
-                            Color.black.opacity(0.55).allowsHitTesting(false)
-                        }
-                    }
+                    .overlay { PictureVeil(level: veil) }
+                    .overlay { ShotFlashView() }
                     .flightAnchor("screen")
                     .flightHidden(.screen)
                     .modifier(RumbleShake())
@@ -163,19 +171,39 @@ struct GameStage: View {
             // Online link: outside the stage's tap gestures, so the card's
             // Disconnect gets its taps.
             .overlay {
-                if let since = link.reconnectingSince {
-                    LinkAwayCard(since: since, reconnecting: true, awayDrop: link.reconnectAway)
-                } else if let since = link.peerAwayShown {
-                    LinkAwayCard(since: since)
-                } else if session.linkWaiting > 0 {
-                    LinkWaitingBadge(seconds: session.linkWaiting)
-                        .padding(.top, 10)
-                        .padding(.trailing, 12)
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
-                        .allowsHitTesting(false)
+                // 0 nothing, 1 redialing, 2 the friend away, 3 waiting.
+                let status = link.reconnectingSince != nil ? 1 : link.peerAwayShown != nil ? 2
+                    : session.linkWaiting > 0 ? 3 : 0
+                ZStack {
+                    if let since = link.reconnectingSince {
+                        LinkAwayCard(since: since, reconnecting: true, awayDrop: link.reconnectAway)
+                            .transition(.opacity)
+                    } else if let since = link.peerAwayShown {
+                        LinkAwayCard(since: since)
+                            .transition(.opacity)
+                    } else if session.linkWaiting > 0 {
+                        LinkWaitingBadge(seconds: session.linkWaiting)
+                            .padding(.top, 10)
+                            .padding(.trailing, 12)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
                 }
+                .animation(Motion.shown(status != 0), value: status)
+                // A card on its way out takes no taps.
+                .allowsHitTesting(status != 0)
             }
         }
+    }
+
+    /// How dark the picture is held: under the away card, or as a paused
+    /// game's (and one the link is waiting on). A sheet up, or frames
+    /// stepped by hand, and the picture is being read: it shows as it is.
+    private var veil: Double {
+        if link.peerAwayShown != nil || link.reconnectingSince != nil { return PictureVeil.away }
+        if session.linkWaiting > 0 { return PictureVeil.paused }
+        return PictureVeil.held(session, model) ? PictureVeil.paused : 0
     }
 
     /// The picture's box: contain-fit of the presented size (an SGB border
@@ -268,13 +296,14 @@ struct GameStage: View {
         // Never the DS's touch screen, nor (Focus, One screen) the top
         // screen, whose tap swaps them (web ndsTapTaken).
         guard !nds.tapTaken(p) else { return }
-        withAnimation(.easeOut(duration: 0.2)) { model.topbarOpen.toggle() }
+        let open = !model.topbarOpen
+        Motion.moving(Motion.shown(open, Motion.base)) { model.topbarOpen = open }
         BarTapHint.markUsed()
     }
 
     private func resetZoom(animated: Bool) {
         let apply = { zoom = 1; zoomBase = 1; pan = .zero; panBase = .zero }
-        if animated { withAnimation(.easeOut(duration: 0.25), apply) } else { apply() }
+        if animated { Motion.moving(Motion.arrive(Motion.base), apply) } else { apply() }
     }
 }
 
@@ -295,7 +324,8 @@ enum BarTapHint {
 struct RumbleShake: ViewModifier {
     @ObservedObject private var rumble = RumbleState.shared
     func body(content: Content) -> some View {
-        let active = rumble.on
+        // Reduce Motion: the motor still runs (Core Haptics), the picture stays put.
+        let active = rumble.on && !Motion.reduced
         TimelineView(.animation(paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             content.offset(x: active ? CGFloat(sin(t * 95)) * 1.6 : 0,
@@ -641,18 +671,24 @@ struct BarIconButton: View {
 
     private var button: some View {
         Button(action: action) {
-            Image(systemName: system)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(active ? palette.barOnInk : palette.chromeInk)
-                .frame(width: width, height: 34)
-                .barFace(active: active)
-                .overlay(alignment: .topTrailing) {
-                    if dot {
-                        // On the lit fill the accent would vanish: the ink.
-                        Circle().fill(active ? palette.barOnInk : palette.accent)
-                            .frame(width: 7, height: 7).offset(x: -4, y: 4)
-                    }
+            ZStack {
+                // A glyph that changes (Pause to Play) gives way to the next.
+                Image(systemName: system)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(active ? palette.barOnInk : palette.chromeInk)
+                    .transition(.settle(from: 0.7))
+                    .id(system)
+            }
+            .animation(Motion.arrive(Motion.quick), value: system)
+            .frame(width: width, height: 34)
+            .barFace(active: active)
+            .overlay(alignment: .topTrailing) {
+                if dot {
+                    // On the lit fill the accent would vanish: the ink.
+                    Circle().fill(active ? palette.barOnInk : palette.accent)
+                        .frame(width: 7, height: 7).offset(x: -4, y: 4)
                 }
+            }
         }
         .accessibilityLabel(label)
         // Here, not outside padFocus: its ring would widen the element.
@@ -669,21 +705,29 @@ private struct BarFace: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9)
+        func face(_ top: Color, _ bottom: Color) -> some View {
+            shape.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+        }
+        // Each face is its own layer (a theme's may be see-through), so going
+        // on and off is a fade whatever the two gradients are.
         return content
             .background(
-                shape.fill(LinearGradient(colors: active ? [palette.barOnTop, palette.barOnBottom]
-                                                         : [palette.chromeBtnTop, palette.chromeBtnBottom],
-                                          startPoint: .top, endPoint: .bottom))
-                    .shadow(color: active ? palette.barOnGlow : .clear, radius: 5)
+                ZStack {
+                    face(palette.chromeBtnTop, palette.chromeBtnBottom)
+                        .opacity(active ? 0 : 1)
+                    face(palette.barOnTop, palette.barOnBottom)
+                        .shadow(color: palette.barOnGlow, radius: 5)
+                        .opacity(active ? 1 : 0)
+                }
             )
             .overlay(alignment: .top) {
                 // The lit face's top edge catches the light.
-                if active {
-                    Rectangle().fill(palette.barOnHighlight).frame(height: 1)
-                        .padding(.horizontal, 7).padding(.top, 1)
-                }
+                Rectangle().fill(palette.barOnHighlight).frame(height: 1)
+                    .padding(.horizontal, 7).padding(.top, 1)
+                    .opacity(active ? 1 : 0)
             }
             .overlay(shape.stroke(active ? palette.barOnBorder : palette.chromeBtnBorder, lineWidth: 1))
+            .animation(Motion.arrive(Motion.quick), value: active)
     }
 }
 
@@ -991,7 +1035,6 @@ struct GameMenu: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.palette) var palette
     @Environment(\.horizontalSizeClass) var hSize
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var captureOpen = false
     @State private var disconnectArmed = false
     @ObservedObject private var clips = ClipExporter.shared
@@ -1054,8 +1097,6 @@ struct GameMenu: View {
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { model.closeMenu() }
-            .transition(reduceMotion ? .opacity
-                        : .opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
         }
         }
         .environment(\.padScope, "menu")
@@ -1087,7 +1128,7 @@ struct GameMenu: View {
         item("folder", "Manage Saves") { model.openSheet(.saves) }
         item("camera", "Capture", trailing: captureOpen ? "chevron.down" : "chevron.right",
              dot: model.newPrints) {
-            withAnimation(.easeOut(duration: 0.15)) { captureOpen.toggle() }
+            withAnimation(Motion.arrive(Motion.quick)) { captureOpen.toggle() }
         }
         if captureOpen {
             item("camera.viewfinder", "Screenshot", sub: true) { Share.screenshot() }
@@ -1119,7 +1160,7 @@ struct GameMenu: View {
                 model.closeMenu()
             }
             quick("tray.and.arrow.up", "Load", "Quick Load") {
-                session.loadState(slot: 0)
+                if session.loadState(slot: 0) { Haptic.success() }
                 model.closeMenu()
             }
             if settings.rewind {
@@ -1202,6 +1243,7 @@ extension Share {
     /// border; a black-and-white game in the shade palette, as on screen),
     /// as the web's screenshot (the menu, F9).
     static func screenshot() {
+        ShotFlash.shared.fire()
         if GameSession.shared.isNDS { GameRenderer.shared.syncNdsScreens() }
         guard let g = GameSession.shared.game, let fb = dingbat_framebuffer() else { return }
         let w = Int(dingbat_fb_width()), h = Int(dingbat_fb_height())

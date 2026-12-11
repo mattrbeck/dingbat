@@ -260,6 +260,26 @@ is removed when it lands, and every animation is tagged (`home-flight`,
 and back: putting the name back restarts it (the arrival sets
 `#home-inner`'s duration to 0 instead).
 
+## Motion
+
+Everything else that moves uses one scale: `--t-press` 90 ms, `--t-quick`
+140, `--t-base` 220, `--t-move` 300 (`styles.css` `:root`; `MOTION` in
+`index.js` holds the same numbers for timers and Web Animations), arriving
+on `--ease-out` and leaving on `--ease-in`, one step faster than it came.
+The flights, the home arrival and the loops keep their own timings.
+
+A menu, popover or dialog closes by `hidden` or a dropped `.open`, at once:
+that is the state the script and the tests read. Its exit is CSS only (a
+transition that includes `display`), so the box is painted, taking no taps,
+for the exit and nothing has to wait for it. Entrances are named on the
+element's base rule, not its open state, so opening again mid-exit turns
+the exit round instead of starting over.
+
+The library's changes are played the same way round (`lib-move`): the grid
+is already as it will be, and tiles slide from where they were. A tile that
+left is `hidden` and out of the flow while it fades; one whose game is gone
+fades as a copy outside the grid, removed when it ends.
+
 ## The first picture
 
 The library is read from IndexedDB a few frames after the page first

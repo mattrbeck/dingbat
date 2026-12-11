@@ -280,6 +280,11 @@ the logo, and its touches land wrong held sideways). It covers:
   DB_PICTURES="1 picture added — 1 blank, skipped until played"), and a
   blank game leaving Add pictures until it is played
   (BlankGameLeavesAddPictures);
+- the in-game menu drawn part-way on its way in and out, growing from its
+  corner only without Reduce Motion (MenuAnimatesInAndOut; on its own with
+  DB_REDUCE_MOTION=1 for the simulator's Reduce Motion), and a paused
+  game's picture dimmed, but not while frames are stepped or under a sheet
+  (PauseDimsThePicture);
 - Save a Clip's strip (ClipStripDrags, 2026-11-21): a drag on the film
   scrolls it and moves neither marker, a tap moves the nearer one, a drag
   on a marker carries it, and one held at the strip's end scrolls on to

@@ -281,7 +281,8 @@ struct HeroLED: View {
 
     private func pulse() {
         dim = false
-        guard lit else { return }
+        // Under Reduce Motion the lamp is simply lit.
+        guard lit, !Motion.reduced else { return }
         withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { dim = true }
     }
 }

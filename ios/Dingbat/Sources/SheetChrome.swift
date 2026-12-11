@@ -453,19 +453,33 @@ struct SheetSwitchStyle: ToggleStyle {
     }
 }
 
-/// The app's UI haptics (a switch flipped, a state saved, a confirm armed),
-/// off with Settings › Controls › Haptic feedback as the touch controls' are.
+/// The app's UI haptics (a switch flipped, a state saved or loaded, a confirm
+/// armed, a game's menu held open), off with Settings › Controls › Haptic
+/// feedback as the touch controls' are. One generator of each kind, made
+/// ready again after each use, so a haptic lands with what it answers.
 enum Haptic {
+    private static let picker = UISelectionFeedbackGenerator()
+    private static let notifier = UINotificationFeedbackGenerator()
+    private static let thump = UIImpactFeedbackGenerator(style: .medium)
+
     static func selection() {
         guard Settings.shared.haptics else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
+        picker.selectionChanged()
+        picker.prepare()
+    }
+    /// A long press that took.
+    static func impact() {
+        guard Settings.shared.haptics else { return }
+        thump.impactOccurred()
+        thump.prepare()
     }
     static func success() { notify(.success) }
     static func warning() { notify(.warning) }
     static func error() { notify(.error) }
     private static func notify(_ type: UINotificationFeedbackGenerator.FeedbackType) {
         guard Settings.shared.haptics else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(type)
+        notifier.notificationOccurred(type)
+        notifier.prepare()
     }
 }
 
@@ -630,7 +644,7 @@ struct SheetDisclosure: View {
 
     var body: some View {
         Button {
-            withAnimation(.easeOut(duration: 0.18)) { open.toggle() }
+            withAnimation(Motion.arrive(Motion.quick)) { open.toggle() }
         } label: {
             HStack(spacing: 6) {
                 Text(title)
@@ -646,7 +660,7 @@ struct SheetDisclosure: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padFocus("disclosure:" + title) { withAnimation(.easeOut(duration: 0.18)) { open.toggle() } }
+        .padFocus("disclosure:" + title) { withAnimation(Motion.arrive(Motion.quick)) { open.toggle() } }
         .padding(.bottom, open ? 6 : 12)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
     }

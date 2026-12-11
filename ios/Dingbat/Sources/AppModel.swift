@@ -248,7 +248,7 @@ final class AppModel: ObservableObject {
         }
         // Measured while the tapped picture is still on screen.
         if moment == nil { Flights.shared.launching(entry, resumed: result == .resumed) }
-        withAnimation(.easeOut(duration: 0.25)) { screen = .play }
+        withAnimation(Motion.arrive(Motion.base)) { screen = .play }
         if let moment {
             if let why = session.apply(state: moment, keepRewind: false) {
                 toast(why, duration: 6, game: true)
@@ -279,7 +279,7 @@ final class AppModel: ObservableObject {
         heroGame = entry
         menuOpen = false
         topbarOpen = false
-        withAnimation(.easeOut(duration: 0.25)) { screen = .play }
+        withAnimation(Motion.arrive(Motion.base)) { screen = .play }
     }
 
     /// Booted from the save with a session still standing: offer it (web
@@ -363,7 +363,7 @@ final class AppModel: ObservableObject {
         }
         menuOpen = false
         if let g = session.game { Flights.shared.resuming(g) }
-        withAnimation(.easeOut(duration: 0.25)) { screen = .play }
+        withAnimation(Motion.arrive(Motion.base)) { screen = .play }
         session.setPaused(false)
     }
 
@@ -379,7 +379,7 @@ final class AppModel: ObservableObject {
         toasts.removeAll { $0.game }
         // Where the screen is, before it goes: the picture flies from here.
         Flights.shared.goingHome()
-        withAnimation(.easeOut(duration: 0.25)) { screen = .home }
+        withAnimation(Motion.arrive(Motion.base)) { screen = .home }
     }
 
     /// The paused hero's Close: the session is kept, the core goes.
@@ -401,11 +401,11 @@ final class AppModel: ObservableObject {
             session.setPaused(true)
             menuPausedGame = true
         }
-        withAnimation(.easeOut(duration: 0.15)) { menuOpen = true }
+        withAnimation(Motion.shown(true)) { menuOpen = true }
     }
 
     func closeMenu() {
-        withAnimation(.easeOut(duration: 0.15)) { menuOpen = false }
+        withAnimation(Motion.shown(false)) { menuOpen = false }
         if menuPausedGame && sheet == nil && screen == .play { session.setPaused(false) }
         menuPausedGame = false
     }
@@ -414,7 +414,7 @@ final class AppModel: ObservableObject {
     /// its own thing. A pause the menu made stays (the player is at the
     /// controls); Pause / Resume is theirs.
     func closeMenuForBar() {
-        withAnimation(.easeOut(duration: 0.15)) { menuOpen = false }
+        withAnimation(Motion.shown(false)) { menuOpen = false }
         menuPausedGame = false
     }
 

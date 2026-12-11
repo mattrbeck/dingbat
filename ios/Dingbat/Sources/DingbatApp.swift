@@ -457,6 +457,13 @@ struct ToastStack: View {
         let top = model.screen == .play
         // PlayLayout's own test for its phone-landscape layout.
         let sideways = top && vSize == .compact && size.width > size.height
+        // In from its edge, out a step sooner. Under Reduce Motion a toast
+        // only fades, and the ones that stay do not slide.
+        let still = Motion.reduced
+        let slide = AnyTransition.move(edge: top ? .top : .bottom).combined(with: .opacity)
+        let change: AnyTransition = still
+            ? .opacity.animation(Motion.arrive(Motion.quick))
+            : .asymmetric(insertion: slide, removal: slide.animation(Motion.leave(Motion.quick)))
         return VStack(spacing: 8) {
             if !top { Spacer() }
             ForEach(model.toasts) { t in
@@ -495,7 +502,7 @@ struct ToastStack: View {
                         a.run()
                     }
                 }
-                .transition(.move(edge: top ? .top : .bottom).combined(with: .opacity))
+                .transition(change)
             }
             if top { Spacer() }
         }
@@ -504,6 +511,6 @@ struct ToastStack: View {
         .padding(.horizontal, 16)
         .padding(.bottom, top ? 0 : 24)
         .padding(.top, top ? 60 : 0)
-        .animation(.easeOut(duration: 0.2), value: model.toasts.map(\.id))
+        .animation(still ? nil : Motion.arrive(Motion.base), value: model.toasts.map(\.id))
     }
 }

@@ -75,7 +75,7 @@ struct ReportBugView: View {
         .onAppear(perform: load)
         // A changed report is a new one: what was sent no longer matches it.
         .onChange(of: "\(title)\u{1}\(desc)\u{1}\(slider)\u{1}\(withReplay)") { _ in
-            if sentTo != nil { withAnimation(.easeOut(duration: 0.2)) { sentTo = nil } }
+            if sentTo != nil { Motion.moving(Motion.leave(Motion.quick)) { sentTo = nil } }
         }
     }
 
@@ -101,7 +101,7 @@ struct ReportBugView: View {
         .background(RoundedRectangle(cornerRadius: 11).fill(palette.live.opacity(0.12)))
         .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.live.opacity(0.35), lineWidth: 1))
         .padding(.top, 14)
-        .transition(.scale(scale: 0.96).combined(with: .opacity))
+        .transition(.settle(from: 0.96))
         .accessibilityElement(children: .combine)
     }
 
@@ -373,7 +373,7 @@ struct ReportBugView: View {
         Share.present([url]) { type in
             Haptic.success()
             let text = Self.sentText(type)
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { sentTo = text }
+            Motion.moving(Motion.arrive(Motion.move)) { sentTo = text }
             UIAccessibility.post(notification: .announcement, argument: text)
         }
     }

@@ -70,9 +70,10 @@ pull to sync against the fake Drive.
 - **Haptics.** A light tick on every touch-control press (Settings ›
   Controls › Haptic feedback, on by default); rumble drives Core Haptics on
   the phone and controller. The same switch covers the UI's: a tick on a
-  switch, success on a saved state, an export or a clip, a warning when a
-  two-tap confirm arms, an error when one fails. The web can only vibrate
-  on Android.
+  switch, a thump when a tile's long press takes, success on a state saved
+  or loaded, a delete done, a purchase, a link connected, an export or a
+  clip, a warning when a two-tap confirm arms or the link drops, an error
+  when one fails. The web can only vibrate on Android.
 - **A status column at the side** (the iPhone Duo folded: 84 pt on the
   right for the clock, under a camera at its top). Held upright, the touch
   controls centre on the whole width; a GB or GBA picture short of height
@@ -149,6 +150,16 @@ pull to sync against the fake Drive.
   A game frame flies at its own shape on black, so a Game Boy picture in a
   3:2 tile grows into its 10:9 screen instead of stretching. Reduce Motion
   turns them off.
+- **Motion** is the web's scale (`Motion`: press 90 ms, quick 140, base
+  220, move 300; what arrives eases out, what leaves eases in and takes
+  one step less). A paused or link-held game's picture dims under a veil
+  drawn over the picture only (`PictureVeil`; not while frames are stepped
+  or a sheet is up), and a screenshot flashes it once: both are views over
+  the Metal layer, and every capture reads the core's frame, so neither is
+  ever in one. A touch control lights at once and fades on release.
+  Reduce Motion leaves fades and takes the rest (growth, slides, the dim's
+  fade, the flash, the rumble's shake, the carousel turning by itself).
+  `-motion-slow N` (debug builds) slows the scale for screenshots.
 - **The opening.** The launch screen is the logo on the home screen's
   colour; the app's first frame is an exact copy of it, and the bat then
   flies up to its place above the library, flapping one full beat and a

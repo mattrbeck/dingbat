@@ -82,6 +82,7 @@ private struct PlayerLabel: View {
 /// Player 2's screen, letterboxed like player 1's, nearest-neighbour.
 private struct P2Screen: View {
     @EnvironmentObject var session: GameSession
+    @EnvironmentObject var model: AppModel
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -90,6 +91,7 @@ private struct P2Screen: View {
             let s = min(geo.size.width / gw, geo.size.height / gh)
             P2LayerRepresentable()
                 .frame(width: gw * s, height: gh * s)
+                .overlay { PictureVeil(level: PictureVeil.held(session, model) ? PictureVeil.paused : 0) }
                 .frame(width: geo.size.width, height: geo.size.height)
         }
         // About the margin player 1's stage keeps, so the two match.

@@ -22,6 +22,8 @@
 //                       testTopBarFits: extra launch arguments (the sync
 //                       icon: -drive-stub http://127.0.0.1:9), the
 //                       channel-mute pill, the row with no room for a reading
+//   DB_REDUCE_MOTION=1  testMenuAnimatesInAndOut with the simulator's Reduce
+//                       Motion on (and off again after)
 //
 // A pad paired with the Mac passes through to the simulator; the last-pad
 // test then checks the virtual pad's going does not stop the game.
@@ -79,9 +81,14 @@ copyFileSync(join(ROOT, "tests/roms/linktest.gba"), join(data, "Documents/roms/l
 const extraRoms = (process.env.DB_ROMS || "").split(",").filter(Boolean);
 for (const r of extraRoms) copyFileSync(r, join(data, "Documents/roms", basename(r)));
 // A knob picks its one test (see the top).
+const reduce = process.env.DB_REDUCE_MOTION !== undefined;
+const reduceMotion = (on) => trySimctl("spawn", UDID, "defaults", "write", "com.apple.Accessibility",
+  "ReduceMotionEnabled", "-bool", on ? "YES" : "NO");
+if (reduce) reduceMotion(true);
 const only = process.env.DB_PICTURES !== undefined ? "NativeTouchesUITests/testAddPicturesSkipsBlank"
+  : reduce ? "NativeTouchesUITests/testMenuAnimatesInAndOut"
   : barKnobs || process.env.DB_GAME ? "NativeTouchesUITests/testTopBarFits" : "NativeTouchesUITests";
-const forward = Object.fromEntries(["DB_PICTURES", "DB_BAR_ARGS", "DB_MUTE", "DB_TIGHT"]
+const forward = Object.fromEntries(["DB_PICTURES", "DB_BAR_ARGS", "DB_MUTE", "DB_TIGHT", "DB_REDUCE_MOTION"]
   .filter((k) => process.env[k] !== undefined).map((k) => ["TEST_RUNNER_" + k, process.env[k]]));
 
 let out = "";
@@ -97,6 +104,7 @@ const code = await new Promise((resolve) => {
   p.on("close", resolve);
 });
 server.close();
+if (reduce) reduceMotion(false);
 for (const line of out.split("\n")) {
   if (/NATIVE:|error:|Test Case .*(passed|failed|skipped)|Executed/.test(line)) console.log(line);
 }

@@ -576,9 +576,18 @@ struct LibraryTile: View {
                 .aspectRatio(3 / 2, contentMode: .fit)
                 .clipped()
                 .flightAnchor("tile:" + entry.id)
+                // A picture read again is swapped, never faded, whatever
+                // animation the grid is in.
+                .transition(.identity)
                 .id(pictureGen)
                 .opacity(local ? 1 : 0.72)
-                .overlay { loadOverlay }
+                .overlay {
+                    // What the tile says fades in and out; the numbers
+                    // inside it just change.
+                    let phase = loadPhase
+                    ZStack { loadOverlay(phase) }
+                        .animation(Motion.shown(phase != 0), value: phase)
+                }
             HStack(spacing: 8) {
                 Text(entry.name)
                     .font(.system(size: 13))
@@ -600,14 +609,20 @@ struct LibraryTile: View {
                           style: StrokeStyle(lineWidth: 1, dash: local ? [] : [4, 3])))
         .overlay(alignment: .topTrailing) { moreButton }
         .overlay(alignment: .topLeading) { cornerButton }
+        .overlay(alignment: .topLeading) {
+            let done = model.tileDone.contains(entry.fileName)
+            ZStack { if done { DoneTick().transition(.settle(from: 0.8)) } }
+                .animation(Motion.shown(done), value: done)
+        }
         .offset(y: pressed ? 1 : 0)
+        .animation(pressed ? nil : Motion.letGo(), value: pressed)
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture { model.openLibraryGame(entry) }
         .padFocus("tile:" + entry.id, radius: 10, alt: { model.openSheet(.tileMenu(entry)) }) {
             model.openLibraryGame(entry)
         }
         .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 10) {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Haptic.impact()
             model.openSheet(.tileMenu(entry))
         } onPressingChanged: { p in pressed = p }
         .accessibilityElement(children: .combine)
@@ -616,10 +631,20 @@ struct LibraryTile: View {
         .accessibilityAction(named: "More for this game") { model.openSheet(.tileMenu(entry)) }
     }
 
-    /// What the tile says while its game comes down (web paintTileLoad).
-    @ViewBuilder private var loadOverlay: some View {
+    /// Which of the tile's messages is up: 0 none, 1 coming down, 2 checking
+    /// Drive, 3 opening, 4 failed.
+    private var loadPhase: Int {
         let name = entry.fileName
-        if let (got, total) = drive.downloading[name] {
+        if drive.downloading[name] != nil { return 1 }
+        if drive.checking.contains(name) { return 2 }
+        if model.opening == name { return 3 }
+        return model.tileFailed.contains(name) ? 4 : 0
+    }
+
+    /// What the tile says while its game comes down (web paintTileLoad).
+    @ViewBuilder private func loadOverlay(_ phase: Int) -> some View {
+        let name = entry.fileName
+        if phase == 1, let (got, total) = drive.downloading[name] {
             let opening = model.opening == name
             ZStack {
                 Color.black.opacity(0.55)
@@ -637,7 +662,8 @@ struct LibraryTile: View {
                 .foregroundColor(.white)
             }
             .overlay(RoundedRectangle(cornerRadius: 1).stroke(opening ? palette.accent : .clear, lineWidth: 2))
-        } else if drive.checking.contains(name) {
+            .transition(.opacity)
+        } else if phase == 2 {
             ZStack {
                 Color.black.opacity(0.55)
                 VStack(spacing: 4) {
@@ -646,7 +672,8 @@ struct LibraryTile: View {
                 }
                 .foregroundColor(.white)
             }
-        } else if model.opening == name {
+            .transition(.opacity)
+        } else if phase == 3 {
             ZStack {
                 Color.black.opacity(0.55)
                 VStack(spacing: 4) {
@@ -655,7 +682,8 @@ struct LibraryTile: View {
                 }
                 .foregroundColor(.white)
             }
-        } else if model.tileFailed.contains(name) {
+            .transition(.opacity)
+        } else if phase == 4 {
             ZStack {
                 Color.black.opacity(0.6)
                 VStack(spacing: 4) {
@@ -664,6 +692,7 @@ struct LibraryTile: View {
                 }
                 .foregroundColor(.white)
             }
+            .transition(.opacity)
         }
     }
 
@@ -673,12 +702,8 @@ struct LibraryTile: View {
     @ViewBuilder private var cornerButton: some View {
         let name = entry.fileName
         if model.tileDone.contains(name) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(palette.live)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Color.black.opacity(0.55)))
-                .padding(6)
+            // The check's own layer (DoneTick), which comes and goes.
+            EmptyView()
         } else if local && TwoPlayer.enabled && !entry.isNDS {
             // web ?2p: two linked cores of this game on one screen.
             Button { model.launchTwoPlayer(entry) } label: {
@@ -724,11 +749,34 @@ struct LibraryTile: View {
     }
 }
 
-/// A tactile press: the web's translateY(1px) on :active.
+/// A download that just landed: the chip settles in and its check is drawn
+/// from its short stroke on (web .home-tile-done); under Reduce Motion it is
+/// simply there.
+private struct DoneTick: View {
+    @Environment(\.palette) private var palette
+    @State private var drawn = Motion.reduced
+
+    var body: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(palette.live)
+            .mask(Rectangle().scaleEffect(x: drawn ? 1 : 0, anchor: .leading))
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(Color.black.opacity(0.55)))
+            .padding(6)
+            .onAppear {
+                withAnimation(Motion.arrive(Motion.base).delay(0.06 * Motion.slow)) { drawn = true }
+            }
+    }
+}
+
+/// A tactile press: the web's translateY(1px) on :active. Down at once,
+/// back up softly.
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .offset(y: configuration.isPressed ? 1 : 0)
             .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(configuration.isPressed ? nil : Motion.letGo(), value: configuration.isPressed)
     }
 }

@@ -25,7 +25,7 @@ final class Flights: ObservableObject {
     #else
     static let slow = 1.0
     #endif
-    static let duration = 0.46 * slow
+    static let duration = Motion.flight * slow
     static let powerOnDuration = 0.7 * slow
 
     /// What flies, laid out at the destination's size.

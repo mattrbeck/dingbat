@@ -4,6 +4,14 @@
   padding: 0;
 }
 
+/* The app's motion scale (styles.css :root), as far as this page uses it. */
+:root {
+  --t-press: 90ms;
+  --t-quick: 140ms;
+  --t-base: 220ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+}
+
 body {
   background: #000;
   display: flex;
@@ -84,7 +92,7 @@ body {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--t-base) var(--ease-out);
   pointer-events: none;
 }
 
@@ -119,7 +127,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.1s ease, color 0.15s ease;
+  transition: transform var(--t-press) var(--ease-out), color var(--t-quick);
 }
 
 #controls button:hover {
@@ -216,7 +224,7 @@ body {
   border: 2px dashed rgba(255, 255, 255, 0.5);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity var(--t-quick);
 }
 
 #drop-overlay.visible {
@@ -228,4 +236,12 @@ body {
 #icon-play,
 #icon-vol {
   display: none;
+}
+
+/* The overlay and the drop box are pure fades and stay; a button's hover
+   and press change size at once instead of growing. */
+@media (prefers-reduced-motion: reduce) {
+  #controls button {
+    transition: color var(--t-quick);
+  }
 }

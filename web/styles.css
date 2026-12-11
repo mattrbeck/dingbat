@@ -157,6 +157,17 @@
 
   --bar-h: 52px;
 
+  /* ---- Motion. Every duration and curve but the flights, the home
+     arrival and the loops; index.js MOTION holds the same numbers. A thing
+     leaves one step faster than it came. ---- */
+  --t-press: 90ms;    /* a release; small things leaving */
+  --t-quick: 140ms;   /* menus, popovers, fades, lit states */
+  --t-base: 220ms;    /* dialogs, thumbnails, a tile arriving */
+  --t-move: 300ms;    /* sheets, grid reflow, Settings panes */
+  --t-flight: 460ms;  /* index.js FLIGHT_MS */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);  /* arriving, moving */
+  --ease-in: cubic-bezier(.4, 0, 1, 1);     /* leaving */
+
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
@@ -1053,7 +1064,7 @@ button {
   border-radius: var(--radius-sm);
   box-shadow: inset 0 1px 0 var(--inset-hi), 0 1px 2px rgba(0, 0, 0, 0.35);
   cursor: pointer;
-  transition: color 0.12s, background 0.12s, box-shadow 0.12s, transform 0.06s;
+  transition: color var(--t-quick), background var(--t-quick), box-shadow var(--t-quick), transform var(--t-press);
 }
 
 .icon-btn svg {
@@ -1141,7 +1152,32 @@ button {
   border: 1px solid var(--border-2);
   border-radius: var(--radius);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--inset-hi);
-  animation: menu-in 0.13s ease-out;
+  animation: menu-in var(--t-quick) var(--ease-out);
+  /* Opened again before it has left: the animation plays only from
+     display:none, so this brings it back from where it had got to. */
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out);
+}
+
+/* Exits (the menus, the popovers, the dialogs): `hidden` or a dropped .open
+   is the state at once, for the script and the tests; the box stays on
+   screen for the exit only, taking no taps, and then display:none has it.
+   A browser that cannot transition `display` drops the whole declaration
+   and cuts, as every browser did. Focus left inside is dropped by index.js
+   (the `closed` observer); interactivity, where there is one, keeps Tab out
+   as well. */
+#menu-dropdown[hidden],
+#account-pop[hidden],
+#nds-panel[hidden],
+#tile-menu[hidden],
+.modal-overlay:not(.open) {
+  interactivity: inert;
+}
+#menu-dropdown[hidden] {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: opacity var(--t-press) var(--ease-in), transform var(--t-press) var(--ease-in),
+              display var(--t-press) allow-discrete;
 }
 
 /* Bottom scrim while the dropdown scrolls: a sticky fade over the last
@@ -1162,7 +1198,7 @@ button {
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0), var(--surface-1) 85%);
   border-radius: 0 0 var(--radius) var(--radius);
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity var(--t-quick);
 }
 
 #menu-dropdown.can-scroll-down::after {
@@ -1415,13 +1451,66 @@ body.net-mode .menu-quickrow {
   display: none;
 }
 
+/* Pause and Play share the spot and cross over. */
+#pause {
+  position: relative;
+}
+
+#pause svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out);
+}
+
 #pause .ico-play,
 #pause.paused .ico-pause {
-  display: none;
+  opacity: 0;
+  transform: scale(0.7);
 }
 
 #pause.paused .ico-play {
-  display: block;
+  opacity: 1;
+  transform: none;
+}
+
+/* Its lit state fades in and out. A gradient cannot transition, so the lit
+   fill is a layer under the glyphs and the button's own surface stays the
+   idle one. Forced colors keeps the plain .icon-btn.active. */
+@media (forced-colors: none) {
+  #pause::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border: 1px solid var(--btn-on-border);
+    border-radius: inherit;
+    background: var(--btn-on-fill);
+    box-shadow: var(--btn-on-shadow);
+    opacity: 0;
+    transition: opacity var(--t-press) var(--ease-in);
+  }
+
+  #pause.active::before {
+    opacity: 1;
+    transition: opacity var(--t-quick) var(--ease-out);
+  }
+
+  #pause.active,
+  #pause.active:hover {
+    background: linear-gradient(180deg, var(--chrome-btn-top), var(--chrome-btn-bottom));
+    border-color: var(--chrome-btn-border);
+    box-shadow: inset 0 1px 0 var(--inset-hi), 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+
+  #pause.active:active::before {
+    box-shadow: inset 0 2px 5px var(--inset-lo);
+  }
+
+  @media (hover: hover) {
+    #pause.active:hover::before {
+      background: var(--btn-on-fill-hover);
+    }
+  }
 }
 
 /* --- Status readout --- */
@@ -1581,7 +1670,7 @@ body:not(.running) .cart-btn {
   color: var(--chrome-ink-dim);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: color 0.35s ease;
+  transition: color var(--t-move) var(--ease-out);
 }
 
 #hle-indicator[hidden] {
@@ -1810,7 +1899,7 @@ body:not(.lib-has-games) #account-slot {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px currentColor;
   opacity: 0.55;
-  transition: opacity 0.12s;
+  transition: opacity var(--t-quick);
 }
 
 @media (hover: hover) {
@@ -1853,10 +1942,12 @@ body:not(.lib-has-games) #account-slot {
 #account-btn[data-sync="ok"] #account-badge {
   display: block;
   background: var(--topbar-bottom);
+  animation: overlay-in var(--t-quick) var(--ease-out);
 }
 
 #account-btn[data-sync="attention"] #account-badge {
   display: block;
+  animation: overlay-in var(--t-quick) var(--ease-out);
   background: var(--accent);
   border: 2px solid var(--topbar-bottom);
   --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M12 4v10M12 19.5v.5'/%3E%3C/svg%3E");
@@ -1888,7 +1979,7 @@ body:not(.lib-has-games) #account-slot {
   border: 2px solid transparent;
   border-top-color: var(--accent);
   border-right-color: var(--accent);
-  animation: acct-spin 1s linear infinite;
+  animation: acct-spin 1s linear infinite, overlay-in var(--t-quick) var(--ease-out);
 }
 
 @keyframes acct-spin {
@@ -1921,7 +2012,8 @@ body:not(.lib-has-games) #account-slot {
   border: 1px solid var(--border-2);
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  animation: acct-pop-in 0.16s ease-out;
+  animation: acct-pop-in var(--t-quick) var(--ease-out);
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out);
 }
 
 #account-pop[hidden],
@@ -1929,6 +2021,15 @@ body:not(.lib-has-games) #account-slot {
 #acct-in[hidden],
 .acct-email[hidden] {
   display: none;
+}
+/* Its exit (see #menu-dropdown[hidden]); #nds-panel's too. */
+#account-pop[hidden],
+#nds-panel[hidden] {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity var(--t-press) var(--ease-in), transform var(--t-press) var(--ease-in),
+              display var(--t-press) allow-discrete;
 }
 
 #acct-out,
@@ -2103,7 +2204,7 @@ body:not(.lib-has-games) #account-slot {
   border: 1px solid rgba(var(--accent-rgb), 0.32);
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--t-quick), border-color var(--t-quick);
 }
 
 #update-btn[hidden] {
@@ -2216,6 +2317,46 @@ body.running #canvas {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
 }
 
+/* A paused game looks paused, and so does one the link is holding: the
+   picture dims, the closed hero's look. Not once the pause is being stepped
+   through frame by frame (body.stepping): that picture is being read. The
+   closed lid and the away card have deeper dims of their own. A filter is
+   on the element, not in its pixels: screenshots, clips, pictures and
+   thumbnails read the canvas and never see it. */
+body.running.paused:not(.stepping, .nds-lid-closed, .peer-away) #canvas,
+body.running.paused:not(.stepping, .nds-lid-closed, .peer-away) .link-pane canvas {
+  filter: saturate(0.7) brightness(0.78);
+}
+
+/* The link's wait badge is up. :where(), so the deeper dims outrank it. */
+:where(#stage:has(> #net-stall:not([hidden]))) > #canvas,
+:where(#stage:has(> #net-stall:not([hidden]))) .link-pane canvas {
+  filter: saturate(0.7) brightness(0.78);
+}
+
+/* Any of the dims comes on in quick and lifts in press. */
+@media (prefers-reduced-motion: no-preference) {
+  #canvas,
+  .link-pane canvas {
+    transition: filter var(--t-press) var(--ease-in);
+  }
+
+  body.running.paused #canvas,
+  body.running.paused .link-pane canvas,
+  body.peer-away .link-pane canvas,
+  body.nds-lid-closed #canvas,
+  :where(#stage:has(> #net-stall:not([hidden]))) > #canvas,
+  :where(#stage:has(> #net-stall:not([hidden]))) .link-pane canvas {
+    transition: filter var(--t-quick) var(--ease-out);
+  }
+
+  /* The first step shows its frame as it is, at once. */
+  body.running.paused.stepping #canvas,
+  body.running.paused.stepping .link-pane canvas {
+    transition: none;
+  }
+}
+
 /* A mouse resting on the picture hides (index.js, "Idle cursor"). Set on
    #canvas alone, so the hit test is the boundary: the letterbox and
    anything drawn over the frame keep the pointer. */
@@ -2226,7 +2367,7 @@ body.cursor-idle #canvas {
 /* Pinch zoom (index.js, "Frame zoom") is CSS scale + translate, set under
    the fingers with no transition; only the double-tap reset glides. */
 #canvas.zoom-ease {
-  transition: scale 0.2s ease, translate 0.2s ease;
+  transition: scale var(--t-base) var(--ease-out), translate var(--t-base) var(--ease-out);
 }
 
 /* Ambient glow backdrop: a coarse sample of the frame, inflated past the
@@ -2533,7 +2674,7 @@ body.home-solo.home-card #home-actions {
   box-shadow: inset 0 1px 0 rgba(var(--hi-rgb), 0.35),
     0 8px 24px -8px var(--accent-glow);
   cursor: pointer;
-  transition: transform 0.06s, filter 0.13s;
+  transition: transform var(--t-press), filter var(--t-quick);
 }
 
 #home-resume svg {
@@ -2778,7 +2919,7 @@ body.lib-has-games #home-start {
   border-radius: 14px;
   box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.75);
   cursor: pointer;
-  transition: border-color 0.14s, transform 0.06s;
+  transition: border-color var(--t-quick), transform var(--t-press);
 }
 
 #hero-shot:hover {
@@ -3060,6 +3201,17 @@ body.lib-has-games #home-start {
   opacity: 0;
 }
 
+/* A screenshot's flash (index.js flashPicture): over the picture, in the
+   stage, under everything drawn over the game. White whatever the theme:
+   it is light on the game's screen, not chrome. */
+.shot-flash {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  background: #fff;
+  opacity: 0;
+}
+
 /* The real screen is hidden while the copy is on its way to it. */
 body.home-flying #canvas {
   visibility: hidden;
@@ -3317,7 +3469,7 @@ body.home-card #home-brand {
   background: rgba(var(--accent-rgb), 0.75);
   transform-origin: left center;
   transform: scaleX(0);
-  transition: transform 0.25s ease-out;
+  transition: transform var(--t-base) var(--ease-out);
 }
 
 .core-wait:not(.core-wait-known) .core-wait-bar span {
@@ -3535,7 +3687,7 @@ body.home-card #home-brand {
   background: var(--surface-2);
   border: 1px solid var(--border-2);
   border-radius: var(--radius-sm);
-  transition: border-color 0.13s;
+  transition: border-color var(--t-quick);
 }
 
 .lib-search:focus-within {
@@ -3634,7 +3786,7 @@ body.home-card #home-brand {
   border: 1px solid var(--border-2);
   border-radius: 999px;
   cursor: pointer;
-  transition: color 0.12s, background 0.12s, border-color 0.12s;
+  transition: color var(--t-quick), background var(--t-quick), border-color var(--t-quick);
 }
 
 .lib-chip:focus-visible {
@@ -3898,6 +4050,14 @@ body.home-card #home-brand {
   justify-content: center;
   gap: var(--lib-gap);
 }
+/* A tile on its way out (index.js "The library moves"): `hidden` already,
+   to the script and to anything that counts tiles, and out of the grid's
+   flow; painted where it stood, under script, while it fades. */
+.home-tile.lib-leaving[hidden] {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+}
 .home-tile {
   position: relative;
   border-radius: var(--radius-sm);
@@ -3931,7 +4091,7 @@ body.home-card #home-brand {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: border-color 0.14s, background 0.14s, transform 0.06s;
+  transition: border-color var(--t-quick), background var(--t-quick), transform var(--t-press);
 }
 
 .home-tile-launch:hover {
@@ -4136,7 +4296,7 @@ body.debug-2p .home-tile-link {
   border-radius: 5px;
   cursor: pointer;
   opacity: 0.5;
-  transition: opacity 0.12s, color 0.12s, background 0.12s, border-color 0.12s;
+  transition: opacity var(--t-quick), color var(--t-quick), background var(--t-quick), border-color var(--t-quick);
 }
 .home-tile:hover .home-tile-link {
   opacity: 1;
@@ -4167,7 +4327,7 @@ body.debug-2p .home-tile-link {
   backdrop-filter: blur(2px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s;
+  transition: opacity var(--t-quick);
 }
 
 #drop-overlay.visible {
@@ -4344,14 +4504,14 @@ body.game-menu-open #toast {
   pointer-events: none;
   /* Enter via animation, not a .show class: that needs a rAF hop per toast.
      `both` holds the final frame. */
-  animation: toast-in 0.2s ease both;
+  animation: toast-in var(--t-base) var(--ease-out) both;
 }
 
 /* Exit: JS adds .leaving, then unmounts after TOAST_FADE_MS (index.js). */
 .toast-item.leaving {
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 0.2s, transform 0.2s;
+  transition: opacity var(--t-quick) var(--ease-in), transform var(--t-quick) var(--ease-in);
 }
 
 @keyframes toast-in {
@@ -4444,7 +4604,7 @@ body.game-menu-open #toast {
   border-radius: var(--radius-sm);
   box-shadow: inset 0 1px 0 var(--inset-hi);
   cursor: pointer;
-  transition: background 0.13s, border-color 0.13s, transform 0.06s;
+  transition: background var(--t-quick), border-color var(--t-quick), transform var(--t-press);
 }
 
 .button:hover {
@@ -4489,7 +4649,7 @@ body.game-menu-open #toast {
   place-items: center;
   padding: 16px;
   background: rgba(var(--stage-rgb), 0);
-  transition: background 0.2s ease-out;
+  transition: background var(--t-base) var(--ease-out);
 }
 #updating.under-brand {
   place-items: start center;
@@ -4515,7 +4675,7 @@ body.game-menu-open #toast {
   gap: 6px;
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity 0.2s ease-out, transform 0.2s ease-out;
+  transition: opacity var(--t-base) var(--ease-out), transform var(--t-base) var(--ease-out);
 }
 #updating.shown .updating-card {
   opacity: 1;
@@ -4556,7 +4716,7 @@ body.game-menu-open #toast {
   background: rgba(var(--accent-rgb), 0.8);
   transform-origin: left center;
   transform: scaleX(0);
-  transition: transform 0.25s ease-out;
+  transition: transform var(--t-base) var(--ease-out);
 }
 /* No figure yet (an older worker sends none): the slide the core's download
    uses; the animation's transform outranks the inline one. */
@@ -4651,11 +4811,26 @@ body.game-menu-open #toast {
      extends the layout viewport under them, esp. installed-to-home-screen). */
   padding: calc(20px + var(--safe-t)) calc(20px + var(--safe-r))
            calc(20px + var(--safe-b)) calc(20px + var(--safe-l));
+  /* Closed is where it fades to (see #menu-dropdown[hidden]). The entrance
+     is on this rule, not .open: named there, .open put back mid-exit would
+     start it over from nothing. */
+  opacity: 0;
+  pointer-events: none;
+  animation: overlay-in var(--t-base) var(--ease-out);
+  transition: opacity var(--t-quick) var(--ease-in), display var(--t-quick) allow-discrete;
 }
 
 .modal-overlay.open {
   display: flex;
-  animation: overlay-in 0.15s ease-out;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+
+/* The box sinks a little as its overlay fades. */
+.modal-overlay:not(.open) > .modal {
+  transform: translateY(8px) scale(0.98);
+  transition: transform var(--t-quick) var(--ease-in);
 }
 
 /* A required update: over every other modal, under the toasts (600) and the
@@ -4774,7 +4949,8 @@ body.lib-has-games #home-notes {
   border: 1px solid var(--border-2);
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 1px 0 var(--inset-hi);
-  animation: modal-in 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+  animation: modal-in var(--t-base) var(--ease-out);
+  transition: transform var(--t-base) var(--ease-out);
 }
 
 @keyframes modal-in {
@@ -4855,7 +5031,7 @@ body.lib-has-games #home-notes {
   height: 100%;
   background: var(--accent);
   border-radius: 2px;
-  transition: width 0.2s;
+  transition: width var(--t-base);
 }
 /* .modal-toggle-row is display:flex, which would defeat [hidden]. */
 #thumbs-progress[hidden],
@@ -4892,7 +5068,7 @@ body.lib-has-games #home-notes {
   cursor: pointer;
   text-align: left;
   color: inherit;
-  transition: border-color 0.12s, background 0.12s;
+  transition: border-color var(--t-quick), background var(--t-quick);
 }
 
 .state-slot:hover {
@@ -4902,6 +5078,32 @@ body.lib-has-games #home-notes {
 .state-slot.selected {
   border-color: var(--accent);
   background: rgba(var(--accent-rgb), 0.14);
+}
+
+/* A state just saved shows where it went: its picture lands and the slot
+   rings once (renderStatesGrid marks the one cell of the one render). */
+.state-slot.landed {
+  animation: slot-ring var(--t-flight) var(--ease-out);
+}
+
+.state-slot.landed .slot-thumb {
+  animation: slot-land var(--t-base) var(--ease-out);
+}
+
+@keyframes slot-land {
+  from {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes slot-ring {
+  from {
+    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.55);
+  }
+  to {
+    box-shadow: 0 0 0 8px rgba(var(--accent-rgb), 0);
+  }
 }
 
 /* Focus must not read as a second selection: selection is the flush amber
@@ -5441,7 +5643,7 @@ body.lib-has-games #home-notes {
   background: var(--surface-3);
   border: 1px solid var(--border-2);
   position: relative;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--t-quick), border-color var(--t-quick);
 }
 
 .switch-track::after {
@@ -5454,7 +5656,7 @@ body.lib-has-games #home-notes {
   border-radius: 50%;
   background: rgb(var(--hi-rgb));
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+  transition: transform var(--t-quick) var(--ease-out);
 }
 
 .switch input:checked + .switch-track {
@@ -5717,11 +5919,11 @@ body.lib-has-games #home-notes {
    left (index.js sets data-move); a move across, or opening, does not
    move. Being shown is what starts it. */
 .modal-settings[data-move="down"] .settings-pane {
-  animation: settings-down 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  animation: settings-down var(--t-move) var(--ease-out);
 }
 
 .modal-settings[data-move="up"] .settings-pane {
-  animation: settings-up 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  animation: settings-up var(--t-move) var(--ease-out);
 }
 
 @keyframes settings-down {
@@ -5988,7 +6190,7 @@ button.s-row:disabled > * {
   border-radius: 11px;
   background: var(--settings-track-off);
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--t-quick);
 }
 
 .s-switch::after {
@@ -6001,7 +6203,7 @@ button.s-row:disabled > * {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+  transition: transform var(--t-quick) var(--ease-out);
 }
 
 .s-switch:checked {
@@ -6047,7 +6249,7 @@ button.s-row:disabled > * {
   font-size: 14px;
   color: var(--settings-secondary);
   cursor: pointer;
-  transition: background-color 0.15s, box-shadow 0.15s;
+  transition: background-color var(--t-quick), box-shadow var(--t-quick);
 }
 
 .s-seg-opt:has(input:checked) {
@@ -6703,7 +6905,6 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
     box-shadow: none;
     box-sizing: border-box;
     padding: var(--safe-t) var(--safe-r) 0 var(--safe-l);
-    animation: none;
   }
 
   /* The title is centred while the way back leaves it room, and moves over
@@ -6789,7 +6990,7 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   }
 
   .modal-settings[data-move="up"] .settings-rail {
-    animation: settings-up 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+    animation: settings-up var(--t-move) var(--ease-out);
   }
 
   /* Held sideways the page is wide: its rows keep to a column. */
@@ -6828,6 +7029,46 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   .s-title + .s-section,
   .s-title + .s-mount > .s-section:first-child {
     margin-top: 16px;
+  }
+}
+
+/* A phone's Settings is a page: it rises and falls whole, as a sheet does.
+   What fades is the scrim behind it; the overlay's own opacity would fade
+   the page on its way. */
+@media (max-width: 759px) and (prefers-reduced-motion: no-preference) {
+  #settings-modal {
+    opacity: 1;
+    background-color: transparent;
+    animation: scrim-in var(--t-move) var(--ease-out);
+    transition: background-color var(--t-base) var(--ease-in),
+                display var(--t-base) allow-discrete;
+  }
+
+  #settings-modal.open {
+    background-color: rgba(var(--stage-rgb), 0.66);
+    transition: background-color var(--t-move) var(--ease-out);
+  }
+
+  .modal-settings {
+    animation: sheet-in var(--t-move) var(--ease-out);
+    transition: transform var(--t-move) var(--ease-out);
+  }
+
+  #settings-modal:not(.open) > .modal-settings {
+    transform: translateY(100%);
+    transition: transform var(--t-base) var(--ease-in);
+  }
+}
+
+@keyframes scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
   }
 }
 
@@ -6887,7 +7128,7 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: border-color 0.13s, background 0.13s, color 0.13s;
+  transition: border-color var(--t-quick), background var(--t-quick), color var(--t-quick);
 }
 
 .choice-chip:hover {
@@ -7087,7 +7328,7 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   border: 1px solid var(--border-2);
   border-radius: var(--radius);
   cursor: pointer;
-  transition: background 0.13s, border-color 0.13s;
+  transition: background var(--t-quick), border-color var(--t-quick);
 }
 
 .rom-clash-option:hover {
@@ -7334,27 +7575,49 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   }
 }
 
+/* A pad's fill is two registered colours, not a gradient written out: a
+   gradient cannot transition and its stops can, so the pressed look can
+   fade off. Unregistered (an older browser) the stops just cut back. */
+@property --pad-fill-top {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --pad-fill-bottom {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 /* Tactile key base */
 .pad-btn {
+  --pad-fill-top: var(--pad-top);
+  --pad-fill-bottom: var(--pad-bottom);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--pad-label);
   font-size: 15px;
   font-weight: 600;
-  background: linear-gradient(180deg, var(--pad-top), var(--pad-bottom));
+  background: linear-gradient(180deg, var(--pad-fill-top), var(--pad-fill-bottom));
   border: 1px solid var(--pad-border);
   box-shadow: inset 0 1px 0 var(--inset-hi), 0 2px 5px rgba(0, 0, 0, 0.4);
-  transition: none;
+  /* Let go, the pressed look fades off; nothing here moves or resizes. */
+  transition: --pad-fill-top var(--t-press) ease-out, --pad-fill-bottom var(--t-press) ease-out,
+              color var(--t-press) ease-out, border-color var(--t-press) ease-out,
+              box-shadow var(--t-press) ease-out;
   -webkit-tap-highlight-color: transparent;
 }
 
 .pad-btn.pressed,
 .pad-btn.arm-active {
+  --pad-fill-top: var(--accent-tint-top);
+  --pad-fill-bottom: var(--pad-pressed-bottom);
   color: var(--accent);
-  background: linear-gradient(180deg, var(--accent-tint-top), var(--pad-pressed-bottom));
   border-color: rgba(var(--accent-rgb), 0.55);
   box-shadow: inset 0 2px 7px var(--inset-lo), 0 0 16px -3px var(--accent-glow);
+  /* Down is instant: a press never waits on a transition. */
+  transition: none;
 }
 
 /* L / R shoulders */
@@ -7525,7 +7788,7 @@ body.joystick-controls #joystick {
   border: 3px solid transparent;
   border-top-color: rgba(var(--accent-rgb), 0.85);
   opacity: 0;
-  transition: opacity 0.1s;
+  transition: opacity var(--t-press);
   filter: drop-shadow(0 0 5px var(--accent-glow));
   pointer-events: none;
 }
@@ -7538,7 +7801,7 @@ body.joystick-controls #joystick {
    live tracking stays transition-free) */
 #joystick-base.homing,
 #joystick-knob.homing {
-  transition: transform 0.16s ease-out;
+  transition: transform var(--t-quick) var(--ease-out);
 }
 
 /* A / B face buttons */
@@ -7558,8 +7821,9 @@ body.joystick-controls #joystick {
   /* A/B carry their own device color (e.g. DMG magenta, Famicom red);
      defaults to the shared pad look via --btn-ab-* → --pad-*. The pressed
      state keeps winning through .pad-btn.pressed's higher specificity. */
+  --pad-fill-top: var(--btn-ab-top);
+  --pad-fill-bottom: var(--btn-ab-bottom);
   color: var(--btn-ab-label);
-  background: linear-gradient(180deg, var(--btn-ab-top), var(--btn-ab-bottom));
   border-color: var(--btn-ab-border);
   border-width: var(--btn-ab-border-w);
 }
@@ -7591,8 +7855,9 @@ body.joystick-controls #joystick {
   text-transform: uppercase;
   /* Select/Start can differ from the d-pad (e.g. DMG's grey pills); defaults
      to the shared pad look via --pill-* → --pad-*. */
+  --pad-fill-top: var(--pill-top);
+  --pad-fill-bottom: var(--pill-bottom);
   color: var(--pill-label);
-  background: linear-gradient(180deg, var(--pill-top), var(--pill-bottom));
 }
 
 /*
@@ -8070,6 +8335,17 @@ body.rewind-off #report-slider {
     background: var(--btn-on-fill);
     box-shadow: var(--btn-on-shadow);
   }
+  /* Pause's lit layer (see #pause::before) is the segment, edge to edge. */
+  @media (forced-colors: none) {
+    #playback-controls #pause.active {
+      background: none;
+      box-shadow: none;
+    }
+    #pause::before {
+      inset: 0;
+      border: 0;
+    }
+  }
   #playback-controls .icon-btn:active {
     transform: none;
     box-shadow: inset 0 2px 5px var(--inset-lo);
@@ -8110,7 +8386,7 @@ body.rewind-off #report-slider {
     right: 0;
     z-index: 40;
     transform: translateY(-100%);
-    transition: transform 0.2s ease;
+    transition: transform var(--t-base) var(--ease-out);
   }
   body.running.topbar-open #topbar {
     transform: translateY(0);
@@ -8208,12 +8484,19 @@ body.rewind-off #report-slider {
   body.bold-controls #dpad > #dpad-center {
     filter: drop-shadow(0 0 1px var(--pad-halo)) drop-shadow(0 0 1px var(--pad-halo));
   }
+  /* The halo is painted again for every frame a pad changes over: bold
+     pads keep the cut on release, one paint a press. */
+  body.bold-controls .pad-btn {
+    transition: none;
+  }
   body.bold-controls #joystick-rim {
     inset: -2px;
   }
   /* Opaque-controls opt-out; higher specificity and later, so it wins. */
   body.opaque-controls .pad-btn {
-    background: linear-gradient(180deg, var(--surface-3), var(--surface-1));
+    --pad-fill-top: var(--surface-3);
+    --pad-fill-bottom: var(--surface-1);
+    background: linear-gradient(180deg, var(--pad-fill-top), var(--pad-fill-bottom));
     border-color: var(--border-2);
     box-shadow: inset 0 1px 0 var(--inset-hi), 0 2px 5px rgba(0, 0, 0, 0.4);
     color: var(--text-dim);
@@ -8231,8 +8514,10 @@ body.rewind-off #report-slider {
   }
   body.opaque-controls .pad-btn.pressed,
   body.opaque-controls .pad-btn.arm-active {
+    --pad-fill-top: var(--accent-tint-top);
+    --pad-fill-bottom: var(--pad-pressed-bottom);
+    background: linear-gradient(180deg, var(--pad-fill-top), var(--pad-fill-bottom));
     color: var(--accent);
-    background: linear-gradient(180deg, var(--accent-tint-top), var(--pad-pressed-bottom));
     border-color: rgba(var(--accent-rgb), 0.55);
     box-shadow: inset 0 2px 7px var(--inset-lo), 0 0 16px -3px var(--accent-glow);
   }
@@ -8746,6 +9031,22 @@ body.rewind-off #report-slider {
   display: none;
 }
 
+/* The badge and the away card report a state: they fade, in and out (see
+   #menu-dropdown[hidden] for how an exit works). */
+#net-stall,
+#net-away {
+  animation: overlay-in var(--t-quick) var(--ease-out);
+  transition: opacity var(--t-quick) var(--ease-out);
+}
+#net-stall[hidden],
+#net-away[hidden] {
+  opacity: 0;
+  transition: opacity var(--t-press) var(--ease-in), display var(--t-press) allow-discrete;
+}
+#net-away[hidden] .net-away-card {
+  pointer-events: none;
+}
+
 /* "Friend switched away" card, centred over the dimmed, frozen screen */
 #net-away {
   position: absolute;
@@ -8766,6 +9067,7 @@ body.rewind-off #report-slider {
 .net-away-card {
   max-width: 360px;
   pointer-events: auto;
+  animation-duration: var(--t-quick);
 }
 
 .net-away-card h2 {
@@ -8834,9 +9136,15 @@ body.net-mode #saves-modal .modal-toggle-row:has(#reset-save-slot) {
   color: var(--text-faint);
   cursor: pointer;
   white-space: nowrap;
+  animation: overlay-in var(--t-quick) var(--ease-out);
+  transition: opacity var(--t-quick) var(--ease-out);
 }
 #sync-indicator[hidden] {
   display: none;
+  /* Its exit; renderSyncIndicator leaves the last glyph in for it. */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-press) var(--ease-in), display var(--t-press) allow-discrete;
 }
 #sync-indicator svg {
   width: 15px;
@@ -8906,7 +9214,7 @@ body.running.sync-shown #status {
 .home-tile-missing .home-tile-thumb,
 .home-tile-missing .home-tile-caption {
   opacity: 0.72;
-  transition: opacity 0.14s;
+  transition: opacity var(--t-quick);
 }
 /* Brightening on hover says "this is what you'd open" - with a mouse only.
    On touch the hover sticks after the tap, and a lit tile read as a game
@@ -8924,7 +9232,8 @@ body.running.sync-shown #status {
    what is happening and how far along, and a bar on its bottom edge. The
    picture's own box, placed on the button so a picture arriving (which
    replaces the thumb's children) cannot take it away. */
-.home-tile-load {
+.home-tile-load,
+.home-tile-load-out {
   position: absolute;
   left: 0;
   top: 0;
@@ -8940,6 +9249,14 @@ body.running.sync-shown #status {
   text-align: center;
   background: rgba(var(--surface-1-rgb), 0.7);
   pointer-events: none;
+}
+/* New to its tile, it fades in; one rebuilt with the grid under a download
+   is not new (paintTileLoad). Gone, a copy of it fades where it was. */
+.home-tile-load.arriving {
+  animation: overlay-in var(--t-quick) var(--ease-out);
+}
+.home-tile-load-out {
+  opacity: 0;
 }
 .home-tile-load-label {
   font-size: 13px;
@@ -8967,7 +9284,7 @@ body.running.sync-shown #status {
   display: block;
   height: 100%;
   background: var(--accent);
-  transition: width 0.2s linear;
+  transition: width var(--t-base) linear;
 }
 .home-tile.is-failed .home-tile-load-label {
   color: var(--danger);
@@ -8981,7 +9298,10 @@ body.running.sync-shown #status {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.55);
 }
-/* A plain download landed: a check in the ↓'s place, for a moment. */
+/* A plain download landed: a check in the ↓'s place, for a moment. The
+   moment is one animation, index.js TILE_DONE_MS long: it comes in and its
+   stroke draws, it stays, it fades. --done-at (negative) is how far in a
+   tick already is when its grid is rebuilt under it. */
 .home-tile-done {
   position: absolute;
   top: 6px;
@@ -8993,6 +9313,39 @@ body.running.sync-shown #status {
   border: 1px solid transparent;
   border-radius: 6px;
   pointer-events: none;
+  animation: tile-done 2s linear var(--done-at, 0s) both;
+}
+.home-tile-done path {
+  stroke-dasharray: 1;
+  animation: tile-done-draw var(--t-base) var(--ease-out) calc(var(--done-at, 0s) + 60ms) backwards;
+}
+/* 7% and 11% of 2 s are quick and base; the last 7% is quick again. */
+@keyframes tile-done {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+    animation-timing-function: var(--ease-out);
+  }
+  7% {
+    opacity: 1;
+  }
+  11% {
+    transform: none;
+  }
+  93% {
+    opacity: 1;
+    transform: none;
+    animation-timing-function: var(--ease-in);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+@keyframes tile-done-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
 }
 .home-tile-done svg {
   width: 15px;
@@ -9022,7 +9375,7 @@ body.running.sync-shown #status {
   border: 1px solid transparent;
   border-radius: 50%;
   cursor: pointer;
-  transition: color 0.12s, background 0.12s, border-color 0.12s, opacity 0.12s;
+  transition: color var(--t-quick), background var(--t-quick), border-color var(--t-quick), opacity var(--t-quick);
 }
 .home-tile-dl {
   left: 6px;
@@ -9110,7 +9463,8 @@ body.running.sync-shown #status {
   border: 1px solid var(--border-2);
   border-radius: var(--radius);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  animation: menu-in 0.12s ease-out;
+  animation: menu-in var(--t-quick) var(--ease-out);
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out);
   /* With its Play group the menu is a dozen rows: scroll rather than run off
      a short window or a phone held sideways. */
   max-height: calc(100dvh - 16px);
@@ -9120,6 +9474,15 @@ body.running.sync-shown #status {
 #tile-menu[hidden],
 #tile-menu-scrim[hidden] {
   display: none;
+}
+/* Its exit (see #menu-dropdown[hidden]); closeTileMenu leaves the rows in
+   for it. */
+#tile-menu[hidden] {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: opacity var(--t-press) var(--ease-in), transform var(--t-press) var(--ease-in),
+              display var(--t-press) allow-discrete;
 }
 /* The popover closes from anywhere outside it; only the sheet shows this. */
 .tile-menu-close {
@@ -9272,16 +9635,23 @@ body.running.sync-shown #status {
 .tile-menu-item.armed .tile-menu-sub {
   font-weight: 400;
 }
-@keyframes tile-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(24px);
-  }
-}
-/* Phones: a bottom sheet under a scrim, headed by the game's picture. */
+/* Phones: a bottom sheet under a scrim, headed by the game's picture. It
+   comes up from the edge whole and goes back down; the scrim fades. */
 @media (max-width: 759px) {
   #tile-menu-scrim {
     background: rgba(0, 0, 0, 0.5);
+    animation: overlay-in var(--t-move) var(--ease-out);
+    transition: opacity var(--t-move) var(--ease-out);
+  }
+  #tile-menu-scrim[hidden] {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--t-base) var(--ease-in), display var(--t-base) allow-discrete;
+  }
+  #tile-menu[hidden] {
+    opacity: 1;
+    transform: translateY(100%);
+    transition: transform var(--t-base) var(--ease-in), display var(--t-base) allow-discrete;
   }
   #tile-menu {
     inset: auto 0 0 0;
@@ -9289,7 +9659,8 @@ body.running.sync-shown #status {
     padding: 10px 12px calc(12px + var(--safe-b));
     border-bottom: 0;
     border-radius: var(--radius) var(--radius) 0 0;
-    animation: tile-sheet-in 0.18s ease-out;
+    animation: sheet-in var(--t-move) var(--ease-out);
+    transition: transform var(--t-move) var(--ease-out);
     /* However tall the menu, a band of scrim stays above it to tap away,
        and the × below stays at its top (a short in-app browser left the
        sheet the whole screen, and nothing to close it with). */
@@ -9504,67 +9875,6 @@ body.running.sync-shown #status {
   vertical-align: 1px;
 }
 
-/*
- * ==========================================================
- * Reduced motion
- * ==========================================================
- * Last in the file: the overrides are same-specificity as the rules they
- * cancel, so source order makes them win. Pure opacity fades and the
- * sub-0.1s press-feedback transforms are kept.
- */
-@media (prefers-reduced-motion: reduce) {
-  /* Entrance animations (slide/scale): show the settled state immediately. */
-  #menu-dropdown,
-  .modal,
-  #account-pop,
-  #hero-led,
-  body.running #controls,
-  body.running #controls > * {
-    animation: none;
-  }
-
-  /* MBC5 rumble screen-shake. There is a user toggle for rumble, but a
-     vestibular user shouldn't have to find it — the OS setting wins. */
-  body.rumbling #canvas {
-    animation: none;
-  }
-
-  /* Drive-sync spinner: slowed, not stopped, matching .net-spinner — it
-     still has to communicate "in progress". */
-  .sync-spin,
-  #account-btn[data-sync="syncing"]::after,
-  .acct-syncing .acct-status-mark {
-    animation-duration: 3s;
-  }
-
-  /* A tile's download bar steps with the bytes instead of gliding, and the
-     pictures run's bar with the run. */
-  .home-tile-load-bar > span,
-  .thumbs-bar span {
-    transition: none;
-  }
-
-  /* Sliding chrome snaps instead of gliding. Toasts keep their fade but lose
-     the translate glide (in and out); the phone-landscape top bar and the
-     joystick snap-home return jump straight to their end positions. */
-  .toast-item {
-    animation-name: toast-fade-in;
-  }
-  .toast-item.leaving {
-    transform: none;
-    transition: opacity 0.2s;
-  }
-  #hle-indicator {
-    transition: color 0.35s ease;
-  }
-  body.running #topbar,
-  #canvas.zoom-ease,
-  #joystick-base.homing,
-  #joystick-knob.homing {
-    transition: none;
-  }
-}
-
 /* Live-recording state: the dot glows red so the menu shows it at a glance */
 #record-clip.recording {
   color: #ff5a5a;
@@ -9580,7 +9890,7 @@ body.running.sync-shown #status {
 }
 #capture-toggle .capture-chevron {
   margin-left: auto;
-  transition: transform 0.15s;
+  transition: transform var(--t-quick) var(--ease-out);
 }
 #capture-toggle[aria-expanded="true"] .capture-chevron {
   transform: rotate(90deg);
@@ -9718,7 +10028,7 @@ body.clip-replaying #glow-canvas {
   width: 0;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 0.15s linear;
+  transition: width var(--t-quick) linear;
 }
 .clip-progress-pct {
   min-width: 3.2em;
@@ -10016,7 +10326,8 @@ body.nds-mode #b {
   border: 1px solid var(--border-2);
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  animation: acct-pop-in 0.16s ease-out;
+  animation: acct-pop-in var(--t-quick) var(--ease-out);
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out);
 }
 #nds-panel[hidden] {
   display: none;
@@ -10182,7 +10493,7 @@ body:not(.running) #nds-off {
     right: 0;
     z-index: 40;
     transform: translateY(-100%);
-    transition: transform 0.2s ease;
+    transition: transform var(--t-base) var(--ease-out);
   }
   body.running.nds-mode.nds-bar-hide.topbar-open #topbar {
     transform: translateY(0);
@@ -10408,5 +10719,134 @@ body:not(.running) #nds-off {
   }
   .lib-search-clear::after {
     inset: -11px;
+  }
+}
+
+/*
+ * ==========================================================
+ * Reduced motion
+ * ==========================================================
+ * Last in the file: the overrides are same-specificity as the rules they
+ * cancel, so source order makes them win. Pure opacity fades and the
+ * sub-0.1s press-feedback transforms are kept; nothing travels, scales,
+ * flashes or pulses. (The picture's dims and a phone's Settings sheet are
+ * written under no-preference where they stand; the library's moves, the
+ * flights and the screenshot's flash are gated in index.js, canAnimate.)
+ */
+@media (prefers-reduced-motion: reduce) {
+  /* Entrance animations (slide/scale): show the settled state immediately. */
+  #menu-dropdown,
+  .modal,
+  #account-pop,
+  #nds-panel,
+  #tile-menu,
+  #hero-led,
+  body.running #controls,
+  body.running #controls > * {
+    animation: none;
+  }
+
+  /* Exits keep their fade and lose the travel; the phone's tile sheet, which
+     only travels, fades instead. */
+  #menu-dropdown[hidden],
+  #account-pop[hidden],
+  #nds-panel[hidden],
+  .modal-overlay:not(.open) > .modal {
+    transform: none;
+  }
+  #tile-menu[hidden] {
+    opacity: 0;
+    transform: none;
+    transition: opacity var(--t-press) var(--ease-in), display var(--t-press) allow-discrete;
+  }
+
+  /* Pause and Play cross over in place. */
+  #pause .ico-play,
+  #pause.paused .ico-pause {
+    transform: none;
+  }
+
+  /* A saved state's picture fades in; the slot does not ring. */
+  .state-slot.landed {
+    animation: none;
+  }
+  .state-slot.landed .slot-thumb {
+    animation-name: overlay-in;
+  }
+
+  /* A download's tick fades in and out; it does not grow or draw. */
+  .home-tile-done {
+    animation-name: tile-done-fade;
+  }
+  .home-tile-done path {
+    animation: none;
+  }
+
+  /* MBC5 rumble screen-shake. There is a user toggle for rumble, but a
+     vestibular user shouldn't have to find it — the OS setting wins. */
+  body.rumbling #canvas {
+    animation: none;
+  }
+
+  /* The update button's dot holds still. */
+  #update-btn .update-dot {
+    animation: none;
+  }
+
+  /* Drive-sync spinner: slowed, not stopped, matching .net-spinner — it
+     still has to communicate "in progress". */
+  .sync-spin,
+  .acct-syncing .acct-status-mark {
+    animation-duration: 3s;
+  }
+  /* The ring's second animation is its fade in. */
+  #account-btn[data-sync="syncing"]::after {
+    animation-duration: 3s, var(--t-quick);
+  }
+
+  /* A tile's download bar steps with the bytes instead of gliding, and the
+     pictures run's bar with the run. */
+  .home-tile-load-bar > span,
+  .thumbs-bar span {
+    transition: none;
+  }
+
+  /* Sliding chrome snaps instead of gliding. Toasts keep their fade but lose
+     the translate glide (in and out); the top bar (a phone's in landscape, a
+     DS game's hidden one), a switch's knob, the Capture chevron and the
+     joystick snap-home return jump straight to their end positions. */
+  .toast-item {
+    animation-name: toast-fade-in;
+  }
+  .toast-item.leaving {
+    transform: none;
+    transition: opacity var(--t-quick);
+  }
+  #hle-indicator {
+    transition: color var(--t-move) var(--ease-out);
+  }
+  body.running #topbar,
+  body.running.nds-mode.nds-bar-hide #topbar,
+  .switch-track::after,
+  #capture-toggle .capture-chevron,
+  #canvas.zoom-ease,
+  #joystick-base.homing,
+  #joystick-knob.homing {
+    transition: none;
+  }
+}
+
+@keyframes tile-done-fade {
+  0% {
+    opacity: 0;
+    animation-timing-function: var(--ease-out);
+  }
+  7%,
+  93% {
+    opacity: 1;
+    animation-timing-function: var(--ease-in);
+  }
+  100% {
+    opacity: 0;
   }
 }

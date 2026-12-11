@@ -251,7 +251,7 @@ final class Keyboard: ObservableObject {
             if session.saveState(slot: 0) { model.toast("State saved"); Haptic.success() }
         case 0x40000041:  // F8
             guard !shift, !linked else { return }
-            session.loadState(slot: 0)
+            if session.loadState(slot: 0) { Haptic.success() }
         case 0x40000042:  // F9
             guard !shift, !linked else { return }
             Share.screenshot()

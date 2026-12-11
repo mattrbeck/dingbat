@@ -1191,9 +1191,10 @@ final class NetLink: ObservableObject {
         model.sheetPausedGame = false
         if case .link = model.sheet { model.sheet = nil }
         // Begun from the paused hero's ⋯: the session plays on the play screen.
-        if model.screen != .play { withAnimation(.easeOut(duration: 0.25)) { model.screen = .play } }
+        if model.screen != .play { withAnimation(Motion.arrive(Motion.base)) { model.screen = .play } }
         GameSession.shared.enterLinked()
         model.toast(s.isHost == true ? "Player 2 connected — full speed" : "Connected — full speed")
+        Haptic.success()
         if s.isHost == true { offerResume(rb, s) }
         schedulePing(s)
         // The ROMs and states now live in the cores.
@@ -2057,6 +2058,7 @@ final class NetLink: ObservableObject {
         shutdown(why: "gave-up")
         if started {
             AppModel.shared.toast(msg + " — your game keeps running")
+            Haptic.warning()
             // Toasts last seconds; a player in the background gets it on return.
             if UIApplication.shared.applicationState == .background {
                 goneWhileAway = msg + " while you were away — your game keeps running"

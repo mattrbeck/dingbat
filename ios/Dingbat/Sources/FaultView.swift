@@ -187,7 +187,7 @@ struct FaultView: View {
     private var detailsBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.easeOut(duration: 0.15)) { details.toggle() }
+                withAnimation(Motion.arrive(Motion.quick)) { details.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Text("Technical details")

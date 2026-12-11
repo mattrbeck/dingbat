@@ -45,7 +45,7 @@ struct NdsStageLayers: View {
                             .buttonStyle(SheetButtonStyle(kind: .primary, small: false))
                         PadButton("Library") {
                             model.closeGame()
-                            withAnimation(.easeOut(duration: 0.25)) { model.screen = .home }
+                            withAnimation(Motion.arrive(Motion.base)) { model.screen = .home }
                         }
                         .buttonStyle(SheetButtonStyle(small: false))
                     }
@@ -74,7 +74,7 @@ struct NdsBarButtons: View {
         }
         BarIconButton(system: nds.layout.mode == .side ? "rectangle.split.2x1" : "rectangle.split.1x2",
                       label: "DS screens", active: nds.panelOpen) {
-            withAnimation(.easeOut(duration: 0.15)) { nds.panelOpen.toggle() }
+            withAnimation(Motion.shown(!nds.panelOpen)) { nds.panelOpen.toggle() }
         }
     }
 }
@@ -145,13 +145,12 @@ struct NdsPanel: View {
             .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
             .padding(.top, 58)
             .padding(.trailing, 10)
-            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
         }
         .environment(\.padScope, "nds-panel")
     }
 
     private func close() {
-        withAnimation(.easeOut(duration: 0.15)) { nds.panelOpen = false }
+        withAnimation(Motion.shown(false)) { nds.panelOpen = false }
     }
 
     private func group<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {

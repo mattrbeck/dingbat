@@ -88,7 +88,7 @@ struct HomeView: View {
                         if abs(p - brand.p) > 0.001 { brand.p = p }
                     }
                     .onAppear {
-                        scrollToTop = { withAnimation { proxy.scrollTo("home-top", anchor: .top) } }
+                        scrollToTop = { Motion.moving(Motion.arrive(Motion.move)) { proxy.scrollTo("home-top", anchor: .top) } }
                     }
                     .padScrollFollow(proxy)
                 }
@@ -218,6 +218,7 @@ struct HomeView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { i, e in
                             LibraryTile(entry: e, pictureGen: library.pictureGen)
                                 .homeRise(0.32 + 0.04 * Double(min(i, 4)))
+                                .transition(Self.tileChange)
                         }
                     }
                     // The tracks centre in the block; under a hero on a wide
@@ -225,6 +226,9 @@ struct HomeView: View {
                     .frame(width: layout.tracksWidth)
                     .frame(width: underHero && wide ? layout.width : nil,
                            alignment: underHero && wide ? .leading : .center)
+                    // A game removed, added, filtered or re-sorted: the tiles
+                    // that stay slide to their new places.
+                    .animation(Motion.reduced ? nil : Motion.arrive(Motion.move), value: rows.map(\.id))
                 } header: {
                     Group {
                     if total >= Self.libBarMin || filter.active {
@@ -263,6 +267,15 @@ struct HomeView: View {
             // A system that left the library leaves the filter too.
             filter.systems.formIntersection(present)
         }
+    }
+
+    /// A tile leaving the grid goes quickly; one arriving settles in a beat
+    /// later, into the room the others have made.
+    private static var tileChange: AnyTransition {
+        if Motion.reduced { return .identity }
+        let change = AnyTransition.scale(scale: 0.94).combined(with: .opacity)
+        return .asymmetric(insertion: change.animation(Motion.arrive(Motion.base).delay(0.08 * Motion.slow)),
+                           removal: change.animation(Motion.leave(Motion.quick)))
     }
 
     // MARK: controller
