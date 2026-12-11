@@ -39,6 +39,7 @@ struct HomeView: View {
     @EnvironmentObject var library: RomLibrary
     @EnvironmentObject var session: GameSession
     @Environment(\.palette) var palette
+    @Environment(\.verticalSizeClass) private var vSize
 
     @StateObject private var brand = BrandProgress()
     @State private var filter = LibFilter()
@@ -59,6 +60,11 @@ struct HomeView: View {
         return h
     }
 
+    /// A phone held sideways with games to show: the bar holds the brand
+    /// from the start and the page opens on the library (the big brand would
+    /// take the whole first screen).
+    private var brandInBar: Bool { vSize == .compact && !library.entries.isEmpty }
+
     var body: some View {
         GeometryReader { geo in
             let viewport = geo.size.width
@@ -68,13 +74,17 @@ struct HomeView: View {
             let screen = viewport + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
             let wide = screen >= 760
             VStack(spacing: 0) {
-                HomeBar(brand: brand, pinned: hero != nil, viewport: viewport, wide: wide) {
+                HomeBar(brand: brand, pinned: hero != nil || brandInBar, viewport: viewport, wide: wide,
+                        leads: brandInBar, lands: brandInBar && hero == nil) {
                     scrollToTop?()
                 }
                 ScrollViewReader { proxy in
                     ScrollView {
                         content(viewport: viewport, screen: screen, wide: wide)
                             .padding(24)
+                            // With no brand over it the library's head
+                            // follows the bar, 10 under it.
+                            .padding(.top, brandInBar && hero == nil ? -14 : 0)
                             .frame(maxWidth: .infinity)
                             .id("home-top")
                     }
@@ -157,7 +167,8 @@ struct HomeView: View {
         let gridRows = LibFilter.sorted(entries, by: sort)
             .filter { filter.matches($0) && (filtering || $0 != hero) }
         let cells = entries.count - (hero != nil ? 1 : 0)
-        let layout = LibLayout(viewport: viewport, inner: inner, count: cells, underHero: hero != nil)
+        let layout = LibLayout(viewport: viewport, inner: inner, count: cells, underHero: hero != nil,
+                               sideways: vSize == .compact)
         let _ = padGrid(gridRows, cols: layout.fit)
 
         VStack(spacing: 26) {
@@ -177,7 +188,7 @@ struct HomeView: View {
                         LibAddButton(focusID: "solo-add") { importing = true }
                     }
                 } else {
-                    brandBlock
+                    if !brandInBar { brandBlock }
                     if model.sessionBusy { ResumeSessionButton() }
                 }
                 if !solo {
@@ -422,13 +433,19 @@ struct HomeBar: View {
     let viewport: CGFloat
     /// HomeView's: the whole screen is at least 760 wide.
     let wide: Bool
+    /// The brand starts the bar, as on a narrow screen, however wide this
+    /// one is (a phone held sideways).
+    var leads = false
+    /// The bar's logo is where the opening's bat lands (no big brand).
+    var lands = false
     let toTop: () -> Void
+    @ObservedObject private var intro = LaunchIntro.shared
 
     var body: some View {
         let p = pinned ? 1 : brand.p
         ZStack {
             HStack(spacing: viewport <= 560 ? 4 : 8) {
-                if !wide { brandButton(p) }
+                if !wide || leads { brandButton(p) }
                 Spacer(minLength: 4)
                 VolumeControl(showSlider: true, sliderWidth: viewport <= 560 ? 64 : 96)
                 BarIconButton(system: "gearshape", label: "Settings") {
@@ -437,7 +454,7 @@ struct HomeBar: View {
                 AccountButton()
             }
             // Wide screens centre it.
-            if wide { brandButton(p) }
+            if wide && !leads { brandButton(p) }
         }
         .padding(.horizontal, 10)
         .frame(height: 52)
@@ -458,6 +475,15 @@ struct HomeBar: View {
                     .interpolation(.none)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 42)
+                    .background(GeometryReader { g in
+                        if lands {
+                            let r = g.frame(in: .global)
+                            Color.clear
+                                .onAppear { intro.brandAt(r) }
+                                .onChange(of: r) { intro.brandAt($0) }
+                        }
+                    })
+                    .opacity(lands && intro.hidesBrand ? 0 : 1)
                 // Under 360 points the wordmark gives way and the bat stays.
                 if viewport >= 360 {
                     Text("dingbat")

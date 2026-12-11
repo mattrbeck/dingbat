@@ -166,9 +166,12 @@ struct LibLayout {
     var tracksWidth: CGFloat { CGFloat(fit) * track + CGFloat(fit - 1) * gap }
 
     /// `count`: tiles on screen (the hero's stood-down tile is not a cell).
-    init(viewport: CGFloat, inner: CGFloat, count: Int, underHero: Bool) {
+    /// `sideways`: a phone held sideways, short of height: four across, as
+    /// a screen from 900 wide, so a whole row shows under the library's head.
+    init(viewport: CGFloat, inner: CGFloat, count: Int, underHero: Bool, sideways: Bool = false) {
+        let span = sideways ? max(viewport, 900) : viewport
         let cols: Int
-        switch viewport {
+        switch span {
         case ..<360: cols = 1
         case ..<640: cols = 2
         case ..<900: cols = 3
@@ -187,7 +190,7 @@ struct LibLayout {
             if n == 1 { fit = 1 }
             if wide && n == 2 { fit = 2; floor = min(inner, 780); tileMax = 520 }
             if wide && n == 3 { floor = min(inner, 1000); tileMax = 520 }
-            if viewport >= 900 && n == 3 { fit = 3 }
+            if span >= 900 && n == 3 { fit = 3 }
             if viewport >= 1150 && n == 4 { fit = 4 }
             if viewport >= 1400 && n == 5 { fit = 5 }
             // Phones keep their columns under a hero, even for one game.

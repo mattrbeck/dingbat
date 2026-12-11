@@ -307,10 +307,18 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var status = AppStatus.shared
     @Environment(\.palette) var palette
+    @State private var windowHeight: CGFloat = 0
 
     var body: some View {
         ZStack {
             palette.bg.ignoresSafeArea()
+            // For a sheet that sizes itself by the window (Save States).
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { windowHeight = g.size.height }
+                    .onChange(of: g.size.height) { windowHeight = $0 }
+            }
+            .ignoresSafeArea()
             if model.screen == .play && model.session.game != nil {
                 PlayView()
                     .transition(.opacity)
@@ -344,6 +352,7 @@ struct RootView: View {
             SheetHost(sheet: sheet)
                 .environment(\.palette, palette)
                 .environment(\.padScope, sheet.id)
+                .environment(\.windowHeight, windowHeight)
                 .tint(palette.accent)
                 .preferredColorScheme(palette.colorScheme)
                 .typeCap()

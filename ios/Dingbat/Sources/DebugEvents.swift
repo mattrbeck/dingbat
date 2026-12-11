@@ -32,7 +32,7 @@ import notify
 /// extended gamepad's playerIndex + 1 (0 none), bits 16-24 what the last
 /// GCControllerDidDisconnect saw (lastDisconnect). Motion: bit 40 the game
 /// menu has been drawn part-way in, bit 41 part-way out, bit 42 either with
-/// its growth (never under Reduce Motion), bit 43 the picture is dimmed
+/// its growth or slide (never under Reduce Motion), bit 43 the picture is dimmed
 /// (PictureVeil), bit 44 Reduce Motion is on.
 enum DebugEvents {
     static let prefix = "com.mattrb.dingbat.debug."

@@ -112,6 +112,50 @@ needs a second real device.
       intact. Picking a file of a different size asks first; picking one
       with the wrong extension is refused.
 
+## Phone and tablet layouts (web)
+
+Measured in headless Chromium at each size, with a touch viewport standing
+in for the phone. Not gated by a test in the repo, and never seen on a real
+phone's Safari, where the safe areas, the toolbar and the keyboard are.
+
+- [ ] **The game menu upright** on a phone is a sheet over the touch
+      controls: handle, the four quick buttons with their captions, the
+      rows two across, the volume row. The picture stays in view above it,
+      and the d-pad and buttons have not moved when it closes. A tap on the
+      dimmed controls or on the picture closes it and presses nothing in the
+      game. Capture opens its three items under both columns: the sheet
+      grows over a beat rather than jumping, and folds the same way. A DS
+      game's sheet has no Link Cable and no hole where it was.
+- [ ] **The game menu held sideways** drops from the bar with the rows two
+      across, and with Capture open it scrolls its items into view rather
+      than running off the bottom.
+- [ ] **Settings held sideways** on a phone 760 px or wider on its side
+      (a narrower one keeps the phone's page): edge to edge, the list down
+      the left, the pane's name and the close on a line over the pane, and
+      the pane scrolling on its own. The list stays clear of the notch.
+- [ ] **Save States held sideways**: five slots across, Delete, Load and
+      Save beside the close in the title's row, nothing off the bottom.
+      Upright, a slot's date is under its name; on a narrow phone the date
+      and the time take a line each and neither is cut.
+- [ ] **Home on a 320 px phone** (a first iPhone SE): the brand is one line
+      and the tiles two across. While games arrive over a link the bat
+      flaps in that line, over the mark.
+- [ ] **Home held sideways**: the brand is in the bar from the start, the
+      library head is right under the bar, tiles four across. Turning the
+      phone upright brings the big brand back.
+- [ ] **A paused game on a small tablet** (744 px, an iPad mini upright):
+      the picture beside the title and the three buttons, the library three
+      across under it. A download running on the hero ("Downloading… 53%")
+      still leaves its buttons on the screen.
+- [ ] **A tile's menu on a small tablet** is a sheet 480 px wide, centred,
+      not a row the width of the screen.
+- [ ] **Small buttons take a thumb.** A dialog's buttons, a toast's Undo and
+      a tile's ⋯ are 36 px drawn and take a tap a little outside the
+      drawing. The bar's five playback segments are 36 px wide on a 375 px
+      phone and narrow again when the fps readout is showing.
+- [ ] **A DS game's bar on a 375 px phone** ends with Fullscreen wholly on
+      the screen. (On a 320 px phone it still does not fit.)
+
 ## Drive sync: away from the account
 
 Gated: what is queued and how conflicts settle

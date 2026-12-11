@@ -89,7 +89,40 @@ private struct Pop: ViewModifier, Animatable {
     }
 }
 
+/// A sheet's way in and out, seen by the debug probe: it slides (the move is
+/// the transition's other half), or under Reduce Motion fades.
+private struct Rise: ViewModifier, Animatable {
+    var k: Double
+    let slides: Bool
+    let tag: String
+
+    var animatableData: Double {
+        get { k }
+        set {
+            k = newValue
+            #if DEBUG
+            if newValue > 0.05 && newValue < 0.95 {
+                Motion.seen.insert(tag)
+                if slides { Motion.seen.insert(tag + "-grows") }
+            }
+            #endif
+        }
+    }
+
+    func body(content: Content) -> some View { content.opacity(slides ? 1 : k) }
+}
+
 extension AnyTransition {
+    /// Up from the bottom edge and back down to it; a fade under Reduce
+    /// Motion. `tag` as for `pop`.
+    static func rise(tag: String) -> AnyTransition {
+        let slides = !Motion.reduced
+        func at(_ k: Double, _ dir: String) -> Rise { Rise(k: k, slides: slides, tag: tag + dir) }
+        let seen = AnyTransition.asymmetric(insertion: .modifier(active: at(0, "-in"), identity: at(1, "-in")),
+                                            removal: .modifier(active: at(0, "-out"), identity: at(1, "-out")))
+        return slides ? seen.combined(with: .move(edge: .bottom)) : seen
+    }
+
     /// `tag` names it to the debug probe (Motion.seen: "<tag>-in", "-out").
     static func pop(from anchor: UnitPoint, tag: String) -> AnyTransition {
         let grows = !Motion.reduced

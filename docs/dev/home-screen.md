@@ -29,8 +29,17 @@ fresh visit opens on the brand again.
 | more than 8 | Logo, slogan, then search, chips and sort above the grid | The hero, then search, chips and sort above the grid | the same, Last played |
 
 Search and filters appear only above 8 games (`LIB_BAR_MIN = 9`); a running
-filter keeps them so it can always be cleared. Phones use the full-width
-hero in every state.
+filter keeps them so it can always be cleared.
+
+By size (`styles.css`; the brand's part is `brandProgress` in `index.js`):
+
+| Window | What changes |
+|---|---|
+| under 360 px wide | Over a library the brand is one line (the mark at its bar size beside the name, no slogan). Tiles stay two across. |
+| under 560 px wide | The hero is a column: the picture across the top, the words and buttons under it. |
+| from 560 px | The hero is a row, the picture beside the words (three tiles across from 640). From 760 a hero that is the whole library is a centred block, a size up. |
+| under 500 px tall (a phone held sideways) | A library's page has no big brand: the bar's copy is up from the start, the library head follows the bar, and tiles are four across (from 640 px wide). The empty state keeps its brand. |
+| from 1440 px wide | The page starts 56 px under the bar whatever the library's size, instead of centred in the screen. A hero that is the whole library stays centred, and so does the empty state. |
 
 ## The hero's buttons
 

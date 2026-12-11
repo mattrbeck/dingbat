@@ -144,15 +144,19 @@
           <div class="menu-quickrow" role="group" aria-label="Quick actions">
             <button type="button" class="menu-item" id="save-state" title="Quick Save" aria-label="Quick Save">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h11l3 3v11H5zM8 5v4h7V5M8 19v-6h8v6"/></svg>
+              <span class="quick-cap">Save</span>
             </button>
             <button type="button" class="menu-item" id="load-state" title="Quick Load" aria-label="Quick Load">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h11l3 3v11H5z"/><path d="M12 17v-7M9 12.5l3-3 3 3"/></svg>
+              <span class="quick-cap">Load</span>
             </button>
             <button type="button" class="menu-item" id="open-rewind-scrub" title="Rewind to a Moment" aria-label="Rewind to a Moment">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.6" width="19" height="14.8" rx="1.6"/><path d="M2.5 8.6h19M2.5 15.4h19M7.3 4.6v4M12 4.6v4M16.8 4.6v4M7.3 15.4v4M12 15.4v4M16.8 15.4v4"/></svg>
+              <span class="quick-cap">Rewind</span>
             </button>
             <button type="button" class="menu-item" id="slow-motion" title="Slow Motion" aria-label="Slow Motion" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 15.6a6.8 5.8 0 0 1 13.6 0"/><path d="M5.2 15.6h13.6M9.7 10.3v5.3M14.3 10.3v5.3"/><path d="M18.8 12.9c1.6.1 2.6 1 2.6 2 0 .8-.6 1.4-1.4 1.4"/><path d="M8.3 15.6v2.6M15.7 15.6v2.6M5.2 15l-2.6.9"/></svg>
+              <span class="quick-cap">Slow</span>
             </button>
           </div>
           <button type="button" class="menu-item" id="main-menu">
@@ -1111,6 +1115,10 @@
         <div id="prints-grid"></div>
       </div>
     </div>
+
+    <!-- Under the game menu while it is a sheet (phones; styles.css "The
+         game menu on a phone"): over the picture and the touch controls. -->
+    <div id="menu-scrim"></div>
 
     <!-- Every per-game action, wherever the game's ⋯ is: a library tile or
          the card (index.js "Per-game menu"). One DOM, two layouts

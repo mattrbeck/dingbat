@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// Save States (web #states-modal): nine slots in a 3x3 grid, slot 1 being
-/// the Quick slot the menu's Quick Save/Load use. Pick a slot, then Save,
-/// Load or Delete.
+/// Save States (web #states-modal): nine slots, slot 1 being the Quick slot
+/// the menu's Quick Save/Load use. Pick a slot, then Save, Load or Delete.
+/// Upright, three across with the buttons under them; on a tall phone the
+/// sheet opens at half height, the game in view above it, and the buttons
+/// stay pinned to its foot. Held sideways, five across with the buttons in
+/// the title's row, so they never need a scroll.
 struct SaveStatesView: View {
     @ObservedObject private var session = GameSession.shared
     @Environment(\.palette) private var palette
+    @Environment(\.verticalSizeClass) private var vSize
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.windowHeight) private var windowHeight
     @State private var selected = 0
     @State private var infos: [GameSession.SlotInfo?] = Array(repeating: nil, count: 9)
     /// Saves made into each slot while the sheet is up: a slot's new picture
@@ -14,46 +20,81 @@ struct SaveStatesView: View {
     @State private var ask: SheetAsk?
 
     var body: some View {
-        SheetChrome(title: "Save States") {
-            if session.game == nil {
+        let short = vSize == .compact
+        let playing = session.game != nil
+        // A short phone keeps the whole sheet: an SE's half is one row of slots.
+        let half = !short && hSize == .compact && windowHeight >= 760
+        SheetChrome(title: "Save States", actions: {
+            if short && playing {
+                HStack(spacing: 8) { deleteButton; loadButton; saveButton }
+            }
+        }) {
+            if !playing {
                 SheetHint("Load a game to use save states.")
             } else {
-                SheetHint("Tap a slot, then Save or Load. Slot 1 is the Quick slot.")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                // Held sideways the hint's line is a row of slots' worth.
+                if !short { SheetHint("Tap a slot, then Save or Load. Slot 1 is the Quick slot.") }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: short ? 5 : 3),
+                          spacing: 10) {
                     ForEach(0..<9, id: \.self) { slot in
                         SlotCell(slot: slot, info: infos[slot], selected: slot == selected, saves: saves[slot]) {
                             selected = slot
                         }
                     }
                 }
-                .padding(.bottom, 18)
-                HStack(spacing: 10) {
-                    PadButton("Delete") { askDelete() }
-                        .buttonStyle(SheetButtonStyle(kind: .danger))
-                        .disabled(infos[selected] == nil)
-                    Spacer()
-                    PadButton("Load") {
-                        if session.loadState(slot: selected) {
-                            Haptic.success()
-                            SheetNav.close()
-                        }
-                    }
-                    .buttonStyle(SheetButtonStyle())
-                    .disabled(infos[selected] == nil)
-                    PadButton("Save") {
-                        if session.saveState(slot: selected) {
-                            AppModel.shared.toast("Saved to slot \(selected + 1)")
-                            Haptic.success()
-                            reload()
-                            saves[selected] += 1
-                        }
-                    }
-                    .buttonStyle(SheetButtonStyle(kind: .primary))
-                }
+                if !short && !half { footButtons.padding(.top, 18) }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if half && playing {
+                footButtons
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 10)
+                    .background(palette.surface1.ignoresSafeArea(edges: .bottom))
+                    .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
+            }
+        }
+        .presentationDetents(half ? [.medium, .large] : [.large])
         .onAppear(perform: reload)
         .sheetAsk($ask)
+    }
+
+    private var footButtons: some View {
+        HStack(spacing: 10) {
+            deleteButton
+            Spacer()
+            loadButton
+            saveButton
+        }
+    }
+
+    private var deleteButton: some View {
+        PadButton("Delete") { askDelete() }
+            .buttonStyle(SheetButtonStyle(kind: .danger))
+            .disabled(infos[selected] == nil)
+    }
+
+    private var loadButton: some View {
+        PadButton("Load") {
+            if session.loadState(slot: selected) {
+                Haptic.success()
+                SheetNav.close()
+            }
+        }
+        .buttonStyle(SheetButtonStyle())
+        .disabled(infos[selected] == nil)
+    }
+
+    private var saveButton: some View {
+        PadButton("Save") {
+            if session.saveState(slot: selected) {
+                AppModel.shared.toast("Saved to slot \(selected + 1)")
+                Haptic.success()
+                reload()
+                saves[selected] += 1
+            }
+        }
+        .buttonStyle(SheetButtonStyle(kind: .primary))
     }
 
     private func reload() {

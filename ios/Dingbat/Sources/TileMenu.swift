@@ -352,7 +352,7 @@ private struct TileMenuHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-private extension View {
+extension View {
     /// Rows that fit do not bounce (iOS 16.4 on; before, they do).
     @ViewBuilder func bounceOnlyIfScrolling() -> some View {
         if #available(iOS 16.4, *) { scrollBounceBehavior(.basedOnSize) } else { self }

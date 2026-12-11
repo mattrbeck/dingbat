@@ -335,6 +335,8 @@ struct RowLine<Trailing: View>: View {
                 Text(label).foregroundColor(palette.text)
                 if let badge { BadgeView(badge: badge) }
             }
+            // The label takes its one line first; a value beside it gives way.
+            .layoutPriority(1)
             Spacer(minLength: 8)
             trailing()
         }
@@ -347,7 +349,9 @@ struct ValueText: View {
     let text: String
     @Environment(\.palette) private var palette
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).foregroundColor(palette.textFaint).lineLimit(1) }
+    var body: some View {
+        Text(text).foregroundColor(palette.textFaint).lineLimit(1).minimumScaleFactor(0.85)
+    }
 }
 
 struct LockGlyph: View {

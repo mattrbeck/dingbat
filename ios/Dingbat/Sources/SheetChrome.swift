@@ -12,11 +12,13 @@ enum SheetNav {
 
 /// Title bar + scrolling body on the modal surface. `fit`: the sheet is as
 /// tall as its content (web: a short modal is a small box, not a page).
-struct SheetChrome<Content: View>: View {
+struct SheetChrome<Content: View, Actions: View>: View {
     let title: String
     var scroll = true
     var fit = false
     var onClose: () -> Void = SheetNav.close
+    /// Buttons in the title's row, before the × (Save States held sideways).
+    @ViewBuilder var actions: () -> Actions
     @ViewBuilder var content: () -> Content
     @Environment(\.palette) private var palette
     @State private var headerH: CGFloat = 0
@@ -24,7 +26,7 @@ struct SheetChrome<Content: View>: View {
 
     var body: some View {
         let chrome = VStack(spacing: 0) {
-            SheetHeader(title: title, onClose: onClose)
+            SheetHeader(title: title, onClose: onClose, leading: { EmptyView() }, trailing: actions)
                 .background(GeometryReader { g in
                     Color.clear.onAppear { headerH = g.size.height }
                         .onChange(of: g.size.height) { headerH = $0 }
@@ -56,6 +58,23 @@ struct SheetChrome<Content: View>: View {
         } else {
             chrome
         }
+    }
+}
+
+private struct WindowHeightKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    /// The window's whole height, as the root measured it, in a sheet.
+    var windowHeight: CGFloat {
+        get { self[WindowHeightKey.self] }
+        set { self[WindowHeightKey.self] = newValue }
+    }
+}
+
+extension SheetChrome where Actions == EmptyView {
+    init(title: String, scroll: Bool = true, fit: Bool = false, onClose: @escaping () -> Void = SheetNav.close,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, scroll: scroll, fit: fit, onClose: onClose, actions: { EmptyView() }, content: content)
     }
 }
 

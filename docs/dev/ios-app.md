@@ -50,14 +50,14 @@ pull to sync against the fake Drive.
 | In-game top bar: menu, reset (Undo), rewind (hold; double tap opens the scrubber), pause, frame step while paused, 2x, fast-forward, tilt recenter, camera, fps when unusual / SLEEPING, muted-channels pill, enhanced-music note, volume | `PlayView.swift` (`TopBar`) |
 | Phone landscape: see-through pads (Outline / Bold / Solid), chevron d-pad, Select/Start pills inboard, a tap on the picture shows and hides the bar | `PlayLayout`, `TouchControls`, `GameStage` |
 | Portrait, tablet rails, Large controls, joystick (fixed / floating), Game Boy games without L/R; controls fixed-size, the picture yields | `PlayLayout`, `TouchControls` |
-| Menu: Quick Save / Quick Load / Rewind to a Moment / Slow Motion (a row of four buttons, each a glyph over Save / Load / Rewind / Slow), Library, Save States, Manage Saves, Capture (Screenshot, Record, Clip that!, Printed Photos), Link Cable, Cheats, Settings, Report a Bug | `GameMenu` and the sheets |
+| Menu: Quick Save / Quick Load / Rewind to a Moment / Slow Motion (a row of four buttons, each a glyph over Save / Load / Rewind / Slow), Library, Save States, Manage Saves, Capture (Screenshot, Record, Clip that!, Printed Photos), Link Cable, Cheats, Settings, Report a Bug. On a phone held upright it is a sheet over the touch controls (a handle to pull it down by, the quick row, the rows in two columns, the volume last), the picture in view above it; held sideways it drops from the bar with the same two columns, so nothing scrolls until Capture is opened; on a phone Capture's items open two across under both columns, uncovered as the rows part; on iPad it drops from the bar as one list | `GameMenu` (`Form`) and the sheets |
 | Local 2P (the web's debug rig behind `?2p`; here the `-2p` launch argument shows each tile's 2P): two cores of one game on the emulated cable, both screens at once; touch drives the screen tapped last, a controller player 2; player 1's battery is the game's save, player 2's its own (`save:<name>-p2`, a copy of player 1's the first time); rewind, states, cheats, speed and capture stand down | `TwoPlayer`, `dingbat_link_*` |
 | Add pictures: every game with no picture booted in the core without becoming the loaded game (its session put back, or its boot run toward a title, bounded), the screen kept as its library picture, never a one-colour one (the run waits up to 600 more frames for a real screen; still blank, the tile keeps its cartridge and the game is left out of later runs and of the button until it is played, gets a new file or a picture from play; the picture a game leaves on pause or Library skips a blank screen too); offered once (after the boot's Drive pull, up to 15 s, so it never pictures a boot screen over a picture still coming down; the run waits for that pull too and keeps any picture that arrives meanwhile), then from the library head while any game lacks one a run would open; signed in, Drive-only games too, fetched and not kept, counted toward the button only with the sheet's Drive switch (remembered) on | `AddPictures` |
 | Crash recovery: the session taken every minute of play, kept as checkpoints too (nine, spread over play time, the ones from before a crash frozen); runs that end unseen counted per game, and after two in a row a tap on the game opens "… stopped unexpectedly" (Resume an earlier moment, or Start from in-game save); the tile menu's Resume from Earlier. A moment from before the last in-game save takes its battery back, the newer save kept for Restore Old Save | `Checkpoints`, `CrashWatch`, `MomentsView` |
 | Google Drive: sign in through the browser (the web's broker flow), one library with dingbat.gg (saves, states, sessions, pictures, the library file, renames, deletions with the "removed on another device" sheet), Drive-only tiles that download on tap, hand-off between devices, kept saves, the sync indicator and Sync now | `DriveAuth`, `DriveClient`, `DriveSync`, `DriveViews` |
 | Record and "Clip that!": the last minute replayed frame-exact from the clip ring into an MP4 (H.264 at 4x, AAC), with the "Save a Clip" range picker and progress; Record captures play as it happens. The file goes to the share sheet | `ClipExporter`, `ClipViews`, `dingbat_clip_*` |
 | Link Cable online: the same code on both sides pairs through the web's signaling server, then a WebRTC data channel carries the web's input-rollback protocol, so an iPhone links with a browser or another iPhone. Cross-game trades send each side's ROM first; pause and 2x drive both sides; Disconnect (two taps, menu or the bar's pill); idle auto-disconnect; the game plays on when the friend leaves. With no server (or by choice) the manual code exchange: Share code / Copy code, the friend's code, Confirm; codes re-minted while unshared, the fallback when the server does not answer | `NetLink`, `RTCPeer` (libdatachannel), `LinkSignaling`, `SDPCodec` (the web's byte format), `LinkCableView`, `dingbat_rollback_*` |
-| Save States (9 slots, slot 1 is Quick, thumbnails, each slot's name over its date and time or "empty"), Manage Saves (export / import .sav incl. SharkPort and GameShark SP, reset; export / import .state), the rewind scrubber with its staged commit and Undo, Cheats, Printed Photos, Report a Bug (JSON with a state from any moment) | `SaveStatesView`, `ManageSavesView` + `SaveImport`, `RewindScrubberView`, `CheatsView`, `PrintsView`, `ReportBugView` |
+| Save States (9 slots, slot 1 is Quick, thumbnails, each slot's name over its date and time or "empty"; upright on a tall phone the sheet opens at half height with Delete, Load and Save pinned under the slots and pulls up to full; held sideways the slots go five across and the three buttons sit in the title's row), Manage Saves (export / import .sav incl. SharkPort and GameShark SP, reset; export / import .state), the rewind scrubber with its staged commit and Undo, Cheats, Printed Photos, Report a Bug (JSON with a state from any moment) | `SaveStatesView`, `ManageSavesView` + `SaveImport`, `RewindScrubberView`, `CheatsView`, `PrintsView`, `ReportBugView` |
 | Settings, native grouped panes over the web's rows, keys and defaults (docs/dev/settings-design.md): Display & Appearance, Controls, Audio, Play, Game Boy, Game Boy Advance, Nintendo DS (once DS beta is on), Google Drive, General; a sidebar and detail from 700 pt wide (iPad); the twelve app themes (Night the default; the rest Supporter) | `SettingsKit` (rows, `PaneList`, `SettingsNav`), `SettingsView`, `Settings`, `Theme` |
 | Presenter: colour correction per panel, None / LCD grid / RGB subpixels / hq4x / xBR, Game Boy shade palettes, the Super Game Boy border, integer scaling, LCD response, ambient glow, pinch zoom | `PresentShader` (the web shader in Metal), `GameRenderer`, `GameStage` |
 | Speeds and audio: 2x, unbounded fast-forward, slow motion, rewind, run-ahead, pitch-correct fast-forward, enhanced music, audio interpolation, the 12 kHz analog filter, channel mutes, Play in Silent Mode | `GameSession`, `AudioOutput`, `dingbat_ios_audio.c` |
@@ -157,12 +157,15 @@ pull to sync against the fake Drive.
   or a sheet is up), and a screenshot flashes it once: both are views over
   the Metal layer, and every capture reads the core's frame, so neither is
   ever in one. A touch control lights at once and fades on release.
+  The game menu's sheet slides up from the bottom edge and the controls
+  under it dim.
   Reduce Motion leaves fades and takes the rest (growth, slides, the dim's
   fade, the flash, the rumble's shake, the carousel turning by itself).
   `-motion-slow N` (debug builds) slows the scale for screenshots.
 - **The opening.** The launch screen is the logo on the home screen's
   colour; the app's first frame is an exact copy of it, and the bat then
-  flies up to its place above the library, flapping one full beat and a
+  flies up to its place above the library (into the bar on a phone held
+  sideways, where the brand is), flapping one full beat and a
   smaller settling one (the logo-flap strip, 24 fps), as the colour lifts
   and the page rises in under it. The web has no launch screen. Reduce
   Motion skips it; so do scripted launches (`-autoplay`, `-sheet`, ...).
@@ -175,7 +178,10 @@ pull to sync against the fake Drive.
 - **Small layout choices.** The game's menu (a tile's ⋯, the hero's) is a
   sheet on iPad too; in a game the toasts sit under the top bar,
   clear of the controls, held sideways between the shoulder columns, and
-  the open game menu draws over them.
+  the game menu dropped from the bar draws over them. On a phone held
+  sideways the home screen has the brand in the bar from the start and
+  the library four across, so the first screen is games. A Settings row's
+  label keeps its one line; the value beside it shrinks, then truncates.
 
 ## Nintendo DS (core and C API)
 
@@ -313,7 +319,11 @@ performance.
 - **An iPad window of any size** (iPadOS 26 resizes the app whatever
   `UIRequiresFullScreen` says). Layout goes by the window's size and size
   classes, never the screen's: checked from 373 x 492 pt (the smallest) up
-  through the side-rail and sidebar sizes.
+  through the side-rail and sidebar sizes. The in-game bar starts where
+  the system says the window's own controls end (`containerCornerOffset`,
+  iPadOS 26: 66 pt in the iOS 27.0 simulator). The iOS 26.2 simulator
+  draws the window scaled instead and reports no such inset, and there
+  the controls sit over the bar's brand.
 
 ## Left off, and why
 

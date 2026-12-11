@@ -1419,11 +1419,15 @@ body.has-game #save-sep {
   border: 1px solid var(--border);
 }
 
-/* 26px glyph (no caption). Stroke stays at 1.7: heavier closes up the film
-   strip's sprocket holes and the turtle's shell. */
+/* 26px glyph, no caption (the phone's menu has room for one). Stroke stays
+   at 1.7: heavier closes up the film strip's sprocket holes and the
+   turtle's shell. */
 .menu-quickrow .menu-item svg {
   width: 26px;
   height: 26px;
+}
+.quick-cap {
+  display: none;
 }
 
 .menu-quickrow .menu-item:hover {
@@ -2854,9 +2858,10 @@ body.lib-has-games #home-start {
    The library's most recent game, heading the page (index.js: "paused" -
    Main Menu left it behind - or "closed" - the last game played). One
    column on phones: the frame across the top, the words and the buttons
-   under it. From 760px, frame left and words right, spanning the library's
-   own width so its left edge is the grid's; a hero that is the whole
-   library (body.home-solo) is its own centred block instead, a size up.
+   under it. From 560px, frame left and words right, spanning the library's
+   own width so its left edge is the grid's; from 760px a hero that is the
+   whole library (body.home-solo) is its own centred block instead, a size
+   up.
 
    The frame sits in a glow of its own colours - the same picture, blurred
    behind it - bright for a game held in memory, faint for one that is not. */
@@ -3148,6 +3153,32 @@ body.lib-has-games #home-start {
   }
 }
 
+/* A small tablet or a narrow window: the row already, so the library is on
+   the first screen under it. The picture gives way before the buttons do
+   (316px: the gap and the three of them). */
+@media (min-width: 560px) and (max-width: 759px) {
+  #hero {
+    flex-direction: row;
+    align-items: center;
+    gap: 28px;
+  }
+  #hero-frame {
+    flex: 0 0 auto;
+    width: clamp(200px, calc(100% - 316px), 330px);
+    margin-bottom: 0;
+  }
+  #hero-body {
+    flex: 1 1 0;
+  }
+  #hero-resume {
+    flex: 0 0 auto;
+  }
+  /* "Downloading… 53%" is wider than Resume. */
+  #hero-actions {
+    flex-wrap: wrap;
+  }
+}
+
 /* --- Flights (index.js, "Flights") -----------------------------------------
    The copy of the game's picture that travels between the hero, a tile and
    the screen. Laid out at its destination and transformed from its start,
@@ -3386,6 +3417,21 @@ body.home-card .home-recent-head {
 body.has-game #home-brand,
 body.home-card #home-brand {
   display: none;
+}
+
+/* A phone held sideways (under 500px tall) has no height for it over a
+   library: the bar's copy is up from the start (index.js brandProgress),
+   and the library begins close under the bar. */
+@media (max-height: 499px) {
+  body.lib-has-games #home-brand {
+    display: none;
+  }
+  body.lib-has-games #brand-slot {
+    --brand-p: 1;
+  }
+  body.lib-has-games #home {
+    padding-top: 10px;
+  }
 }
 
 #home-logo {
@@ -3892,6 +3938,26 @@ body.home-card #home-brand {
   }
 }
 
+/* Held sideways the strip has the width for the chips beside the search,
+   and no height for a row of them. Its sticky offset follows the padding
+   above it there ("A phone held sideways", above). */
+@media (max-height: 499px) and (min-width: 560px) and (max-width: 759px) {
+  .lib-bar {
+    flex-wrap: nowrap;
+  }
+  .lib-chips {
+    flex: 0 1 auto;
+    order: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
+@media (max-height: 499px) and (max-width: 759px) {
+  body.lib-has-games .lib-bar {
+    top: -10px;
+  }
+}
+
 /* An explicit column count rather than auto-fill: 2 on phones, then 3, 4,
    5 and 6 as the viewport allows. --lib-cols is that count — the row's
    capacity at this width — and every other measure here derives from it.
@@ -3930,17 +3996,21 @@ body.home-card #home-brand {
     calc((var(--lib-width) - (var(--lib-fit) - 1) * var(--lib-gap)) / var(--lib-fit)));
 }
 
-/* The smallest phones (an iPhone SE is 320px): one column, so the picture
-   is a picture and the name is not an ellipsis. */
-@media (max-width: 359px) {
-  #home-inner {
-    --lib-cols: 1;
-  }
-}
-
 @media (min-width: 640px) {
   #home-inner {
     --lib-cols: 3;
+  }
+}
+
+/* A phone held sideways has the width for three and the height for barely
+   one row of them: four across, a short library still ruled over its own
+   tiles. */
+@media (max-height: 499px) and (min-width: 640px) and (max-width: 899px) {
+  #home-inner {
+    --lib-cols: 4;
+  }
+  #home-inner[data-n="3"] {
+    --lib-fit: 3;
   }
 }
 
@@ -5046,11 +5116,21 @@ body.lib-has-games #home-notes {
   max-width: 460px;
 }
 
+/* A large desktop has the room for pictures a size up. */
+@media (min-width: 1200px) {
+  #states-modal .modal-states {
+    max-width: 640px;
+  }
+}
+
 .states-grid {
   display: grid;
   /* minmax(0, 1fr), not bare 1fr: a bare 1fr track has an auto minimum, so
      a thumbnail <img> widens its column and the 3x3 grid goes unequal. */
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* One height for every row: a row of empty slots is not shorter than one
+     whose dates take two lines. */
+  grid-auto-rows: 1fr;
   gap: 10px;
   margin: 14px 0 18px;
 }
@@ -5132,25 +5212,28 @@ body.lib-has-games #home-notes {
   background: transparent;
 }
 
+/* Two lines, the slot and then when: beside "1 · Quick" a date had 61px of
+   the 92 it needs, and "12 min earlier" and a clock time do not share a
+   phone-width third either. A phone's third is 72px, so there the date and
+   the time take a line each (balance: not "PM" alone) before either is cut. */
 .state-slot .slot-label {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
   font-size: 11px;
   color: var(--text-dim);
 }
 
-/* One line, always: "1 · Quick" must never wrap under a long timestamp —
-   the slot number stays whole and the time ellipsizes instead. */
 .state-slot .slot-label > span {
+  max-width: 100%;
   white-space: nowrap;
 }
 
 .state-slot .slot-label > span:last-child {
   overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .state-slot .slot-num {
@@ -5177,14 +5260,6 @@ body.lib-has-games #home-notes {
   margin-left: auto;
 }
 
-/* Two lines, not one: "12 min earlier" and a clock time do not share a
-   phone-width third, and neither may be the one cut short. */
-.moments-grid .state-slot .slot-label {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-}
-
 .state-slot .moment-before-save {
   font-size: 10px;
   color: var(--text-dim);
@@ -5207,6 +5282,71 @@ body.lib-has-games #home-notes {
 .states-actions-right {
   display: flex;
   gap: 10px;
+}
+
+/* A phone held sideways (under 500px tall): every slot and the three
+   actions on one screen. Five across; Delete, Load and Save in the header
+   row beside the close; the hint left out ("1 · Quick" says which slot is
+   the quick one). The grid scrolls if a shorter screen still cuts it. */
+@media (max-height: 499px) and (min-width: 560px) {
+  #states-modal {
+    padding-top: calc(4px + var(--safe-t));
+    padding-bottom: calc(4px + var(--safe-b));
+  }
+  #states-modal .modal-states {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    max-width: 736px;
+    max-height: calc(100dvh - 8px - var(--safe-t) - var(--safe-b));
+    padding: 10px 18px 16px;
+    overflow: hidden;
+  }
+  #states-modal h2 {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+  #states-modal .states-actions {
+    grid-area: 1 / 2;
+    gap: 8px;
+  }
+  #states-modal .states-actions-right {
+    gap: 8px;
+  }
+  #states-modal .states-actions .button {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+  /* relative, not static: its touch area (::after) is measured from it. */
+  #states-modal .modal-close {
+    position: relative;
+    top: auto;
+    right: auto;
+    grid-area: 1 / 3;
+    width: 44px;
+    height: 44px;
+  }
+  #states-modal .states-grid,
+  #states-empty {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  /* The padding is room for a slot's focus ring inside the scroller. */
+  #states-modal .states-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    gap: 8px;
+    align-self: stretch;
+    margin: -4px;
+    padding: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #states-hint {
+    display: none;
+  }
 }
 
 .button-danger {
@@ -7032,10 +7172,89 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   }
 }
 
+/* --- A phone held sideways: the dialog was taller than the screen --- */
+/* Under 500px tall the dialog is the screen, edge to edge, as the app has
+   it: the list down the left, and beside it the pane under a header of its
+   own (its name, and Close), scrolling on its own. */
+@media (min-width: 760px) and (max-height: 499px) {
+  #settings-modal {
+    padding: 0;
+    backdrop-filter: none;
+  }
+
+  .modal-settings {
+    display: grid;
+    grid-template-columns: calc(244px + var(--safe-l)) minmax(0, 1fr);
+    grid-template-rows: 52px minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    box-sizing: border-box;
+    padding: var(--safe-t) var(--safe-r) 0 0;
+  }
+
+  .settings-body {
+    display: contents;
+  }
+
+  .settings-rail {
+    grid-area: 1 / 1 / 3 / 2;
+    width: auto;
+    padding: 8px 10px calc(12px + var(--safe-b)) calc(10px + var(--safe-l));
+  }
+
+  .settings-rail .s-row {
+    min-height: 44px;
+  }
+
+  .settings-bar {
+    grid-area: 1 / 2;
+    padding: 0 4px 0 28px;
+    background: none;
+  }
+
+  .settings-bar-root,
+  .settings-esc {
+    display: none;
+  }
+
+  .settings-bar-pane {
+    display: inline;
+  }
+
+  .settings-close {
+    width: 44px;
+    height: 44px;
+    border: 0;
+  }
+
+  .settings-content {
+    grid-area: 2 / 2;
+    min-height: 0;
+  }
+
+  .settings-scroll {
+    padding-bottom: calc(24px + var(--safe-b));
+  }
+
+  /* The header names the pane; a sub-pane keeps its way back up. */
+  .s-title {
+    display: none;
+  }
+
+  .s-up {
+    margin: 8px 0 -8px -4px;
+  }
+}
+
 /* A phone's Settings is a page: it rises and falls whole, as a sheet does.
    What fades is the scrim behind it; the overlay's own opacity would fade
    the page on its way. */
-@media (max-width: 759px) and (prefers-reduced-motion: no-preference) {
+@media (max-width: 759px) and (prefers-reduced-motion: no-preference),
+       (max-height: 499px) and (prefers-reduced-motion: no-preference) {
   #settings-modal {
     opacity: 1;
     background-color: transparent;
@@ -8085,6 +8304,46 @@ body.link-gb #controls {
   }
 }
 
+/* The smallest phones (a first iPhone SE is 320px): over a library the
+   brand is one line, the mark at its bar size, so two rows of games fit
+   under it. The empty state keeps the tall one. */
+@media (max-width: 359px) and (min-height: 500px) {
+  body.lib-has-games:not(.has-game):not(.home-card) #home-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 33px;
+  }
+  body.lib-has-games #home-logo {
+    width: 42px;
+    margin: 0;
+  }
+  body.lib-has-games #home-brand h1 {
+    font-size: 22px;
+    line-height: 26px;
+  }
+  body.lib-has-games #home-tagline {
+    display: none;
+  }
+  /* The flapping bat (#home-brand.flapping) at that size, over the mark at
+     the row's left end. */
+  body.lib-has-games #home-brand.flapping::before {
+    top: calc(50% - 11.5px);
+    left: -6px;
+    transform-origin: 0 0;
+    transform: scale(0.5);
+  }
+}
+
+/* A wide desktop: no library is as tall as the screen, and centred in it
+   the page began under a band of nothing. It starts a set way under the
+   bar; a hero that is the whole library stays the centred block it is. */
+@media (min-width: 1440px) {
+  body.lib-has-games:not(.home-solo.home-card) #home-inner {
+    margin-top: 32px;
+  }
+}
+
 /*
  * ==========================================================
  * 2P link mode
@@ -8363,6 +8622,26 @@ body.rewind-off #report-slider {
   }
   #playback-controls .icon-btn {
     width: 28px;
+  }
+}
+
+/* A thumb's segments are 36px wide while the bar has the room, and give it
+   back (to the widths above) before anything is pushed off the edge. */
+@media (max-width: 480px) and (pointer: coarse) {
+  body.running #playback-controls {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(30px, 36px);
+    flex: 0 1 auto;
+    min-width: min-content;
+  }
+  #playback-controls .icon-btn {
+    width: auto;
+  }
+}
+@media (max-width: 360px) and (pointer: coarse) {
+  body.running #playback-controls {
+    grid-auto-columns: minmax(28px, 36px);
   }
 }
 
@@ -9716,6 +9995,15 @@ body.running.sync-shown #status {
   }
 }
 
+/* Wider than a phone (a small tablet, a narrow window) the sheet keeps a
+   phone's width: rows a screen wide put a label far from its sub-line. */
+@media (min-width: 560px) and (max-width: 759px) {
+  #tile-menu {
+    width: 480px;
+    margin-inline: auto;
+  }
+}
+
 /* "Games removed on another device" modal */
 .tomb-list {
   display: flex;
@@ -9888,12 +10176,194 @@ body.running.sync-shown #status {
 #capture-sub .menu-subitem {
   padding-left: 34px;
 }
+/* Opening or folding (setCaptureOpen animates its height). */
+#capture-sub.revealing {
+  overflow: hidden;
+}
 #capture-toggle .capture-chevron {
   margin-left: auto;
   transition: transform var(--t-quick) var(--ease-out);
 }
 #capture-toggle[aria-expanded="true"] .capture-chevron {
   transform: rotate(90deg);
+}
+
+/* --- The game menu on a phone ----------------------------------------------
+   Rows two across: each keeps its column (the markup's first four on the
+   left, the rest on the right) and packs upward in it, so a row a mode
+   hides leaves no hole. Capture's items open under both columns, and the
+   volume row closes the list. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 759px),
+       (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  #menu-dropdown {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    column-gap: 8px;
+    width: min(420px, 100vw - 20px - var(--safe-l) - var(--safe-r));
+  }
+  #menu-dropdown[hidden] {
+    display: none;
+  }
+  #menu-dropdown > .menu-item,
+  #capture-sub .menu-subitem {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+  .menu-quickrow {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  /* Each says what it is, as the native app's do. */
+  .menu-quickrow .menu-item {
+    flex-direction: column;
+    gap: 3px;
+    min-height: 52px;
+    padding: 6px 2px;
+  }
+  .menu-quickrow .menu-item svg {
+    width: 20px;
+    height: 20px;
+  }
+  .quick-cap {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+  .menu-quickrow #slow-motion.active .quick-cap {
+    color: var(--accent);
+  }
+  #main-menu,
+  #open-states,
+  #manage-saves,
+  #capture-toggle {
+    grid-column: 1;
+  }
+  #net-connect,
+  #open-cheats,
+  #open-settings,
+  #report-bug {
+    grid-column: 2;
+  }
+  #capture-sub {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+  #capture-sub:not([hidden]) {
+    display: grid;
+    grid-template-columns: inherit;
+    column-gap: inherit;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+  #menu-volume {
+    grid-column: 1 / -1;
+    order: 2;
+    margin-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  #menu-dropdown::after {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+  /* hr: over the rules that show a separator by its id. */
+  #menu-dropdown hr.menu-sep {
+    display: none;
+  }
+}
+
+/* Upright, it is a sheet over the touch controls, as a tile's menu is: up
+   from the bottom edge and back down, the picture left in view above it.
+   The controls stay where they are, under a scrim that takes the tap away
+   from them and from the picture (#menu-scrim: all under the bar, dark
+   over the strip's height, --controls-h). */
+#menu-scrim {
+  display: none;
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 759px) {
+  #menu-dropdown {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: auto;
+    max-height: calc(100dvh - 72px - var(--safe-t));
+    padding: 8px calc(12px + var(--safe-r)) calc(14px + var(--safe-b)) calc(12px + var(--safe-l));
+    border-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation: sheet-in var(--t-move) var(--ease-out);
+    transition: transform var(--t-move) var(--ease-out);
+  }
+  #menu-dropdown[hidden] {
+    display: none;
+    opacity: 1;
+    transform: translateY(100%);
+    transition: transform var(--t-base) var(--ease-in), display var(--t-base) allow-discrete;
+  }
+  /* The grab handle. */
+  #menu-dropdown::before {
+    content: "";
+    grid-column: 1 / -1;
+    order: -2;
+    justify-self: center;
+    width: 36px;
+    height: 4px;
+    margin-bottom: 8px;
+    border-radius: 2px;
+    background: rgba(var(--text-rgb), 0.25);
+  }
+  #menu-dropdown > .menu-item,
+  #capture-sub .menu-subitem {
+    min-height: 48px;
+    gap: 12px;
+  }
+  .menu-quickrow {
+    gap: 8px;
+    padding: 0 0 8px;
+  }
+  .menu-quickrow .menu-item {
+    min-height: 56px;
+  }
+  #menu-volume {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+  #menu-scrim {
+    position: fixed;
+    inset: calc(var(--bar-h) + var(--safe-t)) 0 0 0;
+    z-index: 30;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.5) var(--controls-h, 0px), transparent var(--controls-h, 0px));
+    opacity: 0;
+    animation: overlay-in var(--t-move) var(--ease-out);
+    transition: opacity var(--t-base) var(--ease-in), display var(--t-base) allow-discrete;
+  }
+  body.game-menu-open #menu-scrim {
+    display: block;
+    opacity: 1;
+    transition: opacity var(--t-move) var(--ease-out);
+  }
+}
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 560px) and (max-width: 759px) {
+  #menu-dropdown {
+    width: 480px;
+    margin-inline: auto;
+  }
+}
+/* The narrowest phones: each label on its one line. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 359px) {
+  #menu-dropdown > .menu-item,
+  #capture-sub .menu-subitem {
+    gap: 8px;
+    padding: 0 6px;
+  }
+}
+/* A DS game's bar slides (a transform), which makes the bar, not the
+   screen, what a fixed box inside it is placed in: down from the bar's foot
+   by the rest of the screen. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 699px) {
+  body.running.nds-mode.nds-bar-hide #menu-dropdown {
+    bottom: calc(var(--bar-h) + var(--safe-t) - 1px - 100dvh);
+  }
 }
 
 /* --- New-photo indicator -------------------------------------------------
@@ -10214,6 +10684,15 @@ body:not(.running) #nds-panel {
 }
 body.nds-side #nds-layout-btn svg {
   transform: rotate(90deg);
+}
+/* With the two of them a 375px phone's bar ran Fullscreen off its edge:
+   the row gives up spacing (to a 320px phone's), not buttons. */
+@media (max-width: 379px) {
+  body.running.nds-mode #topbar {
+    gap: 4px;
+    padding-left: calc(6px + var(--safe-l));
+    padding-right: calc(6px + var(--safe-r));
+  }
 }
 
 /* DS beta off (index.js "DS beta"): nothing of the DS shows. */
@@ -10722,6 +11201,38 @@ body:not(.running) #nds-off {
   }
 }
 
+/* ...and what was drawn too small to aim at as well: a dialog's buttons, a
+   toast's action and a tile's corner buttons are 36px drawn, 44 to the
+   touch (the insets are from the padding box, 34px). */
+@media (pointer: coarse) {
+  .modal .button,
+  .toast-action {
+    position: relative;
+    min-height: 36px;
+  }
+  .toast-action {
+    padding-block: 0;
+  }
+  .home-tile-more,
+  .home-tile-dl {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+  .modal .button::after,
+  .toast-action::after,
+  .home-tile-more::after,
+  .home-tile-dl::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+  .home-tile-more::after,
+  .home-tile-dl::after {
+    inset: -5px;
+  }
+}
+
 /*
  * ==========================================================
  * Reduced motion
@@ -10746,15 +11257,16 @@ body:not(.running) #nds-off {
     animation: none;
   }
 
-  /* Exits keep their fade and lose the travel; the phone's tile sheet, which
-     only travels, fades instead. */
+  /* Exits keep their fade and lose the travel; a phone's sheets (a tile's
+     menu, the game's), which only travel, fade instead. */
   #menu-dropdown[hidden],
   #account-pop[hidden],
   #nds-panel[hidden],
   .modal-overlay:not(.open) > .modal {
     transform: none;
   }
-  #tile-menu[hidden] {
+  #tile-menu[hidden],
+  #menu-dropdown[hidden] {
     opacity: 0;
     transform: none;
     transition: opacity var(--t-press) var(--ease-in), display var(--t-press) allow-discrete;

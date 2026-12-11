@@ -1188,6 +1188,11 @@ window.addEventListener("resize", updateMenuScrollHint);
 document.addEventListener("click", () => {
   menuDropdown.hidden = true;
 });
+// The sheet's scrim (phones): a listener of its own, as iOS sends a plain
+// box's tap no click for the document to hear.
+document.getElementById("menu-scrim")?.addEventListener("click", () => {
+  menuDropdown.hidden = true;
+});
 
 // The switches' visible text lives in a sibling div, not the <label>, so
 // link input -> row label (and description) once at boot.
@@ -15740,15 +15745,47 @@ recordClipItem.addEventListener("click", () => {
 // Capture accordion.
 const captureToggle = document.getElementById("capture-toggle");
 const captureSub = document.getElementById("capture-sub");
-const collapseCaptureSub = () => {
-  captureSub.hidden = true;
-  captureToggle.setAttribute("aria-expanded", "false");
+/** @type {Animation | null} */
+let captureReveal = null;
+// Its items open and fold over a beat: the phone's menu stands on the
+// screen's foot, so a cut would jump every row above them, the tapped one
+// too. A second tap mid-way turns it round from where it is.
+const setCaptureOpen = (/** @type {boolean} */ open, animate = true) => {
+  captureToggle.setAttribute("aria-expanded", String(open));
+  const moving = !!captureReveal;
+  const from = captureSub.hidden
+    ? { height: "0px", opacity: "0" }
+    : { height: captureSub.offsetHeight + "px", opacity: getComputedStyle(captureSub).opacity };
+  captureReveal?.cancel();
+  captureReveal = null;
+  captureSub.classList.remove("revealing");
+  if (!animate || !canAnimate() || menuDropdown.hidden || (!moving && captureSub.hidden === !open)) {
+    captureSub.hidden = !open;
+    return;
+  }
+  captureSub.hidden = false;
+  const to = open ? { height: captureSub.offsetHeight + "px", opacity: "1" } : { height: "0px", opacity: "0" };
+  captureSub.classList.add("revealing");
+  const reveal = captureSub.animate([from, to],
+    { duration: open ? MOTION.base : MOTION.quick, easing: open ? EASE_OUT : EASE_IN });
+  captureReveal = reveal;
+  reveal.finished.then(() => {
+    if (captureReveal !== reveal) return;
+    captureReveal = null;
+    captureSub.classList.remove("revealing");
+    captureSub.hidden = !open;
+    // Held sideways the opened items end under the fold: bring them up.
+    if (open && menuDropdown.scrollHeight > menuDropdown.clientHeight) {
+      menuDropdown.scrollTo({ top: menuDropdown.scrollHeight, behavior: "smooth" });
+    }
+    updateMenuScrollHint();
+  }, () => {});
 };
+const collapseCaptureSub = () => setCaptureOpen(false, false);
 captureToggle.addEventListener("click", (e) => {
   // The document click handler would close the dropdown.
   e.stopPropagation();
-  captureSub.hidden = !captureSub.hidden;
-  captureToggle.setAttribute("aria-expanded", captureSub.hidden ? "false" : "true");
+  setCaptureOpen(captureToggle.getAttribute("aria-expanded") !== "true");
 });
 
 const frameStepButton = document.getElementById("frame-step");
@@ -16349,6 +16386,7 @@ const BRAND_HANDOVER_MS = 130;
 
 let brandAnim = null;
 let brandP = 0;
+const homeShortQuery = window.matchMedia("(max-height: 499px)");
 
 const setBrandP = (p) => {
   brandP = p;
@@ -16365,6 +16403,8 @@ const brandProgress = () => {
   // the scroll.
   if (document.body.classList.contains("has-game") ||
       document.body.classList.contains("home-card")) return 1;
+  // A phone held sideways: a library's page has no big brand (styles.css).
+  if (homeShortQuery.matches && document.body.classList.contains("lib-has-games")) return 1;
   let s = homeScroller.getBoundingClientRect?.();
   let b = brandEl.getBoundingClientRect?.();
   if (!s || !b || !b.height) return brandP;

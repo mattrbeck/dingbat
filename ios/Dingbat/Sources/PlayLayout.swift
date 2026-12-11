@@ -605,6 +605,16 @@ struct PlayLayout<Stage: View, Bar: View>: View {
                                 blockedTop: g.barFolds && barDown ? g.bar.maxY : 0)
                         .frame(width: g.size.width, height: g.size.height)
                 }
+                if !g.strip.isNull {
+                    // Under the menu's sheet the controls, off while it is
+                    // up, stand back.
+                    let dim = model.menuOpen && GameMenu.Form(h: hSize, v: vSize) == .sheet
+                    Color.black.opacity(dim ? PictureVeil.away : 0)
+                        .frame(width: g.strip.width, height: g.strip.height)
+                        .offset(x: g.strip.minX, y: g.strip.minY)
+                        .animation(Motion.reduced ? nil : Motion.shown(dim, Motion.base), value: dim)
+                        .allowsHitTesting(false)
+                }
                 barLayer(g)
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)

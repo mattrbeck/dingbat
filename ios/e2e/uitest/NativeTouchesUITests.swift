@@ -97,6 +97,24 @@ final class NativeTouchesUITests: XCTestCase {
         }
     }
 
+    /// Opens the game's menu and waits for it to come to rest: a tap on a
+    /// row still on its way in lands where the row was.
+    private func openMenu(_ app: XCUIApplication) {
+        let menu = app.buttons["Menu"].firstMatch
+        // A bar folded off the top: a tap on the picture brings it down.
+        if !menu.isHittable { app.otherElements["Game screen"].firstMatch.tap() }
+        menu.tap()
+        until("the menu opens") { menuOpen }
+        let row = app.buttons["Library"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "the menu's rows")
+        var last = CGRect.null
+        until("the menu comes to rest") {
+            let f = row.frame
+            defer { last = f }
+            return f == last
+        }
+    }
+
     private func snap(_ app: XCUIApplication, _ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot())
         a.name = name
@@ -107,8 +125,9 @@ final class NativeTouchesUITests: XCTestCase {
     // MARK: motion
 
     /// The game menu is drawn part-way on its way in and on its way out (a
-    /// transition on the wrong view cuts instead), growing from its corner
-    /// unless Reduce Motion is on; once closed it is gone. DB_REDUCE_MOTION=1
+    /// transition on the wrong view cuts instead), growing from its corner,
+    /// or as a phone's sheet sliding from the bottom edge, unless Reduce
+    /// Motion is on; once closed it is gone. DB_REDUCE_MOTION=1
     /// (native-touches.mjs) runs this with the simulator's Reduce Motion on.
     func testMenuAnimatesInAndOut() {
         let app = launch()
@@ -125,7 +144,7 @@ final class NativeTouchesUITests: XCTestCase {
         until("the menu closes") { !menuOpen }
         until("the menu animates out") { menuSeenOut }
         until("the closed menu is gone") { !app.buttons["Save States"].exists }
-        XCTAssertEqual(menuGrew, !wantReduced, "it grows from its corner only without Reduce Motion")
+        XCTAssertEqual(menuGrew, !wantReduced, "it grows or slides only without Reduce Motion")
         until("the game is back") { running }
     }
 
@@ -259,12 +278,14 @@ final class NativeTouchesUITests: XCTestCase {
     // MARK: touch targets, switches
 
     func testCloseButtonTouchTarget() {
-        let app = launch(["-sheet", "states"])
+        // A sheet at its full height: the system draws a shorter one (Save
+        // States at half) a little smaller, its targets with it.
+        let app = launch(["-sheet", "saves"])
         let close = app.buttons["Close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 10), "the sheet's Close")
         let f = close.frame
         print("NATIVE: Close frame \(f)")
-        snap(app, "states-sheet")
+        snap(app, "saves-sheet")
         XCTAssertEqual(f.width, 44, "the target is 44 pt wide (drawn 36)")
         XCTAssertEqual(f.height, 44, "and 44 pt tall")
         // 1 pt in from the target's left edge: 3 pt outside the drawn 36 pt
@@ -272,6 +293,60 @@ final class NativeTouchesUITests: XCTestCase {
         let origin = app.coordinate(withNormalizedOffset: .zero)
         origin.withOffset(CGVector(dx: f.minX + 1, dy: f.midY)).tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 3), "a tap 3 pt outside the drawn Close closes")
+    }
+
+    // MARK: Save States
+
+    /// Held sideways: the nine slots five across, and Delete, Load and Save
+    /// in the title's row beside the ×, there with nothing scrolled.
+    func testSaveStatesHeldSideways() {
+        let app = launch(["-landscape", "-sheet", "states"])
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the sheet's Close")
+        sleep(2)
+        let w = app.windows.firstMatch.frame
+        XCTAssertLessThan(w.height, w.width, "held sideways")
+        snap(app, "states-sideways")
+        for label in ["Delete", "Load", "Save"] {
+            let b = app.buttons[label].firstMatch
+            print("NATIVE: sideways \(label) \(b.frame), Close \(close.frame)")
+            XCTAssertTrue(b.exists && b.frame.maxY <= w.height, "\(label) is on screen")
+            XCTAssertEqual(b.frame.midY, close.frame.midY, accuracy: 6, "\(label) in the title's row")
+            XCTAssertLessThanOrEqual(b.frame.maxX, close.frame.minX + 0.5, "before the ×")
+        }
+        XCTAssertTrue(app.buttons["Save"].firstMatch.isHittable, "Save takes a tap")
+        let slot = { (n: Int) in app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Slot \(n)")).firstMatch.frame }
+        print("NATIVE: sideways slots 1 \(slot(1)), 5 \(slot(5)), 6 \(slot(6)), 9 \(slot(9))")
+        XCTAssertEqual(slot(5).minY, slot(1).minY, accuracy: 0.5, "five in the first row")
+        XCTAssertGreaterThan(slot(5).minX, slot(1).maxX, "side by side")
+        XCTAssertEqual(slot(6).minX, slot(1).minX, accuracy: 0.5, "the sixth starts the second")
+        XCTAssertGreaterThanOrEqual(slot(6).minY, slot(1).maxY, "under the first")
+        XCTAssertLessThanOrEqual(slot(9).maxY, w.height, "all nine on screen")
+    }
+
+    /// Upright on a tall phone the sheet opens at half the height, the game
+    /// in view above it, with Delete, Load and Save kept on it; pulled up, it
+    /// grows. Skipped on a short phone and on an iPad.
+    func testSaveStatesHalfSheet() throws {
+        let app = launch(["-sheet", "states"])
+        let w = app.windows.firstMatch.frame
+        try XCTSkipIf(w.width >= 700 || w.height < 760, "a tall phone held upright only")
+        let title = app.staticTexts["Save States"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the sheet")
+        sleep(1)
+        snap(app, "states-half")
+        print("NATIVE: window \(w.size), Save States at \(title.frame), Save \(app.buttons["Save"].firstMatch.frame)")
+        XCTAssertGreaterThan(title.frame.minY, w.height * 0.4, "the sheet leaves the top of the screen to the game")
+        for label in ["Delete", "Load", "Save"] {
+            XCTAssertTrue(app.buttons[label].firstMatch.isHittable, "\(label) shows on the half sheet")
+        }
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        sleep(1)
+        snap(app, "states-grown")
+        XCTAssertLessThan(title.frame.minY, w.height * 0.25, "pulled up, it grows")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Slot 9'")).firstMatch.isHittable,
+                      "and the ninth slot shows")
     }
 
     // MARK: Save a Clip
@@ -409,14 +484,16 @@ final class NativeTouchesUITests: XCTestCase {
         holds("closed, the game runs", 0.5) { running && !menuOpen }
         menu.tap()
         until("open again") { menuOpen }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6)).tap()
+        // On the picture: clear of the menu, dropped from the bar's left
+        // end or, on a phone held upright, a sheet over the controls.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)).tap()
         until("a tap below the bar closes it") { !menuOpen }
         XCTAssertTrue(running, "and the game runs")
     }
 
-    /// Held sideways the menu is taller than the room under the bar: it
-    /// stops above the bottom edge and scrolls to its last item.
-    func testMenuScrollsInLandscape() {
+    /// Held sideways the menu's rows go in two columns, and all of it, the
+    /// volume under them too, fits under the bar with nothing to scroll.
+    func testMenuFitsInLandscape() {
         let app = launch(["-landscape"])
         sleep(2)
         let menu = app.buttons["Menu"].firstMatch
@@ -432,16 +509,122 @@ final class NativeTouchesUITests: XCTestCase {
         let first = app.buttons["Library"].firstMatch
         let last = app.buttons["Report a Bug"].firstMatch
         XCTAssertTrue(last.waitForExistence(timeout: 3), "Report a Bug is in the menu")
+        sleep(1)
         snap(app, "menu-landscape")
-        print("NATIVE: landscape height \(screenH), Report a Bug at \(last.frame)")
-        if last.frame.maxY > screenH {
-            first.swipeUp()
-            usleep(600_000)
+        let volume = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Volume'")).firstMatch
+        print("NATIVE: landscape height \(screenH), Library \(first.frame), Report a Bug \(last.frame), volume \(volume.frame)")
+        XCTAssertGreaterThanOrEqual(last.frame.minX, first.frame.maxX, "two columns: the last row beside the first's")
+        for label in ["Quick Save", "Library", "Save States", "Manage Saves", "Capture", "Settings", "Report a Bug"] {
+            let row = app.buttons[label].firstMatch
+            XCTAssertTrue(row.isHittable, "\(label) shows with nothing scrolled")
+            XCTAssertLessThanOrEqual(row.frame.maxY, screenH, "\(label) is on screen")
         }
-        snap(app, "menu-landscape-scrolled")
-        print("NATIVE: after a swipe Report a Bug at \(last.frame)")
-        XCTAssertLessThanOrEqual(last.frame.maxY, screenH, "the last item can be scrolled on screen")
-        XCTAssertTrue(last.isHittable, "and tapped")
+        XCTAssertTrue(volume.isHittable, "and the volume under them")
+        XCTAssertLessThanOrEqual(volume.frame.maxY, screenH, "on screen")
+    }
+
+    /// On a phone held upright the menu is a sheet over the touch controls:
+    /// the picture stays in view above it, its rows are in two columns 48 pt
+    /// tall, and a pull on its handle closes it. Skipped on an iPad, whose
+    /// menu drops from the bar.
+    func testMenuSheetUpright() throws {
+        let app = launch()
+        let w = app.windows.firstMatch.frame
+        try XCTSkipIf(w.width >= 700 || w.width > w.height, "a phone held upright only")
+        let menu = app.buttons["Menu"].firstMatch
+        try XCTSkipIf(!menu.isHittable, "a folded bar: the picture runs under the sheet there")
+        menu.tap()
+        until("the menu opens") { menuOpen }
+        let quick = app.buttons["Quick Save"].firstMatch
+        let first = app.buttons["Library"].firstMatch
+        let last = app.buttons["Report a Bug"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 3), "the menu's rows")
+        sleep(1)
+        snap(app, "menu-sheet")
+        // The stage's element is the touch layer, not the picture: a 3:2
+        // picture as wide as the screen, right under the bar, is the room
+        // the sheet has to leave.
+        let picture = CGRect(x: 0, y: menu.frame.maxY + 9, width: w.width, height: (w.width * 2 / 3).rounded())
+        let volume = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Volume'")).firstMatch
+        print("NATIVE: window \(w.size), picture \(picture), Quick Save \(quick.frame), Library \(first.frame), Report a Bug \(last.frame), volume \(volume.frame)")
+        XCTAssertGreaterThanOrEqual(quick.frame.minY - 18, picture.maxY, "the picture stays in view above the sheet")
+        XCTAssertEqual(first.frame.height, 48, accuracy: 0.5, "48 pt rows")
+        XCTAssertGreaterThanOrEqual(last.frame.minX, first.frame.maxX, "two columns")
+        XCTAssertGreaterThan(volume.frame.minY, last.frame.maxY - 0.5, "the volume under the rows")
+        XCTAssertTrue(volume.isHittable && last.isHittable && quick.isHittable, "all of it shows")
+        XCTAssertLessThanOrEqual(volume.frame.maxY, w.height, "on screen")
+        holds("the menu leaves the game running", 0.5) { running }
+        // Capture's own items open two across under both columns, and the
+        // volume stays where it was, under them.
+        let capture = app.buttons["Capture"].firstMatch
+        let volumeWas = volume.frame
+        capture.tap()
+        let shot = app.buttons["Screenshot"].firstMatch
+        let record = app.buttons["Record"].firstMatch
+        XCTAssertTrue(shot.waitForExistence(timeout: 3) && record.waitForExistence(timeout: 3), "Capture's items")
+        sleep(1)
+        print("NATIVE: Capture \(capture.frame), Screenshot \(shot.frame), Record \(record.frame), volume \(volume.frame)")
+        XCTAssertEqual(shot.frame.minY, record.frame.minY, accuracy: 0.5, "two across")
+        XCTAssertGreaterThanOrEqual(record.frame.minX, shot.frame.maxX, "side by side")
+        XCTAssertGreaterThanOrEqual(shot.frame.minY, max(capture.frame.maxY, last.frame.maxY) - 0.5, "under both columns")
+        XCTAssertEqual(volume.frame.minY, volumeWas.minY, accuracy: 0.5, "the volume has not moved")
+        XCTAssertTrue(quick.isHittable && volume.isHittable, "all of it still shows")
+        capture.tap()
+        until("Capture folds") { !shot.exists }
+        sleep(1)
+        let handle = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: w.midX, dy: quick.frame.minY - 9))
+        handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 160)))
+        until("a pull on the handle closes it") { !menuOpen }
+        XCTAssertTrue(running, "and the game runs")
+    }
+
+    /// The home screen on a phone held sideways, with a game in the library:
+    /// the brand is in the bar from the start, not a block over the page,
+    /// and the library's head follows the bar. Skipped on an iPad.
+    func testHomeHeldSideways() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-audio.muted", "YES", "-debug-events", "-landscape"]
+        app.launch()
+        let notNow = app.buttons["Not now"]
+        if notNow.waitForExistence(timeout: 6) { notNow.tap(); sleep(1) }
+        let head = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Library, '")).firstMatch
+        XCTAssertTrue(head.waitForExistence(timeout: 10), "the library's head")
+        sleep(2)
+        let w = app.windows.firstMatch.frame
+        try XCTSkipIf(w.height >= 500, "a phone held sideways only")
+        XCTAssertLessThan(w.height, w.width, "held sideways")
+        snap(app, "home-sideways")
+        let brand = app.buttons["Back to the top"].firstMatch
+        let settings = app.buttons["Settings"].firstMatch
+        print("NATIVE: window \(w.size), bar brand \(brand.frame), Settings \(settings.frame), LIBRARY \(head.frame)")
+        XCTAssertTrue(brand.exists, "the brand is in the bar")
+        XCTAssertEqual(brand.frame.midY, settings.frame.midY, accuracy: 6, "in the bar's row")
+        XCTAssertLessThan(brand.frame.maxX, w.width / 2, "at its start, not its middle")
+        XCTAssertFalse(app.staticTexts["a game boy & game boy advance emulator"].exists, "no brand block over the page")
+        XCTAssertLessThan(head.frame.minY - settings.frame.maxY, 44, "the library's head follows the bar")
+    }
+
+    /// Settings' list: every row is one line, the longest labels too (on
+    /// the narrowest phone the value beside one gives way, not the label).
+    func testSettingsRowsOneLine() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-audio.muted", "YES", "-debug-events", "-sheet", "settings"]
+        app.launch()
+        let row = { (label: String) in
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        }
+        XCTAssertTrue(row("Display & Appearance").waitForExistence(timeout: 10), "Settings")
+        sleep(1)
+        snap(app, "settings-rows")
+        let short = row("Controls").frame.height
+        for label in ["Display & Appearance", "Game Boy Advance", "Game Boy"] {
+            let r = row(label)
+            print("NATIVE: Settings row '\(r.label)' \(r.frame)")
+            XCTAssertTrue(r.label.hasPrefix(label), "the whole label: \(r.label)")
+            XCTAssertEqual(r.frame.height, short, accuracy: 0.5, "\(label) is one line, as tall as Controls")
+        }
     }
 
     /// Back on the home screen held sideways, the paused game's picture sits
@@ -450,9 +633,7 @@ final class NativeTouchesUITests: XCTestCase {
     func testHeroSideBySideInLandscape() {
         let app = launch(["-landscape"])
         sleep(2)
-        let menu = app.buttons["Menu"].firstMatch
-        if !menu.isHittable { app.otherElements["Game screen"].firstMatch.tap() }
-        menu.tap()
+        openMenu(app)
         app.buttons["Library"].firstMatch.tap()
         let picture = app.buttons["Resume game"].firstMatch
         let resume = app.buttons["Resume"].firstMatch
@@ -703,8 +884,9 @@ final class NativeTouchesUITests: XCTestCase {
     }
 
     /// A game's toasts (web 720bc7e3): under the bar, never over its buttons;
-    /// the open game menu draws over them; held sideways, between the
-    /// shoulder columns (clear of L, R and a DS's Select and Start under R).
+    /// held sideways, between the shoulder columns (clear of L, R and a DS's
+    /// Select and Start under R), and the menu dropped from the bar there
+    /// draws over them. A phone's sheet, upright, is clear of them.
     func testToastsInPlay() {
         let long = "Play by tilting your device? Your game reads the tilt sensor instead of the buttons while this is on"
         var app = launch(["-toast", long])
@@ -716,11 +898,14 @@ final class NativeTouchesUITests: XCTestCase {
         menu.tap()
         XCTAssertTrue(app.buttons["Library"].firstMatch.waitForExistence(timeout: 3), "the menu opens")
         sleep(1)
-        snap(app, "toast-under-menu")
-        // The menu's quick row lies where the toast is: on top, it takes the tap.
+        snap(app, "toast-with-menu")
+        // A menu dropped from the bar has its quick row where the toast is:
+        // on top, it takes the tap. A sheet starts under the toast.
         let quickSave = app.buttons["Quick Save"].firstMatch
-        XCTAssertTrue(quickSave.frame.intersects(toast.frame), "the quick row under the toast's place")
-        XCTAssertTrue(quickSave.isHittable, "the open menu draws over the toast")
+        if !quickSave.frame.intersects(toast.frame) {
+            XCTAssertGreaterThanOrEqual(quickSave.frame.minY, toast.frame.maxY, "the sheet is under the toast")
+        }
+        XCTAssertTrue(quickSave.isHittable, "the open menu is never under the toast")
         app.terminate()
 
         app = launch(["-landscape", "-toast", long])
@@ -742,6 +927,15 @@ final class NativeTouchesUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(side.frame.minX, lead + 134 - 0.5, "clear of L's column")
         XCTAssertLessThanOrEqual(side.frame.maxX, trail - 134 + 0.5, "clear of R's column and the rail under it")
         snap(app, "toast-sideways")
+        barMenu.tap()
+        // The quick row's last button: the toast starts past its first.
+        let slow = app.buttons["Slow Motion"].firstMatch
+        XCTAssertTrue(slow.waitForExistence(timeout: 3), "the menu opens")
+        sleep(1)
+        snap(app, "toast-under-menu")
+        print("NATIVE: sideways toast \(side.frame), the menu's Slow \(slow.frame)")
+        XCTAssertTrue(slow.frame.intersects(side.frame), "the quick row under the toast's place")
+        XCTAssertTrue(slow.isHittable, "the open menu draws over the toast")
     }
 
     /// One armed look in every theme (web :root .armed): the game menu's
@@ -827,9 +1021,7 @@ final class NativeTouchesUITests: XCTestCase {
     func testGameMenuCloseHeldSideways() {
         let app = launch(["-landscape"])
         sleep(2)
-        let menu = app.buttons["Menu"].firstMatch
-        if !menu.isHittable { app.otherElements["Game screen"].firstMatch.tap() }
-        menu.tap()
+        openMenu(app)
         app.buttons["Library"].firstMatch.tap()
         let more = app.buttons["More for this game"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the paused hero's ⋯")
@@ -859,9 +1051,7 @@ final class NativeTouchesUITests: XCTestCase {
     func testOneMenuPerGame() {
         let app = launch()
         sleep(2)
-        let menu = app.buttons["Menu"].firstMatch
-        if !menu.isHittable { app.otherElements["Game screen"].firstMatch.tap() }
-        menu.tap()
+        openMenu(app)
         app.buttons["Library"].firstMatch.tap()
         let more = app.buttons["More for this game"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the paused hero's ⋯")

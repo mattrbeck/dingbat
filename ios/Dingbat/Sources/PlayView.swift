@@ -4,10 +4,13 @@ import UIKit
 
 /// The play screen (web body.running): the top bar, the game on the stage,
 /// and the touch controls, arranged per device and orientation by
-/// PlayLayout. The in-game menu drops down from the bar's hamburger.
+/// PlayLayout. The in-game menu drops down from the bar's hamburger, or on a
+/// phone held upright rises as a sheet over the controls.
 struct PlayView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var session: GameSession
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @ObservedObject private var nds = NdsState.shared
 
     var body: some View {
@@ -17,13 +20,32 @@ struct PlayView: View {
             // Each dropdown's transition is on the view that comes and goes,
             // and its animation here, so it plays however the flag was set.
             // On its way out it takes no touches: the game has them back.
-            .overlay(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    if model.menuOpen {
-                        GameMenu().transition(.pop(from: .topLeading, tag: "menu"))
+            .overlay {
+                let form = GameMenu.Form(h: hSize, v: vSize)
+                GeometryReader { geo in
+                    // A sheet's panel runs down through the home indicator's
+                    // inset, so it slides wholly off the bottom edge.
+                    let under = form == .sheet ? geo.safeAreaInsets.bottom : 0
+                    ZStack(alignment: form == .sheet ? .bottom : .topLeading) {
+                        if model.menuOpen {
+                            // Scrim: a tap outside closes the menu and
+                            // resumes. It starts under the bar, whose own
+                            // taps close it (TopBar).
+                            Color.black.opacity(0.001)
+                                .padding(.top, PlayGeometry.barHeight)
+                                .ignoresSafeArea(edges: [.bottom, .horizontal])
+                                .onTapGesture { model.closeMenu() }
+                                .accessibilityHidden(true)
+                            GameMenu(form: form, room: geo.size.height, safeBottom: under)
+                                .transition(form == .sheet ? .rise(tag: "menu")
+                                                           : .pop(from: .topLeading, tag: "menu"))
+                        }
                     }
+                    .frame(width: geo.size.width, height: geo.size.height + under,
+                           alignment: form == .sheet ? .bottom : .topLeading)
+                    .animation(Motion.shown(model.menuOpen, form == .sheet ? Motion.base : Motion.quick),
+                               value: model.menuOpen)
                 }
-                .animation(Motion.shown(model.menuOpen), value: model.menuOpen)
                 .allowsHitTesting(model.menuOpen)
             }
             .overlay(alignment: .topTrailing) {
@@ -576,6 +598,7 @@ struct TopBar: View {
             if session.isNDS { NdsBarButtons() }
         }
         .padding(.horizontal, 10)
+        .clearOfWindowControls()
         .frame(height: 52)
         .background(
             Group {
@@ -631,6 +654,14 @@ struct LinkDisconnectPill: View {
             .armedFill(armed, Capsule())
         }
         .accessibilityLabel(armed ? "Disconnect?" : "Disconnect link cable")
+    }
+}
+
+extension View {
+    /// A bar's row starts clear of the window's own controls, which iPadOS
+    /// draws in the top corner of a window that is not the whole screen.
+    @ViewBuilder func clearOfWindowControls() -> some View {
+        if #available(iOS 26.0, *) { containerCornerOffset(.leading, sizeToFit: true) } else { self }
     }
 }
 
@@ -1028,8 +1059,25 @@ struct VolumeSlider: View {
 
 // MARK: - The in-game menu
 
-/// The hamburger's dropdown (web #menu-dropdown), in order.
+/// The game's menu (web #menu-dropdown), in order. A phone held upright has
+/// it as a sheet over the touch controls, under the thumbs, with the picture
+/// left in view; elsewhere it drops from the bar's hamburger. On a phone,
+/// either way up, its rows go in two columns, so none needs a scroll.
 struct GameMenu: View {
+    enum Form {
+        case sheet, sideways, dropdown
+
+        init(h: UserInterfaceSizeClass?, v: UserInterfaceSizeClass?) {
+            self = v == .compact ? .sideways : h == .compact ? .sheet : .dropdown
+        }
+    }
+
+    let form: Form
+    /// The height under the status area, down to the home indicator's inset.
+    let room: CGFloat
+    /// That inset: the sheet's panel runs down through it.
+    var safeBottom: CGFloat = 0
+
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var session: GameSession
     @EnvironmentObject var settings: Settings
@@ -1039,67 +1087,179 @@ struct GameMenu: View {
     @State private var disconnectArmed = false
     @ObservedObject private var clips = ClipExporter.shared
     @ObservedObject private var link = NetLink.shared
+    /// The sheet follows a drag on its handle; let go short, it comes back.
+    @GestureState(resetTransaction: Transaction(animation: Motion.arrive(Motion.quick)))
+    private var pulled: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geo in
-        ZStack(alignment: .topLeading) {
-            // Scrim: a tap outside closes the menu and resumes. It starts
-            // under the bar, whose own taps close it (TopBar).
-            Color.black.opacity(0.001)
-                .padding(.top, PlayGeometry.barHeight)
-                .ignoresSafeArea(edges: [.bottom, .horizontal])
-                .onTapGesture { model.closeMenu() }
-                .accessibilityHidden(true)
-            ScrollViewReader { proxy in
+        Group {
+            if form == .sheet { sheet } else { dropdown }
+        }
+        // A dialog to VoiceOver: the game behind is out of reach, and
+        // the two-finger scrub closes it.
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { model.closeMenu() }
+        .environment(\.padScope, "menu")
+    }
+
+    private var dropdown: some View {
+        ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    if !(link.linked || session.twoPlayer) { quickRow }
-                    item("house", "Library") { model.showMainMenu() }
-                    sep
-                    if !(link.linked || session.twoPlayer) { soloItems }
-                    if hSize != .regular {
-                        HStack(spacing: 10) {
-                            Image(systemName: "speaker.wave.2")
-                                .foregroundColor(palette.textDim)
-                            VolumeSlider()
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 44)
-                    }
-                    sep
-                    // The link cable and the cheat engines are the GB/GBA
-                    // cores' (web body.nds-mode #net-connect, #open-cheats).
-                    if !session.twoPlayer && !session.isNDS { linkItem }
-                    if !(link.linked || session.twoPlayer || session.isNDS) {
-                        item("star", "Cheats") { model.openSheet(.cheats) }
-                    }
-                    item("gearshape", "Settings") { model.openSheet(.settings(section: nil)) }
-                    sep
-                    item("ladybug", "Report a Bug") { model.openSheet(.report) }
+                Group {
+                    if form == .sideways { columns } else { list }
                 }
                 .padding(6)
             }
             .padScrollFollow(proxy)
+        }
+        .frame(width: form == .sideways ? 380 : 252)
+        // As tall as its items, up to the room under the bar (web
+        // max-height: 100dvh - bar - 20px), and it scrolls past that
+        // (Capture's own items, opened, on a phone held sideways).
+        .frame(maxHeight: max(120, room - 56 - 10))
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: 14).fill(palette.surface1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border2, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+        .padding(.top, 56)
+        .padding(.leading, hSize == .regular ? 120 : 10)
+    }
+
+    private var sheet: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18)
+        return VStack(spacing: 0) {
+            Capsule().fill(palette.textFaint.opacity(0.45))
+                .frame(width: 36, height: 4)
+                .frame(maxWidth: .infinity)
+                .frame(height: 18)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .updating($pulled) { v, pulled, _ in pulled = max(0, v.translation.height) }
+                    .onEnded { v in
+                        if v.translation.height > 60 || v.predictedEndTranslation.height > 160 { model.closeMenu() }
+                    })
+                .accessibilityHidden(true)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    columns
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                }
+                .bounceOnlyIfScrolling()
+                .padScrollFollow(proxy)
             }
-            .frame(width: 252)
-            // As tall as its items, up to the room under the bar (web
-            // max-height: 100dvh - bar - 20px), and it scrolls past that:
-            // a phone held sideways has less than the menu.
-            .frame(maxHeight: max(120, geo.size.height - 56 - 10))
-            .fixedSize(horizontal: false, vertical: true)
-            .background(RoundedRectangle(cornerRadius: 14).fill(palette.surface1))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.border2, lineWidth: 1))
-            .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
-            .padding(.top, 56)
-            .padding(.leading, hSize == .regular ? 120 : 10)
-            // A dialog to VoiceOver: the game behind is out of reach, and
-            // the two-finger scrub closes it.
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape) { model.closeMenu() }
         }
+        // The bar stays in reach above it.
+        .frame(maxHeight: max(120, room - PlayGeometry.barHeight - 8))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, safeBottom)
+        .background(shape.fill(palette.surface1).ignoresSafeArea(edges: .horizontal))
+        .overlay(shape.stroke(palette.border2, lineWidth: 1).ignoresSafeArea(edges: .horizontal))
+        .shadow(color: .black.opacity(0.45), radius: 24, y: -6)
+        .offset(y: pulled)
+    }
+
+    // MARK: rows
+
+    private enum Row: Hashable {
+        case library, states, saves, capture, link, cheats, settings, report
+
+        /// A rule parts the groups where the rows are one list.
+        var group: Int {
+            switch self {
+            case .library: return 0
+            case .states, .saves, .capture: return 1
+            case .link, .cheats, .settings: return 2
+            case .report: return 3
+            }
         }
-        .environment(\.padScope, "menu")
+    }
+
+    /// No link or second player: the game's own states, saves and speed.
+    private var solo: Bool { !(link.linked || session.twoPlayer) }
+
+    private var rows: [Row] {
+        var r: [Row] = [.library]
+        if solo { r += [.states, .saves, .capture] }
+        // The link cable and the cheat engines are the GB/GBA cores' (web
+        // body.nds-mode #net-connect, #open-cheats).
+        if !session.twoPlayer && !session.isNDS { r.append(.link) }
+        if solo && !session.isNDS { r.append(.cheats) }
+        return r + [.settings, .report]
+    }
+
+    /// One list (iPad): the quick row, then the rows in their groups.
+    private var list: some View {
+        let rows = self.rows
+        return VStack(alignment: .leading, spacing: 2) {
+            if solo { quickRow }
+            ForEach(Array(rows.enumerated()), id: \.element) { i, r in
+                if i > 0 && rows[i - 1].group != r.group { sep }
+                row(r)
+            }
+        }
+    }
+
+    /// Two columns (a phone): the quick row, the rows read down the left
+    /// column and then the right, the volume last.
+    private var columns: some View {
+        let rows = self.rows
+        let half = (rows.count + 1) / 2
+        return VStack(alignment: .leading, spacing: form == .sheet ? 8 : 4) {
+            if solo { quickRow }
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach([rows.prefix(half), rows.dropFirst(half)], id: \.first) { part in
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(part), id: \.self) { row($0) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+                // Capture's own items, under both columns.
+                if rows.contains(.capture) {
+                    captureFold { captureGrid.padding(.top, 4) }
+                }
+            }
+            // The bar has no room for the slider there.
+            if hSize != .regular {
+                HStack(spacing: 10) {
+                    Image(systemName: "speaker.wave.2")
+                        .foregroundColor(palette.textDim)
+                    VolumeSlider()
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ r: Row) -> some View {
+        switch r {
+        case .library: item("house", "Library") { model.showMainMenu() }
+        case .states: item("square.grid.2x2", "Save States") { model.openSheet(.states) }
+        case .saves: item("folder", "Manage Saves") { model.openSheet(.saves) }
+        case .capture:
+            if form == .dropdown {
+                VStack(alignment: .leading, spacing: 0) {
+                    captureToggle
+                    captureFold {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(shots, id: \.self) { shot($0, sub: true) }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+            } else {
+                captureToggle
+            }
+        case .link: linkItem
+        case .cheats: item("star", "Cheats") { model.openSheet(.cheats) }
+        case .settings: item("gearshape", "Settings") { model.openSheet(.settings(section: nil)) }
+        case .report: item("ladybug", "Report a Bug") { model.openSheet(.report) }
+        }
     }
 
     /// Link Cable, or while linked a two-step Disconnect (a mis-tap would
@@ -1123,38 +1283,71 @@ struct GameMenu: View {
         }
     }
 
-    @ViewBuilder private var soloItems: some View {
-        item("square.grid.2x2", "Save States") { model.openSheet(.states) }
-        item("folder", "Manage Saves") { model.openSheet(.saves) }
+    private var captureToggle: some View {
         item("camera", "Capture", trailing: captureOpen ? "chevron.down" : "chevron.right",
              dot: model.newPrints) {
             withAnimation(Motion.arrive(Motion.quick)) { captureOpen.toggle() }
         }
-        if captureOpen {
-            item("camera.viewfinder", "Screenshot", sub: true) { Share.screenshot() }
-            // Clip that! replays the GB/GBA core's history; Record goes with
-            // it (web body.nds-mode #clip-last, #record-clip).
-            if !session.isNDS { recordItems }
-            if !PrintStore.all().isEmpty {
-                item("printer", "Printed Photos", sub: true, dot: model.newPrints) {
-                    model.openSheet(.prints)
-                }
-            }
-        }
     }
 
-    @ViewBuilder private var recordItems: some View {
+    /// Capture's own items once opened, shown only as far as the room made
+    /// for them has grown: none is drawn over the rows still moving apart.
+    private func captureFold<V: View>(@ViewBuilder _ items: () -> V) -> some View {
+        VStack(spacing: 0) {
+            if captureOpen { items().transition(.opacity) }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .clipped()
+    }
+
+    private enum Shot: Hashable { case screenshot, record, clip, prints }
+
+    private var shots: [Shot] {
+        var s: [Shot] = [.screenshot]
+        // Clip that! replays the GB/GBA core's history; Record goes with
+        // it (web body.nds-mode #clip-last, #record-clip).
+        if !session.isNDS { s += [.record, .clip] }
+        if !PrintStore.all().isEmpty { s.append(.prints) }
+        return s
+    }
+
+    @ViewBuilder private func shot(_ s: Shot, sub: Bool) -> some View {
+        switch s {
+        case .screenshot: item("camera.viewfinder", "Screenshot", sub: sub) { Share.screenshot() }
+        case .record:
             item(clips.recording ? "stop.circle.fill" : "record.circle",
-                 clips.recording ? "Stop Recording" : "Record", sub: true,
+                 clips.recording ? "Stop Recording" : "Record", sub: sub,
                  tint: clips.recording ? palette.danger : nil) {
                 model.closeMenu()
                 clips.toggleRecording()
             }
-            item("film.stack", "Clip that!", sub: true) { model.openSheet(.clip) }
+        case .clip: item("film.stack", "Clip that!", sub: sub) { model.openSheet(.clip) }
+        case .prints:
+            item("printer", "Printed Photos", sub: sub, dot: model.newPrints) { model.openSheet(.prints) }
+        }
+    }
+
+    /// Two across (a phone), on a ground of their own (web #capture-sub).
+    private var captureGrid: some View {
+        let shots = self.shots
+        return VStack(spacing: 0) {
+            ForEach(Array(stride(from: 0, to: shots.count, by: 2)), id: \.self) { i in
+                HStack(spacing: 8) {
+                    shot(shots[i], sub: false)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // An odd one out keeps to its column.
+                    Group {
+                        if i + 1 < shots.count { shot(shots[i + 1], sub: false) } else { Color.clear.frame(height: 1) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(palette.surface2))
     }
 
     private var quickRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: form == .sheet ? 8 : 6) {
             quick("tray.and.arrow.down", "Save", "Quick Save") {
                 if session.saveState(slot: 0) { model.toast("State saved"); Haptic.success() }
                 model.closeMenu()
@@ -1170,7 +1363,7 @@ struct GameMenu: View {
                 session.toggleSlowMotion()
             }
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, form == .dropdown ? 4 : 0)
     }
 
     private var sep: some View {
@@ -1191,7 +1384,7 @@ struct GameMenu: View {
             }
             .foregroundColor(active ? palette.accent : palette.text)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .frame(height: form == .sheet ? 56 : 52)
             .background(RoundedRectangle(cornerRadius: 10)
                 .fill(active ? palette.accentTintTop : palette.surface2))
             .overlay(RoundedRectangle(cornerRadius: 10)
@@ -1217,11 +1410,15 @@ struct GameMenu: View {
                     .font(.system(size: 15))
                     .frame(width: 22)
                     .foregroundColor(tint ?? palette.textDim)
+                // Half the width holds every label but, on the narrowest
+                // phone, the longest: that one shrinks a little.
                 Text(label)
                     .font(.system(size: 14, weight: armed ? .semibold : .medium))
                     .foregroundColor(tint ?? palette.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 if dot { Circle().fill(palette.accent).frame(width: 6, height: 6) }
-                Spacer()
+                Spacer(minLength: 0)
                 if let trailing {
                     Image(systemName: trailing)
                         .font(.system(size: 11, weight: .semibold))
@@ -1230,7 +1427,7 @@ struct GameMenu: View {
             }
             .padding(.leading, sub ? 26 : 12)
             .padding(.trailing, 12)
-            .frame(height: 42)
+            .frame(height: form == .sheet ? 48 : 42)
             .armedFill(armed, RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
