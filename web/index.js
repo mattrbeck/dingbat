@@ -16835,9 +16835,11 @@ const flyPicture = (content, from, to, { dark = false, land = null, radius = 0, 
        { transform: "none" }],
       { duration: FLIGHT_MS, easing: FLIGHT_EASE, fill: "backwards" });
     a.id = FLIGHT_ID;
-    // The screen's own dim, lifting as it would have there.
+    // The screen's own dim, lifting as it would have there. On the picture,
+    // not the flier: WebKitGTK's web process dies when a filter animation
+    // ends on the element whose transform is still animating.
     if (dim && dim !== "none") {
-      el.animate([{ filter: dim }, { filter: "none" }],
+      content.animate([{ filter: dim }, { filter: "none" }],
         { duration: MOTION.press, easing: EASE_IN }).id = FLIGHT_ID;
     }
     // Linear and full length, so the offsets are wall clock (iteration easing
