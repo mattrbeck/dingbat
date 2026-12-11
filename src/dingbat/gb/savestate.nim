@@ -397,6 +397,11 @@ proc load_ppu_state(ppu: GbPpu; gb: GB; r: var Reader; rev: uint32) =
   r.read_bytes(ppu.bgp)
   r.read_bytes(ppu.obp0)
   r.read_bytes(ppu.obp1)
+  # Shades index palette RAM and the SGB palettes (fifo_ppu's mixers).
+  for i in 0 .. 3:
+    check_range(int(ppu.bgp[i]), 0, 3, "ppu.bgp")
+    check_range(int(ppu.obp0[i]), 0, 3, "ppu.obp0")
+    check_range(int(ppu.obp1[i]), 0, 3, "ppu.obp1")
   ppu.wy = r.read_u8()
   # The comparator's copy and queued samples (WIN_CHECK_DEFER) never cross
   # a frame boundary.
@@ -1189,6 +1194,8 @@ proc load_sgb_state(s: SgbState; r: var Reader) =
   s.pkt_total  = int(r.read_u8())
   for i in 0 ..< s.pal.len: s.pal[i] = r.read_u16()
   r.read_bytes(s.attr)
+  # A cell's palette number indexes `pal` unchecked (ppu.sgb_pal).
+  for a in s.attr: check_range(int(a), 0, 3, "sgb.attr")
   for i in 0 ..< s.syspal.len: s.syspal[i] = r.read_u16()
   r.read_bytes(s.atf)
   r.read_bytes(s.chr)

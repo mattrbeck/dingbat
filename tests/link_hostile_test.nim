@@ -145,6 +145,44 @@ block:
   check g.refuses(b, "mem.dma_position"), "the most negative OAM DMA position is refused"
 
 block:
+  # A DMG shade indexes palette RAM in the mixers: 0..3.
+  let g = new_gb("", "tests/roms/gblinktest.gb", headless = true, run_bios = false)
+  g.post_init()
+  for (field, pal) in [("ppu.bgp", addr g.ppu.bgp), ("ppu.obp0", addr g.ppu.obp0),
+                       ("ppu.obp1", addr g.ppu.obp1)]:
+    let was = pal[][2]
+    pal[][2] = 1
+    let a = g.state_bytes()
+    pal[][2] = 2
+    var b = g.state_bytes()
+    pal[][2] = was
+    let at = field_at(a, b)
+    b[at] = char(3)
+    var top = b
+    reseal(top)
+    check g.load_state_bytes(top), field & ": shade 3 loads"
+    b[at] = char(4)
+    check g.refuses(b, field), field & ": shade 4 is refused"
+    b[at] = char(200)
+    check g.refuses(b, field), field & ": shade 200 is refused"
+
+block:
+  # An SGB attribute cell names one of four palettes.
+  let g = new_gb("", "tests/roms/sgbtest.gb", headless = true, run_bios = false)
+  g.sgb_requested = true
+  g.post_init()
+  doAssert g.sgb != nil
+  g.sgb.attr[5] = 1
+  let a = g.state_bytes()
+  g.sgb.attr[5] = 2
+  var b = g.state_bytes()
+  let at = field_at(a, b)
+  b[at] = char(4)
+  check g.refuses(b, "sgb.attr"), "SGB attribute cell of 4 is refused"
+  b[at] = char(255)
+  check g.refuses(b, "sgb.attr"), "SGB attribute cell of 255 is refused"
+
+block:
   # A 4 Kbit EEPROM is 512 bytes, 64 blocks of 8. A state taken as the
   # address is clocked in can hold anything in the shift register; the
   # block the chip then clears is still one of its 64.
