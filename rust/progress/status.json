@@ -1,5 +1,5 @@
 {
- "now": "Round 5 is measured. All five branches merged and verified: suite, link tests and every lockstep sweep identical to Nim. Web build: Rust 5 to 10% faster on GB and GBA, 1 to 6% slower on DS, 9% larger. Open: the Simulator run is waiting on device access in the desktop app; a verified Nim fix for a web load-time regression found on main waits on a branch for Matt's OK.",
+ "now": "DS on the web explained: Nim's web build runs with every check off, Rust's never does. Two fixes cut the gap to 1 to 4% (was 1 to 6%); against Nim built with its native checks Rust is 1 to 3% faster. Open: the Simulator run is waiting on device access in the desktop app; a verified Nim fix for a web load-time regression found on main waits on a branch for Matt's OK.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -2135,6 +2135,11 @@
     "Nim on main: web game load regressed by yesterday's search patch",
     "Fix ready",
     "The skip-table search landed yesterday is a gain natively but doubles GBA game load in the web build (Emerald 105 to 208 ms; 14 passes over the ROM). Fix on branch claude/nim-library-scan (one pass for all seven names, as in Rust): web load 75 ms on Emerald, below where it was before the patch; native load unchanged. Same answers as main's searches on all 7,899 ROMs of the GBA archive and 20,000 random cases; 396 native traces identical to main; CI steps 44 pass with the same two machine-only failures. Not landed: Matt's call."
+   ],
+   [
+    "Why the DS core is slower than Nim on the web",
+    "Found, part fixed",
+    "Cause: the Nim web build is compiled with every run-time check off (-d:danger); native Nim builds keep bounds checks, and Rust always has them. A Nim DS web core built with native's checks is 3 to 6% slower than the shipped one, slower than Rust. The DS core shows it most because its code fetch and data paths hold raw pointers in Nim; the port holds a buffer tag and an offset, and paid a length load and a panic branch on every access. All of the gap is in the ARM9 interpreter loop and bus reads and writes; 3D, DMA and scheduling were level or ahead. Second cause: emscripten's memcmp compares one byte per pass, and the 2D line cache compared a 1 KiB line per scanline through it (2.2% of Mystery Dungeon). Fixed in two commits: that compare goes a word at a time; main RAM, the TCMs, the cache tag arrays and the line table have their size in the type, so the checks drop out. Rust against shipped Nim on the web, before and after: Dark Dawn 3.7% slower to 2.7%, Mystery Dungeon 6.0% to 3.6%, SoulSilver 1.4% to 0.7%; against Nim with native's checks Rust is now 1 to 3% faster. Native instructions also fell (Dark Dawn 3.0%, Mystery Dungeon 2.4%). 56 unit tests pass; traces, states and 453 lockstep ROMs identical to Nim. What is left is the checks themselves, spread over the bus code."
    ],
    [
     "Decide whether to move to Rust",
