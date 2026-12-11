@@ -66,6 +66,19 @@ pub fn run(args: &[String]) -> i32 {
     if hd > 1 {
         n.set_hd_scale(hd);
     }
+    // DINGBAT_GPU=1: the machine as the pages run it with the host GPU
+    // drawing the 3D at 1x (2: at HD); each line then also prints the
+    // exported scene's hash
+    let gpu_mode = std::env::var("DINGBAT_GPU").unwrap_or_default();
+    let gpu = gpu_mode == "1" || gpu_mode == "2";
+    if gpu {
+        n.set_gpu_export(true);
+        n.set_gpu_skip(true);
+        n.set_gpu_handback(gpu_mode == "1");
+    }
+    // TRACE_WARM=N: stderr gets the wall time per frame after the first N
+    let warm: isize = std::env::var("TRACE_WARM").ok().and_then(|v| v.parse().ok()).unwrap_or(-1);
+    let mut t0 = std::time::Instant::now();
     if let Some(t) = std::env::var("DINGBAT_RASTER_THREADS").ok().and_then(|v| v.parse().ok()) {
         n.gpu3d.set_raster_threads(t);
     }
@@ -99,7 +112,13 @@ pub fn run(args: &[String]) -> i32 {
                 return 1;
             }
         }
+        if f == warm {
+            t0 = std::time::Instant::now();
+        }
         n.run_frame();
+        if warm >= 0 && f == frames - 1 {
+            eprintln!("{:.4} ms/frame", t0.elapsed().as_secs_f64() * 1e3 / (frames - warm) as f64);
+        }
         if let Some(file) = audio.as_mut() {
             use std::io::Write;
             let pcm = n.spu.take_samples();
@@ -128,6 +147,13 @@ pub fn run(args: &[String]) -> i32 {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
             print!(" hd={:08X} hdlen={}", fnv1a(&bytes), n.gpu3d.hd_frame.len());
+        }
+        if gpu {
+            let mut bytes = Vec::with_capacity(n.gpu3d.gpu_scene.len() * 4);
+            for v in &n.gpu3d.gpu_scene {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            print!(" gpu={:08X} gpulen={}", fnv1a(&bytes), n.gpu3d.gpu_scene.len());
         }
         println!();
     }

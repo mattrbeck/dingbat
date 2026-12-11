@@ -27,6 +27,14 @@
 //   --save-state FILE write the packed state after the hash run
 //   --load-state FILE load this packed state right after boot (cross-build)
 //   --no-time         hash run only
+//   --hd K            DS: the core draws the 3D at K x (2-4), as Settings >
+//                     3D resolution with "3D drawn by: Processor"; the HD
+//                     screens join the pixel hash
+//   --gpu             DS: the core as the page runs it with the host GPU
+//                     drawing the 3D (scene exported, the core's own 3D
+//                     skipped where nothing reads it); with --hd K the page's
+//                     settings at K x. The exported scene joins the pixel hash.
+//                     The GPU's own work is the page's, the same for any core.
 //   --real-clock      let the RTCs read the real time (frozen by default)
 //
 // Input: a fixed script (Start at frame 0 mod 120, A at 60 mod 120, each
@@ -46,13 +54,13 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (!a.startsWith("--")) { positional.push(a); continue; }
   const k = a.slice(2);
-  if (["no-sav", "state", "no-time", "real-clock"].includes(k)) opt[k] = true;
+  if (["no-sav", "state", "no-time", "real-clock", "gpu"].includes(k)) opt[k] = true;
   else opt[k] = argv[++i];
 }
 if (positional.length !== 2) {
   console.error("usage: node wasm_bench.mjs <module dir> <rom> [--frames N] [--warm W] [--reps R] " +
     "[--tick loop|bench] [--no-sav] [--state] [--hashes FILE] [--save-state FILE] " +
-    "[--load-state FILE] [--no-time]");
+    "[--load-state FILE] [--no-time] [--hd K] [--gpu]");
   process.exit(2);
 }
 const modDir = path.resolve(positional[0]);
@@ -175,8 +183,15 @@ async function loadNds() {
   const ids = { a: 0, start: 3 };
   const W = 256 * 192 * 2;
   const top = new Uint8Array(W), bottom = new Uint8Array(W);
+  const hd = +(opt.hd ?? 1), gpu = !!opt.gpu;
   return {
     boot() {
+      // display settings, kept across boots; with the GPU drawing, the core's
+      // own HD is off and a frame it must draw itself comes back only at 1x
+      M._nds_set_gpu(gpu ? 1 : 0);
+      M._nds_set_gpu_skip(gpu ? 1 : 0);
+      M._nds_set_gpu_handback(gpu && hd <= 1 ? 1 : 0);
+      M._nds_set_hd(gpu ? 1 : hd);
       const rp = M._nds_rom_alloc(romBytes.length);
       M.HEAPU8.set(romBytes, rp);
       let sp = 0;
@@ -192,7 +207,17 @@ async function loadNds() {
       const t = M._nds_fb555_top(), b = M._nds_fb555_bottom();
       top.set(M.HEAPU8.subarray(t, t + W));
       bottom.set(M.HEAPU8.subarray(b, b + W));
-      return Buffer.concat([top, bottom]);
+      const parts = [top, bottom];
+      if (hd > 1 && !gpu) {
+        const ht = M._nds_hd_fb555_top(), hb = M._nds_hd_fb555_bottom(), n = W * hd * hd;
+        if (!ht || !hb) throw new Error("no HD screens");
+        parts.push(M.HEAPU8.slice(ht, ht + n), M.HEAPU8.slice(hb, hb + n));
+      }
+      if (gpu) {
+        const sp = M._nds_gpu_scene(), n = M._nds_gpu_scene_len() * 4;
+        if (sp) parts.push(M.HEAPU8.slice(sp, sp + n));
+      }
+      return Buffer.concat(parts);
     },
     audio() {
       const n = M._nds_audio_frames();
