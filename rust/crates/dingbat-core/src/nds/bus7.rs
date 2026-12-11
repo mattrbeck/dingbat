@@ -262,7 +262,7 @@ impl Nds {
                 if self.dc_apart((a & 0x3FFFFF) as usize) {
                     self.dc_mem_read::<WIDTH>((a & 0x3FFFFF) as usize)
                 } else {
-                    read7_rd::<WIDTH>(&self.main_ram, (a & 0x3FFFFF) as usize)
+                    read7_rd::<WIDTH>(&self.main_ram[..], (a & 0x3FFFFF) as usize)
                 }
             }
             0x03 => {
@@ -366,11 +366,11 @@ impl Nds {
                     }
                     if (held & 0xFF) != 0 {
                         self.dc_write::<WIDTH>(i, v, false, false);
-                    } else if write7_wr::<WIDTH>(&mut self.main_ram, i, v) {
+                    } else if write7_wr::<WIDTH>(&mut self.main_ram[..], i, v) {
                         self.idle_epoch += 1;
                     }
                     self.idle_epoch += 1;
-                } else if write7_wr::<WIDTH>(&mut self.main_ram, i, v) {
+                } else if write7_wr::<WIDTH>(&mut self.main_ram[..], i, v) {
                     self.idle_epoch += 1;
                 }
             }

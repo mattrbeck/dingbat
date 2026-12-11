@@ -34,10 +34,16 @@ impl SlotTiming {
 }
 
 impl TagCache {
+    /// Sets of a cache of `size` bytes: four ways of 32-byte lines.
+    pub const fn sets_of(size: usize) -> usize {
+        size / (32 * 4)
+    }
+
     pub fn init_cache(&mut self, size: usize) {
-        let sets = size / (32 * 4);
-        self.tags = vec![0u32; sets * 4];
-        self.rr = vec![0u8; sets];
+        let sets = Self::sets_of(size);
+        assert!(sets <= TAG_SETS);
+        self.tags.fill(0);
+        self.rr.fill(0);
         self.set_mask = (sets - 1) as u32;
         self.last = 0;
     }
@@ -56,10 +62,17 @@ impl TagCache {
         self.tags[i] = 0;
     }
 
+    /// `a`'s set. The second mask is the arrays' size: no index made from a
+    /// set needs a bounds check.
+    #[inline(always)]
+    fn set_of(&self, a: u32) -> usize {
+        ((a >> 5) & self.set_mask) as usize & (TAG_SETS - 1)
+    }
+
     /// The slot holding `a`'s line, if cached.
     pub fn find_slot(&self, a: u32) -> Option<usize> {
         let tag = (a >> 5) + 1;
-        let s = ((a >> 5) & self.set_mask) as usize * 4;
+        let s = self.set_of(a) * 4;
         let w: &[u32; 4] = self.tags[s..s + 4].try_into().unwrap();
         w.iter().position(|&t| t == tag).map(|i| s + i)
     }
@@ -83,14 +96,14 @@ impl TagCache {
     #[inline(never)]
     pub fn lookup_slow(&mut self, a: u32, allocate: bool) -> bool {
         let tag = (a >> 5) + 1;
-        let set = ((a >> 5) & self.set_mask) as usize;
+        let set = self.set_of(a);
         let s = set * 4;
         if self.set_has(s, tag) {
             self.last = tag;
             return true;
         }
         if allocate {
-            self.victim = s + self.rr[set] as usize;
+            self.victim = s + (self.rr[set] & 3) as usize;
             self.tags[self.victim] = tag;
             self.rr[set] = (self.rr[set] + 1) & 3;
             self.last = tag;
@@ -101,7 +114,7 @@ impl TagCache {
     #[inline]
     pub fn hit_line(&mut self, a: u32) -> bool {
         let tag = (a >> 5) + 1;
-        let s = ((a >> 5) & self.set_mask) as usize * 4;
+        let s = self.set_of(a) * 4;
         if self.set_has(s, tag) {
             self.last = tag;
             return true;
@@ -117,9 +130,9 @@ impl TagCache {
 
 impl MemTiming {
     pub fn init_timing(&mut self) {
-        self.icache.init_cache(8 * 1024);
-        self.dcache.init_cache(4 * 1024);
-        self.slot_of = vec![0u16; (4 * 1024 * 1024 / 32) as usize];
+        self.icache.init_cache(ICACHE_BYTES);
+        self.dcache.init_cache(DCACHE_BYTES);
+        self.slot_of.fill(0);
     }
 }
 

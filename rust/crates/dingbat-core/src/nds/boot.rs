@@ -198,8 +198,8 @@ impl Nds {
         // Header to 0x27FFE00
         self.main_ram[0x3FFE00..0x3FFF70].copy_from_slice(&rom[..0x170]);
         // Boot info (GBATEK 12.2)
-        let m32 = |n: &mut Nds, a: u32, v: u32| wr32(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
-        let m16 = |n: &mut Nds, a: u32, v: u32| wr16(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
+        let m32 = |n: &mut Nds, a: u32, v: u32| wr32(&mut n.main_ram[..], (a & 0x3FFFFF) as usize, v);
+        let m16 = |n: &mut Nds, a: u32, v: u32| wr16(&mut n.main_ram[..], (a & 0x3FFFFF) as usize, v);
         let chip = self.cart.chip_id;
         m32(self, 0x027FF800u32, chip);
         m32(self, 0x027FF804u32, chip);

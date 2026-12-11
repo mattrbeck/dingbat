@@ -8,7 +8,6 @@ use core::cmp::{max, min};
 // DTLB_SIZE, DT_DTCM, DT_MAIN, DT_UNC, DT_BUF, DTLB_LOG and the types
 // (NdsBoot, the bus tags, DtlbEntry, Nds) are in types.rs.
 
-pub const MAIN_RAM_SIZE: usize = 4 * 1024 * 1024;
 pub const ARM9_CYCLES_PER_INSTR: isize = 1;
 pub const ARM7_CYCLES_PER_INSTR: isize = 0;
 pub const SLICE: isize = 64;
@@ -405,11 +404,8 @@ pub fn new_nds(
     let mut n: Box<Nds> = Box::default();
     n.sched = NdsScheduler::new();
     n.vcount_write = -1;
-    n.main_ram = vec![0u8; MAIN_RAM_SIZE];
     n.shared_wram = vec![0u8; 32 * 1024];
     n.arm7_wram = vec![0u8; 64 * 1024];
-    n.itcm = vec![0u8; 32 * 1024];
-    n.dtcm = vec![0u8; 16 * 1024];
     n.hle_bios9 = force_hle || (bios9.len() as isize) < hle_bios::BIOS9_SIZE;
     n.hle_bios7 = force_hle || (bios7.len() as isize) < hle_bios::BIOS7_SIZE;
     n.bios9 = if n.hle_bios9 { hle_bios::hle_bios9_image() } else { bios9.clone() };
@@ -778,9 +774,9 @@ impl Nds {
             0x02 => {
                 let i = (a & 0x3FFFFF) as usize;
                 if WIDTH == 32 {
-                    rd32(&self.main_ram, i)
+                    rd32(&self.main_ram[..], i)
                 } else if WIDTH == 16 {
-                    rd16(&self.main_ram, i)
+                    rd16(&self.main_ram[..], i)
                 } else {
                     self.main_ram[i] as u32
                 }
@@ -813,9 +809,9 @@ impl Nds {
                 if (self.tm.slot_of[i >> 5] & 0xFF) != 0 {
                     // the ARM9's copy of a line its data cache holds
                     if WIDTH == 32 {
-                        wr32(&mut self.main_ram, i, v);
+                        wr32(&mut self.main_ram[..], i, v);
                     } else if WIDTH == 16 {
-                        wr16(&mut self.main_ram, i, v);
+                        wr16(&mut self.main_ram[..], i, v);
                     } else {
                         self.main_ram[i] = v as u8;
                     }

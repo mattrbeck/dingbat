@@ -954,6 +954,30 @@ impl<'a> Io<'a> {
         if self.loading() {
             x.resize(n, T::default());
         }
+        self.seq_body(name, x)
+    }
+
+    /// A seq whose length is its type's (`Ram<N>`): `seq`'s bytes; a state
+    /// of another length is refused.
+    pub fn seq_fixed<T: Num>(&mut self, name: &str, x: &mut [T]) -> Res {
+        if self.skip(name) {
+            return Ok(());
+        }
+        if self.describing() {
+            let kind = format!("seq[{}]", T::NIM);
+            self.note(name, &kind);
+            self.depth += 1;
+            self.note("[]", T::NIM);
+            self.depth -= 1;
+            return Ok(());
+        }
+        debug_assert!(var_seq_max(name) < 0);
+        self.io_seq_len(x.len(), name)?;
+        self.seq_body(name, x)
+    }
+
+    fn seq_body<T: Num>(&mut self, name: &str, x: &mut [T]) -> Res {
+        let n = x.len();
         if n > 0 {
             if self.saving() {
                 self.note_block(name, self.pos, n * T::SIZE);
@@ -1319,11 +1343,11 @@ pub fn walk_slot_timing(s: &mut Io, x: &mut SlotTiming) -> Res {
 /// The machine (NDS_SKIP).
 pub fn walk_nds(s: &mut Io, n: &mut Nds) -> Res {
     s.obj("cp15", "Cp15", &mut n.cp15, walk_cp15)?;
-    s.seq("main_ram", &mut n.main_ram)?;
+    s.seq_fixed("main_ram", &mut n.main_ram[..])?;
     s.seq("shared_wram", &mut n.shared_wram)?;
     s.seq("arm7_wram", &mut n.arm7_wram)?;
-    s.seq("itcm", &mut n.itcm)?;
-    s.seq("dtcm", &mut n.dtcm)?;
+    s.seq_fixed("itcm", &mut n.itcm[..])?;
+    s.seq_fixed("dtcm", &mut n.dtcm[..])?;
     s.num("wramcnt", &mut n.wramcnt)?;
     s.num("exmemcnt", &mut n.exmemcnt)?;
     s.num("exmem7_lo", &mut n.exmem7_lo)?;
@@ -1375,8 +1399,9 @@ pub fn walk_arm_cpu(s: &mut Io, x: &mut ArmCpu) -> Res {
 }
 
 pub fn walk_tag_cache(s: &mut Io, x: &mut TagCache) -> Res {
-    s.seq("tags", &mut x.tags)?;
-    s.seq("rr", &mut x.rr)?;
+    let sets = (x.set_mask as usize + 1).min(TAG_SETS);
+    s.seq_fixed("tags", &mut x.tags[..sets * 4])?;
+    s.seq_fixed("rr", &mut x.rr[..sets])?;
     s.num("set_mask", &mut x.set_mask)?;
     s.num("last", &mut x.last)?;
     s.int("victim", &mut x.victim)
@@ -1402,7 +1427,7 @@ pub fn walk_mem_timing(s: &mut Io, x: &mut MemTiming) -> Res {
     s.obj("dcache", "TagCache", &mut x.dcache, walk_tag_cache)?;
     s.arr_obj("dline", "DcLine", &mut x.dline, walk_dc_line)?;
     s.arr_obj("iline", "IcLine", &mut x.iline, walk_ic_line)?;
-    s.seq("slot_of", &mut x.slot_of)?;
+    s.seq_fixed("slot_of", &mut x.slot_of[..])?;
     s.int("shadows", &mut x.shadows)?;
     s.arr("page_apart", &mut x.page_apart)?;
     s.b("pu_on", &mut x.pu_on)?;
@@ -2378,14 +2403,15 @@ impl Nds {
     pub fn check_caches(&mut self) -> Res {
         let lines = (self.main_ram.len() / 32) as i64;
         let t = &mut self.tm;
-        for (c, name) in [(&t.icache, "icache"), (&t.dcache, "dcache")] {
-            if c.set_mask as isize + 1 != c.rr.len() as isize || c.tags.len() != 4 * c.rr.len() {
+        for (c, name, bytes) in [(&t.icache, "icache", ICACHE_BYTES), (&t.dcache, "dcache", DCACHE_BYTES)] {
+            let sets = TagCache::sets_of(bytes);
+            if c.set_mask as usize + 1 != sets {
                 return Err(state_error(&format!("DS state {name} has the wrong number of sets")));
             }
-            for &r in c.rr.iter() {
+            for &r in c.rr[..sets].iter() {
                 check_range(r as isize, 0, 3, &format!("{name}.rr"))?;
             }
-            check_range(c.victim as isize, 0, c.tags.len() as isize - 1, &format!("{name}.victim"))?;
+            check_range(c.victim as isize, 0, 4 * sets as isize - 1, &format!("{name}.victim"))?;
         }
         let in_its_set = |line1: u32, slot: usize, c: &TagCache, name: &str| -> Res {
             check_range64(line1 as i64, 0, lines, name)?;

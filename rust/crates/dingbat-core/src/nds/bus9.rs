@@ -470,9 +470,9 @@ impl Nds {
             }
         } else {
             if WIDTH == 32 {
-                rd32(&self.main_ram, i)
+                rd32(&self.main_ram[..], i)
             } else if WIDTH == 16 {
-                rd16(&self.main_ram, i)
+                rd16(&self.main_ram[..], i)
             } else {
                 self.main_ram[i] as u32
             }
@@ -504,9 +504,9 @@ impl Nds {
                     self.dc_shadow(slot);
                     self.tm.dline[s].dirty = true;
                 }
-                dc_put::<WIDTH>(&mut self.main_ram, cpu, v);
+                dc_put::<WIDTH>(&mut self.main_ram[..], cpu, v);
             } else {
-                dc_put::<WIDTH>(&mut self.main_ram, cpu, v);
+                dc_put::<WIDTH>(&mut self.main_ram[..], cpu, v);
                 if self.tm.dline[s].shadowed {
                     dc_put::<WIDTH>(&mut self.tm.dline[s].ram, i & 31, v);
                 }
@@ -682,9 +682,9 @@ impl Nds {
         macro_rules! rd {
             ($s:expr, $i:expr) => {
                 if WIDTH == 32 {
-                    rd32(&$s, $i)
+                    rd32(&$s[..], $i)
                 } else if WIDTH == 16 {
-                    rd16(&$s, $i)
+                    rd16(&$s[..], $i)
                 } else {
                     $s[($i) as usize] as u32
                 }
@@ -820,14 +820,14 @@ impl Nds {
             ($s:expr, $i:expr, $ep:expr) => {{
                 let p = ($i) as usize;
                 if WIDTH == 32 {
-                    if ld32(&$s, p) != v {
+                    if ld32(&$s[..], p) != v {
                         $ep += 1;
-                        st32(&mut $s, p, v);
+                        st32(&mut $s[..], p, v);
                     }
                 } else if WIDTH == 16 {
-                    if ld16(&$s, p) != v as u16 {
+                    if ld16(&$s[..], p) != v as u16 {
                         $ep += 1;
-                        st16(&mut $s, p, v as u16);
+                        st16(&mut $s[..], p, v as u16);
                     }
                 } else {
                     if $s[p] != v as u8 {
@@ -1073,14 +1073,14 @@ macro_rules! dtlb_read9 {
             let o = ($a & 0xFFF) as usize;
             if kind == DT_DTCM || (kind == DT_MAIN && $n.dtlb_hit9($a)) {
                 $n.last_data9 = $a;
-                return ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o);
+                return $n.dtlb_ld::<$size>(kind, base.off as usize + o);
             }
             if kind == DT_UNC {
                 let seq = $a == $n.last_data9 + (if $size == 4 { 4u32 } else { 2u32 });
                 $n.last_data9 = $a;
                 let c = timing::data9(0x02, $size * 8, seq, &$n.slot9_t) - $n.overlap9($a);
                 $n.wait9 += c;
-                return ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o);
+                return $n.dtlb_ld::<$size>(kind, base.off as usize + o);
             }
         }
     }};
@@ -1097,9 +1097,9 @@ macro_rules! dtlb_write9 {
             if kind == DT_DTCM {
                 $n.sched.now = $n.arm9.cycles; // sync9
                 $n.last_data9 = $a;
-                if ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o) != $v {
+                if $n.dtlb_ld::<$size>(kind, base.off as usize + o) != $v {
                     $n.idle_epoch9 += 1;
-                    st_le::<$size>($n.dtlb_mem_mut(kind), base.off as usize + o, $v);
+                    $n.dtlb_st::<$size>(kind, base.off as usize + o, $v);
                 }
                 return;
             }
@@ -1124,9 +1124,9 @@ macro_rules! dtlb_write9 {
                 }
                 $n.sched.now = $n.arm9.cycles;
                 $n.last_data9 = $a;
-                if ld_le::<$size>($n.dtlb_mem(kind), base.off as usize + o) != $v {
+                if $n.dtlb_ld::<$size>(kind, base.off as usize + o) != $v {
                     $n.idle_epoch += 1;
-                    st_le::<$size>($n.dtlb_mem_mut(kind), base.off as usize + o, $v);
+                    $n.dtlb_st::<$size>(kind, base.off as usize + o, $v);
                 }
                 return;
             }
@@ -1171,7 +1171,7 @@ impl Nds {
     pub fn fetch_slow9<const SIZE: u32>(&mut self, a: u32) -> u32 {
         macro_rules! rd {
             ($s:expr, $i:expr) => {
-                if SIZE == 4 { rd32(&$s, $i) } else { rd16(&$s, $i) }
+                if SIZE == 4 { rd32(&$s[..], $i) } else { rd16(&$s[..], $i) }
             };
         }
         self.fline9 = NO_PAGE;

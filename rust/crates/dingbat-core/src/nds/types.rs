@@ -10,6 +10,7 @@
 //! - `set[E]` is a `u32` bit mask (bit = ordinal).
 
 use super::*;
+use crate::common::ram::Ram;
 
 /// Nim's zero value for a field type (`default` stops at 32-element arrays).
 pub trait NdsZero {
@@ -22,6 +23,11 @@ zero_via_default!(u8, u16, u32, u64, i8, i16, i32, i64, isize, usize, f32, f64, 
 impl<T: NdsZero, const N: usize> NdsZero for [T; N] {
     fn nds_zero() -> Self {
         core::array::from_fn(|_| T::nds_zero())
+    }
+}
+impl<const N: usize> NdsZero for Ram<N> {
+    fn nds_zero() -> Self {
+        Ram::default()
     }
 }
 impl<T> NdsZero for Vec<T> {
@@ -129,10 +135,18 @@ nds_struct! {
     }
 }
 
+pub const ICACHE_BYTES: usize = 8 * 1024;
+pub const DCACHE_BYTES: usize = 4 * 1024;
+/// Sets of the instruction cache, the larger of the two.
+pub const TAG_SETS: usize = ICACHE_BYTES / (32 * 4);
+/// 32-byte lines of main RAM.
+pub const MAIN_LINES: usize = MAIN_RAM_SIZE / 32;
+
 nds_struct! {
     pub struct TagCache {
-        pub tags: Vec<u32>,
-        pub rr: Vec<u8>,
+        // sized for the larger cache; a cache uses its first `set_mask + 1` sets
+        pub tags: [u32; TAG_SETS * 4],
+        pub rr: [u8; TAG_SETS],
         pub set_mask: u32,
         pub last: u32,
         pub victim: usize,
@@ -163,7 +177,7 @@ nds_struct! {
         pub dcache: TagCache,
         pub dline: Vec<DcLine> = vec![DcLine::default(); 128],
         pub iline: Vec<IcLine> = vec![IcLine::default(); 256],
-        pub slot_of: Vec<u16>,
+        pub slot_of: Box<[u16; MAIN_LINES]> = vec![0u16; MAIN_LINES].into_boxed_slice().try_into().unwrap(),
         pub shadows: isize,
         pub page_apart: [u16; 1024],
         pub ic_on: bool,
@@ -1556,6 +1570,10 @@ impl NdsZero for HostPtr {
     }
 }
 
+pub const MAIN_RAM_SIZE: usize = 4 * 1024 * 1024;
+pub const ITCM_SIZE: usize = 32 * 1024;
+pub const DTCM_SIZE: usize = 16 * 1024;
+
 pub const HOST_NIL: HostPtr = HostPtr { mem: NdsMem::Nil, off: 0 };
 
 impl Nds {
@@ -1565,9 +1583,9 @@ impl Nds {
     pub fn host_mem(&self, m: NdsMem) -> &[u8] {
         match m {
             NdsMem::Nil => &[],
-            NdsMem::Itcm => &self.itcm,
-            NdsMem::Dtcm => &self.dtcm,
-            NdsMem::MainRam => &self.main_ram,
+            NdsMem::Itcm => &self.itcm[..],
+            NdsMem::Dtcm => &self.dtcm[..],
+            NdsMem::MainRam => &self.main_ram[..],
             NdsMem::Bios9 => &self.bios9,
             NdsMem::Bios7 => &self.bios7,
             NdsMem::SharedWram => &self.shared_wram,
@@ -1580,14 +1598,14 @@ impl Nds {
     #[inline(always)]
     pub fn code_ld9<const SIZE: usize>(&self, o: usize) -> u32 {
         let p = self.fptr9;
-        let b: &[u8] = if p.mem == NdsMem::MainRam {
-            &self.main_ram
+        let i = p.off as usize + o;
+        if p.mem == NdsMem::MainRam {
+            ld_ram::<SIZE, MAIN_RAM_SIZE>(&self.main_ram, i)
         } else if p.mem == NdsMem::Itcm {
-            &self.itcm
+            ld_ram::<SIZE, ITCM_SIZE>(&self.itcm, i)
         } else {
-            self.host_mem(p.mem)
-        };
-        ld_le::<SIZE>(b, p.off as usize + o)
+            ld_le::<SIZE>(self.host_mem(p.mem), i)
+        }
     }
 
     /// An ARM7 code fetch's `size` bytes at `fptr7 + o`: main RAM, ARM7 WRAM,
@@ -1595,9 +1613,10 @@ impl Nds {
     #[inline(always)]
     pub fn code_ld7<const SIZE: usize>(&self, o: usize) -> u32 {
         let p = self.fptr7;
-        let b: &[u8] = if p.mem == NdsMem::MainRam {
-            &self.main_ram
-        } else if p.mem == NdsMem::Arm7Wram {
+        if p.mem == NdsMem::MainRam {
+            return ld_ram::<SIZE, MAIN_RAM_SIZE>(&self.main_ram, p.off as usize + o);
+        }
+        let b: &[u8] = if p.mem == NdsMem::Arm7Wram {
             &self.arm7_wram
         } else if p.mem == NdsMem::SharedWram {
             &self.shared_wram
@@ -1607,17 +1626,41 @@ impl Nds {
         ld_le::<SIZE>(b, p.off as usize + o)
     }
 
-    /// The data TLB's buffer for an entry of `kind`: dtlb_fill9 points DTCM
-    /// entries into DTCM and every other kind into main RAM.
+    /// `size` bytes at offset `i` of a data TLB entry's buffer: dtlb_fill9
+    /// points DTCM entries into DTCM and every other kind into main RAM.
     #[inline(always)]
-    pub fn dtlb_mem(&self, kind: u32) -> &[u8] {
-        if kind == DT_DTCM { &self.dtcm } else { &self.main_ram }
+    pub fn dtlb_ld<const SIZE: usize>(&self, kind: u32, i: usize) -> u32 {
+        if kind == DT_DTCM {
+            ld_ram::<SIZE, DTCM_SIZE>(&self.dtcm, i)
+        } else {
+            ld_ram::<SIZE, MAIN_RAM_SIZE>(&self.main_ram, i)
+        }
     }
 
     #[inline(always)]
-    pub fn dtlb_mem_mut(&mut self, kind: u32) -> &mut [u8] {
-        if kind == DT_DTCM { &mut self.dtcm } else { &mut self.main_ram }
+    pub fn dtlb_st<const SIZE: usize>(&mut self, kind: u32, i: usize, v: u32) {
+        if kind == DT_DTCM {
+            st_ram::<SIZE, DTCM_SIZE>(&mut self.dtcm, i, v);
+        } else {
+            st_ram::<SIZE, MAIN_RAM_SIZE>(&mut self.main_ram, i, v);
+        }
     }
+}
+
+/// `ld_le` on a buffer whose size is its type. A TLB entry or fetch pointer
+/// is in range by construction (debug builds assert it); the clamp tells the
+/// compiler so, where a slice would load its length and branch to a panic on
+/// every fetch and data access.
+#[inline(always)]
+pub fn ld_ram<const SIZE: usize, const N: usize>(b: &[u8; N], i: usize) -> u32 {
+    debug_assert!(i + SIZE <= N);
+    ld_le::<SIZE>(b, i.min(N - SIZE))
+}
+
+#[inline(always)]
+pub fn st_ram<const SIZE: usize, const N: usize>(b: &mut [u8; N], i: usize, v: u32) {
+    debug_assert!(i + SIZE <= N);
+    st_le::<SIZE>(b, i.min(N - SIZE), v);
 }
 
 /// `size` (1, 2, 4) bytes at `b[i]`, zero-extended.
@@ -1684,11 +1727,11 @@ nds_struct! {
         pub arm9: ArmCpu,
         pub arm7: ArmCpu,
         pub cp15: Cp15,
-        pub main_ram: Vec<u8>,
+        pub main_ram: Ram<MAIN_RAM_SIZE>,
         pub shared_wram: Vec<u8>,
         pub arm7_wram: Vec<u8>,
-        pub itcm: Vec<u8>,
-        pub dtcm: Vec<u8>,
+        pub itcm: Ram<ITCM_SIZE>,
+        pub dtcm: Ram<DTCM_SIZE>,
         pub bios9: Vec<u8>,
         pub bios7: Vec<u8>,
         pub hle_bios9: bool,

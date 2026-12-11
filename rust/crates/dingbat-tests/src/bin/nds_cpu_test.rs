@@ -145,8 +145,8 @@ fn check(name: &str, cond: bool) {
 }
 
 fn new_test_cpu<B: ArmBus>(base_cycles: i64) -> TestCpu<B> {
-    let mut bus = Box::new(Nds::default());
-    bus.main_ram = vec![0u8; 0x10000];
+    // a default machine's main RAM, of which the test bus uses the first 64 KiB
+    let bus = Box::new(Nds::default());
     let mut result = TestCpu::<B> { bus: bus, _b: PhantomData };
     *result = new_arm_cpu(base_cycles);
     result
