@@ -340,10 +340,18 @@ proc gxstat(g: Gpu3d): uint32 =
   g.catch_up(t)
   let running = t < g.cur_end
   let busy = running or g.qlen > 0 or g.swap_pending or g.pk_left > 0
-  # bit 0 while a test runs, bit 14 while a push/pop does (GBATEK);
+  # bit 0 while a test runs or waits in the queue (Golden Sun: Dark Dawn
+  # polls it right after writing BOX_TEST behind a matrix load; 3d_timing_cmds
+  # QUE, docs/dev/oracles.md), bit 14 while a push/pop runs (GBATEK);
   # MTX_STORE/RESTORE are not stack-busy (3d_timing_cmds MID on the
   # reference runs, docs/dev/oracles.md)
-  let testing = running and g.cur_cmd in 0x70'u8..0x72'u8
+  var testing = running and g.cur_cmd in 0x70'u8..0x72'u8
+  if not testing:
+    var i = 0
+    while i < g.qlen:
+      let cmd = g.qat(i).cmd
+      if cmd in 0x70'u8..0x72'u8: (testing = true; break)
+      i += max(1, int(CMD_PARAMS[cmd]))
   let stacking = running and g.cur_cmd in 0x11'u8..0x12'u8
   result = (if testing: 1'u32 else: 0) or (if geo.box_result: 2'u32 else: 0) or
            (uint32(geo.pos_sp and 31) shl 8) or (uint32(geo.proj_sp and 1) shl 13) or

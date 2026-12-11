@@ -127,6 +127,17 @@ lab), UP 2120-2220 (to Elm), A every 20 to 6700: Elm's talk).
    (`io/dma.nim`, `nds_compat_test`; ARM7 DMA and the GBA slot keep the
    estimate.)
 
+3. **Ground models missing on the climb to the lookout cabin** (rendering;
+   2026-12-10). Around frame 27 800 the slab the party walks up was not
+   drawn: they stood over the cliff face and the void. The game culls each
+   model with MTX_LOAD_4x3 + BOX_TEST and reads GXSTAT straight
+   after, while the test still waits behind the matrix load (30 cycles).
+   GXSTAT.0 was set only while a test ran, so the game saw "ready" and took
+   the previous model's result (52 such reads a frame; 77 polygons short
+   in that scene). GXSTAT.0 is now set from the write that completes a
+   test until it has run (`gpu3d.nim` `gxstat`; `3d_timing_cmds` QUE,
+   `nds_3d_test` scene_timing; the reference cores in docs/dev/oracles.md).
+
 ### Left (classified)
 
 - **Loads take longer than on the reference** (timing; round 10 below

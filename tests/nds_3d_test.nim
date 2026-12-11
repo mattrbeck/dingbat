@@ -707,6 +707,28 @@ proc scene_timing() =
   check((g.read_reg(0x600) and (1'u32 shl 27)) != 0, "10 x MTX_IDENTITY busy until 190 cycles")
   sc.now = t0 + 2 * 190
   check((g.read_reg(0x600) and (1'u32 shl 27)) == 0, "10 x MTX_IDENTITY done at 190 cycles")
+  # a test queued behind other commands is busy from the write that
+  # completes it (docs/dev/oracles.md): 2 IDENTITY = 38 cycles, then its 103
+  let t1 = sc.now
+  for i in 0 ..< 2: g.cmd(0x15)
+  g.cmd(0x70, fx16(2.0), fx16(0.5) shl 16, fx16(0.5) or (fx16(0.5) shl 16))
+  check((g.read_reg(0x600) and 1) == 1, "BOX_TEST busy while queued")
+  sc.now = t1 + 2 * 38 + 1
+  check((g.read_reg(0x600) and 1) == 1, "BOX_TEST busy once started")
+  sc.now = t1 + 2 * (38 + 103)
+  check((g.read_reg(0x600) and 3) == 0, "queued BOX_TEST done, outside the view volume")
+  # a game's culling loop (Golden Sun: Dark Dawn): MTX_LOAD_4x3 + BOX_TEST
+  # per model, GXSTAT.0 polled straight after; each model reads its own
+  # result, not the one before's
+  for i, inside in [true, false, false, true, true, false]:
+    g.cmd(0x17, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0)
+    g.cmd(0x70, (if inside: 0'u32 else: fx16(2.0)), fx16(0.5) shl 16, fx16(0.5) or (fx16(0.5) shl 16))
+    var polls = 0
+    while (g.read_reg(0x600) and 1) != 0 and polls < 100:
+      sc.now += 8
+      inc polls
+    check(((g.read_reg(0x600) and 2) != 0) == inside and polls > 0,
+          "model " & $i & ": BOX_TEST polled behind MTX_LOAD_4x3 (" & $polls & " polls)")
   # NORMAL: 9, 9, 10, 11, 12 cycles for 0..4 lights (docs/dev/oracles.md)
   for (mask, want) in [(0, 9), (1, 9), (3, 10), (7, 11), (15, 12)]:
     g.cmd(0x29, uint32(mask) or 0x1F0080'u32)

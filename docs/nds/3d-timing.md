@@ -28,7 +28,7 @@ master cycles, 2 per bus cycle).
 | Command time | cycle column of "DS 3D Geometry Commands"; NORMAL 9..12 by lights; MTX_MULT/TRANS +30 in mode 2; SWAP_BUFFERS = until V-blank + 392 | the same table (`CMD_CYCLES`, `cmd_cycles`); NORMAL 9, 9, 10, 11, 12 for 0..4 lights (reference runs); MTX_SCALE pays no mode-2 extra |
 | When a command starts | after the previous one, once its parameters are in | `max(engine free, last parameter's arrival)` |
 | When its effect shows | not stated | at its start (Assumed; the reference runs show the new stack level while GXSTAT.14 is still set: 3d_timing_cmds MID) |
-| GXSTAT.0 / .14 / .27 | test busy / push-pop busy / anything executing or queued | from the running command and the queue; .14 for MTX_PUSH/POP only (MTX_STORE/RESTORE not, as the reference runs) |
+| GXSTAT.0 / .14 / .27 | test busy / push-pop busy / anything executing or queued | from the running command and the queue; .0 also for a test still queued (3d_timing_cmds QUE; docs/dev/oracles.md); .14 for MTX_PUSH/POP only (MTX_STORE/RESTORE not, as the reference runs) |
 | FIFO / PIPE | 256 + 4 entries; GXSTAT counts the FIFO only | unchanged rule: entries beyond the first 4 count (3d_status) |
 | Full FIFO | the writing STR freezes; the bus is held (DMA, IRQs, ARM7 too) | `push` sets `stall_until` = when the next command starts (behind a pending swap: V-blank + 392); bus9 moves the ARM9 and ARM7 clocks there |
 | DMA mode 7 | 112 words whenever the FIFO is less than half full | unchanged burst; evGxFifo is booked for the time the queue next drops below half (`wake_at`), so a long list streams at the engine's pace |

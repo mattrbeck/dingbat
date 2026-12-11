@@ -28,6 +28,9 @@
 //   LAT   bus cycles from the last parameter write to GXSTAT.0 clearing:
 //         BOX_TEST, POS_TEST, VEC_TEST; then to GXSTAT.14 clearing after
 //         MTX_PUSH, MTX_POP; then two clock reads back to back
+//   QUE   GXSTAT bits 0-1 with a test queued behind 8 MTX_IDENTITY: after a
+//         BOX_TEST that passes; right after one that fails was written;
+//         once idle; right after POS_TEST, VEC_TEST were written
 #include "t3d.h"
 #include "tm.h"
 
@@ -286,6 +289,30 @@ int main(void) {
   t0 = clock_now();
   v[5] = clock_now() - t0;   // the clock read itself
   tm_line("LAT", v, 6, 4);
+
+  // a test queued behind other commands; the clip matrix is the identity,
+  // so the view volume is the cube up to 1.0
+  mtx_mode(0);
+  mtx_identity();
+  mtx_mode(1);
+  mtx_identity();
+  box_test(0, 0, 0, 64, 64, 64);
+  t3d_wait_idle();
+  v[0] = GXSTAT & 3;
+  gx_burst(0x15, 0, 8, ZERO);
+  box_test(FX(3), 0, 0, 64, 64, 64);
+  v[1] = GXSTAT & 3;
+  t3d_wait_idle();
+  v[2] = GXSTAT & 3;
+  gx_burst(0x15, 0, 8, ZERO);
+  pos_test(0, 0, 0);
+  v[3] = GXSTAT & 3;
+  t3d_wait_idle();
+  gx_burst(0x15, 0, 8, ZERO);
+  vec_test(0, 0, 255);
+  v[4] = GXSTAT & 3;
+  t3d_wait_idle();
+  tm_line("QUE", v, 5, 1);
 
   // the scene: a quad, so frames compare
   while (1) {
