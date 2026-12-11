@@ -92,7 +92,6 @@ impl GbPpu {
     }
 }
 
-/// PORT: Nim's `cast[ptr uint16](addr a[i])[] = v` (a little-endian store).
 #[inline]
 fn pram_store_u16(a: &mut [u8; 64], i: usize, v: u16) {
     let b = v.to_le_bytes();
@@ -135,8 +134,7 @@ pub fn new_ppu_base(cgb: bool) -> GbPpu {
 }
 
 impl Gb {
-    /// Nim `skip_boot(ppu: GbPpu; gb: GB)`. PORT: suffixed `_ppu`; the cpu,
-    /// memory and timer overloads take the same machine.
+    /// `skip_boot` for the PPU; the cpu, memory and timer ones take the same machine.
     pub fn skip_boot_ppu(&mut self) {
         self.ppu.window_trigger = false;
         self.ppu.win_check_dot = -1;
@@ -153,7 +151,7 @@ impl Gb {
             self.ppu.vram[0][0x190 + i] = POST_BOOT_RA_TILE[i];
         }
         if !self.cgb_enabled
-            || (self.cgb_flag == cgbNone && {
+            || (self.cgb_flag == CgbFlag::None && {
                 let s = nintendo_title_sum(&self.cartridge.rom);
                 s == 0x43u8 || s == 0x58u8
             })
@@ -165,7 +163,7 @@ impl Gb {
             }
         }
         if self.cgb_enabled {
-            let phase = if self.cgb_flag == cgbNone && self.boot_model == bmCgbABCDE {
+            let phase = if self.cgb_flag == CgbFlag::None && self.boot_model == bmCgbABCDE {
                 CGB_COMPAT_BOOT_PHASE
             } else {
                 CGB_BOOT_PHASE
@@ -174,7 +172,7 @@ impl Gb {
             self.ppu.cycle_counter = (phase % 456) as i32;
             self.ppu.lcd_status = (self.ppu.lcd_status & !3u8) | 1u8;
             if self.ppu.ly != self.ppu.lyc {
-                self.ppu.lcd_status = self.ppu.lcd_status & !0x04u8;
+                self.ppu.lcd_status &= !0x04u8;
             }
             if STAT_IRQ_SPLIT {
                 self.ppu.irq_mode = 1;
@@ -213,9 +211,9 @@ impl Gb {
                 self.ppu.lcdon_lines = 0;
             }
         } else if self.boot_model == bmDmg0 {
-            const phase: isize = 624;
-            self.ppu.ly = (144 + phase / 456) as u8;
-            self.ppu.cycle_counter = (phase % 456) as i32;
+            const PHASE: isize = 624;
+            self.ppu.ly = (144 + PHASE / 456) as u8;
+            self.ppu.cycle_counter = (PHASE % 456) as i32;
             self.ppu.lcd_status = (self.ppu.lcd_status & !3u8) | 1u8;
             if STAT_IRQ_SPLIT {
                 self.ppu.irq_mode = 1;
@@ -246,13 +244,15 @@ knob!(LCD_ON_FRAME_DOTS: isize = 37392);
 // gb_total_dots is the 4194304 Hz dot clock, never scaled by double speed.
 #[cfg(feature = "gb_dot_counter")]
 thread_local! {
-    pub static gb_total_dots: Cell<u64> = const { Cell::new(0) };
-    pub static gb_frame_normal: Cell<u64> = const { Cell::new(0) }; // pushed at LY=144, PPU drew it
-    pub static gb_frame_lcd_off: Cell<u64> = const { Cell::new(0) }; // pushed by lcd_off_frame while LCD disabled
-    pub static gb_frame_lcd_on: Cell<u64> = const { Cell::new(0) }; // pushed by the LCDC-enable catch-up
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
+    pub static gb_total_dots: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
+    pub static gb_frame_normal: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed at LY=144, PPU drew it
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
+    pub static gb_frame_lcd_off: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed by lcd_off_frame while LCD disabled
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
+    pub static gb_frame_lcd_on: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed by the LCDC-enable catch-up
 }
-// PORT: dropped when defined(gb_m3_trace) / defined(gb_px_trace) (GB_TRACE_LY, gb_traced).
-// PORT: dropped when defined(gb_m3_len) (gb_m3_len_lines).
 
 impl Gb {
     pub fn ppu_blank_frame(&mut self) {
@@ -305,8 +305,11 @@ pub struct GbRacePx {
 
 #[cfg(feature = "test_harness")]
 thread_local! {
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_race_px: RefCell<Vec<GbRacePx>> = const { RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_race_open: Cell<bool> = const { Cell::new(false) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_race_on: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -343,9 +346,9 @@ impl GbPpu {
     pub fn obj_height_at(&self, dot: i32) -> isize {
         let mut b = self.lcd_control & 0x04u8;
         if self.lcdc2_flip[0] > dot {
-            b = b ^ 0x04u8;
+            b ^= 0x04u8;
             if self.lcdc2_flip[1] > dot {
-                b = b ^ 0x04u8;
+                b ^= 0x04u8;
             }
         }
         if b != 0 { 16 } else { 8 }
@@ -374,15 +377,14 @@ impl GbPpu {
     #[inline(always)]
     pub fn lcdon_latched_mode(&self, ds: bool) -> u8 {
         let mut m = self.read_mode & 3u8;
-        if LCD_ON_LINE0_LOCK_LEAD != 0 {
-            if self.first_line
-                && m != 3u8
-                && self.stat_prev_mode == 3u8
-                && (self.lcd_status & 3u8) == 0u8
-                && self.cycle_counter - self.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
-            {
-                m = 3u8;
-            }
+        if LCD_ON_LINE0_LOCK_LEAD != 0
+            && self.first_line
+            && m != 3u8
+            && self.stat_prev_mode == 3u8
+            && (self.lcd_status & 3u8) == 0u8
+            && self.cycle_counter - self.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
+        {
+            m = 3u8;
         }
         m
     }
@@ -399,45 +401,41 @@ impl GbPpu {
             return true;
         }
         if is_write {
-            if VRAM_WRITE_LINE0_CGB_GRACE != 0 {
-                if cgb
-                    && self.first_line
-                    && (self.lcd_status & 3u8) == 3u8
-                    && self.stat_prev_mode == 2u8
-                    && self.cycle_counter - self.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1
-                {
-                    return true;
-                }
+            if VRAM_WRITE_LINE0_CGB_GRACE != 0
+                && cgb
+                && self.first_line
+                && (self.lcd_status & 3u8) == 3u8
+                && self.stat_prev_mode == 2u8
+                && self.cycle_counter - self.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1
+            {
+                return true;
             }
-            if VRAM_WRITE_LINE0_OPEN_LEAD != 0 && LCD_ON_LINE0_LOCK_LEAD != 0 {
-                if cgb
-                    && self.first_line
-                    && (self.lcd_status & 3u8) == 0u8
-                    && self.stat_prev_mode == 3u8
-                    && self.cycle_counter - self.stat_chg_dot < LCD_ON_LINE0_LOCK_LEAD
-                {
-                    return false;
-                }
+            if VRAM_WRITE_LINE0_OPEN_LEAD != 0
+                && LCD_ON_LINE0_LOCK_LEAD != 0
+                && cgb
+                && self.first_line
+                && (self.lcd_status & 3u8) == 0u8
+                && self.stat_prev_mode == 3u8
+                && self.cycle_counter - self.stat_chg_dot < LCD_ON_LINE0_LOCK_LEAD
+            {
+                return false;
             }
-            if VRAM_WRITE_CGB_M3_EDGE_SS != 0 {
-                if cgb
-                    && !ds
-                    && !self.first_line
-                    && (self.lcd_status & 3u8) == 2u8
-                    && self.cycle_counter >= VRAM_WRITE_CGB_M3_EDGE_SS as i32
-                {
-                    return false;
-                }
+            if VRAM_WRITE_CGB_M3_EDGE_SS != 0
+                && cgb
+                && !ds
+                && !self.first_line
+                && (self.lcd_status & 3u8) == 2u8
+                && self.cycle_counter >= VRAM_WRITE_CGB_M3_EDGE_SS as i32
+            {
+                return false;
             }
             return (self.lcd_status & 3u8) != 3;
         }
         if self.lcdon_latched_mode(ds) == 3 {
             if VRAM_READ_M0_OPEN_DOTS != 0 || VRAM_READ_M0_OPEN_DOTS_DS != 0 {
                 let mut want = if ds { VRAM_READ_M0_OPEN_DOTS_DS as i32 } else { VRAM_READ_M0_OPEN_DOTS as i32 };
-                if LCD_ON_LINE0_LOCK_LEAD != 0 {
-                    if self.first_line {
-                        want += LCD_ON_LINE0_LOCK_LEAD;
-                    }
+                if LCD_ON_LINE0_LOCK_LEAD != 0 && self.first_line {
+                    want += LCD_ON_LINE0_LOCK_LEAD;
                 }
                 if want != 0
                     && (self.lcd_status & 3u8) == 0u8
@@ -447,39 +445,35 @@ impl GbPpu {
                     return true;
                 }
             }
-            if LCD_ON_LINE0_LOCK_LEAD != 0 && VRAM_READ_LIVE_LOCK != 0 {
-                if cgb
-                    && self.first_line
-                    && (self.lcd_status & 3u8) == 3u8
-                    && self.stat_prev_mode == 2u8
-                    && self.cycle_counter - self.stat_chg_dot
-                        < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
-                {
-                    return true;
-                }
+            if LCD_ON_LINE0_LOCK_LEAD != 0
+                && VRAM_READ_LIVE_LOCK != 0
+                && cgb
+                && self.first_line
+                && (self.lcd_status & 3u8) == 3u8
+                && self.stat_prev_mode == 2u8
+                && self.cycle_counter - self.stat_chg_dot < (if ds { 2i32 } else { 4i32 }) + 1 + LCD_ON_LINE0_LOCK_LEAD
+            {
+                return true;
             }
             return false;
         }
         if self.first_line {
             return true;
         }
-        if VRAM_READ_CGB_M3_EDGE_SS != 0 {
-            if cgb
-                && !ds
-                && (self.lcd_status & 3u8) == 3u8
-                && self.stat_prev_mode == 2u8
-                && self.cycle_counter - self.stat_chg_dot >= VRAM_READ_CGB_M3_EDGE_SS as i32
-            {
-                return false;
-            }
+        if VRAM_READ_CGB_M3_EDGE_SS != 0
+            && cgb
+            && !ds
+            && (self.lcd_status & 3u8) == 3u8
+            && self.stat_prev_mode == 2u8
+            && self.cycle_counter - self.stat_chg_dot >= VRAM_READ_CGB_M3_EDGE_SS as i32
+        {
+            return false;
         }
         if VRAM_READ_LIVE_LOCK == 0 {
             true
         } else {
-            if VRAM_READ_LIVE_LOCK == 2 {
-                if cgb {
-                    return true;
-                }
+            if VRAM_READ_LIVE_LOCK == 2 && cgb {
+                return true;
             }
             (self.lcd_status & 3u8) != 3
         }
@@ -593,17 +587,15 @@ impl GbPpu {
         }
         let live = self.lcd_status & 3u8;
         if is_write {
-            // PORT: dropped when defined(gb_oamw_trace)
             let open_lag = if ds { OAM_WRITE_OPEN_LAG_DOTS_DS as i32 } else { OAM_WRITE_OPEN_LAG_DOTS as i32 };
             let close_lag = if ds { OAM_WRITE_CLOSE_LAG_DOTS_DS as i32 } else { OAM_WRITE_CLOSE_LAG_DOTS as i32 };
             if live == 3 {
-                if OAM_WRITE_M3_GAP_DOTS_DMG != 0 {
-                    if !cgb
-                        && self.stat_prev_mode == 2u8
-                        && self.cycle_counter - self.stat_chg_dot < OAM_WRITE_M3_GAP_DOTS_DMG as i32
-                    {
-                        return true;
-                    }
+                if OAM_WRITE_M3_GAP_DOTS_DMG != 0
+                    && !cgb
+                    && self.stat_prev_mode == 2u8
+                    && self.cycle_counter - self.stat_chg_dot < OAM_WRITE_M3_GAP_DOTS_DMG as i32
+                {
+                    return true;
                 }
                 if close_lag != 0
                     && cgb
@@ -615,17 +607,13 @@ impl GbPpu {
                 }
                 return false;
             }
-            if open_lag != 0 || LCD_ON_LINE0_LOCK_LEAD != 0 {
-                if live == 0u8 && self.stat_prev_mode == 3u8 {
-                    let mut want = open_lag;
-                    if LCD_ON_LINE0_LOCK_LEAD != 0 {
-                        if self.first_line {
-                            want += LCD_ON_LINE0_LOCK_LEAD;
-                        }
-                    }
-                    if self.cycle_counter - self.stat_chg_dot < want {
-                        return false;
-                    }
+            if (open_lag != 0 || LCD_ON_LINE0_LOCK_LEAD != 0) && live == 0u8 && self.stat_prev_mode == 3u8 {
+                let mut want = open_lag;
+                if LCD_ON_LINE0_LOCK_LEAD != 0 && self.first_line {
+                    want += LCD_ON_LINE0_LOCK_LEAD;
+                }
+                if self.cycle_counter - self.stat_chg_dot < want {
+                    return false;
                 }
             }
             if self.first_line {
@@ -633,10 +621,8 @@ impl GbPpu {
             }
             if OAM_WRITE_M2_TAIL != 0 {
                 if live == 2 {
-                    if OAM_WRITE_M2_LAG_DOTS_DMG != 0 {
-                        if !cgb && self.cycle_counter < OAM_WRITE_M2_LAG_DOTS_DMG as i32 {
-                            return true;
-                        }
+                    if OAM_WRITE_M2_LAG_DOTS_DMG != 0 && !cgb && self.cycle_counter < OAM_WRITE_M2_LAG_DOTS_DMG as i32 {
+                        return true;
                     }
                     return self.cycle_counter + mcycle_dots > 80;
                 }
@@ -646,24 +632,20 @@ impl GbPpu {
             }
         }
         let lag = self.lcdon_latched_mode(ds);
-        // PORT: dropped when defined(gb_oamr_trace)
         if lag == 3 {
-            if OAM_READ_M3_CLOSE_DOTS != 0 {
-                if self.first_line
-                    && live == 3u8
-                    && self.stat_prev_mode == 2u8
-                    && self.cycle_counter - self.stat_chg_dot < OAM_READ_M3_CLOSE_DOTS
-                {
-                    return true;
-                }
+            if OAM_READ_M3_CLOSE_DOTS != 0
+                && self.first_line
+                && live == 3u8
+                && self.stat_prev_mode == 2u8
+                && self.cycle_counter - self.stat_chg_dot < OAM_READ_M3_CLOSE_DOTS
+            {
+                return true;
             }
             if OAM_READ_M0_OPEN_DOTS != 0 || OAM_READ_M0_OPEN_DOTS_DS != 0 {
                 let mut want = (if ds { OAM_READ_M0_OPEN_DOTS_DS as i32 } else { OAM_READ_M0_OPEN_DOTS as i32 })
                     + (open_late as i32);
-                if LCD_ON_LINE0_LOCK_LEAD != 0 {
-                    if self.first_line {
-                        want += LCD_ON_LINE0_LOCK_LEAD;
-                    }
+                if LCD_ON_LINE0_LOCK_LEAD != 0 && self.first_line {
+                    want += LCD_ON_LINE0_LOCK_LEAD;
                 }
                 if live == 0u8 && self.stat_prev_mode == 3u8 && self.cycle_counter - self.stat_chg_dot >= want {
                     return true;
@@ -674,10 +656,14 @@ impl GbPpu {
         if self.first_line {
             return true;
         }
-        if OAM_READ_M2_LAG_DOTS_DS != 0 {
-            if ds && !open_late && live == 2u8 && lag != 2u8 && self.cycle_counter < OAM_READ_M2_LAG_DOTS_DS as i32 {
-                return true;
-            }
+        if OAM_READ_M2_LAG_DOTS_DS != 0
+            && ds
+            && !open_late
+            && live == 2u8
+            && lag != 2u8
+            && self.cycle_counter < OAM_READ_M2_LAG_DOTS_DS as i32
+        {
+            return true;
         }
         lag != 2 && live != 2 && live != 3
     }
@@ -686,12 +672,11 @@ impl GbPpu {
 // ---- The DMG OAM corruption bug (Pan Docs, "OAM Corruption Bug") ----------
 nim_enum! {
     pub enum OamBugKind {
-        obIdu,
-        obRead,
-        obWrite,
+        Idu,
+        Read,
+        Write,
     }
 }
-pub use OamBugKind::*;
 
 /// Nim template `oam_byte(ppu, row, word, lane)`: an lvalue into `sprite_table`.
 macro_rules! oam_byte {
@@ -762,15 +747,13 @@ impl GbPpu {
         for i in 0..8usize {
             xr[i] = self.sprite_table[(x << 3) + i];
         }
-        if kind == obWrite {
+        if kind == OamBugKind::Write {
             xr[(k << 1) + (address & 1) as usize] = val;
         }
         for i in 0..2usize {
             oam_byte!(self, 0usize, 0usize, i) = oam_maj(oam_byte!(self, 0usize, 0usize, i), xr[i], xr[(k << 1) + i]);
         }
-        for i in 2..8usize {
-            self.sprite_table[i] = xr[i];
-        }
+        self.sprite_table[2..8].copy_from_slice(&xr[2..8]);
     }
 
     pub fn oam_bug_scan_end(&mut self, address: u16, kind: OamBugKind) {
@@ -785,14 +768,15 @@ impl GbPpu {
             let a = oam_byte!(self, x, k, i);
             let b = oam_byte!(self, 19usize, k, i);
             let c = oam_byte!(self, 19usize, 2usize, i);
-            v[i] = if kind == obRead && k == 3 { b | (a & c) } else { oam_maj(a, b, c) };
-            w2[i] = if kind == obWrite && k == 3 { oam_maj(oam_byte!(self, x, 2usize, i), c, v[i]) } else { c };
+            v[i] = if kind == OamBugKind::Read && k == 3 { b | (a & c) } else { oam_maj(a, b, c) };
+            w2[i] =
+                if kind == OamBugKind::Write && k == 3 { oam_maj(oam_byte!(self, x, 2usize, i), c, v[i]) } else { c };
         }
         self.oam_copy_row(x, 19);
         for i in 0..2usize {
             oam_byte!(self, x, 2usize, i) = w2[i];
             oam_byte!(self, x, k, i) = v[i];
-            if kind == obRead {
+            if kind == OamBugKind::Read {
                 oam_byte!(self, 19usize, k, i) = v[i];
             }
         }
@@ -810,7 +794,6 @@ impl Gb {
             return;
         }
         let mode = self.ppu.lcd_status & 3u8;
-        // PORT: dropped when defined(gb_oam_trace)
         if mode == 2u8 {
             if self.ppu.first_line {
                 return;
@@ -821,15 +804,15 @@ impl Gb {
             }
             self.fifo_oam_bus_taken();
             if row == 20 {
-                if kind != obIdu {
+                if kind != OamBugKind::Idu {
                     self.ppu.oam_bug_scan_end(address, kind);
                 }
-            } else if kind == obRead {
+            } else if kind == OamBugKind::Read {
                 self.ppu.oam_bug_read_corrupt(row as usize);
             } else {
                 self.ppu.oam_bug_write_corrupt(row as usize);
             }
-        } else if kind != obIdu
+        } else if kind != OamBugKind::Idu
             && self.ppu.cycle_counter + 4i32 > self.ppu.gb_line_end()
             && ((mode == 0u8 && self.ppu.ly < 143u8) || (mode == 1u8 && self.ppu.ly == 0u8))
         {
@@ -901,9 +884,9 @@ impl GbPpu {
     #[inline]
     pub fn set_coincidence_flag(&mut self, on: bool) {
         if on {
-            self.lcd_status = self.lcd_status | 0x04;
+            self.lcd_status |= 0x04;
         } else {
-            self.lcd_status = self.lcd_status & !0x04u8;
+            self.lcd_status &= !0x04u8;
         }
     }
     #[inline]
@@ -941,7 +924,7 @@ impl Gb {
         }
         let mut tail = if self.cgb_enabled { STAT_M0_FIELD_TAIL_CGB as i32 } else { STAT_M0_FIELD_TAIL as i32 };
         if STAT_M0_TAIL_SPEED_SCALED {
-            tail = tail >> self.memory.current_speed;
+            tail >>= self.memory.current_speed;
         }
         if STAT_M0_TAIL_ANY && STAT_M0_FIELD_TAIL_ABSORB {
             tail = core::cmp::max(0i32, tail - self.ppu.obj_dots_line);
@@ -968,23 +951,21 @@ impl Gb {
     #[inline]
     pub fn stat_read_mode(&mut self) -> u8 {
         let mut t = STAT_READ_SAMPLE as i32 + (STAT_READ_SAMPLE_DS_ADD as i32) * (self.memory.current_speed as i32);
-        if LCD_ON_STAT_READ_LAG != 0 {
-            if self.ppu.first_line {
-                t += LCD_ON_STAT_READ_LAG;
-            }
+        if LCD_ON_STAT_READ_LAG != 0 && self.ppu.first_line {
+            t += LCD_ON_STAT_READ_LAG;
         }
         if STAT_M0_TAIL_ANY {
             t += self.stat_m0_tail();
         }
-        if STAT_READ_M23_LEAD_DS != 0 {
-            if self.memory.current_speed != 0u8 && (self.ppu.lcd_status & 2u8) != 0u8 {
-                t -= STAT_READ_M23_LEAD_DS as i32;
-            }
+        if STAT_READ_M23_LEAD_DS != 0 && self.memory.current_speed != 0u8 && (self.ppu.lcd_status & 2u8) != 0u8 {
+            t -= STAT_READ_M23_LEAD_DS as i32;
         }
-        if STAT_READ_M1_LAG != 0 {
-            if (self.ppu.lcd_status & 3u8) == 1u8 && self.ppu.ly == 144u8 && self.memory.current_speed == 0u8 {
-                t += STAT_READ_M1_LAG as i32;
-            }
+        if STAT_READ_M1_LAG != 0
+            && (self.ppu.lcd_status & 3u8) == 1u8
+            && self.ppu.ly == 144u8
+            && self.memory.current_speed == 0u8
+        {
+            t += STAT_READ_M1_LAG as i32;
         }
         if self.ppu.cycle_counter - self.ppu.stat_chg_dot < t {
             self.ppu.stat_prev_mode
@@ -999,10 +980,9 @@ knob_named!(M2_144_EARLY_DOT_DS_D: isize = 454, "M2_144_EARLY_DOT_DS");
 pub const M2_144_EARLY_DOT_DS: i32 = M2_144_EARLY_DOT_DS_D as i32;
 
 impl Gb {
-    /// Nim template `M2_144_EARLY_DOT` (no parameters; it reads the caller's
-    /// `gb`). PORT: a function of `gb`, keeping the Nim name.
+    /// The mode-2 early dot on line 144 at the current speed.
     #[inline(always)]
-    pub fn M2_144_EARLY_DOT(&mut self) -> i32 {
+    pub fn m2_144_early_dot(&self) -> i32 {
         if self.memory.current_speed != 0u8 { M2_144_EARLY_DOT_DS } else { M2_144_EARLY_DOT_SS }
     }
 }
@@ -1108,15 +1088,11 @@ impl Gb {
 
     #[inline]
     pub fn m2_source(&mut self) -> bool {
-        if STAT_M2_LY0_LEAD != 0 {
-            if self.m2_ly0_up {
-                return true;
-            }
+        if STAT_M2_LY0_LEAD != 0 && self.m2_ly0_up {
+            return true;
         }
-        if STAT_M2_EARLY {
-            if self.m2_lead_active() && self.ppu.cycle_counter >= self.m2_early_dot() {
-                return self.ppu.m2_early();
-            }
+        if STAT_M2_EARLY && self.m2_lead_active() && self.ppu.cycle_counter >= self.m2_early_dot() {
+            return self.ppu.m2_early();
         }
         if STAT_M2_PULSE == -1 {
             self.ppu.irq_mode_of() == 2
@@ -1171,7 +1147,7 @@ impl Gb {
             self.m2_144_within_pulse()
         } else if self.ppu.ly == 143 {
             self.ppu.mode_flag() == 0
-                && self.ppu.cycle_counter >= self.M2_144_EARLY_DOT()
+                && self.ppu.cycle_counter >= self.m2_144_early_dot()
                 && !(CGB_LINE_END_ACTIVE && (self.stat_hold & STAT_HOLD_M2_144) == 0 && self.cgb_line_end_past())
                 && (if M2_144_EARLY_DMG && M2_144_EARLY_DMG_HALT {
                     self.cgb_enabled || !self.cpu.halted

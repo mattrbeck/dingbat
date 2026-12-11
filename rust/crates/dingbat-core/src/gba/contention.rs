@@ -1,14 +1,20 @@
 //! Port of `src/dingbat/gba/contention.nim`.
 
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(
+    clippy::assign_op_pattern,
+    clippy::collapsible_match,
+    clippy::manual_range_contains,
+    clippy::manual_range_patterns
+)]
+
 use super::*;
 
 pub const CONT_DOTS: isize = CONT_WORDS as isize * 32;
 
 /// Nim `array[CONT_WORDS, uint32]`.
 pub type ContMap = [u32; CONT_WORDS];
-
-// PORT: `{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}`
-// has no counterpart; indexing stays checked.
 
 #[inline]
 pub fn cont_clear(m: &mut ContMap) {
@@ -115,7 +121,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn cont_bg_key_now(&mut self) -> u32 {
+    pub fn cont_bg_key_now(&self) -> u32 {
         let mut k = (self.ppu.dispcnt.0 & 0x0F87u16) as u32;
         if self.ppu.fb_hold > 0 {
             k = k | 0x80u32;
@@ -130,7 +136,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn cont_pram_key_now(&mut self) -> u32 {
+    pub fn cont_pram_key_now(&self) -> u32 {
         let bld = self.ppu.bldcnt.0;
         let alpha = ((bld >> 6) & 3) == 1 && (bld & 0x3F00u16) != 0;
         ((self.ppu.dispcnt.0 & 0x0087u16) as u32)
@@ -189,8 +195,6 @@ impl Gba {
         }
         let target = (line + 1) % 228;
         let limit: isize = if self.ppu.dispcnt.hblank_interval_free() { 1000 } else { 1272 };
-        // PORT: `sp` (a Sprite view of live OAM) -> sprite_at / cont_obj_on_line_oam
-        // over `gba.ppu.oam`.
         macro_rules! oam_at {
             ($t:expr) => {
                 if $t < limit {
@@ -260,8 +264,6 @@ impl Gba {
         }
     }
 
-    // PORT: dropped when defined(contObjVerify)
-
     pub fn cont_obj_entry_moved(&mut self, e: usize, old0: u16, old1: u16) {
         if self.ppu.cont_obj_key < 0 {
             return;
@@ -292,8 +294,6 @@ impl Gba {
             let key = ((l as i64) << 8) | (((self.ppu.dispcnt.0 >> 5) & 0xFF) as i64);
             if key != self.ppu.cont_obj_key {
                 self.cont_build_obj(l, key);
-            } else {
-                // PORT: dropped when defined(contObjVerify)
             }
             let f =
                 if want_oam { cont_next_free(&self.ppu.cont_oam, d) } else { cont_next_free(&self.ppu.cont_objv, d) };
@@ -322,31 +322,6 @@ impl Gba {
             return 0;
         }
         self.contend_wait_at(address, is32, line, dot)
-    }
-
-    pub fn contend_wait_ahead(&mut self, address: u32, is32: bool, ahead: isize) -> isize {
-        if !CONTENTION || address >= 0x10000000u32 {
-            return 0;
-        }
-        let page = bits_range(address, 24, 27);
-        if page < 5 || page > 7 {
-            return 0;
-        }
-        if self.ppu.dispcnt.forced_blank() && !bit(self.ppu.dispcnt.0, 12) {
-            return 0;
-        }
-        let d = self.scheduler.cycles as i64 + self.bus.cycles as i64 + ahead as i64 - self.ppu.line_start_cycle;
-        if d < 0 {
-            return 0;
-        }
-        if d / 1232 < self.ppu.fb_hold as i64 && !bit(self.ppu.dispcnt.0, 12) {
-            return 0;
-        }
-        let line = ((self.ppu.vcount as i64 + d / 1232) % 228) as isize;
-        if line >= 160 && line != 227 {
-            return 0;
-        }
-        self.contend_wait_at(address, is32, line, (d % 1232) as isize)
     }
 
     pub fn contend_wait_at(&mut self, address: u32, is32: bool, line: isize, dot: isize) -> isize {

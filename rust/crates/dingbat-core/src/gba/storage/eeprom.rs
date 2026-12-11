@@ -12,7 +12,7 @@ fn es_bit(f: EepromStateFlag) -> u32 {
 }
 
 impl Gba {
-    pub fn eeprom_now(&mut self) -> CycleCount {
+    pub fn eeprom_now(&self) -> CycleCount {
         // Same expression as bus_now
         self.scheduler.cycles + self.bus.cycles as CycleCount
     }
@@ -44,12 +44,6 @@ impl EepromBuffer {
         self.value = (self.value << 1) | (value as u64 & 1);
     }
 
-    pub fn shift_eeprom_buffer(&mut self) -> u64 {
-        assert!(self.size > 0, "Invalid buffer size {}", self.size);
-        self.size -= 1;
-        (self.value >> self.size) & 1
-    }
-
     pub fn clear_eeprom_buffer(&mut self) {
         self.size = 0;
         self.value = 0;
@@ -59,8 +53,7 @@ impl EepromBuffer {
 impl Gba {
     /// Adopt the detected chip size, keeping bytes already loaded from a .sav.
     pub fn set_eeprom_size(&mut self, sz: Option<EepromSize>) {
-        if sz.is_some() {
-            let s = sz.unwrap();
+        if let Some(s) = sz {
             self.storage.eeprom().eeprom_size = sz;
             let old_len = self.storage.memory.len();
             self.storage.memory.resize(file_size(s), 0);
@@ -70,8 +63,7 @@ impl Gba {
         }
     }
 
-    /// PORT: returns the whole Storage (kind Eeprom).
-    pub fn new_eeprom(&mut self) -> Storage {
+    pub fn new_eeprom(&self) -> Storage {
         let mut result = Storage {
             kind: StorageKind::Eeprom(EEPROM {
                 state: es_bit(esReady),
@@ -121,7 +113,7 @@ impl Gba {
         self.bus.volatile_read = true; // settles by the clock, not an event
         self.bus.volatile_pc = self.cpu.r[15];
         self.bus.dyn_vol = true;
-        return if self.eeprom_now() < self.storage.eeprom_ref().busy_until { 0u8 } else { 1u8 };
+        if self.eeprom_now() < self.storage.eeprom_ref().busy_until { 0u8 } else { 1u8 }
     }
 
     pub fn eeprom_storage_write(&mut self, address: u32, value: u8) {
@@ -178,7 +170,7 @@ impl Gba {
                 ep.address =
                     (ep.buffer.value as u32) & (if ep.eeprom_size.unwrap() == eeprom4k { 0x3Fu32 } else { 0x3FFu32 });
                 if ep.state & es_bit(esWrite) != 0 {
-                    // PORT: Nim stores a uint64 0 through a cast over `memory`:
+                    // Nim stores a uint64 0 through a cast over `memory`:
                     // the 8 bytes at address * 8.
                     let o = ep.address as usize * 8;
                     memory[o..o + 8].fill(0);

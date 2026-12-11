@@ -23,11 +23,11 @@ knob!(FIFO_WINDOW_LEAD: isize = 16);
 knob!(FIFO_RESET_KEEPS_WORD: bool = false);
 
 pub fn dma_channels_in_range(address: u32) -> bool {
-    address >= DMA_CHANNELS_RANGE_LOW && address <= DMA_CHANNELS_RANGE_HIGH
+    (DMA_CHANNELS_RANGE_LOW..=DMA_CHANNELS_RANGE_HIGH).contains(&address)
 }
 
 impl Gba {
-    pub fn new_dma_channels(&mut self) -> DMAChannels {
+    pub fn new_dma_channels(&self) -> DMAChannels {
         let _ = self;
         let mut result = DMAChannels::default();
         for ch in 0..2usize {
@@ -92,7 +92,7 @@ impl Gba {
             }
         }
         #[cfg(feature = "mp2kwav")]
-        dbgFifoWrites.with(|d| {
+        DBG_FIFO_WRITES.with(|d| {
             let mut v = d.get();
             v[c] += 1;
             d.set(v);
@@ -102,19 +102,16 @@ impl Gba {
             dc.tags[c][(dc.positions[c] + dc.sizes[c]) % 32] = tag;
             dc.fifos[c][(dc.positions[c] + dc.sizes[c]) % 32] = value as i8;
             dc.sizes[c] += 1;
-            if FIFO_WORD_WRAP {
-                if dc.sizes[c] == 32 {
-                    dc.sizes[c] = 0;
-                }
+            if FIFO_WORD_WRAP && dc.sizes[c] == 32 {
+                dc.sizes[c] = 0;
             }
         } else {
             #[cfg(feature = "mp2kwav")]
-            dbgFifoDrop.with(|d| {
+            DBG_FIFO_DROP.with(|d| {
                 let mut v = d.get();
                 v[c] += 1;
                 d.set(v);
             });
-            // PORT: the `log` call is dropped (a no-op unless -d:log).
         }
     }
 
@@ -133,13 +130,10 @@ impl Gba {
         dc.last_update_cycle[c] = now;
     }
 
-    // PORT: Nim `timer_overflow(dc: DMAChannels; timer)` (name settled in PORT_NOTES).
     pub fn timer_overflow_dma_channels(&mut self, timer: usize) -> bool {
         let mut result = false;
-        if FIFO_MASTER_RESET {
-            if !self.apu.sound_enabled {
-                return result;
-            }
+        if FIFO_MASTER_RESET && !self.apu.sound_enabled {
+            return result;
         }
         for c in 0..2usize {
             let ch_timer = if c == 0 {
@@ -163,14 +157,14 @@ impl Gba {
                 if self.apu.dma_channels.sizes[c] > 0 && (!FIFO_POP_LANDED || landed > 0) {
                     #[cfg(feature = "mp2kwav")]
                     {
-                        dbgFifoServed.with(|d| {
+                        DBG_FIFO_SERVED.with(|d| {
                             let mut v = d.get();
                             v[c] += 1;
                             d.set(v);
                         });
                         let dtg = self.apu.dma_channels.tags[c][self.apu.dma_channels.positions[c]];
                         if dtg != 0u32 {
-                            dbgWatch.with(|w| {
+                            DBG_WATCH.with(|w| {
                                 let mut w = w.borrow_mut();
                                 let mut k = 0usize;
                                 while k < w.len() {
@@ -190,7 +184,6 @@ impl Gba {
                             });
                         }
                     }
-                    // PORT: the `log` call is dropped.
                     let pos = self.apu.dma_channels.positions[c];
                     let sample = (self.apu.dma_channels.fifos[c][pos] as i16) << 1;
                     let tg = self.apu.dma_channels.tags[c][pos];
@@ -210,12 +203,11 @@ impl Gba {
                     dc.sizes[c] -= 1;
                 } else {
                     #[cfg(feature = "mp2kwav")]
-                    dbgFifoEmpty.with(|d| {
+                    DBG_FIFO_EMPTY.with(|d| {
                         let mut v = d.get();
                         v[c] += 1;
                         d.set(v);
                     });
-                    // PORT: the `log` call is dropped.
                     self.apu.dma_channels.latches[c] = 0;
                     self.push_fifo_sample(c, 0);
                 }
@@ -239,10 +231,8 @@ impl Gba {
     }
 
     pub fn fifo_window_open(&mut self) {
-        if WL_QUIET_EVENTS {
-            if (self.bus.sync_bits & 48) != 16 {
-                self.wl_unsafe = true;
-            }
+        if WL_QUIET_EVENTS && (self.bus.sync_bits & 48) != 16 {
+            self.wl_unsafe = true;
         }
         self.bus.sync_bits = (self.bus.sync_bits | 16) & !32u8;
     }
@@ -279,12 +269,10 @@ impl Gba {
                     return;
                 }
             }
-            if WL_QUIET_EVENTS {
-                if (self.bus.sync_bits & 48) != 0 {
-                    self.wl_unsafe = true;
-                }
+            if WL_QUIET_EVENTS && (self.bus.sync_bits & 48) != 0 {
+                self.wl_unsafe = true;
             }
-            self.bus.sync_bits = self.bus.sync_bits & !48u8;
+            self.bus.sync_bits &= !48u8;
         }
     }
 
@@ -325,7 +313,7 @@ pub fn cubic4(y0: i16, y1: i16, y2: i16, y3: i16, mu: f32) -> i16 {
 }
 
 impl Gba {
-    pub fn dma_channels_get_amplitude(&mut self) -> (i16, i16) {
+    pub fn dma_channels_get_amplitude(&self) -> (i16, i16) {
         let now = self.scheduler.cycles as i64;
         let dc = &self.apu.dma_channels;
         if !dc.fifo_interp {

@@ -7,8 +7,6 @@ pub const INT_SERIAL: u16 = 0x0058u16;
 pub const INT_JOYPAD: u16 = 0x0060u16;
 pub const INT_NONE: u16 = 0x0000u16;
 
-// PORT: dropped when defined(gb_phase_trace) (the gb_phase / gb_ticklen globals).
-
 pub fn new_gb_interrupts() -> GbInterrupts {
     GbInterrupts::default()
 }
@@ -24,23 +22,6 @@ impl GbInterrupts {
         } else if self.serial_interrupt && self.serial_enabled {
             INT_SERIAL
         } else if self.joypad_interrupt && self.joypad_enabled {
-            INT_JOYPAD
-        } else {
-            INT_NONE
-        }
-    }
-
-    // highest_priority against an IE value captured earlier.
-    pub fn highest_priority_ie(&self, ie: u8) -> u16 {
-        if self.vblank_interrupt && (ie & 0x01u8) != 0 {
-            INT_VBLANK
-        } else if self.lcd_stat_interrupt && (ie & 0x02u8) != 0 {
-            INT_STAT
-        } else if self.timer_interrupt && (ie & 0x04u8) != 0 {
-            INT_TIMER
-        } else if self.serial_interrupt && (ie & 0x08u8) != 0 {
-            INT_SERIAL
-        } else if self.joypad_interrupt && (ie & 0x10u8) != 0 {
             INT_JOYPAD
         } else {
             INT_NONE
@@ -97,9 +78,11 @@ impl GbInterrupts {
     pub fn irq_read(&self, idx: u16) -> u8 {
         match idx {
             0xFF0F => {
-                // PORT: dropped when defined(gb_if_split_control) (the control build
-                // returning the live byte).
-                if IF_READ_SAMPLE_T < 4 { self.if_prev } else { self.irq_packed() }
+                if IF_READ_SAMPLE_T < 4 {
+                    self.if_prev
+                } else {
+                    self.irq_packed()
+                }
             }
             0xFFFF => {
                 self.top_3_ie_bits

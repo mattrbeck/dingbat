@@ -19,7 +19,7 @@ impl Mbc {
                 if self.huc1_ref().ir_mode {
                     // 0xC1 with light, 0xC0 without; there is no IR peer.
                     0xC0u8
-                } else if self.ram.len() > 0 {
+                } else if !self.ram.is_empty() {
                     self.ram[self.mbc_ram_bank_offset(self.huc1_ref().bank_high as usize) + self.mbc_ram_offset(idx)]
                 } else {
                     0xFFu8
@@ -41,7 +41,7 @@ impl Gb {
             0xA000..=0xBFFF => {
                 if cart.huc1().ir_mode {
                     cart.huc1().cart_ir = (val & 1) != 0; // 0x01 emitter on, 0x00 off
-                } else if cart.ram.len() > 0 {
+                } else if !cart.ram.is_empty() {
                     cart.ram_dirty = true;
                     let o = cart.mbc_ram_bank_offset(cart.huc1_ref().bank_high as usize) + cart.mbc_ram_offset(idx);
                     cart.ram[o] = val;

@@ -12,11 +12,11 @@ pub const RTC_STATUS_DEFAULT: u8 = S3511_STATUS_24H;
 
 impl Gba {
     /// Unix seconds the clock runs from: the frozen epoch, or the host clock.
-    pub fn rtc_source_seconds(&mut self) -> i64 {
+    pub fn rtc_source_seconds(&self) -> i64 {
         if self.bus.gpio.rtc.deterministic { self.bus.gpio.rtc.epoch } else { unix_now() }
     }
 
-    pub fn rtc_bias_at(&mut self, source: i64) -> i64 {
+    pub fn rtc_bias_at(&self, source: i64) -> i64 {
         let rtc = &self.bus.gpio.rtc;
         if rtc.bias_set {
             if rtc.bias_host && !rtc.deterministic { local_zone_offset(source) } else { rtc.bias }
@@ -28,17 +28,17 @@ impl Gba {
     }
 
     /// The date/time the chip holds right now, as calendar seconds.
-    pub fn rtc_calendar_now(&mut self) -> i64 {
+    pub fn rtc_calendar_now(&self) -> i64 {
         let src = self.rtc_source_seconds();
         src + self.rtc_bias_at(src)
     }
 
-    pub fn rtc_weekday_of(&mut self, cal: i64) -> isize {
+    pub fn rtc_weekday_of(&self, cal: i64) -> isize {
         (calendar_weekday(cal) + self.bus.gpio.rtc.wday_bias) % 7
     }
 
     /// Whole minutes on the RTC's own clock.
-    pub fn rtc_minutes(&mut self) -> i64 {
+    pub fn rtc_minutes(&self) -> i64 {
         self.rtc_calendar_now().div_euclid(60i64)
     }
 
@@ -67,7 +67,6 @@ impl Gba {
         let was_irq = self.bus.gpio.rtc.irq;
         self.bus.gpio.rtc.status = value & S3511_STATUS_RW_BITS;
         self.bus.gpio.rtc.irq = (self.bus.gpio.rtc.status & 0x08u8) != 0;
-        // PORT: always non-nil (rtc.gba, rtc.gba.scheduler)
         if self.bus.gpio.rtc.irq != was_irq && true && true {
             self.scheduler.clear(etRtcSecond);
             if self.bus.gpio.rtc.irq {
@@ -80,9 +79,7 @@ impl Gba {
 
     /// The clock is battery-backed cart state: persist the new trailer.
     pub fn rtc_mark_battery_dirty(&mut self) {
-        // PORT: always non-nil (rtc.gba, gba.storage); `storage.rtc == rtc` is
-        // the flag (the only RTC there is).
-        if true && true && self.storage.rtc {
+        if self.storage.rtc {
             self.storage.dirty = true;
         }
     }
@@ -144,7 +141,7 @@ impl Gba {
     }
 
     /// The trailer for the clock as it stands now, latched at the source clock.
-    pub fn rtc_trailer_bytes(&mut self) -> [u8; 16] {
+    pub fn rtc_trailer_bytes(&self) -> [u8; 16] {
         let src = self.rtc_source_seconds();
         let cal = src + self.rtc_bias_at(src);
         let wd = self.rtc_weekday_of(cal);
@@ -205,14 +202,13 @@ impl Gba {
         let rtc = &mut self.bus.gpio.rtc;
         rtc.buffer.value = 0;
         for (i, &b) in bytes.iter().enumerate() {
-            rtc.buffer.value = rtc.buffer.value | ((b as u64) << (8 * i));
+            rtc.buffer.value |= (b as u64) << (8 * i);
         }
         rtc.buffer.size = 8 * bytes.len();
         rtc.sio = true;
-        // PORT: dropped when defined(rtc_trace)
     }
 
-    pub fn rtc_written_byte(&mut self, i: usize) -> u8 {
+    pub fn rtc_written_byte(&self, i: usize) -> u8 {
         ((self.bus.gpio.rtc.buffer.value >> (8 * i)) & 0xFFu64) as u8
     }
 
@@ -241,7 +237,6 @@ impl Gba {
     }
 
     pub fn rtc_commit_status(&mut self, value: u8) {
-        // PORT: dropped when defined(rtc_trace)
         let before = self.bus.gpio.rtc.status;
         self.rtc_set_status(value);
         if self.bus.gpio.rtc.status != before {
@@ -289,7 +284,7 @@ impl Gba {
         }
     }
 
-    pub fn new_rtc(&mut self) -> RTC {
+    pub fn new_rtc(&self) -> RTC {
         RTC {
             sck: true, // CS low: the chip sees SCK high
             sio: true,
@@ -303,7 +298,7 @@ impl Gba {
     }
 
     /// What the chip puts on SIO: its data bit while a read runs, else high.
-    pub fn rtc_sio_level(&mut self) -> bool {
+    pub fn rtc_sio_level(&self) -> bool {
         let rtc = &self.bus.gpio.rtc;
         !rtc.cs || rtc.state != rtcReading || rtc.sio
     }
@@ -318,7 +313,6 @@ impl Gba {
             return; // not a command: the next eight bits are
         }
         rtc.reg = ((cmd >> 1) & 7u8) as usize;
-        // PORT: dropped when defined(rtc_trace)
         if rtc.reg == 0 || rtc.reg == 6 {
             // Strobes take no parameter in either direction
             let _ = self.rtc_strobe();
@@ -354,7 +348,7 @@ impl Gba {
                     }
                 } else if rtc_register_bytes(self.bus.gpio.rtc.reg) > 0 {
                     let rtc = &mut self.bus.gpio.rtc;
-                    rtc.buffer.value = rtc.buffer.value | (b << rtc.buffer.size);
+                    rtc.buffer.value |= b << rtc.buffer.size;
                     rtc.buffer.size += 1;
                     if rtc.buffer.size == rtc_register_bytes(rtc.reg) * 8 {
                         self.rtc_execute_write();
@@ -363,7 +357,7 @@ impl Gba {
                 }
                 // ALARM / command 5 / 7: the bits go nowhere and the command stays active
             }
-            _ => {}
+            rtcWaiting | rtcReading | rtcDone => {}
         }
     }
 
@@ -374,7 +368,7 @@ impl Gba {
         }
         let top = rtc.buffer.size.wrapping_sub(1);
         if pulled_low {
-            rtc.buffer.value = rtc.buffer.value & !(1u64 << top);
+            rtc.buffer.value &= !(1u64 << top);
         }
         let o = rtc.buffer.value & 1u64;
         rtc.sio = o != 0;

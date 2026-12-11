@@ -3,16 +3,12 @@
 use super::*;
 use crate::common::timestretch::*;
 
-pub const APU_CHANNELS: usize = 2;
 pub const APU_BUFFER_SIZE: usize = 256;
 pub const APU_SYNC_AHEAD_BYTES: u32 = 2048u32;
 pub const APU_SYNC_BACKSTOP_BYTES: u32 = 16384u32;
 pub const FRAME_SEQ_RATE: isize = 512;
 pub const FRAME_SEQ_PERIOD: isize = CPU_CLOCK_SPEED / FRAME_SEQ_RATE;
 pub const AUDIO_LOWPASS_ALPHA: f32 = 0.90f32;
-
-// PORT: emscripten's `import ../common/web_audio` is
-// `crate::common::web_audio`, called through audio_out_push.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod gba_audio_dump {
@@ -54,7 +50,7 @@ mod gba_audio_dump {
             return Ok(());
         }
         d.claimed = true;
-        if path.len() > 0 {
+        if !path.is_empty() {
             d.file = Some(std::io::BufWriter::new(std::fs::File::create(path)?));
             ON.store(true, Ordering::Relaxed);
             FINE.store(fine, Ordering::Relaxed);
@@ -68,7 +64,6 @@ mod gba_audio_dump {
         }
         let path = std::env::var("DINGBAT_GBA_AUDIO_DUMP").unwrap_or_default();
         let fine = std::env::var("DINGBAT_GBA_AUDIO_DUMP_FINE").unwrap_or_default() == "1";
-        // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
         gba_audio_dump_claim_path(&path, fine).expect("DINGBAT_GBA_AUDIO_DUMP: cannot open");
     }
 
@@ -103,6 +98,7 @@ mod gba_audio_dump {
 pub use gba_audio_dump::*;
 
 impl Gba {
+    #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_apu(&mut self) -> APU {
         let mut result = APU::default();
         result.soundcnt_l = SOUNDCNT_L(0);
@@ -143,16 +139,14 @@ impl Gba {
                 result.owns_audio = false;
             }
         }
-        // PORT: Nim runs these two on the new APU before the caller stores it in
-        // gba.apu; here it is installed for the calls and taken back out (the
-        // caller assigns it straight back).
+        // These two run on the machine: the new APU is installed for the calls and
+        // taken back out (the caller assigns it straight back).
         self.apu = result;
         self.tick_frame_sequencer();
         self.get_sample();
         core::mem::take(&mut self.apu)
     }
 
-    // PORT: Nim `toggle_sync(apu: APU)` (name settled in PORT_NOTES).
     pub fn toggle_sync_apu(&mut self) {
         self.apu.sync = !self.apu.sync;
     }
@@ -182,16 +176,15 @@ impl Gba {
     pub fn ensure_stretch(&mut self) {
         let apu = &mut self.apu;
         if !apu.stretch_engaged {
-            if apu.stretch.is_none() {
-                apu.stretch = Some(Box::new(new_time_stretch()));
-            } else {
-                apu.stretch.as_mut().unwrap().reset();
+            match apu.stretch.as_mut() {
+                None => apu.stretch = Some(Box::new(new_time_stretch())),
+                Some(s) => s.reset(),
             }
             apu.stretch_engaged = true;
         }
     }
 
-    pub fn audio_ahead(&mut self) -> bool {
+    pub fn audio_ahead(&self) -> bool {
         #[cfg(any(feature = "test_harness", target_arch = "wasm32"))]
         {
             let _ = self;
@@ -212,12 +205,11 @@ mod audio_dump {
     // One dump for the process (Nim's global), opened by the first check.
     static AUDIO_DUMP: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
 
-    // PORT: Nim returns the File (nil when off); this returns it locked.
+    // The dump file, locked (None when off).
     pub fn audio_dump_dest() -> Option<MutexGuard<'static, std::fs::File>> {
         let f = AUDIO_DUMP.get_or_init(|| {
             let path = std::env::var("DINGBAT_AUDIO_DUMP").unwrap_or_default();
-            if path.len() > 0 {
-                // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
+            if !path.is_empty() {
                 Some(Mutex::new(std::fs::File::create(&path).expect("DINGBAT_AUDIO_DUMP: cannot open")))
             } else {
                 None
@@ -227,7 +219,7 @@ mod audio_dump {
     }
 
     impl Gba {
-        pub fn audio_queued_bytes(&mut self) -> u32 {
+        pub fn audio_queued_bytes(&self) -> u32 {
             if self.apu.owns_audio { audio_queued() } else { 0 }
         }
     }
@@ -245,7 +237,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn apu_next_step(&mut self) -> CycleCount {
+    pub fn apu_next_step(&self) -> CycleCount {
         let apu = &self.apu;
         let mut result = apu.channel1.next_step;
         if apu.channel2.next_step < result {
@@ -289,15 +281,6 @@ impl Gba {
         self.apu.dma_channels.last_update_cycle[1] -= base as i64;
     }
 
-    pub fn apu_park_steps(&mut self) {
-        self.apu.channel1.next_step = GBA_NO_STEP;
-        self.apu.channel2.next_step = GBA_NO_STEP;
-        self.apu.channel3.next_step = GBA_NO_STEP;
-        self.apu.channel4.next_step = GBA_NO_STEP;
-        self.apu.channel4.div_next = GBA_NO_STEP;
-    }
-
-    // PORT: Nim `timer_overflow(apu: APU; timer)` (name settled in PORT_NOTES).
     pub fn timer_overflow_apu(&mut self, timer: usize) -> bool {
         self.timer_overflow_dma_channels(timer)
     }
@@ -378,8 +361,7 @@ impl Gba {
                 self.apu.stretch_engaged = false;
             }
             if let Some(mut f) = audio_dump_dest() {
-                // PORT: Nim `dump.writeBuffer(addr apu.buffer[0], queue_len * 2)`
-                // (native-endian int16s), then flushFile.
+                // native-endian int16s, then a flush
                 use std::io::Write;
                 let mut bytes: Vec<u8> = Vec::with_capacity(queue_len * 2);
                 for i in 0..queue_len {
@@ -395,15 +377,13 @@ impl Gba {
                 while audio_queued() > APU_SYNC_BACKSTOP_BYTES {
                     audio_wait(1);
                 }
-                // PORT: Nim `audio_put(addr apu.buffer[0], queue_len * sizeof(int16))` (bytes).
                 audio_put_s16(&self.apu.buffer[..queue_len]);
             }
             self.apu.buffer_pos = 0;
         }
     }
 
-    // PORT: no Nim counterpart; the wasm path's `appendAudioSample`, as gb/apu.rs.
-    pub fn audio_out_push(&mut self, left: f32, right: f32) {
+    pub fn audio_out_push(&self, left: f32, right: f32) {
         crate::common::web_audio::append_audio_sample(left, right);
     }
 
@@ -565,16 +545,10 @@ impl Gba {
         let bias = (apu.soundbias.bias_level() as i32) << 1;
         let dac_mask = 0x3FFi32 & !(((1isize << (apu.soundbias.amplitude_resolution() as isize)) - 1) as i32);
         let stopped = self.cpu.stopped;
-        let total_left: i16 = if stopped {
-            0i16
-        } else {
-            ((core::cmp::max(0i32, core::cmp::min(0x3FFi32, psg_left + dma_left + bias)) & dac_mask) - bias) as i16
-        };
-        let total_right: i16 = if stopped {
-            0i16
-        } else {
-            ((core::cmp::max(0i32, core::cmp::min(0x3FFi32, psg_right + dma_right + bias)) & dac_mask) - bias) as i16
-        };
+        let total_left: i16 =
+            if stopped { 0i16 } else { (((psg_left + dma_left + bias).clamp(0, 0x3FF) & dac_mask) - bias) as i16 };
+        let total_right: i16 =
+            if stopped { 0i16 } else { (((psg_right + dma_right + bias).clamp(0, 0x3FF) & dac_mask) - bias) as i16 };
         let emit_left = if stopped { 0.0f32 } else { ((total_left as f32) + fine_left) * 32.0f32 };
         let emit_right = if stopped { 0.0f32 } else { ((total_right as f32) + fine_right) * 32.0f32 };
         #[cfg(not(target_arch = "wasm32"))]
@@ -643,14 +617,13 @@ impl Gba {
         if nr == NR30 {
             result = result | (ch3.wave_ram_bank << 6) | (if ch3.wave_ram_dimension { 0x20u8 } else { 0u8 });
         } else if nr == NR32 {
-            result = result | (if ch3.volume_force { 0x80u8 } else { 0u8 });
+            result |= if ch3.volume_force { 0x80u8 } else { 0u8 };
         }
         result
     }
 
-    // PORT: Nim `[]`(apu: APU; io_addr).
     pub fn apu_read(&mut self, io_addr: u32) -> u8 {
-        if io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH {
+        if (WAVE_RAM_LOW..=WAVE_RAM_HIGH).contains(&io_addr) {
             ch3_wave_read(self, (io_addr - WAVE_RAM_LOW) as isize)
         } else if psg_in_range(io_addr) {
             self.gba_psg_read(io_addr)
@@ -669,7 +642,7 @@ impl Gba {
                         | (if apu.channel2.enabled { 0b0010u8 } else { 0u8 })
                         | (if apu.channel1.enabled { 0b0001u8 } else { 0u8 })
                 }
-                0x85 | 0x86 | 0x87 => 0u8,
+                0x85..=0x87 => 0u8,
                 0x88..=0x89 => read(self.apu.soundbias, (io_addr & 1) as usize),
                 0x8A | 0x8B => 0u8,
                 _ => self.read_open_bus_value(io_addr),
@@ -677,11 +650,10 @@ impl Gba {
         }
     }
 
-    // PORT: Nim `[]=`(apu: APU; io_addr; value).
     pub fn apu_write(&mut self, io_addr: u32, value: u8) {
         if !(self.apu.sound_enabled
-            || (io_addr >= 0x82 && io_addr <= 0x89)
-            || (io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH))
+            || (0x82..=0x89).contains(&io_addr)
+            || (WAVE_RAM_LOW..=WAVE_RAM_HIGH).contains(&io_addr))
         {
             return;
         }
@@ -703,7 +675,7 @@ impl Gba {
             if nr >= 0 {
                 psg_write_reg(self, nr, value);
             }
-        } else if io_addr >= WAVE_RAM_LOW && io_addr <= WAVE_RAM_HIGH {
+        } else if (WAVE_RAM_LOW..=WAVE_RAM_HIGH).contains(&io_addr) {
             ch3_wave_write(self, (io_addr - WAVE_RAM_LOW) as isize, value);
         } else if dma_channels_in_range(io_addr) {
             self.dma_channels_write(io_addr, value);

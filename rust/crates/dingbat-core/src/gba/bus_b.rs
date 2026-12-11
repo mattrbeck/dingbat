@@ -1,3 +1,14 @@
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(
+    clippy::assign_op_pattern,
+    clippy::collapsible_if,
+    clippy::collapsible_match,
+    clippy::manual_range_contains,
+    clippy::manual_range_patterns,
+    clippy::manual_rotate
+)]
+
 use super::*;
 
 // Port of bus.nim lines 1032-1994 (from "Instruction-fetch fast path"; lines
@@ -37,7 +48,6 @@ impl Gba {
                 if (self.bus.sync_bits & SB_SWAP) != 0 {
                     return false;
                 }
-                // PORT: `fetch_ptr = ew_ptr`: the buffer ew_ptr points at
                 self.bus.fetch_buf = if self.bus.ewram_off { FetchBuf::WramChip } else { FetchBuf::WramBoard };
                 self.bus.fetch_mask = self.bus.ew_mask;
             }
@@ -67,9 +77,6 @@ impl Gba {
 knob!(OBUS_LEAD: isize = 0);
 knob!(OBUS_BOUNDARY_HALF: bool = true);
 
-// PORT: dropped when defined(obuslatchdbg) and when defined(obuslatch)
-// (obus_stamp, obus_drive_word, obus_drive_half).
-
 impl Gba {
     /// A gamepak fetch off the hot stream, entered as a tail call so the hot
     /// and on-chip fetches need no stack frame.
@@ -92,7 +99,6 @@ impl Gba {
     pub fn fetch_half_cached(&mut self, address: u32, page: u32) -> u16 {
         if page >= 0x8 {
             if self.bus.rom_hot && address == self.bus.rom_next_addr {
-                // PORT: dropped when defined(fetchprof) / defined(pftrace)
                 if PF_WAIT_UNDER_BURST {
                     if self.bus.prefetch_on {
                         self.bus.pf_wait_from = self.bus_now();
@@ -216,7 +222,6 @@ impl Gba {
 
     #[inline]
     pub fn catch_up(&mut self) {
-        // PORT: `let s = bus.sched`: gba.scheduler
         if self.scheduler.dispatching {
             return;
         }
@@ -308,24 +313,25 @@ impl Gba {
 }
 
 // -d:biosdrvtrace, for tests/biosdrv_probe.nim: every CPU/DMA access.
-// bdWatch and bdWatchRead are no-ops without the feature, as in Nim.
+// bd_watch and bd_watch_read are no-ops without the feature, as in Nim.
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
-    // PORT: a Nim closure over the machine is a fn that is handed it.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
     pub static bdMemHook: core::cell::Cell<Option<fn(&mut Gba, u32, isize, u32)>> = const { core::cell::Cell::new(None) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
     pub static bdReadHook: core::cell::Cell<Option<fn(&mut Gba, u32, isize)>> = const { core::cell::Cell::new(None) };
 }
 impl Gba {
     #[cfg(feature = "biosdrvtrace")]
     #[inline(always)]
-    pub fn bdWatch(&mut self, a: u32, w: isize, v: u32) {
+    pub fn bd_watch(&mut self, a: u32, w: isize, v: u32) {
         if let Some(h) = bdMemHook.with(|c| c.get()) {
             h(self, a, w, v);
         }
     }
     #[cfg(feature = "biosdrvtrace")]
     #[inline(always)]
-    pub fn bdWatchRead(&mut self, a: u32, w: isize) {
+    pub fn bd_watch_read(&mut self, a: u32, w: isize) {
         if let Some(h) = bdReadHook.with(|c| c.get()) {
             h(self, a, w);
         }
@@ -418,13 +424,13 @@ impl Gba {
             return gba_testbus_read.with(|h| h.get()).unwrap()(self, 1, 1, address) as u8;
         }
         #[cfg(feature = "biosdrvtrace")]
-        self.bdWatchRead(address, 1);
+        self.bd_watch_read(address, 1);
         self.rom_cool();
         let cost = self.access_cycles(address, false, false);
         self.bus.cycles += cost;
         if bus_page(address) == 0x4 {
             if !self.bus.dma_active {
-                load_sync!(self, address, cost, (if self.bus.ldrsh_odd { 2 } else { 1 }), {
+                load_sync!(self, address, cost, if self.bus.ldrsh_odd { 2 } else { 1 }, {
                     let v = self.read_byte_internal(address);
                     self.io_loaded(address, v)
                 });
@@ -433,13 +439,7 @@ impl Gba {
             }
         } else if self.bus.sync_bits != 0 {
             if !self.bus.dma_active {
-                load_sync!(
-                    self,
-                    address,
-                    cost,
-                    (if self.bus.ldrsh_odd { 2 } else { 1 }),
-                    self.read_byte_mapped(address)
-                );
+                load_sync!(self, address, cost, if self.bus.ldrsh_odd { 2 } else { 1 }, self.read_byte_mapped(address));
             }
             if address < 0x04000000u32 && (self.bus.sync_bits & SB_SWAP) != 0 {
                 return self.swap_read_byte(address);
@@ -455,7 +455,7 @@ impl Gba {
             return gba_testbus_read.with(|h| h.get()).unwrap()(self, 1, 2, address) as u16;
         }
         #[cfg(feature = "biosdrvtrace")]
-        self.bdWatchRead(address, 2);
+        self.bd_watch_read(address, 2);
         self.rom_cool();
         let cost = self.access_cycles(address, false, false);
         self.bus.cycles += cost;
@@ -516,10 +516,10 @@ impl Gba {
         self.bus.sd_tw_tail[o] = e;
     }
 
-    pub fn sd_tw_word(&mut self, address: u32, word: u32) -> u32 {
+    pub fn sd_tw_word(&self, address: u32, word: u32) -> u32 {
         let mut result = word;
         let now = self.bus_now();
-        // PORT: `when CycleCount is uint32` (wasm32) / else
+        // CycleCount is u32 on wasm32: the difference wraps there
         let dt: i64 = if core::mem::size_of::<CycleCount>() == 4 {
             (now - self.bus.sd_tw_start) as i32 as i64
         } else {
@@ -553,7 +553,7 @@ impl Gba {
             return gba_testbus_read.with(|h| h.get()).unwrap()(self, 1, 4, address);
         }
         #[cfg(feature = "biosdrvtrace")]
-        self.bdWatchRead(address, 4);
+        self.bd_watch_read(address, 4);
         self.rom_cool();
         let cost = self.access_cycles(address, true, false);
         self.bus.cycles += cost;
@@ -785,7 +785,7 @@ impl Gba {
             return;
         }
         #[cfg(feature = "biosdrvtrace")]
-        self.bdWatch(address, 1, value as u32);
+        self.bd_watch(address, 1, value as u32);
         if self.bus.track_changes {
             self.note_store(address, 1, value as u32);
         }
@@ -826,7 +826,7 @@ impl Gba {
             return;
         }
         #[cfg(feature = "biosdrvtrace")]
-        self.bdWatch(address, 2, value as u32);
+        self.bd_watch(address, 2, value as u32);
         if self.bus.track_changes {
             self.note_store(address, 2, value as u32);
         }
@@ -861,7 +861,7 @@ impl Gba {
             return;
         }
         #[cfg(feature = "biosdrvtrace")]
-        self.bdWatch(address, 4, value);
+        self.bd_watch(address, 4, value);
         if self.bus.track_changes {
             self.note_store(address, 4, value);
         }
@@ -888,11 +888,6 @@ impl Gba {
         self.write_word_internal(address, value);
     }
 
-    /// Nim `` `[]=`(bus, address, value: uint32) ``: writes a WORD.
-    pub fn write_byte_u32(&mut self, address: u32, value: u32) {
-        self.write_word(address, value);
-    }
-
     pub fn read_half_rotate(&mut self, address: u32) -> u32 {
         let half = self.read_half(address) as u32;
         let bits = (address & 1) * 8;
@@ -916,7 +911,7 @@ impl Gba {
         (word >> bits) | (word << (32 - bits))
     }
 
-    pub fn code_home(&mut self, pc: u32) -> u32 {
+    pub fn code_home(&self, pc: u32) -> u32 {
         let mut result = bits_range(pc, 24, 27);
         if pc < 0x04000000u32 && (self.bus.sync_bits & SB_SWAP) != 0 {
             result = result ^ 2;
@@ -958,8 +953,6 @@ impl Gba {
     }
 
     pub fn read_open_bus_word(&mut self, address: u32) -> u32 {
-        // PORT: log("Reading open bus ...") is a no-op unless -d:log
-        // PORT: dropped when defined(obuslatch) / defined(obuslatchdbg)
         if self.bus.dma_active {
             if DMA_READS_CPU_BUS {
                 if self.bus.dma_bus_fresh {
@@ -979,7 +972,6 @@ impl Gba {
         if !self.scheduler.dispatching {
             self.catch_up();
         }
-        // PORT: dropped when defined(obusdbg)
         if self.bus.dma_has_run && self.bus.dma_request_at > fetch_start && self.bus.dma_request_at <= read_start {
             return self.bus.dma_open_bus;
         }

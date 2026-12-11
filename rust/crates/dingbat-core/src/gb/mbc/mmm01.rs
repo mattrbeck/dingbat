@@ -36,7 +36,7 @@ impl Mbc {
         let c = self.mmm01_ref();
         let mut low = c.rom_bank_low as usize;
         if (low & !(c.rom_bank_mask as usize) & 0x1F) == 0 {
-            low = low | 1;
+            low |= 1;
         }
         let mid = if c.multiplex { c.ram_bank_low as usize } else { c.rom_bank_mid as usize };
         low | (mid << 5) | ((c.rom_bank_high as usize) << 7)
@@ -78,14 +78,11 @@ impl Mbc {
                 let bank = if self.mmm01_ref().mapped { self.mmm01_high_bank() } else { self.mmm01_menu_bank() + 1 };
                 self.rom[self.mmm01_rom_offset(bank) + mbc_rom_offset(idx)]
             }
-            0xA000..=0xBFFF => {
+            0xA000..=0xBFFF
                 // RAM access while unmapped is unknown; only the enable gates.
-                if self.mmm01_ref().ram_enabled && self.ram.len() > 0 {
+                if self.mmm01_ref().ram_enabled && !self.ram.is_empty() => {
                     self.ram[self.mbc_ram_bank_offset(self.mmm01_ram_bank()) + self.mbc_ram_offset(idx)]
-                } else {
-                    0xFFu8
                 }
-            }
             _ => 0xFFu8,
         }
     }
@@ -141,12 +138,10 @@ impl Gb {
                     c.multiplex = (val & 0x40) != 0;
                 }
             }
-            0xA000..=0xBFFF => {
-                if cart.mmm01().ram_enabled && cart.ram.len() > 0 {
-                    cart.ram_dirty = true;
-                    let o = cart.mbc_ram_bank_offset(cart.mmm01_ram_bank()) + cart.mbc_ram_offset(idx);
-                    cart.ram[o] = val;
-                }
+            0xA000..=0xBFFF if cart.mmm01().ram_enabled && !cart.ram.is_empty() => {
+                cart.ram_dirty = true;
+                let o = cart.mbc_ram_bank_offset(cart.mmm01_ram_bank()) + cart.mbc_ram_offset(idx);
+                cart.ram[o] = val;
             }
             _ => {}
         }

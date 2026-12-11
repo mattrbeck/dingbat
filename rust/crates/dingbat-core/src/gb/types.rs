@@ -1,28 +1,27 @@
 //! gb.nim's type section: every GB type, and the machine `Gb` (Nim `GB`).
 
 use super::*;
-use crate::common::psg::*;
 
 use core::ops::{Deref, DerefMut};
 
 // ---- Cartridge / MBC ----
 
 nim_enum! {
-    pub enum CgbFlag { cgbNone, cgbSupport, cgbExclusive }
+    pub enum CgbFlag { None, Support, Exclusive }
 }
-pub use CgbFlag::*;
 
 nim_enum! {
-    pub enum GbDmaBus { dbNone, dbExternal, dbVideo, dbWram }
+    pub enum GbDmaBus { None, External, Video, Wram }
 }
-pub use GbDmaBus::*;
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum GbBootModel { bmDmg0, bmDmgABC, bmMgb, bmSgb, bmSgb2, bmCgb0, bmCgbABCDE, bmAgb }
 }
 pub use GbBootModel::*;
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum GbRevision {
         grDmg0, grDmgABC, grMgb, grSgb, grSgb2,
         grCgb0, grCgbAB, grCgbC, grCgbD, grCgbE,
@@ -32,9 +31,8 @@ nim_enum! {
 pub use GbRevision::*;
 
 nim_enum! {
-    pub enum GbUnusableRegion { urZero, urRamMasked, urRamPlain, urNibbleEcho }
+    pub enum GbUnusableRegion { Zero, RamMasked, RamPlain, NibbleEcho }
 }
-pub use GbUnusableRegion::*;
 
 #[derive(Clone, Copy, Default)]
 pub struct GbQuirks {
@@ -57,7 +55,6 @@ pub struct GbQuirks {
 }
 
 /// Nim `Mbc` and its subtypes: the base fields, then the subtype's own in `kind`.
-/// PORT: Nim's `gb_ref` back-reference is gone (PORTING.md rule 3).
 #[derive(Clone, Default)]
 pub struct Mbc {
     pub rom_identity: u32,
@@ -75,7 +72,6 @@ pub struct Mbc {
     pub kind: MbcKind,
 }
 
-/// PORT: `MbcRom` has no fields of its own, so it is the unit variant `Rom`.
 #[derive(Clone, Default)]
 pub enum MbcKind {
     #[default]
@@ -271,7 +267,6 @@ pub struct PocketCamera {
     pub regs_mapped: bool,
     pub regs: [u8; 0x36],
     pub capture_cycles_left: isize,
-    // PORT: Nim `proc(x, y: int): uint8` closure; a plain fn pointer here.
     pub sensor: Option<fn(isize, isize) -> u8>,
 }
 
@@ -449,7 +444,6 @@ pub struct SgbState {
     pub packets_locked: bool,
     pub players: u8,
     pub cur_player: u8,
-    // PORT: dropped when defined(sgb_trace) (trace_watch)
 }
 
 impl Default for SgbState {
@@ -584,7 +578,7 @@ pub struct GbPpu {
     pub stat_if_m0: bool,
     pub stat_if_m0_rise: bool,
     pub dots_since_frame: i32,
-    // PORT: Nim's `sgb_pal` / `sgb_attr` are raw pointers into `gb.sgb.pal` /
+    // Nim's `sgb_pal` / `sgb_attr` are raw pointers into `gb.sgb.pal` /
     // `gb.sgb.attr`. Here they are flags, true where Nim's pointer is non-nil;
     // read the tables through `gb.sgb`.
     pub sgb_pal: bool,
@@ -673,9 +667,8 @@ impl Default for GbPpu {
 }
 
 nim_enum! {
-    pub enum FetchStage { fsSleep, fsGetTile, fsGetTileDataLow, fsGetTileDataHigh, fsPushPixel }
+    pub enum FetchStage { Sleep, GetTile, GetTileDataLow, GetTileDataHigh, PushPixel }
 }
-pub use FetchStage::*;
 
 #[derive(Clone, Default)]
 pub struct GbFifoPpu {
@@ -912,9 +905,9 @@ impl Default for GbMemory {
             vdma_bus_hold: false,
             next_dma_counter: 0,
             dma_busy: false,
-            dma_bus: dbNone,
+            dma_bus: GbDmaBus::None,
             dma_latch: 0,
-            dma_drive: DriveTristate,
+            dma_drive: DmaDrive::Tristate,
             dma_openbus: false,
             requested_speed_switch: false,
             current_speed: 0,
@@ -924,8 +917,7 @@ impl Default for GbMemory {
 
 // ---- The machine ----
 
-/// Nim `GB = ref object of EmuObj`. PORT: `EmuObj` has no fields, so there is
-/// no `base`. `fifo_ppu` (a second name for `ppu` in Nim) does not exist:
+/// The machine. `fifo_ppu` (a second name for `ppu` in Nim) does not exist:
 /// write `gb.ppu`.
 #[derive(Clone, Default)]
 pub struct Gb {
@@ -961,7 +953,6 @@ pub struct Gb {
     pub apu: GbApu,
     pub sgb: Option<Box<SgbState>>,
     pub cheats: Option<Box<crate::common::cheats::CheatEngine>>,
-    // PORT: `cheat_hooks: MemHooks` omitted: its closures capture the machine.
     pub hdma_wake_dot: i32,
     pub m1_early: bool,
     pub vbl_early: bool,
@@ -995,7 +986,7 @@ pub struct Gb {
     pub lyc_stop_saved: i32,
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
-    // PORT: the front ends' ReplayMute (online_link.nim mute_replays wraps
+    // the front ends' ReplayMute (online_link.nim mute_replays wraps
     // scheduler.dispatch, which holds no closure here): while set, an APU
     // sample leaves the audio queue alone. Set only by a rollback session
     // with `mute_replays` (gb/rollback.rs), for its replays. Not saved.
@@ -1009,7 +1000,7 @@ impl SchedHost for Gb {
     }
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
-        // PORT: online_link.nim mute_replays' dispatch wrapper.
+        // online_link.nim mute_replays' dispatch wrapper.
         if kind == etAPUSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;

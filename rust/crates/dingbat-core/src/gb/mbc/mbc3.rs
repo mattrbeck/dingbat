@@ -62,16 +62,16 @@ impl Mbc {
             0xA000..=0xBFFF => {
                 let ram_bank_num = self.mbc3_ref().ram_bank_num;
                 if ram_bank_num <= self.mbc3_ram_bank_top() {
-                    if self.mbc3_ref().ram_enabled && self.ram.len() > 0 {
+                    if self.mbc3_ref().ram_enabled && !self.ram.is_empty() {
                         self.ram[self.mbc_ram_bank_offset(ram_bank_num as usize) + self.mbc_ram_offset(idx)]
                     } else {
                         0xFFu8
                     }
-                } else if ram_bank_num >= 0x08 && ram_bank_num <= 0x0C {
+                } else if (0x08..=0x0C).contains(&ram_bank_num) {
                     if self.mbc3_ref().has_rtc && self.mbc3_ref().ram_enabled {
-                        const masks: [u8; 5] = [0x3Fu8, 0x3F, 0x1F, 0xFF, 0xC1];
+                        const MASKS: [u8; 5] = [0x3Fu8, 0x3F, 0x1F, 0xFF, 0xC1];
                         let reg = (ram_bank_num - 8) as usize;
-                        self.mbc3_ref().rtc_latched[reg] & masks[reg]
+                        self.mbc3_ref().rtc_latched[reg] & MASKS[reg]
                     } else {
                         0xFFu8
                     }
@@ -118,17 +118,18 @@ impl Gb {
                 let ram_bank_num = self.cartridge.mbc3().ram_bank_num;
                 if ram_bank_num <= self.cartridge.mbc3_ram_bank_top() {
                     let cart = &mut self.cartridge;
-                    if cart.mbc3().ram_enabled && cart.ram.len() > 0 {
+                    if cart.mbc3().ram_enabled && !cart.ram.is_empty() {
                         cart.ram_dirty = true;
                         let o =
                             cart.mbc_ram_bank_offset(cart.mbc3_ref().ram_bank_num as usize) + cart.mbc_ram_offset(idx);
                         cart.ram[o] = val;
                     }
-                } else if ram_bank_num >= 0x08 && ram_bank_num <= 0x0C {
-                    if self.cartridge.mbc3().has_rtc && self.cartridge.mbc3().ram_enabled {
-                        let reg = (self.cartridge.mbc3().ram_bank_num - 8) as usize;
-                        self.rtc_write(reg, val);
-                    }
+                } else if (0x08..=0x0C).contains(&ram_bank_num)
+                    && self.cartridge.mbc3().has_rtc
+                    && self.cartridge.mbc3().ram_enabled
+                {
+                    let reg = (self.cartridge.mbc3().ram_bank_num - 8) as usize;
+                    self.rtc_write(reg, val);
                 }
             }
             _ => {}

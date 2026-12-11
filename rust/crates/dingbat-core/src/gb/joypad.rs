@@ -44,8 +44,11 @@ impl Gb {
             | j.joypad_lines();
         // SGB multiplayer: with both groups deselected the low nibble is the
         // current player's joypad ID.
-        if self.sgb.is_some() && !j.button_keys && !j.direction_keys {
-            result = (result & 0xF0u8) | (0x0Fu8 - self.sgb.as_ref().unwrap().cur_player);
+        if let Some(sgb) = self.sgb.as_ref()
+            && !j.button_keys
+            && !j.direction_keys
+        {
+            result = (result & 0xF0u8) | (0x0Fu8 - sgb.cur_player);
         }
         result
     }
@@ -60,7 +63,7 @@ impl Gb {
         self.joypad_update();
     }
 
-    // PORT: Nim's `handle_input(j: GbJoypad; gb: GB; ...)`; renamed because the
+    // Nim's `handle_input(j: GbJoypad; gb: GB; ...)`; renamed because the
     // machine-level `handle_input(gb, inp, pressed)` method (gb.nim) has the same
     // Rust signature.
     pub fn handle_input_joypad(&mut self, inp: Input, pressed: bool) {
@@ -86,8 +89,11 @@ impl Gb {
 thread_local! {
     // Run from the scheduler's etHandleInput and, with `stopped`, once per
     // step of STOP mode.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_harness_input: core::cell::Cell<Option<fn(&mut Gb, bool)>> = const { core::cell::Cell::new(None) };
     // Opcodes whose fetch calls gb_harness_op: Nim `set[uint8]`, bit = opcode.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_harness_ops: core::cell::Cell<[u64; 4]> = const { core::cell::Cell::new([0u64; 4]) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_harness_op: core::cell::Cell<Option<fn(&mut Gb, u8)>> = const { core::cell::Cell::new(None) };
 }

@@ -49,13 +49,13 @@ impl Mbc {
                 // read the addressed nibble, then step the address on
                 let c = self.huc3();
                 c.response = c.regs[c.access_addr as usize];
-                c.access_addr = c.access_addr + 1; // 8 bits wide: 0xFF wraps to 0
+                c.access_addr += 1; // 8 bits wide: 0xFF wraps to 0
             }
             3 => {
                 // write the addressed nibble, then step the address on
                 let c = self.huc3();
                 c.regs[c.access_addr as usize] = arg;
-                c.access_addr = c.access_addr + 1;
+                c.access_addr += 1;
                 self.ram_dirty = true;
             }
             4 => {
@@ -78,12 +78,8 @@ impl Mbc {
             0x0C => 0x80u8 | (c.mailbox & 0x70) | (c.response & 0x0F),
             0x0D => 0x80u8 | (c.mailbox & 0x7C) | 1u8,
             0x0E => 0xC0u8, // IR, as HuC1
-            0x00 | 0x0A => {
-                if self.ram.len() > 0 {
-                    self.ram[self.mbc_ram_bank_offset(c.ram_bank_num as usize) + self.mbc_ram_offset(idx)]
-                } else {
-                    0xFFu8
-                }
+            0x00 | 0x0A if !self.ram.is_empty() => {
+                self.ram[self.mbc_ram_bank_offset(c.ram_bank_num as usize) + self.mbc_ram_offset(idx)]
             }
             _ => 0xFFu8, // 0xB is write-only, every other mode reads open bus
         }
@@ -148,7 +144,7 @@ impl Gb {
                 if cart.huc3_window_write(val) {
                     return;
                 }
-                if cart.huc3().mode == 0x0A && cart.ram.len() > 0 {
+                if cart.huc3().mode == 0x0A && !cart.ram.is_empty() {
                     cart.ram_dirty = true;
                     let o = cart.mbc_ram_bank_offset(cart.huc3_ref().ram_bank_num as usize) + cart.mbc_ram_offset(idx);
                     cart.ram[o] = val;

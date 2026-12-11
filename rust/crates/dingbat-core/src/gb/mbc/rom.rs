@@ -22,15 +22,12 @@ impl Mbc {
 impl Gb {
     pub fn rom_write(&mut self, idx: u16, val: u8) {
         let cart = &mut self.cartridge;
-        match idx {
-            0xA000..=0xBFFF => {
-                let off = (idx - 0xA000) as usize;
-                if off < cart.ram.len() {
-                    cart.ram_dirty = true;
-                    cart.ram[off] = val;
-                }
+        if let 0xA000..=0xBFFF = idx {
+            let off = (idx - 0xA000) as usize;
+            if off < cart.ram.len() {
+                cart.ram_dirty = true;
+                cart.ram[off] = val;
             }
-            _ => {}
         }
     }
 }

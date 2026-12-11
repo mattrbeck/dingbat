@@ -45,7 +45,7 @@ pub fn days_in_month(year: isize, month: isize) -> isize {
     }
 }
 
-// PORT: Nim goes through std/times (`dateTime(..., zone = utc()).toTime
+// Nim goes through std/times (`dateTime(..., zone = utc()).toTime
 // .toUnix` and `utc(fromUnix(s))`); these two are that conversion for the
 // proleptic Gregorian calendar, which is what std/times uses.
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
@@ -99,19 +99,20 @@ pub fn calendar_weekday(s: i64) -> isize {
     from_calendar_seconds(s).weekday
 }
 
-/// PORT: std Rust cannot read the host's time zone. Nim's
+/// Rust's std cannot read the host's time zone. Nim's
 /// `local_zone_offset` asks std/times; here a host installs a hook
 /// (unix seconds -> seconds to add for local civil time). None = UTC (0).
 /// Process-wide: a core on any thread sees the hook its host installed.
-static LOCAL_ZONE_OFFSET_HOOK: RwLock<Option<fn(i64) -> i64>> = RwLock::new(None);
+type ZoneOffsetHook = fn(i64) -> i64;
+static LOCAL_ZONE_OFFSET_HOOK: RwLock<Option<ZoneOffsetHook>> = RwLock::new(None);
 
-/// PORT: installs (or with None removes) the host's UTC-offset hook.
-pub fn set_local_zone_offset_hook(f: Option<fn(i64) -> i64>) {
+/// Installs (or with None removes) the host's UTC-offset hook.
+pub fn set_local_zone_offset_hook(f: Option<ZoneOffsetHook>) {
     *LOCAL_ZONE_OFFSET_HOOK.write().unwrap_or_else(|e| e.into_inner()) = f;
 }
 
 pub fn local_zone_offset(unix: i64) -> i64 {
-    // PORT: through the host hook; 0 (UTC) when none is installed.
+    // through the host hook; 0 (UTC) when none is installed.
     let hook = *LOCAL_ZONE_OFFSET_HOOK.read().unwrap_or_else(|e| e.into_inner());
     match hook {
         Some(f) => f(unix),
@@ -142,9 +143,9 @@ pub fn datetime_registers(s: i64, weekday: isize, status: u8) -> [u8; 7] {
 pub fn written_hour(raw: u8, status: u8) -> isize {
     let h = from_bcd(raw & 0x3F);
     if (status & S3511_STATUS_24H) != 0 {
-        if h < 0 || h > 23 { 0 } else { h }
+        if !(0..=23).contains(&h) { 0 } else { h }
     } else {
-        let base = if h < 0 || h > 11 { 0 } else { h };
+        let base = if !(0..=11).contains(&h) { 0 } else { h };
         if (raw & 0x80) != 0 { base + 12 } else { base }
     }
 }
@@ -163,11 +164,11 @@ pub fn normalize_datetime(
         year = 0;
     }
     let mut month = from_bcd(month_b & 0x1F);
-    if month < 1 || month > 12 {
+    if !(1..=12).contains(&month) {
         month = 1;
     }
     let mut day = from_bcd(day_b & 0x3F);
-    if day < 1 || day > 31 {
+    if !(1..=31).contains(&day) {
         day = 1;
     }
     let mut weekday = (weekday_b & 0x07) as isize;
@@ -175,11 +176,11 @@ pub fn normalize_datetime(
         weekday = 0;
     }
     let mut minute = from_bcd(minute_b & 0x7F);
-    if minute < 0 || minute > 59 {
+    if !(0..=59).contains(&minute) {
         minute = 0;
     }
     let mut second = from_bcd(second_b & 0x7F);
-    if second < 0 || second > 59 {
+    if !(0..=59).contains(&second) {
         second = 59;
     }
     let mut full_year = 2000 + year;
@@ -203,7 +204,7 @@ pub fn trailer_offset(file_len: isize) -> isize {
 
 pub fn trailer_hour(raw: u8) -> isize {
     let h = from_bcd(raw & 0x3F);
-    if h < 0 || h > 23 {
+    if !(0..=23).contains(&h) {
         return -1;
     }
     if (raw & 0x80) != 0 && h < 12 { h + 12 } else { h }
@@ -221,15 +222,12 @@ pub fn parse_trailer(t: &[u8], clock: &mut TrailerClock) -> bool {
     let minute = from_bcd(t[5]);
     let second = from_bcd(t[6]);
     if year < 0
-        || month < 1
-        || month > 12
+        || !(1..=12).contains(&month)
         || day < 1
         || weekday > 6
         || hour < 0
-        || minute < 0
-        || minute > 59
-        || second < 0
-        || second > 59
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
     {
         return false;
     }
@@ -238,7 +236,7 @@ pub fn parse_trailer(t: &[u8], clock: &mut TrailerClock) -> bool {
     }
     let mut latch = 0u64;
     for i in 0..8 {
-        latch = latch | ((t[8 + i] as u64) << (8 * i));
+        latch |= (t[8 + i] as u64) << (8 * i);
     }
     if latch == 0 || latch >= MAX_PLAUSIBLE_LATCH as u64 {
         return false;

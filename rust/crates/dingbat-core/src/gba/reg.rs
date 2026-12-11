@@ -1,9 +1,8 @@
 //! Port of `src/dingbat/gba/reg.nim`'s procs. Its types (CpuMode and the
 //! bitfield registers) are in types.rs.
 //!
-//! PORT: `read`/`write` are overloaded over GbaReg16, BGREF and
-//! uint16/uint32 in Nim; here they are one generic pair over `RegBytes`.
-//! `num` (BGAFF and BGREF) and `layer_target` are methods on the register.
+//! `read`/`write` are one generic pair over `RegBytes`. `num` (BGAFF and BGREF)
+//! and `layer_target` are methods on the register.
 
 use super::*;
 

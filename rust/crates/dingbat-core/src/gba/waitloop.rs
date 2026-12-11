@@ -1,51 +1,55 @@
 //! Port of `src/dingbat/gba/waitloop.nim`: waitloop detection. The CPU had a
 //! `gba` back-reference, so the procs that took it take the machine.
 
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(clippy::assign_op_pattern, clippy::manual_range_contains)]
+
 use super::*;
 
 pub fn build_waitloop_lut() -> Vec<WLInstrKind> {
-    let mut result = vec![wlLongBranchLink; 256];
+    let mut result = vec![WLInstrKind::LongBranchLink; 256];
     for idx in 0..256usize {
         result[idx] = if (idx & 0b11110000) == 0b11110000 {
-            wlLongBranchLink
+            WLInstrKind::LongBranchLink
         } else if (idx & 0b11111000) == 0b11100000 {
-            wlUnconditionalBranch
+            WLInstrKind::UnconditionalBranch
         } else if (idx & 0b11111111) == 0b11011111 {
-            wlSoftwareInterrupt
+            WLInstrKind::SoftwareInterrupt
         } else if (idx & 0b11110000) == 0b11010000 {
-            wlConditionalBranch
+            WLInstrKind::ConditionalBranch
         } else if (idx & 0b11110000) == 0b11000000 {
-            wlMultipleLoadStore
+            WLInstrKind::MultipleLoadStore
         } else if (idx & 0b11110110) == 0b10110100 {
-            wlPushPopRegisters
+            WLInstrKind::PushPopRegisters
         } else if (idx & 0b11111111) == 0b10110000 {
-            wlAddOffsetToStackPointer
+            WLInstrKind::AddOffsetToStackPointer
         } else if (idx & 0b11110000) == 0b10100000 {
-            wlLoadAddress
+            WLInstrKind::LoadAddress
         } else if (idx & 0b11110000) == 0b10010000 {
-            wlSpRelativeLoadStore
+            WLInstrKind::SpRelativeLoadStore
         } else if (idx & 0b11110000) == 0b10000000 {
-            wlLoadStoreHalfword
+            WLInstrKind::LoadStoreHalfword
         } else if (idx & 0b11100000) == 0b01100000 {
-            wlLoadStoreImmediateOffset
+            WLInstrKind::LoadStoreImmediateOffset
         } else if (idx & 0b11110010) == 0b01010010 {
-            wlLoadStoreSignExtended
+            WLInstrKind::LoadStoreSignExtended
         } else if (idx & 0b11110010) == 0b01010000 {
-            wlLoadStoreRegisterOffset
+            WLInstrKind::LoadStoreRegisterOffset
         } else if (idx & 0b11111000) == 0b01001000 {
-            wlPcRelativeLoad
+            WLInstrKind::PcRelativeLoad
         } else if (idx & 0b11111100) == 0b01000100 {
-            wlHighRegBranchExchange
+            WLInstrKind::HighRegBranchExchange
         } else if (idx & 0b11111100) == 0b01000000 {
-            wlAluOperations
+            WLInstrKind::AluOperations
         } else if (idx & 0b11100000) == 0b00100000 {
-            wlMoveCompareAddSubtract
+            WLInstrKind::MoveCompareAddSubtract
         } else if (idx & 0b11111000) == 0b00011000 {
-            wlAddSubtract
+            WLInstrKind::AddSubtract
         } else if (idx & 0b11100000) == 0b00000000 {
-            wlMoveShiftedRegister
+            WLInstrKind::MoveShiftedRegister
         } else {
-            wlUnimplemented
+            WLInstrKind::Unimplemented
         };
     }
     result
@@ -53,12 +57,14 @@ pub fn build_waitloop_lut() -> Vec<WLInstrKind> {
 
 pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
     match kind {
-        wlPcRelativeLoad => {
+        WLInstrKind::PcRelativeLoad => {
             let rd = bits_range(instr, 8, 10);
             Some(WLParsed { read_only: true, read_bits: 0, write_bits: 1u16 << rd })
         }
-        wlConditionalBranch => Some(WLParsed { read_only: true, read_bits: 1u16 << 15, write_bits: 1u16 << 15 }),
-        wlMultipleLoadStore => {
+        WLInstrKind::ConditionalBranch => {
+            Some(WLParsed { read_only: true, read_bits: 1u16 << 15, write_bits: 1u16 << 15 })
+        }
+        WLInstrKind::MultipleLoadStore => {
             let load = bit(instr, 11);
             let rb = bits_range(instr, 8, 10);
             let list = bits_range(instr, 0, 7);
@@ -79,7 +85,7 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
             }
             Some(WLParsed { read_only: load, read_bits: read_b, write_bits: write_b })
         }
-        wlLoadStoreHalfword => {
+        WLInstrKind::LoadStoreHalfword => {
             let load = bit(instr, 11);
             let rb = bits_range(instr, 3, 5);
             let rd = bits_range(instr, 0, 2);
@@ -90,7 +96,7 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
             let write_b: u16 = if load { 1u16 << rd } else { 0u16 };
             Some(WLParsed { read_only: load, read_bits: read_b, write_bits: write_b })
         }
-        wlLoadStoreImmediateOffset => {
+        WLInstrKind::LoadStoreImmediateOffset => {
             let load = bit(instr, 11);
             let rb = bits_range(instr, 3, 5);
             let rd = bits_range(instr, 0, 2);
@@ -101,21 +107,21 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
             let write_b: u16 = if load { 1u16 << rd } else { 0u16 };
             Some(WLParsed { read_only: load, read_bits: read_b, write_bits: write_b })
         }
-        wlAluOperations => {
+        WLInstrKind::AluOperations => {
             let op = bits_range(instr, 6, 9);
             let rs = bits_range(instr, 3, 5);
             let rd = bits_range(instr, 0, 2);
             let write_b: u16 = if op == 0b1000 || op == 0b1010 || op == 0b1011 { 0u16 } else { 1u16 << rd };
             Some(WLParsed { read_only: true, read_bits: (1u16 << rs) | (1u16 << rd), write_bits: write_b })
         }
-        wlMoveCompareAddSubtract => {
+        WLInstrKind::MoveCompareAddSubtract => {
             let op = bits_range(instr, 11, 12);
             let rd = bits_range(instr, 8, 10);
             let read_b: u16 = if op == 0 { 0u16 } else { 1u16 << rd };
             let write_b: u16 = if op == 1 { 0u16 } else { 1u16 << rd };
             Some(WLParsed { read_only: true, read_bits: read_b, write_bits: write_b })
         }
-        wlAddSubtract => {
+        WLInstrKind::AddSubtract => {
             let imm_flag = bit(instr, 10);
             let imm_or_rn = bits_range(instr, 6, 8);
             let rs = bits_range(instr, 3, 5);
@@ -126,15 +132,18 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
             }
             Some(WLParsed { read_only: true, read_bits: read_b, write_bits: 1u16 << rd })
         }
-        wlMoveShiftedRegister => {
+        WLInstrKind::MoveShiftedRegister => {
             let rs = bits_range(instr, 3, 5);
             let rd = bits_range(instr, 0, 2);
             Some(WLParsed { read_only: true, read_bits: 1u16 << rs, write_bits: 1u16 << rd })
         }
-        wlLoadStoreRegisterOffset | wlLoadStoreSignExtended => {
+        WLInstrKind::LoadStoreRegisterOffset | WLInstrKind::LoadStoreSignExtended => {
             // Register-offset loads count as reads; the stores do not
-            let load =
-                if kind == wlLoadStoreRegisterOffset { bit(instr, 11) } else { bit(instr, 10) || bit(instr, 11) };
+            let load = if kind == WLInstrKind::LoadStoreRegisterOffset {
+                bit(instr, 11)
+            } else {
+                bit(instr, 10) || bit(instr, 11)
+            };
             let ro = bits_range(instr, 6, 8);
             let rb = bits_range(instr, 3, 5);
             let rd = bits_range(instr, 0, 2);
@@ -148,7 +157,7 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
                 })
             }
         }
-        wlSpRelativeLoadStore => {
+        WLInstrKind::SpRelativeLoadStore => {
             let rd = bits_range(instr, 8, 10);
             if bit(instr, 11) {
                 Some(WLParsed { read_only: true, read_bits: 1u16 << 13, write_bits: 1u16 << rd })
@@ -156,7 +165,7 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
                 Some(WLParsed { read_only: false, read_bits: (1u16 << 13) | (1u16 << rd), write_bits: 0u16 })
             }
         }
-        wlHighRegBranchExchange => {
+        WLInstrKind::HighRegBranchExchange => {
             // ADD / CMP / MOV with a high register; BX / BLX leave the analysis
             let op = bits_range(instr, 8, 9);
             let rd = bits_range(instr, 0, 2) | (bits_range(instr, 7, 7) << 3);
@@ -234,7 +243,7 @@ impl Gba {
         while cur_addr < end_addr {
             let instr = self.read_half_internal(cur_addr) as u16;
             let kind = self.cpu.waitloop_instr_lut[(instr >> 8) as usize];
-            if kind == wlConditionalBranch {
+            if kind == WLInstrKind::ConditionalBranch {
                 // A second way out, on flags this iteration set
                 let target = cur_addr + 4 + (((instr & 0xFF) as u8 as i8 as i32) * 2) as u32;
                 if !flags_set || (target >= start_addr && target <= end_addr) || bits_range(instr, 8, 11) >= 0xE {
@@ -243,8 +252,13 @@ impl Gba {
                 cur_addr += 2;
                 continue;
             }
-            if matches!(kind, wlMoveShiftedRegister | wlAddSubtract | wlMoveCompareAddSubtract | wlAluOperations)
-                || (kind == wlHighRegBranchExchange && bits_range(instr, 8, 9) == 1)
+            if matches!(
+                kind,
+                WLInstrKind::MoveShiftedRegister
+                    | WLInstrKind::AddSubtract
+                    | WLInstrKind::MoveCompareAddSubtract
+                    | WLInstrKind::AluOperations
+            ) || (kind == WLInstrKind::HighRegBranchExchange && bits_range(instr, 8, 9) == 1)
             {
                 flags_set = true;
             }
@@ -260,11 +274,11 @@ impl Gba {
             if *first_load == WL_NO_LOAD
                 && matches!(
                     kind,
-                    wlMultipleLoadStore
-                        | wlLoadStoreHalfword
-                        | wlLoadStoreImmediateOffset
-                        | wlLoadStoreRegisterOffset
-                        | wlLoadStoreSignExtended
+                    WLInstrKind::MultipleLoadStore
+                        | WLInstrKind::LoadStoreHalfword
+                        | WLInstrKind::LoadStoreImmediateOffset
+                        | WLInstrKind::LoadStoreRegisterOffset
+                        | WLInstrKind::LoadStoreSignExtended
                 )
             {
                 *first_load = cur_addr;
@@ -457,8 +471,8 @@ impl Gba {
 /// A loop's identity in the verdict caches: its start, bit 0 for ARM, and
 /// its length in bits 28-31 (15 = longer than the scan accepts).
 #[inline]
-pub fn wl_key<const arm: bool>(start_addr: u32, end_addr: u32) -> u32 {
-    if arm {
+pub fn wl_key<const ARM: bool>(start_addr: u32, end_addr: u32) -> u32 {
+    if ARM {
         let n = (end_addr - start_addr) >> 2;
         start_addr | 1 | ((if n > 8 { 15u32 } else { n }) << 28)
     } else {
@@ -483,14 +497,14 @@ impl Gba {
 
     /// Whether a taken backward branch is worth analyze_loop's time.
     #[inline]
-    pub fn loop_worth<const arm: bool>(&mut self, start_addr: u32, end_addr: u32) -> bool {
-        let key = wl_key::<{ arm }>(start_addr, end_addr);
+    pub fn loop_worth<const ARM: bool>(&self, start_addr: u32, end_addr: u32) -> bool {
+        let key = wl_key::<{ ARM }>(start_addr, end_addr);
         let cpu = &self.cpu;
         key != cpu.never_keys[0] && key != cpu.never_keys[1] && key != cpu.never_keys[2] && key != cpu.never_keys[3]
     }
 
     /// The work-RAM bytes of [start_addr, end_addr) in one piece, or None.
-    /// PORT: Nim returns a pointer into the RAM; here the slice of those bytes.
+    /// Nim returns a pointer into the RAM; here the slice of those bytes.
     /// Takes `&Gba` so the slice can be compared with `gba.cpu.wlt`.
     pub fn ram_body_ptr(&self, start_addr: u32, end_addr: u32) -> Option<&[u8]> {
         let bus = &self.bus;
@@ -512,7 +526,6 @@ impl Gba {
     pub fn ram_body_same(&mut self, slot: usize, start_addr: u32, end_addr: u32) -> bool {
         let n = (end_addr - start_addr) as usize;
         if let Some(p) = self.ram_body_ptr(start_addr, end_addr) {
-            // PORT: equalMem over the RAM -> slice comparison
             return p[..n] == self.cpu.wlt.verdict_body[slot][..n];
         }
         for i in 0..n {
@@ -523,9 +536,9 @@ impl Gba {
         true
     }
 
-    pub fn judge_loop<const arm: bool>(&mut self, start_addr: u32, end_addr: u32) {
+    pub fn judge_loop<const ARM: bool>(&mut self, start_addr: u32, end_addr: u32) {
         // Analyze only when the same backward-branch target arrives twice in a row
-        let key = wl_key::<{ arm }>(start_addr, end_addr);
+        let key = wl_key::<{ ARM }>(start_addr, end_addr);
         if key != self.cpu.branch_dest {
             // The last two distinct targets both count as "again"
             let again = key == self.cpu.branch_dest2;
@@ -548,7 +561,7 @@ impl Gba {
         if !(start_addr < end_addr && (end_addr - start_addr) <= DYN_BODY_MAX as u32) {
             return;
         }
-        let scan_len = if arm { WL_ARM_BODY_MAX } else { WL_BODY_MAX };
+        let scan_len = if ARM { WL_ARM_BODY_MAX } else { WL_BODY_MAX };
         // Cache a waitloop verdict only for ROM addresses (RAM code can be
         // overwritten); a rejection anywhere
         let cacheable = self.cpu.cache_waitloop_results && (0x8u32..=0xDu32).contains(&bits_range(start_addr, 24, 27));
@@ -617,13 +630,13 @@ impl Gba {
             return;
         }
         let mut first_load = WL_NO_LOAD;
-        let mut verdict = if arm {
+        let mut verdict = if ARM {
             self.scan_arm_loop(start_addr, end_addr, &mut first_load)
         } else {
             self.scan_thumb_loop(start_addr, end_addr, &mut first_load)
         };
         if verdict == WlVerdict::Accept
-            && ((end_addr - start_addr) > scan_len as u32 || (!arm && end_addr - start_addr < 2))
+            && ((end_addr - start_addr) > scan_len as u32 || (!ARM && end_addr - start_addr < 2))
         {
             verdict = WlVerdict::Dyn;
         }
@@ -780,8 +793,7 @@ impl Gba {
 
     /// At a taken backward branch at end_addr to start_addr, in either state
     /// (thumb_conditional_branch, arm_branch).
-    /// PORT: Nim's `arm: static bool = false`; callers pass it (Thumb: false).
-    pub fn analyze_loop<const arm: bool>(&mut self, start_addr: u32, end_addr: u32) {
+    pub fn analyze_loop<const ARM: bool>(&mut self, start_addr: u32, end_addr: u32) {
         if !self.cpu.attempt_waitloop_detection {
             return;
         }
@@ -792,15 +804,15 @@ impl Gba {
             return;
         }
         self.cpu.wl_dyn = false;
-        self.judge_loop::<{ arm }>(start_addr, end_addr);
+        self.judge_loop::<{ ARM }>(start_addr, end_addr);
         if !self.cpu.entered_waitloop {
             if self.cpu.wl_dyn {
-                self.dyn_loop(start_addr, end_addr, arm);
+                self.dyn_loop(start_addr, end_addr, ARM);
             }
             return;
         }
-        let key = wl_key::<{ arm }>(start_addr, end_addr);
-        let LEAD: u32 = if arm { 8u32 } else { 4u32 }; // r15's lead on the instruction
+        let key = wl_key::<{ ARM }>(start_addr, end_addr);
+        let lead: u32 = if ARM { 8u32 } else { 4u32 }; // r15's lead on the instruction
         // Consecutive verdicts on one loop are consecutive iterations
         let t = self.scheduler.cycles as i64 + self.bus.cycles as i64; // bus_now
         let same = key == self.cpu.wl_addr;
@@ -830,7 +842,7 @@ impl Gba {
                 self.cpu.last_waitloop_first_load
             };
             let pc = self.last_dispatch_pc;
-            fresh = pc >= start_addr + LEAD && pc <= last + LEAD;
+            fresh = pc >= start_addr + lead && pc <= last + lead;
             if WL_QUIET_EVENTS {
                 // One that ran after the read is harmless if it could not have
                 // changed what was read
@@ -854,7 +866,7 @@ impl Gba {
             self.cpu.entered_waitloop = false;
             self.cpu.wl_bound_addr = 0;
             // Only when the read is the loop's own (r15 inside it)
-            if self.bus.volatile_pc - start_addr <= end_addr - start_addr + LEAD {
+            if self.bus.volatile_pc - start_addr <= end_addr - start_addr + lead {
                 self.cpu.wl_volatile_at = key;
                 self.cpu.wl_volatile_rest = WL_VOLATILE_REST as i32;
             }

@@ -3,7 +3,7 @@
 
 use crate::gb::*;
 
-// PORT: `type PsgHost = GB`, `const PSG_AGB = false` and the hook templates
+// `type PsgHost = GB`, `const PSG_AGB = false` and the hook templates
 // are `impl PsgHost for Gb` below.
 impl PsgHost for Gb {
     const PSG_AGB: bool = false;
@@ -119,7 +119,6 @@ impl PsgApu for GbApu {
 }
 
 pub const GB_NO_STEP: CycleCount = PSG_NO_STEP;
-pub const GB_OBS_CPU: u32 = PSG_OBS_CPU;
 
 impl Gb {
     #[inline(always)]
@@ -174,8 +173,6 @@ impl Gb {
         if self.gb_trigger_async() { PSG_NO_STEP } else { self.gb_apu_edge() }
     }
 
-    // PORT: the forward declaration of apu_div_period is not needed.
-
     pub fn fs_next_edge_in(&mut self) -> isize {
         let mut result = self.apu_div_phase();
         if self.apu.div_skip {
@@ -210,7 +207,7 @@ impl PsgSquare {
 knob!(PCM12_CH2_EDGE_ZERO: bool = true);
 
 impl Gb {
-    // PORT: Nim `sq_pcm_edge_zero(ch: PsgSquare; gb: GB)` takes the channel; here
+    // Nim `sq_pcm_edge_zero(ch: PsgSquare; gb: GB)` takes the channel; here
     // the machine and which square (Ch1 / Ch2).
     #[inline]
     pub fn sq_pcm_edge_zero(&mut self, which: PsgChSel) -> bool {

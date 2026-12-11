@@ -112,9 +112,6 @@ impl Mbc {
         self.flat_rom = map.is_some();
     }
 
-    // PORT: dropped when defined(mbc_map_check) (mbc_map_fail and the cross-check
-    // branches of mbc_read_rom_lo / mbc_read_rom_hi).
-
     #[inline]
     pub fn mbc_read_rom_lo(&mut self, idx: u16) -> u8 {
         if self.flat_rom { self.rom[self.rom_lo_base + idx as usize] } else { self.mbc_read(idx) }
@@ -179,7 +176,6 @@ fn new_mbc(rom: Vec<u8>, ram: Vec<u8>, sav_path: &str, has_battery: bool, kind: 
     }
 }
 
-// PORT: readFile raises IOError in Nim; here the error is returned.
 pub fn load_cartridge(rom_path: &str) -> std::io::Result<Mbc> {
     load_cartridge_bytes(std::fs::read(rom_path)?, rom_path)
 }
@@ -188,15 +184,10 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
     // ROMs are a power of two >= 32 KiB, padded with $FF (open bus).
     let mut size: usize = 0x8000;
     while size < raw.len() {
-        size = size << 1;
+        size <<= 1;
     }
-    let mut rom = vec![0u8; size];
-    for i in 0..raw.len() {
-        rom[i] = raw[i];
-    }
-    for i in raw.len()..size {
-        rom[i] = 0xFF;
-    }
+    let mut rom = vec![0xFFu8; size];
+    rom[..raw.len()].copy_from_slice(&raw);
 
     // MMM01: the real header sits with the menu in the last 32 KiB.
     let mut cart_type = rom[0x0147];
@@ -236,7 +227,7 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
         0x00 | 0x08 | 0x09 => {
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Rom);
         }
-        0x01 | 0x02 | 0x03 => {
+        0x01..=0x03 => {
             let actual_ram = if ram_sz == 0 && has_ram { 0x2000 } else { ram_sz };
             let multicart = is_mbc1_multicart(&rom);
             let c = Mbc1 { reg1: 1, multicart, ..Default::default() };
@@ -246,19 +237,19 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
             let c = Mbc2 { rom_bank: 1, ..Default::default() };
             cart = new_mbc(rom, vec![0u8; 0x0200], &sav_path, has_battery, MbcKind::Mbc2(c));
         }
-        0x0B | 0x0C | 0x0D => {
+        0x0B..=0x0D => {
             let c = Mmm01 { rom_rotate: mmm01_rotate, ..Default::default() };
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Mmm01(c));
         }
-        0x0F | 0x10 | 0x11 | 0x12 | 0x13 => {
+        0x0F..=0x13 => {
             let c = Mbc3 { rom_bank_num: 1, has_rtc: [0x0Fu8, 0x10].contains(&cart_type), ..Default::default() };
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Mbc3(c));
         }
-        0x19 | 0x1A | 0x1B => {
+        0x19..=0x1B => {
             let c = Mbc5 { rom_bank_num: 1, ..Default::default() };
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Mbc5(c));
         }
-        0x1C | 0x1D | 0x1E => {
+        0x1C..=0x1E => {
             let c = Mbc5Rumble { base: Mbc5 { rom_bank_num: 1, ..Default::default() }, ..Default::default() };
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Mbc5Rumble(c));
         }

@@ -1,5 +1,15 @@
 //! Port of `src/dingbat/gba/dma.nim`.
 
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(
+    clippy::assign_op_pattern,
+    clippy::collapsible_if,
+    clippy::manual_is_multiple_of,
+    clippy::manual_range_contains,
+    clippy::manual_range_patterns
+)]
+
 use super::*;
 
 knob!(DMA_PREEMPT_AFTER_READ: bool = false);
@@ -27,7 +37,7 @@ pub fn dma_addr_delta(ctrl: u16, word_size: isize) -> isize {
 }
 
 impl Gba {
-    pub fn new_dma(&mut self) -> DMA {
+    pub fn new_dma(&self) -> DMA {
         let _ = self;
         let mut result = DMA { current_priority: 4, ..Default::default() };
         for i in 0..4usize {
@@ -234,7 +244,7 @@ impl Gba {
     /// DMA_PENDING_CHAIN: at the end of `channel`'s burst, whether run_pending
     /// grants next another request that was already latched when this burst
     /// was granted.
-    pub fn grant_follows(&mut self, channel: usize) -> bool {
+    pub fn grant_follows(&self, channel: usize) -> bool {
         let mut p = self.dma.pending & self.dma.pending_at_grant & !(1u8 << channel);
         while p != 0 {
             let ch = p.trailing_zeros() as usize;
@@ -253,7 +263,7 @@ impl Gba {
         false
     }
 
-    pub fn armed(&mut self, timing: DmaStartTiming) -> bool {
+    pub fn armed(&self, timing: DmaStartTiming) -> bool {
         for channel in 0..4usize {
             if self.dma.dmacnt_h[channel].enable() && self.dma.dmacnt_h[channel].start_timing() == timing as u16 {
                 return true;
@@ -273,7 +283,7 @@ impl Gba {
 
     pub fn trigger_hdma(&mut self) {
         // Line 159's window stays open for the V-blank DMA behind it.
-        if !(self.ppu.vcount == 159 && self.armed(dmaVBlank)) {
+        if !(self.ppu.vcount == 159 && self.armed(DmaStartTiming::VBlank)) {
             self.close_access_window();
         }
         for channel in 0..4usize {
@@ -365,7 +375,7 @@ impl Gba {
     }
 
     /// Whether sound FIFO f's refill request can land on cycle `at`.
-    pub fn fifo_request_due(&mut self, f: usize, at: CycleCount) -> bool {
+    pub fn fifo_request_due(&self, f: usize, at: CycleCount) -> bool {
         let kind = if f == 0 { etFifoARequest } else { etFifoBRequest };
         for ev in self.scheduler.pending() {
             if ev.kind == kind && ev.cycles == at {
@@ -475,8 +485,6 @@ impl Gba {
         let delta_ctl = dma_addr_delta(source_control, word_size);
         let delta_dest = dma_addr_delta(dest_ctrl, word_size);
 
-        // PORT: dropped when defined(itrace), when defined(pftrace),
-        // when defined(dmacount), when defined(hdmalog)
         // Handlers and catch-up run an event at its own cycle, so this is the
         // cycle the burst was requested at (read_open_bus_value).
         self.bus.dma_request_at =
@@ -564,8 +572,7 @@ impl Gba {
             }
         }
 
-        // PORT: computed whatever DMA_READS_CPU_BUS says (Nim declares it under
-        // `when DMA_READS_CPU_BUS`); a pure read, used only under that knob.
+        // a pure read, used only under DMA_READS_CPU_BUS
         let touches_iwram =
             bits_range(self.dma.src[channel], 24, 27) == 3 || bits_range(self.dma.dst[channel], 24, 27) == 3;
         let mut ctl_src = self.dma.src[channel];
@@ -590,8 +597,7 @@ impl Gba {
             }
             if resumed {
                 // The word read in that hand-back goes first: its write alone
-                // PORT: read whatever FIFO_HELD_WORD_LOST says (Nim: under `when`);
-                // a pure read, used only under that knob.
+                // a pure read, used only under FIFO_HELD_WORD_LOST
                 let kept = self.apu.dma_channels.sizes[channel - 1];
                 let d = self.dma.dst[channel];
                 let l = self.dma.latch[channel];
@@ -607,8 +613,7 @@ impl Gba {
                 first_xfer = 1;
             }
         }
-        // PORT: `goes_on` / `went_on` are declared before the two templates
-        // (Nim: after them) so the macros below can name `went_on`.
+        // `goes_on` / `went_on` are declared before the macros so they can name `went_on`.
         let mut goes_on = true;
         let mut went_on = false;
 
@@ -862,8 +867,7 @@ impl Gba {
                     self.rom_cool();
                 }
             }
-            // PORT: Nim declares these two under `when DMA_KEEPS_PREFETCH`; pure
-            // reads, used only under that knob.
+            // pure reads, used only under DMA_KEEPS_PREFETCH
             let cpu_stream = self.bus.rom_next_addr;
             let cpu_free = self.bus.rom_free_since;
             if DMA_BUS_BACK_TO_BACK || DMA_BUS_WHILE_HALTED {
@@ -929,7 +933,6 @@ impl Gba {
                         back = core::cmp::min(back, core::cmp::max(self.bus.cycles, 0));
                         pf_left = -back;
                     }
-                    // PORT: dropped when defined(itrace)
                 }
             }
             if DMA_STALLS_IRQ_SYNC {
@@ -1052,7 +1055,6 @@ impl Gba {
             }
             // The CPU (or a paused outer burst) resumes with a nonsequential access.
             self.bus.dma_active = saved < 4;
-            // PORT: dropped when defined(itrace), when defined(pftrace)
             self.bus.rom_next_addr = 1;
             self.bus.rom_next_addr2 = 1;
             if late_chain {

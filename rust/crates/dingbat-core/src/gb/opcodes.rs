@@ -85,7 +85,7 @@ impl GbCpu {
     pub fn cpu_add_hl(&mut self, val: u16) {
         self.set_fh(((self.hl & 0x0FFF) as u32 + (val & 0x0FFF) as u32) > 0x0FFF);
         let old = self.hl;
-        self.hl = self.hl + val;
+        self.hl += val;
         self.set_fc(self.hl < old);
         self.set_fn(false);
     }
@@ -95,11 +95,11 @@ impl Gb {
     #[inline]
     pub fn cpu_push16(&mut self, val: u16) {
         // SP steps one at a time so each OAM-bug check sees that M-cycle's value.
-        self.oam_bug_if(self.cpu.sp, obIdu);
+        self.oam_bug_if(self.cpu.sp, OamBugKind::Idu);
         self.mem_tick_components(4, true, false);
-        self.cpu.sp = self.cpu.sp - 1;
+        self.cpu.sp -= 1;
         self.mem_write(self.cpu.sp, (val >> 8) as u8);
-        self.cpu.sp = self.cpu.sp - 1;
+        self.cpu.sp -= 1;
         self.mem_write(self.cpu.sp, (val & 0xFF) as u8);
     }
 
@@ -108,7 +108,7 @@ impl Gb {
         let lo = self.mem_read_data(self.cpu.sp);
         let hi_addr = self.cpu.sp + 1u16;
         let hi = self.mem_read_data(hi_addr);
-        self.cpu.sp = self.cpu.sp + 2;
+        self.cpu.sp += 2;
         (lo as u16) | ((hi as u16) << 8)
     }
 
@@ -128,21 +128,17 @@ impl GbCpu {
     // fetch (GB_IDLE_SKIP, cpu.rs). `cpu.pc` is past the branch here.
     #[inline(always)]
     pub fn wl_jr_back(&mut self, offset: i8) {
-        if GB_IDLE_SKIP != 0 {
-            if offset <= -2i8 {
-                self.wl_edge = true;
-                self.wl_from = self.pc - 2;
-            }
+        if GB_IDLE_SKIP != 0 && offset <= -2i8 {
+            self.wl_edge = true;
+            self.wl_from = self.pc - 2;
         }
     }
 
     #[inline(always)]
     pub fn wl_jp_back(&mut self, target: u16) {
-        if GB_IDLE_SKIP != 0 {
-            if target <= self.pc - 3 {
-                self.wl_edge = true;
-                self.wl_from = self.pc - 3;
-            }
+        if GB_IDLE_SKIP != 0 && target <= self.pc - 3 {
+            self.wl_edge = true;
+            self.wl_from = self.pc - 3;
         }
     }
 }
@@ -174,8 +170,8 @@ impl Gb {
     // 0x03 INC BC
     pub fn op_03(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.bc, obIdu);
-        self.cpu.bc = self.cpu.bc + 1;
+        self.oam_bug_if(self.cpu.bc, OamBugKind::Idu);
+        self.cpu.bc += 1;
         8
     }
 
@@ -246,8 +242,8 @@ impl Gb {
     // 0x0B DEC BC
     pub fn op_0b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.bc, obIdu);
-        self.cpu.bc = self.cpu.bc - 1;
+        self.oam_bug_if(self.cpu.bc, OamBugKind::Idu);
+        self.cpu.bc -= 1;
         8
     }
 
@@ -297,10 +293,8 @@ impl Gb {
         if self.stop_instr() {
             self.cpu.cpu_inc_pc();
         }
-        if HDMA_HALT_REQ != 0 {
-            if self.hdma_latch_run {
-                return self.cpu_latched_op();
-            }
+        if HDMA_HALT_REQ != 0 && self.hdma_latch_run {
+            return self.cpu_latched_op();
         }
         4
     }
@@ -322,8 +316,8 @@ impl Gb {
     // 0x13 INC DE
     pub fn op_13(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.de, obIdu);
-        self.cpu.de = self.cpu.de + 1;
+        self.oam_bug_if(self.cpu.de, OamBugKind::Idu);
+        self.cpu.de += 1;
         8
     }
 
@@ -397,8 +391,8 @@ impl Gb {
     // 0x1B DEC DE
     pub fn op_1b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.de, obIdu);
-        self.cpu.de = self.cpu.de - 1;
+        self.oam_bug_if(self.cpu.de, OamBugKind::Idu);
+        self.cpu.de -= 1;
         8
     }
 
@@ -467,15 +461,15 @@ impl Gb {
     pub fn op_22(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.mem_write(self.cpu.hl, self.cpu.a());
-        self.cpu.hl = self.cpu.hl + 1;
+        self.cpu.hl += 1;
         8
     }
 
     // 0x23 INC HL
     pub fn op_23(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.hl, obIdu);
-        self.cpu.hl = self.cpu.hl + 1;
+        self.oam_bug_if(self.cpu.hl, OamBugKind::Idu);
+        self.cpu.hl += 1;
         8
     }
 
@@ -565,15 +559,15 @@ impl Gb {
         self.cpu.cpu_inc_pc();
         let v = self.mem_read_data(self.cpu.hl);
         self.cpu.set_a(v);
-        self.cpu.hl = self.cpu.hl + 1;
+        self.cpu.hl += 1;
         8
     }
 
     // 0x2B DEC HL
     pub fn op_2b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.hl, obIdu);
-        self.cpu.hl = self.cpu.hl - 1;
+        self.oam_bug_if(self.cpu.hl, OamBugKind::Idu);
+        self.cpu.hl -= 1;
         8
     }
 
@@ -638,15 +632,15 @@ impl Gb {
     pub fn op_32(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         self.mem_write(self.cpu.hl, self.cpu.a());
-        self.cpu.hl = self.cpu.hl - 1;
+        self.cpu.hl -= 1;
         8
     }
 
     // 0x33 INC SP
     pub fn op_33(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.sp, obIdu);
-        self.cpu.sp = self.cpu.sp + 1;
+        self.oam_bug_if(self.cpu.sp, OamBugKind::Idu);
+        self.cpu.sp += 1;
         8
     }
 
@@ -712,15 +706,15 @@ impl Gb {
         self.cpu.cpu_inc_pc();
         let v = self.mem_read_data(self.cpu.hl);
         self.cpu.set_a(v);
-        self.cpu.hl = self.cpu.hl - 1;
+        self.cpu.hl -= 1;
         8
     }
 
     // 0x3B DEC SP
     pub fn op_3b(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.oam_bug_if(self.cpu.sp, obIdu);
-        self.cpu.sp = self.cpu.sp - 1;
+        self.oam_bug_if(self.cpu.sp, OamBugKind::Idu);
+        self.cpu.sp -= 1;
         8
     }
 

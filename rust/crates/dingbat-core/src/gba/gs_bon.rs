@@ -2,9 +2,9 @@
 //! Golden Sun. Only built under -d:gsbon in Nim (`gba.gs_bon` stays None in
 //! every default build).
 //!
-//! PORT: every proc that took `g: GsBonHle` takes the machine and reaches the
-//! HLE through `gba.gs_bon()`. `ptr GsBonSampler` (`addr g.samplers[i]`) is a
-//! copy of the (Copy) sampler, written back at the end of the loop body.
+//! Every proc takes the machine and reaches the HLE through `gba.gs_bon()`. A
+//! sampler is a copy of the (Copy) sampler, written back at the end of the loop
+//! body.
 
 use super::*;
 
@@ -34,7 +34,7 @@ pub const GS_BUILDS: [GsBonBuild; 1] = [GsBonBuild {
     fp_crc: 0x7CB231ADu32,
     entry_off: 0x2D9u32,
     max_chans: 8,
-    rev_model: grmParsedShift,
+    rev_model: GsRevModel::ParsedShift,
     rev_insn_off: 0x858u32,
     db_delay_frames: 1.0f32,
     makeup: 1.0f32,
@@ -72,7 +72,7 @@ pub const GS_IEC: u8 = 0x04u8;
 pub const GS_ON: u8 = 0xC7u8;
 
 impl Gba {
-    pub fn new_gs_bon(&mut self) -> GsBonHle {
+    pub fn new_gs_bon(&self) -> GsBonHle {
         let _ = self;
         GsBonHle { hook_addr: 0xFFFFFFFFu32, ..Default::default() }
     }
@@ -113,12 +113,12 @@ impl Gba {
     pub fn gs_crc32(&mut self, base: u32, len: isize) -> u32 {
         let mut crc = 0xFFFFFFFFu32;
         for i in 0..len {
-            crc = crc ^ (self.grd8(base + i as u32) as u32);
+            crc ^= self.grd8(base + i as u32) as u32;
             for _ in 0..8 {
                 if (crc & 1u32) != 0 {
                     crc = (crc >> 1) ^ 0xEDB88320u32;
                 } else {
-                    crc = crc >> 1;
+                    crc >>= 1;
                 }
             }
         }
@@ -197,7 +197,6 @@ impl Gba {
 
     // ---- Per-frame channel refresh at the mixer-entry hook ----
 
-    // PORT: Nim returns `tuple[env: uint8, alive: bool, started: bool]`.
     pub fn gs_env_step(&mut self, base: u32, status: u8) -> (u8, bool, bool) {
         let env = self.grd8(base + GSC_ENV_VOL);
         let started = (status & GS_START) != 0;
@@ -291,11 +290,7 @@ impl Gba {
         self.gs_bon().rev_period = v;
         {
             let g = self.gs_bon();
-            if g.rev_period < 1 {
-                g.rev_period = 1;
-            } else if g.rev_period > 16 {
-                g.rev_period = 16;
-            }
+            g.rev_period = g.rev_period.clamp(1, 16);
         }
         let v = self.grd32(sound_info + GSI_PCM_RATE) as isize;
         self.gs_bon().src_rate = v;
@@ -314,7 +309,7 @@ impl Gba {
             }
         }
         match self.gs_bon().rev_model {
-            grmParsedShift => {
+            GsRevModel::ParsedShift => {
                 self.gs_parse_reverb();
                 let g = self.gs_bon();
                 let want = (g.rev_period + 1) * GS_REV_SLOT_LEN * 2;
@@ -322,7 +317,7 @@ impl Gba {
                     g.rev_ring = vec![0.0f32; want as usize];
                     g.rev_slot = 0;
                 }
-                g.rev_slot = if g.rev_slot + 1 >= g.rev_period + 1 { 0 } else { g.rev_slot + 1 };
+                g.rev_slot = if g.rev_slot + 1 > g.rev_period { 0 } else { g.rev_slot + 1 };
                 g.rev_pos = 0;
             }
         }
@@ -425,13 +420,13 @@ impl Gba {
                 if synth {
                     s.synth_step = (eff_hz * 4294967296.0 / (64.0 * (APU_SAMPLE_RATE as f64))) as u32;
                     s.saw_step = (eff_hz * 4294967296.0 / (64.0 * (src_rate as f64))) as u32;
-                    s.duty_acc = s.duty_acc + s.duty_step;
+                    s.duty_acc += s.duty_step;
                     let u = s.duty_acc + s.duty_phase0;
                     let f24 = if u >= 128u8 { ((255u8 - u) as u32) << 16 | 0xFFFFu32 } else { (u as u32) << 16 };
                     s.duty_thresh = f24 * (s.duty_depth as u32) + ((s.duty_base as u32) << 24);
                 }
                 let wave_region = data >> 24;
-                s.in_rom = wave_region >= 0x08u32 && wave_region <= 0x0Du32;
+                s.in_rom = (0x08u32..=0x0Du32).contains(&wave_region);
                 if s.in_rom {
                     s.rom_off = data & 0x01FFFFFFu32;
                 }
@@ -500,8 +495,6 @@ pub fn gs_ramp(last: f32, now: f32, t: f32) -> f32 {
 }
 
 impl Gba {
-    // PORT: Nim also takes `rom: ptr seq[byte]` (`addr g.gba.cartridge.rom`);
-    // reached through the machine here.
     #[inline]
     pub fn gs_wave_s8(&mut self, s: &GsBonSampler, rmask: u32, idx: u32) -> f32 {
         if s.in_rom {
@@ -547,13 +540,12 @@ impl GsBonSampler {
 }
 
 impl Gba {
-    // PORT: Nim returns `tuple[l: int16, r: int16]`.
     pub fn gs_render_sample(&mut self) -> (i16, i16) {
         if !self.gs_bon().engaged {
             return (0i16, 0i16);
         }
-        let mut outl = 0i16;
-        let mut outr = 0i16;
+        let outl: i16;
+        let outr: i16;
         {
             let mut accl = 0.0f32;
             let mut accr = 0.0f32;
@@ -582,12 +574,10 @@ impl Gba {
                         s.gs_push_tap(v);
                         s.need_fetch = false;
                     }
-                    // PORT: dropped when defined(gslinear)
                     sample = catmull_rom(s.tap3, s.tap2, s.tap1, s.tap0, s.phase_frac);
                     s.gs_advance();
                 }
-                sample = sample / 128.0f32;
-                // PORT: dropped when defined(gsstepvol)
+                sample /= 128.0f32;
                 let vl = gs_ramp(s.vol_l0, s.vol_l1, t);
                 let vr = gs_ramp(s.vol_r0, s.vol_r1, t);
                 accl += sample * vl;
@@ -601,7 +591,7 @@ impl Gba {
             }
             let mut outl_f = accl;
             let mut outr_f = accr;
-            if g.rev_ring.len() > 0 {
+            if !g.rev_ring.is_empty() {
                 let cap = GS_REV_SLOT_LEN;
                 let i = if g.rev_pos < cap { g.rev_pos } else { cap - 1 };
                 let nslots = g.rev_ring.len() as isize / (cap * 2);
@@ -639,7 +629,7 @@ impl Gba {
             eoutr = g.out_delay[wi + 1];
             g.out_delay[wi] = outl;
             g.out_delay[wi + 1] = outr;
-            g.out_delay_w = g.out_delay_w + 1;
+            g.out_delay_w += 1;
         }
         #[cfg(feature = "mp2kwav")]
         mp2kWavCapture.with(|c| {

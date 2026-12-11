@@ -5,6 +5,18 @@
 //! gb.nim itself is split in three: `knobs` (its compile-time constants),
 //! `types` (its type section) and `gb` (its procs).
 
+#![warn(non_snake_case, non_upper_case_globals, non_camel_case_types)]
+#![warn(unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code)]
+#![warn(clippy::all)]
+// CycleCount is u32 on wasm32, so a cast that is a no-op here is not there.
+#![allow(clippy::unnecessary_cast)]
+// The indexed loops in the renderers and mixers were tuned by measurement.
+#![allow(clippy::needless_range_loop)]
+// The module that holds the core's own procs keeps the core's name.
+#![allow(clippy::module_inception)]
+// A knob chain keeps one arm per setting, even where two settings act alike.
+#![allow(clippy::if_same_then_else)]
+
 pub use crate::common::atomicfile::*;
 pub use crate::common::audio_out::*;
 pub use crate::common::host::*;
@@ -30,44 +42,35 @@ pub use gb::*;
 #[path = "mbc/mbc.rs"]
 pub mod mbc;
 pub use mbc::*;
-#[path = "mbc/rom.rs"]
-pub mod rom;
-pub use rom::*;
 #[path = "mbc/mbc1.rs"]
 pub mod mbc1;
-pub use mbc1::*;
 #[path = "mbc/mbc2.rs"]
 pub mod mbc2;
-pub use mbc2::*;
 #[path = "mbc/mbc3.rs"]
 pub mod mbc3;
-pub use mbc3::*;
 #[path = "mbc/mbc5.rs"]
 pub mod mbc5;
-pub use mbc5::*;
 #[path = "mbc/mbc7.rs"]
 pub mod mbc7;
+#[path = "mbc/rom.rs"]
+pub mod rom;
 pub use mbc7::*;
 #[path = "mbc/huc1.rs"]
 pub mod huc1;
-pub use huc1::*;
 #[path = "mbc/huc3.rs"]
 pub mod huc3;
-pub use huc3::*;
-#[path = "mbc/mmm01.rs"]
-pub mod mmm01;
-pub use mmm01::*;
 #[path = "mbc/mbc6.rs"]
 pub mod mbc6;
+#[path = "mbc/mmm01.rs"]
+pub mod mmm01;
 pub use mbc6::*;
 #[path = "mbc/camera.rs"]
 pub mod camera;
 pub use camera::*;
-#[path = "mbc/tama5.rs"]
-pub mod tama5;
-pub use tama5::*;
 #[path = "apu/psg_host.rs"]
 pub mod psg_host;
+#[path = "mbc/tama5.rs"]
+pub mod tama5;
 pub use psg_host::*;
 #[path = "apu.rs"]
 pub mod apu;

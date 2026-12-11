@@ -1,6 +1,6 @@
 //! In-process lockstep link (src/dingbat/gba/link.nim).
 //!
-//! PORT: who owns two linked machines (netcore.rs and rollback.rs follow the
+//! Who owns two linked machines (netcore.rs and rollback.rs follow the
 //! same rule). A `Link` owns its cores (`cores: Vec<Box<Gba>>`); callers reach
 //! a machine as `link.cores[i]`. In Nim the driver holds a ref to the Link and
 //! its methods, running inside one core's step, reach every core through it:
@@ -12,6 +12,7 @@
 //!  - a driver method takes the Link back out of its core and swaps the core's
 //!    contents into its slot (`with_link`), runs the Nim body on
 //!    `link.cores[..]` as written, then undoes both.
+//!
 //! So at rest, and inside every Nim body, `link.cores[i]` is machine i. A
 //! driver method of a core that is not running under its link (a SIOCNT read
 //! from outside a step) panics; Nim would reach the link through the ref.
@@ -37,16 +38,14 @@ pub struct Link {
     // SIO transfers initiated. Games transfer continuously while linked, so
     // a count that stops means the link is idle (multi mode stays latched).
     pub transfers: isize,
-    /// PORT: the stand-in that holds core i's slot while it runs (see the top).
+    /// The stand-in that holds core i's slot while it runs (see the top).
     pub stand_in: Vec<Option<Box<Gba>>>,
 }
-
-// PORT: dropped when defined(linkTrace) (onMultiRound, onCoalesce, onBigStep)
 
 // ---------------- ownership plumbing (no Nim counterpart) ----------------
 
 impl Link {
-    /// PORT: run `f` on core i with the link travelling inside it (see the top).
+    /// Run `f` on core i with the link travelling inside it (see the top).
     pub fn run_linked_core<R>(&mut self, i: usize, f: impl FnOnce(&mut Gba) -> R) -> R {
         let stand_in = self.stand_in[i].take().expect("link: core is already running up the stack");
         let mut g = core::mem::replace(&mut self.cores[i], stand_in);
@@ -62,7 +61,7 @@ impl Link {
 }
 
 impl Gba {
-    /// PORT: a driver method's view of its link: the link out of the running
+    /// A driver method's view of its link: the link out of the running
     /// core, the core's contents in its slot, `f(link, id)`, then both back.
     fn with_link<R>(&mut self, f: impl FnOnce(&mut Link, usize) -> R) -> R {
         let id = match self.sio_driver_kind() {
@@ -109,7 +108,7 @@ impl Link {
         }
         self.active[i] = true;
         let mut steps = FRAME_STEP_LIMIT;
-        // PORT: offsets[i] read once: nothing a step runs changes it.
+        // offsets[i] read once: nothing a step runs changes it.
         let offset = self.offsets[i];
         self.run_linked_core(i, |gba| {
             while offset + (gba.scheduler.cycles as i64) < target && steps > 0 {
@@ -179,7 +178,7 @@ impl Link {
                 self.run_to(i, start_t);
                 let serial = &mut self.cores[i];
                 if serial.sio_mode() == smMulti {
-                    serial.serial.siocnt = serial.serial.siocnt | 0x0080u16; // children show busy
+                    serial.serial.siocnt |= 0x0080u16; // children show busy
                 }
             }
         }
@@ -216,7 +215,6 @@ impl Link {
                 for slot in 0..4 {
                     core.serial.multi_recv[slot] = self.multi_data[slot];
                 }
-                // PORT: dropped when defined(linkTrace)
                 core.finish_sio_transfer();
             }
         }
@@ -234,7 +232,6 @@ impl Link {
                 });
             }
         }
-        // PORT: dropped when defined(linkTrace)
         self.multi_active = false;
     }
 
@@ -278,7 +275,7 @@ impl Link {
             if is32 {
                 self.cores[m].serial.siodata32 = 0xFFFFFFFFu32;
             } else {
-                self.cores[m].serial.siodata8 = self.cores[m].serial.siodata8 | 0x00FFu16;
+                self.cores[m].serial.siodata8 |= 0x00FFu16;
             }
             self.cores[m].finish_sio_transfer();
         }
@@ -295,7 +292,7 @@ impl Gba {
                 // SD = 1 when all units are ready, bits 4-5 = unit ID, bit 6 error = 0.
                 let mut v = ((id & 3) as u16) << 4;
                 if id != 0 {
-                    v = v | 0x0004u16;
+                    v |= 0x0004u16;
                 }
                 let mut all_ready = true;
                 for core in link.cores.iter_mut() {
@@ -305,7 +302,7 @@ impl Gba {
                     }
                 }
                 if all_ready {
-                    v = v | 0x0008u16;
+                    v |= 0x0008u16;
                 }
                 v
             }),
@@ -323,7 +320,7 @@ impl Gba {
                     0x0004u16
                 }
             }),
-            _ => self.sio_driver_siocnt_status(mode),
+            smUart | smGeneralPurpose | smJoyBus => self.sio_driver_siocnt_status(mode),
         }
     }
 
@@ -346,10 +343,10 @@ impl Gba {
                 } else {
                     // Children can't initiate; their start bit is a read-only busy flag.
                     let serial = &mut link.cores[id].serial;
-                    serial.siocnt = serial.siocnt & !0x0080u16;
+                    serial.siocnt &= !0x0080u16;
                 }
             }),
-            _ => {}
+            smUart | smGeneralPurpose | smJoyBus => {}
         }
     }
 
@@ -357,7 +354,7 @@ impl Gba {
         match mode {
             smNormal8 | smNormal32 => self.with_link(|link, id| link.complete_normal(id)),
             smMulti => self.with_link(|link, id| link.complete_multi(id)),
-            _ => self.finish_sio_transfer(),
+            smUart | smGeneralPurpose | smJoyBus => self.finish_sio_transfer(),
         }
     }
 }
@@ -399,6 +396,7 @@ pub struct LinkSnapshot {
 
 impl Link {
     /// Frame-boundary only. `active`/`frame_done` are transient, so omitted.
+    #[allow(clippy::field_reassign_with_default)] // fields filled per core below
     pub fn capture_state(&mut self) -> LinkSnapshot {
         let mut result = LinkSnapshot::default();
         result.payloads = vec![Vec::new(); self.cores.len()];

@@ -258,7 +258,7 @@ impl SgbState {
                 let tile = (e & 0xFF) as usize;
                 let pal = ((e >> 10) & 7) as usize;
                 // Only palettes 4-6 exist for the border; 0-3 are the GB screen's.
-                let pbase = (if pal >= 4 && pal <= 6 { pal - 4 } else { 0 }) * 16;
+                let pbase = (if (4..=6).contains(&pal) { pal - 4 } else { 0 }) * 16;
                 let xflip = (e & 0x4000) != 0;
                 let yflip = (e & 0x8000) != 0;
                 let tbase = tile * 32;
@@ -315,9 +315,8 @@ impl Gb {
     pub fn sgb_vram_transfer(&mut self, cmd: u8, arg: u8) {
         let mut buf = [0u8; 4096];
         self.sgb_read_transfer(&mut buf);
-        // PORT: Nim binds `s` before the read; the read does not touch gb.sgb.
+        // Nim binds `s` before the read; the read does not touch gb.sgb.
         let s = self.sgb.as_mut().unwrap();
-        // PORT: dropped when defined(sgb_trace)
         match cmd {
             0x0B => {
                 // PAL_TRN: 512 palettes x 4 colours
@@ -327,16 +326,12 @@ impl Gb {
             }
             0x15 => {
                 // ATTR_TRN: 45 attribute files x 90 bytes
-                for i in 0..4050 {
-                    s.atf[i] = buf[i];
-                }
+                s.atf.copy_from_slice(&buf[..4050]);
             }
             0x13 => {
                 // CHR_TRN: 128 tiles into the low or high half of border CHR RAM
                 let base = ((arg as usize) & 1) * 4096;
-                for i in 0..4096usize {
-                    s.chr[base + i] = buf[i];
-                }
+                s.chr[base..base + 4096].copy_from_slice(&buf[..4096]);
                 s.border_dirty = true;
             }
             0x14 => {
@@ -354,8 +349,6 @@ impl Gb {
     }
 
     // ==================== command dispatch ====================
-
-    // PORT: dropped when defined(sgb_trace) (SGB_CMD_NAMES and the packet log)
 
     pub fn sgb_execute(&mut self, d: &[u8]) {
         let cmd = d[0] >> 3;
@@ -390,7 +383,7 @@ impl Gb {
                 if req == 2 {
                     s.cur_player = (s.cur_player + 1) & req;
                 } else {
-                    s.cur_player = s.cur_player & req;
+                    s.cur_player &= req;
                 }
             }
             0x16 => {
@@ -454,7 +447,7 @@ impl Gb {
         }
         if prev == 1 {
             // P15 was the line held low -> a 1 bit
-            s.packet[s.bit_count >> 3] = s.packet[s.bit_count >> 3] | (1u8 << (s.bit_count & 7));
+            s.packet[s.bit_count >> 3] |= 1u8 << (s.bit_count & 7);
         }
         s.bit_count += 1;
         if s.bit_count < 128 {
@@ -489,7 +482,6 @@ impl Gb {
     /// Runs at the frame boundary, after the PPU has pushed a frame.
     pub fn sgb_frame_end(&mut self) {
         let s = self.sgb.as_mut().unwrap();
-        // PORT: dropped when defined(sgb_trace)
         if s.border_dirty {
             s.sgb_render_border();
             s.border_dirty = false;
@@ -519,7 +511,6 @@ impl Gb {
     }
 
     /// Gates the border surface, the output size and the UI.
-    // PORT: Nim also tests `gb != nil`; a `&mut Gb` is never null.
     #[inline]
     pub fn sgb_active(&mut self) -> bool {
         self.sgb.is_some()
@@ -537,7 +528,6 @@ impl Gb {
     }
 
     /// The 256x224 border image, BGR555 with bit 15 = opaque.
-    // PORT: Nim returns `ptr uint16` to element 0; here the slice.
     pub fn sgb_border_ptr(&mut self) -> &[u16] {
         &self.sgb.as_ref().unwrap().border
     }
@@ -549,7 +539,7 @@ impl Gb {
     }
 
     /// Wire the renderer's SGB hooks (the palette table and the attribute map).
-    // PORT: the hooks are flags here (PORT_NOTES); the renderer reads the tables
+    // the hooks are flags here; the renderer reads the tables
     // through `gb.sgb`.
     pub fn sgb_attach(&mut self) {
         if self.sgb.is_none() {

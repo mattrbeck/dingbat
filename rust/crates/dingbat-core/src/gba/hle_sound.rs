@@ -57,7 +57,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn sd_elapsed(&mut self) -> isize {
+    pub fn sd_elapsed(&self) -> isize {
         (self.scheduler.cycles as i64 + self.bus.cycles as i64 - self.sd_swi_t0) as isize
     }
 
@@ -69,7 +69,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn sd_n16x(&mut self) -> isize {
+    pub fn sd_n16x(&self) -> isize {
         self.bus.wait16_n[bits_range(self.cpu.r[15], 24, 27) as usize] as isize - 1
     }
 
@@ -93,7 +93,7 @@ pub const SD_R3: u32 = 0x170u32;
 
 impl Gba {
     #[inline]
-    pub fn sd_x(&mut self, area: u32, word: bool) -> isize {
+    pub fn sd_x(&self, area: u32, word: bool) -> isize {
         let page = bits_range(area, 24, 27) as usize;
         if word { self.bus.wait32_n[page] as isize - 1 } else { self.bus.wait16_n[page] as isize - 1 }
     }
@@ -126,8 +126,8 @@ pub fn sd_rate(index: u32) -> SdRate {
     result.divfreq = ((q + 1) >> 1) as u32;
     result.reload = (0x10000u32 - 280896u32 / spv) & 0xFFFF;
     result.cost = sd_div_cost(1584, spv)
-        + sd_div_cost((prod as i64).abs() as u32, 10000)
-        + sd_div_cost(16777216, (freq as i64).abs() as u32)
+        + sd_div_cost((prod as i64).unsigned_abs() as u32, 10000)
+        + sd_div_cost(16777216, (freq as i64).unsigned_abs() as u32)
         + sd_div_cost(280896, spv);
     result
 }
@@ -144,19 +144,12 @@ impl Gba {
     }
 
     #[inline]
-    pub fn sd_rate_index(&mut self, routine: u32) -> u32 {
+    pub fn sd_rate_index(&self, routine: u32) -> u32 {
         match routine {
             1 => 4,
             2 => self.cpu.r[5],
             _ => self.cpu.r[7],
         }
-    }
-
-    pub fn sd_rate_registers(&mut self, r: SdRate) {
-        self.write_half(0x04000102u32, 0);
-        self.write_half(0x04000100u32, r.reload as u16);
-        self.write_half(0x040000C6u32, 0xB600u16);
-        self.write_half(0x040000D2u32, 0xB600u16);
     }
 
     pub fn sd_clear_buffer(&mut self, area: u32) {
@@ -198,10 +191,9 @@ impl Gba {
 nim_enum! {
     /// What a routine leaves on the System stack below the dispatcher's words
     pub enum SdResid {
-        rsNone, rsInit, rsMode, rsVsOff, rsMain,
+        None, Init, Mode, VsOff, Main,
     }
 }
-pub use SdResid::*;
 
 impl Gba {
     pub fn sd_resid(&mut self, usp: u32, kind: SdResid, area: u32, index: u32) {
@@ -212,19 +204,19 @@ impl Gba {
                 self.write_word_internal(a, v);
             }};
         }
-        if kind == rsNone {
+        if kind == SdResid::None {
             return;
         }
         put!(12, SD_R3);
         put!(16, self.cpu.r[7]);
         match kind {
-            rsInit => {
+            SdResid::Init => {
                 put!(20, 0);
                 put!(24, 0x16D3);
                 put!(28, area);
                 put!(32, self.cpu.r[4]);
             }
-            rsMode => {
+            SdResid::Mode => {
                 put!(20, self.cpu.r[5]);
                 put!(24, self.cpu.r[4]);
                 if index != 0 {
@@ -236,13 +228,13 @@ impl Gba {
                     put!(48, index << 16);
                 }
             }
-            rsVsOff => {
+            SdResid::VsOff => {
                 put!(20, 0);
                 put!(24, 0x18AB);
                 put!(28, self.cpu.r[5]);
                 put!(32, self.cpu.r[4]);
             }
-            rsMain => {
+            SdResid::Main => {
                 put!(20, self.cpu.r[6]);
                 put!(24, self.cpu.r[5]);
                 put!(28, self.cpu.r[4]);
@@ -252,7 +244,7 @@ impl Gba {
                 put!(44, self.cpu.r[8]);
                 put!(48, area);
             }
-            rsNone => {}
+            SdResid::None => {}
         }
     }
 
@@ -290,7 +282,7 @@ impl Gba {
         for (i, v) in vals.into_iter().enumerate() {
             self.write_word_internal(fb + (i * 4) as u32, v);
         }
-        self.switch_mode(modeSYS);
+        self.switch_mode(CpuMode::SYS);
         self.cpu.cpsr = PSR(0x1Fu32 | (caller & 0x80u32));
         self.cpu.r[13] = fb;
     }
@@ -305,7 +297,7 @@ impl Gba {
         self.sd_delay(delay, step);
     }
 
-    /// Nim defaults `resid = rsNone; words = SD_FRAME_WORDS`.
+    /// Nim defaults `resid = SdResid::None; words = SD_FRAME_WORDS`.
     pub fn sd_leave(&mut self, exit_cost: isize, resid: SdResid, words: isize) {
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
         let fb = self.cpu.r[13];
@@ -323,7 +315,7 @@ impl Gba {
         self.cpu.r[9] = v[5];
         self.cpu.r[12] = v[6];
         let usp = fb + (words * 4) as u32 + 8;
-        let a = if resid == rsInit { self.read_word_internal(SD_INFO_PTR) } else { area };
+        let a = if resid == SdResid::Init { self.read_word_internal(SD_INFO_PTR) } else { area };
         self.sd_resid(usp, resid, a, index);
         self.cpu.r[2] = self.read_word_internal(usp - 8); // the dispatcher's pop
         self.cpu.r[14] = self.read_word_internal(usp - 4); // ... of the System lr too
@@ -335,7 +327,7 @@ impl Gba {
         // pipeline's refill charges.
         let page = bits_range(v[7], 24, 27) as isize;
         let mut adj = 0isize;
-        if page >= 0x8 && page <= 0xD {
+        if (0x8..=0xD).contains(&page) {
             adj = self.bus.wait16_n[page as usize] as isize - self.bus.wait16_s[page as usize] as isize;
         }
         self.add_cycles(exit_cost - adj);
@@ -346,7 +338,7 @@ impl Gba {
     pub fn sd_call(&mut self, target: u32, arg: u32, ret_lr: u32, step: u32) {
         let thumb = (target & 1u32) != 0;
         let page = bits_range(target, 24, 27);
-        let late: isize = if page >= 0x8 && page <= 0xD {
+        let late: isize = if (0x8..=0xD).contains(&page) {
             8
         } else if page == 0x2 && !thumb {
             20
@@ -396,7 +388,7 @@ knob!(SD_ENTRY_SKEW: isize = 75);
 knob!(SD_POLL_TIMER: isize = -3);
 
 impl Gba {
-    pub fn sd_rate_tail(&mut self, r: SdRate, area: u32) -> isize {
+    pub fn sd_rate_tail(&self, r: SdRate, area: u32) -> isize {
         sd_div_cost(280896, r.spv) + SD_RS_RELOAD + SD_RS_DMA + SD_RS_TAIL + self.sd_x(area, true)
     }
 
@@ -501,7 +493,7 @@ impl Gba {
         let index = (mode >> 16) & 0xF;
         if index == 0 {
             let sp = self.sys_sp();
-            self.sd_resid(sp, rsMode, area, 0);
+            self.sd_resid(sp, SdResid::Mode, area, 0);
             self.write_word_internal(area, SD_IDENT);
             self.cpu.r[0] = mode;
             let el = self.sd_elapsed() - (e0 + w);
@@ -669,7 +661,6 @@ pub fn sd_wrap_cost(n: isize, k: isize) -> isize {
 }
 
 // The mixer's cost model: (base, aw, ab, sw, sb), see hle_sound.nim.
-// PORT: Nim named tuple -> a small Copy struct.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct SdPath {
     pub base: isize,
@@ -805,7 +796,7 @@ impl Gba {
                 }
                 st = 0x03u8;
                 if (self.read_half_internal(wav + 2) & 0x4000u16) != 0 {
-                    st = st | 0x10u8;
+                    st |= 0x10u8;
                 }
                 ev = 0;
                 let v = self.read_word_internal(wav + 12);
@@ -832,7 +823,7 @@ impl Gba {
                         off = true;
                         off_cost = SD_OFF_REL;
                     } else {
-                        st = st | 0x04u8;
+                        st |= 0x04u8;
                         ev = evol;
                         path = SD_P_REL_IEC;
                     }
@@ -923,7 +914,6 @@ impl Gba {
                     }
                 }};
             }
-            let mut outs = 0isize;
             let mut src_b = n16!(cur);
             for i in 0u32..spv {
                 let mut nadv = 0isize;
@@ -984,7 +974,6 @@ impl Gba {
                 let tw = SD_TW_OFF + result - (if i == 0 { SD_TW_FIRST } else { 0 });
                 self.sd_tw_rec(n + i as usize, tw, yb as u8);
                 self.sd_tw_rec(i as usize, tw, ya as u8);
-                outs += 1;
                 if fixed {
                     k = 0;
                     advance!(1);
@@ -1083,42 +1072,40 @@ pub const CH_KEY: u32 = 0x11u32;
 
 nim_enum! {
     pub enum SdJl {
-        jlFine, jlGoto, jlPatt, jlPend, jlRept, jlPrio, jlTempo, jlKeysh, jlVoice,
-        jlVol, jlPan, jlBend, jlBendr, jlLfos, jlLfodl, jlMod, jlModt, jlTune,
-        jlPort, jlEndtie, jlRealClearChain, jlTrkVolPitSet, jlChannelClear,
+        Fine, Goto, Patt, Pend, Rept, Prio, Tempo, Keysh, Voice,
+        Vol, Pan, Bend, Bendr, Lfos, Lfodl, Mod, Modt, Tune,
+        Port, Endtie, RealClearChain, TrkVolPitSet, ChannelClear,
     }
 }
-pub use SdJl::*;
 
-pub fn sd_jl_kind(trap_pc: u32, kind: &mut SdJl) -> bool {
-    let mut result = true;
-    match trap_pc {
-        0x2668 => *kind = jlFine,
-        0x26D2 => *kind = jlGoto,
-        0x26F2 => *kind = jlPatt,
-        0x270C => *kind = jlPend,
-        0x2720 => *kind = jlRept,
-        0x274E => *kind = jlPrio,
-        0x2758 => *kind = jlTempo,
-        0x276C => *kind = jlKeysh,
-        0x277E => *kind = jlVoice,
-        0x27AC => *kind = jlVol,
-        0x27BE => *kind = jlPan,
-        0x27D2 => *kind = jlBend,
-        0x27E6 => *kind = jlBendr,
-        0x27F8 => *kind = jlLfos,
-        0x2808 => *kind = jlLfodl,
-        0x2812 => *kind = jlMod,
-        0x2822 => *kind = jlModt,
-        0x283A => *kind = jlTune,
-        0x284E => *kind = jlPort,
-        0x262C => *kind = jlEndtie,
-        0x23CA => *kind = jlRealClearChain,
-        0x15A0 => *kind = jlTrkVolPitSet,
-        0x23B4 => *kind = jlChannelClear,
-        _ => result = false,
-    }
-    result
+/// The SoundDriver jump-list routine whose trap sits at `trap_pc`.
+pub fn sd_jl_kind(trap_pc: u32) -> Option<SdJl> {
+    Some(match trap_pc {
+        0x2668 => SdJl::Fine,
+        0x26D2 => SdJl::Goto,
+        0x26F2 => SdJl::Patt,
+        0x270C => SdJl::Pend,
+        0x2720 => SdJl::Rept,
+        0x274E => SdJl::Prio,
+        0x2758 => SdJl::Tempo,
+        0x276C => SdJl::Keysh,
+        0x277E => SdJl::Voice,
+        0x27AC => SdJl::Vol,
+        0x27BE => SdJl::Pan,
+        0x27D2 => SdJl::Bend,
+        0x27E6 => SdJl::Bendr,
+        0x27F8 => SdJl::Lfos,
+        0x2808 => SdJl::Lfodl,
+        0x2812 => SdJl::Mod,
+        0x2822 => SdJl::Modt,
+        0x283A => SdJl::Tune,
+        0x284E => SdJl::Port,
+        0x262C => SdJl::Endtie,
+        0x23CA => SdJl::RealClearChain,
+        0x15A0 => SdJl::TrkVolPitSet,
+        0x23B4 => SdJl::ChannelClear,
+        _ => return None,
+    })
 }
 
 // IWRAM times beyond the 32 cycles an empty HLE call takes; every access adds
@@ -1167,12 +1154,12 @@ pub const SD_TVPS_PIT_MOD: isize = 46;
 
 impl Gba {
     #[inline]
-    pub fn sd_xh(&mut self, a: u32) -> isize {
+    pub fn sd_xh(&self, a: u32) -> isize {
         if a >= 0x10000000u32 { 0 } else { self.bus.wait16_n[bits_range(a, 24, 27) as usize] as isize - 1 }
     }
 
     #[inline]
-    pub fn sd_xw(&mut self, a: u32) -> isize {
+    pub fn sd_xw(&self, a: u32) -> isize {
         if a >= 0x10000000u32 { 0 } else { self.bus.wait32_n[bits_range(a, 24, 27) as usize] as isize - 1 }
     }
 }
@@ -1322,11 +1309,11 @@ impl Gba {
             };
         }
         match kind {
-            jlFine => fine!(),
-            jlGoto => {
+            SdJl::Fine => fine!(),
+            SdJl::Goto => {
                 goto_at!(rw!(tr + TR_CMD));
             }
-            jlPatt => {
+            SdJl::Patt => {
                 let lvl = rb!(tr + TR_LEVEL);
                 if lvl < 3 {
                     let p = rw!(tr + TR_CMD);
@@ -1334,12 +1321,12 @@ impl Gba {
                     wb!(tr + TR_LEVEL, rb!(tr + TR_LEVEL) + 1);
                     goto_at!(rw!(tr + TR_CMD));
                 } else {
-                    result = SD_PATT_END + SD_JL_COST[jlFine as usize];
+                    result = SD_PATT_END + SD_JL_COST[SdJl::Fine as usize];
                     ended_fine = true;
                     fine!(); // nesting past three levels ends the track
                 }
             }
-            jlPend => {
+            SdJl::Pend => {
                 let lvl = rb!(tr + TR_LEVEL);
                 if lvl != 0 {
                     wb!(tr + TR_LEVEL, lvl - 1);
@@ -1348,7 +1335,7 @@ impl Gba {
                     result = SD_PEND_NONE;
                 }
             }
-            jlRept => {
+            SdJl::Rept => {
                 let p = rw!(tr + TR_CMD);
                 let cnt = rb!(p);
                 if cnt == 0 {
@@ -1372,8 +1359,8 @@ impl Gba {
                     }
                 }
             }
-            jlPrio => wb!(tr + TR_PRIO, cmd_byte!()),
-            jlTempo => {
+            SdJl::Prio => wb!(tr + TR_PRIO, cmd_byte!()),
+            SdJl::Tempo => {
                 let d = (cmd_byte!() as u32) * 2;
                 if d > 255 {
                     result += 1;
@@ -1382,49 +1369,49 @@ impl Gba {
                 let u = rh!(mp + 0x1E) as u32;
                 wh!(mp + 0x20, ((d * u) >> 8) as u16);
             }
-            jlKeysh => {
+            SdJl::Keysh => {
                 wb!(tr + TR_KEYSH, cmd_byte!());
                 flags_or!(0x0Cu8);
             }
-            jlVoice => {
+            SdJl::Voice => {
                 let b = cmd_byte!();
                 let src = rw!(mp + 0x30) + (b as u32) * 12;
                 for i in 0u32..3u32 {
                     ww!(tr + TR_TONE + i * 4, rw!(src + i * 4));
                 }
             }
-            jlVol => {
+            SdJl::Vol => {
                 wb!(tr + TR_VOL, cmd_byte!());
                 flags_or!(0x03u8);
             }
-            jlPan => {
+            SdJl::Pan => {
                 wb!(tr + TR_PAN, cmd_byte!() - 0x40);
                 flags_or!(0x03u8);
             }
-            jlBend => {
+            SdJl::Bend => {
                 wb!(tr + TR_BEND, cmd_byte!() - 0x40);
                 flags_or!(0x0Cu8);
             }
-            jlBendr => {
+            SdJl::Bendr => {
                 wb!(tr + TR_BENDR, cmd_byte!());
                 flags_or!(0x0Cu8);
             }
-            jlLfos => {
+            SdJl::Lfos => {
                 let b = cmd_byte!();
                 wb!(tr + TR_LFOS, b);
                 if b == 0 {
                     wb!(tr + TR_MODM, 0);
                 }
             }
-            jlLfodl => wb!(tr + TR_LFODL, cmd_byte!()),
-            jlMod => {
+            SdJl::Lfodl => wb!(tr + TR_LFODL, cmd_byte!()),
+            SdJl::Mod => {
                 let b = cmd_byte!();
                 wb!(tr + TR_MOD, b);
                 if b == 0 {
                     wb!(tr + TR_MODM, 0);
                 }
             }
-            jlModt => {
+            SdJl::Modt => {
                 // a new target sets the update flags; the same one changes nothing
                 let b = cmd_byte!();
                 if rb!(tr + TR_MODT) != b {
@@ -1434,11 +1421,11 @@ impl Gba {
                     result = SD_MODT_SAME;
                 }
             }
-            jlTune => {
+            SdJl::Tune => {
                 wb!(tr + TR_TUNE, cmd_byte!() - 0x40);
                 flags_or!(0x0Cu8);
             }
-            jlPort => {
+            SdJl::Port => {
                 // two bytes read, the pointer written once
                 let p = rw!(tr + TR_CMD);
                 let off = rb!(p);
@@ -1448,7 +1435,7 @@ impl Gba {
                 // `bus[port_addr] = v` with v: uint8
                 self.write_byte(port_addr, v);
             }
-            jlEndtie => {
+            SdJl::Endtie => {
                 let p = rw!(tr + TR_CMD);
                 let b = rb!(p);
                 let key: u8;
@@ -1484,7 +1471,7 @@ impl Gba {
                     c = rw!(c + CH_NEXT);
                 }
             }
-            jlTrkVolPitSet => {
+            SdJl::TrkVolPitSet => {
                 // The track's volume/pan (flags bit 0) and pitch (bit 2) updates,
                 // both flags then cleared (formulas in hle_sound.nim)
                 let fl = rb!(tr + TR_FLAGS);
@@ -1524,7 +1511,7 @@ impl Gba {
                 let _ = rw!(rw!(SD_INFO_PTR) + 0x3C);
                 wb!(tr + TR_FLAGS, rb!(tr + TR_FLAGS) & !5u8);
             }
-            jlRealClearChain => {
+            SdJl::RealClearChain => {
                 let c = self.cpu.r[0];
                 let t = rw!(c + CH_TRACK);
                 if t != 0 {
@@ -1544,7 +1531,7 @@ impl Gba {
                     result = SD_RCC_NONE;
                 }
             }
-            jlChannelClear => {
+            SdJl::ChannelClear => {
                 // Entry 35: zero the 64-byte channel at r0, r0 left past it, r1-r3
                 // cleared, r12 holding the caller's r4, the flags of a zero result
                 let c = self.cpu.r[0];
@@ -1578,12 +1565,12 @@ impl Gba {
             }};
         }
         match kind {
-            jlFine => put_fine!(),
-            jlGoto | jlRept => {
+            SdJl::Fine => put_fine!(),
+            SdJl::Goto | SdJl::Rept => {
                 put!(8, partial);
                 put!(4, self.cpu.r[14]);
             }
-            jlPatt => {
+            SdJl::Patt => {
                 if ended_fine {
                     put_fine!();
                 } else {
@@ -1591,20 +1578,31 @@ impl Gba {
                     put!(4, self.cpu.r[14]);
                 }
             }
-            jlPrio | jlTempo | jlKeysh | jlVoice | jlVol | jlPan | jlBend | jlBendr | jlLfos | jlLfodl | jlMod
-            | jlModt | jlTune => put!(4, self.cpu.r[0]),
-            jlPort => put!(4, port_addr),
-            jlEndtie => {
+            SdJl::Prio
+            | SdJl::Tempo
+            | SdJl::Keysh
+            | SdJl::Voice
+            | SdJl::Vol
+            | SdJl::Pan
+            | SdJl::Bend
+            | SdJl::Bendr
+            | SdJl::Lfos
+            | SdJl::Lfodl
+            | SdJl::Mod
+            | SdJl::Modt
+            | SdJl::Tune => put!(4, self.cpu.r[0]),
+            SdJl::Port => put!(4, port_addr),
+            SdJl::Endtie => {
                 put!(8, self.cpu.r[4]);
                 put!(4, self.cpu.r[14]);
             }
-            jlTrkVolPitSet => {
+            SdJl::TrkVolPitSet => {
                 put!(16, self.cpu.r[4]);
                 put!(12, self.cpu.r[5]);
                 put!(8, self.cpu.r[7]);
                 put!(4, self.cpu.r[14]);
             }
-            jlPend | jlRealClearChain | jlChannelClear => {}
+            SdJl::Pend | SdJl::RealClearChain | SdJl::ChannelClear => {}
         }
         result
     }
@@ -1867,10 +1865,9 @@ impl Gba {
             }
             _ => {}
         }
-        let mut kind = SdJl::default();
-        if !sd_jl_kind(self.cpu.r[15], &mut kind) {
+        let Some(kind) = sd_jl_kind(self.cpu.r[15]) else {
             return false;
-        }
+        };
         self.add_cycles(-SD_TRAP_COST_T);
         let n = self.sd_jl_run(kind);
         self.idle(n);
@@ -1968,7 +1965,7 @@ impl Gba {
                     self.cpu.r[1] = 0;
                     self.cpu.r[3] = SD_R3;
                     let exit_cost = SD_MAIN_EXIT + self.sd_x(area, true);
-                    self.sd_leave(exit_cost, rsMain, SD_MAIN_FRAME_WORDS);
+                    self.sd_leave(exit_cost, SdResid::Main, SD_MAIN_FRAME_WORDS);
                 }
                 SD_PH_VSOFF => {
                     let area = self.cpu.r[4];
@@ -1978,7 +1975,7 @@ impl Gba {
                     self.cpu.r[1] = area + SD_AREA_BYTES;
                     self.cpu.r[3] = SD_R3;
                     let exit_cost = SD_VSOFF_EXIT + self.sd_x(area, true);
-                    self.sd_leave(exit_cost, rsVsOff, SD_FRAME_WORDS);
+                    self.sd_leave(exit_cost, SdResid::VsOff, SD_FRAME_WORDS);
                 }
                 _ => {
                     return false;
@@ -2034,7 +2031,7 @@ impl Gba {
             // Init's exit runs two cycles longer than Mode's
             let tail = if self.cpu.r[9] == SD_PH_INIT { 2 } else { 0 };
             let exit_cost = SD_POLL_EXIT + tail + self.sd_x(area, true);
-            let resid = if self.cpu.r[9] == SD_PH_INIT { rsInit } else { rsMode };
+            let resid = if self.cpu.r[9] == SD_PH_INIT { SdResid::Init } else { SdResid::Mode };
             self.sd_leave(exit_cost, resid, SD_FRAME_WORDS);
             return true;
         }

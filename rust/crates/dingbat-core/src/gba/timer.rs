@@ -16,7 +16,7 @@ pub fn ticks_between(anchor: CycleCount, now: CycleCount, period: isize) -> u32 
 }
 
 impl Gba {
-    pub fn cycles_until_overflow(&mut self, n: usize) -> isize {
+    pub fn cycles_until_overflow(&self, n: usize) -> isize {
         let period = TIMER_PERIODS[self.timer.tmcnt[n].frequency() as usize];
         let anchor = self.timer.cycle_enabled[n];
         let target = period as CycleCount
@@ -25,7 +25,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn effective_reload(&mut self, n: usize) -> u16 {
+    pub fn effective_reload(&self, n: usize) -> u16 {
         // A reload written on the overflow cycle or the one before is not yet visible.
         if self.scheduler.cycles <= self.timer.tmd_write_cycle[n] + 1 {
             self.timer.tmd_prev[n]
@@ -35,7 +35,6 @@ impl Gba {
     }
 
     pub fn timer_overflow_event(&mut self, n: usize, scheduled: bool) {
-        // PORT: dropped when defined(itrace)
         let at_start = TIMER_START_OVERFLOW && scheduled && self.scheduler.cycles == self.timer.cycle_enabled[n];
         if !at_start {
             self.timer.tm[n] = self.effective_reload(n);
@@ -67,7 +66,7 @@ impl Gba {
         }
     }
 
-    pub fn new_timer(&mut self) -> Timer {
+    pub fn new_timer(&self) -> Timer {
         let _ = self;
         let mut result = Timer::default();
         for i in 0..4usize {
@@ -104,7 +103,7 @@ impl Gba {
 
     /// The cycle a register write lands on.
     #[inline]
-    pub fn write_now(&mut self) -> CycleCount {
+    pub fn write_now(&self) -> CycleCount {
         self.scheduler.cycles + self.bus.cycles as CycleCount
     }
 
@@ -126,7 +125,6 @@ impl Gba {
             read(self.timer.tmcnt[n].0 & 0x00C7u16, (io_addr & 1) as usize)
         } else {
             let v = self.get_current_tm(n);
-            // PORT: dropped when defined(itrace), when defined(pftrace)
             read(v, (io_addr & 1) as usize)
         }
     }
@@ -143,12 +141,10 @@ impl Gba {
                 let old_period = TIMER_PERIODS[self.timer.tmcnt[n].frequency() as usize];
                 let old_ctrl = self.timer.tmcnt[n];
                 write(&mut self.timer.tmcnt[n], value, 0);
-                // PORT: dropped when defined(itrace)
                 if n == 0 {
                     // TM0CNT_H's count-up bit is unimplemented and reads back 0.
                     self.timer.tmcnt[0].set_cascade(false);
                 }
-                // PORT: dropped when defined(pftrace)
                 let mut start_ovf = false;
                 if self.timer.tmcnt[n].enable() {
                     if !was_enabled {

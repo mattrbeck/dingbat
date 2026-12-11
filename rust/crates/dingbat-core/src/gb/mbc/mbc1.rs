@@ -35,15 +35,11 @@ impl Mbc {
                 }
             }
             0x4000..=0x7FFF => self.rom[self.mbc_rom_bank_offset(self.mbc1_hi_bank()) + mbc_rom_offset(idx)],
-            0xA000..=0xBFFF => {
-                if self.mbc1_ref().ram_enabled && self.ram.len() > 0 {
-                    if self.mbc1_ref().mode == 0 {
-                        self.ram[self.mbc_ram_offset(idx)]
-                    } else {
-                        self.ram[self.mbc_ram_bank_offset(self.mbc1_ref().reg2 as usize) + self.mbc_ram_offset(idx)]
-                    }
+            0xA000..=0xBFFF if self.mbc1_ref().ram_enabled && !self.ram.is_empty() => {
+                if self.mbc1_ref().mode == 0 {
+                    self.ram[self.mbc_ram_offset(idx)]
                 } else {
-                    0xFFu8
+                    self.ram[self.mbc_ram_bank_offset(self.mbc1_ref().reg2 as usize) + self.mbc_ram_offset(idx)]
                 }
             }
             _ => 0xFFu8,
@@ -74,16 +70,14 @@ impl Gb {
             0x6000..=0x7FFF => {
                 cart.mbc1().mode = val & 0x1;
             }
-            0xA000..=0xBFFF => {
-                if cart.mbc1().ram_enabled && cart.ram.len() > 0 {
-                    cart.ram_dirty = true;
-                    if cart.mbc1().mode == 0 {
-                        let o = cart.mbc_ram_offset(idx);
-                        cart.ram[o] = val;
-                    } else {
-                        let o = cart.mbc_ram_bank_offset(cart.mbc1_ref().reg2 as usize) + cart.mbc_ram_offset(idx);
-                        cart.ram[o] = val;
-                    }
+            0xA000..=0xBFFF if cart.mbc1().ram_enabled && !cart.ram.is_empty() => {
+                cart.ram_dirty = true;
+                if cart.mbc1().mode == 0 {
+                    let o = cart.mbc_ram_offset(idx);
+                    cart.ram[o] = val;
+                } else {
+                    let o = cart.mbc_ram_bank_offset(cart.mbc1_ref().reg2 as usize) + cart.mbc_ram_offset(idx);
+                    cart.ram[o] = val;
                 }
             }
             _ => {}

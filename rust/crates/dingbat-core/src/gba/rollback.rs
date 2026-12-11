@@ -5,7 +5,7 @@
 //! `tick_session(localBits)` once per display frame and ship its
 //! input; call `feed_remote` as peer inputs arrive.
 //!
-//! PORT: the session owns its Link (`sess.link`), which owns both machines
+//! The session owns its Link (`sess.link`), which owns both machines
 //! (see the top of link.rs). A failed checkpoint load (Nim raises a
 //! StateError out of tick / feed_remote) is an `Err`.
 use super::*;
@@ -14,6 +14,7 @@ use crate::common::linksync::sync_hash;
 const INPUT_COUNT: isize = 10; // Input enum cardinality (UP..R)
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum RollbackStatus {
         /// simulated one new frame
         rbAdvanced,
@@ -42,7 +43,7 @@ pub struct RollbackSession {
     pub sync_every: isize,     // fingerprint every this many frames (0 = never)
     pub sync_next: isize,      // the next frame whose state-before is fingerprinted
     pub sync_out: Vec<(isize, u64)>, // final fingerprints, oldest first (the transport ships them)
-    // PORT: the front end's ReplayMute cursor (online_link.nim): while set,
+    // the front end's ReplayMute cursor (online_link.nim): while set,
     // the local core's replays go unheard (its `replay_mute`). Default off.
     pub mute_replays: bool,
 }
@@ -207,7 +208,7 @@ impl RollbackSession {
             self.rollbacks += 1;
             self.load_ckpt(base + 1)?;
             self.replaying = true;
-            // PORT: online_link.nim's dispatch wrapper reads `replaying`.
+            // online_link.nim's dispatch wrapper reads `replaying`.
             if self.mute_replays {
                 self.link.cores[self.local as usize].replay_mute = true;
             }
@@ -245,7 +246,6 @@ impl RollbackSession {
     /// (rbStalled) once `max_ahead` frames past the confirmed remote input; the
     /// transport re-presents the last frame. On rbAdvanced the caller ships
     /// (`head-1`, localBits) to the peer.
-    /// PORT: Nim `tick(sess, localBits)`; the name is the CPU's.
     pub fn tick_session(&mut self, local_bits: u16) -> Result<RollbackStatus, StateError> {
         if self.head - self.confirmed > self.max_ahead {
             self.stalls += 1;

@@ -19,7 +19,7 @@ pub const GB_SEC_END: u8 = 0xBFu8;
 
 /// Nim `newException(StateError, msg)`: unlike `state_error`, it leaves
 /// `last_state_reject_kind` alone.
-// PORT: the error value needs a kind; srkNone, as serialize.rs does for the
+// the error value needs a kind; srkNone, as serialize.rs does for the
 // errors Nim raises without `state_error`.
 fn new_state_error(msg: &str) -> StateError {
     StateError { msg: msg.to_string(), kind: srkNone }
@@ -195,13 +195,13 @@ impl Gb {
             self.gb_set_revision(loaded);
         }
         let req = r.read_i16()?;
-        self.hdma_halt_taken = req >= 1 && req <= 0x100;
+        self.hdma_halt_taken = (1..=0x100).contains(&req);
         self.hdma_latch = if self.hdma_halt_taken { (req - 1) as u8 } else { 0u8 };
         let seen = r.read_i16()?;
         let _ = r.read_u64()?;
         let halt_dot = r.read_i32()?;
-        self.ppu.hdma_seen_mode = if seen >= 1 && seen <= 4 { (seen - 1) as u8 } else { 0xFFu8 };
-        self.ppu.hdma_halt_dot = if halt_dot >= 0 && halt_dot < 1024 { halt_dot } else { 0i32 };
+        self.ppu.hdma_seen_mode = if (1..=4).contains(&seen) { (seen - 1) as u8 } else { 0xFFu8 };
+        self.ppu.hdma_halt_dot = if (0..1024).contains(&halt_dot) { halt_dot } else { 0i32 };
         Ok(())
     }
 }
@@ -286,7 +286,7 @@ impl GbMemory {
 // ---- PPU (renderer-agnostic base state only) ----
 
 impl GbFifoPpu {
-    // PORT: Nim takes the base `GbPpu` and converts it to `GbFifoPpu` for the
+    // Nim takes the base `GbPpu` and converts it to `GbFifoPpu` for the
     // last fields; here it takes the `GbFifoPpu` (deref to `GbPpu`).
     pub fn save_ppu_state(&self, w: &mut Writer) {
         w.write_tag(GB_SEC_PPU);
@@ -402,8 +402,8 @@ impl Gb {
         let hdma_pos = r.read_u16()?;
         self.ppu.hdma_active = r.read_bool()?;
         if self.ppu.hdma_active {
-            self.ppu.hdma_src = self.ppu.hdma_src + hdma_pos * 0x10;
-            self.ppu.hdma_dst = self.ppu.hdma_dst + hdma_pos * 0x10;
+            self.ppu.hdma_src += hdma_pos * 0x10;
+            self.ppu.hdma_dst += hdma_pos * 0x10;
         } else {
             self.ppu.hdma_src = ((hdma1 as u16) << 8) | ((hdma2 & 0xF0) as u16);
             self.ppu.hdma_dst = ((hdma3 as u16) << 8) | ((hdma4 & 0xF0) as u16);
@@ -1279,7 +1279,7 @@ impl Gb {
                 }
             }
         }
-        // PORT: Nim views the byte array as native-endian u16 words; every target
+        // Nim views the byte array as native-endian u16 words; every target
         // is little-endian, so the words are read and written back as LE.
         for bank in [&mut self.ppu.base.pram, &mut self.ppu.base.obj_pram] {
             for i in 0..bank.len() / 2 {
@@ -1374,8 +1374,8 @@ impl Gb {
         // Decide from the payload, not `gb.sgb != nil`; without an adapter the
         // section is read and dropped.
         if rev >= 5 && r.peek_tag() == GB_SEC_SGB {
-            if self.sgb.is_some() {
-                self.sgb.as_mut().unwrap().load_sgb_state(&mut r)?;
+            if let Some(sgb) = self.sgb.as_mut() {
+                sgb.load_sgb_state(&mut r)?;
             } else {
                 new_sgb_state().load_sgb_state(&mut r)?;
             }
@@ -1389,11 +1389,11 @@ impl Gb {
         if self.memory.dma_busy {
             let mut src = self.memory.current_dma_source;
             if src >= 0xE000 {
-                src = src & !0x2000;
+                src &= !0x2000;
             }
             if self.memory.current_dma_source >= 0xE000 && self.console_is_cgb() {
-                self.memory.dma_bus = dbExternal;
-                self.memory.dma_drive = DriveTristate;
+                self.memory.dma_bus = GbDmaBus::External;
+                self.memory.dma_drive = DmaDrive::Tristate;
                 self.memory.dma_openbus = true;
                 self.memory.dma_latch = 0xFFu8;
             } else {
@@ -1402,13 +1402,13 @@ impl Gb {
                 self.memory.dma_openbus = false;
                 let mut latch_src = self.memory.current_dma_source as isize + self.memory.dma_position - 1;
                 if latch_src >= 0xE000 {
-                    latch_src = latch_src & !0x2000;
+                    latch_src &= !0x2000;
                 }
                 self.memory.dma_latch = self.read_byte(latch_src as u16);
             }
         } else {
-            self.memory.dma_bus = dbNone;
-            self.memory.dma_drive = DriveTristate;
+            self.memory.dma_bus = GbDmaBus::None;
+            self.memory.dma_drive = DmaDrive::Tristate;
             self.memory.dma_openbus = false;
             self.memory.dma_latch = 0;
         }
@@ -1479,7 +1479,6 @@ impl Gb {
                 eprintln!("Load state failed: {}", last_state_error());
             }
         }
-        // PORT: Nim's `except Defect` arm is gone: a Rust panic aborts.
         restore_backup(|| self.gb_apply_state(&backup, GB_PAYLOAD_VERSION, false));
         false
     }
@@ -1503,7 +1502,7 @@ impl Gb {
     }
 
     /// Whether a state image's header names this cart.
-    // PORT: Result because serialize.rs's state_names_rom can fail (see there).
+    // Result because serialize.rs's state_names_rom can fail (see there).
     pub fn state_is_for(&mut self, data: &[u8]) -> Result<bool, StateError> {
         let cs = self.gb_rom_checksum();
         let sz = self.gb_rom_size();
@@ -1551,7 +1550,6 @@ impl Gb {
         match res {
             Ok(()) => true,
             Err(e) => {
-                // PORT: the message is std::io::Error's, not Nim's IOError text.
                 set_last_state_error(&e.to_string());
                 eprintln!("Save state failed: {}", last_state_error());
                 false

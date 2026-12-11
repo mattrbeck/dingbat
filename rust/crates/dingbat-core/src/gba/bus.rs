@@ -1,3 +1,14 @@
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(
+    clippy::assign_op_pattern,
+    clippy::collapsible_if,
+    clippy::collapsible_match,
+    clippy::comparison_to_empty,
+    clippy::manual_range_contains,
+    clippy::manual_range_patterns
+)]
+
 use super::*;
 
 // Port of bus.nim lines 1-1031 (the rest, from "Instruction-fetch fast path",
@@ -30,7 +41,6 @@ impl Gba {
         }
         let ewram_off = !bit(self.mmio.memctrl, 5);
         self.bus.ewram_off = ewram_off;
-        // PORT: the ew_ptr assignments are gone: ew_buf(&gba.bus) follows ewram_off.
         if ewram_off {
             self.bus.ew_mask = 0x7FFFu32;
         } else {
@@ -93,10 +103,8 @@ impl Gba {
         }
     }
 
-    // PORT: dropped when defined(fetchprof)
-
     #[inline]
-    pub fn bus_now(&mut self) -> CycleCount {
+    pub fn bus_now(&self) -> CycleCount {
         self.scheduler.cycles + self.bus.cycles as CycleCount
     }
 
@@ -221,7 +229,6 @@ impl Gba {
         } else {
             seq = address == self.bus.rom_next_addr && contiguous && (address & 0x1FFFFu32) != 0;
         }
-        // PORT: dropped when defined(fetchprof)
         let mut cost: isize;
         let mut new_free_since: CycleCount;
         if seq && fetch && (self.bus.prefetch_on || self.bus.pf_paused) {
@@ -268,7 +275,6 @@ impl Gba {
                 }
             }
         }
-        // PORT: dropped when defined(pftrace)
         self.bus.rom_next_addr = address + (if is32 { 4u32 } else { 2u32 });
         self.bus.rom_free_since = new_free_since;
         cost
@@ -294,21 +300,20 @@ impl Gba {
     }
 
     #[inline]
-    pub fn rom_fetch_cycles<const is32: bool>(&mut self, address: u32, page: usize) -> isize {
+    pub fn rom_fetch_cycles<const IS32: bool>(&mut self, address: u32, page: usize) -> isize {
         let now = self.bus_now();
         let cost: isize;
-        // PORT: dropped when defined(pftrace) / defined(itrace)
         if address == self.bus.rom_next_addr && (self.bus.prefetch_on || self.bus.pf_paused) {
             let unbuffered = ((address + self.bus.rom_ahead as u32) & 0x1FFFFu32) == 0
-                || (if is32 {
+                || (if IS32 {
                     (address & 2) != 0 && (self.bus.pf_paused || now > self.bus.rom_free_since)
                 } else {
                     false
                 });
             if unbuffered {
-                cost = self.rom_fetch_unbuffered(now, page, if is32 { 2 } else { 1 });
+                cost = self.rom_fetch_unbuffered(now, page, if IS32 { 2 } else { 1 });
             } else {
-                cost = self.pf_serve(now, page, if is32 { 2 } else { 1 });
+                cost = self.pf_serve(now, page, if IS32 { 2 } else { 1 });
             }
             if PF_WAIT_UNDER_BURST {
                 if cost > 1 {
@@ -318,15 +323,15 @@ impl Gba {
             }
         } else {
             cost = if address == self.bus.rom_next_addr && now == self.bus.rom_free_since {
-                (if is32 { self.bus.wait32_s[page] } else { self.bus.wait16_s[page] }) as isize
+                (if IS32 { self.bus.wait32_s[page] } else { self.bus.wait16_s[page] }) as isize
             } else {
-                (if is32 { self.bus.wait32_n[page] } else { self.bus.wait16_n[page] }) as isize
+                (if IS32 { self.bus.wait32_n[page] } else { self.bus.wait16_n[page] }) as isize
             };
             self.bus.rom_free_since = now + cost as CycleCount;
             self.bus.pf_paused = false;
             self.bus.pf_running = false;
         }
-        self.bus.rom_next_addr = address + (if is32 { 4u32 } else { 2u32 });
+        self.bus.rom_next_addr = address + (if IS32 { 4u32 } else { 2u32 });
         cost
     }
 
@@ -392,8 +397,7 @@ pub fn write_stub_u32(bios: &mut [u8], offset: usize, value: u32) {
 impl Gba {
     /// Nim `new_bus`: reads the BIOS file (when `bios_path` names one), then
     /// builds the bus with `new_bus_from_bytes`.
-    /// PORT: Nim's `open`/`readBytes` raise on an I/O error, uncaught; this
-    /// panics instead, keeping the settled `-> Bus` signature.
+    /// Panics on an I/O error, keeping the `-> Bus` signature.
     pub fn new_bus(&mut self, bios_path: &str) -> Bus {
         let bios: Option<Vec<u8>> = if bios_path != "" && std::path::Path::new(bios_path).is_file() {
             Some(std::fs::read(bios_path).expect("cannot read the BIOS file"))
@@ -403,19 +407,17 @@ impl Gba {
         self.new_bus_from_bytes(bios.as_deref())
     }
 
-    /// PORT: no Nim counterpart as a separate proc: `new_bus` after its file
-    /// read, for hosts without a file system. `bios`: the BIOS image (Nim reads
-    /// at most 0x4000 bytes into a zeroed buffer; so does this), or `None` for
-    /// the stub BIOS (Nim: no path, or no such file).
+    /// `new_bus` after its file read, for hosts without a file system. `bios`: the
+    /// BIOS image (at most 0x4000 bytes, into a zeroed buffer), or `None` for the
+    /// stub BIOS.
+    #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_bus_from_bytes(&mut self, bios: Option<&[u8]>) -> Bus {
         let mut result = Bus::default();
-        // PORT: `result.sched = gba.scheduler` is gone (write gba.scheduler).
         result.cycles = 0;
         result.rom_ahead = 8;
         result.fetch_page = 0xFFFFFFFFu32; // no fetch page cached yet
         result.fetch_key = 0xFFFFFFFFu32;
         result.bios = vec![0u8; 0x4000];
-        // PORT: `rom_ptr` is gone (read gba.cartridge.rom).
         result.rom_len = self.cartridge.rom.len() as u32;
         if let Some(b) = bios {
             let n = b.len().min(result.bios.len());
@@ -437,11 +439,10 @@ impl Gba {
             }
             write_stub_u32(&mut result.bios, HLE_BIOS_CHECKSUM_FIX, 0xBAAE187Fu32 - sum);
         }
-        // PORT: constructor rule (PORT_NOTES): install, call on gba, take it back.
+        // install, call on gba, take it back
         self.bus = result;
         let g = self.new_gpio();
         self.bus.gpio = g;
-        // PORT: always non-nil (gba.cartridge != nil)
         let code = self.cartridge.game_code();
         self.bus.tilt_present = true && [b"KYGE", b"KYGJ", b"KYGP", b"KHPJ"].iter().any(|c| code.as_slice() == &c[..]);
         self.update_waitcnt(WAITCNT(0)); // reset-state waitstates
@@ -460,7 +461,7 @@ pub const TILT_RANGE: isize = 0xE0; // counts per 1.0 of frontend input
 
 impl Gba {
     #[inline]
-    pub fn tilt_hit(&mut self, address: u32) -> bool {
+    pub fn tilt_hit(&self, address: u32) -> bool {
         self.bus.tilt_present && (address & 0xFFFFu32) >= 0x8000u32
     }
 }
@@ -470,7 +471,7 @@ pub fn tilt_sample(input: f64, center: isize) -> u16 {
 }
 
 impl Gba {
-    pub fn tilt_read(&mut self, address: u32) -> u8 {
+    pub fn tilt_read(&self, address: u32) -> u8 {
         match address & 0xFF00u32 {
             0x8200u32 => (self.bus.tilt_x & 0xFF) as u8,
             0x8300u32 => (((self.bus.tilt_x >> 8) & 0xF) | 0x80) as u8, // bit7 = ready
@@ -501,12 +502,8 @@ impl Gba {
 
 // ---- low-level pointer reads (bus.nim 548-567) ----
 
-// PORT: bus.nim 548-567 ("low-level pointer reads"), ported ahead of the rest
-// of the file because every translator needs them: they replace every
-// `cast[ptr uint16/uint32](addr buf[i])[]` in the core (little-endian, as the
-// Nim casts are on every target dingbat builds for). The `_raw` forms took a
-// `ptr UncheckedArray[byte]` (bus.fetch_ptr); here they take the slice that
-// pointer pointed into (see `fetch_buf`).
+// Little-endian loads and stores over byte buffers. The `_raw` forms take the
+// slice the fetch cache points into (see `fetch_buf`).
 
 #[inline(always)]
 pub fn read_u16_ptr(buf: &[u8], offset: u32) -> u16 {
@@ -544,9 +541,8 @@ pub fn write_u32_ptr(buf: &mut [u8], offset: u32, val: u32) {
 
 // ---- video stores (bus.nim 569-610) ----
 
-// PORT: Nim's `vid_store16(ppu, buf, ...)` takes the PPU and one of its own
-// buffers (pram or vram) and touches only `ppu.render_dirty` besides the
-// buffer; here it takes those two fields, borrowed apart:
+// `vid_store16` touches only `ppu.render_dirty` besides the buffer, so it takes
+// those two fields, borrowed apart:
 // `vid_store16(&mut gba.ppu.render_dirty, &mut gba.ppu.pram, o, v)`.
 #[inline]
 pub fn vid_store16(render_dirty: &mut bool, buf: &mut [u8], offset: u32, val: u16) {
@@ -600,13 +596,13 @@ impl Gba {
     // past it return the open-bus pattern
 
     #[inline]
-    pub fn rom_read8(&mut self, address: u32) -> u8 {
+    pub fn rom_read8(&self, address: u32) -> u8 {
         let idx = address & 0x01FFFFFFu32;
         if idx < self.bus.rom_len { self.cartridge.rom[idx as usize] } else { rom_open_bus(idx) }
     }
 
     #[inline]
-    pub fn rom_read16(&mut self, address: u32) -> u16 {
+    pub fn rom_read16(&self, address: u32) -> u16 {
         let idx = address & 0x01FFFFFFu32;
         if idx + 1 < self.bus.rom_len {
             read_u16_ptr_raw(&self.cartridge.rom, idx)
@@ -616,7 +612,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn rom_read32(&mut self, address: u32) -> u32 {
+    pub fn rom_read32(&self, address: u32) -> u32 {
         let idx = address & 0x01FFFFFFu32;
         if idx + 3 < self.bus.rom_len {
             read_u32_ptr_raw(&self.cartridge.rom, idx)
@@ -631,7 +627,7 @@ impl Gba {
     // ---- internal read implementations ----
 
     #[inline]
-    pub fn vram_mirror_dead(&mut self, a: u32) -> bool {
+    pub fn vram_mirror_dead(&self, a: u32) -> bool {
         (a & 0x1C000u32) == 0x18000u32 && self.bitmap()
     }
 
@@ -819,9 +815,6 @@ impl Gba {
         }
     }
 
-    // PORT: dropped when defined(linkTrace) (chipWatch) and
-    // when defined(mp2kwcensus) (wcWatch); both are no-ops in Nim's default build.
-
     /// Nim `template sndWatch(bus, a, w, v)`.
     #[inline(always)]
     pub fn snd_watch(&mut self, a: u32, w: u32, v: u32) {
@@ -884,7 +877,7 @@ impl Gba {
                     self.storage_write(address, value);
                 }
             }
-            _ => {} // PORT: log("Unmapped write") is a no-op unless -d:log
+            _ => {}
         }
     }
 
@@ -947,7 +940,7 @@ impl Gba {
                     self.storage_write(orig, b);
                 }
             }
-            _ => {} // PORT: log("Unmapped write half") is a no-op unless -d:log
+            _ => {}
         }
     }
 
@@ -1014,14 +1007,14 @@ impl Gba {
                     self.storage_write(orig, b);
                 }
             }
-            _ => {} // PORT: log("Unmapped write word") is a no-op unless -d:log
+            _ => {}
         }
     }
 
     // ---- MEMCNT bit 0: the swap ----
 
     #[inline]
-    pub fn swap_privileged(&mut self) -> bool {
+    pub fn swap_privileged(&self) -> bool {
         (self.bus.swap_fetching && !self.bus.dma_active) || bits_range(self.cpu.r[15], 24, 31) == 0x02u32
     }
 

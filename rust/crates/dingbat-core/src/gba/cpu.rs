@@ -1,26 +1,29 @@
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(clippy::assign_op_pattern, clippy::collapsible_if, clippy::manual_range_contains, clippy::manual_rotate)]
+
 use super::*;
 
 pub fn mode_bank(m: CpuMode) -> usize {
     // Dispatch on the raw ordinal: `m` can hold any 5-bit pattern.
     match m {
-        modeUSR | modeSYS => 0,
-        modeFIQ => 1,
-        modeIRQ => 2,
-        modeSVC => 3,
-        modeABT => 4,
-        modeUND => 5,
+        CpuMode::USR | CpuMode::SYS => 0,
+        CpuMode::FIQ => 1,
+        CpuMode::IRQ => 2,
+        CpuMode::SVC => 3,
+        CpuMode::ABT => 4,
+        CpuMode::UND => 5,
         _ => UNDEF_BANK,
     }
 }
 
 impl Gba {
-    // PORT: Nim builds the CPU and calls clear_pipeline on it before returning
-    // it; here the half-built CPU is installed in `gba.cpu` for that call and
-    // taken back out (PORT_NOTES, component constructors). The caller assigns it.
+    // clear_pipeline runs on the machine: the half-built CPU is installed in
+    // `gba.cpu` for that call and taken back out. The caller assigns it.
     pub fn new_cpu(&mut self) -> CPU {
         let mut result = CPU {
-            cpsr: PSR(modeSYS.0 as u32),
-            spsr: PSR(modeSYS.0 as u32),
+            cpsr: PSR(CpuMode::SYS.0 as u32),
+            spsr: PSR(CpuMode::SYS.0 as u32),
             pipeline: Pipeline::default(),
             halted_v: false,
             attempt_waitloop_detection: true,
@@ -38,7 +41,7 @@ impl Gba {
             for reg in 0..7 {
                 result.reg_banks[bank][reg] = 0;
             }
-            result.spsr_banks[bank] = modeSYS.0 as u32;
+            result.spsr_banks[bank] = CpuMode::SYS.0 as u32;
         }
         result.waitloop_instr_lut = build_waitloop_lut();
         self.cpu = result;
@@ -47,10 +50,10 @@ impl Gba {
     }
 
     pub fn skip_bios(&mut self) {
-        self.cpu.reg_banks[mode_bank(modeUSR)][5] = 0x03007F00u32;
+        self.cpu.reg_banks[mode_bank(CpuMode::USR)][5] = 0x03007F00u32;
         self.cpu.r[13] = 0x03007F00u32;
-        self.cpu.reg_banks[mode_bank(modeIRQ)][5] = 0x03007FA0u32;
-        self.cpu.reg_banks[mode_bank(modeSVC)][5] = 0x03007FE0u32;
+        self.cpu.reg_banks[mode_bank(CpuMode::IRQ)][5] = 0x03007FA0u32;
+        self.cpu.reg_banks[mode_bank(CpuMode::SVC)][5] = 0x03007FE0u32;
         self.cpu.r[15] = 0x08000000u32;
         // The BIOS branches to the entry point, leaving it in LR
         self.cpu.r[14] = 0x08000000u32;
@@ -75,9 +78,9 @@ impl Gba {
         // r8-r12 and the SPSR of the empty bank are the user bank's (UNDEF_BANK)
         let new_high = if new_bank == UNDEF_BANK { 0 } else { new_bank };
         let old_high = if old_bank == UNDEF_BANK { 0 } else { old_bank };
-        if new_mode == modeFIQ || old_mode == modeFIQ {
-            let old_fiq: usize = if old_mode == modeFIQ { 1 } else { 0 };
-            let new_fiq: usize = if new_mode == modeFIQ { 1 } else { 0 };
+        if new_mode == CpuMode::FIQ || old_mode == CpuMode::FIQ {
+            let old_fiq: usize = if old_mode == CpuMode::FIQ { 1 } else { 0 };
+            let new_fiq: usize = if new_mode == CpuMode::FIQ { 1 } else { 0 };
             for idx in 0..5usize {
                 self.cpu.reg_banks[old_fiq][idx] = self.cpu.r[8 + idx];
                 self.cpu.r[8 + idx] = self.cpu.reg_banks[new_fiq][idx];
@@ -122,7 +125,6 @@ impl Gba {
         self.cpu.wl_volatile_at = 0; // a handler can stop what made a loop volatile
         self.cpu.irq_count += 1;
         {
-            // PORT: dropped when defined(irqlog)
             // Taken between an LDM^ and its next instruction: the entry is that
             // instruction, and it reads none of the glitched registers.
             if self.cpu.ldm_glitch != 0 {
@@ -164,9 +166,8 @@ impl Gba {
                     }) - 1;
                 }
             }
-            // PORT: dropped when defined(itrace)
             let old_cpsr = self.cpu.cpsr;
-            self.switch_mode(modeIRQ);
+            self.switch_mode(CpuMode::IRQ);
             self.cpu.spsr = old_cpsr;
             self.cpu.cpsr.set_thumb(false);
             self.cpu.cpsr.set_irq_disable(true);
@@ -183,7 +184,7 @@ impl Gba {
         // Undefined Instruction trap; LR_und = the instruction after the faulting one.
         let lr = self.cpu.r[15] - (if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 });
         let old_cpsr = self.cpu.cpsr;
-        self.switch_mode(modeUND);
+        self.switch_mode(CpuMode::UND);
         self.cpu.spsr = old_cpsr;
         self.cpu.cpsr.set_thumb(false);
         self.cpu.cpsr.set_irq_disable(true);
@@ -265,8 +266,6 @@ impl Gba {
         }
     }
 
-    // PORT: Nim `leave_rom(bus: Bus; old_ahead)`; the bus's back-reference makes
-    // it take the machine.
     #[inline(never)]
     pub fn leave_rom(&mut self, old_ahead: i8) {
         self.rom_cool();
@@ -471,7 +470,6 @@ impl Gba {
                         }
                     }
                 }
-                // PORT: dropped when defined(itrace)
                 self.bus.cycles += both;
                 if IRQ_LAST_WAITS {
                     if noting {
@@ -518,12 +516,9 @@ impl Gba {
         }
     }
 
-    // PORT: dropped when defined(obuslatch) (obus_drive_pipeline)
-
     #[inline]
     pub fn read_instr(&mut self) -> u32 {
         self.cpu.refill_pending = false;
-        // PORT: dropped when defined(obuslatch)
         if self.cpu.pipeline.size == 0 {
             if self.cpu.cpsr.thumb() {
                 self.cpu.r[15] = self.cpu.r[15] & !1u32;
@@ -646,7 +641,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn check_cond(&mut self, cond: u32) -> bool {
+    pub fn check_cond(&self, cond: u32) -> bool {
         let cpsr = self.cpu.cpsr;
         match cond {
             0x0 => cpsr.zero(),
@@ -668,11 +663,8 @@ impl Gba {
         }
     }
 
-    // PORT: `carry_out: ptr bool` -> `&mut bool`. The `log(...)` calls of the
-    // shift and ALU helpers are dropped (a no-op template in every build).
-
     #[inline]
-    pub fn lsl(&mut self, word: u32, bits: u32, carry_out: &mut bool) -> u32 {
+    pub fn lsl(&self, word: u32, bits: u32, carry_out: &mut bool) -> u32 {
         if bits == 0 {
             return word;
         }
@@ -689,7 +681,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn lsr(&mut self, word: u32, bits: u32, immediate: bool, carry_out: &mut bool) -> u32 {
+    pub fn lsr(&self, word: u32, bits: u32, immediate: bool, carry_out: &mut bool) -> u32 {
         let mut b = bits;
         if b == 0 {
             if !immediate {
@@ -710,7 +702,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn asr(&mut self, word: u32, bits: u32, immediate: bool, carry_out: &mut bool) -> u32 {
+    pub fn asr(&self, word: u32, bits: u32, immediate: bool, carry_out: &mut bool) -> u32 {
         let mut b = bits;
         if b == 0 {
             if !immediate {
@@ -728,7 +720,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn ror(&mut self, word: u32, bits: u32, immediate: bool, carry_out: &mut bool) -> u32 {
+    pub fn ror(&self, word: u32, bits: u32, immediate: bool, carry_out: &mut bool) -> u32 {
         if bits == 0 {
             if !immediate {
                 return word;
@@ -792,11 +784,8 @@ impl Gba {
         res
     }
 
-    // PORT: dropped when defined(pcprofile) (prof_cycles, prof_iwram) and
-    // when defined(gsprobe) (gsProbePc, gsProbeLog, gsProbeIn).
-
     #[inline]
-    pub fn wl_crossable(&mut self, land: CycleCount) -> bool {
+    pub fn wl_crossable(&self, land: CycleCount) -> bool {
         if !self.cpu.wl_cross_events
             || (self.cpu.wl_reads_io & IO_OTHER) != 0
             || self.cpu.wl_contended
@@ -807,9 +796,8 @@ impl Gba {
             return false;
         }
         let reads_status = (self.cpu.wl_reads_io & IO_PPU_STATUS) != 0;
-        // PORT: Nim iterates `scheduler.due_before(land)` (an inline iterator
-        // over the live event buffer) while calling wl_passable(gba); the same
-        // walk by index, so the machine is not borrowed across the call.
+        // The due events are walked by index so the machine is not borrowed across
+        // the wl_passable call.
         let mut i = self.scheduler.nevents - 1;
         while i >= 0 && self.scheduler.evbuf[i as usize].cycles < land {
             let kind = self.scheduler.evbuf[i as usize].kind;
@@ -887,7 +875,6 @@ impl Gba {
                 break;
             }
             while self.scheduler.next_event < land {
-                // PORT: dropped when defined(wlcheck)
                 self.scheduler.cycles = self.scheduler.next_event;
                 sched_call_current(self);
             }
@@ -895,7 +882,6 @@ impl Gba {
             self.scheduler.cycles = at;
         }
         let adv = at - boundary;
-        // PORT: dropped when defined(wlcheck) and when defined(wltrace)
         self.cpu.wl_bound = at as i64; // the loop starts there, in the same state
         if adv > 0 {
             self.bus.rom_free_since += adv;
@@ -919,7 +905,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn irq_in_last_waits(&mut self) -> bool {
+    pub fn irq_in_last_waits(&self) -> bool {
         if IRQ_LAST_WAITS {
             let now = self.scheduler.cycles;
             !self.cpu.halt_wake()
@@ -1029,7 +1015,6 @@ impl Gba {
             return;
         }
         if !self.cpu.halted() {
-            // PORT: dropped when defined(gsbon), gsprobe, pcprofile, switrace
             #[cfg(feature = "biosdrvtrace")]
             {
                 if let Some(h) = bdPcHook.with(|c| c.get()) {
@@ -1037,7 +1022,6 @@ impl Gba {
                     h(self, pc);
                 }
             }
-            // PORT: dropped when defined(pftrace), itrace
             #[cfg(feature = "trace_hook")]
             if let Some(hook) = self.trace_hook {
                 hook(self);

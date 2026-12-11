@@ -39,7 +39,7 @@ pub fn storage_bytes(t: StorageType) -> isize {
     }
 }
 
-// PORT: Nim's `content.contains(s)` (std/strutils) on the ROM as a string;
+// Nim's `content.contains(s)` (std/strutils) on the ROM as a string;
 // the ROM is bytes here. Nim's find is libc memmem; a byte-at-a-time scan
 // of a 16 MB ROM a dozen times over cost 1.3 billion instructions at load.
 // Blocks of 64 candidate ends are screened for the needle's last two bytes
@@ -145,8 +145,8 @@ pub const FLASH_CMD_SET_BANK: u8 = 0xB0;
 
 pub fn flash_id(t: StorageType) -> u16 {
     match t {
-        stFLASH1M => 0x1362u16, // Sanyo
-        _ => 0x1B32u16,         // Panasonic
+        stFLASH1M => 0x1362u16,                                         // Sanyo
+        stFLASH | stFLASH512 | stEEPROM | stSRAM | stNone => 0x1B32u16, // Panasonic
     }
 }
 
@@ -177,7 +177,7 @@ pub fn flash_write(
     let a = address & 0xFFFFu32;
     if *state & fs_bit(fsPrepareWrite) != 0 {
         let i = (0x10000 * *bank as isize + a as isize) as usize;
-        memory[i] = memory[i] & value;
+        memory[i] &= value;
         result = true;
         *state &= !fs_bit(fsPrepareWrite);
     } else if *state & fs_bit(fsSetBank) != 0 {

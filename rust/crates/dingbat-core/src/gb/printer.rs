@@ -21,11 +21,10 @@ knob!(PRN_INIT_REPLY_CLEAN: bool = true);
 
 nim_enum! {
     pub enum PrnState {
-        psMagic1, psMagic2, psCmd, psCompress, psLenLo, psLenHi,
-        psData, psChkLo, psChkHi, psAck, psStatus,
+        Magic1, Magic2, Cmd, Compress, LenLo, LenHi,
+        Data, ChkLo, ChkHi, Ack, Status,
     }
 }
-pub use PrnState::*;
 
 #[derive(Clone, Default)]
 pub struct GbPrinter {
@@ -49,10 +48,8 @@ pub struct GbPrinter {
     pub idle_frames: isize,
 }
 
-/// Nim `GbPrinterDriver = ref object of GbSerialDriver` (the base has no
-/// fields). PORT: Nim's `printer` is a `ref` the front end also holds; here
-/// the driver owns it and a front end reaches it through `gb.serial.driver`
-/// (`printer_driver()`).
+/// The driver owns its printer; a front end reaches it through
+/// `gb.serial.driver` (`printer_driver()`).
 #[derive(Clone, Default)]
 pub struct GbPrinterDriver {
     pub printer: GbPrinter,
@@ -62,13 +59,6 @@ impl GbSerialDriver {
     #[inline]
     pub fn printer_driver(&mut self) -> &mut GbPrinterDriver {
         match &mut self.kind {
-            GbSerialDriverKind::Printer(x) => x,
-            _ => panic!("serial driver is not GbPrinterDriver"),
-        }
-    }
-    #[inline]
-    pub fn printer_driver_ref(&self) -> &GbPrinterDriver {
-        match &self.kind {
             GbSerialDriverKind::Printer(x) => x,
             _ => panic!("serial driver is not GbPrinterDriver"),
         }
@@ -124,17 +114,17 @@ impl GbPrinter {
         self.idle_frames += 1;
         if self.idle_frames >= PRN_TIMEOUT_FRAMES
             && self.print_left == 0
-            && (self.state != psMagic1 || self.buffer.len() > 0 || self.status != 0)
+            && (self.state != PrnState::Magic1 || !self.buffer.is_empty() || self.status != 0)
         {
-            self.state = psMagic1;
-            self.buffer.truncate(0);
+            self.state = PrnState::Magic1;
+            self.buffer.clear();
             self.status = if PRN_DONE_HOLD { self.status & ST_FULL } else { 0u8 };
         }
         if self.print_left > 0 {
             self.print_left -= 1;
             if self.print_left == 0 {
                 if PRN_STATUS_SEQUENCE {
-                    self.status = self.status & !ST_PRINTING; // $06 -> $04
+                    self.status &= !ST_PRINTING; // $06 -> $04
                 }
                 if self.feed_after {
                     self.emit_strip();
@@ -180,7 +170,7 @@ impl GbPrinter {
         match self.cmd & 0x0F {
             0x01 => {
                 // INIT: clear the RAM buffer (NOT the strip)
-                self.buffer.truncate(0);
+                self.buffer.clear();
                 self.status = 0;
                 self.print_left = 0;
             }
@@ -192,7 +182,7 @@ impl GbPrinter {
                     let rows_before = self.strip.len() as isize / 160;
                     self.render_buffer_to_strip(palette);
                     let printed_rows = self.strip.len() as isize / 160 - rows_before;
-                    self.buffer.truncate(0);
+                    self.buffer.clear();
                     self.feed_after = sheets != 0;
                     self.print_left =
                         core::cmp::max(30, printed_rows * PRN_FRAMES_PER_ROW_NUM / PRN_FRAMES_PER_ROW_DEN);
@@ -205,32 +195,28 @@ impl GbPrinter {
             0x04 => {
                 // DATA: append a band (empty payload = the conventional flush)
                 let chunk = if self.compressed { rle_decode(&self.payload) } else { self.payload.clone() };
-                if chunk.len() == PRN_BAND_TILES * 16 {
-                    if self.buffer.len() + chunk.len() <= PRN_MAX_IMAGE {
-                        self.buffer.extend_from_slice(&chunk);
-                    }
+                if chunk.len() == PRN_BAND_TILES * 16 && self.buffer.len() + chunk.len() <= PRN_MAX_IMAGE {
+                    self.buffer.extend_from_slice(&chunk);
                 }
-                if PRN_STATUS_SEQUENCE {
-                    if self.payload.len() > 0 {
-                        // $04 -> $08, not $0C. A running print keeps its $06.
-                        if self.print_left == 0 {
-                            self.status = self.status & !ST_FULL;
-                        }
-                        self.status = self.status | ST_DATA;
+                if PRN_STATUS_SEQUENCE && !self.payload.is_empty() {
+                    // $04 -> $08, not $0C. A running print keeps its $06.
+                    if self.print_left == 0 {
+                        self.status &= !ST_FULL;
                     }
+                    self.status |= ST_DATA;
                 }
             }
             0x08 => {
                 // BREAK: abort
                 self.print_left = 0;
-                self.buffer.truncate(0);
+                self.buffer.clear();
                 self.status = 0;
             }
             0x0F => {
                 // STATUS inquiry: nothing to execute
             }
             _ => {
-                self.status = self.status | ST_PACKET; // unknown command
+                self.status |= ST_PACKET; // unknown command
             }
         }
     }
@@ -248,47 +234,47 @@ impl GbPrinter {
         let result: u8;
         self.idle_frames = 0; // any traffic re-arms the 100 ms timeout (tick_frame)
         match self.state {
-            psMagic1 => {
+            PrnState::Magic1 => {
                 result = 0;
                 if b == 0x88 {
-                    self.state = psMagic2;
+                    self.state = PrnState::Magic2;
                 }
             }
-            psMagic2 => {
+            PrnState::Magic2 => {
                 result = 0;
                 if b == 0x33 {
-                    self.state = psCmd;
+                    self.state = PrnState::Cmd;
                 } else if b != 0x88 {
-                    self.state = psMagic1;
+                    self.state = PrnState::Magic1;
                 }
             }
-            psCmd => {
+            PrnState::Cmd => {
                 result = 0;
                 self.cmd = b;
                 self.chk = b as u16;
-                self.state = psCompress;
+                self.state = PrnState::Compress;
             }
-            psCompress => {
+            PrnState::Compress => {
                 result = 0;
                 self.compressed = (b & 1) != 0;
                 self.chk += b as u16;
-                self.state = psLenLo;
+                self.state = PrnState::LenLo;
             }
-            psLenLo => {
+            PrnState::LenLo => {
                 result = 0;
                 self.length = b as usize;
                 self.chk += b as u16;
-                self.state = psLenHi;
+                self.state = PrnState::LenHi;
             }
-            psLenHi => {
+            PrnState::LenHi => {
                 result = 0;
-                self.length = self.length | ((b as usize) << 8);
+                self.length |= (b as usize) << 8;
                 self.chk += b as u16;
                 self.data_left = self.length;
-                self.payload.truncate(0);
-                self.state = if self.length > 0 { psData } else { psChkLo };
+                self.payload.clear();
+                self.state = if self.length > 0 { PrnState::Data } else { PrnState::ChkLo };
             }
-            psData => {
+            PrnState::Data => {
                 result = 0;
                 if self.payload.len() < PRN_MAX_IMAGE {
                     self.payload.push(b);
@@ -296,26 +282,26 @@ impl GbPrinter {
                 self.chk += b as u16;
                 self.data_left -= 1;
                 if self.data_left == 0 {
-                    self.state = psChkLo;
+                    self.state = PrnState::ChkLo;
                 }
             }
-            psChkLo => {
+            PrnState::ChkLo => {
                 result = 0;
                 self.chk_recv = b as u16;
-                self.state = psChkHi;
+                self.state = PrnState::ChkHi;
             }
-            psChkHi => {
+            PrnState::ChkHi => {
                 result = 0;
-                self.chk_recv = self.chk_recv | ((b as u16) << 8);
-                self.state = psAck;
+                self.chk_recv |= (b as u16) << 8;
+                self.state = PrnState::Ack;
             }
-            psAck => {
+            PrnState::Ack => {
                 result = 0x81; // device id / alive
                 // The status reply is taken here; the command executes after it.
                 if self.chk_recv != self.chk {
-                    self.status = self.status | 0x01;
+                    self.status |= 0x01;
                 } else {
-                    self.status = self.status & !0x01u8;
+                    self.status &= !0x01u8;
                 }
                 self.reply = self.status;
                 if PRN_INIT_REPLY_CLEAN {
@@ -324,14 +310,14 @@ impl GbPrinter {
                         self.reply = 0;
                     }
                 }
-                self.state = psStatus;
+                self.state = PrnState::Status;
             }
-            psStatus => {
-                result = self.reply; // latched at psAck, pre-execution
+            PrnState::Status => {
+                result = self.reply; // latched at PrnState::Ack, pre-execution
                 if (self.status & 0x01) == 0 {
                     self.exec_command();
                 }
-                self.state = psMagic1;
+                self.state = PrnState::Magic1;
             }
         }
         self.log_pair(b, result);
@@ -361,6 +347,7 @@ impl GbPrinter {
         dst.idle_frames = self.idle_frames;
     }
 
+    #[allow(clippy::should_implement_trait)] // unlike the derived Clone, leaves the log behind
     pub fn clone(&self) -> GbPrinter {
         let mut result = new_gb_printer();
         self.copy_into(&mut result);
@@ -370,7 +357,7 @@ impl GbPrinter {
     // ---- rewind ---------------------------------------------------------------
 
     pub fn resync(&mut self) {
-        self.state = psMagic1;
+        self.state = PrnState::Magic1;
         self.cmd = 0;
         self.compressed = false;
         self.length = 0;

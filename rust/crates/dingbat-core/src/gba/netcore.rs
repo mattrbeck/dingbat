@@ -3,7 +3,7 @@
 //! frames leave via `take_outgoing`, and the clock advances only in
 //! `try_advance`, which returns naStalled instead of waiting.
 //!
-//! PORT: ownership follows link.rs. A NetCore owns its machine (`nc.gba`).
+//! Ownership follows link.rs. A NetCore owns its machine (`nc.gba`).
 //! The core is stepped only through `run_net_core`, which moves the NetCore
 //! into the running core (`gba.serial.travel`); the RemoteSioDriver methods
 //! take it back out and lend it the core (`with_net`), so every Nim body
@@ -42,15 +42,15 @@ const ECHO_CONFIRM: isize = 2;
 
 nim_enum! {
     pub enum NetPhase {
-        npIdle,
-        npMasterWait,  // local transfer scheduled; etSerial completes it
-        npSlaveSample, // etSerial at cycle S: sample SIOMLT_SEND, reply, busy
-        npSlaveFinish, // etSerial at exchange end: latch data, busy-clear + IRQ
+        Idle,
+        MasterWait,  // local transfer scheduled; etSerial completes it
+        SlaveSample, // etSerial at cycle S: sample SIOMLT_SEND, reply, busy
+        SlaveFinish, // etSerial at exchange end: latch data, busy-clear + IRQ
     }
 }
-pub use NetPhase::*;
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum HelloState {
         /// our HELLO is queued; the peer's has not arrived yet
         hsWait,
@@ -63,6 +63,7 @@ nim_enum! {
 pub use HelloState::*;
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum NetAdvance {
         /// handshake incomplete: feed more bytes, don't emulate yet
         naHello,
@@ -182,12 +183,11 @@ pub struct NetCore {
     pub rollbacks: isize,      // telemetry
     pub replay_cycles: i64,    // total cycles re-emulated by rollbacks
     pub replay_overrun: isize, // times replay ran past the log (lossy idle-latch fallback)
-    /// PORT: what stands in for this NetCore while it travels with its core
+    /// What stands in for this NetCore while it travels with its core
     /// (see the top).
     pub stand_in: Option<Box<NetCore>>,
 }
 
-/// PORT: Nim's zero NetCore around `gba` (the object constructor's defaults).
 fn blank_net_core(gba: Box<Gba>) -> NetCore {
     NetCore {
         gba,
@@ -209,7 +209,7 @@ fn blank_net_core(gba: Box<Gba>) -> NetCore {
         peer_paused: false,
         paused: false,
         last_clock_sent: 0,
-        phase: npIdle,
+        phase: NetPhase::Idle,
         round_cycle: 0,
         round_duration: 0,
         round_mode: 0,
@@ -250,7 +250,7 @@ fn blank_net_core(gba: Box<Gba>) -> NetCore {
 // ---------------- ownership plumbing (no Nim counterpart) ----------------
 
 impl NetCore {
-    /// PORT: run `f` on the core with the NetCore travelling inside it (see the top).
+    /// Run `f` on the core with the NetCore travelling inside it (see the top).
     pub fn run_net_core<R>(&mut self, f: impl FnOnce(&mut Gba) -> R) -> R {
         let mut travel = self.stand_in.take().expect("netcore: core is already running");
         core::mem::swap(self, &mut *travel);
@@ -269,7 +269,7 @@ impl NetCore {
 }
 
 impl Gba {
-    /// PORT: the NetCore travelling with a running core. Its `gba` is the
+    /// The NetCore travelling with a running core. Its `gba` is the
     /// stand-in: read only the NetCore's own fields through this.
     fn net_of(&mut self) -> &mut NetCore {
         match &mut self.serial.travel {
@@ -278,7 +278,7 @@ impl Gba {
         }
     }
 
-    /// PORT: a driver method's view of its NetCore: out of the running core,
+    /// A driver method's view of its NetCore: out of the running core,
     /// the core lent to it, `f(nc)`, then both back.
     fn with_net<R>(&mut self, f: impl FnOnce(&mut NetCore) -> R) -> R {
         let mut nc = match core::mem::take(&mut self.serial.travel) {
@@ -329,7 +329,7 @@ impl NetCore {
     /// lead. A speculating master may run a whole window ahead (rollback
     /// repairs divergence); the responder keeps the tight lead so it samples
     /// each transfer near its anchor cycle.
-    fn effective_lead(&mut self) -> i64 {
+    fn effective_lead(&self) -> i64 {
         if self.speculative && self.has_mastered {
             return self.window_cycles + FRAME_CYCLES;
         }
@@ -355,7 +355,7 @@ impl NetCore {
     }
 
     pub fn has_outgoing(&self) -> bool {
-        self.outbox.len() > 0
+        !self.outbox.is_empty()
     }
 
     fn send_clock(&mut self, blocked: bool) {
@@ -364,13 +364,13 @@ impl NetCore {
         }
         let mut flags = 0u8;
         if bit(self.gba.serial.siocnt, 3) {
-            flags = flags | LINK_CLOCK_SO;
+            flags |= LINK_CLOCK_SO;
         }
         if blocked {
-            flags = flags | LINK_CLOCK_BLOCKED;
+            flags |= LINK_CLOCK_BLOCKED;
         }
         if self.paused {
-            flags = flags | LINK_CLOCK_PAUSED;
+            flags |= LINK_CLOCK_PAUSED;
         }
         let m = self.gba.sio_mode();
         let msg = encode_clock(self.now(), wire_mode(m), flags);
@@ -465,8 +465,8 @@ impl NetCore {
 
     fn round_idle(&mut self) {
         // Service a TRANSFER the peer opened while we were mid-round.
-        self.phase = npIdle;
-        if self.pending_transfers.len() > 0 {
+        self.phase = NetPhase::Idle;
+        if !self.pending_transfers.is_empty() {
             let m = self.pending_transfers[0];
             self.pending_transfers.remove(0);
             self.handle_remote_transfer(m);
@@ -543,8 +543,8 @@ impl NetCore {
         );
         self.send_msg(msg);
         if listening {
-            self.gba.serial.siocnt = self.gba.serial.siocnt | 0x0080u16; // children show busy
-            self.phase = npSlaveFinish;
+            self.gba.serial.siocnt |= 0x0080u16; // children show busy
+            self.phase = NetPhase::SlaveFinish;
             let d = self.round_duration;
             self.gba.schedule_sio_completion(d);
         } else {
@@ -580,12 +580,12 @@ impl NetCore {
     }
 
     fn handle_remote_transfer(&mut self, m: LinkTransfer) {
-        if self.phase == npMasterWait {
+        if self.phase == NetPhase::MasterWait {
             // Cross-mastered transfers: each side answers the other's directly.
             self.immediate_reply(m);
             return;
         }
-        if self.phase != npIdle {
+        if self.phase != NetPhase::Idle {
             self.pending_transfers.push(m); // round_idle replays it
             return;
         }
@@ -597,7 +597,7 @@ impl NetCore {
             WIRE_MULTI => {
                 let delta = self.round_cycle - self.now();
                 if delta > 0 {
-                    self.phase = npSlaveSample; // sample at exactly cycle S
+                    self.phase = NetPhase::SlaveSample; // sample at exactly cycle S
                     self.gba.schedule_sio_completion(delta as isize);
                 } else {
                     self.slave_sample(); // already past S: sample now, busy from our clock
@@ -605,7 +605,7 @@ impl NetCore {
             }
             WIRE_NORMAL8 | WIRE_NORMAL32 => {
                 let delta = (self.round_cycle + self.round_duration as i64) - self.now();
-                self.phase = npSlaveFinish;
+                self.phase = NetPhase::SlaveFinish;
                 if delta > 0 {
                     self.gba.schedule_sio_completion(delta as isize);
                 } else {
@@ -623,7 +623,7 @@ impl NetCore {
     fn master_start(&mut self, mode: u8) {
         let dur = if mode == WIRE_MULTI { self.gba.multi_transfer_cycles() } else { self.gba.normal_transfer_cycles() };
         self.has_mastered = true; // initiators get the speculative lead
-        self.phase = npMasterWait;
+        self.phase = NetPhase::MasterWait;
         self.round_cycle = self.now();
         self.round_duration = dur;
         self.round_mode = mode;
@@ -774,7 +774,7 @@ impl Checkpoint {
     /// and bounds log retention; the two must agree or replay re-fires a round
     /// with no log entry.
     fn replay_start(&self) -> i64 {
-        if self.snap.phase == npMasterWait { self.snap.round_cycle } else { self.cycle }
+        if self.snap.phase == NetPhase::MasterWait { self.snap.round_cycle } else { self.cycle }
     }
 }
 
@@ -791,7 +791,7 @@ impl NetCore {
         // A round in flight (not yet logged) can demand a rollback to before its
         // start, which may precede the newest checkpoint; it must bound
         // confirmed_cycle or its checkpoint gets pruned.
-        if self.phase == npMasterWait && self.round_cycle < first_unconfirmed {
+        if self.phase == NetPhase::MasterWait && self.round_cycle < first_unconfirmed {
             first_unconfirmed = self.round_cycle;
         }
         self.confirmed_cycle = if first_unconfirmed == i64::MAX { self.now() } else { first_unconfirmed };
@@ -799,7 +799,7 @@ impl NetCore {
         while self.checkpoints.len() >= 2 && self.checkpoints[1].cycle <= self.confirmed_cycle {
             self.checkpoints.pop_front();
         }
-        if self.checkpoints.len() > 0 {
+        if !self.checkpoints.is_empty() {
             // Retain the log back to the oldest checkpoint's replay-start, not its
             // cycle: a round straddling it re-fires on a rollback there.
             let baseline = self.checkpoints[0].replay_start();
@@ -810,7 +810,7 @@ impl NetCore {
                 }
             }
             self.round_log = kept;
-            if self.input_log.len() > 0 {
+            if !self.input_log.is_empty() {
                 let mut ins: Vec<InputEvent> = Vec::new();
                 for ev in self.input_log.iter() {
                     if ev.cycle >= baseline {
@@ -823,73 +823,71 @@ impl NetCore {
     }
 }
 
-/// Restore the newest checkpoint at/before `from_cycle` and re-emulate to
-/// the current clock, re-supplying each logged round's corrected peer word
-/// and replaying host input. The outbox is suppressed throughout.
-fn rollback_and_replay(nc: &mut NetCore, from_cycle: i64) {
-    let target = nc.now();
-    let mut ci: isize = -1;
-    for i in (0..nc.checkpoints.len() as isize).rev() {
-        if nc.checkpoints[i as usize].cycle <= from_cycle {
-            ci = i;
-            break;
+impl NetCore {
+    /// Restore the newest checkpoint at/before `from_cycle` and re-emulate to
+    /// the current clock, re-supplying each logged round's corrected peer word
+    /// and replaying host input. The outbox is suppressed throughout.
+    fn rollback_and_replay(&mut self, from_cycle: i64) {
+        let nc = self;
+        let target = nc.now();
+        let ci = nc
+            .checkpoints
+            .iter()
+            .rposition(|c| c.cycle <= from_cycle)
+            .unwrap_or_else(|| panic!("rollback: no checkpoint at/before cycle {}", from_cycle));
+        let cp = nc.checkpoints[ci].clone();
+        nc.replay_cycles += target - cp.cycle;
+        nc.checkpoints.truncate(ci + 1);
+        // the payload is this process's own state_payload: a refusal is a bug
+        nc.gba.apply_state_payload(&cp.payload).expect("rollback: checkpoint payload refused");
+        nc.offset = cp.cycle - nc.gba.scheduler.cycles as i64;
+        nc.restore_snapshot(&cp.snap);
+        // Cursor at the first round that re-fires (see replay_start).
+        let start_cycle = cp.replay_start();
+        nc.replay_cursor = 0;
+        while nc.replay_cursor < nc.round_log.len() as isize
+            && nc.round_log[nc.replay_cursor as usize].cycle < start_cycle
+        {
+            nc.replay_cursor += 1;
         }
-    }
-    assert!(ci >= 0, "rollback: no checkpoint at/before cycle {}", from_cycle);
-    let cp = nc.checkpoints[ci as usize].clone();
-    nc.replay_cycles += target - cp.cycle;
-    while nc.checkpoints.len() as isize > ci + 1 {
-        let _ = nc.checkpoints.pop_back();
-    }
-    // PORT: Nim lets a StateError escape feed() (its callers catch only
-    // LinkProtoError); the payload is this process's own state_payload.
-    nc.gba.apply_state_payload(&cp.payload).expect("rollback: checkpoint payload refused");
-    nc.offset = cp.cycle - nc.gba.scheduler.cycles as i64;
-    nc.restore_snapshot(&cp.snap);
-    // Cursor at the first round that re-fires (see replay_start).
-    let start_cycle = cp.replay_start();
-    nc.replay_cursor = 0;
-    while nc.replay_cursor < nc.round_log.len() as isize && nc.round_log[nc.replay_cursor as usize].cycle < start_cycle
-    {
-        nc.replay_cursor += 1;
-    }
-    nc.replaying = true;
-    let mut iput: usize = 0;
-    while iput < nc.input_log.len() && nc.input_log[iput].cycle < nc.now() {
-        iput += 1; // inputs already baked into the checkpoint
-    }
-    // PORT: the loop runs inside run_net_core; `nc.now()` and the input log
-    // are read through the core (net_of), the frame end lends it back.
-    nc.run_net_core(|gba| {
-        loop {
-            let c = gba.scheduler.cycles as i64;
-            if !(gba.net_of().offset + c < target) {
-                break;
-            }
+        nc.replaying = true;
+        let mut iput: usize = 0;
+        while iput < nc.input_log.len() && nc.input_log[iput].cycle < nc.now() {
+            iput += 1; // inputs already baked into the checkpoint
+        }
+        // the loop runs inside run_net_core; `nc.now()` and the input log
+        // are read through the core (net_of), the frame end lends it back.
+        nc.run_net_core(|gba| {
             loop {
                 let c = gba.scheduler.cycles as i64;
-                let n = gba.net_of();
-                if !(iput < n.input_log.len() && n.input_log[iput].cycle <= n.offset + c) {
+                if !(gba.net_of().offset + c < target) {
                     break;
                 }
-                let ev = n.input_log[iput];
-                gba.handle_input(ev.input, ev.pressed);
-                iput += 1;
+                loop {
+                    let c = gba.scheduler.cycles as i64;
+                    let n = gba.net_of();
+                    if !(iput < n.input_log.len() && n.input_log[iput].cycle <= n.offset + c) {
+                        break;
+                    }
+                    let ev = n.input_log[iput];
+                    gba.handle_input(ev.input, ev.pressed);
+                    iput += 1;
+                }
+                if gba.cpu.halted() {
+                    sched_fast_forward(gba);
+                } else {
+                    gba.tick();
+                }
+                if gba.ppu.frame > 0 {
+                    gba.with_net(|nc| {
+                        nc.offset += nc.gba.end_frame() as i64;
+                        nc.take_checkpoint(); // regenerate this frame's corrected checkpoint
+                    });
+                }
             }
-            if gba.cpu.halted() {
-                sched_fast_forward(gba);
-            } else {
-                gba.tick();
-            }
-            if gba.ppu.frame > 0 {
-                gba.with_net(|nc| {
-                    nc.offset += nc.gba.end_frame() as i64;
-                    nc.take_checkpoint(); // regenerate this frame's corrected checkpoint
-                });
-            }
-        }
-    });
-    nc.replaying = false;
+        });
+        nc.replaying = false;
+    }
 }
 
 // ---------------- handshake ----------------
@@ -988,14 +986,14 @@ impl NetCore {
                             self.round_log[i].listening = listening;
                             self.round_log[i].predicted = false;
                             self.round_log[i].confirmed = true;
-                            rollback_and_replay(self, r.cycle);
+                            self.rollback_and_replay(r.cycle);
                         }
                         self.advance_confirmed();
                         return;
                     }
                     // idx < 0: reply for the still-in-flight round (beat S+D); fall through.
                 }
-                if self.phase == npMasterWait && r.cycle == self.round_cycle {
+                if self.phase == NetPhase::MasterWait && r.cycle == self.round_cycle {
                     self.round_in = r.data;
                     self.round_listening = listening;
                     self.got_reply = true;
@@ -1023,7 +1021,6 @@ impl NetCore {
 
     /// Ingest transport bytes (any chunking) and dispatch every complete
     /// message. `Err` on a corrupt stream (Nim raises LinkProtoError).
-    /// PORT: Nim `feed(nc, data)`; the name is linkproto's decoder `feed`.
     pub fn feed_net_core(&mut self, data: &[u8]) -> Result<(), LinkProtoError> {
         self.dec.feed(data);
         let mut m = LinkMsg::default();
@@ -1042,14 +1039,14 @@ impl Gba {
             smMulti => {
                 // GBATEK: SI = 0 parent / 1 child, SD = 1 when every unit is ready. The
                 // peer's readiness comes from its CLOCK beacons.
-                // PORT: reads only the NetCore's own fields, so it does not lend the core.
+                // reads only the NetCore's own fields, so it does not lend the core.
                 let nc = self.net_of();
                 let mut v = ((nc.id & 3) as u16) << 4;
                 if nc.id != 0 {
-                    v = v | 0x0004u16;
+                    v |= 0x0004u16;
                 }
                 if nc.peer_in_multi() {
-                    v = v | 0x0008u16;
+                    v |= 0x0008u16;
                 }
                 v
             }
@@ -1058,7 +1055,7 @@ impl Gba {
                 let nc = self.net_of();
                 if nc.peer_in_normal() { if nc.peer_so { 0x0004u16 } else { 0x0000u16 } } else { 0x0004u16 }
             }
-            _ => self.sio_driver_siocnt_status(mode),
+            smUart | smGeneralPurpose | smJoyBus => self.sio_driver_siocnt_status(mode),
         }
     }
 
@@ -1067,33 +1064,33 @@ impl Gba {
             smNormal8 | smNormal32 => {
                 if bit(nc.gba.serial.siocnt, 0) {
                     // internal clock: we are the master
-                    if nc.phase == npIdle {
+                    if nc.phase == NetPhase::Idle {
                         nc.master_start(if mode == smNormal32 { WIRE_NORMAL32 } else { WIRE_NORMAL8 });
                     }
                 }
             }
             smMulti => {
                 if nc.id == 0 {
-                    if nc.phase == npIdle {
+                    if nc.phase == NetPhase::Idle {
                         // hardware can't restart a round in flight
                         nc.master_start(WIRE_MULTI);
                     }
                 } else {
                     // Children can't initiate; their start bit is a read-only busy flag.
-                    nc.gba.serial.siocnt = nc.gba.serial.siocnt & !0x0080u16;
+                    nc.gba.serial.siocnt &= !0x0080u16;
                 }
             }
-            _ => {}
+            smUart | smGeneralPurpose | smJoyBus => {}
         })
     }
 
     pub fn remote_sio_driver_complete(&mut self, mode: SioMode) {
         let _ = mode;
         self.with_net(|nc| match nc.phase {
-            npMasterWait => nc.master_complete(),
-            npSlaveSample => nc.slave_sample(),
-            npSlaveFinish => nc.slave_finish(),
-            npIdle => nc.gba.finish_sio_transfer(), // stray event (mode switched away)
+            NetPhase::MasterWait => nc.master_complete(),
+            NetPhase::SlaveSample => nc.slave_sample(),
+            NetPhase::SlaveFinish => nc.slave_finish(),
+            NetPhase::Idle => nc.gba.finish_sio_transfer(), // stray event (mode switched away)
         })
     }
 
@@ -1134,7 +1131,7 @@ impl NetCore {
         // lead/window stall here deadlocks both sides (cross-game multi trades).
         // So drain an in-flight exchange to its completion instead of stalling:
         // sampling already happened at the anchor, and the round bounds the drain.
-        let inflight = self.phase == npSlaveSample || self.phase == npSlaveFinish;
+        let inflight = self.phase == NetPhase::SlaveSample || self.phase == NetPhase::SlaveFinish;
         let mut draining = false;
         if !self.peer_done && self.now() > self.peer_clock + self.effective_lead() {
             if !inflight {
@@ -1170,7 +1167,7 @@ impl NetCore {
             self.send_clock(false);
         }
         let target = self.gba.scheduler.cycles + NETLINK_SLICE as CycleCount;
-        // PORT: the loop runs inside run_net_core; the NetCore is read through
+        // the loop runs inside run_net_core; the NetCore is read through
         // the core (net_of).
         let early = self.run_net_core(|gba| {
             while gba.scheduler.cycles < target && gba.ppu.frame == 0 {
@@ -1182,7 +1179,7 @@ impl NetCore {
                 if gba.net_of().reply_wait {
                     return Some(naStalled); // etSerial parked the clock mid-slice
                 }
-                if draining && gba.net_of().phase == npIdle {
+                if draining && gba.net_of().phase == NetPhase::Idle {
                     // Drained; hand back so the next call re-evaluates the stall.
                     return Some(naProgress);
                 }
@@ -1302,6 +1299,7 @@ impl NetCore {
 /// own driver until the transport plugs in a RemoteSioDriver.
 /// (Nim defaults: strict_crc = true, lead = lead_active = NETLINK_LEAD,
 /// speculative = false, attach = true.)
+#[allow(clippy::too_many_arguments)] // the session options, each with a Nim default
 pub fn new_net_core(
     gba: Box<Gba>,
     id: isize,

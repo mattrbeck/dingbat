@@ -1,7 +1,7 @@
 //! Port of `src/dingbat/gba/serial.nim`. `SioMode`, `SioDriver` and
 //! `SioDriverKind` are in types.rs.
 //!
-//! PORT: the SioDriver methods follow PORT_NOTES: for a method `sio_<name>`,
+//! The SioDriver methods: for a method `sio_<name>`,
 //! `sio_<name>(gba, ...)` is the dispatcher on `gba.serial.driver`'s kind,
 //! `sio_driver_<name>(gba, ...)` the base body (also what `procCall` reaches)
 //! and `loopback_sio_driver_<name>(gba, ...)` the LoopbackSioDriver override.
@@ -10,10 +10,8 @@
 
 use super::*;
 
-// PORT: dropped when defined(linkTrace) (the `onSiocntWrite` hook)
-
 impl Gba {
-    pub fn sio_mode(&mut self) -> SioMode {
+    pub fn sio_mode(&self) -> SioMode {
         let serial = &self.serial;
         if bit(serial.rcnt, 15) {
             if bit(serial.rcnt, 14) { smJoyBus } else { smGeneralPurpose }
@@ -22,8 +20,7 @@ impl Gba {
                 0 => smNormal8,
                 1 => smNormal32,
                 2 => smMulti,
-                3 => smUart,
-                _ => smNormal8,
+                _ => smUart,
             }
         }
     }
@@ -32,7 +29,7 @@ impl Gba {
 
     /// Cycles from the start write to completion of an internally-clocked
     /// normal-mode transfer.
-    pub fn normal_transfer_cycles(&mut self) -> isize {
+    pub fn normal_transfer_cycles(&self) -> isize {
         let is_32bit = bit(self.serial.siocnt, 12);
         let fast = bit(self.serial.siocnt, 1);
         let bits = if is_32bit { 32 } else { 8 };
@@ -42,7 +39,7 @@ impl Gba {
     }
 
     /// Duration of a multi-mode round: 16 bits at the SIOCNT baud selection.
-    pub fn multi_transfer_cycles(&mut self) -> isize {
+    pub fn multi_transfer_cycles(&self) -> isize {
         let cycles_per_bit: isize = match self.serial.siocnt & 3 {
             0 => 1748, // 16.78 MHz / 9600
             1 => 437,  // / 38400
@@ -59,7 +56,7 @@ impl Gba {
 
     /// Clear Start/Busy and raise the serial IRQ if enabled.
     pub fn finish_sio_transfer(&mut self) {
-        self.serial.siocnt = self.serial.siocnt & !0x0080u16;
+        self.serial.siocnt &= !0x0080u16;
         if bit(self.serial.siocnt, 14) {
             self.interrupts.reg_if.set_serial(true);
             self.schedule_interrupt_check(IRQ_SYNC_DELAY);
@@ -68,14 +65,14 @@ impl Gba {
 
     // --- Method dispatchers ---
 
-    /// PORT: no Nim counterpart; the dynamic type of `serial.driver` (Nim's
+    /// The dynamic type of `serial.driver` (Nim's
     /// method dispatch on a nil driver would crash: so does this).
     #[inline]
     pub fn sio_driver_kind(&self) -> SioDriverKind {
         self.serial.driver.as_deref().expect("serial driver is nil").kind
     }
 
-    pub fn sio_attached(&mut self) {
+    pub fn sio_attached(&self) {
         match self.sio_driver_kind() {
             SioDriverKind::Base | SioDriverKind::Null | SioDriverKind::Loopback => self.sio_driver_attached(),
             SioDriverKind::Lockstep { .. } | SioDriverKind::Remote => self.sio_driver_attached(),
@@ -100,7 +97,7 @@ impl Gba {
         }
     }
 
-    pub fn sio_pin_state(&mut self, mode: SioMode) -> u16 {
+    pub fn sio_pin_state(&self, mode: SioMode) -> u16 {
         match self.sio_driver_kind() {
             SioDriverKind::Base | SioDriverKind::Null => self.sio_driver_pin_state(mode),
             SioDriverKind::Loopback => self.loopback_sio_driver_pin_state(mode),
@@ -137,20 +134,20 @@ impl Gba {
 
     // --- Base methods: exact no-cable behavior ---
 
-    pub fn sio_driver_attached(&mut self) {
+    pub fn sio_driver_attached(&self) {
         let _ = self;
     }
 
-    pub fn sio_driver_detached(&mut self) {
+    pub fn sio_driver_detached(&self) {
         let _ = self;
     }
 
-    pub fn sio_driver_mode_changed(&mut self, old_mode: SioMode, new_mode: SioMode) {
+    pub fn sio_driver_mode_changed(&self, old_mode: SioMode, new_mode: SioMode) {
         let _ = (self, old_mode, new_mode);
     }
 
     /// SC/SD/SI/SO pin levels (RCNT bits 0-3) with no cable connected.
-    pub fn sio_driver_pin_state(&mut self, mode: SioMode) -> u16 {
+    pub fn sio_driver_pin_state(&self, mode: SioMode) -> u16 {
         let serial = &self.serial;
         match mode {
             smNormal8 | smNormal32 => {
@@ -169,7 +166,7 @@ impl Gba {
     }
 
     /// Mode-dependent read-only SIOCNT bits, in position.
-    pub fn sio_driver_siocnt_status(&mut self, mode: SioMode) -> u16 {
+    pub fn sio_driver_siocnt_status(&self, mode: SioMode) -> u16 {
         match mode {
             smNormal8 | smNormal32 => {
                 if bit(self.sio_pin_state(mode), 2) { 0x0004u16 } else { 0u16 } // SI
@@ -191,8 +188,9 @@ impl Gba {
                 }
                 // External clock: nothing drives it, the transfer never starts
             }
-            smMulti => {} // no other unit: stays busy forever
-            _ => {}
+            // no other unit: stays busy forever
+            smMulti => {}
+            smUart | smGeneralPurpose | smJoyBus => {}
         }
     }
 
@@ -205,14 +203,14 @@ impl Gba {
             smNormal32 => {
                 self.serial.siodata32 = 0xFFFFFFFFu32;
             }
-            _ => {}
+            smMulti | smUart | smGeneralPurpose | smJoyBus => {}
         }
         self.finish_sio_transfer();
     }
 
     // --- Loopback driver: SO wired back to SI ---
 
-    pub fn loopback_sio_driver_pin_state(&mut self, mode: SioMode) -> u16 {
+    pub fn loopback_sio_driver_pin_state(&self, mode: SioMode) -> u16 {
         match mode {
             smNormal8 | smNormal32 => {
                 let so = if bit(self.serial.siocnt, 3) { 1u16 } else { 0u16 };
@@ -228,14 +226,14 @@ impl Gba {
                 }
                 pins
             }
-            _ => self.sio_driver_pin_state(mode),
+            smMulti | smUart | smJoyBus => self.sio_driver_pin_state(mode),
         }
     }
 
-    pub fn loopback_sio_driver_siocnt_status(&mut self, mode: SioMode) -> u16 {
+    pub fn loopback_sio_driver_siocnt_status(&self, mode: SioMode) -> u16 {
         match mode {
             smMulti => 0x0008u16, // SD=1 (1-unit bus all ready), SI=0 (parent), ID=0, Error=0
-            _ => self.sio_driver_siocnt_status(mode),
+            smNormal8 | smNormal32 | smUart | smGeneralPurpose | smJoyBus => self.sio_driver_siocnt_status(mode),
         }
     }
 
@@ -252,7 +250,7 @@ impl Gba {
                 let c = self.multi_transfer_cycles();
                 self.schedule_sio_completion(c); // we are parent
             }
-            _ => {}
+            smUart | smGeneralPurpose | smJoyBus => {}
         }
     }
 
@@ -265,14 +263,14 @@ impl Gba {
                 self.serial.multi_recv[2] = 0xFFFFu16;
                 self.serial.multi_recv[3] = 0xFFFFu16;
             }
-            _ => {}
+            smUart | smGeneralPurpose | smJoyBus => {}
         }
         self.finish_sio_transfer();
     }
 
     // ==================== Serial implementation ====================
 
-    pub fn new_serial(&mut self) -> Serial {
+    pub fn new_serial(&self) -> Serial {
         let _ = self;
         Serial { driver: Some(Box::new(SioDriver { kind: SioDriverKind::Null })), ..Default::default() }
     }
@@ -312,15 +310,15 @@ impl Gba {
 
     // --- RCNT read masking ---
 
-    pub fn read_rcnt(&mut self) -> u16 {
+    pub fn read_rcnt(&self) -> u16 {
         let mut v = self.serial.rcnt;
-        v = v & !0x3E00u16; // bits 9-13 always 0
+        v &= !0x3E00u16; // bits 9-13 always 0
         let mode = self.sio_mode();
         let pins = self.sio_pin_state(mode);
         match mode {
             smNormal8 | smNormal32 | smMulti | smUart => {
-                v = v & 0x41F0u16; // keep bits 14, 8-4; bits 0-3 are the pins
-                v = v | pins;
+                v &= 0x41F0u16; // keep bits 14, 8-4; bits 0-3 are the pins
+                v |= pins;
             }
             smGeneralPurpose => {
                 v = (v & !0x000Fu16) | pins;
@@ -367,7 +365,7 @@ impl Gba {
     pub fn write_joycnt(&mut self, value: u8, byte_num: u32) {
         if byte_num == 0 {
             let ack_bits = value & 0x07u8;
-            self.serial.joycnt = self.serial.joycnt & !(ack_bits as u16);
+            self.serial.joycnt &= !(ack_bits as u16);
             self.serial.joycnt = (self.serial.joycnt & !0x0040u16) | ((value as u16) & 0x0040u16);
         }
     }
@@ -442,7 +440,6 @@ impl Gba {
                 write(&mut self.serial.siocnt, value, (io_addr & 1) as usize);
                 self.notify_mode_change(old_mode);
                 self.write_siocnt(old_val);
-                // PORT: dropped when defined(linkTrace)
             }
             0x12A..=0x12B => {
                 write(&mut self.serial.siodata8, value, (io_addr & 1) as usize);

@@ -8,7 +8,7 @@ impl Gba {
         let mut done = false;
         if m.predict {
             if m.pend_valid {
-                check_predictions(self, m, sound_info);
+                self.check_predictions(m, sound_info);
             }
             if m.predict {
                 self.snapshot_pass(m, sound_info);
@@ -148,7 +148,7 @@ impl Gba {
         #[cfg(feature = "mp2kwav")]
         {
             {
-                if let Some(c) = self.fifo_dma(m) {
+                if let Some(c) = self.fifo_dma() {
                     let base = self.dma.dmasad[c];
                     let mut ring: Vec<u8> = Vec::new();
                     for i in 0..1584u32 {
@@ -169,7 +169,7 @@ impl Gba {
         m.hook_stale = 0;
     }
 
-    pub fn sound_rings(&mut self, m: &mut Mp2kHle, sip: u32) -> bool {
+    pub fn sound_rings(&self, m: &mut Mp2kHle, sip: u32) -> bool {
         let lo = sip + SI_PCM_BUFFER;
         let hi = lo + 2u32 * MP2K_PCM_HALF;
         let mut result = false;
@@ -190,9 +190,6 @@ impl Gba {
         }
         result
     }
-
-    // PORT: dropped when defined(mp2kwcensus) (the write census: wcSip,
-    // wc_close, mp2k_wc_write and its globals)
 
     pub fn mixer_pass(&mut self, m: &mut Mp2kHle, sip: u32) {
         if m.pass_streak < 1000 {
@@ -218,8 +215,7 @@ impl Gba {
         m.replace_pass = false;
     }
 
-    /// Nim `mp2k_sound_write(m, a, w, v)`. PORT: takes `gba.mp2k` out for the
-    /// body (`mp2k_sound_write_m`) and puts it back.
+    /// Takes `gba.mp2k` out for the body (`mp2k_sound_write_m`) and puts it back.
     #[inline(never)]
     pub fn mp2k_sound_write(&mut self, a: u32, w: u32, v: u32) {
         let mut mb = self.mp2k.take().expect("gba.mp2k is nil");
@@ -268,7 +264,7 @@ impl Gba {
                 m.armed = false;
                 self.bus.snd_wlen = 4;
                 #[cfg(feature = "mp2kwav")]
-                dbgPassStore.set(a);
+                DBG_PASS_STORE.set(a);
                 m.pass_store = a;
                 self.mixer_pass(m, sip);
                 return;
@@ -286,7 +282,6 @@ impl Gba {
             || ident == MP2K_IDENT_LOCK
             || ident == MP2K_IDENT_IDLE_VOFF
             || ident == MP2K_IDENT_LOCK_VOFF;
-        // PORT: dropped when defined(mp2kwcensus)
         let m = self.mp2k.as_deref_mut().expect("gba.mp2k is nil");
         let bus = &mut self.bus;
         if !live {
@@ -391,8 +386,6 @@ impl Mp2kSampler {
 
 impl Gba {
     pub fn render_voices(&mut self, m: &mut Mp2kHle, n: isize) {
-        // PORT: `rom` (addr gba.cartridge.rom) is read inside wave_u8; the
-        // ml/mr/rt pointers are m.mix_l / m.mix_r / m.mix_ramp.
         let rmask = self.cartridge.rom_mask;
         let cubic = m.use_cubic;
         for k in 0..n {
@@ -422,7 +415,7 @@ impl Gba {
             }
             let rate = if s.use_pcm_rate { m.pcm_sample_rate as f32 } else { s.freq as f32 };
             let raw_step = rate * STEP_PER_HZ * m.play_rate / (m.pcm_sample_rate.max(1) as f32);
-            let step = if raw_step >= 0.0 && raw_step <= 16777216.0f32 { raw_step } else { 0.0f32 };
+            let step = if (0.0..=16777216.0f32).contains(&raw_step) { raw_step } else { 0.0f32 };
             let vl = s.vol_l;
             let vr = s.vol_r;
             let dl = s.vol_l_to - s.vol_l;
@@ -431,18 +424,15 @@ impl Gba {
                 if s.tap_i != s.src_index {
                     self.fetch_taps(s, rmask);
                 }
-                let T = s.tap_base + MP2K_TAP_OFF;
-                let sample: f32;
-                match mode {
-                    Mp2kInterp::Hold => sample = s.taps[T],
-                    Mp2kInterp::Linear => sample = s.taps[T] + (s.taps[T + 1] - s.taps[T]) * s.phase_frac,
-                    Mp2kInterp::Sinc => {
-                        sample = s.sinc_sample(step);
-                    }
+                let t = s.tap_base + MP2K_TAP_OFF;
+                let sample = match mode {
+                    Mp2kInterp::Hold => s.taps[t],
+                    Mp2kInterp::Linear => s.taps[t] + (s.taps[t + 1] - s.taps[t]) * s.phase_frac,
+                    Mp2kInterp::Sinc => s.sinc_sample(step),
                     Mp2kInterp::Cubic => {
-                        sample = catmull_rom(s.taps[T - 1], s.taps[T], s.taps[T + 1], s.taps[T + 2], s.phase_frac);
+                        catmull_rom(s.taps[t - 1], s.taps[t], s.taps[t + 1], s.taps[t + 2], s.phase_frac)
                     }
-                }
+                };
                 let mut gl = vl;
                 let mut gr = vr;
                 if ramped && k > 0 {
@@ -453,45 +443,6 @@ impl Gba {
                 let cr = sample * gr;
                 m.mix_l[k as usize] += cl;
                 m.mix_r[k as usize] += cr;
-                #[cfg(feature = "mp2kwav")]
-                {
-                    let iu = i as usize;
-                    let sn = sample / 128.0f32;
-                    let mut a = dbgVoiceRawSq.get();
-                    a[iu] += (sn as f64) * (sn as f64);
-                    dbgVoiceRawSq.set(a);
-                    let mut a = dbgVoiceRawPk.get();
-                    a[iu] = a[iu].max(sn.abs());
-                    dbgVoiceRawPk.set(a);
-                    let mut a = dbgVoiceOutSq.get();
-                    a[iu] += (cl as f64) * (cl as f64) + (cr as f64) * (cr as f64);
-                    dbgVoiceOutSq.set(a);
-                    let mut a = dbgVoiceOutPk.get();
-                    a[iu] = a[iu].max(cl.abs().max(cr.abs()));
-                    dbgVoiceOutPk.set(a);
-                    let mut a = dbgVoiceN.get();
-                    a[iu] += 1;
-                    dbgVoiceN.set(a);
-                    let mut a = dbgVoiceComp.get();
-                    a[iu] = s.compressed;
-                    dbgVoiceComp.set(a);
-                    let kind = if s.compressed { 1 } else { 0 };
-                    let mut a = dbgKindRawSq.get();
-                    a[kind] += (sn as f64) * (sn as f64);
-                    dbgKindRawSq.set(a);
-                    let mut a = dbgKindRawPk.get();
-                    a[kind] = a[kind].max(sn.abs());
-                    dbgKindRawPk.set(a);
-                    let mut a = dbgKindN.get();
-                    a[kind] += 1;
-                    dbgKindN.set(a);
-                    if s.age == 0 {
-                        // attack frame (first frame after note-on)
-                        dbgAttackSq.set(dbgAttackSq.get() + (cl as f64) * (cl as f64) + (cr as f64) * (cr as f64));
-                        dbgAttackPk.set(dbgAttackPk.get().max(cl.abs().max(cr.abs())));
-                        dbgAttackN.set(dbgAttackN.get() + 1);
-                    }
-                }
                 s.advance_cursor(step);
                 if s.ended {
                     break;
@@ -500,10 +451,10 @@ impl Gba {
         }
     }
 
-    pub fn render_one(&mut self, m: &mut Mp2kHle, accl: f32, accr: f32) -> (f32, f32) {
+    pub fn render_one(&self, m: &mut Mp2kHle, accl: f32, accr: f32) -> (f32, f32) {
         let mut outl_f = accl;
         let mut outr_f = accr;
-        if m.reverb_ring.len() > 0 {
+        if !m.reverb_ring.is_empty() {
             let cap = MP2K_REV_SLOT_LEN;
             let mut i = m.rev_phase as isize;
             if i >= m.rev_spv {
@@ -549,7 +500,7 @@ impl Gba {
     }
 
     #[cfg(feature = "mp2kwav")]
-    pub fn dbg_pass_note(&mut self, m: &mut Mp2kHle, level: isize, kind: &str, step: isize) {
+    pub fn dbg_pass_note(&self, m: &mut Mp2kHle, level: isize, kind: &str, step: isize) {
         if std::env::var("DINGBAT_PASSDUMP").unwrap_or_default().len() == 0 {
             return;
         }
@@ -557,7 +508,7 @@ impl Gba {
         let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
         dbgPassPlaced.with(|v| v.borrow_mut().push(cap_n / 2 + level));
         dbgPassReal.with(|v| v.borrow_mut().push([-1, -1]));
-        dbgWatch.with(|w| {
+        DBG_WATCH.with(|w| {
             let mut w = w.borrow_mut();
             let mut k = 0usize;
             while k < w.len() {
@@ -567,9 +518,9 @@ impl Gba {
                     k += 1;
                 }
             }
-            w.push((dbgPassStore.get(), pass, 0));
+            w.push((DBG_PASS_STORE.get(), pass, 0));
         });
-        let fifo = self.fifo_dma(m);
+        let fifo = self.fifo_dma();
         let sb = self.ring_slot_bytes(m);
         if let Some(c) = fifo
             && sb > 0
@@ -578,7 +529,7 @@ impl Gba {
             let cnt = m.pend_cnt;
             let slot = ((if cnt <= 1 { 0 } else { m.pend_period - (cnt - 1) }) + m.slot_off) % m.pend_period;
             let a = self.dma.dmasad[c] + (slot * sb) as u32;
-            dbgWatch.with(|w| w.borrow_mut().push((a, pass, 1)));
+            DBG_WATCH.with(|w| w.borrow_mut().push((a, pass, 1)));
         }
         let tgt = m.fifo_target;
         let hw = self.hw_latency(m);
@@ -594,7 +545,7 @@ impl Gba {
             m.fifo_err_avg,
             m.fifo_settle,
             m.predict,
-            dbgPassStore.get(),
+            DBG_PASS_STORE.get(),
             m.pend_cnt
         );
         dbgPassInfo.with(|v| v.borrow_mut().push(info));
@@ -633,9 +584,8 @@ impl Gba {
     pub fn slot_timing(&mut self, m: &mut Mp2kHle, level: isize, nominal: f32) -> (bool, f32) {
         let sb = self.ring_slot_bytes(m);
         let period = m.pend_period;
-        let rate = if sb > 0 { self.dma_rate(m, sb) } else { 0.0f32 };
-        // PORT: `dc` (Nim's first binding) is bound once the calls that take the
-        // whole `gba` are done.
+        let rate = if sb > 0 { dma_rate(sb) } else { 0.0f32 };
+        // `dc` is bound once the calls that take the whole `gba` are done.
         let dc = &mut self.apu.dma_channels;
         let cnt = m.pend_cnt;
         let slot = if period > 0 { ((if cnt <= 1 { 0 } else { period - (cnt - 1) }) + m.slot_off) % period } else { 0 };
@@ -643,7 +593,7 @@ impl Gba {
         let now_cyc = self.scheduler.cycles as i64;
         let f = mp2k_fmax(nominal, 1.0f32);
         let frames8 = ((8.0f32 * f) as i64) * (APU_SAMPLE_PERIOD as i64);
-        let mut best: isize = -1;
+        let mut best: Option<usize> = None;
         for k in 0..4usize {
             if dc.watch_addr[k] == 0u32 {
                 continue;
@@ -652,15 +602,16 @@ impl Gba {
                 let span = ((dc.watch_cyc[k] - m.watch_pass_cyc[k]) as f32) / (APU_SAMPLE_PERIOD as f32);
                 if (span - ((dc.watch_clock[k] - m.watch_pass[k]) as f32)).abs() > 2.0f32 {
                     dc.watch_addr[k] = 0;
-                } else if best < 0 || m.watch_pass_cyc[k] > m.watch_pass_cyc[best as usize] {
-                    best = k as isize;
+                } else if best.is_none_or(|b| m.watch_pass_cyc[k] > m.watch_pass_cyc[b]) {
+                    best = Some(k);
                 }
             } else if now_cyc - m.watch_pass_cyc[k] > frames8 {
                 dc.watch_addr[k] = 0;
             }
         }
-        if best >= 0 && rate > 0.0 {
-            let b = best as usize;
+        if let Some(b) = best
+            && rate > 0.0
+        {
             let per = (APU_SAMPLE_RATE as f32) / rate;
             let delay = (if dc.fifo_interp { 2.0f32 * per } else { 0.5f32 * per }) - 0.5f32;
             m.meas_valid = true;
@@ -675,22 +626,16 @@ impl Gba {
             }
         }
         if m.pass_store != 0u32 && period > 0 {
-            let mut w: isize = -1;
-            for k in 0..4usize {
-                if dc.watch_addr[k] == 0u32 {
-                    w = k as isize;
-                    break;
-                }
-            }
-            if w < 0 {
-                w = 0;
+            // a free watch slot, else the oldest
+            let wu = (0..4usize).find(|&k| dc.watch_addr[k] == 0u32).unwrap_or_else(|| {
+                let mut w = 0;
                 for k in 1..4usize {
-                    if m.watch_pass_cyc[k] < m.watch_pass_cyc[w as usize] {
-                        w = k as isize;
+                    if m.watch_pass_cyc[k] < m.watch_pass_cyc[w] {
+                        w = k;
                     }
                 }
-            }
-            let wu = w as usize;
+                w
+            });
             dc.watch_addr[wu] = m.pass_store;
             dc.watch_clock[wu] = -1;
             m.watch_pass[wu] = now;
@@ -725,7 +670,7 @@ impl Gba {
             if pre > cap / 2 {
                 pre = cap / 2;
             }
-            for i in 0..pre {
+            for _ in 0..pre {
                 let wi = ((m.fifo_w % cap) * 2) as usize;
                 m.fifo[wi] = 0.0;
                 m.fifo[wi + 1] = 0.0;
@@ -779,7 +724,7 @@ impl Gba {
                 m.place_big = 0;
             } else if go < -8 && level > 0 && level - go < cap - 2 {
                 let li = (((m.fifo_w - 1) % cap) * 2) as usize;
-                for i in 0..-go {
+                for _ in 0..-go {
                     let wi = ((m.fifo_w % cap) * 2) as usize;
                     m.fifo[wi] = m.fifo[li];
                     m.fifo[wi + 1] = m.fifo[li + 1];
@@ -830,6 +775,7 @@ impl Gba {
             m.fifo_settle -= 1;
         }
         m.fifo_err_avg += (((level - m.fifo_target) as f32) - m.fifo_err_avg) * (1.0f32 / 32.0f32);
+        #[cfg(feature = "mp2kwav")]
         let level_in = level;
         let mut step_err = level - m.fifo_target;
         let target_moved = (m.fifo_target - m.fifo_step_ref).abs() > 96;
@@ -845,7 +791,7 @@ impl Gba {
             m.fifo_err_avg = 0.0;
         } else if step_err < -96 && level > 0 && level - step_err < cap - 2 {
             let li = (((m.fifo_w - 1) % cap) * 2) as usize;
-            for i in 0..-step_err {
+            for _ in 0..-step_err {
                 let wi = ((m.fifo_w % cap) * 2) as usize;
                 m.fifo[wi] = m.fifo[li];
                 m.fifo[wi + 1] = m.fifo[li + 1];
@@ -890,7 +836,7 @@ impl Gba {
         m.apu_clock += 1;
         let mut fa = m.fifo_last_a;
         let mut fb = m.fifo_last_b;
-        if m.fifo_w > m.fifo_r && m.fifo.len() > 0 {
+        if m.fifo_w > m.fifo_r && !m.fifo.is_empty() {
             let cap = m.fifo.len() as isize / 2;
             let ri = ((m.fifo_r % cap) * 2) as usize;
             fa = m.fifo[ri];

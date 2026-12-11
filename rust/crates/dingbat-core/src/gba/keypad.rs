@@ -3,20 +3,20 @@
 use super::*;
 
 impl Gba {
-    pub fn new_keypad(&mut self) -> Keypad {
-        let _ = self;
-        let mut result = Keypad::default();
-        // Bits 10-15 read as 0 (GBATEK, KEYINPUT): idle is 0x03FF, not 0xFFFF.
-        result.keyinput = KEYINPUT(0x03FFu16);
-        result.keycnt = KEYCNT(0x0000u16);
-        result
+    pub fn new_keypad(&self) -> Keypad {
+        Keypad {
+            // Bits 10-15 read as 0 (GBATEK, KEYINPUT): idle is 0x03FF, not 0xFFFF.
+            keyinput: KEYINPUT(0x03FFu16),
+            keycnt: KEYCNT(0x0000u16),
+            ..Default::default()
+        }
     }
 }
 
 knob!(KEYPAD_IRQ_HOLD: isize = 64);
 
 impl Gba {
-    pub fn keypad_condition(&mut self) -> bool {
+    pub fn keypad_condition(&self) -> bool {
         let kp = &self.keypad;
         let mask = kp.keycnt.0 & 0x03FFu16;
         let pressed = !kp.keyinput.0 & 0x03FFu16;
@@ -49,7 +49,7 @@ impl Gba {
 
     /// What ends Stop mode from the keypad: KEYCNT's key condition with its IRQ
     /// enable ignored, as a level.
-    pub fn stop_key_condition(&mut self) -> bool {
+    pub fn stop_key_condition(&self) -> bool {
         let kp = &self.keypad;
         let mask = kp.keycnt.0 & 0x03FFu16;
         let pressed = !kp.keyinput.0 & 0x03FFu16;
@@ -60,13 +60,15 @@ impl Gba {
 #[cfg(feature = "test_harness")]
 thread_local! {
     // Latency-probe instrumentation: records every KEYINPUT read (low byte)
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static keyinput_reads: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static keyinput_last_read: core::cell::Cell<u16> = const { core::cell::Cell::new(0xFFFFu16) };
 }
 
 impl Gba {
     /// Nim `[]` on Keypad.
-    pub fn keypad_read(&mut self, io_addr: u32) -> u8 {
+    pub fn keypad_read(&self, io_addr: u32) -> u8 {
         match io_addr {
             0x130..=0x131 => {
                 #[cfg(feature = "test_harness")]
@@ -80,7 +82,6 @@ impl Gba {
                 read(self.keypad.keyinput, (io_addr & 1) as usize)
             }
             0x132..=0x133 => read(self.keypad.keycnt, (io_addr & 1) as usize),
-            // PORT: Nim raises an (uncaught) Exception; a panic here.
             _ => panic!("Unreachable keypad read {}", hex_str_u32(io_addr, true)),
         }
     }
@@ -110,7 +111,6 @@ impl Gba {
         }
     }
 
-    /// Nim keypad `handle_input` (name settled in PORT_NOTES).
     pub fn handle_input_keypad(&mut self, input: Input, pressed: bool) {
         match input {
             Input::UP => self.keypad.keyinput.set_up(!pressed),

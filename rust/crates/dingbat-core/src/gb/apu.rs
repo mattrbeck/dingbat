@@ -7,9 +7,6 @@ knob!(APU_POWERON_TAP_LEAD: isize = 4);
 
 knob!(APU_SPSW_TAP_LAG_T: isize = 4);
 
-// PORT: emscripten's `import ../common/web_audio` (appendAudioSample) has no
-// Rust module yet: see audio_out_push.
-
 #[cfg(not(target_arch = "wasm32"))]
 mod gb_audio_dump {
     use super::*;
@@ -43,8 +40,7 @@ mod gb_audio_dump {
         }
         d.claimed = true;
         let path = std::env::var("DINGBAT_GB_AUDIO_DUMP").unwrap_or_default();
-        if path.len() > 0 {
-            // PORT: Nim's open(path, fmWrite) raises on failure; this panics.
+        if !path.is_empty() {
             let f = std::fs::File::create(&path).expect("DINGBAT_GB_AUDIO_DUMP: cannot open");
             d.file = Some(f);
             ON.store(true, Ordering::Relaxed);
@@ -91,10 +87,9 @@ impl GbApu {
     #[inline]
     pub fn ensure_stretch(&mut self) {
         if !self.stretch_engaged {
-            if self.stretch.is_none() {
-                self.stretch = Some(Box::new(new_time_stretch()));
-            } else {
-                self.stretch.as_mut().unwrap().reset();
+            match self.stretch.as_mut() {
+                None => self.stretch = Some(Box::new(new_time_stretch())),
+                Some(s) => s.reset(),
             }
             self.stretch_engaged = true;
         }
@@ -361,7 +356,7 @@ impl GbApu {
             } else if self.master_volume_factor != 1.0f32 {
                 let vf = self.master_volume_factor;
                 for i in 0..GB_APU_BUFFER_SIZE {
-                    self.buffer[i] = self.buffer[i] * vf;
+                    self.buffer[i] *= vf;
                 }
             }
             let mut queue_len = GB_APU_BUFFER_SIZE;
@@ -375,7 +370,7 @@ impl GbApu {
                         i += 2;
                     }
                     let mut o = 0usize;
-                    for f in 0..(GB_APU_BUFFER_SIZE / 4) {
+                    for _ in 0..(GB_APU_BUFFER_SIZE / 4) {
                         let (l, r) = self.stretch.as_mut().unwrap().pull();
                         self.buffer[o] = l;
                         self.buffer[o + 1] = r;
@@ -404,7 +399,6 @@ impl GbApu {
                 while audio_queued() > GB_SYNC_BACKSTOP_BYTES {
                     audio_wait(1);
                 }
-                // PORT: Nim `audio_put(addr apu.buffer[0], queue_len * 4)` (bytes).
                 audio_put_f32(&self.buffer[..queue_len]);
             }
             self.buffer_pos = 0;
@@ -438,18 +432,18 @@ impl Gb {
             self.scheduler.schedule_gb(GB_SAMPLE_PERIOD, etAPUSample);
             return;
         }
-        let OBS = if self.apu.probe_period != 0 { self.apu.probe_period } else { GB_SAMPLE_PERIOD as u32 };
+        let obs = if self.apu.probe_period != 0 { self.apu.probe_period } else { GB_SAMPLE_PERIOD as u32 };
         if self.apu.channel1.enabled {
-            ch1_catchup_at(self, OBS);
+            ch1_catchup_at(self, obs);
         }
         if self.apu.channel2.enabled {
-            ch2_catchup_at(self, OBS);
+            ch2_catchup_at(self, obs);
         }
         if self.apu.channel3.enabled {
-            ch3_catchup_at(self, OBS);
+            ch3_catchup_at(self, obs);
         }
         if self.apu.channel4.enabled {
-            ch4_catchup_at(self, OBS);
+            ch4_catchup_at(self, obs);
         }
         let apu = &mut self.apu;
         let c1 = if apu.channel_mask[0] { apu.channel1.psg_amplitude(apu.channel1.sq_dac_input()) } else { 0.0f32 };
@@ -528,6 +522,7 @@ impl Gb {
         self.scheduler.schedule_gb(p, etAPUSample);
     }
 
+    #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_gb_apu(&mut self, headless: bool) -> GbApu {
         let mut result = GbApu::default();
         result.sound_enabled = false;
@@ -563,7 +558,7 @@ impl Gb {
                 result.owns_audio = false;
             }
         }
-        // PORT: Nim runs `get_sample(apu, gb)` on the new APU before the caller
+        // Nim runs `get_sample(apu, gb)` on the new APU before the caller
         // stores it in gb.apu. Swapped in for the call and back out: the new APU's
         // channels are all off, so no host hook reads the other APU meanwhile.
         let prev = core::mem::replace(&mut self.apu, result);
@@ -602,13 +597,11 @@ impl Gb {
     }
 
     pub fn apu_drop_spsw_lag(&mut self) {
-        if APU_SPSW_TAP_LAG_T != 0 {
-            if self.apu.spsw_fs_lag {
-                self.apu.spsw_fs_lag = false;
-                self.scheduler.clear(etAPUFrameSeq);
-                let p = self.apu_div_phase();
-                self.scheduler.schedule(p, etAPUFrameSeq);
-            }
+        if APU_SPSW_TAP_LAG_T != 0 && self.apu.spsw_fs_lag {
+            self.apu.spsw_fs_lag = false;
+            self.scheduler.clear(etAPUFrameSeq);
+            let p = self.apu_div_phase();
+            self.scheduler.schedule(p, etAPUFrameSeq);
         }
     }
 

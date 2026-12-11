@@ -8,8 +8,7 @@ use super::*;
 pub const SRAM_LOAD_READS: isize = 256;
 
 impl Gba {
-    /// PORT: returns the whole Storage of the chip.
-    pub fn chip_of(&mut self, t: StorageType) -> Storage {
+    pub fn chip_of(&self, t: StorageType) -> Storage {
         match t {
             stEEPROM => self.new_eeprom(),
             stSRAM => new_sram(),
@@ -30,10 +29,8 @@ pub fn flash_candidate(c: u32) -> StorageType {
 }
 
 impl Gba {
-    /// PORT: returns the whole Storage (kind Pending).
-    pub fn new_pending_storage(&mut self) -> Storage {
+    pub fn new_pending_storage(&self) -> Storage {
         let mut result = Storage { kind: StorageKind::Pending(PendingStorage::default()), ..Default::default() };
-        // PORT: always non-nil (gba.cartridge)
         result.pending().eeprom_floor =
             if true && self.cartridge.rom_size > 0x1000000 { 0x0DFFFF00u32 } else { 0x0D000000u32 };
         result
@@ -59,12 +56,11 @@ impl Storage {
 impl Gba {
     /// Replace `gba.storage` with a blank chip of type `t` (stNone: an undecided
     /// one), keeping the cart's fields.
-    /// PORT: Nim returns the new storage, which is `gba.storage`; here it
+    /// Nim returns the new storage, which is `gba.storage`; here it
     /// returns nothing: use `gba.storage` (`settle_storage(t)[a]` is
     /// `settle_storage(gba, t); storage_read(gba, a)`).
     pub fn settle_storage(&mut self, t: StorageType) {
         let mut result = if t == stNone { self.new_pending_storage() } else { self.chip_of(t) };
-        // PORT: always non-nil (old = gba.storage)
         if true {
             result.carry_storage_fields(&self.storage);
         }

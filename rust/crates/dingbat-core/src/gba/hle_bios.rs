@@ -34,7 +34,7 @@ pub fn div_body_cycles(n: u32, d: u32) -> isize {
 
 impl Gba {
     #[inline]
-    pub fn read_intr_mirror(&mut self) -> u16 {
+    pub fn read_intr_mirror(&self) -> u16 {
         self.bus.wram_chip[0x7FF8] as u16 | ((self.bus.wram_chip[0x7FF9] as u16) << 8)
     }
 
@@ -45,21 +45,21 @@ impl Gba {
     }
 
     #[inline]
-    pub fn svc_sp(&mut self) -> u32 {
-        if CpuMode(self.cpu.cpsr.mode() as u8) == modeSVC {
+    pub fn svc_sp(&self) -> u32 {
+        if CpuMode(self.cpu.cpsr.mode() as u8) == CpuMode::SVC {
             self.cpu.r[13]
         } else {
-            self.cpu.reg_banks[mode_bank(modeSVC) as usize][5]
+            self.cpu.reg_banks[mode_bank(CpuMode::SVC)][5]
         }
     }
 
     #[inline]
-    pub fn sys_sp(&mut self) -> u32 {
+    pub fn sys_sp(&self) -> u32 {
         if mode_bank(CpuMode(self.cpu.cpsr.mode() as u8)) == 0 { self.cpu.r[13] } else { self.cpu.reg_banks[0][5] }
     }
 
     #[inline]
-    pub fn sys_lr(&mut self) -> u32 {
+    pub fn sys_lr(&self) -> u32 {
         if mode_bank(CpuMode(self.cpu.cpsr.mode() as u8)) == 0 { self.cpu.r[14] } else { self.cpu.reg_banks[0][6] }
     }
 
@@ -75,7 +75,7 @@ impl Gba {
     // --- System-stack wait states ---
 
     #[inline]
-    pub fn sys_stack_waits(&mut self) -> (isize, isize) {
+    pub fn sys_stack_waits(&self) -> (isize, isize) {
         let page = bits_range(self.sys_sp(), 24, 27) as usize;
         (0.max(self.bus.wait32_n[page] as isize - 1), 0.max(self.bus.wait32_s[page] as isize - 1))
     }
@@ -94,7 +94,7 @@ pub fn swi_frame(swi_num: u32) -> (isize, isize, isize) {
 }
 
 impl Gba {
-    pub fn swi_stack_entry(&mut self, swi_num: u32) -> isize {
+    pub fn swi_stack_entry(&self, swi_num: u32) -> isize {
         let w = self.sys_stack_waits();
         if w.0 == 0 && w.1 == 0 {
             return 0;
@@ -102,7 +102,7 @@ impl Gba {
         stack_block(w, 2) + stack_block(w, swi_frame(swi_num).0)
     }
 
-    pub fn swi_stack_exit(&mut self, swi_num: u32) -> isize {
+    pub fn swi_stack_exit(&self, swi_num: u32) -> isize {
         let w = self.sys_stack_waits();
         if w.0 == 0 && w.1 == 0 {
             return 0;
@@ -177,12 +177,12 @@ knob!(HALT_RETURN_COST: isize = 21);
 
 impl Gba {
     #[inline]
-    pub fn hle_body_start(&mut self) -> i64 {
+    pub fn hle_body_start(&self) -> i64 {
         self.scheduler.cycles as i64 + self.bus.cycles as i64
     }
 
     #[inline]
-    pub fn hle_body_now(&mut self) -> i64 {
+    pub fn hle_body_now(&self) -> i64 {
         self.hle_body_start() - self.bus.dma_stall_total
     }
 
@@ -195,7 +195,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn hle_irq_now(&mut self) -> bool {
+    pub fn hle_irq_now(&self) -> bool {
         self.cpu.irq_line() && !self.cpu.cpsr.irq_disable()
     }
 
@@ -207,7 +207,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn hle_frame_ended(&mut self) -> bool {
+    pub fn hle_frame_ended(&self) -> bool {
         self.ppu.frame != 0
     }
 
@@ -229,7 +229,7 @@ impl Gba {
         0
     }
 
-    pub fn hle_handler_refill_extra(&mut self, cur: u32) -> isize {
+    pub fn hle_handler_refill_extra(&self, cur: u32) -> isize {
         let bus = &self.bus;
         let page = bits_range(cur, 24, 27) as usize;
         let refill = if self.cpu.cpsr.thumb() {
@@ -241,7 +241,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn hle_park_frame_extra(&mut self, cur: u32) -> isize {
+    pub fn hle_park_frame_extra(&self, cur: u32) -> isize {
         if self.hle_irq_now() { 0 } else { self.hle_handler_refill_extra(cur) }
     }
 }
@@ -251,34 +251,28 @@ impl Gba {
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
     // tests/biosdrv_probe.nim: every SWI the CPU executes (HLE or real BIOS)
-    // PORT: a Nim closure over the machine is a fn that is handed it.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
     pub static bdSwiHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
     // ... and the address of every instruction about to execute
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
     pub static bdPcHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
 }
-// PORT: dropped when defined(switrace) (swtStack, swt_now, swt_swi, swt_pc)
 
 #[inline]
 pub fn hle_guest_code(swi_num: u32) -> bool {
-    match swi_num {
-        0x01 | 0x02 | 0x04..=0x19 | 0x1F => true,
-        _ => false,
-    }
+    matches!(swi_num, 0x01 | 0x02 | 0x04..=0x19 | 0x1F)
 }
 
 impl Gba {
     #[inline]
-    pub fn hle_takes(&mut self, swi_num: u32) -> bool {
+    pub fn hle_takes(&self, swi_num: u32) -> bool {
         if hle_guest_code(swi_num) {
             return false;
         }
         if self.bus.stub_bios {
             return true;
         }
-        match swi_num {
-            0x1Au32..=0x1Eu32 | 0x20u32..=0x24u32 | 0x28u32 | 0x29u32 => false,
-            _ => true,
-        }
+        !matches!(swi_num, 0x1Au32..=0x1Eu32 | 0x20u32..=0x24u32 | 0x28u32 | 0x29u32)
     }
 
     pub fn hle_swi(&mut self, swi_num: u32) {
@@ -400,18 +394,18 @@ impl Gba {
                 } else if self.cpu.r[15] == 0x234u32 {
                     // Boot trap #2: the wait loop finished; hand the ROM the post-boot
                     // register file
-                    self.switch_mode(modeSYS);
-                    self.cpu.cpsr = PSR(modeSYS.0 as u32);
+                    self.switch_mode(CpuMode::SYS);
+                    self.cpu.cpsr = PSR(CpuMode::SYS.0 as u32);
                     for i in 0..13 {
                         self.cpu.r[i] = 0;
                     }
                     self.cpu.r[13] = 0x03007F00u32;
                     self.cpu.r[14] = 0x08000000u32;
-                    self.cpu.reg_banks[mode_bank(modeUSR) as usize][5] = 0x03007F00u32;
-                    self.cpu.reg_banks[mode_bank(modeIRQ) as usize][5] = 0x03007FA0u32;
-                    self.cpu.reg_banks[mode_bank(modeIRQ) as usize][6] = 0;
-                    self.cpu.reg_banks[mode_bank(modeSVC) as usize][5] = 0x03007FE0u32;
-                    self.cpu.reg_banks[mode_bank(modeSVC) as usize][6] = 0;
+                    self.cpu.reg_banks[mode_bank(CpuMode::USR)][5] = 0x03007F00u32;
+                    self.cpu.reg_banks[mode_bank(CpuMode::IRQ)][5] = 0x03007FA0u32;
+                    self.cpu.reg_banks[mode_bank(CpuMode::IRQ)][6] = 0;
+                    self.cpu.reg_banks[mode_bank(CpuMode::SVC)][5] = 0x03007FE0u32;
+                    self.cpu.reg_banks[mode_bank(CpuMode::SVC)][6] = 0;
                     self.bus.bios_latch = 0xE129F000u32; // GBATEK, Reading from BIOS Memory
                     let _ = self.set_reg(15, 0x08000000u32 - isa_step);
                 } else {
@@ -421,18 +415,18 @@ impl Gba {
                     }
                     self.hle_busy(SOFTRESET_BODY);
                     // switch_mode so the live r13/r14 rebank (a direct CPSR write would not)
-                    self.switch_mode(modeSYS);
-                    self.cpu.cpsr = PSR(modeSYS.0 as u32);
+                    self.switch_mode(CpuMode::SYS);
+                    self.cpu.cpsr = PSR(CpuMode::SYS.0 as u32);
                     for i in 0..13 {
                         self.cpu.r[i] = 0;
                     }
                     self.cpu.r[13] = 0x03007F00u32;
                     self.cpu.r[14] = 0;
-                    self.cpu.reg_banks[mode_bank(modeUSR) as usize][5] = 0x03007F00u32;
-                    self.cpu.reg_banks[mode_bank(modeIRQ) as usize][5] = 0x03007FA0u32;
-                    self.cpu.reg_banks[mode_bank(modeIRQ) as usize][6] = 0;
-                    self.cpu.reg_banks[mode_bank(modeSVC) as usize][5] = 0x03007FE0u32;
-                    self.cpu.reg_banks[mode_bank(modeSVC) as usize][6] = 0;
+                    self.cpu.reg_banks[mode_bank(CpuMode::USR)][5] = 0x03007F00u32;
+                    self.cpu.reg_banks[mode_bank(CpuMode::IRQ)][5] = 0x03007FA0u32;
+                    self.cpu.reg_banks[mode_bank(CpuMode::IRQ)][6] = 0;
+                    self.cpu.reg_banks[mode_bank(CpuMode::SVC)][5] = 0x03007FE0u32;
+                    self.cpu.reg_banks[mode_bank(CpuMode::SVC)][6] = 0;
                     self.cpu.set_intr_wait_active(false);
                     let reset_addr = if return_flag == 0 { 0x08000000u32 } else { 0x02000000u32 };
                     let _ = self.set_reg(15, reset_addr - isa_step); // see isa_step
@@ -464,7 +458,7 @@ impl Gba {
             0x1E => self.sd_channel_clear(),
             0x28 => self.sd_vsync_off(),
             0x29 => self.sd_vsync_on(),
-            0x20 | 0x21 | 0x22 | 0x23 | 0x24 => {
+            0x20..=0x24 => {
                 // MusicPlayer stubs (not timed: their cost follows the player)
             }
             0x1C => self.sd_main(), // SoundDriverMain: hle_sound.rs

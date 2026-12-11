@@ -4,9 +4,6 @@
 
 use super::*;
 
-// PORT: dropped when defined(gb_px_trace), defined(gb_m3_trace),
-// defined(gb_win_trace) and defined(gb_dma_trace) (trace output only).
-
 pub const WIN_LX_OFF: i32 = WIN_LX_OFF_V;
 
 pub const TAIL_DOT0_OFF: i32 = -(1i32 << 20);
@@ -30,6 +27,7 @@ impl GbFifoPpu {
 }
 
 impl Gb {
+    #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_gb_fifo_ppu(&mut self) -> GbFifoPpu {
         let base = new_ppu_base(self.cgb_enabled);
         // Nim's object constructor: every field not named is zero.
@@ -94,26 +92,21 @@ impl Gb {
 
 impl GbFifoPpu {
     pub fn fifo_arm_window(&mut self) {
-        if WIN_EN_REVOKE_ANY {
-            if self.win_defer > 0u8
-                && !self.win_revoking
-                && !self.window_enabled()
-                && self.fetching_window
-                && self.fetcher_x == 0
-            {
-                self.win_revoking = true;
-                self.win_defer = CGB_WIN_REVOKE_LAG as u8;
-            }
+        if WIN_EN_REVOKE_ANY
+            && self.win_defer > 0u8
+            && !self.win_revoking
+            && !self.window_enabled()
+            && self.fetching_window
+            && self.fetcher_x == 0
+        {
+            self.win_revoking = true;
+            self.win_defer = CGB_WIN_REVOKE_LAG as u8;
         }
-        if DMG_WIN_LAST_PX_CARRY != 0 {
-            if !self.cgb && !self.window_enabled() {
-                self.win_carry_gap = true;
-            }
+        if DMG_WIN_LAST_PX_CARRY != 0 && !self.cgb && !self.window_enabled() {
+            self.win_carry_gap = true;
         }
-        if WIN_EN_HOLD > 0 {
-            if self.win_hold > 0u8 {
-                return;
-            }
+        if WIN_EN_HOLD > 0 && self.win_hold > 0u8 {
+            return;
         }
         self.win_lx = if self.fetching_window {
             if self.window_enabled() { (self.wx as i32) - 8 } else { WIN_LX_OFF }
@@ -215,9 +208,9 @@ impl GbFifoPpu {
     pub fn obj_scan_height(&self, dot: i32) -> isize {
         let mut b = self.lcd_control & 0x04u8;
         if self.lcdc2_flip[0] > dot && self.lcdc2_flip[0] < OAM_SCAN_DOTS {
-            b = b ^ 0x04u8;
+            b ^= 0x04u8;
             if self.lcdc2_flip[1] > dot && self.lcdc2_flip[1] < OAM_SCAN_DOTS {
-                b = b ^ 0x04u8;
+                b ^= 0x04u8;
             }
         }
         if b != 0 { 16 } else { 8 }
@@ -228,14 +221,12 @@ impl Gb {
     #[inline]
     pub fn obj_scan_on_line(&mut self, s: GbSprite, d: i32) -> bool {
         let mut result = sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d));
-        if CGB_OBJ_SCAN_LEAD != 0 {
-            if self.cgb_enabled {
-                const L: i32 = CGB_OBJ_SCAN_LEAD as i32;
-                if self.memory.current_speed == 0 {
-                    result = result || sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d - L));
-                } else {
-                    result = sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d + L));
-                }
+        if CGB_OBJ_SCAN_LEAD != 0 && self.cgb_enabled {
+            const L: i32 = CGB_OBJ_SCAN_LEAD as i32;
+            if self.memory.current_speed == 0 {
+                result = result || sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d - L));
+            } else {
+                result = sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d + L));
             }
         }
         result
@@ -331,17 +322,16 @@ impl Gb {
         if dst > 0x9F {
             dst = 0x9F;
         }
-        dst = dst & !1;
-        let drv: u8;
-        if self.memory.dma_openbus {
-            drv = 0xFFu8;
+        dst &= !1;
+        let drv = if self.memory.dma_openbus {
+            0xFFu8
         } else {
             let mut src = (self.memory.current_dma_source as isize) + dst;
             if src >= 0xE000 {
-                src = src & !0x2000;
+                src &= !0x2000;
             }
-            drv = self.read_byte(src as u16);
-        }
+            self.read_byte(src as u16)
+        };
         let w =
             ((self.ppu.sprite_table[(dst + 1) as usize] as u16) << 8) | (self.ppu.sprite_table[dst as usize] as u16);
         let v = (w | ((drv as u16) * 0x0101u16)) & 0xFFFCu16;
@@ -365,12 +355,11 @@ impl GbFifoPpu {
 }
 
 nim_enum! {
-    pub enum ScanBus { sbScan, sbDma, sbCpu }
+    pub enum ScanBus { Scan, Dma, Cpu }
 }
-pub use ScanBus::*;
 
 impl Gb {
-    /// Nim's default `blocked = sbScan` is passed explicitly by every caller.
+    /// Nim's default `blocked = ScanBus::Scan` is passed explicitly by every caller.
     pub fn oam_scan_advance(&mut self, upto: i32, blocked: ScanBus) {
         if self.ppu.scan_line != self.ppu.ly as i32 {
             self.ppu.sprites.clear();
@@ -381,10 +370,10 @@ impl Gb {
             let sprite_addr = (self.ppu.scan_next as usize) * 4;
             let dot = 2 * self.ppu.scan_next + OBJ_SCAN_DOT_ADJ;
             self.ppu.scan_next += 1;
-            if blocked == sbCpu {
+            if blocked == ScanBus::Cpu {
                 continue;
             }
-            if blocked == sbDma {
+            if blocked == ScanBus::Dma {
                 if OAM_SCAN_DMA_HOLD == 0 {
                     continue;
                 } else {
@@ -430,22 +419,20 @@ impl Gb {
                 } else {
                     self.ppu.cycle_counter
                 };
-                self.oam_scan_advance(upto, if taking { sbScan } else { sbDma });
+                self.oam_scan_advance(upto, if taking { ScanBus::Scan } else { ScanBus::Dma });
             } else {
                 let upto = self.ppu.cycle_counter;
-                self.oam_scan_advance(upto, if taking { sbScan } else { sbDma });
+                self.oam_scan_advance(upto, if taking { ScanBus::Scan } else { ScanBus::Dma });
             }
         }
     }
 
     pub fn fifo_oam_bus_taken(&mut self) {
-        if OAM_SCAN_DMA_LOCK != 0 {
-            if self.ppu.mode_flag() == 2 && !self.memory.dma_busy {
-                let upto = self.ppu.cycle_counter;
-                self.oam_scan_advance(upto, sbScan);
-                let upto = self.ppu.cycle_counter + 4i32;
-                self.oam_scan_advance(upto, sbCpu);
-            }
+        if OAM_SCAN_DMA_LOCK != 0 && self.ppu.mode_flag() == 2 && !self.memory.dma_busy {
+            let upto = self.ppu.cycle_counter;
+            self.oam_scan_advance(upto, ScanBus::Scan);
+            let upto = self.ppu.cycle_counter + 4i32;
+            self.oam_scan_advance(upto, ScanBus::Cpu);
         }
     }
 }
@@ -456,27 +443,25 @@ knob!(SCX_FINE_BORROW_DMG_LEAD: isize = 1);
 
 impl GbFifoPpu {
     pub fn fifo_arm_scx(&mut self) {
-        if SCX_FINE_LATCH_LIVE {
-            if self.scx_latch_until >= 0i32 && self.cycle_counter <= self.scx_latch_until {
-                let want: isize = ((self.scx & 7) as isize) - (if self.cgb { 0 } else { SCX_FINE_BORROW_DMG_LEAD });
-                let mut extra = 0i32;
-                if SCX_FINE_LATCH_WRAP != 0 {
-                    let consumed = (self.cycle_counter - (self.scx_latch_slot as i32)) & 7i32;
-                    if (want as i32) < consumed {
-                        extra = SCX_FINE_LATCH_WRAP;
-                        self.scx_latch_until += SCX_FINE_LATCH_WRAP;
-                    }
+        if SCX_FINE_LATCH_LIVE && self.scx_latch_until >= 0i32 && self.cycle_counter <= self.scx_latch_until {
+            let want: isize = ((self.scx & 7) as isize) - (if self.cgb { 0 } else { SCX_FINE_BORROW_DMG_LEAD });
+            let mut extra = 0i32;
+            if SCX_FINE_LATCH_WRAP != 0 {
+                let consumed = (self.cycle_counter - (self.scx_latch_slot as i32)) & 7i32;
+                if (want as i32) < consumed {
+                    extra = SCX_FINE_LATCH_WRAP;
+                    self.scx_latch_until += SCX_FINE_LATCH_WRAP;
                 }
-                if SCX_LIVE_BORROW_LATCHED {
-                    if SCX_WRAP_BORROW != 0 {
-                        self.scx_fine += (want - (self.scx_live_fine as isize)) + (extra as isize);
-                    }
-                    self.lx -= ((want - (self.scx_live_fine as isize)) as i32) + extra;
-                    self.scx_live_fine = want as i32;
-                } else {
-                    self.lx -= ((want - self.scx_fine) as i32) + extra;
-                    self.scx_fine = want;
+            }
+            if SCX_LIVE_BORROW_LATCHED {
+                if SCX_WRAP_BORROW != 0 {
+                    self.scx_fine += (want - (self.scx_live_fine as isize)) + (extra as isize);
                 }
+                self.lx -= ((want - (self.scx_live_fine as isize)) as i32) + extra;
+                self.scx_live_fine = want as i32;
+            } else {
+                self.lx -= ((want - self.scx_fine) as i32) + extra;
+                self.scx_fine = want;
             }
         }
         if SCX_WRAP_BORROW != 0 {
@@ -489,13 +474,12 @@ impl GbFifoPpu {
     }
 
     pub fn fifo_scx_store_stall(&mut self, old_scx: u8) {
-        if SCX_STORE_STALL_DOTS != 0 {
-            if self.mode_flag() == 3u8
-                && self.smooth_scroll_sampled
-                && ((self.scx as isize) & 7) < ((old_scx as isize) & 7)
-            {
-                self.scx_stall += SCX_STORE_STALL_DOTS;
-            }
+        if SCX_STORE_STALL_DOTS != 0
+            && self.mode_flag() == 3u8
+            && self.smooth_scroll_sampled
+            && ((self.scx as isize) & 7) < ((old_scx as isize) & 7)
+        {
+            self.scx_stall += SCX_STORE_STALL_DOTS;
         }
     }
 
@@ -526,11 +510,9 @@ impl GbFifoPpu {
         self.fifo_arm_scx();
         if SCX_FINE_LATCH_LIVE {
             self.scx_latch_until = self.cycle_counter + ((self.scx & 7) as i32);
-            if SCX_LATCH_LCDON_EXTRA != 0 || SCX_LATCH_LCDON_EXTRA_CGB != 0 {
-                if self.first_line {
-                    self.scx_latch_until +=
-                        if self.cgb { SCX_LATCH_LCDON_EXTRA_CGB as i32 } else { SCX_LATCH_LCDON_EXTRA as i32 };
-                }
+            if (SCX_LATCH_LCDON_EXTRA != 0 || SCX_LATCH_LCDON_EXTRA_CGB != 0) && self.first_line {
+                self.scx_latch_until +=
+                    if self.cgb { SCX_LATCH_LCDON_EXTRA_CGB as i32 } else { SCX_LATCH_LCDON_EXTRA as i32 };
             }
             if SCX_FINE_LATCH_WRAP != 0 {
                 self.scx_latch_slot = (self.cycle_counter & 7i32) as u8;
@@ -559,10 +541,8 @@ impl GbFifoPpu {
     }
 
     pub fn fifo_reset_bg(&mut self, fetching_window: bool) {
-        if WIN_ABORT_PUSH_POS {
-            if fetching_window {
-                self.win_bg_push = self.lx + (self.fifo.size as i32);
-            }
+        if WIN_ABORT_PUSH_POS && fetching_window {
+            self.win_bg_push = self.lx + (self.fifo.size as i32);
         }
         self.fifo.fifo_clear();
         self.mixer_note_stop();
@@ -602,14 +582,12 @@ impl GbFifoPpu {
                 0
             };
         }
-        if WIN_PRE_PX_PHASE != 0 {
-            if self.win_hold == 0u8 && ((self.wx as i32) - 7 == self.lx - 1 || self.win_pre_old) {
-                self.win_pre_old = false;
-                self.lx -= 1;
-                self.fifo_reset_bg(true);
-                self.fetch_counter = 1;
-                return;
-            }
+        if WIN_PRE_PX_PHASE != 0 && self.win_hold == 0u8 && ((self.wx as i32) - 7 == self.lx - 1 || self.win_pre_old) {
+            self.win_pre_old = false;
+            self.lx -= 1;
+            self.fifo_reset_bg(true);
+            self.fetch_counter = 1;
+            return;
         }
         self.fifo_reset_bg(true);
     }
@@ -638,10 +616,8 @@ impl GbFifoPpu {
         if CGB_MAP_ANY {
             self.map_dot = NO_MAP_CHANGE;
         }
-        if CGB_TDSEL_IDX_DOTS > 0 {
-            if self.tdsel_addr > 0 {
-                self.tdsel_addr = self.tdsel_addr & ((1i32 << TDSEL_IDX_SHIFT) - 1);
-            }
+        if CGB_TDSEL_IDX_DOTS > 0 && self.tdsel_addr > 0 {
+            self.tdsel_addr &= (1i32 << TDSEL_IDX_SHIFT) - 1;
         }
     }
 }
@@ -649,7 +625,7 @@ impl GbFifoPpu {
 impl Gb {
     pub fn try_push_bg_pixels(&mut self) -> bool {
         if self.ppu.fifo.size == 0 {
-            // PORT: Nim declares `bg_en` only under `when BG_EN_AT_MIX == 0`.
+            // Nim declares `bg_en` only under `when BG_EN_AT_MIX == 0`.
             let bg_en = if BG_EN_AT_MIX == 0 { self.ppu.bg_display() || self.cgb_native } else { false };
             self.ppu.fetcher_x += 1;
             self.ppu.fifo.head = 0;
@@ -666,9 +642,9 @@ impl Gb {
                 let color = (((hi >> shift) & 0x1) << 1) | ((lo >> shift) & 0x1);
                 self.ppu.fifo.data[col as usize] = GbPixel {
                     color: if BG_EN_AT_MIX == 0 { if bg_en { color } else { 0u8 } } else { color },
-                    palette: palette,
+                    palette,
                     oam_idx: 0,
-                    obj_to_bg: obj_to_bg,
+                    obj_to_bg,
                 };
             }
             return true;
@@ -684,10 +660,8 @@ impl GbFifoPpu {
                 self.win_carry = false;
                 self.fetching_window = true;
                 self.current_window_line += 1;
-                if WIN_CARRY_REACT_LINES != 0 {
-                    if self.win_carry_gap {
-                        self.current_window_line += WIN_CARRY_REACT_LINES;
-                    }
+                if WIN_CARRY_REACT_LINES != 0 && self.win_carry_gap {
+                    self.current_window_line += WIN_CARRY_REACT_LINES;
                 }
                 self.win_carry_gap = false;
                 self.fetcher_x = WIN_CARRY_TILE;
@@ -698,21 +672,18 @@ impl GbFifoPpu {
                 self.win_carry = false;
             }
         }
-        if WIN_LINE_START_LATCH != 0 {
-            if !self.fetching_window
-                && self.window_enabled()
-                && self.window_trigger
-                && self.wx < (WIN_LINE_START_WX as u8)
-            {
-                self.fetching_window = true;
-                self.current_window_line += 1;
-                self.fifo_arm_window();
-            }
+        if WIN_LINE_START_LATCH != 0
+            && !self.fetching_window
+            && self.window_enabled()
+            && self.window_trigger
+            && self.wx < (WIN_LINE_START_WX as u8)
+        {
+            self.fetching_window = true;
+            self.current_window_line += 1;
+            self.fifo_arm_window();
         }
-        if WIN_HEAD_ABSORB != 0 {
-            if self.fetching_window {
-                self.fetch_counter = -(core::cmp::max(0i32, (self.wx as i32) - 1) as isize);
-            }
+        if WIN_HEAD_ABSORB != 0 && self.fetching_window {
+            self.fetch_counter = -(core::cmp::max(0i32, (self.wx as i32) - 1) as isize);
         }
     }
 
@@ -773,16 +744,12 @@ impl GbFifoPpu {
         let pushed = self.fetcher_x > 0;
         self.fetcher_x = ((self.lx + (self.fifo.size as i32) + lead) / 8) as isize;
         let mut result = self.fetcher_x;
-        if WIN_ABORT_PUSH_POS {
-            if !pushed && !self.cgb && self.win_bg_push != i32::MIN {
-                result = core::cmp::max(result, ((self.win_bg_push + lead) / 8) as isize);
-            }
+        if WIN_ABORT_PUSH_POS && !pushed && !self.cgb && self.win_bg_push != i32::MIN {
+            result = core::cmp::max(result, ((self.win_bg_push + lead) / 8) as isize);
         }
         self.fifo_arm_window();
-        if WIN_EN_HOLD > 0 {
-            if self.win_lx == self.lx {
-                self.win_lx = WIN_LX_OFF;
-            }
+        if WIN_EN_HOLD > 0 && self.win_lx == self.lx {
+            self.win_lx = WIN_LX_OFF;
         }
         result
     }
@@ -791,47 +758,40 @@ impl GbFifoPpu {
 impl Gb {
     pub fn tick_bg_fetcher(&mut self) {
         match FETCHER_ORDER[(self.ppu.fetch_counter + 5) as usize] {
-            fsGetTile => {
-                if M3_THROWAWAY_DOTS == 4 {
-                    if self.ppu.head_cycle && !self.ppu.smooth_scroll_sampled {
-                        self.ppu.fifo_sample_smooth_scroll();
-                    }
+            FetchStage::GetTile => {
+                if M3_THROWAWAY_DOTS == 4 && self.ppu.head_cycle && !self.ppu.smooth_scroll_sampled {
+                    self.ppu.fifo_sample_smooth_scroll();
                 }
                 let mut bg_col = self.ppu.fetcher_x;
-                // PORT: Nim declares `residue` only under `when CGB_WIN_CUT_PLANES`.
+                // Nim declares `residue` only under `when CGB_WIN_CUT_PLANES`.
                 let mut residue: i16 = if CGB_WIN_CUT_PLANES {
                     if CGB_WIN_FALL_MATCH { self.ppu.win_idx_residue } else { -1i16 }
                 } else {
                     -1i16
                 };
-                if WIN_EN_ABORT != 0 {
-                    if self.ppu.fetching_window
-                        && (!self.ppu.window_enabled()
-                            || (CGB_WE_ENABLE_FETCH_LATE != 0
-                                && self.ppu.cgb
-                                && self.ppu.cycle_counter < self.we_on_dot))
-                        && (CGB_WE_DISABLE_LATE == 0 || !self.ppu.cgb || self.ppu.cycle_counter >= self.we_off_dot)
-                    {
-                        if CGB_WIN_CUT_PLANES {
-                            residue = self.ppu.win_idx_residue;
-                            self.ppu.win_idx_residue = -1;
-                            if residue < 0
-                                && self.ppu.cgb
-                                && self.ppu.fetcher_x == 1
-                                && self.memory.current_speed == 0u8
-                                && self.ppu.cycle_counter == self.we_off_dot + 1
-                            {
-                                residue = self.ppu.tile_data_high as i16;
-                            }
+                if WIN_EN_ABORT != 0
+                    && self.ppu.fetching_window
+                    && (!self.ppu.window_enabled()
+                        || (CGB_WE_ENABLE_FETCH_LATE != 0 && self.ppu.cgb && self.ppu.cycle_counter < self.we_on_dot))
+                    && (CGB_WE_DISABLE_LATE == 0 || !self.ppu.cgb || self.ppu.cycle_counter >= self.we_off_dot)
+                {
+                    if CGB_WIN_CUT_PLANES {
+                        residue = self.ppu.win_idx_residue;
+                        self.ppu.win_idx_residue = -1;
+                        if residue < 0
+                            && self.ppu.cgb
+                            && self.ppu.fetcher_x == 1
+                            && self.memory.current_speed == 0u8
+                            && self.ppu.cycle_counter == self.we_off_dot + 1
+                        {
+                            residue = self.ppu.tile_data_high as i16;
                         }
-                        bg_col = self.ppu.fetcher_window_abort();
                     }
+                    bg_col = self.ppu.fetcher_window_abort();
                 }
                 let mut map_bits = self.ppu.lcd_control & 0x48u8;
-                if CGB_MAP_ANY {
-                    if self.ppu.cycle_counter < self.ppu.map_dot {
-                        map_bits = self.ppu.map_old;
-                    }
+                if CGB_MAP_ANY && self.ppu.cycle_counter < self.ppu.map_dot {
+                    map_bits = self.ppu.map_old;
                 }
                 let (map, offset): (isize, isize) = if self.ppu.fetching_window {
                     let m: isize = if (map_bits & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
@@ -848,33 +808,27 @@ impl Gb {
                 };
                 self.ppu.tile_num = self.ppu.vram[0][(map + offset) as usize];
                 self.ppu.tile_attrs = self.ppu.vram[1][(map + offset) as usize];
-                if CGB_WIN_CUT_PLANES {
-                    if residue >= 0 {
-                        self.ppu.tile_num = residue as u8;
-                        if CGB_WIN_FALL_MATCH {
-                            self.ppu.win_idx_residue = -1;
-                        }
+                if CGB_WIN_CUT_PLANES && residue >= 0 {
+                    self.ppu.tile_num = residue as u8;
+                    if CGB_WIN_FALL_MATCH {
+                        self.ppu.win_idx_residue = -1;
                     }
                 }
-                if CGB_WX0_TILE1_ZERO != 0 {
-                    if self.ppu.fetcher_x == 1 && self.ppu.win_wx0_tile1() {
-                        self.ppu.tile_num = 0;
-                    }
+                if CGB_WX0_TILE1_ZERO != 0 && self.ppu.fetcher_x == 1 && self.ppu.win_wx0_tile1() {
+                    self.ppu.tile_num = 0;
                 }
                 self.ppu.fetch_counter += 1;
             }
 
-            fsGetTileDataLow | fsGetTileDataHigh => {
+            FetchStage::GetTileDataLow | FetchStage::GetTileDataHigh => {
                 let mut sel = self.ppu.bg_window_tile_data() != 0;
                 let mut glitch: isize = 0;
-                if CGB_TDSEL_ANY {
-                    if self.ppu.cycle_counter <= self.ppu.tdsel_dot {
-                        if self.ppu.cycle_counter < self.ppu.tdsel_dot {
-                            sel = !sel;
-                        } else {
-                            if CGB_TDSEL_GLITCH {
-                                glitch = if sel { 1 } else { -1 };
-                            }
+                if CGB_TDSEL_ANY && self.ppu.cycle_counter <= self.ppu.tdsel_dot {
+                    if self.ppu.cycle_counter < self.ppu.tdsel_dot {
+                        sel = !sel;
+                    } else {
+                        if CGB_TDSEL_GLITCH {
+                            glitch = if sel { 1 } else { -1 };
                         }
                     }
                 }
@@ -893,7 +847,7 @@ impl Gb {
                 if (self.ppu.tile_attrs & 0b0100_0000) != 0 {
                     tile_row = 7 - tile_row;
                 }
-                let low_plane = FETCHER_ORDER[(self.ppu.fetch_counter + 5) as usize] == fsGetTileDataLow;
+                let low_plane = FETCHER_ORDER[(self.ppu.fetch_counter + 5) as usize] == FetchStage::GetTileDataLow;
                 let off = tile_ptr + tile_row * 2 + (if low_plane { 0 } else { 1 });
                 let mut data = self.ppu.vram[bank_num as usize][off as usize];
                 if CGB_TDSEL_GLITCH {
@@ -923,13 +877,11 @@ impl Gb {
                 if low_plane {
                     self.ppu.tile_data_low = data;
                     self.ppu.fetch_counter += 1;
-                    if M3_THROWAWAY_DOTS == 4 {
-                        if !self.ppu.dropped_first_fetch {
-                            self.ppu.dropped_first_fetch = true;
-                            self.ppu.head_cycle = true;
-                            self.ppu.fetch_counter = 0;
-                            self.ppu.fifo_head_window();
-                        }
+                    if M3_THROWAWAY_DOTS == 4 && !self.ppu.dropped_first_fetch {
+                        self.ppu.dropped_first_fetch = true;
+                        self.ppu.head_cycle = true;
+                        self.ppu.fetch_counter = 0;
+                        self.ppu.fifo_head_window();
                     }
                 } else {
                     self.ppu.tile_data_high = data;
@@ -953,7 +905,7 @@ impl Gb {
                 }
             }
 
-            fsPushPixel => {
+            FetchStage::PushPixel => {
                 if self.try_push_bg_pixels() {
                     if M3_THROWAWAY_DOTS == 4 {
                         self.ppu.head_cycle = false;
@@ -962,7 +914,7 @@ impl Gb {
                 }
             }
 
-            fsSleep => {
+            FetchStage::Sleep => {
                 self.ppu.fetch_counter += 1;
             }
         }
@@ -990,9 +942,8 @@ impl Gb {
             self.ppu.sprites[0].attributes = flags;
             return;
         }
-        let b: u8;
-        if self.memory.dma_openbus {
-            b = 0xFFu8;
+        let b = if self.memory.dma_openbus {
+            0xFFu8
         } else {
             let lead = OBJ_DMA_BUS_LEAD
                 + M3_PIPE_AHEAD
@@ -1004,10 +955,10 @@ impl Gb {
             let mut src =
                 (self.memory.current_dma_source as isize) + core::cmp::min(self.memory.dma_position + lead - 1, 0x9F);
             if src >= 0xE000 {
-                src = src & !0x2000;
+                src &= !0x2000;
             }
-            b = self.read_byte(src as u16);
-        }
+            self.read_byte(src as u16)
+        };
         self.ppu.sprites[0].tile_num = b;
         self.ppu.sprites[0].attributes = b;
     }
@@ -1019,7 +970,7 @@ impl Gb {
             let lsb = (lo >> shift) & 0x1;
             let msb = (hi >> shift) & 0x1;
             let color = (msb << 1) | lsb;
-            let px = GbPixel { color: color, palette: palette, oam_idx: s.oam_idx, obj_to_bg: sprite_priority(s) };
+            let px = GbPixel { color, palette, oam_idx: s.oam_idx, obj_to_bg: sprite_priority(s) };
             let fifo_col = col + (s.x as isize) - 8 - (lx as isize);
             if fifo_col >= 0 {
                 if fifo_col >= self.ppu.fifo_sprite.size {
@@ -1058,10 +1009,8 @@ impl Gb {
             b_hi = sprite_tile_bytes(s, self.ppu.ly, h_hi).1;
         }
         let bank: usize = if self.cgb_native { sprite_bank_num(s) as usize } else { 0 };
-        if CGB_TDSEL_GLITCH {
-            if self.ppu.cgb {
-                self.ppu.tdsel_addr = ((b_hi as usize) | (bank << TDSEL_ADDR_BANK)) as i32;
-            }
+        if CGB_TDSEL_GLITCH && self.ppu.cgb {
+            self.ppu.tdsel_addr = ((b_hi as usize) | (bank << TDSEL_ADDR_BANK)) as i32;
         }
         while self.ppu.fifo_sprite.size < 8 {
             self.ppu.fifo_sprite.fifo_push(GbPixel { color: 0, palette: 0, oam_idx: 0xFF, obj_to_bg: 0 });
@@ -1079,7 +1028,7 @@ impl Gb {
         let hi = self.ppu.vram[bank][b_hi as usize];
         let lx = self.ppu.lx;
         self.sprite_merge_planes(s, lo, hi, lx);
-        self.ppu.fetching_sprite = self.ppu.sprites.len() > 0 && self.ppu.sprites[0].x == s.x;
+        self.ppu.fetching_sprite = !self.ppu.sprites.is_empty() && self.ppu.sprites[0].x == s.x;
         if self.ppu.fetching_sprite {
             self.ppu.obj_penalty = OBJ_FETCH_DOTS;
             if OBJ_ABORT_LATE {
@@ -1101,7 +1050,7 @@ impl GbFifoPpu {
 
 impl Gb {
     pub fn tick_sprite_fetcher(&mut self) -> bool {
-        // PORT: Nim declares `bg_hold` only under `when OBJ_BG_RUN == 4`.
+        // Nim declares `bg_hold` only under `when OBJ_BG_RUN == 4`.
         let bg_hold = if OBJ_BG_RUN == 4 { self.ppu.obj_tile_fx != (self.ppu.fetcher_x as i32) } else { false };
         if OBJ_BG_RUN == 4 {
             if self.ppu.obj_penalty <= 0 {
@@ -1117,19 +1066,15 @@ impl Gb {
             }
         } else if OBJ_BG_RUN == 2 {
             self.tick_bg_fetcher();
-        } else if OBJ_BG_RUN == 3 {
-            if self.ppu.obj_penalty > OBJ_FETCH_DOTS && self.ppu.fetch_counter != 0 {
-                self.tick_bg_fetcher();
-            }
+        } else if OBJ_BG_RUN == 3 && self.ppu.obj_penalty > OBJ_FETCH_DOTS && self.ppu.fetch_counter != 0 {
+            self.tick_bg_fetcher();
         }
         self.ppu.obj_penalty -= 1;
         if self.ppu.obj_penalty <= 0 {
             self.sprite_fetch_merge();
-            if OBJ_BG_RUN == 4 {
-                if bg_hold && !self.ppu.fetching_sprite {
-                    self.ppu.fetching_sprite = true;
-                    self.ppu.obj_penalty = 0;
-                }
+            if OBJ_BG_RUN == 4 && bg_hold && !self.ppu.fetching_sprite {
+                self.ppu.fetching_sprite = true;
+                self.ppu.obj_penalty = 0;
             }
         }
         true
@@ -1202,31 +1147,27 @@ impl GbFifoPpu {
 impl Gb {
     #[inline(never)]
     pub fn fifo_win_retrig_cgb(&mut self) {
-        if CGB_WX0_TILE1_ZERO != 0 {
-            if self.ppu.fetcher_x == 1 && self.ppu.win_wx0_tile1() {
-                return;
-            }
+        if CGB_WX0_TILE1_ZERO != 0 && self.ppu.fetcher_x == 1 && self.ppu.win_wx0_tile1() {
+            return;
         }
         match self.ppu.fetch_counter {
             0 => {
                 self.ppu.fetch_counter = 8;
             }
-            2 => {
-                if self.ppu.fetching_window && self.ppu.fetcher_x > 0 {
-                    let m: isize = if (self.ppu.lcd_control & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
-                    let o = ((self.ppu.fetcher_x - 1) & 0x1F) + (((self.ppu.current_window_line >> 3) * 32) & 0x3FF);
-                    let num = self.ppu.vram[0][(m + o) as usize];
-                    let attrs = self.ppu.vram[1][(m + o) as usize];
-                    let sel = self.ppu.bg_window_tile_data() != 0;
-                    let n: isize = if sel { num as isize } else { (num as i8) as isize };
-                    let mut row = self.ppu.current_window_line & 7;
-                    if (attrs & 0b0100_0000) != 0 {
-                        row = 7 - row;
-                    }
-                    self.ppu.tile_data_low = self.ppu.vram[((attrs & 0b0000_1000) >> 3) as usize]
-                        [((if sel { 0x0000 } else { 0x1000 }) + 16 * n + row * 2) as usize];
-                    self.ppu.fetch_counter = 18;
+            2 if self.ppu.fetching_window && self.ppu.fetcher_x > 0 => {
+                let m: isize = if (self.ppu.lcd_control & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
+                let o = ((self.ppu.fetcher_x - 1) & 0x1F) + (((self.ppu.current_window_line >> 3) * 32) & 0x3FF);
+                let num = self.ppu.vram[0][(m + o) as usize];
+                let attrs = self.ppu.vram[1][(m + o) as usize];
+                let sel = self.ppu.bg_window_tile_data() != 0;
+                let n: isize = if sel { num as isize } else { (num as i8) as isize };
+                let mut row = self.ppu.current_window_line & 7;
+                if (attrs & 0b0100_0000) != 0 {
+                    row = 7 - row;
                 }
+                self.ppu.tile_data_low = self.ppu.vram[((attrs & 0b0000_1000) >> 3) as usize]
+                    [((if sel { 0x0000 } else { 0x1000 }) + 16 * n + row * 2) as usize];
+                self.ppu.fetch_counter = 18;
             }
             _ => {}
         }
@@ -1239,16 +1180,14 @@ impl GbFifoPpu {
         if hold == 0u8 {
             self.win_lx = WIN_LX_OFF;
         } else if self.win_hold == 0u8 {
-            if WIN_EN_HOLD_ZERO != 0 {
-                if self.fifo.size == 8 && self.window_trigger {
-                    if WIN_EN_HOLD_ZERO == 2 {
-                        let h = self.fifo.head.wrapping_sub(1) & 15;
-                        self.fifo.data[h] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
-                        self.fifo.head = h;
-                        self.fifo.size += 1;
-                    } else {
-                        self.fifo.data[self.fifo.head] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
-                    }
+            if WIN_EN_HOLD_ZERO != 0 && self.fifo.size == 8 && self.window_trigger {
+                if WIN_EN_HOLD_ZERO == 2 {
+                    let h = self.fifo.head.wrapping_sub(1) & 15;
+                    self.fifo.data[h] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
+                    self.fifo.head = h;
+                    self.fifo.size += 1;
+                } else {
+                    self.fifo.data[self.fifo.head] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
                 }
             }
             self.win_hold = hold;
@@ -1292,7 +1231,7 @@ impl Gb {
             bg_px.color
         };
         let use_sprite = self.sprite_wins(bg_color, bg_px.obj_to_bg, sp_px);
-        // PORT: Nim keeps `arr_pram = addr ppu.obj_pram[0]` / `addr ppu.pram[0]`;
+        // Nim keeps `arr_pram = addr ppu.obj_pram[0]` / `addr ppu.pram[0]`;
         // the array is picked by `use_sprite` at the read below.
         let (px_color, px_palette) = if use_sprite { (sp_px.color, sp_px.palette) } else { (bg_color, bg_px.palette) };
         let final_color: usize = if self.cgb_native {
@@ -1308,7 +1247,7 @@ impl Gb {
             return sgb.pal[sgb.attr[cell] as usize * 4 + final_color];
         }
         let pal_offset = (px_palette as usize * 4 + final_color) * 2;
-        // PORT: Nim's `cast[ptr uint16](arr_pram + pal_offset)[]` is a native
+        // Nim's `cast[ptr uint16](arr_pram + pal_offset)[]` is a native
         // (little-endian on every target) 16-bit read.
         let arr = if use_sprite { &self.ppu.obj_pram } else { &self.ppu.pram };
         u16::from_le_bytes([arr[pal_offset], arr[pal_offset + 1]])
@@ -1351,15 +1290,11 @@ impl GbFifoPpu {
                     front = self.cycle_counter - self.tail_dot0;
                     run = 0i32;
                 }
-            } else if MIXER_TAIL_HBLANK != 0 {
-                if m == 0u8 {
-                    front = self.cycle_counter - self.tail_dot0;
-                }
+            } else if MIXER_TAIL_HBLANK != 0 && m == 0u8 {
+                front = self.cycle_counter - self.tail_dot0;
             }
-            if MIXER_HEAD_LINGER != 0 {
-                if back < head && front - back == 1i32 && run == 0i32 {
-                    front -= 1;
-                }
+            if MIXER_HEAD_LINGER != 0 && back < head && front - back == 1i32 && run == 0i32 {
+                front -= 1;
             }
             (front, (GB_WIDTH as i32) - 1, run)
         } else {
@@ -1381,10 +1316,8 @@ impl Gb {
     pub fn fifo_recompose_at(&mut self, back: i32) -> bool {
         let head = self.mixer_head_back();
         let (front, top, run) = self.ppu.mixer_tail_front(back, head);
-        if MIXER_PALETTE_OR_HEAD == 0 {
-            if front - back == 0i32 && run == 0i32 {
-                return false;
-            }
+        if MIXER_PALETTE_OR_HEAD == 0 && front - back == 0i32 && run == 0i32 {
+            return false;
         }
         #[cfg(feature = "test_harness")]
         {
@@ -1413,7 +1346,7 @@ impl Gb {
             return;
         }
         gb_race_open.set(false);
-        // PORT: Nim's `r = addr gb_race_px[^1]`: the last entry, read then written.
+        // Nim's `r = addr gb_race_px[^1]`: the last entry, read then written.
         let r_idx = gb_race_px.with_borrow(|v| v[v.len() - 1].idx);
         let x = r_idx - (GB_WIDTH as i32) * (self.ppu.ly as i32);
         if x < 0 || x >= (GB_WIDTH as i32) {

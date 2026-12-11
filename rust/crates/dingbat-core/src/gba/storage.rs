@@ -7,7 +7,6 @@ impl Gba {
     /// Nim method `[]` on Storage: dispatch on the chip.
     pub fn storage_read(&mut self, address: u32) -> u8 {
         match self.storage.kind {
-            StorageKind::Base => self.base_storage_read(address),
             StorageKind::Sram => self.sram_storage_read(address),
             StorageKind::NoBackup => self.no_backup_storage_read(address),
             StorageKind::Pending(_) => self.pending_storage_read(address),
@@ -19,7 +18,6 @@ impl Gba {
     /// Nim method `[]=` on Storage: dispatch on the chip.
     pub fn storage_write(&mut self, address: u32, value: u8) {
         match self.storage.kind {
-            StorageKind::Base => self.base_storage_write(address, value),
             StorageKind::Sram => self.sram_storage_write(address, value),
             StorageKind::NoBackup => self.no_backup_storage_write(address, value),
             StorageKind::Pending(_) => self.pending_storage_write(address, value),
@@ -28,21 +26,13 @@ impl Gba {
         }
     }
 
-    pub fn base_storage_read(&mut self, address: u32) -> u8 {
-        panic!("Storage.[] not implemented for Storage")
-    }
-
-    pub fn base_storage_write(&mut self, address: u32, value: u8) {
-        panic!("Storage.[]= not implemented for Storage")
-    }
-
     /// What write_save puts on disk: the chip bytes, then on an RTC cart the
     /// clock trailer.
-    /// PORT: takes the machine: `st.rtc` is `gba.bus.gpio.rtc` (Storage.rtc is a
+    /// Takes the machine: `st.rtc` is `gba.bus.gpio.rtc` (Storage.rtc is a
     /// flag).
-    pub fn battery_file_bytes(&mut self) -> Vec<u8> {
+    pub fn battery_file_bytes(&self) -> Vec<u8> {
         let mut result = vec![0u8; self.storage.memory.len()];
-        if self.storage.memory.len() > 0 {
+        if !self.storage.memory.is_empty() {
             let n = self.storage.memory.len();
             result[..n].copy_from_slice(&self.storage.memory[..n]);
         }
@@ -65,10 +55,10 @@ impl Gba {
         result
     }
 
-    /// PORT: takes the machine (battery_file_bytes reads the RTC).
+    /// Takes the machine (battery_file_bytes reads the RTC).
     pub fn write_save(&mut self) {
         // Empty save_path = no battery file; dirty stays set so a rebind flushes.
-        if self.storage.dirty && self.storage.save_path.len() > 0 {
+        if self.storage.dirty && !self.storage.save_path.is_empty() {
             let bytes = self.battery_file_bytes();
             let path = self.storage.save_path.clone();
             match write_file_atomic(&path, &bytes, true) {
@@ -78,11 +68,10 @@ impl Gba {
                 }
                 Err(e) => {
                     // The game plays on with its RAM still dirty: every frame retries
-                    if self.storage.save_error.len() == 0 {
+                    if self.storage.save_error.is_empty() {
                         self.storage.save_error_new = true;
                         eprintln!("Failed to write save file: {}", self.storage.save_path);
                     }
-                    // PORT: Nim's getCurrentExceptionMsg(); the io::Error's text.
                     self.storage.save_error = e.to_string();
                 }
             }
@@ -106,6 +95,6 @@ impl Storage {
         if self.is_pending() {
             return address >= self.pending_ref().eeprom_floor && address <= 0x0DFFFFFFu32;
         }
-        self.is_eeprom() && (address >= 0x0D000000u32 && address <= 0x0DFFFFFFu32)
+        self.is_eeprom() && (0x0D000000u32..=0x0DFFFFFFu32).contains(&address)
     }
 }

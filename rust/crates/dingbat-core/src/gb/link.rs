@@ -4,7 +4,7 @@
 //! and the bytes swap. run_to() is the boundary a network transport would
 //! replace. Global time is in scheduler (CPU) cycles.
 //!
-//! PORT: OWNERSHIP OF TWO LINKED MACHINES (Nim: the link and each core's
+//! OWNERSHIP OF TWO LINKED MACHINES (Nim: the link and each core's
 //! driver hold refs to both cores). The rule, also for gba/link.rs:
 //! 1. The link owns its machines, one slot each (`cores: Vec<Box<Gb>>`). At
 //!    rest every machine is in its slot: `link.cores[i]` is the machine.
@@ -37,20 +37,21 @@ pub struct GbLink {
     frame_done: Vec<bool>,
     // Completed transfers; not advancing = idle (as gba/link.rs).
     pub transfers: usize,
-    // PORT: stand-ins for lent machines (rule 2); no Nim counterpart.
+    // stand-ins for lent machines (rule 2); no Nim counterpart.
+    #[allow(clippy::vec_box)] // lending a machine moves a pointer, not the machine
     spares: Vec<Box<Gb>>,
 }
 
 /// Nim `LockstepGbSerialDriver = ref object of GbSerialDriver`.
 #[derive(Clone, Default)]
 pub struct LockstepGbSerialDriver {
-    // PORT: Nim's `link` ref; here the link itself, on board only while this
+    // Nim's `link` ref; here the link itself, on board only while this
     // core runs (rule 2).
     pub link: Option<GbLink>,
     pub id: usize,
 }
 
-// ---------------- lending (PORT: rules 2 and 3) ----------------
+// ---------------- lending (rules 2 and 3) ----------------
 
 impl Gb {
     fn lockstep_driver(&mut self) -> &mut LockstepGbSerialDriver {
@@ -64,10 +65,7 @@ impl Gb {
 impl GbLink {
     /// Run `run` on core i with the link on board its driver (rule 2).
     fn lend<R>(&mut self, i: usize, run: impl FnOnce(&mut Gb) -> R) -> R {
-        let spare = match self.spares.pop() {
-            Some(s) => s,
-            None => Box::default(),
-        };
+        let spare = self.spares.pop().unwrap_or_default();
         let mut core = core::mem::replace(&mut self.cores[i], spare);
         core.lockstep_driver().link = Some(core::mem::take(self));
         let r = run(&mut core);
@@ -96,7 +94,7 @@ impl GbLink {
             return; // already being advanced up-stack
         }
         self.active[i] = true;
-        // PORT: offsets[i] read once: nothing moves it while core i runs.
+        // offsets[i] read once: nothing moves it while core i runs.
         let offset = self.offsets[i];
         let mut steps = FRAME_STEP_LIMIT;
         self.lend(i, |gb| {
@@ -110,7 +108,6 @@ impl GbLink {
 
     /// Advance every core by one video frame, interleaved in bounded slices:
     /// always advance the core with the smallest global clock.
-    // PORT: Nim `step_frame(link)`; renamed, gb.rs has `step_frame(gb)`.
     pub fn step_frame_link(&mut self) {
         for i in 0..self.cores.len() {
             self.frame_done[i] = false;
@@ -160,8 +157,10 @@ impl GbLink {
 pub type GbTransferHook = Box<dyn FnMut(isize, u8, u8, u8, bool)>;
 #[cfg(feature = "gbLinkTrace")]
 thread_local! {
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static onGbTransfer: core::cell::RefCell<Option<GbTransferHook>> = const { core::cell::RefCell::new(None) };
     // transfers where the peer was also internal-clock
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static bothInternalCount: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
@@ -186,19 +185,28 @@ impl GbLink {
         self.transfers += 1;
         let pu = p;
         // Captured before the exchange rewrites SB; for the gbLinkTrace hook.
+        #[cfg(feature = "gbLinkTrace")]
         let master_out = self.cores[mu].serial.out_latch;
+        #[cfg(feature = "gbLinkTrace")]
         let mut slave_out = 0xFFu8;
+        #[cfg(feature = "gbLinkTrace")]
         let mut slave_got_irq = false;
         // Swap only with a LISTENING slave (SC.0 = 0, SC.7 = 1). An unarmed peer
         // does not drive SO: the master reads 0xFF.
         let slave_listening = (self.cores[pu].serial.sc & 0x81) == 0x80;
         if slave_listening {
-            slave_out = self.cores[pu].serial.sb;
+            #[cfg(feature = "gbLinkTrace")]
+            {
+                slave_out = self.cores[pu].serial.sb;
+            }
             self.cores[mu].serial.sb = self.cores[pu].serial.sb;
             self.cores[pu].serial.sb = self.cores[mu].serial.out_latch;
             self.cores[mu].serial_finish_transfer();
             self.cores[pu].serial_finish_transfer();
-            slave_got_irq = true;
+            #[cfg(feature = "gbLinkTrace")]
+            {
+                slave_got_irq = true;
+            }
         } else {
             self.cores[mu].serial.sb = 0xFFu8;
             self.cores[mu].serial_finish_transfer();
@@ -246,7 +254,7 @@ pub fn new_gb_link(cores: Vec<Box<Gb>>) -> GbLink {
     assert!(cores.len() == 2, "a GB link cable connects exactly two cores");
     let n = cores.len();
     let mut result = GbLink {
-        cores: cores,
+        cores,
         offsets: vec![0i64; n],
         active: vec![false; n],
         frame_done: vec![false; n],
@@ -279,6 +287,7 @@ pub struct GbLinkSnapshot {
 
 impl GbLink {
     /// Frame-boundary only; `active`/`frame_done` are transient in step_frame.
+    #[allow(clippy::field_reassign_with_default)] // fields filled per core below
     pub fn capture_state(&mut self) -> GbLinkSnapshot {
         let mut result = GbLinkSnapshot::default();
         result.payloads = vec![Vec::new(); self.cores.len()];

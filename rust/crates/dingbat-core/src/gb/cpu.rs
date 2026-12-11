@@ -1,7 +1,5 @@
 use super::*;
 
-use std::cell::Cell;
-
 pub fn new_gb_cpu() -> GbCpu {
     GbCpu {
         pc: 0,
@@ -18,7 +16,7 @@ pub fn new_gb_cpu() -> GbCpu {
 }
 
 impl Gb {
-    // PORT: Nim `skip_boot(cpu: GbCpu; gb: GB)`; memory, ppu and timer have a
+    // Nim `skip_boot(cpu: GbCpu; gb: GB)`; memory, ppu and timer have a
     // `skip_boot(<component>; gb)` of the same Rust signature, so each carries its
     // component as a suffix.
     pub fn skip_boot_cpu(&mut self) {
@@ -53,7 +51,7 @@ impl Gb {
                 self.cpu.hl = 0xC060;
             }
             bmCgb0 | bmCgbABCDE | bmAgb => {
-                if self.cgb_flag != cgbNone {
+                if self.cgb_flag != CgbFlag::None {
                     if self.boot_model == bmAgb {
                         self.cpu.af = 0x1100;
                         self.cpu.bc = 0x0100;
@@ -67,7 +65,7 @@ impl Gb {
                     let mut b = nintendo_title_sum(&self.cartridge.rom);
                     if self.boot_model == bmAgb {
                         let half = (b & 0x0F) == 0x0F;
-                        b = b + 1;
+                        b += 1;
                         self.cpu.af =
                             0x1100u16 | (if b == 0 { 0x80u16 } else { 0u16 }) | (if half { 0x20u16 } else { 0u16 });
                         self.cpu.hl = if b == 0x44u8 || b == 0x59u8 { 0x991Au16 } else { 0x007Cu16 };
@@ -101,7 +99,7 @@ impl GbCpu {
         if self.halt_bug {
             self.halt_bug = false;
         } else {
-            self.pc = self.pc + 1;
+            self.pc += 1;
         }
     }
 }
@@ -154,7 +152,7 @@ impl Gb {
         // What the cartridge bus carried the M-cycle before a VRAM DMA takes it,
         // as `byte + 1`, 0 = undriven.
         let mem = &self.memory;
-        if mem.dma_busy && mem.dma_bus == dbExternal {
+        if mem.dma_busy && mem.dma_bus == GbDmaBus::External {
             mem.dma_latch as i16 + 1
         } else if fetch_addr.is_some_and(|a| a < 0x8000 || (0xA000..=0xBFFF).contains(&a)) {
             opcode as i16 + 1
@@ -178,22 +176,20 @@ impl Gb {
     /// defaults: pc = 0, opcode = 0, point = Halt.
     #[inline(never)]
     pub fn hdma_grant(&mut self, slack: i32, pc: u16, opcode: u8, point: HandOver) {
-        if GDMA_GRANT_FETCH != 0 {
-            if self.gdma_req {
-                if point != HandOver::Fetch {
-                    return;
-                }
-                self.gdma_req = false;
-                self.ppu.hdma_block_due = false;
-                if VDMA_BUS_RESIDUE != 0 {
-                    self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, HandOver::Fetch);
-                }
-                self.ppu_run_gdma();
-                if VDMA_BUS_RESIDUE != 0 {
-                    self.vdma_residue = 0;
-                }
+        if GDMA_GRANT_FETCH != 0 && self.gdma_req {
+            if point != HandOver::Fetch {
                 return;
             }
+            self.gdma_req = false;
+            self.ppu.hdma_block_due = false;
+            if VDMA_BUS_RESIDUE != 0 {
+                self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, HandOver::Fetch);
+            }
+            self.ppu_run_gdma();
+            if VDMA_BUS_RESIDUE != 0 {
+                self.vdma_residue = 0;
+            }
+            return;
         }
         let hblank = self.ppu_hdma_hblank_level();
         let start_req = self.hdma_start_req
@@ -202,13 +198,10 @@ impl Gb {
             if self.ppu.hdma_due_deadline == i32::MAX {
                 self.ppu.hdma_due_deadline = self.ppu.cycle_counter;
             }
-            // PORT: dropped when defined(gb_dma_trace)
             if self.ppu.cycle_counter + slack >= self.ppu.hdma_due_deadline || (start_req && !hblank) {
                 self.hdma_start_req = false;
-                if VDMA_BUS_RESIDUE != 0 {
-                    if point != HandOver::Halt {
-                        self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, point);
-                    }
+                if VDMA_BUS_RESIDUE != 0 && point != HandOver::Halt {
+                    self.vdma_residue = self.vdma_hand_over_residue(pc, opcode, point);
                 }
                 if HDMA_BOUNDARY_ACQUIRE != 0 {
                     self.hdma_boundary_grant = point == HandOver::Boundary;
@@ -274,7 +267,6 @@ impl Gb {
             if HDMA_HALT_M0_BLIND != 0 {
                 self.ppu.hdma_halt_dot = self.ppu.cycle_counter;
             }
-            // PORT: dropped when defined(gb_dma_trace)
         }
     }
 }
@@ -304,44 +296,44 @@ impl Gb {
         // An armed halt bug is spent here: the HALT's own address is pushed.
         if self.cpu.halt_bug {
             self.cpu.halt_bug = false;
-            self.cpu.pc = self.cpu.pc - 1;
+            self.cpu.pc -= 1;
         }
-        // PORT: dropped when defined(gb_ss_trace), defined(gb_irq_trace)
         let pushed_pc = self.cpu.pc;
         let mut waits = 4 * (DISPATCH_PUSH_MCYCLE - 2);
-        if HDMA_DISPATCH_FETCH != 0 && HDMA_GRANT_FETCH_DOTS >= 0 && DISPATCH_PUSH_MCYCLE > 2 {
-            if self.ppu.hdma_active || self.ppu.hdma_block_due {
-                self.mem_tick_components(4, true, false);
-                waits -= 4;
-                if self.ppu.hdma_block_due {
-                    let pc = self.cpu.pc;
-                    let op = self.read_byte(self.cpu.pc);
-                    self.hdma_grant(0, pc, op, HandOver::Fetch);
-                }
+        if HDMA_DISPATCH_FETCH != 0
+            && HDMA_GRANT_FETCH_DOTS >= 0
+            && DISPATCH_PUSH_MCYCLE > 2
+            && (self.ppu.hdma_active || self.ppu.hdma_block_due)
+        {
+            self.mem_tick_components(4, true, false);
+            waits -= 4;
+            if self.ppu.hdma_block_due {
+                let pc = self.cpu.pc;
+                let op = self.read_byte(self.cpu.pc);
+                self.hdma_grant(0, pc, op, HandOver::Fetch);
             }
         }
         self.mem_tick_components(waits, true, false);
-        self.oam_bug_if(self.cpu.sp, obIdu);
+        self.oam_bug_if(self.cpu.sp, OamBugKind::Idu);
         self.mem_tick_components(4, true, false);
-        self.cpu.sp = self.cpu.sp - 1;
+        self.cpu.sp -= 1;
         self.mem_write(self.cpu.sp, (self.cpu.pc >> 8) as u8);
         // The line is chosen between the push bytes, not at the clear.
         let interrupt = self.interrupts.highest_priority();
-        self.cpu.sp = self.cpu.sp - 1;
+        self.cpu.sp -= 1;
         self.cpu.pc = interrupt;
         let sample_t = if self.memory.current_speed == 1 { IRQ_SAMPLE_T_DS } else { IRQ_SAMPLE_T };
         let rest = self.mem_write_head(self.cpu.sp, (pushed_pc & 0xFF) as u8, sample_t - 4 * DISPATCH_PUSH_MCYCLE);
         self.interrupts.clear_interrupt(interrupt);
         let cpu_line = interrupt == INT_TIMER || interrupt == INT_SERIAL;
         let clear_t = sample_t + (if cpu_line && self.cgb_enabled { IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD } else { 0 });
-        if SERIAL_CPU_SAMPLE_T < 4 {
-            if interrupt == INT_SERIAL
-                && clear_t < 20
-                && self.serial_cpu_pre()
-                && self.serial.serial_edge_finished_byte()
-            {
-                self.interrupts.serial_interrupt = true;
-            }
+        if SERIAL_CPU_SAMPLE_T < 4
+            && interrupt == INT_SERIAL
+            && clear_t < 20
+            && self.serial_cpu_pre()
+            && self.serial.serial_edge_finished_byte()
+        {
+            self.interrupts.serial_interrupt = true;
         }
         if IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD != 0 {
             if cpu_line && clear_t >= 20 {
@@ -362,16 +354,14 @@ impl Gb {
             if self.cpu.stopped {
                 return;
             }
-            // PORT: dropped when defined(gb_dispatch_trace)
-            if STAT_DISPATCH_MIN_AGE_DS != 0 {
-                if self.memory.current_speed != 0u8
-                    && self.ppu.stat_if_m0
-                    && self.interrupts.highest_priority() == INT_STAT
-                    && self.ppu.ly == self.ppu.stat_if_ly
-                    && self.ppu.cycle_counter - self.ppu.stat_if_dot < STAT_DISPATCH_MIN_AGE_DS as i32
-                {
-                    return;
-                }
+            if STAT_DISPATCH_MIN_AGE_DS != 0
+                && self.memory.current_speed != 0u8
+                && self.ppu.stat_if_m0
+                && self.interrupts.highest_priority() == INT_STAT
+                && self.ppu.ly == self.ppu.stat_if_ly
+                && self.ppu.cycle_counter - self.ppu.stat_if_dot < STAT_DISPATCH_MIN_AGE_DS as i32
+            {
+                return;
             }
             self.cpu.halted = false;
             if self.cpu.ime {
@@ -389,10 +379,8 @@ impl Gb {
     /// Is the line up only because the OAM source is inside its lead?
     #[inline(never)]
     pub fn halt_m2_lead_blind(&mut self) -> bool {
-        if M2_LEAD_HALT_BLIND_DMG_ONLY != 0 {
-            if self.cgb_enabled {
-                return false;
-            }
+        if M2_LEAD_HALT_BLIND_DMG_ONLY != 0 && self.cgb_enabled {
+            return false;
         }
         let irq = &self.interrupts;
         if !(irq.lcd_stat_interrupt && irq.lcd_stat_enabled) {
@@ -429,7 +417,7 @@ impl Gb {
     /// One halted M-cycle; returns whether it ends with the CPU awake.
     #[inline]
     pub fn cpu_halt_tick(&mut self) -> bool {
-        let mut result = false;
+        let mut result: bool;
         if CGB_HALT_PPU_LEAD_ANY {
             // The head of a CGB halt: the bus half runs, the PPU half does not.
             if self.halt_lead_live() {
@@ -443,10 +431,8 @@ impl Gb {
                 }
                 self.memory.mem_reset_cycle_count();
                 result = self.interrupts.interrupt_ready();
-                if SERIAL_CPU_SAMPLE_T < 4 && SERIAL_HALT_TAIL_BLIND != 0 {
-                    if result && self.halt_serial_tail_blind() {
-                        result = false;
-                    }
+                if SERIAL_CPU_SAMPLE_T < 4 && SERIAL_HALT_TAIL_BLIND != 0 && result && self.halt_serial_tail_blind() {
+                    result = false;
                 }
                 return result;
             }
@@ -454,20 +440,17 @@ impl Gb {
         if HALT_IF_SAMPLE_T >= 4 {
             self.mem_tick_extra(4);
             result = self.interrupts.interrupt_ready();
-            if SERIAL_CPU_SAMPLE_T < 4 && SERIAL_HALT_TAIL_BLIND != 0 {
-                if result && self.halt_serial_tail_blind() {
-                    result = false;
-                }
+            if SERIAL_CPU_SAMPLE_T < 4 && SERIAL_HALT_TAIL_BLIND != 0 && result && self.halt_serial_tail_blind() {
+                result = false;
             }
-            if STAT_M2_EARLY && M2_LEAD_HALT_BLIND {
-                if result && self.halt_m2_lead_blind() {
-                    result = false;
-                }
+            if STAT_M2_EARLY && M2_LEAD_HALT_BLIND && result && self.halt_m2_lead_blind() {
+                result = false;
             }
-            if M0_HALT_BLIND_DOTS > 0 || CGB_M0_HALT_BLIND_DOTS > 0 || CGB_M0_HALT_BLIND_DS_DOTS > 0 {
-                if result && self.halt_m0_tail_blind() {
-                    result = false;
-                }
+            if (M0_HALT_BLIND_DOTS > 0 || CGB_M0_HALT_BLIND_DOTS > 0 || CGB_M0_HALT_BLIND_DS_DOTS > 0)
+                && result
+                && self.halt_m0_tail_blind()
+            {
+                result = false;
             }
         } else {
             // Bus half whole, PPU half split.
@@ -531,17 +514,15 @@ impl Gb {
                 );
             }
         }
-        if HDMA_STEAL_DELAY_M != 0 && HDMA_STEAL_LEAD_DOTS < 0 && HDMA_GRANT_FETCH_DOTS < 0 {
-            if self.ppu.hdma_block_due {
-                if self.ppu.hdma_active && (self.ppu.lcd_status & 3u8) == 0u8 {
-                    if self.ppu.hdma_due_delay > 0i8 {
-                        self.ppu.hdma_due_delay -= 1;
-                    } else {
-                        self.ppu_step_hdma(true, true);
-                    }
+        if HDMA_STEAL_DELAY_M != 0 && HDMA_STEAL_LEAD_DOTS < 0 && HDMA_GRANT_FETCH_DOTS < 0 && self.ppu.hdma_block_due {
+            if self.ppu.hdma_active && (self.ppu.lcd_status & 3u8) == 0u8 {
+                if self.ppu.hdma_due_delay > 0i8 {
+                    self.ppu.hdma_due_delay -= 1;
                 } else {
-                    self.ppu.hdma_block_due = false;
+                    self.ppu_step_hdma(true, true);
                 }
+            } else {
+                self.ppu.hdma_block_due = false;
             }
         }
         self.handle_interrupts();
@@ -577,22 +558,19 @@ impl Gb {
     /// The M-cycle a halt ends on.
     #[inline(never)]
     pub fn cpu_halt_wake(&mut self) {
-        if DMG_HALT_MIN_MCYCLES > 1 {
-            if !self.cgb_enabled && self.scheduler.cycles - self.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount {
-                return;
-            }
+        if DMG_HALT_MIN_MCYCLES > 1
+            && !self.cgb_enabled
+            && self.scheduler.cycles - self.halt_start < (4 * DMG_HALT_MIN_MCYCLES) as CycleCount
+        {
+            return;
         }
-        // PORT: dropped when defined(gb_halt_trace)
-        if CGB_HALT_EXIT_MCYCLES != 0 {
-            if self.cgb_enabled {
-                self.mem_tick_extra((4 * CGB_HALT_EXIT_MCYCLES) as u32);
-            }
+        if CGB_HALT_EXIT_MCYCLES != 0 && self.cgb_enabled {
+            self.mem_tick_extra((4 * CGB_HALT_EXIT_MCYCLES) as u32);
         }
-        // PORT: dropped when defined(gb_dma_trace)
         if HDMA_WAKE_BLIND_DOTS > 0 {
             self.hdma_wake_dot = self.ppu.cycle_counter;
         }
-        // PORT: Nim declares `latched` only when HDMA_HALT_REQ != 0; false otherwise.
+        // Nim declares `latched` only when HDMA_HALT_REQ != 0; false otherwise.
         let latched = if HDMA_HALT_REQ != 0 { self.hdma_halt_taken } else { false };
         if HDMA_HALT_REQ != 0 {
             if latched {
@@ -611,12 +589,10 @@ impl Gb {
             }
         }
         self.cpu.halted = false;
-        if HDMA_HALT_REQ != 0 {
-            if latched {
-                // The latched opcode runs before the interrupt.
-                self.cpu_run_latched();
-                return;
-            }
+        if HDMA_HALT_REQ != 0 && latched {
+            // The latched opcode runs before the interrupt.
+            self.cpu_run_latched();
+            return;
         }
         if self.cpu.ime {
             self.dispatch_interrupt();
@@ -625,8 +601,6 @@ impl Gb {
 }
 
 // ==================== IDLE-LOOP SKIP ====================
-// PORT: dropped when defined(gb_idlecheck) (the wl_chk_* run-and-compare
-// checker and its globals).
 
 #[derive(Clone, Copy, Default)]
 pub struct WlScan {
@@ -658,7 +632,7 @@ impl Gb {
 
 #[inline]
 pub fn wl_code_ok(a: u32) -> bool {
-    a < 0x8000 || (a >= 0xC000 && a < 0xE000) || (a >= 0xFF80 && a < 0xFFFF)
+    a < 0x8000 || (0xC000..0xE000).contains(&a) || (0xFF80..0xFFFF).contains(&a)
 }
 
 impl Gb {
@@ -740,7 +714,7 @@ impl Gb {
                     len = 2;
                     c = 8;
                     if (cb & 7) == 6 {
-                        if cb >= 0x40 && cb < 0x80 {
+                        if (0x40..0x80).contains(&cb) {
                             // BIT b,(HL)
                             ra = Some(self.cpu.hl);
                             c = 12;
@@ -803,10 +777,8 @@ impl Gb {
         {
             return 0;
         }
-        if CGB_WRITE_LATENCY_ANY {
-            if self.memory.pipe_reg != 0 {
-                return 0;
-            }
+        if CGB_WRITE_LATENCY_ANY && self.memory.pipe_reg != 0 {
+            return 0;
         }
         if self.ppu.hdma_block_due || self.serial.shifting {
             return 0;
@@ -825,10 +797,8 @@ impl Gb {
         let mut dots: i32;
         let mut lcd_off = false;
         // A CGB LYC write in flight lands on a dot of its own (CGB_LYC_CMP_LATCH).
-        if CGB_LYC_CMP_LATCH {
-            if self.lyc_land_left >= 0 {
-                return 0;
-            }
+        if CGB_LYC_CMP_LATCH && self.lyc_land_left >= 0 {
+            return 0;
         }
         if !self.ppu.lcd_enabled() {
             // Off and settled: registers hold until the blank frame.
@@ -922,8 +892,6 @@ impl Gb {
                 let h = self.wl_horizon(sc.reads_ly, sc.reads_stat, sc.period);
                 let n = (h - 1) / sc.period;
                 if n >= 1 {
-                    // PORT: dropped when defined(gb_idlecheck) (arm the checker
-                    // instead of skipping).
                     self.wl_advance(n * sc.period);
                     self.cpu.wl_stamp = self.scheduler.cycles;
                     return;
@@ -949,10 +917,8 @@ impl Gb {
         if self.interrupts.interrupt_ready() {
             return false;
         }
-        if CGB_HALT_PPU_LEAD_ANY {
-            if self.halt_lead_live() {
-                return false;
-            }
+        if CGB_HALT_PPU_LEAD_ANY && self.halt_lead_live() {
+            return false;
         }
         let h = self.wl_horizon(false, false, 0);
         let n = (h - 1) / 4;
@@ -960,7 +926,6 @@ impl Gb {
             self.cpu.wl_halt_m3 = h <= 0 && self.wl_m3_undeferred();
             return false;
         }
-        // PORT: dropped when defined(gb_idlecheck) (arm the checker instead).
         self.wl_advance(n * 4);
         true
     }
@@ -978,14 +943,14 @@ impl Gb {
                 }
                 return;
             }
-            // PORT: dropped when defined(gb_idlecheck)
-            if GB_IDLE_SKIP != 0 {
-                if self.wl_mark != self.cpu.wl_halt_fail && !(self.cpu.wl_halt_m3 && self.wl_m3_undeferred()) {
-                    if self.wl_halt_skip() {
-                        return;
-                    }
-                    self.cpu.wl_halt_fail = self.wl_mark;
+            if GB_IDLE_SKIP != 0
+                && self.wl_mark != self.cpu.wl_halt_fail
+                && !(self.cpu.wl_halt_m3 && self.wl_m3_undeferred())
+            {
+                if self.wl_halt_skip() {
+                    return;
                 }
+                self.cpu.wl_halt_fail = self.wl_mark;
             }
             // The halt ends on IF & IE regardless of IME (HALT_IF_SAMPLE_T).
             if self.cpu_halt_tick() {
@@ -999,11 +964,8 @@ impl Gb {
             let op = self.read_byte(self.cpu.pc);
             hook(self, pc, op);
         }
-        // PORT: dropped when defined(gb_idlecheck)
-        if GB_IDLE_SKIP != 0 {
-            if self.cpu.wl_edge {
-                self.wl_head_check();
-            }
+        if GB_IDLE_SKIP != 0 && self.cpu.wl_edge {
+            self.wl_head_check();
         }
         let opcode = self.mem_read(self.cpu.pc);
         self.cpu_exec_fetched(opcode);

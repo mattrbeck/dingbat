@@ -1,3 +1,13 @@
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(
+    clippy::assign_op_pattern,
+    clippy::collapsible_if,
+    clippy::manual_range_contains,
+    clippy::manual_range_patterns,
+    clippy::needless_late_init
+)]
+
 use super::*;
 
 // ARM instruction handlers. The `static` generic parameters of the Nim
@@ -13,7 +23,7 @@ impl Gba {
         }
         // An IRQ return costs what the instruction costs (zero at the default
         // IRQ_ENTRY_EXTRA = 1).
-        if CpuMode(self.cpu.cpsr.mode() as u8) == modeIRQ {
+        if CpuMode(self.cpu.cpsr.mode() as u8) == CpuMode::IRQ {
             self.add_cycles(-1 + (2 - IRQ_ENTRY_EXTRA));
         }
         if self.cpu.ret_refilled_thumb && self.cpu.r[15] == self.cpu.ret_refill_at + 4 {
@@ -62,12 +72,8 @@ impl Gba {
         }
     }
 
-    pub fn arm_unimplemented(&mut self, instr: u32) {
+    pub fn arm_unimplemented(&mut self, _instr: u32) {
         // und() writes PC; no step.
-        self.und();
-    }
-
-    pub fn arm_unused(&mut self, instr: u32) {
         self.und();
     }
 }
@@ -97,7 +103,7 @@ impl Gba {
         self.step_arm();
     }
 
-    pub fn rotate_register(&mut self, instr: u32, carry_out: &mut bool, allow_register_shifts: bool) -> u32 {
+    pub fn rotate_register(&self, instr: u32, carry_out: &mut bool, allow_register_shifts: bool) -> u32 {
         let reg = bits_range(instr, 0, 3) as usize;
         let shift_type = bits_range(instr, 5, 6);
         let immediate = !(allow_register_shifts && bit(instr, 4));
@@ -119,7 +125,7 @@ impl Gba {
     }
 
     #[inline]
-    pub fn register_shift(&mut self, instr: u32, amount: u32, carry_out: &mut bool) -> u32 {
+    pub fn register_shift(&self, instr: u32, amount: u32, carry_out: &mut bool) -> u32 {
         // Rm shifted by a register's bottom byte, `amount`, which the caller read.
         let rm = self.cpu.r[bits_range(instr, 0, 3) as usize];
         match bits_range(instr, 5, 6) {
@@ -130,14 +136,12 @@ impl Gba {
         }
     }
 
-    pub fn immediate_offset(&mut self, instr: u32, carry_out: &mut bool) -> u32 {
+    pub fn immediate_offset(&self, instr: u32, carry_out: &mut bool) -> u32 {
         let rotate = bits_range(instr, 8, 11);
         let imm = bits_range(instr, 0, 7);
         self.ror(imm, rotate << 1, false, carry_out)
     }
 }
-
-// PORT: `ArmAluOp` and `MulFlavor` are in types.rs.
 
 // ARM7TDMI Booth-multiplier carry model: port of zaydlang/multiplication-
 // algorithm (zlib license; the notice and the alteration note are in
@@ -215,7 +219,7 @@ pub fn booth_recode(input: u64, chunk: u32) -> (u64, u64) {
 pub const CORRECTION_ROR: [usize; 4] = [23, 15, 7, 31];
 
 pub fn mul_booth_carry(flavor: MulFlavor, multiplicand32: u32, multiplier32: u32, accumulator: u64) -> bool {
-    let signed = flavor == mfShort || flavor == mfLongSigned;
+    let signed = flavor == MulFlavor::Short || flavor == MulFlavor::LongSigned;
     let mut multiplier =
         if signed { mul_sext(multiplier32 as u64, 32, 34) } else { multiplier32 as u64 & 0x1FFFFFFFFu64 };
     let multiplicand =
@@ -283,25 +287,24 @@ pub fn mul_booth_carry(flavor: MulFlavor, multiplicand32: u32, multiplier32: u32
         }
     }
 
-    partial_sum.lo = partial_sum.lo | csa.output;
     partial_carry.lo = partial_carry.lo | csa.carry;
 
     partial_carry = mul_ror128(partial_carry, CORRECTION_ROR[iterations - 1]);
 
-    if flavor == mfShort && iterations == 4 { bit(partial_carry.hi, 31) } else { bit(partial_carry.hi, 63) }
+    if flavor == MulFlavor::Short && iterations == 4 { bit(partial_carry.hi, 31) } else { bit(partial_carry.hi, 63) }
 }
 
 impl Gba {
-    pub fn arm_multiply<const accumulate: bool, const set_cond: bool>(&mut self, instr: u32) {
+    pub fn arm_multiply<const ACCUMULATE: bool, const SET_COND: bool>(&mut self, instr: u32) {
         let rd = bits_range(instr, 16, 19) as usize;
-        let rn = bits_range(instr, 12, 15) as usize; // unread unless `accumulate`
+        let rn = bits_range(instr, 12, 15) as usize; // unread unless `ACCUMULATE`
         let rs = bits_range(instr, 8, 11) as usize;
         let rm = bits_range(instr, 0, 3) as usize;
-        let acc = if accumulate { self.cpu.r[rn] } else { 0u32 };
-        let n = mul_i_cycles(self.cpu.r[rs], true) + (if accumulate { 1 } else { 0 });
+        let acc = if ACCUMULATE { self.cpu.r[rn] } else { 0u32 };
+        let n = mul_i_cycles(self.cpu.r[rs], true) + (if ACCUMULATE { 1 } else { 0 });
         self.idle(n);
-        if set_cond {
-            let c = mul_booth_carry(mfShort, self.cpu.r[rm], self.cpu.r[rs], acc as u64);
+        if SET_COND {
+            let c = mul_booth_carry(MulFlavor::Short, self.cpu.r[rm], self.cpu.r[rs], acc as u64);
             self.cpu.cpsr.set_carry(c);
         }
         let res = self.cpu.r[rm] * self.cpu.r[rs] + acc;
@@ -309,27 +312,27 @@ impl Gba {
         if rd != 15 {
             self.cpu.r[rd] = res;
         }
-        if set_cond {
+        if SET_COND {
             self.set_neg_and_zero_flags(res);
         }
         self.step_arm();
     }
 
-    pub fn arm_multiply_long<const signed: bool, const accumulate: bool, const set_cond: bool>(&mut self, instr: u32) {
+    pub fn arm_multiply_long<const SIGNED: bool, const ACCUMULATE: bool, const SET_COND: bool>(&mut self, instr: u32) {
         let rdhi = bits_range(instr, 16, 19) as usize;
         let rdlo = bits_range(instr, 12, 15) as usize;
         let rs = bits_range(instr, 8, 11) as usize;
         let rm = bits_range(instr, 0, 3) as usize;
         let rm_val = self.cpu.r[rm];
         let rs_val = self.cpu.r[rs];
-        let acc = if accumulate { ((self.cpu.r[rdhi] as u64) << 32) | self.cpu.r[rdlo] as u64 } else { 0u64 };
-        let mut res: u64 = if signed {
+        let acc = if ACCUMULATE { ((self.cpu.r[rdhi] as u64) << 32) | self.cpu.r[rdlo] as u64 } else { 0u64 };
+        let mut res: u64 = if SIGNED {
             ((rm_val as i32 as i64) * (rs_val as i32 as i64)) as u64
         } else {
             rm_val as u64 * rs_val as u64
         };
-        self.idle(mul_i_cycles(rs_val, signed) + (if accumulate { 2 } else { 1 }));
-        if accumulate {
+        self.idle(mul_i_cycles(rs_val, SIGNED) + (if ACCUMULATE { 2 } else { 1 }));
+        if ACCUMULATE {
             res += acc;
         }
         // RdLo is written first: with RdHi == RdLo the high word stays
@@ -339,16 +342,21 @@ impl Gba {
         if rdhi != 15 {
             self.cpu.r[rdhi] = (res >> 32) as u32;
         }
-        if set_cond {
+        if SET_COND {
             self.cpu.cpsr.set_negative(bit(res, 63));
             self.cpu.cpsr.set_zero(res == 0);
-            let c = mul_booth_carry(if signed { mfLongSigned } else { mfLongUnsigned }, rm_val, rs_val, acc);
+            let c = mul_booth_carry(
+                if SIGNED { MulFlavor::LongSigned } else { MulFlavor::LongUnsigned },
+                rm_val,
+                rs_val,
+                acc,
+            );
             self.cpu.cpsr.set_carry(c);
         }
         self.step_arm();
     }
 
-    pub fn arm_single_data_swap<const byte_quantity: bool>(&mut self, instr: u32) {
+    pub fn arm_single_data_swap<const BYTE_QUANTITY: bool>(&mut self, instr: u32) {
         let rn = bits_range(instr, 16, 19) as usize;
         let rd = bits_range(instr, 12, 15) as usize;
         let rm = bits_range(instr, 0, 3) as usize;
@@ -357,7 +365,7 @@ impl Gba {
         // The read and write are one locked bus transaction.
         self.bus.swp_lock = true;
         let tmp: u32;
-        if byte_quantity {
+        if BYTE_QUANTITY {
             let a = self.cpu.r[rn];
             tmp = self.read_byte(a) as u32;
             let a = self.cpu.r[rn];
@@ -380,36 +388,36 @@ impl Gba {
     }
 
     pub fn arm_halfword_data_transfer<
-        const pre: bool,
-        const add: bool,
-        const immediate: bool,
-        const write_back: bool,
-        const load: bool,
-        const sh: u32,
+        const PRE: bool,
+        const UP: bool,
+        const IMMEDIATE: bool,
+        const WRITE_BACK: bool,
+        const LOAD: bool,
+        const SH: u32,
     >(
         &mut self,
         instr: u32,
     ) {
         let rn = bits_range(instr, 16, 19) as usize;
         let rd = bits_range(instr, 12, 15) as usize;
-        let offset = if immediate {
+        let offset = if IMMEDIATE {
             (bits_range(instr, 8, 11) << 4) | bits_range(instr, 0, 3)
         } else {
             self.cpu.r[bits_range(instr, 0, 3) as usize]
         };
         let mut address = self.cpu.r[rn];
-        if pre {
-            if add {
+        if PRE {
+            if UP {
                 address += offset;
             } else {
                 address -= offset;
             }
         }
-        if sh == 0b00 {
-            panic!("HalfwordDataTransfer sh=00: {}", hex_str_u32(instr, true));
-        } else if sh == 0b01 || !load {
+        if SH == 0b00 {
+            panic!("HalfwordDataTransfer SH=00: {}", hex_str_u32(instr, true));
+        } else if SH == 0b01 || !LOAD {
             // ldrh/strh; stores with S set are STRH
-            if load {
+            if LOAD {
                 let value = self.read_half_rotate(address);
                 self.idle(1);
                 self.set_reg(rd, value);
@@ -418,66 +426,66 @@ impl Gba {
                 let v = if rd == 15 { self.cpu.r[15] + 4 } else { self.cpu.r[rd] };
                 self.write_half(address, (v & 0xFFFFu32) as u16);
             }
-        } else if sh == 0b10 {
+        } else if SH == 0b10 {
             // ldrsb
             let value = self.read_byte(address) as i8 as i32 as u32;
             self.idle(1);
             self.set_reg(rd, value);
         } else {
-            // sh == 0b11, ldrsh
+            // SH == 0b11, ldrsh
             let value = self.read_half_signed(address);
             self.idle(1);
             self.set_reg(rd, value);
         }
-        if !pre {
-            if add {
+        if !PRE {
+            if UP {
                 address += offset;
             } else {
                 address -= offset;
             }
         }
-        if write_back || !pre {
-            if rd != rn || !load {
+        if WRITE_BACK || !PRE {
+            if rd != rn || !LOAD {
                 self.set_reg(rn, address);
             }
         }
-        if !(load && rd == 15) {
+        if !(LOAD && rd == 15) {
             self.step_arm();
         }
     }
 
     pub fn arm_single_data_transfer<
-        const imm_flag: bool,
-        const pre_addressing: bool,
-        const add_offset: bool,
-        const byte_quantity: bool,
-        const write_back: bool,
-        const load: bool,
-        const bit0: bool,
+        const IMM_FLAG: bool,
+        const PRE_ADDRESSING: bool,
+        const ADD_OFFSET: bool,
+        const BYTE_QUANTITY: bool,
+        const WRITE_BACK: bool,
+        const LOAD: bool,
+        const BIT0: bool,
     >(
         &mut self,
         instr: u32,
     ) {
-        let mut carry_out = false; // written only in the `imm_flag` instantiations
+        let mut carry_out = false; // written only in the `IMM_FLAG` instantiations
         let rn = bits_range(instr, 16, 19) as usize;
         let rd = bits_range(instr, 12, 15) as usize;
-        let offset = if imm_flag {
+        let offset = if IMM_FLAG {
             self.rotate_register(bits_range(instr, 0, 11), &mut carry_out, false)
         } else {
             bits_range(instr, 0, 11)
         };
         let mut address = self.cpu.r[rn];
-        if pre_addressing {
-            if add_offset {
+        if PRE_ADDRESSING {
+            if ADD_OFFSET {
                 address += offset;
             } else {
                 address -= offset;
             }
         }
         // Base writeback with rn=15 (UNPREDICTABLE): see arm.nim.
-        let pc_writeback = write_back || !pre_addressing;
-        if load {
-            let value = if byte_quantity { self.read_byte(address) as u32 } else { self.read_word_rotate(address) };
+        let pc_writeback = WRITE_BACK || !PRE_ADDRESSING;
+        if LOAD {
+            let value = if BYTE_QUANTITY { self.read_byte(address) as u32 } else { self.read_word_rotate(address) };
             self.idle(1);
             if pc_writeback {
                 if rn != 15 {
@@ -489,14 +497,14 @@ impl Gba {
         } else {
             // r15 stores its address + 12, in one store.
             let v = if rd == 15 { self.cpu.r[15] + 4 } else { self.cpu.r[rd] };
-            if byte_quantity {
+            if BYTE_QUANTITY {
                 self.write_byte(address, v as u8);
             } else {
                 self.write_word(address, v);
             }
         }
-        if !pre_addressing {
-            if add_offset {
+        if !PRE_ADDRESSING {
+            if ADD_OFFSET {
                 address += offset;
             } else {
                 address -= offset;
@@ -504,14 +512,14 @@ impl Gba {
         }
         if pc_writeback {
             if rn == 15 {
-                self.set_reg(15, if load { address + 4 } else { address });
+                self.set_reg(15, if LOAD { address + 4 } else { address });
                 return;
             }
-            if rd != rn || !load {
+            if rd != rn || !LOAD {
                 self.set_reg(rn, address);
             }
         }
-        if !(load && rd == 15) {
+        if !(LOAD && rd == 15) {
             self.step_arm();
         }
     }
@@ -519,7 +527,6 @@ impl Gba {
 
 // The LDM^ glitch: see arm.nim.
 
-// PORT: Nim returns `tuple[reads, writes: uint16]`; here `(reads, writes)`.
 pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
     // The registers `instr` reads in its first cycle and those it writes in
     // the current bank.
@@ -610,7 +617,7 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
 }
 
 impl Gba {
-    pub fn glitch_cond(&mut self, cond: u32) -> bool {
+    pub fn glitch_cond(&self, cond: u32) -> bool {
         // check_cond, kept apart (see arm.nim).
         let (n, z, c, v) =
             (self.cpu.cpsr.negative(), self.cpu.cpsr.zero(), self.cpu.cpsr.carry(), self.cpu.cpsr.overflow());
@@ -668,7 +675,7 @@ impl Gba {
         if reads == 0 || !self.glitch_cond(instr >> 28) {
             return;
         }
-        let user_bank = mode_bank(modeUSR);
+        let user_bank = mode_bank(CpuMode::USR);
         for i in 8..15usize {
             if bit(reads, i as isize) {
                 self.cpu.ldm_glitch_saved[i] = self.cpu.r[i];
@@ -683,11 +690,11 @@ impl Gba {
     }
 
     pub fn arm_block_data_transfer<
-        const pre_address: bool,
-        const add: bool,
-        const s_bit: bool,
-        const write_back: bool,
-        const load: bool,
+        const PRE_ADDRESS: bool,
+        const UP: bool,
+        const S_BIT: bool,
+        const WRITE_BACK: bool,
+        const LOAD: bool,
     >(
         &mut self,
         instr: u32,
@@ -696,10 +703,10 @@ impl Gba {
         let mut list = bits_range(instr, 0, 15);
         let mut saved_mode: u32 = 0;
         let mut user_bank = false;
-        if s_bit {
+        if S_BIT {
             // LDM^ with r15 in the list is an exception return; every other
             // S-bit form transfers the user bank.
-            if !(load && bit(list, 15)) {
+            if !(LOAD && bit(list, 15)) {
                 user_bank = true;
                 saved_mode = self.cpu.cpsr.mode();
             }
@@ -711,27 +718,27 @@ impl Gba {
             bits_set = 16;
             list = 0x8000u32;
         }
-        let step: isize = if add { 4 } else { -4 };
+        let step: isize = if UP { 4 } else { -4 };
         let final_addr = (address as isize + bits_set * step) as u32;
-        if s_bit {
+        if S_BIT {
             if user_bank {
-                self.switch_mode(modeUSR);
+                self.switch_mode(CpuMode::USR);
             }
         }
-        if add {
-            if pre_address {
+        if UP {
+            if PRE_ADDRESS {
                 address += 4;
             }
         } else {
             address = final_addr;
-            if !pre_address {
+            if !PRE_ADDRESS {
                 address += 4;
             }
         }
         let mut first_transfer = false;
         for idx in 0..16usize {
             if bit(list, idx as isize) {
-                if load {
+                if LOAD {
                     let value = self.read_word(address);
                     if idx == 15 {
                         self.idle(1); // the I cycle precedes the pipeline refill
@@ -743,38 +750,38 @@ impl Gba {
                     self.write_word(address, v);
                 }
                 address += 4;
-                if write_back {
+                if WRITE_BACK {
                     // Block transfers with base r15 do no writeback.
-                    if !first_transfer && !(load && bit(list, rn as isize)) && rn != 15 {
+                    if !first_transfer && !(LOAD && bit(list, rn as isize)) && rn != 15 {
                         self.set_reg(rn, final_addr);
                     }
                 }
                 first_transfer = true;
             }
         }
-        if load {
+        if LOAD {
             if !bit(list, 15) {
                 self.idle(1); // I cycle after the last transfer
             }
         }
-        if s_bit {
+        if S_BIT {
             if user_bank {
                 self.switch_mode(CpuMode(saved_mode as u8));
-                if load {
+                if LOAD {
                     self.ldm_user_glitch();
                 }
             } else {
                 self.exception_return_restore();
             }
         }
-        if !(load && bit(list, 15)) {
+        if !(LOAD && bit(list, 15)) {
             self.step_arm();
         }
     }
 
-    pub fn arm_branch<const link: bool>(&mut self, instr: u32) {
+    pub fn arm_branch<const LINK: bool>(&mut self, instr: u32) {
         let offset = ((bits_range(instr, 0, 23) << 8) as i32) >> 6;
-        if link {
+        if LINK {
             let lr = self.cpu.r[15] - 4;
             self.set_reg(14, lr);
         } else {
@@ -797,7 +804,6 @@ impl Gba {
         self.cpu.swi_count += 1;
         let use_hle = self.use_hle || (self.hle_after_bios && self.cpu.r[15] >= 0x08000000u32);
         let swi_num = bits_range(instr, 16, 23);
-        // PORT: dropped when defined(switrace)
         #[cfg(feature = "biosdrvtrace")]
         {
             if let Some(h) = bdSwiHook.with(|c| c.get()) {
@@ -810,7 +816,7 @@ impl Gba {
         } else {
             let lr = self.cpu.r[15] - 4;
             let old_cpsr = self.cpu.cpsr;
-            self.switch_mode(modeSVC);
+            self.switch_mode(CpuMode::SVC);
             self.cpu.spsr = old_cpsr;
             self.set_reg(14, lr);
             self.cpu.cpsr.set_irq_disable(true);
@@ -818,13 +824,13 @@ impl Gba {
         }
     }
 
-    pub fn arm_psr_transfer<const imm_flag: bool, const spsr: bool, const msr: bool>(&mut self, instr: u32) {
+    pub fn arm_psr_transfer<const IMM_FLAG: bool, const SPSR: bool, const MSR: bool>(&mut self, instr: u32) {
         let mode = CpuMode(self.cpu.cpsr.mode() as u8);
         // An invalid mode has no SPSR: writes are dropped and reads give 0x10.
         // User and System read the CPSR.
         let bank = mode_bank(mode);
         let has_spsr = bank != 0 && bank != UNDEF_BANK;
-        if msr {
+        if MSR {
             let mut mask: u32 = 0;
             if bit(instr, 19) {
                 mask = mask | 0xFF000000u32;
@@ -838,14 +844,14 @@ impl Gba {
             if bit(instr, 16) {
                 mask = mask | 0x000000FFu32;
             }
-            if !spsr {
+            if !SPSR {
                 // User mode writes the flags only.
-                if mode == modeUSR {
+                if mode == CpuMode::USR {
                     mask = mask & 0xFF000000u32;
                 }
             }
-            let mut carry_out = false; // written only in the `imm_flag` instantiations
-            let value = if imm_flag {
+            let mut carry_out = false; // written only in the `IMM_FLAG` instantiations
+            let value = if IMM_FLAG {
                 self.immediate_offset(bits_range(instr, 0, 11), &mut carry_out) & mask
             } else {
                 // The operand goes through the barrel shifter; the loose-decoded
@@ -856,7 +862,7 @@ impl Gba {
                     self.rotate_register(bits_range(instr, 0, 11), &mut carry_out, false) & mask
                 }
             };
-            if spsr {
+            if SPSR {
                 if has_spsr {
                     // See PSR_PHYS_MASK; SPSR forces mode bit4 high.
                     self.cpu.spsr = PSR((((self.cpu.spsr.0 & !mask) | value) & PSR_PHYS_MASK) | 0x10u32);
@@ -880,7 +886,7 @@ impl Gba {
                 }
                 if was_irq_disabled && !self.cpu.cpsr.irq_disable() {
                     if self.irq_deliverable() {
-                        // msr clearing CPSR.I over a parked IF recognises late.
+                        // MSR clearing CPSR.I over a parked IF recognises late.
                         self.gate_opened();
                     } else {
                         self.schedule_interrupt_check(0);
@@ -890,15 +896,15 @@ impl Gba {
         } else {
             // MRS
             let rd = bits_range(instr, 12, 15) as usize;
-            if imm_flag {
+            if IMM_FLAG {
                 // The immediate form of the MRS slot copies Rn to Rd.
                 let v = self.cpu.r[bits_range(instr, 16, 19) as usize];
                 self.set_reg(rd, v);
             } else {
-                if spsr && has_spsr {
+                if SPSR && has_spsr {
                     let v = self.cpu.spsr.0;
                     self.set_reg(rd, v);
-                } else if spsr && bank == UNDEF_BANK {
+                } else if SPSR && bank == UNDEF_BANK {
                     self.set_reg(rd, 0x10u32);
                 } else {
                     let v = self.cpu.cpsr.0;
@@ -906,7 +912,7 @@ impl Gba {
                 }
             }
         }
-        if !msr {
+        if !MSR {
             if bits_range(instr, 12, 15) != 15 {
                 self.step_arm();
             }
@@ -923,7 +929,7 @@ impl Gba {
             if (bits_range(instr, 16, 19) & 0b1001u32) == 0b1001u32 {
                 if bit(instr, 22) {
                     let mode = CpuMode(self.cpu.cpsr.mode() as u8);
-                    if mode != modeUSR && mode != modeSYS {
+                    if mode != CpuMode::USR && mode != CpuMode::SYS {
                         self.cpu.spsr.set_thumb(bit(value, 0));
                     }
                 } else if rd == 15 {
@@ -954,11 +960,11 @@ impl Gba {
         self.set_reg(rd, value);
     }
 
-    pub fn arm_data_processing<const imm_flag: bool, const opcode: u8, const set_cond: bool, const bit4: bool>(
+    pub fn arm_data_processing<const IMM_FLAG: bool, const OPCODE: u8, const SET_COND: bool, const BIT4: bool>(
         &mut self,
         instr: u32,
     ) {
-        let pc_reads_12_ahead = !imm_flag && bit4;
+        let pc_reads_12_ahead = !IMM_FLAG && BIT4;
         let mut rs_amount = 0u32;
         if pc_reads_12_ahead {
             // Rs is read first, while r15 is still PC+8; Rn and Rm read PC+12.
@@ -967,21 +973,21 @@ impl Gba {
             self.idle(1); // register-specified shift costs one internal cycle
         }
         let mut barrel_carry = self.cpu.cpsr.carry();
-        // what an S-bit r15 write restores in User/System (read only if set_cond)
+        // what an S-bit r15 write restores in User/System (read only if SET_COND)
         let pre_cpsr = self.cpu.cpsr;
         let rn = bits_range(instr, 16, 19) as usize; // MOV/MVN instantiations never read rn
         let rd = bits_range(instr, 12, 15) as usize;
-        let operand_2 = if imm_flag {
+        let operand_2 = if IMM_FLAG {
             self.immediate_offset(bits_range(instr, 0, 11), &mut barrel_carry)
         } else if pc_reads_12_ahead {
             self.register_shift(instr, rs_amount, &mut barrel_carry)
         } else {
             self.rotate_register(bits_range(instr, 0, 11), &mut barrel_carry, false)
         };
-        if opcode == AND as u8 {
+        if OPCODE == AND as u8 {
             let v = self.cpu.r[rn] & operand_2;
             self.set_reg(rd, v);
-            if set_cond {
+            if SET_COND {
                 let v = self.cpu.r[rd];
                 self.set_neg_and_zero_flags(v);
                 self.cpu.cpsr.set_carry(barrel_carry);
@@ -989,10 +995,10 @@ impl Gba {
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == EOR as u8 {
+        } else if OPCODE == EOR as u8 {
             let v = self.cpu.r[rn] ^ operand_2;
             self.set_reg(rd, v);
-            if set_cond {
+            if SET_COND {
                 let v = self.cpu.r[rd];
                 self.set_neg_and_zero_flags(v);
                 self.cpu.cpsr.set_carry(barrel_carry);
@@ -1000,70 +1006,70 @@ impl Gba {
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == SUB as u8 {
+        } else if OPCODE == SUB as u8 {
             let a = self.cpu.r[rn];
-            let v = self.sub(a, operand_2, set_cond);
+            let v = self.sub(a, operand_2, SET_COND);
             self.set_reg(rd, v);
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == RSB as u8 {
+        } else if OPCODE == RSB as u8 {
             let b = self.cpu.r[rn];
-            let v = self.sub(operand_2, b, set_cond);
+            let v = self.sub(operand_2, b, SET_COND);
             self.set_reg(rd, v);
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == ADD as u8 {
+        } else if OPCODE == ADD as u8 {
             let a = self.cpu.r[rn];
-            let v = self.add(a, operand_2, set_cond);
+            let v = self.add(a, operand_2, SET_COND);
             self.set_reg(rd, v);
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == ADC as u8 {
+        } else if OPCODE == ADC as u8 {
             let a = self.cpu.r[rn];
-            let v = self.adc(a, operand_2, set_cond);
+            let v = self.adc(a, operand_2, SET_COND);
             self.set_reg(rd, v);
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == SBC as u8 {
+        } else if OPCODE == SBC as u8 {
             let a = self.cpu.r[rn];
-            let v = self.sbc(a, operand_2, set_cond);
+            let v = self.sbc(a, operand_2, SET_COND);
             self.set_reg(rd, v);
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == RSC as u8 {
+        } else if OPCODE == RSC as u8 {
             let b = self.cpu.r[rn];
-            let v = self.sbc(operand_2, b, set_cond);
+            let v = self.sbc(operand_2, b, SET_COND);
             self.set_reg(rd, v);
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == TST as u8 {
+        } else if OPCODE == TST as u8 {
             let v = self.cpu.r[rn] & operand_2;
             self.set_neg_and_zero_flags(v);
             self.cpu.cpsr.set_carry(barrel_carry);
             self.step_arm();
-        } else if opcode == TEQ as u8 {
+        } else if OPCODE == TEQ as u8 {
             let v = self.cpu.r[rn] ^ operand_2;
             self.set_neg_and_zero_flags(v);
             self.cpu.cpsr.set_carry(barrel_carry);
             self.step_arm();
-        } else if opcode == CMP as u8 {
+        } else if OPCODE == CMP as u8 {
             let a = self.cpu.r[rn];
-            self.sub(a, operand_2, set_cond);
+            self.sub(a, operand_2, SET_COND);
             self.step_arm();
-        } else if opcode == CMN as u8 {
+        } else if OPCODE == CMN as u8 {
             let a = self.cpu.r[rn];
-            self.add(a, operand_2, set_cond);
+            self.add(a, operand_2, SET_COND);
             self.step_arm();
-        } else if opcode == ORR as u8 {
+        } else if OPCODE == ORR as u8 {
             let v = self.cpu.r[rn] | operand_2;
             self.set_reg(rd, v);
-            if set_cond {
+            if SET_COND {
                 let v = self.cpu.r[rd];
                 self.set_neg_and_zero_flags(v);
                 self.cpu.cpsr.set_carry(barrel_carry);
@@ -1071,9 +1077,9 @@ impl Gba {
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == MOV as u8 {
+        } else if OPCODE == MOV as u8 {
             self.set_reg(rd, operand_2);
-            if set_cond {
+            if SET_COND {
                 let v = self.cpu.r[rd];
                 self.set_neg_and_zero_flags(v);
                 self.cpu.cpsr.set_carry(barrel_carry);
@@ -1081,10 +1087,10 @@ impl Gba {
             if rd != 15 {
                 self.step_arm();
             }
-        } else if opcode == BIC as u8 {
+        } else if OPCODE == BIC as u8 {
             let v = self.cpu.r[rn] & !operand_2;
             self.set_reg(rd, v);
-            if set_cond {
+            if SET_COND {
                 let v = self.cpu.r[rd];
                 self.set_neg_and_zero_flags(v);
                 self.cpu.cpsr.set_carry(barrel_carry);
@@ -1095,7 +1101,7 @@ impl Gba {
         } else {
             // MVN
             self.set_reg(rd, !operand_2);
-            if set_cond {
+            if SET_COND {
                 let v = self.cpu.r[rd];
                 self.set_neg_and_zero_flags(v);
                 self.cpu.cpsr.set_carry(barrel_carry);
@@ -1106,7 +1112,7 @@ impl Gba {
         }
         if pc_reads_12_ahead {
             // Undo the operand's +4 unless the result went to r15.
-            if opcode == TST as u8 || opcode == TEQ as u8 || opcode == CMP as u8 || opcode == CMN as u8 {
+            if OPCODE == TST as u8 || OPCODE == TEQ as u8 || OPCODE == CMP as u8 || OPCODE == CMN as u8 {
                 self.cpu.r[15] -= 4;
             } else {
                 if rd != 15 {
@@ -1114,7 +1120,7 @@ impl Gba {
                 }
             }
         }
-        if set_cond {
+        if SET_COND {
             if rd == 15 {
                 // User and System mode: the ALU's flags do not stick; the CPSR
                 // from before the instruction stands in for the SPSR.

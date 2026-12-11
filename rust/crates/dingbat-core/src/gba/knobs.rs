@@ -2,11 +2,6 @@
 //! two knobs among its glue procs (SKIP_BIOS_PRESCALER_PHASE,
 //! FRAME_STEP_LIMIT). Knobs defined in other files stay with those files.
 
-use super::*;
-
-// PORT: dropped `gba_quirky` / QUIRKY_CORE (`{.push quirky: on.}`, a Nim
-// code-generation switch with no Rust meaning).
-
 pub const CONT_WORDS: usize = 40;
 knob!(CONTENTION: bool = true);
 

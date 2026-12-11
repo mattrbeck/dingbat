@@ -6,15 +6,15 @@ pub fn new_cartridge(rom_path: &str) -> std::io::Result<Cartridge> {
     Ok(new_cartridge_from_bytes(std::fs::read(rom_path)?))
 }
 
-// PORT: no Nim counterpart as a proc: new_cartridge's body after the file
-// read, for hosts without a file system (new_gba_from_bytes).
+// new_cartridge's body after the file read, for hosts without a file system
+// (new_gba_from_bytes).
 pub fn new_cartridge_from_bytes(data: Vec<u8>) -> Cartridge {
     let mut result = Cartridge::default();
     let sz = data.len() as isize;
     // Next power of two >= the ROM size (floor 0x100)
     let mut alloc: isize = 0x100;
     while alloc < sz {
-        alloc = alloc << 1;
+        alloc <<= 1;
     }
     // 1 MiB carts mirror the image 4x in a 4 MiB window
     if sz == 0x100000 {
@@ -47,22 +47,12 @@ pub fn rom_open_bus(address: u32) -> u8 {
 }
 
 impl Cartridge {
-    // PORT: Nim returns a `string` of the raw header bytes; here the bytes.
     pub fn title(&self) -> Vec<u8> {
-        let mut result = vec![0u8; 12];
-        for i in 0..12 {
-            result[i] = self.rom[0x0A0 + i];
-        }
-        result
+        self.rom[0x0A0..0x0AC].to_vec()
     }
 
-    // PORT: Nim returns a `string` of the raw header bytes; here the bytes
-    // (compare with `game_code(&gba.cartridge) == b"KYGE"`).
+    // the raw header bytes (compare with `game_code(&gba.cartridge) == b"KYGE"`)
     pub fn game_code(&self) -> Vec<u8> {
-        let mut result = vec![0u8; 4];
-        for i in 0..4 {
-            result[i] = self.rom[0x0AC + i];
-        }
-        result
+        self.rom[0x0AC..0x0B0].to_vec()
     }
 }

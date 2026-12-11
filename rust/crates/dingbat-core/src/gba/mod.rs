@@ -6,8 +6,16 @@
 //! `knobs` (its constants), `types` (its type section) and `gba` (its procs).
 //! rtc_calendar, storage_chip and hle_bios_image are modules gba.nim imports.
 //!
-//! PORT: deferred with link play (not ported, not included): link.nim,
-//! netlink.nim, netcore.nim, rollback.nim. See rust/GBA_SPLIT.md.
+
+#![warn(non_snake_case, non_upper_case_globals, non_camel_case_types)]
+#![warn(unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code)]
+#![warn(clippy::all)]
+// CycleCount is u32 on wasm32, so a cast that is a no-op here is not there.
+#![allow(clippy::unnecessary_cast)]
+// The indexed loops in the renderers and mixers were tuned by measurement.
+#![allow(clippy::needless_range_loop)]
+// The module that holds the core's own procs keeps the core's name.
+#![allow(clippy::module_inception)]
 
 pub use crate::common::atomicfile::*;
 pub use crate::common::audio_out::*;
@@ -49,17 +57,15 @@ pub use hle_bios_image::*;
 #[path = "reg.rs"]
 pub mod reg;
 pub use reg::*;
-#[path = "pipeline.rs"]
-pub mod pipeline;
-pub use pipeline::*;
 #[path = "cartridge.rs"]
 pub mod cartridge;
+#[path = "pipeline.rs"]
+pub mod pipeline;
 pub use cartridge::*;
-#[path = "storage.rs"]
-pub mod storage;
-pub use storage::*;
 #[path = "storage/sram.rs"]
 pub mod sram;
+#[path = "storage.rs"]
+pub mod storage;
 pub use sram::*;
 #[path = "storage/flash.rs"]
 pub mod flash;
@@ -69,7 +75,6 @@ pub mod eeprom;
 pub use eeprom::*;
 #[path = "storage/none.rs"]
 pub mod none;
-pub use none::*;
 #[path = "storage/pending.rs"]
 pub mod pending;
 pub use pending::*;
@@ -105,7 +110,6 @@ pub use lut::*;
 // thumb.nim minus its LUT (377-407)
 #[path = "thumb/thumb.rs"]
 pub mod thumb;
-pub use thumb::*;
 // thumb.nim 377-407, generated
 #[path = "thumb/thumb_lut.rs"]
 pub mod thumb_lut;
@@ -125,11 +129,10 @@ pub use apu::*;
 #[path = "timer.rs"]
 pub mod timer;
 pub use timer::*;
-#[path = "serial.rs"]
-pub mod serial;
-pub use serial::*;
 #[path = "dma.rs"]
 pub mod dma;
+#[path = "serial.rs"]
+pub mod serial;
 pub use dma::*;
 // bus.nim 1-1031
 #[path = "bus.rs"]
@@ -158,7 +161,6 @@ pub mod contention;
 pub use contention::*;
 #[path = "mmio.rs"]
 pub mod mmio;
-pub use mmio::*;
 #[path = "savestate.rs"]
 pub mod savestate;
 pub use savestate::*;

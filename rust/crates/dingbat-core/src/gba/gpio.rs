@@ -9,18 +9,16 @@ impl Gba {
     pub fn new_gpio(&mut self) -> GPIO {
         let mut result = GPIO { data: 0, direction: 0, allow_reads: false, rtc: self.new_rtc(), ..Default::default() };
         // Gyro carts (WarioWare: Twisted!) have no RTC
-        // PORT: always non-nil (gba.cartridge)
         let gc = self.cartridge.game_code();
         result.gyro_present = true && (gc == b"RZWE" || gc == b"RZWJ" || gc == b"RZWP");
         result.solar_present = true && (gc[0..=2] == *b"U3I" || gc[0..=2] == *b"U32" || gc[0..=2] == *b"U33");
         result.solar_level = SOLAR_DARK;
         // An RTC cart's clock persists in its battery file: the trailer read with
         // the save resumes it.
-        // PORT: always non-nil (gba.storage)
         if true && self.storage.rtc_cart && !result.gyro_present {
             self.storage.rtc = true;
             if self.storage.has_trailer {
-                // PORT: rtc_apply_trailer works on `gba.bus.gpio.rtc`: the new
+                // rtc_apply_trailer works on `gba.bus.gpio.rtc`: the new
                 // port is put there for the call, and whatever was there is put
                 // back.
                 let trailer = self.storage.trailer;
@@ -46,19 +44,19 @@ impl Gba {
         gpio.solar_clock = clock;
     }
 
-    pub fn solar_flag(&mut self) -> u8 {
+    pub fn solar_flag(&self) -> u8 {
         let gpio = &self.bus.gpio;
         if gpio.solar_counter >= gpio.solar_level { 0x8u8 } else { 0u8 }
     }
 }
 
 pub fn address_in_gpio(address: u32) -> bool {
-    address >= 0x080000C4u32 && address <= 0x080000C9u32
+    (0x080000C4u32..=0x080000C9u32).contains(&address)
 }
 
 impl Gba {
     /// Cart rumble motor state: GPIO bit 3 driven high as an output.
-    pub fn gpio_rumble(&mut self) -> bool {
+    pub fn gpio_rumble(&self) -> bool {
         let gpio = &self.bus.gpio;
         (gpio.direction & 0x8u8) != 0 && (gpio.data & 0x8u8) != 0
     }
@@ -74,13 +72,13 @@ impl Gba {
         let clock = (pins & 2u8) != 0;
         if gpio.gyro_clock && !clock {
             gpio.gyro_out = ((gpio.gyro_sample >> 15) & 1u16) as u8;
-            gpio.gyro_sample = gpio.gyro_sample << 1;
+            gpio.gyro_sample <<= 1;
         }
         gpio.gyro_clock = clock;
     }
 
     /// Nim `[]` on GPIO.
-    pub fn gpio_read(&mut self, io_addr: u32) -> u8 {
+    pub fn gpio_read(&self, io_addr: u32) -> u8 {
         match io_addr & 0xFFu32 {
             0xC4 => {
                 // IO Port Data
@@ -103,10 +101,9 @@ impl Gba {
                 // IO Port Direction
                 self.bus.gpio.direction & 0xFu8
             }
-            0xC8 => {
+            0xC8
                 // IO Port Control
-                if self.bus.gpio.allow_reads { 1u8 } else { 0u8 }
-            }
+                if self.bus.gpio.allow_reads => { 1u8 }
             _ => 0u8,
         }
     }

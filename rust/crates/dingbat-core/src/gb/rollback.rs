@@ -5,7 +5,7 @@
 //! `feed_remote(frame, bits)` as peer inputs arrive. Needs identical build,
 //! ROM and save on both sides.
 //!
-//! PORT: the session owns its link (and so both machines, gb/link.rs rule).
+//! The session owns its link (and so both machines, gb/link.rs rule).
 //! Procs that restore a checkpoint return `Result` where Nim's
 //! apply_state_payload raises.
 
@@ -34,6 +34,7 @@ struct HeldKeys {
 }
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum GbRbStatus {
         grbAdvanced, // simulated one new frame
         grbStalled,  // at the prediction-window limit; wait for remote input
@@ -62,7 +63,7 @@ pub struct GbRollbackSession {
     pub sync_every: isize,         // fingerprint every this many frames (0 = never)
     sync_next: isize,              // the next frame whose state-before is fingerprinted
     pub sync_out: Vec<(isize, u64)>, // final fingerprints, oldest first (the transport ships them)
-    // PORT: the front end's ReplayMute cursor (online_link.nim): while set,
+    // the front end's ReplayMute cursor (online_link.nim): while set,
     // the local core's replays go unheard (its `replay_mute`). Default off.
     pub mute_replays: bool,
 }
@@ -81,16 +82,16 @@ pub fn new_gb_rollback_session(link: GbLink, local: isize, max_ahead: isize, syn
     assert!(link.cores.len() == 2, "rollback session needs exactly two cores");
     let cap = max_ahead + 4;
     let mut result = GbRollbackSession {
-        link: link,
-        local: local,
+        link,
+        local,
         head: 0,
         confirmed: -1,
-        max_ahead: max_ahead,
+        max_ahead,
         ring: vec![GbLinkSnapshot::default(); cap as usize],
         ring_frame: vec![0isize; cap as usize],
         ring_keys: vec![[HeldKeys::default(); 2]; cap as usize],
-        cap: cap,
-        sync_every: sync_every,
+        cap,
+        sync_every,
         sync_next: sync_every,
         ..Default::default()
     };
@@ -280,7 +281,7 @@ impl GbRollbackSession {
             self.rollbacks += 1;
             self.load_ckpt(base + 1)?;
             self.replaying = true;
-            // PORT: online_link.nim's dispatch wrapper reads `replaying`.
+            // online_link.nim's dispatch wrapper reads `replaying`.
             if self.mute_replays {
                 self.link.cores[self.local as usize].replay_mute = true;
             }
@@ -317,7 +318,6 @@ impl GbRollbackSession {
     /// Simulate one presentation frame with the local input and prediction.
     /// STALL if we are already `max_ahead` past the confirmed remote input. On
     /// grbAdvanced the caller ships (`head-1`, local_bits) to the peer.
-    // PORT: Nim `tick(sess)`; renamed, cpu.rs has `tick(gb)`.
     pub fn tick_session(&mut self, local_bits: u16) -> Result<GbRbStatus, StateError> {
         if self.head - self.confirmed > self.max_ahead {
             self.stalls += 1;

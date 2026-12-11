@@ -88,12 +88,12 @@ impl Mbc {
         let n_bit = ((regs[1] as isize) >> 7) & 1;
         let vh_bits = ((regs[1] as isize) >> 5) & 3;
         let exposure = ((regs[2] as isize) << 8) | (regs[3] as isize);
-        const edge_ratio_lut: [f64; 8] = [0.50, 0.75, 1.00, 1.25, 2.00, 3.00, 4.00, 5.00];
-        let alpha = edge_ratio_lut[((regs[4] >> 4) & 7) as usize];
+        const EDGE_RATIO_LUT: [f64; 8] = [0.50, 0.75, 1.00, 1.25, 2.00, 3.00, 4.00, 5.00];
+        let alpha = EDGE_RATIO_LUT[((regs[4] >> 4) & 7) as usize];
         let e3_bit = ((regs[4] as isize) >> 7) & 1;
         let i_bit = ((regs[4] as isize) >> 3) & 1;
 
-        // PORT: Nim keeps both frames on the stack; here they are heap Vecs
+        // Nim keeps both frames on the stack; here they are heap Vecs
         // (240 KiB together), zeroed as Nim's are.
         let mut buf = vec![[0isize; CAM_SENSOR_H]; CAM_SENSOR_W];
         let mut tmp = vec![[0isize; CAM_SENSOR_H]; CAM_SENSOR_W];
@@ -103,7 +103,7 @@ impl Mbc {
             for j in 0..CAM_SENSOR_H {
                 let mut v = self.camera_pixel(i as isize, j as isize);
                 v = (v * exposure) / 0x0300;
-                v = 128 + ((v - 128) * 1) / 8;
+                v = 128 + (v - 128) / 8;
                 buf[i][j] = v.clamp(0, 255);
             }
         }
@@ -119,7 +119,7 @@ impl Mbc {
 
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_SENSOR_H {
-                buf[i][j] = buf[i][j] - 128; // make signed
+                buf[i][j] -= 128; // make signed
             }
         }
 
@@ -217,7 +217,7 @@ impl Mbc {
 
         for i in 0..CAM_SENSOR_W {
             for j in 0..CAM_SENSOR_H {
-                buf[i][j] = buf[i][j] + 128; // make unsigned
+                buf[i][j] += 128; // make unsigned
             }
         }
 
@@ -233,10 +233,10 @@ impl Mbc {
                 // 16 tiles across, 14 down, 2bpp interleaved
                 let base = CAM_IMAGE_OFFSET + ((j >> 3) * 16 + (i >> 3)) * 16 + (j & 7) * 2;
                 if (outcolor & 1) != 0 {
-                    self.ram[base] = self.ram[base] | (1u8 << (7 - (i & 7)));
+                    self.ram[base] |= 1u8 << (7 - (i & 7));
                 }
                 if (outcolor & 2) != 0 {
-                    self.ram[base + 1] = self.ram[base + 1] | (1u8 << (7 - (i & 7)));
+                    self.ram[base + 1] |= 1u8 << (7 - (i & 7));
                 }
             }
         }
@@ -266,7 +266,7 @@ impl Mbc {
     pub fn camera_done(&mut self) {
         let c = self.camera();
         c.capture_cycles_left = 0;
-        c.regs[0] = c.regs[0] & !1u8;
+        c.regs[0] &= !1u8;
     }
 }
 
@@ -326,17 +326,17 @@ impl Mbc {
             0x0000..=0x3FFF => self.rom[idx as usize],
             0x4000..=0x7FFF => {
                 // Any ROM bank (0 included): no remap away from 0
-                self.rom[(self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as usize) + mbc_rom_offset(idx))]
+                self.rom[self.mbc_rom_bank_offset(self.camera_ref().rom_bank_num as usize) + mbc_rom_offset(idx)]
             }
             0xA000..=0xBFFF => {
                 if self.camera_ref().regs_mapped {
                     self.camera_reg_read(idx)
                 } else if (self.camera_ref().regs[0] & 1) != 0 {
                     0x00u8 // capture in progress: the MAC-GBD has the RAM to itself
-                } else if self.ram.len() > 0 {
+                } else if !self.ram.is_empty() {
                     // No ram_enabled test: reads are always enabled.
                     self.ram
-                        [(self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as usize) + self.mbc_ram_offset(idx))]
+                        [self.mbc_ram_bank_offset(self.camera_ref().ram_bank_num as usize) + self.mbc_ram_offset(idx)]
                 } else {
                     0xFFu8
                 }
@@ -369,7 +369,7 @@ impl Gb {
                     self.camera_reg_write(idx, val); // "Writing to registers is always enabled"
                 } else {
                     let cart = &mut self.cartridge;
-                    if (cart.camera().regs[0] & 1) == 0 && cart.camera().ram_enabled && cart.ram.len() > 0 {
+                    if (cart.camera().regs[0] & 1) == 0 && cart.camera().ram_enabled && !cart.ram.is_empty() {
                         cart.ram_dirty = true;
                         let o = cart.mbc_ram_bank_offset(cart.camera_ref().ram_bank_num as usize)
                             + cart.mbc_ram_offset(idx);

@@ -1,7 +1,5 @@
 //! gb.nim's compile-time constants (its lines up to the type section).
 
-use super::*;
-
 knob!(LY_BLIND_SCOPE: isize = 2);
 
 knob!(IF_READ_SAMPLE_T: isize = 0);
@@ -79,8 +77,6 @@ knob!(STAT_MODE3_LAG: isize = 0);
 knob!(STAT_MODE3_LAG_CGB: isize = 0);
 
 pub const STAT_M0_TAIL_ANY: bool = STAT_M0_FIELD_TAIL != 0 || STAT_M0_FIELD_TAIL_CGB != 0;
-
-pub const STAT_MODE_LAG_ANY: bool = STAT_M0_TAIL_ANY || STAT_MODE3_LAG != 0 || STAT_MODE3_LAG_CGB != 0;
 
 pub const STAT_NO_HOLD: i32 = -1024i32;
 

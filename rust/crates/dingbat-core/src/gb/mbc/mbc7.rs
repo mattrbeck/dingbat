@@ -16,13 +16,11 @@ pub const MBC7_EE_WORDS: usize = 128;
 pub const MBC7_EE_CMD_DONE: u16 = 1u16 << 10;
 
 nim_enum! {
-    pub enum EeOp { EE_OP_EXT, EE_OP_WRITE, EE_OP_READ, EE_OP_ERASE }
+    pub enum EeOp { Ext, Write, Read, Erase }
 }
-pub use EeOp::*;
 nim_enum! {
-    pub enum EeExt { EE_EXT_EWDS, EE_EXT_WRAL, EE_EXT_ERAL, EE_EXT_EWEN }
+    pub enum EeExt { Ewds, Wral, Eral, Ewen }
 }
-pub use EeExt::*;
 
 pub const MBC7_EE_BUSY_POLLS: isize = 4;
 
@@ -73,30 +71,30 @@ impl Mbc {
 
     pub fn ee_begin_instruction(&mut self) {
         match self.ee_opcode() {
-            EE_OP_READ => {
+            EeOp::Read => {
                 // 2.7: a dummy zero bit (this edge) precedes the word, MSB first.
                 let v = self.ee_load(self.ee_address());
                 self.mbc7().data_reg = v;
                 self.mbc7().bits_to_shift = 16;
                 self.mbc7().pin_do = false;
             }
-            EE_OP_WRITE => {
+            EeOp::Write => {
                 self.mbc7().data_reg = 0;
                 self.mbc7().bits_to_shift = 16;
             }
-            EE_OP_ERASE => {
+            EeOp::Erase => {
                 // Programming starts when CS falls (2.4).
                 self.mbc7().bits_to_shift = 0;
             }
-            _ => match self.ee_extended() {
-                EE_EXT_EWEN => self.mbc7().write_enabled = true,
-                EE_EXT_EWDS => self.mbc7().write_enabled = false,
-                EE_EXT_WRAL => {
+            EeOp::Ext => match self.ee_extended() {
+                EeExt::Ewen => self.mbc7().write_enabled = true,
+                EeExt::Ewds => self.mbc7().write_enabled = false,
+                EeExt::Wral => {
                     self.mbc7().data_reg = 0;
                     self.mbc7().bits_to_shift = 16;
                 }
-                _ => {
-                    // ERAL: like ERASE, pending until CS falls (2.5)
+                EeExt::Eral => {
+                    // like ERASE, pending until CS falls (2.5)
                     self.mbc7().bits_to_shift = 0;
                 }
             },
@@ -124,10 +122,10 @@ impl Mbc {
             return;
         }
         match self.ee_opcode() {
-            EE_OP_READ => {
+            EeOp::Read => {
                 let c = self.mbc7();
                 c.pin_do = (c.data_reg & 0x8000) != 0;
-                c.data_reg = c.data_reg << 1;
+                c.data_reg <<= 1;
                 c.bits_to_shift -= 1;
                 if c.bits_to_shift == 0 {
                     // 2.7: with CS held high the read continues at the next word.
@@ -139,7 +137,7 @@ impl Mbc {
                     self.mbc7().bits_to_shift = 16;
                 }
             }
-            EE_OP_WRITE | EE_OP_EXT => {
+            EeOp::Write | EeOp::Ext => {
                 // WRITE/WRAL take 16 data bits; the others ignore clocks (3.2).
                 let c = self.mbc7();
                 if c.bits_to_shift > 0 {
@@ -147,7 +145,7 @@ impl Mbc {
                     c.bits_to_shift -= 1;
                 }
             }
-            _ => {}
+            EeOp::Erase => {}
         }
     }
 
@@ -157,31 +155,31 @@ impl Mbc {
         let mut programmed = false;
         if self.ee_instruction_complete() && self.mbc7_ref().write_enabled && self.mbc7_ref().bits_to_shift == 0 {
             match self.ee_opcode() {
-                EE_OP_WRITE => {
+                EeOp::Write => {
                     let a = self.ee_address();
                     let d = self.mbc7_ref().data_reg;
                     self.ee_store(a, d);
                     programmed = true;
                 }
-                EE_OP_ERASE => {
+                EeOp::Erase => {
                     let a = self.ee_address();
                     self.ee_store(a, 0xFFFF);
                     programmed = true;
                 }
-                EE_OP_EXT => match self.ee_extended() {
-                    EE_EXT_ERAL => {
+                EeOp::Ext => match self.ee_extended() {
+                    EeExt::Eral => {
                         self.ee_fill(0xFFFF);
                         programmed = true;
                     }
-                    EE_EXT_WRAL => {
+                    EeExt::Wral => {
                         // 2.9: WRAL includes an automatic ERAL cycle.
                         let d = self.mbc7_ref().data_reg;
                         self.ee_fill(d);
                         programmed = true;
                     }
-                    _ => {}
+                    EeExt::Ewds | EeExt::Ewen => {}
                 },
-                _ => {}
+                EeOp::Read => {}
             }
         }
         self.mbc7().instr_shift = 0;
@@ -199,7 +197,7 @@ impl Mbc {
             true
         } else if self.ee_busy() {
             false // 3.4: "DO low indicates ... in progress"
-        } else if self.ee_instruction_complete() && self.ee_opcode() == EE_OP_READ {
+        } else if self.ee_instruction_complete() && self.ee_opcode() == EeOp::Read {
             self.mbc7_ref().pin_do
         } else {
             true
@@ -210,13 +208,13 @@ impl Mbc {
         // Ax8x read: bit 0 is DO; DI/CLK/CS read back the levels last written.
         let mut result = if self.ee_do_level() { MBC7_EE_DO } else { 0u8 };
         if self.mbc7_ref().pin_di {
-            result = result | MBC7_EE_DI;
+            result |= MBC7_EE_DI;
         }
         if self.mbc7_ref().pin_clk {
-            result = result | MBC7_EE_CLK;
+            result |= MBC7_EE_CLK;
         }
         if self.mbc7_ref().pin_cs {
-            result = result | MBC7_EE_CS;
+            result |= MBC7_EE_CS;
         }
         // A status poll is what lets the emulated cycle run down.
         if self.mbc7_ref().pin_cs && self.ee_busy() {
@@ -246,13 +244,7 @@ impl Mbc {
 
 pub fn accel_sample(g: f64) -> u16 {
     // Clamped to 16 bits.
-    let mut v = MBC7_ACCEL_CENTRE as f64 + g * MBC7_ACCEL_PER_G as f64;
-    if v < 0.0 {
-        v = 0.0;
-    }
-    if v > 65535.0 {
-        v = 65535.0;
-    }
+    let v = (MBC7_ACCEL_CENTRE as f64 + g * MBC7_ACCEL_PER_G as f64).clamp(0.0, 65535.0);
     ((v + 0.5) as isize) as u16
 }
 
@@ -320,13 +312,7 @@ impl Mbc {
             0x4000..=0x7FFF => {
                 self.rom[self.mbc_rom_bank_offset(self.mbc7_ref().rom_bank_num as usize) + mbc_rom_offset(idx)]
             }
-            0xA000..=0xAFFF => {
-                if self.mbc7_registers_enabled() {
-                    self.mbc7_reg_read((idx >> 4) & 0xF)
-                } else {
-                    0xFFu8
-                }
-            }
+            0xA000..=0xAFFF if self.mbc7_registers_enabled() => self.mbc7_reg_read((idx >> 4) & 0xF),
             _ => 0xFFu8,
         }
     }
@@ -351,10 +337,8 @@ impl Gb {
                 // RAM Enable 2: $40 enables, anything else disables.
                 cart.mbc7().ram_enable2 = val == 0x40;
             }
-            0xA000..=0xAFFF => {
-                if cart.mbc7_registers_enabled() {
-                    cart.mbc7_reg_write((idx >> 4) & 0xF, val);
-                }
+            0xA000..=0xAFFF if cart.mbc7_registers_enabled() => {
+                cart.mbc7_reg_write((idx >> 4) & 0xF, val);
             }
             _ => {}
         }

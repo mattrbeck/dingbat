@@ -4,7 +4,7 @@
 
 use crate::gba::*;
 
-// PORT: `type PsgHost = GBA`, `const PSG_AGB = true` and the hook templates
+// `type PsgHost = GBA`, `const PSG_AGB = true` and the hook templates
 // are `impl PsgHost for Gba` below.
 impl PsgHost for Gba {
     const PSG_AGB: bool = true;
@@ -100,15 +100,12 @@ impl PsgApu for APU {
 }
 
 pub const GBA_NO_STEP: CycleCount = PSG_NO_STEP;
-pub const GBA_OBS_CPU: u32 = PSG_OBS_CPU;
-
-// PORT: dropped when defined(psgverify) (comment only in the Nim).
 
 knob!(PSG_POWER_ON_WINDOW: isize = 8);
 
 impl Gba {
     #[inline]
-    pub fn length_half(&mut self) -> bool {
+    pub fn length_half(&self) -> bool {
         self.apu.first_half_of_length_period
             || (self.apu.power_on_at != GBA_NO_STEP
                 && self.scheduler.cycles - self.apu.power_on_at < PSG_POWER_ON_WINDOW as CycleCount)
@@ -178,7 +175,7 @@ pub fn psg_fs_next_stage(gba: &mut Gba) -> isize {
 }
 
 impl Gba {
-    // PORT: Nim `ch1_settle(ch: Channel1; gba: GBA)`; every caller passes
+    // Nim `ch1_settle(ch: Channel1; gba: GBA)`; every caller passes
     // `apu.channel1`, so the channel is reached through the machine.
     #[inline]
     pub fn ch1_settle(&mut self) {
@@ -202,7 +199,8 @@ pub const RANGE_CH4_HIGH: u32 = 0x7Fu32;
 pub const WAVE_RAM_LOW: u32 = 0x90u32;
 pub const WAVE_RAM_HIGH: u32 = 0x9Fu32;
 
-// PORT: Nim `array[0x60 .. 0x7F, int8]`; index with `(address - 0x60)`.
+// Index with `(address - 0x60)`.
+#[allow(clippy::eq_op)] // rows written as `address - 0x60`, the first included
 pub const GBA_PSG_NR: [i8; 0x7F - 0x60 + 1] = {
     let mut t = [0i8; 0x7F - 0x60 + 1];
     let mut i = 0x60;
@@ -233,23 +231,23 @@ pub const GBA_PSG_NR: [i8; 0x7F - 0x60 + 1] = {
 
 #[inline]
 pub fn psg_in_range(address: u32) -> bool {
-    address >= RANGE_CH1_LOW && address <= RANGE_CH4_HIGH
+    (RANGE_CH1_LOW..=RANGE_CH4_HIGH).contains(&address)
 }
 #[inline]
 pub fn ch1_in_range(address: u32) -> bool {
-    address >= RANGE_CH1_LOW && address <= RANGE_CH1_HIGH
+    (RANGE_CH1_LOW..=RANGE_CH1_HIGH).contains(&address)
 }
 #[inline]
 pub fn ch2_in_range(address: u32) -> bool {
-    address >= RANGE_CH2_LOW && address <= RANGE_CH2_HIGH
+    (RANGE_CH2_LOW..=RANGE_CH2_HIGH).contains(&address)
 }
 #[inline]
 pub fn ch3_in_range(address: u32) -> bool {
-    (address >= RANGE_CH3_LOW && address <= RANGE_CH3_HIGH) || (address >= WAVE_RAM_LOW && address <= WAVE_RAM_HIGH)
+    (RANGE_CH3_LOW..=RANGE_CH3_HIGH).contains(&address) || (WAVE_RAM_LOW..=WAVE_RAM_HIGH).contains(&address)
 }
 #[inline]
 pub fn ch4_in_range(address: u32) -> bool {
-    address >= RANGE_CH4_LOW && address <= RANGE_CH4_HIGH
+    (RANGE_CH4_LOW..=RANGE_CH4_HIGH).contains(&address)
 }
 
 // ---- The output stage ----

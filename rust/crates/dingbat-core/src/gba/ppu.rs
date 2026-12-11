@@ -1,5 +1,16 @@
 //! Port of `src/dingbat/gba/ppu.nim`.
 
+// Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
+// instructions retired (measured 2026-12-10), so they stay as tuned.
+#![allow(
+    clippy::assign_op_pattern,
+    clippy::collapsible_if,
+    clippy::manual_is_multiple_of,
+    clippy::manual_range_contains,
+    clippy::manual_range_patterns,
+    clippy::manual_rotate
+)]
+
 use super::*;
 
 pub const SPRITE_PIXEL_DEFAULT: SpritePixel = SpritePixel { priority: 4, palette: 0, blends: false, window: false };
@@ -13,6 +24,7 @@ pub const SIZES: [[[isize; 2]; 4]; 3] = [
 ];
 
 impl Gba {
+    #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_ppu(&mut self) -> PPU {
         let mut result = PPU::default();
         result.framebuffer = vec![0u16; 0x9600];
@@ -58,7 +70,7 @@ impl Gba {
         result.cont_regs_stale = true;
         result.cont_pram_key = 0xFFFFFFFFu32;
         result.cont_obj_key = -1;
-        // PORT: start_line takes the machine: install, call, take back.
+        // start_line takes the machine: install, call, take back.
         self.ppu = result;
         self.start_line();
         core::mem::take(&mut self.ppu)
@@ -82,13 +94,12 @@ impl Gba {
         let on = CONTENTION
             && ((!self.ppu.dispcnt.forced_blank() && self.ppu.fb_hold == 0) || bit(self.ppu.dispcnt.0, 12))
             && (self.ppu.vcount < 160 || self.ppu.vcount == 227);
-        // PORT: always non-nil (Nim: `if ppu.gba.bus != nil`)
         for page in 5..8 {
             self.bus.contended[page] = on;
         }
     }
 
-    pub fn bitmap(&mut self) -> bool {
+    pub fn bitmap(&self) -> bool {
         self.ppu.dispcnt.bg_mode() >= 3
     }
 }
@@ -146,8 +157,6 @@ impl Gba {
         }
     }
 
-    // PORT: dropped when defined(bgtrace)
-
     pub fn start_line(&mut self) {
         self.scheduler.schedule(960, etPPUStartHBlank);
     }
@@ -167,7 +176,9 @@ knob!(VBLANK_DMA_REQUEST_DELAY: isize = 2);
 impl Gba {
     pub fn start_hblank(&mut self) {
         if DMA_ACCESS_WINDOW {
-            if (self.ppu.vcount < 160 && self.armed(dmaHBlank)) || (self.ppu.vcount == 159 && self.armed(dmaVBlank)) {
+            if (self.ppu.vcount < 160 && self.armed(DmaStartTiming::HBlank))
+                || (self.ppu.vcount == 159 && self.armed(DmaStartTiming::VBlank))
+            {
                 if WL_QUIET_EVENTS {
                     if (self.bus.sync_bits & 2) == 0 {
                         self.wl_unsafe = true;
@@ -237,7 +248,6 @@ impl Gba {
             self.ppu.dispstat.set_vblank(false);
         } else if self.ppu.vcount == 160 {
             self.ppu.dispstat.set_vblank(true);
-            // PORT: dropped when defined(dmacount)
             if VBLANK_DMA_REQUEST_DELAY > 0 {
                 self.scheduler.schedule(VBLANK_DMA_REQUEST_DELAY, etVDMARequest);
             } else {
@@ -263,69 +273,10 @@ impl Gba {
 
     pub fn draw(&mut self) {
         self.ppu.frame += 1;
-        // PORT: dropped when defined(bgtrace)
         self.ppu.frame_static = self.ppu.skip_render;
     }
-
-    #[inline]
-    pub fn se_address(&mut self, tx: isize, ty: isize, screen_size: isize) -> isize {
-        let _ = self;
-        let mut n = tx + ty * 32;
-        if tx >= 32 {
-            n += 0x03E0;
-        }
-        if ty >= 32 && screen_size == 0b11 {
-            n += 0x0400;
-        }
-        n
-    }
 }
 
-pub fn bgr16_blue(v: u16) -> u16 {
-    bits_range(v, 0xA, 0xE)
-}
-pub fn bgr16_green(v: u16) -> u16 {
-    bits_range(v, 0x5, 0x9)
-}
-pub fn bgr16_red(v: u16) -> u16 {
-    bits_range(v, 0x0, 0x4)
-}
-
-pub fn new_bgr16(blue: isize, green: isize, red: isize) -> u16 {
-    let b: u16 = if blue <= 0x1F { blue as u16 } else { 0x1Fu16 };
-    let g: u16 = if green <= 0x1F { green as u16 } else { 0x1Fu16 };
-    let r: u16 = if red <= 0x1F { red as u16 } else { 0x1Fu16 };
-    (b << 10) | (g << 5) | r
-}
-
-pub fn bgr16_add(a: u16, b: u16) -> u16 {
-    new_bgr16(
-        bgr16_blue(a) as isize + bgr16_blue(b) as isize,
-        bgr16_green(a) as isize + bgr16_green(b) as isize,
-        bgr16_red(a) as isize + bgr16_red(b) as isize,
-    )
-}
-
-pub fn bgr16_sub(a: u16, b: u16) -> u16 {
-    new_bgr16(
-        bgr16_blue(a) as isize - bgr16_blue(b) as isize,
-        bgr16_green(a) as isize - bgr16_green(b) as isize,
-        bgr16_red(a) as isize - bgr16_red(b) as isize,
-    )
-}
-
-pub fn bgr16_mul(a: u16, coeff: isize) -> u16 {
-    new_bgr16(
-        (bgr16_blue(a) as isize * coeff) >> 4,
-        (bgr16_green(a) as isize * coeff) >> 4,
-        (bgr16_red(a) as isize * coeff) >> 4,
-    )
-}
-
-// PORT: `sprites_ptr` (a `ptr UncheckedArray[Sprite]` over `oam_view`) is
-// not ported; its users read entries with `sprite_at(&gba.ppu.oam_view, i)`.
-
-/// PORT: `dst` was a `ptr UncheckedArray[uint8]` (a `layer_palettes` row).
 /// One tile row of a 4bpp background into `dst` (at most 8 columns, starting
 /// `x_in_tile` pixels into the tile).
 #[inline]
@@ -359,20 +310,19 @@ pub fn unpack_bg4_span(dst: &mut [u8], row: u32, x_in_tile: usize, flip_x_mask: 
 }
 
 impl Gba {
-    pub fn render_reg_bg_impl<const swar: bool>(&mut self, bg: usize) {
+    pub fn render_reg_bg_impl<const SWAR: bool>(&mut self, bg: usize) {
         if !bit(self.ppu.line_bg_enables, bg as isize) {
             return;
         }
         let bgcnt = self.ppu.bgcnt[bg];
         let bghofs = self.ppu.bghofs[bg];
         let bgvofs = self.ppu.bgvofs[bg];
-        // PORT: dropped when defined(bgtrace)
         let (bg_width, bg_height): (usize, usize) = match bgcnt.screen_size() {
             0b00 => (0x0FF, 0x0FF),
             0b01 => (0x1FF, 0x0FF),
             0b10 => (0x0FF, 0x1FF),
             0b11 => (0x1FF, 0x1FF),
-            // PORT: Nim raises an uncaught exception; unreachable (2-bit field)
+            // unreachable (2-bit field)
             _ => panic!("Impossible bgcnt screen size: {}", bgcnt.screen_size()),
         };
         let screen_base = 0x800u32 * bgcnt.screen_base_block() as u32;
@@ -421,7 +371,7 @@ impl Gba {
                     dst.fill(0);
                 } else {
                     let row = u32::from_le_bytes(*vram[tile_base..].first_chunk::<4>().unwrap());
-                    if swar {
+                    if SWAR {
                         unpack_bg4_span(dst, row, x_in_tile, flip_x_mask, bank);
                     } else {
                         unpack_bg4_span_scalar(dst, row, x_in_tile, flip_x_mask, bank);
@@ -527,7 +477,6 @@ impl Gba {
         let base: u32 = if mode != 3 && self.ppu.dispcnt.display_frame_select() { 0xA000u32 } else { 0 };
         match mode {
             3 | 5 => {
-                // PORT: `vram_u16` (a uint16 view of vram from `base`) -> read_u16_ptr.
                 for col in 0..240usize {
                     let px = int_x >> 8;
                     let py = int_y >> 8;
@@ -585,14 +534,14 @@ pub struct ObjGeometry {
 
 #[inline]
 pub fn obj_geometry(s: Sprite) -> ObjGeometry {
-    let shape3 = obj_shape(s) == 3;
+    let shape3 = s.obj_shape() == 3;
     let mut x = bits_range(s.attr1, 0, 8) as i16 as isize;
     let y = bits_range(s.attr0, 0, 7) as isize;
     if x > 239 {
         x -= 512;
     }
-    let ow = if shape3 { 0 } else { SIZES[obj_shape(s) as usize][obj_size(s) as usize][0] };
-    let oh = if shape3 { 0 } else { SIZES[obj_shape(s) as usize][obj_size(s) as usize][1] };
+    let ow = if shape3 { 0 } else { SIZES[s.obj_shape() as usize][s.obj_size() as usize][0] };
+    let oh = if shape3 { 0 } else { SIZES[s.obj_shape() as usize][s.obj_size() as usize][1] };
     let mut w = ow;
     let mut h = oh;
     if bit(s.attr0, 8) && bit(s.attr0, 9) {
@@ -614,7 +563,7 @@ impl Gba {
         }
         for s_idx in 0..128usize {
             let sprite = sprite_at(&self.ppu.oam_view[..], s_idx);
-            if affine_mode(sprite) == 0b10 {
+            if sprite.affine_mode() == 0b10 {
                 continue;
             }
             let g = obj_geometry(sprite);
@@ -645,7 +594,6 @@ impl Gba {
             return;
         }
         let base = 0x10000u32;
-        // PORT: `sprites` (sprites_ptr over oam_view) -> sprite_at(&gba.ppu.oam_view, i)
         let bitmap_mode = self.ppu.dispcnt.bg_mode() >= 3;
         let mut obj_cycles: isize = if self.ppu.dispcnt.hblank_interval_free() { 954 } else { 1210 };
         let vc = self.ppu.vcount as isize;
@@ -654,7 +602,7 @@ impl Gba {
             ($s_idx:expr) => {
                 'one_sprite: {
                     let sprite = sprite_at(&self.ppu.oam_view[..], $s_idx);
-                    if affine_mode(sprite) == 0b10 {
+                    if sprite.affine_mode() == 0b10 {
                         break 'one_sprite;
                     }
                     let g = obj_geometry(sprite);
@@ -817,7 +765,6 @@ impl Gba {
         }
     }
 
-    // PORT: dropped when defined(objListVerify) (its render_sprites variant).
     #[inline]
     pub fn render_sprites(&mut self, force_scan: bool) {
         self.render_sprites_impl(force_scan);
@@ -845,6 +792,7 @@ impl Gba {
 }
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum WinCover { wcEmpty, wcPartial, wcFull }
 }
 pub use WinCover::*;
@@ -884,12 +832,12 @@ pub struct LineWindowFlags {
 
 impl Gba {
     #[inline]
-    pub fn line_window_flags(&mut self) -> LineWindowFlags {
-        let mut result = LineWindowFlags::default();
-        result.win0 = self.ppu.dispcnt.window_0_display() && self.ppu.win0_inside;
-        result.win1 = self.ppu.dispcnt.window_1_display() && self.ppu.win1_inside;
-        result.objwin = self.ppu.dispcnt.obj_window_display() && self.ppu.line_obj_window;
-        result
+    pub fn line_window_flags(&self) -> LineWindowFlags {
+        LineWindowFlags {
+            win0: self.ppu.dispcnt.window_0_display() && self.ppu.win0_inside,
+            win1: self.ppu.dispcnt.window_1_display() && self.ppu.win1_inside,
+            objwin: self.ppu.dispcnt.obj_window_display() && self.ppu.line_obj_window,
+        }
     }
 
     #[inline]
@@ -1015,7 +963,7 @@ pub fn bgr16_pack(v: u64) -> u16 {
 }
 
 impl Gba {
-    pub fn blend_colors(&mut self, top_u16: u16, bot_u16: u16, blend_mode: u16) -> u16 {
+    pub fn blend_colors(&self, top_u16: u16, bot_u16: u16, blend_mode: u16) -> u16 {
         match blend_mode {
             0 => top_u16,
             1 => {
@@ -1038,8 +986,7 @@ impl Gba {
     }
 }
 
-/// PORT: `row` held `ptr UncheckedArray[uint8]` into `layer_palettes[bg]`;
-/// here it holds the BG index of that row.
+/// `row` is the BG index of the `layer_palettes` row the span writes.
 #[derive(Clone, Copy, Default)]
 pub struct SpanWalk {
     pub n: usize,
@@ -1051,10 +998,9 @@ pub struct SpanWalk {
     pub row: [usize; 4],
 }
 
-// PORT: the per-span pointers (pram_u16, fb, sprites, bg2d, bg2o, w.row)
-// are disjoint field borrows of the PPU; `pram_u16[i]` is a read_u16_ptr.
-// The opaque/shade/blend loop templates are macro_rules! over the same
-// locals, instantiated per walk length as in Nim.
+// The per-span slices are disjoint field borrows of the PPU; `pram_u16[i]` is a
+// read_u16_ptr. The opaque/shade/blend loop templates are macro_rules! over the
+// same locals, instantiated per walk length.
 
 impl Gba {
     pub fn composite_span_opaque(&mut self, w: SpanWalk, row_base: u32, lo: usize, hi: usize, obj_enable: bool) {
@@ -1089,6 +1035,7 @@ impl Gba {
                     }
                     let mut color = backdrop;
                     'found: {
+                        #[allow(clippy::reversed_empty_ranges)] // NN is 0 in one instantiation
                         for i in 0..$NN {
                             if sprio <= w.prio[i] {
                                 color = pram_u16(0x100 + spal);
@@ -1180,6 +1127,7 @@ impl Gba {
                     let mut color = backdrop;
                     let mut sel = sel_bd;
                     'found: {
+                        #[allow(clippy::reversed_empty_ranges)] // NN is 0 in one instantiation
                         for i in 0..$NN {
                             if sprio <= w.prio[i] {
                                 color = pram_u16(0x100 + spal);
@@ -1330,6 +1278,7 @@ impl Gba {
                     let mut top_blends = false;
                     let mut top_selected = sel1_bd;
                     'found: {
+                        #[allow(clippy::reversed_empty_ranges)] // NN is 0 in one instantiation
                         for i in 0..$NN {
                             if sprio <= w.prio[i] {
                                 top_color = pram_u16(0x100 + spal);
@@ -1495,9 +1444,7 @@ impl Gba {
         let early = self.ppu.layer_palettes[b];
         self.ppu.bghofs[b] = hofs;
         self.ppu.layer_palettes[b] = line;
-        for x in 0..8usize {
-            self.ppu.layer_palettes[b][x] = early[x];
-        }
+        self.ppu.layer_palettes[b][..8].copy_from_slice(&early[..8]);
         let hidden: i32 = if t < BG_PIXEL0_CYCLE as i32 { 0 } else { (t - BG_PIXEL0_CYCLE as i32) / 4 + 1 };
         for x in 0..core::cmp::min(hidden as usize, 240) {
             self.ppu.layer_palettes[b][x] = 0;

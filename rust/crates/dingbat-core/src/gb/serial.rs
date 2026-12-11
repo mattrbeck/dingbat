@@ -55,7 +55,7 @@ impl GbSerial {
 
 impl Gb {
     pub fn serial_finish_transfer(&mut self) {
-        self.serial.sc = self.serial.sc & !0x80u8;
+        self.serial.sc &= !0x80u8;
         self.serial.bits_remaining = 0;
         self.serial.serial_update_shifting();
         if IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD != 0 {
@@ -65,7 +65,6 @@ impl Gb {
         } else {
             self.interrupts.serial_interrupt = true;
         }
-        // PORT: dropped when defined(gb_io_trace)
     }
 }
 
@@ -82,7 +81,7 @@ impl GbSerialDriver {
 }
 
 impl Gb {
-    /// PORT: Nim `serial_start(drv, gb)` on `gb.serial.driver`; no subtype
+    /// Nim `serial_start(drv, gb)` on `gb.serial.driver`; no subtype
     /// overrides it, so every kind runs the base body (nothing).
     pub fn serial_start(&mut self) {
         let drv = self.serial.driver.as_deref().expect("serial driver is nil");
@@ -91,7 +90,7 @@ impl Gb {
         }
     }
 
-    /// PORT: Nim `serial_complete(drv, gb)` on `gb.serial.driver`. The driver is
+    /// Nim `serial_complete(drv, gb)` on `gb.serial.driver`. The driver is
     /// taken out of `gb.serial` for the call and put back after it (unless the
     /// call bound a new one).
     pub fn serial_complete(&mut self) {
@@ -130,7 +129,6 @@ impl Gb {
     pub fn serial_move_bit(&mut self) {
         self.serial.sb = (self.serial.sb << 1) | 1u8;
         self.serial.bits_remaining -= 1;
-        // PORT: dropped when defined(gb_serial_trace)
         if self.serial.bits_remaining == 0 {
             self.serial_complete();
         }
@@ -207,14 +205,13 @@ impl Gb {
     pub fn serial_if_write_fixup(&mut self) {
         if self.serial_cpu_pre() && !self.serial.pre_irq && self.serial.serial_edge_finished_byte() {
             self.interrupts.serial_interrupt = true;
-            // PORT: dropped when defined(gb_io_trace)
         }
     }
 
     #[inline]
     pub fn serial_if_latch_fixup(&mut self) {
         if self.serial_cpu_pre() && !self.serial.pre_irq {
-            self.interrupts.if_prev = self.interrupts.if_prev & !0x08u8;
+            self.interrupts.if_prev &= !0x08u8;
         }
     }
 }
@@ -244,14 +241,11 @@ impl Gb {
     }
 
     pub fn serial_read(&mut self, idx: u16) -> u8 {
-        if SERIAL_CPU_SAMPLE_T < 4 {
-            if self.serial_cpu_pre() {
-                // PORT: dropped when defined(gb_serial_trace)
-                match idx {
-                    0xFF01 => return self.serial.pre_sb,
-                    0xFF02 => return self.serial.pre_sc | self.serial_sc_unused_bits(),
-                    _ => return 0xFFu8,
-                }
+        if SERIAL_CPU_SAMPLE_T < 4 && self.serial_cpu_pre() {
+            match idx {
+                0xFF01 => return self.serial.pre_sb,
+                0xFF02 => return self.serial.pre_sc | self.serial_sc_unused_bits(),
+                _ => return 0xFFu8,
             }
         }
         match idx {
@@ -314,27 +308,26 @@ impl Gb {
     }
 
     pub fn serial_write(&mut self, idx: u16, val: u8) {
-        if SERIAL_CPU_SAMPLE_T < 4 {
-            if self.serial_cpu_pre()
-                && !(self.serial.serial_edge_finished_byte()
-                    && self.serial.driver.as_deref().expect("serial driver is nil").serial_peer_committed())
-            {
-                let pre_open = self.serial.pre_slot_open();
-                self.serial.set_slot_open(pre_open);
-                self.serial.sb = self.serial.pre_sb;
-                self.serial.sc = self.serial.pre_sc;
-                self.serial.bits_remaining = self.serial.pre_bits;
-                self.interrupts.serial_interrupt = self.serial.pre_irq;
-                self.serial.serial_update_shifting();
-                self.serial_write_commit(idx, val);
-                // Let the replay keep again: the pre-edge state is now the post-write one.
-                self.serial.edge_cycle = CycleCount::MAX;
-                self.serial_tap_fell();
-                // The replayed edge is spent; SERIAL_SC_WRITE_LEAD_T's sample must not
-                // see it again.
-                self.serial_prime_history();
-                return;
-            }
+        if SERIAL_CPU_SAMPLE_T < 4
+            && self.serial_cpu_pre()
+            && !(self.serial.serial_edge_finished_byte()
+                && self.serial.driver.as_deref().expect("serial driver is nil").serial_peer_committed())
+        {
+            let pre_open = self.serial.pre_slot_open();
+            self.serial.set_slot_open(pre_open);
+            self.serial.sb = self.serial.pre_sb;
+            self.serial.sc = self.serial.pre_sc;
+            self.serial.bits_remaining = self.serial.pre_bits;
+            self.interrupts.serial_interrupt = self.serial.pre_irq;
+            self.serial.serial_update_shifting();
+            self.serial_write_commit(idx, val);
+            // Let the replay keep again: the pre-edge state is now the post-write one.
+            self.serial.edge_cycle = CycleCount::MAX;
+            self.serial_tap_fell();
+            // The replayed edge is spent; SERIAL_SC_WRITE_LEAD_T's sample must not
+            // see it again.
+            self.serial_prime_history();
+            return;
         }
         self.serial_write_commit(idx, val);
     }

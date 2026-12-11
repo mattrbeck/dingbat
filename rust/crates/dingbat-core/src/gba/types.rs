@@ -4,1570 +4,370 @@
 //! too when more than one file uses them.
 
 use super::*;
-use crate::common::psg::*;
 use crate::common::ram::{Ram, ram};
 
-use core::ops::{Deref, DerefMut};
 use std::collections::{HashMap, HashSet};
 
 // ---- reg.nim ----
 
-// PORT: Nim `CpuMode` is an enum, but `cast[CpuMode](x)` of any 5-bit
-// pattern is legal there and mode_bank dispatches on such values. A Rust
-// enum cannot hold them, so CpuMode is a newtype over the raw ordinal and
-// its members are consts. `cast[CpuMode](x)` -> `CpuMode(x as u8)`,
-// `uint32(m)` / `ord(m)` -> `m.0 as u32` / `m.0 as isize`.
+/// The CPSR mode field. A newtype, not an enum: software can write any
+/// 5-bit pattern there and mode_bank has to bank the invalid ones too.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct CpuMode(pub u8);
-pub const modeUSR: CpuMode = CpuMode(0x10);
-pub const modeFIQ: CpuMode = CpuMode(0x11);
-pub const modeIRQ: CpuMode = CpuMode(0x12);
-pub const modeSVC: CpuMode = CpuMode(0x13);
-pub const modeABT: CpuMode = CpuMode(0x17);
-pub const modeUND: CpuMode = CpuMode(0x1B);
-pub const modeSYS: CpuMode = CpuMode(0x1F);
+impl CpuMode {
+    pub const USR: CpuMode = CpuMode(0x10);
+    pub const FIQ: CpuMode = CpuMode(0x11);
+    pub const IRQ: CpuMode = CpuMode(0x12);
+    pub const SVC: CpuMode = CpuMode(0x13);
+    pub const ABT: CpuMode = CpuMode(0x17);
+    pub const UND: CpuMode = CpuMode(0x1B);
+    pub const SYS: CpuMode = CpuMode(0x1F);
+}
+// Spellings dingbat-tools and dingbat-tests still use.
+#[allow(non_upper_case_globals)]
+pub const modeIRQ: CpuMode = CpuMode::IRQ;
+#[allow(non_upper_case_globals)]
+pub const modeSVC: CpuMode = CpuMode::SVC;
 
 pub const PSR_PHYS_MASK: u32 = 0xF00000FFu32;
 
-// PORT: reg.nim's `{.packed.}` objects with `{.bitsize.}` fields are
-// newtypes over the raw register (`.0`), fields packed from bit 0 in
-// declaration order. `r.field` -> `r.field()`, `r.field = v` ->
-// `r.set_field(v)`; `cast[T](v)` -> `T(v)`; the `toU16`/`toU32`/`toPSR`
-// converters -> `.0` / `T(v)`. Generated from reg.nim by a script.
+/// A register as a newtype over its raw value, one accessor per field:
+/// `field @ shift;` is a one-bit `bool`, `field @ shift, mask;` a field of the
+/// register's own width. A second name (`field, set_field @ ...`) adds the
+/// setter.
+macro_rules! register {
+    ($(#[$m:meta])* $name:ident($raw:ty) { $($get:ident $(, $set:ident)? @ $shift:literal $(, $mask:literal)?;)* }) => {
+        #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+        $(#[$m])*
+        pub struct $name(pub $raw);
+        impl $name {
+            $(register!(@field $raw, $get $(, $set)? @ $shift $(, $mask)?);)*
+        }
+    };
+    (@field $raw:ty, $get:ident @ $shift:literal) => {
+        #[inline(always)]
+        pub fn $get(self) -> bool {
+            (self.0 >> $shift) & 1 != 0
+        }
+    };
+    (@field $raw:ty, $get:ident, $set:ident @ $shift:literal) => {
+        register!(@field $raw, $get @ $shift);
+        #[inline(always)]
+        pub fn $set(&mut self, v: bool) {
+            self.0 = (self.0 & !(1 << $shift)) | ((v as $raw) << $shift);
+        }
+    };
+    (@field $raw:ty, $get:ident @ $shift:literal, $mask:literal) => {
+        #[inline(always)]
+        pub fn $get(self) -> $raw {
+            (self.0 >> $shift) & $mask
+        }
+    };
+    (@field $raw:ty, $get:ident, $set:ident @ $shift:literal, $mask:literal) => {
+        register!(@field $raw, $get @ $shift, $mask);
+        #[inline(always)]
+        pub fn $set(&mut self, v: $raw) {
+            self.0 = (self.0 & !($mask << $shift)) | ((v & $mask) << $shift);
+        }
+    };
+}
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct PSR(pub u32);
-impl PSR {
-    #[inline(always)]
-    pub fn mode(self) -> u32 {
-        (self.0 >> 0) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_mode(&mut self, v: u32) {
-        self.0 = (self.0 & !(0x1f << 0)) | ((v & 0x1f) << 0);
-    }
-    #[inline(always)]
-    pub fn thumb(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_thumb(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u32) << 5);
-    }
-    #[inline(always)]
-    pub fn fiq_disable(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_fiq_disable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u32) << 6);
-    }
-    #[inline(always)]
-    pub fn irq_disable(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_irq_disable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u32) << 7);
-    }
-    #[inline(always)]
-    pub fn reserved(self) -> u32 {
-        (self.0 >> 8) & 0xfffff
-    }
-    #[inline(always)]
-    pub fn set_reserved(&mut self, v: u32) {
-        self.0 = (self.0 & !(0xfffff << 8)) | ((v & 0xfffff) << 8);
-    }
-    #[inline(always)]
-    pub fn overflow(self) -> bool {
-        (self.0 >> 28) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_overflow(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 28)) | ((v as u32) << 28);
-    }
-    #[inline(always)]
-    pub fn carry(self) -> bool {
-        (self.0 >> 29) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_carry(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 29)) | ((v as u32) << 29);
-    }
-    #[inline(always)]
-    pub fn zero(self) -> bool {
-        (self.0 >> 30) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_zero(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 30)) | ((v as u32) << 30);
-    }
-    #[inline(always)]
-    pub fn negative(self) -> bool {
-        (self.0 >> 31) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_negative(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 31)) | ((v as u32) << 31);
+register! {
+    PSR(u32) {
+        mode, set_mode @ 0, 0x1f;
+        thumb, set_thumb @ 5;
+        fiq_disable @ 6;
+        irq_disable, set_irq_disable @ 7;
+        reserved @ 8, 0xfffff;
+        overflow, set_overflow @ 28;
+        carry, set_carry @ 29;
+        zero, set_zero @ 30;
+        negative, set_negative @ 31;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct WAITCNT(pub u16);
-impl WAITCNT {
-    #[inline(always)]
-    pub fn sram_wait_control(self) -> u16 {
-        (self.0 >> 0) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_sram_wait_control(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 0)) | ((v & 0x3) << 0);
-    }
-    #[inline(always)]
-    pub fn wait_state_0_first_access(self) -> u16 {
-        (self.0 >> 2) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_wait_state_0_first_access(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 2)) | ((v & 0x3) << 2);
-    }
-    #[inline(always)]
-    pub fn wait_state_0_second_access(self) -> u16 {
-        (self.0 >> 4) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_wait_state_0_second_access(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 4)) | ((v & 0x1) << 4);
-    }
-    #[inline(always)]
-    pub fn wait_state_1_first_access(self) -> u16 {
-        (self.0 >> 5) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_wait_state_1_first_access(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 5)) | ((v & 0x3) << 5);
-    }
-    #[inline(always)]
-    pub fn wait_state_1_second_access(self) -> u16 {
-        (self.0 >> 7) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_wait_state_1_second_access(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 7)) | ((v & 0x1) << 7);
-    }
-    #[inline(always)]
-    pub fn wait_state_2_first_access(self) -> u16 {
-        (self.0 >> 8) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_wait_state_2_first_access(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 8)) | ((v & 0x3) << 8);
-    }
-    #[inline(always)]
-    pub fn wait_state_2_second_access(self) -> u16 {
-        (self.0 >> 10) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_wait_state_2_second_access(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 10)) | ((v & 0x1) << 10);
-    }
-    #[inline(always)]
-    pub fn phi_terminal_output(self) -> u16 {
-        (self.0 >> 11) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_phi_terminal_output(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 11)) | ((v & 0x3) << 11);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn gamepack_prefetch_buffer(self) -> bool {
-        (self.0 >> 14) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_gamepack_prefetch_buffer(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 14)) | ((v as u16) << 14);
-    }
-    #[inline(always)]
-    pub fn gamepak_type(self) -> bool {
-        (self.0 >> 15) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_gamepak_type(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 15)) | ((v as u16) << 15);
+register! {
+    WAITCNT(u16) {
+        sram_wait_control @ 0, 0x3;
+        wait_state_0_first_access @ 2, 0x3;
+        wait_state_0_second_access @ 4, 0x1;
+        wait_state_1_first_access @ 5, 0x3;
+        wait_state_1_second_access @ 7, 0x1;
+        wait_state_2_first_access @ 8, 0x3;
+        wait_state_2_second_access @ 10, 0x1;
+        phi_terminal_output @ 11, 0x3;
+        not_used, set_not_used @ 13;
+        gamepack_prefetch_buffer @ 14;
+        gamepak_type @ 15;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct InterruptReg(pub u16);
-impl InterruptReg {
-    #[inline(always)]
-    pub fn vblank(self) -> bool {
-        (self.0 >> 0) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_vblank(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 0)) | ((v as u16) << 0);
-    }
-    #[inline(always)]
-    pub fn hblank(self) -> bool {
-        (self.0 >> 1) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_hblank(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 1)) | ((v as u16) << 1);
-    }
-    #[inline(always)]
-    pub fn vcounter(self) -> bool {
-        (self.0 >> 2) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_vcounter(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 2)) | ((v as u16) << 2);
-    }
-    #[inline(always)]
-    pub fn timer0(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_timer0(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn timer1(self) -> bool {
-        (self.0 >> 4) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_timer1(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 4)) | ((v as u16) << 4);
-    }
-    #[inline(always)]
-    pub fn timer2(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_timer2(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn timer3(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_timer3(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u16) << 6);
-    }
-    #[inline(always)]
-    pub fn serial(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_serial(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn dma0(self) -> bool {
-        (self.0 >> 8) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_dma0(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 8)) | ((v as u16) << 8);
-    }
-    #[inline(always)]
-    pub fn dma1(self) -> bool {
-        (self.0 >> 9) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_dma1(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 9)) | ((v as u16) << 9);
-    }
-    #[inline(always)]
-    pub fn dma2(self) -> bool {
-        (self.0 >> 10) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_dma2(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 10)) | ((v as u16) << 10);
-    }
-    #[inline(always)]
-    pub fn dma3(self) -> bool {
-        (self.0 >> 11) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_dma3(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 11)) | ((v as u16) << 11);
-    }
-    #[inline(always)]
-    pub fn keypad(self) -> bool {
-        (self.0 >> 12) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_keypad(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 12)) | ((v as u16) << 12);
-    }
-    #[inline(always)]
-    pub fn game_pak(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_game_pak(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 14) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 14)) | ((v & 0x3) << 14);
+register! {
+    InterruptReg(u16) {
+        vblank, set_vblank @ 0;
+        hblank, set_hblank @ 1;
+        vcounter, set_vcounter @ 2;
+        timer0 @ 3;
+        timer1 @ 4;
+        timer2 @ 5;
+        timer3 @ 6;
+        serial, set_serial @ 7;
+        dma0 @ 8;
+        dma1 @ 9;
+        dma2 @ 10;
+        dma3 @ 11;
+        keypad, set_keypad @ 12;
+        game_pak, set_game_pak @ 13;
+        not_used, set_not_used @ 14, 0x3;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct SOUNDCNT_L(pub u16);
-impl SOUNDCNT_L {
-    #[inline(always)]
-    pub fn right_volume(self) -> u16 {
-        (self.0 >> 0) & 0x7
-    }
-    #[inline(always)]
-    pub fn set_right_volume(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7 << 0)) | ((v & 0x7) << 0);
-    }
-    #[inline(always)]
-    pub fn not_used_2(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_not_used_2(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn left_volume(self) -> u16 {
-        (self.0 >> 4) & 0x7
-    }
-    #[inline(always)]
-    pub fn set_left_volume(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7 << 4)) | ((v & 0x7) << 4);
-    }
-    #[inline(always)]
-    pub fn not_used_1(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_not_used_1(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn channel_1_right(self) -> u16 {
-        (self.0 >> 8) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_1_right(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 8)) | ((v & 0x1) << 8);
-    }
-    #[inline(always)]
-    pub fn channel_2_right(self) -> u16 {
-        (self.0 >> 9) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_2_right(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 9)) | ((v & 0x1) << 9);
-    }
-    #[inline(always)]
-    pub fn channel_3_right(self) -> u16 {
-        (self.0 >> 10) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_3_right(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 10)) | ((v & 0x1) << 10);
-    }
-    #[inline(always)]
-    pub fn channel_4_right(self) -> u16 {
-        (self.0 >> 11) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_4_right(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 11)) | ((v & 0x1) << 11);
-    }
-    #[inline(always)]
-    pub fn channel_1_left(self) -> u16 {
-        (self.0 >> 12) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_1_left(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 12)) | ((v & 0x1) << 12);
-    }
-    #[inline(always)]
-    pub fn channel_2_left(self) -> u16 {
-        (self.0 >> 13) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_2_left(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 13)) | ((v & 0x1) << 13);
-    }
-    #[inline(always)]
-    pub fn channel_3_left(self) -> u16 {
-        (self.0 >> 14) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_3_left(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 14)) | ((v & 0x1) << 14);
-    }
-    #[inline(always)]
-    pub fn channel_4_left(self) -> u16 {
-        (self.0 >> 15) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_channel_4_left(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 15)) | ((v & 0x1) << 15);
+register! {
+    #[allow(non_camel_case_types)] // the register's hardware name
+    SOUNDCNT_L(u16) {
+        right_volume @ 0, 0x7;
+        not_used_2 @ 3;
+        left_volume @ 4, 0x7;
+        not_used_1 @ 7;
+        channel_1_right @ 8, 0x1;
+        channel_2_right @ 9, 0x1;
+        channel_3_right @ 10, 0x1;
+        channel_4_right @ 11, 0x1;
+        channel_1_left @ 12, 0x1;
+        channel_2_left @ 13, 0x1;
+        channel_3_left @ 14, 0x1;
+        channel_4_left @ 15, 0x1;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct SOUNDCNT_H(pub u16);
-impl SOUNDCNT_H {
-    #[inline(always)]
-    pub fn sound_volume(self) -> u16 {
-        (self.0 >> 0) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_sound_volume(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 0)) | ((v & 0x3) << 0);
-    }
-    #[inline(always)]
-    pub fn dma_sound_a_volume(self) -> u16 {
-        (self.0 >> 2) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_a_volume(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 2)) | ((v & 0x1) << 2);
-    }
-    #[inline(always)]
-    pub fn dma_sound_b_volume(self) -> u16 {
-        (self.0 >> 3) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_b_volume(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 3)) | ((v & 0x1) << 3);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 4) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 4)) | ((v & 0xf) << 4);
-    }
-    #[inline(always)]
-    pub fn dma_sound_a_right(self) -> u16 {
-        (self.0 >> 8) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_a_right(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 8)) | ((v & 0x1) << 8);
-    }
-    #[inline(always)]
-    pub fn dma_sound_a_left(self) -> u16 {
-        (self.0 >> 9) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_a_left(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 9)) | ((v & 0x1) << 9);
-    }
-    #[inline(always)]
-    pub fn dma_sound_a_timer(self) -> u16 {
-        (self.0 >> 10) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_a_timer(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 10)) | ((v & 0x1) << 10);
-    }
-    #[inline(always)]
-    pub fn dma_sound_a_reset(self) -> bool {
-        (self.0 >> 11) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_a_reset(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 11)) | ((v as u16) << 11);
-    }
-    #[inline(always)]
-    pub fn dma_sound_b_right(self) -> u16 {
-        (self.0 >> 12) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_b_right(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 12)) | ((v & 0x1) << 12);
-    }
-    #[inline(always)]
-    pub fn dma_sound_b_left(self) -> u16 {
-        (self.0 >> 13) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_b_left(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 13)) | ((v & 0x1) << 13);
-    }
-    #[inline(always)]
-    pub fn dma_sound_b_timer(self) -> u16 {
-        (self.0 >> 14) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_b_timer(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 14)) | ((v & 0x1) << 14);
-    }
-    #[inline(always)]
-    pub fn dma_sound_b_reset(self) -> bool {
-        (self.0 >> 15) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_dma_sound_b_reset(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 15)) | ((v as u16) << 15);
+register! {
+    #[allow(non_camel_case_types)] // the register's hardware name
+    SOUNDCNT_H(u16) {
+        sound_volume @ 0, 0x3;
+        dma_sound_a_volume @ 2, 0x1;
+        dma_sound_b_volume @ 3, 0x1;
+        not_used, set_not_used @ 4, 0xf;
+        dma_sound_a_right @ 8, 0x1;
+        dma_sound_a_left @ 9, 0x1;
+        dma_sound_a_timer @ 10, 0x1;
+        dma_sound_a_reset @ 11;
+        dma_sound_b_right @ 12, 0x1;
+        dma_sound_b_left @ 13, 0x1;
+        dma_sound_b_timer @ 14, 0x1;
+        dma_sound_b_reset @ 15;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct SOUNDBIAS(pub u16);
-impl SOUNDBIAS {
-    #[inline(always)]
-    pub fn not_used_2(self) -> bool {
-        (self.0 >> 0) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_not_used_2(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 0)) | ((v as u16) << 0);
-    }
-    #[inline(always)]
-    pub fn bias_level(self) -> u16 {
-        (self.0 >> 1) & 0x1ff
-    }
-    #[inline(always)]
-    pub fn set_bias_level(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1ff << 1)) | ((v & 0x1ff) << 1);
-    }
-    #[inline(always)]
-    pub fn not_used_1(self) -> u16 {
-        (self.0 >> 10) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_not_used_1(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 10)) | ((v & 0xf) << 10);
-    }
-    #[inline(always)]
-    pub fn amplitude_resolution(self) -> u16 {
-        (self.0 >> 14) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_amplitude_resolution(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 14)) | ((v & 0x3) << 14);
+register! {
+    SOUNDBIAS(u16) {
+        not_used_2 @ 0;
+        bias_level @ 1, 0x1ff;
+        not_used_1 @ 10, 0xf;
+        amplitude_resolution @ 14, 0x3;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct DMACNT(pub u16);
-impl DMACNT {
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 0) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 0)) | ((v & 0x1f) << 0);
-    }
-    #[inline(always)]
-    pub fn dest_control(self) -> u16 {
-        (self.0 >> 5) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_dest_control(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 5)) | ((v & 0x3) << 5);
-    }
-    #[inline(always)]
-    pub fn source_control(self) -> u16 {
-        (self.0 >> 7) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_source_control(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 7)) | ((v & 0x3) << 7);
-    }
-    #[inline(always)]
-    pub fn repeat(self) -> bool {
-        (self.0 >> 9) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_repeat(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 9)) | ((v as u16) << 9);
-    }
-    #[inline(always)]
-    pub fn xfer_type(self) -> u16 {
-        (self.0 >> 10) & 0x1
-    }
-    #[inline(always)]
-    pub fn set_xfer_type(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1 << 10)) | ((v & 0x1) << 10);
-    }
-    #[inline(always)]
-    pub fn game_pak(self) -> bool {
-        (self.0 >> 11) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_game_pak(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 11)) | ((v as u16) << 11);
-    }
-    #[inline(always)]
-    pub fn start_timing(self) -> u16 {
-        (self.0 >> 12) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_start_timing(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 12)) | ((v & 0x3) << 12);
-    }
-    #[inline(always)]
-    pub fn irq_enable(self) -> bool {
-        (self.0 >> 14) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_irq_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 14)) | ((v as u16) << 14);
-    }
-    #[inline(always)]
-    pub fn enable(self) -> bool {
-        (self.0 >> 15) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 15)) | ((v as u16) << 15);
+register! {
+    DMACNT(u16) {
+        not_used, set_not_used @ 0, 0x1f;
+        dest_control @ 5, 0x3;
+        source_control @ 7, 0x3;
+        repeat @ 9;
+        xfer_type @ 10, 0x1;
+        game_pak, set_game_pak @ 11;
+        start_timing, set_start_timing @ 12, 0x3;
+        irq_enable @ 14;
+        enable, set_enable @ 15;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct TMCNT(pub u16);
-impl TMCNT {
-    #[inline(always)]
-    pub fn frequency(self) -> u16 {
-        (self.0 >> 0) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_frequency(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 0)) | ((v & 0x3) << 0);
-    }
-    #[inline(always)]
-    pub fn cascade(self) -> bool {
-        (self.0 >> 2) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_cascade(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 2)) | ((v as u16) << 2);
-    }
-    #[inline(always)]
-    pub fn not_used_2(self) -> u16 {
-        (self.0 >> 3) & 0x7
-    }
-    #[inline(always)]
-    pub fn set_not_used_2(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7 << 3)) | ((v & 0x7) << 3);
-    }
-    #[inline(always)]
-    pub fn irq_enable(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_irq_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u16) << 6);
-    }
-    #[inline(always)]
-    pub fn enable(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn not_used_1(self) -> u16 {
-        (self.0 >> 8) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_not_used_1(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 8)) | ((v & 0xff) << 8);
+register! {
+    TMCNT(u16) {
+        frequency @ 0, 0x3;
+        cascade, set_cascade @ 2;
+        not_used_2 @ 3, 0x7;
+        irq_enable @ 6;
+        enable, set_enable @ 7;
+        not_used_1 @ 8, 0xff;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct DISPCNT(pub u16);
-impl DISPCNT {
-    #[inline(always)]
-    pub fn bg_mode(self) -> u16 {
-        (self.0 >> 0) & 0x7
-    }
-    #[inline(always)]
-    pub fn set_bg_mode(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7 << 0)) | ((v & 0x7) << 0);
-    }
-    #[inline(always)]
-    pub fn reserved_for_bios(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_reserved_for_bios(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn display_frame_select(self) -> bool {
-        (self.0 >> 4) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_display_frame_select(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 4)) | ((v as u16) << 4);
-    }
-    #[inline(always)]
-    pub fn hblank_interval_free(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_hblank_interval_free(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn obj_mapping_1d(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_obj_mapping_1d(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u16) << 6);
-    }
-    #[inline(always)]
-    pub fn forced_blank(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_forced_blank(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn default_enable_bits(self) -> u16 {
-        (self.0 >> 8) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_default_enable_bits(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 8)) | ((v & 0x1f) << 8);
-    }
-    #[inline(always)]
-    pub fn window_0_display(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_window_0_display(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn window_1_display(self) -> bool {
-        (self.0 >> 14) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_window_1_display(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 14)) | ((v as u16) << 14);
-    }
-    #[inline(always)]
-    pub fn obj_window_display(self) -> bool {
-        (self.0 >> 15) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_obj_window_display(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 15)) | ((v as u16) << 15);
+register! {
+    DISPCNT(u16) {
+        bg_mode @ 0, 0x7;
+        reserved_for_bios @ 3;
+        display_frame_select @ 4;
+        hblank_interval_free @ 5;
+        obj_mapping_1d @ 6;
+        forced_blank @ 7;
+        default_enable_bits @ 8, 0x1f;
+        window_0_display @ 13;
+        window_1_display @ 14;
+        obj_window_display @ 15;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct DISPSTAT(pub u16);
-impl DISPSTAT {
-    #[inline(always)]
-    pub fn vblank(self) -> bool {
-        (self.0 >> 0) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_vblank(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 0)) | ((v as u16) << 0);
-    }
-    #[inline(always)]
-    pub fn hblank(self) -> bool {
-        (self.0 >> 1) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_hblank(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 1)) | ((v as u16) << 1);
-    }
-    #[inline(always)]
-    pub fn vcounter(self) -> bool {
-        (self.0 >> 2) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_vcounter(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 2)) | ((v as u16) << 2);
-    }
-    #[inline(always)]
-    pub fn vblank_irq_enable(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_vblank_irq_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn hblank_irq_enable(self) -> bool {
-        (self.0 >> 4) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_hblank_irq_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 4)) | ((v as u16) << 4);
-    }
-    #[inline(always)]
-    pub fn vcounter_irq_enable(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_vcounter_irq_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 6) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 6)) | ((v & 0x3) << 6);
-    }
-    #[inline(always)]
-    pub fn vcount_setting(self) -> u16 {
-        (self.0 >> 8) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_vcount_setting(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 8)) | ((v & 0xff) << 8);
+register! {
+    DISPSTAT(u16) {
+        vblank, set_vblank @ 0;
+        hblank, set_hblank @ 1;
+        vcounter, set_vcounter @ 2;
+        vblank_irq_enable @ 3;
+        hblank_irq_enable @ 4;
+        vcounter_irq_enable @ 5;
+        not_used, set_not_used @ 6, 0x3;
+        vcount_setting @ 8, 0xff;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BGCNT(pub u16);
-impl BGCNT {
-    #[inline(always)]
-    pub fn priority(self) -> u16 {
-        (self.0 >> 0) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_priority(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 0)) | ((v & 0x3) << 0);
-    }
-    #[inline(always)]
-    pub fn character_base_block(self) -> u16 {
-        (self.0 >> 2) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_character_base_block(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 2)) | ((v & 0x3) << 2);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 4) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 4)) | ((v & 0x3) << 4);
-    }
-    #[inline(always)]
-    pub fn mosaic(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_mosaic(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u16) << 6);
-    }
-    #[inline(always)]
-    pub fn color_mode_8bpp(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_color_mode_8bpp(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn screen_base_block(self) -> u16 {
-        (self.0 >> 8) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_screen_base_block(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 8)) | ((v & 0x1f) << 8);
-    }
-    #[inline(always)]
-    pub fn affine_wrap(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_affine_wrap(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn screen_size(self) -> u16 {
-        (self.0 >> 14) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_screen_size(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 14)) | ((v & 0x3) << 14);
+register! {
+    BGCNT(u16) {
+        priority @ 0, 0x3;
+        character_base_block, set_character_base_block @ 2, 0x3;
+        not_used, set_not_used @ 4, 0x3;
+        mosaic, set_mosaic @ 6;
+        color_mode_8bpp, set_color_mode_8bpp @ 7;
+        screen_base_block, set_screen_base_block @ 8, 0x1f;
+        affine_wrap @ 13;
+        screen_size, set_screen_size @ 14, 0x3;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BGOFS(pub u16);
-impl BGOFS {
-    #[inline(always)]
-    pub fn offset(self) -> u16 {
-        (self.0 >> 0) & 0x1ff
-    }
-    #[inline(always)]
-    pub fn set_offset(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1ff << 0)) | ((v & 0x1ff) << 0);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 9) & 0x7f
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7f << 9)) | ((v & 0x7f) << 9);
+register! {
+    BGOFS(u16) {
+        offset @ 0, 0x1ff;
+        not_used, set_not_used @ 9, 0x7f;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BGAFF(pub u16);
-impl BGAFF {
-    #[inline(always)]
-    pub fn fraction(self) -> u16 {
-        (self.0 >> 0) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_fraction(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 0)) | ((v & 0xff) << 0);
-    }
-    #[inline(always)]
-    pub fn integer(self) -> u16 {
-        (self.0 >> 8) & 0x7f
-    }
-    #[inline(always)]
-    pub fn set_integer(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7f << 8)) | ((v & 0x7f) << 8);
-    }
-    #[inline(always)]
-    pub fn sign(self) -> bool {
-        (self.0 >> 15) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_sign(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 15)) | ((v as u16) << 15);
+register! {
+    BGAFF(u16) {
+        fraction @ 0, 0xff;
+        integer @ 8, 0x7f;
+        sign @ 15;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct WINH(pub u16);
-impl WINH {
-    #[inline(always)]
-    pub fn x2(self) -> u16 {
-        (self.0 >> 0) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_x2(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 0)) | ((v & 0xff) << 0);
-    }
-    #[inline(always)]
-    pub fn x1(self) -> u16 {
-        (self.0 >> 8) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_x1(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 8)) | ((v & 0xff) << 8);
+register! {
+    WINH(u16) {
+        x2 @ 0, 0xff;
+        x1 @ 8, 0xff;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct WINV(pub u16);
-impl WINV {
-    #[inline(always)]
-    pub fn y2(self) -> u16 {
-        (self.0 >> 0) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_y2(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 0)) | ((v & 0xff) << 0);
-    }
-    #[inline(always)]
-    pub fn y1(self) -> u16 {
-        (self.0 >> 8) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_y1(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xff << 8)) | ((v & 0xff) << 8);
+register! {
+    WINV(u16) {
+        y2 @ 0, 0xff;
+        y1 @ 8, 0xff;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct WININ(pub u16);
-impl WININ {
-    #[inline(always)]
-    pub fn window_0_enable_bits(self) -> u16 {
-        (self.0 >> 0) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_window_0_enable_bits(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 0)) | ((v & 0x1f) << 0);
-    }
-    #[inline(always)]
-    pub fn window_0_color_special_effect(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_window_0_color_special_effect(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn not_used_0(self) -> u16 {
-        (self.0 >> 6) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used_0(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 6)) | ((v & 0x3) << 6);
-    }
-    #[inline(always)]
-    pub fn window_1_enable_bits(self) -> u16 {
-        (self.0 >> 8) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_window_1_enable_bits(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 8)) | ((v & 0x1f) << 8);
-    }
-    #[inline(always)]
-    pub fn window_1_color_special_effect(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_window_1_color_special_effect(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn not_used_1(self) -> u16 {
-        (self.0 >> 14) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used_1(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 14)) | ((v & 0x3) << 14);
+register! {
+    WININ(u16) {
+        window_0_enable_bits @ 0, 0x1f;
+        window_0_color_special_effect @ 5;
+        not_used_0 @ 6, 0x3;
+        window_1_enable_bits @ 8, 0x1f;
+        window_1_color_special_effect @ 13;
+        not_used_1 @ 14, 0x3;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct WINOUT(pub u16);
-impl WINOUT {
-    #[inline(always)]
-    pub fn outside_enable_bits(self) -> u16 {
-        (self.0 >> 0) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_outside_enable_bits(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 0)) | ((v & 0x1f) << 0);
-    }
-    #[inline(always)]
-    pub fn outside_color_special_effect(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_outside_color_special_effect(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn not_used_outside(self) -> u16 {
-        (self.0 >> 6) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used_outside(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 6)) | ((v & 0x3) << 6);
-    }
-    #[inline(always)]
-    pub fn obj_window_enable_bits(self) -> u16 {
-        (self.0 >> 8) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_obj_window_enable_bits(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 8)) | ((v & 0x1f) << 8);
-    }
-    #[inline(always)]
-    pub fn obj_window_color_special_effect(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_obj_window_color_special_effect(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn not_used_obj(self) -> u16 {
-        (self.0 >> 14) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used_obj(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 14)) | ((v & 0x3) << 14);
+register! {
+    WINOUT(u16) {
+        outside_enable_bits @ 0, 0x1f;
+        outside_color_special_effect @ 5;
+        not_used_outside @ 6, 0x3;
+        obj_window_enable_bits @ 8, 0x1f;
+        obj_window_color_special_effect @ 13;
+        not_used_obj @ 14, 0x3;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct MOSAIC(pub u16);
-impl MOSAIC {
-    #[inline(always)]
-    pub fn bg_mosiac_h_size(self) -> u16 {
-        (self.0 >> 0) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_bg_mosiac_h_size(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 0)) | ((v & 0xf) << 0);
-    }
-    #[inline(always)]
-    pub fn bg_mosiac_v_size(self) -> u16 {
-        (self.0 >> 4) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_bg_mosiac_v_size(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 4)) | ((v & 0xf) << 4);
-    }
-    #[inline(always)]
-    pub fn obj_mosiac_h_size(self) -> u16 {
-        (self.0 >> 8) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_obj_mosiac_h_size(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 8)) | ((v & 0xf) << 8);
-    }
-    #[inline(always)]
-    pub fn obj_mosiac_v_size(self) -> u16 {
-        (self.0 >> 12) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_obj_mosiac_v_size(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 12)) | ((v & 0xf) << 12);
+register! {
+    MOSAIC(u16) {
+        bg_mosiac_h_size, set_bg_mosiac_h_size @ 0, 0xf;
+        bg_mosiac_v_size, set_bg_mosiac_v_size @ 4, 0xf;
+        obj_mosiac_h_size @ 8, 0xf;
+        obj_mosiac_v_size @ 12, 0xf;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BLDCNT(pub u16);
-impl BLDCNT {
-    #[inline(always)]
-    pub fn bg0_1st_target_pixel(self) -> bool {
-        (self.0 >> 0) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg0_1st_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 0)) | ((v as u16) << 0);
-    }
-    #[inline(always)]
-    pub fn bg1_1st_target_pixel(self) -> bool {
-        (self.0 >> 1) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg1_1st_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 1)) | ((v as u16) << 1);
-    }
-    #[inline(always)]
-    pub fn bg2_1st_target_pixel(self) -> bool {
-        (self.0 >> 2) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg2_1st_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 2)) | ((v as u16) << 2);
-    }
-    #[inline(always)]
-    pub fn bg3_1st_target_pixel(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg3_1st_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn obj_1st_target_pixel(self) -> bool {
-        (self.0 >> 4) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_obj_1st_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 4)) | ((v as u16) << 4);
-    }
-    #[inline(always)]
-    pub fn bd_1st_target_pixel(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bd_1st_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn blend_mode(self) -> u16 {
-        (self.0 >> 6) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_blend_mode(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 6)) | ((v & 0x3) << 6);
-    }
-    #[inline(always)]
-    pub fn bg0_2nd_target_pixel(self) -> bool {
-        (self.0 >> 8) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg0_2nd_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 8)) | ((v as u16) << 8);
-    }
-    #[inline(always)]
-    pub fn bg1_2nd_target_pixel(self) -> bool {
-        (self.0 >> 9) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg1_2nd_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 9)) | ((v as u16) << 9);
-    }
-    #[inline(always)]
-    pub fn bg2_2nd_target_pixel(self) -> bool {
-        (self.0 >> 10) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg2_2nd_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 10)) | ((v as u16) << 10);
-    }
-    #[inline(always)]
-    pub fn bg3_2nd_target_pixel(self) -> bool {
-        (self.0 >> 11) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bg3_2nd_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 11)) | ((v as u16) << 11);
-    }
-    #[inline(always)]
-    pub fn obj_2nd_target_pixel(self) -> bool {
-        (self.0 >> 12) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_obj_2nd_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 12)) | ((v as u16) << 12);
-    }
-    #[inline(always)]
-    pub fn bd_2nd_target_pixel(self) -> bool {
-        (self.0 >> 13) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_bd_2nd_target_pixel(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 13)) | ((v as u16) << 13);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 14) & 0x3
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3 << 14)) | ((v & 0x3) << 14);
+register! {
+    BLDCNT(u16) {
+        bg0_1st_target_pixel @ 0;
+        bg1_1st_target_pixel @ 1;
+        bg2_1st_target_pixel @ 2;
+        bg3_1st_target_pixel @ 3;
+        obj_1st_target_pixel @ 4;
+        bd_1st_target_pixel @ 5;
+        blend_mode @ 6, 0x3;
+        bg0_2nd_target_pixel @ 8;
+        bg1_2nd_target_pixel @ 9;
+        bg2_2nd_target_pixel @ 10;
+        bg3_2nd_target_pixel @ 11;
+        obj_2nd_target_pixel @ 12;
+        bd_2nd_target_pixel @ 13;
+        not_used, set_not_used @ 14, 0x3;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BLDALPHA(pub u16);
-impl BLDALPHA {
-    #[inline(always)]
-    pub fn eva_coefficient(self) -> u16 {
-        (self.0 >> 0) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_eva_coefficient(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 0)) | ((v & 0x1f) << 0);
-    }
-    #[inline(always)]
-    pub fn not_used_5_7(self) -> u16 {
-        (self.0 >> 5) & 0x7
-    }
-    #[inline(always)]
-    pub fn set_not_used_5_7(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7 << 5)) | ((v & 0x7) << 5);
-    }
-    #[inline(always)]
-    pub fn evb_coefficient(self) -> u16 {
-        (self.0 >> 8) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_evb_coefficient(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 8)) | ((v & 0x1f) << 8);
-    }
-    #[inline(always)]
-    pub fn not_used_13_15(self) -> u16 {
-        (self.0 >> 13) & 0x7
-    }
-    #[inline(always)]
-    pub fn set_not_used_13_15(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7 << 13)) | ((v & 0x7) << 13);
+register! {
+    BLDALPHA(u16) {
+        eva_coefficient @ 0, 0x1f;
+        not_used_5_7 @ 5, 0x7;
+        evb_coefficient @ 8, 0x1f;
+        not_used_13_15 @ 13, 0x7;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BLDY(pub u16);
-impl BLDY {
-    #[inline(always)]
-    pub fn evy_coefficient(self) -> u16 {
-        (self.0 >> 0) & 0x1f
-    }
-    #[inline(always)]
-    pub fn set_evy_coefficient(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x1f << 0)) | ((v & 0x1f) << 0);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 5) & 0x7ff
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x7ff << 5)) | ((v & 0x7ff) << 5);
+register! {
+    BLDY(u16) {
+        evy_coefficient @ 0, 0x1f;
+        not_used, set_not_used @ 5, 0x7ff;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct KEYINPUT(pub u16);
-impl KEYINPUT {
-    #[inline(always)]
-    pub fn a(self) -> bool {
-        (self.0 >> 0) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_a(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 0)) | ((v as u16) << 0);
-    }
-    #[inline(always)]
-    pub fn b(self) -> bool {
-        (self.0 >> 1) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_b(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 1)) | ((v as u16) << 1);
-    }
-    #[inline(always)]
-    pub fn select(self) -> bool {
-        (self.0 >> 2) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_select(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 2)) | ((v as u16) << 2);
-    }
-    #[inline(always)]
-    pub fn start(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_start(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn right(self) -> bool {
-        (self.0 >> 4) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_right(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 4)) | ((v as u16) << 4);
-    }
-    #[inline(always)]
-    pub fn left(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_left(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn up(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_up(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u16) << 6);
-    }
-    #[inline(always)]
-    pub fn down(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_down(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn r(self) -> bool {
-        (self.0 >> 8) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_r(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 8)) | ((v as u16) << 8);
-    }
-    #[inline(always)]
-    pub fn l(self) -> bool {
-        (self.0 >> 9) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_l(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 9)) | ((v as u16) << 9);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 10) & 0x3f
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0x3f << 10)) | ((v & 0x3f) << 10);
+register! {
+    KEYINPUT(u16) {
+        a, set_a @ 0;
+        b, set_b @ 1;
+        select, set_select @ 2;
+        start, set_start @ 3;
+        right, set_right @ 4;
+        left, set_left @ 5;
+        up, set_up @ 6;
+        down, set_down @ 7;
+        r, set_r @ 8;
+        l, set_l @ 9;
+        not_used, set_not_used @ 10, 0x3f;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct KEYCNT(pub u16);
-impl KEYCNT {
-    #[inline(always)]
-    pub fn a(self) -> bool {
-        (self.0 >> 0) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_a(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 0)) | ((v as u16) << 0);
-    }
-    #[inline(always)]
-    pub fn b(self) -> bool {
-        (self.0 >> 1) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_b(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 1)) | ((v as u16) << 1);
-    }
-    #[inline(always)]
-    pub fn select(self) -> bool {
-        (self.0 >> 2) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_select(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 2)) | ((v as u16) << 2);
-    }
-    #[inline(always)]
-    pub fn start(self) -> bool {
-        (self.0 >> 3) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_start(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 3)) | ((v as u16) << 3);
-    }
-    #[inline(always)]
-    pub fn right(self) -> bool {
-        (self.0 >> 4) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_right(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 4)) | ((v as u16) << 4);
-    }
-    #[inline(always)]
-    pub fn left(self) -> bool {
-        (self.0 >> 5) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_left(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 5)) | ((v as u16) << 5);
-    }
-    #[inline(always)]
-    pub fn up(self) -> bool {
-        (self.0 >> 6) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_up(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 6)) | ((v as u16) << 6);
-    }
-    #[inline(always)]
-    pub fn down(self) -> bool {
-        (self.0 >> 7) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_down(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 7)) | ((v as u16) << 7);
-    }
-    #[inline(always)]
-    pub fn r(self) -> bool {
-        (self.0 >> 8) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_r(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 8)) | ((v as u16) << 8);
-    }
-    #[inline(always)]
-    pub fn l(self) -> bool {
-        (self.0 >> 9) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_l(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 9)) | ((v as u16) << 9);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u16 {
-        (self.0 >> 10) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u16) {
-        self.0 = (self.0 & !(0xf << 10)) | ((v & 0xf) << 10);
-    }
-    #[inline(always)]
-    pub fn irq_enable(self) -> bool {
-        (self.0 >> 14) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_irq_enable(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 14)) | ((v as u16) << 14);
-    }
-    #[inline(always)]
-    pub fn irq_condition(self) -> bool {
-        (self.0 >> 15) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_irq_condition(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 15)) | ((v as u16) << 15);
+register! {
+    KEYCNT(u16) {
+        a, set_a @ 0;
+        b, set_b @ 1;
+        select, set_select @ 2;
+        start, set_start @ 3;
+        right, set_right @ 4;
+        left, set_left @ 5;
+        up, set_up @ 6;
+        down, set_down @ 7;
+        r, set_r @ 8;
+        l, set_l @ 9;
+        not_used, set_not_used @ 10, 0xf;
+        irq_enable @ 14;
+        irq_condition @ 15;
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct BGREF(pub u32);
-impl BGREF {
-    #[inline(always)]
-    pub fn fraction(self) -> u32 {
-        (self.0 >> 0) & 0xff
-    }
-    #[inline(always)]
-    pub fn set_fraction(&mut self, v: u32) {
-        self.0 = (self.0 & !(0xff << 0)) | ((v & 0xff) << 0);
-    }
-    #[inline(always)]
-    pub fn integer(self) -> u32 {
-        (self.0 >> 8) & 0x7ffff
-    }
-    #[inline(always)]
-    pub fn set_integer(&mut self, v: u32) {
-        self.0 = (self.0 & !(0x7ffff << 8)) | ((v & 0x7ffff) << 8);
-    }
-    #[inline(always)]
-    pub fn sign(self) -> bool {
-        (self.0 >> 27) & 1 != 0
-    }
-    #[inline(always)]
-    pub fn set_sign(&mut self, v: bool) {
-        self.0 = (self.0 & !(1 << 27)) | ((v as u32) << 27);
-    }
-    #[inline(always)]
-    pub fn not_used(self) -> u32 {
-        (self.0 >> 28) & 0xf
-    }
-    #[inline(always)]
-    pub fn set_not_used(&mut self, v: u32) {
-        self.0 = (self.0 & !(0xf << 28)) | ((v & 0xf) << 28);
+register! {
+    BGREF(u32) {
+        fraction @ 0, 0xff;
+        integer @ 8, 0x7ffff;
+        sign @ 27;
+        not_used, set_not_used @ 28, 0xf;
     }
 }
 
@@ -1612,11 +412,13 @@ gba_reg16!(
 // ---- storage_chip.nim ----
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum StorageType { stEEPROM, stSRAM, stFLASH, stFLASH512, stFLASH1M, stNone }
 }
 pub use StorageType::*;
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum FlashStateFlag {
         fsReady, fsCmd1, fsCmd2, fsIdentification, fsPrepareWrite, fsPrepareErase, fsSetBank,
     }
@@ -1659,7 +461,7 @@ pub struct Pipeline {
 /// Nim `StorageObj` / `Storage` and its subtypes: the base fields, then the
 /// subtype's own in `kind`. Sets (`candidates`, `Flash.state`,
 /// `EEPROM.state`) are bit masks, bit = ordinal.
-/// PORT: `rtc {.cursor.}: RTC` pointed at `gba.bus.gpio.rtc`, the only RTC
+/// `rtc {.cursor.}: RTC` pointed at `gba.bus.gpio.rtc`, the only RTC
 /// there is; here it is a flag, true where Nim's ref is non-nil. Reach the
 /// clock through `gba.bus.gpio.rtc`.
 #[derive(Clone, Default)]
@@ -1679,20 +481,17 @@ pub struct Storage {
     pub kind: StorageKind,
 }
 
-/// PORT: `SRAM` and `NoBackup` have no fields of their own, so they are unit
-/// variants. `Base` is a bare `Storage` (its `[]` quits).
+/// The chip behind a `Storage`; `NoBackup` until new_storage picks one.
 #[derive(Clone, Default)]
 pub enum StorageKind {
-    #[default]
-    Base,
     Sram,
+    #[default]
     NoBackup,
     Pending(PendingStorage),
     Flash(Flash),
     Eeprom(EEPROM),
 }
 
-/// PORT: `gba_ref` is gone (PORTING.md rule 3).
 #[derive(Clone, Default)]
 pub struct PendingStorage {
     pub sram_reads: isize,
@@ -1708,6 +507,7 @@ pub struct Flash {
 }
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum EepromStateFlag {
         esReady, esRead, esReadIgnore, esWrite, esAddress, esWriteFinalBit,
         esLockAddress, esCmd1, esCmd2, esIdentification, esPrepareWrite, esPrepareErase, esSetBank,
@@ -1716,6 +516,7 @@ nim_enum! {
 pub use EepromStateFlag::*;
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum EepromSize { eeprom4k, eeprom64k }
 }
 pub use EepromSize::*;
@@ -1726,7 +527,6 @@ pub struct EepromBuffer {
     pub value: u64,
 }
 
-/// PORT: `gba_ref` is gone (PORTING.md rule 3).
 #[derive(Clone, Default)]
 pub struct EEPROM {
     pub eeprom_size: Option<EepromSize>,
@@ -1774,11 +574,6 @@ storage_accessors! {
 }
 
 impl Storage {
-    /// Nim `st of SRAM`.
-    #[inline]
-    pub fn is_sram(&self) -> bool {
-        matches!(self.kind, StorageKind::Sram)
-    }
     /// Nim `st of NoBackup`.
     #[inline]
     pub fn is_no_backup(&self) -> bool {
@@ -1839,13 +634,14 @@ pub struct Timer {
 // ---- Serial (gba.nim, serial.nim) ----
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum SioMode { smNormal8, smNormal32, smMulti, smUart, smGeneralPurpose, smJoyBus }
 }
 pub use SioMode::*;
 
 /// Nim `SioDriver = ref object of RootObj` and its subtypes (serial.nim).
 /// None has fields; `kind` picks the methods.
-/// PORT: link.nim's `LockstepSioDriver` and netcore.nim's `RemoteSioDriver`
+/// Link.nim's `LockstepSioDriver` and netcore.nim's `RemoteSioDriver`
 /// are the `Lockstep` / `Remote` kinds; their `link` / `core` refs are
 /// `Serial.travel` (see the top of link.rs).
 #[derive(Clone, Default)]
@@ -1868,7 +664,7 @@ pub enum SioDriverKind {
     Remote,
 }
 
-/// PORT: no Nim counterpart. The link object a core's driver refers to,
+/// The link object a core's driver refers to,
 /// carried by the core while it runs (link.rs `run_core`, netcore.rs
 /// `run_core`); empty at rest. Never cloned with the machine.
 #[derive(Default)]
@@ -1899,21 +695,14 @@ pub struct Serial {
     pub joy_recv: u32,
     pub joy_trans: u32,
     pub joystat: u16,
-    /// PORT: see SioTravel.
     pub travel: SioTravel,
 }
 
 // ---- DMA ----
 
 nim_enum! {
-    pub enum DmaStartTiming { dmaImmediate = 0, dmaVBlank = 1, dmaHBlank = 2, dmaSpecial = 3 }
+    pub enum DmaStartTiming { Immediate = 0, VBlank = 1, HBlank = 2, Special = 3 }
 }
-pub use DmaStartTiming::*;
-
-nim_enum! {
-    pub enum DmaAddressControl { dmaIncrement = 0, dmaDecrement = 1, dmaFixed = 2, dmaIncrementReload = 3 }
-}
-pub use DmaAddressControl::*;
 
 #[derive(Clone, Default)]
 pub struct DMA {
@@ -1944,6 +733,7 @@ pub struct DMA {
 // ---- RTC, GPIO ----
 
 nim_enum! {
+    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum RtcState { rtcWaiting, rtcCommand, rtcReading, rtcWriting, rtcDone }
 }
 pub use RtcState::*;
@@ -1993,7 +783,7 @@ pub struct GPIO {
 
 // ---- Bus ----
 
-/// PORT: which buffer Nim's `Bus.fetch_ptr` points at (the page's backing
+/// Which buffer Nim's `Bus.fetch_ptr` points at (the page's backing
 /// store when the fetch cache was installed). Read it with `fetch_buf(gba)`.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum FetchBuf {
@@ -2005,7 +795,7 @@ pub enum FetchBuf {
     Rom,
 }
 
-/// PORT: three raw pointers of Nim's Bus are gone:
+/// Three raw pointers of Nim's Bus are gone:
 /// - `sched` (a second name for `gba.scheduler`): write `gba.scheduler`.
 /// - `ew_ptr`: the board WRAM, or with `ewram_off` the chip WRAM
 ///   (update_waitcnt sets both together): use `ew_buf(&gba.bus)` /
@@ -2170,16 +960,15 @@ impl Gba {
 
 nim_enum! {
     pub enum WLInstrKind {
-        wlLongBranchLink, wlUnconditionalBranch, wlSoftwareInterrupt,
-        wlConditionalBranch, wlMultipleLoadStore, wlPushPopRegisters,
-        wlAddOffsetToStackPointer, wlLoadAddress, wlSpRelativeLoadStore,
-        wlLoadStoreHalfword, wlLoadStoreImmediateOffset, wlLoadStoreSignExtended,
-        wlLoadStoreRegisterOffset, wlPcRelativeLoad, wlHighRegBranchExchange,
-        wlAluOperations, wlMoveCompareAddSubtract, wlAddSubtract,
-        wlMoveShiftedRegister, wlUnimplemented,
+        LongBranchLink, UnconditionalBranch, SoftwareInterrupt,
+        ConditionalBranch, MultipleLoadStore, PushPopRegisters,
+        AddOffsetToStackPointer, LoadAddress, SpRelativeLoadStore,
+        LoadStoreHalfword, LoadStoreImmediateOffset, LoadStoreSignExtended,
+        LoadStoreRegisterOffset, PcRelativeLoad, HighRegBranchExchange,
+        AluOperations, MoveCompareAddSubtract, AddSubtract,
+        MoveShiftedRegister, Unimplemented,
     }
 }
-pub use WLInstrKind::*;
 
 /// Nim `WLTables = ref object`, owned by `CPU.wlt`.
 #[derive(Clone)]
@@ -2364,13 +1153,12 @@ nim_enum! {
 pub use ArmAluOp::*;
 
 nim_enum! {
-    pub enum MulFlavor { mfShort, mfLongSigned, mfLongUnsigned }
+    pub enum MulFlavor { Short, LongSigned, LongUnsigned }
 }
-pub use MulFlavor::*;
 
-/// An entry of `armLut` (arm/lut.rs): Nim `proc(cpu: CPU; instr: uint32)`.
+/// An entry of `ARM_LUT` (arm/lut.rs): Nim `proc(cpu: CPU; instr: uint32)`.
 pub type ArmHandler = fn(&mut Gba, u32);
-/// An entry of `thumbLut` (thumb/thumb_lut.rs).
+/// An entry of `THUMB_LUT` (thumb/thumb_lut.rs).
 pub type ThumbHandler = fn(&mut Gba, u32);
 
 // ---- PPU ----
@@ -2391,7 +1179,7 @@ pub struct Sprite {
     pub aff_param: i16,
 }
 
-/// PORT: Nim reads OAM as `ptr UncheckedArray[Sprite]` over the byte buffer
+/// Nim reads OAM as `ptr UncheckedArray[Sprite]` over the byte buffer
 /// (ppu.sprites_ptr, contention.nim); this is entry `i` of such a view.
 #[inline(always)]
 pub fn sprite_at(oam: &[u8], i: usize) -> Sprite {
@@ -2990,9 +1778,8 @@ pub struct GsBonSampler {
 }
 
 nim_enum! {
-    pub enum GsRevModel { grmParsedShift }
+    pub enum GsRevModel { ParsedShift }
 }
-pub use GsRevModel::*;
 
 /// Nim `GsBonHle = ref object`, held as `gba.gs_bon: Option<Box<GsBonHle>>`.
 #[derive(Clone, Default)]
@@ -3043,11 +1830,8 @@ pub struct Cartridge {
 
 // ---- The machine ----
 
-/// Nim `GBA = ref object of EmuObj`. PORT: `EmuObj` has no fields, so there
-/// is no `base`; its methods (`run_until_frame`, `toggle_sync`) are plain
-/// fns in gba.rs. Every component is owned by value and is never nil: Nim's
-/// `gba.<component> != nil` is `true` (post_init has run). The exceptions
-/// are the optional HLEs and the cheat engine, as in Nim.
+/// The machine. Every component is owned by value and is never nil; the
+/// exceptions are the optional HLEs and the cheat engine.
 #[derive(Clone, Default)]
 pub struct Gba {
     /// Called before each instruction when the `trace_hook` feature is on
@@ -3084,10 +1868,9 @@ pub struct Gba {
     pub dma: DMA,
     pub serial: Serial,
     pub cheats: Option<Box<crate::common::cheats::CheatEngine>>,
-    // PORT: `cheat_hooks: MemHooks` omitted: its closures capture the machine.
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
-    // PORT: the front ends' ReplayMute (online_link.nim mute_replays wraps
+    // the front ends' ReplayMute (online_link.nim mute_replays wraps
     // scheduler.dispatch, which holds no closure here): while set, an APU
     // sample leaves the audio queue alone. Set only by a rollback session
     // with `mute_replays` (gba/rollback.rs), for its replays. Not saved.
@@ -3128,7 +1911,7 @@ impl SchedHost for Gba {
     }
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
-        // PORT: online_link.nim mute_replays' dispatch wrapper.
+        // online_link.nim mute_replays' dispatch wrapper.
         if kind == etAPUSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;
@@ -3163,65 +1946,30 @@ impl Gba {
 // fetches without making them.
 #[cfg(feature = "cpu_testbus")]
 thread_local! {
-    // PORT: the driver's machine global (gbaref) is the hooks' first parameter.
+    // the driver's machine global (gbaref) is the hooks' first parameter.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gba_testbus_read: core::cell::Cell<Option<fn(&mut Gba, isize, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gba_testbus_write: core::cell::Cell<Option<fn(&mut Gba, isize, u32, u32)>> = const { core::cell::Cell::new(None) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gba_testbus_peek: core::cell::Cell<Option<fn(&mut Gba, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gba_testbus_idle: core::cell::Cell<Option<fn(&mut Gba, isize)>> = const { core::cell::Cell::new(None) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gba_testbus_refill: core::cell::Cell<Option<fn(&mut Gba)>> = const { core::cell::Cell::new(None) };
 }
 
-// ---- Sprite accessor procs (gba.nim, before `include ppu`) ----
-
-#[inline(always)]
-pub fn obj_shape(s: Sprite) -> u32 {
-    bits_range(s.attr0, 14, 15) as u32
-}
-#[inline(always)]
-pub fn color_mode_8bpp(s: Sprite) -> bool {
-    bit(s.attr0, 13)
-}
-#[inline(always)]
-pub fn obj_mode(s: Sprite) -> u32 {
-    bits_range(s.attr0, 10, 11) as u32
-}
-#[inline(always)]
-pub fn attr0_bit_9(s: Sprite) -> bool {
-    bit(s.attr0, 9)
-}
-#[inline(always)]
-pub fn affine(s: Sprite) -> bool {
-    bit(s.attr0, 8)
-}
-#[inline(always)]
-pub fn affine_mode(s: Sprite) -> u32 {
-    bits_range(s.attr0, 8, 9) as u32
-}
-#[inline(always)]
-pub fn y_coord(s: Sprite) -> u32 {
-    bits_range(s.attr0, 0, 7) as u32
-}
-#[inline(always)]
-pub fn obj_size(s: Sprite) -> u32 {
-    bits_range(s.attr1, 14, 15) as u32
-}
-#[inline(always)]
-pub fn attr1_bits_9_13(s: Sprite) -> isize {
-    bits_range(s.attr1, 9, 13) as isize
-}
-#[inline(always)]
-pub fn x_coord(s: Sprite) -> u32 {
-    bits_range(s.attr1, 0, 8) as u32
-}
-#[inline(always)]
-pub fn tile_idx(s: Sprite) -> u32 {
-    bits_range(s.attr2, 0, 9) as u32
-}
-#[inline(always)]
-pub fn priority(s: Sprite) -> u32 {
-    bits_range(s.attr2, 10, 11) as u32
-}
-#[inline(always)]
-pub fn palette_bank(s: Sprite) -> u32 {
-    bits_range(s.attr2, 12, 15) as u32
+impl Sprite {
+    #[inline(always)]
+    pub fn obj_shape(self) -> u32 {
+        bits_range(self.attr0, 14, 15) as u32
+    }
+    #[inline(always)]
+    pub fn affine_mode(self) -> u32 {
+        bits_range(self.attr0, 8, 9) as u32
+    }
+    #[inline(always)]
+    pub fn obj_size(self) -> u32 {
+        bits_range(self.attr1, 14, 15) as u32
+    }
 }

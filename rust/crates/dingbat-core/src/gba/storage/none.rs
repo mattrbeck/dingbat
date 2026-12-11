@@ -4,9 +4,9 @@
 use super::*;
 
 impl Gba {
-    pub fn no_backup_storage_read(&mut self, address: u32) -> u8 {
+    pub fn no_backup_storage_read(&self, _address: u32) -> u8 {
         0xFFu8
     }
 
-    pub fn no_backup_storage_write(&mut self, address: u32, value: u8) {}
+    pub fn no_backup_storage_write(&self, _address: u32, _value: u8) {}
 }

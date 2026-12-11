@@ -1,7 +1,7 @@
 use super::*;
 
 impl Mbc {
-    // PORT: Mbc5Rumble (a subtype of Mbc5) shares these procs. `mbc5_of` /
+    // Mbc5Rumble (a subtype of Mbc5) shares these procs. `mbc5_of` /
     // `mbc5_of_ref` reach the Mbc5 fields of either kind, as Nim's `cart: Mbc5`
     // accepts both.
     pub fn mbc5_of(&mut self) -> &mut Mbc5 {
@@ -31,13 +31,8 @@ impl Mbc {
             0x4000..=0x7FFF => {
                 self.rom[self.mbc_rom_bank_offset(self.mbc5_of_ref().rom_bank_num as usize) + mbc_rom_offset(idx)]
             }
-            0xA000..=0xBFFF => {
-                if self.mbc5_of_ref().ram_enabled && self.ram.len() > 0 {
-                    self.ram
-                        [self.mbc_ram_bank_offset(self.mbc5_of_ref().ram_bank_num as usize) + self.mbc_ram_offset(idx)]
-                } else {
-                    0xFFu8
-                }
+            0xA000..=0xBFFF if self.mbc5_of_ref().ram_enabled && !self.ram.is_empty() => {
+                self.ram[self.mbc_ram_bank_offset(self.mbc5_of_ref().ram_bank_num as usize) + self.mbc_ram_offset(idx)]
             }
             _ => 0xFFu8,
         }
@@ -74,13 +69,10 @@ impl Gb {
                 }
             }
             0x6000..=0x7FFF => {}
-            0xA000..=0xBFFF => {
-                if cart.mbc5_of().ram_enabled && cart.ram.len() > 0 {
-                    cart.ram_dirty = true;
-                    let o =
-                        cart.mbc_ram_bank_offset(cart.mbc5_of_ref().ram_bank_num as usize) + cart.mbc_ram_offset(idx);
-                    cart.ram[o] = val;
-                }
+            0xA000..=0xBFFF if cart.mbc5_of().ram_enabled && !cart.ram.is_empty() => {
+                cart.ram_dirty = true;
+                let o = cart.mbc_ram_bank_offset(cart.mbc5_of_ref().ram_bank_num as usize) + cart.mbc_ram_offset(idx);
+                cart.ram[o] = val;
             }
             _ => {}
         }

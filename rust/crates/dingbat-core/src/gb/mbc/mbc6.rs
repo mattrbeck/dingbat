@@ -79,13 +79,12 @@ impl Mbc {
             if self.mbc6_ref().flash_program_hidden {
                 if self.mbc6_ref().flash_write_enabled {
                     let c = self.mbc6();
-                    c.flash_hidden[offset & (MBC6_HIDDEN_LEN - 1)] =
-                        c.flash_hidden[offset & (MBC6_HIDDEN_LEN - 1)] & val;
+                    c.flash_hidden[offset & (MBC6_HIDDEN_LEN - 1)] &= val;
                     self.ram_dirty = true;
                 }
             } else if !mbc6_sector0(offset) || self.mbc6_may_write_sector0() {
                 let c = self.mbc6();
-                c.flash[offset & (MBC6_FLASH_LEN - 1)] = c.flash[offset & (MBC6_FLASH_LEN - 1)] & val;
+                c.flash[offset & (MBC6_FLASH_LEN - 1)] &= val;
                 self.ram_dirty = true;
             }
             if offset as isize == self.mbc6_ref().flash_program_addr {
@@ -193,10 +192,8 @@ impl Mbc {
                             _ => {}
                         }
                     }
-                    0x77 => {
-                        if val == 0x77 && offset == 0x5555 {
-                            self.mbc6().flash_read_mode = MBC6_READ_HIDDEN;
-                        }
+                    0x77 if val == 0x77 && offset == 0x5555 => {
+                        self.mbc6().flash_read_mode = MBC6_READ_HIDDEN;
                     }
                     _ => {}
                 }
@@ -232,12 +229,8 @@ impl Mbc {
                     0xFFu8
                 }
             }
-            0xB000..=0xBFFF => {
-                if self.mbc6_ref().ram_enabled {
-                    self.ram[self.mbc6_ref().ram_bank_b as usize * 0x1000 + (idx - 0xB000) as usize]
-                } else {
-                    0xFFu8
-                }
+            0xB000..=0xBFFF if self.mbc6_ref().ram_enabled => {
+                self.ram[self.mbc6_ref().ram_bank_b as usize * 0x1000 + (idx - 0xB000) as usize]
             }
             _ => 0xFFu8,
         }
@@ -286,12 +279,10 @@ impl Gb {
                     cart.ram[o] = val;
                 }
             }
-            0xB000..=0xBFFF => {
-                if cart.mbc6().ram_enabled {
-                    cart.ram_dirty = true;
-                    let o = cart.mbc6().ram_bank_b as usize * 0x1000 + (idx - 0xB000) as usize;
-                    cart.ram[o] = val;
-                }
+            0xB000..=0xBFFF if cart.mbc6().ram_enabled => {
+                cart.ram_dirty = true;
+                let o = cart.mbc6().ram_bank_b as usize * 0x1000 + (idx - 0xB000) as usize;
+                cart.ram[o] = val;
             }
             _ => {}
         }

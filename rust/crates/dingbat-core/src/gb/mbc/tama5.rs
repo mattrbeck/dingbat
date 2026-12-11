@@ -18,7 +18,7 @@ impl Mbc {
             0x00 => self.tama5().page_reg = self.tama5().page_reg & !0x08u8, // TIMER ENABLE off
             0x01 => {
                 let c = self.tama5();
-                c.page_reg = c.page_reg | 0x08u8; // TIMER ENABLE on...
+                c.page_reg |= 0x08u8; // TIMER ENABLE on...
                 c.rtc_pages[0][0] = 0; // ...and reset seconds
                 c.rtc_pages[0][1] = 0;
             }
@@ -129,21 +129,20 @@ impl Mbc {
 
 impl Gb {
     pub fn tama5_write(&mut self, idx: u16, val: u8) {
+        // Writes to 0x0000-0x7FFF are undocumented.
+        if !(0xA000..=0xBFFF).contains(&idx) {
+            return;
+        }
         let cart = &mut self.cartridge;
-        match idx {
-            0xA000..=0xBFFF => {
-                if (idx & 1) != 0 {
-                    cart.tama5().reg_index = val & 0x0F;
-                } else {
-                    let c = cart.tama5();
-                    c.regs[c.reg_index as usize] = val & 0x0F;
-                    // Registers 0 and 1 act at once; the rest stage until register 7.
-                    if cart.tama5().reg_index == 0x07 {
-                        cart.tama5_execute();
-                    }
-                }
+        if (idx & 1) != 0 {
+            cart.tama5().reg_index = val & 0x0F;
+        } else {
+            let c = cart.tama5();
+            c.regs[c.reg_index as usize] = val & 0x0F;
+            // Registers 0 and 1 act at once; the rest stage until register 7.
+            if cart.tama5().reg_index == 0x07 {
+                cart.tama5_execute();
             }
-            _ => {} // Writes to 0x0000-0x7FFF are undocumented.
         }
     }
 }

@@ -3,18 +3,18 @@ use super::*;
 // Port of mmio.nim.
 
 impl Gba {
-    pub fn new_mmio(&mut self) -> MMIO {
-        let _ = self; // PORT: the `gba` back-reference is gone
-        let mut result = MMIO::default();
-        result.waitcnt = WAITCNT(0);
-        result.memctrl = 0x0D000020u32; // GBATEK, "System Control"
-        result
+    pub fn new_mmio(&self) -> MMIO {
+        MMIO {
+            waitcnt: WAITCNT(0),
+            memctrl: 0x0D000020u32, // GBATEK, "System Control"
+            ..Default::default()
+        }
     }
 }
 
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
-    // PORT: a Nim closure over the machine is a fn that is handed it.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static bdIoReadHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
 }
 
@@ -32,8 +32,8 @@ impl Gba {
         } else {
             IO_OTHER
         };
-        self.bus.io_read = self.bus.io_read | io_class;
-        self.bus.dyn_io = self.bus.dyn_io | io_class;
+        self.bus.io_read |= io_class;
+        self.bus.dyn_io |= io_class;
         #[cfg(feature = "biosdrvtrace")]
         {
             if let Some(h) = bdIoReadHook.with(|c| c.get()) {
@@ -83,6 +83,7 @@ impl Gba {
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
     // tests/biosdrv_probe.nim: every I/O byte write, before it lands
+    #[allow(non_upper_case_globals)] // name used by dingbat-tools
     pub static bdIoHook: core::cell::Cell<Option<fn(&mut Gba, u32, u8)>> = const { core::cell::Cell::new(None) };
 }
 
@@ -101,7 +102,6 @@ impl Gba {
             0x060..=0x0A7 => self.apu_write(io_addr, value),
             0x0B0..=0x0DF => {
                 self.dma_write(io_addr, value);
-                // PORT: dropped when defined(breakirq) / defined(breakwait)
             }
             0x100..=0x10F => self.timer_write(io_addr, value),
             0x120..=0x12B | 0x134..=0x15B => self.serial_write(io_addr, value),
@@ -114,7 +114,7 @@ impl Gba {
             }
             0x300 => {
                 // Bit 0 is set-only: a write of 0 leaves it set.
-                self.mmio.postflg = self.mmio.postflg | (value & 1);
+                self.mmio.postflg |= value & 1;
             }
             0x301 => {
                 // HALTCNT answers only to BIOS code (by r15, the newest fetch)
@@ -149,7 +149,6 @@ impl Gba {
                         self.bus.fetch_page = 0xFFFFFFFFu32;
                         self.bus.fetch_key = 0xFFFFFFFFu32;
                     }
-                    return;
                 }
                 #[cfg(feature = "test_harness")]
                 {

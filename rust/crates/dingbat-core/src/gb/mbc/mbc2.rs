@@ -11,13 +11,7 @@ impl Mbc {
             0x4000..=0x7FFF => {
                 self.rom[self.mbc_rom_bank_offset(self.mbc2_ref().rom_bank as usize) + mbc_rom_offset(idx)]
             }
-            0xA000..=0xBFFF => {
-                if self.mbc2_ref().ram_enabled {
-                    self.ram[self.mbc_ram_offset(idx) % 0x0200] | 0xF0u8
-                } else {
-                    0xFFu8
-                }
-            }
+            0xA000..=0xBFFF if self.mbc2_ref().ram_enabled => self.ram[self.mbc_ram_offset(idx) % 0x0200] | 0xF0u8,
             _ => 0xFFu8,
         }
     }
@@ -43,12 +37,10 @@ impl Gb {
                     }
                 }
             }
-            0xA000..=0xBFFF => {
-                if cart.mbc2().ram_enabled {
-                    cart.ram_dirty = true;
-                    let o = cart.mbc_ram_offset(idx) % 0x0200;
-                    cart.ram[o] = val & 0x0F;
-                }
+            0xA000..=0xBFFF if cart.mbc2().ram_enabled => {
+                cart.ram_dirty = true;
+                let o = cart.mbc_ram_offset(idx) % 0x0200;
+                cart.ram[o] = val & 0x0F;
             }
             _ => {}
         }

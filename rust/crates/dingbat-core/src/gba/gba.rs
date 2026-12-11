@@ -9,34 +9,50 @@ use crate::common::cheats::{MemHooks, cpGBA, new_cheat_engine};
 // buffers (see mp2k.rs).
 #[cfg(feature = "mp2kwav")]
 thread_local! {
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static mp2kWavCapture: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
-    pub static dbgFifoEmpty: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
-    pub static dbgFifoServed: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
-    pub static dbgFifoDrop: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
-    pub static dbgFifoWrites: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static DBG_FIFO_EMPTY: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static DBG_FIFO_SERVED: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static DBG_FIFO_DROP: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
+    pub static DBG_FIFO_WRITES: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
     // Pass placement oracle (DINGBAT_PASSDUMP): FIFO bytes tagged with their DMA
     // source; per pass, the capture index the HLE placed its frame at and the
     // index where the pass's first ring store (kind 0) / the model's slot
     // start (kind 1) left the FIFO.
-    pub static dbgPassStore: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    pub static dbgWatch: std::cell::RefCell<Vec<(u32, isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static DBG_PASS_STORE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    pub static DBG_WATCH: std::cell::RefCell<Vec<(u32, isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgPassPlaced: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgPassReal: std::cell::RefCell<Vec<[isize; 2]>> = const { std::cell::RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgPassInfo: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static realDmaCapture: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgRetrigCount: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookCapIdx: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // HLE capture length (stereo frames) at each mixer hook
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookDmaSrc: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 internal source cursor at each mixer hook
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookDmaSrc2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA2's
-    pub static dbgLatDump: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static DBG_LAT_DUMP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookRing: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) }; // the A half (up to 1584 bytes) as the hook saw it
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookSad: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 source register at each hook
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookSad2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgHookCnt: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // SoundInfo.pcmDmaCounter at each mixer hook
     // Note-on with non-zero SoundChannel.count: did the engine start there
     // (honoured) or at 0 (ignored)? Judged a pass later (apply_pending).
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgStartHonoured: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgStartIgnored: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static dbgStartUnclear: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
@@ -53,21 +69,19 @@ impl Gba {
         self.apu.silent = on;
     }
 
-    // PORT: an uncaught readFile becomes io::Result (PORT_NOTES).
-    pub fn new_storage(&mut self, rom_path: &str) -> std::io::Result<Storage> {
+    pub fn new_storage(&self, rom_path: &str) -> std::io::Result<Storage> {
         // changeFileExt, not "up to the last dot": an extensionless path would
         // otherwise give `<parent>.sav` or `.sav`
         let save_path = crate::gb::mbc::change_file_ext(rom_path, ".sav");
         let content = std::fs::read(rom_path)?;
-        // PORT: dropped when defined(yoshi_eeprom_pin)
         let data = if std::path::Path::new(&save_path).is_file() { std::fs::read(&save_path)? } else { Vec::new() };
         Ok(self.new_storage_from_bytes(&content, &data, &save_path))
     }
 
-    /// PORT: no Nim counterpart. The body of `new_storage` after its two file
+    /// The body of `new_storage` after its two file
     /// reads: `content` is the ROM file, `data` the battery file (empty: none),
     /// `save_path` the path written later (empty: none, the host keeps saves).
-    pub fn new_storage_from_bytes(&mut self, content: &[u8], data: &[u8], save_path: &str) -> Storage {
+    pub fn new_storage_from_bytes(&self, content: &[u8], data: &[u8], save_path: &str) -> Storage {
         let mut t = find_storage_type(content);
         // Several candidate chips: the battery file's size picks one; with no file,
         // the game's save accesses do (storage/pending.nim). A file of no chip's
@@ -75,7 +89,7 @@ impl Gba {
         let candidates = storage_candidates(content);
         let mut pending = false;
         if candidates.count_ones() > 1 {
-            if data.len() == 0 {
+            if data.is_empty() {
                 pending = true;
             } else {
                 let toff = trailer_offset(data.len() as isize);
@@ -107,7 +121,7 @@ impl Gba {
         if pending {
             return result; // no battery file to load
         }
-        if data.len() > 0 {
+        if !data.is_empty() {
             // A trailing RTC record (rtc_calendar.nim "Trailer location") is never
             // chip data, even when it does not decode as a clock.
             let toff = trailer_offset(data.len() as isize);
@@ -153,7 +167,7 @@ pub fn new_gba(
     Ok(result)
 }
 
-/// PORT: no Nim counterpart. `new_gba` for a host with no file system: the
+/// `new_gba` for a host with no file system: the
 /// ROM, BIOS and battery file arrive as bytes, and `bios_path` / `rom_path`
 /// stay empty. Until `post_init` builds the bus and the storage, the BIOS
 /// waits in `gba.bus.bios` and the battery file in `gba.storage.memory`
@@ -239,10 +253,10 @@ impl Gba {
     }
 }
 
-const _: () = assert!(WL_CROSS_PERIOD_MAX < HBLANK_FLAG_DELAY as isize);
+const _: () = assert!(WL_CROSS_PERIOD_MAX < HBLANK_FLAG_DELAY);
 
 impl Gba {
-    pub fn wl_passable(&mut self, kind: EventType) -> bool {
+    pub fn wl_passable(&self, kind: EventType) -> bool {
         let vcount = self.ppu.vcount;
         let st = self.ppu.dispstat;
         match kind {
@@ -251,15 +265,17 @@ impl Gba {
                 // It opens the H-blank / V-blank DMA window. The IRQ windows it books
                 // (IRQ_LAST_WAITS) are only bookings: IrqWindowOpen is not passable, and
                 // the H-blank one lands 31 cycles on (wl_crossable keeps the period under).
-                !(vcount < 160 && self.armed(dmaHBlank)) && !(vcount == 159 && self.armed(dmaVBlank))
+                !(vcount < 160 && self.armed(DmaStartTiming::HBlank))
+                    && !(vcount == 159 && self.armed(DmaStartTiming::VBlank))
             }
             etPPUSetHBlankFlag => {
-                !st.hblank_irq_enable() && (vcount >= 160 || (!self.bus.dma_deferred && !self.armed(dmaHBlank)))
+                !st.hblank_irq_enable()
+                    && (vcount >= 160 || (!self.bus.dma_deferred && !self.armed(DmaStartTiming::HBlank)))
             }
             etHDMARequest => {
                 // defer_dma_request reads the CPU's access only for a deferral or with a
                 // window open; trigger_hdma requests nothing with no channel armed
-                !self.bus.dma_deferred && !self.armed(dmaHBlank)
+                !self.bus.dma_deferred && !self.armed(DmaStartTiming::HBlank)
             }
             etPPUEndHBlank => {
                 // Not lines 160, 227 or 0 (contention and flags change there); no V-count
@@ -282,9 +298,7 @@ impl Gba {
                 }
                 // Its next overflow lands past the iteration (either reload it may take)
                 let reload = core::cmp::max(self.timer.tmd[num], self.timer.tmd_prev[num]);
-                if (0x10000 - reload as isize) * (TIMER_PERIODS[c.frequency() as usize] as isize)
-                    < 2 * WL_CROSS_PERIOD_MAX + 2
-                {
+                if (0x10000 - reload as isize) * TIMER_PERIODS[c.frequency() as usize] < 2 * WL_CROSS_PERIOD_MAX + 2 {
                     return false;
                 }
                 if num <= 1 && (self.apu.sound_enabled || !FIFO_MASTER_RESET) {
@@ -315,8 +329,8 @@ impl Gba {
     /// Nim's `gba_dispatch` returns a closure for the scheduler; this is its body
     /// (`impl SchedHost for Gba` calls it).
     pub fn gba_dispatch(&mut self, kind: EventType) {
-        self.dyn_kinds = self.dyn_kinds | (1u64 << (kind.ord() as u64));
-        self.verdict_kinds = self.verdict_kinds | (1u64 << (kind.ord() as u64));
+        self.dyn_kinds |= 1u64 << (kind.ord() as u64);
+        self.verdict_kinds |= 1u64 << (kind.ord() as u64);
         if kind == etFifoWindow {
             // Changes nothing a program can read (FIFO_DMA_WINDOW), so a waitloop
             // need not count it
@@ -387,25 +401,25 @@ impl Gba {
                     if (self.bus.sync_bits & 4) == 0 && in_access && self.bus.access_write {
                         // A store under way takes effect first; its accessor grants the
                         // burst at its end.
-                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.sync_bits |= 4;
                         self.bus.imm_at = self.bus.access_end;
                         self.bus.imm_post = true;
                     } else if (self.bus.sync_bits & 4) == 0 && in_access {
                         // A load under way reads memory as it was; the CPU's next step at
                         // its end hands over (its internal cycle, run under the burst, or an
                         // ldm's next access).
-                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.sync_bits |= 4;
                         self.bus.imm_at = self.bus.access_end;
                         self.bus.imm_pre = true;
                         let c = (self.bus.access_end - now) as isize + 1;
                         self.scheduler.schedule(c, etDMA);
                     } else if (self.bus.sync_bits & 4) == 0 && at_end && self.bus.access_write {
                         // A store's last cycle: the fetch after it would lose the bus.
-                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.sync_bits |= 4;
                         self.bus.imm_at = now;
                         self.bus.imm_post = true;
                     } else if (self.bus.sync_bits & 4) == 0 && at_end {
-                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.sync_bits |= 4;
                         self.bus.imm_at = now;
                         self.bus.imm_pre = true;
                         self.scheduler.schedule(1, etDMA);
@@ -420,10 +434,10 @@ impl Gba {
                             && !self.cpu.halted()
                             && (self.bus.fetch_page == 0x3 || self.bus.fetch_page == 0x0))
                     {
-                        self.bus.sync_bits = self.bus.sync_bits | 4;
+                        self.bus.sync_bits |= 4;
                         self.scheduler.schedule(1, etDMA);
                     } else {
-                        self.bus.sync_bits = self.bus.sync_bits & !4u8;
+                        self.bus.sync_bits &= !4u8;
                         self.bus.imm_pre = false;
                         self.request_immediate(false);
                     }
@@ -487,20 +501,19 @@ impl Gba {
         }
     }
 
-    // PORT: an uncaught readFile (new_storage) becomes io::Result.
     pub fn post_init(&mut self) -> std::io::Result<()> {
-        // PORT: a machine from new_gba_from_bytes (empty rom_path / bios_path)
+        // a machine from new_gba_from_bytes (empty rom_path / bios_path)
         // holds its battery file in gba.storage.memory and its BIOS in
         // gba.bus.bios until the storage and the bus below replace them; take
-        // them first. With paths this is a no-op and everything runs as in Nim.
-        let from_bytes = self.rom_path.len() == 0;
+        // them first. With paths this is a no-op.
+        let from_bytes = self.rom_path.is_empty();
         let bytes_save = if from_bytes { core::mem::take(&mut self.storage.memory) } else { Vec::new() };
-        let bytes_bios = if self.bios_path.len() == 0 { core::mem::take(&mut self.bus.bios) } else { Vec::new() };
+        let bytes_bios = if self.bios_path.is_empty() { core::mem::take(&mut self.bus.bios) } else { Vec::new() };
         if !self.run_bios {
             self.scheduler.cycles = SKIP_BIOS_PRESCALER_PHASE as CycleCount;
         }
         if from_bytes {
-            // PORT: the ROM file's bytes are the cartridge buffer's first rom_size
+            // the ROM file's bytes are the cartridge buffer's first rom_size
             // (new_cartridge reads the file there).
             let content = self.cartridge.rom[..self.cartridge.rom_size as usize].to_vec();
             self.storage = self.new_storage_from_bytes(&content, &bytes_save, "");
@@ -511,7 +524,7 @@ impl Gba {
         self.mmio = self.new_mmio();
         self.timer = self.new_timer();
         self.keypad = self.new_keypad();
-        if bytes_bios.len() > 0 {
+        if !bytes_bios.is_empty() {
             self.bus = self.new_bus_from_bytes(Some(&bytes_bios));
         } else {
             let bios_path = self.bios_path.clone();
@@ -523,8 +536,6 @@ impl Gba {
         self.apu = self.new_apu();
         self.dma = self.new_dma();
         self.serial = self.new_serial();
-        // PORT: `gba.scheduler.dispatch = gba_dispatch(gba)` and the pump closure
-        // are gone: `impl SchedHost for Gba` calls gba_dispatch and gba_pump.
         self.handle_saves();
         // MP2K HLE: runtime-detected (mp2k.nim); nothing runs unless gba.mp2k_hle
         let m = self.new_mp2k();
@@ -533,7 +544,6 @@ impl Gba {
         // Camelot "Bon" HLE only with -d:gsbon (off by default): its shadow mixer
         // frame-quantizes note attacks, audibly worse on percussion. Consumers
         // nil-check gs_bon, so not creating it is the off-switch.
-        // PORT: dropped when defined(gsbon)
         if !self.run_bios {
             // The state the BIOS leaves at ROM entry: the whole register/RAM diff
             // between a full BIOS boot and a skipped one, the same for every ROM.
@@ -572,7 +582,6 @@ impl Gba {
         ch4_advance_divisor(self);
         let base = self.scheduler.rebase(1023);
         self.rebased += base as i64;
-        // PORT: dropped when defined(switrace)
         self.apu_rebase(base);
         // FIFO transfer stamps and the MP2K HLE's slot hooks are absolute too
         for c in 1..3usize {
@@ -698,10 +707,9 @@ impl Gba {
             self.interrupts.stall_from = 0;
             self.interrupts.stall_to = 0;
         }
-        // PORT: Nim loops over `addr` of the two fields; unrolled.
         for t in [&mut self.interrupts.win_open_at, &mut self.interrupts.win_close_at] {
             if *t != CycleCount::MAX {
-                *t = if *t >= base { *t - base } else { 0 };
+                *t = (*t).saturating_sub(base);
             }
         }
         if self.interrupts.pipe_due >= base {
@@ -728,8 +736,8 @@ impl Gba {
     }
 }
 
-/// PORT: Nim's `gba.cheat_hooks`, six closures over the bus built once and
-/// kept on the machine; here a borrow of the machine for one `apply_ram` call.
+/// The cheat engine's memory hooks: a borrow of the machine for one
+/// `apply_ram` call.
 struct GbaCheatHooks<'a> {
     gba: &'a mut Gba,
 }
@@ -757,10 +765,10 @@ impl<'a> MemHooks for GbaCheatHooks<'a> {
 
 impl Gba {
     pub fn apply_cheats(&mut self) {
-        if self.cheats.is_none() || self.cheats.as_ref().unwrap().cheats.len() == 0 {
+        if self.cheats.is_none() || self.cheats.as_ref().unwrap().cheats.is_empty() {
             return;
         }
-        // PORT: the engine is moved out of the machine for the call (the hooks
+        // the engine is moved out of the machine for the call (the hooks
         // borrow the whole machine) and put back after it.
         let cheats = self.cheats.take();
         cheats.as_deref().unwrap().apply_ram(&mut GbaCheatHooks { gba: &mut *self });

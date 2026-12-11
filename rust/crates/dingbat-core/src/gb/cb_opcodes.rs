@@ -5,7 +5,7 @@ use super::*;
 impl GbCpu {
     pub fn cb_rlc(&mut self, val: u8) -> u8 {
         self.set_fc((val >> 7) != 0);
-        let result = (val << 1) | (val >> 7);
+        let result = val.rotate_left(1);
         self.set_fz(result == 0);
         self.set_fn(false);
         self.set_fh(false);
@@ -14,7 +14,7 @@ impl GbCpu {
 
     pub fn cb_rrc(&mut self, val: u8) -> u8 {
         self.set_fc((val & 1) != 0);
-        let result = (val >> 1) | (val << 7);
+        let result = val.rotate_right(1);
         self.set_fz(result == 0);
         self.set_fn(false);
         self.set_fh(false);

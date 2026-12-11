@@ -44,10 +44,7 @@ impl Gb {
             || (self.m0_source() && (en & 0x08u8) != 0)
             || (self.irq_m1_of() == 1 && (en & 0x10u8) != 0);
         if !self.ppu.old_stat_flag && stat_flag {
-            // PORT: dropped when defined(gb_stat_read_trace), defined(gb_phase_trace),
-            // defined(gb_stat_src_trace)
             self.interrupts.lcd_stat_interrupt = true;
-            // PORT: `or defined(gb_dispatch_trace)` dropped from the condition
             if STAT_DISPATCH_MIN_AGE_DS != 0 {
                 self.ppu.stat_if_dot = self.ppu.cycle_counter;
                 self.ppu.stat_if_ly = self.ppu.ly;
@@ -70,7 +67,6 @@ impl Gb {
         self.lyc_land_left = -1;
         let old = self.lyc_sampled;
         self.lyc_sampled = self.lyc_land_val;
-        // PORT: dropped when defined(gb_stat_read_trace)
         self.lyc_bridge = self.ppu.cycle_counter == self.lyc_sample_step_dot()
             && (CGB_LYC_BRIDGE == 2 || old == self.ppu.irq_ly_of())
             && !(self.ppu.ly == 0u8 && self.ppu.mode_flag() == 1u8);
@@ -110,19 +106,17 @@ impl Gb {
         if self.ppu.stat_write_pending && !(LYC_PARK_OPEN_DMG != 0 && self.lyc_park_open) {
             return 0u8;
         }
-        if CGB_LYC_CMP_LATCH && CGB_LYC_BRIDGE != 0 {
-            if self.lyc_bridge {
-                return 0u8;
-            }
+        if CGB_LYC_CMP_LATCH && CGB_LYC_BRIDGE != 0 && self.lyc_bridge {
+            return 0u8;
         }
         let result = self.ppu.lcd_status & 0x40u8;
-        self.ppu.lcd_status = self.ppu.lcd_status & 0b1011_1111u8;
+        self.ppu.lcd_status &= 0b1011_1111u8;
         result
     }
 
     #[inline]
     pub fn ly_advance_close(&mut self, lyc_en: u8) {
-        self.ppu.lcd_status = self.ppu.lcd_status | lyc_en;
+        self.ppu.lcd_status |= lyc_en;
         self.ppu_handle_stat_interrupt();
     }
 
@@ -134,17 +128,16 @@ impl Gb {
             return;
         }
         let mut m0 = self.ppu.mode_flag() == 0;
-        if STAT_GLITCH_M0_LEAD != 0 && STAT_IRQ_SPLIT {
-            if !m0
-                && self.ppu.mode_flag() == 3
-                && self.ppu.irq_mode == 0u8
-                && self.ppu.cycle_counter >= (self.ppu.irq_chg_dot as i32) + STAT_GLITCH_M0_LEAD as i32
-            {
-                m0 = true;
-            }
+        if STAT_GLITCH_M0_LEAD != 0
+            && STAT_IRQ_SPLIT
+            && !m0
+            && self.ppu.mode_flag() == 3
+            && self.ppu.irq_mode == 0u8
+            && self.ppu.cycle_counter >= (self.ppu.irq_chg_dot as i32) + STAT_GLITCH_M0_LEAD as i32
+        {
+            m0 = true;
         }
         if self.ppu.ly == self.ppu.lyc || m0 || self.ppu.mode_flag() == 1 {
-            // PORT: dropped when defined(gb_stat_read_trace)
             self.interrupts.lcd_stat_interrupt = true;
             self.ppu.old_stat_flag = true;
         }
@@ -208,12 +201,11 @@ impl Gb {
     pub fn ppu_copy_hdma_block(&mut self, in_cpu_cycle: bool, charge_overhead: bool) -> bool {
         let src_base = self.ppu.hdma_src;
         let dst_base = 0x8000u16 | (self.ppu.hdma_dst & 0x1FF0u16);
-        let src_legal = src_base < 0x8000 || (src_base >= 0xA000 && src_base < 0xE000);
+        let src_legal = src_base < 0x8000 || (0xA000..0xE000).contains(&src_base);
         let hold = HDMA_VISIBLE_DOTS != 0 && in_cpu_cycle;
         if hold {
             self.ppu_flush_hdma_bytes();
         }
-        // PORT: Nim's `fp = gb.fifo_ppu` alias is `gb.ppu` here.
         let port = VDMA_M3_PORT != 0 && self.ppu.lcd_enabled() && (self.ppu.mode_flag() >= 2u8 || self.ppu.first_line);
         if VDMA_M3_PORT != 0 {
             if hold {
@@ -222,21 +214,17 @@ impl Gb {
             self.ppu.vdma_copying = port;
         }
         let lead = HDMA_OVERHEAD_LEADS != 0 || (HDMA_BOUNDARY_ACQUIRE != 0 && self.hdma_boundary_grant);
-        if VDMA_OVERHEAD_FREES_BUS != 0 {
-            if lead && charge_overhead {
-                self.ppu_charge_hdma_overhead_cold();
-            }
+        if VDMA_OVERHEAD_FREES_BUS != 0 && lead && charge_overhead {
+            self.ppu_charge_hdma_overhead_cold();
         }
-        // PORT: declared under `when VDMA_OAM_BUS_CAPTURE != 0` in Nim.
+        // declared under `when VDMA_OAM_BUS_CAPTURE != 0` in Nim.
         let mut vdma_bus_was = false;
         if VDMA_OAM_BUS_CAPTURE != 0 {
             vdma_bus_was = self.memory.vdma_bus_hold;
             self.memory.vdma_bus_hold = true;
         }
-        if VDMA_OVERHEAD_FREES_BUS == 0 {
-            if lead && charge_overhead {
-                self.ppu_charge_hdma_overhead_cold();
-            }
+        if VDMA_OVERHEAD_FREES_BUS == 0 && lead && charge_overhead {
+            self.ppu_charge_hdma_overhead_cold();
         }
         // Nim's `copy_bytes` template: `$byte` is the injected loop index the
         // value expression reads.
@@ -254,7 +242,7 @@ impl Gb {
                         if hold {
                             self.ppu.hdma_held[$byte as usize] = val;
                             if lost {
-                                self.ppu.vdma_held_lost = self.ppu.vdma_held_lost | (1u16 << $byte);
+                                self.ppu.vdma_held_lost |= (1u16 << $byte);
                             }
                         } else if !lost {
                             self.write_byte(dst_base + $byte, val);
@@ -298,7 +286,6 @@ impl Gb {
             if VDMA_BUS_RESIDUE != 0 {
                 residue = self.vdma_residue;
                 self.vdma_residue = 0;
-                // PORT: dropped when defined(gb_dma_trace)
             }
             copy_bytes!(byte, if byte == 0 && residue != 0 { (residue - 1) as u8 } else { 0xFFu8 });
         }
@@ -308,18 +295,14 @@ impl Gb {
                 self.ppu.vdma_lost_dot = -1;
             }
         }
-        if VDMA_OVERHEAD_FREES_BUS == 0 {
-            if !lead && charge_overhead {
-                self.ppu_charge_hdma_overhead();
-            }
+        if VDMA_OVERHEAD_FREES_BUS == 0 && !lead && charge_overhead {
+            self.ppu_charge_hdma_overhead();
         }
         if VDMA_OAM_BUS_CAPTURE != 0 {
             self.memory.vdma_bus_hold = vdma_bus_was;
         }
-        if VDMA_OVERHEAD_FREES_BUS != 0 {
-            if !lead && charge_overhead {
-                self.ppu_charge_hdma_overhead();
-            }
+        if VDMA_OVERHEAD_FREES_BUS != 0 && !lead && charge_overhead {
+            self.ppu_charge_hdma_overhead();
         }
         if hold {
             self.ppu.hdma_held_dst = dst_base;
@@ -327,10 +310,10 @@ impl Gb {
             self.ppu.hdma_hold_until = self.ppu.cycle_counter + HDMA_VISIBLE_DOTS as i32;
             self.ppu.hdma_bytes_held = true;
         }
-        self.ppu.hdma_src = self.ppu.hdma_src + 0x10;
+        self.ppu.hdma_src += 0x10;
         let dst_overflow = self.ppu.hdma_dst == 0xFFF0u16;
-        self.ppu.hdma_dst = self.ppu.hdma_dst + 0x10;
-        self.ppu.hdma5 = self.ppu.hdma5 - 1;
+        self.ppu.hdma_dst += 0x10;
+        self.ppu.hdma5 -= 1;
         !dst_overflow
     }
 
@@ -338,7 +321,6 @@ impl Gb {
         if self.ppu.hdma_copying {
             return;
         }
-        // PORT: dropped when defined(gb_dma_trace)
         self.ppu.hdma_copying = true;
         self.ppu.hdma_block_due = false;
         let may_continue = self.ppu_copy_hdma_block(in_cpu_cycle, charge_overhead);
@@ -387,18 +369,17 @@ impl Gb {
     pub fn ppu_hdma_block_untimed(&mut self) {
         let src_base = self.ppu.hdma_src;
         let dst_base = 0x8000u16 | (self.ppu.hdma_dst & 0x1FF0u16);
-        let src_legal = src_base < 0x8000 || (src_base >= 0xA000 && src_base < 0xE000);
+        let src_legal = src_base < 0x8000 || (0xA000..0xE000).contains(&src_base);
         for byte in 0..0x10u16 {
             let v = if src_legal { self.read_byte(src_base + byte) } else { 0xFFu8 };
             self.write_byte(dst_base + byte, v);
         }
-        self.ppu.hdma_src = self.ppu.hdma_src + 0x10;
-        self.ppu.hdma_dst = self.ppu.hdma_dst + 0x10;
+        self.ppu.hdma_src += 0x10;
+        self.ppu.hdma_dst += 0x10;
     }
 
     #[inline(never)]
     pub fn ppu_hdma_halt_takenuest(&mut self) {
-        // PORT: dropped when defined(gb_dma_trace)
         self.ppu.hdma_block_due = false;
         self.hdma_halt_open = false;
         let pc = self.cpu.pc;
@@ -439,7 +420,7 @@ impl GbPpu {
                 self.wy_cmp = self.wy;
             }
             self.win_check_dot = self.win_check_dot2;
-            self.win_check_wr = self.win_check_wr >> 1;
+            self.win_check_wr >>= 1;
             self.win_check_dot2 = -1;
         }
         if dot >= self.win_check_dot {
@@ -475,16 +456,16 @@ impl Gb {
     #[inline]
     pub fn win_line_wy(&mut self) -> u8 {
         let mut result = self.ppu.wy_cmp;
-        if WIN_LINE_CHECK_DOT_SS != 0 && WIN_CHECK_DEFER_ANY {
-            if self.ppu.win_check_dot >= 0 && self.memory.current_speed == 0u8 {
-                if ((self.ppu.win_check_wr & 1u8) != 0 && self.ppu.win_check_dot <= WIN_LINE_CHECK_DOT_SS as i32)
-                    || ((self.ppu.win_check_wr & 2u8) != 0
-                        && self.ppu.win_check_dot2 >= 0
-                        && self.ppu.win_check_dot2 <= WIN_LINE_CHECK_DOT_SS as i32)
-                {
-                    result = self.ppu.wy;
-                }
-            }
+        if WIN_LINE_CHECK_DOT_SS != 0
+            && WIN_CHECK_DEFER_ANY
+            && self.ppu.win_check_dot >= 0
+            && self.memory.current_speed == 0u8
+            && (((self.ppu.win_check_wr & 1u8) != 0 && self.ppu.win_check_dot <= WIN_LINE_CHECK_DOT_SS as i32)
+                || ((self.ppu.win_check_wr & 2u8) != 0
+                    && self.ppu.win_check_dot2 >= 0
+                    && self.ppu.win_check_dot2 <= WIN_LINE_CHECK_DOT_SS as i32))
+        {
+            result = self.ppu.wy;
         }
         result
     }
@@ -492,12 +473,9 @@ impl Gb {
     /// Nim `mode_flag=`.
     pub fn set_mode_flag(&mut self, mode: u8) {
         let prev_mode = self.ppu.mode_flag();
-        if HDMA_VISIBLE_DOTS != 0 {
-            if self.ppu.hdma_bytes_held {
-                self.ppu_flush_hdma_bytes();
-            }
+        if HDMA_VISIBLE_DOTS != 0 && self.ppu.hdma_bytes_held {
+            self.ppu_flush_hdma_bytes();
         }
-        // PORT: dropped when defined(gb_dma_trace)
         if self.ppu.first_line && self.ppu.mode_flag() == 0 && mode == 2 {
             self.ppu.first_line = false;
         }
@@ -511,7 +489,6 @@ impl Gb {
             };
             self.ppu.win_check_push(d, false);
         } else if mode == 2 && self.win_line_wy() == self.ppu.ly && self.ppu.window_enabled() {
-            // PORT: dropped when defined(gb_win_trace)
             self.ppu.window_trigger = true;
             self.ppu.fifo_arm_window();
         }
@@ -529,31 +506,29 @@ impl Gb {
             }
         }
         self.ppu.lcd_status = (self.ppu.lcd_status & 0b1111_1100u8) | mode;
-        if STAT_IRQ_SPLIT {
-            if self.ppu.irq_mode != mode {
-                if LCDON_M0_LAG_DS != 0 {
-                    if mode == 0u8 && self.ppu.first_line && self.memory.current_speed != 0u8 {
-                        self.m0_late_fire = true;
-                        self.scheduler.schedule(LCDON_M0_LAG_DS, etGbLycEdge);
-                    } else {
-                        self.ppu.irq_mode = mode;
-                        self.ppu.irq_chg_dot = self.ppu.cycle_counter as i16;
-                    }
+        if STAT_IRQ_SPLIT && self.ppu.irq_mode != mode {
+            if LCDON_M0_LAG_DS != 0 {
+                if mode == 0u8 && self.ppu.first_line && self.memory.current_speed != 0u8 {
+                    self.m0_late_fire = true;
+                    self.scheduler.schedule(LCDON_M0_LAG_DS, etGbLycEdge);
                 } else {
                     self.ppu.irq_mode = mode;
                     self.ppu.irq_chg_dot = self.ppu.cycle_counter as i16;
                 }
+            } else {
+                self.ppu.irq_mode = mode;
+                self.ppu.irq_chg_dot = self.ppu.cycle_counter as i16;
             }
         }
         self.ppu_handle_stat_interrupt();
         let hdma_cpu_stopped = self.cpu.halted || self.hdma_switch_stall;
-        // PORT: declared under `when HDMA_HALT_REQ != 0` in Nim.
+        // declared under `when HDMA_HALT_REQ != 0` in Nim.
         let mut hdma_halt_first = false;
         if HDMA_HALT_REQ != 0 {
             hdma_halt_first = self.hdma_halt_open;
             self.hdma_halt_open = false;
         }
-        // PORT: declared under `when HDMA_HALT_M0_BLIND != 0` in Nim.
+        // declared under `when HDMA_HALT_M0_BLIND != 0` in Nim.
         let mut hdma_seen_was = 0u8;
         if HDMA_HALT_M0_BLIND != 0 {
             hdma_seen_was = self.ppu.hdma_seen_mode;
@@ -582,38 +557,30 @@ impl Gb {
                     return;
                 }
             }
-            if HDMA_SPEEDSWITCH_KILL_W != 0 && HDMA_HALT_REQ == 0 {
-                if self.ppu.hdma_kill_from >= 0 {
-                    let d = self.ppu.cycle_counter - self.ppu.hdma_kill_from;
-                    // PORT: dropped when defined(gb_dma_trace)
-                    self.ppu.hdma_kill_from = -1;
-                    if d >= 0 && d < HDMA_SPEEDSWITCH_KILL_W as i32 {
-                        self.ppu.hdma_active = false;
-                        self.ppu.hdma_block_due = false;
-                        return;
-                    }
+            if HDMA_SPEEDSWITCH_KILL_W != 0 && HDMA_HALT_REQ == 0 && self.ppu.hdma_kill_from >= 0 {
+                let d = self.ppu.cycle_counter - self.ppu.hdma_kill_from;
+                self.ppu.hdma_kill_from = -1;
+                if d >= 0 && d < HDMA_SPEEDSWITCH_KILL_W as i32 {
+                    self.ppu.hdma_active = false;
+                    self.ppu.hdma_block_due = false;
+                    return;
                 }
             }
             if HDMA_DISABLE_GRACE_DOTS != 0 {
                 self.ppu.hdma_due_dot = self.ppu.cycle_counter;
             }
-            // PORT: dropped when defined(gb_dma_trace)
-            if HDMA_HALT_M0_BLIND != 0 && HDMA_WAKE_BLIND_DOTS > 0 {
-                if !hdma_cpu_stopped && hdma_seen_was == 0u8 {
-                    let mut since_wake = self.ppu.cycle_counter - self.hdma_wake_dot;
-                    if since_wake < 0 {
-                        since_wake += self.ppu.gb_line_end();
-                    }
-                    if since_wake <= (HDMA_WAKE_BLIND_DOTS >> (self.memory.current_speed as isize)) as i32 {
-                        return;
-                    }
+            if HDMA_HALT_M0_BLIND != 0 && HDMA_WAKE_BLIND_DOTS > 0 && !hdma_cpu_stopped && hdma_seen_was == 0u8 {
+                let mut since_wake = self.ppu.cycle_counter - self.hdma_wake_dot;
+                if since_wake < 0 {
+                    since_wake += self.ppu.gb_line_end();
+                }
+                if since_wake <= (HDMA_WAKE_BLIND_DOTS >> (self.memory.current_speed as isize)) as i32 {
+                    return;
                 }
             }
             if hdma_cpu_stopped {
-                if HDMA_HALT_M0_BLIND != 0 {
-                    if hdma_seen_was == 0u8 {
-                        return;
-                    }
+                if HDMA_HALT_M0_BLIND != 0 && hdma_seen_was == 0u8 {
+                    return;
                 }
                 self.ppu.hdma_block_due = true;
                 self.ppu.hdma_due_delay = 0;
@@ -628,10 +595,8 @@ impl Gb {
                     self.ppu.hdma_block_due = true;
                     self.ppu.hdma_due_delay = 0;
                     let mut dl = self.ppu.cycle_counter + HDMA_GRANT_FETCH_DOTS as i32;
-                    if HDMA_LCDON_LINE0_LAG != 0 && LCD_ON_STAT_READ_LAG != 0 {
-                        if self.ppu.first_line {
-                            dl += LCD_ON_STAT_READ_LAG;
-                        }
+                    if HDMA_LCDON_LINE0_LAG != 0 && LCD_ON_STAT_READ_LAG != 0 && self.ppu.first_line {
+                        dl += LCD_ON_STAT_READ_LAG;
                     }
                     let le = self.ppu.gb_line_end();
                     if dl >= le {
@@ -663,11 +628,12 @@ impl Gb {
 
     #[inline(never)]
     pub fn ly_advance_vblank(&mut self) {
-        if STAT_LYC_LY_LEAD_ANY && LYC_STEPPED_VBLANK_SHUT != 0 {
-            if (if self.memory.current_speed == 0u8 { STAT_LYC_LY_LEAD_DOTS } else { STAT_LYC_LY_LEAD_DS }) != 0 {
-                self.ppu_handle_stat_interrupt();
-                return;
-            }
+        if STAT_LYC_LY_LEAD_ANY
+            && LYC_STEPPED_VBLANK_SHUT != 0
+            && (if self.memory.current_speed == 0u8 { STAT_LYC_LY_LEAD_DOTS } else { STAT_LYC_LY_LEAD_DS }) != 0
+        {
+            self.ppu_handle_stat_interrupt();
+            return;
         }
         let lyc_en = self.ly_advance_open();
         self.ppu_handle_stat_interrupt();
@@ -680,12 +646,10 @@ knob!(VBLANK_ENTRY_MODE_AFTER: isize = 1);
 impl Gb {
     #[inline(never)]
     pub fn ly_advance_vblank_entry(&mut self) {
-        if CGB_LINE_END_ACTIVE {
-            if self.cgb_enabled && self.memory.current_speed == 0u8 {
-                self.ppu_handle_stat_interrupt();
-                self.set_mode_flag(1u8);
-                return;
-            }
+        if CGB_LINE_END_ACTIVE && self.cgb_enabled && self.memory.current_speed == 0u8 {
+            self.ppu_handle_stat_interrupt();
+            self.set_mode_flag(1u8);
+            return;
         }
         let lyc_en = self.ly_advance_open();
         self.ppu_handle_stat_interrupt();
@@ -744,7 +708,6 @@ impl Gb {
     }
 
     pub fn ppu_start_hdma(&mut self, val: u8) {
-        // PORT: dropped when defined(gb_dma_trace)
         self.ppu.hdma5 = val & 0x7F;
         if HDMA_SPEEDSWITCH_KILL_W != 0 {
             self.ppu.hdma_kill_from = -1;
@@ -783,13 +746,12 @@ impl Gb {
                     self.ppu_run_gdma();
                 }
             } else {
-                if HDMA_DISABLE_GRACE_DOTS != 0 {
-                    if self.ppu.hdma_block_due
-                        && self.ppu.hdma_active
-                        && self.ppu.cycle_counter - self.ppu.hdma_due_dot >= HDMA_DISABLE_GRACE_DOTS as i32
-                    {
-                        self.ppu_step_hdma(true, true);
-                    }
+                if HDMA_DISABLE_GRACE_DOTS != 0
+                    && self.ppu.hdma_block_due
+                    && self.ppu.hdma_active
+                    && self.ppu.cycle_counter - self.ppu.hdma_due_dot >= HDMA_DISABLE_GRACE_DOTS as i32
+                {
+                    self.ppu_step_hdma(true, true);
                 }
                 self.ppu.hdma_block_due = false;
             }
@@ -812,15 +774,13 @@ impl Gb {
             0xFF55 => {
                 self.ppu_start_hdma(val);
             }
-            0xFF45 => {
-                if CGB_LYC_WRITE_DEFER {
-                    self.ppu.lyc = val;
-                    if CGB_LYC_EDGE_DEFER {
-                        if CGB_LYC_EDGE_POLL {
-                            self.memory.lyc_edge_owed = true;
-                        } else {
-                            self.scheduler.schedule(CGB_LYC_EDGE_SCHED_T, etGbLycEdge);
-                        }
+            0xFF45 if CGB_LYC_WRITE_DEFER => {
+                self.ppu.lyc = val;
+                if CGB_LYC_EDGE_DEFER {
+                    if CGB_LYC_EDGE_POLL {
+                        self.memory.lyc_edge_owed = true;
+                    } else {
+                        self.scheduler.schedule(CGB_LYC_EDGE_SCHED_T, etGbLycEdge);
                     }
                 }
             }
@@ -848,7 +808,7 @@ impl Gb {
     #[inline]
     pub fn ppu_store_scx(&mut self, val: u8) {
         self.fifo_sync();
-        // PORT: declared under `when SCX_STORE_STALL_DOTS != 0` in Nim.
+        // declared under `when SCX_STORE_STALL_DOTS != 0` in Nim.
         let old_scx = self.ppu.scx;
         self.ppu.scx = val;
         self.ppu.fifo_arm_scx();
@@ -863,10 +823,8 @@ impl Gb {
         let old = self.ppu.wx;
         self.ppu.wx = val;
         self.ppu.fifo_arm_window();
-        if WIN_HEAD_WX_SCAN != 0 {
-            if old != val && (self.ppu.lcd_status & 3u8) == 3u8 {
-                self.ppu.fifo_wx_store_head(old);
-            }
+        if WIN_HEAD_WX_SCAN != 0 && old != val && (self.ppu.lcd_status & 3u8) == 3u8 {
+            self.ppu.fifo_wx_store_head(old);
         }
     }
 
@@ -884,40 +842,37 @@ impl Gb {
         let wr = (self.ppu.win_check_wr & 1u8) != 0;
         self.ppu.win_check_dot = self.ppu.win_check_dot2;
         self.ppu.win_check_dot2 = -1;
-        self.ppu.win_check_wr = self.ppu.win_check_wr >> 1;
+        self.ppu.win_check_wr >>= 1;
         if wr {
             self.ppu.wy_cmp = self.ppu.wy;
         }
-        if WIN_CHECK_CUT_DOTS != 0 || WIN_CHECK_CUT_DOTS_DS != 0 {
-            if (self.ppu.lcd_status & 3u8) == 0u8
-                && self.ppu.cycle_counter
-                    >= self.ppu.gb_line_end()
-                        - (if self.memory.current_speed != 0u8 {
-                            WIN_CHECK_CUT_DOTS_DS as i32
-                        } else {
-                            WIN_CHECK_CUT_DOTS as i32
-                        })
-            {
-                return;
-            }
+        if (WIN_CHECK_CUT_DOTS != 0 || WIN_CHECK_CUT_DOTS_DS != 0)
+            && (self.ppu.lcd_status & 3u8) == 0u8
+            && self.ppu.cycle_counter
+                >= self.ppu.gb_line_end()
+                    - (if self.memory.current_speed != 0u8 {
+                        WIN_CHECK_CUT_DOTS_DS as i32
+                    } else {
+                        WIN_CHECK_CUT_DOTS as i32
+                    })
+        {
+            return;
         }
         if self.ppu.lcd_enabled()
             && self.ppu.window_enabled()
             && (self.ppu.lcd_status & 3u8) != 1u8
             && self.ppu.ly == self.ppu.wy_cmp
         {
-            // PORT: dropped when defined(gb_win_trace)
-            // PORT: declared under `when WIN_HEAD_LATE_DOT != 0` in Nim.
+            // declared under `when WIN_HEAD_LATE_DOT != 0` in Nim.
             let was = self.ppu.window_trigger;
             self.ppu.window_trigger = true;
             self.ppu.fifo_arm_window();
-            if WIN_HEAD_LATE_DOT != 0 {
-                if !was
-                    && (self.ppu.lcd_status & 3u8) == 3u8
-                    && self.ppu.cycle_counter <= WIN_HEAD_LATE_DOT as i32 + (self.ppu.scx & 7) as i32
-                {
-                    self.ppu.fifo_head_window_late();
-                }
+            if WIN_HEAD_LATE_DOT != 0
+                && !was
+                && (self.ppu.lcd_status & 3u8) == 3u8
+                && self.ppu.cycle_counter <= WIN_HEAD_LATE_DOT as i32 + (self.ppu.scx & 7) as i32
+            {
+                self.ppu.fifo_head_window_late();
             }
         }
     }
@@ -944,10 +899,8 @@ impl Gb {
     #[inline]
     pub fn ppu_latch_wy(&mut self, val: u8) {
         self.fifo_sync();
-        if WIN_CHECK_DEFER_ANY {
-            if self.win_check_defer() != 0 {
-                return;
-            }
+        if WIN_CHECK_DEFER_ANY && self.win_check_defer() != 0 {
+            return;
         }
         self.ppu.wy_cmp = val;
         if self.ppu.ly == val
@@ -965,13 +918,10 @@ impl Gb {
         self.fifo_sync();
         let moved = self.ppu.lcd_control ^ val;
         let flip2 = (moved & 0x04u8) != 0;
-        if WIN_CHECK_DEFER_ANY {
-            if (moved & 0xA0u8) != 0 && (val & 0xA0u8) == 0xA0u8 && self.win_check_defer() != 0 {
-                let dots = self.win_check_defer();
-                self.win_check_schedule(dots, false);
-            }
+        if WIN_CHECK_DEFER_ANY && (moved & 0xA0u8) != 0 && (val & 0xA0u8) == 0xA0u8 && self.win_check_defer() != 0 {
+            let dots = self.win_check_defer();
+            self.win_check_schedule(dots, false);
         }
-        // PORT: dropped when defined(gb_lcdc2_trace)
         self.ppu.lcd_control = val;
         if (moved & 0xA0u8) != 0 && (val & 0xA0u8) == 0xA0u8 {
             let mut imm = true;
@@ -979,50 +929,38 @@ impl Gb {
                 imm = self.win_check_defer() == 0;
             }
             if imm && self.ppu.ly == self.ppu.wy_cmp && (self.ppu.lcd_status & 3u8) != 1u8 {
-                // PORT: dropped when defined(gb_win_trace)
                 self.ppu.window_trigger = true;
             }
         }
-        if CGB_WE_DISABLE_LATE != 0 {
-            if (moved & 0x20u8) != 0 && (val & 0x20u8) == 0u8 {
-                self.we_off_dot = self.ppu.cycle_counter + CGB_WE_DISABLE_LATE as i32;
-            }
+        if CGB_WE_DISABLE_LATE != 0 && (moved & 0x20u8) != 0 && (val & 0x20u8) == 0u8 {
+            self.we_off_dot = self.ppu.cycle_counter + CGB_WE_DISABLE_LATE as i32;
         }
-        if CGB_WE_ENABLE_FETCH_LATE != 0 {
-            if (moved & val & 0x20u8) != 0 && self.ppu.cgb {
-                self.we_on_dot = self.ppu.cycle_counter + CGB_WE_ENABLE_FETCH_LATE as i32;
-            }
+        if CGB_WE_ENABLE_FETCH_LATE != 0 && (moved & val & 0x20u8) != 0 && self.ppu.cgb {
+            self.we_on_dot = self.ppu.cycle_counter + CGB_WE_ENABLE_FETCH_LATE as i32;
         }
         self.ppu.fifo_arm_window();
-        if WIN_REVOKE_DS_PUSH != 0 {
-            if (moved & 0x20u8) != 0 && (val & 0x20u8) == 0u8 && self.wd_ds_push {
-                self.win_revoke_ds_push();
-            }
+        if WIN_REVOKE_DS_PUSH != 0 && (moved & 0x20u8) != 0 && (val & 0x20u8) == 0u8 && self.wd_ds_push {
+            self.win_revoke_ds_push();
         }
-        if CGB_WE_ENABLE_LATE != 0 {
-            if (moved & val & 0x20u8) != 0
-                && self.ppu.cgb
-                && self.memory.current_speed == 0u8
-                && (self.ppu.lcd_status & 3u8) == 3u8
-                && !self.ppu.fetching_window
-                && self.ppu.lx == self.ppu.win_lx
-                && self.ppu.fifo.size > 0
-            {
-                self.ppu.win_lx = WIN_LX_OFF_V;
-            }
+        if CGB_WE_ENABLE_LATE != 0
+            && (moved & val & 0x20u8) != 0
+            && self.ppu.cgb
+            && self.memory.current_speed == 0u8
+            && (self.ppu.lcd_status & 3u8) == 3u8
+            && !self.ppu.fetching_window
+            && self.ppu.lx == self.ppu.win_lx
+            && self.ppu.fifo.size > 0
+        {
+            self.ppu.win_lx = WIN_LX_OFF_V;
         }
-        if CGB_TDSEL_ANY {
-            if (moved & 0x10u8) != 0 && self.ppu.cgb {
-                self.ppu.tdsel_dot = self.ppu.cycle_counter
-                    + core::cmp::max(0isize, CGB_TDSEL_LATENCY - self.memory.current_speed as isize) as i32;
-            }
+        if CGB_TDSEL_ANY && (moved & 0x10u8) != 0 && self.ppu.cgb {
+            self.ppu.tdsel_dot = self.ppu.cycle_counter
+                + core::cmp::max(0isize, CGB_TDSEL_LATENCY - self.memory.current_speed as isize) as i32;
         }
-        if CGB_MAP_ANY {
-            if (moved & 0x48u8) != 0 && self.ppu.cgb {
-                self.ppu.map_old = (val ^ moved) & 0x48u8;
-                self.ppu.map_dot = self.ppu.cycle_counter
-                    + core::cmp::max(0isize, CGB_MAP_LATENCY - self.memory.current_speed as isize) as i32;
-            }
+        if CGB_MAP_ANY && (moved & 0x48u8) != 0 && self.ppu.cgb {
+            self.ppu.map_old = (val ^ moved) & 0x48u8;
+            self.ppu.map_dot = self.ppu.cycle_counter
+                + core::cmp::max(0isize, CGB_MAP_LATENCY - self.memory.current_speed as isize) as i32;
         }
         if flip2 {
             self.ppu.lcdc2_flip[1] = self.ppu.lcdc2_flip[0];
@@ -1084,7 +1022,6 @@ pub fn sprite_cgb_palette(s: GbSprite) -> u8 {
     s.attributes & 0b111
 }
 
-/// PORT: Nim's `tuple[lo: uint16; hi: uint16]` is `(lo, hi)`.
 pub fn sprite_tile_bytes(s: GbSprite, line: u8, sprite_height: isize) -> (u16, u16) {
     let actual_y = s.y as isize - 16;
     let tile_ptr: u16;
@@ -1122,28 +1059,24 @@ impl Gb {
                     self.memory.current_speed != 0,
                     true,
                 );
-                // PORT: dropped when defined(gb_oamr_trace)
                 if open { self.ppu.sprite_table[(idx - 0xFE00) as usize] } else { 0xFFu8 }
             }
             0xFF40 => self.ppu.lcd_control,
             0xFF41 => {
                 let mut rm = self.stat_read_mode();
-                if STAT_M2_DMA_READS_0 != 0 {
-                    if rm == 2u8 && self.memory.dma_busy {
-                        rm = 0u8;
-                    }
+                if STAT_M2_DMA_READS_0 != 0 && rm == 2u8 && self.memory.dma_busy {
+                    rm = 0u8;
                 }
-                // PORT: dropped when defined(gb_stat_read_trace)
                 let mut live = (self.ppu.lcd_status & 0b1111_1100u8) | rm;
                 if (self.ppu.read_mode & LY_JUST_CHANGED) != 0 {
-                    live = live & !0b0000_0100u8;
+                    live &= !0b0000_0100u8;
                     if (self.quirks.lyc_compare_hold
                         || (LYC_JUST_CHANGED_HOLD_DS != 0
                             && self.memory.current_speed != 0u8
                             && self.ppu.cycle_counter < LYC_JUST_CHANGED_HOLD_DS as i32))
                         && self.ppu.lyc == (if self.ppu.ly == 0u8 { 153u8 } else { self.ppu.ly - 1u8 })
                     {
-                        live = live | 0b0000_0100u8;
+                        live |= 0b0000_0100u8;
                     }
                 }
                 if (self.ppu.first_line && rm == 2)
@@ -1159,7 +1092,6 @@ impl Gb {
             0xFF42 => self.ppu.scy,
             0xFF43 => self.ppu.scx,
             0xFF44 => {
-                // PORT: dropped when defined(gb_ly153_probe), defined(gb_lyread_probe)
                 if LY153_READ_SPLIT {
                     if self.ppu.ly == 153u8
                         && self.ppu.cycle_counter
@@ -1226,12 +1158,8 @@ impl Gb {
                     0xFFu8
                 }
             }
-            0xFF6B => {
-                if self.cgb_native && self.cpu_cram_open(false) {
-                    self.ppu.obj_pram[self.ppu.obj_palette_index as usize]
-                } else {
-                    0xFFu8
-                }
+            0xFF6B if self.cgb_native && self.cpu_cram_open(false) => {
+                self.ppu.obj_pram[self.ppu.obj_palette_index as usize]
             }
             _ => 0xFFu8,
         }
@@ -1275,8 +1203,7 @@ impl Gb {
                         self.ppu.lcdon_lines = 2;
                     }
                 }
-                // PORT: dropped when defined(gb_m3_trace), defined(gb_win_trace)
-                // PORT: declared under `when HDMA_LCD_OFF_BLOCK != 0` in Nim.
+                // declared under `when HDMA_LCD_OFF_BLOCK != 0` in Nim.
                 let mut hdma_lcd_off_block = false;
                 if HDMA_LCD_OFF_BLOCK != 0 {
                     hdma_lcd_off_block = self.ppu.lcd_enabled()
@@ -1293,26 +1220,20 @@ impl Gb {
                 } else {
                     self.ppu_store_lcdc(val);
                 }
-                if HDMA_LCD_OFF_BLOCK != 0 {
-                    if hdma_lcd_off_block {
-                        self.hdma_start_req = false;
-                        self.ppu_step_hdma(false, true);
-                    }
+                if HDMA_LCD_OFF_BLOCK != 0 && hdma_lcd_off_block {
+                    self.hdma_start_req = false;
+                    self.ppu_step_hdma(false, true);
                 }
                 let latency = self.gb_lcdc_mixer_latency();
                 self.mixer_write_repaint(MIXER_PRIORITY_BACK as i32, latency, 0i32);
-                if OBJ_ABORT != 0 {
-                    if (val & 0x02u8) == 0 && (CGB_OBJ_ABORT != 0 || !self.cgb_enabled) {
-                        if self.ppu.fetching_sprite && self.ppu.obj_penalty > 0 {
-                            self.fifo_obj_abort();
-                        } else {
-                            if OBJ_ABORT_LATE {
-                                let last = self.ppu.obj_abort_last;
-                                if self.ppu.cycle_counter > last
-                                    && self.ppu.cycle_counter <= last + OBJ_ABORT_LEAD as i32
-                                {
-                                    self.fifo_obj_abort_late();
-                                }
+                if OBJ_ABORT != 0 && (val & 0x02u8) == 0 && (CGB_OBJ_ABORT != 0 || !self.cgb_enabled) {
+                    if self.ppu.fetching_sprite && self.ppu.obj_penalty > 0 {
+                        self.fifo_obj_abort();
+                    } else {
+                        if OBJ_ABORT_LATE {
+                            let last = self.ppu.obj_abort_last;
+                            if self.ppu.cycle_counter > last && self.ppu.cycle_counter <= last + OBJ_ABORT_LEAD as i32 {
+                                self.fifo_obj_abort_late();
                             }
                         }
                     }
@@ -1321,17 +1242,14 @@ impl Gb {
                 self.memory.write_deferred = true;
             }
             0xFF41 => {
-                // PORT: dropped when defined(gb_stat_read_trace)
                 if M2_PULSE_END_EDGE != 0 {
                     self.stat_m2_pulse_settle();
                 }
                 if !self.cgb_enabled {
                     self.ppu_stat_write_glitch();
                 }
-                if STAT_WRITE_LCD_OFF != 0 {
-                    if !self.ppu.lcd_enabled() {
-                        self.ppu_stat_write_lcd_off(val);
-                    }
+                if STAT_WRITE_LCD_OFF != 0 && !self.ppu.lcd_enabled() {
+                    self.ppu_stat_write_lcd_off(val);
                 }
                 if STAT_ENABLE_EARLY {
                     self.ppu.stat_wr_dot = self.ppu.cycle_counter as i16;
@@ -1343,7 +1261,6 @@ impl Gb {
                 self.stat_drop_arm(en, lyc, lat);
             }
             0xFF42 => {
-                // PORT: dropped when defined(gb_m3_trace)
                 if CGB_SCY_LATENCY != 0 {
                     if self.cgb_enabled {
                         self.ppu_park_pipeline_write(idx, val);
@@ -1355,7 +1272,6 @@ impl Gb {
                 }
             }
             0xFF43 => {
-                // PORT: dropped when defined(gb_m3_trace)
                 if CGB_SCX_LATENCY != 0 {
                     if self.cgb_enabled {
                         self.ppu_park_pipeline_write(idx, val);
@@ -1368,17 +1284,14 @@ impl Gb {
             }
             0xFF44 => {}
             0xFF45 => {
-                // PORT: dropped when defined(gb_stat_read_trace)
                 if M2_PULSE_END_EDGE != 0 {
                     self.stat_m2_pulse_settle();
                 }
                 let old_lyc = self.ppu.lyc;
                 let mut edge_here = true;
                 let latched = CGB_LYC_CMP_LATCH && self.cgb_enabled;
-                if CGB_LYC_CMP_LATCH {
-                    if latched {
-                        self.lyc_sample_write(val);
-                    }
+                if CGB_LYC_CMP_LATCH && latched {
+                    self.lyc_sample_write(val);
                 }
                 let mut parked = false;
                 if CGB_LYC_WRITE_DEFER {
@@ -1394,10 +1307,8 @@ impl Gb {
                 } else {
                     self.ppu.lyc = val;
                 }
-                if CGB_LYC_CMP_LATCH {
-                    if !self.cgb_enabled {
-                        self.lyc_sampled = val;
-                    }
+                if CGB_LYC_CMP_LATCH && !self.cgb_enabled {
+                    self.lyc_sampled = val;
                 }
                 if latched && !parked {
                     self.ppu_handle_stat_interrupt();
@@ -1417,13 +1328,11 @@ impl Gb {
                 }
             }
             0xFF46 => {}
-            0xFF47 | 0xFF48 | 0xFF49 => {
-                // PORT: dropped when defined(gb_px_trace)
+            0xFF47..=0xFF49 => {
                 let mut or_pixel = false;
                 if MIXER_PALETTE_OR != 0 {
                     or_pixel = MIXER_DOT_LAG != 0 && !self.cgb_enabled && MIXER_PALETTE_BACK > 0;
                     if or_pixel {
-                        // PORT: Nim's `addr ppu.bgp` etc. is a `&mut` here.
                         let cur: &mut [u8; 4] = match idx {
                             0xFF47 => &mut self.ppu.bgp,
                             0xFF48 => &mut self.ppu.obp0,
@@ -1449,12 +1358,9 @@ impl Gb {
                 }
             }
             0xFF4A => {
-                // PORT: dropped when defined(gb_win_trace)
-                if WIN_CHECK_DEFER_ANY {
-                    if self.win_check_defer() != 0 {
-                        let dots = self.win_check_defer();
-                        self.win_check_schedule(dots, true);
-                    }
+                if WIN_CHECK_DEFER_ANY && self.win_check_defer() != 0 {
+                    let dots = self.win_check_defer();
+                    self.win_check_schedule(dots, true);
                 }
                 if CGB_WY_LATENCY_ANY {
                     if self.cgb_enabled {
@@ -1469,7 +1375,6 @@ impl Gb {
                 }
             }
             0xFF4B => {
-                // PORT: dropped when defined(gb_win_trace)
                 if CGB_WX_LATENCY != 0 {
                     if self.cgb_enabled
                         && (self.quirks.wx_write_late || (CGB_WX_LATE_SS != 0 && self.memory.current_speed == 0u8))
@@ -1535,15 +1440,13 @@ impl Gb {
                     self.ppu.obj_auto_increment = (val & 0x80) != 0;
                 }
             }
-            0xFF6B => {
-                if self.cgb_native {
-                    if self.cpu_cram_open(true) {
-                        let i = self.ppu.obj_palette_index as usize;
-                        self.ppu.obj_pram[i] = val;
-                    }
-                    if self.ppu.obj_auto_increment {
-                        self.ppu.obj_palette_index = (self.ppu.obj_palette_index + 1) & 0x3F;
-                    }
+            0xFF6B if self.cgb_native => {
+                if self.cpu_cram_open(true) {
+                    let i = self.ppu.obj_palette_index as usize;
+                    self.ppu.obj_pram[i] = val;
+                }
+                if self.ppu.obj_auto_increment {
+                    self.ppu.obj_palette_index = (self.ppu.obj_palette_index + 1) & 0x3F;
                 }
             }
             _ => {}

@@ -2,11 +2,10 @@
 
 use super::*;
 
-/// PORT: returns the whole Storage (kind Flash).
 pub fn new_flash(flash_type: StorageType) -> Storage {
     let mem_size = storage_bytes(flash_type);
     let mut result = Storage {
-        kind: StorageKind::Flash(Flash { flash_type: flash_type, state: 1u32 << fsReady.ord(), bank: 0, id: 0 }),
+        kind: StorageKind::Flash(Flash { flash_type, state: 1u32 << fsReady.ord(), bank: 0, id: 0 }),
         ..Default::default()
     };
     result.memory = vec![0u8; mem_size as usize];
@@ -18,7 +17,7 @@ pub fn new_flash(flash_type: StorageType) -> Storage {
 }
 
 impl Gba {
-    pub fn flash_storage_read(&mut self, address: u32) -> u8 {
+    pub fn flash_storage_read(&self, address: u32) -> u8 {
         let st = &self.storage;
         let fl = st.flash_ref();
         flash_read(&st.memory, fl.state, fl.bank, fl.id, address)

@@ -2,43 +2,41 @@
 
 use super::*;
 
-use std::cell::Cell;
-
 use crate::common::cheats::{MemHooks, cpGB, new_cheat_engine};
 
 // ==================== FETCHER ORDER ====================
 
 /// Nim `array[-5 .. 23, FetchStage]`: index with `(step + 5) as usize`.
 pub const FETCHER_ORDER: [FetchStage; 29] = [
-    fsSleep,
-    fsSleep,
-    fsSleep,
-    fsSleep,
-    fsSleep,
-    fsSleep,
-    fsGetTile,
-    fsSleep,
-    fsGetTileDataLow,
-    fsSleep,
-    fsGetTileDataHigh,
-    fsSleep,
-    fsPushPixel,
-    fsSleep,
-    fsSleep,
-    fsSleep,
-    fsGetTileDataLow,
-    fsSleep,
-    fsGetTileDataHigh,
-    fsSleep,
-    fsPushPixel,
-    fsSleep,
-    fsGetTile,
-    fsSleep,
-    fsSleep,
-    fsSleep,
-    fsGetTileDataHigh,
-    fsSleep,
-    fsPushPixel,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::GetTile,
+    FetchStage::Sleep,
+    FetchStage::GetTileDataLow,
+    FetchStage::Sleep,
+    FetchStage::GetTileDataHigh,
+    FetchStage::Sleep,
+    FetchStage::PushPixel,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::GetTileDataLow,
+    FetchStage::Sleep,
+    FetchStage::GetTileDataHigh,
+    FetchStage::Sleep,
+    FetchStage::PushPixel,
+    FetchStage::Sleep,
+    FetchStage::GetTile,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::Sleep,
+    FetchStage::GetTileDataHigh,
+    FetchStage::Sleep,
+    FetchStage::PushPixel,
 ];
 const _: () = assert!(
     WIN_LINE_START_WX - 2 <= 5,
@@ -84,7 +82,7 @@ pub const GB_MASTER_VOLUME: [f32; 8] = {
     t
 };
 
-pub const GB_DC_CHARGE: f32 = 0.9946383125f32;
+pub const GB_DC_CHARGE: f32 = 0.994_638_3_f32;
 pub const GB_FRAME_SEQ_RATE: isize = 512;
 pub const GB_FRAME_SEQ_PERIOD: isize = GB_CLOCK_SPEED / GB_FRAME_SEQ_RATE;
 
@@ -99,7 +97,7 @@ pub fn write_boot_logo(rom: &[u8], vram: &mut [u8]) {
         let mut result = 0u8;
         for i in 0..4 {
             if (n & (1u8 << i)) != 0 {
-                result = result | (0b11u8 << (i * 2));
+                result |= 0b11u8 << (i * 2);
             }
         }
         result
@@ -229,9 +227,9 @@ impl GbCpu {
     #[inline]
     pub fn set_fz(&mut self, v: bool) {
         if v {
-            self.af = self.af | 0x0080u16;
+            self.af |= 0x0080u16;
         } else {
-            self.af = self.af & !0x0080u16;
+            self.af &= !0x0080u16;
         }
     }
     /// Nim `fn` (a Rust keyword).
@@ -242,9 +240,9 @@ impl GbCpu {
     #[inline]
     pub fn set_fn(&mut self, v: bool) {
         if v {
-            self.af = self.af | 0x0040u16;
+            self.af |= 0x0040u16;
         } else {
-            self.af = self.af & !0x0040u16;
+            self.af &= !0x0040u16;
         }
     }
     #[inline]
@@ -254,9 +252,9 @@ impl GbCpu {
     #[inline]
     pub fn set_fh(&mut self, v: bool) {
         if v {
-            self.af = self.af | 0x0020u16;
+            self.af |= 0x0020u16;
         } else {
-            self.af = self.af & !0x0020u16;
+            self.af &= !0x0020u16;
         }
     }
     #[inline]
@@ -266,9 +264,9 @@ impl GbCpu {
     #[inline]
     pub fn set_fc(&mut self, v: bool) {
         if v {
-            self.af = self.af | 0x0010u16;
+            self.af |= 0x0010u16;
         } else {
-            self.af = self.af & !0x0010u16;
+            self.af &= !0x0010u16;
         }
     }
 }
@@ -287,14 +285,14 @@ pub fn mbc_rom_offset(idx: u16) -> usize {
 
 impl Mbc {
     pub fn mbc_ram_bank_offset(&self, bank_num: usize) -> usize {
-        if self.ram.len() == 0 {
+        if self.ram.is_empty() {
             return 0;
         }
         (bank_num * 0x2000) % self.ram.len()
     }
 
     pub fn mbc_ram_offset(&self, idx: u16) -> usize {
-        if self.ram.len() >= 0x2000 || self.ram.len() == 0 {
+        if self.ram.len() >= 0x2000 || self.ram.is_empty() {
             (idx - 0xA000) as usize
         } else {
             (idx - 0xA000) as usize % self.ram.len()
@@ -307,6 +305,7 @@ pub const MINUTES_PER_DAY: isize = 60 * 24;
 
 /// Deterministic-RTC override for netplay: >= 0 freezes the clock at that
 /// unix second; -1 = real, free-running clock. Process-wide, as in Nim.
+#[allow(non_upper_case_globals)] // name used by dingbat-ios
 pub static gbRtcNowOverride: crate::common::host::SharedI64 = crate::common::host::SharedI64::new(-1);
 
 pub fn enable_deterministic_gb_rtc(epoch: i64) {
@@ -350,32 +349,35 @@ impl Gb {
     }
 }
 
-pub fn rtc_increment(cart: &mut Mbc) {
-    let cart = cart.mbc3();
-    let s = cart.rtc_live[0] & 0x3F;
-    if s != 59 {
-        cart.rtc_live[0] = if s == 63 { 0u8 } else { s + 1 };
-        return;
-    }
-    cart.rtc_live[0] = 0;
-    let m = cart.rtc_live[1] & 0x3F;
-    if m != 59 {
-        cart.rtc_live[1] = if m == 63 { 0u8 } else { m + 1 };
-        return;
-    }
-    cart.rtc_live[1] = 0;
-    let h = cart.rtc_live[2] & 0x1F;
-    if h != 23 {
-        cart.rtc_live[2] = if h == 31 { 0u8 } else { h + 1 };
-        return;
-    }
-    cart.rtc_live[2] = 0;
-    let day = (((cart.rtc_live[4] & 1) as u16) << 8) | (cart.rtc_live[3] as u16);
-    let new_day = (day + 1) & 0x1FF;
-    cart.rtc_live[3] = (new_day & 0xFF) as u8;
-    cart.rtc_live[4] = (cart.rtc_live[4] & 0xC0) | ((new_day >> 8) as u8);
-    if day == 511 {
-        cart.rtc_live[4] = cart.rtc_live[4] | 0x80;
+impl Mbc {
+    pub fn rtc_increment(&mut self) {
+        let cart = self;
+        let cart = cart.mbc3();
+        let s = cart.rtc_live[0] & 0x3F;
+        if s != 59 {
+            cart.rtc_live[0] = if s == 63 { 0u8 } else { s + 1 };
+            return;
+        }
+        cart.rtc_live[0] = 0;
+        let m = cart.rtc_live[1] & 0x3F;
+        if m != 59 {
+            cart.rtc_live[1] = if m == 63 { 0u8 } else { m + 1 };
+            return;
+        }
+        cart.rtc_live[1] = 0;
+        let h = cart.rtc_live[2] & 0x1F;
+        if h != 23 {
+            cart.rtc_live[2] = if h == 31 { 0u8 } else { h + 1 };
+            return;
+        }
+        cart.rtc_live[2] = 0;
+        let day = (((cart.rtc_live[4] & 1) as u16) << 8) | (cart.rtc_live[3] as u16);
+        let new_day = (day + 1) & 0x1FF;
+        cart.rtc_live[3] = (new_day & 0xFF) as u8;
+        cart.rtc_live[4] = (cart.rtc_live[4] & 0xC0) | ((new_day >> 8) as u8);
+        if day == 511 {
+            cart.rtc_live[4] |= 0x80;
+        }
     }
 }
 
@@ -385,48 +387,54 @@ impl Gb {
             return;
         }
         self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
-        rtc_increment(&mut self.cartridge);
+        self.cartridge.rtc_increment();
     }
 }
 
-pub fn rtc_catch_up(cart: &mut Mbc, elapsed: i64) {
-    if cart.rtc_halted() || elapsed <= 0 {
-        return;
-    }
-    let cart = cart.mbc3();
-    let secs = ((cart.rtc_live[0] & 0x3F) as i64) + elapsed;
-    cart.rtc_live[0] = (secs % 60) as u8;
-    let mins = ((cart.rtc_live[1] & 0x3F) as i64) + secs / 60;
-    cart.rtc_live[1] = (mins % 60) as u8;
-    let hours = ((cart.rtc_live[2] & 0x1F) as i64) + mins / 60;
-    cart.rtc_live[2] = (hours % 24) as u8;
-    let days = (((cart.rtc_live[4] & 1) as i64) << 8) + (cart.rtc_live[3] as i64) + hours / 24;
-    cart.rtc_live[3] = (days & 0xFF) as u8;
-    cart.rtc_live[4] = (cart.rtc_live[4] & 0xC0) | (((days >> 8) & 1) as u8);
-    if days > 511 {
-        cart.rtc_live[4] = cart.rtc_live[4] | 0x80;
-    }
-}
-
-pub fn rtc_footer(cart: &Mbc) -> Vec<u8> {
-    fn add_u32(s: &mut Vec<u8>, v: u32) {
-        for i in 0..4 {
-            s.push(((v >> (8 * i)) & 0xFF) as u8);
+impl Mbc {
+    pub fn rtc_catch_up(&mut self, elapsed: i64) {
+        let cart = self;
+        if cart.rtc_halted() || elapsed <= 0 {
+            return;
+        }
+        let cart = cart.mbc3();
+        let secs = ((cart.rtc_live[0] & 0x3F) as i64) + elapsed;
+        cart.rtc_live[0] = (secs % 60) as u8;
+        let mins = ((cart.rtc_live[1] & 0x3F) as i64) + secs / 60;
+        cart.rtc_live[1] = (mins % 60) as u8;
+        let hours = ((cart.rtc_live[2] & 0x1F) as i64) + mins / 60;
+        cart.rtc_live[2] = (hours % 24) as u8;
+        let days = (((cart.rtc_live[4] & 1) as i64) << 8) + (cart.rtc_live[3] as i64) + hours / 24;
+        cart.rtc_live[3] = (days & 0xFF) as u8;
+        cart.rtc_live[4] = (cart.rtc_live[4] & 0xC0) | (((days >> 8) & 1) as u8);
+        if days > 511 {
+            cart.rtc_live[4] |= 0x80;
         }
     }
-    let cart = cart.mbc3_ref();
-    let mut result: Vec<u8> = Vec::new();
-    for i in 0..5 {
-        add_u32(&mut result, cart.rtc_live[i] as u32);
+}
+
+impl Mbc {
+    pub fn rtc_footer(&self) -> Vec<u8> {
+        let cart = self;
+        fn add_u32(s: &mut Vec<u8>, v: u32) {
+            for i in 0..4 {
+                s.push(((v >> (8 * i)) & 0xFF) as u8);
+            }
+        }
+        let cart = cart.mbc3_ref();
+        let mut result: Vec<u8> = Vec::new();
+        for i in 0..5 {
+            add_u32(&mut result, cart.rtc_live[i] as u32);
+        }
+        for i in 0..5 {
+            add_u32(&mut result, cart.rtc_latched[i] as u32);
+        }
+        let ts = gb_rtc_now() as u64;
+        for i in 0..8 {
+            result.push(((ts >> (8 * i)) & 0xFF) as u8);
+        }
+        result
     }
-    for i in 0..5 {
-        add_u32(&mut result, cart.rtc_latched[i] as u32);
-    }
-    let ts = gb_rtc_now() as u64;
-    for i in 0..8 {
-        result.push(((ts >> (8 * i)) & 0xFF) as u8);
-    }
-    result
 }
 
 impl Mbc {
@@ -434,7 +442,7 @@ impl Mbc {
         fn get_u32(data: &[u8], off: usize) -> u32 {
             let mut result = 0u32;
             for i in 0..4 {
-                result = result | ((data[off + i] as u32) << (8 * i));
+                result |= (data[off + i] as u32) << (8 * i);
             }
             result
         }
@@ -454,10 +462,10 @@ impl Mbc {
         }
         let mut ts: i64 = get_u32(data, base + 40) as i64;
         if extra == 48 {
-            ts = ts | ((get_u32(data, base + 44) as i64) << 32);
+            ts |= (get_u32(data, base + 44) as i64) << 32;
         }
         if ts >= 946684800 {
-            rtc_catch_up(self, gb_rtc_now() - ts);
+            self.rtc_catch_up(gb_rtc_now() - ts);
         }
     }
 }
@@ -527,17 +535,20 @@ impl Gb {
 
 pub const HUC3_FOOTER_LEN: usize = 8 + 128;
 
-pub fn huc3_footer(cart: &Mbc) -> Vec<u8> {
-    let cart = cart.huc3_ref();
-    let mut result: Vec<u8> = Vec::with_capacity(HUC3_FOOTER_LEN);
-    let ts = cart.last_second as u64;
-    for i in 0..8 {
-        result.push(((ts >> (8 * i)) & 0xFF) as u8);
+impl Mbc {
+    pub fn huc3_footer(&self) -> Vec<u8> {
+        let cart = self;
+        let cart = cart.huc3_ref();
+        let mut result: Vec<u8> = Vec::with_capacity(HUC3_FOOTER_LEN);
+        let ts = cart.last_second as u64;
+        for i in 0..8 {
+            result.push(((ts >> (8 * i)) & 0xFF) as u8);
+        }
+        for i in 0..128 {
+            result.push(cart.regs[i * 2] | (cart.regs[i * 2 + 1] << 4));
+        }
+        result
     }
-    for i in 0..128 {
-        result.push(cart.regs[i * 2] | (cart.regs[i * 2 + 1] << 4));
-    }
-    result
 }
 
 impl Mbc {
@@ -548,7 +559,7 @@ impl Mbc {
         }
         let mut ts: i64 = 0;
         for i in 0..8 {
-            ts = ts | ((data[base + i] as i64) << (8 * i));
+            ts |= (data[base + i] as i64) << (8 * i);
         }
         {
             let c = self.huc3();
@@ -672,7 +683,6 @@ impl Mbc {
             return;
         }
 
-        // PORT: Nim's `t = addr cart.rtc_pages[0]` is `c.rtc_pages[0]` here.
         let c = self.tama5();
         let mut dow = (c.rtc_pages[0][6] as isize) % 7;
         let mut day = core::cmp::max((c.rtc_pages[0][8] as isize) * 10 + (c.rtc_pages[0][7] as isize), 1);
@@ -704,7 +714,7 @@ impl Mbc {
     }
 }
 
-/// PORT: Nim's `utc(fromUnix(t))` from std/times, cut down to the fields
+/// Nim's `utc(fromUnix(t))` from std/times, cut down to the fields
 /// tama5_seed_clock reads. `weekday` is Nim's `ord(WeekDay)` (Monday = 0),
 /// `month` is `ord(Month)` (January = 1).
 #[derive(Clone, Copy, Default)]
@@ -828,7 +838,7 @@ impl Mbc {
                     if i * 2 <= 0x0C {
                         c.rtc_pages[p][i * 2] = b & 0x0F;
                     }
-                    if i * 2 + 1 <= 0x0C {
+                    if i * 2 < 0x0C {
                         c.rtc_pages[p][i * 2 + 1] = b >> 4;
                     }
                     if i * 2 + 1 == 0x0D && p == 0 {
@@ -839,7 +849,7 @@ impl Mbc {
         }
         let mut ts: i64 = 0;
         for i in 0..8 {
-            ts = ts | ((data[base + 32 + i] as i64) << (8 * i));
+            ts |= (data[base + 32 + i] as i64) << (8 * i);
         }
         let now = gb_rtc_now();
         if ts <= 0 || ts > now {
@@ -855,17 +865,20 @@ impl Mbc {
 
 pub const MBC6_FOOTER_LEN: usize = 0x100000 + 0x100 + 1;
 
-pub fn mbc6_footer(cart: &Mbc) -> Vec<u8> {
-    let cart = cart.mbc6_ref();
-    let mut result: Vec<u8> = Vec::with_capacity(MBC6_FOOTER_LEN);
-    for b in cart.flash.iter() {
-        result.push(*b);
+impl Mbc {
+    pub fn mbc6_footer(&self) -> Vec<u8> {
+        let cart = self;
+        let cart = cart.mbc6_ref();
+        let mut result: Vec<u8> = Vec::with_capacity(MBC6_FOOTER_LEN);
+        for b in cart.flash.iter() {
+            result.push(*b);
+        }
+        for b in cart.flash_hidden.iter() {
+            result.push(*b);
+        }
+        result.push(if cart.flash_sector0_protected { 1 } else { 0 });
+        result
     }
-    for b in cart.flash_hidden.iter() {
-        result.push(*b);
-    }
-    result.push(if cart.flash_sector0_protected { 1 } else { 0 });
-    result
 }
 
 impl Mbc {
@@ -875,26 +888,23 @@ impl Mbc {
             return;
         }
         let c = self.mbc6();
-        for i in 0..c.flash.len() {
-            c.flash[i] = data[base + i];
-        }
-        for i in 0..c.flash_hidden.len() {
-            c.flash_hidden[i] = data[base + c.flash.len() + i];
-        }
+        let (nf, nh) = (c.flash.len(), c.flash_hidden.len());
+        c.flash.copy_from_slice(&data[base..base + nf]);
+        c.flash_hidden.copy_from_slice(&data[base + nf..base + nf + nh]);
         c.flash_sector0_protected = data[base + c.flash.len() + c.flash_hidden.len()] != 0;
     }
 
     pub fn mbc_save(&mut self) {
-        if self.ram_dirty && self.has_battery && self.sav_path.len() > 0 && self.ram.len() > 0 {
+        if self.ram_dirty && self.has_battery && !self.sav_path.is_empty() && !self.ram.is_empty() {
             let mut data = self.ram.clone();
             if matches!(&self.kind, MbcKind::Mbc3(m) if m.has_rtc) {
-                data.extend_from_slice(&rtc_footer(self));
+                data.extend_from_slice(&self.rtc_footer());
             } else if matches!(self.kind, MbcKind::Huc3(_)) {
-                data.extend_from_slice(&huc3_footer(self));
+                data.extend_from_slice(&self.huc3_footer());
             } else if matches!(self.kind, MbcKind::Tama5(_)) {
                 data.extend_from_slice(&self.tama5_footer());
             } else if matches!(self.kind, MbcKind::Mbc6(_)) {
-                data.extend_from_slice(&mbc6_footer(self));
+                data.extend_from_slice(&self.mbc6_footer());
             }
             // Never a half-written file: see gba storage.nim write_save.
             match crate::common::atomicfile::write_file_atomic(&self.sav_path, &data, true) {
@@ -903,7 +913,7 @@ impl Mbc {
                     self.save_error = String::new();
                 }
                 Err(e) => {
-                    if self.save_error.len() == 0 {
+                    if self.save_error.is_empty() {
                         self.save_error_new = true;
                         eprintln!("Failed to write save file: {}", self.sav_path);
                     }
@@ -913,14 +923,12 @@ impl Mbc {
         }
     }
 
-    /// PORT: Nim's `readFile` raises on an I/O error, uncaught here; the error is
-    /// returned instead.
+    /// Returns the I/O error.
     pub fn mbc_load(&mut self) -> std::io::Result<()> {
-        if self.has_battery && self.sav_path.len() > 0 && std::path::Path::new(&self.sav_path).is_file() {
+        if self.has_battery && !self.sav_path.is_empty() && std::path::Path::new(&self.sav_path).is_file() {
             let data = std::fs::read(&self.sav_path)?;
-            for i in 0..core::cmp::min(data.len(), self.ram.len()) {
-                self.ram[i] = data[i];
-            }
+            let n = data.len().min(self.ram.len());
+            self.ram[..n].copy_from_slice(&data[..n]);
             if matches!(&self.kind, MbcKind::Mbc3(m) if m.has_rtc) {
                 self.rtc_load_footer(&data);
             } else if matches!(self.kind, MbcKind::Huc3(_)) {
@@ -950,9 +958,9 @@ impl Gb {
 
     #[inline]
     pub fn gb_sync_cgb_native(&mut self) {
-        // PORT: Nim's `gb.memory != nil` is always true here; a machine before
+        // Nim's `gb.memory != nil` is always true here; a machine before
         // post_init has the default memory, whose empty boot ROM gives the nil answer.
-        self.cgb_native = self.cgb_enabled && (self.cgb_flag != cgbNone || self.memory.bootrom.len() > 0);
+        self.cgb_native = self.cgb_enabled && (self.cgb_flag != CgbFlag::None || !self.memory.bootrom.is_empty());
         // The boot ROM copies a bit-7 header byte to KEY0; bit 3 wins over bit 2.
         self.cgb_ext_io = self.cgb_native || (self.cgb_enabled && (self.cartridge.rom[0x0143] & 0x88u8) == 0x88u8);
     }
@@ -981,14 +989,16 @@ pub const GB_APU_EVENTS: u64 = (1u64 << (etAPUFrameSeq as u64))
 // The M-cycle is still ticked, so the driver can place each access in it.
 #[cfg(feature = "cpu_testbus")]
 thread_local! {
-    // PORT: the driver's machine global (gbref) is the hooks' first parameter.
+    // the driver's machine global (gbref) is the hooks' first parameter.
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_testbus_read: core::cell::Cell<Option<fn(&mut Gb, u16) -> u8>> = const { core::cell::Cell::new(None) };
+    #[allow(non_upper_case_globals)] // name used by dingbat-tests
     pub static gb_testbus_write: core::cell::Cell<Option<fn(&mut Gb, u16, u8)>> = const { core::cell::Cell::new(None) };
 }
 
 // ==================== HARDWARE REVISION ====================
 
-// PORT: Nim `const GB_UNUSABLE_ZERO = defined(gb_unusable_zero)`; a knob here,
+// Nim `const GB_UNUSABLE_ZERO = defined(gb_unusable_zero)`; a knob here,
 // so the control arm stays reachable (DINGBAT_GB_UNUSABLE_ZERO=1).
 knob!(GB_UNUSABLE_ZERO: bool = false);
 
@@ -1010,13 +1020,13 @@ pub fn gb_quirks_for(rev: GbRevision) -> GbQuirks {
         ly_read_edge_late: matches!(rev, grCgbD | grCgbE | grAgb),
         m1_end_no_mode0: matches!(rev, grCgbD | grCgbE | grAgb),
         unusable_region: if GB_UNUSABLE_ZERO {
-            urZero
+            GbUnusableRegion::Zero
         } else {
             match rev {
-                grCgb0 | grCgbAB | grCgbC => urRamMasked,
-                grCgbD => urRamPlain,
-                grCgbE | grAgb => urNibbleEcho,
-                _ => urZero, // DMG / MGB / SGB / SGB2
+                grCgb0 | grCgbAB | grCgbC => GbUnusableRegion::RamMasked,
+                grCgbD => GbUnusableRegion::RamPlain,
+                grCgbE | grAgb => GbUnusableRegion::NibbleEcho,
+                grDmg0 | grDmgABC | grMgb | grSgb | grSgb2 => GbUnusableRegion::Zero,
             }
         },
     }
@@ -1073,14 +1083,14 @@ pub fn new_gb(
     let cartridge = load_cartridge(rom_path)?;
     // A boot ROM only implies CGB mode when it *is* a CGB boot ROM: the DMG one
     // is 256 bytes, the CGB one 0x900.
-    let cgb_bootrom = bootrom_path.len() > 0
+    let cgb_bootrom = !bootrom_path.is_empty()
         && run_bios
         && std::path::Path::new(bootrom_path).is_file()
         && std::fs::metadata(bootrom_path)?.len() > 0x100;
     Ok(new_gb_from_cartridge(cartridge, bootrom_path, rom_path, headless, run_bios, force_cgb, force_dmg, cgb_bootrom))
 }
 
-/// PORT: no Nim counterpart. `new_gb` for a host with no file system (web):
+/// `new_gb` for a host with no file system (web):
 /// the ROM and boot ROM arrive as bytes. The cartridge has no `.sav` path (the
 /// host keeps saves). The boot ROM goes into `gb.memory.bootrom`, which
 /// `post_init` keeps (see there) because `bootrom_path` is empty.
@@ -1092,16 +1102,14 @@ pub fn new_gb_from_bytes(
     force_cgb: bool,
     force_dmg: bool,
 ) -> Box<Gb> {
-    // PORT: needs `load_cartridge_bytes(raw, rom_path)` from mbc.rs: the body of
+    // needs `load_cartridge_bytes(raw, rom_path)` from mbc.rs: the body of
     // load_cartridge after its read, with no `.sav` path for an empty rom_path.
     // Without a `.sav` path it does no I/O, so it cannot fail.
     let cartridge = load_cartridge_bytes(rom, "").expect("a cartridge with no .sav path does no I/O");
     let cgb_bootrom = run_bios && bootrom.as_ref().is_some_and(|b| b.len() > 0x100);
     let mut gb = new_gb_from_cartridge(cartridge, "", "", headless, run_bios, force_cgb, force_dmg, cgb_bootrom);
-    if run_bios {
-        if let Some(b) = bootrom {
-            gb.memory.bootrom = b;
-        }
+    if run_bios && let Some(b) = bootrom {
+        gb.memory.bootrom = b;
     }
     gb
 }
@@ -1135,11 +1143,11 @@ pub fn new_gb_from_cartridge(
     let cgb_byte = result.cartridge.rom[0x0143];
     let cgb_device = (cgb_byte & 0x80u8) != 0;
     result.cgb_flag = if (cgb_byte & 0x8Cu8) != 0x80u8 {
-        cgbNone
+        CgbFlag::None
     } else if (cgb_byte & 0x40u8) != 0 {
-        cgbExclusive
+        CgbFlag::Exclusive
     } else {
-        cgbSupport
+        CgbFlag::Support
     };
     result.cgb_enabled = force_cgb || ((cgb_bootrom || cgb_device) && !force_dmg);
     if CGB_LYC_CMP_LATCH {
@@ -1152,7 +1160,7 @@ pub fn new_gb_from_cartridge(
         let mut s = String::new();
         for i in 0x0134..0x013F {
             let ch = result.cartridge.rom[i];
-            if ch >= 0x20u8 && ch <= 0x7Eu8 {
+            if (0x20u8..=0x7Eu8).contains(&ch) {
                 s.push(ch as char);
             }
         }
@@ -1229,14 +1237,12 @@ impl Gb {
             etGbLycEdge => {
                 // A CGB LYC write's STAT edge, one M-cycle past its boundary.
                 if CGB_LYC_EDGE_DEFER && !CGB_LYC_EDGE_POLL {
-                    if LCDON_M0_LAG_DS != 0 {
-                        if self.m0_late_fire {
-                            self.m0_late_fire = false;
-                            if self.ppu.first_line && (self.ppu.lcd_status & 3u8) == 0u8 {
-                                self.ppu_set_irq_mode(0u8);
-                            }
-                            return;
+                    if LCDON_M0_LAG_DS != 0 && self.m0_late_fire {
+                        self.m0_late_fire = false;
+                        if self.ppu.first_line && (self.ppu.lcd_status & 3u8) == 0u8 {
+                            self.ppu_set_irq_mode(0u8);
                         }
+                        return;
                     }
                     self.ppu_handle_stat_interrupt();
                 }
@@ -1255,11 +1261,11 @@ impl Gb {
     }
 
     pub fn post_init(&mut self) {
-        // PORT: a boot ROM given as bytes (new_gb_from_bytes, empty bootrom_path)
+        // a boot ROM given as bytes (new_gb_from_bytes, empty bootrom_path)
         // sits in gb.memory.bootrom; keep it across the new memory below. With a
-        // path this is a no-op and everything runs as in Nim.
+        // path this is a no-op.
         let bytes_bootrom =
-            if self.bootrom_path.len() == 0 { core::mem::take(&mut self.memory.bootrom) } else { Vec::new() };
+            if self.bootrom_path.is_empty() { core::mem::take(&mut self.memory.bootrom) } else { Vec::new() };
         let mut bytes_bootrom_mapped = false;
         self.scheduler = new_scheduler();
         self.interrupts = new_gb_interrupts();
@@ -1271,7 +1277,7 @@ impl Gb {
         self.timer = new_gb_timer();
         self.serial = new_gb_serial();
         self.memory = self.new_gb_memory();
-        if self.run_bios && bytes_bootrom.len() > 0 {
+        if self.run_bios && !bytes_bootrom.is_empty() {
             self.memory.bootrom = bytes_bootrom;
             bytes_bootrom_mapped = true;
         }
@@ -1287,7 +1293,7 @@ impl Gb {
             }
             self.sgb_attach();
         }
-        // PORT: `gb.scheduler.dispatch = gb_dispatch(gb)` and `cartridge.gb_ref = gb`
+        // `gb.scheduler.dispatch = gb_dispatch(gb)` and `cartridge.gb_ref = gb`
         // are gone: SchedHost calls gb_dispatch, and cart procs take the machine.
         if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
             if self.cartridge.mbc3_ref().has_rtc && !self.cartridge.rtc_halted() {
@@ -1299,7 +1305,7 @@ impl Gb {
             self.tama5_rtc_schedule();
         }
         self.handle_saves();
-        if (self.bootrom_path.len() == 0 && !bytes_bootrom_mapped) || !self.run_bios {
+        if (self.bootrom_path.is_empty() && !bytes_bootrom_mapped) || !self.run_bios {
             self.gb_skip_boot();
         } else {
             self.timer.tdiv = BOOT_ROM_DIV_START_T as u16;
@@ -1311,8 +1317,8 @@ impl Gb {
     }
 }
 
-/// PORT: Nim's `gb.cheat_hooks`, six closures over the machine built once and
-/// kept on it; here a borrow of the machine for one `apply_ram` call.
+/// The cheat engine's memory hooks: a borrow of the machine for one
+/// `apply_ram` call.
 struct GbCheatHooks<'a> {
     gb: &'a mut Gb,
 }
@@ -1327,7 +1333,7 @@ impl<'a> MemHooks for GbCheatHooks<'a> {
     fn read32(&mut self, a: u32) -> u32 {
         let mut v = 0u32;
         for i in 0u32..4u32 {
-            v = v | ((self.gb.read_byte(a.wrapping_add(i) as u16) as u32) << (i * 8));
+            v |= (self.gb.read_byte(a.wrapping_add(i) as u16) as u32) << (i * 8);
         }
         v
     }
@@ -1335,8 +1341,7 @@ impl<'a> MemHooks for GbCheatHooks<'a> {
         // A GameShark code's SRAM bank rides bits 16-23: an external-RAM target
         // writes THAT bank's storage directly, not through the MBC.
         let idx = a as u16;
-        // PORT: Nim's `cart != nil` is always true here.
-        if (0xA000..=0xBFFF).contains(&idx) && self.gb.cartridge.ram.len() > 0 {
+        if (0xA000..=0xBFFF).contains(&idx) && !self.gb.cartridge.ram.is_empty() {
             let cart = &mut self.gb.cartridge;
             let off = cart.mbc_ram_bank_offset(((a >> 16) & 0xFF) as usize) + cart.mbc_ram_offset(idx);
             cart.ram[off] = v;
@@ -1358,10 +1363,10 @@ impl<'a> MemHooks for GbCheatHooks<'a> {
 
 impl Gb {
     pub fn apply_cheats(&mut self) {
-        if self.cheats.is_none() || self.cheats.as_ref().unwrap().cheats.len() == 0 {
+        if self.cheats.is_none() || self.cheats.as_ref().unwrap().cheats.is_empty() {
             return;
         }
-        // PORT: the engine is moved out of the machine for the call (the hooks
+        // the engine is moved out of the machine for the call (the hooks
         // borrow the whole machine) and put back after it.
         let cheats = self.cheats.take();
         cheats.as_deref().unwrap().apply_ram(&mut GbCheatHooks { gb: &mut *self });
@@ -1459,7 +1464,7 @@ impl Gb {
     }
 
     /// Nim `method toggle_sync` on GB (an `Emu` override).
-    // PORT: apu.rs's `toggle_sync(apu: &mut GbApu)` has the same name; called by
+    // apu.rs's `toggle_sync(apu: &mut GbApu)` has the same name; called by
     // path here.
     pub fn toggle_sync(&mut self) {
         self.apu.toggle_sync_apu();

@@ -22,7 +22,7 @@ pub const GBA_SEC_END: u8 = 0xCFu8;
 
 /// Nim `newException(StateError, msg)`: unlike `state_error`, it leaves
 /// `last_state_reject_kind` alone.
-// PORT: the error value needs a kind; srkNone, as gb/savestate.rs does.
+// the error value needs a kind; srkNone, as gb/savestate.rs does.
 fn new_state_error(msg: &str) -> StateError {
     StateError { msg: msg.to_string(), kind: srkNone }
 }
@@ -30,7 +30,7 @@ fn new_state_error(msg: &str) -> StateError {
 // ---- CPU ----
 
 impl Gba {
-    pub fn save_cpu_state(&mut self, w: &mut Writer) {
+    pub fn save_cpu_state(&self, w: &mut Writer) {
         let cpu = &self.cpu;
         w.write_tag(GBA_SEC_CPU);
         for i in 0..16usize {
@@ -121,7 +121,7 @@ impl Gba {
 
     // ---- Bus ----
 
-    pub fn save_bus_state(&mut self, w: &mut Writer) {
+    pub fn save_bus_state(&self, w: &mut Writer) {
         let bus = &self.bus;
         w.write_tag(GBA_SEC_BUS);
         w.write_i32(bus.cycles as i32);
@@ -191,7 +191,7 @@ impl Gba {
 
     // ---- Interrupts / MMIO / Keypad ----
 
-    pub fn save_irq_state(&mut self, w: &mut Writer) {
+    pub fn save_irq_state(&self, w: &mut Writer) {
         let intr = &self.interrupts;
         w.write_tag(GBA_SEC_IRQ);
         w.write_u16(intr.reg_ie.0);
@@ -213,9 +213,9 @@ impl Gba {
         self.interrupts.win_open_at = self.scheduler.pending_at(etIrqWindowOpen);
         self.interrupts.win_close_at = self.scheduler.pending_at(etIrqWindowClose);
         if self.scheduler.has_event(etInterrupts) {
-            self.bus.sync_bits = self.bus.sync_bits | 8;
+            self.bus.sync_bits |= 8;
         } else {
-            self.bus.sync_bits = self.bus.sync_bits & !8u8;
+            self.bus.sync_bits &= !8u8;
         }
         self.bus.fetch_key = 0xFFFFFFFFu32;
         self.interrupts.stall_from = 0;
@@ -223,7 +223,7 @@ impl Gba {
         Ok(())
     }
 
-    pub fn save_mmio_state(&mut self, w: &mut Writer) {
+    pub fn save_mmio_state(&self, w: &mut Writer) {
         w.write_tag(GBA_SEC_MMIO);
         w.write_u16(self.mmio.waitcnt.0);
     }
@@ -234,7 +234,7 @@ impl Gba {
         Ok(())
     }
 
-    pub fn save_keypad_state(&mut self, w: &mut Writer) {
+    pub fn save_keypad_state(&self, w: &mut Writer) {
         // keyinput stays live: it reflects currently held host keys
         w.write_tag(GBA_SEC_KEYPAD);
         w.write_u16(self.keypad.keycnt.0);
@@ -250,7 +250,7 @@ impl Gba {
 
     // ---- Timer / Serial / DMA ----
 
-    pub fn save_timer_state(&mut self, w: &mut Writer) {
+    pub fn save_timer_state(&self, w: &mut Writer) {
         let tim = &self.timer;
         w.write_tag(GBA_SEC_TIMER);
         for i in 0..4usize {
@@ -274,7 +274,7 @@ impl Gba {
         Ok(())
     }
 
-    pub fn save_serial_state(&mut self, w: &mut Writer) {
+    pub fn save_serial_state(&self, w: &mut Writer) {
         let serial = &self.serial;
         w.write_tag(GBA_SEC_SERIAL);
         w.write_u16(serial.siocnt);
@@ -305,7 +305,7 @@ impl Gba {
         Ok(())
     }
 
-    pub fn save_dma_state(&mut self, w: &mut Writer) {
+    pub fn save_dma_state(&self, w: &mut Writer) {
         let dma = &self.dma;
         w.write_tag(GBA_SEC_DMA);
         for i in 0..4usize {
@@ -354,10 +354,10 @@ impl Gba {
         // IMM_NEEDS_EDGE: the channels switched to immediate without an enable
         // edge, in the spare high nibble (none before it was kept there)
         dma.imm_blocked = dma.fifo_chain[0] >> 4;
-        dma.fifo_chain[0] = dma.fifo_chain[0] & 0x0Fu8;
+        dma.fifo_chain[0] &= 0x0Fu8;
         self.bus.dma_bus_left = (dma.fifo_chain[1] & 0x10u8) != 0;
         self.bus.dma_first_rom = (dma.fifo_chain[1] & 0x20u8) != 0;
-        dma.fifo_chain[1] = dma.fifo_chain[1] & 0x0Fu8;
+        dma.fifo_chain[1] &= 0x0Fu8;
         // Arbitration state is idle at frame boundaries; not serialized
         dma.pending = 0;
         dma.current_priority = 4;
@@ -375,7 +375,7 @@ impl Gba {
 
     // ---- GPIO + RTC ----
 
-    pub fn save_gpio_state(&mut self, w: &mut Writer) {
+    pub fn save_gpio_state(&self, w: &mut Writer) {
         let gpio = &self.bus.gpio;
         w.write_tag(GBA_SEC_GPIO);
         w.write_u8(gpio.data);
@@ -435,7 +435,7 @@ impl Gba {
                     check_range(bits, 0, (rtc_register_bytes(rtc.reg) * 8 - 1) as isize, "rtc.buffer.size")?;
                 }
             }
-            _ => {}
+            rtcWaiting | rtcDone => {}
         }
         rtc.buffer.size = bits as usize;
         if rev >= 7 {
@@ -482,7 +482,7 @@ impl Gba {
 
     // ---- PPU ----
 
-    pub fn save_ppu_state(&mut self, w: &mut Writer) {
+    pub fn save_ppu_state(&self, w: &mut Writer) {
         let ppu = &self.ppu;
         w.write_tag(GBA_SEC_PPU);
         w.write_u16(ppu.dispcnt.0);
@@ -866,7 +866,7 @@ impl Storage {
             let ep = self.eeprom_ref();
             w.write_u8(match ep.eeprom_size {
                 None => 0u8,
-                Some(s) if s == eeprom4k => 1u8,
+                Some(EepromSize::eeprom4k) => 1u8,
                 Some(_) => 2u8,
             });
             w.write_u16(ep.state as u16);
@@ -903,7 +903,7 @@ impl Gba {
             if !fits {
                 return Err(new_state_error("save state backup type mismatch"));
             }
-            let _ = self.settle_storage(t);
+            self.settle_storage(t);
         }
         // Into the live buffer (a failed load rolls back from its backup), not a
         // fresh seq: a restore runs every frame under run-ahead.
@@ -992,7 +992,7 @@ impl Gba {
         } else if st.is_pending() {
             let p = st.pending();
             p.sram_reads = r.read_i32()? as isize;
-            check_range(p.sram_reads, -1, SRAM_LOAD_READS as isize, "pending.sram_reads")?;
+            check_range(p.sram_reads, -1, SRAM_LOAD_READS, "pending.sram_reads")?;
         }
         if changed {
             st.dirty = true; // persist to the .sav on the next flush
@@ -1024,7 +1024,7 @@ impl Reader {
 }
 
 impl Gba {
-    pub fn save_inflight_state(&mut self, w: &mut Writer) {
+    pub fn save_inflight_state(&self, w: &mut Writer) {
         w.write_tag(GBA_SEC_INFLIGHT);
         let cpu = &self.cpu;
         w.write_bool(cpu.irq_line());
@@ -1210,7 +1210,7 @@ impl Gba {
         cpu.copy_cont_pc = 0;
         cpu.copy_cont_regs = [0u32, 0, 0];
         let bus = &mut self.bus;
-        bus.sync_bits = bus.sync_bits & 8u8; // load_irq_state derived bit 3
+        bus.sync_bits &= 8u8; // load_irq_state derived bit 3
         bus.window_closing = false;
         bus.dma_end_at = 0;
         bus.dma_held = 0;
@@ -1285,7 +1285,7 @@ impl Reader {
 }
 
 impl Gba {
-    pub fn save_psg_state(&mut self, w: &mut Writer) {
+    pub fn save_psg_state(&self, w: &mut Writer) {
         w.write_tag(GBA_SEC_PSG);
         let now = self.scheduler.cycles;
         let apu = &self.apu;
@@ -1384,7 +1384,7 @@ impl Gba {
     }
 
     pub fn apu_extract_state_events(&mut self) {
-        // PORT: Nim's template substitutes `arm` at its one use, after the clear;
+        // Nim's template substitutes `arm` at its one use, after the clear;
         // so does this macro.
         macro_rules! take {
             ($ch:ident, $et:expr, $arm:expr) => {
@@ -1413,8 +1413,6 @@ impl Gba {
             psg_period(self, t) as u32
         });
     }
-
-    // PORT: dropped when defined(deltachar) (payloadSections and the `mark`s).
 
     // ---- The in-process / file boundary ----
     // `in_process` = true pads the scheduler section to a fixed length so the
@@ -1501,7 +1499,7 @@ pub const IRQ_STACK_TOP: u32 = 0x03007FA0u32;
 pub const SVC_STACK_TOP: u32 = 0x03007FE0u32;
 
 pub fn old_stub_code(a: u32) -> bool {
-    (a >= 0x0BC0u32 && a < 0x1530u32) || (a >= 0x3A00u32 && a < 0x4000u32)
+    (0x0BC0u32..0x1530u32).contains(&a) || (0x3A00u32..0x4000u32).contains(&a)
 }
 
 impl Gba {
@@ -1516,11 +1514,11 @@ impl Gba {
             return refuse();
         }
         let next = self.cpu.r[15] - (if self.cpu.cpsr.thumb() { 4u32 } else { 8u32 });
-        let in_irq = CpuMode(self.cpu.cpsr.mode() as u8) == modeIRQ;
-        let irq_sp = if in_irq { self.cpu.r[13] } else { self.cpu.reg_banks[mode_bank(modeIRQ)][5] };
+        let in_irq = CpuMode(self.cpu.cpsr.mode() as u8) == CpuMode::IRQ;
+        let irq_sp = if in_irq { self.cpu.r[13] } else { self.cpu.reg_banks[mode_bank(CpuMode::IRQ)][5] };
         // The return addresses of interrupts in flight: 0 = none
         let lr_reg = if in_irq && [0x18u32, 0x128u32].contains(&next) { self.cpu.r[14] } else { 0u32 };
-        let framed = irq_sp >= 0x03007F00u32 && irq_sp <= IRQ_STACK_TOP - 24;
+        let framed = (0x03007F00u32..=IRQ_STACK_TOP - 24).contains(&irq_sp);
         let lr_frame = if framed { self.read_word_internal(IRQ_STACK_TOP - 4) } else { 0u32 };
         let mut halt = next == HALT_WAKE;
         for lr in [lr_reg, lr_frame] {
@@ -1539,7 +1537,7 @@ impl Gba {
         if halt {
             // Two old Halt frames (one called from a handler over the other): the
             // lower cannot grow
-            if depth >= 24 && depth % 12 == 0 {
+            if depth >= 24 && depth.is_multiple_of(12) {
                 return refuse();
             }
             // A call that already pushed four words returns through 0x170 too
@@ -1552,10 +1550,10 @@ impl Gba {
             self.write_word_internal(ssp - 4, v);
             let r11 = self.cpu.r[11];
             self.write_word_internal(ssp, r11);
-            if CpuMode(self.cpu.cpsr.mode() as u8) == modeSVC {
+            if CpuMode(self.cpu.cpsr.mode() as u8) == CpuMode::SVC {
                 self.cpu.r[13] = ssp - 4;
             } else {
-                self.cpu.reg_banks[mode_bank(modeSVC)][5] = ssp - 4;
+                self.cpu.reg_banks[mode_bank(CpuMode::SVC)][5] = ssp - 4;
             }
         }
         if next == OLD_INTRWAIT_WAKE {
@@ -1598,7 +1596,7 @@ impl Gba {
         // Derived, not stored: at a frame boundary it is the executing mode's lead,
         // or 0 while the CPU runs off the gamepak (PF_RUNS_OFF_ROM, cpu.nim)
         let pc_page = bits_range(self.cpu.r[15], 24, 27) as isize;
-        self.bus.rom_ahead = if PF_RUNS_OFF_ROM && (pc_page < 0x8 || pc_page > 0xD) {
+        self.bus.rom_ahead = if PF_RUNS_OFF_ROM && !(0x8..=0xD).contains(&pc_page) {
             0i8
         } else if self.cpu.cpsr.thumb() {
             4i8
@@ -1709,12 +1707,12 @@ pub const GBA_STATE_ROM_TAG: u32 = 0x02000000u32;
 
 impl Gba {
     /// ROM identity: hash of the first 1 MB of the ROM file, cached at load.
-    pub fn gba_rom_checksum(&mut self) -> u32 {
+    pub fn gba_rom_checksum(&self) -> u32 {
         self.cartridge.rom_identity
     }
 
     /// Whole-ROM identity, written in a trailer and matched when a state has one.
-    pub fn gba_whole_rom(&mut self) -> WholeRom {
+    pub fn gba_whole_rom(&self) -> WholeRom {
         WholeRom {
             known: true,
             hash: self.cartridge.rom_identity_whole,
@@ -1723,7 +1721,7 @@ impl Gba {
     }
 
     /// Identities older builds computed for this cart, accepted on read only.
-    pub fn gba_legacy_rom_checksums(&mut self) -> Vec<u32> {
+    pub fn gba_legacy_rom_checksums(&self) -> Vec<u32> {
         let mut result: Vec<u32> = Vec::new();
         let sz = self.cartridge.rom_size;
         if sz <= 0 || sz >= 0x100000 {
@@ -1741,7 +1739,7 @@ impl Gba {
         {
             let mut pad: isize = 0x8000;
             while pad < sz {
-                pad = pad << 1;
+                pad <<= 1;
             }
             let n = core::cmp::min(pad, 0x100000);
             let mut h = 0x811C9DC5u32;
@@ -1756,7 +1754,7 @@ impl Gba {
         //     the front, [sz, next_pow2) zeroed (empty when sz is a power of two).
         let mut pow2: isize = 1;
         while pow2 < sz {
-            pow2 = pow2 << 1;
+            pow2 <<= 1;
         }
         let mut h = 0x811C9DC5u32;
         for a in 0..0x100000isize {
@@ -1793,7 +1791,7 @@ pub const GBA_THUMB_W: isize = 120;
 pub const GBA_THUMB_H: isize = GBA_THUMB_W * 160 / 240; // preserve 3:2 -> 120x80
 
 impl Gba {
-    pub fn gba_thumbnail(&mut self) -> Vec<u8> {
+    pub fn gba_thumbnail(&self) -> Vec<u8> {
         downscale_bgr555(&self.ppu.framebuffer, 240, 160, GBA_THUMB_W, GBA_THUMB_H)
     }
 
@@ -1835,14 +1833,13 @@ impl Gba {
                 eprintln!("Load state failed: {}", last_state_error());
             }
         }
-        // PORT: Nim's `except Defect` arm is gone: a Rust panic aborts.
         restore_backup(|| self.gba_apply_state(&backup, GBA_PAYLOAD_VERSION, false));
         false
     }
 
     /// Header validation against this cart, including legacy ROM identities.
     /// (Nim default: origin = "state data".)
-    pub fn parse_state_image(&mut self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
+    pub fn parse_state_image(&self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
         let cs = self.gba_rom_checksum();
         let legacy = self.gba_legacy_rom_checksums();
         let whole = self.gba_whole_rom();
@@ -1850,18 +1847,18 @@ impl Gba {
     }
 
     /// The whole-ROM identity; the desktop names slot files by it.
-    pub fn state_rom_identity(&mut self) -> u32 {
+    pub fn state_rom_identity(&self) -> u32 {
         self.cartridge.rom_identity_whole
     }
 
     /// What builds before the whole-ROM identity named slot files by.
-    pub fn state_prior_rom_identity(&mut self) -> u32 {
+    pub fn state_prior_rom_identity(&self) -> u32 {
         self.gba_rom_checksum()
     }
 
     /// Whether a state image names this cart.
-    // PORT: Result because serialize.rs's state_names_rom can fail (see there).
-    pub fn state_is_for(&mut self, data: &[u8]) -> Result<bool, StateError> {
+    // Result because serialize.rs's state_names_rom can fail (see there).
+    pub fn state_is_for(&self, data: &[u8]) -> Result<bool, StateError> {
         let cs = self.gba_rom_checksum();
         let legacy = self.gba_legacy_rom_checksums();
         let whole = self.gba_whole_rom();
@@ -1909,7 +1906,6 @@ impl Gba {
         match res {
             Ok(()) => true,
             Err(e) => {
-                // PORT: the message is std::io::Error's, not Nim's IOError text.
                 set_last_state_error(&e.to_string());
                 eprintln!("Save state failed: {}", last_state_error());
                 false
