@@ -1,5 +1,5 @@
 {
- "now": "DS on the web explained: Nim's web build runs with every check off, Rust's never does. Two fixes cut the gap to 1 to 4% (was 1 to 6%); against Nim built with its native checks Rust is 1 to 3% faster. Open: the Simulator run is waiting on device access in the desktop app; a verified Nim fix for a web load-time regression found on main waits on a branch for Matt's OK.",
+ "now": "Full comparison measured on every console, native and web. Rust is ahead on GB, GBC and GBA everywhere (4 to 25%), level on DS at native resolution (native build) and 1 to 3% behind on the web. One new gap: DS HD drawn by the processor, worst on a 2D game (web 4x: 24% slower); not yet looked into. Open: the Simulator run is waiting on device access; a verified Nim fix for a web load-time regression waits on a branch for Matt's OK.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -2140,6 +2140,11 @@
     "Why the DS core is slower than Nim on the web",
     "Found, part fixed",
     "Cause: the Nim web build is compiled with every run-time check off (-d:danger); native Nim builds keep bounds checks, and Rust always has them. A Nim DS web core built with native's checks is 3 to 6% slower than the shipped one, slower than Rust. The DS core shows it most because its code fetch and data paths hold raw pointers in Nim; the port holds a buffer tag and an offset, and paid a length load and a panic branch on every access. All of the gap is in the ARM9 interpreter loop and bus reads and writes; 3D, DMA and scheduling were level or ahead. Second cause: emscripten's memcmp compares one byte per pass, and the 2D line cache compared a 1 KiB line per scanline through it (2.2% of Mystery Dungeon). Fixed in two commits: that compare goes a word at a time; main RAM, the TCMs, the cache tag arrays and the line table have their size in the type, so the checks drop out. Rust against shipped Nim on the web, before and after: Dark Dawn 3.7% slower to 2.7%, Mystery Dungeon 6.0% to 3.6%, SoulSilver 1.4% to 0.7%; against Nim with native's checks Rust is now 1 to 3% faster. Native instructions also fell (Dark Dawn 3.0%, Mystery Dungeon 2.4%). 56 unit tests pass; traces, states and 453 lockstep ROMs identical to Nim. What is left is the checks themselves, spread over the bus code."
+   ],
+   [
+    "Full speed comparison: every console, native and web, DS upscaling",
+    "Measured",
+    "Nim main 73811dc2 against the Rust branch, 18 games, best of 12 to 20 timed runs in alternating order, output identical in every cell. Rust against Nim, time per frame. Native build: GB 17 to 18% faster, GBC 18 to 25% faster, GBA 4 to 14% faster, DS at native resolution 2% faster to 2% slower. Web build: GB 4 to 10% faster, GBC 7 to 11% faster, GBA 4 to 9% faster, DS at native resolution 1 to 3% slower. DS 3D resolution drawn by the processor (2x, 3x, 4x): Dark Dawn keeps its margin (native 2 to 4% faster, web 1 to 2% slower); SoulSilver falls behind with scale (native 1 to 4% slower, web 3 to 5%); Mystery Dungeon, a 2D game, falls furthest (native 4 to 10% slower, web 10 to 24% slower at 4x). That points at the HD 2D compositing path in the port; not yet looked into. With the graphics card drawing the 3D the core's share does not change with scale: within 2 to 3% either way."
    ],
    [
     "Decide whether to move to Rust",
