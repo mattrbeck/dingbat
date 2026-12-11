@@ -1,5 +1,5 @@
 {
- "now": "Round 5: every agent has reported and all five branches are merged. Running now: the check list, full suite and lockstep sweeps on the merged code. Then final wasm numbers on a quiet machine and the Rust-core app in the iOS Simulator.",
+ "now": "Round 5 is measured. All five branches merged and verified: suite, link tests and every lockstep sweep identical to Nim. Web build: Rust 5 to 10% faster on GB and GBA, 1 to 6% slower on DS, 9% larger. Open: the Simulator run is waiting on device access in the desktop app; a Nim fix for a web load-time regression found on main is being verified on a branch.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -118,9 +118,9 @@
    "detail": "Five agents, all reported and merged."
   },
   {
-   "state": "wip",
+   "state": "done",
    "title": "Round 5: merge, verify, measure",
-   "detail": "Suite and lockstep on the merged code, then wasm, iOS and profile-guided numbers."
+   "detail": "Verified identical to Nim; wasm measured. Simulator run blocked on device access."
   }
  ],
  "targets": [
@@ -2103,8 +2103,8 @@
    ],
    [
     "Rust cores as the web build",
-    "Merged",
-    "Rust wasm modules are drop-in: on 13 games pixels, audio and plain state bytes match Nim's wasm, and packed states load across languages. Browser tests: identical status for every test on both builds (38 fail on both, all environmental: no WebKit, WebRTC blocked in the sandbox). Speed, preliminary on a busy machine: GB and GBA 6 to 12% faster than Nim wasm, DS equal to 10% slower. em.wasm 987 to 1,064 KB, nds.wasm 1,285 to 1,326 KB. Two Rust-side costs found for later: DS lookup tables are Vecs, GBA game load is 2x slower. Both since fixed on the branch: the tables are fixed arrays, the load scan uses a skip table on wasm."
+    "Measured",
+    "Drop-in: on 13 games pixels, audio and plain state bytes match Nim's wasm; packed states load across languages; browser tests have the same status on both builds. Speed against Nim built from today's main, three interleaved orders, best of five: GB 7 to 10% faster, GBA 5 to 9% faster, DS 1 to 6% slower (SoulSilver 1%, Dark Dawn 3%, Mystery Dungeon 6%). Game load: Rust 80 ms on Emerald against Nim's 202 ms (see the last step). Size: em.wasm 982 to 1,075 KB (gzip 321 to 363), nds.wasm 1,283 to 1,321 KB (gzip 303 to 356). Two Rust costs the profile showed are fixed: DS lookup tables are boxed arrays; the save-library search is one pass instead of fourteen."
    ],
    [
     "Rust core inside the iOS app; rewind worker and raster threads wired; profile-guided iOS builds",
@@ -2118,18 +2118,23 @@
    ],
    [
     "Merge, full suite, lockstep against Nim",
-    "Running",
-    "All five branches merged. Check list, release build, 304 comparison ROMs, full suite and the six lockstep sweeps are running on the merged code."
+    "Done",
+    "All five branches merged. Every target builds; 304 comparison ROMs identical; ROM suite 1,596 rows, 1,585 pass, 11 fail, results files identical to committed; 56 unit tests; 20 link steps; lockstep against Nim identical on 388 + 8 GBA, 1,033 + 2 GB, 431 + 22 DS. The suite caught one bug from this round's clean-up (a slice copy that indexed past a ROM shorter than 16 KiB), fixed."
    ],
    [
     "Measure: wasm speed Nim vs Rust, iOS simulator run, profile-guided iOS builds",
-    "Next",
-    "After the merge, on a quiet machine."
+    "Partly",
+    "Wasm and profile-guided numbers are in (rows above). The Rust-core app is built for the Simulator from the merged code, but the desktop app's device-access request went unanswered, so it has not been launched. Phone needs Matt."
    ],
    [
     "Clean up worktrees, branches, build directories",
     "Partly",
-    "About 300 GB of build output removed over the day; agents now build without incremental caches. Worktrees and branches at the end."
+    "All five agent worktrees and branches removed. Kept: the scheduler prototype and the two Nim fix branches, until Matt decides."
+   ],
+   [
+    "Nim on main: web game load regressed by yesterday's search patch",
+    "Found",
+    "The skip-table search landed yesterday is a gain natively but doubles GBA game load in the web build (Emerald 103 to 202 ms; 14 passes over the ROM). Fix prepared on branch claude/nim-library-scan (one pass for all seven names, as in Rust); verification running. Not landed: Matt's call."
    ],
    [
     "Decide whether to move to Rust",
