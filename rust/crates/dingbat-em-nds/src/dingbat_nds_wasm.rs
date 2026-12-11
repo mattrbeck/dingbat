@@ -19,7 +19,7 @@ use dingbat_core::common::serialize::{last_state_error, last_state_reject_kind, 
 use dingbat_core::nds::gpu;
 use dingbat_core::nds::rewinding::{NDS_RW_THUMB_H, NDS_RW_THUMB_W, nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
 use dingbat_core::nds::{DsCheatMem, DsCheats, HdSide, Nds, NdsButton, Slot2Kind, nbDirect};
-use dingbat_core::nds::{backup, boot, cheats, nds, savestate, slot2, spu};
+use dingbat_core::nds::{boot, cheats, nds};
 
 pub struct Ds {
     pub core: Option<Box<Nds>>,
