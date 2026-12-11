@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/gpu/engine2d.nim.
 //!
-//! PORT: Nim's `vram`, `palette`, `oam` cursors are parameters (`palette:
+//! Nim's `vram`, `palette`, `oam` cursors are parameters (`palette:
 //! &[u16]`, `oam`: this engine's 512 entries of Gpu.palette / Gpu.oam);
 //! `line3d` is a selector (`Line3d`, `l3None` = nil) and a proc that reads
 //! the line takes it as `line3d: &[u32; 256]` (the caller resolves it).
@@ -26,22 +26,22 @@ pub const OBJ_SIZES: [[(usize, usize); 4]; 3] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum BgKind {
-    bkNone,
-    bkText,
-    bkAffine,
-    bkExt,
-    bkLarge,
+    None,
+    Text,
+    Affine,
+    Ext,
+    Large,
 }
 
 pub const BG23_KIND: [(BgKind, BgKind); 8] = [
-    (BgKind::bkText, BgKind::bkText),
-    (BgKind::bkText, BgKind::bkAffine),
-    (BgKind::bkAffine, BgKind::bkAffine),
-    (BgKind::bkText, BgKind::bkExt),
-    (BgKind::bkAffine, BgKind::bkExt),
-    (BgKind::bkExt, BgKind::bkExt),
-    (BgKind::bkLarge, BgKind::bkNone),
-    (BgKind::bkNone, BgKind::bkNone),
+    (BgKind::Text, BgKind::Text),
+    (BgKind::Text, BgKind::Affine),
+    (BgKind::Affine, BgKind::Affine),
+    (BgKind::Text, BgKind::Ext),
+    (BgKind::Affine, BgKind::Ext),
+    (BgKind::Ext, BgKind::Ext),
+    (BgKind::Large, BgKind::None),
+    (BgKind::None, BgKind::None),
 ];
 
 pub fn new_engine2d(id: EngineId) -> Engine2D {
@@ -138,7 +138,7 @@ impl Engine2D {
             0x00 => {
                 let mut m = mask;
                 if self.id == engB {
-                    m = m & 0xC0B1_FFF7u32; // no 3D, capture, VRAM display bits
+                    m &= 0xC0B1_FFF7u32; // no 3D, capture, VRAM display bits
                 }
                 self.dispcnt = (self.dispcnt & !m) | (v & m);
             }
@@ -213,7 +213,7 @@ impl Engine2D {
         }
     }
 
-    // PORT: Nim turns bound checks off from here on (`nds_render_checks`); Rust
+    // Nim turns bound checks off from here on (`nds_render_checks`); Rust
     // keeps its checks.
 
     // ---------------------------------------------------------------------------
@@ -238,19 +238,6 @@ impl Engine2D {
 
 // ---------------------------------------------------------------------------
 // Colour helpers (5-bit channels)
-
-#[inline(always)]
-pub fn ch_r(c: u32) -> u32 {
-    c & 0x1F
-}
-#[inline(always)]
-pub fn ch_g(c: u32) -> u32 {
-    (c >> 5) & 0x1F
-}
-#[inline(always)]
-pub fn ch_b(c: u32) -> u32 {
-    (c >> 10) & 0x1F
-}
 
 /// Channel i (0 R, 1 G, 2 B) of a 15-bit colour plus its low bits, 0..63.
 #[inline(always)]
@@ -472,8 +459,8 @@ macro_rules! affine_walk {
             rx += pa;
             ry += pc;
             if wrap {
-                px = px & (width_ - 1);
-                py = py & (height_ - 1);
+                px &= (width_ - 1);
+                py &= (height_ - 1);
             } else if px < 0 || px >= width_ || py < 0 || py >= height_ {
                 $e.bgpix[bg_][x] = 0;
                 continue;
@@ -712,24 +699,22 @@ impl Engine2D {
                 } else {
                     let idx: usize;
                     if is8 {
-                        let a: usize;
-                        if map1d {
-                            a = (tile << tile_shift) + ((ty >> 3) * (ow >> 3) + (tx >> 3)) * 64;
+                        let a: usize = if map1d {
+                            (tile << tile_shift) + ((ty >> 3) * (ow >> 3) + (tx >> 3)) * 64
                         } else {
-                            a = (tile & !1) * 32 + (ty >> 3) * 0x400 + (tx >> 3) * 64;
-                        }
+                            (tile & !1) * 32 + (ty >> 3) * 0x400 + (tx >> 3) * 64
+                        };
                         idx = w.rd8(vram, &mut self.touch, a + (ty & 7) * 8 + (tx & 7)) as usize;
                         if idx == 0 {
                             continue;
                         }
                         color = if ext { xw.rd16(vram, &mut self.touch, (palnum * 256 + idx) * 2) } else { pal[idx] };
                     } else {
-                        let a: usize;
-                        if map1d {
-                            a = (tile << tile_shift) + ((ty >> 3) * (ow >> 3) + (tx >> 3)) * 32;
+                        let a: usize = if map1d {
+                            (tile << tile_shift) + ((ty >> 3) * (ow >> 3) + (tx >> 3)) * 32
                         } else {
-                            a = tile * 32 + (ty >> 3) * 0x400 + (tx >> 3) * 32;
-                        }
+                            tile * 32 + (ty >> 3) * 0x400 + (tx >> 3) * 32
+                        };
                         let b = w.rd8(vram, &mut self.touch, a + (ty & 7) * 4 + ((tx & 7) >> 1));
                         idx = ((b >> (((tx & 1) as u8) * 4)) & 0xF) as usize;
                         if idx == 0 {
@@ -739,12 +724,12 @@ impl Engine2D {
                     }
                 }
                 if mode == 2 {
-                    self.objattr[cu] = self.objattr[cu] | OBJ_WINDOW;
+                    self.objattr[cu] |= OBJ_WINDOW;
                     self.line_objwin = true;
                 } else if prio < self.objprio[cu] {
                     // OAM order with a strict compare: the lower index wins ties
                     self.objprio[cu] = prio;
-                    self.obj_prios = self.obj_prios | (1u8 << prio);
+                    self.obj_prios |= 1u8 << prio;
                     self.objpix[cu] = color & 0x7FFF;
                     self.objattr[cu] = (self.objattr[cu] & OBJ_WINDOW) | flag;
                     if flag != 0 {
@@ -862,7 +847,7 @@ macro_rules! effect_dot {
 }
 
 impl Engine2D {
-    /// Nim `composite_k[EXPORT]`. PORT: `hp` (nil unless EXPORT) is an Option.
+    /// Nim `composite_k[EXPORT]`. `hp` (nil unless EXPORT) is an Option.
     pub fn composite_k<const EXPORT: bool>(
         &mut self,
         palette: &[u16],
@@ -894,7 +879,6 @@ impl Engine2D {
         let obj_on = (self.dispcnt & 0x1000) != 0 && self.obj_prios != 0;
         let effects = (mode != 0 && (bld & 0x3F) != 0) || self.line_semi || is3d;
         self.lsb_on = effects;
-        // PORT: {.noinit.} arrays -> zeroed locals
         let mut top = [0u16; 256]; // the top layer's colour
         let mut topl = [0u8; 256]; // the top layer's number
         let mut sec = [0u16; 256]; // the layer under it (SEC)
@@ -971,7 +955,7 @@ impl Engine2D {
                     // the 3D pixel, if layer 0 is the top or second layer
                     let p3: u32 =
                         if is3d && (l0 == 0 || l1 == 0) { line3d[(x + self.bghofs[0] as usize) & 511] } else { 0u32 };
-                    let mut lo: u8 = 0;
+                    let mut lo: u8;
                     effect_dot!(
                         self, x, m, l0, l1, p3, is3d, bld, mode, eva, evb, evy, top[x], sec[x], $SEC, top[x], lo
                     );
@@ -1042,6 +1026,7 @@ impl Engine2D {
 thread_local! {
     /// tests/nds_2d_test.nim: draw with `composite_search`, the per-pixel
     /// search `composite` must equal
+    #[allow(non_upper_case_globals)] // dingbat-tests names it
     pub static composite_by_search: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
@@ -1175,18 +1160,18 @@ impl Engine2D {
             result = 0;
         }
         if mode == 6 {
-            result = result & 0x5; // BG0 (3D) and BG2 only
+            result &= 0x5; // BG0 (3D) and BG2 only
         }
-        if k2 == BgKind::bkNone {
-            result = result & !4u32;
+        if k2 == BgKind::None {
+            result &= !4u32;
         }
-        if k3 == BgKind::bkNone {
-            result = result & !8u32;
+        if k3 == BgKind::None {
+            result &= !8u32;
         }
         result
     }
 
-    pub fn render_gfx(&mut self, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: usize) {
+    pub fn render_gfx(&mut self, vram: &Vram, palette: &[u16], oam: &[u16], line3d: &[u32; 256], y: usize) {
         if (self.dispcnt & 0x80) != 0 {
             // forced blank
             for x in 0..256 {
@@ -1211,11 +1196,11 @@ impl Engine2D {
             }
             let k = if bg == 2 { k2 } else { k3 };
             match k {
-                BgKind::bkText => self.render_text(vram, palette, bg, y),
-                BgKind::bkAffine => self.render_affine(vram, palette, bg, y),
-                BgKind::bkExt => self.render_ext(vram, palette, bg, y),
-                BgKind::bkLarge => self.render_large(vram, palette, y),
-                BgKind::bkNone => {}
+                BgKind::Text => self.render_text(vram, palette, bg, y),
+                BgKind::Affine => self.render_affine(vram, palette, bg, y),
+                BgKind::Ext => self.render_ext(vram, palette, bg, y),
+                BgKind::Large => self.render_large(vram, palette, y),
+                BgKind::None => {}
             }
         }
         #[cfg(feature = "test_harness")]
@@ -1270,11 +1255,6 @@ impl Engine2D {
         }
     }
 
-    pub fn render_bg_line(&mut self, vram: &mut Vram, palette: &[u16], oam: &mut [u16], line3d: &[u32; 256], y: usize) {
-        self.render_gfx(vram, palette, oam, line3d, y);
-        self.line = self.gfx;
-    }
-
     // ---------------------------------------------------------------------------
     // HD 3D (docs/nds/hd3d.md)
 
@@ -1286,7 +1266,7 @@ impl Engine2D {
             && (self.shown_bgs() & 1) != 0
     }
 
-    /// PORT: `sub3d` is the line read in place of the hardware's; `e.line3d`
+    /// `sub3d` is the line read in place of the hardware's; `e.line3d`
     /// says `l3Sub` meanwhile.
     pub fn render_hd_sub(
         &mut self,
@@ -1338,7 +1318,7 @@ impl Engine2D {
         let ctop = if l0 == 0 { c3 } else { hp.top[xu] };
         let m: u32 = if hp.windows { self.winmask[xu] as u32 } else { 0x3Fu32 };
         let mut c = ctop;
-        let mut lo: u8 = 0;
+        let mut lo: u8;
         effect_dot!(
             self,
             xu,
@@ -1353,7 +1333,7 @@ impl Engine2D {
             hp.evb,
             hp.evy,
             ctop,
-            (if l1 == 0 { c3 } else { hp.sec[xu] }),
+            if l1 == 0 { c3 } else { hp.sec[xu] },
             true,
             c,
             lo
@@ -1372,7 +1352,7 @@ impl Engine2D {
         }
     }
 
-    /// PORT: `plane` is gpu_plane from this line's first word, `info` gpu_lines
+    /// `plane` is gpu_plane from this line's first word, `info` gpu_lines
     /// from this line's first word; `line3d` is the line `e.line3d` selects
     /// (hd_prepare's composite).
     pub fn gpu_paint_line(
@@ -1388,7 +1368,7 @@ impl Engine2D {
         let yu = y;
         if self.lc_valid[yu]
             && self.gp_valid[yu]
-            && self.gp_key[yu].line_key_eq(&self.lc_key[yu])
+            && self.gp_key[yu] == self.lc_key[yu]
             && self.gp_vsum[yu] == self.lc_vsum[yu]
         {
             self.gp_reused += 1;
@@ -1507,35 +1487,6 @@ impl Engine2D {
     }
 }
 
-impl LineKey {
-    /// PORT: Nim's `==` on LineKey (types.rs derives no PartialEq): every field.
-    pub fn line_key_eq(&self, b: &LineKey) -> bool {
-        self.gen_ == b.gen_
-            && self.dispcnt == b.dispcnt
-            && self.bgcnt == b.bgcnt
-            && self.bghofs == b.bghofs
-            && self.bgvofs == b.bgvofs
-            && self.bgpa == b.bgpa
-            && self.bgpb == b.bgpb
-            && self.bgpc == b.bgpc
-            && self.bgpd == b.bgpd
-            && self.bgx == b.bgx
-            && self.bgy == b.bgy
-            && self.mos_bgx == b.mos_bgx
-            && self.mos_bgy == b.mos_bgy
-            && self.winh == b.winh
-            && self.winin == b.winin
-            && self.winout == b.winout
-            && self.mosaic == b.mosaic
-            && self.bldcnt == b.bldcnt
-            && self.bldalpha == b.bldalpha
-            && self.bldy == b.bldy
-            && self.master_bright == b.master_bright
-            && self.win_inside == b.win_inside
-            && self.uses3d == b.uses3d
-    }
-}
-
 impl Engine2D {
     pub fn latch_mosaic(&mut self, y: usize) {
         let bgs = self.shown_bgs();
@@ -1543,9 +1494,9 @@ impl Engine2D {
         for bg in 2..4 {
             let k = if bg == 2 { k2 } else { k3 };
             if (bgs & (1u32 << bg)) != 0
-                && (k == BgKind::bkAffine || k == BgKind::bkExt || k == BgKind::bkLarge)
+                && (k == BgKind::Affine || k == BgKind::Ext || k == BgKind::Large)
                 && (self.bgcnt[bg] & 0x40) != 0
-                && y % self.mosaic_bg_v() == 0
+                && y.is_multiple_of(self.mosaic_bg_v())
             {
                 self.mos_bgx[bg - 2] = self.bgx[bg - 2];
                 self.mos_bgy[bg - 2] = self.bgy[bg - 2];
@@ -1577,14 +1528,14 @@ impl Engine2D {
             key = self.line_key(vram, y);
             let yu = y;
             if self.lc_valid[yu]
-            && self.lc_key[yu].line_key_eq(&key)
+            && self.lc_key[yu] == key
             && (self.line3d == l3None || self.lc_3d[yu] == *line3d)
             && vram.touched_sum(&self.lc_touch[yu]) == self.lc_vsum[yu]
             // a reused line leaves no scratch (bgpix, objpix) to make the
             // host-GPU planes from: only when they are kept too (gpu_paint_line)
             && (!self.gp_on
                 || self.line3d == l3None
-                || self.gp_valid[yu] && self.gp_key[yu].line_key_eq(&key) && self.gp_vsum[yu] == self.lc_vsum[yu])
+                || self.gp_valid[yu] && self.gp_key[yu] == key && self.gp_vsum[yu] == self.lc_vsum[yu])
             {
                 self.latch_mosaic(y);
                 self.line = self.lc_line[yu];
@@ -1636,7 +1587,7 @@ impl Engine2D {
             self.lc_vsum[yu] = vram.touched_sum(&self.touch);
             self.lc_line[yu] = self.line;
             if self.line3d != l3None {
-                if self.lc_3d.len() == 0 {
+                if self.lc_3d.is_empty() {
                     self.lc_3d.resize(192, [0u32; 256]);
                 }
                 self.lc_3d[yu] = *line3d;

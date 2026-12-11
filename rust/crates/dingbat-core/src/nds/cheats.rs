@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/cheats.nim.
 //!
-//! PORT: `DsCheatMem` (six closures) is a trait (types.rs); the procs take
+//! `DsCheatMem` (six closures) is a trait (types.rs); the procs take
 //! `m: &mut dyn DsCheatMem`. A nil `DsCheats` ref is `None`. Nim's
 //! `strip` / `splitLines` / `toHex` are reproduced byte for byte
 //! (`nim_strip`, `nim_split_lines`, `{:0NX}`).
@@ -47,7 +47,7 @@ pub fn nim_split_lines(s: &str) -> Vec<&str> {
 pub fn active(e: Option<&DsCheats>) -> bool {
     let Some(e) = e else { return false };
     for c in &e.cheats {
-        if c.enabled && c.error.len() == 0 {
+        if c.enabled && c.error.is_empty() {
             return true;
         }
     }
@@ -56,31 +56,18 @@ pub fn active(e: Option<&DsCheats>) -> bool {
 
 // --- Parsing ------------------------------------------------------------
 
-pub fn hex_word(s: &[u8], ok: &mut bool) -> u32 {
-    let mut result: u32 = 0;
+/// Eight hex digits as a word.
+pub fn hex_word(s: &[u8]) -> Option<u32> {
     if s.len() != 8 {
-        *ok = false;
-        return 0;
+        return None;
     }
-    for &ch in s {
-        let d: isize = match ch {
-            b'0'..=b'9' => ch as isize - b'0' as isize,
-            b'a'..=b'f' => ch as isize - b'a' as isize + 10,
-            b'A'..=b'F' => ch as isize - b'A' as isize + 10,
-            _ => -1,
-        };
-        if d < 0 {
-            *ok = false;
-            return 0;
-        }
-        result = (result << 4) | d as u32;
-    }
-    result
+    s.iter().try_fold(0u32, |r, &ch| Some((r << 4) | (ch as char).to_digit(16)?))
 }
 
 /// Every non-blank line two 8-digit hex words (spaces between them or
 /// not). A game-ID line (`ABCD-NNNNNNNN`) is skipped.
-pub fn parse_lines(codes: &str, lines: &mut Vec<(u32, u32)>) -> String {
+pub fn parse_lines(codes: &str) -> Result<Vec<(u32, u32)>, String> {
+    let mut lines = Vec::new();
     for raw in nim_split_lines(codes) {
         let mut t: Vec<u8> = Vec::new();
         for &ch in raw.as_bytes() {
@@ -88,56 +75,53 @@ pub fn parse_lines(codes: &str, lines: &mut Vec<(u32, u32)>) -> String {
                 t.push(ch);
             }
         }
-        if t.len() == 0 {
+        if t.is_empty() {
             continue;
         }
         if t.len() == 13 && t[4] == b'-' {
             continue;
         }
         if t.len() != 16 {
-            return format!("\"{}\" is not two 8-digit hex words", nim_strip(raw));
+            return Err(format!("\"{}\" is not two 8-digit hex words", nim_strip(raw)));
         }
-        let mut ok = true;
-        let l = hex_word(&t[0..8], &mut ok);
-        let r = hex_word(&t[8..16], &mut ok);
-        if !ok {
-            return format!("\"{}\" is not hex", nim_strip(raw));
-        }
+        let (Some(l), Some(r)) = (hex_word(&t[0..8]), hex_word(&t[8..16])) else {
+            return Err(format!("\"{}\" is not hex", nim_strip(raw)));
+        };
         lines.push((l, r));
     }
-    if lines.len() == 0 {
-        return "no codes".to_string();
+    if lines.is_empty() {
+        return Err("no codes".to_string());
     }
-    String::new()
+    Ok(lines)
 }
 
-pub fn check_ar(lines: &[(u32, u32)]) -> String {
-    let mut i: isize = 0;
-    while i < lines.len() as isize {
-        let (l, r) = lines[i as usize];
+pub fn check_ar(lines: &[(u32, u32)]) -> Result<(), String> {
+    let mut i = 0;
+    while i < lines.len() {
+        let (l, r) = lines[i];
         i += 1;
         match l >> 28 {
             0xC => match (l >> 24) & 0xF {
                 0 | 5 | 6 => {}
-                4 => return "C4 (the code's own address) is not supported".to_string(),
-                _ => return format!("unknown code type {:02X}", l >> 24),
+                4 => return Err("C4 (the code's own address) is not supported".to_string()),
+                _ => return Err(format!("unknown code type {:02X}", l >> 24)),
             },
             0xD => {
                 if ((l >> 24) & 0xF) > 0xC {
-                    return format!("unknown code type {:02X}", l >> 24);
+                    return Err(format!("unknown code type {:02X}", l >> 24));
                 }
             }
             0xE => {
-                let extra = ((r as u64 + 7) / 8) as isize;
-                if r > STEP_LIMIT as u32 || i + extra > lines.len() as isize {
-                    return format!("the E code's {} bytes need {} lines after it", r, extra);
+                let extra = r.div_ceil(8) as usize;
+                if r > STEP_LIMIT as u32 || i + extra > lines.len() {
+                    return Err(format!("the E code's {} bytes need {} lines after it", r, extra));
                 }
                 i += extra;
             }
             _ => {}
         }
     }
-    String::new()
+    Ok(())
 }
 
 /// 5-bit code number
@@ -151,111 +135,104 @@ pub fn cb_addr(l: u32) -> u32 {
     l & 0x07FF_FFFFu32
 }
 
-pub fn check_cb(lines: &[(u32, u32)]) -> String {
-    let mut i: isize = 1; // line 0 is the header
-    while i < lines.len() as isize {
-        let (l, _) = lines[i as usize];
+pub fn check_cb(lines: &[(u32, u32)]) -> Result<(), String> {
+    let mut i = 1; // line 0 is the header
+    while i < lines.len() {
+        let (l, _) = lines[i];
         i += 1;
         match cb_code(l) {
             0x00 | 0x02 | 0x04 | 0x06 | 0x07 | 0x0E | 0x1A => {}
             0x08 | 0x0A | 0x0C => {
-                if i >= lines.len() as isize {
-                    return format!("code {:02X} needs its second line", l >> 24);
+                if i >= lines.len() {
+                    return Err(format!("code {:02X} needs its second line", l >> 24));
                 }
                 i += 1;
             }
-            0x14 | 0x15 | 0x1E | 0x1F => return "hook codes (A0, A8, F0, F8) are not supported".to_string(),
-            _ => {
-                if l == 0xBEEF_C0DEu32 {
-                    return "BEEFC0DE (new encryption keys) is not supported".to_string();
-                }
-                return format!("unknown code type {:02X}", l >> 24);
-            }
+            0x14 | 0x15 | 0x1E | 0x1F => return Err("hook codes (A0, A8, F0, F8) are not supported".to_string()),
+            _ if l == 0xBEEF_C0DEu32 => return Err("BEEFC0DE (new encryption keys) is not supported".to_string()),
+            _ => return Err(format!("unknown code type {:02X}", l >> 24)),
         }
     }
-    String::new()
-}
-
-pub fn be32(x: u32) -> u32 {
-    (x >> 24) | ((x >> 8) & 0xFF00) | ((x << 8) & 0xFF0000) | (x << 24)
+    Ok(())
 }
 
 impl DsCheats {
     /// Fill `c.lines`, `c.kind` and `c.error` from `c.codes`.
     pub fn parse(&self, c: &mut DsCheat) {
-        c.lines = Vec::new();
-        c.error = parse_lines(&c.codes, &mut c.lines);
-        c.kind = dckActionReplay;
+        c.kind = DsCheatKind::ActionReplay;
         c.counter = 0;
-        if c.error.len() > 0 {
-            return;
-        }
-        let (l0, r0) = c.lines[0];
-        let game = r0 == be32(self.gamecode) || r0 == self.gamecode;
-        if (l0 >> 16) == 0x8000 {
-            c.kind = dckCodeBreaker;
-            if self.gamecode != 0 && !game {
-                c.error = format!("a CodeBreaker list for another game (its header names {:08X})", r0);
+        c.lines = Vec::new();
+        let checked = parse_lines(&c.codes).and_then(|lines| {
+            let (l0, r0) = lines[0];
+            let game = r0 == self.gamecode.swap_bytes() || r0 == self.gamecode;
+            if (l0 >> 16) == 0x8000 {
+                c.kind = DsCheatKind::CodeBreaker;
+                if self.gamecode != 0 && !game {
+                    return Err(format!("a CodeBreaker list for another game (its header names {:08X})", r0));
+                }
+                check_cb(&lines)?;
+            } else if (l0 >> 16) == 0 && game && self.gamecode != 0 {
+                return Err(format!("encrypted CodeBreaker codes are not supported (header 0000{:04X})", l0 & 0xFFFF));
             } else {
-                c.error = check_cb(&c.lines);
+                check_ar(&lines)?;
             }
-        } else if (l0 >> 16) == 0 && game && self.gamecode != 0 {
-            c.error = format!("encrypted CodeBreaker codes are not supported (header 0000{:04X})", l0 & 0xFFFF);
-        } else {
-            c.error = check_ar(&c.lines);
+            Ok(lines)
+        });
+        match checked {
+            Ok(lines) => {
+                c.lines = lines;
+                c.error = String::new();
+            }
+            Err(e) => c.error = e,
         }
-        if c.error.len() > 0 {
-            c.lines = Vec::new();
-        }
+    }
+
+    fn finish(&mut self, mut c: DsCheat) {
+        c.codes = nim_strip(&c.codes).to_string();
+        self.parse(&mut c);
+        self.cheats.push(c);
     }
 
     /// Replace the list from `.cht` text: `[x] name` (x: on) then its lines.
     pub fn load(&mut self, text: &str) {
         self.cheats.clear();
-        let mut cur = DsCheat::default();
-        let mut have = false;
-        macro_rules! flush {
-            () => {
-                if have {
-                    cur.codes = nim_strip(&cur.codes).to_string();
-                    self.parse(&mut cur);
-                    self.cheats.push(cur.clone());
-                }
-                have = false;
-                cur = DsCheat::default();
-            };
-        }
+        let mut cur: Option<DsCheat> = None;
         for raw in nim_split_lines(text) {
             let line = nim_strip(raw);
             let lb = line.as_bytes();
-            if lb.len() == 0 {
+            if lb.is_empty() {
                 continue;
             }
             if lb.len() >= 3 && lb[0] == b'[' && lb[2] == b']' {
-                flush!();
-                have = true;
-                cur.enabled = lb[1] == b'x' || lb[1] == b'X';
-                cur.name = if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() };
-            } else if have {
-                if cur.codes.len() > 0 {
-                    cur.codes.push('\n');
+                if let Some(c) = cur.take() {
+                    self.finish(c);
                 }
-                cur.codes.push_str(line);
+                cur = Some(DsCheat {
+                    enabled: lb[1] == b'x' || lb[1] == b'X',
+                    name: if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() },
+                    ..DsCheat::default()
+                });
+            } else if let Some(c) = cur.as_mut() {
+                if !c.codes.is_empty() {
+                    c.codes.push('\n');
+                }
+                c.codes.push_str(line);
             }
         }
-        flush!();
-        let _ = have;
+        if let Some(c) = cur {
+            self.finish(c);
+        }
     }
 
     /// "name: error" per refused cheat, one a line ("" when all parse).
     pub fn errors(&self) -> String {
         let mut result = String::new();
         for c in &self.cheats {
-            if c.error.len() > 0 {
-                if result.len() > 0 {
+            if !c.error.is_empty() {
+                if !result.is_empty() {
                     result.push('\n');
                 }
-                result.push_str(&format!("{}: {}", if c.name.len() > 0 { c.name.as_str() } else { "?" }, c.error));
+                result.push_str(&format!("{}: {}", if !c.name.is_empty() { c.name.as_str() } else { "?" }, c.error));
             }
         }
         result
@@ -319,7 +296,7 @@ impl DsCheat {
                 0x6 => {
                     open_if!(r != m.read32(ca));
                 }
-                0x7 | 0x8 | 0x9 | 0xA => {
+                0x7..=0xA => {
                     let want = r & 0xFFFF;
                     let got = if exec { (!(r >> 16)) & m.read16(ca) & 0xFFFF } else { 0u32 };
                     match l >> 28 {
@@ -357,16 +334,14 @@ impl DsCheat {
                         self.counter += 1; // counted whether or not the list is running here
                         open_if!((self.counter & (r & 0xFFFF)) == (r >> 16));
                     }
-                    6 => {
-                        if exec {
-                            m.write32(r, offset);
-                        }
+                    6 if exec => {
+                        m.write32(r, offset);
                     }
                     _ => {} // C4: refused at parse
                 },
                 0xD => match (l >> 24) & 0xF {
                     0 => {
-                        if conds.len() > 0 {
+                        if !conds.is_empty() {
                             exec = conds.pop().unwrap();
                         } else {
                             exec = true;
@@ -438,10 +413,8 @@ impl DsCheat {
                             datareg = m.read8(r + offset);
                         }
                     }
-                    0xC => {
-                        if exec {
-                            offset += r;
-                        }
+                    0xC if exec => {
+                        offset += r;
                     }
                     _ => {}
                 },
@@ -461,22 +434,20 @@ impl DsCheat {
                     }
                     i += extra;
                 }
-                0xF => {
-                    if exec {
-                        let n = core::cmp::min(r, STEP_LIMIT as u32) as isize;
-                        let mut k: isize = 0;
-                        while k + 4 <= n {
-                            let v = m.read32(offset + k as u32);
-                            m.write32(a + k as u32, v);
-                            k += 4;
-                        }
-                        while k < n {
-                            let v = m.read8(offset + k as u32);
-                            m.write8(a + k as u32, v);
-                            k += 1;
-                        }
-                        steps += n / 4;
+                0xF if exec => {
+                    let n = core::cmp::min(r, STEP_LIMIT as u32) as isize;
+                    let mut k: isize = 0;
+                    while k + 4 <= n {
+                        let v = m.read32(offset + k as u32);
+                        m.write32(a + k as u32, v);
+                        k += 4;
                     }
+                    while k < n {
+                        let v = m.read8(offset + k as u32);
+                        m.write8(a + k as u32, v);
+                        k += 1;
+                    }
+                    steps += n / 4;
                 }
                 _ => {}
             }
@@ -501,7 +472,7 @@ pub fn cb_cond(c: u32, mem: u32, imm: u32) -> bool {
 }
 
 impl DsCheat {
-    pub fn run_cb(&mut self, m: &mut dyn DsCheatMem) {
+    pub fn run_cb(&self, m: &mut dyn DsCheatMem) {
         let lines = &self.lines;
         let mut steps: isize = 0;
         let mut i: isize = 1;
@@ -620,12 +591,12 @@ impl DsCheat {
 pub fn run(e: Option<&mut DsCheats>, m: &mut dyn DsCheatMem) {
     let Some(e) = e else { return };
     for c in e.cheats.iter_mut() {
-        if !c.enabled || c.error.len() > 0 {
+        if !c.enabled || !c.error.is_empty() {
             continue;
         }
         match c.kind {
-            dckActionReplay => c.run_ar(m),
-            dckCodeBreaker => c.run_cb(m),
+            DsCheatKind::ActionReplay => c.run_ar(m),
+            DsCheatKind::CodeBreaker => c.run_cb(m),
         }
     }
 }

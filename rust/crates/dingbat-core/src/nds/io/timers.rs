@@ -1,6 +1,4 @@
 //! Port of src/dingbat/nds/io/timers.nim.
-//!
-//! PORT: the `sched` and `irq` cursors are parameters (PORT_NOTES "Cursors").
 
 use crate::nds::*;
 
@@ -22,7 +20,7 @@ impl Timers {
         2i64 << PRESCALE_SHIFT[(self.control[i] & 3) as usize]
     }
 
-    pub fn current(&self, sched: &mut NdsScheduler, i: usize) -> u16 {
+    pub fn current(&self, sched: &NdsScheduler, i: usize) -> u16 {
         if !self.running(i) || self.cascade(i) {
             return self.counter[i];
         }
@@ -30,21 +28,21 @@ impl Timers {
         ((self.counter[i] as i64 + elapsed) & 0xFFFF) as u16
     }
 
-    pub fn schedule_overflow(&mut self, sched: &mut NdsScheduler, i: usize) {
+    pub fn schedule_overflow(&self, sched: &mut NdsScheduler, i: usize) {
         let ev = NdsEvent::from_ord(self.first_event.ord() + i as isize).unwrap();
         if !self.running(i) || self.cascade(i) {
-            sched::cancel(sched, ev);
+            sched.cancel(ev);
             return;
         }
         let left = 0x10000i64 - self.counter[i] as i64;
-        sched::schedule(sched, self.start_at[i] + left * self.tick_cycles(i), ev);
+        sched.schedule(self.start_at[i] + left * self.tick_cycles(i), ev);
     }
 
     pub fn overflow(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, i: usize) {
         self.counter[i] = self.reload[i];
         self.start_at[i] = sched.now;
         if (self.control[i] & 0x40) != 0 {
-            irq.raise_bit(IrqSource::irqTimer0.ord() as usize + i);
+            irq.raise_bit(IrqSource::Timer0.ord() as usize + i);
         }
         if !self.cascade(i) {
             self.schedule_overflow(sched, i);

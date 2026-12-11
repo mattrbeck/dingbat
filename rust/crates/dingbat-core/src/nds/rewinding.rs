@@ -2,7 +2,7 @@
 //! web and iOS front ends keep it (aligned payloads every REWIND_INTERVAL
 //! frames, a thumbnail of both screens, no keyframes).
 //!
-//! PORT: Nim's nilable `Rewind` ref is `Option<&mut Rewind>` here.
+//! Nim's nilable `Rewind` ref is `Option<&mut Rewind>` here.
 
 use crate::common::rewind::{REWIND_INTERVAL, Rewind, RewindThumb, new_rewind};
 use crate::nds::*;
@@ -11,7 +11,7 @@ pub const NDS_RW_THUMB_W: isize = 256; // both screens whole, top above bottom
 pub const NDS_RW_THUMB_H: isize = 384;
 
 impl Nds {
-    pub fn nds_rewind_thumb(&mut self) -> RewindThumb {
+    pub fn nds_rewind_thumb(&self) -> RewindThumb {
         let mut both = vec![0u16; 256 * 384];
         both[0..256 * 192].copy_from_slice(&self.gpu.top[0..256 * 192]);
         both[256 * 192..256 * 384].copy_from_slice(&self.gpu.bottom[0..256 * 192]);
@@ -48,7 +48,7 @@ pub fn nds_rewind_tick(rw: Option<&mut Rewind>, n: &mut Nds) {
 impl Nds {
     /// What reaches the game's battery file: the cart's save chip. A scrubber
     /// commit that would change it asks first, as for GB/GBA.
-    pub fn nds_save_chip(&mut self) -> Vec<u8> {
+    pub fn nds_save_chip(&self) -> Vec<u8> {
         self.cart.backup.data.clone()
     }
 }

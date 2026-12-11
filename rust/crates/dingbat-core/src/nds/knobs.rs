@@ -1,9 +1,7 @@
 //! The DS core's build-time knobs (`{.intdefine.}` / `{.booldefine.}`), in
 //! one place; the modules that read them do not redefine them.
 
-use super::*;
-
-// PORT: quirky.nim is not ported. `nds_quirky` (the `quirky` pragma: no
+// quirky.nim is not ported. `nds_quirky` (the `quirky` pragma: no
 // error-flag test after calls) and `nds_render_checks` (index checks in the
 // renderer's per-dot path) switch Nim code generation; Rust has no error
 // flag and always checks indices.

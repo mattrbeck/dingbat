@@ -3,7 +3,6 @@
 use crate::nds::sched::{FRAME_CYCLES, HBLANK_CYCLES, LINE_CYCLES, LINES, VISIBLE_LINES};
 use crate::nds::timing::NO_ADDR;
 use crate::nds::*;
-use crate::nds::{boot::*, bus7::*, bus9::*};
 use core::cmp::{max, min};
 
 // DTLB_SIZE, DT_DTCM, DT_MAIN, DT_UNC, DT_BUF, DTLB_LOG and the types
@@ -48,9 +47,7 @@ impl Nds {
         eprintln!("{}", self.io_last);
     }
 
-    // PORT: dropped watch_write (its whole body is `when defined(ndsdebug)`).
-
-    pub fn slot2_read<const width: isize>(&mut self, a: u32, is9: bool) -> u32 {
+    pub fn slot2_read<const WIDTH: isize>(&mut self, a: u32, is9: bool) -> u32 {
         let owner9 = (self.exmemcnt & 0x80) == 0;
         if owner9 != is9 {
             return 0;
@@ -65,34 +62,30 @@ impl Nds {
         } else {
             self.arm7.attn = true;
         }
-        let result: u32;
         if a >= 0x0A00_0000u32 {
             let b = self.slot2.ram_read8(a);
-            result = if width == 32 {
+            if WIDTH == 32 {
                 b * 0x0101_0101u32
-            } else if width == 16 {
+            } else if WIDTH == 16 {
                 b * 0x0101u32
             } else {
                 b
-            };
+            }
         } else {
             let rom_n = (if is9 { self.slot9_t.rom_n } else { self.slot7_t.rom_n }) as isize;
-            result = if width == 32 {
+            if WIDTH == 32 {
                 let lo = self.slot2.rom_read16(a & !3u32, rom_n);
                 lo | (self.slot2.rom_read16((a & !3u32) + 2, rom_n) << 16)
-            } else if width == 16 {
+            } else if WIDTH == 16 {
                 self.slot2.rom_read16(a & !1u32, rom_n)
             } else {
                 (self.slot2.rom_read16(a & !1u32, rom_n) >> ((a & 1) * 8)) & 0xFF
-            };
+            }
         }
-        // PORT: dropped when defined(ndsdebug) (iolog)
-        result
     }
 
-    pub fn slot2_write<const width: isize>(&mut self, a: u32, v: u32, is9: bool) {
+    pub fn slot2_write<const WIDTH: isize>(&mut self, a: u32, v: u32, is9: bool) {
         let owner9 = (self.exmemcnt & 0x80) == 0;
-        // PORT: dropped when defined(ndsdebug) (iolog)
         if owner9 != is9 {
             return;
         }
@@ -102,19 +95,19 @@ impl Nds {
             self.arm7.attn = true;
         }
         if a >= 0x0A00_0000u32 {
-            let b = if width == 8 { v as u8 } else { (v >> (8 * (a & ((width / 8 - 1) as u32)))) as u8 };
+            let b = if WIDTH == 8 { v as u8 } else { (v >> (8 * (a & ((WIDTH / 8 - 1) as u32)))) as u8 };
             self.slot2.ram_write8(a, b);
         } else {
-            if width == 32 {
+            if WIDTH == 32 {
                 self.slot2.rom_write(a & !3u32, v & 0xFFFF, 16);
                 self.slot2.rom_write((a & !3u32) + 2, v >> 16, 16);
             } else {
-                self.slot2.rom_write(a, v, width);
+                self.slot2.rom_write(a, v, WIDTH);
             }
         }
     }
 
-    /// PORT: Nim passes `log`/`logged` as `var` aliases of `n.dtlb_log` +
+    /// Nim passes `log`/`logged` as `var` aliases of `n.dtlb_log` +
     /// `n.dtlb_logged` or `n.dtlb_dlog` + `n.dtlb_dlogged`; here `dlog` picks.
     #[inline]
     pub fn dtlb_clear(&mut self, dlog: bool) {
@@ -225,7 +218,7 @@ impl Nds {
         if mode == 0 && !want_dma {
             return;
         }
-        if appended && sched::is_scheduled(&self.sched, evGxFifo) {
+        if appended && self.sched.is_scheduled(evGxFifo) {
             return;
         }
         let now = self.sched.now;
@@ -242,10 +235,10 @@ impl Nds {
             at = min(at, self.gpu3d.wake_at(&mut self.sched, 1));
         }
         if at == i64::MAX {
-            sched::cancel(&mut self.sched, evGxFifo);
+            self.sched.cancel(evGxFifo);
         } else {
             let t = max(at, self.sched.now + 1);
-            sched::schedule(&mut self.sched, t, evGxFifo);
+            self.sched.schedule(t, evGxFifo);
         }
     }
 
@@ -267,25 +260,22 @@ impl Nds {
 // Display timing events
 
 impl DispStat {
-    /// PORT: Nim's `n` parameter is unused and `s`/`c` are fields of it
-    /// (stat9 + irq9 or stat7 + irq7); the machine is dropped so both can be
-    /// borrowed.
+    /// Raises `src` (V-blank, H-blank or V-count) on `c` if this DISPSTAT
+    /// enables it.
     pub fn dispstat_irqs(&self, c: &mut IrqCtl, src: IrqSource) {
         match src {
-            irqVBlank => {
+            IrqSource::VBlank => {
                 if self.vblank_irq {
                     c.raise_irq(src);
                 }
             }
-            irqHBlank => {
+            IrqSource::HBlank => {
                 if self.hblank_irq {
                     c.raise_irq(src);
                 }
             }
-            irqVCount => {
-                if self.vcount_irq {
-                    c.raise_irq(src);
-                }
+            IrqSource::VCount if self.vcount_irq => {
+                c.raise_irq(src);
             }
             _ => {}
         }
@@ -300,8 +290,8 @@ impl Nds {
             self.render_line(y);
             self.trigger::<Dma9Bus>(dtHBlank);
         }
-        self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqHBlank);
-        self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqHBlank);
+        self.gpu.stat9.dispstat_irqs(&mut self.irq9, IrqSource::HBlank);
+        self.gpu.stat7.dispstat_irqs(&mut self.irq7, IrqSource::HBlank);
     }
 
     pub fn on_line_end(&mut self) {
@@ -325,8 +315,8 @@ impl Nds {
             self.gpu.in_vblank = true;
             self.gpu.frame_count += 1;
             self.frame_done = true;
-            self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqVBlank);
-            self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqVBlank);
+            self.gpu.stat9.dispstat_irqs(&mut self.irq9, IrqSource::VBlank);
+            self.gpu.stat7.dispstat_irqs(&mut self.irq7, IrqSource::VBlank);
             self.trigger::<Dma9Bus>(dtVBlank);
             self.trigger::<Arm7Bus>(dtVBlank);
             self.gpu3d.on_vblank(&mut self.irq9, &mut self.sched);
@@ -340,15 +330,15 @@ impl Nds {
             }
         }
         if self.gpu.vcount == self.gpu.stat9.vcount_setting as usize {
-            self.gpu.stat9.dispstat_irqs(&mut self.irq9, irqVCount);
+            self.gpu.stat9.dispstat_irqs(&mut self.irq9, IrqSource::VCount);
         }
         if self.gpu.vcount == self.gpu.stat7.vcount_setting as usize {
-            self.gpu.stat7.dispstat_irqs(&mut self.irq7, irqVCount);
+            self.gpu.stat7.dispstat_irqs(&mut self.irq7, IrqSource::VCount);
         }
         let t = self.line_start + HBLANK_CYCLES;
-        sched::schedule(&mut self.sched, t, evHBlank);
+        self.sched.schedule(t, evHBlank);
         let t = self.line_start + LINE_CYCLES;
-        sched::schedule(&mut self.sched, t, evLineEnd);
+        self.sched.schedule(t, evLineEnd);
     }
 
     pub fn dispatch(&mut self, ev: NdsEvent) {
@@ -374,7 +364,7 @@ impl Nds {
                 self.tick();
                 self.spu.next_tick += spu::SPU_TICK_CYCLES;
                 let t = self.spu.next_tick;
-                sched::schedule(&mut self.sched, t, evSpuSample);
+                self.sched.schedule(t, evSpuSample);
             }
             evGxFifo => self.gx_service(false),
             evWifi => self.wifi.on_event(&mut self.sched, &mut self.irq7),
@@ -387,7 +377,7 @@ impl Nds {
 // ---------------------------------------------------------------------------
 // Construction and the frame loop
 
-/// PORT: Nim's readFile raises on a read error; here the error is returned.
+/// Nim's readFile raises on a read error; here the error is returned.
 pub fn read_file_bytes(path: &str) -> std::io::Result<Vec<u8>> {
     if path.is_empty() || !std::path::Path::new(path).is_file() {
         return Ok(Vec::new());
@@ -409,7 +399,7 @@ pub fn new_nds(
     force_hle: bool,
     boot: NdsBoot,
 ) -> Box<Nds> {
-    let mut n: Box<Nds> = Box::new(Nds::default());
+    let mut n: Box<Nds> = Box::default();
     n.sched = sched::new_nds_scheduler();
     n.vcount_write = -1;
     n.main_ram = vec![0u8; MAIN_RAM_SIZE];
@@ -426,25 +416,19 @@ pub fn new_nds(
     n.input = Input::default();
     n.gpu = gpu::new_gpu();
     n.gpu3d = gpu3d::new_gpu3d();
-    // PORT: dropped cursor wiring `n.gpu3d.sched = n.sched`
     n.gpu3d.next_vblank = VISIBLE_LINES as i64 * LINE_CYCLES;
-    // PORT: dropped cursor wiring `n.gpu.gpu3d = n.gpu3d`, `n.gpu.mmem_req =
-    // mmem_request`, `n.gpu.mmem_ctx = n` (gpu.rs calls nds::mmem_request(n))
     n.timers9 = Timers { first_event: evTimer9_0, ..Default::default() };
     n.timers7 = Timers { first_event: evTimer7_0, ..Default::default() };
     n.dma9 = dma::new_dma(true);
     n.dma7 = dma::new_dma(false);
     n.ipc = ipc::new_ipc();
     n.divsqrt = divsqrt::new_divsqrt();
-    n.spi = spi::new_spi(if firmware.len() > 0 { firmware.clone() } else { boot::synth_firmware() });
-    // PORT: `n.spi.set_sched(n.sched)` without the cursor (it also makes the
-    // mic and sets bl_level)
+    n.spi = spi::new_spi(if !firmware.is_empty() { firmware.clone() } else { boot::synth_firmware() });
     n.spi.set_sched();
     n.cart = cart::new_cart(rom);
     n.cart.set_key1_table(cartcrypt::key1_table_from_bios7(&bios7));
     n.spu = spu::new_spu();
     n.rtc = rtc::new_rtc();
-    // PORT: dropped cursor wiring `n.rtc.sched = n.sched`, `n.rtc.irq = n.irq7`
     n.wifi = wifi::new_wifi();
     n.slot2 = slot2::new_slot2();
     n.arm9 = cpu::new_arm_cpu(ARM9_CYCLES_PER_INSTR as i64);
@@ -480,20 +464,20 @@ pub fn new_nds(
                 "nds: firmware boot needs bios9.bin, bios7.bin and firmware.bin dumps (and no forced HLE); direct boot instead"
             );
         }
-        boot::direct_boot(&mut n);
+        n.direct_boot();
     }
-    sched::schedule(&mut n.sched, HBLANK_CYCLES, evHBlank);
-    sched::schedule(&mut n.sched, LINE_CYCLES, evLineEnd);
+    n.sched.schedule(HBLANK_CYCLES, evHBlank);
+    n.sched.schedule(LINE_CYCLES, evLineEnd);
     let t = n.spu.next_tick;
-    sched::schedule(&mut n.sched, t, evSpuSample);
+    n.sched.schedule(t, evSpuSample);
     n
 }
 
-/// PORT: Nim raises IOError from readFile to the caller; here an
+/// Nim raises IOError from readFile to the caller; here an
 /// unreadable file (one that exists but cannot be read) panics.
 pub fn load_nds(rom_path: &str, bios_dir: &str, boot: NdsBoot) -> Box<Nds> {
     let dir =
-        if bios_dir.len() > 0 { bios_dir.to_string() } else { std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default() };
+        if !bios_dir.is_empty() { bios_dir.to_string() } else { std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default() };
     let join = |f: &str| std::path::Path::new(&dir).join(f).to_string_lossy().into_owned();
     let read = |p: &str| read_file_bytes(p).unwrap_or_else(|e| panic!("{}: {}", p, e));
     let rom = read(rom_path);
@@ -506,10 +490,10 @@ pub fn load_nds(rom_path: &str, bios_dir: &str, boot: NdsBoot) -> Box<Nds> {
 // ---------------------------------------------------------------------------
 // Sleep (GBATEK "DS Power Control", HALTCNT; "BIOS Halt Functions", Stop/Sleep)
 
-pub const SLEEP_WAKE: u32 = (1u32 << (irqSerial as u32))
-    | (1u32 << (irqKeypad as u32))
-    | (1u32 << (irqGbaSlot as u32))
-    | (1u32 << (irqLid as u32));
+pub const SLEEP_WAKE: u32 = (1u32 << (IrqSource::Serial as u32))
+    | (1u32 << (IrqSource::Keypad as u32))
+    | (1u32 << (IrqSource::GbaSlot as u32))
+    | (1u32 << (IrqSource::Lid as u32));
 
 impl Nds {
     #[inline]
@@ -518,12 +502,12 @@ impl Nds {
     }
 
     #[inline]
-    pub fn asleep(&mut self) -> bool {
+    pub fn asleep(&self) -> bool {
         self.sleeping || self.spi.power_off
     }
 
     #[inline]
-    pub fn powered_off(&mut self) -> bool {
+    pub fn powered_off(&self) -> bool {
         self.spi.power_off
     }
 
@@ -548,7 +532,6 @@ impl Nds {
         if !self.sleeping {
             return;
         }
-        // PORT: Nim passes the closure `proc(): bool = n.wake_pending()`.
         self.sleep_advance(cycles, Nds::wake_pending);
         self.wake_from_sleep();
     }
@@ -557,7 +540,7 @@ impl Nds {
     pub fn slice_cut(&mut self) -> i64 {
         let wakes =
             if self.long_h9 { <Arm9Bus as ArmBus>::irq_wake(self) } else { <Arm7Bus as ArmBus>::irq_wake(self) };
-        if wakes || sched::next_at(&self.sched) != self.long_next || self.asleep() {
+        if wakes || self.sched.next_at() != self.long_next || self.asleep() {
             let c = max(self.sched.now, self.slice_from);
             self.cut_at = min(self.cut_at, self.slice_from + SLICE as i64 * ((c - self.slice_from) / SLICE as i64 + 1));
         }
@@ -573,7 +556,7 @@ impl Nds {
         self.long_slice = true;
         self.long_h9 = h9;
         self.slice_from = start;
-        self.long_next = sched::next_at(&self.sched);
+        self.long_next = self.sched.next_at();
         self.cut_at = i64::MAX;
         let mut e = slice_end;
         if h9 {
@@ -606,20 +589,20 @@ impl Nds {
     }
 }
 
-#[inline]
-pub fn quiet(n: &mut Nds) -> bool {
-    #[inline(always)]
-    fn spins<B: ArmBus>(n: &mut Nds) -> bool {
-        n.idle_now::<B>() && !(B::irq_line(n) && (B::cpu(n).cpsr & cpu::FLAG_I) == 0)
-    }
-    (spins::<Arm9Bus>(n) || (n.arm9.halted && !<Arm9Bus as ArmBus>::irq_wake(n)))
-        && (spins::<Arm7Bus>(n) || (n.arm7.halted && !<Arm7Bus as ArmBus>::irq_wake(n)))
-}
-
 impl Nds {
+    /// Whether both CPUs are halted or spinning in an idle loop with no IRQ
+    /// to take.
+    #[inline]
+    fn quiet(&mut self) -> bool {
+        #[inline(always)]
+        fn spins<B: ArmBus>(n: &mut Nds) -> bool {
+            n.idle_now::<B>() && !(B::irq_line(n) && (B::cpu(n).cpsr & cpu::FLAG_I) == 0)
+        }
+        (spins::<Arm9Bus>(self) || (self.arm9.halted && !<Arm9Bus as ArmBus>::irq_wake(self)))
+            && (spins::<Arm7Bus>(self) || (self.arm7.halted && !<Arm7Bus as ArmBus>::irq_wake(self)))
+    }
+
     pub fn run_until(&mut self, target: i64) {
-        let mut ev: NdsEvent = evHBlank;
-        let mut at: i64 = 0;
         self.ev_epoch += 1; // the frontend may have changed keys, touch, ...
         if self.asleep() {
             let c = max(0i64, target - self.sched.now);
@@ -637,9 +620,9 @@ impl Nds {
                 }
                 return;
             }
-            let mut slice_end = min(target, sched::next_at(&self.sched));
+            let mut slice_end = min(target, self.sched.next_at());
             let both_halted = self.arm9.halted && self.arm7.halted;
-            if !both_halted && !quiet(self) {
+            if !both_halted && !self.quiet() {
                 let h9 = self.arm9.halted && !<Arm9Bus as ArmBus>::irq_wake(self);
                 let h7 = self.arm7.halted && !<Arm7Bus as ArmBus>::irq_wake(self);
                 if (h9 || h7)
@@ -649,7 +632,7 @@ impl Nds {
                     && self.arm7.trace == 0
                 {
                     self.run_long(slice_end, h9);
-                    while sched::pop_due(&mut self.sched, &mut ev, &mut at) {
+                    while let Some((ev, _)) = self.sched.take_due() {
                         self.dispatch(ev);
                     }
                     continue;
@@ -665,7 +648,7 @@ impl Nds {
                 self.run::<Arm7Bus>(slice_end);
             }
             self.sched.now = slice_end;
-            while sched::pop_due(&mut self.sched, &mut ev, &mut at) {
+            while let Some((ev, _)) = self.sched.take_due() {
                 self.dispatch(ev);
             }
         }
@@ -706,13 +689,11 @@ impl Nds {
         }
         if self.arm9.instr_count == 0 {
             let info = self.slot2.gba_header_info();
-            for i in 0..12usize {
-                self.main_ram[0x3FFC30 + i] = info[i];
-            }
+            self.main_ram[0x3FFC30..0x3FFC3C].copy_from_slice(&info);
         }
     }
 
-    /// PORT: Nim reaches the cart through `n.slot2.gba_cart` (a nilable
+    /// Nim reaches the cart through `n.slot2.gba_cart` (a nilable
     /// pointer); here a match on `dev`, which is what gba_cart does.
     pub fn slot2_save(&mut self) -> Vec<u8> {
         match &mut self.slot2.dev {
@@ -720,11 +701,11 @@ impl Nds {
                 c.dirty = false;
                 c.save.clone()
             }
-            _ => Vec::new(),
+            SlotEmpty | SlotRumblePak(_) | SlotExpansionPak(_) => Vec::new(),
         }
     }
 
-    pub fn slot2_rumble(&mut self) -> isize {
+    pub fn slot2_rumble(&self) -> isize {
         self.slot2.rumble()
     }
 
@@ -732,7 +713,7 @@ impl Nds {
         self.set_hd(scale);
     }
 
-    pub fn hd_scale(&mut self) -> isize {
+    pub fn hd_scale(&self) -> isize {
         self.gpu.hd as isize
     }
 
@@ -768,15 +749,7 @@ impl Nds {
         self.spi.mic.push(&mut self.sched, samples, rate);
     }
 
-    pub fn set_battery_low(&mut self, low: bool) {
-        self.spi.battery_low = low;
-    }
-
-    pub fn set_external_power(&mut self, on: bool) {
-        self.spi.ext_power = on;
-    }
-
-    pub fn backlight(&mut self, top: bool) -> bool {
+    pub fn backlight(&self, top: bool) -> bool {
         self.spi.backlight(top)
     }
 
@@ -786,7 +759,7 @@ impl Nds {
         self.input.touch_y = y.clamp(0, 191);
     }
 
-    /// PORT: headless glue, not in nds.nim: what the Nim runners write as
+    /// Headless glue, not in nds.nim: what the Nim runners write as
     /// `n.rtc.set_fixed_clock(n.sched, calendar_seconds)` (io/rtc.nim): the RTC
     /// runs from emulated time starting at `calendar_seconds`
     /// (`crate::gba::rtc_calendar::to_calendar_seconds`), for reproducible runs.
@@ -796,29 +769,29 @@ impl Nds {
 
     // --- A cheat device's view of memory (nds/cheats.nim) --------------------
 
-    pub fn cheat_read<const width: isize>(&mut self, a: u32) -> u32 {
-        let a = a & !((width / 8 - 1) as u32);
+    pub fn cheat_read<const WIDTH: isize>(&mut self, a: u32) -> u32 {
+        let a = a & !((WIDTH / 8 - 1) as u32);
         match a >> 24 {
             0x02 => {
                 let i = (a & 0x3FFFFF) as usize;
-                if width == 32 {
+                if WIDTH == 32 {
                     rd32(&self.main_ram, i)
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     rd16(&self.main_ram, i)
                 } else {
                     self.main_ram[i] as u32
                 }
             }
-            0x03 => self.read7::<width>(a),
+            0x03 => self.read7::<WIDTH>(a),
             0x04 => {
                 let w = match a & 0xFFFFFC {
                     0x130 => (self.input.keyinput() as u32) | ((self.input.keycnt9 as u32) << 16),
                     0x134 => (self.input.extkeyin() as u32) << 16,
                     _ => 0u32,
                 };
-                if width == 32 {
+                if WIDTH == 32 {
                     w
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     (w >> ((a & 2) * 8)) & 0xFFFF
                 } else {
                     (w >> ((a & 3) * 8)) & 0xFF
@@ -828,24 +801,24 @@ impl Nds {
         }
     }
 
-    pub fn cheat_write<const width: isize>(&mut self, a: u32, v: u32) {
-        let a = a & !((width / 8 - 1) as u32);
+    pub fn cheat_write<const WIDTH: isize>(&mut self, a: u32, v: u32) {
+        let a = a & !((WIDTH / 8 - 1) as u32);
         match a >> 24 {
             0x02 => {
                 let i = (a & 0x3FFFFF) as usize;
-                self.write7::<width>(a, v);
-                if (self.tm.slot_of[(i >> 5)] & 0xFF) != 0 {
+                self.write7::<WIDTH>(a, v);
+                if (self.tm.slot_of[i >> 5] & 0xFF) != 0 {
                     // the ARM9's copy of a line its data cache holds
-                    if width == 32 {
+                    if WIDTH == 32 {
                         wr32(&mut self.main_ram, i, v);
-                    } else if width == 16 {
+                    } else if WIDTH == 16 {
                         wr16(&mut self.main_ram, i, v);
                     } else {
                         self.main_ram[i] = v as u8;
                     }
                 }
             }
-            0x03 => self.write7::<width>(a, v),
+            0x03 => self.write7::<WIDTH>(a, v),
             _ => {}
         }
     }

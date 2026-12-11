@@ -14,7 +14,7 @@ pub fn addr_bytes(k: BackupKind) -> isize {
     match k {
         bkEeprom512 => 1,
         bkEeprom | bkFram => 2,
-        _ => 3,
+        bkAuto | bkNone | bkEeprom128k | bkFlash => 3,
     }
 }
 
@@ -22,7 +22,7 @@ pub fn chip_size(k: BackupKind, have: usize) -> usize {
     match k {
         bkEeprom512 => 512,
         bkEeprom => {
-            if have >= 1 && have <= 8 * KB {
+            if (1..=8 * KB).contains(&have) {
                 8 * KB
             } else {
                 64 * KB
@@ -41,7 +41,7 @@ pub fn chip_size(k: BackupKind, have: usize) -> usize {
             }
             FLASH_SIZES[FLASH_SIZES.len() - 1]
         }
-        _ => 0,
+        bkAuto | bkNone => 0,
     }
 }
 
@@ -160,7 +160,7 @@ impl Backup {
                 }
             }
             bkEeprom128k | bkFlash => 256,
-            _ => 0,
+            bkAuto | bkNone | bkFram => 0,
         }
     }
 
@@ -179,7 +179,7 @@ impl Backup {
 
     #[inline]
     pub fn mask_addr(&self, a: u32) -> usize {
-        if self.data.len() == 0 { 0 } else { (a % (self.data.len() as u32)) as usize }
+        if self.data.is_empty() { 0 } else { (a % (self.data.len() as u32)) as usize }
     }
 
     pub fn reach(&mut self) {
@@ -206,7 +206,7 @@ impl Backup {
 
     pub fn address_done(&mut self) {
         if self.kind == bkEeprom512 && (self.cmd & 8) != 0 {
-            self.address = self.address | 0x100;
+            self.address |= 0x100;
         }
     }
 
@@ -235,10 +235,10 @@ impl Backup {
                     self.dummy -= 1;
                     return 0xFF;
                 }
-                result = if self.data.len() > 0 { self.data[i] } else { 0xFF };
+                result = if !self.data.is_empty() { self.data[i] } else { 0xFF };
             }
             0x02 | 0x0A => {
-                if (self.status & 2) != 0 && self.data.len() > 0 {
+                if (self.status & 2) != 0 && !self.data.is_empty() {
                     if self.kind == bkFlash && self.cmd == 0x02 && self.to_eeprom128k(i, v) {
                         i = self.mask_addr(self.address);
                     }
@@ -292,7 +292,7 @@ impl Backup {
 
     pub fn flash_erase(&mut self, size: u32) {
         self.flash_cmds = true;
-        if (self.status & 2) == 0 || self.data.len() == 0 {
+        if (self.status & 2) == 0 || self.data.is_empty() {
             return;
         }
         self.reach();
@@ -341,11 +341,11 @@ impl Backup {
                 self.cmd = v;
                 match v {
                     0x06 => {
-                        self.status = self.status | 2;
+                        self.status |= 2;
                         self.phase = bpDone;
                     }
                     0x04 => {
-                        self.status = self.status & !2u8;
+                        self.status &= !2u8;
                         self.phase = bpDone;
                     }
                     0x05 => self.phase = bpStatus,
@@ -386,7 +386,7 @@ impl Backup {
                 }
             }
             bpDetect => {
-                if self.detect.len() == 0 {
+                if self.detect.is_empty() {
                     self.detect_pc = pc;
                     self.detect.push(v);
                     return result;
@@ -418,7 +418,7 @@ impl Backup {
             bpStatus => {
                 result = self.status;
                 if self.kind == bkEeprom512 {
-                    result = result | 0xF0;
+                    result |= 0xF0;
                 }
             }
             bpWrsr => {
@@ -442,13 +442,13 @@ impl Backup {
 
     pub fn deselect(&mut self) {
         self.ir_phase = irCommand;
-        if self.phase == bpDetect && self.detect.len() > 0 {
+        if self.phase == bpDetect && !self.detect.is_empty() {
             self.decide();
         }
         if (self.phase == bpAddr || self.phase == bpData || self.phase == bpDone)
             && (self.cmd == 0x02u8 || self.cmd == 0x0A || self.cmd == 0xDB || self.cmd == 0xD8)
         {
-            self.status = self.status & !2u8;
+            self.status &= !2u8;
         }
         self.phase = bpIdle;
     }

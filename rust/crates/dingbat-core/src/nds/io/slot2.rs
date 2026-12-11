@@ -1,15 +1,13 @@
-//! Port of src/dingbat/nds/io/slot2.nim.
-//!
-//! PORT: `Slot2Device` is a Rust enum (types.rs); `case s.dev of
-//! SlotGbaCart(c)` -> `match &mut s.dev { SlotGbaCart(c) => .. }`.
-//! `set[FlashStateFlag]` is a `u32` mask.
+//! Port of src/dingbat/nds/io/slot2.nim: the GBA slot and what plugs into it
+//! (a GBA cartridge, the Rumble Pak, the Expansion Pak). `GbaCart.flash_state`
+//! is a `FlashStateFlag` bit mask.
 
 use crate::gba::storage_chip::*;
 use crate::nds::*;
 
 pub const EXP_HEADER: [u16; 8] = [0xFFFFu16, 0x0000, 0x2400, 0x2424, 0xFFFF, 0xFFFF, 0xFFFF, 0x7FFF];
 pub const EXP_RAM_BASE: u32 = 0x0100_0000u32;
-pub const EXP_RAM_SIZE: isize = 8 * 1024 * 1024;
+pub const EXP_RAM_SIZE: usize = 8 * 1024 * 1024;
 pub const EXP_LOCK: u32 = 0x0024_0000u32;
 pub const EEPROM_READ_BITS: isize = 68;
 
@@ -27,31 +25,20 @@ impl Slot2 {
         }
     }
 
-    /// PORT: Nim returns `ptr GbaCart` (nil without one).
     pub fn gba_cart(&mut self) -> Option<&mut GbaCart> {
-        match &mut self.dev {
-            SlotGbaCart(c) => Some(c),
-            _ => None,
-        }
+        if let SlotGbaCart(c) = &mut self.dev { Some(c) } else { None }
     }
 
-    /// PORT: the read-only form of `gba_cart`.
     pub fn slot2_gba_cart_ref(&self) -> Option<&GbaCart> {
-        match &self.dev {
-            SlotGbaCart(c) => Some(c),
-            _ => None,
-        }
+        if let SlotGbaCart(c) = &self.dev { Some(c) } else { None }
     }
 
     pub fn slot2_save_dirty(&self) -> bool {
-        let c = self.slot2_gba_cart_ref();
-        c.is_some() && c.unwrap().dirty
+        self.slot2_gba_cart_ref().is_some_and(|c| c.dirty)
     }
 
-    /// Nim `save_dirty=`.
     pub fn slot2_set_save_dirty(&mut self, on: bool) {
-        let c = self.gba_cart();
-        if let Some(c) = c {
+        if let Some(c) = self.gba_cart() {
             c.dirty = on;
         }
     }
@@ -61,28 +48,17 @@ impl Slot2 {
     }
 
     pub fn insert_gba(&mut self, rom: Vec<u8>, save: Vec<u8>) {
-        // PORT: Nim copies the ROM into a string for the scans; they take bytes.
-        let content = &rom;
-        let save_type = find_storage_type(content);
-        let has_rtc = rom_has_rtc(content);
+        let save_type = find_storage_type(&rom);
+        let has_rtc = rom_has_rtc(&rom);
         let mut c = GbaCart { rom, save_type, has_rtc, flash_state: 1u32 << fsReady.ord(), ..Default::default() };
-        let size: isize = match c.save_type {
-            stEEPROM => {
-                if save.len() == 0x200 {
-                    0x200
-                } else {
-                    0x2000
-                }
-            }
-            _ => storage_bytes(c.save_type),
+        let size = match c.save_type {
+            stEEPROM if save.len() == 0x200 => 0x200,
+            stEEPROM => 0x2000,
+            stSRAM | stFLASH | stFLASH512 | stFLASH1M | stNone => storage_bytes(c.save_type) as usize,
         };
-        c.save = vec![0u8; size as usize];
-        for b in c.save.iter_mut() {
-            *b = 0xFF;
-        }
-        for i in 0..core::cmp::min(size as usize, save.len()) {
-            c.save[i] = save[i];
-        }
+        c.save = vec![0xFFu8; size];
+        let n = core::cmp::min(c.save.len(), save.len());
+        c.save[..n].copy_from_slice(&save[..n]);
         self.dev = SlotGbaCart(c);
     }
 
@@ -91,11 +67,7 @@ impl Slot2 {
     }
 
     pub fn insert_expansion_pak(&mut self) {
-        let mut ram = vec![0u8; EXP_RAM_SIZE as usize];
-        for b in ram.iter_mut() {
-            *b = 0xFF;
-        }
-        self.dev = SlotExpansionPak(ExpansionPak { exp_ram: ram, exp_unlocked: true });
+        self.dev = SlotExpansionPak(ExpansionPak { exp_ram: vec![0xFF; EXP_RAM_SIZE], exp_unlocked: true });
     }
 }
 
@@ -120,61 +92,47 @@ impl GbaCart {
         self.save_type == stEEPROM
             && (if self.rom.len() > 0x100_0000 { off >= 0x01FF_FF00u32 } else { off >= 0x0100_0000u32 })
     }
-}
 
-pub fn eeprom_command(c: &mut GbaCart) {
-    let n = c.ee_bits;
-    c.ee_bits = 0;
-    fn bits(c: &GbaCart, first: isize, count: isize) -> u64 {
-        let mut result: u64 = 0;
-        for i in first..first + count {
-            result = (result << 1) | c.ee_in[i as usize] as u64;
-        }
-        result
+    /// The `count` serial bits from `first` as a big-endian number.
+    fn ee_in_bits(&self, first: usize, count: usize) -> u64 {
+        self.ee_in[first..first + count].iter().fold(0, |r, &b| (r << 1) | b as u64)
     }
-    if (n == 9 || n == 17 || n == 73 || n == 81) && !c.ee_sized {
-        let size: usize = if n == 9 || n == 73 { 0x200 } else { 0x2000 };
-        let old = c.save.len();
-        c.save.resize(size, 0);
-        for i in old..size {
-            c.save[i] = 0xFF;
-        }
-        c.ee_sized = true;
-    }
-    match n {
-        9 | 17 => {
-            let abits = n - 3;
-            if bits(c, 0, 2) != 3 {
-                return;
-            }
-            let base = ((bits(c, 2, abits) as isize) * 8) % c.save.len() as isize;
-            let mut d = 0u64;
-            for i in 0..8 {
-                d = (d << 8) | c.save[(base + i) as usize] as u64;
-            }
-            c.ee_out = d;
-            c.ee_out_left = EEPROM_READ_BITS;
-        }
-        73 | 81 => {
-            let abits = n - 67;
-            if bits(c, 0, 2) != 2 {
-                return;
-            }
-            let base = ((bits(c, 2, abits) as isize) * 8) % c.save.len() as isize;
-            let d = bits(c, 2 + abits, 64);
-            for i in 0..8isize {
-                c.save[(base + i) as usize] = (d >> (56 - 8 * i)) as u8;
-            }
-            c.dirty = true;
-        }
-        _ => {}
-    }
-}
 
-impl GbaCart {
+    /// Runs the command the serial bits so far spell (on the first read).
+    pub fn eeprom_command(&mut self) {
+        let n = self.ee_bits;
+        self.ee_bits = 0;
+        if matches!(n, 9 | 17 | 73 | 81) && !self.ee_sized {
+            self.save.resize(if n == 9 || n == 73 { 0x200 } else { 0x2000 }, 0xFF);
+            self.ee_sized = true;
+        }
+        match n {
+            9 | 17 => {
+                let abits = n as usize - 3;
+                if self.ee_in_bits(0, 2) != 3 {
+                    return;
+                }
+                let base = (self.ee_in_bits(2, abits) as usize * 8) % self.save.len();
+                self.ee_out = u64::from_be_bytes(self.save[base..base + 8].try_into().unwrap());
+                self.ee_out_left = EEPROM_READ_BITS;
+            }
+            73 | 81 => {
+                let abits = n as usize - 67;
+                if self.ee_in_bits(0, 2) != 2 {
+                    return;
+                }
+                let base = (self.ee_in_bits(2, abits) as usize * 8) % self.save.len();
+                let d = self.ee_in_bits(2 + abits, 64);
+                self.save[base..base + 8].copy_from_slice(&d.to_be_bytes());
+                self.dirty = true;
+            }
+            _ => {}
+        }
+    }
+
     pub fn eeprom_read(&mut self) -> u32 {
         if self.ee_bits > 0 {
-            eeprom_command(self);
+            self.eeprom_command();
         }
         if self.ee_out_left == 0 {
             return 1;
@@ -203,15 +161,16 @@ impl GbaCart {
         if self.eeprom_at(off) {
             return self.eeprom_read();
         }
-        if off >= 0xC4 && off <= 0xC8 && (self.gpio_ctl & 1) != 0 {
+        if (0xC4..=0xC8).contains(&off) && (self.gpio_ctl & 1) != 0 {
             return match off {
                 0xC4 => (self.gpio_data & self.gpio_dir & 0xF) as u32,
                 0xC6 => (self.gpio_dir & 0xF) as u32,
                 _ => (self.gpio_ctl & 1) as u32,
             };
         }
-        if (off as isize) + 1 < self.rom.len() as isize {
-            (self.rom[off as usize] as u32) | ((self.rom[(off + 1) as usize] as u32) << 8)
+        let off = off as usize;
+        if off + 1 < self.rom.len() {
+            u16::from_le_bytes([self.rom[off], self.rom[off + 1]]) as u32
         } else {
             open_bus16(a, rom_n)
         }
@@ -233,7 +192,7 @@ impl Slot2 {
                         let i = (off - EXP_RAM_BASE) as usize;
                         (e.exp_ram[i] as u32) | ((e.exp_ram[i + 1] as u32) << 8)
                     }
-                } else if off >= 0xB0 && off < 0xC0 {
+                } else if (0xB0..0xC0).contains(&off) {
                     EXP_HEADER[((off - 0xB0) >> 1) as usize] as u32
                 } else {
                     0xFFFF
@@ -250,7 +209,7 @@ impl Slot2 {
             SlotGbaCart(c) => {
                 if c.eeprom_at(off) {
                     c.eeprom_write(h);
-                } else if off >= 0xC4 && off <= 0xC9 {
+                } else if (0xC4..=0xC9).contains(&off) {
                     match off & !1u32 {
                         0xC4 => c.gpio_data = (h & 0xF) as u8,
                         0xC6 => c.gpio_dir = (h & 0xF) as u8,
@@ -272,9 +231,8 @@ impl Slot2 {
                 if (off & !1u32) == EXP_LOCK {
                     e.exp_unlocked = h == 1;
                 } else if e.exp_unlocked && off >= EXP_RAM_BASE && off < EXP_RAM_BASE + EXP_RAM_SIZE as u32 {
-                    let j = ((off - EXP_RAM_BASE) as isize & !1) as usize;
-                    e.exp_ram[j] = h as u8;
-                    e.exp_ram[j + 1] = (h >> 8) as u8;
+                    let j = (off - EXP_RAM_BASE) as usize & !1;
+                    e.exp_ram[j..j + 2].copy_from_slice(&(h as u16).to_le_bytes());
                 }
             }
         }
@@ -291,28 +249,27 @@ impl Slot2 {
                 stFLASH | stFLASH512 | stFLASH1M => {
                     flash_read(&c.save, c.flash_state, c.flash_bank, flash_id(c.save_type), off) as u32
                 }
-                _ => 0xFF,
+                stEEPROM | stNone => 0xFF,
             },
-            _ => 0xFF,
+            SlotEmpty | SlotRumblePak(_) | SlotExpansionPak(_) => 0xFF,
         }
     }
 
     pub fn ram_write8(&mut self, a: u32, v: u8) {
         let off = a & 0xFFFFu32;
-        match &mut self.dev {
-            SlotGbaCart(c) => match c.save_type {
+        if let SlotGbaCart(c) = &mut self.dev {
+            match c.save_type {
                 stSRAM => {
                     c.save[(off & 0x7FFF) as usize] = v;
                     c.dirty = true;
                 }
-                stFLASH | stFLASH512 | stFLASH1M => {
-                    if flash_write(&mut c.save, &mut c.flash_state, &mut c.flash_bank, c.save_type, off, v) {
-                        c.dirty = true;
-                    }
+                stFLASH | stFLASH512 | stFLASH1M
+                    if flash_write(&mut c.save, &mut c.flash_state, &mut c.flash_bank, c.save_type, off, v) =>
+                {
+                    c.dirty = true;
                 }
-                _ => {}
-            },
-            _ => {}
+                stEEPROM | stFLASH | stFLASH512 | stFLASH1M | stNone => {}
+            }
         }
     }
 
@@ -320,53 +277,35 @@ impl Slot2 {
     // Rumble
 
     pub fn end_frame(&mut self) {
-        match &mut self.dev {
-            SlotRumblePak(r) => {
-                r.rumble_last = r.rumble_edges;
-                r.rumble_edges = 0;
-            }
-            _ => {}
+        if let SlotRumblePak(r) = &mut self.dev {
+            r.rumble_last = r.rumble_edges;
+            r.rumble_edges = 0;
         }
     }
 
     pub fn rumble(&self) -> isize {
         match &self.dev {
             SlotRumblePak(r) => core::cmp::min(255, r.rumble_last * 64),
-            SlotGbaCart(c) => {
-                if (c.gpio_dir & 8) != 0 && (c.gpio_data & 8) != 0 {
-                    255
-                } else {
-                    0
-                }
-            }
-            _ => 0,
+            SlotGbaCart(c) if (c.gpio_dir & 8) != 0 && (c.gpio_data & 8) != 0 => 255,
+            SlotEmpty | SlotGbaCart(_) | SlotExpansionPak(_) => 0,
         }
     }
 
     pub fn gba_header_info(&self) -> [u8; 12] {
-        let mut result = [0u8; 12];
-        for b in result.iter_mut() {
-            *b = 0xFF;
-        }
+        let mut result = [0xFFu8; 12];
         result[5] = 0;
-        match &self.dev {
-            SlotGbaCart(c) => {
-                if c.rom.len() < 0xC0 {
-                    return result;
-                }
-                result[0] = c.rom[0xBE];
-                result[1] = c.rom[0xBF];
-                result[2] = c.rom[0xB5];
-                result[3] = c.rom[0xB6];
-                result[4] = c.rom[0xB7];
-                result[5] = 0;
-                result[6] = c.rom[0xB0];
-                result[7] = c.rom[0xB1];
-                for i in 0..4 {
-                    result[8 + i] = c.rom[0xAC + i];
-                }
+        if let SlotGbaCart(c) = &self.dev {
+            if c.rom.len() < 0xC0 {
+                return result;
             }
-            _ => {}
+            result[0] = c.rom[0xBE];
+            result[1] = c.rom[0xBF];
+            result[2] = c.rom[0xB5];
+            result[3] = c.rom[0xB6];
+            result[4] = c.rom[0xB7];
+            result[6] = c.rom[0xB0];
+            result[7] = c.rom[0xB1];
+            result[8..12].copy_from_slice(&c.rom[0xAC..0xB0]);
         }
         result
     }

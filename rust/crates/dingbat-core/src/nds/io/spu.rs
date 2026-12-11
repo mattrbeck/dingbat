@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/io/spu.nim.
 //!
-//! PORT: the `[B]` procs are de-genericised (only Arm7Bus exists): they take
+//! The `[B]` procs are de-genericised (only Arm7Bus exists): they take
 //! the machine, `s.` -> `n.spu.`, and a `c: var SpuChannel` parameter is its
 //! index `i` (`n.spu.ch[i as usize]`), reborrowed around each bus call
 //! (`Arm7Bus::spu_read32` / `spu_write32`; a capture store can write SPU
@@ -212,7 +212,7 @@ impl SpuChannel {
 
     pub fn finish(&mut self) {
         self.active = false;
-        self.cnt = self.cnt & !0x8000_0000u32;
+        self.cnt &= !0x8000_0000u32;
         if !self.hold() {
             self.output = 0;
         }
@@ -233,15 +233,15 @@ impl Nds {
         let f = self.spu.ch[iu].fmt();
         if f == FMT_PSG {
             let c = &mut self.spu.ch[iu];
-            if i >= 8 && i <= 13 {
+            if (8..=13).contains(&i) {
                 let duty = ((c.cnt >> 24) & 7) as i32;
                 let phase = c.pos & 7;
                 c.output = if duty != 7 && phase >= 7 - duty { 0x7FFFi32 } else { -0x7FFFi32 };
             } else if i >= 14 {
                 let carry = (c.lfsr & 1) != 0;
-                c.lfsr = c.lfsr >> 1;
+                c.lfsr >>= 1;
                 if carry {
-                    c.lfsr = c.lfsr ^ 0x6000;
+                    c.lfsr ^= 0x6000;
                     c.output = -0x7FFF;
                 } else {
                     c.output = 0x7FFF;
@@ -250,7 +250,7 @@ impl Nds {
                 c.output = 0;
             }
             if c.pos >= 0x4000_0000 {
-                c.pos = c.pos & 7;
+                c.pos &= 7;
             }
             return;
         }
@@ -318,7 +318,7 @@ impl Nds {
         }
         let c = &mut self.spu.ch[iu];
         if c.repeat_mode() == 2 && c.pos == total - 1 {
-            c.cnt = c.cnt & !0x8000_0000u32;
+            c.cnt &= !0x8000_0000u32;
         }
     }
 
@@ -345,10 +345,10 @@ impl Nds {
             v += 1;
         }
         if pcm8 {
-            k.acc = k.acc | (((v as u32) & 0xFF) << (k.acc_bytes * 8));
+            k.acc |= ((v as u32) & 0xFF) << (k.acc_bytes * 8);
             k.acc_bytes += 1;
         } else {
-            k.acc = k.acc | (((v as u32) & 0xFFFF) << (k.acc_bytes * 8));
+            k.acc |= ((v as u32) & 0xFFFF) << (k.acc_bytes * 8);
             k.acc_bytes += 2;
         }
         if k.acc_bytes < 4 {
@@ -363,7 +363,7 @@ impl Nds {
         k.words_left -= 1;
         if k.words_left == 0 {
             if (k.cnt & 4) != 0 {
-                k.cnt = k.cnt & !0x80u8;
+                k.cnt &= !0x80u8;
             } else {
                 k.addr_cur = k.dad;
                 k.words_left = core::cmp::max(k.len as u32, 1);

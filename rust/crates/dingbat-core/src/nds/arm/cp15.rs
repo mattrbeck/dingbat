@@ -40,7 +40,7 @@ pub fn ap_compact(ext: u32) -> u32 {
     // region's 4-bit field.
     let mut result = 0u32;
     for i in 0u32..8 {
-        result = result | (((ext >> (i * 4)) & 3) << (i * 2));
+        result |= ((ext >> (i * 4)) & 3) << (i * 2);
     }
     result
 }
@@ -48,7 +48,7 @@ pub fn ap_compact(ext: u32) -> u32 {
 pub fn ap_extend(compact: u32) -> u32 {
     let mut result = 0u32;
     for i in 0u32..8 {
-        result = result | (((compact >> (i * 2)) & 3) << (i * 4));
+        result |= ((compact >> (i * 2)) & 3) << (i * 4);
     }
     result
 }
@@ -85,9 +85,7 @@ impl Cp15 {
                     if op2 == 1 { self.icache_lock } else { self.dcache_lock }
                 }
             }
-            13 => {
-                if op2 == 1 { self.trace_pid } else { 0u32 } // c13,c0,0 FCSE PID reads 0
-            }
+            13 if op2 == 1 => self.trace_pid, // c13,c0,0 FCSE PID reads 0
             _ => 0,
         }
     }
@@ -131,10 +129,8 @@ impl Cp15 {
                     if op2 == 1 { self.icache_lock = v } else { self.dcache_lock = v }
                 }
             }
-            13 => {
-                if op2 == 1 {
-                    self.trace_pid = v;
-                }
+            13 if op2 == 1 => {
+                self.trace_pid = v;
             }
             _ => {}
         }

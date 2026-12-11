@@ -1,14 +1,14 @@
 //! Port of src/dingbat/nds/boot.nim (one namespace with nds.nim's includes).
 
+use crate::nds::nds::*;
 use crate::nds::*;
-use crate::nds::{bus7::*, bus9::*, nds::*};
 
 /// The BIOS GetCRC16 / header CRC: reflected 0xA001, byte-wise.
 /// (Nim's default `start = 0xFFFF`.)
 pub fn crc16(data: &[u8], start: u16) -> u16 {
     let mut crc = start;
     for &b in data {
-        crc = crc ^ b as u16;
+        crc ^= b as u16;
         for _ in 0..8 {
             crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u16 } else { crc >> 1 };
         }
@@ -17,7 +17,7 @@ pub fn crc16(data: &[u8], start: u16) -> u16 {
 }
 
 /// firmware[02Ch]: the wifi settings CRC covers 02Ch..163h.
-pub const FW_WIFI_CONFIG_LEN: isize = 0x138;
+pub const FW_WIFI_CONFIG_LEN: usize = 0x138;
 /// RF[0,4,5,6,7,8,9,0Ah,0Bh,1,2,3] as 24-bit index<<18 | data.
 pub const FW_RF_INIT: [u32; 12] = [
     0x00C007u32,
@@ -40,37 +40,28 @@ pub const FW_W_CONFIG: [u16; 16] = [
 ];
 
 /// The type-2 RF's two writes for channel `ch` (firmware[0F2h + (ch-1)*6]).
-pub fn fw_rf_channel(ch: isize) -> (u32, u32) {
-    let mhz = if ch == 14 { 2484 } else { 2407 + 5 * ch };
-    let num = ((((mhz - 374) as i64) << 25) + 22) / 44; // round(lo / 22 * 2^24)
+pub fn fw_rf_channel(ch: usize) -> (u32, u32) {
+    let mhz = if ch == 14 { 2484 } else { 2407 + 5 * ch as i64 };
+    let num = (((mhz - 374) << 25) + 22) / 44; // round(lo / 22 * 2^24)
     let n = (num >> 24) as u32;
     let frac = (num & 0xFFFFFF) as u32;
     ((5u32 << 18) | (n << 6) | (frac >> 18), (6u32 << 18) | (frac & 0x3FFFF))
 }
 
-/// synth_firmware's `w16at` template.
-#[inline(always)]
-pub fn synth_w16at(result: &mut [u8], o: isize, v: isize) {
-    result[o as usize] = (v & 0xFF) as u8;
-    result[(o + 1) as usize] = ((v >> 8) & 0xFF) as u8;
+fn w16at(fw: &mut [u8], o: usize, v: u16) {
+    fw[o..o + 2].copy_from_slice(&v.to_le_bytes());
 }
 
-/// synth_firmware's `w24at` template.
-#[inline(always)]
-pub fn synth_w24at(result: &mut [u8], o: isize, v: u32) {
-    result[o as usize] = (v & 0xFF) as u8;
-    result[(o + 1) as usize] = ((v >> 8) & 0xFF) as u8;
-    result[(o + 2) as usize] = ((v >> 16) & 0xFF) as u8;
+fn w24at(fw: &mut [u8], o: usize, v: u32) {
+    fw[o..o + 3].copy_from_slice(&v.to_le_bytes()[..3]);
 }
 
 /// A 256 KB firmware image for running without a firmware dump (boot.nim
 /// lists what it holds).
 pub fn synth_firmware() -> Vec<u8> {
     let mut result: Vec<u8> = vec![0u8; 256 * 1024];
-    for i in 0x200..result.len() {
-        result[i] = 0xFF;
-    }
-    let us: isize = 0x3FE00;
+    result[0x200..].fill(0xFF);
+    let us: usize = 0x3FE00;
     result[0x08] = b'M';
     result[0x09] = b'A';
     result[0x0A] = b'C';
@@ -84,239 +75,218 @@ pub fn synth_firmware() -> Vec<u8> {
     result[0x29] = 0xFF; // unused, FFh-filled
     // Wifi calibration. Games' wireless code refuses a section with config
     // length 0 or no enabled channel.
-    synth_w16at(&mut result, 0x2C, FW_WIFI_CONFIG_LEN);
+    w16at(&mut result, 0x2C, FW_WIFI_CONFIG_LEN as u16);
     result[0x2F] = 3; // wifi version: firmware v5
     let mac = [0x00u8, 0x09, 0xBF, 0x12, 0x34, 0x56]; // v1-v5 form 0009BFxxxxxx
-    for i in 0..6 {
-        result[0x36 + i] = mac[i];
-    }
-    synth_w16at(&mut result, 0x3C, 0x3FFE); // channels 1..13 enabled
-    synth_w16at(&mut result, 0x3E, 0xFFFF); // flags, "usually FFFFh"
+    result[0x36..0x3C].copy_from_slice(&mac);
+    w16at(&mut result, 0x3C, 0x3FFE); // channels 1..13 enabled
+    w16at(&mut result, 0x3E, 0xFFFF); // flags, "usually FFFFh"
     result[0x40] = 2; // RF chip type 2 (RF9008), as an original DS
     result[0x41] = 0x18; // 24 bits per RF entry
     result[0x42] = FW_RF_INIT.len() as u8; // 0Ch entries
     result[0x43] = 1; // unknown, "usually 01h"
     for (i, &v) in FW_W_CONFIG.iter().enumerate() {
-        synth_w16at(&mut result, 0x44 + i as isize * 2, v as isize);
+        w16at(&mut result, 0x44 + i * 2, v);
     }
     // BB[0..68h]: GBATEK names only 01h, 13h, 1Eh, 35h; 00h reads 6Dh (chip ID).
     // The rest: Assumed 00h.
-    result[0x64 + 0x00] = 0x6D;
+    result[0x64] = 0x6D;
     result[0x64 + 0x01] = 0x9E;
     result[0x64 + 0x1E] = 0xBB;
     result[0x64 + 0x35] = 0x1F;
     for (i, &v) in FW_RF_INIT.iter().enumerate() {
-        synth_w24at(&mut result, 0xCE + i as isize * 3, v);
+        w24at(&mut result, 0xCE + i * 3, v);
     }
-    for ch in 1..15isize {
+    for ch in 1..15 {
         let (rf5, rf6) = fw_rf_channel(ch);
-        synth_w24at(&mut result, 0xF2 + (ch - 1) * 6, rf5);
-        synth_w24at(&mut result, 0xF5 + (ch - 1) * 6, rf6);
-        result[(0x146 + ch - 1) as usize] = 0xB4; // BB[1Eh] per channel: Assumed B4h
-        result[(0x154 + ch - 1) as usize] = 0x10; // RF[9] TXVGC per channel: "usually 10h"
+        w24at(&mut result, 0xF2 + (ch - 1) * 6, rf5);
+        w24at(&mut result, 0xF5 + (ch - 1) * 6, rf6);
+        result[0x146 + ch - 1] = 0xB4; // BB[1Eh] per channel: Assumed B4h
+        result[0x154 + ch - 1] = 0x10; // RF[9] TXVGC per channel: "usually 10h"
     }
     result[0x162] = 0x1A; // unknown, "usually 19h..1Ch": Assumed 1Ah
-    for i in 0x163..0x200 {
-        result[i] = 0xFF;
-    }
-    let wc = crc16(&result[0x2C..=(0x2C + FW_WIFI_CONFIG_LEN - 1) as usize], 0);
-    synth_w16at(&mut result, 0x2A, wc as isize);
+    result[0x163..0x200].fill(0xFF);
+    let wc = crc16(&result[0x2C..0x2C + FW_WIFI_CONFIG_LEN], 0);
+    w16at(&mut result, 0x2A, wc);
     // Access points 1-3: zero-filled, status FFh ("not configured"), CRC16
     // (initial 0) valid.
-    for ap in 0..3isize {
-        let base = us - 0x400 + ap * 0x100;
-        for i in 0..0x100 {
-            result[(base + i) as usize] = 0;
-        }
-        result[(base + 0xE7) as usize] = 0xFF;
-        let c = crc16(&result[base as usize..=(base + 0xFD) as usize], 0);
-        synth_w16at(&mut result, base + 0xFE, c as isize);
+    for ap in 0..3 {
+        let a = &mut result[us - 0x400 + ap * 0x100..][..0x100];
+        a.fill(0);
+        a[0xE7] = 0xFF;
+        let c = crc16(&a[..0xFE], 0);
+        w16at(a, 0xFE, c);
     }
-    for copy in 0..2isize {
-        let base = us + copy * 0x100;
-        for i in 0..0x74 {
-            result[(base + i) as usize] = 0; // 74h..FFh stay FFh: no extended settings
-        }
-        result[(base + 0x00) as usize] = 5; // version
-        result[(base + 0x02) as usize] = 11; // favourite colour
-        result[(base + 0x03) as usize] = 1; // birthday month
-        result[(base + 0x04) as usize] = 1; // birthday day
+    for copy in 0..2u8 {
+        let s = &mut result[us + copy as usize * 0x100..][..0x100];
+        s[..0x74].fill(0); // 74h..FFh stay FFh: no extended settings
+        s[0] = 5; // version
+        s[0x02] = 11; // favourite colour
+        s[0x03] = 1; // birthday month
+        s[0x04] = 1; // birthday day
         let nick = "dingbat";
         for (i, ch) in nick.bytes().enumerate() {
-            result[(base + 0x06 + i as isize * 2) as usize] = ch;
+            s[0x06 + i * 2] = ch;
         }
-        result[(base + 0x1A) as usize] = nick.len() as u8;
+        s[0x1A] = nick.len() as u8;
         // touch calibration: adc (0x200,0x200) <-> (1,1); (0xE00,0xA00) <-> (255,191)
-        let w16 = |result: &mut Vec<u8>, o: isize, v: isize| {
-            result[(base + o) as usize] = (v & 0xFF) as u8;
-            result[(base + o + 1) as usize] = (v >> 8) as u8;
-        };
-        w16(&mut result, 0x58, 0x200);
-        w16(&mut result, 0x5A, 0x200);
-        result[(base + 0x5C) as usize] = 1;
-        result[(base + 0x5D) as usize] = 1;
-        w16(&mut result, 0x5E, 0xE00);
-        w16(&mut result, 0x60, 0xA00);
-        result[(base + 0x62) as usize] = 255;
-        result[(base + 0x63) as usize] = 191;
-        w16(&mut result, 0x64, 1 | (3 << 4) | (0xFC << 8)); // English, max backlight, flags
-        result[(base + 0x66) as usize] = 26; // year 2026
-        result[(base + 0x70) as usize] = copy as u8; // update counter: copy 1 newer
-        let c = crc16(&result[base as usize..=(base + 0x6F) as usize], 0xFFFF);
-        w16(&mut result, 0x72, c as isize);
+        w16at(s, 0x58, 0x200);
+        w16at(s, 0x5A, 0x200);
+        s[0x5C] = 1;
+        s[0x5D] = 1;
+        w16at(s, 0x5E, 0xE00);
+        w16at(s, 0x60, 0xA00);
+        s[0x62] = 255;
+        s[0x63] = 191;
+        w16at(s, 0x64, 1 | (3 << 4) | (0xFC << 8)); // English, max backlight, flags
+        s[0x66] = 26; // year 2026
+        s[0x70] = copy; // update counter: copy 1 newer
+        let c = crc16(&s[..0x70], 0xFFFF);
+        w16at(s, 0x72, c);
     }
     result
 }
 
-pub fn direct_boot(n: &mut Nds) {
-    // PORT: Nim's `let rom = n.cart.rom` is a copy of the seq; a clone here
-    // (the machine is written to while the header is read).
-    let rom = n.cart.rom.clone();
-    if rom.len() < 0x200 {
-        eprintln!("nds: ROM too small for a header; nothing to boot");
-        return;
-    }
-    let hdr32 = |o: usize| -> u32 { rd32(&rom, o) };
-    let arm9_off = hdr32(0x20) as isize;
-    let arm9_entry = hdr32(0x24);
-    let arm9_ram = hdr32(0x28);
-    let arm9_size = hdr32(0x2C) as isize;
-    let arm7_off = hdr32(0x30) as isize;
-    let arm7_entry = hdr32(0x34);
-    let arm7_ram = hdr32(0x38);
-    let arm7_size = hdr32(0x3C) as isize;
-    // Binaries go through the CPUs' own maps, so 0x037F8000 / 0x0380xxxx ARM7
-    // loads land in WRAM. WRAMCNT=3 first: all shared WRAM to the ARM7.
-    n.wramcnt = 3;
-    // PORT: Nim's unused bus objects `b9`, `b7` (discarded at the end) are dropped.
-    for i in 0..arm9_size {
-        if arm9_off + i < rom.len() as isize {
-            n.write9::<8, false, false>(arm9_ram + i as u32, rom[(arm9_off + i) as usize] as u32);
+impl Nds {
+    /// Boots the cart directly: the binaries loaded and the machine as the
+    /// firmware leaves it at the cart's entry.
+    pub fn direct_boot(&mut self) {
+        // A copy: the machine is written to while the header is read.
+        let rom = self.cart.rom.clone();
+        if rom.len() < 0x200 {
+            eprintln!("nds: ROM too small for a header; nothing to boot");
+            return;
         }
-    }
-    for i in 0..arm7_size {
-        if arm7_off + i < rom.len() as isize {
-            n.write7::<8>(arm7_ram + i as u32, rom[(arm7_off + i) as usize] as u32);
+        let hdr32 = |o: usize| -> u32 { rd32(&rom, o) };
+        let arm9_off = hdr32(0x20) as usize;
+        let arm9_entry = hdr32(0x24);
+        let arm9_ram = hdr32(0x28);
+        let arm9_size = hdr32(0x2C) as usize;
+        let arm7_off = hdr32(0x30) as usize;
+        let arm7_entry = hdr32(0x34);
+        let arm7_ram = hdr32(0x38);
+        let arm7_size = hdr32(0x3C) as usize;
+        // Binaries go through the CPUs' own maps, so 0x037F8000 / 0x0380xxxx ARM7
+        // loads land in WRAM. WRAMCNT=3 first: all shared WRAM to the ARM7.
+        self.wramcnt = 3;
+        // The parts of the binaries the ROM holds.
+        for (i, &b) in rom.iter().skip(arm9_off).take(arm9_size).enumerate() {
+            self.write9::<8, false, false>(arm9_ram + i as u32, b as u32);
         }
-    }
-    // Secure area: the BIOS decrypts the first 2 KB, checks the "encryObj" ID
-    // and overwrites it with E7FFDEFF E7FFDEFF.
-    if arm9_off == 0x4000 && arm9_size >= 0x800 && cartcrypt::has_secure_area(&rom) {
-        let mut area = rom[0x4000..0x4800].to_vec();
-        if cartcrypt::boot_secure_area(&rom, &n.cart.key1_table, &mut area) {
-            for i in 0..0x800usize {
-                n.write9::<8, false, false>(arm9_ram + i as u32, area[i] as u32);
+        for (i, &b) in rom.iter().skip(arm7_off).take(arm7_size).enumerate() {
+            self.write7::<8>(arm7_ram + i as u32, b as u32);
+        }
+        // Secure area: the BIOS decrypts the first 2 KB, checks the "encryObj" ID
+        // and overwrites it with E7FFDEFF E7FFDEFF.
+        if arm9_off == 0x4000 && arm9_size >= 0x800 && cartcrypt::has_secure_area(&rom) {
+            let mut area = rom[0x4000..0x4800].to_vec();
+            if cartcrypt::boot_secure_area(&rom, &self.cart.key1_table, &mut area) {
+                for (i, &b) in area.iter().enumerate() {
+                    self.write9::<8, false, false>(arm9_ram + i as u32, b as u32);
+                }
+            } else if self.cart.key1_table.is_empty() && area.iter().any(|&it| it != 0) {
+                eprintln!(
+                    "nds: the secure area looks encrypted and there is no BIOS7 dump to decrypt it (--bios); the game will likely crash"
+                );
             }
-        } else if n.cart.key1_table.len() == 0 && area.iter().any(|&it| it != 0) {
-            eprintln!(
-                "nds: the secure area looks encrypted and there is no BIOS7 dump to decrypt it (--bios); the game will likely crash"
-            );
         }
-    }
-    // The HLE BIOS9 image keeps 0x20-0xBB for the logo the real one holds
-    // there (hle_bios.s); it is the card's own header logo, 0C0h-15Bh
-    if n.hle_bios9 && rom.len() >= 0x15C {
-        for i in 0..0x9Cusize {
-            n.bios9[0x20 + i] = rom[0xC0 + i];
+        // The HLE BIOS9 image keeps 0x20-0xBB for the logo the real one holds
+        // there (hle_bios.s); it is the card's own header logo, 0C0h-15Bh
+        if self.hle_bios9 && rom.len() >= 0x15C {
+            self.bios9[0x20..0xBC].copy_from_slice(&rom[0xC0..0x15C]);
         }
+        // Header to 0x27FFE00
+        self.main_ram[0x3FFE00..0x3FFF70].copy_from_slice(&rom[..0x170]);
+        // Boot info (GBATEK 12.2)
+        let m32 = |n: &mut Nds, a: u32, v: u32| wr32(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
+        let m16 = |n: &mut Nds, a: u32, v: u32| wr16(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
+        let chip = self.cart.chip_id;
+        m32(self, 0x027FF800u32, chip);
+        m32(self, 0x027FF804u32, chip);
+        m32(self, 0x027FFC00u32, chip);
+        m32(self, 0x027FFC04u32, chip);
+        m16(self, 0x027FF808u32, rd16(&rom, 0x15E));
+        m16(self, 0x027FFC08u32, rd16(&rom, 0x15E));
+        m16(self, 0x027FF80Au32, rd16(&rom, 0x06C));
+        m16(self, 0x027FFC0Au32, rd16(&rom, 0x06C));
+        m16(self, 0x027FF810u32, 0xFFFF);
+        m16(self, 0x027FF850u32, 0x5835);
+        m16(self, 0x027FFC10u32, 0x5835);
+        m32(self, 0x027FF880u32, 7);
+        m32(self, 0x027FF884u32, 6);
+        let uso = self.spi.user_settings_offset() as u32;
+        m32(self, 0x027FF868u32, uso);
+        // as the real firmware leaves them: the firmware's part-5 CRC16
+        // (fmw[026h]), the ARM7 RAM address (cart[038h]) and the boot flags
+        let fw_crc = self.spi.firmware[0x26] as u32 | ((self.spi.firmware[0x27] as u32) << 8);
+        m16(self, 0x027FF874u32, fw_crc);
+        m32(self, 0x027FF860u32, rd32(&rom, 0x38));
+        m32(self, 0x027FF890u32, 0xB0002A22u32);
+        let gba = self.slot2.gba_header_info(); // 0xFF: no GBA cart
+        self.main_ram[0x3FFC30..0x3FFC3C].copy_from_slice(&gba);
+        m16(self, 0x027FFC40u32, 1); // boot indicator
+        let us = self.spi.user_settings();
+        self.main_ram[0x3FFC80..0x3FFCF0].copy_from_slice(&self.spi.firmware[us..us + 0x70]);
+        wr32(&mut self.arm7_wram, 0xF980, 0xFBDD37BBu32);
+        // I/O
+        self.postflg9 = 1;
+        self.postflg7 = 1;
+        self.exmemcnt = 0x6000;
+        self.exmem7_lo = 0;
+        self.slot9_t = timing::slot_timing(self.exmemcnt);
+        self.slot7_t = timing::slot_timing(self.exmem7_lo);
+        // LCDs, both 2D engines, 3D rendering + geometry, engine A on top: what
+        // the real firmware leaves at the cart's entry
+        self.gpu.write_powcnt1(0x820F);
+        self.powcnt2 = 1;
+        self.wifiwaitcnt = 0x30; // the firmware's (GBATEK; the reference's direct boot too)
+        self.biosprot = 0x1204;
+        self.cart.romctrl = 0x2000_0000u32; // reset released, KEY2 data mode
+        // CP15 and CPUs as the BIOS's own hand-off leaves them (boot.nim says why).
+        self.cp15.reset();
+        self.cp15.write(0, 9, 1, 0, 0x0080000Au32);
+        self.cp15.write(0, 1, 0, 0, 0x00012078u32);
+        // The BIOS hand-off leaves the protection unit off but doesn't touch its
+        // regions, permissions or cache bits. Assumed: a reference core's values.
+        for (cm, v) in [
+            (0u32, 0x0400_0033u32),
+            (1, 0x0200_002Bu32),
+            (2, 0u32),
+            (3, 0x0800_0035u32),
+            (4, 0x0300_001Bu32),
+            (5, 0u32),
+            (6, 0xFFFF_001Du32),
+            (7, 0x027F_F017u32),
+        ] {
+            self.cp15.write(0, 6, cm, 0, v);
+        }
+        self.cp15.write(0, 5, 0, 2, 0x1511_1011u32); // data permissions
+        self.cp15.write(0, 5, 0, 3, 0x0510_0011u32); // code permissions
+        self.cp15.write(0, 2, 0, 0, 0x42); // data cachable: regions 1, 6
+        self.cp15.write(0, 2, 0, 1, 0x42); // code cachable
+        self.cp15.write(0, 3, 0, 0, 0x02); // write buffer: region 1
+        self.cp15.write(0, 9, 1, 1, 0x20);
+        self.tm.update_regions(&self.cp15);
+        self.fetch_paths_off();
+        self.arm9.vector_base = self.cp15.vector_base();
+        self.arm9.set_cpsr(mSYS as u32 | cpu::FLAG_F);
+        self.arm9.set_mode_sp(mSYS, 0x00803EC0u32);
+        self.arm9.set_mode_sp(mIRQ, 0x00803FA0u32);
+        self.arm9.set_mode_sp(mSVC, 0x00803FC0u32);
+        self.arm9.r[12] = arm9_entry;
+        self.arm9.r[14] = arm9_entry;
+        // ARM state: the PC's low two bits are not there. The fetch paths count
+        // on a word-aligned PC to stay inside the block they read.
+        self.arm9.next_pc = arm9_entry & !3u32;
+        self.arm7.set_cpsr(mSYS as u32 | cpu::FLAG_F);
+        self.arm7.set_mode_sp(mSYS, 0x0380FF00u32);
+        self.arm7.set_mode_sp(mIRQ, 0x0380FFB0u32);
+        self.arm7.set_mode_sp(mSVC, 0x0380FFDCu32);
+        self.arm7.r[12] = arm7_entry;
+        self.arm7.r[14] = arm7_entry;
+        self.arm7.next_pc = arm7_entry & !3u32;
+        self.arm7.vector_base = 0;
     }
-    // Header to 0x27FFE00
-    for i in 0..0x170usize {
-        n.main_ram[0x3FFE00 + i] = rom[i];
-    }
-    // Boot info (GBATEK 12.2)
-    let m32 = |n: &mut Nds, a: u32, v: u32| wr32(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
-    let m16 = |n: &mut Nds, a: u32, v: u32| wr16(&mut n.main_ram, (a & 0x3FFFFF) as usize, v);
-    let chip = n.cart.chip_id;
-    m32(n, 0x027FF800u32, chip);
-    m32(n, 0x027FF804u32, chip);
-    m32(n, 0x027FFC00u32, chip);
-    m32(n, 0x027FFC04u32, chip);
-    m16(n, 0x027FF808u32, rd16(&rom, 0x15E));
-    m16(n, 0x027FFC08u32, rd16(&rom, 0x15E));
-    m16(n, 0x027FF80Au32, rd16(&rom, 0x06C));
-    m16(n, 0x027FFC0Au32, rd16(&rom, 0x06C));
-    m16(n, 0x027FF810u32, 0xFFFF);
-    m16(n, 0x027FF850u32, 0x5835);
-    m16(n, 0x027FFC10u32, 0x5835);
-    m32(n, 0x027FF880u32, 7);
-    m32(n, 0x027FF884u32, 6);
-    let uso = n.spi.user_settings_offset() as u32;
-    m32(n, 0x027FF868u32, uso);
-    // as the real firmware leaves them: the firmware's part-5 CRC16
-    // (fmw[026h]), the ARM7 RAM address (cart[038h]) and the boot flags
-    let fw_crc = n.spi.firmware[0x26] as u32 | ((n.spi.firmware[0x27] as u32) << 8);
-    m16(n, 0x027FF874u32, fw_crc);
-    m32(n, 0x027FF860u32, rd32(&rom, 0x38));
-    m32(n, 0x027FF890u32, 0xB0002A22u32);
-    let gba = n.slot2.gba_header_info(); // 0xFF: no GBA cart
-    for i in 0..12usize {
-        n.main_ram[0x3FFC30 + i] = gba[i];
-    }
-    m16(n, 0x027FFC40u32, 1); // boot indicator
-    let us = n.spi.user_settings();
-    for i in 0..0x70isize {
-        n.main_ram[(0x3FFC80 + i) as usize] = n.spi.firmware[(us + i) as usize];
-    }
-    wr32(&mut n.arm7_wram, 0xF980, 0xFBDD37BBu32);
-    // I/O
-    n.postflg9 = 1;
-    n.postflg7 = 1;
-    n.exmemcnt = 0x6000;
-    n.exmem7_lo = 0;
-    n.slot9_t = timing::slot_timing(n.exmemcnt);
-    n.slot7_t = timing::slot_timing(n.exmem7_lo);
-    // LCDs, both 2D engines, 3D rendering + geometry, engine A on top: what
-    // the real firmware leaves at the cart's entry
-    n.gpu.write_powcnt1(0x820F);
-    n.powcnt2 = 1;
-    n.wifiwaitcnt = 0x30; // the firmware's (GBATEK; the reference's direct boot too)
-    n.biosprot = 0x1204;
-    n.cart.romctrl = 0x2000_0000u32; // reset released, KEY2 data mode
-    // CP15 and CPUs as the BIOS's own hand-off leaves them (boot.nim says why).
-    n.cp15.reset();
-    n.cp15.write(0, 9, 1, 0, 0x0080000Au32);
-    n.cp15.write(0, 1, 0, 0, 0x00012078u32);
-    // The BIOS hand-off leaves the protection unit off but doesn't touch its
-    // regions, permissions or cache bits. Assumed: a reference core's values.
-    for (cm, v) in [
-        (0u32, 0x0400_0033u32),
-        (1, 0x0200_002Bu32),
-        (2, 0u32),
-        (3, 0x0800_0035u32),
-        (4, 0x0300_001Bu32),
-        (5, 0u32),
-        (6, 0xFFFF_001Du32),
-        (7, 0x027F_F017u32),
-    ] {
-        n.cp15.write(0, 6, cm, 0, v);
-    }
-    n.cp15.write(0, 5, 0, 2, 0x1511_1011u32); // data permissions
-    n.cp15.write(0, 5, 0, 3, 0x0510_0011u32); // code permissions
-    n.cp15.write(0, 2, 0, 0, 0x42); // data cachable: regions 1, 6
-    n.cp15.write(0, 2, 0, 1, 0x42); // code cachable
-    n.cp15.write(0, 3, 0, 0, 0x02); // write buffer: region 1
-    n.cp15.write(0, 9, 1, 1, 0x20);
-    n.tm.update_regions(&n.cp15);
-    n.fetch_paths_off();
-    n.arm9.vector_base = n.cp15.vector_base();
-    n.arm9.set_cpsr(mSYS as u32 | cpu::FLAG_F);
-    n.arm9.set_mode_sp(mSYS, 0x00803EC0u32);
-    n.arm9.set_mode_sp(mIRQ, 0x00803FA0u32);
-    n.arm9.set_mode_sp(mSVC, 0x00803FC0u32);
-    n.arm9.r[12] = arm9_entry;
-    n.arm9.r[14] = arm9_entry;
-    // ARM state: the PC's low two bits are not there. The fetch paths count
-    // on a word-aligned PC to stay inside the block they read.
-    n.arm9.next_pc = arm9_entry & !3u32;
-    n.arm7.set_cpsr(mSYS as u32 | cpu::FLAG_F);
-    n.arm7.set_mode_sp(mSYS, 0x0380FF00u32);
-    n.arm7.set_mode_sp(mIRQ, 0x0380FFB0u32);
-    n.arm7.set_mode_sp(mSVC, 0x0380FFDCu32);
-    n.arm7.r[12] = arm7_entry;
-    n.arm7.r[14] = arm7_entry;
-    n.arm7.next_pc = arm7_entry & !3u32;
-    n.arm7.vector_base = 0;
 }
 
 impl Nds {

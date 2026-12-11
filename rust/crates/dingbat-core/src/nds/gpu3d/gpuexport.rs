@@ -31,22 +31,20 @@ pub fn export_scene(
     dst[5] = if exact { 1u32 } else { 0u32 };
     dst[6] = gen_;
     dst[7] = tex_ver;
-    for i in 0..40 {
-        dst[8 + i] = regs[i];
-    }
+    dst[8..48].copy_from_slice(regs);
     let key = |i: usize| -> i64 {
         ((polys[i].ymax as i64 + 0x400) << 40) | ((polys[i].ymin as i64 + 0x400) << 20) | i as i64
     };
     let mut order: Vec<i64> = Vec::with_capacity(polys.len());
-    for i in 0..polys.len() {
-        if !polys[i].translucent {
+    for (i, p) in polys.iter().enumerate() {
+        if !p.translucent {
             order.push(key(i));
         }
     }
     let n_opaque = order.len();
     let manual = (swap_param & 1) != 0;
-    for i in 0..polys.len() {
-        if polys[i].translucent {
+    for (i, p) in polys.iter().enumerate() {
+        if p.translucent {
             order.push(if manual { i as i64 } else { key(i) });
         }
     }
@@ -100,7 +98,7 @@ pub fn slot_images(vram: &Vram, tex: &mut Vec<u8>, pal: &mut Vec<u8>) {
                     dst[..0x4000].copy_from_slice(&vram.mem[src + base..src + base + 0x4000]);
                 } else {
                     for i in 0..0x4000usize {
-                        dst[i] = dst[i] | vram.mem[src + base + i];
+                        dst[i] |= vram.mem[src + base + i];
                     }
                 }
             }

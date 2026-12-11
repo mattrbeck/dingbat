@@ -1,13 +1,12 @@
 //! Port of src/dingbat/nds/io/ipc.nim.
 //!
-//! PORT: IpcEnd's `irq` cursors are parameters: every proc that raises an
+//! IpcEnd's `irq` cursors are parameters: every proc that raises an
 //! IRQ takes `irq9, irq7` (n.irq9 / n.irq7) after `p`. `sides` split-borrows
 //! the two ends from `p.q`; `sides_irq` picks the matching controllers.
 
 use crate::nds::*;
 
 pub fn new_ipc() -> Ipc {
-    // PORT: Nim wires `IpcEnd(irq: irq9)` / `IpcEnd(irq: irq7)`; cursors dropped.
     Ipc {
         arm9: IpcEnd::default(),
         arm7: IpcEnd::default(),
@@ -59,7 +58,7 @@ impl Ipc {
             me.sync_out = ((v >> 8) & 0xF) as u8;
             me.sync_irq_enable = (v & 0x4000) != 0;
             if (v & 0x2000) != 0 && other.sync_irq_enable {
-                other_irq.raise_irq(irqIpcSync);
+                other_irq.raise_irq(IrqSource::IpcSync);
             }
         }
     }
@@ -85,15 +84,15 @@ impl Ipc {
         if (mask & 0xFF) != 0 {
             let was = me.send_empty_irq;
             me.send_empty_irq = (v & 4) != 0;
-            let had = send_q(q, is9).len() > 0;
+            let had = !send_q(q, is9).is_empty();
             if (v & 8) != 0 {
                 send_q(q, is9).clear();
             }
             // IF.17 rises on the 0->1 edge of (enable and send-empty): enabling it
             // over an empty FIFO, or clearing a non-empty FIFO while enabled
-            let empty = send_q(q, is9).len() == 0;
+            let empty = send_q(q, is9).is_empty();
             if me.send_empty_irq && empty && (!was || had) {
-                me_irq.raise_irq(irqIpcSendEmpty);
+                me_irq.raise_irq(IrqSource::IpcSendEmpty);
             }
         }
         if (mask & 0xFF00) != 0 {
@@ -103,8 +102,8 @@ impl Ipc {
                 me.error = false;
             }
             me.fifo_enable = (v & 0x8000) != 0;
-            if me.recv_irq && !was && recv_q(q, is9).len() > 0 {
-                me_irq.raise_irq(irqIpcRecvNotEmpty);
+            if me.recv_irq && !was && !recv_q(q, is9).is_empty() {
+                me_irq.raise_irq(IrqSource::IpcRecvNotEmpty);
             }
         }
     }
@@ -121,10 +120,10 @@ impl Ipc {
             me.error = true;
             return;
         }
-        let was_empty = q.len() == 0;
+        let was_empty = q.is_empty();
         q.push_back(v);
         if was_empty && other.recv_irq {
-            other_irq.raise_irq(irqIpcRecvNotEmpty);
+            other_irq.raise_irq(IrqSource::IpcRecvNotEmpty);
         }
     }
 
@@ -134,15 +133,15 @@ impl Ipc {
         let (_me_irq, other_irq) = irq9.sides_irq(irq7, is9);
         let q = recv_q(q, is9);
         if !me.fifo_enable {
-            return if q.len() > 0 { *q.front().unwrap() } else { me.last_recv };
+            return if !q.is_empty() { *q.front().unwrap() } else { me.last_recv };
         }
-        if q.len() == 0 {
+        if q.is_empty() {
             me.error = true;
             return me.last_recv;
         }
         me.last_recv = q.pop_front().unwrap();
-        if q.len() == 0 && other.send_empty_irq {
-            other_irq.raise_irq(irqIpcSendEmpty);
+        if q.is_empty() && other.send_empty_irq {
+            other_irq.raise_irq(IrqSource::IpcSendEmpty);
         }
         me.last_recv
     }

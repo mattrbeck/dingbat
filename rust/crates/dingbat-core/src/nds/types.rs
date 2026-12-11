@@ -2,7 +2,7 @@
 //! modules import each other, each file's types in Nim declaration order;
 //! plus the consts their array sizes need (the modules do not redefine them).
 //!
-//! PORT: data-model deviations, all listed in PORT_NOTES.md "## DS":
+//! Data-model deviations, all listed in PORT_NOTES.md "## DS":
 //! - `{.cursor.}` fields (links to sibling components) do not exist; procs
 //!   take the target as a parameter or reach it through the machine.
 //! - raw pointers into memory are offsets (`HostPtr`, `PagePtr`, `RenderPage`).
@@ -71,8 +71,8 @@ macro_rules! nds_init {
 
 /// A Nim object: the struct (all fields pub, Nim order), `Default` = Nim's
 /// zero value (`= expr` where Nim's isn't all-zero or the field is a sized
-/// `Vec`), and `FIELDS` / `FIELD_TYPES`: the field names and their Rust
-/// types in order, for savestate.rs (Nim's `fieldPairs`).
+/// `Vec`), and `FIELDS`: the field names in order, for savestate.rs's
+/// tests (Nim's `fieldPairs`).
 macro_rules! nds_struct {
     ($(#[$m:meta])* pub struct $name:ident { $($(#[$fm:meta])* pub $f:ident : $t:ty $(= $init:expr)?),* $(,)? }) => {
         $(#[$m])*
@@ -86,7 +86,6 @@ macro_rules! nds_struct {
         }
         impl $name {
             pub const FIELDS: &'static [&'static str] = &[$(stringify!($f)),*];
-            pub const FIELD_TYPES: &'static [&'static str] = &[$(stringify!($t)),*];
         }
     };
 }
@@ -94,6 +93,8 @@ macro_rules! nds_struct {
 // ---- sched.nim ----
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum NdsEvent {
         evHBlank, evLineEnd,
         evTimer9_0, evTimer9_1, evTimer9_2, evTimer9_3,
@@ -184,6 +185,8 @@ nds_struct! {
 // ---- arm/cpu.nim ----
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum CpuMode { mUSR = 0x10, mFIQ = 0x11, mIRQ = 0x12, mSVC = 0x13, mABT = 0x17, mUND = 0x1B, mSYS = 0x1F }
 }
 pub use CpuMode::*;
@@ -191,7 +194,7 @@ pub use CpuMode::*;
 pub type IdleSig = [u32; 8];
 
 nds_struct! {
-    /// PORT: Nim's `ArmCpu[B]` is generic over its bus and holds it (`bus`);
+    /// Nim's `ArmCpu[B]` is generic over its bus and holds it (`bus`);
     /// here one type, the bus is the `B: ArmBus` parameter of the procs.
     pub struct ArmCpu {
         pub r: [u32; 16],
@@ -235,7 +238,6 @@ nds_struct! {
         pub wl_cpsr: u32,
         pub wl_spsr: u32,
         pub wl_sig: IdleSig,
-        // PORT: dropped when defined(ndsdebug): profiling, profile, cprofile
     }
 }
 
@@ -245,7 +247,7 @@ pub type ArmExec = fn(&mut Nds, u32);
 
 // ---- the bus types (nds.nim) and the mixins (bus9.nim, bus7.nim) ----
 
-/// PORT: Nim's bus objects hold `nds {.cursor.}`; here they are type tags
+/// Nim's bus objects hold `nds {.cursor.}`; here they are type tags
 /// and every mixin takes the machine.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Arm9Bus;
@@ -293,7 +295,6 @@ pub trait ArmBus: Sized + 'static {
 pub trait DmaBus: Sized + 'static {
     /// `d.x` -> `B::dma(n).x` (n.dma9 / n.dma7).
     fn dma(n: &mut Nds) -> &mut Dma;
-    /// PORT: Nim's `d.irq` cursor (n.irq9 / n.irq7).
     fn irq(n: &mut Nds) -> &mut IrqCtl;
     fn read16(n: &mut Nds, a: u32) -> u32;
     fn read32(n: &mut Nds, a: u32) -> u32;
@@ -341,11 +342,15 @@ pub const TOUCH_ALL: usize = TOUCH_WORDS * 64 - 1;
 pub type Touch = [u64; TOUCH_WORDS];
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum VramBank { vbA, vbB, vbC, vbD, vbE, vbF, vbG, vbH, vbI }
 }
 pub use VramBank::*;
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum VramRegion {
         vrLcdc, vrABg, vrAObj, vrBBg, vrBObj, vrArm7, vrTexture, vrTexPal,
         vrABgExtPal, vrAObjExtPal, vrBBgExtPal, vrBObjExtPal,
@@ -353,7 +358,7 @@ nim_enum! {
 }
 pub use VramRegion::*;
 
-/// PORT: Nim `ptr UncheckedArray[uint8]` to a page: its first byte's index
+/// Nim `ptr UncheckedArray[uint8]` to a page: its first byte's index
 /// in `Vram.mem`, `ZERO_BASE` for the `zero` page, `PAGE_NIL` for nil.
 pub type PagePtr = i32;
 pub const PAGE_NIL: PagePtr = -1;
@@ -375,7 +380,7 @@ nds_struct! {
 }
 
 nds_struct! {
-    /// PORT: Nim's `pages`, `pbase`, `touch` pointers and `vram` cursor are
+    /// Nim's `pages`, `pbase`, `touch` pointers and `vram` cursor are
     /// gone: `pages`/`pbase` are `v.fast[region]`/`v.pbase[region]`, and
     /// rd8/rd16/rd32/fetch8 take `(w, v: &Vram, touch: &mut Touch, ...)`.
     pub struct RegionView {
@@ -388,20 +393,19 @@ nds_struct! {
 
 nim_enum! {
     pub enum IrqSource {
-        irqVBlank = 0, irqHBlank = 1, irqVCount = 2,
-        irqTimer0 = 3, irqTimer1 = 4, irqTimer2 = 5, irqTimer3 = 6,
-        irqSerial = 7,
-        irqDma0 = 8, irqDma1 = 9, irqDma2 = 10, irqDma3 = 11,
-        irqKeypad = 12, irqGbaSlot = 13,
-        irqIpcSync = 16, irqIpcSendEmpty = 17, irqIpcRecvNotEmpty = 18,
-        irqCartDone = 19, irqCartIreq = 20,
-        irqGxFifo = 21,
-        irqLid = 22,
-        irqSpi = 23,
-        irqWifi = 24,
+        VBlank = 0, HBlank = 1, VCount = 2,
+        Timer0 = 3, Timer1 = 4, Timer2 = 5, Timer3 = 6,
+        Serial = 7,
+        Dma0 = 8, Dma1 = 9, Dma2 = 10, Dma3 = 11,
+        Keypad = 12, GbaSlot = 13,
+        IpcSync = 16, IpcSendEmpty = 17, IpcRecvNotEmpty = 18,
+        CartDone = 19, CartIreq = 20,
+        GxFifo = 21,
+        Lid = 22,
+        Spi = 23,
+        Wifi = 24,
     }
 }
-pub use IrqSource::*;
 
 nds_struct! {
     pub struct IrqCtl {
@@ -414,7 +418,6 @@ nds_struct! {
 // ---- io/timers.nim ----
 
 nds_struct! {
-    /// PORT: cursors `sched`, `irq` -> parameters.
     pub struct Timers {
         pub first_event: NdsEvent,
         pub reload: [u16; 4],
@@ -427,7 +430,6 @@ nds_struct! {
 // ---- io/ipc.nim ----
 
 nds_struct! {
-    /// PORT: cursor `irq` -> parameter (Ipc's procs take `irq9`, `irq7`).
     pub struct IpcEnd {
         pub sync_out: u8,
         pub sync_irq_enable: bool,
@@ -450,6 +452,8 @@ nds_struct! {
 // ---- io/input.nim ----
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them); other crates name them too.
+    #[allow(non_camel_case_types)]
     pub enum NdsButton { nbA, nbB, nbSelect, nbStart, nbRight, nbLeft, nbUp, nbDown, nbR, nbL, nbX, nbY }
 }
 pub use NdsButton::*;
@@ -471,7 +475,6 @@ nds_struct! {
 // ---- io/mic.nim ----
 
 nds_struct! {
-    /// PORT: cursor `sched` -> parameter.
     pub struct Mic {
         pub buf: Vec<i16>,
         pub rd: isize,
@@ -484,7 +487,6 @@ nds_struct! {
 // ---- io/divsqrt.nim ----
 
 nds_struct! {
-    /// PORT: cursor `sched` -> parameter.
     pub struct DivSqrt {
         pub divcnt: u32,
         pub numer: i64,
@@ -502,6 +504,8 @@ nds_struct! {
 // ---- io/dma.nim ----
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum DmaTiming {
         dtImmediate, dtVBlank, dtHBlank, dtDisplayStart, dtMainMemDisplay,
         dtCart, dtGbaSlot, dtGxFifo, dtWifi, dtNone,
@@ -522,7 +526,6 @@ nds_struct! {
 }
 
 nds_struct! {
-    /// PORT: cursor `irq` -> parameter / `DmaBus::irq`.
     pub struct Dma {
         pub is9: bool,
         pub ch: [DmaChannel; 4],
@@ -541,6 +544,7 @@ nds_struct! {
 }
 
 nds_struct! {
+    #[derive(PartialEq, Eq)]
     pub struct Key2 {
         pub x: u64,
         pub y: u64,
@@ -548,6 +552,8 @@ nds_struct! {
 }
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum SecureAreaForm { saNone, saEncrypted, saDecrypted, saDestroyed, saUnknown }
 }
 pub use SecureAreaForm::*;
@@ -555,16 +561,22 @@ pub use SecureAreaForm::*;
 // ---- io/backup.nim ----
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum BackupKind { bkAuto, bkNone, bkEeprom512, bkEeprom, bkEeprom128k, bkFram, bkFlash }
 }
 pub use BackupKind::*;
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum BackupPhase { bpIdle, bpDetect, bpAddr, bpData, bpStatus, bpWrsr, bpId, bpDone }
 }
 pub use BackupPhase::*;
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum IrPhase { irCommand, irPass, irVersion, irRecv, irIgnore }
 }
 pub use IrPhase::*;
@@ -597,12 +609,13 @@ nds_struct! {
 // ---- io/cart.nim ----
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum CardMode { cmRaw, cmKey1, cmMain }
 }
 pub use CardMode::*;
 
 nds_struct! {
-    /// PORT: cursors `irq9`, `irq7`, `sched` -> parameters.
     pub struct Cart {
         pub rom: Vec<u8>,
         pub chip_id: u32,
@@ -637,12 +650,13 @@ nds_struct! {
 // ---- io/spi.nim ----
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum FlashState { fsIdle, fsAddr, fsRead, fsWrite, fsErase, fsStatus, fsId, fsOther }
 }
 pub use FlashState::*;
 
 nds_struct! {
-    /// PORT: cursors `sched`, `irq`, `input` -> parameters.
     pub struct Spi {
         pub cnt: u16,
         pub data_out: u8,
@@ -735,17 +749,17 @@ nds_struct! {
 // ---- io/rtc.nim ----
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum RtcState { rsIdle, rsCommand, rsWrite, rsRead }
 }
 pub use RtcState::*;
 
 nim_enum! {
-    pub enum IntMode { imNone, imFreq, imMinuteEdge, imMinuteSteady1, imAlarm, imMinuteSteady2, im32k }
+    pub enum IntMode { None, Freq, MinuteEdge, MinuteSteady1, Alarm, MinuteSteady2, Hz32k }
 }
-pub use IntMode::*;
 
 nds_struct! {
-    /// PORT: cursors `sched`, `irq` -> parameters.
     pub struct Rtc {
         pub reg: u16,
         pub state: RtcState,
@@ -781,6 +795,8 @@ nds_struct! {
 // ---- io/slot2.nim ----
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum Slot2Kind { s2Empty, s2GbaCart, s2RumblePak, s2ExpansionPak }
 }
 pub use Slot2Kind::*;
@@ -823,8 +839,9 @@ nds_struct! {
 
 /// Nim's case object: `case s.dev of SlotGbaCart: s.dev.cart` ->
 /// `match &mut s.dev { SlotGbaCart(cart) => ... }`, or the accessors.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub enum Slot2Device {
+    #[default]
     SlotEmpty,
     SlotGbaCart(GbaCart),
     SlotRumblePak(RumblePak),
@@ -832,55 +849,13 @@ pub enum Slot2Device {
 }
 pub use Slot2Device::*;
 
-impl Default for Slot2Device {
-    fn default() -> Self {
-        SlotEmpty
-    }
-}
 impl NdsZero for Slot2Device {
     fn nds_zero() -> Self {
         SlotEmpty
     }
 }
 
-impl Slot2Device {
-    pub fn cart(&mut self) -> &mut GbaCart {
-        match self {
-            SlotGbaCart(c) => c,
-            _ => panic!("slot 2: no GBA cart"),
-        }
-    }
-    pub fn cart_ref(&self) -> &GbaCart {
-        match self {
-            SlotGbaCart(c) => c,
-            _ => panic!("slot 2: no GBA cart"),
-        }
-    }
-    pub fn rumble_pak(&mut self) -> &mut RumblePak {
-        match self {
-            SlotRumblePak(p) => p,
-            _ => panic!("slot 2: no Rumble Pak"),
-        }
-    }
-    pub fn rumble_pak_ref(&self) -> &RumblePak {
-        match self {
-            SlotRumblePak(p) => p,
-            _ => panic!("slot 2: no Rumble Pak"),
-        }
-    }
-    pub fn expansion_pak(&mut self) -> &mut ExpansionPak {
-        match self {
-            SlotExpansionPak(p) => p,
-            _ => panic!("slot 2: no Expansion Pak"),
-        }
-    }
-    pub fn expansion_pak_ref(&self) -> &ExpansionPak {
-        match self {
-            SlotExpansionPak(p) => p,
-            _ => panic!("slot 2: no Expansion Pak"),
-        }
-    }
-}
+impl Slot2Device {}
 
 nds_struct! {
     pub struct Slot2 {
@@ -893,6 +868,8 @@ nds_struct! {
 pub const WIFI_REGS: usize = 0x800;
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum FrameKind { fkLoc, fkBeacon, fkCmd, fkCmdAck, fkReply }
 }
 pub use FrameKind::*;
@@ -914,17 +891,17 @@ nds_struct! {
     }
 }
 
-/// PORT: what Nim does to another station at once (`post` -> its
+/// What Nim does to another station at once (`post` -> its
 /// `queue_rx`, `deliver` -> its `got_ack`), queued for the AirLink, which
 /// hands it over before that machine runs again (NDS_SPLIT.md, "Air").
 #[derive(Clone)]
 pub enum AirMail {
-    amFrame(Arc<AirFrame>),
-    amAck { station: isize, serial: isize },
+    Frame(Arc<AirFrame>),
+    Ack { station: isize, serial: isize },
 }
 
 nds_struct! {
-    /// PORT: Nim's `stations: seq[Wifi]` holds the other machines' Wifi
+    /// Nim's `stations: seq[Wifi]` holds the other machines' Wifi
     /// objects; here their station numbers, and `mail` (see AirMail).
     pub struct Air {
         pub stations: Vec<isize>,
@@ -944,13 +921,15 @@ nds_struct! {
 }
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum TxStage { tsIdle, tsPreamble, tsData, tsAckWait, tsReplies }
 }
 pub use TxStage::*;
 
 nds_struct! {
-    /// PORT: cursors `sched`, `irq` -> parameters; `air` is shared between
-    /// machines (an `Arc<Mutex>`, so a machine can move between threads); wifilog's `log_last`/`log_repeat` dropped.
+    /// `air` is shared between machines (an `Arc<Mutex>`, so a machine can
+    /// move between threads).
     pub struct Wifi {
         pub regs: Vec<u16> = zeroed(WIFI_REGS),
         pub ram: Vec<u16> = zeroed(0x1000),
@@ -995,20 +974,24 @@ nds_struct! {
 pub const MMEM_FIFO_WORDS: usize = 16;
 
 nim_enum! {
+    // The variant names are the state layout's (savestate.rs prints them).
+    #[allow(non_camel_case_types)]
     pub enum EngineId { engA, engB }
 }
 pub use EngineId::*;
 
 nim_enum! {
-    /// PORT: Nim's `line3d: ptr array[256, uint32]` (gpu3d.line, gpu.nim's
+    /// Nim's `line3d: ptr array[256, uint32]` (gpu3d.line, gpu.nim's
     /// `none3d`, an HD sub-dot line, or nil) is this selector; a proc that
     /// reads the line takes the buffer as `line3d: &[u32; 256]`.
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum Line3d { l3None, l3Gpu3d, l3None3d, l3Sub }
 }
 pub use Line3d::*;
 
 nds_struct! {
-    /// PORT: cursors `vram`, `palette`, `oam` -> parameters (`palette:
+    /// Cursors `vram`, `palette`, `oam` -> parameters (`palette:
     /// &[u16]`, `oam: &mut [u16]`: this engine's 512 entries of
     /// Gpu.palette / Gpu.oam); `line3d` is a selector (Line3d).
     pub struct Engine2D {
@@ -1078,8 +1061,9 @@ nds_struct! {
 }
 
 nds_struct! {
+    #[derive(PartialEq, Eq)]
     pub struct LineKey {
-        pub gen_: u64, // PORT: `gen` is reserved (edition 2024)
+        pub gen_: u64, // `gen` is reserved in edition 2024
         pub dispcnt: u32,
         pub bgcnt: [u16; 4],
         pub bghofs: [u16; 4],
@@ -1134,9 +1118,6 @@ nds_struct! {
 }
 
 nds_struct! {
-    /// PORT: cursor `gpu3d` gone (gpu.nim's procs take the machine and use
-    /// n.gpu3d); `mmem_req`/`mmem_ctx` gone (gpu.nim calls
-    /// `nds::mmem_request(n)`).
     pub struct Gpu {
         pub vram: Vram,
         pub palette: [u16; 1024],
@@ -1206,6 +1187,7 @@ nds_struct! {
 pub type Mat = [i32; 16];
 
 nds_struct! {
+    #[derive(PartialEq, Eq)]
     pub struct Vertex {
         pub x: i32,
         pub y: i32,
@@ -1223,6 +1205,7 @@ nds_struct! {
 }
 
 nds_struct! {
+    #[derive(PartialEq, Eq)]
     pub struct Polygon {
         pub first: i32,
         pub count: i32,
@@ -1314,24 +1297,23 @@ nds_struct! {
     }
 }
 
-/// PORT: Nim's `ptr UncheckedArray[uint8]` texture/palette page pointers
+/// Nim's `ptr UncheckedArray[uint8]` texture/palette page pointers
 /// (`tex_pages`, `pal_pages`): `zero_page`, a page of `Vram.mem` (its first
 /// byte's index), or `mixed[k]`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum RenderPage {
     #[default]
-    rpZero,
-    rpVram(u32),
-    rpMixed(u32),
+    Zero,
+    Vram(u32),
+    Mixed(u32),
 }
-pub use RenderPage::*;
 impl NdsZero for RenderPage {
     fn nds_zero() -> Self {
-        rpZero
+        RenderPage::Zero
     }
 }
 
-/// Nim `RendererOf[S: static int]`. PORT: `color`/`px` are `Vec`s of
+/// Nim `RendererOf[S: static int]`. `color`/`px` are `Vec`s of
 /// NPIX*S*S; page pointers are `RenderPage`s.
 #[derive(Clone)]
 pub struct RendererOf<const S: usize> {
@@ -1358,8 +1340,8 @@ impl<const S: usize> Default for RendererOf<S> {
             color: zeroed(NPIX * S * S),
             px: zeroed(NPIX * S * S),
             regs: [0; 40],
-            tex_pages: [rpZero; 32],
-            pal_pages: [rpZero; 8],
+            tex_pages: [RenderPage::Zero; 32],
+            pal_pages: [RenderPage::Zero; 8],
             zero_page: Vec::new(),
             mixed: Vec::new(),
             order: Vec::new(),
@@ -1386,7 +1368,7 @@ nds_struct! {
         pub attr: u32,
         pub tex: u32,
         pub pltt: u32,
-        /// PORT: Nim `ptr UncheckedArray[uint32]` into `tc_pool`: its index, None = nil.
+        /// Nim `ptr UncheckedArray[uint32]` into `tc_pool`: its index, None = nil.
         pub tc: Option<usize>,
         pub sw: usize,
         pub th: usize,
@@ -1419,7 +1401,6 @@ nds_struct! {
         pub b: i32,
         pub slope: i64,
         pub xmaj: bool,
-        pub fwd: bool,
         pub amaj: bool,
         pub dec: bool,
         pub vert: bool,
@@ -1493,9 +1474,7 @@ nds_struct! {
 }
 
 nds_struct! {
-    /// PORT: cursors `vram`, `irq`, `sched` -> parameters (`sched == nil`,
-    /// "untimed", does not occur in a machine: false); hd2/hd3/hd4 are nil
-    /// until HD is on: `Option<Box<_>>`.
+    /// hd2/hd3/hd4 are None until HD is on.
     pub struct Gpu3d {
         pub geo: Geometry,
         pub ren: Renderer,
@@ -1584,19 +1563,20 @@ pub const DT_BUF: u32 = 4;
 pub const DTLB_LOG: usize = 32;
 
 nim_enum! {
+    // Other crates name the variants; renamed with them.
+    #[allow(non_camel_case_types)]
     pub enum NdsBoot { nbDirect, nbFirmware }
 }
 pub use NdsBoot::*;
 
 nim_enum! {
-    /// PORT: which machine buffer a `HostPtr` points into (Nim: a raw pointer).
-    pub enum NdsMem { nmNil, nmItcm, nmDtcm, nmMainRam, nmBios9, nmBios7, nmSharedWram, nmArm7Wram }
+    /// Which machine buffer a `HostPtr` points into (Nim: a raw pointer).
+    pub enum NdsMem { Nil, Itcm, Dtcm, MainRam, Bios9, Bios7, SharedWram, Arm7Wram }
 }
-pub use NdsMem::*;
 
-/// PORT: Nim `ptr UncheckedArray[uint8]` into one of the machine's memory
-/// buffers: `p[i]` -> `host_bytes(n, p)[i]`, `p + k` -> `HostPtr { off: p.off + k, ..p }`,
-/// `p == nil` -> `p.mem == nmNil`.
+/// Nim `ptr UncheckedArray[uint8]` into one of the machine's memory
+/// buffers: `p[i]` -> `host_mem(p.mem)[p.off + i]`, `p + k` -> `HostPtr { off: p.off + k, ..p }`,
+/// `p == nil` -> `p.mem == NdsMem::Nil`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct HostPtr {
     pub mem: NdsMem,
@@ -1608,7 +1588,7 @@ impl NdsZero for HostPtr {
     }
 }
 
-pub const HOST_NIL: HostPtr = HostPtr { mem: nmNil, off: 0 };
+pub const HOST_NIL: HostPtr = HostPtr { mem: NdsMem::Nil, off: 0 };
 
 impl Nds {
     /// The whole buffer a `HostPtr` points into. Out of line: the hot callers
@@ -1616,52 +1596,47 @@ impl Nds {
     #[inline(never)]
     pub fn host_mem(&self, m: NdsMem) -> &[u8] {
         match m {
-            nmNil => &[],
-            nmItcm => &self.itcm,
-            nmDtcm => &self.dtcm,
-            nmMainRam => &self.main_ram,
-            nmBios9 => &self.bios9,
-            nmBios7 => &self.bios7,
-            nmSharedWram => &self.shared_wram,
-            nmArm7Wram => &self.arm7_wram,
+            NdsMem::Nil => &[],
+            NdsMem::Itcm => &self.itcm,
+            NdsMem::Dtcm => &self.dtcm,
+            NdsMem::MainRam => &self.main_ram,
+            NdsMem::Bios9 => &self.bios9,
+            NdsMem::Bios7 => &self.bios7,
+            NdsMem::SharedWram => &self.shared_wram,
+            NdsMem::Arm7Wram => &self.arm7_wram,
         }
-    }
-
-    /// The bytes a `HostPtr` points at, to the end of its buffer.
-    pub fn host_bytes(&self, p: HostPtr) -> &[u8] {
-        &self.host_mem(p.mem)[p.off as usize..]
     }
 
     /// An ARM9 code fetch's `size` bytes at `fptr9 + o`: main RAM, then ITCM,
     /// inline (fetch_line9 points `fptr9` at those or the BIOS).
     #[inline(always)]
-    pub fn code_ld9<const size: usize>(&self, o: usize) -> u32 {
+    pub fn code_ld9<const SIZE: usize>(&self, o: usize) -> u32 {
         let p = self.fptr9;
-        let b: &[u8] = if p.mem == nmMainRam {
+        let b: &[u8] = if p.mem == NdsMem::MainRam {
             &self.main_ram
-        } else if p.mem == nmItcm {
+        } else if p.mem == NdsMem::Itcm {
             &self.itcm
         } else {
             self.host_mem(p.mem)
         };
-        ld_le::<size>(b, p.off as usize + o)
+        ld_le::<SIZE>(b, p.off as usize + o)
     }
 
     /// An ARM7 code fetch's `size` bytes at `fptr7 + o`: main RAM, ARM7 WRAM,
     /// shared WRAM inline, the BIOS out of line (fetch_page7's four).
     #[inline(always)]
-    pub fn code_ld7<const size: usize>(&self, o: usize) -> u32 {
+    pub fn code_ld7<const SIZE: usize>(&self, o: usize) -> u32 {
         let p = self.fptr7;
-        let b: &[u8] = if p.mem == nmMainRam {
+        let b: &[u8] = if p.mem == NdsMem::MainRam {
             &self.main_ram
-        } else if p.mem == nmArm7Wram {
+        } else if p.mem == NdsMem::Arm7Wram {
             &self.arm7_wram
-        } else if p.mem == nmSharedWram {
+        } else if p.mem == NdsMem::SharedWram {
             &self.shared_wram
         } else {
             self.host_mem(p.mem)
         };
-        ld_le::<size>(b, p.off as usize + o)
+        ld_le::<SIZE>(b, p.off as usize + o)
     }
 
     /// The data TLB's buffer for an entry of `kind`: dtlb_fill9 points DTCM
@@ -1679,10 +1654,10 @@ impl Nds {
 
 /// `size` (1, 2, 4) bytes at `b[i]`, zero-extended.
 #[inline(always)]
-pub fn ld_le<const size: usize>(b: &[u8], i: usize) -> u32 {
-    if size == 4 {
+pub fn ld_le<const SIZE: usize>(b: &[u8], i: usize) -> u32 {
+    if SIZE == 4 {
         ld32(b, i)
-    } else if size == 2 {
+    } else if SIZE == 2 {
         ld16(b, i) as u32
     } else {
         b[i] as u32
@@ -1690,10 +1665,10 @@ pub fn ld_le<const size: usize>(b: &[u8], i: usize) -> u32 {
 }
 
 #[inline(always)]
-pub fn st_le<const size: usize>(b: &mut [u8], i: usize, v: u32) {
-    if size == 4 {
+pub fn st_le<const SIZE: usize>(b: &mut [u8], i: usize, v: u32) {
+    if SIZE == 4 {
         st32(b, i, v);
-    } else if size == 2 {
+    } else if SIZE == 2 {
         st16(b, i, v as u16);
     } else {
         b[i] = v as u8;
@@ -1723,10 +1698,6 @@ pub fn st16(b: &mut [u8], i: usize, v: u16) {
 #[inline(always)]
 pub fn st32(b: &mut [u8], i: usize, v: u32) {
     b[i..i + 4].copy_from_slice(&v.to_le_bytes());
-}
-#[inline(always)]
-pub fn st64(b: &mut [u8], i: usize, v: u64) {
-    b[i..i + 8].copy_from_slice(&v.to_le_bytes());
 }
 
 nds_struct! {
@@ -1835,7 +1806,7 @@ nds_struct! {
 
 // ---- cheats.nim ----
 
-/// Nim `DsCheatMem`: six closures over the machine. PORT: a trait the
+/// Nim `DsCheatMem`: six closures over the machine. A trait the
 /// caller implements (the closures would all borrow the machine).
 pub trait DsCheatMem {
     fn read8(&mut self, a: u32) -> u32;
@@ -1847,9 +1818,8 @@ pub trait DsCheatMem {
 }
 
 nim_enum! {
-    pub enum DsCheatKind { dckActionReplay, dckCodeBreaker }
+    pub enum DsCheatKind { ActionReplay, CodeBreaker }
 }
-pub use DsCheatKind::*;
 
 nds_struct! {
     pub struct DsCheat {

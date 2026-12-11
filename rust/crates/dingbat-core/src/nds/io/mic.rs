@@ -1,8 +1,4 @@
 //! Port of src/dingbat/nds/io/mic.nim.
-//!
-//! PORT: the `sched` cursor is a parameter. Nim's `m.sched != nil` test is
-//! true in a machine (spi.nim's set_sched gives the mic the scheduler before
-//! anything runs), so `now` is `sched.now`.
 
 use crate::nds::*;
 
@@ -13,7 +9,7 @@ pub fn new_mic() -> Mic {
 }
 
 impl Mic {
-    pub fn advance(&mut self, sched: &mut NdsScheduler) {
+    pub fn advance(&mut self, sched: &NdsScheduler) {
         let now = sched.now;
         let dt = now - self.last;
         self.last = now;
@@ -49,12 +45,6 @@ impl Mic {
             self.rd = self.buf.len() as isize - cap;
             self.acc = 0;
         }
-    }
-
-    pub fn clear(&mut self) {
-        self.buf.clear();
-        self.rd = 0;
-        self.acc = 0;
     }
 
     pub fn sample(&mut self, sched: &mut NdsScheduler) -> isize {

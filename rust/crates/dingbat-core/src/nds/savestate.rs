@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/savestate.nim.
 //!
-//! PORT: Nim walks every object with `fieldPairs`, one generic rule per field
+//! Nim walks every object with `fieldPairs`, one generic rule per field
 //! type, for three walkers (Saver, Loader, Layout). Rust has no reflection:
 //! one walker fn per object (`walk_<type>`) names its fields in declaration
 //! order, skipping its *_SKIP table, and calls the rule for each field's
@@ -9,8 +9,6 @@
 //! against `T::FIELDS` minus its skip table, and the whole layout against
 //! the Nim build's hash. The bytes are Nim's (states move between the cores).
 //! A Nim `raise` is an `Err`; `try/except` a `match`.
-
-#![allow(non_upper_case_globals)]
 
 use crate::gba::storage_chip::storage_bytes;
 use crate::nds::*;
@@ -233,7 +231,7 @@ pub const GPU3D_SKIP: &[&str] = &[
     "cost_fits",
     "gpu_idle",
     "gpu_owed",
-    "raster", // PORT: the Rust rasteriser's threads; no Nim field
+    "raster", // The Rust rasteriser's threads; no Nim field
 ];
 pub const GEO_SKIP: &[&str] = &["hd_on", "hpos"]; // HD rendering's vertex positions (docs/nds/hd3d.md)
 pub const RENDER_SKIP: &[&str] =
@@ -430,7 +428,7 @@ fn enum_high<E: StEnum>() -> isize {
 pub fn enum_names<E: StEnum>() -> String {
     let mut result = String::from(" {");
     for i in enum_low::<E>()..=enum_high::<E>() {
-        // PORT: Nim skips the holes of a HoleyEnum; the same here.
+        // Nim skips the holes of a HoleyEnum; the same here.
         let Some(e) = E::all().iter().find(|e| e.ordinal() == i) else { continue };
         if result.len() > 2 {
             result.push_str(", ");
@@ -470,7 +468,7 @@ pub type Res = Result<(), StateError>;
 /// One object's walker.
 pub type WalkFn<E> = fn(&mut Io, &mut E) -> Res;
 
-/// PORT: Nim's `Saver`, `Loader` and `Layout` objects in one (by `mode`).
+/// Nim's `Saver`, `Loader` and `Layout` objects in one (by `mode`).
 pub struct Io<'a> {
     pub mode: IoMode,
     // Saver
@@ -481,7 +479,7 @@ pub struct Io<'a> {
     pub missing: Vec<String>,
     /// each run-time-length seq padded to its room
     pub aligned: bool,
-    /// PORT: Nim's `ptr` to NDS.state_rooms; taken out of the machine for
+    /// Nim's `ptr` to NDS.state_rooms; taken out of the machine for
     /// the walk and put back.
     pub rooms: Vec<(String, isize)>,
     /// the 3D frame buffers are redrawn before they are read
@@ -489,7 +487,7 @@ pub struct Io<'a> {
     /// record blocks this long or longer (0: none; state_blocks)
     pub min_block: isize,
     pub blocks: Vec<(String, isize, isize)>,
-    /// PORT: elem_bytes walks Nim's zero element, whose refs are nil:
+    /// elem_bytes walks Nim's zero element, whose refs are nil:
     /// RxSlot.f (an `Arc` here) is written as absent.
     pub zero_elem: bool,
     // Loader
@@ -528,7 +526,7 @@ impl<'a> Io<'a> {
     }
 
     /// The payload's Saver: an empty buffer with room for `cap` bytes.
-    /// PORT: Nim's buffer is uninitialised; every byte below `pos` is written.
+    /// Nim's buffer is uninitialised; every byte below `pos` is written.
     pub fn saver_cap(cap: usize) -> Io<'static> {
         Io::new(IoMode::Saver, &[], Vec::with_capacity(cap))
     }
@@ -748,12 +746,12 @@ impl<'a> Io<'a> {
                 let b = self.get(nb)?;
                 let mut v = 0u64;
                 for (i, &c) in b.iter().enumerate() {
-                    v = v | ((c as u64) << (8 * i));
+                    v |= (c as u64) << (8 * i);
                 }
                 // no bit past the last element (the reader of a set iterates them all)
                 let mut clean = 0u64;
                 for e in E::all() {
-                    clean = clean | (1u64 << e.ordinal());
+                    clean |= 1u64 << e.ordinal();
                 }
                 if (v & !clean) != 0 {
                     return Err(state_error(&format!("DS state field '{name}' has undefined bits set")));
@@ -993,8 +991,8 @@ impl<'a> Io<'a> {
         if var_seq_max(name) >= 0 && self.aligned {
             return self.io_planes(x, n, name, f);
         }
-        for i in 0..n {
-            f(self, &mut x[i])?;
+        for e in &mut x[..n] {
+            f(self, e)?;
         }
         Ok(())
     }
@@ -1009,8 +1007,8 @@ impl<'a> Io<'a> {
             let room = room_for(&mut self.rooms, name, n as isize, maxlen, size as isize) as usize;
             self.put_u32(room as u32);
             let mut t = Io::saver((n * size).max(1));
-            for i in 0..n {
-                f(&mut t, &mut x[i])?;
+            for e in &mut x[..n] {
+                f(&mut t, e)?;
             }
             let total = room * size;
             let at = self.pos;
@@ -1050,8 +1048,8 @@ impl<'a> Io<'a> {
             self.pos += total;
             let mut t = Io::loader(&rows[..n * size]);
             t.missing = self.missing.clone();
-            for i in 0..n {
-                f(&mut t, &mut x[i])?;
+            for e in &mut x[..n] {
+                f(&mut t, e)?;
             }
         }
         Ok(())
@@ -1062,8 +1060,7 @@ impl<'a> Io<'a> {
     fn deque_num<T: Num>(&mut self, name: &str, x: &mut VecDeque<T>) -> Res {
         if self.saving() {
             let _ = self.io_seq_len(x.len(), name)?;
-            for i in 0..x.len() {
-                let mut v = x[i];
+            for mut v in x.iter().copied() {
                 self.num(name, &mut v)?;
             }
             if var_seq_max(name) >= 0 && self.aligned {
@@ -1107,8 +1104,8 @@ impl<'a> Io<'a> {
             }
             IoMode::Saver => {
                 let _ = self.io_seq_len(x.len(), name)?;
-                for i in 0..x.len() {
-                    f(self, &mut x[i])?;
+                for e in x.iter_mut() {
+                    f(self, e)?;
                 }
                 if var_seq_max(name) >= 0 && self.aligned {
                     let size = elem_bytes(f);
@@ -1151,7 +1148,7 @@ impl<'a> Io<'a> {
                 let mut present = x.is_some();
                 self.b(name, &mut present)?;
                 if present {
-                    // PORT: the Arc is shared and immutable: walk a copy.
+                    // The Arc is shared and immutable: walk a copy.
                     let mut f = (**x.as_ref().unwrap()).clone();
                     walk_air_frame(self, &mut f)?;
                 }
@@ -1171,7 +1168,7 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// `RxSlot.f`: as `frame`. PORT: here never nil (`Arc<AirFrame>`); Nim's
+    /// `RxSlot.f`: as `frame`. Here never nil (`Arc<AirFrame>`); Nim's
     /// zero element's nil is `zero_elem`, and a state's absent frame loads
     /// as an empty one.
     pub fn rx_frame(&mut self, name: &str, x: &mut Arc<AirFrame>) -> Res {
@@ -1253,17 +1250,16 @@ pub const ROOM_PAD_MAX: isize = 1 << 20;
 
 pub fn room_for(rooms: &mut Vec<(String, isize)>, name: &str, n: isize, maxlen: isize, size: isize) -> isize {
     let want = maxlen.min((n + ROOM_STEP - 1) / ROOM_STEP * ROOM_STEP);
-    let mut room = want;
-    'find: {
-        for i in 0..rooms.len() {
-            if rooms[i].0 == name {
-                rooms[i].1 = rooms[i].1.max(want);
-                room = rooms[i].1;
-                break 'find;
-            }
+    let room = match rooms.iter_mut().find(|r| r.0 == name) {
+        Some(r) => {
+            r.1 = r.1.max(want);
+            r.1
         }
-        rooms.push((name.to_string(), want));
-    }
+        None => {
+            rooms.push((name.to_string(), want));
+            want
+        }
+    };
     // Nim clamp(room, lo, hi)
     let lo = n;
     let hi = want.max(n + ROOM_PAD_MAX / size.max(1));
@@ -1278,7 +1274,7 @@ pub fn room_for(rooms: &mut Vec<(String, isize)>, name: &str, n: isize, maxlen: 
 
 /// Bytes one element of E takes (every seq element type here has a fixed
 /// size: numbers and objects of numbers), as Nim's zero element walks.
-/// PORT: Nim caches it per type in a `{.global.}`; it is a pure function
+/// Nim caches it per type in a `{.global.}`; it is a pure function
 /// of the type, recomputed here.
 pub fn elem_bytes<E: Default>(f: WalkFn<E>) -> usize {
     let mut t = Io::saver(64);
@@ -2104,51 +2100,13 @@ impl Nds {
 pub const PREAMBLE_MAGIC: u32 = 0x5344_534E; // "NDSS"
 pub const PREAMBLE_ALIGNED: u32 = 0x4144_534E; // "NDSA": an aligned payload (rewind)
 
-impl Slot2 {
-    // PORT: slot2.nim's `kind`, `gba_cart` and `save_dirty` accessors, here on
-    // the Slot2Device match (types.rs) so this file does not wait on slot2.rs.
-    fn slot2_kind(&self) -> Slot2Kind {
-        match &self.dev {
-            SlotEmpty => s2Empty,
-            SlotGbaCart(_) => s2GbaCart,
-            SlotRumblePak(_) => s2RumblePak,
-            SlotExpansionPak(_) => s2ExpansionPak,
-        }
-    }
-
-    fn savestate_gba_cart_ref(&self) -> Option<&GbaCart> {
-        match &self.dev {
-            SlotGbaCart(c) => Some(c),
-            _ => None,
-        }
-    }
-
-    fn gba_cart_mut(&mut self) -> Option<&mut GbaCart> {
-        match &mut self.dev {
-            SlotGbaCart(c) => Some(c),
-            _ => None,
-        }
-    }
-
-    fn savestate_save_dirty(&self) -> bool {
-        let c = self.savestate_gba_cart_ref();
-        c.is_some() && c.unwrap().dirty
-    }
-
-    fn savestate_set_save_dirty(&mut self, on: bool) {
-        if let Some(c) = self.gba_cart_mut() {
-            c.dirty = on;
-        }
-    }
-}
-
 impl Nds {
     /// What is in the GBA slot: the device, and for a GBA cart fnv1a over its
     /// header (0xC0 bytes) and length.
     pub fn slot2_identity(&self) -> u32 {
-        let c = self.slot2.savestate_gba_cart_ref();
-        let len = if let Some(c) = c { c.rom.len() } else { 0 };
-        let mut result = if len > 0 { fnv1a(&c.unwrap().rom[0..len.min(0xC0)]) } else { fnv1a(&[]) };
+        let rom = self.slot2.slot2_gba_cart_ref().map_or(&[][..], |c| &c.rom[..]);
+        let len = rom.len();
+        let mut result = fnv1a(&rom[..len.min(0xC0)]);
         result = (result ^ len as u32) * 0x01000193u32;
         result
     }
@@ -2161,7 +2119,7 @@ pub fn write_preamble(s: &mut Io, n: &mut Nds) {
         n.hle_bios9 as u32 | ((n.hle_bios7 as u32) << 1),
         n.bios_identity(true),
         n.bios_identity(false),
-        n.slot2.slot2_kind().ord() as u32,
+        n.slot2.kind().ord() as u32,
         n.slot2_identity(),
     ];
     for v in w {
@@ -2211,7 +2169,7 @@ pub fn check_preamble(l: &mut Io, n: &mut Nds) -> Res {
             ));
         }
     }
-    if w[5] != n.slot2.slot2_kind().ord() as u32 || w[6] != n.slot2_identity() {
+    if w[5] != n.slot2.kind().ord() as u32 || w[6] != n.slot2_identity() {
         return Err(state_error_kind(
             "DS state was made with something else in the GBA slot (insert the same cart or pak first)",
             srkIncompatible,
@@ -2268,7 +2226,7 @@ impl Nds {
     /// (nds_savestate_test: such a state still loads).
     #[cfg(feature = "test_harness")]
     pub fn state_payload_older(&mut self, k: isize) -> Vec<u8> {
-        // PORT: Nim's Saver here has no rooms and no dead3d (not aligned).
+        // Nim's Saver here has no rooms and no dead3d (not aligned).
         let mut s = Io::saver_cap(8 * 1024 * 1024);
         for (name, _) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
             s.missing.push(name.to_string());
@@ -2406,7 +2364,7 @@ impl Nds {
             if (seen & bit) != 0 {
                 return Err(state_error("DS state books an event twice"));
             }
-            seen = seen | bit;
+            seen |= bit;
             time_in(e.at, now - fc, now + MAX_BOOKING, "event")?;
             self.sched.next = self.sched.next.min(e.at);
         }
@@ -2558,8 +2516,8 @@ impl Nds {
         // Every branch aligns the PC to its state's opcode size, and the fetch
         // paths count on it: a state cannot say otherwise.
         // (`&mut` passes where cpu.rs takes `&ArmCpu` too)
-        self.arm9.next_pc = self.arm9.next_pc & (if self.arm9.thumb() { !1u32 } else { !3u32 });
-        self.arm7.next_pc = self.arm7.next_pc & (if self.arm7.thumb() { !1u32 } else { !3u32 });
+        self.arm9.next_pc &= if self.arm9.thumb() { !1u32 } else { !3u32 };
+        self.arm7.next_pc &= if self.arm7.thumb() { !1u32 } else { !3u32 };
         for k in self.spu.cap.iter() {
             // A capture stores whole words at an address SNDCAPxDAD keeps aligned
             if (k.addr_cur & 3) != 0 || (k.dad & 3) != 0 {
@@ -2571,7 +2529,7 @@ impl Nds {
         }
         // The GBA slot's save chip: its memory as long as its type's, the FLASH
         // bank inside it, and the EEPROM's bit counts
-        if let Some(s2) = self.slot2.savestate_gba_cart_ref() {
+        if let Some(s2) = self.slot2.slot2_gba_cart_ref() {
             if s2.save_type == stEEPROM {
                 check_one_of(s2.save.len() as isize, &[0x200, 0x2000], "slot2.save")?;
             } else {
@@ -2617,10 +2575,10 @@ impl Nds {
         }
         self.spu.clear_samples();
         self.cart.backup.dirty = true;
-        if let Some(cart2) = self.slot2.gba_cart_mut() {
-            if !cart2.save.is_empty() {
-                cart2.dirty = true;
-            }
+        if let Some(cart2) = self.slot2.gba_cart()
+            && !cart2.save.is_empty()
+        {
+            cart2.dirty = true;
         }
         Ok(())
     }
@@ -2671,7 +2629,7 @@ impl Nds {
 
     /// A DS state image (plain or packed) made for this game. Never fails.
     pub fn state_is_for(&self, data: &[u8]) -> bool {
-        // PORT: state_names_rom's Err needs a known whole-ROM identity; none here.
+        // state_names_rom's Err needs a known whole-ROM identity; none here.
         state_names_rom(data, ckNDS, rom_identity(&self.cart.rom), self.cart.rom.len() as u32, &[], WholeRom::default())
             .unwrap_or(false)
     }
@@ -2680,14 +2638,14 @@ impl Nds {
     pub fn apply_checked(&mut self, payload: &[u8]) -> bool {
         let before = self.state_payload(false);
         let dirty = self.cart.backup.dirty;
-        let dirty2 = self.slot2.savestate_save_dirty();
+        let dirty2 = self.slot2.slot2_save_dirty();
         match self.apply_new(payload, true) {
             Ok(()) => {
                 set_last_state_reject_kind(srkNone);
                 true
             }
             Err(e) => {
-                // PORT: Nim also catches a Defect (an index out of range); a Rust
+                // Nim also catches a Defect (an index out of range); a Rust
                 // panic aborts.
                 set_last_state_error(&e.msg);
                 if last_state_reject_kind() == srkNone {
@@ -2696,7 +2654,7 @@ impl Nds {
                 let kind = last_state_reject_kind();
                 restore_backup(|| self.apply_payload(&before));
                 self.cart.backup.dirty = dirty;
-                self.slot2.savestate_set_save_dirty(dirty2);
+                self.slot2.slot2_set_save_dirty(dirty2);
                 set_last_state_reject_kind(kind);
                 false
             }
@@ -2729,7 +2687,7 @@ impl Nds {
             return false;
         }
         let dirty = self.cart.backup.dirty;
-        let dirty2 = self.slot2.savestate_save_dirty();
+        let dirty2 = self.slot2.slot2_save_dirty();
         if let Err(e) = self.apply_new(payload, as_new) {
             set_last_state_error(&e.msg);
             set_last_state_reject_kind(srkCorrupt);
@@ -2737,7 +2695,7 @@ impl Nds {
         }
         if !as_new {
             self.cart.backup.dirty = dirty;
-            self.slot2.savestate_set_save_dirty(dirty2);
+            self.slot2.slot2_set_save_dirty(dirty2);
         }
         true
     }
@@ -2781,7 +2739,7 @@ impl Nds {
         self.apply_checked(&payload)
     }
 
-    /// `load_state_bytes` for bytes. PORT: NDS_SPLIT.md's runner form; Nim's
+    /// `load_state_bytes` for bytes. NDS_SPLIT.md's runner form; Nim's
     /// never raises, so this is always `Ok`.
     pub fn load_state(&mut self, data: &[u8]) -> Result<bool, StateError> {
         Ok(self.load_state_bytes(data))

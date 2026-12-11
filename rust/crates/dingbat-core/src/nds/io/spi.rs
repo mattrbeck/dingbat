@@ -1,9 +1,5 @@
-//! Port of src/dingbat/nds/io/spi.nim.
-//!
-//! PORT: the `sched`, `irq` (n.irq7) and `input` cursors are parameters, in
-//! that order, on every proc that uses them directly or through a callee.
-//! Nim's `s.sched == nil` ("no time passes", before set_sched) does not
-//! occur in a machine: `s.sched != nil` is true.
+//! Port of src/dingbat/nds/io/spi.nim: the ARM7's SPI bus (power manager,
+//! firmware flash, touchscreen controller).
 
 use crate::nds::*;
 
@@ -18,12 +14,11 @@ pub const FLASH_SE_CYCLES: i64 = sched::MASTER_HZ;
 pub const TSC_TEMP0: u16 = 738;
 pub const TSC_TEMP1: u16 = 881;
 // Touch pressure: plate and contact resistances in ohms, Assumed.
-pub const PLATE_X: isize = 400;
-pub const PLATE_Y: isize = 400;
-pub const R_TOUCH: isize = 1000;
+pub const PLATE_X: i64 = 400;
+pub const PLATE_Y: i64 = 400;
+pub const R_TOUCH: i64 = 1000;
 
 pub fn new_spi(firmware: Vec<u8>) -> Spi {
-    // PORT: the `irq` and `input` cursors are dropped (parameters).
     let mut result = Spi { firmware, selected: -1, pm_index: -1, ..Spi::default() };
     result.pm_ctrl = 0x0D; // sound amp, both backlights
     if result.firmware.len() < 256 * 1024 {
@@ -36,23 +31,28 @@ pub fn new_spi(firmware: Vec<u8>) -> Spi {
 }
 
 impl Spi {
-    pub fn user_settings_offset(&self) -> isize {
-        let o = (self.firmware[0x20] as isize | ((self.firmware[0x21] as isize) << 8)) * 8;
-        if o <= 0 || o + 0x200 > self.firmware.len() as isize { 0x3FE00 } else { o }
+    #[inline]
+    fn fw16(&self, a: usize) -> u16 {
+        u16::from_le_bytes([self.firmware[a], self.firmware[a + 1]])
     }
 
-    pub fn settings_crc_ok(&self, a: isize) -> bool {
+    pub fn user_settings_offset(&self) -> usize {
+        let o = self.fw16(0x20) as usize * 8;
+        if o == 0 || o + 0x200 > self.firmware.len() { 0x3FE00 } else { o }
+    }
+
+    pub fn settings_crc_ok(&self, a: usize) -> bool {
         let mut crc = 0xFFFFu16;
-        for i in a..a + 0x70 {
-            crc = crc ^ self.firmware[i as usize] as u16;
+        for &b in &self.firmware[a..a + 0x70] {
+            crc ^= b as u16;
             for _ in 0..8 {
                 crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u16 } else { crc >> 1 };
             }
         }
-        crc == (self.firmware[(a + 0x72) as usize] as u16 | ((self.firmware[(a + 0x73) as usize] as u16) << 8))
+        crc == self.fw16(a + 0x72)
     }
 
-    pub fn user_settings(&self) -> isize {
+    pub fn user_settings(&self) -> usize {
         let a = self.user_settings_offset();
         let b = a + 0x100;
         let oka = self.settings_crc_ok(a);
@@ -60,22 +60,21 @@ impl Spi {
         if oka != okb {
             return if okb { b } else { a };
         }
-        let ca = self.firmware[(a + 0x70) as usize] as isize & 0x7F;
-        let cb = self.firmware[(b + 0x70) as usize] as isize & 0x7F;
+        let ca = self.firmware[a + 0x70] & 0x7F;
+        let cb = self.firmware[b + 0x70] & 0x7F;
         if ((ca + 1) & 0x7F) == cb { b } else { a }
     }
 
-    /// PORT: Nim's `set_sched(s, sched)` without the cursor: the fresh mic and
-    /// the backlight level. nds.rs's new_nds calls it where Nim does.
+    /// A fresh mic and the firmware's backlight level (Nim's `set_sched`).
     pub fn set_sched(&mut self) {
         self.mic = mic::new_mic();
         // DS-Lite backlight level as the firmware leaves it: user settings 0x64
         // bits 4-5; that the boot applies it is Assumed.
-        self.bl_level = (self.firmware[(self.user_settings() + 0x64) as usize] >> 4) & 3;
+        self.bl_level = (self.firmware[self.user_settings() + 0x64] >> 4) & 3;
     }
 
     #[inline]
-    pub fn now(&self, sched: &mut NdsScheduler) -> i64 {
+    pub fn now(&self, sched: &NdsScheduler) -> i64 {
         sched.now
     }
 }
@@ -92,22 +91,15 @@ pub fn lerp(p: isize, s1: isize, s2: isize, a1: isize, a2: isize) -> isize {
 }
 
 impl Spi {
-    pub fn touch_adc(&self, input: &mut Input, channel: isize) -> u16 {
+    pub fn touch_adc(&self, input: &Input, channel: u8) -> u16 {
         if !input.touching {
             return if channel == 1 { 0xFFFu16 } else { 0 };
         }
         let u = self.user_settings();
-        let rd16 = |o: isize| -> isize {
-            self.firmware[(u + o) as usize] as isize | ((self.firmware[(u + o + 1) as usize] as isize) << 8)
-        };
-        let adc_x1 = rd16(0x58) & 0xFFF;
-        let adc_y1 = rd16(0x5A) & 0xFFF;
-        let scr_x1 = self.firmware[(u + 0x5C) as usize] as isize;
-        let scr_y1 = self.firmware[(u + 0x5D) as usize] as isize;
-        let adc_x2 = rd16(0x5E) & 0xFFF;
-        let adc_y2 = rd16(0x60) & 0xFFF;
-        let scr_x2 = self.firmware[(u + 0x62) as usize] as isize;
-        let scr_y2 = self.firmware[(u + 0x63) as usize] as isize;
+        let adc = |o: usize| (self.fw16(u + o) & 0xFFF) as isize;
+        let scr = |o: usize| self.firmware[u + o] as isize;
+        let (adc_x1, adc_y1, scr_x1, scr_y1) = (adc(0x58), adc(0x5A), scr(0x5C), scr(0x5D));
+        let (adc_x2, adc_y2, scr_x2, scr_y2) = (adc(0x5E), adc(0x60), scr(0x62), scr(0x63));
         let v = if channel == 5 {
             lerp(input.touch_x, scr_x1, scr_x2, adc_x1, adc_x2)
         } else {
@@ -116,13 +108,13 @@ impl Spi {
         v.clamp(0, 0xFFF) as u16
     }
 
-    pub fn touch_z(&self, input: &mut Input, channel: isize) -> u16 {
+    pub fn touch_z(&self, input: &Input, channel: u8) -> u16 {
         if !input.touching {
             return if channel == 3 { 0u16 } else { 0xFFFu16 };
         }
-        let rx = PLATE_X as i64 * self.touch_adc(input, 5) as i64; // x 4096
-        let ry = PLATE_Y as i64 * (4096 - self.touch_adc(input, 1) as isize) as i64;
-        let rt = R_TOUCH as i64 * 4096;
+        let rx = PLATE_X * self.touch_adc(input, 5) as i64; // x 4096
+        let ry = PLATE_Y * (4096 - self.touch_adc(input, 1) as i64);
+        let rt = R_TOUCH * 4096;
         let total = rx + ry + rt;
         let v = if channel == 3 { 4096 * rx / total } else { 4096 * (rx + rt) / total };
         v.clamp(0, 0xFFF) as u16
@@ -132,12 +124,12 @@ impl Spi {
         if (self.mic_amp & 1) == 0 {
             return 0x800;
         }
-        let v = 0x800 + (self.mic.sample(sched) << ((self.mic_gain & 3) as isize)) / 128;
+        let v = 0x800 + (self.mic.sample(sched) << (self.mic_gain & 3)) / 128;
         v.clamp(0, 0xFFF) as u16
     }
 
-    pub fn tsc_convert(&mut self, sched: &mut NdsScheduler, input: &mut Input, control: u8) -> u16 {
-        let channel = ((control >> 4) & 7) as isize;
+    pub fn tsc_convert(&mut self, sched: &mut NdsScheduler, input: &Input, control: u8) -> u16 {
+        let channel = (control >> 4) & 7;
         let single = (control & 4) != 0;
         match channel {
             1 | 5 => self.touch_adc(input, channel),
@@ -156,19 +148,13 @@ impl Spi {
                     0u16
                 }
             }
-            6 => {
-                if single {
-                    self.mic_adc(sched)
-                } else {
-                    0u16
-                }
-            }
+            6 if single => self.mic_adc(sched),
             _ => 0u16, // 2: battery input, grounded on the DS
         }
     }
 
     pub fn tsc_byte_in(&mut self, sched: &mut NdsScheduler, input: &mut Input, v: u8) -> u8 {
-        let bits: isize = if self.tsc_8bit { 8 } else { 12 };
+        let bits: u32 = if self.tsc_8bit { 8 } else { 12 };
         let result = match self.tsc_byte {
             1 => ((self.tsc_value >> (bits - 7)) & 0xFF) as u8,
             2 => ((self.tsc_value << (15 - bits)) & 0xFF) as u8,
@@ -179,7 +165,7 @@ impl Spi {
             let mut r = self.tsc_convert(sched, input, v);
             self.tsc_8bit = (v & 8) != 0;
             if self.tsc_8bit {
-                r = r >> 4;
+                r >>= 4;
             }
             self.tsc_value = r;
             self.tsc_byte = 1;
@@ -193,10 +179,8 @@ impl Spi {
     // --- firmware flash -----------------------------------------------------------
 
     pub fn flash_erase(&mut self, a: u32, size: u32) {
-        let base = (a & !(size - 1) & 0x3FFFF) as isize;
-        for i in 0..size as isize {
-            self.firmware[(base + i) as usize] = 0xFF;
-        }
+        let base = (a & !(size - 1) & 0x3FFFF) as usize;
+        self.firmware[base..base + size as usize].fill(0xFF);
     }
 
     #[inline]
@@ -304,18 +288,18 @@ impl Spi {
                 self.wip_until = self.now(sched) + (if sector { FLASH_SE_CYCLES } else { FLASH_PE_CYCLES });
                 self.write_enable = false;
             }
-            _ => {}
+            fsIdle | fsAddr | fsRead | fsStatus | fsId | fsOther => {}
         }
         self.fstate = fsIdle;
     }
 
     // --- power manager ------------------------------------------------------------
 
-    pub fn pm_reg(&self, index: isize) -> isize {
-        if self.pm_lite { core::cmp::min(index & 7, 4) } else { index & 3 }
+    pub fn pm_reg(&self, index: isize) -> u8 {
+        (if self.pm_lite { core::cmp::min(index & 7, 4) } else { index & 3 }) as u8
     }
 
-    pub fn pm_read(&self, reg: isize) -> u8 {
+    pub fn pm_read(&self, reg: u8) -> u8 {
         match reg {
             0 => self.pm_ctrl & (if self.pm_lite { 0x7Du8 } else { 0x7Fu8 }), // Lite: no mute bit
             1 => {
@@ -335,7 +319,7 @@ impl Spi {
         }
     }
 
-    pub fn pm_write(&mut self, reg: isize, v: u8) {
+    pub fn pm_write(&mut self, reg: u8, v: u8) {
         match reg {
             0 => {
                 self.pm_ctrl = v & 0x7F;
@@ -354,17 +338,17 @@ impl Spi {
     }
 
     pub fn pm_byte(&mut self, v: u8) -> u8 {
-        let mut result: u8 = 0;
         if self.pm_index < 0 {
             self.pm_index = v as isize;
             return 0;
         }
         let reg = self.pm_reg(self.pm_index & 0x7F);
-        if (self.pm_index & 0x80) != 0 {
-            result = self.pm_read(reg);
+        let result = if (self.pm_index & 0x80) != 0 {
+            self.pm_read(reg)
         } else {
             self.pm_write(reg, v);
-        }
+            0
+        };
         self.pm_index = -1;
         result
     }
@@ -401,7 +385,7 @@ impl Spi {
             self.deselect(sched);
         }
         if (self.cnt & 0x4000) != 0 {
-            irq.raise_irq(irqSpi);
+            irq.raise_irq(IrqSource::Spi);
         }
     }
 
@@ -448,12 +432,11 @@ impl Spi {
         }
         self.hold_at_start = (self.cnt & 0x800) != 0;
         self.in_flight = true;
-        // PORT: `if s.sched == nil: transfer_end; return` is dead in a machine.
         const HZ: [i64; 4] = [4_000_000i64, 2_000_000, 1_000_000, 512 * 1024];
         let bits = if wide { 16i64 } else { 8i64 };
         let hz = HZ[(self.cnt & 3) as usize];
         self.busy_until = sched.now + (bits * sched::MASTER_HZ + hz - 1) / hz;
-        sched::schedule(sched, self.busy_until, evSpi);
+        sched.schedule(self.busy_until, evSpi);
     }
 
     pub fn read_reg(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, _offset: u32) -> u32 {

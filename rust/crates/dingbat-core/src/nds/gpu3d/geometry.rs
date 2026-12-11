@@ -1,6 +1,4 @@
 //! Port of src/dingbat/nds/gpu3d/geometry.nim.
-//!
-//! PORT: the `{.push quirky.}` pragma is dropped (Rust has no error flag).
 
 use crate::nds::*;
 
@@ -77,10 +75,6 @@ pub fn sext10(x: u32) -> i32 {
 #[inline(always)]
 pub fn wrap16(x: i64) -> i32 {
     ((x as u64) & 0xFFFF) as u16 as i16 as i32
-}
-#[inline(always)]
-pub fn expand6(c5: u32) -> i32 {
-    (c5 * 2 + (c5 + 31) / 32) as i32
 }
 
 /// Nim std/math `floorDiv` on int64.
@@ -386,7 +380,7 @@ impl Geometry {
             }
         }
         for c in 0..3 {
-            col[c] = col[c] >> 17;
+            col[c] >>= 17;
         }
         self.cr = core::cmp::min(31i64, col[0]) as i32;
         self.cg = core::cmp::min(31i64, col[1]) as i32;
@@ -615,7 +609,7 @@ impl Geometry {
     pub fn add_vertex(&mut self, v: Vertex) {
         self.vbuf[self.nbuf] = v;
         self.nbuf += 1;
-        // PORT: the polygon's vertices are copied out of vbuf before emit_polygon
+        // The polygon's vertices are copied out of vbuf before emit_polygon
         // (Nim passes a view of vbuf; emit_polygon does not touch vbuf).
         match self.prim {
             0 => {

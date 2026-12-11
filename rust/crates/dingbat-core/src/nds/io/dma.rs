@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/io/dma.nim.
 //!
-//! PORT: the `[B]` procs take the machine and reach the channel set through
+//! The `[B]` procs take the machine and reach the channel set through
 //! `B::dma(n)` and the IRQ controller (Nim's `d.irq` cursor) through
 //! `B::irq(n)`; the channel pointer `c` is re-reached after every bus call.
 
@@ -9,7 +9,6 @@ use crate::nds::*;
 pub const BURST_CYCLES: i64 = 4;
 
 pub fn new_dma(is9: bool) -> Dma {
-    // PORT: the `irq` cursor is dropped (DmaBus::irq).
     Dma { is9, ..Dma::default() }
 }
 
@@ -65,13 +64,7 @@ impl Dma {
 #[inline]
 pub fn side_cycles(a: u32, word: bool) -> i64 {
     match a >> 24 {
-        0x02 | 0x05 | 0x06 | 0x08 | 0x09 | 0x0A => {
-            if word {
-                2
-            } else {
-                1
-            }
-        }
+        0x02 | 0x05 | 0x06 | 0x08 | 0x09 | 0x0A if word => 2,
         _ => 1,
     }
 }
@@ -100,7 +93,6 @@ impl Nds {
         let d = B::dma(self);
         let is9 = d.is9;
         let c = &mut d.ch[iu];
-        // PORT: Nim's local `n` (units to move) is `n_` (the machine is `n`).
         let n_ = core::cmp::min(units, c.cur_count);
         let word = (c.cnt & (1u32 << 26)) != 0;
         let step = if word { 4u32 } else { 2u32 };
@@ -152,7 +144,7 @@ impl Nds {
             return;
         }
         if (d.ch[iu].cnt & (1u32 << 30)) != 0 {
-            B::irq(self).raise_bit(irqDma0.ord() as usize + i);
+            B::irq(self).raise_bit(IrqSource::Dma0.ord() as usize + i);
         }
         let d = B::dma(self);
         let repeat = (d.ch[iu].cnt & (1u32 << 25)) != 0;
@@ -162,7 +154,7 @@ impl Nds {
                 d.ch[iu].cur_dst = d.ch[iu].dad;
             }
         } else {
-            d.ch[iu].cnt = d.ch[iu].cnt & !0x8000_0000u32;
+            d.ch[iu].cnt &= !0x8000_0000u32;
             d.ch[iu].enabled = false;
         }
     }

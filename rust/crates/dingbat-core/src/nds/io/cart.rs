@@ -1,23 +1,17 @@
-//! Port of src/dingbat/nds/io/cart.nim.
-//!
-//! PORT: the `irq9`, `irq7`, `sched` cursors are parameters (PORT_NOTES.md,
-//! "Cursors"); `export backup, cartcrypt` -> call `backup::` / `cartcrypt::`.
+//! Port of src/dingbat/nds/io/cart.nim: the Slot-1 card (ROM transfers,
+//! KEY1/KEY2) and its AUXSPI port to the save chip.
 
 use crate::nds::*;
 
-pub fn chip_id_for(size: isize, ir: bool) -> u32 {
-    let mb = core::cmp::max(1, size >> 20);
-    let mut p: isize = 1;
-    while p < mb {
-        p = p << 1;
-    }
+pub fn chip_id_for(size: usize, ir: bool) -> u32 {
+    let p = core::cmp::max(1, size >> 20).next_power_of_two();
     let size = if p <= 128 { p - 1 } else { 0x100 - p / 256 };
     let mut result = 0xC2u32 | ((size as u32) << 8);
     if p >= 128 {
-        result = result | 0x8000_0000u32;
+        result |= 0x8000_0000u32;
     }
     if ir {
-        result = result | 0x0001_0000u32;
+        result |= 0x0001_0000u32;
     }
     result
 }
@@ -35,7 +29,7 @@ impl Cart {
 
     pub fn set_key1_table(&mut self, table: Vec<u8>) {
         self.key1_table = table;
-        if self.key1_table.len() as isize == cartcrypt::KEY1_TABLE_SIZE && self.rom.len() >= 0x10 {
+        if self.key1_table.len() == cartcrypt::KEY1_TABLE_SIZE as usize && self.rom.len() >= 0x10 {
             self.key1 = cartcrypt::init_key1(&self.key1_table, cartcrypt::gamecode(&self.rom), 2, 8);
         }
         self.secure = cartcrypt::card_secure_area(&self.rom, &self.key1_table);
@@ -43,10 +37,9 @@ impl Cart {
 }
 
 pub fn new_cart(rom: Vec<u8>) -> Cart {
-    let size = rom.len() as isize;
+    let size = rom.len();
     let ir = size > 0x0C && rom[0x0C] == b'I';
     let sel = if size > 0x13 { rom[0x13] } else { 0u8 };
-    // PORT: cursors irq9, irq7, sched not stored.
     let mut result =
         Cart { rom, chip_id: chip_id_for(size, ir), backup: backup::new_backup(), mode: cmMain, ..Default::default() };
     if size == 0 {
@@ -73,7 +66,7 @@ impl Cart {
         if (self.romctrl & (1u32 << 27)) != 0 { 16 } else { 10 }
     }
 
-    pub fn schedule_word(&mut self, sched: &mut NdsScheduler, first: bool) {
+    pub fn schedule_word(&self, sched: &mut NdsScheduler, first: bool) {
         let mut bytes = 4i64;
         if first {
             bytes += 8 + (self.romctrl & 0x1FFF) as i64;
@@ -81,25 +74,26 @@ impl Cart {
             bytes += ((self.romctrl >> 16) & 0x3F) as i64;
         }
         let at = sched.now + bytes * self.byte_cycles();
-        sched::schedule(sched, at, evCartDone);
+        sched.schedule(at, evCartDone);
     }
 
-    pub fn rom_byte(&self, a: isize) -> u8 {
-        if self.rom.len() == 0 {
+    pub fn rom_byte(&self, a: usize) -> u8 {
+        if self.rom.is_empty() {
             return 0xFF;
         }
-        self.rom[(a % self.rom.len() as isize) as usize]
+        self.rom[a % self.rom.len()]
     }
 
-    pub fn finish_irq(&mut self, irq9: &mut IrqCtl, irq7: &mut IrqCtl) {
+    pub fn finish_irq(&self, irq9: &mut IrqCtl, irq7: &mut IrqCtl) {
         if (self.auxspicnt & 0x4000) != 0 {
-            (if self.owner_arm7 { irq7 } else { irq9 }).raise_irq(irqCartDone);
+            (if self.owner_arm7 { irq7 } else { irq9 }).raise_irq(IrqSource::CartDone);
         }
     }
 
     pub fn fill_chip_id(&mut self, len: usize) {
-        for i in 0..len {
-            self.buf[i] = ((self.chip_id >> (8 * (i & 3))) & 0xFF) as u8;
+        let id = self.chip_id.to_le_bytes();
+        for (i, b) in self.buf[..len].iter_mut().enumerate() {
+            *b = id[i & 3];
         }
     }
 
@@ -107,53 +101,42 @@ impl Cart {
         match cmd[0] {
             0x00 => {
                 for i in 0..len {
-                    self.buf[i] = self.rom_byte((i & 0xFFF) as isize);
+                    self.buf[i] = self.rom_byte(i & 0xFFF);
                 }
             }
             0x90 => self.fill_chip_id(len),
             0x3C => {
-                for i in 0..len {
-                    self.buf[i] = 0xFF;
-                }
-                if self.key1_table.len() > 0 {
+                self.buf[..len].fill(0xFF);
+                if !self.key1_table.is_empty() {
                     self.mode = cmKey1;
                 }
             }
-            _ => {
-                for i in 0..len {
-                    self.buf[i] = 0xFF;
-                }
-            }
+            _ => self.buf[..len].fill(0xFF),
         }
     }
 
-    pub fn reply_key1(&mut self, wire: [u8; 8], len: usize) -> [u8; 8] {
-        let mut lo = ((wire[4] as u32) << 24) | ((wire[5] as u32) << 16) | ((wire[6] as u32) << 8) | wire[7] as u32;
-        let mut hi = ((wire[0] as u32) << 24) | ((wire[1] as u32) << 16) | ((wire[2] as u32) << 8) | wire[3] as u32;
+    pub fn reply_key1(&mut self, wire: [u8; 8], len: usize) {
+        let mut lo = u32::from_be_bytes([wire[4], wire[5], wire[6], wire[7]]);
+        let mut hi = u32::from_be_bytes([wire[0], wire[1], wire[2], wire[3]]);
         self.key1.decrypt64(&mut lo, &mut hi);
         let mut cmd = [0u8; 8];
-        for i in 0..4u32 {
-            cmd[i as usize] = (hi >> (24 - 8 * i)) as u8;
-            cmd[4 + i as usize] = (lo >> (24 - 8 * i)) as u8;
-        }
+        cmd[..4].copy_from_slice(&hi.to_be_bytes());
+        cmd[4..].copy_from_slice(&lo.to_be_bytes());
         self.key1_repeat = cmd == self.last_cmd;
         if !self.key1_repeat {
             self.sec_pos = 0;
         }
         self.last_cmd = cmd;
-        let result = cmd;
-        for i in 0..len {
-            self.buf[i] = 0;
-        }
+        self.buf[..len].fill(0);
         match cmd[0] >> 4 {
             0x1 => self.fill_chip_id(len),
             0x2 => {
-                let blk = (((cmd[0] as isize) & 0xF) << 12) | ((cmd[1] as isize) << 4) | ((cmd[2] as isize) >> 4);
+                let blk = (((cmd[0] as usize) & 0xF) << 12) | ((cmd[1] as usize) << 4) | ((cmd[2] as usize) >> 4);
                 let base = blk * 0x1000;
                 for i in 0..len {
-                    let a = base + ((self.sec_pos + i as isize) & 0xFFF);
-                    self.buf[i] = if a >= 0x4000 && a < 0x8000 && self.secure.len() == 0x4000 {
-                        self.secure[(a - 0x4000) as usize]
+                    let a = base + ((self.sec_pos as usize + i) & 0xFFF);
+                    self.buf[i] = if (0x4000..0x8000).contains(&a) && self.secure.len() == 0x4000 {
+                        self.secure[a - 0x4000]
                     } else {
                         self.rom_byte(a)
                     };
@@ -162,7 +145,6 @@ impl Cart {
             }
             _ => {}
         }
-        result
     }
 
     pub fn after_key1(&mut self) {
@@ -187,39 +169,21 @@ impl Cart {
     pub fn reply_main(&mut self, cmd: [u8; 8], len: usize) {
         match cmd[0] {
             0xB7 => {
-                let mut a =
-                    ((cmd[1] as isize) << 24) | ((cmd[2] as isize) << 16) | ((cmd[3] as isize) << 8) | cmd[4] as isize;
+                let mut a = u32::from_be_bytes([cmd[1], cmd[2], cmd[3], cmd[4]]) as usize;
                 if a < 0x8000 {
                     a = 0x8000 + (a & 0x1FF);
                 }
                 for i in 0..len {
-                    self.buf[i] = self.rom_byte((a & !0xFFF) + ((a + i as isize) & 0xFFF));
+                    self.buf[i] = self.rom_byte((a & !0xFFF) + ((a + i) & 0xFFF));
                 }
             }
             0xB8 => self.fill_chip_id(len),
-            _ => {
-                for i in 0..len {
-                    self.buf[i] = 0;
-                }
-            }
+            _ => self.buf[..len].fill(0),
         }
     }
 
     pub fn crypt_stream(&mut self, s: &mut [u8], card_on: bool, con_on: bool) {
-        // PORT: Key2 has no PartialEq in types.rs: compare the fields.
-        if card_on && con_on && self.card_k2.x == self.con_k2.x && self.card_k2.y == self.con_k2.y {
-            self.card_k2.skip(s.len() as isize);
-            self.con_k2 = self.card_k2.clone();
-            return;
-        }
-        for i in 0..s.len() {
-            if card_on {
-                s[i] = s[i] ^ self.card_k2.next();
-            }
-            if con_on {
-                s[i] = s[i] ^ self.con_k2.next();
-            }
-        }
+        crypt_stream(&mut self.card_k2, &mut self.con_k2, s, card_on, con_on);
     }
 
     pub fn start_transfer(&mut self, irq9: &mut IrqCtl, irq7: &mut IrqCtl, sched: &mut NdsScheduler) {
@@ -233,10 +197,8 @@ impl Cart {
         };
         self.buf.resize(len, 0);
         self.pos = 0;
-        if self.rom.len() == 0 || self.in_reset {
-            for i in 0..len {
-                self.buf[i] = 0xFF;
-            }
+        if self.rom.is_empty() || self.in_reset {
+            self.buf.fill(0xFF);
         } else {
             let con_cmd = (self.romctrl & (1u32 << 22)) != 0;
             let con_data = (self.romctrl & (1u32 << 13)) != 0;
@@ -247,34 +209,28 @@ impl Cart {
             self.crypt_stream(&mut cmd, card_on && mode == cmMain, con_cmd);
             match mode {
                 cmRaw => self.reply_raw(cmd, len),
-                cmKey1 => cmd = self.reply_key1(cmd, len),
+                cmKey1 => self.reply_key1(cmd, len),
                 cmMain => self.reply_main(cmd, len),
             }
-            let _ = cmd;
             let mut gap = vec![0u8; if gaps { (self.romctrl & 0x1FFF) as usize } else { 0 }];
             self.crypt_stream(&mut gap, card_on, con_data);
             let gap2 = ((self.romctrl >> 16) & 0x3F) as usize;
             let mut i = 0;
             while i < len {
                 let n = core::cmp::min(0x200, len - i);
-                // PORT: Nim passes c.buf's slice as the stream while crypt_stream
-                // takes c; the buffer is moved out around the call.
-                let mut buf = core::mem::take(&mut self.buf);
-                self.crypt_stream(&mut buf[i..i + n], card_on, con_data);
-                self.buf = buf;
+                crypt_stream(&mut self.card_k2, &mut self.con_k2, &mut self.buf[i..i + n], card_on, con_data);
                 i += n;
                 if gaps && i < len && gap2 > 0 {
                     gap.resize(gap2, 0);
                     self.crypt_stream(&mut gap, card_on, con_data);
                 }
             }
-            // PORT: dropped when defined(ndsdebug) (cartlog)
             if mode == cmKey1 {
                 self.after_key1();
             }
         }
         if len == 0 {
-            self.romctrl = self.romctrl & !0x8080_0000u32;
+            self.romctrl &= !0x8080_0000u32;
             self.finish_irq(irq9, irq7);
         } else {
             self.schedule_word(sched, true);
@@ -283,7 +239,7 @@ impl Cart {
 
     pub fn word_ready(&mut self) {
         if (self.romctrl & 0x8000_0000u32) != 0 && self.pos < self.buf.len() {
-            self.romctrl = self.romctrl | 0x0080_0000u32;
+            self.romctrl |= 0x0080_0000u32;
         }
     }
 
@@ -291,15 +247,12 @@ impl Cart {
         if (self.romctrl & 0x0080_0000u32) == 0 {
             return self.last_word;
         }
-        let mut result: u32 = 0;
-        for i in 0..4 {
-            result = result | ((self.buf[self.pos + i] as u32) << (8 * i));
-        }
+        let result = u32::from_le_bytes(self.buf[self.pos..self.pos + 4].try_into().unwrap());
         self.last_word = result;
         self.pos += 4;
-        self.romctrl = self.romctrl & !0x0080_0000u32;
+        self.romctrl &= !0x0080_0000u32;
         if self.pos >= self.buf.len() {
-            self.romctrl = self.romctrl & !0x8000_0000u32;
+            self.romctrl &= !0x8000_0000u32;
             self.finish_irq(irq9, irq7);
         } else {
             self.schedule_word(sched, false);
@@ -311,7 +264,7 @@ impl Cart {
         (self.romctrl & 0x0080_0000u32) != 0
     }
 
-    pub fn read_reg(&mut self, sched: &mut NdsScheduler, offset: u32) -> u32 {
+    pub fn read_reg(&self, sched: &NdsScheduler, offset: u32) -> u32 {
         match offset {
             0x1A0 => {
                 let busy = if sched.now < self.spi_busy_until { 0x80u32 } else { 0 };
@@ -319,6 +272,24 @@ impl Cart {
             }
             0x1A4 => self.romctrl,
             _ => 0,
+        }
+    }
+}
+
+/// The KEY2 streams over `s`: the card's (`card_on`) and the console's
+/// (`con_on`); in step, they cancel and only advance.
+fn crypt_stream(card: &mut Key2, con: &mut Key2, s: &mut [u8], card_on: bool, con_on: bool) {
+    if card_on && con_on && card == con {
+        card.skip(s.len());
+        *con = card.clone();
+        return;
+    }
+    for b in s.iter_mut() {
+        if card_on {
+            *b ^= card.next();
+        }
+        if con_on {
+            *b ^= con.next();
         }
     }
 }
@@ -357,7 +328,6 @@ impl Cart {
                 if (mask & 0x00FF_0000u32) != 0 && self.spi_selected() {
                     self.spi_out = self.backup.transfer((v >> 16) as u8, pc);
                     self.spi_busy_until = sched.now + spi_byte_cycles(self.auxspicnt);
-                    // PORT: dropped when defined(ndsdebug) (spilog)
                     if (self.auxspicnt & 0x40) == 0 {
                         self.backup.deselect();
                     }
@@ -369,7 +339,7 @@ impl Cart {
                 let reset_released = (self.romctrl & 0x2000_0000u32) != 0;
                 self.romctrl = (((self.romctrl & !mask) | (v & mask)) & !0x0080_8000u32) | ready;
                 if reset_released {
-                    self.romctrl = self.romctrl | 0x2000_0000u32;
+                    self.romctrl |= 0x2000_0000u32;
                 }
                 if (v & mask & 0x8000u32) != 0 {
                     let cpu = if from7 { 1 } else { 0 };
@@ -386,8 +356,8 @@ impl Cart {
                 if (self.romctrl & 0x8000_0000u32) != 0 && !was_busy {
                     self.start_transfer(irq9, irq7, sched);
                 } else if was_busy && (self.romctrl & 0x8000_0000u32) == 0 {
-                    sched::cancel(sched, evCartDone);
-                    self.romctrl = self.romctrl & !0x0080_0000u32;
+                    sched.cancel(evCartDone);
+                    self.romctrl &= !0x0080_0000u32;
                 }
             }
             0x1A8 | 0x1AC => {

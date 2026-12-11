@@ -9,7 +9,7 @@
 //!   pub static THUMB_TABLE9: [ArmExec; 1024] =
 //!       crate::nds_thumb_lut!(ArmExec, exec_thumb_k, Arm9Bus, thumb_fixed);
 //! and return them from `ArmBus::arm_table` / `thumb_table`. `arm_fixed` and
-//! `thumb_fixed` are `pub const fn` in cpu.rs (PORT: Nim runs them in the
+//! `thumb_fixed` are `pub const fn` in cpu.rs (Nim runs them in the
 //! macro at compile time). The index is a sum of three literal digits, so
 //! each const argument is a constant expression.
 
@@ -87,8 +87,11 @@ mod tests {
 
     type Probe = fn() -> (u32, u32);
     struct Tag;
-    fn probe<B, const K: u32, const M: u32>() -> (u32, u32) {
-        (K, M)
+    // The tables name `Nds::$exec`.
+    impl crate::nds::Nds {
+        fn probe<B, const K: u32, const M: u32>() -> (u32, u32) {
+            (K, M)
+        }
     }
     const fn fixed_a(i: u32) -> u32 {
         if (i >> 9) & 7 == 5 { 0x0F00_0000 } else { 0x0FF0_00F0 }

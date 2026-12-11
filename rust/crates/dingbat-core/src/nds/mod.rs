@@ -11,9 +11,12 @@
 //! namespace in Nim, so each also does `use crate::nds::{nds::*, bus9::*,
 //! bus7::*, boot::*};` and all their procs are `pub`.
 //!
-//! PORT: not ported: quirky.nim (knobs.rs says why); gpu/capsurvey.nim
-//! (`-d:nds_cap_survey` only). Deferred (NDS_SPLIT.md): air.rs,
-//! rewinding.rs (needs common::rewind).
+//! Not ported: quirky.nim (knobs.rs says why) and gpu/capsurvey.nim
+//! (`-d:nds_cap_survey` only).
+
+// lib.rs allows these for the cores still in Nim shape; this one is clean of them.
+#![warn(non_camel_case_types, non_upper_case_globals, non_snake_case)]
+#![warn(unused_imports, unused_variables, unused_mut, unused_assignments, dead_code, unused_parens)]
 
 pub use crate::common::host::*;
 pub use crate::common::serialize::*;

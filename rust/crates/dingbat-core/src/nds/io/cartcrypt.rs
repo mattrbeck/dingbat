@@ -14,30 +14,21 @@ pub const SECURE_DESTROYED: u32 = 0xE7FFDEFFu32;
 // ---------------------------------------------------------------------------
 // KEY1
 
+/// The KEY1 table in a BIOS7 dump; empty when the dump is short or blanked.
 pub fn key1_table_from_bios7(bios7: &[u8]) -> Vec<u8> {
-    if (bios7.len() as isize) < KEY1_TABLE_OFFSET + KEY1_TABLE_SIZE {
-        return Vec::new();
+    let at = KEY1_TABLE_OFFSET as usize;
+    match bios7.get(at..at + KEY1_TABLE_SIZE as usize) {
+        Some(t) if t.iter().any(|&b| b != 0) => t.to_vec(),
+        _ => Vec::new(),
     }
-    let mut result = bios7[KEY1_TABLE_OFFSET as usize..=(KEY1_TABLE_OFFSET + KEY1_TABLE_SIZE - 1) as usize].to_vec();
-    let mut any = false;
-    for &b in result.iter() {
-        if b != 0 {
-            any = true;
-            break;
-        }
-    }
-    if !any {
-        result = Vec::new();
-    }
-    result
 }
 
 impl Key1 {
     #[inline]
     pub fn f(&self, z: u32) -> u32 {
         let mut x = self.buf[0x012 + ((z >> 24) & 0xFF) as usize];
-        x = self.buf[0x112 + ((z >> 16) & 0xFF) as usize] + x;
-        x = self.buf[0x212 + ((z >> 8) & 0xFF) as usize] ^ x;
+        x += self.buf[0x112 + ((z >> 16) & 0xFF) as usize];
+        x ^= self.buf[0x212 + ((z >> 8) & 0xFF) as usize];
         self.buf[0x312 + (z & 0xFF) as usize] + x
     }
 
@@ -66,15 +57,8 @@ impl Key1 {
     }
 }
 
-#[inline]
-pub fn bswap32(v: u32) -> u32 {
-    (v >> 24) | ((v >> 8) & 0xFF00) | ((v << 8) & 0xFF0000) | (v << 24)
-}
-
 impl Key1 {
-    pub fn apply_keycode(&mut self, modulo: isize) {
-        // PORT: Nim passes k.code[..] as `var` while reading k; encrypt64 reads
-        // only k.buf, so the words go through locals.
+    pub fn apply_keycode(&mut self, modulo: usize) {
         let (mut a, mut b) = (self.code[1], self.code[2]);
         self.encrypt64(&mut a, &mut b);
         self.code[1] = a;
@@ -83,31 +67,24 @@ impl Key1 {
         self.encrypt64(&mut a, &mut b);
         self.code[0] = a;
         self.code[1] = b;
-        let mut i: isize = 0;
-        while i <= 0x44 {
-            self.buf[(i / 4) as usize] = self.buf[(i / 4) as usize] ^ bswap32(self.code[((i % modulo) / 4) as usize]);
-            i += 4;
+        for i in (0..=0x44).step_by(4) {
+            self.buf[i / 4] ^= self.code[(i % modulo) / 4].swap_bytes();
         }
         let mut s0: u32 = 0;
         let mut s1: u32 = 0;
-        let mut i: isize = 0;
-        while i <= 0x1040 {
+        for i in (0..=0x1040).step_by(8) {
             self.encrypt64(&mut s0, &mut s1);
-            self.buf[(i / 4) as usize] = s1;
-            self.buf[(i / 4 + 1) as usize] = s0;
-            i += 8;
+            self.buf[i / 4] = s1;
+            self.buf[i / 4 + 1] = s0;
         }
     }
 }
 
-pub fn init_key1(table: &[u8], idcode: u32, level: isize, modulo: isize) -> Key1 {
+pub fn init_key1(table: &[u8], idcode: u32, level: u32, modulo: usize) -> Key1 {
     assert!(table.len() as isize == KEY1_TABLE_SIZE);
     let mut result = Key1::default();
-    for i in 0..result.buf.len() {
-        result.buf[i] = (table[i * 4] as u32)
-            | ((table[i * 4 + 1] as u32) << 8)
-            | ((table[i * 4 + 2] as u32) << 16)
-            | ((table[i * 4 + 3] as u32) << 24);
+    for (w, b) in result.buf.iter_mut().zip(table.chunks_exact(4)) {
+        *w = rd32le(b, 0);
     }
     result.code[0] = idcode;
     result.code[1] = idcode >> 1;
@@ -118,8 +95,8 @@ pub fn init_key1(table: &[u8], idcode: u32, level: isize, modulo: isize) -> Key1
     if level >= 2 {
         result.apply_keycode(modulo);
     }
-    result.code[1] = result.code[1] << 1;
-    result.code[2] = result.code[2] >> 1;
+    result.code[1] <<= 1;
+    result.code[2] >>= 1;
     if level >= 3 {
         result.apply_keycode(modulo);
     }
@@ -127,18 +104,13 @@ pub fn init_key1(table: &[u8], idcode: u32, level: isize, modulo: isize) -> Key1
 }
 
 #[inline]
-pub fn rd32le(s: &[u8], i: isize) -> u32 {
-    let i = i as usize;
-    (s[i] as u32) | ((s[i + 1] as u32) << 8) | ((s[i + 2] as u32) << 16) | ((s[i + 3] as u32) << 24)
+fn rd32le(s: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(s[i..i + 4].try_into().unwrap())
 }
 
 #[inline]
-pub fn wr32le(s: &mut [u8], i: isize, v: u32) {
-    let i = i as usize;
-    s[i] = v as u8;
-    s[i + 1] = (v >> 8) as u8;
-    s[i + 2] = (v >> 16) as u8;
-    s[i + 3] = (v >> 24) as u8;
+fn wr32le(s: &mut [u8], i: usize, v: u32) {
+    s[i..i + 4].copy_from_slice(&v.to_le_bytes());
 }
 
 pub fn gamecode(rom: &[u8]) -> u32 {
@@ -146,7 +118,7 @@ pub fn gamecode(rom: &[u8]) -> u32 {
 }
 
 impl Key1 {
-    pub fn crypt_block(&self, s: &mut [u8], at: isize, encrypt: bool) {
+    pub fn crypt_block(&self, s: &mut [u8], at: usize, encrypt: bool) {
         let mut lo = rd32le(s, at);
         let mut hi = rd32le(s, at + 4);
         if encrypt {
@@ -163,19 +135,15 @@ pub fn decrypt_secure_area(table: &[u8], gamecode: u32, area: &mut [u8]) {
     let k2 = init_key1(table, gamecode, 2, 8);
     k2.crypt_block(area, 0, false);
     let k3 = init_key1(table, gamecode, 3, 8);
-    let mut i: isize = 0;
-    while i <= 0x7F8 {
-        k3.crypt_block(area, i, false);
-        i += 8;
+    for at in (0..=0x7F8).step_by(8) {
+        k3.crypt_block(area, at, false);
     }
 }
 
 pub fn encrypt_secure_area(table: &[u8], gamecode: u32, area: &mut [u8]) {
     let k3 = init_key1(table, gamecode, 3, 8);
-    let mut i: isize = 0;
-    while i <= 0x7F8 {
-        k3.crypt_block(area, i, true);
-        i += 8;
+    for at in (0..=0x7F8).step_by(8) {
+        k3.crypt_block(area, at, true);
     }
     let k2 = init_key1(table, gamecode, 2, 8);
     k2.crypt_block(area, 0, true);
@@ -186,16 +154,11 @@ pub fn has_secure_area(rom: &[u8]) -> bool {
         return false;
     }
     let off = rd32le(rom, 0x20);
-    off >= 0x4000u32 && off < 0x8000u32
+    (0x4000u32..0x8000u32).contains(&off)
 }
 
 pub fn id_is(area: &[u8]) -> bool {
-    for i in 0..8 {
-        if area[i] != SECURE_AREA_ID[i] {
-            return false;
-        }
-    }
-    true
+    area[..8] == SECURE_AREA_ID[..]
 }
 
 pub fn secure_area_form(rom: &[u8], table: &[u8]) -> SecureAreaForm {
@@ -225,18 +188,12 @@ pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
     if table.len() as isize != KEY1_TABLE_SIZE {
         return Vec::new();
     }
-    let mut result = vec![0u8; 0x4000];
-    for i in 0..0x4000usize {
-        result[i] = if 0x4000 + i < rom.len() { rom[0x4000 + i] } else { 0xFFu8 };
-    }
-    match secure_area_form(rom, table) {
-        saDecrypted | saDestroyed => {
-            for i in 0..8 {
-                result[i] = SECURE_AREA_ID[i];
-            }
-            encrypt_secure_area(table, gamecode(rom), &mut result);
-        }
-        _ => {}
+    let mut result = vec![0xFFu8; 0x4000];
+    let have = rom.len().clamp(0x4000, 0x8000) - 0x4000;
+    result[..have].copy_from_slice(&rom[0x4000..0x4000 + have]);
+    if matches!(secure_area_form(rom, table), saDecrypted | saDestroyed) {
+        result[..8].copy_from_slice(SECURE_AREA_ID);
+        encrypt_secure_area(table, gamecode(rom), &mut result);
     }
     result
 }
@@ -255,21 +212,16 @@ pub fn boot_secure_area(rom: &[u8], table: &[u8], area: &mut [u8]) -> bool {
             true
         }
         saDestroyed => true,
-        _ => false,
+        saNone | saUnknown => false,
     }
 }
 
 // ---------------------------------------------------------------------------
 // KEY2
 
+/// Bits 0-38 of `v` in reverse order.
 pub fn reverse39(v: u64) -> u64 {
-    let mut result: u64 = 0;
-    for i in 0..39 {
-        if (v & (1u64 << i)) != 0 {
-            result = result | (1u64 << (38 - i));
-        }
-    }
-    result
+    v.reverse_bits() >> 25
 }
 
 impl Key2 {
@@ -295,7 +247,7 @@ impl Key2 {
         ((self.x ^ self.y) & 0xFF) as u8
     }
 
-    pub fn skip(&mut self, n: isize) {
+    pub fn skip(&mut self, n: usize) {
         for _ in 0..n {
             let _ = self.next();
         }

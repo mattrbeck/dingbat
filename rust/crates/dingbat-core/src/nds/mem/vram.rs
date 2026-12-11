@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/mem/vram.nim.
 //!
-//! PORT: page pointers are `PagePtr` offsets into `mem` (`ZERO_BASE` = the
+//! Page pointers are `PagePtr` offsets into `mem` (`ZERO_BASE` = the
 //! `zero` page, `PAGE_NIL` = nil); `page_bytes` resolves one. The size
 //! consts (VRAM_TOTAL .. TOUCH_ALL), `Touch`, the enums, `Vram` and
 //! `RegionView` are in types.rs.
@@ -48,7 +48,7 @@ pub fn bank_offset(b: VramBank) -> usize {
 }
 
 impl Vram {
-    /// PORT: the bytes a `PagePtr` (not nil) points at, to the end of its buffer.
+    /// The bytes a `PagePtr` (not nil) points at, to the end of its buffer.
     #[inline(always)]
     pub fn page_bytes(&self, q: PagePtr) -> &[u8] {
         if q == ZERO_BASE as PagePtr { &self.zero[..] } else { &self.mem[q as usize..] }
@@ -75,7 +75,7 @@ impl Vram {
         for i in 0..n {
             let p = first + i;
             if p < self.pages[r as usize].len() {
-                self.pages[r as usize][p] = self.pages[r as usize][p] | (1u16 << b.ord());
+                self.pages[r as usize][p] |= 1u16 << b.ord();
             }
         }
     }
@@ -105,7 +105,7 @@ impl Vram {
                             self.map_bank(vrAObj, (ofs & 1) * 0x20000, b)
                         } else {
                             self.map_bank(vrArm7, (ofs & 1) * 0x20000, b);
-                            self.vramstat = self.vramstat | (if b == vbC { 1u8 } else { 2u8 });
+                            self.vramstat |= if b == vbC { 1u8 } else { 2u8 };
                         }
                     }
                     3 => self.map_bank(vrTexture, ofs * 0x20000, b),
@@ -162,7 +162,7 @@ impl Vram {
     }
 
     #[inline]
-    pub fn locate(&self, r: VramRegion, offset: usize, b: VramBank) -> usize {
+    pub fn locate(&self, offset: usize, b: VramBank) -> usize {
         bank_offset(b) + (offset & (BANK_SIZE[b as usize] - 1))
     }
 
@@ -182,7 +182,7 @@ impl Vram {
                     while (m & (1u16 << b)) == 0 {
                         b += 1;
                     }
-                    let i = self.locate(r, p << PAGE_SHIFT, VramBank::ALL[b]);
+                    let i = self.locate(p << PAGE_SHIFT, VramBank::ALL[b]);
                     let q = i as PagePtr;
                     self.fast[r_][p] = q;
                     self.wfast[r_][p] = q;
@@ -205,7 +205,7 @@ impl Vram {
         let mut result = 0u8;
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                result = result | self.mem[self.locate(r, o, b)];
+                result |= self.mem[self.locate(o, b)];
             }
         }
         result
@@ -228,7 +228,7 @@ impl Vram {
             // one bank: the common case
             for &b in VramBank::ALL {
                 if (mask & (1u16 << b.ord())) != 0 {
-                    let i = self.locate(r, o, b);
+                    let i = self.locate(o, b);
                     return (self.mem[i] as u16) | ((self.mem[i + 1] as u16) << 8);
                 }
             }
@@ -236,7 +236,7 @@ impl Vram {
         let mut result = 0u16;
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                let i = self.locate(r, o, b);
+                let i = self.locate(o, b);
                 result = result | (self.mem[i] as u16) | ((self.mem[i + 1] as u16) << 8);
             }
         }
@@ -259,7 +259,7 @@ impl Vram {
         }
         for &b in VramBank::ALL {
             if (mask & (1u16 << b.ord())) != 0 {
-                let i = self.locate(r, o, b);
+                let i = self.locate(o, b);
                 if self.mem[i] != value {
                     self.vgen[i >> BLOCK_SHIFT] += 1;
                     self.mem[i] = value;
@@ -276,7 +276,7 @@ impl Vram {
         let pg = o >> PAGE_SHIFT;
         let q = self.wfast[r as usize][pg];
         if q != PAGE_NIL {
-            // PORT: `q` is never the zero page here (wfast is nil there)
+            // `q` is never the zero page here (wfast is nil there)
             let p = q as usize + (o & (PAGE_SIZE - 2));
             if ld16(&self.mem, p) != value {
                 self.vgen[(self.pbase[r as usize][pg] as usize + (o & (PAGE_SIZE - 2))) >> BLOCK_SHIFT] += 1;
@@ -325,7 +325,7 @@ impl Vram {
         self.pages[r as usize][page]
     }
 
-    /// PORT: Nim returns a pointer to the bank's first byte; here its index in `v.mem`.
+    /// Nim returns a pointer to the bank's first byte; here its index in `v.mem`.
     pub fn bank_ptr(&self, b: VramBank) -> usize {
         bank_offset(b)
     }
@@ -341,14 +341,8 @@ impl Vram {
 
 impl RegionView {
     #[inline(always)]
-    pub fn mark(&self, v: &Vram, touch: &mut Touch, o: usize) {
-        let b = (v.pbase[self.region as usize][o >> PAGE_SHIFT] as usize + (o & (PAGE_SIZE - 1))) >> BLOCK_SHIFT;
-        touch[b >> 6] = touch[b >> 6] | (1u64 << (b & 63));
-    }
-
-    #[inline(always)]
     pub fn mark_all(&self, touch: &mut Touch) {
-        touch[TOUCH_ALL >> 6] = touch[TOUCH_ALL >> 6] | (1u64 << (TOUCH_ALL & 63));
+        touch[TOUCH_ALL >> 6] |= 1u64 << (TOUCH_ALL & 63);
     }
 
     /// `mark` for a page whose `fast` entry `q` is not nil: `pbase` holds the
@@ -356,7 +350,7 @@ impl RegionView {
     #[inline(always)]
     fn mark_page(&self, touch: &mut Touch, q: PagePtr, o: usize) {
         let b = (q as usize + (o & (PAGE_SIZE - 1))) >> BLOCK_SHIFT;
-        touch[b >> 6] = touch[b >> 6] | (1u64 << (b & 63));
+        touch[b >> 6] |= 1u64 << (b & 63);
     }
 
     #[inline(always)]

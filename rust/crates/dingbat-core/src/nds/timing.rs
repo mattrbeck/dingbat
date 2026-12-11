@@ -14,10 +14,10 @@ pub const BRANCH9: i64 = 2;
 pub const WBUF_WRITE: i64 = 2;
 
 pub fn slot_timing(exmem: u16) -> SlotTiming {
-    const first: [i64; 4] = [10, 8, 6, 18];
+    const FIRST: [i64; 4] = [10, 8, 6, 18];
     SlotTiming {
-        ram: first[(exmem & 3) as usize],
-        rom_n: first[((exmem >> 2) & 3) as usize],
+        ram: FIRST[(exmem & 3) as usize],
+        rom_n: FIRST[((exmem >> 2) & 3) as usize],
         rom_s: if (exmem & 0x10) != 0 { 4 } else { 6 },
     }
 }
@@ -47,11 +47,6 @@ impl TagCache {
             *t = 0;
         }
         self.last = 0;
-    }
-
-    #[inline]
-    pub fn slot_tag(&self, i: usize) -> u32 {
-        self.tags[i]
     }
 
     pub fn clear_slot(&mut self, i: usize) {
@@ -235,9 +230,7 @@ impl MemTiming {
             if lo >= hi {
                 continue;
             }
-            for p in ((lo - 0x0200_0000u64) >> 12) as usize..((hi - 0x0200_0000u64) >> 12) as usize {
-                page_region[p] = i as i8;
-            }
+            page_region[((lo - 0x0200_0000u64) >> 12) as usize..((hi - 0x0200_0000u64) >> 12) as usize].fill(i as i8);
         }
         // Nim array[-1..7, uint8]: index with (i + 1)
         let mut rd = [0u8; 9];
@@ -358,9 +351,9 @@ pub fn code7(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
 
 #[inline]
 pub fn wifi7(cnt: u16, a: u32, width: isize, seq: bool) -> i64 {
-    const first: [i64; 4] = [10, 8, 6, 18];
+    const FIRST: [i64; 4] = [10, 8, 6, 18];
     let ws1 = (a & 0x8000u32) != 0;
-    let n = if ws1 { first[((cnt >> 3) & 3) as usize] } else { first[(cnt & 3) as usize] };
+    let n = if ws1 { FIRST[((cnt >> 3) & 3) as usize] } else { FIRST[(cnt & 3) as usize] };
     let s = if ws1 { if (cnt & 0x20) != 0 { 4i64 } else { 10 } } else { if (cnt & 0x04) != 0 { 4i64 } else { 6 } };
     let one = if seq { s } else { n };
     2 * (if width == 32 { one + s } else { one })

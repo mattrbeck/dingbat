@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/gpu3d/gpu3d.nim.
 //!
-//! PORT: the cursors `vram`, `irq` (= n.irq9) and `sched` are parameters,
+//! The cursors `vram`, `irq` (= n.irq9) and `sched` are parameters,
 //! in that order, after the Gpu3d. A machine always has a scheduler and an
 //! IrqCtl, so Nim's `g.irq == nil` paths are dead and dropped; `g.sched ==
 //! nil` (untimed unit tests) is `untimed()`, settable only under
@@ -18,7 +18,6 @@ pub const RENDER_START_LINE: usize = 214;
 pub const CACHE_LINES: usize = 48;
 
 pub fn new_gpu3d() -> Gpu3d {
-    // PORT: the vram/irq cursor parameters are gone.
     Gpu3d {
         geo: geometry::new_geometry(),
         ren: render::new_renderer(),
@@ -103,6 +102,7 @@ thread_local! {
     /// Nim's `g.sched == nil`: an untimed Gpu3d (tests/nds_3d_test.nim,
     /// nds_2d_test.nim), every command taking no time. The tests set it
     /// where the Nim leaves `sched` nil.
+    #[allow(non_upper_case_globals)] // dingbat-tests names it
     pub static sched_nil: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -214,7 +214,7 @@ impl Gpu3d {
         }
     }
 
-    pub fn wake_at(&mut self, _sched: &mut NdsScheduler, below: usize) -> i64 {
+    pub fn wake_at(&self, _sched: &mut NdsScheduler, below: usize) -> i64 {
         if self.fifo_level() < below {
             return NEVER;
         }
@@ -245,17 +245,15 @@ impl Gpu3d {
     }
 
     #[inline]
-    pub fn raise_level_irq(&mut self, irq: &mut IrqCtl) {
+    pub fn raise_level_irq(&self, irq: &mut IrqCtl) {
         match self.irq_mode {
             1 => {
                 if self.fifo_level() < 128 {
-                    irq.raise_irq(irqGxFifo);
+                    irq.raise_irq(IrqSource::GxFifo);
                 }
             }
-            2 => {
-                if self.fifo_level() == 0 {
-                    irq.raise_irq(irqGxFifo);
-                }
+            2 if self.fifo_level() == 0 => {
+                irq.raise_irq(IrqSource::GxFifo);
             }
             _ => {}
         }
@@ -290,7 +288,7 @@ impl Gpu3d {
     pub fn next_packed(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
         while self.pk_cmds != 0 {
             let c = (self.pk_cmds & 0xFF) as u8;
-            self.pk_cmds = self.pk_cmds >> 8;
+            self.pk_cmds >>= 8;
             let n = CMD_PARAMS[c as usize];
             if c == 0 || n < 0 {
                 continue;
@@ -327,7 +325,7 @@ impl Gpu3d {
         self.catch_up(sched, t);
         let geo = &self.geo;
         let running = t < self.cur_end;
-        let busy = running || self.fifo.len() > 0 || self.swap_pending || self.pk_left > 0;
+        let busy = running || !self.fifo.is_empty() || self.swap_pending || self.pk_left > 0;
         let testing = running && (0x70u8..=0x72u8).contains(&self.cur_cmd);
         let stacking = running && (0x11u8..=0x12u8).contains(&self.cur_cmd);
         (if testing { 1u32 } else { 0 })
@@ -434,7 +432,7 @@ impl Gpu3d {
         self.done_lines = n;
     }
 
-    pub fn render_reg_changing(&mut self, vram: &mut Vram, sched: &mut NdsScheduler) {
+    pub fn render_reg_changing(&mut self, vram: &mut Vram, sched: &NdsScheduler) {
         let n = self.due_lines(sched.now());
         self.draw_lines(vram, n);
         self.scratch_ok = false;
@@ -460,7 +458,7 @@ impl Gpu3d {
                 }
                 self.disp3dcnt = nv;
                 if (w & 0x1000) != 0 {
-                    self.disp3dcnt = self.disp3dcnt & !0x1000u32;
+                    self.disp3dcnt &= !0x1000u32;
                 }
                 if (w & 0x2000) != 0 {
                     self.geo.overflow = false;
@@ -529,7 +527,7 @@ impl Gpu3d {
         if self.rendered {
             self.rdlines = self.ren.rdlines;
             if self.ren.underflow {
-                self.disp3dcnt = self.disp3dcnt | 0x1000;
+                self.disp3dcnt |= 0x1000;
             }
         }
         self.rendered = false;
@@ -540,7 +538,7 @@ impl Gpu3d {
         self.gpu_idle = false;
     }
 
-    pub fn render_hd(&mut self, vram: &mut Vram) {
+    pub fn render_hd(&mut self, vram: &Vram) {
         let k = self.hd_scale;
         let exact = self.hpos.len() == self.verts.len();
         self.hd_verts.resize(self.verts.len(), Vertex::default());
@@ -594,27 +592,27 @@ impl Gpu3d {
 
 thread_local! {
     /// Scenes exported by any core in this process (never reset).
-    pub static scene_serial: Cell<u32> = const { Cell::new(0) };
+    pub static SCENE_SERIAL: Cell<u32> = const { Cell::new(0) };
     /// Texture images built by any core in this process (never reset).
-    pub static tex_serial: Cell<u32> = const { Cell::new(0) };
+    pub static TEX_SERIAL: Cell<u32> = const { Cell::new(0) };
 }
 
 impl Gpu3d {
-    pub fn export_gpu(&mut self, vram: &mut Vram, reused: bool) {
+    pub fn export_gpu(&mut self, vram: &Vram, reused: bool) {
         if self.gpu_idle {
             self.gpu_owed = true;
             return;
         }
         if !reused || self.gpu_owed {
             self.gpu_owed = false;
-            if self.gpu_tex_gen != vram.tex_gen || self.gpu_tex.len() == 0 {
+            if self.gpu_tex_gen != vram.tex_gen || self.gpu_tex.is_empty() {
                 gpuexport::slot_images(vram, &mut self.gpu_tex, &mut self.gpu_pal);
                 self.gpu_tex_gen = vram.tex_gen;
-                tex_serial.with(|s| s.set(s.get() + 1));
-                self.gpu_tex_ver = tex_serial.with(|s| s.get());
+                TEX_SERIAL.with(|s| s.set(s.get() + 1));
+                self.gpu_tex_ver = TEX_SERIAL.with(|s| s.get());
             }
-            scene_serial.with(|s| s.set(s.get() + 1));
-            self.gpu_gen = scene_serial.with(|s| s.get());
+            SCENE_SERIAL.with(|s| s.set(s.get() + 1));
+            self.gpu_gen = SCENE_SERIAL.with(|s| s.get());
             gpuexport::export_scene(
                 &mut self.gpu_last,
                 &self.polys,
@@ -627,7 +625,7 @@ impl Gpu3d {
                 self.gpu_tex_ver,
             );
         }
-        if self.gpu_last.len() == 0 {
+        if self.gpu_last.is_empty() {
             return;
         }
         if self.done_lines == 0 {
@@ -741,54 +739,6 @@ impl Gpu3d {
     }
 }
 
-/// Nim's `==` on `seq[Polygon]` (PORT: types.rs's Polygon has no PartialEq).
-fn polys_eq(a: &[Polygon], b: &[Polygon]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    for i in 0..a.len() {
-        let (x, y) = (&a[i], &b[i]);
-        if !(x.first == y.first
-            && x.count == y.count
-            && x.attr == y.attr
-            && x.tex == y.tex
-            && x.pltt == y.pltt
-            && x.ymin == y.ymin
-            && x.ymax == y.ymax
-            && x.translucent == y.translucent)
-        {
-            return false;
-        }
-    }
-    true
-}
-
-/// Nim's `==` on `seq[Vertex]` (PORT: types.rs's Vertex has no PartialEq).
-fn verts_eq(a: &[Vertex], b: &[Vertex]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    for i in 0..a.len() {
-        let (x, y) = (&a[i], &b[i]);
-        if !(x.x == y.x
-            && x.y == y.y
-            && x.z == y.z
-            && x.w == y.w
-            && x.r == y.r
-            && x.g == y.g
-            && x.b == y.b
-            && x.s == y.s
-            && x.t == y.t
-            && x.sx == y.sx
-            && x.sy == y.sy
-            && x.z24 == y.z24)
-        {
-            return false;
-        }
-    }
-    true
-}
-
 impl Gpu3d {
     pub fn render_frame(&mut self, vram: &mut Vram) {
         if self.reuse_ok
@@ -798,8 +748,8 @@ impl Gpu3d {
             && self.last_param == self.ren_param
             && self.last_regs == self.ren.regs
             && (self.last_is_cur
-                || (polys_eq(&self.last_polys, &self.polys)
-                    && verts_eq(&self.last_verts, &self.verts)
+                || (self.last_polys == self.polys
+                    && self.last_verts == self.verts
                     && ((self.hd_scale <= 1 && !self.gpu_on) || self.last_hpos == self.hpos)))
             && (self.px_ok || !self.drawing_dots())
         {
@@ -810,7 +760,6 @@ impl Gpu3d {
             }
             return;
         }
-        // PORT: dropped when defined(nds_noraster) (the 1x frame left undrawn).
         if self.drawing_dots() {
             render::render_frame(
                 &mut self.ren,
@@ -828,7 +777,6 @@ impl Gpu3d {
             } else {
                 render::render_costs(&mut self.ren, vram, &self.polys, &self.verts, self.disp3dcnt, self.ren_param);
             }
-            // PORT: dropped when defined(nds_cost_check)
             self.px_ok = false;
         }
         self.rendered = true;
@@ -848,19 +796,19 @@ impl Gpu3d {
         }
     }
 
-    pub fn render_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: usize) {
+    pub fn render_line(&mut self, vram: &mut Vram, sched: &NdsScheduler, y: usize) {
         let n = core::cmp::max(y + 1, self.due_lines(sched.now()));
         self.draw_lines(vram, n);
         let a = y * 256;
         self.line.copy_from_slice(&self.frame[a..a + 256]);
     }
 
-    pub fn touch_line(&mut self, vram: &mut Vram, sched: &mut NdsScheduler, y: usize) {
+    pub fn touch_line(&mut self, vram: &mut Vram, sched: &NdsScheduler, y: usize) {
         let n = core::cmp::max(y + 1, self.due_lines(sched.now()));
         self.draw_lines(vram, n);
     }
 
-    pub fn settle_dots(&mut self, vram: &mut Vram) {
+    pub fn settle_dots(&mut self, vram: &Vram) {
         if self.scratch_ok && !self.px_ok {
             render::render_frame(
                 &mut self.ren,

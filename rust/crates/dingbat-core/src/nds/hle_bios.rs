@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/hle_bios.nim.
 //!
-//! PORT: Nim's `[B]` procs take `n: &mut Nds` (`cpu.` -> `B::cpu(n).`) when
+//! Nim's `[B]` procs take `n: &mut Nds` (`cpu.` -> `B::cpu(n).`) when
 //! they reach the bus, `<B>(cpu)` when they only test `armv5(B)`, and `cpu`
 //! alone otherwise (see arm/cpu.rs).
 
@@ -31,7 +31,7 @@ pub fn hle_bios7_image() -> Vec<u8> {
 // ---------------------------------------------------------------------------
 // Tables (ARM7 SWIs 1Ah-1Ch), generated from formulas
 //
-// PORT: Nim computes these in `const` blocks with sin/pow/round, which Rust
+// Nim computes these in `const` blocks with sin/pow/round, which Rust
 // cannot run at compile time. The values below are Nim's own (printed from
 // the same const blocks); `tests::tables_match_formulas` recomputes them
 // from hle_bios.nim's formulas.
@@ -164,14 +164,14 @@ impl ArmCpu {
         let mut estimate = 1u32;
         let mut scaled = x;
         while scaled > estimate {
-            scaled = scaled >> 1;
-            estimate = estimate << 1;
+            scaled >>= 1;
+            estimate <<= 1;
         }
         let mut root: u32;
         let mut quotient: u32;
         loop {
             root = estimate;
-            quotient = if estimate == 0 { 1u32 } else { x / estimate };
+            quotient = x.checked_div(estimate).unwrap_or(1);
             estimate = (((estimate as u64) + (quotient as u64)) >> 1) as u32;
             if estimate >= root {
                 break;
@@ -238,7 +238,7 @@ impl Nds {
         if !B::cpu(self).src_ok::<B>(src, count << 2) {
             return;
         }
-        let bursts = ((count & !7u32) + 31) / 32;
+        let bursts = (count & !7u32).div_ceil(32);
         let mut v = B::read32(self, src);
         for i in 0u32..count {
             if !fill {
@@ -268,13 +268,12 @@ impl Nds {
         let cpu = B::cpu(self);
         let mut crc = cpu.r[0] & 0xFFFF;
         let mut a = cpu.r[1] & !1u32;
-        // PORT: Nim's local `n` (the halfword count) is `nn`; `n` is the machine.
         let nn = cpu.r[2] >> 1;
         for _ in 0u32..nn {
             let h = B::read16(self, a);
             a += 2;
             B::cpu(self).r[3] = h;
-            crc = crc ^ h;
+            crc ^= h;
             for _ in 0..16 {
                 crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xA001u32 } else { crc >> 1 };
             }
@@ -316,7 +315,7 @@ impl Nds {
             while bit < 8 {
                 let v = (b >> bit) & src_mask;
                 let e = if v != 0 || zero_flag { v + offset } else { 0u32 };
-                out_word = out_word | ((e & dst_mask) << out_bits);
+                out_word |= (e & dst_mask) << out_bits;
                 out_bits += dst_width;
                 if out_bits >= 32 {
                     B::write32(self, dst & !3u32, out_word);

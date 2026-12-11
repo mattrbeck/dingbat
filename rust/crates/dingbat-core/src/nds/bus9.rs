@@ -1,16 +1,14 @@
 //! Port of src/dingbat/nds/bus9.nim (one namespace with nds.nim's includes).
 
 use crate::nds::cpu::{arm_fixed, thumb_fixed};
+use crate::nds::nds::*;
 use crate::nds::timing::{
     BRANCH9, FILL_BIOS, FILL_MAIN, IC_ONE, NO_ADDR, PERM_PRIV_R, PERM_PRIV_W, PERM_USER_R, PERM_USER_W, WBUF_WRITE,
 };
 use crate::nds::*;
-use crate::nds::{boot::*, bus7::*, nds::*};
 use core::cmp::max;
 
 // `armv5(Arm9Bus)` is `<Arm9Bus as ArmBus>::ARMV5` (true), below.
-// PORT: forward declarations not ported.
-// PORT: dropped when defined(ndsdebug): dbg_dma_stall, dbg_gx_stall.
 
 // --- I/O ---------------------------------------------------------------
 
@@ -44,7 +42,8 @@ impl Nds {
 
 #[inline]
 pub fn io9_steady(o: u32) -> bool {
-    match o {
+    matches!(
+        o,
         0x000..=0x05C
         | 0x064..=0x06C
         | 0x0B0..=0x0EC
@@ -57,9 +56,8 @@ pub fn io9_steady(o: u32) -> bool {
         | 0x240..=0x248
         | 0x300
         | 0x304
-        | 0x1000..=0x106C => true,
-        _ => false,
-    }
+        | 0x1000..=0x106C
+    )
 }
 
 impl Nds {
@@ -163,15 +161,12 @@ impl Nds {
             }
             0x060 => self.gpu3d.write_reg(&mut self.gpu.vram, &mut self.irq9, &mut self.sched, o, v, mask),
             0x0B0..=0x0EC => {
-                let mut was = [false; 4];
-                for i in 0..4usize {
-                    was[i] = self.dma9.ch[i].enabled;
-                }
+                let was: [bool; 4] = core::array::from_fn(|i| self.dma9.ch[i].enabled);
                 self.write_reg::<Dma9Bus>(o, v, mask);
                 // a channel (re)started mid-frame waits for the next frame in mode 4
-                for i in 0..4usize {
-                    if self.dma9.ch[i].enabled && !was[i] {
-                        self.mmem_armed[i] = false;
+                for ((ch, was), armed) in self.dma9.ch.iter().zip(was).zip(&mut self.mmem_armed) {
+                    if ch.enabled && !was {
+                        *armed = false;
                     }
                 }
                 self.gx_service(false);
@@ -288,10 +283,10 @@ fn u16s_byte(p: &[u16], i: usize) -> u32 {
     ((p[i >> 1] >> ((i & 1) * 8)) & 0xFF) as u32
 }
 #[inline(always)]
-fn u16s_get<const width: isize>(p: &[u16], i: usize) -> u32 {
-    if width == 32 {
+fn u16s_get<const WIDTH: isize>(p: &[u16], i: usize) -> u32 {
+    if WIDTH == 32 {
         u16s_byte(p, i) | (u16s_byte(p, i + 1) << 8) | (u16s_byte(p, i + 2) << 16) | (u16s_byte(p, i + 3) << 24)
-    } else if width == 16 {
+    } else if WIDTH == 16 {
         u16s_byte(p, i) | (u16s_byte(p, i + 1) << 8)
     } else {
         u16s_byte(p, i)
@@ -303,12 +298,12 @@ fn u16s_set_byte(p: &mut [u16], i: usize, b: u8) {
     p[i >> 1] = (p[i >> 1] & !(0xFFu16 << sh)) | ((b as u16) << sh);
 }
 #[inline(always)]
-fn u16s_put<const width: isize>(p: &mut [u16], i: usize, v: u32) {
+fn u16s_put<const WIDTH: isize>(p: &mut [u16], i: usize, v: u32) {
     u16s_set_byte(p, i, v as u8);
-    if width >= 16 {
+    if WIDTH >= 16 {
         u16s_set_byte(p, i + 1, (v >> 8) as u8);
     }
-    if width == 32 {
+    if WIDTH == 32 {
         u16s_set_byte(p, i + 2, (v >> 16) as u8);
         u16s_set_byte(p, i + 3, (v >> 24) as u8);
     }
@@ -318,9 +313,9 @@ fn u16s_put<const width: isize>(p: &mut [u16], i: usize, v: u32) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum PuAccess {
-    paExec,
-    paRead,
-    paWrite,
+    Exec,
+    Read,
+    Write,
 }
 
 // --- ARM9 data cache contents (timing.nim DcLine) ------------------------
@@ -421,7 +416,7 @@ impl Nds {
             self.tm.shadows -= 1;
             self.tm.page_apart[(line1 - 1) as usize >> 7] -= 1;
         }
-        self.tm.slot_of[(line1 - 1) as usize] = self.tm.slot_of[(line1 - 1) as usize] & 0xFF00u16;
+        self.tm.slot_of[(line1 - 1) as usize] &= 0xFF00u16;
         self.tm.dline[s] = DcLine::default();
     }
 
@@ -458,22 +453,22 @@ impl Nds {
         }
     }
 
-    pub fn dc_mem_read<const width: isize>(&mut self, i: usize) -> u32 {
+    pub fn dc_mem_read<const WIDTH: isize>(&self, i: usize) -> u32 {
         let slot1 = self.dc_slot1(i >> 5);
         if slot1 != 0 && self.tm.dline[slot1 - 1].shadowed {
             let j = i & 31;
             let r = &self.tm.dline[slot1 - 1].ram;
-            if width == 32 {
+            if WIDTH == 32 {
                 (r[j] as u32) | ((r[j + 1] as u32) << 8) | ((r[j + 2] as u32) << 16) | ((r[j + 3] as u32) << 24)
-            } else if width == 16 {
+            } else if WIDTH == 16 {
                 (r[j] as u32) | ((r[j + 1] as u32) << 8)
             } else {
                 r[j] as u32
             }
         } else {
-            if width == 32 {
+            if WIDTH == 32 {
                 rd32(&self.main_ram, i)
-            } else if width == 16 {
+            } else if WIDTH == 16 {
                 rd16(&self.main_ram, i)
             } else {
                 self.main_ram[i] as u32
@@ -484,19 +479,19 @@ impl Nds {
 
 /// Nim's local `put` template: `v`'s low `width` bits at `b[o..]`.
 #[inline(always)]
-fn dc_put<const width: isize>(b: &mut [u8], o: usize, v: u32) {
+fn dc_put<const WIDTH: isize>(b: &mut [u8], o: usize, v: u32) {
     b[o] = v as u8;
-    if width >= 16 {
+    if WIDTH >= 16 {
         b[o + 1] = (v >> 8) as u8;
     }
-    if width == 32 {
+    if WIDTH == 32 {
         b[o + 2] = (v >> 16) as u8;
         b[o + 3] = (v >> 24) as u8;
     }
 }
 
 impl Nds {
-    pub fn dc_write<const width: isize>(&mut self, i: usize, v: u32, through: bool, write_back: bool) {
+    pub fn dc_write<const WIDTH: isize>(&mut self, i: usize, v: u32, through: bool, write_back: bool) {
         let slot = self.dc_slot1(i >> 5) - 1;
         let s = slot;
         let cpu = i; // `cpu`: main_ram at i
@@ -506,16 +501,16 @@ impl Nds {
                     self.dc_shadow(slot);
                     self.tm.dline[s].dirty = true;
                 }
-                dc_put::<width>(&mut self.main_ram, cpu, v);
+                dc_put::<WIDTH>(&mut self.main_ram, cpu, v);
             } else {
-                dc_put::<width>(&mut self.main_ram, cpu, v);
+                dc_put::<WIDTH>(&mut self.main_ram, cpu, v);
                 if self.tm.dline[s].shadowed {
-                    dc_put::<width>(&mut self.tm.dline[s].ram, i & 31, v);
+                    dc_put::<WIDTH>(&mut self.tm.dline[s].ram, i & 31, v);
                 }
             }
         } else {
             self.dc_shadow(slot);
-            dc_put::<width>(&mut self.tm.dline[s].ram, i & 31, v);
+            dc_put::<WIDTH>(&mut self.tm.dline[s].ram, i & 31, v);
         }
     }
 
@@ -539,11 +534,11 @@ impl Nds {
     }
 
     #[inline(always)]
-    pub fn charge9<const width: isize>(&mut self, a: u32, write: bool) {
+    pub fn charge9<const WIDTH: isize>(&mut self, a: u32, write: bool) {
         if self.dma9.dma_access {
             return;
         }
-        let seq = a == self.last_data9 + (if width == 32 { 4u32 } else { 2u32 });
+        let seq = a == self.last_data9 + (if WIDTH == 32 { 4u32 } else { 2u32 });
         self.last_data9 = a;
         let top = a >> 24;
         if self.tm.dc_on && self.tm.data_cachable(a) {
@@ -552,7 +547,7 @@ impl Nds {
                     let c = (if self.tm.data_buffered(a) {
                         WBUF_WRITE
                     } else {
-                        timing::data9(top, width, seq, &self.slot9_t)
+                        timing::data9(top, WIDTH, seq, &self.slot9_t)
                     }) - self.overlap9(a);
                     self.wait9 += c;
                 }
@@ -569,7 +564,7 @@ impl Nds {
             self.wait9 += c;
             return;
         }
-        let c = timing::data9(top, width, seq, &self.slot9_t) - self.overlap9(a);
+        let c = timing::data9(top, WIDTH, seq, &self.slot9_t) - self.overlap9(a);
         self.wait9 += c;
     }
 
@@ -585,14 +580,14 @@ impl Nds {
     pub fn pu_refuse9(&mut self, a: u32, kind: PuAccess, key: u32) -> bool {
         let priv_ = (key & 0x8000_0000u32) == 0;
         let need = match kind {
-            PuAccess::paWrite => {
+            PuAccess::Write => {
                 if priv_ {
                     PERM_PRIV_W
                 } else {
                     PERM_USER_W
                 }
             }
-            _ => {
+            PuAccess::Exec | PuAccess::Read => {
                 if priv_ {
                     PERM_PRIV_R
                 } else {
@@ -600,29 +595,29 @@ impl Nds {
                 }
             }
         };
-        if self.tm.allowed(&self.cp15, a, need, kind == PuAccess::paExec) {
+        if self.tm.allowed(&self.cp15, a, need, kind == PuAccess::Exec) {
             self.pu_ok[kind as usize] = key;
             return false;
         }
         if self.dma9.dma_access {
             return false;
         }
-        self.arm9.abort = if kind == PuAccess::paExec { cpu::ABORT_PREFETCH } else { cpu::ABORT_DATA };
+        self.arm9.abort = if kind == PuAccess::Exec { cpu::ABORT_PREFETCH } else { cpu::ABORT_DATA };
         true
     }
 
     /// `kind`: a `PuAccess` as an integer.
     #[inline(always)]
-    pub fn pu_check9<const kind: isize>(&mut self, a: u32) -> bool {
+    pub fn pu_check9<const KIND: isize>(&mut self, a: u32) -> bool {
         let user = (self.arm9.cpsr & 0x1F) == 0x10 && !self.arm9.bank_xfer;
         let key = (a >> 12) | (if user { 0x8000_0000u32 } else { 0u32 });
-        if key == self.pu_ok[kind as usize] {
+        if key == self.pu_ok[KIND as usize] {
             false
         } else {
-            let access = match kind {
-                0 => PuAccess::paExec,
-                1 => PuAccess::paRead,
-                _ => PuAccess::paWrite,
+            let access = match KIND {
+                0 => PuAccess::Exec,
+                1 => PuAccess::Read,
+                _ => PuAccess::Write,
             };
             self.pu_refuse9(a, access, key)
         }
@@ -638,11 +633,11 @@ impl Nds {
                 return; // (a miss in an entered page)
             }
         }
-        let mut e = DtlbEntry { tag: a >> 12, kind: kind, base: HOST_NIL };
+        let mut e = DtlbEntry { tag: a >> 12, kind, base: HOST_NIL };
         if kind == DT_DTCM {
-            e.base = HostPtr { mem: nmDtcm, off: (a - self.cp15.dtcm_base) & 0x3000 };
+            e.base = HostPtr { mem: NdsMem::Dtcm, off: (a - self.cp15.dtcm_base) & 0x3000 };
         } else {
-            e.base = HostPtr { mem: nmMainRam, off: a & 0x3FF000 };
+            e.base = HostPtr { mem: NdsMem::MainRam, off: a & 0x3FF000 };
         }
         let li = (i as u16) | (if write { 0x8000u16 } else { 0u16 });
         if (kind & 3) == DT_MAIN || ((kind & 3) == DT_UNC && self.tm.data_cachable(a)) {
@@ -671,21 +666,21 @@ impl Nds {
     /// The CPU's read9 past the data TLB, out of line: inlined into
     /// Arm9Bus::read32 and kin it made their TLB hits pay its whole frame.
     #[inline(never)]
-    pub fn read9_cpu<const width: isize>(&mut self, a: u32) -> u32 {
-        self.read9::<width, true, true>(a)
+    pub fn read9_cpu<const WIDTH: isize>(&mut self, a: u32) -> u32 {
+        self.read9::<WIDTH, true, true>(a)
     }
 
     #[inline(never)]
-    pub fn write9_cpu<const width: isize>(&mut self, a: u32, v: u32) {
-        self.write9::<width, true, true>(a, v)
+    pub fn write9_cpu<const WIDTH: isize>(&mut self, a: u32, v: u32) {
+        self.write9::<WIDTH, true, true>(a, v)
     }
 
-    pub fn read9<const width: isize, const timed: bool, const cpu: bool>(&mut self, a: u32) -> u32 {
+    pub fn read9<const WIDTH: isize, const TIMED: bool, const CPU: bool>(&mut self, a: u32) -> u32 {
         macro_rules! rd {
             ($s:expr, $i:expr) => {
-                if width == 32 {
+                if WIDTH == 32 {
                     rd32(&$s, $i)
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     rd16(&$s, $i)
                 } else {
                     $s[($i) as usize] as u32
@@ -693,7 +688,7 @@ impl Nds {
             };
         }
         if self.in_itcm(a, false) {
-            if timed {
+            if TIMED {
                 if self.pu_check9::<1>(a) {
                     return 0;
                 }
@@ -702,24 +697,24 @@ impl Nds {
             return rd!(self.itcm, (a & 0x7FFF) as usize);
         }
         if self.in_dtcm(a, false) {
-            if cpu {
+            if CPU {
                 self.dtlb_fill9(a, false, DT_DTCM);
             }
-            if timed {
+            if TIMED {
                 self.charge9_tcm(a, false);
             }
             let i = ((a - self.cp15.dtcm_base) & 0x3FFF) as usize;
             return rd!(self.dtcm, i);
         }
-        if timed {
+        if TIMED {
             if (a >> 24) != 0x02 && self.pu_check9::<1>(a) {
                 return 0;
             }
-            self.charge9::<width>(a, false);
+            self.charge9::<WIDTH>(a, false);
         }
         match a >> 24 {
             0x02 => {
-                if cpu {
+                if CPU {
                     if self.tm.dc_on && self.tm.data_cachable(a) {
                         self.dtlb_fill9(a, false, DT_MAIN);
                     } else if self.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] == 0 {
@@ -728,7 +723,7 @@ impl Nds {
                 }
                 let i = (a & 0x3FFFFF) as usize;
                 if self.dc_apart(i) && !self.dc_hit(a, self.dc_slot1(i >> 5) - 1) {
-                    self.dc_mem_read::<width>(i)
+                    self.dc_mem_read::<WIDTH>(i)
                 } else {
                     rd!(self.main_ram, i)
                 }
@@ -740,9 +735,9 @@ impl Nds {
             }
             0x04 => {
                 self.sync9();
-                self.arm9.attn = true; // a read side effect may raise an IRQ (arm/cpu.nim run)
-                if cpu {
-                    self.dev9 = true; // a device: what an event may change (arm/cpu.nim loop_edge)
+                self.arm9.attn = true; // a read side effect may raise an IRQ (arm/CPU.nim run)
+                if CPU {
+                    self.dev9 = true; // a device: what an event may change (arm/CPU.nim loop_edge)
                 }
                 let w = self.io9_read(a & !3u32);
                 let o = a & 0x00FF_FFFCu32;
@@ -754,55 +749,53 @@ impl Nds {
                         self.idle_epoch9 += 1;
                     }
                 }
-                // PORT: dropped when defined(ndsdebug) (iolog)
-                if width == 32 {
+                if WIDTH == 32 {
                     w
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     (w >> ((a & 2) * 8)) & 0xFFFF
                 } else {
                     (w >> ((a & 3) * 8)) & 0xFF
                 }
             }
             0x05 => {
-                if cpu {
+                if CPU {
                     self.dev9 = true;
                 }
                 if !self.pal_oam_on(a) {
                     return 0;
                 }
                 let i = (a & 0x7FF) as usize;
-                u16s_get::<width>(&self.gpu.palette, i)
+                u16s_get::<WIDTH>(&self.gpu.palette, i)
             }
             0x06 => {
-                if cpu {
+                if CPU {
                     self.dev9 = true;
                 }
                 let mut off: usize = 0;
                 let r = vram::arm9_region(a, &mut off);
-                // PORT: dropped when defined(nds_cap_survey)
-                if width == 32 {
+                if WIDTH == 32 {
                     self.gpu.vram.read32(r, off)
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     self.gpu.vram.read16(r, off) as u32
                 } else {
                     self.gpu.vram.read8(r, off) as u32
                 }
             }
             0x07 => {
-                if cpu {
+                if CPU {
                     self.dev9 = true;
                 }
                 if !self.pal_oam_on(a) {
                     return 0;
                 }
                 let i = (a & 0x7FF) as usize;
-                u16s_get::<width>(&self.gpu.oam, i)
+                u16s_get::<WIDTH>(&self.gpu.oam, i)
             }
-            0x08 | 0x09 | 0x0A => {
-                if cpu {
+            0x08..=0x0A => {
+                if CPU {
                     self.dev9 = true;
                 }
-                self.slot2_read::<width>(a, true)
+                self.slot2_read::<WIDTH>(a, true)
             }
             0xFF => {
                 if a >= 0xFFFF0000u32 {
@@ -818,18 +811,17 @@ impl Nds {
         }
     }
 
-    pub fn write9<const width: isize, const timed: bool, const cpu: bool>(&mut self, a: u32, v: u32) {
-        // PORT: dropped watch_write (ndsdebug) and when defined(nds_cap_survey)
+    pub fn write9<const WIDTH: isize, const TIMED: bool, const CPU: bool>(&mut self, a: u32, v: u32) {
         // RAM: only a store that changes memory can end a polling loop
         macro_rules! wr {
             ($s:expr, $i:expr, $ep:expr) => {{
                 let p = ($i) as usize;
-                if width == 32 {
+                if WIDTH == 32 {
                     if ld32(&$s, p) != v {
                         $ep += 1;
                         st32(&mut $s, p, v);
                     }
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     if ld16(&$s, p) != v as u16 {
                         $ep += 1;
                         st16(&mut $s, p, v as u16);
@@ -843,7 +835,7 @@ impl Nds {
             }};
         }
         if self.in_itcm(a, true) {
-            if timed {
+            if TIMED {
                 if self.pu_check9::<2>(a) {
                     return;
                 }
@@ -853,28 +845,28 @@ impl Nds {
             return;
         }
         if self.in_dtcm(a, true) {
-            if cpu {
+            if CPU {
                 self.dtlb_fill9(a, true, DT_DTCM);
             }
-            if timed {
+            if TIMED {
                 self.charge9_tcm(a, false);
             }
             let i = ((a - self.cp15.dtcm_base) & 0x3FFF) as usize;
             wr!(self.dtcm, i, self.idle_epoch9);
             return;
         }
-        if timed {
+        if TIMED {
             if (a >> 24) != 0x02 && self.pu_check9::<2>(a) {
                 return;
             }
-            self.charge9::<width>(a, true);
+            self.charge9::<WIDTH>(a, true);
         }
         if (a >> 24) - 2 >= 2 {
             self.idle_epoch += 1; // I/O, VRAM, palette, OAM, slot 2
         }
         match a >> 24 {
             0x02 => {
-                if cpu {
+                if CPU {
                     let kind = (if self.tm.dc_on && self.tm.data_cachable(a) { DT_MAIN } else { DT_UNC })
                         | (if self.tm.data_buffered(a) { DT_BUF } else { 0u32 });
                     self.dtlb_fill9(a, true, kind);
@@ -894,7 +886,7 @@ impl Nds {
                     if held >= IC_ONE && !(through && write_back) {
                         self.ic_keep(i >> 5);
                     }
-                    self.dc_write::<width>(i, v, through, write_back);
+                    self.dc_write::<WIDTH>(i, v, through, write_back);
                     self.idle_epoch += 1; // a cached store: either side may change (perf.md)
                 }
             }
@@ -907,19 +899,18 @@ impl Nds {
             }
             0x04 => {
                 let sh = (a & 3) * 8;
-                let mask = if width == 32 {
+                let mask = if WIDTH == 32 {
                     0xFFFF_FFFFu32
-                } else if width == 16 {
+                } else if WIDTH == 16 {
                     0xFFFFu32 << sh
                 } else {
                     0xFFu32 << sh
                 };
-                // PORT: dropped when defined(ndsdebug) (iolog)
-                self.arm9.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/cpu.nim run)
+                self.arm9.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/CPU.nim run)
                 self.io9_write(a & !3u32, v << sh, mask);
             }
             0x05 | 0x07 => {
-                if width != 8 {
+                if WIDTH != 8 {
                     if !self.pal_oam_on(a) {
                         return;
                     }
@@ -929,20 +920,20 @@ impl Nds {
                     // the lines of the OBJs it moves
                     let is_a = (a & 0x400) == 0;
                     if (a >> 24) == 7 {
-                        let k = ((i & 0x3FF) >> 1);
+                        let k = (i & 0x3FF) >> 1;
                         let (e, oam) = if is_a {
                             (&mut self.gpu.engine_a, &mut self.gpu.oam[..512])
                         } else {
                             (&mut self.gpu.engine_b, &mut self.gpu.oam[512..])
                         };
                         e.oam_store(oam, k, v as u16);
-                        if width == 32 {
+                        if WIDTH == 32 {
                             e.oam_store(oam, k + 1, (v >> 16) as u16);
                         }
                     } else {
                         let e = if is_a { &mut self.gpu.engine_a } else { &mut self.gpu.engine_b };
                         let p = &mut self.gpu.palette;
-                        if width == 32 {
+                        if WIDTH == 32 {
                             if u16s_get::<32>(p, i) != v {
                                 u16s_put::<32>(p, i, v);
                                 e.mem_gen += 1;
@@ -957,17 +948,17 @@ impl Nds {
                 }
             }
             0x06 => {
-                if width != 8 {
+                if WIDTH != 8 {
                     let mut off: usize = 0;
                     let r = vram::arm9_region(a, &mut off);
-                    if width == 32 {
+                    if WIDTH == 32 {
                         self.gpu.vram.write32(r, off, v);
                     } else {
                         self.gpu.vram.write16(r, off, v as u16);
                     }
                 }
             }
-            0x08 | 0x09 | 0x0A => self.slot2_write::<width>(a, v, true),
+            0x08..=0x0A => self.slot2_write::<WIDTH>(a, v, true),
             _ => self.note_unmapped("arm9", a, true),
         }
     }
@@ -998,13 +989,13 @@ impl Nds {
     }
 
     #[inline(never)]
-    pub fn ic_code<const width: isize>(&mut self, a: u32) -> u32 {
+    pub fn ic_code<const WIDTH: isize>(&mut self, a: u32) -> u32 {
         if self.tm.ic_on && self.tm.code_cachable(a) {
             let slot = self.tm.icache.find_slot(a);
             if slot >= 0 && self.tm.iline[slot as usize].kept {
                 let j = (a & 31) as usize;
                 let c = &self.tm.iline[slot as usize].code;
-                if width == 32 {
+                if WIDTH == 32 {
                     return (c[j] as u32)
                         | ((c[j + 1] as u32) << 8)
                         | ((c[j + 2] as u32) << 16)
@@ -1015,19 +1006,19 @@ impl Nds {
             }
         }
         if (a >> 24) == 0x02 {
-            self.dc_mem_read::<width>((a & 0x3FFFFF) as usize)
+            self.dc_mem_read::<WIDTH>((a & 0x3FFFFF) as usize)
         } else {
-            self.read9::<width, false, false>(a)
+            self.read9::<WIDTH, false, false>(a)
         }
     }
 
     // --- CPU mixins --------------------------------------------------------
 
     #[inline]
-    pub fn fetch_cost9<const size: u32>(&mut self, a: u32) -> bool {
+    pub fn fetch_cost9<const SIZE: u32>(&mut self, a: u32) -> bool {
         self.last_data9 = NO_ADDR;
         let w = a & !3u32;
-        let sequential = a == self.last_pc9 + size;
+        let sequential = a == self.last_pc9 + SIZE;
         // a backward branch's target: a loop head (arm/cpu.nim loop_edge)
         if !sequential && a <= self.last_pc9 {
             if self.arm9.wl_cold > 0 {
@@ -1141,7 +1132,7 @@ macro_rules! dtlb_write9 {
 
 impl Nds {
     #[inline(never)]
-    pub fn line_clean9(&mut self, a: u32) -> bool {
+    pub fn line_clean9(&self, a: u32) -> bool {
         let line = ((a & 0x3FFFFF) >> 5) as usize;
         let ds = self.dc_slot1(line);
         if ds != 0 && self.tm.dline[ds - 1].shadowed {
@@ -1155,15 +1146,15 @@ impl Nds {
         self.fline9 = NO_PAGE;
         self.fitcm9 = self.cp15.itcm_enabled && a < self.cp15.itcm_size;
         if self.fitcm9 {
-            self.fptr9 = HostPtr { mem: nmItcm, off: a & 0x7FE0 };
+            self.fptr9 = HostPtr { mem: NdsMem::Itcm, off: a & 0x7FE0 };
         } else if self.tm.ic_on && self.tm.code_cachable(a) {
             if (a >> 24) == 0x02 {
                 if self.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] != 0 && !self.line_clean9(a) {
                     return;
                 }
-                self.fptr9 = HostPtr { mem: nmMainRam, off: a & 0x3FFFE0 };
+                self.fptr9 = HostPtr { mem: NdsMem::MainRam, off: a & 0x3FFFE0 };
             } else if a >= 0xFFFF0000u32 {
-                self.fptr9 = HostPtr { mem: nmBios9, off: a & 0xFE0 };
+                self.fptr9 = HostPtr { mem: NdsMem::Bios9, off: a & 0xFE0 };
             } else {
                 return;
             }
@@ -1174,27 +1165,27 @@ impl Nds {
     }
 
     #[inline(never)]
-    pub fn fetch_slow9<const size: u32>(&mut self, a: u32) -> u32 {
+    pub fn fetch_slow9<const SIZE: u32>(&mut self, a: u32) -> u32 {
         macro_rules! rd {
             ($s:expr, $i:expr) => {
-                if size == 4 { rd32(&$s, $i) } else { rd16(&$s, $i) }
+                if SIZE == 4 { rd32(&$s, $i) } else { rd16(&$s, $i) }
             };
         }
         self.fline9 = NO_PAGE;
-        if self.fetch_cost9::<size>(a) {
+        if self.fetch_cost9::<SIZE>(a) {
             return 0;
         }
         self.fetch_line9(a);
         if self.cp15.itcm_enabled && a < self.cp15.itcm_size {
             return rd!(self.itcm, (a & 0x7FFF) as usize);
         }
-        // PORT: `ic_code(a, int(size) * 8)`: the width as a branch (no const
+        // `ic_code(a, int(SIZE) * 8)`: the width as a branch (no const
         // arithmetic on generic parameters).
         if (a >> 24) == 0x02 {
             // code reads memory, not the data cache, or a line the instruction
             // cache kept (either makes the page `apart`)
             if self.tm.page_apart[((a & 0x3FFFFF) >> 12) as usize] != 0 {
-                return if size == 4 { self.ic_code::<32>(a) } else { self.ic_code::<16>(a) };
+                return if SIZE == 4 { self.ic_code::<32>(a) } else { self.ic_code::<16>(a) };
             }
             return rd!(self.main_ram, (a & 0x3FFFFF) as usize);
         }
@@ -1202,18 +1193,18 @@ impl Nds {
             return rd!(self.bios9, (a & 0xFFF) as usize);
         }
         self.dev9 = true; // code in shared WRAM or a device (VRAM, ...)
-        if size == 4 { self.ic_code::<32>(a) } else { self.ic_code::<16>(a) }
+        if SIZE == 4 { self.ic_code::<32>(a) } else { self.ic_code::<16>(a) }
     }
 
     #[inline(always)]
-    pub fn fetch_fast9<const size: u32>(&self, a: u32) -> bool {
-        (a >> 5) == self.fline9 && a == self.last_pc9 + size
+    pub fn fetch_fast9<const SIZE: u32>(&self, a: u32) -> bool {
+        (a >> 5) == self.fline9 && a == self.last_pc9 + SIZE
     }
 
     #[inline(always)]
-    pub fn fetch_next9<const size: u32>(&mut self, a: u32) -> bool {
+    pub fn fetch_next9<const SIZE: u32>(&mut self, a: u32) -> bool {
         (a >> 5) == self.fline9 + 1
-            && a == self.last_pc9 + size
+            && a == self.last_pc9 + SIZE
             && (a & 0xFFFu32) != 0
             && (self.fitcm9
                 || (self.tm.icache.hit_line(a)
@@ -1286,7 +1277,6 @@ impl DmaBus for Dma9Bus {
         n.write9::<32, true, false>(a, v);
     }
     fn dma_stall(n: &mut Nds, cycles: i64) {
-        // PORT: dropped when defined(ndsdebug) (dbg_dma_stall)
         n.arm9.cycles = max(n.arm9.cycles, n.sched.now) + cycles;
         n.idle_epoch += 1; // the CPU's clock moved (arm/cpu.nim loop_edge)
     }

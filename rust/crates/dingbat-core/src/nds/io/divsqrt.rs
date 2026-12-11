@@ -1,6 +1,4 @@
 //! Port of src/dingbat/nds/io/divsqrt.nim.
-//!
-//! PORT: the `sched` cursor is a parameter.
 
 use crate::nds::*;
 
@@ -13,12 +11,12 @@ pub fn new_divsqrt() -> DivSqrt {
 }
 
 impl DivSqrt {
-    pub fn compute_div(&mut self, sched: &mut NdsScheduler) {
+    pub fn compute_div(&mut self, sched: &NdsScheduler) {
         let mode = self.divcnt & 3;
         self.div_done = sched.now + (if mode == 0 { DIV32_CYCLES } else { DIV64_CYCLES });
-        self.divcnt = self.divcnt & !0x4000u32;
+        self.divcnt &= !0x4000u32;
         if self.denom == 0 {
-            self.divcnt = self.divcnt | 0x4000; // DIV0: the full 64-bit denom
+            self.divcnt |= 0x4000; // DIV0: the full 64-bit denom
         }
         if mode == 0 {
             // 32/32: results sign-expanded; an overflow (div0, -MAX/-1) inverts the
@@ -66,28 +64,28 @@ pub fn isqrt(v: u64) -> u32 {
     let mut root = 0u64;
     let mut bit = 1u64 << 62;
     while bit > rem {
-        bit = bit >> 2;
+        bit >>= 2;
     }
     while bit != 0 {
         if rem >= root + bit {
             rem -= root + bit;
             root = (root >> 1) + bit;
         } else {
-            root = root >> 1;
+            root >>= 1;
         }
-        bit = bit >> 2;
+        bit >>= 2;
     }
     root as u32
 }
 
 impl DivSqrt {
-    pub fn compute_sqrt(&mut self, sched: &mut NdsScheduler) {
+    pub fn compute_sqrt(&mut self, sched: &NdsScheduler) {
         self.sqrt_done = sched.now + SQRT_CYCLES;
         let v = if (self.sqrtcnt & 1) != 0 { self.sqrt_param } else { self.sqrt_param & 0xFFFF_FFFFu64 };
         self.sqrt_result = isqrt(v);
     }
 
-    pub fn read_reg(&self, sched: &mut NdsScheduler, offset: u32) -> u32 {
+    pub fn read_reg(&self, sched: &NdsScheduler, offset: u32) -> u32 {
         match offset {
             0x280 => self.divcnt | (if sched.now < self.div_done { 0x8000u32 } else { 0 }),
             0x290 => self.numer as u64 as u32,

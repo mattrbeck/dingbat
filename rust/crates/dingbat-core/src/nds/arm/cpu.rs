@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/arm/cpu.nim.
 //!
-//! PORT: Nim's `ArmCpu[B]` procs become, by what they use: `fn f<B:
+//! Nim's `ArmCpu[B]` procs become, by what they use: `fn f<B:
 //! ArmBus>(n: &mut Nds, ..)` when they reach the bus (directly or through a
 //! callee; `cpu.` -> `B::cpu(n).`), `fn f<B: ArmBus>(cpu: &mut ArmCpu, ..)`
 //! when they only test `armv5(B)`, and `fn f(cpu: &mut ArmCpu, ..)` (`&ArmCpu`
@@ -36,7 +36,7 @@ pub fn bank_of(mode: u32) -> usize {
 }
 
 pub fn new_arm_cpu(base_cycles: i64) -> ArmCpu {
-    let mut result = ArmCpu { base_cycles: base_cycles, ..ArmCpu::default() };
+    let mut result = ArmCpu { base_cycles, ..ArmCpu::default() };
     result.cpsr = (mSVC as u32) | FLAG_I | FLAG_F;
     result
 }
@@ -116,10 +116,10 @@ impl ArmCpu {
     pub fn jump_interwork(&mut self, target: u32) {
         // BX semantics: bit 0 selects Thumb.
         if (target & 1) != 0 {
-            self.cpsr = self.cpsr | FLAG_T;
+            self.cpsr |= FLAG_T;
             self.next_pc = target & !1u32;
         } else {
-            self.cpsr = self.cpsr & !FLAG_T;
+            self.cpsr &= !FLAG_T;
             self.next_pc = target & !3u32;
         }
     }
@@ -143,7 +143,7 @@ impl ArmCpu {
         self.r[14] = lr;
         self.cpsr = (self.cpsr & !FLAG_T) | FLAG_I;
         if mode == mFIQ {
-            self.cpsr = self.cpsr | FLAG_F;
+            self.cpsr |= FLAG_F;
         }
         self.next_pc = self.vector_base + vector;
     }
@@ -156,7 +156,6 @@ impl ArmCpu {
     }
 
     pub fn undefined_instr(&mut self) {
-        // PORT: `when defined(ndstrace) or not defined(release)` -> debug_assertions
         if cfg!(debug_assertions) {
             eprintln!(
                 "nds cpu: undefined instruction at 0x{:08X}{}",
@@ -278,7 +277,7 @@ impl ArmCpu {
                     return value << amount;
                 }
                 *carry = if amount == 32 { (value & 1) != 0 } else { false };
-                return 0;
+                0
             }
             1 => {
                 // LSR
@@ -294,7 +293,7 @@ impl ArmCpu {
                     return value >> amt;
                 }
                 *carry = if amt == 32 { (value >> 31) != 0 } else { false };
-                return 0;
+                0
             }
             2 => {
                 // ASR
@@ -310,7 +309,7 @@ impl ArmCpu {
                     return ((value as i32) >> amt) as u32;
                 }
                 *carry = (value >> 31) != 0;
-                return if *carry { 0xFFFF_FFFFu32 } else { 0 };
+                if *carry { 0xFFFF_FFFFu32 } else { 0 }
             }
             _ => {
                 // ROR / RRX
@@ -461,24 +460,24 @@ impl ArmCpu {
         } else {
             self.r[(instr & 0xF) as usize]
         };
-        value = value | 0x10;
+        value |= 0x10;
         let mut mask = 0u32;
         if (instr & (1u32 << 19)) != 0 {
-            mask = mask | 0xFF00_0000u32;
+            mask |= 0xFF00_0000u32;
         }
         if (instr & (1u32 << 16)) != 0 {
-            mask = mask | 0x0000_00FFu32;
+            mask |= 0x0000_00FFu32;
         }
-        mask = mask & psr_bits;
+        mask &= psr_bits;
         if (instr & (1u32 << 22)) != 0 {
             if bank_of(self.cpsr) != 0 {
                 self.spsr = (self.spsr & !mask) | (value & mask);
             }
         } else {
             if self.mode() == (mUSR as u32) {
-                mask = mask & 0xFF00_0000u32;
+                mask &= 0xFF00_0000u32;
             }
-            mask = mask & !FLAG_T;
+            mask &= !FLAG_T;
             let v = (self.cpsr & !mask) | (value & mask);
             self.set_cpsr(v);
         }
@@ -525,7 +524,7 @@ impl ArmCpu {
                     self.set_nz(res);
                 }
             }
-            4 | 5 | 6 | 7 => {
+            4..=7 => {
                 // UMULL UMLAL SMULL SMLAL (rd = hi, rn = lo)
                 let signed = (instr & (1u32 << 22)) != 0;
                 let mut res: u64 = if signed {
@@ -611,20 +610,13 @@ impl Nds {
         let load = (instr & (1u32 << 20)) != 0;
         let rn = ((instr >> 16) & 0xF) as usize;
         let rd = ((instr >> 12) & 0xF) as usize;
-        let offset: u32;
-        if (instr & (1u32 << 25)) != 0 {
+        let offset: u32 = if (instr & (1u32 << 25)) != 0 {
             let cpu = B::cpu(self);
             let mut carry = cpu.flag(FLAG_C);
-            offset = cpu.shift_value(
-                (instr >> 5) & 3,
-                cpu.r[(instr & 0xF) as usize],
-                (instr >> 7) & 0x1F,
-                false,
-                &mut carry,
-            );
+            cpu.shift_value((instr >> 5) & 3, cpu.r[(instr & 0xF) as usize], (instr >> 7) & 0x1F, false, &mut carry)
         } else {
-            offset = instr & 0xFFF;
-        }
+            instr & 0xFFF
+        };
         let base = B::cpu(self).r[rn];
         let offset_addr = if u { base + offset } else { base - offset };
         let a = if p { offset_addr } else { base };
@@ -743,7 +735,7 @@ impl Nds {
                         let v0 = B::cpu(self).r[rd];
                         B::write32(self, a & !3u32, v0);
                         let cpu = B::cpu(self);
-                        let v1 = if rd + 1 == 15 { cpu.cur_pc + 12 } else { cpu.r[(rd + 1)] };
+                        let v1 = if rd + 1 == 15 { cpu.cur_pc + 12 } else { cpu.r[rd + 1] };
                         B::write32(self, (a + 4) & !3u32, v1);
                         if wb {
                             B::cpu(self).r[rn] = offset_addr;
@@ -840,10 +832,8 @@ impl Nds {
                 if (list & (1u32 << i)) != 0 {
                     let cpu = B::cpu(self);
                     let mut v = if i == 15 { cpu.cur_pc + 12 } else { cpu.r[i] };
-                    if !B::ARMV5 {
-                        if i == rn && w && first_bit != rn_bit {
-                            v = new_base;
-                        }
+                    if !B::ARMV5 && i == rn && w && first_bit != rn_bit {
+                        v = new_base;
                     }
                     B::write32(self, a & !3u32, v);
                     a += 4;
@@ -875,7 +865,7 @@ impl ArmCpu {
     pub fn arm_blx_imm(&mut self, instr: u32) {
         let offset = ((((instr << 8) as i32) >> 6) as u32) | ((instr >> 23) & 2);
         self.r[14] = self.cur_pc + 4;
-        self.cpsr = self.cpsr | FLAG_T;
+        self.cpsr |= FLAG_T;
         self.next_pc = self.cur_pc + 8 + offset;
     }
 
@@ -901,11 +891,11 @@ impl ArmCpu {
     #[inline]
     pub fn saturate(&mut self, v: i64) -> u32 {
         if v > (i32::MAX as i64) {
-            self.cpsr = self.cpsr | FLAG_Q;
+            self.cpsr |= FLAG_Q;
             return 0x7FFF_FFFFu32;
         }
         if v < (i32::MIN as i64) {
-            self.cpsr = self.cpsr | FLAG_Q;
+            self.cpsr |= FLAG_Q;
             return 0x8000_0000u32;
         }
         (v as u64) as u32
@@ -946,7 +936,7 @@ impl ArmCpu {
                 let acc = self.r[rn] as i32 as i64;
                 let sum = prod + acc;
                 if sum > (i32::MAX as i64) || sum < (i32::MIN as i64) {
-                    self.cpsr = self.cpsr | FLAG_Q;
+                    self.cpsr |= FLAG_Q;
                 }
                 self.r[rd] = (sum as u64) as u32;
             }
@@ -959,7 +949,7 @@ impl ArmCpu {
                 } else {
                     let sum = prod + (self.r[rn] as i32 as i64);
                     if sum > (i32::MAX as i64) || sum < (i32::MIN as i64) {
-                        self.cpsr = self.cpsr | FLAG_Q;
+                        self.cpsr |= FLAG_Q;
                     }
                     self.r[rd] = (sum as u64) as u32;
                 }
@@ -1015,7 +1005,7 @@ impl Nds {
                     let rd = ((instr >> 12) & 0xF) as usize;
                     let cpu = B::cpu(self);
                     if rd == 15 {
-                        cpu.cpsr = cpu.cpsr & 0x0FFF_FFFFu32;
+                        cpu.cpsr &= 0x0FFF_FFFFu32;
                     } else {
                         cpu.r[rd] = 0;
                     }
@@ -1129,7 +1119,7 @@ impl Nds {
 }
 
 /// The index bits an entry fixes: all of them, except bits nothing decodes
-/// there. PORT: `const fn`, called by lut.rs's table macro at compile time.
+/// there. `const fn`, called by lut.rs's table macro at compile time.
 pub const fn arm_fixed(i: u32) -> u32 {
     match (i >> 9) & 7 {
         // bits 27-25
@@ -1146,7 +1136,7 @@ pub const fn arm_fixed(i: u32) -> u32 {
     }
 }
 
-// PORT: `macro arm_lut` is lut.rs's `nds_arm_lut!`.
+// `macro arm_lut` is lut.rs's `nds_arm_lut!`.
 
 impl Nds {
     #[inline(always)]
@@ -1180,7 +1170,7 @@ impl Nds {
         // with bits 15-6 as constants (see arm_dispatch).
         let pc4 = B::cpu(self).cur_pc + 4;
         match instr >> 11 {
-            0 | 1 | 2 => {
+            0..=2 => {
                 // shift by immediate
                 let cpu = B::cpu(self);
                 let rd = (instr & 7) as usize;
@@ -1454,7 +1444,6 @@ impl Nds {
                         }
                         B::cpu(self).r[13] = a;
                     } else {
-                        // PORT: Nim's local `n` (the register count) is `nn`; `n` is the machine.
                         let nn = (count_set_bits(list) as u32) + (if r { 1u32 } else { 0u32 });
                         let mut a = B::cpu(self).r[13] - nn * 4;
                         B::cpu(self).r[13] = a;
@@ -1502,7 +1491,6 @@ impl Nds {
                     }
                     return;
                 }
-                // PORT: Nim's local `n` (the register count) is `nn`; `n` is the machine.
                 let nn = count_set_bits(list) as u32;
                 if (instr & 0x800) != 0 {
                     B::cpu(self).icycles += 1;
@@ -1523,10 +1511,8 @@ impl Nds {
                         if (list & (1u32 << i)) != 0 {
                             let cpu = B::cpu(self);
                             let mut v = cpu.r[i];
-                            if !B::ARMV5 {
-                                if i == rb && !first {
-                                    v = cpu.r[rb] + nn * 4;
-                                }
+                            if !B::ARMV5 && i == rb && !first {
+                                v = cpu.r[rb] + nn * 4;
                             }
                             B::write32(self, a & !3u32, v);
                             a += 4;
@@ -1561,7 +1547,7 @@ impl Nds {
                     }
                     let target = (cpu.r[14] + (instr & 0x7FF) * 2) & !3u32;
                     cpu.r[14] = (cpu.cur_pc + 2) | 1;
-                    cpu.cpsr = cpu.cpsr & !FLAG_T;
+                    cpu.cpsr &= !FLAG_T;
                     cpu.next_pc = target;
                 } else {
                     cpu.undefined_instr();
@@ -1582,9 +1568,6 @@ impl Nds {
     }
 }
 
-/// The Thumb dispatch table's index: bits 15-6 (1024 entries)
-pub const THUMB_INDEX: u32 = 0xFFC0u32;
-
 impl Nds {
     /// A Thumb dispatch table entry: the bits in M are K (see exec_arm_k).
     pub fn exec_thumb_k<B: ArmBus, const K: u32, const M: u32>(&mut self, instr: u32) {
@@ -1592,7 +1575,7 @@ impl Nds {
     }
 }
 
-/// The index bits a Thumb entry fixes (see arm_fixed). PORT: `const fn`,
+/// The index bits a Thumb entry fixes (see arm_fixed). `const fn`,
 /// called by lut.rs's table macro at compile time.
 pub const fn thumb_fixed(i: u32) -> u32 {
     let top = i >> 5; // bits 15-11
@@ -1605,7 +1588,7 @@ pub const fn thumb_fixed(i: u32) -> u32 {
     }
 }
 
-// PORT: `macro thumb_lut` and `template dispatch_tables` are lut.rs's
+// `macro thumb_lut` and `template dispatch_tables` are lut.rs's
 // `nds_thumb_lut!` and the `ARM_TABLE9/7`, `THUMB_TABLE9/7` statics that
 // bus9.rs / bus7.rs return from `ArmBus::arm_table` / `thumb_table`.
 
@@ -1649,18 +1632,15 @@ impl ArmCpu {
 
 impl Nds {
     #[inline(always)]
-    pub fn exec_one<B: ArmBus, const traced: bool>(&mut self) {
+    pub fn exec_one<B: ArmBus, const TRACED: bool>(&mut self) {
         // Fetch, execute and time the opcode at next_pc.
         let a = B::cpu(self).next_pc;
         B::cpu(self).cur_pc = a;
-        // PORT: dropped when defined(ndsdebug) (profile)
         if B::cpu(self).thumb() {
             let instr = B::fetch16(self, a);
             let cpu = B::cpu(self);
-            if traced {
-                if cpu.trace > 0 {
-                    cpu.trace_instr(instr);
-                }
+            if TRACED && cpu.trace > 0 {
+                cpu.trace_instr(instr);
             }
             cpu.next_pc = a + 2;
             cpu.r[15] = a + 4;
@@ -1674,10 +1654,8 @@ impl Nds {
         } else {
             let instr = B::fetch32(self, a);
             let cpu = B::cpu(self);
-            if traced {
-                if cpu.trace > 0 {
-                    cpu.trace_instr(instr);
-                }
+            if TRACED && cpu.trace > 0 {
+                cpu.trace_instr(instr);
             }
             cpu.next_pc = a + 4;
             cpu.r[15] = a + 8;
@@ -1689,10 +1667,8 @@ impl Nds {
                 self.execute_arm::<B>(instr);
             }
         }
-        if B::ARMV5 {
-            if B::cpu(self).abort != 0 {
-                B::cpu(self).take_abort(a);
-            }
+        if B::ARMV5 && B::cpu(self).abort != 0 {
+            B::cpu(self).take_abort(a);
         }
         let cpu = B::cpu(self);
         cpu.instr_count += 1;
@@ -1702,7 +1678,6 @@ impl Nds {
         let base_cycles = cpu.base_cycles;
         let spent = base_cycles + B::access_cycles(self) + ic;
         B::cpu(self).cycles += spent;
-        // PORT: dropped when defined(ndsdebug) (cprofile)
     }
 
     #[inline]

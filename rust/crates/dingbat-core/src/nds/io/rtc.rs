@@ -1,9 +1,4 @@
-//! Port of src/dingbat/nds/io/rtc.nim.
-//!
-//! PORT: the `sched` and `irq` cursors are parameters (PORT_NOTES.md,
-//! "Cursors"); in a machine they are n.sched and n.irq7, never nil, so
-//! `r.sched == nil` is false and `r.irq != nil` true. `sleep_advance` takes
-//! the machine.
+//! Port of src/dingbat/nds/io/rtc.nim: the ARM7's S-3511 real-time clock.
 
 use crate::gba::rtc_calendar::*;
 use crate::nds::*;
@@ -35,7 +30,7 @@ pub fn new_rtc() -> Rtc {
 
 impl Rtc {
     #[inline]
-    pub fn clock_cycles(&mut self, sched: &mut NdsScheduler) -> i64 {
+    pub fn clock_cycles(&self, sched: &NdsScheduler) -> i64 {
         sched.now + self.slept
     }
 
@@ -69,7 +64,6 @@ impl Rtc {
     }
 
     pub fn set_fixed_clock(&mut self, sched: &mut NdsScheduler, calendar_seconds: i64) {
-        // PORT: `r.sched = sched` (the cursor) dropped.
         self.fixed = true;
         self.fixed_start = calendar_seconds * TICK_HZ - cycles_to_ticks(self.clock_cycles(sched));
         self.offset = 0;
@@ -83,13 +77,7 @@ pub fn param_bytes(cmd: isize, stat2: u8) -> isize {
         0 | 4 | 3 | 7 => 1,
         2 => 7,
         6 | 5 => 3,
-        1 => {
-            if (stat2 & 0x04) != 0 {
-                3
-            } else {
-                1
-            }
-        }
+        1 if (stat2 & 0x04) != 0 => 3,
         _ => 1,
     }
 }
@@ -103,9 +91,9 @@ impl Rtc {
     pub fn hour_written(&self, v: u8) -> isize {
         let h = from_bcd(v & 0x3F);
         if (self.stat1 & STAT1_24H) != 0 {
-            if h < 0 || h > 23 { 0 } else { h }
+            if !(0..=23).contains(&h) { 0 } else { h }
         } else {
-            let base = if h < 0 || h > 11 { 0 } else { h };
+            let base = if !(0..=11).contains(&h) { 0 } else { h };
             if (v & 0x40) != 0 { base + 12 } else { base }
         }
     }
@@ -115,15 +103,15 @@ impl Rtc {
     pub fn int1_mode(&self) -> IntMode {
         let m = self.stat2 & 0x0F;
         if (m & 8) != 0 {
-            return im32k;
+            return IntMode::Hz32k;
         }
         match m & 7 {
-            1 | 5 => imFreq,
-            2 | 6 => imMinuteEdge,
-            3 => imMinuteSteady1,
-            4 => imAlarm,
-            7 => imMinuteSteady2,
-            _ => imNone,
+            1 | 5 => IntMode::Freq,
+            2 | 6 => IntMode::MinuteEdge,
+            3 => IntMode::MinuteSteady1,
+            4 => IntMode::Alarm,
+            7 => IntMode::MinuteSteady2,
+            _ => IntMode::None,
         }
     }
 
@@ -144,27 +132,27 @@ impl Rtc {
 
     pub fn minute_carry(&mut self, t: i64) {
         let mode = self.int1_mode();
-        if mode == imMinuteEdge || mode == imMinuteSteady1 || mode == imMinuteSteady2 {
+        if mode == IntMode::MinuteEdge || mode == IntMode::MinuteSteady1 || mode == IntMode::MinuteSteady2 {
             self.minute_started = true;
         }
-        if mode == imMinuteEdge {
+        if mode == IntMode::MinuteEdge {
             self.int1_latch = true;
         }
-        if mode == imAlarm && self.alarm_match(self.alarm1, t) {
+        if mode == IntMode::Alarm && self.alarm_match(self.alarm1, t) {
             self.int1_latch = true;
-            self.stat1 = self.stat1 | STAT1_INT1;
+            self.stat1 |= STAT1_INT1;
         }
         if (self.stat2 & STAT2_INT2AE) != 0 && self.alarm_match(self.alarm2, t) {
             self.int2_latch = true;
-            self.stat1 = self.stat1 | STAT1_INT2;
+            self.stat1 |= STAT1_INT2;
         }
     }
 
     pub fn int_low(&mut self, sched: &mut NdsScheduler, t: i64) -> bool {
         let mut result = self.int2_latch;
         match self.int1_mode() {
-            imNone => {}
-            imFreq => {
+            IntMode::None => {}
+            IntMode::Freq => {
                 let f = t % TICK_HZ;
                 let sel = self.alarm1[2] & 0x1F;
                 for k in 0..5 {
@@ -176,19 +164,18 @@ impl Rtc {
                     }
                 }
             }
-            imMinuteEdge | imAlarm => result = result || self.int1_latch,
-            imMinuteSteady1 => {
+            IntMode::MinuteEdge | IntMode::Alarm => result = result || self.int1_latch,
+            IntMode::MinuteSteady1 => {
                 if self.minute_started && (t / TICK_HZ) % 60 < 30 {
                     result = true;
                 }
             }
-            imMinuteSteady2 => {
+            IntMode::MinuteSteady2 => {
                 if self.minute_started && t % MINUTE_TICKS < PULSE_TICKS {
                     result = true;
                 }
             }
-            im32k => {
-                // PORT: `r.sched != nil` is true.
+            IntMode::Hz32k => {
                 result = result || ((self.clock_cycles(sched) * 2 * TICK_HZ / sched::MASTER_HZ) & 1) == 0;
             }
         }
@@ -209,9 +196,8 @@ impl Rtc {
     }
 
     pub fn si_edge(&mut self, irq: &mut IrqCtl, high: bool) {
-        // PORT: `r.irq != nil` is true.
         if self.si_high && !high && self.gp_mode() && (self.rcnt & 0x100) != 0 {
-            irq.raise_irq(irqSerial);
+            irq.raise_irq(IrqSource::Serial);
         }
         self.si_high = high;
     }
@@ -234,52 +220,48 @@ impl Rtc {
 
     pub fn schedule_next(&mut self, sched: &mut NdsScheduler) {
         self.next_due = i64::MAX;
-        // PORT: `if r.sched == nil: return` (false) dropped.
         let t = self.last_ticks;
         let mut next = i64::MAX;
         let mode = self.int1_mode();
-        if mode == imMinuteEdge
-            || mode == imMinuteSteady1
-            || mode == imMinuteSteady2
-            || mode == imAlarm
+        if mode == IntMode::MinuteEdge
+            || mode == IntMode::MinuteSteady1
+            || mode == IntMode::MinuteSteady2
+            || mode == IntMode::Alarm
             || (self.stat2 & STAT2_INT2AE) != 0
         {
             next = (t / MINUTE_TICKS + 1) * MINUTE_TICKS;
         }
         match mode {
-            imFreq => {
+            IntMode::Freq => {
                 if (self.alarm1[2] & 0x1F) != 0 {
                     next = core::cmp::min(next, (t / 1024 + 1) * 1024);
                 }
             }
-            imMinuteSteady1 => next = core::cmp::min(next, (t / (30 * TICK_HZ) + 1) * 30 * TICK_HZ),
-            imMinuteSteady2 => {
+            IntMode::MinuteSteady1 => next = core::cmp::min(next, (t / (30 * TICK_HZ) + 1) * 30 * TICK_HZ),
+            IntMode::MinuteSteady2 => {
                 if t % MINUTE_TICKS < PULSE_TICKS {
                     next = core::cmp::min(next, t - t % MINUTE_TICKS + PULSE_TICKS);
                 }
             }
-            im32k => {
-                if self.irq_wanted() {
-                    next = core::cmp::min(next, t + 1);
-                }
+            IntMode::Hz32k if self.irq_wanted() => {
+                next = core::cmp::min(next, t + 1);
             }
-            _ => {}
+            IntMode::None | IntMode::MinuteEdge | IntMode::Alarm | IntMode::Hz32k => {}
         }
         if next == i64::MAX {
-            sched::cancel(sched, evRtc);
+            sched.cancel(evRtc);
             return;
         }
         let cycles = ((next - t) * sched::MASTER_HZ + TICK_HZ - 1) / TICK_HZ;
         self.next_due = self.clock_cycles(sched) + core::cmp::max(cycles, 1);
         let at = self.next_due - self.slept;
-        sched::schedule(sched, at, evRtc);
+        sched.schedule(at, evRtc);
     }
 
     pub fn on_event(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
         self.update(sched, irq);
-        // PORT: `r.irq != nil` is true.
-        if self.int1_mode() == im32k && self.irq_wanted() {
-            irq.raise_irq(irqSerial);
+        if self.int1_mode() == IntMode::Hz32k && self.irq_wanted() {
+            irq.raise_irq(IrqSource::Serial);
         }
         self.schedule_next(sched);
     }
@@ -290,7 +272,6 @@ impl Rtc {
     }
 
     pub fn read_rcnt(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) -> u16 {
-        // PORT: `if r.sched != nil` is true.
         self.update(sched, irq);
         let mut result = self.rcnt;
         if self.gp_mode() {
@@ -315,7 +296,7 @@ impl Rtc {
         match self.command {
             0 => {
                 self.buf[0] = self.stat1 & !STAT1_RESET;
-                self.stat1 = self.stat1 & !STAT1_READ_CLEARS;
+                self.stat1 &= !STAT1_READ_CLEARS;
             }
             4 => self.buf[0] = self.stat2,
             2 | 6 => {
@@ -332,13 +313,9 @@ impl Rtc {
                     bcd(c.second),
                 ];
                 if self.command == 2 {
-                    for i in 0..7 {
-                        self.buf[i] = t[i];
-                    }
+                    self.buf[..7].copy_from_slice(&t);
                 } else {
-                    for i in 0..3 {
-                        self.buf[i] = t[4 + i];
-                    }
+                    self.buf[..3].copy_from_slice(&t[4..7]);
                 }
             }
             1 => {
@@ -425,18 +402,12 @@ impl Rtc {
             6 => self.set_datetime(sched, false),
             1 => {
                 if self.count == 3 {
-                    for i in 0..3 {
-                        self.alarm1[i] = self.buf[i];
-                    }
+                    self.alarm1.copy_from_slice(&self.buf[..3]);
                 } else {
                     self.alarm1[2] = self.buf[0];
                 }
             }
-            5 => {
-                for i in 0..3 {
-                    self.alarm2[i] = self.buf[i];
-                }
-            }
+            5 => self.alarm2.copy_from_slice(&self.buf[..3]),
             3 => {
                 self.rebase(sched);
                 self.adjust = self.buf[0];
@@ -459,7 +430,6 @@ impl Rtc {
                 self.command = ((c >> 4) & 7) as isize;
                 self.count = param_bytes(self.command, self.stat2);
                 self.index = 0;
-                // PORT: `if r.sched != nil` is true.
                 self.update(sched, irq);
                 if (c & 0x80) != 0 {
                     self.state = rsRead;
@@ -468,16 +438,14 @@ impl Rtc {
                     self.state = rsWrite;
                 }
             }
-            rsWrite => {
-                if self.index < self.count {
-                    self.buf[self.index as usize] = b;
-                    self.index += 1;
-                    if self.index == self.count {
-                        self.store_write(sched, irq);
-                    }
+            rsWrite if self.index < self.count => {
+                self.buf[self.index as usize] = b;
+                self.index += 1;
+                if self.index == self.count {
+                    self.store_write(sched, irq);
                 }
             }
-            _ => {}
+            rsIdle | rsWrite | rsRead => {}
         }
     }
 
@@ -513,7 +481,7 @@ impl Rtc {
             }
         } else if sck && !was_sck {
             if self.state == rsCommand || self.state == rsWrite {
-                self.shift = self.shift | (((v & 1) as u8) << self.bit);
+                self.shift |= ((v & 1) as u8) << self.bit;
             }
             self.bit += 1;
             if self.bit == 8 {
@@ -533,11 +501,9 @@ impl Rtc {
 }
 
 impl Nds {
-    /// PORT: Nim `r.sleep_advance(cycles, stop)`: `r.` -> `n.rtc.`, its cursors
-    /// are n.sched and n.irq7, and `stop` (a closure over the machine in Nim)
-    /// takes the machine.
+    /// Runs the RTC alone for `cycles` while the machine sleeps, until `stop`
+    /// says the machine wakes.
     pub fn sleep_advance(&mut self, cycles: i64, stop: fn(&mut Nds) -> bool) {
-        // PORT: `if r.sched == nil` (false) dropped.
         let stop_at = self.rtc.slept + cycles;
         while self.rtc.next_due <= self.sched.now + stop_at {
             self.rtc.slept = core::cmp::max(self.rtc.slept, self.rtc.next_due - self.sched.now);
@@ -554,7 +520,7 @@ impl Nds {
         }
         if self.rtc.next_due != i64::MAX {
             let at = self.rtc.next_due - self.rtc.slept;
-            sched::schedule(&mut self.sched, at, evRtc);
+            self.sched.schedule(at, evRtc);
         }
     }
 }

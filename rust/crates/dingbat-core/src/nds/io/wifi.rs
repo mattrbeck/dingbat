@@ -1,21 +1,14 @@
-//! Port of src/dingbat/nds/io/wifi.nim.
-//!
-//! PORT: the `sched` and `irq` cursors are parameters (PORT_NOTES "Cursors"):
-//! each proc takes the ones it or its callees use, in that order. The Air
-//! (air.rs) reaches other machines through `Air.mail`: `post`
-//! and `deliver`'s ACK push mail that the AirLink hands to the receivers
-//! (`queue_rx`, `got_ack`) after the sending machine has run.
-//! wifilog (`trace`, `log_last`, `log_repeat`): dropped with its `when`.
-
-#![allow(non_upper_case_globals)]
+//! Port of src/dingbat/nds/io/wifi.nim: the wifi chip (registers, RAM,
+//! timers, transmit and receive). The Air (air.rs) reaches other machines
+//! through `Air.mail`: `post` and `deliver`'s ACK push mail that the AirLink
+//! hands to the receivers (`queue_rx`, `got_ack`) after the sending machine
+//! has run.
 
 use crate::nds::*;
 
-// PORT: WIFI_REGS is in types.rs.
-
 // Writable bits per register (GBATEK "DS Wifi I/O Map", r/w column);
 // registers absent from the table keep every written bit.
-pub const MASK_TABLE: [(isize, u16); 79] = [
+pub const MASK_TABLE: [(usize, u16); 79] = [
     (0x004, 0x9FFFu16),
     (0x006, 0x007Fu16),
     (0x028, 0x000Fu16),
@@ -97,7 +90,7 @@ pub const MASK_TABLE: [(isize, u16); 79] = [
     (0x2C0, 0x0001u16),
 ];
 
-pub const RESET_VALUES: [(isize, u16); 51] = [
+pub const RESET_VALUES: [(usize, u16); 51] = [
     (0x02C, 0x0707u16),
     (0x036, 0x0001u16),
     (0x038, 0x0003u16),
@@ -152,24 +145,24 @@ pub const RESET_VALUES: [(isize, u16); 51] = [
 ];
 
 // W_MODE_RST bit 14 resets these to their reset values (GBATEK, Control)
-pub const MODE_RST14: [isize; 26] = [
+pub const MODE_RST14: [usize; 26] = [
     0x006, 0x008, 0x00A, 0x018, 0x01A, 0x01C, 0x020, 0x022, 0x024, 0x028, 0x02A, 0x02C, 0x02E, 0x050, 0x052, 0x084,
     0x0BC, 0x0D0, 0x0D4, 0x0E0, 0x0EC, 0x194, 0x198, 0x1A2, 0x224, 0x230,
 ];
 
 // W_RXSTAT counter n (W_RXSTAT_INC_IF bit n) lives at this byte address
 // (GBATEK "DS Wifi Receive Statistics")
-pub const RXSTAT_BYTES: [isize; 13] =
+pub const RXSTAT_BYTES: [usize; 13] =
     [0x1B0, 0x1B2, 0x1B3, 0x1B4, 0x1B5, 0x1B6, 0x1B7, 0x1B8, 0x1BA, 0x1BC, 0x1BD, 0x1BE, 0x1BF];
-pub const STAT_RXBUF_FULL: isize = 3;
-pub const STAT_RX_OK: isize = 6;
+pub const STAT_RXBUF_FULL: u32 = 3;
+pub const STAT_RX_OK: u32 = 6;
 
 pub const US_PER_MS: i64 = 1024;
 
 pub const LONG_PREAMBLE_US: i64 = 192;
 pub const SHORT_PREAMBLE_US: i64 = 96;
 pub const SIFS_US: i64 = 10;
-pub const ACK_BYTES: isize = 14;
+pub const ACK_BYTES: usize = 14;
 pub const MP_REPLY_LEAD_US: i64 = 16;
 pub const MP_REPLY_GAP_US: i64 = 10;
 pub const RX_RSSI: u16 = 0x30C1;
@@ -180,14 +173,14 @@ pub const MP_REPLY_DA: [u8; 6] = [0x03u8, 0x09, 0xBF, 0x00, 0x00, 0x10];
 impl Wifi {
     /// Nim `template reg(w; o) = w.regs[o shr 1]` (read).
     #[inline(always)]
-    pub fn reg(&self, o: isize) -> u16 {
-        self.regs[(o >> 1) as usize]
+    pub fn reg(&self, o: usize) -> u16 {
+        self.regs[o >> 1]
     }
 
     /// Nim `w.reg(o) = v` (the template as an lvalue).
     #[inline(always)]
-    pub fn reg_mut(&mut self, o: isize) -> &mut u16 {
-        &mut self.regs[(o >> 1) as usize]
+    pub fn reg_mut(&mut self, o: usize) -> &mut u16 {
+        &mut self.regs[o >> 1]
     }
 }
 
@@ -200,26 +193,18 @@ pub fn cycles_to_us(c: i64) -> i64 {
     (c / hz) * 1_000_000 + ((c % hz) * 1_000_000) / hz
 }
 
-pub fn reset_value(o: isize) -> u16 {
-    for (r, v) in RESET_VALUES {
-        if r == o {
-            return v;
-        }
-    }
-    0
+pub fn reset_value(o: usize) -> u16 {
+    RESET_VALUES.iter().find(|&&(r, _)| r == o).map_or(0, |&(_, v)| v)
 }
 
 pub fn new_wifi() -> Wifi {
-    // PORT: the sched/irq cursors are not stored.
     let mut result = Wifi { random: 1, irq15_at: -1, tx_src: -1, reply_at: -1, ..Wifi::default() };
-    for i in 0..WIFI_REGS {
-        result.masks[i] = 0xFFFF;
-    }
+    result.masks.fill(0xFFFF);
     for (o, m) in MASK_TABLE {
-        result.masks[(o >> 1) as usize] = m;
+        result.masks[o >> 1] = m;
     }
     for (o, v) in RESET_VALUES {
-        result.regs[(o >> 1) as usize] = v;
+        result.regs[o >> 1] = v;
     }
     result.bb[0x00] = 0x6D;
     result.bb[0x5D] = 0x01;
@@ -230,53 +215,42 @@ pub fn new_wifi() -> Wifi {
 // Wifi RAM and addresses
 
 impl Wifi {
-    pub fn ram8(&self, b: isize) -> u8 {
-        let h = self.ram[((b >> 1) & 0xFFF) as usize];
+    pub fn ram8(&self, b: usize) -> u8 {
+        let h = self.ram[(b >> 1) & 0xFFF];
         (if (b & 1) == 0 { h & 0xFF } else { h >> 8 }) as u8
     }
 
-    pub fn set_ram8(&mut self, b: isize, v: u8) {
-        let i = ((b >> 1) & 0xFFF) as usize;
+    pub fn set_ram8(&mut self, b: usize, v: u8) {
+        let i = (b >> 1) & 0xFFF;
         self.ram[i] =
             if (b & 1) == 0 { (self.ram[i] & 0xFF00) | v as u16 } else { (self.ram[i] & 0x00FF) | ((v as u16) << 8) };
     }
 
-    pub fn reg_mac(&self, o: isize) -> [u8; 6] {
+    pub fn reg_mac(&self, o: usize) -> [u8; 6] {
         let mut result = [0u8; 6];
-        for i in 0..3isize {
-            let h = self.reg(o + 2 * i);
-            result[(2 * i) as usize] = (h & 0xFF) as u8;
-            result[(2 * i + 1) as usize] = (h >> 8) as u8;
+        for (i, pair) in result.chunks_exact_mut(2).enumerate() {
+            pair.copy_from_slice(&self.reg(o + 2 * i).to_le_bytes());
         }
         result
     }
 }
 
-pub fn addr_is(b: &[u8], at: isize, a: &[u8]) -> bool {
-    if (b.len() as isize) < at + 6 {
-        return false;
-    }
-    for i in 0..6usize {
-        if b[at as usize + i] != a[i] {
-            return false;
-        }
-    }
-    true
+/// Whether `b` holds the 6-byte address `a` at `at`.
+pub fn addr_is(b: &[u8], at: usize, a: &[u8]) -> bool {
+    b.get(at..at + 6) == Some(&a[..6])
 }
 
-pub fn put_addr(b: &mut [u8], at: isize, a: &[u8]) {
-    for i in 0..6usize {
-        b[at as usize + i] = a[i];
-    }
+pub fn put_addr(b: &mut [u8], at: usize, a: &[u8]) {
+    b[at..at + 6].copy_from_slice(&a[..6]);
 }
 
-pub fn put16(b: &mut [u8], at: isize, v: u16) {
-    b[at as usize] = (v & 0xFF) as u8;
-    b[at as usize + 1] = (v >> 8) as u8;
+pub fn put16(b: &mut [u8], at: usize, v: u16) {
+    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
 }
 
-pub fn get16(b: &[u8], at: isize) -> u16 {
-    if (b.len() as isize) < at + 2 { 0u16 } else { b[at as usize] as u16 | ((b[at as usize + 1] as u16) << 8) }
+/// The little-endian halfword at `at`; 0 past the end of `b`.
+pub fn get16(b: &[u8], at: usize) -> u16 {
+    b.get(at..at + 2).map_or(0, |h| u16::from_le_bytes([h[0], h[1]]))
 }
 
 // ---------------------------------------------------------------------------
@@ -286,7 +260,7 @@ impl Wifi {
     pub fn update_irq(&mut self, irq: &mut IrqCtl) {
         let active = (self.reg(0x010) & self.reg(0x012)) != 0;
         if active && !self.irq_active {
-            irq.raise_irq(irqWifi);
+            irq.raise_irq(IrqSource::Wifi);
         }
         self.irq_active = active;
     }
@@ -296,7 +270,7 @@ impl Wifi {
         self.update_irq(irq);
     }
 
-    pub fn stat_inc(&mut self, irq: &mut IrqCtl, n: isize) {
+    pub fn stat_inc(&mut self, irq: &mut IrqCtl, n: u32) {
         let a = RXSTAT_BYTES[n as usize];
         let sh = (a & 1) * 8;
         let mut v = (self.reg(a & !1) >> sh) & 0xFF;
@@ -323,7 +297,7 @@ impl Wifi {
         }
         let mut bits = 1u16 << 3;
         if self.reg(0x1C0) > 0x7F {
-            bits = bits | (1u16 << 5);
+            bits |= 1u16 << 5;
         }
         self.set_if(irq, bits);
     }
@@ -331,7 +305,7 @@ impl Wifi {
     // ---------------------------------------------------------------------------
     // Microsecond counter, the beacon timers and W_CMD_COUNT
 
-    pub fn us_now(&self, sched: &mut NdsScheduler) -> u64 {
+    pub fn us_now(&self, sched: &NdsScheduler) -> u64 {
         if !self.us_running {
             return self.us_base;
         }
@@ -342,7 +316,7 @@ impl Wifi {
         (self.reg(0x0E8) & 1) != 0 && (self.reg(0x036) & 1) == 0
     }
 
-    pub fn reschedule(&mut self, sched: &mut NdsScheduler) {
+    pub fn reschedule(&self, sched: &mut NdsScheduler) {
         let mut at = i64::MAX;
         if self.us_running {
             at = at.min(self.next_ms);
@@ -360,10 +334,10 @@ impl Wifi {
             at = at.min(if s.started { s.end_at } else { s.start_at });
         }
         if at == i64::MAX {
-            sched::cancel(sched, evWifi);
+            sched.cancel(evWifi);
         } else {
             let now = sched.now;
-            sched::schedule(sched, at.max(now), evWifi);
+            sched.schedule(at.max(now), evWifi);
         }
     }
 
@@ -380,7 +354,7 @@ impl Wifi {
         self.reschedule(sched);
     }
 
-    pub fn cmd_count(&self, sched: &mut NdsScheduler) -> u16 {
+    pub fn cmd_count(&self, sched: &NdsScheduler) -> u16 {
         let v = self.reg(0x118);
         if (self.reg(0x0EE) & 1) == 0 || v == 0 {
             return v;
@@ -490,12 +464,7 @@ pub fn lock_air(air: &Mutex<Air>) -> MutexGuard<'_, Air> {
 }
 
 impl Wifi {
-    pub fn air_now(&self, sched: &mut NdsScheduler) -> i64 {
-        sched.now + self.air_offset
-    }
-
-    /// PORT: Nim's `air.stations.add w` adds the Wifi object; here its station
-    /// number (types.rs `Air`).
+    /// Joins `air` as its next station.
     pub fn attach(&mut self, air: Arc<Mutex<Air>>, firmware: Vec<u8>, offset: i64) {
         self.station = lock_air(&air).stations.len() as isize;
         self.air_offset = offset;
@@ -521,12 +490,11 @@ impl Wifi {
 }
 
 impl Air {
-    /// PORT: Nim calls `queue_rx` on every other station at once; here the
-    /// frame goes into `air.mail` and the AirLink hands it to every station but
+    /// Puts `f` on the air: the AirLink hands it to every station but
     /// `f.sender` (types.rs `AirMail`).
     pub fn post(&mut self, f: Arc<AirFrame>) {
         self.frames += 1;
-        self.mail.push(AirMail::amFrame(f));
+        self.mail.push(AirMail::Frame(f));
     }
 }
 
@@ -541,7 +509,7 @@ impl Wifi {
 // ---------------------------------------------------------------------------
 // Transmit
 
-pub fn loc_reg(i: isize) -> isize {
+pub fn loc_reg(i: isize) -> usize {
     match i {
         0 => 0x0A0,
         1 => 0x090,
@@ -550,7 +518,7 @@ pub fn loc_reg(i: isize) -> isize {
     }
 }
 
-pub fn air_us(rate: u16, nbytes: isize) -> i64 {
+pub fn air_us(rate: u16, nbytes: usize) -> i64 {
     if rate == 0x14 { nbytes as i64 * 4 } else { nbytes as i64 * 8 }
 }
 
@@ -560,14 +528,11 @@ impl Wifi {
     }
 
     /// Nim's `tuple[bytes: seq[uint8], rate: uint16]`.
-    pub fn frame_at(&self, hdr: isize) -> (Vec<u8>, u16) {
+    pub fn frame_at(&self, hdr: usize) -> (Vec<u8>, u16) {
         let base = hdr * 2;
         let rate = self.ram8(base + 8) as u16;
-        let n = 0isize.max((self.ram[((hdr + 5) & 0xFFF) as usize] & 0x3FFF) as isize - 4);
-        let mut bytes = vec![0u8; n as usize];
-        for k in 0..n {
-            bytes[k as usize] = self.ram8(base + 12 + k);
-        }
+        let n = ((self.ram[(hdr + 5) & 0xFFF] & 0x3FFF) as usize).saturating_sub(4);
+        let bytes: Vec<u8> = (0..n).map(|k| self.ram8(base + 12 + k)).collect();
         (bytes, rate)
     }
 
@@ -581,7 +546,7 @@ impl Wifi {
         &mut self,
         sched: &mut NdsScheduler,
         src: isize,
-        hdr: isize,
+        hdr: Option<usize>,
         bytes: Vec<u8>,
         rate: u16,
         kind: FrameKind,
@@ -590,8 +555,8 @@ impl Wifi {
         let pre = self.preamble_us(rate);
         self.tx_serial += 1;
         let mut b = bytes;
-        if b.len() >= 1 {
-            b[0] = b[0] & 0xFC; // protocol version forced to 0 (GBATEK, IEEE Header)
+        if !b.is_empty() {
+            b[0] &= 0xFC; // protocol version forced to 0 (GBATEK, IEEE Header)
         }
         let mut f = AirFrame {
             sender: self.station,
@@ -605,10 +570,10 @@ impl Wifi {
         };
         f.start = now + self.air_offset;
         f.data_at = f.start + us_to_cycles(pre);
-        f.stop = f.data_at + us_to_cycles(air_us(rate, f.bytes.len() as isize + 4));
+        f.stop = f.data_at + us_to_cycles(air_us(rate, f.bytes.len() + 4));
         let f = Arc::new(f);
         self.tx_src = src;
-        self.tx_hdr = hdr;
+        self.tx_hdr = hdr.map_or(-1, |h| h as isize);
         self.tx_frame = Some(f.clone());
         self.tx_acked = false;
         self.tx_stage = tsPreamble;
@@ -616,8 +581,8 @@ impl Wifi {
         self.tx_frames += 1;
         *self.reg_mut(0x214) = 3; // W_RF_STATUS: TX
         *self.reg_mut(0x19C) = 0x0044; // TX.ON, RX.ON low (data phase not yet)
-        if self.air.is_some() {
-            lock_air(self.air.as_ref().unwrap()).post(f);
+        if let Some(air) = &self.air {
+            lock_air(air).post(f);
         }
         self.reschedule(sched);
     }
@@ -632,7 +597,7 @@ impl Wifi {
         if self.beacon_due {
             self.beacon_due = false;
             if (self.reg(0x080) & 0x8000) != 0 {
-                let hdr = (self.reg(0x080) & 0xFFF) as isize;
+                let hdr = (self.reg(0x080) & 0xFFF) as usize;
                 let (mut b, rate) = self.frame_at(hdr);
                 if b.len() >= 24 {
                     let s = self.next_seqno();
@@ -644,11 +609,9 @@ impl Wifi {
                     // the 64-bit timestamp: the sender's W_US_COUNT, in the sent copy
                     // only (GBATEK, IEEE Header 3). Assumed: as the data starts.
                     let ts = self.us_now(sched) + self.preamble_us(rate) as u64;
-                    for k in 0..8usize {
-                        b[24 + k] = ((ts >> (8 * k)) & 0xFF) as u8;
-                    }
+                    b[24..32].copy_from_slice(&ts.to_le_bytes());
                 }
-                self.begin_tx(sched, 4, hdr, b, rate, fkBeacon);
+                self.begin_tx(sched, 4, Some(hdr), b, rate, fkBeacon);
                 return;
             }
             *self.reg_mut(0x0B6) = self.reg(0x0B6) & !0x0010u16;
@@ -662,7 +625,7 @@ impl Wifi {
             if i == 1 && self.cmd_count(sched) == 0 {
                 continue;
             }
-            let hdr = (self.reg(lr) & 0xFFF) as isize;
+            let hdr = (self.reg(lr) & 0xFFF) as usize;
             let (mut b, rate) = self.frame_at(hdr);
             // sequence control from W_TX_SEQNO unless LOCn bit 13, TXHDR[04h] or
             // W_TX_HDR_CNT bit 2 say otherwise (GBATEK W_TX_SEQNO)
@@ -677,7 +640,7 @@ impl Wifi {
                 put16(&mut b, 22, s);
             }
             *self.reg_mut(0x0B6) = self.reg(0x0B6) | (1u16 << i);
-            self.begin_tx(sched, i, hdr, b, rate, if i == 1 { fkCmd } else { fkLoc });
+            self.begin_tx(sched, i, Some(hdr), b, rate, if i == 1 { fkCmd } else { fkLoc });
             return;
         }
     }
@@ -700,7 +663,7 @@ impl Wifi {
     pub fn loc_done(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, ok: bool) {
         let i = self.tx_src;
         let lr = loc_reg(i);
-        let hdr = self.tx_hdr;
+        let hdr = self.tx_hdr as usize;
         if !ok {
             self.tx_error(irq);
             let left = self.reg(0x02C) & 0xFF;
@@ -709,20 +672,20 @@ impl Wifi {
                 self.set_if(irq, 1u16 << 1); // IRQ01 for every attempt
                 let f = self.tx_frame.clone().unwrap();
                 self.tx_src = -1;
-                self.begin_tx(sched, i, hdr, f.bytes.clone(), f.rate, fkLoc);
+                self.begin_tx(sched, i, Some(hdr), f.bytes.clone(), f.rate, fkLoc);
                 return;
             }
         }
-        self.ram[(hdr & 0xFFF) as usize] = if ok { 0x0001u16 } else { 0x0003u16 };
-        self.ram[((hdr + 2) & 0xFFF) as usize] = self.ram[((hdr + 2) & 0xFFF) as usize] & 0x00FFu16; // [05h] = 0
+        self.ram[hdr & 0xFFF] = if ok { 0x0001u16 } else { 0x0003u16 };
+        self.ram[(hdr + 2) & 0xFFF] &= 0x00FFu16; // [05h] = 0
         let mut stat = 0x0001u16 | (if ok { 0u16 } else { 2u16 });
         if i == 2 {
-            stat = stat | 0x1000;
+            stat |= 0x1000;
         } else if i == 3 {
-            stat = stat | 0x2000;
+            stat |= 0x2000;
         }
         if (self.reg(lr) & 0x1000) != 0 {
-            stat = stat | 0x0700;
+            stat |= 0x0700;
         }
         *self.reg_mut(0x0B8) = stat;
         *self.reg_mut(lr) = self.reg(lr) & 0x7FFF;
@@ -742,8 +705,7 @@ impl Wifi {
         put16(&mut b, 26, self.mp_mask & !self.mp_replied);
         let rate = self.tx_frame.as_ref().unwrap().rate;
         self.tx_src = -1;
-        let hdr = self.tx_hdr;
-        self.begin_tx(sched, 6, hdr, b, rate, fkCmdAck);
+        self.begin_tx(sched, 6, Some(self.tx_hdr as usize), b, rate, fkCmdAck);
     }
 
     pub fn tx_data_done(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) {
@@ -779,7 +741,7 @@ impl Wifi {
                 self.reschedule(sched);
             }
             4 => {
-                self.ram[(self.tx_hdr & 0xFFF) as usize] = 0x0001;
+                self.ram[self.tx_hdr as usize & 0xFFF] = 0x0001;
                 if (stat_cnt & 0x8000) != 0 {
                     *self.reg_mut(0x0B8) = 0x0301;
                     self.set_if(irq, 1u16 << 1);
@@ -805,10 +767,10 @@ impl Wifi {
                     self.set_if(irq, 1u16 << 1);
                 }
                 let errors = self.mp_mask & !self.mp_replied;
-                let hdr = self.tx_hdr;
-                self.ram[(hdr & 0xFFF) as usize] = if errors == 0 { 0x0001u16 } else { 0x0005u16 };
-                self.ram[((hdr + 1) & 0xFFF) as usize] = errors;
-                for slave in 1..16isize {
+                let hdr = self.tx_hdr as usize;
+                self.ram[hdr & 0xFFF] = if errors == 0 { 0x0001u16 } else { 0x0005u16 };
+                self.ram[(hdr + 1) & 0xFFF] = errors;
+                for slave in 1..16usize {
                     if (errors & (1u16 << slave)) != 0 {
                         // W_CMD_STAT: per-slave missing-reply counters at 1D0h + slave
                         let a = 0x1D0 + slave;
@@ -857,12 +819,12 @@ impl Wifi {
         }
         let r2 = self.reg(0x098);
         if (r2 & 0x8000) != 0 {
-            let hdr = (r2 & 0xFFF) as isize;
+            let hdr = (r2 & 0xFFF) as usize;
             let (mut b, rate) = self.frame_at(hdr);
             if b.len() >= 24 {
                 put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
             }
-            self.begin_tx(sched, 5, hdr, b, rate, fkReply);
+            self.begin_tx(sched, 5, Some(hdr), b, rate, fkReply);
         } else {
             let mut b = vec![0u8; 24];
             put16(&mut b, 0, 0x0158);
@@ -870,7 +832,7 @@ impl Wifi {
             put_addr(&mut b, 10, &self.reg_mac(0x018));
             put_addr(&mut b, 16, &MP_REPLY_DA);
             put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
-            self.begin_tx(sched, 5, -1, b, 0x14, fkReply);
+            self.begin_tx(sched, 5, None, b, 0x14, fkReply);
         }
     }
 
@@ -916,11 +878,9 @@ impl Wifi {
         put!(f.rate); // [06h]: rate in 100 kbit/s units
         put!(n as u16); // [08h]: IEEE header + body, no FCS
         put!(RX_RSSI); // [0Ah] max RSSI, [0Bh] min RSSI
-        let mut k = 0isize;
-        while k < n {
-            let hi8 = if k + 1 < n { f.bytes[(k + 1) as usize] as u16 } else { 0u16 };
-            put!(f.bytes[k as usize] as u16 | (hi8 << 8));
-            k += 2;
+        for pair in f.bytes.chunks(2) {
+            let hi8 = pair.get(1).map_or(0, |&b| b as u16);
+            put!(pair[0] as u16 | (hi8 << 8));
         }
         if ((n + 1) / 2) % 2 == 1 {
             // pad to a word
@@ -944,7 +904,7 @@ impl Wifi {
         *self.reg_mut(0x098) = r1;
         *self.reg_mut(0x094) = 0;
         if (r1 & 0x8000) != 0 {
-            let h = (((r1 & 0xFFF) as isize + 2) & 0xFFF) as usize;
+            let h = ((r1 & 0xFFF) as usize + 2) & 0xFFF;
             self.ram[h] = 0xFFu16.min((self.ram[h] & 0xFF) + 1); // [04h] + 1, [05h] = 0
             let _ = self.next_seqno();
         }
@@ -952,16 +912,14 @@ impl Wifi {
         if b.len() < 28 {
             return;
         }
-        let aid = (self.reg(0x028) & 0xF) as isize;
+        let aid = self.reg(0x028) & 0xF;
         let mask = get16(b, 26);
         if (mask & (1u16 << aid)) == 0 {
             return;
         }
         let per = get16(b, 24) as i64;
         let k = count_set_bits(mask & ((1u16 << aid) - 1) & 0xFFFE) as i64;
-        for i in 0..6usize {
-            self.reply_bssid[i] = b[10 + i];
-        }
+        self.reply_bssid.copy_from_slice(&b[10..16]);
         self.reply_at = at + us_to_cycles(SIFS_US + k * (per + MP_REPLY_GAP_US));
         self.reschedule(sched);
     }
@@ -972,8 +930,8 @@ impl Wifi {
             return;
         }
         let fc = get16(b, 0);
-        let ftype = ((fc >> 2) & 3) as isize;
-        let sub = ((fc >> 4) & 0xF) as isize;
+        let ftype = (fc >> 2) & 3;
+        let sub = (fc >> 4) & 0xF;
         let tods = (fc & 0x0100) != 0;
         let fromds = (fc & 0x0200) != 0;
         // receiver address: own MAC, or a group address (GBATEK W_MACADDR)
@@ -983,7 +941,7 @@ impl Wifi {
             return;
         }
         if own && f.kind == fkReply && self.tx_src == 1 && self.tx_stage == tsReplies {
-            self.mp_replied = self.mp_replied | ((1u16 << f.aid) & self.mp_mask);
+            self.mp_replied |= (1u16 << f.aid) & self.mp_mask;
         }
         // RXHDR[00h] frame type (GBATEK "Hardware RX Header")
         let t: u16;
@@ -1005,18 +963,18 @@ impl Wifi {
             _ => return,
         }
         // BSSID by the DS bits: none set addr3, FromDS addr2, ToDS addr1
-        let bss_at: isize = if ftype == 1 {
-            4
+        let bss_at = if ftype == 1 {
+            Some(4)
         } else if !tods && !fromds {
-            16
+            Some(16)
         } else if fromds && !tods {
-            10
+            Some(10)
         } else if tods && !fromds {
-            4
+            Some(4)
         } else {
-            -1
+            None
         };
-        let bss_match = bss_at >= 0 && addr_is(b, bss_at, &self.reg_mac(0x020));
+        let bss_match = bss_at.is_some_and(|at| addr_is(b, at, &self.reg_mac(0x020)));
         let filt = self.reg(0x0D0);
         if group && !bss_match {
             // another BSS's broadcast: W_RXFILTER bit 0 (GBATEK), or the per-type
@@ -1052,13 +1010,13 @@ impl Wifi {
         }
         let mut flags = t | 0x0010;
         if bss_match {
-            flags = flags | 0x8000;
+            flags |= 0x8000;
         }
         if (get16(b, 22) & 0xF) != 0 || (fc & 0x0400) != 0 {
-            flags = flags | 0x0200;
+            flags |= 0x0200;
         }
         if (fc & 0x0400) != 0 {
-            flags = flags | 0x0100;
+            flags |= 0x0100;
         }
         if !self.rx_store(irq, f, flags) {
             return;
@@ -1069,8 +1027,8 @@ impl Wifi {
         if (self.reg(0x220) & 0x20) == 0 {
             // the hardware's log at 5F6Eh..5F77h (GBATEK, Wifi RAM)
             self.ram[0xFB7] = 0x0F01;
-            for i in 0..3isize {
-                self.ram[(0xFB8 + i) as usize] = get16(b, 10 + 2 * i);
+            for i in 0..3 {
+                self.ram[0xFB8 + i] = get16(b, 10 + 2 * i);
             }
             self.ram[0xFBB] = get16(b, 22);
         }
@@ -1078,13 +1036,14 @@ impl Wifi {
         if own
             && ftype != 1
             && ![0xCu16, 0xD, 0xE, 0xF].contains(&t)
-            && self.air.is_some()
-            && f.sender < lock_air(self.air.as_ref().unwrap()).stations.len() as isize
+            && let Some(air) = &self.air
         {
-            // the hardware ACKs a station frame by itself
-            // PORT: Nim calls `got_ack` on the sender's Wifi at once; here mail
-            // for the AirLink (types.rs `AirMail`).
-            lock_air(self.air.as_ref().unwrap()).mail.push(AirMail::amAck { station: f.sender, serial: f.serial });
+            let mut air = lock_air(air);
+            if f.sender < air.stations.len() as isize {
+                // the hardware ACKs a station frame by itself: mail for the
+                // AirLink to hand the sender (types.rs `AirMail`)
+                air.mail.push(AirMail::Ack { station: f.sender, serial: f.serial });
+            }
         }
     }
 
@@ -1129,27 +1088,28 @@ impl Wifi {
 // ---------------------------------------------------------------------------
 // Serial chips
 
-pub fn fw24(fw: &[u8], o: isize) -> u32 {
-    let o = o as usize;
+pub fn fw24(fw: &[u8], o: usize) -> u32 {
     fw[o] as u32 | ((fw[o + 1] as u32) << 8) | ((fw[o + 2] as u32) << 16)
 }
 
 impl Wifi {
-    pub fn note_rf_write(&mut self, index: isize, data: u32) {
+    /// Tracks the channel from RF writes that match the firmware's per-channel
+    /// RF values.
+    pub fn note_rf_write(&mut self, index: usize, data: u32) {
         if self.firmware.len() < 0x200 || self.firmware[0x40] == 3 {
             return;
         }
-        for ch in 1..15isize {
+        for ch in 1..15usize {
             let e = fw24(&self.firmware, 0xF2 + (ch - 1) * 6);
-            if e != 0 && e != 0xFFFFFF && (e >> 18) as isize == index && (e & 0x3FFFF) == data {
-                self.channel = ch;
+            if e != 0 && e != 0xFFFFFF && (e >> 18) as usize == index && (e & 0x3FFFF) == data {
+                self.channel = ch as isize;
                 return;
             }
         }
     }
 }
 
-pub fn bb_writable(i: isize) -> bool {
+pub fn bb_writable(i: usize) -> bool {
     (0x01..=0x0C).contains(&i)
         || (0x13..=0x15).contains(&i)
         || (0x1B..=0x26).contains(&i)
@@ -1162,14 +1122,14 @@ pub fn bb_writable(i: isize) -> bool {
 
 impl Wifi {
     pub fn bb_transfer(&mut self, cnt: u16) {
-        let i = (cnt & 0xFF) as isize;
+        let i = (cnt & 0xFF) as usize;
         match cnt >> 12 {
             5 => {
                 if bb_writable(i) {
-                    self.bb[i as usize] = self.reg(0x15A) as u8;
+                    self.bb[i] = self.reg(0x15A) as u8;
                 }
             }
-            6 => *self.reg_mut(0x15C) = self.bb[i as usize] as u16,
+            6 => *self.reg_mut(0x15C) = self.bb[i] as u16,
             _ => {}
         }
     }
@@ -1186,14 +1146,14 @@ impl Wifi {
                 _ => {}
             }
         } else {
-            let i = ((d2 >> 2) & 0x1F) as isize;
+            let i = ((d2 >> 2) & 0x1F) as usize;
             if (d2 & 0x80) == 0 {
-                self.rf[i as usize] = (((d2 & 3) as u32) << 16) | d1 as u32;
-                let data = self.rf[i as usize];
+                self.rf[i] = (((d2 & 3) as u32) << 16) | d1 as u32;
+                let data = self.rf[i];
                 self.note_rf_write(i, data);
             } else {
-                *self.reg_mut(0x17E) = (self.rf[i as usize] & 0xFFFF) as u16;
-                *self.reg_mut(0x17C) = (d2 & !3u16) | ((self.rf[i as usize] >> 16) & 3) as u16;
+                *self.reg_mut(0x17E) = (self.rf[i] & 0xFFFF) as u16;
+                *self.reg_mut(0x17C) = (d2 & !3u16) | ((self.rf[i] >> 16) & 3) as u16;
             }
         }
     }
@@ -1201,7 +1161,7 @@ impl Wifi {
     // ---------------------------------------------------------------------------
     // Register ports
 
-    pub fn step_random(&mut self, sched: &mut NdsScheduler) {
+    pub fn step_random(&mut self, sched: &NdsScheduler) {
         let steps = ((sched.now - self.random_at) / 2) % 0x5FD;
         self.random_at = sched.now;
         let mut x = self.random;
@@ -1211,15 +1171,13 @@ impl Wifi {
         self.random = x;
     }
 
-    // PORT: dropped `trace` (when defined(wifilog)).
-
     pub fn read16_raw(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32) -> u16 {
         let r = a & 0x7FFF;
         if r >= 0x4000 {
             // 0x4000-0x5FFF: wifi RAM; 0x6000-0x7FFF unused (Assumed: reads FFFFh)
             return if r < 0x6000 { self.ram[((r - 0x4000) >> 1) as usize] } else { 0xFFFF };
         }
-        let o = (a & 0x0FFE) as isize;
+        let o = (a & 0x0FFE) as usize;
         let result: u16;
         match o {
             0x000 => result = 0x1440, // W_ID (DS)
@@ -1230,14 +1188,14 @@ impl Wifi {
             0x060 => {
                 // W_RXBUF_RD_DATA: read and advance, wrapping END -> BEGIN, then the gap
                 // (GBATEK W_RXBUF_GAP)
-                let ra = self.reg(0x058) as isize;
-                result = self.ram[((ra >> 1) & 0xFFF) as usize];
+                let ra = self.reg(0x058) as usize;
+                result = self.ram[(ra >> 1) & 0xFFF];
                 let mut na = (ra + 2) & 0x1FFE;
-                if na == (self.reg(0x052) & 0x1FFE) as isize {
-                    na = (self.reg(0x050) & 0x1FFE) as isize;
+                if na == (self.reg(0x052) & 0x1FFE) as usize {
+                    na = (self.reg(0x050) & 0x1FFE) as usize;
                 }
-                if na == self.reg(0x062) as isize {
-                    na = (na + 2 * self.reg(0x064) as isize) & 0x1FFE;
+                if na == self.reg(0x062) as usize {
+                    na = (na + 2 * self.reg(0x064) as usize) & 0x1FFE;
                 }
                 *self.reg_mut(0x058) = na as u16;
                 if self.reg(0x05C) > 0 {
@@ -1270,20 +1228,18 @@ impl Wifi {
     }
 
     pub fn read16(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32) -> u16 {
-        // PORT: dropped when defined(wifilog)
         self.read16_raw(sched, irq, a)
     }
 
     pub fn write16(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, a: u32, v: u16) {
         let r = a & 0x7FFF;
-        // PORT: dropped when defined(wifilog)
         if r >= 0x4000 {
             if r < 0x6000 {
                 self.ram[((r - 0x4000) >> 1) as usize] = v;
             }
             return;
         }
-        let o = (a & 0x0FFE) as isize;
+        let o = (a & 0x0FFE) as usize;
         let old = self.reg(o);
         match o {
             0x004 => {
@@ -1297,7 +1253,7 @@ impl Wifi {
                     *self.reg_mut(0x27C) = 0x000A;
                 }
                 if (v & 0x2000) != 0 {
-                    for r in [0x056isize, 0x0C0, 0x0C4, 0x1A4] {
+                    for r in [0x056, 0x0C0, 0x0C4, 0x1A4] {
                         *self.reg_mut(r) = 0;
                     }
                     *self.reg_mut(0x278) = 0x000F;
@@ -1362,11 +1318,11 @@ impl Wifi {
             }
             0x070 => {
                 // W_TXBUF_WR_DATA: store and advance
-                let wa = self.reg(0x068) as isize;
-                self.ram[((wa >> 1) & 0xFFF) as usize] = v;
+                let wa = self.reg(0x068) as usize;
+                self.ram[(wa >> 1) & 0xFFF] = v;
                 let mut na = (wa + 2) & 0x1FFE;
-                if na == self.reg(0x074) as isize {
-                    na = (na + 2 * self.reg(0x076) as isize) & 0x1FFE;
+                if na == self.reg(0x074) as usize {
+                    na = (na + 2 * self.reg(0x076) as usize) & 0x1FFE;
                 }
                 *self.reg_mut(0x068) = na as u16;
                 if self.reg(0x06C) > 0 {
@@ -1384,7 +1340,7 @@ impl Wifi {
                 self.start_tx(sched);
             }
             0x0B4 => {
-                for (bit, r) in [(0isize, 0x0A0isize), (1, 0x090), (2, 0x0A4), (3, 0x0A8), (6, 0x098), (7, 0x094)] {
+                for (bit, r) in [(0, 0x0A0), (1, 0x090), (2, 0x0A4), (3, 0x0A8), (6, 0x098), (7, 0x094)] {
                     if (v & (1u16 << bit)) != 0 {
                         *self.reg_mut(r) = self.reg(r) & 0x7FFF;
                     }
@@ -1437,7 +1393,7 @@ impl Wifi {
                 self.rf_transfer();
             }
             _ => {
-                let m = self.masks[(o >> 1) as usize];
+                let m = self.masks[o >> 1];
                 *self.reg_mut(o) = (old & !m) | (v & m);
             }
         }

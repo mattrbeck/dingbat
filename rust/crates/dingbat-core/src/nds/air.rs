@@ -1,6 +1,6 @@
 //! Port of src/dingbat/nds/air.nim.
 //!
-//! PORT: Nim's `Air.stations` holds every console's Wifi, and `post` (each
+//! Nim's `Air.stations` holds every console's Wifi, and `post` (each
 //! other station's `queue_rx`) and the ACK in `deliver` (the sender's
 //! `got_ack`) act on the other consoles at once. A Rust machine cannot reach
 //! the others, so io/wifi.rs leaves those calls in `air.mail` and
@@ -34,7 +34,7 @@ impl<T: AirStation> AirStation for Box<T> {
     }
 }
 
-/// PORT: Nim makes these calls inside `post` / `deliver`; `stations[k]` is
+/// Nim makes these calls inside `post` / `deliver`; `stations[k]` is
 /// the console attached to `air` as station k.
 pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
     let mail = std::mem::take(&mut wifi::lock_air(air).mail);
@@ -44,7 +44,7 @@ pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
     let order = wifi::lock_air(air).stations.clone();
     for m in mail {
         match m {
-            AirMail::amFrame(f) => {
+            AirMail::Frame(f) => {
                 // wifi.nim `post`: `for s in air.stations: if s.station != f.sender: s.queue_rx(f)`
                 for &s in order.iter() {
                     if s != f.sender {
@@ -54,7 +54,7 @@ pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
                     }
                 }
             }
-            AirMail::amAck { station, serial } => {
+            AirMail::Ack { station, serial } => {
                 // wifi.nim `deliver`: `w.air.stations[f.sender].got_ack(f.serial)`
                 let (w, _) = stations[station as usize].radio();
                 w.got_ack(serial);
@@ -68,9 +68,7 @@ pub fn firmware_with_mac(fw: &[u8], mac: [u8; 6]) -> Vec<u8> {
     if result.len() < 0x200 {
         return result;
     }
-    for i in 0..6usize {
-        result[0x36 + i] = mac[i];
-    }
+    result[0x36..0x3C].copy_from_slice(&mac);
     let n = result[0x2C] as isize | ((result[0x2D] as isize) << 8);
     if n > 0 && 0x2C + n <= result.len() as isize {
         let c = boot::crc16(&result[0x2C..(0x2C + n) as usize], 0);

@@ -5,12 +5,12 @@ use crate::nds::*;
 impl IrqCtl {
     #[inline]
     pub fn raise_irq(&mut self, src: IrqSource) {
-        self.iff = self.iff | (1u32 << src.ord());
+        self.iff |= 1u32 << src.ord();
     }
 
     #[inline]
     pub fn raise_bit(&mut self, bit: usize) {
-        self.iff = self.iff | (1u32 << bit);
+        self.iff |= 1u32 << bit;
     }
 
     #[inline]
@@ -36,7 +36,7 @@ impl IrqCtl {
         match offset {
             0x208 => self.ime = (self.ime & !mask) | (v & mask & 1),
             0x210 => self.ie = (self.ie & !mask) | (v & mask),
-            0x214 => self.iff = self.iff & !(v & mask), // write 1 to acknowledge
+            0x214 => self.iff &= !(v & mask), // write 1 to acknowledge
             _ => {}
         }
     }
