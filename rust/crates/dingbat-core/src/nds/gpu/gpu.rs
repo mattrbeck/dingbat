@@ -431,12 +431,6 @@ impl Nds {
 }
 
 impl Gpu {
-    /// Nim template `hd_rows(g, buf, j)`: the index of row j's first dot in `buf`.
-    #[inline(always)]
-    pub fn hd_rows(&self, j: usize) -> usize {
-        j * 256 * self.hd
-    }
-
     #[inline]
     pub fn shadow(&self, bank: usize, dot: usize, sub: usize, v1: u16) -> u16 {
         let b = bank;
@@ -446,6 +440,25 @@ impl Gpu {
             v1
         }
     }
+}
+
+/// One 1x line as `k` rows of `256 * k` dots, each dot `k` wide.
+#[inline]
+fn repeat_line(rows: &mut [u16], line: &[u16; 256], k: usize) {
+    let (first, rest) = rows.split_at_mut(256 * k);
+    for (cell, &c) in first.chunks_exact_mut(k).zip(line.iter()) {
+        cell.fill(c);
+    }
+    for row in rest.chunks_exact_mut(256 * k) {
+        row.copy_from_slice(first);
+    }
+}
+
+/// `a == b` a dot at a time (array equality is a `memcmp` call, a byte per
+/// pass on the web).
+#[inline]
+fn same_line(a: &[u16; 256], b: &[u16; 256]) -> bool {
+    a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 impl Nds {
@@ -466,6 +479,90 @@ impl Nds {
             let rd = ((rbase + x * 2) & 0x1FFFF) >> 1;
             self.gpu.hd_bline[x] =
                 (self.gpu.vram.mem[vb + rd * 2] as u16) | ((self.gpu.vram.mem[vb + rd * 2 + 1] as u16) << 8);
+        }
+    }
+
+    /// hd_line's sub-dots at scale `K` (2..4, the scale in force): engine A's
+    /// composite over the HD 3D frame, `WG` into hd_a_gfx and `WL` into the
+    /// screen's rows (`direct`) or hd_a_line.
+    fn hd_sub_dots<const K: usize, const WG: bool, const WL: bool>(&mut self, y: usize, a_top: bool, direct: bool) {
+        let wk = 256 * K;
+        let hofs = self.gpu.engine_a.bghofs[0] as usize;
+        let mut prepared = false;
+        let mut clear_done = false;
+        for j in 0..K {
+            let og = j * wk;
+            let hf = (y * K + j) * wk;
+            let (hf_dots, _) = self.gpu3d.hd_frame[hf..hf + wk].as_chunks::<K>();
+            let (og_dots, _) = self.gpu.hd_a_gfx[og..og + wk].as_chunks_mut::<K>();
+            // (shown: straight into the screen's rows)
+            let ol_row: &mut [u16] = if direct {
+                let t = if a_top { &mut self.gpu.hd_top } else { &mut self.gpu.hd_bottom };
+                &mut t[hf..hf + wk]
+            } else {
+                &mut self.gpu.hd_a_line[og..og + wk]
+            };
+            let (ol_dots, _) = ol_row.as_chunks_mut::<K>();
+            for (x, (gx, lx)) in og_dots.iter_mut().zip(ol_dots.iter_mut()).enumerate() {
+                let mut lp = self.gpu.hd_lp[x];
+                let mut lg = self.gpu.hd_lg[x];
+                let mut ld = self.gpu.hd_ld[x];
+                let sx = (x + hofs) & 511;
+                if sx >= 256 {
+                    if WG {
+                        *gx = [lg; K];
+                    }
+                    if WL {
+                        *lx = [ld; K];
+                    }
+                    continue;
+                }
+                let p1 = self.gpu3d.line[sx];
+                let px = &hf_dots[sx];
+                for i in 0..K {
+                    let p = px[i];
+                    if p != lp {
+                        let mut gg = self.gpu.engine_a.gfx[x];
+                        let mut dd = self.gpu.engine_a.line[x];
+                        if p == p1 {
+                        } else if gpu3d::alpha5(p) == 0 {
+                            if gpu3d::alpha5(p1) != 0 {
+                                if !clear_done {
+                                    self.gpu.hd_sub = [0; 256];
+                                    self.gpu.engine_a.render_hd_sub(
+                                        &self.gpu.palette[..512],
+                                        &self.gpu.hd_sub,
+                                        &mut self.gpu.hd_clear_gfx,
+                                        &mut self.gpu.hd_clear_line,
+                                    );
+                                    clear_done = true;
+                                }
+                                gg = self.gpu.hd_clear_gfx[x];
+                                dd = self.gpu.hd_clear_line[x];
+                            }
+                        } else {
+                            if !prepared {
+                                let l3 = line3d_a!(self);
+                                self.gpu.engine_a.hd_prepare(&self.gpu.palette[..512], l3, &mut self.gpu.hd_paint);
+                                prepared = true;
+                            }
+                            self.gpu.engine_a.hd_dot(&self.gpu.hd_paint, x, p, &mut gg, &mut dd);
+                        }
+                        lp = p;
+                        lg = gg;
+                        ld = dd;
+                    }
+                    if WG {
+                        gx[i] = lg;
+                    }
+                    if WL {
+                        lx[i] = ld;
+                    }
+                }
+                self.gpu.hd_lp[x] = lp;
+                self.gpu.hd_lg[x] = lg;
+                self.gpu.hd_ld[x] = ld;
+            }
         }
     }
 
@@ -498,18 +595,10 @@ impl Nds {
             ($is_ta:expr, $scr:expr, $src:expr) => {{
                 let line: [u16; 256] = if lcd_on { $src } else { [0u16; 256] };
                 let scr: usize = $scr;
-                if !(self.gpu.hd_rep_ok[scr][yu] && self.gpu.hd_rep[scr][yu] == line) {
+                if !(self.gpu.hd_rep_ok[scr][yu] && same_line(&self.gpu.hd_rep[scr][yu], &line)) {
                     let dst: &mut Vec<u16> = if $is_ta { ta!() } else { tb!() };
-                    let row0 = (y * k * wk) as usize;
-                    for x in 0..256usize {
-                        let c = line[x];
-                        for i in 0..k as usize {
-                            dst[row0 + x * k as usize + i] = c;
-                        }
-                    }
-                    for j in 1..k as usize {
-                        dst.copy_within(row0..row0 + wk as usize, row0 + j * wk as usize);
-                    }
+                    let row0 = y * k * wk;
+                    repeat_line(&mut dst[row0..row0 + k * wk], &line, k);
                     self.gpu.hd_rep_ok[scr][yu] = true;
                     self.gpu.hd_rep[scr][yu] = line;
                 }
@@ -533,10 +622,7 @@ impl Nds {
         }
         // engine A's composite at HD (only where it holds 3D: else the 1x one)
         if has3d && (dm == 1 || cap_gfx) {
-            // l1x = addr g3.line: n.gpu3d.line
             let hofs = self.gpu.engine_a.bghofs[0] as usize;
-            let mut prepared = false;
-            let mut clear_done = false;
             // per dot, the last 3D pixel composited and its results (first the 1x
             // pixel's): a sub-dot repeating it costs a compare
             for x in 0..256usize {
@@ -545,96 +631,16 @@ impl Nds {
                 self.gpu.hd_lg[x] = self.gpu.engine_a.gfx[x];
                 self.gpu.hd_ld[x] = self.gpu.engine_a.line[x];
             }
-            // WG / WL: the composite (capture) and display results are wanted
             let direct = lcd_on && self.gpu.engine_a.enabled && dm == 1;
-            let ku = k;
+            // WG / WL: the composite (capture) and display results are wanted
             macro_rules! sub_dots {
-                ($WG:expr, $WL:expr) => {{
-                    for j in 0..k {
-                        let og = self.gpu.hd_rows(j);
-                        // (shown: straight into the screen's rows)
-                        let ol = if direct { ((y * k + j) * wk) as usize } else { self.gpu.hd_rows(j) };
-                        let hf = ((y * k + j) * wk) as usize;
-                        macro_rules! ol_set {
-                            ($i:expr, $v:expr) => {{
-                                let oi: usize = $i;
-                                let ov: u16 = $v;
-                                if direct {
-                                    ta!()[oi] = ov;
-                                } else {
-                                    self.gpu.hd_a_line[oi] = ov;
-                                }
-                            }};
-                        }
-                        for x in 0..256usize {
-                            let mut lp = self.gpu.hd_lp[x];
-                            let mut lg = self.gpu.hd_lg[x];
-                            let mut ld = self.gpu.hd_ld[x];
-                            let sx = (x as usize + hofs) & 511;
-                            if sx >= 256 {
-                                for i in 0..ku {
-                                    if $WG {
-                                        self.gpu.hd_a_gfx[og + x * ku + i] = lg;
-                                    }
-                                    if $WL {
-                                        ol_set!(ol + x * ku + i, ld);
-                                    }
-                                }
-                                continue;
-                            }
-                            let p1 = self.gpu3d.line[sx as usize];
-                            for i in 0..ku {
-                                let p = self.gpu3d.hd_frame[hf + sx as usize * ku + i];
-                                if p != lp {
-                                    let mut gg = self.gpu.engine_a.gfx[x];
-                                    let mut dd = self.gpu.engine_a.line[x];
-                                    if p == p1 {
-                                    } else if gpu3d::alpha5(p) == 0 {
-                                        if gpu3d::alpha5(p1) != 0 {
-                                            if !clear_done {
-                                                for q in 0..256 {
-                                                    self.gpu.hd_sub[q] = 0;
-                                                }
-                                                self.gpu.engine_a.render_hd_sub(
-                                                    &self.gpu.palette[..512],
-                                                    &self.gpu.hd_sub,
-                                                    &mut self.gpu.hd_clear_gfx,
-                                                    &mut self.gpu.hd_clear_line,
-                                                );
-                                                clear_done = true;
-                                            }
-                                            gg = self.gpu.hd_clear_gfx[x];
-                                            dd = self.gpu.hd_clear_line[x];
-                                        }
-                                    } else {
-                                        if !prepared {
-                                            let l3 = line3d_a!(self);
-                                            self.gpu.engine_a.hd_prepare(
-                                                &self.gpu.palette[..512],
-                                                l3,
-                                                &mut self.gpu.hd_paint,
-                                            );
-                                            prepared = true;
-                                        }
-                                        self.gpu.engine_a.hd_dot(&self.gpu.hd_paint, x as usize, p, &mut gg, &mut dd);
-                                    }
-                                    lp = p;
-                                    lg = gg;
-                                    ld = dd;
-                                }
-                                if $WG {
-                                    self.gpu.hd_a_gfx[og + x * ku + i] = lg;
-                                }
-                                if $WL {
-                                    ol_set!(ol + x * ku + i, ld);
-                                }
-                            }
-                            self.gpu.hd_lp[x] = lp;
-                            self.gpu.hd_lg[x] = lg;
-                            self.gpu.hd_ld[x] = ld;
-                        }
+                ($WG:literal, $WL:literal) => {
+                    match k {
+                        2 => self.hd_sub_dots::<2, $WG, $WL>(y, a_top, direct),
+                        3 => self.hd_sub_dots::<3, $WG, $WL>(y, a_top, direct),
+                        _ => self.hd_sub_dots::<4, $WG, $WL>(y, a_top, direct),
                     }
-                }};
+                };
             }
             if dm != 1 {
                 sub_dots!(true, false)
