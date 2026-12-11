@@ -1,5 +1,5 @@
 {
- "now": "Round 5: the Nim patches are on main. The LTO failure turned out to be a compiler bug (Apple clang and the web toolchain's clang drop a loop's count exit); a 15-line program reproduces it without LTO. The DS clean-up is merged. Still running: GB/GBA clean-up, the Rust web build, the Rust core in the iOS app.",
+ "now": "Round 5: Nim patches on main; LTO failure traced to a compiler bug; both core clean-ups and the web build are merged; the scheduler prototype is measured. Still running: the cross-crate clean-up and the iOS app work. Then the full suite, lockstep and final wasm, iOS and profile-guided numbers.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -2088,8 +2088,8 @@
    ],
    [
     "Canonical Rust, GB and GBA cores",
-    "Running",
-    "11 commits so far: lints on, dead procs deleted, I/O registers as register tables, exhaustive matches, free functions made methods, port notes resolved. Final checks running."
+    "Merged",
+    "12 commits: lints on, about 25 dead procs and 117 unused setters deleted, I/O registers as register tables, exhaustive matches, 143 methods take &self, port notes 397 to 3, 2,100 fewer lines. 105 GBA and 123 GB comparison ROMs identical; instruction counts 0.0 to 0.3% lower. Clippy's rewrites in the hot GBA files cost 2% and were reverted there."
    ],
    [
     "Canonical Rust, DS core",
@@ -2097,29 +2097,29 @@
     "7 commits, DS core only: blanket lint suppressions 4 to 0, port notes 184 to 0, 663 fewer lines, nine sentinels now Option/Result, exhaustive matches over the core's enums. All 76 DS comparison ROMs identical; every target builds; instruction counts 0.1 to 0.5% lower. Found two bugs: the core's unit tests did not compile, and a ROM with header offsets over 2 GB would panic on 32-bit wasm."
    ],
    [
-    "Canonical Rust, shared code, export crates, enum names",
-    "Next",
-    "Starts when the two core passes are merged: it crosses their files."
+    "Canonical Rust, shared code, cross-crate names, crate-wide lint suppressions",
+    "Running",
+    "Agent on branch claude/r5-cross, 12 commits so far."
    ],
    [
-    "Rust cores as the web build: run them, frame-identical against Nim wasm, browser tests, speed harness",
-    "Running",
-    "Node harness written (frames, audio, states, speed). Modules building."
+    "Rust cores as the web build",
+    "Merged",
+    "Rust wasm modules are drop-in: on 13 games pixels, audio and plain state bytes match Nim's wasm, and packed states load across languages. Browser tests: identical status for every test on both builds (38 fail on both, all environmental: no WebKit, WebRTC blocked in the sandbox). Speed, preliminary on a busy machine: GB and GBA 6 to 12% faster than Nim wasm, DS equal to 10% slower. em.wasm 987 to 1,064 KB, nds.wasm 1,285 to 1,326 KB. Two Rust-side costs found for later: DS lookup tables are Vecs, GBA game load is 2x slower."
    ],
    [
     "Rust core inside the iOS app; rewind worker and raster threads wired; profile-guided iOS builds",
     "Running",
-    "Static library builds; DINGBAT_CORE=rust links the app against it. Simulator run by the lead once it links; the phone needs Matt."
+    "2 commits: the app links the Rust library (DINGBAT_CORE=rust); rewind compresses on a worker and DS 3D runs on threads through the C API. Proof binary shows those configurations identical on GB, GBA and Dark Dawn; a SoulSilver HD state round-trip flag is being investigated. Simulator run by the lead once it reports; the phone needs Matt."
    ],
    [
     "GBA: fewer scheduler events (prototype)",
-    "Sized",
-    "Measured on three games: about 2,000 events a frame, of which 1,072 are PPU line events (4 to 5 per scanline, all 228 lines) and 548 are one-per-audio-sample events. Both kinds can mostly be computed on demand. The change itself follows the GBA clean-up merge."
+    "Measured",
+    "Line-start event folded into the one before it; H-blank flag settled when read unless its interrupt or an H-blank DMA needs the event. Exact: all 105 GBA comparison ROMs match in pixels and state bytes. Gain, five interleaved runs: instructions 0.2 to 1.0% lower, cycles 1.2 to 2.2% lower (Emerald, Metroid Fusion, Golden Sun). About 140 instructions per removed event, so removing every removable event would be worth about 3%. Audio sample events left alone: the sample routine must still run per sample. On branch claude/r5-sched-proto, not merged."
    ],
    [
     "Merge, full suite, lockstep against Nim",
-    "Next",
-    "After the clean-up passes."
+    "Partly",
+    "Core clean-ups and web build merged: every target builds; GB 123, GBA 105, DS 76 comparison ROMs identical. Full suite and lockstep after the last two branches."
    ],
    [
     "Measure: wasm speed Nim vs Rust, iOS simulator run, profile-guided iOS builds",
