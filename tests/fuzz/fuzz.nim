@@ -53,9 +53,8 @@ when fuzz_target == "gbstate":
     except CatchableError: return
     for _ in 0 ..< frames: g.step_frame()
     let home = g.state_bytes()
-    if not g.load_state_bytes(home):
-      stderr.writeLine path, ": its own state does not load (", last_state_error, "); left out"
-      return
+    # Left out, the cartridge would go unfuzzed with every job still green.
+    doAssert g.load_state_bytes(home), path & ": its own state does not load (" & last_state_error & ")"
     machines.add Machine(gb: g, home: home)
     seeds.add char(machines.high) & machines[^1].home
     for f in fixtures(path.extractFilename): seeds.add char(machines.high) & f
@@ -63,16 +62,24 @@ when fuzz_target == "gbstate":
   proc setup() =
     add_machine("tests/roms/gblinktest.gb", 30)
     add_machine("tests/roms/gbhdmatest.gbc", 30)
-    # A blank cartridge of each kind with state of its own: the mappers.
-    for kind in [0x00'u8, 0x03, 0x06, 0x0D, 0x10, 0x13, 0x1B, 0x1E, 0x20, 0x22,
-                 0xFC, 0xFD, 0xFE, 0xFF]:
+    # A blank cartridge of each kind with state of its own: the mappers. The
+    # regression inputs name these by position: add new ones at the end.
+    proc blank(kind: uint8; entry = "") =
       var rom = newString(0x10000)
+      for i, c in entry: rom[0x100 + i] = c
       rom[0x147] = char(kind)
       rom[0x148] = char(1)
       rom[0x149] = char(3)
       let path = getTempDir() / ("dingbat_fuzz_" & toHex(kind) & ".gb")
       writeFile(path, rom)
       add_machine(path, 2)
+    for kind in [0x00'u8, 0x03, 0x06, 0x0D, 0x13, 0x1B, 0x1E, 0x20, 0x22,
+                 0xFC, 0xFD, 0xFE, 0xFF]:
+      blank(kind)
+    # MBC3 with its clock. The others run their NOPs through the header, and
+    # 0x10 there is STOP, taken in mode 3: a state that does not load
+    # (docs/known-bugs.md). This one jumps over the header as a game does.
+    blank(0x10, "\x00\xC3\x50\x01")
 
   proc one(data: string) =
     if data.len < 1 + STATE_HEADER_SIZE: return
@@ -105,9 +112,7 @@ elif fuzz_target == "gbastate":
       except CatchableError: continue
       for _ in 0 ..< 30: g.step_frame()
       let home = g.state_bytes()
-      if not g.load_state_bytes(home):
-        stderr.writeLine rom, ": its own state does not load (", last_state_error, "); left out"
-        continue
+      doAssert g.load_state_bytes(home), rom & ": its own state does not load (" & last_state_error & ")"
       machines.add Machine(gba: g, home: home)
       seeds.add char(machines.high) & machines[^1].home
       for f in fixtures(rom): seeds.add char(machines.high) & f
