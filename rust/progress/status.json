@@ -1,5 +1,5 @@
 {
- "now": "Round 5 is under way. The Nim flag and five backported patches are on main (5315d346, CI green). Five agents are running: the Nim LTO failure hunt, two canonical-Rust passes over the cores, the Rust web build, and the Rust core inside the iOS app. Rust speed is not being re-measured until the clean-up merges.",
+ "now": "Round 5: the Nim patches are on main. The LTO failure turned out to be a compiler bug (Apple clang and the web toolchain's clang drop a loop's count exit); a 15-line program reproduces it without LTO. The DS clean-up is merged. Still running: GB/GBA clean-up, the Rust web build, the Rust core in the iOS app.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -2083,18 +2083,18 @@
    ],
    [
     "Find why the Nim DS core breaks under LTO and fix the cause",
-    "Running",
-    "Agent on branch claude/nim-lto-ub. No result yet."
+    "Found",
+    "A compiler bug, not the Nim source: Apple clang 21 (and the web toolchain's clang 22) rewrite the count exit of a loop whose count is a widened u8/u16/u32 and whose body does a checked seq index and a call, so it runs until the bounds check fails. Reproduced by the lead in 20 lines of C and 15 of Nim at plain -O1, no LTO. LLVM 23 compiles it correctly. Today's shipped iOS and wasm builds contain no affected loop; LTO exposes four, all one line of the DS state loader. With that line rewritten the whole CI passes under LTO; LTO is worth 1 to 6% fewer instructions. Not turned on; a separate small fix for misaligned word reads in rewind is on branch claude/nim-lto-ub. Matt's call."
    ],
    [
     "Canonical Rust, GB and GBA cores",
     "Running",
-    "4 commits so far: naming and unused-code lints back on, dead procs deleted, I/O registers as register tables."
+    "11 commits so far: lints on, dead procs deleted, I/O registers as register tables, exhaustive matches, free functions made methods, port notes resolved. Final checks running."
    ],
    [
     "Canonical Rust, DS core",
-    "Running",
-    "2 commits so far: lints back on, Rust names, dead code and always-true branches removed."
+    "Merged",
+    "7 commits, DS core only: blanket lint suppressions 4 to 0, port notes 184 to 0, 663 fewer lines, nine sentinels now Option/Result, exhaustive matches over the core's enums. All 76 DS comparison ROMs identical; every target builds; instruction counts 0.1 to 0.5% lower. Found two bugs: the core's unit tests did not compile, and a ROM with header offsets over 2 GB would panic on 32-bit wasm."
    ],
    [
     "Canonical Rust, shared code, export crates, enum names",
@@ -2129,7 +2129,7 @@
    [
     "Clean up worktrees, branches, build directories",
     "Partly",
-    "148 GB of build output and four merged agent worktrees removed; the rest at the end."
+    "About 300 GB of build output removed over the day; agents now build without incremental caches. Worktrees and branches at the end."
    ],
    [
     "Decide whether to move to Rust",
