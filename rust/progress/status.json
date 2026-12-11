@@ -1,5 +1,5 @@
 {
- "now": "Full comparison measured on every console, native and web. Rust is ahead on GB, GBC and GBA everywhere (4 to 25%), level on DS at native resolution (native build) and 1 to 3% behind on the web. One new gap: DS HD drawn by the processor, worst on a 2D game (web 4x: 24% slower); not yet looked into. Open: the Simulator run is waiting on device access; a verified Nim fix for a web load-time regression waits on a branch for Matt's OK.",
+ "now": "DS HD gap found and fixed: Rust is now within 5% of Nim on every DS row, native and web, at every 3D resolution, and ahead on GB, GBC and GBA everywhere (4 to 25%). What remains on DS is the web build's 1 to 4% (Nim's web build runs with every check off). Open: the Simulator run is waiting on device access; a verified Nim fix for a web load-time regression waits on a branch for Matt's OK.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -443,6 +443,10 @@
   {
    "when": "12-10 15:40",
    "what": "Round 5 started: Nim patches landed on main; five agents running (Nim LTO hunt, canonical Rust for GB/GBA and DS, web build, iOS app)."
+  },
+  {
+   "when": "12-11 16:00",
+   "what": "DS HD sub-dot loop fixed: Mystery Dungeon web 4x from 24% behind Nim to 1%."
   }
  ],
  "modules": {
@@ -2145,6 +2149,11 @@
     "Full speed comparison: every console, native and web, DS upscaling",
     "Measured",
     "Nim main 73811dc2 against the Rust branch, 18 games, best of 12 to 20 timed runs in alternating order, output identical in every cell. Rust against Nim, time per frame. Native build: GB 17 to 18% faster, GBC 18 to 25% faster, GBA 4 to 14% faster, DS at native resolution 2% faster to 2% slower. Web build: GB 4 to 10% faster, GBC 7 to 11% faster, GBA 4 to 9% faster, DS at native resolution 1 to 3% slower. DS 3D resolution drawn by the processor (2x, 3x, 4x): Dark Dawn keeps its margin (native 2 to 4% faster, web 1 to 2% slower); SoulSilver falls behind with scale (native 1 to 4% slower, web 3 to 5%); Mystery Dungeon, a 2D game, falls furthest (native 4 to 10% slower, web 10 to 24% slower at 4x). That points at the HD 2D compositing path in the port; not yet looked into. With the graphics card drawing the 3D the core's share does not change with scale: within 2 to 3% either way."
+   ],
+   [
+    "DS HD drawn by the processor: why Rust fell behind with scale",
+    "Fixed",
+    "Cause: the loop that composites every HD sub-dot indexed three growable buffers, with a bounds check and a reload of each buffer's pointer and length per sub-dot; Nim walks raw row pointers there. Mystery Dungeon keeps a 3D layer on 93% of its lines, so it paid this on nearly every sub-dot. Second cause, web only: the test that skips an unchanged repeated line went through the web build's one-byte-at-a-time memcmp. Fix, still safe Rust: rows are taken as slices once, the loop is compiled once per scale (2x, 3x, 4x) so each dot's loop has a fixed length, and the compare runs a dot at a time. Rust against Nim after the fix, 2x to 4x: Mystery Dungeon native 2% faster to 2% slower (was 4 to 10% slower), web 1 to 5% slower (was 10 to 24%); SoulSilver native level to 2% slower, web level (was 3 to 5% slower); Dark Dawn native 3 to 5% faster, web 1% slower to 1% faster. What is left is the same 1 to 4% the web build shows at native resolution. HD screens identical to Nim frame by frame on 22 DS ROMs at each scale; the usual test set unchanged. Web module 12 KB larger (2 KB compressed)."
    ],
    [
     "Decide whether to move to Rust",
