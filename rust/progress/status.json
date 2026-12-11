@@ -1,5 +1,5 @@
 {
- "now": "Round 5: Nim patches on main; LTO failure traced to a compiler bug; both core clean-ups and the web build are merged; the scheduler prototype is measured. Still running: the cross-crate clean-up and the iOS app work. Then the full suite, lockstep and final wasm, iOS and profile-guided numbers.",
+ "now": "Round 5: every agent has reported and all five branches are merged. Running now: the check list, full suite and lockstep sweeps on the merged code. Then final wasm numbers on a quiet machine and the Rust-core app in the iOS Simulator.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -113,12 +113,12 @@
    "detail": "Overflow checks off for native release builds plus five source patches: 3 to 16% fewer cycles than before. CI green."
   },
   {
-   "state": "wip",
+   "state": "done",
    "title": "Round 5: canonical Rust, LTO hunt, wasm, iOS",
-   "detail": "Five agents in parallel; see the steps table."
+   "detail": "Five agents, all reported and merged."
   },
   {
-   "state": "todo",
+   "state": "wip",
    "title": "Round 5: merge, verify, measure",
    "detail": "Suite and lockstep on the merged code, then wasm, iOS and profile-guided numbers."
   }
@@ -2098,18 +2098,18 @@
    ],
    [
     "Canonical Rust, shared code, cross-crate names, crate-wide lint suppressions",
-    "Running",
-    "Agent on branch claude/r5-cross, 12 commits so far."
+    "Merged",
+    "21 commits, 197 files: crate-wide lint suppressions gone, naming exceptions 84 to 14 (the rest name save-state layouts), scheduler and other shared free functions are methods, cheat, link and clock sentinels are Option/Result, GBA event names in Rust style with ordinals unchanged. GB 123, GBA 105, DS 76 comparison ROMs identical; instruction counts 0.1 to 0.9% lower."
    ],
    [
     "Rust cores as the web build",
     "Merged",
-    "Rust wasm modules are drop-in: on 13 games pixels, audio and plain state bytes match Nim's wasm, and packed states load across languages. Browser tests: identical status for every test on both builds (38 fail on both, all environmental: no WebKit, WebRTC blocked in the sandbox). Speed, preliminary on a busy machine: GB and GBA 6 to 12% faster than Nim wasm, DS equal to 10% slower. em.wasm 987 to 1,064 KB, nds.wasm 1,285 to 1,326 KB. Two Rust-side costs found for later: DS lookup tables are Vecs, GBA game load is 2x slower."
+    "Rust wasm modules are drop-in: on 13 games pixels, audio and plain state bytes match Nim's wasm, and packed states load across languages. Browser tests: identical status for every test on both builds (38 fail on both, all environmental: no WebKit, WebRTC blocked in the sandbox). Speed, preliminary on a busy machine: GB and GBA 6 to 12% faster than Nim wasm, DS equal to 10% slower. em.wasm 987 to 1,064 KB, nds.wasm 1,285 to 1,326 KB. Two Rust-side costs found for later: DS lookup tables are Vecs, GBA game load is 2x slower. Both since fixed on the branch: the tables are fixed arrays, the load scan uses a skip table on wasm."
    ],
    [
     "Rust core inside the iOS app; rewind worker and raster threads wired; profile-guided iOS builds",
-    "Running",
-    "2 commits: the app links the Rust library (DINGBAT_CORE=rust); rewind compresses on a worker and DS 3D runs on threads through the C API. Proof binary shows those configurations identical on GB, GBA and Dark Dawn; a SoulSilver HD state round-trip flag is being investigated. Simulator run by the lead once it reports; the phone needs Matt."
+    "Merged",
+    "6 commits. The app links the Rust library with DINGBAT_CORE=rust (all 170 header functions present; simulator build succeeds). Rewind compresses on a worker without the emulation thread waiting: 0.73 to 0.52 ms per capture on Emerald, 10.2 to 7.9 ms on Dark Dawn. DS 3D threads behind two C functions; policy from timings is one thread at 1x, up to four at HD (SoulSilver 4x: 6.6 to 3.7 ms a frame). Output identical with and without worker and threads on eight games. Profile-guided iOS builds scripted for both languages: Rust 4 to 17% fewer cycles, Nim 10 to 28% (different harnesses, compare each with itself). Found: after a state load at HD scale SoulSilver's upscaled 3D picture differs for a frame; also so without threads. Not yet run in the Simulator or on a phone."
    ],
    [
     "GBA: fewer scheduler events (prototype)",
@@ -2118,8 +2118,8 @@
    ],
    [
     "Merge, full suite, lockstep against Nim",
-    "Partly",
-    "Core clean-ups and web build merged: every target builds; GB 123, GBA 105, DS 76 comparison ROMs identical. Full suite and lockstep after the last two branches."
+    "Running",
+    "All five branches merged. Check list, release build, 304 comparison ROMs, full suite and the six lockstep sweeps are running on the merged code."
    ],
    [
     "Measure: wasm speed Nim vs Rust, iOS simulator run, profile-guided iOS builds",
