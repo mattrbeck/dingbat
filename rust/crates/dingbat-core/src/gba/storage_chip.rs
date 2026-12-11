@@ -56,6 +56,11 @@ pub fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     if n == 1 {
         return hay.contains(&needle[0]);
     }
+    // The block screen below is only fast where it vectorises; the web build
+    // has no vector unit to give it.
+    if cfg!(target_arch = "wasm32") && n < 256 {
+        return contains_bytes_skip(hay, needle);
+    }
     const W: usize = 64;
     let (a, b) = (needle[n - 2], needle[n - 1]);
     let at = |e: usize| hay[e] == b && hay[e + 1 - n..=e] == *needle;
@@ -69,6 +74,26 @@ pub fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
         start += W;
     }
     (start..hay.len()).any(at)
+}
+
+/// The same search with a skip table on the byte under the needle's end
+/// (needles of 2 to 255 bytes).
+pub fn contains_bytes_skip(hay: &[u8], needle: &[u8]) -> bool {
+    let n = needle.len();
+    let mut skip = [n as u8; 256];
+    for (i, &c) in needle[..n - 1].iter().enumerate() {
+        skip[c as usize] = (n - 1 - i) as u8;
+    }
+    let last = needle[n - 1];
+    let mut e = n - 1;
+    while e < hay.len() {
+        let c = hay[e];
+        if c == last && hay[e + 1 - n..=e] == *needle {
+            return true;
+        }
+        e += skip[c as usize] as usize;
+    }
+    false
 }
 
 pub fn find_storage_type(content: &[u8]) -> StorageType {
@@ -237,4 +262,30 @@ pub fn flash_write(
         *state |= fs_bit(fsReady);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_searches_agree_with_a_plain_one() {
+        // A small alphabet so needles occur, straddle block edges and nearly occur.
+        let mut x = 0x2545F491u32;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
+        };
+        for _ in 0..400 {
+            let hay: Vec<u8> = (0..(next() % 300) as usize).map(|_| b'a' + (next() % 3) as u8).collect();
+            let needle: Vec<u8> = (0..(2 + next() % 6) as usize).map(|_| b'a' + (next() % 3) as u8).collect();
+            let plain = hay.windows(needle.len()).any(|w| w == &needle[..]);
+            assert_eq!(contains_bytes(&hay, &needle), plain);
+            if hay.len() >= needle.len() {
+                assert_eq!(contains_bytes_skip(&hay, &needle), plain);
+            }
+        }
+    }
 }
