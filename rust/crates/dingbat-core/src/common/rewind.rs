@@ -331,9 +331,9 @@ fn ld32(s: &[u8], i: usize) -> u32 {
 // length, u32 block size, ceil(nblocks/8) bitmap bytes, then the set blocks
 // back to back (the last may be short). In-process only: no format version.
 
-pub const SparseBlock: isize = 64;
+pub const SPARSE_BLOCK: isize = 64;
 
-/// Nim's default: `bs = SparseBlock`.
+/// Nim's default: `bs = SPARSE_BLOCK`.
 pub fn sparse_encode(src: &[u8], bs: isize) -> Vec<u8> {
     let n = src.len() as isize;
     if n == 0 {
@@ -413,7 +413,7 @@ pub fn sparse_decode(src: &[u8]) -> Result<Vec<u8>, String> {
 /// sparse_encode(prev XOR cur) without building the XOR: one pass over the
 /// two payloads, the same bytes out. The XOR covers the overlapping
 /// prefix; where prev extends past cur its bytes go raw.
-/// Nim's default: `bs = SparseBlock`.
+/// Nim's default: `bs = SPARSE_BLOCK`.
 pub fn sparse_xor_encode(prev: &[u8], cur: &[u8], bs: isize) -> Vec<u8> {
     let n = prev.len() as isize;
     if n == 0 {
@@ -476,7 +476,7 @@ pub fn sparse_xor_encode(prev: &[u8], cur: &[u8], bs: isize) -> Vec<u8> {
 /// prefix, raw tail where prev extends past cur. Built and scanned in one
 /// pass (sparse_xor_encode).
 pub fn encode_delta(prev: &[u8], cur: &[u8]) -> Vec<u8> {
-    fast_pack(&sparse_xor_encode(prev, cur, SparseBlock))
+    fast_pack(&sparse_xor_encode(prev, cur, SPARSE_BLOCK))
 }
 
 pub fn decode_delta(cur: &[u8], packed: &[u8]) -> Result<Vec<u8>, String> {
@@ -611,7 +611,7 @@ impl Rewind {
                     // Raw BGR555 is 46-77 KB a picture (a DS's two screens 197 KB), far
                     // more than the delta stream; game frames are flat-coloured, so they
                     // pack to 2-13 KB on GB/GBA, about a tenth of the ring.
-                    let packed = fast_pack_bytes(&t.pixels);
+                    let packed = fast_pack(&t.pixels);
                     let plen = packed.len() as isize;
                     self.thumbs.push_back(ThumbEntry { id, w: t.w, h: t.h, packed });
                     self.thumb_total += plen;
@@ -967,7 +967,7 @@ impl Rewind {
             return RewindThumb::default();
         }
         let e = &self.thumbs[self.thumbs.len() - 1 - i as usize];
-        match fast_unpack_bytes(&e.packed) {
+        match fast_unpack(&e.packed) {
             Ok(pixels) => RewindThumb { w: e.w, h: e.h, pixels },
             // In-process bytes; unreachable. An empty thumbnail drops one strip sample.
             Err(_) => RewindThumb::default(),

@@ -176,7 +176,7 @@ fn host_settings() {
     check(gb_now == 1_111_111_111, "the GB netplay clock");
     set_unix_now_override(None);
     set_local_zone_offset_hook(None);
-    gb::gbRtcNowOverride.set(-1);
+    gb::GB_RTC_NOW_OVERRIDE.set(-1);
 }
 
 // ---- the rewind ring off the emulation thread
@@ -345,7 +345,7 @@ fn gba_maker(path: String) -> impl Fn() -> Box<gba::Gba> {
 fn nds_maker(path: String) -> impl Fn() -> Box<Nds> {
     let rom = std::fs::read(&path).expect("DS ROM");
     move || {
-        let mut n = new_nds(rom.clone(), vec![], vec![], vec![], true, NdsBoot::nbDirect);
+        let mut n = new_nds(rom.clone(), vec![], vec![], vec![], true, NdsBoot::Direct);
         n.set_fixed_clock(to_calendar_seconds(2004, 1, 1, 0, 0, 0));
         n
     }
@@ -360,7 +360,7 @@ fn air_maker(path: String) -> impl Fn() -> AirLink {
     let fw2 = firmware_with_mac(&fw, mac2);
     move || {
         let make = |fw: Vec<u8>| {
-            let mut n = new_nds(rom.clone(), vec![], vec![], fw, false, NdsBoot::nbDirect);
+            let mut n = new_nds(rom.clone(), vec![], vec![], fw, false, NdsBoot::Direct);
             n.set_fixed_clock(to_calendar_seconds(2004, 1, 1, 0, 0, 0));
             n
         };

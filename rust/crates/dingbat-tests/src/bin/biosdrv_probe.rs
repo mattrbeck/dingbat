@@ -296,7 +296,7 @@ fn main() {
     let frames: isize = args[3].parse().expect("frames");
     let bios = if param_count >= 4 && args[4] != "hle" { args[4].clone() } else { String::new() };
     let mut emu = new_gba(&bios, rom_path, false, bios == "", false).expect("new_gba");
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     emu.post_init().expect("post_init");
     emu.mp2k_hle = false;
     // BD_NOWAITLOOP=1: no idle-loop fast-forward (it snaps the scheduler)
@@ -330,7 +330,7 @@ fn main() {
     });
     // BD_SNAPEVERY=1: also snapshot (marker 0xFF) at the end of every frame
     let snapevery = env("BD_SNAPEVERY") == "1";
-    bdIoHook.with(|c| c.set(Some(io_hook)));
+    BD_IO_HOOK.with(|c| c.set(Some(io_hook)));
     // BD_MEMTRACE=1: every store the BIOS makes (PC below 0x4000), DMA excluded;
     // BD_MEMTRACE=all: every CPU store
     let mtall = env("BD_MEMTRACE") == "all";
@@ -343,13 +343,13 @@ fn main() {
         }
     });
     if mt {
-        bdMemHook.with(|c| c.set(Some(mem_hook)));
+        BD_MEM_HOOK.with(|c| c.set(Some(mem_hook)));
     }
     // BD_IOREAD=1: every I/O read the BIOS makes
     let ir = env("BD_IOREAD") == "1";
     if ir {
         P.with(|p| p.borrow_mut().ir = Some(stream(&format!("{}.ioread.txt", prefix))));
-        bdIoReadHook.with(|c| c.set(Some(io_read_hook)));
+        BD_IO_READ_HOOK.with(|c| c.set(Some(io_read_hook)));
     }
     // BD_MEMREAD=1: every data read the BIOS makes outside I/O
     // BD_MEMREAD=bios: every read of the BIOS region from outside it (the
@@ -375,7 +375,7 @@ fn main() {
         p.mrhi = mrhi;
     });
     if mr {
-        bdReadHook.with(|c| c.set(Some(read_hook)));
+        BD_READ_HOOK.with(|c| c.set(Some(read_hook)));
     }
     // BD_SWILOG=1: every SWI with its caller PC and r0-r3 (driver SWIs and the
     // BIOS-region traps only unless BD_SWILOG=all)
@@ -389,7 +389,7 @@ fn main() {
         p.slall = slall;
     });
     if sl {
-        bdSwiHook.with(|c| c.set(Some(swi_hook)));
+        BD_SWI_HOOK.with(|c| c.set(Some(swi_hook)));
     }
     // BD_CALLS=1: every entry into BIOS code from outside it other than a SWI
     // or IRQ vector (a call through a BIOS function pointer): target, lr, r0-r3
@@ -400,7 +400,7 @@ fn main() {
             p.cl = Some(stream(&format!("{}.calls.txt", prefix)));
             p.prev_pc = 0x08000000u32;
         });
-        bdPcHook.with(|c| c.set(Some(pc_hook)));
+        BD_PC_HOOK.with(|c| c.set(Some(pc_hook)));
     }
     let mut fr = stream(&format!("{}.frames.txt", prefix));
     for f in 0..frames {
@@ -411,12 +411,12 @@ fn main() {
             snapshot(&mut emu, 0xFF);
         }
     }
-    bdIoHook.with(|c| c.set(None));
-    bdMemHook.with(|c| c.set(None));
-    bdIoReadHook.with(|c| c.set(None));
-    bdSwiHook.with(|c| c.set(None));
-    bdPcHook.with(|c| c.set(None));
-    bdReadHook.with(|c| c.set(None));
+    BD_IO_HOOK.with(|c| c.set(None));
+    BD_MEM_HOOK.with(|c| c.set(None));
+    BD_IO_READ_HOOK.with(|c| c.set(None));
+    BD_SWI_HOOK.with(|c| c.set(None));
+    BD_PC_HOOK.with(|c| c.set(None));
+    BD_READ_HOOK.with(|c| c.set(None));
     // close every stream (Nim's s.close)
     P.with(|p| *p.borrow_mut() = Probe::default());
     fr.flush().unwrap();

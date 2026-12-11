@@ -251,11 +251,9 @@ impl Gba {
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
     // tests/biosdrv_probe.nim: every SWI the CPU executes (HLE or real BIOS)
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static bdSwiHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
+    pub static BD_SWI_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
     // ... and the address of every instruction about to execute
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static bdPcHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
+    pub static BD_PC_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
 }
 
 #[inline]

@@ -56,16 +56,12 @@ impl TagCache {
         self.tags[i] = 0;
     }
 
-    pub fn find_slot(&self, a: u32) -> isize {
+    /// The slot holding `a`'s line, if cached.
+    pub fn find_slot(&self, a: u32) -> Option<usize> {
         let tag = (a >> 5) + 1;
         let s = ((a >> 5) & self.set_mask) as usize * 4;
         let w: &[u32; 4] = self.tags[s..s + 4].try_into().unwrap();
-        for i in 0..4 {
-            if w[i] == tag {
-                return (s + i) as isize;
-            }
-        }
-        -1
+        w.iter().position(|&t| t == tag).map(|i| s + i)
     }
 
     /// The set's four tags hold `tag` (one bounds check for the set).

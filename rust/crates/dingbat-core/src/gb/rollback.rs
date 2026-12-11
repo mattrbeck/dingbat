@@ -34,14 +34,11 @@ struct HeldKeys {
 }
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum GbRbStatus {
-        grbAdvanced, // simulated one new frame
-        grbStalled,  // at the prediction-window limit; wait for remote input
+        Advanced, // simulated one new frame
+        Stalled,  // at the prediction-window limit; wait for remote input
     }
 }
-pub use GbRbStatus::*;
-
 #[derive(Clone, Default)]
 pub struct GbRollbackSession {
     pub link: GbLink,
@@ -317,11 +314,11 @@ impl GbRollbackSession {
 
     /// Simulate one presentation frame with the local input and prediction.
     /// STALL if we are already `max_ahead` past the confirmed remote input. On
-    /// grbAdvanced the caller ships (`head-1`, local_bits) to the peer.
+    /// GbRbStatus::Advanced the caller ships (`head-1`, local_bits) to the peer.
     pub fn tick_session(&mut self, local_bits: u16) -> Result<GbRbStatus, StateError> {
         if self.head - self.confirmed > self.max_ahead {
             self.stalls += 1;
-            return Ok(grbStalled);
+            return Ok(GbRbStatus::Stalled);
         }
         let head = self.head;
         self.grow(head);
@@ -333,7 +330,7 @@ impl GbRollbackSession {
         // window if the peer goes quiet.
         self.reconcile()?;
         self.sync_flush()?;
-        Ok(grbAdvanced)
+        Ok(GbRbStatus::Advanced)
     }
 
     /// State fingerprint for periodic desync detection between peers. Compare

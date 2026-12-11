@@ -510,7 +510,7 @@ impl Gb {
             if LCDON_M0_LAG_DS != 0 {
                 if mode == 0u8 && self.ppu.first_line && self.memory.current_speed != 0u8 {
                     self.m0_late_fire = true;
-                    self.scheduler.schedule(LCDON_M0_LAG_DS, etGbLycEdge);
+                    self.scheduler.schedule(LCDON_M0_LAG_DS, EventType::GbLycEdge);
                 } else {
                     self.ppu.irq_mode = mode;
                     self.ppu.irq_chg_dot = self.ppu.cycle_counter as i16;
@@ -780,7 +780,7 @@ impl Gb {
                     if CGB_LYC_EDGE_POLL {
                         self.memory.lyc_edge_owed = true;
                     } else {
-                        self.scheduler.schedule(CGB_LYC_EDGE_SCHED_T, etGbLycEdge);
+                        self.scheduler.schedule(CGB_LYC_EDGE_SCHED_T, EventType::GbLycEdge);
                     }
                 }
             }
@@ -1179,7 +1179,7 @@ impl Gb {
                 if (val & 0x80) != 0 && !self.ppu.lcd_enabled() {
                     if LCD_ON_FRAME_DOTS != 0 && self.ppu.dots_since_frame > LCD_ON_FRAME_DOTS as i32 {
                         #[cfg(feature = "gb_dot_counter")]
-                        gb_frame_lcd_on.set(gb_frame_lcd_on.get() + 1);
+                        GB_FRAME_LCD_ON.set(GB_FRAME_LCD_ON.get() + 1);
                         if self.sgb.is_some() {
                             self.ppu.frame = true;
                             self.ppu.dots_since_frame = 0;

@@ -102,18 +102,21 @@ impl Nds {
             0x204 => self.exmemcnt as u32,
             0x208 | 0x210 | 0x214 => self.irq9.read_reg(o),
             0x240 => {
-                (self.gpu.vram.cnt[vbA as usize] as u32)
-                    | ((self.gpu.vram.cnt[vbB as usize] as u32) << 8)
-                    | ((self.gpu.vram.cnt[vbC as usize] as u32) << 16)
-                    | ((self.gpu.vram.cnt[vbD as usize] as u32) << 24)
+                (self.gpu.vram.cnt[VramBank::A as usize] as u32)
+                    | ((self.gpu.vram.cnt[VramBank::B as usize] as u32) << 8)
+                    | ((self.gpu.vram.cnt[VramBank::C as usize] as u32) << 16)
+                    | ((self.gpu.vram.cnt[VramBank::D as usize] as u32) << 24)
             }
             0x244 => {
-                (self.gpu.vram.cnt[vbE as usize] as u32)
-                    | ((self.gpu.vram.cnt[vbF as usize] as u32) << 8)
-                    | ((self.gpu.vram.cnt[vbG as usize] as u32) << 16)
+                (self.gpu.vram.cnt[VramBank::E as usize] as u32)
+                    | ((self.gpu.vram.cnt[VramBank::F as usize] as u32) << 8)
+                    | ((self.gpu.vram.cnt[VramBank::G as usize] as u32) << 16)
                     | ((self.wramcnt as u32) << 24)
             }
-            0x248 => (self.gpu.vram.cnt[vbH as usize] as u32) | ((self.gpu.vram.cnt[vbI as usize] as u32) << 8),
+            0x248 => {
+                (self.gpu.vram.cnt[VramBank::H as usize] as u32)
+                    | ((self.gpu.vram.cnt[VramBank::I as usize] as u32) << 8)
+            }
             0x280..=0x2BC => self.divsqrt.read_reg(&mut self.sched, o),
             0x300 => self.postflg9 as u32,
             0x304 => self.gpu.powcnt1 as u32,
@@ -215,8 +218,8 @@ impl Nds {
                                 self.wramcnt = b & 3;
                                 self.fetch_paths_off();
                             }
-                            8 => self.gpu.vram.write_cnt(vbH, b),
-                            9 => self.gpu.vram.write_cnt(vbI, b),
+                            8 => self.gpu.vram.write_cnt(VramBank::H, b),
+                            9 => self.gpu.vram.write_cnt(VramBank::I, b),
                             _ => {}
                         }
                     }
@@ -991,10 +994,11 @@ impl Nds {
     #[inline(never)]
     pub fn ic_code<const WIDTH: isize>(&mut self, a: u32) -> u32 {
         if self.tm.ic_on && self.tm.code_cachable(a) {
-            let slot = self.tm.icache.find_slot(a);
-            if slot >= 0 && self.tm.iline[slot as usize].kept {
+            if let Some(slot) = self.tm.icache.find_slot(a)
+                && self.tm.iline[slot].kept
+            {
                 let j = (a & 31) as usize;
-                let c = &self.tm.iline[slot as usize].code;
+                let c = &self.tm.iline[slot].code;
                 if WIDTH == 32 {
                     return (c[j] as u32)
                         | ((c[j + 1] as u32) << 8)
@@ -1138,8 +1142,7 @@ impl Nds {
         if ds != 0 && self.tm.dline[ds - 1].shadowed {
             return false;
         }
-        let slot = self.tm.icache.find_slot(a);
-        slot < 0 || !self.tm.iline[slot as usize].kept
+        self.tm.icache.find_slot(a).is_none_or(|slot| !self.tm.iline[slot].kept)
     }
 
     pub fn fetch_line9(&mut self, a: u32) {
@@ -1462,13 +1465,11 @@ impl ArmBus for Arm9Bus {
             9 => n.dtlb_off(), // TCM windows
             7 => {
                 // cache maintenance (GBATEK "ARM CP15 Cache Control")
-                let dslot = |n: &Nds| -> isize {
-                    if op2 == 1 {
-                        n.tm.dcache.find_slot(v)
-                    } else if op2 == 2 {
-                        n.tm.dcache.set_index_slot(v) as isize
-                    } else {
-                        -1
+                let dslot = |n: &Nds| -> Option<usize> {
+                    match op2 {
+                        1 => n.tm.dcache.find_slot(v),
+                        2 => Some(n.tm.dcache.set_index_slot(v)),
+                        _ => None,
                     }
                 };
                 match cm {
@@ -1476,10 +1477,9 @@ impl ArmBus for Arm9Bus {
                         if op2 == 0 {
                             n.ic_invalidate_all();
                         } else if op2 == 1 {
-                            let slot = n.tm.icache.find_slot(v);
-                            if slot >= 0 {
-                                n.ic_drop(slot as usize);
-                                n.tm.icache.clear_slot(slot as usize);
+                            if let Some(slot) = n.tm.icache.find_slot(v) {
+                                n.ic_drop(slot);
+                                n.tm.icache.clear_slot(slot);
                             }
                         }
                     }
@@ -1494,24 +1494,21 @@ impl ArmBus for Arm9Bus {
                         if op2 == 0 {
                             n.dc_invalidate_all();
                         } else if op2 == 1 {
-                            let slot = dslot(&*n);
-                            if slot >= 0 {
-                                n.dc_drop(slot as usize, false);
-                                n.tm.dcache.clear_slot(slot as usize);
+                            if let Some(slot) = dslot(&*n) {
+                                n.dc_drop(slot, false);
+                                n.tm.dcache.clear_slot(slot);
                             }
                         }
                     }
                     10 => {
-                        let slot = dslot(&*n);
-                        if slot >= 0 {
-                            n.dc_clean(slot as usize);
+                        if let Some(slot) = dslot(&*n) {
+                            n.dc_clean(slot);
                         }
                     }
                     14 => {
-                        let slot = dslot(&*n);
-                        if slot >= 0 {
-                            n.dc_drop(slot as usize, true);
-                            n.tm.dcache.clear_slot(slot as usize);
+                        if let Some(slot) = dslot(&*n) {
+                            n.dc_drop(slot, true);
+                            n.tm.dcache.clear_slot(slot);
                         }
                     }
                     _ => {}

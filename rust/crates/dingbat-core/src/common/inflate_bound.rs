@@ -1,10 +1,9 @@
 //! Port of `src/dingbat/common/inflate_bound.nim`: inflating a zlib stream to
 //! no more than a given size.
 //!
-//! PORT: the Nim drives zlib's own inflate (vendor/zlib through
-//! inflate_zlib.c); here the decoder is miniz_oxide's, driven by the same
-//! loop. `inflate_run` stands in for `dingbat_inflate_run` and keeps its
-//! return codes (1 ended, 0 buffer full, -1 damaged).
+//! The decoder is miniz_oxide's, driven by the loop the Nim runs over zlib's
+//! inflate. `inflate_run` keeps the return codes of the Nim's
+//! `dingbat_inflate_run` (1 ended, 0 buffer full, -1 damaged).
 
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
@@ -47,7 +46,7 @@ impl InflateStream<'_> {
     /// Inflate into `dst[op..]`; `made` is how many were written. 1: the stream
     /// ended (`left` is the input after it). 0: `dst` is full and the stream has
     /// more. -1: the stream is damaged or cut short.
-    // PORT: miniz_oxide back-references read the output written so far, so the
+    // miniz_oxide back-references read the output written so far, so the
     // output is the whole buffer from 0 and `op` is where this run starts.
     fn inflate_run(&mut self, dst: &mut [u8], op: usize, made: &mut usize, left: &mut usize) -> i32 {
         let (status, in_consumed, out_written) = decompress(&mut self.r, &self.src[self.pos..], dst, op, self.flags);
@@ -57,7 +56,7 @@ impl InflateStream<'_> {
         if status == TINFLStatus::Done {
             return 1;
         }
-        // PORT: zlib's Z_OK/Z_BUF_ERROR (no progress) are miniz's HasMoreOutput,
+        // zlib's Z_OK/Z_BUF_ERROR (no progress) are miniz's HasMoreOutput,
         // NeedsMoreInput and FailedCannotMakeProgress; its Z_DATA_ERROR is Failed
         // or Adler32Mismatch.
         let no_progress = matches!(
@@ -80,7 +79,6 @@ fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Ve
     if len > i32::MAX as isize || limit < 0 || limit > i32::MAX as isize {
         return Err(fail("too large to inflate", false));
     }
-    // PORT: "no memory to inflate with" (a failed calloc) has no counterpart.
     let mut s = inflate_open(src, raw);
     // `hint` is the size expected, from whoever wrote the stream: where the
     // buffer starts, held to what a stream this long could plausibly need.
@@ -96,7 +94,7 @@ fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Ve
                 dst.resize(n, 0);
             } else {
                 // At the limit: the stream may end here, or have one byte more.
-                // PORT: the spare byte sits at the end of `dst` (see inflate_run).
+                // The spare byte sits at the end of `dst` (see inflate_run).
                 dst.resize(op + 1, 0);
                 match s.inflate_run(&mut dst, op, &mut made, &mut left) {
                     1 => {

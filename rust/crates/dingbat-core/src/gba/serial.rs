@@ -14,13 +14,13 @@ impl Gba {
     pub fn sio_mode(&self) -> SioMode {
         let serial = &self.serial;
         if bit(serial.rcnt, 15) {
-            if bit(serial.rcnt, 14) { smJoyBus } else { smGeneralPurpose }
+            if bit(serial.rcnt, 14) { SioMode::JoyBus } else { SioMode::GeneralPurpose }
         } else {
             match (serial.siocnt >> 12) & 3 {
-                0 => smNormal8,
-                1 => smNormal32,
-                2 => smMulti,
-                _ => smUart,
+                0 => SioMode::Normal8,
+                1 => SioMode::Normal32,
+                2 => SioMode::Multi,
+                _ => SioMode::Uart,
             }
         }
     }
@@ -49,9 +49,9 @@ impl Gba {
         16 * cycles_per_bit
     }
 
-    /// etSerial `cycles` from now dispatches to the driver's sio_complete.
+    /// EventType::Serial `cycles` from now dispatches to the driver's sio_complete.
     pub fn schedule_sio_completion(&mut self, cycles: isize) {
-        self.scheduler.schedule(cycles, etSerial);
+        self.scheduler.schedule(cycles, EventType::Serial);
     }
 
     /// Clear Start/Busy and raise the serial IRQ if enabled.
@@ -150,37 +150,37 @@ impl Gba {
     pub fn sio_driver_pin_state(&self, mode: SioMode) -> u16 {
         let serial = &self.serial;
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 let so = if bit(serial.siocnt, 3) { 1u16 } else { 0u16 };
                 0x05u16 | (so << 3) // SC=1, SD=0, SI=1 (pull-up), SO=SIOCNT.3
             }
-            smMulti | smUart => 0x0Fu16, // All high during idle
-            smGeneralPurpose => {
+            SioMode::Multi | SioMode::Uart => 0x0Fu16, // All high during idle
+            SioMode::GeneralPurpose => {
                 // Input pins read high (pull-up); output pins reflect their data bits.
                 let dir = (serial.rcnt >> 4) & 0x0Fu16;
                 let data = serial.rcnt & 0x0Fu16;
                 (!dir & 0x0Fu16) | (dir & data)
             }
-            smJoyBus => 0x0Cu16, // SC=0, SD=0, SI=1, SO=1
+            SioMode::JoyBus => 0x0Cu16, // SC=0, SD=0, SI=1, SO=1
         }
     }
 
     /// Mode-dependent read-only SIOCNT bits, in position.
     pub fn sio_driver_siocnt_status(&self, mode: SioMode) -> u16 {
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 if bit(self.sio_pin_state(mode), 2) { 0x0004u16 } else { 0u16 } // SI
             }
             // No connection: SI=1 (child), SD=1 (pulled high), ID=0, Error=0
-            smMulti => 0x000Cu16,
-            smUart => 0u16, // send-full/receive-empty/error flags read 0 when idle
-            smGeneralPurpose | smJoyBus => 0x0004u16, // SI high
+            SioMode::Multi => 0x000Cu16,
+            SioMode::Uart => 0u16, // send-full/receive-empty/error flags read 0 when idle
+            SioMode::GeneralPurpose | SioMode::JoyBus => 0x0004u16, // SI high
         }
     }
 
     pub fn sio_driver_start(&mut self, mode: SioMode) {
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 let internal_clock = bit(self.serial.siocnt, 0);
                 if internal_clock {
                     let c = self.normal_transfer_cycles();
@@ -189,21 +189,21 @@ impl Gba {
                 // External clock: nothing drives it, the transfer never starts
             }
             // no other unit: stays busy forever
-            smMulti => {}
-            smUart | smGeneralPurpose | smJoyBus => {}
+            SioMode::Multi => {}
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         }
     }
 
     pub fn sio_driver_complete(&mut self, mode: SioMode) {
         // SI floats high with no cable, so every received bit is 1
         match mode {
-            smNormal8 => {
+            SioMode::Normal8 => {
                 self.serial.siodata8 = (self.serial.siodata8 & 0xFF00u16) | 0x00FFu16;
             }
-            smNormal32 => {
+            SioMode::Normal32 => {
                 self.serial.siodata32 = 0xFFFFFFFFu32;
             }
-            smMulti | smUart | smGeneralPurpose | smJoyBus => {}
+            SioMode::Multi | SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         }
         self.finish_sio_transfer();
     }
@@ -212,11 +212,11 @@ impl Gba {
 
     pub fn loopback_sio_driver_pin_state(&self, mode: SioMode) -> u16 {
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 let so = if bit(self.serial.siocnt, 3) { 1u16 } else { 0u16 };
                 0x01u16 | (so << 2) | (so << 3) // SC=1, SD=0, SI=SO, SO
             }
-            smGeneralPurpose => {
+            SioMode::GeneralPurpose => {
                 let dir = (self.serial.rcnt >> 4) & 0x0Fu16;
                 let data = self.serial.rcnt & 0x0Fu16;
                 let mut pins = (!dir & 0x0Fu16) | (dir & data);
@@ -226,44 +226,46 @@ impl Gba {
                 }
                 pins
             }
-            smMulti | smUart | smJoyBus => self.sio_driver_pin_state(mode),
+            SioMode::Multi | SioMode::Uart | SioMode::JoyBus => self.sio_driver_pin_state(mode),
         }
     }
 
     pub fn loopback_sio_driver_siocnt_status(&self, mode: SioMode) -> u16 {
         match mode {
-            smMulti => 0x0008u16, // SD=1 (1-unit bus all ready), SI=0 (parent), ID=0, Error=0
-            smNormal8 | smNormal32 | smUart | smGeneralPurpose | smJoyBus => self.sio_driver_siocnt_status(mode),
+            SioMode::Multi => 0x0008u16, // SD=1 (1-unit bus all ready), SI=0 (parent), ID=0, Error=0
+            SioMode::Normal8 | SioMode::Normal32 | SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {
+                self.sio_driver_siocnt_status(mode)
+            }
         }
     }
 
     pub fn loopback_sio_driver_start(&mut self, mode: SioMode) {
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 let internal_clock = bit(self.serial.siocnt, 0);
                 if internal_clock {
                     let c = self.normal_transfer_cycles();
                     self.schedule_sio_completion(c);
                 }
             }
-            smMulti => {
+            SioMode::Multi => {
                 let c = self.multi_transfer_cycles();
                 self.schedule_sio_completion(c); // we are parent
             }
-            smUart | smGeneralPurpose | smJoyBus => {}
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         }
     }
 
     pub fn loopback_sio_driver_complete(&mut self, mode: SioMode) {
         match mode {
-            smNormal8 | smNormal32 => {} // own bits clocked back in: data registers unchanged
-            smMulti => {
+            SioMode::Normal8 | SioMode::Normal32 => {} // own bits clocked back in: data registers unchanged
+            SioMode::Multi => {
                 self.serial.multi_recv[0] = self.serial.siodata8;
                 self.serial.multi_recv[1] = 0xFFFFu16;
                 self.serial.multi_recv[2] = 0xFFFFu16;
                 self.serial.multi_recv[3] = 0xFFFFu16;
             }
-            smUart | smGeneralPurpose | smJoyBus => {}
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         }
         self.finish_sio_transfer();
     }
@@ -291,16 +293,16 @@ impl Gba {
         let status = self.sio_siocnt_status(mode);
         let mut v = self.serial.siocnt;
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 v = (v & 0x7F8Bu16) | (status & 0x0004u16); // bit 2 SI; 4-6, 15 zero
             }
-            smMulti => {
+            SioMode::Multi => {
                 v = (v & 0x7F83u16) | (status & 0x007Cu16); // bits 2-6 SI/SD/ID/err
             }
-            smUart => {
+            SioMode::Uart => {
                 v = (v & 0x7FAFu16) | (status & 0x0050u16); // bits 4, 6 flags
             }
-            smGeneralPurpose | smJoyBus => {
+            SioMode::GeneralPurpose | SioMode::JoyBus => {
                 // uses normal-mode masking.
                 v = (v & 0x7F8Bu16) | (status & 0x0004u16);
             }
@@ -316,14 +318,14 @@ impl Gba {
         let mode = self.sio_mode();
         let pins = self.sio_pin_state(mode);
         match mode {
-            smNormal8 | smNormal32 | smMulti | smUart => {
+            SioMode::Normal8 | SioMode::Normal32 | SioMode::Multi | SioMode::Uart => {
                 v &= 0x41F0u16; // keep bits 14, 8-4; bits 0-3 are the pins
                 v |= pins;
             }
-            smGeneralPurpose => {
+            SioMode::GeneralPurpose => {
                 v = (v & !0x000Fu16) | pins;
             }
-            smJoyBus => {
+            SioMode::JoyBus => {
                 v = (v & !0x000Fu16) | pins;
             }
         }
@@ -343,7 +345,7 @@ impl Gba {
         let start_rising = !bit(old_val, 7) && bit(self.serial.siocnt, 7);
         // A normal-mode transfer started on the external clock begins when SC is
         // switched to internal with Start still set.
-        let clock_to_internal = (mode == smNormal8 || mode == smNormal32)
+        let clock_to_internal = (mode == SioMode::Normal8 || mode == SioMode::Normal32)
             && bit(old_val, 7)
             && bit(self.serial.siocnt, 7)
             && !bit(old_val, 0)
@@ -376,24 +378,24 @@ impl Gba {
             0x120..=0x123 => {
                 // SIODATA32 in normal 32-bit mode, SIOMULTI0-1 receive latches in multi
                 let mode = self.sio_mode();
-                if mode == smNormal32 {
+                if mode == SioMode::Normal32 {
                     let shift = 8 * (io_addr - 0x120);
                     (self.serial.siodata32 >> shift) as u8
-                } else if mode == smMulti {
+                } else if mode == SioMode::Multi {
                     read(self.serial.multi_recv[((io_addr - 0x120) / 2) as usize], (io_addr & 1) as usize)
                 } else {
                     0u8
                 }
             }
             0x124..=0x125 => {
-                if self.sio_mode() == smMulti {
+                if self.sio_mode() == SioMode::Multi {
                     read(self.serial.multi_recv[2], (io_addr & 1) as usize)
                 } else {
                     0u8
                 }
             }
             0x126..=0x127 => {
-                if self.sio_mode() == smMulti {
+                if self.sio_mode() == SioMode::Multi {
                     read(self.serial.multi_recv[3], (io_addr & 1) as usize)
                 } else {
                     0u8
@@ -406,7 +408,7 @@ impl Gba {
             0x12A..=0x12B => {
                 // SIODATA8 / SIOMLT_SEND: not readable in UART mode
                 let mode = self.sio_mode();
-                if mode == smUart { 0u8 } else { read(self.serial.siodata8, (io_addr & 1) as usize) }
+                if mode == SioMode::Uart { 0u8 } else { read(self.serial.siodata8, (io_addr & 1) as usize) }
             }
             0x134..=0x135 => {
                 let v = self.read_rcnt();

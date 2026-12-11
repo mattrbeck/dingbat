@@ -12,17 +12,17 @@ const GREY4: [u8; 4] = [0xFF, 0xAD, 0x52, 0x00];
 
 fn revision_of(token: &str) -> (GbRevision, bool) {
     match token.to_ascii_lowercase().as_str() {
-        "dmg0" => (grDmg0, false),
-        "dmg" | "dmgabc" => (grDmgABC, false),
-        "mgb" => (grMgb, false),
-        "sgb" => (grSgb, false),
-        "sgb2" => (grSgb2, false),
-        "cgb0" => (grCgb0, true),
-        "cgbab" | "cgba" | "cgbb" => (grCgbAB, true),
-        "cgbc" | "cgb" => (grCgbC, true),
-        "cgbd" => (grCgbD, true),
-        "cgbe" => (grCgbE, true),
-        "agb" => (grAgb, true),
+        "dmg0" => (GbRevision::Dmg0, false),
+        "dmg" | "dmgabc" => (GbRevision::DmgAbc, false),
+        "mgb" => (GbRevision::Mgb, false),
+        "sgb" => (GbRevision::Sgb, false),
+        "sgb2" => (GbRevision::Sgb2, false),
+        "cgb0" => (GbRevision::Cgb0, true),
+        "cgbab" | "cgba" | "cgbb" => (GbRevision::CgbAb, true),
+        "cgbc" | "cgb" => (GbRevision::CgbC, true),
+        "cgbd" => (GbRevision::CgbD, true),
+        "cgbe" => (GbRevision::CgbE, true),
+        "agb" => (GbRevision::Agb, true),
         _ => {
             eprintln!("unknown model {}", token);
             std::process::exit(2);

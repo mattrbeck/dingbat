@@ -44,16 +44,6 @@ pub fn nim_split_lines(s: &str) -> Vec<&str> {
     out
 }
 
-pub fn active(e: Option<&DsCheats>) -> bool {
-    let Some(e) = e else { return false };
-    for c in &e.cheats {
-        if c.enabled && c.error.is_empty() {
-            return true;
-        }
-    }
-    false
-}
-
 // --- Parsing ------------------------------------------------------------
 
 /// Eight hex digits as a word.
@@ -587,16 +577,22 @@ impl DsCheat {
     }
 }
 
-/// One frame of every enabled cheat, in list order.
-pub fn run(e: Option<&mut DsCheats>, m: &mut dyn DsCheatMem) {
-    let Some(e) = e else { return };
-    for c in e.cheats.iter_mut() {
-        if !c.enabled || !c.error.is_empty() {
-            continue;
-        }
-        match c.kind {
-            DsCheatKind::ActionReplay => c.run_ar(m),
-            DsCheatKind::CodeBreaker => c.run_cb(m),
+impl DsCheats {
+    /// Any cheat enabled and parsed.
+    pub fn active(&self) -> bool {
+        self.cheats.iter().any(|c| c.enabled && c.error.is_empty())
+    }
+
+    /// One frame of every enabled cheat, in list order.
+    pub fn run(&mut self, m: &mut dyn DsCheatMem) {
+        for c in self.cheats.iter_mut() {
+            if !c.enabled || !c.error.is_empty() {
+                continue;
+            }
+            match c.kind {
+                DsCheatKind::ActionReplay => c.run_ar(m),
+                DsCheatKind::CodeBreaker => c.run_cb(m),
+            }
         }
     }
 }

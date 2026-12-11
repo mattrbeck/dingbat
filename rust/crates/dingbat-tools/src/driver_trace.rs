@@ -125,13 +125,13 @@ pub struct Trace;
 
 impl Trace {
     pub fn new() -> Trace {
-        bdIoHook.with(|c| c.set(Some(log_io)));
+        BD_IO_HOOK.with(|c| c.set(Some(log_io)));
         Trace
     }
 
     /// rundigest N: per frame FBHASH:COUNT:PCHASH:TIMEHASH
     pub fn rundigest(&self, emu: &mut Gba, arg: &str, frame: &mut isize) -> Result<Vec<String>, String> {
-        bdPcHook.with(|c| c.set(Some(digest_pc)));
+        BD_PC_HOOK.with(|c| c.set(Some(digest_pc)));
         // parsed after the hook goes in: a bad count leaves it in, as Nim's does
         let n = try_parse_int(arg)? as isize;
         let mut outs: Vec<String> = Vec::new();
@@ -149,7 +149,7 @@ impl Trace {
                 to_hex(TH.with(|c| c.get()), 16)
             ));
         }
-        bdPcHook.with(|c| c.set(None));
+        BD_PC_HOOK.with(|c| c.set(None));
         Ok(outs)
     }
 
@@ -166,8 +166,8 @@ impl Trace {
     /// swilog PATH | swilog off: FRAME NUM RETURN_ADDR ABS_START CYCLES R0-R3
     pub fn swilog(&self, path: &str) -> Result<(), String> {
         SWILOG.with_borrow_mut(|f| *f = None);
-        bdSwiHook.with(|c| c.set(None));
-        bdPcHook.with(|c| c.set(None));
+        BD_SWI_HOOK.with(|c| c.set(None));
+        BD_PC_HOOK.with(|c| c.set(None));
         if path != "off" {
             let f = open_log(path)?;
             SWILOG.with_borrow_mut(|a| *a = Some(f));
@@ -175,14 +175,14 @@ impl Trace {
             T0.with(|c| c.set(0));
             NUM.with(|c| c.set(0));
             REGS.with_borrow_mut(|r| r.clear());
-            bdSwiHook.with(|c| c.set(Some(swilog_swi)));
-            bdPcHook.with(|c| c.set(Some(swilog_pc)));
+            BD_SWI_HOOK.with(|c| c.set(Some(swilog_swi)));
+            BD_PC_HOOK.with(|c| c.set(Some(swilog_pc)));
         }
         Ok(())
     }
 
     pub fn pcwatch_on(&self) {
-        bdPcHook.with(|c| c.set(Some(watch_pc)));
+        BD_PC_HOOK.with(|c| c.set(Some(watch_pc)));
     }
 
     /// "ok COUNT FIRST_PC FIRST_FRAME"

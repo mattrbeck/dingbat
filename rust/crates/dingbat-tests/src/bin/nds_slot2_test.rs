@@ -70,7 +70,7 @@ fn cart(s: &mut Slot2) -> &mut GbaCart {
 
 fn open_bus() {
     println!("empty slot");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     check(
         s.rom_read16(0x0800_ABCEu32, 6) == 0x55E7 && s.rom_read16(0x0800_ABCEu32, 8) == 0x55E7,
@@ -89,7 +89,7 @@ fn open_bus() {
 
 fn rumble_pak() {
     println!("Rumble Pak");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     s.insert_rumble_pak();
     let mut ok = 0;
@@ -121,7 +121,7 @@ fn rumble_pak() {
 
 fn expansion_pak() {
     println!("Memory Expansion Pak");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     s.insert_expansion_pak();
     check(
@@ -157,7 +157,7 @@ fn cmd(s: &mut Slot2, c: u8) {
 
 fn gba_flash() {
     println!("GBA cart: FLASH 128K");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     let rom = gba_rom(0x10_0000, "FLASH1M_V103");
     let mut sav = vec![0u8; 0x20000];
@@ -200,7 +200,7 @@ fn gba_flash() {
 
 fn gba_sram() {
     println!("GBA cart: SRAM");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     s.insert_gba(gba_rom(0x8_0000, "SRAM_V113"), Vec::new());
     check(cart(s).save_type == stSRAM && cart(s).save.len() == 0x8000, "SRAM_V -> 32 KB SRAM", "");
@@ -228,7 +228,7 @@ fn bits_of(v: u64, n: isize) -> Vec<isize> {
 
 fn gba_eeprom() {
     println!("GBA cart: EEPROM");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     s.insert_gba(gba_rom(0x10_0000, "EEPROM_V124"), Vec::new());
     check(cart(s).save_type == stEEPROM, "EEPROM_V -> EEPROM", "");
@@ -255,7 +255,7 @@ fn gba_eeprom() {
 
 fn gba_gpio() {
     println!("GBA cart: GPIO rumble");
-    let mut s = new_slot2();
+    let mut s = Slot2::default();
     let s = &mut s;
     s.insert_gba(gba_rom(0x40_0000, "SRAM_V113"), Vec::new());
     let want = rom16(&cart(s).rom, 0xC4);
@@ -410,7 +410,7 @@ fn expansion_expect() -> [u32; 82] {
 
 fn run_probe(rom: &[u8], kind: Slot2Kind, cart: Vec<u8>) -> Vec<u32> {
     let mut result = Vec::new();
-    let mut n = new_nds(rom.to_vec(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+    let mut n = new_nds(rom.to_vec(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
     n.insert_slot2(kind, cart, Vec::new());
     for f in 0..30 {
         n.run_frame();
@@ -469,17 +469,17 @@ fn probe() {
     } else {
         let rom = std::fs::read(&path).unwrap();
         println!("probe: empty slot");
-        let e = run_probe(&rom, s2Empty, Vec::new());
+        let e = run_probe(&rom, Slot2Kind::Empty, Vec::new());
         check(e[82] == 0x32544F53u32, "probe ran to the end", "");
         check_words("empty", &e, &EMPTY);
         check_timing("empty", &e);
         println!("probe: Rumble Pak");
-        check_words("Rumble Pak", &run_probe(&rom, s2RumblePak, Vec::new()), &rumble_expect());
+        check_words("Rumble Pak", &run_probe(&rom, Slot2Kind::RumblePak, Vec::new()), &rumble_expect());
         println!("probe: Expansion Pak");
-        check_words("Expansion Pak", &run_probe(&rom, s2ExpansionPak, Vec::new()), &expansion_expect());
+        check_words("Expansion Pak", &run_probe(&rom, Slot2Kind::ExpansionPak, Vec::new()), &expansion_expect());
         println!("probe: GBA cart (synthetic 1 MB, FLASH 128K)");
         let cart = gba_rom(0x10_0000, "FLASH1M_V103");
-        let g = run_probe(&rom, s2GbaCart, cart.clone());
+        let g = run_probe(&rom, Slot2Kind::GbaCart, cart.clone());
         check(
             g[0] == rom16(&cart, 0)
                 && g[1] == rom16(&cart, 0xABCE)

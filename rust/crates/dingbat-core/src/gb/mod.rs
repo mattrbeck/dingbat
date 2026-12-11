@@ -5,9 +5,6 @@
 //! gb.nim itself is split in three: `knobs` (its compile-time constants),
 //! `types` (its type section) and `gb` (its procs).
 
-#![warn(non_snake_case, non_upper_case_globals, non_camel_case_types)]
-#![warn(unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code)]
-#![warn(clippy::all)]
 // CycleCount is u32 on wasm32, so a cast that is a no-op here is not there.
 #![allow(clippy::unnecessary_cast)]
 // The indexed loops in the renderers and mixers were tuned by measurement.

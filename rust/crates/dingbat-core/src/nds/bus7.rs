@@ -310,11 +310,11 @@ impl Nds {
                 self.dev7 = true;
                 let off = (a & 0x3FFFF) as usize;
                 if WIDTH == 32 {
-                    self.gpu.vram.read32(vrArm7, off)
+                    self.gpu.vram.read32(VramRegion::Arm7, off)
                 } else if WIDTH == 16 {
-                    self.gpu.vram.read16(vrArm7, off) as u32
+                    self.gpu.vram.read16(VramRegion::Arm7, off) as u32
                 } else {
-                    self.gpu.vram.read8(vrArm7, off) as u32
+                    self.gpu.vram.read8(VramRegion::Arm7, off) as u32
                 }
             }
             0x08..=0x0A => {
@@ -400,11 +400,11 @@ impl Nds {
             0x06 => {
                 let off = (a & 0x3FFFF) as usize;
                 if WIDTH == 32 {
-                    self.gpu.vram.write32(vrArm7, off, v);
+                    self.gpu.vram.write32(VramRegion::Arm7, off, v);
                 } else if WIDTH == 16 {
-                    self.gpu.vram.write16(vrArm7, off, v as u16);
+                    self.gpu.vram.write16(VramRegion::Arm7, off, v as u16);
                 } else {
-                    self.gpu.vram.write8(vrArm7, off, v as u8);
+                    self.gpu.vram.write8(VramRegion::Arm7, off, v as u8);
                 }
             }
             0x08..=0x0A => self.slot2_write::<WIDTH>(a, v, false),

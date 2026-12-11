@@ -4,7 +4,7 @@
 //! in that order, after the Gpu3d. A machine always has a scheduler and an
 //! IrqCtl, so Nim's `g.irq == nil` paths are dead and dropped; `g.sched ==
 //! nil` (untimed unit tests) is `untimed()`, settable only under
-//! `test_harness` (`sched_nil`); procs that read the cursor only for that test
+//! `test_harness` (`SCHED_NIL`); procs that read the cursor only for that test
 //! (cmd_cycles, due_lines, now's `g`) do not take it, and catch_up / wake_at
 //! keep the `sched` parameter PORT_NOTES fixes but do not read it.
 //! The `{.push quirky.}` pragma is dropped.
@@ -102,14 +102,13 @@ thread_local! {
     /// Nim's `g.sched == nil`: an untimed Gpu3d (tests/nds_3d_test.nim,
     /// nds_2d_test.nim), every command taking no time. The tests set it
     /// where the Nim leaves `sched` nil.
-    #[allow(non_upper_case_globals)] // dingbat-tests names it
-    pub static sched_nil: Cell<bool> = const { Cell::new(false) };
+    pub static SCHED_NIL: Cell<bool> = const { Cell::new(false) };
 }
 
 #[cfg(feature = "test_harness")]
 #[inline]
 pub fn untimed() -> bool {
-    sched_nil.with(|c| c.get())
+    SCHED_NIL.with(|c| c.get())
 }
 
 #[cfg(not(feature = "test_harness"))]

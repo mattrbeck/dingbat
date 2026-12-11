@@ -4,7 +4,7 @@
 //! too when more than one file uses them.
 
 use super::*;
-use crate::common::ram::{Ram, ram};
+use crate::common::ram::Ram;
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,11 +23,6 @@ impl CpuMode {
     pub const UND: CpuMode = CpuMode(0x1B);
     pub const SYS: CpuMode = CpuMode(0x1F);
 }
-// Spellings dingbat-tools and dingbat-tests still use.
-#[allow(non_upper_case_globals)]
-pub const modeIRQ: CpuMode = CpuMode::IRQ;
-#[allow(non_upper_case_globals)]
-pub const modeSVC: CpuMode = CpuMode::SVC;
 
 pub const PSR_PHYS_MASK: u32 = 0xF00000FFu32;
 
@@ -123,8 +118,7 @@ register! {
 }
 
 register! {
-    #[allow(non_camel_case_types)] // the register's hardware name
-    SOUNDCNT_L(u16) {
+    SoundcntL(u16) {
         right_volume @ 0, 0x7;
         not_used_2 @ 3;
         left_volume @ 4, 0x7;
@@ -141,8 +135,7 @@ register! {
 }
 
 register! {
-    #[allow(non_camel_case_types)] // the register's hardware name
-    SOUNDCNT_H(u16) {
+    SoundcntH(u16) {
         sound_volume @ 0, 0x3;
         dma_sound_a_volume @ 2, 0x1;
         dma_sound_b_volume @ 3, 0x1;
@@ -387,8 +380,8 @@ macro_rules! gba_reg16 {
 gba_reg16!(
     WAITCNT,
     InterruptReg,
-    SOUNDCNT_L,
-    SOUNDCNT_H,
+    SoundcntL,
+    SoundcntH,
     SOUNDBIAS,
     DMACNT,
     TMCNT,
@@ -412,13 +405,13 @@ gba_reg16!(
 // ---- storage_chip.nim ----
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
+    #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
     pub enum StorageType { stEEPROM, stSRAM, stFLASH, stFLASH512, stFLASH1M, stNone }
 }
 pub use StorageType::*;
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
+    #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
     pub enum FlashStateFlag {
         fsReady, fsCmd1, fsCmd2, fsIdentification, fsPrepareWrite, fsPrepareErase, fsSetBank,
     }
@@ -507,20 +500,14 @@ pub struct Flash {
 }
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum EepromStateFlag {
-        esReady, esRead, esReadIgnore, esWrite, esAddress, esWriteFinalBit,
-        esLockAddress, esCmd1, esCmd2, esIdentification, esPrepareWrite, esPrepareErase, esSetBank,
+        Ready, Read, ReadIgnore, Write, Address, WriteFinalBit,
+        LockAddress, Cmd1, Cmd2, Identification, PrepareWrite, PrepareErase, SetBank,
     }
 }
-pub use EepromStateFlag::*;
-
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
-    pub enum EepromSize { eeprom4k, eeprom64k }
+    pub enum EepromSize { Kbit4, Kbit64 }
 }
-pub use EepromSize::*;
-
 #[derive(Clone, Copy, Default)]
 pub struct EepromBuffer {
     pub size: usize,
@@ -634,11 +621,8 @@ pub struct Timer {
 // ---- Serial (gba.nim, serial.nim) ----
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
-    pub enum SioMode { smNormal8, smNormal32, smMulti, smUart, smGeneralPurpose, smJoyBus }
+    pub enum SioMode { Normal8, Normal32, Multi, Uart, GeneralPurpose, JoyBus }
 }
-pub use SioMode::*;
-
 /// Nim `SioDriver = ref object of RootObj` and its subtypes (serial.nim).
 /// None has fields; `kind` picks the methods.
 /// Link.nim's `LockstepSioDriver` and netcore.nim's `RemoteSioDriver`
@@ -733,11 +717,8 @@ pub struct DMA {
 // ---- RTC, GPIO ----
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
-    pub enum RtcState { rtcWaiting, rtcCommand, rtcReading, rtcWriting, rtcDone }
+    pub enum RtcState { Waiting, Command, Reading, Writing, Done }
 }
-pub use RtcState::*;
-
 #[derive(Clone, Copy, Default)]
 pub struct RtcBuffer {
     pub size: usize,
@@ -1270,9 +1251,9 @@ impl Default for PPU {
             bitmap_direct: false,
             bg2_direct: [0; 240],
             bg2_direct_opaque: [false; 240],
-            pram: ram(),
-            vram: ram(),
-            oam: ram(),
+            pram: Ram::default(),
+            vram: Ram::default(),
+            oam: Ram::default(),
             dispcnt: DISPCNT::default(),
             dispstat: DISPSTAT::default(),
             vcount: 0,
@@ -1298,7 +1279,7 @@ impl Default for PPU {
             line_start_cycle: 0,
             win0_inside: false,
             win1_inside: false,
-            oam_view: ram(),
+            oam_view: Ram::default(),
             oam_view_stale: false,
             frame_start_latches: 0,
             line_bg_enables: 0,
@@ -1359,8 +1340,8 @@ pub struct DMAChannels {
 
 #[derive(Clone, Default)]
 pub struct APU {
-    pub soundcnt_l: SOUNDCNT_L,
-    pub soundcnt_h: SOUNDCNT_H,
+    pub soundcnt_l: SoundcntL,
+    pub soundcnt_h: SoundcntH,
     pub sound_enabled: bool,
     pub soundbias: SOUNDBIAS,
     pub buffer: Vec<i16>,
@@ -1912,7 +1893,7 @@ impl SchedHost for Gba {
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
         // online_link.nim mute_replays' dispatch wrapper.
-        if kind == etAPUSample && self.replay_mute {
+        if kind == EventType::ApuSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;
             self.gba_dispatch(kind);
@@ -1947,16 +1928,11 @@ impl Gba {
 #[cfg(feature = "cpu_testbus")]
 thread_local! {
     // the driver's machine global (gbaref) is the hooks' first parameter.
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gba_testbus_read: core::cell::Cell<Option<fn(&mut Gba, isize, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gba_testbus_write: core::cell::Cell<Option<fn(&mut Gba, isize, u32, u32)>> = const { core::cell::Cell::new(None) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gba_testbus_peek: core::cell::Cell<Option<fn(&mut Gba, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gba_testbus_idle: core::cell::Cell<Option<fn(&mut Gba, isize)>> = const { core::cell::Cell::new(None) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gba_testbus_refill: core::cell::Cell<Option<fn(&mut Gba)>> = const { core::cell::Cell::new(None) };
+    pub static GBA_TESTBUS_READ: core::cell::Cell<Option<fn(&mut Gba, isize, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
+    pub static GBA_TESTBUS_WRITE: core::cell::Cell<Option<fn(&mut Gba, isize, u32, u32)>> = const { core::cell::Cell::new(None) };
+    pub static GBA_TESTBUS_PEEK: core::cell::Cell<Option<fn(&mut Gba, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
+    pub static GBA_TESTBUS_IDLE: core::cell::Cell<Option<fn(&mut Gba, isize)>> = const { core::cell::Cell::new(None) };
+    pub static GBA_TESTBUS_REFILL: core::cell::Cell<Option<fn(&mut Gba)>> = const { core::cell::Cell::new(None) };
 }
 
 impl Sprite {

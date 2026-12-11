@@ -85,7 +85,7 @@ fn machine(rom: &str, skip: bool) -> Box<Nds> {
         file(&join(&b, "bios7.bin")),
         file(&join(&b, "firmware.bin")),
         false,
-        nbDirect,
+        NdsBoot::Direct,
     );
     result.rtc.set_fixed_clock(&mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
     result.gpu3d.set_raster_threads(raster_threads());
@@ -225,7 +225,7 @@ fn long_case(name: &str, runner9: bool, body: &[u32], setup: fn(&mut Nds)) {
     for passes in 1u32..=40 {
         let mut ms: Vec<Box<Nds>> = Vec::new();
         for k in 0..=1 {
-            let mut n = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+            let mut n = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
             n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
             n.arm9.wl_on = k == 0;
             n.arm7.wl_on = k == 0;
@@ -311,7 +311,7 @@ const DMA: [u32; 3] = [IO, 0xE280_00B0u32, 0xE880_0038u32];
 fn pass_case(name: &str, code9: &[u32], code7: &[u32], setup: fn(&mut Nds), frames: isize) {
     let mut ms: Vec<Box<Nds>> = Vec::new();
     for k in 0..=1 {
-        let mut n = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+        let mut n = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
         n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
         n.arm9.wl_on = k == 0;
         n.arm7.wl_on = k == 0;
@@ -795,7 +795,7 @@ fn main() {
         // a state loaded over a machine spinning in a proven RAM loop: the loaded
         // memory differs, so the proof must not survive the load (after_load)
         fn spin_machine() -> Box<Nds> {
-            let mut result = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+            let mut result = nds::new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
             result.rtc.set_fixed_clock(&mut result.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
             let mut prog: Vec<u32> = RAM_WAIT.to_vec();
             prog.extend_from_slice(&[0xE3A0_2005u32, 0xE583_2004u32, 0xEAFF_FFFEu32]);

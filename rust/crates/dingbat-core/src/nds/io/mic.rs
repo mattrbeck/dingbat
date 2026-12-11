@@ -31,8 +31,9 @@ impl Mic {
         }
     }
 
-    pub fn push(&mut self, sched: &mut NdsScheduler, samples: &[i16], rate: isize) {
+    pub fn push(&mut self, sched: &mut NdsScheduler, samples: &[i16], rate: u32) {
         self.advance(sched);
+        let rate = rate as isize;
         if rate != self.rate {
             self.rate = rate;
             self.acc = 0;
@@ -57,7 +58,7 @@ impl Mic {
         a + (((b - a) as i64 * self.acc) / sched::MASTER_HZ) as isize
     }
 
-    pub fn queued(&self) -> isize {
-        self.buf.len() as isize - self.rd
+    pub fn queued(&self) -> usize {
+        self.buf.len() - self.rd as usize
     }
 }

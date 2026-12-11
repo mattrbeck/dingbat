@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let mut n = new_nds(bytes, vec![], vec![], vec![], true, NdsBoot::nbDirect);
+    let mut n = new_nds(bytes, vec![], vec![], vec![], true, NdsBoot::Direct);
     n.set_fixed_clock(to_calendar_seconds(2004, 1, 1, 0, 0, 0));
     // HD 3D (2-4): each line then also prints the HD 3D frame's hash
     let hd: isize = std::env::var("DINGBAT_HD_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1);

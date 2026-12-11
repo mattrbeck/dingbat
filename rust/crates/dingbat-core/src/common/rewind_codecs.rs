@@ -3,8 +3,7 @@
 //! The sparse codec duplicates rewind.rs's on purpose, so a changed codec can
 //! be A/B'd against the shipped one. Nothing here is on a shipping path.
 //!
-//! PORT: zippy -> miniz_oxide (BestSpeed = level 1, DefaultCompression =
-//! level 6). A Nim raise in a decoder is `Err(message)`.
+//! miniz_oxide level 1 stands for zippy's BestSpeed, level 6 for DefaultCompression.
 
 use std::time::Instant;
 
@@ -55,7 +54,7 @@ pub fn sparse_encode(src: &[u8], bs: isize) -> Vec<u8> {
             }
         }
         if any {
-            bitmap[(b / 8) as usize] = bitmap[(b / 8) as usize] | (1u8 << (b % 8));
+            bitmap[(b / 8) as usize] |= 1u8 << (b % 8);
             body.extend_from_slice(&src[lo as usize..hi as usize]);
         }
     }
@@ -190,7 +189,7 @@ pub fn bakeoff(deltas: &[Vec<u8>], reps: isize) -> Result<String, String> {
     lines.push(format!("deltas={} rawBytes={}", deltas.len(), if !deltas.is_empty() { deltas[0].len() } else { 0 }));
     lines.push("codec                     bytes  ratio   enc_ms   dec_ms".to_string());
     let mut base_size = 0.0f64;
-    for c in 0..cs.len() {
+    for (ci, c) in cs.iter().enumerate() {
         let mut tot_bytes: isize = 0;
         let mut enc_ns: i64 = 0;
         let mut dec_ns: i64 = 0;
@@ -198,13 +197,13 @@ pub fn bakeoff(deltas: &[Vec<u8>], reps: isize) -> Result<String, String> {
         for r in 0..reps {
             for d in deltas {
                 let t0 = Instant::now();
-                let packed = (cs[c].enc)(d);
+                let packed = (c.enc)(d);
                 enc_ns += t0.elapsed().as_nanos() as i64;
                 if r == 0 {
                     tot_bytes += packed.len() as isize;
                 }
                 let t1 = Instant::now();
-                let back = (cs[c].dec)(&packed)?;
+                let back = (c.dec)(&packed)?;
                 dec_ns += t1.elapsed().as_nanos() as i64;
                 if back != *d {
                     bad = true;
@@ -213,12 +212,12 @@ pub fn bakeoff(deltas: &[Vec<u8>], reps: isize) -> Result<String, String> {
         }
         let n = deltas.len() as isize * reps;
         let mean_bytes = if !deltas.is_empty() { tot_bytes as f64 / deltas.len() as f64 } else { 0.0 };
-        if c == 0 {
+        if ci == 0 {
             base_size = mean_bytes;
         }
         lines.push(format!(
             "{:<24}{:>9}{:>7}{:>9}{:>9}{}",
-            cs[c].name,
+            c.name,
             format_float(mean_bytes, 0),
             format_float(if base_size > 0.0 { mean_bytes * 100.0 / base_size } else { 0.0 }, 1) + "%",
             format_float(enc_ns as f64 / 1e6 / n as f64, 4),

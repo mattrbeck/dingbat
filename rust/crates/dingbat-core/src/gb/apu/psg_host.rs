@@ -35,7 +35,7 @@ impl PsgHost for Gb {
     }
     #[inline(always)]
     fn psg_q_length_defer(&mut self) -> bool {
-        self.revision == GbRevision::grCgbAB
+        self.revision == GbRevision::CgbAb
     }
     #[inline(always)]
     fn psg_q_reload_halftick(&mut self) -> bool {

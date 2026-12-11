@@ -11,11 +11,9 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::nds::boot::synth_firmware;
-use dingbat_core::nds::cart::{chip_id_for, new_cart};
+use dingbat_core::nds::cart::chip_id_for;
 use dingbat_core::nds::cartcrypt::*;
 use dingbat_core::nds::nds::new_nds;
-use dingbat_core::nds::sched::{new_nds_scheduler, next_at, pop_due};
-use dingbat_core::nds::spi::new_spi;
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
 use std::path::Path;
@@ -37,7 +35,7 @@ const ALL: u32 = 0xFFFF_FFFFu32;
 
 /// A stand-in KEY1 table: xorshift bytes.
 fn fake_table() -> Vec<u8> {
-    let mut result = vec![0u8; KEY1_TABLE_SIZE as usize];
+    let mut result = vec![0u8; KEY1_TABLE_SIZE];
     let mut x = 0x2545F491u32;
     for i in 0..result.len() {
         x = x ^ (x << 13);
@@ -91,11 +89,11 @@ fn fake_rom(size: isize, form: SecureAreaForm, table: &[u8]) -> Vec<u8> {
     w32(&mut result, 0x3C, 0x1000);
     result[0x13] = 2;
     match form {
-        saDecrypted | saEncrypted => {
+        SecureAreaForm::Decrypted | SecureAreaForm::Encrypted => {
             for (i, &ch) in SECURE_AREA_ID.iter().enumerate() {
                 result[0x4000 + i] = ch;
             }
-            if form == saEncrypted {
+            if form == SecureAreaForm::Encrypted {
                 let mut area = result[0x4000..0x8000].to_vec();
                 let gc = gamecode(&result);
                 encrypt_secure_area(table, gc, &mut area);
@@ -104,7 +102,7 @@ fn fake_rom(size: isize, form: SecureAreaForm, table: &[u8]) -> Vec<u8> {
                 }
             }
         }
-        saDestroyed => {
+        SecureAreaForm::Destroyed => {
             w32(&mut result, 0x4000, SECURE_DESTROYED);
             w32(&mut result, 0x4004, SECURE_DESTROYED);
         }
@@ -123,7 +121,7 @@ fn fake_rom(size: isize, form: SecureAreaForm, table: &[u8]) -> Vec<u8> {
 // Protocol"): raw 9F/00/90/3C, KEY1 4/1/2/A, then KEY2 B7/B8.
 
 /// PORT: Nim's cart holds cursors to its two IRQ controllers and the
-/// scheduler (`new_cart(rom, IrqCtl(), IrqCtl(), s)`); here the test owns
+/// scheduler (`Cart::new(rom, IrqCtl(), IrqCtl(), s)`); here the test owns
 /// them beside the cart and passes them in.
 struct Card {
     c: Cart,
@@ -144,11 +142,9 @@ fn xfer(c: &mut Card, s: &mut NdsScheduler, cmd: [u8; 8], romctrl: u32) -> Vec<u
     c.c.write_reg(&mut c.irq9, &mut c.irq7, s, 0x1A8, lo, ALL, 0, false);
     c.c.write_reg(&mut c.irq9, &mut c.irq7, s, 0x1AC, hi, ALL, 0, false);
     c.c.write_reg(&mut c.irq9, &mut c.irq7, s, 0x1A4, romctrl | 0x8000_0000u32 | 0x2000_0000u32, ALL, 0, false);
-    let mut ev = NdsEvent::default();
-    let mut at: i64 = 0;
     while (c.c.read_reg(s, 0x1A4) & 0x8000_0000u32) != 0 {
-        s.now = next_at(s);
-        let _ = pop_due(s, &mut ev, &mut at);
+        s.now = s.next_at();
+        let _ = s.take_due();
         c.c.word_ready();
         let w = c.c.read_data(&mut c.irq9, &mut c.irq7, s);
         for k in 0..=3 {
@@ -174,9 +170,9 @@ fn key1_cmd(k: &Key1, v: u64) -> [u8; 8] {
 
 fn handshake(variant_new: bool) {
     let t = fake_table();
-    let rom = fake_rom(0x20000, saDecrypted, &t);
-    let mut s = new_nds_scheduler();
-    let mut c = Card { c: new_cart(rom.clone()), irq9: IrqCtl::default(), irq7: IrqCtl::default() };
+    let rom = fake_rom(0x20000, SecureAreaForm::Decrypted, &t);
+    let mut s = NdsScheduler::new();
+    let mut c = Card { c: Cart::new(rom.clone()), irq9: IrqCtl::default(), irq7: IrqCtl::default() };
     c.c.set_key1_table(t.clone());
     if variant_new {
         c.c.chip_id = c.c.chip_id | 0x8000_0000u32;
@@ -389,15 +385,15 @@ fn main() {
     {
         println!("secure area forms");
         let t = fake_table();
-        let dec = fake_rom(0x20000, saDecrypted, &t);
-        let enc = fake_rom(0x20000, saEncrypted, &t);
-        let des = fake_rom(0x20000, saDestroyed, &t);
-        let hb = fake_rom(0x20000, saUnknown, &t);
-        check(secure_area_form(&dec, &t) == saDecrypted, "\"encryObj\" = decrypted", "");
-        check(secure_area_form(&enc, &t) == saEncrypted, "decrypts to \"encryObj\" = encrypted", "");
-        check(secure_area_form(&des, &t) == saDestroyed, "E7FFDEFF x2 = decrypted, ID overwritten", "");
-        check(secure_area_form(&hb, &t) == saUnknown, "zero fill (homebrew) = unknown", "");
-        check(secure_area_form(&enc, &[]) == saUnknown, "encrypted without the table = unknown", "");
+        let dec = fake_rom(0x20000, SecureAreaForm::Decrypted, &t);
+        let enc = fake_rom(0x20000, SecureAreaForm::Encrypted, &t);
+        let des = fake_rom(0x20000, SecureAreaForm::Destroyed, &t);
+        let hb = fake_rom(0x20000, SecureAreaForm::Unknown, &t);
+        check(secure_area_form(&dec, &t) == SecureAreaForm::Decrypted, "\"encryObj\" = decrypted", "");
+        check(secure_area_form(&enc, &t) == SecureAreaForm::Encrypted, "decrypts to \"encryObj\" = encrypted", "");
+        check(secure_area_form(&des, &t) == SecureAreaForm::Destroyed, "E7FFDEFF x2 = decrypted, ID overwritten", "");
+        check(secure_area_form(&hb, &t) == SecureAreaForm::Unknown, "zero fill (homebrew) = unknown", "");
+        check(secure_area_form(&enc, &[]) == SecureAreaForm::Unknown, "encrypted without the table = unknown", "");
         check(
             card_secure_area(&dec, &t) == enc[0x4000..0x8000] && card_secure_area(&des, &t) == enc[0x4000..0x8000],
             "decrypted dumps re-encrypt to the card's form",
@@ -441,7 +437,7 @@ fn main() {
     // chip_id_unit
     {
         println!("chip ID");
-        check(new_cart(vec![0u8; 16 << 20]).chip_id == 0x00000FC2u32, "16 MB: C2 0F 00 00", "");
+        check(Cart::new(vec![0u8; 16 << 20]).chip_id == 0x00000FC2u32, "16 MB: C2 0F 00 00", "");
         check(
             chip_id_for(128 << 20, true) == 0x80017FC2u32,
             "128 MB IR card: C2 7F 01 80 (bit 31 = newer protocol)",
@@ -452,7 +448,7 @@ fn main() {
             "256 / 512 MB: size bytes FF / FE",
             "",
         );
-        check(new_cart(Vec::new()).chip_id == 0xFFFFFFFFu32, "no card: FF FF FF FF", "");
+        check(Cart::new(Vec::new()).chip_id == 0xFFFFFFFFu32, "no card: FF FF FF FF", "");
     }
 
     // ---------------------------------------------------------------------------
@@ -463,13 +459,13 @@ fn main() {
         println!("direct boot secure area");
         let t = fake_table();
         let mut bios7 = vec![0u8; 0x4000];
-        for i in 0..KEY1_TABLE_SIZE as usize {
-            bios7[KEY1_TABLE_OFFSET as usize + i] = t[i];
+        for i in 0..KEY1_TABLE_SIZE {
+            bios7[KEY1_TABLE_OFFSET + i] = t[i];
         }
-        let want = fake_rom(0x20000, saDestroyed, &t);
-        for form in [saEncrypted, saDecrypted, saDestroyed] {
+        let want = fake_rom(0x20000, SecureAreaForm::Destroyed, &t);
+        for form in [SecureAreaForm::Encrypted, SecureAreaForm::Decrypted, SecureAreaForm::Destroyed] {
             let rom = fake_rom(0x20000, form, &t);
-            let n = new_nds(rom, Vec::new(), bios7.clone(), Vec::new(), false, nbDirect);
+            let n = new_nds(rom, Vec::new(), bios7.clone(), Vec::new(), false, NdsBoot::Direct);
             let mut got = vec![0u8; 0x800];
             for i in 0..0x800 {
                 got[i] = n.main_ram[i];
@@ -477,10 +473,10 @@ fn main() {
             check(got == want[0x4000..0x4800], &format!("ARM9 binary from a {:?} dump", form), "");
             check(n.arm9.next_pc == 0x02000800u32, &format!("ARM9 at the header's entry ({:?})", form), "");
         }
-        let hb = fake_rom(0x20000, saUnknown, &t);
-        let n = new_nds(hb.clone(), Vec::new(), bios7.clone(), Vec::new(), false, nbDirect);
+        let hb = fake_rom(0x20000, SecureAreaForm::Unknown, &t);
+        let n = new_nds(hb.clone(), Vec::new(), bios7.clone(), Vec::new(), false, NdsBoot::Direct);
         check(n.main_ram[0..0x800] == hb[0x4000..0x4800], "homebrew zero fill kept as is", "");
-        let fb = new_nds(hb.clone(), Vec::new(), Vec::new(), Vec::new(), false, nbFirmware);
+        let fb = new_nds(hb.clone(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Firmware);
         check(
             fb.arm9.next_pc == 0x02000800u32 && fb.cart.mode == cmMain,
             "firmware boot without dumps falls back to direct boot",
@@ -493,14 +489,20 @@ fn main() {
         println!("firmware user settings");
         let mut fw = synth_firmware();
         check(
-            new_spi(fw.clone()).user_settings() == 0x3FF00,
+            Spi::new(fw.clone()).user_settings() == 0x3FF00,
             "two valid copies: the one whose counter is one more",
             "",
         );
         fw[0x3FF00 + 0x10] = fw[0x3FF00 + 0x10] ^ 1;
-        check(new_spi(fw.clone()).user_settings() == 0x3FE00, "a copy with a bad CRC is skipped", "");
-        let n =
-            new_nds(fake_rom(0x20000, saDestroyed, &fake_table()), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+        check(Spi::new(fw.clone()).user_settings() == 0x3FE00, "a copy with a bad CRC is skipped", "");
+        let n = new_nds(
+            fake_rom(0x20000, SecureAreaForm::Destroyed, &fake_table()),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+            NdsBoot::Direct,
+        );
         check(
             n.main_ram[0x3FFC80..0x3FFCF0] == synth_firmware()[0x3FF00..0x3FF70],
             "direct boot copies the current copy to 0x27FFC80",
@@ -680,7 +682,7 @@ fn main() {
             }
             let t = key1_table_from_bios7(&rf(&Path::new(&dir).join("bios7.bin")));
             let rom = rf(Path::new(&game));
-            check(t.len() as isize == KEY1_TABLE_SIZE, "the table reads from bios7.bin", "");
+            check(t.len() == KEY1_TABLE_SIZE, "the table reads from bios7.bin", "");
             if has_secure_area(&rom) {
                 let card = card_secure_area(&rom, &t);
                 let hdr = rom[0x6C] as u16 | ((rom[0x6D] as u16) << 8);

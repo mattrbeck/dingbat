@@ -636,7 +636,7 @@ impl Gba {
     pub fn read_byte_internal(&mut self, address: u32) -> u8 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_peek.with(|h| h.get()).unwrap()(self, 1, address) as u8;
+            return GBA_TESTBUS_PEEK.with(|h| h.get()).unwrap()(self, 1, address) as u8;
         }
         if bits_range(address, 28, 31) > 0 {
             return self.read_open_bus_value(address);
@@ -693,7 +693,7 @@ impl Gba {
     pub fn read_half_internal(&mut self, address: u32) -> u16 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_peek.with(|h| h.get()).unwrap()(self, 2, address) as u16;
+            return GBA_TESTBUS_PEEK.with(|h| h.get()).unwrap()(self, 2, address) as u16;
         }
         let orig = address;
         let address = address & !1u32;
@@ -756,7 +756,7 @@ impl Gba {
     pub fn read_word_internal(&mut self, address: u32) -> u32 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_peek.with(|h| h.get()).unwrap()(self, 4, address);
+            return GBA_TESTBUS_PEEK.with(|h| h.get()).unwrap()(self, 4, address);
         }
         let orig = address;
         let address = address & !3u32;

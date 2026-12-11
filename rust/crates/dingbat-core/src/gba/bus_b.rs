@@ -133,7 +133,7 @@ impl Gba {
     pub fn fetch_half(&mut self, address: u32) -> u16 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_read.with(|h| h.get()).unwrap()(self, 0, 2, address) as u16;
+            return GBA_TESTBUS_READ.with(|h| h.get()).unwrap()(self, 0, 2, address) as u16;
         }
         let page = bits_range(address, 24, 27);
         if page == self.bus.fetch_key || self.install_fetch_cache(page) {
@@ -197,7 +197,7 @@ impl Gba {
     pub fn fetch_word(&mut self, address: u32) -> u32 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_read.with(|h| h.get()).unwrap()(self, 0, 4, address);
+            return GBA_TESTBUS_READ.with(|h| h.get()).unwrap()(self, 0, 4, address);
         }
         let page = bits_range(address, 24, 27);
         if page == self.bus.fetch_key || self.install_fetch_cache(page) {
@@ -215,7 +215,7 @@ impl Gba {
             let pending = self.bus.cycles;
             self.bus.cycles = 0;
             self.bus.synced += pending;
-            sched_tick(self, pending);
+            self.sched_tick(pending);
         }
         self.bus.in_catch_up = false;
     }
@@ -262,7 +262,7 @@ impl Gba {
         }
         self.bus.imm_pre = false;
         self.bus.sync_bits = self.bus.sync_bits & !4u8;
-        self.scheduler.clear(etDMA);
+        self.scheduler.clear(EventType::Dma);
         self.bus.cycles -= cost;
         self.request_immediate(true);
         if !self.bus.swp_lock {
@@ -316,23 +316,21 @@ impl Gba {
 // bd_watch and bd_watch_read are no-ops without the feature, as in Nim.
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static bdMemHook: core::cell::Cell<Option<fn(&mut Gba, u32, isize, u32)>> = const { core::cell::Cell::new(None) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static bdReadHook: core::cell::Cell<Option<fn(&mut Gba, u32, isize)>> = const { core::cell::Cell::new(None) };
+    pub static BD_MEM_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32, isize, u32)>> = const { core::cell::Cell::new(None) };
+    pub static BD_READ_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32, isize)>> = const { core::cell::Cell::new(None) };
 }
 impl Gba {
     #[cfg(feature = "biosdrvtrace")]
     #[inline(always)]
     pub fn bd_watch(&mut self, a: u32, w: isize, v: u32) {
-        if let Some(h) = bdMemHook.with(|c| c.get()) {
+        if let Some(h) = BD_MEM_HOOK.with(|c| c.get()) {
             h(self, a, w, v);
         }
     }
     #[cfg(feature = "biosdrvtrace")]
     #[inline(always)]
     pub fn bd_watch_read(&mut self, a: u32, w: isize) {
-        if let Some(h) = bdReadHook.with(|c| c.get()) {
+        if let Some(h) = BD_READ_HOOK.with(|c| c.get()) {
             h(self, a, w);
         }
     }
@@ -421,7 +419,7 @@ impl Gba {
     pub fn read_byte(&mut self, address: u32) -> u8 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_read.with(|h| h.get()).unwrap()(self, 1, 1, address) as u8;
+            return GBA_TESTBUS_READ.with(|h| h.get()).unwrap()(self, 1, 1, address) as u8;
         }
         #[cfg(feature = "biosdrvtrace")]
         self.bd_watch_read(address, 1);
@@ -452,7 +450,7 @@ impl Gba {
     pub fn read_half(&mut self, address: u32) -> u16 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_read.with(|h| h.get()).unwrap()(self, 1, 2, address) as u16;
+            return GBA_TESTBUS_READ.with(|h| h.get()).unwrap()(self, 1, 2, address) as u16;
         }
         #[cfg(feature = "biosdrvtrace")]
         self.bd_watch_read(address, 2);
@@ -550,7 +548,7 @@ impl Gba {
     pub fn read_word(&mut self, address: u32) -> u32 {
         #[cfg(feature = "cpu_testbus")]
         {
-            return gba_testbus_read.with(|h| h.get()).unwrap()(self, 1, 4, address);
+            return GBA_TESTBUS_READ.with(|h| h.get()).unwrap()(self, 1, 4, address);
         }
         #[cfg(feature = "biosdrvtrace")]
         self.bd_watch_read(address, 4);
@@ -781,7 +779,7 @@ impl Gba {
     pub fn write_byte(&mut self, address: u32, value: u8) {
         #[cfg(feature = "cpu_testbus")]
         {
-            gba_testbus_write.with(|h| h.get()).unwrap()(self, 1, address, value as u32);
+            GBA_TESTBUS_WRITE.with(|h| h.get()).unwrap()(self, 1, address, value as u32);
             return;
         }
         #[cfg(feature = "biosdrvtrace")]
@@ -822,7 +820,7 @@ impl Gba {
     pub fn write_half(&mut self, address: u32, value: u16) {
         #[cfg(feature = "cpu_testbus")]
         {
-            gba_testbus_write.with(|h| h.get()).unwrap()(self, 2, address, value as u32);
+            GBA_TESTBUS_WRITE.with(|h| h.get()).unwrap()(self, 2, address, value as u32);
             return;
         }
         #[cfg(feature = "biosdrvtrace")]
@@ -857,7 +855,7 @@ impl Gba {
     pub fn write_word(&mut self, address: u32, value: u32) {
         #[cfg(feature = "cpu_testbus")]
         {
-            gba_testbus_write.with(|h| h.get()).unwrap()(self, 4, address, value);
+            GBA_TESTBUS_WRITE.with(|h| h.get()).unwrap()(self, 4, address, value);
             return;
         }
         #[cfg(feature = "biosdrvtrace")]

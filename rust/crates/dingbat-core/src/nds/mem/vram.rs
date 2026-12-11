@@ -97,55 +97,55 @@ impl Vram {
             let ofs = ((c >> 3) & 3) as usize;
             let fg_slot = || -> usize { (ofs & 1) * 0x4000 + (ofs >> 1) * 0x10000 };
             match b {
-                vbA | vbB | vbC | vbD => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
-                    1 => self.map_bank(vrABg, ofs * 0x20000, b),
+                VramBank::A | VramBank::B | VramBank::C | VramBank::D => match mst {
+                    0 => self.map_bank(VramRegion::Lcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
+                    1 => self.map_bank(VramRegion::ABg, ofs * 0x20000, b),
                     2 => {
-                        if matches!(b, vbA | vbB) {
-                            self.map_bank(vrAObj, (ofs & 1) * 0x20000, b)
+                        if matches!(b, VramBank::A | VramBank::B) {
+                            self.map_bank(VramRegion::AObj, (ofs & 1) * 0x20000, b)
                         } else {
-                            self.map_bank(vrArm7, (ofs & 1) * 0x20000, b);
-                            self.vramstat |= if b == vbC { 1u8 } else { 2u8 };
+                            self.map_bank(VramRegion::Arm7, (ofs & 1) * 0x20000, b);
+                            self.vramstat |= if b == VramBank::C { 1u8 } else { 2u8 };
                         }
                     }
-                    3 => self.map_bank(vrTexture, ofs * 0x20000, b),
+                    3 => self.map_bank(VramRegion::Texture, ofs * 0x20000, b),
                     4 => {
-                        if b == vbC {
-                            self.map_bank(vrBBg, 0, b)
-                        } else if b == vbD {
-                            self.map_bank(vrBObj, 0, b)
+                        if b == VramBank::C {
+                            self.map_bank(VramRegion::BBg, 0, b)
+                        } else if b == VramBank::D {
+                            self.map_bank(VramRegion::BObj, 0, b)
                         }
                     }
                     _ => {}
                 },
-                vbE => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
-                    1 => self.map_bank(vrABg, 0, b),
-                    2 => self.map_bank(vrAObj, 0, b),
-                    3 => self.map_bank(vrTexPal, 0, b),
-                    4 => self.map_bank(vrABgExtPal, 0, b),
+                VramBank::E => match mst {
+                    0 => self.map_bank(VramRegion::Lcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
+                    1 => self.map_bank(VramRegion::ABg, 0, b),
+                    2 => self.map_bank(VramRegion::AObj, 0, b),
+                    3 => self.map_bank(VramRegion::TexPal, 0, b),
+                    4 => self.map_bank(VramRegion::ABgExtPal, 0, b),
                     _ => {}
                 },
-                vbF | vbG => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
-                    1 => self.map_bank(vrABg, fg_slot(), b),
-                    2 => self.map_bank(vrAObj, fg_slot(), b),
-                    3 => self.map_bank(vrTexPal, (ofs & 1) * 0x4000 + (ofs >> 1) * 0x10000, b),
-                    4 => self.map_bank(vrABgExtPal, (ofs & 1) * 0x4000, b),
-                    5 => self.map_bank(vrAObjExtPal, 0, b),
+                VramBank::F | VramBank::G => match mst {
+                    0 => self.map_bank(VramRegion::Lcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
+                    1 => self.map_bank(VramRegion::ABg, fg_slot(), b),
+                    2 => self.map_bank(VramRegion::AObj, fg_slot(), b),
+                    3 => self.map_bank(VramRegion::TexPal, (ofs & 1) * 0x4000 + (ofs >> 1) * 0x10000, b),
+                    4 => self.map_bank(VramRegion::ABgExtPal, (ofs & 1) * 0x4000, b),
+                    5 => self.map_bank(VramRegion::AObjExtPal, 0, b),
                     _ => {}
                 },
-                vbH => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
-                    1 => self.map_bank(vrBBg, 0, b),
-                    2 => self.map_bank(vrBBgExtPal, 0, b),
+                VramBank::H => match mst {
+                    0 => self.map_bank(VramRegion::Lcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
+                    1 => self.map_bank(VramRegion::BBg, 0, b),
+                    2 => self.map_bank(VramRegion::BBgExtPal, 0, b),
                     _ => {}
                 },
-                vbI => match mst {
-                    0 => self.map_bank(vrLcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
-                    1 => self.map_bank(vrBBg, 0x8000, b),
-                    2 => self.map_bank(vrBObj, 0, b),
-                    3 => self.map_bank(vrBObjExtPal, 0, b),
+                VramBank::I => match mst {
+                    0 => self.map_bank(VramRegion::Lcdc, (BANK_LCDC[b as usize] - 0x06800000u32) as usize, b),
+                    1 => self.map_bank(VramRegion::BBg, 0x8000, b),
+                    2 => self.map_bank(VramRegion::BObj, 0, b),
+                    3 => self.map_bank(VramRegion::BObjExtPal, 0, b),
                     _ => {}
                 },
             }
@@ -178,7 +178,7 @@ impl Vram {
                     self.wfast[r_][p] = PAGE_NIL;
                     self.pbase[r_][p] = ZERO_BASE as i32;
                 } else if (m & (m - 1)) == 0 {
-                    let mut b: usize = vbA as usize;
+                    let mut b: usize = VramBank::A as usize;
                     while (m & (1u16 << b)) == 0 {
                         b += 1;
                     }
@@ -249,7 +249,7 @@ impl Vram {
     }
 
     pub fn write8(&mut self, r: VramRegion, offset: usize, value: u8) {
-        if matches!(r, vrTexture | vrTexPal) {
+        if matches!(r, VramRegion::Texture | VramRegion::TexPal) {
             self.tex_gen += 1;
         }
         let o = offset % REGION_SIZE[r as usize];
@@ -269,7 +269,7 @@ impl Vram {
     }
 
     pub fn write16(&mut self, r: VramRegion, offset: usize, value: u16) {
-        if matches!(r, vrTexture | vrTexPal) {
+        if matches!(r, VramRegion::Texture | VramRegion::TexPal) {
             self.tex_gen += 1;
         }
         let o = offset % REGION_SIZE[r as usize];
@@ -298,23 +298,23 @@ pub fn arm9_region(a: u32, offset: &mut usize) -> VramRegion {
     match (a >> 20) & 0xE {
         0x0 => {
             *offset = (a & 0x7FFFF) as usize;
-            vrABg
+            VramRegion::ABg
         }
         0x2 => {
             *offset = (a & 0x1FFFF) as usize;
-            vrBBg
+            VramRegion::BBg
         }
         0x4 => {
             *offset = (a & 0x3FFFF) as usize;
-            vrAObj
+            VramRegion::AObj
         }
         0x6 => {
             *offset = (a & 0x1FFFF) as usize;
-            vrBObj
+            VramRegion::BObj
         }
         _ => {
             *offset = (a & 0xFFFFF) as usize % (656 * 1024);
-            vrLcdc
+            VramRegion::Lcdc
         }
     }
 }

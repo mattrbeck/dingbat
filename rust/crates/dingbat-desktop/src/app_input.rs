@@ -312,7 +312,7 @@ pub fn handle_input(app: &mut App) {
                 let inp = if bound { app.cfg.controller_bindings[&button] } else { Input::ALL[0] };
                 pad_button(&mut app.held, pad, button, bound, inp, pressed);
                 if !pressed {
-                    pad_ds_button(&mut app.held, pad, button, DsInput::dsX, false);
+                    pad_ds_button(&mut app.held, pad, button, DsInput::X, false);
                 }
             }
             push_held_input(app);

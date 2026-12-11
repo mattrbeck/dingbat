@@ -35,7 +35,7 @@ use dingbat_core::common::rom_exts::ROM_EXTS;
 use dingbat_core::common::serialize::{STATE_HEADER_SIZE, fnv1a, last_state_error, unpack_state};
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::savestate as nds_savestate;
-use dingbat_core::nds::types::{Nds, nbDirect};
+use dingbat_core::nds::types::{Nds, NdsBoot};
 use dingbat_core::{gb, gba};
 use dingbat_desktop::game_load::{ZIP_ENTRY_MAX, zip_first_rom};
 use std::path::{Path, PathBuf};
@@ -278,7 +278,7 @@ fn nds_setup(f: &mut Fuzz) {
             continue;
         }
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
-        let mut n = new_nds(bytes, Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+        let mut n = new_nds(bytes, Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
         for _ in 0..30 {
             n.run_frame();
         }

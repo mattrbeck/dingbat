@@ -42,7 +42,7 @@ fn main() {
     // ROMFUZZ_RUN_BIOS plays the full boot (needs a real BIOS).
     let run_bios = get_env("ROMFUZZ_RUN_BIOS") != "" && !use_hle;
     let mut emu = or_die(new_gba(if use_hle { "" } else { bios }, rom_path, run_bios, use_hle, false));
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     or_die(emu.post_init());
     // Holds the idle-loop fast-forward out of an A/B.
     if get_env("DINGBAT_NO_WAITLOOP") == "1" {

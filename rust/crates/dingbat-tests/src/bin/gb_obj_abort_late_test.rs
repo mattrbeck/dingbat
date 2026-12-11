@@ -86,7 +86,7 @@ fn main() {
     for pad in 0..=2isize {
         std::fs::write(&tmp_rom, make_rom(&program(pad))).unwrap();
         let mut emu = new_gb("", &tmp_rom, true, false, false, true).unwrap();
-        emu.gb_set_revision(grDmgABC);
+        emu.gb_set_revision(GbRevision::DmgAbc);
         emu.post_init();
         emu.cartridge.sav_path = String::new();
         let mut frame = 0;

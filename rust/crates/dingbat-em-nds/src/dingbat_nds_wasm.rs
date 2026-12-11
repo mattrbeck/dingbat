@@ -18,8 +18,8 @@ use dingbat_core::common::rewind::{REWIND_CAP_BYTES, Rewind};
 use dingbat_core::common::serialize::{last_state_error, last_state_reject_kind, pack_state, set_last_state_error};
 use dingbat_core::nds::gpu;
 use dingbat_core::nds::rewinding::{NDS_RW_THUMB_H, NDS_RW_THUMB_W, nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
-use dingbat_core::nds::{DsCheatMem, DsCheats, HdSide, Nds, NdsButton, Slot2Kind, nbDirect};
-use dingbat_core::nds::{boot, cheats, nds};
+use dingbat_core::nds::{DsCheatMem, DsCheats, HdSide, Nds, NdsBoot, NdsButton, Slot2Kind};
+use dingbat_core::nds::{boot, nds};
 
 pub struct Ds {
     pub core: Option<Box<Nds>>,
@@ -121,8 +121,14 @@ pub fn nds_rom_alloc(ds: &mut Ds, len: i32) -> *mut c_void {
 }
 
 fn boot_with(ds: &mut Ds, rom: Vec<u8>, save: &[u8]) {
-    let mut core =
-        nds::new_nds(rom, ds.last_bios9.clone(), ds.last_bios7.clone(), ds.last_firmware.clone(), false, nbDirect);
+    let mut core = nds::new_nds(
+        rom,
+        ds.last_bios9.clone(),
+        ds.last_bios7.clone(),
+        ds.last_firmware.clone(),
+        false,
+        NdsBoot::Direct,
+    );
     ds.screens_replaced_at = -1;
     if ds.hd_scale > 1 {
         core.set_hd_scale(ds.hd_scale);
@@ -428,7 +434,7 @@ pub fn nds_set_lid(ds: &mut Ds, closed: i32) {
 pub fn nds_push_mic(ds: &mut Ds, samples: &[i16], rate: i32) {
     if let Some(c) = ds.core.as_mut() {
         if samples.len() > 0 && rate > 0 {
-            c.push_mic(samples, rate as isize);
+            c.push_mic(samples, rate as u32);
         }
     }
 }
@@ -675,8 +681,10 @@ pub fn nds_load_cheats(ds: &mut Ds, text: &str) -> *const c_void {
 }
 
 fn run_cheats(list: &mut Option<DsCheats>, core: &mut Nds) {
-    if cheats::active(list.as_ref()) {
-        cheats::run(list.as_mut(), &mut CheatMem(core));
+    if let Some(l) = list
+        && l.active()
+    {
+        l.run(&mut CheatMem(core));
     }
 }
 

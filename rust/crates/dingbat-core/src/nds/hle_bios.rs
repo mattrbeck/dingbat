@@ -498,7 +498,7 @@ impl Nds {
         for i in (0u32..0x1FD).step_by(4) {
             B::write32(self, clear_base + i, 0);
         }
-        for (m, sp) in [(mSVC, sp_svc), (mIRQ, sp_irq)] {
+        for (m, sp) in [(CpuMode::Svc, sp_svc), (CpuMode::Irq, sp_irq)] {
             let cpu = B::cpu(self);
             cpu.set_cpsr((m as u32) | FLAG_I | FLAG_F);
             cpu.r[13] = sp;
@@ -506,7 +506,7 @@ impl Nds {
             cpu.spsr = 0x10; // an MSR of 0: mode bit 4 is wired high on both cores
         }
         let cpu = B::cpu(self);
-        cpu.set_cpsr((mSYS as u32) | FLAG_F);
+        cpu.set_cpsr((CpuMode::Sys as u32) | FLAG_F);
         cpu.r[13] = sp_sys;
         for i in 0..13 {
             cpu.r[i] = 0;

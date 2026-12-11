@@ -106,7 +106,7 @@ fn threaded(mut n: Box<Nds>) -> Box<Nds> {
 }
 
 fn machine() -> Box<Nds> {
-    threaded(new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect))
+    threaded(new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct))
 }
 
 fn roms_dir() -> String {
@@ -122,7 +122,7 @@ fn load_rom(rel: &str) -> Option<Box<Nds>> {
         println!("  [SKIP] {} not in the ROM cache (tests/nds/README.md, Building)", rel);
         return None;
     }
-    Some(threaded(new_nds(std::fs::read(&path).unwrap(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect)))
+    Some(threaded(new_nds(std::fs::read(&path).unwrap(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct)))
 }
 
 const T3D_CHARS: &[u8] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!_/,()+=><";
@@ -522,7 +522,7 @@ fn data_tlb() {
     // a dropped line: the next load misses and refills
     b_cp15_write(n, 0, 7, 6, 1, A);
     check(
-        b_read32(n, A) == 0x1111_1111u32 && n.tm.dcache.find_slot(A) >= 0,
+        b_read32(n, A) == 0x1111_1111u32 && n.tm.dcache.find_slot(A).is_some(),
         "a load after C7 invalidate misses and fills the line again",
         "",
     );
@@ -557,7 +557,7 @@ fn data_tlb() {
     b_cp15_write(n, 0, 1, 0, 0, c);
     let _ = b_read32(n, A + 0x3800);
     check(
-        n.tm.dcache.find_slot(A + 0x3800) >= 0,
+        n.tm.dcache.find_slot(A + 0x3800).is_some(),
         "a page loaded uncached while the cache was off is cached when it is on",
         "",
     );
@@ -1007,7 +1007,7 @@ fn irq_at_next_opcode() {
                 me.ime = if by_ime { 0u32 } else { 1u32 };
                 other.ie = 0;
             }
-            let cpsr = (mSYS as u32) | (if by_ime { 0u32 } else { FLAG_I });
+            let cpsr = (CpuMode::Sys as u32) | (if by_ime { 0u32 } else { FLAG_I });
             if arm9 {
                 b_write32(n, 0x0080_3FFCu32, hand); // DTCM + 3FFCh (direct boot's DTCM)
                 n.arm9.set_cpsr(cpsr);

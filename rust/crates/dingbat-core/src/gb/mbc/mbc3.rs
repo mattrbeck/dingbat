@@ -23,11 +23,11 @@ impl Gb {
                 if !was_halted && now_halted {
                     let r = self.rtc_remaining();
                     self.cartridge.mbc3().rtc_halt_remaining = r;
-                    self.scheduler.clear(etRtcSecond);
+                    self.scheduler.clear(EventType::RtcSecond);
                 } else if was_halted && !now_halted {
-                    self.scheduler.clear(etRtcSecond);
+                    self.scheduler.clear(EventType::RtcSecond);
                     let r = self.cartridge.mbc3().rtc_halt_remaining;
-                    self.scheduler.schedule(r, etRtcSecond);
+                    self.scheduler.schedule(r, EventType::RtcSecond);
                 }
                 self.cartridge.mbc3().rtc_live[4] = val & 0xC1;
             }

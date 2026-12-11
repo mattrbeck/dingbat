@@ -1,10 +1,9 @@
 //! Port of `src/dingbat/common/serialize.nim`: the little-endian Writer/Reader
 //! pair, the field guards and the .state container.
 //!
-//! PORT: Nim raises `StateError` and records the reject kind in a global; here
-//! the error value carries both, and the globals `last_state_reject_kind` /
-//! `last_state_error` are thread-locals behind getter/setter fns, assigned
-//! where the Nim assigns them (`state_error` sets the kind).
+//! A `StateError` carries the reject kind; `last_state_reject_kind` /
+//! `last_state_error` are thread-locals, set where the Nim sets its globals
+//! (`state_error` sets the kind).
 
 use std::cell::{Cell, RefCell};
 
@@ -14,17 +13,13 @@ use super::inflate_bound::zlib_inflate_capped;
 nim_enum! {
     /// Ordinals cross into JS (web/index.js's SRK table): append only.
     pub enum StateRejectKind {
-        srkNone, srkNotAState, srkWrongCore, srkWrongRom, srkTooNew,
-        srkTruncated, srkCorrupt, srkNoFile, srkIncompatible,
+        None, NotAState, WrongCore, WrongRom, TooNew,
+        Truncated, Corrupt, NoFile, Incompatible,
     }
 }
-pub use StateRejectKind::*;
-
 nim_enum! {
-    pub enum CoreKind { ckGBA = 0, ckGB = 1, ckNDS = 2 }
+    pub enum CoreKind { Gba = 0, Gb = 1, Nds = 2 }
 }
-pub use CoreKind::*;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StateError {
     pub msg: String,
@@ -58,11 +53,11 @@ pub const STATE_FLAG_WHOLE_ROM: u16 = 0x0002;
 pub const WHOLE_ROM_TRAILER_LEN: isize = 8;
 // Not a trailer: everything after the header is one zlib stream.
 pub const STATE_FLAG_DEFLATED: u16 = 0x8000;
-// PORT: zippy's BestSpeed; miniz_oxide level 1.
+// zippy's BestSpeed.
 const STATE_DEFLATE_LEVEL: u8 = 1;
 
 thread_local! {
-    static LAST_STATE_REJECT_KIND: Cell<StateRejectKind> = const { Cell::new(srkNone) };
+    static LAST_STATE_REJECT_KIND: Cell<StateRejectKind> = const { Cell::new(StateRejectKind::None) };
     static LAST_STATE_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -88,7 +83,7 @@ pub fn set_last_state_error(msg: &str) {
 }
 
 pub fn state_error(msg: &str) -> StateError {
-    state_error_kind(msg, srkCorrupt)
+    state_error_kind(msg, StateRejectKind::Corrupt)
 }
 
 pub fn state_error_kind(msg: &str, kind: StateRejectKind) -> StateError {
@@ -121,8 +116,8 @@ pub fn check_no_undefined_bits(v: u32, width: isize, field: &str) -> Result<(), 
 
 /// Put the pre-load machine back after a refused load; a failure here is
 /// contained and reported.
-// PORT: a Nim template over an expression; here a closure. Nim also catches
-// a Defect; a Rust panic aborts (panic = "abort") and cannot be caught.
+// A panic aborts (panic = "abort"), so unlike the Nim this cannot catch a
+// Defect.
 pub fn restore_backup<F: FnOnce() -> Result<(), StateError>>(apply: F) {
     if let Err(e) = apply() {
         eprintln!(
@@ -221,7 +216,7 @@ impl Reader {
     #[inline]
     fn need(&self, n: isize) -> Result<(), StateError> {
         if self.remaining() < n {
-            return Err(state_error_kind("truncated state data", srkTruncated));
+            return Err(state_error_kind("truncated state data", StateRejectKind::Truncated));
         }
         Ok(())
     }
@@ -328,16 +323,16 @@ pub fn fnv1a_more(h: u32, data: &[u8]) -> u32 {
 /// The revision this build writes for `core`.
 pub fn current_payload_version(core: CoreKind) -> u32 {
     match core {
-        ckGBA => GBA_PAYLOAD_VERSION,
-        ckGB => GB_PAYLOAD_VERSION,
-        ckNDS => NDS_PAYLOAD_VERSION,
+        CoreKind::Gba => GBA_PAYLOAD_VERSION,
+        CoreKind::Gb => GB_PAYLOAD_VERSION,
+        CoreKind::Nds => NDS_PAYLOAD_VERSION,
     }
 }
 
 /// Which payload revision a pre-v7 file holds (the table is in serialize.nim).
 pub fn legacy_payload_version(core: CoreKind, container: u32) -> u32 {
     match core {
-        ckGBA => {
+        CoreKind::Gba => {
             if container <= 1 {
                 1
             } else if container == 2 {
@@ -348,7 +343,7 @@ pub fn legacy_payload_version(core: CoreKind, container: u32) -> u32 {
                 4
             }
         }
-        ckGB => {
+        CoreKind::Gb => {
             if container <= 3 {
                 1
             } else if container <= 5 {
@@ -357,7 +352,7 @@ pub fn legacy_payload_version(core: CoreKind, container: u32) -> u32 {
                 3
             }
         }
-        ckNDS => 1, // no DS state predates container 8
+        CoreKind::Nds => 1, // no DS state predates container 8
     }
 }
 
@@ -377,22 +372,20 @@ impl Writer {
 }
 
 /// Full state-file image: header, payload, then the trailers: a thumbnail
-/// (BGR555, thumb_w*thumb_h; left out if empty or degenerate) and, when the
-/// core knows it, the whole-ROM identity.
+/// (`(pixels, w, h)`: BGR555, w*h; left out if empty or degenerate) and,
+/// when the core knows it, the whole-ROM identity.
 pub fn make_state_bytes(
     core: CoreKind,
     rom_checksum: u32,
     rom_size: u32,
     payload: &[u8],
-    thumbnail: &[u8],
-    thumb_w: u16,
-    thumb_h: u16,
+    (thumbnail, thumb_w, thumb_h): (&[u8], u16, u16),
     whole_rom: WholeRom,
 ) -> Vec<u8> {
     let has_thumb = thumbnail.len() as isize == thumb_w as isize * thumb_h as isize * 2 && thumb_w > 0 && thumb_h > 0;
     let mut flags = if has_thumb { STATE_FLAG_THUMBNAIL } else { 0u16 };
     if whole_rom.known {
-        flags = flags | STATE_FLAG_WHOLE_ROM;
+        flags |= STATE_FLAG_WHOLE_ROM;
     }
     let mut w = Writer::default();
     w.write_state_header(core, rom_checksum, rom_size, payload, flags);
@@ -417,19 +410,18 @@ pub fn make_state_bytes_plain(
     payload: &[u8],
     whole_rom: WholeRom,
 ) -> Vec<u8> {
-    make_state_bytes(core, rom_checksum, rom_size, payload, &[], 0u16, 0u16, whole_rom)
+    make_state_bytes(core, rom_checksum, rom_size, payload, (&[], 0, 0), whole_rom)
 }
 
 fn create_parent_dir(path: &str) -> std::io::Result<()> {
-    if let Some(parent) = std::path::Path::new(path).parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = std::path::Path::new(path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     Ok(())
 }
 
-// PORT: Nim raises IOError/OSError; here std::io::Result.
 pub fn write_state_file_plain(
     path: &str,
     core: CoreKind,
@@ -452,15 +444,13 @@ pub fn write_state_file(
     rom_checksum: u32,
     rom_size: u32,
     payload: &[u8],
-    thumbnail: &[u8],
-    thumb_w: u16,
-    thumb_h: u16,
+    thumbnail: (&[u8], u16, u16),
     whole_rom: WholeRom,
 ) -> std::io::Result<()> {
     create_parent_dir(path)?;
     write_file_atomic(
         path,
-        &pack_state(&make_state_bytes(core, rom_checksum, rom_size, payload, thumbnail, thumb_w, thumb_h, whole_rom)),
+        &pack_state(&make_state_bytes(core, rom_checksum, rom_size, payload, thumbnail, whole_rom)),
         true,
     )
 }
@@ -468,7 +458,7 @@ pub fn write_state_file(
 /// Nearest-neighbour downscale of a BGR555 framebuffer to little-endian
 /// BGR555 bytes, the thumbnail trailer's format.
 pub fn downscale_bgr555(src: &[u16], src_w: isize, src_h: isize, dst_w: isize, dst_h: isize) -> Vec<u8> {
-    // PORT: a negative size makes Nim's newSeq fail; here it is an empty result.
+    // A negative size gives an empty result.
     let mut result = vec![0u8; (dst_w * dst_h * 2).max(0) as usize];
     if src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 {
         return result;
@@ -531,20 +521,20 @@ pub fn pack_state(image: &[u8]) -> Vec<u8> {
 /// Expansion Pak, the largest there is.
 pub const STATE_PLAIN_MAX: isize = 128 * 1024 * 1024;
 
-/// The plain image of a packed state; anything else as it is. Err (srkCorrupt)
+/// The plain image of a packed state; anything else as it is. Err (StateRejectKind::Corrupt)
 /// when the deflated body does not inflate.
 pub fn unpack_state(data: &[u8]) -> Result<Vec<u8>, StateError> {
     if !is_packed_state(data) {
         return Ok(data.to_vec());
     }
     if data.len() as isize == STATE_HEADER_SIZE {
-        return Err(state_error_kind("save state is truncated (nothing after its header)", srkTruncated));
+        return Err(state_error_kind("save state is truncated (nothing after its header)", StateRejectKind::Truncated));
     }
     let h = STATE_HEADER_SIZE as usize;
     // The header's payload_len is the inflated payload's.
     let mut payload_len: isize = 0;
     for i in 0..4 {
-        payload_len = payload_len | ((data[24 + i] as isize) << (8 * i));
+        payload_len |= (data[24 + i] as isize) << (8 * i);
     }
     let body = match zlib_inflate_capped(&data[h..], STATE_PLAIN_MAX, (payload_len & 0x7FFFFFFF) + 64 * 1024) {
         Ok(b) => b,
@@ -573,23 +563,18 @@ fn unpack_quietly(data: &[u8]) -> Vec<u8> {
         return data.to_vec();
     }
     let kind = last_state_reject_kind();
-    let result = match unpack_state(data) {
-        Ok(r) => r,
-        Err(_) => Vec::new(),
-    };
+    let result = unpack_state(data).unwrap_or_default();
     set_last_state_reject_kind(kind);
     result
 }
 
 nim_enum! {
     pub enum WholeRomTrailer {
-        wrAbsent,      // not flagged: an older build's state, or a GB one
-        wrPresent,     // flagged and read
-        wrUnreadable,  // flagged, but the bytes are not there: the file is short
+        Absent,      // not flagged: an older build's state, or a GB one
+        Present,     // flagged and read
+        Unreadable,  // flagged, but the bytes are not there: the file is short
     }
 }
-pub use WholeRomTrailer::*;
-
 /// Nim's `tuple[kind: WholeRomTrailer; rom: WholeRom]`.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct StateWholeRom {
@@ -600,7 +585,7 @@ pub struct StateWholeRom {
 fn le32(data: &[u8], pos: isize) -> u32 {
     let mut result = 0u32;
     for i in 0..4 {
-        result = result | ((data[(pos + i) as usize] as u32) << (8 * i));
+        result |= (data[(pos + i) as usize] as u32) << (8 * i);
     }
     result
 }
@@ -609,8 +594,7 @@ fn le32(data: &[u8], pos: isize) -> u32 {
 /// last_state_reject_kind alone.
 pub fn parse_state_whole_rom(raw: &[u8]) -> StateWholeRom {
     let data = unpack_quietly(raw);
-    let mut result = StateWholeRom::default();
-    result.kind = wrAbsent;
+    let mut result = StateWholeRom::default(); // kind Absent
     if (data.len() as isize) < STATE_HEADER_SIZE {
         return result;
     }
@@ -618,7 +602,7 @@ pub fn parse_state_whole_rom(raw: &[u8]) -> StateWholeRom {
     if (flags & STATE_FLAG_WHOLE_ROM) == 0 {
         return result;
     }
-    result.kind = wrUnreadable;
+    result.kind = WholeRomTrailer::Unreadable;
     // i64: every length here is a stranger's u32
     let size = data.len() as i64;
     let mut pos = STATE_HEADER_SIZE as i64 + le32(&data, 24) as i64; // payload_len
@@ -636,7 +620,7 @@ pub fn parse_state_whole_rom(raw: &[u8]) -> StateWholeRom {
         return result;
     }
     result.rom = WholeRom { known: true, hash: le32(&data, pos as isize + 4), size: le32(&data, pos as isize + 8) };
-    result.kind = wrPresent;
+    result.kind = WholeRomTrailer::Present;
     result
 }
 
@@ -647,7 +631,7 @@ fn names_whole_rom(data: &[u8], whole_rom: WholeRom) -> bool {
         return true;
     }
     let t = parse_state_whole_rom(data);
-    t.kind != wrPresent || (t.rom.hash == whole_rom.hash && t.rom.size == whole_rom.size)
+    t.kind != WholeRomTrailer::Present || (t.rom.hash == whole_rom.hash && t.rom.size == whole_rom.size)
 }
 
 /// Nim's `tuple[payload: string; rev: uint32]`.
@@ -673,10 +657,8 @@ pub fn parse_state_payload(
 ) -> Result<StatePayload, StateError> {
     let data = unpack_state(raw)?;
     if (data.len() as isize) < STATE_HEADER_SIZE || !has_magic(&data) {
-        return Err(state_error_kind(&format!("not a dingbat save state: {origin}"), srkNotAState));
+        return Err(state_error_kind(&format!("not a dingbat save state: {origin}"), StateRejectKind::NotAState));
     }
-    // PORT: the Reader takes `data` and hands it back after the header (Nim
-    // copies it).
     let mut r = Reader { buf: data, pos: STATE_MAGIC.len() as isize };
     let version = r.read_u32()?;
     if version > STATE_VERSION {
@@ -685,14 +667,17 @@ pub fn parse_state_payload(
             &format!(
                 "save state was written by a newer version of dingbat (container {version}, this build reads up to {STATE_VERSION})"
             ),
-            srkTooNew,
+            StateRejectKind::TooNew,
         ));
     }
     let file_core = r.read_u8()?;
     let file_rev = r.read_u8()?;
     let _ = r.read_u16()?; // flags (read by parse_state_thumbnail)
     if file_core != core as u8 {
-        return Err(state_error_kind("save state was created by a different core (GBA/GB/DS mismatch)", srkWrongCore));
+        return Err(state_error_kind(
+            "save state was created by a different core (GBA/GB/DS mismatch)",
+            StateRejectKind::WrongCore,
+        ));
     }
     // Byte 13 was the always-zero `slot` field before v7; 0 means "derive".
     let rev = if file_rev == 0 { legacy_payload_version(core, version) } else { file_rev as u32 };
@@ -702,33 +687,36 @@ pub fn parse_state_payload(
                 "save state payload revision {rev} is newer than this build reads ({})",
                 current_payload_version(core)
             ),
-            srkTooNew,
+            StateRejectKind::TooNew,
         ));
     }
     let file_checksum = r.read_u32()?;
     let file_rom_size = r.read_u32()?;
     if file_rom_size != rom_size || (file_checksum != rom_checksum && !legacy_checksums.contains(&file_checksum)) {
-        return Err(state_error_kind("save state belongs to a different ROM", srkWrongRom));
+        return Err(state_error_kind("save state belongs to a different ROM", StateRejectKind::WrongRom));
     }
     let payload_len = r.read_u32()? as isize;
     let payload_hash = r.read_u32()?;
     let data = std::mem::take(&mut r.buf);
     // `<`, not `!=`: an optional trailer (e.g. thumbnail) may follow the payload.
     if data.len() as isize - STATE_HEADER_SIZE < payload_len {
-        return Err(state_error_kind("save state is truncated or corrupt", srkTruncated));
+        return Err(state_error_kind("save state is truncated or corrupt", StateRejectKind::Truncated));
     }
     if whole_rom.known {
         let t = parse_state_whole_rom(&data);
         match t.kind {
-            wrAbsent => {}
-            wrUnreadable => {
-                return Err(state_error_kind("save state is truncated (its ROM identity is cut off)", srkTruncated));
+            WholeRomTrailer::Absent => {}
+            WholeRomTrailer::Unreadable => {
+                return Err(state_error_kind(
+                    "save state is truncated (its ROM identity is cut off)",
+                    StateRejectKind::Truncated,
+                ));
             }
-            wrPresent => {
+            WholeRomTrailer::Present => {
                 if t.rom.hash != whole_rom.hash || t.rom.size != whole_rom.size {
                     return Err(state_error_kind(
                         "save state belongs to a different ROM (its whole-ROM identity differs)",
-                        srkWrongRom,
+                        StateRejectKind::WrongRom,
                     ));
                 }
             }
@@ -744,9 +732,8 @@ pub fn parse_state_payload(
 
 /// Whether a state image's header says it was made in this core for this
 /// cart, the identity test parse_state_payload applies, and nothing else.
-// PORT: Nim says "never raises", but a packed state whose body does not
-// unpack, checked with a known `whole_rom`, reaches `r.read_u8()` on an
-// empty image and raises StateError (srkTruncated). Kept: hence the Result.
+// A packed state whose body does not unpack, checked with a known
+// `whole_rom`, is Truncated (the Nim calls this "never raises" and raises).
 pub fn state_names_rom(
     raw: &[u8],
     core: CoreKind,
@@ -791,8 +778,6 @@ pub fn parse_state_thumbnail(raw: &[u8]) -> StateThumbnail {
     if (state_flags(&data) & STATE_FLAG_THUMBNAIL) == 0 {
         return result;
     }
-    // PORT: Nim reads through two Readers over copies of `data`; one Reader
-    // repositioned reads the same bytes.
     let read = || -> Result<StateThumbnail, StateError> {
         let mut r = Reader { buf: data, pos: 24 }; // payload_len field
         let payload_len = r.read_u32()? as isize;
@@ -805,10 +790,7 @@ pub fn parse_state_thumbnail(raw: &[u8]) -> StateThumbnail {
         }
         Ok(StateThumbnail::default())
     };
-    match read() {
-        Ok(t) => t,
-        Err(_) => StateThumbnail::default(),
-    }
+    read().unwrap_or_default()
 }
 
 pub fn read_state_payload(
@@ -820,16 +802,15 @@ pub fn read_state_payload(
     whole_rom: WholeRom,
 ) -> Result<StatePayload, StateError> {
     if !std::path::Path::new(path).is_file() {
-        // Its own kind, not srkCorrupt: "nothing saved here" and "damaged" are
+        // Its own kind, not StateRejectKind::Corrupt: "nothing saved here" and "damaged" are
         // opposite things to tell someone.
-        return Err(state_error_kind(&format!("no save state found at {path}"), srkNoFile));
+        return Err(state_error_kind(&format!("no save state found at {path}"), StateRejectKind::NoFile));
     }
-    // PORT: Nim's readFile raises IOError ("cannot open: <path>"), which the
-    // callers catch beside StateError and which leaves the reject kind alone;
-    // here it is a StateError of kind srkNone built without touching it.
+    // A file that cannot be read is a StateError of kind None and leaves the
+    // reject kind alone (the Nim's IOError, caught beside StateError).
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(_) => return Err(StateError { msg: format!("cannot open: {path}"), kind: srkNone }),
+        Err(_) => return Err(StateError { msg: format!("cannot open: {path}"), kind: StateRejectKind::None }),
     };
     parse_state_payload(&bytes, core, rom_checksum, rom_size, path, legacy_checksums, whole_rom)
 }
@@ -848,7 +829,7 @@ mod tests {
     fn image_round_trip() {
         let p = payload();
         let thumb: Vec<u8> = (0..4 * 3 * 2).map(|i| i as u8).collect();
-        let img = make_state_bytes(ckGBA, 0x1234_5678, 0x100, &p, &thumb, 4, 3, WR);
+        let img = make_state_bytes(CoreKind::Gba, 0x1234_5678, 0x100, &p, (&thumb, 4, 3), WR);
         assert_eq!(&img[0..8], STATE_MAGIC);
         assert_eq!(state_flags(&img), STATE_FLAG_THUMBNAIL | STATE_FLAG_WHOLE_ROM);
         assert_eq!(img[13] as u32, GBA_PAYLOAD_VERSION);
@@ -858,78 +839,83 @@ mod tests {
         assert_eq!(unpack_state(&packed).unwrap(), img);
         assert_eq!(unpack_state(&img).unwrap(), img, "a plain image passes through");
         for data in [&img, &packed] {
-            let got = parse_state_payload(data, ckGBA, 0x1234_5678, 0x100, "t", &[], WR).unwrap();
+            let got = parse_state_payload(data, CoreKind::Gba, 0x1234_5678, 0x100, "t", &[], WR).unwrap();
             assert_eq!(got, StatePayload { payload: p.clone(), rev: GBA_PAYLOAD_VERSION });
             let t = parse_state_thumbnail(data);
             assert_eq!((t.w, t.h, &t.pixels), (4, 3, &thumb));
-            assert_eq!(parse_state_whole_rom(data), StateWholeRom { kind: wrPresent, rom: WR });
-            assert_eq!(state_names_rom(data, ckGBA, 0x1234_5678, 0x100, &[], WR), Ok(true));
-            assert_eq!(state_names_rom(data, ckGB, 0x1234_5678, 0x100, &[], WR), Ok(false));
+            assert_eq!(parse_state_whole_rom(data), StateWholeRom { kind: WholeRomTrailer::Present, rom: WR });
+            assert_eq!(state_names_rom(data, CoreKind::Gba, 0x1234_5678, 0x100, &[], WR), Ok(true));
+            assert_eq!(state_names_rom(data, CoreKind::Gb, 0x1234_5678, 0x100, &[], WR), Ok(false));
         }
         // legacy checksum accepted, other ROM refused
-        assert!(parse_state_payload(&packed, ckGBA, 9, 0x100, "t", &[0x1234_5678], WR).is_ok());
-        let e = parse_state_payload(&packed, ckGBA, 9, 0x100, "t", &[], WR).unwrap_err();
-        assert_eq!((e.kind, last_state_reject_kind()), (srkWrongRom, srkWrongRom));
+        assert!(parse_state_payload(&packed, CoreKind::Gba, 9, 0x100, "t", &[0x1234_5678], WR).is_ok());
+        let e = parse_state_payload(&packed, CoreKind::Gba, 9, 0x100, "t", &[], WR).unwrap_err();
+        assert_eq!((e.kind, last_state_reject_kind()), (StateRejectKind::WrongRom, StateRejectKind::WrongRom));
         let other = WholeRom { hash: 1, ..WR };
-        let e = parse_state_payload(&packed, ckGBA, 0x1234_5678, 0x100, "t", &[], other).unwrap_err();
-        assert_eq!(e.kind, srkWrongRom);
+        let e = parse_state_payload(&packed, CoreKind::Gba, 0x1234_5678, 0x100, "t", &[], other).unwrap_err();
+        assert_eq!(e.kind, StateRejectKind::WrongRom);
         // no thumbnail, no whole-ROM trailer
-        let plain = make_state_bytes_plain(ckGB, 7, 8, &p, WholeRom::default());
+        let plain = make_state_bytes_plain(CoreKind::Gb, 7, 8, &p, WholeRom::default());
         assert_eq!(state_flags(&plain), 0);
         assert_eq!(parse_state_thumbnail(&plain), StateThumbnail::default());
-        assert_eq!(parse_state_whole_rom(&plain).kind, wrAbsent);
-        assert_eq!(parse_state_payload(&plain, ckGB, 7, 8, "t", &[], WR).unwrap().payload, p);
+        assert_eq!(parse_state_whole_rom(&plain).kind, WholeRomTrailer::Absent);
+        assert_eq!(parse_state_payload(&plain, CoreKind::Gb, 7, 8, "t", &[], WR).unwrap().payload, p);
     }
 
     #[test]
     fn refusals() {
         let p = payload();
-        let img = make_state_bytes_plain(ckGB, 7, 8, &p, WholeRom::default());
+        let img = make_state_bytes_plain(CoreKind::Gb, 7, 8, &p, WholeRom::default());
         let packed = pack_state(&img);
-        let wrong_core = parse_state_payload(&packed, ckGBA, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
-        assert_eq!(wrong_core.kind, srkWrongCore);
-        assert_eq!(last_state_reject_kind(), srkWrongCore);
+        let wrong_core = parse_state_payload(&packed, CoreKind::Gba, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
+        assert_eq!(wrong_core.kind, StateRejectKind::WrongCore);
+        assert_eq!(last_state_reject_kind(), StateRejectKind::WrongCore);
         // a plain image cut inside its payload
-        let e = parse_state_payload(&img[..img.len() - 10], ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
-        assert_eq!((e.kind, e.msg.as_str()), (srkTruncated, "save state is truncated or corrupt"));
-        // a packed image cut short: the zlib body does not inflate
         let e =
-            parse_state_payload(&packed[..packed.len() - 10], ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
+            parse_state_payload(&img[..img.len() - 10], CoreKind::Gb, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
+        assert_eq!((e.kind, e.msg.as_str()), (StateRejectKind::Truncated, "save state is truncated or corrupt"));
+        // a packed image cut short: the zlib body does not inflate
+        let e = parse_state_payload(&packed[..packed.len() - 10], CoreKind::Gb, 7, 8, "t", &[], WholeRom::default())
+            .unwrap_err();
         assert_eq!(
             (e.kind, e.msg.as_str()),
-            (srkCorrupt, "save state is truncated or corrupt (its compressed body does not unpack)")
+            (StateRejectKind::Corrupt, "save state is truncated or corrupt (its compressed body does not unpack)")
         );
         let e = unpack_state(&packed[..32]).unwrap_err();
-        assert_eq!(e.kind, srkTruncated);
-        let e = parse_state_payload(b"hello", ckGB, 7, 8, "x.state", &[], WholeRom::default()).unwrap_err();
-        assert_eq!((e.kind, e.msg.as_str()), (srkNotAState, "not a dingbat save state: x.state"));
+        assert_eq!(e.kind, StateRejectKind::Truncated);
+        let e = parse_state_payload(b"hello", CoreKind::Gb, 7, 8, "x.state", &[], WholeRom::default()).unwrap_err();
+        assert_eq!((e.kind, e.msg.as_str()), (StateRejectKind::NotAState, "not a dingbat save state: x.state"));
         let mut newer = img.clone();
         newer[8] = 9;
-        assert_eq!(parse_state_payload(&newer, ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind, srkTooNew);
+        assert_eq!(
+            parse_state_payload(&newer, CoreKind::Gb, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind,
+            StateRejectKind::TooNew
+        );
         let mut damaged = img.clone();
         damaged[40] ^= 1;
         assert_eq!(
-            parse_state_payload(&damaged, ckGB, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind,
-            srkCorrupt
+            parse_state_payload(&damaged, CoreKind::Gb, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind,
+            StateRejectKind::Corrupt
         );
         // the quiet readers leave the reject kind alone
-        set_last_state_reject_kind(srkNone);
-        let wr_img = pack_state(&make_state_bytes_plain(ckGBA, 7, 8, &p, WR));
-        assert_eq!(parse_state_whole_rom(&wr_img[..wr_img.len() - 4]).kind, wrAbsent);
-        assert_eq!(last_state_reject_kind(), srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
+        let wr_img = pack_state(&make_state_bytes_plain(CoreKind::Gba, 7, 8, &p, WR));
+        assert_eq!(parse_state_whole_rom(&wr_img[..wr_img.len() - 4]).kind, WholeRomTrailer::Absent);
+        assert_eq!(last_state_reject_kind(), StateRejectKind::None);
         // whole-ROM trailer cut off a plain image
-        let wr_plain = make_state_bytes_plain(ckGBA, 7, 8, &p, WR);
-        assert_eq!(parse_state_whole_rom(&wr_plain[..wr_plain.len() - 1]).kind, wrUnreadable);
-        let e = parse_state_payload(&wr_plain[..wr_plain.len() - 1], ckGBA, 7, 8, "t", &[], WR).unwrap_err();
-        assert_eq!(e.kind, srkTruncated);
-        let e = read_state_payload("/nonexistent/dir/x.state", ckGB, 7, 8, &[], WholeRom::default()).unwrap_err();
-        assert_eq!(e.kind, srkNoFile);
+        let wr_plain = make_state_bytes_plain(CoreKind::Gba, 7, 8, &p, WR);
+        assert_eq!(parse_state_whole_rom(&wr_plain[..wr_plain.len() - 1]).kind, WholeRomTrailer::Unreadable);
+        let e = parse_state_payload(&wr_plain[..wr_plain.len() - 1], CoreKind::Gba, 7, 8, "t", &[], WR).unwrap_err();
+        assert_eq!(e.kind, StateRejectKind::Truncated);
+        let e =
+            read_state_payload("/nonexistent/dir/x.state", CoreKind::Gb, 7, 8, &[], WholeRom::default()).unwrap_err();
+        assert_eq!(e.kind, StateRejectKind::NoFile);
     }
 
     #[test]
     fn helpers() {
-        assert_eq!(legacy_payload_version(ckGBA, 3), 3);
-        assert_eq!(legacy_payload_version(ckGB, 6), 3);
+        assert_eq!(legacy_payload_version(CoreKind::Gba, 3), 3);
+        assert_eq!(legacy_payload_version(CoreKind::Gb, 6), 3);
         assert_eq!(bgr555_bytes(&[0x7FFF, 0x0123]), vec![0xFF, 0x7F, 0x23, 0x01]);
         let src: Vec<u16> = (0..16).collect();
         assert_eq!(downscale_bgr555(&src, 4, 4, 2, 2), vec![0, 0, 2, 0, 8, 0, 10, 0]);

@@ -9,17 +9,12 @@
 //! which every target here is (wasm, arm64, x86-64).
 
 #[inline]
-fn rotl(x: u64, r: isize) -> u64 {
-    (x << r) | (x >> (64 - r))
-}
-
-#[inline]
 fn fmix(h: u64) -> u64 {
     let mut k = h;
-    k = k ^ (k >> 33);
-    k = k * 0xFF51AFD7ED558CCDu64;
-    k = k ^ (k >> 33);
-    k = k * 0xC4CEB9FE1A85EC53u64;
+    k ^= k >> 33;
+    k *= 0xFF51AFD7ED558CCDu64;
+    k ^= k >> 33;
+    k *= 0xC4CEB9FE1A85EC53u64;
     k ^ (k >> 33)
 }
 
@@ -27,29 +22,21 @@ fn fmix(h: u64) -> u64 {
 /// Nim's default seed is 0). Not cryptographic: it only has to tell two
 /// simulations apart.
 pub fn sync_hash(data: &[u8], seed: u64) -> u64 {
-    const k1: u64 = 0x87C37B91114253D5u64;
-    const k2: u64 = 0x4CF5AD432745937Fu64;
+    const K1: u64 = 0x87C37B91114253D5u64;
+    const K2: u64 = 0x4CF5AD432745937Fu64;
     let mut h = seed ^ ((data.len() as u64) * 0x9E3779B97F4A7C15u64);
-    let n = data.len() as isize;
-    let mut i: isize = 0;
-    while i + 8 <= n {
-        let mut w = u64::from_ne_bytes(data[i as usize..i as usize + 8].try_into().unwrap());
-        w = rotl(w * k1, 31) * k2;
-        h = rotl(h ^ w, 27) * 5 + 0x52DCE729u64;
-        i += 8;
+    let words = data.chunks_exact(8);
+    let rest = words.remainder();
+    for w in words {
+        let w = (u64::from_ne_bytes(w.try_into().unwrap()) * K1).rotate_left(31) * K2;
+        h = (h ^ w).rotate_left(27) * 5 + 0x52DCE729u64;
     }
-    let mut tail = 0u64;
-    let mut shift: isize = 0;
-    while i < n {
-        tail = tail | ((data[i as usize] as u64) << shift);
-        shift += 8;
-        i += 1;
-    }
-    h = h ^ (rotl(tail * k1, 31) * k2);
+    let tail = rest.iter().enumerate().fold(0u64, |t, (j, &b)| t | (b as u64) << (8 * j));
+    h ^= (tail * K1).rotate_left(31) * K2;
     fmix(h)
 }
 
-// PORT: the compile-time procs below use wrapping_mul and index loops:
+// The compile-time procs below use wrapping_mul and index loops:
 // const evaluation always checks overflow and cannot slice.
 const fn fnv64(s: &[u8], a: usize, b: usize) -> u64 {
     let mut result = 0xCBF29CE484222325u64;
@@ -106,7 +93,7 @@ const fn three_tree_ids(s: &[u8], a: usize, b: usize) -> bool {
     ok && lines == 3
 }
 
-const dingbatCoreId: &str = match option_env!("DINGBAT_CORE_ID") {
+const CORE_ID_OVERRIDE: &str = match option_env!("DINGBAT_CORE_ID") {
     Some(s) => s,
     None => "",
 };
@@ -115,11 +102,11 @@ const dingbatCoreId: &str = match option_env!("DINGBAT_CORE_ID") {
 /// made from, as one 64-bit id: equal on two builds of the same core whatever
 /// else changed between them. 0 when git can't say (no checkout). The
 /// environment variable DINGBAT_CORE_ID=<text> at build time overrides it
-/// (Nim -d:dingbatCoreId).
+/// (Nim -d:CORE_ID_OVERRIDE).
 pub const CORE_ID: u64 = {
     let mut id = 0u64;
-    if dingbatCoreId.len() > 0 {
-        id = fnv64(dingbatCoreId.as_bytes(), 0, dingbatCoreId.len());
+    if !CORE_ID_OVERRIDE.is_empty() {
+        id = fnv64(CORE_ID_OVERRIDE.as_bytes(), 0, CORE_ID_OVERRIDE.len());
     } else {
         let trees = include_str!(concat!(env!("OUT_DIR"), "/core_trees.txt")).as_bytes();
         let (a, b) = strip(trees);
@@ -169,7 +156,7 @@ pub struct BiosIdentity {
 /// and then HLE, as the cores fall back to it).
 /// `Err` where Nim's readFile raises (a file that exists but cannot be read).
 pub fn bios_identity(path: &str, mode: isize) -> std::io::Result<BiosIdentity> {
-    if path.len() == 0 || !std::path::Path::new(path).is_file() {
+    if path.is_empty() || !std::path::Path::new(path).is_file() {
         return Ok(BiosIdentity { mode: 0u8, hash: 0u32 });
     }
     let mut h = 0x811C9DC5u32;

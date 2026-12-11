@@ -172,7 +172,7 @@ fn main() {
     let warmup: usize = args.get(3).map_or(300, |s| s.parse().unwrap());
     let lower = rom.to_ascii_lowercase();
     if lower.ends_with(".nds") {
-        let mut n = new_nds(std::fs::read(rom).unwrap(), vec![], vec![], vec![], true, NdsBoot::nbDirect);
+        let mut n = new_nds(std::fs::read(rom).unwrap(), vec![], vec![], vec![], true, NdsBoot::Direct);
         n.set_fixed_clock(to_calendar_seconds(2004, 1, 1, 0, 0, 0));
         bench(n, frames, warmup);
     } else if lower.ends_with(".gba") {

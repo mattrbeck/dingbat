@@ -11,11 +11,11 @@ pub const LINES: usize = 263;
 pub const VISIBLE_LINES: usize = 192;
 pub const FRAME_CYCLES: i64 = LINE_CYCLES * LINES as i64;
 
-pub fn new_nds_scheduler() -> NdsScheduler {
-    NdsScheduler { next: i64::MAX, ..Default::default() }
-}
-
 impl NdsScheduler {
+    pub fn new() -> Self {
+        NdsScheduler { next: i64::MAX, ..Default::default() }
+    }
+
     #[inline]
     pub fn refresh(&mut self) {
         self.next = i64::MAX;
@@ -78,35 +78,4 @@ impl NdsScheduler {
         self.refresh();
         Some((e.kind, e.at))
     }
-
-    /// `take_due` into out-parameters (dingbat-tests' form).
-    pub fn pop_due(&mut self, kind: &mut NdsEvent, at: &mut i64) -> bool {
-        self.take_due().map(|(k, a)| (*kind, *at) = (k, a)).is_some()
-    }
-}
-
-// The free forms dingbat-tests call.
-#[inline]
-pub fn schedule(s: &mut NdsScheduler, at: i64, kind: NdsEvent) {
-    s.schedule(at, kind)
-}
-
-#[inline]
-pub fn cancel(s: &mut NdsScheduler, kind: NdsEvent) {
-    s.cancel(kind)
-}
-
-#[inline]
-pub fn is_scheduled(s: &NdsScheduler, kind: NdsEvent) -> bool {
-    s.is_scheduled(kind)
-}
-
-#[inline]
-pub fn next_at(s: &NdsScheduler) -> i64 {
-    s.next
-}
-
-#[inline]
-pub fn pop_due(s: &mut NdsScheduler, kind: &mut NdsEvent, at: &mut i64) -> bool {
-    s.pop_due(kind, at)
 }

@@ -87,13 +87,10 @@ impl Gb {
 // Timed input for the test harness: key changes on an exact M-cycle.
 #[cfg(feature = "test_harness")]
 thread_local! {
-    // Run from the scheduler's etHandleInput and, with `stopped`, once per
+    // Run from the scheduler's EventType::HandleInput and, with `stopped`, once per
     // step of STOP mode.
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_harness_input: core::cell::Cell<Option<fn(&mut Gb, bool)>> = const { core::cell::Cell::new(None) };
-    // Opcodes whose fetch calls gb_harness_op: Nim `set[uint8]`, bit = opcode.
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_harness_ops: core::cell::Cell<[u64; 4]> = const { core::cell::Cell::new([0u64; 4]) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_harness_op: core::cell::Cell<Option<fn(&mut Gb, u8)>> = const { core::cell::Cell::new(None) };
+    pub static GB_HARNESS_INPUT: core::cell::Cell<Option<fn(&mut Gb, bool)>> = const { core::cell::Cell::new(None) };
+    // Opcodes whose fetch calls GB_HARNESS_OP: Nim `set[uint8]`, bit = opcode.
+    pub static GB_HARNESS_OPS: core::cell::Cell<[u64; 4]> = const { core::cell::Cell::new([0u64; 4]) };
+    pub static GB_HARNESS_OP: core::cell::Cell<Option<fn(&mut Gb, u8)>> = const { core::cell::Cell::new(None) };
 }

@@ -4,7 +4,7 @@ use super::*;
 
 pub fn new_sram() -> Storage {
     let mut result = Storage { kind: StorageKind::Sram, ..Default::default() };
-    result.memory = vec![0u8; storage_bytes(stSRAM) as usize];
+    result.memory = vec![0u8; storage_bytes(stSRAM)];
     for b in result.memory.iter_mut() {
         *b = 0xFF;
     }

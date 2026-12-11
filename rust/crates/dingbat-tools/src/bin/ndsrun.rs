@@ -146,7 +146,7 @@ fn main() {
     let mut frames: isize = 60;
     let mut outp = "nds_out.png".to_string();
     let mut bios = String::new();
-    let mut boot = nbDirect;
+    let mut boot = NdsBoot::Direct;
     let (mut trace9, mut trace7, mut trace_at): (isize, isize, isize) = (0, 0, 0);
     let mut iolog_from: isize = 0;
     let (mut iolog, mut pcs, mut spilog, mut cartlog) = (false, false, false, false);
@@ -216,8 +216,8 @@ fn main() {
                 "bios" => bios = val,
                 "boot" => {
                     boot = match val.as_str() {
-                        "firmware" => nbFirmware,
-                        "direct" => nbDirect,
+                        "firmware" => NdsBoot::Firmware,
+                        "direct" => NdsBoot::Direct,
                         _ => quit_msg("--boot firmware|direct"),
                     }
                 }
@@ -338,7 +338,7 @@ fn main() {
             },
         }
     }
-    if rom.len() == 0 && boot != nbFirmware {
+    if rom.len() == 0 && boot != NdsBoot::Firmware {
         quit_msg("usage: ndsrun ROM [--frames N] [--out PNG] [--bios DIR] [--boot firmware|direct]");
     }
     let mut n = nds::load_nds(&rom, &bios, boot);
@@ -362,9 +362,9 @@ fn main() {
     let mut slot2_save = String::new();
     if slot2.len() > 0 {
         if slot2 == "rumble" {
-            n.insert_slot2(s2RumblePak, Vec::new(), Vec::new());
+            n.insert_slot2(Slot2Kind::RumblePak, Vec::new(), Vec::new());
         } else if slot2 == "expansion" {
-            n.insert_slot2(s2ExpansionPak, Vec::new(), Vec::new());
+            n.insert_slot2(Slot2Kind::ExpansionPak, Vec::new(), Vec::new());
         } else if slot2.starts_with("gba:") {
             let parts: Vec<&str> = slot2[4..].split(',').collect();
             if parts.len() > 1 {
@@ -372,7 +372,7 @@ fn main() {
             }
             let sav =
                 if slot2_save.len() > 0 && file_exists(&slot2_save) { read_file(&slot2_save) } else { Vec::new() };
-            n.insert_slot2(s2GbaCart, read_file(parts[0]), sav);
+            n.insert_slot2(Slot2Kind::GbaCart, read_file(parts[0]), sav);
             let c = n.slot2.slot2_gba_cart_ref().unwrap();
             println!(
                 "slot2: GBA cart {}, {:?}{}",
@@ -413,7 +413,7 @@ fn main() {
     if gpu_dir.len() > 0 {
         std::fs::create_dir_all(&gpu_dir).unwrap_or_else(|e| panic!("{}: {}", gpu_dir, e));
     }
-    let mut last_rumble: isize = 0;
+    let mut last_rumble: u8 = 0;
     let mut was_off = false;
     let mut audio: Vec<f32> = Vec::new();
     let mut mic_rate: isize = 0;
@@ -423,7 +423,7 @@ fn main() {
     let mut rw = if rewind_on { Some(new_nds_rewind(REWIND_CAP_BYTES)) } else { None };
     for f in first_frame..frames {
         if mic_path.len() > 0 && f == mic_at {
-            n.push_mic(&mic_samples, mic_rate);
+            n.push_mic(&mic_samples, mic_rate as u32);
         }
         if f == perf_from {
             perf_t0 = Instant::now();

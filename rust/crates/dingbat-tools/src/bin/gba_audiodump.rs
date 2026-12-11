@@ -16,7 +16,7 @@ fn main() {
         std::process::exit(1);
     }
     let mut emu = or_die(new_gba(&args[0], &args[1], true, false, false));
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     or_die(emu.post_init());
     if args.len() > 3 {
         match args[3].as_str() {

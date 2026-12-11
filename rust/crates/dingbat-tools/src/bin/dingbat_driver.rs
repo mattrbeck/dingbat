@@ -183,7 +183,7 @@ fn main() {
     }
     let mut emu =
         or_die(new_gba(if stub { "" } else { &positional[1] }, &rom_path, run_bios && !use_hle, use_hle, false));
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     or_die(emu.post_init());
     emu.cpu.attempt_waitloop_detection = waitloop;
     emu.mp2k_hle = mp2k_hle;

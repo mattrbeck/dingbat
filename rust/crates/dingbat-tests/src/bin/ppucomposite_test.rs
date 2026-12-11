@@ -658,16 +658,16 @@ fn test_window_cover_exhaustive(emu: &mut Gba) {
             }
             let cov = window_cover(emu.ppu.win0h);
             let want = if covered == 0 {
-                wcEmpty
+                WinCover::Empty
             } else if covered == 240 {
-                wcFull
+                WinCover::Full
             } else {
-                wcPartial
+                WinCover::Partial
             };
             match want {
-                wcEmpty => n_empty += 1,
-                wcFull => n_full += 1,
-                wcPartial => n_partial += 1,
+                WinCover::Empty => n_empty += 1,
+                WinCover::Full => n_full += 1,
+                WinCover::Partial => n_partial += 1,
             }
             if cov != want {
                 bad += 1;

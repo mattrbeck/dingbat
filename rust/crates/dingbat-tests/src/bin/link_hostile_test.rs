@@ -10,7 +10,7 @@ use dingbat_core::common::serialize::*;
 use dingbat_core::gb;
 use dingbat_core::gb::{Gb, MbcKind};
 use dingbat_core::gba;
-use dingbat_core::gba::{EepromStateFlag::*, Gba};
+use dingbat_core::gba::{EepromStateFlag, Gba};
 use std::path::PathBuf;
 
 struct Checks {
@@ -231,8 +231,8 @@ fn state_fields(c: &mut Checks) {
         {
             src.storage.memory.resize(0x200, 0);
             let ep = src.storage.eeprom();
-            ep.eeprom_size = Some(gba::eeprom4k);
-            ep.state = (1u32 << esAddress.ord()) | (1u32 << esWrite.ord());
+            ep.eeprom_size = Some(gba::EepromSize::Kbit4);
+            ep.state = (1u32 << EepromStateFlag::Address.ord()) | (1u32 << EepromStateFlag::Write.ord());
             ep.buffer.size = 5; // one address bit to go
             ep.buffer.value = 0xFFFF_FFFFu64; // and far more than five bits in it
         }

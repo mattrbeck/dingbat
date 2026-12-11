@@ -11,17 +11,13 @@ pub const EXP_RAM_SIZE: usize = 8 * 1024 * 1024;
 pub const EXP_LOCK: u32 = 0x0024_0000u32;
 pub const EEPROM_READ_BITS: isize = 68;
 
-pub fn new_slot2() -> Slot2 {
-    Slot2 { dev: SlotEmpty }
-}
-
 impl Slot2 {
     pub fn kind(&self) -> Slot2Kind {
         match self.dev {
-            SlotEmpty => s2Empty,
-            SlotGbaCart(_) => s2GbaCart,
-            SlotRumblePak(_) => s2RumblePak,
-            SlotExpansionPak(_) => s2ExpansionPak,
+            SlotEmpty => Slot2Kind::Empty,
+            SlotGbaCart(_) => Slot2Kind::GbaCart,
+            SlotRumblePak(_) => Slot2Kind::RumblePak,
+            SlotExpansionPak(_) => Slot2Kind::ExpansionPak,
         }
     }
 
@@ -54,7 +50,7 @@ impl Slot2 {
         let size = match c.save_type {
             stEEPROM if save.len() == 0x200 => 0x200,
             stEEPROM => 0x2000,
-            stSRAM | stFLASH | stFLASH512 | stFLASH1M | stNone => storage_bytes(c.save_type) as usize,
+            stSRAM | stFLASH | stFLASH512 | stFLASH1M | stNone => storage_bytes(c.save_type),
         };
         c.save = vec![0xFFu8; size];
         let n = core::cmp::min(c.save.len(), save.len());
@@ -75,7 +71,7 @@ impl Slot2 {
 // Open bus
 
 #[inline]
-pub fn open_bus16(a: u32, rom_n: isize) -> u32 {
+pub fn open_bus16(a: u32, rom_n: i64) -> u32 {
     match rom_n {
         10 => ((a >> 1) & 0xFFFF) | 0xFE08,
         18 => 0xFFFF,
@@ -157,7 +153,7 @@ impl GbaCart {
     // ---------------------------------------------------------------------------
     // ROM region (16-bit)
 
-    pub fn cart_read16(&mut self, a: u32, off: u32, rom_n: isize) -> u32 {
+    pub fn cart_read16(&mut self, a: u32, off: u32, rom_n: i64) -> u32 {
         if self.eeprom_at(off) {
             return self.eeprom_read();
         }
@@ -178,7 +174,7 @@ impl GbaCart {
 }
 
 impl Slot2 {
-    pub fn rom_read16(&mut self, a: u32, rom_n: isize) -> u32 {
+    pub fn rom_read16(&mut self, a: u32, rom_n: i64) -> u32 {
         let off = a & 0x01FF_FFFEu32;
         match &mut self.dev {
             SlotEmpty => open_bus16(a, rom_n),
@@ -201,7 +197,7 @@ impl Slot2 {
         }
     }
 
-    pub fn rom_write(&mut self, a: u32, v: u32, width: isize) {
+    pub fn rom_write(&mut self, a: u32, v: u32, width: u32) {
         let off = a & 0x01FF_FFFFu32;
         let h = if width == 8 { (v & 0xFF) * 0x0101 } else { v & 0xFFFF };
         match &mut self.dev {
@@ -283,9 +279,10 @@ impl Slot2 {
         }
     }
 
-    pub fn rumble(&self) -> isize {
+    /// Motor strength, 0 (still) to 255.
+    pub fn rumble(&self) -> u8 {
         match &self.dev {
-            SlotRumblePak(r) => core::cmp::min(255, r.rumble_last * 64),
+            SlotRumblePak(r) => (r.rumble_last * 64).min(255) as u8,
             SlotGbaCart(c) if (c.gpio_dir & 8) != 0 && (c.gpio_data & 8) != 0 => 255,
             SlotEmpty | SlotGbaCart(_) | SlotExpansionPak(_) => 0,
         }

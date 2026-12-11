@@ -154,12 +154,12 @@ fn new_test_cpu<B: ArmBus>(base_cycles: i64) -> TestCpu<B> {
 
 fn v5() -> TestCpu<V5Bus> {
     let mut result = new_test_cpu::<V5Bus>(2);
-    result.set_cpsr(mSYS as u32);
+    result.set_cpsr(CpuMode::Sys as u32);
     result
 }
 fn v4() -> TestCpu<V4Bus> {
     let mut result = new_test_cpu::<V4Bus>(4);
-    result.set_cpsr(mSYS as u32);
+    result.set_cpsr(CpuMode::Sys as u32);
     result
 }
 
@@ -255,12 +255,12 @@ fn main() {
         fill(&mut c);
         c.r[13] = 0x5555;
         c.r[14] = 0;
-        c.set_cpsr(mIRQ as u32);
+        c.set_cpsr(CpuMode::Irq as u32);
         c.r[13] = DATA;
         c.r[14] = 0;
         run_arm(&mut c, 0xE8FD4000u32, 0x100);
         check("ldm^ writeback in irq bank", c.r[13] == DATA + 4 && c.r[14] == 0);
-        c.set_cpsr(mSYS as u32);
+        c.set_cpsr(CpuMode::Sys as u32);
         check("ldm^ loads usr r14", c.r[14] == 0xA0000000u32 && c.r[13] == 0x5555);
     }
     {
@@ -391,12 +391,12 @@ fn main() {
         let mut d = v4();
         d.r[0] = 99;
         run_arm(&mut d, 0xEE100E10u32, 0x100); // mrc p14, 0, r0, c0, c0, 0
-        check("v4 mrc p14 no trap", d.mode() == mSYS as u32 && d.r[0] == 0);
+        check("v4 mrc p14 no trap", d.mode() == CpuMode::Sys as u32 && d.r[0] == 0);
         run_arm(&mut d, 0xEE100F10u32, 0x100); // mrc p15
-        check("v4 mrc p15 traps", d.mode() == mUND as u32 && d.next_pc == 0x04);
+        check("v4 mrc p15 traps", d.mode() == CpuMode::Und as u32 && d.next_pc == 0x04);
         let mut c = v5();
         run_arm(&mut c, 0xEE100E10u32, 0x100);
-        check("v5 mrc p14 traps", c.mode() == mUND as u32);
+        check("v5 mrc p14 traps", c.mode() == CpuMode::Und as u32);
     }
 
     // --- ARMv5-only opcodes on the ARM7 (arm7wrestler) ----------------------
@@ -409,7 +409,7 @@ fn main() {
         run_arm(&mut d, 0xE04020D1u32, 0x100); // ldrd r2, [r0], #-1
         check(
             "v4 ldrd: no load, base written back",
-            d.r[2] == 1 && d.r[3] == 2 && d.r[0] == DATA - 1 && d.mode() == mSYS as u32,
+            d.r[2] == 1 && d.r[3] == 2 && d.r[0] == DATA - 1 && d.mode() == CpuMode::Sys as u32,
         );
         let mut e = v4();
         e.r[0] = 5;
@@ -417,14 +417,14 @@ fn main() {
         e.r[2] = 0x7000;
         e.r[3] = 0x5000_0000;
         run_arm(&mut e, 0xE1410382u32, 0x100); // smlalbb: nothing happens
-        check("v4 smlalbb is a no-op", e.r[0] == 5 && e.r[1] == 0x7000 && e.mode() == mSYS as u32);
+        check("v4 smlalbb is a no-op", e.r[0] == 5 && e.r[1] == 0x7000 && e.mode() == CpuMode::Sys as u32);
         let mut f = v4();
         f.r[1] = 1;
         run_arm(&mut f, 0xE16F0F11u32, 0x100); // clz: undefined
-        check("v4 clz undefined", f.mode() == mUND as u32);
+        check("v4 clz undefined", f.mode() == CpuMode::Und as u32);
         let mut g = v4();
         run_arm(&mut g, 0xFA000040u32, 0x100); // cond NV: undefined on v4
-        check("v4 cond NV undefined", g.mode() == mUND as u32);
+        check("v4 cond NV undefined", g.mode() == CpuMode::Und as u32);
     }
 
     // --- PSR ----------------------------------------------------------------

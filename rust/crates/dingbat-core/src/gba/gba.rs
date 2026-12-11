@@ -3,14 +3,13 @@
 //! `note_waits` and the Sprite accessors are in types.rs.
 
 use super::*;
-use crate::common::cheats::{MemHooks, cpGBA, new_cheat_engine};
+use crate::common::cheats::{CheatEngine, CheatPlatform, MemHooks};
 
 // gba.nim 1764 (between the includes): -d:mp2kwav's throwaway A/B capture
 // buffers (see mp2k.rs).
 #[cfg(feature = "mp2kwav")]
 thread_local! {
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static mp2kWavCapture: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static MP2K_WAV_CAPTURE: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static DBG_FIFO_EMPTY: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
     pub static DBG_FIFO_SERVED: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
     pub static DBG_FIFO_DROP: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0; 2]) };
@@ -21,47 +20,44 @@ thread_local! {
     // start (kind 1) left the FIFO.
     pub static DBG_PASS_STORE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     pub static DBG_WATCH: std::cell::RefCell<Vec<(u32, isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgPassPlaced: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgPassReal: std::cell::RefCell<Vec<[isize; 2]>> = const { std::cell::RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgPassInfo: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static realDmaCapture: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgRetrigCount: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookCapIdx: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // HLE capture length (stereo frames) at each mixer hook
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookDmaSrc: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 internal source cursor at each mixer hook
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookDmaSrc2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA2's
+    pub static DBG_PASS_PLACED: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static DBG_PASS_REAL: std::cell::RefCell<Vec<[isize; 2]>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static DBG_PASS_INFO: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static REAL_DMA_CAPTURE: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static DBG_RETRIG_COUNT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static DBG_HOOK_CAP_IDX: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // HLE capture length (stereo frames) at each mixer hook
+    pub static DBG_HOOK_DMA_SRC: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 internal source cursor at each mixer hook
+    pub static DBG_HOOK_DMA_SRC2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA2's
     pub static DBG_LAT_DUMP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookRing: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) }; // the A half (up to 1584 bytes) as the hook saw it
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookSad: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 source register at each hook
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookSad2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgHookCnt: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // SoundInfo.pcmDmaCounter at each mixer hook
+    pub static DBG_HOOK_RING: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) }; // the A half (up to 1584 bytes) as the hook saw it
+    pub static DBG_HOOK_SAD: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; // DMA1 source register at each hook
+    pub static DBG_HOOK_SAD2: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static DBG_HOOK_CNT: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) }; // SoundInfo.pcmDmaCounter at each mixer hook
     // Note-on with non-zero SoundChannel.count: did the engine start there
     // (honoured) or at 0 (ignored)? Judged a pass later (apply_pending).
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgStartHonoured: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgStartIgnored: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static dbgStartUnclear: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static DBG_START_HONOURED: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static DBG_START_IGNORED: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    pub static DBG_START_UNCLEAR: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
 impl Gba {
+    /// The Bon HLE's stereo sample, when it is on and engaged (never without
+    /// the gsbon feature).
+    #[inline(always)]
+    pub fn bon_sample(&mut self) -> Option<(i16, i16)> {
+        #[cfg(feature = "gsbon")]
+        if self.mp2k_hle && self.gs_bon.is_some() && self.gs_bon_ref().engaged {
+            return Some(self.gs_render_sample());
+        }
+        None
+    }
+
     pub fn set_audio_silent(&mut self, on: bool) {
         if self.apu.silent && !on {
             if self.mp2k.is_some() {
                 self.mp2k_state_loaded();
             }
+            #[cfg(feature = "gsbon")]
             if self.gs_bon.is_some() {
                 self.gs_state_loaded();
             }
@@ -92,8 +88,7 @@ impl Gba {
             if data.is_empty() {
                 pending = true;
             } else {
-                let toff = trailer_offset(data.len() as isize);
-                let chip_len = if toff >= 0 { toff } else { data.len() as isize };
+                let chip_len = trailer_offset(data.len()).unwrap_or(data.len());
                 let by_size = if chip_len == 0x200 || chip_len == 0x2000 {
                     stEEPROM
                 } else if chip_len == 0x8000 {
@@ -124,21 +119,16 @@ impl Gba {
         if !data.is_empty() {
             // A trailing RTC record (rtc_calendar.nim "Trailer location") is never
             // chip data, even when it does not decode as a clock.
-            let toff = trailer_offset(data.len() as isize);
-            let chip_len = if toff >= 0 { toff } else { data.len() as isize };
-            if toff >= 0 {
+            let toff = trailer_offset(data.len());
+            let chip_len = toff.unwrap_or(data.len());
+            if let Some(toff) = toff {
                 result.has_trailer = true;
-                for i in 0..RTC_TRAILER_LEN as usize {
-                    result.trailer[i] = data[toff as usize + i];
-                }
+                result.trailer[..RTC_TRAILER_LEN].copy_from_slice(&data[toff..toff + RTC_TRAILER_LEN]);
             }
-            let n = core::cmp::min(chip_len, result.memory.len() as isize);
-            if n > 0 {
-                result.memory[..n as usize].copy_from_slice(&data[..n as usize]);
-            }
+            let n = chip_len.min(result.memory.len());
+            result.memory[..n].copy_from_slice(&data[..n]);
             if t == stEEPROM && n > 0x200 {
-                result.eeprom_file_tail = vec![0u8; (n - 0x200) as usize];
-                result.eeprom_file_tail.copy_from_slice(&data[0x200..n as usize]);
+                result.eeprom_file_tail = data[0x200..n].to_vec();
             }
         }
         result
@@ -161,9 +151,9 @@ pub fn new_gba(
         hle_after_bios,
         ..Default::default()
     });
-    result.scheduler = new_scheduler();
+    result.scheduler = Scheduler::new();
     result.cartridge = new_cartridge(rom_path)?;
-    result.cheats = Some(Box::new(new_cheat_engine(cpGBA)));
+    result.cheats = Some(Box::new(CheatEngine::new(CheatPlatform::Gba)));
     Ok(result)
 }
 
@@ -191,9 +181,9 @@ pub fn new_gba_from_bytes(
         hle_after_bios,
         ..Default::default()
     });
-    result.scheduler = new_scheduler();
+    result.scheduler = Scheduler::new();
     result.cartridge = new_cartridge_from_bytes(rom);
-    result.cheats = Some(Box::new(new_cheat_engine(cpGBA)));
+    result.cheats = Some(Box::new(CheatEngine::new(CheatPlatform::Gba)));
     if let Some(b) = bios {
         result.bus.bios = b;
     }
@@ -260,24 +250,24 @@ impl Gba {
         let vcount = self.ppu.vcount;
         let st = self.ppu.dispstat;
         match kind {
-            etAPUSample | etAPUFrameSeq | etPPUStartLine => true,
-            etPPUStartHBlank => {
+            EventType::ApuSample | EventType::ApuFrameSeq | EventType::PpuStartLine => true,
+            EventType::PpuStartHBlank => {
                 // It opens the H-blank / V-blank DMA window. The IRQ windows it books
                 // (IRQ_LAST_WAITS) are only bookings: IrqWindowOpen is not passable, and
                 // the H-blank one lands 31 cycles on (wl_crossable keeps the period under).
                 !(vcount < 160 && self.armed(DmaStartTiming::HBlank))
                     && !(vcount == 159 && self.armed(DmaStartTiming::VBlank))
             }
-            etPPUSetHBlankFlag => {
+            EventType::PpuSetHBlankFlag => {
                 !st.hblank_irq_enable()
                     && (vcount >= 160 || (!self.bus.dma_deferred && !self.armed(DmaStartTiming::HBlank)))
             }
-            etHDMARequest => {
+            EventType::HdmaRequest => {
                 // defer_dma_request reads the CPU's access only for a deferral or with a
                 // window open; trigger_hdma requests nothing with no channel armed
                 !self.bus.dma_deferred && !self.armed(DmaStartTiming::HBlank)
             }
-            etPPUEndHBlank => {
+            EventType::PpuEndHBlank => {
                 // Not lines 160, 227 or 0 (contention and flags change there); no V-count
                 // match to raise, no video capture to request
                 let next = (vcount + 1) % 228;
@@ -287,8 +277,8 @@ impl Gba {
                     && !(st.vcounter_irq_enable() && next == st.vcount_setting())
                     && !(self.dma.dmacnt_h[3].enable() && self.dma.dmacnt_h[3].start_timing() == 3)
             }
-            etTimer0 | etTimer1 | etTimer2 | etTimer3 => {
-                let num = (kind.ord() - etTimer0.ord()) as usize;
+            EventType::Timer0 | EventType::Timer1 | EventType::Timer2 | EventType::Timer3 => {
+                let num = (kind.ord() - EventType::Timer0.ord()) as usize;
                 let c = self.timer.tmcnt[num];
                 if c.irq_enable() {
                     return false;
@@ -331,7 +321,7 @@ impl Gba {
     pub fn gba_dispatch(&mut self, kind: EventType) {
         self.dyn_kinds |= 1u64 << (kind.ord() as u64);
         self.verdict_kinds |= 1u64 << (kind.ord() as u64);
-        if kind == etFifoWindow {
+        if kind == EventType::FifoWindow {
             // Changes nothing a program can read (FIFO_DMA_WINDOW), so a waitloop
             // need not count it
             self.fifo_window_open();
@@ -344,29 +334,31 @@ impl Gba {
         self.dispatch_count += 1;
         self.last_dispatch_pc = self.cpu.r[15];
         match kind {
-            etAPUFrameSeq => self.tick_frame_sequencer(),
-            etAPUSample => self.get_sample(),
+            EventType::ApuFrameSeq => self.tick_frame_sequencer(),
+            EventType::ApuSample => self.get_sample(),
             // PSG channels use next_step deadlines (apu.nim); these arms only serve
             // events in older states, which gba_apply_state drains first.
-            etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => self.wl_mark(),
-            etPPUStartLine => self.start_line(),
-            etPPUStartHBlank => self.start_hblank(),
-            etPPUSetHBlankFlag => self.set_hblank_flag(),
-            etPPUEndHBlank => self.end_hblank(),
-            etSaves => {
+            EventType::ApuChannel1 | EventType::ApuChannel2 | EventType::ApuChannel3 | EventType::ApuChannel4 => {
+                self.wl_mark()
+            }
+            EventType::PpuStartLine => self.start_line(),
+            EventType::PpuStartHBlank => self.start_hblank(),
+            EventType::PpuSetHBlankFlag => self.set_hblank_flag(),
+            EventType::PpuEndHBlank => self.end_hblank(),
+            EventType::Saves => {
                 self.wl_mark();
                 self.handle_saves();
             }
-            etInterrupts => self.check_interrupts(),
-            etTimer0 => self.timer_overflow_event(0, true),
-            etTimer1 => self.timer_overflow_event(1, true),
-            etTimer2 => self.timer_overflow_event(2, true),
-            etTimer3 => self.timer_overflow_event(3, true),
-            etSerial => {
+            EventType::Interrupts => self.check_interrupts(),
+            EventType::Timer0 => self.timer_overflow_event(0, true),
+            EventType::Timer1 => self.timer_overflow_event(1, true),
+            EventType::Timer2 => self.timer_overflow_event(2, true),
+            EventType::Timer3 => self.timer_overflow_event(3, true),
+            EventType::Serial => {
                 self.wl_mark();
                 self.serial_transfer_complete();
             }
-            etDMA => {
+            EventType::Dma => {
                 self.wl_mark();
                 if IMM_IDLE_GRANT {
                     let now = self.scheduler.cycles;
@@ -412,7 +404,7 @@ impl Gba {
                         self.bus.imm_at = self.bus.access_end;
                         self.bus.imm_pre = true;
                         let c = (self.bus.access_end - now) as isize + 1;
-                        self.scheduler.schedule(c, etDMA);
+                        self.scheduler.schedule(c, EventType::Dma);
                     } else if (self.bus.sync_bits & 4) == 0 && at_end && self.bus.access_write {
                         // A store's last cycle: the fetch after it would lose the bus.
                         self.bus.sync_bits |= 4;
@@ -422,7 +414,7 @@ impl Gba {
                         self.bus.sync_bits |= 4;
                         self.bus.imm_at = now;
                         self.bus.imm_pre = true;
-                        self.scheduler.schedule(1, etDMA);
+                        self.scheduler.schedule(1, EventType::Dma);
                     } else if (self.bus.sync_bits & 4) == 0 && access_starts {
                         // An access starting on the request cycle loses the bus to it.
                         self.request_immediate(false);
@@ -435,7 +427,7 @@ impl Gba {
                             && (self.bus.fetch_page == 0x3 || self.bus.fetch_page == 0x0))
                     {
                         self.bus.sync_bits |= 4;
-                        self.scheduler.schedule(1, etDMA);
+                        self.scheduler.schedule(1, EventType::Dma);
                     } else {
                         self.bus.sync_bits &= !4u8;
                         self.bus.imm_pre = false;
@@ -445,29 +437,29 @@ impl Gba {
                     self.request_immediate(false);
                 }
             }
-            etRtcSecond => {
+            EventType::RtcSecond => {
                 self.wl_mark();
                 self.rtc_irq_poll();
             }
-            etHDMARequest => {
+            EventType::HdmaRequest => {
                 self.wl_mark();
                 if !self.defer_dma_request(kind) {
                     self.trigger_hdma();
                 }
             }
-            etVDMARequest => {
+            EventType::VdmaRequest => {
                 self.wl_mark();
                 if !self.defer_dma_request(kind) {
                     self.trigger_vdma();
                 }
             }
-            etLdmGlitch => {
+            EventType::LdmGlitch => {
                 self.wl_mark();
                 self.ldm_glitch_restore(true);
             }
-            etFifoARequest | etFifoBRequest => {
+            EventType::FifoARequest | EventType::FifoBRequest => {
                 self.wl_mark();
-                let f: usize = if kind == etFifoARequest { 0 } else { 1 };
+                let f: usize = if kind == EventType::FifoARequest { 0 } else { 1 };
                 let d = self.dma.dmacnt_h[f + 1];
                 if d.enable() && d.start_timing() == 3 {
                     // Special: a sound DMA to request
@@ -476,18 +468,18 @@ impl Gba {
                     }
                 }
             }
-            etUndefMode => {
+            EventType::UndefMode => {
                 self.wl_mark();
                 self.undef_mode_tick();
             }
-            etFifoWindow => {} // handled above
-            etIrqWindowOpen => self.window_open_event(),
-            etIrqWindowClose => self.window_close_event(),
-            etKeypadIrq => {
+            EventType::FifoWindow => {} // handled above
+            EventType::IrqWindowOpen => self.window_open_event(),
+            EventType::IrqWindowClose => self.window_close_event(),
+            EventType::KeypadIrq => {
                 self.wl_mark();
                 self.keypad_irq_event();
             }
-            etHandleInput | etIME | etCameraDone | etGbLycEdge => self.wl_mark(),
+            EventType::HandleInput | EventType::Ime | EventType::CameraDone | EventType::GbLycEdge => self.wl_mark(),
         }
     }
 
@@ -541,9 +533,15 @@ impl Gba {
         let m = self.new_mp2k();
         self.mp2k = Some(Box::new(m));
         self.init_mp2k();
-        // Camelot "Bon" HLE only with -d:gsbon (off by default): its shadow mixer
-        // frame-quantizes note attacks, audibly worse on percussion. Consumers
-        // nil-check gs_bon, so not creating it is the off-switch.
+        // Camelot "Bon" HLE only with the gsbon feature (off by default): its
+        // shadow mixer frame-quantizes note attacks, audibly worse on
+        // percussion. Consumers check gs_bon, so not creating it is the off-switch.
+        #[cfg(feature = "gsbon")]
+        {
+            let g = self.new_gs_bon();
+            self.gs_bon = Some(Box::new(g));
+            self.init_gs_bon();
+        }
         if !self.run_bios {
             // The state the BIOS leaves at ROM entry: the whole register/RAM diff
             // between a full BIOS boot and a skipped one, the same for every ROM.
@@ -553,7 +551,7 @@ impl Gba {
             self.serial.rcnt = 0x8000;
             // PSG and both DMA channels at full volume (the BIOS's FIFO reset bits
             // are write-only).
-            self.apu.soundcnt_h = SOUNDCNT_H(0x000Eu16);
+            self.apu.soundcnt_h = SoundcntH(0x000Eu16);
             // The BIOS clears wave RAM; a cold Channel3 holds the GB power-on pattern
             for i in 0..(2 * PSG_WAVE_BANK) as usize {
                 self.apu.channel3.wave_ram[i] = 0;
@@ -564,7 +562,7 @@ impl Gba {
     }
 
     pub fn handle_saves(&mut self) {
-        self.scheduler.schedule(280896, etSaves);
+        self.scheduler.schedule(280896, EventType::Saves);
         self.write_save();
     }
 
@@ -786,6 +784,7 @@ impl Gba {
         if self.mp2k_hle && self.mp2k.is_some() {
             self.mp2k_frame_poll();
         }
+        #[cfg(feature = "gsbon")]
         if self.mp2k_hle && self.gs_bon.is_some() {
             self.gs_frame_poll();
         }

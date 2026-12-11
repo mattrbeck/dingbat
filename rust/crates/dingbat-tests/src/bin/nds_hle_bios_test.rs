@@ -182,7 +182,7 @@ fn machine(hle: bool) -> Box<Nds> {
         bios7.with(|b| b.borrow().clone()),
         Vec::new(),
         hle,
-        nbDirect,
+        NdsBoot::Direct,
     )
 }
 
@@ -284,15 +284,15 @@ fn run_cpu<B: ArmBus>(n: &mut Nds, c: &Case, code: u32) -> Outcome {
         w32(n, code + 4, 0xEAFFFFFEu32);
     }
     if c.arm9 {
-        (B::cpu(n)).set_mode_sp(mSVC, DTCM_BASE + 0x3F00);
-        (B::cpu(n)).set_mode_sp(mIRQ, DTCM_BASE + 0x3E00);
-        (B::cpu(n)).set_mode_sp(mSYS, DTCM_BASE + 0x3D00);
+        (B::cpu(n)).set_mode_sp(CpuMode::Svc, DTCM_BASE + 0x3F00);
+        (B::cpu(n)).set_mode_sp(CpuMode::Irq, DTCM_BASE + 0x3E00);
+        (B::cpu(n)).set_mode_sp(CpuMode::Sys, DTCM_BASE + 0x3D00);
     } else {
-        (B::cpu(n)).set_mode_sp(mSVC, 0x0380FF00u32);
-        (B::cpu(n)).set_mode_sp(mIRQ, 0x0380FE00u32);
-        (B::cpu(n)).set_mode_sp(mSYS, 0x0380F000u32);
+        (B::cpu(n)).set_mode_sp(CpuMode::Svc, 0x0380FF00u32);
+        (B::cpu(n)).set_mode_sp(CpuMode::Irq, 0x0380FE00u32);
+        (B::cpu(n)).set_mode_sp(CpuMode::Sys, 0x0380F000u32);
     }
-    B::cpu(n).set_cpsr((mSYS as u32) | (if c.irqs_on { 0u32 } else { FLAG_I }) | FLAG_F | c.flags);
+    B::cpu(n).set_cpsr((CpuMode::Sys as u32) | (if c.irqs_on { 0u32 } else { FLAG_I }) | FLAG_F | c.flags);
     if c.thumb {
         B::cpu(n).cpsr = B::cpu(n).cpsr | FLAG_T;
     }
@@ -868,7 +868,11 @@ fn watch(c: &mut Case, name: &str, a: u32, expect: u32, mask: u32) {
 }
 
 fn caller_cpsr(c: &Case) -> u32 {
-    (mSYS as u32) | (if c.irqs_on { 0u32 } else { FLAG_I }) | FLAG_F | (if c.thumb { FLAG_T } else { 0u32 }) | c.flags
+    (CpuMode::Sys as u32)
+        | (if c.irqs_on { 0u32 } else { FLAG_I })
+        | FLAG_F
+        | (if c.thumb { FLAG_T } else { 0u32 })
+        | c.flags
 }
 
 /// What the SWI dispatcher leaves for a SWI that runs as guest code: four
@@ -1615,7 +1619,7 @@ fn irq_cases() {
 fn banked(cpu: &mut ArmCpu) -> Vec<u32> {
     let mut s: Vec<u32> = Vec::new();
     let saved = cpu.cpsr;
-    for m in [mSVC, mIRQ] {
+    for m in [CpuMode::Svc, CpuMode::Irq] {
         cpu.set_cpsr((m as u32) | FLAG_I | FLAG_F);
         s.push(cpu.r[13]);
         s.push(cpu.r[14]);
@@ -1712,13 +1716,13 @@ fn irq_vector_cases() {
                 let code = if arm9 { CODE9 } else { CODE7 };
                 if arm9 {
                     w32(&mut n, code, 0xEAFFFFFEu32);
-                    n.arm9.set_cpsr(mSYS as u32);
-                    n.arm9.set_mode_sp(mIRQ, DTCM_BASE + 0x3E00);
+                    n.arm9.set_cpsr(CpuMode::Sys as u32);
+                    n.arm9.set_mode_sp(CpuMode::Irq, DTCM_BASE + 0x3E00);
                     n.arm9.r[5] = 0x55555555u32;
                     n.arm9.next_pc = code;
                 } else {
                     w32(&mut n, code, 0xEAFFFFFEu32);
-                    n.arm7.set_cpsr(mSYS as u32);
+                    n.arm7.set_cpsr(CpuMode::Sys as u32);
                     n.arm7.r[5] = 0x55555555u32;
                     n.arm7.next_pc = code;
                 }
@@ -1803,7 +1807,7 @@ fn swi_frame_cases() {
                     &mut c,
                     "open callback's mode, state, I and F",
                     CB + 0x94,
-                    (mSYS as u32) | if irqs_on { 0u32 } else { FLAG_I },
+                    (CpuMode::Sys as u32) | if irqs_on { 0u32 } else { FLAG_I },
                     0xFFFFFFFFu32,
                 );
                 run(&c);
@@ -1863,8 +1867,8 @@ fn intr_wait_frame_cases() {
             // the routine runs with FIQs enabled though the caller (run_cpu) has
             // them disabled: System mode, I and F clear, in the status the IRQ
             // entry saved, so IRQ mode, I set, F clear at the handler
-            watch(c, "mode, state, I and F saved by the IRQ entry", log + 4 * LOG_SPSR, mSYS as u32, 0xFF);
-            watch(c, "handler's mode, state, I and F", log + 4 * LOG_CPSR, (mIRQ as u32) | FLAG_I, 0xFF);
+            watch(c, "mode, state, I and F saved by the IRQ entry", log + 4 * LOG_SPSR, CpuMode::Sys as u32, 0xFF);
+            watch(c, "handler's mode, state, I and F", log + 4 * LOG_CPSR, (CpuMode::Irq as u32) | FLAG_I, 0xFF);
         };
         for (r0, mask, pre) in [
             (1u32, 8u32, 0u32),
@@ -1956,7 +1960,7 @@ fn irq_entry_cases() {
         "cpsr after",
         "sp_irq after",
     ];
-    const status: u32 = (mSYS as u32) | 0xA0000000u32; // N, C; IRQs on
+    const status: u32 = (CpuMode::Sys as u32) | 0xA0000000u32; // N, C; IRQs on
     for (arm9, dtcm) in [(true, DTCM_BASE), (true, 0x00A00000u32), (false, 0u32)] {
         let tag = String::from(if arm9 { "ARM9 " } else { "ARM7 " })
             + "IRQ entry"
@@ -1976,7 +1980,7 @@ fn irq_entry_cases() {
             set_ime(&mut n, arm9, 1);
             w32(&mut n, code, 0xEAFFFFFEu32);
             let prepare = |cpu: &mut ArmCpu| {
-                cpu.set_mode_sp(mIRQ, irq_top);
+                cpu.set_mode_sp(CpuMode::Irq, irq_top);
                 cpu.set_cpsr(status);
                 for i in 0..=12 {
                     cpu.r[i] = 0xB0B0B000u32 + i as u32;
@@ -1990,7 +1994,7 @@ fn irq_entry_cases() {
                     result.push(cpu.r[i]);
                 }
                 result.push(cpu.cpsr);
-                cpu.set_cpsr((mIRQ as u32) | FLAG_I | FLAG_F);
+                cpu.set_cpsr((CpuMode::Irq as u32) | FLAG_I | FLAG_F);
                 result.push(cpu.r[13]);
             };
             if arm9 {
@@ -2019,7 +2023,7 @@ fn irq_entry_cases() {
             expect.push(0xB0B0B000u32 + i);
         }
         // IRQ mode, ARM state, IRQs off, the interrupted code's flags
-        expect.extend([0xA0000000u32 | (mIRQ as u32) | FLAG_I, status, irq_top - 24]);
+        expect.extend([0xA0000000u32 | (CpuMode::Irq as u32) | FLAG_I, status, irq_top - 24]);
         for i in [0u32, 1, 2, 3, 12] {
             expect.push(0xB0B0B000u32 + i);
         }

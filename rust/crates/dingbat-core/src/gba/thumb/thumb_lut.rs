@@ -1,9 +1,9 @@
 //! thumb/thumb.nim's dispatch table (its lines 377-407: `thumbLutBuilder`
 //! and `const THUMB_LUT`), split out of thumb.rs because it is generated.
 //!
-//! PORT: written out by rust/tools/gen_gba_luts.py (`python3
-//! rust/tools/gen_gba_luts.py thumb`), as arm/lut.rs is; `static uint32` /
-//! `static bool` handler parameters are const generics.
+//! Written out by rust/tools/gen_gba_luts.py (`python3
+//! rust/tools/gen_gba_luts.py thumb`, then `cargo fmt`), as arm/lut.rs is;
+//! each entry instantiates a handler's const generics.
 
 use super::*;
 

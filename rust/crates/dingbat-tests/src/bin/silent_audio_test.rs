@@ -131,8 +131,8 @@ fn gba_shift0_stop_program(seed: u64) -> Vec<u8> {
     }
     load_short(&mut code, 4, 0x04000000u32);
     strh(&mut code, 0x84, 0x80); // SOUNDCNT_X: master on
-    strh(&mut code, 0x80, 0xFF77); // SOUNDCNT_L: all routed, loud
-    strh(&mut code, 0x82, 0x0002); // SOUNDCNT_H: PSG 100%
+    strh(&mut code, 0x80, 0xFF77); // SoundcntL: all routed, loud
+    strh(&mut code, 0x82, 0x0002); // SoundcntH: PSG 100%
     let loop_start = code.len();
     while code.len() * 4 < 0x20000 {
         if r.chance(3) {

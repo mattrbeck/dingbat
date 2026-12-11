@@ -195,7 +195,7 @@ fn main() {
     let rom = rom.to_string_lossy().into_owned();
     let lle = bios.len() > 0;
     let mut emu = new_gba(&bios, &rom, lle, !lle, false).expect("new_gba");
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     emu.post_init().expect("post_init");
     if std::env::var("NOWL").unwrap_or_default() == "1" {
         emu.cpu.attempt_waitloop_detection = false;

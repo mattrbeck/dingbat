@@ -26,7 +26,7 @@
 use crate::audio;
 use dingbat_core::common::atomicfile::write_file_atomic;
 use dingbat_core::common::audio_out::{
-    audio_clear, audio_open, audio_put_f32, audio_queued, audio_set_sink, audio_wait, sfF32,
+    SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_set_sink, audio_wait,
 };
 use dingbat_core::common::cheats;
 use dingbat_core::common::input::Input;
@@ -37,10 +37,10 @@ use dingbat_core::common::rewind::{
 };
 use dingbat_core::common::rom_exts::{GB_ROM_EXTS, ROM_EXTS};
 use dingbat_core::common::serialize::{
-    StateError, bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
-    set_last_state_reject_kind, srkNone,
+    StateError, StateRejectKind, bgr555_bytes, last_state_error, last_state_reject_kind, pack_state,
+    set_last_state_error, set_last_state_reject_kind,
 };
-use dingbat_core::common::timestretch::{TimeStretch, new_time_stretch};
+use dingbat_core::common::timestretch::TimeStretch;
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, RollbackSession};
 use dingbat_core::nds::{self, Nds, NdsButton, NdsButton::*};
@@ -875,7 +875,7 @@ const NDS_SYNC_AHEAD_BYTES: u32 = 512u32 * 8;
 const NDS_SYNC_BACKSTOP_BYTES: u32 = 4096u32 * 8;
 
 fn nds_audio_open() {
-    let _ = audio_open(sfF32, NDS_AUDIO_RATE, true);
+    let _ = audio_open(SampleFormat::F32, NDS_AUDIO_RATE, true);
 }
 
 fn nds_queue_audio(st: &mut State) {
@@ -922,7 +922,7 @@ fn nds_queue_audio(st: &mut State) {
             // WSOLA: every frame in, exactly half as many out over time.
             if !*nds_stretch_on {
                 match nds_stretch {
-                    None => *nds_stretch = Some(new_time_stretch()),
+                    None => *nds_stretch = Some(TimeStretch::new()),
                     Some(s) => s.reset(),
                 }
                 *nds_stretch_on = true;
@@ -979,7 +979,7 @@ fn nds_build(st: &mut State, rom: Vec<u8>, save: Vec<u8>, firmware: Vec<u8>) {
     // `firmware` (empty = synthesized), its chip starting from `save`. Every
     // boot starts with the lid open.
     st.cores.state_nds =
-        Some(nds::nds::new_nds(rom, st.nds_bios9.clone(), st.nds_bios7.clone(), firmware, false, nds::nbDirect));
+        Some(nds::nds::new_nds(rom, st.nds_bios9.clone(), st.nds_bios7.clone(), firmware, false, nds::NdsBoot::Direct));
     let (hd, gon, gskip, ghb) = (st.nds_hd_scale, st.nds_gpu_on, st.nds_gpu_skip, st.nds_gpu_handback);
     let n = st.cores.nds_();
     if hd > 1 {
@@ -1240,7 +1240,7 @@ pub fn dingbat_unload(st: &mut State, flush: i32) {
         } else {
             st.cores.rb_gba = None;
             st.cores.rb_gb = None;
-            gb::gbRtcNowOverride.set(-1);
+            gb::GB_RTC_NOW_OVERRIDE.set(-1);
         }
     }
     if lk_active(st) {
@@ -2099,7 +2099,7 @@ pub fn dingbat_nds_set_lid(st: &mut State, closed: i32) {
 pub fn dingbat_nds_push_mic(st: &mut State, samples: Option<&[i16]>, rate: i32) {
     if let Some(samples) = samples {
         if st.state_kind == ekNDS && !samples.is_empty() && rate > 0 {
-            st.cores.nds_().push_mic(samples, rate as isize);
+            st.cores.nds_().push_mic(samples, rate as u32);
         }
     }
 }
@@ -2323,7 +2323,7 @@ pub fn dingbat_state_data(st: &mut State) -> *const u8 {
 /// rewind ring unless keep_rewind.
 pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32) -> i32 {
     set_last_state_error("");
-    set_last_state_reject_kind(srkNone);
+    set_last_state_reject_kind(StateRejectKind::None);
     let Some(image) = data else { return 0 };
     if image.is_empty() || core_shared(st) {
         return 0;
@@ -3324,7 +3324,7 @@ pub fn dingbat_rollback_init(
         Err(_) => {
             st.cores.rb_gba = None;
             st.cores.rb_gb = None;
-            gb::gbRtcNowOverride.set(-1);
+            gb::GB_RTC_NOW_OVERRIDE.set(-1);
             return 0;
         }
     }
@@ -3427,14 +3427,14 @@ pub fn dingbat_rollback_tick(st: &mut State, local_bits: i32) -> i32 {
 /// The guard_core body of dingbat_rollback_tick.
 fn rollback_tick_body(st: &mut State, local_bits: i32) -> Res<i32> {
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
-        if rb.tick_session(local_bits as u16)? == gb::grbStalled {
+        if rb.tick_session(local_bits as u16)? == gb::GbRbStatus::Stalled {
             return Ok(-1);
         }
         present_live(st);
         return Ok((st.cores.rb_gb.as_deref().unwrap().head - 1) as i32);
     }
     let Some(rb) = st.cores.rb_gba.as_deref_mut() else { return Ok(-1) };
-    if rb.tick_session(local_bits as u16)? == gba::rbStalled {
+    if rb.tick_session(local_bits as u16)? == gba::RollbackStatus::Stalled {
         return Ok(-1);
     }
     present_live(st);
@@ -3483,7 +3483,7 @@ pub fn dingbat_rollback_exit(st: &mut State) {
             core.cartridge.mbc_save();
         }
         st.cores.rb_gb = None;
-        gb::gbRtcNowOverride.set(-1);
+        gb::GB_RTC_NOW_OVERRIDE.set(-1);
     } else {
         return;
     }
@@ -3502,7 +3502,7 @@ pub fn dingbat_rollback_exit_to_single(st: &mut State) -> i32 {
         let mut core = rb.link.cores.swap_remove(local);
         core.cartridge.mbc_save();
         drop(rb);
-        gb::gbRtcNowOverride.set(-1);
+        gb::GB_RTC_NOW_OVERRIDE.set(-1);
         st.state_kind = ekGB;
         core.set_serial_driver(gb::GbSerialDriver {
             kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),

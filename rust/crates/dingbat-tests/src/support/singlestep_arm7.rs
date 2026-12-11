@@ -2,7 +2,7 @@
 //! dingbat's GBA CPU (singlestep_test drives it). The CPU is the real one in
 //! a GBA built from a blank cart; with feature `cpu_testbus` every bus
 //! accessor hands its access to this driver instead of the memory map
-//! (types.rs, `gba_testbus_read`). The Nim header has the scoring rules and
+//! (types.rs, `GBA_TESTBUS_READ`). The Nim header has the scoring rules and
 //! how dingbat's fetch model is mapped onto the vectors' bus.
 //!
 //! PORT: the `gbaref` global is the hooks' `gba` parameter (types.rs);
@@ -204,13 +204,13 @@ fn die(msg: &str) -> ! {
 }
 
 pub fn new_test_gba(scratch: &str) -> Box<Gba> {
-    gba_testbus_read.with(|h| h.set(Some(tb_read)));
-    gba_testbus_write.with(|h| h.set(Some(tb_write)));
-    gba_testbus_peek.with(|h| h.set(Some(tb_peek)));
-    gba_testbus_idle.with(|h| h.set(Some(tb_idle)));
-    gba_testbus_refill.with(|h| h.set(Some(tb_refill)));
+    GBA_TESTBUS_READ.with(|h| h.set(Some(tb_read)));
+    GBA_TESTBUS_WRITE.with(|h| h.set(Some(tb_write)));
+    GBA_TESTBUS_PEEK.with(|h| h.set(Some(tb_peek)));
+    GBA_TESTBUS_IDLE.with(|h| h.set(Some(tb_idle)));
+    GBA_TESTBUS_REFILL.with(|h| h.set(Some(tb_refill)));
     let mut result = new_gba("", &blank_rom(scratch), false, false, false).unwrap_or_else(|e| die(&e.to_string()));
-    result.test_output = Some(Box::new(new_test_output()));
+    result.test_output = Some(Box::new(TestOutput::default()));
     result.post_init().unwrap_or_else(|e| die(&e.to_string()));
     result.cpu.attempt_waitloop_detection = false;
     gbaref.set(true);
@@ -392,9 +392,9 @@ fn reset_cpu(gba: &mut Gba) {
     gba.cpu.set_halted(false);
     gba.bus.cycles = 0;
     gba.bus.synced = 0;
-    gba.scheduler.clear(etLdmGlitch);
-    gba.scheduler.clear(etUndefMode);
-    gba.scheduler.clear(etInterrupts);
+    gba.scheduler.clear(EventType::LdmGlitch);
+    gba.scheduler.clear(EventType::UndefMode);
+    gba.scheduler.clear(EventType::Interrupts);
 }
 
 /// dingbat's events as the console's bus transactions (see the Nim header).

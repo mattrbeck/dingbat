@@ -197,18 +197,20 @@ pub fn reset_value(o: usize) -> u16 {
     RESET_VALUES.iter().find(|&&(r, _)| r == o).map_or(0, |&(_, v)| v)
 }
 
-pub fn new_wifi() -> Wifi {
-    let mut result = Wifi { random: 1, irq15_at: -1, tx_src: -1, reply_at: -1, ..Wifi::default() };
-    result.masks.fill(0xFFFF);
-    for (o, m) in MASK_TABLE {
-        result.masks[o >> 1] = m;
+impl Wifi {
+    pub fn new() -> Self {
+        let mut result = Wifi { random: 1, irq15_at: -1, tx_src: -1, reply_at: -1, ..Wifi::default() };
+        result.masks.fill(0xFFFF);
+        for (o, m) in MASK_TABLE {
+            result.masks[o >> 1] = m;
+        }
+        for (o, v) in RESET_VALUES {
+            result.regs[o >> 1] = v;
+        }
+        result.bb[0x00] = 0x6D;
+        result.bb[0x5D] = 0x01;
+        result
     }
-    for (o, v) in RESET_VALUES {
-        result.regs[o >> 1] = v;
-    }
-    result.bb[0x00] = 0x6D;
-    result.bb[0x5D] = 0x01;
-    result
 }
 
 // ---------------------------------------------------------------------------
@@ -450,10 +452,6 @@ impl Wifi {
 
 // ---------------------------------------------------------------------------
 // The Air
-
-pub fn new_air() -> Air {
-    Air::default()
-}
 
 /// The Air the machines share, locked. Machines on one Air step one after
 /// another (air.rs), so the lock is never contended; it is what lets a

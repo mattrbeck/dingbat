@@ -46,7 +46,7 @@ impl Gba {
         let swi_num = bits_range(instr, 0, 7);
         #[cfg(feature = "biosdrvtrace")]
         {
-            if let Some(h) = bdSwiHook.with(|c| c.get()) {
+            if let Some(h) = BD_SWI_HOOK.with(|c| c.get()) {
                 h(self, swi_num);
             }
         }

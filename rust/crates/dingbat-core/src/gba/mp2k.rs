@@ -613,7 +613,7 @@ impl Gba {
                     DBG_RETRIG_LOG.set(DBG_RETRIG_LOG.get() + 1);
                 }
                 if retrig {
-                    dbgRetrigCount.set(dbgRetrigCount.get() + 1);
+                    DBG_RETRIG_COUNT.set(DBG_RETRIG_COUNT.get() + 1);
                 }
             }
             if retrig {
@@ -648,7 +648,7 @@ impl Gba {
                 {
                     if s.chk_off != 0u32 && s.age == 1 {
                         // One pass after a note-on that carried a count: where did the
-                        // engine actually start? (see gba.rs dbgStartHonoured)
+                        // engine actually start? (see gba.rs DBG_START_HONOURED)
                         let total0 = self.rd32(wave + 12);
                         if p.ct >= 1u32 && p.ct <= total0 {
                             let epos = (total0 - p.ct) as isize;
@@ -657,11 +657,11 @@ impl Gba {
                             let d_hon = (epos - (s.chk_off as isize + adv)).abs();
                             let d_ign = (epos - adv).abs();
                             if d_hon <= 4 && d_ign > 4 {
-                                dbgStartHonoured.set(dbgStartHonoured.get() + 1);
+                                DBG_START_HONOURED.set(DBG_START_HONOURED.get() + 1);
                             } else if d_ign <= 4 && d_hon > 4 {
-                                dbgStartIgnored.set(dbgStartIgnored.get() + 1);
+                                DBG_START_IGNORED.set(DBG_START_IGNORED.get() + 1);
                             } else {
-                                dbgStartUnclear.set(dbgStartUnclear.get() + 1);
+                                DBG_START_UNCLEAR.set(DBG_START_UNCLEAR.get() + 1);
                             }
                         }
                         s.chk_off = 0;

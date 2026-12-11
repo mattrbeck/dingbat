@@ -88,7 +88,7 @@ impl GbApu {
     pub fn ensure_stretch(&mut self) {
         if !self.stretch_engaged {
             match self.stretch.as_mut() {
-                None => self.stretch = Some(Box::new(new_time_stretch())),
+                None => self.stretch = Some(Box::new(TimeStretch::new())),
                 Some(s) => s.reset(),
             }
             self.stretch_engaged = true;
@@ -429,7 +429,7 @@ impl Gb {
                     self.apu.queue_frame(0.0f32, 0.0f32);
                 }
             }
-            self.scheduler.schedule_gb(GB_SAMPLE_PERIOD, etAPUSample);
+            self.scheduler.schedule_gb(GB_SAMPLE_PERIOD, EventType::ApuSample);
             return;
         }
         let obs = if self.apu.probe_period != 0 { self.apu.probe_period } else { GB_SAMPLE_PERIOD as u32 };
@@ -519,7 +519,7 @@ impl Gb {
             self.apu.queue_frame(sample_left, sample_right);
         }
         let p = if self.apu.probe_period != 0 { self.apu.probe_period as isize } else { GB_SAMPLE_PERIOD };
-        self.scheduler.schedule_gb(p, etAPUSample);
+        self.scheduler.schedule_gb(p, EventType::ApuSample);
     }
 
     #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
@@ -533,10 +533,10 @@ impl Gb {
         result.channel_mask = [true, true, true, true];
         result.master_volume_factor = 1.0f32;
         result.buffer = vec![0.0f32; GB_APU_BUFFER_SIZE];
-        result.channel1 = new_psg_square_sweep();
-        result.channel2 = new_psg_square();
-        result.channel3 = new_psg_wave(1);
-        result.channel4 = new_psg_noise();
+        result.channel1 = PsgSweepSquare::new();
+        result.channel2 = PsgSquare::new();
+        result.channel3 = PsgWave::new(1);
+        result.channel4 = PsgNoise::new();
         #[cfg(not(target_arch = "wasm32"))]
         {
             gb_audio_dump_claim();
@@ -551,7 +551,7 @@ impl Gb {
         }
         #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
         {
-            if audio_open(sfF32, GB_SAMPLE_RATE, !headless) {
+            if audio_open(SampleFormat::F32, GB_SAMPLE_RATE, !headless) {
                 result.owns_audio = true;
             } else {
                 eprintln!("Warning: GB failed to open audio device");
@@ -599,9 +599,9 @@ impl Gb {
     pub fn apu_drop_spsw_lag(&mut self) {
         if APU_SPSW_TAP_LAG_T != 0 && self.apu.spsw_fs_lag {
             self.apu.spsw_fs_lag = false;
-            self.scheduler.clear(etAPUFrameSeq);
+            self.scheduler.clear(EventType::ApuFrameSeq);
             let p = self.apu_div_phase();
-            self.scheduler.schedule(p, etAPUFrameSeq);
+            self.scheduler.schedule(p, EventType::ApuFrameSeq);
         }
     }
 

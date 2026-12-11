@@ -1,18 +1,14 @@
 //! Port of `src/dingbat/common/audio_out.nim`.
 //!
-//! PORT: the Nim module owns a platform audio stream (SDL, or the iOS queue).
-//! The Rust core owns no device: samples go into one process-wide queue with the
-//! same five calls, and the front end drains it (`audio_take_*`) into
-//! whatever the platform plays.
+//! The core owns no audio device: samples go into one process-wide queue
+//! and the front end drains it (`audio_take_*`) into whatever the platform
+//! plays.
 
 use std::sync::{Condvar, Mutex, MutexGuard};
-use std::time::Duration;
 
 nim_enum! {
-    pub enum SampleFormat { sfS16, sfF32 }
+    pub enum SampleFormat { S16, F32 }
 }
-pub use SampleFormat::*;
-
 struct Queue {
     format: SampleFormat,
     freq: isize,
@@ -24,15 +20,15 @@ struct Queue {
 // One queue for the process, as in Nim: the emulator thread fills it and the
 // platform's audio thread drains it.
 static QUEUE: Mutex<Queue> =
-    Mutex::new(Queue { format: sfS16, freq: 0, open: false, f32s: Vec::new(), s16s: Vec::new() });
+    Mutex::new(Queue { format: SampleFormat::S16, freq: 0, open: false, f32s: Vec::new(), s16s: Vec::new() });
 static DRAINED: Condvar = Condvar::new();
 
 fn queue() -> MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// PORT: Nim's `when defined(ios)` branch: a platform with its own queue (the
-/// iOS ring, dingbat-ios) installs it here, and the five calls go to it.
+/// A platform with its own queue (the iOS ring, dingbat-ios) installs it
+/// here, and the five calls go to it.
 pub trait AudioSink: Sync {
     fn open(&self, format: SampleFormat, freq: isize, play: bool);
     fn put_s16(&self, data: &[i16]);
@@ -109,7 +105,7 @@ pub fn audio_wait(ms: u32) {
     // The bare wasm target has one thread and no blocking wait.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = DRAINED.wait_timeout(queue(), Duration::from_millis(ms as u64));
+        let _ = DRAINED.wait_timeout(queue(), std::time::Duration::from_millis(ms as u64));
     }
     #[cfg(target_arch = "wasm32")]
     {

@@ -30,12 +30,12 @@ impl Gba {
 
     pub fn check_keypad_irq(&mut self) {
         if !self.keypad_condition() {
-            if self.scheduler.has_event(etKeypadIrq) {
-                self.scheduler.clear(etKeypadIrq);
+            if self.scheduler.has_event(EventType::KeypadIrq) {
+                self.scheduler.clear(EventType::KeypadIrq);
             }
             self.keypad.prev_irq_condition = false;
-        } else if !self.keypad.prev_irq_condition && !self.scheduler.has_event(etKeypadIrq) {
-            self.scheduler.schedule(KEYPAD_IRQ_HOLD, etKeypadIrq);
+        } else if !self.keypad.prev_irq_condition && !self.scheduler.has_event(EventType::KeypadIrq) {
+            self.scheduler.schedule(KEYPAD_IRQ_HOLD, EventType::KeypadIrq);
         }
     }
 
@@ -60,10 +60,8 @@ impl Gba {
 #[cfg(feature = "test_harness")]
 thread_local! {
     // Latency-probe instrumentation: records every KEYINPUT read (low byte)
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static keyinput_reads: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static keyinput_last_read: core::cell::Cell<u16> = const { core::cell::Cell::new(0xFFFFu16) };
+    pub static KEYINPUT_READS: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    pub static KEYINPUT_LAST_READ: core::cell::Cell<u16> = const { core::cell::Cell::new(0xFFFFu16) };
 }
 
 impl Gba {
@@ -74,9 +72,9 @@ impl Gba {
                 #[cfg(feature = "test_harness")]
                 {
                     if (io_addr & 1) == 0 {
-                        keyinput_reads.with(|c| c.set(c.get() + 1));
+                        KEYINPUT_READS.with(|c| c.set(c.get() + 1));
                         let v = self.keypad.keyinput.0;
-                        keyinput_last_read.with(|c| c.set(v));
+                        KEYINPUT_LAST_READ.with(|c| c.set(v));
                     }
                 }
                 read(self.keypad.keyinput, (io_addr & 1) as usize)

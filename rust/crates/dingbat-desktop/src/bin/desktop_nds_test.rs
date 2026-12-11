@@ -20,9 +20,9 @@
 mod zip_writer;
 
 use dingbat_core::common::config::*;
-use dingbat_core::common::input::{DsInput, DsInput::*, Input::*};
+use dingbat_core::common::input::{DsInput, Input::*};
 use dingbat_core::common::rewind::*;
-use dingbat_core::common::serialize::{last_state_reject_kind, srkNoFile, srkNotAState};
+use dingbat_core::common::serialize::{StateRejectKind, last_state_reject_kind};
 use dingbat_core::nds::{Nds, input as ds_input, savestate};
 use dingbat_desktop::game_load::nimos::file_exists;
 use dingbat_desktop::game_load::nimos::*;
@@ -113,7 +113,7 @@ fn main() {
 
     println!("Off: the settings file is the one it was");
     {
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         check(!cfg.ds_beta, "DS beta defaults off");
         let path = join_path(&dir, "off.yml");
         cfg.save_config_file(&path);
@@ -155,30 +155,30 @@ fn main() {
             false,
             &default_ds_keybindings(),
         );
-        check(hi::ds_held(&h) == ds_input_bit(dsX) && hi::held(&h) == 0, "a DS game's D is X");
-        check(hi::take_ds_changes(&mut h) == (ds_input_bit(dsX), 0), "the core is told X");
+        check(hi::ds_held(&h) == ds_input_bit(DsInput::X) && hi::held(&h) == 0, "a DS game's D is X");
+        check(hi::take_ds_changes(&mut h) == (ds_input_bit(DsInput::X), 0), "the core is told X");
         let _ = hi::route_key(&mut h, &default_keybindings(), d, false, false, false, false, false, &none);
         check(
-            hi::ds_held(&h) == 0 && hi::take_ds_changes(&mut h) == (0, ds_input_bit(dsX)),
+            hi::ds_held(&h) == 0 && hi::take_ds_changes(&mut h) == (0, ds_input_bit(DsInput::X)),
             "its release lets go whatever the bindings are by then",
         );
         // A pad's X is the DS's X in a DS game, and A otherwise
         hi::pad_added(&mut h, 7);
-        hi::pad_ds_button(&mut h, 7, 2, dsX, true);
-        check(hi::ds_held(&h) == ds_input_bit(dsX) && hi::held(&h) == 0, "pad X holds DS X");
+        hi::pad_ds_button(&mut h, 7, 2, DsInput::X, true);
+        check(hi::ds_held(&h) == ds_input_bit(DsInput::X) && hi::held(&h) == 0, "pad X holds DS X");
         hi::pad_button(&mut h, 7, 2, false, A, false);
-        hi::pad_ds_button(&mut h, 7, 2, dsX, false);
+        hi::pad_ds_button(&mut h, 7, 2, DsInput::X, false);
         check(hi::ds_held(&h) == 0 && hi::held(&h) == 0, "and lets go");
     }
 
     println!("On: the settings come back");
     {
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         cfg.ds_beta = true;
         cfg.nds_bios9_path = "/b/bios9.bin".to_string();
         cfg.nds_bios7_path = "/b/bios7.bin".to_string();
         cfg.nds_firmware_path = "/b/firmware.bin".to_string();
-        cfg.nds_keybindings = HashMap::from([('i' as i32, dsX), ('u' as i32, dsY)]);
+        cfg.nds_keybindings = HashMap::from([('i' as i32, DsInput::X), ('u' as i32, DsInput::Y)]);
         cfg.nds_controller_bindings = HashMap::new();
         let path = join_path(&dir, "on.yml");
         cfg.save_config_file(&path);
@@ -202,7 +202,7 @@ fn main() {
         back.nds_keybindings = default_ds_keybindings();
         back.nds_controller_bindings = default_ds_controller_bindings();
         back.save_config_file(&path);
-        new_config().save_config_file(&join_path(&dir, "default.yml"));
+        Config::with_defaults().save_config_file(&join_path(&dir, "default.yml"));
         let a_text = read_text(&path);
         let b_text = read_text(&join_path(&dir, "default.yml"));
         let a: Vec<&str> = a_text.lines().collect();
@@ -227,7 +227,7 @@ fn main() {
 
     println!("The DS 3D resolution is in the file only when it is not native");
     {
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         check(cfg.nds_hd == 1, "native by default");
         let path = join_path(&dir, "hd.yml");
         cfg.nds_hd = 3;
@@ -239,7 +239,7 @@ fn main() {
         check(back.nds_hd == 3 && back.same_file(&cfg), "and reads back");
         back.nds_hd = 1;
         back.save_config_file(&path);
-        new_config().save_config_file(&join_path(&dir, "hd_default.yml"));
+        Config::with_defaults().save_config_file(&join_path(&dir, "hd_default.yml"));
         check(
             read_text(&path).lines().count() == read_text(&join_path(&dir, "hd_default.yml")).lines().count()
                 && !read_text(&path).contains("\"nds\"")
@@ -314,9 +314,9 @@ fn main() {
         press(&mut g, A, true);
         check((g.core.input.keyinput() & 1) == 0, "A reaches KEYINPUT");
         press(&mut g, A, false);
-        press_ds_input(&mut g, dsY, true);
+        press_ds_input(&mut g, DsInput::Y, true);
         check((g.core.input.extkeyin() & 2) == 0, "Y reaches EXTKEYIN");
-        press_ds_input(&mut g, dsY, false);
+        press_ds_input(&mut g, DsInput::Y, false);
         set_touch(&mut g, 100, 50, true);
         check(g.core.input.touching && g.core.input.touch_x == 100, "the stylus touches");
         set_lid(&mut g, true);
@@ -334,12 +334,14 @@ fn main() {
         }
         check(load_state_file(&mut g, &slot) && g.core.state_payload(false) == stamp, "and loads back");
         check(
-            !load_state_file(&mut g, &join_path(&dir, "nothing.state")) && last_state_reject_kind() == srkNoFile,
+            !load_state_file(&mut g, &join_path(&dir, "nothing.state"))
+                && last_state_reject_kind() == StateRejectKind::NoFile,
             "an empty slot says so",
         );
         std::fs::write(join_path(&dir, "junk.state"), "junk").unwrap();
         check(
-            !load_state_file(&mut g, &join_path(&dir, "junk.state")) && last_state_reject_kind() == srkNotAState,
+            !load_state_file(&mut g, &join_path(&dir, "junk.state"))
+                && last_state_reject_kind() == StateRejectKind::NotAState,
             "junk is not a state",
         );
         // Rewind: the aligned payloads go round the ring and back

@@ -64,25 +64,25 @@ fn sav_of(path: &Path) -> PathBuf {
 // needs a new line here.
 const _: () = {
     const pinned: [(EventType, isize); 19] = [
-        (etAPUFrameSeq, 0),
-        (etAPUSample, 1),
-        (etAPUChannel1, 2),
-        (etAPUChannel2, 3),
-        (etAPUChannel3, 4),
-        (etAPUChannel4, 5),
-        (etHandleInput, 6),
-        (etIME, 7),
-        (etRtcSecond, 8),
-        (etSaves, 9),
-        (etInterrupts, 10),
-        (etPPUStartLine, 11),
-        (etPPUStartHBlank, 12),
-        (etPPUSetHBlankFlag, 13),
-        (etPPUEndHBlank, 14),
-        (etTimer0, 15),
-        (etTimer1, 16),
-        (etTimer2, 17),
-        (etTimer3, 18),
+        (EventType::ApuFrameSeq, 0),
+        (EventType::ApuSample, 1),
+        (EventType::ApuChannel1, 2),
+        (EventType::ApuChannel2, 3),
+        (EventType::ApuChannel3, 4),
+        (EventType::ApuChannel4, 5),
+        (EventType::HandleInput, 6),
+        (EventType::Ime, 7),
+        (EventType::RtcSecond, 8),
+        (EventType::Saves, 9),
+        (EventType::Interrupts, 10),
+        (EventType::PpuStartLine, 11),
+        (EventType::PpuStartHBlank, 12),
+        (EventType::PpuSetHBlankFlag, 13),
+        (EventType::PpuEndHBlank, 14),
+        (EventType::Timer0, 15),
+        (EventType::Timer1, 16),
+        (EventType::Timer2, 17),
+        (EventType::Timer3, 18),
     ];
     let mut i = 0;
     while i < pinned.len() {
@@ -96,20 +96,20 @@ const _: () = {
     // Kinds appended after the block above. Appending is safe for OLD states;
     // a NEW state carrying a kind an OLD build rejects is a downgrade, out of
     // scope.
-    assert!(etSerial as isize == 19);
-    assert!(etDMA as isize == 20);
-    assert!(etCameraDone as isize == 21);
-    assert!(etGbLycEdge as isize == 22);
-    assert!(etHDMARequest as isize == 23);
-    assert!(etVDMARequest as isize == 24);
-    assert!(etLdmGlitch as isize == 25);
-    assert!(etFifoARequest as isize == 26);
-    assert!(etFifoBRequest as isize == 27);
-    assert!(etUndefMode as isize == 28);
-    assert!(etIrqWindowOpen as isize == 29);
-    assert!(etIrqWindowClose as isize == 30);
-    assert!(etFifoWindow as isize == 31);
-    assert!(etKeypadIrq as isize == 32);
+    assert!(EventType::Serial as isize == 19);
+    assert!(EventType::Dma as isize == 20);
+    assert!(EventType::CameraDone as isize == 21);
+    assert!(EventType::GbLycEdge as isize == 22);
+    assert!(EventType::HdmaRequest as isize == 23);
+    assert!(EventType::VdmaRequest as isize == 24);
+    assert!(EventType::LdmGlitch as isize == 25);
+    assert!(EventType::FifoARequest as isize == 26);
+    assert!(EventType::FifoBRequest as isize == 27);
+    assert!(EventType::UndefMode as isize == 28);
+    assert!(EventType::IrqWindowOpen as isize == 29);
+    assert!(EventType::IrqWindowClose as isize == 30);
+    assert!(EventType::FifoWindow as isize == 31);
+    assert!(EventType::KeypadIrq as isize == 32);
     assert!(
         EventType::ALL[EventType::COUNT - 1] as isize == 32,
         "an EventType was appended without pinning its ordinal here"
@@ -148,13 +148,13 @@ const _: () = {
     );
 
     assert!(
-        gba::esReady as isize == 0
-            && gba::esRead as isize == 1
-            && gba::esReadIgnore as isize == 2
-            && gba::esWrite as isize == 3
-            && gba::esAddress as isize == 4
-            && gba::esWriteFinalBit as isize == 5
-            && gba::esLockAddress as isize == 6,
+        gba::EepromStateFlag::Ready as isize == 0
+            && gba::EepromStateFlag::Read as isize == 1
+            && gba::EepromStateFlag::ReadIgnore as isize == 2
+            && gba::EepromStateFlag::Write as isize == 3
+            && gba::EepromStateFlag::Address as isize == 4
+            && gba::EepromStateFlag::WriteFinalBit as isize == 5
+            && gba::EepromStateFlag::LockAddress as isize == 6,
         "EepromStateFlag bit positions are save-state format (set[...] cast to u16)"
     );
     assert!(
@@ -162,14 +162,17 @@ const _: () = {
         "an EepromStateFlag was appended without pinning it here"
     );
 
-    assert!(gba::eeprom4k as isize == 0 && gba::eeprom64k as isize == 1, "EepromSize ordinals are save-state format");
+    assert!(
+        gba::EepromSize::Kbit4 as isize == 0 && gba::EepromSize::Kbit64 as isize == 1,
+        "EepromSize ordinals are save-state format"
+    );
 
     assert!(
-        gba::rtcWaiting as isize == 0
-            && gba::rtcCommand as isize == 1
-            && gba::rtcReading as isize == 2
-            && gba::rtcWriting as isize == 3
-            && gba::rtcDone as isize == 4,
+        gba::RtcState::Waiting as isize == 0
+            && gba::RtcState::Command as isize == 1
+            && gba::RtcState::Reading as isize == 2
+            && gba::RtcState::Writing as isize == 3
+            && gba::RtcState::Done as isize == 4,
         "RtcState ordinals are save-state format"
     );
     assert!(
@@ -216,7 +219,7 @@ const _: () = {
     // The whole-ROM trailer: bit and length are what every build since reads.
     assert!(STATE_FLAG_WHOLE_ROM == 0x0002u16);
     assert!(WHOLE_ROM_TRAILER_LEN == 8);
-    assert!(ckGBA as isize == 0 && ckGB as isize == 1);
+    assert!(CoreKind::Gba as isize == 0 && CoreKind::Gb as isize == 1);
 };
 
 /// The legacy container -> payload revision table is derived from history and
@@ -234,8 +237,8 @@ fn check_legacy_table() {
         (6, 4, 3),
     ];
     for (container, gba_rev, gb_rev) in legacy {
-        assert!(legacy_payload_version(ckGBA, container) == gba_rev);
-        assert!(legacy_payload_version(ckGB, container) == gb_rev);
+        assert!(legacy_payload_version(CoreKind::Gba, container) == gba_rev);
+        assert!(legacy_payload_version(CoreKind::Gb, container) == gb_rev);
     }
 }
 
@@ -370,23 +373,28 @@ fn run_corpus() {
         let rom = parts[0..parts.len() - 2].join(".");
         let data = std::fs::read(path).unwrap();
         let ver = file_version(&data);
-        let core = if file_core(&data) == ckGBA as u8 { ckGBA } else { ckGB };
+        let core = if file_core(&data) == CoreKind::Gba as u8 { CoreKind::Gba } else { CoreKind::Gb };
         let want_rev = if ver >= 7 { data[13] as u32 } else { legacy_payload_version(core, ver) };
-        let label =
-            format!("{} (container v{}, {} rev {})", base, ver, if core == ckGBA { "GBA" } else { "GB" }, want_rev);
+        let label = format!(
+            "{} (container v{}, {} rev {})",
+            base,
+            ver,
+            if core == CoreKind::Gba { "GBA" } else { "GB" },
+            want_rev
+        );
         if !Path::new(&rom_path(&rom)).is_file() {
             check(false, &label, &format!("ROM {} is missing from {}", rom, ROM_DIR));
             continue;
         }
         revs_seen[core as usize].insert(want_rev as u8);
-        if parse_state_whole_rom(&data).kind == wrPresent {
+        if parse_state_whole_rom(&data).kind == WholeRomTrailer::Present {
             whole_rom_seen += 1;
         }
         // The revision the reader derives is the whole basis for the migration it
         // then applies, so assert it rather than only that the load worked.
         let mut got_rev = 0u32;
         let mut ok = false;
-        if core == ckGBA {
+        if core == CoreKind::Gba {
             let mut emu = new_gba_for(&rom);
             // parse_state_image is the door load_state_bytes goes through, so the
             // test sees the same legacy identities a real load accepts.
@@ -452,8 +460,8 @@ fn run_corpus() {
     }
     // A corpus that has quietly lost its old entries passes vacuously, so state
     // the coverage the migrations are supposed to have.
-    let gba_seen = &revs_seen[ckGBA as usize];
-    let gb_seen = &revs_seen[ckGB as usize];
+    let gba_seen = &revs_seen[CoreKind::Gba as usize];
+    let gb_seen = &revs_seen[CoreKind::Gb as usize];
     check(
         BTreeSet::from([3u8, 4]).is_subset(gba_seen),
         "corpus covers GBA payload revisions 3 and 4",
@@ -496,12 +504,12 @@ fn run_roundtrip() {
         let mut ends = 0;
         for ev in emu.scheduler.events() {
             match ev.kind {
-                etPPUStartLine | etPPUStartHBlank => links += 1,
-                etPPUEndHBlank => {
+                EventType::PpuStartLine | EventType::PpuStartHBlank => links += 1,
+                EventType::PpuEndHBlank => {
                     links += 1;
                     ends += 1;
                 }
-                etPPUSetHBlankFlag => flags += 1,
+                EventType::PpuSetHBlankFlag => flags += 1,
                 _ => {}
             }
         }
@@ -717,7 +725,7 @@ fn run_rom_identity() {
 /// last) gone and its flag clear.
 fn whole_rom_less(img: &[u8]) -> Vec<u8> {
     let t = parse_state_whole_rom(img);
-    assert!(t.kind == wrPresent);
+    assert!(t.kind == WholeRomTrailer::Present);
     let mut result = img[0..img.len() - 4 - WHOLE_ROM_TRAILER_LEN as usize].to_vec();
     result[14] = result[14] & !(STATE_FLAG_WHOLE_ROM as u8);
     result
@@ -784,7 +792,8 @@ fn run_whole_rom() {
         "",
     );
     check(
-        parse_state_whole_rom(&plain).kind == wrPresent && parse_state_whole_rom(&thumbed).kind == wrPresent,
+        parse_state_whole_rom(&plain).kind == WholeRomTrailer::Present
+            && parse_state_whole_rom(&thumbed).kind == WholeRomTrailer::Present,
         "every GBA state carries the whole-ROM trailer",
         "",
     );
@@ -805,7 +814,7 @@ fn run_whole_rom() {
             let before = emu.state_payload();
             let ok = emu.load_state_bytes(img);
             check(
-                !ok && last_state_reject_kind() == srkWrongRom,
+                !ok && last_state_reject_kind() == StateRejectKind::WrongRom,
                 &format!("{} refuses a's {} as another game's", who, what),
                 &format!("loaded {}, kind {:?}", ok, last_state_reject_kind()),
             );
@@ -836,7 +845,7 @@ fn run_whole_rom() {
         let mut got: Vec<u8> = Vec::new();
         match parse_state_payload(
             img,
-            ckGBA,
+            CoreKind::Gba,
             a.cartridge.rom_identity,
             0x02000000u32,
             "state data",
@@ -848,7 +857,7 @@ fn run_whole_rom() {
         }
         let old = parse_state_payload(
             &whole_rom_less(img),
-            ckGBA,
+            CoreKind::Gba,
             a.cartridge.rom_identity,
             0x02000000u32,
             "state data",
@@ -862,7 +871,7 @@ fn run_whole_rom() {
 
     // A flagged trailer that is cut off is a short file, not an anonymous state.
     check(
-        !a.load_state_bytes(&plain[0..plain.len() - 4]) && last_state_reject_kind() == srkTruncated,
+        !a.load_state_bytes(&plain[0..plain.len() - 4]) && last_state_reject_kind() == StateRejectKind::Truncated,
         "a state whose whole-ROM trailer is cut off is refused as truncated",
         "",
     );
@@ -883,7 +892,7 @@ fn run_whole_rom() {
     }
     for (img, what) in [(&wild, "whole-ROM"), (&wild_thumb, "thumbnail")] {
         check(
-            !a.load_state_bytes(img) && last_state_reject_kind() == srkTruncated,
+            !a.load_state_bytes(img) && last_state_reject_kind() == StateRejectKind::Truncated,
             &format!("a {} trailer length past the end is refused as truncated", what),
             "",
         );
@@ -943,9 +952,11 @@ fn run_whole_rom() {
     let mut g2 = gb::new_gb("", &gb_a2.to_string_lossy(), true, false, false, false).expect("new_gb");
     g2.post_init();
     let gimg = g.state_bytes(true);
-    check(parse_state_whole_rom(&gimg).kind == wrAbsent, "a GB state has no trailer", "");
+    check(parse_state_whole_rom(&gimg).kind == WholeRomTrailer::Absent, "a GB state has no trailer", "");
     check(
-        g.load_state_bytes(&gimg) && !g2.load_state_bytes(&gimg) && last_state_reject_kind() == srkWrongRom,
+        g.load_state_bytes(&gimg)
+            && !g2.load_state_bytes(&gimg)
+            && last_state_reject_kind() == StateRejectKind::WrongRom,
         "a GB cart differing past 1 MB already refuses by the header",
         "",
     );
@@ -1146,7 +1157,7 @@ fn run_rejections() {
     check(emu.state_payload() == before, "emulator untouched after ROM refusal", "");
 
     let mut wrong_core = good.clone();
-    wrong_core[12] = ckGB as u8;
+    wrong_core[12] = CoreKind::Gb as u8;
     check(!emu.load_state_bytes(&wrong_core), "other core refused", "");
 
     check(!emu.load_state_bytes(&good[0..good.len() / 2]), "truncated refused", "");
@@ -1200,19 +1211,19 @@ fn run_hostile_fields() {
     offer("", "a wave bank past the wave RAM", &|e| e.apu.channel3.wave_ram_bank = 2);
     offer("", "a noise clock shift of 30", &|e| e.apu.channel4.clock_shift = 30);
     offer("", "an RTC read with no bits", &|e| {
-        e.bus.gpio.rtc.state = gba::rtcReading;
+        e.bus.gpio.rtc.state = gba::RtcState::Reading;
         e.bus.gpio.rtc.buffer.size = 0;
     });
     offer("", "an RTC bias of 2^62 seconds", &|e| e.bus.gpio.rtc.bias = 1i64 << 62);
     offer("", "an affine reference point that overflows", &|e| e.ppu.bgref_int[0][1] = i32::MAX);
-    offer("", "a second PPU event chain", &|e| e.scheduler.schedule(100, etPPUStartLine));
+    offer("", "a second PPU event chain", &|e| e.scheduler.schedule(100, EventType::PpuStartLine));
     offer("FLASH_V", "a second bank on a one-bank flash", &|e| e.storage.flash().bank = 1);
     offer("FLASH_V", "a bank-set pending on a one-bank flash", &|e| {
         e.storage.flash().state |= 1u32 << (gba::fsSetBank as u32)
     });
     offer("FLASH_V", "a 1 Mbit flash type over 64 KB", &|e| e.storage.flash().flash_type = gba::stFLASH1M);
     offer("EEPROM_V", "a 64 Kbit EEPROM over a 512-byte buffer", &|e| {
-        e.storage.eeprom().eeprom_size = Some(gba::eeprom64k);
+        e.storage.eeprom().eeprom_size = Some(gba::EepromSize::Kbit64);
         e.storage.memory.resize(0x200, 0);
     });
     offer("EEPROM_V", "an EEPROM read at bit 64", &|e| e.storage.eeprom().read_bits = 64);
@@ -1223,9 +1234,9 @@ fn run_hostile_fields() {
 
     // The scheduler drops an event rather than write past its buffer (only a
     // corrupt state could fill it)
-    let mut s = new_scheduler();
+    let mut s = Scheduler::new();
     for i in 0..MAX_EVENTS as isize + 8 {
-        s.schedule(1000 + i, etPPUStartLine);
+        s.schedule(1000 + i, EventType::PpuStartLine);
     }
     check(s.events().count() == MAX_EVENTS, "a full scheduler drops an event instead of overrunning its buffer", "");
 }
@@ -1267,7 +1278,9 @@ fn run_packed() {
     let k = STATE_HEADER_SIZE as usize + 40;
     damaged[k] = damaged[k] ^ 0x55u8;
     check(
-        !emu.load_state_bytes(&damaged) && last_state_reject_kind() == srkCorrupt && emu.state_payload() == before,
+        !emu.load_state_bytes(&damaged)
+            && last_state_reject_kind() == StateRejectKind::Corrupt
+            && emu.state_payload() == before,
         "a damaged body is refused, emulator untouched",
         "",
     );
@@ -1279,7 +1292,7 @@ fn run_packed() {
     let mut newer = packed.clone();
     newer[8] = (STATE_VERSION as u8) + 1;
     check(
-        !emu.load_state_bytes(&newer) && last_state_reject_kind() == srkTooNew,
+        !emu.load_state_bytes(&newer) && last_state_reject_kind() == StateRejectKind::TooNew,
         "a newer container is still refused as newer",
         "",
     );
@@ -1687,7 +1700,7 @@ fn run_gba_inflight() {
     a.interrupts.ime = true;
     a.cpu.set_irq_line(true);
     a.cpu.irq_line_at = now - 2;
-    a.scheduler.schedule(3, etInterrupts);
+    a.scheduler.schedule(3, EventType::Interrupts);
     // A timer raise in the synchroniser, the span a burst stalled it, the gate
     a.interrupts.pipe_raised = 0x08;
     a.interrupts.pipe_new = 0x08;
@@ -1838,7 +1851,7 @@ fn run_gba_inflight() {
     let mut future = a.state_bytes(false);
     future[13] = (GBA_PAYLOAD_VERSION as u8) + 1;
     check(
-        !a.load_state_bytes(&future) && last_state_reject_kind() == srkTooNew,
+        !a.load_state_bytes(&future) && last_state_reject_kind() == StateRejectKind::TooNew,
         "a state from the next GBA revision is refused as made by a newer dingbat",
         &format!("kind {:?}", last_state_reject_kind()),
     );
@@ -1902,12 +1915,12 @@ fn run_in_process_boundary() {
     // Padding sits immediately before a section tag, so a writer/reader that
     // disagree about it cannot pass silently.
     {
-        let s0 = new_scheduler();
+        let s0 = Scheduler::new();
         let mut w = Writer::default();
         s0.save_to(&mut w, true);
         w.write_tag(0x5Au8);
         let mut r = Reader { buf: w.buf.clone(), pos: 0 };
-        let mut s1 = new_scheduler();
+        let mut s1 = Scheduler::new();
         let caught = (|| -> Result<(), StateError> {
             s1.load_from(&mut r, false)?; // deliberately mismatched
             r.expect_tag(0x5Au8)?;
@@ -2104,14 +2117,16 @@ fn run_gb_rev6() {
 
     {
         let mut emu = new_gb_for(GB_ROMS[1].0);
-        emu.gb_set_revision(gb::grDmg0);
+        emu.gb_set_revision(gb::GbRevision::Dmg0);
         for _ in 0..5 {
             emu.step_frame();
         }
         let mut twin = new_gb_for(GB_ROMS[1].0);
         let img = emu.state_bytes(false);
         check(
-            twin.load_state_bytes(&img) && twin.revision == gb::grDmg0 && quirks_eq(&twin.quirks, &emu.quirks),
+            twin.load_state_bytes(&img)
+                && twin.revision == gb::GbRevision::Dmg0
+                && quirks_eq(&twin.quirks, &emu.quirks),
             "the silicon revision (and its quirks) travel with the state",
             "",
         );
@@ -2285,7 +2300,7 @@ fn run_gb_rev6() {
         let img = shaped(3, 100);
         check(
             !emu.load_state_bytes(&img)
-                && last_state_reject_kind() == srkCorrupt
+                && last_state_reject_kind() == StateRejectKind::Corrupt
                 && last_state_error().contains("mode 3"),
             "a mode-3 state is refused (its renderer scratch is not in the format)",
             "",
@@ -2302,7 +2317,7 @@ fn run_gb_rev6() {
         let mut newer = good.clone();
         newer[13] = (GB_PAYLOAD_VERSION as u8) + 1;
         check(
-            !emu.load_state_bytes(&newer) && last_state_reject_kind() == srkTooNew,
+            !emu.load_state_bytes(&newer) && last_state_reject_kind() == StateRejectKind::TooNew,
             "a GB state from a newer payload revision is refused as too new (the frontends say to update), not as another game's",
             "",
         );
@@ -2348,7 +2363,7 @@ fn run_old_bios_calls() {
         let ok = emu.load_state_bytes(&std::fs::read(format!("{}.state", base)).unwrap());
         if !resumes {
             check(
-                !ok && last_state_reject_kind() == srkIncompatible
+                !ok && last_state_reject_kind() == StateRejectKind::Incompatible
                     && last_state_error().contains("saved inside a BIOS call by an older build"),
                 &format!("{} is refused by name", name),
                 &last_state_error(),

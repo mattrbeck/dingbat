@@ -305,8 +305,14 @@ fn main() {
             mac[k] = fw[0x36 + k];
         }
         mac[5] = mac[5] ^ i as u8;
-        let mut n =
-            nds::new_nds(readbytes(&m.rom), b9.clone(), b7.clone(), firmware_with_mac(&fw, mac), false, nbDirect);
+        let mut n = nds::new_nds(
+            readbytes(&m.rom),
+            b9.clone(),
+            b7.clone(),
+            firmware_with_mac(&fw, mac),
+            false,
+            NdsBoot::Direct,
+        );
         if rtc_at.len() > 0 {
             let d: Vec<String> = rtc_at.replace('T', "-").replace(':', "-").split('-').map(|s| s.to_string()).collect();
             let mut f = [0isize; 6];

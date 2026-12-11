@@ -6,7 +6,7 @@
 use super::*;
 use std::sync::RwLock;
 
-pub const RTC_TRAILER_LEN: isize = 16;
+pub const RTC_TRAILER_LEN: usize = 16;
 pub const RTC_TRAILER_CONTROL_FILLER: u8 = 0x01u8;
 pub const S3511_STATUS_RW_BITS: u8 = 0x6Au8;
 pub const S3511_STATUS_24H: u8 = 0x40u8;
@@ -140,14 +140,16 @@ pub fn datetime_registers(s: i64, weekday: isize, status: u8) -> [u8; 7] {
     ]
 }
 
-pub fn written_hour(raw: u8, status: u8) -> isize {
+/// The hour a register write sets, 0..=23.
+pub fn written_hour(raw: u8, status: u8) -> u8 {
     let h = from_bcd(raw & 0x3F);
-    if (status & S3511_STATUS_24H) != 0 {
+    let h = if (status & S3511_STATUS_24H) != 0 {
         if !(0..=23).contains(&h) { 0 } else { h }
     } else {
         let base = if !(0..=11).contains(&h) { 0 } else { h };
         if (raw & 0x80) != 0 { base + 12 } else { base }
-    }
+    };
+    h as u8
 }
 
 pub fn normalize_datetime(
@@ -198,59 +200,65 @@ pub fn normalize_datetime(
 
 // ---- Trailer ----
 
-pub fn trailer_offset(file_len: isize) -> isize {
-    if file_len >= RTC_TRAILER_LEN && file_len % 512 == RTC_TRAILER_LEN { file_len - RTC_TRAILER_LEN } else { -1 }
+/// Where a battery file's RTC trailer starts, if it has one.
+pub fn trailer_offset(file_len: usize) -> Option<usize> {
+    if file_len >= RTC_TRAILER_LEN && file_len % 512 == RTC_TRAILER_LEN {
+        Some(file_len - RTC_TRAILER_LEN)
+    } else {
+        None
+    }
 }
 
-pub fn trailer_hour(raw: u8) -> isize {
+pub fn trailer_hour(raw: u8) -> Option<isize> {
     let h = from_bcd(raw & 0x3F);
     if !(0..=23).contains(&h) {
-        return -1;
+        return None;
     }
-    if (raw & 0x80) != 0 && h < 12 { h + 12 } else { h }
+    Some(if (raw & 0x80) != 0 && h < 12 { h + 12 } else { h })
 }
 
-pub fn parse_trailer(t: &[u8], clock: &mut TrailerClock) -> bool {
-    if t.len() as isize != RTC_TRAILER_LEN {
-        return false;
+/// The clock a trailer records; None if the bytes are not a clock reading.
+pub fn parse_trailer(t: &[u8]) -> Option<TrailerClock> {
+    if t.len() != RTC_TRAILER_LEN {
+        return None;
     }
     let year = from_bcd(t[0]);
     let month = from_bcd(t[1]);
     let day = from_bcd(t[2]);
     let weekday = t[3] as isize;
-    let hour = trailer_hour(t[4]);
+    let hour = trailer_hour(t[4])?;
     let minute = from_bcd(t[5]);
     let second = from_bcd(t[6]);
     if year < 0
         || !(1..=12).contains(&month)
         || day < 1
         || weekday > 6
-        || hour < 0
         || !(0..=59).contains(&minute)
         || !(0..=59).contains(&second)
     {
-        return false;
+        return None;
     }
     if day > days_in_month(2000 + year, month) {
-        return false;
+        return None;
     }
     let mut latch = 0u64;
     for i in 0..8 {
         latch |= (t[8 + i] as u64) << (8 * i);
     }
     if latch == 0 || latch >= MAX_PLAUSIBLE_LATCH as u64 {
-        return false;
+        return None;
     }
-    clock.seconds = to_calendar_seconds(2000 + year, month, day, hour, minute, second);
-    clock.weekday = weekday;
-    clock.latch = latch as i64;
-    clock.has_status = t[7] != RTC_TRAILER_CONTROL_FILLER;
-    clock.status = t[7] & S3511_STATUS_RW_BITS;
-    true
+    Some(TrailerClock {
+        seconds: to_calendar_seconds(2000 + year, month, day, hour, minute, second),
+        weekday,
+        latch: latch as i64,
+        has_status: t[7] != RTC_TRAILER_CONTROL_FILLER,
+        status: t[7] & S3511_STATUS_RW_BITS,
+    })
 }
 
-pub fn encode_trailer(seconds: i64, weekday: isize, status: u8, latch: i64) -> [u8; RTC_TRAILER_LEN as usize] {
-    let mut result = [0u8; RTC_TRAILER_LEN as usize];
+pub fn encode_trailer(seconds: i64, weekday: isize, status: u8, latch: i64) -> [u8; RTC_TRAILER_LEN] {
+    let mut result = [0u8; RTC_TRAILER_LEN];
     let c = from_calendar_seconds(seconds);
     result[0] = bcd(c.year % 100);
     result[1] = bcd(c.month);

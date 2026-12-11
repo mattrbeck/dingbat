@@ -120,14 +120,14 @@ fn main() {
         if a.head < frames && {
             let m = input_mask(0, a.head);
             a.tick_session(m).expect("tick")
-        } == grbAdvanced
+        } == GbRbStatus::Advanced
         {
             q_ab.push((step + delay, a.head - 1, input_mask(0, a.head - 1)));
         }
         if b.head < frames && {
             let m = input_mask(1, b.head);
             b.tick_session(m).expect("tick")
-        } == grbAdvanced
+        } == GbRbStatus::Advanced
         {
             q_ba.push((step + delay2, b.head - 1, input_mask(1, b.head - 1)));
         }

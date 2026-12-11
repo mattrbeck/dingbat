@@ -24,7 +24,13 @@ pub struct CheatsWidget {
 
 impl Default for CheatsWidget {
     fn default() -> Self {
-        CheatsWidget { window: false, platform: cpGB, name_buf: [0; 128], code_buf: [0; 512], add_error: String::new() }
+        CheatsWidget {
+            window: false,
+            platform: CheatPlatform::Gb,
+            name_buf: [0; 128],
+            code_buf: [0; 512],
+            add_error: String::new(),
+        }
     }
 }
 
@@ -101,7 +107,7 @@ fn do_add(h: &mut dyn CheatsHost) {
     if name.len() == 0 {
         name = "Cheat ".to_string() + &(h.engine().unwrap().cheats.len() + 1).to_string();
     }
-    let mut c = Cheat { name, codes, format: cfAuto, enabled: true, ..Default::default() };
+    let mut c = Cheat { name, codes, format: CheatFormat::Auto, enabled: true, ..Default::default() };
     h.engine().unwrap().reparse(&mut c);
     if c.error.len() > 0 {
         h.w().add_error = c.error;
@@ -171,7 +177,7 @@ pub fn render_cheats_widget(h: &mut dyn CheatsHost) {
         igTextUnformatted("Add cheat");
         igSetNextItemWidth(-1.0);
         let _ = igInputTextWithHint("##name", "name (optional)", &mut h.w().name_buf, 0, None, null_mut());
-        let hint = if h.w().platform == cpGBA { HINT_GBA } else { HINT_GB };
+        let hint = if h.w().platform == CheatPlatform::Gba { HINT_GBA } else { HINT_GB };
         let _ = igInputTextMultiline(
             "##codes",
             &mut h.w().code_buf,

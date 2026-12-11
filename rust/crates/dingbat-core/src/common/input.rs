@@ -4,5 +4,5 @@ nim_enum! {
 
 nim_enum! {
     /// The DS's two buttons a GB/GBA has no bit for.
-    pub enum DsInput { dsX, dsY }
+    pub enum DsInput { X, Y }
 }

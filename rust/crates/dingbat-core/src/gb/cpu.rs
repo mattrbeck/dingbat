@@ -24,35 +24,35 @@ impl Gb {
         self.cpu.pc = 0x0100;
         self.cpu.sp = 0xFFFE;
         match self.boot_model {
-            bmDmg0 => {
+            GbBootModel::Dmg0 => {
                 self.cpu.af = 0x0100;
                 self.cpu.bc = 0xFF13;
                 self.cpu.de = 0x00C1;
                 self.cpu.hl = 0x8403;
             }
-            bmDmgABC | bmMgb => {
+            GbBootModel::DmgAbc | GbBootModel::Mgb => {
                 let rom = &self.cartridge.rom;
                 let f = 0x80u16 | (if rom.len() > 0x014D && rom[0x014D] == 0 { 0u16 } else { 0x30u16 });
-                self.cpu.af = (if self.boot_model == bmMgb { 0xFF00u16 } else { 0x0100u16 }) | f;
+                self.cpu.af = (if self.boot_model == GbBootModel::Mgb { 0xFF00u16 } else { 0x0100u16 }) | f;
                 self.cpu.bc = 0x0013;
                 self.cpu.de = 0x00D8;
                 self.cpu.hl = 0x014D;
             }
-            bmSgb => {
+            GbBootModel::Sgb => {
                 self.cpu.af = 0x0100;
                 self.cpu.bc = 0x0014;
                 self.cpu.de = 0x0000;
                 self.cpu.hl = 0xC060;
             }
-            bmSgb2 => {
+            GbBootModel::Sgb2 => {
                 self.cpu.af = 0xFF00;
                 self.cpu.bc = 0x0014;
                 self.cpu.de = 0x0000;
                 self.cpu.hl = 0xC060;
             }
-            bmCgb0 | bmCgbABCDE | bmAgb => {
+            GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb => {
                 if self.cgb_flag != CgbFlag::None {
-                    if self.boot_model == bmAgb {
+                    if self.boot_model == GbBootModel::Agb {
                         self.cpu.af = 0x1100;
                         self.cpu.bc = 0x0100;
                     } else {
@@ -63,7 +63,7 @@ impl Gb {
                     self.cpu.hl = 0x000D;
                 } else {
                     let mut b = nintendo_title_sum(&self.cartridge.rom);
-                    if self.boot_model == bmAgb {
+                    if self.boot_model == GbBootModel::Agb {
                         let half = (b & 0x0F) == 0x0F;
                         b += 1;
                         self.cpu.af =
@@ -484,9 +484,9 @@ impl Gb {
     pub fn cpu_exec_fetched(&mut self, opcode: u8) {
         #[cfg(feature = "test_harness")]
         {
-            // Timed input keyed on an opcode fetch (joypad.rs, gb_harness_op).
-            if (gb_harness_ops.get()[(opcode >> 6) as usize] >> (opcode & 63)) & 1 != 0 {
-                if let Some(op) = gb_harness_op.get() {
+            // Timed input keyed on an opcode fetch (joypad.rs, GB_HARNESS_OP).
+            if (GB_HARNESS_OPS.get()[(opcode >> 6) as usize] >> (opcode & 63)) & 1 != 0 {
+                if let Some(op) = GB_HARNESS_OP.get() {
                     op(self, opcode);
                 }
             }

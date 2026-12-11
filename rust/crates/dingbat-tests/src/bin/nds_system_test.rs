@@ -6,20 +6,18 @@
 //!
 //! PORT: the components' `sched`/`irq` cursors are parameters (PORT_NOTES.md
 //! "Cursors"): the test owns the scheduler and IRQ controllers and passes
-//! them. Where the Nim leaves a cursor nil (`new_rtc()`), a fresh scheduler
+//! them. Where the Nim leaves a cursor nil (`Rtc::new()`), a fresh scheduler
 //! and IrqCtl stand in.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::host::unix_now;
 use dingbat_core::gba::rtc_calendar::{from_bcd, from_calendar_seconds, local_zone_offset};
-use dingbat_core::nds::backup::{image_len, new_backup};
+use dingbat_core::nds::backup::image_len;
 use dingbat_core::nds::cart;
-use dingbat_core::nds::cart::new_cart;
 use dingbat_core::nds::divsqrt::{self, new_divsqrt};
 use dingbat_core::nds::ipc::{self, new_ipc};
-use dingbat_core::nds::rtc::{self, new_rtc};
-use dingbat_core::nds::sched::{new_nds_scheduler, next_at, pop_due};
+use dingbat_core::nds::rtc;
 use dingbat_core::nds::types::*;
 use std::cell::Cell;
 
@@ -63,7 +61,7 @@ fn r64(d: &DivSqrt, s: &mut NdsScheduler) -> u64 {
 
 fn divsqrt_unit() {
     println!("maths unit");
-    let mut s = new_nds_scheduler();
+    let mut s = NdsScheduler::new();
     let mut d = new_divsqrt();
     let s = &mut s;
     let d = &mut d;
@@ -159,7 +157,7 @@ fn rtc_unit() {
     println!("RTC");
     // PORT: the Nim Rtc has nil cursors here; a fresh scheduler (no events
     // booked: no interrupt mode is selected) and IrqCtl stand in.
-    let mut g = RtcRig { r: new_rtc(), sched: new_nds_scheduler(), irq: IrqCtl::default() };
+    let mut g = RtcRig { r: Rtc::new(), sched: NdsScheduler::new(), irq: IrqCtl::default() };
     let g = &mut g;
     rtc_begin(g);
     rtc_out(g, 0x86, false); // status 1, read (LSB-first command)
@@ -217,7 +215,7 @@ fn spi(b: &mut Backup, bytes: &[u8], pcs: &[u32]) -> Vec<u8> {
 fn backup_unit() {
     println!("save chip");
     // EEPROM 64K detected from a write with 2 address bytes sent from one pc
-    let mut b = new_backup();
+    let mut b = Backup::new();
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x02u8, 0x12, 0x34, 0xAA, 0xBB], &[0x100u32, 0x200, 0x200, 0x300, 0x300]);
     check(b.kind == bkEeprom && b.data.len() == 64 * 1024, "2 address bytes: 16-bit EEPROM", "");
@@ -229,14 +227,14 @@ fn backup_unit() {
     let st = spi(&mut b, &[0x05u8, 0], &[0x100u32]);
     check(st[1] == 0x00, "16-bit EEPROM status reads 0", "");
     // 0.5K EEPROM: one address byte, A8 in the command (0B = read high half)
-    b = new_backup();
+    b = Backup::new();
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x0Au8, 0x05, 0x77], &[0x100u32, 0x200, 0x300]);
     check(b.kind == bkEeprom512, "1 address byte: 0.5K EEPROM", "");
     check(b.data[0x105] == 0x77, "WRHI writes the upper 256 bytes", "");
     check((spi(&mut b, &[0x05u8, 0], &[0x100u32])[1] & 0xF0) == 0xF0, "0.5K EEPROM status has bits 4-7 set", "");
     // FLASH: RDID picks it; page program clears bits, page write replaces, erase
-    b = new_backup();
+    b = Backup::new();
     let id = spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32]);
     check(
         b.kind == bkFlash && id[1] == 0x20 && id[2] == 0x40 && id[3] == 0x13,
@@ -257,7 +255,7 @@ fn backup_unit() {
     let fr = spi(&mut b, &[0x0Bu8, 0x00, 0x02, 0x00, 0xEE, 0], &[0x100u32]);
     check(fr[5] == 0x5A, "FLASH fast read skips one dummy byte", "");
     // a save file picks the chip by its size
-    b = new_backup();
+    b = Backup::new();
     let mut sv = vec![0u8; 8192];
     sv[5] = 0x42;
     b.set_data(sv);
@@ -306,7 +304,7 @@ fn backup_chips() {
         (1024 * KB, 0x00u8, [0x20u8, 0x40, 0x14]),
         (8192 * KB, 0x00u8, [0xC2u8, 0x20, 0x17]),
     ] {
-        let mut b = new_backup();
+        let mut b = Backup::new();
         b.set_data(filled(size, 0xFF));
         let s = spi(&mut b, &[0x05u8, 0], &[0x100u32]);
         let r = spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32]);
@@ -317,12 +315,12 @@ fn backup_chips() {
         );
     }
     // an unformatted chip reads FFh, whatever the game asks first
-    let mut b = new_backup();
+    let mut b = Backup::new();
     let blank = spi(&mut b, &[0x03u8, 0x00, 0x10, 0, 0], &cmd_pcs(2));
     check(blank[3] == 0xFF && blank[4] == 0xFF && !b.dirty, "an unformatted chip reads FFh", "");
     // page wrap: 8K EEPROM 32 bytes, 64K 128, 0.5K 16; FRAM none
     for (size, page) in [(8 * KB, 32isize), (64 * KB, 128)] {
-        b = new_backup();
+        b = Backup::new();
         b.set_data(filled(size, 0xFF));
         let mut w = vec![0x02u8, 0x00, (page - 2) as u8];
         for i in 0..=3 {
@@ -341,18 +339,18 @@ fn backup_chips() {
             "",
         );
     }
-    b = new_backup();
+    b = Backup::new();
     b.set_data(filled(512, 0xFF));
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x0Au8, 0x0F, 0x11, 0x22], &[0x100u32]);
     check(b.data[0x10F] == 0x11 && b.data[0x100] == 0x22, "0.5K EEPROM: WRHI wraps in its 16-byte page", "");
-    b = new_backup();
+    b = Backup::new();
     b.set_data(filled(32 * KB, 0xFF));
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x02u8, 0x00, 0xFF, 0x11, 0x22], &[0x100u32]);
     check(b.kind == bkFram && b.data[0xFF] == 0x11 && b.data[0x100] == 0x22, "FRAM: no page limit", "");
     // write protect (status bits 2-3), WRSR needs WREN and drops WEL
-    b = new_backup();
+    b = Backup::new();
     b.set_data(filled(64 * KB, 0xFF));
     let _ = spi(&mut b, &[0x01u8, 0x04], &[0x100u32]);
     check(spi(&mut b, &[0x05u8, 0], &[0x100u32])[1] == 0x00, "WRSR without WREN is ignored", "");
@@ -364,7 +362,7 @@ fn backup_chips() {
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x02u8, 0xBF, 0xFF, 0x66], &[0x100u32]);
     check(b.data[0xC000] == 0xFF && b.data[0xBFFF] == 0x66, "WP: the upper quarter refuses writes", "");
-    b = new_backup();
+    b = Backup::new();
     b.set_data(filled(512 * KB, 0xFF));
     let _ = spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32]);
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
@@ -382,12 +380,12 @@ fn backup_files() {
     for (size, k) in
         [(512, bkEeprom512), (8 * KB, bkEeprom), (32 * KB, bkFram), (64 * KB, bkEeprom), (128 * KB, bkEeprom128k)]
     {
-        let mut b = new_backup();
+        let mut b = Backup::new();
         b.set_data(filled(size, 0x5A));
         check(b.kind == k && b.data.len() as isize == size && !b.dirty, &format!("{} bytes: {:?}", size, k), "");
     }
     // a FLASH-size file is a hint: the game's 3 address bytes confirm it
-    let mut b = new_backup();
+    let mut b = Backup::new();
     let mut sv = filled(512 * KB, 0xFF);
     sv[0x40000] = 0x77;
     b.set_data(sv);
@@ -398,7 +396,7 @@ fn backup_files() {
         "",
     );
     // padded: a 512K file of an EEPROM game (16-bit reads) keeps its first 64K
-    b = new_backup();
+    b = Backup::new();
     sv = filled(512 * KB, 0xFF);
     for i in 0..8 * KB {
         sv[i as usize] = (i & 0x7F) as u8;
@@ -411,7 +409,7 @@ fn backup_files() {
         "",
     );
     // mirror padding: a 0.5K image repeated to 8K is also padding
-    b = new_backup();
+    b = Backup::new();
     sv = vec![0u8; 3 * 512];
     for i in 0..sv.len() {
         sv[i] = ((i % 512) ^ 0x33) as u8;
@@ -424,7 +422,7 @@ fn backup_files() {
         "",
     );
     // excess that is not padding is reported, and not stored until the game writes
-    b = new_backup();
+    b = Backup::new();
     sv = filled(300 * KB, 0x00);
     sv[(100 * KB) as usize] = 1;
     b.set_data(sv);
@@ -435,7 +433,7 @@ fn backup_files() {
         "",
     );
     // trimmed FLASH file: grows to the next FLASH size, erased
-    b = new_backup();
+    b = Backup::new();
     sv = filled(300 * KB, 0x12);
     b.set_data(sv);
     let _ = spi(&mut b, &[0x03u8, 0x00, 0x00, 0x00, 0], &cmd_pcs(3));
@@ -449,7 +447,7 @@ fn backup_files() {
         "",
     );
     // the .dsv text footer is stripped
-    b = new_backup();
+    b = Backup::new();
     sv = filled(8 * KB, 0x44);
     let footer = "|<--Snip above here to create a raw sav by excluding this savedata footer:";
     for ch in footer.bytes() {
@@ -465,12 +463,12 @@ fn backup_files() {
     b.set_data(sv);
     check(b.kind == bkEeprom && b.data.len() as isize == 8 * KB && b.dirty, "8K + footer: 8K EEPROM, stored raw", "");
     // no file: a FLASH grows to what the game addresses (1M, 8M games)
-    b = new_backup();
+    b = Backup::new();
     let _ = spi(&mut b, &[0x03u8, 0x0F, 0x00, 0x00, 0], &cmd_pcs(3));
     check(b.kind == bkFlash && b.data.len() as isize == 1024 * KB, "no file, a read at 0F0000h: FLASH 1M", "");
     check(spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32])[3] == 0x14, "... whose RDID says 1M", "");
     // 24-bit EEPROM (128K) vs FLASH: a 02h write that sets bits is the EEPROM
-    b = new_backup();
+    b = Backup::new();
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x02u8, 0x00, 0x00, 0x10, 0x55], &cmd_pcs(3));
     check(b.kind == bkFlash && b.data[0x10] == 0x55, "a first 24-bit write: FLASH so far", "");
@@ -481,14 +479,14 @@ fn backup_files() {
         "rewriting it with set bits: 128K EEPROM",
         "",
     );
-    b = new_backup();
+    b = Backup::new();
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x0Au8, 0x00, 0x00, 0x10, 0x55], &cmd_pcs(3));
     let _ = spi(&mut b, &[0x06u8], &[0x100u32]);
     let _ = spi(&mut b, &[0x02u8, 0x00, 0x00, 0x10, 0xAA], &cmd_pcs(3));
     check(b.kind == bkFlash && b.data[0x10] == 0x00, "after a page write it stays FLASH (02h ANDs)", "");
     // re-detection while unwritten (GBATEK: Over the Hedge, 8K then 0.5K)
-    b = new_backup();
+    b = Backup::new();
     let _ = spi(&mut b, &[0x03u8, 0x00, 0x00, 0], &cmd_pcs(2));
     check(b.kind == bkEeprom, "16-bit reads: EEPROM", "");
     let _ = spi(&mut b, &[0x03u8, 0x00, 0], &cmd_pcs(1));
@@ -502,7 +500,7 @@ fn backup_files() {
     for (i, ch) in "ARFE".bytes().enumerate() {
         rom[0x0C + i] = ch;
     }
-    let mut c = new_cart(rom);
+    let mut c = Cart::new(rom);
     check(c.backup.kind == bkEeprom && c.backup.data.len() as isize == 64 * KB, "ARFx: 64K EEPROM forced", "");
     c.backup.set_data(filled(512 * KB, 0xFF));
     check(c.backup.kind == bkEeprom && c.backup.data.len() as isize == 64 * KB, "... whatever file it gets", "");
@@ -556,14 +554,14 @@ fn ipc_unit() {
 
 fn cart_unit() {
     println!("card");
-    let mut s = new_nds_scheduler();
+    let mut s = NdsScheduler::new();
     let mut rom = vec![0u8; 0x10000];
     for k in 0..rom.len() {
         rom[k] = ((k & 0xFF) as u8) ^ ((k >> 8) as u8);
     }
     let mut irq9 = IrqCtl::default();
     let mut irq7 = IrqCtl::default();
-    let mut c = new_cart(rom.clone());
+    let mut c = Cart::new(rom.clone());
     c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1A0, 0x8000 | 0x4000, 0xFFFF, 0, false); // slot on, transfer IRQ
     c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1A8, 0x8000_00B7u32, ALL, 0, false); // B7 00 00 80 00 -> 0x8000
     c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1AC, 0, ALL, 0, false);
@@ -573,11 +571,9 @@ fn cart_unit() {
     c.write_reg(&mut irq9, &mut irq7, &mut s, 0x1A4, 0xA140_6000u32, ALL, 0, false);
     check(!c.data_ready(), "no word at the start of the transfer", "");
     // 8 command + 4 data bytes at 5 bus cycles (10 master) each
-    check(next_at(&s) == 100 + 12 * 10, "first word due after 12 card bytes", &format!("{}", next_at(&s)));
-    let mut ev = NdsEvent::default();
-    let mut at: i64 = 0;
-    s.now = next_at(&s);
-    let _ = pop_due(&mut s, &mut ev, &mut at);
+    check(s.next_at() == 100 + 12 * 10, "first word due after 12 card bytes", &format!("{}", s.next_at()));
+    s.now = s.next_at();
+    let _ = s.take_due();
     c.word_ready();
     check(c.data_ready(), "DRQ set when the word arrives", "");
     let w = c.read_data(&mut irq9, &mut irq7, &mut s);
@@ -586,10 +582,10 @@ fn cart_unit() {
         | ((rom[0x8002] as u32) << 16)
         | ((rom[0x8003] as u32) << 24);
     check(w == want && !c.data_ready(), "first word is ROM 0x8000, DRQ clears", "");
-    check(next_at(&s) == s.now + 4 * 10, "next word 4 card bytes later", "");
+    check(s.next_at() == s.now + 4 * 10, "next word 4 card bytes later", "");
     for k in 1..128 {
-        s.now = next_at(&s);
-        let _ = pop_due(&mut s, &mut ev, &mut at);
+        s.now = s.next_at();
+        let _ = s.take_due();
         c.word_ready();
         let _ = c.read_data(&mut irq9, &mut irq7, &mut s);
     }

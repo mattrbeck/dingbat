@@ -159,17 +159,17 @@ mod tests {
     knob!(T_INT: isize = 4 + 4);
     knob!(T_NEG: i32 = -128);
     knob!(T_BOOL: bool = T_INT != 0);
-    nim_enum! { pub enum E { eA, eB = 4, eC } }
+    nim_enum! { pub enum E { A, B = 4, C } }
 
     #[test]
     fn knobs_and_enums() {
         assert_eq!((T_INT, T_NEG, T_BOOL), (8, -128, true));
         assert_eq!(super::knob_i(Some("0x1F"), 0), 31);
         assert_eq!(super::knob_i(Some("-12"), 0), -12);
-        assert_eq!(E::eC.ord(), 5);
-        assert_eq!(E::from_ord(4), Some(E::eB));
+        assert_eq!(E::C.ord(), 5);
+        assert_eq!(E::from_ord(4), Some(E::B));
         assert_eq!(E::from_ord(1), None);
-        assert_eq!(E::default(), E::eA);
+        assert_eq!(E::default(), E::A);
         assert_eq!(E::COUNT, 3);
     }
 }

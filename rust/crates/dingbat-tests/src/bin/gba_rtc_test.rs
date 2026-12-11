@@ -306,26 +306,27 @@ fn main() {
     println!("=== rtc_calendar: format primitives ===");
 
     {
-        check(t, trailer_offset(512 + 16) == 512, "trailer after a 4Kbit EEPROM", "");
-        check(t, trailer_offset(8192 + 16) == 8192, "trailer after an 8192-byte EEPROM file", "");
-        check(t, trailer_offset(32768 + 16) == 32768, "trailer after SRAM", "");
-        check(t, trailer_offset(65536 + 16) == 65536, "trailer after FLASH512", "");
-        check(t, trailer_offset(131072 + 16) == 131072, "trailer after FLASH1M", "");
+        check(t, trailer_offset(512 + 16) == Some(512), "trailer after a 4Kbit EEPROM", "");
+        check(t, trailer_offset(8192 + 16) == Some(8192), "trailer after an 8192-byte EEPROM file", "");
+        check(t, trailer_offset(32768 + 16) == Some(32768), "trailer after SRAM", "");
+        check(t, trailer_offset(65536 + 16) == Some(65536), "trailer after FLASH512", "");
+        check(t, trailer_offset(131072 + 16) == Some(131072), "trailer after FLASH1M", "");
         let mut none = true;
         for extra in [0, 1, 8, 15, 17, 32] {
-            if trailer_offset(131072 + extra) != -1 {
+            if trailer_offset(131072 + extra).is_some() {
                 none = false;
             }
         }
         check(t, none, "no trailer for chip+0, +1..15, +17, +32", "");
-        check(t, trailer_offset(15) == -1 && trailer_offset(0) == -1, "no trailer in tiny files", "");
+        check(t, trailer_offset(15).is_none() && trailer_offset(0).is_none(), "no trailer in tiny files", "");
     }
 
     {
         // mGBA 0.10.5, Pokemon Emerald, --rtc 1136073600 (TZ=UTC)
-        let mut c = TrailerClock::default();
         let tr = unhex("06010100000000 40 801BB74300000000");
-        check(t, parse_trailer(&tr, &mut c), "mGBA's Emerald trailer parses", "");
+        let p = parse_trailer(&tr);
+        check(t, p.is_some(), "mGBA's Emerald trailer parses", "");
+        let c = p.unwrap_or_default();
         check(
             t,
             c.seconds == E && c.latch == E && c.weekday == 0,
@@ -343,9 +344,10 @@ fn main() {
 
     {
         // the proposal's example (mGBA issue #2431), FlashGBX-written
-        let mut c = TrailerClock::default();
         let tr = unhex("04 05 31 01 97 14 15 01 A4 95 F2 61 00 00 00 00");
-        check(t, parse_trailer(&tr, &mut c), "FlashGBX example trailer parses", "");
+        let p = parse_trailer(&tr);
+        check(t, p.is_some(), "FlashGBX example trailer parses", "");
+        let c = p.unwrap_or_default();
         check(
             t,
             c.seconds == cal(2004, 5, 31, 17, 14, 15),
@@ -360,11 +362,10 @@ fn main() {
 
     {
         // hour byte decoding
-        let mut c = TrailerClock::default();
-        let mut hour_of = |b: u8| -> isize {
+        let hour_of = |b: u8| -> isize {
             let mut tr = unhex("20 03 15 00 00 30 00 40 01 00 00 00 00 00 00 00");
             tr[4] = b;
-            if parse_trailer(&tr, &mut c) { from_calendar_seconds(c.seconds).hour } else { -1 }
+            parse_trailer(&tr).map_or(-1, |c| from_calendar_seconds(c.seconds).hour)
         };
         let c1 = hour_of(0x17) == 17 && hour_of(0x97) == 17;
         let c2 = hour_of(0x85) == 17;
@@ -378,13 +379,12 @@ fn main() {
 
     {
         // implausible trailers
-        let mut c = TrailerClock::default();
         let good = unhex("20 03 15 00 12 30 00 40 01 00 00 00 00 00 00 00");
-        check(t, parse_trailer(&good, &mut c), "baseline trailer parses", "");
-        let mut bad = |i: usize, v: u8| -> bool {
+        check(t, parse_trailer(&good).is_some(), "baseline trailer parses", "");
+        let bad = |i: usize, v: u8| -> bool {
             let mut tr = good.clone();
             tr[i] = v;
-            !parse_trailer(&tr, &mut c)
+            parse_trailer(&tr).is_none()
         };
         let c1 = bad(0, 0x1A);
         let c2 = bad(1, 0x00) && bad(1, 0x13);
@@ -399,19 +399,19 @@ fn main() {
         let mut feb30 = good.clone();
         feb30[1] = 0x02;
         feb30[2] = 0x30;
-        check(t, !parse_trailer(&feb30, &mut c), "February 30 rejected", "");
+        check(t, parse_trailer(&feb30).is_none(), "February 30 rejected", "");
         let mut zero_latch = good.clone();
         zero_latch[8] = 0;
-        check(t, !parse_trailer(&zero_latch, &mut c), "latch 0 (clock never read) rejected", "");
+        check(t, parse_trailer(&zero_latch).is_none(), "latch 0 (clock never read) rejected", "");
         let mut huge = good.clone();
         huge[15] = 0x80;
-        check(t, !parse_trailer(&huge, &mut c), "latch beyond 2^40 rejected", "");
-        check(t, !parse_trailer(&vec![0u8; 16], &mut c), "all-zero trailer rejected", "");
+        check(t, parse_trailer(&huge).is_none(), "latch beyond 2^40 rejected", "");
+        check(t, parse_trailer(&vec![0u8; 16]).is_none(), "all-zero trailer rejected", "");
         let mut ff = vec![0u8; 16];
         for b in ff.iter_mut() {
             *b = 0xFF;
         }
-        check(t, !parse_trailer(&ff, &mut c), "erased (FF) trailer rejected", "");
+        check(t, parse_trailer(&ff).is_none(), "erased (FF) trailer rejected", "");
     }
 
     {
@@ -554,7 +554,7 @@ fn main() {
         let g = &mut *g;
         rtc_write_bytes(g, CMD_DATETIME_W, &regs(2031, 7, 14, 1, 21, 5, 9));
         let _ = rtc_read_bytes(g, 0x61, 1); // read-form reset command
-        check(t, g.bus.gpio.rtc.state == rtcWaiting, "a read of the reset register leaves the RTC idle", "");
+        check(t, g.bus.gpio.rtc.state == RtcState::Waiting, "a read of the reset register leaves the RTC idle", "");
         check(t, status(g) == 0x00, "reset: status 00h", "");
         check(
             t,
@@ -659,7 +659,7 @@ fn main() {
         }
         check(
             t,
-            g.bus.gpio.rtc.state == rtcReading && again == 0x40,
+            g.bus.gpio.rtc.state == RtcState::Reading && again == 0x40,
             "clocking with CS held high after a read repeats the register",
             &format!("{:02X}", again),
         );
@@ -671,7 +671,7 @@ fn main() {
         let g2 = &mut *g2;
         gpio_w(g2, 0xC4, 1);
         gpio_w(g2, 0xC4, 5);
-        check(t, g2.bus.gpio.rtc.state == rtcWaiting, "latched levels do not drive pins set to In", "");
+        check(t, g2.bus.gpio.rtc.state == RtcState::Waiting, "latched levels do not drive pins set to In", "");
     }
 
     // ===========================================================================
@@ -694,7 +694,7 @@ fn main() {
         check(t, file.len() == 0x8000 + 16, "an RTC write appends the trailer", &format!("{}", file.len()));
         check(t, file[0..0x8000] == chip[..], "chip bytes are unchanged before the trailer", "");
         let mut c = TrailerClock::default();
-        check(t, parse_trailer(&trailer_of(&file), &mut c), "the written trailer parses", "");
+        check(t, parse_trailer(&trailer_of(&file)).map(|p| c = p).is_some(), "the written trailer parses", "");
         check(
             t,
             c.latch == E + 100 && c.seconds == cal(2024, 2, 29, 23, 59, 30) + 100,
@@ -831,7 +831,7 @@ fn main() {
         let w = read_file(&sav_path(&rtc_rom));
         check(
             t,
-            w.len() == 0x8000 + 16 && parse_trailer(&trailer_of(&w), &mut c),
+            w.len() == 0x8000 + 16 && parse_trailer(&trailer_of(&w)).map(|p| c = p).is_some(),
             "invalid trailer is replaced by a valid one on write",
             "",
         );
@@ -976,7 +976,7 @@ fn main() {
             let ep = g.storage.eeprom_ref();
             check(
                 t,
-                ep.state == flag(esReady) && ep.buffer.size == 0 && ep.eeprom_size.is_none(),
+                ep.state == flag(EepromStateFlag::Ready) && ep.buffer.size == 0 && ep.eeprom_size.is_none(),
                 "three CPU stores leave the chip ready and unsized",
                 &(state_str(ep.state) + " " + &ep.buffer.size.to_string()),
             );
@@ -985,7 +985,7 @@ fn main() {
         let got = ee_read(g, 5, 6);
         check(
             t,
-            g.storage.eeprom_ref().eeprom_size == Some(eeprom4k) && g.storage.memory.len() == 0x200,
+            g.storage.eeprom_ref().eeprom_size == Some(EepromSize::Kbit4) && g.storage.memory.len() == 0x200,
             "the 9-bit read request sizes the chip as 4 Kbit",
             &size_str(g.storage.eeprom_ref().eeprom_size),
         );
@@ -1011,7 +1011,7 @@ fn main() {
         ee_send(g, &[1, 0, 0, 1]);
         check(
             t,
-            g.storage.eeprom_ref().state & flag(esAddress) != 0,
+            g.storage.eeprom_ref().state & flag(EepromStateFlag::Address) != 0,
             "a 4-bit DMA leaves a write command addressing",
             "",
         );
@@ -1020,7 +1020,7 @@ fn main() {
             let ep = g.storage.eeprom_ref();
             check(
                 t,
-                ep.state == flag(esReady) && ep.buffer.size == 0,
+                ep.state == flag(EepromStateFlag::Ready) && ep.buffer.size == 0,
                 "a CPU store drops the command in progress",
                 &state_str(ep.state),
             );
@@ -1052,12 +1052,12 @@ fn main() {
         let mut g = boot(&ee, -1);
         let g = &mut *g;
         flash_probe(g, false);
-        check(t, g.storage.eeprom_ref().state == flag(esReady), "three STRBs leave the chip ready", "");
+        check(t, g.storage.eeprom_ref().state == flag(EepromStateFlag::Ready), "three STRBs leave the chip ready", "");
         let data = [1u8, 2, 3, 4, 5, 6, 7, 8];
         ee_write(g, 0, &data, 6);
         check(
             t,
-            g.storage.eeprom_ref().eeprom_size == Some(eeprom4k) && ee_read(g, 0, 6) == data.to_vec(),
+            g.storage.eeprom_ref().eeprom_size == Some(EepromSize::Kbit4) && ee_read(g, 0, 6) == data.to_vec(),
             "a blank 4 Kbit chip: sized by the 73-bit write, which reads back",
             "",
         );
@@ -1076,7 +1076,7 @@ fn main() {
         let got = ee_read(g, 0x155, 14);
         check(
             t,
-            g.storage.eeprom_ref().eeprom_size == Some(eeprom64k) && got == file_block(&f, 0x155),
+            g.storage.eeprom_ref().eeprom_size == Some(EepromSize::Kbit64) && got == file_block(&f, 0x155),
             "64 Kbit: block 0x155 reads back",
             &hex(&got),
         );

@@ -185,12 +185,8 @@ nds_struct! {
 // ---- arm/cpu.nim ----
 
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
-    pub enum CpuMode { mUSR = 0x10, mFIQ = 0x11, mIRQ = 0x12, mSVC = 0x13, mABT = 0x17, mUND = 0x1B, mSYS = 0x1F }
+    pub enum CpuMode { Usr = 0x10, Fiq = 0x11, Irq = 0x12, Svc = 0x13, Abt = 0x17, Und = 0x1B, Sys = 0x1F }
 }
-pub use CpuMode::*;
-
 pub type IdleSig = [u32; 8];
 
 nds_struct! {
@@ -342,22 +338,14 @@ pub const TOUCH_ALL: usize = TOUCH_WORDS * 64 - 1;
 pub type Touch = [u64; TOUCH_WORDS];
 
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
-    pub enum VramBank { vbA, vbB, vbC, vbD, vbE, vbF, vbG, vbH, vbI }
+    pub enum VramBank { A, B, C, D, E, F, G, H, I }
 }
-pub use VramBank::*;
-
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
     pub enum VramRegion {
-        vrLcdc, vrABg, vrAObj, vrBBg, vrBObj, vrArm7, vrTexture, vrTexPal,
-        vrABgExtPal, vrAObjExtPal, vrBBgExtPal, vrBObjExtPal,
+        Lcdc, ABg, AObj, BBg, BObj, Arm7, Texture, TexPal,
+        ABgExtPal, AObjExtPal, BBgExtPal, BObjExtPal,
     }
 }
-pub use VramRegion::*;
-
 /// Nim `ptr UncheckedArray[uint8]` to a page: its first byte's index
 /// in `Vram.mem`, `ZERO_BASE` for the `zero` page, `PAGE_NIL` for nil.
 pub type PagePtr = i32;
@@ -504,15 +492,11 @@ nds_struct! {
 // ---- io/dma.nim ----
 
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
     pub enum DmaTiming {
-        dtImmediate, dtVBlank, dtHBlank, dtDisplayStart, dtMainMemDisplay,
-        dtCart, dtGbaSlot, dtGxFifo, dtWifi, dtNone,
+        Immediate, VBlank, HBlank, DisplayStart, MainMemDisplay,
+        Cart, GbaSlot, GxFifo, Wifi, None,
     }
 }
-pub use DmaTiming::*;
-
 nds_struct! {
     pub struct DmaChannel {
         pub sad: u32,
@@ -552,12 +536,8 @@ nds_struct! {
 }
 
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
-    pub enum SecureAreaForm { saNone, saEncrypted, saDecrypted, saDestroyed, saUnknown }
+    pub enum SecureAreaForm { None, Encrypted, Decrypted, Destroyed, Unknown }
 }
-pub use SecureAreaForm::*;
-
 // ---- io/backup.nim ----
 
 nim_enum! {
@@ -795,12 +775,8 @@ nds_struct! {
 // ---- io/slot2.nim ----
 
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
-    pub enum Slot2Kind { s2Empty, s2GbaCart, s2RumblePak, s2ExpansionPak }
+    pub enum Slot2Kind { Empty, GbaCart, RumblePak, ExpansionPak }
 }
-pub use Slot2Kind::*;
-
 nds_struct! {
     pub struct GbaCart {
         pub rom: Vec<u8>,
@@ -984,12 +960,8 @@ nim_enum! {
     /// Nim's `line3d: ptr array[256, uint32]` (gpu3d.line, gpu.nim's
     /// `none3d`, an HD sub-dot line, or nil) is this selector; a proc that
     /// reads the line takes the buffer as `line3d: &[u32; 256]`.
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
-    pub enum Line3d { l3None, l3Gpu3d, l3None3d, l3Sub }
+    pub enum Line3d { None, Gpu3d, None3d, Sub }
 }
-pub use Line3d::*;
-
 nds_struct! {
     /// Cursors `vram`, `palette`, `oam` -> parameters (`palette:
     /// &[u16]`, `oam: &mut [u16]`: this engine's 512 entries of
@@ -1563,12 +1535,8 @@ pub const DT_BUF: u32 = 4;
 pub const DTLB_LOG: usize = 32;
 
 nim_enum! {
-    // Other crates name the variants; renamed with them.
-    #[allow(non_camel_case_types)]
-    pub enum NdsBoot { nbDirect, nbFirmware }
+    pub enum NdsBoot { Direct, Firmware }
 }
-pub use NdsBoot::*;
-
 nim_enum! {
     /// Which machine buffer a `HostPtr` points into (Nim: a raw pointer).
     pub enum NdsMem { Nil, Itcm, Dtcm, MainRam, Bios9, Bios7, SharedWram, Arm7Wram }

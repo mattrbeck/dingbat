@@ -199,7 +199,7 @@ fn main() {
     if m.sgb.is_none() {
         std::process::exit(1);
     }
-    check(m.boot_model == bmSgb, "boot model should be bmSgb (C = 0x14 detection)");
+    check(m.boot_model == GbBootModel::Sgb, "boot model should be bmSgb (C = 0x14 detection)");
 
     // ---- palettes ----
     for p in 0..4 {
@@ -294,7 +294,7 @@ fn main() {
         }
         check(dflt.sgb.is_none(), "an SGB cart got an adapter without being asked");
         check(!dflt.ppu.sgb_attr, "renderer SGB hook set without an adapter");
-        check(dflt.boot_model == bmDmgABC, "boot model promoted without an adapter");
+        check(dflt.boot_model == GbBootModel::DmgAbc, "boot model promoted without an adapter");
     }
 
     // ---- save state round trip ----

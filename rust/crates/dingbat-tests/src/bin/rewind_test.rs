@@ -600,7 +600,7 @@ fn main() {
         check("a sparse delta packs small", fast_pack(&sparse).len() < sparse.len() / 20);
         check(
             "bytes round trip",
-            fast_unpack_bytes(&fast_pack_bytes(&[1u8, 2, 3, 0, 0, 0, 255])).unwrap() == vec![1u8, 2, 3, 0, 0, 0, 255],
+            fast_unpack(&fast_pack(&[1u8, 2, 3, 0, 0, 0, 255])).unwrap() == vec![1u8, 2, 3, 0, 0, 0, 255],
         );
         let mut bad = fast_pack(&sparse);
         bad.truncate(bad.len() / 2);

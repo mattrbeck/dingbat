@@ -121,7 +121,7 @@ fn run(failures: &mut isize, label: &str, bios: &str, use_hle: bool, hle_after_b
         let msg = format!("{}: never finished (pc {:08X}, cpsr {:08X})", label, emu.cpu.r[15], emu.cpu.cpsr.0);
         fail(failures, &msg);
     }
-    let svc = emu.cpu.reg_banks[mode_bank(modeSVC) as usize][5];
+    let svc = emu.cpu.reg_banks[mode_bank(CpuMode::SVC) as usize][5];
     if svc != SvcSp {
         bad += 1;
         fail(failures, &format!("{}: SVC sp {:08X} after the calls, want {:08X}", label, svc, SvcSp));

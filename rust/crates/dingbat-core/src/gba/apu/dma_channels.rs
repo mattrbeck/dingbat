@@ -169,11 +169,12 @@ impl Gba {
                                 let mut k = 0usize;
                                 while k < w.len() {
                                     if w[k].0 == dtg {
-                                        dbgPassReal.with(|r| {
+                                        DBG_PASS_REAL.with(|r| {
                                             let mut r = r.borrow_mut();
                                             let (pass, kind) = (w[k].1 as usize, w[k].2 as usize);
                                             if r[pass][kind] < 0 {
-                                                r[pass][kind] = realDmaCapture.with(|c| c.borrow().len() as isize) / 2;
+                                                r[pass][kind] =
+                                                    REAL_DMA_CAPTURE.with(|c| c.borrow().len() as isize) / 2;
                                             }
                                         });
                                         w.swap_remove(k); // Nim `del`
@@ -214,8 +215,10 @@ impl Gba {
                 let req = if FIFO_REQ_BEFORE_POP { want } else { self.apu.dma_channels.sizes[c] < 16 };
                 if req {
                     if FIFO_DMA_REQUEST_DELAY > 0 {
-                        self.scheduler
-                            .schedule(FIFO_DMA_REQUEST_DELAY, if c == 0 { etFifoARequest } else { etFifoBRequest });
+                        self.scheduler.schedule(
+                            FIFO_DMA_REQUEST_DELAY,
+                            if c == 0 { EventType::FifoARequest } else { EventType::FifoBRequest },
+                        );
                     } else {
                         self.trigger_fifo(c);
                     }
@@ -244,12 +247,12 @@ impl Gba {
                 self.fifo_window_open();
             } else {
                 let s = &mut self.scheduler;
-                let cur = s.pending_at(etFifoWindow);
+                let cur = s.pending_at(EventType::FifoWindow);
                 if s.cycles + (open_in as CycleCount) < cur {
                     if cur != CycleCount::MAX {
-                        s.clear(etFifoWindow);
+                        s.clear(EventType::FifoWindow);
                     }
-                    s.schedule(open_in, etFifoWindow);
+                    s.schedule(open_in, EventType::FifoWindow);
                 }
             }
         }
@@ -264,7 +267,11 @@ impl Gba {
                 let d = self.dma.dmacnt_h[channel + 1];
                 if d.enable()
                     && d.start_timing() == 3
-                    && self.scheduler.has_event(if channel == 0 { etFifoARequest } else { etFifoBRequest })
+                    && self.scheduler.has_event(if channel == 0 {
+                        EventType::FifoARequest
+                    } else {
+                        EventType::FifoBRequest
+                    })
                 {
                     return;
                 }

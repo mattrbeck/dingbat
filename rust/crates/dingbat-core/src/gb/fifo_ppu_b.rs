@@ -1531,7 +1531,7 @@ impl Gb {
                                 }
                                 self.ppu.frame = true;
                                 #[cfg(feature = "gb_dot_counter")]
-                                gb_frame_normal.set(gb_frame_normal.get() + 1);
+                                GB_FRAME_NORMAL.set(GB_FRAME_NORMAL.get() + 1);
                                 self.ppu.dots_since_frame = 0;
                                 self.ppu.current_window_line = -1;
                                 self.ppu.panel_blank = false;
@@ -1703,7 +1703,7 @@ impl Gb {
         // The panel's refresh clock runs whether or not the PPU drives it.
         self.ppu.dots_since_frame += cycles as i32;
         #[cfg(feature = "gb_dot_counter")]
-        gb_total_dots.set(gb_total_dots.get() + cycles as u64);
+        GB_TOTAL_DOTS.set(GB_TOTAL_DOTS.get() + cycles as u64);
         // Lazy idle span: the first iteration of fifo_tick_slow's skip, hoisted.
         if m != 3 && (self.ppu.lcd_control & 0x80u8) != 0 {
             let target = self.fifo_skip_target(m);

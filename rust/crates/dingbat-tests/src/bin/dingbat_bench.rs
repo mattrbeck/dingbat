@@ -13,7 +13,7 @@
 
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lcd_response::{LcdResponse, parse_panel};
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gb;
 use dingbat_core::gb::Gb;
 use dingbat_core::gba;
@@ -376,7 +376,7 @@ fn state_hash(payload: &[u8]) -> u64 {
 }
 
 fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) {
-    let test_out = new_test_output();
+    let test_out = TestOutput::default();
     // DINGBAT_BENCH_BIOS points at a real BIOS image; default is HLE
     let bios = get_env("DINGBAT_BENCH_BIOS", "");
     let mut emu = match gba::new_gba(&bios, rom_path, false, bios.len() == 0, false) {
@@ -560,7 +560,7 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
 }
 
 fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) {
-    let test_out = new_test_output();
+    let test_out = TestOutput::default();
     // DINGBAT_BENCH_RTC_EPOCH freezes an MBC3/HuC3/TAMA5 clock, as on the GBA
     // path, so a cartridge clock cannot make two runs differ.
     if get_env("DINGBAT_BENCH_RTC_EPOCH", "").len() > 0 {

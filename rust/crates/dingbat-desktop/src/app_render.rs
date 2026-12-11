@@ -196,9 +196,9 @@ pub fn render_game(app: &mut App) {
         // filter_mode carries only the smoothing filters; grid and subpixel are
         // separate stages.
         let vf = app.cfg.video_filter;
-        app.look.lcd_grid = vf == vfGrid;
-        app.look.subpixel = vf == vfSubpixel;
-        app.look.filter_mode = if vf == vfHq4x || vf == vfXbr { vf.ord() } else { 0 };
+        app.look.lcd_grid = vf == VideoFilter::Grid;
+        app.look.subpixel = vf == VideoFilter::Subpixel;
+        app.look.filter_mode = if vf == VideoFilter::Hq4x || vf == VideoFilter::Xbr { vf.ord() } else { 0 };
         app.look.dmg_remap = dmg_shades_on(app);
         for (i, &c) in DMG_SHADES.iter().enumerate() {
             app.look.dmg_pal[i * 3] = (c >> 16) as f32 / 255.0;

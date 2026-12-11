@@ -28,7 +28,7 @@ pub fn match_str(t: StorageType) -> &'static [u8] {
     }
 }
 
-pub fn storage_bytes(t: StorageType) -> isize {
+pub fn storage_bytes(t: StorageType) -> usize {
     match t {
         stEEPROM => 0, // handled by EEPROM class
         stSRAM => 0x08000,

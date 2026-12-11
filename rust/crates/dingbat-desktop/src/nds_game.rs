@@ -17,12 +17,12 @@ use crate::game_load::ROM_EXTS;
 use crate::game_load::nimos::{change_file_ext, extract_filename, file_exists, parent_dir, split_file};
 use dingbat_core::common::atomicfile::write_file_atomic;
 #[cfg(not(feature = "test_harness"))]
-use dingbat_core::common::audio_out::{audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait, sfF32};
+use dingbat_core::common::audio_out::{SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait};
 use dingbat_core::common::input::{DsInput, Input};
 use dingbat_core::common::serialize::{
-    last_state_error, pack_state, set_last_state_error, set_last_state_reject_kind, srkNoFile, srkNone,
+    StateRejectKind, last_state_error, pack_state, set_last_state_error, set_last_state_reject_kind,
 };
-use dingbat_core::common::timestretch::{TimeStretch, new_time_stretch};
+use dingbat_core::common::timestretch::TimeStretch;
 use dingbat_core::nds::NdsButton::{self, *};
 use dingbat_core::nds::{Nds, backup, boot, gpu, nds, savestate, spu};
 
@@ -244,7 +244,7 @@ pub fn build_nds(rom_path: &str, paths: &NdsPaths) -> BuiltNds {
         read_bytes(&paths.bios7),
         firmware,
         false,
-        dingbat_core::nds::nbDirect,
+        dingbat_core::nds::NdsBoot::Direct,
     );
     let mut g = NdsGame {
         core,
@@ -407,16 +407,16 @@ pub fn save_state_file(g: &mut NdsGame, path: &str) -> bool {
 /// says why). The lid stays where the player has it, not the state's.
 pub fn load_state_file(g: &mut NdsGame, path: &str) -> bool {
     set_last_state_error("");
-    set_last_state_reject_kind(srkNone);
+    set_last_state_reject_kind(StateRejectKind::None);
     if !file_exists(path) {
-        set_last_state_reject_kind(srkNoFile);
+        set_last_state_reject_kind(StateRejectKind::NoFile);
         set_last_state_error(&("no file at ".to_string() + path));
         return false;
     }
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(e) => {
-            set_last_state_reject_kind(srkNoFile);
+            set_last_state_reject_kind(StateRejectKind::NoFile);
             set_last_state_error(&e.to_string());
             return false;
         }
@@ -540,7 +540,7 @@ const NDS_SYNC_BACKSTOP_BYTES: u32 = 4096u32 * 8;
 pub fn open_audio(g: &mut NdsGame) {
     #[cfg(not(feature = "test_harness"))]
     {
-        if !audio_open(sfF32, NDS_AUDIO_RATE, true) {
+        if !audio_open(SampleFormat::F32, NDS_AUDIO_RATE, true) {
             eprintln!("Warning: DS failed to open audio device");
         }
     }
@@ -591,7 +591,7 @@ pub fn queue_audio(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bo
             // WSOLA: every frame in, exactly half as many out over time.
             if !g.stretch_on {
                 if g.stretch.is_none() {
-                    g.stretch = Some(new_time_stretch());
+                    g.stretch = Some(TimeStretch::new());
                 } else {
                     g.stretch.as_mut().unwrap().reset();
                 }

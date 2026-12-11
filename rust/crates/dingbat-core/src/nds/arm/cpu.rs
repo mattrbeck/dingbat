@@ -37,7 +37,7 @@ pub fn bank_of(mode: u32) -> usize {
 
 pub fn new_arm_cpu(base_cycles: i64) -> ArmCpu {
     let mut result = ArmCpu { base_cycles, ..ArmCpu::default() };
-    result.cpsr = (mSVC as u32) | FLAG_I | FLAG_F;
+    result.cpsr = (CpuMode::Svc as u32) | FLAG_I | FLAG_F;
     result
 }
 
@@ -65,14 +65,14 @@ impl ArmCpu {
         self.wl_bump += 1;
         let ob = bank_of(old_mode);
         let nb = bank_of(nm);
-        if old_mode == (mFIQ as u32) || nm == (mFIQ as u32) {
-            if old_mode == (mFIQ as u32) {
+        if old_mode == (CpuMode::Fiq as u32) || nm == (CpuMode::Fiq as u32) {
+            if old_mode == (CpuMode::Fiq as u32) {
                 for i in 0..5 {
                     self.fiq_r8_12[i] = self.r[8 + i];
                     self.r[8 + i] = self.usr_r8_12[i];
                 }
             }
-            if nm == (mFIQ as u32) {
+            if nm == (CpuMode::Fiq as u32) {
                 for i in 0..5 {
                     self.usr_r8_12[i] = self.r[8 + i];
                     self.r[8 + i] = self.fiq_r8_12[i];
@@ -142,7 +142,7 @@ impl ArmCpu {
         self.spsr = old;
         self.r[14] = lr;
         self.cpsr = (self.cpsr & !FLAG_T) | FLAG_I;
-        if mode == mFIQ {
+        if mode == CpuMode::Fiq {
             self.cpsr |= FLAG_F;
         }
         self.next_pc = self.vector_base + vector;
@@ -165,7 +165,7 @@ impl ArmCpu {
         }
         self.count_exc();
         let lr = self.next_pc;
-        self.exception(mUND, 0x04, lr);
+        self.exception(CpuMode::Und, 0x04, lr);
     }
 }
 
@@ -179,7 +179,7 @@ impl Nds {
         }
         let cpu = B::cpu(self);
         let lr = cpu.next_pc;
-        cpu.exception(mSVC, 0x08, lr);
+        cpu.exception(CpuMode::Svc, 0x08, lr);
     }
 }
 
@@ -474,7 +474,7 @@ impl ArmCpu {
                 self.spsr = (self.spsr & !mask) | (value & mask);
             }
         } else {
-            if self.mode() == (mUSR as u32) {
+            if self.mode() == (CpuMode::Usr as u32) {
                 mask &= 0xFF00_0000u32;
             }
             mask &= !FLAG_T;
@@ -780,8 +780,8 @@ impl Nds {
         if user_bank {
             let cpu = B::cpu(self);
             old_mode = cpu.mode();
-            cpu.switch_mode(mUSR as u32);
-            cpu.bank_xfer = old_mode != (mUSR as u32);
+            cpu.switch_mode(CpuMode::Usr as u32);
+            cpu.bank_xfer = old_mode != (CpuMode::Usr as u32);
         }
         let mut a = start;
         if load {
@@ -1053,7 +1053,7 @@ impl Nds {
                             } else if (ki & 0x0FF0_00F0u32) == 0x0120_0070u32 {
                                 let cpu = B::cpu(self);
                                 let lr = cpu.cur_pc + 4;
-                                cpu.exception(mABT, 0x0C, lr); // BKPT: prefetch abort
+                                cpu.exception(CpuMode::Abt, 0x0C, lr); // BKPT: prefetch abort
                             } else if (ki & 0x0F90_0090u32) == 0x0100_0080u32 {
                                 B::cpu(self).arm_signed_mul16(ki);
                             } else {
@@ -1463,7 +1463,7 @@ impl Nds {
                     let cpu = B::cpu(self);
                     if B::ARMV5 {
                         let lr = cpu.cur_pc + 4;
-                        cpu.exception(mABT, 0x0C, lr); // BKPT
+                        cpu.exception(CpuMode::Abt, 0x0C, lr); // BKPT
                     } else {
                         cpu.undefined_instr();
                     }
@@ -1622,9 +1622,9 @@ impl ArmCpu {
         // access the data abort after it (lr = opcode + 8).
         self.count_exc();
         if self.abort == ABORT_PREFETCH {
-            self.exception(mABT, 0x0C, a + 4);
+            self.exception(CpuMode::Abt, 0x0C, a + 4);
         } else {
-            self.exception(mABT, 0x10, a + 8);
+            self.exception(CpuMode::Abt, 0x10, a + 8);
         }
         self.abort = 0;
     }
@@ -1686,7 +1686,7 @@ impl Nds {
         if B::irq_line(self) && (B::cpu(self).cpsr & FLAG_I) == 0 {
             let cpu = B::cpu(self);
             let lr = cpu.next_pc + 4;
-            cpu.exception(mIRQ, 0x18, lr);
+            cpu.exception(CpuMode::Irq, 0x18, lr);
         }
         self.exec_one::<B, true>();
     }
@@ -1851,7 +1851,7 @@ impl Nds {
                 if B::irq_line(self) && (B::cpu(self).cpsr & FLAG_I) == 0 {
                     let cpu = B::cpu(self);
                     let lr = cpu.next_pc + 4;
-                    cpu.exception(mIRQ, 0x18, lr);
+                    cpu.exception(CpuMode::Irq, 0x18, lr);
                 }
             }
             self.exec_one::<B, false>();

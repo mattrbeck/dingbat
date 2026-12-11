@@ -79,7 +79,7 @@ pub fn key_released(w: &mut KeybindingsWidget, keycode: i32) {
         } else {
             w.selection = None;
             if w.show_ds {
-                w.ds_selection = Some(DsInput::dsX);
+                w.ds_selection = Some(DsInput::X);
             }
         }
     } else if w.ds_selection.is_some() {
@@ -95,7 +95,7 @@ pub fn key_released(w: &mut KeybindingsWidget, keycode: i32) {
             w.ds_editing.remove(&old_key);
         }
         w.ds_editing.insert(keycode, sel);
-        w.ds_selection = if sel < DsInput::dsY { DsInput::from_ord(sel.ord() + 1) } else { None };
+        w.ds_selection = if sel < DsInput::Y { DsInput::from_ord(sel.ord() + 1) } else { None };
     }
 }
 
@@ -151,7 +151,7 @@ pub fn render_keybindings_widget(w: &mut KeybindingsWidget) {
         if selected {
             igPushStyleColor_Vec4(ImGuiCol_Button as i32, w.hovered_col);
         }
-        if igButton(&(btn_text + "##" + input_str(inp)), btn_size) {
+        if igButton(&(btn_text + "##" + inp.name()), btn_size) {
             w.selection = Some(inp);
             w.ds_selection = None;
         }
@@ -159,7 +159,7 @@ pub fn render_keybindings_widget(w: &mut KeybindingsWidget) {
             igPopStyleColor(1);
         }
         igSameLine(0.0, -1.0);
-        igText(input_str(inp));
+        igText(inp.name());
     }
 
     if !w.show_ds {
@@ -177,7 +177,7 @@ pub fn render_keybindings_widget(w: &mut KeybindingsWidget) {
         if selected {
             igPushStyleColor_Vec4(ImGuiCol_Button as i32, w.hovered_col);
         }
-        if igButton(&(key_label(keycode) + "##ds" + ds_input_str(inp)), btn_size) {
+        if igButton(&(key_label(keycode) + "##ds" + inp.name()), btn_size) {
             w.ds_selection = Some(inp);
             w.selection = None;
         }
@@ -185,7 +185,7 @@ pub fn render_keybindings_widget(w: &mut KeybindingsWidget) {
             igPopStyleColor(1);
         }
         igSameLine(0.0, -1.0);
-        igText(&(ds_input_str(inp).to_ascii_uppercase() + " (DS)"));
+        igText(&(inp.name().to_ascii_uppercase() + " (DS)"));
     }
     igTextDisabled("X and Y count only in DS games, where they come before");
     igTextDisabled("the keys above.");

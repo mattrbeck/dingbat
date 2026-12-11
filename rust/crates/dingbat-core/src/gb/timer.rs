@@ -51,9 +51,9 @@ impl Gb {
     pub fn skip_boot_timer(&mut self) {
         let native = self.cgb_flag != CgbFlag::None;
         self.timer.tdiv = match self.boot_model {
-            bmDmg0 => 0x182Cu16,
-            bmDmgABC | bmMgb => 0xABC8u16,
-            bmSgb | bmSgb2 => {
+            GbBootModel::Dmg0 => 0x182Cu16,
+            GbBootModel::DmgAbc | GbBootModel::Mgb => 0xABC8u16,
+            GbBootModel::Sgb | GbBootModel::Sgb2 => {
                 let mut bits: isize = 0;
                 for i in 0x100..0x150 {
                     if i < self.cartridge.rom.len() {
@@ -62,11 +62,13 @@ impl Gb {
                 }
                 (0xD85C - 4 * (bits - 273)) as u16
             }
-            bmCgb0 => 0x2880u16,
-            bmAgb => 0x2678u16,
-            bmCgbABCDE => ((if native { 0x1E9C } else { 0x2678 }) + cgb_boot_header_t(&self.cartridge.rom)) as u16,
+            GbBootModel::Cgb0 => 0x2880u16,
+            GbBootModel::Agb => 0x2678u16,
+            GbBootModel::CgbAbcde => {
+                ((if native { 0x1E9C } else { 0x2678 }) + cgb_boot_header_t(&self.cartridge.rom)) as u16
+            }
         };
-        if self.boot_model == bmCgbABCDE {
+        if self.boot_model == GbBootModel::CgbAbcde {
             self.apu.frame_sequencer_stage = (self.apu.frame_sequencer_stage + self.timer.tdiv as isize / 8192) & 7;
             self.apu.first_half_of_length_period = (self.apu.frame_sequencer_stage & 1) == 1;
         }
@@ -222,9 +224,9 @@ impl Gb {
                 if apu_before == 1 {
                     self.tick_frame_sequencer();
                 }
-                self.scheduler.clear(etAPUFrameSeq);
+                self.scheduler.clear(EventType::ApuFrameSeq);
                 let phase = self.apu_div_phase();
-                self.scheduler.schedule(phase, etAPUFrameSeq);
+                self.scheduler.schedule(phase, EventType::ApuFrameSeq);
                 self.timer_check_edge(true);
                 if self.serial.shifting {
                     self.serial_div_write_edge(old_tdiv);
@@ -298,9 +300,9 @@ impl Gb {
         if apu_slow {
             self.tick_frame_sequencer();
         }
-        self.scheduler.clear(etAPUFrameSeq);
+        self.scheduler.clear(EventType::ApuFrameSeq);
         let phase = self.apu_div_phase();
-        self.scheduler.schedule(phase, etAPUFrameSeq);
+        self.scheduler.schedule(phase, EventType::ApuFrameSeq);
         self.timer_check_edge(SPSW_DIV_RESET_RELOAD_LATE == 0);
         if self.serial.shifting {
             self.serial_div_write_edge(old_tdiv);

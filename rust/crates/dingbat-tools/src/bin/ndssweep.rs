@@ -324,7 +324,7 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
     create_dir(outdir);
     let presses = parse_presses(press);
     let t0 = Instant::now();
-    let mut n = load_nds(rom, bios, nbDirect);
+    let mut n = load_nds(rom, bios, NdsBoot::Direct);
     let mut audio: Vec<f32> = Vec::new();
     let mut prev_hash = (0u64, 0u64);
     let mut changed: isize = 0;

@@ -166,7 +166,7 @@ pub const PSG_SEQ_SKIP: isize = 8;
 pub const PSG_SEQ_FIRST: isize = 9;
 
 pub fn psg_fs_next_edge_in(gba: &mut Gba) -> isize {
-    (gba.scheduler.pending_at(etAPUFrameSeq) - gba.scheduler.cycles) as isize
+    (gba.scheduler.pending_at(EventType::ApuFrameSeq) - gba.scheduler.cycles) as isize
 }
 
 pub fn psg_fs_next_stage(gba: &mut Gba) -> isize {

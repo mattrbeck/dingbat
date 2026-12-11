@@ -101,8 +101,8 @@ impl Gba {
     #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_apu(&mut self) -> APU {
         let mut result = APU::default();
-        result.soundcnt_l = SOUNDCNT_L(0);
-        result.soundcnt_h = SOUNDCNT_H(0);
+        result.soundcnt_l = SoundcntL(0);
+        result.soundcnt_h = SoundcntH(0);
         result.sound_enabled = false;
         result.soundbias = SOUNDBIAS(0x200u16);
         result.buffer_pos = 0;
@@ -113,10 +113,10 @@ impl Gba {
         result.channel_mask = [true, true, true, true, true, true];
         result.master_volume_factor = 256;
         result.buffer = vec![0i16; APU_BUFFER_SIZE];
-        result.channel1 = new_psg_square_sweep();
-        result.channel2 = new_psg_square();
-        result.channel3 = new_psg_wave(2);
-        result.channel4 = new_psg_noise();
+        result.channel1 = PsgSweepSquare::new();
+        result.channel2 = PsgSquare::new();
+        result.channel3 = PsgWave::new(2);
+        result.channel4 = PsgNoise::new();
         result.dma_channels = self.new_dma_channels();
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -132,7 +132,7 @@ impl Gba {
         }
         #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
         {
-            if audio_open(sfS16, APU_SAMPLE_RATE, true) {
+            if audio_open(SampleFormat::S16, APU_SAMPLE_RATE, true) {
                 result.owns_audio = true;
             } else {
                 eprintln!("Warning: failed to open audio device");
@@ -177,7 +177,7 @@ impl Gba {
         let apu = &mut self.apu;
         if !apu.stretch_engaged {
             match apu.stretch.as_mut() {
-                None => apu.stretch = Some(Box::new(new_time_stretch())),
+                None => apu.stretch = Some(Box::new(TimeStretch::new())),
                 Some(s) => s.reset(),
             }
             apu.stretch_engaged = true;
@@ -295,7 +295,7 @@ impl Gba {
         if self.apu.frame_sequencer_stage == PSG_SEQ_SKIP {
             self.apu.frame_sequencer_stage = 0;
             self.apu.first_half_of_length_period = false;
-            self.scheduler.schedule(FRAME_SEQ_PERIOD, etAPUFrameSeq);
+            self.scheduler.schedule(FRAME_SEQ_PERIOD, EventType::ApuFrameSeq);
             return;
         }
         if self.apu.frame_sequencer_stage == PSG_SEQ_FIRST {
@@ -305,7 +305,7 @@ impl Gba {
             self.apu.channel1.s0_slow = false;
         }
         psg_seq_step(self);
-        self.scheduler.schedule(FRAME_SEQ_PERIOD, etAPUFrameSeq);
+        self.scheduler.schedule(FRAME_SEQ_PERIOD, EventType::ApuFrameSeq);
     }
 
     #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
@@ -402,7 +402,7 @@ impl Gba {
                     self.queue_frame(0, 0);
                 }
             }
-            self.scheduler.schedule(APU_SAMPLE_PERIOD, etAPUSample);
+            self.scheduler.schedule(APU_SAMPLE_PERIOD, EventType::ApuSample);
             return;
         }
         const OBS: u32 = APU_SAMPLE_PERIOD as u32;
@@ -466,7 +466,7 @@ impl Gba {
                 || mp2k_watch
                 || (self.gs_bon.is_some() && self.gs_bon_ref().engaged)
             {
-                realDmaCapture.with(|c| {
+                REAL_DMA_CAPTURE.with(|c| {
                     let mut c = c.borrow_mut();
                     c.push(raw_dma_a);
                     c.push(raw_dma_b);
@@ -488,7 +488,7 @@ impl Gba {
                 #[cfg(feature = "mp2kwav")]
                 {
                     // The capture reflects what is actually emitted
-                    mp2kWavCapture.with(|c| {
+                    MP2K_WAV_CAPTURE.with(|c| {
                         let mut c = c.borrow_mut();
                         if c.len() >= 2 {
                             let n = c.len();
@@ -514,7 +514,7 @@ impl Gba {
             #[cfg(feature = "mp2kwav")]
             {
                 // The capture reflects what is actually emitted (the real stream)
-                mp2kWavCapture.with(|c| {
+                MP2K_WAV_CAPTURE.with(|c| {
                     let mut c = c.borrow_mut();
                     if c.len() >= 2 {
                         let n = c.len();
@@ -523,8 +523,7 @@ impl Gba {
                     }
                 });
             }
-        } else if self.mp2k_hle && self.gs_bon.is_some() && self.gs_bon_ref().engaged {
-            let (hl, hr) = self.gs_render_sample();
+        } else if let Some((hl, hr)) = self.bon_sample() {
             raw_dma_a = hl;
             raw_dma_b = hr;
         }
@@ -604,7 +603,7 @@ impl Gba {
             }
             self.queue_frame(out_l, out_r);
         }
-        self.scheduler.schedule(APU_SAMPLE_PERIOD, etAPUSample);
+        self.scheduler.schedule(APU_SAMPLE_PERIOD, EventType::ApuSample);
     }
 
     pub fn gba_psg_read(&mut self, address: u32) -> u8 {
@@ -682,13 +681,13 @@ impl Gba {
         } else {
             match io_addr {
                 0x80 => {
-                    self.apu.soundcnt_l = SOUNDCNT_L((self.apu.soundcnt_l.0 & 0xFF00u16) | ((value as u16) & 0x77u16));
+                    self.apu.soundcnt_l = SoundcntL((self.apu.soundcnt_l.0 & 0xFF00u16) | ((value as u16) & 0x77u16));
                 }
                 0x81 => {
-                    self.apu.soundcnt_l = SOUNDCNT_L((self.apu.soundcnt_l.0 & 0x00FFu16) | ((value as u16) << 8));
+                    self.apu.soundcnt_l = SoundcntL((self.apu.soundcnt_l.0 & 0x00FFu16) | ((value as u16) << 8));
                 }
                 0x82 => {
-                    self.apu.soundcnt_h = SOUNDCNT_H((self.apu.soundcnt_h.0 & 0xFF00u16) | ((value as u16) & 0x0Fu16));
+                    self.apu.soundcnt_h = SoundcntH((self.apu.soundcnt_h.0 & 0xFF00u16) | ((value as u16) & 0x0Fu16));
                 }
                 0x83 => {
                     if bit(value, 3) {
@@ -698,7 +697,7 @@ impl Gba {
                         self.fifo_reset(1, true);
                     }
                     self.apu.soundcnt_h =
-                        SOUNDCNT_H((self.apu.soundcnt_h.0 & 0x00FFu16) | (((value as u16) & 0x77u16) << 8));
+                        SoundcntH((self.apu.soundcnt_h.0 & 0x00FFu16) | (((value as u16) & 0x77u16) << 8));
                 }
                 0x84 => {
                     if (value & 0x80) == 0 && self.apu.sound_enabled {
@@ -730,12 +729,12 @@ impl Gba {
                         self.apu.channel1.sweep_armed = true;
                         self.apu.channel1.s0_slow = true;
                         self.apu.channel1.s0_after_shift = 0;
-                        let e = self.scheduler.pending_at(etAPUFrameSeq);
+                        let e = self.scheduler.pending_at(EventType::ApuFrameSeq);
                         let move_ = (anchor + PSG_SEQ_GRID as CycleCount - e) & 15;
                         if move_ != 0 {
-                            self.scheduler.clear(etAPUFrameSeq);
+                            self.scheduler.clear(EventType::ApuFrameSeq);
                             let c = (e + move_ - self.scheduler.cycles) as isize;
-                            self.scheduler.schedule(c, etAPUFrameSeq);
+                            self.scheduler.schedule(c, EventType::ApuFrameSeq);
                         }
                         let to_edge = e + move_ - self.scheduler.cycles;
                         let skip = to_edge < (FRAME_SEQ_PERIOD / 2) as CycleCount;

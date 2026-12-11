@@ -53,14 +53,14 @@ fn main() {
         }
         emu.step_frame();
         frames += 1;
-        let now = gb_total_dots.get() as isize;
+        let now = GB_TOTAL_DOTS.get() as isize;
         if frames <= skip {
             base = now;
             prev = now;
             wprev = now;
-            n0 = gb_frame_normal.get();
-            o0 = gb_frame_lcd_off.get();
-            e0 = gb_frame_lcd_on.get();
+            n0 = GB_FRAME_NORMAL.get();
+            o0 = GB_FRAME_LCD_OFF.get();
+            e0 = GB_FRAME_LCD_ON.get();
             continue;
         }
         counted += 1;
@@ -85,7 +85,7 @@ fn main() {
             wframes = 0;
         }
     }
-    let dots = gb_total_dots.get() as isize - base;
+    let dots = GB_TOTAL_DOTS.get() as isize - base;
     let secs = dots as f64 / 4194304.0;
     println!(
         "emu=dingbat rom={} frames={} dots={} secs={} fps={}",
@@ -98,9 +98,9 @@ fn main() {
     println!("  per-frame dots: min={} max={} mean={}", mind, maxd, fmt_dec(dots as f64 / counted as f64, 1));
     println!(
         "  pushes: normal={} lcd_off={} lcd_on_catchup={}",
-        gb_frame_normal.get() - n0,
-        gb_frame_lcd_off.get() - o0,
-        gb_frame_lcd_on.get() - e0
+        GB_FRAME_NORMAL.get() - n0,
+        GB_FRAME_LCD_OFF.get() - o0,
+        GB_FRAME_LCD_ON.get() - e0
     );
     let mut s = "  hist(kdots):".to_string();
     for (i, &c) in hist.iter().enumerate() {

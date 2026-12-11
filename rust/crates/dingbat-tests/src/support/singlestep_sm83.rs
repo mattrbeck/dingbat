@@ -2,7 +2,7 @@
 //! SM83 (singlestep_test drives it). The CPU runs in a real GB built from a
 //! blank ROM-only cart; only the bus is replaced (feature `cpu_testbus`:
 //! mem_read/mem_write still tick their M-cycle and then hand the access to
-//! the flat 64 KB array here, gb.rs `gb_testbus_read`).
+//! the flat 64 KB array here, gb.rs `GB_TESTBUS_READ`).
 //!
 //! PORT: std/json -> the small reader at the bottom (`JsonNode`, `parse_file`).
 //! PORT: the `gbref` global is the hooks' `gb` parameter (gb.rs).
@@ -68,10 +68,10 @@ fn die(msg: &str) -> ! {
 }
 
 pub fn new_test_gb(scratch: &str) -> Box<Gb> {
-    gb_testbus_read.with(|h| h.set(Some(tb_read)));
-    gb_testbus_write.with(|h| h.set(Some(tb_write)));
+    GB_TESTBUS_READ.with(|h| h.set(Some(tb_read)));
+    GB_TESTBUS_WRITE.with(|h| h.set(Some(tb_write)));
     let mut result = new_gb("", &blank_rom(scratch), true, false, false, false).unwrap_or_else(|e| die(&e.to_string()));
-    result.test_output = Some(Box::new(new_test_output()));
+    result.test_output = Some(Box::new(TestOutput::default()));
     result.post_init();
     result
 }
@@ -106,7 +106,7 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
     gb.cpu.halt_bug = false;
     gb.cpu.cached_hl = -1;
     gb.cpu.wl_edge = false;
-    gb.scheduler.clear(etIME);
+    gb.scheduler.clear(EventType::Ime);
     gb.cpu.af = (reg(ini, "a") << 8 | reg(ini, "f")) as u16;
     gb.cpu.bc = (reg(ini, "b") << 8 | reg(ini, "c")) as u16;
     gb.cpu.de = (reg(ini, "d") << 8 | reg(ini, "e")) as u16;
@@ -138,7 +138,7 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
     chk("pc", gb.cpu.pc as isize, reg(fin, "pc"));
     chk("ime", gb.cpu.ime as isize, reg(fin, "ime"));
     let ei_want = if fin.has_key("ei") { reg(fin, "ei") } else { 0 };
-    chk("ei", gb.scheduler.has_event(etIME) as isize, ei_want);
+    chk("ei", gb.scheduler.has_event(EventType::Ime) as isize, ei_want);
     for cell in fin["ram"].elems() {
         let got = mem.with_borrow(|m| m[cell[0].get_int() as usize]) as isize;
         chk(&format!("[{:04X}]", cell[0].get_int()), got, cell[1].get_int());

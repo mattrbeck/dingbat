@@ -23,7 +23,7 @@ use std::time::Instant;
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lz4::{lz4_compress, lz4_decompress};
 use dingbat_core::common::rewind::REWIND_INTERVAL;
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gb::Gb;
 use dingbat_core::gba::Gba;
 
@@ -370,7 +370,7 @@ fn main() {
     let mut gb_emu: Option<Box<Gb>> = None;
     if is_gb {
         let mut g = dingbat_core::gb::new_gb("", &rom, true, false, false, false).unwrap();
-        g.test_output = Some(Box::new(new_test_output()));
+        g.test_output = Some(Box::new(TestOutput::default()));
         g.post_init();
         if state_path.len() > 0 && !g.load_state_bytes(&std::fs::read(&state_path).unwrap()) {
             println!("state REJECTED: {}", state_path);
@@ -379,7 +379,7 @@ fn main() {
         gb_emu = Some(g);
     } else {
         let mut g = dingbat_core::gba::new_gba("", &rom, false, true, false).unwrap();
-        g.test_output = Some(Box::new(new_test_output()));
+        g.test_output = Some(Box::new(TestOutput::default()));
         g.post_init().unwrap();
         if state_path.len() > 0 && !g.load_state_bytes(&std::fs::read(&state_path).unwrap()) {
             println!("state REJECTED: {}", state_path);

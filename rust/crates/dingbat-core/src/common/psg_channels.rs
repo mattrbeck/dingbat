@@ -1,7 +1,7 @@
 //! Port of `src/dingbat/common/psg_channels.nim`: the PSG's four channels,
 //! which the Nim `include`s into both cores after each defines its hooks.
 //!
-//! PORT: the hooks are the `PsgHost` trait (one method per Nim template, same
+//! The hooks are the `PsgHost` trait (one method per Nim template, same
 //! names); `when PSG_AGB` is `if H::PSG_AGB`. A proc that took a channel AND
 //! the host takes the host first and reaches the channel through it each
 //! time: `which: PsgChSel` where one proc serves several channels, nothing
@@ -93,7 +93,7 @@ pub trait PsgHost {
     fn psg_trigger_pickup(&mut self) -> CycleCount {
         unreachable!()
     }
-    fn psg_edge_at(&mut self, t: CycleCount) -> CycleCount {
+    fn psg_edge_at(&mut self, _t: CycleCount) -> CycleCount {
         unreachable!()
     }
     fn gb_apu_edge_before(&mut self) -> CycleCount {
@@ -101,7 +101,7 @@ pub trait PsgHost {
     }
 
     // GBA only (used under `when PSG_AGB`).
-    fn ch1_s0_kill_at(&mut self, t: CycleCount, slow: bool, anchor: u8, after: u8) -> CycleCount {
+    fn ch1_s0_kill_at(&mut self, _t: CycleCount, _slow: bool, _anchor: u8, _after: u8) -> CycleCount {
         unreachable!()
     }
 
@@ -139,7 +139,7 @@ pub trait PsgHost {
 // ---- Timing ----
 
 impl PsgChannel {
-    // PORT: template over the channel; reads only `arm_delay`.
+    // Reads only `arm_delay` of the channel.
     #[inline(always)]
     pub fn psg_steps_due<H: PsgHost>(
         &self,
@@ -151,7 +151,7 @@ impl PsgChannel {
         if H::PSG_AGB {
             let m = d / period;
             let mut s = m + 1;
-            if (d % period) == 0 {
+            if d.is_multiple_of(period) {
                 let arm = if m == 0 { self.arm_delay } else { period as u32 };
                 if arm > observer_period {
                     s -= 1;
@@ -160,7 +160,7 @@ impl PsgChannel {
             s
         } else {
             let mut s = d / period + 1;
-            if ticks > observer_period && (d % period) == 0 {
+            if ticks > observer_period && d.is_multiple_of(period) {
                 s -= 1;
             }
             s
@@ -212,7 +212,7 @@ pub fn psg_trigger_length<H: PsgHost>(h: &mut H, which: PsgChSel, max_len: isize
 // ---- Envelope ----
 
 impl PsgEnvChannel {
-    // PORT: host-free in Nim but for its `when PSG_AGB`: generic over H for that.
+    // Generic over H only for H::PSG_AGB.
     pub fn write_nrx2<H: PsgHost>(&mut self, value: u8) {
         let new_add_mode = (value & 0x08) != 0;
         let new_period = value & 0x07;
@@ -234,7 +234,7 @@ impl PsgEnvChannel {
             if new_add_mode != self.envelope_add_mode {
                 self.current_volume = 0x10u8 - self.current_volume;
             }
-            self.current_volume = self.current_volume & 0x0F;
+            self.current_volume &= 0x0F;
         }
         if self.enabled && self.period == 0 && new_period != 0 {
             self.env_extra_tick = 1;
@@ -256,10 +256,8 @@ pub fn psg_env_trigger_extra<H: PsgHost>(h: &mut H) -> isize {
     if stage == 7 {
         return 1;
     }
-    if !H::PSG_AGB {
-        if ENV_TRIGGER_LEAD_T != 0 && stage == 6 && h.psg_fs_next_edge_in() <= ENV_TRIGGER_LEAD_T {
-            return 1;
-        }
+    if !H::PSG_AGB && ENV_TRIGGER_LEAD_T != 0 && stage == 6 && h.psg_fs_next_edge_in() <= ENV_TRIGGER_LEAD_T {
+        return 1;
     }
     0
 }
@@ -294,8 +292,7 @@ impl PsgEnvChannel {
         }
     }
 
-    // PORT: the GB proc. The GBA's template of the same name is `volume_step`,
-    // called by name at its one use (psg_seq_step).
+    // The GB step; the GBA's is `volume_step`, called at its one use (psg_seq_step).
     pub fn psg_volume_step(&mut self) {
         if self.volume_envelope_timer > 0 {
             self.volume_envelope_timer -= 1;
@@ -356,7 +353,6 @@ pub fn sq_catchup_slow<H: PsgHost>(h: &mut H, which: PsgChSel, observer_period: 
     if steps == 0 {
         return;
     }
-    // PORT: dropped when defined(psgverify)
     let ch = h.psg_square(which);
     ch.wave_duty_position = (ch.wave_duty_position + (steps & 7) as isize) & 7;
     ch.sample_bit = PSG_DUTY[ch.duty as usize][ch.wave_duty_position as usize];
@@ -449,8 +445,7 @@ pub fn sq_starting<H: PsgHost>(h: &mut H, which: PsgChSel) -> bool {
 
 pub fn sq_trigger<H: PsgHost>(h: &mut H, which: PsgChSel, starting: bool) {
     let was_enabled = h.psg_square(which).enabled;
-    // PORT: `pickup` is declared inside `when not PSG_AGB`; hoisted so the
-    // later GB-only use type-checks in both instantiations.
+    // GB only; declared for both so the later GB-only use type-checks.
     let mut pickup: CycleCount = PSG_NO_STEP;
     if !H::PSG_AGB {
         pickup = h.psg_trigger_pickup();
@@ -789,7 +784,7 @@ pub fn ch1_trigger_sweep<H: PsgHost>(h: &mut H) {
             ch.s0_slow = false;
             let anchor = ch.s0_anchor;
             let u = ((h.psg_now() - anchor as CycleCount) as u32) & 15;
-            h.psg_ch1().s0_after_shift = if u >= 2 && u <= 5 { 2 } else { 1 };
+            h.psg_ch1().s0_after_shift = if (2..=5).contains(&u) { 2 } else { 1 };
         } else if ch.sweep_armed {
             let anchor = ch.s0_anchor;
             let after = ch.s0_after_shift;
@@ -873,7 +868,7 @@ pub fn ch2_catchup<H: PsgHost>(h: &mut H) {
 pub fn ch1_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
     match nr {
         NR10 => {
-            // PORT: read unconditionally; Nim declares these under `when not PSG_AGB`.
+            // Used on the GB only; read for both.
             let old_pace = h.psg_ch1().sweep_period;
             let old_negate = h.psg_ch1().negate;
             let old_shift = h.psg_ch1().shift;
@@ -985,14 +980,11 @@ pub fn ch3_catchup_slow<H: PsgHost>(h: &mut H, observer_period: u32) {
     if steps == 0 {
         return;
     }
-    // PORT: dropped when defined(psgverify)
     let ch = h.psg_ch3();
     let total = ch.wave_ram_position as CycleCount + steps;
     ch.wave_ram_position = (total & 31) as u8;
-    if H::PSG_AGB {
-        if ch.wave_ram_dimension && ((total >> 5) & 1) != 0 {
-            ch.wave_play_bank = ch.wave_play_bank ^ 1;
-        }
+    if H::PSG_AGB && ch.wave_ram_dimension && ((total >> 5) & 1) != 0 {
+        ch.wave_play_bank ^= 1;
     }
     ch.wave_fetched = true;
     ch.wave_ram_sample_buffer = ch.wave_ram[(ch.ch3_bank_base::<H>() + (ch.wave_ram_position / 2) as isize) as usize];
@@ -1004,11 +996,9 @@ pub fn ch3_catchup_slow<H: PsgHost>(h: &mut H, observer_period: u32) {
 
 #[inline]
 pub fn ch3_catchup_at<H: PsgHost>(h: &mut H, observer_period: u32) {
-    if !H::PSG_AGB {
-        if !h.psg_ch3().enabled {
-            h.psg_ch3().next_step = PSG_NO_STEP;
-            return;
-        }
+    if !H::PSG_AGB && !h.psg_ch3().enabled {
+        h.psg_ch3().next_step = PSG_NO_STEP;
+        return;
     }
     let ns = h.psg_ch3().next_step;
     if ns > h.psg_now() {
@@ -1095,14 +1085,12 @@ pub fn ch3_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
     match nr {
         NR30 => {
             let dac_on = (val & 0x80) != 0;
-            if !H::PSG_AGB {
-                if !dac_on && h.psg_ch3().enabled && h.psg_cgb() && ch3_wave_fetching(h) {
-                    let ch = h.psg_ch3();
-                    ch.wave_ram_position = (ch.wave_ram_position + 1) & 31;
-                    let addr = h.psg_cpu_bus_addr();
-                    let ch = h.psg_ch3();
-                    ch.wave_ram_sample_buffer = ch.wave_ram[(addr & 0x0F) as usize];
-                }
+            if !H::PSG_AGB && !dac_on && h.psg_ch3().enabled && h.psg_cgb() && ch3_wave_fetching(h) {
+                let ch = h.psg_ch3();
+                ch.wave_ram_position = (ch.wave_ram_position + 1) & 31;
+                let addr = h.psg_cpu_bus_addr();
+                let ch = h.psg_ch3();
+                ch.wave_ram_sample_buffer = ch.wave_ram[(addr & 0x0F) as usize];
             }
             let ch = h.psg_ch3();
             ch.dac_enabled = dac_on;
@@ -1161,11 +1149,9 @@ pub fn ch3_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                         }
                     }
                 }
-                if !H::PSG_AGB {
-                    if in_flight && h.psg_cgb() {
-                        let ch = h.psg_ch3();
-                        ch.wave_ram_sample_buffer = ch.wave_ram[0];
-                    }
+                if !H::PSG_AGB && in_flight && h.psg_cgb() {
+                    let ch = h.psg_ch3();
+                    ch.wave_ram_sample_buffer = ch.wave_ram[0];
                 }
                 psg_trigger_length(h, Ch3, 0x100);
                 let now = h.psg_now();
@@ -1368,7 +1354,8 @@ pub fn ch4_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
             let old_inc = ch4_inc_period(h);
             let now = h.psg_now();
             let ch = h.psg_ch4();
-            let landed = ch.div_next != PSG_NO_STEP && ch.div_next <= now && (now - ch.div_next) % old_inc == 0;
+            let landed =
+                ch.div_next != PSG_NO_STEP && ch.div_next <= now && (now - ch.div_next).is_multiple_of(old_inc);
             ch4_advance_divisor(h);
             let ch = h.psg_ch4();
             let running = ch.div_next != PSG_NO_STEP;
@@ -1393,7 +1380,7 @@ pub fn ch4_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                 let ns = if h.psg_ch4().ch4_lfsr_frozen() { PSG_NO_STEP } else { ch4_next_shift(h) };
                 h.psg_ch4().next_step = ns;
                 if H::PSG_AGB {
-                    let v = (h.psg_ch4().ch4_timer() as u32) << h.psg_shl();
+                    let v = h.psg_ch4().ch4_timer() << h.psg_shl();
                     h.psg_ch4().arm_delay = v;
                 }
             }
@@ -1407,10 +1394,11 @@ pub fn ch4_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                 let inc = ch4_inc_period(h);
                 let prev_edge = h.psg_ch4().restart_edge;
                 let edge = ch4_restart_edge(h, was_running);
-                if edge == PSG_NO_STEP {
-                } else if was_running && h.psg_ch4().divisor_code == 0 && psg_noise_slow_restart(h, edge) {
-                } else if was_running && !H::PSG_AGB && ch4_held_start_pulse(h, prev_edge, edge) {
-                } else if was_running {
+                // No restart edge, or one of the two special restarts took it.
+                let handled = edge == PSG_NO_STEP
+                    || (was_running && h.psg_ch4().divisor_code == 0 && psg_noise_slow_restart(h, edge))
+                    || (was_running && !H::PSG_AGB && ch4_held_start_pulse(h, prev_edge, edge));
+                if !handled && was_running {
                     ch4_advance_divisor(h);
                     let held = if H::PSG_AGB { h.psg_ch4().div_counter == 0 } else { false };
                     let dc = h.psg_ch4().divisor_code;
@@ -1422,7 +1410,7 @@ pub fn ch4_write<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
                         ch.div_counter += (n & (0xFFFF as CycleCount)) as u16;
                     }
                     ch.div_next = first;
-                } else {
+                } else if !handled {
                     h.psg_ch4().div_counter = 0;
                     let dc = h.psg_ch4().divisor_code;
                     h.psg_ch4().div_next = psg_noise_first_inc(h, edge, inc, dc, true);
@@ -1488,13 +1476,7 @@ pub fn psg_read_bits<H: PsgHost>(h: &mut H, nr: isize) -> u8 {
             let ch = h.psg_ch4();
             (ch.clock_shift << 4) | (ch.width_mode << 3) | ch.divisor_code
         }
-        NR44 => {
-            if h.psg_ch4().length_enable {
-                0x40u8
-            } else {
-                0u8
-            }
-        }
+        NR44 if h.psg_ch4().length_enable => 0x40u8,
         _ => 0u8,
     }
 }
@@ -1511,9 +1493,8 @@ pub fn psg_write_reg<H: PsgHost>(h: &mut H, nr: isize, val: u8) {
 
 // ---- The frame sequencer's step ----
 
-// GB only. PORT: `apu: typeof(PsgHost().apu)` -> any `PsgApu`.
+// GB only.
 pub fn psg_env_glitch<A: PsgApu>(apu: &mut A, stage: isize) {
-    // PORT: the template `extra`, applied to channels 1, 2 and 4 in order.
     fn extra(ch: &mut PsgEnvChannel, stage: isize) {
         if ch.env_extra_tick != 0 {
             ch.env_extra_tick -= 1;
@@ -1538,9 +1519,8 @@ pub fn psg_env_step7<A: PsgApu>(apu: &mut A) {
     psg_env_glitch(apu, 7);
 }
 
-// PORT: Nim takes `apu` beside `h` because the GBA's first step runs inside
-// new_apu, before h.apu is set. Here the APU is always `h.psg_apu()`; the
-// GBA port must run that first step once the APU is in place.
+// The APU is `h.psg_apu()`: the GBA runs its first step once the APU is in
+// place (Nim's runs inside new_apu).
 pub fn psg_seq_step<H: PsgHost>(h: &mut H) {
     let stage = *h.psg_apu().psg_frame_sequencer_stage();
     *h.psg_apu().psg_first_half_of_length_period() = (stage & 1) == 0;
@@ -1558,18 +1538,15 @@ pub fn psg_seq_step<H: PsgHost>(h: &mut H) {
             h.psg_chan(Ch4).length_step();
             sweep_step(h);
         }
-        7 => {
-            if H::PSG_AGB {
-                h.psg_env(Ch1).volume_step();
-                h.psg_env(Ch2).volume_step();
-                h.psg_env(Ch4).volume_step();
-            }
+        7 if H::PSG_AGB => {
+            h.psg_env(Ch1).volume_step();
+            h.psg_env(Ch2).volume_step();
+            h.psg_env(Ch4).volume_step();
         }
         _ => {}
     }
     if H::PSG_AGB {
         if (*h.psg_apu().psg_frame_sequencer_stage() & 1) == 1 {
-            // PORT: the template `extra`, applied to channels 1, 2 and 4 in order.
             fn extra(ch: &mut PsgEnvChannel) {
                 if ch.env_extra_tick != 0 {
                     ch.env_extra_tick = 0;

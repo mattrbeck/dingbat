@@ -85,13 +85,13 @@ pub const CAPTURE_SIZE: [(usize, usize); 4] = [(128, 128), (256, 64), (256, 128)
 /// 3D and the CPU skipped it: all transparent.
 pub static NONE3D: [u32; 256] = [0; 256];
 
-/// Engine A's 3D line buffer, as its `line3d` selector names it (`l3None`
+/// Engine A's 3D line buffer, as its `line3d` selector names it (`Line3d::None`
 /// reads nothing: any buffer).
 macro_rules! line3d_a {
     ($n:ident) => {
         match $n.gpu.engine_a.line3d {
-            l3Gpu3d => &$n.gpu3d.line,
-            l3Sub => &$n.gpu.hd_sub,
+            Line3d::Gpu3d => &$n.gpu3d.line,
+            Line3d::Sub => &$n.gpu.hd_sub,
             _ => &NONE3D,
         }
     };
@@ -170,10 +170,9 @@ impl Nds {
 
 #[cfg(feature = "test_harness")]
 thread_local! {
-    /// Nim's `g.mmem_req` as tests/nds_2d_test.nim sets it (a DMA mode 4
+    /// Nim's `g.MMEM_REQ` as tests/nds_2d_test.nim sets it (a DMA mode 4
     /// stand-in); None = the machine's own, nds::mmem_request.
-    #[allow(non_upper_case_globals)] // dingbat-tests names it
-    pub static mmem_req: std::cell::Cell<Option<fn(&mut Nds) -> bool>> = const { std::cell::Cell::new(None) };
+    pub static MMEM_REQ: std::cell::Cell<Option<fn(&mut Nds) -> bool>> = const { std::cell::Cell::new(None) };
 }
 
 impl Nds {
@@ -181,7 +180,7 @@ impl Nds {
     fn gpu_mmem_request(&mut self) -> bool {
         #[cfg(feature = "test_harness")]
         {
-            if let Some(f) = mmem_req.with(|c| c.get()) {
+            if let Some(f) = MMEM_REQ.with(|c| c.get()) {
                 return f(self);
             }
         }
@@ -321,7 +320,7 @@ impl Nds {
                 | (if cap_line { 16u32 } else { 0u32 })
                 | (dm << 8);
             let painted = paint && {
-                let clear3d = self.gpu.engine_a.line3d == l3None3d;
+                let clear3d = self.gpu.engine_a.line3d == Line3d::None3d;
                 let l3 = line3d_a!(self);
                 let yu = y;
                 self.gpu.engine_a.gpu_paint_line(
@@ -824,13 +823,13 @@ impl Nds {
         {
             if self.gpu_skipping() {
                 self.gpu3d.touch_line(&mut self.gpu.vram, &mut self.sched, y);
-                self.gpu.engine_a.line3d = l3None3d;
+                self.gpu.engine_a.line3d = Line3d::None3d;
             } else {
                 self.gpu3d.render_line(&mut self.gpu.vram, &mut self.sched, y);
-                self.gpu.engine_a.line3d = l3Gpu3d;
+                self.gpu.engine_a.line3d = Line3d::Gpu3d;
             }
         } else {
-            self.gpu.engine_a.line3d = l3None;
+            self.gpu.engine_a.line3d = Line3d::None;
         }
         let need_gfx = cap
             && ((self.gpu.engine_a.dispcapcnt >> 29) & 3) != 1

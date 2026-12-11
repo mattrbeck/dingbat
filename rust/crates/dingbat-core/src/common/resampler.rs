@@ -1,7 +1,4 @@
 //! Port of `src/dingbat/common/resampler.nim`: cubic interpolation resampler.
-//!
-//! PORT: `set_freqs`/`reset`/`write` are methods (Nim calls them with method
-//! syntax, and `reset` would clash with TimeStretch's).
 
 use core::ops::{Add, Mul, Sub};
 
@@ -13,11 +10,11 @@ pub struct Resampler<T> {
     pub output: Vec<T>,
 }
 
-pub fn new_resampler<T: Default>() -> Resampler<T> {
-    let mut result = Resampler::<T> { data: Default::default(), ratio: 0.0, mu: 0.0, output: Vec::new() };
-    result.mu = 0.0;
-    result.ratio = 1.0;
-    result
+impl<T: Default> Resampler<T> {
+    /// A resampler at ratio 1 (the Default has ratio 0).
+    pub fn new() -> Self {
+        Resampler { data: Default::default(), ratio: 1.0, mu: 0.0, output: Vec::new() }
+    }
 }
 
 impl<T> Resampler<T>

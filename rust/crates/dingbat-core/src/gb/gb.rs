@@ -2,7 +2,7 @@
 
 use super::*;
 
-use crate::common::cheats::{MemHooks, cpGB, new_cheat_engine};
+use crate::common::cheats::{CheatEngine, CheatPlatform, MemHooks};
 
 // ==================== FETCHER ORDER ====================
 
@@ -305,22 +305,21 @@ pub const MINUTES_PER_DAY: isize = 60 * 24;
 
 /// Deterministic-RTC override for netplay: >= 0 freezes the clock at that
 /// unix second; -1 = real, free-running clock. Process-wide, as in Nim.
-#[allow(non_upper_case_globals)] // name used by dingbat-ios
-pub static gbRtcNowOverride: crate::common::host::SharedI64 = crate::common::host::SharedI64::new(-1);
+pub static GB_RTC_NOW_OVERRIDE: crate::common::host::SharedI64 = crate::common::host::SharedI64::new(-1);
 
 pub fn enable_deterministic_gb_rtc(epoch: i64) {
-    gbRtcNowOverride.set(epoch);
+    GB_RTC_NOW_OVERRIDE.set(epoch);
 }
 
 #[inline]
 pub fn gb_rtc_now() -> i64 {
-    let o = gbRtcNowOverride.get();
+    let o = GB_RTC_NOW_OVERRIDE.get();
     if o >= 0 { o } else { unix_now() }
 }
 
 #[inline]
 pub fn gb_rtc_frozen() -> bool {
-    gbRtcNowOverride.get() >= 0
+    GB_RTC_NOW_OVERRIDE.get() >= 0
 }
 
 impl Mbc {
@@ -334,14 +333,14 @@ impl Gb {
         if gb_rtc_frozen() {
             return;
         }
-        self.scheduler.clear(etRtcSecond);
-        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        self.scheduler.clear(EventType::RtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
     }
 
     pub fn rtc_remaining(&mut self) -> isize {
         let s = &self.scheduler;
         for ev in s.events() {
-            if ev.kind == etRtcSecond {
+            if ev.kind == EventType::RtcSecond {
                 return s.cycles_until(ev);
             }
         }
@@ -386,7 +385,7 @@ impl Gb {
         if gb_rtc_frozen() {
             return;
         }
-        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
         self.cartridge.rtc_increment();
     }
 }
@@ -519,15 +518,15 @@ impl Gb {
         if gb_rtc_frozen() {
             return;
         }
-        self.scheduler.clear(etRtcSecond);
-        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        self.scheduler.clear(EventType::RtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
     }
 
     pub fn huc3_rtc_tick(&mut self) {
         if gb_rtc_frozen() {
             return;
         }
-        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
         let now = self.cartridge.huc3_ref().last_second + 1;
         self.cartridge.huc3_advance_to(now);
     }
@@ -780,15 +779,15 @@ impl Gb {
         if gb_rtc_frozen() {
             return;
         }
-        self.scheduler.clear(etRtcSecond);
-        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        self.scheduler.clear(EventType::RtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
     }
 
     pub fn tama5_rtc_tick(&mut self) {
         if gb_rtc_frozen() {
             return;
         }
-        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, etRtcSecond);
+        self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
         if (self.cartridge.tama5_ref().page_reg & 0x08) != 0 {
             self.cartridge.tama5_advance(1);
             self.cartridge.ram_dirty = true;
@@ -977,12 +976,12 @@ impl Gb {
 knob!(GB_IDLE_SKIP: isize = 1);
 
 /// Nim `set[EventType]`: bit = ordinal.
-pub const GB_APU_EVENTS: u64 = (1u64 << (etAPUFrameSeq as u64))
-    | (1u64 << (etAPUSample as u64))
-    | (1u64 << (etAPUChannel1 as u64))
-    | (1u64 << (etAPUChannel2 as u64))
-    | (1u64 << (etAPUChannel3 as u64))
-    | (1u64 << (etAPUChannel4 as u64));
+pub const GB_APU_EVENTS: u64 = (1u64 << (EventType::ApuFrameSeq as u64))
+    | (1u64 << (EventType::ApuSample as u64))
+    | (1u64 << (EventType::ApuChannel1 as u64))
+    | (1u64 << (EventType::ApuChannel2 as u64))
+    | (1u64 << (EventType::ApuChannel3 as u64))
+    | (1u64 << (EventType::ApuChannel4 as u64));
 
 // The single-instruction test build (tests/singlestep_test.nim): the CPU's
 // reads and writes go to a flat 64 KB test bus instead of the memory map.
@@ -990,10 +989,8 @@ pub const GB_APU_EVENTS: u64 = (1u64 << (etAPUFrameSeq as u64))
 #[cfg(feature = "cpu_testbus")]
 thread_local! {
     // the driver's machine global (gbref) is the hooks' first parameter.
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_testbus_read: core::cell::Cell<Option<fn(&mut Gb, u16) -> u8>> = const { core::cell::Cell::new(None) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_testbus_write: core::cell::Cell<Option<fn(&mut Gb, u16, u8)>> = const { core::cell::Cell::new(None) };
+    pub static GB_TESTBUS_READ: core::cell::Cell<Option<fn(&mut Gb, u16) -> u8>> = const { core::cell::Cell::new(None) };
+    pub static GB_TESTBUS_WRITE: core::cell::Cell<Option<fn(&mut Gb, u16, u8)>> = const { core::cell::Cell::new(None) };
 }
 
 // ==================== HARDWARE REVISION ====================
@@ -1004,29 +1001,31 @@ knob!(GB_UNUSABLE_ZERO: bool = false);
 
 pub fn gb_quirks_for(rev: GbRevision) -> GbQuirks {
     GbQuirks {
-        length_clock_any_nrx4: matches!(rev, grCgb0 | grCgbAB),
-        mixer_write_immediate: matches!(rev, grCgbD | grCgbE),
-        wx_write_late: rev == grAgb,
-        scy_fetch_latch: matches!(rev, grCgbD | grCgbE | grAgb),
-        pcm_read_edge_zero: matches!(rev, grCgb0 | grCgbAB | grCgbC),
-        cgb_c_or_older: matches!(rev, grCgb0 | grCgbAB | grCgbC),
-        square_reload_halftick: matches!(rev, grCgbD | grCgbE),
-        lyc_compare_hold: matches!(rev, grCgbD | grCgbE | grAgb),
-        oam_read_open_late: rev == grCgbE,
-        spsw_div_mid_taps_slow: rev == grCgbE,
-        spsw_irq_leaf_hold_short: rev == grCgbE,
-        spsw_apu_rephase_2mhz: rev == grCgbE,
-        env_clock_ds_late: rev == grCgbE,
-        ly_read_edge_late: matches!(rev, grCgbD | grCgbE | grAgb),
-        m1_end_no_mode0: matches!(rev, grCgbD | grCgbE | grAgb),
+        length_clock_any_nrx4: matches!(rev, GbRevision::Cgb0 | GbRevision::CgbAb),
+        mixer_write_immediate: matches!(rev, GbRevision::CgbD | GbRevision::CgbE),
+        wx_write_late: rev == GbRevision::Agb,
+        scy_fetch_latch: matches!(rev, GbRevision::CgbD | GbRevision::CgbE | GbRevision::Agb),
+        pcm_read_edge_zero: matches!(rev, GbRevision::Cgb0 | GbRevision::CgbAb | GbRevision::CgbC),
+        cgb_c_or_older: matches!(rev, GbRevision::Cgb0 | GbRevision::CgbAb | GbRevision::CgbC),
+        square_reload_halftick: matches!(rev, GbRevision::CgbD | GbRevision::CgbE),
+        lyc_compare_hold: matches!(rev, GbRevision::CgbD | GbRevision::CgbE | GbRevision::Agb),
+        oam_read_open_late: rev == GbRevision::CgbE,
+        spsw_div_mid_taps_slow: rev == GbRevision::CgbE,
+        spsw_irq_leaf_hold_short: rev == GbRevision::CgbE,
+        spsw_apu_rephase_2mhz: rev == GbRevision::CgbE,
+        env_clock_ds_late: rev == GbRevision::CgbE,
+        ly_read_edge_late: matches!(rev, GbRevision::CgbD | GbRevision::CgbE | GbRevision::Agb),
+        m1_end_no_mode0: matches!(rev, GbRevision::CgbD | GbRevision::CgbE | GbRevision::Agb),
         unusable_region: if GB_UNUSABLE_ZERO {
             GbUnusableRegion::Zero
         } else {
             match rev {
-                grCgb0 | grCgbAB | grCgbC => GbUnusableRegion::RamMasked,
-                grCgbD => GbUnusableRegion::RamPlain,
-                grCgbE | grAgb => GbUnusableRegion::NibbleEcho,
-                grDmg0 | grDmgABC | grMgb | grSgb | grSgb2 => GbUnusableRegion::Zero,
+                GbRevision::Cgb0 | GbRevision::CgbAb | GbRevision::CgbC => GbUnusableRegion::RamMasked,
+                GbRevision::CgbD => GbUnusableRegion::RamPlain,
+                GbRevision::CgbE | GbRevision::Agb => GbUnusableRegion::NibbleEcho,
+                GbRevision::Dmg0 | GbRevision::DmgAbc | GbRevision::Mgb | GbRevision::Sgb | GbRevision::Sgb2 => {
+                    GbUnusableRegion::Zero
+                }
             }
         },
     }
@@ -1034,14 +1033,14 @@ pub fn gb_quirks_for(rev: GbRevision) -> GbQuirks {
 
 pub fn gb_boot_model_for(rev: GbRevision) -> GbBootModel {
     match rev {
-        grDmg0 => bmDmg0,
-        grDmgABC => bmDmgABC,
-        grMgb => bmMgb,
-        grSgb => bmSgb,
-        grSgb2 => bmSgb2,
-        grCgb0 => bmCgb0,
-        grCgbAB | grCgbC | grCgbD | grCgbE => bmCgbABCDE,
-        grAgb => bmAgb,
+        GbRevision::Dmg0 => GbBootModel::Dmg0,
+        GbRevision::DmgAbc => GbBootModel::DmgAbc,
+        GbRevision::Mgb => GbBootModel::Mgb,
+        GbRevision::Sgb => GbBootModel::Sgb,
+        GbRevision::Sgb2 => GbBootModel::Sgb2,
+        GbRevision::Cgb0 => GbBootModel::Cgb0,
+        GbRevision::CgbAb | GbRevision::CgbC | GbRevision::CgbD | GbRevision::CgbE => GbBootModel::CgbAbcde,
+        GbRevision::Agb => GbBootModel::Agb,
     }
 }
 
@@ -1055,18 +1054,18 @@ impl Gb {
 
 pub fn gb_revision_from_name(name: &str) -> (GbRevision, bool) {
     match name.to_ascii_lowercase().as_str() {
-        "dmg0" => (grDmg0, true),
-        "dmg" | "dmga" | "dmgb" | "dmgc" | "dmgabc" | "dmgabcmgb" => (grDmgABC, true),
-        "mgb" => (grMgb, true),
-        "sgb" | "s" => (grSgb, true),
-        "sgb2" => (grSgb2, true),
-        "cgb0" => (grCgb0, true),
-        "cgb0b" | "cgba" | "cgbab" | "cgbb" => (grCgbAB, true),
-        "cgbc" | "cgb0bc" | "cgbbc" => (grCgbC, true),
-        "cgbd" | "cgbcd" => (grCgbD, true),
-        "cgb" | "cgbe" | "cgbde" | "cgbcde" | "cgbabcde" | "c" => (grCgbE, true),
-        "agb" | "ags" | "a" => (grAgb, true),
-        _ => (grCgbE, false),
+        "dmg0" => (GbRevision::Dmg0, true),
+        "dmg" | "dmga" | "dmgb" | "dmgc" | "dmgabc" | "dmgabcmgb" => (GbRevision::DmgAbc, true),
+        "mgb" => (GbRevision::Mgb, true),
+        "sgb" | "s" => (GbRevision::Sgb, true),
+        "sgb2" => (GbRevision::Sgb2, true),
+        "cgb0" => (GbRevision::Cgb0, true),
+        "cgb0b" | "cgba" | "cgbab" | "cgbb" => (GbRevision::CgbAb, true),
+        "cgbc" | "cgb0bc" | "cgbbc" => (GbRevision::CgbC, true),
+        "cgbd" | "cgbcd" => (GbRevision::CgbD, true),
+        "cgb" | "cgbe" | "cgbde" | "cgbcde" | "cgbabcde" | "c" => (GbRevision::CgbE, true),
+        "agb" | "ags" | "a" => (GbRevision::Agb, true),
+        _ => (GbRevision::CgbE, false),
     }
 }
 
@@ -1137,7 +1136,7 @@ pub fn new_gb_from_cartridge(
         ..Default::default()
     });
     result.cartridge = cartridge;
-    result.cheats = Some(Box::new(new_cheat_engine(cpGB)));
+    result.cheats = Some(Box::new(CheatEngine::new(CheatPlatform::Gb)));
     // Pan Docs, "0143 — CGB flag": bit 7 asks for a CGB; KEY0 bit 2 (and bit 3)
     // is compatibility mode; bit 6 is ignored.
     let cgb_byte = result.cartridge.rom[0x0143];
@@ -1154,7 +1153,7 @@ pub fn new_gb_from_cartridge(
         result.lyc_land_left = -1;
     }
     // Default revision: CGB C / DMG ABC, the ones the references are scored against.
-    let rev = if result.cgb_enabled { grCgbC } else { grDmgABC };
+    let rev = if result.cgb_enabled { GbRevision::CgbC } else { GbRevision::DmgAbc };
     result.gb_set_revision(rev);
     result.rom_title = {
         let mut s = String::new();
@@ -1192,7 +1191,7 @@ impl Gb {
     }
 
     pub fn handle_saves(&mut self) {
-        self.scheduler.schedule_gb(70224, etSaves);
+        self.scheduler.schedule_gb(70224, EventType::Saves);
         self.cartridge.mbc_save();
     }
 
@@ -1203,24 +1202,24 @@ impl Gb {
             self.wl_mark = self.scheduler.cycles;
         }
         match kind {
-            etAPUFrameSeq => {
+            EventType::ApuFrameSeq => {
                 // The falling edge of the divider's APU tap; a DIV write re-aims it.
                 self.tick_frame_sequencer();
                 let period = self.apu_div_period();
-                self.scheduler.schedule(period, etAPUFrameSeq);
+                self.scheduler.schedule(period, EventType::ApuFrameSeq);
             }
-            etAPUSample => self.get_sample(),
+            EventType::ApuSample => self.get_sample(),
             // Only reachable from a state saved by an older build: dropped.
-            etAPUChannel1 | etAPUChannel2 | etAPUChannel3 | etAPUChannel4 => {}
-            etIME => {
+            EventType::ApuChannel1 | EventType::ApuChannel2 | EventType::ApuChannel3 | EventType::ApuChannel4 => {}
+            EventType::Ime => {
                 // Stamp the cycle a delayed EI raises IME on (false -> true only).
                 if !self.cpu.ime {
                     self.cpu.ime = true;
                     self.cpu.ime_set_cycle = self.scheduler.cycles;
                 }
             }
-            etSaves => self.handle_saves(),
-            etRtcSecond => {
+            EventType::Saves => self.handle_saves(),
+            EventType::RtcSecond => {
                 if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
                     self.rtc_tick();
                 } else if matches!(self.cartridge.kind, MbcKind::Huc3(_)) {
@@ -1229,12 +1228,12 @@ impl Gb {
                     self.tama5_rtc_tick();
                 }
             }
-            etCameraDone => {
+            EventType::CameraDone => {
                 if matches!(self.cartridge.kind, MbcKind::PocketCamera(_)) {
                     self.cartridge.camera_done();
                 }
             }
-            etGbLycEdge => {
+            EventType::GbLycEdge => {
                 // A CGB LYC write's STAT edge, one M-cycle past its boundary.
                 if CGB_LYC_EDGE_DEFER && !CGB_LYC_EDGE_POLL {
                     if LCDON_M0_LAG_DS != 0 && self.m0_late_fire {
@@ -1247,16 +1246,36 @@ impl Gb {
                     self.ppu_handle_stat_interrupt();
                 }
             }
-            etHandleInput => {
+            EventType::HandleInput => {
                 // Booked only by the test harness's timed input (joypad.rs).
                 #[cfg(feature = "test_harness")]
                 {
-                    if let Some(f) = gb_harness_input.get() {
+                    if let Some(f) = GB_HARNESS_INPUT.get() {
                         f(self, false);
                     }
                 }
             }
-            _ => {}
+            EventType::Interrupts
+            | EventType::PpuStartLine
+            | EventType::PpuStartHBlank
+            | EventType::PpuSetHBlankFlag
+            | EventType::PpuEndHBlank
+            | EventType::Timer0
+            | EventType::Timer1
+            | EventType::Timer2
+            | EventType::Timer3
+            | EventType::Serial
+            | EventType::Dma
+            | EventType::HdmaRequest
+            | EventType::VdmaRequest
+            | EventType::LdmGlitch
+            | EventType::FifoARequest
+            | EventType::FifoBRequest
+            | EventType::UndefMode
+            | EventType::IrqWindowOpen
+            | EventType::IrqWindowClose
+            | EventType::FifoWindow
+            | EventType::KeypadIrq => {}
         }
     }
 
@@ -1267,7 +1286,7 @@ impl Gb {
         let bytes_bootrom =
             if self.bootrom_path.is_empty() { core::mem::take(&mut self.memory.bootrom) } else { Vec::new() };
         let mut bytes_bootrom_mapped = false;
-        self.scheduler = new_scheduler();
+        self.scheduler = Scheduler::new();
         self.interrupts = new_gb_interrupts();
         let headless = self.headless;
         self.apu = self.new_gb_apu(headless);
@@ -1288,8 +1307,8 @@ impl Gb {
         if self.sgb_requested && !self.cgb_enabled && sgb_unlocked(&self.cartridge.rom) {
             self.sgb = Some(Box::new(new_sgb_state()));
             // The GB in an SGB reports itself through the boot handoff registers.
-            if self.boot_model == bmDmgABC {
-                self.boot_model = bmSgb;
+            if self.boot_model == GbBootModel::DmgAbc {
+                self.boot_model = GbBootModel::Sgb;
             }
             self.sgb_attach();
         }
@@ -1311,9 +1330,9 @@ impl Gb {
             self.timer.tdiv = BOOT_ROM_DIV_START_T as u16;
         }
         // Align the frame sequencer to the divider's phase (tdiv was just seeded).
-        self.scheduler.clear(etAPUFrameSeq);
+        self.scheduler.clear(EventType::ApuFrameSeq);
         let phase = self.apu_div_phase();
-        self.scheduler.schedule(phase, etAPUFrameSeq);
+        self.scheduler.schedule(phase, EventType::ApuFrameSeq);
     }
 }
 

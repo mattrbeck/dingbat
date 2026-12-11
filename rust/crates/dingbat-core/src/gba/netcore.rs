@@ -1,7 +1,7 @@
 //! Transport-independent network-link state machine (src/dingbat/gba/netcore.nim).
 //! Never blocks or touches a transport: bytes arrive through `feed_net_core`,
 //! frames leave via `take_outgoing`, and the clock advances only in
-//! `try_advance`, which returns naStalled instead of waiting.
+//! `try_advance`, which returns NetAdvance::Stalled instead of waiting.
 //!
 //! Ownership follows link.rs. A NetCore owns its machine (`nc.gba`).
 //! The core is stepped only through `run_net_core`, which moves the NetCore
@@ -43,40 +43,34 @@ const ECHO_CONFIRM: isize = 2;
 nim_enum! {
     pub enum NetPhase {
         Idle,
-        MasterWait,  // local transfer scheduled; etSerial completes it
-        SlaveSample, // etSerial at cycle S: sample SIOMLT_SEND, reply, busy
-        SlaveFinish, // etSerial at exchange end: latch data, busy-clear + IRQ
+        MasterWait,  // local transfer scheduled; EventType::Serial completes it
+        SlaveSample, // EventType::Serial at cycle S: sample SIOMLT_SEND, reply, busy
+        SlaveFinish, // EventType::Serial at exchange end: latch data, busy-clear + IRQ
     }
 }
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum HelloState {
         /// our HELLO is queued; the peer's has not arrived yet
-        hsWait,
+        Wait,
         /// handshake accepted on our side; emulation may run
-        hsDone,
+        Done,
         /// rejected (either direction) — see hello_error
-        hsFailed,
+        Failed,
     }
 }
-pub use HelloState::*;
-
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum NetAdvance {
         /// handshake incomplete: feed more bytes, don't emulate yet
-        naHello,
+        Hello,
         /// advanced one slice; call again to continue the frame
-        naProgress,
+        Progress,
         /// a full video frame just completed
-        naFrame,
+        Frame,
         /// emulated clock is parked waiting for the peer
-        naStalled,
+        Stalled,
     }
 }
-pub use NetAdvance::*;
-
 /// A completed master round since `confirmed_cycle`; replayed during a
 /// rollback and confirmed/corrected against arriving REPLYs.
 #[derive(Clone, Copy, Default)]
@@ -199,7 +193,7 @@ fn blank_net_core(gba: Box<Gba>) -> NetCore {
         offset: 0,
         dec: LinkDecoder::default(),
         outbox: Vec::new(),
-        hello: hsWait,
+        hello: HelloState::Wait,
         hello_error: String::new(),
         crc_mismatch: false,
         peer_clock: 0,
@@ -304,12 +298,12 @@ impl NetCore {
 fn wire_mode(m: SioMode) -> u8 {
     // Wire encoding is fixed by the protocol, independent of enum order
     match m {
-        smNormal8 => LINK_MODE_NORMAL8,
-        smNormal32 => LINK_MODE_NORMAL32,
-        smMulti => LINK_MODE_MULTI,
-        smUart => LINK_MODE_UART,
-        smGeneralPurpose => LINK_MODE_GPIO,
-        smJoyBus => LINK_MODE_JOYBUS,
+        SioMode::Normal8 => LINK_MODE_NORMAL8,
+        SioMode::Normal32 => LINK_MODE_NORMAL32,
+        SioMode::Multi => LINK_MODE_MULTI,
+        SioMode::Uart => LINK_MODE_UART,
+        SioMode::GeneralPurpose => LINK_MODE_GPIO,
+        SioMode::JoyBus => LINK_MODE_JOYBUS,
     }
 }
 
@@ -334,7 +328,12 @@ impl NetCore {
             return self.window_cycles + FRAME_CYCLES;
         }
         let m = self.gba.sio_mode();
-        if m == smMulti || m == smNormal8 || m == smNormal32 || self.peer_in_multi() || self.peer_in_normal() {
+        if m == SioMode::Multi
+            || m == SioMode::Normal8
+            || m == SioMode::Normal32
+            || self.peer_in_multi()
+            || self.peer_in_normal()
+        {
             self.lead.min(self.lead_active)
         } else {
             self.lead
@@ -477,7 +476,7 @@ impl NetCore {
     fn slave_finish(&mut self) {
         match self.round_mode {
             WIRE_MULTI => {
-                if self.gba.sio_mode() == smMulti {
+                if self.gba.sio_mode() == SioMode::Multi {
                     let serial = &mut self.gba.serial;
                     serial.multi_recv[self.id as usize] = (self.round_out & 0xFFFF) as u16;
                     serial.multi_recv[(1 - self.id) as usize] = (self.round_in & 0xFFFF) as u16;
@@ -492,7 +491,7 @@ impl NetCore {
                 // cycle (as in link.rs complete_normal).
                 let is32 = self.round_mode == WIRE_NORMAL32;
                 let m = self.gba.sio_mode();
-                let listening = m == smNormal8 || m == smNormal32;
+                let listening = m == SioMode::Normal8 || m == SioMode::Normal32;
                 let mut mine = 0xFFFFFFFFu32;
                 if listening {
                     mine = if is32 { self.gba.serial.siodata32 } else { (self.gba.serial.siodata8 & 0xFF) as u32 };
@@ -528,7 +527,7 @@ impl NetCore {
     /// Multi-mode round start on the child: latch SIOMLT_SEND, answer the
     /// parent, show busy for the round's duration.
     fn slave_sample(&mut self) {
-        let listening = self.gba.sio_mode() == smMulti;
+        let listening = self.gba.sio_mode() == SioMode::Multi;
         let mut mine = 0xFFFFu32;
         if listening {
             mine = self.gba.serial.siodata8 as u32;
@@ -559,12 +558,12 @@ impl NetCore {
         let mut listening = false;
         match m.mode {
             WIRE_MULTI => {
-                listening = self.gba.sio_mode() == smMulti;
+                listening = self.gba.sio_mode() == SioMode::Multi;
                 mine = if listening { self.gba.serial.siodata8 as u32 } else { 0xFFFFu32 };
             }
             WIRE_NORMAL8 | WIRE_NORMAL32 => {
                 let sm = self.gba.sio_mode();
-                listening = sm == smNormal8 || sm == smNormal32;
+                listening = sm == SioMode::Normal8 || sm == SioMode::Normal32;
                 if listening {
                     mine = if m.mode == WIRE_NORMAL32 {
                         self.gba.serial.siodata32
@@ -619,7 +618,7 @@ impl NetCore {
     // ---------------- initiator (master) side ----------------
 
     /// Local start-bit rising edge: send TRANSFER and schedule our own
-    /// completion through the normal etSerial path.
+    /// completion through the normal EventType::Serial path.
     fn master_start(&mut self, mode: u8) {
         let dur = if mode == WIRE_MULTI { self.gba.multi_transfer_cycles() } else { self.gba.normal_transfer_cycles() };
         self.has_mastered = true; // initiators get the speculative lead
@@ -646,7 +645,7 @@ impl NetCore {
         let listening = self.round_listening;
         match self.round_mode {
             WIRE_MULTI => {
-                if self.gba.sio_mode() == smMulti {
+                if self.gba.sio_mode() == SioMode::Multi {
                     let serial = &mut self.gba.serial;
                     serial.multi_recv[self.id as usize] = (self.round_out & 0xFFFF) as u16;
                     serial.multi_recv[(1 - self.id) as usize] =
@@ -701,7 +700,7 @@ impl NetCore {
         self.master_finish();
     }
 
-    /// Our etSerial fired at S+D.
+    /// Our EventType::Serial fired at S+D.
     fn master_complete(&mut self) {
         if self.replaying {
             self.replay_master_complete();
@@ -874,7 +873,7 @@ impl NetCore {
                     iput += 1;
                 }
                 if gba.cpu.halted() {
-                    sched_fast_forward(gba);
+                    gba.sched_fast_forward();
                 } else {
                     gba.tick();
                 }
@@ -895,7 +894,7 @@ impl NetCore {
 impl NetCore {
     fn reject_hello(&mut self, why: String) {
         self.send_bye(LINK_BYE_MISMATCH);
-        self.hello = hsFailed;
+        self.hello = HelloState::Failed;
         self.hello_error = format!("link refused: {}", why);
     }
 
@@ -916,7 +915,7 @@ impl NetCore {
             ));
         } else {
             self.crc_mismatch = m.rom_crc != self.rom_crc;
-            self.hello = hsDone;
+            self.hello = HelloState::Done;
             self.send_clock(false);
         }
     }
@@ -935,11 +934,11 @@ impl NetCore {
     }
 
     fn handle_msg(&mut self, m: LinkMsg) {
-        if self.hello == hsWait {
+        if self.hello == HelloState::Wait {
             match m {
                 MsgHello(hello) => self.handle_hello(hello),
                 MsgBye(reason) => {
-                    self.hello = hsFailed;
+                    self.hello = HelloState::Failed;
                     self.hello_error = format!("your friend's game refused the link (BYE reason {})", reason);
                     self.peer_done = true;
                 }
@@ -1023,8 +1022,7 @@ impl NetCore {
     /// message. `Err` on a corrupt stream (Nim raises LinkProtoError).
     pub fn feed_net_core(&mut self, data: &[u8]) -> Result<(), LinkProtoError> {
         self.dec.feed(data);
-        let mut m = LinkMsg::default();
-        while self.dec.next(&mut m)? {
+        while let Some(m) = self.dec.next_msg()? {
             self.handle_msg(m);
         }
         Ok(())
@@ -1036,7 +1034,7 @@ impl NetCore {
 impl Gba {
     pub fn remote_sio_driver_siocnt_status(&mut self, mode: SioMode) -> u16 {
         match mode {
-            smMulti => {
+            SioMode::Multi => {
                 // GBATEK: SI = 0 parent / 1 child, SD = 1 when every unit is ready. The
                 // peer's readiness comes from its CLOCK beacons.
                 // reads only the NetCore's own fields, so it does not lend the core.
@@ -1050,26 +1048,26 @@ impl Gba {
                 }
                 v
             }
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 // SI = the peer's last reported SO while it is in a normal mode; else high.
                 let nc = self.net_of();
                 if nc.peer_in_normal() { if nc.peer_so { 0x0004u16 } else { 0x0000u16 } } else { 0x0004u16 }
             }
-            smUart | smGeneralPurpose | smJoyBus => self.sio_driver_siocnt_status(mode),
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => self.sio_driver_siocnt_status(mode),
         }
     }
 
     pub fn remote_sio_driver_start(&mut self, mode: SioMode) {
         self.with_net(|nc| match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 if bit(nc.gba.serial.siocnt, 0) {
                     // internal clock: we are the master
                     if nc.phase == NetPhase::Idle {
-                        nc.master_start(if mode == smNormal32 { WIRE_NORMAL32 } else { WIRE_NORMAL8 });
+                        nc.master_start(if mode == SioMode::Normal32 { WIRE_NORMAL32 } else { WIRE_NORMAL8 });
                     }
                 }
             }
-            smMulti => {
+            SioMode::Multi => {
                 if nc.id == 0 {
                     if nc.phase == NetPhase::Idle {
                         // hardware can't restart a round in flight
@@ -1080,7 +1078,7 @@ impl Gba {
                     nc.gba.serial.siocnt &= !0x0080u16;
                 }
             }
-            smUart | smGeneralPurpose | smJoyBus => {}
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         })
     }
 
@@ -1110,18 +1108,18 @@ impl Gba {
 // ---------------- the advance loop ----------------
 
 impl NetCore {
-    /// Advance the local core by up to one slice, never blocking: naFrame at a
-    /// frame boundary, naProgress mid-frame, naStalled with the clock parked on
-    /// the peer (feed() unblocks it), naHello before the handshake is done.
+    /// Advance the local core by up to one slice, never blocking: NetAdvance::Frame at a
+    /// frame boundary, NetAdvance::Progress mid-frame, NetAdvance::Stalled with the clock parked on
+    /// the peer (feed() unblocks it), NetAdvance::Hello before the handshake is done.
     /// A stall inside a frame resumes that frame on a later call.
     pub fn try_advance(&mut self) -> NetAdvance {
         match self.hello {
-            hsWait => return naHello,
-            hsFailed => return naHello,
-            hsDone => {}
+            HelloState::Wait => return NetAdvance::Hello,
+            HelloState::Failed => return NetAdvance::Hello,
+            HelloState::Done => {}
         }
         if self.reply_wait {
-            return naStalled; // parked at S+D inside an exchange; feed() resolves it
+            return NetAdvance::Stalled; // parked at S+D inside an exchange; feed() resolves it
         }
         if !self.in_frame {
             self.gba.frame_start_cycles = self.gba.scheduler.cycles;
@@ -1140,7 +1138,7 @@ impl NetCore {
                     self.enter_stall();
                     self.send_clock(true);
                 }
-                return naStalled;
+                return NetAdvance::Stalled;
             }
             draining = true; // bypass the stall to close the in-flight exchange
         } else if self.lead_wait {
@@ -1156,7 +1154,7 @@ impl NetCore {
                     self.enter_stall();
                     self.send_clock(true);
                 }
-                return naStalled;
+                return NetAdvance::Stalled;
             }
             draining = true;
         } else if self.window_wait {
@@ -1172,16 +1170,16 @@ impl NetCore {
         let early = self.run_net_core(|gba| {
             while gba.scheduler.cycles < target && gba.ppu.frame == 0 {
                 if gba.cpu.halted() {
-                    sched_fast_forward(gba);
+                    gba.sched_fast_forward();
                 } else {
                     gba.tick();
                 }
                 if gba.net_of().reply_wait {
-                    return Some(naStalled); // etSerial parked the clock mid-slice
+                    return Some(NetAdvance::Stalled); // EventType::Serial parked the clock mid-slice
                 }
                 if draining && gba.net_of().phase == NetPhase::Idle {
                     // Drained; hand back so the next call re-evaluates the stall.
-                    return Some(naProgress);
+                    return Some(NetAdvance::Progress);
                 }
             }
             None
@@ -1197,9 +1195,9 @@ impl NetCore {
                 self.take_checkpoint();
                 self.advance_confirmed();
             }
-            return naFrame;
+            return NetAdvance::Frame;
         }
-        naProgress
+        NetAdvance::Progress
     }
 
     // ---------------- construction ----------------

@@ -13,8 +13,8 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::serialize::{
-    CoreKind::ckNDS, STATE_HEADER_SIZE, StateRejectKind::*, WholeRom, fnv1a_more, last_state_error,
-    last_state_reject_kind, make_state_bytes_plain, pack_state, parse_state_thumbnail,
+    CoreKind, STATE_HEADER_SIZE, StateRejectKind, WholeRom, fnv1a_more, last_state_error, last_state_reject_kind,
+    make_state_bytes_plain, pack_state, parse_state_thumbnail,
 };
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::gba::types::StorageType::*;
@@ -90,7 +90,7 @@ fn machine(rom: &str, force_hle: bool, boot: NdsBoot, firmware: Vec<u8>) -> Box<
 }
 
 fn m(rom: &str) -> Box<Nds> {
-    machine(rom, false, nbDirect, Vec::new())
+    machine(rom, false, NdsBoot::Direct, Vec::new())
 }
 
 fn u16_bytes(v: &[u16]) -> Vec<u8> {
@@ -146,13 +146,13 @@ struct Case {
     setup: Option<fn(&mut Nds)>,
     /// supplies both machines (a slot-2 cart...)
     prep: Option<fn(&mut Nds)>,
-    /// nbFirmware: needs the dumps
+    /// NdsBoot::Firmware: needs the dumps
     boot: NdsBoot,
 }
 
 impl Default for Case {
     fn default() -> Self {
-        Case { name: "", rom: "", frames: 0, moment: "", cond: None, setup: None, prep: None, boot: nbDirect }
+        Case { name: "", rom: "", frames: 0, moment: "", cond: None, setup: None, prep: None, boot: NdsBoot::Direct }
     }
 }
 
@@ -175,7 +175,7 @@ fn gx_dma_setup(n: &mut Nds) {
 fn dma_running(n: &mut Nds) -> bool {
     for d in [&n.dma9, &n.dma7] {
         for i in 0..=3 {
-            if d.ch[i].enabled && d.ch[i].cur_count > 0 && d.timing(i) != dtImmediate {
+            if d.ch[i].enabled && d.ch[i].cur_count > 0 && d.timing(i) != DmaTiming::Immediate {
                 return true;
             }
         }
@@ -241,7 +241,7 @@ fn round_trip(c: &Case) {
         check(false, &format!("missing {}", path), "");
         return;
     }
-    if c.boot == nbFirmware && bios_dir().len() == 0 {
+    if c.boot == NdsBoot::Firmware && bios_dir().len() == 0 {
         println!("  (no BIOS/firmware dumps: skipped)");
         return;
     }
@@ -535,8 +535,8 @@ fn wifi_pair() {
     }
     mac2[5] = mac2[5] ^ 0x5A;
     let fw2 = firmware_with_mac(&fw, mac2);
-    let mut host = machine(&path, false, nbDirect, fw.clone());
-    let client = machine(&path, false, nbDirect, fw2.clone());
+    let mut host = machine(&path, false, NdsBoot::Direct, fw.clone());
+    let client = machine(&path, false, NdsBoot::Direct, fw2.clone());
     host.set_button(nbA, true);
     let mut link = new_air_link(vec![host, client]);
     link.run_frames(10);
@@ -550,8 +550,8 @@ fn wifi_pair() {
     let sh = link.machines[0].state_bytes(false);
     let sc = link.machines[1].state_bytes(false);
     link.run_frames(120);
-    let mut h2 = machine(&path, false, nbDirect, fw.clone());
-    let mut c2 = machine(&path, false, nbDirect, fw2.clone());
+    let mut h2 = machine(&path, false, NdsBoot::Direct, fw.clone());
+    let mut c2 = machine(&path, false, NdsBoot::Direct, fw2.clone());
     check(h2.load_state_bytes(&sh) && c2.load_state_bytes(&sc), "both states load", &last_state_error());
     let mut link2 = new_air_link(vec![h2, c2]);
     link2.run_frames(120);
@@ -586,7 +586,7 @@ fn refusals() {
     let o = &mut *ob;
     check(!o.state_is_for(&image), "another game's machine does not claim it", "");
     check(
-        !o.load_state_bytes(&image) && last_state_reject_kind() == srkWrongRom,
+        !o.load_state_bytes(&image) && last_state_reject_kind() == StateRejectKind::WrongRom,
         "another game refuses it (srkWrongRom)",
         &last_state_error(),
     );
@@ -595,19 +595,21 @@ fn refusals() {
     let k = (STATE_HEADER_SIZE + 4000) as usize;
     damaged[k] = damaged[k] ^ 0x5A;
     check(
-        !a.load_state_bytes(&damaged) && last_state_reject_kind() == srkCorrupt && a.state_payload(false) == before,
+        !a.load_state_bytes(&damaged)
+            && last_state_reject_kind() == StateRejectKind::Corrupt
+            && a.state_payload(false) == before,
         "a damaged payload is refused, machine untouched",
         "",
     );
     check(
         !a.load_state_bytes(&image[0..image.len() / 3])
-            && last_state_reject_kind() == srkTruncated
+            && last_state_reject_kind() == StateRejectKind::Truncated
             && a.state_payload(false) == before,
         "a cut-off state is refused (srkTruncated)",
         "",
     );
     check(
-        !a.load_state_bytes(b"not a state") && last_state_reject_kind() == srkNotAState,
+        !a.load_state_bytes(b"not a state") && last_state_reject_kind() == StateRejectKind::NotAState,
         "garbage is not a state",
         "",
     );
@@ -615,13 +617,14 @@ fn refusals() {
     // the payload's preamble: magic, layout hash, BIOS kind, BIOS hashes
     let rom_id = rom_identity(&a.cart.rom);
     let rom_len = a.cart.rom.len() as u32;
-    let remade =
-        |payload: &[u8]| -> Vec<u8> { make_state_bytes_plain(ckNDS, rom_id, rom_len, payload, WholeRom::default()) };
+    let remade = |payload: &[u8]| -> Vec<u8> {
+        make_state_bytes_plain(CoreKind::Nds, rom_id, rom_len, payload, WholeRom::default())
+    };
     let mut other_layout = before.clone();
     other_layout[4] = other_layout[4] ^ 1;
     check(
         !a.load_state_bytes(&remade(&other_layout))
-            && last_state_reject_kind() == srkIncompatible
+            && last_state_reject_kind() == StateRejectKind::Incompatible
             && a.state_payload(false) == before,
         "another build's layout is refused (srkIncompatible)",
         &last_state_error(),
@@ -630,7 +633,7 @@ fn refusals() {
     other_bios[12] = other_bios[12] ^ 1;
     check(
         !a.load_state_bytes(&remade(&other_bios))
-            && last_state_reject_kind() == srkIncompatible
+            && last_state_reject_kind() == StateRejectKind::Incompatible
             && a.state_payload(false) == before,
         "another BIOS's state is refused (srkIncompatible)",
         &last_state_error(),
@@ -653,29 +656,33 @@ fn refusals() {
         // with dumps: the HLE BIOS's state does not load on the real BIOS (a
         // CPU caught inside one BIOS's IRQ or SWI code would resume in the
         // other's), nor the reverse
-        let mut hb = machine(&path, true, nbDirect, Vec::new());
+        let mut hb = machine(&path, true, NdsBoot::Direct, Vec::new());
         let h = &mut *hb;
         for _ in 0..20 {
             h.run_frame();
         }
         let hs = h.state_bytes(false);
         check(
-            !a.load_state_bytes(&hs) && last_state_reject_kind() == srkIncompatible && a.state_payload(false) == before,
+            !a.load_state_bytes(&hs)
+                && last_state_reject_kind() == StateRejectKind::Incompatible
+                && a.state_payload(false) == before,
             "an HLE-BIOS state is refused on the real BIOS (srkIncompatible)",
             &last_state_error(),
         );
         check(
-            !h.load_state_bytes(&image) && last_state_reject_kind() == srkIncompatible,
+            !h.load_state_bytes(&image) && last_state_reject_kind() == StateRejectKind::Incompatible,
             "and a real-BIOS state on the HLE BIOS",
             &last_state_error(),
         );
     }
     let mut gb = m(&path);
     let g = &mut *gb;
-    g.insert_slot2(s2GbaCart, gba_cart(), Vec::new());
+    g.insert_slot2(Slot2Kind::GbaCart, gba_cart(), Vec::new());
     let gs = g.state_bytes(false);
     check(
-        !a.load_state_bytes(&gs) && last_state_reject_kind() == srkIncompatible && a.state_payload(false) == before,
+        !a.load_state_bytes(&gs)
+            && last_state_reject_kind() == StateRejectKind::Incompatible
+            && a.state_payload(false) == before,
         "a state with a GBA cart in the slot is refused by a machine without it",
         &last_state_error(),
     );
@@ -749,7 +756,7 @@ fn hostile_fields() {
         "an event booked a second in the past",
         |n| {
             let at = n.sched.now - MASTER_HZ as i64;
-            sched::schedule(&mut n.sched, at, evRtc)
+            n.sched.schedule(at, evRtc)
         },
         &path,
         None,
@@ -812,7 +819,7 @@ fn hostile_fields() {
             c.flash_bank = 1;
         },
         &join(&rom_dir(), "slot2_probe.nds"),
-        Some(|n| n.insert_slot2(s2GbaCart, gba_cart(), Vec::new())),
+        Some(|n| n.insert_slot2(Slot2Kind::GbaCart, gba_cart(), Vec::new())),
     );
 
     // `next` (the earliest booking) is rebuilt, not trusted: one later than
@@ -850,7 +857,7 @@ fn aligned_pc() {
     let mut rom = file(&path);
     rom[0x24] = rom[0x24] | 2; // ARM9 entry
     rom[0x34] = rom[0x34] | 3; // ARM7 entry
-    let mut nb = new_nds(rom, Vec::new(), Vec::new(), Vec::new(), true, nbDirect);
+    let mut nb = new_nds(rom, Vec::new(), Vec::new(), Vec::new(), true, NdsBoot::Direct);
     let n = &mut *nb;
     check(
         (n.arm9.next_pc & 3) == 0 && (n.arm7.next_pc & 3) == 0,
@@ -938,7 +945,7 @@ fn main() {
             rom: "slot2_probe.nds",
             frames: 3,
             moment: "mid-frame, a GBA cart with FLASH in the slot",
-            prep: Some(|n| n.insert_slot2(s2GbaCart, gba_cart(), Vec::new())),
+            prep: Some(|n| n.insert_slot2(Slot2Kind::GbaCart, gba_cart(), Vec::new())),
             ..Default::default()
         },
         Case {
@@ -946,7 +953,7 @@ fn main() {
             rom: "slot2_probe.nds",
             frames: 3,
             moment: "mid-frame, 8 MB of pak RAM",
-            prep: Some(|n| n.insert_slot2(s2ExpansionPak, Vec::new(), Vec::new())),
+            prep: Some(|n| n.insert_slot2(Slot2Kind::ExpansionPak, Vec::new(), Vec::new())),
             ..Default::default()
         },
         Case {
@@ -971,7 +978,7 @@ fn main() {
             frames: 0,
             moment: "the BIOS's KEY1 card handshake in flight",
             cond: Some(key1_transfer),
-            boot: nbFirmware,
+            boot: NdsBoot::Firmware,
             ..Default::default()
         },
     ];

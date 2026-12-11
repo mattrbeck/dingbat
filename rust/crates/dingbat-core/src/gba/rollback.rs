@@ -14,16 +14,13 @@ use crate::common::linksync::sync_hash;
 const INPUT_COUNT: isize = 10; // Input enum cardinality (UP..R)
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum RollbackStatus {
         /// simulated one new frame
-        rbAdvanced,
+        Advanced,
         /// at the prediction-window limit; wait for remote input
-        rbStalled,
+        Stalled,
     }
 }
-pub use RollbackStatus::*;
-
 pub struct RollbackSession {
     pub link: Link,
     pub local: isize,        // local player index (0 or 1); remote = 1-local
@@ -243,13 +240,13 @@ impl RollbackSession {
     }
 
     /// Simulate one frame with the local input and a remote prediction. Stalls
-    /// (rbStalled) once `max_ahead` frames past the confirmed remote input; the
-    /// transport re-presents the last frame. On rbAdvanced the caller ships
+    /// (RollbackStatus::Stalled) once `max_ahead` frames past the confirmed remote input; the
+    /// transport re-presents the last frame. On RollbackStatus::Advanced the caller ships
     /// (`head-1`, localBits) to the peer.
     pub fn tick_session(&mut self, local_bits: u16) -> Result<RollbackStatus, StateError> {
         if self.head - self.confirmed > self.max_ahead {
             self.stalls += 1;
-            return Ok(rbStalled);
+            return Ok(RollbackStatus::Stalled);
         }
         self.grow(self.head);
         self.local_in[self.head as usize] = local_bits;
@@ -260,7 +257,7 @@ impl RollbackSession {
         // with the inputs it needs already in hand.
         self.reconcile()?;
         self.sync_flush()?;
-        Ok(rbAdvanced)
+        Ok(RollbackStatus::Advanced)
     }
 
     /// Desync-detection fingerprint; compare only at a confirmed frame.

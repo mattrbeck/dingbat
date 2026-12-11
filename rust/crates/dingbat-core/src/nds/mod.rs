@@ -14,9 +14,12 @@
 //! Not ported: quirky.nim (knobs.rs says why) and gpu/capsurvey.nim
 //! (`-d:nds_cap_survey` only).
 
-// lib.rs allows these for the cores still in Nim shape; this one is clean of them.
-#![warn(non_camel_case_types, non_upper_case_globals, non_snake_case)]
-#![warn(unused_imports, unused_variables, unused_mut, unused_assignments, dead_code, unused_parens)]
+// The indexed loops in the rasteriser, geometry and mixers were tuned by measurement.
+#![allow(clippy::needless_range_loop)]
+// The module that holds the core's own procs keeps the core's name.
+#![allow(clippy::module_inception)]
+// The span and texel procs take the polygon's state as arguments, unpacked once.
+#![allow(clippy::too_many_arguments)]
 
 pub use crate::common::host::*;
 pub use crate::common::serialize::*;

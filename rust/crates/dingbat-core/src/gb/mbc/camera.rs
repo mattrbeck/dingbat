@@ -255,10 +255,10 @@ impl Mbc {
 
 impl Gb {
     pub fn camera_schedule(&mut self) {
-        self.scheduler.clear(etCameraDone);
+        self.scheduler.clear(EventType::CameraDone);
         // Raw scheduler cycles, not schedule_gb: the cart clocks from PHI.
         let n = self.cartridge.camera().capture_cycles_left;
-        self.scheduler.schedule(n, etCameraDone);
+        self.scheduler.schedule(n, EventType::CameraDone);
     }
 }
 
@@ -294,12 +294,12 @@ impl Gb {
                 let s = &self.scheduler;
                 let mut remaining = self.cartridge.camera().capture_cycles_left;
                 for ev in s.events() {
-                    if ev.kind == etCameraDone {
+                    if ev.kind == EventType::CameraDone {
                         remaining = s.cycles_until(ev);
                     }
                 }
                 self.cartridge.camera().capture_cycles_left = core::cmp::max(remaining, 0);
-                self.scheduler.clear(etCameraDone);
+                self.scheduler.clear(EventType::CameraDone);
                 self.cartridge.camera().regs[0] = v;
             } else {
                 self.cartridge.camera().regs[0] = v;

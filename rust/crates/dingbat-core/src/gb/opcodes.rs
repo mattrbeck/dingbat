@@ -770,7 +770,7 @@ impl Gb {
                     && self.cpu.h() == 21
                     && self.cpu.l() == 34
                 {
-                    self.test_output.as_mut().unwrap().mooneye_result = 0;
+                    self.test_output.as_mut().unwrap().mooneye_pass = Some(true);
                     self.test_output.as_mut().unwrap().finished = true;
                 } else if self.cpu.b() == 0x42
                     && self.cpu.c() == 0x42
@@ -779,10 +779,10 @@ impl Gb {
                     && self.cpu.h() == 0x42
                     && self.cpu.l() == 0x42
                 {
-                    self.test_output.as_mut().unwrap().mooneye_result = 1;
+                    self.test_output.as_mut().unwrap().mooneye_pass = Some(false);
                     self.test_output.as_mut().unwrap().finished = true;
                 } else if self.test_output.as_ref().unwrap().bb_breakpoint {
-                    self.test_output.as_mut().unwrap().mooneye_result = 1;
+                    self.test_output.as_mut().unwrap().mooneye_pass = Some(false);
                     self.test_output.as_mut().unwrap().finished = true;
                 }
             }
@@ -2208,9 +2208,9 @@ impl Gb {
                     && self.cpu.h() == 21
                     && self.cpu.l() == 34
                 {
-                    self.test_output.as_mut().unwrap().mooneye_result = 0;
+                    self.test_output.as_mut().unwrap().mooneye_pass = Some(true);
                 } else {
-                    self.test_output.as_mut().unwrap().mooneye_result = 1;
+                    self.test_output.as_mut().unwrap().mooneye_pass = Some(false);
                 }
                 self.test_output.as_mut().unwrap().finished = true;
             }
@@ -2334,7 +2334,7 @@ impl Gb {
     // 0xFB EI (enable interrupts, delayed by one instruction via scheduler)
     pub fn op_fb(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
-        self.scheduler.schedule_gb(4, etIME);
+        self.scheduler.schedule_gb(4, EventType::Ime);
         4
     }
 

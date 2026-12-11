@@ -2,7 +2,7 @@
 //!
 //! Nim's `vram`, `palette`, `oam` cursors are parameters (`palette:
 //! &[u16]`, `oam`: this engine's 512 entries of Gpu.palette / Gpu.oam);
-//! `line3d` is a selector (`Line3d`, `l3None` = nil) and a proc that reads
+//! `line3d` is a selector (`Line3d`, `Line3d::None` = nil) and a proc that reads
 //! the line takes it as `line3d: &[u32; 256]` (the caller resolves it).
 //! Region views read through `vram::rd*(&w, vram, &mut e.touch, ..)`.
 
@@ -62,19 +62,19 @@ impl Engine2D {
 
     #[inline(always)]
     pub fn bg_region(&self) -> VramRegion {
-        if self.id == engA { vrABg } else { vrBBg }
+        if self.id == engA { VramRegion::ABg } else { VramRegion::BBg }
     }
     #[inline(always)]
     pub fn obj_region(&self) -> VramRegion {
-        if self.id == engA { vrAObj } else { vrBObj }
+        if self.id == engA { VramRegion::AObj } else { VramRegion::BObj }
     }
     #[inline(always)]
     pub fn bg_ext_region(&self) -> VramRegion {
-        if self.id == engA { vrABgExtPal } else { vrBBgExtPal }
+        if self.id == engA { VramRegion::ABgExtPal } else { VramRegion::BBgExtPal }
     }
     #[inline(always)]
     pub fn obj_ext_region(&self) -> VramRegion {
-        if self.id == engA { vrAObjExtPal } else { vrBObjExtPal }
+        if self.id == engA { VramRegion::AObjExtPal } else { VramRegion::BObjExtPal }
     }
 
     // ---------------------------------------------------------------------------
@@ -411,7 +411,7 @@ impl Engine2D {
     }
 
     pub fn render_3d(&mut self, line3d: &[u32; 256]) {
-        if self.line3d == l3None {
+        if self.line3d == Line3d::None {
             for x in 0..256 {
                 self.bgpix[0][x] = 0;
             }
@@ -1026,8 +1026,7 @@ impl Engine2D {
 thread_local! {
     /// tests/nds_2d_test.nim: draw with `composite_search`, the per-pixel
     /// search `composite` must equal
-    #[allow(non_upper_case_globals)] // dingbat-tests names it
-    pub static composite_by_search: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    pub static COMPOSITE_BY_SEARCH: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
 
 impl Engine2D {
@@ -1205,7 +1204,7 @@ impl Engine2D {
         }
         #[cfg(feature = "test_harness")]
         {
-            if composite_by_search.with(|c| c.get()) {
+            if COMPOSITE_BY_SEARCH.with(|c| c.get()) {
                 self.composite_search(palette, line3d, bgs, windows);
                 return;
             }
@@ -1261,13 +1260,13 @@ impl Engine2D {
     pub fn hd_gfx_3d(&self) -> bool {
         self.enabled
             && (self.dispcnt & 0x80) == 0
-            && self.line3d != l3None
+            && self.line3d != Line3d::None
             && self.bg0_is_3d()
             && (self.shown_bgs() & 1) != 0
     }
 
     /// `sub3d` is the line read in place of the hardware's; `e.line3d`
-    /// says `l3Sub` meanwhile.
+    /// says `Line3d::Sub` meanwhile.
     pub fn render_hd_sub(
         &mut self,
         palette: &[u16],
@@ -1278,7 +1277,7 @@ impl Engine2D {
         let keep3d = self.line3d;
         let keep_line = self.line;
         let keep_gfx = self.gfx;
-        self.line3d = l3Sub;
+        self.line3d = Line3d::Sub;
         let windows = self.compute_windows();
         self.render_3d(sub3d);
         let bgs = self.shown_bgs();
@@ -1482,7 +1481,7 @@ impl Engine2D {
             bldy: self.bldy,
             master_bright: self.master_bright,
             win_inside: self.win_inside,
-            uses3d: self.line3d != l3None,
+            uses3d: self.line3d != Line3d::None,
         }
     }
 }
@@ -1522,19 +1521,19 @@ impl Engine2D {
         let dm = self.display_mode();
         // (with HD 3D a line showing 3D is composited again after this, from the
         // scratch a reused line would not have: gpu.nim hd_line)
-        let cache = self.lc_on && dm == 1 && !need_gfx && y < 192 && !(self.hd_on && self.line3d != l3None);
+        let cache = self.lc_on && dm == 1 && !need_gfx && y < 192 && !(self.hd_on && self.line3d != Line3d::None);
         let mut key = LineKey::default();
         if cache {
             key = self.line_key(vram, y);
             let yu = y;
             if self.lc_valid[yu]
             && self.lc_key[yu] == key
-            && (self.line3d == l3None || self.lc_3d[yu] == *line3d)
+            && (self.line3d == Line3d::None || self.lc_3d[yu] == *line3d)
             && vram.touched_sum(&self.lc_touch[yu]) == self.lc_vsum[yu]
             // a reused line leaves no scratch (bgpix, objpix) to make the
             // host-GPU planes from: only when they are kept too (gpu_paint_line)
             && (!self.gp_on
-                || self.line3d == l3None
+                || self.line3d == Line3d::None
                 || self.gp_valid[yu] && self.gp_key[yu] == key && self.gp_vsum[yu] == self.lc_vsum[yu])
             {
                 self.latch_mosaic(y);
@@ -1586,7 +1585,7 @@ impl Engine2D {
             self.lc_touch[yu] = self.touch;
             self.lc_vsum[yu] = vram.touched_sum(&self.touch);
             self.lc_line[yu] = self.line;
-            if self.line3d != l3None {
+            if self.line3d != Line3d::None {
                 if self.lc_3d.is_empty() {
                     self.lc_3d.resize(192, [0u32; 256]);
                 }

@@ -317,7 +317,7 @@ pub fn jsmolka_test(rom_path: &str, bios_path: &str, timeout_frames: isize) -> i
 // words to 0x02000000 and spins in wait_until_keys_up / wait_until_key_down
 // reading KEYINPUT; any button other than L/R resumes; after the last test
 // it draws "End of testing" and falls into a one-instruction self-branch.
-// KEYINPUT is the only input register the ROM touches, so `keyinput_reads`
+// KEYINPUT is the only input register the ROM touches, so `KEYINPUT_READS`
 // moving across a frame means a failure report is on screen.
 //
 // eWRAM layout, 16 words at 0x02000000 (words 10 and 14 are padding):
@@ -435,7 +435,7 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
     // the held frame runs on until the *next* failure parks in wait_until_keys_up,
     // and the frame after (A released) clears that gate and re-reads KEYINPUT.
     let mut acking = false;
-    keyinput_reads.with(|c| c.set(0));
+    KEYINPUT_READS.with(|c| c.set(0));
     let mut prev_reads: isize = 0;
     let mut prev_pc = !0u32;
     let mut stable = 0;
@@ -448,7 +448,7 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
         // returns 1; the Rust core has none.
         emu.step_frame();
         frames += 1;
-        let reads = keyinput_reads.with(|c| c.get());
+        let reads = KEYINPUT_READS.with(|c| c.get());
         let delta = reads - prev_reads;
         prev_reads = reads;
         if acking {

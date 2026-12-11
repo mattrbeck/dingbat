@@ -19,10 +19,10 @@ pub const GB_SEC_END: u8 = 0xBFu8;
 
 /// Nim `newException(StateError, msg)`: unlike `state_error`, it leaves
 /// `last_state_reject_kind` alone.
-// the error value needs a kind; srkNone, as serialize.rs does for the
+// the error value needs a kind; StateRejectKind::None, as serialize.rs does for the
 // errors Nim raises without `state_error`.
 fn new_state_error(msg: &str) -> StateError {
-    StateError { msg: msg.to_string(), kind: srkNone }
+    StateError { msg: msg.to_string(), kind: StateRejectKind::None }
 }
 
 // ---- CPU ----
@@ -1131,17 +1131,17 @@ impl Gb {
                 }
             };
         }
-        arm!(channel1, etAPUChannel1);
-        arm!(channel2, etAPUChannel2);
-        arm!(channel3, etAPUChannel3);
-        arm!(channel4, etAPUChannel4);
+        arm!(channel1, EventType::ApuChannel1);
+        arm!(channel2, EventType::ApuChannel2);
+        arm!(channel3, EventType::ApuChannel3);
+        arm!(channel4, EventType::ApuChannel4);
     }
 
     pub fn apu_disarm_state_events(&mut self) {
-        self.scheduler.clear(etAPUChannel1);
-        self.scheduler.clear(etAPUChannel2);
-        self.scheduler.clear(etAPUChannel3);
-        self.scheduler.clear(etAPUChannel4);
+        self.scheduler.clear(EventType::ApuChannel1);
+        self.scheduler.clear(EventType::ApuChannel2);
+        self.scheduler.clear(EventType::ApuChannel3);
+        self.scheduler.clear(EventType::ApuChannel4);
     }
 
     pub fn apu_extract_state_events(&mut self) {
@@ -1156,10 +1156,10 @@ impl Gb {
                 self.scheduler.clear($et);
             };
         }
-        take!(channel1, etAPUChannel1);
-        take!(channel2, etAPUChannel2);
-        take!(channel3, etAPUChannel3);
-        take!(channel4, etAPUChannel4);
+        take!(channel1, EventType::ApuChannel1);
+        take!(channel2, EventType::ApuChannel2);
+        take!(channel3, EventType::ApuChannel3);
+        take!(channel4, EventType::ApuChannel4);
     }
 }
 
@@ -1458,11 +1458,18 @@ impl Gb {
             let cs = self.gb_rom_checksum();
             let sz = self.gb_rom_size();
             let thumb = self.gb_thumbnail();
-            make_state_bytes(ckGB, cs, sz, &payload, &thumb, GB_THUMB_W as u16, GB_THUMB_H as u16, WholeRom::default())
+            make_state_bytes(
+                CoreKind::Gb,
+                cs,
+                sz,
+                &payload,
+                (&thumb, GB_THUMB_W as u16, GB_THUMB_H as u16),
+                WholeRom::default(),
+            )
         } else {
             let cs = self.gb_rom_checksum();
             let sz = self.gb_rom_size();
-            make_state_bytes_plain(ckGB, cs, sz, &payload, WholeRom::default())
+            make_state_bytes_plain(CoreKind::Gb, cs, sz, &payload, WholeRom::default())
         }
     }
 
@@ -1471,7 +1478,7 @@ impl Gb {
         let backup = self.gb_state_payload(false);
         match self.gb_apply_state(payload, rev, false) {
             Ok(()) => {
-                set_last_state_reject_kind(srkNone);
+                set_last_state_reject_kind(StateRejectKind::None);
                 return true;
             }
             Err(e) => {
@@ -1488,7 +1495,7 @@ impl Gb {
     pub fn parse_state_image(&mut self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
         let cs = self.gb_rom_checksum();
         let sz = self.gb_rom_size();
-        parse_state_payload(data, ckGB, cs, sz, origin, &[], WholeRom::default())
+        parse_state_payload(data, CoreKind::Gb, cs, sz, origin, &[], WholeRom::default())
     }
 
     /// The ROM identity a state header carries; the desktop names slot files by it.
@@ -1506,12 +1513,12 @@ impl Gb {
     pub fn state_is_for(&mut self, data: &[u8]) -> Result<bool, StateError> {
         let cs = self.gb_rom_checksum();
         let sz = self.gb_rom_size();
-        state_names_rom(data, ckGB, cs, sz, &[], WholeRom::default())
+        state_names_rom(data, CoreKind::Gb, cs, sz, &[], WholeRom::default())
     }
 
     /// Validate and apply a full state image. Mirrors load_state's rollback.
     pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
-        set_last_state_reject_kind(srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         let image = match self.parse_state_image(data, "state data") {
             Ok(i) => i,
             Err(e) => {
@@ -1532,20 +1539,18 @@ impl Gb {
             let thumb = self.gb_thumbnail();
             write_state_file(
                 path,
-                ckGB,
+                CoreKind::Gb,
                 cs,
                 sz,
                 &payload,
-                &thumb,
-                GB_THUMB_W as u16,
-                GB_THUMB_H as u16,
+                (&thumb, GB_THUMB_W as u16, GB_THUMB_H as u16),
                 WholeRom::default(),
             )
         } else {
             let cs = self.gb_rom_checksum();
             let sz = self.gb_rom_size();
             let payload = self.gb_state_payload(false);
-            write_state_file_plain(path, ckGB, cs, sz, &payload, WholeRom::default())
+            write_state_file_plain(path, CoreKind::Gb, cs, sz, &payload, WholeRom::default())
         };
         match res {
             Ok(()) => true,
@@ -1559,10 +1564,10 @@ impl Gb {
 
     /// Restore emulator state from path. Frame boundaries only.
     pub fn load_state(&mut self, path: &str) -> bool {
-        set_last_state_reject_kind(srkNone); // see load_state_bytes
+        set_last_state_reject_kind(StateRejectKind::None); // see load_state_bytes
         let cs = self.gb_rom_checksum();
         let sz = self.gb_rom_size();
-        let image = match read_state_payload(path, ckGB, cs, sz, &[], WholeRom::default()) {
+        let image = match read_state_payload(path, CoreKind::Gb, cs, sz, &[], WholeRom::default()) {
             Ok(i) => i,
             Err(e) => {
                 set_last_state_error(&e.msg);

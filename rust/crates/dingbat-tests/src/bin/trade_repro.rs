@@ -361,7 +361,7 @@ fn runLockstep(cfg: &Config) -> Verdict {
 
 // In-flight message queues (deliver_at_step, frame_bytes) — like run_spec_link.
 fn collect(src: &mut NetCore, dst: &mut Vec<(isize, Vec<u8>)>, step: isize, delay: isize) {
-    let due = step + if src.hello == hsDone && delay > 0 { delay } else { 0 };
+    let due = step + if src.hello == HelloState::Done && delay > 0 { delay } else { 0 };
     for fr in src.take_outgoing() {
         dst.push((due, fr));
     }
@@ -429,12 +429,12 @@ fn runNetcore(cfg: &Config) -> Verdict {
         collect(&mut nc0, &mut q01, step, cfg.delay);
         let r1 = nc1.try_advance();
         collect(&mut nc1, &mut q10, step, cfg.delay);
-        if r1 == naFrame {
+        if r1 == NetAdvance::Frame {
             framedone[1] += 1;
             setHeld(&mut nc1, &mut prev, 1, framedone[1]);
             lastProgress = iter;
         }
-        if r0 == naFrame {
+        if r0 == NetAdvance::Frame {
             framedone[0] += 1;
             setHeld(&mut nc0, &mut prev, 0, framedone[0]);
             lastProgress = iter;
@@ -502,7 +502,7 @@ fn runRollback(cfg: &Config) -> Verdict {
                 Ok(s) => s,
                 Err(e) => unhandled(&e.msg, "StateError"),
             };
-            if stt == rbStalled {
+            if stt == RollbackStatus::Stalled {
                 if fedUpTo + 1 < cfg.frames {
                     fedUpTo += 1;
                     ok(sess.feed_remote(fedUpTo, p1[fedUpTo as usize]));

@@ -15,21 +15,15 @@ nim_enum! {
 }
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
-    pub enum GbBootModel { bmDmg0, bmDmgABC, bmMgb, bmSgb, bmSgb2, bmCgb0, bmCgbABCDE, bmAgb }
+    pub enum GbBootModel { Dmg0, DmgAbc, Mgb, Sgb, Sgb2, Cgb0, CgbAbcde, Agb }
 }
-pub use GbBootModel::*;
-
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
     pub enum GbRevision {
-        grDmg0, grDmgABC, grMgb, grSgb, grSgb2,
-        grCgb0, grCgbAB, grCgbC, grCgbD, grCgbE,
-        grAgb,
+        Dmg0, DmgAbc, Mgb, Sgb, Sgb2,
+        Cgb0, CgbAb, CgbC, CgbD, CgbE,
+        Agb,
     }
 }
-pub use GbRevision::*;
-
 nim_enum! {
     pub enum GbUnusableRegion { Zero, RamMasked, RamPlain, NibbleEcho }
 }
@@ -1001,7 +995,7 @@ impl SchedHost for Gb {
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
         // online_link.nim mute_replays' dispatch wrapper.
-        if kind == etAPUSample && self.replay_mute {
+        if kind == EventType::ApuSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;
             self.gb_dispatch(kind);

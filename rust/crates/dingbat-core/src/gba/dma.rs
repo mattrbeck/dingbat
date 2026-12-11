@@ -157,7 +157,7 @@ impl Gba {
                             // fetches leave the fast path while the request is pending
                             self.bus.fetch_key = 0xFFFFFFFFu32;
                         }
-                        self.scheduler.schedule(DMA_START_DELAY, etDMA);
+                        self.scheduler.schedule(DMA_START_DELAY, EventType::Dma);
                     }
                 }
             }
@@ -168,7 +168,7 @@ impl Gba {
     }
 
     /// Requests the armed immediate channels whose DMA_START_DELAY is up.
-    /// `reschedule`: the caller cleared the pending etDMA events. Nim default:
+    /// `reschedule`: the caller cleared the pending EventType::Dma events. Nim default:
     /// `reschedule = false`.
     pub fn request_immediate(&mut self, reschedule: bool) {
         let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
@@ -193,7 +193,7 @@ impl Gba {
             }
             if reschedule {
                 let c = (later - self.scheduler.cycles) as isize;
-                self.scheduler.schedule(c, etDMA);
+                self.scheduler.schedule(c, EventType::Dma);
             }
         } else {
             self.bus.sync_bits = self.bus.sync_bits & !1u8;
@@ -224,8 +224,8 @@ impl Gba {
         }
         if result {
             self.dma.chained = true;
-            // Their etDMA events are spent; keep one for a channel still to come.
-            self.scheduler.clear(etDMA);
+            // Their EventType::Dma events are spent; keep one for a channel still to come.
+            self.scheduler.clear(EventType::Dma);
             self.bus.sync_bits = self.bus.sync_bits & !4u8;
             self.bus.imm_post = false;
             if waiting {
@@ -233,7 +233,7 @@ impl Gba {
                     self.bus.imm_at = later;
                 }
                 let c = (later - self.scheduler.cycles) as isize;
-                self.scheduler.schedule(c, etDMA);
+                self.scheduler.schedule(c, EventType::Dma);
             } else {
                 self.bus.sync_bits = self.bus.sync_bits & !1u8;
             }
@@ -376,7 +376,7 @@ impl Gba {
 
     /// Whether sound FIFO f's refill request can land on cycle `at`.
     pub fn fifo_request_due(&self, f: usize, at: CycleCount) -> bool {
-        let kind = if f == 0 { etFifoARequest } else { etFifoBRequest };
+        let kind = if f == 0 { EventType::FifoARequest } else { EventType::FifoBRequest };
         for ev in self.scheduler.pending() {
             if ev.kind == kind && ev.cycles == at {
                 return true;
@@ -997,7 +997,8 @@ impl Gba {
                     self.interrupts.stall_from = self.interrupts.stall_to - held;
                     // A recognition due before the CPU stopped is not held back.
                     let stall_start = if DMA_STALL_FROM_CPU_STOP { self.interrupts.stall_from } else { granted_at };
-                    self.interrupts.stall_pushed = self.scheduler.delay_pending(etInterrupts, stall_start, held);
+                    self.interrupts.stall_pushed =
+                        self.scheduler.delay_pending(EventType::Interrupts, stall_start, held);
                     if self.interrupts.pipe_raised != 0 && self.interrupts.pipe_at >= stall_start {
                         // Raised under this burst and drained at a transfer boundary before
                         // this span was known: count it from the burst's end instead.
@@ -1012,7 +1013,7 @@ impl Gba {
                         self.interrupts.pipe_due += held;
                     }
                     if self.interrupts.pipe_raised != 0
-                        && self.scheduler.pending_at(etInterrupts) > self.interrupts.pipe_due
+                        && self.scheduler.pending_at(EventType::Interrupts) > self.interrupts.pipe_due
                     {
                         // The raise's own check was drained inside the burst
                         // (preempt_point), leaving delay_pending nothing to move.

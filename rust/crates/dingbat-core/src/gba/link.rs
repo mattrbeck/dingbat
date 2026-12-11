@@ -93,7 +93,7 @@ impl Gba {
     fn advance_once(&mut self) {
         // One bounded step: cpu.tick while halted runs until wake or frame end.
         if self.cpu.halted() {
-            sched_fast_forward(self);
+            self.sched_fast_forward();
         } else {
             self.tick();
         }
@@ -177,7 +177,7 @@ impl Link {
             if i != parent {
                 self.run_to(i, start_t);
                 let serial = &mut self.cores[i];
-                if serial.sio_mode() == smMulti {
+                if serial.sio_mode() == SioMode::Multi {
                     serial.serial.siocnt |= 0x0080u16; // children show busy
                 }
             }
@@ -205,13 +205,13 @@ impl Link {
             self.multi_data[slot] = 0xFFFFu16; // absent units read all-1s
         }
         for i in 0..self.cores.len() {
-            if i < 4 && self.cores[i].sio_mode() == smMulti {
+            if i < 4 && self.cores[i].sio_mode() == SioMode::Multi {
                 self.multi_data[i] = self.cores[i].serial.siodata8;
             }
         }
         for idx in 0..self.cores.len() {
             let core = &mut self.cores[idx];
-            if core.sio_mode() == smMulti {
+            if core.sio_mode() == SioMode::Multi {
                 for slot in 0..4 {
                     core.serial.multi_recv[slot] = self.multi_data[slot];
                 }
@@ -223,7 +223,7 @@ impl Link {
         // handler would count one word for two (cross-game trade "communication
         // error"). Drain each IRQ-driven peer, bounded to one round and the frame.
         for i in 0..self.cores.len() {
-            if i != parent && self.cores[i].sio_mode() == smMulti && self.cores[i].interrupts.reg_ie.serial() {
+            if i != parent && self.cores[i].sio_mode() == SioMode::Multi && self.cores[i].interrupts.reg_ie.serial() {
                 let deadline = self.cores[i].scheduler.cycles + 2336 as CycleCount;
                 self.run_linked_core(i, |g| {
                     while g.interrupts.reg_if.serial() && g.scheduler.cycles < deadline && g.ppu.frame == 0 {
@@ -252,9 +252,9 @@ impl Link {
         };
         let t = self.now(m);
         self.run_to(p, t);
-        let is32 = self.cores[m].sio_mode() == smNormal32;
+        let is32 = self.cores[m].sio_mode() == SioMode::Normal32;
         let pmode = self.cores[p].sio_mode();
-        if pmode == smNormal8 || pmode == smNormal32 {
+        if pmode == SioMode::Normal8 || pmode == SioMode::Normal32 {
             if is32 {
                 let t = self.cores[m].serial.siodata32;
                 self.cores[m].serial.siodata32 = self.cores[p].serial.siodata32;
@@ -287,7 +287,7 @@ impl Link {
 impl Gba {
     pub fn lockstep_sio_driver_siocnt_status(&mut self, mode: SioMode) -> u16 {
         match mode {
-            smMulti => self.with_link(|link, id| {
+            SioMode::Multi => self.with_link(|link, id| {
                 // GBATEK "SIO Multi-Player Mode": bit 2 SI = 0 parent / 1 child, bit 3
                 // SD = 1 when all units are ready, bits 4-5 = unit ID, bit 6 error = 0.
                 let mut v = ((id & 3) as u16) << 4;
@@ -296,7 +296,7 @@ impl Gba {
                 }
                 let mut all_ready = true;
                 for core in link.cores.iter_mut() {
-                    if core.sio_mode() != smMulti {
+                    if core.sio_mode() != SioMode::Multi {
                         all_ready = false;
                         break;
                     }
@@ -306,12 +306,12 @@ impl Gba {
                 }
                 v
             }),
-            smNormal8 | smNormal32 => self.with_link(|link, id| {
+            SioMode::Normal8 | SioMode::Normal32 => self.with_link(|link, id| {
                 // SI = the peer's SO (SIOCNT bit 3) while it is in a normal mode; else high.
                 if let Some(p) = link.normal_peer(id) {
                     let ps = &mut link.cores[p];
                     let pm = ps.sio_mode();
-                    if pm == smNormal8 || pm == smNormal32 {
+                    if pm == SioMode::Normal8 || pm == SioMode::Normal32 {
                         if bit(ps.serial.siocnt, 3) { 0x0004u16 } else { 0x0000u16 }
                     } else {
                         0x0004u16
@@ -320,13 +320,13 @@ impl Gba {
                     0x0004u16
                 }
             }),
-            smUart | smGeneralPurpose | smJoyBus => self.sio_driver_siocnt_status(mode),
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => self.sio_driver_siocnt_status(mode),
         }
     }
 
     pub fn lockstep_sio_driver_start(&mut self, mode: SioMode) {
         match mode {
-            smNormal8 | smNormal32 => {
+            SioMode::Normal8 | SioMode::Normal32 => {
                 if bit(self.serial.siocnt, 0) {
                     // internal clock: this unit is the master
                     self.with_link(|link, id| {
@@ -337,7 +337,7 @@ impl Gba {
                     });
                 }
             }
-            smMulti => self.with_link(|link, id| {
+            SioMode::Multi => self.with_link(|link, id| {
                 if id == 0 {
                     link.start_multi(id);
                 } else {
@@ -346,15 +346,15 @@ impl Gba {
                     serial.siocnt &= !0x0080u16;
                 }
             }),
-            smUart | smGeneralPurpose | smJoyBus => {}
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         }
     }
 
     pub fn lockstep_sio_driver_complete(&mut self, mode: SioMode) {
         match mode {
-            smNormal8 | smNormal32 => self.with_link(|link, id| link.complete_normal(id)),
-            smMulti => self.with_link(|link, id| link.complete_multi(id)),
-            smUart | smGeneralPurpose | smJoyBus => self.finish_sio_transfer(),
+            SioMode::Normal8 | SioMode::Normal32 => self.with_link(|link, id| link.complete_normal(id)),
+            SioMode::Multi => self.with_link(|link, id| link.complete_multi(id)),
+            SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => self.finish_sio_transfer(),
         }
     }
 }

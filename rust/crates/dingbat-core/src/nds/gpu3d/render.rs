@@ -184,10 +184,10 @@ pub fn build_pages<const S: usize>(r: &mut RendererOf<S>, vram: &Vram) {
     r.mixed.clear();
     let zero = RenderPage::Zero;
     for p in 0..32 {
-        r.tex_pages[p] = page_ptr(r, vram, vrTexture, p);
+        r.tex_pages[p] = page_ptr(r, vram, VramRegion::Texture, p);
     }
     for p in 0..8 {
-        r.pal_pages[p] = if p < 6 { page_ptr(r, vram, vrTexPal, p) } else { zero };
+        r.pal_pages[p] = if p < 6 { page_ptr(r, vram, VramRegion::TexPal, p) } else { zero };
     }
 }
 

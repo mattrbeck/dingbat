@@ -53,7 +53,7 @@ struct TestBus {
 }
 
 fn new_bus() -> TestBus {
-    TestBus { n: nds::new_nds(Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect) }
+    TestBus { n: nds::new_nds(Vec::new(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct) }
 }
 
 impl TestBus {
@@ -665,7 +665,7 @@ fn test_machine() {
     let path = format!("{}/fb_both.nds", dir);
     // PORT: Nim's readFile raises on a missing ROM; here it panics.
     let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {}", path, e));
-    let mut n = nds::new_nds(rom, Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+    let mut n = nds::new_nds(rom, Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
     n.run_frame();
     n.spu.clear_samples();
     for _ in 0..30 {

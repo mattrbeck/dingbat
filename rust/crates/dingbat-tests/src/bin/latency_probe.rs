@@ -127,12 +127,12 @@ fn main() {
             pressed.handle_input(inp, false);
             released = true;
         }
-        keyinput_reads.with(|c| c.set(0));
-        keyinput_last_read.with(|c| c.set(0xFFFFu16));
+        KEYINPUT_READS.with(|c| c.set(0));
+        KEYINPUT_LAST_READ.with(|c| c.set(0xFFFFu16));
         pressed.step_frame();
         if seen_frame == 0 {
-            let reads = keyinput_reads.with(|c| c.get());
-            let last = keyinput_last_read.with(|c| c.get());
+            let reads = KEYINPUT_READS.with(|c| c.get());
+            let last = KEYINPUT_LAST_READ.with(|c| c.get());
             if reads > 0 && (last & 0x3FF) != 0x3FF {
                 seen_frame = frame;
                 println!("game read pressed KEYINPUT during frame {} (reads this frame: {})", frame, reads);

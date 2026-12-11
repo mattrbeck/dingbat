@@ -21,7 +21,7 @@ knob!(SWEEP_TRIGGER_LEAD_T_CGB: isize = 8);
 
 pub const PSG_WAVE_BANK: isize = 16;
 
-// PORT: `ref object of` inheritance -> a `base` field plus Deref/DerefMut.
+// Nim's `ref object of` inheritance: a `base` field plus Deref/DerefMut.
 macro_rules! psg_inherit {
     ($t:ty => $b:ty) => {
         impl Deref for $t {
@@ -137,43 +137,60 @@ pub struct PsgNoise {
 }
 psg_inherit!(PsgNoise => PsgEnvChannel);
 
-pub fn new_psg_square_sweep() -> PsgSweepSquare {
-    let mut r = PsgSweepSquare::default();
-    r.next_step = PSG_NO_STEP;
-    r.last_step_at = PSG_NO_STEP;
-    r.start_at = PSG_NO_STEP;
-    r.sweep_check_at = PSG_NO_STEP;
-    r.sweep_stop_at = PSG_NO_STEP;
-    r.sweep_load_at = PSG_NO_STEP;
-    r.sweep_arrived_at = PSG_NO_STEP;
-    r.sweep_armed = true;
-    r.kill_at = PSG_NO_STEP;
-    r
-}
-
-pub fn new_psg_square() -> PsgSquare {
-    let mut r = PsgSquare::default();
-    r.next_step = PSG_NO_STEP;
-    r.last_step_at = PSG_NO_STEP;
-    r.start_at = PSG_NO_STEP;
-    r
-}
-
-pub fn new_psg_wave(banks: isize) -> PsgWave {
-    let mut result = PsgWave::default();
-    result.next_step = PSG_NO_STEP;
-    for i in 0..banks * PSG_WAVE_BANK {
-        result.wave_ram[i as usize] = if (i & 1) == 0 { 0x00u8 } else { 0xFFu8 };
+impl PsgChannel {
+    /// A channel with nothing scheduled.
+    fn idle() -> Self {
+        PsgChannel { next_step: PSG_NO_STEP, ..Default::default() }
     }
-    result
 }
 
-pub fn new_psg_noise() -> PsgNoise {
-    let mut r = PsgNoise::default();
-    r.next_step = PSG_NO_STEP;
-    r.div_next = PSG_NO_STEP;
-    r.restart_edge = PSG_NO_STEP;
-    r
+impl PsgEnvChannel {
+    fn idle() -> Self {
+        PsgEnvChannel { base: PsgChannel::idle(), ..Default::default() }
+    }
+}
+
+impl PsgSweepSquare {
+    pub fn new() -> Self {
+        PsgSweepSquare {
+            base: PsgSquare::new(),
+            sweep_check_at: PSG_NO_STEP,
+            sweep_stop_at: PSG_NO_STEP,
+            sweep_load_at: PSG_NO_STEP,
+            sweep_arrived_at: PSG_NO_STEP,
+            sweep_armed: true,
+            kill_at: PSG_NO_STEP,
+            ..Default::default()
+        }
+    }
+}
+
+impl PsgSquare {
+    pub fn new() -> Self {
+        PsgSquare {
+            base: PsgEnvChannel::idle(),
+            last_step_at: PSG_NO_STEP,
+            start_at: PSG_NO_STEP,
+            ..Default::default()
+        }
+    }
+}
+
+impl PsgWave {
+    /// `banks` 32-nibble wave banks (1 on the GB, 2 on the GBA), filled 00/FF.
+    pub fn new(banks: usize) -> Self {
+        let mut r = PsgWave { base: PsgChannel::idle(), ..Default::default() };
+        for (i, b) in r.wave_ram[..banks * PSG_WAVE_BANK as usize].iter_mut().enumerate() {
+            *b = if i & 1 == 0 { 0x00 } else { 0xFF };
+        }
+        r
+    }
+}
+
+impl PsgNoise {
+    pub fn new() -> Self {
+        PsgNoise { base: PsgEnvChannel::idle(), div_next: PSG_NO_STEP, restart_edge: PSG_NO_STEP, ..Default::default() }
+    }
 }
 
 // ---- Host-free state machines ----
@@ -227,11 +244,11 @@ impl PsgNoise {
     #[inline]
     pub fn psg_lfsr_shift(&mut self) {
         let new_bit = (self.lfsr & 0b01u16) ^ ((self.lfsr & 0b10u16) >> 1);
-        self.lfsr = self.lfsr >> 1;
-        self.lfsr = self.lfsr | (new_bit << 14);
+        self.lfsr >>= 1;
+        self.lfsr |= new_bit << 14;
         if self.width_mode != 0 {
-            self.lfsr = self.lfsr & !(1u16 << 6);
-            self.lfsr = self.lfsr | (new_bit << 6);
+            self.lfsr &= !(1u16 << 6);
+            self.lfsr |= new_bit << 6;
         }
     }
 }

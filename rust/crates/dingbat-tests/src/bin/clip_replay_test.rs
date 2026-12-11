@@ -15,7 +15,7 @@
 
 use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::StateError;
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::{gb, gba};
 
 // PORT: zippy compress(BestSpeed, dfZlib) / uncompress(dfZlib) -> miniz_oxide
@@ -97,7 +97,7 @@ trait ClipEmu {
 
 impl ClipEmu for gb::Gb {
     fn set_test_output(&mut self) {
-        self.test_output = Some(Box::new(new_test_output()));
+        self.test_output = Some(Box::new(TestOutput::default()));
     }
     fn post_init(&mut self) {
         self.post_init();
@@ -121,7 +121,7 @@ impl ClipEmu for gb::Gb {
 
 impl ClipEmu for gba::Gba {
     fn set_test_output(&mut self) {
-        self.test_output = Some(Box::new(new_test_output()));
+        self.test_output = Some(Box::new(TestOutput::default()));
     }
     fn post_init(&mut self) {
         self.post_init().expect("post_init");

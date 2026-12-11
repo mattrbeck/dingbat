@@ -5,7 +5,7 @@
 //!
 //! Time is counted in dots from the hand-off (dot 0 is the first dot of the
 //! M-cycle that fetches the opcode at $0100). One scheduler event at a time,
-//! kind etHandleInput, booked in real time; STOP mode hands each step to
+//! kind EventType::HandleInput, booked in real time; STOP mode hands each step to
 //! `on_input(gb, true)`, which brings the event forward by that step's 4 cycles.
 
 use std::cell::RefCell;
@@ -174,7 +174,7 @@ pub fn parse_timed_inputs(spec: &str) -> Result<Vec<TimedInput>, String> {
 // One armed machine at a time (the harness runs one GB per process).
 thread_local! {
     static pending: RefCell<Vec<(isize, TimedInput)>> = const { RefCell::new(Vec::new()) }; // (list index, event), list order
-    static booked_dot: std::cell::Cell<i64> = const { std::cell::Cell::new(-1) }; // the step the pending etHandleInput stands for
+    static booked_dot: std::cell::Cell<i64> = const { std::cell::Cell::new(-1) }; // the step the pending EventType::HandleInput stands for
     static applied: RefCell<Vec<(i64, isize)>> = const { RefCell::new(Vec::new()) }; // (dot or -1, list index) per applied event
 }
 
@@ -215,7 +215,7 @@ fn refresh_ops() {
             }
         }
     });
-    gb_harness_ops.set(ops);
+    GB_HARNESS_OPS.set(ops);
 }
 
 /// Book the next due step after `now`. `here_to_now`: scheduler cycles from
@@ -230,7 +230,7 @@ fn book(gb: &mut Gb, now: i64, here_to_now: isize) {
     // M-cycle starting at d (cycles(d) + 4): handlers observe the cycle they
     // were booked for, and mem_read samples after its tick (memory.nim).
     let speed = gb.scheduler.speed();
-    gb.scheduler.schedule(here_to_now + ((next - now) << speed) as isize, etHandleInput);
+    gb.scheduler.schedule(here_to_now + ((next - now) << speed) as isize, EventType::HandleInput);
     booked_dot.set(next);
 }
 
@@ -263,16 +263,16 @@ fn on_input(gb: &mut Gb, stopped: bool) {
     if booked_dot.get() < 0 {
         return;
     }
-    let due = gb.scheduler.pending_at(etHandleInput);
+    let due = gb.scheduler.pending_at(EventType::HandleInput);
     if due == CycleCount::MAX {
         return;
     }
     if due <= gb.scheduler.cycles + 4 {
-        gb.scheduler.clear(etHandleInput);
+        gb.scheduler.clear(EventType::HandleInput);
         fire(gb, 4);
     } else {
         let cycles = gb.scheduler.cycles;
-        gb.scheduler.advance_pending(etHandleInput, cycles, 4);
+        gb.scheduler.advance_pending(EventType::HandleInput, cycles, 4);
     }
 }
 
@@ -297,7 +297,7 @@ fn on_op(gb: &mut Gb, opcode: u8) {
 /// Install `events` on `gb`. Call after post_init and before the first
 /// step: the scheduler's present position is the start of dot 0.
 pub fn arm_timed_inputs(gb: &mut Gb, events: &[TimedInput]) {
-    gb.scheduler.clear(etHandleInput);
+    gb.scheduler.clear(EventType::HandleInput);
     pending.with_borrow_mut(|p| {
         p.clear();
         for (i, e) in events.iter().enumerate() {
@@ -305,8 +305,8 @@ pub fn arm_timed_inputs(gb: &mut Gb, events: &[TimedInput]) {
         }
     });
     applied.with_borrow_mut(|a| a.clear());
-    gb_harness_input.set(Some(on_input));
-    gb_harness_op.set(Some(on_op));
+    GB_HARNESS_INPUT.set(Some(on_input));
+    GB_HARNESS_OP.set(Some(on_op));
     refresh_ops();
     booked_dot.set(0);
     let first = next_step(0);
@@ -315,7 +315,7 @@ pub fn arm_timed_inputs(gb: &mut Gb, events: &[TimedInput]) {
         return;
     }
     let speed = gb.scheduler.speed();
-    gb.scheduler.schedule(4 + (first << speed) as isize, etHandleInput);
+    gb.scheduler.schedule(4 + (first << speed) as isize, EventType::HandleInput);
     booked_dot.set(first);
 }
 

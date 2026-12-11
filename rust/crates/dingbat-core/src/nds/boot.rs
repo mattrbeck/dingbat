@@ -269,19 +269,19 @@ impl Nds {
         self.tm.update_regions(&self.cp15);
         self.fetch_paths_off();
         self.arm9.vector_base = self.cp15.vector_base();
-        self.arm9.set_cpsr(mSYS as u32 | cpu::FLAG_F);
-        self.arm9.set_mode_sp(mSYS, 0x00803EC0u32);
-        self.arm9.set_mode_sp(mIRQ, 0x00803FA0u32);
-        self.arm9.set_mode_sp(mSVC, 0x00803FC0u32);
+        self.arm9.set_cpsr(CpuMode::Sys as u32 | cpu::FLAG_F);
+        self.arm9.set_mode_sp(CpuMode::Sys, 0x00803EC0u32);
+        self.arm9.set_mode_sp(CpuMode::Irq, 0x00803FA0u32);
+        self.arm9.set_mode_sp(CpuMode::Svc, 0x00803FC0u32);
         self.arm9.r[12] = arm9_entry;
         self.arm9.r[14] = arm9_entry;
         // ARM state: the PC's low two bits are not there. The fetch paths count
         // on a word-aligned PC to stay inside the block they read.
         self.arm9.next_pc = arm9_entry & !3u32;
-        self.arm7.set_cpsr(mSYS as u32 | cpu::FLAG_F);
-        self.arm7.set_mode_sp(mSYS, 0x0380FF00u32);
-        self.arm7.set_mode_sp(mIRQ, 0x0380FFB0u32);
-        self.arm7.set_mode_sp(mSVC, 0x0380FFDCu32);
+        self.arm7.set_cpsr(CpuMode::Sys as u32 | cpu::FLAG_F);
+        self.arm7.set_mode_sp(CpuMode::Sys, 0x0380FF00u32);
+        self.arm7.set_mode_sp(CpuMode::Irq, 0x0380FFB0u32);
+        self.arm7.set_mode_sp(CpuMode::Svc, 0x0380FFDCu32);
         self.arm7.r[12] = arm7_entry;
         self.arm7.r[14] = arm7_entry;
         self.arm7.next_pc = arm7_entry & !3u32;
@@ -307,9 +307,9 @@ impl Nds {
         self.cart.power_on();
         self.cp15.reset();
         self.arm9.vector_base = self.cp15.vector_base();
-        self.arm9.set_cpsr(mSVC as u32 | cpu::FLAG_I | cpu::FLAG_F);
+        self.arm9.set_cpsr(CpuMode::Svc as u32 | cpu::FLAG_I | cpu::FLAG_F);
         self.arm9.next_pc = self.arm9.vector_base;
-        self.arm7.set_cpsr(mSVC as u32 | cpu::FLAG_I | cpu::FLAG_F);
+        self.arm7.set_cpsr(CpuMode::Svc as u32 | cpu::FLAG_I | cpu::FLAG_F);
         self.arm7.vector_base = 0;
         self.arm7.next_pc = 0;
     }

@@ -72,7 +72,7 @@ impl Nds {
                 b
             }
         } else {
-            let rom_n = (if is9 { self.slot9_t.rom_n } else { self.slot7_t.rom_n }) as isize;
+            let rom_n = if is9 { self.slot9_t.rom_n } else { self.slot7_t.rom_n };
             if WIDTH == 32 {
                 let lo = self.slot2.rom_read16(a & !3u32, rom_n);
                 lo | (self.slot2.rom_read16((a & !3u32) + 2, rom_n) << 16)
@@ -102,7 +102,7 @@ impl Nds {
                 self.slot2.rom_write(a & !3u32, v & 0xFFFF, 16);
                 self.slot2.rom_write((a & !3u32) + 2, v >> 16, 16);
             } else {
-                self.slot2.rom_write(a, v, WIDTH);
+                self.slot2.rom_write(a, v, WIDTH as u32);
             }
         }
     }
@@ -203,7 +203,10 @@ impl Nds {
     pub fn gx_dma(&mut self) {
         for i in 0..4usize {
             let mut left = self.dma9.ch[i].cur_count;
-            while left > 0 && self.dma9.ch[i].enabled && self.dma9.timing(i) == dtGxFifo && self.gpu3d.fifo_wants_dma()
+            while left > 0
+                && self.dma9.ch[i].enabled
+                && self.dma9.timing(i) == DmaTiming::GxFifo
+                && self.gpu3d.fifo_wants_dma()
             {
                 let units = min(left, GX_DMA_BURST as u32);
                 self.transfer_units::<Dma9Bus>(i, units);
@@ -214,7 +217,7 @@ impl Nds {
 
     pub fn gx_service(&mut self, appended: bool) {
         let mode = self.gpu3d.fifo_irq_mode();
-        let want_dma = self.dma9.waiting(dtGxFifo);
+        let want_dma = self.dma9.waiting(DmaTiming::GxFifo);
         if mode == 0 && !want_dma {
             return;
         }
@@ -246,7 +249,7 @@ impl Nds {
     /// `nds::mmem_request(n)`).
     pub fn nds_mmem_request(&mut self) -> bool {
         for i in 0..4usize {
-            if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i) == dtMainMemDisplay {
+            if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i) == DmaTiming::MainMemDisplay {
                 let units = self.dma9.ch[i].cur_count;
                 self.transfer_units::<Dma9Bus>(i, units);
                 return true;
@@ -288,7 +291,7 @@ impl Nds {
         if self.gpu.vcount < VISIBLE_LINES {
             let y = self.gpu.vcount;
             self.render_line(y);
-            self.trigger::<Dma9Bus>(dtHBlank);
+            self.trigger::<Dma9Bus>(DmaTiming::HBlank);
         }
         self.gpu.stat9.dispstat_irqs(&mut self.irq9, IrqSource::HBlank);
         self.gpu.stat7.dispstat_irqs(&mut self.irq7, IrqSource::HBlank);
@@ -317,16 +320,16 @@ impl Nds {
             self.frame_done = true;
             self.gpu.stat9.dispstat_irqs(&mut self.irq9, IrqSource::VBlank);
             self.gpu.stat7.dispstat_irqs(&mut self.irq7, IrqSource::VBlank);
-            self.trigger::<Dma9Bus>(dtVBlank);
-            self.trigger::<Arm7Bus>(dtVBlank);
+            self.trigger::<Dma9Bus>(DmaTiming::VBlank);
+            self.trigger::<Arm7Bus>(DmaTiming::VBlank);
             self.gpu3d.on_vblank(&mut self.irq9, &mut self.sched);
             self.gx_service(false); // the swap releases the FIFO
         } else if self.gpu.vcount == LINES - 1 {
             self.gpu.in_vblank = false;
         } else if self.gpu.vcount == 0 {
-            self.trigger::<Dma9Bus>(dtDisplayStart);
+            self.trigger::<Dma9Bus>(DmaTiming::DisplayStart);
             for i in 0..4usize {
-                self.mmem_armed[i] = self.dma9.ch[i].enabled && self.dma9.timing(i) == dtMainMemDisplay;
+                self.mmem_armed[i] = self.dma9.ch[i].enabled && self.dma9.timing(i) == DmaTiming::MainMemDisplay;
             }
         }
         if self.gpu.vcount == self.gpu.stat9.vcount_setting as usize {
@@ -355,9 +358,9 @@ impl Nds {
             evCartDone => {
                 self.cart.word_ready();
                 if self.cart.owner_arm7 {
-                    self.trigger::<Arm7Bus>(dtCart);
+                    self.trigger::<Arm7Bus>(DmaTiming::Cart);
                 } else {
-                    self.trigger::<Dma9Bus>(dtCart);
+                    self.trigger::<Dma9Bus>(DmaTiming::Cart);
                 }
             }
             evSpuSample => {
@@ -400,7 +403,7 @@ pub fn new_nds(
     boot: NdsBoot,
 ) -> Box<Nds> {
     let mut n: Box<Nds> = Box::default();
-    n.sched = sched::new_nds_scheduler();
+    n.sched = NdsScheduler::new();
     n.vcount_write = -1;
     n.main_ram = vec![0u8; MAIN_RAM_SIZE];
     n.shared_wram = vec![0u8; 32 * 1024];
@@ -423,14 +426,14 @@ pub fn new_nds(
     n.dma7 = dma::new_dma(false);
     n.ipc = ipc::new_ipc();
     n.divsqrt = divsqrt::new_divsqrt();
-    n.spi = spi::new_spi(if !firmware.is_empty() { firmware.clone() } else { boot::synth_firmware() });
+    n.spi = Spi::new(if !firmware.is_empty() { firmware.clone() } else { boot::synth_firmware() });
     n.spi.set_sched();
-    n.cart = cart::new_cart(rom);
+    n.cart = Cart::new(rom);
     n.cart.set_key1_table(cartcrypt::key1_table_from_bios7(&bios7));
     n.spu = spu::new_spu();
-    n.rtc = rtc::new_rtc();
-    n.wifi = wifi::new_wifi();
-    n.slot2 = slot2::new_slot2();
+    n.rtc = Rtc::new();
+    n.wifi = Wifi::new();
+    n.slot2 = Slot2::default();
     n.arm9 = cpu::new_arm_cpu(ARM9_CYCLES_PER_INSTR as i64);
     n.arm7 = cpu::new_arm_cpu(ARM7_CYCLES_PER_INSTR as i64);
     // DINGBAT_NDS_NO_SKIP=1: execute every idle loop pass and draw every 3D
@@ -456,10 +459,10 @@ pub fn new_nds(
     n.last_data7 = NO_ADDR;
     n.ovl9 = -1;
     n.ovlx9 = -1; // no opcode (bus9.nim overlap9)
-    if boot == nbFirmware && !force_hle && can_firmware_boot(&bios9, &bios7, &firmware) {
+    if boot == NdsBoot::Firmware && !force_hle && can_firmware_boot(&bios9, &bios7, &firmware) {
         n.firmware_boot();
     } else {
-        if boot == nbFirmware {
+        if boot == NdsBoot::Firmware {
             eprintln!(
                 "nds: firmware boot needs bios9.bin, bios7.bin and firmware.bin dumps (and no forced HLE); direct boot instead"
             );
@@ -682,10 +685,10 @@ impl Nds {
 
     pub fn insert_slot2(&mut self, kind: Slot2Kind, rom: Vec<u8>, save: Vec<u8>) {
         match kind {
-            s2Empty => self.slot2.eject(),
-            s2GbaCart => self.slot2.insert_gba(rom, save),
-            s2RumblePak => self.slot2.insert_rumble_pak(),
-            s2ExpansionPak => self.slot2.insert_expansion_pak(),
+            Slot2Kind::Empty => self.slot2.eject(),
+            Slot2Kind::GbaCart => self.slot2.insert_gba(rom, save),
+            Slot2Kind::RumblePak => self.slot2.insert_rumble_pak(),
+            Slot2Kind::ExpansionPak => self.slot2.insert_expansion_pak(),
         }
         if self.arm9.instr_count == 0 {
             let info = self.slot2.gba_header_info();
@@ -705,7 +708,7 @@ impl Nds {
         }
     }
 
-    pub fn slot2_rumble(&self) -> isize {
+    pub fn slot2_rumble(&self) -> u8 {
         self.slot2.rumble()
     }
 
@@ -745,7 +748,7 @@ impl Nds {
         self.input.set_lid(closed, &mut self.irq7);
     }
 
-    pub fn push_mic(&mut self, samples: &[i16], rate: isize) {
+    pub fn push_mic(&mut self, samples: &[i16], rate: u32) {
         self.spi.mic.push(&mut self.sched, samples, rate);
     }
 

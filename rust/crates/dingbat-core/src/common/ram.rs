@@ -15,11 +15,6 @@ impl<const N: usize> Default for Ram<N> {
     }
 }
 
-/// A zeroed region; `N` comes from the field it is assigned to.
-pub fn ram<const N: usize>() -> Ram<N> {
-    Ram::default()
-}
-
 impl<const N: usize> Deref for Ram<N> {
     type Target = [u8; N];
     #[inline(always)]

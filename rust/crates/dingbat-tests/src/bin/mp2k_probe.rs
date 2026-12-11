@@ -137,13 +137,13 @@ fn main() {
     let prefix = &args[2];
     let frames: isize = if args.len() - 1 >= 3 { args[3].parse().expect("parseInt") } else { 600 };
     let mut emu = new_gba("", rom_path, false, true, false).expect("new_gba");
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     emu.post_init().expect("post_init");
     emu.mp2k_hle = env("DINGBAT_NOHLE") != "1";
     // post_init emits a sample with the HLE still off, which the real-stream
     // capture keeps: without this the two captures sit one sample apart.
-    realDmaCapture.with(|c| c.borrow_mut().clear());
-    mp2kWavCapture.with(|c| c.borrow_mut().clear());
+    REAL_DMA_CAPTURE.with(|c| c.borrow_mut().clear());
+    MP2K_WAV_CAPTURE.with(|c| c.borrow_mut().clear());
     if emu.mp2k.is_some() {
         let rs = env("DINGBAT_MP2K_RESAMPLE");
         if rs.len() > 0 {
@@ -210,7 +210,7 @@ fn main() {
             continue;
         }
         // The ring's real length is what the counter cycles through
-        let cnt_hook = dbgHookCnt.with(|v| v.borrow().last().copied()).unwrap_or(cnt);
+        let cnt_hook = DBG_HOOK_CNT.with(|v| v.borrow().last().copied()).unwrap_or(cnt);
         if cnt_hook > cnt_max && cnt_hook <= 16 {
             cnt_max = cnt_hook;
         }
@@ -281,7 +281,7 @@ fn main() {
             rd.write_all(&curA[..half as usize]).unwrap();
             // the same half as the hook saw it (zero-filled when no hook fired)
             let mut hr = vec![0u8; half as usize];
-            dbgHookRing.with(|r| {
+            DBG_HOOK_RING.with(|r| {
                 let r = r.borrow();
                 for i in 0..(half as usize).min(r.len()) {
                     hr[i] = r[i];
@@ -353,9 +353,9 @@ fn main() {
                 ("wd", wj),
             ]));
         }
-        let hook_at = dbgHookCapIdx.with(|v| v.borrow().last().copied()).unwrap_or(-1);
+        let hook_at = DBG_HOOK_CAP_IDX.with(|v| v.borrow().last().copied()).unwrap_or(-1);
         // DMA1's source cursor at the hook, as a byte offset into the A half
-        let dma_at = dbgHookDmaSrc.with(|v| match v.borrow().last() {
+        let dma_at = DBG_HOOK_DMA_SRC.with(|v| match v.borrow().last() {
             Some(&s) if baseA != 0 => s as isize - baseA as isize,
             _ => -1,
         });
@@ -363,10 +363,10 @@ fn main() {
             Some(&s) => hexn(s as u64, 8),
             None => String::new(),
         };
-        let src1 = dbgHookDmaSrc.with(last_hex);
-        let src2 = dbgHookDmaSrc2.with(last_hex);
-        let sad1 = dbgHookSad.with(last_hex);
-        let sad2 = dbgHookSad2.with(last_hex);
+        let src1 = DBG_HOOK_DMA_SRC.with(last_hex);
+        let src2 = DBG_HOOK_DMA_SRC2.with(last_hex);
+        let sad1 = DBG_HOOK_SAD.with(last_hex);
+        let sad2 = DBG_HOOK_SAD2.with(last_hex);
         let some = emu.mp2k.is_some();
         let (
             fifo_level,
@@ -398,7 +398,7 @@ fn main() {
         } else {
             (0, false, 0, 0, 0, 0, 0, 0, false, 0, false)
         };
-        let cap_n = mp2kWavCapture.with(|c| c.borrow().len() as isize) / 2;
+        let cap_n = MP2K_WAV_CAPTURE.with(|c| c.borrow().len() as isize) / 2;
         let reverb = emu.read_byte_internal(sip + SI_REVERB);
         let master = emu.read_byte_internal(sip + SI_MASTER_VOL);
         let sndh = emu.read_half_internal(0x04000082u32);
@@ -459,8 +459,8 @@ fn main() {
     drop(ring_hook);
     std::fs::write(format!("{}.engA.s8", prefix), &engA).unwrap();
     std::fs::write(format!("{}.engB.s8", prefix), &engB).unwrap();
-    let hle = mp2kWavCapture.with(|c| c.borrow().clone());
-    let real = realDmaCapture.with(|c| c.borrow().clone());
+    let hle = MP2K_WAV_CAPTURE.with(|c| c.borrow().clone());
+    let real = REAL_DMA_CAPTURE.with(|c| c.borrow().clone());
     write_wav(&format!("{}.hle.wav", prefix), &hle);
     write_wav(&format!("{}.real.wav", prefix), &real);
     let (engaged, seq_late) =

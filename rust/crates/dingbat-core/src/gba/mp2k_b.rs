@@ -154,15 +154,15 @@ impl Gba {
                     for i in 0..1584u32 {
                         ring.push(self.rd8(base + i));
                     }
-                    dbgHookRing.with(|r| *r.borrow_mut() = ring);
+                    DBG_HOOK_RING.with(|r| *r.borrow_mut() = ring);
                 }
             }
-            dbgHookDmaSrc.with(|v| v.borrow_mut().push(self.dma.src[1]));
-            dbgHookDmaSrc2.with(|v| v.borrow_mut().push(self.dma.src[2]));
-            dbgHookSad.with(|v| v.borrow_mut().push(self.dma.dmasad[1]));
-            dbgHookSad2.with(|v| v.borrow_mut().push(self.dma.dmasad[2]));
+            DBG_HOOK_DMA_SRC.with(|v| v.borrow_mut().push(self.dma.src[1]));
+            DBG_HOOK_DMA_SRC2.with(|v| v.borrow_mut().push(self.dma.src[2]));
+            DBG_HOOK_SAD.with(|v| v.borrow_mut().push(self.dma.dmasad[1]));
+            DBG_HOOK_SAD2.with(|v| v.borrow_mut().push(self.dma.dmasad[2]));
             let cnt = self.rd8(sound_info + SI_DMA_COUNTER) as isize;
-            dbgHookCnt.with(|v| v.borrow_mut().push(cnt));
+            DBG_HOOK_CNT.with(|v| v.borrow_mut().push(cnt));
         }
         m.frame_seen = true;
         m.engaged = true;
@@ -504,10 +504,10 @@ impl Gba {
         if std::env::var("DINGBAT_PASSDUMP").unwrap_or_default().len() == 0 {
             return;
         }
-        let pass = dbgPassPlaced.with(|v| v.borrow().len()) as isize;
-        let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
-        dbgPassPlaced.with(|v| v.borrow_mut().push(cap_n / 2 + level));
-        dbgPassReal.with(|v| v.borrow_mut().push([-1, -1]));
+        let pass = DBG_PASS_PLACED.with(|v| v.borrow().len()) as isize;
+        let cap_n = MP2K_WAV_CAPTURE.with(|c| c.borrow().len()) as isize;
+        DBG_PASS_PLACED.with(|v| v.borrow_mut().push(cap_n / 2 + level));
+        DBG_PASS_REAL.with(|v| v.borrow_mut().push([-1, -1]));
         DBG_WATCH.with(|w| {
             let mut w = w.borrow_mut();
             let mut k = 0usize;
@@ -548,7 +548,7 @@ impl Gba {
             DBG_PASS_STORE.get(),
             m.pend_cnt
         );
-        dbgPassInfo.with(|v| v.borrow_mut().push(info));
+        DBG_PASS_INFO.with(|v| v.borrow_mut().push(info));
     }
 
     pub fn render_frame_samples(&mut self, m: &mut Mp2kHle, level: isize) {
@@ -749,8 +749,8 @@ impl Gba {
             m.fifo_step_ref = m.fifo_target;
             #[cfg(feature = "mp2kwav")]
             {
-                let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
-                dbgHookCapIdx.with(|v| v.borrow_mut().push(cap_n / 2 + level));
+                let cap_n = MP2K_WAV_CAPTURE.with(|c| c.borrow().len()) as isize;
+                DBG_HOOK_CAP_IDX.with(|v| v.borrow_mut().push(cap_n / 2 + level));
                 self.dbg_pass_note(m, level, "S", go);
             }
             self.render_frame_samples(m, level);
@@ -819,8 +819,8 @@ impl Gba {
         #[cfg(feature = "mp2kwav")]
         {
             // capture index at which this frame's first sample will be emitted
-            let cap_n = mp2kWavCapture.with(|c| c.borrow().len()) as isize;
-            dbgHookCapIdx.with(|v| v.borrow_mut().push(cap_n / 2 + level));
+            let cap_n = MP2K_WAV_CAPTURE.with(|c| c.borrow().len()) as isize;
+            DBG_HOOK_CAP_IDX.with(|v| v.borrow_mut().push(cap_n / 2 + level));
             self.dbg_pass_note(m, level, "N", level_in - level);
         }
         self.render_frame_samples(m, level);
@@ -855,7 +855,7 @@ impl Gba {
             m.fine_b = ib as f32;
         }
         #[cfg(feature = "mp2kwav")]
-        mp2kWavCapture.with(|c| {
+        MP2K_WAV_CAPTURE.with(|c| {
             let mut c = c.borrow_mut();
             c.push(ia);
             c.push(ib);

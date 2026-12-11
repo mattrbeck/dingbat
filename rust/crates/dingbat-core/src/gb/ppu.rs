@@ -163,7 +163,7 @@ impl Gb {
             }
         }
         if self.cgb_enabled {
-            let phase = if self.cgb_flag == CgbFlag::None && self.boot_model == bmCgbABCDE {
+            let phase = if self.cgb_flag == CgbFlag::None && self.boot_model == GbBootModel::CgbAbcde {
                 CGB_COMPAT_BOOT_PHASE
             } else {
                 CGB_BOOT_PHASE
@@ -198,7 +198,7 @@ impl Gb {
                     self.ppu.obj_pram[i] = 0xFF;
                 }
             }
-        } else if self.boot_model == bmDmgABC || self.boot_model == bmMgb {
+        } else if self.boot_model == GbBootModel::DmgAbc || self.boot_model == GbBootModel::Mgb {
             self.ppu.ly = 0;
             self.ppu.cycle_counter = DMG_BOOT_PHASE as i32;
             self.ppu.lcd_status = (self.ppu.lcd_status & !3u8) | 1u8;
@@ -210,7 +210,7 @@ impl Gb {
             if LCD_ON_TRIM_ANY {
                 self.ppu.lcdon_lines = 0;
             }
-        } else if self.boot_model == bmDmg0 {
+        } else if self.boot_model == GbBootModel::Dmg0 {
             const PHASE: isize = 624;
             self.ppu.ly = (144 + PHASE / 456) as u8;
             self.ppu.cycle_counter = (PHASE % 456) as i32;
@@ -241,17 +241,13 @@ pub const DOTS_PER_FRAME: isize = 70224;
 knob!(LCD_ON_FRAME_DOTS: isize = 37392);
 
 // Diagnostic frame-pacing counters (tools only; off by default).
-// gb_total_dots is the 4194304 Hz dot clock, never scaled by double speed.
+// GB_TOTAL_DOTS is the 4194304 Hz dot clock, never scaled by double speed.
 #[cfg(feature = "gb_dot_counter")]
 thread_local! {
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static gb_total_dots: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static gb_frame_normal: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed at LY=144, PPU drew it
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static gb_frame_lcd_off: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed by lcd_off_frame while LCD disabled
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static gb_frame_lcd_on: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed by the LCDC-enable catch-up
+    pub static GB_TOTAL_DOTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    pub static GB_FRAME_NORMAL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed at LY=144, PPU drew it
+    pub static GB_FRAME_LCD_OFF: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed by lcd_off_frame while LCD disabled
+    pub static GB_FRAME_LCD_ON: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; // pushed by the LCDC-enable catch-up
 }
 
 impl Gb {
@@ -270,7 +266,7 @@ impl Gb {
     pub fn lcd_off_frame(&mut self) {
         if self.ppu.dots_since_frame >= DOTS_PER_FRAME as i32 {
             #[cfg(feature = "gb_dot_counter")]
-            gb_frame_lcd_off.set(gb_frame_lcd_off.get() + 1);
+            GB_FRAME_LCD_OFF.set(GB_FRAME_LCD_OFF.get() + 1);
             if self.sgb.is_some() {
                 self.ppu.frame = true;
                 self.ppu.dots_since_frame = 0;
@@ -305,12 +301,9 @@ pub struct GbRacePx {
 
 #[cfg(feature = "test_harness")]
 thread_local! {
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_race_px: RefCell<Vec<GbRacePx>> = const { RefCell::new(Vec::new()) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_race_open: Cell<bool> = const { Cell::new(false) };
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static gb_race_on: Cell<bool> = const { Cell::new(false) };
+    pub static GB_RACE_PX: RefCell<Vec<GbRacePx>> = const { RefCell::new(Vec::new()) };
+    pub static GB_RACE_OPEN: Cell<bool> = const { Cell::new(false) };
+    pub static GB_RACE_ON: Cell<bool> = const { Cell::new(false) };
 }
 
 impl Gb {
@@ -787,7 +780,10 @@ impl Gb {
     /// Nim default: `val = 0`.
     #[inline(never)]
     pub fn oam_bug_access(&mut self, kind: OamBugKind, address: u16, val: u8) {
-        if self.boot_model == bmCgb0 || self.boot_model == bmCgbABCDE || self.boot_model == bmAgb {
+        if self.boot_model == GbBootModel::Cgb0
+            || self.boot_model == GbBootModel::CgbAbcde
+            || self.boot_model == GbBootModel::Agb
+        {
             return;
         }
         if !self.ppu.lcd_enabled() {

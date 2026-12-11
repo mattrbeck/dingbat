@@ -24,8 +24,10 @@ pub fn host_ticks() -> i64 {
     (s + local_zone_offset(s)) * TICK_HZ + (nanosecond as i64) * TICK_HZ / 1_000_000_000
 }
 
-pub fn new_rtc() -> Rtc {
-    Rtc { stat1: STAT1_24H, rcnt: 0x8000, si_high: true, next_due: i64::MAX, last_ticks: -1, ..Default::default() }
+impl Rtc {
+    pub fn new() -> Self {
+        Rtc { stat1: STAT1_24H, rcnt: 0x8000, si_high: true, next_due: i64::MAX, last_ticks: -1, ..Default::default() }
+    }
 }
 
 impl Rtc {

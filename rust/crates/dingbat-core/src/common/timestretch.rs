@@ -1,8 +1,6 @@
 //! Port of `src/dingbat/common/timestretch.nim`: WSOLA 2:1 time compression
 //! for pitch-preserving fast-forward. See the Nim file for the design notes.
 //!
-//! PORT: the procs are methods (Nim calls them with method syntax, and
-//! `reset` would clash with Resampler's); camelCase procs are snake_case.
 
 pub const HS: isize = 128;
 pub const HA: isize = HS * 2;
@@ -14,126 +12,130 @@ pub const CAPMASK: isize = CAP - 1;
 
 #[derive(Clone, Debug)]
 pub struct TimeStretch {
-    // PORT: the CAP-frame rings are Vecs of length CAP (8 KiB each).
-    pub inL: Vec<f32>,
-    pub inR: Vec<f32>,
-    pub writePos: isize,
-    pub anNominal: isize,
-    pub prevGrab: isize,
+    // The CAP-frame rings (8 KiB each).
+    pub in_l: Vec<f32>,
+    pub in_r: Vec<f32>,
+    pub write_pos: isize,
+    pub an_nominal: isize,
+    pub prev_grab: isize,
     pub started: bool,
-    pub accL: [f32; FRAME as usize],
-    pub accR: [f32; FRAME as usize],
-    pub outL: Vec<f32>,
-    pub outR: Vec<f32>,
-    pub outHead: isize,
+    pub acc_l: [f32; FRAME as usize],
+    pub acc_r: [f32; FRAME as usize],
+    pub out_l: Vec<f32>,
+    pub out_r: Vec<f32>,
+    pub out_head: isize,
     pub win: [f32; FRAME as usize],
-    pub monoRef: [f32; OVL as usize],
-    pub monoCand: [f32; (2 * SEARCH + OVL) as usize],
+    pub mono_ref: [f32; OVL as usize],
+    pub mono_cand: [f32; (2 * SEARCH + OVL) as usize],
 }
 
 impl Default for TimeStretch {
     fn default() -> Self {
         TimeStretch {
-            inL: vec![0.0f32; CAP as usize],
-            inR: vec![0.0f32; CAP as usize],
-            writePos: 0,
-            anNominal: 0,
-            prevGrab: 0,
+            in_l: vec![0.0f32; CAP as usize],
+            in_r: vec![0.0f32; CAP as usize],
+            write_pos: 0,
+            an_nominal: 0,
+            prev_grab: 0,
             started: false,
-            accL: [0.0f32; FRAME as usize],
-            accR: [0.0f32; FRAME as usize],
-            outL: Vec::new(),
-            outR: Vec::new(),
-            outHead: 0,
+            acc_l: [0.0f32; FRAME as usize],
+            acc_r: [0.0f32; FRAME as usize],
+            out_l: Vec::new(),
+            out_r: Vec::new(),
+            out_head: 0,
             win: [0.0f32; FRAME as usize],
-            monoRef: [0.0f32; OVL as usize],
-            monoCand: [0.0f32; (2 * SEARCH + OVL) as usize],
+            mono_ref: [0.0f32; OVL as usize],
+            mono_cand: [0.0f32; (2 * SEARCH + OVL) as usize],
         }
     }
 }
 
-pub fn new_time_stretch() -> TimeStretch {
-    let mut result = TimeStretch::default();
-    for n in 0..FRAME {
-        // Nim: `0.5'f32 - 0.5'f32 * cos(2.0'f32 * PI * float32(n) / float32(FRAME))`
-        // is float64 throughout (PI is float64), stored as float32.
-        result.win[n as usize] = (0.5f32 as f64
-            - 0.5f32 as f64 * (2.0f32 as f64 * core::f64::consts::PI * (n as f32) as f64 / (FRAME as f32) as f64).cos())
-            as f32;
+impl TimeStretch {
+    /// A stretcher with its window built (the Default's window is zero).
+    pub fn new() -> Self {
+        let mut result = TimeStretch::default();
+        for n in 0..FRAME {
+            // Nim: `0.5'f32 - 0.5'f32 * cos(2.0'f32 * PI * float32(n) / float32(FRAME))`
+            // is float64 throughout (PI is float64), stored as float32.
+            result.win[n as usize] = (0.5f32 as f64
+                - 0.5f32 as f64
+                    * (2.0f32 as f64 * core::f64::consts::PI * (n as f32) as f64 / (FRAME as f32) as f64).cos())
+                as f32;
+        }
+        result
     }
-    result
 }
 
 impl TimeStretch {
     pub fn reset(&mut self) {
-        self.writePos = 0;
-        self.anNominal = 0;
-        self.prevGrab = 0;
+        self.write_pos = 0;
+        self.an_nominal = 0;
+        self.prev_grab = 0;
         self.started = false;
         for i in 0..FRAME as usize {
-            self.accL[i] = 0.0f32;
-            self.accR[i] = 0.0f32;
+            self.acc_l[i] = 0.0f32;
+            self.acc_r[i] = 0.0f32;
         }
-        self.outL.clear();
-        self.outR.clear();
-        self.outHead = 0;
+        self.out_l.clear();
+        self.out_r.clear();
+        self.out_head = 0;
     }
 
     #[inline]
     pub fn push(&mut self, l: f32, r: f32) {
-        let idx = (self.writePos & CAPMASK) as usize;
-        self.inL[idx] = l;
-        self.inR[idx] = r;
-        self.writePos += 1;
+        let idx = (self.write_pos & CAPMASK) as usize;
+        self.in_l[idx] = l;
+        self.in_r[idx] = r;
+        self.write_pos += 1;
     }
 
     #[inline]
     pub fn can_produce(&self) -> bool {
-        self.writePos >= self.anNominal + SEARCH + FRAME
+        self.write_pos >= self.an_nominal + SEARCH + FRAME
     }
 
     pub fn best_offset(&mut self) -> isize {
         if !self.started {
             return 0;
         }
-        let refBase = self.prevGrab + HS;
+        let ref_base = self.prev_grab + HS;
         let mut d: isize = 0;
         let mut best = -1e30f32;
         let mut lo = -SEARCH;
-        if self.anNominal + lo < 0 {
-            lo = -self.anNominal;
+        if self.an_nominal + lo < 0 {
+            lo = -self.an_nominal;
         }
         for n in 0..OVL {
-            let i = ((refBase + n) & CAPMASK) as usize;
-            self.monoRef[n as usize] = self.inL[i] + self.inR[i];
+            let i = ((ref_base + n) & CAPMASK) as usize;
+            self.mono_ref[n as usize] = self.in_l[i] + self.in_r[i];
         }
         for n in 0..SEARCH - lo + OVL {
-            let i = ((self.anNominal + lo + n) & CAPMASK) as usize;
-            self.monoCand[n as usize] = self.inL[i] + self.inR[i];
+            let i = ((self.an_nominal + lo + n) & CAPMASK) as usize;
+            self.mono_cand[n as usize] = self.in_l[i] + self.in_r[i];
         }
         let mut energy = 0.0f32;
         for n in 0..OVL as usize {
-            energy += self.monoCand[n] * self.monoCand[n];
+            energy += self.mono_cand[n] * self.mono_cand[n];
         }
         for cand in lo..=SEARCH {
             let cbase = (cand - lo) as usize;
             if cbase > 0 {
-                let gone = self.monoCand[cbase - 1];
-                let come = self.monoCand[cbase + OVL as usize - 1];
+                let gone = self.mono_cand[cbase - 1];
+                let come = self.mono_cand[cbase + OVL as usize - 1];
                 energy += come * come - gone * gone;
             }
             let (mut d0, mut d1, mut d2, mut d3) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
             let (mut d4, mut d5, mut d6, mut d7) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
             let mut n = 0usize;
             while n < OVL as usize {
-                d0 += self.monoRef[n] * self.monoCand[cbase + n];
-                d1 += self.monoRef[n + 1] * self.monoCand[cbase + n + 1];
-                d2 += self.monoRef[n + 2] * self.monoCand[cbase + n + 2];
-                d3 += self.monoRef[n + 3] * self.monoCand[cbase + n + 3];
-                d4 += self.monoRef[n + 4] * self.monoCand[cbase + n + 4];
-                d5 += self.monoRef[n + 5] * self.monoCand[cbase + n + 5];
-                d6 += self.monoRef[n + 6] * self.monoCand[cbase + n + 6];
-                d7 += self.monoRef[n + 7] * self.monoCand[cbase + n + 7];
+                d0 += self.mono_ref[n] * self.mono_cand[cbase + n];
+                d1 += self.mono_ref[n + 1] * self.mono_cand[cbase + n + 1];
+                d2 += self.mono_ref[n + 2] * self.mono_cand[cbase + n + 2];
+                d3 += self.mono_ref[n + 3] * self.mono_cand[cbase + n + 3];
+                d4 += self.mono_ref[n + 4] * self.mono_cand[cbase + n + 4];
+                d5 += self.mono_ref[n + 5] * self.mono_cand[cbase + n + 5];
+                d6 += self.mono_ref[n + 6] * self.mono_cand[cbase + n + 6];
+                d7 += self.mono_ref[n + 7] * self.mono_cand[cbase + n + 7];
                 n += 8;
             }
             let dot = ((d0 + d1) + (d2 + d3)) + ((d4 + d5) + (d6 + d7));
@@ -148,48 +150,48 @@ impl TimeStretch {
 
     pub fn produce_step(&mut self) {
         let d = self.best_offset();
-        let grab = self.anNominal + d;
+        let grab = self.an_nominal + d;
         for n in 0..FRAME as usize {
-            let sIdx = ((grab + n as isize) & CAPMASK) as usize;
+            let s_idx = ((grab + n as isize) & CAPMASK) as usize;
             let w = self.win[n];
-            self.accL[n] += self.inL[sIdx] * w;
-            self.accR[n] += self.inR[sIdx] * w;
+            self.acc_l[n] += self.in_l[s_idx] * w;
+            self.acc_r[n] += self.in_r[s_idx] * w;
         }
         for n in 0..HS as usize {
-            self.outL.push(self.accL[n]);
-            self.outR.push(self.accR[n]);
+            self.out_l.push(self.acc_l[n]);
+            self.out_r.push(self.acc_r[n]);
         }
         for n in 0..(FRAME - HS) as usize {
-            self.accL[n] = self.accL[n + HS as usize];
-            self.accR[n] = self.accR[n + HS as usize];
+            self.acc_l[n] = self.acc_l[n + HS as usize];
+            self.acc_r[n] = self.acc_r[n + HS as usize];
         }
         for n in (FRAME - HS) as usize..FRAME as usize {
-            self.accL[n] = 0.0f32;
-            self.accR[n] = 0.0f32;
+            self.acc_l[n] = 0.0f32;
+            self.acc_r[n] = 0.0f32;
         }
-        self.prevGrab = grab;
+        self.prev_grab = grab;
         self.started = true;
-        self.anNominal += HA;
+        self.an_nominal += HA;
     }
 
     #[inline]
     pub fn available(&self) -> isize {
-        self.outL.len() as isize - self.outHead
+        self.out_l.len() as isize - self.out_head
     }
 
     #[inline]
     pub fn pull(&mut self) -> (f32, f32) {
         let result;
-        while self.outHead >= self.outL.len() as isize && self.can_produce() {
+        while self.out_head >= self.out_l.len() as isize && self.can_produce() {
             self.produce_step();
         }
-        if self.outHead < self.outL.len() as isize {
-            result = (self.outL[self.outHead as usize], self.outR[self.outHead as usize]);
-            self.outHead += 1;
-            if self.outHead >= self.outL.len() as isize {
-                self.outL.clear();
-                self.outR.clear();
-                self.outHead = 0;
+        if self.out_head < self.out_l.len() as isize {
+            result = (self.out_l[self.out_head as usize], self.out_r[self.out_head as usize]);
+            self.out_head += 1;
+            if self.out_head >= self.out_l.len() as isize {
+                self.out_l.clear();
+                self.out_r.clear();
+                self.out_head = 0;
             }
         } else {
             result = (0.0f32, 0.0f32);

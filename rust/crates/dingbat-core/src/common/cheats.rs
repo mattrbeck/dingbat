@@ -5,53 +5,45 @@
 use std::collections::HashMap;
 
 nim_enum! {
-    pub enum CheatPlatform { cpGB, cpGBA }
+    pub enum CheatPlatform { Gb, Gba }
 }
-pub use CheatPlatform::*;
-
 nim_enum! {
     pub enum CheatFormat {
-        cfAuto,        // detect from the code shape
-        cfGbGameGenie,
-        cfGbGameShark,
-        cfGbaPar3,     // encrypted Action Replay v3 / GameShark v3, 8+8 (PARv3)
-        cfGbaRaw,      // already-decrypted PARv3 words, 8+8
-        cfGbaCbRaw,    // raw (unencrypted) CodeBreaker / short GameShark, 8+4
+        Auto,        // detect from the code shape
+        GbGameGenie,
+        GbGameShark,
+        GbaPar3,     // encrypted Action Replay v3 / GameShark v3, 8+8 (PARv3)
+        GbaRaw,      // already-decrypted PARv3 words, 8+8
+        GbaCbRaw,    // raw (unencrypted) CodeBreaker / short GameShark, 8+4
     }
 }
-pub use CheatFormat::*;
-
 nim_enum! {
-    pub enum CheatCmp { ccEq, ccNe, ccLtS, ccGtS, ccLtU, ccGtU, ccAnd }
+    pub enum CheatCmp { Eq, Ne, LtS, GtS, LtU, GtU, And }
 }
-pub use CheatCmp::*;
-
 nim_enum! {
     pub enum CheatAction {
-        caWrite8, caWrite16, caWrite32, // per-frame RAM writes
-        caOr, caAnd, caAdd,             // read-modify-write (width in op.width)
-        caIndirect,                     // write value to *[address] + offset
-        caCond,                         // gate the next `skip` ops on a compare
-        caIfButtons,                    // gate the next `skip` ops unless buttons held
-        caRomPatch,                     // one-shot ROM byte patch
-        caUnsupported,
+        Write8, Write16, Write32, // per-frame RAM writes
+        Or, And, Add,             // read-modify-write (width in op.width)
+        Indirect,                     // write value to *[address] + offset
+        Cond,                         // gate the next `skip` ops on a compare
+        IfButtons,                    // gate the next `skip` ops unless buttons held
+        RomPatch,                     // one-shot ROM byte patch
+        Unsupported,
     }
 }
-pub use CheatAction::*;
-
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct CheatOp {
     pub action: CheatAction,
     pub address: u32,
     pub value: u32,
-    /// caRomPatch: expected byte, or -1 for "no compare"
-    pub compare: isize,
-    /// caCond/caIndirect: width in bytes (1/2/4)
+    /// CheatAction::RomPatch: the byte the ROM must hold for the patch to apply
+    pub compare: Option<u8>,
+    /// CheatAction::Cond/CheatAction::Indirect: width in bytes (1/2/4)
     pub width: u8,
     pub cmp: CheatCmp,
-    /// caCond/caIfButtons: how many following ops to gate
+    /// CheatAction::Cond/CheatAction::IfButtons: how many following ops to gate
     pub skip: u8,
-    /// caIndirect: added to the dereferenced pointer
+    /// CheatAction::Indirect: added to the dereferenced pointer
     pub offset: u32,
 }
 
@@ -71,13 +63,12 @@ pub struct CheatEngine {
     pub platform: CheatPlatform,
     pub cheats: Vec<Cheat>,
     /// Original ROM bytes displaced by an applied ROM patch, keyed by offset.
-    // PORT: Nim Table -> HashMap; revert_rom's iteration order is not
-    // observable (one write per distinct offset).
-    pub rom_backup: HashMap<isize, u8>,
+    // revert_rom's iteration order is not observable (one write per distinct offset).
+    pub rom_backup: HashMap<usize, u8>,
 }
 
 /// Memory access the cores hand to `apply_ram`. Only the widths cheats need.
-// PORT: Nim's object of six closures; a trait the core implements.
+/// The memory the engine reads and writes; the core implements it.
 pub trait MemHooks {
     fn read8(&mut self, a: u32) -> u8;
     fn read16(&mut self, a: u32) -> u16;
@@ -87,8 +78,10 @@ pub trait MemHooks {
     fn write32(&mut self, a: u32, v: u32);
 }
 
-pub fn new_cheat_engine(platform: CheatPlatform) -> CheatEngine {
-    CheatEngine { platform, cheats: Vec::new(), rom_backup: HashMap::new() }
+impl CheatEngine {
+    pub fn new(platform: CheatPlatform) -> Self {
+        CheatEngine { platform, cheats: Vec::new(), rom_backup: HashMap::new() }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -134,28 +127,12 @@ fn nim_split_lines(s: &str) -> Vec<&str> {
 // Small hex helpers
 // ---------------------------------------------------------------------------
 
-/// Parse exactly `want` hex digits (no more, no less). Sets ok=false on any
-/// non-hex character or wrong length.
-fn parse_hex_exact(s: &[u8], want: isize, ok: &mut bool) -> u32 {
-    let mut result = 0u32;
-    *ok = s.len() as isize == want;
-    if !*ok {
-        return 0;
+/// Exactly `want` hex digits (no more, no less), or None.
+fn parse_hex_exact(s: &[u8], want: usize) -> Option<u32> {
+    if s.len() != want {
+        return None;
     }
-    for &c in s {
-        let d: isize = match c {
-            b'0'..=b'9' => (c - b'0') as isize,
-            b'a'..=b'f' => (c - b'a') as isize + 10,
-            b'A'..=b'F' => (c - b'A') as isize + 10,
-            _ => -1,
-        };
-        if d < 0 {
-            *ok = false;
-            return 0;
-        }
-        result = (result << 4) | d as u32;
-    }
-    result
+    s.iter().try_fold(0u32, |acc, &c| Some((acc << 4) | (c as char).to_digit(16)?))
 }
 
 /// Drop whitespace so "1234 5678" and "12345678" tokenise the same.
@@ -173,38 +150,33 @@ fn strip_code(s: &str) -> String {
 // GB Game Genie (ROM patch)
 // ---------------------------------------------------------------------------
 
-/// "AAA-BBB" or "AAA-BBB-CCC"; returns "" on success.
-fn parse_gb_game_genie(code: &str, op: &mut CheatOp) -> String {
+/// "AAA-BBB" or "AAA-BBB-CCC".
+fn parse_gb_game_genie(code: &str) -> Result<CheatOp, String> {
     let parts: Vec<&str> = code.split('-').collect();
     if parts.len() != 2 && parts.len() != 3 {
-        return "Game Genie code needs 2 or 3 groups (AAA-BBB[-CCC])".to_string();
+        return Err("Game Genie code needs 2 or 3 groups (AAA-BBB[-CCC])".to_string());
     }
-    let mut ok = false;
-    let abc = parse_hex_exact(parts[0].as_bytes(), 3, &mut ok);
-    if !ok {
-        return "bad hex in group 1".to_string();
-    }
-    let def = parse_hex_exact(parts[1].as_bytes(), 3, &mut ok);
-    if !ok {
-        return "bad hex in group 2".to_string();
-    }
+    let group = |g: usize| parse_hex_exact(parts[g].as_bytes(), 3).ok_or(format!("bad hex in group {}", g + 1));
+    let abc = group(0)?;
+    let def = group(1)?;
     let nib_c = abc & 0xF;
     let nib_f = def & 0xF;
-    op.action = caRomPatch;
-    op.address = ((nib_f ^ 0xF) << 12) | (nib_c << 8) | (def >> 4);
-    op.value = abc >> 4;
-    op.compare = -1;
-    if parts.len() == 3 {
-        let ghi = parse_hex_exact(parts[2].as_bytes(), 3, &mut ok);
-        if !ok {
-            return "bad hex in group 3".to_string();
-        }
+    let compare = if parts.len() == 3 {
+        let ghi = group(2)?;
         let enc = ((ghi >> 8) << 4) | (ghi & 0xF);
         let inv = (enc ^ 0xFF) & 0xFF;
         let rot = ((inv >> 2) | (inv << 6)) & 0xFF;
-        op.compare = (rot ^ 0x45) as isize;
-    }
-    String::new()
+        Some((rot ^ 0x45) as u8)
+    } else {
+        None
+    };
+    Ok(CheatOp {
+        action: CheatAction::RomPatch,
+        address: ((nib_f ^ 0xF) << 12) | (nib_c << 8) | (def >> 4),
+        value: abc >> 4,
+        compare,
+        ..CheatOp::default()
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -213,20 +185,19 @@ fn parse_gb_game_genie(code: &str, op: &mut CheatOp) -> String {
 
 /// BBVVLLHH: bank, value, address low, address high; the bank rides in
 /// address bits 16-23.
-fn parse_gb_gameshark(code: &str, op: &mut CheatOp) -> String {
-    let mut ok = false;
-    let digits = parse_hex_exact(code.as_bytes(), 8, &mut ok);
-    if !ok {
-        return "GameShark code needs 8 hex digits (BBVVLLHH)".to_string();
-    }
+fn parse_gb_gameshark(code: &str) -> Result<CheatOp, String> {
+    let digits = parse_hex_exact(code.as_bytes(), 8)
+        .ok_or_else(|| "GameShark code needs 8 hex digits (BBVVLLHH)".to_string())?;
     let bank = digits >> 24;
     let new_value = (digits >> 16) & 0xFF;
     let addr_low = (digits >> 8) & 0xFF;
     let addr_high = digits & 0xFF;
-    op.action = caWrite8;
-    op.value = new_value;
-    op.address = (bank << 16) | (addr_high << 8) | addr_low;
-    String::new()
+    Ok(CheatOp {
+        action: CheatAction::Write8,
+        value: new_value,
+        address: (bank << 16) | (addr_high << 8) | addr_low,
+        ..CheatOp::default()
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -239,9 +210,9 @@ pub const PROAR3_INITIAL_SEEDS: [u32; 4] = [0x7AA9648F, 0x7FAE6994, 0xC0EFAAD5, 
 pub fn gba_gs_decrypt(op1: &mut u32, op2: &mut u32, seeds: [u32; 4]) {
     let mut sum = 0xC6EF3720u32;
     for _ in 0..32 {
-        *op2 = *op2 - (((*op1 << 4) + seeds[2]) ^ (*op1 + sum) ^ ((*op1 >> 5) + seeds[3]));
-        *op1 = *op1 - (((*op2 << 4) + seeds[0]) ^ (*op2 + sum) ^ ((*op2 >> 5) + seeds[1]));
-        sum = sum - 0x9E3779B9u32;
+        *op2 -= ((*op1 << 4) + seeds[2]) ^ (*op1 + sum) ^ ((*op1 >> 5) + seeds[3]);
+        *op1 -= ((*op2 << 4) + seeds[0]) ^ (*op2 + sum) ^ ((*op2 >> 5) + seeds[1]);
+        sum -= 0x9E3779B9u32;
     }
 }
 
@@ -249,9 +220,9 @@ pub fn gba_gs_decrypt(op1: &mut u32, op2: &mut u32, seeds: [u32; 4]) {
 pub fn gba_gs_encrypt(op1: &mut u32, op2: &mut u32, seeds: [u32; 4]) {
     let mut sum = 0u32;
     for _ in 0..32 {
-        sum = sum + 0x9E3779B9u32;
-        *op1 = *op1 + (((*op2 << 4) + seeds[0]) ^ (*op2 + sum) ^ ((*op2 >> 5) + seeds[1]));
-        *op2 = *op2 + (((*op1 << 4) + seeds[2]) ^ (*op1 + sum) ^ ((*op1 >> 5) + seeds[3]));
+        sum += 0x9E3779B9u32;
+        *op1 += ((*op2 << 4) + seeds[0]) ^ (*op2 + sum) ^ ((*op2 >> 5) + seeds[1]);
+        *op2 += ((*op1 << 4) + seeds[2]) ^ (*op1 + sum) ^ ((*op1 >> 5) + seeds[3]);
     }
 }
 
@@ -267,23 +238,23 @@ const KEYINPUT_ADDRESS: u32 = 0x04000130;
 /// "IF AR_BUTTON": this engine gates on L+R held together.
 const AR_BUTTON_MASK: u32 = 0x0300;
 /// The longest fill expanded into ops.
-const FILL_LIMIT: isize = 0x1000;
+const FILL_LIMIT: u32 = 0x1000;
 
 /// the masked fields of a decrypted first word
 #[derive(Clone, Copy, Default, Debug)]
 struct Arv3Fields {
-    sub: isize, // bits 31-30: action / base
-    typ: isize, // bits 29-27: 0 normal, else the condition
-    siz: isize, // bits 26-25: 0/1/2 = 8/16/32-bit, 3 = special
-    xtr: bool,  // bit 24
-    adr: u32,   // bits 21-0
+    sub: u32,  // bits 31-30: action / base
+    typ: u32,  // bits 29-27: 0 normal, else the condition
+    siz: u32,  // bits 26-25: 0/1/2 = 8/16/32-bit, 3 = special
+    xtr: bool, // bit 24
+    adr: u32,  // bits 21-0
 }
 
 fn arv3_fields(left: u32) -> Arv3Fields {
     Arv3Fields {
-        sub: (left >> 30) as isize,
-        typ: ((left >> 27) & 7) as isize,
-        siz: ((left >> 25) & 3) as isize,
+        sub: left >> 30,
+        typ: (left >> 27) & 7,
+        siz: (left >> 25) & 3,
         xtr: ((left >> 24) & 1) != 0,
         adr: left & 0x003FFFFFu32,
     }
@@ -296,91 +267,90 @@ fn ram_operand(adr: u32) -> u32 {
 }
 
 #[inline]
-fn siz_bytes(siz: isize) -> isize {
+fn siz_bytes(siz: u32) -> u32 {
     1 << siz // 0/1/2 -> 1/2/4
 }
 
 #[inline]
-fn siz_mask(siz: isize) -> u32 {
+fn siz_mask(siz: u32) -> u32 {
     if siz >= 2 { 0xFFFFFFFFu32 } else { (1u32 << (8 * siz_bytes(siz))) - 1 }
 }
 
 #[inline]
-fn plain_write(nbytes: isize) -> CheatAction {
+fn plain_write(nbytes: u32) -> CheatAction {
     match nbytes {
-        1 => caWrite8,
-        2 => caWrite16,
-        _ => caWrite32,
+        1 => CheatAction::Write8,
+        2 => CheatAction::Write16,
+        _ => CheatAction::Write32,
     }
 }
 
 impl Arv3Fields {
     /// "iiaaaaaa yyyyyyyy  IF [a0aaaaa] <cond> <value> THEN <action>".
-    fn arv3_condition(&self, right: u32, op: &mut CheatOp) -> String {
-        op.action = caCond;
-        op.address = ram_operand(self.adr);
-        op.cmp = match self.typ {
-            1 => ccEq,
-            2 => ccNe,
-            3 => ccLtS,
-            4 => ccGtS,
-            5 => ccLtU,
-            6 => ccGtU,
-            _ => ccAnd,
+    fn arv3_condition(&self, right: u32) -> CheatOp {
+        let cmp = match self.typ {
+            1 => CheatCmp::Eq,
+            2 => CheatCmp::Ne,
+            3 => CheatCmp::LtS,
+            4 => CheatCmp::GtS,
+            5 => CheatCmp::LtU,
+            6 => CheatCmp::GtU,
+            _ => CheatCmp::And,
         };
-        if self.siz == 3 {
+        let (width, cmp, value) = if self.siz == 3 {
             // "always false": a logical AND against zero can never pass.
-            op.width = 1;
-            op.cmp = ccAnd;
-            op.value = 0;
+            (1, CheatCmp::And, 0)
         } else {
-            op.width = siz_bytes(self.siz) as u8;
-            op.value = right & siz_mask(self.siz);
-        }
-        op.skip = match self.sub {
-            0 => 1,
+            (siz_bytes(self.siz) as u8, cmp, right & siz_mask(self.siz))
+        };
+        let skip = match self.sub {
             1 => 2,
-            // Assumed: no block nesting; "until ELSE/ENDIF" and "turn off all
-            // codes" gate the single next op.
+            // 0, and (assumed: no block nesting) "until ELSE/ENDIF" and "turn
+            // off all codes": the single next op.
             _ => 1,
         };
-        String::new()
+        CheatOp {
+            action: CheatAction::Cond,
+            address: ram_operand(self.adr),
+            cmp,
+            width,
+            value,
+            skip,
+            ..CheatOp::default()
+        }
     }
 
     /// typ = 0. sub selects: 0 fill/write, 1 indirect, 2 add, 3 hook or I/O.
-    fn arv3_normal(&self, left: u32, right: u32, ops: &mut Vec<CheatOp>) -> String {
+    fn arv3_normal(&self, right: u32, ops: &mut Vec<CheatOp>) -> Result<(), String> {
         let mut op = CheatOp::default();
-        match self.sub {
-            3 => {
-                if self.siz == 2 {
-                    // Hook routine: recognised and left inert.
-                    op.action = caUnsupported;
-                    ops.push(op);
-                    return String::new();
-                }
-                if self.siz == 3 {
-                    // "C6aaaaaa 0000yyyy  [4aaaaaa]=yyyy" / "C7aaaaaa yyyyyyyy  [4aaaaaa]=yyyyyyyy"
-                    op.address = 0x04000000u32 | self.adr;
-                    if self.xtr {
-                        op.action = caWrite32;
-                        op.value = right;
-                        op.width = 4;
-                    } else {
-                        op.action = caWrite16;
-                        op.value = right & 0xFFFF;
-                        op.width = 2;
-                    }
-                    ops.push(op);
-                    return String::new();
-                }
+        if self.sub == 3 {
+            if self.siz == 2 {
+                // Hook routine: recognised and left inert.
+                op.action = CheatAction::Unsupported;
+                ops.push(op);
+                return Ok(());
             }
-            _ => {}
+            if self.siz == 3 {
+                // "C6aaaaaa 0000yyyy  [4aaaaaa]=yyyy" / "C7aaaaaa yyyyyyyy  [4aaaaaa]=yyyyyyyy"
+                op.address = 0x04000000u32 | self.adr;
+                if self.xtr {
+                    op.action = CheatAction::Write32;
+                    op.value = right;
+                    op.width = 4;
+                } else {
+                    op.action = CheatAction::Write16;
+                    op.value = right & 0xFFFF;
+                    op.width = 2;
+                }
+                ops.push(op);
+                return Ok(());
+            }
         }
         if self.sub == 3 || self.siz == 3 {
             // Combinations the RAW table does not list: inert.
-            op.action = caUnsupported;
+            op.action = CheatAction::Unsupported;
             ops.push(op);
-            return String::new();
+            return Ok(());
         }
         let nbytes = siz_bytes(self.siz);
         let mask = siz_mask(self.siz);
@@ -390,31 +360,31 @@ impl Arv3Fields {
             0 => {
                 // fill / write
                 let count = if self.siz == 2 { 0u32 } else { right >> (8 * nbytes) };
-                if count > FILL_LIMIT as u32 {
-                    return format!("fill of {count} elements is too long");
+                if count > FILL_LIMIT {
+                    return Err(format!("fill of {count} elements is too long"));
                 }
                 op.action = plain_write(nbytes);
                 op.width = nbytes as u8;
                 for k in 0u32..=count {
-                    op.address = ram_operand(self.adr) + k * nbytes as u32;
+                    op.address = ram_operand(self.adr) + k * nbytes;
                     ops.push(op);
                 }
             }
             1 => {
                 // indirect
-                op.action = caIndirect;
+                op.action = CheatAction::Indirect;
                 op.width = nbytes as u8;
-                op.offset = if self.siz == 2 { 0u32 } else { (right >> (8 * nbytes)) * nbytes as u32 };
+                op.offset = if self.siz == 2 { 0u32 } else { (right >> (8 * nbytes)) * nbytes };
                 ops.push(op);
             }
             _ => {
                 // "80aaaaaa 000000yy  [a0aaaaa]=[a0aaaaa]+yy" (and 82/84 wider)
-                op.action = caAdd;
+                op.action = CheatAction::Add;
                 op.width = nbytes as u8;
                 ops.push(op);
             }
         }
-        String::new()
+        Ok(())
     }
 }
 
@@ -427,29 +397,29 @@ fn arv3_special_needs_pair(right: u32) -> bool {
 
 /// First word 00000000. `third`/`fourth` are the following pair when
 /// `have_pair`.
-fn arv3_special(right: u32, have_pair: bool, third: u32, fourth: u32, ops: &mut Vec<CheatOp>) -> String {
+fn arv3_special(right: u32, have_pair: bool, third: u32, fourth: u32, ops: &mut Vec<CheatOp>) -> Result<(), String> {
     let mut op = CheatOp::default();
     let kind = right >> 24;
     if right == 0 || right == ARV3_ELSE || right == ARV3_ENDIF || (right & 0xFFFF00FFu32) == 0x08000000u32 {
         // end of list, ELSE, ENDIF, slowdown: no per-frame effect here.
-        op.action = caUnsupported;
+        op.action = CheatAction::Unsupported;
         ops.push(op);
-        return String::new();
+        return Ok(());
     }
     if !arv3_special_needs_pair(right) {
         // A second word the special table does not list. Assumed: inert.
-        op.action = caUnsupported;
+        op.action = CheatAction::Unsupported;
         ops.push(op);
-        return String::new();
+        return Ok(());
     }
     if !have_pair {
-        return format!("code 00000000 {right:08X} needs a second line");
+        return Err(format!("code 00000000 {right:08X} needs a second line"));
     }
     match kind {
         0x10 | 0x12 | 0x14 => {
             // "00000000 1Saaaaaa 000000zz 00000000  IF AR_BUTTON THEN [a0aaaaa]=zz"
-            let nbytes: isize = 1 << ((kind >> 1) & 3) as isize; // 10 -> 1, 12 -> 2, 14 -> 4
-            op.action = caIfButtons;
+            let nbytes = 1u32 << ((kind >> 1) & 3); // 10 -> 1, 12 -> 2, 14 -> 4
+            op.action = CheatAction::IfButtons;
             op.value = AR_BUTTON_MASK;
             op.skip = 1;
             ops.push(op);
@@ -464,19 +434,19 @@ fn arv3_special(right: u32, have_pair: bool, third: u32, fourth: u32, ops: &mut 
         }
         0x18 | 0x1A | 0x1C | 0x1E => {
             // "00000000 18aaaaaa 0000zzzz 00000000  [8000000+aaaaaa*2]=zzzz"
-            op.action = caRomPatch;
+            op.action = CheatAction::RomPatch;
             op.address = 0x08000000u32 + (right & 0xFFFFFFu32) * 2;
             op.value = third & 0xFFFF;
             op.width = 2;
-            op.compare = -1;
+            op.compare = None;
             ops.push(op);
         }
         _ => {
             // "00000000 80aaaaaa 000000yy ssccssss  repeat cc times [a0aaaaa]=yy"
-            let nbytes: isize = 1 << ((kind >> 1) & 3) as isize;
+            let nbytes = 1u32 << ((kind >> 1) & 3);
             let repeat = (fourth >> 16) & 0xFF;
             let value_step = fourth >> 24;
-            let addr_step = (fourth & 0xFFFF) * nbytes as u32;
+            let addr_step = (fourth & 0xFFFF) * nbytes;
             op.action = plain_write(nbytes);
             op.width = nbytes as u8;
             let mut value = third & siz_mask(nbytes >> 1);
@@ -490,7 +460,7 @@ fn arv3_special(right: u32, have_pair: bool, third: u32, fourth: u32, ops: &mut 
             }
         }
     }
-    String::new()
+    Ok(())
 }
 
 /// Does a (candidate) decrypted list read as RAW-table codes throughout?
@@ -566,7 +536,7 @@ fn arv3_reads_as_plaintext(pairs: &[(u32, u32)]) -> bool {
 // GBA CodeBreaker / Xploder, unencrypted "Taaaaaaa yyyy"
 // ---------------------------------------------------------------------------
 
-fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> String {
+fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> Result<(), String> {
     let mut op = CheatOp::default();
     let kind = first >> 28;
     op.address = first & 0x0FFFFFFFu32;
@@ -575,58 +545,58 @@ fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> String 
     match kind {
         0x0 | 0x1 => {
             // game ID and hook address: nothing to poke
-            op.action = caUnsupported;
+            op.action = CheatAction::Unsupported;
         }
-        0x2 => op.action = caOr,
+        0x2 => op.action = CheatAction::Or,
         0x3 => {
-            op.action = caWrite8;
+            op.action = CheatAction::Write8;
             op.value = operand & 0xFF;
             op.width = 1;
         }
         0x4 | 0x5 => {
             // slide / byte list need their parameter lines: inert
-            op.action = caUnsupported;
+            op.action = CheatAction::Unsupported;
         }
-        0x6 => op.action = caAnd,
+        0x6 => op.action = CheatAction::And,
         0x7 => {
-            op.action = caCond;
-            op.cmp = ccEq;
+            op.action = CheatAction::Cond;
+            op.cmp = CheatCmp::Eq;
             op.skip = 1;
         }
-        0x8 => op.action = caWrite16,
+        0x8 => op.action = CheatAction::Write16,
         0x9 => {
-            return "encrypted CodeBreaker codes are not supported".to_string();
+            return Err("encrypted CodeBreaker codes are not supported".to_string());
         }
         0xA => {
-            op.action = caCond;
-            op.cmp = ccNe;
+            op.action = CheatAction::Cond;
+            op.cmp = CheatCmp::Ne;
             op.skip = 1;
         }
         0xB => {
-            op.action = caCond;
-            op.cmp = ccGtS;
+            op.action = CheatAction::Cond;
+            op.cmp = CheatCmp::GtS;
             op.skip = 1;
         }
         0xC => {
-            op.action = caCond;
-            op.cmp = ccLtS;
+            op.action = CheatAction::Cond;
+            op.cmp = CheatCmp::LtS;
             op.skip = 1;
         }
         0xD => {
             // "D0000020 yyyy  IF [joypad] AND yyyy = 0 THEN (next code)"
-            op.action = caIfButtons;
+            op.action = CheatAction::IfButtons;
             op.address = KEYINPUT_ADDRESS;
             op.skip = 1;
         }
-        0xE => op.action = caAdd,
+        0xE => op.action = CheatAction::Add,
         _ => {
-            op.action = caCond;
-            op.cmp = ccAnd;
+            op.action = CheatAction::Cond;
+            op.cmp = CheatCmp::And;
             op.skip = 1;
         }
     }
     ops.push(op);
-    String::new()
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -641,50 +611,40 @@ struct GbaCodeLine {
     right: u32,
 }
 
-fn tokenise_gba(codes: &str, forced: CheatFormat, lines: &mut Vec<GbaCodeLine>) -> String {
+fn tokenise_gba(codes: &str, forced: CheatFormat) -> Result<Vec<GbaCodeLine>, String> {
+    let mut lines = Vec::new();
     for raw_line in nim_split_lines(codes) {
         let text = nim_strip(raw_line);
-        if text.len() == 0 || text.starts_with('#') {
+        if text.is_empty() || text.starts_with('#') {
             continue;
         }
         let hex = strip_code(text);
         let hexb = hex.as_bytes();
-        let mut line = GbaCodeLine { text: text.to_string(), ..GbaCodeLine::default() };
-        let mut ok1 = false;
-        let mut ok2 = false;
-        match forced {
-            cfGbaCbRaw => line.codebreaker = true,
-            cfGbaPar3 | cfGbaRaw => line.codebreaker = false,
-            _ => line.codebreaker = hexb.len() == 12,
+        let codebreaker = match forced {
+            CheatFormat::GbaCbRaw => true,
+            CheatFormat::GbaPar3 | CheatFormat::GbaRaw => false,
+            CheatFormat::Auto | CheatFormat::GbGameGenie | CheatFormat::GbGameShark => hexb.len() == 12,
+        };
+        let right_digits = if codebreaker { 4 } else { 8 };
+        if hexb.len() != 8 + right_digits {
+            return Err(if codebreaker {
+                format!("\"{text}\": CodeBreaker code needs 8+4 hex digits")
+            } else {
+                format!("\"{text}\": Action Replay code needs 8+8 hex digits")
+            });
         }
-        if line.codebreaker {
-            if hexb.len() != 12 {
-                return format!("\"{text}\": CodeBreaker code needs 8+4 hex digits");
-            }
-            line.left = parse_hex_exact(&hexb[0..8], 8, &mut ok1);
-            line.right = parse_hex_exact(&hexb[8..12], 4, &mut ok2);
-        } else {
-            if hexb.len() != 16 {
-                return format!("\"{text}\": Action Replay code needs 8+8 hex digits");
-            }
-            line.left = parse_hex_exact(&hexb[0..8], 8, &mut ok1);
-            line.right = parse_hex_exact(&hexb[8..16], 8, &mut ok2);
-        }
-        if !(ok1 && ok2) {
-            return format!("\"{text}\": bad hex");
-        }
-        lines.push(line);
+        let (Some(left), Some(right)) = (parse_hex_exact(&hexb[..8], 8), parse_hex_exact(&hexb[8..], right_digits))
+        else {
+            return Err(format!("\"{text}\": bad hex"));
+        };
+        lines.push(GbaCodeLine { text: text.to_string(), codebreaker, left, right });
     }
-    String::new()
+    Ok(lines)
 }
 
-fn parse_gba_codes(codes: &str, forced: CheatFormat) -> (Vec<CheatOp>, String) {
+fn parse_gba_codes(codes: &str, forced: CheatFormat) -> Result<Vec<CheatOp>, String> {
     let mut result_ops: Vec<CheatOp> = Vec::new();
-    let mut lines: Vec<GbaCodeLine> = Vec::new();
-    let tok_err = tokenise_gba(codes, forced, &mut lines);
-    if tok_err.len() > 0 {
-        return (Vec::new(), tok_err);
-    }
+    let mut lines = tokenise_gba(codes, forced)?;
     // Encrypted or plain? A forced format decides; otherwise the list is
     // encrypted when its decryption reads entirely as RAW-table codes.
     let mut trial: Vec<(u32, u32)> = Vec::new();
@@ -697,9 +657,11 @@ fn parse_gba_codes(codes: &str, forced: CheatFormat) -> (Vec<CheatOp>, String) {
         trial.push((a, b));
     }
     let encrypted = match forced {
-        cfGbaPar3 => true,
-        cfGbaRaw | cfGbaCbRaw => false,
-        _ => trial.len() > 0 && arv3_reads_as_plaintext(&trial),
+        CheatFormat::GbaPar3 => true,
+        CheatFormat::GbaRaw | CheatFormat::GbaCbRaw => false,
+        CheatFormat::Auto | CheatFormat::GbGameGenie | CheatFormat::GbGameShark => {
+            !trial.is_empty() && arv3_reads_as_plaintext(&trial)
+        }
     };
     if encrypted {
         for l in lines.iter_mut() {
@@ -712,9 +674,8 @@ fn parse_gba_codes(codes: &str, forced: CheatFormat) -> (Vec<CheatOp>, String) {
     while i < lines.len() {
         let l = lines[i].clone();
         i += 1;
-        let mut err = String::new();
-        if l.codebreaker {
-            err = codebreaker_line(l.left, l.right, &mut result_ops);
+        let res = if l.codebreaker {
+            codebreaker_line(l.left, l.right, &mut result_ops)
         } else if l.left == 0 {
             let mut have_pair = false;
             let mut third = 0u32;
@@ -725,89 +686,77 @@ fn parse_gba_codes(codes: &str, forced: CheatFormat) -> (Vec<CheatOp>, String) {
                 fourth = lines[i].right;
                 i += 1;
             }
-            err = arv3_special(l.right, have_pair, third, fourth, &mut result_ops);
+            arv3_special(l.right, have_pair, third, fourth, &mut result_ops)
         } else if l.right == ARV3_ID_CODE || l.left == ARV3_RESEED {
             // ID code: a verification. Reseed: tables unpublished; later codes
             // keep the initial seeds.
-            result_ops.push(CheatOp { action: caUnsupported, ..CheatOp::default() });
+            result_ops.push(CheatOp { action: CheatAction::Unsupported, ..CheatOp::default() });
+            Ok(())
         } else {
             let f = arv3_fields(l.left);
             if f.typ == 0 {
-                err = f.arv3_normal(l.left, l.right, &mut result_ops);
+                f.arv3_normal(l.right, &mut result_ops)
             } else {
-                let mut op = CheatOp::default();
-                err = f.arv3_condition(l.right, &mut op);
-                if err.len() == 0 {
-                    result_ops.push(op);
-                }
+                result_ops.push(f.arv3_condition(l.right));
+                Ok(())
             }
-        }
-        if err.len() > 0 {
-            return (Vec::new(), format!("\"{}\": {}", l.text, err));
-        }
+        };
+        res.map_err(|err| format!("\"{}\": {}", l.text, err))?;
     }
-    (result_ops, String::new())
+    Ok(result_ops)
 }
 
 fn detect_format(platform: CheatPlatform, line: &str) -> CheatFormat {
     match platform {
-        cpGB => {
+        CheatPlatform::Gb => {
             if line.contains('-') {
-                cfGbGameGenie
+                CheatFormat::GbGameGenie
             } else {
-                cfGbGameShark
+                CheatFormat::GbGameShark
             }
         }
-        cpGBA => {
+        CheatPlatform::Gba => {
             // 8+8 hex = Action Replay pair; 8+4 hex = CodeBreaker.
-            if strip_code(line).len() == 12 { cfGbaCbRaw } else { cfGbaPar3 }
+            if strip_code(line).len() == 12 { CheatFormat::GbaCbRaw } else { CheatFormat::GbaPar3 }
         }
     }
 }
 
-fn parse_line(platform: CheatPlatform, fmt: CheatFormat, line: &str, op: &mut CheatOp) -> String {
+fn parse_line(platform: CheatPlatform, fmt: CheatFormat, line: &str) -> Result<CheatOp, String> {
     match fmt {
-        cfGbGameGenie => parse_gb_game_genie(nim_strip(line), op),
-        cfGbGameShark => parse_gb_gameshark(&strip_code(line), op),
-        cfGbaPar3 | cfGbaRaw | cfGbaCbRaw => {
-            let (ops, err) = parse_gba_codes(line, fmt);
-            if err.len() == 0 && ops.len() > 0 {
-                *op = ops[0];
-            }
-            err
+        CheatFormat::GbGameGenie => parse_gb_game_genie(nim_strip(line)),
+        CheatFormat::GbGameShark => parse_gb_gameshark(&strip_code(line)),
+        CheatFormat::GbaPar3 | CheatFormat::GbaRaw | CheatFormat::GbaCbRaw => {
+            Ok(parse_gba_codes(line, fmt)?.first().copied().unwrap_or_default())
         }
-        cfAuto => parse_line(platform, detect_format(platform, line), line, op),
+        CheatFormat::Auto => parse_line(platform, detect_format(platform, line), line),
     }
 }
 
-/// Parse the full (possibly multi-line) code blob for one cheat: (ops,
-/// error). Blank lines and `#` comments are ignored. (Nim default fmt cfAuto.)
-pub fn parse_cheat(platform: CheatPlatform, codes: &str, fmt: CheatFormat) -> (Vec<CheatOp>, String) {
-    if platform == cpGBA {
+/// Parse the full (possibly multi-line) code blob for one cheat. Blank lines
+/// and `#` comments are ignored. (Nim default fmt CheatFormat::Auto.)
+pub fn parse_cheat(platform: CheatPlatform, codes: &str, fmt: CheatFormat) -> Result<Vec<CheatOp>, String> {
+    if platform == CheatPlatform::Gba {
         return parse_gba_codes(codes, fmt);
     }
     let mut result_ops: Vec<CheatOp> = Vec::new();
     for raw_line in nim_split_lines(codes) {
         let line = nim_strip(raw_line);
-        if line.len() == 0 || line.starts_with('#') {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let use_fmt = if fmt == cfAuto { detect_format(platform, line) } else { fmt };
-        let mut op = CheatOp::default();
-        let err = parse_line(platform, use_fmt, line, &mut op);
-        if err.len() > 0 {
-            return (Vec::new(), format!("\"{line}\": {err}"));
-        }
-        result_ops.push(op);
+        let use_fmt = if fmt == CheatFormat::Auto { detect_format(platform, line) } else { fmt };
+        result_ops.push(parse_line(platform, use_fmt, line).map_err(|err| format!("\"{line}\": {err}"))?);
     }
-    (result_ops, String::new())
+    Ok(result_ops)
 }
 
 impl CheatEngine {
     pub fn reparse(&self, cheat: &mut Cheat) {
-        let (ops, err) = parse_cheat(self.platform, &cheat.codes, cheat.format);
-        cheat.ops = ops;
-        cheat.error = err;
+        (cheat.ops, cheat.error) = match parse_cheat(self.platform, &cheat.codes, cheat.format) {
+            Ok(ops) => (ops, String::new()),
+            Err(e) => (Vec::new(), e),
+        };
     }
 }
 
@@ -836,13 +785,13 @@ fn width_write<H: MemHooks>(mem: &mut H, address: u32, value: u32, width: u8) {
 #[inline]
 fn cond_passes(cur: u32, want: u32, cmp: CheatCmp) -> bool {
     match cmp {
-        ccEq => cur == want,
-        ccNe => cur != want,
-        ccLtU => cur < want,
-        ccGtU => cur > want,
-        ccLtS => (cur as i32) < (want as i32),
-        ccGtS => (cur as i32) > (want as i32),
-        ccAnd => (cur & want) != 0,
+        CheatCmp::Eq => cur == want,
+        CheatCmp::Ne => cur != want,
+        CheatCmp::LtU => cur < want,
+        CheatCmp::GtU => cur > want,
+        CheatCmp::LtS => (cur as i32) < (want as i32),
+        CheatCmp::GtS => (cur as i32) > (want as i32),
+        CheatCmp::And => (cur & want) != 0,
     }
 }
 
@@ -851,47 +800,47 @@ impl CheatEngine {
     /// the `skip` ops that follow it within the same cheat when its compare fails.
     pub fn apply_ram<H: MemHooks>(&self, mem: &mut H) {
         for cheat in &self.cheats {
-            if !cheat.enabled || cheat.error.len() > 0 {
+            if !cheat.enabled || !cheat.error.is_empty() {
                 continue;
             }
-            let mut skip: isize = 0;
+            let mut skip = 0u8;
             for op in &cheat.ops {
                 if skip > 0 {
                     skip -= 1;
                     continue;
                 }
                 match op.action {
-                    caWrite8 => mem.write8(op.address, op.value as u8),
-                    caWrite16 => mem.write16(op.address, op.value as u16),
-                    caWrite32 => mem.write32(op.address, op.value),
-                    caOr => {
+                    CheatAction::Write8 => mem.write8(op.address, op.value as u8),
+                    CheatAction::Write16 => mem.write16(op.address, op.value as u16),
+                    CheatAction::Write32 => mem.write32(op.address, op.value),
+                    CheatAction::Or => {
                         let v = cond_read(mem, op.address, op.width) | op.value;
                         width_write(mem, op.address, v, op.width)
                     }
-                    caAnd => {
+                    CheatAction::And => {
                         let v = cond_read(mem, op.address, op.width) & op.value;
                         width_write(mem, op.address, v, op.width)
                     }
-                    caAdd => {
+                    CheatAction::Add => {
                         let v = cond_read(mem, op.address, op.width) + op.value;
                         width_write(mem, op.address, v, op.width)
                     }
-                    caIndirect => {
+                    CheatAction::Indirect => {
                         let target = mem.read32(op.address) + op.offset;
                         width_write(mem, target, op.value, op.width);
                     }
-                    caCond => {
+                    CheatAction::Cond => {
                         if !cond_passes(cond_read(mem, op.address, op.width), op.value, op.cmp) {
-                            skip = op.skip as isize;
+                            skip = op.skip;
                         }
                     }
-                    caIfButtons => {
+                    CheatAction::IfButtons => {
                         // Active-low: gate unless every button in the mask is held.
                         if (mem.read16(KEYINPUT_ADDRESS) as u32 & op.value) != 0 {
-                            skip = op.skip as isize;
+                            skip = op.skip;
                         }
                     }
-                    caRomPatch | caUnsupported => {}
+                    CheatAction::RomPatch | CheatAction::Unsupported => {}
                 }
             }
         }
@@ -903,17 +852,17 @@ impl CheatEngine {
 // ---------------------------------------------------------------------------
 
 /// CPU addresses map to one or more ROM offsets.
-fn rom_patch_offsets(rom_len: isize, op: &CheatOp) -> Vec<isize> {
+fn rom_patch_offsets(rom_len: usize, op: &CheatOp) -> Vec<usize> {
     let mut result = Vec::new();
     if op.address >= 0x08000000u32 {
-        let off = (op.address - 0x08000000u32) as isize;
+        let off = (op.address - 0x08000000u32) as usize;
         if off < rom_len {
             result.push(off);
         }
         return result;
     }
     // GB Game Genie.
-    let addr16 = (op.address & 0xFFFF) as isize;
+    let addr16 = (op.address & 0xFFFF) as usize;
     if addr16 >= 0x8000 {
         return result; // not ROM
     }
@@ -923,7 +872,7 @@ fn rom_patch_offsets(rom_len: isize, op: &CheatOp) -> Vec<isize> {
         }
     } else {
         let in_bank = addr16 - 0x4000;
-        let mut base: isize = 0;
+        let mut base = 0;
         while base < rom_len {
             let o = base + in_bank;
             if o < rom_len {
@@ -939,8 +888,8 @@ impl CheatEngine {
     /// Restore any bytes a previous `apply_rom` displaced.
     pub fn revert_rom(&mut self, rom: &mut [u8]) {
         for (&off, &orig) in &self.rom_backup {
-            if off < rom.len() as isize {
-                rom[off as usize] = orig;
+            if off < rom.len() {
+                rom[off] = orig;
             }
         }
         self.rom_backup.clear();
@@ -950,27 +899,25 @@ impl CheatEngine {
     pub fn apply_rom(&mut self, rom: &mut [u8]) {
         self.revert_rom(rom);
         for cheat in &self.cheats {
-            if !cheat.enabled || cheat.error.len() > 0 {
+            if !cheat.enabled || !cheat.error.is_empty() {
                 continue;
             }
             for op in &cheat.ops {
-                if op.action != caRomPatch {
+                if op.action != CheatAction::RomPatch {
                     continue;
                 }
-                let nbytes = 1isize.max(op.width as isize); // GB Game Genie = 1, GBA patch = 2
-                for base in rom_patch_offsets(rom.len() as isize, op) {
-                    if op.compare >= 0 && rom[base as usize] as isize != op.compare {
+                let nbytes = op.width.max(1) as usize; // GB Game Genie = 1, GBA patch = 2
+                for base in rom_patch_offsets(rom.len(), op) {
+                    if op.compare.is_some_and(|c| rom[base] != c) {
                         continue; // Game Genie compare byte doesn't match this bank
                     }
                     for i in 0..nbytes {
                         let off = base + i;
-                        if off >= rom.len() as isize {
+                        if off >= rom.len() {
                             break;
                         }
-                        if !self.rom_backup.contains_key(&off) {
-                            self.rom_backup.insert(off, rom[off as usize]);
-                        }
-                        rom[off as usize] = (op.value >> (i * 8)) as u8;
+                        self.rom_backup.entry(off).or_insert(rom[off]);
+                        rom[off] = (op.value >> (i * 8)) as u8;
                     }
                 }
             }
@@ -979,9 +926,9 @@ impl CheatEngine {
 
     pub fn has_rom_patches(&self) -> bool {
         for cheat in &self.cheats {
-            if cheat.enabled && cheat.error.len() == 0 {
+            if cheat.enabled && cheat.error.is_empty() {
                 for op in &cheat.ops {
-                    if op.action == caRomPatch {
+                    if op.action == CheatAction::RomPatch {
                         return true;
                     }
                 }
@@ -1001,7 +948,7 @@ impl CheatEngine {
             result.push_str(&format!("[{}] {}\n", if cheat.enabled { "x" } else { " " }, cheat.name));
             for line in nim_split_lines(&cheat.codes) {
                 let l = nim_strip(line);
-                if l.len() > 0 {
+                if !l.is_empty() {
                     result.push_str(l);
                     result.push('\n');
                 }
@@ -1015,10 +962,9 @@ impl CheatEngine {
 /// Inverse of `serialize`. Each `[x] name` header starts a new cheat; the
 /// non-blank lines after it are its codes until the next header.
 pub fn deserialize(engine: &mut CheatEngine, text: &str) {
-    engine.cheats.truncate(0);
+    engine.cheats.clear();
     let mut cur = Cheat::default();
     let mut have = false;
-    // PORT: the Nim nested proc `flush` closes over these; a local fn here.
     fn flush(engine: &mut CheatEngine, cur: &mut Cheat, have: &mut bool) {
         if *have {
             cur.codes = nim_strip(&cur.codes).to_string();
@@ -1031,7 +977,7 @@ pub fn deserialize(engine: &mut CheatEngine, text: &str) {
     for raw_line in nim_split_lines(text) {
         let line = nim_strip(raw_line);
         let lb = line.as_bytes();
-        if line.len() == 0 {
+        if line.is_empty() {
             continue;
         }
         if lb.len() >= 3 && lb[0] == b'[' && lb[2] == b']' {
@@ -1039,9 +985,9 @@ pub fn deserialize(engine: &mut CheatEngine, text: &str) {
             have = true;
             cur.enabled = lb[1] == b'x' || lb[1] == b'X';
             cur.name = if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() };
-            cur.format = cfAuto;
+            cur.format = CheatFormat::Auto;
         } else if have {
-            if cur.codes.len() > 0 {
+            if !cur.codes.is_empty() {
                 cur.codes.push('\n');
             }
             cur.codes.push_str(line);
@@ -1053,6 +999,10 @@ pub fn deserialize(engine: &mut CheatEngine, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_cheat(platform: CheatPlatform, codes: &str, fmt: CheatFormat) -> (Vec<CheatOp>, String) {
+        super::parse_cheat(platform, codes, fmt).map_or_else(|e| (Vec::new(), e), |ops| (ops, String::new()))
+    }
 
     /// 256 bytes of RAM, address-masked (cheats_test.nim's array mock).
     struct VecMem(Vec<u8>);
@@ -1125,13 +1075,13 @@ mod tests {
 
     #[test]
     fn gb_formats() {
-        let op = one(cpGB, "019947D3", cfAuto);
-        assert_eq!((op.action, op.address, op.value), (caWrite8, 0x01D347, 0x99));
-        let op = one(cpGB, "068-5FF-E66", cfAuto);
-        assert_eq!((op.action, op.address, op.value, op.compare), (caRomPatch, 0x085F, 0x06, 0x03));
-        let op = one(cpGB, "068-5FF", cfAuto);
-        assert_eq!((op.address, op.compare), (0x085F, -1));
-        let (ops, err) = parse_cheat(cpGB, "068-5GF", cfAuto);
+        let op = one(CheatPlatform::Gb, "019947D3", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value), (CheatAction::Write8, 0x01D347, 0x99));
+        let op = one(CheatPlatform::Gb, "068-5FF-E66", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value, op.compare), (CheatAction::RomPatch, 0x085F, 0x06, Some(0x03)));
+        let op = one(CheatPlatform::Gb, "068-5FF", CheatFormat::Auto);
+        assert_eq!((op.address, op.compare), (0x085F, None));
+        let (ops, err) = parse_cheat(CheatPlatform::Gb, "068-5GF", CheatFormat::Auto);
         assert_eq!((ops.len(), err.as_str()), (0, "\"068-5GF\": bad hex in group 2"));
     }
 
@@ -1144,56 +1094,66 @@ mod tests {
         gba_gs_encrypt(&mut a, &mut b, PROAR3_INITIAL_SEEDS);
         assert_eq!((a, b), (0xA47FB2DC, 0x1AF3CA86));
         // encrypted PARv3, auto-detected
-        let (ops, err) = parse_cheat(cpGBA, "72BC6DFB E9CA5465\nA47FB2DC 1AF3CA86", cfAuto);
-        assert!(err.is_empty() && ops.len() == 2 && ops.iter().all(|o| o.action == caUnsupported));
-        let op = one(cpGBA, "C051CCF6 975E8DA1", cfAuto);
-        assert_eq!((op.action, op.address, op.value), (caWrite32, 0x02025E90, 999_999));
-        let op = one(cpGBA, "C746328A 2787B50A", cfAuto);
-        assert_eq!((op.action, op.address), (caWrite16, 0x03001310));
+        let (ops, err) = parse_cheat(CheatPlatform::Gba, "72BC6DFB E9CA5465\nA47FB2DC 1AF3CA86", CheatFormat::Auto);
+        assert!(err.is_empty() && ops.len() == 2 && ops.iter().all(|o| o.action == CheatAction::Unsupported));
+        let op = one(CheatPlatform::Gba, "C051CCF6 975E8DA1", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value), (CheatAction::Write32, 0x02025E90, 999_999));
+        let op = one(CheatPlatform::Gba, "C746328A 2787B50A", CheatFormat::Auto);
+        assert_eq!((op.action, op.address), (CheatAction::Write16, 0x03001310));
         // ROM patch (two lines)
-        let op = one(cpGBA, "7881A409 E2026E0C\n8E883EFF 92E9660D", cfAuto);
-        assert_eq!((op.action, op.address, op.value, op.width), (caRomPatch, 0x08092C06, 0x2000, 2));
+        let op = one(CheatPlatform::Gba, "7881A409 E2026E0C\n8E883EFF 92E9660D", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value, op.width), (CheatAction::RomPatch, 0x08092C06, 0x2000, 2));
         // raw PARv3
-        let op = one(cpGBA, "00201234 00000063", cfAuto);
-        assert_eq!((op.action, op.address, op.value), (caWrite8, 0x02001234, 0x63));
-        let op = one(cpGBA, "5A201000 00000064", cfGbaRaw);
+        let op = one(CheatPlatform::Gba, "00201234 00000063", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value), (CheatAction::Write8, 0x02001234, 0x63));
+        let op = one(CheatPlatform::Gba, "5A201000 00000064", CheatFormat::GbaRaw);
         assert_eq!(
             (op.action, op.cmp, op.width, op.skip, op.address, op.value),
-            (caCond, ccLtS, 2, 2, 0x02001000, 0x64)
+            (CheatAction::Cond, CheatCmp::LtS, 2, 2, 0x02001000, 0x64)
         );
         // CodeBreaker
-        let op = one(cpGBA, "82025840 0044", cfAuto);
-        assert_eq!((op.action, op.address, op.value), (caWrite16, 0x02025840, 0x44));
-        let op = one(cpGBA, "3202584C 0001", cfAuto);
-        assert_eq!((op.action, op.address, op.value), (caWrite8, 0x0202584C, 0x01));
-        let op = one(cpGBA, "D0000020 0300", cfAuto);
-        assert_eq!((op.action, op.value, op.skip), (caIfButtons, 0x0300, 1));
-        let (_, err) = parse_cheat(cpGBA, "92025840 0044", cfAuto);
+        let op = one(CheatPlatform::Gba, "82025840 0044", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value), (CheatAction::Write16, 0x02025840, 0x44));
+        let op = one(CheatPlatform::Gba, "3202584C 0001", CheatFormat::Auto);
+        assert_eq!((op.action, op.address, op.value), (CheatAction::Write8, 0x0202584C, 0x01));
+        let op = one(CheatPlatform::Gba, "D0000020 0300", CheatFormat::Auto);
+        assert_eq!((op.action, op.value, op.skip), (CheatAction::IfButtons, 0x0300, 1));
+        let (_, err) = parse_cheat(CheatPlatform::Gba, "92025840 0044", CheatFormat::Auto);
         assert_eq!(err, "\"92025840 0044\": encrypted CodeBreaker codes are not supported");
     }
 
     #[test]
     fn apply_against_memory() {
         let mut ram = VecMem(vec![0u8; 0x100]);
-        let mut eng = new_cheat_engine(cpGBA);
+        let mut eng = CheatEngine::new(CheatPlatform::Gba);
         ram.0[0x10] = 0x0F;
         eng.cheats.push(Cheat {
             enabled: true,
-            ops: vec![CheatOp { action: caOr, address: 0x10, value: 0xF0, width: 2, ..CheatOp::default() }],
+            ops: vec![CheatOp { action: CheatAction::Or, address: 0x10, value: 0xF0, width: 2, ..CheatOp::default() }],
             ..Cheat::default()
         });
         eng.apply_ram(&mut ram);
         assert_eq!(ram.0[0x10], 0xFF);
-        eng.cheats[0].ops[0] = CheatOp { action: caAnd, address: 0x10, value: 0x0F, width: 2, ..CheatOp::default() };
+        eng.cheats[0].ops[0] =
+            CheatOp { action: CheatAction::And, address: 0x10, value: 0x0F, width: 2, ..CheatOp::default() };
         eng.apply_ram(&mut ram);
         assert_eq!(ram.0[0x10], 0x0F);
-        eng.cheats[0].ops[0] = CheatOp { action: caAdd, address: 0x10, value: 0x01, width: 1, ..CheatOp::default() };
+        eng.cheats[0].ops[0] =
+            CheatOp { action: CheatAction::Add, address: 0x10, value: 0x01, width: 1, ..CheatOp::default() };
         eng.apply_ram(&mut ram);
         assert_eq!(ram.0[0x10], 0x10);
         ram.0[0x20] = 0x05;
         eng.cheats[0].ops = vec![
-            CheatOp { action: caCond, address: 0x20, value: 0x05, width: 1, cmp: ccEq, skip: 1, ..CheatOp::default() },
-            CheatOp { action: caWrite8, address: 0x21, value: 0x99, ..CheatOp::default() },
+            CheatOp {
+                action: CheatAction::Cond,
+                address: 0x20,
+                value: 0x05,
+                width: 1,
+                cmp: CheatCmp::Eq,
+                skip: 1,
+                ..CheatOp::default()
+            },
+            CheatOp { action: CheatAction::Write8, address: 0x21, value: 0x99, ..CheatOp::default() },
         ];
         eng.apply_ram(&mut ram);
         assert_eq!(ram.0[0x21], 0x99);
@@ -1203,19 +1163,24 @@ mod tests {
         assert_eq!(ram.0[0x21], 0);
 
         // indirect
-        let (ops, _) = parse_cheat(cpGBA, "42305008 00000063", cfGbaRaw);
-        assert_eq!((ops[0].action, ops[0].address, ops[0].width), (caIndirect, 0x03005008, 2));
+        let (ops, _) = parse_cheat(CheatPlatform::Gba, "42305008 00000063", CheatFormat::GbaRaw);
+        assert_eq!((ops[0].action, ops[0].address, ops[0].width), (CheatAction::Indirect, 0x03005008, 2));
         let mut m = MapMem::default();
         m.write32(0x03005008, 0x02001000);
-        let mut eng = new_cheat_engine(cpGBA);
+        let mut eng = CheatEngine::new(CheatPlatform::Gba);
         eng.cheats.push(Cheat { enabled: true, ops, ..Cheat::default() });
         eng.apply_ram(&mut m);
         assert_eq!(m.read8(0x02001000), 0x63);
 
         // button activator
-        let (ops, err) = parse_cheat(cpGBA, "00000000 12201000\n00000063 00000000", cfGbaRaw);
-        assert!(err.is_empty() && ops.len() == 2 && ops[0].action == caIfButtons && ops[1].action == caWrite16);
-        let mut eng = new_cheat_engine(cpGBA);
+        let (ops, err) = parse_cheat(CheatPlatform::Gba, "00000000 12201000\n00000063 00000000", CheatFormat::GbaRaw);
+        assert!(
+            err.is_empty()
+                && ops.len() == 2
+                && ops[0].action == CheatAction::IfButtons
+                && ops[1].action == CheatAction::Write16
+        );
+        let mut eng = CheatEngine::new(CheatPlatform::Gba);
         eng.cheats.push(Cheat { enabled: true, ops, ..Cheat::default() });
         let mut m = MapMem::default();
         m.write16(0x04000130, 0x03FF);
@@ -1228,7 +1193,7 @@ mod tests {
 
     #[test]
     fn rom_patches_and_text() {
-        let mut eng = new_cheat_engine(cpGBA);
+        let mut eng = CheatEngine::new(CheatPlatform::Gba);
         let mut c = Cheat {
             name: "wtw".into(),
             codes: "509197D3 542975F4\n78DA95DF 44018CB4".into(),
@@ -1244,12 +1209,12 @@ mod tests {
         eng.revert_rom(&mut rom);
         assert_eq!(rom[0x58E2F], 0);
 
-        let mut eng = new_cheat_engine(cpGB);
+        let mut eng = CheatEngine::new(CheatPlatform::Gb);
         eng.cheats.push(Cheat { name: "Money".into(), codes: "019947D3".into(), enabled: true, ..Cheat::default() });
         eng.cheats.push(Cheat { name: "GG lives".into(), codes: "010-178-CE1".into(), ..Cheat::default() });
         let text = eng.serialize();
         assert_eq!(text, "[x] Money\n019947D3\n\n[ ] GG lives\n010-178-CE1\n\n");
-        let mut eng2 = new_cheat_engine(cpGB);
+        let mut eng2 = CheatEngine::new(CheatPlatform::Gb);
         deserialize(&mut eng2, &text);
         assert_eq!(eng2.cheats.len(), 2);
         assert_eq!((eng2.cheats[0].name.as_str(), eng2.cheats[0].enabled), ("Money", true));

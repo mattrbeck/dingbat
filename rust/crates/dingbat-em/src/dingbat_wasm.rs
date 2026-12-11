@@ -36,7 +36,7 @@ use dingbat_core::common::rom_exts::GB_ROM_EXTS;
 use dingbat_core::common::serialize::{
     bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
 };
-use dingbat_core::common::web_audio::{audioBuffer, audioSuppressed, slowmoStretch};
+use dingbat_core::common::web_audio::{AUDIO_BUFFER, AUDIO_SUPPRESSED, SLOWMO_STRETCH};
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, NetCore, RollbackSession};
 
@@ -712,15 +712,15 @@ pub fn wasm_fb_ptr(em: &mut Em) -> *const c_void {
 }
 
 pub fn get_audio_buffer_ptr() -> *const c_void {
-    audioBuffer.with_borrow(|b| if b.len() > 0 { b.as_ptr() as *const c_void } else { core::ptr::null() })
+    AUDIO_BUFFER.with_borrow(|b| if b.len() > 0 { b.as_ptr() as *const c_void } else { core::ptr::null() })
 }
 
 pub fn get_audio_buffer_len() -> i32 {
-    audioBuffer.with_borrow(|b| b.len() as i32)
+    AUDIO_BUFFER.with_borrow(|b| b.len() as i32)
 }
 
 pub fn clear_audio_buffer() {
-    audioBuffer.with_borrow_mut(|b| b.truncate(0));
+    AUDIO_BUFFER.with_borrow_mut(|b| b.truncate(0));
 }
 
 // --- Save states ---
@@ -797,7 +797,7 @@ pub fn wasm_set_slowmo(em: &mut Em, on: i32) {
     if em.clip_replaying {
         em.clip_held_slowmo = on != 0;
     } else {
-        slowmoStretch.set(on != 0);
+        SLOWMO_STRETCH.set(on != 0);
     }
 }
 
@@ -994,15 +994,15 @@ fn clip_set_core_turbo(em: &mut Em, on: bool) {
 
 fn clip_speed_1x(em: &mut Em) {
     em.clip_held_turbo = clip_core_turbo(em);
-    em.clip_held_slowmo = slowmoStretch.get();
+    em.clip_held_slowmo = SLOWMO_STRETCH.get();
     clip_set_core_turbo(em, false);
-    slowmoStretch.set(false);
+    SLOWMO_STRETCH.set(false);
 }
 
 fn clip_speed_restore(em: &mut Em) {
     let t = em.clip_held_turbo;
     clip_set_core_turbo(em, t);
-    slowmoStretch.set(em.clip_held_slowmo);
+    SLOWMO_STRETCH.set(em.clip_held_slowmo);
     em.clip_held_turbo = false;
     em.clip_held_slowmo = false;
 }
@@ -1024,7 +1024,7 @@ fn clip_reset(em: &mut Em) {
     // A new core gets its speed from JS; slow motion is global and must not
     // stay off for it.
     if em.clip_replaying {
-        slowmoStretch.set(em.clip_held_slowmo);
+        SLOWMO_STRETCH.set(em.clip_held_slowmo);
     }
     em.clip_replaying = false;
 }
@@ -1234,7 +1234,7 @@ pub fn clip_begin(em: &mut Em, start_ago: i32, end_ago: i32) -> i32 {
         p.muted = true;
     }
     // Silent pre-roll (< CLIP_SNAP_INTERVAL frames) to the exact start frame.
-    audioSuppressed.set(true);
+    AUDIO_SUPPRESSED.set(true);
     while em.clip_cursor < start_frame {
         let idx = em.clip_cursor - em.clip_inputs_start;
         if idx >= 0 && idx < em.clip_inputs.len() as isize {
@@ -1248,7 +1248,7 @@ pub fn clip_begin(em: &mut Em, start_ago: i32, end_ago: i32) -> i32 {
         }
         em.clip_cursor += 1;
     }
-    audioSuppressed.set(false);
+    AUDIO_SUPPRESSED.set(false);
     // Present the start frame now: the recorder attaches to the canvas after
     // this returns.
     match em.state_kind {
@@ -1873,7 +1873,7 @@ pub fn link_exit(em: &mut Em) {
         }
         em.state_gb_link = None;
     }
-    audioSuppressed.set(false);
+    AUDIO_SUPPRESSED.set(false);
 }
 
 fn gb_link_init(em: &mut Em, rom1_path: &str, rom2_path: &str) -> std::io::Result<i32> {
@@ -2003,13 +2003,13 @@ pub fn link_input(em: &mut Em, player: i32, input_id: i32, pressed: i32) {
 // Both cores run locally; only per-frame input bitmasks cross the network.
 //
 // PORT: wrap_rollback_audio / wrap_gb_rollback_audio replace the local
-// core's scheduler dispatch so its samples are dropped (audioSuppressed)
+// core's scheduler dispatch so its samples are dropped (AUDIO_SUPPRESSED)
 // while the session replays. The Rust scheduler holds no closure to wrap.
 // A session replays only inside feed_remote (a tick's own reconcile never
 // finds a misprediction: a frame simulated on a prediction is confirmed
 // only when its input is fed), and every core stepped there is replaying;
 // the remote core is silent and appends nothing. So rollback_feed holds
-// audioSuppressed over feed_remote: the same samples are dropped.
+// AUDIO_SUPPRESSED over feed_remote: the same samples are dropped.
 
 fn rollback_render(em: &mut Em) {
     let Some(rb) = em.state_rollback.as_ref() else { return };
@@ -2064,7 +2064,7 @@ pub fn rollback_exit(em: &mut Em) {
         }
         em.state_gb_rollback = None;
     }
-    audioSuppressed.set(false);
+    AUDIO_SUPPRESSED.set(false);
 }
 
 pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
@@ -2072,7 +2072,7 @@ pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
         let mut gcore = rb.link.cores.swap_remove(em.rb_local as usize);
         gcore.cartridge.mbc_save();
         drop(rb);
-        audioSuppressed.set(false);
+        AUDIO_SUPPRESSED.set(false);
         em.state_gb = Some(gcore);
         em.state_kind = ekGB;
         apply_audio_silent(em);
@@ -2087,7 +2087,7 @@ pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
     core.write_save();
     core.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null }); // cable unplugged
     drop(rb);
-    audioSuppressed.set(false);
+    AUDIO_SUPPRESSED.set(false);
     em.state_gba = Some(core);
     em.state_kind = ekGBA;
     apply_audio_silent(em);
@@ -2144,7 +2144,7 @@ pub fn rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, local_player
 pub fn rollback_tick(em: &mut Em, local_bits: i32) -> i32 {
     if let Some(rb) = em.state_gb_rollback.as_mut() {
         match rb.tick_session(local_bits as u16) {
-            Ok(gb::grbStalled) | Err(_) => return -1,
+            Ok(gb::GbRbStatus::Stalled) | Err(_) => return -1,
             Ok(_) => {}
         }
         inc_frame_count();
@@ -2156,7 +2156,7 @@ pub fn rollback_tick(em: &mut Em, local_bits: i32) -> i32 {
         Ok(s) => s,
         Err(_) => return -1,
     };
-    if st == gba::rbStalled {
+    if st == gba::RollbackStatus::Stalled {
         return -1;
     }
     inc_frame_count();
@@ -2170,15 +2170,15 @@ pub fn rollback_feed(em: &mut Em, frame: i32, bits: i32) {
     }
     if let Some(rb) = em.state_gb_rollback.as_mut() {
         // PORT: the replay's samples are dropped (see above).
-        audioSuppressed.set(true);
+        AUDIO_SUPPRESSED.set(true);
         let _ = rb.feed_remote(frame as isize, bits as u16);
-        audioSuppressed.set(false);
+        AUDIO_SUPPRESSED.set(false);
         return;
     }
     let Some(rb) = em.state_rollback.as_mut() else { return };
-    audioSuppressed.set(true);
+    AUDIO_SUPPRESSED.set(true);
     let _ = rb.feed_remote(frame as isize, bits as u16);
-    audioSuppressed.set(false);
+    AUDIO_SUPPRESSED.set(false);
 }
 
 pub fn rollback_fb_ptr(em: &mut Em) -> *const c_void {
@@ -2484,7 +2484,7 @@ pub fn gba_awaiting_link(em: &mut Em) -> i32 {
     if em.state_net.is_some() || em.state_kind != ekGBA || em.state_gba.is_none() {
         return 0;
     }
-    if em.state_gba.as_mut().unwrap().sio_mode() == gba::smMulti { 1 } else { 0 }
+    if em.state_gba.as_mut().unwrap().sio_mode() == gba::SioMode::Multi { 1 } else { 0 }
 }
 
 pub fn netlink_attach(em: &mut Em, is_host: i32, allow_crc_mismatch: i32) -> i32 {
@@ -2569,24 +2569,24 @@ pub fn netlink_tick(em: &mut Em) -> i32 {
     if em.net_error_msg.len() > 0 {
         return 3;
     }
-    if em.state_net.as_ref().unwrap().hello == gba::hsFailed {
+    if em.state_net.as_ref().unwrap().hello == gba::HelloState::Failed {
         em.net_error_msg = em.state_net.as_ref().unwrap().hello_error.clone();
         return 3;
     }
     let mut r = net_call(em, |nc| nc.try_advance());
-    while r == gba::naProgress {
+    while r == gba::NetAdvance::Progress {
         r = net_call(em, |nc| nc.try_advance());
     }
     net_collect(em);
     match r {
-        gba::naHello => 0,
-        gba::naStalled => 2,
-        gba::naFrame => {
+        gba::NetAdvance::Hello => 0,
+        gba::NetAdvance::Stalled => 2,
+        gba::NetAdvance::Frame => {
             inc_frame_count();
             prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
             1
         }
-        gba::naProgress => 1, // unreachable: the loop above only exits on the other results
+        gba::NetAdvance::Progress => 1, // unreachable: the loop above only exits on the other results
     }
 }
 

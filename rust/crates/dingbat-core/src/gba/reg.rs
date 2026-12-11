@@ -30,8 +30,8 @@ macro_rules! reg_bytes16 {
 reg_bytes16!(
     WAITCNT,
     InterruptReg,
-    SOUNDCNT_L,
-    SOUNDCNT_H,
+    SoundcntL,
+    SoundcntH,
     SOUNDBIAS,
     DMACNT,
     TMCNT,

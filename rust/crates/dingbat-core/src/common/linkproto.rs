@@ -23,15 +23,13 @@ fn link_proto_error(msg: String) -> LinkProtoError {
 nim_enum! {
     /// A payload's first byte.
     pub enum LinkMsgType {
-        lmHello = 1,
-        lmClock = 2,
-        lmTransfer = 3,
-        lmReply = 4,
-        lmBye = 5,
+        Hello = 1,
+        Clock = 2,
+        Transfer = 3,
+        Reply = 4,
+        Bye = 5,
     }
 }
-pub use LinkMsgType::*;
-
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct LinkHello {
     pub version: u8,
@@ -108,7 +106,7 @@ pub const LINK_BYE_SHUTDOWN: u8 = 1u8; // session torn down
 pub const LINK_BYE_MISMATCH: u8 = 2u8; // HELLO rejected (version/system/ROM mismatch)
 
 // Largest legal payload; anything bigger is a corrupt or foreign stream.
-const LINK_MAX_PAYLOAD: isize = 64;
+const LINK_MAX_PAYLOAD: usize = 64;
 
 // ---------------- little-endian primitives ----------------
 
@@ -128,24 +126,16 @@ fn put_u64(s: &mut Vec<u8>, v: u64) {
     }
 }
 
-fn get_u8(s: &[u8], pos: isize) -> u8 {
-    s[pos as usize]
+fn get_u8(s: &[u8], pos: usize) -> u8 {
+    s[pos]
 }
 
-fn get_u32(s: &[u8], pos: isize) -> u32 {
-    let mut result = 0u32;
-    for i in 0..4 {
-        result = result | ((s[(pos + i) as usize] as u32) << (8 * i));
-    }
-    result
+fn get_u32(s: &[u8], pos: usize) -> u32 {
+    u32::from_le_bytes(s[pos..pos + 4].try_into().unwrap())
 }
 
-fn get_u64(s: &[u8], pos: isize) -> u64 {
-    let mut result = 0u64;
-    for i in 0..8 {
-        result = result | ((s[(pos + i) as usize] as u64) << (8 * i));
-    }
-    result
+fn get_u64(s: &[u8], pos: usize) -> u64 {
+    u64::from_le_bytes(s[pos..pos + 8].try_into().unwrap())
 }
 
 fn frame(payload: &[u8]) -> Vec<u8> {
@@ -161,7 +151,7 @@ fn frame(payload: &[u8]) -> Vec<u8> {
 /// system, unit (must differ), and ROM checksum before emulating.
 pub fn encode_hello(system: u8, unit: u8, rom_crc: u32) -> Vec<u8> {
     let mut p = Vec::new();
-    put_u8(&mut p, lmHello as u8);
+    put_u8(&mut p, LinkMsgType::Hello as u8);
     put_u8(&mut p, LINKPROTO_VERSION);
     put_u8(&mut p, system);
     put_u8(&mut p, unit);
@@ -175,7 +165,7 @@ pub fn encode_hello(system: u8, unit: u8, rom_crc: u32) -> Vec<u8> {
 /// immediately when blocked.
 pub fn encode_clock(clock: i64, mode: u8, flags: u8) -> Vec<u8> {
     let mut p = Vec::new();
-    put_u8(&mut p, lmClock as u8);
+    put_u8(&mut p, LinkMsgType::Clock as u8);
     put_u64(&mut p, clock as u64);
     put_u8(&mut p, mode);
     put_u8(&mut p, flags);
@@ -187,7 +177,7 @@ pub fn encode_clock(clock: i64, mode: u8, flags: u8) -> Vec<u8> {
 /// outgoing word (SIOMLT_SEND / SIODATA8 / SIODATA32).
 pub fn encode_transfer(clock: i64, duration: u32, mode: u8, data: u32) -> Vec<u8> {
     let mut p = Vec::new();
-    put_u8(&mut p, lmTransfer as u8);
+    put_u8(&mut p, LinkMsgType::Transfer as u8);
     put_u64(&mut p, clock as u64);
     put_u32(&mut p, duration);
     put_u8(&mut p, mode);
@@ -200,7 +190,7 @@ pub fn encode_transfer(clock: i64, duration: u32, mode: u8, data: u32) -> Vec<u8
 /// `cycle`. `clock` is the responder's own clock when it responded.
 pub fn encode_reply(clock: i64, cycle: i64, mode: u8, flags: u8, data: u32) -> Vec<u8> {
     let mut p = Vec::new();
-    put_u8(&mut p, lmReply as u8);
+    put_u8(&mut p, LinkMsgType::Reply as u8);
     put_u64(&mut p, clock as u64);
     put_u64(&mut p, cycle as u64);
     put_u8(&mut p, mode);
@@ -212,7 +202,7 @@ pub fn encode_reply(clock: i64, cycle: i64, mode: u8, flags: u8, data: u32) -> V
 /// BYE: orderly notification.
 pub fn encode_bye(reason: u8) -> Vec<u8> {
     let mut p = Vec::new();
-    put_u8(&mut p, lmBye as u8);
+    put_u8(&mut p, LinkMsgType::Bye as u8);
     put_u8(&mut p, reason);
     frame(&p)
 }
@@ -220,11 +210,11 @@ pub fn encode_bye(reason: u8) -> Vec<u8> {
 impl LinkMsg {
     pub fn kind(&self) -> LinkMsgType {
         match self {
-            MsgHello(_) => lmHello,
-            MsgClock(_) => lmClock,
-            MsgTransfer(_) => lmTransfer,
-            MsgReply(_) => lmReply,
-            MsgBye(_) => lmBye,
+            MsgHello(_) => LinkMsgType::Hello,
+            MsgClock(_) => LinkMsgType::Clock,
+            MsgTransfer(_) => LinkMsgType::Transfer,
+            MsgReply(_) => LinkMsgType::Reply,
+            MsgBye(_) => LinkMsgType::Bye,
         }
     }
 }
@@ -236,83 +226,81 @@ impl LinkMsg {
 #[derive(Clone, Default)]
 pub struct LinkDecoder {
     buf: Vec<u8>,
-    pos: isize, // consumed prefix; compacted lazily
+    pos: usize, // consumed prefix; compacted lazily
 }
 
 impl LinkDecoder {
-    // PORT: Nim's two `feed` overloads (openArray[char], string) are one: both
-    // are bytes here.
     pub fn feed(&mut self, data: &[u8]) {
         self.buf.extend_from_slice(data);
     }
 
-    fn payload_len(&self, kind: LinkMsgType) -> isize {
+    fn payload_len(&self, kind: LinkMsgType) -> usize {
         match kind {
-            lmHello => 9,
-            lmClock => 11,
-            lmTransfer => 19,
-            lmReply => 23,
-            lmBye => 2,
+            LinkMsgType::Hello => 9,
+            LinkMsgType::Clock => 11,
+            LinkMsgType::Transfer => 19,
+            LinkMsgType::Reply => 23,
+            LinkMsgType::Bye => 2,
         }
     }
 
-    /// Decode the next complete message, if a full frame has arrived.
-    /// `Err` on a malformed stream (Nim raises LinkProtoError).
-    pub fn next(&mut self, msg: &mut LinkMsg) -> Result<bool, LinkProtoError> {
-        let avail = self.buf.len() as isize - self.pos;
+    /// The next complete message, if a full frame has arrived. `Err` on a
+    /// malformed stream.
+    pub fn next_msg(&mut self) -> Result<Option<LinkMsg>, LinkProtoError> {
+        let avail = self.buf.len() - self.pos;
         if avail < 4 {
-            return Ok(false);
+            return Ok(None);
         }
-        let plen = get_u32(&self.buf, self.pos) as isize;
-        if plen < 1 || plen > LINK_MAX_PAYLOAD {
+        let plen = get_u32(&self.buf, self.pos) as usize;
+        if !(1..=LINK_MAX_PAYLOAD).contains(&plen) {
             return Err(link_proto_error(format!("bad frame length {}", plen)));
         }
         if avail < 4 + plen {
-            return Ok(false);
+            return Ok(None);
         }
         let p = self.pos + 4;
         let type_byte = get_u8(&self.buf, p);
-        if type_byte < (lmHello as u8) || type_byte > (lmBye as u8) {
+        if type_byte < (LinkMsgType::Hello as u8) || type_byte > (LinkMsgType::Bye as u8) {
             return Err(link_proto_error(format!("unknown message type {}", type_byte)));
         }
         let kind = LinkMsgType::from_ord(type_byte as isize).unwrap();
         if plen != self.payload_len(kind) {
             return Err(link_proto_error(format!("bad payload length {} for message type {}", plen, type_byte)));
         }
-        *msg = match kind {
-            lmHello => MsgHello(LinkHello {
+        let msg = match kind {
+            LinkMsgType::Hello => MsgHello(LinkHello {
                 version: get_u8(&self.buf, p + 1),
                 system: get_u8(&self.buf, p + 2),
                 unit: get_u8(&self.buf, p + 3),
                 rom_crc: get_u32(&self.buf, p + 5),
             }),
-            lmClock => MsgClock(LinkClock {
+            LinkMsgType::Clock => MsgClock(LinkClock {
                 clock: get_u64(&self.buf, p + 1) as i64,
                 mode: get_u8(&self.buf, p + 9),
                 flags: get_u8(&self.buf, p + 10),
             }),
-            lmTransfer => MsgTransfer(LinkTransfer {
+            LinkMsgType::Transfer => MsgTransfer(LinkTransfer {
                 clock: get_u64(&self.buf, p + 1) as i64,
                 duration: get_u32(&self.buf, p + 9),
                 mode: get_u8(&self.buf, p + 13),
                 data: get_u32(&self.buf, p + 15),
             }),
-            lmReply => MsgReply(LinkReply {
+            LinkMsgType::Reply => MsgReply(LinkReply {
                 clock: get_u64(&self.buf, p + 1) as i64,
                 cycle: get_u64(&self.buf, p + 9) as i64,
                 mode: get_u8(&self.buf, p + 17),
                 flags: get_u8(&self.buf, p + 18),
                 data: get_u32(&self.buf, p + 19),
             }),
-            lmBye => MsgBye(get_u8(&self.buf, p + 1)),
+            LinkMsgType::Bye => MsgBye(get_u8(&self.buf, p + 1)),
         };
         self.pos += 4 + plen;
         // Compact once the consumed prefix dominates; keeps feed() amortized O(1).
-        if self.pos > 4096 && self.pos * 2 > self.buf.len() as isize {
-            self.buf = self.buf[self.pos as usize..].to_vec();
+        if self.pos > 4096 && self.pos * 2 > self.buf.len() {
+            self.buf = self.buf[self.pos..].to_vec();
             self.pos = 0;
         }
-        Ok(true)
+        Ok(Some(msg))
     }
 }
 
@@ -361,12 +349,11 @@ mod tests {
         bytes.extend(encode_transfer(7, 8, 9, 10));
         bytes.extend(encode_reply(11, 12, 13, 14, 15));
         bytes.extend(encode_bye(LINK_BYE_MISMATCH));
-        let mut m = LinkMsg::default();
         d.feed(&bytes[..3]);
-        assert_eq!(d.next(&mut m), Ok(false));
+        assert_eq!(d.next_msg(), Ok(None));
         d.feed(&bytes[3..]);
         let mut got = Vec::new();
-        while d.next(&mut m).unwrap() {
+        while let Some(m) = d.next_msg().unwrap() {
             got.push(m);
         }
         assert_eq!(
@@ -379,9 +366,9 @@ mod tests {
                 MsgBye(2),
             ]
         );
-        assert_eq!(format!("{:?}", got[1].kind()), "lmClock");
+        assert_eq!(format!("{:?}", got[1].kind()), "Clock");
         let mut bad = LinkDecoder::default();
         bad.feed(&[2, 0, 0, 0, 9, 0]);
-        assert_eq!(bad.next(&mut m).unwrap_err().msg, "unknown message type 9");
+        assert_eq!(bad.next_msg().unwrap_err().msg, "unknown message type 9");
     }
 }

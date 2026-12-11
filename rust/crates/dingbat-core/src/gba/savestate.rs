@@ -22,9 +22,9 @@ pub const GBA_SEC_END: u8 = 0xCFu8;
 
 /// Nim `newException(StateError, msg)`: unlike `state_error`, it leaves
 /// `last_state_reject_kind` alone.
-// the error value needs a kind; srkNone, as gb/savestate.rs does.
+// the error value needs a kind; StateRejectKind::None, as gb/savestate.rs does.
 fn new_state_error(msg: &str) -> StateError {
-    StateError { msg: msg.to_string(), kind: srkNone }
+    StateError { msg: msg.to_string(), kind: StateRejectKind::None }
 }
 
 // ---- CPU ----
@@ -210,9 +210,9 @@ impl Gba {
         self.interrupts.pipe2_raised = 0;
         // IRQ_LAST_WAITS's window from the events the state carries (the
         // scheduler section precedes this one).
-        self.interrupts.win_open_at = self.scheduler.pending_at(etIrqWindowOpen);
-        self.interrupts.win_close_at = self.scheduler.pending_at(etIrqWindowClose);
-        if self.scheduler.has_event(etInterrupts) {
+        self.interrupts.win_open_at = self.scheduler.pending_at(EventType::IrqWindowOpen);
+        self.interrupts.win_close_at = self.scheduler.pending_at(EventType::IrqWindowClose);
+        if self.scheduler.has_event(EventType::Interrupts) {
             self.bus.sync_bits |= 8;
         } else {
             self.bus.sync_bits &= !8u8;
@@ -426,16 +426,16 @@ impl Gba {
         // inside the transfer the state is in
         check_range(bits, 0, 64, "rtc.buffer.size")?;
         match rtc.state {
-            rtcCommand => check_range(bits, 0, 7, "rtc.buffer.size")?,
-            rtcReading => check_range(bits, 1, 64, "rtc.buffer.size")?,
-            rtcWriting => {
+            RtcState::Command => check_range(bits, 0, 7, "rtc.buffer.size")?,
+            RtcState::Reading => check_range(bits, 1, 64, "rtc.buffer.size")?,
+            RtcState::Writing => {
                 if rtc.reg == 1 {
                     check_range(bits, 0, 16, "rtc.buffer.size")?;
                 } else if rtc_register_bytes(rtc.reg) > 0 {
                     check_range(bits, 0, (rtc_register_bytes(rtc.reg) * 8 - 1) as isize, "rtc.buffer.size")?;
                 }
             }
-            rtcWaiting | rtcDone => {}
+            RtcState::Waiting | RtcState::Done => {}
         }
         rtc.buffer.size = bits as usize;
         if rev >= 7 {
@@ -593,9 +593,9 @@ impl Gba {
         self.ppu.line_start_cycle = i32::MIN as i64;
         for ev in self.scheduler.events() {
             match ev.kind {
-                etPPUStartLine => self.ppu.line_start_cycle = ev.cycles as i64,
-                etPPUStartHBlank => self.ppu.line_start_cycle = ev.cycles as i64 - 960,
-                etPPUEndHBlank => self.ppu.line_start_cycle = ev.cycles as i64 - 1232,
+                EventType::PpuStartLine => self.ppu.line_start_cycle = ev.cycles as i64,
+                EventType::PpuStartHBlank => self.ppu.line_start_cycle = ev.cycles as i64 - 960,
+                EventType::PpuEndHBlank => self.ppu.line_start_cycle = ev.cycles as i64 - 1232,
                 _ => {}
             }
         }
@@ -733,8 +733,8 @@ impl Gba {
         r.expect_tag(GBA_SEC_APU)?;
         let now = self.scheduler.cycles;
         let apu = &mut self.apu;
-        apu.soundcnt_l = SOUNDCNT_L(r.read_u16()?);
-        apu.soundcnt_h = SOUNDCNT_H(r.read_u16()?);
+        apu.soundcnt_l = SoundcntL(r.read_u16()?);
+        apu.soundcnt_h = SoundcntH(r.read_u16()?);
         apu.sound_enabled = r.read_bool()?;
         apu.soundbias = SOUNDBIAS(r.read_u16()?);
         apu.frame_sequencer_stage = r.read_u8()? as isize;
@@ -866,7 +866,7 @@ impl Storage {
             let ep = self.eeprom_ref();
             w.write_u8(match ep.eeprom_size {
                 None => 0u8,
-                Some(EepromSize::eeprom4k) => 1u8,
+                Some(EepromSize::Kbit4) => 1u8,
                 Some(_) => 2u8,
             });
             w.write_u16(ep.state as u16);
@@ -930,7 +930,7 @@ impl Gba {
             // The type decides whether SET_BANK works, so it has to describe the
             // part whose memory length was checked above
             let ftype = StorageType::from_ord(ft as isize).unwrap();
-            if storage_bytes(ftype) != n {
+            if storage_bytes(ftype) as isize != n {
                 return Err(state_error("save state flash type does not fit its memory"));
             }
             let fl = st.flash();
@@ -955,8 +955,8 @@ impl Gba {
             check_one_of(n, &[if sz == 1u8 { 0x200 } else { 0x2000 }], "eeprom.memory.len")?;
             ep.eeprom_size = match sz {
                 0u8 => None,
-                1u8 => Some(eeprom4k),
-                _ => Some(eeprom64k),
+                1u8 => Some(EepromSize::Kbit4),
+                _ => Some(EepromSize::Kbit64),
             };
             let est = r.read_u16()?;
             check_no_undefined_bits(est as u32, EepromStateFlag::COUNT as isize, "eeprom.state")?;
@@ -1370,17 +1370,17 @@ impl Gba {
                 }
             };
         }
-        arm!(channel1, etAPUChannel1);
-        arm!(channel2, etAPUChannel2);
-        arm!(channel3, etAPUChannel3);
-        arm!(channel4, etAPUChannel4);
+        arm!(channel1, EventType::ApuChannel1);
+        arm!(channel2, EventType::ApuChannel2);
+        arm!(channel3, EventType::ApuChannel3);
+        arm!(channel4, EventType::ApuChannel4);
     }
 
     pub fn apu_disarm_state_events(&mut self) {
-        self.scheduler.clear(etAPUChannel1);
-        self.scheduler.clear(etAPUChannel2);
-        self.scheduler.clear(etAPUChannel3);
-        self.scheduler.clear(etAPUChannel4);
+        self.scheduler.clear(EventType::ApuChannel1);
+        self.scheduler.clear(EventType::ApuChannel2);
+        self.scheduler.clear(EventType::ApuChannel3);
+        self.scheduler.clear(EventType::ApuChannel4);
     }
 
     pub fn apu_extract_state_events(&mut self) {
@@ -1402,13 +1402,13 @@ impl Gba {
                 self.apu.$ch.arm_delay = arm;
             };
         }
-        take!(channel1, etAPUChannel1, sq_period(self, Ch1) as u32);
-        take!(channel2, etAPUChannel2, sq_period(self, Ch2) as u32);
-        take!(channel3, etAPUChannel3, {
+        take!(channel1, EventType::ApuChannel1, sq_period(self, Ch1) as u32);
+        take!(channel2, EventType::ApuChannel2, sq_period(self, Ch2) as u32);
+        take!(channel3, EventType::ApuChannel3, {
             let t = self.apu.channel3.ch3_timer();
             psg_period(self, t) as u32
         });
-        take!(channel4, etAPUChannel4, {
+        take!(channel4, EventType::ApuChannel4, {
             let t = self.apu.channel4.ch4_timer();
             psg_period(self, t) as u32
         });
@@ -1507,7 +1507,7 @@ impl Gba {
         let refuse = || -> Result<(), StateError> {
             Err(state_error_kind(
                 "this save state was saved inside a BIOS call by an older build of dingbat, which this build cannot resume",
-                srkIncompatible,
+                StateRejectKind::Incompatible,
             ))
         };
         if rev >= 4 && self.cpu.halt_resume_charge() != 0 && !self.cpu.halt_resume_pop {
@@ -1611,10 +1611,10 @@ impl Gba {
             let mut counts = [0isize; 4];
             for ev in self.scheduler.events() {
                 match ev.kind {
-                    etPPUStartLine => counts[0] += 1,
-                    etPPUStartHBlank => counts[1] += 1,
-                    etPPUEndHBlank => counts[2] += 1,
-                    etPPUSetHBlankFlag => counts[3] += 1,
+                    EventType::PpuStartLine => counts[0] += 1,
+                    EventType::PpuStartHBlank => counts[1] += 1,
+                    EventType::PpuEndHBlank => counts[2] += 1,
+                    EventType::PpuSetHBlankFlag => counts[3] += 1,
                     _ => {}
                 }
             }
@@ -1671,7 +1671,7 @@ impl Gba {
             // Rev <= 8 did not carry irq_line: recompute it, but keep
             // halted/halt_wake/stopped. With a check pending, irq_line is taken as
             // low; with none pending the recompute is exact.
-            let check_pending = self.scheduler.has_event(etInterrupts);
+            let check_pending = self.scheduler.has_event(EventType::Interrupts);
             let halted_ = self.cpu.halted();
             let wake = self.cpu.halt_wake();
             let stopped = self.cpu.stopped;
@@ -1694,6 +1694,7 @@ impl Gba {
         if self.mp2k.is_some() {
             self.mp2k_state_loaded();
         }
+        #[cfg(feature = "gsbon")]
         if self.gs_bon.is_some() {
             self.gs_state_loaded();
         }
@@ -1804,19 +1805,17 @@ impl Gba {
             let thumb = self.gba_thumbnail();
             let whole = self.gba_whole_rom();
             make_state_bytes(
-                ckGBA,
+                CoreKind::Gba,
                 cs,
                 GBA_STATE_ROM_TAG,
                 &payload,
-                &thumb,
-                GBA_THUMB_W as u16,
-                GBA_THUMB_H as u16,
+                (&thumb, GBA_THUMB_W as u16, GBA_THUMB_H as u16),
                 whole,
             )
         } else {
             let cs = self.gba_rom_checksum();
             let whole = self.gba_whole_rom();
-            make_state_bytes_plain(ckGBA, cs, GBA_STATE_ROM_TAG, &payload, whole)
+            make_state_bytes_plain(CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &payload, whole)
         }
     }
 
@@ -1825,7 +1824,7 @@ impl Gba {
         let backup = self.gba_state_payload(false);
         match self.gba_apply_state(payload, rev, false) {
             Ok(()) => {
-                set_last_state_reject_kind(srkNone);
+                set_last_state_reject_kind(StateRejectKind::None);
                 return true;
             }
             Err(e) => {
@@ -1843,7 +1842,7 @@ impl Gba {
         let cs = self.gba_rom_checksum();
         let legacy = self.gba_legacy_rom_checksums();
         let whole = self.gba_whole_rom();
-        parse_state_payload(data, ckGBA, cs, GBA_STATE_ROM_TAG, origin, &legacy, whole)
+        parse_state_payload(data, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, origin, &legacy, whole)
     }
 
     /// The whole-ROM identity; the desktop names slot files by it.
@@ -1862,12 +1861,12 @@ impl Gba {
         let cs = self.gba_rom_checksum();
         let legacy = self.gba_legacy_rom_checksums();
         let whole = self.gba_whole_rom();
-        state_names_rom(data, ckGBA, cs, GBA_STATE_ROM_TAG, &legacy, whole)
+        state_names_rom(data, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &legacy, whole)
     }
 
     /// Validate and apply a full state image. Mirrors load_state's rollback.
     pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
-        set_last_state_reject_kind(srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         let image = match self.parse_state_image(data, "state data") {
             Ok(i) => i,
             Err(e) => {
@@ -1888,20 +1887,18 @@ impl Gba {
             let whole = self.gba_whole_rom();
             write_state_file(
                 path,
-                ckGBA,
+                CoreKind::Gba,
                 cs,
                 GBA_STATE_ROM_TAG,
                 &payload,
-                &thumb,
-                GBA_THUMB_W as u16,
-                GBA_THUMB_H as u16,
+                (&thumb, GBA_THUMB_W as u16, GBA_THUMB_H as u16),
                 whole,
             )
         } else {
             let cs = self.gba_rom_checksum();
             let payload = self.gba_state_payload(false);
             let whole = self.gba_whole_rom();
-            write_state_file_plain(path, ckGBA, cs, GBA_STATE_ROM_TAG, &payload, whole)
+            write_state_file_plain(path, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &payload, whole)
         };
         match res {
             Ok(()) => true,
@@ -1915,11 +1912,11 @@ impl Gba {
 
     /// Restore state from path; frame boundary only.
     pub fn load_state(&mut self, path: &str) -> bool {
-        set_last_state_reject_kind(srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         let cs = self.gba_rom_checksum();
         let legacy = self.gba_legacy_rom_checksums();
         let whole = self.gba_whole_rom();
-        let image = match read_state_payload(path, ckGBA, cs, GBA_STATE_ROM_TAG, &legacy, whole) {
+        let image = match read_state_payload(path, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &legacy, whole) {
             Ok(i) => i,
             Err(e) => {
                 set_last_state_error(&e.msg);

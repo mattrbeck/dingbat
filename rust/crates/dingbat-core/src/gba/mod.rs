@@ -7,9 +7,6 @@
 //! rtc_calendar, storage_chip and hle_bios_image are modules gba.nim imports.
 //!
 
-#![warn(non_snake_case, non_upper_case_globals, non_camel_case_types)]
-#![warn(unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code)]
-#![warn(clippy::all)]
 // CycleCount is u32 on wasm32, so a cast that is a no-op here is not there.
 #![allow(clippy::unnecessary_cast)]
 // The indexed loops in the renderers and mixers were tuned by measurement.
@@ -150,8 +147,10 @@ pub use mp2k::*;
 #[path = "mp2k_b.rs"]
 pub mod mp2k_b;
 pub use mp2k_b::*;
+#[cfg(feature = "gsbon")]
 #[path = "gs_bon.rs"]
 pub mod gs_bon;
+#[cfg(feature = "gsbon")]
 pub use gs_bon::*;
 #[path = "ppu.rs"]
 pub mod ppu;

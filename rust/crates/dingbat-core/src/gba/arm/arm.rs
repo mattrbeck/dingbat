@@ -655,7 +655,7 @@ impl Gba {
             }
         }
         self.cpu.ldm_glitch = 0;
-        self.scheduler.clear(etLdmGlitch);
+        self.scheduler.clear(EventType::LdmGlitch);
     }
 
     #[inline(never)]
@@ -686,7 +686,7 @@ impl Gba {
         self.cpu.ldm_glitch_instr = instr;
         // Due inside the next instruction, so dispatched at its end (or at a bus
         // sync within it, after its first-cycle reads)
-        self.scheduler.schedule(self.bus.cycles + 1, etLdmGlitch);
+        self.scheduler.schedule(self.bus.cycles + 1, EventType::LdmGlitch);
     }
 
     pub fn arm_block_data_transfer<
@@ -806,7 +806,7 @@ impl Gba {
         let swi_num = bits_range(instr, 16, 23);
         #[cfg(feature = "biosdrvtrace")]
         {
-            if let Some(h) = bdSwiHook.with(|c| c.get()) {
+            if let Some(h) = BD_SWI_HOOK.with(|c| c.get()) {
                 h(self, swi_num);
             }
         }

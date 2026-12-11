@@ -1,7 +1,6 @@
 //! Port of `src/dingbat/common/util.nim`.
 //!
-//! PORT: Nim's `bit`/`bits` templates are untyped; here they are small generic
-//! functions over the integer types the cores use them with.
+//! `bit`/`bits` over the integer types the cores use them with.
 
 pub trait BitInt:
     Copy

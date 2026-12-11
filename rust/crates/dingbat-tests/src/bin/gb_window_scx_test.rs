@@ -98,7 +98,7 @@ fn black_run(dump_dir: &str, tmp_rom: &str, wx: isize, scx: isize, cgb: bool) ->
         std::fs::write(std::path::Path::new(dump_dir).join(name), &rom).unwrap();
     }
     let mut emu = new_gb("", tmp_rom, true, false, cgb, !cgb).unwrap();
-    emu.gb_set_revision(if cgb { grCgbE } else { grDmgABC });
+    emu.gb_set_revision(if cgb { GbRevision::CgbE } else { GbRevision::DmgAbc });
     emu.post_init();
     emu.cartridge.sav_path = String::new();
     for _ in 0..4 {

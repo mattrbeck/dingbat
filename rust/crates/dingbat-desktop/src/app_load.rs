@@ -564,7 +564,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
         app.dbg = Some(new_gba_debug());
         app.gb_dbg = None;
     }
-    let platform = if app.emu_kind == ekGBA { cpGBA } else { cpGB };
+    let platform = if app.emu_kind == ekGBA { CheatPlatform::Gba } else { CheatPlatform::Gb };
     attach(&mut app.cheats, cheat_engine!(app), platform);
     // PORT: `app.cheats.on_change = on_cheats_changed` is App's CheatsHost::on_change.
     load_cheats(app);
@@ -834,8 +834,8 @@ pub fn state_reject_sentence(app: &mut App) -> String {
         return "Save states can't be loaded while the link cable is connected. ".to_string() + "Disconnect first.";
     }
     match last_state_reject_kind() {
-        srkNotAState => "That file isn't a dingbat save state.".to_string(),
-        srkWrongCore => {
+        StateRejectKind::NotAState => "That file isn't a dingbat save state.".to_string(),
+        StateRejectKind::WrongCore => {
             if app.emu_kind == ekNDS {
                 "That save state is for another system: only a DS state loads into a DS game.".to_string()
             } else {
@@ -843,28 +843,30 @@ pub fn state_reject_sentence(app: &mut App) -> String {
                     + "into a GBA game, or the reverse."
             }
         }
-        srkWrongRom => {
+        StateRejectKind::WrongRom => {
             "That save state belongs to a different game. Load the game it was made ".to_string()
                 + "in, then try again."
         }
-        srkTooNew => {
+        StateRejectKind::TooNew => {
             "That save state was made by a newer version of dingbat than this one. ".to_string()
                 + "Update dingbat and try again."
         }
-        srkTruncated => "That save state file is incomplete: the copy or download was cut short.".to_string(),
-        srkCorrupt => {
+        StateRejectKind::Truncated => {
+            "That save state file is incomplete: the copy or download was cut short.".to_string()
+        }
+        StateRejectKind::Corrupt => {
             "That save state is damaged and can't be loaded. The game is still ".to_string()
                 + "running and nothing was changed."
         }
-        srkNoFile => {
+        StateRejectKind::NoFile => {
             // The common one: Quick Load before any Quick Save. Not "damaged".
             "There's no save state in that slot yet.".to_string()
         }
-        srkIncompatible => {
+        StateRejectKind::Incompatible => {
             "That save state was made by another version of dingbat's DS core, or ".to_string()
                 + "with a different BIOS, and can't be loaded here."
         }
-        srkNone => "That save state couldn't be loaded.".to_string(),
+        StateRejectKind::None => "That save state couldn't be loaded.".to_string(),
     }
 }
 

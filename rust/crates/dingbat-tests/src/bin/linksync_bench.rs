@@ -15,7 +15,7 @@ use dingbat_core::common::input::Input::*;
 use dingbat_core::common::input::*;
 use dingbat_core::common::linksync::sync_hash;
 use dingbat_core::common::serialize::pack_state;
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gb;
 use dingbat_core::gb::Gb;
 use dingbat_core::gba;
@@ -247,11 +247,11 @@ fn main() {
             let mk = || -> Box<Gba> {
                 let mut result = gba::new_gba(gbaBios, &path, false, true, false)
                     .unwrap_or_else(|e| panic!("cannot open {}: {}", path, e));
-                result.test_output = Some(Box::new(new_test_output()));
+                result.test_output = Some(Box::new(TestOutput::default()));
                 result.post_init().expect("post_init");
                 result
             };
-            bench_game!(file_name, mk, gba, gba::new_link, gba::new_rollback_session, gba::rbAdvanced);
+            bench_game!(file_name, mk, gba, gba::new_link, gba::new_rollback_session, gba::RollbackStatus::Advanced);
         } else {
             let mkgb = || -> Box<Gb> {
                 let mut result = gb::new_gb("", &path, true, false, false, false)
@@ -259,7 +259,7 @@ fn main() {
                 result.post_init();
                 result
             };
-            bench_game!(file_name, mkgb, gb, gb::new_gb_link, gb::new_gb_rollback_session, gb::grbAdvanced);
+            bench_game!(file_name, mkgb, gb, gb::new_gb_link, gb::new_gb_rollback_session, gb::GbRbStatus::Advanced);
         }
     }
 }

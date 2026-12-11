@@ -42,7 +42,7 @@ impl Gba {
         self.rtc_calendar_now().div_euclid(60i64)
     }
 
-    /// etRtcSecond handler: raises the Game Pak IRQ once per minute boundary.
+    /// EventType::RtcSecond handler: raises the Game Pak IRQ once per minute boundary.
     pub fn rtc_irq_poll(&mut self) {
         if !self.bus.gpio.rtc.irq {
             return; // disabled since scheduling; drop the poll chain
@@ -53,7 +53,7 @@ impl Gba {
             self.interrupts.reg_if.set_game_pak(true);
             self.schedule_interrupt_check(0);
         }
-        self.scheduler.schedule(RTC_IRQ_POLL_CYCLES, etRtcSecond);
+        self.scheduler.schedule(RTC_IRQ_POLL_CYCLES, EventType::RtcSecond);
     }
 
     /// Freeze the RTC's source clock to a shared unix epoch.
@@ -68,11 +68,11 @@ impl Gba {
         self.bus.gpio.rtc.status = value & S3511_STATUS_RW_BITS;
         self.bus.gpio.rtc.irq = (self.bus.gpio.rtc.status & 0x08u8) != 0;
         if self.bus.gpio.rtc.irq != was_irq && true && true {
-            self.scheduler.clear(etRtcSecond);
+            self.scheduler.clear(EventType::RtcSecond);
             if self.bus.gpio.rtc.irq {
                 // Enabled mid-minute: the first IRQ comes at the NEXT boundary
                 self.bus.gpio.rtc.irq_minute = self.rtc_minutes();
-                self.scheduler.schedule(RTC_IRQ_POLL_CYCLES, etRtcSecond);
+                self.scheduler.schedule(RTC_IRQ_POLL_CYCLES, EventType::RtcSecond);
             }
         }
     }
@@ -124,10 +124,7 @@ impl Gba {
     /// Resume the clock from a battery-file trailer; false (RTC untouched) if
     /// the bytes are not a clock reading.
     pub fn rtc_apply_trailer(&mut self, t: &[u8]) -> bool {
-        let mut clock = TrailerClock::default();
-        if !parse_trailer(t, &mut clock) {
-            return false;
-        }
+        let Some(clock) = parse_trailer(t) else { return false };
         let rtc = &mut self.bus.gpio.rtc;
         rtc.bias = clock.seconds - clock.latch;
         rtc.bias_set = true;
@@ -254,8 +251,7 @@ impl Gba {
                     b[i] = self.rtc_written_byte(i);
                 }
                 let status = self.bus.gpio.rtc.status;
-                let (cal, wday) =
-                    normalize_datetime(b[0], b[1], b[2], written_hour(b[4], status) as u8, b[5], b[6], b[3]);
+                let (cal, wday) = normalize_datetime(b[0], b[1], b[2], written_hour(b[4], status), b[5], b[6], b[3]);
                 self.rtc_set_clock(cal, wday);
             }
             3 => {
@@ -271,7 +267,7 @@ impl Gba {
                     bcd(c.year % 100),
                     bcd(c.month),
                     bcd(c.day),
-                    written_hour(b[0], status) as u8,
+                    written_hour(b[0], status),
                     b[1],
                     b[2],
                     0u8,
@@ -289,7 +285,7 @@ impl Gba {
             sck: true, // CS low: the chip sees SCK high
             sio: true,
             cs: false,
-            state: rtcWaiting,
+            state: RtcState::Waiting,
             reg: 1, // CONTROL default
             status: RTC_STATUS_DEFAULT,
             irq: false,
@@ -300,7 +296,7 @@ impl Gba {
     /// What the chip puts on SIO: its data bit while a read runs, else high.
     pub fn rtc_sio_level(&self) -> bool {
         let rtc = &self.bus.gpio.rtc;
-        !rtc.cs || rtc.state != rtcReading || rtc.sio
+        !rtc.cs || rtc.state != RtcState::Reading || rtc.sio
     }
 
     /// Eight command bits are in: start the transfer they name.
@@ -316,19 +312,19 @@ impl Gba {
         if rtc.reg == 0 || rtc.reg == 6 {
             // Strobes take no parameter in either direction
             let _ = self.rtc_strobe();
-            self.bus.gpio.rtc.state = rtcDone;
+            self.bus.gpio.rtc.state = RtcState::Done;
         } else if (cmd & 1u8) != 0 {
-            rtc.state = rtcReading;
+            rtc.state = RtcState::Reading;
             self.rtc_load_read();
         } else {
-            rtc.state = rtcWriting;
+            rtc.state = RtcState::Writing;
         }
     }
 
     pub fn rtc_rising(&mut self, level: bool) {
         let b = if level { 1u64 } else { 0u64 };
         match self.bus.gpio.rtc.state {
-            rtcCommand => {
+            RtcState::Command => {
                 let rtc = &mut self.bus.gpio.rtc;
                 rtc.buffer.value = (rtc.buffer.value << 1) | b;
                 rtc.buffer.size += 1;
@@ -336,7 +332,7 @@ impl Gba {
                     self.rtc_command_byte();
                 }
             }
-            rtcWriting => {
+            RtcState::Writing => {
                 if self.bus.gpio.rtc.reg == 1 {
                     // CONTROL: an 8-bit shift register, newest bit at the top
                     let rtc = &mut self.bus.gpio.rtc;
@@ -352,18 +348,18 @@ impl Gba {
                     rtc.buffer.size += 1;
                     if rtc.buffer.size == rtc_register_bytes(rtc.reg) * 8 {
                         self.rtc_execute_write();
-                        self.bus.gpio.rtc.state = rtcDone;
+                        self.bus.gpio.rtc.state = RtcState::Done;
                     }
                 }
                 // ALARM / command 5 / 7: the bits go nowhere and the command stays active
             }
-            rtcWaiting | rtcReading | rtcDone => {}
+            RtcState::Waiting | RtcState::Reading | RtcState::Done => {}
         }
     }
 
     pub fn rtc_falling(&mut self, pulled_low: bool) {
         let rtc = &mut self.bus.gpio.rtc;
-        if rtc.state != rtcReading {
+        if rtc.state != RtcState::Reading {
             return;
         }
         let top = rtc.buffer.size.wrapping_sub(1);
@@ -381,7 +377,11 @@ impl Gba {
         let cs = bit(value, 2);
         if !cs {
             let rtc = &self.bus.gpio.rtc;
-            if rtc.cs && rtc.state == rtcWriting && rtc.reg == 1 && (rtc.buffer.size == 8 || rtc.buffer.size == 16) {
+            if rtc.cs
+                && rtc.state == RtcState::Writing
+                && rtc.reg == 1
+                && (rtc.buffer.size == 8 || rtc.buffer.size == 16)
+            {
                 let v = rtc.buffer.value as u8;
                 self.rtc_commit_status(v);
             }
@@ -389,7 +389,7 @@ impl Gba {
             rtc.cs = false;
             rtc.sck = true;
             rtc.sio = true;
-            rtc.state = rtcWaiting;
+            rtc.state = RtcState::Waiting;
             rtc.pulled_low = false;
             rtc.buffer.clear_rtc_buffer();
             return;
@@ -398,11 +398,11 @@ impl Gba {
             let rtc = &mut self.bus.gpio.rtc;
             if !rtc.cs {
                 rtc.cs = true;
-                rtc.state = rtcCommand;
+                rtc.state = RtcState::Command;
                 rtc.buffer.clear_rtc_buffer();
             }
             // The CPU holding SIO low against a read; the next falling edge takes it.
-            if rtc.state == rtcReading && bit(direction, 1) && !bit(value, 1) {
+            if rtc.state == RtcState::Reading && bit(direction, 1) && !bit(value, 1) {
                 rtc.pulled_low = true;
             }
         }

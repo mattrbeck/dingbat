@@ -4,19 +4,19 @@
 use std::cell::{Cell, RefCell};
 
 thread_local! {
-    pub static audioBuffer: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
-    pub static audioSuppressed: Cell<bool> = const { Cell::new(false) };
-    pub static slowmoStretch: Cell<bool> = const { Cell::new(false) };
+    pub static AUDIO_BUFFER: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
+    pub static AUDIO_SUPPRESSED: Cell<bool> = const { Cell::new(false) };
+    pub static SLOWMO_STRETCH: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn append_audio_sample(left: f32, right: f32) {
-    if audioSuppressed.get() {
+    if AUDIO_SUPPRESSED.get() {
         return;
     }
-    audioBuffer.with_borrow_mut(|b| {
+    AUDIO_BUFFER.with_borrow_mut(|b| {
         b.push(left);
         b.push(right);
-        if slowmoStretch.get() {
+        if SLOWMO_STRETCH.get() {
             b.push(left);
             b.push(right);
         }

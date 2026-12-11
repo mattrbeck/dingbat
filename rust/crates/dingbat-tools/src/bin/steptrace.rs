@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gba::*;
 use dingbat_tools::nimstd::*;
 use std::cell::{Cell, RefCell};
@@ -149,7 +149,7 @@ fn main() {
     let irqregs = get_env("BD_IRQREGS") == "1";
     let watchreg = if get_env("BD_WATCHREG").len() > 0 { parse_int(&get_env("BD_WATCHREG")) } else { -1 };
     let mut emu = or_die(new_gba(&bios, &rom_path, false, bios == "", false));
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     or_die(emu.post_init());
     emu.mp2k_hle = false;
     emu.cpu.attempt_waitloop_detection = false;
@@ -166,11 +166,11 @@ fn main() {
     NCALLS.with(|c| c.set(ncalls));
     SWIWIN.with(|c| c.set(swiwin));
     if swiwin {
-        bdSwiHook.with(|c| c.set(Some(swi_hook)));
+        BD_SWI_HOOK.with(|c| c.set(Some(swi_hook)));
     }
-    bdIoHook.with(|c| c.set(Some(io_hook)));
-    bdReadHook.with(|c| c.set(Some(read_hook)));
-    bdMemHook.with(|c| c.set(Some(mem_hook)));
+    BD_IO_HOOK.with(|c| c.set(Some(io_hook)));
+    BD_READ_HOOK.with(|c| c.set(Some(read_hook)));
+    BD_MEM_HOOK.with(|c| c.set(Some(mem_hook)));
     let emu = &mut *emu;
     let mut frame = 0;
     while frame < frames {
@@ -192,7 +192,7 @@ fn main() {
                 to_hex(emu.cpu.cpsr.mode() as u64, 2)
             ));
         }
-        if was && irqregs && emu.cpu.cpsr.mode() != mode0 && emu.cpu.cpsr.mode() == modeIRQ.0 as u32 {
+        if was && irqregs && emu.cpu.cpsr.mode() != mode0 && emu.cpu.cpsr.mode() == CpuMode::IRQ.0 as u32 {
             // an interrupt taken in this step: the registers it found
             let mut s = "IRQREGS".to_string();
             for k in 0..=12 {

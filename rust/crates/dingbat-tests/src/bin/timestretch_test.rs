@@ -39,7 +39,7 @@ fn zeroCrossFreq(samples: &[f32], nFrames: isize) -> f64 {
 }
 
 fn runSine(f: f64) -> (f64, bool, f32) {
-    let mut ts = new_time_stretch();
+    let mut ts = TimeStretch::new();
     const N: isize = 32768 * 2; // ~2 s of input
     let mut phase = 0.0f64;
     let mut outv: Vec<f32> = Vec::new();
@@ -79,7 +79,7 @@ fn main() {
     // the output FIFO must neither underflow after warm-up nor grow.
     'count_exactness: {
         println!("test: count-exactness (2:1, no drift)");
-        let mut ts = new_time_stretch();
+        let mut ts = TimeStretch::new();
         const P: isize = 512; // native GBA buffer = 512 stereo frames
         const BUFFERS: isize = 200;
         let mut f = 440.0f64;
@@ -163,7 +163,7 @@ fn main() {
     'mono_stereo: {
         println!("test: mono/stereo handling");
         'mono: {
-            let mut ts = new_time_stretch();
+            let mut ts = TimeStretch::new();
             let mut phase = 0.0f64;
             let mut mismatches = 0;
             for i in 0..40000isize {
@@ -180,7 +180,7 @@ fn main() {
             check(&mut failures, mismatches == 0, "mono input (R=L) yields R==L output");
         }
         'stereo: {
-            let mut ts = new_time_stretch();
+            let mut ts = TimeStretch::new();
             let mut pl = 0.0f64;
             let mut pr = 0.0f64;
             let mut anyNaN = false;

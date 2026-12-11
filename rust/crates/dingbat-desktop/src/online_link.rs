@@ -1895,7 +1895,7 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
         unmute(ol);
         ol.rb_gba = None;
         ol.rb_gb = None;
-        gb::gbRtcNowOverride.set(-1);
+        gb::GB_RTC_NOW_OVERRIDE.set(-1);
         return false;
     }
     true
@@ -1929,7 +1929,7 @@ fn drop_cores(ol: &mut OnlineLink) {
         for c in r.link.cores.iter_mut() {
             c.cartridge.mbc_save();
         }
-        gb::gbRtcNowOverride.set(-1);
+        gb::GB_RTC_NOW_OVERRIDE.set(-1);
     }
     ol.rb_gba = None;
     ol.rb_gb = None;
@@ -1954,7 +1954,7 @@ pub fn take_solo(ol: &mut OnlineLink) -> (Option<Box<Gba>>, Option<Box<Gb>>) {
         {
             let c = &mut r.link.cores[local];
             c.cartridge.mbc_save();
-            gb::gbRtcNowOverride.set(-1);
+            gb::GB_RTC_NOW_OVERRIDE.set(-1);
             c.set_serial_driver(gb::GbSerialDriver::default());
         }
         result.1 = Some(r.link.cores.remove(local));
@@ -2498,12 +2498,12 @@ pub fn tick(h: &mut dyn OnlineHost, local_bits: u16) -> isize {
     let ol = h.ol();
     // PORT: tick raises a failed checkpoint load in the Nim; here it panics.
     if let Some(r) = ol.rb_gb.as_mut() {
-        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gb::grbStalled {
+        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gb::GbRbStatus::Stalled {
             return -1;
         }
         frame = r.head - 1;
     } else if let Some(r) = ol.rb_gba.as_mut() {
-        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gba::rbStalled {
+        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gba::RollbackStatus::Stalled {
             return -1;
         }
         frame = r.head - 1;

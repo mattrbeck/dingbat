@@ -21,7 +21,7 @@ pub fn write_file_atomic(path: &str, data: &[u8], sync: bool) -> std::io::Result
     r
 }
 
-// PORT: the Nim calls fsync(2) (FlushFileBuffers on Windows) and nothing on
+// The Nim calls fsync(2) (FlushFileBuffers on Windows) and nothing on
 // emscripten. std's sync_all is F_FULLFSYNC on Apple platforms.
 #[cfg(all(unix, not(target_os = "emscripten")))]
 fn sync_file(f: &std::fs::File) -> std::io::Result<()> {

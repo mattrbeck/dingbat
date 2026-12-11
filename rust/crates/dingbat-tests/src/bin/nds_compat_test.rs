@@ -60,7 +60,7 @@ fn tiny_rom() -> Vec<u8> {
 }
 
 fn machine() -> Box<Nds> {
-    new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect)
+    new_nds(tiny_rom(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct)
 }
 
 /// One ARM instruction at `at` on the ARM9.
@@ -99,11 +99,11 @@ fn boot_regions() {
     cp15_write9(n, 0, 6, 5, 0, 0x0100_001Du32);
     let c = n.cp15.control | 1;
     cp15_write9(n, 0, 1, 0, 0, c);
-    n.arm9.set_cpsr(mSYS as u32);
+    n.arm9.set_cpsr(CpuMode::Sys as u32);
     n.arm9.r[0] = 0x0200_0800;
     run9(n, 0xE590_2000u32, RUN9_AT); // ldr r2, [r0]
     n.cpu_step::<Arm9Bus>(); // b . at 0x02000104 (zeroed RAM: andeq)
-    check((n.arm9.cpsr & 0x1F) == mSYS as u32, "code and data in main RAM run with the PU on", "");
+    check((n.arm9.cpsr & 0x1F) == CpuMode::Sys as u32, "code and data in main RAM run with the PU on", "");
 }
 
 // ---------------------------------------------------------------------------
@@ -131,7 +131,7 @@ fn setup(n: &mut Nds, ap_main: u32) {
     cp15_write9(n, 0, 5, 0, 3, 0x3000_0003u32);
     let c = n.cp15.control | 1;
     cp15_write9(n, 0, 1, 0, 0, c); // PU on
-    n.arm9.set_cpsr(mSYS as u32);
+    n.arm9.set_cpsr(CpuMode::Sys as u32);
 }
 
 fn protection_unit() {
@@ -144,7 +144,7 @@ fn protection_unit() {
         n.arm9.r[0] = 0x0500_0100;
         n.arm9.r[1] = 0xAABB_CCDDu32;
         run9(n, STR_R1_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mABT as u32, "store to a read-only region: data abort (ABT mode)", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Abt as u32, "store to a read-only region: data abort (ABT mode)", "");
         check(
             n.arm9.next_pc == 0xFFFF_0010u32,
             "vector 0x10 at the high vector base",
@@ -152,7 +152,7 @@ fn protection_unit() {
         );
         check(n.arm9.r[14] == 0x0200_0108u32, "lr_abt = opcode + 8", "");
         check(n.gpu.palette[0x80] == 0x78, "the refused store wrote nothing", "");
-        check((n.arm9.spsr & 0x1F) == mSYS as u32, "SPSR_abt holds the caller's mode", "");
+        check((n.arm9.spsr & 0x1F) == CpuMode::Sys as u32, "SPSR_abt holds the caller's mode", "");
     }
 
     {
@@ -163,7 +163,7 @@ fn protection_unit() {
         n.gpu.palette[0x80] = 0x5A;
         run9(n, LDR_R2_R0, RUN9_AT);
         check(
-            (n.arm9.cpsr & 0x1F) == mSYS as u32 && n.arm9.r[2] == 0x5A,
+            (n.arm9.cpsr & 0x1F) == CpuMode::Sys as u32 && n.arm9.r[2] == 0x5A,
             "load from a privileged read-only region: no abort",
             "",
         );
@@ -175,7 +175,7 @@ fn protection_unit() {
         setup(n, 3);
         n.arm9.r[0] = 0x0C00_0000;
         run9(n, STR_R1_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mABT as u32, "store to the background region: data abort", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Abt as u32, "store to the background region: data abort", "");
     }
 
     {
@@ -184,19 +184,19 @@ fn protection_unit() {
         setup(n, 3);
         n.arm9.r[0] = 0x0501_0000;
         run9(n, LDR_R2_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mABT as u32, "load from an AP 0 region: data abort", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Abt as u32, "load from an AP 0 region: data abort", "");
     }
 
     {
         let mut nb = machine();
         let n = &mut *nb;
         setup(n, 2); // privileged R/W, user read-only
-        n.arm9.set_cpsr(mUSR as u32);
+        n.arm9.set_cpsr(CpuMode::Usr as u32);
         n.arm9.r[0] = 0x0500_0100;
         run9(n, LDR_R2_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mUSR as u32, "AP 2: user-mode load allowed", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Usr as u32, "AP 2: user-mode load allowed", "");
         run9(n, STR_R1_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mABT as u32, "AP 2: user-mode store aborts", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Abt as u32, "AP 2: user-mode store aborts", "");
     }
 
     {
@@ -206,10 +206,10 @@ fn protection_unit() {
         let mut nb = machine();
         let n = &mut *nb;
         setup(n, 1);
-        n.arm9.set_cpsr(mIRQ as u32);
+        n.arm9.set_cpsr(CpuMode::Irq as u32);
         n.arm9.r[0] = 0x0500_0100;
         run9(n, LDM_USER, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mIRQ as u32, "LDM^ (user bank) from IRQ mode over AP 1: no abort", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Irq as u32, "LDM^ (user bank) from IRQ mode over AP 1: no abort", "");
     }
 
     {
@@ -220,7 +220,7 @@ fn protection_unit() {
         run9(n, BX_R0, RUN9_AT);
         n.cpu_step::<Arm9Bus>(); // the fetch at 0x0C000000
         check(
-            (n.arm9.cpsr & 0x1F) == mABT as u32 && n.arm9.next_pc == 0xFFFF_000Cu32,
+            (n.arm9.cpsr & 0x1F) == CpuMode::Abt as u32 && n.arm9.next_pc == 0xFFFF_000Cu32,
             "fetch from the background region: prefetch abort (vector 0x0C)",
             "",
         );
@@ -240,23 +240,23 @@ fn protection_unit() {
         cp15_write9(n, 0, 1, 0, 0, c);
         run9(n, STR_R1_R0, RUN9_AT);
         check(
-            (n.arm9.cpsr & 0x1F) == mSYS as u32 && n.gpu.palette[0x80] == 0x1111,
+            (n.arm9.cpsr & 0x1F) == CpuMode::Sys as u32 && n.gpu.palette[0x80] == 0x1111,
             "PU switched off by a control write: the store goes through",
             "",
         );
         let c = n.cp15.control | 1;
         cp15_write9(n, 0, 1, 0, 0, c);
         run9(n, STR_R1_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mABT as u32, "switched back on: the store aborts again", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Abt as u32, "switched back on: the store aborts again", "");
     }
 
     {
         let mut nb = machine(); // PU off: nothing aborts
         let n = &mut *nb;
         n.arm9.r[0] = 0x0C00_0000;
-        n.arm9.set_cpsr(mSYS as u32);
+        n.arm9.set_cpsr(CpuMode::Sys as u32);
         run9(n, STR_R1_R0, RUN9_AT);
-        check((n.arm9.cpsr & 0x1F) == mSYS as u32, "protection unit off: no abort", "");
+        check((n.arm9.cpsr & 0x1F) == CpuMode::Sys as u32, "protection unit off: no abort", "");
     }
 }
 
@@ -274,7 +274,7 @@ fn loop_cycles(passes: u32) -> i64 {
         n.main_ram[a] = v as u8;
         n.main_ram[a + 1] = (v >> 8) as u8;
     }
-    n.arm9.set_cpsr((mSYS as u32) | FLAG_T);
+    n.arm9.set_cpsr((CpuMode::Sys as u32) | FLAG_T);
     n.arm9.r[0] = passes;
     n.arm9.next_pc = 0x0200_0100;
     let mut k = 0;
@@ -297,9 +297,9 @@ fn branch_refill() {
 
 fn go<B: ArmBus>(n: &mut Nds, arm9: bool, code: u32, num: u32, regs: &[u32]) -> i64 {
     B::write32(n, code, 0xEF000000u32 | (num << 16));
-    B::cpu(n).set_mode_sp(mSVC, if arm9 { 0x0080_3F00u32 } else { 0x0380_FF00u32 });
-    B::cpu(n).set_mode_sp(mSYS, if arm9 { 0x0080_3D00u32 } else { 0x0380_F000u32 });
-    B::cpu(n).set_cpsr((mSYS as u32) | FLAG_I | FLAG_F);
+    B::cpu(n).set_mode_sp(CpuMode::Svc, if arm9 { 0x0080_3F00u32 } else { 0x0380_FF00u32 });
+    B::cpu(n).set_mode_sp(CpuMode::Sys, if arm9 { 0x0080_3D00u32 } else { 0x0380_F000u32 });
+    B::cpu(n).set_cpsr((CpuMode::Sys as u32) | FLAG_I | FLAG_F);
     for (i, &v) in regs.iter().enumerate() {
         B::cpu(n).r[i] = v;
     }
@@ -314,7 +314,7 @@ fn go<B: ArmBus>(n: &mut Nds, arm9: bool, code: u32, num: u32, regs: &[u32]) -> 
 }
 
 fn cost(bios9: &[u8], bios7: &[u8], hle: bool, arm9: bool, num: u32, regs: &[u32]) -> i64 {
-    let mut nb = new_nds(tiny_rom(), bios9.to_vec(), bios7.to_vec(), Vec::new(), hle, nbDirect);
+    let mut nb = new_nds(tiny_rom(), bios9.to_vec(), bios7.to_vec(), Vec::new(), hle, NdsBoot::Direct);
     let n = &mut *nb;
     let code = if arm9 { 0x0200_0100u32 } else { 0x0380_0100u32 };
     if arm9 {
@@ -375,7 +375,7 @@ fn arm7_timing() {
     if !Path::new(&path).is_file() {
         println!("  (skipped: build it with tests/nds/tools/build_arm7_timing.sh)");
     } else {
-        let mut nb = load_nds(&path, "", nbDirect);
+        let mut nb = load_nds(&path, "", NdsBoot::Direct);
         let n = &mut *nb;
         for f in 0..10 {
             n.run_frame();
@@ -434,7 +434,7 @@ fn arm9_timing() {
     if !Path::new(&path).is_file() {
         println!("  (skipped: build it with tests/nds/tools/build_3d.sh disp_cpu9time)");
     } else {
-        let mut nb = load_nds(&path, "", nbDirect);
+        let mut nb = load_nds(&path, "", NdsBoot::Direct);
         let n = &mut *nb;
         for f in 0..70 {
             n.run_frame();
@@ -574,7 +574,7 @@ fn dma_timing() {
     if !Path::new(&path).is_file() {
         println!("  (skipped: build it with tests/nds/tools/build_3d.sh disp_dmatime)");
     } else {
-        let mut nb = load_nds(&path, "", nbDirect);
+        let mut nb = load_nds(&path, "", NdsBoot::Direct);
         let n = &mut *nb;
         for f in 0..70 {
             n.run_frame();
@@ -612,7 +612,7 @@ fn hle_logo() {
     for i in 0..0x9C {
         rom[0xC0 + i] = (i * 7 + 3) as u8;
     }
-    let mut nb = new_nds(rom.clone(), Vec::new(), Vec::new(), Vec::new(), false, nbDirect);
+    let mut nb = new_nds(rom.clone(), Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
     let n = &mut *nb;
     let mut same = true;
     for i in 0..0x9C {

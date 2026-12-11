@@ -75,7 +75,7 @@ pub const BOOT_STACK_RESIDUE_DMG: [u8; 3] = [0x39u8, 0x01, 0x2E];
 impl Gb {
     pub fn skip_boot_hram(&mut self) {
         match self.boot_model {
-            bmCgbABCDE => {
+            GbBootModel::CgbAbcde => {
                 for i in 0..0x30usize {
                     if 0x104 + i < self.cartridge.rom.len() {
                         self.memory.hram[i] = self.cartridge.rom[0x104 + i];
@@ -87,12 +87,17 @@ impl Gb {
                     self.memory.hram[0xFFF2 - 0xFF80 + i] = *b;
                 }
             }
-            bmDmgABC => {
+            GbBootModel::DmgAbc => {
                 for (i, b) in BOOT_STACK_RESIDUE_DMG.iter().enumerate() {
                     self.memory.hram[0xFFFA - 0xFF80 + i] = *b;
                 }
             }
-            bmDmg0 | bmMgb | bmSgb | bmSgb2 | bmCgb0 | bmAgb => {}
+            GbBootModel::Dmg0
+            | GbBootModel::Mgb
+            | GbBootModel::Sgb
+            | GbBootModel::Sgb2
+            | GbBootModel::Cgb0
+            | GbBootModel::Agb => {}
         }
     }
 
@@ -105,9 +110,9 @@ impl Gb {
         self.write_byte(0xFF13, 0xC1);
         self.write_byte(0xFF14, 0xBF);
         {
-            let mut phase: isize = if self.boot_model == bmCgbABCDE && self.cgb_flag == CgbFlag::None {
+            let mut phase: isize = if self.boot_model == GbBootModel::CgbAbcde && self.cgb_flag == CgbFlag::None {
                 BOOT_CH1_PHASE_CGB_COMPAT_T
-            } else if matches!(self.boot_model, bmCgb0 | bmCgbABCDE | bmAgb) {
+            } else if matches!(self.boot_model, GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb) {
                 BOOT_CH1_PHASE_CGB_T
             } else {
                 BOOT_CH1_PHASE_DMG_T
@@ -127,11 +132,12 @@ impl Gb {
             ch.sample_bit = PSG_DUTY[ch.duty as usize][ch.wave_duty_position as usize];
             ch.next_step = now + (STEP - phase % STEP) as CycleCount;
             #[allow(unused_mut)]
-            let mut stage: isize = if matches!(self.boot_model, bmCgb0 | bmCgbABCDE | bmAgb) {
-                BOOT_FS_STAGE_CGB
-            } else {
-                BOOT_FS_STAGE_DMG
-            };
+            let mut stage: isize =
+                if matches!(self.boot_model, GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb) {
+                    BOOT_FS_STAGE_CGB
+                } else {
+                    BOOT_FS_STAGE_DMG
+                };
             #[cfg(feature = "test_harness")]
             {
                 let env_stage = std::env::var("DINGBAT_BOOT_FS_STAGE").unwrap_or_default();
@@ -157,7 +163,7 @@ impl Gb {
         self.write_byte(0xFF25, 0xF3);
         self.apu.channel1.current_volume = 0;
         self.apu.channel1.vol_env_is_updating = false;
-        if matches!(self.boot_model, bmSgb | bmSgb2) {
+        if matches!(self.boot_model, GbBootModel::Sgb | GbBootModel::Sgb2) {
             self.apu.channel1.enabled = false;
         }
         self.write_byte(0xFF40, 0x91);
@@ -165,7 +171,7 @@ impl Gb {
         self.write_byte(0xFF43, 0x00);
         self.write_byte(0xFF45, 0x00);
         self.write_byte(0xFF47, 0xFC);
-        let cgb_silicon = matches!(self.boot_model, bmCgb0 | bmCgbABCDE | bmAgb);
+        let cgb_silicon = matches!(self.boot_model, GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb);
         let obp_boot = if cgb_silicon { 0x00u8 } else { 0xFFu8 };
         self.write_byte(0xFF48, obp_boot);
         self.write_byte(0xFF49, obp_boot);
@@ -177,7 +183,9 @@ impl Gb {
             self.write_byte(0xFF68, if native_cart { 0xC0 } else { 0xC8 });
             self.write_byte(0xFF6A, if native_cart { 0xC1 } else { 0xD0 });
         }
-        if matches!(self.boot_model, bmSgb | bmSgb2) || (cgb_silicon && self.cgb_flag == CgbFlag::None) {
+        if matches!(self.boot_model, GbBootModel::Sgb | GbBootModel::Sgb2)
+            || (cgb_silicon && self.cgb_flag == CgbFlag::None)
+        {
             self.joypad.button_keys = false;
             self.joypad.direction_keys = false;
         }
@@ -208,7 +216,7 @@ impl Gb {
         {
             self.mem_land_hdma_due();
         }
-        sched_tick(self, cycles);
+        self.sched_tick(cycles);
         self.timer_tick(cycles);
         if self.memory.requested_oam_dma || self.memory.dma_position <= 0xA0 {
             self.mem_dma_tick(cycles);
@@ -465,7 +473,7 @@ impl Gb {
 
     #[inline]
     pub fn console_is_cgb(&mut self) -> bool {
-        matches!(self.boot_model, bmCgb0 | bmCgbABCDE | bmAgb)
+        matches!(self.boot_model, GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb)
     }
 
     #[inline]
@@ -599,7 +607,7 @@ impl Gb {
         #[cfg(feature = "cpu_testbus")]
         {
             self.mem_tick_components(4, true, false);
-            return gb_testbus_read.with(|h| h.get()).unwrap()(self, idx);
+            return GB_TESTBUS_READ.with(|h| h.get()).unwrap()(self, idx);
         }
         if IF_READ_SAMPLE_T < 4 {
             if idx == 0xFF0F {
@@ -849,7 +857,7 @@ impl Gb {
         #[cfg(feature = "cpu_testbus")]
         {
             self.mem_tick_components(4, true, false);
-            gb_testbus_write.with(|h| h.get()).unwrap()(self, idx, val);
+            GB_TESTBUS_WRITE.with(|h| h.get()).unwrap()(self, idx, val);
             return;
         }
         if HDMA_STEAL_LEAD_DOTS >= 0 {
@@ -917,7 +925,7 @@ impl Gb {
         {
             let _ = head_t;
             self.mem_tick_components(4, true, false);
-            gb_testbus_write.with(|h| h.get()).unwrap()(self, idx, val);
+            GB_TESTBUS_WRITE.with(|h| h.get()).unwrap()(self, idx, val);
             return 0;
         }
         self.mem_tick_bus(4, true, false);
@@ -1096,7 +1104,7 @@ impl GbMemory {
 
 impl Gb {
     pub fn mem_tick_stalled(&mut self, cycles: isize, first_chunk: bool, ppu_hold: isize) {
-        sched_tick(self, cycles);
+        self.sched_tick(cycles);
         if SPEED_SWITCH_STALL_RUNS_CPU_CLOCK != 0 {
             self.timer_tick(cycles);
             if SPEED_SWITCH_FREEZES_OAM_DMA == 0 {
@@ -1207,10 +1215,10 @@ impl Gb {
             self.ppu.frame = true;
         }
         if STOP_RTC_RUNS != 0 {
-            let due = self.scheduler.pending_at(etRtcSecond);
+            let due = self.scheduler.pending_at(EventType::RtcSecond);
             if due != CycleCount::MAX {
                 if due <= self.scheduler.cycles + 4 {
-                    self.scheduler.clear(etRtcSecond);
+                    self.scheduler.clear(EventType::RtcSecond);
                     if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
                         self.rtc_tick();
                     } else if matches!(self.cartridge.kind, MbcKind::Huc3(_)) {
@@ -1220,13 +1228,13 @@ impl Gb {
                     }
                 } else {
                     let now = self.scheduler.cycles;
-                    self.scheduler.advance_pending(etRtcSecond, now, 4);
+                    self.scheduler.advance_pending(EventType::RtcSecond, now, 4);
                 }
             }
         }
         #[cfg(feature = "test_harness")]
         {
-            if let Some(f) = gb_harness_input.with(|c| c.get()) {
+            if let Some(f) = GB_HARNESS_INPUT.with(|c| c.get()) {
                 f(self, true);
             }
         }
@@ -1277,9 +1285,9 @@ impl Gb {
             let new_speed = self.memory.current_speed;
             self.apu_rescale_speed(old_speed, new_speed);
             self.scheduler.set_speed(new_speed);
-            self.scheduler.clear(etAPUFrameSeq);
+            self.scheduler.clear(EventType::ApuFrameSeq);
             let phase = self.apu_div_phase();
-            self.scheduler.schedule(phase, etAPUFrameSeq);
+            self.scheduler.schedule(phase, EventType::ApuFrameSeq);
             if SPEED_SWITCH_IRQ_LEAF_HOLD_T != 0 && irq_pending {
                 let hold: isize = if !self.cpu.ime {
                     SPEED_SWITCH_IME0_LEAF_HOLD_T
@@ -1329,10 +1337,10 @@ impl Gb {
                         self.mem_tick_stalled(STALL_CYCLES, true, 0);
                     }
                 } else {
-                    self.scheduler.clear(etAPUFrameSeq);
+                    self.scheduler.clear(EventType::ApuFrameSeq);
                     self.mem_tick_stalled(STALL_CYCLES, true, 0);
                     let phase = self.apu_div_phase();
-                    self.scheduler.schedule(phase, etAPUFrameSeq);
+                    self.scheduler.schedule(phase, EventType::ApuFrameSeq);
                 }
                 if HDMA_HALT_REQ != 0 && hdma_live {
                     self.hdma_switch_stall = false;

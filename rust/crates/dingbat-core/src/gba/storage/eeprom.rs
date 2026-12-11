@@ -20,20 +20,20 @@ impl Gba {
 
 pub fn addr_bits(sz: EepromSize) -> usize {
     match sz {
-        eeprom4k => 6,
-        eeprom64k => 14,
+        EepromSize::Kbit4 => 6,
+        EepromSize::Kbit64 => 14,
     }
 }
 
 pub fn file_size(sz: EepromSize) -> usize {
     match sz {
-        eeprom4k => 0x200,
-        eeprom64k => 0x2000,
+        EepromSize::Kbit4 => 0x200,
+        EepromSize::Kbit64 => 0x2000,
     }
 }
 
 pub fn eeprom_size_from_dma_length(length: u16) -> EepromSize {
-    if length == 9 || length == 73 { eeprom4k } else { eeprom64k }
+    if length == 9 || length == 73 { EepromSize::Kbit4 } else { EepromSize::Kbit64 }
 }
 
 // EepromBuffer procs
@@ -66,7 +66,7 @@ impl Gba {
     pub fn new_eeprom(&self) -> Storage {
         let mut result = Storage {
             kind: StorageKind::Eeprom(EEPROM {
-                state: es_bit(esReady),
+                state: es_bit(EepromStateFlag::Ready),
                 address: 0,
                 ignored_reads: 0,
                 read_bits: 0,
@@ -90,19 +90,19 @@ impl Gba {
         {
             let Storage { memory, kind, .. } = &mut self.storage;
             let StorageKind::Eeprom(ep) = kind else { panic!("storage is not EEPROM") };
-            if ep.state & es_bit(esReadIgnore) != 0 {
+            if ep.state & es_bit(EepromStateFlag::ReadIgnore) != 0 {
                 ep.ignored_reads += 1;
                 if ep.ignored_reads == 4 {
-                    ep.state &= !es_bit(esReadIgnore);
+                    ep.state &= !es_bit(EepromStateFlag::ReadIgnore);
                     ep.read_bits = 0;
                 }
                 return 1u8;
-            } else if ep.state == es_bit(esRead) {
+            } else if ep.state == es_bit(EepromStateFlag::Read) {
                 let base = ep.address as usize * 8 + ep.read_bits / 8;
                 let value = (memory[base] >> (7usize.wrapping_sub(ep.read_bits) & 7)) & 1;
                 ep.read_bits += 1;
                 if ep.read_bits == 64 {
-                    ep.state = es_bit(esReady);
+                    ep.state = es_bit(EepromStateFlag::Ready);
                     ep.buffer.clear_eeprom_buffer();
                     ep.read_bits = 0;
                 }
@@ -123,33 +123,38 @@ impl Gba {
         }
         {
             let ep = self.storage.eeprom();
-            if ep.state == es_bit(esRead) || ep.state == es_bit(esReadIgnore) {
+            if ep.state == es_bit(EepromStateFlag::Read) || ep.state == es_bit(EepromStateFlag::ReadIgnore) {
                 return;
             }
         }
         if !self.bus.dma_active {
             // A store outside a DMA burst ends the frame in progress
             let ep = self.storage.eeprom();
-            if ep.state & es_bit(esAddress) != 0 || ep.state & es_bit(esWrite) != 0 {
-                ep.state = es_bit(esReady);
+            if ep.state & es_bit(EepromStateFlag::Address) != 0 || ep.state & es_bit(EepromStateFlag::Write) != 0 {
+                ep.state = es_bit(EepromStateFlag::Ready);
                 ep.wrote_bits = 0;
             } else {
-                ep.state &= !es_bit(esWriteFinalBit);
+                ep.state &= !es_bit(EepromStateFlag::WriteFinalBit);
             }
             ep.buffer.clear_eeprom_buffer();
             return;
         }
         let v = value & 1;
         self.storage.eeprom().buffer.push_eeprom_buffer(v);
-        if self.storage.eeprom_ref().state == es_bit(esReady) {
+        if self.storage.eeprom_ref().state == es_bit(EepromStateFlag::Ready) {
             let ep = self.storage.eeprom();
             if ep.buffer.size == 2 {
                 match ep.buffer.value {
                     0b10 => {
-                        ep.state = es_bit(esAddress) | es_bit(esWrite) | es_bit(esWriteFinalBit);
+                        ep.state = es_bit(EepromStateFlag::Address)
+                            | es_bit(EepromStateFlag::Write)
+                            | es_bit(EepromStateFlag::WriteFinalBit);
                     }
                     0b11 => {
-                        ep.state = es_bit(esAddress) | es_bit(esRead) | es_bit(esReadIgnore) | es_bit(esWriteFinalBit);
+                        ep.state = es_bit(EepromStateFlag::Address)
+                            | es_bit(EepromStateFlag::Read)
+                            | es_bit(EepromStateFlag::ReadIgnore)
+                            | es_bit(EepromStateFlag::WriteFinalBit);
                         ep.ignored_reads = 0;
                     }
                     _ => {}
@@ -157,7 +162,7 @@ impl Gba {
                 ep.address = 0;
                 ep.buffer.clear_eeprom_buffer();
             }
-        } else if self.storage.eeprom_ref().state & es_bit(esAddress) != 0 {
+        } else if self.storage.eeprom_ref().state & es_bit(EepromStateFlag::Address) != 0 {
             if self.storage.eeprom_ref().eeprom_size.is_none() {
                 // DMA3's count is this command's length
                 let len = self.dma.dmacnt_l[3];
@@ -167,18 +172,18 @@ impl Gba {
             let StorageKind::Eeprom(ep) = kind else { panic!("storage is not EEPROM") };
             if ep.buffer.size == addr_bits(ep.eeprom_size.unwrap()) {
                 // No wider than the part's address
-                ep.address =
-                    (ep.buffer.value as u32) & (if ep.eeprom_size.unwrap() == eeprom4k { 0x3Fu32 } else { 0x3FFu32 });
-                if ep.state & es_bit(esWrite) != 0 {
+                ep.address = (ep.buffer.value as u32)
+                    & (if ep.eeprom_size.unwrap() == EepromSize::Kbit4 { 0x3Fu32 } else { 0x3FFu32 });
+                if ep.state & es_bit(EepromStateFlag::Write) != 0 {
                     // Nim stores a uint64 0 through a cast over `memory`:
                     // the 8 bytes at address * 8.
                     let o = ep.address as usize * 8;
                     memory[o..o + 8].fill(0);
                 }
-                ep.state &= !es_bit(esAddress);
+                ep.state &= !es_bit(EepromStateFlag::Address);
                 ep.buffer.clear_eeprom_buffer();
             }
-        } else if self.storage.eeprom_ref().state & es_bit(esWrite) != 0 {
+        } else if self.storage.eeprom_ref().state & es_bit(EepromStateFlag::Write) != 0 {
             let done;
             {
                 let Storage { memory, kind, dirty, .. } = &mut self.storage;
@@ -199,12 +204,12 @@ impl Gba {
                 ep.busy_until = now + EEPROM_SETTLE_CYCLES as CycleCount;
                 ep.buffer.clear_eeprom_buffer();
                 ep.wrote_bits = 0;
-                ep.state = es_bit(esReady) | es_bit(esWriteFinalBit);
+                ep.state = es_bit(EepromStateFlag::Ready) | es_bit(EepromStateFlag::WriteFinalBit);
             }
-        } else if self.storage.eeprom_ref().state & es_bit(esWriteFinalBit) != 0 {
+        } else if self.storage.eeprom_ref().state & es_bit(EepromStateFlag::WriteFinalBit) != 0 {
             let ep = self.storage.eeprom();
             ep.buffer.clear_eeprom_buffer();
-            ep.state &= !es_bit(esWriteFinalBit);
+            ep.state &= !es_bit(EepromStateFlag::WriteFinalBit);
         }
     }
 }

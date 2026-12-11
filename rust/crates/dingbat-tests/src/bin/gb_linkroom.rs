@@ -75,7 +75,7 @@ fn main() {
                 );
             }
         });
-        onGbTransfer.with(|h| *h.borrow_mut() = Some(hook));
+        ON_GB_TRANSFER.with(|h| *h.borrow_mut() = Some(hook));
     }
 
     // hSerialConnectionStatus ($FFCB): 0xFF not established, 0x01 external
@@ -126,6 +126,6 @@ fn main() {
     println!("DONE: {} total transfers over the cable", link.transfers);
     #[cfg(feature = "gbLinkTrace")]
     {
-        println!("both-internal (peer also clocking) transfers: {} of {}", bothInternalCount.get(), link.transfers);
+        println!("both-internal (peer also clocking) transfers: {} of {}", BOTH_INTERNAL_COUNT.get(), link.transfers);
     }
 }

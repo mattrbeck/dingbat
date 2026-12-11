@@ -2,14 +2,14 @@
 //! (`~/.config/dingbat/dingbat.yml`), read, and written back merged with
 //! whatever another dingbat window saved meanwhile.
 //!
-//! PORT: config.nim reads the file with NimYAML's `loadToJson`. The core takes
-//! no yaml crate: `load_to_json` at the bottom is a hand-written reader for the
-//! YAML a settings file uses (block and flow collections, plain / single- /
-//! double-quoted scalars with line folding, comments, `---` / `...`
-//! documents), typing plain scalars exactly as NimYAML's `guessType` does.
-//! Anchors, aliases, tags, block scalars (`|`, `>`), `?` keys and `%`
-//! directives are not read: a file using them counts as unreadable (moved
-//! aside, as a file NimYAML rejects is). dingbat never writes any of them.
+//! There is no yaml crate in the core: `load_to_json` at the bottom is a
+//! hand-written reader for the YAML a settings file uses (block and flow
+//! collections, plain / single- / double-quoted scalars with line folding,
+//! comments, `---` / `...` documents), typing plain scalars exactly as
+//! NimYAML's `guessType` does. Anchors, aliases, tags, block scalars (`|`,
+//! `>`), `?` keys and `%` directives are not read: a file using them counts
+//! as unreadable (moved aside, as a file NimYAML rejects is). dingbat never
+//! writes any of them.
 
 use super::atomicfile::write_file_atomic;
 use super::input::*;
@@ -196,7 +196,7 @@ pub fn key_code_to_name(code: i32) -> String {
 /// keycode. Keypad keys and non-US letters have no table name.
 pub fn keycode_file_name(code: i32) -> String {
     let mut result = key_code_to_name(code);
-    if result.len() == 0 {
+    if result.is_empty() {
         result = code.to_string();
     }
     result
@@ -204,12 +204,13 @@ pub fn keycode_file_name(code: i32) -> String {
 
 pub fn keycode_from_file_name(name: &str) -> i32 {
     let mut result = key_name_to_code(name);
-    if result < 0 && name.len() > 0 && name.bytes().all(|c| c.is_ascii_digit()) {
-        if let Ok(v) = name.parse::<isize>() {
-            if v <= i32::MAX as isize {
-                result = v as i32;
-            }
-        }
+    if result < 0
+        && !name.is_empty()
+        && name.bytes().all(|c| c.is_ascii_digit())
+        && let Ok(v) = name.parse::<isize>()
+        && v <= i32::MAX as isize
+    {
+        result = v as i32;
     }
     result
 }
@@ -230,26 +231,30 @@ pub fn input_from_name(name: &str) -> Result<Input, String> {
     }
 }
 
-// PORT: Nim's `$` on Input (the member name) and on DsInput (its string value).
-pub fn input_str(v: Input) -> &'static str {
-    match v {
-        Input::UP => "UP",
-        Input::DOWN => "DOWN",
-        Input::LEFT => "LEFT",
-        Input::RIGHT => "RIGHT",
-        Input::A => "A",
-        Input::B => "B",
-        Input::SELECT => "SELECT",
-        Input::START => "START",
-        Input::L => "L",
-        Input::R => "R",
+impl Input {
+    /// The name a settings file uses for the input.
+    pub fn name(self) -> &'static str {
+        match self {
+            Input::UP => "UP",
+            Input::DOWN => "DOWN",
+            Input::LEFT => "LEFT",
+            Input::RIGHT => "RIGHT",
+            Input::A => "A",
+            Input::B => "B",
+            Input::SELECT => "SELECT",
+            Input::START => "START",
+            Input::L => "L",
+            Input::R => "R",
+        }
     }
 }
 
-pub fn ds_input_str(v: DsInput) -> &'static str {
-    match v {
-        DsInput::dsX => "x",
-        DsInput::dsY => "y",
+impl DsInput {
+    pub fn name(self) -> &'static str {
+        match self {
+            DsInput::X => "x",
+            DsInput::Y => "y",
+        }
     }
 }
 
@@ -269,12 +274,15 @@ pub fn nim_ident_normalize(s: &str) -> String {
     result
 }
 
-// PORT: `parseEnum[DsInput]`; Err is Nim's ValueError.
-pub fn parse_enum_ds_input(s: &str) -> Result<DsInput, String> {
-    match nim_ident_normalize(s).as_str() {
-        "x" => Ok(DsInput::dsX),
-        "y" => Ok(DsInput::dsY),
-        _ => Err(format!("Invalid enum value: {s}")),
+/// A DS-only input name, style-insensitively as Nim's parseEnum reads it.
+impl std::str::FromStr for DsInput {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match nim_ident_normalize(s).as_str() {
+            "x" => Ok(DsInput::X),
+            "y" => Ok(DsInput::Y),
+            _ => Err(format!("Invalid enum value: {s}")),
+        }
     }
 }
 
@@ -340,7 +348,7 @@ const _: () = {
     while i < DEFAULT_CONTROLLER_MAPPING.len() {
         let (btn, inp) = DEFAULT_CONTROLLER_MAPPING[i];
         covered |= 1 << (inp as u8);
-        assert!(CONTROLLER_BUTTON_NAMES[btn as usize].len() != 0, "unnamed controller button");
+        assert!(!CONTROLLER_BUTTON_NAMES[btn as usize].is_empty(), "unnamed controller button");
         i += 1;
     }
     let mut inp = 0;
@@ -373,7 +381,7 @@ pub fn default_controller_bindings() -> HashMap<i32, Input> {
 /// The pad's X and Y (by label, as the web maps a standard pad) are the
 /// DS's X and Y. They also hold A and B above; in a DS game these win.
 pub fn default_ds_controller_bindings() -> HashMap<i32, DsInput> {
-    HashMap::from([(2, DsInput::dsX), (3, DsInput::dsY)])
+    HashMap::from([(2, DsInput::X), (3, DsInput::Y)])
 }
 
 // Windows: %APPDATA%\dingbat (the native location); elsewhere: ~/.config/dingbat
@@ -402,7 +410,7 @@ pub static CONFIG_FILE: LazyLock<String> = LazyLock::new(|| {
 /// Nim's `expandTilde`: a leading `~` or `~/` becomes the home directory.
 pub fn expand_tilde(path: &str) -> String {
     let b = path.as_bytes();
-    if b.len() == 0 || b[0] != b'~' {
+    if b.is_empty() || b[0] != b'~' {
         return path.to_string();
     }
     let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
@@ -416,7 +424,7 @@ pub fn expand_tilde(path: &str) -> String {
     }
 }
 
-// PORT: Nim's getCurrentDir raises OSError when the cwd is gone; this gives "".
+/// The working directory; "" when it is gone.
 pub fn get_current_dir() -> String {
     std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -461,49 +469,52 @@ pub fn homerow_keybindings() -> HashMap<i32, Input> {
 // The DS's X and Y on the keyboard: free keys in each preset, the web's
 // choice (D and C beside Z/X; I and U beside the home-row J/K)
 pub fn default_ds_keybindings() -> HashMap<i32, DsInput> {
-    HashMap::from([(key_name_to_code("d"), DsInput::dsX), (key_name_to_code("c"), DsInput::dsY)])
+    HashMap::from([(key_name_to_code("d"), DsInput::X), (key_name_to_code("c"), DsInput::Y)])
 }
 
 pub fn homerow_ds_keybindings() -> HashMap<i32, DsInput> {
-    HashMap::from([(key_name_to_code("i"), DsInput::dsX), (key_name_to_code("u"), DsInput::dsY)])
+    HashMap::from([(key_name_to_code("i"), DsInput::X), (key_name_to_code("u"), DsInput::Y)])
 }
 
 nim_enum! {
     /// GPU upscale filter (both front-ends). Stored by string value so new
     /// filters can be appended without churning saved files.
     pub enum VideoFilter {
-        vfNone,
-        vfHq4x,
-        vfXbr,
+        None,
+        Hq4x,
+        Xbr,
         // Screen-structure looks share the selector with the smoothing filters so
         // exactly one is active. Not shader filter_mode values; the frontends
         // translate them.
-        vfGrid,
-        vfSubpixel,
+        Grid,
+        Subpixel,
     }
 }
-pub use VideoFilter::*;
-
-// PORT: Nim's `$` on VideoFilter (the enum's string values).
-pub fn video_filter_str(v: VideoFilter) -> &'static str {
-    match v {
-        vfNone => "none",
-        vfHq4x => "hq4x",
-        vfXbr => "xbr",
-        vfGrid => "grid",
-        vfSubpixel => "rgb",
+impl VideoFilter {
+    /// The name a settings file uses for the filter.
+    pub fn name(self) -> &'static str {
+        match self {
+            VideoFilter::None => "none",
+            VideoFilter::Hq4x => "hq4x",
+            VideoFilter::Xbr => "xbr",
+            VideoFilter::Grid => "grid",
+            VideoFilter::Subpixel => "rgb",
+        }
     }
 }
 
-// PORT: `parseEnum[VideoFilter]`; Err is Nim's ValueError.
-pub fn parse_enum_video_filter(s: &str) -> Result<VideoFilter, String> {
-    match nim_ident_normalize(s).as_str() {
-        "none" => Ok(vfNone),
-        "hq4x" => Ok(vfHq4x),
-        "xbr" => Ok(vfXbr),
-        "grid" => Ok(vfGrid),
-        "rgb" => Ok(vfSubpixel),
-        _ => Err(format!("Invalid enum value: {s}")),
+/// A filter name, style-insensitively as Nim's parseEnum reads it.
+impl std::str::FromStr for VideoFilter {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match nim_ident_normalize(s).as_str() {
+            "none" => Ok(VideoFilter::None),
+            "hq4x" => Ok(VideoFilter::Hq4x),
+            "xbr" => Ok(VideoFilter::Xbr),
+            "grid" => Ok(VideoFilter::Grid),
+            "rgb" => Ok(VideoFilter::Subpixel),
+            _ => Err(format!("Invalid enum value: {s}")),
+        }
     }
 }
 
@@ -554,48 +565,51 @@ pub struct Config {
     pub save_error: String, // the last write's failure; "" once one succeeds
 }
 
-pub fn new_config() -> Config {
-    Config {
-        explorer_dir: get_current_dir(),
-        keybindings: default_keybindings(),
-        controller_bindings: default_controller_bindings(),
-        recents: vec![],
-        run_bios: false,
-        use_hle: true, // fresh configs have no BIOS file → HLE
-        bios_path: String::new(),
-        headless: false,
-        gb_bootrom_path: String::new(),
-        gb_rumble: true,
-        volume: 100,
-        mute: false,
-        color_correction: true,
-        video_filter: vfNone,
-        lcd_response: false,
-        preserve_aspect: true,
-        sgb_enable: false,
-        sgb_border: true,
-        rewind: true,
-        // Both on since defaults rev 2 (CONFIG_DEFAULTS_REV).
-        pitch_correct_ff: true,
-        audio_lowpass: true,
-        fifo_interp: true,
-        mp2k_hle: false,
-        frame_size: 3,
-        fullscreen: false,
-        ds_beta: false,
-        nds_keybindings: default_ds_keybindings(),
-        nds_controller_bindings: default_ds_controller_bindings(),
-        nds_hd: 1,
-        ..Default::default()
+impl Config {
+    /// The settings a missing file gives (the Default is empty).
+    pub fn with_defaults() -> Self {
+        Config {
+            explorer_dir: get_current_dir(),
+            keybindings: default_keybindings(),
+            controller_bindings: default_controller_bindings(),
+            recents: vec![],
+            run_bios: false,
+            use_hle: true, // fresh configs have no BIOS file → HLE
+            bios_path: String::new(),
+            headless: false,
+            gb_bootrom_path: String::new(),
+            gb_rumble: true,
+            volume: 100,
+            mute: false,
+            color_correction: true,
+            video_filter: VideoFilter::None,
+            lcd_response: false,
+            preserve_aspect: true,
+            sgb_enable: false,
+            sgb_border: true,
+            rewind: true,
+            // Both on since defaults rev 2 (CONFIG_DEFAULTS_REV).
+            pitch_correct_ff: true,
+            audio_lowpass: true,
+            fifo_interp: true,
+            mp2k_hle: false,
+            frame_size: 3,
+            fullscreen: false,
+            ds_beta: false,
+            nds_keybindings: default_ds_keybindings(),
+            nds_controller_bindings: default_ds_controller_bindings(),
+            nds_hd: 1,
+            ..Default::default()
+        }
     }
 }
 
 impl Config {
-    /// Every setting back to new_config()'s, keeping the user's data (file
+    /// Every setting back to Config::with_defaults()'s, keeping the user's data (file
     /// paths, recents, the explorer folder), the runtime headless flag and
     /// this process's file bookkeeping. A field added later resets too.
     pub fn reset_to_defaults(&mut self) {
-        let mut d = new_config();
+        let mut d = Config::with_defaults();
         d.explorer_dir = self.explorer_dir.clone();
         d.recents = self.recents.clone();
         d.bios_path = self.bios_path.clone();
@@ -644,7 +658,7 @@ pub fn dir_exists(path: &str) -> bool {
 }
 
 pub fn gba_bios_file_ok(path: &str) -> bool {
-    path.len() > 0 && file_exists(path)
+    !path.is_empty() && file_exists(path)
 }
 
 impl Config {
@@ -664,7 +678,7 @@ impl Config {
             result.hle_after_bios = true;
             result.run_bios = true;
         }
-        if ov.bios_path.len() > 0 {
+        if !ov.bios_path.is_empty() {
             result.bios_path = ov.bios_path.clone();
             // An explicit BIOS implies real-BIOS mode unless --hle* was passed
             if !ov.use_hle && !ov.hle_after_bios {
@@ -678,7 +692,7 @@ impl Config {
         // Without an image the core maps a stub that answers IRQs only: a BIOS
         // call from anywhere but HLE, or an intro, would hang at the stub.
         if !gba_bios_file_ok(&result.bios_path) && (!result.use_hle || result.run_bios) {
-            result.note = (if result.bios_path.len() == 0 {
+            result.note = (if result.bios_path.is_empty() {
                 "No GBA BIOS file is set".to_string()
             } else {
                 format!("The GBA BIOS file {} is missing", result.bios_path)
@@ -703,7 +717,7 @@ impl BootOverrides {
         if let Some(r) = self.run_bios {
             parts.push(if r { "--run-bios" } else { "--skip-bios" }.to_string());
         }
-        if self.bios_path.len() > 0 {
+        if !self.bios_path.is_empty() {
             parts.push(format!("BIOS {}", self.bios_path));
         }
         parts.join(", ")
@@ -717,7 +731,7 @@ pub const CONFIG_DEFAULTS_REV: isize = 2;
 
 impl JsonNode {
     pub fn parse_config(&self) -> Config {
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         let defaults_rev = if self.has_key("defaults_rev") && self.idx("defaults_rev").is_int() {
             self.idx("defaults_rev").get_int(1)
         } else {
@@ -746,16 +760,16 @@ impl JsonNode {
             cfg.color_correction = self.idx("color_correction").get_bool(true);
         }
         if self.has_key("video_filter") && self.idx("video_filter").is_string() {
-            match parse_enum_video_filter(&self.idx("video_filter").get_str("none")) {
+            match self.idx("video_filter").get_str("none").parse::<VideoFilter>() {
                 Ok(v) => cfg.video_filter = v,
-                Err(_) => cfg.video_filter = vfNone,
+                Err(_) => cfg.video_filter = VideoFilter::None,
             }
         }
         if self.has_key("scanlines") {
             // Migration: the old scanlines toggle became the LCD grid look, unless a
             // smoothing filter was also named (the old UI let the filter win).
-            if self.idx("scanlines").get_bool(false) && cfg.video_filter == vfNone {
-                cfg.video_filter = vfGrid;
+            if self.idx("scanlines").get_bool(false) && cfg.video_filter == VideoFilter::None {
+                cfg.video_filter = VideoFilter::Grid;
             }
         }
         if self.has_key("lcd_response") {
@@ -812,7 +826,7 @@ impl JsonNode {
         if !hle_key_present {
             // Legacy configs predate the persisted SWI mode: HLE exactly when no BIOS
             // file is configured
-            cfg.use_hle = cfg.bios_path.len() == 0;
+            cfg.use_hle = cfg.bios_path.is_empty();
         }
         if self.has_key("gb") && self.idx("gb").is_object() {
             let gb = self.idx("gb");
@@ -851,10 +865,10 @@ impl JsonNode {
                 cfg.nds_keybindings = HashMap::new();
                 for (k, v) in nds.idx("keybindings").pairs() {
                     let keycode = keycode_from_file_name(k);
-                    if keycode >= 0 {
-                        if let Ok(x) = parse_enum_ds_input(&v.get_str("")) {
-                            cfg.nds_keybindings.insert(keycode, x);
-                        }
+                    if keycode >= 0
+                        && let Ok(x) = v.get_str("").parse::<DsInput>()
+                    {
+                        cfg.nds_keybindings.insert(keycode, x);
                     }
                 }
             }
@@ -862,10 +876,10 @@ impl JsonNode {
                 cfg.nds_controller_bindings = HashMap::new();
                 for (k, v) in nds.idx("controller_bindings").pairs() {
                     let button = controller_button_from_name(k);
-                    if button >= 0 {
-                        if let Ok(x) = parse_enum_ds_input(&v.get_str("")) {
-                            cfg.nds_controller_bindings.insert(button, x);
-                        }
+                    if button >= 0
+                        && let Ok(x) = v.get_str("").parse::<DsInput>()
+                    {
+                        cfg.nds_controller_bindings.insert(button, x);
                     }
                 }
             }
@@ -896,10 +910,11 @@ impl JsonNode {
 
 /// None when the text is not a config file (not YAML, or not a mapping).
 pub fn parse_config_text(text: &str) -> Option<Config> {
-    if let Ok(docs) = load_to_json(text) {
-        if docs.len() > 0 && docs[0].is_object() {
-            return Some(docs[0].parse_config());
-        }
+    if let Ok(docs) = load_to_json(text)
+        && !docs.is_empty()
+        && docs[0].is_object()
+    {
+        return Some(docs[0].parse_config());
     }
     None
 }
@@ -922,14 +937,14 @@ pub fn move_aside(path: &str) -> String {
 // Quote YAML values containing special chars (or empty) so they round-trip
 // through Crystal's YAML parser.
 pub fn yaml_str(s: &str) -> String {
-    if s.len() == 0 {
+    if s.is_empty() {
         return "''".to_string();
     }
     // Characters that require quoting in YAML
-    const special: &[u8] = b"{}[],#&*?|-<>=!%@`'\":";
+    const SPECIAL: &[u8] = b"{}[],#&*?|-<>=!%@`'\":";
     let mut needs_quote = false;
     for c in s.bytes() {
-        if special.contains(&c) || c == b'\n' || c == b'\r' {
+        if SPECIAL.contains(&c) || c == b'\n' || c == b'\r' {
             needs_quote = true;
             break;
         }
@@ -940,7 +955,7 @@ pub fn yaml_str(s: &str) -> String {
 pub type ConfigEntry = (String, String); // (key, text); "gba.hle" sits under "gba:"
 
 fn nds_path(name: &str, path: &str) -> String {
-    if path.len() > 0 { format!("  {name}: {}", yaml_str(path)) } else { String::new() }
+    if !path.is_empty() { format!("  {name}: {}", yaml_str(path)) } else { String::new() }
 }
 
 fn nds_bindings(
@@ -955,12 +970,12 @@ fn nds_bindings(
     let mut lines: Vec<(isize, String)> = vec![];
     for (k, v) in t {
         let n = key_name(*k);
-        if n.len() > 0 {
-            lines.push((v.ord(), format!("    {n}: {}", ds_input_str(*v))));
+        if !n.is_empty() {
+            lines.push((v.ord(), format!("    {n}: {}", v.name())));
         }
     }
     lines.sort();
-    if lines.len() == 0 {
+    if lines.is_empty() {
         return format!("  {name}: {{}}");
     }
     let mut result = format!("  {name}:");
@@ -977,14 +992,14 @@ impl Config {
     pub fn config_entries(&self) -> Vec<ConfigEntry> {
         let mut kb: Vec<(isize, String)> = vec![];
         for (k, v) in &self.keybindings {
-            kb.push((v.ord(), format!("  {}: {}", keycode_file_name(*k), input_str(*v).to_ascii_lowercase())));
+            kb.push((v.ord(), format!("  {}: {}", keycode_file_name(*k), v.name().to_ascii_lowercase())));
         }
         kb.sort();
         let mut pad: Vec<(i32, String)> = vec![];
         for (k, v) in &self.controller_bindings {
             let name = controller_button_name(*k);
-            if name.len() > 0 {
-                pad.push((*k, format!("  {name}: {}", input_str(*v).to_ascii_lowercase())));
+            if !name.is_empty() {
+                pad.push((*k, format!("  {name}: {}", v.name().to_ascii_lowercase())));
             }
         }
         pad.sort();
@@ -1003,8 +1018,8 @@ impl Config {
             recents_text += "\n- ";
             recents_text += &yaml_str(r);
         }
-        let bios = if self.bios_path.len() > 0 { format!(" {}", yaml_str(&self.bios_path)) } else { String::new() };
-        let bootrom = if self.gb_bootrom_path.len() > 0 {
+        let bios = if !self.bios_path.is_empty() { format!(" {}", yaml_str(&self.bios_path)) } else { String::new() };
+        let bootrom = if !self.gb_bootrom_path.is_empty() {
             format!(" {}", yaml_str(&self.gb_bootrom_path))
         } else {
             String::new()
@@ -1022,7 +1037,7 @@ impl Config {
             e("volume", format!("volume: {}", self.volume)),
             e("mute", format!("mute: {}", self.mute)),
             e("color_correction", format!("color_correction: {}", self.color_correction)),
-            e("video_filter", format!("video_filter: {}", video_filter_str(self.video_filter))),
+            e("video_filter", format!("video_filter: {}", self.video_filter.name())),
             e("lcd_response", format!("lcd_response: {}", self.lcd_response)),
             e("preserve_aspect", format!("preserve_aspect: {}", self.preserve_aspect)),
             e("rewind", format!("rewind: {}", self.rewind)),
@@ -1081,12 +1096,12 @@ pub fn render_entries(entries: &[ConfigEntry]) -> String {
     let mut lines: Vec<String> = vec!["---".to_string()];
     let mut section = "";
     for (key, text) in entries {
-        if text.len() == 0 {
+        if text.is_empty() {
             continue; // a key written only when set (the DS's)
         }
         let dot = key.find('.').map(|d| d as isize).unwrap_or(-1);
         let sec = if dot > 0 { &key[..dot as usize] } else { "" };
-        if sec != section && sec.len() > 0 {
+        if sec != section && !sec.is_empty() {
             lines.push(format!("{sec}:"));
         }
         section = sec;
@@ -1102,15 +1117,15 @@ pub fn load_config_file(path: &str) -> Config {
     let mut result: Option<Config> = None;
     if file_exists(path) {
         let mut text = String::new();
-        // PORT: a file that is not UTF-8 is read lossily (Nim keeps the bytes).
+        // A file that is not UTF-8 is read lossily.
         if let Ok(b) = std::fs::read(path) {
             text = String::from_utf8_lossy(&b).into_owned();
         }
         result = parse_config_text(&text);
         if result.is_none() {
-            let mut r = new_config();
+            let mut r = Config::with_defaults();
             let aside = move_aside(path);
-            r.notice = if aside.len() > 0 {
+            r.notice = if !aside.is_empty() {
                 format!(
                     "Your settings file could not be read, so dingbat started with \
                      default settings. The old file was kept as {aside}."
@@ -1124,7 +1139,7 @@ pub fn load_config_file(path: &str) -> Config {
             result = Some(r);
         }
     }
-    let mut result = result.unwrap_or_else(new_config);
+    let mut result = result.unwrap_or_else(Config::with_defaults);
     result.file_entries = entry_table(&result.config_entries());
     result
 }
@@ -1139,7 +1154,6 @@ impl Config {
     /// any other key survive. The write replaces the file in one step. Never
     /// fails: a failure is kept in `save_error` and reported once in `notice`,
     /// until a write succeeds.
-    // PORT: `e.msg` is the Rust io::Error's text, not Nim's OSError/IOError text.
     pub fn save_config_file(&mut self, path: &str) {
         let current = self.config_entries();
         let mut merged = current.clone();
@@ -1153,7 +1167,7 @@ impl Config {
                 match on_disk {
                     None => {
                         let aside = move_aside(path);
-                        if aside.len() == 0 {
+                        if aside.is_empty() {
                             return Err(format!("{path} does not parse and could not be moved aside"));
                         }
                         self.notice = format!(
@@ -1179,7 +1193,7 @@ impl Config {
             Ok(())
         })();
         if let Err(msg) = r {
-            if self.save_error.len() == 0 {
+            if self.save_error.is_empty() {
                 self.notice = format!("Settings could not be saved ({msg}). Changes last until dingbat quits.");
             }
             self.save_error = msg;
@@ -1192,7 +1206,7 @@ impl Config {
 }
 
 // ---------------------------------------------------------------------------
-// PORT: NimYAML's `loadToJson` (yaml/tojson.nim), for the subset above.
+// ---- YAML: NimYAML's `loadToJson` (yaml/tojson.nim), for the subset above ----
 
 /// std/json's JsonNode, as yaml/tojson builds it. JObject keeps insertion
 /// order and a repeated key replaces the value in place (an OrderedTable).
@@ -1280,216 +1294,213 @@ fn obj_set(fields: &mut Vec<(String, JsonNode)>, key: String, value: JsonNode) {
 
 nim_enum! {
     pub enum TypeHint {
-        yTypeInteger, yTypeFloat, yTypeFloatInf, yTypeFloatNaN, yTypeBoolTrue,
-        yTypeBoolFalse, yTypeNull, yTypeUnknown, yTypeTimestamp,
+        Integer, Float, FloatInf, FloatNaN, BoolTrue,
+        BoolFalse, Null, Unknown, Timestamp,
     }
 }
-pub use TypeHint::*;
-
 nim_enum! {
     pub enum YamlTypeHintState {
-        ythInitial,
-        ythF, ythFA, ythFAL, ythFALS, ythFALSE,
-        ythN, ythNU, ythNUL, ythNULL,
-        ythT, ythTR, ythTRU, ythTRUE,
-        ythPoint, ythPointI, ythPointIN, ythPointINF,
-        ythPointN, ythPointNA, ythPointNAN,
-        ythLowerF, ythLowerFA, ythLowerFAL, ythLowerFALS,
-        ythLowerN, ythLowerNU, ythLowerNUL,
-        ythLowerT, ythLowerTR, ythLowerTRU,
-        ythPointLowerI, ythPointLowerIN,
-        ythPointLowerN, ythPointLowerNA,
-        ythMinus, ythPlus, ythInt1, ythInt2, ythInt3, ythInt4, ythInt,
-        ythDecimal, ythNumE, ythNumEPlusMinus, ythExponent,
-        ythYearMinus, ythMonth1, ythMonth2, ythMonthMinus, ythMonthMinusNoYmd,
-        ythDay1, ythDay1NoYmd, ythDay2, ythDay2NoYmd,
-        ythAfterDayT, ythAfterDaySpace, ythHour1, ythHour2, ythHourColon,
-        ythMinute1, ythMinute2, ythMinuteColon, ythSecond1, ythSecond2, ythFraction,
-        ythAfterTimeSpace, ythAfterTimeZ, ythAfterTimePlusMinus, ythTzHour1,
-        ythTzHour2, ythTzHourColon, ythTzMinute1, ythTzMinute2,
+        Initial,
+        F, FA, FAL, FALS, FALSE,
+        N, NU, NUL, NULL,
+        T, TR, TRU, TRUE,
+        Point, PointI, PointIN, PointINF,
+        PointN, PointNA, PointNAN,
+        LowerF, LowerFA, LowerFAL, LowerFALS,
+        LowerN, LowerNU, LowerNUL,
+        LowerT, LowerTR, LowerTRU,
+        PointLowerI, PointLowerIN,
+        PointLowerN, PointLowerNA,
+        Minus, Plus, Int1, Int2, Int3, Int4, Int,
+        Decimal, NumE, NumEPlusMinus, Exponent,
+        YearMinus, Month1, Month2, MonthMinus, MonthMinusNoYmd,
+        Day1, Day1NoYmd, Day2, Day2NoYmd,
+        AfterDayT, AfterDaySpace, Hour1, Hour2, HourColon,
+        Minute1, Minute2, MinuteColon, Second1, Second2, Fraction,
+        AfterTimeSpace, AfterTimeZ, AfterTimePlusMinus, TzHour1,
+        TzHour2, TzHourColon, TzMinute1, TzMinute2,
     }
 }
-pub use YamlTypeHintState::*;
 
 /// One step of NimYAML's `advanceTypeHint`: Some(next state), or None for
-/// "return yTypeUnknown".
+/// "return TypeHint::Unknown".
 fn advance_type_hint(ch: u8, s: YamlTypeHintState) -> Option<YamlTypeHintState> {
     use YamlTypeHintState as Y;
     let next = match ch {
         b'~' => match s {
-            Y::ythInitial => ythNULL,
+            Y::Initial => Y::NULL,
             _ => return None,
         },
         b'.' => match s {
-            Y::ythInt1 | Y::ythInt2 | Y::ythInt3 | Y::ythInt4 | Y::ythInt => ythDecimal,
-            Y::ythInitial | Y::ythMinus | Y::ythPlus => ythPoint,
-            Y::ythSecond2 => ythFraction,
+            Y::Int1 | Y::Int2 | Y::Int3 | Y::Int4 | Y::Int => Y::Decimal,
+            Y::Initial | Y::Minus | Y::Plus => Y::Point,
+            Y::Second2 => Y::Fraction,
             _ => return None,
         },
         b'+' => match s {
-            Y::ythInitial => ythPlus,
-            Y::ythNumE => ythNumEPlusMinus,
-            Y::ythFraction | Y::ythSecond2 => ythAfterTimePlusMinus,
+            Y::Initial => Y::Plus,
+            Y::NumE => Y::NumEPlusMinus,
+            Y::Fraction | Y::Second2 => Y::AfterTimePlusMinus,
             _ => return None,
         },
         b'-' => match s {
-            Y::ythInitial => ythMinus,
-            Y::ythNumE => ythNumEPlusMinus,
-            Y::ythInt4 => ythYearMinus,
-            Y::ythMonth1 => ythMonthMinusNoYmd,
-            Y::ythMonth2 => ythMonthMinus,
-            Y::ythFraction | Y::ythSecond2 => ythAfterTimePlusMinus,
+            Y::Initial => Y::Minus,
+            Y::NumE => Y::NumEPlusMinus,
+            Y::Int4 => Y::YearMinus,
+            Y::Month1 => Y::MonthMinusNoYmd,
+            Y::Month2 => Y::MonthMinus,
+            Y::Fraction | Y::Second2 => Y::AfterTimePlusMinus,
             _ => return None,
         },
         b'_' => match s {
-            Y::ythInt1 | Y::ythInt2 | Y::ythInt3 | Y::ythInt4 => ythInt,
-            Y::ythInt | Y::ythDecimal => s,
+            Y::Int1 | Y::Int2 | Y::Int3 | Y::Int4 => Y::Int,
+            Y::Int | Y::Decimal => s,
             _ => return None,
         },
         b':' => match s {
-            Y::ythHour1 | Y::ythHour2 => ythHourColon,
-            Y::ythMinute2 => ythMinuteColon,
-            Y::ythTzHour1 | Y::ythTzHour2 => ythTzHourColon,
+            Y::Hour1 | Y::Hour2 => Y::HourColon,
+            Y::Minute2 => Y::MinuteColon,
+            Y::TzHour1 | Y::TzHour2 => Y::TzHourColon,
             _ => return None,
         },
         b'0'..=b'9' => match s {
-            Y::ythInitial => ythInt1,
-            Y::ythInt1 => ythInt2,
-            Y::ythInt2 => ythInt3,
-            Y::ythInt3 => ythInt4,
-            Y::ythInt4 | Y::ythMinus | Y::ythPlus => ythInt,
-            Y::ythNumE | Y::ythNumEPlusMinus => ythExponent,
-            Y::ythYearMinus => ythMonth1,
-            Y::ythMonth1 => ythMonth2,
-            Y::ythMonthMinus => ythDay1,
-            Y::ythMonthMinusNoYmd => ythDay1NoYmd,
-            Y::ythDay1 => ythDay2,
-            Y::ythDay1NoYmd => ythDay2NoYmd,
-            Y::ythAfterDaySpace | Y::ythAfterDayT => ythHour1,
-            Y::ythHour1 => ythHour2,
-            Y::ythHourColon => ythMinute1,
-            Y::ythMinute1 => ythMinute2,
-            Y::ythMinuteColon => ythSecond1,
-            Y::ythSecond1 => ythSecond2,
-            Y::ythAfterTimePlusMinus => ythTzHour1,
-            Y::ythTzHour1 => ythTzHour2,
-            Y::ythTzHourColon => ythTzMinute1,
-            Y::ythTzMinute1 => ythTzMinute2,
-            Y::ythPoint => ythDecimal,
-            Y::ythInt | Y::ythDecimal | Y::ythExponent | Y::ythFraction => s,
+            Y::Initial => Y::Int1,
+            Y::Int1 => Y::Int2,
+            Y::Int2 => Y::Int3,
+            Y::Int3 => Y::Int4,
+            Y::Int4 | Y::Minus | Y::Plus => Y::Int,
+            Y::NumE | Y::NumEPlusMinus => Y::Exponent,
+            Y::YearMinus => Y::Month1,
+            Y::Month1 => Y::Month2,
+            Y::MonthMinus => Y::Day1,
+            Y::MonthMinusNoYmd => Y::Day1NoYmd,
+            Y::Day1 => Y::Day2,
+            Y::Day1NoYmd => Y::Day2NoYmd,
+            Y::AfterDaySpace | Y::AfterDayT => Y::Hour1,
+            Y::Hour1 => Y::Hour2,
+            Y::HourColon => Y::Minute1,
+            Y::Minute1 => Y::Minute2,
+            Y::MinuteColon => Y::Second1,
+            Y::Second1 => Y::Second2,
+            Y::AfterTimePlusMinus => Y::TzHour1,
+            Y::TzHour1 => Y::TzHour2,
+            Y::TzHourColon => Y::TzMinute1,
+            Y::TzMinute1 => Y::TzMinute2,
+            Y::Point => Y::Decimal,
+            Y::Int | Y::Decimal | Y::Exponent | Y::Fraction => s,
             _ => return None,
         },
         b'a' => match s {
-            Y::ythF | Y::ythLowerF => ythLowerFA,
-            Y::ythPointN => ythPointNA,
-            Y::ythPointLowerN => ythPointLowerNA,
+            Y::F | Y::LowerF => Y::LowerFA,
+            Y::PointN => Y::PointNA,
+            Y::PointLowerN => Y::PointLowerNA,
             _ => return None,
         },
         b'A' => match s {
-            Y::ythF => ythFA,
-            Y::ythPointN => ythPointNA,
+            Y::F => Y::FA,
+            Y::PointN => Y::PointNA,
             _ => return None,
         },
         b'e' => match s {
-            Y::ythInt | Y::ythDecimal | Y::ythInt1 | Y::ythInt2 | Y::ythInt3 | Y::ythInt4 => ythNumE,
-            Y::ythLowerFALS => ythFALSE,
-            Y::ythLowerTRU => ythTRUE,
+            Y::Int | Y::Decimal | Y::Int1 | Y::Int2 | Y::Int3 | Y::Int4 => Y::NumE,
+            Y::LowerFALS => Y::FALSE,
+            Y::LowerTRU => Y::TRUE,
             _ => return None,
         },
         b'E' => match s {
-            Y::ythInt | Y::ythDecimal | Y::ythInt1 | Y::ythInt2 | Y::ythInt3 | Y::ythInt4 => ythNumE,
-            Y::ythFALS => ythFALSE,
-            Y::ythTRU => ythTRUE,
+            Y::Int | Y::Decimal | Y::Int1 | Y::Int2 | Y::Int3 | Y::Int4 => Y::NumE,
+            Y::FALS => Y::FALSE,
+            Y::TRU => Y::TRUE,
             _ => return None,
         },
         b'f' => match s {
-            Y::ythInitial => ythLowerF,
-            Y::ythPointLowerIN => ythPointINF,
+            Y::Initial => Y::LowerF,
+            Y::PointLowerIN => Y::PointINF,
             _ => return None,
         },
         b'F' => match s {
-            Y::ythInitial => ythF,
-            Y::ythPointIN => ythPointINF,
+            Y::Initial => Y::F,
+            Y::PointIN => Y::PointINF,
             _ => return None,
         },
         b'i' => match s {
-            Y::ythPoint => ythPointLowerI,
+            Y::Point => Y::PointLowerI,
             _ => return None,
         },
         b'I' => match s {
-            Y::ythPoint => ythPointI,
+            Y::Point => Y::PointI,
             _ => return None,
         },
         b'l' => match s {
-            Y::ythLowerNU => ythLowerNUL,
-            Y::ythLowerNUL => ythNULL,
-            Y::ythLowerFA => ythLowerFAL,
+            Y::LowerNU => Y::LowerNUL,
+            Y::LowerNUL => Y::NULL,
+            Y::LowerFA => Y::LowerFAL,
             _ => return None,
         },
         b'L' => match s {
-            Y::ythNU => ythNUL,
-            Y::ythNUL => ythNULL,
-            Y::ythFA => ythFAL,
+            Y::NU => Y::NUL,
+            Y::NUL => Y::NULL,
+            Y::FA => Y::FAL,
             _ => return None,
         },
         b'n' => match s {
-            Y::ythInitial => ythLowerN,
-            Y::ythPoint => ythPointLowerN,
-            Y::ythPointI | Y::ythPointLowerI => ythPointLowerIN,
-            Y::ythPointLowerNA => ythPointNAN,
+            Y::Initial => Y::LowerN,
+            Y::Point => Y::PointLowerN,
+            Y::PointI | Y::PointLowerI => Y::PointLowerIN,
+            Y::PointLowerNA => Y::PointNAN,
             _ => return None,
         },
         b'N' => match s {
-            Y::ythInitial => ythN,
-            Y::ythPoint => ythPointN,
-            Y::ythPointI => ythPointIN,
-            Y::ythPointNA => ythPointNAN,
+            Y::Initial => Y::N,
+            Y::Point => Y::PointN,
+            Y::PointI => Y::PointIN,
+            Y::PointNA => Y::PointNAN,
             _ => return None,
         },
         b'r' => match s {
-            Y::ythT | Y::ythLowerT => ythLowerTR,
+            Y::T | Y::LowerT => Y::LowerTR,
             _ => return None,
         },
         b'R' => match s {
-            Y::ythT => ythTR,
+            Y::T => Y::TR,
             _ => return None,
         },
         b's' => match s {
-            Y::ythLowerFAL => ythLowerFALS,
+            Y::LowerFAL => Y::LowerFALS,
             _ => return None,
         },
         b'S' => match s {
-            Y::ythFAL => ythFALS,
+            Y::FAL => Y::FALS,
             _ => return None,
         },
         b't' => match s {
-            Y::ythInitial => ythLowerT,
-            Y::ythDay1 | Y::ythDay2 | Y::ythDay1NoYmd | Y::ythDay2NoYmd => ythAfterDayT,
+            Y::Initial => Y::LowerT,
+            Y::Day1 | Y::Day2 | Y::Day1NoYmd | Y::Day2NoYmd => Y::AfterDayT,
             _ => return None,
         },
         b'T' => match s {
-            Y::ythInitial => ythT,
-            Y::ythDay1 | Y::ythDay2 | Y::ythDay1NoYmd | Y::ythDay2NoYmd => ythAfterDayT,
+            Y::Initial => Y::T,
+            Y::Day1 | Y::Day2 | Y::Day1NoYmd | Y::Day2NoYmd => Y::AfterDayT,
             _ => return None,
         },
         b'u' => match s {
-            Y::ythN | Y::ythLowerN => ythLowerNU,
-            Y::ythLowerTR => ythLowerTRU,
+            Y::N | Y::LowerN => Y::LowerNU,
+            Y::LowerTR => Y::LowerTRU,
             _ => return None,
         },
         b'U' => match s {
-            Y::ythN => ythNU,
-            Y::ythTR => ythTRU,
+            Y::N => Y::NU,
+            Y::TR => Y::TRU,
             _ => return None,
         },
         b'Z' => match s {
-            Y::ythSecond2 | Y::ythFraction | Y::ythAfterTimeSpace => ythAfterTimeZ,
+            Y::Second2 | Y::Fraction | Y::AfterTimeSpace => Y::AfterTimeZ,
             _ => return None,
         },
         b' ' | b'\t' => match s {
-            Y::ythSecond2 | Y::ythFraction => ythAfterTimeSpace,
-            Y::ythDay1 | Y::ythDay2 | Y::ythDay1NoYmd | Y::ythDay2NoYmd => ythAfterDaySpace,
-            Y::ythAfterTimeSpace | Y::ythAfterDaySpace => s,
+            Y::Second2 | Y::Fraction => Y::AfterTimeSpace,
+            Y::Day1 | Y::Day2 | Y::Day1NoYmd | Y::Day2NoYmd => Y::AfterDaySpace,
+            Y::AfterTimeSpace | Y::AfterDaySpace => s,
             _ => return None,
         },
         _ => return None,
@@ -1499,25 +1510,26 @@ fn advance_type_hint(ch: u8, s: YamlTypeHintState) -> Option<YamlTypeHintState> 
 
 /// NimYAML's `guessType`.
 pub fn guess_type(scalar: &[u8]) -> TypeHint {
-    let mut type_hint_state = ythInitial;
+    use YamlTypeHintState as Y;
+    let mut type_hint_state = Y::Initial;
     for &c in scalar {
         match advance_type_hint(c, type_hint_state) {
             Some(s) => type_hint_state = s,
-            None => return yTypeUnknown,
+            None => return TypeHint::Unknown,
         }
     }
     match type_hint_state {
-        ythNULL | ythInitial => yTypeNull,
-        ythTRUE => yTypeBoolTrue,
-        ythFALSE => yTypeBoolFalse,
-        ythInt1 | ythInt2 | ythInt3 | ythInt4 | ythInt => yTypeInteger,
-        ythDecimal | ythExponent => yTypeFloat,
-        ythPointINF => yTypeFloatInf,
-        ythPointNAN => yTypeFloatNaN,
-        ythDay2 | ythSecond2 | ythFraction | ythAfterTimeZ | ythTzHour1 | ythTzHour2 | ythTzMinute1 | ythTzMinute2 => {
-            yTypeTimestamp
+        Y::NULL | Y::Initial => TypeHint::Null,
+        Y::TRUE => TypeHint::BoolTrue,
+        Y::FALSE => TypeHint::BoolFalse,
+        Y::Int1 | Y::Int2 | Y::Int3 | Y::Int4 | Y::Int => TypeHint::Integer,
+        Y::Decimal | Y::Exponent => TypeHint::Float,
+        Y::PointINF => TypeHint::FloatInf,
+        Y::PointNAN => TypeHint::FloatNaN,
+        Y::Day2 | Y::Second2 | Y::Fraction | Y::AfterTimeZ | Y::TzHour1 | Y::TzHour2 | Y::TzMinute1 | Y::TzMinute2 => {
+            TypeHint::Timestamp
         }
-        _ => yTypeUnknown,
+        _ => TypeHint::Unknown,
     }
 }
 
@@ -1585,20 +1597,20 @@ fn nim_parse_float(s: &[u8]) -> Result<f64, String> {
 /// yaml/tojson's `jsonFromScalar` for the two tags the subset has: `?`
 /// (plain) and `!` (quoted, always a string).
 fn json_from_scalar(content: Vec<u8>, plain: bool) -> Result<JsonNode, String> {
-    let mapped_type = if plain { guess_type(&content) } else { yTypeUnknown };
+    let mapped_type = if plain { guess_type(&content) } else { TypeHint::Unknown };
     let text = |c: Vec<u8>| String::from_utf8(c).map_err(|_| "invalid UTF-8".to_string());
     Ok(match mapped_type {
-        yTypeInteger => {
+        TypeHint::Integer => {
             let clean: String = content.iter().filter(|&&c| c != b'_').map(|&c| c as char).collect();
             JInt(clean.parse::<i64>().map_err(|_| "Cannot parse numeric value".to_string())?)
         }
-        yTypeFloat => JFloat(nim_parse_float(&content)?),
-        yTypeFloatInf => JFloat(if content[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY }),
-        yTypeFloatNaN => JFloat(f64::NAN),
-        yTypeBoolTrue => JBool(true),
-        yTypeBoolFalse => JBool(false),
-        yTypeNull => JNull,
-        _ => JString(text(content)?),
+        TypeHint::Float => JFloat(nim_parse_float(&content)?),
+        TypeHint::FloatInf => JFloat(if content[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY }),
+        TypeHint::FloatNaN => JFloat(f64::NAN),
+        TypeHint::BoolTrue => JBool(true),
+        TypeHint::BoolFalse => JBool(false),
+        TypeHint::Null => JNull,
+        TypeHint::Unknown | TypeHint::Timestamp => JString(text(content)?),
     })
 }
 
@@ -1661,7 +1673,7 @@ impl<'a> YamlReader<'a> {
         }
         Err("unexpected content at the end of a line".to_string())
     }
-    fn rest_blank(&mut self, had_ws: bool) -> bool {
+    fn rest_blank(&self, had_ws: bool) -> bool {
         let c = self.at(0);
         c == 0 || c == b'\n' || (c == b'#' && had_ws)
     }
@@ -1857,9 +1869,7 @@ impl<'a> YamlReader<'a> {
             if blank == 0 {
                 text.push(b' ');
             } else {
-                for _ in 0..blank {
-                    text.push(b'\n');
-                }
+                text.extend(std::iter::repeat_n(b'\n', blank));
             }
             let (more, _) = self.plain_line(true)?;
             text.extend_from_slice(&more);
@@ -2031,9 +2041,7 @@ impl<'a> YamlReader<'a> {
                 if blank == 0 {
                     out.push(b' ');
                 } else {
-                    for _ in 0..blank {
-                        out.push(b'\n');
-                    }
+                    out.extend(std::iter::repeat_n(b'\n', blank));
                 }
                 continue;
             }
@@ -2084,9 +2092,7 @@ impl<'a> YamlReader<'a> {
                 } else if e == b'\n' {
                     // An escaped line break: no fold space.
                     let blank = self.skip_blank_lines();
-                    for _ in 0..blank {
-                        out.push(b'\n');
-                    }
+                    out.extend(std::iter::repeat_n(b'\n', blank));
                     continue;
                 } else {
                     return Err("invalid escape".to_string());
@@ -2270,9 +2276,7 @@ impl<'a> YamlReader<'a> {
                         if blank == 0 {
                             text.push(b' ');
                         } else {
-                            for _ in 0..blank {
-                                text.push(b'\n');
-                            }
+                            text.extend(std::iter::repeat_n(b'\n', blank));
                         }
                         end = text.len();
                         continue;
@@ -2300,8 +2304,7 @@ pub fn load_to_json(text: &str) -> Result<Vec<JsonNode>, String> {
     let norm = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut p = YamlReader { s: norm.as_bytes(), i: 0, flow_min: 0 };
     let mut docs: Vec<JsonNode> = vec![];
-    loop {
-        let Some(n) = p.next_content_line() else { break };
+    while let Some(n) = p.next_content_line() {
         if p.at_marker(n, b"---") {
             p.i += 3;
             let had_ws = p.skip_ws();

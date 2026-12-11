@@ -7,7 +7,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::lcd_response::{LcdResponse, parse_panel};
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::{gb, gba};
 use dingbat_tools::nimstd::*;
 
@@ -71,7 +71,7 @@ fn main() {
 
     if rom_path.to_ascii_lowercase().ends_with(".gba") {
         let mut emu = or_die(gba::new_gba("", rom_path, false, true, false));
-        emu.test_output = Some(Box::new(new_test_output()));
+        emu.test_output = Some(Box::new(TestOutput::default()));
         or_die(emu.post_init());
         resp.set_panel(parse_panel(&panel_arg, true, false, false), 0.0);
         println!("240 160");

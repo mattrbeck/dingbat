@@ -198,25 +198,25 @@ pub const fn kind_bit(k: EventType) -> u64 {
 
 /// Events that change neither memory, a cartridge's storage or clock, nor a
 /// CPU register.
-pub const WL_MEMORY_QUIET_KINDS: u64 = kind_bit(etAPUSample)
-    | kind_bit(etAPUFrameSeq)
-    | kind_bit(etPPUStartLine)
-    | kind_bit(etPPUStartHBlank)
-    | kind_bit(etPPUSetHBlankFlag)
-    | kind_bit(etPPUEndHBlank)
-    | kind_bit(etTimer0)
-    | kind_bit(etTimer1)
-    | kind_bit(etTimer2)
-    | kind_bit(etTimer3)
-    | kind_bit(etInterrupts)
-    | kind_bit(etIrqWindowOpen)
-    | kind_bit(etIrqWindowClose)
-    | kind_bit(etFifoWindow)
-    | kind_bit(etHDMARequest)
-    | kind_bit(etVDMARequest)
-    | kind_bit(etFifoARequest)
-    | kind_bit(etFifoBRequest)
-    | kind_bit(etDMA);
+pub const WL_MEMORY_QUIET_KINDS: u64 = kind_bit(EventType::ApuSample)
+    | kind_bit(EventType::ApuFrameSeq)
+    | kind_bit(EventType::PpuStartLine)
+    | kind_bit(EventType::PpuStartHBlank)
+    | kind_bit(EventType::PpuSetHBlankFlag)
+    | kind_bit(EventType::PpuEndHBlank)
+    | kind_bit(EventType::Timer0)
+    | kind_bit(EventType::Timer1)
+    | kind_bit(EventType::Timer2)
+    | kind_bit(EventType::Timer3)
+    | kind_bit(EventType::Interrupts)
+    | kind_bit(EventType::IrqWindowOpen)
+    | kind_bit(EventType::IrqWindowClose)
+    | kind_bit(EventType::FifoWindow)
+    | kind_bit(EventType::HdmaRequest)
+    | kind_bit(EventType::VdmaRequest)
+    | kind_bit(EventType::FifoARequest)
+    | kind_bit(EventType::FifoBRequest)
+    | kind_bit(EventType::Dma);
 
 /// A loop's verdict, from the scan or the verdict cache.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -683,7 +683,8 @@ impl Gba {
 // began with the previous one's registers and CPSR, changed no memory, took
 // no SWI or interrupt, saw no DMA, read nothing volatile, and read no IO an
 // event since could have changed, is that iteration again.
-pub const PPU_STATUS_CHANGERS: u64 = (1u64 << etPPUSetHBlankFlag.ord()) | (1u64 << etPPUEndHBlank.ord());
+pub const PPU_STATUS_CHANGERS: u64 =
+    (1u64 << EventType::PpuSetHBlankFlag.ord()) | (1u64 << EventType::PpuEndHBlank.ord());
 
 impl Gba {
     pub fn dyn_arm(&mut self, key: u32, t: i64) {

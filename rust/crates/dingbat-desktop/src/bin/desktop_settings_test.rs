@@ -88,7 +88,7 @@ fn main() {
     println!("Key bindings survive a restart");
     {
         let path = j(&dir, "roundtrip.yml");
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         // The widget unbinds the key an input had when it takes a new one
         cfg.keybindings = HashMap::new();
         for (k, v) in default_keybindings() {
@@ -108,7 +108,7 @@ fn main() {
     println!("Every stored setting round-trips");
     {
         let path = j(&dir, "fields.yml");
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         cfg.explorer_dir = j(&dir, "roms: \"odd\" #name");
         cfg.recents = vec![j(&dir, "a b.gba"), j(&dir, "c-d.gb")];
         cfg.run_bios = true;
@@ -120,7 +120,7 @@ fn main() {
         cfg.volume = 37;
         cfg.mute = true;
         cfg.color_correction = false;
-        cfg.video_filter = vfXbr;
+        cfg.video_filter = VideoFilter::Xbr;
         cfg.lcd_response = true;
         cfg.preserve_aspect = false;
         cfg.sgb_enable = true;
@@ -136,8 +136,8 @@ fn main() {
         cfg.controller_bindings = HashMap::from([(0i32, Input::B), (1i32, Input::A)]);
         cfg.save_config_file(&path);
         check(f, same_settings(&load_config_file(&path), &cfg), "load(save(cfg)) = cfg");
-        new_config().save_config_file(&path);
-        check(f, same_settings(&load_config_file(&path), &new_config()), "defaults round-trip too");
+        Config::with_defaults().save_config_file(&path);
+        check(f, same_settings(&load_config_file(&path), &Config::with_defaults()), "defaults round-trip too");
     }
 
     println!("Two windows: each save keeps the other window's changes");
@@ -145,7 +145,7 @@ fn main() {
         // Two dingbat processes read the file at start; a save must not write its
         // whole, stale copy over the other's changes.
         let path = j(&dir, "two.yml");
-        new_config().save_config_file(&path);
+        Config::with_defaults().save_config_file(&path);
         let mut a = load_config_file(&path);
         let mut b = load_config_file(&path);
         a.volume = 40;
@@ -206,7 +206,7 @@ fn main() {
         let blocker = j(&dir, "not_a_dir");
         fs::write(&blocker, "").unwrap();
         let path = j(&blocker, "dingbat.yml");
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         // PORT: save_config_file returns nothing and cannot raise; a panic
         // would abort the test, which is the Nim's `raised`.
         let raised = false;
@@ -227,7 +227,7 @@ fn main() {
         let path = j(&dir, "cli.yml");
         let bios = j(&dir, "gba_bios.bin");
         fs::write(&bios, vec![0u8; 0x4000]).unwrap();
-        let mut chosen = new_config();
+        let mut chosen = Config::with_defaults();
         chosen.bios_path = bios.clone();
         chosen.use_hle = false; // Settings: real BIOS, with the intro
         chosen.run_bios = true;
@@ -247,12 +247,13 @@ fn main() {
         check(f, !skip.run_bios && !skip.use_hle, "--skip-bios skips a saved intro");
         check(
             f,
-            new_config()
+            Config::with_defaults()
                 .boot_settings(&BootOverrides { run_bios: Some(true), bios_path: bios.clone(), ..Default::default() })
                 .run_bios,
             "--run-bios with a BIOS argument runs the intro",
         );
-        let arg = new_config().boot_settings(&BootOverrides { bios_path: bios.clone(), ..Default::default() });
+        let arg =
+            Config::with_defaults().boot_settings(&BootOverrides { bios_path: bios.clone(), ..Default::default() });
         check(f, arg.bios_path == bios && !arg.use_hle, "a BIOS argument means the real BIOS");
         check(
             f,
@@ -264,7 +265,7 @@ fn main() {
 
     println!("Real BIOS or the intro without a BIOS file falls back to HLE");
     {
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         cfg.use_hle = false; // "Real BIOS", no file set
         let mut boot = cfg.boot_settings(&BootOverrides::default());
         check(f, boot.use_hle && !boot.run_bios && boot.note.len() > 0, "real BIOS, no file: HLE, and says why");
@@ -284,14 +285,14 @@ fn main() {
         check(f, !boot.use_hle && boot.hle_after_bios && boot.note.len() == 0, "with the file: as configured");
         check(
             f,
-            new_config().boot_settings(&BootOverrides::default()).note.len() == 0,
+            Config::with_defaults().boot_settings(&BootOverrides::default()).note.len() == 0,
             "HLE with no file needs no note",
         );
     }
 
     println!("Reset to Defaults resets every setting and keeps the user's data");
     {
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         cfg.explorer_dir = j(&dir, "roms");
         cfg.recents = vec![j(&dir, "a.gba")];
         cfg.bios_path = j(&dir, "gba_bios.bin");
@@ -305,7 +306,7 @@ fn main() {
         cfg.volume = 12;
         cfg.mute = true;
         cfg.color_correction = false;
-        cfg.video_filter = vfGrid;
+        cfg.video_filter = VideoFilter::Grid;
         cfg.lcd_response = true;
         cfg.preserve_aspect = false;
         cfg.sgb_enable = true;
@@ -318,7 +319,7 @@ fn main() {
         cfg.frame_size = 5;
         cfg.fullscreen = true;
         cfg.reset_to_defaults();
-        let mut want = new_config();
+        let mut want = Config::with_defaults();
         want.fullscreen = true; // where the window is, not a setting
         want.explorer_dir = j(&dir, "roms");
         want.recents = vec![j(&dir, "a.gba")];
@@ -335,7 +336,7 @@ fn main() {
     println!("Frame size is saved");
     {
         let path = j(&dir, "frame.yml");
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         cfg.frame_size = 6;
         cfg.save_config_file(&path);
         check(f, load_config_file(&path).frame_size == 6, "6x comes back");
@@ -392,7 +393,7 @@ fn main() {
         check(f, edited(&|c| c.run_bios = true), "Run BIOS intro");
         check(f, edited(&|c| c.use_hle = false), "SWI handling: real BIOS");
         check(f, edited(&|c| c.hle_after_bios = true), "SWI handling: BIOS init + HLE");
-        check(f, edited(&|c| c.video_filter = vfHq4x), "Filter");
+        check(f, edited(&|c| c.video_filter = VideoFilter::Hq4x), "Filter");
         check(f, edited(&|c| c.lcd_response = true), "LCD response");
         check(f, edited(&|c| c.preserve_aspect = false), "Preserve aspect ratio");
         check(f, edited(&|c| c.sgb_enable = true), "Super Game Boy mode");
@@ -417,7 +418,7 @@ fn main() {
     println!("Fullscreen at start follows the platform");
     {
         let path = j(&dir, "fs.yml");
-        let mut cfg = new_config();
+        let mut cfg = Config::with_defaults();
         check(f, !cfg.fullscreen, "a fresh install starts in a window");
         cfg.fullscreen = true;
         cfg.save_config_file(&path);
@@ -538,7 +539,11 @@ fn main() {
         again.save_config_file(&path);
         let back = load_config_file(&path);
         check(f, !back.pitch_correct_ff && !back.audio_lowpass, "turned off at rev 2, they stay off");
-        check(f, new_config().pitch_correct_ff && new_config().audio_lowpass, "a fresh install starts with both on");
+        check(
+            f,
+            Config::with_defaults().pitch_correct_ff && Config::with_defaults().audio_lowpass,
+            "a fresh install starts with both on",
+        );
     }
 
     let _ = fs::remove_dir_all(&dir);

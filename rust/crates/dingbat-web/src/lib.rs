@@ -9,7 +9,7 @@
 
 use dingbat_core::common::host::set_unix_now_override;
 use dingbat_core::common::input::Input;
-use dingbat_core::common::web_audio::audioBuffer;
+use dingbat_core::common::web_audio::AUDIO_BUFFER;
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
 #[cfg(not(feature = "skip_nds"))]
@@ -98,7 +98,7 @@ pub extern "C" fn dbw_load_nds(unix_secs: f64) -> u32 {
             return 0;
         }
         let rom = std::mem::take(&mut p.io);
-        let mut n = ds::new_nds(rom, vec![], vec![], vec![], true, dingbat_core::nds::types::NdsBoot::nbDirect);
+        let mut n = ds::new_nds(rom, vec![], vec![], vec![], true, dingbat_core::nds::types::NdsBoot::Direct);
         if FROZEN_RTC.get().is_some() {
             // The lockstep tracers' date.
             let t = dingbat_core::gba::rtc_calendar::to_calendar_seconds(2004, 1, 1, 0, 0, 0);
@@ -224,7 +224,7 @@ pub extern "C" fn dbw_frame(unix_secs: f64) {
             out[1] = c(*px >> 5);
             out[2] = c(*px >> 10);
         }
-        p.audio = audioBuffer.take();
+        p.audio = AUDIO_BUFFER.take();
     })
 }
 

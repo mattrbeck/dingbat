@@ -6,13 +6,13 @@
 //!
 //! PORT: Nim's Gpu3d holds cursors to its Vram, IrqCtl and (or nil)
 //! scheduler; here `G3` holds the four and passes them to each call. A nil
-//! scheduler (untimed) is `gpu3d::sched_nil`, set from `G3.timed` before
+//! scheduler (untimed) is `gpu3d::SCHED_NIL`, set from `G3.timed` before
 //! every call. zippy -> miniz_oxide for the PNGs (bytes differ, pixels
 //! do not).
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::gpu3d::{alpha5, sched_nil};
+use dingbat_core::nds::gpu3d::{SCHED_NIL, alpha5};
 use dingbat_core::nds::render::{self, cost_bound, costs_fit, render_costs};
 use dingbat_core::nds::*;
 use std::cell::{Cell, RefCell};
@@ -116,7 +116,7 @@ struct G3 {
 }
 
 fn sync(t: &G3) {
-    sched_nil.with(|c| c.set(!t.timed));
+    SCHED_NIL.with(|c| c.set(!t.timed));
 }
 
 fn write_reg(t: &mut G3, offset: u32, v: u32, mask: u32) {
@@ -148,7 +148,7 @@ fn wake_at(t: &mut G3, below: isize) -> i64 {
 fn new_g3(v: Vram, irq: IrqCtl) -> G3 {
     let mut g = Box::new(gpu3d::new_gpu3d());
     g.set_raster_threads(raster_threads());
-    G3 { g, v, irq, sched: sched::new_nds_scheduler(), timed: false }
+    G3 { g, v, irq, sched: NdsScheduler::new(), timed: false }
 }
 
 /// DINGBAT_RASTER_THREADS: the 3D rasteriser's threads for every engine and
@@ -411,9 +411,9 @@ fn scene_depth() {
 }
 
 fn tex_setup(g: &mut G3) {
-    g.v.write_cnt(vbA, 0x83); // bank A: texture slot 0
-    g.v.write_cnt(vbB, 0x8B); // bank B: texture slot 1 (4x4 index data)
-    g.v.write_cnt(vbE, 0x83); // bank E: texture palette slots 0-3
+    g.v.write_cnt(VramBank::A, 0x83); // bank A: texture slot 0
+    g.v.write_cnt(VramBank::B, 0x8B); // bank B: texture slot 1 (4x4 index data)
+    g.v.write_cnt(VramBank::E, 0x83); // bank E: texture palette slots 0-3
 }
 
 fn scene_textured(g: &mut G3) {
@@ -425,25 +425,29 @@ fn scene_textured(g: &mut G3) {
             if (12..=19).contains(&s) && (12..=19).contains(&t) {
                 c = 0;
             }
-            v.write16(vrTexture, ((t * 32 + s) * 2) as usize, c as u16);
+            v.write16(VramRegion::Texture, ((t * 32 + s) * 2) as usize, c as u16);
         }
     }
     // 16-colour 16x16 vertical stripes at 0x1000, palette 1 (0x20 bytes)
     for t in 0..=15isize {
         for s in (0..=15isize).step_by(2) {
-            v.write8(vrTexture, (0x1000 + (t * 16 + s) / 2) as usize, ((s & 15) | (((s + 1) & 15) << 4)) as u8);
+            v.write8(
+                VramRegion::Texture,
+                (0x1000 + (t * 16 + s) / 2) as usize,
+                ((s & 15) | (((s + 1) & 15) << 4)) as u8,
+            );
         }
     }
     for i in 0..=15isize {
-        v.write16(vrTexPal, (0x20 + i * 2) as usize, rgb15(i * 2, 31 - i * 2, 16) as u16);
+        v.write16(VramRegion::TexPal, (0x20 + i * 2) as usize, rgb15(i * 2, 31 - i * 2, 16) as u16);
     }
     // 4x4 compressed 16x16 at 0x2000: mode 3 blocks interpolating black-white
     for blk in 0..=15isize {
-        v.write32(vrTexture, (0x2000 + blk * 4) as usize, 0xE4E4E4E4u32); // texels 0,1,2,3 per row
-        v.write16(vrTexture, (0x20000 + 0x1000 + blk * 2) as usize, (0xC000 | 0x10) as u16); // mode 3, pal +0x40
+        v.write32(VramRegion::Texture, (0x2000 + blk * 4) as usize, 0xE4E4E4E4u32); // texels 0,1,2,3 per row
+        v.write16(VramRegion::Texture, (0x20000 + 0x1000 + blk * 2) as usize, (0xC000 | 0x10) as u16); // mode 3, pal +0x40
     }
-    v.write16(vrTexPal, 0x40 + 0x40, 0);
-    v.write16(vrTexPal, 0x40 + 0x42, 0x7FFF);
+    v.write16(VramRegion::TexPal, 0x40 + 0x40, 0);
+    v.write16(VramRegion::TexPal, 0x40 + 0x42, 0x7FFF);
 }
 
 fn scene_texture() {
@@ -676,13 +680,13 @@ fn scene_effects() {
         // A3I5 8x8 at 0x3000: alpha rises left to right, index = row
         for t in 0..=7isize {
             for s in 0..=7isize {
-                v.write8(vrTexture, (0x3000 + t * 8 + s) as usize, ((s << 5) | t) as u8);
+                v.write8(VramRegion::Texture, (0x3000 + t * 8 + s) as usize, ((s << 5) | t) as u8);
             }
         }
         // A5I3 8x8 at 0x3100: alpha rises top to bottom, index = column
         for t in 0..=7isize {
             for s in 0..=7isize {
-                v.write8(vrTexture, (0x3100 + t * 8 + s) as usize, (((t * 4 + 3) << 3) | (s & 7)) as u8);
+                v.write8(VramRegion::Texture, (0x3100 + t * 8 + s) as usize, (((t * 4 + 3) << 3) | (s & 7)) as u8);
             }
         }
         // 4-colour 8x8 at 0x3200 (diagonal bands), palette at 0x08 (8-byte steps)
@@ -695,21 +699,21 @@ fn scene_effects() {
             for s in 4..=7isize {
                 b1 = b1 | (((s + t) & 3) << (2 * (s - 4)));
             }
-            v.write8(vrTexture, (0x3200 + t * 2) as usize, b0 as u8);
-            v.write8(vrTexture, (0x3201 + t * 2) as usize, b1 as u8);
+            v.write8(VramRegion::Texture, (0x3200 + t * 2) as usize, b0 as u8);
+            v.write8(VramRegion::Texture, (0x3201 + t * 2) as usize, b1 as u8);
         }
         for (i, c) in [rgb15(31, 31, 31), rgb15(31, 0, 0), rgb15(0, 31, 0), rgb15(0, 0, 31)].iter().enumerate() {
-            v.write16(vrTexPal, (0x08 + i as isize * 2) as usize, *c as u16);
+            v.write16(VramRegion::TexPal, (0x08 + i as isize * 2) as usize, *c as u16);
         }
         // 256-colour 8x8 at 0x3300, palette at 0x200: index = t*8+s, grey ramp
         for i in 0..=63isize {
-            v.write8(vrTexture, (0x3300 + i) as usize, i as u8);
+            v.write8(VramRegion::Texture, (0x3300 + i) as usize, i as u8);
         }
         for i in 0..=63isize {
-            v.write16(vrTexPal, (0x200 + i * 2) as usize, rgb15(i >> 1, i >> 1, i >> 1) as u16);
+            v.write16(VramRegion::TexPal, (0x200 + i * 2) as usize, rgb15(i >> 1, i >> 1, i >> 1) as u16);
         }
         for i in 0..=31isize {
-            v.write16(vrTexPal, (0x20 + i * 2) as usize, rgb15(31, i, 31 - i) as u16); // A3I5/A5I3 pal
+            v.write16(VramRegion::TexPal, (0x20 + i * 2) as usize, rgb15(31, i, 31 - i) as u16); // A3I5/A5I3 pal
         }
     }
     setup(&mut g, 31);
@@ -1065,7 +1069,7 @@ fn scene_timing() {
     println!("command timing (GBATEK cycles), FIFO stall, swap");
     let mut g = new_g3(vram::new_vram(), IrqCtl::default());
     // g.sched = sc
-    g.sched = sched::new_nds_scheduler();
+    g.sched = NdsScheduler::new();
     g.timed = true;
     g.sched.now = 1000;
     // BOX_TEST: 103 bus cycles = 206 master; GXSTAT.0/27 until then
@@ -1272,8 +1276,8 @@ fn file_exists(path: &str) -> bool {
 
 /// A machine runs timed (Nim: the machine's Gpu3d has its scheduler).
 fn load_machine(path: &str) -> Box<Nds> {
-    sched_nil.with(|c| c.set(false));
-    let mut n = nds::load_nds(path, "", nbDirect);
+    SCHED_NIL.with(|c| c.set(false));
+    let mut n = nds::load_nds(path, "", NdsBoot::Direct);
     n.gpu3d.set_raster_threads(raster_threads());
     n
 }

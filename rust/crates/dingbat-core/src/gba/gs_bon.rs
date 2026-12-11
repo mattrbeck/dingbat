@@ -632,7 +632,7 @@ impl Gba {
             g.out_delay_w += 1;
         }
         #[cfg(feature = "mp2kwav")]
-        mp2kWavCapture.with(|c| {
+        MP2K_WAV_CAPTURE.with(|c| {
             let mut c = c.borrow_mut();
             c.push(eoutl);
             c.push(eoutr);

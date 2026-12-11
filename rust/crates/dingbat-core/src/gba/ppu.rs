@@ -80,10 +80,10 @@ impl Gba {
         const ENTRY_LINE: u16 = 126;
         const PIPELINE_REFILL: isize = 14;
         const ENTRY_LINE_POS: isize = 841 - PIPELINE_REFILL;
-        self.scheduler.clear(etPPUStartHBlank);
+        self.scheduler.clear(EventType::PpuStartHBlank);
         self.ppu.vcount = ENTRY_LINE;
         self.ppu.line_start_cycle = self.scheduler.cycles as i64 - ENTRY_LINE_POS as i64;
-        self.scheduler.schedule(960 - ENTRY_LINE_POS, etPPUStartHBlank);
+        self.scheduler.schedule(960 - ENTRY_LINE_POS, EventType::PpuStartHBlank);
     }
 }
 
@@ -158,7 +158,7 @@ impl Gba {
     }
 
     pub fn start_line(&mut self) {
-        self.scheduler.schedule(960, etPPUStartHBlank);
+        self.scheduler.schedule(960, EventType::PpuStartHBlank);
     }
 }
 
@@ -192,8 +192,8 @@ impl Gba {
                 self.bus.fetch_key = 0xFFFFFFFFu32;
             }
         }
-        self.scheduler.schedule(272, etPPUEndHBlank);
-        self.scheduler.schedule(HBLANK_FLAG_DELAY, etPPUSetHBlankFlag);
+        self.scheduler.schedule(272, EventType::PpuEndHBlank);
+        self.scheduler.schedule(HBLANK_FLAG_DELAY, EventType::PpuSetHBlankFlag);
         if IRQ_LAST_WAITS {
             if self.ppu.dispstat.hblank_irq_enable() {
                 self.window_ahead(HBLANK_FLAG_DELAY);
@@ -218,7 +218,7 @@ impl Gba {
     pub fn set_hblank_flag(&mut self) {
         self.ppu.dispstat.set_hblank(true);
         if self.ppu.vcount < 160 {
-            self.scheduler.schedule(HBLANK_DMA_REQUEST_DELAY, etHDMARequest);
+            self.scheduler.schedule(HBLANK_DMA_REQUEST_DELAY, EventType::HdmaRequest);
         }
         if self.ppu.dispstat.hblank_irq_enable() {
             self.interrupts.reg_if.set_hblank(true);
@@ -227,7 +227,7 @@ impl Gba {
     }
 
     pub fn end_hblank(&mut self) {
-        self.scheduler.schedule(0, etPPUStartLine);
+        self.scheduler.schedule(0, EventType::PpuStartLine);
         self.ppu.dispstat.set_hblank(false);
         self.ppu.vcount = (self.ppu.vcount + 1) % 228;
         self.latch_line_start();
@@ -249,7 +249,7 @@ impl Gba {
         } else if self.ppu.vcount == 160 {
             self.ppu.dispstat.set_vblank(true);
             if VBLANK_DMA_REQUEST_DELAY > 0 {
-                self.scheduler.schedule(VBLANK_DMA_REQUEST_DELAY, etVDMARequest);
+                self.scheduler.schedule(VBLANK_DMA_REQUEST_DELAY, EventType::VdmaRequest);
             } else {
                 self.trigger_vdma();
             }
@@ -792,11 +792,8 @@ impl Gba {
 }
 
 nim_enum! {
-    #[allow(non_camel_case_types)] // variant names other crates use
-    pub enum WinCover { wcEmpty, wcPartial, wcFull }
+    pub enum WinCover { Empty, Partial, Full }
 }
-pub use WinCover::*;
-
 #[inline]
 pub fn window_cover(winh: WINH) -> WinCover {
     let x1 = winh.x1();
@@ -804,20 +801,20 @@ pub fn window_cover(winh: WINH) -> WinCover {
     let a = core::cmp::min(x2, 240);
     if x1 <= x2 {
         if x1 == 0 && a == 240 {
-            wcFull
+            WinCover::Full
         } else if x1 >= a {
-            wcEmpty
+            WinCover::Empty
         } else {
-            wcPartial
+            WinCover::Partial
         }
     } else {
         let b = core::cmp::min(x1, 240);
         if a >= b {
-            wcFull
+            WinCover::Full
         } else if a == 0 && b == 240 {
-            wcEmpty
+            WinCover::Empty
         } else {
-            wcPartial
+            WinCover::Partial
         }
     }
 }
@@ -859,26 +856,26 @@ impl Gba {
             let bits = self.ppu.winin.window_1_enable_bits() & dbg_mask;
             let eff = self.ppu.winin.window_1_color_special_effect();
             match window_cover(self.ppu.win1h) {
-                wcFull => {
+                WinCover::Full => {
                     uni = true;
                     *ubits = bits;
                     *ueff = eff;
                 }
-                wcPartial => uni = uni && bits == *ubits && eff == *ueff,
-                wcEmpty => {}
+                WinCover::Partial => uni = uni && bits == *ubits && eff == *ueff,
+                WinCover::Empty => {}
             }
         }
         if win0_on {
             let bits = self.ppu.winin.window_0_enable_bits() & dbg_mask;
             let eff = self.ppu.winin.window_0_color_special_effect();
             match window_cover(self.ppu.win0h) {
-                wcFull => {
+                WinCover::Full => {
                     uni = true;
                     *ubits = bits;
                     *ueff = eff;
                 }
-                wcPartial => uni = uni && bits == *ubits && eff == *ueff,
-                wcEmpty => {}
+                WinCover::Partial => uni = uni && bits == *ubits && eff == *ueff,
+                WinCover::Empty => {}
             }
         }
         uni

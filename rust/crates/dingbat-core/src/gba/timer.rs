@@ -3,7 +3,8 @@
 use super::*;
 
 pub const TIMER_PERIODS: [isize; 4] = [1, 64, 256, 1024];
-pub const TIMER_EVENT_TYPES: [EventType; 4] = [etTimer0, etTimer1, etTimer2, etTimer3];
+pub const TIMER_EVENT_TYPES: [EventType; 4] =
+    [EventType::Timer0, EventType::Timer1, EventType::Timer2, EventType::Timer3];
 // Counting starts 2 cycles after the enable write.
 pub const TIMER_START_DELAY: isize = 2;
 knob!(TIMER_STOP_DELAY: isize = 1);

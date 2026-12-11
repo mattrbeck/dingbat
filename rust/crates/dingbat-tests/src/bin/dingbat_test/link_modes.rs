@@ -242,12 +242,12 @@ pub fn rewind_test(rom_path: &str, bios_path: &str) -> i32 {
         let is_hle = bios_path == "hle" || bios_path == "";
         let actual_bios = if is_hle { "" } else { bios_path };
         let mut emu = ok_or_die(gbacore::new_gba(actual_bios, rom_path, false, is_hle, false));
-        emu.test_output = Some(Box::new(new_test_output()));
+        emu.test_output = Some(Box::new(TestOutput::default()));
         ok_or_die(emu.post_init());
         drive!(emu, gbacore)
     } else {
         let mut emu = ok_or_die(gbcore::new_gb("", rom_path, true, false, false, false));
-        emu.test_output = Some(Box::new(new_test_output()));
+        emu.test_output = Some(Box::new(TestOutput::default()));
         emu.post_init();
         drive!(emu, gbcore)
     }

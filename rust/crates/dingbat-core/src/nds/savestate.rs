@@ -114,7 +114,7 @@ pub const GPU_SKIP: &[&str] = &[
     "engine_a",
     "engine_b",
     "gpu3d",
-    "mmem_req",
+    "MMEM_REQ",
     "mmem_ctx",
     // HD 3D: the frontend's setting and its pictures (docs/nds/hd3d.md)
     "hd",
@@ -498,7 +498,7 @@ pub struct Io<'a> {
 }
 
 fn truncated() -> StateError {
-    state_error_kind("truncated DS state data", srkTruncated)
+    state_error_kind("truncated DS state data", StateRejectKind::Truncated)
 }
 
 impl<'a> Io<'a> {
@@ -2142,7 +2142,7 @@ pub fn check_preamble(l: &mut Io, n: &mut Nds) -> Res {
         if k < 0 {
             return Err(state_error_kind(
                 "DS state was made by a build whose DS state layout differs from this one's",
-                srkIncompatible,
+                StateRejectKind::Incompatible,
             ));
         }
         for (name, _) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
@@ -2159,20 +2159,20 @@ pub fn check_preamble(l: &mut Io, n: &mut Nds) -> Res {
                     name,
                     if hle { "HLE" } else { "real" }
                 ),
-                srkIncompatible,
+                StateRejectKind::Incompatible,
             ));
         }
         if w[if arm9 { 3 } else { 4 }] != n.bios_identity(arm9) {
             return Err(state_error_kind(
                 &format!("DS state was made with a different {name} BIOS image"),
-                srkIncompatible,
+                StateRejectKind::Incompatible,
             ));
         }
     }
     if w[5] != n.slot2.kind().ord() as u32 || w[6] != n.slot2_identity() {
         return Err(state_error_kind(
             "DS state was made with something else in the GBA slot (insert the same cart or pak first)",
-            srkIncompatible,
+            StateRejectKind::Incompatible,
         ));
     }
     Ok(())
@@ -2533,7 +2533,7 @@ impl Nds {
             if s2.save_type == stEEPROM {
                 check_one_of(s2.save.len() as isize, &[0x200, 0x2000], "slot2.save")?;
             } else {
-                check_one_of(s2.save.len() as isize, &[storage_bytes(s2.save_type)], "slot2.save")?;
+                check_one_of(s2.save.len() as isize, &[storage_bytes(s2.save_type) as isize], "slot2.save")?;
             }
             if [stFLASH, stFLASH512, stFLASH1M].contains(&s2.save_type) {
                 check_range(s2.flash_bank as isize, 0, s2.save.len() as isize / 0x10000 - 1, "slot2.flash_bank")?;
@@ -2608,17 +2608,15 @@ impl Nds {
         if thumbnail {
             let thumb = self.thumbnail();
             make_state_bytes(
-                ckNDS,
+                CoreKind::Nds,
                 rom_id,
                 self.cart.rom.len() as u32,
                 &payload,
-                &thumb,
-                THUMB_W as u16,
-                THUMB_H as u16,
+                (&thumb, THUMB_W as u16, THUMB_H as u16),
                 WholeRom::default(),
             )
         } else {
-            make_state_bytes_plain(ckNDS, rom_id, self.cart.rom.len() as u32, &payload, WholeRom::default())
+            make_state_bytes_plain(CoreKind::Nds, rom_id, self.cart.rom.len() as u32, &payload, WholeRom::default())
         }
     }
 
@@ -2630,8 +2628,15 @@ impl Nds {
     /// A DS state image (plain or packed) made for this game. Never fails.
     pub fn state_is_for(&self, data: &[u8]) -> bool {
         // state_names_rom's Err needs a known whole-ROM identity; none here.
-        state_names_rom(data, ckNDS, rom_identity(&self.cart.rom), self.cart.rom.len() as u32, &[], WholeRom::default())
-            .unwrap_or(false)
+        state_names_rom(
+            data,
+            CoreKind::Nds,
+            rom_identity(&self.cart.rom),
+            self.cart.rom.len() as u32,
+            &[],
+            WholeRom::default(),
+        )
+        .unwrap_or(false)
     }
 
     /// Apply a payload; on any refusal put the machine back as it was.
@@ -2641,15 +2646,15 @@ impl Nds {
         let dirty2 = self.slot2.slot2_save_dirty();
         match self.apply_new(payload, true) {
             Ok(()) => {
-                set_last_state_reject_kind(srkNone);
+                set_last_state_reject_kind(StateRejectKind::None);
                 true
             }
             Err(e) => {
                 // Nim also catches a Defect (an index out of range); a Rust
                 // panic aborts.
                 set_last_state_error(&e.msg);
-                if last_state_reject_kind() == srkNone {
-                    set_last_state_reject_kind(srkCorrupt);
+                if last_state_reject_kind() == StateRejectKind::None {
+                    set_last_state_reject_kind(StateRejectKind::Corrupt);
                 }
                 let kind = last_state_reject_kind();
                 restore_backup(|| self.apply_payload(&before));
@@ -2666,11 +2671,11 @@ impl Nds {
     /// and every range guard still apply, and a refusal leaves the machine
     /// untouched.
     pub fn load_state_payload(&mut self, payload: &[u8]) -> bool {
-        set_last_state_reject_kind(srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         set_last_state_error("");
         if payload.is_empty() {
             set_last_state_error("empty DS state payload");
-            set_last_state_reject_kind(srkTruncated);
+            set_last_state_reject_kind(StateRejectKind::Truncated);
             return false;
         }
         self.apply_checked(payload)
@@ -2681,7 +2686,7 @@ impl Nds {
     /// part-applied) only if it is refused anyway. `as_new` = false keeps the
     /// save chips' dirty flags and HD 3D's history.
     pub fn load_own_payload(&mut self, payload: &[u8], as_new: bool) -> bool {
-        set_last_state_reject_kind(srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         set_last_state_error("");
         if payload.is_empty() {
             return false;
@@ -2690,7 +2695,7 @@ impl Nds {
         let dirty2 = self.slot2.slot2_save_dirty();
         if let Err(e) = self.apply_new(payload, as_new) {
             set_last_state_error(&e.msg);
-            set_last_state_reject_kind(srkCorrupt);
+            set_last_state_reject_kind(StateRejectKind::Corrupt);
             return false;
         }
         if !as_new {
@@ -2704,13 +2709,13 @@ impl Nds {
     /// the machine untouched; `last_state_reject_kind` says why and
     /// `last_state_error` gives the detail.
     pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
-        set_last_state_reject_kind(srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         set_last_state_error("");
         let parsed = (|| -> Result<Vec<u8>, StateError> {
             let img = unpack_state(data)?;
             let sp = parse_state_payload(
                 &img,
-                ckNDS,
+                CoreKind::Nds,
                 rom_identity(&self.cart.rom),
                 self.cart.rom.len() as u32,
                 "DS state",
@@ -2721,7 +2726,7 @@ impl Nds {
                 // no older DS revision exists to migrate from yet
                 return Err(state_error_kind(
                     &format!("DS state payload revision {} is not this build's ({})", sp.rev, NDS_PAYLOAD_VERSION),
-                    srkIncompatible,
+                    StateRejectKind::Incompatible,
                 ));
             }
             if sp.payload.is_empty() {
@@ -2858,7 +2863,7 @@ mod tests {
     #[test]
     fn machine_round_trips() {
         let mut n = Box::new(Nds::default());
-        n.wifi = wifi::new_wifi();
+        n.wifi = Wifi::new();
         n.sched.events.push(Pending { at: 5, kind: evWifi });
         n.gpu3d.polys.push(Polygon { first: 0, count: 3, ..Polygon::default() });
         n.gpu3d.verts = vec![Vertex { x: 0x1234_5678, ..Vertex::default() }; 3];

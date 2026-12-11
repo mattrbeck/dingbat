@@ -31,3 +31,6 @@ biosdrvtrace = []
 mp2kwav = []
 # Mirrors Nim's -d:gbLinkTrace: the per-transfer hook in gb/link.rs.
 gbLinkTrace = []
+# Mirrors Nim's -d:gsbon: the Camelot "Bon" sound-driver HLE (gba/gs_bon.rs).
+# Off by default, as in Nim: its shadow mixer frame-quantizes note attacks.
+gsbon = []

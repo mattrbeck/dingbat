@@ -29,29 +29,31 @@ impl Cart {
 
     pub fn set_key1_table(&mut self, table: Vec<u8>) {
         self.key1_table = table;
-        if self.key1_table.len() == cartcrypt::KEY1_TABLE_SIZE as usize && self.rom.len() >= 0x10 {
+        if self.key1_table.len() == cartcrypt::KEY1_TABLE_SIZE && self.rom.len() >= 0x10 {
             self.key1 = cartcrypt::init_key1(&self.key1_table, cartcrypt::gamecode(&self.rom), 2, 8);
         }
         self.secure = cartcrypt::card_secure_area(&self.rom, &self.key1_table);
     }
 }
 
-pub fn new_cart(rom: Vec<u8>) -> Cart {
-    let size = rom.len();
-    let ir = size > 0x0C && rom[0x0C] == b'I';
-    let sel = if size > 0x13 { rom[0x13] } else { 0u8 };
-    let mut result =
-        Cart { rom, chip_id: chip_id_for(size, ir), backup: backup::new_backup(), mode: cmMain, ..Default::default() };
-    if size == 0 {
-        result.chip_id = 0xFFFF_FFFFu32;
+impl Cart {
+    pub fn new(rom: Vec<u8>) -> Self {
+        let size = rom.len();
+        let ir = size > 0x0C && rom[0x0C] == b'I';
+        let sel = if size > 0x13 { rom[0x13] } else { 0u8 };
+        let mut result =
+            Cart { rom, chip_id: chip_id_for(size, ir), backup: Backup::new(), mode: cmMain, ..Default::default() };
+        if size == 0 {
+            result.chip_id = 0xFFFF_FFFFu32;
+        }
+        result.backup.ir = ir;
+        if size > 0x0E && result.rom[0x0C] == b'A' && result.rom[0x0D] == b'R' && result.rom[0x0E] == b'F' {
+            result.backup.force_kind(bkEeprom);
+        }
+        result.set_key1_table(Vec::new());
+        result.sync_key2(cartcrypt::card_seed0(0, sel));
+        result
     }
-    result.backup.ir = ir;
-    if size > 0x0E && result.rom[0x0C] == b'A' && result.rom[0x0D] == b'R' && result.rom[0x0E] == b'F' {
-        result.backup.force_kind(bkEeprom);
-    }
-    result.set_key1_table(Vec::new());
-    result.sync_key2(cartcrypt::card_seed0(0, sel));
-    result
 }
 
 impl Cart {

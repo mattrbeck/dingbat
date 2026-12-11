@@ -18,16 +18,18 @@ pub const PLATE_X: i64 = 400;
 pub const PLATE_Y: i64 = 400;
 pub const R_TOUCH: i64 = 1000;
 
-pub fn new_spi(firmware: Vec<u8>) -> Spi {
-    let mut result = Spi { firmware, selected: -1, pm_index: -1, ..Spi::default() };
-    result.pm_ctrl = 0x0D; // sound amp, both backlights
-    if result.firmware.len() < 256 * 1024 {
-        result.firmware.resize(256 * 1024, 0);
+impl Spi {
+    pub fn new(firmware: Vec<u8>) -> Self {
+        let mut result = Spi { firmware, selected: -1, pm_index: -1, ..Spi::default() };
+        result.pm_ctrl = 0x0D; // sound amp, both backlights
+        if result.firmware.len() < 256 * 1024 {
+            result.firmware.resize(256 * 1024, 0);
+        }
+        // Firmware header 0x1D, console type: 20h DS-Lite, 63h iQue DS-Lite, 57h DSi.
+        result.pm_lite = [0x20u8, 0x63, 0x57].contains(&result.firmware[0x1D]);
+        result.mic = mic::new_mic();
+        result
     }
-    // Firmware header 0x1D, console type: 20h DS-Lite, 63h iQue DS-Lite, 57h DSi.
-    result.pm_lite = [0x20u8, 0x63, 0x57].contains(&result.firmware[0x1D]);
-    result.mic = mic::new_mic();
-    result
 }
 
 impl Spi {

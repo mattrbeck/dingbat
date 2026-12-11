@@ -104,9 +104,9 @@ fn run(idle: isize, cgb: bool) {
     // one the enable fell in.
     let mut enabled = false;
     for f in 1..=6 {
-        let before = gb_total_dots.get();
+        let before = GB_TOTAL_DOTS.get();
         emu.step_frame();
-        let gap = (gb_total_dots.get() - before) as isize;
+        let gap = (GB_TOTAL_DOTS.get() - before) as isize;
         let dev = gap - FRAME;
         if dev > worst_long.get() {
             worst_long.set(dev);

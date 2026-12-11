@@ -2,8 +2,8 @@
 
 use crate::nds::*;
 
-pub const KEY1_TABLE_OFFSET: isize = 0x30;
-pub const KEY1_TABLE_SIZE: isize = 0x1048;
+pub const KEY1_TABLE_OFFSET: usize = 0x30;
+pub const KEY1_TABLE_SIZE: usize = 0x1048;
 pub const KEY2_MASK: u64 = (1u64 << 39) - 1;
 pub const KEY2_SEED1: u64 = 0x5C879B9B05u64;
 pub const KEY2_PRE_SEED0: u64 = 0x58C56DE0E8u64;
@@ -16,8 +16,8 @@ pub const SECURE_DESTROYED: u32 = 0xE7FFDEFFu32;
 
 /// The KEY1 table in a BIOS7 dump; empty when the dump is short or blanked.
 pub fn key1_table_from_bios7(bios7: &[u8]) -> Vec<u8> {
-    let at = KEY1_TABLE_OFFSET as usize;
-    match bios7.get(at..at + KEY1_TABLE_SIZE as usize) {
+    let at = KEY1_TABLE_OFFSET;
+    match bios7.get(at..at + KEY1_TABLE_SIZE) {
         Some(t) if t.iter().any(|&b| b != 0) => t.to_vec(),
         _ => Vec::new(),
     }
@@ -81,7 +81,7 @@ impl Key1 {
 }
 
 pub fn init_key1(table: &[u8], idcode: u32, level: u32, modulo: usize) -> Key1 {
-    assert!(table.len() as isize == KEY1_TABLE_SIZE);
+    assert!(table.len() == KEY1_TABLE_SIZE);
     let mut result = Key1::default();
     for (w, b) in result.buf.iter_mut().zip(table.chunks_exact(4)) {
         *w = rd32le(b, 0);
@@ -163,35 +163,35 @@ pub fn id_is(area: &[u8]) -> bool {
 
 pub fn secure_area_form(rom: &[u8], table: &[u8]) -> SecureAreaForm {
     if !has_secure_area(rom) {
-        return saNone;
+        return SecureAreaForm::None;
     }
     if id_is(&rom[0x4000..=0x4007]) {
-        return saDecrypted;
+        return SecureAreaForm::Decrypted;
     }
     if rd32le(rom, 0x4000) == SECURE_DESTROYED && rd32le(rom, 0x4004) == SECURE_DESTROYED {
-        return saDestroyed;
+        return SecureAreaForm::Destroyed;
     }
-    if table.len() as isize == KEY1_TABLE_SIZE {
+    if table.len() == KEY1_TABLE_SIZE {
         let mut first = rom[0x4000..=0x4007].to_vec();
         let k2 = init_key1(table, gamecode(rom), 2, 8);
         k2.crypt_block(&mut first, 0, false);
         let k3 = init_key1(table, gamecode(rom), 3, 8);
         k3.crypt_block(&mut first, 0, false);
         if id_is(&first) {
-            return saEncrypted;
+            return SecureAreaForm::Encrypted;
         }
     }
-    saUnknown
+    SecureAreaForm::Unknown
 }
 
 pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
-    if table.len() as isize != KEY1_TABLE_SIZE {
+    if table.len() != KEY1_TABLE_SIZE {
         return Vec::new();
     }
     let mut result = vec![0xFFu8; 0x4000];
     let have = rom.len().clamp(0x4000, 0x8000) - 0x4000;
     result[..have].copy_from_slice(&rom[0x4000..0x4000 + have]);
-    if matches!(secure_area_form(rom, table), saDecrypted | saDestroyed) {
+    if matches!(secure_area_form(rom, table), SecureAreaForm::Decrypted | SecureAreaForm::Destroyed) {
         result[..8].copy_from_slice(SECURE_AREA_ID);
         encrypt_secure_area(table, gamecode(rom), &mut result);
     }
@@ -200,19 +200,19 @@ pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
 
 pub fn boot_secure_area(rom: &[u8], table: &[u8], area: &mut [u8]) -> bool {
     match secure_area_form(rom, table) {
-        saEncrypted => {
+        SecureAreaForm::Encrypted => {
             decrypt_secure_area(table, gamecode(rom), area);
             wr32le(area, 0, SECURE_DESTROYED);
             wr32le(area, 4, SECURE_DESTROYED);
             true
         }
-        saDecrypted => {
+        SecureAreaForm::Decrypted => {
             wr32le(area, 0, SECURE_DESTROYED);
             wr32le(area, 4, SECURE_DESTROYED);
             true
         }
-        saDestroyed => true,
-        saNone | saUnknown => false,
+        SecureAreaForm::Destroyed => true,
+        SecureAreaForm::None | SecureAreaForm::Unknown => false,
     }
 }
 

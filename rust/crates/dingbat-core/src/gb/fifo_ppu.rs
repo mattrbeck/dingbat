@@ -312,7 +312,9 @@ impl Gb {
         if OAMDMA_FREEZE_BUS == 0 {
             false
         } else {
-            self.memory.dma_busy && self.cpu.halted && !matches!(self.boot_model, bmCgb0 | bmCgbABCDE | bmAgb)
+            self.memory.dma_busy
+                && self.cpu.halted
+                && !matches!(self.boot_model, GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb)
         }
     }
 
@@ -1322,7 +1324,7 @@ impl Gb {
         #[cfg(feature = "test_harness")]
         {
             let x = front - back;
-            if gb_race_on.get()
+            if GB_RACE_ON.get()
                 && x >= 0
                 && x >= self.ppu.lx - (MIX_HOLD as i32)
                 && x >= run
@@ -1332,8 +1334,8 @@ impl Gb {
                 let i = (GB_WIDTH as i32) * (self.ppu.ly as i32) + x;
                 let clean_old = self.ppu.framebuffer[i as usize];
                 let clean_new = self.ppu.framebuffer[i as usize];
-                gb_race_px.with_borrow_mut(|v| v.push(GbRacePx { idx: i, clean_old, clean_new }));
-                gb_race_open.set(true);
+                GB_RACE_PX.with_borrow_mut(|v| v.push(GbRacePx { idx: i, clean_old, clean_new }));
+                GB_RACE_OPEN.set(true);
             }
         }
         self.fifo_recompose_span(front, back, core::cmp::min(top, front - back), run);
@@ -1342,19 +1344,19 @@ impl Gb {
 
     #[cfg(feature = "test_harness")]
     pub fn fifo_race_close(&mut self) {
-        if !gb_race_open.get() {
+        if !GB_RACE_OPEN.get() {
             return;
         }
-        gb_race_open.set(false);
-        // Nim's `r = addr gb_race_px[^1]`: the last entry, read then written.
-        let r_idx = gb_race_px.with_borrow(|v| v[v.len() - 1].idx);
+        GB_RACE_OPEN.set(false);
+        // Nim's `r = addr GB_RACE_PX[^1]`: the last entry, read then written.
+        let r_idx = GB_RACE_PX.with_borrow(|v| v[v.len() - 1].idx);
         let x = r_idx - (GB_WIDTH as i32) * (self.ppu.ly as i32);
         if x < 0 || x >= (GB_WIDTH as i32) {
             return;
         }
         let h = self.ppu.mix[(x & ((MIX_HOLD as i32) - 1)) as usize];
         let c = self.fifo_mix(h.bg, h.sp, x);
-        gb_race_px.with_borrow_mut(|v| {
+        GB_RACE_PX.with_borrow_mut(|v| {
             let n = v.len();
             v[n - 1].clean_new = c;
         });

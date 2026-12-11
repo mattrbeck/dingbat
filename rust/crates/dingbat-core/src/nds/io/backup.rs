@@ -6,8 +6,10 @@ pub const KB: usize = 1024;
 pub const FLASH_SIZES: [usize; 4] = [256 * KB, 512 * KB, 1024 * KB, 8192 * KB];
 pub const FOOTER_MARK: &[u8] = b"|<--Snip above here to create a raw sav by excluding this ";
 
-pub fn new_backup() -> Backup {
-    Backup { kind: bkAuto, detected: true, ..Default::default() }
+impl Backup {
+    pub fn new() -> Self {
+        Backup { kind: bkAuto, detected: true, ..Default::default() }
+    }
 }
 
 pub fn addr_bytes(k: BackupKind) -> isize {

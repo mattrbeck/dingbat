@@ -79,7 +79,7 @@ pub fn firmware_with_mac(fw: &[u8], mac: [u8; 6]) -> Vec<u8> {
 }
 
 pub fn new_air_link(machines: Vec<Box<Nds>>) -> AirLink {
-    let mut result = AirLink { machines, air: Arc::new(Mutex::new(wifi::new_air())), now: 0 };
+    let mut result = AirLink { machines, air: Arc::new(Mutex::new(Air::default())), now: 0 };
     for m in result.machines.iter() {
         result.now = result.now.max(m.sched.now);
     }

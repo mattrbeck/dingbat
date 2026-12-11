@@ -57,7 +57,7 @@ impl Gba {
 
     pub fn window_close_event(&mut self) {
         self.interrupts.win_close_at = CycleCount::MAX;
-        if !self.scheduler.has_event(etInterrupts) {
+        if !self.scheduler.has_event(EventType::Interrupts) {
             if WL_QUIET_EVENTS {
                 if (self.bus.sync_bits & 8) != 0 {
                     self.wl_unsafe = true;
@@ -79,9 +79,9 @@ impl Gba {
                 let at = self.scheduler.cycles + (raise_in - IRQ_WINDOW_LEAD) as CycleCount;
                 if at < self.interrupts.win_open_at {
                     if self.interrupts.win_open_at != CycleCount::MAX {
-                        self.scheduler.clear(etIrqWindowOpen);
+                        self.scheduler.clear(EventType::IrqWindowOpen);
                     }
-                    self.scheduler.schedule(raise_in - IRQ_WINDOW_LEAD, etIrqWindowOpen);
+                    self.scheduler.schedule(raise_in - IRQ_WINDOW_LEAD, EventType::IrqWindowOpen);
                     self.interrupts.win_open_at = at;
                 }
             }
@@ -89,9 +89,9 @@ impl Gba {
             let close_at = self.scheduler.cycles + (raise_in + 2 * IRQ_WINDOW_LEAD) as CycleCount;
             if self.interrupts.win_close_at == CycleCount::MAX || close_at > self.interrupts.win_close_at {
                 if self.interrupts.win_close_at != CycleCount::MAX {
-                    self.scheduler.clear(etIrqWindowClose);
+                    self.scheduler.clear(EventType::IrqWindowClose);
                 }
-                self.scheduler.schedule(raise_in + 2 * IRQ_WINDOW_LEAD, etIrqWindowClose);
+                self.scheduler.schedule(raise_in + 2 * IRQ_WINDOW_LEAD, EventType::IrqWindowClose);
                 self.interrupts.win_close_at = close_at;
             }
         }
@@ -105,7 +105,7 @@ knob!(IRQ_LINE_KEEPS_STAMP: bool = true);
 impl Gba {
     pub fn timer_raise_due(&self) -> CycleCount {
         let mut result = CycleCount::MAX;
-        const KINDS: [EventType; 4] = [etTimer0, etTimer1, etTimer2, etTimer3];
+        const KINDS: [EventType; 4] = [EventType::Timer0, EventType::Timer1, EventType::Timer2, EventType::Timer3];
         for n in 0..4usize {
             let c = self.timer.tmcnt[n];
             if c.enable() && c.irq_enable() && !c.cascade() {
@@ -116,7 +116,7 @@ impl Gba {
     }
 
     pub fn window_after_check(&mut self) {
-        if self.scheduler.has_event(etInterrupts) {
+        if self.scheduler.has_event(EventType::Interrupts) {
             return;
         }
         if IRQ_WINDOW_KEEP {
@@ -140,11 +140,11 @@ impl Gba {
     /// Nim default: `delay = 0`.
     pub fn schedule_interrupt_check(&mut self, delay: isize) {
         self.window_open();
-        self.scheduler.schedule(delay, etInterrupts);
+        self.scheduler.schedule(delay, EventType::Interrupts);
     }
 
     pub fn schedule_raise_check(&mut self, was_set: bool, delay: isize) {
-        if was_set && self.scheduler.pending_at(etInterrupts) <= self.scheduler.cycles + delay as CycleCount {
+        if was_set && self.scheduler.pending_at(EventType::Interrupts) <= self.scheduler.cycles + delay as CycleCount {
             return;
         }
         self.schedule_interrupt_check(delay);
@@ -223,7 +223,7 @@ impl Gba {
             let new_from = core::cmp::min(self.interrupts.stall_to, self.interrupts.stall_from + ran as CycleCount);
             if self.interrupts.stall_pushed {
                 // A recognition the burst pushed back gets those cycles back
-                self.scheduler.advance_pending(etInterrupts, now, ran as CycleCount);
+                self.scheduler.advance_pending(EventType::Interrupts, now, ran as CycleCount);
                 if self.interrupts.pipe_raised != 0 && self.interrupts.pipe_due > now {
                     self.interrupts.pipe_due = core::cmp::max(now + 1, self.interrupts.pipe_due - ran as CycleCount);
                 }
@@ -239,7 +239,7 @@ impl Gba {
                 };
                 if due < self.interrupts.pipe_due {
                     let by = self.interrupts.pipe_due - due;
-                    self.scheduler.advance_pending(etInterrupts, now - 1, by);
+                    self.scheduler.advance_pending(EventType::Interrupts, now - 1, by);
                     self.interrupts.pipe_due = core::cmp::max(now, due);
                 }
             }

@@ -216,13 +216,13 @@ fn main() {
     let rom_name = rom_path.rsplit('/').next().unwrap_or("").to_string();
 
     let mut emu = new_gba("", &rom_path, false, true, false).expect("new_gba");
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     emu.post_init().expect("post_init");
     emu.mp2k_hle = env("DINGBAT_NOHLE") != "1";
     // post_init emits a sample with the HLE still off, which the real-stream
     // capture keeps: without this the two captures sit one sample apart.
-    realDmaCapture.with(|c| c.borrow_mut().clear());
-    mp2kWavCapture.with(|c| c.borrow_mut().clear());
+    REAL_DMA_CAPTURE.with(|c| c.borrow_mut().clear());
+    MP2K_WAV_CAPTURE.with(|c| c.borrow_mut().clear());
 
     // Every m4a/MP2K build embeds ID_NUMBER 0x68736D53 in a literal pool
     let mut rom_magic = false;
@@ -306,8 +306,8 @@ fn main() {
     }
     let wall = wall_since(t0);
 
-    let hle = mp2kWavCapture.with(|c| c.borrow().clone());
-    let real = realDmaCapture.with(|c| c.borrow().clone());
+    let hle = MP2K_WAV_CAPTURE.with(|c| c.borrow().clone());
+    let real = REAL_DMA_CAPTURE.with(|c| c.borrow().clone());
     let hr = rms(&hle);
     let rr = rms(&real);
     let wav = env("DINGBAT_SWEEP_WAV");
@@ -318,9 +318,9 @@ fn main() {
     let pd = env("DINGBAT_PASSDUMP");
     if pd.len() > 0 {
         let mut f = std::io::BufWriter::new(std::fs::File::create(&pd).unwrap());
-        let placed = dbgPassPlaced.with(|v| v.borrow().clone());
-        let realp = dbgPassReal.with(|v| v.borrow().clone());
-        let info = dbgPassInfo.with(|v| v.borrow().clone());
+        let placed = DBG_PASS_PLACED.with(|v| v.borrow().clone());
+        let realp = DBG_PASS_REAL.with(|v| v.borrow().clone());
+        let info = DBG_PASS_INFO.with(|v| v.borrow().clone());
         for i in 0..placed.len() {
             writeln!(f, "{} {} {} {} {}", i, placed[i], realp[i][0], realp[i][1], info[i]).unwrap();
         }
@@ -342,7 +342,7 @@ fn main() {
         ("replaced", jint(m.dbg_replaced)),
         ("place_steps", jint(m.dbg_steps)),
         ("seq_late", jint(m.seq_late)),
-        ("retrig", jint(dbgRetrigCount.get())),
+        ("retrig", jint(DBG_RETRIG_COUNT.get())),
         ("mono", jint(m.mono_mode as isize)),
         ("foreign", jbool(m.fifo_foreign)),
         ("reverb", jint(m.dbg_reverb)),
@@ -359,9 +359,9 @@ fn main() {
         ("lat_avg", jint(m.lat_avg as isize)),
         ("fifo_err", jfloat(m.fifo_err_avg as f64)),
         ("fifo_target", jint(m.fifo_target)),
-        ("start_honoured", jint(dbgStartHonoured.get())),
-        ("start_ignored", jint(dbgStartIgnored.get())),
-        ("start_unclear", jint(dbgStartUnclear.get())),
+        ("start_honoured", jint(DBG_START_HONOURED.get())),
+        ("start_ignored", jint(DBG_START_IGNORED.get())),
+        ("start_unclear", jint(DBG_START_UNCLEAR.get())),
         ("hle_n", jint(hle.len())),
         ("real_n", jint(real.len())),
         ("overlay_trig", jint(m.dbg_overlay_triggers)),

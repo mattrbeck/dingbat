@@ -16,9 +16,9 @@ use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::input;
 use dingbat_core::nds::mic;
 use dingbat_core::nds::nds::new_nds;
-use dingbat_core::nds::rtc::{self, TICK_HZ, new_rtc};
-use dingbat_core::nds::sched::{self, MASTER_HZ, is_scheduled, new_nds_scheduler, next_at, pop_due};
-use dingbat_core::nds::spi::{self, new_spi};
+use dingbat_core::nds::rtc::{self, TICK_HZ};
+use dingbat_core::nds::sched::{self, MASTER_HZ};
+use dingbat_core::nds::spi;
 use dingbat_core::nds::types::*;
 use dingbat_core::nim::nim_float_str;
 use std::cell::Cell;
@@ -102,11 +102,9 @@ fn rcmd(reg: isize) -> u8 {
 
 /// Advance the timeline to `t`, dispatching the RTC's events.
 fn run_to(s: &mut NdsScheduler, r: &mut Rtc, i: &mut IrqCtl, t: i64) {
-    let mut ev = NdsEvent::default();
-    let mut at: i64 = 0;
-    while next_at(s) <= t {
-        s.now = next_at(s);
-        while pop_due(s, &mut ev, &mut at) {
+    while s.next_at() <= t {
+        s.now = s.next_at();
+        while let Some((ev, _)) = s.take_due() {
             if ev == evRtc {
                 r.on_event(s, i);
             }
@@ -116,7 +114,7 @@ fn run_to(s: &mut NdsScheduler, r: &mut Rtc, i: &mut IrqCtl, t: i64) {
 }
 
 fn new_test_rtc(s: &mut NdsScheduler, start: i64) -> Rtc {
-    let mut result = new_rtc();
+    let mut result = Rtc::new();
     // PORT: `result.sched = s; result.irq = i` are the parameters of each call.
     result.set_fixed_clock(s, start);
     result
@@ -124,7 +122,7 @@ fn new_test_rtc(s: &mut NdsScheduler, start: i64) -> Rtc {
 
 fn rtc_freq() {
     println!("RTC: selected-frequency interrupt");
-    let mut s = new_nds_scheduler();
+    let mut s = NdsScheduler::new();
     let mut i = IrqCtl::default();
     let mut r = new_test_rtc(&mut s, to_calendar_seconds(2024, 5, 6, 12, 0, 0));
     let (s, i, r) = (&mut s, &mut i, &mut r);
@@ -164,12 +162,12 @@ fn rtc_freq() {
     // while 2 Hz is low the 8 Hz falls don't show: 2 + 2 visible falls
     check(falls == 4, "2 Hz AND 8 Hz: four falls a second (datasheet Figure 19)", &format!("{}", falls));
     rtc_cmd(r, s, i, wcmd(4), &[0x00u8]);
-    check(!is_scheduled(s, evRtc), "no event with no interrupt selected", "");
+    check(!s.is_scheduled(evRtc), "no event with no interrupt selected", "");
 }
 
 fn rtc_alarm() {
     println!("RTC: alarms and per-minute interrupts");
-    let mut s = new_nds_scheduler();
+    let mut s = NdsScheduler::new();
     let mut i = IrqCtl::default();
     let mut r = new_test_rtc(&mut s, to_calendar_seconds(2024, 5, 6, 12, 34, 58));
     let (s, i, r) = (&mut s, &mut i, &mut r);
@@ -229,7 +227,7 @@ fn rtc_alarm() {
 
 fn rtc_rcnt_adjust() {
     println!("RTC: RCNT lines, clock adjustment, reset");
-    let mut s = new_nds_scheduler();
+    let mut s = NdsScheduler::new();
     let mut i = IrqCtl::default();
     let mut r = new_test_rtc(&mut s, to_calendar_seconds(2030, 1, 1, 0, 0, 0));
     let (s, i, r) = (&mut s, &mut i, &mut r);
@@ -271,7 +269,7 @@ struct Wires {
 }
 
 fn new_wires() -> Wires {
-    Wires { s: new_nds_scheduler(), i: IrqCtl::default(), inp: Input::default() }
+    Wires { s: NdsScheduler::new(), i: IrqCtl::default(), inp: Input::default() }
 }
 
 fn new_test_spi(lite: bool) -> Spi {
@@ -295,7 +293,7 @@ fn new_test_spi(lite: bool) -> Spi {
     fw[u + 0x63] = 191;
     fw[u + 0x64] = 0x21; // backlight level 2
     fw[u + 0x170] = 0x7F; // copy 2 older
-    let mut result = new_spi(fw);
+    let mut result = Spi::new(fw);
     result.set_sched();
     result
 }
@@ -567,7 +565,7 @@ fn flash() {
 
 fn sleep_lid() {
     println!("sleep and lid");
-    let mut nb = new_nds(vec![0u8; 0x200], Vec::new(), Vec::new(), Vec::new(), true, nbDirect);
+    let mut nb = new_nds(vec![0u8; 0x200], Vec::new(), Vec::new(), Vec::new(), true, NdsBoot::Direct);
     let n = &mut *nb;
     n.unmapped_log = 32; // no ROM: quiet the idle CPUs
     n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2024, 1, 1, 0, 0, 0));
@@ -659,7 +657,7 @@ fn periph_rom() {
     } else {
         // synthesized firmware (old-DS power manager), HLE BIOS: no dumps needed
         let rom = std::fs::read(&path).unwrap();
-        let mut nb = new_nds(rom, Vec::new(), Vec::new(), Vec::new(), true, nbDirect);
+        let mut nb = new_nds(rom, Vec::new(), Vec::new(), Vec::new(), true, NdsBoot::Direct);
         let n = &mut *nb;
         n.rtc.set_fixed_clock(&mut n.sched, to_calendar_seconds(2004, 1, 1, 0, 0, 0));
         let mut wave: Vec<i16> = Vec::new();

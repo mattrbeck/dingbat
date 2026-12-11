@@ -80,7 +80,7 @@ pub fn button_released(w: &mut ControllerWidget, button: i32) {
         } else {
             w.selection = None;
             if w.show_ds {
-                w.ds_selection = Some(DsInput::dsX);
+                w.ds_selection = Some(DsInput::X);
             }
         }
     } else if w.ds_selection.is_some() {
@@ -96,7 +96,7 @@ pub fn button_released(w: &mut ControllerWidget, button: i32) {
             w.ds_editing.remove(&old_btn);
         }
         w.ds_editing.insert(button, sel);
-        w.ds_selection = if sel < DsInput::dsY { DsInput::from_ord(sel.ord() + 1) } else { None };
+        w.ds_selection = if sel < DsInput::Y { DsInput::from_ord(sel.ord() + 1) } else { None };
     }
 }
 
@@ -153,7 +153,7 @@ pub fn render_controller_widget(w: &mut ControllerWidget) {
         if selected {
             igPushStyleColor_Vec4(ImGuiCol_Button as i32, w.hovered_col);
         }
-        if igButton(&(btn_text + "##pad" + input_str(inp)), btn_size) {
+        if igButton(&(btn_text + "##pad" + inp.name()), btn_size) {
             w.selection = Some(inp);
             w.ds_selection = None;
         }
@@ -161,7 +161,7 @@ pub fn render_controller_widget(w: &mut ControllerWidget) {
             igPopStyleColor(1);
         }
         igSameLine(0.0, -1.0);
-        igText(input_str(inp));
+        igText(inp.name());
     }
 
     if w.show_ds {
@@ -184,7 +184,7 @@ pub fn render_controller_widget(w: &mut ControllerWidget) {
             if selected {
                 igPushStyleColor_Vec4(ImGuiCol_Button as i32, w.hovered_col);
             }
-            if igButton(&(btn_text + "##padds" + ds_input_str(inp)), btn_size) {
+            if igButton(&(btn_text + "##padds" + inp.name()), btn_size) {
                 w.ds_selection = Some(inp);
                 w.selection = None;
             }
@@ -192,7 +192,7 @@ pub fn render_controller_widget(w: &mut ControllerWidget) {
                 igPopStyleColor(1);
             }
             igSameLine(0.0, -1.0);
-            igText(&(ds_input_str(inp).to_ascii_uppercase() + " (DS)"));
+            igText(&(inp.name().to_ascii_uppercase() + " (DS)"));
         }
         igTextDisabled("X and Y count only in DS games, where they come");
         igTextDisabled("before the buttons above.");

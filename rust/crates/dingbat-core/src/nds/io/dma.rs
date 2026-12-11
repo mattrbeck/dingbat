@@ -19,14 +19,14 @@ impl Dma {
             DmaTiming::from_ord(((c >> 27) & 7) as isize).unwrap()
         } else {
             match (c >> 28) & 3 {
-                0 => dtImmediate,
-                1 => dtVBlank,
-                2 => dtCart,
+                0 => DmaTiming::Immediate,
+                1 => DmaTiming::VBlank,
+                2 => DmaTiming::Cart,
                 _ => {
                     if i == 0 || i == 2 {
-                        dtWifi
+                        DmaTiming::Wifi
                     } else {
-                        dtGbaSlot
+                        DmaTiming::GbaSlot
                     }
                 }
             }
@@ -148,7 +148,7 @@ impl Nds {
         }
         let d = B::dma(self);
         let repeat = (d.ch[iu].cnt & (1u32 << 25)) != 0;
-        if repeat && d.timing(i) != dtImmediate {
+        if repeat && d.timing(i) != DmaTiming::Immediate {
             d.ch[iu].cur_count = d.count_of(i);
             if dst_ctl == 3 {
                 d.ch[iu].cur_dst = d.ch[iu].dad;
@@ -223,10 +223,10 @@ impl Nds {
                     d.ch[iu].cur_src = d.ch[iu].sad;
                     d.ch[iu].cur_dst = d.ch[iu].dad;
                     d.ch[iu].cur_count = d.count_of(i);
-                    if d.timing(i) == dtImmediate {
+                    if d.timing(i) == DmaTiming::Immediate {
                         self.transfer::<B>(i);
                     }
-                    // Burst modes (dtGxFifo, dtMainMemDisplay) and slot-1 are started by
+                    // Burst modes (DmaTiming::GxFifo, DmaTiming::MainMemDisplay) and slot-1 are started by
                     // nds.nim when their source asks.
                 }
             }

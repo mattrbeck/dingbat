@@ -25,7 +25,7 @@ use dingbat_core::common::serialize::{
     Reader, STATE_HEADER_SIZE, StateRejectKind, fnv1a, last_state_error, last_state_reject_kind, set_last_state_error,
     set_last_state_reject_kind,
 };
-use dingbat_core::common::test_output::new_test_output;
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::types::Nds;
 use dingbat_core::nim::nim_float_str;
@@ -238,7 +238,7 @@ fn child_core(args: &[String]) -> ! {
     CHILD_CODE.with(|c| c.set(2));
     if is_gba {
         let mut e = or_die(gba::new_gba("", rom, false, true, false));
-        e.test_output = Some(Box::new(new_test_output()));
+        e.test_output = Some(Box::new(TestOutput::default()));
         or_die(e.post_init());
         if e.load_state_bytes(&mutant) {
             PHASE_LABEL.with_borrow_mut(|l| *l = run_label);
@@ -251,7 +251,7 @@ fn child_core(args: &[String]) -> ! {
         }
     } else {
         let mut e = or_die(gb::new_gb("", rom, true, false, false, false));
-        e.test_output = Some(Box::new(new_test_output()));
+        e.test_output = Some(Box::new(TestOutput::default()));
         e.post_init();
         if e.load_state_bytes(&mutant) {
             PHASE_LABEL.with_borrow_mut(|l| *l = run_label);
@@ -331,8 +331,14 @@ fn nds_machine(rom: Vec<u8>) -> Box<Nds> {
         let p = join_path(&b, name);
         if b.len() == 0 || !std::path::Path::new(&p).is_file() { Vec::new() } else { read_file(&p) }
     };
-    let mut result =
-        nds::nds::new_nds(rom, file("bios9.bin"), file("bios7.bin"), file("firmware.bin"), false, nds::types::nbDirect);
+    let mut result = nds::nds::new_nds(
+        rom,
+        file("bios9.bin"),
+        file("bios7.bin"),
+        file("firmware.bin"),
+        false,
+        nds::types::NdsBoot::Direct,
+    );
     let secs = to_calendar_seconds(2004, 1, 1, 0, 0, 0);
     let r = &mut *result;
     r.rtc.set_fixed_clock(&mut r.sched, secs);
@@ -636,12 +642,12 @@ enum Core {
 fn new_core(rom: &str, is_gba: bool) -> Core {
     if is_gba {
         let mut e = or_die(gba::new_gba("", rom, false, true, false));
-        e.test_output = Some(Box::new(new_test_output()));
+        e.test_output = Some(Box::new(TestOutput::default()));
         or_die(e.post_init());
         Core::Gba(e)
     } else {
         let mut e = or_die(gb::new_gb("", rom, true, false, false, false));
-        e.test_output = Some(Box::new(new_test_output()));
+        e.test_output = Some(Box::new(TestOutput::default()));
         e.post_init();
         Core::Gb(e)
     }
@@ -697,7 +703,7 @@ fn main() {
         }
         let data = read_file(&args[2]);
         set_last_state_error("");
-        set_last_state_reject_kind(StateRejectKind::srkNone);
+        set_last_state_reject_kind(StateRejectKind::None);
         let ok = new_core(&rom, is_gba).load_state_bytes(&data);
         println!("{}: {}", extract_filename(&args[2]), if ok { "ACCEPTED" } else { "refused" });
         if !ok {

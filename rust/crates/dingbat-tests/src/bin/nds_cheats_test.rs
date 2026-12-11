@@ -4,7 +4,6 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::nds::cheats::run;
 use dingbat_core::nds::types::{DsCheatMem, DsCheats};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -72,7 +71,7 @@ fn run1(codes: &str, m: &mut Mem, frames: isize, gamecode: u32) -> DsCheats {
     result.load(&(String::from("[x] t\n") + codes + "\n"));
     check(result.errors() == "", &(String::from("parses: ") + &result.errors()));
     for _ in 0..frames {
-        run(Some(&mut result), &mut hooks(m));
+        result.run(&mut hooks(m));
     }
     result
 }
@@ -249,7 +248,7 @@ D7000000 02000A00",
         let mut hits = 0isize;
         for f in 0..12 {
             wr(&mut m, 0x02000B00, 0, 2);
-            run(Some(&mut e), &mut hooks(&mut m));
+            e.run(&mut hooks(&mut m));
             if rd(&m, 0x02000B00, 2) == 1 {
                 hits += 1;
             }

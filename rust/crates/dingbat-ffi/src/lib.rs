@@ -321,7 +321,7 @@ pub unsafe extern "C" fn dbr_nds_new(rom: *const u8, len: usize) -> *mut DbrNds 
     if rom.len() < 0x200 {
         return core::ptr::null_mut();
     }
-    let n = ds::new_nds(rom.to_vec(), vec![], vec![], vec![], true, NdsBoot::nbDirect);
+    let n = ds::new_nds(rom.to_vec(), vec![], vec![], vec![], true, NdsBoot::Direct);
     Box::into_raw(Box::new(DbrNds(n)))
 }
 

@@ -157,11 +157,9 @@ impl GbLink {
 pub type GbTransferHook = Box<dyn FnMut(isize, u8, u8, u8, bool)>;
 #[cfg(feature = "gbLinkTrace")]
 thread_local! {
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static onGbTransfer: core::cell::RefCell<Option<GbTransferHook>> = const { core::cell::RefCell::new(None) };
+    pub static ON_GB_TRANSFER: core::cell::RefCell<Option<GbTransferHook>> = const { core::cell::RefCell::new(None) };
     // transfers where the peer was also internal-clock
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static bothInternalCount: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    pub static BOTH_INTERNAL_COUNT: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
 // ---------------- transfer resolution ----------------
@@ -213,17 +211,17 @@ impl GbLink {
             #[cfg(feature = "gbLinkTrace")]
             {
                 if (self.cores[pu].serial.sc & 0x01) != 0 {
-                    bothInternalCount.with(|c| c.set(c.get() + 1));
+                    BOTH_INTERNAL_COUNT.with(|c| c.set(c.get() + 1));
                 }
             }
         }
         #[cfg(feature = "gbLinkTrace")]
         {
             let slave_sc = self.cores[pu].serial.sc;
-            let hook = onGbTransfer.with(|h| h.borrow_mut().take());
+            let hook = ON_GB_TRANSFER.with(|h| h.borrow_mut().take());
             if let Some(mut f) = hook {
                 f(m as isize, master_out, slave_out, slave_sc, slave_got_irq);
-                onGbTransfer.with(|h| *h.borrow_mut() = Some(f));
+                ON_GB_TRANSFER.with(|h| *h.borrow_mut() = Some(f));
             }
         }
     }

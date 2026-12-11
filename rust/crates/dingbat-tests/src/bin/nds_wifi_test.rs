@@ -58,7 +58,7 @@ fn read16(x: &mut Station, a: u32) -> u16 {
 }
 
 fn new_station(air: Option<&Arc<Mutex<Air>>>, mac: [u8; 6], fw: Vec<u8>) -> Station {
-    let mut result = Station { s: sched::new_nds_scheduler(), w: wifi::new_wifi(), irq: IrqCtl::default() };
+    let mut result = Station { s: NdsScheduler::new(), w: Wifi::new(), irq: IrqCtl::default() };
     if let Some(air) = air {
         result.w.attach(air.clone(), fw, 0);
     }
@@ -99,9 +99,7 @@ fn run(st: &mut [Station], until: i64) {
             let x = &mut st[i];
             while x.s.next_at() <= q {
                 x.s.now = x.s.now.max(x.s.next_at());
-                let mut ev: NdsEvent = evHBlank;
-                let mut at: i64 = 0;
-                while x.s.pop_due(&mut ev, &mut at) {
+                while let Some((ev, _)) = x.s.take_due() {
                     if ev == evWifi {
                         x.w.on_event(&mut x.s, &mut x.irq);
                     }
@@ -160,7 +158,7 @@ const BCAST: [u8; 6] = [0xFFu8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
 
 fn beacon_and_filter() {
     println!("beacons over the air");
-    let air = Arc::new(Mutex::new(wifi::new_air()));
+    let air = Arc::new(Mutex::new(Air::default()));
     let mut st = [
         new_station(Some(&air), MAC_A, vec![]),
         new_station(Some(&air), MAC_B, vec![]),
@@ -219,7 +217,7 @@ fn beacon_and_filter() {
     );
     check(rd(&mut st[2], 0x054) == 0x600, "X (RXFILTER bit 0 clear) ignores another BSS's beacon", "");
     // a different channel hears nothing
-    let air2 = Arc::new(Mutex::new(wifi::new_air()));
+    let air2 = Arc::new(Mutex::new(Air::default()));
     let mut fw = vec![0u8; 0x200];
     fw[0x40] = 2;
     for ch in 1..=14usize {
@@ -248,7 +246,7 @@ fn beacon_and_filter() {
 
 fn unicast_ack() {
     println!("station frames: ACK and retries");
-    let air = Arc::new(Mutex::new(wifi::new_air()));
+    let air = Arc::new(Mutex::new(Air::default()));
     let mut st = [new_station(Some(&air), MAC_A, vec![]), new_station(Some(&air), MAC_B, vec![])];
     let body = [0x50u8, 0x49, 0x4E, 0x47];
     // to B: received and ACKed on the first try
@@ -294,7 +292,7 @@ fn unicast_ack() {
 
 fn rx_ring() {
     println!("RX ring");
-    let air = Arc::new(Mutex::new(wifi::new_air()));
+    let air = Arc::new(Mutex::new(Air::default()));
     let mut st = [new_station(Some(&air), MAC_A, vec![]), new_station(Some(&air), MAC_B, vec![])];
     // a small ring at 1000h..1040h: room for one 52-byte entry, not two
     write16(&mut st[1], 0x04808050u32, 0x5000);
@@ -400,7 +398,7 @@ fn main() {
         mac2[5] = mac2[5] ^ 0x5A;
 
         let machine = |fw: Vec<u8>, host: bool| -> Box<Nds> {
-            let mut result = nds::new_nds(rom.clone(), b9.clone(), b7.clone(), fw, false, nbDirect);
+            let mut result = nds::new_nds(rom.clone(), b9.clone(), b7.clone(), fw, false, NdsBoot::Direct);
             if host {
                 result.set_button(nbA, true);
             }

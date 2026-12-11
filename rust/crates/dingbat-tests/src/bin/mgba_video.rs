@@ -86,7 +86,7 @@ fn main_() -> i32 {
     }
     for (t, name) in Tests.iter().enumerate() {
         let mut emu = new_gba("", &rom, false, true, false).expect("new_gba");
-        emu.test_output = Some(Box::new(new_test_output()));
+        emu.test_output = Some(Box::new(TestOutput::default()));
         emu.post_init().expect("post_init");
         if std::env::var("DINGBAT_NO_WAITLOOP").unwrap_or_default() == "1" {
             emu.cpu.attempt_waitloop_detection = false;

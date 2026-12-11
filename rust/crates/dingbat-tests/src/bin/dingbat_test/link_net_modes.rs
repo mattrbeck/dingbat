@@ -211,7 +211,7 @@ pub fn run_spec_link(
     let mut q10: Vec<(isize, Vec<u8>)> = Vec::new(); // 1->0
     let mut step: isize = 0;
     let collect = |src: &mut NetCore, dst: &mut Vec<(isize, Vec<u8>)>, step: isize| {
-        let due = step + (if src.hello == hsDone && delay > 0 { delay } else { 0 });
+        let due = step + (if src.hello == HelloState::Done && delay > 0 { delay } else { 0 });
         for f in src.take_outgoing() {
             dst.push((due, f));
         }
@@ -241,10 +241,10 @@ pub fn run_spec_link(
         collect(&mut nc0, &mut q01, step);
         let r1 = nc1.try_advance();
         collect(&mut nc1, &mut q10, step);
-        if r0 == naStalled {
+        if r0 == NetAdvance::Stalled {
             result.stalls0 += 1;
         }
-        if r1 == naStalled {
+        if r1 == NetAdvance::Stalled {
             result.stalls1 += 1;
         }
         // Done once both ROMs finished AND every latched round is confirmed by a
@@ -544,14 +544,14 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
         if a.head < FRAMES && {
             let bits = p0[a.head as usize];
             tick(&mut a, bits)
-        } == rbAdvanced
+        } == RollbackStatus::Advanced
         {
             q_ab.push((step + DELAY, a.head - 1, p0[(a.head - 1) as usize]));
         }
         if b.head < FRAMES && {
             let bits = p1[b.head as usize];
             tick(&mut b, bits)
-        } == rbAdvanced
+        } == RollbackStatus::Advanced
         {
             q_ba.push((step + DELAY, b.head - 1, p1[(b.head - 1) as usize]));
         }
@@ -682,10 +682,10 @@ pub fn rollback_sync_test(rom: &str, bios_path: &str) -> i32 {
                 }
             }
             qba = keep;
-            if a.head < stopAt && tick(a, p0(a.head + off)) == rbAdvanced {
+            if a.head < stopAt && tick(a, p0(a.head + off)) == RollbackStatus::Advanced {
                 qab.push((step + DELAY, a.head - 1, p0(a.head - 1 + off)));
             }
-            if b.head < stopAt && tick(b, p1(b.head + off)) == rbAdvanced {
+            if b.head < stopAt && tick(b, p1(b.head + off)) == RollbackStatus::Advanced {
                 qba.push((step + DELAY, b.head - 1, p1(b.head - 1 + off)));
             }
         }

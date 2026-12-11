@@ -331,7 +331,7 @@ impl OnlineHost for App {
         app.rewinding = false;
         // Cheats on one side would desync: the widget lets go of the solo engine
         app.cheats.window = false;
-        let platform = if app.emu_kind == ekGBA { cpGBA } else { cpGB };
+        let platform = if app.emu_kind == ekGBA { CheatPlatform::Gba } else { CheatPlatform::Gb };
         attach(&mut app.cheats, None, platform);
         core_replaced(&mut app.held);
         let _ = take_changes(&mut app.held);
@@ -391,7 +391,7 @@ impl OnlineHost for App {
         app.rewind.clear();
         set_online_turbo(app, false);
         // The solo core is the session's (no cheats): its codes come back
-        let platform = if app.emu_kind == ekGBA { cpGBA } else { cpGB };
+        let platform = if app.emu_kind == ekGBA { CheatPlatform::Gba } else { CheatPlatform::Gb };
         attach(&mut app.cheats, cheat_engine!(app), platform);
         load_cheats(app);
         new_core_takes_held_input(app);

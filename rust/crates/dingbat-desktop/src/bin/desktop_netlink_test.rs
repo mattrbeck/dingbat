@@ -15,7 +15,7 @@
 
 use dingbat_core::common::linkproto::{
     LINK_CLOCK_PAUSED, LINK_MODE_MULTI, LINK_MODE_NORMAL8, LINK_SYSTEM_GBA, LinkDecoder, LinkMsg, LinkMsgType,
-    MsgClock, encode_clock, encode_hello, lmBye, lmHello,
+    MsgClock, encode_clock, encode_hello,
 };
 use dingbat_core::gba::{Gba, NetLink, SioDriverKind, new_gba};
 use dingbat_desktop::link_cable::*;
@@ -110,8 +110,7 @@ fn read_msgs(p: &mut Peer, wait_ms: i64) -> Vec<LinkMsg> {
         }
         p.dec.feed(&buf[..n as usize]);
     }
-    let mut m = LinkMsg::default();
-    while p.dec.next(&mut m).unwrap() {
+    while let Some(m) = p.dec.next_msg().unwrap() {
         result.push(m);
     }
     result
@@ -296,7 +295,7 @@ fn main() {
         check(f, lc.status.starts_with("Link ended: "), &format!("the window says the link ended ({})", lc.status));
         let mut got_bye = false;
         for m in read_msgs(&mut peer, 200) {
-            if m.kind() == lmBye {
+            if m.kind() == LinkMsgType::Bye {
                 got_bye = true;
             }
         }
@@ -573,7 +572,7 @@ fn main() {
             }
             check(
                 f,
-                kinds == vec![lmHello, lmBye],
+                kinds == vec![LinkMsgType::Hello, LinkMsgType::Bye],
                 &format!("{}: the peer got our HELLO, then a BYE ({})", how, kinds_str(&kinds)),
             );
             let mut buf = [0u8; 16];

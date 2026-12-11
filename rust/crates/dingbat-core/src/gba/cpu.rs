@@ -99,10 +99,10 @@ impl Gba {
         self.cpu.spsr = PSR(self.cpu.spsr_banks[new_high]);
         self.cpu.cpsr.set_mode(new_mode.0 as u32);
         if new_bank == UNDEF_BANK {
-            self.scheduler.clear(etUndefMode);
-            self.scheduler.schedule(self.bus.cycles + 1, etUndefMode);
+            self.scheduler.clear(EventType::UndefMode);
+            self.scheduler.schedule(self.bus.cycles + 1, EventType::UndefMode);
         } else if old_bank == UNDEF_BANK {
-            self.scheduler.clear(etUndefMode);
+            self.scheduler.clear(EventType::UndefMode);
         }
     }
 
@@ -112,7 +112,7 @@ impl Gba {
         }
         self.cpu.r[13] = 0;
         self.cpu.r[14] = 0;
-        self.scheduler.schedule(if self.cpu.halted() { 256 } else { 1 }, etUndefMode);
+        self.scheduler.schedule(if self.cpu.halted() { 256 } else { 1 }, EventType::UndefMode);
     }
 
     pub fn irq(&mut self) {
@@ -333,7 +333,7 @@ impl Gba {
         {
             // The test bus has no regions, prefetcher or waits: note the refill
             // and move r15.
-            gba_testbus_refill.with(|h| h.get()).unwrap()(self);
+            GBA_TESTBUS_REFILL.with(|h| h.get()).unwrap()(self);
             self.cpu.pipeline.clear();
             self.cpu.refill_pending = true;
             self.cpu.r[15] += if self.cpu.cpsr.thumb() { 4u32 } else { 8u32 };
@@ -578,7 +578,7 @@ impl Gba {
                 // The request found the CPU going idle: granted now, and these
                 // internal cycles run under the burst.
                 self.catch_up();
-                self.scheduler.clear(etDMA);
+                self.scheduler.clear(EventType::Dma);
                 self.bus.sync_bits = self.bus.sync_bits & !4u8;
                 self.bus.imm_pre = false;
                 self.request_immediate(true);
@@ -592,7 +592,7 @@ impl Gba {
     pub fn idle(&mut self, n: isize) {
         // Internal (I) cycles: no bus access.
         #[cfg(feature = "cpu_testbus")]
-        gba_testbus_idle.with(|h| h.get()).unwrap()(self, n);
+        GBA_TESTBUS_IDLE.with(|h| h.get()).unwrap()(self, n);
         if self.bus.sync_bits != 0 {
             self.idle_synced(n);
             return;
@@ -798,22 +798,23 @@ impl Gba {
         let reads_status = (self.cpu.wl_reads_io & IO_PPU_STATUS) != 0;
         // The due events are walked by index so the machine is not borrowed across
         // the wl_passable call.
-        let mut i = self.scheduler.nevents - 1;
-        while i >= 0 && self.scheduler.evbuf[i as usize].cycles < land {
-            let kind = self.scheduler.evbuf[i as usize].kind;
-            if kind != etAPUSample
+        for i in (0..self.scheduler.nevents).rev() {
+            if self.scheduler.evbuf[i].cycles >= land {
+                break;
+            }
+            let kind = self.scheduler.evbuf[i].kind;
+            if kind != EventType::ApuSample
                 && (self.cpu.wl_period > WL_CROSS_PERIOD_MAX as i64
                     || !self.wl_passable(kind)
-                    || (reads_status && (kind == etPPUSetHBlankFlag || kind == etPPUEndHBlank)))
+                    || (reads_status && (kind == EventType::PpuSetHBlankFlag || kind == EventType::PpuEndHBlank)))
             {
                 return false;
             }
             // StartHBlank books the H-blank raise's interrupt window 31 cycles
             // on: past the iteration only if it is shorter
-            if kind == etPPUStartHBlank && self.ppu.dispstat.hblank_irq_enable() && self.cpu.wl_period > 30 {
+            if kind == EventType::PpuStartHBlank && self.ppu.dispstat.hblank_irq_enable() && self.cpu.wl_period > 30 {
                 return false;
             }
-            i -= 1;
         }
         true
     }
@@ -845,12 +846,12 @@ impl Gba {
         self.cpu.wl_sig_free = sig_free;
         self.cpu.wl_sig_bits = sig_bits;
         if boundary >= self.scheduler.next_event || !self.cpu.wl_skip_ok || !repeated {
-            sched_tick(self, remaining);
+            self.sched_tick(remaining);
             return;
         }
         if (self.bus.sync_bits & !SB_SWAP) != 0 {
             // An access window is open: a skip leaves a stale stamp.
-            sched_tick(self, remaining);
+            self.sched_tick(remaining);
             return;
         }
         if self.dispatch_count != self.cpu.wl_dispatch_mark {
@@ -861,7 +862,7 @@ impl Gba {
                 quiet = self.cpu.wl_quiet && !self.wl_unsafe && !self.cpu.irq_line();
             }
             if !quiet {
-                sched_tick(self, remaining);
+                self.sched_tick(remaining);
                 return;
             }
         }
@@ -876,7 +877,7 @@ impl Gba {
             }
             while self.scheduler.next_event < land {
                 self.scheduler.cycles = self.scheduler.next_event;
-                sched_call_current(self);
+                self.sched_call_current();
             }
             at = land;
             self.scheduler.cycles = at;
@@ -900,7 +901,7 @@ impl Gba {
             }
         }
         if self.scheduler.cycles == self.scheduler.next_event {
-            sched_call_current(self);
+            self.sched_call_current();
         }
     }
 
@@ -1017,7 +1018,7 @@ impl Gba {
         if !self.cpu.halted() {
             #[cfg(feature = "biosdrvtrace")]
             {
-                if let Some(h) = bdPcHook.with(|c| c.get()) {
+                if let Some(h) = BD_PC_HOOK.with(|c| c.get()) {
                     let pc = self.cpu.r[15] - (if self.cpu.cpsr.thumb() { 4u32 } else { 8u32 });
                     h(self, pc);
                 }
@@ -1042,21 +1043,21 @@ impl Gba {
             if self.cpu.entered_waitloop {
                 self.waitloop_skip(remaining);
             } else {
-                sched_tick(self, remaining);
+                self.sched_tick(remaining);
             }
         } else {
             // Halted: drain events until something wakes the CPU or the frame ends.
             while self.cpu.halted() && self.ppu.frame == 0 {
-                sched_fast_forward(self);
+                self.sched_fast_forward();
                 // A DMA dispatched from a handler bills bus.cycles, which a
                 // halted CPU never closes out: commit it here. A wake while a DMA
                 // has the bus resumes on the DMA's LAST cycle.
                 let pending = self.bus.cycles;
                 if pending > 0 {
                     self.bus.cycles = 0;
-                    sched_tick(self, pending - 1);
+                    self.sched_tick(pending - 1);
                     if self.cpu.halted() {
-                        sched_tick(self, 1);
+                        self.sched_tick(1);
                     }
                 }
             }

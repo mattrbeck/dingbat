@@ -31,7 +31,7 @@ mod link_net_modes;
 use std::io::Write;
 
 use dingbat_core::common::input::Input;
-use dingbat_core::common::test_output::{TestOutput, new_test_output};
+use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gb as gbcore;
 use dingbat_core::gba as gbacore;
 
@@ -550,7 +550,7 @@ pub fn make_test_gba(bios_path: &str, rom: &str) -> Box<gbacore::Gba> {
     let is_hle = bios_path == "hle" || bios_path == "";
     let actual_bios = if is_hle { "" } else { bios_path };
     let mut result = ok_or_die(gbacore::new_gba(actual_bios, rom, false, is_hle, false));
-    result.test_output = Some(Box::new(new_test_output()));
+    result.test_output = Some(Box::new(TestOutput::default()));
     ok_or_die(result.post_init());
     result
 }
@@ -559,7 +559,7 @@ pub fn make_test_gba(bios_path: &str, rom: &str) -> Box<gbacore::Gba> {
 /// output, then post_init.
 pub fn make_test_gb(rom: &str) -> Box<gbcore::Gb> {
     let mut result = ok_or_die(gbcore::new_gb("", rom, true, false, false, false));
-    result.test_output = Some(Box::new(new_test_output()));
+    result.test_output = Some(Box::new(TestOutput::default()));
     result.post_init();
     result
 }
@@ -917,7 +917,7 @@ fn main() {
 
     let ext = split_file_ext(&rom_path).to_ascii_lowercase();
     let is_gba = ext == ".gba" || ext == ".bin";
-    let mut test_out = new_test_output();
+    let mut test_out = TestOutput::default();
     test_out.ed_breakpoint = ed_breakpoint;
     test_out.bb_breakpoint = bb_breakpoint;
 
@@ -1221,7 +1221,7 @@ fn main() {
             passed = test_out.finished && test_out.sram_status == 0;
         }
         tmMooneye => {
-            passed = test_out.mooneye_result == 0;
+            passed = test_out.mooneye_pass == Some(true);
             output = if passed { b"Mooneye: PASS".to_vec() } else { b"Mooneye: FAIL".to_vec() };
         }
         tmMgba => {

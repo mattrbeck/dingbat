@@ -173,18 +173,18 @@ pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<
     let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|_| format!("cannot open: {rom}"))?;
     // Read-only fixtures in a shared cache dir: no .sav in, none out.
     fresh_cart(&mut result, rom)?;
-    result.test_output = Some(Box::new(new_test_output()));
+    result.test_output = Some(Box::new(TestOutput::default()));
     result.post_init();
     if !audio {
         for _ in 0..frames - 1 {
             result.step_frame();
         }
         // The scored frame's palette transition pixels only (GbRacePx).
-        gb_race_px.with_borrow_mut(|v| v.clear());
-        gb_race_open.set(false);
-        gb_race_on.set(true);
+        GB_RACE_PX.with_borrow_mut(|v| v.clear());
+        GB_RACE_OPEN.set(false);
+        GB_RACE_ON.set(true);
         result.step_frame();
-        gb_race_on.set(false);
+        GB_RACE_ON.set(false);
         return Ok(result);
     }
     // Audio rows: the probe cadence is engaged two frames early so the sample
@@ -339,7 +339,7 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
                         // as a transition (GbRacePx); every other pixel is exact.
                         let mut race: HashMap<isize, (u32, u32)> = HashMap::new();
                         if !cgb {
-                            gb_race_px.with_borrow(|v| {
+                            GB_RACE_PX.with_borrow(|v| {
                                 for r in v {
                                     race.insert(
                                         r.idx as isize,
@@ -419,7 +419,7 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
 /// (`--mode=microtest` with `--nosave`, which is how the runner invokes it).
 pub fn microtest_run(rom: &str, frames: isize) -> Result<Box<Gb>, String> {
     let mut result = new_gb("", rom, true, false, false, false).map_err(|_| format!("cannot open: {rom}"))?;
-    result.test_output = Some(Box::new(new_test_output()));
+    result.test_output = Some(Box::new(TestOutput::default()));
     result.post_init();
     // `--nosave` in the single-ROM path: blank the RAM mbc_load just filled and
     // detach the battery, so a .sav never lands beside a shared-cache fixture.
@@ -615,7 +615,7 @@ pub fn mbc30_ranges(banks: &[isize]) -> String {
 pub fn mbc30test_run(rom_path: &str, screen: &str, force_dmg: bool, timeout_frames: isize) -> i32 {
     let want_sram = screen == "sram";
     let mut emu = ok_or_die(new_gb("", rom_path, true, false, false, force_dmg));
-    emu.test_output = Some(Box::new(new_test_output()));
+    emu.test_output = Some(Box::new(TestOutput::default()));
     emu.post_init();
     // A fresh chip, and no .sav written beside the cached ROM.
     for i in 0..emu.cartridge.ram.len() {
@@ -844,8 +844,8 @@ pub fn docboy_fb_diff(gb: &Gb, want: &[u32]) -> Result<(isize, String), String> 
 pub fn docboy_new_gb(rom: &str, cgb: bool) -> Result<Box<Gb>, String> {
     let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|_| format!("cannot open: {rom}"))?;
     fresh_cart(&mut result, rom)?;
-    result.gb_set_revision(if cgb { grCgbE } else { grDmgABC });
-    result.test_output = Some(Box::new(new_test_output()));
+    result.gb_set_revision(if cgb { GbRevision::CgbE } else { GbRevision::DmgAbc });
+    result.test_output = Some(Box::new(TestOutput::default()));
     result.post_init();
     Ok(result)
 }

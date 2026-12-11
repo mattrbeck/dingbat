@@ -50,13 +50,13 @@ fn main() {
         let mut c = Cheat {
             name: "poke".to_string(),
             codes: "04202000 000000AB".to_string(),
-            format: cfGbaRaw,
+            format: CheatFormat::GbaRaw,
             enabled: true,
             ..Cheat::default()
         };
         gba.cheats.as_deref().unwrap().reparse(&mut c);
         check!(failures, "parsed", c.error.len() == 0 && c.ops.len() == 1);
-        check!(failures, "is a 32-bit write", c.ops[0].action == caWrite32);
+        check!(failures, "is a 32-bit write", c.ops[0].action == CheatAction::Write32);
         gba.cheats.as_deref_mut().unwrap().cheats.push(c);
         gba.apply_cheats();
         check!(failures, "0x02002000 == 0xAB", gba.read_word_internal(0x02002000u32) == 0xABu32);

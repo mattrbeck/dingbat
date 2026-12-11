@@ -1,11 +1,9 @@
 //! Port of `src/dingbat/gba/arm/lut.nim`: the ARM dispatch table and
 //! arm_execute.
 //!
-//! PORT: Nim builds the table at compile time (`armLutBuilder`, a macro over
-//! lut_macros' `checkBits`), instantiating the `static` generic handlers per
-//! entry. Here it is written out by rust/tools/gen_gba_luts.py (run it as
-//! `python3 rust/tools/gen_gba_luts.py arm`); the handlers' `static bool` /
-//! `static uint32` / `static ArmAluOp` parameters are const generics
+//! The table is written out by rust/tools/gen_gba_luts.py (`python3
+//! rust/tools/gen_gba_luts.py arm`, then `cargo fmt`) from the patterns of
+//! Nim's `armLutBuilder`; each entry instantiates a handler's const generics
 //! (`bool`, `u32`, and `u8` for ArmAluOp's ordinal).
 
 use super::*;
@@ -16,7 +14,6 @@ impl Gba {
             let hash = ((instr >> 16) & 0x0FF0u32) | ((instr >> 4) & 0xFu32);
             ARM_LUT[hash as usize](self, instr);
         } else {
-            // PORT: dropped log("Skipping instruction, cond: ...") (a no-op template by default)
             self.step_arm();
         }
     }

@@ -140,7 +140,7 @@ impl NetLink {
     fn flush_outgoing(&mut self) -> Result<(), NetLinkError> {
         // The artificial delay applies to gameplay traffic only, not the handshake.
         for data in self.core.take_outgoing() {
-            if self.delay_ms <= 0 || self.core.hello != hsDone {
+            if self.delay_ms <= 0 || self.core.hello != HelloState::Done {
                 self.wire_out.extend_from_slice(&data);
             } else {
                 self.outq.push((after_ms(Instant::now(), self.delay_ms), data));
@@ -213,15 +213,15 @@ impl NetLink {
             let r = self.core.try_advance();
             self.flush_outgoing()?;
             match r {
-                naFrame => {
+                NetAdvance::Frame => {
                     self.stalling = false;
                     return Ok(true);
                 }
-                naProgress => {
+                NetAdvance::Progress => {
                     self.stalling = false;
                     self.pump(0)?;
                 }
-                naStalled => {
+                NetAdvance::Stalled => {
                     if !self.stalling {
                         self.stalling = true;
                         self.stall_deadline = after_ms(Instant::now(), self.stall_timeout_ms);
@@ -247,7 +247,7 @@ impl NetLink {
                         return Ok(false);
                     }
                 }
-                naHello => {
+                NetAdvance::Hello => {
                     return Err(net_link_error(format!("link not established: {}", self.core.hello_error)));
                 }
             }
@@ -337,19 +337,19 @@ impl NetLink {
     /// Err on a rejection (ours goes out as a BYE), a hang-up, or no HELLO by
     /// the deadline. (Nim default: wait_ms = 0.)
     pub fn poll_hello(&mut self, wait_ms: isize) -> Result<bool, NetLinkError> {
-        if self.core.hello == hsDone {
+        if self.core.hello == HelloState::Done {
             return Ok(true);
         }
         self.flush_outgoing()?;
         let _ = self.poll_socket(wait_ms)?;
         self.flush_outgoing()?; // BYE on rejection / first CLOCK on acceptance
         match self.core.hello {
-            hsDone => {
+            HelloState::Done => {
                 self.core.run_net_core(|g| g.set_sio_driver(SioDriver { kind: SioDriverKind::Remote }));
                 Ok(true)
             }
-            hsFailed => Err(net_link_error(self.core.hello_error.clone())),
-            hsWait => {
+            HelloState::Failed => Err(net_link_error(self.core.hello_error.clone())),
+            HelloState::Wait => {
                 if Instant::now() > self.hello_deadline {
                     return Err(net_link_error("timed out waiting for your friend's game to answer"));
                 }

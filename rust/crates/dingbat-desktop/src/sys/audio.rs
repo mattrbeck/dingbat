@@ -13,7 +13,7 @@
 //! Owner: bucket D3.
 
 use super::sdl::*;
-use dingbat_core::common::audio_out::{AudioSink, SampleFormat, audio_set_sink, sfS16};
+use dingbat_core::common::audio_out::{AudioSink, SampleFormat, audio_set_sink};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::{Mutex, MutexGuard};
@@ -62,7 +62,7 @@ impl AudioSink for SdlAudio {
         // default (a 10-20 ms period) holds the next frame back a whole period.
         let _ = set_hint(HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "128");
         let spec = SDL_AudioSpec {
-            format: if format == sfS16 { SDL_AUDIO_S16 } else { SDL_AUDIO_F32 },
+            format: if format == SampleFormat::S16 { SDL_AUDIO_S16 } else { SDL_AUDIO_F32 },
             channels: 2,
             freq: freq as i32,
         };

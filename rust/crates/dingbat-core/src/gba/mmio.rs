@@ -14,8 +14,7 @@ impl Gba {
 
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
-    #[allow(non_upper_case_globals)] // name used by dingbat-tests
-    pub static bdIoReadHook: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
+    pub static BD_IO_READ_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
 }
 
 impl Gba {
@@ -36,7 +35,7 @@ impl Gba {
         self.bus.dyn_io |= io_class;
         #[cfg(feature = "biosdrvtrace")]
         {
-            if let Some(h) = bdIoReadHook.with(|c| c.get()) {
+            if let Some(h) = BD_IO_READ_HOOK.with(|c| c.get()) {
                 h(self, address);
             }
         }
@@ -83,8 +82,7 @@ impl Gba {
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
     // tests/biosdrv_probe.nim: every I/O byte write, before it lands
-    #[allow(non_upper_case_globals)] // name used by dingbat-tools
-    pub static bdIoHook: core::cell::Cell<Option<fn(&mut Gba, u32, u8)>> = const { core::cell::Cell::new(None) };
+    pub static BD_IO_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32, u8)>> = const { core::cell::Cell::new(None) };
 }
 
 impl Gba {
@@ -93,7 +91,7 @@ impl Gba {
         let io_addr = 0xFFFFFFu32 & address;
         #[cfg(feature = "biosdrvtrace")]
         {
-            if let Some(h) = bdIoHook.with(|c| c.get()) {
+            if let Some(h) = BD_IO_HOOK.with(|c| c.get()) {
                 h(self, address, value);
             }
         }
@@ -173,7 +171,6 @@ impl Gba {
                             to.mgba_debug_output.extend_from_slice(&s);
                             to.mgba_debug_output.push(b'\n');
                             to.mgba_debug_buffer = [0u8; 256];
-                            to.mgba_debug_pos = 0;
                         }
                     }
                 }
