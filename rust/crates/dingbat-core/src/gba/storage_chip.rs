@@ -56,11 +56,6 @@ pub fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     if n == 1 {
         return hay.contains(&needle[0]);
     }
-    // The block screen below is only fast where it vectorises; the web build
-    // has no vector unit to give it.
-    if cfg!(target_arch = "wasm32") && n < 256 {
-        return contains_bytes_skip(hay, needle);
-    }
     const W: usize = 64;
     let (a, b) = (needle[n - 2], needle[n - 1]);
     let at = |e: usize| hay[e] == b && hay[e + 1 - n..=e] == *needle;
@@ -76,51 +71,72 @@ pub fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
     (start..hay.len()).any(at)
 }
 
-/// The same search with a skip table on the byte under the needle's end
-/// (needles of 2 to 255 bytes).
-pub fn contains_bytes_skip(hay: &[u8], needle: &[u8]) -> bool {
-    let n = needle.len();
-    let mut skip = [n as u8; 256];
-    for (i, &c) in needle[..n - 1].iter().enumerate() {
-        skip[c as usize] = (n - 1 - i) as u8;
-    }
-    let last = needle[n - 1];
-    let mut e = n - 1;
-    while e < hay.len() {
-        let c = hay[e];
-        if c == last && hay[e + 1 - n..=e] == *needle {
-            return true;
+/// Which of the save libraries' name strings a ROM holds (bit = index in
+/// `LIBRARY_NAMES`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LibraryNames(u8);
+
+const LIBRARY_NAMES: [&[u8]; 7] =
+    [b"EEPROM_V", b"SRAM_V", b"SRAM_F_V", b"FLASH_V", b"FLASH512_V", b"FLASH1M_V", b"SIIRTC_V"];
+
+impl LibraryNames {
+    /// One pass over the ROM for all seven names, in place of a search of
+    /// the whole ROM per name per question (fourteen at a game load). The
+    /// names' last six bytes are searched for as a set, with one skip table.
+    pub fn scan(content: &[u8]) -> LibraryNames {
+        const W: usize = 6;
+        let mut skip = [W as u8; 256];
+        for name in LIBRARY_NAMES {
+            let tail = &name[name.len() - W..];
+            for (i, &c) in tail[..W - 1].iter().enumerate() {
+                skip[c as usize] = skip[c as usize].min((W - 1 - i) as u8);
+            }
         }
-        e += skip[c as usize] as usize;
+        let mut found = 0u8;
+        let mut e = W - 1;
+        while e < content.len() {
+            let c = content[e];
+            if c == b'V' && content[e - 1] == b'_' {
+                for (i, name) in LIBRARY_NAMES.iter().enumerate() {
+                    if content[..=e].ends_with(name) {
+                        found |= 1 << i;
+                    }
+                }
+            }
+            e += skip[c as usize] as usize;
+        }
+        LibraryNames(found)
     }
-    false
+
+    /// Nim's `content.contains(s)` for one of the names.
+    pub fn has(self, name: &[u8]) -> bool {
+        let i = LIBRARY_NAMES.iter().position(|n| *n == name).expect("a save library name");
+        self.0 >> i & 1 != 0
+    }
 }
 
-pub fn find_storage_type(content: &[u8]) -> StorageType {
-    if contains_bytes(content, b"SRAM_V")
-        && contains_bytes(content, b"FLASH512_V")
-        && contains_bytes(content, b"FLASH1M_V")
-    {
+pub fn find_storage_type(names: LibraryNames) -> StorageType {
+    if names.has(b"SRAM_V") && names.has(b"FLASH512_V") && names.has(b"FLASH1M_V") {
         return stNone;
     }
-    if contains_bytes(content, b"SRAM_V") && !contains_bytes(content, b"EEPROM_V") {
+    if names.has(b"SRAM_V") && !names.has(b"EEPROM_V") {
         for t in [stFLASH512, stFLASH1M, stFLASH] {
-            if contains_bytes(content, match_str(t)) {
+            if names.has(match_str(t)) {
                 return t;
             }
         }
     }
     for &t in StorageType::ALL {
-        if t != stNone && contains_bytes(content, match_str(t)) {
+        if t != stNone && names.has(match_str(t)) {
             return t;
         }
     }
     stSRAM
 }
 
-pub fn names_no_save_library(content: &[u8]) -> bool {
+pub fn names_no_save_library(names: LibraryNames) -> bool {
     for s in [&b"EEPROM_V"[..], b"SRAM_V", b"SRAM_F_V", b"FLASH_V", b"FLASH512_V", b"FLASH1M_V"] {
-        if contains_bytes(content, s) {
+        if names.has(s) {
             return false;
         }
     }
@@ -128,22 +144,22 @@ pub fn names_no_save_library(content: &[u8]) -> bool {
 }
 
 /// Nim `set[StorageType]`: bit = ordinal.
-pub fn storage_candidates(content: &[u8]) -> u32 {
-    if names_no_save_library(content) {
+pub fn storage_candidates(names: LibraryNames) -> u32 {
+    if names_no_save_library(names) {
         return (1u32 << stEEPROM.ord())
             | (1u32 << stSRAM.ord())
             | (1u32 << stFLASH512.ord())
             | (1u32 << stFLASH1M.ord());
     }
-    if !contains_bytes(content, b"EEPROM_V") {
+    if !names.has(b"EEPROM_V") {
         return 0;
     }
     let mut result: u32 = 1u32 << stEEPROM.ord();
-    if contains_bytes(content, b"SRAM_V") || contains_bytes(content, b"SRAM_F_V") {
+    if names.has(b"SRAM_V") || names.has(b"SRAM_F_V") {
         result |= 1u32 << stSRAM.ord();
     }
     for t in [stFLASH512, stFLASH1M, stFLASH] {
-        if contains_bytes(content, match_str(t)) {
+        if names.has(match_str(t)) {
             result |= 1u32 << t.ord();
         }
     }
@@ -153,8 +169,8 @@ pub fn storage_candidates(content: &[u8]) -> u32 {
     result
 }
 
-pub fn rom_has_rtc(content: &[u8]) -> bool {
-    contains_bytes(content, b"SIIRTC_V")
+pub fn rom_has_rtc(names: LibraryNames) -> bool {
+    names.has(b"SIIRTC_V")
 }
 
 // ---------------------------------------------------------------------------
@@ -268,23 +284,51 @@ pub fn flash_write(
 mod tests {
     use super::*;
 
-    #[test]
-    fn both_searches_agree_with_a_plain_one() {
-        // A small alphabet so needles occur, straddle block edges and nearly occur.
+    fn rng() -> impl FnMut() -> u32 {
         let mut x = 0x2545F491u32;
-        let mut next = || {
+        move || {
             x ^= x << 13;
             x ^= x >> 17;
             x ^= x << 5;
             x
-        };
+        }
+    }
+
+    #[test]
+    fn contains_bytes_agrees_with_a_plain_search() {
+        // A small alphabet so needles occur, straddle block edges and nearly occur.
+        let mut next = rng();
         for _ in 0..400 {
             let hay: Vec<u8> = (0..(next() % 300) as usize).map(|_| b'a' + (next() % 3) as u8).collect();
             let needle: Vec<u8> = (0..(2 + next() % 6) as usize).map(|_| b'a' + (next() % 3) as u8).collect();
-            let plain = hay.windows(needle.len()).any(|w| w == &needle[..]);
-            assert_eq!(contains_bytes(&hay, &needle), plain);
-            if hay.len() >= needle.len() {
-                assert_eq!(contains_bytes_skip(&hay, &needle), plain);
+            assert_eq!(contains_bytes(&hay, &needle), hay.windows(needle.len()).any(|w| w == &needle[..]));
+        }
+    }
+
+    #[test]
+    fn the_scan_agrees_with_a_search_per_name() {
+        // Filler from the names' own letters, with whole names, names cut
+        // short and names run together dropped in.
+        let letters = b"EPROMSAFLH512ITC_V";
+        let mut next = rng();
+        for round in 0..600 {
+            let mut hay: Vec<u8> = Vec::new();
+            for _ in 0..next() % 12 {
+                match next() % 4 {
+                    0 => {
+                        let name = LIBRARY_NAMES[(next() % 7) as usize];
+                        let from = if next() % 3 == 0 { (next() % 3) as usize } else { 0 };
+                        let to = if next() % 3 == 0 { name.len() - 1 } else { name.len() };
+                        hay.extend_from_slice(&name[from..to]);
+                    }
+                    1 => hay.extend((0..next() % 9).map(|_| letters[(next() % 18) as usize])),
+                    2 => hay.extend((0..next() % 40).map(|_| next() as u8)),
+                    _ => hay.extend(core::iter::repeat_n(0xFFu8, (next() % 9) as usize)),
+                }
+            }
+            let names = LibraryNames::scan(&hay);
+            for name in LIBRARY_NAMES {
+                assert_eq!(names.has(name), contains_bytes(&hay, name), "round {round}");
             }
         }
     }

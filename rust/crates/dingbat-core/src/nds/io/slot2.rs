@@ -44,8 +44,9 @@ impl Slot2 {
     }
 
     pub fn insert_gba(&mut self, rom: Vec<u8>, save: Vec<u8>) {
-        let save_type = find_storage_type(&rom);
-        let has_rtc = rom_has_rtc(&rom);
+        let names = LibraryNames::scan(&rom);
+        let save_type = find_storage_type(names);
+        let has_rtc = rom_has_rtc(names);
         let mut c = GbaCart { rom, save_type, has_rtc, flash_state: 1u32 << fsReady.ord(), ..Default::default() };
         let size = match c.save_type {
             stEEPROM if save.len() == 0x200 => 0x200,

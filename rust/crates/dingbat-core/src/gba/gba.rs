@@ -78,11 +78,12 @@ impl Gba {
     /// reads: `content` is the ROM file, `data` the battery file (empty: none),
     /// `save_path` the path written later (empty: none, the host keeps saves).
     pub fn new_storage_from_bytes(&self, content: &[u8], data: &[u8], save_path: &str) -> Storage {
-        let mut t = find_storage_type(content);
+        let names = LibraryNames::scan(content);
+        let mut t = find_storage_type(names);
         // Several candidate chips: the battery file's size picks one; with no file,
         // the game's save accesses do (storage/pending.nim). A file of no chip's
         // size keeps the scan's guess.
-        let candidates = storage_candidates(content);
+        let candidates = storage_candidates(names);
         let mut pending = false;
         if candidates.count_ones() > 1 {
             if data.is_empty() {
@@ -107,8 +108,8 @@ impl Gba {
         }
         let mut result = if pending { self.new_pending_storage() } else { self.chip_of(t) };
         result.candidates = candidates;
-        result.no_save_library = names_no_save_library(content);
-        result.rtc_cart = rom_has_rtc(content);
+        result.no_save_library = names_no_save_library(names);
+        result.rtc_cart = rom_has_rtc(names);
         if t == stNone && !pending {
             return result; // no chip: no battery file is read or written
         }
