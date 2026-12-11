@@ -147,6 +147,7 @@ pub fn run(args: &[String]) -> i32 {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
             print!(" hd={:08X} hdlen={}", fnv1a(&bytes), n.gpu3d.hd_frame.len());
+            print!(" hdt={:08X} hdb={:08X}", hash16(&n.gpu.hd_top), hash16(&n.gpu.hd_bottom));
         }
         if gpu {
             let mut bytes = Vec::with_capacity(n.gpu3d.gpu_scene.len() * 4);
