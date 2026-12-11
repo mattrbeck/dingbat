@@ -189,8 +189,10 @@ pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
         return Vec::new();
     }
     let mut result = vec![0xFFu8; 0x4000];
-    let have = rom.len().clamp(0x4000, 0x8000) - 0x4000;
-    result[..have].copy_from_slice(&rom[0x4000..0x4000 + have]);
+    if let Some(tail) = rom.get(0x4000..) {
+        let have = tail.len().min(0x4000);
+        result[..have].copy_from_slice(&tail[..have]);
+    }
     if matches!(secure_area_form(rom, table), SecureAreaForm::Decrypted | SecureAreaForm::Destroyed) {
         result[..8].copy_from_slice(SECURE_AREA_ID);
         encrypt_secure_area(table, gamecode(rom), &mut result);
