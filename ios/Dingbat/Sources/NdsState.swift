@@ -115,6 +115,10 @@ final class NdsState: ObservableObject {
         // (the renderer is asked for at a DS load, prepareLoad: here only
         // the scale, so a GB/GBA player never builds it)
         dingbat_nds_set_hd(Int32(hd))
+        #if DINGBAT_RUST_CORE
+        // `-nds-raster-threads n`: the software 3D's threads (0 or none: by scale).
+        dingbat_nds_set_raster_threads(Int32(d.integer(forKey: "nds-raster-threads")))
+        #endif
     }
 
     private func saveDisplay() {

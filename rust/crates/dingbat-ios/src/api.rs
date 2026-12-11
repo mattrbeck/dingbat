@@ -219,6 +219,8 @@ pub struct State {
     pub opt_fast_forward: bool,
     pub rewind_enabled: bool,
     pub rewind_cap_bytes: isize,
+    /// Rings made from here on compress on a worker thread (not in the Nim).
+    pub rewind_worker: bool,
 
     // LCD response (common/lcd_response.nim): presentation only.
     pub lcd_on: bool,
@@ -233,6 +235,11 @@ pub struct State {
     pub nds_gpu_handback: bool, // ...and the handback of frames the CPU draws whole (at 1x)
     pub nds_hd_composite: Vec<u16>,
     pub nds_hd_k: isize, // the scale ndsHdComposite was built at
+    /// The 3D rasteriser's threads (not in the Nim): 0 picks by scale
+    /// (`nds_raster_policy`), else that many.
+    pub nds_raster_threads: isize,
+    /// Performance cores (the host's count, set by the C boundary; 0 unknown).
+    pub perf_cores: isize,
     pub nds_screens_replaced_at: isize,
 
     pub nds_bios9_path: String, // "" = HLE / synthesized
@@ -339,6 +346,7 @@ impl State {
             opt_fast_forward: false,
             rewind_enabled: true,
             rewind_cap_bytes: REWIND_CAP_BYTES,
+            rewind_worker: true,
             lcd_on: false,
             lcd_resp: LcdResponse::default(),
             game_ptr: core::ptr::null(),
@@ -349,6 +357,8 @@ impl State {
             nds_gpu_handback: false,
             nds_hd_composite: Vec::new(),
             nds_hd_k: 1,
+            nds_raster_threads: 0,
+            perf_cores: 0,
             nds_screens_replaced_at: -1,
             nds_bios9_path: String::new(),
             nds_bios7_path: String::new(),
@@ -527,11 +537,15 @@ fn new_ring(st: &State) -> Option<Box<Rewind>> {
     if !st.rewind_enabled {
         None
     } else {
-        match st.state_kind {
-            ekGBA | ekGB => Some(Box::new(new_rewind(st.rewind_cap_bytes, REWIND_INTERVAL, REWIND_KEY_EVERY))),
-            ekNDS => Some(Box::new(nds::rewinding::new_nds_rewind(st.rewind_cap_bytes))),
-            ekNone => None,
-        }
+        let mut rw = match st.state_kind {
+            ekGBA | ekGB => new_rewind(st.rewind_cap_bytes, REWIND_INTERVAL, REWIND_KEY_EVERY),
+            ekNDS => nds::rewinding::new_nds_rewind(st.rewind_cap_bytes),
+            ekNone => return None,
+        };
+        // The ring gives back the same either way; off the emulation thread a
+        // capture costs it the serialising alone.
+        rw.set_background(st.rewind_worker);
+        Some(Box::new(rw))
     }
 }
 
@@ -997,6 +1011,7 @@ fn nds_build(st: &mut State, rom: Vec<u8>, save: Vec<u8>, firmware: Vec<u8>) {
     if !save.is_empty() {
         n.cart.backup.set_data(save);
     }
+    nds_apply_raster(st);
     st.nds_lid_closed = false;
     st.cores.nds_().set_lid(false);
     st.nds_stretch_on = false;
@@ -1340,7 +1355,10 @@ fn push_rewind(st: &mut State) {
         let id = rw.newest_id();
         if id >= 0 && (st.rewind_frames.is_empty() || st.rewind_frames[st.rewind_frames.len() - 1].0 != id) {
             st.rewind_frames.push((id, st.clip_frame_index));
-            let oldest = rw.oldest_id();
+            // (not oldest_id: with the ring on a worker that waits for this
+            // capture's compression; an entry kept a little longer is never
+            // read, as snapshot_frame stops at the ID asked for)
+            let oldest = rw.oldest_id_nowait();
             let mut drop = 0usize;
             while drop < st.rewind_frames.len() && st.rewind_frames[drop].0 < oldest {
                 drop += 1;
@@ -1547,8 +1565,45 @@ pub fn dingbat_nds_set_hd(st: &mut State, k: i32) {
         return;
     }
     st.cores.nds_().set_hd_scale(hd);
+    nds_apply_raster(st);
     st.cores.nds_().hd_restart();
     present_live(st);
+}
+
+/// The 3D rasteriser's threads at HD scale `hd` on a host with `perf_cores`
+/// performance cores (0: unknown), the emulation thread counted (it takes
+/// bands too). Mac, mean ms per frame, 1/2/4 threads: Dark Dawn 1x 6.36/6.25/
+/// 6.21, 2x 7.89/7.41/7.18, 4x 11.07/9.61/8.91; SoulSilver 1x 1.79/1.65/1.58,
+/// 4x 6.63/4.59/3.71. At 1x a second core buys under 0.2 ms.
+pub fn nds_raster_policy(hd: isize, perf_cores: isize) -> isize {
+    let want: isize = if hd <= 1 { 1 } else { 4 };
+    let room = if perf_cores > 0 { perf_cores } else { 2 };
+    want.clamp(1, room.max(1))
+}
+
+fn nds_apply_raster(st: &mut State) {
+    let n = if st.nds_raster_threads > 0 {
+        st.nds_raster_threads
+    } else {
+        nds_raster_policy(st.nds_hd_scale, st.perf_cores)
+    };
+    // (not state_kind: nds_build runs before the DS is the running core)
+    if let Some(ds) = st.cores.state_nds.as_deref_mut() {
+        ds.gpu3d.set_raster_threads(n as usize);
+    }
+}
+
+/// The DS 3D rasteriser's threads: 0 picks by scale, n > 0 that many (at
+/// most 8). Kept for later DS boots, applied to the running game. The
+/// picture is the same either way.
+pub fn dingbat_nds_set_raster_threads(st: &mut State, n: i32) {
+    st.nds_raster_threads = (n as isize).clamp(0, 8);
+    nds_apply_raster(st);
+}
+
+/// The threads the running DS game's 3D is drawn on (1 with none running).
+pub fn dingbat_nds_raster_threads(st: &mut State) -> i32 {
+    if st.state_kind == ekNDS { st.cores.nds_().gpu3d.raster.threads as i32 } else { 1 }
 }
 
 /// The HD scale the running DS game draws at (1 = none); with no DS game,
@@ -2364,6 +2419,7 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
             }
             n.spu.clear_samples();
         }
+        nds_apply_raster(st);
         st.lcd_resp.reset();
         present_live(st);
     }
@@ -3521,11 +3577,7 @@ pub fn dingbat_rollback_exit_to_single(st: &mut State) -> i32 {
         return 0;
     }
     st.rom_path = st.rb_rom_paths[local].clone();
-    st.rewind_history = if st.rewind_enabled {
-        Some(Box::new(new_rewind(st.rewind_cap_bytes, REWIND_INTERVAL, REWIND_KEY_EVERY)))
-    } else {
-        None
-    };
+    st.rewind_history = new_ring(st);
     clip_reset(st);
     st.lcd_resp.reset();
     apply_audio(st);

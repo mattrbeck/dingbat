@@ -8,3 +8,5 @@
 pub mod api;
 pub mod audio;
 mod exports;
+
+pub use exports::host_perf_cores;

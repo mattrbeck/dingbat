@@ -154,6 +154,16 @@ const uint32_t *dingbat_nds_top_rgba(void);
  * none), or with no DS game the one the next boot gets. */
 void dingbat_nds_set_hd(int k);
 int dingbat_nds_hd_scale(void);
+#ifdef DINGBAT_RUST_CORE
+/* Rust core only (rust/crates/dingbat-ios); the Nim library lacks them.
+ * The threads the DS's software 3D is drawn on: 0 (the default) picks by
+ * the HD scale and the device's performance cores, n > 0 that many (at
+ * most 8). The picture is the same either way. Kept for every DS boot and
+ * applied to a running DS game at once. dingbat_nds_raster_threads: the
+ * running game's (1 with no DS game). */
+void dingbat_nds_set_raster_threads(int n);
+int dingbat_nds_raster_threads(void);
+#endif
 /* The HD picture for the presenter alone: both HD screens stacked like
  * dingbat_game_fb's (top rows 0..192k-1, bottom 192k..384k-1), raw BGR555,
  * dingbat_nds_hd_fb_width() x dingbat_nds_hd_fb_height() (256k x 384k),

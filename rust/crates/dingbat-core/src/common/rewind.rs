@@ -123,7 +123,8 @@ struct Shared {
     jobs: VecDeque<Job>,
     busy: bool,
     stop: bool,
-    dead: bool, // the worker panicked (an unwinding build only)
+    oldest: isize, // the ring's oldest_id whenever it is back in here
+    dead: bool,    // the worker panicked (an unwinding build only)
 }
 
 type SharedCell = Arc<(Mutex<Shared>, Condvar)>;
@@ -184,6 +185,7 @@ fn worker(shared: SharedCell) {
             }
         }
         g = lock_shared(m);
+        g.oldest = ring.oldest_id();
         g.ring = ring;
         g.busy = false;
         cv.notify_all(); // caught up, maybe
@@ -192,7 +194,8 @@ fn worker(shared: SharedCell) {
 
 impl Background {
     fn start(ring: Rewind) -> Result<Background, Rewind> {
-        let shared: SharedCell = Arc::new((Mutex::new(Shared { ring, ..Default::default() }), Condvar::new()));
+        let oldest = ring.oldest_id();
+        let shared: SharedCell = Arc::new((Mutex::new(Shared { ring, oldest, ..Default::default() }), Condvar::new()));
         let s = shared.clone();
         match std::thread::Builder::new().name("rewind".to_string()).spawn(move || worker(s)) {
             Ok(t) => Ok(Background { shared, thread: Some(t) }),
@@ -219,7 +222,9 @@ impl Background {
             g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
         }
         assert!(!g.dead, "rewind: the worker thread died");
-        f(&mut g.ring)
+        let result = f(&mut g.ring);
+        g.oldest = g.ring.oldest_id();
+        result
     }
 }
 
@@ -550,6 +555,16 @@ impl Rewind {
             return bg.settled(|r| r.oldest_id());
         }
         if !self.deltas.is_empty() { self.deltas[0].id } else { self.latest_id }
+    }
+
+    /// `oldest_id` as of the last job the worker finished, without waiting
+    /// for the ones queued: never newer than `oldest_id`, since only pushes
+    /// run unsettled and they only evict.
+    pub fn oldest_id_nowait(&self) -> isize {
+        match &self.bg {
+            Some(bg) => lock_shared(&bg.shared.0).oldest,
+            None => self.oldest_id(),
+        }
     }
 
     /// Without waiting for a worker: this side keeps `latest_id` as the ring does.

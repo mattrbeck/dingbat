@@ -13,6 +13,10 @@
 #        ios/build-core.sh sim|device   (one slice)
 # Env:   NIMCACHE=<dir>  nimcache root (default /tmp/dingbat-ios-nimcache)
 #        OUT=<dir>       output root   (default ios/lib)
+#        PGO=<file>      profile-guided, by a profile ios/pgo/record.sh
+#                        recorded; nim passes clang -w, so a stale profile
+#                        is silent: record again after core changes
+#        NIMFLAGS=<...>  extra nim flags (e.g. --parallelBuild:2)
 set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,6 +31,13 @@ MINVER=16.0
 # them, and the simulator's Apple-silicon default has them).
 DEVICE_CPU=-mcpu=apple-a11
 ONLY=${1:-all}
+PGOFLAGS=""
+CACHETAG=""
+if [ -n "${PGO:-}" ]; then
+  [ -f "$PGO" ] || { echo "no profile at $PGO" >&2; exit 2; }
+  PGOFLAGS="-fprofile-instr-use=$PGO -Wno-profile-instr-unprofiled"
+  CACHETAG=-pgo
+fi
 
 build_slice() {
   # $1 = sdk path, $2 = target triple, $3 = output subdir, $4 = extra cflags
@@ -35,11 +46,12 @@ build_slice() {
   # No -d:test_harness: the APUs take their audio-queue path, and
   # common/audio_out.nim's iOS calls are src/dingbat_ios_audio.c inside the lib.
   mkdir -p "$OUT/$3"
+  # shellcheck disable=SC2086
   nim c --app:staticlib --noMain --os:ios --cpu:arm64 --cc:clang \
-    -d:release -d:noSignalHandler --mm:arc --threads:off \
+    -d:release -d:noSignalHandler --mm:arc --threads:off ${NIMFLAGS:-} \
     --path:"$REPO/src" \
-    --nimcache:"$NIMCACHE/$3" \
-    --passC:"-isysroot $1 -target $2 ${4:-}" \
+    --nimcache:"$NIMCACHE/$3$CACHETAG" \
+    --passC:"-isysroot $1 -target $2 ${4:-} $PGOFLAGS" \
     --passL:"-isysroot $1 -target $2" \
     -o:"$OUT/$3/libdingbat.a" "$REPO/src/dingbat_ios.nim"
 }

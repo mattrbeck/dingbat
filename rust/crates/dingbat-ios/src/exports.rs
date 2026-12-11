@@ -114,7 +114,39 @@ pub extern "C" fn dingbat_init() {
     // std/times, i.e. this localtime call). Installed on the API's thread.
     #[cfg(unix)]
     dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
-    with_state(api::dingbat_init)
+    with_state(|st| {
+        st.perf_cores = host_perf_cores();
+        api::dingbat_init(st)
+    })
+}
+
+#[cfg(target_vendor = "apple")]
+unsafe extern "C" {
+    fn sysctlbyname(
+        name: *const c_char,
+        oldp: *mut c_void,
+        oldlenp: *mut usize,
+        newp: *mut c_void,
+        newlen: usize,
+    ) -> core::ffi::c_int;
+}
+
+/// The performance cores (an iPhone's two, an M-series iPad's four or more);
+/// 0 when the host does not say.
+pub fn host_perf_cores() -> isize {
+    #[cfg(target_vendor = "apple")]
+    {
+        let mut n: i32 = 0;
+        let mut len = core::mem::size_of::<i32>();
+        // SAFETY: a NUL-terminated name, and an i32 out-buffer whose size is in `len`.
+        let r = unsafe {
+            sysctlbyname(c"hw.perflevel0.physicalcpu".as_ptr(), (&raw mut n).cast(), &mut len, core::ptr::null_mut(), 0)
+        };
+        if r == 0 && len == core::mem::size_of::<i32>() && n > 0 {
+            return n as isize;
+        }
+    }
+    0
 }
 
 macro_rules! export {
@@ -145,6 +177,8 @@ export! {
     dingbat_color_lut() -> *const u32;
     dingbat_nds_top_rgba() -> *const u32;
     dingbat_nds_set_hd(k: i32);
+    dingbat_nds_set_raster_threads(n: i32);
+    dingbat_nds_raster_threads() -> i32;
     dingbat_nds_hd_scale() -> i32;
     dingbat_nds_hd_fb() -> *const u16;
     dingbat_nds_hd_fb_width() -> i32;

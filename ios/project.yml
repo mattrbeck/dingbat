@@ -153,8 +153,19 @@ targets:
         SWIFT_VERSION: "5.9"
         SWIFT_OBJC_BRIDGING_HEADER: Dingbat/Sources/Bridging.h
         HEADER_SEARCH_PATHS: "$(PROJECT_DIR)/include $(PROJECT_DIR)/lib/include"
-        LIBRARY_SEARCH_PATHS: "$(PROJECT_DIR)/lib/$(PLATFORM_NAME)"
-        OTHER_LDFLAGS: "-ldingbat -lwebrtcdc -lc++ -lcompression"
+        # Which libdingbat.a: nim (ios/build-core.sh, into lib/) or, with
+        # DINGBAT_CORE=rust on the xcodebuild line, the Rust port
+        # (rust/tools/build-ios-core.sh, into lib-rust/). libwebrtcdc.a is
+        # always lib/'s.
+        DINGBAT_CORE: nim
+        DINGBAT_CORE_DIR_nim: lib
+        DINGBAT_CORE_DIR_rust: lib-rust
+        DINGBAT_CORE_LDFLAGS_rust: -liconv
+        # (Swift's #if and the header's #ifdef both see DINGBAT_RUST_CORE)
+        DINGBAT_CORE_SWIFTFLAGS_rust: -D DINGBAT_RUST_CORE -Xcc -DDINGBAT_RUST_CORE
+        LIBRARY_SEARCH_PATHS: "$(PROJECT_DIR)/$(DINGBAT_CORE_DIR_$(DINGBAT_CORE))/$(PLATFORM_NAME) $(PROJECT_DIR)/lib/$(PLATFORM_NAME)"
+        OTHER_LDFLAGS: "-ldingbat -lwebrtcdc -lc++ -lcompression $(DINGBAT_CORE_LDFLAGS_$(DINGBAT_CORE))"
+        OTHER_SWIFT_FLAGS: "$(inherited) $(DINGBAT_CORE_SWIFTFLAGS_$(DINGBAT_CORE))"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES

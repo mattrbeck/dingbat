@@ -113,6 +113,7 @@ dist/
 
 # iOS build artifacts (built by ios/build-core.sh / xcodegen)
 ios/lib/
+ios/lib-rust/
 ios/deps/
 ios/Dingbat.xcodeproj/
 ios/DingbatUITest.xcodeproj/
