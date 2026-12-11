@@ -1,5 +1,5 @@
 {
- "now": "Round 5 is measured. All five branches merged and verified: suite, link tests and every lockstep sweep identical to Nim. Web build: Rust 5 to 10% faster on GB and GBA, 1 to 6% slower on DS, 9% larger. Open: the Simulator run is waiting on device access in the desktop app; a Nim fix for a web load-time regression found on main is being verified on a branch.",
+ "now": "Round 5 is measured. All five branches merged and verified: suite, link tests and every lockstep sweep identical to Nim. Web build: Rust 5 to 10% faster on GB and GBA, 1 to 6% slower on DS, 9% larger. Open: the Simulator run is waiting on device access in the desktop app; a verified Nim fix for a web load-time regression found on main waits on a branch for Matt's OK.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -2133,8 +2133,8 @@
    ],
    [
     "Nim on main: web game load regressed by yesterday's search patch",
-    "Found",
-    "The skip-table search landed yesterday is a gain natively but doubles GBA game load in the web build (Emerald 103 to 202 ms; 14 passes over the ROM). Fix prepared on branch claude/nim-library-scan (one pass for all seven names, as in Rust); verification running. Not landed: Matt's call."
+    "Fix ready",
+    "The skip-table search landed yesterday is a gain natively but doubles GBA game load in the web build (Emerald 105 to 208 ms; 14 passes over the ROM). Fix on branch claude/nim-library-scan (one pass for all seven names, as in Rust): web load 75 ms on Emerald, below where it was before the patch; native load unchanged. Same answers as main's searches on all 7,899 ROMs of the GBA archive and 20,000 random cases; 396 native traces identical to main; CI steps 44 pass with the same two machine-only failures. Not landed: Matt's call."
    ],
    [
     "Decide whether to move to Rust",
