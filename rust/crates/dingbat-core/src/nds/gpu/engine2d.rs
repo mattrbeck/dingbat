@@ -1486,6 +1486,13 @@ impl Engine2D {
     }
 }
 
+/// `a == b` a word at a time. Array equality is a `memcmp` call, and the web
+/// build's `memcmp` compares one byte per pass: 2% of a 2D game's time.
+#[inline]
+fn same_dots(a: &[u32; 256], b: &[u32; 256]) -> bool {
+    a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
 impl Engine2D {
     pub fn latch_mosaic(&mut self, y: usize) {
         let bgs = self.shown_bgs();
@@ -1528,7 +1535,7 @@ impl Engine2D {
             let yu = y;
             if self.lc_valid[yu]
             && self.lc_key[yu] == key
-            && (self.line3d == Line3d::None || self.lc_3d[yu] == *line3d)
+            && (self.line3d == Line3d::None || same_dots(&self.lc_3d[yu], line3d))
             && vram.touched_sum(&self.lc_touch[yu]) == self.lc_vsum[yu]
             // a reused line leaves no scratch (bgpix, objpix) to make the
             // host-GPU planes from: only when they are kept too (gpu_paint_line)
