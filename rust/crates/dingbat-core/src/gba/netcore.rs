@@ -1210,10 +1210,22 @@ impl NetCore {
 
     /// One-line state dump for frontends' diagnostics.
     pub fn debug_state(&self) -> String {
+        // Nim's `$` on an enum: the value's name with its prefix.
+        let hello = match self.hello {
+            HelloState::Wait => "hsWait",
+            HelloState::Done => "hsDone",
+            HelloState::Failed => "hsFailed",
+        };
+        let phase = match self.phase {
+            NetPhase::Idle => "npIdle",
+            NetPhase::MasterWait => "npMasterWait",
+            NetPhase::SlaveSample => "npSlaveSample",
+            NetPhase::SlaveFinish => "npSlaveFinish",
+        };
         let mut result = format!(
-            "hello={:?} phase={:?} now={} peer_clock={} reply_wait={} lead_wait={} got_reply={} round_cycle={} pending={} stalls={} peer_mode={} peer_done={}",
-            self.hello,
-            self.phase,
+            "hello={} phase={} now={} peer_clock={} reply_wait={} lead_wait={} got_reply={} round_cycle={} pending={} stalls={} peer_mode={} peer_done={}",
+            hello,
+            phase,
             self.now(),
             self.peer_clock,
             self.reply_wait,
