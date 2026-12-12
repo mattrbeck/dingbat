@@ -10732,6 +10732,11 @@ body.ds-beta .ds-beta-off {
   display: none !important;
 }
 
+/* No Rust core beside this build (index.js "Rust core"): no switch for it. */
+body:not(.has-rust-core) .rust-core-only {
+  display: none !important;
+}
+
 /* The two screens stand upright in the scrubber's and Report a Bug's
    previews: held to a height rather than the GB/GBA width. */
 body.nds-mode .report-preview {

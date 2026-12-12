@@ -75,8 +75,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 html = f.read()
             # index.js loads em.js and em.wasm itself, stamping both from
             # DINGBAT_ASSET_V.em (emAssetQuery).
-            tag =('<script>window.DINGBAT_ASSET_V = {em: "%s", nds: "%s"};</script>'
-                   % (em, nds)).encode()
+            # (rust, rustNds: the Rust core's builds under web/rust/, when
+            # there; index.js "Rust core")
+            rust = ""
+            if os.path.exists(os.path.join(WEB, "rust", "em.wasm")):
+                rust = ', rust: "%s", rustNds: "%s"' % (stamp("rust/em.wasm"), stamp("rust/nds/nds.wasm"))
+            tag =('<script>window.DINGBAT_ASSET_V = {em: "%s", nds: "%s"%s};</script>'
+                   % (em, nds, rust)).encode()
             # The page's policy (tools/csp.mjs) names its inline scripts by
             # hash and knows no LAN address: this script is added to it, and
             # a signaling server on any address is let through.

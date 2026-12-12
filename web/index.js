@@ -1306,6 +1306,16 @@ let dsBetaOn = (() => {
   try { return localStorage.getItem(DS_BETA_KEY) === "1"; } catch { return false; }
 })();
 
+// Rust core (Settings > General > Advanced; "Rust core" below has the rest):
+// which build of the emulator this page loads, em.js and nds/nds.js as built
+// from the Nim or the same files under rust/, built from the Rust port
+// (OUT=web/rust rust/web-em/build.sh). Read once: a change takes a reload.
+const RUST_CORE_KEY = "rust-core";
+const rustCoreOn = (() => {
+  try { return localStorage.getItem(RUST_CORE_KEY) === "1"; } catch { return false; }
+})();
+const CORE_DIR = rustCoreOn ? "rust/" : "";
+
 const SETTINGS_LAST_KEY = "settings-section";
 
 const settingsFrame = document.getElementById("settings-frame");
@@ -14461,6 +14471,35 @@ const setDsBeta = (on) => {
 applyDsBeta();
 dsBetaToggle?.addEventListener("change", () => setDsBeta(dsBetaToggle.checked));
 
+// --- Rust core (Settings > General > Advanced) ---
+// The switch shows only where the Rust core's files sit beside this build
+// (web/serve.py --dev stamps DINGBAT_ASSET_V.rust when web/rust/ is built),
+// or while it is the one running.
+// The page keeps the core it loaded: flipping the switch stores the choice
+// and offers the reload that applies it. Saves, states and settings are the
+// same for both.
+const rustCoreToggle = /** @type {HTMLInputElement} */ (document.getElementById("rust-core-toggle"));
+if (rustCoreToggle) rustCoreToggle.checked = rustCoreOn;
+if (rustCoreOn || window.DINGBAT_ASSET_V?.rust) document.body.classList.add("has-rust-core");
+// The Rust core was chosen and this build has none (a deploy without it):
+// back to the Nim one.
+const dropRustCore = () => {
+  try { localStorage.removeItem(RUST_CORE_KEY); } catch {}
+  location.reload();
+};
+let rustCoreToast = null;
+rustCoreToggle?.addEventListener("change", () => {
+  const on = rustCoreToggle.checked;
+  try {
+    if (on) localStorage.setItem(RUST_CORE_KEY, "1");
+    else localStorage.removeItem(RUST_CORE_KEY);
+  } catch {}
+  if (rustCoreToast && !rustCoreToast.gone) dismissToast(rustCoreToast);
+  rustCoreToast = on === rustCoreOn ? null
+    : showActionToast(on ? "Reload to use the Rust core." : "Reload to use the Nim core.", "Reload",
+                      () => location.reload(), 20000);
+});
+
 const handleDroppedFile = (file) => {
   if (appUpdating) return; // as launchRom: the reload would take it
   let ext = extOf(file.name);
@@ -19026,7 +19065,7 @@ let ndsCoreGame = null;      // the game the DS core holds (nds_reboot's)
 // stamps window.DINGBAT_ASSET_V into index.html; production fetches the bare
 // URLs, which the service worker caches.
 const ndsAssetQuery = () => {
-  const v = window.DINGBAT_ASSET_V?.nds;
+  const v = rustCoreOn ? window.DINGBAT_ASSET_V?.rustNds : window.DINGBAT_ASSET_V?.nds;
   return v ? "?v=" + encodeURIComponent(v) : "";
 };
 const loadNdsCore = () => {
@@ -19035,12 +19074,12 @@ const loadNdsCore = () => {
     ndsCorePromise = new Promise((resolve, reject) => {
       if (typeof createNdsCore === "function") { resolve(undefined); return; }
       const s = document.createElement("script");
-      s.src = "nds/nds.js" + ndsAssetQuery();
+      s.src = CORE_DIR + "nds/nds.js" + ndsAssetQuery();
       s.onload = () => resolve(undefined);
       s.onerror = () => reject(new Error("the DS core did not load"));
       document.head.appendChild(s);
     })
-      .then(() => createNdsCore({ locateFile: (p) => "nds/" + p + ndsAssetQuery() }))
+      .then(() => createNdsCore({ locateFile: (p) => CORE_DIR + "nds/" + p + ndsAssetQuery() }))
       .then((m) => { ndsCore = m; log("DS core loaded"); ndsApplyHd(); return m; })
       .catch((e) => { ndsCorePromise = null; throw e; });
   }
@@ -21407,7 +21446,7 @@ const noteCore = () => { for (const fn of coreLoad.seen) fn(); };
 // for the DS core (ndsAssetQuery); production fetches the bare URLs, which
 // are the service worker's cache keys.
 const emAssetQuery = () => {
-  const v = window.DINGBAT_ASSET_V?.em;
+  const v = rustCoreOn ? window.DINGBAT_ASSET_V?.rust : window.DINGBAT_ASSET_V?.em;
   return v ? "?v=" + encodeURIComponent(v) : "";
 };
 
@@ -21422,7 +21461,8 @@ const fetchCore = async (imports) => {
   noteCore();
   const early = coreEarly;
   coreEarly = null;
-  const res = await (early || fetch("em.wasm" + emAssetQuery(), { credentials: "same-origin" }));
+  const res = await (early || fetch(CORE_DIR + "em.wasm" + emAssetQuery(), { credentials: "same-origin" }));
+  if (rustCoreOn && res.status === 404) dropRustCore();
   if (!res.ok) throw new Error("HTTP " + res.status);
   if (!coreLoad.total && !res.headers.get("Content-Encoding")) {
     coreLoad.total = Number(res.headers.get("Content-Length")) || 0;
@@ -21521,16 +21561,17 @@ const loadCoreScript = () => {
   coreLoad.state = "downloading";
   noteCore();
   if (!coreEarly) {
-    coreEarly = fetch("em.wasm" + emAssetQuery(), { credentials: "same-origin" });
+    coreEarly = fetch(CORE_DIR + "em.wasm" + emAssetQuery(), { credentials: "same-origin" });
     coreEarly.catch(() => {}); // fetchCore reports it, when it takes it
   }
   const s = document.createElement("script");
-  s.src = "em.js" + emAssetQuery();
+  s.src = CORE_DIR + "em.js" + emAssetQuery();
   s.async = true;
   s.onerror = () => {
     s.remove();
     // The wasm's early request most likely failed with it: the retry asks
     // for both again rather than handing fetchCore a spent one.
+    if (rustCoreOn) coreEarly?.then((r) => { if (r.status === 404) dropRustCore(); }, () => {});
     coreEarly = null;
     coreFailed(new Error("em.js"), loadCoreScript);
   };

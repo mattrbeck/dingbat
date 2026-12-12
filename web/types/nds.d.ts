@@ -134,7 +134,7 @@ declare function createNdsCore(moduleArg?: {
 
 interface Window {
   // web/serve.py --dev: cache-busting stamps for the wasm builds.
-  DINGBAT_ASSET_V?: { em?: string; nds?: string };
+  DINGBAT_ASSET_V?: { em?: string; nds?: string; rust?: string; rustNds?: string };
   // Published from Module.onRuntimeInitialized: where the DS audio joins.
   appAudioOut?: () => { ctx: AudioContext; dest: AudioNode } | null;
   // Unpaced DS frame cost in ms (console / Playwright).
