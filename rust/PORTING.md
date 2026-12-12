@@ -231,6 +231,8 @@ save-state payload, so one flipped bit anywhere in the machine shows up.
 - **Through the app's C API.** `ios/dual/check.sh a.gb b.gba c.nds` builds
   the library that holds both cores for macOS and runs each ROM on either,
   then crossed, each core continuing from the state the other wrote.
+  `ios/dual/link_check.sh a.gba,b.gba c.gb` plays an online link session
+  with each phone on a different core and compares each role's trace.
 - **The wasm build.** `node rust/web/trace.mjs <rom> <frames>` prints the
   same hashes from `dingbat_web.wasm`.
 
