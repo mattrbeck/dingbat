@@ -8637,6 +8637,26 @@ body.rewind-off #report-slider {
   }
   #playback-controls .icon-btn {
     width: auto;
+    position: relative;
+  }
+  /* A thumb gets 44px of height where the bar draws 36: each segment's
+     touch area reaches past the bar. So the bar cannot clip its segments,
+     and the two at its ends (index.js marks them) take its corners. */
+  body.running #playback-controls {
+    overflow: visible;
+  }
+  #playback-controls .icon-btn::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+  #playback-controls .seg-first {
+    border-top-left-radius: calc(var(--radius-sm) - 1px);
+    border-bottom-left-radius: calc(var(--radius-sm) - 1px);
+  }
+  #playback-controls .seg-last {
+    border-top-right-radius: calc(var(--radius-sm) - 1px);
+    border-bottom-right-radius: calc(var(--radius-sm) - 1px);
   }
 }
 @media (max-width: 360px) and (pointer: coarse) {
@@ -10692,6 +10712,17 @@ body.nds-side #nds-layout-btn svg {
     gap: 4px;
     padding-left: calc(6px + var(--safe-l));
     padding-right: calc(6px + var(--safe-r));
+  }
+}
+/* Under 360px spacing alone is not enough: Swap gives way, the Screens
+   panel beside it has it too. */
+@media (max-width: 359px) {
+  body.running.nds-mode #nds-swap-btn {
+    display: none;
+  }
+  body.running.nds-mode #topbar {
+    padding-left: calc(5px + var(--safe-l));
+    padding-right: calc(5px + var(--safe-r));
   }
 }
 

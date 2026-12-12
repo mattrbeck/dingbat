@@ -318,14 +318,16 @@ performance.
   system's own controls follow the text size up to the largest standard
   one (`typeCap`, on the root and on every sheet, which takes the system's
   size afresh); past it they would outgrow an SE.
-- **An iPad window of any size** (iPadOS 26 resizes the app whatever
-  `UIRequiresFullScreen` says). Layout goes by the window's size and size
+- **An iPad window of any size.** Layout goes by the window's size and size
   classes, never the screen's: checked from 373 x 492 pt (the smallest) up
   through the side-rail and sidebar sizes. The in-game bar starts where
   the system says the window's own controls end (`containerCornerOffset`,
-  iPadOS 26: 66 pt in the iOS 27.0 simulator). The iOS 26.2 simulator
-  draws the window scaled instead and reports no such inset, and there
-  the controls sit over the bar's brand.
+  66 pt in the iOS 26.2 and 27.0 simulators). iPadOS 26 only resizes the
+  app, and only says where those controls are, with
+  `UIRequiresFullScreenIgnoredStartingWithVersion` (honoured from 26.2) and
+  all four iPad orientations in the Info.plist; lacking either it draws the
+  full-screen app scaled down with the controls over the bar's brand, as
+  26.0 and 26.1 still do. Up to iPadOS 18 the app stays full screen.
 
 ## Left off, and why
 

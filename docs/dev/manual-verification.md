@@ -152,9 +152,12 @@ phone's Safari, where the safe areas, the toolbar and the keyboard are.
 - [ ] **Small buttons take a thumb.** A dialog's buttons, a toast's Undo and
       a tile's ⋯ are 36 px drawn and take a tap a little outside the
       drawing. The bar's five playback segments are 36 px wide on a 375 px
-      phone and narrow again when the fps readout is showing.
+      phone and narrow again when the fps readout is showing; each takes a
+      tap from 4 px above the bar's drawing to 4 px below it (44 px), and a
+      lit one at either end keeps the bar's rounded corner.
 - [ ] **A DS game's bar on a 375 px phone** ends with Fullscreen wholly on
-      the screen. (On a 320 px phone it still does not fit.)
+      the screen. On a 320 px phone it does too: Swap is not in the bar
+      there, and Screens still has Swap screens.
 
 ## Drive sync: away from the account
 

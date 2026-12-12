@@ -38,7 +38,12 @@ targets:
           UIImageRespectsSafeAreaInsets: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # Full screen up to iPadOS 18. From 26.2 a window is the app at the
+        # window's size, told where the window's controls are; without this
+        # key, or without all four iPad orientations below, iPadOS 26 draws
+        # the full-screen app scaled down with the controls over its corner.
         UIRequiresFullScreen: true
+        UIRequiresFullScreenIgnoredStartingWithVersion: "26"
         UIStatusBarHidden: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -56,6 +61,11 @@ targets:
           - ProfileName: ExtendedGamepad
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UTImportedTypeDeclarations:

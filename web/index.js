@@ -13885,6 +13885,21 @@ const fastForwardButton = document.getElementById("fast-forward");
 const speed2xButton = document.getElementById("speed-2x-btn");
 const rewindButton = document.getElementById("rewind");
 
+// The phone's segmented bar: whichever buttons stand at its ends take its
+// corners. It cannot clip them, their touch areas reach past it.
+{
+  const segments = [...document.querySelectorAll("#playback-controls .icon-btn")];
+  const markEnds = () => {
+    const shown = segments.filter((b) => getComputedStyle(b).display !== "none");
+    for (const b of segments) {
+      b.classList.toggle("seg-first", b === shown[0]);
+      b.classList.toggle("seg-last", b === shown[shown.length - 1]);
+    }
+  };
+  new MutationObserver(markEnds).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  markEnds();
+}
+
 // Performance/memory telemetry for the on-page log (iOS wasm JIT demotion
 // under memory pressure). _benchFrames advances the live core by n frames,
 // so it runs only right after initFromEmscripten, never in the link modes;
