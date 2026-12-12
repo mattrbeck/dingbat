@@ -273,7 +273,7 @@ struct ReportBugView: View {
         slider = Double(samples)
     }
 
-    /// web logContext, for this app: build, system, device, screen.
+    /// web logContext, for this app: build and core, system, device, screen.
     static func diagnostics() -> String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -285,7 +285,7 @@ struct ReportBugView: View {
         let machine = withUnsafeBytes(of: &sys.machine) { raw in
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
-        return "dingbat \(version) (\(build)) \(AppBuild.commit) | ios | \(d.systemName) \(d.systemVersion) | \(machine) | "
+        return "dingbat \(version) (\(build)) \(AppBuild.commit) \(CoreChoice.runningName) | ios | \(d.systemName) \(d.systemVersion) | \(machine) | "
             + "\(Int(s.bounds.width))x\(Int(s.bounds.height))@\(Int(s.scale))"
     }
 
@@ -359,6 +359,7 @@ struct ReportBugView: View {
             "game": g.fileName,
             "savedFrom": savedFrom,
             "diagnostics": Self.diagnostics(),
+            "core": CoreChoice.runningName,
             // Never the ROM.
             "state": state.map { $0.base64EncodedString() } ?? NSNull(),
         ]
