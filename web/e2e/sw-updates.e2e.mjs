@@ -13,9 +13,9 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { cp, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join, normalize } from "node:path";
+import { dirname, extname, join, normalize } from "node:path";
 import { createRequire } from "node:module";
 import { builtWeb, sleep, WEB } from "./devices.mjs";
 import { synctestRom, SYNCTEST_NAME as GAME } from "./synctest-rom.mjs";
@@ -140,6 +140,18 @@ const reloadedBy = async (page, fn) => {
     (w ? " " + JSON.stringify(w.seen.slice(from).map((v) => `${v.versionId} ${v.status} ${v.runningStatus}`)) : ""));
 };
 
+// The Rust core is not in git and no test job builds it: a stand-in for
+// each of its files a staged sw.js lists (LAZY; no page here asks for one),
+// so the manifest has a file to digest.
+const rustCoreFiles = async (dir, sw) => {
+  for (const f of ["rust/em.js", "rust/em.wasm", "rust/nds/nds.js", "rust/nds/nds.wasm"]) {
+    if (!sw.includes(`"./${f}"`) || existsSync(join(dir, f))) continue;
+    await mkdir(dirname(join(dir, f)), { recursive: true });
+    if (existsSync(join(WEB, f))) await cp(join(WEB, f), join(dir, f));
+    else await writeFile(join(dir, f), "// not built\n");
+  }
+};
+
 for (const engine of ENGINES) {
   describe(`checkpoint worker across updates (${engine})`, { skip }, () => {
     let dir, site, browser, ctx, page;
@@ -151,6 +163,7 @@ for (const engine of ENGINES) {
       if (!listsWorker) sw = sw.replace('  "./ckptworker.js",\n', "");
       await writeFile(join(dir, "sw.js"), sw);
       await writeFile(join(dir, "version.txt"), version + "\n");
+      await rustCoreFiles(dir, sw);
       await writeFile(join(dir, "index.js"),
         (await readFile(join(WEB, "index.js"), "utf8")) + `\nvar __build = "${letter}";\n`);
       await writeFile(join(dir, "ckptworker.js"), (await readFile(join(WEB, "ckptworker.js"), "utf8")) +
@@ -417,6 +430,7 @@ const stage = async (src, dir, version, letter, { manifest = true, tamper = null
   }
   const sw = (await readFile(join(src, "sw.js"), "utf8"))
     .replace('const CACHE_VERSION = "dev";', `const CACHE_VERSION = "${version}";`);
+  await rustCoreFiles(dir, sw);
   await writeFile(join(dir, "sw.js"), sw);
   await writeFile(join(dir, "version.txt"), version);
   await writeFile(join(dir, "index.js"),

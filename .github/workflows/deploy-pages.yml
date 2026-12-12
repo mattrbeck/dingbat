@@ -120,7 +120,7 @@ jobs:
         if: steps.rust-cache.outputs.cache-hit != 'true'
         run: |
           set -eo pipefail
-          (cd rust && ../.github/scripts/retry.sh 3 cargo fetch --locked --target wasm32-unknown-emscripten)
+          (cd rust && ../.github/scripts/retry.sh 3 cargo fetch --locked)
           OUT=web/rust CARGO_FLAGS="--locked --offline" JOBS=4 rust/web-em/build.sh
 
       - name: Check the Rust core's build
