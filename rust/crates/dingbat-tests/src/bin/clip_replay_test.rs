@@ -16,12 +16,12 @@
 use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::StateError;
 use dingbat_core::common::test_output::TestOutput;
+use dingbat_core::common::zippy;
 use dingbat_core::{gb, gba};
 
-// PORT: zippy compress(BestSpeed, dfZlib) / uncompress(dfZlib) -> miniz_oxide
-// zlib level 1 / decompress_to_vec_zlib.
+// PORT: zippy's uncompress(dfZlib) -> miniz_oxide's decompress_to_vec_zlib.
 fn compress(data: &[u8]) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(data, 1)
+    zippy::compress(data, zippy::BEST_SPEED, zippy::dfZlib).expect("zippy")
 }
 
 fn uncompress(data: &[u8]) -> Result<Vec<u8>, String> {

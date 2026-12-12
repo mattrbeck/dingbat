@@ -6,10 +6,11 @@
 //! raw length (little-endian), then the codec's bytes. Nothing written to
 //! disk or sent anywhere uses it (states use serialize.pack_state).
 
-// Zlib at level 1 (zippy's BestSpeed) unless the host installs a codec:
-// the Nim build's Apple branch is a C call, which the core forbids, so on
-// macOS and iOS it comes in through `set_codec` (crates/dingbat-applepack).
-const FASTPACK_DEFLATE_LEVEL: u8 = 1;
+use super::zippy::{BEST_SPEED, compress, dfZlib};
+
+// Zlib unless the host installs a codec: the Nim build's Apple branch is a
+// C call, which the core forbids, so on macOS and iOS it comes in through
+// `set_codec` (crates/dingbat-applepack).
 
 /// A host's codec. `pack` must not start its output with 0x78 (a zlib
 /// stream's first byte): that byte tells the two apart, so data packed
@@ -32,7 +33,7 @@ pub fn fast_pack(s: &[u8]) -> Vec<u8> {
     let mut result = (s.len() as u32).to_le_bytes().to_vec();
     match CODEC.get() {
         Some(c) if !s.is_empty() => result.extend_from_slice(&(c.pack)(s)),
-        _ => result.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(s, FASTPACK_DEFLATE_LEVEL)),
+        _ => result.extend_from_slice(&compress(s, BEST_SPEED, dfZlib).expect("zippy")),
     }
     result
 }

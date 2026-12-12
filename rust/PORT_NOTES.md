@@ -114,6 +114,17 @@ joypad.rs): `gb_harness_input`, `gb_harness_ops`, `gb_harness_op`.
   affected (state hashes match either way). Compare audio against a Nim build
   with contraction off.
 
+## Deflate
+
+- `common/zippy/` is zippy 0.10.20's encoder (the version CI pins for the
+  Nim builds), so packed states, rewind and clip snapshots are the Nim
+  core's bytes; bump both together. Its test holds it to hashes taken from
+  the Nim library (`DINGBAT_ZIPPY_DUMP=<dir>` writes the inputs to hash
+  again). Inflate is miniz_oxide.
+- zippy counts code lengths in a u8: 256 or more codes of one length give a
+  stream nothing inflates. The port keeps that, to stay byte-equal. Found
+  with a built input; no real state reached it.
+
 ## GBA
 
 The GBA core (`src/dingbat/gba/`) goes to `crates/dingbat-core/src/gba/`,

@@ -29,14 +29,9 @@
 // (2026-01-01 12:00 UTC + frame/60 s), performance.now is constant, so the
 // RTCs read the same time on both cores. State images carry no build id or
 // timestamp of their own. Raw pointers are never compared, only whether
-// they are nil and the bytes behind them. Packed states are compared by
-// meaning instead of bytes: the 32-byte header plus the inflated body, and
-// the packed length the size exports return is left out,
-// because the port deflates with miniz_oxide where Nim uses zippy (same
-// level, other bitstream; rust/PHASE2_SPLIT.md). The scenarios marked
-// KNOWN measure what that choice changes: ring and clip capacity under a
-// byte cap. nds_rewind_bytes is compared only as nonzero for the same
-// reason. WEBDIFF_SELFTEST=1 perturbs the Rust side's input to prove the
+// they are nil and the bytes behind them. Packed states are compared byte
+// for byte (both cores deflate with zippy's encoder); when they differ, the
+// report says whether they still inflate to the same image. WEBDIFF_SELFTEST=1 perturbs the Rust side's input to prove the
 // comparisons bite.
 import { readFileSync, existsSync } from "node:fs";
 import { inflateSync } from "node:zlib";
@@ -221,7 +216,8 @@ function diffBytes(a, b, at) {
     `nim [${hex(a, i - 4, i + 12)}] rust [${hex(b, i - 4, i + 12)}]`;
 }
 
-// A packed state image: compared as header + inflated body (see the top).
+// A packed state image: its bytes must match; the inflated image tells a
+// content difference from a deflate one.
 class Packed {
   constructor(u8) { this.raw = u8; }
   plain() {
@@ -233,13 +229,13 @@ class Packed {
   }
 }
 const packed = (u8) => (u8 ? new Packed(u8) : null);
-let deflateOnly = 0;
 
 function diff(a, b, at = "") {
   if (a instanceof Packed && b instanceof Packed) {
     const d = diff(a.plain(), b.plain(), at + "(inflated)");
-    if (!d && diffBytes(a.raw, b.raw, at)) deflateOnly++;
-    return d;
+    if (d) return d;
+    const r = diffBytes(a.raw, b.raw, at);
+    return r && r + " (the same image once inflated: the deflate streams differ)";
   }
   if (a instanceof Uint8Array || b instanceof Uint8Array || (a === null && b === null)) {
     if ((a === null || a instanceof Uint8Array) && (b === null || b instanceof Uint8Array)) return diffBytes(a, b, at);
@@ -508,7 +504,7 @@ function ndsGpuObs(s) {
 
 function ndsProbe(s, { state = true } = {}) {
   const o = { status: s.str(s.f("nds_status")), fc: s.f("nds_frame_count"), off: s.f("nds_powered_off"),
-    rumble: s.f("nds_rumble"), hd: s.f("nds_hd_scale"), depth: s.f("nds_rewind_depth"), rbytes: s.f("nds_rewind_bytes") > 0 };
+    rumble: s.f("nds_rumble"), hd: s.f("nds_hd_scale"), depth: s.f("nds_rewind_depth"), rbytes: s.f("nds_rewind_bytes") };
   o.rgbaTop = s.read(s.f("nds_fb_top"), DSW * DSH * 4);
   o.rgbaBottom = s.read(s.f("nds_fb_bottom"), DSW * DSH * 4);
   const sv = s.f("nds_save_size");
@@ -728,7 +724,7 @@ for (const [sys, role, frames] of EM_SYSTEMS) {
       const o = { n, count: s.f("wasm_rewind_scrub_count"), w, h, thumbs: s.read(s.f("wasm_rewind_scrub_thumbs_ptr"), n * w * h * 2), samples: [] };
       for (let i = -1; i <= n; i++) {
         const sz = s.f("wasm_rewind_scrub_state_size", i);
-        o.samples.push({ ago: s.f("wasm_rewind_scrub_seconds_ago", i), sz: !!sz, img: sz ? packed(s.read(s.f("wasm_state_data"), sz)) : null,
+        o.samples.push({ ago: s.f("wasm_rewind_scrub_seconds_ago", i), sz, img: sz ? packed(s.read(s.f("wasm_state_data"), sz)) : null,
           differs: s.f("wasm_rewind_scrub_save_differs", i) });
       }
       s.f("wasm_rewind_scrub_release");
@@ -799,7 +795,7 @@ for (const [sys, role, frames] of EM_SYSTEMS) {
     for (let i = 0; i < 5000; i++) { const t = p.do(`drain ${i}`, (s) => s.f("clip_tick")); if (t < 0) break; }
   });
 
-  // What the deflate encoder changes: how much history a byte cap holds.
+  // How much history a byte cap holds: the packed sizes decide it.
   def(`${sys}/rewind+clip-cap`, async (sc) => {
     const p = await emPair(sc);
     p.both((s) => { s.f("setRewindCapBytes", sys === "gba" ? 3000000 : 300000); s.f("setClipCapBytes", 150000); });
@@ -809,8 +805,10 @@ for (const [sys, role, frames] of EM_SYSTEMS) {
     const pops = p.both((s) => { let k = 0; while (k < 5000 && s.f("wasm_rewind_pop")) k++; return k; });
     sc.note(`clip history frames nim ${cn[0]} rust ${cr[0]}; rewind thumbs nim ${cn[1]} rust ${cr[1]}; pops to empty nim ${pops[0]} rust ${pops[1]}`);
     p.do("history under the caps", () => 0);
-    if (cn[0] !== cr[0] || pops[0] !== pops[1]) sc.fail("history under the caps", `clip ${cn[0]}/${cr[0]} frames, rewind ${pops[0]}/${pops[1]} pops (nim/rust)`);
-  }, "the encoders' packed sizes differ, so a byte cap holds a different amount of history");
+    if (cn[0] !== cr[0] || cn[1] !== cr[1] || pops[0] !== pops[1]) {
+      sc.fail("history under the caps", `clip ${cn[0]}/${cr[0]} frames, rewind ${cn[1]}/${cr[1]} thumbs, ${pops[0]}/${pops[1]} pops (nim/rust)`);
+    }
+  });
 
   def(`${sys}/settings`, async (sc) => {
     const p = await emPair(sc);
@@ -1331,11 +1329,11 @@ def("ds/rewind", async (sc) => {
   const strip = () => p.do("scrub", (s) => {
     const n = s.f("nds_rewind_scrub_generate", 7);
     const w = s.f("nds_rewind_scrub_thumb_w"), h = s.f("nds_rewind_scrub_thumb_h");
-    const o = { n, w, h, depth: s.f("nds_rewind_depth"), bytesNonzero: s.f("nds_rewind_bytes") > 0,
+    const o = { n, w, h, depth: s.f("nds_rewind_depth"), bytes: s.f("nds_rewind_bytes"),
       thumbs: s.read(s.f("nds_rewind_scrub_thumbs_ptr"), n * w * h * 2), samples: [] };
     for (let i = -1; i <= n; i++) {
       const sz = s.f("nds_rewind_scrub_state_size", i);
-      o.samples.push({ ago: s.f("nds_rewind_scrub_seconds_ago", i), sz: !!sz, img: sz ? packed(s.read(s.f("nds_state_data"), sz)) : null,
+      o.samples.push({ ago: s.f("nds_rewind_scrub_seconds_ago", i), sz, img: sz ? packed(s.read(s.f("nds_state_data"), sz)) : null,
         differs: s.f("nds_rewind_scrub_save_differs", i) });
     }
     s.f("nds_rewind_scrub_release");
@@ -1362,8 +1360,8 @@ def("ds/rewind-cap", async (sc) => {
   ndsRun(p, 0, N(600), { probeEvery: 0 });
   const [a, b] = p.both((s) => [s.f("nds_rewind_depth"), s.f("nds_rewind_bytes")]);
   sc.note(`depth nim ${a[0]} rust ${b[0]}; bytes nim ${a[1]} rust ${b[1]}`);
-  if (a[0] !== b[0]) sc.fail("depth under the cap", `nim ${a[0]}, rust ${b[0]}`);
-}, "the encoders' packed sizes differ, so a byte cap holds a different amount of history");
+  if (a[0] !== b[0] || a[1] !== b[1]) sc.fail("depth under the cap", `depth ${a[0]}/${b[0]}, bytes ${a[1]}/${b[1]} (nim/rust)`);
+});
 
 def("ds/runahead", async (sc) => {
   const p = await ndsPair(sc);
@@ -1584,7 +1582,6 @@ for (const { name, fn, known } of scenarios) {
   if (extra.length) sc.note("compared " + extra.join(", "));
   sc.flags.delete("clip history");
   if (sc.flags.size) sc.note("seen: " + [...sc.flags].join(", "));
-  if (deflateOnly) { sc.note(`${deflateOnly} packed images equal once inflated, their deflate streams not`); deflateOnly = 0; }
   const secs = ((wall() - t0) / 1000).toFixed(1);
   const line = `${status.padEnd(5)} ${name.padEnd(40)} ${String(sc.frames).padStart(6)} frames ${String(sc.pictures.size).padStart(5)} pictures ${secs.padStart(6)}s  ${[...sc.roms].join(", ")}`;
   console.log(line);

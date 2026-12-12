@@ -41,6 +41,7 @@ use dingbat_core::common::serialize::{
     set_last_state_error, set_last_state_reject_kind,
 };
 use dingbat_core::common::timestretch::TimeStretch;
+use dingbat_core::common::zippy;
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, RollbackSession};
 use dingbat_core::nds::{self, Nds, NdsButton, NdsButton::*};
@@ -2724,8 +2725,7 @@ pub fn dingbat_load_cheats(st: &mut State, text: &str) -> String {
 // from the anchor at or before the start rebuilds the frames the player saw.
 
 fn zlib_compress(data: &[u8]) -> Vec<u8> {
-    // zippy's compress(_, BestSpeed, dfZlib).
-    miniz_oxide::deflate::compress_to_vec_zlib(data, 1)
+    zippy::compress(data, zippy::BEST_SPEED, zippy::dfZlib).expect("zippy")
 }
 
 fn zlib_uncompress(data: &[u8]) -> Res<Vec<u8>> {

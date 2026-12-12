@@ -33,6 +33,7 @@
 use dingbat_core::common::inflate_bound::{deflate_inflate_capped, zlib_inflate_capped};
 use dingbat_core::common::rom_exts::ROM_EXTS;
 use dingbat_core::common::serialize::{STATE_HEADER_SIZE, fnv1a, last_state_error, unpack_state};
+use dingbat_core::common::zippy;
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::savestate as nds_savestate;
 use dingbat_core::nds::types::{Nds, NdsBoot};
@@ -330,12 +331,10 @@ fn nds_one(f: &mut Fuzz, data: &[u8]) {
 // ---------------- inflate ----------------
 
 fn inflate_setup(f: &mut Fuzz) {
-    // PORT: zippy's compress; miniz_oxide's deflate writes other (equally
-    // valid) streams of the same plain bytes.
     for plain in [Vec::new(), b"a".to_vec(), "dingbat ".repeat(500).into_bytes(), vec![0u8; 100_000]] {
-        for level in [0u8, 1, 9] {
-            f.seeds.push(miniz_oxide::deflate::compress_to_vec_zlib(&plain, level));
-            f.seeds.push(miniz_oxide::deflate::compress_to_vec(&plain, level));
+        for level in [0isize, 1, 9] {
+            f.seeds.push(zippy::compress(&plain, level, zippy::dfZlib).expect("zippy"));
+            f.seeds.push(zippy::compress(&plain, level, zippy::dfDeflate).expect("zippy"));
         }
     }
 }

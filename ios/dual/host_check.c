@@ -77,9 +77,10 @@ int main(int argc, char **argv) {
   }
   int sn = dingbat_state_size();
   const void *sd = dingbat_state_data();
+  printf("state: %d bytes %016llx\n", sn, (unsigned long long)fnv(14695981039346656037ULL, sd, sn > 0 ? (size_t)sn : 0));
   printf("audio: %ld frames\n", audio_frames);
-  /* (not compared: a state is deflated by each core's own library, and the
-   * samples differ in their last bits, PORT_NOTES.md "Floats") */
+  /* (the samples are not compared: they differ in their last bits,
+   * PORT_NOTES.md "Floats") */
   fprintf(stderr, "%s: %dx%d, raster threads %d, state %d bytes, audio %016llx\n", argv[1], dingbat_fb_width(),
           dingbat_fb_height(), dingbat_nds_raster_threads(), sn, (unsigned long long)audio);
   if (argc > 4 && sn > 0) {

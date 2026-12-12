@@ -8,8 +8,7 @@
 //!       [--jobs N] [--timeout SECS] [--bios DIR] [--only NAME,..] [--report]
 //!   ./ndssweep --one ROM --out DIR ...   (our side for one ROM)
 //!
-//! PORT: zippy -> miniz_oxide: the PNGs hold the same pixels in other
-//! deflate bytes. `ms_per_frame` is wall time (Nim: process CPU time, which
+//! PORT: zippy's uncompress -> miniz_oxide's inflate. `ms_per_frame` is wall time (Nim: process CPU time, which
 //! std cannot read). A job's stdout+stderr go straight into its .err file
 //! (Nim pipes them and writes the file when the job ends); a job killed at
 //! the timeout still gets `<err>.timeout`.
@@ -19,6 +18,7 @@
 #[path = "../../../dingbat-tests/src/support/json_lite.rs"]
 mod json_lite;
 
+use dingbat_core::common::zippy;
 use dingbat_core::nds::nds::{bgr555_to_rgba, load_nds};
 use dingbat_core::nds::sched::{FRAME_CYCLES, LINE_CYCLES};
 use dingbat_core::nds::*;
@@ -88,7 +88,7 @@ fn write_png(path: &str, w: isize, h: isize, rgb: &[u32]) {
     be32(&mut ihdr, h as u32);
     ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]);
     chunk(&mut png, "IHDR", &ihdr);
-    chunk(&mut png, "IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6));
+    chunk(&mut png, "IDAT", &zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy"));
     chunk(&mut png, "IEND", &[]);
     write_file(path, &png);
 }

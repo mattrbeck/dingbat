@@ -4,13 +4,14 @@
 //! tests/inflate_bound_test.nim.
 //!   cargo build --profile testrel -p dingbat-tests --bin inflate_bound_test
 //!
-//! PORT: the Nim compares against zippy; this compares against miniz_oxide
-//! (compress_to_vec_zlib / compress_to_vec / decompress_to_vec_zlib). The
-//! printed lines keep the Nim's wording ("zippy").
+//! PORT: the streams come from the core's port of zippy's compress, as in
+//! the Nim; the reference inflater is miniz_oxide's (decompress_to_vec_zlib),
+//! not zippy's. The printed lines keep the Nim's wording ("zippy").
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::inflate_bound::*;
+use dingbat_core::common::zippy;
 
 /// Nim's std/random `Rand` (xoroshiro128+), so the generated streams are the
 /// Nim test's.
@@ -99,12 +100,12 @@ macro_rules! do_assert {
 
 /// zippy `compress(s, level, dfZlib)`.
 fn compress_zlib(plain: &[u8], level: isize) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(plain, level as u8)
+    zippy::compress(plain, level, zippy::dfZlib).expect("zippy")
 }
 
 /// zippy `compress(s, level, dfDeflate)`.
 fn compress_deflate(plain: &[u8], level: isize) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec(plain, level as u8)
+    zippy::compress(plain, level, zippy::dfDeflate).expect("zippy")
 }
 
 /// zippy `uncompress(s, dfZlib)`; Err stands for ZippyError.

@@ -12,5 +12,5 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
-# Clip anchors are stored deflated (Nim: zippy).
+# Clip anchors and thumbnails are inflated with it (Nim: zippy's uncompress).
 miniz_oxide = "0.8"

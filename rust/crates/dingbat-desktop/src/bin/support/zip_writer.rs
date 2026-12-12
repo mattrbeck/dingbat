@@ -8,16 +8,12 @@
 //! - `write_zip_archive` (zippy/ziparchives_v1 `writeZipArchive`): classic
 //!   32-bit layout, DefaultCompression, entries in the given order.
 //!
-//! Deflate is miniz_oxide's, not zippy's: the compressed bytes differ, the
-//! layout does not. Pulled in with `#[path = "support/zip_writer.rs"] mod zip_writer;`.
+//! Deflate is the core's port of zippy's. Pulled in with `#[path = "support/zip_writer.rs"] mod zip_writer;`.
 #![allow(dead_code)]
 
 use dingbat_core::common::linkproto::crc32;
-
-// zippy's levels; DefaultCompression is zlib's 6.
-pub const BEST_SPEED: u8 = 1;
-pub const BEST_COMPRESSION: u8 = 9;
-pub const DEFAULT_COMPRESSION: u8 = 6;
+use dingbat_core::common::zippy;
+pub use dingbat_core::common::zippy::{BEST_COMPRESSION, BEST_SPEED, DEFAULT_COMPRESSION};
 
 // PORT: zippy stamps entries with the local time (MS-DOS fields); nothing
 // reads them, so these are fixed at 1980-01-01 00:00.
@@ -35,8 +31,8 @@ fn add64(r: &mut Vec<u8>, v: u64) {
 }
 
 /// zippy `compress(data, level, dfDeflate)`: a bare deflate stream.
-pub fn compress(data: &[u8], level: u8) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec(data, level)
+pub fn compress(data: &[u8], level: isize) -> Vec<u8> {
+    zippy::compress(data, level, zippy::dfDeflate).expect("zippy")
 }
 
 /// zippy `createZipArchive(entries)`: the archive's bytes.

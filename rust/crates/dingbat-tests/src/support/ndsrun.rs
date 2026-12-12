@@ -2,10 +2,8 @@
 //! which is dingbat-tools/src/bin/ndsrun.rs): the PNG writer
 //! tests/nds_2d_test.nim imports, the screens, the --press and --mic
 //! parsers, the text-BG readers.
-//!
-//! zippy's `compress(dfZlib)` -> miniz_oxide (level 6): the PNG bytes differ
-//! from the Nim tool's, the pixels do not.
 
+use dingbat_core::common::zippy;
 use dingbat_core::nds::*;
 use std::cell::RefCell;
 
@@ -75,7 +73,7 @@ pub fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
     be32(&mut ihdr, h as u32);
     ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]); // 8-bit RGB
     chunk(&mut png, "IHDR", &ihdr);
-    let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+    let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
     chunk(&mut png, "IDAT", &z);
     chunk(&mut png, "IEND", &[]);
     // PORT: Nim's writeFile raises on failure; here it panics.

@@ -2,12 +2,11 @@
 //! size and time for each. Port of `src/dingbat/common/rewind_codecs.nim`.
 //! The sparse codec duplicates rewind.rs's on purpose, so a changed codec can
 //! be A/B'd against the shipped one. Nothing here is on a shipping path.
-//!
-//! miniz_oxide level 1 stands for zippy's BestSpeed, level 6 for DefaultCompression.
 
 use std::time::Instant;
 
 use super::lz4::{lz4_compress, lz4_decompress};
+use super::zippy::{BEST_SPEED, DEFAULT_COMPRESSION, dfZlib};
 
 // Sparse block codec (see rewind.rs for the shipped copy and the format): a
 // bitmap of which blocks contain any non-zero byte, then those blocks raw.
@@ -98,11 +97,8 @@ pub struct Codec {
     pub dec: fn(&[u8]) -> Result<Vec<u8>, String>,
 }
 
-const BEST_SPEED: u8 = 1;
-const DEFAULT_COMPRESSION: u8 = 6;
-
-fn compress(s: &[u8], level: u8) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(s, level)
+fn compress(s: &[u8], level: isize) -> Vec<u8> {
+    super::zippy::compress(s, level, dfZlib).expect("zippy")
 }
 
 fn uncompress(s: &[u8]) -> Result<Vec<u8>, String> {

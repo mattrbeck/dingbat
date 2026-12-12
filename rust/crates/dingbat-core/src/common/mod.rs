@@ -23,3 +23,4 @@ pub mod test_output;
 pub mod timestretch;
 pub mod util;
 pub mod web_audio;
+pub mod zippy;

@@ -7,11 +7,11 @@
 //! PORT: Nim's Gpu3d holds cursors to its Vram, IrqCtl and (or nil)
 //! scheduler; here `G3` holds the four and passes them to each call. A nil
 //! scheduler (untimed) is `gpu3d::SCHED_NIL`, set from `G3.timed` before
-//! every call. zippy -> miniz_oxide for the PNGs (bytes differ, pixels
-//! do not).
+//! every call.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
+use dingbat_core::common::zippy;
 use dingbat_core::nds::gpu3d::{SCHED_NIL, alpha5};
 use dingbat_core::nds::render::{self, cost_bound, costs_fit, render_costs};
 use dingbat_core::nds::*;
@@ -79,7 +79,7 @@ fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
     be32(&mut ihdr, h as u32);
     ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]);
     chunk(&mut png, "IHDR", &ihdr);
-    let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+    let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
     chunk(&mut png, "IDAT", &z);
     chunk(&mut png, "IEND", &[]);
     // PORT: Nim's writeFile raises on failure; here it panics.

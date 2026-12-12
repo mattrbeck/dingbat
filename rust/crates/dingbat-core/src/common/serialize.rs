@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 
 use super::atomicfile::write_file_atomic;
 use super::inflate_bound::zlib_inflate_capped;
+use super::zippy::{BEST_SPEED, compress, dfZlib};
 
 nim_enum! {
     /// Ordinals cross into JS (web/index.js's SRK table): append only.
@@ -53,8 +54,7 @@ pub const STATE_FLAG_WHOLE_ROM: u16 = 0x0002;
 pub const WHOLE_ROM_TRAILER_LEN: isize = 8;
 // Not a trailer: everything after the header is one zlib stream.
 pub const STATE_FLAG_DEFLATED: u16 = 0x8000;
-// zippy's BestSpeed.
-const STATE_DEFLATE_LEVEL: u8 = 1;
+const STATE_DEFLATE_LEVEL: isize = BEST_SPEED;
 
 thread_local! {
     static LAST_STATE_REJECT_KIND: Cell<StateRejectKind> = const { Cell::new(StateRejectKind::None) };
@@ -513,7 +513,7 @@ pub fn pack_state(image: &[u8]) -> Vec<u8> {
     let flags = state_flags(image) | STATE_FLAG_DEFLATED;
     result[14] = (flags & 0xFF) as u8;
     result[15] = (flags >> 8) as u8;
-    result.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(&image[h..], STATE_DEFLATE_LEVEL));
+    result.extend_from_slice(&compress(&image[h..], STATE_DEFLATE_LEVEL, dfZlib).expect("zippy"));
     result
 }
 
@@ -921,7 +921,8 @@ mod tests {
         assert_eq!(downscale_bgr555(&src, 4, 4, 2, 2), vec![0, 0, 2, 0, 8, 0, 10, 0]);
     }
 
-    /// The packed fixtures under tests/states were written through zippy.
+    /// The packed fixtures under tests/states were written through zippy:
+    /// packing them again gives the same body.
     #[test]
     fn reads_nim_fixtures() {
         let dir = std::env::var("DINGBAT_STATE_FIXTURES")
@@ -936,7 +937,9 @@ mod tests {
             assert_eq!(fnv1a(&img[32..32 + len]), le32(&img, 28), "{path:?}");
             if is_packed_state(&data) {
                 packed += 1;
-                assert_eq!(unpack_state(&pack_state(&img)).unwrap(), img);
+                let again = pack_state(&img);
+                assert_eq!(again[32..], data[32..], "{path:?}");
+                assert_eq!(unpack_state(&again).unwrap(), img);
             }
             let _ = parse_state_thumbnail(&data);
             let _ = parse_state_whole_rom(&data);

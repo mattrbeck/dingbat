@@ -7,6 +7,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::serialize::*;
+use dingbat_core::common::zippy;
 use dingbat_core::gb;
 use dingbat_core::gb::{Gb, MbcKind};
 use dingbat_core::gba;
@@ -320,9 +321,7 @@ fn compressed_size(c: &mut Checks) {
     let mut bomb = packed[0..STATE_HEADER_SIZE as usize].to_vec();
     {
         let zeros = vec![0u8; 2 * STATE_PLAIN_MAX as usize];
-        // PORT: zippy compress(_, 9, dfZlib) -> miniz_oxide level 9 zlib; the
-        // body is 254 KiB here, 255 KiB from zippy (the printed size differs).
-        bomb.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(&zeros, 9));
+        bomb.extend_from_slice(&zippy::compress(&zeros, 9, zippy::dfZlib).expect("zippy"));
     }
     // PORT: no memory reading here. macOS malloc keeps freed large blocks
     // resident, so the RSS stand-in cannot see "nothing is kept"; unpack_state

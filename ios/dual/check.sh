@@ -46,7 +46,7 @@ echo "$ROMS" | while IFS= read -r rom; do
   run rust "$WORK/run-rust" "$half" "$WORK/rust-on-nim.txt" "$WORK/unused.state" "$WORK/nim.state"
   if cmp -s "$WORK/nim.txt" "$WORK/rust.txt" && cmp -s "$WORK/nim-half.txt" "$WORK/rust-half.txt" \
      && cmp -s "$WORK/nim-on-rust.txt" "$WORK/rust-on-nim.txt"; then
-    echo "$name: same on both cores ($(tail -2 "$WORK/nim.txt" | head -1); crossed states: $(tail -2 "$WORK/nim-on-rust.txt" | head -1))"
+    echo "$name: same on both cores ($(grep screens "$WORK/nim.txt" | tail -1); $(grep '^state' "$WORK/nim.txt"); crossed states: $(grep screens "$WORK/nim-on-rust.txt" | tail -1))"
   else
     echo "$name: DIFFERS"
     diff "$WORK/nim.txt" "$WORK/rust.txt" | head -6 || true

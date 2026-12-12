@@ -37,6 +37,7 @@ use dingbat_core::common::serialize::{
     bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
 };
 use dingbat_core::common::web_audio::{AUDIO_BUFFER, AUDIO_SUPPRESSED, SLOWMO_STRETCH};
+use dingbat_core::common::zippy::{self, BEST_SPEED, dfZlib};
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, NetCore, RollbackSession};
 
@@ -77,8 +78,6 @@ pub struct ClipAnchor {
 const CLIP_SNAP_INTERVAL: isize = 60; // anchor + thumbnail cadence (frames)
 const CLIP_MAX_FRAMES: isize = 60 * 60; // rolling history window (~60 s)
 const CLIP_CAP_BYTES: isize = 12 * 1024 * 1024;
-// PORT: zippy's BestSpeed; miniz_oxide level 1.
-const CLIP_DEFLATE_LEVEL: u8 = 1;
 
 const CAM_SRC_W: isize = 128;
 const CAM_SRC_H: isize = 120;
@@ -1055,13 +1054,13 @@ fn clip_note_frame(em: &mut Em) {
             let t = clip_capture_thumb(em);
             let mut a = ClipAnchor {
                 frame: em.clip_frame_index,
-                packed: miniz_oxide::deflate::compress_to_vec_zlib(&payload, CLIP_DEFLATE_LEVEL),
+                packed: zippy::compress(&payload, BEST_SPEED, dfZlib).expect("zippy"),
                 thumb: Vec::new(),
                 tw: t.1,
                 th: t.2,
             };
             if t.0.len() > 0 {
-                a.thumb = miniz_oxide::deflate::compress_to_vec_zlib(&t.0, CLIP_DEFLATE_LEVEL);
+                a.thumb = zippy::compress(&t.0, BEST_SPEED, dfZlib).expect("zippy");
             }
             em.clip_anchor_bytes += clip_anchor_size(&a);
             em.clip_anchors.push(a);

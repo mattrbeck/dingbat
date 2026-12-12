@@ -9,9 +9,8 @@
 //! candidate codec's size and encode/decode time. A codec that does not
 //! round-trip byte for byte aborts the run.
 //!
-//! PORT: zippy -> miniz_oxide (BestSpeed = level 1, NoCompression = level 0,
-//! DefaultCompression = level 6), so the zlib rows' sizes differ from the
-//! Nim's. The `-d:deltachar` section table is dropped with the core's
+//! PORT: zippy's compress is the core's port (dingbat_core::common::zippy);
+//! inflate is miniz_oxide's. The `-d:deltachar` section table is dropped with the core's
 //! `payloadSections` (gba/savestate.rs): compare against a Nim build without
 //! that define.
 #![forbid(unsafe_code)]
@@ -24,6 +23,7 @@ use dingbat_core::common::input::Input;
 use dingbat_core::common::lz4::{lz4_compress, lz4_decompress};
 use dingbat_core::common::rewind::REWIND_INTERVAL;
 use dingbat_core::common::test_output::TestOutput;
+use dingbat_core::common::zippy;
 use dingbat_core::gb::Gb;
 use dingbat_core::gba::Gba;
 
@@ -89,18 +89,18 @@ struct Codec {
     dec: fn(&[u8], usize) -> Result<Vec<u8>, String>,
 }
 
-const BestSpeed: u8 = 1;
-const NoCompression: u8 = 0;
-const DefaultCompression: u8 = 6;
+const BestSpeed: isize = zippy::BEST_SPEED;
+const NoCompression: isize = zippy::NO_COMPRESSION;
+const DefaultCompression: isize = zippy::DEFAULT_COMPRESSION;
 
-fn compress_zlib(s: &[u8], level: u8) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(s, level)
+fn compress_zlib(s: &[u8], level: isize) -> Vec<u8> {
+    zippy::compress(s, level, zippy::dfZlib).expect("zippy")
 }
 fn uncompress_zlib(s: &[u8]) -> Result<Vec<u8>, String> {
     miniz_oxide::inflate::decompress_to_vec_zlib(s).map_err(|e| format!("zlib: {:?}", e.status))
 }
-fn compress_deflate(s: &[u8], level: u8) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec(s, level)
+fn compress_deflate(s: &[u8], level: isize) -> Vec<u8> {
+    zippy::compress(s, level, zippy::dfDeflate).expect("zippy")
 }
 fn uncompress_deflate(s: &[u8]) -> Result<Vec<u8>, String> {
     miniz_oxide::inflate::decompress_to_vec(s).map_err(|e| format!("deflate: {:?}", e.status))

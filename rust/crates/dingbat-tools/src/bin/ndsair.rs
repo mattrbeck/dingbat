@@ -18,13 +18,13 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
+use dingbat_core::common::zippy;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::air::{firmware_with_mac, new_air_link};
 use dingbat_core::nds::*;
 
 // PORT: `import ndsrun` for write_png and screens_rgba: ndsrun.rs is another
-// binary, so the five procs they need are copied here from tools/ndsrun.nim;
-// zippy's compress -> miniz_oxide (same pixels, other IDAT bytes).
+// binary, so the five procs they need are copied here from tools/ndsrun.nim.
 
 fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
@@ -77,7 +77,7 @@ fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
     be32(&mut ihdr, h as u32);
     ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]); // 8-bit RGB
     chunk(&mut png, "IHDR", &ihdr);
-    let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+    let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
     chunk(&mut png, "IDAT", &z);
     chunk(&mut png, "IEND", &[]);
     if let Err(e) = std::fs::write(path, &png) {
