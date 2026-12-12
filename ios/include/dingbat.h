@@ -30,6 +30,14 @@ extern "C" {
  * no-ops). */
 void dingbat_init(void);
 
+#ifdef DINGBAT_DUAL_CORE
+/* The library with both cores (ios/build-dual-core.sh): 0 = the Nim core
+ * (the default), 1 = the Rust one. Every function here goes to the core it
+ * names. Set it once, before dingbat_init, and never again: the two cores
+ * share nothing, so a change mid-run would split one game across both. */
+extern unsigned char dingbat_core_rust;
+#endif
+
 /* --- Loading --- */
 
 /* Load a .gba/.gb/.gbc/.cgb/.sgb/.nds ROM from a writable path (battery save
@@ -154,8 +162,10 @@ const uint32_t *dingbat_nds_top_rgba(void);
  * none), or with no DS game the one the next boot gets. */
 void dingbat_nds_set_hd(int k);
 int dingbat_nds_hd_scale(void);
-#ifdef DINGBAT_RUST_CORE
-/* Rust core only (rust/crates/dingbat-ios); the Nim library lacks them.
+#if defined(DINGBAT_RUST_CORE) || defined(DINGBAT_DUAL_CORE)
+/* Rust core only (rust/crates/dingbat-ios); the Nim library lacks them
+ * (in the library with both cores, on the Nim core they do nothing and the
+ * second returns 1).
  * The threads the DS's software 3D is drawn on: 0 (the default) picks by
  * the HD scale and the device's performance cores, n > 0 that many (at
  * most 8). The picture is the same either way. Kept for every DS boot and
