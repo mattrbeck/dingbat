@@ -1,5 +1,5 @@
 {
- "now": "DS HD gap found and fixed: Rust is now within 5% of Nim on every DS row, native and web, at every 3D resolution, and ahead on GB, GBC and GBA everywhere (4 to 25%). What remains on DS is the web build's 1 to 4% (Nim's web build runs with every check off). Open: the Simulator run is waiting on device access; a verified Nim fix for a web load-time regression waits on a branch for Matt's OK.",
+ "now": "A switch between the Nim and Rust cores now exists on the web (tried in a browser) and in an iOS build that carries both (verified on the Mac, app not yet launched). Rewind on Apple uses LZ4 again. Rust is within 5% of Nim on every DS row and ahead on GB, GBC and GBA everywhere. Before shipping: try both apps on a phone, CI for Rust, a full sweep, rebase onto main.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -447,6 +447,10 @@
   {
    "when": "12-11 16:00",
    "what": "DS HD sub-dot loop fixed: Mystery Dungeon web 4x from 24% behind Nim to 1%."
+  },
+  {
+   "when": "12-11 17:30",
+   "what": "Core switch built for web and iOS; LZ4 rewind restored on Apple."
   }
  ],
  "modules": {
@@ -2154,6 +2158,21 @@
     "DS HD drawn by the processor: why Rust fell behind with scale",
     "Fixed",
     "Cause: the loop that composites every HD sub-dot indexed three growable buffers, with a bounds check and a reload of each buffer's pointer and length per sub-dot; Nim walks raw row pointers there. Mystery Dungeon keeps a 3D layer on 93% of its lines, so it paid this on nearly every sub-dot. Second cause, web only: the test that skips an unchanged repeated line went through the web build's one-byte-at-a-time memcmp. Fix, still safe Rust: rows are taken as slices once, the loop is compiled once per scale (2x, 3x, 4x) so each dot's loop has a fixed length, and the compare runs a dot at a time. Rust against Nim after the fix, 2x to 4x: Mystery Dungeon native 2% faster to 2% slower (was 4 to 10% slower), web 1 to 5% slower (was 10 to 24%); SoulSilver native level to 2% slower, web level (was 3 to 5% slower); Dark Dawn native 3 to 5% faster, web 1% slower to 1% faster. What is left is the same 1 to 4% the web build shows at native resolution. HD screens identical to Nim frame by frame on 22 DS ROMs at each scale; the usual test set unchanged. Web module 12 KB larger (2 KB compressed)."
+   ],
+   [
+    "Switch between the Nim and Rust cores in the apps",
+    "Built, app untested on a device",
+    "Web: Settings > General > Advanced > Rust core; flipping it offers a reload, and the page then loads the Rust modules from web/rust/. Tried in a browser: a GBA game and a DS test ROM run on either core, the switch works both ways, and a missing Rust build falls back to Nim. Shown only on the dev server for now (the service worker and the Pages deploy do not carry web/rust/). iOS: a build with both cores (DINGBAT_CORE=dual): each library's 172 functions are renamed and a jump per function picks the core chosen at launch; Settings > General > Advanced > Core asks to quit, and the next launch runs the other core. On the Mac, both cores of that library give the same screens on four games and each continues the other's save state; the simulator app builds. The app has not been launched, so the row, the prompt and the relaunch are untested. Saves, states and settings are shared on both platforms."
+   ],
+   [
+    "Rewind on Apple: LZ4 again",
+    "Done",
+    "The port packed the rewind history with zlib everywhere, because Nim's Apple path is a C call the unsafe-free core cannot make. The core now takes the codec from its host and a small separate crate holds the two C calls. Against zlib: capture 1.1 to 2.9 times faster (Emerald 0.14 vs 0.23 ms), history 14 to 40% larger (Emerald 3.7 vs 2.7 MB). 27 core and 56 unit tests pass."
+   ],
+   [
+    "Audio: why samples differ from Nim in the last bit",
+    "Explained",
+    "Nim's C compiler fuses a*b+c into one instruction on arm64; Rust never does. It is the float output stage (mixing, volume, resampler), not emulated hardware: one 16-bit step on about 1 sample in 60,000 on Game Boy. Wasm has no fused multiply-add, so Nim's own web build already equals Rust; only Nim's arm64 native builds differ. Rust is the same on every platform. One compiler flag makes Nim's iOS build match."
    ],
    [
     "Decide whether to move to Rust",
