@@ -1,0 +1,214 @@
+name: Rust
+# The Rust port of the cores (rust/PORTING.md) ships beside the Nim one and
+# must stay identical to it: lockstep parity with the Nim cores, the Rust
+# twins of test.yml's tests, and the ROM suites against the committed
+# tests/results*.md. Each step is a subcommand of rust/tools/ci.sh, so a
+# desk runs what CI runs (rust/PORTING.md, "CI"). Triggered as test.yml is;
+# the changes job then starts only the jobs the commits can affect, so a
+# web-, iOS- or docs-only push costs nothing and a Nim-only one only parity.
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "rust/**", "tests/**", "tools/rsparity/**", "web/signaling/**", "nim.cfg", ".github/workflows/rust.yml", ".github/workflows/test.yml", ".github/scripts/build-webrtc.sh"]
+  pull_request:
+    paths: ["src/**", "rust/**", "tests/**", "tools/rsparity/**", "web/signaling/**", "nim.cfg", ".github/workflows/rust.yml", ".github/workflows/test.yml", ".github/scripts/build-webrtc.sh"]
+  workflow_dispatch:
+concurrency:
+  group: rust-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+env:
+  # Pinned, as test.yml pins Nim. RUSTUP_TOOLCHAIN outranks the runner's
+  # default toolchain; rust-cache's keys carry the compiler version.
+  RUSTUP_TOOLCHAIN: "1.97.1"
+  NIM_VERSION: "2.4.2"
+  NODE_VERSION: "24"
+jobs:
+  changes:
+    # Which jobs below the commits can affect (the lists are in
+    # rust/tools/ci_changes.py), and a warning for each Nim file changed
+    # without its Rust twin: an early hint, never a failure (parity is the
+    # check, and a comment-only Nim edit leaves the Rust alone rightly).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.route.outputs.tests }}
+      parity: ${{ steps.route.outputs.parity }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every commit and tree, and no file but the script.
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: rust/tools
+      - name: Route
+        id: route
+        env:
+          # Empty on workflow_dispatch: every job runs.
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python3 rust/tools/ci_changes.py "$BASE" "$GITHUB_SHA"
+
+  tests:
+    # Every Rust binary built (one core build per feature set, side by side),
+    # then test.yml's test steps on their Rust twins, and the ROM suites on
+    # the Rust runner and harness. The suites' tests/results*.md must equal
+    # the committed ones bar the *Generated: line: stricter than test.yml,
+    # which fails only on a regression, because Rust must answer as Nim.
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DINGBAT_ROM_CACHE: ${{ github.workspace }}/rom-cache
+      DINGBAT_SINGLESTEP_CACHE: ${{ github.workspace }}/rom-cache/singlestep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-emscripten
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          # main's only, as the nimcaches: a branch restores main's.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jiro4989/setup-nim-action@v2
+        # nimble only: Dear ImGui's sources come from its imguin package.
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Cache nimble's imguin
+        id: nimble-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nimble/pkgs2
+          key: nimble-rust-${{ runner.os }}-nim${{ env.NIM_VERSION }}-imguin-8a52822
+      - name: Install imguin
+        # The desktop crate's build.rs compiles cimgui from imguin 1.92.4.0
+        # (the copy the Nim modal test is built from); pinned to its commit.
+        # From outside the checkout, as install-test-deps.sh says why.
+        if: steps.nimble-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: ${{ github.workspace }}/.github/scripts/retry.sh 3 nimble install -y "https://github.com/dinau/imguin@#8a5282292507b5296efd230f5cbdc2f2e0842603"
+      - name: test.yml's ROM cache key
+        id: romkey
+        run: |
+          key=$(rust/tools/ci.sh rom-cache-key)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Cache downloaded test ROMs
+        # test.yml's cache: the same path and the key read from test.yml, so
+        # one copy serves both and a bump there is a bump here.
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/rom-cache
+          key: ${{ steps.romkey.outputs.key }}
+      - name: Cache the online-link library
+        # test.yml's test job's cache (same runner image).
+        id: webrtc-cache
+        uses: actions/cache@v4
+        with:
+          path: deps/webrtc
+          key: webrtc-${{ runner.os }}-latest-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
+      - name: Build the online-link library
+        if: steps.webrtc-cache.outputs.cache-hit != 'true'
+        run: .github/scripts/build-webrtc.sh deps/webrtc
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
+      - name: Build
+        id: build
+        run: rust/tools/ci.sh build
+      # The steps below run whenever the build did, so one red step does
+      # not hide another.
+      - name: dingbat-core unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: rust/tools/ci.sh core
+      - name: Test binaries (test.yml's, Rust twins)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: rust/tools/ci.sh unit
+      - name: Link acceptance on the Rust harness
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: rust/tools/ci.sh link
+      - name: Signaling server room lifecycle (the Rust twin)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: rust/tools/ci.sh signaling
+      - name: ROM suites on the Rust runner, results as committed
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: rust/tools/ci.sh suite
+      - name: Upload the Rust runner's results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-test-results
+          path: ${{ runner.temp }}/dingbat-rs-ci/suite/results
+          retention-days: 14
+
+  parity:
+    # The check that a Nim core change was mirrored in Rust: each ROM runs
+    # 300 frames on the Nim tracers (tools/rsparity) and on dingbat-rs, the
+    # framebuffer and the whole save state compared every frame (not the
+    # audio, whose last bit the Nim build's fused multiply-adds move on
+    # arm64). ROMs: tests/roms, test.yml's download cache less its four
+    # largest suites, and the DS ROMs test.yml's nds-roms job builds
+    # (rust/tools/parity.py).
+    needs: changes
+    if: needs.changes.outputs.parity == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DINGBAT_ROM_CACHE: ${{ github.workspace }}/rom-cache
+      DINGBAT_NDS_ROMS: ${{ github.workspace }}/nds-roms
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache nimble's zippy
+        # test.yml's wasm and fuzz jobs' cache: the cores' one package.
+        id: nimble-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nimble/pkgs2
+          key: nimble-wasm-${{ runner.os }}-nim${{ env.NIM_VERSION }}-zippy-0.10.20
+      - name: Install nimble dependencies
+        if: steps.nimble-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: ${{ github.workspace }}/.github/scripts/retry.sh 3 nimble install -y zippy@0.10.20
+      - name: test.yml's ROM cache key
+        id: romkey
+        run: |
+          key=$(rust/tools/ci.sh rom-cache-key)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore the downloaded test ROMs
+        # Restore only: test.yml and the tests job fill it. A miss leaves the
+        # cache set out (parity.py warns).
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/rom-cache
+          key: ${{ steps.romkey.outputs.key }}
+      - name: Restore the DS test ROMs
+        # test.yml's nds-roms cache, the newest whatever its key (no key is
+        # the run's SHA): any build of them compares the cores as well. A
+        # miss leaves the DS out (parity.py warns).
+        uses: actions/cache/restore@v4
+        with:
+          path: nds-roms
+          key: nds-roms-${{ github.sha }}
+          restore-keys: nds-roms-
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
+      - name: Build the Nim tracers and dingbat-rs
+        env:
+          # No fat LTO: the same hashes, minutes sooner.
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: rust/tools/ci.sh tracers
+      - name: Nim and Rust in lockstep
+        run: rust/tools/ci.sh parity

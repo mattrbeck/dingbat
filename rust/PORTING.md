@@ -113,7 +113,8 @@ shift count to the operand width, as Rust does. So:
 - `raise newException(...)`/`raise state_error(...)`: the proc returns
   `Result<T, E>` (`StateError` for state code) and callers use `?`.
   `try/except` -> `match` on the `Result`.
-- `echo`/`stderr.writeLine` diagnostics -> `eprintln!`.
+- `echo`/`stderr.writeLine` diagnostics in the core -> `echo!` (nim.rs: stderr,
+  never panics, as Nim's `echo` never raises); `eprintln!` in tools and tests.
 
 ## The machine object: the one structural change
 
@@ -241,3 +242,39 @@ A wrong `else` is the one mistake that survived to a lockstep run: Nim's
 indentation attached a branch to an inner `if`, the Rust braces to the outer
 one. It only shows on the path that takes the branch, so check nesting
 against the Nim's indent widths when translating a dense chain.
+
+## CI
+
+`.github/workflows/rust.yml`, on the same pushes as test.yml (main, PRs,
+by hand). Every step is a subcommand of `rust/tools/ci.sh`; run them in this
+order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
+
+    (cd rust && cargo fetch --locked)
+    python3 rust/tools/ci_changes.py origin/main HEAD   # jobs + hints
+    rust/tools/ci.sh build      # tests job
+    rust/tools/ci.sh core
+    rust/tools/ci.sh unit       # --extra: the twins test.yml does not run
+    rust/tools/ci.sh link
+    rust/tools/ci.sh signaling
+    rust/tools/ci.sh suite      # DINGBAT_ROM_CACHE, DINGBAT_SINGLESTEP_CACHE
+    rust/tools/ci.sh tracers    # parity job
+    rust/tools/ci.sh parity     # DINGBAT_ROM_CACHE, DINGBAT_NDS_ROMS
+
+- **changes** decides which of the two jobs a push needs and warns for each
+  Nim file changed without its Rust twin. A hint only: parity is the check.
+- **tests**: one core build per feature set (main, `cpu_testbus`,
+  `gb_dot_counter`, the unit-test build, the wasm type-check), the Rust
+  twins of test.yml's test steps, and the ROM suites on the Rust runner and
+  harness. Every `tests/results*.md` must come out as committed (bar the
+  `*Generated:` line). A test step added to test.yml needs its twin in
+  ci.sh's `UNIT_TESTS`; `unit` warns when one is missing.
+- **parity**: `rust/tools/parity.py` runs lockstep.py over `tests/roms`,
+  test.yml's ROM cache (less its four biggest suites) and the nine DS ROMs
+  test.yml builds, 300 frames each.
+
+Builds run one after another on a desk; `DINGBAT_RUST_BUILDS=N` runs N at
+once (CI: the core count). `build` needs imguin 1.92.4.0 in nimble's
+packages and the `wasm32-unknown-emscripten` target; with
+`deps/webrtc` (`nimble webrtc`) it also builds and runs the online link
+test. CI pins the toolchain with `RUSTUP_TOOLCHAIN` (rust.yml's env); bump
+it there.
