@@ -110,6 +110,7 @@ fn host_local_zone_offset(unix: i64) -> i64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_init() {
+    dingbat_applepack::install();
     // PORT: the core asks its host for the local time zone (Nim's RTCs ask
     // std/times, i.e. this localtime call). Installed on the API's thread.
     #[cfg(unix)]

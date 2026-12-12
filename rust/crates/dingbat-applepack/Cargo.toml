@@ -1,0 +1,10 @@
+[package]
+name = "dingbat-applepack"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# Apple's LZ4 (libcompression) for common/fastpack.rs, as the Nim build's
+# fastpack.nim calls it. A C call, so it lives here and not in the core.
+[dependencies]
+dingbat-core = { path = "../dingbat-core" }

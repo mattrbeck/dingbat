@@ -771,6 +771,7 @@ impl ConfigEditorHost for App {
 // ──────────────────────────── Main ────────────────────────────
 
 fn main() {
+    dingbat_applepack::install();
     // PORT: Nim's module-level `app` and globals, here from the start.
     let mut app_owned = App::new();
     let app = &mut app_owned;

@@ -164,6 +164,7 @@ fn built(n: isize, seed: u32) -> Rewind {
 }
 
 fn main() {
+    dingbat_applepack::install();
     // --- 1. IDs, ordering, basic shape ---------------------------------------
 
     println!("== IDs and ordering ==");

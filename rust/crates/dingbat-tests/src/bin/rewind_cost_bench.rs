@@ -162,6 +162,10 @@ fn bench<C: Core>(mut c: C, frames: usize, warmup: usize) {
 }
 
 fn main() {
+    // DINGBAT_FASTPACK_ZLIB=1: the ring on zlib, to compare with Apple's LZ4.
+    if std::env::var_os("DINGBAT_FASTPACK_ZLIB").is_none() {
+        dingbat_applepack::install();
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
         eprintln!("usage: rewind_cost_bench <rom> [frames] [warmup]");

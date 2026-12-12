@@ -36,6 +36,7 @@ test_harness = ["dingbat-core/test_harness"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
+dingbat-applepack = { path = "../dingbat-applepack" }
 # The Nim's `sdl3` package: the raw C API. Links the system SDL 3 found by
 # pkg-config (Homebrew's 3.4 on a Mac); never built from source here.
 sdl3-sys = { version = "0.7", optional = true }

@@ -10,6 +10,7 @@ version.workspace = true
 # pulled in with #[path] by the bins that need them.
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
+dingbat-applepack = { path = "../dingbat-applepack" }
 miniz_oxide = "0.8"
 dingbat-ios = { path = "../dingbat-ios", features = ["test_harness"] }
 # fuzz.rs's zip target: game_load's zip reader. Without its default features

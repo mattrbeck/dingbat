@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
+dingbat-applepack = { path = "../dingbat-applepack" }
 miniz_oxide = "0.8"
 
 [features]
