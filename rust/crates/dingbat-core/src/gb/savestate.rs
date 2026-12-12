@@ -378,6 +378,12 @@ impl Gb {
         r.read_bytes(&mut self.ppu.bgp)?;
         r.read_bytes(&mut self.ppu.obp0)?;
         r.read_bytes(&mut self.ppu.obp1)?;
+        // Shades index palette RAM and the SGB palettes (fifo_ppu's mixers).
+        for i in 0..=3 {
+            check_range(self.ppu.bgp[i] as isize, 0, 3, "ppu.bgp")?;
+            check_range(self.ppu.obp0[i] as isize, 0, 3, "ppu.obp0")?;
+            check_range(self.ppu.obp1[i] as isize, 0, 3, "ppu.obp1")?;
+        }
         self.ppu.wy = r.read_u8()?;
         self.ppu.win_check_clear();
         self.ppu.wx = r.read_u8()?;
@@ -1211,6 +1217,10 @@ impl SgbState {
             self.pal[i] = r.read_u16()?;
         }
         r.read_bytes(&mut self.attr)?;
+        // A cell's palette number indexes `pal` unchecked (ppu.sgb_pal).
+        for &a in self.attr.iter() {
+            check_range(a as isize, 0, 3, "sgb.attr")?;
+        }
         for i in 0..self.syspal.len() {
             self.syspal[i] = r.read_u16()?;
         }

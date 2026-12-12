@@ -145,10 +145,8 @@ fn gb_add_machine(f: &mut Fuzz, path: &str, frames: isize) {
         g.step_frame();
     }
     let home = g.state_bytes(false);
-    if !g.load_state_bytes(&home) {
-        eprintln!("{}: its own state does not load ({}); left out", path, last_state_error());
-        return;
-    }
+    // Left out, the cartridge would go unfuzzed with every job still green.
+    assert!(g.load_state_bytes(&home), "{}: its own state does not load ({})", path, last_state_error());
     f.gb_machines.push(GbMachine { gb: g, home });
     let high = (f.gb_machines.len() - 1) as u8;
     let mut s = vec![high];
@@ -164,9 +162,13 @@ fn gb_add_machine(f: &mut Fuzz, path: &str, frames: isize) {
 fn gb_setup(f: &mut Fuzz) {
     gb_add_machine(f, "tests/roms/gblinktest.gb", 30);
     gb_add_machine(f, "tests/roms/gbhdmatest.gbc", 30);
-    // A blank cartridge of each kind with state of its own: the mappers.
-    for kind in [0x00u8, 0x03, 0x06, 0x0D, 0x10, 0x13, 0x1B, 0x1E, 0x20, 0x22, 0xFC, 0xFD, 0xFE, 0xFF] {
+    // A blank cartridge of each kind with state of its own: the mappers. The
+    // regression inputs name these by position: add new ones at the end.
+    fn blank(f: &mut Fuzz, kind: u8, entry: &[u8]) {
         let mut rom = vec![0u8; 0x10000];
+        for (i, &c) in entry.iter().enumerate() {
+            rom[0x100 + i] = c;
+        }
         rom[0x147] = kind;
         rom[0x148] = 1;
         rom[0x149] = 3;
@@ -174,6 +176,13 @@ fn gb_setup(f: &mut Fuzz) {
         std::fs::write(&path, &rom).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
         gb_add_machine(f, &path.to_string_lossy(), 2);
     }
+    for kind in [0x00u8, 0x03, 0x06, 0x0D, 0x13, 0x1B, 0x1E, 0x20, 0x22, 0xFC, 0xFD, 0xFE, 0xFF] {
+        blank(f, kind, b"");
+    }
+    // MBC3 with its clock. The others run their NOPs through the header, and
+    // 0x10 there is STOP, taken in mode 3: a state that does not load
+    // (docs/known-bugs.md). This one jumps over the header as a game does.
+    blank(f, 0x10, b"\x00\xC3\x50\x01");
 }
 
 fn gb_one(f: &mut Fuzz, data: &[u8]) {
@@ -216,10 +225,7 @@ fn gba_setup(f: &mut Fuzz) {
             g.step_frame();
         }
         let home = g.state_bytes(false);
-        if !g.load_state_bytes(&home) {
-            eprintln!("{}: its own state does not load ({}); left out", rom, last_state_error());
-            continue;
-        }
+        assert!(g.load_state_bytes(&home), "{}: its own state does not load ({})", rom, last_state_error());
         f.gba_machines.push(GbaMachine { gba: g, home });
         let high = (f.gba_machines.len() - 1) as u8;
         let mut s = vec![high];

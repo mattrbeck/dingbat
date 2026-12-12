@@ -1099,6 +1099,34 @@ fn scene_timing() {
     check((read_reg(&mut g, 0x600) & (1u32 << 27)) != 0, "10 x MTX_IDENTITY busy until 190 cycles");
     g.sched.now = t0 + 2 * 190;
     check((read_reg(&mut g, 0x600) & (1u32 << 27)) == 0, "10 x MTX_IDENTITY done at 190 cycles");
+    // a test queued behind other commands is busy from the write that
+    // completes it (docs/dev/oracles.md): 2 IDENTITY = 38 cycles, then its 103
+    let t1 = g.sched.now;
+    for i in 0..2 {
+        cmd(&mut g, 0x15, &[]);
+    }
+    cmd(&mut g, 0x70, &[fx16(2.0), fx16(0.5) << 16, fx16(0.5) | (fx16(0.5) << 16)]);
+    check((read_reg(&mut g, 0x600) & 1) == 1, "BOX_TEST busy while queued");
+    g.sched.now = t1 + 2 * 38 + 1;
+    check((read_reg(&mut g, 0x600) & 1) == 1, "BOX_TEST busy once started");
+    g.sched.now = t1 + 2 * (38 + 103);
+    check((read_reg(&mut g, 0x600) & 3) == 0, "queued BOX_TEST done, outside the view volume");
+    // a game's culling loop (Golden Sun: Dark Dawn): MTX_LOAD_4x3 + BOX_TEST
+    // per model, GXSTAT.0 polled straight after; each model reads its own
+    // result, not the one before's
+    for (i, inside) in [true, false, false, true, true, false].into_iter().enumerate() {
+        cmd(&mut g, 0x17, &[0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0]);
+        cmd(&mut g, 0x70, &[(if inside { 0u32 } else { fx16(2.0) }), fx16(0.5) << 16, fx16(0.5) | (fx16(0.5) << 16)]);
+        let mut polls = 0;
+        while (read_reg(&mut g, 0x600) & 1) != 0 && polls < 100 {
+            g.sched.now += 8;
+            polls += 1;
+        }
+        check(
+            ((read_reg(&mut g, 0x600) & 2) != 0) == inside && polls > 0,
+            &format!("model {}: BOX_TEST polled behind MTX_LOAD_4x3 ({} polls)", i, polls),
+        );
+    }
     // NORMAL: 9, 9, 10, 11, 12 cycles for 0..4 lights (docs/dev/oracles.md)
     for (mask, want) in [(0i64, 9i64), (1, 9), (3, 10), (7, 11), (15, 12)] {
         cmd(&mut g, 0x29, &[(mask as u32) | 0x1F0080u32]);

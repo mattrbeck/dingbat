@@ -359,6 +359,10 @@ impl Gb {
         {
             return self.memory.bootrom[idx as usize];
         }
+        // The ROM (every opcode fetch) ahead of the match.
+        if idx < 0x8000 {
+            return if idx < 0x4000 { self.cartridge.mbc_read_rom_lo(idx) } else { self.cartridge.mbc_read_rom_hi(idx) };
+        }
         match idx {
             0x0000..=0x3FFF => self.cartridge.mbc_read_rom_lo(idx),
             0x4000..=0x7FFF => self.cartridge.mbc_read_rom_hi(idx),

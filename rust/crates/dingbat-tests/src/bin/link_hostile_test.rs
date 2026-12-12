@@ -211,6 +211,54 @@ fn state_fields(c: &mut Checks) {
     }
 
     {
+        // A DMG shade indexes palette RAM in the mixers: 0..3.
+        let mut g = new_headless_gb("tests/roms/gblinktest.gb");
+        // PORT: Nim walks `addr g.ppu.bgp` etc.; the field is chosen by index.
+        fn pal(g: &mut Gb, k: usize) -> &mut [u8; 4] {
+            match k {
+                0 => &mut g.ppu.bgp,
+                1 => &mut g.ppu.obp0,
+                _ => &mut g.ppu.obp1,
+            }
+        }
+        for (field, k) in [("ppu.bgp", 0), ("ppu.obp0", 1), ("ppu.obp1", 2)] {
+            let was = pal(&mut g, k)[2];
+            pal(&mut g, k)[2] = 1;
+            let a = g.state_bytes(false);
+            pal(&mut g, k)[2] = 2;
+            let mut b = g.state_bytes(false);
+            pal(&mut g, k)[2] = was;
+            let at = field_at(&a, &b);
+            b[at] = 3;
+            let mut top = b.clone();
+            reseal(&mut top);
+            check(c, g.load_state_bytes(&top), &format!("{}: shade 3 loads", field));
+            b[at] = 4;
+            check(c, refuses(&mut g, &b, field), &format!("{}: shade 4 is refused", field));
+            b[at] = 200;
+            check(c, refuses(&mut g, &b, field), &format!("{}: shade 200 is refused", field));
+        }
+    }
+
+    {
+        // An SGB attribute cell names one of four palettes.
+        let mut g = gb::new_gb("", "tests/roms/sgbtest.gb", true, false, false, false)
+            .expect("cannot open tests/roms/sgbtest.gb");
+        g.sgb_requested = true;
+        g.post_init();
+        assert!(g.sgb.is_some());
+        g.sgb.as_mut().unwrap().attr[5] = 1;
+        let a = g.state_bytes(false);
+        g.sgb.as_mut().unwrap().attr[5] = 2;
+        let mut b = g.state_bytes(false);
+        let at = field_at(&a, &b);
+        b[at] = 4;
+        check(c, refuses(&mut g, &b, "sgb.attr"), "SGB attribute cell of 4 is refused");
+        b[at] = 255;
+        check(c, refuses(&mut g, &b, "sgb.attr"), "SGB attribute cell of 255 is refused");
+    }
+
+    {
         // A 4 Kbit EEPROM is 512 bytes, 64 blocks of 8. A state taken as the
         // address is clocked in can hold anything in the shift register; the
         // block the chip then clears is still one of its 64.

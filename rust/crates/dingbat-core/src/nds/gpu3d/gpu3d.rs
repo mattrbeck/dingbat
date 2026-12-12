@@ -325,7 +325,20 @@ impl Gpu3d {
         let geo = &self.geo;
         let running = t < self.cur_end;
         let busy = running || !self.fifo.is_empty() || self.swap_pending || self.pk_left > 0;
-        let testing = running && (0x70u8..=0x72u8).contains(&self.cur_cmd);
+        // bit 0 while a test runs or waits in the queue (Golden Sun: Dark Dawn
+        // polls it right after writing BOX_TEST behind a matrix load)
+        let mut testing = running && (0x70u8..=0x72u8).contains(&self.cur_cmd);
+        if !testing {
+            let mut i = 0;
+            while i < self.fifo.len() {
+                let cmd = self.fifo[i].cmd;
+                if (0x70u8..=0x72u8).contains(&cmd) {
+                    testing = true;
+                    break;
+                }
+                i += core::cmp::max(1, CMD_PARAMS[cmd as usize]) as usize;
+            }
+        }
         let stacking = running && (0x11u8..=0x12u8).contains(&self.cur_cmd);
         (if testing { 1u32 } else { 0 })
             | (if geo.box_result { 2u32 } else { 0 })
