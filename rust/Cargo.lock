@@ -84,13 +84,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dingbat-ffi"
-version = "0.1.0"
-dependencies = [
- "dingbat-core",
-]
-
-[[package]]
 name = "dingbat-ios"
 version = "0.1.0"
 dependencies = [

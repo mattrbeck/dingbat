@@ -227,9 +227,9 @@ save-state payload, so one flipped bit anywhere in the machine shows up.
   `--load=` on the Rust one move a state across. `--insn=<frame>` (GB, GBA)
   prints one line per instruction for that frame. `TRACE_LAST=1` hashes only
   the last frame (speed runs).
-- **In one process.** `tests/rust_parity_test.nim` links the Nim cores and
-  `libdingbat_rs.a` together and steps both, cross-loading save states at
-  the midpoint: `./dingbat_rust_parity_test a.gb b.gba c.nds`.
+- **Through the app's C API.** `ios/dual/check.sh a.gb b.gba c.nds` builds
+  the library that holds both cores for macOS and runs each ROM on either,
+  then crossed, each core continuing from the state the other wrote.
 - **The wasm build.** `node rust/web/trace.mjs <rom> <frames>` prints the
   same hashes from `dingbat_web.wasm`.
 

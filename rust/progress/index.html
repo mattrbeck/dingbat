@@ -64,13 +64,13 @@ tr:last-child td { border-bottom: 0; }
 tr.s-todo .path:first-child { color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 8px; }
 </style></head><body><main>
-<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-11 16:57 · commit c16d6d2e</span></div>
+<div class="top"><h1>Dingbat Rust port</h1><span class="meta">updated 2026-12-11 17:10 · commit b7b87a29</span></div>
 <p class="now"><b>Now:</b> A switch between the Nim and Rust cores now exists on the web (tried in a browser) and in an iOS build that carries both (verified on the Mac, app not yet launched). Rewind on Apple uses LZ4 again. Rust is within 5% of Nim on every DS row and ahead on GB, GBC and GBA everywhere. Before shipping: try both apps on a phone, CI for Rust, a full sweep, rebase onto main.</p>
 <div class="tiles">
-<div class="tile"><b>100.0%</b><span>of Nim lines ported (120,873 / 120,873)</span></div>
+<div class="tile"><b>100.0%</b><span>of Nim lines ported (120,862 / 120,862)</span></div>
 <div class="tile"><b>91.9%</b><span>parity-verified against the Nim original</span></div>
-<div class="tile"><b>199,514</b><span>lines of Rust written</span></div>
-<div class="tile"><b>0</b><span>unsafe sites in the core (2,515 in the C-boundary layers)</span></div>
+<div class="tile"><b>199,087</b><span>lines of Rust written</span></div>
+<div class="tile"><b>0</b><span>unsafe sites in the core (2,449 in the C-boundary layers)</span></div>
 <div class="tile"><b>6 / 6</b><span>targets building</span></div>
 </div>
 <div class="two">
@@ -309,8 +309,8 @@ tr.s-todo .path:first-child { color: var(--muted); }
 <div><h2>Modules</h2><p class="note">Every Nim source file and where it stands. The bars show verified, ported and in-progress lines.</p></div>
 <div class="legend"><span class="pill todo">Not started</span><span class="pill wip">In progress</span><span class="pill ported">Ported</span><span class="pill verified">Parity verified</span><span class="pill skip">Stays / not needed</span></div>
 <section class="group"><header><h3>Shared modules</h3>
-<span class="count">6,465 / 6,465 Nim lines ported · 100%</span></header>
-<div class="bar" role="img" aria-label="6,465 of 6,465 lines ported"><i class="b-ver" style="width:100.00%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
+<span class="count">6,454 / 6,454 Nim lines ported · 100%</span></header>
+<div class="bar" role="img" aria-label="6,454 of 6,454 lines ported"><i class="b-ver" style="width:100.00%"></i><i class="b-done" style="width:0.00%"></i><i class="b-wip" style="width:0.00%"></i></div>
 <div class="scroll"><table><thead><tr><th>Nim module</th><th class="num">Lines</th><th>State</th><th>Rust module</th><th class="num">Lines</th><th>Notes</th></tr></thead>
 <tbody><tr class="s-verified"><td class="path">common/atomicfile.nim</td><td class="num">52</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/atomicfile.rs</td><td class="num">39</td><td class="note">Plain fsync through rustix: std&#x27;s sync_all is F_FULLFSYNC on Apple and halved Pokémon Blue&#x27;s speed.</td></tr>
 <tr class="s-verified"><td class="path">common/audio_out.nim</td><td class="num">75</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/audio_out.rs</td><td class="num">131</td><td class="note">One process-wide queue the platform audio thread drains; the core owns no device.</td></tr>
@@ -324,7 +324,7 @@ tr.s-todo .path:first-child { color: var(--muted); }
 <tr class="s-verified"><td class="path">common/linkproto.nim</td><td class="num">285</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/linkproto.rs</td><td class="num">374</td><td class="note"></td></tr>
 <tr class="s-verified"><td class="path">common/linksync.nim</td><td class="num">101</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/linksync.rs</td><td class="num">190</td><td class="note"></td></tr>
 <tr class="s-skip"><td class="path">common/lut_macros.nim</td><td class="num">46</td><td><span class="pill skip">Stays / not needed</span></td><td class="path"></td><td class="num"></td><td class="note">Compile-time table macros; Rust uses const fn tables.</td></tr>
-<tr class="s-verified"><td class="path">common/lz4.nim</td><td class="num">207</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/lz4.rs</td><td class="num">300</td><td class="note">Byte-identical output; -d:rust routes callers to it.</td></tr>
+<tr class="s-verified"><td class="path">common/lz4.nim</td><td class="num">196</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/lz4.rs</td><td class="num">300</td><td class="note">Byte-identical output; -d:rust routes callers to it.</td></tr>
 <tr class="s-verified"><td class="path">common/psg.nim</td><td class="num">332</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/psg.rs</td><td class="num">294</td><td class="note">Generic over the host console; exercised by the GB lockstep.</td></tr>
 <tr class="s-verified"><td class="path">common/psg_channels.nim</td><td class="num">1,441</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/psg_channels.rs</td><td class="num">1,574</td><td class="note">Exercised by the GB lockstep; GBA side not yet run.</td></tr>
 <tr class="s-verified"><td class="path">common/resampler.nim</td><td class="num">38</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-core/src/common/resampler.rs</td><td class="num">50</td><td class="note">Covered by the ported unit tests and the full suite.</td></tr>
@@ -563,7 +563,6 @@ tr.s-todo .path:first-child { color: var(--muted); }
 <tr class="s-verified"><td class="path">tests/render_skip_test.nim</td><td class="num">245</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-tests/src/bin/render_skip_test.rs</td><td class="num">350</td><td class="note"></td></tr>
 <tr class="s-verified"><td class="path">tests/rewind_codec_test.nim</td><td class="num">365</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-tests/src/bin/rewind_codec_test.rs</td><td class="num">643</td><td class="note"></td></tr>
 <tr class="s-verified"><td class="path">tests/rewind_test.nim</td><td class="num">471</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-tests/src/bin/rewind_test.rs</td><td class="num">628</td><td class="note"></td></tr>
-<tr class="s-skip"><td class="path">tests/rust_parity_test.nim</td><td class="num">178</td><td><span class="pill skip">Stays / not needed</span></td><td class="path"></td><td class="num"></td><td class="note">Nim-side test of the Nim/Rust bridge.</td></tr>
 <tr class="s-verified"><td class="path">tests/savefooter_test.nim</td><td class="num">127</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-tests/src/bin/savefooter_test.rs</td><td class="num">210</td><td class="note"></td></tr>
 <tr class="s-verified"><td class="path">tests/savestate_compat_test.nim</td><td class="num">1,793</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-tests/src/bin/savestate_compat_test.rs</td><td class="num">2,420</td><td class="note"></td></tr>
 <tr class="s-verified"><td class="path">tests/sgb_test.nim</td><td class="num">505</td><td><span class="pill verified">Parity verified</span></td><td class="path">crates/dingbat-tests/src/bin/sgb_test.rs</td><td class="num">718</td><td class="note"></td></tr>

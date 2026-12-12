@@ -1,5 +1,5 @@
 //! The emulator core, ported from Nim module by module (rust/PORTING.md).
-//! Safe Rust only: every `unsafe` the migration needs lives in `dingbat-ffi`.
+//! Safe Rust only: the crates that face C or JavaScript hold every `unsafe`.
 #![forbid(unsafe_code)]
 
 #[macro_use]
