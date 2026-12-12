@@ -84,7 +84,7 @@ const DEVICES = [
 
 for (const { engine, descriptor, phone } of DEVICES) {
   test(`Settings on a touch screen (${descriptor}): each button and row does its own job`,
-       { skip, timeout: 120000 }, async () => {
+       { skip, timeout: 120000 }, async (t) => {
     web ??= await serveWeb();
     const ctx = await (await browser(engine)).newContext(
       { ...playwright.devices[descriptor], serviceWorkers: "block" });
@@ -101,11 +101,28 @@ for (const { engine, descriptor, phone } of DEVICES) {
     await sleep(500);
 
     // The touch styles are the ones under test, in the layout this device gets.
-    const media = await page.evaluate(() => ({
+    const pointer = () => page.evaluate(() => ({
       coarse: matchMedia("(pointer: coarse)").matches,
       phone: matchMedia("(max-width: 759px)").matches,
+      anyCoarse: matchMedia("(any-pointer: coarse)").matches,
+      touchPoints: navigator.maxTouchPoints,
+      width: innerWidth,
+      mobileUA: /Mobile/.test(navigator.userAgent),
     }));
-    assert.ok(media.coarse, "the screen is a coarse pointer");
+    let media = await pointer();
+    if (!media.coarse) {
+      // Once on CI's macOS runner the Pixel 7 was a fine pointer here (cause
+      // unknown, not reproduced on a desk): say what else the emulation lost,
+      // and go on only if it comes back.
+      const lost = JSON.stringify(media);
+      await page.waitForFunction(() => matchMedia("(pointer: coarse)").matches, null, { timeout: 3000 })
+        .catch(() => {});
+      media = await pointer();
+      const note = `${descriptor} was not a coarse pointer after the reload: ${lost}; 3 s on: ${JSON.stringify(media)}`;
+      assert.ok(media.coarse, "the screen is a coarse pointer (" + note + ")");
+      t.diagnostic(note);
+      console.log("::warning::settings-touch: " + note);
+    }
     assert.equal(media.phone, phone, phone ? "Settings is a page" : "Settings is list and pane side by side");
     const row = (pane) => `#settings-rail a[data-pane="${pane}"]`;
 
