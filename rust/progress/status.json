@@ -1,5 +1,5 @@
 {
- "now": "A switch between the Nim and Rust cores now exists on the web (tried in a browser) and in an iOS build that carries both (verified on the Mac, app not yet launched). Rewind on Apple uses LZ4 again. Rust is within 5% of Nim on every DS row and ahead on GB, GBC and GBA everywhere. Before shipping: try both apps on a phone, CI for Rust, a full sweep, rebase onto main.",
+ "now": "The whole port sits on main's tip with the core switch in both apps, deploy wiring and a CI workflow. The sweep found differences (two fixed, two open, one known), so the push to main and the TestFlight build wait for Matt. Never run: the workflow on GitHub, a real deploy, the app on a phone.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -121,6 +121,11 @@
    "state": "done",
    "title": "Round 5: merge, verify, measure",
    "detail": "Verified identical to Nim; wasm measured. Simulator run blocked on device access."
+  },
+  {
+   "state": "done",
+   "title": "Round 5: switch, deploy, CI, sweep",
+   "detail": "Rebased onto main; switch in web and iOS; Rust CI; the sweep found five differences."
   }
  ],
  "targets": [
@@ -451,6 +456,10 @@
   {
    "when": "12-11 17:30",
    "what": "Core switch built for web and iOS; LZ4 rewind restored on Apple."
+  },
+  {
+   "when": "12-11 21:00",
+   "what": "Full sweep done: 753 ROMs, 235 playtest games, 205 web exports and 48 cross-core link sessions agree; two differences fixed, two open."
   }
  ],
  "modules": {
@@ -2161,8 +2170,8 @@
    ],
    [
     "Switch between the Nim and Rust cores in the apps",
-    "Built, app untested on a device",
-    "Web: Settings > General > Advanced > Rust core; flipping it offers a reload, and the page then loads the Rust modules from web/rust/. Tried in a browser: a GBA game and a DS test ROM run on either core, the switch works both ways, and a missing Rust build falls back to Nim. Shown only on the dev server for now (the service worker and the Pages deploy do not carry web/rust/). iOS: a build with both cores (DINGBAT_CORE=dual): each library's 172 functions are renamed and a jump per function picks the core chosen at launch; Settings > General > Advanced > Core asks to quit, and the next launch runs the other core. On the Mac, both cores of that library give the same screens on four games and each continues the other's save state; the simulator app builds. The app has not been launched, so the row, the prompt and the relaunch are untested. Saves, states and settings are shared on both platforms."
+    "Built, tried in the Simulator",
+    "Web: a Rust core checkbox under Settings; the deploy builds the Rust core beside the Nim one and the service worker fetches it only when the switch is on. Tried on a production-like copy: reload boots Rust, works offline, and falls back to Nim if the Rust files are missing. iOS: one library holds both cores; Settings > General > Advanced > Core now says \"Close and reopen dingbat to switch\". In the Simulator on Rust: input, save, load, rewind work; after the switch Nim resumed the session Rust left and loaded Rust's state. Bug reports name the core. Not tried: a phone, link or DS in the app."
    ],
    [
     "Rewind on Apple: LZ4 again",
@@ -2173,6 +2182,21 @@
     "Audio: why samples differ from Nim in the last bit",
     "Explained",
     "Nim's C compiler fuses a*b+c into one instruction on arm64; Rust never does. It is the float output stage (mixing, volume, resampler), not emulated hardware: one 16-bit step on about 1 sample in 60,000 on Game Boy. Wasm has no fused multiply-add, so Nim's own web build already equals Rust; only Nim's arm64 native builds differ. Rust is the same on every platform. One compiler flag makes Nim's iOS build match."
+   ],
+   [
+    "Rebase onto main and port what landed there",
+    "Done",
+    "The branch is linear on main 506deb12. Of 15 commits main gained since the Rust work began, 4 changed core behaviour and are ported; 4 touch the cores or tests but need nothing in Rust; 7 are UI, docs and build settings that the rebase carries."
+   ],
+   [
+    "CI for the Rust cores",
+    "Written, never run on GitHub",
+    "A workflow (rust.yml) whose every step is one script that also runs locally: build, core tests, unit tests, link tests, signalling, the ROM suite against the committed results, tracers, and a Nim-vs-Rust parity run. Locally: 753 ROMs x 300 frames, 0 differ. It has not run on GitHub or Linux yet."
+   ],
+   [
+    "Full sweep for differences between the cores",
+    "Done: 2 fixed, 2 open, 1 known",
+    "Checks: 753 ROMs in lockstep (0 differ); 18 games through the app's C API with crossed states (18 same); all 205 web exports driven on both cores side by side (64 scenarios pass, wasm audio bit-identical); the 235-game playtest corpus in 4 configurations (identical to Nim built without fused multiply-add: 28,051 cells); an online link session with each phone on a different core, 12 game pairs x 4 latencies (48 of 48 the same). Fixed: Rust aborted where Nim plays on when a log line cannot be written; the link debug text named states differently. Open: Rust's packed save states are up to 25% larger on GBA (a different deflate encoder), so a byte-capped rewind or clip history holds slightly less; a missing ROM path leaves the two cores in different states (suspected Nim bug, not reachable from the app). Known: arm64 audio differs in the last bit."
    ],
    [
     "Decide whether to move to Rust",

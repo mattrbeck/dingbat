@@ -43,7 +43,7 @@ macro_rules! do_assert {
 // dingbat-desktop's src/ (not src/bin: the tests, as the Nim's tests/ were
 // not scanned) and all of dingbat-core's src/ (the Nim's src/dingbat held
 // the cores too), skipping comments, the arguments of println!/eprintln!/
-// print!/eprint! (echo), raw strings (shaders), byte and C strings, and
+// print!/eprint!/echo! (echo), raw strings (shaders), byte and C strings, and
 // attributes (pragmas).
 
 fn rs_files(dir: &Path, skip: Option<&Path>, out: &mut Vec<PathBuf>) {
@@ -246,7 +246,7 @@ fn scan_literals(src: &str) -> Vec<(usize, String)> {
                     i += 1;
                     continue;
                 }
-                if matches!(word, "println" | "eprintln" | "print" | "eprint") && b[i] == b'!' {
+                if matches!(word, "println" | "eprintln" | "print" | "eprint" | "echo") && b[i] == b'!' {
                     pending_skip = true;
                     i += 1;
                 }
