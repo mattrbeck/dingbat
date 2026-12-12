@@ -914,7 +914,7 @@ impl Mbc {
                 Err(e) => {
                     if self.save_error.is_empty() {
                         self.save_error_new = true;
-                        eprintln!("Failed to write save file: {}", self.sav_path);
+                        echo!("Failed to write save file: {}", self.sav_path);
                     }
                     self.save_error = e.to_string();
                 }

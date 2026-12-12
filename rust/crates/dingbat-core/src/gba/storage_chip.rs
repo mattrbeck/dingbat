@@ -264,7 +264,7 @@ pub fn flash_write(
                     }
                 }
                 _ => {
-                    eprintln!("Unsupported flash command {:02X}", value);
+                    echo!("Unsupported flash command {:02X}", value);
                 }
             }
         } else if *state & fs_bit(fsPrepareErase) != 0 && (a & 0x0FFFu32) == 0 && value == FLASH_CMD_ERASE_CHUNK {

@@ -154,7 +154,7 @@ impl Nds {
         // A copy: the machine is written to while the header is read.
         let rom = self.cart.rom.clone();
         if rom.len() < 0x200 {
-            eprintln!("nds: ROM too small for a header; nothing to boot");
+            echo!("nds: ROM too small for a header; nothing to boot");
             return;
         }
         let hdr32 = |o: usize| -> u32 { rd32(&rom, o) };
@@ -185,7 +185,7 @@ impl Nds {
                     self.write9::<8, false, false>(arm9_ram + i as u32, b as u32);
                 }
             } else if self.cart.key1_table.is_empty() && area.iter().any(|&it| it != 0) {
-                eprintln!(
+                echo!(
                     "nds: the secure area looks encrypted and there is no BIOS7 dump to decrypt it (--bios); the game will likely crash"
                 );
             }

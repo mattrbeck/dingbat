@@ -43,6 +43,17 @@ pub const fn knob_b(s: Option<&str>, default: bool) -> bool {
     }
 }
 
+/// Nim's `echo` for a diagnostic: a line to stderr. Unlike `eprintln!` it
+/// never panics: a log line that cannot be written (a full disk, a closed
+/// stream) must not end the game.
+#[macro_export]
+macro_rules! echo {
+    ($($a:tt)*) => {{
+        use ::std::io::Write as _;
+        let _ = writeln!(::std::io::stderr(), $($a)*);
+    }};
+}
+
 /// Nim's `const X {.intdefine.} = d` / `{.booldefine.}`: a constant a build
 /// can override, here through the environment variable `DINGBAT_X`.
 #[macro_export]

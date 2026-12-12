@@ -157,7 +157,7 @@ impl ArmCpu {
 
     pub fn undefined_instr(&mut self) {
         if cfg!(debug_assertions) {
-            eprintln!(
+            echo!(
                 "nds cpu: undefined instruction at 0x{:08X}{}",
                 self.cur_pc,
                 if self.thumb() { " (thumb)" } else { "" }
@@ -1612,7 +1612,7 @@ impl ArmCpu {
             line.push_str(&format!(" {:08X}", self.r[i]));
         }
         line.push_str(&format!(" {:08X}", self.cpsr));
-        eprintln!("{}", line);
+        echo!("{}", line);
     }
 
     #[inline(never)]

@@ -122,7 +122,7 @@ impl NetLink {
                         break; // kernel buffer full; retry on next flush
                     }
                     // The OS's words ("Connection reset by peer") go to the log only.
-                    eprintln!("NETLINK: send failed: {}", err);
+                    echo!("NETLINK: send failed: {}", err);
                     return Err(net_link_error("lost the connection to your friend"));
                 }
             }
@@ -175,7 +175,7 @@ impl NetLink {
                 if is_transient(&err) || err.kind() == ErrorKind::TimedOut || err.kind() == ErrorKind::Interrupted {
                     return Ok(false);
                 }
-                eprintln!("NETLINK: recv failed: {}", err); // the OS's words: log only
+                echo!("NETLINK: recv failed: {}", err); // the OS's words: log only
                 return Err(net_link_error("lost the connection to your friend"));
             }
         };

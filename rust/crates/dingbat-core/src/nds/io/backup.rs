@@ -89,7 +89,7 @@ impl Backup {
         }
         if have > size && !is_padding(&self.data, size) {
             self.dropped = have - size;
-            eprintln!(
+            echo!(
                 "nds: the save file has {} bytes past the {}-byte chip the game uses that are not padding; they are not kept",
                 self.dropped, size
             );

@@ -20,7 +20,7 @@ impl Nds {
         self.idle_epoch7 += 1;
         if self.unmapped_log < 32 {
             self.unmapped_log += 1;
-            eprintln!("nds {}: unmapped {}0x{:08X}", who, if write { "write " } else { "read " }, a);
+            echo!("nds {}: unmapped {}0x{:08X}", who, if write { "write " } else { "read " }, a);
         }
     }
 
@@ -39,11 +39,11 @@ impl Nds {
             return;
         }
         if self.io_repeat > 0 {
-            eprintln!("  (x{})", self.io_repeat + 1);
+            echo!("  (x{})", self.io_repeat + 1);
         }
         self.io_last = line;
         self.io_repeat = 0;
-        eprintln!("{}", self.io_last);
+        echo!("{}", self.io_last);
     }
 
     pub fn slot2_read<const WIDTH: isize>(&mut self, a: u32, is9: bool) -> u32 {
@@ -459,7 +459,7 @@ pub fn new_nds(
         n.firmware_boot();
     } else {
         if boot == NdsBoot::Firmware {
-            eprintln!(
+            echo!(
                 "nds: firmware boot needs bios9.bin, bios7.bin and firmware.bin dumps (and no forced HLE); direct boot instead"
             );
         }

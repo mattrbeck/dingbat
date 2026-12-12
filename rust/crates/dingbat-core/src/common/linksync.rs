@@ -185,6 +185,6 @@ mod tests {
         assert_eq!(sync_hash(&v, 0), 2725345916800997699);
         assert_eq!(crate::common::linkproto::crc32(&v), 1004404644);
         assert_eq!(bios_identity("/nonexistent", 5).unwrap(), BiosIdentity { mode: 0, hash: 0 });
-        eprintln!("CORE_ID {} BUILD_TIME {}", CORE_ID, BUILD_TIME);
+        echo!("CORE_ID {} BUILD_TIME {}", CORE_ID, BUILD_TIME);
     }
 }

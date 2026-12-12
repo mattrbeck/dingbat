@@ -70,7 +70,7 @@ impl Gba {
                     // The game plays on with its RAM still dirty: every frame retries
                     if self.storage.save_error.is_empty() {
                         self.storage.save_error_new = true;
-                        eprintln!("Failed to write save file: {}", self.storage.save_path);
+                        echo!("Failed to write save file: {}", self.storage.save_path);
                     }
                     self.storage.save_error = e.to_string();
                 }

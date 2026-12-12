@@ -135,7 +135,7 @@ impl Gba {
             if audio_open(SampleFormat::S16, APU_SAMPLE_RATE, true) {
                 result.owns_audio = true;
             } else {
-                eprintln!("Warning: failed to open audio device");
+                echo!("Warning: failed to open audio device");
                 result.owns_audio = false;
             }
         }

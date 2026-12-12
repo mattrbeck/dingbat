@@ -1829,7 +1829,7 @@ impl Gba {
             }
             Err(e) => {
                 set_last_state_error(&e.msg);
-                eprintln!("Load state failed: {}", last_state_error());
+                echo!("Load state failed: {}", last_state_error());
             }
         }
         restore_backup(|| self.gba_apply_state(&backup, GBA_PAYLOAD_VERSION, false));
@@ -1871,7 +1871,7 @@ impl Gba {
             Ok(i) => i,
             Err(e) => {
                 set_last_state_error(&e.msg);
-                eprintln!("Load state failed: {}", last_state_error());
+                echo!("Load state failed: {}", last_state_error());
                 return false;
             }
         };
@@ -1904,7 +1904,7 @@ impl Gba {
             Ok(()) => true,
             Err(e) => {
                 set_last_state_error(&e.to_string());
-                eprintln!("Save state failed: {}", last_state_error());
+                echo!("Save state failed: {}", last_state_error());
                 false
             }
         }
@@ -1920,7 +1920,7 @@ impl Gba {
             Ok(i) => i,
             Err(e) => {
                 set_last_state_error(&e.msg);
-                eprintln!("Load state failed: {}", last_state_error());
+                echo!("Load state failed: {}", last_state_error());
                 return false;
             }
         };

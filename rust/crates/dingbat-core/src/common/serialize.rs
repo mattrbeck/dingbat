@@ -120,7 +120,7 @@ pub fn check_no_undefined_bits(v: u32, width: isize, field: &str) -> Result<(), 
 // Defect.
 pub fn restore_backup<F: FnOnce() -> Result<(), StateError>>(apply: F) {
     if let Err(e) = apply() {
-        eprintln!(
+        echo!(
             "Load state failed AND the pre-load state could not be restored — that is a dingbat bug, please report it: {}",
             e.msg
         );

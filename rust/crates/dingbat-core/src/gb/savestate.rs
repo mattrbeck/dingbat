@@ -1493,7 +1493,7 @@ impl Gb {
             }
             Err(e) => {
                 set_last_state_error(&e.msg);
-                eprintln!("Load state failed: {}", last_state_error());
+                echo!("Load state failed: {}", last_state_error());
             }
         }
         restore_backup(|| self.gb_apply_state(&backup, GB_PAYLOAD_VERSION, false));
@@ -1533,7 +1533,7 @@ impl Gb {
             Ok(i) => i,
             Err(e) => {
                 set_last_state_error(&e.msg);
-                eprintln!("Load state failed: {}", last_state_error());
+                echo!("Load state failed: {}", last_state_error());
                 return false;
             }
         };
@@ -1566,7 +1566,7 @@ impl Gb {
             Ok(()) => true,
             Err(e) => {
                 set_last_state_error(&e.to_string());
-                eprintln!("Save state failed: {}", last_state_error());
+                echo!("Save state failed: {}", last_state_error());
                 false
             }
         }
@@ -1581,7 +1581,7 @@ impl Gb {
             Ok(i) => i,
             Err(e) => {
                 set_last_state_error(&e.msg);
-                eprintln!("Load state failed: {}", last_state_error());
+                echo!("Load state failed: {}", last_state_error());
                 return false;
             }
         };

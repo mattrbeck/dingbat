@@ -300,7 +300,7 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Huc1(c));
         }
         _ => {
-            eprintln!("Warning: unimplemented cartridge type 0x{:02X}, treating as ROM", cart_type);
+            echo!("Warning: unimplemented cartridge type 0x{:02X}, treating as ROM", cart_type);
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Rom);
         }
     }

@@ -491,7 +491,7 @@ impl Gba {
                 self.cpu.r[0] = 1u32; // failure: multiboot is not emulated
             }
             _ => {
-                eprintln!("unimplemented SWI: 0x{:02X}", swi_num & 0xFF);
+                echo!("unimplemented SWI: 0x{:02X}", swi_num & 0xFF);
             }
         }
     }

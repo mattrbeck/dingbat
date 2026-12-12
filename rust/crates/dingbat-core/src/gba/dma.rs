@@ -162,7 +162,7 @@ impl Gba {
                 }
             }
             _ => {
-                eprintln!("Unmapped DMA write addr: {} val: {}", hex_str_u8(io_addr as u8, true), value);
+                echo!("Unmapped DMA write addr: {} val: {}", hex_str_u8(io_addr as u8, true), value);
             }
         }
     }
@@ -460,7 +460,7 @@ impl Gba {
 
         if source_control == 3 {
             // IncrementReload - prohibited
-            eprintln!("Prohibited source address control");
+            echo!("Prohibited source address control");
         }
 
         if start_timing == 3 {
@@ -473,7 +473,7 @@ impl Gba {
             } else if channel == 3 {
                 // video capture: programmed length/size, one burst per line
             } else {
-                eprintln!("Prohibited special dma");
+                echo!("Prohibited special dma");
             }
         }
 

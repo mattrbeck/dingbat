@@ -554,7 +554,7 @@ impl Gb {
             if audio_open(SampleFormat::F32, GB_SAMPLE_RATE, !headless) {
                 result.owns_audio = true;
             } else {
-                eprintln!("Warning: GB failed to open audio device");
+                echo!("Warning: GB failed to open audio device");
                 result.owns_audio = false;
             }
         }
