@@ -365,8 +365,11 @@ still need the phone (docs/dev/ios-app.md, Native differences).
       and Settings' back and section arrows take a tap a little outside the
       drawn icon; nothing moved.
 - [ ] **Pull to sync.** Signed in to Drive, pull down on the home screen: the
-      spinner holds while it syncs (the cloud shows Syncing…), then lets go.
-      Signed out, the pull only bounces.
+      bat's wings draw in with the pull, "Release to sync" comes with one
+      tick, and let go it flaps under "Syncing…" (the cloud says so too),
+      settles under "Synced" and the page closes. With a game heading the
+      page the bat comes out from under the bar; with none the big logo is
+      the bat. Signed out, the pull only bounces.
 - [ ] **VoiceOver.** A Settings switch reads as "switch button, on". With the
       game menu open, swiping never reaches the game behind it; the
       two-finger scrub closes it. Quick Save is announced "State saved"; an

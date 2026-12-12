@@ -78,7 +78,7 @@ final class LaunchIntro: ObservableObject {
 struct LaunchIntroOverlay: View {
     @ObservedObject private var intro = LaunchIntro.shared
 
-    private static let frames: [UIImage] = {
+    static let frames: [UIImage] = {
         guard let img = UIImage(named: "Flap")?.cgImage else { return [] }
         let w = Int(LaunchIntro.box.width), h = Int(LaunchIntro.box.height)
         return (0..<min(LaunchIntro.frameCount, img.width / w)).compactMap { i in

@@ -19,21 +19,6 @@ private struct BrandFrameKey: PreferenceKey {
     }
 }
 
-/// Pull down on the home screen to sync with Drive while signed in (the
-/// account menu's Sync now). Its own observer, so Drive's progress does not
-/// redraw the home screen.
-private struct DriveRefresh: ViewModifier {
-    @ObservedObject private var drive = DriveSync.shared
-
-    func body(content: Content) -> some View {
-        if drive.linked {
-            content.refreshable { await drive.runFullSync() }
-        } else {
-            content
-        }
-    }
-}
-
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var library: RomLibrary
@@ -80,17 +65,20 @@ struct HomeView: View {
                 }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        content(viewport: viewport, screen: screen, wide: wide)
-                            .padding(24)
-                            // With no brand over it the library's head
-                            // follows the bar, 10 under it.
-                            .padding(.top, brandInBar && hero == nil ? -14 : 0)
-                            .frame(maxWidth: .infinity)
-                            .id("home-top")
+                        VStack(spacing: 0) {
+                            PullSyncHold()
+                            content(viewport: viewport, screen: screen, wide: wide)
+                                .padding(24)
+                                // With no brand over it the library's head
+                                // follows the bar, 10 under it.
+                                .padding(.top, brandInBar && hero == nil ? -14 : 0)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .id("home-top")
                     }
                     .coordinateSpace(name: "home")
                     .scrollDismissesKeyboard(.immediately)
-                    .modifier(DriveRefresh())
+                    .overlay(alignment: .top) { PullSyncGap(ownBat: hero != nil || brandInBar) }
                     .onPreferenceChange(BrandFrameKey.self) { r in
                         // 0 while the brand is fully in view, 1 once it has
                         // gone completely under the bar.
@@ -334,12 +322,7 @@ struct HomeBrand: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image("Logo")
-                .resizable()
-                .interpolation(.none)
-                .aspectRatio(contentMode: .fit)
-                // 42 x 19 art px at 2x: whole pixels.
-                .frame(width: 84)
+            BrandLogo()
                 // The opening's logo lands here (LaunchIntro).
                 .background(GeometryReader { g in
                     let r = g.frame(in: .global)

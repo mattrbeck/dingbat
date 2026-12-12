@@ -116,8 +116,10 @@ pull to sync against the fake Drive.
 - **System touches.** The theme's accent tints iOS's own parts (alerts,
   menus, the cursor) instead of iOS blue; small buttons take at least
   44 pt to touch without growing; pull down on the home screen syncs with
-  Drive while signed in. VoiceOver reads toasts (an offer stays until taken
-  or dismissed), the switches as switches, and the game menu as a dialog.
+  Drive while signed in, the bat winding up with the pull and flapping
+  while Drive syncs (`PullSync`). VoiceOver reads toasts (an offer stays
+  until taken or dismissed), the switches as switches, and the game menu
+  as a dialog.
 - **Controllers.** Info.plist declares controller play (the App Store's
   badge, iOS Game Mode) and the games category; pads get their player
   lights in connection order.
