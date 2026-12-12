@@ -1,5 +1,5 @@
 {
- "now": "The whole port sits on main's tip with the core switch in both apps, deploy wiring and a CI workflow. The sweep found differences (two fixed, two open, one known), so the push to main and the TestFlight build wait for Matt. Never run: the workflow on GitHub, a real deploy, the app on a phone.",
+ "now": "The whole port sits on main's tip with the core switch in both apps, deploy wiring and a CI workflow. Packed save states are now the same bytes from both cores. Tried in a browser and the Simulator: each core loads the other's state. Never run: the workflow on GitHub, a real deploy, the app on a phone.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -460,6 +460,10 @@
   {
    "when": "12-11 21:00",
    "what": "Full sweep done: 753 ROMs, 235 playtest games, 205 web exports and 48 cross-core link sessions agree; two differences fixed, two open."
+  },
+  {
+   "when": "12-11 23:50",
+   "what": "Packed states byte-identical across cores (the Nim deflate encoder ported); sweep left one open difference, unreachable from the app."
   }
  ],
  "modules": {
@@ -2195,8 +2199,8 @@
    ],
    [
     "Full sweep for differences between the cores",
-    "Done: 2 fixed, 2 open, 1 known",
-    "Checks: 753 ROMs in lockstep (0 differ); 18 games through the app's C API with crossed states (18 same); all 205 web exports driven on both cores side by side (64 scenarios pass, wasm audio bit-identical); the 235-game playtest corpus in 4 configurations (identical to Nim built without fused multiply-add: 28,051 cells); an online link session with each phone on a different core, 12 game pairs x 4 latencies (48 of 48 the same). Fixed: Rust aborted where Nim plays on when a log line cannot be written; the link debug text named states differently. Open: Rust's packed save states are up to 25% larger on GBA (a different deflate encoder), so a byte-capped rewind or clip history holds slightly less; a missing ROM path leaves the two cores in different states (suspected Nim bug, not reachable from the app). Known: arm64 audio differs in the last bit."
+    "Done: 3 fixed, 1 open, 1 known",
+    "Checks: 753 ROMs in lockstep (0 differ); 18 games through the app's C API with crossed states, packed state bytes included (18 same); all 205 web exports driven on both cores side by side (66 scenarios pass, packed bytes and history sizes compared exactly, wasm audio bit-identical); the 235-game playtest corpus in 4 configurations (identical to Nim built without fused multiply-add: 28,051 cells); an online link session with each phone on a different core, 12 game pairs x 4 latencies (48 of 48 the same). Fixed: Rust aborted where Nim plays on when a log line cannot be written; the link debug text named states differently; packed save states were larger from Rust (a different deflate encoder), now byte-identical: the Nim library's encoder is ported, 8,424 streams the same as the Nim library's, level 1 as fast. Open: a missing ROM path leaves the two cores in different states (suspected Nim bug, not reachable from the app). Known: arm64 audio differs in the last bit. Found in the Nim deflate library, and kept in the port to stay equal: a counter that wraps at 256 codes of one length writes a stream nothing can inflate. It took a built input; no real state reached it."
    ],
    [
     "Decide whether to move to Rust",
