@@ -658,7 +658,7 @@ const logContext = async () => {
     ? String(navigator.userActivation.hasBeenActive) : "?";
   // hblk: haptic() calls whose vibrate() returned false, over total.
   const vib = `vibrate:${vibSupported} test:${vibTest} act:${act} firstAct:${firstActivationEvent || "none"} hblk:${hapticBlocked}/${hapticCalls}`;
-  return `dingbat ${versionField} | ${sw} | ${window.innerWidth}x${window.innerHeight}@${devicePixelRatio} | ${vib} | ${navigator.userAgent}`;
+  return `dingbat ${versionField} | core:${rustCoreOn ? "rust" : "nim"} | ${sw} | ${window.innerWidth}x${window.innerHeight}@${devicePixelRatio} | ${vib} | ${navigator.userAgent}`;
 };
 
 showLogButton.addEventListener("click", async () => {
@@ -1538,8 +1538,10 @@ settingsRail.addEventListener("keydown", (e) => {
 });
 
 const copySettingsVersion = async () => {
-  const text = (settingsVersionEl.textContent || "").trim();
+  let text = (settingsVersionEl.textContent || "").trim();
   if (!text) return;
+  // As shown: styles.css adds the core.
+  if (rustCoreOn) text += " (Rust core)";
   try {
     if (!navigator.clipboard) throw new Error("no clipboard");
     await navigator.clipboard.writeText(text);
@@ -11343,6 +11345,8 @@ document.getElementById("report-download").addEventListener("click", async () =>
     title: reportTitle.value.trim(),
     description: reportDesc.value.trim(),
     game: currentOriginalName,
+    // Which build of the emulator ran it (Rust core).
+    core: rustCoreOn ? "rust" : "nim",
     savedFrom,
     diagnostics: await logContext(),
     // Never the ROM.
@@ -14473,20 +14477,30 @@ dsBetaToggle?.addEventListener("change", () => setDsBeta(dsBetaToggle.checked));
 
 // --- Rust core (Settings > General > Advanced) ---
 // The switch shows only where the Rust core's files sit beside this build
-// (web/serve.py --dev stamps DINGBAT_ASSET_V.rust when web/rust/ is built),
-// or while it is the one running.
+// (deploy-pages.yml stamps its size into index.html; web/serve.py --dev
+// stamps DINGBAT_ASSET_V.rust when web/rust/ is built), or while it is the
+// one running. The service worker keeps its files once fetched (sw.js LAZY).
 // The page keeps the core it loaded: flipping the switch stores the choice
 // and offers the reload that applies it. Saves, states and settings are the
 // same for both.
+const RUST_CORE_BYTES = Number(document.querySelector?.('meta[name="dingbat-rust-core-bytes"]')?.getAttribute("content")) || 0;
 const rustCoreToggle = /** @type {HTMLInputElement} */ (document.getElementById("rust-core-toggle"));
 if (rustCoreToggle) rustCoreToggle.checked = rustCoreOn;
-if (rustCoreOn || window.DINGBAT_ASSET_V?.rust) document.body.classList.add("has-rust-core");
+if (rustCoreOn || RUST_CORE_BYTES || window.DINGBAT_ASSET_V?.rust) document.body.classList.add("has-rust-core");
+// The version in Settings says which core runs (styles.css "Rust core").
+if (rustCoreOn) document.body.classList.add("rust-core-on");
 // The Rust core was chosen and this build has none (a deploy without it):
 // back to the Nim one.
 const dropRustCore = () => {
   try { localStorage.removeItem(RUST_CORE_KEY); } catch {}
   location.reload();
 };
+// Whether the Rust core cannot be had: `res` a 404, or (no response) a fetch
+// the service worker failed, which holds no copy and got none of this
+// build's bytes (offline, or a deploy has moved on). The worker holds the
+// Nim core, so that one can run instead.
+const rustCoreMissing = (/** @type {Response | null} */ res) =>
+  rustCoreOn && (res ? res.status === 404 : !!navigator.serviceWorker?.controller);
 let rustCoreToast = null;
 rustCoreToggle?.addEventListener("change", () => {
   const on = rustCoreToggle.checked;
@@ -21436,8 +21450,9 @@ var Module = {
 // em.wasm's decoded size, stamped by deploy-pages.yml: Content-Length is the
 // gzip size, while the body stream counts decoded bytes. Unstamped (a dev
 // server) the bar uses Content-Length when nothing is encoded, and otherwise
-// shows motion without a figure.
-const CORE_BYTES = Number(document.querySelector?.('meta[name="dingbat-core-bytes"]')?.getAttribute("content")) || 0;
+// shows motion without a figure. The Rust core's is its own (Rust core).
+const CORE_BYTES = rustCoreOn ? RUST_CORE_BYTES
+  : Number(document.querySelector?.('meta[name="dingbat-core-bytes"]')?.getAttribute("content")) || 0;
 /** @type {{ got: number, total: number, state: string, retry: null | (() => void), seen: Set<() => void> }} */
 const coreLoad = { got: 0, total: 0, state: "idle", retry: null, seen: new Set() };
 const noteCore = () => { for (const fn of coreLoad.seen) fn(); };
@@ -21461,8 +21476,9 @@ const fetchCore = async (imports) => {
   noteCore();
   const early = coreEarly;
   coreEarly = null;
-  const res = await (early || fetch(CORE_DIR + "em.wasm" + emAssetQuery(), { credentials: "same-origin" }));
-  if (rustCoreOn && res.status === 404) dropRustCore();
+  const res = await (early || fetch(CORE_DIR + "em.wasm" + emAssetQuery(), { credentials: "same-origin" }))
+    .catch((e) => { if (rustCoreMissing(null)) dropRustCore(); throw e; });
+  if (rustCoreMissing(res)) dropRustCore();
   if (!res.ok) throw new Error("HTTP " + res.status);
   if (!coreLoad.total && !res.headers.get("Content-Encoding")) {
     coreLoad.total = Number(res.headers.get("Content-Length")) || 0;
@@ -21571,7 +21587,8 @@ const loadCoreScript = () => {
     s.remove();
     // The wasm's early request most likely failed with it: the retry asks
     // for both again rather than handing fetchCore a spent one.
-    if (rustCoreOn) coreEarly?.then((r) => { if (r.status === 404) dropRustCore(); }, () => {});
+    if (rustCoreMissing(null)) dropRustCore();
+    else if (rustCoreOn) coreEarly?.then((r) => { if (rustCoreMissing(r)) dropRustCore(); }, () => {});
     coreEarly = null;
     coreFailed(new Error("em.js"), loadCoreScript);
   };

@@ -292,7 +292,7 @@ const PIN_TIMER_MS = 100;
 export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
                                 touch = false, mediaDevices = true,
                                 serviceWorker = false, htmlClasses = [],
-                                history = false } = {}) => {
+                                history = false, meta = {} } = {}) => {
   const idb = new Map();          // the fake IndexedDB "blobs" store
   const fetchCalls = [];          // every fetch: { url, opts, method }
   const alerts = [];
@@ -387,7 +387,11 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     },
     createElement: (tag) => new FakeElement(tag),
     querySelectorAll: () => [],
-    querySelector: () => null,
+    // `meta`: what the deploy stamps into index.html's <meta name=...> tags.
+    querySelector: (sel) => {
+      const name = /^meta\[name="([^"]+)"\]$/.exec(sel)?.[1];
+      return name && name in meta ? { getAttribute: (a) => (a === "content" ? meta[name] : null) } : null;
+    },
     addEventListener(type, fn) { (docListeners[type] ??= []).push(fn); },
     removeEventListener(type, fn) {
       docListeners[type] = (docListeners[type] || []).filter((f) => f !== fn);

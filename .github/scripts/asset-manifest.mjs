@@ -1,8 +1,9 @@
 // web/asset-manifest.json: the digest of every file web/sw.js precaches, for
 // its install to check each copy it keeps against (sw.js, collect), and of
-// each file of the DS core it keeps once fetched (sw.js LAZY, under `lazy`:
-// workers from before it check that `files` lists exactly their ASSETS). Run by
-// deploy-pages.yml after the last step that rewrites a precached file (the
+// each file of the DS core and the Rust core it keeps once fetched (sw.js
+// LAZY, under `lazy`: workers from before it check that `files` lists
+// exactly their ASSETS). Run by deploy-pages.yml after the last step that
+// rewrites a precached file (the
 // service worker's version stamp), so the digests are of the bytes Pages
 // serves.
 //

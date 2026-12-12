@@ -20,6 +20,8 @@ concurrency:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # The Rust core's toolchain (rust/: edition 2024).
+  RUST_VERSION: "1.97.1"
 
 jobs:
   build:
@@ -71,6 +73,63 @@ jobs:
         # needs DS beta on (Settings > General > Advanced).
         run: nim c -d:emscripten src/dingbat_nds_wasm.nim
 
+      - name: Name the Rust core's build
+        # web/rust/{em,nds/nds}.{js,wasm}: the Rust port of both cores, which
+        # a player opts into (Settings > General > Advanced > Rust core). Its
+        # bytes follow from the git trees below (the Nim core's three give
+        # its CORE_ID, as the Nim build's), the toolchain and Emscripten: an
+        # unchanged build comes from the cache, not a release build of both.
+        id: rust-key
+        run: |
+          set -eo pipefail
+          trees=$(git rev-parse HEAD:rust/Cargo.lock HEAD:rust/Cargo.toml HEAD:rust/.cargo \
+              HEAD:rust/crates/dingbat-core HEAD:rust/crates/dingbat-em HEAD:rust/crates/dingbat-em-nds \
+              HEAD:rust/web-em/build.sh HEAD:src/dingbat_wasm.nims HEAD:src/dingbat_nds_wasm.nims \
+              HEAD:src/dingbat/gba HEAD:src/dingbat/gb HEAD:src/dingbat/common \
+            | sha256sum | cut -c1-16)
+          echo "key=rust-web-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Rust core's build
+        id: rust-cache
+        uses: actions/cache@v4
+        with:
+          path: web/rust
+          key: ${{ steps.rust-key.outputs.key }}
+
+      - name: Install Rust
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          .github/scripts/retry.sh 3 rustup toolchain install "$RUST_VERSION" \
+            --profile minimal --target wasm32-unknown-emscripten --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+
+      - name: Cache cargo's registry
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+
+      - name: Build the Rust core's WASM
+        # The crates first (a network fetch, retried), then the build from
+        # them, as Cargo.lock pins them. A failure fails the deploy: a site
+        # whose switch loads nothing never ships.
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eo pipefail
+          (cd rust && ../.github/scripts/retry.sh 3 cargo fetch --locked --target wasm32-unknown-emscripten)
+          OUT=web/rust CARGO_FLAGS="--locked --offline" JOBS=4 rust/web-em/build.sh
+
+      - name: Check the Rust core's build
+        # A cache hit included: sw.js's LAZY names these four.
+        run: |
+          for f in web/rust/em.js web/rust/em.wasm web/rust/nds/nds.js web/rust/nds/nds.wasm; do
+            test -s "$f" || { echo "::error::$f is missing or empty"; exit 1; }
+          done
+
       - name: Leave out the DS dev page
         # tools/serve_nds_dev.sh's standalone core page and its probes.
         run: rm -f web/nds.html web/nds/nds-page.js web/nds/audio-probe.mjs web/nds/shot.mjs
@@ -80,14 +139,21 @@ jobs:
         # on the core shows (index.js, "The core's download"): the response's
         # Content-Length is the gzip size. Before the version hash, which
         # covers index.html; the build is reproducible, so the stamp is too.
+        # The Rust core's too: its stamp is also what shows the Rust core
+        # switch (index.js "Rust core"), with no request of its own.
         run: |
           set -eo pipefail
-          bytes=$(stat -c %s web/em.wasm)
-          sed -i "s/<meta name=\"dingbat-core-bytes\" content=\"\"/<meta name=\"dingbat-core-bytes\" content=\"${bytes}\"/" web/index.html
-          grep -q "name=\"dingbat-core-bytes\" content=\"${bytes}\"" web/index.html || {
-            echo "::error::core size stamping failed - the meta in web/index.html did not match"
-            exit 1
+          stamp() { # meta name, file
+            local bytes
+            bytes=$(stat -c %s "$2")
+            sed -i "s/<meta name=\"$1\" content=\"\"/<meta name=\"$1\" content=\"${bytes}\"/" web/index.html
+            grep -q "name=\"$1\" content=\"${bytes}\"" web/index.html || {
+              echo "::error::$1 stamping failed - the meta in web/index.html did not match"
+              exit 1
+            }
           }
+          stamp dingbat-core-bytes web/em.wasm
+          stamp dingbat-rust-core-bytes web/rust/em.wasm
 
       - name: Minify web assets
         # sw.js is never minified: index.js's update checker regex-matches the
@@ -213,9 +279,10 @@ jobs:
       - name: Write the asset manifest
         # Every precached file's digest (sw.js checks each copy its install
         # keeps against it, and reuses any it already holds), and the DS
-        # core's (nds/nds.{js,wasm} and the minified nds/gpu3d.js: checked
-        # when a DS game fetches them, carried over by an update). Last, after
-        # every step that rewrites one of them: the minify, the core-size
+        # core's (nds/nds.{js,wasm} and the minified nds/gpu3d.js) and the
+        # Rust core's (rust/...): checked when the page fetches them, carried
+        # over by an update. Last, after every step that rewrites one of
+        # them: the minify, the core-size
         # stamp, the comment strip and the version stamp above. After "Pick
         # the version" too, which it does not change: the manifest is a
         # function of the files that step hashes and the version it picks.

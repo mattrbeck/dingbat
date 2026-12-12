@@ -10737,6 +10737,12 @@ body:not(.has-rust-core) .rust-core-only {
   display: none !important;
 }
 
+/* The Rust core running: the version says so (copySettingsVersion too). */
+body.rust-core-on #settings-version:not(:empty)::after,
+body.rust-core-on #settings-version-value:not(:empty)::after {
+  content: " (Rust core)";
+}
+
 /* The two screens stand upright in the scrubber's and Report a Bug's
    previews: held to a height rather than the GB/GBA width. */
 body.nds-mode .report-preview {

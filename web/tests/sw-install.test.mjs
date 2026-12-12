@@ -422,6 +422,52 @@ test("a DS core URL with a query (the dev server's stamp) is not the DS core: ne
   assert.equal(sw.contents(sw.live())["./nds/nds.js"], undefined);
 });
 
+// --- The Rust core (index.js "Rust core") ---------------------------------
+
+const RUST_LAZY = LAZY.filter((u) => u.startsWith("./rust/"));
+const E = mkBuild("eeeeeee", D, ["index.js", "rust/em.wasm"]); // the Rust core changes
+
+test("a Nim player's install, update and Force update never fetch or keep the Rust core", async () => {
+  const sw = setup({ worker: B, cachesHeld: { "dingbat-aaaaaaa": { ...cacheOf(A), ...lazyOf(A, LAZY.slice(0, 3)) } } });
+  assert.equal(await sw.install(), "installed");
+  await sw.activate();
+  sw.server.deployed = C;
+  assert.deepEqual(await sw.reinstall(), { type: "reinstalled", ok: true });
+  for (const name of sw.caches.keys()) {
+    for (const u of RUST_LAZY) assert.equal(sw.contents(name)[u], undefined, name + " " + u);
+  }
+  assert.ok(!sw.server.net.some((u) => u.startsWith("./rust/")), sw.server.net.join(" "));
+});
+
+test("the Rust core is downloaded once, checked, kept, and runs offline after", async () => {
+  const sw = await activeOn(A);
+  for (const u of RUST_LAZY) assert.equal(await sw.fetchAs(u), A.files[fileFor(u)], u);
+  assert.deepEqual(sw.server.net, RUST_LAZY, "each bare URL, once");
+  sw.server.offline = true;
+  for (const u of RUST_LAZY) assert.equal(await sw.fetchAs(u), A.files[fileFor(u)], u + ", offline");
+  assert.equal(sw.server.net.length, RUST_LAZY.length, "offline, all from the cache");
+});
+
+test("offline with no copy of the Rust core, the page sees a network error, never another build's bytes",
+  async () => {
+    const sw = await activeOn(A);
+    sw.server.offline = true;
+    assert.equal(await sw.fetchAs("./rust/em.wasm"), null);
+    sw.server.offline = false;
+    sw.server.deployed = E; // a deploy moved the Rust core on
+    assert.equal(await sw.fetchAs("./rust/em.wasm"), null);
+    assert.equal(sw.contents(sw.live())["./rust/em.wasm"], undefined, "nothing kept");
+  });
+
+test("an update carries over the Rust core files it held that did not change, and downloads none", async () => {
+  const sw = setup({ worker: E, cachesHeld: { "dingbat-ddddddd": { ...cacheOf(D), ...lazyOf(D, RUST_LAZY) } } });
+  assert.equal(await sw.install(), "installed");
+  const c = sw.contents(sw.name);
+  assert.equal(c["./rust/em.js"], E.files["rust/em.js"]);
+  assert.equal(c["./rust/em.wasm"], undefined, "changed: left to its next fetch");
+  assert.ok(!sw.downloads().some((u) => u.startsWith("./rust/")));
+});
+
 // --- Loads of the app ----------------------------------------------------
 
 test("a load of the app with any query is served from ./ (navigation_query_is_the_shell)", async () => {
@@ -673,10 +719,12 @@ test("the manifest lists exactly sw.js's ASSETS, ./ as index.html, and its LAZY 
     assert.equal(m.version, "abc1234");
     assert.deepEqual(Object.keys(m.files), ASSETS, "files: what workers from before LAZY check");
     assert.deepEqual(Object.keys(m.lazy), LAZY);
-    assert.deepEqual(LAZY, ["./nds/nds.js", "./nds/nds.wasm", "./nds/gpu3d.js"]);
+    assert.deepEqual(LAZY, ["./nds/nds.js", "./nds/nds.wasm", "./nds/gpu3d.js",
+      "./rust/em.js", "./rust/em.wasm", "./rust/nds/nds.js", "./rust/nds/nds.wasm"]);
     assert.equal(m.files["./"], m.files["./index.html"]);
     assert.equal(m.files["./em.wasm"], sha256(readFileSync(join(dir, "em.wasm"))));
     assert.equal(m.lazy["./nds/nds.wasm"], sha256(readFileSync(join(dir, "nds/nds.wasm"))));
+    assert.equal(m.lazy["./rust/em.wasm"], sha256(readFileSync(join(dir, "rust/em.wasm"))));
     assert.deepEqual(buildManifest(dir), m, "the same bytes write the same manifest");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -689,8 +737,8 @@ test("the manifest script refuses an unstamped sw.js", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a missing precached file, or a missing DS core file, fails the manifest, so the deploy", () => {
-  for (const f of ["flap-dusk.png", "nds/nds.wasm"]) {
+test("a missing precached file, or a missing DS or Rust core file, fails the manifest, so the deploy", () => {
+  for (const f of ["flap-dusk.png", "nds/nds.wasm", "rust/em.wasm"]) {
     const dir = site();
     try {
       rmSync(join(dir, f));

@@ -8,6 +8,8 @@
 # Needs emcc on PATH and `rustup target add wasm32-unknown-emscripten`.
 # $EMFLAGS go on both links after the .nims flags (a later -s setting wins):
 # rust/tools/wasm_bench.sh links Node copies with `-s ENVIRONMENT=web,node`.
+# $CARGO_FLAGS replace --offline (the default: no network here); the Pages
+# deploy, which has no vendored crates, sets --locked.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 rust=$(dirname "$here")
@@ -15,6 +17,8 @@ repo=$(dirname "$rust")
 out=${OUT:-$here}
 # shellcheck disable=SC2206
 extra=(${EMFLAGS:-})
+# shellcheck disable=SC2206
+cargo_flags=(${CARGO_FLAGS---offline})
 
 # The passL flags of a .nims file, minus its final `-o <file>`.
 passl() {
@@ -22,8 +26,8 @@ passl() {
 }
 
 build() { # crate, lib name
-  (cd "$rust" && cargo build --offline --release -j "${JOBS:-2}" --target wasm32-unknown-emscripten \
-    -p "$1")
+  (cd "$rust" && cargo build ${cargo_flags[@]+"${cargo_flags[@]}"} --release -j "${JOBS:-2}" \
+    --target wasm32-unknown-emscripten -p "$1")
   echo "$rust/target/wasm32-unknown-emscripten/release/lib$2.a"
 }
 

@@ -56,3 +56,29 @@ test("precached files all exist on disk", () => {
     assert.doesNotThrow(() => read(f), f + " is in ASSETS but not on disk");
   }
 });
+
+// index.js loads em.js and em.wasm, and nds/nds.js and nds/nds.wasm for a DS
+// game, from web/ or, with the Rust core on, from rust/ (CORE_DIR). The Nim
+// GB/GBA core is precached; the rest are kept once fetched (LAZY), so a
+// Nim player never downloads the Rust core.
+test("both cores' files are the worker's: precached, or kept once fetched", () => {
+  const m = read("sw.js").match(/const LAZY = \[([^\]]+)\]/);
+  assert.ok(m, "LAZY list not found in sw.js");
+  const lazy = new Set([...m[1].matchAll(/"\.\/([^"]*)"/g)].map((x) => x[1]));
+  const assets = swAssets();
+  for (const f of ["em.js", "em.wasm", "nds/nds.js", "nds/nds.wasm"]) {
+    assert.ok(assets.has(f) || lazy.has(f), f);
+    assert.ok(lazy.has("rust/" + f), "rust/" + f + " missing from sw.js LAZY");
+    assert.ok(!assets.has("rust/" + f), "rust/" + f + " would be precached for every player");
+  }
+});
+
+// deploy-pages.yml fills each size meta index.html carries empty: the Rust
+// core's is also what shows its switch.
+test("every size the deploy stamps has its empty meta in index.html", () => {
+  const yml = readFileSync(new URL("../../.github/workflows/deploy-pages.yml", import.meta.url), "utf8");
+  const stamped = [...yml.matchAll(/^\s*stamp (\S+) (\S+)$/gm)].map((x) => x[1]);
+  assert.deepEqual(stamped, ["dingbat-core-bytes", "dingbat-rust-core-bytes"]);
+  const html = read("index.html");
+  for (const name of stamped) assert.ok(html.includes(`<meta name="${name}" content="" />`), name);
+});

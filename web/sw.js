@@ -39,11 +39,17 @@ const ASSETS = [
 // game starts (index.js, loadNdsCore), and nds/gpu3d.js, when its 3D is first
 // drawn on the graphics card. Not precached (a GB/GBA player never pays for
 // them), but kept once fetched, so a DS game also plays offline after it has
-// once played online, and checked like the rest (lazyFrom).
+// once played online, and checked like the rest (lazyFrom). The Rust core's
+// four files (rust/, index.js "Rust core") the same: fetched only by a page
+// that has chosen it.
 const LAZY = [
   "./nds/nds.js",
   "./nds/nds.wasm",
   "./nds/gpu3d.js",
+  "./rust/em.js",
+  "./rust/em.wasm",
+  "./rust/nds/nds.js",
+  "./rust/nds/nds.wasm",
 ];
 
 // deploy-pages.yml writes asset-manifest.json once every file is final:
