@@ -143,6 +143,51 @@ jobs:
           path: ${{ runner.temp }}/dingbat-rs-ci/suite/results
           retention-days: 14
 
+  fuzz:
+    # test.yml's fuzz job on the Rust core: a minute of libFuzzer on each
+    # parser of outside bytes, after replaying tests/fuzz/regress (shared
+    # with the Nim fuzzer). One mode: the core's own checks, where a panic
+    # is the finding (rust/tools/fuzz.sh). One build serves the four runs.
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target/fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
+      - name: Fuzz gbstate
+        run: rust/tools/fuzz.sh gbstate 60
+      # Each runs unless the build itself failed, so one finding does not
+      # hide another.
+      - name: Fuzz gbastate
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh gbastate 60
+      - name: Fuzz inflate
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh inflate 60
+      - name: Fuzz zip
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh zip 60
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-fuzz
+          path: |
+            .fuzz/rust-crash-*
+            .fuzz/rust-timeout-*
+            .fuzz/rust-oom-*
+          # .fuzz is a dot directory: without this nothing in it is uploaded.
+          include-hidden-files: true
+          retention-days: 14
+
   parity:
     # The check that a Nim core change was mirrored in Rust: each ROM runs
     # 300 frames on the Nim tracers (tools/rsparity) and on dingbat-rs, the

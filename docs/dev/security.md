@@ -50,6 +50,8 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   length and hash the fuzzer's; a state that loads is run two frames). CI runs GB and GBA
   for a minute each; `ndsstate` runs on a desk only (the DS ROMs are not in the repo).
   Kept crash inputs: `tests/fuzz/regress/`.
+  The Rust core has the same targets (`rust/tools/fuzz.sh`, in rust.yml), which replay
+  the same kept inputs; there a panic is the finding, since a panic ends the app.
 
 ### A link friend
 

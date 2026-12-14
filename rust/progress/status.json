@@ -1,5 +1,5 @@
 {
- "now": "The whole port sits on main's tip with the core switch in both apps, deploy wiring and a CI workflow. Packed save states are now the same bytes from both cores. Tried in a browser and the Simulator: each core loads the other's state. Never run: the workflow on GitHub, a real deploy, the app on a phone.",
+ "now": "On main, behind the core switch on dingbat.gg and in TestFlight build 1.0 (10), which runs on a phone. The Rust core's fuzz targets now run under libFuzzer, on a desk and in CI. Next: Rust as the default core with Nim as the fallback.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -301,7 +301,7 @@
   },
   {
    "title": "Things not carried over or weaker.",
-   "body": "macOS hardware-counter readouts in the bench print nothing. The config reader refuses YAML anchors, tags and block scalars. The fuzz targets replay inputs but are not wired to a fuzzer. The settings widgets list key bindings in Nim's hash order except where two keys collide."
+   "body": "macOS hardware-counter readouts in the bench print nothing. The config reader refuses YAML anchors, tags and block scalars. The fuzz targets run under libFuzzer (rust/tools/fuzz.sh) with the core's own checks; there is no AddressSanitizer build, the core having no unsafe code. The settings widgets list key bindings in Nim's hash order except where two keys collide."
   }
  ],
  "log": [
@@ -464,6 +464,10 @@
   {
    "when": "12-11 23:50",
    "what": "Packed states byte-identical across cores (the Nim deflate encoder ported); sweep left one open difference, unreachable from the app."
+  },
+  {
+   "when": "12-14 16:00",
+   "what": "Fuzz targets under libFuzzer (rust/tools/fuzz.sh, a CI job); first runs clean. Build 1.0 (10) runs on a phone."
   }
  ],
  "modules": {
@@ -2206,6 +2210,11 @@
     "Decide whether to move to Rust",
     "Matt",
     "Wants the wasm and iOS numbers first."
+   ],
+   [
+    "Fuzzers on the Rust core",
+    "Done",
+    "rust/tools/fuzz.sh runs the five targets (GB, GBA and DS save states, packed streams, zips) under libFuzzer on the stable compiler with no extra crate; CI runs four of them a minute each after replaying the kept crash inputs, which the Nim fuzzer shares. First desk runs, 2 to 5 minutes each: 3.9 million inputs, no finding. Checked that it can fail: with the Game Boy shade check taken out, the kept crash input stopped the run with the same index error Nim's CI once hit."
    ]
   ]
  }

@@ -261,8 +261,9 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
     rust/tools/ci.sh suite      # DINGBAT_ROM_CACHE, DINGBAT_SINGLESTEP_CACHE
     rust/tools/ci.sh tracers    # parity job
     rust/tools/ci.sh parity     # DINGBAT_ROM_CACHE, DINGBAT_NDS_ROMS
+    rust/tools/fuzz.sh gbstate  # fuzz job: also gbastate, inflate, zip
 
-- **changes** decides which of the two jobs a push needs and warns for each
+- **changes** decides which of the jobs a push needs and warns for each
   Nim file changed without its Rust twin. A hint only: parity is the check.
 - **tests**: one core build per feature set (main, `cpu_testbus`,
   `gb_dot_counter`, the unit-test build, the wasm type-check), the Rust
@@ -270,6 +271,11 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
   harness. Every `tests/results*.md` must come out as committed (bar the
   `*Generated:` line). A test step added to test.yml needs its twin in
   ci.sh's `UNIT_TESTS`; `unit` warns when one is missing.
+- **fuzz** (with tests): `rust/tools/fuzz.sh`, a minute of libFuzzer on each
+  of `fuzz.rs`'s targets after replaying `tests/fuzz/regress`, which the Nim
+  fuzzer shares. A panic is the finding. It needs a clang that ships
+  libFuzzer (Homebrew's llvm on a Mac) and no crate: the coverage pass is
+  asked for by flag, on the stable compiler. `ndsstate` runs on a desk only.
 - **parity**: `rust/tools/parity.py` runs lockstep.py over `tests/roms`,
   test.yml's ROM cache (less its four biggest suites) and the nine DS ROMs
   test.yml builds, 300 frames each.

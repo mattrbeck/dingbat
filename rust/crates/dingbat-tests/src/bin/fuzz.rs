@@ -21,12 +21,9 @@
 //! Port of tests/fuzz/fuzz.nim (there one libFuzzer binary per target,
 //! chosen with -d:fuzz_target, built by tools/fuzz.sh).
 //!
-//! To fuzz with cargo-fuzz later (nightly, libfuzzer-sys): a fuzz/ crate
-//! with one target per name, each
-//!   thread_local!(static F: RefCell<Fuzz> = RefCell::new(Fuzz::new("gbstate")));
-//!   fuzz_target!(|data: &[u8]| F.with(|f| { test_one_input(&mut f.borrow_mut(), data); }));
-//! with this file's code moved to a module both use; -Cpanic=abort makes a
-//! panic the finding there too. Run it from the repo root (tests/roms).
+//! fuzz_libfuzzer.rs takes this file as a module and puts the same targets
+//! under libFuzzer (rust/tools/fuzz.sh). Run either from the repo root
+//! (tests/roms).
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -44,7 +41,7 @@ use std::path::{Path, PathBuf};
 #[path = "../../../dingbat-desktop/src/bin/support/zip_writer.rs"]
 mod zip_writer;
 
-const TARGETS: [&str; 5] = ["gbstate", "gbastate", "ndsstate", "inflate", "zip"];
+pub const TARGETS: [&str; 5] = ["gbstate", "gbastate", "ndsstate", "inflate", "zip"];
 
 struct GbMachine {
     gb: Box<gb::Gb>,

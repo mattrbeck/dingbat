@@ -23,12 +23,20 @@ gb_dot_counter = ["dingbat-core/gb_dot_counter"]
 biosdrvtrace = ["dingbat-core/biosdrvtrace"]
 mp2kwav = ["dingbat-core/mp2kwav"]
 gbLinkTrace = ["dingbat-core/gbLinkTrace"]
+libfuzzer = []
 
 # Skipped by a plain `cargo build`: it only exists with the test-bus hooks.
 [[bin]]
 name = "singlestep_test"
 path = "src/bin/singlestep_test.rs"
 required-features = ["cpu_testbus"]
+
+# fuzz.rs's targets with libFuzzer's main in place of their own: it only links
+# through rust/tools/fuzz.sh.
+[[bin]]
+name = "fuzz_libfuzzer"
+path = "src/bin/fuzz_libfuzzer.rs"
+required-features = ["libfuzzer"]
 
 # The probe programs: only with their core hooks (build them with
 # --target-dir target/probes, so the shared target dir is not rebuilt).
