@@ -126,6 +126,7 @@ impl Nds {
                 if a_3d {
                     // "Dest_Intensity = SrcA_Intensity; Dest_Alpha = SrcA_Alpha"
                     // (GBATEK): a transparent 3D dot keeps its colour, without bit 15
+                    // (disp_capture SRC3, docs/dev/oracles.md)
                     ca = gpu3d::to_bgr555(self.gpu3d.line[xu])
                         | (if gpu3d::alpha5(self.gpu3d.line[xu]) != 0 { 0x8000u16 } else { 0 });
                 } else {
@@ -187,6 +188,10 @@ impl Nds {
         self.nds_mmem_request()
     }
 
+    /// The main-memory display FIFO hands out a line 8 pixels at a time; before
+    /// each 8 it asks DMA mode 4 for 4-word blocks while it has room (GBATEK
+    /// "DS Video Capture and Main Memory Display Mode"), never more than the
+    /// frame's 256x192 pixels (Assumed; docs/nds/3d-timing.md).
     pub fn mmem_fetch(&mut self) {
         for x0 in (0..249usize).step_by(8) {
             while self.gpu.mmem_need > 0 && self.gpu.engine_a.mmem_room() && self.gpu_mmem_request() {
@@ -237,6 +242,8 @@ fn bump_epoch() {
 
 impl Nds {
     pub fn set_gpu(&mut self, on: bool) {
+        // the front ends apply every display setting at once: turning it on
+        // again would clear this frame's export
         if on == self.gpu.gpu_on {
             return;
         }
@@ -298,6 +305,12 @@ impl Nds {
         }
     }
 
+    /// Line y for the host-GPU composite and capture (docs/nds/gpu3d.md). Info
+    /// words: 0 = bit 0 the planes hold engine A's composite with 3D, bit 1
+    /// engine A on top, bit 2 display mode 1, bit 3 display mode 2, bit 4 the
+    /// line is captured, bits 8-9 the display mode; 1-3 gpu_paint_line's; 4
+    /// DISPCAPCNT; 5 DISPCNT's VRAM bank; 6 MASTER_BRIGHT. All 0 in a frame the
+    /// CPU draws whole (the handback).
     pub fn gpu_line(&mut self, y: usize, a_top: bool, lcd_on: bool, cap: bool) {
         let dm = self.gpu.engine_a.display_mode();
         let shown = lcd_on && self.gpu.engine_a.enabled;
