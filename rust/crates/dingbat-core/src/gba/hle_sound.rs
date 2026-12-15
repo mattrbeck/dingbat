@@ -1,6 +1,26 @@
 //! Port of `src/dingbat/gba/hle_sound.nim`: HLE of the BIOS-resident MP2K
-//! sound driver. The provenance and cost notes
-//! stay in the Nim file.
+//! sound driver.
+//!
+//! Provenance: every law here was established by running the real BIOS image
+//! inside dingbat and observing what it does (register writes, RAM stores and
+//! reads, cycle stamps), with probe ROMs that drive the driver through its SWIs
+//! (tools/biosdrv: the *.c probes and compare.py; the biosdrv_probe harness).
+//! No BIOS code was read or transcribed. Structure names follow GBATEK "BIOS
+//! Sound Functions" (SoundArea, SoundDriverMode's bit fields).
+//!
+//! Costs are charged as measured with the SoundArea in IWRAM; every SoundArea
+//! access adds its region's wait over IWRAM's one cycle (sd_x: an EWRAM area
+//! pays +5 a word, +2 a byte or halfword; checked on Init, Mode, VSync,
+//! VSyncOff and ChannelClear).
+//!
+//! Routines that wait for VCOUNT (Init, Mode with a rate) or run long with the
+//! driver locked (Mode's and VSyncOff's buffer clear) run as stub-BIOS code, so
+//! IRQs land at their true cycle and handlers see the lock: the HLE applies the
+//! effects, parks the CPU in System mode (where the BIOS runs its routines, IRQ
+//! mask from the caller) in the stub's delay loop or VCOUNT poll, and a `swi 0`
+//! there traps back for the next phase (hle_swi 0x00). The caller's return
+//! state is a frame on the System stack and the phase is r9, so a save state
+//! taken mid-routine resumes it.
 
 use super::*;
 
@@ -9,37 +29,46 @@ pub const SD_INFO_PTR: u32 = 0x03007FF0u32; // BIOS variable: the SoundArea poin
 pub const SD_BUF: u32 = 0x350u32; // pcmBuffer offset in the SoundArea
 pub const SD_BUF_BYTES: u32 = 0xC60u32; // two 0x630-byte halves (FIFO A, FIFO B)
 pub const SD_AREA_BYTES: u32 = 0xFB0u32;
-// Stub-BIOS continuation code (bus.nim new_bus), ARM:
+// Stub-BIOS continuation code (hle_bios.s), ARM:
 //   0x3900 subs r8, r8, #1 / bne 0x3900 / swi 0      delay loop
 //   0x3910 ldrh r1, [r0, #6] / cmp r1, #159 / beq 0x3928   VCOUNT check,
 //   0x391C ldrh r1, [r0, #6] / cmp r1, #159 / bne 0x391C   then the poll
 //   0x3928 swi 0
+// The real routine reads VCOUNT once, then polls every 7 cycles from 5 later
+// (BD_IOREAD stamps); the stub's check-then-loop has that phase.
 pub const SD_STUB_DELAY: u32 = 0x3900u32;
 pub const SD_STUB_POLL: u32 = 0x3910u32;
 pub const SD_TRAP_DELAY: u32 = 0x3910u32; // r15 while the delay loop's swi traps
 pub const SD_TRAP_POLL: u32 = 0x3930u32; // r15 while the poll loop's swi traps
 // Phases (r9) of a routine parked in the stub
-pub const SD_PH_INIT: u32 = 1u32;
-pub const SD_PH_MODE_A: u32 = 2u32;
-pub const SD_PH_POLL: u32 = 3u32;
-pub const SD_PH_VSOFF: u32 = 4u32;
-pub const SD_PH_SM_DONE: u32 = 5u32;
-pub const SD_PH_SFS_A: u32 = 6u32;
-pub const SD_PH_SFS_POLL: u32 = 7u32;
-pub const SD_PH_SFS_B: u32 = 8u32;
-// The rate registers: the routine in bits 8+ (1 Init, 2 Mode, 3 SFS)
-pub const SD_PH_RR: u32 = 0x11u32;
-pub const SD_PH_RD: u32 = 0x12u32;
-// SoundDriverMain's callback returns: r15 while they trap
+pub const SD_PH_INIT: u32 = 1u32; // Init: setup done, rate registers next
+pub const SD_PH_MODE_A: u32 = 2u32; // Mode: buffer clear done, rate fields next
+pub const SD_PH_POLL: u32 = 3u32; // delay done, poll VCOUNT next
+pub const SD_PH_VSOFF: u32 = 4u32; // VSyncOff: buffer clear done, unlock and return
+pub const SD_PH_SM_DONE: u32 = 5u32; // SoundDriverMain: mixing time spent, unlock and return
+pub const SD_PH_SFS_A: u32 = 6u32; // jump-list SampleFreqSet: rate fields next
+pub const SD_PH_SFS_POLL: u32 = 7u32; // ... poll VCOUNT next, then return to lr
+pub const SD_PH_SFS_B: u32 = 8u32; // ... Timer 0 stopped next
+// The rate registers, one stage each at its real time (Init, Mode and
+// SampleFreqSet alike): the routine in bits 8+ (1 Init, 2 Mode, 3 SFS)
+pub const SD_PH_RR: u32 = 0x11u32; // Timer 0's reload next
+pub const SD_PH_RD: u32 = 0x12u32; // the two sound DMAs, then the VCOUNT poll
+// SoundDriverMain's callback returns (the real routine's lr values, 0x1DF1 and
+// 0x1DF9, hold Thumb `swi 0` traps in the stub): r15 while they trap
 pub const SD_TRAP_SM_FUNC: u32 = 0x1DF4u32;
 pub const SD_TRAP_SM_CGB: u32 = 0x1DFCu32;
 pub const SD_FRAME_WORDS: isize = 9; // r4-r9, r12, return address, caller CPSR
 pub const SD_MAIN_FRAME_WORDS: isize = 15; // SoundDriverMain's depth below the dispatcher
 
-// Samples per V-blank for rate indices 0-15
+// Samples per V-blank by rate index. 1-12 are GBATEK's table; 13 and 14 read
+// 0xFFFF and 15 reads 31 on the real BIOS (tools/biosdrv/mode.c, init.c). Index
+// 0 (only SampleFreqSet takes it: Mode keeps the rate) gives 61857, the entry
+// before the table (jlist_iw.c).
 pub const SD_SPV: [u32; 16] = [61857u32, 96, 132, 176, 224, 264, 304, 352, 448, 528, 608, 672, 704, 0xFFFF, 0xFFFF, 31];
 
 impl Gba {
+    /// Past the SWI's placed writes: pays what the dispatch still owes if they
+    /// did not run that far; returns how far past the old timeline they ran.
     pub fn sd_settle(&mut self, over: isize) -> isize {
         self.sd_owed = 0;
         if over < 0 {
@@ -61,6 +90,11 @@ impl Gba {
         (self.scheduler.cycles as i64 + self.bus.cycles as i64 - self.sd_swi_t0) as isize
     }
 
+    /// Runs on to just before `stamp` (the write's own cycle makes it). A write
+    /// lands `stamp` cycles after the SWI's start, plus the caller region's N16
+    /// wait (the dispatcher's read of the SWI number) and the SoundArea accesses
+    /// before it, as the real routine's do (mode.c, init.c, romcall.c); one the
+    /// HLE reaches later lands late.
     pub fn sd_at(&mut self, stamp: isize) {
         let e = self.sd_elapsed() + 1;
         if stamp > e {
@@ -78,6 +112,7 @@ impl Gba {
         self.read_word_internal(SD_INFO_PTR)
     }
 
+    /// A null (BIOS-region) pointer reads the BIOS itself, which never matches.
     #[inline]
     pub fn sd_ident(&mut self, area: u32) -> u32 {
         if area < 0x02000000u32 {
@@ -89,6 +124,8 @@ impl Gba {
     }
 }
 
+// Every routine leaves r3 = 0x170 unless noted; a refusal leaves the ident word
+// it read in r0, r1 or r3 (guard.c: all seven idents, null and valid pointers).
 pub const SD_R3: u32 = 0x170u32;
 
 impl Gba {
@@ -99,6 +136,9 @@ impl Gba {
     }
 }
 
+/// The driver divides with SWI 6's loop: each of its four divisions costs
+/// div_body_cycles plus a fixed call overhead (mode.c, init.c: exact on all 15
+/// rates).
 #[inline]
 pub fn sd_div_cost(n: u32, d: u32) -> isize {
     div_body_cycles(n, d)
@@ -114,6 +154,12 @@ pub struct SdRate {
     pub cost: isize, // the four divisions' input-dependent part
 }
 
+/// SoundDriverMode's rate fields: period = 1584 / spv (pcmBuffer half / spv),
+/// freq = (spv * 597275 + 5000) / 10000 in 32 bits (index 13's 48771 is the
+/// wrapped product), divfreq = (2^24 / freq + 1) >> 1, and Timer 0 reloads
+/// 0x10000 - 280896 / spv (a frame's cycles per sample). The real BIOS's stores
+/// for all 15 indices. The divisions are signed: SampleFreqSet's index 0 makes
+/// the product negative, freq -170906, divfreq -49 (jlist_iw.c).
 pub fn sd_rate(index: u32) -> SdRate {
     let mut result = SdRate::default();
     let spv = SD_SPV[(index & 15) as usize];
@@ -161,6 +207,10 @@ impl Gba {
 
 // --- Stub continuation ---
 
+// Net cost of a trap's own swi: hle_swi charged the dispatch and a refill the
+// real routine does not run. Fitted with SD_ENTRY_SKEW to the first VCOUNT poll
+// (Init reaches it through one trap, Mode through two); a cycle either way
+// moves both polls.
 knob!(SD_TRAP_COST: isize = 46);
 
 impl Gba {
@@ -169,6 +219,8 @@ impl Gba {
         let _ = self.set_reg(15, target - step);
     }
 
+    /// `cycles` in the stub's delay loop (4 a pass, 2 for the last), then the
+    /// trap; what the loop cannot express is charged up front.
     pub fn sd_delay(&mut self, cycles: isize, step: u32) {
         let mut n = (cycles + 2) / 4;
         if n < 1 {
@@ -176,6 +228,8 @@ impl Gba {
         }
         let mut rem = cycles - (4 * n - 2);
         if rem == 3 {
+            // Three cycles ahead of the loop come out as four in some trap
+            // contexts (BD_SWEEP: a Thumb trap, every fourth delay one long);
             // a pass more and one back is exact in every trap context
             n += 1;
             rem = -1;
@@ -196,6 +250,10 @@ nim_enum! {
 }
 
 impl Gba {
+    /// The real routine's pushes below the caller's sp as it leaves them (the
+    /// 16 words below sp after each SWI): 0x170 at sp-12 for all, then the saved
+    /// registers and the locals it stored. SoundDriverMain's mixing locals below
+    /// sp-48 are not modelled.
     pub fn sd_resid(&mut self, usp: u32, kind: SdResid, area: u32, index: u32) {
         macro_rules! put {
             ($off:expr, $v:expr) => {{
@@ -248,6 +306,11 @@ impl Gba {
         }
     }
 
+    /// Parks the SWI's caller: its return state goes in a frame on the System
+    /// stack below the dispatcher's {r2, lr}, and the CPU switches to System mode
+    /// with the caller's IRQ mask. The nine-word frame sits at the bottom of
+    /// `words`: SoundDriverMain's callbacks run 15 words below the dispatcher's,
+    /// as on the real BIOS (swistk.c: the callbacks store their sp).
     /// Nim default `words = SD_FRAME_WORDS`.
     pub fn sd_park(&mut self, words: isize) {
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
@@ -324,7 +387,8 @@ impl Gba {
         self.switch_mode(CpuMode((caller & 0x1Fu32) as u8));
         self.cpu.cpsr = PSR(caller);
         // Into the cartridge the real return's refill costs N - S less than the
-        // pipeline's refill charges.
+        // pipeline's refill charges (romcall.c, ARM and Thumb, four WAITCNT
+        // settings).
         let page = bits_range(v[7], 24, 27) as isize;
         let mut adj = 0isize;
         if (0x8..=0xD).contains(&page) {
@@ -335,6 +399,11 @@ impl Gba {
         self.sd_stub_goto(v[7], step);
     }
 
+    /// Calls guest code at `target` (bit 0 = Thumb) with r0 = arg, returning to
+    /// the stub trap at ret_lr. The real call reaches the callee later than this
+    /// jump's refill, by its region and ISA (callee.c, callee2.c): 8 in the
+    /// cartridge, 20 for ARM in EWRAM, 10 otherwise. Not modelled: an ARM callee
+    /// at exactly 0x03000000 is reached 10 cycles sooner by the real call.
     pub fn sd_call(&mut self, target: u32, arg: u32, ret_lr: u32, step: u32) {
         let thumb = (target & 1u32) != 0;
         let page = bits_range(target, 24, 27);
@@ -355,27 +424,51 @@ impl Gba {
 
 // --- The routines ---
 
+// Cycle model, measured on the real BIOS with an IWRAM SoundArea and an IWRAM
+// ARM caller (romcall.c covers other caller regions, sd_x other SoundArea
+// regions), from the wrapper's pre-SWI marker (BD_MEMTRACE/BD_IOREAD stamps):
+// - the first VCOUNT poll: Init 7893, Mode with a rate and no other field 6427,
+//   both including the four rate divisions (sd_rate's cost; 531 at rate 4).
+//   Exact for all 15 rate indices and all 16 field subsets (init.c, mode.c).
+// - the lock stores: Mode's ident drops from +2 back to +1 at 5739, VSyncOff
+//   unlocks at 5672 (both only split a delay; the totals do not move).
+// The HLE-side constants are fitted to those, each exact (a cycle either way
+// moves its stamp): SD_ENTRY_SKEW every parked routine's first poll;
+// SD_POLL_TIMER the Timer 0 start (6 cycles after the poll that sees line 159);
+// SD_POLL_EXIT and SD_VSOFF_EXIT the caller's next instruction (Mode 72, Init
+// 74 cycles after the timer start; VSyncOff 5734 in all).
 knob!(SD_MAIN_TO_FUNC: isize = 18);
 knob!(SD_MAIN_TO_CGB: isize = 20);
 knob!(SD_FUNC_TO_CGB: isize = 6);
 knob!(SD_MIX_BASE: isize = 435);
+// A pass's writes, from the trap that runs sd_mix: the model's running cost at
+// each write, plus this.
 knob!(SD_TW_OFF: isize = -316);
 knob!(SD_TW_FIRST: isize = 26);
+// SampleFreqSet (jlist.c, BD_MEMTRACE/BD_IOREAD stamps from the call at rate
+// 1): the rate fields from +19, Timer 0 stopped at +518 after three of the four
+// divisions, the first VCOUNT read at +727 after the fourth, the return 41
+// after the timer start.
 knob!(SD_SFS_FIELDS: isize = 19);
 knob!(SD_SFS_STOP: isize = 77);
 knob!(SD_SFS_POLL0: isize = 33);
 knob!(SD_SFS_EXIT: isize = 8);
+// The rate registers, the same law in SampleFreqSet, Mode and Init (jlist.c,
+// mode.c, init.c): Timer 0's reload lands the fourth division + SD_RS_RELOAD
+// (+ an EWRAM SoundArea word's wait) after the stop, the DMAs SD_RS_DMA after
+// the reload, and the first VCOUNT read follows them.
 knob!(SD_RS_RELOAD: isize = 19);
 knob!(SD_RS_DMA: isize = 3);
 knob!(SD_RS_POLL: isize = 3);
 knob!(SD_RS_TAIL: isize = 18);
 knob!(SD_RS_INIT: isize = 0);
-knob!(SD_IN_DMA: isize = 40);
-knob!(SD_MO_BIAS: isize = 87);
-knob!(SD_MO_DMA: isize = 26);
-knob!(SD_MO_DMA_B: isize = 39);
-knob!(SD_VS_DMA: isize = 66);
-knob!(SD_VO_DMA: isize = 60);
+// The routines' first register writes, from the SWI's start (sd_at)
+knob!(SD_IN_DMA: isize = 40); // Init: the DMA stops, SOUNDCNT, the DMA addresses
+knob!(SD_MO_BIAS: isize = 87); // Mode: the D/A bits after the other fields
+knob!(SD_MO_DMA: isize = 26); // ... the DMA stop after them
+knob!(SD_MO_DMA_B: isize = 39); // ... after the D/A write
+knob!(SD_VS_DMA: isize = 66); // VSync's DMA restart
+knob!(SD_VO_DMA: isize = 60); // VSyncOff's DMA stop
 knob!(SD_MAIN_EXIT: isize = 60);
 knob!(SD_TRAP_COST_T: isize = 56);
 knob!(SD_INIT_POLL0: isize = 7893 - 531);
@@ -624,6 +717,42 @@ impl Gba {
     }
 
     // --- SoundDriverMain: the PCM mixer ---
+    //
+    // Laws (tools/biosdrv/mix.c with mixgen.py's scenarios, the driver's own
+    // pcmBuffer after each pass):
+    //  - the pass fills slot period - (counter - 1) of both halves, or slot 0
+    //    when the counter is 0 or 1; signed and unchecked (a counter above
+    //    period + 1 lands below the ring, smain.c).
+    //  - reverb 0 clears the slot; otherwise each byte pair becomes
+    //    (A + B + A' + B') * reverb >> 9 of this slot and the next (slot 0 after
+    //    the ring's last), and a negative result gets one added (revfit,
+    //    revfit2: a plain floor misses 40%, truncation toward zero 1%).
+    //  - channels 0 .. maxChans-1 (SoundInfo +6) are visited; one with none of
+    //    START/STOP/IEC/ENV (0xC7) set is skipped.
+    //  - envelope per pass: START sets attack (phase 3) and ev 0 and falls into
+    //    attack; attack adds the rate, reaching 255 moves to decay (2); decay is
+    //    ev * rate >> 8, at or below sustain clamps there and moves to sustain
+    //    (1); gain v = ev * (master + 1) >> 4, right = v * vr >> 8, left =
+    //    v * vl >> 8.
+    //  - each output byte adds sample * gain >> 8 (floor), wrapping at 8 bits;
+    //    FIFO A (first half) takes the right gain, B the left.
+    //  - fixed-rate channels (type & 8) take one source sample per output;
+    //    others step a phase accumulator (+0x1C): before each output, while
+    //    acc >= pcmFreq take the next sample and subtract; after it add the
+    //    channel's frequency (+0x20). Their output is s0 + ((s1 - s0) *
+    //    (acc * divFreq) >> 23), s1 the byte after s0 in memory (interp
+    //    scenarios, exact at rates 1-12; truncating acc * divFreq by 4+ bits
+    //    first, or a true division, misses).
+    //  - a sample's end: count (+0x18) reaches 0 after the last byte is taken;
+    //    a looping sample (WaveData +2 bit 14, status bit 0x10 from START)
+    //    restarts at loopStart with count = size - loopStart; a one-shot stops
+    //    the channel (status 0), mixing nothing more of it, with +0x18/+0x1C/
+    //    +0x28 left as before the pass.
+    //  - release (STOP): ev = ev * rate >> 8; at or below the echo volume
+    //    (+0x0C) the channel stops when that is 0, else holds it with IEC set
+    //    for echo-length (+0x0D) more passes, stopping at 0. START with STOP
+    //    just stops. A stopped channel mixes nothing that pass and keeps its
+    //    ev/er/el.
 
     #[inline]
     pub fn sd_s8(&mut self, a: u32) -> isize {
@@ -631,6 +760,9 @@ impl Gba {
     }
 }
 
+/// The resampler's cost for taking n source samples before an output, beyond
+/// one that takes none: 9 per four, 3 for a pair, 6 for a single, 9 to enter, 4
+/// more below four (tres, tfast, tfast2 scenarios, exact).
 #[inline]
 pub fn sd_adv_cost(n: isize) -> isize {
     if n == 0 {
@@ -643,6 +775,10 @@ pub fn sd_adv_cost(n: isize) -> isize {
     result
 }
 
+/// Extra cost of a loop wrap on the k-th (1-based) of n advances. Advances go
+/// in fours, then a pair, then a single; a wrap costs by its group, and every
+/// later group costs more (twrap, twrap2): single 7, pair 20, four 34; each
+/// later four +31, a later pair +17, a later single +4.
 #[inline]
 pub fn sd_wrap_cost(n: isize, k: isize) -> isize {
     let fours = n >> 2;
@@ -660,7 +796,12 @@ pub fn sd_wrap_cost(n: isize, k: isize) -> isize {
     result
 }
 
-// The mixer's cost model: (base, aw, ab, sw, sb), see hle_sound.nim.
+// The mixer's cost model (the real BIOS's store and read stamps,
+// tools/biosdrv/mixfit.py): the mixer's own cycles (base, measured with the
+// SoundArea in IWRAM) and its accesses at their regions' waits: aw/ab a
+// SoundArea word/byte, sw a WaveData header word, sb a sample byte (or the
+// flags halfword). A channel's span runs from its status read to the next
+// channel's; its first output is inside its setup.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct SdPath {
     pub base: isize,
@@ -684,6 +825,9 @@ pub const SD_P_REL_IEC: SdPath = sd_path(114, 2, 18, 2, 1); // 13>57: 155
 pub const SD_P_IEC: SdPath = sd_path(97, 2, 16, 2, 1); // 57>57: 136
 pub const SD_P_START: SdPath = sd_path(116, 5, 18, 3, 2); // 80>12: 173
 pub const SD_P_START_ATK: SdPath = sd_path(115, 5, 17, 3, 2); // 80>13: 171
+// A one-shot sample skips the loop bookkeeping: 10 fewer cycles and two header
+// words (14 and two when starting); resampled channels add 28 (27 when
+// starting), two SoundArea words and the second sample byte.
 pub const SD_OUT_FIX: isize = 22; // per output beyond the first, + 4 ab + 1 sb
 pub const SD_OUT_RES: isize = 31; // the same resampled, + 4 ab + 2 sb + advances
 pub const SD_WRAP_FIX: isize = 8;
@@ -691,6 +835,9 @@ pub const SD_TAIL_FIX: isize = 32; // last output to the next status read, + 3 a
 pub const SD_TAIL_RES: isize = 29; // + 4 aw + 1 ab
 pub const SD_TAIL_END: isize = 33; // a one-shot end mid-pass (+18 resampled), + aw + 2 ab
 pub const SD_VISIT: isize = 21; // an idle channel, + aw + ab
+// A channel that stops without mixing (mix_rel, each once, exact): note-on and
+// note-off in one pass, the release reaching an echo volume of 0, the
+// pseudo-echo running out.
 pub const SD_OFF_START: isize = 33;
 pub const SD_OFF_REL: isize = 58;
 pub const SD_OFF_IEC: isize = 42;
@@ -739,8 +886,9 @@ impl Gba {
                 self.sd_tw_rec(n + i as usize, t, 0);
                 self.sd_tw_rec(i as usize, t, 0);
             }
-            // word stores, 16 bytes of each half per 20 cycles, the 4 or 8 bytes
-            // over a multiple of 16 for 2 or 6 more
+            // word stores, 16 bytes of each half per 20 cycles (smain.c: rates 1,
+            // 4, 12), the 4 or 8 bytes over a multiple of 16 for 2 or 6 more
+            // (rates 2 and 5: mix_interp4/5)
             result += (spv / 16) as isize * (12 + 8 * aw);
             let rest = (spv & 15) as isize;
             if rest != 0 {
@@ -767,7 +915,8 @@ impl Gba {
         let pcmfreq = self.read_word_internal(area + 0x14);
         let divfreq = self.read_word_internal(area + 0x18);
         let master = self.read_byte_internal(area + 7) as isize;
-        // maxChans above 12 visits 12; 0 counts down from 256
+        // maxChans above 12 visits 12; 0 counts down from 256 (mixgen.py misc;
+        // Cyberdrive Zoids keeps 50 there and the real BIOS visits 12)
         let mut nch = self.read_byte_internal(area + 6) as isize;
         if nch > 12 {
             nch = 12;
@@ -946,6 +1095,7 @@ impl Gba {
                 }
                 if !fixed {
                     // the weight's multiplies end early: acc below 256, divFreq below 256
+                    // (rates 10-12; interp3/6)
                     if acc < 256 {
                         result -= 1;
                     }
@@ -960,8 +1110,9 @@ impl Gba {
                 }
                 let mut smp = self.sd_s8(cur);
                 if !fixed {
-                    // Linear interpolation toward the next byte in memory, weighted
-                    // by acc * divFreq >> 23
+                    // Linear interpolation toward the next byte in memory (past a loop
+                    // end too: it reads beyond the sample, it does not wrap), weighted
+                    // by acc * divFreq (SoundInfo +0x18, ~2^23 / pcmFreq) >> 23
                     let x = (acc * divfreq) as i32;
                     smp += ((((self.sd_s8(cur + 1) - smp) as i32) * x) >> 23) as isize;
                 }
@@ -1011,6 +1162,9 @@ impl Gba {
         result
     }
 
+    /// SoundDriverMain (SWI 0x1C): lock, call SoundInfo +0x20 with +0x24 when
+    /// set, call +0x28 with the SoundInfo (always: a zero there jumps to the
+    /// reset vector on the real BIOS too), mix, unlock (smain.c).
     pub fn sd_main(&mut self) {
         let area = self.sd_area();
         let ident = self.sd_ident(area);
@@ -1044,6 +1198,16 @@ impl Gba {
 }
 
 // --- The jump list's functions (SoundGetJumpList, SWI 0x2A) ---
+//
+// Games whose own MP2K sequencer runs on the BIOS driver (Cyberdrive Zoids,
+// Saibara Rieko no Dendou Mahjong) call these through the table SWI 0x2A copies
+// out: score-command handlers taking (MusicPlayerInfo r0, track r1) with the
+// track's command pointer (+0x40) at the command's parameters, and a few
+// helpers. Each entry in the stub BIOS is a Thumb `swi 0` answered here,
+// returning to lr. Behaviour from tools/biosdrv/jlist.c (patterned states),
+// jlist2.c (random states) and jlrom.c (score and tone table in the
+// cartridge); jlcmp.py runs any of them on both BIOSes, and every store and
+// every call's time match. Track fields are named as in loveemu's MP2K summary.
 
 pub const TR_FLAGS: u32 = 0x00u32;
 pub const TR_LEVEL: u32 = 0x02u32;
@@ -1108,8 +1272,14 @@ pub fn sd_jl_kind(trap_pc: u32) -> Option<SdJl> {
     })
 }
 
-// IWRAM times beyond the 32 cycles an empty HLE call takes; every access adds
-// its region's wait (sd_xh/sd_xw). Indexed by SdJl's ordinal.
+// Each function timed with its structures in EWRAM (jlist.c, jlist2.c) and in
+// IWRAM (jlist_iw.c, jlist2_iw.c): these are the IWRAM times beyond the 32
+// cycles an empty HLE call takes (the bd_callfn wrapper and the trap's return),
+// and every access adds its region's wait (sd_xh/sd_xw), so a track in EWRAM or
+// a score in the cartridge costs what it does on the real BIOS. The HLE makes
+// the real routine's accesses, same count, widths and addresses
+// (BD_MEMREAD/BD_MEMTRACE logs; a few re-reads exist only for that). Indexed
+// by SdJl's ordinal.
 pub const SD_JL_COST: [isize; 23] = [
     28,  // fine (empty chain)
     50,  // goto
@@ -1135,24 +1305,31 @@ pub const SD_JL_COST: [isize; 23] = [
     58,  // TrkVolPitSet (no update)
     32,  // ChannelClear (sixteen word stores)
 ];
-pub const SD_FINE_CH_ON: isize = 45;
-pub const SD_FINE_CH_OFF: isize = 43;
+pub const SD_FINE_CH_ON: isize = 45; // a channel released by fine, 43 with nothing to
+pub const SD_FINE_CH_OFF: isize = 43; // release, 4 more for each after the first
 pub const SD_FINE_CH_NEXT: isize = 4;
-pub const SD_PATT_END: isize = 10;
-pub const SD_PEND_NONE: isize = 13;
-pub const SD_REPT_FOREVER: isize = 64;
-pub const SD_MODT_SAME: isize = 42;
+pub const SD_PATT_END: isize = 10; // patt past level 3, then fine's costs
+pub const SD_PEND_NONE: isize = 13; // pend at level 0
+pub const SD_REPT_FOREVER: isize = 64; // rept with count 0
+pub const SD_MODT_SAME: isize = 42; // modt with the value the track has
+// RealClearChain on a channel with no track (jlist2.c; Cyberdrive Zoids' calls
+// agree)
 pub const SD_RCC_NONE: isize = 13;
-pub const SD_ET_KEY: isize = 3;
-pub const SD_ET_ON: isize = 16;
-pub const SD_ET_OFF: isize = 11;
+pub const SD_ET_KEY: isize = 3; // endtie with a key byte
+pub const SD_ET_ON: isize = 16; // a sounding channel endtie looks at, 11 for
+pub const SD_ET_OFF: isize = 11; // another, 3 more for each after the first
 pub const SD_ET_NEXT: isize = 3;
+// TrkVolPitSet by path (jlist2.c, exact): the volume 63, 66 with the modulation
+// on volume or pan, a cycle less when the pan clamps at 127 and two less at
+// -128; the pitch 42, 46 with the modulation on pitch.
 pub const SD_TVPS_VOL: isize = 63;
 pub const SD_TVPS_VOL_MOD: isize = 66;
 pub const SD_TVPS_PIT: isize = 42;
 pub const SD_TVPS_PIT_MOD: isize = 46;
 
 impl Gba {
+    /// A byte/halfword access's wait over IWRAM's one cycle at `a`; none above
+    /// the address space (jlist.c's store through a garbage pointer).
     #[inline]
     pub fn sd_xh(&self, a: u32) -> isize {
         if a >= 0x10000000u32 { 0 } else { self.bus.wait16_n[bits_range(a, 24, 27) as usize] as isize - 1 }
@@ -1168,7 +1345,8 @@ impl Gba {
 // scope, the accessors rb/sb/wb/rh/wh/rw/ww that add their region's wait to
 // `acc`. Invoke as `sd_acc_templates!($ self acc);` (the `$` lets it define
 // macros). Each evaluates in the Nim order: the address, the wait, then the
-// value, then the access.
+// value, then the access. The score and tone table in the cartridge pay their
+// waits too (jlrom.c, exact at WAITCNT 0x4014, 0x4317 and 0).
 macro_rules! sd_acc_templates {
     ($d:tt $gba:ident $acc:ident) => {
         #[allow(unused_macros)]
@@ -1473,7 +1651,13 @@ impl Gba {
             }
             SdJl::TrkVolPitSet => {
                 // The track's volume/pan (flags bit 0) and pitch (bit 2) updates,
-                // both flags then cleared (formulas in hle_sound.nim)
+                // both flags then cleared (jlist2.c, every result byte matched):
+                //   x = vol * volX >> 5, + modM when modT = 1 (added, not scaled);
+                //   y = 2 * pan + panX, + modM when modT = 2, clamped to -128..127;
+                //   volMR = (y + 128) * x >> 8, volML = (127 - y) * x >> 8;
+                //   p = 4 * (tune + bend * bendRange) + 256 * (keyShift + keyShiftX)
+                //       + pitX, + 16 * modM when modT = 0; keyM = p >> 8, pitM = p & 0xFF.
+                // It also reads the SoundInfo pointer and SoundInfo +0x3C each time.
                 let fl = rb!(tr + TR_FLAGS);
                 if (fl & 1u8) != 0 {
                     let mut x = ((rb!(tr + TR_VOL) as isize) * (rb!(tr + 0x13) as isize)) >> 5;
@@ -1532,8 +1716,10 @@ impl Gba {
                 }
             }
             SdJl::ChannelClear => {
-                // Entry 35: zero the 64-byte channel at r0, r0 left past it, r1-r3
-                // cleared, r12 holding the caller's r4, the flags of a zero result
+                // Entry 35: zero the 64-byte channel at r0 as four 16-byte bursts, r0
+                // left past it, r1-r3 cleared, r12 holding the caller's r4, the flags
+                // of a zero result (jlist.c / jlist_iw.c: 144 cycles with the channel
+                // in EWRAM, 64 in IWRAM)
                 let c = self.cpu.r[0];
                 for i in 0u32..16u32 {
                     ww!(c + i * 4, 0);
@@ -1548,7 +1734,12 @@ impl Gba {
             }
         }
         result += acc;
-        // What the real routine leaves below sp (jlist_stk.c)
+        // What the real routine leaves below sp (jlist_stk.c): fine pushes r4, r5
+        // and lr (so does patt past level 3, which ends in it); goto, patt and
+        // rept lr and, below it, the pointer's top three bytes (<< 8) as their
+        // byte reader held them; the one-byte commands r0 (port the register's
+        // address); endtie r4 and lr; TrkVolPitSet r4, r5, r7 and lr; pend and
+        // RealClearChain nothing.
         let sp = self.cpu.r[13];
         macro_rules! put {
             ($off:expr, $v:expr) => {{
@@ -1609,6 +1800,32 @@ impl Gba {
 }
 
 // --- TrackStop and FadeOutBody: loops that call the game ---
+//
+// TrackStop (entry 31, r1 = track) on an active track (flags bit 7) walks its
+// channel chain: every channel with a nonzero status gets status 0 and track
+// pointer 0, after a call to SoundInfo +0x2C (CgbOscOff) with the channel's
+// type & 7 when that is nonzero (a CGB channel); the call comes before the
+// status store (jlist2.c, a logging game function at +0x2C). The track's channel
+// pointer becomes 0, its flags stay; an inactive track is untouched.
+// FadeOutBody (entry 32, r0 = MusicPlayerInfo): nothing when fadeOI (+0x24) is
+// 0; else fadeOC (+0x26) counts down, and at 0 fadeOV (+0x28) drops by 16. If
+// that leaves it 0 or negative (s16) every track (count +0x08, from +0x2C, 0x50
+// apart) is stopped as above and its flags cleared, fadeOC staying 0; else
+// fadeOC reloads from fadeOI and each active track gets volX (+0x13) =
+// fadeOV >> 2 and flags | 3. No fade-in bit, no status change (jlist2.c).
+// Stacks as the real routines leave them (jlist_stk.c, jlist2_stk.c):
+// TrackStop pushes r4, r5, r6 and lr; FadeOutBody r4-r7 and lr and calls
+// TrackStop per track (lr 0x1569) with the track in r4, the tracks left in r5,
+// 0 in r6; CgbOscOff is called with lr 0x2413 and the channel in r4. The loop
+// state lives in r4-r7 (callee-saved) while the game's function runs: r4 the
+// channel, r5 the track, r6 0 for a lone TrackStop or the MusicPlayerInfo, r7
+// the tracks left (FadeOutBody).
+// Costs as the jump list's (jlist2.c, jlist2_iw.c): TrackStop 28 on an inactive
+// track, 35 on an active one, then per channel 11 (status 0) or 21, 3 more for
+// each after the first, 7 before a CGB channel's call (the BIOS's dummy then
+// totals 17 with sd_call's entry and the trap); FadeOutBody 29 with fadeOI 0,
+// 38 counting down, 64 + 13 per inactive track + 21 per active one setting
+// volumes, 58 + 39 per inactive + 46 per active (+ its chain) stopping.
 
 pub const SD_TS_RET: u32 = 0x2412u32; // CgbOscOff's return (Thumb `swi 0`)
 pub const SD_TS_RET_TRAP: u32 = SD_TS_RET + 4; // r15 while it traps
@@ -1643,6 +1860,8 @@ impl Gba {
         self.cpu.r[13] = sp;
     }
 
+    /// FadeOutBody: TrackStop's frame for the track at r5 (sp at FadeOutBody's
+    /// frame - 16 while it runs).
     pub fn sd_ts_track(&mut self) {
         let fb = self.cpu.r[13];
         let r5 = self.cpu.r[5];
@@ -1653,6 +1872,8 @@ impl Gba {
         self.write_word_internal(fb - 4, SD_FO_TS_LR);
     }
 
+    /// Runs the stop loop from channel r4 of track r5 until a CGB channel needs
+    /// the game's CgbOscOff (called; SD_TS_RET resumes) or the work is done.
     pub fn sd_ts_loop(&mut self, cost0: isize) {
         let mut cost = cost0;
         sd_acc_templates!($ self cost);
@@ -1836,9 +2057,13 @@ impl Gba {
     pub fn sd_jl_trap(&mut self) -> bool {
         if self.cpu.r[15] == 0x170Eu32 {
             // SampleFreqSet(r0): the rate change of SoundDriverMode alone, for the
-            // rate index in r0 bits 16-19, as stub code like Mode's. r4 holds the
-            // SoundArea, r7 the rate index, r9 the phase and r8 the stub's delay
-            // count, the caller's r8 and r9 waiting in r2 and r3.
+            // rate index in r0 bits 16-19 (the rate fields, Timer 0 and the DMAs,
+            // the line-159 start) in the caller's mode, no lock, no buffer clear
+            // (jlist.c), as stub code like Mode's. It pushes r4, r7 and lr as the
+            // real routine does (jlist_stk.c). r4 holds the SoundArea, r7 the rate
+            // index, r9 the phase and r8 the stub's delay count, the caller's r8
+            // and r9 waiting in r2 and r3 (scratch for the caller; IRQ handlers
+            // preserve them).
             self.add_cycles(-SD_TRAP_COST_T);
             let regs = [self.cpu.r[4], self.cpu.r[7], self.cpu.r[14]];
             self.sd_push(&regs);
@@ -1877,6 +2102,8 @@ impl Gba {
         true
     }
 
+    /// A stub-continuation trap (hle_swi 0x00 at SD_TRAP_DELAY/SD_TRAP_POLL) or a
+    /// jump-list function's; false: not ours.
     pub fn sd_trap(&mut self) -> bool {
         // The phase values Nim's `case` lists as expressions
         const SFS_B_MODE: u32 = SD_PH_SFS_B | (2u32 << 8);
@@ -1960,7 +2187,8 @@ impl Gba {
                     let area = self.cpu.r[4];
                     self.bus.sd_tw_active = false;
                     self.write_word_internal(area, SD_IDENT);
-                    // r0 = &pcmDmaCounter; the real routine's r1 is not modelled
+                    // r0 = &pcmDmaCounter; the real routine's r1 is its last mixing
+                    // scratch (0, the reverb, a SoundInfo field address), not modelled
                     self.cpu.r[0] = area + 4;
                     self.cpu.r[1] = 0;
                     self.cpu.r[3] = SD_R3;
