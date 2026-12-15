@@ -57,7 +57,7 @@ impl Gb {
                 let mut bits: isize = 0;
                 for i in 0x100..0x150 {
                     if i < self.cartridge.rom.len() {
-                        bits += count_set_bits(self.cartridge.rom[i]);
+                        bits += self.cartridge.rom[i].count_ones() as isize;
                     }
                 }
                 (0xD85C - 4 * (bits - 273)) as u16

@@ -88,7 +88,7 @@ impl Gba {
         let list = bits_range(instr, 0, 7);
         let mut address = self.cpu.r[rb];
         if list != 0 {
-            let final_addr = 4u32 * count_set_bits(list) as u32 + address;
+            let final_addr = 4u32 * list.count_ones() + address;
             if LOAD {
                 // ldmia
                 self.cpu.r[rb] = final_addr; // writeback immediately
@@ -171,7 +171,7 @@ impl Gba {
             }
         } else {
             // PUSH is STMDB: the stores run upward from the lowest address, lr last.
-            address -= 4u32 * (count_set_bits(list) + (if PCLR { 1 } else { 0 })) as u32;
+            address -= 4u32 * (list.count_ones() + PCLR as u32);
             let mut a = address;
             for idx in 0..8usize {
                 if bit(list, idx as isize) {

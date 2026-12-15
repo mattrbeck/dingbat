@@ -36,16 +36,6 @@ pub fn bits_range<T: BitInt>(value: T, lo: isize, hi: isize) -> T {
     (value >> lo as u32) & ((T::ONE << (hi - lo + 1) as u32) - T::ONE)
 }
 
-pub fn count_set_bits<T: BitInt>(n: T) -> isize {
-    let mut result = 0;
-    let mut x = n;
-    while x != T::ZERO {
-        result += 1;
-        x = x & (x - T::ONE);
-    }
-    result
-}
-
 pub fn first_set_bit<T: BitInt>(n: T) -> isize {
     for i in 0..T::BITS as isize {
         if bit(n, i) {

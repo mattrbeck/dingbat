@@ -713,7 +713,7 @@ impl Gba {
         }
         // The base is read from the CURRENT bank before the user-bank switch.
         let mut address = self.cpu.r[rn];
-        let mut bits_set = count_set_bits(list);
+        let mut bits_set = list.count_ones() as isize;
         if bits_set == 0 {
             bits_set = 16;
             list = 0x8000u32;

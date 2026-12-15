@@ -759,7 +759,7 @@ impl Nds {
         let load = (instr & (1u32 << 20)) != 0;
         let rn = ((instr >> 16) & 0xF) as usize;
         let mut list = instr & 0xFFFF;
-        let mut count = count_set_bits(list) as u32;
+        let mut count = list.count_ones();
         let base = B::cpu(self).r[rn];
         if list == 0 {
             // Empty list: ARMv4 transfers r15 and steps the base by 0x40; ARMv5
@@ -1444,7 +1444,7 @@ impl Nds {
                         }
                         B::cpu(self).r[13] = a;
                     } else {
-                        let nn = (count_set_bits(list) as u32) + (if r { 1u32 } else { 0u32 });
+                        let nn = (list.count_ones()) + (if r { 1u32 } else { 0u32 });
                         let mut a = B::cpu(self).r[13] - nn * 4;
                         B::cpu(self).r[13] = a;
                         for i in 0..8usize {
@@ -1491,7 +1491,7 @@ impl Nds {
                     }
                     return;
                 }
-                let nn = count_set_bits(list) as u32;
+                let nn = list.count_ones();
                 if (instr & 0x800) != 0 {
                     B::cpu(self).icycles += 1;
                     for i in 0..8usize {

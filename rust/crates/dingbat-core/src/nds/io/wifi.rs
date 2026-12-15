@@ -730,7 +730,7 @@ impl Wifi {
                 }
                 self.mp_mask = get16(&f.bytes, 26) & 0xFFFE;
                 self.mp_replied = 0;
-                let n = count_set_bits(self.mp_mask) as i64;
+                let n = self.mp_mask.count_ones() as i64;
                 self.wake_rx();
                 *self.reg_mut(0x214) = 5;
                 self.tx_stage = tsReplies;
@@ -916,7 +916,7 @@ impl Wifi {
             return;
         }
         let per = get16(b, 24) as i64;
-        let k = count_set_bits(mask & ((1u16 << aid) - 1) & 0xFFFE) as i64;
+        let k = (mask & ((1u16 << aid) - 1) & 0xFFFE).count_ones() as i64;
         self.reply_bssid.copy_from_slice(&b[10..16]);
         self.reply_at = at + us_to_cycles(SIFS_US + k * (per + MP_REPLY_GAP_US));
         self.reschedule(sched);
