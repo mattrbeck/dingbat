@@ -451,7 +451,7 @@ fn run_corpus() {
             if ok {
                 ""
             } else {
-                "this state no longer loads (or wedges after loading). If the format change was deliberate, see the header of tests/savestate_compat_test.nim before touching this file."
+                "this state no longer loads (or wedges after loading). If the format change was deliberate, see the header of rust/crates/dingbat-tests/src/bin/savestate_compat_test.rs before touching this file."
             },
         );
         if got_rev != 0 {

@@ -48,13 +48,13 @@ const HygieneRomFrames: isize = 300;
 // it is next read. Paths are component.field (nested: .sub).
 // A trailing `*` lists every field starting with the rest.
 const WaitloopGba: &str = concat!(
-    "the GBA idle-loop detector's memory (waitloop.nim): a skip ",
+    "the GBA idle-loop detector's memory (gba/waitloop.rs): a skip ",
     "changes nothing (playtest dingbat-nowl), and the load sets ",
     "wl_unsafe / entered_waitloop false / wl_bound_addr 0 / dyn_key 0, so the ",
     "first verdict after it cannot skip and rewrites these first"
 );
 const WaitloopGb: &str = concat!(
-    "the GB idle-loop skip (cpu.nim wl_*): it only jumps exact ",
+    "the GB idle-loop skip (gb/cpu.rs wl_*): it only jumps exact ",
     "repeats, and the load sets wl_head -1 / wl_edge false (no snapshot)"
 );
 const LoadScratch: &[(&str, &str)] = &[

@@ -291,7 +291,7 @@ pub fn run_singlestep_suite(
     println!("\n=== {} ===", title);
     let exe = join(&get_current_dir(), "singlestep_test");
     if !file_exists(&exe) {
-        println!("Error: singlestep_test not found. Run 'nimble test_build' first.");
+        println!("Error: singlestep_test not found. Build it first: rust/tools/ci.sh build.");
         std::process::exit(1);
     }
     let (output, code) = exec_cmd_ex(&format!("{} {} {}", quote_shell(&exe), suite, quote_shell(vector_dir)), true);

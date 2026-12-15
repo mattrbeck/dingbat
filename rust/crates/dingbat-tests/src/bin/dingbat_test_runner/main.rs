@@ -840,7 +840,7 @@ fn main() {
         }
     };
     if !file_exists(&harness) {
-        println!("Error: dingbat_test not found. Run 'nimble test_build' first.");
+        println!("Error: dingbat_test not found. Build it first: rust/tools/ci.sh build.");
         std::process::exit(1);
     }
 
