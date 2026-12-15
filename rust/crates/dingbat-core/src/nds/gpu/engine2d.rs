@@ -5,6 +5,15 @@
 //! `line3d` is a selector (`Line3d`, `Line3d::None` = nil) and a proc that reads
 //! the line takes it as `line3d: &[u32; 256]` (the caller resolves it).
 //! Region views read through `vram::rd*(&w, vram, &mut e.touch, ..)`.
+//!
+//! The GBA PPU grown (docs/nds/gbatek-notes.md section 4): where the hardware
+//! is shared the rules follow gba/ppu.rs (AGB-measured): the text-BG tile walk
+//! and screen blocks, affine stepping and the reference-point latch, vertical
+//! mosaic, window latches, layer order and the effect rules, the forced alpha
+//! of semi-transparent OBJs included. DS changes: OBJ-vs-OBJ order is the
+//! plain 9-bit (priority, index) key (no GBA priority bug), OBJs wrap
+//! vertically, X is 0..255 wide, plus the 1D/bitmap OBJ mappings. Line reuse:
+//! docs/nds/perf.md "2D line reuse".
 
 use crate::nds::*;
 
@@ -107,6 +116,8 @@ pub fn merge16(old: u16, v: u32, mask: u32, shift: u32) -> u16 {
 }
 
 impl Engine2D {
+    /// Two pixels into DISP_MMEM_FIFO, dropped when full (Assumed: GBATEK gives
+    /// the 4-word request size, not the overflow rule).
     pub fn mmem_push(&mut self, v: u32) {
         if self.mmem_n > MMEM_FIFO_WORDS * 2 - 2 {
             return;
@@ -117,11 +128,15 @@ impl Engine2D {
         }
     }
 
+    /// Room for a 4-word request (GBATEK: "The FIFO can receive 4 words (8
+    /// pixels) at a time").
     #[inline]
     pub fn mmem_room(&self) -> bool {
         self.mmem_n <= MMEM_FIFO_WORDS * 2 - 8
     }
 
+    /// A dry FIFO repeats the last pixel taken (Assumed; disp_mmem phase E on
+    /// the reference runs agrees, docs/dev/oracles.md).
     pub fn mmem_take(&mut self, x0: usize) {
         for x in x0..x0 + 8 {
             if self.mmem_n > 0 {
@@ -219,6 +234,8 @@ impl Engine2D {
     // ---------------------------------------------------------------------------
     // Line latches (every line, V-blank included)
 
+    /// The window Y latches compare the low 8 bits of VCOUNT, so a Y1 of 0..6
+    /// already opens the window in lines 256..262 (GBATEK "DS Video").
     pub fn start_line(&mut self, vcount: usize) {
         let v = (vcount & 0xFF) as u16;
         for i in 0..2 {
@@ -239,6 +256,14 @@ impl Engine2D {
 // ---------------------------------------------------------------------------
 // Colour helpers (5-bit channels)
 
+// Engine A's effects and master brightness work on 6-bit channels (GBATEK
+// MASTER_BRIGHT: "6bit R,G,B Intensities"; the 3D layer is 6-bit). A 2D colour
+// enters as 2c (disp_bright: a white 7FFFh is 62 after every path,
+// docs/dev/oracles.md), a 3D one with its own low bit. The composite keeps the
+// top five bits, as capture stores ("15bit color depth (even when capturing
+// 18bit 3D-images)", GBATEK), and `lsb` the dropped low bits for master
+// brightness.
+
 /// Channel i (0 R, 1 G, 2 B) of a 15-bit colour plus its low bits, 0..63.
 #[inline(always)]
 pub fn ch6(c: u16, lo: u8, i: u32) -> u32 {
@@ -251,6 +276,8 @@ pub fn pack6(r: u32, g: u32, b: u32, lo: &mut u8) -> u16 {
     ((r >> 1) | ((g >> 1) << 5) | ((b >> 1) << 10)) as u16
 }
 
+/// (a*EVA + b*EVB) / 16 per 6-bit channel, rounded, saturated (disp_bright
+/// page 2 fails every other rounding; GBATEK gives the GBA's 5-bit form).
 #[inline]
 pub fn blend_alpha(a: u16, la: u8, b: u16, lb: u8, eva: u32, evb: u32, lo: &mut u8) -> u16 {
     let mix = |i: u32| -> u32 { core::cmp::min(63u32, (ch6(a, la, i) * eva + ch6(b, lb, i) * evb + 8) >> 4) };
@@ -266,6 +293,8 @@ pub fn brighten(a: u16, la: u8, evy: u32, lo: &mut u8) -> u16 {
     pack6(up(0), up(1), up(2), lo)
 }
 
+/// I - I*EVY/16, the whole rounded (disp_bright: rounding I*EVY/16 before the
+/// subtraction fails).
 #[inline]
 pub fn darken(a: u16, la: u8, evy: u32, lo: &mut u8) -> u16 {
     let down = |i: u32| -> u32 { (ch6(a, la, i) * (16 - evy) + 8) >> 4 };
@@ -278,6 +307,9 @@ pub fn lsb3d(p: u32) -> u8 {
     ((p & 1) | ((p >> 7) & 2) | ((p >> 14) & 4)) as u8
 }
 
+/// 3D over a 2nd-target layer by the 3D pixel's own alpha,
+/// (c3d*(a+1) + c2d*(31-a)) / 32, rounded (disp_bright; GBATEK only guesses
+/// "EVA=A/2, EVB=16-A/2", which fits 16).
 #[inline]
 pub fn blend_3d(p: u32, below: u16, lb: u8, lo: &mut u8) -> u16 {
     let a = gpu3d::alpha5(p);
@@ -344,6 +376,8 @@ impl Engine2D {
         let yy = (vy + self.bgvofs[bgu] as usize) & hmask;
         let ty = yy >> 3;
         let row = yy & 7;
+        // 32x32-entry screen blocks: the second column of blocks follows the
+        // first, and a 512-tall map's lower half follows both (GBATEK "BG Map")
         let mut row_base = screen_base + (ty & 31) * 64;
         if ty >= 32 {
             row_base += if size == 3 { 0x1000 } else { 0x800 };
@@ -410,6 +444,8 @@ impl Engine2D {
         self.apply_mosaic_h(bg);
     }
 
+    /// BG0 as the 3D layer: BG0HOFS scrolls it across 512 pixels (256 of
+    /// image, 256 transparent); no vertical scroll, no mosaic.
     pub fn render_3d(&mut self, line3d: &[u32; 256]) {
         if self.line3d == Line3d::None {
             for x in 0..256 {
@@ -431,7 +467,9 @@ impl Engine2D {
 }
 
 /// Nim template `affine_walk(e, bg, y, width, height, sample)`: `sample`
-/// sees `px`/`py` (named by the caller: `|px, py| expr`).
+/// sees `px`/`py` (named by the caller: `|px, py| expr`). Outside the plane a
+/// dot is transparent unless BGxCNT.13 wraps; with vertical mosaic the point
+/// latched on the block's first line is reused, as on the GBA.
 macro_rules! affine_walk {
     ($e:ident, $bg:expr, $y:expr, $width:expr, $height:expr, |$px:ident, $py:ident| $sample:expr) => {{
         let bg_: usize = $bg;
@@ -848,6 +886,9 @@ macro_rules! effect_dot {
 
 impl Engine2D {
     /// Nim `composite_k[EXPORT]`. `hp` (nil unless EXPORT) is an Option.
+    /// Top two layers per dot in priority order (OBJ before BGs of equal
+    /// priority, lower BG number first), painted from the backdrop up rather
+    /// than searched; `composite_search` is the search it must equal.
     pub fn composite_k<const EXPORT: bool>(
         &mut self,
         palette: &[u16],
@@ -1223,7 +1264,10 @@ impl Engine2D {
 // ---------------------------------------------------------------------------
 // Display output
 
-/// MASTER_BRIGHT on one dot (mode 1 up, 2 down; apply_master_brightness).
+/// MASTER_BRIGHT on one dot (mode 1 up, 2 down) on 6-bit channels (GBATEK:
+/// "New = Old + (63-Old) * Factor/16", "New = Old - Old * Factor/16"),
+/// truncated (disp_bright page 1: truncating Old*Factor/16 before the
+/// subtraction fails). VRAM and main-memory pixels widen as 2c.
 #[inline(always)]
 pub fn bright_dot(c: &mut u16, lo: u8, mode: u32, factor: u32) {
     let mut r = ch6(*c, lo, 0);
