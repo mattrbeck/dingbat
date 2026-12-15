@@ -229,6 +229,7 @@ final class GameSession: NSObject, ObservableObject {
         if isNDS { NdsState.shared.syncPower() }
         dingbat_audio_set_target(speed == .slow ? 1800 : Self.audioTarget)
         AudioOutput.shared.start()
+        Peripherals.shared.warmTap()
         // The ring's rate moves with the core (DS 32728 Hz, else 32768).
         AudioOutput.shared.syncRate()
         AudioOutput.shared.setAnalogFilter(Settings.shared.analogFilter && entry.isGBA)
@@ -349,7 +350,10 @@ final class GameSession: NSObject, ObservableObject {
         flushSave()
     }
 
-    @objc private func appDidBecomeActive() { systemRelease("inactive") }
+    @objc private func appDidBecomeActive() {
+        systemRelease("inactive")
+        if game != nil { Peripherals.shared.warmTap() }
+    }
 
     func systemHold(_ why: String) {
         guard game != nil else { return }
@@ -1232,6 +1236,34 @@ final class GameSession: NSObject, ObservableObject {
         return Data(bytes: ptr, count: Int(size))
     }
 
+    /// captureState in two halves: copied out here, then hashed and deflated
+    /// by `sealState` on any thread (a DS's took tens of ms of the tick). nil
+    /// on a core without them (the Nim side of the two-core library).
+    private func openState() -> Data? {
+        guard game != nil else { return nil }
+        if isNDS { GameRenderer.shared.syncNdsScreens() }
+        let size = dingbat_state_open()
+        guard size > 0, let ptr = dingbat_state_data() else { return nil }
+        return Data(bytes: ptr, count: Int(size))
+    }
+
+    private static func sealState(_ open: Data) -> Data? {
+        var cap = dingbat_state_seal_bound(open.count)
+        while cap > 0 {
+            var out = Data(count: cap)
+            let n = out.withUnsafeMutableBytes { o in
+                open.withUnsafeBytes { i in dingbat_state_seal(i.baseAddress, open.count, o.baseAddress, cap) }
+            }
+            guard n > 0 else { return nil }
+            if n <= cap {
+                out.count = n
+                return out
+            }
+            cap = n
+        }
+        return nil
+    }
+
     /// Apply a state; nil on success, else the sentence saying why not (web
     /// STATE_REJECT_COPY).
     @discardableResult
@@ -1397,14 +1429,46 @@ final class GameSession: NSObject, ObservableObject {
         // A linked core's state is not the game's session (its clock, its
         // partner): the battery only.
         guard !NetLink.shared.holdsCore, !twoPlayer else { flushSave(); return }
-        flushSave()
-        guard let bytes = captureState() else { return }
-        let meta = SessionMeta(ts: DriveSync.now(), saveSig: RomLibrary.currentSaveSig(g),
-                               by: DriveSync.deviceID, dev: DriveSync.deviceLabel)
+        // During play nothing slow runs here: the battery write is queued
+        // (its fsync and rename land on the core's writer thread) and the
+        // state copied out; the I/O queue hashes and deflates it and reads
+        // the save's signature once the file has landed. Every other caller
+        // waits for the file (flushSave) and takes the state whole.
+        let open: Data?
+        if checkpoint {
+            dingbat_flush_save_queued()
+            open = openState()
+        } else {
+            open = nil
+        }
+        let whole: (bytes: Data, saveSig: String?)?
+        if open == nil {
+            flushSave()
+            guard let b = captureState() else { return }
+            whole = (b, RomLibrary.currentSaveSig(g))
+        } else {
+            whole = nil
+        }
+        let ts = DriveSync.now(), by = DriveSync.deviceID, dev = DriveSync.deviceLabel
         let picture = picturePixels()
         let play = playClock
         let crashSince = CrashWatch.info(g.fileName)?.since ?? 0
         let write: () -> Bool = {
+            let bytes: Data
+            let saveSig: String?
+            if let whole {
+                (bytes, saveSig) = whole
+            } else if let open {
+                // The signature first: a save the game makes after the tick
+                // must not be taken for this state's.
+                dingbat_writer_drain()
+                saveSig = RomLibrary.currentSaveSig(g)
+                guard let sealed = Self.sealState(open) else { return false }
+                bytes = sealed
+            } else {
+                return false
+            }
+            let meta = SessionMeta(ts: ts, saveSig: saveSig, by: by, dev: dev)
             do {
                 try RomLibrary.ensureDir(g.dir)
                 // The old picture goes first: one left beside a newer snapshot

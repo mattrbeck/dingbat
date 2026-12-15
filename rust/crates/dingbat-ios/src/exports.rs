@@ -6,9 +6,9 @@
 //! `api::exported` (the audio ring's under `api::exported_audio`): a panic
 //! returns the export's `Unwound` value, or the one its line names.
 
-use crate::api::{self, exported, exported_audio, with_state};
+use crate::api::{self, exported, exported_any, exported_audio, with_state};
 use crate::audio;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char, c_long, c_void};
 use std::cell::RefCell;
 use std::ffi::CString;
 
@@ -274,6 +274,7 @@ export! {
     dingbat_printer_take() -> i32;
     dingbat_printer_take_ptr() -> *const u8;
     dingbat_flush_save();
+    dingbat_flush_save_queued();
     dingbat_set_volume(volume: i32, mute: i32);
     dingbat_set_channel_mutes(bits: i32);
     dingbat_set_fast_forward(enabled: i32);
@@ -286,6 +287,7 @@ export! {
     dingbat_hle_audio_active() -> i32;
     dingbat_audio_ahead() -> i32;
     dingbat_state_size() -> i32;
+    dingbat_state_open() -> i32;
     dingbat_state_error_kind() -> i32;
     dingbat_set_rewind(on: i32, cap_bytes: i32);
     dingbat_rewind_pop() -> i32;
@@ -338,6 +340,37 @@ export! {
     dingbat_link_active() -> i32;
     dingbat_link_flush_saves();
     dingbat_link_exit();
+}
+
+// --- Any thread's: no API state ---
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dingbat_writer_drain() {
+    exported_any((), crate::writer::drain)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dingbat_state_seal_bound(len: c_long) -> c_long {
+    exported_any(0, || api::dingbat_state_seal_bound(len as isize) as c_long)
+}
+
+/// The sealed state's length; copied to `out` only when it fits in `cap`
+/// (else call again with that much room). 0: `image` is not an open state.
+#[unsafe(no_mangle)]
+pub extern "C" fn dingbat_state_seal(image: *const c_void, len: c_long, out: *mut c_void, cap: c_long) -> c_long {
+    exported_any(0, || {
+        let Ok(len) = i32::try_from(len) else { return 0 };
+        // SAFETY: the header's contract: `image` holds `len` readable bytes.
+        let Some(image) = (unsafe { slice_in(image.cast::<u8>(), len) }) else { return 0 };
+        let sealed = api::dingbat_state_seal(image);
+        let n = sealed.len() as c_long;
+        if n > 0 && n <= cap && !out.is_null() {
+            // SAFETY: `out` has `cap` writable bytes (the header's contract), n of
+            // them written; a fresh Vec cannot overlap the caller's buffer.
+            unsafe { core::ptr::copy_nonoverlapping(sealed.as_ptr(), out.cast::<u8>(), sealed.len()) };
+        }
+        n
+    })
 }
 
 // --- The ones returning `const void *` ---

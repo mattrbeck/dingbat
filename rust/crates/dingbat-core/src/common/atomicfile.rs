@@ -1,9 +1,45 @@
 //! Port of `src/dingbat/common/atomicfile.nim`: write to a temp file beside
 //! the target, sync, rename over it.
+//!
+//! PORT: battery saves go through `write_save_file`, which a host may hand to
+//! a writer of its own (`set_save_writer`: the iOS library's writer thread,
+//! dingbat-ios `writer.rs`). The Nim's hook replaced every write; here only
+//! the battery saves, the writes made from inside a frame.
 
 use std::io::Write;
+use std::sync::OnceLock;
+
+/// Does what `write_file_atomic` does, perhaps later and on another thread.
+/// Ok means the write is taken; Err that the last one to this path failed.
+pub type SaveWriter = fn(path: &str, data: &[u8], sync: bool) -> std::io::Result<()>;
+
+static SAVE_WRITER: OnceLock<SaveWriter> = OnceLock::new();
+
+/// Once per process; a second call changes nothing.
+pub fn set_save_writer(w: SaveWriter) {
+    let _ = SAVE_WRITER.set(w);
+}
+
+/// A battery save: `write_file_atomic`, or the host's writer when it set one.
+pub fn write_save_file(path: &str, data: &[u8], sync: bool) -> std::io::Result<()> {
+    match SAVE_WRITER.get() {
+        Some(w) => w(path, data, sync),
+        None => write_file_atomic(path, data, sync),
+    }
+}
 
 pub fn write_file_atomic(path: &str, data: &[u8], sync: bool) -> std::io::Result<()> {
+    write_file_atomic_staged(path, data, sync, || Ok(()))
+}
+
+/// `write_file_atomic` with `before_rename` run once the temp file is
+/// complete: an Err there leaves the target as it was.
+pub fn write_file_atomic_staged(
+    path: &str,
+    data: &[u8],
+    sync: bool,
+    before_rename: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let tmp = format!("{path}.tmp{}", std::process::id());
     let r = (|| {
         let mut f = std::fs::File::create(&tmp)?;
@@ -13,6 +49,7 @@ pub fn write_file_atomic(path: &str, data: &[u8], sync: bool) -> std::io::Result
             sync_file(&f)?;
         }
         drop(f);
+        before_rename()?;
         std::fs::rename(&tmp, path)
     })();
     if r.is_err() {

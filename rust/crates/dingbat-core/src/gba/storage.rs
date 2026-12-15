@@ -61,7 +61,7 @@ impl Gba {
         if self.storage.dirty && !self.storage.save_path.is_empty() {
             let bytes = self.battery_file_bytes();
             let path = self.storage.save_path.clone();
-            match write_file_atomic(&path, &bytes, true) {
+            match write_save_file(&path, &bytes, true) {
                 Ok(()) => {
                     self.storage.dirty = false;
                     self.storage.save_error = String::new();

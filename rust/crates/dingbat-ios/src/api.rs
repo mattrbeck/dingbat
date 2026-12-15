@@ -24,12 +24,22 @@
 //! built `abort`, as the workspace profiles are, a panic still aborts, and
 //! the injected fault (`fault_inject_frame`) returns a `Fault` instead of
 //! panicking.
+//!
+//! PORT: not in the Nim. Battery saves go to a writer thread (writer.rs,
+//! installed by `dingbat_init`), so a frame never waits for a phone's fsync:
+//! everything that reads or replaces a save file first waits for it and
+//! writes its own saves in place (`settled`), and a queued write that failed
+//! makes its save dirty again (`note_writes`). `dingbat_state_open` /
+//! `_seal` split `dingbat_state_size` so the hash and the deflate run off
+//! the display tick. (An unmerged Nim branch, ios-stalls-2, did the same in
+//! C.)
 
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, clippy::all)]
 
 use crate::audio;
-use dingbat_core::common::atomicfile::write_file_atomic;
+use crate::writer;
+use dingbat_core::common::atomicfile::{set_save_writer, write_save_file};
 use dingbat_core::common::audio_out::{
     SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_set_sink, audio_wait,
 };
@@ -42,8 +52,8 @@ use dingbat_core::common::rewind::{
 };
 use dingbat_core::common::rom_exts::{GB_ROM_EXTS, ROM_EXTS};
 use dingbat_core::common::serialize::{
-    StateError, StateRejectKind, bgr555_bytes, last_state_error, last_state_reject_kind, pack_state,
-    set_last_state_error, set_last_state_reject_kind,
+    STATE_HEADER_SIZE, StateError, StateRejectKind, bgr555_bytes, last_state_error, last_state_reject_kind,
+    pack_state, seal_state, set_last_state_error, set_last_state_reject_kind, state_unhashed,
 };
 use dingbat_core::common::timestretch::TimeStretch;
 use dingbat_core::common::zippy;
@@ -533,6 +543,7 @@ pub fn dingbat_init(st: &mut State) {
     }
     st.init_once = true;
     install_panic_hook();
+    set_save_writer(writer::put);
     // PORT: NimMain() (Nim module init) has no counterpart; the sink is
     // installed when the state is made.
     let cc = st.color_correct;
@@ -850,7 +861,7 @@ fn write_flash_record(path: &str, data: &[u8], base: &[u8]) -> std::io::Result<(
         s.push(((n >> (8 * i)) & 0xFF) as u8);
     }
     s.extend_from_slice(NDS_FLASH_MAGIC);
-    write_file_atomic(path, &s, true)
+    write_save_file(path, &s, true)
 }
 
 fn nds_firmware_for(st: &State, dump: Vec<u8>, base: &[u8]) -> Vec<u8> {
@@ -875,7 +886,7 @@ fn nds_flush(st: &mut State) {
     let Some(n) = cores.nds() else { return };
     let b = &mut n.cart.backup;
     if b.dirty && !b.data.is_empty() && !nds_save_path.is_empty() {
-        if write_file_atomic(nds_save_path, &b.data, true).is_ok() {
+        if write_save_file(nds_save_path, &b.data, true).is_ok() {
             b.dirty = false;
         }
     }
@@ -1030,7 +1041,7 @@ fn nds_reboot(st: &mut State) {
     // Power-cycle in place (the web's nds_reboot): same ROM, the BIOS the game
     // started with, the flash as the old core left it (still dirty when there
     // was nowhere to keep it), the battery file as just flushed.
-    nds_flush(st);
+    settled(st, nds_flush);
     let n = st.cores.nds_();
     let rom = core::mem::take(&mut n.cart.rom);
     let fw_dirty = n.spi.firmware_dirty;
@@ -1058,7 +1069,13 @@ pub fn dingbat_set_nds_flash_path(st: &mut State, path: Option<&str>) {
     st.nds_flash_path = path.unwrap_or("").to_string();
 }
 
+/// The battery save on disk when this returns, with the real result.
 fn flush_current_save(st: &mut State) {
+    settled(st, flush_queued);
+}
+
+/// The battery save handed to the save writer (writer.rs), not waited for.
+fn flush_queued(st: &mut State) {
     match st.state_kind {
         ekGBA => {
             if let Some(g) = st.cores.gba() {
@@ -1072,6 +1089,68 @@ fn flush_current_save(st: &mut State) {
         }
         ekNDS => nds_flush(st),
         ekNone => {}
+    }
+}
+
+/// `f`, which writes battery saves, run once every queued save write has
+/// finished (and its failures are back with their cores), its own writes
+/// done on this thread: what reads or replaces a save file after it finds
+/// the file as the cores left it.
+fn settled<R>(st: &mut State, f: impl FnOnce(&mut State) -> R) -> R {
+    writer::drain();
+    note_writes(st);
+    writer::inline(|| f(st))
+}
+
+/// A queued write that failed marks its core's save dirty again, with the
+/// error, as the write failing in place would have: the next flush retries
+/// it and the game never takes a lost write for a saved one.
+fn note_writes(st: &mut State) {
+    if !writer::failures_waiting() {
+        return;
+    }
+    fn gb_failed(g: &mut Gb) {
+        let c = &mut g.cartridge;
+        if let Some(e) = writer::take_failure(&c.sav_path) {
+            c.ram_dirty = true;
+            c.save_error_new |= c.save_error.is_empty();
+            c.save_error = e;
+        }
+    }
+    fn gba_failed(g: &mut Gba) {
+        let s = &mut g.storage;
+        if let Some(e) = writer::take_failure(&s.save_path) {
+            s.dirty = true;
+            s.save_error_new |= s.save_error.is_empty();
+            s.save_error = e;
+        }
+    }
+    let State { cores, nds_save_path, nds_flash_path, .. } = &mut *st;
+    if let Some(g) = cores.state_gb.as_deref_mut() {
+        gb_failed(g);
+    }
+    if let Some(g) = cores.state_gba.as_deref_mut() {
+        gba_failed(g);
+    }
+    if let Some(rb) = cores.rb_gb.as_deref_mut() {
+        rb.link.cores.iter_mut().for_each(|g| gb_failed(g));
+    }
+    if let Some(rb) = cores.rb_gba.as_deref_mut() {
+        rb.link.cores.iter_mut().for_each(|g| gba_failed(g));
+    }
+    if let Some(lk) = cores.lk_gb.as_deref_mut() {
+        lk.cores.iter_mut().for_each(|g| gb_failed(g));
+    }
+    if let Some(lk) = cores.lk_gba.as_deref_mut() {
+        lk.cores.iter_mut().for_each(|g| gba_failed(g));
+    }
+    if let Some(n) = cores.state_nds.as_deref_mut() {
+        if writer::take_failure(nds_save_path).is_some() {
+            n.cart.backup.dirty = true;
+        }
+        if writer::take_failure(nds_flash_path).is_some() {
+            n.spi.firmware_dirty = true;
+        }
     }
 }
 
@@ -1196,13 +1275,30 @@ pub fn exported<R>(fallback: R, f: impl FnOnce() -> R) -> R {
 /// The audio ring's exports (the render thread's among them): a panic there
 /// returns `fallback`. The ring is not the core, so it faults nothing.
 pub fn exported_audio<R>(fallback: R, f: impl FnOnce() -> R) -> R {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
-        let mut note = panic_note();
-        if note.as_ref().is_some_and(|(t, _)| *t == std::thread::current().id()) {
-            *note = None;
-        }
+    exported_any(fallback, f)
+}
+
+/// The exports any thread may call, which touch no core (the audio ring's,
+/// the save writer's, the state seal): a panic returns `fallback`.
+pub fn exported_any<R>(fallback: R, f: impl FnOnce() -> R) -> R {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| {
+        let _ = panic_text(p);
         fallback
     })
+}
+
+/// A panic caught off the core: its note when this thread's (so no fault
+/// takes it for its own), else what it carried.
+pub(crate) fn panic_text(p: Box<dyn std::any::Any + Send>) -> String {
+    let mut note = panic_note();
+    if note.as_ref().is_some_and(|(t, _)| *t == std::thread::current().id()) {
+        return note.take().map(|(_, s)| s).unwrap_or_default();
+    }
+    drop(note);
+    p.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic".to_string())
 }
 
 fn load_rom_impl(st: &mut State, path: &str, bios: &str) -> i32 {
@@ -1334,6 +1430,9 @@ pub fn dingbat_load_rom_bytes(
 pub fn dingbat_unload(st: &mut State, flush: i32) {
     if flush != 0 {
         flush_current_save(st);
+    } else {
+        // Nothing of this game lands after it is gone (the files may be next).
+        writer::drain();
     }
     if rb_active(st) {
         if flush != 0 {
@@ -1501,6 +1600,7 @@ pub fn dingbat_run_frame(st: &mut State) {
     if st.state_kind == ekNone || core_shared(st) || faulted(st) {
         return;
     }
+    note_writes(st);
     guard_core(st, |st| {
         step_canonical(st)?;
         present_frame(st);
@@ -1513,6 +1613,7 @@ pub fn dingbat_run_frame_ahead(st: &mut State, n: i32) {
     if st.state_kind == ekNone || core_shared(st) || faulted(st) {
         return;
     }
+    note_writes(st);
     guard_core(st, |st| run_frame_ahead(st, n));
 }
 
@@ -2392,9 +2493,18 @@ pub fn dingbat_printer_take_ptr(st: &mut State) -> *const u8 {
 
 // --- Saves ---
 
-/// Call on scenePhase background/exit and before reading the .sav file.
+/// Call on scenePhase background/exit and before reading the .sav file: the
+/// file is on disk when it returns.
 pub fn dingbat_flush_save(st: &mut State) {
     flush_current_save(st);
+}
+
+/// dingbat_flush_save without waiting for the file: for a checkpoint during
+/// play, which calls dingbat_writer_drain off the display tick before it
+/// reads the file.
+pub fn dingbat_flush_save_queued(st: &mut State) {
+    note_writes(st);
+    flush_queued(st);
 }
 
 // --- Audio ---
@@ -2467,6 +2577,41 @@ pub fn dingbat_state_size(st: &mut State) -> i32 {
         ekNone => Vec::new(),
     };
     st.state_image.len() as i32
+}
+
+/// dingbat_state_size without the payload hash and the deflate, which
+/// dingbat_state_seal does on any thread: for a DS they took tens of ms of
+/// the display tick on a phone. The image is at dingbat_state_data.
+pub fn dingbat_state_open(st: &mut State) -> i32 {
+    if faulted(st) {
+        st.state_image = Vec::new();
+        return 0;
+    }
+    let kind = st.state_kind;
+    let cores = &mut st.cores;
+    st.state_image = state_unhashed(|| match kind {
+        ekGBA => cores.gba_().state_bytes(true),
+        ekGB => cores.gb_().state_bytes(true),
+        ekNDS => {
+            let n = cores.nds_();
+            if n.powered_off() { Vec::new() } else { n.state_bytes(true) }
+        }
+        ekNone => Vec::new(),
+    });
+    st.state_image.len() as i32
+}
+
+/// Room enough for dingbat_state_seal's result from an image of `len` bytes
+/// (a larger one is reported, not cut).
+pub fn dingbat_state_seal_bound(len: isize) -> isize {
+    if len <= STATE_HEADER_SIZE { 0 } else { len + len / 4 + 1024 }
+}
+
+/// What dingbat_state_open left, hashed and deflated: the bytes
+/// dingbat_state_size gives for that state. Empty for anything else. A pure
+/// function of its input, for any thread.
+pub fn dingbat_state_seal(image: &[u8]) -> Vec<u8> {
+    seal_state(image).unwrap_or_default()
 }
 
 /// Pointer to the buffer produced by the last *_size() call.
@@ -3578,6 +3723,7 @@ pub fn dingbat_rollback_tick(st: &mut State, local_bits: i32) -> i32 {
     if faulted(st) {
         return -1;
     }
+    note_writes(st);
     match caught(|| rollback_tick_body(st, local_bits)).and_then(|r| r) {
         Ok(r) => r,
         Err(e) => {
@@ -3636,6 +3782,12 @@ pub fn dingbat_rollback_transfers(st: &mut State) -> i32 {
 
 /// End the session with nothing kept running (both battery saves written).
 pub fn dingbat_rollback_exit(st: &mut State) {
+    if rb_active(st) {
+        settled(st, rollback_exit_settled);
+    }
+}
+
+fn rollback_exit_settled(st: &mut State) {
     if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
         for core in rb.link.cores.iter_mut() {
             core.write_save();
@@ -3660,6 +3812,10 @@ pub fn dingbat_rollback_exit(st: &mut State) {
 /// core with the cable unplugged (a GB core gets its printer back); the
 /// friend's core goes. 1, 0 with no session.
 pub fn dingbat_rollback_exit_to_single(st: &mut State) -> i32 {
+    settled(st, rollback_exit_to_single_settled)
+}
+
+fn rollback_exit_to_single_settled(st: &mut State) -> i32 {
     let local = st.cores.rb_local as usize;
     if let Some(mut rb) = st.cores.rb_gb.take() {
         let mut core = rb.link.cores.swap_remove(local);
@@ -3864,6 +4020,7 @@ pub fn dingbat_link_tick(st: &mut State) {
     if faulted(st) {
         return;
     }
+    note_writes(st);
     guard_core(st, |st| {
         if let Some(lk) = st.cores.lk_gb.as_deref_mut() {
             lk.step_frame_link();
@@ -3942,6 +4099,10 @@ pub fn dingbat_link_active(st: &mut State) -> i32 {
 
 /// Both players' battery saves to their files.
 pub fn dingbat_link_flush_saves(st: &mut State) {
+    settled(st, link_flush_queued);
+}
+
+fn link_flush_queued(st: &mut State) {
     if let Some(lk) = st.cores.lk_gba.as_deref_mut() {
         for core in lk.cores.iter_mut() {
             core.write_save();

@@ -57,6 +57,7 @@ pub const STATE_FLAG_DEFLATED: u16 = 0x8000;
 const STATE_DEFLATE_LEVEL: isize = BEST_SPEED;
 
 thread_local! {
+    static UNHASHED: Cell<bool> = const { Cell::new(false) };
     static LAST_STATE_REJECT_KIND: Cell<StateRejectKind> = const { Cell::new(StateRejectKind::None) };
     static LAST_STATE_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -366,9 +367,23 @@ impl Writer {
         self.write_u32(rom_checksum);
         self.write_u32(rom_size);
         self.write_u32(payload.len() as u32);
-        self.write_u32(fnv1a(payload));
+        self.write_u32(if UNHASHED.get() { 0 } else { fnv1a(payload) });
         self.buf.extend_from_slice(payload);
     }
+}
+
+/// `f` with every state image it makes left unhashed (payload hash 0), for
+/// `seal_state` to finish on another thread: a DS payload's hash costs
+/// milliseconds on a phone.
+pub fn state_unhashed<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            UNHASHED.set(self.0);
+        }
+    }
+    let _restore = Restore(UNHASHED.replace(true));
+    f()
 }
 
 /// Full state-file image: header, payload, then the trailers: a thumbnail
@@ -505,8 +520,30 @@ pub fn pack_state(image: &[u8]) -> Vec<u8> {
     if image.len() as isize <= STATE_HEADER_SIZE || !has_magic(image) || is_packed_state(image) {
         return image.to_vec();
     }
+    pack_image(image, None)
+}
+
+/// An image made under `state_unhashed`, hashed and packed: the bytes
+/// `pack_state` gives for the same state made hashed. None for anything
+/// that is not a plain image. Touches nothing but its input.
+pub fn seal_state(image: &[u8]) -> Option<Vec<u8>> {
+    let h = STATE_HEADER_SIZE as usize;
+    if image.len() <= h || !has_magic(image) || is_packed_state(image) {
+        return None;
+    }
+    let plen = le32(image, 24) as usize;
+    if plen > image.len() - h {
+        return None;
+    }
+    Some(pack_image(image, Some(fnv1a(&image[h..h + plen]))))
+}
+
+fn pack_image(image: &[u8], hash: Option<u32>) -> Vec<u8> {
     let h = STATE_HEADER_SIZE as usize;
     let mut result = image[0..h].to_vec();
+    if let Some(hash) = hash {
+        result[28..32].copy_from_slice(&hash.to_le_bytes());
+    }
     for i in 0..4 {
         result[8 + i] = ((STATE_VERSION >> (8 * i)) & 0xFF) as u8;
     }

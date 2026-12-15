@@ -906,7 +906,7 @@ impl Mbc {
                 data.extend_from_slice(&self.mbc6_footer());
             }
             // Never a half-written file: see gba storage.nim write_save.
-            match crate::common::atomicfile::write_file_atomic(&self.sav_path, &data, true) {
+            match crate::common::atomicfile::write_save_file(&self.sav_path, &data, true) {
                 Ok(()) => {
                     self.ram_dirty = false;
                     self.save_error = String::new();

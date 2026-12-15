@@ -5,8 +5,8 @@
 #   build      every binary the steps below run, plus the two web cores
 #              type-checked for wasm32-unknown-emscripten
 #   core       dingbat-core's own unit tests (cargo test)
-#   ios        dingbat-ios's: a panic faults the core (built to unwind, as
-#              the app's library is)
+#   ios        dingbat-ios's: a panic faults the core; the save writer and
+#              the state seal (built to unwind, as the app's library is)
 #   unit       the Rust twins of test.yml's test binaries, in test.yml's order
 #   link       test.yml's link acceptance steps on the Rust harness
 #   signaling  web/signaling/server.test.mjs against the Rust server
@@ -139,7 +139,7 @@ cmd_build() {
     --bin gb_lcd_on_pacing_test --target-dir target/dotcounter
   start coretest "$rust" cargo test --frozen -p dingbat-core --lib --no-run --target-dir target/coretest
   # (a core of its own: cargo test unwinds on a panic, as the iOS library does)
-  start iostest "$rust" cargo test --frozen -p dingbat-ios --test panic_fault --no-run --target-dir target/iostest
+  start iostest "$rust" cargo test --frozen -p dingbat-ios --test panic_fault --test save_writer --no-run --target-dir target/iostest
   # Type-check only: linking needs emcc; deploy-pages.yml builds them.
   if wasm_target_ready; then
     start wasm "$rust" cargo check --frozen --target wasm32-unknown-emscripten \
@@ -167,7 +167,7 @@ cmd_core() {
 }
 
 cmd_ios() {
-  cd "$rust" && cargo test --frozen -p dingbat-ios --test panic_fault --target-dir target/iostest
+  cd "$rust" && cargo test --frozen -p dingbat-ios --test panic_fault --test save_writer --target-dir target/iostest
 }
 
 # --- running a list of steps, with a table at the end ------------------------

@@ -1,8 +1,11 @@
 /*
  * C API of the dingbat emulator core for iOS (libdingbat.a).
  *
- * Implemented by src/dingbat_ios.nim + src/dingbat_ios_audio.c; built by
- * ios/build-core.sh. See src/dingbat_ios.nim for the full contracts.
+ * The app links the Rust core's (rust/crates/dingbat-ios, built by
+ * rust/tools/build-ios-core.sh). The Nim core it was ported from implements
+ * the same calls (src/dingbat_ios.nim + src/dingbat_ios_audio.c, for
+ * tests/ios_api_test.nim and ios/dual); see src/dingbat_ios.nim for the
+ * full contracts.
  *
  * Systems: Game Boy / Game Boy Color, Game Boy Advance and Nintendo DS, one
  * core at a time, picked by the ROM loaded. A DS game goes through the same
@@ -26,15 +29,16 @@
 extern "C" {
 #endif
 
-/* Call before anything else (runs the Nim runtime init; repeat calls are
+/* Call before anything else (the runtime's init; repeat calls are
  * no-ops). */
 void dingbat_init(void);
 
 #ifdef DINGBAT_DUAL_CORE
-/* The library with both cores (ios/build-dual-core.sh): 0 = the Nim core
- * (the default), 1 = the Rust one. Every function here goes to the core it
- * names. Set it once, before dingbat_init, and never again: the two cores
- * share nothing, so a change mid-run would split one game across both. */
+/* The library with both cores, for ios/dual's checks on a Mac
+ * (ios/build-dual-core.sh): 0 = the Nim core (the default), 1 = the Rust
+ * one. Every function here goes to the core it names. Set it once, before
+ * dingbat_init, and never again: the two cores share nothing, so a change
+ * mid-run would split one game across both. */
 extern unsigned char dingbat_core_rust;
 #endif
 
@@ -163,9 +167,9 @@ const uint32_t *dingbat_nds_top_rgba(void);
 void dingbat_nds_set_hd(int k);
 int dingbat_nds_hd_scale(void);
 #if defined(DINGBAT_RUST_CORE) || defined(DINGBAT_DUAL_CORE)
-/* Rust core only (rust/crates/dingbat-ios); the Nim library lacks them
- * (in the library with both cores, on the Nim core they do nothing and the
- * second returns 1).
+/* Rust core only (rust/crates/dingbat-ios; the app defines
+ * DINGBAT_RUST_CORE); the Nim library lacks them (in the library with both
+ * cores, on the Nim core they do nothing and the second returns 1).
  * The threads the DS's software 3D is drawn on: 0 (the default) picks by
  * the HD scale and the device's performance cores, n > 0 that many (at
  * most 8). The picture is the same either way. Kept for every DS boot and
@@ -173,6 +177,24 @@ int dingbat_nds_hd_scale(void);
  * running game's (1 with no DS game). */
 void dingbat_nds_set_raster_threads(int n);
 int dingbat_nds_raster_threads(void);
+/* Battery saves the cores write mid-frame go to a writer thread (temp file,
+ * fsync, rename: up to ~100 ms on a phone); the calls that read or replace
+ * a save (dingbat_flush_save, load, reset, unload, the link and rollback
+ * exits) wait for it. _flush_save_queued is dingbat_flush_save without the
+ * wait: dingbat_writer_drain (any thread) returns once every write queued
+ * before it has finished; call it before reading the .sav. */
+void dingbat_flush_save_queued(void);
+void dingbat_writer_drain(void);
+/* dingbat_state_size in two halves, for a state kept during play: _open
+ * (the core's thread) leaves the image at dingbat_state_data with its
+ * payload hash and deflate still to do; _seal (any thread, on a copy) does
+ * them, giving the bytes dingbat_state_size would have. _seal returns the
+ * sealed length, written to out only when it fits in cap (else call again
+ * with that much room; _seal_bound(len) is enough for any state seen), 0
+ * for an image _open did not make. */
+int dingbat_state_open(void);
+long dingbat_state_seal_bound(long len);
+long dingbat_state_seal(const void *image, long len, void *out, long cap);
 #endif
 /* The HD picture for the presenter alone: both HD screens stacked like
  * dingbat_game_fb's (top rows 0..192k-1, bottom 192k..384k-1), raw BGR555,
