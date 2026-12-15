@@ -94,7 +94,7 @@ def _obusdma16():
     return {
         'where': 'tests/roms/payloads/obusdma16.s; docs/dev/playtest-bugs.md@95f590ce §79 item 5', 'date': '2026-10-14',
         'who': {'dingbat': 'H1', 'dingbat-bios': 'H1', 'mgba': 'H1',
-                'H1': 'a halfword on both lanes (dma.nim)',
+                'H1': 'a halfword on both lanes (dma.rs)',
                 'H2': "each read drives its source address's lane",
                 'H3': "each write drives its destination address's lane",
                 'H4': 'the bus width decides: IWRAM rows as H2, EWRAM rows as H1'},

@@ -7,7 +7,7 @@
 //!
 //! The trace commands (apulog, swilog, pcwatch, rundigest) need this bin
 //! built with `--features biosdrvtrace` (into its own --target-dir); without
-//! it they answer "err build with -d:biosdrvtrace".
+//! it they answer "err build with --features biosdrvtrace".
 //!
 //! `--audio` cannot set an env var (unsafe in Rust 2024): the driver claims
 //! the APU's dump itself (gba_audio_dump_claim's body, same file, same
@@ -262,7 +262,7 @@ fn main() {
                         reply(&format!("ok {}", outs.join(" ")));
                     }
                     #[cfg(not(feature = "biosdrvtrace"))]
-                    reply("err build with -d:biosdrvtrace");
+                    reply("err build with --features biosdrvtrace");
                 }
                 "hash" => {
                     reply(&format!("ok {}", to_hex(fb_hash(&emu.ppu.framebuffer), 16)));
@@ -316,7 +316,7 @@ fn main() {
                         reply("ok");
                     }
                     #[cfg(not(feature = "biosdrvtrace"))]
-                    reply("err build with -d:biosdrvtrace");
+                    reply("err build with --features biosdrvtrace");
                 }
                 "swilog" => {
                     // swilog PATH | swilog off (biosdrvtrace feature): one line per
@@ -327,7 +327,7 @@ fn main() {
                         reply("ok");
                     }
                     #[cfg(not(feature = "biosdrvtrace"))]
-                    reply("err build with -d:biosdrvtrace");
+                    reply("err build with --features biosdrvtrace");
                 }
                 "pcwatch" => {
                     // pcwatch on | pcwatch -> "COUNT FIRST_PC FIRST_FRAME"
@@ -341,7 +341,7 @@ fn main() {
                         }
                     }
                     #[cfg(not(feature = "biosdrvtrace"))]
-                    reply("err build with -d:biosdrvtrace");
+                    reply("err build with --features biosdrvtrace");
                 }
                 "cpu" => {
                     // cpu -> "HALTED STOPPED PC"

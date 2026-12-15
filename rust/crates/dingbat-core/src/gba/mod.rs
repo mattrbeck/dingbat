@@ -158,6 +158,8 @@ pub mod contention;
 pub use contention::*;
 #[path = "mmio.rs"]
 pub mod mmio;
+#[cfg(feature = "biosdrvtrace")]
+pub use mmio::{BD_IO_HOOK, BD_IO_READ_HOOK};
 #[path = "savestate.rs"]
 pub mod savestate;
 pub use savestate::*;
