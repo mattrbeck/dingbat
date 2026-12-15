@@ -370,8 +370,9 @@ for (const engine of ENGINES) {
 // may predate the manifest.
 
 const OLD_REF = process.env.DINGBAT_E2E_OLD_REF || "origin/main";
-// The first build that ran the Rust core from rust/ by default (sw.js MOVED).
-const RUST_REF = process.env.DINGBAT_E2E_RUST_REF || "8484cadec8e8c0f8c9db46c009f34219caac00b4";
+// The last build that ran the Rust core from rust/ (sw.js MOVED). Its worker takes a
+// Force update only to a build with the same ASSETS: one that adds a file ends that leg.
+const RUST_REF = process.env.DINGBAT_E2E_RUST_REF || "d6db180638fbaa05e0d0c45aadf2de151f477946";
 const REPO = join(WEB, "..");
 const NEW_ASSETS = builtWeb() ? swAssets(readFileSync(join(WEB, "sw.js"), "utf8")) : [];
 

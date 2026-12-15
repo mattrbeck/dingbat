@@ -1060,7 +1060,7 @@ jobs:
       - name: The build that ran the core from rust/
         # sw-updates.e2e.mjs RUST_REF: its players update onto this one.
         if: matrix.pairs == ''
-        run: .github/scripts/retry.sh 3 git fetch --no-tags --depth=1 origin 8484cadec8e8c0f8c9db46c009f34219caac00b4
+        run: .github/scripts/retry.sh 3 git fetch --no-tags --depth=1 origin d6db180638fbaa05e0d0c45aadf2de151f477946
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
