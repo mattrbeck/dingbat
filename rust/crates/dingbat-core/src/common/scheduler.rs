@@ -11,8 +11,24 @@ pub type CycleCount = u32;
 #[cfg(not(target_arch = "wasm32"))]
 pub type CycleCount = u64;
 
+// Far above the ~15 events ever pending at once. Also a save-state acceptance
+// floor: load_from refuses a state with more pending events, so lowering it
+// rejects existing files.
+//
+// `pad` (save_to/load_from): this is the only variable-length section in
+// either core's payload and it precedes the big fixed-size arrays, so one event
+// coming or going shifts everything behind it and the rewind ring's XOR delta
+// then compares misaligned memory. Padding to MAX_EVENTS fixes the length; on
+// for in-process payloads only (rewind, rollback), off for anything reaching a
+// file.
 pub const MAX_EVENTS: usize = 64;
 
+// Acceptance floors for a pending event's distance from "now" in a state file
+// (lowering either rejects existing states). HORIZON: the furthest real
+// booking is a GBA timer at prescaler 1024 over a full 16-bit period (~67M
+// cycles); 1<<28 is four times that and 1/16 of the wasm u32 CycleCount.
+// OVERDUE: call_current drains lazily, so an event may sit at most a frame in
+// the past.
 pub const MAX_EVENT_HORIZON: CycleCount = 1 << 28;
 pub const MAX_EVENT_OVERDUE: CycleCount = 1 << 24;
 
@@ -22,21 +38,25 @@ nim_enum! {
         ApuFrameSeq, ApuSample,
         ApuChannel1, ApuChannel2, ApuChannel3, ApuChannel4,
         HandleInput,
-        Ime, RtcSecond,
+        Ime, RtcSecond, // RtcSecond also drives the GBA RTC's per-minute IRQ poll
         Saves, Interrupts,
         PpuStartLine, PpuStartHBlank, PpuSetHBlankFlag, PpuEndHBlank,
         Timer0, Timer1, Timer2, Timer3,
         Serial, Dma,
-        CameraDone,
-        GbLycEdge,
-        HdmaRequest,
-        VdmaRequest,
+        CameraDone,  // Game Boy Camera capture countdown
+        GbLycEdge,   // a CGB LYC write's owed STAT edge (CGB_LYC_EDGE_DEFER)
+        HdmaRequest, // off the DISPSTAT H-blank flag (HBLANK_DMA_REQUEST_DELAY)
+        VdmaRequest, // off the V-blank flag (VBLANK_DMA_REQUEST_DELAY)
+        // End of the instruction after a GBA LDM^ (ldm_user_glitch). Never in
+        // a state file: a save settles it first.
         LdmGlitch,
-        FifoARequest, FifoBRequest,
+        FifoARequest, FifoBRequest, // off the timer overflow (FIFO_DMA_REQUEST_DELAY)
+        // Once per instruction while the GBA CPU is in an undefined mode: r13
+        // and r14 read 0 there and a write to them is lost (undef_mode_tick).
         UndefMode,
-        IrqWindowOpen, IrqWindowClose,
-        FifoWindow,
-        KeypadIrq,
+        IrqWindowOpen, IrqWindowClose, // IRQ_LAST_WAITS
+        FifoWindow,                    // FIFO_DMA_WINDOW
+        KeypadIrq,                     // KEYPAD_IRQ_HOLD: KEYCNT has held long enough
     }
 }
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -55,6 +75,9 @@ pub struct Scheduler {
     pub current_speed: u8,
     pub dispatching: bool,
     pub pump_requested: bool,
+    /// Of the quota sched_tick_slow was advancing, what is left after the
+    /// event being dispatched: 0 = due exactly at its end (for a CPU's closing
+    /// tick, the instruction boundary). Meaningful only inside a dispatch.
     pub tick_left: CycleCount,
 }
 
@@ -90,6 +113,10 @@ pub trait SchedHost {
         self.sched().next_event = CycleCount::MAX;
     }
 
+    /// Jumps to each due event's timestamp so handlers observe the exact cycle
+    /// they were scheduled for. Quota-based rather than an absolute target: a
+    /// dispatch can re-entrantly advance the clock (a GBA DMA burst pumped from
+    /// a handler), and the rest of the quota must apply after that.
     #[inline(never)]
     fn sched_tick_slow(&mut self, cycles: CycleCount) {
         let mut remaining = cycles;
@@ -146,6 +173,9 @@ impl Default for Scheduler {
 }
 
 impl Scheduler {
+    /// CGB speed shift (0 normal, 1 double). schedule_gb scales every
+    /// real-time delay by it; deadlines kept outside evbuf (the GB APU
+    /// channels) must too, and be rescaled with the events on a speed switch.
     #[inline]
     pub fn speed(&self) -> u8 {
         self.current_speed
@@ -166,6 +196,8 @@ impl Scheduler {
     }
 
     pub fn schedule(&mut self, cycles: isize, kind: EventType) {
+        // Only a corrupt state fills the buffer (an event chain loaded twice
+        // doubles every line): drop the event rather than write past evbuf.
         if self.nevents >= MAX_EVENTS {
             return;
         }
@@ -183,6 +215,8 @@ impl Scheduler {
 
     pub fn schedule_gb(&mut self, cycles: isize, kind: EventType) {
         let mut c = cycles;
+        // Ime and GbLycEdge count M-cycles (4 CPU cycles at either speed), so
+        // they are not scaled; set_speed exempts the same two.
         if kind != EventType::Ime && kind != EventType::GbLycEdge {
             c <<= self.current_speed;
         }
@@ -217,6 +251,8 @@ impl Scheduler {
         self.next_event = self.evbuf[self.nevents - 1].cycles;
     }
 
+    /// Pushes every pending `kind` due later than `after` back by `by` (GBA: an
+    /// interrupt still in the CPU's synchroniser while a DMA holds the bus).
     pub fn delay_pending(&mut self, kind: EventType, after: CycleCount, by: CycleCount) -> bool {
         let mut moved = false;
         for i in 0..self.nevents {
@@ -268,6 +304,10 @@ impl Scheduler {
         self.evbuf[..self.nevents].iter().rev().copied()
     }
 
+    /// Subtracts the current cycle count, rounded down to keep the low
+    /// keep_phase_mask bits (GBA timers derive prescaler phase from it), from
+    /// every event and returns the base. The GB APU keeps deadlines outside
+    /// this array: callers hand the base to gb_rebase/apu_rebase.
     pub fn rebase(&mut self, keep_phase_mask: CycleCount) -> CycleCount {
         let base = self.cycles & !keep_phase_mask;
         for i in 0..self.nevents {
@@ -303,6 +343,8 @@ impl Scheduler {
             return Err(state_error("too many scheduler events in state"));
         }
         self.cycles = cycles as CycleCount;
+        // A shift amount: unvalidated, a large value collapses every delay to
+        // nothing and the emulator livelocks.
         check_range(speed as isize, 0, 1, "scheduler.current_speed")?;
         self.current_speed = speed;
         self.nevents = n;
@@ -312,6 +354,9 @@ impl Scheduler {
                 return Err(state_error("unknown scheduler event kind in state"));
             };
             let target = r.read_u64()? as CycleCount;
+            // A distance from `cycles`, so one guard covers a wild cycle counter
+            // and a wild deadline; unsigned wrap gives both distances, also for
+            // the wasm u32 CycleCount.
             let ahead = target - self.cycles;
             let behind = self.cycles - target;
             if ahead > MAX_EVENT_HORIZON && behind > MAX_EVENT_OVERDUE {
@@ -331,6 +376,10 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Real-time events are stored in CPU cycles, which run twice as fast in
+    /// double speed: entering doubles the remaining delay, leaving halves it.
+    /// The GB APU's channel deadlines live outside evbuf; stop_instr rescales
+    /// them around this call.
     pub fn set_speed(&mut self, speed: u8) {
         let old = self.current_speed;
         if speed == old {
