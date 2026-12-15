@@ -273,7 +273,8 @@ impl Nds {
 
     pub fn hle_crc16<B: ArmBus>(&mut self) {
         // GetCRC16 (0Eh): r0 initial, r1 address, r2 length in bytes, read as
-        // halfwords; r0 = CRC, r1 = the end, r3 = the last halfword read.
+        // halfwords; r0 = CRC, r1 = the end, r3 = the last halfword read. The
+        // ARM7's reads are not checked against the BIOS area (GBATEK).
         let cpu = B::cpu(self);
         let mut crc = cpu.r[0] & 0xFFFF;
         let mut a = cpu.r[1] & !1u32;

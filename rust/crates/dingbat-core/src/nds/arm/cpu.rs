@@ -776,7 +776,8 @@ impl Nds {
         let base = B::cpu(self).r[rn];
         if list == 0 {
             // Empty list: ARMv4 transfers r15 and steps the base by 0x40; ARMv5
-            // transfers nothing but still steps the base.
+            // transfers nothing but still steps the base (GBATEK "ARM Opcodes:
+            // Memory: Block Data Transfer").
             if !B::ARMV5 {
                 list = 0x8000;
             }
@@ -800,7 +801,7 @@ impl Nds {
         if load {
             B::cpu(self).icycles += 1;
             // Rb in the list with writeback: ARMv4 keeps the loaded value; ARMv5
-            // writes back if Rb is the only register or not the last one.
+            // writes back if Rb is the only register or not the last one (GBATEK).
             let mut wb = w;
             if (list & rn_bit) != 0 {
                 if B::ARMV5 {

@@ -37,7 +37,7 @@ impl Cp15 {
 
 pub fn ap_compact(ext: u32) -> u32 {
     // c5,c0,0/1 view of the extended permissions: the low 2 bits of each
-    // region's 4-bit field.
+    // region's 4-bit field (GBATEK "CP15 Protection Unit").
     let mut result = 0u32;
     for i in 0u32..8 {
         result |= ((ext >> (i * 4)) & 3) << (i * 2);
