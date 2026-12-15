@@ -55,7 +55,8 @@ impl Gb {
         }
     }
 
-    /// Nim template: one pixel out of the shifter.
+    /// Nim template: one pixel out of the shifter. Always inline: with two call
+    /// sites it stopped inlining into the dot loop, +3.63% on cgb-acid-hell.
     #[inline(always)]
     pub fn fifo_emit_pixel(&mut self) {
         let bg_px = self.ppu.fifo.fifo_shift();
@@ -76,6 +77,12 @@ impl Gb {
 }
 
 impl GbFifoPpu {
+    /// Did the shifter walk past this object while LCDC.1 was low? Then it is
+    /// gone for the line. Asked at the trigger: `lx + 8 > x` means the
+    /// comparator was blocked on its dot; a window yield blocks one dot, which
+    /// OBJ_ABORT_LEAD = 2 does not reach (a per-dot prune costs +0.69%). OAM
+    /// X < 8 triggers on the line's first shifter dot; testing it retires
+    /// left-edge objects never passed (fails gambatte scx_during_m3 and sprites).
     #[inline(never)]
     pub fn fifo_obj_walked_past(&mut self) -> bool {
         let x = self.sprites[0].x as i32;
@@ -123,6 +130,15 @@ impl Gb {
         }
     }
 
+    /// CGB_WIN_FALL_MATCH: the WX match on the LCDC.5 fall's own dot reloads the
+    /// FIFO's remaining pixels from the latches (a half-done read passes the
+    /// VRAM bus's last byte; the high latch holds the tile index until the high
+    /// plane is read) and restarts the fetcher on its column: map read next dot,
+    /// low plane 3 dots on, high 5. Nothing stalls, so its tile is pushed where
+    /// the FIFO runs out, with what was read by then; a read on that dot leaves
+    /// its byte for the next map read (CGB_WIN_CUT_PLANES).
+    /// docs/dev/gb-derivations.md §2, "A WX match on the LCDC.5 fall's own dot
+    /// (CGB)".
     #[inline(never)]
     pub fn win_fall_match(&mut self) -> bool {
         let fc = self.ppu.fetch_counter;
@@ -216,6 +232,9 @@ impl Gb {
                 self.ppu.fifo_sample_smooth_scroll();
             }
             // Object trigger, before the pop.
+            // An object walked past with LCDC.1 low is gone: gambatte
+            // sprites/sprite_late_enable_spx* bracket the flip at W - T = +2,
+            // OBJ_ABORT_LEAD spent on the rising edge.
             if self.ppu.obj_fetch_on()
                 && !self.ppu.sprites.is_empty()
                 && (self.ppu.lx as isize) + 8 >= self.ppu.sprites[0].x as isize
@@ -233,6 +252,10 @@ impl Gb {
                     self.ppu.obj_last_px = true;
                 }
                 self.ppu.mixer_note_stop();
+                // `lag` is 1..8 for an object hanging off the left edge, charged
+                // against the tile before the first (gambatte
+                // sprites/10spritesPrLine_1xpos0: X = 0 leaves that tile
+                // unconsidered).
                 let lag = self.ppu.lx + 8 - self.ppu.sprites[0].x as i32;
                 let idx = 8 - self.ppu.fifo.size as i32 - lag;
                 let tile = self.ppu.fetcher_x as i32 + (if idx < 0 { -1i32 } else { 0i32 });
@@ -241,7 +264,8 @@ impl Gb {
                 let mut slide = 0i32;
                 if self.ppu.obj_tile_fx != tile {
                     self.ppu.obj_tile_fx = tile;
-                    // Pan Docs' X = 0 exception: a flat 11 regardless of SCX.
+                    // Pan Docs' X = 0 exception: a flat 11 regardless of SCX
+                    // (GBMicrotest ppu_spritex_vs_scx).
                     let sub = if self.ppu.sprites[0].x == 0 { 0i32 } else { idx & 7 };
                     pen += max(0i32, (7 - sub) - (OBJ_WAIT_SUB - 1));
                     if OBJ_HEAD_SLIDE != 0 && idx < 0 {
@@ -266,6 +290,11 @@ impl Gb {
                 return;
             }
             // The window start: an equality on the pixel about to be emitted.
+            // gambatte window/arg/late_wy_FFto2_ly2_* pin the dot
+            // (`83 + WX + (SCX & 7)`); a `>=` could not be un-satisfied by a late WY
+            // write. Pre-emit, so WX = 7 fires on the first pixel. Precomputed into
+            // win_lx: a second per-dot branch here costs +1.7%. The restart enters
+            // at counter 0, six dots to the push (Pan Docs' window cost).
             if self.ppu.lx == self.ppu.win_lx && self.ppu.win_start_reaches_pixels() {
                 if !self.ppu.fetching_window {
                     if WIN_EN_HOLD > 0 {
@@ -297,6 +326,9 @@ impl Gb {
                                 self.ppu.lx -= 1;
                             }
                             if self.ppu.win_start_carries() {
+                                // Not revocable: the pixel is emitted and the start
+                                // is owed to the next line (gambatte
+                                // window/on_screen/wxA6_late_we_reenable_*).
                                 if WIN_EN_REVOKE_ANY {
                                     self.ppu.win_defer = 0u8;
                                 }
@@ -341,6 +373,8 @@ impl Gb {
         } else {
             if WIN_EN_REVOKE_ANY {
                 // A revocable window start's dots are counted here (CGB_WIN_EN_DEFER).
+                // All five land in this empty-FIFO arm; a byte test at the top of
+                // fifo_pipeline_dot costs +0.6%.
                 if self.ppu.win_defer > 0u8 {
                     self.ppu.win_defer -= 1;
                     if self.ppu.win_defer == 0u8 && self.ppu.win_revoking {
@@ -373,6 +407,9 @@ impl GbFifoPpu {
         {
             return true;
         }
+        // WIN_TAIL_FETCH: a started window whose restart has not pushed still owes
+        // the fetcher. On the last pixel the devices part (CGB_WIN_TAIL_LAST): the
+        // CGB waits for the fetch, the DMG ends with the pixel.
         if WIN_TAIL_FETCH != 0 && self.fetching_window && self.fetcher_x == 0 {
             if last_px {
                 if self.lx < GB_WIDTH as i32 - 1 {
@@ -396,9 +433,21 @@ impl GbFifoPpu {
         {
             return true;
         }
+        // A DMG line carried from the previous one (DMG_WIN_LAST_PX_CARRY) owes
+        // nothing for its own WX = 166 match: AGE stat-mode-window-dmgC reads the
+        // line as 172 + SCX, the same as WX = 167, and gambatte window/m2int_wxA6_*
+        // [dmg] agree (holding mode 3 for it fails m2int_wxA6_scx3_m3stat_2 [dmg]).
         false
     }
 
+    /// The BG fetcher running out of work, not the last pixel leaving the
+    /// shifter, ends mode 3. In the last m3_lead pixels a pending object (X <= 167
+    /// with LCDC.1 on: gambatte sprites/10spritesPrLine_10xposA6/A7 and
+    /// sprite_late_disable_*) or an unstarted window (WX <= 166: gambatte
+    /// window/m2int_wxA6_*; no `ly >= wy` term, the latch is the WY condition,
+    /// window/arg/late_wy_1toFF_*) holds it open. "The FIFO does not yet hold the
+    /// rest of the line" is deliberately not a term: it re-times mode 3's end on
+    /// ordinary lines.
     #[inline]
     pub fn fetcher_retired(&self) -> bool {
         if !M3_PIPE_LEAD_ANY {
@@ -546,6 +595,17 @@ impl Gb {
         self.tick_shifter();
     }
 
+    /// LCDC.1 low during an object's stall abandons the fetch and drops the
+    /// object (it would re-trigger when the bit returns; gambatte
+    /// sprite_late_enable_spx*); the rest of the penalty, wait half included, is
+    /// refunded to shifter and flag alike: charge = min(W - OBJ_ABORT_LEAD - T,
+    /// P), OBJ_ABORT_LEAD = 2 fitted from both sides by gambatte
+    /// sprites/sprite_late_disable_* and sprite_late_late_disable_*. mealybug
+    /// m3_lcdc_obj_en_change_variant gives the same lead, so OBJ_ABORT_FLAG_HOLD
+    /// is 0. A table of trigger dots holds only for the pipeline phase it was
+    /// taken on. The CGB does not cancel (CGB_OBJ_ABORT = 0): the variant's
+    /// _cgb_c reference keeps the full penalty, though a CGB LCDC.1 latency of 4+
+    /// dots would look the same.
     pub fn fifo_obj_abort(&mut self) {
         self.ppu.fetching_sprite = false;
         self.ppu.obj_penalty = 0;
@@ -562,6 +622,13 @@ impl Gb {
         }
     }
 
+    /// LCDC.1 low on a dot after the stall that still reaches the fetcher at
+    /// W - OBJ_ABORT_LEAD (gambatte sprite_late_late_disable_*, W = T + P):
+    /// refund the dots still owed. obj_abort_last is a sentinel on the idx < 0
+    /// arm, where mealybug m3_lcdc_obj_en_change_variant band 0 wants no refund.
+    /// Only while mode 3 draws: the refund's shifter dots would otherwise write
+    /// past the line, and past the framebuffer after line 143
+    /// (gb_obj_abort_late_test).
     pub fn fifo_obj_abort_late(&mut self) {
         let refund = self.ppu.obj_abort_last + 1 + OBJ_ABORT_LEAD as i32 - self.ppu.cycle_counter;
         self.ppu.obj_abort_last = OBJ_ABORT_LAST_OFF;
@@ -582,6 +649,8 @@ impl Gb {
     }
 
     /// Nim template: the next dot of this line an idle mode has something to do on.
+    /// Once per M-cycle of every memory access: as an out-of-line call it costs
+    /// +1.0%.
     #[inline(always)]
     pub fn fifo_skip_target(&mut self, m: u8) -> i32 {
         if !STAT_M0_LEAD_DOMAIN {
@@ -642,6 +711,9 @@ impl Gb {
         }
     }
 
+    /// The LY 153 -> 0 snapback is an edge the STAT line sees inside line 153
+    /// (daid ppu_scanline_bgp resyncs on it every frame). Inlined into the bus
+    /// path it costs +0.37%.
     #[inline(never)]
     pub fn fifo_line153_edge(&mut self) {
         if self.ppu.ly == 153 {
@@ -669,6 +741,9 @@ impl Gb {
     }
 }
 
+// Can the mode-0 source's lead exceed the retire -> flag hand-off (m3_hold)?
+// Where it fits inside the hold the dot-loop hook compiles out, worth 1.3% of
+// retired instructions.
 pub const M0_LOOKAHEAD_REACHABLE: bool = STAT_DOMAIN_LEAD != 0 || !M3_AHEAD_HOLD || STAT_M0_LEAD_T > 4 * M3_PIPE_AHEAD;
 
 impl Gb {
@@ -758,6 +833,10 @@ impl Gb {
 }
 
 impl GbFifoPpu {
+    /// Measured from m3_retire_lx, not GB_WIDTH: the loop exits on the retire
+    /// dot, so counting from GB_WIDTH never fires for a lead inside
+    /// M3_PIPE_DELAY + M3_END_EARLY. Out of line: a second copy of
+    /// fetch_work_pending in the mode 3 branch is the inline cliff.
     #[inline(never)]
     pub fn fifo_irq_m0_ready(&self, lead: i32) -> bool {
         if self.lx < self.m3_retire_lx() - lead {
@@ -795,7 +874,9 @@ impl Gb {
         if dot >= hi - OBJ_PLANE_GAP - 1 && dot <= hi {
             return true;
         }
-        // No fetch: the head delay, and the head's discarded fetch.
+        // No fetch: the head delay, and the head's discarded fetch (DocBoy's
+        // conflict tests and a reference run land the bytes on all four of its
+        // dots, every row; docs/dev/oracles.md).
         if self.ppu.m3_delay != 0 || !self.ppu.dropped_first_fetch {
             return false;
         }
