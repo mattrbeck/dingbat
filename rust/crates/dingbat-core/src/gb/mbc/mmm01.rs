@@ -2,6 +2,10 @@ use super::*;
 
 // MMM01 (cart types 0x0B-0x0D): powers up with the menu (last 32 KiB) over
 // 0x0000-0x7FFF; once mapped it acts as an MBC1 with write-lock masks.
+// Pan Docs "MMM01". ROM address bits 22-21 are ROM Bank High, 20-19 ROM Bank
+// Mid, 18-14 ROM Bank Low (the MBC1 register); RAM bits 16-15 RAM Bank High,
+// 14-13 RAM Bank Low. Multiplex swaps ROM Bank Mid with RAM Bank Low (as
+// MBC1's large-ROM wiring); no released cartridge uses it.
 
 impl Mbc {
     pub fn mmm01_rom_offset(&self, bank: usize) -> usize {
@@ -32,7 +36,7 @@ impl Mbc {
     }
 
     pub fn mmm01_high_bank(&self) -> usize {
-        // Unmasked bits all zero -> | 1; the register is unchanged.
+        // Unmasked bits all zero -> | 1 (Pan Docs); the register is unchanged.
         let c = self.mmm01_ref();
         let mut low = c.rom_bank_low as usize;
         if (low & !(c.rom_bank_mask as usize) & 0x1F) == 0 {
@@ -74,12 +78,13 @@ impl Mbc {
                 self.rom[self.mmm01_rom_offset(bank) + idx as usize]
             }
             0x4000..=0x7FFF => {
-                // Unmapped: fixed second half of the menu.
+                // Unmapped: fixed second half of the menu. Pan Docs: bit 0 of ROM
+                // Bank Low may reach here ("TO BE VERIFIED").
                 let bank = if self.mmm01_ref().mapped { self.mmm01_high_bank() } else { self.mmm01_menu_bank() + 1 };
                 self.rom[self.mmm01_rom_offset(bank) + mbc_rom_offset(idx)]
             }
             0xA000..=0xBFFF
-                // RAM access while unmapped is unknown; only the enable gates.
+                // RAM access while unmapped is unknown (Pan Docs); only the enable gates.
                 if self.mmm01_ref().ram_enabled && !self.ram.is_empty() => {
                     self.ram[self.mbc_ram_bank_offset(self.mmm01_ram_bank()) + self.mbc_ram_offset(idx)]
                 }
@@ -101,7 +106,8 @@ impl Gb {
                 let c = cart.mmm01();
                 if !c.mapped {
                     c.ram_bank_mask = (val >> 4) & 0x03;
-                    // The mask is taken before the mapping write.
+                    // The mask is taken before the mapping write: whether that write
+                    // honours bits 4-5 is unknown (Pan Docs).
                     if (val & 0x40) != 0 {
                         c.mapped = true;
                     }

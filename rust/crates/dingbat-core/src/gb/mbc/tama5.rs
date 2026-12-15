@@ -4,10 +4,15 @@ use super::*;
 // (https://gbdev.gg8.se/forums/viewtopic.php?id=469). Two addresses mirrored
 // over 0xA000-0xBFFF: 0xA001 register number, 0xA000 one nibble of data.
 // Writing register 7 commits ((6) << 4) | (7) as an address-or-command.
+// "post #N" cites that thread (Pan Docs has no TAMA5 page). One game: Game de
+// Hakken!! Tamagotchi Osutchi to Mesutchi. Chips (post #2): TC8521AM RTC, a
+// TMP47C243M MCU ("TAMA6", undumped; clock, buzzer, 32 bytes of SRAM), the
+// TAMA5 interface. Only A0 is decoded (post #1). Post #1's prose has register
+// 6's read/write polarity backwards; its table is right (post #4).
 
 impl Mbc {
     pub fn tama5_rom_bank(&self) -> usize {
-        // Register 0 drives RA14-17, register 1 RA18: 32 banks.
+        // Register 0 drives RA14-17, register 1 RA18: 32 banks (post #1).
         let c = self.tama5_ref();
         ((c.regs[0] & 0x0F) as usize) | (((c.regs[1] & 0x01) as usize) << 4)
     }
@@ -31,7 +36,8 @@ impl Mbc {
                 self.tama5_set_hours(v);
             }
             0x06 => {
-                // Reads back command 0x44's value into C/D (assumed).
+                // Reads back command 0x44's value into C/D (assumed; no 0x46/0x47
+                // capture published).
                 let m = self.tama5_get_minutes();
                 self.tama5().regs[0x0C] = (m % 10) as u8;
                 self.tama5().regs[0x0D] = (m / 10) as u8;
@@ -97,7 +103,8 @@ impl Mbc {
                 self.tama5_tama6(cmd & 0x1F);
             }
             3 => {
-                // 0x60-0x7F: "Just echoes the address back"; C and D keep the last result.
+                // 0x60-0x7F: "Just echoes the address back" (post #1, unconfirmed
+                // in post #10); C and D keep the last result.
             }
             _ => {
                 // 0x80 and up: the real-time clock
@@ -115,7 +122,7 @@ impl Mbc {
                 if (idx & 1) != 0 {
                     return 0xFFu8;
                 }
-                // Upper four bits undriven: read high.
+                // Upper four bits undriven (0xF1 and 0xA1 both reported): read high.
                 let c = self.tama5_ref();
                 match c.reg_index {
                     0x0A => 0xF1u8, // the chip is awake

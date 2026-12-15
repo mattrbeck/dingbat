@@ -2,11 +2,17 @@ use super::*;
 
 // MBC7 (cart type $22): accelerometer + 93LC56 EEPROM. `ram` holds the EEPROM's
 // 128 words as 256 bytes, word N little-endian at ram[2N] (the .sav layout).
+// Games: Kirby Tilt 'n' Tumble, Command Master. Sources: Pan Docs "MBC7" and
+// Microchip DS21794F (93LC56); bare section numbers below refer to it.
+
+// Pan Docs: centred at $81D0, gravity moves it by roughly $70. Unlatched
+// (before the first latch, after the $55 erase) both axes read $8000.
 
 pub const MBC7_ACCEL_CENTRE: isize = 0x81D0;
 pub const MBC7_ACCEL_PER_G: isize = 0x70;
 pub const MBC7_ACCEL_UNLATCHED: u16 = 0x8000u16;
 
+// Pin bits of register Ax8x (Pan Docs, "Ax8x - EEPROM").
 pub const MBC7_EE_DO: u8 = 0x01u8;
 pub const MBC7_EE_DI: u8 = 0x02u8;
 pub const MBC7_EE_CLK: u8 = 0x40u8;
@@ -15,6 +21,8 @@ pub const MBC7_EE_CS: u8 = 0x80u8;
 pub const MBC7_EE_WORDS: usize = 128;
 pub const MBC7_EE_CMD_DONE: u16 = 1u16 << 10;
 
+// 93LC56 opcodes, datasheet Table 1-3 (x16): the 00 opcode covers four
+// instructions told apart by the top two address bits.
 nim_enum! {
     pub enum EeOp { Ext, Write, Read, Erase }
 }
@@ -22,6 +30,8 @@ nim_enum! {
     pub enum EeExt { Ewds, Wral, Eral, Ewen }
 }
 
+// The self-timed program cycle (up to 6 ms) is counted in polls with CS high,
+// not time. Assumed; any value >= 1 satisfies the games' polling loops.
 pub const MBC7_EE_BUSY_POLLS: isize = 4;
 
 // ---- EEPROM array ----
@@ -205,7 +215,8 @@ impl Mbc {
     }
 
     pub fn ee_port_read(&mut self) -> u8 {
-        // Ax8x read: bit 0 is DO; DI/CLK/CS read back the levels last written.
+        // Ax8x read: bit 0 is DO; DI/CLK/CS read back the levels last written
+        // (assumed: Pan Docs does not say which bits are readable).
         let mut result = if self.ee_do_level() { MBC7_EE_DO } else { 0u8 };
         if self.mbc7_ref().pin_di {
             result |= MBC7_EE_DI;
@@ -243,7 +254,7 @@ impl Mbc {
 // ---- Accelerometer ----
 
 pub fn accel_sample(g: f64) -> u16 {
-    // Clamped to 16 bits.
+    // Clamped to 16 bits (Pan Docs: "Maximum range is unknown").
     let v = (MBC7_ACCEL_CENTRE as f64 + g * MBC7_ACCEL_PER_G as f64).clamp(0.0, 65535.0);
     ((v + 0.5) as isize) as u16
 }
@@ -258,7 +269,7 @@ impl Mbc {
     }
 
     pub fn mbc7_reg_read(&mut self, reg: u16) -> u8 {
-        // Register select = address bits 4-7.
+        // Register select = address bits 4-7 (Pan Docs, "A000-AFFF - RAM Registers").
         match reg {
             0x2 => (self.mbc7_ref().x_sample & 0xFF) as u8,
             0x3 => (self.mbc7_ref().x_sample >> 8) as u8,
@@ -297,6 +308,8 @@ impl Mbc {
 
     // ---- Mapper interface ----
 
+    /// Pan Docs: "Must be enabled via 0000 and 4000 region writes ...
+    /// otherwise reads read $FF and writes do nothing".
     #[inline]
     pub fn mbc7_registers_enabled(&self) -> bool {
         self.mbc7_ref().ram_enabled && self.mbc7_ref().ram_enable2
@@ -331,6 +344,7 @@ impl Gb {
                 cart.mbc7().ram_enabled = enabling;
             }
             0x2000..=0x3FFF => {
+                // Seven bank bits, as MBC5; bank 0 is bank 0 (unconfirmed in Pan Docs).
                 cart.mbc7().rom_bank_num = val & 0x7F;
             }
             0x4000..=0x5FFF => {

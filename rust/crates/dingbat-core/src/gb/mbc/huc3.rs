@@ -2,7 +2,10 @@ use super::*;
 
 // HuC3: MBC5-shaped banking; the low nibble written to 0x0000-0x1FFF picks
 // what 0xA000-0xBFFF decodes to (RAM, MCU mailbox, semaphore, IR). Register
-// map and clock: gb.rs.
+// map and clock: gb.rs. Sources: Pan Docs "HuC-3" and the hardware thread it
+// cites (https://gbdev.gg8.se/forums/viewtopic.php?id=744). Commands run as
+// soon as the semaphore clears and report ready at once (games poll); the
+// piezo tone generator is not modelled.
 
 impl Mbc {
     pub fn huc3_exec_extended(&mut self, arg: u8) {
@@ -76,6 +79,8 @@ impl Mbc {
         let c = self.huc3_ref();
         match c.mode {
             0x0C => 0x80u8 | (c.mailbox & 0x70) | (c.response & 0x0F),
+            // Bit 0 is the semaphore (set = ready); bits 6-2 are the mailbox
+            // showing through (endrift, on hardware). D7 floats high.
             0x0D => 0x80u8 | (c.mailbox & 0x7C) | 1u8,
             0x0E => 0xC0u8, // IR, as HuC1
             0x00 | 0x0A if !self.ram.is_empty() => {

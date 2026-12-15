@@ -44,7 +44,8 @@ impl Gb {
         let cart = &mut self.cartridge;
         match idx {
             0x0000..=0x1FFF => {
-                // Low nibble decides (Pan Docs, MBC5).
+                // Low nibble decides (Pan Docs, MBC5: any value whose bottom 4
+                // bits equal $A enables RAM).
                 let enabling = (val & 0x0F) == 0x0A;
                 if cart.mbc5_of().ram_enabled && !enabling {
                     cart.mbc_save();

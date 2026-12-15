@@ -21,6 +21,9 @@ impl core::ops::DerefMut for Mbc5Rumble {
     }
 }
 
+/// Does the header with its $0100 entry at `base` carry the boot logo, compared
+/// against the cart's own? Weaker than a checksum on purpose: an older mooneye
+/// multicart_rom_8Mb has only the logo in its extra quarters.
 pub fn header_logo_ok(rom: &[u8], base: usize) -> bool {
     if base + 0x34 > rom.len() {
         return false;
@@ -33,6 +36,8 @@ pub fn header_logo_ok(rom: &[u8], base: usize) -> bool {
     true
 }
 
+/// MBC1M (Pan Docs): 8 Mbit, no header flag, so count logos at the 256 KiB
+/// quarters (>= 3 of 4).
 pub fn is_mbc1_multicart(rom: &[u8]) -> bool {
     if rom.len() != 0x100000 {
         return false;
@@ -87,7 +92,11 @@ impl Gb {
 }
 
 impl Mbc {
-    // Flat-ROM window cache: see mbc.nim. None keeps the dispatcher.
+    // Flat-ROM window cache: byte offsets of the 0x0000 and 0x4000 windows, or
+    // None to keep the dispatcher. Resynced only where the map can change: a
+    // cart write below 0x8000 (memory.rs), construction, and a state load
+    // (savestate.rs), which bypasses the register writes. TAMA5 opts out
+    // because its banks move on 0xA000-0xBFFF writes.
     pub fn mbc_rom_map(&self) -> Option<(usize, usize)> {
         Some(match self.kind {
             MbcKind::Rom => self.rom_rom_map(),
@@ -186,7 +195,8 @@ pub fn load_cartridge(rom_path: &str) -> std::io::Result<Mbc> {
     load_cartridge_bytes(raw, rom_path)
 }
 
-/// ROMs are a power of two >= 32 KiB, padded with $FF (open bus).
+/// ROMs are a power of two >= 32 KiB (Pan Docs $0148), padded with $FF (open
+/// bus): a jump past the end meets RST $38.
 fn rom_alloc(len: usize) -> usize {
     len.next_power_of_two().max(0x8000)
 }
@@ -207,7 +217,8 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
     rom.resize(size, 0xFF);
     rom.shrink_to(size);
 
-    // MMM01: the real header sits with the menu in the last 32 KiB.
+    // MMM01: the real header sits with the menu in the last 32 KiB (Pan Docs).
+    // Dumps disagree on which end holds the menu, so both orders are recognised.
     let mut cart_type = rom[0x0147];
     let mut hdr_base: usize = 0;
     let mut mmm01_rotate: usize = 0;
@@ -272,7 +283,8 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Mbc5Rumble(c));
         }
         0x20 => {
-            // MBC6 RAM: eight 4 KiB banks. Flash powers up erased (all ones).
+            // MBC6 RAM: eight 4 KiB banks (Pan Docs), which the header cannot
+            // express. Flash powers up erased (all ones).
             let mut c = Mbc6 { flash: vec![0u8; 0x100000], flash_hidden: vec![0u8; 0x100], ..Default::default() };
             for i in 0..c.flash.len() {
                 c.flash[i] = 0xFF;
@@ -283,7 +295,8 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
             cart = new_mbc(rom, vec![0u8; 0x8000], &sav_path, has_battery, MbcKind::Mbc6(c));
         }
         0x22 => {
-            // MBC7: the save is the 256-byte EEPROM; power-on must be 0xFF.
+            // MBC7: the save is the 256-byte EEPROM; power-on must be 0xFF
+            // (erased reads all ones and the games test for it).
             let c = Mbc7 {
                 x_sample: 0x8000,
                 y_sample: 0x8000,

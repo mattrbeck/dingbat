@@ -2,6 +2,10 @@ use super::*;
 
 // MBC6 (cart type 0x20): two 8 KiB ROM/flash windows (0x4000, 0x6000), two
 // 4 KiB RAM windows (0xA000, 0xB000), 8 Mbit Macronix flash (JEDEC commands).
+// One game: Net de Get - Minigame @ 100. From Pan Docs "MBC6" and, for the
+// flash, the Nintendo Power GB Memory docs
+// (https://iceboy.a-singer.de/doc/np_gb_memory.html; same chip but part
+// number). Untested against the real game.
 
 pub const MBC6_FLASH_LEN: usize = 0x100000; // 8 Mbit
 pub const MBC6_HIDDEN_LEN: usize = 0x100;
@@ -38,7 +42,7 @@ impl Mbc {
         }
         match c.flash_read_mode {
             MBC6_READ_ID => {
-                // JEDEC ID: C2 = Macronix, 81 = MX29F008TC.
+                // JEDEC ID (Pan Docs): C2 = Macronix, 81 = MX29F008TC.
                 if (offset & 1) == 0 { 0xC2u8 } else { 0x81u8 }
             }
             MBC6_READ_STATUS => c.flash_status,
@@ -64,7 +68,8 @@ impl Mbc {
     }
 
     pub fn mbc6_flash_command(&mut self, offset: usize, val: u8) {
-        // Unlock addresses are flash offsets 0x5555 and 0x2AAA.
+        // Unlock addresses are flash offsets 0x5555 and 0x2AAA: Pan Docs'
+        // "2:Y555 / 1:XAAA" with bank and window offset folded together.
         if val == 0xF0 {
             // Exits any command, from any address, at any point.
             let c = self.mbc6();

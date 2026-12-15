@@ -39,7 +39,9 @@ impl Gb {
 impl Mbc {
     #[inline]
     pub fn mbc3_ram_bank_top(&self) -> u8 {
-        // MBC30 has one more RAM address line, banks 0-7.
+        // MBC30 has one more RAM address line, banks 0-7 (Pan Docs, cartridge
+        // header; JP Pokemon Crystal). Plain MBC3 keeps 0-3, else open bus
+        // (CasualPokePlayer rtc-invalid-banks).
         if self.ram.len() >= 0x2000 * 8 { 0x07u8 } else { 0x03u8 }
     }
 
@@ -102,11 +104,13 @@ impl Gb {
                 }
             }
             0x4000..=0x5FFF => {
-                // RAMB is four bits wide: values >= $10 alias.
+                // RAMB is four bits wide: values >= $10 alias, and banks 04-07 /
+                // 0D-0F read open bus (CasualPokePlayer rtc-invalid-banks capture).
                 self.cartridge.mbc3().ram_bank_num = val & 0x0F;
             }
             0x6000..=0x7FFF => {
-                // Latch: ANY write latches.
+                // Latch: ANY write latches, not just Pan Docs' "$00 then $01": a
+                // bit-0 edge rule fails CasualPokePlayer latch-rtc-test (hardware capture).
                 if self.cartridge.mbc3().has_rtc {
                     let c = self.cartridge.mbc3();
                     c.rtc_latched = c.rtc_live;

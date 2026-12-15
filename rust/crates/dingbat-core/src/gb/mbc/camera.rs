@@ -3,7 +3,9 @@ use super::*;
 // Game Boy Camera / Pocket Camera (cart type 0xFC): MAC-GBD mapper + M64282FP
 // sensor. RAM bank bit 4 maps the register file over 0xA000-0xBFFF. Reads, and
 // register writes, ignore the 0x0A enable; during a capture the RAM window
-// reads 0x00 and ignores writes.
+// reads 0x00 and ignores writes. Pan Docs, "Game Boy Camera" (Antonio Nino
+// Diaz's reverse engineering, https://github.com/AntonioND/gbcam-rev-engineer);
+// the capture pipeline follows that page's CC0 sample code.
 
 pub const CAM_SENSOR_W: usize = 128;
 pub const CAM_SENSOR_EXTRA: usize = 8; // rows the MAC-GBD discards
@@ -160,7 +162,9 @@ impl Mbc {
                         let mw = buf[i.saturating_sub(1)][j];
                         let me = buf[core::cmp::min(i + 1, CAM_SENSOR_W - 1)][j];
                         let px = buf[i][j];
-                        // 0..255 on a signed buffer, as the Pan Docs sample.
+                        // 0..255 on a signed buffer, as the Pan Docs sample (the
+                        // 2-D case uses -128..127). The Camera ROM uses 2-D, so no
+                        // title settles it.
                         tmp[i][j] = ((px as f64 + (2 * px - mw - me) as f64 * alpha) as isize).clamp(0, 255);
                     }
                 }
@@ -205,7 +209,7 @@ impl Mbc {
                 }
             }
             0x1 => {
-                // Pan Docs: "always the same color."
+                // Pan Docs: "In my GB Camera cartridge this is always the same color."
                 for i in 0..CAM_SENSOR_W {
                     for j in 0..CAM_SENSOR_H {
                         buf[i][j] = 0;
@@ -256,7 +260,8 @@ impl Mbc {
 impl Gb {
     pub fn camera_schedule(&mut self) {
         self.scheduler.clear(EventType::CameraDone);
-        // Raw scheduler cycles, not schedule_gb: the cart clocks from PHI.
+        // Raw scheduler cycles, not schedule_gb: the cart clocks from PHI, which
+        // doubles in double speed (Pan Docs: exposure values "should be doubled").
         let n = self.cartridge.camera().capture_cycles_left;
         self.scheduler.schedule(n, EventType::CameraDone);
     }
@@ -290,7 +295,7 @@ impl Gb {
                 // else: resuming a stopped capture with the old parameters.
                 self.camera_schedule();
             } else if (v & 1) == 0 && was_busy {
-                // Stop. The partial image hardware leaves is not modelled.
+                // Stop (Pan Docs). The partial image hardware leaves is not modelled.
                 let s = &self.scheduler;
                 let mut remaining = self.cartridge.camera().capture_cycles_left;
                 for ev in s.events() {

@@ -1,7 +1,8 @@
 use super::*;
 
 // MBC1M multicarts: BANK1 bit 4 is not wired and BANK2 drives address lines
-// 18-19 (shift 4, not 5).
+// 18-19 (shift 4, not 5). BANK1 is still 5 bits with the full-register zero
+// check, so $10 stays $10 (wired bank 0).
 
 impl Mbc {
     pub fn mbc1_lo_bank(&self) -> usize {

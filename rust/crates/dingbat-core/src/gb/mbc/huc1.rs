@@ -1,7 +1,10 @@
 use super::*;
 
 // HuC1: no RAM enable; 0x0000-0x1FFF selects RAM or the IR transceiver at
-// 0xA000. Bank registers are unmasked.
+// 0xA000 (0x0E the IR transceiver, anything else RAM); gating RAM like MBC1
+// leaves save RAM reading 0xFF. Pan Docs "HuC1" and jrra's teardown
+// (https://jrra.zone/blog/huc1.html). Bank registers are unmasked: Pan Docs
+// gives only minimum widths.
 
 impl Mbc {
     pub fn huc1_rom_map(&self) -> (usize, usize) {
