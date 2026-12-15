@@ -18,7 +18,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case)]
-#![allow(unused_imports, unused_variables, unused_mut, unused_assignments, dead_code, unused_parens)]
 
 pub use std::collections::HashMap;
 pub use std::fs::File;
@@ -49,8 +48,8 @@ pub use dingbat_desktop::controller_widget::*;
 pub use dingbat_desktop::file_explorer::*;
 pub use dingbat_desktop::game_load::*;
 pub use dingbat_desktop::game_lock::*;
-pub use dingbat_desktop::gb_debug::*;
-pub use dingbat_desktop::gba_debug::*;
+pub use dingbat_desktop::gb_debug::{GbDebug, any_window_open, new_gb_debug};
+pub use dingbat_desktop::gba_debug::{GbaDebug, new_gba_debug};
 #[cfg(feature = "gui_driver")]
 pub use dingbat_desktop::gui_driver::*;
 pub use dingbat_desktop::held_input::*;
@@ -188,6 +187,9 @@ pub use app_netlink::*;
 pub use app_online::*;
 pub use app_render::*;
 pub use app_ui::*;
+// The app's own, over the library's same-named ones (called qualified)
+pub use app_input::apply_trigger;
+pub use app_load::state_identity;
 
 pub const VERSION: &str = "0.1.0";
 pub const GBA_W: isize = 240;
@@ -953,12 +955,13 @@ fn main() {
     // use getWindowSizeInPixels. Windows and X11 windows are already in pixels (SDL 3
     // is per-monitor DPI aware), so the flag does nothing there; the display
     // scale becomes the UI scale (display_ui_scale), applied before showing.
-    let mut hidden = false;
     #[cfg(feature = "gui_driver")]
-    {
+    let hidden = {
         driver_init();
-        hidden = driver_enabled();
-    }
+        driver_enabled()
+    };
+    #[cfg(not(feature = "gui_driver"))]
+    let hidden = false;
     let window = create_window(
         "dingbat",
         (GBA_W * cfg.frame_size) as i32,
@@ -987,11 +990,7 @@ fn main() {
     }
 
     // Reading the back buffer is set up front (a Metal layer must allow it)
-    let mut readable = app.capture_after >= 0;
-    #[cfg(feature = "gui_driver")]
-    {
-        readable = true;
-    }
+    let readable = app.capture_after >= 0 || cfg!(feature = "gui_driver");
     if !pr::init(&window, readable) {
         std::process::exit(1);
     }
