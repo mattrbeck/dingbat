@@ -254,8 +254,9 @@ pub const WIFI_SKIP: &[&str] =
 pub const SLOT2_SKIP: &[&str] = &["rom", "dirty"];
 pub const NO_SKIP: &[&str] = &[];
 // Fields added to the payload since states were first kept, oldest first,
-// with their type as the layout names it (savestate.nim says when one
-// belongs here).
+// with their type as the layout names it. Only a plain field whose boot value
+// is right at any moment belongs here: an older state loads with it left at
+// the loading machine's value (docs/nds/savestate.md "Compatibility").
 pub const ADDED_FIELDS: &[(&str, &str)] = &[
     ("wifiwaitcnt", "uint16"), // ARM7 WIFIWAITCNT (bus7.nim): boot leaves 0030h, as games keep it
 ];
@@ -527,7 +528,8 @@ impl<'a> Io<'a> {
     }
 
     /// The payload's Saver: an empty buffer with room for `cap` bytes.
-    /// Nim's buffer is uninitialised; every byte below `pos` is written.
+    /// Not zeroed: every byte below `pos` is written, and clearing 8 MB first
+    /// was a quarter of a payload's instructions.
     pub fn saver_cap(cap: usize) -> Io<'static> {
         Io::new(IoMode::Saver, &[], Vec::with_capacity(cap))
     }
@@ -1268,7 +1270,9 @@ impl<'a> Io<'a> {
 }
 
 // Aligned payloads (`state_payload(aligned = true)`: the rewind ring's, in
-// memory only): savestate.nim explains the rooms.
+// memory only): docs/nds/savestate.md "Rewind's aligned payloads" explains the
+// rooms. ROOM_PAD_MAX: a seq that once ran long (a GX FIFO piled up behind a
+// swap) does not pad every payload after it.
 
 pub const ROOM_STEP: isize = 64;
 pub const ROOM_PAD_MAX: isize = 1 << 20;
@@ -2702,7 +2706,8 @@ impl Nds {
     }
 
     /// A payload this machine took itself (a rewind ring's, run-ahead's
-    /// snapshot), applied without a backup walk first. False (the machine
+    /// snapshot), applied without a backup walk first (half the cost: the
+    /// backup is for a refusal a payload of this build and game never meets). False (the machine
     /// part-applied) only if it is refused anyway. `as_new` = false keeps the
     /// save chips' dirty flags and HD 3D's history.
     pub fn load_own_payload(&mut self, payload: &[u8], as_new: bool) -> bool {
