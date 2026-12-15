@@ -61,8 +61,9 @@ runtime, plus the usual wrong-element/wrong-argument slips.
 
 Two declaration files back it:
 
-- `web/types/em.d.ts` — **generated** from the `{.exportc.}` procs in
-  `src/dingbat_wasm.nim`. Regenerate after changing wasm exports:
+- `web/types/em.d.ts` — **generated** from the `extern "C"` functions of
+  `rust/crates/dingbat-em/src/lib.rs` that `rust/web-em/em.exports` lists.
+  Regenerate after changing wasm exports:
   `node web/types/gen-emdts.mjs` (CI runs `--check` and fails if it's stale).
 - `web/types/globals.d.ts` — hand-written cross-file contracts. Rule: any new
   cross-file global (a `window.<name> = ...` consumed by another file, a UMD
@@ -83,7 +84,7 @@ picture can be checked across devices. Actions go through the visible UI;
 
 ```
 cd web && npm ci && npx playwright install chromium webkit
-nim c -d:emscripten src/dingbat_wasm.nim       # from the repo root: em.js/em.wasm
+rust/web-em/build.sh                           # from the repo root: em.js/em.wasm
 node --test e2e/*.e2e.mjs                      # from web/
 ```
 

@@ -1,13 +1,14 @@
 // GENERATED FILE — do not edit by hand.
 // Produced by: node web/types/gen-emdts.mjs
-// Source of truth: src/dingbat_wasm.nim ({.exportc.} procs).
+// Source of truth: rust/crates/dingbat-em/src/lib.rs, the functions
+// rust/web-em/em.exports lists.
 // CI runs `node web/types/gen-emdts.mjs --check` to keep this in sync.
 
 /**
  * The emscripten Module object for the non-modularized em.js build.
  * Wasm exports appear as optional `_name` members: they exist only after the
  * runtime has initialized, which is why the app code guards on them.
- * All boundary values are numbers (pointers/ints/floats); cstring parameters
+ * All boundary values are numbers (pointers/ints/floats); string parameters
  * are char pointers when called directly — use ccall to pass JS strings.
  */
 interface EmscriptenModule {
@@ -32,7 +33,7 @@ interface EmscriptenModule {
   _malloc?(size: number): number;
   _free?(ptr: number): void;
 
-  // --- wasm exports generated from src/dingbat_wasm.nim ---
+  // --- wasm exports generated from rust/crates/dingbat-em/src/lib.rs ---
   _netlink_set_speculative?(on: number): void;
   _wasm_color_lut_ptr?(): number;
   _wasm_set_color_correction?(on: number): void;

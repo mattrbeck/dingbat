@@ -1,94 +1,97 @@
 #!/usr/bin/env node
 // Generates web/types/em.d.ts — ambient type declarations for the wasm/JS
-// boundary — by parsing `{.exportc.}` proc signatures out of
-// src/dingbat_wasm.nim. Emscripten exposes each exported proc on the global
-// `Module` object as `_<name>`; every parameter and return type at that
-// boundary is a 32-bit integer / pointer / float scalar, i.e. `number` on the
-// JS side (cstring args are char pointers when called directly; use
-// Module.ccall to pass JS strings).
+// boundary — from the `pub extern "C" fn`s of rust/crates/dingbat-em/src/lib.rs
+// that rust/web-em/em.exports lists (what em.js wires onto Module).
+// Emscripten exposes each as `Module._<name>`; every parameter and return
+// type at that boundary is a 32-bit integer / pointer / float scalar, i.e.
+// `number` on the JS side (char pointers too: use Module.ccall to pass JS
+// strings).
 //
 // Usage:
 //   node web/types/gen-emdts.mjs           # rewrite web/types/em.d.ts
 //   node web/types/gen-emdts.mjs --check   # exit 1 if em.d.ts is stale
 //
-// No dependencies; deterministic output (declarations are emitted in source
-// order of dingbat_wasm.nim).
+// No dependencies; deterministic output (declarations in lib.rs order).
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const nimPath = join(here, "..", "..", "src", "dingbat_wasm.nim");
+const repo = join(here, "..", "..");
+const libPath = join(repo, "rust", "crates", "dingbat-em", "src", "lib.rs");
+const exportsPath = join(repo, "rust", "web-em", "em.exports");
 const outPath = join(here, "em.d.ts");
 
-const nim = readFileSync(nimPath, "utf8");
+const lib = readFileSync(libPath, "utf8");
+// The header declares the runtime's own (_malloc, _free); _main is em.js's.
+const listed = new Set(readFileSync(exportsPath, "utf8").split(/\s+/).filter(Boolean));
+const skipped = new Set(["_main", "_malloc", "_free"]);
 
-// Nim scalar type -> JS-boundary type. Everything crossing the wasm ABI is a
+// Rust scalar type -> JS-boundary type. Everything crossing the wasm ABI is a
 // number (pointers included). Unknown types are an error so new signatures
 // get reviewed rather than silently mistyped.
 const TYPE_MAP = {
-  cint: "number",
-  int32: "number",
-  uint32: "number",
-  cdouble: "number",
-  float32: "number",
-  pointer: "number",
-  cstring: "number",
+  c_int: "number",
+  c_uint: "number",
+  i32: "number",
+  u32: "number",
+  usize: "number",
+  f32: "number",
+  f64: "number",
 };
 
-function mapType(nimType, ctx) {
-  const t = TYPE_MAP[nimType.trim()];
-  if (!t) {
-    console.error(`gen-emdts: unmapped Nim type "${nimType}" in ${ctx}`);
+function mapType(rustType, ctx) {
+  const t = rustType.replace(/\s+/g, " ").trim();
+  if (/^\*(mut|const) /.test(t)) return "number";
+  const js = TYPE_MAP[t];
+  if (!js) {
+    console.error(`gen-emdts: unmapped Rust type "${t}" in ${ctx}`);
     process.exit(2);
   }
-  return t;
+  return js;
 }
 
-// Match `proc name(params) [: ret] {.exportc.}` — params may span lines but
-// contain no nested parentheses in this codebase.
-const procRe =
-  /proc\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?::\s*([A-Za-z_][A-Za-z0-9_]*))?\s*\{\.exportc\.\}/g;
+// `pub [unsafe] extern "C" fn name(params) [-> ret] {`: params may span
+// lines but hold no parentheses.
+const fnRe = /pub\s+(?:unsafe\s+)?extern\s+"C"\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:->\s*([^{]+?))?\s*\{/g;
 
 const decls = [];
+const found = new Set();
 let m;
-while ((m = procRe.exec(nim)) !== null) {
+while ((m = fnRe.exec(lib)) !== null) {
   const [, name, rawParams, rawRet] = m;
-  const params = [];
-  const paramSrc = rawParams.replace(/\s+/g, " ").trim();
-  if (paramSrc.length > 0) {
-    for (const group of paramSrc.split(";")) {
-      const [namesPart, typePart] = group.split(":");
-      if (typePart === undefined) {
-        console.error(`gen-emdts: cannot parse params of proc ${name}`);
-        process.exit(2);
-      }
-      const jsType = mapType(typePart, `proc ${name}`);
-      for (const p of namesPart.split(",")) {
-        params.push(`${p.trim()}: ${jsType}`);
-      }
+  if (!listed.has("_" + name) || skipped.has("_" + name)) continue;
+  found.add("_" + name);
+  const params = rawParams.split(",").map((p) => p.trim()).filter(Boolean).map((p) => {
+    const i = p.indexOf(":");
+    if (i < 0) {
+      console.error(`gen-emdts: cannot parse params of fn ${name}`);
+      process.exit(2);
     }
-  }
-  const ret = rawRet ? mapType(rawRet, `proc ${name} return`) : "void";
+    return `${p.slice(0, i).trim().replace(/^_/, "")}: ${mapType(p.slice(i + 1), `fn ${name}`)}`;
+  });
+  const ret = rawRet ? mapType(rawRet, `fn ${name} return`) : "void";
   decls.push(`  _${name}?(${params.join(", ")}): ${ret};`);
 }
 
-if (decls.length === 0) {
-  console.error("gen-emdts: found no {.exportc.} procs — wrong source path?");
+const missing = [...listed].filter((n) => !skipped.has(n) && !found.has(n));
+if (missing.length) {
+  console.error(`gen-emdts: em.exports lists ${missing.join(", ")}, which lib.rs does not define`);
   process.exit(2);
 }
 
 const header = `// GENERATED FILE — do not edit by hand.
 // Produced by: node web/types/gen-emdts.mjs
-// Source of truth: src/dingbat_wasm.nim ({.exportc.} procs).
+// Source of truth: rust/crates/dingbat-em/src/lib.rs, the functions
+// rust/web-em/em.exports lists.
 // CI runs \`node web/types/gen-emdts.mjs --check\` to keep this in sync.
 
 /**
  * The emscripten Module object for the non-modularized em.js build.
  * Wasm exports appear as optional \`_name\` members: they exist only after the
  * runtime has initialized, which is why the app code guards on them.
- * All boundary values are numbers (pointers/ints/floats); cstring parameters
+ * All boundary values are numbers (pointers/ints/floats); string parameters
  * are char pointers when called directly — use ccall to pass JS strings.
  */
 interface EmscriptenModule {
@@ -113,7 +116,7 @@ interface EmscriptenModule {
   _malloc?(size: number): number;
   _free?(ptr: number): void;
 
-  // --- wasm exports generated from src/dingbat_wasm.nim ---
+  // --- wasm exports generated from rust/crates/dingbat-em/src/lib.rs ---
 `;
 
 const footer = `}
@@ -143,7 +146,7 @@ if (process.argv.includes("--check")) {
   }
   if (current !== output) {
     console.error(
-      "gen-emdts: web/types/em.d.ts is stale (dingbat_wasm.nim exports changed) — run: node web/types/gen-emdts.mjs"
+      "gen-emdts: web/types/em.d.ts is stale (the core's exports changed) — run: node web/types/gen-emdts.mjs"
     );
     process.exit(1);
   }

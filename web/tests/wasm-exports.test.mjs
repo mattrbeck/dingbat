@@ -9,12 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const read = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
 
-const exported = () => {
-  const nims = read("../../src/dingbat_wasm.nims");
-  const m = nims.match(/EXPORTED_FUNCTIONS=([^\s"]+)/);
-  assert.ok(m, "EXPORTED_FUNCTIONS not found in src/dingbat_wasm.nims");
-  return new Set(m[1].split(","));
-};
+// rust/web-em/build.sh links em.js with this list as EXPORTED_FUNCTIONS.
+const exported = () => new Set(read("../../rust/web-em/em.exports").split(/\s+/).filter(Boolean));
 
 // Module.ccall / cwrap take bare names, but nothing uses them for clip or
 // rewind, so an identifier scan is the whole surface.
@@ -63,7 +59,7 @@ test("the clip API is exported in full", () => {
 test("the built em.js wires the clip API onto Module", (t) => {
   const emPath = fileURLToPath(new URL("../em.js", import.meta.url));
   if (!existsSync(emPath)) {
-    t.skip("web/em.js not built here (run `nimble wasm`)");
+    t.skip("web/em.js not built here (run rust/web-em/build.sh)");
     return;
   }
   const em = readFileSync(emPath, "utf8");
@@ -83,4 +79,17 @@ test("every DS export that returns a pointer is read unsigned", () => {
   const listed = new Set([...list[1].matchAll(/"(_\w+)"/g)].map((m) => m[1]));
   assert.deepEqual(ptrs.filter((n) => !listed.has(n)), []);
   assert.ok(listed.has("_malloc"));
+});
+
+// The same for the DS core (nds/nds.js, rust/web-em/nds.exports): every
+// _nds_* the page names is exported.
+test("every DS export the page calls is in the DS core's EXPORTED_FUNCTIONS", () => {
+  const exp = new Set(read("../../rust/web-em/nds.exports").split(/\s+/).filter(Boolean));
+  const missing = [];
+  for (const file of ["index.js", "nds/ndsutil.js", "nds/ndsaudio.js"]) {
+    for (const m of read("../" + file).matchAll(/\b(_nds_[a-z0-9_]+)\b/g)) {
+      if (!exp.has(m[1])) missing.push(`${file} ${m[1]}`);
+    }
+  }
+  assert.deepEqual([...new Set(missing)], []);
 });
