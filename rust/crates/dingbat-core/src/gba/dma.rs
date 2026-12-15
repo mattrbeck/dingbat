@@ -12,18 +12,36 @@
 
 use super::*;
 
+// Off: with IMM_FETCH_WAIT, alyosha DMA_pause_timing_mid_1/_mid_2 pass with
+// preemption between transfers and fail with it after the read.
 knob!(DMA_PREEMPT_AFTER_READ: bool = false);
 knob!(DMA_STALL_FROM_CPU_STOP: bool = true);
+// AGB SP, payloads/dmairq.s (DMA3, 1-64 words): the end IRQ is recognised
+// IRQ_SYNC_DELAY after the burst lets go of the bus, even with CPU internal
+// cycles under it.
 knob!(DMA_IRQ_FROM_BUS_END: bool = true);
+// AGB SP, payloads/dmairqv.s (DMA1/2, every phase): a sound-FIFO burst's IRQ
+// is one cycle sooner than an immediate burst's (docs/dev/hwprobe-questions.md).
 knob!(FIFO_IRQ_CREDIT: isize = 1);
+// The read after the last unit of a 128 KiB gamepak block is N, by the burst's
+// own source address: incrementing pays at each block start (GBATEK WAITCNT),
+// fixed on every transfer, decrementing once (alyosha DMA/readme.txt). Pinned
+// by alyosha DMA_ROM_Fixed and nba-emu hw-test bus/128kb-boundary.
 knob!(DMA_ROM_BOUNDARY: bool = true);
 knob!(DMA_START_DELAY: isize = if IMM_IDLE_GRANT { 2 } else { 3 });
+// GBATEK "DMA Transfers": immediate starts on the enable bit's 0 -> 1 edge.
+// Famicom Mini Xevious restarts its sound DMA through CNT_H 0x0400 then 0xB200;
+// arming on the switch ran DMA1 past its buffer (playtest-bugs.md §97, §99).
 knob!(IMM_NEEDS_EDGE: bool = true);
+// AGB SP, payloads/hdmalag.s: bursts of 1.1-3.5 lines start only on H-blanks.
+// Latched, bursts longer than a line never let the CPU run (state soak seed
+// 0xA903).
 knob!(HDMA_DROP_BUSY: bool = true);
 
 pub const DMA_SRC_MASK: [u32; 4] = [0x07FFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32];
 // DAD keeps 28 bits on every channel; channels 0-2 DROP gamepak-bus
-// destinations at transfer time (run_channel).
+// destinations at transfer time (run_channel); 27-bit masking would land them
+// in VRAM (mGBA suite Memory/DMA ±SRAM rows).
 pub const DMA_DST_MASK: [u32; 4] = [0x0FFFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32, 0x0FFFFFFFu32];
 pub const DMA_LEN_MASK: [u16; 4] = [0x3FFFu16, 0x3FFFu16, 0x3FFFu16, 0xFFFFu16];
 
@@ -112,7 +130,8 @@ impl Gba {
                 // dmacnt_h
                 let enabled = self.dma.dmacnt_h[channel].enable();
                 // Byte stores to CNT_H: an upper-byte store also copies its bit 7 into
-                // the low byte's bit 7; a low-byte store drops bit 7.
+                // the low byte's bit 7; a low-byte store drops bit 7. AGB SP, gbaedge
+                // DMAEDGE/IOBYTE on DMA3 (docs/dev/hwprobe-results-agb.md).
                 if self.bus.byte_io_write {
                     if (io_addr & 1) == 1 {
                         let lo = read(self.dma.dmacnt_h[channel], 0);
@@ -136,14 +155,15 @@ impl Gba {
                     }
                 }
                 if self.dma.dmacnt_h[channel].enable() && !enabled {
-                    // Addresses are force-aligned to the transfer size.
+                    // Addresses are force-aligned to the transfer size (GBATEK).
                     let align = if self.dma.dmacnt_h[channel].xfer_type() != 0 { !3u32 } else { !1u32 };
                     self.dma.src[channel] = self.dma.dmasad[channel] & align;
                     self.dma.dst[channel] = self.dma.dmadad[channel] & align;
                     self.dma.count[channel] = self.dma.dmacnt_l[channel];
                     if self.dma.dmacnt_h[channel].start_timing() == 0 {
                         // Immediate: requests the bus DMA_START_DELAY cycles after the
-                        // enable write. Each channel requests at its own imm_due.
+                        // enable write; the CPU runs to the third cycle unless idle
+                        // (mGBA suite "Trivial DMA"). Each channel requests at its own imm_due.
                         let due = self.bus_now() + DMA_START_DELAY as CycleCount;
                         self.dma.imm_due[channel] = due;
                         if IMM_IDLE_GRANT {
@@ -167,7 +187,8 @@ impl Gba {
         }
     }
 
-    /// Requests the armed immediate channels whose DMA_START_DELAY is up.
+    /// Requests the armed immediate channels whose DMA_START_DELAY is up; one
+    /// armed later waits for its own (AGB SP, payloads/tmrdma.s).
     /// `reschedule`: the caller cleared the pending EventType::Dma events. Nim default:
     /// `reschedule = false`.
     pub fn request_immediate(&mut self, reschedule: bool) {
@@ -243,7 +264,8 @@ impl Gba {
 
     /// DMA_PENDING_CHAIN: at the end of `channel`'s burst, whether run_pending
     /// grants next another request that was already latched when this burst
-    /// was granted.
+    /// was granted. Not one that arrived during the burst: unmeasured, and it
+    /// moved Pokemon Mystery Dungeon's quiz (official BIOS).
     pub fn grant_follows(&self, channel: usize) -> bool {
         let mut p = self.dma.pending & self.dma.pending_at_grant & !(1u8 << channel);
         while p != 0 {
@@ -309,7 +331,9 @@ impl Gba {
         }
     }
 
-    /// DMA3 special timing = video capture.
+    /// DMA3 special timing = video capture: VCOUNT 2..161 of the frame whose
+    /// line 2 found it armed; enable clears at 162 (AGB SP, gbaedge CAPDMA,
+    /// docs/dev/hwprobe-results-agb.md; AGS aging cartridge pins the cadence).
     pub fn trigger_video_capture(&mut self, vcount: u16) {
         if self.dma.dmacnt_h[3].enable() && self.dma.dmacnt_h[3].start_timing() == 3 {
             if vcount == 2 {
@@ -317,7 +341,8 @@ impl Gba {
             }
             if self.dma.video_active {
                 if vcount >= 2 && vcount < 162 {
-                    // Each line reloads src from SAD.
+                    // Each line reloads src from SAD; a fixed ROM source still
+                    // increments within the line (CAPDMA: 160 lines of nonzero words).
                     let align = if self.dma.dmacnt_h[3].xfer_type() != 0 { !3u32 } else { !1u32 };
                     self.dma.src[3] = self.dma.dmasad[3] & align;
                     self.request(3);
@@ -336,7 +361,8 @@ impl Gba {
         if self.dma.dmacnt_h[ch].enable() && self.dma.dmacnt_h[ch].start_timing() == 3 {
             // Special
             // FIFO_DROP_BUSY: a refill request that finds the channel's own burst
-            // still holding the bus is lost.
+            // still holding the bus is lost (latched, Densetsu no Sutafi 3 lost
+            // ~4% of its stream).
             if FIFO_DROP_BUSY {
                 let now = self.scheduler.cycles;
                 if FIFO_CART_CHAIN_LATE {
@@ -477,7 +503,9 @@ impl Gba {
         }
 
         // A gamepak ROM source gives successive data whatever the source control
-        // bits say; the burst's own address (`ctl_src`) still moves as programmed.
+        // bits say: the cartridge counts up from the address it latched (GBATEK,
+        // "GBA Cartridge ROM"). The burst's own address (`ctl_src`) still moves as
+        // programmed.
         let src_page = bits_range(self.dma.src[channel], 24, 27);
         let src_in_rom = src_page >= 0x8 && src_page <= 0xD;
         let delta_source = if src_in_rom { word_size } else { dma_addr_delta(source_control, word_size) };
@@ -521,8 +549,9 @@ impl Gba {
         self.bus.dma_grant_now = self.bus_now() - (2 - DMA_LEAD_CYCLES) as CycleCount;
         self.bus.dma_first_rom = true;
 
-        // CPU->DMA bus hand-off cost. A channel that preempts another mid-burst
-        // pays nothing. FIFO_HANDBACK_CHAIN's read and the rest of its burst start
+        // CPU->DMA bus hand-off cost (mGBA suite DMA timing). A channel that
+        // preempts another mid-burst pays nothing (AGS aging cartridge DMA
+        // priority). FIFO_HANDBACK_CHAIN's read and the rest of its burst start
         // with the bus already the DMA's.
         let fifo_burst = start_timing == 3 && (channel == 1 || channel == 2);
         let chain_read = FIFO_HANDBACK_CHAIN && fifo_burst && matches!(self.dma.fifo_chain[channel - 1], 1u8 | 3u8);
@@ -558,7 +587,8 @@ impl Gba {
         self.bus.rom_skew2 = 0;
 
         // Drain events mid-burst only when a higher-priority channel is armed on
-        // a hardware trigger; otherwise they dispatch after the burst.
+        // a hardware trigger; otherwise they dispatch after the burst (mGBA suite
+        // timing).
         let mut preemptible = false;
         for ch2 in 0..channel {
             if self.dma.dmacnt_h[ch2].enable() && self.dma.dmacnt_h[ch2].start_timing() != 0 {
@@ -660,7 +690,8 @@ impl Gba {
                     // Only DMA3 can write the gamepak bus; channels 0-2 drop such writes
                     let dst_writable = channel == 3 || self.dma.dst[channel] < 0x08000000u32;
                     // A source the DMA cannot read still costs its read cycle; the
-                    // latch keeps its value.
+                    // latch keeps its value; 0 or 2 cycles fail alyosha
+                    // Internal_Cycle_DMA_Mul.
                     if !src_accessible {
                         self.add_cycles(1);
                     }
@@ -709,7 +740,8 @@ impl Gba {
                         }
                         if dst_writable {
                             // The whole latch is driven; the store takes the half the
-                            // destination's address bit 1 names.
+                            // destination's address bit 1 names (nba-emu hw-test
+                            // dma/latch).
                             let d = self.dma.dst[channel];
                             let v = (self.dma.latch[channel] >> ((self.dma.dst[channel] & 2) * 8)) as u16;
                             self.write_half(d, v);
@@ -895,7 +927,8 @@ impl Gba {
             }
             self.dma.current_priority = saved;
             // PF_WAIT_UNDER_BURST: the CPU was waiting on the prefetcher for an
-            // opcode when the burst took the bus.
+            // opcode when the burst took the bus. Measured only for a sound-FIFO
+            // burst that never touches the gamepak.
             let mut pf_left: isize = 0;
             let mut pf_early: isize = 0; // the stopped cycle the CPU has back
             if PF_WAIT_UNDER_BURST {
@@ -929,7 +962,9 @@ impl Gba {
             }
             if DMA_STALLS_IRQ_SYNC {
                 // The CPU's interrupt synchroniser runs on the CPU's clock, which
-                // stops while a DMA has the bus. A halted CPU's wake is cpu.nim's.
+                // stops while a DMA has the bus. AGB SP, payloads/breakram.s: a one-word
+                // H-blank DMA delays a running CPU's H-blank IRQ by 4 cycles; a
+                // wall-clock delay gives 1. A halted CPU's wake is cpu.nim's.
                 if saved == 4 && !self.cpu.halted() {
                     // where the burst let go of the bus, before cycles the CPU ran under
                     // it are taken back out below
@@ -983,13 +1018,16 @@ impl Gba {
                     // synchroniser starts again with the CPU.
                     self.interrupts.stall_to = if cpu_ran { cpu_back } else { self.bus_now() - pf_early as CycleCount };
                     self.interrupts.stall_from = self.interrupts.stall_to - held;
-                    // A recognition due before the CPU stopped is not held back.
+                    // A recognition due before the CPU stopped is not held back (AGB SP,
+                    // payloads/dmamulirq.s: a timer IRQ due inside the multiply).
                     let stall_start = if DMA_STALL_FROM_CPU_STOP { self.interrupts.stall_from } else { granted_at };
                     self.interrupts.stall_pushed =
                         self.scheduler.delay_pending(EventType::Interrupts, stall_start, held);
                     if self.interrupts.pipe_raised != 0 && self.interrupts.pipe_at >= stall_start {
                         // Raised under this burst and drained at a transfer boundary before
                         // this span was known: count it from the burst's end instead.
+                        // Pushing it back by the whole burst holds a stale IE & IF (Boktai 2:
+                        // solar-sensor timer IRQ in a DMA3 copy, then a null vector).
                         let due = core::cmp::max(
                             self.interrupts.pipe_at + IRQ_SYNC_DELAY as CycleCount,
                             self.interrupts.stall_to + (IRQ_SYNC_DELAY - UNDER_BURST_CREDIT) as CycleCount,
@@ -1004,7 +1042,8 @@ impl Gba {
                         && self.scheduler.pending_at(EventType::Interrupts) > self.interrupts.pipe_due
                     {
                         // The raise's own check was drained inside the burst
-                        // (preempt_point), leaving delay_pending nothing to move.
+                        // (preempt_point), leaving delay_pending nothing to move (Famicom
+                        // Mini Nazo no Murasamejou waited 39,272 cycles; playtest-bugs.md §100).
                         let d = if self.interrupts.pipe_due > self.scheduler.cycles {
                             (self.interrupts.pipe_due - self.scheduler.cycles) as isize
                         } else {
