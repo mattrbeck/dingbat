@@ -12,7 +12,11 @@ use super::inflate_bound::zlib_inflate_capped;
 use super::zippy::{BEST_SPEED, compress, dfZlib};
 
 nim_enum! {
-    /// Ordinals cross into JS (web/index.js's SRK table): append only.
+    /// Ordinals cross into JS (web/index.js's SRK table): append only. Coarse
+    /// enough for a front end to pick a sentence without parsing the message.
+    /// Incompatible: a state this build cannot restore although it is for this
+    /// game (a DS state from a build whose layout differs, or made with the
+    /// other BIOS, a dump vs the HLE BIOS).
     pub enum StateRejectKind {
         None, NotAState, WrongCore, WrongRom, TooNew,
         Truncated, Corrupt, NoFile, Incompatible,
@@ -37,23 +41,37 @@ impl std::error::Error for StateError {}
 pub const STATE_MAGIC: &[u8; 8] = b"DGBSTATE";
 
 // STATE_VERSION describes the HEADER only; a payload change bumps that core's
-// payload revision (header byte 13). See serialize.nim for the history.
+// payload revision (header byte 13); the history and migrations are in
+// docs/dev/savestate_compat.md. It moves only if this 32-byte header changes
+// shape, which also stops older builds recognising the file.
 pub const STATE_VERSION: u32 = 8;
 
 pub const GBA_PAYLOAD_VERSION: u32 = 13;
 pub const GB_PAYLOAD_VERSION: u32 = 12;
+// The DS payload also carries a hash of its field layout, checked on load, so
+// a layout change that forgets this bump is still refused rather than misread
+// (docs/nds/savestate.md).
 pub const NDS_PAYLOAD_VERSION: u32 = 1;
 
 // magic(8) version(4) core(1) payload_version(1) flags(2) rom_checksum(4)
 // rom_size(4) payload_len(4) payload_hash(4)
 pub const STATE_HEADER_SIZE: isize = 32;
+// Optional trailers follow the payload in flag-bit order, outside the hashed
+// payload: a reader that does not know a flag ignores its trailer, and one is
+// found by skipping those before it, so a shipped trailer is never removed or
+// reshaped.
 // Thumbnail trailer: thumb_w(2) thumb_h(2) len(4) BGR555 pixels.
 pub const STATE_FLAG_THUMBNAIL: u16 = 0x0001;
-// Whole-ROM trailer: len(4) = 8, fnv1a over the whole ROM file (4), its length (4).
+// Whole-ROM trailer: len(4) = 8, fnv1a over the whole ROM file (4), its length
+// (4); a later build may lengthen it. The GBA header's rom_checksum covers the
+// first 1 MB only, so a hack that differs only past 1 MB is told apart by this
+// trailer alone (docs/dev/savestate_compat.md, "ROM identity").
 pub const STATE_FLAG_WHOLE_ROM: u16 = 0x0002;
 pub const WHOLE_ROM_TRAILER_LEN: isize = 8;
 // Not a trailer: everything after the header is one zlib stream.
 pub const STATE_FLAG_DEFLATED: u16 = 0x8000;
+// Speed over the last few percent: a GBA state deflates ~10x either way, and
+// this runs on the main thread when the game is left.
 const STATE_DEFLATE_LEVEL: isize = BEST_SPEED;
 
 // The front ends' record of the last refusal: the machines write it, and the
@@ -121,6 +139,11 @@ impl StateRefusal {
         set_last_state_error(msg);
     }
 }
+
+// Field range guards. A shared state is a stranger's file: every field later
+// used as an index, a length or an operand of unchecked arithmetic is checked
+// at load, so a wild value is a refusal the loader restores from rather than a
+// fault in the next frame.
 
 pub fn check_range(v: isize, lo: isize, hi: isize, field: &str) -> Result<(), StateError> {
     if v < lo || v > hi {
@@ -347,7 +370,11 @@ pub fn current_payload_version(core: CoreKind) -> u32 {
     }
 }
 
-/// Which payload revision a pre-v7 file holds (the table is in serialize.nim).
+/// Which payload revision a pre-v7 file holds, from the old global counter
+/// (the table: docs/dev/savestate_compat.md, "Revisions and migrations").
+/// Inside container 4 the GB serial section's 5th byte changed meaning at the
+/// same width (previous_bit -> clock_history); it is 0 in any state not taken
+/// mid-transfer, and both readings of 0 agree.
 pub fn legacy_payload_version(core: CoreKind, container: u32) -> u32 {
     match core {
         CoreKind::Gba => {
@@ -716,8 +743,9 @@ pub struct StatePayload {
 
 /// Validates the header of a full state image and returns the payload and its
 /// payload revision; Err on any mismatch. `legacy_checksums` are ROM
-/// identities older builds wrote for this same cart. A packed state is
-/// unpacked first. (Nim defaults: origin "state data", no legacy checksums,
+/// identities older builds wrote for this same cart. `whole_rom`, when known,
+/// must match the state's whole-ROM trailer if it has one; one without is
+/// judged by the header alone. A packed state is unpacked first. (Nim defaults: origin "state data", no legacy checksums,
 /// `WholeRom::default()`.)
 pub fn parse_state_payload(
     raw: &[u8],
