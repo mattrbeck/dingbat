@@ -834,7 +834,7 @@ impl Gba {
             let lr = self.cpu.r[15] - 4;
             self.set_reg(14, lr);
         } else {
-            // A taken backward branch closes a loop (waitloop.nim); r15 is the
+            // A taken backward branch closes a loop (waitloop.rs); r15 is the
             // branch + 8
             if offset < 0 && offset as isize >= -(DYN_BODY_MAX + 8) {
                 let dest = (self.cpu.r[15] as isize + offset as isize) as u32;
