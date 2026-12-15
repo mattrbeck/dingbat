@@ -85,8 +85,11 @@ impl Decoder {
 
     fn read_head(&mut self, input: &mut &[u8]) -> Result<Option<Partial>, TooBig> {
         loop {
-            let need = self.head_size();
-            if self.head_len == need {
+            // Refused as soon as the length is in, before any mask bytes.
+            if let Some((len, _)) = self.declared_len() {
+                self.check(len)?;
+            }
+            if self.head_len == self.head_size() {
                 break;
             }
             let Some((&b, rest)) = input.split_first() else { return Ok(None) };
@@ -94,29 +97,45 @@ impl Decoder {
             self.head_len += 1;
             *input = rest;
         }
-        let h = &self.head;
+        let h = self.head;
         let (fin, opcode, masked) = (h[0] & 0x80 != 0, h[0] & 0x0f, h[1] & 0x80 != 0);
-        let (len, off) = match h[1] & 0x7f {
-            126 => (u16::from_be_bytes([h[2], h[3]]) as u64, 4),
-            127 => (u64::from_be_bytes(h[2..10].try_into().expect("8 bytes")), 10),
-            n => (n as u64, 2),
-        };
+        let (len, off) = self.declared_len().expect("whole header");
         let mask = masked.then(|| [h[off], h[off + 1], h[off + 2], h[off + 3]]);
         self.head_len = 0;
-        if len > MAX_MESSAGE as u64 {
-            return Err(TooBig);
-        }
         let len = len as usize;
         if is_data(opcode) {
-            // A new text or binary frame starts the message afresh; a
-            // continuation adds to it.
-            let total = if opcode == CONTINUATION { self.message_len + len } else { len };
-            if total > MAX_MESSAGE {
-                return Err(TooBig);
-            }
-            self.message_len = total;
+            self.message_len = self.message_len_with(opcode, len);
         }
         Ok(Some(Partial { fin, opcode, mask, len, payload: Vec::new() }))
+    }
+
+    /// The payload length and where the length field ends, once both are in.
+    fn declared_len(&self) -> Option<(u64, usize)> {
+        if self.head_len < 2 {
+            return None;
+        }
+        let h = &self.head;
+        let (len, off) = match h[1] & 0x7f {
+            126 if self.head_len >= 4 => (u16::from_be_bytes([h[2], h[3]]) as u64, 4),
+            127 if self.head_len >= 10 => (u64::from_be_bytes(h[2..10].try_into().expect("8 bytes")), 10),
+            126 | 127 => return None,
+            n => (n as u64, 2),
+        };
+        Some((len, off))
+    }
+
+    /// The message's size with this frame: a new text or binary frame starts
+    /// it afresh, a continuation adds to it.
+    fn message_len_with(&self, opcode: u8, len: usize) -> usize {
+        if opcode == CONTINUATION { self.message_len + len } else { len }
+    }
+
+    fn check(&self, len: u64) -> Result<(), TooBig> {
+        let opcode = self.head[0] & 0x0f;
+        if len > MAX_MESSAGE as u64 || (is_data(opcode) && self.message_len_with(opcode, len as usize) > MAX_MESSAGE) {
+            return Err(TooBig);
+        }
+        Ok(())
     }
 
     /// The header's full size, as far as the bytes so far tell.
@@ -278,6 +297,9 @@ mod tests {
         let mut d = Decoder::default();
         let mut head: &[u8] = &[0x81, 0x7f, 0, 0, 0, 0, 0, 1, 0, 1];
         assert_eq!(d.read_frame(&mut head), Err(TooBig));
+        // Masked: refused before the mask bytes come.
+        let mut head: &[u8] = &[0x81, 0xff, 0x80, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(Decoder::default().read_frame(&mut head), Err(TooBig));
     }
 
     #[test]

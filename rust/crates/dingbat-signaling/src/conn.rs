@@ -215,18 +215,27 @@ impl Conn {
                     }
                 }
                 Wake::Readable => {
-                    let mut chunk = [0u8; READ];
-                    match self.rd.try_read(&mut chunk) {
-                        Ok(0) => return,
-                        Ok(n) => {
-                            self.last_recv = Instant::now();
-                            ws.next_ping = self.last_recv + PING_INTERVAL;
-                            if !self.on_bytes(&mut ws, &chunk[..n]) {
-                                return;
+                    let got = {
+                        let mut chunk = [0u8; READ];
+                        match self.rd.try_read(&mut chunk) {
+                            Ok(0) => return,
+                            Ok(n) => {
+                                self.last_recv = Instant::now();
+                                ws.next_ping = self.last_recv + PING_INTERVAL;
+                                if !self.on_bytes(&mut ws, &chunk[..n]) {
+                                    return;
+                                }
+                                true
                             }
+                            Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+                            Err(_) => return,
                         }
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                        Err(_) => return,
+                    };
+                    if got {
+                        // Let the writers just fed run before reading more:
+                        // a peer's burst then drains into the kernel instead
+                        // of piling up in an outbox.
+                        tokio::task::yield_now().await;
                     }
                 }
             }
