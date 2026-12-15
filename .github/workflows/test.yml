@@ -22,15 +22,12 @@ env:
   # The web core's toolchain, as deploy-pages.yml's (the two share the wasm
   # job's build cache).
   RUST_VERSION: "1.97.1"
-  # Pinned, so a release cannot change CI under an unchanged tree: the
-  # signaling server's Nim twin (web job), the one Nim left.
-  NIM_VERSION: "2.4.2"
 jobs:
   web:
     # The web app's checks that need no core build: Node unit tests, the
-    # JSDoc typecheck, the signaling server's room lifecycle (Node, and the
-    # Nim twin production runs), the present shaders, and headless
-    # Chromium's tests.
+    # JSDoc typecheck, the Node signaling server's room lifecycle (the
+    # deployed Rust server is rust.yml's signaling job), the present
+    # shaders, and headless Chromium's tests.
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -57,17 +54,6 @@ jobs:
       - name: Signaling server room lifecycle (Node)
         # A room code must be freed the instant its clients disconnect, not at TTL.
         run: node web/signaling/server.test.mjs
-      - uses: jiro4989/setup-nim-action@v2
-        # For the step below only: nothing else here is Nim.
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Signaling server room lifecycle (Nim, the deployed twin)
-        # Standard library only. ARC and no threads, as the deployed build;
-        # the Rust server (rust.yml's signaling job) passes the same test.
-        run: |
-          nim c -d:release --mm:arc --threads:off --opt:size --hints:off -o:signalsrv-ci web/signaling/server.nim
-          SIGNAL_CMD=./signalsrv-ci node web/signaling/server.test.mjs
       - name: Web present-shader UV tripwire (pure Node, no browser)
         # Asserts the live `v_uv` expression in web/glpresent.js maps the
         # screen to the full [0,1] texture, row 0 at the top.

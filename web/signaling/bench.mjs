@@ -5,7 +5,7 @@
 // idle and under peak load, and times relay round-trips.
 //
 //   node bench.mjs                       # benchmarks node server.js
-//   SIGNAL_CMD=./signalsrv node bench.mjs   # benchmarks the compiled Nim server
+//   SIGNAL_CMD=<binary> node bench.mjs   # benchmarks another build (the Rust server)
 //   PAIRS=100 node bench.mjs             # override the pair count (default 100)
 //
 // Zero dependencies: a tiny masked-frame WebSocket client is inlined, same as

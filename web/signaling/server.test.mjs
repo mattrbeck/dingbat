@@ -208,8 +208,8 @@ function assert(cond, msg) {
 
 async function run() {
   // Default target is the Node server; SIGNAL_CMD lets the same suite exercise
-  // an alternative implementation (e.g. the compiled Nim binary):
-  //   SIGNAL_CMD=./signalsrv node server.test.mjs
+  // an alternative implementation (the Rust server, as CI runs it):
+  //   SIGNAL_CMD=rust/target/signaling/dingbat-signaling node server.test.mjs
   const [bin, ...preArgs] = process.env.SIGNAL_CMD
     ? process.env.SIGNAL_CMD.split(' ')
     : [process.execPath, SERVER];

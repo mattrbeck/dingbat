@@ -122,8 +122,8 @@ different CRCs and link fine; incompatible games fail their own handshake.
 * Web: `?linkdelay=NN` injects send latency; `?signal=URL` overrides the
   signaling endpoint (loopback, LAN and `.local` pages only).
 * `rust/crates/dingbat-signaling` (the one to deploy:
-  [signaling-deploy.md](signaling-deploy.md)), `web/signaling/server.nim`
-  and `server.js` (development and the e2e tests) are protocol twins: both players send `rendezvous` with the code they agreed
+  [signaling-deploy.md](signaling-deploy.md)) and `web/signaling/server.js`
+  (development and the e2e tests) are protocol twins: both players send `rendezvous` with the code they agreed
   and their page's id; the first holds the room (`waiting`, ~10 min TTL), the
   second pairs (`paired` host/guest), the server relays SDP/ICE between the
   two sockets, and either leaving tells the other `peer-closed`. A page that
@@ -134,10 +134,8 @@ different CRCs and link fine; incompatible games fail their own handshake.
   pairings that exchanged descriptions and never opened; the machine is
   modelled in `tools/formal/WebState/LinkPairing.lean`. Room/connection caps,
   handshake timeout, keepalive + idle reaper. TLS terminates at the reverse
-  proxy. All three pass `server.test.mjs` (`SIGNAL_CMD=<binary>`; CI runs it
-  on the Rust server's static release build, `rust/tools/ci.sh signaling`,
-  and on the Nim one, `nim c -d:release --mm:arc --threads:off --opt:size
-  -o:signalsrv web/signaling/server.nim`).
+  proxy. Both pass `server.test.mjs` (`SIGNAL_CMD=<binary>` for the Rust
+  one; CI runs it on the static release build, `rust/tools/ci.sh signaling`).
   The Rust server gives each connection a reading task and a writing task
   fed by a bounded outbox (64 KiB or 64 frames: a client that stops reading
   is disconnected, and nobody waits on it); its timers are exact (handshake

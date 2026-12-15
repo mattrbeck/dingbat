@@ -304,7 +304,7 @@ def updK (k : Nat) (f : Sock → Sock) (s : State) : State :=
 def updP (p : Nat) (f : PC → PC) (s : State) : State :=
   { s with pcs := fun j => if j = p then f (s.pcs j) else s.pcs j }
 
-/-! ## The server (server.nim `onText` / `teardown`; server.js `attach` / `leave`) -/
+/-! ## The server (hub.rs `on_message` / `end`; server.js `attach` / `leave`) -/
 
 /-- The server sends `m` on `k`: lost if it no longer holds `k`, the
     connection is gone, or the client has closed its end. -/

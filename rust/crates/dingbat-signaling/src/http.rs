@@ -2,7 +2,7 @@
 //!
 //! Anything that is not a WebSocket upgrade gets the health line, except
 //! POST /bye (a goodbye note) and /oauth (the Drive token broker); see
-//! web/signaling/server.nim's header for both.
+//! web/signaling/server.js's comments for both.
 
 use crate::config::Config;
 use crate::conn::Conn;

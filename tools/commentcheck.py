@@ -10,7 +10,7 @@ and after; exits 1 if any code line differs.
 import subprocess
 import sys
 
-HASH = (".nim", ".nims", ".py", ".sh", ".cfg", ".yml", ".s", ".inc", ".asm")
+HASH = (".py", ".sh", ".yml", ".s", ".inc", ".asm")
 SLASH = (".rs", ".mjs", ".js", ".ts", ".swift", ".c", ".h", ".cpp", ".lean")
 
 

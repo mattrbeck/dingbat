@@ -23,8 +23,6 @@ unregister the worker before assuming the build failed.
 Online play needs a signaling server for room codes. `node web/signaling/server.js` needs
 nothing built and is what local development and the end-to-end tests use; the one to
 deploy is `rust/crates/dingbat-signaling` ([dev/signaling-deploy.md](dev/signaling-deploy.md)).
-`web/signaling/server.nim` is a third build of the same protocol, run by CI's
-signaling test.
 
 ## iOS
 

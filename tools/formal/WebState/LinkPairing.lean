@@ -20,7 +20,7 @@ closes its signaling socket. Everything else here is what can go wrong in
 between.
 
 `Cfg` selects the code: `client` = netplay.js at 29172ad4 (false) or with
-the fixes this model led to (true), `server` = server.nim / server.js
+the fixes this model led to (true), `server` = the Rust server (dingbat-signaling hub.rs) / server.js
 likewise. Each `bug_*` theorem is a trace on the code as it was; each
 `regress_*` replays the same trace on the fixed code and shows it link
 without anyone pressing Connect again. The fixes, by function:
@@ -243,7 +243,7 @@ def updK (k : Nat) (f : Sock → Sock) (s : State) : State :=
 def updP (p : Nat) (f : PC → PC) (s : State) : State :=
   { s with pcs := fun j => if j = p then f (s.pcs j) else s.pcs j }
 
-/-! ## The server (server.nim `onText` / `teardown`; server.js `attach`) -/
+/-! ## The server (hub.rs `on_message` / `end`; server.js `attach`) -/
 
 /-- The server sends `m` on `k`: lost if it no longer holds `k`, the
     connection is gone, or the client has closed its end. -/
@@ -256,7 +256,7 @@ def push (k : Nat) (m : Down) (s : State) : State :=
 def srvClose (k : Nat) (s : State) : State :=
   updK k (fun x => { x with srv := false, srvClosed := true }) s
 
-/-- `teardown` (server.nim) / `ws.onclose` (server.js): the server lets go of
+/-- `end` (hub.rs) / `ws.onclose` (server.js): the server lets go of
     `k`; a room `k` sits in dies, and the other seat is told `peer-closed`
     and closed. -/
 def teardown (k : Nat) (s : State) : State :=

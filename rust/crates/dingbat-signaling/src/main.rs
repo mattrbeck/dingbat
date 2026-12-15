@@ -1,8 +1,15 @@
 //! Signaling server for online link play; protocol twin of
-//! web/signaling/server.js and server.nim, whose header documents the wire
-//! protocol, the goodbye notes, the limits and the Drive token broker.
+//! web/signaling/server.js, whose comments document the wire protocol, the
+//! goodbye notes, the limits and the Drive token broker.
 //!
 //!   dingbat-signaling [port]        # default 8790 (or $PORT)
+//!
+//! No TLS: a reverse proxy terminates wss:// and forwards plain ws://. The
+//! request path is ignored, except /bye and /oauth (http.rs). SIGNAL_BIND is
+//! the address to listen on (default: every interface); behind a proxy on
+//! the same host set it to 127.0.0.1, or the port answers the internet
+//! without TLS. The Drive token broker reaches Google through the system
+//! curl (oauth.rs), so the binary stays TLS-free and statically linked.
 //!
 //! One thread, many connections: each is a reading task that owns it and a
 //! writing task fed by a bounded outbox (`conn`), around one shared `Hub` of

@@ -43,7 +43,7 @@ Ruby↔Sapphire) are a warn-and-confirm, not a block.
 Running it locally:
 
 ```
-node web/signaling/server.js   # ws://localhost:8790 (or web/signaling/server.nim)
+node web/signaling/server.js   # ws://localhost:8790 (or rust/crates/dingbat-signaling)
 python3 web/serve.py           # http://localhost:8765
 ```
 

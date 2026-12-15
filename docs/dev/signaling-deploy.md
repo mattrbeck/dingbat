@@ -35,9 +35,8 @@ sudo mv "$BIN.new" "$BIN"
 sudo systemctl restart <service>
 ```
 
-The environment stays as it is: the Rust server reads the same variables as
-`server.nim` (`SIGNAL_BIND`, `SIGNAL_ALLOWED_ORIGINS`, `SIGNAL_MIN_CLIENT`,
-`GOOGLE_OAUTH_*`). It raises its own descriptor limit as far as the hard limit
+The environment: `SIGNAL_BIND`, `SIGNAL_ALLOWED_ORIGINS`, `SIGNAL_MIN_CLIENT`,
+`GOOGLE_OAUTH_*` (`src/config.rs`, `src/main.rs`). It raises its own descriptor limit as far as the hard limit
 allows (it wants about 4,000), so a `LimitNOFILE=` is only needed if the hard
 limit is lower.
 

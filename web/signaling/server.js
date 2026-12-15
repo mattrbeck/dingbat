@@ -66,7 +66,8 @@
 // take notes, never a short code a person typed: a note on one would turn
 // away the next pair using it (tools/formal/WebState/LinkRedial.lean).
 //
-// Abuse hardening (all mirrored in server.nim — keep the twins in sync):
+// Abuse hardening (all mirrored in rust/crates/dingbat-signaling, the server
+// deployed — keep the twins in sync):
 //   - Per-IP limits (rendezvous rate, concurrent sockets, waiting rooms) are
 //     keyed on the direct peer address, EXCEPT when the direct peer is
 //     localhost (the reverse-proxy case): then the LAST entry of
