@@ -1,6 +1,6 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: armManualFallback makeSession netFail netShutdown onSigMessage rtcGaveUp sigConnect sigDialAgain sigRedial sigRendezvous sigRewait startRtc wireChannel on:click
--- @models web/signaling/server.nim: onText teardown notifyClosed normalizeId handleClient
+-- @models rust/crates/dingbat-signaling/src/main.rs: onText teardown notifyClosed normalizeId handleClient handleClientBody
 -- @models web/signaling/server.js: attach leave closeRoom relayFrom normalizeId
 
 /-

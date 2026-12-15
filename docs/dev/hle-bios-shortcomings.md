@@ -1,7 +1,7 @@
 # HLE BIOS: known gaps
 
-The built-in GBA BIOS is three files: `src/dingbat/gba/hle_bios.s`, the stub
-image's code, which the emulated CPU runs, and in `rust/crates/dingbat-core/src/gba/`
+The built-in GBA BIOS is three files in `rust/crates/dingbat-core/src/gba/`:
+`hle_bios.s`, the stub image's code, which the emulated CPU runs,
 `hle_bios.rs`, the SWIs answered by the host, and `hle_sound.rs`, the sound
 driver. The HLE BIOS
 passes the same mGBA suite rows as the official BIOS except where noted in

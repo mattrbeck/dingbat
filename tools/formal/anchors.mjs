@@ -1,7 +1,7 @@
 // Which Lean models no longer describe the code they model.
 //
 // The proofs in formal/ are about models, and nothing in `lake build` reads
-// the JS or the Nim: a change to loadRom leaves WebState/GameLifecycle.lean
+// the JS or the Rust: a change to loadRom leaves WebState/GameLifecycle.lean
 // proving things about code that no longer exists. The models are an audit's snapshot, not a
 // contract every commit keeps (the regression tests in web/tests/ are that),
 // so this is not a CI gate: run it when starting the next audit, and it says
@@ -9,14 +9,16 @@
 // model names what it models, one line per file:
 //
 //   -- @models web/index.js: loadRom launchRom on:visibilitychange
-//   -- @models src/dingbat.nim: load_rom handle_input main
+//   -- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom process_pending_state
 //
 // In a .js file a name is a top-level `const`/`let`/`function` declaration,
 // or `on:<event>` for every top-level `x.addEventListener("<event>", ...)`
-// together. In a .nim file it is a top-level `proc`/`func`/`iterator`/
-// `template`/`macro`/`method`/`converter` (a forward declaration and the body
-// together), `var`/`let`/`const`, or one-line `type`, each running to the
-// next line that starts in column 0. This script hashes each one's tokens
+// together. In a .rs file it is an `fn`, `const`, `static`, `struct`, `enum`,
+// `union`, `trait`, `type` or `macro_rules!` item, at top level or inside an
+// `impl`, `mod`, `trait` or `extern` block (methods count; a function nested
+// in a function does not), from its first token after any attributes to its
+// closing brace or `;`. Items sharing a name (two impls' `render`) count
+// together. This script hashes each one's tokens
 // (comments and whitespace do not count, so rewording a comment never trips
 // it) and compares with anchors.json, keyed by the model's path under formal/
 // (`WebState/RunPause`, `DesktopState/NetLink`).
@@ -51,69 +53,152 @@ const tokenHash = (text) => {
   return h.digest("hex").slice(0, 16);
 };
 
-// Nim has no scanner in node_modules. This one drops comments (`# ...` and
-// nestable `#[ ... ]#`) and whitespace, and keeps string and char literals
-// whole so a `#` inside one is not a comment.
-const nimTokens = (text) => {
+// Rust has no scanner in node_modules. This one drops comments (`//` and
+// nestable `/* */`) and whitespace, and keeps string, raw string, byte and
+// char literals whole, telling 'x' from a lifetime 'a. Each token is
+// [text, start, end].
+const rsTokens = (text) => {
   const out = [];
   const n = text.length;
   let i = 0;
+  const strEnd = (j, raw, hashes) => {  // j: just past the opening quote
+    if (raw) {
+      const close = '"' + "#".repeat(hashes);
+      const k = text.indexOf(close, j);
+      return k < 0 ? n : k + close.length;
+    }
+    while (j < n && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+    return j + 1;
+  };
   while (i < n) {
     const c = text[i];
-    if (c === "#") {
-      if (text[i + 1] === "[" || (text[i + 1] === "#" && text[i + 2] === "[")) {
-        let depth = 0;
-        while (i < n) {
-          if (text[i] === "#" && text[i + 1] === "[") { depth++; i += 2; }
-          else if (text[i] === "]" && text[i + 1] === "#") { depth--; i += 2; if (depth === 0) break; }
-          else i++;
-        }
-      } else {
-        while (i < n && text[i] !== "\n") i++;
+    let e;
+    if (c === "/" && text[i + 1] === "/") {
+      while (i < n && text[i] !== "\n") i++;
+      continue;
+    } else if (c === "/" && text[i + 1] === "*") {
+      let depth = 0;
+      while (i < n) {
+        if (text[i] === "/" && text[i + 1] === "*") { depth++; i += 2; }
+        else if (text[i] === "*" && text[i + 1] === "/") { depth--; i += 2; if (depth === 0) break; }
+        else i++;
       }
+      continue;
     } else if (/\s/.test(c)) {
       i++;
-    } else if (text.startsWith('"""', i)) {
-      const j = text.indexOf('"""', i + 3);
-      const e = j < 0 ? n : j + 3;
-      out.push(text.slice(i, e));
-      i = e;
+      continue;
     } else if (c === '"') {
-      const raw = i > 0 && /[A-Za-z]/.test(text[i - 1]);  // r"..." / fmt"...": no escapes
-      let j = i + 1;
-      while (j < n && text[j] !== '"' && text[j] !== "\n") j += !raw && text[j] === "\\" ? 2 : 1;
-      out.push(text.slice(i, j + 1));
-      i = j + 1;
+      e = strEnd(i + 1, false, 0);
+    } else if (c === "'") {
+      const m = /^'(?:\\(?:u\{[0-9A-Fa-f_]*\}|x[0-9A-Fa-f]{2}|.)|[^\\'\n])'/u.exec(text.slice(i, i + 16));
+      e = m ? i + m[0].length : i + 1 + /^[A-Za-z0-9_]*/.exec(text.slice(i + 1, i + 64))[0].length;
     } else {
-      const m = /^(?:'(?:\\[^']*|[^'\\])'|[A-Za-z_][A-Za-z0-9_]*|[0-9][A-Za-z0-9_.']*|[=+\-*/<>@$~&%|!?^.:\\]+|.)/.exec(text.slice(i, i + 64));
-      out.push(m[0]);
-      i += m[0].length;
+      const lit = /^(?:b|c)?(r)(#*)"|^(?:b|c)"|^b'/.exec(text.slice(i, i + 260));
+      if (lit && lit[0] === "b'") {
+        const m = /^b'(?:\\(?:x[0-9A-Fa-f]{2}|.)|[^\\'])'/.exec(text.slice(i, i + 8));
+        e = i + (m ? m[0].length : 2);
+      } else if (lit) {
+        e = strEnd(i + lit[0].length, !!lit[1], lit[2] ? lit[2].length : 0);
+      } else {
+        const m = /^(?:r#[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*|[0-9][A-Za-z0-9_]*(?:\.[0-9][A-Za-z0-9_]*)?|.)/su.exec(text.slice(i, i + 64));
+        e = i + m[0].length;
+      }
     }
+    out.push([text.slice(i, e), i, e]);
+    i = e;
   }
   return out;
 };
 
-const nimHash = (text) => {
+const rsHash = (text) => {
   const h = crypto.createHash("sha256");
-  for (const t of nimTokens(text)) { h.update(t); h.update("\u0000"); }
+  for (const [t] of rsTokens(text)) { h.update(t); h.update("\u0000"); }
   return h.digest("hex").slice(0, 16);
 };
 
-const NIM_DECL = /^(?:proc|func|iterator|template|macro|method|converter|var|let|const|type)\s+`?([A-Za-z_][A-Za-z0-9_]*)/;
+const OPEN = { "(": ")", "[": "]", "{": "}" };
+const QUALIFIERS = new Set(["pub", "const", "unsafe", "async", "extern", "default"]);
+const ITEM_KEYS = new Set(["fn", "const", "static", "struct", "enum", "union", "type", "trait"]);
 
-// name -> [source text, ...] for one Nim file's top-level declarations.
-const nimDeclsOf = (src) => {
+// name -> [source text, ...] for one Rust file's items, at top level and in
+// `impl`/`mod`/`trait`/`extern` blocks. An item runs from its first token
+// after any attributes to its closing brace or `;`.
+const rsDeclsOf = (src) => {
+  const toks = rsTokens(src);
+  const tx = (k) => (k < toks.length ? toks[k][0] : "");
+  const match = new Array(toks.length).fill(-1);
+  const stack = [];
+  toks.forEach(([t], k) => {
+    if (OPEN[t]) stack.push(k);
+    else if (t === ")" || t === "]" || t === "}") { const o = stack.pop(); if (o !== undefined) match[o] = k; }
+  });
+  for (const o of stack) match[o] = toks.length - 1;
   const out = new Map();
-  const lines = src.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const m = NIM_DECL.exec(lines[i]);
-    if (!m) continue;
-    let j = i + 1;
-    while (j < lines.length && (lines[j] === "" || /^\s/.test(lines[j]))) j++;
-    if (!out.has(m[1])) out.set(m[1], []);
-    out.get(m[1]).push(lines.slice(i, j).join("\n"));
-    i = j - 1;
-  }
+  const add = (name, a, b) => {
+    name = name.replace(/^r#/, "");
+    if (!out.has(name)) out.set(name, []);
+    out.get(name).push(src.slice(toks[a][1], toks[b][2]));
+  };
+  // First `{` or `;` at depth 0 from k, skipping () and [] groups (and {}
+  // groups too when `braces` is false, as in a const's value).
+  const scanTo = (k, end, braces) => {
+    while (k < end) {
+      const t = tx(k);
+      if (t === ";" || (t === "{" && braces)) return k;
+      if (OPEN[t]) k = match[k] + 1; else k++;
+    }
+    return end;
+  };
+  const block = (k, end) => {
+    while (k < end) {
+      if (tx(k) === "#") {  // attribute: #[..] or #![..]
+        k += tx(k + 1) === "!" ? 1 : 0;
+        if (tx(k + 1) === "[") { k = match[k + 1] + 1; continue; }
+      }
+      const first = k;
+      let isConst = false;
+      while (QUALIFIERS.has(tx(k))) {
+        const t = tx(k);
+        if (t === "const" && !["fn", "unsafe", "async", "extern"].includes(tx(k + 1))) break;
+        k++;
+        if (t === "pub" && tx(k) === "(") k = match[k] + 1;
+        if (t === "extern" && tx(k)[0] === '"') k++;
+        if (t === "extern" && (tx(k) === "{" || tx(k) === "crate")) break;
+      }
+      const kw = tx(k);
+      if (kw === "{" && k > first) {  // extern "C" { ... }
+        block(k + 1, match[k]);
+        k = match[k] + 1;
+      } else if (kw === "impl" || kw === "mod") {
+        const b = scanTo(k + 1, end, true);
+        if (tx(b) === "{") block(b + 1, match[b]);
+        k = tx(b) === "{" ? match[b] + 1 : b + 1;
+      } else if (kw === "macro_rules" && tx(k + 1) === "!") {
+        const g = k + 3;
+        let last = OPEN[tx(g)] ? match[g] : g;
+        if (tx(g) !== "{" && tx(last + 1) === ";") last++;
+        add(tx(k + 2), first, last);
+        k = last + 1;
+      } else if (ITEM_KEYS.has(kw)) {
+        const name = kw === "static" && tx(k + 1) === "mut" ? tx(k + 2) : tx(k + 1);
+        const valued = kw === "const" || kw === "static" || kw === "type";
+        let b = scanTo(k + 1, end, !valued);
+        if (tx(b) === "{") {
+          if (kw === "trait") block(b + 1, match[b]);
+          b = match[b];
+        }
+        add(name, first, b);
+        k = b + 1;
+      } else if (/^[A-Za-z_]/.test(kw) && tx(k + 1) === "!" && OPEN[tx(k + 2)]) {
+        k = match[k + 2] + 1;  // an item macro call: thread_local! { .. }
+        if (tx(k) === ";") k++;
+      } else {
+        const b = scanTo(k, end, true);
+        k = tx(b) === "{" ? match[b] + 1 : b + 1;
+      }
+    }
+  };
+  block(0, toks.length);
   return out;
 };
 
@@ -122,8 +207,8 @@ const declsCache = new Map();
 const declsOf = (file) => {
   if (declsCache.has(file)) return declsCache.get(file);
   const src = fs.readFileSync(path.join(root, file), "utf8");
-  if (file.endsWith(".nim")) {
-    const out = nimDeclsOf(src);
+  if (file.endsWith(".rs")) {
+    const out = rsDeclsOf(src);
     declsCache.set(file, out);
     return out;
   }
@@ -171,7 +256,7 @@ const current = () => {
       for (const name of names.trim().split(/\s+/)) {
         const texts = decls.get(name);
         if (!texts) { missing.push(`${model}: ${file} has no top-level ${name}`); continue; }
-        const hash = file.endsWith(".nim") ? nimHash : tokenHash;
+        const hash = file.endsWith(".rs") ? rsHash : tokenHash;
         (res[model] ??= {})[`${file}#${name}`] = hash(texts.join("\n"));
       }
     }

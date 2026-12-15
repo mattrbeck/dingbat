@@ -287,7 +287,8 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
 
     (cd rust && cargo fetch --locked)
     python3 rust/tools/ci_changes.py origin/main HEAD   # jobs + hints
-    rust/tools/ci.sh build      # tests job
+    rust/tools/ci.sh generated  # tests job
+    rust/tools/ci.sh build
     rust/tools/ci.sh core
     rust/tools/ci.sh ios
     rust/tools/ci.sh unit --extra   # DINGBAT_NDS_ROMS
@@ -306,8 +307,9 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
   unwinds, the wasm type-check), the iOS API's panic test, the Rust twins
   of test.yml's test steps, the Rust-only tests, the twins of the Nim tests
   test.yml does not run (with test.yml's DS ROMs), and the ROM suites on
-  the Rust runner and harness. Every `tests/results*.md` must come out as
-  committed (bar the
+  the Rust runner and harness. `generated` first: the HLE BIOS images and
+  the GBA dispatch tables must be what their generators write. Every
+  `tests/results*.md` must come out as committed (bar the
   `*Generated:` line). A test step added to test.yml needs its twin in
   ci.sh's `UNIT_TESTS`; `unit` warns when one is missing.
 - **signaling** (with tests): the signaling server as deployed, static for

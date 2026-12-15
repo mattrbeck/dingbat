@@ -1,20 +1,24 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models src/dingbat.nim: flush_saves load_rom current_rom_path cheat_file_path save_cheats load_cheats on_cheats_changed state_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state render_state_notice poll_battery_notice render_battery_notice render_imgui handle_input teardown_netlink main
--- @models src/dingbat/frontend/save_states_widget.nim: mark_stale render
--- @models src/dingbat/frontend/notice.nim: modal_key render_notice
--- @models src/dingbat/frontend/persist.nim: poll dismiss state_file_name legacy_state_file_name state_read_path state_delete_paths
--- @models src/dingbat/frontend/game_load.nim: flush_batteries extract_zip_rom
--- @models src/dingbat/frontend/game_lock.nim: files_key states_key try_lock claim_files claim_states abandon commit
--- @models src/dingbat/common/atomicfile.nim: write_file_atomic
--- @models src/dingbat/common/config.nim: load_config save_config
--- @models src/dingbat/common/serialize.nim: parse_state_payload read_state_payload write_state_file
--- @models src/dingbat/gba/storage.nim: write_save
--- @models src/dingbat/gba/gba.nim: new_storage handle_saves
--- @models src/dingbat/gb/gb.nim: mbc_save mbc_load handle_saves
--- @models src/dingbat/gba/savestate.nim: save_state load_state
--- @models src/dingbat/gb/savestate.nim: save_state load_state
--- @models src/dingbat/gb/mbc/mbc.nim: load_cartridge
--- @models src/dingbat/gba/netlink.nim: step_frame
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom current_rom_path cheat_file_path save_cheats load_cheats on_cheats_changed state_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_state_notice poll_battery_notice render_battery_notice render_imgui
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
+-- @models rust/crates/dingbat-desktop/src/app_netlink.rs: teardown_netlink
+-- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/save_states_widget.rs: mark_stale render_save_states_widget
+-- @models rust/crates/dingbat-desktop/src/notice.rs: modal_key render_notice
+-- @models rust/crates/dingbat-desktop/src/persist.rs: poll dismiss state_file_name legacy_state_file_name state_read_path state_delete_paths
+-- @models rust/crates/dingbat-desktop/src/game_load.rs: flush_batteries extract_zip_rom
+-- @models rust/crates/dingbat-desktop/src/game_lock.rs: files_key states_key try_lock claim_files claim_states abandon commit
+-- @models rust/crates/dingbat-core/src/common/atomicfile.rs: write_file_atomic
+-- @models rust/crates/dingbat-core/src/common/config.rs: load_config save_config
+-- @models rust/crates/dingbat-core/src/common/serialize.rs: parse_state_payload read_state_payload write_state_file
+-- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
+-- @models rust/crates/dingbat-core/src/gba/gba.rs: new_storage handle_saves
+-- @models rust/crates/dingbat-core/src/gb/gb.rs: mbc_save mbc_load handle_saves
+-- @models rust/crates/dingbat-core/src/gba/savestate.rs: save_state load_state
+-- @models rust/crates/dingbat-core/src/gb/savestate.rs: save_state load_state
+-- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
+-- @models rust/crates/dingbat-core/src/gba/netlink.rs: step_frame_net_link
 
 /-
 # Desktop: what the native app writes to disk for a game, and when

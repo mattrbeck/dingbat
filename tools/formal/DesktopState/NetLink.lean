@@ -1,8 +1,12 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models src/dingbat.nim: load_rom process_pending_state load_state_slot handle_input render_imgui render_link_window render_link_advanced teardown_netlink establish_netlink link_ready link_cancel_setup link_auto_stop link_mid_frame service_netlink service_link_setup update_link_auto main
--- @models src/dingbat/frontend/link_cable.nim: init_link_cable auto_start auto_stop start_host start_join auto_listen cancel_setup begin_handshake poll_handshake connect_state start_connect service_setup update_auto teardown parse_host_port start_cli
--- @models src/dingbat/gba/netlink.nim: step_frame poll_socket begin_net_link poll_hello abandon new_net_link close
--- @models src/dingbat/gba/netcore.nim: try_advance handle_msg master_complete new_net_core
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom process_pending_state load_state_slot
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
+-- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui
+-- @models rust/crates/dingbat-desktop/src/app_netlink.rs: render_link_window render_link_network teardown_netlink establish_netlink link_ready link_cancel_setup link_auto_stop link_mid_frame service_netlink service_link_setup update_link_auto
+-- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/link_cable.rs: init_link_cable auto_start auto_stop start_host start_join auto_listen cancel_setup begin_handshake poll_handshake connect_state start_connect service_setup update_auto teardown parse_host_port start_cli
+-- @models rust/crates/dingbat-core/src/gba/netlink.rs: step_frame_net_link poll_socket begin_net_link poll_hello abandon new_net_link close
+-- @models rust/crates/dingbat-core/src/gba/netcore.rs: try_advance handle_msg master_complete new_net_core
 
 /-
 # The desktop network link cable (src/dingbat.nim @ a2e038f82)

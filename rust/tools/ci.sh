@@ -22,6 +22,9 @@
 #   parity     rust/tools/parity.py: lockstep against the Nim cores
 #   refs       rust/tools/refs.py check|update: dingbat-rs against the
 #              committed tests/trace_refs.txt (needs dingbat-rs: tracers)
+#   generated  the generated sources are their generators': both HLE BIOS
+#              images (by the .s's SHA-1 without arm-none-eabi binutils)
+#              and the GBA dispatch tables
 #   rom-cache-key   test.yml's ROM cache key, which rust.yml shares
 #
 # Env: DINGBAT_ROM_CACHE and DINGBAT_SINGLESTEP_CACHE as test.yml (suite,
@@ -393,6 +396,14 @@ cmd_refs() {
   python3 "$rust/tools/refs.py" "$@"
 }
 
+cmd_generated() {
+  cd "$root" || return 1
+  run_step "GBA HLE BIOS image" sh tools/gba_hle_bios.sh --check
+  run_step "DS HLE BIOS image" sh tools/nds_hle_bios.sh --check
+  run_step "GBA dispatch tables" python3 rust/tools/gen_gba_luts.py --check
+  report
+}
+
 cmd_rom_cache_key() {
   # test.yml's `key: test-roms-${{ runner.os }}-...`, with the OS filled in.
   local key
@@ -415,6 +426,7 @@ case ${1:-} in
   tracers) cmd_tracers ;;
   parity) shift; cmd_parity "$@" ;;
   refs) shift; cmd_refs "$@" ;;
+  generated) cmd_generated ;;
   rom-cache-key) cmd_rom_cache_key ;;
   *)
     sed -n '2,/^set /p' "$0" | sed '$d'

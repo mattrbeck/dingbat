@@ -2,7 +2,7 @@
 
 Each file in `WebState/` models one state machine in `web/` (mostly
 `web/index.js`), and each file in `DesktopState/` one in the native desktop
-app (`src/dingbat.nim` and `src/dingbat/frontend/`). Each states the
+app (`rust/crates/dingbat-desktop/src/`). Each states the
 properties the code is meant to keep, and proves them, or proves by a
 concrete trace that the code does not keep them.
 
@@ -25,7 +25,7 @@ then `lake env lean AxiomAudit.lean`, which fails if any theorem rests on
 | `Thumbnails` | storeLastFrame, grid picture fetches, object URLs, the picture batch |
 | `Modals` | the focus trap, promise-returning prompts, the clip export's progress panel |
 | `Netplay` | web/netplay.js signaling, redial ladder, channel race, rollback entry/exit |
-| `LinkPairing` | two players on one code: both clients, the signaling server (server.nim / server.js) and the network between them; suspension, unseen socket deaths, the pairing deadline |
+| `LinkPairing` | two players on one code: both clients, the signaling server (dingbat-signaling / server.js) and the network between them; suspension, unseen socket deaths, the pairing deadline |
 | `LinkResume` | a dropped link resuming: inputs, the input log and RESUME, pause and 2x across a resume, numbered pause presses agreeing, BYE and the goodbye note, the give-up clock, what each player sees |
 | `LinkRedial` | the redial on the retry code: both clients, the server (and its goodbye notes), sockets, the pairing/answer/re-rendezvous timers, suspension |
 | `LinkSync` | the sync checks on an online link: fingerprints, a re-sync's proposals, the stop frame, the two states and the restart; an older friend sent nothing new, own games untouched, no frame past the stop (proved), a re-sync back in step and a restart that waits feeding the friend's new input into the old session (traces) |
@@ -106,7 +106,7 @@ regression tests are that. Every bug these models found has a test in
 run on every push. `lean.yml` only builds the proofs when `formal/` changes.
 
 To start the next audit, run `node tools/formal/anchors.mjs`. Each model's
-`-- @models` lines name the JS functions or Nim procs it describes, and `anchors.json`
+`-- @models` lines name the JS functions or Rust items it describes, and `anchors.json`
 holds a token hash of each one as it was when the model last matched the
 code; comments and whitespace do not count. The script lists the models whose
 functions have changed since. Model those machines again from the current

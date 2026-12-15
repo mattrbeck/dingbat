@@ -1,12 +1,16 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models src/dingbat.nim: flush_saves load_rom reset_game state_file_path cheat_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state render_imgui handle_input teardown_netlink link_auto_stop service_link_setup render_link_window update_link_auto main
--- @models src/dingbat/frontend/link_cable.nim: auto_start auto_stop start_host cancel_setup begin_handshake service_setup update_auto teardown
--- @models src/dingbat/frontend/save_states_widget.nim: render mark_stale
--- @models src/dingbat/frontend/game_load.nim: build_core flush_batteries zip_cache_dir extract_zip_rom
--- @models src/dingbat/gba/gba.nim: new_storage handle_saves
--- @models src/dingbat/gba/storage.nim: write_save
--- @models src/dingbat/gb/gb.nim: mbc_save new_gb handle_saves
--- @models src/dingbat/gb/mbc/mbc.nim: load_cartridge
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom reset_game state_file_path cheat_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
+-- @models rust/crates/dingbat-desktop/src/app_netlink.rs: teardown_netlink link_auto_stop service_link_setup render_link_window update_link_auto
+-- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/link_cable.rs: auto_start auto_stop start_host cancel_setup begin_handshake service_setup update_auto teardown
+-- @models rust/crates/dingbat-desktop/src/save_states_widget.rs: render_save_states_widget mark_stale
+-- @models rust/crates/dingbat-desktop/src/game_load.rs: build_core flush_batteries zip_cache_dir extract_zip_rom
+-- @models rust/crates/dingbat-core/src/gba/gba.rs: new_storage handle_saves
+-- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
+-- @models rust/crates/dingbat-core/src/gb/gb.rs: mbc_save new_gb handle_saves
+-- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
 
 /-
 # The desktop game lifecycle: loading, switching, resetting and quitting

@@ -1,14 +1,17 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models src/dingbat.nim: load_rom apply_color_correction apply_master_volume apply_fifo_interp set_fullscreen render_imgui handle_input main
--- @models src/dingbat/frontend/config_editor.nim: new_config_editor do_reset do_apply has_unapplied_edits end_captures do_factory_reset render
--- @models src/dingbat/frontend/keybindings_widget.nim: wants_input key_released load_preset render reset apply_to apply
--- @models src/dingbat/frontend/controller_widget.nim: wants_input button_released render reset apply_to apply
--- @models src/dingbat/frontend/bios_selection.nim: render reset apply_to apply
--- @models src/dingbat/frontend/video_widget.nim: reset apply_to apply
--- @models src/dingbat/frontend/file_explorer.nim: new_file_explorer render close
--- @models src/dingbat/frontend/cheats_widget.nim: attach
--- @models src/dingbat/common/config.nim: new_config reset_to_defaults parse_config same_file load_config_file load_config save_config_file save_config key_name_to_code key_code_to_name keycode_file_name keycode_from_file_name boot_settings
--- @models src/dingbat/frontend/window_restore.nim: restores_windows system_restores_windows start_fullscreen
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom apply_color_correction apply_master_volume apply_fifo_interp set_fullscreen
+-- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
+-- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/config_editor.rs: new_config_editor do_reset do_apply has_unapplied_edits end_captures do_factory_reset render_config_editor
+-- @models rust/crates/dingbat-desktop/src/keybindings_widget.rs: wants_input_keybindings_widget key_released load_preset render_keybindings_widget reset_keybindings_widget apply_to_keybindings_widget apply_keybindings_widget
+-- @models rust/crates/dingbat-desktop/src/controller_widget.rs: wants_input_controller_widget button_released render_controller_widget reset_controller_widget apply_to_controller_widget apply_controller_widget
+-- @models rust/crates/dingbat-desktop/src/bios_selection.rs: render_bios_selection reset_bios_selection apply_to_bios_selection apply_bios_selection
+-- @models rust/crates/dingbat-desktop/src/video_widget.rs: reset_video_widget apply_to_video_widget apply_video_widget
+-- @models rust/crates/dingbat-desktop/src/file_explorer.rs: new_file_explorer render_file_explorer close
+-- @models rust/crates/dingbat-desktop/src/cheats_widget.rs: attach
+-- @models rust/crates/dingbat-core/src/common/config.rs: with_defaults reset_to_defaults parse_config same_file load_config_file load_config save_config_file save_config key_name_to_code key_code_to_name keycode_file_name keycode_from_file_name boot_settings
+-- @models rust/crates/dingbat-desktop/src/window_restore.rs: restores_windows system_restores_windows start_fullscreen
 
 /-
 # Settings: the config editor, the input-capture widgets, and config.nim

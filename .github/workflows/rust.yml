@@ -9,9 +9,9 @@ name: Rust
 on:
   push:
     branches: [main]
-    paths: ["src/**", "rust/**", "tests/**", "tools/rsparity/**", "web/signaling/**", "nim.cfg", ".github/workflows/rust.yml", ".github/workflows/test.yml", ".github/scripts/build-webrtc.sh"]
+    paths: ["src/**", "rust/**", "tests/**", "tools/rsparity/**", "tools/*hle_bios*.sh", "web/signaling/**", "nim.cfg", ".github/workflows/rust.yml", ".github/workflows/test.yml", ".github/scripts/build-webrtc.sh"]
   pull_request:
-    paths: ["src/**", "rust/**", "tests/**", "tools/rsparity/**", "web/signaling/**", "nim.cfg", ".github/workflows/rust.yml", ".github/workflows/test.yml", ".github/scripts/build-webrtc.sh"]
+    paths: ["src/**", "rust/**", "tests/**", "tools/rsparity/**", "tools/*hle_bios*.sh", "web/signaling/**", "nim.cfg", ".github/workflows/rust.yml", ".github/workflows/test.yml", ".github/scripts/build-webrtc.sh"]
   workflow_dispatch:
 concurrency:
   group: rust-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
@@ -103,6 +103,8 @@ jobs:
       - name: Build the online-link library
         if: steps.webrtc-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-webrtc.sh deps/webrtc
+      - name: Generated sources match their generators
+        run: rust/tools/ci.sh generated
       - name: Fetch crates
         working-directory: rust
         run: ../.github/scripts/retry.sh 3 cargo fetch --locked

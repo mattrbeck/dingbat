@@ -132,9 +132,9 @@ rust/crates/dingbat-core/src/nds/
   boot.rs          direct boot, firmware boot (power-on), synthesized
                    firmware, CRC16
   hle_bios.rs      HLE BIOS: synthesized images + SWIs answered by the host
-  hle_bios.s       its guest code, in src/dingbat/nds/ (vectors, IRQ/SWI dispatch, IntrWait,
+  hle_bios.s       its guest code (vectors, IRQ/SWI dispatch, IntrWait,
                    callback decompressors); tools/nds_hle_bios.sh assembles
-                   it into hle_bios_image.nim, which hle_bios_image.rs copies
+                   it into hle_bios_image.rs
   sched.rs         event scheduler, timing constants
   timing.rs        CPU memory timing: access tables, ARM9 cache tags + cache contents
   arm/cpu.rs       ArmCpu[B]: ARM + Thumb, ARMv4T/v5TE

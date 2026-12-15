@@ -22,7 +22,8 @@ PARITY = tuple(f'src/dingbat/{c}/' for c in CORES) + (
     'src/dingbat/vendor/', 'nim.cfg', 'tools/rsparity/', 'tests/roms/', 'tests/nds/',
     'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/crates/dingbat-core/', 'rust/crates/dingbat-cli/',
     'rust/tools/', '.github/workflows/rust.yml')
-TESTS = ('rust/', 'tests/', 'web/signaling/', 'src/dingbat/frontend/',
+TESTS = ('rust/', 'tests/', 'web/signaling/', 'src/dingbat/frontend/', 'tools/gba_hle_bios.sh',
+         'tools/nds_hle_bios.sh', 'tools/hle_bios_lib.sh',
          '.github/workflows/rust.yml', '.github/scripts/build-webrtc.sh')
 FIXED_TWINS = {
     'src/dingbat.nim': ['rust/crates/dingbat-desktop/src/main.rs'],

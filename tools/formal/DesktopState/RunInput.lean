@@ -1,9 +1,12 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models src/dingbat.nim: handle_input emu_pad_input push_held_input apply_trigger new_core_takes_held_input update_rumble render_imgui show_menu_bar update_fps_title load_rom process_pending_state main
--- @models src/dingbat/frontend/held_input.nim: held take_changes core_replaced bindable_key route_key pad_added pad_removed pad_button pad_stick pad_trigger trigger_held apply_trigger
--- @models src/dingbat/frontend/keybindings_widget.nim: wants_input key_released apply reset
--- @models src/dingbat/frontend/controller_widget.nim: wants_input button_released
--- @models src/dingbat/frontend/config_editor.nim: capturing_keys capturing_buttons render do_apply do_reset
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input emu_pad_input push_held_input apply_trigger new_core_takes_held_input update_rumble update_fps_title
+-- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui show_menu_bar
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom process_pending_state
+-- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/held_input.rs: held take_changes core_replaced bindable_key route_key pad_added pad_removed pad_button pad_stick pad_trigger trigger_held apply_trigger
+-- @models rust/crates/dingbat-desktop/src/keybindings_widget.rs: wants_input_keybindings_widget key_released apply_keybindings_widget reset_keybindings_widget
+-- @models rust/crates/dingbat-desktop/src/controller_widget.rs: wants_input_controller_widget button_released
+-- @models rust/crates/dingbat-desktop/src/config_editor.rs: capturing_keys capturing_buttons render_config_editor do_apply do_reset
 
 /-
 # Run/pause state and the input path of the desktop app (src/dingbat.nim)

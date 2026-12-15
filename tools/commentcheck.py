@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 HASH = (".nim", ".nims", ".py", ".sh", ".cfg", ".yml", ".s", ".inc", ".asm")
-SLASH = (".mjs", ".js", ".ts", ".swift", ".c", ".h", ".cpp", ".lean")
+SLASH = (".rs", ".mjs", ".js", ".ts", ".swift", ".c", ".h", ".cpp", ".lean")
 
 
 def code(text, path):

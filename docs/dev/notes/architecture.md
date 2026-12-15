@@ -68,12 +68,11 @@ the front-ends drive), `lut_macros` (compile-time decode tables; in Rust
 `gpio`, `rtc`, `interrupts`, `keypad`, `waitloop`, `hle_bios`, `hle_sound`, `arm/arm` +
 `arm/lut`, `thumb/thumb`, `cpu`, `apu/` + `apu`, `timer`, `serial`, `dma`, `bus`, `mp2k` /
 `gs_bon` (sound-driver HLE shadow mixers), `ppu`, `mmio`, `savestate`, and on top `link`,
-`rollback`, `netcore`, `netlink`. `src/dingbat/gba/hle_bios.s` is the whole stub BIOS: the
+`rollback`, `netcore`, `netlink`. `hle_bios.s` is the whole stub BIOS: the
 vectors, the interrupt handler, the exception routine, the SWI dispatcher and routines
 (ARM code the emulated CPU runs), and the traps and tables the host side of the HLE keeps
-there; `tools/gba_hle_bios.sh` assembles it into `hle_bios_image.nim`, which
-`hle_bios_image.rs` copies and `bus` lays down as the stub image before balancing its
-checksum.
+there; `tools/gba_hle_bios.sh` assembles it into `hle_bios_image.rs` (its `--check`
+runs in CI), which `bus` lays down as the stub image before balancing its checksum.
 
 `gb/`: `mbc/` (one file per mapper), `apu/` + `apu`, `interrupts`, `serial`, `timer`,
 `joypad`, `sgb`, `ppu` (shared base), `fifo_ppu`, `memory`, `cb_opcodes`, `opcodes`,
