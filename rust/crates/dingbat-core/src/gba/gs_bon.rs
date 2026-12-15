@@ -1,6 +1,28 @@
-//! Port of `src/dingbat/gba/gs_bon.nim`: Camelot "Bon" sound-driver HLE for
-//! Golden Sun. Only built under -d:gsbon in Nim (`gba.gs_bon` stays None in
-//! every default build).
+//! Camelot "Bon" sound-driver HLE for Golden Sun: a shadow of Camelot's own PCM
+//! mixer, built only with the `gsbon` feature (`gba.gs_bon` stays None
+//! otherwise). The game runs the stock m4a sequencer and SoundInfo /
+//! SoundChannel work area ("Smsh" at GS_SOUNDINFO_PTR_ADDR) but replaces
+//! SoundMain, so the m4a lock is never taken (the MP2K HLE never engages) and
+//! the envelope outputs that HLE reads are never written: per-side gains come
+//! from the raw fields instead (gs_on_frame).
+//!
+//! Sources: the stock m4a struct layout (mp2k.rs) for the offsets;
+//! ipatix/gba-hq-mixer (MIT) and ipatix/agbplay (LGPL-3) read for facts about
+//! this mixer family (the reverb and saw-wave descriptions, checked against the
+//! game's own mixer), no code copied; this project's runtime probing and
+//! disassembly of the game's IWRAM mixer copy for everything else; GBATEK for
+//! the DirectSound FIFO/DMA.
+//!
+//! Driver facts (GS1 USA, disassembly):
+//! * The mixer is copied at boot from ROM (file 0x770, 0xC88 bytes) to IWRAM.
+//!   Block bytes 0x380..0x828 never change at runtime (the self-modifying inner
+//!   loops start at +0x828): the detection fingerprint. Per-channel processing
+//!   (Thumb, block +0x658) is entered once a frame from the VBlank handler with
+//!   START bits intact and envelopes not yet stepped, hence gs_env_step.
+//! * Resample step = freq (+0x20, integer Hz) * SoundInfo.divFreq (+0x18), 9.23
+//!   fixed point per source sample. divFreq 399 for 21024 Hz is ~143 ppm sharp;
+//!   the integer product is replicated to stay phase-locked.
+//! * Camelot 4-bit ADPCM (negative WaveData.size; Mario Tennis) is not handled.
 //!
 //! Every proc takes the machine and reaches the HLE through `gba.gs_bon()`. A
 //! sampler is a copy of the (Copy) sampler, written back at the end of the loop
@@ -13,35 +35,54 @@ pub const GS_IDENT: u32 = 0x68736D53u32;
 pub const GS_MAX_CHANNELS: usize = 12;
 pub const GS_REV_SLOT_LEN: isize = 1024;
 
+/// Constants for one known Bon-driver build. A ROM whose block matches no row
+/// is left alone: do not guess values for unprobed builds. Offsets are from the
+/// fingerprint match (`fp_addr`): regional builds link the byte-identical block
+/// at different IWRAM addresses.
 #[derive(Clone, Copy)]
 pub struct GsBonBuild {
     pub name: &'static str,
+    /// Length of the never-modified range (the CRC window).
     pub fp_len: isize,
     pub fp_first: u32,
+    /// CRC-32 (IEEE, reflected) of the range.
     pub fp_crc: u32,
+    /// Per-channel processing entry, Thumb bit set (the CPU's PC compare).
     pub entry_off: u32,
     pub max_chans: usize,
     pub rev_model: GsRevModel,
+    /// First of the two reverb seed instructions (gs_parse_reverb); 0 = none.
     pub rev_insn_off: u32,
+    /// Output calibration, A/B against the real FIFO on the build's title
+    /// music: double-buffer latency in video frames, and makeup gain on the
+    /// *128 FIFO-latch mapping.
     pub db_delay_frames: f32,
     pub makeup: f32,
 }
 
+// Golden Sun: USA links the block at 0x03000000 (fingerprint at block +0x380).
+// The UE/F/G/I/S releases carry a byte-identical block; J differs in one
+// instruction at block +0x214 (a sequencer-side table bound outside every path
+// the HLE reads); translation patches leave the block untouched. Mario Golf:
+// Advance Tour and Mario Tennis: Power Tour ship a related but different build,
+// deliberately unsupported (the CRC rejects them; fp_give_up stops the scan).
 pub const GS_BUILDS: [GsBonBuild; 1] = [GsBonBuild {
     name: "GS1",
     fp_len: 0x4A8,
     fp_first: 0xE020C001u32,
     fp_crc: 0x7CB231ADu32,
-    entry_off: 0x2D9u32,
+    entry_off: 0x2D9u32, // block +0x658 | Thumb
     max_chans: 8,
     rev_model: GsRevModel::ParsedShift,
-    rev_insn_off: 0x858u32,
+    rev_insn_off: 0x858u32, // block +0xBD8
     db_delay_frames: 1.0f32,
     makeup: 1.0f32,
 }];
 
 pub const GSC_STATUS: u32 = 0x00;
 pub const GSC_TYPE: u32 = 0x01;
+// The stock layout calls +2 rightVolume, but this driver's packer feeds +2 to
+// the FIFO A lane: per-side RMS matches the real FIFO A/B this way round.
 pub const GSC_VOL_A: u32 = 0x02;
 pub const GSC_VOL_B: u32 = 0x03;
 pub const GSC_ATTACK: u32 = 0x04;
@@ -105,6 +146,8 @@ impl Gba {
     }
 
     // ---- Detection: SoundInfo ident + code fingerprint of the IWRAM mixer ----
+    // Exclusive with the MP2K HLE: stock m4a games never carry the Bon code
+    // bytes, and Bon games never take the m4a lock.
 
     pub fn gs_crc32(&mut self, base: u32, len: isize) -> u32 {
         let mut crc = 0xFFFFFFFFu32;
@@ -149,6 +192,9 @@ impl Gba {
         if self.gs_bon().fp_give_up {
             return;
         }
+        // Word-aligned IWRAM scan, prefiltered on the range's first word: 8K
+        // reads a frame while an unclaimed "Smsh" area exists, until 32 failed
+        // frames mark it as no known Bon build.
         let mut any_prefilter = false;
         let mut off = 0u32;
         while off < 0x8000u32 {
@@ -193,6 +239,13 @@ impl Gba {
 
     // ---- Per-frame channel refresh at the mixer-entry hook ----
 
+    /// The driver's per-frame envelope step (block +0x658), predicted from last
+    /// frame's RAM env since the hook runs first; nothing is written back.
+    /// Stock m4a statusFlags (START 0x80 / STOP 0x40 / LOOP 0x10 / IEC 0x04 /
+    /// phase 0..3): attack additive, decay and release multiplicative (x/256),
+    /// pseudo-echo hold at pseudoEchoVolume for pseudoEchoLength frames;
+    /// note-on sets ct = size, env = 0 and applies the attack step the same
+    /// frame. Returns (env, alive, started).
     pub fn gs_env_step(&mut self, base: u32, status: u8) -> (u8, bool, bool) {
         let env = self.grd8(base + GSC_ENV_VOL);
         let started = (status & GS_START) != 0;
@@ -253,6 +306,10 @@ impl Gba {
         }
     }
 
+    /// The reverb shift amounts A and B, runtime-patched into the two seed
+    /// instructions (shift-immediate, bits 11..7), so read from the live code
+    /// every frame; any other opcode turns reverb off. SoundInfo.reverb is not
+    /// consulted. Mechanism: the reverb block in gs_render_sample.
     pub fn gs_parse_reverb(&mut self) {
         self.gs_bon().rev_coef_new = 0.0;
         self.gs_bon().rev_coef_old = 0.0;
@@ -306,6 +363,10 @@ impl Gba {
         }
         match self.gs_bon().rev_model {
             GsRevModel::ParsedShift => {
+                // A ring of rev_period+1 one-frame slots: the cross tap reads
+                // the slot about to be overwritten, read before write like the
+                // real loop. Kept while engaged so a mid-song reverb change
+                // echoes real history.
                 self.gs_parse_reverb();
                 let g = self.gs_bon();
                 let want = (g.rev_period + 1) * GS_REV_SLOT_LEN * 2;
@@ -333,6 +394,7 @@ impl Gba {
                 }
                 let ctype = self.grd8(base + GSC_TYPE);
                 if (ctype & 0x07u8) != 0 {
+                    // CGB-routed note: never a PCM channel
                     s.active = false;
                     break 'body;
                 }
@@ -352,6 +414,9 @@ impl Gba {
                     s.active = false;
                     break 'body;
                 }
+                // Synth instrument: one period = 64 source samples at the
+                // channel frequency (32-bit wrapping phase); data[1] picks the
+                // generator (gs_synth_sample).
                 let synth = size == 0 && loop_start == 0;
                 if synth {
                     self.gs_bon().dbg_synth_chframes += 1;
@@ -371,10 +436,12 @@ impl Gba {
                     }
                 }
                 let data = wave + 16;
-                let looping = (self.grd8(wave + 3) >> 6) != 0;
+                let looping = (self.grd8(wave + 3) >> 6) != 0; // high byte of the u16 at +2
                 let retrig = started || !s.active || s.wave_data != data || s.synth != synth;
                 if retrig {
                     if self.gs_bon().resync_pending && !started && !synth {
+                        // After a state load: resume mid-note at the engine's
+                        // position (ct = source samples remaining).
                         let remaining = self.grd32(base + GSC_CT);
                         s.src_index = if remaining >= 1u32 && remaining <= size { size - remaining } else { 0u32 };
                         s.age = 1;
@@ -398,7 +465,7 @@ impl Gba {
                         s.duty_step = self.grd8(data + 3);
                         s.duty_depth = self.grd8(data + 4);
                         s.duty_phase0 = self.grd8(data + 5);
-                        s.duty_acc = 0;
+                        s.duty_acc = 0; // the driver keeps it in ct, zeroed at note-on
                     }
                 } else {
                     s.age += 1;
@@ -414,6 +481,12 @@ impl Gba {
                 let eff_hz = (s.freq as f64) * (div_freq as f64) * (src_rate as f64) / 8388608.0;
                 s.freq_step = (eff_hz / (APU_SAMPLE_RATE as f64)) as f32;
                 if synth {
+                    // 2^32 = one period. synth_step runs at the render rate,
+                    // saw_step at the driver's (the saw shaper is a source-rate
+                    // IIR). The square's duty threshold is recomputed once a
+                    // frame from a wrapping u8 accumulator (data[3] step,
+                    // data[5] offset) folded into a triangle, scaled by data[4]
+                    // over the base data[2]; the u32 multiply-add wraps.
                     s.synth_step = (eff_hz * 4294967296.0 / (64.0 * (APU_SAMPLE_RATE as f64))) as u32;
                     s.saw_step = (eff_hz * 4294967296.0 / (64.0 * (src_rate as f64))) as u32;
                     s.duty_acc += s.duty_step;
@@ -426,6 +499,8 @@ impl Gba {
                 if s.in_rom {
                     s.rom_off = data & 0x01FFFFFFu32;
                 }
+                // Per-side gain = sideVolume * env >> 9 (0..63), over 64; ramped
+                // from last frame's value across the frame (gs_ramp).
                 let enveff = env as u32;
                 let gl = (((self.grd8(base + GSC_VOL_A) as u32) * enveff) >> 9) as f32 / 64.0f32;
                 let gr = (((self.grd8(base + GSC_VOL_B) as u32) * enveff) >> 9) as f32 / 64.0f32;
@@ -447,6 +522,11 @@ impl Gba {
 }
 
 // ---- Rendering: one stereo sample per APU tick at 32768 Hz ----
+// The MP2K HLE's forward-stepping shape: per channel a 4-sample history plus a
+// fractional phase, a source sample fetched only when the cursor crosses a
+// boundary, Catmull-Rom through the history. The cursor helpers are this
+// module's own: GsBonSampler has no backfill, so a decimating step skips source
+// samples.
 
 impl GsBonSampler {
     #[inline]
@@ -476,6 +556,8 @@ impl GsBonSampler {
     }
 }
 
+/// Linear gain ramp from last frame's value, so per-frame envelope steps do not
+/// zipper.
 #[inline]
 pub fn gs_ramp(last: f32, now: f32, t: f32) -> f32 {
     last + (now - last) * t
@@ -493,6 +575,9 @@ impl Gba {
 }
 
 impl GsBonSampler {
+    /// Oscillator output in s8 units, advanced one 32768 Hz output sample:
+    /// data[1] 0 = duty-modulated square, 1 = saw shaped through a one-pole
+    /// IIR, else the phase folded into a triangle at the half period.
     #[inline]
     pub fn gs_synth_sample(&mut self, src_ratio: f32) -> f32 {
         let result: f32;
@@ -502,6 +587,8 @@ impl GsBonSampler {
                 self.phase_u += self.synth_step;
             }
             1u8 => {
+                // The IIR pole is tied to the driver's rate: run it on a
+                // source-sample clock and hold between ticks, as the FIFO does.
                 self.src_carry += src_ratio;
                 while self.src_carry >= 1.0f32 {
                     self.src_carry -= 1.0f32;
@@ -527,6 +614,7 @@ impl GsBonSampler {
 }
 
 impl Gba {
+    /// Stands in for the DirectSound FIFO A/B latches (A = left, B = right).
     pub fn gs_render_sample(&mut self) -> (i16, i16) {
         if !self.gs_bon().engaged {
             return (0i16, 0i16);
@@ -561,6 +649,8 @@ impl Gba {
                         s.gs_push_tap(v);
                         s.need_fetch = false;
                     }
+                    // The real mixer is linear; one sample of extra latency buys
+                    // a neighbour on each side of the segment (tap2 -> tap1).
                     sample = catmull_rom(s.tap3, s.tap2, s.tap1, s.tap0, s.phase_frac);
                     s.gs_advance();
                 }
@@ -576,6 +666,15 @@ impl Gba {
             if g.frame_len > 0 && g.frame_pos >= g.frame_len {
                 g.frame_pos = g.frame_len;
             }
+            // Reverb (the driver's output loop, block +0xB60..+0xC78): after
+            // clamping, the mixer packs the 16-bit mix into s8 FIFO bytes,
+            // first reading the old bytes it overwrites (pcmDmaPeriod frames
+            // ago), then seeds the next frame's mix buffer with a same-side tap
+            // one frame back (gain 2^-(A-16), rev_coef_new) plus a cross-side
+            // tap pcmDmaPeriod+1 frames back quantized through the s8 byte
+            // (gain 2^-(B-17), rev_coef_old). Norm units: FIFO byte = norm * 64,
+            // so the quantization is floor(x*64)/64 and the halfword
+            // saturation +-2.0.
             let mut outl_f = accl;
             let mut outr_f = accr;
             if !g.rev_ring.is_empty() {
@@ -597,12 +696,16 @@ impl Gba {
                 g.rev_ring[cur + 1] = outr_f;
                 g.rev_pos += 1;
             }
+            // FIFO byte = norm * 64 and the APU latches bytes << 1: *128, clamped
+            // to the byte range << 1.
             let mk = if g.makeup > 0.0f32 { g.makeup } else { GS_BUILDS[g.build].makeup };
             let li = (outl_f * 128.0f32 * mk) as i32;
             let ri = (outr_f * 128.0f32 * mk) as i32;
             outl = li.clamp(-256, 254) as i16;
             outr = ri.clamp(-256, 254) as i16;
         }
+        // Double-buffer latency: the FIFO DMA drains the chunk mixed at V-blank
+        // N later; delay the stream to line up.
         let g = self.gs_bon();
         let mut eoutl = outl;
         let mut eoutr = outr;
