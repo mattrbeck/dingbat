@@ -24,6 +24,9 @@ impl CpuMode {
     pub const SYS: CpuMode = CpuMode(0x1F);
 }
 
+// Status bits that physically exist on the ARM7TDMI (N/Z/C/V, I/F/T, mode):
+// bits 8-27 never latch, and SPSR forces bit 4 high (AGB SP, gbaedge CPSRBITS,
+// docs/dev/hwprobe-results-agb.md).
 pub const PSR_PHYS_MASK: u32 = 0xF00000FFu32;
 
 /// A register as a newtype over its raw value, one accessor per field:
