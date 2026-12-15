@@ -21,17 +21,52 @@ use std::sync::{Mutex, MutexGuard};
 /// The Nim's `HINT_AUDIO_DEVICE_SAMPLE_FRAMES`.
 pub const HINT_AUDIO_DEVICE_SAMPLE_FRAMES: &str = "SDL_AUDIO_DEVICE_SAMPLE_FRAMES";
 
-/// The Nim module's `var stream: AudioStream = nil`.
-struct Stream(*mut SDL_AudioStream);
+/// An open device stream, destroyed (its device closed) when dropped.
+struct Stream(CPtr<SDL_AudioStream>);
 
 // SAFETY: an SDL audio stream may be used from any thread (SDL locks each
-// stream internally); the pointer is only handed to SDL's stream calls, under
-// the mutex below.
+// stream internally); it is only handed to SDL's stream calls, under the
+// mutex below.
 unsafe impl Send for Stream {}
 
-static STREAM: Mutex<Stream> = Mutex::new(Stream(null_mut()));
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: a stream Stream::open returned, destroyed once, here.
+        unsafe { SDL_DestroyAudioStream(self.0.as_ptr()) }
+    }
+}
 
-fn stream() -> MutexGuard<'static, Stream> {
+impl Stream {
+    /// The default playback device's stream, paused; None if it would not open.
+    fn open(spec: &SDL_AudioSpec) -> Option<Stream> {
+        // SAFETY: a valid spec read during the call; no callback, so no user data.
+        CPtr::new(unsafe { SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, spec, None, null_mut()) })
+            .map(Stream)
+    }
+    fn resume(&self) {
+        // SAFETY: a live stream.
+        let _ = unsafe { SDL_ResumeAudioStreamDevice(self.0.as_ptr()) };
+    }
+    /// # Safety
+    /// `bytes` is readable for `len` bytes.
+    unsafe fn put(&self, bytes: *const c_void, len: usize) {
+        // SAFETY: the caller's promise; SDL copies the bytes.
+        let _ = unsafe { SDL_PutAudioStreamData(self.0.as_ptr(), bytes, len as i32) };
+    }
+    fn queued(&self) -> u32 {
+        // SAFETY: a live stream.
+        core::cmp::max(0, unsafe { SDL_GetAudioStreamQueued(self.0.as_ptr()) }) as u32
+    }
+    fn clear(&self) {
+        // SAFETY: a live stream.
+        let _ = unsafe { SDL_ClearAudioStream(self.0.as_ptr()) };
+    }
+}
+
+/// The Nim module's `var stream: AudioStream = nil`.
+static STREAM: Mutex<Option<Stream>> = Mutex::new(None);
+
+fn stream() -> MutexGuard<'static, Option<Stream>> {
     STREAM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -49,11 +84,7 @@ impl AudioSink for SdlAudio {
     /// sound) if the device would not open.
     fn open(&self, format: SampleFormat, freq: isize, play: bool) -> bool {
         let mut s = stream();
-        if !s.0.is_null() {
-            // SAFETY: a stream this module opened, destroyed once.
-            unsafe { SDL_DestroyAudioStream(s.0) };
-            s.0 = null_mut();
-        }
+        *s = None;
         // The device takes this many frames from the stream at a time (3.9 ms
         // at 32768 Hz), so the queue the pacing reads drains in fine steps. Its
         // default (a 10-20 ms period) holds the next frame back a whole period.
@@ -63,51 +94,39 @@ impl AudioSink for SdlAudio {
             channels: 2,
             freq: freq as i32,
         };
-        // SAFETY: a valid spec read during the call; no callback, so no user data.
-        s.0 = unsafe { SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, None, null_mut()) };
-        if s.0.is_null() {
+        *s = Stream::open(&spec);
+        let Some(st) = s.as_ref() else {
             return false;
-        }
+        };
         // A device stream opens paused
         if play {
-            // SAFETY: the stream just opened.
-            let _ = unsafe { SDL_ResumeAudioStreamDevice(s.0) };
+            st.resume();
         }
         true
     }
 
     fn put_s16(&self, data: &[i16]) {
-        let s = stream();
-        if !s.0.is_null() {
-            // SAFETY: `data` is valid for its byte length; SDL copies it.
-            let _ = unsafe { SDL_PutAudioStreamData(s.0, data.as_ptr() as *const c_void, (data.len() * 2) as i32) };
+        if let Some(st) = stream().as_ref() {
+            // SAFETY: the slice's own pointer and byte length.
+            unsafe { st.put(data.as_ptr() as *const c_void, data.len() * 2) };
         }
     }
 
     fn put_f32(&self, data: &[f32]) {
-        let s = stream();
-        if !s.0.is_null() {
-            // SAFETY: `data` is valid for its byte length; SDL copies it.
-            let _ = unsafe { SDL_PutAudioStreamData(s.0, data.as_ptr() as *const c_void, (data.len() * 4) as i32) };
+        if let Some(st) = stream().as_ref() {
+            // SAFETY: the slice's own pointer and byte length.
+            unsafe { st.put(data.as_ptr() as *const c_void, data.len() * 4) };
         }
     }
 
     /// Bytes queued and not yet taken by the device
     fn queued(&self) -> u32 {
-        let s = stream();
-        if s.0.is_null() {
-            0u32
-        } else {
-            // SAFETY: a live stream this module opened.
-            core::cmp::max(0, unsafe { SDL_GetAudioStreamQueued(s.0) }) as u32
-        }
+        stream().as_ref().map_or(0, Stream::queued)
     }
 
     fn clear(&self) {
-        let s = stream();
-        if !s.0.is_null() {
-            // SAFETY: a live stream this module opened.
-            let _ = unsafe { SDL_ClearAudioStream(s.0) };
+        if let Some(st) = stream().as_ref() {
+            st.clear();
         }
     }
 

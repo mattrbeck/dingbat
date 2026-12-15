@@ -47,9 +47,7 @@ pub fn render_notice(popup: &str, text: &mut String, hint: &mut String) {
     igSetNextWindowPos(center, ImGuiCond_Appearing as i32, ImVec2 { x: 0.5, y: 0.5 });
     igSetNextWindowSizeConstraints(
         ImVec2 { x: ui_px(380.0), y: 0.0 },
-        ImVec2 { x: ui_px(560.0), y: ui_px(400.0) },
-        None,
-        std::ptr::null_mut(),
+        ImVec2 { x: ui_px(560.0), y: ui_px(400.0) }
     );
     let mut stay_open = true;
     if igBeginPopupModal(popup, Some(&mut stay_open), ImGuiWindowFlags_AlwaysAutoResize as i32) {

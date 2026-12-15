@@ -14,14 +14,18 @@
 //! along with sdl3-sys's types but are `unsafe`, which the front-end
 //! modules forbid: calling one is a compile error, the cue to add a wrapper.
 //!
+//! What SDL creates and the app destroys is owned: `Window`, `GlContext`,
+//! `MetalView`, `Gamepad`, `Joystick` close themselves when dropped, and
+//! no raw pointer leaves this file.
+//!
 //! Owner: bucket D1 (DESKTOP_SPLIT.md), as for imgui.rs.
 
 pub use super::CPtr;
 pub use sdl3_sys::everything::*;
 
-use super::cstr;
-pub(crate) use super::from_cstr;
-use std::ffi::c_void;
+use super::{cstr, from_cstr};
+use std::cell::RefCell;
+use std::ffi::{CString, c_void};
 
 // Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
 pub use super::extra_d2::*;
@@ -52,8 +56,8 @@ pub fn quit() {
 
 /// Nim `$getError()`.
 pub fn get_error() -> String {
-    // sdl3-sys declares this one `safe`; the message is copied at once.
-    from_cstr(SDL_GetError())
+    // SAFETY: SDL's message, NUL-terminated, copied at once.
+    unsafe { from_cstr(SDL_GetError()) }
 }
 
 pub fn set_hint(name: &str, value: &str) -> bool {
@@ -92,103 +96,112 @@ pub fn show_simple_message_box(
     flags: SDL_MessageBoxFlags,
     title: &str,
     message: &str,
-    window: Option<CPtr<SDL_Window>>,
+    window: Option<&Window>,
 ) -> bool {
     let (t, m) = (cstr(title), cstr(message));
     // SAFETY: NUL-terminated strings read during the call; NULL or a live window.
-    unsafe { SDL_ShowSimpleMessageBox(flags, t.as_ptr(), m.as_ptr(), window.map_or(std::ptr::null_mut(), |w| w.as_ptr())) }
+    unsafe { SDL_ShowSimpleMessageBox(flags, t.as_ptr(), m.as_ptr(), window.map_or(std::ptr::null_mut(), |w| w.0.as_ptr())) }
 }
 
 // ---- windows ----
 
-pub fn create_window(title: &str, w: i32, h: i32, flags: SDL_WindowFlags) -> Option<CPtr<SDL_Window>> {
+/// An SDL window, destroyed when dropped.
+pub struct Window(CPtr<SDL_Window>);
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        // SAFETY: a window create_window returned, destroyed once, here.
+        unsafe { SDL_DestroyWindow(self.0.as_ptr()) }
+    }
+}
+
+impl Window {
+    /// For the C backends in sys/ that take the window.
+    pub(crate) fn raw(&self) -> *mut SDL_Window {
+        self.0.as_ptr()
+    }
+}
+
+pub fn create_window(title: &str, w: i32, h: i32, flags: SDL_WindowFlags) -> Option<Window> {
     let t = cstr(title);
-    // SAFETY: a NUL-terminated title; the window is SDL's until destroy_window.
-    CPtr::new(unsafe { SDL_CreateWindow(t.as_ptr(), w, h, flags) })
+    // SAFETY: a NUL-terminated title; the Window owns what comes back.
+    CPtr::new(unsafe { SDL_CreateWindow(t.as_ptr(), w, h, flags) }).map(Window)
 }
 
-pub fn destroy_window(window: CPtr<SDL_Window>) {
-    // SAFETY: a window create_window returned, destroyed once.
-    unsafe { SDL_DestroyWindow(window.as_ptr()) }
-}
-
-pub fn get_window_size_in_pixels(window: CPtr<SDL_Window>, w: &mut i32, h: &mut i32) -> bool {
+pub fn get_window_size_in_pixels(window: &Window, w: &mut i32, h: &mut i32) -> bool {
     // SAFETY: a live window and two locals to write.
-    unsafe { SDL_GetWindowSizeInPixels(window.as_ptr(), w, h) }
+    unsafe { SDL_GetWindowSizeInPixels(window.0.as_ptr(), w, h) }
 }
 
-pub fn get_window_size(window: CPtr<SDL_Window>, w: &mut i32, h: &mut i32) -> bool {
+pub fn get_window_size(window: &Window, w: &mut i32, h: &mut i32) -> bool {
     // SAFETY: a live window and two locals to write.
-    unsafe { SDL_GetWindowSize(window.as_ptr(), w, h) }
+    unsafe { SDL_GetWindowSize(window.0.as_ptr(), w, h) }
 }
 
-pub fn set_window_size(window: CPtr<SDL_Window>, w: i32, h: i32) -> bool {
+pub fn set_window_size(window: &Window, w: i32, h: i32) -> bool {
     // SAFETY: a live window.
-    unsafe { SDL_SetWindowSize(window.as_ptr(), w, h) }
+    unsafe { SDL_SetWindowSize(window.0.as_ptr(), w, h) }
 }
 
-pub fn set_window_position(window: CPtr<SDL_Window>, x: i32, y: i32) -> bool {
+pub fn set_window_position(window: &Window, x: i32, y: i32) -> bool {
     // SAFETY: a live window.
-    unsafe { SDL_SetWindowPosition(window.as_ptr(), x, y) }
+    unsafe { SDL_SetWindowPosition(window.0.as_ptr(), x, y) }
 }
 
-pub fn set_window_title(window: CPtr<SDL_Window>, title: &str) -> bool {
+pub fn set_window_title(window: &Window, title: &str) -> bool {
     let t = cstr(title);
     // SAFETY: a live window and a NUL-terminated title SDL copies.
-    unsafe { SDL_SetWindowTitle(window.as_ptr(), t.as_ptr()) }
+    unsafe { SDL_SetWindowTitle(window.0.as_ptr(), t.as_ptr()) }
 }
 
-pub fn set_window_fullscreen(window: CPtr<SDL_Window>, fullscreen: bool) -> bool {
+pub fn set_window_fullscreen(window: &Window, fullscreen: bool) -> bool {
     // SAFETY: a live window.
-    unsafe { SDL_SetWindowFullscreen(window.as_ptr(), fullscreen) }
+    unsafe { SDL_SetWindowFullscreen(window.0.as_ptr(), fullscreen) }
 }
 
-pub fn show_window(window: CPtr<SDL_Window>) -> bool {
+pub fn show_window(window: &Window) -> bool {
     // SAFETY: a live window.
-    unsafe { SDL_ShowWindow(window.as_ptr()) }
+    unsafe { SDL_ShowWindow(window.0.as_ptr()) }
 }
 
-pub fn raise_window(window: CPtr<SDL_Window>) -> bool {
+pub fn raise_window(window: &Window) -> bool {
     // SAFETY: a live window.
-    unsafe { SDL_RaiseWindow(window.as_ptr()) }
+    unsafe { SDL_RaiseWindow(window.0.as_ptr()) }
 }
 
-pub fn get_window_flags(window: CPtr<SDL_Window>) -> SDL_WindowFlags {
+pub fn get_window_flags(window: &Window) -> SDL_WindowFlags {
     // SAFETY: a live window.
-    unsafe { SDL_GetWindowFlags(window.as_ptr()) }
+    unsafe { SDL_GetWindowFlags(window.0.as_ptr()) }
 }
 
-pub fn get_window_id(window: CPtr<SDL_Window>) -> SDL_WindowID {
+pub fn get_window_id(window: &Window) -> SDL_WindowID {
     // SAFETY: a live window.
-    unsafe { SDL_GetWindowID(window.as_ptr()) }
+    unsafe { SDL_GetWindowID(window.0.as_ptr()) }
 }
 
-pub fn get_window_pixel_density(window: CPtr<SDL_Window>) -> f32 {
+pub fn get_window_pixel_density(window: &Window) -> f32 {
     // SAFETY: a live window.
-    unsafe { SDL_GetWindowPixelDensity(window.as_ptr()) }
+    unsafe { SDL_GetWindowPixelDensity(window.0.as_ptr()) }
 }
 
-pub fn get_window_display_scale(window: CPtr<SDL_Window>) -> f32 {
+pub fn get_window_display_scale(window: &Window) -> f32 {
     // SAFETY: a live window.
-    unsafe { SDL_GetWindowDisplayScale(window.as_ptr()) }
+    unsafe { SDL_GetWindowDisplayScale(window.0.as_ptr()) }
 }
 
-pub fn get_window_properties(window: CPtr<SDL_Window>) -> SDL_PropertiesID {
-    // SAFETY: a live window.
-    unsafe { SDL_GetWindowProperties(window.as_ptr()) }
+/// The window's NSWindow (macOS), NULL if it has none: for the
+/// Objective-C calls in objc.rs only.
+#[cfg(target_os = "macos")]
+pub(crate) fn cocoa_window(window: &Window) -> *mut c_void {
+    let n = cstr(PROP_WINDOW_COCOA_WINDOW_POINTER);
+    // SAFETY: a live window's properties and a NUL-terminated name.
+    unsafe { SDL_GetPointerProperty(SDL_GetWindowProperties(window.0.as_ptr()), n.as_ptr(), std::ptr::null_mut()) }
 }
 
-/// The pointer is SDL's (gui_driver passes it to the Objective-C runtime).
-pub fn get_pointer_property(props: SDL_PropertiesID, name: &str, default_value: *mut c_void) -> *mut c_void {
-    let n = cstr(name);
-    // SAFETY: a NUL-terminated name; the default is only handed back.
-    unsafe { SDL_GetPointerProperty(props, n.as_ptr(), default_value) }
-}
-
-/// Nim `getMouseFocus() == app.window`: compare the `Option`s.
-pub fn get_mouse_focus() -> Option<CPtr<SDL_Window>> {
-    // SAFETY: plain call.
-    CPtr::new(unsafe { SDL_GetMouseFocus() })
+/// Nim `getMouseFocus() == app.window`.
+pub fn has_mouse_focus(window: &Window) -> bool {
+    // SAFETY: plain call; the pointer is only compared.
+    unsafe { SDL_GetMouseFocus() == window.0.as_ptr() }
 }
 
 pub fn show_cursor() -> bool {
@@ -203,9 +216,9 @@ pub fn hide_cursor() -> bool {
 
 // ---- displays ----
 
-pub fn get_display_for_window(window: CPtr<SDL_Window>) -> SDL_DisplayID {
+pub fn get_display_for_window(window: &Window) -> SDL_DisplayID {
     // SAFETY: a live window.
-    unsafe { SDL_GetDisplayForWindow(window.as_ptr()) }
+    unsafe { SDL_GetDisplayForWindow(window.0.as_ptr()) }
 }
 
 pub fn get_display_usable_bounds(display_id: SDL_DisplayID, rect: &mut SDL_Rect) -> bool {
@@ -221,21 +234,27 @@ pub fn get_current_display_mode(display_id: SDL_DisplayID) -> Option<CPtr<SDL_Di
 
 // ---- Metal (presenter.nim) ----
 
-/// `MetalView` is `void*`: `None` for NULL.
-pub fn metal_create_view(window: CPtr<SDL_Window>) -> Option<CPtr<c_void>> {
-    // SAFETY: a live window; the view is SDL's until metal_destroy_view.
-    CPtr::new(unsafe { SDL_Metal_CreateView(window.as_ptr()) })
+/// A window's Metal view, destroyed when dropped (before its window).
+pub struct MetalView(CPtr<c_void>);
+
+impl Drop for MetalView {
+    fn drop(&mut self) {
+        // SAFETY: a view metal_create_view returned, destroyed once, here.
+        unsafe { SDL_Metal_DestroyView(self.0.as_ptr()) }
+    }
 }
 
-pub fn metal_destroy_view(view: CPtr<c_void>) {
-    // SAFETY: a view metal_create_view returned, destroyed once.
-    unsafe { SDL_Metal_DestroyView(view.as_ptr()) }
+pub fn metal_create_view(window: &Window) -> Option<MetalView> {
+    // SAFETY: a live window; the MetalView owns what comes back.
+    CPtr::new(unsafe { SDL_Metal_CreateView(window.0.as_ptr()) }).map(MetalView)
 }
 
-/// The view's CAMetalLayer, handed on to the Metal presenter.
-pub fn metal_get_layer(view: CPtr<c_void>) -> *mut c_void {
-    // SAFETY: a live view from metal_create_view.
-    unsafe { SDL_Metal_GetLayer(view.as_ptr()) }
+impl MetalView {
+    /// The view's CAMetalLayer, for the Metal presenter (metal.rs) only.
+    pub(crate) fn layer(&self) -> *mut c_void {
+        // SAFETY: a live view.
+        unsafe { SDL_Metal_GetLayer(self.0.as_ptr()) }
+    }
 }
 
 // ---- OpenGL (presenter_gl.nim) ----
@@ -245,16 +264,28 @@ pub fn gl_set_attribute(attr: SDL_GLAttr, value: i32) -> bool {
     unsafe { SDL_GL_SetAttribute(attr, value) }
 }
 
-/// NULL on failure, as the Nim tests (`ctx == nil`).
-pub fn gl_create_context(window: CPtr<SDL_Window>) -> SDL_GLContext {
-    // SAFETY: a live window created with SDL_WINDOW_OPENGL.
-    unsafe { SDL_GL_CreateContext(window.as_ptr()) }
+/// An OpenGL context, destroyed when dropped (before its window).
+pub struct GlContext(SDL_GLContext);
+
+impl Drop for GlContext {
+    fn drop(&mut self) {
+        // SAFETY: a context gl_create_context returned, destroyed once, here.
+        let _ = unsafe { SDL_GL_DestroyContext(self.0) };
+    }
 }
 
-pub fn gl_destroy_context(context: SDL_GLContext) -> bool {
-    // SAFETY: a context gl_create_context returned (the Nim checks nil
-    // first), destroyed once.
-    unsafe { SDL_GL_DestroyContext(context) }
+impl GlContext {
+    /// For ImGui's SDL 3 backend (imgui_sdl3.rs).
+    pub(crate) fn raw(&self) -> SDL_GLContext {
+        self.0
+    }
+}
+
+/// `None` on failure, as the Nim tests (`ctx == nil`).
+pub fn gl_create_context(window: &Window) -> Option<GlContext> {
+    // SAFETY: a live window created with SDL_WINDOW_OPENGL.
+    let c = unsafe { SDL_GL_CreateContext(window.0.as_ptr()) };
+    if c.is_null() { None } else { Some(GlContext(c)) }
 }
 
 pub fn gl_get_proc_address(procname: &str) -> SDL_FunctionPointer {
@@ -269,9 +300,9 @@ pub fn gl_set_swap_interval(interval: i32) -> bool {
     unsafe { SDL_GL_SetSwapInterval(interval) }
 }
 
-pub fn gl_swap_window(window: CPtr<SDL_Window>) -> bool {
+pub fn gl_swap_window(window: &Window) -> bool {
     // SAFETY: a live window with a current GL context.
-    unsafe { SDL_GL_SwapWindow(window.as_ptr()) }
+    unsafe { SDL_GL_SwapWindow(window.0.as_ptr()) }
 }
 
 // ---- keyboard ----
@@ -288,8 +319,8 @@ pub fn get_scancode_from_key(key: SDL_Keycode, modstate: &mut SDL_Keymod) -> SDL
 
 /// Nim `$getKeyName(k)`.
 pub fn get_key_name(key: SDL_Keycode) -> String {
-    // SAFETY: plain call; SDL's string is copied at once.
-    from_cstr(unsafe { SDL_GetKeyName(key) })
+    // SAFETY: SDL's NUL-terminated name, copied at once.
+    unsafe { from_cstr(SDL_GetKeyName(key)) }
 }
 
 pub fn get_key_from_name(name: &str) -> SDL_Keycode {
@@ -305,32 +336,56 @@ pub fn has_gamepad() -> bool {
     unsafe { SDL_HasGamepad() }
 }
 
-pub fn open_gamepad(instance_id: SDL_JoystickID) -> Option<CPtr<SDL_Gamepad>> {
-    // SAFETY: plain call; the pad is SDL's until close_gamepad.
-    CPtr::new(unsafe { SDL_OpenGamepad(instance_id) })
+/// An open gamepad, closed when dropped.
+pub struct Gamepad(CPtr<SDL_Gamepad>);
+
+impl Drop for Gamepad {
+    fn drop(&mut self) {
+        // SAFETY: a pad open_gamepad returned, closed once, here.
+        unsafe { SDL_CloseGamepad(self.0.as_ptr()) }
+    }
 }
 
-pub fn close_gamepad(gamepad: CPtr<SDL_Gamepad>) {
-    // SAFETY: a pad open_gamepad returned, closed once.
-    unsafe { SDL_CloseGamepad(gamepad.as_ptr()) }
+pub fn open_gamepad(instance_id: SDL_JoystickID) -> Option<Gamepad> {
+    // SAFETY: plain call; the Gamepad owns what comes back.
+    CPtr::new(unsafe { SDL_OpenGamepad(instance_id) }).map(Gamepad)
 }
 
 pub fn rumble_gamepad(
-    gamepad: CPtr<SDL_Gamepad>,
+    gamepad: &Gamepad,
     low_frequency_rumble: u16,
     high_frequency_rumble: u16,
     duration_ms: u32,
 ) -> bool {
     // SAFETY: a live pad.
-    unsafe { SDL_RumbleGamepad(gamepad.as_ptr(), low_frequency_rumble, high_frequency_rumble, duration_ms) }
+    unsafe { SDL_RumbleGamepad(gamepad.0.as_ptr(), low_frequency_rumble, high_frequency_rumble, duration_ms) }
 }
 
-/// gui_driver's virtual pad. SDL reads `desc` (and the strings and
-/// callbacks it points to, which gui_driver leaves NULL) during the call.
-pub fn attach_virtual_joystick(desc: &SDL_VirtualJoystickDesc) -> SDL_JoystickID {
-    // SAFETY: a live, initialised descriptor (SDL_INIT_INTERFACE) read
-    // during the call.
-    unsafe { SDL_AttachVirtualJoystick(desc) }
+/// A virtual gamepad's rumble: (low, high) motor speeds. SDL passes the
+/// descriptor's NULL userdata.
+pub type VirtualRumble = extern "C" fn(userdata: *mut c_void, low: u16, high: u16) -> bool;
+
+/// gui_driver's virtual gamepad: `naxes` axes, `nbuttons` buttons, all
+/// used, and `rumble` called for its rumble requests. 0 on failure.
+pub fn attach_virtual_gamepad(name: &str, naxes: u16, nbuttons: u16, rumble: VirtualRumble) -> SDL_JoystickID {
+    // SDL keeps the name pointer for as long as the joystick exists
+    static NAMES: std::sync::Mutex<Vec<CString>> = std::sync::Mutex::new(Vec::new());
+    let n = cstr(name);
+    let desc = SDL_VirtualJoystickDesc {
+        version: std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32,
+        r#type: SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16,
+        naxes,
+        nbuttons,
+        button_mask: if nbuttons >= 32 { u32::MAX } else { (1u32 << nbuttons) - 1 },
+        axis_mask: if naxes >= 32 { u32::MAX } else { (1u32 << naxes) - 1 },
+        name: n.as_ptr(),
+        Rumble: Some(rumble),
+        ..Default::default()
+    };
+    NAMES.lock().unwrap_or_else(|e| e.into_inner()).push(n);
+    // SAFETY: an initialised descriptor (its version set) whose name lives
+    // in NAMES from here on; the callback has the C signature SDL calls.
+    unsafe { SDL_AttachVirtualJoystick(&desc) }
 }
 
 pub fn detach_virtual_joystick(instance_id: SDL_JoystickID) -> bool {
@@ -338,24 +393,29 @@ pub fn detach_virtual_joystick(instance_id: SDL_JoystickID) -> bool {
     unsafe { SDL_DetachVirtualJoystick(instance_id) }
 }
 
-pub fn open_joystick(instance_id: SDL_JoystickID) -> Option<CPtr<SDL_Joystick>> {
-    // SAFETY: plain call; the joystick is SDL's until close_joystick.
-    CPtr::new(unsafe { SDL_OpenJoystick(instance_id) })
+/// An open joystick, closed when dropped.
+pub struct Joystick(CPtr<SDL_Joystick>);
+
+impl Drop for Joystick {
+    fn drop(&mut self) {
+        // SAFETY: a joystick open_joystick returned, closed once, here.
+        unsafe { SDL_CloseJoystick(self.0.as_ptr()) }
+    }
 }
 
-pub fn close_joystick(joystick: CPtr<SDL_Joystick>) {
-    // SAFETY: a joystick open_joystick returned, closed once.
-    unsafe { SDL_CloseJoystick(joystick.as_ptr()) }
+pub fn open_joystick(instance_id: SDL_JoystickID) -> Option<Joystick> {
+    // SAFETY: plain call; the Joystick owns what comes back.
+    CPtr::new(unsafe { SDL_OpenJoystick(instance_id) }).map(Joystick)
 }
 
-pub fn set_joystick_virtual_axis(joystick: CPtr<SDL_Joystick>, axis: i32, value: i16) -> bool {
-    // SAFETY: a live virtual joystick.
-    unsafe { SDL_SetJoystickVirtualAxis(joystick.as_ptr(), axis, value) }
+pub fn set_joystick_virtual_axis(joystick: &Joystick, axis: i32, value: i16) -> bool {
+    // SAFETY: a live joystick (SDL refuses one that is not virtual).
+    unsafe { SDL_SetJoystickVirtualAxis(joystick.0.as_ptr(), axis, value) }
 }
 
-pub fn set_joystick_virtual_button(joystick: CPtr<SDL_Joystick>, button: i32, down: bool) -> bool {
-    // SAFETY: a live virtual joystick.
-    unsafe { SDL_SetJoystickVirtualButton(joystick.as_ptr(), button, down) }
+pub fn set_joystick_virtual_button(joystick: &Joystick, button: i32, down: bool) -> bool {
+    // SAFETY: a live joystick (SDL refuses one that is not virtual).
+    unsafe { SDL_SetJoystickVirtualButton(joystick.0.as_ptr(), button, down) }
 }
 
 // ---- events ----
@@ -365,17 +425,55 @@ pub fn poll_event(event: &mut SDL_Event) -> bool {
     unsafe { SDL_PollEvent(event) }
 }
 
-/// SDL copies the event; a text event's `text` must stay valid until it is
-/// read back (gui_driver keeps the strings).
+/// Events whose members are plain values. A text or drop event carries a
+/// string pointer: those are pushed by push_text_input, or (a drop) with no
+/// string; any other pointer is refused.
 pub fn push_event(event: &mut SDL_Event) -> bool {
+    let t = event.type_();
+    let carries_text = t == SDL_EVENT_TEXT_INPUT
+        || t == SDL_EVENT_TEXT_EDITING
+        || (t.0 >= SDL_EVENT_DROP_FILE.0 && t.0 <= SDL_EVENT_DROP_POSITION.0);
+    // SAFETY: the type was just read; drop events' `data` and text events'
+    // `text` are the only pointers in the members checked.
+    if carries_text && !unsafe { event.drop.data.is_null() && event.text.text.is_null() } {
+        return false;
+    }
     // SAFETY: a live event, copied into SDL's queue.
     unsafe { SDL_PushEvent(event) }
 }
 
+/// A text input event for `window_id`; SDL reads the text when the event
+/// is handled, so the string is kept until 256 newer ones have been pushed
+/// (gui_driver's few, each handled the next frame).
+pub fn push_text_input(window_id: SDL_WindowID, text: &str) -> bool {
+    thread_local! {
+        static TEXTS: RefCell<Vec<CString>> = const { RefCell::new(Vec::new()) };
+    }
+    let cs = cstr(text);
+    let mut e = SDL_Event::default();
+    {
+        let t = e.text_mut();
+        t.r#type = SDL_EVENT_TEXT_INPUT;
+        t.windowID = window_id;
+        t.text = cs.as_ptr();
+    }
+    TEXTS.with_borrow_mut(|v| {
+        if v.len() >= 256 {
+            v.remove(0);
+        }
+        v.push(cs)
+    });
+    // SAFETY: a text event whose string lives in TEXTS until 256 more have
+    // been pushed, long after the event loop has read it.
+    unsafe { SDL_PushEvent(&mut e) }
+}
+
 /// The SDL_Event union's members, read as the Nim reads them
 /// (`event.type`, `event.key.key`): `event.type_()`, `event.key().key`.
-/// Check `type_()` first, as the Nim does. The `_mut` forms are for the
-/// events gui_driver builds (`e.key.type = ...`).
+/// Each checks the event's type and panics on another kind (a member with
+/// a `bool` field read from another's bytes would be undefined). The `_mut`
+/// forms are for the events gui_driver builds from `SDL_Event::default()`
+/// (`e.key.type = ...`): a zeroed event, or one of the member's own kind.
 pub trait EventExt {
     fn type_(&self) -> SDL_EventType;
     fn key(&self) -> &SDL_KeyboardEvent;
@@ -386,18 +484,61 @@ pub trait EventExt {
     fn motion(&self) -> &SDL_MouseMotionEvent;
     fn button(&self) -> &SDL_MouseButtonEvent;
     fn wheel(&self) -> &SDL_MouseWheelEvent;
-    fn drop(&self) -> &SDL_DropEvent;
-    fn text(&self) -> &SDL_TextInputEvent;
     fn key_mut(&mut self) -> &mut SDL_KeyboardEvent;
     fn window_mut(&mut self) -> &mut SDL_WindowEvent;
     fn motion_mut(&mut self) -> &mut SDL_MouseMotionEvent;
     fn button_mut(&mut self) -> &mut SDL_MouseButtonEvent;
     fn wheel_mut(&mut self) -> &mut SDL_MouseWheelEvent;
     fn drop_mut(&mut self) -> &mut SDL_DropEvent;
-    fn text_mut(&mut self) -> &mut SDL_TextInputEvent;
     fn quit_mut(&mut self) -> &mut SDL_QuitEvent;
-    /// Nim `$evt.drop.data` (SDL owns the string).
+    /// Nim `$evt.drop.data` (SDL owns the string): "" for a drop event
+    /// without one.
     fn drop_data(&self) -> String;
+}
+
+fn is_key(t: SDL_EventType) -> bool {
+    t == SDL_EVENT_KEY_DOWN || t == SDL_EVENT_KEY_UP
+}
+fn is_window(t: SDL_EventType) -> bool {
+    t.0 >= SDL_EVENT_WINDOW_FIRST.0 && t.0 <= SDL_EVENT_WINDOW_LAST.0
+}
+fn is_gdevice(t: SDL_EventType) -> bool {
+    t == SDL_EVENT_GAMEPAD_ADDED
+        || t == SDL_EVENT_GAMEPAD_REMOVED
+        || t == SDL_EVENT_GAMEPAD_REMAPPED
+        || t == SDL_EVENT_GAMEPAD_UPDATE_COMPLETE
+        || t == SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED
+}
+fn is_gbutton(t: SDL_EventType) -> bool {
+    t == SDL_EVENT_GAMEPAD_BUTTON_DOWN || t == SDL_EVENT_GAMEPAD_BUTTON_UP
+}
+fn is_button(t: SDL_EventType) -> bool {
+    t == SDL_EVENT_MOUSE_BUTTON_DOWN || t == SDL_EVENT_MOUSE_BUTTON_UP
+}
+fn is_drop(t: SDL_EventType) -> bool {
+    t.0 >= SDL_EVENT_DROP_FILE.0 && t.0 <= SDL_EVENT_DROP_POSITION.0
+}
+
+/// Reading a member: the event is of its kind.
+macro_rules! member {
+    ($self:ident, $field:ident, $ok:expr) => {{
+        let t = $self.type_();
+        assert!($ok(t), concat!("SDL event {} read as ", stringify!($field)), t.0);
+        // SAFETY: the member of this event's own kind, which SDL (or a
+        // `_mut` writer below) filled.
+        unsafe { &$self.$field }
+    }};
+}
+
+/// Writing a member: a zeroed event (every member's bytes valid) or one
+/// of its kind.
+macro_rules! member_mut {
+    ($self:ident, $field:ident, $ok:expr) => {{
+        let t = $self.type_();
+        assert!(t.0 == 0 || $ok(t), concat!("SDL event {} written as ", stringify!($field)), t.0);
+        // SAFETY: as above; a zeroed member is a valid value too.
+        unsafe { &mut $self.$field }
+    }};
 }
 
 impl EventExt for SDL_Event {
@@ -406,80 +547,66 @@ impl EventExt for SDL_Event {
         SDL_EventType(unsafe { self.r#type })
     }
     fn key(&self) -> &SDL_KeyboardEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.key }
+        member!(self, key, is_key)
     }
     fn window(&self) -> &SDL_WindowEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.window }
+        member!(self, window, is_window)
     }
     fn gdevice(&self) -> &SDL_GamepadDeviceEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.gdevice }
+        member!(self, gdevice, is_gdevice)
     }
     fn gbutton(&self) -> &SDL_GamepadButtonEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.gbutton }
+        member!(self, gbutton, is_gbutton)
     }
     fn gaxis(&self) -> &SDL_GamepadAxisEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.gaxis }
+        member!(self, gaxis, |t| t == SDL_EVENT_GAMEPAD_AXIS_MOTION)
     }
     fn motion(&self) -> &SDL_MouseMotionEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.motion }
+        member!(self, motion, |t| t == SDL_EVENT_MOUSE_MOTION)
     }
     fn button(&self) -> &SDL_MouseButtonEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.button }
+        member!(self, button, is_button)
     }
     fn wheel(&self) -> &SDL_MouseWheelEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.wheel }
-    }
-    fn drop(&self) -> &SDL_DropEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.drop }
-    }
-    fn text(&self) -> &SDL_TextInputEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &self.text }
+        member!(self, wheel, |t| t == SDL_EVENT_MOUSE_WHEEL)
     }
     fn key_mut(&mut self) -> &mut SDL_KeyboardEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.key }
+        member_mut!(self, key, is_key)
     }
     fn window_mut(&mut self) -> &mut SDL_WindowEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.window }
+        member_mut!(self, window, is_window)
     }
     fn motion_mut(&mut self) -> &mut SDL_MouseMotionEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.motion }
+        member_mut!(self, motion, |t| t == SDL_EVENT_MOUSE_MOTION)
     }
     fn button_mut(&mut self) -> &mut SDL_MouseButtonEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.button }
+        member_mut!(self, button, is_button)
     }
     fn wheel_mut(&mut self) -> &mut SDL_MouseWheelEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.wheel }
+        member_mut!(self, wheel, |t| t == SDL_EVENT_MOUSE_WHEEL)
     }
     fn drop_mut(&mut self) -> &mut SDL_DropEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.drop }
-    }
-    fn text_mut(&mut self) -> &mut SDL_TextInputEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.text }
+        member_mut!(self, drop, is_drop)
     }
     fn quit_mut(&mut self) -> &mut SDL_QuitEvent {
-        // SAFETY: plain-data member; any bit pattern is a valid value.
-        unsafe { &mut self.quit }
+        member_mut!(self, quit, |t| t == SDL_EVENT_QUIT)
     }
     fn drop_data(&self) -> String {
-        // SAFETY: as drop(); `data` is NULL or SDL's NUL-terminated string,
-        // valid while the event is being handled.
-        from_cstr(unsafe { self.drop.data })
+        let d = member!(self, drop, is_drop);
+        // SAFETY: a drop event's `data` is NULL or SDL's NUL-terminated
+        // string, valid while the event is handled (push_event lets no
+        // other pointer in).
+        unsafe { from_cstr(d.data) }
+    }
+}
+
+/// `SDL_Event::text_mut` for push_text_input only (the one writer of a
+/// text pointer).
+trait TextMut {
+    fn text_mut(&mut self) -> &mut SDL_TextInputEvent;
+}
+impl TextMut for SDL_Event {
+    fn text_mut(&mut self) -> &mut SDL_TextInputEvent {
+        member_mut!(self, text, |t| t == SDL_EVENT_TEXT_INPUT)
     }
 }

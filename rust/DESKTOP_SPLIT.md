@@ -143,7 +143,9 @@ in `sys/` has a `// SAFETY:` line.
   `WINDOW_RESIZABLE` -> `SDL_WINDOW_RESIZABLE`, `KMOD_GUI` -> `SDL_KMOD_GUI`.
   The Nim's `HINT_*` strings are `&str` consts of the same name in `sys/sdl.rs`.
   Union members: `event.key.key` -> `event.key().key` (`EventExt`, one method
-  per member, added as needed).
+  per member, added as needed; each checks the event's type and panics on
+  another kind). A text event is pushed with `push_text_input`; `push_event`
+  refuses any other event that carries a pointer.
 - Own C code (`dbmtl_*`, `dbn_*`, `rtc*`, CF, objc): the C name.
 
 **Arguments** stay in C order; every argument the C function has is passed
@@ -159,8 +161,10 @@ in `sys/` has a `// SAFETY:` line.
 | `char* buf, size_t size` | `&mut [u8]` (NUL-terminated contents) |
 | `ImVec2* pOut` | returned (`igGetWindowSize() -> ImVec2`): take the "returns ImVec2" branch of the Nim's `when compiles(...)` |
 | `var cint` / `int*` out | `&mut i32` |
-| a pointer C returns and keeps owning (`ImGuiIO*`, `ImGuiStyle*`, `ImFont*`, `ImGuiViewport*`, `ImDrawList*`, `SDL_Window*`, `SDL_Gamepad*`) | `CPtr<T>` (Copy; derefs to `T`), `Option<CPtr<T>>` where it can be NULL |
-| callback + user data the Nim passes as nil | the callback type (an `Option` of fn) and `*mut c_void`: pass `None, null_mut()` |
+| a pointer C returns and keeps owning (`ImGuiIO*`, `ImGuiStyle*`, `ImFont*`, `ImGuiViewport*`, `ImDrawList*`) | `CPtr<T>` (Copy; derefs to `T`), `Option<CPtr<T>>` where it can be NULL |
+| something the app creates and must destroy (`SDL_Window*`, `SDL_GLContext`, `SDL_MetalView`, `SDL_Gamepad*`, `SDL_Joystick*`, an audio stream, an ImGui image's texture) | an owning type that destroys it when dropped (`Window`, `GlContext`, `MetalView`, `Gamepad`, `Joystick`, `pr::UiTexture`), passed by `&` |
+| callback + user data the Nim passes as nil | dropped: the wrapper passes NULL. A callback the app does use has a typed wrapper (`attach_virtual_gamepad`, `ImDrawList_AddResetRenderState`) |
+| any other raw pointer | stays in `sys/`; a function that needs one is `unsafe fn` |
 | a returned `const char*` | `String` (Nim `$p`) |
 
 `CPtr<T>`: `let mut io = igGetIO_Nil(); io.DisplaySize = ...` reads and writes

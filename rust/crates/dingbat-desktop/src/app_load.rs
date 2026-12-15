@@ -75,7 +75,7 @@ pub fn output_size(app: &mut App) -> (isize, isize) {
     }
 }
 
-pub fn window_units(window: CPtr<SDL_Window>, s: isize) -> f64 {
+pub fn window_units(window: &Window, s: isize) -> f64 {
     // Window units per native pixel at Frame size s: s times the UI scale,
     // rounded to whole back-buffer pixels so every native pixel is the same
     // size. Windows and X11 size windows in pixels, so the UI scale applies
@@ -95,11 +95,11 @@ pub fn window_scale(app: &mut App) -> isize {
         return app.scale;
     }
     let mut r = SDL_Rect::default();
-    if !get_display_usable_bounds(get_display_for_window(app.window.unwrap()), &mut r) {
+    if !get_display_usable_bounds(get_display_for_window(app.window.as_ref().unwrap()), &mut r) {
         return app.scale;
     }
     let mut result = app.scale;
-    while result > 1 && NDS_H as f64 * window_units(app.window.unwrap(), result) + 40.0 * ui_scale() as f64 > r.h as f64
+    while result > 1 && NDS_H as f64 * window_units(app.window.as_ref().unwrap(), result) + 40.0 * ui_scale() as f64 > r.h as f64
     {
         result -= 1;
     }
@@ -108,11 +108,11 @@ pub fn window_scale(app: &mut App) -> isize {
 
 pub fn set_window_to(app: &mut App, w: isize, h: isize, s: isize) {
     // Size the window to s times a native w x h picture (window_units).
-    let k = window_units(app.window.unwrap(), s);
-    let _ = set_window_size(app.window.unwrap(), (w as f64 * k).round() as i32, (h as f64 * k).round() as i32);
+    let k = window_units(app.window.as_ref().unwrap(), s);
+    let _ = set_window_size(app.window.as_ref().unwrap(), (w as f64 * k).round() as i32, (h as f64 * k).round() as i32);
 }
 
-pub fn display_ui_scale(window: CPtr<SDL_Window>) -> f32 {
+pub fn display_ui_scale(window: &Window) -> f32 {
     // The display's content scale less the pixel density: Windows' 125%/150%,
     // X11's Xft.dpi, and 1 on macOS or Wayland (density is the whole scale).
     // DINGBAT_UI_SCALE=<x> overrides it.
@@ -174,13 +174,13 @@ pub fn remember_fullscreen(app: &mut App, on: bool) {
 pub fn set_fullscreen(app: &mut App, on: bool) {
     // Menu and Cmd/Ctrl+F.
     remember_fullscreen(app, on);
-    let _ = set_window_fullscreen(app.window.unwrap(), on);
+    let _ = set_window_fullscreen(app.window.as_ref().unwrap(), on);
 }
 
 pub fn window_is_fullscreen(app: &mut App) -> bool {
     // What the window really is, whoever put it there: SDL 3 also flags a
     // macOS fullscreen Space entered from the green button or Ctrl+Cmd+F.
-    (get_window_flags(app.window.unwrap()) & SDL_WINDOW_FULLSCREEN) != SDL_WindowFlags(0)
+    (get_window_flags(app.window.as_ref().unwrap()) & SDL_WINDOW_FULLSCREEN) != SDL_WindowFlags(0)
 }
 
 pub fn track_fullscreen(app: &mut App) {
@@ -217,7 +217,7 @@ pub fn game_viewport(app: &mut App) -> (isize, isize, isize, isize) {
     // bottom left: twice the window's size on a Retina display
     // (WINDOW_HIGH_PIXEL_DENSITY).
     let (mut pw, mut ph) = (0i32, 0i32);
-    let _ = get_window_size_in_pixels(app.window.unwrap(), &mut pw, &mut ph);
+    let _ = get_window_size_in_pixels(app.window.as_ref().unwrap(), &mut pw, &mut ph);
     letterbox(app, pw, ph)
 }
 
@@ -611,7 +611,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
     }
     app.cfg.recents = recs;
     app.cfg.save_config();
-    let _ = set_window_position(app.window.unwrap(), WINDOW_CENTERED, WINDOW_CENTERED);
+    let _ = set_window_position(app.window.as_ref().unwrap(), WINDOW_CENTERED, WINDOW_CENTERED);
     app.paused = false;
     app.pending_save = false;
     app.pending_load = false;
@@ -943,7 +943,7 @@ pub fn refresh_state_slots(app: &mut App) {
         }
         if pixels.len() > 0 {
             pr::ui_texture(&mut app.state_slot_texs[i as usize], &pixels[..], tw, th, true, true);
-            let tex = app.state_slot_texs[i as usize];
+            let tex = app.state_slot_texs[i as usize].id();
             set_slot(&mut app.save_states, i, true, &label, tex, tw as f32, th as f32);
         } else {
             // A state without a thumbnail: selectable, no preview.

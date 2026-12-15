@@ -107,9 +107,7 @@ fn render_ds(b: &mut BiosSelection, fe: &mut FileExplorer, cfg: &mut Config) {
             &("##nds_file".to_string() + &i.to_string()),
             "optional",
             &mut b.ds_bufs[i],
-            0,
-            None,
-            null_mut(),
+            0
         );
         if !valid {
             igPopStyleColor(1);
@@ -144,7 +142,7 @@ pub fn render_bios_selection(b: &mut BiosSelection, fe: &mut FileExplorer, cfg: 
     if !valid {
         igPushStyleColor_Vec4(ImGuiCol_Text as i32, RED_TEXT_COL);
     }
-    let _ = igInputTextWithHint("##gba_bios", "optional (leave empty for HLE)", &mut b.bios_buf, 0, None, null_mut());
+    let _ = igInputTextWithHint("##gba_bios", "optional (leave empty for HLE)", &mut b.bios_buf, 0);
     b.buf_valid = is_buf_valid(b);
     if !valid {
         igPopStyleColor(1);

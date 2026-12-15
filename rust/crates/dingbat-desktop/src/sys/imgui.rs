@@ -288,14 +288,10 @@ pub fn igSetNextWindowSize(size: ImVec2, cond: ImGuiCond) {
     unsafe { c::igSetNextWindowSize(size, cond) }
 }
 
-pub fn igSetNextWindowSizeConstraints(
-    size_min: ImVec2,
-    size_max: ImVec2,
-    custom_callback: ImGuiSizeCallback,
-    custom_callback_data: *mut c_void,
-) {
-    // SAFETY: the Nim passes nil, nil; a callback given gets its own data.
-    unsafe { c::igSetNextWindowSizeConstraints(size_min, size_max, custom_callback, custom_callback_data) }
+/// No custom callback (the Nim passes nil, nil).
+pub fn igSetNextWindowSizeConstraints(size_min: ImVec2, size_max: ImVec2) {
+    // SAFETY: plain call, with no callback.
+    unsafe { c::igSetNextWindowSizeConstraints(size_min, size_max, None, std::ptr::null_mut()) }
 }
 
 pub fn igSetNextWindowBgAlpha(alpha: f32) {
@@ -683,14 +679,12 @@ pub fn igInputTextWithHint(
     hint: &str,
     buf: &mut [u8],
     flags: ImGuiInputTextFlags,
-    callback: ImGuiInputTextCallback,
-    user_data: *mut c_void,
 ) -> bool {
     let (l, h) = (cstr(label), cstr(hint));
     let (p, n) = text_buf(buf);
     // SAFETY: NUL-terminated strings, a NUL-terminated buffer of n bytes
-    // ImGui writes within; the Nim passes nil, nil for the callback.
-    unsafe { c::igInputTextWithHint(l.as_ptr(), h.as_ptr(), p, n, flags, callback, user_data) }
+    // ImGui writes within; no callback (the Nim passes nil, nil).
+    unsafe { c::igInputTextWithHint(l.as_ptr(), h.as_ptr(), p, n, flags, None, std::ptr::null_mut()) }
 }
 
 /// `buf` is the Nim's `char` array with its size; it must hold a NUL.
@@ -699,14 +693,12 @@ pub fn igInputTextMultiline(
     buf: &mut [u8],
     size: ImVec2,
     flags: ImGuiInputTextFlags,
-    callback: ImGuiInputTextCallback,
-    user_data: *mut c_void,
 ) -> bool {
     let l = cstr(label);
     let (p, n) = text_buf(buf);
     // SAFETY: a NUL-terminated label, a NUL-terminated buffer of n bytes
-    // ImGui writes within; the Nim passes nil, nil for the callback.
-    unsafe { c::igInputTextMultiline(l.as_ptr(), p, n, size, flags, callback, user_data) }
+    // ImGui writes within; no callback (the Nim passes nil, nil).
+    unsafe { c::igInputTextMultiline(l.as_ptr(), p, n, size, flags, None, std::ptr::null_mut()) }
 }
 
 pub fn igProgressBar(fraction: f32, size_arg: ImVec2, overlay: Option<&str>) {
@@ -792,24 +784,21 @@ pub fn ImDrawList_PopClipRect(self_: CPtr<ImDrawList>) {
     unsafe { c::ImDrawList_PopClipRect(self_.as_ptr()) }
 }
 
-/// The Nim passes `nil, 0` for the user data; a pointer given must be
-/// readable for `userdata_size` bytes (ImGui copies them).
-pub fn ImDrawList_AddCallback(
-    self_: CPtr<ImDrawList>,
-    callback: ImDrawCallback,
-    userdata: *mut c_void,
-    userdata_size: usize,
-) {
-    assert!(userdata_size == 0 || !userdata.is_null());
+/// `ImDrawList_AddCallback(list, cb, nil, 0)` for a callback of this crate's
+/// C side (metal.rs) or one of ImGui's markers.
+pub(crate) fn add_draw_callback(list: CPtr<ImDrawList>, callback: ImDrawCallback) {
     // SAFETY: a live draw list; the callback is called by the renderer
     // backend with this list, or is one of ImGui's markers.
-    unsafe { c::ImDrawList_AddCallback(self_.as_ptr(), callback, userdata, userdata_size) }
+    unsafe { c::ImDrawList_AddCallback(list.as_ptr(), callback, std::ptr::null_mut(), 0) }
 }
 
-/// imgui.h's `ImDrawCallback_ResetRenderState`, `(ImDrawCallback)(-8)`: a
-/// marker the backend tests for, never called.
-pub fn ImDrawCallback_ResetRenderState() -> ImDrawCallback {
+/// ImDrawCallback_ResetRenderState into `list`: the renderer backend puts
+/// its own state back for the commands after it.
+pub fn ImDrawList_AddResetRenderState(list: CPtr<ImDrawList>) {
+    // imgui.h's `(ImDrawCallback)(-8)`: a marker the backend tests for,
+    // never called.
     // SAFETY: a non-null function-pointer value that is only compared,
     // never called (imgui_impl_*'s RenderDrawData checks for it first).
-    Some(unsafe { std::mem::transmute::<isize, unsafe extern "C" fn(*const ImDrawList, *const ImDrawCmd)>(-8) })
+    let reset = unsafe { std::mem::transmute::<isize, unsafe extern "C" fn(*const ImDrawList, *const ImDrawCmd)>(-8) };
+    add_draw_callback(list, Some(reset));
 }

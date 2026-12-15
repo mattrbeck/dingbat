@@ -17,7 +17,7 @@
 #![forbid(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{CString, c_void};
+use std::ffi::c_void;
 use std::io::Write;
 
 use crate::presenter as pr;
@@ -25,7 +25,6 @@ use crate::presenter as pr;
 use crate::sys::objc::*;
 use crate::sys::sdl::*;
 
-type Window = CPtr<SDL_Window>;
 
 #[derive(Clone, Default)]
 struct Step {
@@ -47,10 +46,8 @@ thread_local! {
     static mouse_in_: Cell<bool> = const { Cell::new(false) };
     // a `drop` path for handle_input (a pushed SDL drop event cannot own its path)
     static dropped_: RefCell<String> = const { RefCell::new(String::new()) };
-    // `text` strings, alive until handle_input has read them
-    static texts: RefCell<Vec<CString>> = const { RefCell::new(Vec::new()) };
     static pad_id: Cell<SDL_JoystickID> = const { Cell::new(SDL_JoystickID(0)) };
-    static pad_joy: Cell<Option<CPtr<SDL_Joystick>>> = const { Cell::new(None) };
+    static pad_joy: RefCell<Option<Joystick>> = const { RefCell::new(None) };
     static pad_rumbles: Cell<isize> = const { Cell::new(0) }; // rumble requests it took
     static pad_rumble_on: Cell<bool> = const { Cell::new(false) };
     static waiting: RefCell<Step> = RefCell::new(Step::default());
@@ -175,13 +172,10 @@ extern "C" fn pad_rumble_cb(userdata: *mut c_void, low: u16, high: u16) -> bool 
 
 /// `[nswindow toggleFullScreen:nil]`: the green button's own action.
 #[cfg(target_os = "macos")]
-fn ns_toggle_fullscreen(window: Window) -> Result<(), String> {
-    let ns =
-        get_pointer_property(get_window_properties(window), PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut());
-    if ns.is_null() {
+fn ns_toggle_fullscreen(window: &Window) -> Result<(), String> {
+    if !ns_window_toggle_fullscreen(window) {
         return Err("no NSWindow".to_string());
     }
-    objc_msgSend_ptr(ns, sel_registerName("toggleFullScreen:"), std::ptr::null_mut());
     Ok(())
 }
 
@@ -189,14 +183,11 @@ fn ns_toggle_fullscreen(window: Window) -> Result<(), String> {
 /// floating, `orderFrontRegardless`): a shown window whose frames really
 /// reach the glass while the user keeps working.
 #[cfg(target_os = "macos")]
-fn ns_float(window: Window) -> Result<(), String> {
-    let ns =
-        get_pointer_property(get_window_properties(window), PROP_WINDOW_COCOA_WINDOW_POINTER, std::ptr::null_mut());
-    if ns.is_null() {
+fn ns_float(window: &Window) -> Result<(), String> {
+    if !ns_window_float(window, 3) {
+        // NSFloatingWindowLevel
         return Err("no NSWindow".to_string());
     }
-    objc_msgSend_int(ns, sel_registerName("setLevel:"), 3); // NSFloatingWindowLevel
-    objc_msgSend0(ns, sel_registerName("orderFrontRegardless"));
     Ok(())
 }
 
@@ -208,22 +199,11 @@ fn pad_cmd(w: &[String]) -> Result<String, String> {
             if pad_id.get().0 != 0 {
                 return Err("pad already attached".to_string());
             }
-            let desc = SDL_VirtualJoystickDesc {
-                version: std::mem::size_of::<SDL_VirtualJoystickDesc>() as u32,
-                r#type: SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16,
-                naxes: 6,
-                nbuttons: 15,
-                button_mask: (1u32 << 15) - 1,
-                axis_mask: (1u32 << 6) - 1,
-                name: c"dingbat virtual pad".as_ptr(),
-                Rumble: Some(pad_rumble_cb),
-                ..Default::default()
-            };
-            pad_id.set(attach_virtual_joystick(&desc));
+            pad_id.set(attach_virtual_gamepad("dingbat virtual pad", 6, 15, pad_rumble_cb));
             if pad_id.get().0 == 0 {
                 return Err(format!("attach: {}", get_error()));
             }
-            pad_joy.set(open_joystick(pad_id.get()));
+            pad_joy.replace(open_joystick(pad_id.get()));
             pad_rumbles.set(0);
             pad_rumble_on.set(false);
             Ok(format!("ok id={}", pad_id.get().0))
@@ -232,10 +212,10 @@ fn pad_cmd(w: &[String]) -> Result<String, String> {
             let b: i32 = conv(parse_int(&w[2])?);
             // PORT: no NULL joystick reaches SDL: an unopened pad fails with
             // SDL's last error rather than its invalid-parameter one.
-            let ok = match pad_joy.get() {
+            let ok = pad_joy.with_borrow(|j| match j {
                 Some(j) => set_joystick_virtual_button(j, b, w[3] == "down"),
                 None => false,
-            };
+            });
             if !ok {
                 return Err(get_error());
             }
@@ -244,10 +224,10 @@ fn pad_cmd(w: &[String]) -> Result<String, String> {
         "axis" => {
             let a: i32 = conv(parse_int(&w[2])?);
             let v: i16 = conv(parse_int(&w[3])?);
-            let ok = match pad_joy.get() {
+            let ok = pad_joy.with_borrow(|j| match j {
                 Some(j) => set_joystick_virtual_axis(j, a, v),
                 None => false,
-            };
+            });
             if !ok {
                 return Err(get_error());
             }
@@ -255,9 +235,7 @@ fn pad_cmd(w: &[String]) -> Result<String, String> {
         }
         "rumble" => Ok(format!("ok rumbles={} on={}", pad_rumbles.get(), pad_rumble_on.get() as i32)),
         "detach" => {
-            if let Some(j) = pad_joy.get() {
-                close_joystick(j);
-            }
+            drop(pad_joy.take());
             let _ = detach_virtual_joystick(pad_id.get());
             pad_id.set(SDL_JoystickID(0));
             Ok("ok".to_string())
@@ -337,7 +315,7 @@ fn push(e: &mut SDL_Event) -> Result<(), String> {
     Ok(())
 }
 
-fn push_key(window: Window, w: &[String]) -> Result<(), String> {
+fn push_key(window: &Window, w: &[String]) -> Result<(), String> {
     if w.len() < 3 {
         return Err("key <name> down|up".to_string());
     }
@@ -375,18 +353,14 @@ fn push_key(window: Window, w: &[String]) -> Result<(), String> {
     push(&mut e)
 }
 
-fn push_text(window: Window, s: &str) -> Result<(), String> {
-    let cs = crate::sys::cstr(s);
-    let p = cs.as_ptr();
-    texts.with_borrow_mut(|t| t.push(cs));
-    let mut e = SDL_Event::default();
-    e.text_mut().r#type = SDL_EVENT_TEXT_INPUT;
-    e.text_mut().windowID = get_window_id(window);
-    e.text_mut().text = p;
-    push(&mut e)
+fn push_text(window: &Window, s: &str) -> Result<(), String> {
+    if !push_text_input(get_window_id(window), s) {
+        return Err(format!("SDL_PushEvent: {}", get_error()));
+    }
+    Ok(())
 }
 
-fn push_motion(window: Window, x: i32, y: i32) -> Result<(), String> {
+fn push_motion(window: &Window, x: i32, y: i32) -> Result<(), String> {
     let mut e = SDL_Event::default();
     e.motion_mut().r#type = SDL_EVENT_MOUSE_MOTION;
     e.motion_mut().windowID = get_window_id(window);
@@ -400,7 +374,7 @@ fn push_motion(window: Window, x: i32, y: i32) -> Result<(), String> {
     push(&mut e)
 }
 
-fn push_button(window: Window, x: i32, y: i32, down: bool, right: bool) -> Result<(), String> {
+fn push_button(window: &Window, x: i32, y: i32, down: bool, right: bool) -> Result<(), String> {
     let mut e = SDL_Event::default();
     e.button_mut().r#type = if down { SDL_EVENT_MOUSE_BUTTON_DOWN } else { SDL_EVENT_MOUSE_BUTTON_UP };
     e.button_mut().windowID = get_window_id(window);
@@ -412,7 +386,7 @@ fn push_button(window: Window, x: i32, y: i32, down: bool, right: bool) -> Resul
     push(&mut e)
 }
 
-fn push_window(window: Window, what: &str) -> Result<(), String> {
+fn push_window(window: &Window, what: &str) -> Result<(), String> {
     let mut e = SDL_Event::default();
     e.window_mut().r#type = match what {
         "focus_lost" => SDL_EVENT_WINDOW_FOCUS_LOST,
@@ -425,7 +399,7 @@ fn push_window(window: Window, what: &str) -> Result<(), String> {
 }
 
 /// One step. False when it must wait (the ack comes later).
-fn run(window: Window, s: &Step) -> Result<bool, String> {
+fn run(window: &Window, s: &Step) -> Result<bool, String> {
     let w = &s.words;
     match w[0].as_str() {
         "key" => push_key(window, w)?,
@@ -533,11 +507,10 @@ fn run(window: Window, s: &Step) -> Result<bool, String> {
 }
 
 /// Top of every loop iteration: run steps until one has to wait.
-pub fn driver_poll(window: Window) {
+pub fn driver_poll(window: &Window) {
     if !driver_enabled() {
         return;
     }
-    texts.with_borrow_mut(|t| t.clear()); // last iteration's handle_input has read them
     if is_waiting.get() {
         let wt = waiting.with_borrow(|s| s.clone());
         if wt.words[0] == "frames" {
@@ -585,7 +558,7 @@ pub fn driver_poll(window: Window) {
 }
 
 /// After the UI is drawn, before the swap: take a pending screenshot.
-pub fn driver_frame(window: Window) {
+pub fn driver_frame(window: &Window) {
     let path = shot_path.with_borrow(|p| p.clone());
     if path.len() == 0 {
         return;

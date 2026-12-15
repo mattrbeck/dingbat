@@ -3,7 +3,7 @@
 //! take the core's BGR555 words as they are (GL_UNSIGNED_SHORT_1_5_5_5_REV).
 #![forbid(unsafe_code)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use crate::present_shader::*;
 use crate::sys::gl::*;
@@ -11,7 +11,6 @@ use crate::sys::imgui::*;
 use crate::sys::imgui_sdl3::*;
 use crate::sys::sdl::*;
 
-type Window = CPtr<SDL_Window>;
 
 #[derive(Clone, Copy, Default)]
 struct Loc {
@@ -33,7 +32,7 @@ struct Loc {
 }
 
 thread_local! {
-    static ctx: Cell<SDL_GLContext> = const { Cell::new(std::ptr::null_mut()) };
+    static ctx: RefCell<Option<GlContext>> = const { RefCell::new(None) };
     static game_prog: Cell<GLuint> = const { Cell::new(0) };
     static logo_prog: Cell<GLuint> = const { Cell::new(0) };
     static game_tex: Cell<GLuint> = const { Cell::new(0) };
@@ -115,12 +114,12 @@ fn gl_loader(name: &str) -> SDL_FunctionPointer {
     gl_get_proc_address(name)
 }
 
-pub fn gl_init(window: Window) -> bool {
-    ctx.set(gl_create_context(window));
-    if ctx.get().is_null() {
+pub fn gl_init(window: &Window) -> bool {
+    let Some(c) = gl_create_context(window) else {
         println!("Failed to create OpenGL context: {}", get_error());
         return false;
-    }
+    };
+    ctx.replace(Some(c));
     let _ = gl_set_swap_interval(0); // disable vsync: main()'s scheduler paces
     if !glad_load_gl(gl_loader) {
         println!("Failed to load OpenGL extensions");
@@ -174,9 +173,7 @@ pub fn gl_init(window: Window) -> bool {
 }
 
 pub fn gl_shutdown() {
-    if !ctx.get().is_null() {
-        let _ = gl_destroy_context(ctx.get());
-    }
+    drop(ctx.take());
 }
 
 pub fn gl_logo_upload(px: &[u8], w: isize, h: isize) {
@@ -296,12 +293,16 @@ pub fn gl_read(x: isize, y: isize, w: isize, h: isize) -> Vec<u8> {
     result
 }
 
-pub fn gl_present(window: Window) {
+pub fn gl_present(window: &Window) {
     let _ = gl_swap_window(window);
 }
 
-pub fn gl_imgui_init(window: Window) {
-    let _ = ImGui_ImplSDL3_InitForOpenGL(window, ctx.get());
+pub fn gl_imgui_init(window: &Window) {
+    ctx.with_borrow(|c| {
+        if let Some(c) = c {
+            let _ = ImGui_ImplSDL3_InitForOpenGL(window, c);
+        }
+    });
     let _ = ImGui_ImplOpenGL3_Init("#version 330");
 }
 
@@ -313,17 +314,35 @@ pub fn gl_imgui_render(dd: Option<CPtr<ImDrawData>>) {
     ImGui_ImplOpenGL3_RenderDrawData(dd);
 }
 
+/// An ImGui image's texture (its ImTextureID), deleted when dropped while
+/// the context lives (its end deletes the rest). 0: none yet.
+#[derive(Default)]
+pub struct GlUiTexture(GLuint);
+
+impl GlUiTexture {
+    pub fn id(&self) -> u64 {
+        self.0 as u64
+    }
+}
+
+impl Drop for GlUiTexture {
+    fn drop(&mut self) {
+        if self.0 != 0 && ctx.with_borrow(|c| c.is_some()) {
+            glDeleteTextures(1, &[self.0]);
+        }
+    }
+}
+
 /// Create or refill an ImGui image. The binding on unit 0 is kept: the
 /// draws bind their own, but ImGui's backend restores what it found.
-pub fn gl_ui_texture<P: PixelSlice + ?Sized>(tex: &mut u64, px: &P, w: isize, h: isize, bgr555: bool, linear: bool) {
+pub fn gl_ui_texture<P: PixelSlice + ?Sized>(tex: &mut GlUiTexture, px: &P, w: isize, h: isize, bgr555: bool, linear: bool) {
     let mut prev: GLint = 0;
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &mut prev);
-    let mut t = *tex as GLuint;
-    if t == 0 {
-        glGenTextures(1, std::slice::from_mut(&mut t));
-        *tex = t as u64;
+    if tex.0 == 0 {
+        glGenTextures(1, std::slice::from_mut(&mut tex.0));
     }
+    let t = tex.0;
     glBindTexture(GL_TEXTURE_2D, t);
     let f = (if linear { GL_LINEAR } else { GL_NEAREST }) as GLint;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);

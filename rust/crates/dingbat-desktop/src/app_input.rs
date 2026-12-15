@@ -122,12 +122,12 @@ pub fn update_rumble(app: &mut App) {
             app.rumble_last_pulse = now;
             for pad in app.controllers.values() {
                 // 0.6 strong (low-freq) / 0.4 weak (high-freq), matching the web UI
-                let _ = rumble_gamepad(*pad, 0x9999u16, 0x6666u16, 80);
+                let _ = rumble_gamepad(pad, 0x9999u16, 0x6666u16, 80);
             }
         }
     } else if was_on {
         for pad in app.controllers.values() {
-            let _ = rumble_gamepad(*pad, 0, 0, 0);
+            let _ = rumble_gamepad(pad, 0, 0, 0);
         }
     }
 }
@@ -146,7 +146,7 @@ pub fn nds_view_top_left(app: &mut App) -> (isize, isize, isize, isize) {
     // The picture's rect in window units, top-left origin, for the stylus
     // (game_viewport's is GL's: bottom-up, in pixels).
     let (mut ww, mut wh) = (0i32, 0i32);
-    let _ = get_window_size(app.window.unwrap(), &mut ww, &mut wh);
+    let _ = get_window_size(app.window.as_ref().unwrap(), &mut ww, &mut wh);
     let (vx, vy, vw, vh) = letterbox(app, ww, wh);
     (vx, wh as isize - vy - vh, vw, vh)
 }
@@ -291,10 +291,8 @@ pub fn handle_input(app: &mut App) {
             }
         } else if is_ev(t, SDL_EVENT_GAMEPAD_REMOVED) {
             let id = evt.gdevice().which;
-            if app.controllers.contains_key(&id) {
-                close_gamepad(app.controllers[&id]);
-                app.controllers.remove(&id);
-            }
+            // Dropping the pad closes it
+            app.controllers.remove(&id);
             // Unplugged mid-press: let go of what this pad held, and only that
             pad_removed(&mut app.held, id.0 as i32);
             push_held_input(app);
@@ -343,7 +341,7 @@ pub fn handle_input(app: &mut App) {
             // SDL keeps a Windows or X11 window's size in pixels, so rescale the
             // menus and resize the window for the new scale. On macOS the UI scale
             // stays 1 and nothing changes.
-            let s = display_ui_scale(app.window.unwrap());
+            let s = display_ui_scale(app.window.as_ref().unwrap());
             if s != ui_scale() {
                 apply_ui_scale(app, s);
                 resize_to_output(app);

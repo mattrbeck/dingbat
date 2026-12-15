@@ -9,13 +9,13 @@ use crate::presenter as pr;
 use crate::sys::imgui::*;
 use crate::util::*;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct GbDebug {
     pub palette_window: bool,
     pub tiles_window: bool,
     pub bgmap_window: bool,
-    pub tiles_tex: u64, // ImTextureIDs, 0 = none
-    pub bgmap_tex: u64,
+    pub tiles_tex: pr::UiTexture,
+    pub bgmap_tex: pr::UiTexture,
     pub tiles_buf: Vec<u32>,
     pub bgmap_buf: Vec<u32>,
 }
@@ -103,7 +103,7 @@ fn render_palette_window(d: &mut GbDebug, gb: &mut Gb) {
     igEnd();
 }
 
-fn upload_texture(tex: &mut u64, buf: &[u32], w: isize, h: isize) {
+fn upload_texture(tex: &mut pr::UiTexture, buf: &[u32], w: isize, h: isize) {
     pr::ui_texture(tex, buf, w, h, false, false);
 }
 
@@ -175,7 +175,7 @@ fn render_tiles_window(d: &mut GbDebug, gb: &mut Gb) {
             igSameLine((TILE_COLS * 8) as f32 * zoom() + ui_px(8.0), -1.0);
             igTextUnformatted("Bank 1");
         }
-        debug_image(d.tiles_tex, w as f32 * zoom(), h as f32 * zoom());
+        debug_image(d.tiles_tex.id(), w as f32 * zoom(), h as f32 * zoom());
     }
     igEnd();
 }
@@ -244,7 +244,7 @@ fn render_bg_map_tab(d: &mut GbDebug, gb: &mut Gb, label: &str, map_base: isize,
         // imguin <= 1.92.4 uses a pOut out-param; the wrapper returns it
         let p = igGetCursorScreenPos();
         img_pos = ImVec2 { x: p.x, y: p.y };
-        debug_image(d.bgmap_tex, MAP_PX as f32 * zoom(), MAP_PX as f32 * zoom());
+        debug_image(d.bgmap_tex.id(), MAP_PX as f32 * zoom(), MAP_PX as f32 * zoom());
         if is_bg_map {
             outline_scroll_viewport(d, gb, img_pos);
         }

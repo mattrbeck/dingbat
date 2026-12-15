@@ -367,6 +367,14 @@ extern "C" void dbmtl_ui_nearest(const ImDrawList*, const ImDrawCmd*) {
   if (enc && ui_nearest_pso) [enc setRenderPipelineState:ui_nearest_pso];
 }
 
+// A texture dbmtl_ui_texture returned, given back: kept until the next
+// present, which may still draw it.
+extern "C" void dbmtl_ui_texture_free(uint64_t tex) {
+  if (!tex) return;
+  if (!ui_retired) ui_retired = [NSMutableArray array];
+  [ui_retired addObject:(__bridge_transfer id<MTLTexture>)(void*)(uintptr_t)tex];
+}
+
 extern "C" uint64_t dbmtl_ui_texture(uint64_t old, const void* px, int w, int h,
                                      int bgr555) {
   // A fresh texture each time (see the top); `old` goes at the next present.

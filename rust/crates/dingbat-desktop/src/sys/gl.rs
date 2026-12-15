@@ -87,6 +87,7 @@ gl_fns! {
     glCreateProgram: fn() -> GLuint;
     glCreateShader: fn(type_: GLenum) -> GLuint;
     glDeleteShader: fn(shader: GLuint);
+    glDeleteTextures: fn(n: GLsizei, textures: *const GLuint);
     glDisable: fn(cap: GLenum);
     glDrawArrays: fn(mode: GLenum, first: GLint, count: GLsizei);
     glEnable: fn(cap: GLenum);
@@ -213,6 +214,12 @@ pub fn glGenTextures(n: GLsizei, textures: &mut [GLuint]) {
     unsafe { (f().glGenTextures)(n, textures.as_mut_ptr()) }
 }
 
+pub fn glDeleteTextures(n: GLsizei, textures: &[GLuint]) {
+    assert!(n >= 0 && textures.len() >= n as usize);
+    // SAFETY: n names, checked above.
+    unsafe { (f().glDeleteTextures)(n, textures.as_ptr()) }
+}
+
 pub fn glGenVertexArrays(n: GLsizei, arrays: &mut [GLuint]) {
     assert!(n >= 0 && arrays.len() >= n as usize);
     // SAFETY: room for n names, checked above.
@@ -252,7 +259,7 @@ pub fn glGetShaderiv(shader: GLuint, pname: GLenum, params: &mut GLint) {
 /// Nim `$cast[cstring](glGetString(name))`.
 pub fn glGetString(name: GLenum) -> String {
     // SAFETY: a static string the driver owns (or NULL), copied at once.
-    from_cstr(unsafe { (f().glGetString)(name) } as *const c_char)
+    unsafe { from_cstr((f().glGetString)(name) as *const c_char) }
 }
 
 pub fn glGetUniformLocation(program: GLuint, name: &str) -> GLint {

@@ -192,7 +192,7 @@ pub fn render_link_network(app: &mut App) {
     igSeparator();
     igText("To join, enter the host's address:");
     igSetNextItemWidth(ui_px(200.0));
-    let _ = igInputTextWithHint("##link_host", "127.0.0.1", &mut app.link.host_buf, 0, None, std::ptr::null_mut());
+    let _ = igInputTextWithHint("##link_host", "127.0.0.1", &mut app.link.host_buf, 0);
     igSameLine(0.0, -1.0);
     if igButton("Join game", ImVec2 { x: 0.0, y: 0.0 }) {
         link_cancel_setup(app);

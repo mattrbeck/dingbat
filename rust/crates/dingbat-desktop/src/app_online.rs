@@ -202,9 +202,7 @@ pub fn render_online_section(app: &mut App) {
         "##online_code",
         "Code (e.g. PIKACHU)",
         &mut app.online_code,
-        ImGuiInputTextFlags_EnterReturnsTrue as i32 | ImGuiInputTextFlags_CharsUppercase as i32,
-        None,
-        std::ptr::null_mut(),
+        ImGuiInputTextFlags_EnterReturnsTrue as i32 | ImGuiInputTextFlags_CharsUppercase as i32
     );
     igSameLine(0.0, -1.0);
     let code = buf_text(&app.online_code);

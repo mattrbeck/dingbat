@@ -43,7 +43,7 @@ pub mod audio;
 pub mod gl;
 #[cfg(all(feature = "sdl", target_os = "macos", not(feature = "opengl")))]
 pub mod metal;
-#[cfg(feature = "gui_driver")]
+#[cfg(all(feature = "gui_driver", target_os = "macos"))]
 pub mod objc;
 
 #[cfg(target_os = "macos")]
@@ -115,10 +115,13 @@ pub(crate) fn cstr(s: &str) -> CString {
 }
 
 /// A C string the library owns, copied (Nim's `$p`); "" for NULL.
-pub(crate) fn from_cstr(p: *const std::ffi::c_char) -> String {
+///
+/// # Safety
+/// `p` is NULL or a live NUL-terminated string.
+pub(crate) unsafe fn from_cstr(p: *const std::ffi::c_char) -> String {
     if p.is_null() {
         return String::new();
     }
-    // SAFETY: a NUL-terminated string from the C library, read at once.
+    // SAFETY: the caller's promise.
     unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }

@@ -147,7 +147,7 @@ pub fn save_screenshot(app: &mut App) {
 
 pub fn render_logo(app: &mut App) {
     let (mut w, mut h) = (0i32, 0i32);
-    let _ = get_window_size(app.window.unwrap(), &mut w, &mut h);
+    let _ = get_window_size(app.window.as_ref().unwrap(), &mut w, &mut h);
     let window_aspect = w as f32 / h as f32;
     pr::draw_logo(window_aspect * app.canvas_aspect, 0.5f32);
 }
@@ -257,7 +257,7 @@ pub fn render_game(app: &mut App) {
                 // ±1 window-unit viewport jitter (pixel density and UI scale applied),
                 // alternating per present; ImGui renders unshaken.
                 app.rumble_flip = !app.rumble_flip;
-                let px = 1.0f32.max((get_window_pixel_density(app.window.unwrap()) * ui_scale()).round()) as isize;
+                let px = 1.0f32.max((get_window_pixel_density(app.window.as_ref().unwrap()) * ui_scale()).round()) as isize;
                 let off = if app.rumble_flip { px } else { -px };
                 pr::draw_game(vx + off, vy - off, vw, vh, &app.look);
             } else {

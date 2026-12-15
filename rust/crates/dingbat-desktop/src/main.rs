@@ -273,7 +273,7 @@ pub struct App {
     pub gb_emu: Option<Box<Gb>>,
     pub nds: Option<NdsGame>, // a DS game (DS beta; frontend/nds_game.nim)
     pub emu_kind: EmuKind,
-    pub window: Option<CPtr<SDL_Window>>,
+    pub window: Option<Window>,
     pub io: Option<CPtr<ImGuiIO>>,
     pub look: Look,           // the game shader's inputs
     pub nds_tex_scale: isize, // a DS game's texture: 256x384 times this (HD 3D)
@@ -288,7 +288,7 @@ pub struct App {
     pub gb_dbg: Option<GbDebug>,
     pub cheats: CheatsWidget,
     pub save_states: SaveStatesWidget,
-    pub state_slot_texs: [u64; NUM_SLOTS as usize], // thumbnails for the grid (0 = none)
+    pub state_slot_texs: [pr::UiTexture; NUM_SLOTS as usize], // thumbnails for the grid
     pub scale: isize,
     pub running: bool,
     pub paused: bool,
@@ -384,7 +384,7 @@ pub struct App {
     pub imgui_skipped: bool, // the last render_imgui returned before igNewFrame
     // Open gamepads by joystick instance id. SDL emits EVENT_GAMEPAD_ADDED for
     // pads attached at init, so hotplug covers startup. Every pad is player 1.
-    pub controllers: HashMap<SDL_JoystickID, CPtr<SDL_Gamepad>>,
+    pub controllers: HashMap<SDL_JoystickID, Gamepad>,
     // What the keyboard, each pad and each pad's stick hold, merged for the core
     // (frontend/held_input.nim)
     pub held: HeldInput,
@@ -437,7 +437,7 @@ impl App {
             gb_dbg: None,
             cheats: new_cheats_widget(),
             save_states: new_save_states_widget(),
-            state_slot_texs: [0; NUM_SLOTS as usize],
+            state_slot_texs: Default::default(),
             scale: 0,
             running: false,
             paused: false,
@@ -976,14 +976,14 @@ fn main() {
         std::process::exit(1);
     }
     let window = window.unwrap();
-    set_ui_scale(display_ui_scale(window));
+    set_ui_scale(display_ui_scale(&window));
     if !start_fs {
-        let k = window_units(window, cfg.frame_size);
-        let _ = set_window_size(window, (GBA_W as f64 * k).round() as i32, (GBA_H as f64 * k).round() as i32);
+        let k = window_units(&window, cfg.frame_size);
+        let _ = set_window_size(&window, (GBA_W as f64 * k).round() as i32, (GBA_H as f64 * k).round() as i32);
     }
-    let _ = set_window_position(window, WINDOW_CENTERED, WINDOW_CENTERED);
+    let _ = set_window_position(&window, WINDOW_CENTERED, WINDOW_CENTERED);
     if !hidden {
-        let _ = show_window(window);
+        let _ = show_window(&window);
     }
 
     // Reading the back buffer is set up front (a Metal layer must allow it)
@@ -992,7 +992,7 @@ fn main() {
     {
         readable = true;
     }
-    if !pr::init(window, readable) {
+    if !pr::init(&window, readable) {
         std::process::exit(1);
     }
     let canvas_aspect = load_logo_texture();
@@ -1005,7 +1005,7 @@ fn main() {
     // Retina needs nothing here: the SDL 3 backend sets
     // io.DisplayFramebufferScale each frame and ImGui 1.92 rasterises the font
     // at it. Windows/X11 scale goes through apply_ui_scale.
-    pr::imgui_init(window);
+    pr::imgui_init(&window);
 
     let fe = new_file_explorer(&mut cfg);
     let mut fe = fe;
@@ -1102,7 +1102,7 @@ fn main() {
     let mut refresh_checked = 0u64;
     macro_rules! follow_refresh {
         () => {{
-            let mode = get_current_display_mode(get_display_for_window(window));
+            let mode = get_current_display_mode(get_display_for_window(app.window.as_ref().unwrap()));
             if let Some(mode) = mode {
                 if mode.refresh_rate > 0.0 && mode.refresh_rate != refresh_hz {
                     refresh_hz = mode.refresh_rate;
@@ -1337,7 +1337,7 @@ fn main() {
     }
     while app.running {
         #[cfg(feature = "gui_driver")]
-        driver_poll(window);
+        driver_poll(app.window.as_ref().unwrap());
         if get_ticks() - refresh_checked >= 1000 {
             refresh_checked = get_ticks();
             follow_refresh!();
@@ -1571,9 +1571,9 @@ fn main() {
             last_present = now;
             // Black letterbox behind a game; brand purple on the home screen.
             if app.emu_kind == ekNone {
-                pr::begin(window, 60.0f32 / 255.0, 61.0f32 / 255.0, 107.0f32 / 255.0);
+                pr::begin(app.window.as_ref().unwrap(), 60.0f32 / 255.0, 61.0f32 / 255.0, 107.0f32 / 255.0);
             } else {
-                pr::begin(window, 0f32, 0f32, 0f32);
+                pr::begin(app.window.as_ref().unwrap(), 0f32, 0f32, 0f32);
             }
             render_game(app);
             app.present_count += 1;
@@ -1589,7 +1589,7 @@ fn main() {
             }
             render_imgui(app);
             #[cfg(feature = "gui_driver")]
-            driver_frame(window);
+            driver_frame(app.window.as_ref().unwrap());
             if emulated && is_paced!() && !app.rewinding {
                 let ready = get_performance_counter();
                 if trace_path.len() > 0 {
@@ -1604,10 +1604,10 @@ fn main() {
             if trace_path.len() > 0 {
                 trace_swap = get_performance_counter();
             }
-            let present_seq = pr::present(window);
+            let present_seq = pr::present(app.window.as_ref().unwrap());
             presented = true;
             if app.pending_title.len() > 0 {
-                let _ = set_window_title(app.window.unwrap(), &app.pending_title);
+                let _ = set_window_title(app.window.as_ref().unwrap(), &app.pending_title);
                 app.pending_title = "".to_string();
             }
             if trace_path.len() > 0 {
@@ -1685,8 +1685,10 @@ fn main() {
     }
     flush_saves(app);
     input_log_close(app);
-    // The defers, last first: pr.shutdown(), destroyWindow(window), sdl3.quit().
+    // Last first: the UI textures, the presenter, the window, SDL
+    app.state_slot_texs = Default::default();
+    app.gb_dbg = None;
     pr::shutdown();
-    destroy_window(window);
+    app.window = None;
     quit();
 }

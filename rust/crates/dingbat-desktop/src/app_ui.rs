@@ -8,7 +8,7 @@ pub fn show_menu_bar(app: &mut App) -> bool {
         return true;
     }
     #[allow(unused_mut)]
-    let mut focused = get_mouse_focus() == app.window;
+    let mut focused = app.window.as_ref().is_some_and(has_mouse_focus);
     #[cfg(feature = "gui_driver")]
     {
         focused = focused || gui_driver::mouse_in();

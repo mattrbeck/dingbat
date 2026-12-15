@@ -7,6 +7,7 @@ use std::ffi::{c_char, c_int, c_void};
 
 use super::cimgui_types::{ImDrawCallback, ImDrawCmd, ImDrawData, ImDrawList};
 use super::extra_d2::PixelSlice;
+use super::sdl::MetalView;
 use super::{CPtr, cstr, from_cstr};
 
 mod c {
@@ -30,6 +31,7 @@ mod c {
         pub fn dbmtl_imgui_new_frame();
         pub fn dbmtl_imgui_render(dd: *mut c_void);
         pub fn dbmtl_ui_texture(old: u64, px: *const c_void, w: c_int, h: c_int, bgr555: c_int) -> u64;
+        pub fn dbmtl_ui_texture_free(tex: u64);
         pub fn dbmtl_ui_nearest(list: *const ImDrawList, cmd: *const ImDrawCmd);
     }
 }
@@ -61,18 +63,18 @@ pub fn dbmtl_available() -> i32 {
     unsafe { c::dbmtl_available() }
 }
 
-/// `layer`: what sdl's metal_get_layer returned.
-pub fn dbmtl_init(layer: *mut c_void, msl: &str, readable: i32, vsync: i32) -> i32 {
+/// Draws into `view`'s layer, which must outlive every later dbmtl_ call.
+pub fn dbmtl_init(view: &MetalView, msl: &str, readable: i32, vsync: i32) -> i32 {
     let m = cstr(msl);
-    // SAFETY: SDL's layer (or NULL, which ObjC messages as nil) and a
-    // NUL-terminated shader source Metal copies.
-    unsafe { c::dbmtl_init(layer, m.as_ptr(), readable, vsync) }
+    // SAFETY: SDL's layer of a live view (or NULL, which ObjC messages as
+    // nil) and a NUL-terminated shader source Metal copies.
+    unsafe { c::dbmtl_init(view.layer(), m.as_ptr(), readable, vsync) }
 }
 
 /// Nim `$dbmtl_device_name()`.
 pub fn dbmtl_device_name() -> String {
     // SAFETY: plain call after dbmtl_init; the string is copied at once.
-    from_cstr(unsafe { c::dbmtl_device_name() })
+    unsafe { from_cstr(c::dbmtl_device_name()) }
 }
 
 pub fn dbmtl_logo_upload<P: PixelSlice + ?Sized>(px: &P, w: i32, h: i32) {
@@ -151,15 +153,37 @@ pub fn dbmtl_imgui_render(dd: Option<CPtr<ImDrawData>>) {
     unsafe { c::dbmtl_imgui_render(dd.map_or(std::ptr::null_mut(), |d| d.as_ptr() as *mut c_void)) }
 }
 
-pub fn dbmtl_ui_texture<P: PixelSlice + ?Sized>(old: u64, px: &P, w: i32, h: i32, bgr555: i32) -> u64 {
-    let bpp = if bgr555 != 0 { 2 } else { 4 };
-    assert!(w >= 0 && h >= 0 && px.byte_len() >= w as usize * h as usize * bpp);
-    // SAFETY: w*h pixels of the format named, checked above; `old` is 0 or
-    // a texture this function returned.
-    unsafe { c::dbmtl_ui_texture(old, px.ptr(), w, h, bgr555) }
+/// An ImGui image's Metal texture (its ImTextureID), released when dropped
+/// (after the next present, which may still draw it). 0: none yet.
+#[derive(Default)]
+pub struct MetalUiTexture(u64);
+
+impl MetalUiTexture {
+    pub fn id(&self) -> u64 {
+        self.0
+    }
 }
 
-/// `dbmtl_ui_nearest` as an ImDrawList callback (ImGui calls it).
-pub fn dbmtl_ui_nearest_callback() -> ImDrawCallback {
-    Some(c::dbmtl_ui_nearest)
+impl Drop for MetalUiTexture {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            // SAFETY: a texture dbmtl_ui_texture returned, released once, here.
+            unsafe { c::dbmtl_ui_texture_free(self.0) }
+        }
+    }
+}
+
+/// Fills `tex` anew (a fresh texture; the old one goes at the next present).
+pub fn dbmtl_ui_texture<P: PixelSlice + ?Sized>(tex: &mut MetalUiTexture, px: &P, w: i32, h: i32, bgr555: i32) {
+    let bpp = if bgr555 != 0 { 2 } else { 4 };
+    assert!(w >= 0 && h >= 0 && px.byte_len() >= w as usize * h as usize * bpp);
+    // SAFETY: w*h pixels of the format named, checked above; the old id is
+    // 0 or a texture this function returned, which C now owns.
+    tex.0 = unsafe { c::dbmtl_ui_texture(tex.0, px.ptr(), w, h, bgr555) };
+}
+
+/// `dbmtl_ui_nearest` into `list`: the images after it sample nearest.
+pub fn dbmtl_add_ui_nearest(list: CPtr<ImDrawList>) {
+    let cb: ImDrawCallback = Some(c::dbmtl_ui_nearest);
+    super::imgui::add_draw_callback(list, cb);
 }

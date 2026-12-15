@@ -27,7 +27,12 @@ use crate::sys::metal::*;
 #[cfg(any(not(target_os = "macos"), feature = "opengl"))]
 use crate::presenter_gl::*;
 
-pub type Window = CPtr<SDL_Window>;
+/// An ImGui image's texture, freed when dropped; `id()` is its
+/// ImTextureID (0 until ui_texture fills it).
+#[cfg(all(target_os = "macos", not(feature = "opengl")))]
+pub type UiTexture = MetalUiTexture;
+#[cfg(any(not(target_os = "macos"), feature = "opengl"))]
+pub type UiTexture = GlUiTexture;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Backend {
@@ -43,7 +48,7 @@ pub const backend: Backend = pbGL;
 
 thread_local! {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
-    static metal_view: Cell<Option<CPtr<std::ffi::c_void>>> = const { Cell::new(None) };
+    static metal_view: std::cell::RefCell<Option<MetalView>> = const { std::cell::RefCell::new(None) };
     // the present's back buffer, from begin
     static frame_pw: Cell<isize> = const { Cell::new(0) };
     static frame_ph: Cell<isize> = const { Cell::new(0) };
@@ -75,17 +80,17 @@ pub fn window_flags() -> SDL_WindowFlags {
 
 /// After the window exists. `readable`: read() will be used (captures, the
 /// GUI driver), which a Metal layer must allow up front.
-pub fn init(window: Window, readable: bool) -> bool {
+pub fn init(window: &Window, readable: bool) -> bool {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
-        let v = metal_create_view(window);
-        metal_view.set(v);
-        let Some(v) = v else {
+        let Some(v) = metal_create_view(window) else {
             println!("Failed to create a Metal view: {}", get_error());
             return false;
         };
         let vsync = std::env::var("DINGBAT_METAL_VSYNC").unwrap_or_default() != "0";
-        dbmtl_init(metal_get_layer(v), PRESENT_MSL, readable as i32, vsync as i32) != 0
+        let ok = dbmtl_init(&v, PRESENT_MSL, readable as i32, vsync as i32) != 0;
+        metal_view.replace(Some(v));
+        ok
     }
     #[cfg(any(not(target_os = "macos"), feature = "opengl"))]
     {
@@ -96,9 +101,7 @@ pub fn init(window: Window, readable: bool) -> bool {
 pub fn shutdown() {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
-        if let Some(v) = metal_view.get() {
-            metal_destroy_view(v);
-        }
+        drop(metal_view.take());
     }
     #[cfg(any(not(target_os = "macos"), feature = "opengl"))]
     {
@@ -139,7 +142,7 @@ pub fn border_upload(px: &[u16]) {
 }
 
 /// Start a present: the whole back buffer cleared to (r, g, b).
-pub fn begin(window: Window, r: f32, g: f32, b: f32) {
+pub fn begin(window: &Window, r: f32, g: f32, b: f32) {
     let (mut pw, mut ph) = (0i32, 0i32);
     let _ = get_window_size_in_pixels(window, &mut pw, &mut ph);
     frame_pw.set(pw as isize);
@@ -211,7 +214,7 @@ pub fn read(x: isize, y: isize, w: isize, h: isize) -> Vec<u8> {
 }
 
 /// The present's number for shown_at (0: OpenGL, which cannot tell).
-pub fn present(window: Window) -> u64 {
+pub fn present(window: &Window) -> u64 {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
         dbmtl_present()
@@ -250,7 +253,7 @@ pub fn shown_at(seq: u64, freq: u64) -> u64 {
     0
 }
 
-pub fn imgui_init(window: Window) {
+pub fn imgui_init(window: &Window) {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
         let _ = ImGui_ImplSDL3_InitForMetal(window);
@@ -276,13 +279,14 @@ pub fn imgui_render(dd: Option<CPtr<ImDrawData>>) {
     gl_imgui_render(dd);
 }
 
-/// Create or refill an ImGui image (its ImTextureID in `tex`, 0 = none):
-/// w x h BGR555 words or RGBA8. ImGui's Metal backend always samples
-/// linearly: there a nearest image is drawn between ui_nearest_begin/end.
-pub fn ui_texture<P: PixelSlice + ?Sized>(tex: &mut u64, px: &P, w: isize, h: isize, bgr555: bool, linear: bool) {
+/// Create or refill an ImGui image: w x h BGR555 words or RGBA8. ImGui's
+/// Metal backend always samples linearly: there a nearest image is drawn
+/// between ui_nearest_begin/end.
+pub fn ui_texture<P: PixelSlice + ?Sized>(tex: &mut UiTexture, px: &P, w: isize, h: isize, bgr555: bool, linear: bool) {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
-        *tex = dbmtl_ui_texture(*tex, px, w as i32, h as i32, bgr555 as i32);
+        let _ = linear;
+        dbmtl_ui_texture(tex, px, w as i32, h as i32, bgr555 as i32);
     }
     #[cfg(any(not(target_os = "macos"), feature = "opengl"))]
     {
@@ -294,14 +298,13 @@ pub fn ui_texture<P: PixelSlice + ?Sized>(tex: &mut u64, px: &P, w: isize, h: is
 /// `linear = false` textures do on OpenGL.
 pub fn ui_nearest_begin() {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
-    ImDrawList_AddCallback(igGetWindowDrawList(), dbmtl_ui_nearest_callback(), std::ptr::null_mut(), 0);
+    dbmtl_add_ui_nearest(igGetWindowDrawList());
 }
 
 pub fn ui_nearest_end() {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
-        // ImDrawCallback_ResetRenderState
-        ImDrawList_AddCallback(igGetWindowDrawList(), ImDrawCallback_ResetRenderState(), std::ptr::null_mut(), 0);
+        ImDrawList_AddResetRenderState(igGetWindowDrawList());
     }
 }
 
