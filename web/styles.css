@@ -9688,6 +9688,11 @@ body.rewind-off #report-slider {
 .net-mismatch p {
   margin: 0 0 16px;
 }
+.net-mismatch p:first-child {
+  margin-bottom: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
 .net-transfer-end {
   display: flex;
   flex-direction: column;

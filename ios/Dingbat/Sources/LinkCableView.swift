@@ -32,11 +32,13 @@ struct LinkCableView: View {
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focused = true } }
         .onDisappear { link.sheetClosed() }
         .alert(link.mismatchTitle.isEmpty
-               ? "Your friend is playing a different game than you. Are you sure you want to connect?"
-               : "Your friend is playing \u{201C}\(link.mismatchTitle)\u{201D}, a different game than you. Are you sure you want to connect?",
+               ? "Your friend is playing a different game"
+               : "Your friend is playing \u{201C}\(link.mismatchTitle)\u{201D}",
                isPresented: Binding(get: { link.askingMismatch }, set: { _ in })) {
             Button("Cancel", role: .cancel) { link.answerMismatch(false) }
             Button("Connect") { link.answerMismatch(true) }
+        } message: {
+            Text("To link different games, you\u{2019}ll each send the other a temporary copy of your game.")
         }
     }
 

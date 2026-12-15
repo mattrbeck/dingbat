@@ -236,9 +236,12 @@ test("a different game asks first: no ROM leaves or boots until both agree", { s
   // whose friend's header holds no title (linktest.gba's is code), is asked
   // without one.
   assert.equal(await a.page.evaluate(() => document.querySelector("#net-mismatch p").textContent),
-    "Your friend is playing “GBAEDGE”, a different game than you. Are you sure you want to connect?");
+    "Your friend is playing “GBAEDGE”.");
   assert.equal(await b.page.evaluate(() => document.querySelector("#net-mismatch p").textContent),
-    "Your friend is playing a different game than you. Are you sure you want to connect?");
+    "Your friend is playing a different game.");
+  for (const p of [a, b])
+    assert.equal(await p.page.locator("#net-mismatch p").nth(1).textContent(),
+      "To link different games, you’ll each send the other a temporary copy of your game.");
   await sleep(1500);
   for (const p of [a, b]) {
     const c = await crossed(p);

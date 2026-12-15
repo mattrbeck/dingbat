@@ -1535,8 +1535,8 @@ const rbAskMismatch = (rb) => {
   rb.mismatchAsked = true;
   const q = document.querySelector("#net-mismatch p");
   if (q) q.textContent = rb.peerTitle
-    ? `Your friend is playing “${rb.peerTitle}”, a different game than you. Are you sure you want to connect?`
-    : "Your friend is playing a different game than you. Are you sure you want to connect?";
+    ? `Your friend is playing “${rb.peerTitle}”.`
+    : "Your friend is playing a different game.";
   netShowMismatch(true);
   document.getElementById("net-mismatch-yes")?.focus();
 };
