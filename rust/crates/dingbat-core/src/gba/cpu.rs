@@ -5,7 +5,8 @@
 use super::*;
 
 pub fn mode_bank(m: CpuMode) -> usize {
-    // Dispatch on the raw ordinal: `m` can hold any 5-bit pattern.
+    // Dispatch on the raw ordinal: `m` can hold any 5-bit pattern (Prince of
+    // Tennis 2004 returns with SPSR mode 0x1E).
     match m {
         CpuMode::USR | CpuMode::SYS => 0,
         CpuMode::FIQ => 1,
