@@ -162,7 +162,7 @@ const link = async (name, { webFirst = false, appArgs = [] } = {}) => {
     title: () => page.evaluate(() =>
       document.getElementById("net-away").hidden ? "" : document.getElementById("net-away-title").textContent),
     linked: () => page.evaluate(() => rollbackMode && !!net?.started),
-    pid: () => execFileSync("pgrep", ["-f", "Dingbat.app/Dingbat"], { encoding: "utf8" }).trim().split("\n")[0],
+    pid: () => execFileSync("pgrep", ["-f", `Devices/${UDID}/.*Dingbat.app/Dingbat`], { encoding: "utf8" }).trim().split("\n")[0],
     resumes: async () => [(await s.webLog()).filter((t) => t.startsWith("resumed after")).length,
                           s.netlink().filter((l) => l.startsWith("resumed after")).length],
     // Both at the stop with every input in; every core must match.

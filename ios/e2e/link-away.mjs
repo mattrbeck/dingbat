@@ -150,7 +150,7 @@ const suspended = async (name, thaw) => {
   const t0 = Date.now();
   const at = () => (Date.now() - t0) / 1000;
   s.appAway();
-  const pid = execFileSync("pgrep", ["-f", "Dingbat.app/Dingbat"], { encoding: "utf8" }).trim().split("\n")[0];
+  const pid = execFileSync("pgrep", ["-f", `Devices/${UDID}/.*Dingbat.app/Dingbat`], { encoding: "utf8" }).trim().split("\n")[0];
   let frozen = false;
   s.endedAt = null;
   while (at() < thaw) {

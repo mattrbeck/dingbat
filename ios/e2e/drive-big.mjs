@@ -73,7 +73,7 @@ simctl("launch", UDID, BUNDLE, "-audio.muted", "YES", "-drive-stub", stub.base, 
 // The app's resident memory (a simulator app is a Mac process).
 const rss = () => {
   try {
-    const pid = execFileSync("pgrep", ["-f", "Dingbat.app/Dingbat"], { encoding: "utf8" }).trim().split("\n")[0];
+    const pid = execFileSync("pgrep", ["-f", `Devices/${UDID}/.*Dingbat.app/Dingbat`], { encoding: "utf8" }).trim().split("\n")[0];
     return Number(execFileSync("ps", ["-o", "rss=", "-p", pid], { encoding: "utf8" }).trim()) / 1024;
   } catch { return 0; }
 };

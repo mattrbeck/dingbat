@@ -2,6 +2,12 @@
 // files the test wrote and writes what ExportCore makes of them.
 import Foundation
 
+/// The app's RomLibrary as far as ZipReader asks: every name here is a good one.
+enum RomLibrary {
+    static let romExtensions: Set<String> = ["gba", "gb", "gbc", "nds"]
+    static func validName(_ n: String) -> Bool { !n.isEmpty }
+}
+
 let dir = URL(fileURLWithPath: CommandLine.arguments[1])
 let spec = try! JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("spec.json"))) as! [String: Any]
 func bytes(_ name: String) -> Data { try! Data(contentsOf: dir.appendingPathComponent(name)) }

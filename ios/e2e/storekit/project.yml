@@ -4,7 +4,10 @@
 # project, from the repo root, then test on any simulator:
 #   xcodegen generate --spec ios/e2e/storekit/project.yml --project ios --project-root ios
 #   xcodebuild test -project ios/DingbatStoreTest.xcodeproj -scheme DingbatStoreTest \
-#     -destination 'platform=iOS Simulator,id=<udid>' CODE_SIGNING_ALLOWED=NO
+#     -destination 'platform=iOS Simulator,id=<udid>' CODE_SIGNING_ALLOWED=NO \
+#     -test-timeouts-enabled YES -default-test-execution-time-allowance 60
+# (StoreKit can stop answering on a simulator; without the limit a test waits
+# for ever.)
 # On a new simulator the first run finds no products (StoreKit takes the
 # test configuration from the app's next launch): run it twice there.
 # Paths are from ios/, as in the app's own spec.
@@ -39,5 +42,7 @@ schemes:
         DingbatStoreTests: [test]
     test:
       config: Debug
+      commandLineArguments:
+        "-audio.muted YES": true
       targets:
         - DingbatStoreTests
