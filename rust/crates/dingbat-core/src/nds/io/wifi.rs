@@ -1,5 +1,13 @@
-//! Port of src/dingbat/nds/io/wifi.nim: the wifi chip (registers, RAM,
-//! timers, transmit and receive). The Air (air.rs) reaches other machines
+//! The ARM7 wifi block at 0x04800000-0x0480FFFF: MAC registers, 8 KB of wifi
+//! RAM at 0x04804000, the baseband (BB) and RF chips behind their serial
+//! ports, a transmitter that puts frames on an `Air` and a receiver that takes
+//! them off it. GBATEK "DS Wifi ..."; docs/nds/wifi.md maps what is modelled,
+//! its sources and its Assumed parts. A frame acts on a receiver only after its
+//! preamble (96 us at the least), so consoles stepped in shorter quanta see
+//! each other's frames at their exact times. Without an Air nothing is
+//! received and unicast frames run out of retries, as on a console alone.
+//!
+//! The Air (air.rs) reaches other machines
 //! through `Air.mail`: `post` and `deliver`'s ACK push mail that the AirLink
 //! hands to the receivers (`queue_rx`, `got_ack`) after the sending machine
 //! has run.
@@ -159,31 +167,39 @@ pub const STAT_RX_OK: u32 = 6;
 
 pub const US_PER_MS: i64 = 1024;
 
+// Preambles and bit rates: GBATEK (W_PREAMBLE, TX header rate). SIFS spaces an
+// ACK or a multiplay reply from the frame before it: 802.11b's, Assumed (GBATEK
+// gives no gap).
 pub const LONG_PREAMBLE_US: i64 = 192;
 pub const SHORT_PREAMBLE_US: i64 = 96;
 pub const SIFS_US: i64 = 10;
 pub const ACK_BYTES: usize = 14;
+// Multiplay host: replies are awaited 16 + (10 + W_CMD_REPLYTIME) us per slave
+// after the CMD (GBATEK "DS Wifi Multiplay Master").
 pub const MP_REPLY_LEAD_US: i64 = 16;
 pub const MP_REPLY_GAP_US: i64 = 10;
+// RX header RSSI bytes (max, min). Assumed: a strong, steady signal.
 pub const RX_RSSI: u16 = 0x30C1;
 
+// GBATEK, Download Play.
 pub const MP_CMD_ACK_DA: [u8; 6] = [0x03u8, 0x09, 0xBF, 0x00, 0x00, 0x03];
 pub const MP_REPLY_DA: [u8; 6] = [0x03u8, 0x09, 0xBF, 0x00, 0x00, 0x10];
 
 impl Wifi {
-    /// Nim `template reg(w; o) = w.regs[o shr 1]` (read).
+    /// The register at byte offset `o`.
     #[inline(always)]
     pub fn reg(&self, o: usize) -> u16 {
         self.regs[o >> 1]
     }
 
-    /// Nim `w.reg(o) = v` (the template as an lvalue).
     #[inline(always)]
     pub fn reg_mut(&mut self, o: usize) -> &mut u16 {
         &mut self.regs[o >> 1]
     }
 }
 
+/// The counter's 1 MHz is the RFU board's 22 MHz / 22, not derived from the
+/// system clock.
 pub fn us_to_cycles(us: i64) -> i64 {
     (us * sched::MASTER_HZ + 999_999) / 1_000_000
 }
@@ -207,6 +223,8 @@ impl Wifi {
         for (o, v) in RESET_VALUES {
             result.regs[o >> 1] = v;
         }
+        // BB chip ID at 00h, 01h at 5Dh (GBATEK BB table); the firmware
+        // bootcode's other settings are not reproduced (Assumed: 0).
         result.bb[0x00] = 0x6D;
         result.bb[0x5D] = 0x01;
         result
@@ -293,6 +311,8 @@ impl Wifi {
         }
     }
 
+    /// W_TX_ERR_COUNT: IRQ03 per increment, IRQ05 past 7Fh (GBATEK, Transmit
+    /// Errors).
     pub fn tx_error(&mut self, irq: &mut IrqCtl) {
         if self.reg(0x1C0) < 0xFF {
             *self.reg_mut(0x1C0) = self.reg(0x1C0) + 1;
@@ -356,6 +376,8 @@ impl Wifi {
         self.reschedule(sched);
     }
 
+    /// Down one every 10 us while W_CMD_COUNTCNT is set, stopping at zero
+    /// (GBATEK "DS Wifi Multiplay Master").
     pub fn cmd_count(&self, sched: &NdsScheduler) -> u16 {
         let v = self.reg(0x118);
         if (self.reg(0x0EE) & 1) == 0 || v == 0 {
@@ -370,11 +392,14 @@ impl Wifi {
         self.cmd_count_at = sched.now;
     }
 
+    /// RF on and listening: W_RF_PINS RX.ON (bit 7; bit 2 reads high) and
+    /// W_RF_STATUS 1 (GBATEK "DS Wifi Status", IRQ01 notes).
     pub fn wake_rx(&mut self) {
         *self.reg_mut(0x19C) = 0x0084;
         *self.reg_mut(0x214) = 1;
     }
 
+    /// IRQ14 (GBATEK "IRQ14 Notes").
     pub fn beacon_irq(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, forced: bool) {
         if !forced {
             *self.reg_mut(0x11C) = self.reg(0x08C);
@@ -407,6 +432,8 @@ impl Wifi {
         }
     }
 
+    /// IRQ15 (GBATEK "IRQ15 Notes"): with W_POWER_TX bit 0 the RF also wakes
+    /// to receive the coming beacon (Assumed: at once, the power state with it).
     pub fn pre_beacon_irq(&mut self, irq: &mut IrqCtl) {
         if (self.reg(0x0EA) & 1) != 0 {
             self.set_if(irq, 1u16 << 15);
@@ -516,16 +543,20 @@ pub fn loc_reg(i: isize) -> usize {
     }
 }
 
+/// GBATEK: rate 14h = 2 Mbit/s, anything else 1 Mbit/s.
 pub fn air_us(rate: u16, nbytes: usize) -> i64 {
     if rate == 0x14 { nbytes as i64 * 4 } else { nbytes as i64 * 8 }
 }
 
 impl Wifi {
+    /// Short only at 2 Mbit/s with W_PREAMBLE bit 2 (GBATEK).
     pub fn preamble_us(&self, rate: u16) -> i64 {
         if rate == 0x14 && self.short_preamble { SHORT_PREAMBLE_US } else { LONG_PREAMBLE_US }
     }
 
-    /// Nim's `tuple[bytes: seq[uint8], rate: uint16]`.
+    /// The IEEE frame behind TX header `hdr` (halfwords) and its rate:
+    /// [08h] rate, [0Ah] length including the 4-byte FCS (GBATEK "DS Wifi
+    /// Hardware Headers"). The FCS is the hardware's; receivers get the rest.
     pub fn frame_at(&self, hdr: usize) -> (Vec<u8>, u16) {
         let base = hdr * 2;
         let rate = self.ram8(base + 8) as u16;
@@ -585,6 +616,8 @@ impl Wifi {
         self.reschedule(sched);
     }
 
+    /// A beacon in its timeslot first, then LOC3, LOC2, CMD, LOC1 (GBATEK
+    /// W_TXREQ_READ).
     pub fn start_tx(&mut self, sched: &mut NdsScheduler) {
         if self.tx_src >= 0 {
             return;
@@ -652,6 +685,8 @@ impl Wifi {
 }
 
 impl AirFrame {
+    /// Frames to a station (not a group address) wait for its ACK, control
+    /// frames excepted (GBATEK "DS Wifi Transmit Errors").
     pub fn needs_ack(&self) -> bool {
         self.bytes.len() >= 10 && (self.bytes[4] & 1) == 0 && ((self.bytes[0] >> 2) & 3) != 1
     }
@@ -692,6 +727,8 @@ impl Wifi {
         self.tx_idle(sched);
     }
 
+    /// The host's hardware ACK, body [02h] = slaves that did not answer
+    /// (GBATEK "CMD ACK"; body [00h] Assumed 0).
     pub fn send_mp_ack(&mut self, sched: &mut NdsScheduler) {
         let mac = self.reg_mac(0x018);
         let mut b = vec![0u8; 28];
@@ -810,6 +847,9 @@ impl Wifi {
         }
     }
 
+    /// REPLY2's frame, or the hardware's empty reply (FC 0158h) without one
+    /// (GBATEK "Multiplay Slave"). A slot that finds the transmitter busy is
+    /// missed (Assumed).
     pub fn send_reply(&mut self, sched: &mut NdsScheduler) {
         self.reply_at = -1;
         if self.tx_src >= 0 {
@@ -841,6 +881,9 @@ impl Wifi {
         (self.reg(0x19C) & 0x80) != 0 && (self.reg(0x030) & 0x8000) != 0
     }
 
+    /// A frame that would reach W_RXBUF_READCSR is dropped (GBATEK "DS Wifi
+    /// Receive Buffer"); one halfword stays free so a full ring never reads as
+    /// empty (Assumed).
     pub fn rx_store(&mut self, irq: &mut IrqCtl, f: &AirFrame, flags: u16) -> bool {
         let lo = ((self.reg(0x050) >> 1) & 0xFFF) as isize;
         let hi = ((self.reg(0x052) >> 1) & 0xFFF) as isize;
@@ -891,6 +934,10 @@ impl Wifi {
         true
     }
 
+    /// REPLY1 moves to REPLY2 and the reply goes in this slave's slot (GBATEK
+    /// "Multiplay Slave" flowchart). Slot k (slaves with a lower number in the
+    /// CMD's mask) starts SIFS + k * (per-slave time + 10 us) after the CMD
+    /// (Assumed: the host's wait leaves room for it).
     pub fn mp_slave_cmd(&mut self, sched: &mut NdsScheduler, f: &AirFrame, at: i64) {
         *self.reg_mut(0x214) = 5;
         let old2 = self.reg(0x098);
@@ -1092,7 +1139,9 @@ pub fn fw24(fw: &[u8], o: usize) -> u32 {
 
 impl Wifi {
     /// Tracks the channel from RF writes that match the firmware's per-channel
-    /// RF values.
+    /// RF values: a type-2 RF (firmware[040h] != 3) gets two writes per channel
+    /// from firmware[0F2h + (ch-1)*6] (GBATEK "Change Channels"); the first,
+    /// RF[05h], differs on every channel.
     pub fn note_rf_write(&mut self, index: usize, data: u32) {
         if self.firmware.len() < 0x200 || self.firmware[0x40] == 3 {
             return;
@@ -1159,6 +1208,8 @@ impl Wifi {
     // ---------------------------------------------------------------------------
     // Register ports
 
+    /// X = (X and 1) xor (X rol 1) in 11 bits at the bus clock; a read returns
+    /// the value latched at the previous read (GBATEK W_RANDOM).
     pub fn step_random(&mut self, sched: &NdsScheduler) {
         let steps = ((sched.now - self.random_at) / 2) % 0x5FD;
         self.random_at = sched.now;
