@@ -11,26 +11,26 @@ path = "src/lib.rs"
 miniz_oxide = "0.8"
 
 # Plain fsync(2) for common/atomicfile.rs: std's sync_all is F_FULLFSYNC on
-# Apple platforms, many times slower than the fsync the Nim calls.
+# Apple platforms, many times slower than plain fsync.
 [target.'cfg(all(unix, not(target_os = "emscripten")))'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 
 [features]
-# Mirrors Nim's -d:test_harness: harness-only capture hooks in the cores.
+# Harness-only capture hooks in the cores.
 test_harness = []
-# The per-instruction hook the lockstep tracers install (Nim: -d:gbatrace,
-# -d:gbfuzz_trace). Off everywhere else: it sits in the CPU loop.
+# The per-instruction hook the lockstep tracers install. Off everywhere else:
+# it sits in the CPU loop.
 trace_hook = []
 skip_nds = []
-# Mirrors Nim's -d:cpu_testbus (SingleStepTests) and -d:gb_dot_counter.
+# The SingleStepTests bus (cpu_testbus) and the GB dot counter.
 cpu_testbus = []
 gb_dot_counter = []
-# Mirrors Nim's -d:biosdrvtrace and -d:mp2kwav (tests/biosdrv_probe.nim,
-# tests/mp2k_probe.nim, tests/mp2k_sweep.nim): probe hooks and captures.
+# Probe hooks and captures for dingbat-tests' biosdrv_probe, mp2k_probe and
+# mp2k_sweep.
 biosdrvtrace = []
 mp2kwav = []
-# Mirrors Nim's -d:gbLinkTrace: the per-transfer hook in gb/link.rs.
+# The per-transfer hook in gb/link.rs.
 gbLinkTrace = []
-# Mirrors Nim's -d:gsbon: the Camelot "Bon" sound-driver HLE (gba/gs_bon.rs).
-# Off by default, as in Nim: its shadow mixer frame-quantizes note attacks.
+# The Camelot "Bon" sound-driver HLE (gba/gs_bon.rs). Off by default: its
+# shadow mixer frame-quantizes note attacks.
 gsbon = []

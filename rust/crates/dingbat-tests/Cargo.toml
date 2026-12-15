@@ -4,9 +4,8 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# The test suite: one binary per Nim test executable (src/bin/<name>.rs, found
-# by cargo without a [[bin]] entry), each printing what the Nim one prints and
-# exiting non-zero on failure. Shared helpers live in src/support/ and are
+# The test suite: one binary per test (src/bin/<name>.rs, found by cargo
+# without a [[bin]] entry), each exiting non-zero on failure. Shared helpers live in src/support/ and are
 # pulled in with #[path] by the bins that need them.
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }

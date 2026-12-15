@@ -4,7 +4,7 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# src/dingbat_wasm.nim: the exports web/index.js calls, built for
+# The exports web/index.js calls, built for
 # wasm32-unknown-emscripten and linked by emcc (rust/web-em/build.sh).
 [lib]
 name = "dingbat_em"
@@ -12,5 +12,5 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
-# Clip anchors and thumbnails are inflated with it (Nim: zippy's uncompress).
+# Clip anchors and thumbnails are inflated with it.
 miniz_oxide = "0.8"
