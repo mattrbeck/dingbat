@@ -46,6 +46,10 @@ impl Nds {
         echo!("{}", self.io_last);
     }
 
+    /// The CPU EXMEMCNT.7 gives the slot to reads the device or open bus, the
+    /// other reads zeros (GBATEK "GBA Slot"). The ROM region is a 16-bit bus (a
+    /// word is two halfword accesses); the SRAM region an 8-bit one, whose byte a
+    /// 16/32-bit load reads repeated (as on the GBA: Assumed for the DS).
     pub fn slot2_read<const WIDTH: isize>(&mut self, a: u32, is9: bool) -> u32 {
         let owner9 = (self.exmemcnt & 0x80) == 0;
         if owner9 != is9 {
@@ -83,6 +87,9 @@ impl Nds {
         }
     }
 
+    /// Stores from the CPU that does not own the slot go nowhere (Assumed: its
+    /// reads see zeros, GBATEK). A store to the 8-bit SRAM bus keeps the byte
+    /// its address selects (GBA rule, Assumed for the DS).
     pub fn slot2_write<const WIDTH: isize>(&mut self, a: u32, v: u32, is9: bool) {
         let owner9 = (self.exmemcnt & 0x80) == 0;
         if owner9 != is9 {
@@ -141,6 +148,9 @@ impl Nds {
         }
     }
 
+    /// Only the entries the data cache's enable decides go; DTCM and pages no
+    /// region caches stay (a BIOS that toggles the PU in a loop keeps them: "The
+    /// Strongest Demo").
     pub fn dtlb_dc_switched(&mut self) {
         if self.dtlb_dlogged > DTLB_LOG {
             self.dtlb_off();
@@ -196,7 +206,7 @@ pub fn wr32(s: &mut [u8], i: usize, v: u32) {
 // ---------------------------------------------------------------------------
 // Burst-mode DMA
 
-pub const GX_DMA_BURST: isize = 112;
+pub const GX_DMA_BURST: isize = 112; // words per geometry-FIFO request (GBATEK)
 
 impl Nds {
     pub fn gx_dma(&mut self) {
@@ -214,6 +224,8 @@ impl Nds {
         }
     }
 
+    /// `appended`: only writes happened since the last booking, which can only
+    /// push the FIFO's crossing later, so a booked wake-up stands.
     pub fn gx_service(&mut self, appended: bool) {
         let mode = self.gpu3d.fifo_irq_mode();
         let want_dma = self.dma9.waiting(DmaTiming::GxFifo);
@@ -244,8 +256,11 @@ impl Nds {
         }
     }
 
-    /// Nim's `mmem_request(ctx: pointer)` callback (gpu.nim calls it as
-    /// `nds::mmem_request(n)`).
+    /// ARM9 DMA mode 4: the main-memory display FIFO has room for 4 words; the
+    /// first channel armed for this frame moves one block (its count: GBATEK
+    /// sets it to 4, larger blocks overflow the FIFO and the rest is dropped). A
+    /// channel enabled mid-frame waits for the next frame ("Transfer starts at
+    /// next frame", GBATEK).
     pub fn nds_mmem_request(&mut self) -> bool {
         for i in 0..4usize {
             if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i) == DmaTiming::MainMemDisplay {
@@ -489,6 +504,9 @@ pub fn load_nds(rom_path: &str, bios_dir: &str, boot: NdsBoot) -> Box<Nds> {
 // ---------------------------------------------------------------------------
 // Sleep (GBATEK "DS Power Control", HALTCNT; "BIOS Halt Functions", Stop/Sleep)
 
+// What ends sleep, as far as IE allows: the GBA's Stop list (keypad, game pak,
+// general-purpose SIO, which carries the RTC) plus the hinge.
+
 pub const SLEEP_WAKE: u32 = (1u32 << (IrqSource::Serial as u32))
     | (1u32 << (IrqSource::Keypad as u32))
     | (1u32 << (IrqSource::GbaSlot as u32))
@@ -505,11 +523,17 @@ impl Nds {
         self.sleeping || self.spi.power_off
     }
 
+    /// The power manager's register 0 bit 6 was written ("DS System Power: Shut
+    /// Down", GBATEK "DS Power Management Device"): off for good (only a new
+    /// machine turns it on again).
     #[inline]
     pub fn powered_off(&self) -> bool {
         self.spi.power_off
     }
 
+    /// Powered off, the LCDs are unpowered: both screens black (reference runs,
+    /// docs/dev/oracles.md). Cheap enough to repeat on every call while off,
+    /// which also covers a state loaded off.
     pub fn show_power_off(&mut self) {
         for i in 0..256 * 192 {
             self.gpu.top[i] = 0;
@@ -523,6 +547,10 @@ impl Nds {
         }
     }
 
+    /// Asleep, both CPUs, video, sound, timers and DMA stand still (Assumed for
+    /// the ARM9 and video: GBATEK says "most of the hardware ... paused"), so the
+    /// master clock does not move; the RTC's crystal runs on and an alarm can
+    /// end the sleep. Powered off, nothing ends it.
     pub fn sleep_for(&mut self, cycles: i64) {
         if self.spi.power_off {
             return;
@@ -550,6 +578,9 @@ impl Nds {
     // mixins (bus9.rs / bus7.rs `impl ArmBus`): `if n.long_slice {
     // nds::slice_cut(n) } else { i64::MAX }`.
 
+    /// One CPU halted with no interrupt to wake it: the other runs straight to
+    /// `slice_end` unless `slice_cut` stops it where its SLICE step would end;
+    /// the result is the step loop's (docs/nds/perf.md "Long slices").
     pub fn run_long(&mut self, slice_end: i64, h9: bool) {
         let start = self.sched.now;
         self.long_slice = true;
@@ -590,7 +621,10 @@ impl Nds {
 
 impl Nds {
     /// Whether both CPUs are halted or spinning in an idle loop with no IRQ
-    /// to take.
+    /// to take: neither can change anything the other or the devices see before
+    /// the next event, so SLICE steps until then would give the same result as
+    /// running each straight to it. (An event that leaves the loop proven may
+    /// raise an IRQ; its handler then runs, which is work.)
     #[inline]
     fn quiet(&mut self) -> bool {
         #[inline(always)]
@@ -708,6 +742,10 @@ impl Nds {
         self.slot2.rumble()
     }
 
+    /// HD 3D (docs/nds/hd3d.md): 1 = off; 2..4 also draw the screens at that
+    /// multiple of 256x192 into gpu.hd_top / hd_bottom, the 3D scene rendered at
+    /// that resolution. Display only: the 1x screens, the machine and its state
+    /// are unchanged.
     pub fn set_hd_scale(&mut self, scale: isize) {
         self.set_hd(scale);
     }
@@ -716,14 +754,23 @@ impl Nds {
         self.gpu.hd as isize
     }
 
+    /// Host-GPU 3D (docs/nds/gpu3d.md): export each frame's 3D scene and engine
+    /// A's composite planes for a renderer outside the core. Display only.
     pub fn set_gpu_export(&mut self, on: bool) {
         self.set_gpu(on);
     }
 
+    /// With the host GPU drawing at 1x: a frame whose 3D the CPU draws anyway (a
+    /// display capture, a rewind thumbnail) is shown from the core's screens and
+    /// not exported (docs/nds/gpu3d.md, the handback).
     pub fn set_gpu_handback(&mut self, on: bool) {
         self.gpu.gpu_handback = on;
     }
 
+    /// With the host GPU drawing the 3D: frames whose 3D dots nothing on the
+    /// machine reads (no display capture) are not rasterised on the CPU; the
+    /// core's screens then show engine A without its 3D layer (docs/nds/gpu3d.md,
+    /// the skip). The machine is the same either way.
     pub fn set_gpu_skip(&mut self, on: bool) {
         self.gpu3d.set_gpu_skip(on);
     }
@@ -766,7 +813,14 @@ impl Nds {
         self.rtc.set_fixed_clock(&mut self.sched, calendar_seconds);
     }
 
-    // --- A cheat device's view of memory (nds/cheats.nim) --------------------
+    // --- A cheat device's view of memory (nds/cheats.rs) ---------------------
+    // Outside the CPUs' timelines: no cycles, no I/O side effects. Reads give
+    // what the game sees (main RAM through the ARM9's data cache). A store
+    // reaches memory's side as an ARM7 store does and the ARM9's cached copy as
+    // well, so a poke into a line the data cache holds survives a clean
+    // eviction. WRAM is the ARM7's view (a cheat device runs its list on the
+    // ARM7). Of I/O only KEYINPUT and EXTKEYIN read (the button activators);
+    // the rest of I/O, VRAM, the TCMs and slot 2 read 0 and ignore stores.
 
     pub fn cheat_read<const WIDTH: isize>(&mut self, a: u32) -> u32 {
         let a = a & !((WIDTH / 8 - 1) as u32);
