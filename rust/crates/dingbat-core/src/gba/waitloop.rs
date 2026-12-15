@@ -1,5 +1,6 @@
-//! Port of `src/dingbat/gba/waitloop.nim`: waitloop detection. The CPU had a
-//! `gba` back-reference, so the procs that took it take the machine.
+//! Waitloop detection: a short backward loop that cannot change its own state
+//! is judged at its branch, and tick then fast-forwards to the next event.
+//! docs/dev/research_waitloop_tracer.md surveys the limits.
 
 // Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
 // instructions retired (measured 2026-12-10), so they stay as tuned.
@@ -138,7 +139,8 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
             Some(WLParsed { read_only: true, read_bits: 1u16 << rs, write_bits: 1u16 << rd })
         }
         WLInstrKind::LoadStoreRegisterOffset | WLInstrKind::LoadStoreSignExtended => {
-            // Register-offset loads count as reads; the stores do not
+            // Register-offset loads count as reads (Oshare Princess 3's `ldrsh`);
+            // the stores do not
             let load = if kind == WLInstrKind::LoadStoreRegisterOffset {
                 bit(instr, 11)
             } else {
@@ -166,14 +168,15 @@ pub fn parse_wl_instr(kind: WLInstrKind, instr: u16) -> Option<WLParsed> {
             }
         }
         WLInstrKind::HighRegBranchExchange => {
-            // ADD / CMP / MOV with a high register; BX / BLX leave the analysis
+            // ADD / CMP / MOV with a high register (Crash Nitro Kart's VCOUNT
+            // poll); BX / BLX leave the analysis
             let op = bits_range(instr, 8, 9);
             let rd = bits_range(instr, 0, 2) | (bits_range(instr, 7, 7) << 3);
             let rs = bits_range(instr, 3, 6);
             if op == 3 || rd == 15 {
                 return None;
             }
-            // `mov r8, r8` is the Thumb NOP
+            // `mov r8, r8` is the Thumb NOP (Horse & Pony: Let's Ride 2)
             if op == 2 && rd == rs {
                 return Some(WLParsed { read_only: true, read_bits: 0u16, write_bits: 0u16 });
             }
@@ -244,7 +247,8 @@ impl Gba {
             let instr = self.read_half_internal(cur_addr) as u16;
             let kind = self.cpu.waitloop_instr_lut[(instr >> 8) as usize];
             if kind == WLInstrKind::ConditionalBranch {
-                // A second way out, on flags this iteration set
+                // A second way out (Salt Lake 2002 polls two flags), on flags
+                // this iteration set
                 let target = cur_addr + 4 + (((instr & 0xFF) as u8 as i8 as i32) * 2) as u32;
                 if !flags_set || (target >= start_addr && target <= end_addr) || bits_range(instr, 8, 11) >= 0xE {
                     return WlVerdict::Dyn;
@@ -297,7 +301,8 @@ impl Gba {
         if stores { WlVerdict::Dyn } else { WlVerdict::Accept }
     }
 
-    /// The ARM counterpart of scan_thumb_loop.
+    /// The ARM counterpart of scan_thumb_loop (Digimon Battle Spirit's
+    /// `ldrb r9, [r8]; cmp r9, #0; beq`).
     pub fn scan_arm_loop(&mut self, start_addr: u32, end_addr: u32, first_load: &mut u32) -> WlVerdict {
         let mut written_bits: u16 = 0;
         let mut never_write: u16 = 0;
@@ -469,7 +474,9 @@ impl Gba {
 }
 
 /// A loop's identity in the verdict caches: its start, bit 0 for ARM, and
-/// its length in bits 28-31 (15 = longer than the scan accepts).
+/// its length in bits 28-31 (15 = longer than the scan accepts; addresses
+/// there are open bus, never judged). Two loops can share a start (Rockman
+/// Zero 4).
 #[inline]
 pub fn wl_key<const ARM: bool>(start_addr: u32, end_addr: u32) -> u32 {
     if ARM {
@@ -784,7 +791,7 @@ impl Gba {
             self.wl_unsafe = false;
         }
         // An interrupt recognised during the branch is taken at the next
-        // instruction, not iterations later.
+        // instruction, not iterations later (Franklin the Turtle (E)).
         self.cpu.wl_skip_ok = !self.cpu.irq_line();
         self.cpu.entered_waitloop = true;
         self.dyn_arm(key, t);
@@ -794,11 +801,23 @@ impl Gba {
 
     /// At a taken backward branch at end_addr to start_addr, in either state
     /// (thumb_conditional_branch, arm_branch).
+    ///
+    /// A skip must leave the game exactly where running the loop would have:
+    /// the same instruction at the same cycle, every event dispatched at its
+    /// own cycle. So tick advances only whole iterations of the measured
+    /// period, stops short of the next event, and runs the iteration that
+    /// crosses it for real. That holds only when the loop has run two
+    /// consecutive iterations of equal period (a DMA stall or a prefetch
+    /// warm-up changes it), no event ran between the loop reading its state
+    /// and taking the branch, and it read nothing that changes with time but
+    /// not with an event. A verdict that fails any of these runs the next
+    /// iteration at real speed.
     pub fn analyze_loop<const ARM: bool>(&mut self, start_addr: u32, end_addr: u32) {
         if !self.cpu.attempt_waitloop_detection {
             return;
         }
-        // Code outside real memory is open bus: never judged
+        // Code outside real memory is open bus: never judged (a bad dump of
+        // Guilty Gear X "waits" there)
         if start_addr >= 0x10000000u32
             || (start_addr >= 0x08000000u32 && (start_addr & 0x01FFFFFFu32) >= self.bus.rom_len)
         {
@@ -846,13 +865,14 @@ impl Gba {
             fresh = pc >= start_addr + lead && pc <= last + lead;
             if WL_QUIET_EVENTS {
                 // One that ran after the read is harmless if it could not have
-                // changed what was read
+                // changed what was read (FireRed's WaitForVBlank polls an IWRAM flag)
                 if !fresh && !self.wl_unsafe && !self.cpu.irq_line() {
                     fresh = true;
                 }
             }
             // Nor can any event but a DMA have changed what a loop that read no
-            // IO read
+            // IO read: the PPU, the timers and the interrupt controller write
+            // no memory (Tekken Advance: a masked H-blank interrupt every line)
             if !fresh && self.cpu.wl_reads_io == 0 && no_dma && !self.cpu.irq_line() {
                 fresh = true;
             }
