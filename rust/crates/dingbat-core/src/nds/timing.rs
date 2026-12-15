@@ -1,31 +1,16 @@
 //! Port of src/dingbat/nds/timing.nim.
 //!
 //! What each code fetch and data access costs, in master cycles (the ARM9
-//! clock; a bus cycle is two). GBATEK "DS Memory Timings", in bus cycles:
-//!
-//! ```text
-//! NDS7/CODE          N32 S32 N16 S16    NDS9/CODE            N32  N16
-//! Main RAM             9   2   8   1    Main RAM (uncached)    9  4.5
-//! WRAM,BIOS,I/O,OAM    1   1   1   1    WRAM,BIOS,I/O,OAM      4    2
-//! VRAM,Palette         2   2   1   1    VRAM,Palette           5  2.5
-//! GBA ROM             16  12  10   6    GBA ROM               19  9.5
-//!                                       TCM, cache hit       0.5  0.5
-//! NDS7/DATA                             NDS9/DATA            N32 S32 N16 S16
-//! Main RAM            10   2   9   1    Main RAM              10   2   9   1
-//! WRAM,BIOS,I/O,OAM    1   1   1   1    WRAM,BIOS,I/O,OAM      4   1   4   1
-//! VRAM,Palette         1   2   1   1    VRAM,Palette           5   2   4   1
-//! GBA ROM             15  12   9   6    GBA ROM               19  12  13   6
-//! GBA RAM              9  10   9  10    GBA RAM               13  10  13  10
-//! cache miss: BIOS 11, Main RAM 23
-//! ```
+//! clock; a bus cycle is two), from GBATEK "DS Memory Timings" (the table is
+//! in docs/nds/gbatek-notes.md section 3).
 //!
 //! ARM9 opcode fetches are always nonsequential 32-bit (a Thumb pair shares
 //! one); data may be sequential (LDM/STM/LDRD after the first word). NDS9/DATA
 //! values are whole load/store times (arm/cpu.rs single_access, bus9.rs
 //! overlap9). An ARM7 opcode fetch after a data access is nonsequential
-//! (bus7.rs break_fetch7). The GBA-slot rows are EXMEMCNT's default times; the
-//! rows are formulas over SlotTiming (slot_timing). Cache behaviour:
-//! docs/nds/cache.md.
+//! (bus7.rs break_fetch7). GBATEK's GBA-slot rows are for EXMEMCNT's default
+//! times; here they are formulas over SlotTiming (slot_timing). Cache
+//! behaviour: docs/nds/cache.md.
 //!
 //! Assumed, with no GBATEK figure: a code-cache line fill costs what a
 //! data-cache one does; a write to cached/buffered main RAM costs one bus
@@ -52,8 +37,8 @@ pub const WBUF_WRITE: i64 = 2;
 /// (GBATEK "DS Memory Control - Cartridges and Main RAM": first access
 /// 10/8/6/18, second 6/4, SRAM 10/8/6/18). A halfword is the first (N) or
 /// second (S) time, a word two halfwords; ARM9 nonsequential accesses add the
-/// 3-cycle penalty and ARM7 nonsequential data is 1 cycle faster (both as the
-/// table above shows). SRAM is an 8-bit bus with one access per load or store
+/// 3-cycle penalty and ARM7 nonsequential data is 1 cycle faster (both as
+/// GBATEK's table shows). SRAM is an 8-bit bus with one access per load or store
 /// whatever its width (GBA RAM N32 = N16).
 pub fn slot_timing(exmem: u16) -> SlotTiming {
     const FIRST: [i64; 4] = [10, 8, 6, 18];

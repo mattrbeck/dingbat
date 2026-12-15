@@ -1,4 +1,8 @@
 //! Port of src/dingbat/nds/boot.nim (one namespace with nds.nim's includes).
+//!
+//! Direct boot puts the machine in the state the BIOS and firmware leave it in
+//! when they jump to a cart, without running them; docs/nds/gbatek-notes.md
+//! 12.2 is the checklist it follows.
 
 use crate::nds::nds::*;
 use crate::nds::*;
@@ -16,9 +20,12 @@ pub fn crc16(data: &[u8], start: u16) -> u16 {
     crc
 }
 
-/// firmware[02Ch]: the wifi settings CRC covers 02Ch..163h.
+/// firmware[02Ch]: the wifi settings CRC covers 02Ch..163h (GBATEK "DS
+/// Firmware Wifi Calibration Data": "usually 0138h").
 pub const FW_WIFI_CONFIG_LEN: usize = 0x138;
-/// RF[0,4,5,6,7,8,9,0Ah,0Bh,1,2,3] as 24-bit index<<18 | data.
+/// RF[0,4,5,6,7,8,9,0Ah,0Bh,1,2,3] as 24-bit index<<18 | data: GBATEK "DS Wifi
+/// RF9008 Registers" example table, with RF[09h] = 01D50h ("firmware v5 and
+/// up uses narrower tx filter").
 pub const FW_RF_INIT: [u32; 12] = [
     0x00C007u32,
     0x129C03,
@@ -33,13 +40,23 @@ pub const FW_RF_INIT: [u32; 12] = [
     0x080022,
     0x0DFF6F,
 ];
-/// firmware[044h..063h]: W_CONFIG values after initialization from firmware.
+/// firmware[044h..063h] for W_CONFIG_146h,148h,14Ah,14Ch,120h,122h,154h,144h,
+/// 130h,132h,140h,142h, W_POWER_TX, 124h,128h,150h: GBATEK "DS Wifi
+/// Configuration Ports"' "new value after initialization from firmware
+/// settings" ("identical in all currently existing consoles"). W_POWER_TX has
+/// none listed: Assumed its reset value 0003h.
 pub const FW_W_CONFIG: [u16; 16] = [
     0x0002u16, 0x0017, 0x0026, 0x1818, 0x0048, 0x4840, 0x0058, 0x0042, 0x0140, 0x8064, 0xE0E0, 0x2443, 0x0003, 0x0032,
     0x01F4, 0x0101,
 ];
 
-/// The type-2 RF's two writes for channel `ch` (firmware[0F2h + (ch-1)*6]).
+/// The type-2 RF's two writes for channel `ch` (firmware[0F2h + (ch-1)*6]):
+/// RF[05h] = N << 6 | numerator bits 23-18, RF[06h] = numerator bits 17-0, a
+/// fractional-N divider of the RFU's 22 MHz clock (GBATEK "DS Wifi RF9008
+/// Registers", "DS Wifi" pin-outs). GBATEK's example (01728h, 2E8BAh) is N =
+/// 92 + 10676410/2^24 = 2038 MHz / 22 MHz: channel 1 (2412 MHz) less a 374 MHz
+/// IF. Other channels move the LO with the carrier (GBATEK "Channels": 2412..
+/// 2472 MHz in 5 MHz steps, 2484 for 14), the fraction rounded to nearest.
 pub fn fw_rf_channel(ch: usize) -> (u32, u32) {
     let mhz = if ch == 14 { 2484 } else { 2407 + 5 * ch as i64 };
     let num = (((mhz - 374) << 25) + 22) / 44; // round(lo / 22 * 2^24)
@@ -56,8 +73,12 @@ fn w24at(fw: &mut [u8], o: usize, v: u32) {
     fw[o..o + 3].copy_from_slice(&v.to_le_bytes()[..3]);
 }
 
-/// A 256 KB firmware image for running without a firmware dump (boot.nim
-/// lists what it holds).
+/// A 256 KB firmware image for running without a firmware dump (GBATEK "DS
+/// Firmware Header", "Wifi Calibration Data", "Wifi Internet Access Points",
+/// "User Settings"): an original-DS (type FFh, wifi v5) header with a MAC, a
+/// CRC-valid type-2 wifi calibration section, three unconfigured access
+/// points, two user-settings copies with valid CRCs. No firmware code: a
+/// firmware boot needs a real dump.
 pub fn synth_firmware() -> Vec<u8> {
     let mut result: Vec<u8> = vec![0u8; 256 * 1024];
     result[0x200..].fill(0xFF);
@@ -73,8 +94,9 @@ pub fn synth_firmware() -> Vec<u8> {
     result[0x21] = ((us / 8) >> 8) as u8;
     result[0x28] = 0xFF;
     result[0x29] = 0xFF; // unused, FFh-filled
-    // Wifi calibration. Games' wireless code refuses a section with config
-    // length 0 or no enabled channel.
+    // Wifi calibration (GBATEK "DS Firmware Wifi Calibration Data"). Games'
+    // wireless code refuses a section with config length 0 or no enabled
+    // channel ("A communication error has occurred" in SoulSilver's CONTINUE).
     w16at(&mut result, 0x2C, FW_WIFI_CONFIG_LEN as u16);
     result[0x2F] = 3; // wifi version: firmware v5
     let mac = [0x00u8, 0x09, 0xBF, 0x12, 0x34, 0x56]; // v1-v5 form 0009BFxxxxxx
@@ -88,8 +110,9 @@ pub fn synth_firmware() -> Vec<u8> {
     for (i, &v) in FW_W_CONFIG.iter().enumerate() {
         w16at(&mut result, 0x44 + i * 2, v);
     }
-    // BB[0..68h]: GBATEK names only 01h, 13h, 1Eh, 35h; 00h reads 6Dh (chip ID).
-    // The rest: Assumed 00h.
+    // BB[0..68h]: GBATEK names only 01h = 9Eh, 13h = 00h (CCA: carrier sense),
+    // 1Eh = BBh (gain), 35h = 1Fh (ED threshold); 00h reads 6Dh (chip ID). The
+    // rest: Assumed 00h (the BB chip's own settings; no model reads them).
     result[0x64] = 0x6D;
     result[0x64 + 0x01] = 0x9E;
     result[0x64 + 0x1E] = 0xBB;
@@ -101,15 +124,15 @@ pub fn synth_firmware() -> Vec<u8> {
         let (rf5, rf6) = fw_rf_channel(ch);
         w24at(&mut result, 0xF2 + (ch - 1) * 6, rf5);
         w24at(&mut result, 0xF5 + (ch - 1) * 6, rf6);
-        result[0x146 + ch - 1] = 0xB4; // BB[1Eh] per channel: Assumed B4h
+        result[0x146 + ch - 1] = 0xB4; // BB[1Eh] per channel, "B1h..B7h": Assumed B4h
         result[0x154 + ch - 1] = 0x10; // RF[9] TXVGC per channel: "usually 10h"
     }
     result[0x162] = 0x1A; // unknown, "usually 19h..1Ch": Assumed 1Ah
     result[0x163..0x200].fill(0xFF);
     let wc = crc16(&result[0x2C..0x2C + FW_WIFI_CONFIG_LEN], 0);
     w16at(&mut result, 0x2A, wc);
-    // Access points 1-3: zero-filled, status FFh ("not configured"), CRC16
-    // (initial 0) valid.
+    // Access points 1-3 (GBATEK "DS Firmware Wifi Internet Access Points"):
+    // zero-filled, status FFh ("not configured"), CRC16 (initial 0) valid.
     for ap in 0..3 {
         let a = &mut result[us - 0x400 + ap * 0x100..][..0x100];
         a.fill(0);
@@ -202,8 +225,10 @@ impl Nds {
         for (i, &b) in rom.iter().skip(arm7_off).take(arm7_size).enumerate() {
             self.write7::<8>(arm7_ram + i as u32, b as u32);
         }
-        // Secure area: the BIOS decrypts the first 2 KB, checks the "encryObj" ID
-        // and overwrites it with E7FFDEFF E7FFDEFF.
+        // Secure area (GBATEK "DS Cartridge Secure Area"): the BIOS decrypts the
+        // first 2 KB, checks the "encryObj" ID and overwrites it with E7FFDEFF
+        // E7FFDEFF. Dumps come decrypted (ID kept or already overwritten) or
+        // encrypted; the encrypted form needs the BIOS7 dump's KEY1 table.
         if arm9_off == 0x4000 && arm9_size >= 0x800 && cartcrypt::has_secure_area(&rom) {
             let mut area = rom[0x4000..0x4800].to_vec();
             if cartcrypt::boot_secure_area(&rom, &self.cart.key1_table, &mut area) {
@@ -242,8 +267,10 @@ impl Nds {
         m32(self, 0x027FF884u32, 6);
         let uso = self.spi.user_settings_offset() as u32;
         m32(self, 0x027FF868u32, uso);
-        // as the real firmware leaves them: the firmware's part-5 CRC16
-        // (fmw[026h]), the ARM7 RAM address (cart[038h]) and the boot flags
+        // as the real firmware leaves them (GBATEK "BIOS RAM Usage"; the user's
+        // dumps booted with --boot firmware): the firmware's part-5 CRC16
+        // (fmw[026h]; 27FF876h reads 0 there), the ARM7 RAM address (cart[038h])
+        // and the boot flags
         let fw_crc = self.spi.firmware[0x26] as u32 | ((self.spi.firmware[0x27] as u32) << 8);
         m16(self, 0x027FF874u32, fw_crc);
         m32(self, 0x027FF860u32, rd32(&rom, 0x38));
@@ -268,12 +295,21 @@ impl Nds {
         self.wifiwaitcnt = 0x30; // the firmware's (GBATEK; the reference's direct boot too)
         self.biosprot = 0x1204;
         self.cart.romctrl = 0x2000_0000u32; // reset released, KEY2 data mode
-        // CP15 and CPUs as the BIOS's own hand-off leaves them (boot.nim says why).
+        // CP15 and CPUs as the BIOS's own hand-off leaves them: on its way to the
+        // entry (SoftReset and the firmware boot both pass through it) the ARM9
+        // BIOS writes control 0x00012078 (DTCM on, ITCM off, high vectors) and
+        // DTCM 0x0080000A (0x00800000, 16 KB), with the stacks in that DTCM; the
+        // ARM7 BIOS sets its stacks at the top of its WRAM. Both end in System
+        // mode, IRQs unmasked in the CPSR (IME is 0), FIQs masked.
         self.cp15.reset();
         self.cp15.write(0, 9, 1, 0, 0x0080000Au32);
         self.cp15.write(0, 1, 0, 0, 0x00012078u32);
         // The BIOS hand-off leaves the protection unit off but doesn't touch its
-        // regions, permissions or cache bits. Assumed: a reference core's values.
+        // regions, permissions or cache bits: they stay as the firmware set them,
+        // and old homebrew crt0s that enable the PU after adding only their own
+        // regions rely on that (the 4K intro sd4k; docs/nds/compat.md). Assumed:
+        // a reference core's direct-boot values, ITCM size 32 MB likewise
+        // (tests/nds/src/boot_cp15, docs/dev/oracles.md); GBATEK lists none.
         for (cm, v) in [
             (0u32, 0x0400_0033u32),
             (1, 0x0200_002Bu32),
@@ -316,8 +352,10 @@ impl Nds {
 }
 
 impl Nds {
-    /// Power-on: both CPUs at their reset vectors in the real BIOSes. Values not
-    /// given by GBATEK are marked Assumed.
+    /// Power-on: both CPUs at their reset vectors in the real BIOSes, which load
+    /// the firmware from SPI flash; the firmware shows its menu and boots the
+    /// card through the KEY1/KEY2 handshake (io/cart.rs). Values not given by
+    /// GBATEK are marked Assumed.
     pub fn firmware_boot(&mut self) {
         self.wramcnt = 0; // Assumed: all shared WRAM to the ARM9
         self.fetch_paths_off();
