@@ -1,5 +1,3 @@
-//! Port of src/dingbat/nds/boot.nim (one namespace with nds.nim's includes).
-//!
 //! Direct boot puts the machine in the state the BIOS and firmware leave it in
 //! when they jump to a cart, without running them; docs/nds/gbatek-notes.md
 //! 12.2 is the checklist it follows.
@@ -8,7 +6,6 @@ use crate::nds::nds::*;
 use crate::nds::*;
 
 /// The BIOS GetCRC16 / header CRC: reflected 0xA001, byte-wise.
-/// (Nim's default `start = 0xFFFF`.)
 pub fn crc16(data: &[u8], start: u16) -> u16 {
     let mut crc = start;
     for &b in data {

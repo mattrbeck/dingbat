@@ -1,10 +1,10 @@
-//! Port of src/dingbat/nds/arm/cpu.nim.
+//! The DS's ARM9 and ARM7 interpreter.
 //!
-//! Nim's `ArmCpu[B]` procs become, by what they use: `fn f<B:
-//! ArmBus>(n: &mut Nds, ..)` when they reach the bus (directly or through a
-//! callee; `cpu.` -> `B::cpu(n).`), `fn f<B: ArmBus>(cpu: &mut ArmCpu, ..)`
-//! when they only test `armv5(B)`, and `fn f(cpu: &mut ArmCpu, ..)` (`&ArmCpu`
-//! for readers) otherwise. `CpuMode`, `IdleSig`, `ArmCpu`, `ArmExec` are in
+//! CPU functions take, by what they use: `fn f<B: ArmBus>(n: &mut Nds, ..)`
+//! when they reach the bus (directly or through a callee; the CPU is
+//! `B::cpu(n)`), `fn f<B: ArmBus>(cpu: &mut ArmCpu, ..)` when they only test
+//! `B::ARMV5`, and `fn f(cpu: &mut ArmCpu, ..)` (`&ArmCpu` for readers)
+//! otherwise. `CpuMode`, `IdleSig`, `ArmCpu`, `ArmExec` are in
 //! types.rs. The `arm_lut` / `thumb_lut` macros and `dispatch_tables` are
 //! lut.rs's `nds_arm_lut!` / `nds_thumb_lut!` (expanded in bus9.rs / bus7.rs).
 //!
@@ -1602,9 +1602,9 @@ pub const fn thumb_fixed(i: u32) -> u32 {
     }
 }
 
-// `macro thumb_lut` and `template dispatch_tables` are lut.rs's
-// `nds_thumb_lut!` and the `ARM_TABLE9/7`, `THUMB_TABLE9/7` statics that
-// bus9.rs / bus7.rs return from `ArmBus::arm_table` / `thumb_table`.
+// The dispatch tables are lut.rs's `nds_arm_lut!` / `nds_thumb_lut!`, built
+// into the `ARM_TABLE9/7`, `THUMB_TABLE9/7` statics that bus9.rs / bus7.rs
+// return from `ArmBus::arm_table` / `thumb_table`.
 
 impl Nds {
     #[inline(always)]

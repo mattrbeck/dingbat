@@ -1,9 +1,9 @@
-//! Port of src/dingbat/nds/gpu/engine2d.nim.
+//! The DS 2D engines (A and B).
 //!
-//! Nim's `vram`, `palette`, `oam` cursors are parameters (`palette:
-//! &[u16]`, `oam`: this engine's 512 entries of Gpu.palette / Gpu.oam);
-//! `line3d` is a selector (`Line3d`, `Line3d::None` = nil) and a proc that reads
-//! the line takes it as `line3d: &[u32; 256]` (the caller resolves it).
+//! VRAM, palette and OAM are parameters (`palette: &[u16]`, `oam`: this
+//! engine's 512 entries of Gpu.palette / Gpu.oam); `line3d` is a selector
+//! (`Line3d`, `Line3d::None` = no 3D line) and a function that reads the line
+//! takes it as `line3d: &[u32; 256]` (the caller resolves it).
 //! Region views read through `vram::rd*(&w, vram, &mut e.touch, ..)`.
 //!
 //! The GBA PPU grown (docs/nds/gbatek-notes.md section 4): where the hardware
@@ -227,9 +227,6 @@ impl Engine2D {
             _ => {}
         }
     }
-
-    // Nim turns bound checks off from here on (`nds_render_checks`); Rust
-    // keeps its checks.
 
     // ---------------------------------------------------------------------------
     // Line latches (every line, V-blank included)
@@ -466,7 +463,7 @@ impl Engine2D {
     }
 }
 
-/// Nim template `affine_walk(e, bg, y, width, height, sample)`: `sample`
+/// `affine_walk!(e, bg, y, width, height, |px, py| sample)`: `sample`
 /// sees `px`/`py` (named by the caller: `|px, py| expr`). Outside the plane a
 /// dot is transparent unless BGxCNT.13 wraps; with vertical mosaic the point
 /// latched on the block's first line is reused, as on the GBA.
@@ -833,8 +830,8 @@ impl Engine2D {
 
 pub const NO_LAYER: u8 = 0xFF;
 
-/// Nim template `effect_dot`: `$ctop` / `$csec` are evaluated where Nim's
-/// template evaluates them; `$cout` is assigned; `$lo` is the caller's var.
+/// `$ctop` / `$csec` are evaluated only on the paths that use them; `$cout` is
+/// assigned; `$lo` is the caller's var.
 macro_rules! effect_dot {
     ($e:expr, $x:expr, $m:expr, $l0:expr, $l1:expr, $p3:expr, $is3d:expr, $bld:expr, $mode:expr,
      $eva:expr, $evb:expr, $evy:expr, $ctop:expr, $csec:expr, $SEC:expr, $cout:expr, $lo:ident) => {{
@@ -885,7 +882,7 @@ macro_rules! effect_dot {
 }
 
 impl Engine2D {
-    /// Nim `composite_k[EXPORT]`. `hp` (nil unless EXPORT) is an Option.
+    /// `hp` is Some only when EXPORT.
     /// Top two layers per dot in priority order (OBJ before BGs of equal
     /// priority, lower BG number first), painted from the backdrop up rather
     /// than searched; `composite_search` is the search it must equal.
@@ -1065,7 +1062,7 @@ impl Engine2D {
 
 #[cfg(feature = "test_harness")]
 thread_local! {
-    /// tests/nds_2d_test.nim: draw with `composite_search`, the per-pixel
+    /// nds_2d_test: draw with `composite_search`, the per-pixel
     /// search `composite` must equal
     pub static COMPOSITE_BY_SEARCH: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
@@ -1571,7 +1568,7 @@ impl Engine2D {
         }
         let dm = self.display_mode();
         // (with HD 3D a line showing 3D is composited again after this, from the
-        // scratch a reused line would not have: gpu.nim hd_line)
+        // scratch a reused line would not have: Gpu::hd_line)
         let cache = self.lc_on && dm == 1 && !need_gfx && y < 192 && !(self.hd_on && self.line3d != Line3d::None);
         let mut key = LineKey::default();
         if cache {

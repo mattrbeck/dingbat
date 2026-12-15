@@ -1,17 +1,15 @@
-//! Port of src/dingbat/nds/air.nim.
+//! Consoles sharing one Air (local wireless), run in lockstep.
 //!
-//! Nim's `Air.stations` holds every console's Wifi, and `post` (each
-//! other station's `queue_rx`) and the ACK in `deliver` (the sender's
-//! `got_ack`) act on the other consoles at once. A Rust machine cannot reach
-//! the others, so io/wifi.rs leaves those calls in `air.mail` and
-//! `deliver_mail` makes them, in the order they were posted, after each
-//! machine's `run_until` returns (and before the first, for mail left by
-//! register writes between steps). A console only changes while it runs and
-//! the consoles run one after another, so each call finds its receiver as
-//! Nim's direct call did.
+//! `Air.stations` holds every console's Wifi, and `post` (each other
+//! station's `queue_rx`) and the ACK in `deliver` (the sender's `got_ack`)
+//! act on the other consoles. A machine cannot reach the others, so
+//! io/wifi.rs leaves those calls in `air.mail` and `deliver_mail` makes them,
+//! in the order they were posted, after each machine's `run_until` returns
+//! (and before the first, for mail left by register writes between steps). A
+//! console only changes while it runs and the consoles run one after
+//! another, so each call finds its receiver as a direct call would.
 //! Ownership: the AirLink owns its machines (`machines: Vec<Box<Nds>>`,
 //! types.rs); callers reach them as `l.machines[i]`, machine i = station i.
-//! `{.push quirky.}` dropped (knobs.rs says why).
 
 use crate::nds::*;
 
@@ -39,7 +37,7 @@ impl<T: AirStation> AirStation for Box<T> {
     }
 }
 
-/// Nim makes these calls inside `post` / `deliver`; `stations[k]` is
+/// Makes the calls `post` / `deliver` left in `air.mail`; `stations[k]` is
 /// the console attached to `air` as station k.
 pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
     let mail = std::mem::take(&mut wifi::lock_air(air).mail);
@@ -50,7 +48,7 @@ pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
     for m in mail {
         match m {
             AirMail::Frame(f) => {
-                // wifi.nim `post`: `for s in air.stations: if s.station != f.sender: s.queue_rx(f)`
+                // `post`: every station but the sender queues the frame
                 for &s in order.iter() {
                     if s != f.sender {
                         let (w, sched) = stations[s as usize].radio();
@@ -60,7 +58,7 @@ pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
                 }
             }
             AirMail::Ack { station, serial } => {
-                // wifi.nim `deliver`: `w.air.stations[f.sender].got_ack(f.serial)`
+                // `deliver`: the sender gets the ACK
                 let (w, _) = stations[station as usize].radio();
                 w.got_ack(serial);
             }

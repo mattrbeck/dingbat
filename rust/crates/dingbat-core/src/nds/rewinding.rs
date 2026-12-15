@@ -1,12 +1,9 @@
-//! Port of src/dingbat/nds/rewinding.nim: the DS core's rewind ring as the
-//! web and iOS front ends keep it (aligned payloads every REWIND_INTERVAL
-//! frames, a thumbnail of both screens, no keyframes). The thumbnail, once a
-//! second, feeds the scrubber and Report a Bug's timeline. A keyframe would be
-//! a ~2 MB zlib of the whole payload, a visible stall every few seconds, so a
-//! seek inflates its way back from the newest snapshot instead
-//! (docs/nds/savestate.md "Rewind's aligned payloads").
-//!
-//! Nim's nilable `Rewind` ref is `Option<&mut Rewind>` here.
+//! The DS core's rewind ring as the web and iOS front ends keep it (aligned
+//! payloads every REWIND_INTERVAL frames, a thumbnail of both screens, no
+//! keyframes). The thumbnail, once a second, feeds the scrubber and Report a
+//! Bug's timeline. A keyframe would be a ~2 MB zlib of the whole payload, a
+//! visible stall every few seconds, so a seek inflates its way back from the
+//! newest snapshot instead (docs/nds/savestate.md "Rewind's aligned payloads").
 
 use crate::common::rewind::{REWIND_INTERVAL, Rewind, RewindThumb, new_rewind};
 use crate::nds::*;
@@ -30,7 +27,7 @@ pub fn new_nds_rewind(cap: isize) -> Rewind {
 /// Before running a frame: a snapshot nds_rewind_tick takes after it (and
 /// its thumbnail) needs the 1x screens whole, since a rewind hold or a
 /// scrub shows the snapshot's own screens; so a frame the host GPU would
-/// draw alone (gpu3d.nim, the skip) is rasterised on the CPU too. One
+/// draw alone (Gpu3d::drawing_dots) is rasterised on the CPU too. One
 /// frame in REWIND_INTERVAL.
 pub fn nds_rewind_frame(rw: Option<&mut Rewind>, n: &mut Nds) {
     n.gpu.want_dots = match rw {

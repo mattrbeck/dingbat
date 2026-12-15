@@ -1,5 +1,3 @@
-//! Port of src/dingbat/nds/timing.nim.
-//!
 //! What each code fetch and data access costs, in master cycles (the ARM9
 //! clock; a bus cycle is two), from GBATEK "DS Memory Timings" (the table is
 //! in docs/nds/gbatek-notes.md section 3).
@@ -277,7 +275,7 @@ impl MemTiming {
             }
             page_region[((lo - 0x0200_0000u64) >> 12) as usize..((hi - 0x0200_0000u64) >> 12) as usize].fill(i as i8);
         }
-        // Nim array[-1..7, uint8]: index with (i + 1)
+        // indexed -1..7: index with (i + 1)
         let mut rd = [0u8; 9];
         let mut rc = [0u8; 9];
         for i in -1..8isize {

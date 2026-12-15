@@ -1,10 +1,5 @@
-//! The DS core's build-time knobs (`{.intdefine.}` / `{.booldefine.}`), in
+//! The DS core's build-time knobs (env `DINGBAT_<NAME>` overrides one), in
 //! one place; the modules that read them do not redefine them.
-
-// quirky.nim is not ported. `nds_quirky` (the `quirky` pragma: no
-// error-flag test after calls) and `nds_render_checks` (index checks in the
-// renderer's per-dot path) switch Nim code generation; Rust has no error
-// flag and always checks indices.
 
 // texture coordinate generation (gpu3d/geometry.rs): modes 2 and 3 shift
 // (N or V, 1.0) * texture matrix right by these. GBATEK's parts table (N 1.9,

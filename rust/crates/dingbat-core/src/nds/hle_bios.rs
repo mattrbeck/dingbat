@@ -1,8 +1,8 @@
-//! Port of src/dingbat/nds/hle_bios.nim.
+//! The DS HLE BIOS.
 //!
-//! Nim's `[B]` procs take `n: &mut Nds` (`cpu.` -> `B::cpu(n).`) when
-//! they reach the bus, `<B>(cpu)` when they only test `armv5(B)`, and `cpu`
-//! alone otherwise (see arm/cpu.rs).
+//! Functions take `n: &mut Nds` (the CPU is `B::cpu(n)`) when they reach the
+//! bus, `<B>(cpu)` when they only test `B::ARMV5`, and `cpu` alone otherwise
+//! (see arm/cpu.rs).
 //!
 //! The DS runs without Nintendo's BIOS dumps. Two halves: a synthesized image
 //! per CPU (ARM9 4 KB at 0xFFFF0000, ARM7 16 KB at 0) holding real ARM code

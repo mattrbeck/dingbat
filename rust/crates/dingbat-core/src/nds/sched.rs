@@ -1,5 +1,3 @@
-//! Port of src/dingbat/nds/sched.nim.
-//!
 //! One timeline in master cycles: the ARM9 clock (67.027964 MHz), twice the
 //! 33.513982 MHz system/bus clock the ARM7, timers, DMA and display run from.
 //! Not common/scheduler.rs (docs/nds/spec.md, "Reuse decisions"). The save
@@ -55,7 +53,7 @@ impl NdsScheduler {
 
     pub fn cancel(&mut self, kind: NdsEvent) {
         if let Some(i) = self.events.iter().position(|e| e.kind == kind) {
-            self.events.swap_remove(i); // the last event fills the hole, as Nim's `del`
+            self.events.swap_remove(i); // the last event fills the hole
             self.refresh();
         }
     }
@@ -81,7 +79,7 @@ impl NdsScheduler {
                 best = Some(i);
             }
         }
-        let e = self.events.swap_remove(best?); // as Nim's `del`
+        let e = self.events.swap_remove(best?); // the last event fills the hole
         self.refresh();
         Some((e.kind, e.at))
     }

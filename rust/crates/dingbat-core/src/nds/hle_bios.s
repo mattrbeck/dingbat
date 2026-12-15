@@ -1,17 +1,17 @@
 @ dingbat's synthesized DS BIOS: the guest-visible half of the HLE BIOS
-@ (hle_bios.nim is the other half). Assembled once per CPU:
+@ (hle_bios.rs is the other half). Assembled once per CPU:
 @
 @   ARM9 (--defsym ARM9=1, -march=armv5te): 4 KB image at 0xFFFF0000
 @   ARM7 (--defsym ARM9=0, -march=armv4t):  16 KB image at 0x00000000
 @
-@ tools/nds_hle_bios.sh assembles both and regenerates hle_bios_image.nim;
+@ tools/nds_hle_bios.sh assembles both and regenerates hle_bios_image.rs;
 @ the emulator only ever sees those embedded bytes.
 @
 @ What lives here is what must run as guest code:
 @ the exception vectors, the IRQ dispatcher, and the SWIs that block or
 @ call back into the game (IntrWait, VBlankIntrWait, WaitByLoop and the
-@ three ReadByCallback decompressors). Every other SWI is answered in Nim by
-@ the CPU's swi_hook before the SWI vector is taken.
+@ three ReadByCallback decompressors). Every other SWI is answered by the
+@ CPU's swi_hook (hle_bios.rs) before the SWI vector is taken.
 
         .syntax unified
         .arm
@@ -41,7 +41,7 @@ _start:
 @ 0x20: the cartridge logo. The ARM9 BIOS holds the 156-byte logo here
 @ (Pokemon Mystery Dungeon copies FFFF0024h onwards and its picture
 @ depends on the bytes; docs/nds/commercial.md); the image leaves room and
-@ boot.nim copies the loaded card's header 0C0h-15Bh in, so no logo byte
+@ boot.rs copies the loaded card's header 0C0h-15Bh in, so no logo byte
 @ is in the repository.
 logo:
         .space  0x9C
@@ -51,7 +51,7 @@ logo:
 @ IRQ entry (GBATEK "DS Interrupts", and "GBA Interrupt Control" for the
 @ shape): r0-r3, r12 and lr go on the IRQ stack and the user handler is
 @ called in IRQ mode with every other register and the flags as the
-@ interrupted code left them (tests/nds_hle_bios_test.nim, "IRQ entry").
+@ interrupted code left them (nds_hle_bios_test, "IRQ entry").
 @
 @ ARM7: handler pointer at 0x0380FFFC, read through its mirror just below
 @ the I/O area (0x03FFFFFC), so r0 = 0x04000000 is all the entry needs.
@@ -100,13 +100,13 @@ park:
         b       park
 
 @ ---------------------------------------------------------------------------
-@ SWI dispatcher, reached only for the SWIs the Nim hook routes here
+@ SWI dispatcher, reached only for the SWIs the swi_hook routes here
 @ (GBATEK "BIOS Functions"). The routine runs in System mode on the
 @ caller's stack, with the caller's IRQ disable bit and FIQs enabled
 @ whatever the caller had, and may use r0-r3, r12 and lr; r0, r1 and r3 are
 @ its results.
 @
-@ Left on the stacks (tests/nds_hle_bios_test.nim, "SWI frame"):
+@ Left on the stacks (nds_hle_bios_test, "SWI frame"):
 @   SVC stack:      spsr, r11, r12, return address   (sp_svc - 16 .. - 4)
 @   caller's stack: r2, lr                           (sp - 8, sp - 4)
 @ An IRQ handler entered meanwhile finds sp_svc 16 down and lr_svc still
@@ -143,7 +143,7 @@ swi_leave:
         ldmfd   sp!, {r11, r12, pc}^    @ and the caller's status with the pc
 
 swi_table:
-        .word   swi_none                @ 00 SoftReset (Nim)
+        .word   swi_none                @ 00 SoftReset (hle_bios.rs)
         .word   swi_none                @ 01
         .word   swi_none                @ 02
         .word   wait_by_loop            @ 03 WaitByLoop
@@ -192,7 +192,7 @@ wait_by_loop:
 @ the caller's IME, and as the CP15 halt only ends on the IRQ line it never
 @ ends if that is 0 (GBATEK "Halt": the opcode hangs if IME=0).
 @
-@ What a handler can see of the wait (tests/nds_hle_bios_test.nim,
+@ What a handler can see of the wait (nds_hle_bios_test,
 @ "IntrWait frame"): wherever an IRQ can be taken r0 = 1, r2 = 0 and
 @ r12 = 0x04000000, but for the ARM9's first halt with r0 = 0, which runs
 @ on the caller's registers. The ARM7 keeps the caller's r3 and pushes lr

@@ -1,9 +1,8 @@
-//! Port of src/dingbat/nds/cheats.nim.
+//! DS cheat codes.
 //!
-//! `DsCheatMem` (six closures) is a trait (types.rs); the procs take
-//! `m: &mut dyn DsCheatMem`. A nil `DsCheats` ref is `None`. Nim's
-//! `strip` / `splitLines` / `toHex` are reproduced byte for byte
-//! (`nim_strip`, `nim_split_lines`, `{:0NX}`).
+//! `DsCheatMem` (six closures) is a trait (types.rs); the functions take
+//! `m: &mut dyn DsCheatMem`. A list is split and trimmed by `nim_split_lines`
+//! and `nim_strip`; messages print hex upper case, zero-padded.
 //!
 //! Action Replay DS and unencrypted CodeBreaker DS lists (GBATEK "DS Cart
 //! Cheat Action Replay DS" and "DS Cart Cheat Codebreaker DS"), run once a
@@ -23,18 +22,18 @@ use crate::nds::*;
 /// steps (lines, copied words) a cheat may take a frame
 pub const STEP_LIMIT: isize = 1 << 18;
 
-/// Nim's `strutils.Whitespace`: ' ', '\t', '\v', '\r', '\n', '\f'.
+/// Whitespace: ' ', '\t', '\v', '\r', '\n', '\f'.
 #[inline]
 pub fn nim_ws(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\x0B' | '\r' | '\n' | '\x0C')
 }
 
-/// Nim's `strip` (leading and trailing `Whitespace`).
+/// Trims leading and trailing `nim_ws` whitespace.
 pub fn nim_strip(s: &str) -> &str {
     s.trim_matches(nim_ws)
 }
 
-/// Nim's `splitLines`: "\r\n", "\n" and "\r" end a line; a trailing
+/// Splits lines: "\r\n", "\n" and "\r" end a line; a trailing
 /// separator yields a final empty line.
 pub fn nim_split_lines(s: &str) -> Vec<&str> {
     let b = s.as_bytes();

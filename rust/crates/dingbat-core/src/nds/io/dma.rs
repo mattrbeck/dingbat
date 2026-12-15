@@ -6,7 +6,7 @@
 //! request) and stalls the owning CPU for its bus time. Transfers go through
 //! the CPU's own bus, so they see what that CPU sees, except TCM.
 //!
-//! The generic procs take the machine and reach the channel set through
+//! The generic functions take the machine and reach the channel set through
 //! `B::dma(n)` and the IRQ controller through `B::irq(n)`; the channel pointer
 //! `c` is re-reached after every bus call.
 

@@ -1,5 +1,3 @@
-//! Port of src/dingbat/nds/gpu3d/gpuexport.nim.
-//!
 //! The 3D scene for a host-GPU renderer (docs/nds/gpu3d.md; web/nds/gpu3d.js
 //! reads it); display only, nothing here is machine state. Words (LE u32):
 //! 0 magic "G3D1", 1 polygon count, 2 vertex count, 3 DISP3DCNT, 4 swap

@@ -1,4 +1,4 @@
-//! Port of src/dingbat/nds/bus9.nim (one namespace with nds.nim's includes).
+//! The ARM9's bus: memory map, I/O, cache contents and the data TLB.
 
 use crate::nds::cpu::{arm_fixed, thumb_fixed};
 use crate::nds::nds::*;
@@ -7,8 +7,6 @@ use crate::nds::timing::{
 };
 use crate::nds::*;
 use core::cmp::max;
-
-// `armv5(Arm9Bus)` is `<Arm9Bus as ArmBus>::ARMV5` (true), below.
 
 // --- I/O ---------------------------------------------------------------
 
@@ -333,7 +331,7 @@ pub enum PuAccess {
     Write,
 }
 
-// --- ARM9 data cache contents (timing.nim DcLine) ------------------------
+// --- ARM9 data cache contents (DcLine) ----------------------------------
 
 impl Nds {
     #[inline(always)]
@@ -361,7 +359,7 @@ impl Nds {
             && self.tm.dline[self.dc_slot1(i >> 5) - 1].shadowed
     }
 
-    // --- ARM9 instruction cache contents (timing.nim IcLine) ------------------
+    // --- ARM9 instruction cache contents (IcLine) ---------------------------
 
     #[inline(never)]
     pub fn ic_keep(&mut self, line: usize) {
@@ -498,7 +496,7 @@ impl Nds {
     }
 }
 
-/// Nim's local `put` template: `v`'s low `width` bits at `b[o..]`.
+/// `v`'s low `WIDTH` bits at `b[o..]`.
 #[inline(always)]
 fn dc_put<const WIDTH: isize>(b: &mut [u8], o: usize, v: u32) {
     b[o] = v as u8;
@@ -545,8 +543,8 @@ impl Nds {
         self.tm.dcache.invalidate();
     }
 
-    /// A single load/store's bus access overlaps the opcode (template with a
-    /// side effect on `ovl9`): its own cycle, or 2 bus cycles with the opcode
+    /// A single load/store's bus access overlaps the opcode (with a side
+    /// effect on `ovl9`): its own cycle, or 2 bus cycles with the opcode
     /// fetched over the bus from another region (GBATEK "DS Memory Timings":
     /// "codetime+datatime-2"; disp_cpu9time rows CU/CW, docs/dev/oracles.md).
     #[inline(always)]
@@ -770,9 +768,9 @@ impl Nds {
             }
             0x04 => {
                 self.sync9();
-                self.arm9.attn = true; // a read side effect may raise an IRQ (arm/CPU.nim run)
+                self.arm9.attn = true; // a read side effect may raise an IRQ (arm/cpu.rs run)
                 if CPU {
-                    self.dev9 = true; // a device: what an event may change (arm/CPU.nim loop_edge)
+                    self.dev9 = true; // a device: what an event may change (arm/cpu.rs loop_edge)
                 }
                 let w = self.io9_read(a & !3u32);
                 let o = a & 0x00FF_FFFCu32;
@@ -941,7 +939,7 @@ impl Nds {
                 } else {
                     0xFFu32 << sh
                 };
-                self.arm9.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/CPU.nim run)
+                self.arm9.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/cpu.rs run)
                 self.io9_write(a & !3u32, v << sh, mask);
             }
             0x05 | 0x07 => {
@@ -951,7 +949,7 @@ impl Nds {
                     }
                     let i = (a & 0x7FF) as usize;
                     // a change is seen by the engine owning this half (line reuse,
-                    // engine2d.nim): a palette change by all its lines, an OAM change by
+                    // engine2d.rs): a palette change by all its lines, an OAM change by
                     // the lines of the OBJs it moves
                     let is_a = (a & 0x400) == 0;
                     if (a >> 24) == 7 {
@@ -1048,7 +1046,7 @@ impl Nds {
         }
     }
 
-    // --- CPU mixins --------------------------------------------------------
+    // --- CPU side (ArmBus) -------------------------------------------------
 
     /// Any jump pays the refill, also one back into the word just fetched (a
     /// two-opcode Thumb loop, "B ." in ARM): GBATEK's WaitByLoop table, 4 ARM9
@@ -1061,7 +1059,7 @@ impl Nds {
         self.last_data9 = NO_ADDR;
         let w = a & !3u32;
         let sequential = a == self.last_pc9 + SIZE;
-        // a backward branch's target: a loop head (arm/cpu.nim loop_edge)
+        // a backward branch's target: a loop head (arm/cpu.rs loop_edge)
         if !sequential && a <= self.last_pc9 {
             if self.arm9.wl_cold > 0 {
                 self.arm9.wl_cold -= 1;
@@ -1101,7 +1099,7 @@ impl Nds {
     }
 }
 
-/// Nim template injecting `return` into read8/16/32: the data TLB's load.
+/// The data TLB's load: returns from the read8/16/32 it is expanded in.
 macro_rules! dtlb_read9 {
     ($n:ident, $a:ident, $size:literal) => {{
         let ei = (($a >> 12) & (DTLB_SIZE as u32 - 1)) as usize;
@@ -1124,7 +1122,7 @@ macro_rules! dtlb_read9 {
     }};
 }
 
-/// Nim template injecting `return` into write8/16/32: the data TLB's store.
+/// The data TLB's store: returns from the write8/16/32 it is expanded in.
 macro_rules! dtlb_write9 {
     ($n:ident, $a:ident, $v:expr, $size:literal) => {{
         let ei = (($a >> 12) & (DTLB_SIZE as u32 - 1)) as usize;
@@ -1319,7 +1317,7 @@ impl DmaBus for Dma9Bus {
     }
     fn dma_stall(n: &mut Nds, cycles: i64) {
         n.arm9.cycles = max(n.arm9.cycles, n.sched.now) + cycles;
-        n.idle_epoch += 1; // the CPU's clock moved (arm/cpu.nim loop_edge)
+        n.idle_epoch += 1; // the CPU's clock moved (arm/cpu.rs loop_edge)
     }
 }
 
@@ -1412,7 +1410,7 @@ impl ArmBus for Arm9Bus {
         n.fetch_slow9::<2>(a)
     }
 
-    // Idle-loop skipping (arm/cpu.nim loop_edge): the epoch, and the timing
+    // Idle-loop skipping (arm/cpu.rs loop_edge): the epoch, and the timing
     // state that decides what the next accesses cost.
     #[inline]
     fn idle_epoch(n: &mut Nds) -> u64 {
@@ -1579,7 +1577,6 @@ impl ArmBus for Arm9Bus {
         n.hle_bios9 && n.hle_swi::<Arm9Bus>(comment)
     }
 
-    /// nds.nim `slice_cut*(b: Arm9Bus)`.
     #[inline]
     fn slice_cut(n: &mut Nds) -> i64 {
         if n.long_slice { n.slice_cut() } else { i64::MAX }
@@ -1593,6 +1590,6 @@ impl ArmBus for Arm9Bus {
     }
 }
 
-// The dispatch tables (arm/cpu.nim): after every mixin their handlers use.
+// The dispatch tables (lut.rs).
 pub static ARM_TABLE9: [ArmExec; 4096] = crate::nds_arm_lut!(ArmExec, exec_arm_k, Arm9Bus, arm_fixed);
 pub static THUMB_TABLE9: [ArmExec; 1024] = crate::nds_thumb_lut!(ArmExec, exec_thumb_k, Arm9Bus, thumb_fixed);

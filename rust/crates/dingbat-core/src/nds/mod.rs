@@ -1,24 +1,21 @@
-//! The Nintendo DS core: port of `src/dingbat/nds/`.
+//! The Nintendo DS core.
 //!
-//! One Rust module per Nim module, in the Nim layout (`#[path]`), declared
-//! flat so a call reads as Nim's import does: `irq::raise_irq(...)`,
-//! `vram::read16(...)`, `gpu3d::render_line(...)`. The procs stay in their
-//! modules (several modules share names: read_reg, write_reg, on_event,
-//! render_line, ...); the types, the consts their sizes need and the knobs
-//! are shared below. Every file starts `use crate::nds::*;`.
+//! The modules sit in subdirectories (`#[path]`) but are declared flat, so a
+//! call reads `irq::raise_irq(...)`, `vram::read16(...)`,
+//! `gpu3d::render_line(...)`. The functions stay in their modules (several
+//! modules share names: read_reg, write_reg, on_event, render_line, ...); the
+//! types, the consts their sizes need and the knobs are shared below. Every
+//! file starts `use crate::nds::*;`.
 //!
-//! nds.nim `include`s bus9, bus7 and boot: those four files are one
-//! namespace in Nim, so each also does `use crate::nds::{nds::*, bus9::*,
-//! bus7::*, boot::*};` and all their procs are `pub`.
-//!
-//! Not ported: quirky.nim (knobs.rs says why) and gpu/capsurvey.nim
-//! (`-d:nds_cap_survey` only).
+//! nds, bus9, bus7 and boot are one namespace: each also does
+//! `use crate::nds::{nds::*, bus9::*, bus7::*, boot::*};` and all their
+//! functions are `pub`.
 
 // The indexed loops in the rasteriser, geometry and mixers were tuned by measurement.
 #![allow(clippy::needless_range_loop)]
-// The module that holds the core's own procs keeps the core's name.
+// The module that holds the core's own functions keeps the core's name.
 #![allow(clippy::module_inception)]
-// The span and texel procs take the polygon's state as arguments, unpacked once.
+// The span and texel functions take the polygon's state as arguments, unpacked once.
 #![allow(clippy::too_many_arguments)]
 
 pub use crate::common::host::*;

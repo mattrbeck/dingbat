@@ -1,22 +1,21 @@
-//! Port of src/dingbat/nds/savestate.nim.
+//! DS save states.
 //!
-//! Nim walks every object with `fieldPairs`, one generic rule per field
-//! type, for three walkers (Saver, Loader, Layout). Rust has no reflection:
-//! one walker fn per object (`walk_<type>`) names its fields in declaration
-//! order, skipping its *_SKIP table, and calls the rule for each field's
-//! type on `Io` (Saver, Loader and Layout in one struct, by `mode`). The
-//! Layout text spells the Nim types; `tests` checks each walker's fields
-//! against `T::FIELDS` minus its skip table, and the whole layout against
-//! the Nim build's hash. The bytes are Nim's (states move between the cores).
-//! A Nim `raise` is an `Err`; `try/except` a `match`.
+//! Three walkers (Saver, Loader, Layout) share one rule per field type. One
+//! walker fn per object (`walk_<type>`) names its fields in declaration
+//! order, skipping its *_SKIP table, and calls the rule for each field's type
+//! on `Io` (Saver, Loader and Layout in one struct, by `mode`). The Layout
+//! text spells each type as `uint16`, `seq[T]`, `array[0..N, T]`, `set[E]`;
+//! `tests` checks each walker's fields against `T::FIELDS` minus its skip
+//! table, and the whole layout against the pinned hash. The byte format and
+//! layout are fixed: existing states must keep loading.
 
 use crate::gba::storage_chip::storage_bytes;
 use crate::nds::*;
 use std::sync::OnceLock;
 
 // Fields each object does not save. Everything else is saved.
-// (Names of Nim cursors and debug fields types.rs no longer has are kept:
-// the tables are Nim's.)
+// (Some names are not fields of types.rs; a name that matches no field skips
+// nothing.)
 pub const NDS_SKIP: &[&str] = &[
     // owned subsystems: sections of their own (io_machine)
     "sched",
@@ -77,7 +76,7 @@ pub const NDS_SKIP: &[&str] = &[
     "cut_at", // run_until's long slices
     "ovl9",
     "ovlx9",
-    "ovl_top9",      // one opcode's data overlap (bus9.nim), stale between opcodes
+    "ovl_top9",      // one opcode's data overlap (bus9.rs), stale between opcodes
     "state_refusal", // the latest load's refusal, not the machine's state
 ];
 pub const CPU_SKIP: &[&str] = &[
@@ -232,7 +231,7 @@ pub const GPU3D_SKIP: &[&str] = &[
     "cost_fits",
     "gpu_idle",
     "gpu_owed",
-    "raster", // The Rust rasteriser's threads; no Nim field
+    "raster", // the rasteriser's threads
 ];
 pub const GEO_SKIP: &[&str] = &["hd_on", "hpos"]; // HD rendering's vertex positions (docs/nds/hd3d.md)
 pub const RENDER_SKIP: &[&str] =
@@ -258,7 +257,7 @@ pub const NO_SKIP: &[&str] = &[];
 // is right at any moment belongs here: an older state loads with it left at
 // the loading machine's value (docs/nds/savestate.md "Compatibility").
 pub const ADDED_FIELDS: &[(&str, &str)] = &[
-    ("wifiwaitcnt", "uint16"), // ARM7 WIFIWAITCNT (bus7.nim): boot leaves 0030h, as games keep it
+    ("wifiwaitcnt", "uint16"), // ARM7 WIFIWAITCNT (bus7.rs): boot leaves 0030h, as games keep it
 ];
 
 /// Seqs whose length varies at run time, with the longest a machine makes;
@@ -283,9 +282,9 @@ pub fn var_seq_max(name: &str) -> isize {
 // ---------------------------------------------------------------------------
 // The field rules' element types
 
-/// A fixed-width number: copied as its little-endian bytes (Nim `is_block`).
+/// A fixed-width number: copied as its little-endian bytes.
 pub trait Num: Copy + Default {
-    /// The Nim type name (the layout's).
+    /// The type's name in the layout.
     const NIM: &'static str;
     const SIZE: usize;
     fn write_le(self, out: &mut [u8]);
@@ -350,7 +349,7 @@ impl Num for u8 {
     }
 }
 
-/// A field stored as a Nim `int` (8 bytes): `isize`, or `usize` for one that
+/// A field stored as an `int` (8 bytes): `isize`, or `usize` for one that
 /// is never negative.
 pub trait NimInt: Copy {
     fn to_i64(self) -> i64;
@@ -381,7 +380,7 @@ impl NimInt for usize {
     }
 }
 
-/// A Nim enum field (an int32 of its ordinal) or set element type.
+/// An enum field (an int32 of its ordinal) or set element type.
 pub trait StEnum: Copy + core::fmt::Debug + 'static {
     const NIM: &'static str;
     fn all() -> &'static [Self];
@@ -430,7 +429,7 @@ fn enum_high<E: StEnum>() -> isize {
 pub fn enum_names<E: StEnum>() -> String {
     let mut result = String::from(" {");
     for i in enum_low::<E>()..=enum_high::<E>() {
-        // Nim skips the holes of a HoleyEnum; the same here.
+        // holes in the ordinals are skipped
         let Some(e) = E::all().iter().find(|e| e.ordinal() == i) else { continue };
         if result.len() > 2 {
             result.push_str(", ");
@@ -441,7 +440,7 @@ pub fn enum_names<E: StEnum>() -> String {
     result
 }
 
-/// Nim's `sizeof(set[E])` for an enum starting at 0.
+/// The bytes a `set[E]` takes, for an enum starting at 0.
 fn set_bytes<E: StEnum>() -> usize {
     let n = (enum_high::<E>() + 1) as usize;
     if n <= 8 {
@@ -470,7 +469,7 @@ pub type Res = Result<(), StateError>;
 /// One object's walker.
 pub type WalkFn<E> = fn(&mut Io, &mut E) -> Res;
 
-/// Nim's `Saver`, `Loader` and `Layout` objects in one (by `mode`).
+/// The Saver, Loader and Layout walkers in one (by `mode`).
 pub struct Io<'a> {
     pub mode: IoMode,
     // Saver
@@ -481,16 +480,16 @@ pub struct Io<'a> {
     pub missing: Vec<String>,
     /// each run-time-length seq padded to its room
     pub aligned: bool,
-    /// Nim's `ptr` to NDS.state_rooms; taken out of the machine for
-    /// the walk and put back.
+    /// NDS.state_rooms, taken out of the machine for the walk and put
+    /// back.
     pub rooms: Vec<(String, isize)>,
     /// the 3D frame buffers are redrawn before they are read
     pub dead3d: bool,
     /// record blocks this long or longer (0: none; state_blocks)
     pub min_block: isize,
     pub blocks: Vec<(String, isize, isize)>,
-    /// elem_bytes walks Nim's zero element, whose refs are nil:
-    /// RxSlot.f (an `Arc` here) is written as absent.
+    /// elem_bytes walks a zero element: its RxSlot.f (an `Arc`) is written
+    /// as absent.
     pub zero_elem: bool,
     // Loader
     pub data: &'a [u8],
@@ -522,7 +521,7 @@ impl<'a> Io<'a> {
         }
     }
 
-    /// Nim `Saver(buf: newString(len))`: `len` zero bytes, written from 0.
+    /// `len` zero bytes, written from 0.
     pub fn saver(len: usize) -> Io<'static> {
         Io::new(IoMode::Saver, &[], vec![0u8; len])
     }
@@ -557,7 +556,7 @@ impl<'a> Io<'a> {
         self.mode == IoMode::Layout
     }
 
-    /// Nim `walk`'s `fname notin s.missing` (Saver and Loader only).
+    /// A field in `missing` is skipped (Saver and Loader only).
     #[inline]
     fn skip(&self, name: &str) -> bool {
         self.mode != IoMode::Layout && !self.missing.is_empty() && self.missing.iter().any(|m| m == name)
@@ -677,7 +676,7 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// Nim `int`: 8 bytes (states move between 64-bit and 32-bit builds).
+    /// `int`: 8 bytes (states move between 64-bit and 32-bit builds).
     pub fn int<T: NimInt>(&mut self, name: &str, x: &mut T) -> Res {
         if self.skip(name) {
             return Ok(());
@@ -728,7 +727,7 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// Nim `set[E]` (here a bit mask, bit = ordinal): its `sizeof` bytes.
+    /// `set[E]`, a bit mask (bit = ordinal), in `set_bytes` bytes.
     pub fn set<E: StEnum>(&mut self, name: &str, x: &mut u32) -> Res {
         if self.skip(name) {
             return Ok(());
@@ -791,13 +790,13 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// A numeric array whose Nim type is `array[0..N-1, T]`.
+    /// A numeric array, laid out as `array[0..N-1, T]`.
     pub fn arr<T: Num>(&mut self, name: &str, x: &mut [T]) -> Res {
         let kind = format!("array[0..{}, {}]", x.len() as isize - 1, T::NIM);
         self.arr_named(name, &kind, x)
     }
 
-    /// A numeric array with its Nim type spelled out (`array[VramBank,
+    /// A numeric array with its layout type spelled out (`array[VramBank,
     /// uint8]`, `Mat`).
     pub fn arr_named<T: Num>(&mut self, name: &str, kind: &str, x: &mut [T]) -> Res {
         if self.skip(name) {
@@ -1108,7 +1107,7 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// A Deque of objects (`kind` is its Nim type as `$T` spells it).
+    /// A Deque of objects (`kind` is its type as the layout spells it).
     pub fn deque_obj<E: Default>(
         &mut self,
         name: &str,
@@ -1195,9 +1194,9 @@ impl<'a> Io<'a> {
         Ok(())
     }
 
-    /// `RxSlot.f`: as `frame`. Here never nil (`Arc<AirFrame>`); Nim's
-    /// zero element's nil is `zero_elem`, and a state's absent frame loads
-    /// as an empty one.
+    /// `RxSlot.f`: as `frame`. Always present (`Arc<AirFrame>`): the zero
+    /// element's absent frame is `zero_elem`, and a state's absent frame
+    /// loads as an empty one.
     pub fn rx_frame(&mut self, name: &str, x: &mut Arc<AirFrame>) -> Res {
         if self.skip(name) {
             return Ok(());
@@ -1289,7 +1288,7 @@ pub fn room_for(rooms: &mut Vec<(String, isize)>, name: &str, n: isize, maxlen: 
             want
         }
     };
-    // Nim clamp(room, lo, hi)
+    // room clamped to lo..=hi
     let lo = n;
     let hi = want.max(n + ROOM_PAD_MAX / size.max(1));
     if room < lo {
@@ -1302,9 +1301,8 @@ pub fn room_for(rooms: &mut Vec<(String, isize)>, name: &str, n: isize, maxlen: 
 }
 
 /// Bytes one element of E takes (every seq element type here has a fixed
-/// size: numbers and objects of numbers), as Nim's zero element walks.
-/// Nim caches it per type in a `{.global.}`; it is a pure function
-/// of the type, recomputed here.
+/// size: numbers and objects of numbers), as the zero element walks. A pure
+/// function of the type, recomputed each call.
 pub fn elem_bytes<E: Default>(f: WalkFn<E>) -> usize {
     let mut t = Io::saver(64);
     t.zero_elem = true;
@@ -2220,8 +2218,8 @@ impl Nds {
         g.done_lines == 0 && !g.scratch_ok && !g.rendered
     }
 
-    /// A Saver over the machine (Nim's `Saver(..., rooms: addr n.state_rooms,
-    /// dead3d: n.dead_3d_frame())`); `finish_saver` puts the rooms back.
+    /// A Saver over the machine (its `state_rooms` and `dead_3d_frame`);
+    /// `finish_saver` puts the rooms back.
     fn machine_saver(&mut self, aligned: bool) -> Io<'static> {
         let mut s = Io::saver_cap(8 * 1024 * 1024);
         s.aligned = aligned;
@@ -2256,7 +2254,7 @@ impl Nds {
     /// (nds_savestate_test: such a state still loads).
     #[cfg(feature = "test_harness")]
     pub fn state_payload_older(&mut self, k: isize) -> Vec<u8> {
-        // Nim's Saver here has no rooms and no dead3d (not aligned).
+        // no rooms and no dead3d (not aligned)
         let mut s = Io::saver_cap(8 * 1024 * 1024);
         for (name, _) in &ADDED_FIELDS[ADDED_FIELDS.len() - k as usize..] {
             s.missing.push(name.to_string());
@@ -2269,8 +2267,7 @@ impl Nds {
 
     /// The payload ranges (`state_payload` offsets) of the numeric arrays and
     /// seqs and the single fields of at least `min_bytes`, by field name; each
-    /// section starts with an empty range named "[its title]". Nim's
-    /// `tuple[name; lo, hi]`.
+    /// section starts with an empty range named "[its title]".
     pub fn state_blocks(&mut self, min_bytes: isize, aligned: bool) -> Vec<(String, isize, isize)> {
         let mut s = self.machine_saver(aligned);
         s.min_block = min_bytes.max(1);
@@ -2482,7 +2479,7 @@ impl Nds {
         check_range(g.nbuf as isize, 0, 3, "geometry.nbuf")?;
         check_range(self.gpu3d.pk_left as isize, 0, 32, "gpu3d.pk_left")?;
         check_range(g.vram_count as isize, 0, geometry::MAX_VERTS as isize, "geometry.vram_count")?;
-        // what the commands mask them to (geometry.nim), so their next step
+        // what the commands mask them to (geometry.rs), so their next step
         // cannot overflow
         check_range(g.mode as isize, 0, 3, "geometry.mode")?;
         check_range(g.prim as isize, 0, 3, "geometry.prim")?;
@@ -2492,7 +2489,7 @@ impl Nds {
         for v in [g.vp_x1, g.vp_y1, g.vp_x2, g.vp_y2] {
             check_range(v as isize, 0, 255, "geometry.viewport")?; // VIEWPORT's bytes
         }
-        // a polygon's vertices are a run of its list's (render.nim draw_polygon)
+        // a polygon's vertices are a run of its list's (render.rs draw_polygon)
         for (polys, verts) in [(&g.polys, &g.verts), (&self.gpu3d.polys, &self.gpu3d.verts)] {
             for p in polys.iter() {
                 if p.first < 0 || p.count < 0 || p.first as isize + p.count as isize > verts.len() as isize {
@@ -2538,7 +2535,7 @@ impl Nds {
             check_range64(ch.ctr as i64, 0, 0x1_0000 + spu::TIMER_STEP as i64, "spu.ctr")?;
             check_range(ch.pos as isize, -11, i32::MAX as isize, "spu.pos")?;
         }
-        // a block runs to its end in one go (dma.nim `transfer`)
+        // a block runs to its end in one go (dma.rs `transfer`)
         for (d, most) in [(&self.dma9, 0x20_0000i64), (&self.dma7, 0x1_0000i64)] {
             for c in d.ch.iter() {
                 check_range64(c.cur_count as i64, 0, most, "dma.cur_count")?;
@@ -2767,8 +2764,8 @@ impl Nds {
         self.apply_checked(&payload)
     }
 
-    /// `load_state_bytes` for bytes. NDS_SPLIT.md's runner form; Nim's
-    /// never raises, so this is always `Ok`.
+    /// `load_state_bytes` for bytes; always `Ok` (a refused state is
+    /// `Ok(false)`).
     pub fn load_state(&mut self, data: &[u8]) -> Result<bool, StateError> {
         Ok(self.load_state_bytes(data))
     }
@@ -2778,7 +2775,8 @@ impl Nds {
 mod tests {
     use super::*;
 
-    /// The Nim build's `fnv1a(state_layout(n)) or 1` (ndsrun --state-layout).
+    /// The pinned `fnv1a(state_layout(n)) | 1` (ndsrun --state-layout): a
+    /// change stops existing states loading.
     const NIM_LAYOUT_HASH: u32 = 1442393713;
 
     #[test]
@@ -2880,7 +2878,7 @@ mod tests {
         assert_eq!(elem_bytes(walk_fifo_entry), 13);
         assert_eq!(elem_bytes(walk_polygon), 29);
         assert_eq!(elem_bytes(walk_vertex), 48);
-        assert_eq!(elem_bytes(walk_rx_slot), 18); // f nil: its present flag only
+        assert_eq!(elem_bytes(walk_rx_slot), 18); // f absent: its present flag only
     }
 
     #[test]
@@ -2893,8 +2891,8 @@ mod tests {
         n.ipc.q[1].push_back(0xDEAD_BEEF);
         n.wifi.tx_frame = Some(Arc::new(AirFrame { bytes: vec![1, 2, 3], serial: 7, ..AirFrame::default() }));
         for aligned in [false, true] {
-            // Nim's aligned payload cannot carry a frame being received: the
-            // planes are cut to the zero element's 18 bytes (as in Nim).
+            // an aligned payload cannot carry a frame being received: the
+            // planes are cut to the zero element's 18 bytes
             n.wifi.rx.clear();
             if !aligned {
                 let f = Arc::new(AirFrame { bytes: vec![9; 30], ..AirFrame::default() });

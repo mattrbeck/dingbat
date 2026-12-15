@@ -1,13 +1,10 @@
-//! Port of src/dingbat/nds/gpu3d/gpu3d.nim.
+//! The DS 3D engine: its registers, command FIFO and timing.
 //!
-//! The cursors `vram`, `irq` (= n.irq9) and `sched` are parameters,
-//! in that order, after the Gpu3d. A machine always has a scheduler and an
-//! IrqCtl, so Nim's `g.irq == nil` paths are dead and dropped; `g.sched ==
-//! nil` (untimed unit tests) is `untimed()`, settable only under
-//! `test_harness` (`SCHED_NIL`); procs that read the cursor only for that test
-//! (cmd_cycles, due_lines, now's `g`) do not take it, and catch_up / wake_at
-//! keep the `sched` parameter PORT_NOTES fixes but do not read it.
-//! The `{.push quirky.}` pragma is dropped.
+//! The `vram`, `irq` (= n.irq9) and `sched` components are parameters, in
+//! that order, after the Gpu3d. Untimed unit tests run with `untimed()`,
+//! settable only under `test_harness` (`SCHED_NIL`); functions that read the
+//! scheduler only for that test (cmd_cycles, due_lines, now's `g`) do not
+//! take it, and catch_up / wake_at keep a `sched` parameter they do not read.
 //!
 //! Render timing (GBATEK "DS 3D Overview", "RDLINES_COUNT"): rendering starts
 //! at line 214 into a 48-line cache with the render registers live ("not
@@ -114,9 +111,8 @@ pub const SWAP_CYCLES: i64 = 392;
 
 #[cfg(feature = "test_harness")]
 thread_local! {
-    /// Nim's `g.sched == nil`: an untimed Gpu3d (tests/nds_3d_test.nim,
-    /// nds_2d_test.nim), every command taking no time. The tests set it
-    /// where the Nim leaves `sched` nil.
+    /// An untimed Gpu3d (nds_3d_test, nds_2d_test), every command taking no
+    /// time.
     pub static SCHED_NIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -431,8 +427,8 @@ impl Gpu3d {
     }
 }
 
-/// Nim `hd_color(g)`: the HD renderer's colour buffer (a field path, so the
-/// borrow stays on `g.hd2/hd3/hd4`).
+/// The HD renderer's colour buffer (a field path, so the borrow stays on
+/// `g.hd2/hd3/hd4`).
 macro_rules! hd_color {
     ($g:expr) => {
         match $g.hd_scale {

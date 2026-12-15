@@ -1,7 +1,7 @@
-//! Port of src/dingbat/nds/mem/vram.nim.
+//! DS VRAM: the nine banks and the regions they map into.
 //!
 //! Page pointers are `PagePtr` offsets into `mem` (`ZERO_BASE` = the
-//! `zero` page, `PAGE_NIL` = nil); `page_bytes` resolves one. The size
+//! `zero` page, `PAGE_NIL` = none); `page_bytes` resolves one. The size
 //! consts (VRAM_TOTAL .. TOUCH_ALL), `Touch`, the enums, `Vram` and
 //! `RegionView` are in types.rs.
 //!
@@ -333,7 +333,7 @@ impl Vram {
         self.pages[r as usize][page]
     }
 
-    /// Nim returns a pointer to the bank's first byte; here its index in `v.mem`.
+    /// The bank's first byte, as its index in `v.mem`.
     pub fn bank_ptr(&self, b: VramBank) -> usize {
         bank_offset(b)
     }

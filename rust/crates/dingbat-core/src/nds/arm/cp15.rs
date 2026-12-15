@@ -1,4 +1,4 @@
-//! Port of src/dingbat/nds/arm/cp15.nim.
+//! The ARM9's CP15 system control coprocessor: TCMs and protection unit.
 
 use crate::nds::*;
 

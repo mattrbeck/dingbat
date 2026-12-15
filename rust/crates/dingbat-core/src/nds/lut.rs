@@ -1,24 +1,24 @@
-//! arm/cpu.nim's `arm_lut` / `thumb_lut` / `dispatch_tables`: the dispatch
-//! tables, one entry per index, each the handler instantiated with the
-//! index bits it fixes as const generics (`exec_arm_k::<B, K, M>`).
+//! The ARM and Thumb dispatch tables, one entry per index, each the handler
+//! instantiated with the index bits it fixes as const generics
+//! (`exec_arm_k::<B, K, M>`).
 //!
-//! bus9.rs / bus7.rs write, where Nim expands `dispatch_tables(B)`:
+//! bus9.rs / bus7.rs write:
 //!   use crate::nds::cpu::{arm_fixed, exec_arm_k, exec_thumb_k, thumb_fixed};
 //!   pub static ARM_TABLE9: [ArmExec; 4096] =
 //!       crate::nds_arm_lut!(ArmExec, exec_arm_k, Arm9Bus, arm_fixed);
 //!   pub static THUMB_TABLE9: [ArmExec; 1024] =
 //!       crate::nds_thumb_lut!(ArmExec, exec_thumb_k, Arm9Bus, thumb_fixed);
 //! and return them from `ArmBus::arm_table` / `thumb_table`. `arm_fixed` and
-//! `thumb_fixed` are `pub const fn` in cpu.rs (Nim runs them in the
-//! macro at compile time). The index is a sum of three literal digits, so
-//! each const argument is a constant expression.
+//! `thumb_fixed` are `pub const fn` in cpu.rs, run at compile time. The
+//! index is a sum of three literal digits, so each const argument is a
+//! constant expression.
 
-/// Nim arm_lut's `k`: the opcode bits of table index `i` (bits 27-20, 7-4).
+/// The opcode bits of ARM table index `i` (bits 27-20, 7-4).
 pub const fn lut_arm_k(i: u32) -> u32 {
     ((i & 0xFF0) << 16) | ((i & 0xF) << 4)
 }
 
-/// Nim thumb_lut's `k` before the mask: bits 15-6 of the opcode.
+/// Thumb table index `i` as opcode bits, before the mask: bits 15-6.
 pub const fn lut_thumb_k(i: u32) -> u32 {
     i << 6
 }

@@ -1,6 +1,7 @@
-//! Port of src/dingbat/nds/gpu/gpu.nim.
+//! The DS display: DISPSTAT, line rendering through both 2D engines, display
+//! capture, and the HD and host-GPU paths.
 //!
-//! The procs that reach the 3D engine or the main-memory display FIFO take
+//! The functions that reach the 3D engine or the main-memory display FIFO take
 //! the machine. Engine A's `line3d` selector is resolved to its buffer by
 //! `line3d_a!`.
 
@@ -63,7 +64,7 @@ impl Nds {
             self.gpu.capturing = (self.gpu.engine_a.dispcapcnt & 0x8000_0000u32) != 0;
             // capture is the one reader of the 3D dots on the machine, and it runs
             // for the whole frame or not at all: without it, the host GPU's
-            // picture is all that shows them (gpu3d.nim, the skip)
+            // picture is all that shows them (Gpu3d::drawing_dots)
             self.gpu3d.px_need = self.gpu.capturing || self.gpu.want_dots;
             // ... and with the CPU drawing those dots, at 1x its screens are the
             // GPU's picture too: the handback
@@ -81,7 +82,7 @@ impl Nds {
 
 pub const CAPTURE_SIZE: [(usize, usize); 4] = [(128, 128), (256, 64), (256, 128), (256, 192)];
 
-/// Nim `none3d`: the 3D line engine A composites when the host GPU draws the
+/// The 3D line engine A composites when the host GPU draws the
 /// 3D and the CPU skipped it: all transparent.
 pub static NONE3D: [u32; 256] = [0; 256];
 
@@ -171,8 +172,8 @@ impl Nds {
 
 #[cfg(feature = "test_harness")]
 thread_local! {
-    /// Nim's `g.MMEM_REQ` as tests/nds_2d_test.nim sets it (a DMA mode 4
-    /// stand-in); None = the machine's own, nds::mmem_request.
+    /// The main-memory display FIFO request as nds_2d_test sets it (a DMA
+    /// mode 4 stand-in); None = the machine's own, nds::mmem_request.
     pub static MMEM_REQ: std::cell::Cell<Option<fn(&mut Nds) -> bool>> = const { std::cell::Cell::new(None) };
 }
 
@@ -583,8 +584,8 @@ impl Nds {
         let k = self.gpu.hd;
         let wk = 256 * k;
         let yu = y;
-        // `g3` is n.gpu3d (always non-nil); `ta` / `tb` (pointers to
-        // hd_top / hd_bottom) are these macros
+        // `ta` / `tb`: the HD screens engines A and B draw to (hd_top /
+        // hd_bottom)
         macro_rules! ta {
             () => {
                 (if a_top { &mut self.gpu.hd_top } else { &mut self.gpu.hd_bottom })

@@ -1,4 +1,5 @@
-//! Port of src/dingbat/nds/nds.nim (one namespace with nds.nim's includes).
+//! The DS machine: event dispatch, the data TLB, construction and the frame
+//! loop.
 
 use crate::nds::sched::{FRAME_CYCLES, HBLANK_CYCLES, LINE_CYCLES, LINES, VISIBLE_LINES};
 use crate::nds::timing::NO_ADDR;
@@ -113,8 +114,8 @@ impl Nds {
         }
     }
 
-    /// Nim passes `log`/`logged` as `var` aliases of `n.dtlb_log` +
-    /// `n.dtlb_logged` or `n.dtlb_dlog` + `n.dtlb_dlogged`; here `dlog` picks.
+    /// `dlog` picks the log: `n.dtlb_dlog` + `n.dtlb_dlogged`, else
+    /// `n.dtlb_log` + `n.dtlb_logged`.
     #[inline]
     pub fn dtlb_clear(&mut self, dlog: bool) {
         let logged = if dlog { self.dtlb_dlogged } else { self.dtlb_logged };
@@ -359,7 +360,7 @@ impl Nds {
     }
 
     pub fn dispatch(&mut self, ev: NdsEvent) {
-        self.ev_epoch += 1; // devices; memory changes bump idle_epoch (arm/cpu.nim)
+        self.ev_epoch += 1; // devices; memory changes bump idle_epoch (arm/cpu.rs)
         match ev {
             evHBlank => self.on_hblank(),
             evLineEnd => self.on_line_end(),
@@ -394,7 +395,7 @@ impl Nds {
 // ---------------------------------------------------------------------------
 // Construction and the frame loop
 
-/// Nim's readFile raises on a read error; here the error is returned.
+/// A read error is returned.
 pub fn read_file_bytes(path: &str) -> std::io::Result<Vec<u8>> {
     if path.is_empty() || !std::path::Path::new(path).is_file() {
         return Ok(Vec::new());
@@ -469,7 +470,7 @@ pub fn new_nds(
     n.last_fetch7 = NO_ADDR;
     n.last_data7 = NO_ADDR;
     n.ovl9 = -1;
-    n.ovlx9 = -1; // no opcode (bus9.nim overlap9)
+    n.ovlx9 = -1; // no opcode (bus9.rs overlap9)
     if boot == NdsBoot::Firmware && !force_hle && can_firmware_boot(&bios9, &bios7, &firmware) {
         n.firmware_boot();
     } else {
@@ -487,8 +488,7 @@ pub fn new_nds(
     n
 }
 
-/// Nim raises IOError from readFile to the caller; here an
-/// unreadable file (one that exists but cannot be read) panics.
+/// An unreadable file (one that exists but cannot be read) panics.
 pub fn load_nds(rom_path: &str, bios_dir: &str, boot: NdsBoot) -> Box<Nds> {
     let dir =
         if !bios_dir.is_empty() { bios_dir.to_string() } else { std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default() };
@@ -574,9 +574,8 @@ impl Nds {
         self.cut_at
     }
 
-    // Nim `slice_cut*(b: Arm9Bus)` / `slice_cut*(b: Arm7Bus)` are the ArmBus
-    // mixins (bus9.rs / bus7.rs `impl ArmBus`): `if n.long_slice {
-    // nds::slice_cut(n) } else { i64::MAX }`.
+    // The ArmBus `slice_cut` (bus9.rs / bus7.rs `impl ArmBus`) is
+    // `if n.long_slice { nds::slice_cut(n) } else { i64::MAX }`.
 
     /// One CPU halted with no interrupt to wake it: the other runs straight to
     /// `slice_end` unless `slice_cut` stops it where its SLICE step would end;
@@ -726,8 +725,6 @@ impl Nds {
         }
     }
 
-    /// Nim reaches the cart through `n.slot2.gba_cart` (a nilable
-    /// pointer); here a match on `dev`, which is what gba_cart does.
     pub fn slot2_save(&mut self) -> Vec<u8> {
         match &mut self.slot2.dev {
             SlotGbaCart(c) => {
@@ -805,9 +802,7 @@ impl Nds {
         self.input.touch_y = y.clamp(0, 191);
     }
 
-    /// Headless glue, not in nds.nim: what the Nim runners write as
-    /// `n.rtc.set_fixed_clock(n.sched, calendar_seconds)` (io/rtc.nim): the RTC
-    /// runs from emulated time starting at `calendar_seconds`
+    /// Headless glue: the RTC runs from emulated time starting at `calendar_seconds`
     /// (`crate::gba::rtc_calendar::to_calendar_seconds`), for reproducible runs.
     pub fn set_fixed_clock(&mut self, calendar_seconds: i64) {
         self.rtc.set_fixed_clock(&mut self.sched, calendar_seconds);

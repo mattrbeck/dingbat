@@ -1,16 +1,15 @@
-//! Port of src/dingbat/nds/bus7.nim (one namespace with nds.nim's includes).
+//! The ARM7's bus.
 //!
-//! The mixins are `impl ArmBus for Arm7Bus` / `impl DmaBus for
-//! Arm7Bus` (the DMA side delegates to the CPU side) and the inherent
-//! `Arm7Bus::spu_read32` / `spu_write32`; `b.nds` is the machine `n`.
-//! nds.nim's `slice_cut(b: Arm7Bus)` mixin lives here (a trait impl is one
-//! block). `width: static int` is `const WIDTH: isize`.
+//! `impl ArmBus for Arm7Bus` / `impl DmaBus for Arm7Bus` (the DMA side
+//! delegates to the CPU side) and the inherent `Arm7Bus::spu_read32` /
+//! `spu_write32`, each taking the machine `n`. The ARM7's `slice_cut` lives
+//! here too (a trait impl is one block).
 
 use crate::nds::cpu::{arm_fixed, thumb_fixed};
 use crate::nds::nds::*;
 use crate::nds::*;
 
-// The dispatch tables (arm/cpu.nim `dispatch_tables(Arm7Bus)`).
+// The dispatch tables (lut.rs).
 pub static ARM_TABLE7: [ArmExec; 4096] = crate::nds_arm_lut!(ArmExec, exec_arm_k, Arm7Bus, arm_fixed);
 pub static THUMB_TABLE7: [ArmExec; 1024] = crate::nds_thumb_lut!(ArmExec, exec_thumb_k, Arm7Bus, thumb_fixed);
 
@@ -147,7 +146,7 @@ impl Nds {
                 }
             }
             0x134 => {
-                // RCNT (io/rtc.nim)
+                // RCNT (io/rtc.rs)
                 if (mask & 0xFFFF) != 0 {
                     self.rtc.write_rcnt(&mut self.sched, &mut self.irq7, v as u16, mask as u16);
                 }
@@ -181,7 +180,7 @@ impl Nds {
                     self.postflg7 |= (v & 1) as u8;
                 }
                 if (mask & 0xFF00) != 0 {
-                    // HALTCNT: 2 = halt, 3 = sleep (nds.nim `sleep_for`); 1 (GBA mode)
+                    // HALTCNT: 2 = halt, 3 = sleep (Nds::sleep_for); 1 (GBA mode)
                     // is not supported and does nothing
                     let mode = (v >> 14) & 3;
                     if mode >= 2 {
@@ -227,7 +226,7 @@ impl Nds {
     }
 }
 
-/// read7's `rd` template.
+/// read7's load: WIDTH bits at `i`.
 #[inline(always)]
 pub fn read7_rd<const WIDTH: isize>(s: &[u8], i: usize) -> u32 {
     if WIDTH == 32 {
@@ -259,7 +258,7 @@ impl Nds {
                 }
             }
             0x02 => {
-                // memory's side of anything the ARM9's data cache holds (bus9.nim dc_*)
+                // memory's side of anything the ARM9's data cache holds (bus9.rs dc_*)
                 if self.dc_apart((a & 0x3FFFFF) as usize) {
                     self.dc_mem_read::<WIDTH>((a & 0x3FFFFF) as usize)
                 } else {
@@ -273,8 +272,8 @@ impl Nds {
             }
             0x04 => {
                 self.sync7();
-                self.arm7.attn = true; // a read side effect may raise an IRQ (arm/cpu.nim run)
-                self.dev7 = true; // a device: what an event may change (arm/cpu.nim loop_edge)
+                self.arm7.attn = true; // a read side effect may raise an IRQ (arm/cpu.rs run)
+                self.dev7 = true; // a device: what an event may change (arm/cpu.rs loop_edge)
                 if !io7_steady(a) {
                     // the IPC FIFO pop is seen by the ARM9 too; the rest only by this CPU
                     if (a & 0x00FF_FFFCu32) == 0x10_0000 {
@@ -330,8 +329,8 @@ impl Nds {
     }
 }
 
-/// write7's `wr` template: store `v` at `i`; true when memory changed
-/// (the caller bumps its epoch, as Nim's `inc ep` before the store).
+/// write7's store: `v` at `i`; true when memory changed (the caller bumps
+/// its epoch).
 #[inline(always)]
 pub fn write7_wr<const WIDTH: isize>(s: &mut [u8], i: usize, v: u32) -> bool {
     if WIDTH == 32 {
@@ -395,7 +394,7 @@ impl Nds {
                 } else {
                     0xFFu32 << sh
                 };
-                self.arm7.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/cpu.nim run)
+                self.arm7.attn = true; // IE/IF/IME, HALTCNT, DMA, ... (arm/cpu.rs run)
                 self.io7_write(a & !3u32, v << sh, mask);
             }
             0x06 => {
@@ -414,7 +413,7 @@ impl Nds {
         }
     }
 
-    // --- CPU mixins --------------------------------------------------------
+    // --- CPU side (ArmBus) -------------------------------------------------
 
     /// A data access takes the ARM7's one bus between two opcode fetches, so
     /// the next fetch is nonsequential: no main-RAM burst carries on across it
@@ -452,7 +451,7 @@ impl Nds {
         self.last_data7 = timing::NO_ADDR;
         let after_data = a == (self.last_fetch7 & !1u32) + (if WIDTH == 32 { 4u32 } else { 2u32 });
         let seq = a == self.last_fetch7 + (if WIDTH == 32 { 4u32 } else { 2u32 });
-        // a backward branch's target: a loop head (arm/cpu.nim loop_edge)
+        // a backward branch's target: a loop head (arm/cpu.rs loop_edge)
         if !seq && !after_data && a <= self.last_fetch7 {
             if self.arm7.wl_cold > 0 {
                 self.arm7.wl_cold -= 1;
@@ -486,7 +485,7 @@ impl Nds {
     }
 }
 
-/// Nim `wram7_ptr(n, a, T)`: the byte index in `n.arm7_wram`.
+/// The byte index of `a` in `n.arm7_wram`.
 #[inline(always)]
 pub fn wram7_ptr(a: u32) -> usize {
     (a & 0xFFFF) as usize
@@ -680,7 +679,7 @@ impl ArmBus for Arm7Bus {
         n.fetch_slow7::<16>(a)
     }
 
-    // Idle-loop skipping (arm/cpu.nim loop_edge): the epoch, and the timing
+    // Idle-loop skipping (arm/cpu.rs loop_edge): the epoch, and the timing
     // state that decides what the next accesses cost.
     #[inline]
     fn idle_epoch(n: &mut Nds) -> u64 {
@@ -708,13 +707,13 @@ impl ArmBus for Arm7Bus {
         n.irq7.line()
     }
     /// Halt ends on (IE and IF) != 0 whatever IME says; sleep only through
-    /// `wake_from_sleep` (nds.nim).
+    /// `Nds::wake_from_sleep`.
     #[inline]
     fn irq_wake(n: &mut Nds) -> bool {
         !n.sleeping && n.irq7.wake()
     }
     #[inline]
-    fn data_overlap(_n: &mut Nds) {} // ARM9 only (bus9.nim)
+    fn data_overlap(_n: &mut Nds) {} // ARM9 only (bus9.rs)
     #[inline]
     fn access_cycles(n: &mut Nds) -> i64 {
         let result = n.wait7;
@@ -734,7 +733,6 @@ impl ArmBus for Arm7Bus {
         n.hle_bios7 && n.hle_swi::<Arm7Bus>(comment)
     }
 
-    /// nds.nim `slice_cut(b: Arm7Bus)`.
     #[inline]
     fn slice_cut(n: &mut Nds) -> i64 {
         if n.long_slice { n.slice_cut() } else { i64::MAX }
@@ -778,11 +776,11 @@ impl DmaBus for Arm7Bus {
     /// clock and the transfer's start.
     fn dma_stall(n: &mut Nds, cycles: i64) {
         n.arm7.cycles = core::cmp::max(n.arm7.cycles, n.sched.now) + cycles;
-        n.idle_epoch += 1; // the CPU's clock moved (arm/cpu.nim loop_edge)
+        n.idle_epoch += 1; // the CPU's clock moved (arm/cpu.rs loop_edge)
     }
 }
 
-// Sound: channel sample fetch and capture stores (io/spu.nim). No CPU clock
+// Sound: channel sample fetch and capture stores (io/spu.rs). No CPU clock
 // sync -- they run inside the evSpuSample dispatch.
 impl Arm7Bus {
     pub fn spu_read32(n: &mut Nds, a: u32) -> u32 {

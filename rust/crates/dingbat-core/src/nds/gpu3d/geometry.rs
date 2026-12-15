@@ -1,4 +1,4 @@
-//! Port of src/dingbat/nds/gpu3d/geometry.nim.
+//! The DS 3D geometry engine.
 //!
 //! GBATEK "DS 3D Geometry Commands" through "DS 3D Tests". Fixed point as the
 //! hardware has it: matrices 20.12, vertices 4.12, normals and light vectors
@@ -82,7 +82,7 @@ pub fn wrap16(x: i64) -> i32 {
     ((x as u64) & 0xFFFF) as u16 as i16 as i32
 }
 
-/// Nim std/math `floorDiv` on int64.
+/// Division rounding toward negative infinity.
 #[inline]
 pub fn floor_div(x: i64, y: i64) -> i64 {
     let mut result = x / y;
@@ -644,8 +644,7 @@ impl Geometry {
     pub fn add_vertex(&mut self, v: Vertex) {
         self.vbuf[self.nbuf] = v;
         self.nbuf += 1;
-        // The polygon's vertices are copied out of vbuf before emit_polygon
-        // (Nim passes a view of vbuf; emit_polygon does not touch vbuf).
+        // The polygon's vertices are copied out of vbuf before emit_polygon.
         match self.prim {
             0 => {
                 if self.nbuf == 3 {

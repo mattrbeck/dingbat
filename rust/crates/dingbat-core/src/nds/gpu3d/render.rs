@@ -1,13 +1,10 @@
-//! Port of src/dingbat/nds/gpu3d/render.nim.
+//! The DS 3D rasteriser.
 //!
-//! The `{.push quirky.}` pragma is dropped; the `{.push checks: off.}`
-//! region keeps Rust's index checks (an index Nim would read out of bounds
-//! panics). `when defined(r3dprof)` profiling is dropped. Texture and
-//! palette page pointers are `RenderPage`s, read through a `View` (with the
-//! Vram); `PolyCtx.tc` is an index into the texel pool (-1 = nil).
+//! Texture and palette page pointers are `RenderPage`s, read through a `View`
+//! (with the Vram); `PolyCtx.tc` is an index into the texel pool (-1 = none).
 //!
-//! Not in the Nim: a frame can be drawn as several bands of rows on worker
-//! threads (`Raster`). The drawing procs take a `View` (read by all) and a
+//! A frame can be drawn as several bands of rows on worker threads
+//! (`Raster`). The drawing functions take a `View` (read by all) and a
 //! `Band` (that band's rows of the buffers, and a texel cache). A texel
 //! cache only remembers what `texel_uv` returns for texture memory that has
 //! not changed since (`Vram.tex_gen` moves with every remap and every write
@@ -1060,7 +1057,7 @@ pub fn draw_polygon<const S: usize, const P: bool>(
     }
     let n = poly.count as usize;
     // a band that is not the whole frame passes over polygons outside its
-    // rows (the whole frame keeps the Nim's texel cache calls)
+    // rows (the whole frame visits every polygon)
     if r.y0 != 0 || r.y1 != hs {
         let (mut top, mut bottom) = (i32::MAX, i32::MIN);
         for v in &verts[poly.first as usize..poly.first as usize + n] {
@@ -1537,8 +1534,8 @@ pub fn fog(r: &View, color: &mut [u32], px: &[Px], disp3dcnt: u32) {
 }
 
 /// Replays the line costs against the display (docs/nds/3d-timing.md
-/// "Limits"). Generic over S (Nim: `Renderer` only): `render_frame_body`'s
-/// `when S == 1: r.budget()` cannot narrow the type in Rust.
+/// "Limits"). Only S == 1 calls it, but `render_frame_body`'s `if S == 1`
+/// cannot narrow the type, so it is generic over S.
 pub fn budget<const S: usize>(r: &mut RendererOf<S>) {
     let mut done = [0i64; H];
     let mut t = 0i64;
@@ -1662,7 +1659,7 @@ pub const MAX_RASTER_THREADS: usize = 8;
 /// polygons in its rows, or a faster core) takes another.
 pub const BANDS_PER_THREAD: usize = 4;
 
-/// The rasteriser's threads (not in the Nim). `threads` <= 1 draws the whole
+/// The rasteriser's threads. `threads` <= 1 draws the whole
 /// frame on the caller's thread and makes none. More cuts each frame into
 /// bands of rows, drawn that many at once: by the caller's thread and
 /// scoped threads that end before `render_frame` returns, so none outlives a
