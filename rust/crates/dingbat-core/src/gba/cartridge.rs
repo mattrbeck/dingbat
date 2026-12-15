@@ -17,6 +17,15 @@ pub fn new_cartridge(rom_path: &str) -> std::io::Result<Cartridge> {
 
 /// The ROM buffer for a file of `sz` bytes: the next power of two (floor
 /// 0x100); 1 MiB carts mirror the image 4x in a 4 MiB window.
+///
+/// The power of two lets the fetch fast path mask with rom_mask while reads
+/// from the file's end up return the open-bus address pattern (GBATEK: unused
+/// gamepak area reads Address/2 AND FFFFh; jsmolka unsafe test 2). The floor
+/// only keeps the header in range; a 1.7 KB test ROM floats from 2 KB.
+/// 1 MiB carts (Classic NES Series / Famicom Mini) mirror the image (GBATEK
+/// "GBA Cart Protections": "ROM mirrors"; Classic NES Metroid shows "GAME PAK
+/// ERROR" without); 4x then the address pattern is assumed. Built at load so
+/// the read path stays branch-free.
 fn rom_alloc(sz: usize) -> usize {
     if sz == 0x100000 { 0x400000 } else { sz.next_power_of_two().max(0x100) }
 }
@@ -43,7 +52,10 @@ pub fn new_cartridge_from_bytes(mut data: Vec<u8>) -> std::io::Result<Cartridge>
             result.rom.copy_within(0..sz as usize, (i * sz) as usize);
         }
     }
-    // Identity hashed once, as loaded (the cheat engine patches `rom`)
+    // Identity hashed once, as loaded: the cheat engine patches `rom` in place,
+    // and a changed hash would stop the game's save states loading. One pass
+    // gives the first 1 MB (state header identity) and the whole file (whole-ROM
+    // trailer), ~70 ms for a 32 MB cart.
     let idn = sz.min(0x100000);
     result.rom_identity = if idn <= 0 { fnv1a(&result.rom[0..0]) } else { fnv1a(&result.rom[0..idn as usize]) };
     result.rom_identity_whole = if sz <= idn {
@@ -65,7 +77,8 @@ impl Cartridge {
         self.rom[0x0A0..0x0AC].to_vec()
     }
 
-    // the raw header bytes (compare with `game_code(&gba.cartridge) == b"KYGE"`)
+    // the raw header bytes (compare with `game_code(&gba.cartridge) == b"KYGE"`);
+    // finds cart hardware that cannot be probed at runtime (tilt, gyro).
     pub fn game_code(&self) -> Vec<u8> {
         self.rom[0x0AC..0x0B0].to_vec()
     }

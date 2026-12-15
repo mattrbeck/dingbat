@@ -8,7 +8,8 @@ pub const SOLAR_DARK: u8 = 0xE8u8; // sensor light level with no sunlight
 impl Gba {
     pub fn new_gpio(&mut self) -> GPIO {
         let mut result = GPIO { data: 0, direction: 0, allow_reads: false, rtc: self.new_rtc(), ..Default::default() };
-        // Gyro carts (WarioWare: Twisted!) have no RTC
+        // Gyro carts (WarioWare: Twisted!) have no RTC; gyro clock edges on the
+        // shared pins would fabricate RTC commands.
         let gc = self.cartridge.game_code();
         result.gyro_present = true && (gc == b"RZWE" || gc == b"RZWJ" || gc == b"RZWP");
         result.solar_present = true && (gc[0..=2] == *b"U3I" || gc[0..=2] == *b"U32" || gc[0..=2] == *b"U33");
@@ -31,7 +32,8 @@ impl Gba {
     }
 
     /// Reset (bit 1) clears the counter; each rising clock (bit 0) counts up,
-    /// saturating.
+    /// saturating. Chip select is not modelled: Boktai resets the counter before
+    /// every measurement, so RTC traffic cannot reach a reading.
     pub fn solar_update(&mut self, pins: u8) {
         let gpio = &mut self.bus.gpio;
         if (pins & 2u8) != 0 {
@@ -55,14 +57,20 @@ pub fn address_in_gpio(address: u32) -> bool {
 }
 
 impl Gba {
-    /// Cart rumble motor state: GPIO bit 3 driven high as an output.
+    /// Cart rumble motor state: GPIO bit 3 driven high as an output (Drill Dozer,
+    /// WarioWare: Twisted!). Boktai's solar sensor uses bit 3 as an input, so
+    /// this can only be rumble.
     pub fn gpio_rumble(&self) -> bool {
         let gpio = &self.bus.gpio;
         (gpio.direction & 0x8u8) != 0 && (gpio.data & 0x8u8) != 0
     }
 
     /// GBATEK "GBA Cart Gyro Sensor": bit 0 = start conversion, bit 1 = serial
-    /// clock, bit 2 = serial data; shifted out on the falling edge (Assumed).
+    /// clock, bit 2 = serial data; "4 dummy bits ... followed by 12 data bits".
+    /// Shifted out on the falling edge (Assumed: the game's read loop does not
+    /// fix the edge, and rising-edge shifting halves every reading in WarioWare:
+    /// Twisted!). Neutral 0x6C0, ±0x323 about the hard-rotation extremes;
+    /// 0x000 / 0xFFF mean "no sensor", hence the clamp to 1..=0xFFE.
     pub fn gyro_update(&mut self, pins: u8) {
         let gpio = &mut self.bus.gpio;
         if (pins & 1u8) != 0 {
@@ -87,7 +95,10 @@ impl Gba {
                         let gpio = &self.bus.gpio;
                         ((gpio.data & gpio.direction) | (gpio.gyro_out << 2)) & 0xFu8
                     } else {
-                        // An output pin reads back the latch; an input pin the line
+                        // An output pin reads back the latch; an input pin the line:
+                        // the chip's SIO, and low for CS and SCK, which only the port
+                        // drives (gba-rtc-test "In Pin" tests). Bit 3 is Boktai's solar
+                        // flag and otherwise unconnected, reading low.
                         let lines = (if self.rtc_sio_level() { 0x2u8 } else { 0u8 })
                             | (if self.bus.gpio.solar_present { self.solar_flag() } else { 0u8 });
                         let gpio = &self.bus.gpio;
@@ -108,7 +119,8 @@ impl Gba {
         }
     }
 
-    /// Hand the port's output levels to the device on the pins.
+    /// Hand the port's output levels to the device on the pins. An input bit is
+    /// not driven; the device sees it low (gba-rtc-test).
     pub fn drive_pins(&mut self, prev: u8) {
         let pins = self.bus.gpio.data & self.bus.gpio.direction;
         if self.bus.gpio.gyro_present {
@@ -126,7 +138,11 @@ impl Gba {
     pub fn gpio_write(&mut self, io_addr: u32, value: u8) {
         match io_addr & 0xFFu32 {
             0xC4 => {
-                // IO Port Data: latches every bit written (not masked by direction)
+                // IO Port Data: latches every bit written (not masked by direction);
+                // a bit drives its pin while its direction is Out. Assumed from
+                // Nintendo's RTC library, which writes SCK, then SCK|CS, and only
+                // then sets the direction. Masked by direction, Sennen Kazoku misses
+                // its power-on status probe and resets the clock at every boot.
                 let prev = self.bus.gpio.data & self.bus.gpio.direction;
                 self.bus.gpio.data = value & 0xFu8;
                 self.drive_pins(prev);
