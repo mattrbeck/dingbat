@@ -7,7 +7,8 @@
 #   core       dingbat-core's own unit tests (cargo test)
 #   ios        dingbat-ios's: a panic faults the core; the save writer and
 #              the state seal (built to unwind, as the app's library is)
-#   unit       the Rust twins of test.yml's test binaries, in test.yml's order
+#   unit       the Rust twins of test.yml's test binaries, in test.yml's order,
+#              then the rewind ring on a worker and thread_move_test
 #   link       test.yml's link acceptance steps on the Rust harness
 #   signaling  web/signaling/server.test.mjs against the Rust server
 #   suite      the ROM suites on the Rust runner and harness: every
@@ -224,6 +225,10 @@ cmd_unit() {
     fi
     run_step "$nim -> $rs" "$T/$rs"
   done <<<"$UNIT_TESTS"
+  # No Nim twin: the threads the apps use. iOS keeps its rewind ring on a
+  # worker, which rewind_test above runs inline.
+  run_step "rewind_test, the ring on a worker" env DINGBAT_REWIND_THREAD=1 "$T/suite/rewind_test"
+  run_step "thread_move_test" "$T/suite/thread_move_test"
   if [ "${1:-}" = --extra ]; then
     # From a directory of their own: some write pictures to the current one.
     mkdir -p "$scratch/extra"
