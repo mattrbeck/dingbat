@@ -964,7 +964,7 @@ impl Gba {
                 // The CPU's interrupt synchroniser runs on the CPU's clock, which
                 // stops while a DMA has the bus. AGB SP, payloads/breakram.s: a one-word
                 // H-blank DMA delays a running CPU's H-blank IRQ by 4 cycles; a
-                // wall-clock delay gives 1. A halted CPU's wake is cpu.nim's.
+                // wall-clock delay gives 1. A halted CPU's wake: cpu.rs.
                 if saved == 4 && !self.cpu.halted() {
                     // where the burst let go of the bus, before cycles the CPU ran under
                     // it are taken back out below
