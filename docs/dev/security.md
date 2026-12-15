@@ -93,7 +93,9 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   during a link), `tests/link_hostile_test.nim` (input frames, state fields, state size).
 - **The signaling server cannot be swapped by a link.** `?signal=` is honoured only
   when the page itself runs on a local address (`NET_LOCAL_HOST`). The server limits
-  rendezvous rate, sockets and rooms per address (`web/signaling/`).
+  rendezvous rate, sockets and rooms per address, an IPv6 /64 counting as one address
+  in the Rust server (`web/signaling/`, `rust/crates/dingbat-signaling`). A client
+  that stops reading is disconnected once 64 KiB wait for it.
 
 ### Files and Drive
 

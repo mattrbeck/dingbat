@@ -836,8 +836,10 @@ async function run() {
     });
 
   // A friend that stops reading (a phone gone to the background) while both
-  // its own pongs and the relay queue up for it: when it reads again every
-  // frame is whole, not two frames' bytes woven together.
+  // its own pongs and the relay queue up for it: every frame it reads later
+  // is whole, never two frames' bytes woven together. A server may hang up on
+  // it once too much waits for it (the Rust one does past 64 KiB); one that
+  // keeps it delivers every frame.
   console.log('frames to a slow reader stay whole:');
   await withServer(PORT2, {}, async (port) => {
     const [a, b] = await pairUp(port, 'SLOWRD');
@@ -848,10 +850,14 @@ async function run() {
     await sleep(1000);
     b.resume();
     let sdps = 0;
-    try { for (let i = 0; i < 3; i++) if (/^(x+|y+|z+)$/.test((await b.next(5000)).d)) sdps++; } catch {}
-    for (let i = 0; i < 40 && b.pongs < 200; i++) await sleep(50);
-    assert(sdps === 3 && b.pongs === 200 && b.badFrames === 0,
-      `3 relayed sdp and 200 pongs arrive whole (${sdps} sdp, ${b.pongs} pongs, ${b.badFrames} torn)`);
+    const until = Date.now() + 15000;
+    while (Date.now() < until && !(sdps === 3 && b.pongs === 200) && !b.isClosed) {
+      try { if (/^(x+|y+|z+)$/.test((await b.next(200)).d)) sdps++; } catch {}
+    }
+    const all = sdps === 3 && b.pongs === 200;
+    assert(b.badFrames === 0 && (all || b.isClosed),
+      `every frame arrives whole, then all of them or a hang-up (${sdps} sdp, ${b.pongs} pongs, ` +
+      `${b.badFrames} torn, ${all ? 'all' : b.isClosed ? 'hung up' : 'neither'})`);
     a.close(); b.close();
   });
 

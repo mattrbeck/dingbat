@@ -20,6 +20,12 @@ lto = "fat"
 debug = 0
 overflow-checks = false
 
+# The signaling server as deployed: unwinding, so a panic ends the one
+# connection whose task raised it and the server keeps every other room.
+[profile.signaling]
+inherits = "release"
+panic = "unwind"
+
 # Nim's unsigned arithmetic wraps and its shift counts are masked; with
 # overflow checks off Rust's plain operators mean the same in every profile.
 [profile.dev]

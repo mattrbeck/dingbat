@@ -121,8 +121,9 @@ different CRCs and link fine; incompatible games fail their own handshake.
   `--netlink-delay-ms N` (each process asserts its own unit's EWRAM log).
 * Web: `?linkdelay=NN` injects send latency; `?signal=URL` overrides the
   signaling endpoint (loopback, LAN and `.local` pages only).
-* `web/signaling/server.nim` (deployed; ~7 MB RSS) and `server.js` are
-  protocol twins: both players send `rendezvous` with the code they agreed
+* `rust/crates/dingbat-signaling` (the one to deploy:
+  [signaling-deploy.md](signaling-deploy.md)), `web/signaling/server.nim`
+  and `server.js` (development and the e2e tests) are protocol twins: both players send `rendezvous` with the code they agreed
   and their page's id; the first holds the room (`waiting`, ~10 min TTL), the
   second pairs (`paired` host/guest), the server relays SDP/ICE between the
   two sockets, and either leaving tells the other `peer-closed`. A page that
@@ -132,10 +133,18 @@ different CRCs and link fine; incompatible games fail their own handshake.
   pairing ends before linking, and gives the NAT verdict only after two
   pairings that exchanged descriptions and never opened; the machine is
   modelled in `tools/formal/WebState/LinkPairing.lean`. Room/connection caps,
-  handshake timeout, keepalive + idle reaper. Build: `nim c -d:release -d:test_harness
-  --opt:size -o:signalsrv web/signaling/server.nim` (`-d:test_harness` skips
-  the repo's SDL/GL link flags; static Linux builds need musl). TLS terminates
-  at the reverse proxy. Both pass `server.test.mjs` (`SIGNAL_CMD=./signalsrv`).
+  handshake timeout, keepalive + idle reaper. TLS terminates at the reverse
+  proxy. All three pass `server.test.mjs` (`SIGNAL_CMD=<binary>`; CI runs it
+  on the Rust server's static release build, `rust/tools/ci.sh signaling`,
+  and on the Nim one, `nim c -d:release -d:test_harness --opt:size
+  -o:signalsrv web/signaling/server.nim`).
+  The Rust server gives each connection a reading task and a writing task
+  fed by a bounded outbox (64 KiB or 64 frames: a client that stops reading
+  is disconnected, and nobody waits on it); its timers are exact (handshake
+  30 s from accept, ping after 30 s quiet, dead after 90 s, waiting rooms
+  600 s); an IPv6 /64 counts as one address; a connection holds at most about
+  130 KB however it misbehaves. Built `panic = "unwind"` (profile
+  `signaling`), a panic ends one connection, not the server.
 * In session the web hides rewind, speed, states, load-save and reset
   (`body.net-mode`); a peer departure toasts and the local core plays on.
 
