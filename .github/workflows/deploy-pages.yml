@@ -139,8 +139,8 @@ jobs:
         # on the core shows (index.js, "The core's download"): the response's
         # Content-Length is the gzip size. Before the version hash, which
         # covers index.html; the build is reproducible, so the stamp is too.
-        # The Rust core's too: its stamp is also what shows the Rust core
-        # switch (index.js "Rust core"), with no request of its own.
+        # The Rust core's too: its stamp is also what makes it the core a page
+        # loads (index.js "Rust core"), with no request of its own.
         run: |
           set -eo pipefail
           stamp() { # meta name, file

@@ -227,7 +227,7 @@ const SettingsMap = (() => {
       { header: "Advanced", rows: [
         nav("Save webhook", "webhook", { valueId: "settings-value-webhook" }),
         toggle("DS beta", "ds-beta-toggle", { badge: "Highly experimental" }),
-        toggle("Rust core", "rust-core-toggle", { badge: "Experimental", when: "rust" }),
+        toggle("Rust core", "rust-core-toggle", { when: "rust" }),
         button("Force Update", "force-update"),
         button("Show Diagnostic Log", "show-log"),
       ] },

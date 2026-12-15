@@ -292,7 +292,8 @@ const PIN_TIMER_MS = 100;
 export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
                                 touch = false, mediaDevices = true,
                                 serviceWorker = false, htmlClasses = [],
-                                history = false, meta = {} } = {}) => {
+                                history = false, meta = {},
+                                sessionStorageSeed = {} } = {}) => {
   const idb = new Map();          // the fake IndexedDB "blobs" store
   const fetchCalls = [];          // every fetch: { url, opts, method }
   const alerts = [];
@@ -375,6 +376,12 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
     setItem: (k, v) => lsMap.set(k, String(v)),
     removeItem: (k) => lsMap.delete(k),
+  };
+  const ssMap = new Map(Object.entries(sessionStorageSeed));
+  const sessionStorage = {
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
   };
 
   const elements = new Map();
@@ -465,6 +472,7 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     },
     document,
     localStorage,
+    sessionStorage,
     indexedDB: makeFakeIndexedDB(idb, state),
     fetch: (url, opts = {}) => {
       fetchCalls.push({ url: String(url), opts, method: opts.method || "GET" });
@@ -784,7 +792,7 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
 
   return {
     api, context, idb, fetchCalls, alerts, confirms, toasts, liveToasts, toastEl,
-    sw, document, elements, localStorage, lsMap, sandbox, state, hist,
+    sw, document, elements, localStorage, lsMap, sessionStorage, sandbox, state, hist,
     docListeners, dispatchDoc, winListeners, dispatchWin,
     setFetch: (fn) => { state.fetchImpl = fn; },
     setConfirmResult: (v) => { state.confirmResult = v; },

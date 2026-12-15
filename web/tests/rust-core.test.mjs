@@ -1,8 +1,9 @@
 // The Rust core switch (index.js "Rust core") as the published site runs it:
-// the row shows where the deploy stamped the Rust core's size into
-// index.html (no request of its own), the download progress counts that
-// core's bytes, and a page whose chosen Rust core cannot be had goes back to
-// the Nim one: a 404 anywhere, or under the service worker a fetch it failed
+// where the deploy stamped the Rust core's size into index.html (no request
+// of its own) the row shows and that core is the one that loads, unless the
+// switch is off. The download progress counts the loading core's bytes, and
+// a page whose Rust core cannot be had goes back to the Nim one for the
+// session: a 404 anywhere, or under the service worker a fetch it failed
 // (offline with no copy, or a deploy that has moved on), since the worker
 // holds the Nim core. Elsewhere a failed fetch is a connection problem: the
 // choice stays and Try Again asks again.
@@ -12,6 +13,7 @@ import assert from "node:assert/strict";
 import { loadApp } from "./helpers.mjs";
 
 const RUST = { "rust-core": "1" };
+const NIM = { "rust-core": "0" };
 const STAMPED = { "dingbat-core-bytes": "4000000", "dingbat-rust-core-bytes": "3000000" };
 const has = (app, c) => app.document.body.classList.contains(c);
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -19,12 +21,47 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 test("the switch shows where the deploy stamped the Rust core, and only there", async () => {
   const plain = await loadApp();
   assert.equal(has(plain, "has-rust-core"), false);
+  assert.equal(plain.runIn("CORE_DIR"), "");
   assert.equal(plain.fetchCalls.filter((c) => c.url.startsWith("rust/")).length, 0);
   const stamped = await loadApp({ meta: STAMPED });
   assert.equal(has(stamped, "has-rust-core"), true);
-  assert.equal(has(stamped, "rust-core-on"), false, "shown, not running");
-  assert.equal(stamped.fetchCalls.filter((c) => c.url.startsWith("rust/")).length, 0,
+});
+
+test("a build that carries the Rust core runs it, unless the switch is off", async () => {
+  const stamped = await loadApp({ meta: STAMPED });
+  assert.equal(has(stamped, "rust-core-on"), true);
+  assert.equal(has(stamped, "nim-core-on"), false);
+  assert.equal(stamped.runIn("CORE_DIR"), "rust/");
+  assert.equal(stamped.elements.get("rust-core-toggle").checked, true);
+  assert.match(await stamped.runIn("logContext()"), /\| core:rust \|/);
+  const off = await loadApp({ meta: STAMPED, localStorageSeed: NIM });
+  assert.equal(has(off, "rust-core-on"), false, "shown, not running");
+  assert.equal(has(off, "nim-core-on"), true, "the version names the fallback");
+  assert.equal(off.runIn("CORE_DIR"), "");
+  assert.equal(off.elements.get("rust-core-toggle").checked, false);
+  assert.equal(off.fetchCalls.filter((c) => c.url.startsWith("rust/")).length, 0,
                "nothing of the Rust core fetched for a Nim player");
+});
+
+test("the switch stores off as a choice and on as the default", async () => {
+  const app = await loadApp({ meta: STAMPED, sessionStorageSeed: { "rust-core-skip": "1" } });
+  assert.equal(app.runIn("CORE_DIR"), "", "the session that found it missing");
+  const t = app.elements.get("rust-core-toggle");
+  t.checked = true;
+  t.dispatch("change");
+  assert.equal(app.localStorage.getItem("rust-core"), null);
+  assert.equal(app.sessionStorage.getItem("rust-core-skip"), null, "asked for: tried again");
+  t.checked = false;
+  t.dispatch("change");
+  assert.equal(app.localStorage.getItem("rust-core"), "0");
+  // No Rust core beside this build: on has to be said.
+  const bare = await loadApp({ localStorageSeed: RUST });
+  const b = bare.elements.get("rust-core-toggle");
+  b.checked = false;
+  b.dispatch("change");
+  b.checked = true;
+  b.dispatch("change");
+  assert.equal(bare.localStorage.getItem("rust-core"), "1");
 });
 
 test("while it runs the switch shows even with no stamp, and the page says so", async () => {
@@ -38,14 +75,15 @@ test("while it runs the switch shows even with no stamp, and the page says so", 
 });
 
 test("the download's progress counts the core that loads", async () => {
-  assert.equal((await loadApp({ meta: STAMPED })).runIn("CORE_BYTES"), 4000000);
-  assert.equal((await loadApp({ meta: STAMPED, localStorageSeed: RUST })).runIn("CORE_BYTES"), 3000000);
+  assert.equal((await loadApp({ meta: STAMPED, localStorageSeed: NIM })).runIn("CORE_BYTES"), 4000000);
+  assert.equal((await loadApp({ meta: STAMPED })).runIn("CORE_BYTES"), 3000000);
 });
 
 const fetchCore = async (app) => {
   await app.runIn("fetchCore({})").catch(() => {});
   return { kept: app.localStorage.getItem("rust-core") === "1", reloads: app.state.reloads };
 };
+const skipped = (app) => app.sessionStorage.getItem("rust-core-skip") === "1";
 const rejected = () => Promise.reject(new TypeError("Failed to fetch"));
 const notFound = async () => ({ ok: false, status: 404, headers: { get: () => null } });
 
@@ -54,6 +92,19 @@ test("a Rust core the service worker cannot give goes back to the Nim core", asy
   app.setFetch(rejected);
   assert.deepEqual(await fetchCore(app), { kept: false, reloads: 1 });
   assert.ok(app.fetchCalls.some((c) => c.url === "rust/em.wasm"));
+  assert.equal(skipped(app), true);
+});
+
+test("the default Rust core failing falls back for the session, and the switch stays as it was", async () => {
+  const app = await loadApp({ meta: STAMPED, serviceWorker: { controlled: true } });
+  app.setFetch(rejected);
+  assert.deepEqual(await fetchCore(app), { kept: false, reloads: 1 });
+  assert.equal(skipped(app), true);
+  assert.equal(app.localStorage.getItem("rust-core"), null, "not turned off: the next visit asks again");
+  // The reloaded page, in the same session.
+  const again = await loadApp({ meta: STAMPED, sessionStorageSeed: { "rust-core-skip": "1" } });
+  assert.equal(again.runIn("CORE_DIR"), "");
+  assert.equal(has(again, "nim-core-on"), true);
 });
 
 test("a 404 for the Rust core goes back to the Nim core, with or without the worker", async () => {

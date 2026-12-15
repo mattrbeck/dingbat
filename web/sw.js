@@ -41,7 +41,8 @@ const ASSETS = [
 // them), but kept once fetched, so a DS game also plays offline after it has
 // once played online, and checked like the rest (lazyFrom). The Rust core's
 // four files (rust/, index.js "Rust core") the same: fetched only by a page
-// that has chosen it.
+// that runs it, which is every page unless its switch is off. The Nim core
+// stays precached above: it is what such a page falls back to offline.
 const LAZY = [
   "./nds/nds.js",
   "./nds/nds.wasm",

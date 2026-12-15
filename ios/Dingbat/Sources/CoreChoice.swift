@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Which core runs in a build that holds both (DINGBAT_CORE=dual,
-/// ios/build-dual-core.sh): the Nim one or its Rust port. Chosen in
-/// Settings › General › Advanced; read once at launch, before the first
+/// ios/build-dual-core.sh): the Rust one, or the Nim one it was ported
+/// from, kept as the fallback. Chosen in Settings › General › Advanced
+/// (Rust until Nim is picked); read once at launch, before the first
 /// core call, so a change waits until the app is closed and reopened.
 /// Games, saves, states and settings are the same files for both.
 /// `-coreRust YES|NO` on the launch line picks it for that launch.
@@ -28,6 +29,7 @@ enum CoreChoice {
 
     /// First thing in DingbatApp.init: nothing may call the core before it.
     static func applyAtLaunch() {
+        UserDefaults.standard.register(defaults: [key: true])
         runningRust = UserDefaults.standard.bool(forKey: key)
         dingbat_core_rust = runningRust ? 1 : 0
     }
@@ -42,7 +44,7 @@ enum CoreChoice {
 /// Advanced › Core: the core the next launch runs, beside the running one.
 /// Picking the other one says it takes a reopen.
 struct CoreRow: View {
-    @AppStorage(CoreChoice.key) private var rust = false
+    @AppStorage(CoreChoice.key) private var rust = true
     @State private var telling = false
     @Environment(\.palette) private var palette
 

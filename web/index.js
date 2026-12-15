@@ -1309,10 +1309,21 @@ let dsBetaOn = (() => {
 // Rust core (Settings > General > Advanced; "Rust core" below has the rest):
 // which build of the emulator this page loads, em.js and nds/nds.js as built
 // from the Nim or the same files under rust/, built from the Rust port
-// (OUT=web/rust rust/web-em/build.sh). Read once: a change takes a reload.
+// (OUT=web/rust rust/web-em/build.sh). The Rust one wherever this build
+// carries it (deploy-pages.yml stamps its size into index.html; web/serve.py
+// --dev stamps DINGBAT_ASSET_V.rust when web/rust/ is built), unless the
+// switch is off ("0") or this session found it missing (RUST_CORE_SKIP).
+// A stored "1" is the switch turned on before it was the default. Read once:
+// a change takes a reload.
 const RUST_CORE_KEY = "rust-core";
+const RUST_CORE_SKIP = "rust-core-skip";
+const RUST_CORE_BYTES = Number(document.querySelector?.('meta[name="dingbat-rust-core-bytes"]')?.getAttribute("content")) || 0;
+const rustCoreHere = RUST_CORE_BYTES > 0 || !!window.DINGBAT_ASSET_V?.rust;
 const rustCoreOn = (() => {
-  try { return localStorage.getItem(RUST_CORE_KEY) === "1"; } catch { return false; }
+  try { if (sessionStorage.getItem(RUST_CORE_SKIP)) return false; } catch {}
+  let stored = null;
+  try { stored = localStorage.getItem(RUST_CORE_KEY); } catch {}
+  return stored === "1" || (stored !== "0" && rustCoreHere);
 })();
 const CORE_DIR = rustCoreOn ? "rust/" : "";
 
@@ -1541,7 +1552,7 @@ const copySettingsVersion = async () => {
   let text = (settingsVersionEl.textContent || "").trim();
   if (!text) return;
   // As shown: styles.css adds the core.
-  if (rustCoreOn) text += " (Rust core)";
+  if (rustCoreHere && !rustCoreOn) text += " (Nim core)";
   try {
     if (!navigator.clipboard) throw new Error("no clipboard");
     await navigator.clipboard.writeText(text);
@@ -14476,24 +14487,35 @@ applyDsBeta();
 dsBetaToggle?.addEventListener("change", () => setDsBeta(dsBetaToggle.checked));
 
 // --- Rust core (Settings > General > Advanced) ---
-// The switch shows only where the Rust core's files sit beside this build
-// (deploy-pages.yml stamps its size into index.html; web/serve.py --dev
-// stamps DINGBAT_ASSET_V.rust when web/rust/ is built), or while it is the
-// one running. The service worker keeps its files once fetched (sw.js LAZY).
+// The switch shows only where the Rust core's files sit beside this build,
+// or while it is the one running; off is the Nim core, kept as the fallback.
+// The service worker keeps the Rust core's files once fetched (sw.js LAZY).
 // The page keeps the core it loaded: flipping the switch stores the choice
 // and offers the reload that applies it. Saves, states and settings are the
 // same for both.
-const RUST_CORE_BYTES = Number(document.querySelector?.('meta[name="dingbat-rust-core-bytes"]')?.getAttribute("content")) || 0;
 const rustCoreToggle = /** @type {HTMLInputElement} */ (document.getElementById("rust-core-toggle"));
 if (rustCoreToggle) rustCoreToggle.checked = rustCoreOn;
-if (rustCoreOn || RUST_CORE_BYTES || window.DINGBAT_ASSET_V?.rust) document.body.classList.add("has-rust-core");
-// The version in Settings says which core runs (styles.css "Rust core").
+if (rustCoreOn || rustCoreHere) document.body.classList.add("has-rust-core");
 if (rustCoreOn) document.body.classList.add("rust-core-on");
-// The Rust core was chosen and this build has none (a deploy without it):
-// back to the Nim one.
+// The version in Settings names the fallback while it runs (styles.css
+// "Rust core").
+else if (rustCoreHere) document.body.classList.add("nim-core-on");
+// The Rust core cannot be had: the Nim one for the rest of this session (the
+// next visit asks for the Rust one again), and a "1" from a build that had
+// it is forgotten. Where no session can be marked the switch goes off
+// instead, so the reload cannot come back here.
 const dropRustCore = () => {
-  try { localStorage.removeItem(RUST_CORE_KEY); } catch {}
-  location.reload();
+  let marked = false;
+  try {
+    sessionStorage.setItem(RUST_CORE_SKIP, "1");
+    marked = true;
+  } catch {}
+  try {
+    if (!marked) localStorage.setItem(RUST_CORE_KEY, "0");
+    else if (localStorage.getItem(RUST_CORE_KEY) === "1") localStorage.removeItem(RUST_CORE_KEY);
+    marked = true;
+  } catch {}
+  if (marked) location.reload();
 };
 // Whether the Rust core cannot be had: `res` a 404, or (no response) a fetch
 // the service worker failed, which holds no copy and got none of this
@@ -14505,9 +14527,11 @@ let rustCoreToast = null;
 rustCoreToggle?.addEventListener("change", () => {
   const on = rustCoreToggle.checked;
   try {
-    if (on) localStorage.setItem(RUST_CORE_KEY, "1");
-    else localStorage.removeItem(RUST_CORE_KEY);
+    if (!on) localStorage.setItem(RUST_CORE_KEY, "0");
+    else if (rustCoreHere) localStorage.removeItem(RUST_CORE_KEY);
+    else localStorage.setItem(RUST_CORE_KEY, "1");
   } catch {}
+  try { if (on) sessionStorage.removeItem(RUST_CORE_SKIP); } catch {}
   if (rustCoreToast && !rustCoreToast.gone) dismissToast(rustCoreToast);
   rustCoreToast = on === rustCoreOn ? null
     : showActionToast(on ? "Reload to use the Rust core." : "Reload to use the Nim core.", "Reload",

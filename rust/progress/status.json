@@ -1,5 +1,5 @@
 {
- "now": "On main, behind the core switch on dingbat.gg and in TestFlight build 1.0 (10), which runs on a phone. The Rust core's fuzz targets now run under libFuzzer, on a desk and in CI. Next: Rust as the default core with Nim as the fallback.",
+ "now": "On main as the default core: dingbat.gg loads the Rust core unless its switch is off, and the iOS build that holds both runs it unless Nim is picked. Nim stays in both as the fallback. Next: time on phones, then whether Nim can go.",
  "targets_ok": "6 / 6",
  "phases": [
   {
@@ -468,6 +468,10 @@
   {
    "when": "12-14 16:00",
    "what": "Fuzz targets under libFuzzer (rust/tools/fuzz.sh, a CI job); first runs clean. Build 1.0 (10) runs on a phone."
+  },
+  {
+   "when": "12-14 16:10",
+   "what": "Rust is the default core on web and iOS; Nim is the fallback. The iOS Rust core is built profile-guided."
   }
  ],
  "modules": {
@@ -2208,13 +2212,18 @@
    ],
    [
     "Decide whether to move to Rust",
-    "Matt",
-    "Wants the wasm and iOS numbers first."
+    "Done",
+    "Matt, 2026-12-14: Rust as the default, Nim kept as the fallback."
    ],
    [
     "Fuzzers on the Rust core",
     "Done",
     "rust/tools/fuzz.sh runs the five targets (GB, GBA and DS save states, packed streams, zips) under libFuzzer on the stable compiler with no extra crate; CI runs four of them a minute each after replaying the kept crash inputs, which the Nim fuzzer shares. First desk runs, 2 to 5 minutes each: 3.9 million inputs, no finding. Checked that it can fail: with the Game Boy shade check taken out, the kept crash input stopped the run with the same index error Nim's CI once hit."
+   ],
+   [
+    "Rust is the default core",
+    "Done",
+    "Web: a build that carries the Rust core loads it; the Settings switch turns it off (Nim), and a page that cannot get the Rust core falls back to Nim for that session. iOS: the dual build runs Rust until Nim is picked. The iOS Rust core is now built profile-guided (five games recorded on the Mac); the profile-guided build matched Nim on all five over 1,200 frames, screens, states and crossed states. Checked in a browser and in the Simulator, both directions."
    ]
   ]
  }

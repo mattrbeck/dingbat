@@ -20,7 +20,8 @@
 # side with -d:ios, so its cores feed the app's audio ring as on a phone).
 # Env: OUT=<dir> (default ios/lib-dual), WORK=<scratch dir>, SKIP_BUILD=1
 # (assemble from the libraries already built), NIM_LIB / RUST_LIB (use these
-# two libraries instead of building; one slice only).
+# two libraries instead of building; one slice only), PGO=<file.profdata>
+# (the Rust side laid out by a profile: rust/tools/ios-pgo.sh records one).
 set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)

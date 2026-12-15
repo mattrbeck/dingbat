@@ -141,8 +141,9 @@ const reloadedBy = async (page, fn) => {
 };
 
 // The Rust core is not in git and no test job builds it: a stand-in for
-// each of its files a staged sw.js lists (LAZY; no page here asks for one),
-// so the manifest has a file to digest.
+// each of its files a staged sw.js lists (LAZY; no page here asks for one:
+// their index.html carries no stamp of it), so the manifest has a file to
+// digest.
 const rustCoreFiles = async (dir, sw) => {
   for (const f of ["rust/em.js", "rust/em.wasm", "rust/nds/nds.js", "rust/nds/nds.wasm"]) {
     if (!sw.includes(`"./${f}"`) || existsSync(join(dir, f))) continue;
