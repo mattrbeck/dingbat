@@ -4,22 +4,114 @@ use crate::gba::*;
 
 pub const DMA_CHANNELS_RANGE_LOW: u32 = 0xA0u32;
 pub const DMA_CHANNELS_RANGE_HIGH: u32 = 0xA7u32;
+// Both FIFOs stay empty while SOUNDCNT_X's master enable is off: clearing it
+// empties them, writes drop, overflows neither play nor request a DMA. alyosha
+// fifo_dma/fifo and fifo_2: without the gate an armed sound DMA refills a FIFO
+// that cannot fill, every overflow, and fifo never reaches a verdict. AGB SP,
+// payloads/fifoslot.s w = 1: words stored with the master off, then the master
+// on, and the first overflow asks for a refill as for an empty FIFO.
 knob!(FIFO_MASTER_RESET: bool = true);
+// The refill is asked for on the level before the overflow's sample is taken:
+// alyosha fifo_dma/fifo_4 preloads exactly 16 bytes, the first overflow asks
+// nothing and the second does (judged after the pop, fifo_4 fails).
 knob!(FIFO_REQ_BEFORE_POP: bool = true);
+// alyosha fifo_dma/fifo_2: 3 and 5 each fail a case. At most one request per
+// overflow per FIFO; the grant does not re-check the level (FIFO_GRANT_RECHECK).
 knob!(FIFO_DMA_REQUEST_DELAY: isize = 4);
+// An overflow inside a refill burst of its own FIFO counts only the words that
+// burst wrote by its cycle (dma.fifo_word_at; a word written on that cycle
+// counts). AGB SP, payloads/fifoslot.s, empty FIFO A on TM0 at period k: after
+// a 4-word EWRAM burst (30 cycles, words in at +8, +15, +22, +29 from the
+// grant) the second overflow asks again at +28 (k = 32), not at +29 (k = 33);
+// from the gamepak slot (32 cycles, words in at +10 .. +31) the edge is
+// between k = 34 and 35.
 knob!(FIFO_LEVEL_AT_OVERFLOW: bool = true);
+// ... and an overflow before the burst's first word lands plays nothing. AGB
+// SP, payloads/fifolog.s and fifoffff.s at periods 1 and 2: off, every later
+// refill there comes a cycle early.
 knob!(FIFO_POP_LANDED: bool = true);
+// The burst takes the bus a cycle before its request event, so a load whose
+// data cycle is that cycle reads the burst's word and one whose fetch is reads
+// the opcode. AGB SP, fifoffff.s `ob` rows and payloads/hadeslatch.s
+// (Hades-Tests dma-latch check 4) at period 1.
 knob!(FIFO_OBUS_TAKEOVER: bool = true);
+// Refuted (a grant re-reads the level and drops a request made below 16 bytes
+// that a burst has since filled): fifolog.s at period 2 with three words
+// stored runs the request made at 15 bytes as a second burst right behind the
+// first; the count passes 32, wraps empty (FIFO_WORD_WRAP), and refills follow
+// at once.
 knob!(FIFO_GRANT_RECHECK: bool = false);
+// A refill that takes the bus as the same channel's burst before lets go finds
+// the CPU still on the access that burst held back, so its internal cycles
+// come after both (idle_window). fifolog.s: off, the sample after two such
+// bursts reads a cycle early. Only one channel's own refills are measured:
+// FIFO A then B back to back keeps the credit (applied there it moves WarioWare
+// - Twisted!'s playtest off both reference runs).
 knob!(FIFO_BACK_TO_BACK_HELD: bool = true);
+// A word read on a hand-back cycle (FIFO_HANDBACK_CHAIN) and held while the
+// CPU had the bus is written by the next burst without raising the FIFO's
+// count. AGB SP, fifolog.s and fifoffff.s at period 3, empty FIFO: the third
+// refill comes four overflows (one word) sooner than a counted word gives.
+// Only that case shows it (docs/dev/hwprobe-questions.md); a word written on
+// the cycle after its read (FIFO_CHAIN_GOES_ON) counts.
 knob!(FIFO_HELD_WORD_LOST: bool = true);
+// fifoslot.s: the second overflow's request lands inside the first burst at
+// k = 26..28 (EWRAM) and 26..30 (slot), costs the CPU nothing, and the FIFO
+// asks again at its next overflow; from the burst's end on it gets a second
+// burst, back to back at k = 30 / 32, a cycle or two later at k = 31..32 /
+// 33..34. fifospk.s (DMA0 armed, k = 20) agrees. As HDMA_DROP_BUSY (dma.rs).
 knob!(FIFO_DROP_BUSY: bool = true);
+// A request on the hand-back keeps the bus for the next burst's first read
+// (its write waits), then holds that word until the FIFO's next request, whose
+// burst writes it and reads the other three with no lead cycle. fifoslot.s,
+// EWRAM at k = 29: the CPU loses 36 cycles (the burst less its hand-back, a
+// 6-cycle read, the hand-back) then 23 (a write, three transfers, the
+// hand-back), where two plain bursts cost 30 and 30; the slot at k = 31, 38
+// then 25 (the chained read goes on with the burst's sequential gamepak
+// stream, the resumed one starts nonsequential). fifoffff.s
+// (tools/hwlink/open-agb.json, IWRAM bursts of 10 at k = 3): 11 then 19.
 knob!(FIFO_HANDBACK_CHAIN: bool = true);
+// A request on the cycle that hand-back read ends keeps the bus for the rest
+// of the burst with no CPU cycle between, and its hand-back can chain again.
+// AGB SP, fifolog.s at period 1: refills run 10 + 8 (+ 8 for the first)
+// cycles every 32; Hades-Tests dma-latch check 4 reads the refill's word at
+// its five NOPs. fifo_handback_read dispatches due events up to the hand-back
+// only when the FIFO's timer can put a request there.
 knob!(FIFO_CHAIN_GOES_ON: bool = true);
+// With the CPU fetching from the gamepak (prefetcher off), a request on the
+// cycle after the hand-back chains as one on it does; the chained read comes
+// before the CPU's fetch on that cycle (run_pending). AGB SP on a flashcart,
+// alyosha fifo_dma/fifo.gba run from the cartridge (FIFO A on TM0 at period
+// 32, DMA1 from the cartridge, WAITCNT 0; variants by tests/roms/alyfifo.py):
+// the second request takes a 6-cycle read there and the burst's other 25
+// cycles come at the third overflow; a back-to-back burst instead fails
+// fifo.gba. From RAM the same request gets a back-to-back burst (fifoslot.s,
+// the slot at k = 32).
 knob!(FIFO_CART_CHAIN_LATE: bool = true);
+// The eighth word written leaves the FIFO reading empty (its count wraps).
+// AGB SP, payloads/fifomap.s: with eight words stored the first overflow asks
+// for a refill as for an empty FIFO, where four, six or seven ask nothing.
+// alyosha fifo_dma/fifo_5 stores eight and reads the burst; fifo_4 stores four.
 knob!(FIFO_WORD_WRAP: bool = true);
+// A request landing inside a CPU data access is granted at the access's end,
+// and internal cycles behind it run under the burst (defer_fifo_request). AGB
+// SP, dbsuite fifodma: an EWRAM load in flight against the first request costs
+// the CPU the burst less its internal cycle; alyosha fifo_dma/fifo_5's burst,
+// landing in a ROM load, gives that read the console's count. Seeing where data
+// accesses end takes a sync per access (bus.sync_bits 16; fetches stay on the
+// fast path), held from FIFO_WINDOW_LEAD cycles before a request the next
+// overflow will make to the internal cycles after its grant.
 knob!(FIFO_DMA_WINDOW: bool = true);
 knob!(FIFO_WINDOW_LEAD: isize = 16);
+// On reproduces the reference emulators, refuted: AGB SP, payloads/fiforeset.s
+// reads 2 in all 18 cells (law tests/roms/cyclelaws/fiforeset.gba), a reset by
+// SOUNDCNT_H bit 11/15 or by the master enable empties the FIFO, the playing
+// word included. On, a bit-11/15 reset keeps that word's 1-3 unplayed samples
+// (fiforeset.s v = 0 reads 2 5 4 3), and Kingdom Hearts - Chain of Memories'
+// FIFO B runs 29 output samples behind FIFO A after its sound restart
+// (docs/dev/playtest-bugs.md §30). The master enable clears the word either
+// way: keeping it reads one burst short in fifomap cells after a part-played
+// cell (tools/hwlink/r0-agb.json, 0x1428) and fails dbsuite fifodma "spike" cells.
 knob!(FIFO_RESET_KEEPS_WORD: bool = false);
 
 pub fn dma_channels_in_range(address: u32) -> bool {
@@ -41,6 +133,8 @@ impl Gba {
             result.last_update_cycle[ch] = 0;
             result.inv_period[ch] = 0.0f32;
         }
+        // Cubic reconstruction by default; off is the raw held latch, what the
+        // console's DAC puts out.
         result.fifo_interp = true;
         #[cfg(all(not(feature = "test_harness"), not(target_arch = "wasm32")))]
         {
@@ -79,6 +173,8 @@ impl Gba {
 
     pub fn dma_channels_write(&mut self, address: u32, value: u8) {
         let c = bit(address, 2) as usize;
+        // MP2K HLE: the m4a driver feeds the FIFOs only through DMA1/2 in FIFO
+        // timing; bytes arriving any other way are the game's own stream.
         let mut tag = 0u32;
         if self.mp2k.is_some() {
             let d = &self.dma;
@@ -115,6 +211,9 @@ impl Gba {
         }
     }
 
+    /// Called on every overflow that advances the DAC, empty-FIFO zeros too. The
+    /// cycles between overflows are the phase denominator: counting 32768 Hz reads
+    /// instead degenerates at FIFO rates near the output rate into broadband noise.
     #[inline]
     pub fn push_fifo_sample(&mut self, c: usize, sample: i16) {
         let now = self.scheduler.cycles as i64;
@@ -130,6 +229,8 @@ impl Gba {
         dc.last_update_cycle[c] = now;
     }
 
+    /// Also whether a FIFO this timer drives will ask for a refill at its next
+    /// overflow (FIFO_DMA_WINDOW books the window for it).
     pub fn timer_overflow_dma_channels(&mut self, timer: usize) -> bool {
         let mut result = false;
         if FIFO_MASTER_RESET && !self.apu.sound_enabled {
@@ -305,6 +406,9 @@ impl Gba {
     }
 }
 
+/// Four-point cubic through y1 and y2 at fraction mu (Paul Bourke, "Cubic
+/// Interpolation"). Through y1/y2, not y2/y3, keeps it causal at a ~1.5-sample
+/// (~150 us) group delay.
 #[inline]
 pub fn cubic4(y0: i16, y1: i16, y2: i16, y3: i16, mu: f32) -> i16 {
     let f0 = y0 as f32;
@@ -320,6 +424,7 @@ pub fn cubic4(y0: i16, y1: i16, y2: i16, y3: i16, mu: f32) -> i16 {
 }
 
 impl Gba {
+    /// Once per 32768 Hz output sample.
     pub fn dma_channels_get_amplitude(&self) -> (i16, i16) {
         let now = self.scheduler.cycles as i64;
         let dc = &self.apu.dma_channels;
