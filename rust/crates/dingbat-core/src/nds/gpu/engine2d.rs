@@ -251,7 +251,7 @@ impl Engine2D {
 }
 
 // ---------------------------------------------------------------------------
-// Colour helpers (5-bit channels)
+// Colour helpers (6-bit channels)
 
 // Engine A's effects and master brightness work on 6-bit channels (GBATEK
 // MASTER_BRIGHT: "6bit R,G,B Intensities"; the 3D layer is 6-bit). A 2D colour

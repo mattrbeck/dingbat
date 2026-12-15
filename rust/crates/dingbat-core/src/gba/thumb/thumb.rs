@@ -558,8 +558,8 @@ impl Gba {
     }
 
     pub fn thumb_undefined(&mut self, _instr: u32) {
-        // 0xE800-0xEFFF (ARMv5 BLX suffix), Bcc cond=0b1110, BX with H1 set and
-        // the unassigned misc slots take the Undefined Instruction trap.
+        // 0xE800-0xEFFF (ARMv5 BLX suffix), Bcc cond=0b1110 and the unassigned
+        // misc slots take the Undefined Instruction trap.
         self.und();
     }
 

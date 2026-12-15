@@ -285,8 +285,8 @@ pub fn build_sinc_table() {
     std::sync::LazyLock::force(&MP2K_SINC);
 }
 
-#[inline]
 /// Samples per second the FIFO DMA delivers for `slot_bytes` bytes a sound frame.
+#[inline]
 pub fn dma_rate(slot_bytes: isize) -> f32 {
     (slot_bytes as f32) * (APU_SAMPLE_RATE as f32) / 548.625f32
 }
