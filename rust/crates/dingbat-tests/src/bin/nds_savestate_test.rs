@@ -45,6 +45,16 @@ fn check(cond: bool, msg: &str, detail: &str) {
     }
 }
 
+/// A ROM that is not there fails, or skips its case where only some of them
+/// are built (CI: `DINGBAT_NDS_ROMS_PARTIAL=1`).
+fn missing(rom: &str) {
+    if std::env::var("DINGBAT_NDS_ROMS_PARTIAL").is_ok_and(|v| v == "1") {
+        println!("  (no {rom}: skipped)");
+    } else {
+        check(false, &format!("missing {rom}"), "");
+    }
+}
+
 /// Nim's `a / b` on paths: an empty head gives the tail alone.
 fn join(a: &str, b: &str) -> String {
     if a.is_empty() {
@@ -238,7 +248,7 @@ fn round_trip(c: &Case) {
     let path = join(&rom_dir(), c.rom);
     println!("{} ({})", c.name, c.moment);
     if !exists(&path) {
-        check(false, &format!("missing {}", path), "");
+        missing(&path);
         return;
     }
     if c.boot == NdsBoot::Firmware && bios_dir().len() == 0 {
@@ -326,7 +336,7 @@ fn rewind_payloads() {
     println!("rewind payloads");
     let path = join(&rom_dir(), "homebrew-ex/dual_screen.nds");
     if !exists(&path) {
-        check(false, &format!("missing {}", path), "");
+        missing(&path);
         return;
     }
     let mut ab = m(&path);
@@ -426,7 +436,7 @@ fn hd_history() {
     for name in ["homebrew-ex/2Dplus3D.nds", "built/Simple_Quad.nds"] {
         let path = join(&rom_dir(), name);
         if !exists(&path) {
-            check(false, &format!("missing {}", path), "");
+            missing(&path);
             continue;
         }
         for k in [2isize, 4] {
@@ -521,7 +531,7 @@ fn wifi_pair() {
     println!("wifi_link pair (frames in flight between two machines)");
     let path = join(&rom_dir(), "wifi_link.nds");
     if !exists(&path) {
-        check(false, &format!("missing {}", path), "");
+        missing(&path);
         return;
     }
     let bd = bios_dir();
@@ -565,7 +575,7 @@ fn refusals() {
     let path = join(&join(&rom_dir(), "3d"), "3d_sort.nds");
     let other = join(&join(&rom_dir(), "3d"), "3d_fog.nds");
     if !exists(&path) || !exists(&other) {
-        check(false, &format!("missing {} / {}", path, other), "");
+        missing(&format!("{} / {}", path, other));
         return;
     }
     let mut ab = m(&path);
@@ -737,7 +747,7 @@ fn hostile_fields() {
     let path = join(&rom_dir(), "fb_both.nds");
     let path3d = join(&join(&rom_dir(), "3d"), "3d_texfmt.nds");
     if !exists(&path) || !exists(&path3d) {
-        check(false, &format!("missing {} / {}", path, path3d), "");
+        missing(&format!("{} / {}", path, path3d));
         return;
     }
     offer("an ARM9 clock far behind the master clock", |n| n.arm9.cycles -= 1i64 << 56, &path, None);
@@ -851,7 +861,7 @@ fn aligned_pc() {
     println!("the PC is aligned however the machine is started");
     let path = join(&rom_dir(), "fb_both.nds");
     if !exists(&path) {
-        check(false, &format!("missing {}", path), "");
+        missing(&path);
         return;
     }
     let mut rom = file(&path);

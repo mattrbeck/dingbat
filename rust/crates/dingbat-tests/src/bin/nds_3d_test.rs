@@ -100,6 +100,16 @@ fn check(cond: bool, what: &str) {
     }
 }
 
+/// A ROM that is not there fails, or skips its case where only some of them
+/// are built (CI: `DINGBAT_NDS_ROMS_PARTIAL=1`).
+fn missing(rom: &str) {
+    if std::env::var("DINGBAT_NDS_ROMS_PARTIAL").is_ok_and(|v| v == "1") {
+        println!("  (no {rom}: skipped)");
+    } else {
+        check(false, &format!("missing {rom}"));
+    }
+}
+
 /// Nim `toHex(x)` of a uint32: eight digits.
 fn hex8(x: u32) -> String {
     format!("{:08X}", x)
@@ -1318,7 +1328,7 @@ fn rom_scenes() {
     for &(name, want) in &ROM_HASHES {
         let path = format!("{}/{}.nds", dir, name);
         if !file_exists(&path) {
-            check(false, &format!("missing {}", path));
+            missing(&path);
             continue;
         }
         let mut n = load_machine(&path);
@@ -1345,7 +1355,7 @@ fn rom_gpu_planes() {
     println!("host-GPU planes, export turned off and on again");
     let path = format!("{}/3d/3d_vcolor.nds", roms_dir());
     if !file_exists(&path) {
-        check(false, &format!("missing {}", path));
+        missing(&path);
         return;
     }
     let mut n = load_machine(&path);
@@ -1390,7 +1400,7 @@ fn rom_render_timing() {
     println!("3d_render_timing ROM (render registers per line, swap in V-blank)");
     let path = format!("{}/3d/3d_render_timing.nds", roms_dir());
     if !file_exists(&path) {
-        check(false, &format!("missing {}", path));
+        missing(&path);
         return;
     }
     const RED: u16 = 0x001Fu16;
@@ -1463,7 +1473,7 @@ fn rom_disp_bright() {
     println!("disp_bright ROM (6-bit colour effects and master brightness)");
     let path = format!("{}/3d/disp_bright.nds", roms_dir());
     if !file_exists(&path) {
-        check(false, &format!("missing {}", path));
+        missing(&path);
         return;
     }
     fn col2d(c: isize) -> [isize; 3] {

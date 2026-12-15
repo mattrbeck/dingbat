@@ -61,6 +61,7 @@ jobs:
       DINGBAT_ROM_CACHE: ${{ github.workspace }}/rom-cache
       DINGBAT_SINGLESTEP_CACHE: ${{ github.workspace }}/rom-cache/singlestep
       DINGBAT_NDS_ROMS: ${{ github.workspace }}/nds-roms
+      DINGBAT_NDS_ROMS_PARTIAL: 1  # the nds-roms job builds only some
     steps:
       - uses: actions/checkout@v4
       - name: Rust
