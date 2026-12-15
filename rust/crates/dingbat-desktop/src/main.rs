@@ -13,6 +13,8 @@
 //! one `App` (rust/DESKTOP_SPLIT.md rule 1); every proc takes
 //! `app: &mut App` first. The app's cores are reached through `gba_emu!` /
 //! `gb_emu!` (rule 3).
+// nim.cfg's `app = "gui"`: no console window beside the app.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case)]
 #![allow(unused_imports, unused_variables, unused_mut, unused_assignments, dead_code, unused_parens)]
@@ -786,7 +788,9 @@ fn main() {
     let mut online_code = "".to_string();
     let mut pos_args: Vec<String> = Vec::new();
 
-    let mut p = init_opt_parser(std::env::args().skip(1).collect());
+    // args() panics on an argument that is not UTF-8 (a Linux file name);
+    // lossy, such a path is "not found" instead.
+    let mut p = init_opt_parser(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect());
     loop {
         p.next();
         match p.kind {
