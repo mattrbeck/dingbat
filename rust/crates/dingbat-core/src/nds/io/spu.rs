@@ -1,14 +1,32 @@
-//! Port of src/dingbat/nds/io/spu.nim.
+//! ARM7 sound (GBATEK "DS Sound"): 16 channels at 0x4000400 + 16n, SOUNDCNT
+//! 0x4000500, SOUNDBIAS 0x4000504, two capture units 0x4000508-0x400051F.
 //!
-//! The `[B]` procs are de-genericised (only Arm7Bus exists): they take
-//! the machine, `s.` -> `n.spu.`, and a `c: var SpuChannel` parameter is its
-//! index `i` (`n.spu.ch[i as usize]`), reborrowed around each bus call
-//! (`Arm7Bus::spu_read32` / `spu_write32`; a capture store can write SPU
-//! registers through the bus). `FIFO_WORDS` is in types.rs.
+//! Channel timers count at half the bus clock (16.756991 MHz). The mixer is
+//! evaluated once per 1024 bus cycles: every channel and capture timer
+//! advances 512 counts, then each channel's current sample goes through
+//! GBATEK's integer pipeline ("Channel/Mixer Bit-Widths") to the 10-bit PWM
+//! word per side. Not modelled: the 1.05 MHz internal mixer rate (a channel
+//! faster than the output rate aliases at full level: Assumed), sub-tick start
+//! timing (a start takes effect at the next mixer tick).
+//!
+//! Channels read sample words ahead of playback through a FIFO (GBATEK's block
+//! diagram; depth `FIFO_WORDS`, Assumed): a write to sample memory is heard
+//! only once the read-ahead reaches it, so capture-based reverb hears what was
+//! captured one loop earlier (snd_suite `echo`, docs/dev/oracles.md). Capture
+//! stores each word when complete (its FIFO not modelled). Repeat mode 3
+//! ("Prohibited") loops like 1; 0 ("Manual") plays on past PNT+LEN through the
+//! following memory, busy until stopped; GBATEK names both only, so both are
+//! Assumed (the reference emulators disagree, snd_suite `repeat`).
+//!
+//! Channel fetches and capture stores go through the ARM7 bus
+//! (`Arm7Bus::spu_read32` / `spu_write32`); a capture store can write SPU
+//! registers.
 
 use crate::nds::*;
 
 pub const SPU_TICK_CYCLES: i64 = 2048;
+// 32728.5 Hz, GBATEK's nominal "32.768 kHz". Output samples are the 10-bit word
+// minus 0x200, over 512: the default bias is silence.
 pub const SAMPLE_RATE: f64 = 33_513_982.0 / 1024.0;
 pub const TIMER_STEP: u32 = 512u32;
 pub const MAX_FRAMES: usize = 32768;
@@ -124,6 +142,7 @@ impl SpuChannel {
     }
 
     #[inline]
+    /// GBATEK's decode, with the hardware's rounding and clipping.
     pub fn adpcm_step(&mut self, nibble: u32) {
         let t = ADPCM_TABLE[self.adpcm_index as usize];
         let mut diff = t >> 3;
@@ -198,6 +217,8 @@ impl Spu {
             FMT_ADPCM => -11,
             _ => -3,
         };
+        // Hold (GBATEK "Hold Flag"): a held level survives the first delay
+        // sample.
         if !c.hold() {
             c.output = 0;
         }
@@ -257,6 +278,7 @@ impl Nds {
         let total = self.spu.ch[iu].total_samples();
         {
             let c = &mut self.spu.ch[iu];
+            // GBATEK: PNT+LEN under 4 words hangs the channel, busy and silent.
             if (c.pnt as i32 + c.len as i32) < 4 {
                 c.output = 0;
                 c.pos = 0;
@@ -266,6 +288,7 @@ impl Nds {
         let mut looped = false;
         {
             let c = &mut self.spu.ch[iu];
+            // Mode 0 reads on past the end, mode 3 loops like 1 (both Assumed).
             if c.pos >= total && c.repeat_mode() != 0 {
                 if c.repeat_mode() == 2 {
                     c.finish();
@@ -340,6 +363,8 @@ impl Nds {
         let k = &mut self.spu.cap[xu];
         let pcm8 = (k.cnt & 8) != 0;
         let frac_bits: u32 = if pcm8 { 16 } else { 8 };
+        // GBATEK "Capture Clipping/Rounding": the fraction is dropped, negative
+        // values rounding towards zero when its MSB is set.
         let mut v = value >> frac_bits;
         if value < 0 && (value & (1i32 << (frac_bits - 1))) != 0 {
             v += 1;
@@ -430,6 +455,9 @@ impl Nds {
             let a = 2 * x;
             let b = a + 1;
             add[x] = (self.spu.cap[x].cnt & 0x81) == 0x81;
+            // Always added (an idle ch(a) gives 0), wrapping at 16 bits instead
+            // of clipping (GBATEK "Overflow Bug"); else GBATEK's "Both Negative
+            // Bug".
             if add[x] {
                 let w = (vol_out[a] + vol_out[b]) & 0x7FF_FFFFi64;
                 cap_chan[x] = if w >= 0x400_0000i64 { w - 0x800_0000i64 } else { w };
@@ -515,6 +543,7 @@ impl Spu {
         match offset {
             0x400..=0x4FC => {
                 let c = &self.ch[((offset - 0x400) >> 4) as usize];
+                // SAD, TMR/PNT and LEN are write-only (GBATEK).
                 if (offset & 0xF) == 0 { c.cnt } else { 0u32 }
             }
             0x500 => self.soundcnt as u32,
