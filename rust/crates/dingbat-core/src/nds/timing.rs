@@ -1,10 +1,45 @@
 //! Port of src/dingbat/nds/timing.nim.
+//!
+//! What each code fetch and data access costs, in master cycles (the ARM9
+//! clock; a bus cycle is two). GBATEK "DS Memory Timings", in bus cycles:
+//!
+//! ```text
+//! NDS7/CODE          N32 S32 N16 S16    NDS9/CODE            N32  N16
+//! Main RAM             9   2   8   1    Main RAM (uncached)    9  4.5
+//! WRAM,BIOS,I/O,OAM    1   1   1   1    WRAM,BIOS,I/O,OAM      4    2
+//! VRAM,Palette         2   2   1   1    VRAM,Palette           5  2.5
+//! GBA ROM             16  12  10   6    GBA ROM               19  9.5
+//!                                       TCM, cache hit       0.5  0.5
+//! NDS7/DATA                             NDS9/DATA            N32 S32 N16 S16
+//! Main RAM            10   2   9   1    Main RAM              10   2   9   1
+//! WRAM,BIOS,I/O,OAM    1   1   1   1    WRAM,BIOS,I/O,OAM      4   1   4   1
+//! VRAM,Palette         1   2   1   1    VRAM,Palette           5   2   4   1
+//! GBA ROM             15  12   9   6    GBA ROM               19  12  13   6
+//! GBA RAM              9  10   9  10    GBA RAM               13  10  13  10
+//! cache miss: BIOS 11, Main RAM 23
+//! ```
+//!
+//! ARM9 opcode fetches are always nonsequential 32-bit (a Thumb pair shares
+//! one); data may be sequential (LDM/STM/LDRD after the first word). NDS9/DATA
+//! values are whole load/store times (arm/cpu.rs single_access, bus9.rs
+//! overlap9). An ARM7 opcode fetch after a data access is nonsequential
+//! (bus7.rs break_fetch7). The GBA-slot rows are EXMEMCNT's default times; the
+//! rows are formulas over SlotTiming (slot_timing). Cache behaviour:
+//! docs/nds/cache.md.
+//!
+//! Assumed, with no GBATEK figure: a code-cache line fill costs what a
+//! data-cache one does; a write to cached/buffered main RAM costs one bus
+//! cycle (the write buffer absorbs it, WBUF_WRITE); an ARM9 branch costs two
+//! extra cycles for the pipeline refill (BRANCH9); the ARM7's refill is one
+//! extra sequential fetch at the target (ARM7TDMI: branch = 2S + 1N).
 
 use crate::nds::*;
 
 pub const NO_ADDR: u32 = 0xFFFF_FFF0;
 pub const IC_ONE: u16 = 0x100;
 
+// ARM9 code fetch, master cycles: GBATEK's NDS9/CODE N32 (its 3-cycle
+// nonsequential penalty already included).
 pub const CODE9_MAIN: i64 = 18;
 pub const CODE9_FAST: i64 = 8;
 pub const CODE9_VRAM: i64 = 10;
@@ -13,6 +48,13 @@ pub const FILL_BIOS: i64 = 22;
 pub const BRANCH9: i64 = 2;
 pub const WBUF_WRITE: i64 = 2;
 
+/// GBA-slot access times in bus cycles from a CPU's own EXMEMCNT bits 0-4
+/// (GBATEK "DS Memory Control - Cartridges and Main RAM": first access
+/// 10/8/6/18, second 6/4, SRAM 10/8/6/18). A halfword is the first (N) or
+/// second (S) time, a word two halfwords; ARM9 nonsequential accesses add the
+/// 3-cycle penalty and ARM7 nonsequential data is 1 cycle faster (both as the
+/// table above shows). SRAM is an 8-bit bus with one access per load or store
+/// whatever its width (GBA RAM N32 = N16).
 pub fn slot_timing(exmem: u16) -> SlotTiming {
     const FIRST: [i64; 4] = [10, 8, 6, 18];
     SlotTiming {
@@ -162,6 +204,9 @@ pub const PERM_USER_W: u8 = 8;
 pub const PERM_ALL: u8 = 15;
 pub const PERM_MIXED: u8 = 0x80;
 
+/// GBATEK "ARM CP15 Protection Unit": AP 1 = privileged R/W, 2 = + user R,
+/// 3 = R/W for both, 5 = privileged R, 6 = R for both; 0 and the reserved
+/// values grant nothing.
 pub fn ap_bits(ap: u32) -> u8 {
     match ap {
         1 => PERM_PRIV_R | PERM_PRIV_W,
@@ -174,6 +219,8 @@ pub fn ap_bits(ap: u32) -> u8 {
 }
 
 impl Cp15 {
+    /// Rights at `a` with the unit on: those of the highest enabled region
+    /// holding it; outside every region (the background region) none (GBATEK).
     pub fn perm_slow(&self, a: u32, code: bool) -> u8 {
         let r = self.region_of(a);
         if r < 0 {
@@ -203,6 +250,10 @@ impl Cp15 {
 }
 
 impl MemTiming {
+    /// A control register (c1) write changes only the enables: the ARM9 BIOS
+    /// turns the protection unit off and on around each pass of some loops
+    /// (thousands of times a frame in "The Strongest Demo"), so this must not
+    /// rebuild the tables.
     pub fn update_control(&mut self, cp: &Cp15) {
         self.pu_on = (cp.control & 1) != 0;
         self.ic_on = self.pu_on && (cp.control & (1u32 << 12)) != 0;
@@ -358,6 +409,12 @@ pub fn code7(top: u32, width: isize, seq: bool, st: &SlotTiming) -> i64 {
     }
 }
 
+/// ARM7 access to the wifi regions: WIFIWAITCNT's times per halfword (GBATEK
+/// "DS Wifi Unused Registers"): WS0 (4800000h-4807FFFh, the RAM) N =
+/// 10/8/6/18, S = 6/4; WS1 (4808000h-480FFFFh, the registers) N = 10/8/6/18,
+/// S = 10/4; a word is two halfwords (arm7_timing; docs/nds/accuracy.md,
+/// docs/dev/oracles.md). Above 4810000h address bit 15 is Assumed to pick the
+/// same way.
 #[inline]
 pub fn wifi7(cnt: u16, a: u32, width: isize, seq: bool) -> i64 {
     const FIRST: [i64; 4] = [10, 8, 6, 18];

@@ -130,6 +130,8 @@ impl Cp15 {
                 }
             }
             13 if op2 == 1 => {
+                // c13,c0,1 / c13,c1,1: plain R/W; libnds keeps its IRQ mask
+                // here across handlers.
                 self.trace_pid = v;
             }
             _ => {}

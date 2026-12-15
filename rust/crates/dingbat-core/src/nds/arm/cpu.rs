@@ -7,6 +7,14 @@
 //! for readers) otherwise. `CpuMode`, `IdleSig`, `ArmCpu`, `ArmExec` are in
 //! types.rs. The `arm_lut` / `thumb_lut` macros and `dispatch_tables` are
 //! lut.rs's `nds_arm_lut!` / `nds_thumb_lut!` (expanded in bus9.rs / bus7.rs).
+//!
+//! Timing: an opcode costs `base_cycles` master cycles, plus what the bus
+//! charged for its fetch and data accesses (nds/timing.rs), plus its internal
+//! cycles (GBATEK "ARM CPU Instruction Cycle Times": +1I for a
+//! register-specified shift and LDR/LDM/SWP, m(+1/+2)I for multiplies; the
+//! ARM9 counts LDM/SWP and multiplies as one/two interlock cycles and a single
+//! load or store as its whole access time, single_access). The GBA core's
+//! AGB-measured prefetch model is deliberately not shared (docs/nds/spec.md).
 
 use crate::nds::*;
 
@@ -127,7 +135,8 @@ impl ArmCpu {
     #[inline]
     pub fn jump_load<B: ArmBus>(&mut self, target: u32) {
         // A load into r15 (LDR, LDM, POP): ARMv5 interworks unless CP15 control
-        // bit 15 is set; ARMv4 stays in the current state.
+        // bit 15 ("pre-ARMv5 mode") is set; ARMv4 stays in the current state
+        // (GBATEK).
         if B::ARMV5 {
             if self.no_load_interwork { self.jump(target) } else { self.jump_interwork(target) }
         } else {
@@ -587,9 +596,13 @@ impl ArmCpu {
 }
 
 impl Nds {
-    /// Nim template `single_access`: a single load or store is about to make its
-    /// data access (ARM9: overlaps the opcode, `data_overlap`; ARM7: a load adds
-    /// its internal cycle).
+    /// A single load or store is about to make its data access. ARM7: a load
+    /// adds its internal cycle (GBATEK: LDR 1S+1N+1I, STR 2N). ARM9: GBATEK's
+    /// "DS Memory Timings" NDS9/DATA times are whole-instruction times ("STR
+    /// 1S+1N (not 2N, and both in parallel)"), so the access overlaps the
+    /// opcode's own cycle (`data_overlap`); the load interlock ("1L") is not
+    /// charged, Assumed hidden (disp_cpu9time; docs/nds/accuracy.md section 7,
+    /// docs/dev/oracles.md).
     #[inline(always)]
     pub fn single_access<B: ArmBus>(&mut self, load: bool) {
         if B::ARMV5 {
@@ -1617,9 +1630,12 @@ impl ArmCpu {
 
     #[inline(never)]
     pub fn take_abort(&mut self, a: u32) {
-        // ARM946E-S aborts (protection unit): a refused fetch takes the prefetch
-        // abort instead of running the opcode (lr = opcode + 4), a refused data
-        // access the data abort after it (lr = opcode + 8).
+        // ARM946E-S aborts (protection unit, GBATEK "ARM CP15 Protection Unit"):
+        // a refused fetch takes the prefetch abort instead of running the opcode
+        // (lr = opcode + 4), a refused data access the data abort after it
+        // (lr = opcode + 8 in both states: the ARM ARM's exception table). The
+        // refused access did nothing, but a base register the opcode wrote back
+        // stays written: the ARM9's base-restored abort model is not modelled.
         self.count_exc();
         if self.abort == ABORT_PREFETCH {
             self.exception(CpuMode::Abt, 0x0C, a + 4);
@@ -1693,11 +1709,14 @@ impl Nds {
 }
 
 // ---------------------------------------------------------------------------
-// Idle-loop skipping (cpu.nim has the full description)
+// Idle-loop skipping: the proof, the epochs and what it misses are in
+// docs/nds/perf.md, "Idle-loop skipping". Output with skipping on must equal
+// output with it off (DINGBAT_NDS_NO_SKIP=1), byte for byte.
 
 pub const WL_OTHER: i32 = 32; // arrivals at other heads before the watched one is given up
 pub const WL_TRIES: i32 = 32; // arrivals compared with one snapshot before a new one is taken
 pub const WL_FAILS: i32 = 16; // visits in a row finding work before the CPU stops watching
+// Longer or growing cool-downs missed SoulSilver's waits (docs/nds/perf.md).
 pub const WL_COLD: i32 = 256; // for this many backward branches
 
 impl ArmCpu {

@@ -1,4 +1,11 @@
 //! Port of src/dingbat/nds/sched.nim.
+//!
+//! One timeline in master cycles: the ARM9 clock (67.027964 MHz), twice the
+//! 33.513982 MHz system/bus clock the ARM7, timers, DMA and display run from.
+//! Not common/scheduler.rs (docs/nds/spec.md, "Reuse decisions"). The save
+//! state stores the pending events in queue order with their absolute times;
+//! NdsEvent's members are part of its layout hash, so adding one makes older
+//! states fail to load rather than be misread.
 
 use crate::nds::*;
 
@@ -6,10 +13,10 @@ pub const MASTER_HZ: i64 = 67_027_964;
 pub const DOT_CYCLES: i64 = 12;
 pub const LINE_DOTS: i64 = 355;
 pub const LINE_CYCLES: i64 = DOT_CYCLES * LINE_DOTS;
-pub const HBLANK_CYCLES: i64 = 3212;
+pub const HBLANK_CYCLES: i64 = 3212; // the H-blank flag rises 1606 bus cycles into a line
 pub const LINES: usize = 263;
 pub const VISIBLE_LINES: usize = 192;
-pub const FRAME_CYCLES: i64 = LINE_CYCLES * LINES as i64;
+pub const FRAME_CYCLES: i64 = LINE_CYCLES * LINES as i64; // 1_120_380 -> 59.8261 Hz
 
 impl NdsScheduler {
     pub fn new() -> Self {
