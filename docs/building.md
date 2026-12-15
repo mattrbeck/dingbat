@@ -20,8 +20,10 @@ the Google Drive sign-in popup) and `Cache-Control: no-store`. The service worke
 aggressively and stamps a `CACHE_VERSION`; if a change does not appear, hard-reload or
 unregister the worker before assuming the build failed.
 
-Online play needs a signaling server for room codes: Node and zero-dependency Nim
-implementations live in `web/signaling/`, a Rust one in `rust/crates/dingbat-signaling`.
+Online play needs a signaling server for room codes. `node web/signaling/server.js` needs
+nothing built and is what local development and the end-to-end tests use; the one to
+deploy is `rust/crates/dingbat-signaling` ([dev/signaling-deploy.md](dev/signaling-deploy.md)),
+and `web/signaling/server.nim` is its Nim twin.
 
 ## iOS
 

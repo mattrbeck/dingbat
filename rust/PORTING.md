@@ -277,8 +277,8 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
     rust/tools/ci.sh ios
     rust/tools/ci.sh unit       # --extra: the twins test.yml does not run
     rust/tools/ci.sh link
-    rust/tools/ci.sh signaling
     rust/tools/ci.sh suite      # DINGBAT_ROM_CACHE, DINGBAT_SINGLESTEP_CACHE
+    rust/tools/ci.sh signaling  # signaling job
     rust/tools/ci.sh tracers    # parity job
     rust/tools/ci.sh parity     # DINGBAT_ROM_CACHE, DINGBAT_NDS_ROMS
     rust/tools/fuzz.sh gbstate  # fuzz job: also gbastate, inflate, zip, gbrom, gbarom, gbsave, gbasave
@@ -292,6 +292,10 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
   harness. Every `tests/results*.md` must come out as committed (bar the
   `*Generated:` line). A test step added to test.yml needs its twin in
   ci.sh's `UNIT_TESTS`; `unit` warns when one is missing.
+- **signaling** (with tests): the signaling server as deployed, static for
+  x86_64 Linux (musl, profile `signaling`): its unit tests, `server.test.mjs`
+  against that binary, and the binary with its sha256 as an artifact
+  (docs/dev/signaling-deploy.md). A desk off Linux builds it for itself.
 - **fuzz** (with tests): `rust/tools/fuzz.sh`, a minute of libFuzzer on each
   of `fuzz.rs`'s targets after replaying `tests/fuzz/regress`, which the Nim
   fuzzer shares. A panic is the finding. It needs a clang that ships

@@ -97,8 +97,8 @@ docs/dev/settings-design.md), `index.js` (the whole app),
 - `sw.js`: its `ASSETS` precache list must name every script `index.html` loads
   (`web/tests/sw-assets.test.mjs` is the tripwire).
 - `web/tests/`: node:vm unit suite over the real `index.js` (`web/tests/README.md`).
-- `web/signaling/`: room-code rendezvous (`server.js`, and `server.nim` for VPS deployment;
-  its Rust twin is `rust/crates/dingbat-signaling`).
+- `web/signaling/`: room-code rendezvous (`server.js` for development and tests, `server.nim`;
+  the one to deploy is their Rust twin, `rust/crates/dingbat-signaling`).
 - `serve.py`: dev server; must send `same-origin-allow-popups` COOP or Drive sign-in breaks.
 - `web/bench/`: browser throughput bench.
 

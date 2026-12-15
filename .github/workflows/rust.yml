@@ -132,9 +132,6 @@ jobs:
       - name: Link acceptance on the Rust harness
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: rust/tools/ci.sh link
-      - name: Signaling server room lifecycle (the Rust twin)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: rust/tools/ci.sh signaling
       - name: ROM suites on the Rust runner, results as committed
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: rust/tools/ci.sh suite
@@ -145,6 +142,39 @@ jobs:
           name: rust-test-results
           path: ${{ runner.temp }}/dingbat-rs-ci/suite/results
           retention-days: 14
+
+  signaling:
+    # The signaling server as it is deployed: a static x86_64 Linux binary
+    # (musl, the `signaling` profile), its unit tests, server.test.mjs against
+    # that very binary, then the binary and its sha256 as an artifact to
+    # deploy by hand (docs/dev/signaling-deploy.md).
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          key: signaling
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
+      - name: Unit tests, static build, room lifecycle on that build
+        run: rust/tools/ci.sh signaling
+      - name: Upload the binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: dingbat-signaling-x86_64-linux-musl-${{ github.sha }}
+          path: ${{ runner.temp }}/dingbat-rs-ci/signaling
+          retention-days: 90
 
   fuzz:
     # test.yml's fuzz job on the Rust core: a minute of libFuzzer on each

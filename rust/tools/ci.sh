@@ -10,7 +10,11 @@
 #   unit       the Rust twins of test.yml's test binaries, in test.yml's order,
 #              then the rewind ring on a worker and thread_move_test
 #   link       test.yml's link acceptance steps on the Rust harness
-#   signaling  web/signaling/server.test.mjs against the Rust server
+#   signaling  the signaling server as deployed: its unit tests, the
+#              `signaling` profile built static for x86_64 Linux (musl; a
+#              non-Linux desk builds for itself), server.test.mjs against
+#              that binary, and the binary with its sha256 in
+#              $scratch/signaling (DINGBAT_SIGNALING_TARGET overrides)
 #   suite      the ROM suites on the Rust runner and harness: every
 #              tests/results*.md must come out as committed
 #   tracers    the Nim tracers (tools/rsparity) and dingbat-rs
@@ -285,10 +289,28 @@ cmd_link() {
 }
 
 cmd_signaling() {
-  cd "$root" || return 1
-  # test.yml runs the suite against the Nim server the same way (SIGNAL_CMD
-  # is split on spaces: the path must have none).
-  SIGNAL_CMD="$T/suite/dingbat-signaling" node web/signaling/server.test.mjs
+  local target bin out="$scratch/signaling" sum
+  if [ "$(uname -s)" = Linux ]; then
+    target=${DINGBAT_SIGNALING_TARGET:-x86_64-unknown-linux-musl}
+  else
+    target=${DINGBAT_SIGNALING_TARGET:-$(cd "$rust" && rustc -vV | sed -n 's/^host: //p')}
+  fi
+  bin="$T/$target/signaling/dingbat-signaling"
+  (cd "$rust" && cargo test --frozen -p dingbat-signaling) || return 1
+  (cd "$rust" && cargo build --frozen --profile signaling --target "$target" -p dingbat-signaling) || return 1
+  case $target in
+    *-linux-musl*)
+      # Static: it runs on any x86_64 Linux, whatever its libc.
+      file "$bin" | grep -Eq 'static(ally|-pie) linked' || { file "$bin"; echo "not static" >&2; return 1; } ;;
+  esac
+  # SIGNAL_CMD is split on spaces: the path must have none.
+  (cd "$root" && SIGNAL_CMD="$bin" node web/signaling/server.test.mjs) || return 1
+  rm -rf "$out"
+  mkdir -p "$out"
+  cp "$bin" "$out/dingbat-signaling"
+  if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+  (cd "$out" && $sum dingbat-signaling > dingbat-signaling.sha256 && cat dingbat-signaling.sha256)
+  echo "$target" > "$out/TARGET"
 }
 
 cmd_suite() {
