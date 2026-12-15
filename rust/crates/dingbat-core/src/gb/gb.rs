@@ -57,6 +57,11 @@ pub fn dmg_shade(v: u16) -> isize {
     -1
 }
 
+// The CGB boot ROM's DMG-compatibility fallback for any cart without a Nintendo
+// licensee code, i.e. every homebrew and test ROM (game-boy-test-roms' mealybug
+// howto; AGE `ncm*`): BG #FFFFFF #7BFF31 #0063C6 #000000, OBJ #FFFFFF #FF8484
+// #943939 #000000. The per-title table is Nintendo's boot ROM data and is not
+// reproduced; no test ROM reaches it.
 pub const CGB_COMPAT_BG_COLORS: [u16; 4] = [0x7FFFu16, 0x1BEFu16, 0x6180u16, 0x0000u16];
 pub const CGB_COMPAT_OBJ_COLORS: [u16; 4] = [0x7FFFu16, 0x421Fu16, 0x1CF2u16, 0x0000u16];
 
@@ -70,8 +75,13 @@ pub const GB_SYNC_BACKSTOP_BYTES: u32 = 32768u32;
 pub const GB_SAMPLE_RATE: isize = 32768;
 pub const GB_SAMPLE_PERIOD: isize = GB_CLOCK_SPEED / GB_SAMPLE_RATE;
 
+// One DAC's share of the output range. Four DACs sum to -4..4 (Pan Docs, Audio
+// Details) and the DC blocker emits `mix - cap`: 1/4 clips (a powered-off DAC
+// parks at +1, the mean near a rail), 1/8 makes overflow impossible.
 pub const GB_MIX_SCALE: f32 = 1.0f32 / 8.0f32;
 
+// Pan Docs NR50: value 0 is a volume of 1 and 7 of 8, and the amplifier never
+// mutes a non-silent input: (V+1)/8, not V/7.
 pub const GB_MASTER_VOLUME: [f32; 8] = {
     let mut t = [0f32; 8];
     let mut v = 0;
@@ -82,10 +92,18 @@ pub const GB_MASTER_VOLUME: [f32; 8] = {
     t
 };
 
+// Output DC blocker: a DAC idles at a rail, so the mix carries a DC offset that
+// steps whenever a DAC powers or the panning changes; hardware couples the
+// mixer to the jack through a capacitor. Charge per sample
+// 0.999958 ** (GB_CLOCK_SPEED / rate): a 28 Hz corner at 32768 Hz.
 pub const GB_DC_CHARGE: f32 = 0.994_638_3_f32;
 pub const GB_FRAME_SEQ_RATE: isize = 512;
 pub const GB_FRAME_SEQ_PERIOD: isize = GB_CLOCK_SPEED / GB_FRAME_SEQ_RATE;
 
+// Several mealybug ROMs rely on the tiles the boot ROM leaves: blank $00, the
+// logo $01-$18 and the (R) $19. The logo is decompressed from the cart's own
+// header ($104-$133) as the boot ROM does, so a corrupted header logo renders
+// corrupted as on hardware.
 pub const POST_BOOT_RA_TILE: [u8; 16] =
     [0x3Cu8, 0x00, 0x42, 0x00, 0xB9, 0x00, 0xA5, 0x00, 0xB9, 0x00, 0xA5, 0x00, 0x42, 0x00, 0x3C, 0x00];
 
@@ -287,6 +305,8 @@ impl Mbc {
         (bank_num * 0x2000) % self.ram.len()
     }
 
+    // RAM smaller than the window (header code $01, 2 KiB; "PD" ROMs use it) has
+    // its high address lines unwired, so the window mirrors it (Pan Docs, MBCs).
     pub fn mbc_ram_offset(&self, idx: u16) -> usize {
         if self.ram.len() >= 0x2000 || self.ram.is_empty() {
             (idx - 0xA000) as usize
@@ -345,6 +365,9 @@ impl Gb {
 }
 
 impl Mbc {
+    // Counters roll over at their natural bounds with carry; an out-of-range
+    // value (the registers are wider than needed) counts to the register limit
+    // and wraps without carrying.
     pub fn rtc_increment(&mut self) {
         let cart = self;
         let cart = cart.mbc3();
@@ -433,6 +456,11 @@ impl Mbc {
 }
 
 impl Mbc {
+    // BGB, mGBA and 64-bit VBA builds write RAM + 48 bytes, old 32-bit VBA
+    // RAM + 44. Any other tail is not a clock (typically a download padded to a
+    // power of two): an all-zero one reads as "saved January 1970" and walks the
+    // day counter through decades. A timestamp before 2000 cannot be a real dump
+    // time: the registers stand, the catch-up is skipped.
     pub fn rtc_load_footer(&mut self, data: &[u8]) {
         fn get_u32(data: &[u8], off: usize) -> u32 {
             let mut result = 0u32;
@@ -465,9 +493,11 @@ impl Mbc {
     }
 }
 
-// HuC3's clock: nibble addresses inside its register window.
+// HuC3's clock: nibble addresses inside its register window. Only these are
+// pinned down; the games use plenty more that nobody has identified.
 pub const HUC3_SNAPSHOT: usize = 0x00;
 pub const HUC3_CLOCK: usize = 0x10;
+// A cartridge dump shows 0x10-0x16 copied across whole.
 pub const HUC3_CLOCK_LEN: usize = 7;
 pub const HUC3_EVENT: usize = 0x58;
 pub const HUC3_DAY_WRAP: isize = 0x1000;
@@ -528,6 +558,8 @@ impl Gb {
     }
 }
 
+// dingbat's own layout: the whole 256-nibble window is the state, and no other
+// emulator keeps it whole.
 pub const HUC3_FOOTER_LEN: usize = 8 + 128;
 
 impl Mbc {
@@ -574,7 +606,12 @@ impl Mbc {
     }
 }
 
-// TAMA5's clock (TC8521AM): four pages of thirteen 4-bit registers.
+// TAMA5's clock (TC8521AM): four pages of thirteen 4-bit registers plus three
+// shared, from endrift's tables (gbdev thread
+// https://gbdev.gg8.se/forums/viewtopic.php?id=469, post #1). Page 0 timer:
+// sec, min, hour (1s, 10s), weekday, day, month, year (1s, 10s); page 1 alarm:
+// the same fields where an alarm has one, A = 24-hour mode, B = leap-year
+// counter; pages 2-3 free RAM. Unwired bits read as zero (TAMA5_RTC_MASK).
 
 pub const TAMA5_RTC_MASK: [[u8; 13]; 4] = [
     [0xFu8, 0x7, 0xF, 0x7, 0xF, 0x3, 0x7, 0xF, 0x3, 0xF, 0x1, 0xF, 0xF],
@@ -612,6 +649,7 @@ impl Mbc {
         c.rtc_pages[0][4] = (v % 10) as u8;
     }
 
+    // 12-hour mode: bit 1 of the tens digit is PM, bit 0 the digit (endrift).
     pub fn tama5_hour24(&self) -> isize {
         let t = self.tama5_ref().rtc_pages[0];
         if self.tama5_24h() {
@@ -639,6 +677,8 @@ impl Mbc {
     }
 }
 
+// The year is a leap year when the alarm page's 2-bit counter is 0 (endrift),
+// separate from the year so year 00 can still be common, as 2100 will be.
 pub fn tama5_days_in_month(month: isize, leap_counter: isize) -> isize {
     match month {
         2 => {
@@ -694,6 +734,8 @@ impl Mbc {
                 if month > 12 {
                     month = 1;
                     year = (year + 1) % 100;
+                    // Unpublished what the chip does with the counter on
+                    // rollover; counting it keeps "0 means leap" meaningful.
                     leap = (leap + 1) & 3;
                 }
             }
@@ -750,6 +792,9 @@ pub fn utc_from_unix(t: i64) -> UtcTime {
 }
 
 impl Mbc {
+    // No battery file: the TC8521AM runs off its own cell, so a cartridge always
+    // has some time in it. UTC, so the deterministic-RTC override gives both
+    // netplay peers the same answer.
     pub fn tama5_seed_clock(&mut self) {
         let now = utc_from_unix(gb_rtc_now());
         self.tama5().rtc_pages[1][0x0A] = 1;
@@ -784,6 +829,8 @@ impl Gb {
             return;
         }
         self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
+        // PAGE bit 3 is TIMER ENABLE (endrift): clear, as a cartridge powers
+        // up until the game issues TAMA6 command 0x41, the counters stand still.
         if (self.cartridge.tama5_ref().page_reg & 0x08) != 0 {
             self.cartridge.tama5_advance(1);
             self.cartridge.ram_dirty = true;
@@ -792,6 +839,10 @@ impl Gb {
     }
 }
 
+// FlashGBX (a cartridge reader) and mGBA write a TAMA5 .sav as 32 bytes of SRAM,
+// four pages of sixteen nibbles packed low nibble first, then a 64-bit
+// little-endian unix timestamp. No document specifies it; matching them lets a
+// save move between dingbat, mGBA and a real cartridge.
 pub const TAMA5_FOOTER_LEN: usize = 4 * 8 + 8;
 
 impl Mbc {
@@ -858,6 +909,8 @@ impl Mbc {
     }
 }
 
+// dingbat's own layout (the flash is what the game downloaded); no other
+// emulator implements MBC6.
 pub const MBC6_FOOTER_LEN: usize = 0x100000 + 0x100 + 1;
 
 impl Mbc {
@@ -1067,6 +1120,9 @@ pub fn gb_revision_from_name(name: &str) -> (GbRevision, bool) {
 
 // ==================== NEW_GB + POST_INIT ====================
 
+// force_cgb runs a DMG-flagged cart in CGB mode, as a Game Boy Color does
+// (mooneye misc/ asserts it). force_dmg runs a CGB-flagged cart as a DMG, which
+// no console does but gambatte's suite needs (the runner picks the device).
 pub fn new_gb(
     bootrom_path: &str,
     rom_path: &str,
@@ -1133,7 +1189,9 @@ pub fn new_gb_from_cartridge(
     result.cartridge = cartridge;
     result.cheats = Some(Box::new(CheatEngine::new(CheatPlatform::Gb)));
     // Pan Docs, "0143 — CGB flag": bit 7 asks for a CGB; KEY0 bit 2 (and bit 3)
-    // is compatibility mode; bit 6 is ignored.
+    // is compatibility mode; bit 6 is ignored. The CGB boot ROM tests bit 7
+    // alone, then writes $04 to KEY0 (clear) or copies the whole byte (set), so
+    // $81-$83, $90, $C0 are CGB carts and $84-$87 are not.
     let cgb_byte = result.cartridge.rom[0x0143];
     let cgb_device = (cgb_byte & 0x80u8) != 0;
     result.cgb_flag = if (cgb_byte & 0x8Cu8) != 0x80u8 {
@@ -1299,9 +1357,12 @@ impl Gb {
         self.gb_sync_cgb_native();
         self.cpu = new_gb_cpu();
         // Super Game Boy: an SGB-unlocking cart NOT run as a CGB gets the adapter.
+        // Exclusive on hardware (an SGB has no CGB in it, a CGB ignores the packet
+        // stream): a CGB cart with the SGB flag runs as a CGB, as in a Game Boy Color.
         if self.sgb_requested && !self.cgb_enabled && sgb_unlocked(&self.cartridge.rom) {
             self.sgb = Some(Box::new(new_sgb_state()));
-            // The GB in an SGB reports itself through the boot handoff registers.
+            // The GB in an SGB reports itself through the boot handoff registers
+            // (C = 0x14).
             if self.boot_model == GbBootModel::DmgAbc {
                 self.boot_model = GbBootModel::Sgb;
             }
