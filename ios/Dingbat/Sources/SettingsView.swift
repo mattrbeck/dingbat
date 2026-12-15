@@ -152,7 +152,7 @@ private struct RootPane: View {
                 row(.gb, tile: Tile(color: 0x2B8F8A, glyph: .gameBoy), value: s.effectivePaletteMode.label),
                 row(.gba, tile: Tile(color: 0x4D5BD6, glyph: .gba),
                     value: FileManager.default.fileExists(atPath: RomLibrary.gbaBiosURL.path) ? nil : "No BIOS"),
-            ] + (s.dsOn ? [row(.ds, tile: Tile(color: 0xD9822B, glyph: .ds), badge: .experimental)] : [])),
+            ] + (s.dsBeta ? [row(.ds, tile: Tile(color: 0xD9822B, glyph: .ds), badge: .experimental)] : [])),
             SSection(id: "account", footer: AppBuild.label, [
                 row(.drive, tile: Tile(color: 0x2F7FE0, glyph: .symbol("cloud.fill")), value: drive.linked ? "On" : "Off"),
                 row(.general, tile: Tile(color: 0x636079, glyph: .symbol("gearshape.fill"))),
@@ -249,6 +249,7 @@ private struct PaneContent: View {
     @ObservedObject private var icons = AppIconManager.shared
     @Environment(\.palette) private var palette
     @State private var fileGen = 0
+    @State private var dsAsk = false
 
     private var unlocked: Bool { supporter.unlocked }
 
@@ -257,7 +258,14 @@ private struct PaneContent: View {
         case .webhook: WebhookPane()
         case .privacy: PrivacyPane()
         case .acknowledgements: AcknowledgementsPane()
-        default: PaneList(sections: sections)
+        default:
+            PaneList(sections: sections)
+                .alert("DS beta is highly experimental", isPresented: $dsAsk) {
+                    Button("Become a Supporter") { supporter.open() }
+                    Button("Not Now", role: .cancel) {}
+                } message: {
+                    Text("Expect bugs. If you enjoy dingbat, you can support its development with a one-time purchase.")
+                }
         }
     }
 
@@ -356,7 +364,7 @@ private struct PaneContent: View {
         func keys(_ rows: [(String, String)]) -> [SRow] { rows.map { .info($0.0, $0.1, keycap: true) } }
         return [
             SSection("Game buttons", keys([("A", "A or Y"), ("B", "B or X"), ("Select / Start", "Options / Menu")]
-                + (s.dsOn ? [("X / Y (DS games)", "X / Y")] : []) + [("L / R", "LB / RB"), ("D-pad", "D-pad or left stick")])),
+                + (s.dsBeta ? [("X / Y (DS games)", "X / Y")] : []) + [("L / R", "LB / RB"), ("D-pad", "D-pad or left stick")])),
             SSection("While playing", keys([("Fast-forward (hold)", "RT"), ("Rewind (hold)", "LT"), ("Menu", "R3 or Select+Start")])),
             SSection("In menus", keys([("Move / press", "D-pad / A"), ("Back", "B"), ("Game options", "Y"),
                                        ("Resume the game", "Start"), ("Filter / sort", "LB RB / LT RT")])),
@@ -366,7 +374,7 @@ private struct PaneContent: View {
     private var keyboard: [SSection] {
         let presets: [Keyboard.Preset] = [.default, .homerow, .custom]
         let preset = Binding(get: { kb.preset }, set: { kb.setPreset($0) })
-        let n = s.dsOn ? Keyboard.inputNames.count : 10
+        let n = s.dsBeta ? Keyboard.inputNames.count : 10
         let bindings: [SRow] = (0..<n).map { i in
             .custom("key:\(i)", KeyBindingRow(index: i))
         }
@@ -374,7 +382,7 @@ private struct PaneContent: View {
             ("Pause / Resume", "Space"), ("Fast-forward (hold)", "Tab"), ("2× speed", "Shift+Tab"), ("Slow motion", "Shift+`"),
             ("Rewind (hold)", "`"), ("Step one frame", "."), ("Mute", "M"), ("Show inputs on screen", "I"),
             ("Save state", "F5"), ("Load state", "F8"), ("Screenshot", "F9"), ("Menu", "Escape"),
-        ] + (s.dsOn ? [("DS: next screen layout", "V"), ("DS: swap the screens", "B"), ("DS: turn the screens", "O"),
+        ] + (s.dsBeta ? [("DS: next screen layout", "V"), ("DS: swap the screens", "B"), ("DS: turn the screens", "O"),
                        ("DS: close / open the lid", "N"), ("DS: blow (hold)", "H")] : [])
         return [
             SSection(id: "preset", [.segmented("Preset", ["Default", "Home-row", "Custom"], index(presets, preset))]),
@@ -534,12 +542,23 @@ private struct PaneContent: View {
 
     // MARK: General
 
+    /// On at once, whatever the prompt is answered; it asks one time only.
+    private var dsBeta: Binding<Bool> {
+        Binding(get: { s.dsBeta }, set: { on in
+            s.dsBeta = on
+            let asked = "dsBetaAsked"
+            guard on, !unlocked, !UserDefaults.standard.bool(forKey: asked) else { return }
+            UserDefaults.standard.set(true, forKey: asked)
+            dsAsk = true
+        })
+    }
+
     private var general: [SSection] {
-        let advanced: [SRow] = unlocked
-            ? [.nav("Save webhook", value: s.saveWebhook.isEmpty ? "Off" : "On", to: .webhook),
-               .toggle("DS beta", $s.dsBeta, badge: .highlyExperimental)]
-            : [.nav("Save webhook", locked: .advanced, to: .webhook),
-               .toggle("DS beta", .constant(false), badge: .highlyExperimental, locked: .advanced)]
+        let advanced: [SRow] = [
+            unlocked ? .nav("Save webhook", value: s.saveWebhook.isEmpty ? "Off" : "On", to: .webhook)
+                : .nav("Save webhook", locked: .advanced, to: .webhook),
+            .toggle("DS beta", dsBeta, badge: .highlyExperimental),
+        ]
         return [
             SSection("Advanced", advanced),
             SSection("About", [.custom("version", VersionRow()), .nav("Privacy", to: .privacy),

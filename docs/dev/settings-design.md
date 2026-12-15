@@ -44,9 +44,10 @@ Direction is Joystick.
   need a description → check list.
 - Paid things are shown in place, locked: the lock takes the place of the switch or the arrow. Never hidden, never a banner inside a pane. The only
   upsell surfaces are the banner at the top of Settings and the locked item itself.
-- Free baseline: Night theme and the Night Flyer icon. Advanced features (Save webhook, DS
-  support) are Supporter too: locked rows in General, and the Nintendo DS row appears only once
-  DS beta is on. No light theme or appearance matching for
+- Free baseline: Night theme and the Night Flyer icon. Save webhook is
+  Supporter too, a locked row in General. DS beta is free and never sold: the first time a
+  non-Supporter turns it on it goes on, and an alert says what it is and offers the Supporter
+  sheet. The Nintendo DS row appears only once DS beta is on. No light theme or appearance matching for
   free users.
 - Switches and checks use the theme accent. Icon tiles have fixed hues on every theme.
 - Navigation: Settings has a large title and Close; panes an inline title and Back. From 700 pt
@@ -126,7 +127,7 @@ rows, Haptic feedback and Picture held upright. Play in Silent Mode shows on iOS
 | Game Boy Advance | BIOS: file, Play BIOS intro · BIOS calls: Built-in / Your BIOS / Your BIOS for startup only (check) |
 | Nintendo DS | Screens: Layout (menu), Bottom screen first, Gap (menu), Turn (menu), Hide the top bar (phone) · 3D: Resolution (seg), Drawn by (menu) · BIOS and firmware: three files |
 | Google Drive | account (email, last sync), Sync Now · Sign Out, Sign Out Everywhere (destructive) |
-| General | Advanced (Supporter): Save webhook ›, DS beta (Highly experimental) · About: Version, Privacy ›, Acknowledgements › · Reset All Settings (destructive) |
+| General | Advanced: Save webhook › (Supporter), DS beta (Highly experimental) · About: Version, Privacy ›, Acknowledgements › · Reset All Settings (destructive) |
 
 ## Tokens
 

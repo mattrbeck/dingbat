@@ -100,8 +100,7 @@ final class Settings: ObservableObject {
     @Published var dsBeta: Bool { didSet { d.set(dsBeta, forKey: Self.dsBetaKey); dsBetaChanged(was: oldValue) } }
     static let dsBetaKey = "dsBeta"
     /// For code off the main actor (the library's file scans).
-    static var dsBetaOn: Bool { UserDefaults.standard.bool(forKey: dsBetaKey) && Supporter.storedUnlocked }
-    var dsOn: Bool { dsBeta && Supporter.storedUnlocked }
+    static var dsBetaOn: Bool { UserDefaults.standard.bool(forKey: dsBetaKey) }
     @Published var saveWebhook: String {
         didSet {
             d.set(saveWebhook, forKey: "save-hook")
@@ -133,7 +132,6 @@ final class Settings: ObservableObject {
     func supporterChanged() {
         objectWillChange.send()
         applyVideo()
-        RomLibrary.shared.refresh()
     }
 
     func refreshSystemAppearance() {

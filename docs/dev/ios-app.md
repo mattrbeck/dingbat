@@ -269,7 +269,7 @@ free. The web has no locks.
 | What | Where |
 |---|---|
 | StoreKit 2: products, buy, refresh from `currentEntitlements` (a refund revokes), Restore (`AppStore.sync`); the answer cached in `supporter.unlocked` so the unlock shows at launch | `Supporter` |
-| The extras, locked in place and falling back to the free choice (the pick is kept): every theme but Night, the separate light-mode theme, alternate and holiday app icons, the Custom GB palette, hq4x / xBR, Save webhook, DS beta | `Settings.effectiveTheme` / `effectiveFilter` / `effectivePaletteMode` / `dsOn`, `GameSession` (webhook), `AppIconManager.allowed` |
+| The extras, locked in place and falling back to the free choice (the pick is kept): every theme but Night, the separate light-mode theme, alternate and holiday app icons, the Custom GB palette, hq4x / xBR, Save webhook | `Settings.effectiveTheme` / `effectiveFilter` / `effectivePaletteMode`, `GameSession` (webhook), `AppIconManager.allowed` |
 | The sheet: crowned bat, six cards (shorter on a short phone, their art scaled to its room, so the caption and the page dots stay above the price bar), price picker, buy; the thank-you view; opened from the Settings banner and from each locked row on its own card | `SupporterView`, `Supporter.open(_:)` |
 | The crown on the link cable's transfer scene: your bat if you support, your friend's if the hello says they do (capabilities bit 1; every client reads only bit 0 for sync checks) | `NetLink.peerCrown`, `LinkCableView`; web `netSetFriendCrown` |
 | App icons: 17 alternates (classic + holiday windows, holidays off by default) | `AppIcons.swift`, `tools/logo_flap/alt_icons.py`, `crown.py` |
@@ -296,7 +296,7 @@ running game being a DS game (`GameSession.isNDS`, the web's
 body.nds-mode): Game Boy and GBA games keep every layout, control and
 menu exactly as before. DS games load only with Settings › General ›
 Advanced › DS beta on (`Settings.dsBeta`, off by default; docs/nds/beta.md),
-a Supporter extra (`Settings.dsOn`): off, `.nds` is refused, DS games leave
+free to everyone: off, `.nds` is refused, DS games leave
 the library and nothing of the DS shows in Settings.
 
 | Web | iOS |

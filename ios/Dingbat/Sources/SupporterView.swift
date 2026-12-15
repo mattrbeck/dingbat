@@ -336,7 +336,7 @@ private struct Perk {
         Perk(perk: .crown, title: "A crown for your bat", desc: "Your friend sees it over the link cable."),
         Perk(perk: .palette, title: "Your own Game Boy colors", desc: "Pick all four shades of a custom palette."),
         Perk(perk: .filters, title: "Smooth filters", desc: "hq4x and xBR round off the pixel steps."),
-        Perk(perk: .advanced, title: "Advanced features", desc: "DS beta and the save webhook."),
+        Perk(perk: .advanced, title: "Save webhook", desc: "Every new save, sent to an address of yours."),
     ]
 }
 
@@ -475,15 +475,6 @@ private struct AdvancedArt: View {
     @Environment(\.palette) private var palette
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("DS beta").font(.system(size: 15))
-                BadgeView(badge: .highlyExperimental)
-                Spacer(minLength: 0)
-                Capsule().fill(palette.accent).frame(width: 44, height: 27)
-                    .overlay(Circle().fill(.white).padding(2), alignment: .trailing)
-            }
-            .padding(.horizontal, 14).frame(height: 52)
-            Rectangle().fill(palette.border).frame(height: 0.5).padding(.leading, 14)
             HStack {
                 Text("Save webhook").font(.system(size: 15))
                 Spacer()
