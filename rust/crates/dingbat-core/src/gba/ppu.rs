@@ -42,6 +42,9 @@ impl Gba {
             result.bgvofs[i] = BGOFS::default();
         }
         for i in 0..2 {
+            // PA/PD 1.0, PB/PC 0: GBATEK gives no reset value, but the BIOS writes
+            // this identity at boot and a game that never writes them inherits it
+            // (Doom, mode 4).
             result.bgaff[i][0] = BGAFF(0x100u16);
             result.bgaff[i][1] = BGAFF::default();
             result.bgaff[i][2] = BGAFF::default();
@@ -76,9 +79,19 @@ impl Gba {
         core::mem::take(&mut self.ppu)
     }
 
+    /// Video phase at ROM entry when the BIOS boot is skipped: a full LLE boot
+    /// hands over after 270 frames, on line 126, 841 cycles in. Starting at line
+    /// 0 shifts RNG seeds taken from timer phase (Yu-Gi-Oh! WCT 2004's starter
+    /// deck).
     pub fn skip_boot_phase(&mut self) {
         const ENTRY_LINE: u16 = 126;
+        // The BIOS enters with the first two ROM words fetched (charged to its
+        // branch); this path still fetches them, so it starts that much earlier:
+        // N + S 32-bit ROM read at boot WAITCNT 0.
         const PIPELINE_REFILL: isize = 14;
+        // 841: the LLE boot's first ROM instruction; bracketed by alyosha
+        // DMA_pause_timing_end_1 (fails at 839) and Internal_Cycle_DMA_IRQ_Br_pre
+        // (fails at 842).
         const ENTRY_LINE_POS: isize = 841 - PIPELINE_REFILL;
         self.scheduler.clear(EventType::PpuStartHBlank);
         self.ppu.vcount = ENTRY_LINE;
@@ -87,6 +100,10 @@ impl Gba {
     }
 }
 
+// Forced blank cleared on line L: BG layers and palette fetch nothing for the
+// rest of L and all of L+1 and L+2, and fetch again from L+3, wherever in the
+// line the clear lands and across the frame wrap. AGB SP, payloads/c2fb.s (four
+// text BGs, mode 0): measured as contention only; the held lines draw as before.
 pub const FB_EXIT_HOLD_LINES: u8 = 3u8;
 
 impl Gba {
@@ -104,6 +121,9 @@ impl Gba {
     }
 }
 
+// Cycles into a line at which the BG enable delay samples DISPCNT (see
+// `bg_enable_hist`). The mGBA suite's "Layer toggle 2" brackets it to 30..39
+// under this core's CPU timing; 34 is the middle, unmeasured on hardware.
 pub const BG_ENABLE_LATCH_CYCLE: isize = 34;
 
 impl Gba {
@@ -162,15 +182,33 @@ impl Gba {
     }
 }
 
+// The H-blank flag rises 47 cycles after drawing ends, at 1007, not GBATEK's
+// 1006 (AGB SP, payloads/breakram.s; docs/dev/gbatek-upstream.md 1.9,
+// docs/dev/playtest-bugs.md §25). Seven-cycle polls (payloads/linegeo.s) cannot
+// see it; the mGBA suite's "DMA Prefetch Break" fails at 46.
 knob!(HBLANK_FLAG_DELAY: isize = 47);
 
+// Cycles from a PPU interrupt being raised to the CPU recognising it, one more
+// than the timers' IRQ_SYNC_DELAY. One delay serves all three sources, each
+// raised where the console raises it (AGB SP, payloads/breakram.s and halthb.s):
+// V-blank at the line boundary, V-count match a cycle later (the DISPSTAT match
+// flag lags VCOUNT by VCOUNT_MATCH_DELAY and the interrupt follows the flag),
+// H-blank with the H-blank flag.
 knob!(PPU_IRQ_SYNC_DELAY: isize = 4);
 knob!(VCOUNT_MATCH_DELAY: isize = 1);
 knob!(HBLANK_IRQ_SYNC_DELAY: isize = PPU_IRQ_SYNC_DELAY);
 knob!(LINE_IRQ_SYNC_DELAY: isize = PPU_IRQ_SYNC_DELAY + VCOUNT_MATCH_DELAY);
 knob!(VBLANK_IRQ_SYNC_DELAY: isize = PPU_IRQ_SYNC_DELAY);
 
+// An H-blank DMA is requested off the H-blank flag, not the end of drawing: AGB
+// SP, gbaedge HDMAPHASE (docs/dev/hwprobe-results-agb.md 32) puts its write 48
+// cycles after a request at 960 would; payloads/breakram.s stamps the write at
+// flag + 2 (two lines, two channels).
 knob!(HBLANK_DMA_REQUEST_DELAY: isize = 2);
+// The V-blank DMA's request is two cycles after the V-blank flag (AGB SP,
+// payloads/breakram.s: the write at 1097 from a V-count entry on line 159; +1
+// gives 1096). payloads/hdmamul.s and hdmasweep.s read the V-blank write minus
+// the H-blank write as 227 on the console.
 knob!(VBLANK_DMA_REQUEST_DELAY: isize = 2);
 
 impl Gba {
@@ -186,6 +224,9 @@ impl Gba {
                 }
                 self.bus.sync_bits = self.bus.sync_bits | 2;
                 if REFILL_WINDOW_SPLIT {
+                    // A new window: when a burst has held the bus since the last
+                    // line's request, that request's closing fetch must not close
+                    // this one (payloads/hdmalag.s configuration 29).
                     self.bus.window_closing = false;
                 }
                 self.bus.fetch_page = 0xFFFFFFFFu32;
@@ -220,6 +261,8 @@ impl Gba {
         if self.ppu.vcount < 160 {
             self.scheduler.schedule(HBLANK_DMA_REQUEST_DELAY, EventType::HdmaRequest);
         }
+        // Flag and IRQ are the same signal, so they rise together (mGBA suite
+        // Flip 1).
         if self.ppu.dispstat.hblank_irq_enable() {
             self.interrupts.reg_if.set_hblank(true);
             self.schedule_interrupt_check(HBLANK_IRQ_SYNC_DELAY);
@@ -266,6 +309,10 @@ impl Gba {
             self.draw();
         }
 
+        // Only a flag that rose here reaches the interrupt controller: an
+        // unconditional check would catch a bit another peripheral raised inside
+        // its own IRQ_SYNC_DELAY window (mGBA suite Timer count-up
+        // "0b, 0x000C 1xv 1d 4i").
         if raised_if {
             self.schedule_interrupt_check(irq_delay);
         }
@@ -532,6 +579,12 @@ pub struct ObjGeometry {
     pub h: isize,
 }
 
+/// Screen-space geometry of one OAM entry, shared by the per-line scan, the
+/// candidate-list rebuild and the OBJ contention map. X is 9 bits, Y 8
+/// (GBATEK). `x` is the signed left edge (past 239 it goes negative, same as
+/// mod 512 for widths up to 128); `y` is the raw 8-bit Y (see `obj_row`).
+/// `ow`/`oh` are the texture footprint, `w`/`h` the drawn one (doubled for
+/// affine double-size). Prohibited shape 3 has no footprint.
 #[inline]
 pub fn obj_geometry(s: Sprite) -> ObjGeometry {
     let shape3 = s.obj_shape() == 3;
@@ -551,6 +604,13 @@ pub fn obj_geometry(s: Sprite) -> ObjGeometry {
     ObjGeometry { x, y, ow, oh, w, h }
 }
 
+/// Which row of the drawn box `line` is: the line minus Y in 8 bits; inside
+/// the OBJ exactly when below `g.h`. The wrap puts a 128-tall OBJ at Y>128 on
+/// the top lines, as GBATEK says ("treated as at Y>-128"); the same test also
+/// keeps its first rows on the bottom lines, where GBATEK says "it is then NOT
+/// displayed at the bottom". OPEN: gbaedge page 38 OBJGEOM's photo of a
+/// 128-tall OBJ at Y=130 showed lines 130-159 and nothing at the top; re-shoot
+/// (docs/dev/hwprobe-questions.md). Only that height reaches both ends.
 #[inline]
 pub fn obj_row(g: ObjGeometry, line: isize) -> isize {
     (line - g.y) & 0xFF
@@ -595,6 +655,12 @@ impl Gba {
         }
         let base = 0x10000u32;
         let bitmap_mode = self.ppu.dispcnt.bg_mode() >= 3;
+        // Per-line OBJ cycle budget (GBATEK "LCD OBJ Overview"). A sprite costs
+        // `width` cycles, affine 10 + 2*width over its drawn box; later entries
+        // past the budget do not render, but the one that exhausts it draws fully
+        // (AGB SP, gbaedge page 37 OBJBUDGET, docs/dev/hwprobe-results-agb.md).
+        // Famicom Mini FDS carts park masking sprites at the end of OAM that
+        // hardware has no time to draw.
         let mut obj_cycles: isize = if self.ppu.dispcnt.hblank_interval_free() { 954 } else { 1210 };
         let vc = self.ppu.vcount as isize;
 
@@ -637,6 +703,8 @@ impl Gba {
                         pd = 0x100;
                     }
                     obj_cycles -= if affine { 10 + 2 * width } else { width };
+                    // Shape 3 never gets here (h = 0); kept so the charge precedes
+                    // the skip as on hardware.
                     if orig_width == 0 {
                         break 'one_sprite;
                     }
@@ -686,7 +754,13 @@ impl Gba {
                         }
                         offset += (tex_x >> 3) as u32;
                         let mut pal_idx: u32;
+                        // OBJ character fetches wrap within the 32K of OBJ VRAM
+                        // (AGB SP, gbaedge page 38 OBJGEOM,
+                        // docs/dev/hwprobe-results-agb.md).
                         if bit(sprite.attr0, 13) {
+                            // 8bpp: GBATEK "OBJ Tile Number" says the low bit is
+                            // ignored in 2D mapping only; in 1D an odd name starts
+                            // half a tile in.
                             if !self.ppu.dispcnt.obj_mapping_1d() {
                                 tile_id = tile_id & !1;
                             }
@@ -960,6 +1034,12 @@ pub fn bgr16_pack(v: u64) -> u16 {
 }
 
 impl Gba {
+    /// Colour special effects per 5-bit channel, measured on an AGB SP with
+    /// tests/roms/blendprobe.gba (expected/blendprobe-agb-sp-1.txt; GBATEK omits
+    /// the rounding): alpha min(31, (t*EVA + b*EVB) >> 4), one shift after the
+    /// sum; darken t*(16-EVY) >> 4; brighten t + ((31-t)*EVY >> 4); coefficients
+    /// above 16 act as 16. Truncating each alpha term, or subtracting a truncated
+    /// t*EVY/16, is a step off (docs/dev/hwprobe-questions.md).
     pub fn blend_colors(&self, top_u16: u16, bot_u16: u16, blend_mode: u16) -> u16 {
         match blend_mode {
             0 => top_u16,
@@ -1104,6 +1184,7 @@ impl Gba {
         let evy = core::cmp::min(16, ppu.bldy.evy_coefficient() as u64);
         let brighten = ppu.bldcnt.blend_mode() == 2;
         let white = bgr16_spread(0x7FFFu16);
+        // The measured rounding of both effects, as in blend_colors.
         let shade = |c: u16| -> u16 {
             let s = bgr16_spread(c);
             if brighten {
@@ -1201,6 +1282,12 @@ impl Gba {
             }
         }
 
+        // Colour math needs the top layer to be a BLDCNT 1st target, or a
+        // semi-transparent OBJ pixel (which forces alpha in any mode). That OBJ
+        // blend over a 2nd target works even where the window's colour-effect
+        // bit is clear; everything else needs the bit, so an effects-off span
+        // clears its 1st-target selections (docs/dev/playtest-bugs.md,
+        // "Semi-transparent OBJ under an effects-off window").
         let semi_obj = obj_enable && self.ppu.line_sprite_blend;
         let can_blend = if effects {
             semi_obj || (self.ppu.bldcnt.blend_mode() != 0 && (self.ppu.bldcnt.0 & 0x3Fu16 & appear) != 0)
@@ -1423,9 +1510,17 @@ impl Gba {
     }
 }
 
+// Cycle into the line at which pixel 0 is output. The mGBA suite's "Layer
+// toggle 2" accepts 42..45; 44 keeps the 4-cycle dot grid that ends drawing at
+// 960.
 pub const BG_PIXEL0_CYCLE: isize = 44;
 
 impl Gba {
+    /// A text BG enabled mid-line (and let draw by the enable delay) shows
+    /// nothing left of the pixel being output at the write, and its first tile
+    /// comes out two pixels late: pixels 0-7 show what -2..5 would (mGBA suite
+    /// "Layer toggle 2", lines 65 and 146). Rebuilt from a second whole-line
+    /// pass two pixels to the left.
     pub fn midline_bg_enable(&mut self, b: usize) {
         if !bit(self.ppu.line_bg_enables, b as isize) || bit(self.ppu.line_start_bg_bits, b as isize) {
             return;
@@ -1563,6 +1658,9 @@ impl Gba {
             0x000..=0x001 => read(self.ppu.dispcnt, (io_addr & 1) as usize),
             0x002..=0x003 => 0u8,
             0x004 => {
+                // The V-count match flag is a live compare, VCOUNT_MATCH_DELAY
+                // behind VCOUNT; a write to the setting shows at once
+                // (docs/dev/gbatek-upstream.md 1.9).
                 let mut line = self.ppu.vcount;
                 if (self.scheduler.cycles as i64) - self.ppu.line_start_cycle < VCOUNT_MATCH_DELAY as i64 {
                     line = (line + 227) % 228;
@@ -1612,9 +1710,15 @@ impl Gba {
 
     pub fn write_dispstat(&mut self, io_addr: u32, value: u8) {
         if io_addr == 0x004 {
+            // Writable low-byte bits are 3-5 (the IRQ enables): bits 0-2 are live
+            // flags and bits 6-7 do not latch (gbaedge IOBYTE/IOBYTE2,
+            // docs/dev/hwprobe-results-agb.md).
             let preserved = (self.ppu.dispstat.0 as u8) & 0x07u8;
             write(&mut self.ppu.dispstat, (value & 0x38u8) | preserved, 0);
         } else {
+            // The interrupt is the live compare's rising edge: a write moving the
+            // setting onto the current line raises it; enabling while matching,
+            // or acking IF while matching, does not (AGB SP, payloads/lycwrite.s).
             let was = self.ppu.dispstat.vcount_setting() == self.ppu.vcount;
             write(&mut self.ppu.dispstat, value, 1);
             if !was && self.ppu.dispstat.vcount_setting() == self.ppu.vcount && self.ppu.dispstat.vcounter_irq_enable()
