@@ -1,25 +1,35 @@
 name: Build artifacts
 
-# The three desktop builds, defined once and called by both the per-push
-# Build workflow and Release so the two cannot drift. Every build job uploads
-# an artifact, so any commit's binaries can be pulled from its run page. Each
-# binary is also run on its own OS (.github/scripts/smoke-desktop.sh) before
-# either workflow can publish it.
+# The desktop builds (rust/crates/dingbat-desktop), defined once and called
+# by the Build workflow. Every build job uploads an artifact, so any commit's
+# binaries can be pulled from its run page. Each binary is also run on its
+# own OS (.github/scripts/smoke-desktop.sh). Not published.
+#
+# Built with the `desktop` profile: release, but a panic unwinds, so a core
+# that panics is closed and the app goes on. `static-sdl` links libSDL3.a,
+# `online` libdatachannel (.github/scripts/build-webrtc.sh).
 on:
   workflow_call:
 
+env:
+  # rust.yml's toolchain: bump both together.
+  RUSTUP_TOOLCHAIN: "1.97.1"
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   linux:
-    # ubuntu-22.04, not -latest: it sets the glibc floor (2.34 = Ubuntu 22.04+,
-    # Debian 12+, Fedora 35+); 24.04 would raise it to 2.39.
+    # ubuntu-22.04, not -latest: it sets the glibc floor (2.35 = Ubuntu 22.04+,
+    # Debian 12+, Fedora 36+); 24.04 would raise it to 2.39.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
         with:
-          # Pinned, as test.yml's NIM_VERSION.
-          nim-version: "2.4.2"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          workspaces: rust -> target
+          shared-key: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install SDL 3's build dependencies, OpenGL headers and Xvfb
         # Headers only: SDL loads X11, Wayland, ALSA, PulseAudio, PipeWire
         # and udev at run time, so these just switch its backends on. Xvfb
@@ -31,7 +41,7 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
             libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols \
             libdecor-0-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
-            libdbus-1-dev libibus-1.0-dev libudev-dev \
+            libdbus-1-dev libibus-1.0-dev libudev-dev pkg-config \
             xvfb xauth libgl1-mesa-dri
       - name: Cache the static SDL 3 build
         id: sdl3-cache
@@ -42,24 +52,14 @@ jobs:
           key: sdl3-static-${{ runner.os }}-22.04-3.4.16-nocamera
       - name: Build SDL 3 (static, from source)
         # Ubuntu 22.04 has no SDL 3 package, and a static libSDL3.a means the
-        # release needs none on the player's machine either.
+        # build needs none on the player's machine either.
         if: steps.sdl3-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-sdl3.sh "$HOME/sdl3-prefix"
-      - name: Install SDL 3 where the compiler looks
+      - name: Install SDL 3 where pkg-config looks
         run: |
           sudo cp -R "$HOME/sdl3-prefix/lib/." /usr/local/lib/
           sudo cp -R "$HOME/sdl3-prefix/include/." /usr/local/include/
-      - name: Install dependencies
-        # One at a time from outside the checkout: inside it nimble resolves
-        # the whole project graph and `--depsOnly` fails to solve. Each is
-        # a network fetch, so each is retried.
-        shell: bash
-        run: |
-          set -e
-          cd "$RUNNER_TEMP"
-          for p in "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy; do
-            "$GITHUB_WORKSPACE/.github/scripts/retry.sh" 3 nimble install -y "$p"
-          done
+          pkg-config --static --libs sdl3
       - name: Cache the online-link library
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
@@ -71,8 +71,27 @@ jobs:
       - name: Build the online-link library
         if: steps.webrtc-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-webrtc.sh deps/webrtc
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
       - name: Build
-        run: nim c -d:release -o:dingbat src/dingbat.nim
+        working-directory: rust
+        run: |
+          cargo build --frozen --profile desktop -p dingbat-desktop --features online,static-sdl --bin dingbat
+          cp target/desktop/dingbat ../dingbat
+      - name: Verify the binary needs no SDL and runs on glibc 2.35
+        # A dynamic SDL would work here and fail on every machine without
+        # one; a newer glibc symbol would fail on Ubuntu 22.04.
+        run: |
+          objdump -p dingbat | grep NEEDED
+          if objdump -p dingbat | grep NEEDED | grep -qi sdl; then
+            echo "::error::dingbat links SDL dynamically"; exit 1
+          fi
+          newest=$(objdump -T dingbat | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "newest glibc symbol: $newest"
+          if [ "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" != GLIBC_2.35 ]; then
+            echo "::error::dingbat needs $newest, past the 2.35 floor"; exit 1
+          fi
       - name: Smoke test (Xvfb, Mesa's software OpenGL)
         timeout-minutes: 5
         run: xvfb-run -a -s "-screen 0 1280x1024x24" .github/scripts/smoke-desktop.sh ./dingbat
@@ -87,8 +106,7 @@ jobs:
         # inside it preserves the mode.
         run: |
           mkdir -p dist/linux
-          cp dingbat dist/linux/dingbat
-          cp LICENSE THIRD_PARTY_NOTICES.md dist/linux/
+          cp dingbat LICENSE THIRD_PARTY_NOTICES.md dist/linux/
           tar -C dist/linux -czf dingbat-linux-x64.tar.gz dingbat LICENSE THIRD_PARTY_NOTICES.md
       - uses: actions/upload-artifact@v4
         with:
@@ -97,51 +115,38 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # Native build with -d:macdist, which statically links SDL3 so the .app has
-    # no Homebrew dependency, then bundled into a .app inside a .dmg.
+    # Static SDL 3, so the .app has no Homebrew dependency, bundled into a
+    # .app inside a .dmg.
     runs-on: macos-15
+    env:
+      # The .app's LSMinimumSystemVersion (make-macos-app.sh), for SDL too.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
-      # Every fetch below is retried.
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+          shared-key: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: pkg-config
+        run: command -v pkg-config || .github/scripts/retry.sh 3 brew install pkgconf
       - name: Cache the static SDL 3 build
         id: sdl3-cache
         uses: actions/cache@v4
         with:
           path: ~/sdl3-prefix
           # Keyed on build-sdl3.sh's version: bump both together.
-          key: sdl3-static-${{ runner.os }}-${{ runner.arch }}-3.4.16-nocamera
+          key: sdl3-static-${{ runner.os }}-${{ runner.arch }}-3.4.16-nocamera-macos11
       - name: Build SDL 3 (static, from source)
-        # Not `brew install sdl3`: it ships dylibs only, and -d:macdist links
-        # /opt/homebrew/lib/libSDL3.a explicitly. Installed under /opt/homebrew
-        # because that is where nim.cfg looks.
+        # Not `brew install sdl3`: it ships dylibs only.
         if: steps.sdl3-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-sdl3.sh "$HOME/sdl3-prefix"
-      - name: Install SDL 3 where nim.cfg looks
+      - name: SDL 3 through pkg-config
         run: |
-          set -e
-          cp -R "$HOME/sdl3-prefix/lib/." /opt/homebrew/lib/
-          cp -R "$HOME/sdl3-prefix/include/." /opt/homebrew/include/
-          test -f /opt/homebrew/lib/libSDL3.a
-          test -f /opt/homebrew/include/SDL3/SDL.h
-      - name: Install Nim
-        env:
-          # Pinned, as test.yml's NIM_VERSION.
-          CHOOSENIM_CHOOSE_VERSION: "2.4.2"
-        run: |
-          set -eo pipefail
-          .github/scripts/retry.sh 3 bash -c \
-            'curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 \
-               https://nim-lang.org/choosenim/init.sh | sh -s -- -y'
-          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
-      - name: Install dependencies
-        # See the Linux job: one at a time, from outside the checkout.
-        shell: bash
-        run: |
-          set -e
-          cd "$RUNNER_TEMP"
-          for p in "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy; do
-            "$GITHUB_WORKSPACE/.github/scripts/retry.sh" 3 nimble install -y "$p"
-          done
+          echo "PKG_CONFIG_PATH=$HOME/sdl3-prefix/lib/pkgconfig" >> "$GITHUB_ENV"
+          PKG_CONFIG_PATH="$HOME/sdl3-prefix/lib/pkgconfig" pkg-config --static --libs sdl3
       - name: Cache the online-link library
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
@@ -149,20 +154,27 @@ jobs:
         uses: actions/cache@v4
         with:
           path: deps/webrtc
-          key: webrtc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
+          key: webrtc-${{ runner.os }}-${{ runner.arch }}-macos11-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
       - name: Build the online-link library
         if: steps.webrtc-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-webrtc.sh deps/webrtc
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
       - name: Build (self-contained)
-        run: nim c -d:release -d:macdist -o:dingbat_dist src/dingbat.nim
+        working-directory: rust
+        run: |
+          cargo build --frozen --profile desktop -p dingbat-desktop --features online,static-sdl --bin dingbat
+          cp target/desktop/dingbat ../dingbat_dist
       - name: Verify no Homebrew dependency
         # If SDL slipped back to a dynamic link the .dmg would work on this
         # runner and fail on every machine without Homebrew.
         run: |
-          if otool -L dingbat_dist | tail -n +2 | grep -qiE '/opt/homebrew|libSDL'; then
-            echo "::error::binary still links a non-system dylib — not self-contained"
-            otool -L dingbat_dist; exit 1
+          otool -L dingbat_dist
+          if otool -L dingbat_dist | tail -n +2 | grep -qiE '/opt/homebrew|/usr/local|libSDL'; then
+            echo "::error::binary still links a non-system dylib — not self-contained"; exit 1
           fi
+          otool -l dingbat_dist | grep -A3 LC_BUILD_VERSION
       - name: Smoke test
         timeout-minutes: 5
         run: .github/scripts/smoke-desktop.sh ./dingbat_dist
@@ -189,26 +201,36 @@ jobs:
           if-no-files-found: error
 
   windows:
-    # Cross-compiled from Linux with mingw-w64 (static SDL3, single .exe), so
-    # this needs no Windows runner. Natively on the runner rather than via
-    # tools/docker/windows-cross: that image's base comes from Docker Hub, whose
-    # anonymous pulls from runner IPs fail with 429/504 for hours at a time.
-    # Same toolchain and steps as the image, which stays for local builds.
-    # Off for now (desktop builds are no longer published); the image is
-    # still on Nim 2.2.6 until nimlang/nim has a 2.4.2 tag.
-    if: false
+    # Cross-compiled from Linux with mingw-w64 (static SDL 3 and C++ runtime,
+    # a single .exe), so the build needs no Windows runner. Natively on the
+    # runner rather than via tools/docker/windows-cross: that image's base
+    # comes from Docker Hub, whose anonymous pulls from runner IPs fail with
+    # 429/504 for hours at a time. Same toolchain and steps as the image,
+    # which stays for local builds. Started by hand (`gh workflow run Build`):
+    # the fat-LTO build is long for every push.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+      # pkg-config-rs looks at nothing when cross-compiling without this
+      PKG_CONFIG_ALLOW_CROSS: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
         with:
-          # Pinned, as test.yml's NIM_VERSION.
-          nim-version: "2.4.2"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          workspaces: rust -> target
+          shared-key: desktop-mingw
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install mingw-w64
         run: |
           sudo apt-get -o Acquire::Retries=5 update
-          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends mingw-w64
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends mingw-w64 pkg-config
+          # The posix thread model, as the Dockerfile picks: build.rs links its
+          # winpthread statically
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
       - name: Cache the static SDL 3 build
         id: sdl3-cache
         uses: actions/cache@v4
@@ -216,28 +238,16 @@ jobs:
           path: ~/sdl3-mingw
           # Keyed on build-sdl3.sh's version: bump both together.
           key: sdl3-static-mingw64-3.4.16-nocamera
-      - name: Build SDL 3 for the mingw sysroot (static, from source)
+      - name: Build SDL 3 for mingw (static, from source)
         # SDL 3's mingw devel package has the DLL and its import lib only.
         # The Dockerfile builds it the same way.
         if: steps.sdl3-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-sdl3.sh "$HOME/sdl3-mingw" --mingw
-      - name: Install SDL 3 into the mingw sysroot
-        # nim.cfg's mingw section reads /usr/x86_64-w64-mingw32/{include,lib}.
+      - name: SDL 3 through pkg-config
+        # SDL's own .pc and none of the host's
         run: |
-          set -e
-          sudo cp -r "$HOME/sdl3-mingw/include/." /usr/x86_64-w64-mingw32/include/
-          sudo cp -r "$HOME/sdl3-mingw/lib/." /usr/x86_64-w64-mingw32/lib/
-          test -f /usr/x86_64-w64-mingw32/lib/libSDL3.a
-          test -f /usr/x86_64-w64-mingw32/include/SDL3/SDL.h
-      - name: Install dependencies
-        # See the Linux job: one at a time, from outside the checkout.
-        shell: bash
-        run: |
-          set -e
-          cd "$RUNNER_TEMP"
-          for p in "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy; do
-            "$GITHUB_WORKSPACE/.github/scripts/retry.sh" 3 nimble install -y "$p"
-          done
+          echo "PKG_CONFIG_LIBDIR=$HOME/sdl3-mingw/lib/pkgconfig" >> "$GITHUB_ENV"
+          PKG_CONFIG_LIBDIR="$HOME/sdl3-mingw/lib/pkgconfig" pkg-config --static --libs sdl3
       - name: Cache the online-link library
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
@@ -245,28 +255,29 @@ jobs:
         uses: actions/cache@v4
         with:
           path: deps/webrtc
-          key: webrtc-mingw64-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
+          key: webrtc-mingw64-posix-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
       - name: Build the online-link library
         if: steps.webrtc-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-webrtc.sh deps/webrtc --mingw
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
       - name: Build dingbat.exe
-        # build.sh's own nimble step is the image's; the deps are in already.
-        env:
-          DINGBAT_DEPS_INSTALLED: "1"
         run: ./tools/docker/windows-cross/build.sh
       - name: Verify dingbat.exe ships alone
         # Only Windows' own DLLs: an SDL3 or mingw runtime DLL import would
         # work here and fail on a player's machine.
         run: |
+          x86_64-w64-mingw32-objdump -p dist/windows/dingbat.exe | grep 'DLL Name'
           if x86_64-w64-mingw32-objdump -p dist/windows/dingbat.exe | grep 'DLL Name' \
                | grep -qiE 'sdl|libwinpthread|libgcc|libstdc'; then
-            echo "::error::dingbat.exe imports a DLL that does not ship with Windows"
-            x86_64-w64-mingw32-objdump -p dist/windows/dingbat.exe | grep 'DLL Name'; exit 1
+            echo "::error::dingbat.exe imports a DLL that does not ship with Windows"; exit 1
           fi
+          x86_64-w64-mingw32-objdump -p dist/windows/dingbat.exe | grep -i subsystem
       - uses: actions/upload-artifact@v4
         with:
           name: dingbat-windows-x64
-          path: dist/windows/dingbat.exe
+          path: dist/windows
           if-no-files-found: error
 
   windows-smoke:
@@ -274,7 +285,6 @@ jobs:
     # beyond 1.1 without a GPU driver: Mesa's llvmpipe opengl32.dll beside
     # the exe stands in for one (the exe ships alone; this is the runner's).
     needs: windows
-    if: false
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

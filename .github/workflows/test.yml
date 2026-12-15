@@ -83,18 +83,6 @@ jobs:
           path: .nimcache-tests
           key: nimcache-tests-${{ runner.os }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('src/**/*.nim', 'src/**/*.c', 'src/**/*.h', 'tests/**/*.nim', 'nim.cfg', '.github/scripts/build-tests.sh') }}
           restore-keys: nimcache-tests-${{ runner.os }}-nim${{ env.NIM_VERSION }}-
-      - name: Cache the online-link library
-        # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
-        # on the script, which pins both versions.
-        id: webrtc-cache
-        if: runner.os == 'Linux'
-        uses: actions/cache@v4
-        with:
-          path: deps/webrtc
-          key: webrtc-${{ runner.os }}-latest-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
-      - name: Build the online-link library
-        if: runner.os == 'Linux' && steps.webrtc-cache.outputs.cache-hit != 'true'
-        run: .github/scripts/build-webrtc.sh deps/webrtc
       - name: Build test binaries (in parallel)
         # Independent `nim c` runs in parallel; the steps below only run
         # what this built. Flag rationale lives in the script.
@@ -239,13 +227,6 @@ jobs:
         # state keep the high banks. Synthetic ROMs.
         shell: bash
         run: ./dingbat_mbc3_test
-      - name: Desktop Link Cable over loopback sockets
-        # frontend/link_cable.nim + gba/netlink.nim against a scripted peer: a
-        # bad frame, a paused peer, a lost peer mid-exchange, a GB core or a
-        # moved ROM at handshake, wall-time retries, re-pairing after a
-        # session. Localhost ports 47930-47941.
-        shell: bash
-        run: ./dingbat_desktop_netlink_test
       - name: GB rollback with buttons changing every frame
         # gb/rollback.nim: two peers at uneven latencies agree with each other
         # and a straight run (checkpoints keep each joypad's held keys).
@@ -262,70 +243,12 @@ jobs:
         # same bytes as zippy on real streams, the same refusals on damage.
         shell: bash
         run: ./dingbat_inflate_bound_test
-      - name: Desktop online link (two links, local signaling server)
-        # frontend/online_link.nim over real WebRTC data channels: pairing,
-        # both sides' rollback cores bit-identical, attachtest.gba's rounds
-        # through them, a cross-game ROM transfer, a dropped connection
-        # resuming, Disconnect, a GB pair. Linux only: the Windows runner
-        # has no libdatachannel build (the Windows app links it cross-built).
-        if: runner.os == 'Linux'
-        shell: bash
-        run: ./dingbat_desktop_online_link_test
       - name: GBA cartridge RTC and battery-save RTC trailer
         # S-3511A protocol writes/reads/strobes, datasheet data validation, the
         # FlashGBX/mGBA 16-byte trailer (real reference bytes), EEPROM sizing,
         # save-state migration. Synthetic ROMs plus the committed corpus.
         shell: bash
         run: ./dingbat_gbartc_test
-      - name: Desktop held input and key routing
-        # Keyboard, pads and sticks merged into one held set; a release is
-        # applied before ImGui, a binding capture or Cmd/Ctrl can take it;
-        # shortcuts fire on the press; trigger fast forward; unbindable keys.
-        # The Lean model's (RunInput) traces. No ROMs.
-        shell: bash
-        run: ./dingbat_desktop_input_test
-      - name: Desktop settings file
-        # load(save(cfg)) = cfg for every stored setting (keypad keys
-        # included); two windows' saves merge; a damaged file is moved
-        # aside; an unwritable folder never raises; CLI BIOS options are
-        # not saved; real BIOS / intro without a file fall back to HLE.
-        shell: bash
-        run: ./dingbat_desktop_settings_test
-      - name: Desktop save files (battery, save states, cheats)
-        # A battery write that fails keeps the game running and tells the
-        # player once per run of failures; a battery or save-state write cut
-        # short (RLIMIT_FSIZE, Linux only) leaves the previous file whole;
-        # same-named games keep their own save-state slots, and an older
-        # build's slot file is read only for its own game. Synthetic ROMs in
-        # a temp folder.
-        shell: bash
-        run: ./dingbat_desktop_persist_test
-      - name: Desktop game lifecycle (load_rom's headless half)
-        # A file that is not a ROM is refused with the running game kept; a
-        # GBA battery is written on a switch/quit (and a failed write is
-        # reported, not raised); a zip has one cache folder however its path
-        # is spelled; an extensionless ROM's .sav sits beside it. Synthetic
-        # ROMs.
-        shell: bash
-        run: ./dingbat_desktop_lifecycle_test
-      - name: Desktop DS beta
-        # Off (the default): a .nds is no ROM to the dialog, a drop or a zip,
-        # the DS's X/Y bindings hold nothing, and the settings file is the
-        # one a build without the setting writes. On: the settings round
-        # trip, .nds opens. The DS game checks need a homebrew ROM that is
-        # never in the repo, so they skip here.
-        shell: bash
-        run: ./dingbat_desktop_nds_test
-      - name: Desktop modal notices (Dear ImGui, headless)
-        # notice.nim in a real ImGui context with no window: Return, keypad
-        # Enter and Escape close a notice as OK does; the press it appears
-        # on, or the one that closed the notice before it, does not; a held
-        # key closes one; the keyboard is ImGui's while one is up. Every UI
-        # string's characters are in ImGui's built-in font. Skipped
-        # only where imguin could not be installed (install-test-deps.sh).
-        if: env.DINGBAT_NO_IMGUIN != '1'
-        shell: bash
-        run: ./dingbat_desktop_modal_test
       - name: Clip-capture replay determinism
         # Replays a range from the anchor+input log and asserts every frame's
         # serialized state matches the live run; two negative controls must
@@ -511,21 +434,28 @@ jobs:
             tests/results_singlestep.md
 
   desktop-gui:
-    # tests/desktop_gui_test.sh: the real desktop app (-d:gui_driver), its
-    # SDL 3 event loop driven in a hidden, muted window under Xvfb - keys as
-    # SDL 3 reports them under Shift and Caps Lock, a virtual SDL gamepad
-    # plugged in and out mid-press, a generated MBC5 rumble cart buzzing it.
-    # (Its AppKit fullscreen part is macOS-only.) A job of its own, ~2 min
-    # beside the test matrix's 7-12, so it adds no wall time. ubuntu-22.04,
-    # as the Linux release build, whose cached static SDL 3 it links.
+    # tests/desktop_gui_test.sh: the real desktop app (rust/crates/dingbat-desktop,
+    # feature gui_driver), its SDL 3 event loop driven in a hidden, muted
+    # window under Xvfb - keys as SDL 3 reports them under Shift and Caps
+    # Lock, a virtual SDL gamepad plugged in and out mid-press, a generated
+    # MBC5 rumble cart buzzing it. (Its AppKit fullscreen part is
+    # macOS-only.) Then tests/desktop_online_e2e.sh. ubuntu-22.04, as the
+    # Linux build, whose cached static SDL 3 it links.
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      # rust.yml's toolchain
+      RUSTUP_TOOLCHAIN: "1.97.1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
         with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          workspaces: rust -> target
+          shared-key: desktop-gui
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache the static SDL 3 build
         id: sdl3-cache
         uses: actions/cache@v4
@@ -555,17 +485,7 @@ jobs:
           sudo cp -R "$HOME/sdl3-prefix/include/." /usr/local/include/
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-            libgl1-mesa-dev xvfb xauth libgl1-mesa-dri
-      - name: Install dependencies
-        # As build-artifacts.yml: one at a time from outside the checkout,
-        # each retried.
-        shell: bash
-        run: |
-          set -e
-          cd "$RUNNER_TEMP"
-          for p in "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy; do
-            "$GITHUB_WORKSPACE/.github/scripts/retry.sh" 3 nimble install -y "$p"
-          done
+            libgl1-mesa-dev xvfb xauth libgl1-mesa-dri pkg-config
       - name: Cache the online-link library
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
@@ -577,26 +497,20 @@ jobs:
       - name: Build the online-link library
         if: steps.webrtc-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-webrtc.sh deps/webrtc
-      - name: Restore the GUI build's nimcache
-        # main's latest, as the test job's.
-        id: nimcache
-        uses: actions/cache/restore@v4
-        with:
-          path: .nimcache-gui
-          key: nimcache-gui-${{ runner.os }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('src/**/*.nim', 'src/**/*.c', 'src/**/*.h', 'nim.cfg') }}
-          restore-keys: nimcache-gui-${{ runner.os }}-nim${{ env.NIM_VERSION }}-
-      - name: Build (-d:gui_driver)
-        run: nim c -d:release -d:gui_driver --hints:off --nimcache:.nimcache-gui -o:dingbat_gui_test src/dingbat.nim
-      - name: Save the nimcache for the next run
-        if: github.ref == 'refs/heads/main' && steps.nimcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .nimcache-gui
-          key: nimcache-gui-${{ runner.os }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('src/**/*.nim', 'src/**/*.c', 'src/**/*.h', 'nim.cfg') }}
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
+      - name: Build (gui_driver) and the online peer
+        # testrel: release code without the release profile's long LTO link.
+        working-directory: rust
+        run: |
+          set -e
+          cargo build --frozen --profile testrel -p dingbat-desktop --features gui_driver,online,static-sdl --bin dingbat
+          cargo build --frozen --profile testrel -p dingbat-desktop --no-default-features --features test_harness,online --bin online_peer
       - name: Desktop app driven through SDL 3 (Xvfb)
         timeout-minutes: 5
         env:
-          DINGBAT_GUI_BIN: ${{ github.workspace }}/dingbat_gui_test
+          DINGBAT_GUI_BIN: ${{ github.workspace }}/rust/target/testrel/dingbat
           # A runner has no sound device; the dummy driver still paces.
           SDL_AUDIO_DRIVER: dummy
         run: xvfb-run -a -s "-screen 0 1280x1024x24" tests/desktop_gui_test.sh
@@ -605,31 +519,39 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Desktop app linked online (Xvfb)
         # tests/desktop_online_e2e.sh: the app started with --online pairs
-        # with tests/online_peer.nim through a local signaling server; both
+        # with the online peer through a local signaling server; both
         # sides' cores must agree at frame 900.
         timeout-minutes: 5
         env:
-          DINGBAT_GUI_BIN: ${{ github.workspace }}/dingbat_gui_test
+          DINGBAT_GUI_BIN: ${{ github.workspace }}/rust/target/testrel/dingbat
+          ONLINE_PEER_BIN: ${{ github.workspace }}/rust/target/testrel/online_peer
           SDL_AUDIO_DRIVER: dummy
         run: xvfb-run -a -s "-screen 0 1280x1024x24" tests/desktop_online_e2e.sh
 
   desktop-web-link:
     # web/e2e/link-native.e2e.mjs: a browser (the wasm build) and the
-    # desktop's online link (tests/online_peer.nim, native) linked through a
-    # local signaling server, each side running both players' cores: both
-    # must hold byte-identical states, GBA either side hosting, GB, and a
-    # cross-game pair; the sync checks' fingerprints agree across the two,
-    # and a copy set back on either side is caught and re-synced. Then two
-    # browsers' sync checks (e2e/link-sync.e2e.mjs, ~50 s).
+    # desktop's online link (online_peer, the Rust desktop crate's headless
+    # player) linked through a local signaling server, each side running
+    # both players' cores: both must hold byte-identical states, GBA either
+    # side hosting, GB, and a cross-game pair; the sync checks'
+    # fingerprints agree across the two, and a copy set back on either side
+    # is caught and re-synced. Then two browsers' sync checks
+    # (e2e/link-sync.e2e.mjs, ~50 s).
     needs: wasm
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: "1.97.1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - uses: Swatinem/rust-cache@v2
         with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          workspaces: rust -> target
+          shared-key: online-peer
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -648,11 +570,12 @@ jobs:
       - name: Build the online-link library
         if: steps.webrtc-cache.outputs.cache-hit != 'true'
         run: .github/scripts/build-webrtc.sh deps/webrtc
-      - name: Install dependencies
-        shell: bash
-        run: .github/scripts/install-test-deps.sh
+      - name: Fetch crates
+        working-directory: rust
+        run: ../.github/scripts/retry.sh 3 cargo fetch --locked
       - name: Build the native player
-        run: nim c -d:release -d:test_harness --hints:off --path:src -o:online_peer tests/online_peer.nim
+        working-directory: rust
+        run: cargo build --frozen --profile testrel -p dingbat-desktop --no-default-features --features test_harness,online --bin online_peer
       - name: Cache Playwright's browsers
         uses: actions/cache@v4
         with:
@@ -667,7 +590,7 @@ jobs:
       - name: Browser and desktop linked online
         working-directory: web
         env:
-          ONLINE_PEER_BIN: ${{ github.workspace }}/online_peer
+          ONLINE_PEER_BIN: ${{ github.workspace }}/rust/target/testrel/online_peer
         run: node --test --test-concurrency=1 e2e/link-native.e2e.mjs e2e/link-sync.e2e.mjs
 
   web-link:

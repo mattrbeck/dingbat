@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Bundle the self-contained dingbat binary into a distributable .app and .dmg.
 # Requires macOS tools: plutil, hdiutil (both built in). The binary must
-# already be a -d:macdist build (static SDL3, no Homebrew dependency).
+# already be a static-sdl build (`cargo build --profile desktop --features
+# online,static-sdl`: no Homebrew dependency).
 #
 # Usage: .github/scripts/make-macos-app.sh <binary> <version> <out_dir>
 set -euo pipefail

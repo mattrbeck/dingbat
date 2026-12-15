@@ -7,8 +7,8 @@
 #   .github/scripts/build-sdl3.sh PREFIX            native
 #   .github/scripts/build-sdl3.sh PREFIX --mingw    Windows x64, mingw-w64
 #
-# SDL3_VERSION picks the release (default: the sdl3 package's, see
-# dingbat.nimble). Any further arguments go to cmake. The camera subsystem is
+# SDL3_VERSION picks the release (default below; the cache keys in the
+# workflows name it too). Any further arguments go to cmake. The camera subsystem is
 # left out: dingbat has no use for it, and on macOS it alone needs
 # AVFoundation and CoreMedia.
 set -eu

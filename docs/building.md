@@ -31,22 +31,29 @@ The app runs the Rust core alone: [dev/ios-app.md](dev/ios-app.md).
 
 ## Native
 
-The desktop app runs the Nim core. Requires [SDL 3](https://www.libsdl.org/) (through the official
-[nim-lang/sdl3](https://github.com/nim-lang/sdl3) binding) and
-[Dear ImGui](https://github.com/ocornut/imgui) via [imguin](https://github.com/dinau/imguin).
+The desktop app is Rust (`rust/crates/dingbat-desktop`), on the Rust core. It needs
+[rustup](https://rustup.rs), [SDL 3](https://www.libsdl.org/) found by `pkg-config`, and a
+C++ compiler (Dear ImGui is vendored in `rust/vendor/cimgui` and built by `build.rs`).
 
 ```sh
-nimble build -d:release   # -> ./dingbat
+cd rust && cargo fetch --locked   # once; builds run offline
+cargo build --profile desktop -p dingbat-desktop --bin dingbat   # -> rust/target/desktop/dingbat
 ```
 
-macOS: `brew install sdl3`. Linux: `libsdl3-dev libgl1-mesa-dev` (Ubuntu 25.04+, Debian
-13+), `SDL3-devel mesa-libGL-devel` (Fedora 42+), `sdl3` (Arch); older distros build it
-with `.github/scripts/build-sdl3.sh /usr/local` (as root). SDL 3 is linked at build time
-everywhere: dynamically for a dev build, statically for the release builds (`-d:macdist`
-on macOS; CI's Linux and Windows builds have only `libSDL3.a` to link).
+macOS: `brew install sdl3 pkgconf`. Linux: `libsdl3-dev libgl1-mesa-dev` (Ubuntu 25.04+,
+Debian 13+), `SDL3-devel mesa-libGL-devel` (Fedora 42+), `sdl3` (Arch); older distros build
+it with `.github/scripts/build-sdl3.sh /usr/local` (as root). A dev build links SDL 3
+dynamically; `--features static-sdl` links `libSDL3.a` (the packaged builds, whose SDL
+comes from `build-sdl3.sh`). `--features online` adds the online link
+(`.github/scripts/build-webrtc.sh deps/webrtc` first). The `desktop` profile is release with
+`panic = "unwind"`: a core that panics closes its game, not the app.
+
+The Nim desktop app still builds (`nimble build -d:release`, with SDL 3,
+[nim-lang/sdl3](https://github.com/nim-lang/sdl3) and [imguin](https://github.com/dinau/imguin));
+CI no longer builds or tests it.
 
 `nimble install --depsOnly` fails inside the checkout on nimble 0.22 ("Couldnt find a
-solution for the packages"); install from another directory instead, as CI does:
+solution for the packages"); install from another directory instead:
 `cd /tmp && nimble install -y "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy`
 (the registry's `sdl3` is an older, unofficial binding, so the official one is named by URL).
 
@@ -55,25 +62,30 @@ solution for the packages"); install from another directory instead, as CI does:
 ```sh
 docker build --platform linux/amd64 -t dingbat-win-cross \
   -f tools/docker/windows-cross/Dockerfile .github/scripts
+(cd rust && cargo fetch --locked)
 docker run --rm --platform linux/amd64 \
-  -v "$PWD":/src -v dingbat-nimble:/root/.nimble -w /src \
-  dingbat-win-cross ./tools/docker/windows-cross/build.sh
+  -v "$PWD":/src -v "$HOME/.cargo/registry":/usr/local/cargo/registry -w /src \
+  dingbat-win-cross sh -c \
+  '.github/scripts/build-webrtc.sh deps/webrtc --mingw && tools/docker/windows-cross/build.sh'
 ```
 
 Produces a self-contained `dist/windows/dingbat.exe` (SDL 3 and the mingw C++ runtime
-linked statically). A different SDL 3 build can be substituted at runtime with
-`SDL_DYNAMIC_API=C:\path\to\SDL3.dll`.
+linked statically, the icon from `tools/docker/windows-cross/dingbat.rc`). A different
+SDL 3 build can be substituted at runtime with `SDL_DYNAMIC_API=C:\path\to\SDL3.dll`.
 
 ## CI
 
 `.github/workflows/`: `test.yml` (all test suites on the Nim core, see `tests/README.md`;
-its browser jobs run the Rust web core, built as the deploy builds it),
+its browser jobs run the Rust web core, built as the deploy builds it, and its desktop
+jobs drive the Rust app),
 `rust.yml` (the same suites on the Rust core, fuzzing, and the two cores compared:
 `rust/PORTING.md`, "CI"),
 `deploy-pages.yml` (wasm build to GitHub Pages on push to main; the version, and so
 the web app's Update offer, moves only when a hash of what the app runs does),
-`build-artifacts.yml` (the three desktop builds, `workflow_call` only), `build.yml`
-(calls it on every push and PR, to check they build; nothing is published). Linux builds on
-`ubuntu-22.04` for the glibc 2.34 floor. All three jobs build a static SDL 3 from source
-(`.github/scripts/build-sdl3.sh`, cached): Homebrew's `sdl3` and SDL's mingw devel package
-ship no `libSDL3.a`, and Ubuntu 22.04 has no SDL 3 package.
+`build-artifacts.yml` (the desktop builds, `workflow_call` only), `build.yml`
+(calls it on every push and PR, to check they build; nothing is published). The macOS and
+Linux builds run on every push; the Windows build and its smoke run only when Build is
+started by hand (`gh workflow run Build`). Linux builds on `ubuntu-22.04` for its glibc
+floor. All three build a static SDL 3 from source (`.github/scripts/build-sdl3.sh`,
+cached): Homebrew's `sdl3` and SDL's mingw devel package ship no `libSDL3.a`, and Ubuntu
+22.04 has no SDL 3 package.
