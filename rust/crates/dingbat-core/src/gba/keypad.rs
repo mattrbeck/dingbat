@@ -5,7 +5,8 @@ use super::*;
 impl Gba {
     pub fn new_keypad(&self) -> Keypad {
         Keypad {
-            // Bits 10-15 read as 0 (GBATEK, KEYINPUT): idle is 0x03FF, not 0xFFFF.
+            // Bits 10-15 read as 0 (GBATEK, KEYINPUT): idle is 0x03FF, not 0xFFFF;
+            // games computing pressed keys as KEYINPUT ^ 0x03FF would see phantoms.
             keyinput: KEYINPUT(0x03FFu16),
             keycnt: KEYCNT(0x0000u16),
             ..Default::default()
@@ -13,6 +14,11 @@ impl Gba {
     }
 }
 
+// The KEYCNT condition reaches IF only once it has held KEYPAD_IRQ_HOLD cycles,
+// and only on its rising edge (AGB SP, payloads/keyirq2.s; docs/dev/playtest-bugs.md
+// §61): after an acknowledge it never comes again while the condition holds; a
+// true condition of up to ~40 cycles is never caught, ~68 always is. So a
+// byte-wise KEYCNT rewrite passing through a matching value raises nothing.
 knob!(KEYPAD_IRQ_HOLD: isize = 64);
 
 impl Gba {
@@ -47,8 +53,12 @@ impl Gba {
         }
     }
 
-    /// What ends Stop mode from the keypad: KEYCNT's key condition with its IRQ
-    /// enable ignored, as a level.
+    /// What ends Stop mode from the keypad: KEYCNT's key condition (AND: every
+    /// selected key held, vacuously true with none; OR: any) with its IRQ
+    /// enable ignored, as a level. Puyo Pop Fever sleeps with KEYCNT 0x8304
+    /// (enable clear) and wakes on the keys; Ghost Rider Stops again under
+    /// 0xC000 (no key) with the first wake's IF acknowledged, and must return.
+    /// Pinned on the console by payloads/keyirq.s.
     pub fn stop_key_condition(&self) -> bool {
         let kp = &self.keypad;
         let mask = kp.keycnt.0 & 0x03FFu16;
@@ -85,6 +95,8 @@ impl Gba {
     }
 
     /// Atomic 16-bit KEYCNT store: commit the whole value, then one IRQ check.
+    /// Two byte writes would pass 0xC00F -> 0x0000 through 0xC000, which
+    /// matches vacuously (GBA Video carts boot-loop on it).
     pub fn write_keycnt16(&mut self, value: u16) {
         self.keypad.keycnt = KEYCNT(value);
         self.keypad.keycnt.set_not_used(0);
