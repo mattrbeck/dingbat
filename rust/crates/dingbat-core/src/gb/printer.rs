@@ -1,10 +1,22 @@
 //! Port of `src/dingbat/gb/printer.nim`: the Game Boy Printer, a
-//! `GbSerialDriver` (serial.rs). Protocol notes are in the Nim file.
+//! `GbSerialDriver` (serial.rs). Pan Docs, "Gameboy Printer".
+//!
+//! Every solo GB session keeps one plugged in: the opening INIT completes in
+//! ~8 ms, before any prompt could ask (Game Boy Camera Gold errors out
+//! otherwise). Packet (GB -> printer), replies in parentheses:
+//! 0x88 0x33 (0,0) | cmd (0) | compression (0) | len lo,hi (0,0) |
+//! payload xN (0 xN) | checksum lo,hi (0,0) | dummy (0x81) | dummy (STATUS).
+//! Checksum = 16-bit sum of cmd..payload. The reply for slot k goes out while
+//! byte k is received, so `feed` replies from the state before consuming the
+//! byte. A non-0x88 byte outside a packet keeps the parser in Magic1, so
+//! aborts and state loads self-heal. The status byte sequence and the games
+//! that pin it: docs/dev/gb-derivations.md, "Game Boy Printer status".
 
 use super::*;
 
 pub const PRN_MAX_IMAGE: usize = 160 * 200 / 4; // 8 KiB printer RAM
 pub const PRN_BAND_TILES: usize = 40; // DATA bands are 20x2 tiles
+// Print time, ~7.5 frames per pixel row (160x144 photo ~18 s). Assumed.
 pub const PRN_FRAMES_PER_ROW_NUM: isize = 15;
 pub const PRN_FRAMES_PER_ROW_DEN: isize = 2;
 pub const PRN_MIN_PHOTO_ROWS: usize = 24;
@@ -136,6 +148,8 @@ impl GbPrinter {
 
 // ---- command execution ----------------------------------------------------
 
+/// Pan Docs RLE: control bit 7 set = (len&0x7F)+2 copies of the next byte,
+/// clear = (len&0x7F)+1 literal bytes.
 pub fn rle_decode(payload: &[u8]) -> Vec<u8> {
     let mut result: Vec<u8> = Vec::new();
     let mut i: usize = 0;
@@ -195,6 +209,7 @@ impl GbPrinter {
             0x04 => {
                 // DATA: append a band (empty payload = the conventional flush)
                 let chunk = if self.compressed { rle_decode(&self.payload) } else { self.payload.clone() };
+                // Only a full band is stored (assumed); overflow drops it.
                 if chunk.len() == PRN_BAND_TILES * 16 && self.buffer.len() + chunk.len() <= PRN_MAX_IMAGE {
                     self.buffer.extend_from_slice(&chunk);
                 }

@@ -1,5 +1,6 @@
 //! Port of `src/dingbat/gb/sgb.nim`: Super Game Boy command-packet receiver,
 //! screen colorization, border. Active only when `gb.sgb.is_some()`.
+//! Pan Docs, "SGB Functions"; the evidence for each rule is in docs/dev/sgb.md.
 
 use super::*;
 
@@ -12,7 +13,8 @@ pub const SGB_BORDER_H: usize = 224;
 // there; SNES colour 0 is transparent.
 pub const SGB_OPAQUE: u16 = 0x8000u16;
 
-/// SGB flag 0x03 AND old licensee code 0x33.
+/// SGB flag 0x03 AND old licensee code 0x33 (Pan Docs); either alone leaves a
+/// plain monochrome game.
 pub fn sgb_unlocked(rom: &[u8]) -> bool {
     rom.len() > 0x14C && rom[0x0146] == 0x03u8 && rom[0x014B] == 0x33u8
 }
@@ -295,6 +297,8 @@ impl SgbState {
 impl Gb {
     /// Reconstruct the 4 KiB a real SGB reads from the video signal: each
     /// character $00-$FF through its BG map cell (SCX/SCY, LCDC.3) and LCDC.4.
+    /// Pokemon Blue transfers with LCDC = $E3, where a flat $8000 read is
+    /// mostly zeroes.
     pub fn sgb_read_transfer(&mut self, dst: &mut [u8; 4096]) {
         let ppu = &self.ppu;
         let map_base: usize = if (ppu.lcd_control & 0x08u8) != 0 { 0x1C00 } else { 0x1800 };
@@ -376,7 +380,8 @@ impl Gb {
             0x0A => self.sgb.as_mut().unwrap().sgb_cmd_pal_set(d),
             0x0B | 0x13 | 0x14 | 0x15 => self.sgb_vram_transfer(cmd, d[1]),
             0x11 => {
-                // MLT_REQ: does NOT reset the joypad-ID counter, only ANDs it down.
+                // MLT_REQ: does NOT reset the joypad-ID counter, only ANDs it down
+                // (SameSuite sgb/command_mlt_req).
                 let s = self.sgb.as_mut().unwrap();
                 let req = d[1] & 3;
                 s.players = req + 1;
@@ -404,7 +409,7 @@ impl Gb {
     /// P14 and P15 both low is the reset pulse; each low pulse on P14 sends a 0
     /// bit, on P15 a 1 bit, LSB first, 16 bytes then a stop bit. The bit is taken
     /// on the release back to both-high, only if that line went low from
-    /// both-high (`pending`).
+    /// both-high (`pending`). Pinned by cpp/sgb-ext-test SendPacket*.
     pub fn sgb_p1_write(&mut self, val: u8) {
         let s = self.sgb.as_mut().unwrap();
         let cur = (val >> 4) & 3; // bit0 = P14 level, bit1 = P15 level
@@ -423,7 +428,8 @@ impl Gb {
             }
             return;
         }
-        // MLT_REQ rotation on P15 rising; not suppressed during a packet.
+        // MLT_REQ rotation on P15 rising; not suppressed during a packet: the
+        // packet's own 1 bits count (SameSuite sgb/command_mlt_req*).
         if (prev & 2) == 0 && (cur & 2) != 0 {
             s.cur_player = (s.cur_player + 1) & (s.players - 1);
         }
