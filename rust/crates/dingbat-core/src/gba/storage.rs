@@ -27,7 +27,8 @@ impl Gba {
     }
 
     /// What write_save puts on disk: the chip bytes, then on an RTC cart the
-    /// clock trailer.
+    /// clock trailer. A trailer on a cart not detected as RTC is kept verbatim:
+    /// detection is a ROM-string heuristic that can miss a hack or stripped ROM.
     /// Takes the machine: `st.rtc` is `gba.bus.gpio.rtc` (Storage.rtc is a
     /// flag).
     pub fn battery_file_bytes(&self) -> Vec<u8> {
@@ -58,6 +59,9 @@ impl Gba {
     /// Takes the machine (battery_file_bytes reads the RTC).
     pub fn write_save(&mut self) {
         // Empty save_path = no battery file; dirty stays set so a rebind flushes.
+        // Temp file, sync, rename: a crash mid-write leaves the previous save,
+        // never a short one. Synced though it can run every frame: only frames
+        // that changed the RAM write, and 128 KB costs ~0.3 ms.
         if self.storage.dirty && !self.storage.save_path.is_empty() {
             let bytes = self.battery_file_bytes();
             let path = self.storage.save_path.clone();

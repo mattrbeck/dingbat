@@ -1,10 +1,32 @@
 //! Port of `src/dingbat/gba/storage/pending.nim`: a backup chip chosen by
-//! what the game does with save memory (see the Nim file for the rules).
+//! what the game does with save memory.
+//!
+//! A ROM linking EEPROM beside SRAM or a flash library (storage_candidates)
+//! does not name its board's chip, so with no battery file the game's accesses
+//! choose. Of the 31 such ROMs in the library (docs/dev/playtest-bugs.md §105)
+//! most send an EEPROM command DMA to 0x0D first; some probe 0x0E/0x0F first
+//! (write and read back, a flash ID command, a DMA into 0FFFFFFCh) and fall
+//! back to EEPROM when nothing answers; Breath of Fire (J) reads its settings
+//! block from SRAM 5,120 times before its first write and freezes if SRAM
+//! never answers. A game reading back its own save is an SRAM game; a probe
+//! reads a handful of bytes, or never writes. So the region answers as no chip
+//! (writes dropped, reads FFh, as on an EEPROM board) until:
+//!   - any access to the EEPROM window (0x0D) -> EEPROM
+//!   - a CPU write to 0x0E/0x0F after SRAM_LOAD_READS CPU reads and no write
+//!     -> SRAM, and the write lands
+//! A ROM naming no backup library (names_no_save_library) has no probe to step
+//! round, so its first access chooses: the EEPROM window -> EEPROM (Famicom
+//! Mini Vol. 04 Excitebike (J)), AAh to 0E005555h -> 64 KB flash, any other CPU
+//! access to 0x0E/0x0F -> SRAM; one that never touches save memory writes no
+//! battery file. DMA accesses to 0x0E/0x0F never decide (Super Monkey Ball
+//! Jr). Flash is otherwise chosen only by a battery file of a flash size:
+//! answering a flash ID probe would invent a chip.
 
 use super::*;
 
 /// CPU reads of the SRAM region, with no write among them, that make the
-/// next write an SRAM game's.
+/// next write an SRAM game's: Breath of Fire (J) makes 5,120, probing games at
+/// most 16 (DiGi Communication).
 pub const SRAM_LOAD_READS: isize = 256;
 
 impl Gba {

@@ -3,7 +3,12 @@
 
 use super::*;
 
-// Programming time after a write (GBATEK "GBA Cart Backup EEPROM")
+// Programming time after a write, GBATEK "GBA Cart Backup EEPROM": "ca. 108368
+// clock cycles (ca. 6.5ms)"; the ready poll reads 0 meanwhile. A chip's analog
+// time, not a console constant: Super Mario Advance 3 formats a blank cart with
+// 196 block writes and carries the total into its frame phase
+// (docs/dev/playtest-bugs.md). Overridable at build time to try a value
+// measured with payloads/eesettle.s on a cart.
 knob!(EEPROM_SETTLE_CYCLES: isize = 108368);
 
 #[inline(always)]
@@ -25,6 +30,9 @@ pub fn file_size(sz: EepromSize) -> usize {
     }
 }
 
+/// The first command DMA's count gives the address width, one serial bit per
+/// transfer (GBATEK "EEPROM"): 4 Kbit read-setup 2+6+1 = 9, write 2+6+64+1 =
+/// 73; 64 Kbit 17 and 81. Anything else is taken as 64 Kbit.
 pub fn eeprom_size_from_dma_length(length: u16) -> EepromSize {
     if length == 9 || length == 73 { EepromSize::Kbit4 } else { EepromSize::Kbit64 }
 }
@@ -56,6 +64,10 @@ impl Gba {
         }
     }
 
+    /// The size is not taken from an existing .sav: 8 KB files for 4 Kbit chips
+    /// are common, and sizing from one breaks Classic NES Series Metroid ("GAME
+    /// PAK ERROR"). The buffer starts at 64 Kbit and shrinks at the first
+    /// command DMA (eeprom_size_from_dma_length), keeping loaded data.
     pub fn new_eeprom(&self) -> Storage {
         let mut result = Storage {
             kind: StorageKind::Eeprom(EEPROM {
@@ -76,7 +88,8 @@ impl Gba {
     }
 
     pub fn eeprom_storage_read(&mut self, address: u32) -> u8 {
-        // Only the 0x0D region answers; 0x0E/0x0F reads 0xFF and does not clock
+        // Only the 0x0D region answers; 0x0E/0x0F reads 0xFF (assumed) and must
+        // not clock the serial line (Classic NES Series carts probe 0x0E000000 at boot)
         if (address >> 24) != 0x0Du32 {
             return 0xFFu8;
         }
@@ -102,7 +115,8 @@ impl Gba {
                 return value;
             }
         }
-        // Ready poll: 0 while a previous write is still programming, 1 once settled
+        // Ready poll (GBATEK: read "until Bit 0 ... becomes 1 (Ready)"): 0 while
+        // a previous write is still programming, 1 once settled
         self.bus.volatile_read = true; // settles by the clock, not an event
         self.bus.volatile_pc = self.cpu.r[15];
         self.bus.dyn_vol = true;
@@ -121,7 +135,14 @@ impl Gba {
             }
         }
         if !self.bus.dma_active {
-            // A store outside a DMA burst ends the frame in progress
+            // A store outside a DMA burst is a frame of its own and ends the one
+            // in progress: /CS stays low through a sequential burst and falls for
+            // each nonsequential access (GBATEK "GBA Cart Backup EEPROM" pin-outs,
+            // "AUX GBA Game Pak Bus"). A command before its data is dropped; an
+            // addressed read keeps its data and a write's stop bit counts as sent;
+            // a cut-short write keeps its bits (Assumed beyond the pin-out).
+            // Columns Crown's boot pins it (docs/dev/playtest-bugs.md §95);
+            // payloads/eestray.s on a cart would settle the rest.
             let ep = self.storage.eeprom();
             if ep.state & es_bit(EepromStateFlag::Address) != 0 || ep.state & es_bit(EepromStateFlag::Write) != 0 {
                 ep.state = es_bit(EepromStateFlag::Ready);
@@ -192,6 +213,7 @@ impl Gba {
             }
             if done {
                 // Programming runs for EEPROM_SETTLE_CYCLES from the last data bit
+                // (Assumed: GBATEK does not say where the window starts; no ROM pins it)
                 let now = self.bus_now();
                 let ep = self.storage.eeprom();
                 ep.busy_until = now + EEPROM_SETTLE_CYCLES as CycleCount;

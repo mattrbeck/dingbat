@@ -1,6 +1,7 @@
 //! Port of `src/dingbat/gba/storage_chip.nim`: which backup chip a ROM
 //! carries, and the FLASH chip's command state machine. Shared with the DS
-//! slot-2 cart in Nim. `StorageType` and `FlashStateFlag` are in types.rs;
+//! slot-2 cart (nds/io/slot2.rs): a GBA cart in a DS reaches the same chips
+//! (GBATEK "DS Cartridge GBA Slot"). `StorageType` and `FlashStateFlag` are in types.rs;
 //! sets of them are bit masks (bit = ordinal).
 
 use super::*;
@@ -116,9 +117,15 @@ impl LibraryNames {
 }
 
 pub fn find_storage_type(names: LibraryNames) -> StorageType {
+    // Every non-EEPROM library named: no chip. Top Gun: Combat Zones (the only
+    // such game in the library) probes SRAM and two flash IDs at boot and
+    // disables its menu if any answers (an anti-copier check; TCRF). Pairs of
+    // these strings (Rockman EXE 4.5, One Piece) are real chips.
     if names.has(b"SRAM_V") && names.has(b"FLASH512_V") && names.has(b"FLASH1M_V") {
         return stNone;
     }
+    // SRAM and one flash library: flash (Rockman EXE 4.5 waits on a flash
+    // answer and never saves to SRAM).
     if names.has(b"SRAM_V") && !names.has(b"EEPROM_V") {
         for t in [stFLASH512, stFLASH1M, stFLASH] {
             if names.has(match_str(t)) {
@@ -131,9 +138,15 @@ pub fn find_storage_type(names: LibraryNames) -> StorageType {
             return t;
         }
     }
+    // No library string (FRAM's SRAM_F_V among them, the SRAM interface). The
+    // GBA core lets the game's accesses choose (storage/pending.rs); the DS
+    // slot-2 cart keeps this guess.
     stSRAM
 }
 
+/// No backup library linked: a game with its own save routine, or none
+/// (Famicom Mini Vol. 04 Excitebike (J) saves to a 64 Kbit EEPROM with no
+/// EEPROM_V string).
 pub fn names_no_save_library(names: LibraryNames) -> bool {
     for s in [&b"EEPROM_V"[..], b"SRAM_V", b"SRAM_F_V", b"FLASH_V", b"FLASH512_V", b"FLASH1M_V"] {
         if names.has(s) {
@@ -144,6 +157,13 @@ pub fn names_no_save_library(names: LibraryNames) -> bool {
 }
 
 /// Nim `set[StorageType]`: bit = ordinal.
+/// The chips a ROM could carry when it links EEPROM beside another backup
+/// library; empty when the strings leave no choice. Such a ROM cannot say which
+/// board it is on: Breath of Fire (J) and Super Monkey Ball Jr (U) both link
+/// EEPROM_V121, FLASH_V124 and SRAM_V112 and save to SRAM and EEPROM
+/// respectively, so the battery file or the game's accesses choose
+/// (storage/pending.rs; docs/dev/playtest-bugs.md §105). FRAM (SRAM_F_V)
+/// answers as SRAM.
 pub fn storage_candidates(names: LibraryNames) -> u32 {
     if names_no_save_library(names) {
         return (1u32 << stEEPROM.ord())
@@ -169,12 +189,17 @@ pub fn storage_candidates(names: LibraryNames) -> u32 {
     result
 }
 
+/// Nintendo's S-3511A RTC library links "SIIRTC_V". In the 7,906-ROM
+/// compatibility library it occurs in exactly Pokemon Ruby/Sapphire/Emerald,
+/// Boktai 1-3, Rockman EXE 4.5, Sennen Kazoku and both Legendz families (with
+/// their hacks and translations).
 pub fn rom_has_rtc(names: LibraryNames) -> bool {
     names.has(b"SIIRTC_V")
 }
 
 // ---------------------------------------------------------------------------
-// FLASH
+// FLASH (GBATEK "GBA Cart Backup Flash ROM"): JEDEC-style command sequences at
+// 5555h/2AAAh, 64 KB banks.
 
 pub const FLASH_CMD_ENTER_IDENT: u8 = 0x90;
 pub const FLASH_CMD_EXIT_IDENT: u8 = 0xF0;
