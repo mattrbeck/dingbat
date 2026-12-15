@@ -13,6 +13,9 @@ use core::cmp::max;
 // --- I/O ---------------------------------------------------------------
 
 impl Nds {
+    /// A full GX FIFO holds the bus, so the writer and the ARM7 wait (GBATEK
+    /// "DS 3D Geometry Commands": "the bus cannot be used even by DMA,
+    /// interrupts, or by the NDS7 CPU").
     pub fn gx_write(&mut self, o: u32, v: u32, mask: u32) {
         self.gpu3d.write_reg(&mut self.gpu.vram, &mut self.irq9, &mut self.sched, o, v, mask);
         let t = self.gpu3d.stall_until;
@@ -25,6 +28,9 @@ impl Nds {
         }
     }
 
+    /// VCOUNT is writable for syncing linked consoles (GBATEK "DS Video"): only
+    /// while the line is 202..212 and to a value in 202..212; the new number
+    /// applies from the next line start.
     pub fn write_vcount(&mut self, v: u32) {
         let v = (v & 0x1FF) as isize;
         if (202..=212).contains(&self.gpu.vcount) && (202..=212).contains(&v) {
@@ -132,7 +138,8 @@ impl Nds {
 
     pub fn io9_write(&mut self, a: u32, v: u32, mask: u32) {
         let o = a & 0x00FF_FFFCu32;
-        // A unit switched off in POWCNT1 leaves its ports read-only.
+        // A unit switched off in POWCNT1 leaves its ports read-only (GBATEK "DS
+        // Power Control"; disp_powcnt on the reference runs, docs/dev/oracles.md).
         let pw = self.gpu.powcnt1;
         match o {
             0x008..=0x05C => {
@@ -193,8 +200,9 @@ impl Nds {
             }
             0x204 => {
                 if (mask & 0xFFFF) != 0 {
-                    // bits 8-10 and 12 read zero, bit 13 reads set; writes to bit
-                    // 14 are ignored and it stays set from boot
+                    // bits 8-10 and 12 read zero, bit 13 reads set (GBATEK); writes to
+                    // bit 14 are ignored and it stays set from boot (GBATEK "appear to
+                    // be ignored?"; slot2_probe on the reference runs, docs/dev/oracles.md)
                     let m = (mask as u16) & 0x88FFu16;
                     self.exmemcnt = (self.exmemcnt & !m) | ((v as u16) & m) | 0x2000;
                     self.cart.owner_arm7 = (self.exmemcnt & 0x800) != 0;
@@ -243,6 +251,10 @@ impl Nds {
 
     // --- Memory ------------------------------------------------------------
 
+    /// Palette and OAM of an engine POWCNT1 has off read zero and ignore writes,
+    /// keeping their contents (GBATEK "DS Power Control": "(palette-) memory
+    /// becomes read-only-zero-filled"; OAM and the kept contents: disp_powcnt on
+    /// the reference runs, docs/dev/oracles.md).
     #[inline]
     pub fn pal_oam_on(&self, a: u32) -> bool {
         (self.gpu.powcnt1 & (if (a & 0x400) == 0 { 2u16 } else { 0x200u16 })) != 0
@@ -329,6 +341,9 @@ impl Nds {
         !self.dma9.dma_access && self.tm.dc_on && self.tm.data_cachable(a)
     }
 
+    /// The line under this very address: another mirror of the same RAM line is
+    /// a different cache line, so it misses and reaches memory (GBATEK
+    /// "IsDebugger": its mirror probe "fails on ARM9 when cache is enabled").
     #[inline(always)]
     pub fn dc_hit(&self, a: u32, slot: usize) -> bool {
         self.dc_through(a) && self.tm.dline[slot].tag1 == (a >> 5) + 1
@@ -402,6 +417,9 @@ impl Nds {
         }
     }
 
+    /// Written back (eviction, clean and invalidate), a dirty line's CPU copy
+    /// becomes memory; otherwise memory's side wins and the CPU's unwritten
+    /// stores are lost (invalidate).
     pub fn dc_drop(&mut self, slot: usize, write_back: bool) {
         let s = slot;
         let line1 = self.tm.dline[s].line1;
@@ -494,6 +512,9 @@ fn dc_put<const WIDTH: isize>(b: &mut [u8], o: usize, v: u32) {
 }
 
 impl Nds {
+    /// `through` false (DMA, the ARM7, an uncached mirror, the cache off):
+    /// memory's side only; the CPU reads its stale copy until the line is
+    /// invalidated or evicted.
     pub fn dc_write<const WIDTH: isize>(&mut self, i: usize, v: u32, through: bool, write_back: bool) {
         let slot = self.dc_slot1(i >> 5) - 1;
         let s = slot;
@@ -525,7 +546,9 @@ impl Nds {
     }
 
     /// A single load/store's bus access overlaps the opcode (template with a
-    /// side effect on `ovl9`).
+    /// side effect on `ovl9`): its own cycle, or 2 bus cycles with the opcode
+    /// fetched over the bus from another region (GBATEK "DS Memory Timings":
+    /// "codetime+datatime-2"; disp_cpu9time rows CU/CW, docs/dev/oracles.md).
     #[inline(always)]
     pub fn overlap9(&mut self, a: u32) -> i64 {
         if self.ovl9 == self.arm9.cycles {
@@ -571,6 +594,7 @@ impl Nds {
         self.wait9 += c;
     }
 
+    /// DTCM data is free; ITCM data costs a cycle (GBATEK: no parallel access).
     #[inline(always)]
     pub fn charge9_tcm(&mut self, a: u32, itcm: bool) {
         self.last_data9 = a;
@@ -609,7 +633,11 @@ impl Nds {
         true
     }
 
-    /// `kind`: a `PuAccess` as an integer.
+    /// `kind`: a `PuAccess` as an integer. DMA is not checked. Main RAM and DTCM
+    /// data accesses skip the check for speed: games need ITCM (libnds leaves
+    /// 0-0x01FFFFFF outside every region, so null pointers land there) and the
+    /// unmapped and I/O space; a guard region inside main RAM (the SDK's
+    /// 0x023E0000 one) does not abort.
     #[inline(always)]
     pub fn pu_check9<const KIND: isize>(&mut self, a: u32) -> bool {
         let user = (self.arm9.cpsr & 0x1F) == 0x10 && !self.arm9.bank_xfer;
@@ -627,6 +655,10 @@ impl Nds {
     }
 
     // --- ARM9 data TLB ----------------------------------------------------------
+    // docs/nds/perf.md "ARM9 data TLB". Entries follow CP15 state only, so a
+    // CP15 write changing TCMs, protection regions, cache enables or
+    // cachability, WRAMCNT and a state load drop them; line state is checked at
+    // every access.
 
     pub fn dtlb_fill9(&mut self, a: u32, write: bool, kind: u32) {
         let i = ((a >> 12) & (DTLB_SIZE as u32 - 1)) as usize;
@@ -1018,6 +1050,12 @@ impl Nds {
 
     // --- CPU mixins --------------------------------------------------------
 
+    /// Any jump pays the refill, also one back into the word just fetched (a
+    /// two-opcode Thumb loop, "B ." in ARM): GBATEK's WaitByLoop table, 4 ARM9
+    /// cycles per SUB/BGT pass with the BIOS cached, takes it. The protection
+    /// unit sees a branch target or a 4 KB page's first word; sequential fetches
+    /// inside a page (or a mode change without a branch, e.g. MSR to User) are
+    /// not re-checked.
     #[inline]
     pub fn fetch_cost9<const SIZE: u32>(&mut self, a: u32) -> bool {
         self.last_data9 = NO_ADDR;
@@ -1411,7 +1449,8 @@ impl ArmBus for Arm9Bus {
         n.irq9.line()
     }
     /// The ARM9 halts through CP15 (wait for interrupt), which only the IRQ
-    /// line ends: it needs IME=1; the CPSR I bit doesn't matter.
+    /// line ends: unlike the ARM7's HALTCNT it needs IME=1 (GBATEK "Halt": the
+    /// opcode hangs if IME=0); the CPSR I bit doesn't matter.
     #[inline]
     fn irq_wake(n: &mut Nds) -> bool {
         n.irq9.line()
@@ -1444,7 +1483,8 @@ impl ArmBus for Arm9Bus {
         match cn {
             1 | 2 | 3 | 5 | 6 => {
                 // rewriting a value changes nothing, and a control write only the
-                // enables (timing.nim update_control)
+                // enables (the BIOS toggles the PU thousands of times a frame in
+                // "The Strongest Demo"; timing.rs update_control)
                 if tables(&n.cp15) != before {
                     n.tm.update_regions(&n.cp15);
                     n.pu_ok = [NO_PAGE, NO_PAGE, NO_PAGE];
@@ -1464,7 +1504,12 @@ impl ArmBus for Arm9Bus {
             }
             9 => n.dtlb_off(), // TCM windows
             7 => {
-                // cache maintenance (GBATEK "ARM CP15 Cache Control")
+                // cache maintenance (GBATEK "ARM CP15 Cache Control"): C5
+                // invalidate the instruction cache, whole (op2 0) or by address
+                // (op2 1; by set/index, op2 2, is not an ARM9 command: ignored),
+                // C13,1 prefetch an instruction line; data-cache lines by address
+                // (op2 1) or set/index (op2 2): C6 invalidate, C10 clean, C14
+                // clean and invalidate
                 let dslot = |n: &Nds| -> Option<usize> {
                     match op2 {
                         1 => n.tm.dcache.find_slot(v),
