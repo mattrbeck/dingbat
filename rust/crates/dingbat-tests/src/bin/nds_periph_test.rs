@@ -1,14 +1,13 @@
-//! Port of tests/nds_periph_test.nim: DS system peripherals
-//! (nds/io/{rtc,spi,mic,input} and sleep in nds): RTC interrupts through
-//! RCNT/SI, the clock adjustment, SPI transfer timing, the power manager, the
-//! touchscreen controller's channels and microphone, firmware flash busy
-//! times, sleep and the lid -- each driven through its registers as the ARM7
-//! would, checked against GBATEK, the Seiko S-35190A and TI TSC2046
-//! datasheets, or the values docs/nds/peripherals.md marks Assumed.
+//! DS system peripherals (nds/io/{rtc,spi,mic,input} and sleep in nds): RTC
+//! interrupts through RCNT/SI, the clock adjustment, SPI transfer timing, the
+//! power manager, the touchscreen controller's channels and microphone,
+//! firmware flash busy times, sleep and the lid -- each driven through its
+//! registers as the ARM7 would, checked against GBATEK, the Seiko S-35190A
+//! and TI TSC2046 datasheets, or the values docs/nds/peripherals.md marks
+//! Assumed.
 //!
-//! PORT: the components' `sched`/`irq`/`input` cursors are parameters
-//! (PORT_NOTES.md "Cursors"): each block owns the scheduler, IrqCtl and
-//! Input the Nim wires in, and passes them.
+//! The components take their scheduler, IrqCtl and Input as parameters: each
+//! block owns them and passes them in.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -44,7 +43,7 @@ const IRQ_LID: u32 = 1u32 << 22;
 const IRQ_SPI: u32 = 1u32 << 23;
 const SEC: i64 = MASTER_HZ as i64;
 
-/// Nim's `$` on a `seq[uint8]`.
+/// A byte list as `@[1, 2]`.
 fn seq_str(v: &[u8]) -> String {
     format!("@[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
@@ -115,7 +114,6 @@ fn run_to(s: &mut NdsScheduler, r: &mut Rtc, i: &mut IrqCtl, t: i64) {
 
 fn new_test_rtc(s: &mut NdsScheduler, start: i64) -> Rtc {
     let mut result = Rtc::new();
-    // PORT: `result.sched = s; result.irq = i` are the parameters of each call.
     result.set_fixed_clock(s, start);
     result
 }
@@ -261,7 +259,7 @@ fn rtc_rcnt_adjust() {
 // ---------------------------------------------------------------------------
 // SPI bus
 
-/// PORT: the cursor targets the Nim Spi holds (`sched`, `irq`, `input`).
+/// The scheduler, IrqCtl and Input an Spi is driven with.
 struct Wires {
     s: NdsScheduler,
     i: IrqCtl,
@@ -405,8 +403,8 @@ fn power_manager() {
     check(pm_read(&mut sp, w, 1) == 1, "battery low reads 1, register 1 read-only", "");
     pm_write(&mut sp, w, 0, 0x0C | 0x40);
     check(sp.power_off, "register 0 bit 6 shuts the DS down", "");
-    // PORT: Nim gives each Spi its own fresh Input(); the power manager never
-    // reads it, so the block's one Input serves both.
+    // The power manager never reads the Input, so the block's one Input serves
+    // both Spis.
     let mut lite = new_test_spi(true);
     check(
         pm_read(&mut lite, w, 4) == 0x42 && pm_read(&mut lite, w, 7) == 0x42,

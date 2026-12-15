@@ -1,6 +1,6 @@
-//! The part of Nim's std/json the T5 programs use: `parseJson`, the node
-//! accessors, `%*` (build a `JsonNode` by hand) and `$` (compact output,
-//! `toUgly`). Objects keep their insertion order (Nim's OrderedTable).
+//! The JSON the T5 programs use: `parse_json`, the node accessors, `jobj` and
+//! friends (build a `JsonNode` by hand) and `to_ugly` (compact output).
+//! Objects keep their insertion order.
 
 use dingbat_core::nim::nim_float_str;
 
@@ -16,7 +16,7 @@ pub enum JsonNode {
 }
 
 impl JsonNode {
-    /// Nim `n[key]` (raises when the key is missing: here a panic).
+    /// The value at `key`; panics when the key is missing.
     pub fn get(&self, key: &str) -> &JsonNode {
         match self {
             JsonNode::Obj(f) => &f.iter().find(|(k, _)| k == key).unwrap_or_else(|| panic!("key not found: {}", key)).1,
@@ -29,41 +29,41 @@ impl JsonNode {
             _ => false,
         }
     }
-    /// Nim `getStr` ("" for a node that is not a string).
+    /// "" for a node that is not a string.
     pub fn get_str(&self) -> String {
         match self {
             JsonNode::Str(s) => s.clone(),
             _ => String::new(),
         }
     }
-    /// Nim `getInt` (0 for a node that is not an integer).
+    /// 0 for a node that is not an integer.
     pub fn get_int(&self) -> isize {
         match self {
             JsonNode::Int(i) => *i as isize,
             _ => 0,
         }
     }
-    /// Nim `items` over an array (nothing for anything else).
+    /// An array's items (nothing for anything else).
     pub fn items(&self) -> &[JsonNode] {
         match self {
             JsonNode::Arr(a) => a,
             _ => &[],
         }
     }
-    /// Nim `pairs` over an object.
+    /// An object's (key, value) pairs.
     pub fn pairs(&self) -> &[(String, JsonNode)] {
         match self {
             JsonNode::Obj(f) => f,
             _ => &[],
         }
     }
-    /// Nim `add` on an array node.
+    /// Appends to an array node.
     pub fn add(&mut self, n: JsonNode) {
         if let JsonNode::Arr(a) = self {
             a.push(n);
         }
     }
-    /// Nim `n[key] = v` on an object node (replaces in place).
+    /// Sets `key` on an object node (replaces in place).
     pub fn set(&mut self, key: &str, v: JsonNode) {
         if let JsonNode::Obj(f) = self {
             if let Some(e) = f.iter_mut().find(|(k, _)| k == key) {
@@ -75,7 +75,7 @@ impl JsonNode {
     }
 }
 
-/// `%*{...}`: an object from (key, node) pairs, in order.
+/// An object from (key, node) pairs, in order.
 pub fn jobj(fields: Vec<(&str, JsonNode)>) -> JsonNode {
     let mut o = JsonNode::Obj(Vec::new());
     for (k, v) in fields {
@@ -116,7 +116,7 @@ fn escape_json(s: &str, out: &mut String) {
     out.push('"');
 }
 
-/// Nim `$` on a JsonNode (`toUgly`).
+/// Compact JSON, no whitespace; floats as nim_float_str writes them.
 pub fn to_ugly(n: &JsonNode, out: &mut String) {
     match n {
         JsonNode::Arr(a) => {
@@ -157,7 +157,7 @@ impl std::fmt::Display for JsonNode {
     }
 }
 
-/// Nim `parseJson` (raises on bad input: here an `Err`).
+/// Bad input is an `Err`.
 pub fn parse_json(s: &str) -> Result<JsonNode, String> {
     let b = s.as_bytes();
     let mut i = 0usize;

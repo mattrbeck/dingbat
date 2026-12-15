@@ -1,13 +1,11 @@
-//! Port of tests/nds_3d_test.nim: DS 3D engine, driven directly: command
-//! sequences go through Gpu3d.write_reg exactly as the ARM9 bus delivers
-//! them, a V-blank swaps, the frame renders, and each scene is checked at a
-//! few dots and written as a PNG for eyeballing (over a grey checkerboard
-//! where alpha is 0). Usage: nds_3d_test [OUTDIR]
+//! DS 3D engine, driven directly: command sequences go through
+//! Gpu3d.write_reg exactly as the ARM9 bus delivers them, a V-blank swaps, the
+//! frame renders, and each scene is checked at a few dots and written as a PNG
+//! for eyeballing (over a grey checkerboard where alpha is 0). Usage: nds_3d_test [OUTDIR]
 //!
-//! PORT: Nim's Gpu3d holds cursors to its Vram, IrqCtl and (or nil)
-//! scheduler; here `G3` holds the four and passes them to each call. A nil
-//! scheduler (untimed) is `gpu3d::SCHED_NIL`, set from `G3.timed` before
-//! every call.
+//! `G3` holds a Gpu3d with its Vram, IrqCtl and scheduler and passes them to
+//! each call. Untimed (no scheduler) is `gpu3d::SCHED_NIL`, set from
+//! `G3.timed` before every call.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -18,7 +16,7 @@ use dingbat_core::nds::*;
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 
-// --- PNG (as tools/ndsrun.nim) --------------------------------------------
+// --- PNG -------------------------------------------------------------------
 
 thread_local! {
     static CRC_TABLE: RefCell<[u32; 256]> = const { RefCell::new([0u32; 256]) };
@@ -82,7 +80,6 @@ fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
     let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
     chunk(&mut png, "IDAT", &z);
     chunk(&mut png, "IEND", &[]);
-    // PORT: Nim's writeFile raises on failure; here it panics.
     std::fs::write(path, &png).unwrap_or_else(|e| panic!("{}: {}", path, e));
 }
 
@@ -110,18 +107,18 @@ fn missing(rom: &str) {
     }
 }
 
-/// Nim `toHex(x)` of a uint32: eight digits.
+/// A uint32 as eight upper-case hex digits.
 fn hex8(x: u32) -> String {
     format!("{:08X}", x)
 }
 
-/// A Gpu3d with what its Nim cursors point at.
+/// A Gpu3d with its Vram, IrqCtl and scheduler.
 struct G3 {
     g: Box<Gpu3d>,
     v: Vram,
     irq: IrqCtl,
     sched: NdsScheduler,
-    /// Nim `g.sched != nil`.
+    /// Runs on its scheduler (false: untimed).
     timed: bool,
 }
 
@@ -154,7 +151,7 @@ fn wake_at(t: &mut G3, below: isize) -> i64 {
     t.g.wake_at(&mut t.sched, below as usize)
 }
 
-/// Nim `new_gpu3d(vram, irq)`: untimed until given a scheduler.
+/// A Gpu3d on `v` and `irq`: untimed until given a scheduler.
 fn new_g3(v: Vram, irq: IrqCtl) -> G3 {
     let mut g = Box::new(gpu3d::new_gpu3d());
     g.set_raster_threads(raster_threads());
@@ -272,7 +269,7 @@ fn finish(g: &mut G3, name: &str) {
     // drawing: the same line costs, RDLINES and underflow flag
     let costs = g.g.ren.line_cost;
     let (rdlines, underflow) = (g.g.ren.rdlines, g.g.ren.underflow);
-    // PORT: Nim passes a nil Vram (render_costs reads none); here the scene's.
+    // render_costs reads no VRAM; it is given the scene's.
     {
         let gg = &mut *g.g;
         render_costs(&mut gg.ren, &g.v, &gg.polys, &gg.verts, gg.disp3dcnt, 0);
@@ -329,7 +326,7 @@ fn fresh() -> G3 {
     new_g3(v, IrqCtl::default())
 }
 
-/// Nim `$` of a 3-tuple of ints.
+/// A 3-tuple of ints as `(a, b, c)`.
 fn tup3(t: (isize, isize, isize)) -> String {
     format!("({}, {}, {})", t.0, t.1, t.2)
 }
@@ -936,10 +933,9 @@ fn scene_eye_vertex() {
     // A triangle with a corner at the eye point, clip space (0, 0, 0, 0):
     // the projection sets w = z, so the vertex at the origin weighs nothing
     // and the perspective factor along its edges is 0/0 at that end
-    // (render.nim pfac; 140 of this scene's dots reach it). An unguarded
-    // division traps in the wasm build; render.nim runs with checks off and
-    // arm64 answers 0, so natively this pins only that the scene draws, and
-    // draws alike every time.
+    // (render.rs pfac; 140 of this scene's dots reach it). pfac answers 0
+    // there, as arm64 does, so the wasm build does not trap; this pins that
+    // the scene draws, and draws alike every time.
     println!("eye-point vertex (w = 0)");
     let mut crcs: Vec<u32> = Vec::new();
     for _ in 0..=1 {
@@ -1302,7 +1298,7 @@ const ROM_HASHES: [(&str, u32); 76] = [
     ("3d_vcolor", 0x230F1C99u32),
 ];
 
-/// `getEnv("DINGBAT_NDS_ROMS", getHomeDir() / ".cache/dingbat-nds/roms")`.
+/// $DINGBAT_NDS_ROMS, default ~/.cache/dingbat-nds/roms.
 fn roms_dir() -> String {
     std::env::var("DINGBAT_NDS_ROMS")
         .unwrap_or_else(|_| format!("{}/.cache/dingbat-nds/roms", std::env::var("HOME").unwrap_or_default()))
@@ -1312,7 +1308,7 @@ fn file_exists(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
 
-/// A machine runs timed (Nim: the machine's Gpu3d has its scheduler).
+/// A machine runs timed (the machine's Gpu3d has its scheduler).
 fn load_machine(path: &str) -> Box<Nds> {
     SCHED_NIL.with(|c| c.set(false));
     let mut n = nds::load_nds(path, "", NdsBoot::Direct);
@@ -1578,7 +1574,7 @@ fn rom_disp_bright() {
     let mut bad: isize = 0;
     let mut first_bad = String::new();
     let mut prev_page1 = false;
-    /// Nim `$` of array[3, int].
+    /// A 3-int array as `[a, b, c]`.
     fn arr3(a: [isize; 3]) -> String {
         format!("[{}, {}, {}]", a[0], a[1], a[2])
     }

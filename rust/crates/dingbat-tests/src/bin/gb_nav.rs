@@ -1,7 +1,6 @@
-//! GB scripted navigation driver (MANUAL tool, not part of CI; port of
-//! tests/gb_nav.nim). Drives one GB/GBC core with a per-frame held-button
-//! script and dumps screenshots; used to build the Cable Club saves for
-//! gb_trade_repro.
+//! GB scripted navigation driver (MANUAL tool, not part of CI). Drives one
+//! GB/GBC core with a per-frame held-button script and dumps screenshots;
+//! used to build the Cable Club saves for gb_trade_repro.
 //!
 //! Nav line: "<frame> <core> <tok...>" sets HELD buttons from <frame> onward.
 //! <core> is ignored. Tokens: A B UP DOWN LEFT RIGHT START SELECT NONE(-).
@@ -103,7 +102,6 @@ fn main() {
     }
     std::fs::create_dir_all(&shotdir).expect("createDir");
 
-    // PORT: Nim raises IOError (uncaught) on a missing script.
     let cmds = match loadScript(&script) {
         Ok(c) => c,
         Err(e) => {

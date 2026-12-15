@@ -151,7 +151,7 @@ fn run(idle: isize, cgb: bool) {
         }
     }
     check(enabled, &format!("idle {}: the LCD came back on", idle));
-    // Nim `defer`: the ROM and its save go at the end of the proc.
+    // The ROM and its save go at the end.
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(change_file_ext(&path, "sav"));
 }

@@ -1,4 +1,4 @@
-//! The single-core GB modes of `tests/dingbat_test.nim`: MagenTests, the
+//! The single-core GB modes of the dingbat_test harness: MagenTests, the
 //! batched gambatte / GBMicrotest / DocBoy scorers and ZoomTen's mbc30test.
 use super::change_file_ext;
 use super::*;
@@ -169,7 +169,6 @@ pub fn fresh_cart(gb: &mut Gb, rom: &str) -> Result<(), String> {
 }
 
 pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<Box<Gb>, String> {
-    // PORT: a ROM that cannot be read reports Nim readFile's message.
     let mut result = new_gb("", rom, true, false, cgb, !cgb).map_err(|_| format!("cannot open: {rom}"))?;
     // Read-only fixtures in a shared cache dir: no .sav in, none out.
     fresh_cart(&mut result, rom)?;
@@ -215,7 +214,7 @@ pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<
     Ok(result)
 }
 
-/// `lines(path)`; an unreadable list is an exception nothing catches.
+/// The file's lines; an unreadable list ends the run.
 fn read_lines(path: &str) -> Vec<String> {
     let f = match std::fs::File::open(path) {
         Ok(f) => f,
@@ -279,7 +278,7 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
         let cgb = dev == "cgb";
         let mut ok = false;
         let mut detail = String::new();
-        // try: ... except CatchableError
+        // An Err fails this row only ("exception: ...").
         let r = (|| -> Result<(bool, String), String> {
             let emu = gambatte_run(rom, cgb, frames, kind == "audio")?;
             let fb = &emu.ppu.framebuffer;
@@ -528,8 +527,7 @@ pub fn mbc30_screen_text(emu: &mut Gb) -> Vec<Vec<u8>> {
     let mut result: Vec<Vec<u8>> = Vec::new();
     let fb = &emu.ppu.framebuffer;
     // Paper = the frame's most common colour (most of either screen is blank).
-    // PORT: CountTable.largest takes the first maximum in hash-slot order; a
-    // tie for the most common colour picks the lowest colour value here.
+    // A tie for the most common colour picks the lowest colour value.
     let mut counts: std::collections::BTreeMap<u16, isize> = std::collections::BTreeMap::new();
     for &px in fb {
         *counts.entry(px).or_insert(0) += 1;
@@ -888,8 +886,7 @@ pub fn docboy_run_one(
     if kind == "mem" {
         for e in expected.split(',') {
             let f: Vec<&str> = e.split(':').collect();
-            // PORT: Nim's IndexDefect on a short entry is not caught; here it
-            // is reported as the row's exception.
+            // A short entry is reported as the row's exception.
             if f.len() < 3 {
                 return Err(format!("index {} not in 0 .. {}", f.len(), f.len() as isize - 1));
             }

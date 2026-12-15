@@ -1,8 +1,7 @@
-//! Port of tests/ios_api_test.nim: the iOS app's C API (dingbat-ios), driven
-//! the way the Swift shell drives it, on committed ROMs. Covers load,
-//! frames, state round trips and refusals, hold-to-rewind, the rewind
-//! scrubber's commit, clip replay, run-ahead, cheats, the LCD response and
-//! the Super Game Boy border; and DS games on the DS test ROMs, where they
+//! The iOS app's C API (dingbat-ios), driven the way the Swift shell drives
+//! it, on committed ROMs. Covers load, frames, state round trips and
+//! refusals, hold-to-rewind, the rewind scrubber's commit, clip replay,
+//! run-ahead, cheats, the LCD response and the Super Game Boy border; and DS games on the DS test ROMs, where they
 //! are built (~/.cache/dingbat-nds/roms): both screens, the stylus, X/Y, the
 //! lid, the battery and flash files, power-off, states, sound, the switch
 //! between cores, and the frame time of a commercial game when one is at hand.
@@ -12,9 +11,9 @@
 //! audio queue the iOS audio ring stands in for. The DS's sound is queued by
 //! the API itself, so its part of the ring is covered.
 //!
-//! PORT: the Nim test calls the exported C symbols and reads what their
-//! pointers point at. This one calls the safe functions behind them inside
-//! the API's state (`with_state`) and reads the same buffers through it.
+//! The test calls the safe functions behind the exported C symbols inside the
+//! API's state (`with_state`) and reads the buffers their pointers point at
+//! through it.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -40,7 +39,7 @@ impl T {
     }
 }
 
-/// Nim's `$` of a float32.
+/// A float32 as text, always with a `.0` or exponent (`2.0`, not `2`).
 fn f32s(x: f32) -> String {
     let s = format!("{}", x);
     if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") { s } else { s + ".0" }
@@ -69,7 +68,7 @@ fn path_s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Nim `changeFileExt(path, "sav")`.
+/// `path` with its extension replaced by `.sav`.
 fn sav_of(path: &str) -> String {
     Path::new(path).with_extension("sav").to_string_lossy().into_owned()
 }

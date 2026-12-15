@@ -1,6 +1,8 @@
 //! MP2K HLE pass detection and FIFO level control (gba/mp2k.rs "Runtime
-//! detection", render_frame) on a synthetic cartridge. Port of
-//! tests/mp2k_pass_test.nim; see there for the cases.
+//! detection", render_frame). No ROMs: a synthetic cartridge, a SoundInfo
+//! built in IWRAM, and the stores the driver makes, sent through the bus
+//! exactly as the CPU's would be. Each case is a rule the archive census or a
+//! sweep established; the comments name where.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -135,7 +137,7 @@ fn engaged_emu() -> Box<Gba> {
     result
 }
 
-/// Nim `m.hw_latency()`: the Rust proc takes the object out of the machine.
+/// `hw_latency` takes the Mp2k object out of the machine.
 fn hw_lat(emu: &mut Gba) -> isize {
     let mut m = emu.mp2k.take().unwrap();
     let r = emu.hw_latency(&mut m);

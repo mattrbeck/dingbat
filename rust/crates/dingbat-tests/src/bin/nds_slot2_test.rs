@@ -1,9 +1,9 @@
-//! Port of tests/nds_slot2_test.nim: the GBA slot (slot 2): the device models
-//! in nds/io/slot2 driven directly (open bus, Rumble Pak, Expansion Pak, a GBA
-//! cart's SRAM / FLASH / EEPROM / GPIO), then our probe ROM
-//! (tests/nds/src/slot2_probe, built by tests/nds/tools/build_slot2.sh) run
-//! under each device with its 82 result words checked. docs/nds/slot2.md
-//! lists the words and which of them the reference runs agree with.
+//! The GBA slot (slot 2): the device models in nds/io/slot2 driven directly
+//! (open bus, Rumble Pak, Expansion Pak, a GBA cart's SRAM / FLASH / EEPROM /
+//! GPIO), then our probe ROM (tests/nds/src/slot2_probe, built by
+//! tests/nds/tools/build_slot2.sh) run under each device with its 82 result
+//! words checked. docs/nds/slot2.md lists the words and which of them the
+//! reference runs agree with.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -60,8 +60,7 @@ fn rom16(r: &[u8], off: isize) -> u32 {
 }
 
 fn cart(s: &mut Slot2) -> &mut GbaCart {
-    // PORT: Nim's `s.gba_cart` is a ptr (nil without a cart); here every use
-    // has a cart inserted.
+    // Every caller has a cart inserted.
     s.gba_cart().unwrap()
 }
 

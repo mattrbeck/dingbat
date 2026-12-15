@@ -1,5 +1,4 @@
-//! dingbat_test_runner.nim lines 560-2212: the per-suite TestDef builders
-//! and the NotScored table.
+//! The per-suite TestDef builders and the NotScored table.
 
 use crate::*;
 
@@ -955,7 +954,16 @@ pub fn build_wilbertpol_tests(roms_dir: &str) -> Vec<TestDef> {
         if rel.starts_with("utils") || rel.starts_with("logic-analysis") {
             continue;
         }
-        // This fork's Color rows run on CGB-E (see the Nim for the evidence).
+        // This fork's `-C` is the Color GROUP (README: cgb+agb+ags), and its
+        // sources name no CPU revision ("pass: CGB, AGS"). Its Color rows run on
+        // CGB-E: every `-C`/`-cgb` ROM in the fork passes on CGB D and E and six
+        // (`ly_lyc{,_0,_144,_153}-C`, `ly_new_frame-C`, `ly00_mode1_2-C`) fail on
+        // C, while the CPU-CGB-C rows of gambatte (`ly0/lycint152_ly153_*`,
+        // `lycint152_ly0stat_*`) and AGE (`ly-dmgC-cgbBC`, `stat-mode-dmgC-cgbBC`
+        // against their `-cgbE` twins) assert the C behaviour dingbat has -- no
+        // machine passes both. SameBoy, which claims the whole fork, tests it on
+        // CGB-E too. Upstream mooneye never carried these gpu ROMs (they were
+        // written for the fork after its author's one upstream PR).
         const WilbertpolCgbRep: &str = "cgbe";
         // The two screenshot ROMs.
         if rel == join("manual-only", "sprite_priority.gb") {

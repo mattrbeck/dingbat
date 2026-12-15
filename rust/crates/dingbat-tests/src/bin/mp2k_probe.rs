@@ -1,12 +1,53 @@
 //! MP2K probe harness: boot a (usually patched, tools/mp2kprobe) ROM headless
 //! with the shadow HLE armed and record, per mixer pass, the driver's own
-//! mixed output from its pcmBuffer ring next to the HLE render and the
-//! per-channel SoundChannel state. Port of tests/mp2k_probe.nim; see there
-//! for the env switches, the script format and the outputs.
+//! mixed output straight from its pcmBuffer ring in RAM (ground truth at the
+//! engine's sample rate, before the FIFO/DAC) next to the HLE render and the
+//! per-channel SoundChannel state the driver computed that pass.
 //!
 //! Build: cargo build --profile testrel --target-dir target/probes
 //!          -p dingbat-tests --bin mp2k_probe --features mp2kwav
 //! Usage: mp2k_probe <rom> <out_prefix> [frames=600]
+//! Env:   DINGBAT_NOHLE=1            HLE disarmed (engine ground truth only)
+//!        DINGBAT_PROBE_DRIVE=1      mash A/START (menu-gated titles)
+//!        DINGBAT_MP2K_RESAMPLE=0|1|2  cubic / linear (the driver's) / hold
+//!        DINGBAT_MP2K_QUALITY=0     quality tier off: the driver's own arithmetic
+//!        DINGBAT_GBA_AUDIO_DUMP_FINE=1  with DINGBAT_GBA_AUDIO_DUMP: dump the
+//!                                 emitted value (DAC sum x32 + quality remainder)
+//!        DINGBAT_PROBE_ZOH=1        hold-mode FIFO playback (real.wav = buffer verbatim)
+//!        DINGBAT_PROBE_SCRIPT=path  drive the driver directly: a JSON list of
+//!                                 writes applied at the END of the named frame
+//!                                 (so the next pass sees them):
+//!                                   {"f": 100, "ch": 0, "set": {"status": 128,
+//!                                    "type": 0, "vr": 127, "vl": 127, "atk": 255,
+//!                                    "dec": 0, "sus": 255, "rel": 0, "echo_vol": 0,
+//!                                    "echo_len": 0, "wave": 150995456, "freq": 13379,
+//!                                    "ct": 0}}
+//!                                   {"f": 120, "ch": 0, "or": {"status": 64}}
+//!                                   {"f": 100, "si": {"reverb": 64, "master": 15}}
+//!                                   {"f": 100, "addr": 50331648, "u8": 5}
+//!                                 Pair it with a host whose songs are all silent
+//!                                 (tools/mp2kprobe/rig.py) so the sequencer never
+//!                                 touches the channels.
+//!
+//! Outputs (<out_prefix>.*):
+//!   engA.s8 / engB.s8  the driver's mixed frames, concatenated in mixer order,
+//!                      s8 at SoundInfo.pcmFreq, one per FIFO half of pcmBuffer
+//!                      (mono vintages feed one half; the other is zeros)
+//!   hle.wav / real.wav 32768 Hz s16 stereo; hle = the HLE render as emitted
+//!                      (from its frame FIFO), real = the FIFO stream as the
+//!                      APU reconstructs it. Both span-matched (gba/apu.rs).
+//!   frames.jsonl       one line per emulated frame: pass count, pcmDmaCounter
+//!                      at the hook, the slot the driver filled, engine rate /
+//!                      spv / period / reverb / masterVolume, and every
+//!                      channel with CH_ON: status, type, vol L/R, env vols,
+//!                      freq, ct, wave pointer and WaveData header fields.
+//!
+//! How the filled slot is found: from pcmDmaCounter read AT THE HOOK (the
+//! HLE's derivation: period - (cnt - 1), or 0 when cnt <= 1), which holds on
+//! every vintage whether the V-blank handler decrements the counter before
+//! the mixer (Minish Cap) or after it (Emerald). A frame without a hook (the
+//! engine skipped a pass) emits no slot. The slot whose bytes changed since
+//! the previous frame's snapshot is recorded next to it as a cross-check.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -31,7 +72,7 @@ const SC_SIZE: u32 = 64;
 const IDENT_IDLE: u32 = 0x68736D53;
 const IDENT_LOCK: u32 = 0x68736D54;
 
-/// Nim `toHex(x, n)`: the low n hex digits, upper case.
+/// The low n hex digits of x, upper case.
 fn hexn(v: u64, n: usize) -> String {
     let s = format!("{:016X}", v);
     s[16 - n..].to_string()
@@ -161,7 +202,7 @@ fn main() {
         emu.set_fifo_interp(false);
     }
 
-    // Script (see the Nim header): writes keyed by frame
+    // Script (see the header): writes keyed by frame
     let mut script: Vec<JsonNode> = Vec::new();
     let script_path = env("DINGBAT_PROBE_SCRIPT");
     if script_path.len() > 0 {

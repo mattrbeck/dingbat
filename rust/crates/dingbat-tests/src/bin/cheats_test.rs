@@ -1,4 +1,4 @@
-//! Unit tests for the cheat-code engine (port of tests/cheats_test.nim).
+//! Unit tests for the cheat-code engine.
 //!   cargo build --profile testrel -p dingbat-tests --bin cheats_test
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
@@ -15,7 +15,6 @@ fn parse_cheat(platform: CheatPlatform, codes: &str, fmt: CheatFormat) -> (Vec<C
 
 /// Address-keyed mock memory + hooks, for exercising apply_ram with arbitrary
 /// addresses (indirect pointers, KEYINPUT, etc.).
-// PORT: Nim's closures over a `ref Table` -> a struct borrowing the map.
 struct MockMem<'a> {
     store: &'a mut HashMap<u32, u8>,
 }
@@ -59,7 +58,6 @@ impl MemHooks for MockMem<'_> {
 }
 
 /// The 256-byte array mock of the "apply OR / AND / ADD / cond" block.
-// PORT: Nim's closures over a local array -> a struct borrowing it.
 struct ArrayMem<'a> {
     ram: &'a mut [u8; 0x100],
 }
@@ -112,7 +110,7 @@ fn main() {
     {
         // Pokemon Red/Blue money: write 0x99 to 0xD347. Verified vector. The
         // leading digits are the SRAM bank (Pan Docs), carried in address bits
-        // 16-23; only an $A000-BFFF target consults them (gb.nim apply_cheats).
+        // 16-23; only an $A000-BFFF target consults them (gb.rs apply_cheats).
         let (ops, err) = parse_cheat(CheatPlatform::Gb, "019947D3", CheatFormat::Auto);
         check!(failures, "parses", err.len() == 0 && ops.len() == 1);
         check!(failures, "action write8", ops[0].action == CheatAction::Write8);

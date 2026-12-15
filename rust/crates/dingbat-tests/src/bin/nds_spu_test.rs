@@ -1,14 +1,12 @@
-//! Port of tests/nds_spu_test.nim: DS ARM7 sound (nds/io/spu.nim), channels
-//! programmed through the registers, the mixer ticked directly, the 10-bit
-//! output words checked against GBATEK's integer pipeline; a last check runs
-//! the whole machine. `--wav DIR` writes each case's output as a WAV.
+//! DS ARM7 sound (nds/io/spu.rs), channels programmed through the registers,
+//! the mixer ticked directly, the 10-bit output words checked against GBATEK's
+//! integer pipeline; a last check runs the whole machine. `--wav DIR` writes
+//! each case's output as a WAV.
 //!
-//! PORT: Nim ticks the generic `spu.tick[B]` over a flat 64 KB `TestBus`;
-//! the Rust SPU is not generic (it reads through `Arm7Bus::spu_read32`), so
-//! a TestBus is a machine whose main RAM is the test memory: the ARM7 sees
-//! byte `i` of it at `RAM + i`, so every address the test programs (SAD,
-//! SNDCAPxDAD) carries `RAM`, and `tick` swaps the test's Spu into the
-//! machine for the tick.
+//! The SPU reads through `Arm7Bus::spu_read32`, so a TestBus is a machine whose
+//! main RAM is the test memory: the ARM7 sees byte `i` of it at `RAM + i`, so
+//! every address the test programs (SAD, SNDCAPxDAD) carries `RAM`, and `tick`
+//! swaps the test's Spu into the machine for the tick.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -31,7 +29,7 @@ fn check(cond: bool, msg: &str, detail: &str) {
     }
 }
 
-// Nim `$` of the values the details print.
+// The values the details print, as `(a, b)` / `@[...]`.
 fn pair(p: (isize, isize)) -> String {
     format!("({}, {})", p.0, p.1)
 }
@@ -45,7 +43,7 @@ fn ints(s: &[isize]) -> String {
 // ---------------------------------------------------------------------------
 // Test bus: 64 KB of memory at address 0
 
-/// PORT: the test memory is main RAM, seen by the ARM7 at RAM + i.
+/// The test memory is main RAM, seen by the ARM7 at RAM + i.
 const RAM: u32 = 0x0200_0000;
 
 struct TestBus {
@@ -74,7 +72,7 @@ fn get16(b: &TestBus, a: isize) -> isize {
     ((b.mem(a) as u16) | ((b.mem(a + 1) as u16) << 8)) as i16 as isize
 }
 
-/// Nim `s.tick(bus)`.
+/// One SPU tick of `s` over `bus`.
 fn tick(s: &mut Spu, bus: &mut TestBus) {
     core::mem::swap(s, &mut bus.n.spu);
     bus.n.tick();
@@ -121,7 +119,7 @@ impl Default for P {
 
 fn play(s: &mut Spu, ch: isize, fmt: u32, repeat: u32, sad: u32, p: P) {
     let base = 0x400u32 + (ch as u32) * 16;
-    wr(s, base + 4, RAM | sad); // PORT: RAM (see the header)
+    wr(s, base + 4, RAM | sad); // RAM: see the header
     wr(s, base + 8, (p.tmr as u32) | ((p.pnt as u32) << 16));
     wr(s, base + 12, p.len as u32);
     wr(
@@ -526,7 +524,7 @@ fn test_capture() {
     // Capture 0 (left mixer, PCM16, one-shot, 8 words = 16 samples) on ch1's
     // timer, same rate; ch1 itself stays silent.
     wr(&mut s, 0x418, RATE_TICK as u32);
-    wr(&mut s, 0x510, RAM | 0x1000); // PORT: RAM (see the header)
+    wr(&mut s, 0x510, RAM | 0x1000); // RAM: see the header
     wr(&mut s, 0x514, 8);
     let _ = run(&mut s, &mut bus, 2); // ch0 inside its start delay
     wr(&mut s, 0x508, 0x80 | 0x04);
@@ -547,7 +545,7 @@ fn test_capture() {
     master(&mut s2, 127);
     play(&mut s2, 2, PCM16, LOOP, 0x500, P { len: 8, pan: 64, tmr: 0x10000 - 1024, ..P::default() });
     wr(&mut s2, 0x438, (0x10000 - 1024) as u32);
-    wr(&mut s2, 0x518, RAM | 0x2000); // PORT: RAM (see the header)
+    wr(&mut s2, 0x518, RAM | 0x2000); // RAM: see the header
     wr(&mut s2, 0x51C, 1); // 1 word = 4 PCM8 samples, looped
     let _ = run(&mut s2, &mut bus, 6); // ch2 delay = 6 ticks at half rate
     wr(&mut s2, 0x508, (0x80 | 0x08 | 0x02) << 8);
@@ -607,10 +605,10 @@ fn test_fifo() {
     }
     let mut s2 = new_spu();
     master(&mut s2, 127);
-    wr(&mut s2, 0x414, RAM | 0x3000); // ch1 SAD = capture buffer (PORT: RAM)
+    wr(&mut s2, 0x414, RAM | 0x3000); // ch1 SAD = capture buffer (RAM: see the header)
     wr(&mut s2, 0x418, RATE_TICK as u32);
     wr(&mut s2, 0x41C, 32); // 32 words = 64 samples
-    wr(&mut s2, 0x510, RAM | 0x3000); // PORT: RAM (see the header)
+    wr(&mut s2, 0x510, RAM | 0x3000); // RAM: see the header
     wr(&mut s2, 0x514, 32);
     wr(&mut s2, 0x508, 0x80); // capture 0: left mixer, loop, PCM16
     wr(&mut s2, 0x410, 64u32 | (1u32 << 27) | (1u32 << 29) | 0x8000_0000u32); // vol 64, pan 0, loop
@@ -663,7 +661,7 @@ fn test_machine() {
     let dir = std::env::var("DINGBAT_NDS_ROMS")
         .unwrap_or_else(|_| format!("{}/.cache/dingbat-nds/roms", std::env::var("HOME").unwrap_or_default()));
     let path = format!("{}/fb_both.nds", dir);
-    // PORT: Nim's readFile raises on a missing ROM; here it panics.
+    // A missing ROM panics.
     let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {}", path, e));
     let mut n = nds::new_nds(rom, Vec::new(), Vec::new(), Vec::new(), false, NdsBoot::Direct);
     n.run_frame();
@@ -681,7 +679,7 @@ fn test_machine() {
     check(n.spu.samples.len() > 0 && n.spu.samples[0] == 0f32, "idle output is silence", "");
 }
 
-/// Nim `$` of a float (shortest round-trip form, ".0" on whole numbers).
+/// A float in shortest round-trip form, ".0" on whole numbers.
 fn nim_float(v: f64) -> String {
     let s = format!("{}", v);
     if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") { s } else { format!("{}.0", s) }

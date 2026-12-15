@@ -1,10 +1,19 @@
 //! mGBA suite "Misc. edge case tests", driven through the INTERACTIVE ROM's
-//! menus the way a person does. Port of tests/mgba_misc_drive.nim; see there.
+//! menus the way a person does: A on the suite runs it (the verdicts the
+//! auto-run fork reports), then A on each test opens its results page, which
+//! RUNS THE TEST AGAIN from inside the menu loop -- a second run the fork never
+//! makes, starting from whatever the first left behind (a stale H-blank IF bit
+//! after `H-blank bit start`). Prints the suite run's debug lines and each
+//! results page's text, read from the ROM's textGrid in IWRAM.
 //!
 //!   mgba_misc_drive <interactive suite.gba> [bios.bin] [boot frames] [frames between keys]
 //!
-//! PRE=3,4 runs those suites (menu index) first; NOWL=1 turns the waitloop
-//! skip off. Exit 1 if the suite run or any results page shows a failure.
+//! PRE=3,4 runs those suites (menu index) first: suites that register IRQ
+//! handlers leave them in libgba's table, and each one makes VBlankIntrWait
+//! return later, so `DMA Prefetch Break` moves -- on hardware too; the fork
+//! calls irqInit() between suites for this reason. NOWL=1 turns the waitloop
+//! skip off. The ROM's own "Got X vs Y" log lines print expected first.
+//! Exit 1 if the suite run or any results page shows a failure.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -24,7 +33,7 @@ fn out(line: &[u8]) {
     so.write_all(b"\n").unwrap();
 }
 
-/// Nim strutils `Whitespace`
+/// ASCII whitespace: space, tab, VT, CR, LF, FF.
 fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | 0x0B | b'\r' | b'\n' | 0x0C)
 }
@@ -49,7 +58,7 @@ fn strip_trailing(s: &[u8]) -> &[u8] {
 fn contains(s: &[u8], sub: &[u8]) -> bool {
     s.windows(sub.len()).any(|w| w == sub)
 }
-/// Nim strutils `count(s, sub)` (non-overlapping)
+/// Non-overlapping occurrences of `sub` in `s`.
 fn count(s: &[u8], sub: &[u8]) -> isize {
     let mut n = 0;
     let mut i = 0;
@@ -63,7 +72,7 @@ fn count(s: &[u8], sub: &[u8]) -> isize {
     }
     n
 }
-/// Nim strutils `splitLines` (\n, \r\n and \r end a line)
+/// The lines of `s` (\n, \r\n and \r end a line).
 fn split_lines(s: &[u8]) -> Vec<Vec<u8>> {
     let mut result = Vec::new();
     let mut cur = Vec::new();
@@ -246,7 +255,7 @@ fn main() {
         tap(&d, &mut emu, DOWN);
     }
     if d.failed {
-        std::process::exit(1); // Nim's quit skips the defer too
+        std::process::exit(1); // the work dir stays
     }
-    let _ = std::fs::remove_dir_all(&work); // Nim: defer removeDir(work)
+    let _ = std::fs::remove_dir_all(&work);
 }

@@ -11,8 +11,6 @@ use std::cell::Cell;
 use dingbat_core::common::serialize::GB_PAYLOAD_VERSION;
 use dingbat_core::gb::*;
 
-// PORT: dropped when defined(sgb_png) (DINGBAT_SGB_PNG dump; not asserted).
-
 const ROM: &str = "tests/roms/sgbtest.gb";
 
 thread_local! {
@@ -85,12 +83,12 @@ fn expected_border_tile(tx: isize, ty: isize) -> isize {
     if tx >= 6 && tx < 26 && ty >= 5 && ty < 23 { 0 } else { 1 + ((tx + ty) % 15) }
 }
 
-/// Nim's `let s = m.sgb` (a ref alias): the adapter of `g`.
+/// The SGB adapter of `g`.
 fn sg(g: &mut Gb) -> &mut SgbState {
     g.sgb.as_mut().unwrap()
 }
 
-/// Nim's `$` on a `seq[uint8]`: `@[15, 14]`.
+/// A byte list as `@[15, 14]`.
 fn seq_str(s: &[u8]) -> String {
     let parts: Vec<String> = s.iter().map(|v| v.to_string()).collect();
     format!("@[{}]", parts.join(", "))

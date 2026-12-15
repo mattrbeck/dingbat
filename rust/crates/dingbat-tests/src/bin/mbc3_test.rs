@@ -41,7 +41,6 @@ fn make_rom(dir: &str, name: &str, rom_code: u8, ram_code: u8, cart_type: u8) ->
     result
 }
 
-// PORT: Nim calls mbc_write on a bare cartridge (gb_ref nil); the Rust
 // mbc_write takes the machine, so each bare cart sits in a default `Gb` that
 // nothing else touches.
 fn cart_host(c: Mbc) -> Box<Gb> {

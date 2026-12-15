@@ -1,8 +1,6 @@
 // What an online-link peer chooses, turned hostile: the frame number on an
 // input, fields of the state it sends, and that state's compressed size. Each
 // is refused or ignored and the session carries on.
-//
-// Port of tests/link_hostile_test.nim.
 #![deny(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -30,7 +28,7 @@ fn check(c: &mut Checks, ok: bool, what: &str) {
     }
 }
 
-/// Nim getOccupiedMem(): live heap bytes.
+/// Live heap bytes.
 fn getOccupiedMem() -> i64 {
     heap::live() as i64
 }
@@ -249,7 +247,7 @@ fn state_fields(c: &mut Checks) {
     {
         // A DMG shade indexes palette RAM in the mixers: 0..3.
         let mut g = new_headless_gb("tests/roms/gblinktest.gb");
-        // PORT: Nim walks `addr g.ppu.bgp` etc.; the field is chosen by index.
+        // The field is chosen by index.
         fn pal(g: &mut Gb, k: usize) -> &mut [u8; 4] {
             match k {
                 0 => &mut g.ppu.bgp,
@@ -360,8 +358,8 @@ fn compressed_size(c: &mut Checks) {
     }
     let before = heap::mark();
     let refused = unpack_state(&bomb).is_err();
-    // Also the most held at once, which Nim does not measure: the GB limit
-    // and the smaller buffer copied into it, never the body.
+    // Also the most held at once: the GB limit and the smaller buffer copied
+    // into it, never the body.
     let held = heap::peak() - before;
     let limit = state_plain_max(CoreKind::Gb as u8) as usize;
     println!("  (the bomb's inflate held {} MiB at once)", held >> 20);

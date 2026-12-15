@@ -1,5 +1,4 @@
-//! Machines move between threads: no Nim counterpart (the Nim build has no
-//! threads). For each core:
+//! Machines move between threads. For each core:
 //! - a machine built on the main thread, moved to a spawned thread for some
 //!   frames, then moved back for more, ends in the state of one that ran
 //!   every frame on the main thread;

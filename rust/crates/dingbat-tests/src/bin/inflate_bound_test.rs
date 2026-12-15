@@ -1,12 +1,11 @@
 //! zlib_inflate_capped (inflate under a limit) against a reference inflater:
 //! the same bytes for every stream the reference inflates, the limit honoured
-//! before the bytes past it are made, and damaged streams refused. Port of
-//! tests/inflate_bound_test.nim.
+//! before the bytes past it are made, and damaged streams refused.
 //!   cargo build --profile testrel -p dingbat-tests --bin inflate_bound_test
 //!
-//! PORT: the streams come from the core's port of zippy's compress, as in
-//! the Nim; the reference inflater is miniz_oxide's (decompress_to_vec_zlib),
-//! not zippy's. The printed lines keep the Nim's wording ("zippy").
+//! The streams come from the core's zippy compress; the reference inflater is
+//! miniz_oxide's (decompress_to_vec_zlib). The printed lines call the
+//! reference "zippy".
 #![deny(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -18,8 +17,7 @@ static HEAP: heap::Counting = heap::Counting;
 use dingbat_core::common::inflate_bound::*;
 use dingbat_core::common::zippy;
 
-/// Nim's std/random `Rand` (xoroshiro128+), so the generated streams are the
-/// Nim test's.
+/// A xoroshiro128+ generator: the generated streams are fixed by the seed.
 struct Rand {
     a0: u64,
     a1: u64,
@@ -65,7 +63,7 @@ fn initRand(seed: i64) -> Rand {
     result
 }
 
-/// `rand(r, max: Natural): int`: an integer in 0..max.
+/// An integer in 0..=max.
 fn rand(r: &mut Rand, max: isize) -> isize {
     const randMax: u64 = 18_446_744_073_709_551_615u64;
     let max = max as u64;
@@ -87,7 +85,7 @@ fn rand(r: &mut Rand, max: isize) -> isize {
     }
 }
 
-// PORT: Nim's doAssert raises AssertionDefect (exit 1); print and exit 1.
+// A failed assertion prints the condition and exits 1.
 macro_rules! do_assert {
     ($cond:expr) => {
         if !($cond) {
@@ -129,8 +127,7 @@ fn too_big(z: &[u8], limit: isize) -> bool {
     }
 }
 
-/// `capped(...) == plain`, a raise counting as unequal (the Nim's doAssert
-/// would see the exception instead).
+/// `capped(...) == plain`, an error counting as unequal.
 fn eq(r: Result<Vec<u8>, InflateError>, plain: &[u8]) -> bool {
     match r {
         Ok(v) => v == plain,
@@ -192,7 +189,7 @@ fn main() {
     // The packed state fixtures: bodies a real build wrote.
     const HEADER: usize = 32;
     let mut fixtures = 0;
-    // PORT: walkFiles(currentSourcePath().parentDir / "states" / "*.state").
+    // tests/states/*.state.
     let states_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/states");
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(states_dir) {
@@ -226,7 +223,7 @@ fn main() {
         let before = heap::mark();
         do_assert!(too_big(&bomb, 1 << 20));
         // At most: the buffer at the limit, its doubled successor and the copy
-        // between them (Nim measures only what is left after).
+        // between them.
         let held = heap::peak() - before;
         println!("1 MiB limit on a 64 MiB bomb: held {} KiB at once", held >> 10);
         do_assert!(held < 4 << 20, format!("held {} bytes at once under a 1 MiB limit", held));
@@ -252,7 +249,7 @@ fn main() {
                 } else {
                     let k = rand(&mut rng, 3);
                     for _ in 0..=k {
-                        // Nim evaluates the index before the value.
+                        // The index is drawn before the value.
                         let idx = rand(&mut rng, m.len() as isize - 1) as usize;
                         m[idx] = rand(&mut rng, 255) as u8;
                     }
@@ -292,7 +289,7 @@ fn main() {
             plain[i] = if (i >> 8) % 4 == 0 { rand(&mut rng, 255) as u8 } else { (i & 15) as u8 };
         }
         let z = compress_zlib(&plain, 6);
-        // PORT: cpuTime() -> wall-clock Instant (std has no CPU clock).
+        // Wall-clock time (std has no CPU clock).
         let t0 = std::time::Instant::now();
         do_assert!(eq(capped(&z, 1 << 30, plain.len() as isize), &plain));
         let t1 = std::time::Instant::now();

@@ -1,5 +1,13 @@
-//! Differential fuzz for the GBA per-line OBJ candidate list against the full
-//! 128-entry scan. Port of tests/ppuobjlist_test.nim; see there for the cases.
+//! Differential fuzz for the GBA per-line OBJ candidate list
+//! (`ppu.obj_line_mask`, rebuilt only when OAM changes) against the full
+//! 128-entry scan (`render_sprites(force_scan = true)`). Randomized OAM tables
+//! are biased onto the boundaries: double-size affine sprites, Y wrap through
+//! 256, OBJ-window sprites, the per-line OBJ cycle budget. Per table: (1) all
+//! 240 `sprite_pixels` plus the two per-line flags must match on all 160
+//! lines; (2) the candidate bitmap must match an independent predicate written
+//! from the register layout (the scan re-tests y/x rejects, so an
+//! over-inclusive mask is invisible to (1)). Coverage counters FAIL if a
+//! hazard class never fired.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -233,7 +241,7 @@ fn render_line(gba: &mut Gba, line: isize, force_scan: bool) -> LineResult {
     LineResult { pixels: gba.ppu.sprite_pixels, objwin: gba.ppu.line_obj_window, blend: gba.ppu.line_sprite_blend }
 }
 
-/// Nim's `$` on a SpritePixel object.
+/// A SpritePixel as `(priority: .., palette: .., blends: .., window: ..)`.
 fn sp_str(p: SpritePixel) -> String {
     format!("(priority: {}, palette: {}, blends: {}, window: {})", p.priority, p.palette, p.blends, p.window)
 }
@@ -254,7 +262,7 @@ fn diff(a: &LineResult, b: &LineResult) -> String {
 }
 
 // Coverage: how many times each interesting situation was actually rendered.
-// PORT: the module-level counters live in one struct owned by main.
+// The counters live in one struct owned by main.
 #[derive(Default)]
 struct Cov {
     cov_sprite_px: isize,            // a coloured OBJ pixel landed
@@ -692,7 +700,6 @@ fn test_nonbus_writers(emu: &mut Gba) {
     check(loaded, "save state loaded", "");
     let c = mask_is_consistent(emu);
     check(c, "save-state load invalidated the candidate list", "stale mask survived a state load");
-    // PORT: the state file is removed (the Nim leaves it).
     let _ = std::fs::remove_file(&state_path);
 }
 
@@ -918,7 +925,6 @@ fn main() {
     test_negative_control(&mut emu);
     test_coverage(&cov);
 
-    // PORT: the synthetic ROM is removed (the Nim keeps it for the next run).
     let _ = std::fs::remove_file(std::env::temp_dir().join("dingbat_ppuobjlist_synthetic.gba"));
     println!();
     let n = failures.with(|f| f.get());

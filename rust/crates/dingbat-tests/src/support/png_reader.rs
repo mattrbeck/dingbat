@@ -1,10 +1,8 @@
-//! Port of `tests/png_reader.nim`.
 //! Minimal PNG reader for test comparison: greyscale (1/2/4/8-bit),
 //! greyscale+alpha, RGB and RGBA (8-bit), indexed (PLTE); non-interlaced
 //! only. Alpha is dropped (every reference image is opaque).
-// PORT: zippy's zlib uncompress -> miniz_oxide; a file that cannot be opened
-// or an IDAT stream that does not inflate is an Err (Nim: nil stream /
-// ZippyError).
+// The zlib inflate is miniz_oxide's; a file that cannot be opened or an IDAT
+// stream that does not inflate is an Err.
 
 #[derive(Clone, Default, Debug)]
 pub struct PngImage {
@@ -16,7 +14,7 @@ pub struct PngImage {
     pub pixels: Vec<u8>,
 }
 
-/// Nim's FileStream over the whole file: reads past the end come back short.
+/// The whole file: reads past the end come back short.
 struct Stream {
     data: Vec<u8>,
     pos: usize,

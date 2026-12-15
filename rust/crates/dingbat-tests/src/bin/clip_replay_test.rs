@@ -1,10 +1,9 @@
-//! Clip-capture replay determinism (port of tests/clip_replay_test.nim). The
-//! clip exporter keeps one compressed state anchor per second plus a
-//! 2-byte-per-frame input log and RE-EMULATES a requested range, which is
-//! only a clip of what happened if the replay is bit-identical. Run a core
-//! live hashing every frame, replay an interior range from the anchor+input
-//! log, and require every frame to match on the whole SERIALIZED MACHINE
-//! STATE. Two negative controls (wrong anchor; one flipped button bit on an
+//! Clip-capture replay determinism. The clip exporter keeps one compressed
+//! state anchor per second plus a 2-byte-per-frame input log and RE-EMULATES
+//! a requested range, which is only a clip of what happened if the replay is
+//! bit-identical. Run a core live hashing every frame, replay an interior
+//! range from the anchor+input log, and require every frame to match on the
+//! whole SERIALIZED MACHINE STATE. Two negative controls (wrong anchor; one flipped button bit on an
 //! input-sensitive ROM) stop it passing vacuously.
 //!
 //! Convention: the anchor at frame F is the state BEFORE frame F steps,
@@ -19,7 +18,7 @@ use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::common::zippy;
 use dingbat_core::{gb, gba};
 
-// PORT: zippy's uncompress(dfZlib) -> miniz_oxide's decompress_to_vec_zlib.
+// Anchors deflate with the core's zippy and inflate with miniz_oxide.
 fn compress(data: &[u8]) -> Vec<u8> {
     zippy::compress(data, zippy::BEST_SPEED, zippy::dfZlib).expect("zippy")
 }
@@ -83,8 +82,8 @@ fn scriptMask(frame: isize) -> u16 {
     m
 }
 
-// PORT: Nim's generic over the two machine types (no common base) -> a trait
-// the two machines implement, naming the core procs the test calls.
+// The two machine types share no base: a trait they implement, naming the
+// core calls the test makes.
 trait ClipEmu {
     fn set_test_output(&mut self);
     fn post_init(&mut self);
@@ -267,7 +266,6 @@ fn clipCase<T: ClipEmu>(failures: &mut isize, lbl: &str, emu: &mut T, hasPicture
     );
 
     let mut restored = false;
-    // PORT: try/except CatchableError over uncompress + apply_state_payload.
     match uncompress(&anchors[pick].1).and_then(|p| emu.apply_state_payload(&p).map_err(|e| e.to_string())) {
         Ok(()) => restored = true,
         Err(msg) => check(failures, false, &(format!("{}: anchor {} would not load: ", lbl, anchors[pick].0) + &msg)),

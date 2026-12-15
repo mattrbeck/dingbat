@@ -1,13 +1,12 @@
-//! Port of tests/nds_cpu_test.nim: the DS CPU interpreter's edge cases, one
-//! instruction at a time on a flat 64 KB test bus, for both instantiations
-//! (ARMv5TE = ARM9, ARMv4T = ARM7). Expected values are GBATEK's or hardware
-//! results the wrestler ROMs encode (tests/nds/README.md).
+//! The DS CPU interpreter's edge cases, one instruction at a time on a flat
+//! 64 KB test bus, for both instantiations (ARMv5TE = ARM9, ARMv4T = ARM7).
+//! Expected values are GBATEK's or hardware results the wrestler ROMs encode
+//! (tests/nds/README.md).
 //!
-//! PORT: Nim's test bus is an object of its own (`TestBus`, the CPU generic
-//! over it). Rust's `ArmBus` serves a CPU inside an `Nds`, so each test CPU
-//! owns a blank `Nds` (`Nds::default()`, never powered on) as its host: the
-//! 64 KB memory is that machine's `main_ram`, `cp15_pid` its
-//! `cp15.trace_pid`, and the CPU is its `arm9` (V5Bus) or `arm7` (V4Bus).
+//! `ArmBus` serves a CPU inside an `Nds`, so each test CPU owns a blank `Nds`
+//! (`Nds::default()`, never powered on) as its host: the 64 KB memory is that
+//! machine's `main_ram`, `cp15_pid` its `cp15.trace_pid`, and the CPU is its
+//! `arm9` (V5Bus) or `arm7` (V4Bus).
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -74,8 +73,7 @@ macro_rules! bus_procs {
                     n.cp15.trace_pid = v;
                 }
             }
-            // PORT: the mixins below are not defined on Nim's test bus (step
-            // never reaches them; Nim would not compile if it did).
+            // step never reaches the hooks below.
             fn idle_epoch(n: &mut Nds) -> u64 {
                 unreachable!("idle_epoch")
             }
@@ -115,7 +113,7 @@ static THUMB_TABLE_V5: [ArmExec; 1024] = dingbat_core::nds_thumb_lut!(ArmExec, e
 static ARM_TABLE_V4: [ArmExec; 4096] = dingbat_core::nds_arm_lut!(ArmExec, exec_arm_k, V4Bus, arm_fixed);
 static THUMB_TABLE_V4: [ArmExec; 1024] = dingbat_core::nds_thumb_lut!(ArmExec, exec_thumb_k, V4Bus, thumb_fixed);
 
-/// Nim `ArmCpu[B]` with its bus: derefs to the CPU, `.bus` is the host.
+/// A CPU with its bus: derefs to the CPU, `.bus` is the host.
 struct TestCpu<B: ArmBus> {
     bus: Box<Nds>,
     _b: PhantomData<B>,

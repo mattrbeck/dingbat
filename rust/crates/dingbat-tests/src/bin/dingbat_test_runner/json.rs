@@ -1,6 +1,6 @@
-//! The part of std/json the runner uses: parse a document, keep object keys
-//! in file order, and read values the way JsonNode's getters do.
-// PORT: std/json -> this hand-written reader (no JSON in Rust's std).
+//! The JSON reader the runner uses (no JSON in Rust's std): parse a
+//! document, keep object keys in file order; a getter on a value of another
+//! kind returns the default (empty, 0, false).
 
 #[derive(Clone, Debug)]
 pub enum JsonNode {
@@ -15,7 +15,7 @@ pub enum JsonNode {
 pub use JsonNode::*;
 
 impl JsonNode {
-    /// `node[key]`; a missing key is Nim's KeyError.
+    /// `node[key]`; a missing key is an error.
     pub fn at(&self, key: &str) -> Result<&JsonNode, String> {
         if let JObject(fields) = self {
             for (k, v) in fields {
@@ -67,7 +67,7 @@ impl JsonNode {
         matches!(self, JInt(_))
     }
 
-    /// `for x in node` (an array).
+    /// An array's items (none for another kind).
     pub fn items(&self) -> &[JsonNode] {
         match self {
             JArray(a) => a,
@@ -75,7 +75,7 @@ impl JsonNode {
         }
     }
 
-    /// `for k, v in node.pairs` (an object).
+    /// An object's fields (none for another kind).
     pub fn pairs(&self) -> &[(String, JsonNode)] {
         match self {
             JObject(f) => f,
@@ -216,7 +216,7 @@ impl<'a> Parser<'a> {
                     }
                     self.i += 1;
                     let v = self.value()?;
-                    // Nim's OrderedTable `[]=`: a repeated key keeps its slot.
+                    // A repeated key keeps its first slot, with the last value.
                     if let Some(slot) = fields.iter_mut().find(|(fk, _)| *fk == k) {
                         slot.1 = v;
                     } else {

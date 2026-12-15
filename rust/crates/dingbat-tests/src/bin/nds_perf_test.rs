@@ -1,6 +1,6 @@
 // DS speed-ups that must not change anything (docs/nds/perf.md): idle-loop
-// skipping (arm/cpu.nim loop_edge, nds.nim quiet) and 3D frame reuse
-// (gpu3d.nim render_frame). Each ROM runs on two machines, one with both
+// skipping (arm/cpu.rs loop_edge, nds.rs quiet) and 3D frame reuse
+// (gpu3d.rs render_frame). Each ROM runs on two machines, one with both
 // on and one with both off; the whole machine state (the save-state
 // payload), both screens and the sound must agree, and the fast machine
 // must actually have skipped. Plus save states taken while skipping, odd
@@ -9,8 +9,6 @@
 // Test ROMs come from ${DINGBAT_NDS_ROMS:-~/.cache/dingbat-nds/roms}
 // (tests/nds/README.md); BIOS dumps from $DINGBAT_NDS_BIOS when set (the HLE
 // BIOS otherwise). A missing ROM skips its case.
-//
-// Port of tests/nds_perf_test.nim.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -392,7 +390,7 @@ fn timer0_on(n: &mut Nds, arm9: bool) {
 
 // the ARM9 spins on RAM; a timer IRQ, which leaves the loop proven, runs a
 // handler that wakes the halted ARM7 (IPCSYNC): the interrupt is work, so
-// the machine is not quiet (nds.nim quiet) and the wake lands in its step
+// the machine is not quiet (nds.rs quiet) and the wake lands in its step
 const WAKE_HANDLER: [u32; 9] = [
     IO,
     0xE3A0_1A02u32,
@@ -719,7 +717,7 @@ fn main() {
 
     println!("== long slices");
 
-    // nds.nim run_long / slice_cut: one CPU halted with no interrupt to wake
+    // nds.rs run_long / slice_cut: one CPU halted with no interrupt to wake
     // it, the other runs straight to the next event, stopping on the SLICE grid
     // when it wakes the halted one, books or moves an event, or puts the
     // machine to sleep. Small programs on both CPUs do each of those after a
@@ -748,7 +746,7 @@ fn main() {
 
     println!("== passable events");
 
-    // arm/cpu.nim loop_edge: events and frontend calls bump `ev_epoch`, which
+    // arm/cpu.rs loop_edge: events and frontend calls bump `ev_epoch`, which
     // only a loop that read a device must see; a loop polling RAM stays proven.
     // Each rule here, broken, lets the skipping machine run ahead of the one
     // that executes every pass. The CPU without code is halted with no

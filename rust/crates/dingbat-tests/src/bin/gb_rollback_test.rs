@@ -1,5 +1,5 @@
 //! GB online-rollback verification (MANUAL, needs real ROMs + Cable-Club
-//! saves; port of tests/gb_rollback_test.nim). Two independent rollback
+//! saves). Two independent rollback
 //! sessions (peer A drives core 0, peer B drives core 1) exchange only
 //! per-frame inputs over a fixed latency and must converge to the same state.
 //!   cargo build --profile testrel -p dingbat-tests --bin gb_rollback_test

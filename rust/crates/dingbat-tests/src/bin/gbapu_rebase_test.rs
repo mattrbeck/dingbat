@@ -73,8 +73,8 @@ fn main() {
     for f in 1..=20 {
         emu.step_frame();
         // The rewind ring's call: must not raise for any reachable state.
-        // PORT: Nim catches RangeDefect here; in Rust a failed conversion would
-        // panic and abort, so `payload_ok` stays true and a regression crashes.
+        // A failed conversion would panic and abort, so `payload_ok` stays true
+        // and a regression crashes.
         let _ = emu.state_payload();
         if emu.apu.channel4.divisor_code == 3 {
             // After the write, the next LFSR shift is at most one period away.

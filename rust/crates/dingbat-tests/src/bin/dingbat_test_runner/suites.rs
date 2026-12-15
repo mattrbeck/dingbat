@@ -1,5 +1,5 @@
-//! dingbat_test_runner.nim lines 2630-3578: the aggregated suites (dbsuite,
-//! SingleStepTests, the mGBA suite, gambatte, DocBoy) and their detail pages.
+//! The aggregated suites (dbsuite, SingleStepTests, the mGBA suite, gambatte,
+//! DocBoy) and their detail pages.
 
 use crate::*;
 use std::collections::HashMap;
@@ -1076,8 +1076,8 @@ pub fn docboy_input_spec(inputs: &JsonNode) -> Result<String, String> {
     Ok(items.join(","))
 }
 
-// PORT: the KeyError/ValueError a Nim proc here would raise comes back as Err;
-// run_docboy_suite ends the program on it, as the uncaught raise did.
+// A missing key or bad value comes back as Err; run_docboy_suite ends the
+// program on it.
 pub fn build_docboy_rows(tests: &str, skips: &mut DocboySkips) -> Result<Vec<DocboyRow>, String> {
     let mut result: Vec<DocboyRow> = Vec::new();
     let mut seen: HashMap<String, isize> = HashMap::new();

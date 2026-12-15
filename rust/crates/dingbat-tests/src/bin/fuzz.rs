@@ -23,9 +23,6 @@
 //! DINGBAT_FUZZ_SEEDS=<dir> writes the genuine images as a seed corpus and
 //! exits; DINGBAT_FUZZ_STATS=1 says on stderr how many states loaded.
 //!
-//! Port of tests/fuzz/fuzz.nim (there one libFuzzer binary per target,
-//! chosen with -d:fuzz_target, built by tools/fuzz.sh).
-//!
 //! fuzz_libfuzzer.rs takes this file as a module and puts the same targets
 //! under libFuzzer (rust/tools/fuzz.sh). Run either from the repo root
 //! (tests/roms).
@@ -65,8 +62,8 @@ struct NdsMachine {
     home: Vec<u8>,
 }
 
-// PORT: the Nim's module-level vars; the target's machines sit side by side
-// (only the chosen target's are filled).
+// The fuzzer's state; the targets' machines sit side by side (only the
+// chosen target's are filled).
 pub struct Fuzz {
     fuzz_target: String,
     seeds: Vec<Vec<u8>>,
@@ -113,7 +110,7 @@ fn reseal(image: &mut [u8]) {
 /// The older builds' states of `rom` kept under tests/states, unpacked.
 fn fixtures(rom: &str) -> Vec<Vec<u8>> {
     let mut result = Vec::new();
-    // PORT: walkFiles("tests/states/<rom>.*.state") is a sorted glob.
+    // tests/states/<rom>.*.state, sorted.
     let prefix = format!("{}.", rom);
     let mut paths: Vec<PathBuf> = match std::fs::read_dir("tests/states") {
         Ok(rd) => rd
@@ -760,8 +757,7 @@ fn start(f: &mut Fuzz) {
         println!("{}: {} seeds in {}", f.fuzz_target, f.seeds.len(), dir);
         std::process::exit(0);
     }
-    // PORT: the Nim sends stdout (where its loaders say why they refuse a
-    // state) to /dev/null; the Rust loaders say it on stderr, which stays.
+    // The loaders say why they refuse a state on stderr, which stays.
     f.stats = std::env::var_os("DINGBAT_FUZZ_STATS").is_some();
     f.ready = true;
 }

@@ -1,15 +1,13 @@
-//! Port of tools/ndsrun.nim, its procs (everything but `when isMainModule`,
-//! which is dingbat-tools/src/bin/ndsrun.rs): the PNG writer
-//! tests/nds_2d_test.nim imports, the screens, the --press and --mic
+//! ndsrun's helpers, shared by dingbat-tools/src/bin/ndsrun.rs (the program)
+//! and nds_2d_test: the PNG writer, the screens, the --press and --mic
 //! parsers, the text-BG readers.
 
 use dingbat_core::common::zippy;
 use dingbat_core::nds::*;
 use std::cell::RefCell;
 
-/// PORT: macOS proc_pid_rusage needs an FFI call (unsafe, not allowed in
-/// this crate): the non-macOS branch, 0 (the "host instructions" line is
-/// not printed).
+/// Always 0: macOS proc_pid_rusage needs an FFI call (unsafe, not allowed in
+/// this crate), so the "host instructions" line is not printed.
 pub fn host_instructions() -> u64 {
     0
 }
@@ -76,7 +74,7 @@ pub fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
     let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
     chunk(&mut png, "IDAT", &z);
     chunk(&mut png, "IEND", &[]);
-    // PORT: Nim's writeFile raises on failure; here it panics.
+    // A failed write panics.
     std::fs::write(path, &png).unwrap_or_else(|e| panic!("{}: {}", path, e));
 }
 
@@ -101,20 +99,19 @@ pub fn screens_rgba(n: &mut Nds) -> Vec<u32> {
     result
 }
 
-/// Nim `quit(msg)`: the message to stderr, exit code 1.
+/// The message to stderr, exit code 1.
 pub fn quit_msg(msg: &str) -> ! {
     eprintln!("{}", msg);
     std::process::exit(1)
 }
 
-/// Nim `parseInt` (PORT: an invalid number quits instead of raising).
+/// An optional `+`, digits, underscores skipped; an invalid number quits.
 pub fn parse_int(s: &str) -> isize {
     let t = s.strip_prefix('+').unwrap_or(s);
     t.replace('_', "").parse::<isize>().unwrap_or_else(|_| quit_msg(&format!("invalid integer: {}", s)))
 }
 
-/// Nim `parseHexInt` (an optional 0x/# prefix, underscores skipped; PORT: an
-/// invalid number quits instead of raising).
+/// An optional 0x/# prefix, underscores skipped; an invalid number quits.
 pub fn parse_hex_int(s: &str) -> isize {
     let mut t = s;
     if let Some(r) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).or_else(|| t.strip_prefix('#')) {
@@ -200,7 +197,7 @@ pub fn parse_presses(spec: &str) -> Vec<Press> {
 
 /// 16-bit PCM WAV -> mono samples (channels averaged).
 pub fn read_wav_mono(path: &str, rate: &mut isize) -> Vec<i16> {
-    // PORT: Nim's readFile raises on failure; here it panics.
+    // A failed read panics.
     let d = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {}", path, e));
     let u16_ = |o: isize| -> isize { (d[o as usize] as isize) | ((d[o as usize + 1] as isize) << 8) };
     let u32_ = |o: isize| -> isize { u16_(o) | (u16_(o + 2) << 16) };

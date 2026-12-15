@@ -1,13 +1,12 @@
-//! Port of tests/nds_testroms_test.nim: fixes from the hardware test-ROM hunt
-//! (docs/nds/test-roms.md), each pinned on the whole machine: register/memory
-//! checks on a tiny synthesized cart (HLE BIOS), plus the test ROMs
-//! themselves where they are in the ROM cache (`$DINGBAT_NDS_ROMS`, default
-//! ~/.cache/dingbat-nds/roms; a missing ROM is skipped, not failed).
-//! Expected values cite GBATEK, the test ROM's own pass/fail, or the
-//! reference runs recorded in docs/dev/oracles.md.
+//! Fixes from the hardware test-ROM hunt (docs/nds/test-roms.md), each pinned
+//! on the whole machine: register/memory checks on a tiny synthesized cart
+//! (HLE BIOS), plus the test ROMs themselves where they are in the ROM cache
+//! (`$DINGBAT_NDS_ROMS`, default ~/.cache/dingbat-nds/roms; a missing ROM is
+//! skipped, not failed). Expected values cite GBATEK, the test ROM's own
+//! pass/fail, or the reference runs recorded in docs/dev/oracles.md.
 //!
-//! PORT: Nim's bus objects `Arm9Bus(nds: n)` / `Arm7Bus(nds: n)` (`b`, `b7`,
-//! `c`) are the `b_*` / `b7_*` helpers below, taking the machine.
+//! The `b_*` / `b7_*` helpers below are the ARM9 / ARM7 bus accesses, taking
+//! the machine.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -34,7 +33,7 @@ fn hex32(v: u32) -> String {
     format!("{:08X}", v)
 }
 
-// The ARM9 bus (Nim `b`).
+// The ARM9 bus.
 fn b_read8(n: &mut Nds, a: u32) -> u32 {
     <Arm9Bus as ArmBus>::read8(n, a)
 }
@@ -62,7 +61,7 @@ fn b_fetch32(n: &mut Nds, a: u32) -> u32 {
 fn b_cp15_write(n: &mut Nds, op1: u32, cn: u32, cm: u32, op2: u32, v: u32) {
     <Arm9Bus as ArmBus>::cp15_write(n, op1, cn, cm, op2, v)
 }
-// The ARM7 bus (Nim `b7`).
+// The ARM7 bus.
 fn b7_read32(n: &mut Nds, a: u32) -> u32 {
     <Arm7Bus as ArmBus>::read32(n, a)
 }
@@ -114,7 +113,7 @@ fn roms_dir() -> String {
         .unwrap_or_else(|_| format!("{}/{}", std::env::var("HOME").unwrap_or_default(), ".cache/dingbat-nds/roms"))
 }
 
-/// PORT: Nim returns nil and sets `ok`; here None.
+/// None when the ROM is not in the cache.
 fn load_rom(rel: &str) -> Option<Box<Nds>> {
     let path = format!("{}/{}", roms_dir(), rel);
     let ok = Path::new(&path).is_file();
@@ -127,13 +126,13 @@ fn load_rom(rel: &str) -> Option<Box<Nds>> {
 
 const T3D_CHARS: &[u8] = b" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!_/,()+=><";
 
-/// Nim `strip(leading = false)`.
+/// Trailing ASCII whitespace removed.
 fn strip_trailing(s: &str) -> String {
     s.trim_end_matches(|c: char| c == ' ' || c == '\t' || c == '\x0B' || c == '\r' || c == '\n' || c == '\x0C')
         .to_string()
 }
 
-/// Nim `strip`.
+/// Leading and trailing ASCII whitespace removed.
 fn strip(s: &str) -> String {
     s.trim_matches(|c: char| c == ' ' || c == '\t' || c == '\x0B' || c == '\r' || c == '\n' || c == '\x0C').to_string()
 }
@@ -391,7 +390,7 @@ fn instruction_cache_contents() {
 }
 
 fn fetch_fast_paths() {
-    // bus9.nim fetch_line9 / bus7.nim fetch_page7: sequential fetches inside
+    // bus9.rs fetch_line9 / bus7.rs fetch_page7: sequential fetches inside
     // a line (ARM9) or page (ARM7) read memory directly; each change that
     // makes that wrong must turn the shortcut off mid-run
     println!("sequential fetch fast paths");
@@ -488,7 +487,7 @@ fn fetch_fast_paths() {
 }
 
 fn data_tlb() {
-    // bus9.nim dtlb_fill9 / read32 .. write32: DTCM pages and cached main RAM
+    // bus9.rs dtlb_fill9 / read32 .. write32: DTCM pages and cached main RAM
     // pages take a short path (main RAM only on a tag hit, stores only into a
     // dirty line); every change that makes the short path wrong must drop it
     println!("ARM9 data TLB");
@@ -610,7 +609,7 @@ fn rnd(r: &mut u32, m: u32) -> u32 {
 }
 
 fn fetch_jumps() {
-    // bus9.nim fetch_jump9 / bus7.nim fetch_jump7: a jump inside the page the
+    // bus9.rs fetch_jump9 / bus7.rs fetch_jump7: a jump inside the page the
     // fast path holds skips fetch_cost9 / fetch_cost7. Random jumps and runs
     // over ITCM, BIOS and main RAM pages (lines cached, kept, apart; another
     // CPU writing behind) on two machines, one of them taking the long way
@@ -776,12 +775,12 @@ fn fetch_jumps() {
     );
 }
 
-/// PORT: Nim compares the objects with `!=`; the types have no PartialEq here.
+/// Field-by-field equality (DcLine has no PartialEq).
 fn dcline_eq(x: &DcLine, y: &DcLine) -> bool {
     x.line1 == y.line1 && x.tag1 == y.tag1 && x.dirty == y.dirty && x.shadowed == y.shadowed && x.ram == y.ram
 }
 
-/// PORT: as dcline_eq.
+/// As dcline_eq.
 fn cp15_eq(x: &Cp15, y: &Cp15) -> bool {
     x.control == y.control
         && x.dtcm_reg == y.dtcm_reg
@@ -955,7 +954,7 @@ fn data_tlb_random() {
 }
 
 fn irq_at_next_opcode() {
-    // arm/cpu.nim run checks halt and the IRQ line only when `attn` says they
+    // arm/cpu.rs run checks halt and the IRQ line only when `attn` says they
     // may have changed: an IRQ made takeable by the CPU's own store (IME
     // here; IE and IF alike) or CPSR write is taken before the next opcode.
     // The HLE BIOS's IRQ vector calls the handler at [DTCM+3FFCh] /

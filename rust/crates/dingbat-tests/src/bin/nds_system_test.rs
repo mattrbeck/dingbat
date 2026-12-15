@@ -1,13 +1,11 @@
-//! Port of tests/nds_system_test.nim: DS system devices (nds/io/): the maths
-//! unit, the RTC's serial protocol, the card's save chip and its type
-//! detection, the IPC FIFOs' IRQ edges and the card's timed transfers --
-//! each driven through its registers as the CPUs would, checked against
-//! GBATEK.
+//! DS system devices (nds/io/): the maths unit, the RTC's serial protocol, the
+//! card's save chip and its type detection, the IPC FIFOs' IRQ edges and the
+//! card's timed transfers -- each driven through its registers as the CPUs
+//! would, checked against GBATEK.
 //!
-//! PORT: the components' `sched`/`irq` cursors are parameters (PORT_NOTES.md
-//! "Cursors"): the test owns the scheduler and IRQ controllers and passes
-//! them. Where the Nim leaves a cursor nil (`Rtc::new()`), a fresh scheduler
-//! and IrqCtl stand in.
+//! The components take the scheduler and IRQ controllers as parameters: the
+//! test owns them and passes them. Where a component has none of its own
+//! (`Rtc::new()`), a fresh scheduler and IrqCtl stand in.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -155,8 +153,8 @@ fn rtc_end(g: &mut RtcRig) {
 
 fn rtc_unit() {
     println!("RTC");
-    // PORT: the Nim Rtc has nil cursors here; a fresh scheduler (no events
-    // booked: no interrupt mode is selected) and IrqCtl stand in.
+    // A fresh scheduler (no events booked: no interrupt mode is selected) and
+    // IrqCtl stand in.
     let mut g = RtcRig { r: Rtc::new(), sched: NdsScheduler::new(), irq: IrqCtl::default() };
     let g = &mut g;
     rtc_begin(g);

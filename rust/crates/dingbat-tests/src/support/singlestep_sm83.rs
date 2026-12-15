@@ -1,11 +1,27 @@
-//! Port of tests/singlestep_sm83.nim: SingleStepTests/sm83 against dingbat's
-//! SM83 (singlestep_test drives it). The CPU runs in a real GB built from a
-//! blank ROM-only cart; only the bus is replaced (feature `cpu_testbus`:
-//! mem_read/mem_write still tick their M-cycle and then hand the access to
-//! the flat 64 KB array here, gb.rs `GB_TESTBUS_READ`).
+//! SingleStepTests/sm83 against dingbat's SM83 (singlestep_test drives it).
+//! Each vector is one instruction from a register and RAM state, with the
+//! final state and the bus as it stood on each M-cycle: `r-m` a read, `-wm` a
+//! write, `---` no memory request.
 //!
-//! PORT: std/json -> the small reader at the bottom (`JsonNode`, `parse_file`).
-//! PORT: the `gbref` global is the hooks' `gb` parameter (gb.rs).
+//! The CPU runs in a real GB built from a blank ROM-only cart, so it is
+//! dingbat's own `tick` (fetch, execute, the instruction's padding M-cycles,
+//! the interrupt check) that runs. Only the bus is replaced (feature
+//! `cpu_testbus`: mem_read/mem_write still tick their M-cycle and then hand
+//! the access to the flat 64 KB array here, gb.rs `GB_TESTBUS_READ`). The
+//! interrupt controller is the real one with IE = 0, so nothing is
+//! dispatched; the vectors do not test dispatch.
+//!
+//! Scored per case:
+//! - state: A F B C D E H L SP PC, IME, and a pending EI (the vectors' `ei`
+//!   key; dingbat books EI's delayed IME as an EventType::Ime event), and
+//!   every RAM byte the vector lists.
+//! - bus: the M-cycle sequence. Each M-cycle is a read, a write or neither;
+//!   reads and writes compare address and data. A `---` cycle's address is
+//!   not compared: dingbat does not drive an address on internal M-cycles
+//!   (the OAM bug's IDU address is modelled apart, oam_bug_if).
+//!
+//! The JSON reader is the small one at the bottom (`JsonNode`, `parse_file`).
+//! The hooks get the machine as their `gb` parameter (gb.rs).
 
 use dingbat_core::gb::*;
 use std::cell::{Cell, RefCell};
@@ -62,7 +78,7 @@ fn blank_rom(dir: &str) -> String {
 }
 
 fn die(msg: &str) -> ! {
-    // PORT: an uncaught Nim exception (message, exit 1).
+    // The message, exit 1.
     eprintln!("Error: unhandled exception: {}", msg);
     std::process::exit(1)
 }
@@ -81,7 +97,7 @@ fn reg(j: &JsonNode, k: &str) -> isize {
 }
 
 fn to_hex(x: isize, len: usize) -> String {
-    // Nim strutils.toHex(x, len): the low `len` hex digits, upper case.
+    // The low `len` hex digits, upper case.
     let mut s = vec![b'0'; len];
     let mut n = x as u64;
     for j in (0..len).rev() {
@@ -240,14 +256,14 @@ pub enum JsonNode {
 static JNULL: JsonNode = JsonNode::JNull;
 
 impl JsonNode {
-    /// Nim getInt: 0 for a node that is not an integer.
+    /// 0 for a node that is not an integer.
     pub fn get_int(&self) -> isize {
         match self {
             JsonNode::JInt(v) => *v as isize,
             _ => 0,
         }
     }
-    /// Nim getStr: "" for a node that is not a string.
+    /// "" for a node that is not a string.
     pub fn get_str(&self) -> &str {
         match self {
             JsonNode::JString(s) => s,
@@ -267,7 +283,7 @@ impl JsonNode {
             _ => 0,
         }
     }
-    /// Nim `items` over a JArray.
+    /// An array's items; panics on anything else.
     pub fn elems(&self) -> &[JsonNode] {
         match self {
             JsonNode::JArray(a) => a,
@@ -280,7 +296,7 @@ impl std::ops::Index<&str> for JsonNode {
     type Output = JsonNode;
     fn index(&self, key: &str) -> &JsonNode {
         match self {
-            // Nim's OrderedTable keeps the last of duplicate keys.
+            // The last of duplicate keys wins.
             JsonNode::JObject(f) => match f.iter().rev().find(|(k, _)| k == key) {
                 Some((_, v)) => v,
                 None => die(&format!("key not found: {} [KeyError]", key)),
@@ -468,7 +484,7 @@ impl<'a> JsonParser<'a> {
     }
 }
 
-/// Nim json.parseFile.
+/// Reads and parses a JSON file; a failure ends the run.
 pub fn parse_file(path: &str) -> JsonNode {
     let s = std::fs::read(path).unwrap_or_else(|e| die(&format!("cannot read from file: {} ({})", path, e)));
     let mut p = JsonParser { s: &s, p: 0, path };

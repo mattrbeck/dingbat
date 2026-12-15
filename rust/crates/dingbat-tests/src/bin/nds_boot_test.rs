@@ -1,8 +1,8 @@
-//! Port of tests/nds_boot_test.nim: DS boot and card encryption
-//! (nds/io/cartcrypt, cart, boot): KEY2 against GBATEK's documented stream,
-//! KEY1 round trips, the secure-area forms, the card's whole boot handshake
-//! driven through its registers as the BIOS drives it (both protocol
-//! variants), and direct boot's secure-area handling.
+//! DS boot and card encryption (nds/io/cartcrypt, cart, boot): KEY2 against
+//! GBATEK's documented stream, KEY1 round trips, the secure-area forms, the
+//! card's whole boot handshake driven through its registers as the BIOS
+//! drives it (both protocol variants), and direct boot's secure-area
+//! handling.
 //!
 //! The KEY1 checks run on a made-up table. With the user's dumps
 //! ($DINGBAT_NDS_BIOS, and SoulSilver at $DINGBAT_NDS_GAME) the real table is
@@ -120,9 +120,8 @@ fn fake_rom(size: isize, form: SecureAreaForm, table: &[u8]) -> Vec<u8> {
 // The card handshake, driven as the BIOS does (GBATEK "DS Cartridge
 // Protocol"): raw 9F/00/90/3C, KEY1 4/1/2/A, then KEY2 B7/B8.
 
-/// PORT: Nim's cart holds cursors to its two IRQ controllers and the
-/// scheduler (`Cart::new(rom, IrqCtl(), IrqCtl(), s)`); here the test owns
-/// them beside the cart and passes them in.
+/// The cart's two IRQ controllers and scheduler are owned by the test beside
+/// the cart and passed in.
 struct Card {
     c: Cart,
     irq9: IrqCtl,
@@ -198,8 +197,7 @@ fn handshake(variant_new: bool) {
     // KEY1 timing: the old protocol clocks its gaps (ROMCTRL.28), the new one
     // does not and sends each command twice, the first time with no data
     let gaps = if variant_new { 0x001808F8u32 } else { 0x101808F8u32 };
-    // PORT: Nim's nested `send` closure over c, s, k; a macro over the same
-    // locals.
+    // A macro over the locals c, s, k.
     macro_rules! send {
         ($v:expr, $ctl:expr) => {
             send!($v, $ctl, 1)
@@ -305,7 +303,7 @@ fn fw24(fw: &[u8], o: isize) -> isize {
     fw16(fw, o) | ((fw[(o + 2) as usize] as isize) << 16)
 }
 
-/// Nim `toHex` of an `int`: 16 digits.
+/// An int as 16 upper-case hex digits.
 fn to_hex_int(v: isize) -> String {
     format!("{:016X}", v)
 }
@@ -626,7 +624,7 @@ fn main() {
             println!("real firmware structure: skipped (set DINGBAT_NDS_BIOS)");
         } else {
             println!("real firmware structure");
-            // PORT: Nim's readFile raises on failure; read errors abort here.
+            // A read error aborts.
             let real = std::fs::read(Path::new(&dir).join("firmware.bin")).expect("firmware.bin");
             let fw = synth_firmware();
             let n = fw16(&real, 0x2C);
@@ -676,7 +674,7 @@ fn main() {
             println!("real KEY1 table: skipped (set DINGBAT_NDS_BIOS and DINGBAT_NDS_GAME)");
         } else {
             println!("real KEY1 table");
-            // PORT: Nim's readFile raises on failure; read errors abort here.
+            // A read error aborts.
             fn rf(p: &Path) -> Vec<u8> {
                 std::fs::read(p).expect("read")
             }

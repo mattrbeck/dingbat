@@ -1,8 +1,8 @@
-//! Port of tests/nds_savestate_test.nim: DS save states (nds/savestate): a
-//! state taken at an awkward moment -- mid-frame, with a DMA channel running,
-//! GX FIFO entries queued, a card transfer in flight, sound channels playing
-//! -- loaded into a fresh machine runs on to the same screens and sound as
-//! the machine it was taken from, and saving it again gives the same bytes.
+//! DS save states (nds/savestate): a state taken at an awkward moment --
+//! mid-frame, with a DMA channel running, GX FIFO entries queued, a card
+//! transfer in flight, sound channels playing -- loaded into a fresh machine
+//! runs on to the same screens and sound as the machine it was taken from,
+//! and saving it again gives the same bytes.
 //! Plus the refusals: another game, damage, another layout, another BIOS,
 //! and hostile values in the fields the core indexes or runs its clocks by.
 //!
@@ -55,7 +55,7 @@ fn missing(rom: &str) {
     }
 }
 
-/// Nim's `a / b` on paths: an empty head gives the tail alone.
+/// `a / b` on paths: an empty head gives the tail alone.
 fn join(a: &str, b: &str) -> String {
     if a.is_empty() {
         b.to_string()
@@ -322,7 +322,7 @@ fn round_trip(c: &Case) {
     println!("    state {} bytes, packed {}; save {} us, load {} us", image.len(), packed.len(), t_save, t_load);
 }
 
-/// Nim's `$` on a `seq[int]`.
+/// An int list as `@[1, 2]`.
 fn seq_str(v: &[isize]) -> String {
     format!("@[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
@@ -525,7 +525,7 @@ fn hd_history() {
 /// as the original pair did. (The Air holds no frames of its own: each
 /// machine's transmitter and receiver keep theirs, in its state.)
 ///
-/// PORT: the AirLink owns its machines (nds/air.rs): `host` is
+/// The AirLink owns its machines (nds/air.rs): `host` is
 /// `link.machines[0]`, `client` `link.machines[1]`.
 fn wifi_pair() {
     println!("wifi_link pair (frames in flight between two machines)");
@@ -697,7 +697,7 @@ fn refusals() {
         &last_state_error(),
     );
     check(a.load_state_bytes(&image) && a.state_payload(false) == before, "and the good one loads", "");
-    // A state from a build before a field was added (savestate.nim
+    // A state from a build before a field was added (savestate.rs
     // ADDED_FIELDS) still loads: the field keeps the machine's value.
     let older = a.state_payload_older(1);
     check(older.len() < before.len(), "an older build's payload lacks the newest added field", "");
@@ -713,11 +713,10 @@ fn refusals() {
 /// A file is outside input: the payload hash is an integrity check, so a
 /// state can say anything. Every field the core later indexes, shifts or
 /// divides with, or runs its clocks by, is refused at load, never handed
-/// on, because the core is quirky (nds/quirky.nim): past a failed check it
-/// goes on, and a wild index is a SIGSEGV, not an IndexDefect. Each value
-/// is written by the real saver from a machine holding it, then offered to
-/// another one, which has to refuse it and stay as it was.
-/// tools/statefuzz.nim finds these; each is one it found, or the audit
+/// on: a wild index later is a crash. Each value is written by the real
+/// saver from a machine holding it, then offered to another one, which has
+/// to refuse it and stay as it was.
+/// statefuzz (dingbat-tools) finds these; each is one it found, or the audit
 /// that followed.
 fn offer(what: &str, poke: fn(&mut Nds), rom: &str, prep: Option<fn(&mut Nds)>) {
     let made = || -> Box<Nds> {

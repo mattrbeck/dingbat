@@ -1,5 +1,4 @@
-//! Port of tests/singlestep_test.nim: SingleStepTests per-instruction vectors
-//! against dingbat's CPU cores.
+//! SingleStepTests per-instruction vectors against dingbat's CPU cores.
 //!
 //!   cargo build --profile testrel --target-dir target/testbus -p dingbat-tests \
 //!     --bin singlestep_test --features cpu_testbus
@@ -14,8 +13,9 @@
 //! (--match keeps those whose difference signature contains <s>) and a
 //! histogram of their signatures.
 //!
-//! PORT: Nim's CountTable is kept as `CountTable` below (same hash, probing
-//! and growth), so the KNOWN lines and the histogram come out in Nim's order.
+//! `CountTable` below is an open-addressed table (FarmHash64, linear probing,
+//! doubling growth); the KNOWN lines and the histogram come out in its slot
+//! order, which is pinned: the same counts always print in the same order.
 
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals)]
@@ -70,7 +70,7 @@ fn report(suite: &str, stem: &str, t: &mut Tally, show: isize) {
     }
 }
 
-/// Nim `walkFiles(dir / ("*" & ext))`, sorted by the caller.
+/// The regular files in `dir` ending in `ext`, no dotfiles; sorted by the caller.
 fn walk_files(dir: &str, ext: &str) -> Vec<String> {
     let mut result = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -97,8 +97,8 @@ fn main() {
     let mut only = String::new();
     let mut show: isize = 0;
     let mut match_ = String::new();
-    // Nim parseopt: `--key=val` / `--key:val`; anything else not starting
-    // with `-` is an argument; unknown options are ignored.
+    // `--key=val` / `--key:val`; anything else not starting with `-` is an
+    // argument; unknown options are ignored.
     for a in std::env::args().skip(1) {
         if let Some(long) = a.strip_prefix("--") {
             let (key, val) = match long.find(|c| c == '=' || c == ':') {
@@ -237,7 +237,7 @@ fn main() {
     }
 }
 
-// ---- Nim's CountTable[string] (std/tables, Nim 2.4) ----
+// ---- CountTable: string -> count, in a pinned slot order ----
 
 struct CountTable {
     data: Vec<(String, isize)>,
@@ -245,7 +245,7 @@ struct CountTable {
 }
 
 fn init_count_table() -> CountTable {
-    // initCountTable(defaultInitialSize = 32): slotsNeeded(32) = 64 slots.
+    // 64 slots to start.
     CountTable { data: vec![(String::new(), 0); 64], counter: 0 }
 }
 
@@ -298,7 +298,7 @@ impl CountTable {
             self.counter += 1;
         }
     }
-    /// sort(Descending): Nim's stable merge sort over the slots by count.
+    /// Descending by count; a stable sort over the slots.
     fn sort(&mut self) {
         self.data.sort_by(|a, b| b.1.cmp(&a.1));
     }
@@ -307,7 +307,7 @@ impl CountTable {
     }
 }
 
-// Nim's hash(string): FarmHash64 (std/hashes, hashFarm).
+// The string hash: FarmHash64.
 const k0: u64 = 0xc3a5c85c97cb3127u64;
 const k1: u64 = 0xb492b66fbe98f273u64;
 const k2: u64 = 0x9ae16a3b2f90404fu64;

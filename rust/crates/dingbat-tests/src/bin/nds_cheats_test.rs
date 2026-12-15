@@ -1,6 +1,5 @@
-//! Port of tests/nds_cheats_test.nim: DS cheat codes (nds/cheats.nim)
-//! against a flat test memory, every Action Replay DS and CodeBreaker DS code
-//! type the engine runs, and the refusals.
+//! DS cheat codes (nds/cheats.rs) against a flat test memory, every Action
+//! Replay DS and CodeBreaker DS code type the engine runs, and the refusals.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -26,8 +25,7 @@ fn wr(m: &mut Mem, a: u32, v: u32, n: isize) {
     }
 }
 
-/// PORT: Nim's `hooks(m)` builds six closures over `m`; here the trait
-/// `DsCheatMem` over a borrow of it.
+/// The engine's memory hooks: `DsCheatMem` over a borrow of the test memory.
 struct Hooks<'a>(&'a mut Mem);
 
 impl DsCheatMem for Hooks<'_> {

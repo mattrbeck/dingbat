@@ -1,15 +1,51 @@
 //! MP2K HLE archive-sweep probe: boot one ROM headless for N frames with the
 //! shadow HLE armed and emit one JSON line describing how the detection and
-//! shadow mixer behaved (driven in bulk by tools/mp2k_sweep.py). Port of
-//! tests/mp2k_sweep.nim; see there for the env switches and the fields.
+//! shadow mixer behaved (driven in bulk by tools/mp2k_sweep.py over a ROM
+//! archive).
 //!
 //! Build: cargo build --profile testrel --target-dir target/probes
 //!          -p dingbat-tests --bin mp2k_sweep --features mp2kwav
 //! Usage: mp2k_sweep <rom> [frames=900]
+//! Env:   DINGBAT_NOHLE=1          boot with the HLE disarmed (isolation runs)
+//!        DINGBAT_SWEEP_TIMEOUT=s  wall-clock budget before bailing (default 120)
+//!        DINGBAT_SWEEP_DRIVE=1    mash A/START (menu-gated titles: health
+//!                                 screens, title menus, e.g. Mother 3's
+//!                                 press-any-button intro gate)
+//!        DINGBAT_SWEEP_WAV=prefix write <prefix>.hle.wav / <prefix>.real.wav
+//!                                 (32768 Hz s16 stereo, same span) for
+//!                                 waveform-level A/B of the HLE render vs
+//!                                 the game's own FIFO stream
+//!        DINGBAT_PASSDUMP=file    one line per rendered pass: where the HLE
+//!                                 placed the frame and where its slot's first
+//!                                 byte left the FIFO (tools/mp2ksweep/README.md)
+//! Tooling: tools/mp2ksweep (build any commit, sweep, capture, reports).
 //!
-//! PORT: the -d:mp2kwcensus "wc" record is not ported (its core sites were
-//! dropped from the Rust core). A core panic stands in for Nim's
-//! CatchableError: the crash line reports crash_kind "Panic".
+//! Reported fields (all from THIS run):
+//!   rom            basename
+//!   frames_run     frames actually stepped (== frames unless timeout)
+//!   timeout        wall budget exhausted
+//!   rom_magic      m4a ID_NUMBER literal present in the ROM image (ground truth:
+//!                  every m4a build embeds 0x68736D53 in a literal pool)
+//!   m4a_seen/_frame  SOUND_INFO_PTR pointed at a live ident (ID_NUMBER or +1)
+//!   ident_last     last ident value seen through a valid SOUND_INFO_PTR (hex)
+//!   engaged/_frame/_ever  shadow mixer state (final / first frame / ever)
+//!   hook_fires     mixer passes detected (lock write, then the first ring store)
+//!   seq_late       channels first seen ON without START
+//!   retrig         sampler (re)trigger count over the run
+//!   mono           FIFO topology (0 stereo, 1 mono A, 2 mono B)
+//!   reverb/pcm_rate  last SoundInfo values seen by the hook
+//!   hle_rms/real_rms/ratio  span-matched A/B RMS (DC-free per 125 ms block) of
+//!                  the HLE render vs the game's own FIFO stream (both only
+//!                  accumulate while engaged)
+//!   env_corr       Pearson of the two ~100 ms RMS envelopes (shape/tempo)
+//!   xcorr0         sample-level normalised correlation at lag 0 (waveform)
+//!   lag            HLE-vs-real lag in APU samples from the RMS envelopes
+//!                  (64-sample resolution; the waveform aliases on periodic music)
+//!   start_honoured/_ignored/_unclear  note-ons carrying a non-zero count: did
+//!                  the engine start the sample there or at 0 (gba/mp2k.rs)
+//!   wall_s         wall time of the frame loop (perf outlier screen)
+//!
+//! A core panic is reported as a crash line with crash_kind "Panic".
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -25,7 +61,7 @@ use std::time::Instant;
 const IDENT_IDLE: u32 = 0x68736D53;
 const IDENT_LOCK: u32 = 0x68736D54;
 
-/// Nim `toHex(x, n)`: the low n hex digits, upper case.
+/// The low n hex digits of x, upper case.
 fn hexn(v: u64, n: usize) -> String {
     let s = format!("{:016X}", v);
     s[16 - n..].to_string()

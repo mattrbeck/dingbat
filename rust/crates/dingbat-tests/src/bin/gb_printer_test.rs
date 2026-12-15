@@ -48,7 +48,7 @@ fn build_packet(cmd: u8, payload: &[u8], compressed: bool, corrupt_chk: bool) ->
     result
 }
 
-/// `build_packet` with its Nim defaults (compressed = false, corrupt_chk = false).
+/// `build_packet` uncompressed, with a good checksum.
 fn pkt(cmd: u8, payload: &[u8]) -> Vec<u8> {
     build_packet(cmd, payload, false, false)
 }
@@ -80,7 +80,7 @@ fn band(lo: u8, hi: u8) -> Vec<u8> {
     result
 }
 
-/// Nim's `$` on a `seq[uint8]`: `@[6, 4]`.
+/// A byte list as `@[6, 4]`.
 fn seq_str(s: &[u8]) -> String {
     let parts: Vec<String> = s.iter().map(|v| v.to_string()).collect();
     format!("@[{}]", parts.join(", "))

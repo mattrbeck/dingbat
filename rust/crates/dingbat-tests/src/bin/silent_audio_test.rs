@@ -1,13 +1,13 @@
 //! APU.silent is unobservable: a core that skips mixing (muted, volume 0, a
 //! run-ahead lookahead, link player 2) runs exactly as one that mixes.
-//! Port of tests/silent_audio_test.nim; see there.
 //!   ./silent_audio_test [filter]
 //!
 //! Two cores per case, one mixing throughout and one turning silent on and off
 //! every few frames (GBA through set_audio_silent, which re-latches the sound
 //! HLEs; the MP2K HLE is on in both). Their state payloads must match after
 //! every frame. Cases: every ROM committed under tests/roms and the state
-//! soak's seeded random programs (support/state_soak.rs).
+//! soak's seeded random programs (support/state_soak.rs), which write random
+//! values to the APU registers at random points in the frame.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -35,8 +35,7 @@ fn twin_run<T: SoakCore, F: Fn() -> Box<T>>(
     let mut flips: isize = 0;
     let mut silent = false;
     let mut distinct_seen: Vec<u64> = Vec::new();
-    // PORT: Nim catches CatchableError and Defect here; nothing in the loop
-    // returns an error in Rust, and a panic aborts.
+    // Nothing in the loop returns an error; a panic aborts.
     for f in 0..frames {
         if f == next_flip {
             silent = !silent;
@@ -77,7 +76,7 @@ fn twin_run<T: SoakCore, F: Fn() -> Box<T>>(
 /// once: each trigger's stop lands a few cycles later (ch1_sweep_due),
 /// after the duty has stepped at a high frequency. The stop freezes the
 /// phase wherever the channel was last observed, so a silent core must
-/// observe it as a mixing one does (gb/apu.nim get_sample).
+/// observe it as a mixing one does (gb/apu.rs get_sample).
 fn gb_sweep_stop_program(seed: u64) -> Vec<u8> {
     let mut r = Rng { s: seed };
     let mut rom = vec![0u8; 0x8000];
@@ -120,7 +119,7 @@ fn gb_sweep_stop_program(seed: u64) -> Vec<u8> {
 /// Channel 1 triggered over and over at frequencies >= 0x400 with a shift-0
 /// sweep: the AGB's f + f check stops it a few cycles after the trigger
 /// (ch1_settle), and the silent core must observe that as a mixing one does
-/// (gba/apu.nim get_sample).
+/// (gba/apu.rs get_sample).
 fn gba_shift0_stop_program(seed: u64) -> Vec<u8> {
     let mut r = Rng { s: seed };
     let mut code: Vec<u32> = Vec::new();

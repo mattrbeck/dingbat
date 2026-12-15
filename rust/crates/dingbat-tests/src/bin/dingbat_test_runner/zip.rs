@@ -1,8 +1,7 @@
-//! The part of zippy/ziparchives the runner uses: openZipArchive, walkFiles,
-//! extractFile and extractAll, over miniz_oxide's raw inflate.
-// PORT: zippy -> this central-directory reader. Entry names without the
-// UTF-8 flag are taken as UTF-8 (zippy maps CP437 bytes); extracted files'
-// modification times are not set (zippy sets them from the DOS timestamps).
+//! The zip reader the runner uses for the ROM-set archives: a central-directory
+//! reader (open, list, extract one entry or all) over miniz_oxide's raw
+//! inflate. Entry names without the UTF-8 flag are taken as UTF-8; extracted
+//! files' modification times are not set.
 
 use crate::nimlib::*;
 use std::os::unix::fs::PermissionsExt;
@@ -151,7 +150,7 @@ pub fn open_zip_archive(zip_path: &str) -> Result<ZipArchiveReader, String> {
 }
 
 impl ZipArchiveReader {
-    /// `walkFiles`: every file entry's name, in archive order.
+    /// Every file entry's name, in archive order.
     pub fn walk_files(&self) -> Vec<String> {
         self.records.iter().filter(|r| !r.is_dir).map(|r| r.path.clone()).collect()
     }

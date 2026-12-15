@@ -1,6 +1,5 @@
-//! GB/GBC link-trade reproduction harness (MANUAL regression tool; port of
-//! tests/gb_trade_repro.nim). Drives two real GB/GBC ROMs through the
-//! in-process lockstep GB link.
+//! GB/GBC link-trade reproduction harness (MANUAL regression tool). Drives
+//! two real GB/GBC ROMs through the in-process lockstep GB link.
 //!   --mode=stability   Two cores from power-on with an identical input
 //!       script must stay bit-identical (checksummed every frame).
 //!   --mode=trade   Two battery saves at the Cable Club plus a per-core nav
@@ -151,7 +150,6 @@ fn stability(rom: &str, frames: isize, shotdir: &str) -> i32 {
 fn trade(rom1: &str, rom2: &str, nav1: &str, nav2: &str, frames: isize, shotdir: &str) -> i32 {
     let mut link = new_gb_link(vec![make_gb(rom1), make_gb(rom2)]);
     let mut drivers: [Driver; 2] = Default::default();
-    // PORT: Nim raises IOError (uncaught) on a missing script.
     for (i, nav) in [nav1, nav2].iter().enumerate() {
         match loadScript(nav) {
             Ok(c) => drivers[i].cmds = c,

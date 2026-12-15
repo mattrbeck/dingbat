@@ -1,8 +1,13 @@
-//! mGBA suite "Video tests": drives the interactive ROM's menus and diffs
-//! each test's "actual" and "expected" screens. Port of tests/mgba_video.nim;
-//! see there.
+//! mGBA suite "Video tests": each test draws an "actual" screen through the
+//! hardware behaviour under test and an "expected" screen built from plain
+//! tiles. The suite only shows them side by side (no automated verdict), so
+//! this harness drives the interactive ROM's menus and diffs the two frames.
 //!
 //!   mgba_video <interactive suite.gba> [out dir for PPMs]
+//!
+//! The ROM must be upstream's interactive build (a menu, no "ALL DONE"); the
+//! auto-run fork the CI uses skips the Video suite. Exit 1 if any test
+//! differs.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -135,7 +140,7 @@ fn main_() -> i32 {
             println!("FAIL  {}: {} pixels on lines {}", name, n, ranges(&rows));
         }
     }
-    let _ = std::fs::remove_dir_all(&work); // Nim: defer removeDir(work)
+    let _ = std::fs::remove_dir_all(&work);
     result
 }
 

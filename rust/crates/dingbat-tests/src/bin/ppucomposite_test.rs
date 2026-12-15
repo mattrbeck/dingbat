@@ -1,6 +1,10 @@
 //! Regression tests for the GBA PPU compositor (window spans with three inner
-//! loops: opaque / alpha / brighten-darken). Port of
-//! tests/ppucomposite_test.nim; see there for the reasoning behind each case.
+//! loops: opaque / alpha / brighten-darken). Not a golden-hash test: a hash
+//! would have to match on every CI architecture and be regenerated for every
+//! intentional fix. Each test renders two configurations that must agree for
+//! a stated reason, except test 10, which checks every pixel against a plain
+//! per-pixel model of the colour-effect rules (a rule wrong in every path
+//! passes the others).
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, unused)]
 
@@ -22,7 +26,7 @@ fn check(cond: bool, name: &str, detail: &str) {
     }
 }
 
-/// Nim's toHex on a uint64 / uint16.
+/// Zero-padded upper-case hex of a u64 / u16.
 fn hex64(v: u64) -> String {
     format!("{:016X}", v)
 }
@@ -46,8 +50,7 @@ fn reseed(s: u64) {
     rng.with(|r| r.set(s));
 }
 
-// PORT: `ppu.sprites_ptr()` (a ptr UncheckedArray[Sprite] over oam_view) has
-// no Rust counterpart; these read and write one attribute of entry i in place.
+// These read and write one attribute of OAM entry i in place.
 fn spr_get(gba: &Gba, i: usize, attr: usize) -> u16 {
     let o = i * 8 + attr * 2;
     gba.ppu.oam_view[o] as u16 | ((gba.ppu.oam_view[o + 1] as u16) << 8)
@@ -126,7 +129,7 @@ fn make_emu() -> Box<Gba> {
         }
         std::fs::write(&rom_path, &rom).unwrap();
     }
-    // Built without -d:test_harness; nothing here runs the CPU.
+    // Nothing here runs the CPU.
     let mut result = new_gba("", rom_path.to_str().unwrap(), false, true, false).unwrap();
     result.post_init().unwrap();
     result
@@ -158,7 +161,9 @@ fn seed_memory(gba: &mut Gba, transparent_bias: bool) {
 }
 
 /// 160 visible scanlines, hashed; vcount is driven directly so no CPU runs.
-/// `mask`: see the Nim's note on bit 15.
+/// `mask`: BGR555 is bits 0..14, but a pixel copied straight from PRAM keeps
+/// bit 15 while one rebuilt by bgr16_spread has it cleared, so a test that
+/// compares an effect path against a non-effect path must mask to 0x7FFF.
 fn render(gba: &mut Gba, mask: u16) -> u64 {
     let mut result = 0xCBF29CE484222325u64;
     for row in 0u16..=159u16 {
@@ -340,7 +345,7 @@ fn test_disabled_bg_buffers_unread(emu: &mut Gba) {
             emu.ppu_write(0x001, nxt() as u8);
             let v = (emu.ppu_read(0x000) & 0xF8u8) | (nxt() % 6) as u8;
             emu.ppu_write(0x000, v);
-            // PORT: set[0..3] -> a bit mask
+            // a bit per BG
             let mut poisoned_bgs: u8 = 0;
             for bg in 0..=3usize {
                 let enabled = ((emu.ppu.dispcnt.0 >> (8 + bg) as u16) & 1) != 0;
@@ -584,7 +589,7 @@ fn test_effect_spans(emu: &mut Gba) {
 // 9. The uniform-window fast path: soundness tests (whenever the fast path
 // claims uniformity, the general path must agree).
 
-// Registers are built as raw halfwords and cast, the same way savestate.nim
+// Registers are built as raw halfwords and cast, the same way savestate.rs
 // reads them back.
 fn winh(x1: isize, x2: isize) -> WINH {
     WINH((((x1 & 0xFF) << 8) as u16) | ((x2 & 0xFF) as u16))
@@ -1212,7 +1217,7 @@ enum RefPath {
 use RefPath::*;
 
 fn ref_pixel(gba: &mut Gba, col: isize, path: &mut RefPath) -> u16 {
-    // PORT: `pram` as a ptr UncheckedArray[uint16] -> halfword i of ppu.pram.
+    // Halfword i of ppu.pram.
     fn pram(gba: &Gba, i: isize) -> u16 {
         let o = (i * 2) as usize;
         gba.ppu.pram[o] as u16 | ((gba.ppu.pram[o + 1] as u16) << 8)
@@ -1424,7 +1429,6 @@ fn main() {
     test_uniform_window_fuzz(&mut emu);
     test_uniform_window_frames(&mut emu);
     test_reference_model(&mut emu);
-    // PORT: the synthetic ROM is removed (the Nim keeps it for the next run).
     let _ = std::fs::remove_file(std::env::temp_dir().join("dingbat_ppucomposite_synthetic.gba"));
     println!();
     let n = failures.with(|f| f.get());

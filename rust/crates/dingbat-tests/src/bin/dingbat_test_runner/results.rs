@@ -1,5 +1,5 @@
-//! dingbat_test_runner.nim lines 2214-2630: results.md, the committed
-//! baseline it is gated against, run_suite and the sharded batch runner.
+//! results.md, the committed baseline it is gated against, run_suite and the
+//! sharded batch runner.
 
 use crate::*;
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ pub fn row_detail(r: &TestResult) -> String {
     if d.len() == 0 {
         d = "(no output)".into();
     } else if d.len() > 160 {
-        // PORT: a cut inside a UTF-8 sequence is replaced, not kept raw.
+        // A cut inside a UTF-8 sequence is replaced.
         d = String::from_utf8_lossy(&d.as_bytes()[..157]).into_owned() + "...";
     }
     " ".to_string() + &d

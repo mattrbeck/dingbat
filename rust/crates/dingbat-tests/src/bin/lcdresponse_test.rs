@@ -1,4 +1,4 @@
-//! Unit tests for the LCD response model (port of tests/lcdresponse_test.nim):
+//! Unit tests for the LCD response model:
 //! static content bit-exact, every transition finishes, the two directions
 //! differ the way real TN cells differ, and an alternate-frame flicker
 //! settles near its average instead of strobing.

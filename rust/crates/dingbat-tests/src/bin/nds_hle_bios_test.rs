@@ -1,5 +1,4 @@
-//! Port of tests/nds_hle_bios_test.nim: the DS HLE BIOS against the real
-//! BIOS, SWI by SWI, inside the emulator.
+//! The DS HLE BIOS against the real BIOS, SWI by SWI, inside the emulator.
 //!
 //! Each case puts a two-instruction program in main RAM (`swi N` then
 //! `b .`), sets the registers and the memory the SWI reads, runs the machine
@@ -21,8 +20,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 // ---------------------------------------------------------------------------
-// PORT: Nim's std/random (2.4.2: xoroshiro128+, initRand's seeding, rand's
-// rejection loop, shuffle), so the generated streams are Nim's.
+// A seeded xoroshiro128+ generator (rejection-sampled rand, shuffle): the
+// generated cases are fixed by the seed.
 
 #[derive(Clone)]
 struct Rand {
@@ -130,7 +129,7 @@ fn h(v: u32) -> String {
     format!("0x{:08X}", v)
 }
 
-/// Nim's `$` of a `seq[uint32]`.
+/// A u32 list as `@[1, 2]`.
 fn seq_str(s: &[u32]) -> String {
     let parts: Vec<String> = s.iter().map(|v| v.to_string()).collect();
     format!("@[{}]", parts.join(", "))
@@ -1617,7 +1616,7 @@ fn irq_cases() {
     }
 }
 
-/// Nim's `banked` template: SVC and IRQ sp, lr, spsr, the mode restored.
+/// SVC and IRQ sp, lr, spsr, the mode restored.
 fn banked(cpu: &mut ArmCpu) -> Vec<u32> {
     let mut s: Vec<u32> = Vec::new();
     let saved = cpu.cpsr;
@@ -2061,7 +2060,6 @@ fn irq_entry_cases() {
 fn main() {
     let mut bios_dir = std::env::var("DINGBAT_NDS_BIOS").unwrap_or_default();
     if bios_dir.len() == 0 {
-        // PORT: Nim's getHomeDir() is $HOME.
         bios_dir = Path::new(&std::env::var("HOME").unwrap_or_default())
             .join("Documents/emu/nds/NDS Bios & Firmware")
             .to_string_lossy()
@@ -2082,7 +2080,7 @@ fn main() {
     }
     let dir = Path::new(&bios_dir);
     if dir.join("bios9.bin").is_file() && dir.join("bios7.bin").is_file() {
-        // PORT: Nim's readFile raises on failure; read errors abort here.
+        // A read error aborts.
         bios9.with(|b| *b.borrow_mut() = std::fs::read(dir.join("bios9.bin")).expect("bios9.bin"));
         bios7.with(|b| *b.borrow_mut() = std::fs::read(dir.join("bios7.bin")).expect("bios7.bin"));
         have_real.set(true);

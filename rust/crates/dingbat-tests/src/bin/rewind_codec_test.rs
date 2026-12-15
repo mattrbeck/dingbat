@@ -1,5 +1,4 @@
-//! Rewind delta characterisation + codec bake-off. Port of
-//! tests/rewind_codec_test.nim.
+//! Rewind delta characterisation + codec bake-off.
 //!
 //! Usage: rewind_codec_test <rom> [frames] [warmup] [state] [input_script]
 //!
@@ -9,10 +8,8 @@
 //! candidate codec's size and encode/decode time. A codec that does not
 //! round-trip byte for byte aborts the run.
 //!
-//! PORT: zippy's compress is the core's port (dingbat_core::common::zippy);
-//! inflate is miniz_oxide's. The `-d:deltachar` section table is dropped with the core's
-//! `payloadSections` (gba/savestate.rs): compare against a Nim build without
-//! that define.
+//! zippy's compress is the core's (dingbat_core::common::zippy); inflate is
+//! miniz_oxide's. There is no per-section delta table.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -66,17 +63,17 @@ fn mean(s: &Stat) -> f64 {
     if s.n > 0 { s.total / s.n as f64 } else { 0.0 }
 }
 
-/// Nim's `formatFloat(x, ffDecimal, prec)`: precision 0 keeps the point.
+/// `prec` decimals; precision 0 keeps the point.
 fn format_float(x: f64, prec: usize) -> String {
     if prec == 0 { format!("{:.0}.", x) } else { format!("{:.*}", prec, x) }
 }
 
-/// Nim's `align(s, n)`.
+/// Right-aligned in `n` columns.
 fn align(s: &str, n: usize) -> String {
     format!("{:>1$}", s, n)
 }
 
-/// Nim's `alignLeft(s, n)`.
+/// Left-aligned in `n` columns.
 fn align_left(s: &str, n: usize) -> String {
     format!("{:<1$}", s, n)
 }
@@ -307,7 +304,7 @@ fn codecs() -> Vec<Codec> {
 
 type InputEvent = (isize, Input, bool);
 
-/// Nim's `parseInt`: a raise (bad number) ends the program.
+/// A bad number ends the program.
 fn parse_int(s: &str) -> isize {
     match s.parse::<isize>() {
         Ok(v) => v,
@@ -326,7 +323,7 @@ fn parse_script(script: &str) -> Vec<InputEvent> {
         }
         let parts: Vec<&str> = entry.split(':').collect();
         let frame = parse_int(parts[0]);
-        // PORT: Nim's parseEnum on the upper-cased name (the names are all upper case).
+        // The key names are all upper case.
         let name = parts[1].to_ascii_uppercase();
         let key = match Input::ALL.iter().copied().find(|k| format!("{:?}", k) == name) {
             Some(k) => k,
@@ -342,7 +339,7 @@ fn parse_script(script: &str) -> Vec<InputEvent> {
     result
 }
 
-/// Nim's `fastLog2` for a non-zero value.
+/// floor(log2(x)) for a non-zero value.
 fn fast_log2(x: u32) -> usize {
     (31 - x.leading_zeros()) as usize
 }
@@ -446,7 +443,6 @@ fn main() {
         let t0 = Instant::now();
         let cur = payload_now(&mut emu, &mut gb_emu);
         add(&mut ser_t, t0.elapsed().as_nanos() as i64 as f64 / 1e6);
-        // PORT: dropped when defined(deltachar) (the section table).
         len_min = core::cmp::min(len_min, cur.len() as isize);
         len_max = core::cmp::max(len_max, cur.len() as isize);
         if prev.len() > 0 && prev.len() != cur.len() {
@@ -540,7 +536,7 @@ fn main() {
             add(&mut enc_t[c], e0.elapsed().as_nanos() as i64 as f64 / 1e6);
             add(&mut size[c], packed.len() as f64);
             let d0 = Instant::now();
-            // PORT: a decoder's raise ends the run as Nim's uncaught exception would.
+            // A decoder error ends the run.
             let back = match (cs[c].dec)(&packed, d.len()) {
                 Ok(v) => v,
                 Err(e) => {

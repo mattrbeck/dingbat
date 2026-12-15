@@ -28,15 +28,14 @@ pub const TimedInputSyntax: &str = concat!(
     "select start up down left right"
 );
 
-// PORT: Nim's ValueError is the `Err(String)` of these parsers; the string is
-// the exception message (std's messages for parseBiggestInt / parseHexInt).
+// These parsers return the error message as `Err(String)`.
 
-/// Nim `strutils.strip` (default whitespace set).
+/// Leading and trailing ASCII whitespace removed.
 pub fn nim_strip(s: &str) -> &str {
     s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\x0b' | '\r' | '\n' | '\x0c'))
 }
 
-/// Nim `strutils.parseBiggestInt`: optional sign, digits, `_` ignored after a digit.
+/// Optional sign, digits, `_` ignored after a digit.
 pub fn parse_biggest_int(s: &str) -> Result<i64, String> {
     let b = s.as_bytes();
     let mut sign: i64 = -1;
@@ -76,7 +75,7 @@ pub fn parse_biggest_int(s: &str) -> Result<i64, String> {
     Ok(v)
 }
 
-/// Nim `strutils.parseHexInt`: optional `0x`/`0X`/`#`, hex digits and `_`; wraps.
+/// Optional `0x`/`0X`/`#`, hex digits and `_`; wraps.
 pub fn parse_hex_int(s: &str) -> Result<isize, String> {
     let b = s.as_bytes();
     let mut i = 0usize;
@@ -228,7 +227,7 @@ fn book(gb: &mut Gb, now: i64, here_to_now: isize) {
     }
     // The dispatch point of dot d is the end of the first scheduler tick of the
     // M-cycle starting at d (cycles(d) + 4): handlers observe the cycle they
-    // were booked for, and mem_read samples after its tick (memory.nim).
+    // were booked for, and mem_read samples after its tick (memory.rs).
     let speed = gb.scheduler.speed();
     gb.scheduler.schedule(here_to_now + ((next - now) << speed) as isize, EventType::HandleInput);
     booked_dot.set(next);

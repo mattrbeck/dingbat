@@ -1,4 +1,4 @@
-//! Rewind-ring property tests. Port of tests/rewind_test.nim.
+//! Rewind-ring property tests.
 //!
 //! The dangerous failure is bookkeeping that hands back a byte-perfect state
 //! from the WRONG MOMENT, so the bar is byte equality against a reference
@@ -7,8 +7,7 @@
 //! and without keyframes, and across a pop/push seam. No ROM: payloads are
 //! synthetic buffers that change ~1% of their bytes per step.
 //!
-//! The ring's accessors return `Result` for Nim's raise (a corrupt pack); the
-//! Nim test lets one escape, so here it unwraps.
+//! The ring's accessors return `Result` (a corrupt pack); the test unwraps.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -120,7 +119,6 @@ fn chain(rw: &Rewind) -> Vec<Vec<u8>> {
 /// snapshot_at(k) must equal the k-th entry of the reference chain walk, and
 /// the ID round-trip must land on the same bytes. `every` samples k when the
 /// ring is too deep to check exhaustively in reasonable time.
-/// Nim's default: `every = 1`.
 fn verify_all(rw: &Rewind, label: &str, every: isize) {
     let refs = chain(rw);
     let mut bad_at: isize = -1;

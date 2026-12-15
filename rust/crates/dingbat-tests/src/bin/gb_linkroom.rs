@@ -1,11 +1,10 @@
-//! GB Cable-Club link-room driver (MANUAL debugging tool; port of
-//! tests/gb_linkroom.nim). Drives two GB/GBC saves through the link
-//! handshake under the lockstep GB link and reports whether both cores get
-//! into the trade room.
+//! GB Cable-Club link-room driver (MANUAL debugging tool). Drives two GB/GBC
+//! saves through the link handshake under the lockstep GB link and reports
+//! whether both cores get into the trade room.
 //!   cargo build --profile testrel -p dingbat-tests --bin gb_linkroom --features gbLinkTrace
 //!   gb_linkroom <rom1> <rom2> <frames> <shotdir> [--trace=N]
-//! (Nim builds it with -d:gbLinkTrace; without the feature --trace prints
-//! nothing.) Each ROM loads its sibling <rom>.sav.
+//! Without the gbLinkTrace feature --trace prints nothing. Each ROM loads its
+//! sibling <rom>.sav.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 

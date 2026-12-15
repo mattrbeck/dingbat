@@ -41,8 +41,6 @@ fn gba_rom() -> Vec<u8> {
     result
 }
 
-// PORT: w / r / wave_word / master_reset close over the module's `agb` in Nim;
-// here they take it.
 fn w(agb: &mut Gba, a: u32, v: u8) {
     agb.write_byte(0x04000000u32 + a, v);
 }

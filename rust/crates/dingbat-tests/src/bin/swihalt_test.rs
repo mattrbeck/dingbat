@@ -1,5 +1,18 @@
 //! Halt and Stop called from the cartridge, in every BIOS mode
-//! (tests/roms/swihalt.s). Port of tests/swihalt_test.nim; see there.
+//! (tests/roms/swihalt.s): each call comes back to the instruction after it
+//! with the System and SVC stacks where they were and the registers the
+//! dispatcher saves intact.
+//!
+//! With Nintendo's image mapped and the HLE taking SWIs (hle_after_bios, or
+//! use_hle with a BIOS file given) a Halt from ROM must not go into the HLE,
+//! which would park in the image's code over its own three-word SVC frame
+//! while the image's return pops four (docs/dev/playtest-bugs.md, "Metroid
+//! Fusion hung at boot over Nintendo's BIOS"). Runs under the HLE BIOS
+//! always; over a stand-in image made here (no Nintendo code in it) in all
+//! three modes, which is enough to see where a cartridge Halt goes: to the
+//! image's own SWI vector; and over Nintendo's image in all three when
+//! DINGBAT_GBA_BIOS (or tests/roms/gba_bios.bin) is there -- it never is in
+//! CI.
 //! Run from the repo root.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]

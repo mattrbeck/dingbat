@@ -1,18 +1,17 @@
-//! Port of tests/nds_2d_test.nim: DS 2D engines, driven register by
-//! register: each scene pokes VRAMCNT, palettes, OAM and engine registers
-//! directly, renders one frame through Gpu (both engines, capture, screen
-//! routing) and checks pixels whose value follows from GBATEK. Every scene
+//! DS 2D engines, driven register by register: each scene pokes VRAMCNT,
+//! palettes, OAM and engine registers directly, renders one frame through Gpu
+//! (both engines, capture, screen routing) and checks pixels whose value
+//! follows from GBATEK. Every scene
 //! also writes a PNG of both screens (top above bottom) for eyeballing:
 //! $NDS_2D_OUT, default the system temp dir.
 //!
-//! PORT: Nim drives a bare Gpu (`new_gpu`: no 3D layer, no main-memory
-//! DMA); the Rust gpu.rs procs take the machine, so each Gpu lives in a
-//! machine object (Nim's zero `NDS()`, nothing booted) holding a new Gpu
-//! (`fresh`). Those scenes never show or capture BG0 as 3D, so the
-//! machine's Gpu3d is never drawn (Nim: nil); the scene that gives the Gpu a
-//! Gpu3d puts a new one in `n.gpu3d`, untimed (`gpu3d::SCHED_NIL`, Nim's
-//! nil `sched`). Nim's `g.MMEM_REQ` callback is `gpu::MMEM_REQ`; nil is
-//! None, the machine's own request, which with no DMA armed runs none.
+//! The gpu.rs functions take the machine, so each Gpu lives in a machine
+//! object (zeroed, nothing booted) holding a new Gpu (`fresh`): no 3D layer,
+//! no main-memory DMA. Those scenes never show or capture BG0 as 3D, so the
+//! machine's Gpu3d is never drawn; the scene that gives the Gpu a Gpu3d puts
+//! a new one in `n.gpu3d`, untimed (`gpu3d::SCHED_NIL`). The main-memory
+//! request callback is `gpu::MMEM_REQ`; None is the machine's own request,
+//! which with no DMA armed runs none.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -46,7 +45,7 @@ fn expect_px(g: &Nds, top: bool, x: isize, y: isize, want: u16, name: &str) {
     check(got == want, name, &format!("({},{}) got {} want {}", x, y, hex4(got), hex4(want)));
 }
 
-/// Nim std/random's Rand (xoroshiro128+), `initRand(seed)` and `rand(max)`.
+/// A xoroshiro128+ generator: the scenes it draws are fixed by the seed.
 struct NimRand {
     a0: u64,
     a1: u64,
@@ -65,7 +64,7 @@ impl NimRand {
     fn init(seed: i64) -> NimRand {
         let seed = if seed != 0 { seed } else { i32::MAX as i64 };
         let mut s = NimRand { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
-        // skipRandomNumbers
+        // the xoroshiro128+ jump
         let helper = [0xbeac0467eba5facbu64, 0xd86b048b86aa9922u64];
         let mut s0 = 0u64;
         let mut s1 = 0u64;
@@ -201,7 +200,7 @@ const FONT: [&str; 37] = [
     "### ..# .#. #.. ###",
 ];
 
-/// Nim `FONT_CHARS.find(ch)`: the index, -1 if absent.
+/// `ch`'s index in FONT_CHARS, -1 if absent.
 fn font_find(ch: u8) -> isize {
     match FONT_CHARS.bytes().position(|c| c == ch) {
         Some(i) => i as isize,
@@ -605,7 +604,7 @@ thread_local! {
 }
 
 /// A DMA mode 4 stand-in: 4 words per request from mmem_src.
-/// PORT: Nim's `ctx` (engine A) is the machine's engine A.
+/// It feeds engine A.
 fn mmem_feed(n: &mut Nds) -> bool {
     let len = mmem_src.with(|s| s.borrow().len()) as isize;
     if mmem_pos.with(|p| p.get()) >= len {
@@ -623,7 +622,7 @@ fn mmem_feed(n: &mut Nds) -> bool {
 fn scene_3d_capture() {
     println!("BG0 as 3D (alpha blend over 2nd target), display capture");
     let mut g = fresh();
-    // Nim: new_gpu3d(g.vram, IrqCtl()), untimed (no scheduler)
+    // untimed (no scheduler)
     g.gpu3d = gpu3d::new_gpu3d();
     gpu3d::SCHED_NIL.with(|c| c.set(true));
     g.gpu.vram.write_cnt(VramBank::A, 0x81);
@@ -729,11 +728,11 @@ fn scene_3d_capture() {
     g.gpu.vcount = 192;
     g.start_line();
     check((g.gpu.engine_a.dispcapcnt & 0x8000_0000u32) == 0, "capture busy cleared at line 192", "");
-    // PORT: the hooks are per thread; the next scene's Gpu has neither
+    // the hooks are per thread; the next scene's Gpu has neither
     gpu3d::SCHED_NIL.with(|c| c.set(false));
 }
 
-/// engine2d.nim `composite` paints the layers over each other; it must
+/// engine2d.rs `composite` paints the layers over each other; it must
 /// give what the per-pixel search in priority order gives
 /// (`composite_search`): random VRAM, palettes, OAM, 3D lines, BG modes,
 /// priorities, windows, effects and mosaic, every line drawn both ways.
@@ -807,8 +806,8 @@ fn scene_composite_fuzz() {
             let v = ((r.rand(3) as u32) << 14) | (r.rand(20) as u32);
             reg(e, 0x6C, v);
         }
-        // PORT: Nim points engine A's line3d at the local `line3d` (or nil);
-        // the selector says which and the line is passed to render_line
+        // engine A's line3d selector says whether the 3D line is used; the line
+        // is passed to render_line
         g.gpu.engine_a.line3d = if r.rand(1) == 0 { Line3d::None } else { Line3d::Gpu3d };
         for v in 0..263isize {
             g.gpu.vcount = v as usize;
@@ -820,7 +819,7 @@ fn scene_composite_fuzz() {
                 line3d[x] = if r.rand(2) == 0 { 0u32 } else { (r.rand(0x3F3F3F) as u32) | ((r.rand(31) as u32) << 24) };
             }
             for ei in 0..2 {
-                // (engine B's line3d is nil: gpu.rs passes it the zero line)
+                // (engine B has no 3D line: gpu.rs passes it the zero line)
                 let (e, palette, oam, l3) = if ei == 0 {
                     (&mut g.gpu.engine_a, &g.gpu.palette[..512], &mut g.gpu.oam[..512], &line3d)
                 } else {

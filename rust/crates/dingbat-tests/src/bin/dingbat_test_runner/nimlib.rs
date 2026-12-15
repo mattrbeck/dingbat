@@ -1,18 +1,17 @@
-//! The Nim standard-library procs the runner leans on (std/os paths and
-//! directory walks, osproc's execCmdEx, strutils, std/sha1), with Nim's
-//! semantics where they differ from Rust's std.
+//! The string, path, directory-walk, process, time and SHA-1 helpers the
+//! runner leans on, where their behaviour differs from Rust's std.
 
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 
-/// An exception Nim would let escape to the top: same message and exit code.
+/// An unrecoverable error: the message to stderr, exit 1.
 pub fn unhandled(msg: impl std::fmt::Display, kind: &str) -> ! {
     eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
     std::process::exit(1);
 }
 
-// ---- strutils ----
+// ---- strings ----
 
 const WHITESPACE: [char; 6] = [' ', '\t', '\x0b', '\r', '\n', '\x0c'];
 
@@ -61,7 +60,7 @@ pub fn to_upper_ascii(s: &str) -> String {
     s.to_ascii_uppercase()
 }
 
-/// strutils.parseInt: optional sign, decimal digits, `_` between digits.
+/// A decimal integer: optional sign, digits, `_` between digits.
 pub fn parse_int(s: &str) -> Result<isize, String> {
     let b = s.as_bytes();
     let mut i = 0usize;
@@ -90,7 +89,7 @@ pub fn parse_int(s: &str) -> Result<isize, String> {
     Ok((if neg { -v } else { v }) as isize)
 }
 
-/// strutils.parseHexInt: optional `0x`/`0X`/`#`, hex digits, `_` allowed.
+/// A hex integer: optional `0x`/`0X`/`#`, hex digits, `_` allowed.
 pub fn parse_hex_int(s: &str) -> Result<isize, String> {
     let b = s.as_bytes();
     let mut i = 0usize;
@@ -120,16 +119,15 @@ pub fn parse_hex_int(s: &str) -> Result<isize, String> {
     Ok(v as isize)
 }
 
-/// strutils.toHex(x, len): the low `len` hex digits, upper case.
+/// The low `len` hex digits of x, upper case.
 pub fn to_hex(x: u64, len: usize) -> String {
     let full = format!("{:016X}", x);
     if len >= 16 { format!("{:0>width$}", full, width = len) } else { full[16 - len..].to_string() }
 }
 
-// ---- std/os paths (posix) ----
+// ---- paths (posix) ----
 
-/// `head / tail`: Nim's joinPath, which normalizes `.`, `..` and repeated
-/// separators.
+/// `head / tail`, normalizing `.`, `..` and repeated separators.
 pub fn join(head: &str, tail: &str) -> String {
     let mut result = String::new();
     let mut state: isize = 0;
@@ -212,7 +210,7 @@ fn add_normalize_path(x: &str, result: &mut String, state: &mut isize) {
     }
 }
 
-/// os.splitFile -> (dir, name, ext).
+/// A path as (dir, name, ext).
 pub fn split_file(path: &str) -> (String, String, String) {
     let b = path.as_bytes();
     let mut dir = String::new();
@@ -276,7 +274,7 @@ pub fn change_file_ext(filename: &str, ext: &str) -> String {
     if ext_pos < 0 { format!("{}{}", filename, norm) } else { format!("{}{}", &filename[..ext_pos as usize], norm) }
 }
 
-/// os.splitPath(path).tail
+/// The part after the last `/`.
 pub fn split_path_tail(path: &str) -> String {
     match path.rfind('/') {
         Some(p) => path[p + 1..].to_string(),
@@ -304,8 +302,8 @@ pub fn parent_dir(path: &str) -> String {
     }
 }
 
-/// os.relativePath for two paths of the same kind (both absolute or both
-/// relative), which is every use here. macOS compares case-insensitively.
+/// `path` relative to `base`, for two paths of the same kind (both absolute
+/// or both relative), which is every use here. macOS compares case-insensitively.
 pub fn relative_path(path: &str, base: &str) -> String {
     if path.is_empty() {
         return String::new();
@@ -408,7 +406,8 @@ pub fn remove_file(p: &str) {
     }
 }
 
-/// os.moveDir: an error (the destination exists) is the caller's to handle.
+/// Move a directory; an error (the destination exists) is the caller's to
+/// handle.
 pub fn move_dir(src: &str, dst: &str) -> Result<(), String> {
     std::fs::rename(src, dst).map_err(|e| format!("{}: {}", e, dst))
 }
@@ -426,7 +425,7 @@ pub fn read_file_bytes(p: &str) -> Vec<u8> {
     }
 }
 
-// PORT: text files are read as UTF-8 (lossy); Nim strings are raw bytes.
+// Text files are read as UTF-8 (lossy).
 pub fn read_file(p: &str) -> String {
     String::from_utf8_lossy(&read_file_bytes(p)).into_owned()
 }
@@ -450,7 +449,7 @@ pub enum PathComponent {
 }
 pub use PathComponent::*;
 
-/// os.walkDir(dir): (kind, dir / name) in readdir order; nothing if `dir`
+/// `dir`'s entries as (kind, dir / name) in readdir order; nothing if `dir`
 /// cannot be opened.
 pub fn walk_dir(dir: &str) -> Vec<(PathComponent, String)> {
     let mut out = Vec::new();
@@ -477,8 +476,8 @@ pub fn walk_dir(dir: &str) -> Vec<(PathComponent, String)> {
     out
 }
 
-/// os.walkDirRec(dir, relative): files only, directories (not links to
-/// them) followed, in Nim's stack order.
+/// The files under `dir`, directories (not links to them) followed, depth
+/// first from a stack (the last directory found is walked first).
 pub fn walk_dir_rec(dir: &str, relative: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack: Vec<String> = vec![String::new()];
@@ -497,7 +496,7 @@ pub fn walk_dir_rec(dir: &str, relative: bool) -> Vec<String> {
     out
 }
 
-/// os.quoteShell (posix).
+/// `s` quoted for the posix shell.
 pub fn quote_shell(s: &str) -> String {
     let safe =
         |c: u8| matches!(c, b'%' | b'+' | b'-' | b'.' | b'/' | b'_' | b':' | b'=' | b'@') || c.is_ascii_alphanumeric();
@@ -517,10 +516,9 @@ fn exit_code(status: std::process::ExitStatus) -> isize {
     }
 }
 
-/// osproc.execCmdEx: `/bin/sh -c cmd`, stdout read line by line (each line
-/// gets a "\n", "\r\n" becomes "\n"). `merge_stderr` = poStdErrToStdOut.
-// PORT: without poStdErrToStdOut Nim leaves stderr an unread pipe; here it
-// is /dev/null (the same output, minus the deadlock on a full pipe).
+/// `/bin/sh -c cmd`: (stdout, exit code), read line by line (each line gets
+/// a "\n", "\r\n" becomes "\n"). `merge_stderr` sends stderr into the same
+/// output; otherwise stderr goes to /dev/null.
 pub fn exec_cmd_ex(cmd: &str, merge_stderr: bool) -> (String, isize) {
     let mut c = Command::new("/bin/sh");
     c.arg("-c").arg(cmd).stdin(Stdio::null());
@@ -558,7 +556,7 @@ pub fn exec_cmd_ex(cmd: &str, merge_stderr: bool) -> (String, isize) {
         Ok(s) => exit_code(s),
         Err(e) => unhandled(e, "OSError"),
     };
-    // PORT: output decoded as UTF-8 (lossy); Nim keeps the raw bytes.
+    // Output decoded as UTF-8 (lossy).
     let text = String::from_utf8_lossy(&buf).into_owned();
     let mut result = String::new();
     let segs: Vec<&str> = text.split('\n').collect();
@@ -572,18 +570,18 @@ pub fn exec_cmd_ex(cmd: &str, merge_stderr: bool) -> (String, isize) {
     (result, code)
 }
 
-// ---- std/times ----
+// ---- time ----
 
-/// now().format("yyyy-MM-dd HH:mm:ss"), local time.
-// PORT: std has no local time zone; ask date(1).
+/// Local time as "yyyy-MM-dd HH:mm:ss". std has no local time zone; ask
+/// date(1).
 pub fn now_formatted() -> String {
     let (out, _) = exec_cmd_ex("date '+%Y-%m-%d %H:%M:%S'", false);
     strip(&out)
 }
 
-// ---- std/sha1 ----
+// ---- SHA-1 ----
 
-/// `$secureHashFile(path)`: SHA-1, upper-case hex.
+/// The file's SHA-1, upper-case hex.
 pub fn secure_hash_file(path: &str) -> String {
     let data = read_file_bytes(path);
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];

@@ -1,7 +1,6 @@
 //! Integration test: an enabled cheat is written into live emulator memory
-//! by the per-frame apply_cheats hook on both cores (port of
-//! tests/cheats_integration_test.nim). Run from the repo root (ROM paths are
-//! relative, as in Nim).
+//! by the per-frame apply_cheats hook on both cores. Run from the repo root
+//! (ROM paths are relative).
 //!   cargo build --profile testrel -p dingbat-tests --bin cheats_integration_test
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]

@@ -1,8 +1,7 @@
-//! Port of tests/nds_wifi_test.nim: DS wifi (nds/io/wifi.rs, nds/air.rs),
-//! consoles on one Air. First the wifi blocks alone, driven through their
-//! registers on their own schedulers, then the wifi_link test ROM
-//! (tests/nds/src/wifi_link) on two whole machines in lockstep and on one
-//! machine alone.
+//! DS wifi (nds/io/wifi.rs, nds/air.rs), consoles on one Air. First the wifi
+//! blocks alone, driven through their registers on their own schedulers, then
+//! the wifi_link test ROM (tests/nds/src/wifi_link) on two whole machines in
+//! lockstep and on one machine alone.
 //!
 //! cargo build --profile testrel -p dingbat-tests --bin nds_wifi_test
 //! (the ROM part needs tests/nds/tools/build_wifi.sh; BIOS/firmware dumps
@@ -35,8 +34,8 @@ fn hex(v: u64) -> String {
 // ---------------------------------------------------------------------------
 // Wifi blocks alone
 
-// PORT: Nim's Wifi holds its scheduler and IrqCtl as cursors; here the
-// station owns all three and the test's procs take the station.
+// The station owns the Wifi block, its scheduler and its IrqCtl; the test's
+// helpers take the station.
 struct Station {
     s: NdsScheduler,
     w: Wifi,
@@ -84,8 +83,8 @@ fn new_station(air: Option<&Arc<Mutex<Air>>>, mac: [u8; 6], fw: Vec<u8>) -> Stat
 }
 
 /// Lockstep in AIR_QUANTUM steps, each block's events at their times.
-/// PORT: Nim's `post` and ACK reach the other blocks at once; here the Air's
-/// mail is handed over (air.rs `deliver_mail`) before and after each block runs.
+/// The Air's mail is handed over (air.rs `deliver_mail`) before and after each
+/// block runs.
 fn run(st: &mut [Station], until: i64) {
     let air = st[0].w.air.clone().unwrap();
     deliver_mail(&air, st);
@@ -343,7 +342,7 @@ fn rx_ring() {
 // ---------------------------------------------------------------------------
 // The wifi_link ROM on whole machines
 
-/// Nim's `/` (joinPath) for the two paths it builds here.
+/// Joins two path parts with a `/`.
 fn join(a: &str, b: &str) -> String {
     if a.is_empty() {
         b.to_string()
@@ -410,7 +409,7 @@ fn main() {
             println!("wifi_link: host + client");
             let host = machine(fw.clone(), true);
             let client = machine(firmware_with_mac(&fw, mac2), false);
-            // PORT: the link owns the machines: host = machines[0], client = machines[1]
+            // the link owns the machines: host = machines[0], client = machines[1]
             let mut link = new_air_link(vec![host, client]);
             const H: usize = 0;
             const C: usize = 1;
@@ -517,7 +516,7 @@ fn main() {
             // quantum: identical results (docs/nds/wifi.md, Lockstep)
             let host2 = machine(fw.clone(), true);
             let client2 = machine(firmware_with_mac(&fw, mac2), false);
-            // PORT: client2 = machines[0], host2 = machines[1]
+            // client2 = machines[0], host2 = machines[1]
             let mut link2 = new_air_link(vec![client2, host2]);
             const C2: usize = 0;
             const H2: usize = 1;

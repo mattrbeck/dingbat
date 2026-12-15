@@ -1,6 +1,5 @@
-//! Port of `tests/dingbat_test.nim`: the single-ROM harness every ROM suite
-//! runs through (`tests/README.md` lists the modes). Same CLI, stdout and exit
-//! codes as the Nim binary: `tests/dingbat_test_runner.nim` parses them.
+//! The single-ROM harness every ROM suite runs through (`tests/README.md`
+//! lists the modes). dingbat_test_runner parses its stdout and exit codes.
 //!
 //! Split by what each part needs: `gb_modes.rs` / `gba_modes.rs` drive one
 //! core; `link_modes.rs` holds every mode that needs link play, rollback or
@@ -10,8 +9,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, unused)]
 
-/// The test output a machine was given (Nim shares one `ref` between the
-/// harness and the core; here the core owns it).
+/// The test output a machine was given (the core owns it).
 macro_rules! tout {
     ($emu:expr) => {
         $emu.test_output.as_mut().unwrap()
@@ -71,24 +69,24 @@ pub enum TestMode {
 }
 use TestMode::*;
 
-// ==================== Nim runtime stand-ins ====================
+// ==================== Exit, output and parsing helpers ====================
 
-/// `quit(n)`: stdout is flushed first (a LineWriter holds nothing after a
-/// newline, but a partial line must not be lost).
+/// Exit with `code`; stdout is flushed first (a LineWriter holds nothing
+/// after a newline, but a partial line must not be lost).
 pub fn nim_quit(code: i32) -> ! {
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
     std::process::exit(code)
 }
 
-/// An exception nothing catches: Nim prints it to stderr and exits 1.
+/// An unrecoverable error: the message to stderr, exit 1.
 pub fn die(msg: &str) -> ! {
     let _ = std::io::stdout().flush();
     eprintln!("Error: unhandled exception: {msg}");
     nim_quit(1)
 }
 
-/// `echo` of a string holding arbitrary bytes.
+/// Print a line of arbitrary bytes to stdout.
 pub fn echo_bytes(b: &[u8]) {
     let mut o = std::io::stdout().lock();
     let _ = o.write_all(b);
@@ -96,14 +94,14 @@ pub fn echo_bytes(b: &[u8]) {
     let _ = o.flush();
 }
 
-/// `stderr.writeLine` of a string holding arbitrary bytes.
+/// Write a line of arbitrary bytes to stderr.
 pub fn stderr_line(b: &[u8]) {
     let mut o = std::io::stderr().lock();
     let _ = o.write_all(b);
     let _ = o.write_all(b"\n");
 }
 
-/// `toHex(x, len)`: the low `len` hex digits, upper case.
+/// The low `len` hex digits, upper case.
 pub fn nim_to_hex(v: u64, len: usize) -> String {
     let mut s = String::with_capacity(len);
     let mut n = v;
@@ -116,12 +114,12 @@ pub fn nim_to_hex(v: u64, len: usize) -> String {
     s
 }
 
-/// strutils.Whitespace
+/// ASCII whitespace: space, tab, VT, CR, LF, FF.
 fn nim_is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | 0x0B | b'\r' | b'\n' | 0x0C)
 }
 
-/// `s.strip()`
+/// Trim whitespace at both ends.
 pub fn nim_strip(b: &[u8]) -> &[u8] {
     let mut a = 0;
     let mut e = b.len();
@@ -138,7 +136,7 @@ pub fn nim_strip_str(s: &str) -> String {
     String::from_utf8_lossy(nim_strip(s.as_bytes())).into_owned()
 }
 
-/// `s.strip(leading = false)`
+/// Trim trailing whitespace.
 pub fn nim_strip_trailing(b: &[u8]) -> &[u8] {
     let mut e = b.len();
     while e > 0 && nim_is_ws(b[e - 1]) {
@@ -147,7 +145,7 @@ pub fn nim_strip_trailing(b: &[u8]) -> &[u8] {
     &b[..e]
 }
 
-/// `haystack.contains(needle)` on byte strings.
+/// Whether `n` occurs in `h`.
 pub fn bytes_contains(h: &[u8], n: &[u8]) -> bool {
     if n.is_empty() {
         return true;
@@ -155,7 +153,7 @@ pub fn bytes_contains(h: &[u8], n: &[u8]) -> bool {
     h.windows(n.len()).any(|w| w == n)
 }
 
-/// strutils.parseBiggestInt: sign, digits, `_` after a digit, whole string.
+/// A decimal integer: sign, digits, `_` after a digit, the whole string.
 pub fn nim_parse_biggest_int(s: &str) -> Result<i64, String> {
     let b = s.as_bytes();
     let mut sign: i64 = -1;
@@ -195,12 +193,12 @@ pub fn nim_parse_biggest_int(s: &str) -> Result<i64, String> {
     Ok(v)
 }
 
-/// strutils.parseInt
+/// `nim_parse_biggest_int` as an isize.
 pub fn nim_parse_int(s: &str) -> Result<isize, String> {
     nim_parse_biggest_int(s).map(|v| v as isize)
 }
 
-/// strutils.parseHexInt: optional `0x`/`#`, hex digits and `_`, whole string.
+/// A hex integer: optional `0x`/`#`, hex digits and `_`, the whole string.
 pub fn nim_parse_hex_int(s: &str) -> Result<isize, String> {
     let b = s.as_bytes();
     let mut i = 0;
@@ -233,7 +231,7 @@ pub fn nim_parse_hex_int(s: &str) -> Result<isize, String> {
     Ok(output)
 }
 
-/// `parseInt(x)` where nothing catches the ValueError.
+/// `nim_parse_int`, or die with its error.
 pub fn parse_int_or_die(s: &str) -> isize {
     match nim_parse_int(s) {
         Ok(v) => v,
@@ -241,12 +239,12 @@ pub fn parse_int_or_die(s: &str) -> isize {
     }
 }
 
-/// `getEnv(name)`: "" when unset.
+/// The variable, "" when unset.
 pub fn get_env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-/// `path.splitFile().ext`
+/// The file's extension with its dot, "" when it has none.
 pub fn split_file_ext(path: &str) -> String {
     let b = path.as_bytes();
     let mut dot_pos = 0usize;
@@ -265,7 +263,7 @@ pub fn split_file_ext(path: &str) -> String {
     String::new()
 }
 
-/// `path.changeFileExt(ext)` (ext with its dot)
+/// `path` with its extension replaced by `ext` (ext with its dot).
 pub fn change_file_ext(path: &str, ext: &str) -> String {
     let b = path.as_bytes();
     let mut ext_pos: isize = -1;
@@ -282,7 +280,7 @@ pub fn change_file_ext(path: &str, ext: &str) -> String {
     if ext_pos < 0 { format!("{path}{ext}") } else { format!("{}{ext}", &path[..ext_pos as usize]) }
 }
 
-/// `path.extractFilename`
+/// The part after the last `/`.
 pub fn extract_filename(path: &str) -> String {
     match path.rfind('/') {
         Some(p) => path[p + 1..].to_string(),
@@ -290,7 +288,7 @@ pub fn extract_filename(path: &str) -> String {
     }
 }
 
-/// `a / b` on paths
+/// `a / b` on paths: an empty head gives the tail alone.
 pub fn path_join(a: &str, b: &str) -> String {
     if a.is_empty() {
         b.to_string()
@@ -309,7 +307,7 @@ pub fn ok_or_die<T>(r: std::io::Result<T>) -> T {
     }
 }
 
-// ==================== Nim's std/parseopt (NimMode) ====================
+// ==================== Command-line parser ====================
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CmdLineKind {
@@ -320,8 +318,8 @@ enum CmdLineKind {
 }
 use CmdLineKind::*;
 
-/// `initOptParser(commandLineParams())` with Nim 2.4's default rules
-/// (NimMode, no shortNoVal/longNoVal, separators `=` and `:`).
+/// The command line: arguments, `--long` and bundled `-s` options, a value
+/// after `=` or `:` in the same argument (never the next argument).
 struct OptParser {
     pos: usize,
     in_short_state: bool,
@@ -528,7 +526,6 @@ pub fn write_ppm(path: &str, buf: &[u16], w: isize, h: isize, color: bool) {
             f.push(grey);
         }
     }
-    // PORT: Nim's open(fmWrite) raises IOError when the file cannot be made.
     if let Err(e) = std::fs::write(path, &f) {
         die(&format!("cannot open: {path} ({e}) [IOError]"));
     }
@@ -760,7 +757,7 @@ fn main() {
                     for item in v.split(',') {
                         let parts: Vec<&str> = item.split(':').collect();
                         let f = parse_int_or_die(parts[0]);
-                        // PORT: Nim's IndexDefect on a missing `:BTN` part exits 1.
+                        // A missing `:BTN` part exits 1.
                         let Some(btns) = parts.get(1) else { die("index 1 not in 0 .. 0 [IndexDefect]") };
                         for b in btns.split('+') {
                             let inp = match b.to_ascii_lowercase().as_str() {
@@ -796,7 +793,7 @@ fn main() {
                 }
                 "input" => {
                     // --input=WHEN:KEY[+KEY]:press|release,... places each key change at
-                    // an exact machine time (tests/gb_timed_input.nim; README "Timed
+                    // an exact machine time (support/gb_timed_input.rs; README "Timed
                     // joypad input"). GB only; --press stays the between-frames form.
                     let v = p.value();
                     match parse_timed_inputs(&v) {
@@ -968,9 +965,6 @@ fn main() {
             if tout!(emu).finished {
                 break;
             }
-            // PORT: Nim catches an exception or Defect out of step_frame and
-            // reports "Emulator exception at frame N"; the Rust core has no
-            // exceptions, and a panic aborts.
             emu.step_frame();
             if mode == tmMgba && tout!(emu).mgba_debug_output.len() > 0 {
                 let output = &tout!(emu).mgba_debug_output;
@@ -1027,7 +1021,7 @@ fn main() {
         let mut emu = ok_or_die(gbcore::new_gb("", &rom_path, true, false, force_cgb, dmg));
         if force_sgb {
             // --sgb names the device the way --cgb does; the core still header-gates
-            // it (src/dingbat.nim's load_rom sets this from cfg.sgb_enable), so a
+            // it (the desktop sets it from cfg.sgb_enable), so a
             // cart without the SGB flag pair runs as a plain DMG.
             emu.sgb_requested = true;
         }

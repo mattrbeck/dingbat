@@ -1,7 +1,13 @@
 //! Equivalence tests for the SWAR 4bpp BG tile-row unpacker
 //! (`unpack_bg4_span`) against its scalar fallback (`unpack_bg4_span_scalar`),
-//! and the whole text-BG renderer three ways. Port of
-//! tests/ppubgunpack_test.nim; see there for the cases.
+//! and the whole text-BG renderer three ways.
+//!
+//! Part 1 enumerates the unpacker's inputs (row word, bank, flip, x_in_tile,
+//! span) against the scalar fallback; only the whole-word fuzz is sampled.
+//! Part 2 renders scanlines with render_reg_bg, render_reg_bg_scalar and an
+//! independent model written from the register layout, covering what the
+//! unpacker leaves to the renderer (tile_base >= 0x10000, 8bpp, mosaic,
+//! wraparound, screen_size). Part 3 is the opt-in full 2^32 sweep.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -11,7 +17,7 @@ use std::cell::{Cell, RefCell};
 thread_local! {
     static failures: Cell<isize> = const { Cell::new(0) };
     static rng: Cell<u64> = const { Cell::new(0x243F6A8885A308D3u64) };
-    // PORT: the module-level buf_fast / buf_ref.
+    // buf_fast / buf_ref.
     static bufs: RefCell<([u8; 16], [u8; 16])> = const { RefCell::new(([0; 16], [0; 16])) };
 }
 
@@ -57,7 +63,6 @@ fn compare_span(row: u32, x_in_tile: isize, span: isize, flip: isize, bank: u8) 
             buf_fast[i] = SENTINEL;
             buf_ref[i] = SENTINEL;
         }
-        // PORT: the span is a slice now, not a buffer with a column and a length.
         let at = OFS as usize..(OFS + span) as usize;
         unpack_bg4_span(&mut buf_fast[at.clone()], row, x_in_tile as usize, flip as usize, bank);
         unpack_bg4_span_scalar(&mut buf_ref[at], row, x_in_tile as usize, flip as usize, bank);
@@ -315,7 +320,7 @@ fn make_emu() -> Box<Gba> {
 }
 
 // Coverage counters: what part 2 exercised is measured, not assumed.
-// PORT: set[0..15] / set[0..3] -> bit masks.
+// banks_seen / screen_sizes_seen are bit masks.
 #[derive(Default)]
 struct Coverage {
     spans_whole: isize,
@@ -653,7 +658,6 @@ fn main() {
         test_renderer(&mut emu);
         test_8bpp_unchanged(&mut emu);
     }
-    // PORT: the synthetic ROM is removed (the Nim keeps it for the next run).
     let _ = std::fs::remove_file(std::env::temp_dir().join("dingbat_ppubgunpack_synthetic.gba"));
     println!();
     let n = failures.with(|f| f.get());

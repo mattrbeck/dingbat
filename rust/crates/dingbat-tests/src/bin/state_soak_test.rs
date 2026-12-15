@@ -1,5 +1,4 @@
-//! Serialize-while-running soak for both cores. Port of
-//! tests/state_soak_test.nim; see there for the design.
+//! Serialize-while-running soak for both cores.
 //!   ./state_soak_test [filter]   (DINGBAT_SOAK_STRICT=1 fails on known issues)
 //!
 //! Drives each core as the rewind ring does, but every frame: a payload is
@@ -9,15 +8,19 @@
 //! back p; the replayed frames reproduce the live run's payloads byte for
 //! byte; a new core loaded with the rewound payload replays the same.
 //!
+//! Inputs: every ROM committed under tests/roms, and a seeded random program
+//! per core (support/state_soak.rs) that writes random values to the APU /
+//! timer / DMA / PPU / interrupt registers at random points in the frame, with
+//! pokes at the frame boundary itself, where the rebase has just run.
+//! Everything is a pure function of the seed: a failure prints the case and
+//! seed, and `./state_soak_test <case>` reruns just that case.
+//!
 //! Build: `DINGBAT_GBA_QUIRKY=false cargo build --profile testrel
 //! --target-dir target/quirky-off -p dingbat-tests --bin state_soak_test`
-//! (Nim: -d:gba_quirky=false).
 //!
-//! PORT: the Nim test exists to catch a Defect (range, overflow, index) that
-//! the -d:danger web build would hide. Rust has no catchable Defect: an index
-//! out of bounds panics and the process aborts (the failure is still loud),
-//! and integer overflow wraps as in -d:danger. Only StateError and the
-//! ring's errors are caught and reported as Nim reports them.
+//! An index out of bounds panics and the process aborts (the failure is still
+//! loud); integer overflow wraps. Only StateError and the ring's errors are
+//! caught and reported.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -72,8 +75,7 @@ fn soak<T: SoakCore, F: Fn() -> Box<T>>(
             result
         }};
     }
-    // PORT: Nim's `except CatchableError as e` around the loop: each fallible
-    // call reports `{e.name} in {stage} at frame {f}` and returns.
+    // Each fallible call reports `{name} in {stage} at frame {f}` and returns.
     macro_rules! attempt {
         ($e:expr, $name:expr) => {
             match $e {
@@ -103,7 +105,7 @@ fn soak<T: SoakCore, F: Fn() -> Box<T>>(
         stage = "rewind pop";
         let mut snap: Vec<u8> = Vec::new();
         for _ in 0..=depth {
-            // PORT: Nim raises from a corrupt pack (CatchableError).
+            // A corrupt pack errs.
             snap = attempt!(ring.pop(), "CatchableError");
         }
         stage = "apply_state_payload";

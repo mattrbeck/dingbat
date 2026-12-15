@@ -1,7 +1,6 @@
 //! GB input rollback with buttons changing every frame (gb/rollback.rs): two
 //! sessions, each rolling back at its own latency, must end byte-identical to
-//! each other and to a straight run (port of tests/gb_rollback_keys_test.nim).
-//! Run from the repo root.
+//! each other and to a straight run. Run from the repo root.
 //!   cargo build --profile testrel -p dingbat-tests --bin gb_rollback_keys_test
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]

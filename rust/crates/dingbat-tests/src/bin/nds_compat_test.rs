@@ -1,8 +1,7 @@
-//! Port of tests/nds_compat_test.nim: fixes from the homebrew compatibility
-//! sweep (docs/nds/compat.md), each pinned on the whole machine: a tiny
-//! synthesized cart boots (HLE BIOS), then single instructions run on the
-//! ARM9 / ARM7 through the real bus maps, or registers are driven as the
-//! CPUs would. Expected values cite GBATEK or the test ROM that showed the
+//! Fixes from the homebrew compatibility sweep (docs/nds/compat.md), each
+//! pinned on the whole machine: a tiny synthesized cart boots (HLE BIOS), then
+//! single instructions run on the ARM9 / ARM7 through the real bus maps, or
+//! registers are driven as the CPUs would. Expected values cite GBATEK or the test ROM that showed the
 //! bug.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
@@ -120,7 +119,7 @@ const BX_R0: u32 = 0xE12F_FF10u32; // bx r0
 /// 0x05010000-0x0501FFFF (palette mirrors), no access (AP 0);
 /// 0x0C000000+ is outside region 0 (0x00000000-0x07FFFFFF) and so
 /// background. (Data accesses to main RAM and DTCM are not checked:
-/// bus9.nim pu_check9.)
+/// bus9.rs pu_check9.)
 fn setup(n: &mut Nds, ap_main: u32) {
     cp15_write9(n, 0, 9, 1, 1, 0); // ITCM off the low addresses
     cp15_write9(n, 0, 6, 0, 0, 0x0000_0035u32); // 0, 2^27 = 128 MB
@@ -389,7 +388,7 @@ fn arm7_timing() {
         check(res(n, 8) == 29, "LDMIA 8 from main RAM: N32 + 7 S32 (2) + 1S + 1I", &format!("{}", res(n, 8)));
         check(res(n, 9) == 19, "8 MUL (one I each) + loop", &format!("{}", res(n, 9)));
         // code in main RAM: a data access between two opcode fetches makes the
-        // next fetch nonsequential (N32 9 instead of S32 2; bus7.nim
+        // next fetch nonsequential (N32 9 instead of S32 2; bus7.rs
         // break_fetch7). The reference: 157 / 157 / 49 / 85.
         check(res(n, 16) == 173, "main-RAM code, 8 LDR main RAM: each LDR's next fetch N", &format!("{}", res(n, 16)));
         check(
@@ -420,7 +419,7 @@ fn arm7_timing() {
 // tests/nds/tools/build_3d.sh): 256 x the bus cycles of one pass of 8
 // accesses + SUBS/BGT, code from the instruction cache. GBATEK's NDS9/DATA
 // table gives whole load/store times: the access overlaps the opcode's own
-// cycle (arm/cpu.nim single_access, bus9.nim overlap9); docs/nds/accuracy.md.
+// cycle (arm/cpu.rs single_access, bus9.rs overlap9); docs/nds/accuracy.md.
 
 /// A pass's bus cycles x 256, rounded to whole cycles (the timer samples can
 /// land a cycle apart).

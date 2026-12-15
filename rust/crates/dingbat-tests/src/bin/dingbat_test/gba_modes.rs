@@ -1,4 +1,4 @@
-//! The single-core GBA modes of `tests/dingbat_test.nim` (state round trip,
+//! The single-core GBA modes of the dingbat_test harness (state round trip,
 //! jsmolka, FuzzARM, libgba console text) and the link ROMs' EWRAM contracts.
 use super::*;
 use dingbat_core::gba::*;
@@ -11,7 +11,7 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
     let state_path = format!("{rom_path}.roundtrip.state");
     let state_path1 = format!("{rom_path}.roundtrip1.state");
     let state_path2 = format!("{rom_path}.roundtrip2.state");
-    // defer: remove the three state files on every return
+    // remove the three state files on every return
     struct RemoveOnDrop(Vec<String>);
     impl Drop for RemoveOnDrop {
         fn drop(&mut self) {
@@ -82,7 +82,6 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
     let h1 = fb_hash(&fb1);
     let h2 = fb_hash(&fb2);
     let fb_ok = fb1 == fb2;
-    // PORT: readFile raising IOError (uncaught) -> die.
     let read = |p: &str| match std::fs::read(p) {
         Ok(v) => v,
         Err(e) => die(&format!("cannot open: {p} ({e}) [IOError]")),
@@ -277,8 +276,6 @@ pub fn jsmolka_test(rom_path: &str, bios_path: &str, timeout_frames: isize) -> i
     let mut stable = 0;
     let mut frames = 0;
     while frames < timeout_frames {
-        // PORT: Nim reports an exception out of step_frame ("Emulator
-        // exception at frame N", exit 1); the Rust core has none.
         emu.step_frame();
         frames += 1;
         let pc = emu.cpu.r[15];
@@ -444,8 +441,6 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
     let mut finished = false;
 
     while frames < timeout_frames {
-        // PORT: Nim reports an exception out of step_frame to stderr and
-        // returns 1; the Rust core has none.
         emu.step_frame();
         frames += 1;
         let reads = KEYINPUT_READS.with(|c| c.get());

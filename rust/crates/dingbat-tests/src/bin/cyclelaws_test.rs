@@ -1,9 +1,19 @@
 //! The cycle laws measured on an AGB SP, held against the core without the
-//! console (tests/roms/cyclelaws/, laws.json). Port of
-//! tests/cyclelaws_test.nim; see there. Run from the repo root.
+//! console: tests/roms/cyclelaws/ is tools/hwlink/lawrom.py's freeze of the
+//! recorded tables (breakram-agb.json, r0-agb.json) -- one ROM per payload
+//! that runs it once per recorded argument and leaves each answer in EWRAM --
+//! and laws.json says how to read each word and what the console answered.
 //!
-//! PORT: std/json and std/sha1 are hand-written (support/json_lite.rs and
-//! `sha1_hex` below); no crate.
+//! The mGBA suite cannot stand in for this: its rows are sums, and two terms a
+//! cycle out in opposite directions pass it (docs/dev/cycle-hunt-method.md).
+//! These cells are the terms.
+//!
+//! Runs under the HLE BIOS always, and under Nintendo's as well when
+//! DINGBAT_GBA_BIOS (or tests/roms/gba_bios.bin) is there -- it never is in CI.
+//! Run from the repo root.
+//!
+//! JSON and SHA-1 are hand-written (support/json_lite.rs and `sha1_hex`
+//! below); no crate.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -26,7 +36,7 @@ fn word(emu: &mut Gba, a: u32) -> u32 {
     result
 }
 
-/// Nim `$secureHashFile(path)`: SHA-1, upper-case hex.
+/// SHA-1, upper-case hex.
 fn sha1_hex(data: &[u8]) -> String {
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
     let mut msg = data.to_vec();

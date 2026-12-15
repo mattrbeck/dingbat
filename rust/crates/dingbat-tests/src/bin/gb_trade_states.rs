@@ -1,7 +1,6 @@
-//! Reproduce a stuck GB link trade OFFLINE from two dumped save states (port
-//! of tests/gb_trade_states.nim; Nim builds it with -d:gbLinkTrace, which it
-//! does not use). Loads each state onto its ROM, wires them into a lockstep
-//! GbLink and steps, monitoring the serial transfer stream.
+//! Reproduce a stuck GB link trade OFFLINE from two dumped save states. Loads
+//! each state onto its ROM, wires them into a lockstep GbLink and steps,
+//! monitoring the serial transfer stream.
 //!   cargo build --profile testrel -p dingbat-tests --bin gb_trade_states
 //!   gb_trade_states <rom0> <state0> <rom1> <state1> <frames> <shotdir>
 #![forbid(unsafe_code)]
@@ -32,7 +31,6 @@ fn load(rom: &str, state: &str) -> Box<Gb> {
     result.post_init();
     let data = std::fs::read(state).expect("readFile");
     if !result.load_state_bytes(&data) {
-        // PORT: Nim raises ValueError (uncaught).
         eprintln!("Error: unhandled exception: failed to load state {} onto {} [ValueError]", state, rom);
         std::process::exit(1);
     }

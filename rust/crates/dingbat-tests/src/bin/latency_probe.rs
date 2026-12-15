@@ -8,20 +8,18 @@
 // animated screens too, since the control core animates identically.
 //
 // Usage: latency_probe <rom> [warmup=300] [input=A] [hold=60]
-// Port of tests/latency_probe.nim.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::*;
 
-/// PORT: an uncaught Nim exception (readFile, parseInt, parseEnum) prints
-/// its message and exits 1; so does this.
+/// A file or argument error: print the message and exit 1.
 fn die(msg: &str, kind: &str) -> ! {
     eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
     std::process::exit(1)
 }
 
-/// strutils.parseInt
+/// A decimal integer: optional sign, digits, `_` between digits; else die.
 fn parse_int(s: &str) -> isize {
     let b = s.as_bytes();
     let mut i = 0;
@@ -51,8 +49,8 @@ fn parse_int(s: &str) -> isize {
     (if neg { -v } else { v }) as isize
 }
 
-/// strutils.parseEnum[Input]: names compared as nimIdentNormalize does
-/// (first character exact, the rest case- and underscore-insensitive).
+/// An Input by name: first character exact, the rest case- and
+/// underscore-insensitive.
 fn parse_input(s: &str) -> Input {
     fn norm(x: &str) -> String {
         let mut r = String::new();

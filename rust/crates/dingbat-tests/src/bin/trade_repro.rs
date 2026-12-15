@@ -1,5 +1,5 @@
-// Cross-version trade reproduction harness (tests/trade_repro.nim; MANUAL
-// regression tool, not part of CI).
+// Cross-version trade reproduction harness (MANUAL regression tool, not part
+// of CI).
 //
 // Drives two REAL Pokemon ROMs (FireRed = core 0, Emerald = core 1), each
 // pre-positioned at the Cable Club, into the cross-version link trade and
@@ -22,9 +22,8 @@
 //     <fr.gba> <em.gba> <nav.txt> <frames> <shotdir> \
 //     [--delay=N] [--shots=N] [--no-shots] [--resync-at=N] [--state0=P] [--state1=P]
 //
-// PORT: the Nim build uses -d:linkTrace for the optional coalesce counter and
-// the TRACELOG trace; both hooks are dropped in the Rust core, so
-// coalesceEvents is always 0 and TRACELOG is ignored.
+// The core has no coalesce counter or TRACELOG trace hooks: coalesceEvents is
+// always 0 and TRACELOG is ignored.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -36,7 +35,7 @@ use std::io::Write;
 
 // ---------------------------------------------------------------- nav script --
 
-// PORT: `set[Input]` is a bit mask, bit = ordinal.
+// A set of inputs as a bit mask, bit = ordinal.
 type InputSet = u32;
 
 fn has(s: InputSet, i: Input) -> bool {
@@ -71,7 +70,7 @@ fn parseButtons(toks: &[&str]) -> InputSet {
     result
 }
 
-/// PORT: an uncaught Nim exception: its message, then exit 1.
+/// The message, then exit 1.
 fn unhandled(msg: &str, kind: &str) -> ! {
     eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
     std::process::exit(1);
@@ -316,10 +315,8 @@ fn runLockstep(cfg: &Config) -> Verdict {
     let mut result = Verdict { path: "lockstep".to_string(), ..Default::default() };
     let g0 = mk(&cfg.rom0, &cfg.state0);
     let g1 = mk(&cfg.rom1, &cfg.state1);
-    // PORT: the link owns both machines: g0 / g1 are lnk.cores[0] / [1].
+    // The link owns both machines: g0 / g1 are lnk.cores[0] / [1].
     let mut lnk = new_link(vec![g0, g1]);
-    // PORT: dropped when defined(linkTrace) (the coalesce/round/big-step hooks
-    // and the TRACELOG writer).
     let coalesce = 0;
     let mut cs = CommState::default();
     let mut prev: [InputSet; 2] = [0; 2];
@@ -392,11 +389,10 @@ fn runNetcore(cfg: &Config) -> Verdict {
     let mut result = Verdict { path: "netcore".to_string(), ..Default::default() };
     let g0 = mk(&cfg.rom0, &cfg.state0);
     let g1 = mk(&cfg.rom1, &cfg.state1);
-    // PORT: dropped when defined(linkTrace) (the TRACELOG writer).
     let crc0 = crc32(&read_rom(&cfg.rom0));
     let crc1 = crc32(&read_rom(&cfg.rom1));
     // strict_crc=false is REQUIRED for cross-version (different CRCs, link-compatible).
-    // PORT: each NetCore owns its machine: g0 / g1 are nc0.gba / nc1.gba.
+    // Each NetCore owns its machine: g0 / g1 are nc0.gba / nc1.gba.
     let mut nc0 = new_net_core(g0, 0, crc0, false, NETLINK_LEAD, NETLINK_LEAD, false, true);
     let mut nc1 = new_net_core(g1, 1, crc1, false, NETLINK_LEAD, NETLINK_LEAD, false, true);
 
@@ -468,7 +464,7 @@ fn runRollback(cfg: &Config) -> Verdict {
     let mut result = Verdict { path: "rollback".to_string(), ..Default::default() };
     let g0 = mk(&cfg.rom0, &cfg.state0);
     let g1 = mk(&cfg.rom1, &cfg.state1);
-    // PORT: the session's link owns both machines: g0 / g1 are
+    // The session's link owns both machines: g0 / g1 are
     // sess.link.cores[0] / [1].
     let lnk = new_link(vec![g0, g1]);
     let mut sess = new_rollback_session(lnk, 0, 12isize.max(cfg.delay + 6), 120);
@@ -480,10 +476,9 @@ fn runRollback(cfg: &Config) -> Verdict {
         p1[f] = mask(cfg.held[1][f]);
     }
 
-    // PORT: dropped when defined(linkTrace) (the coalesce hook).
     let coalesce = 0;
 
-    // PORT: Nim lets a StateError out of tick / feed_remote escape main.
+    // A StateError from tick / feed_remote ends the run.
     let ok = |r: Result<(), StateError>| {
         if let Err(e) = r {
             unhandled(&e.msg, "StateError");

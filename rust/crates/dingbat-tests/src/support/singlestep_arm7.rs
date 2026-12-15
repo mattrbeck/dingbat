@@ -1,13 +1,47 @@
-//! Port of tests/singlestep_arm7.nim: SingleStepTests/ARM7TDMI against
-//! dingbat's GBA CPU (singlestep_test drives it). The CPU is the real one in
-//! a GBA built from a blank cart; with feature `cpu_testbus` every bus
-//! accessor hands its access to this driver instead of the memory map
-//! (types.rs, `GBA_TESTBUS_READ`). The Nim header has the scoring rules and
-//! how dingbat's fetch model is mapped onto the vectors' bus.
+//! SingleStepTests/ARM7TDMI against dingbat's GBA CPU (singlestep_test drives
+//! it). Each vector is one ARM or Thumb instruction from a full register state
+//! (every bank and SPSR), with the final state and the bus transactions it
+//! made, in order: kind (opcode fetch, load, store), size, address, data and
+//! the access type (nonsequential/sequential, lock).
 //!
-//! PORT: the `gbaref` global is the hooks' `gba` parameter (types.rs);
-//! `gbaref != nil` (false until new_test_gba returns) is the `gbaref` flag.
-//! PORT: `cur` (a pointer to the running case) holds a copy of it.
+//! The CPU is the real one in a GBA built from a blank cart; dingbat's own
+//! read_instr and arm_execute / thumb_execute run the instruction. With
+//! feature `cpu_testbus` every bus accessor hands its access to this driver
+//! instead of the memory map (types.rs, `GBA_TESTBUS_READ`), as the vectors'
+//! flat 32-bit space needs. Loads are served from the vector's transaction
+//! list, opcode fetches return the opcode at the instruction's address and the
+//! address itself elsewhere, as the vectors were made.
+//!
+//! Scored per case:
+//! - state: r0-r15 and every bank (the vectors' R is the User bank, R_fiq
+//!   etc. the banked registers), CPSR and the five SPSRs. The pipeline words
+//!   are not compared: dingbat's pipeline is lazy (below).
+//! - bus: the transactions in order, each kind, size, address (to its size's
+//!   alignment: the bus ignores the low address bits of a word or halfword
+//!   access) and, for loads and stores, data (to its size). Then the access
+//!   type (N/S) of each access but the instruction's own fetch, whose type the
+//!   vectors set from the case's initial state: the refill is N then S
+//!   (clear_pipeline's n + s), and a load or store is S when it continues the
+//!   address of the load or store before it in the same instruction, an
+//!   LDM/STM burst, N otherwise -- the address continuity dingbat's gamepak
+//!   bus prices accesses by (bus.rom_access_cycles). And the lock flag:
+//!   dingbat holds the bus for both of SWP's accesses (bus.swp_lock), the
+//!   vectors mark the write that ends the locked pair, so an access marked
+//!   locked must be one dingbat holds the bus for.
+//!
+//! Mapping dingbat's fetch model onto the vectors' bus: the console's fetch
+//! during an instruction's first cycle is two instructions ahead, at r15.
+//! dingbat fetches lazily at the executing address (cpu.read_instr), one fetch
+//! per instruction either way, so that fetch is scored at r15. After a branch,
+//! clear_pipeline charges the refill's two accesses without making them (the
+//! next instructions fetch their own words); the driver scores them as the
+//! refill the console makes: the destination and the word or halfword after
+//! it, in the state the instruction leaves the CPU in. Internal cycles are not
+//! scored: the vectors do not list them, and their `cycle` numbers are
+//! documented as unreliable.
+//!
+//! The hooks get the machine as their `gba` parameter; `gbaref` is false until
+//! new_test_gba returns. `cur` holds a copy of the running case.
 
 use dingbat_core::gba::*;
 use std::cell::{Cell, RefCell};
@@ -198,7 +232,7 @@ fn blank_rom(dir: &str) -> String {
 }
 
 fn die(msg: &str) -> ! {
-    // PORT: an uncaught Nim exception (message, exit 1).
+    // The message, exit 1.
     eprintln!("Error: unhandled exception: {}", msg);
     std::process::exit(1)
 }
@@ -261,7 +295,7 @@ fn read_state(buf: &[u8], p: isize, s: &mut ArmState, access: &mut u32) -> isize
     result
 }
 
-/// PORT: Nim raises (readFile, ValueError); here an Err with the message.
+/// A file that cannot be read or parsed is an Err with the message.
 pub fn load_cases(path: &str) -> Result<Vec<ArmCase>, String> {
     let buf = std::fs::read(path).map_err(|e| format!("cannot read from file: {} ({})", path, e))?;
     if u32_(&buf, 0) != 0xD33DBAE0u32 {
@@ -397,7 +431,7 @@ fn reset_cpu(gba: &mut Gba) {
     gba.scheduler.clear(EventType::Interrupts);
 }
 
-/// dingbat's events as the console's bus transactions (see the Nim header).
+/// dingbat's events as the console's bus transactions (see the header).
 fn materialize(_c: &ArmCase, final_r15: u32, final_thumb: bool) -> Vec<Ev> {
     let mut result: Vec<Ev> = Vec::new();
     let evs_ = evs.with_borrow(|v| v.clone());
@@ -486,7 +520,7 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
     let mut sigs: Vec<String> = Vec::new();
     macro_rules! chk {
         ($label:expr, $g:expr, $w:expr) => {{
-            // The label is built only on a mismatch, as the Nim template does.
+            // The label is built only on a mismatch.
             let (g, w): (u32, u32) = ($g, $w);
             if g != w {
                 let label: &str = &$label;
@@ -555,7 +589,7 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
                 break;
             }
             let a = e.address & mask;
-            // dingbat's access type (see the Nim header): the refill is N then
+            // dingbat's access type (see the header): the refill is N then
             // S (clear_pipeline's n + s); a load or store is S when it
             // continues the one before it in the same instruction, as an
             // LDM/STM burst does. The instruction's own fetch is not scored.

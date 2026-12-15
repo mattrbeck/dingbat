@@ -6,8 +6,6 @@
 //   cargo build --profile testrel -p dingbat-tests --bin linksync_bench
 //   linksync_bench game.gba [game2.gbc ...]
 // A .sav beside a ROM is read (copy it first: cores write it back).
-//
-// Port of tests/linksync_bench.nim.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -68,9 +66,9 @@ fn input(i: isize) -> Input {
     Input::from_ord(i).unwrap()
 }
 
-// PORT: the Nim template; `$m` is the system's module (gb or gba), whose
-// step_frame_link / capture_state / restore_state / tick_session /
-// feed_remote / handle_input / state_bytes share names.
+// `$m` is the system's module (gb or gba), whose step_frame_link /
+// capture_state / restore_state / tick_session / feed_remote / handle_input /
+// state_bytes share names.
 macro_rules! bench_game {
     ($gameTitle:expr, $mkCore:expr, $m:ident, $newLink:path, $newSess:path, $rbAdv:path) => {{
         let mkCore = $mkCore;

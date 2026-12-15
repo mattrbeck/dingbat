@@ -1,4 +1,4 @@
-//! The modes of `tests/dingbat_test.nim` that need `gba/netcore.rs`,
+//! The modes of the dingbat_test harness that need `gba/netcore.rs`,
 //! `gba/netlink.rs` or `gba/rollback.rs`: the networked link test, the
 //! speculative-rollback link checks and the RollbackSession tests.
 use super::*;
@@ -26,7 +26,7 @@ pub fn netlink_test(
     let sock: TcpStream;
     let id: isize;
     if listen_port > 0 {
-        // PORT: std's TcpListener::bind sets SO_REUSEADDR (Nim: OptReuseAddr).
+        // std's TcpListener::bind sets SO_REUSEADDR.
         let server = match TcpListener::bind(("0.0.0.0", listen_port as u16)) {
             Ok(s) => s,
             Err(e) => die(&format!("{e} [OSError]")),
@@ -231,7 +231,7 @@ pub fn run_spec_link(
     };
 
     let cap = timeout_frames * 400; // generous iteration bound
-    // PORT: Nim's cpuTime() (process CPU time) -> wall time; only printed.
+    // Wall time; only printed.
     let t0 = Instant::now();
     while step < cap {
         step += 1;
@@ -435,8 +435,7 @@ pub fn spec_link_bench(rom: &str, bios_path: &str, contract: LinkContract, delay
     verdict
 }
 
-// PORT: Nim's `tick` / `feed_remote` raise StateError on a failed
-// checkpoint load, uncaught here; the Rust ones return it.
+// A failed checkpoint load (StateError) ends the run.
 fn tick(sess: &mut RollbackSession, local_bits: u16) -> RollbackStatus {
     match sess.tick_session(local_bits) {
         Ok(v) => v,
@@ -475,7 +474,7 @@ pub fn rollback_net_test(rom: &str, bios_path: &str) -> i32 {
     let mut p0 = [0u16; FRAMES as usize];
     let mut p1 = [0u16; FRAMES as usize];
     for f in 0..FRAMES as usize {
-        // PORT: set[Input] built in ordinal order, then masked.
+        // Inputs listed in ordinal order, then masked.
         let mut s0: Vec<Input> = Vec::new();
         let mut s1: Vec<Input> = Vec::new();
         if f % 2 == 0 {

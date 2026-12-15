@@ -1,27 +1,29 @@
 //! A state loaded into a running core leaves it as a state loaded into a new
-//! one does. Port of tests/state_hygiene_test.nim; see there.
+//! one does.
 //!   ./state_hygiene_test [filter], DINGBAT_HYGIENE_ALL=1 to list every
 //!   differing field, the allowed ones too.
 //!
 //! Every few frames of the state soak's cases (support/state_soak.rs), the
 //! core's payload is loaded back into the core itself and into a core built
 //! for it, and the two are compared field by field. A field that differs is
-//! one the payload does not carry and the load does not reset.
+//! one the payload does not carry and the load does not reset, so a running
+//! core keeps a value a new one does not have. The soak finds that only once
+//! it changes a replay; this finds it while it is still harmless. Fields that
+//! may differ are listed in LoadScratch with the reason each is dead at a
+//! frame boundary; a field that differs and is not listed fails.
 //!
 //! Build: `DINGBAT_GBA_QUIRKY=false cargo build --profile testrel
 //! --target-dir target/quirky-off -p dingbat-tests --bin state_hygiene_test`
-//! (Nim: -d:gba_quirky=false).
 //!
-//! PORT: Nim walks the objects with `fieldPairs`. Here every walked struct
-//! has a `walk_struct!` line (bottom of the file) naming each of its fields
-//! as `walk` (compared: numbers, flags, enums, strings, sets, arrays and seqs
-//! whole, objects field by field), `flat` (Nim's inherited base) or `skip`
-//! (a Nim ref, closure or pointer: the components themselves, walked under
-//! their own label). The list destructures the struct exhaustively, so a
-//! field added to a core struct fails this build until it is listed. The
-//! register bitfields (PSR, DISPCNT, ...) are newtypes here and compare
-//! whole: a difference is reported as `cpu.cpsr`, where Nim says
-//! `cpu.cpsr.mode`; no LoadScratch entry reaches inside one.
+//! Every walked struct has a `walk_struct!` line (bottom of the file) naming
+//! each of its fields as `walk` (compared: numbers, flags, enums, strings,
+//! sets, arrays and Vecs whole, structs field by field), `flat` (an embedded
+//! base struct, walked under the same label) or `skip` (a handle, closure or
+//! pointer: the components themselves, walked under their own label). The
+//! list destructures the struct exhaustively, so a field added to a core
+//! struct fails this build until it is listed. The register bitfields (PSR,
+//! DISPCNT, ...) are newtypes and compare whole: a difference is reported as
+//! `cpu.cpsr`, not `cpu.cpsr.mode`; no LoadScratch entry reaches inside one.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -153,12 +155,12 @@ const LoadScratch: &[(&str, &str)] = &[
     ("storage.eeprom_file_tail", "as storage.dirty"),
 ];
 
-// ---- the field walk (Nim: cmp_fields over fieldPairs) -----------------------
+// ---- the field walk ---------------------------------------------------------
 
 trait Walk {
-    /// The whole value equals the other's (Nim's `==`).
+    /// The whole value equals the other's.
     fn same(&self, o: &Self) -> bool;
-    /// Add the path of every differing field to `acc` (Nim's cmp_fields).
+    /// Add the path of every differing field to `acc`.
     fn walk(&self, o: &Self, path: &str, acc: &mut Vec<String>) {
         if !self.same(o) {
             acc.push(path.to_string());
@@ -182,7 +184,7 @@ leaf!(gba::DMACNT, gba::TMCNT, gba::DISPCNT, gba::DISPSTAT, gba::BGCNT, gba::BGO
 leaf!(gba::WINH, gba::WINV, gba::WININ, gba::WINOUT, gba::MOSAIC, gba::BLDCNT, gba::BLDALPHA, gba::BLDY);
 leaf!(gba::KEYINPUT, gba::KEYCNT);
 
-// Nim's HashSet / Table are objects walked to their data seq; compared whole.
+// HashSet / HashMap compare whole.
 impl<T: Eq + Hash> Walk for HashSet<T> {
     fn same(&self, o: &Self) -> bool {
         self == o
@@ -292,7 +294,7 @@ fn state_diff_gba(a: &gba::Gba, b: &gba::Gba) -> Vec<String> {
     result
 }
 
-// PORT: Nim overloads state_diff on GB / GBA; here a trait over the two.
+// state_diff over both cores.
 trait StateDiff: SoakCore {
     fn state_diff(&self, o: &Self) -> Vec<String>;
 }
@@ -307,10 +309,10 @@ impl StateDiff for gba::Gba {
     }
 }
 
-// PORT: Nim's module-level allowed_seen / all_seen (a CountTable); passed down.
+// The fields seen differing, passed down.
 struct Seen {
     allowed_seen: Vec<String>,
-    all_seen: Vec<(String, isize)>, // insertion order, as CountTable's inc
+    all_seen: Vec<(String, isize)>, // insertion order
 }
 
 fn listed(field: &str, entry: &str) -> bool {
@@ -342,8 +344,7 @@ fn hygiene<T: StateDiff, F: Fn() -> Box<T>>(
     let mut next = HygieneEvery[0];
     let mut checks: isize = 0;
     let mut bad: Vec<String> = Vec::new();
-    // PORT: Nim catches CatchableError and Defect; a Rust panic aborts, so
-    // only the loads' StateError is caught.
+    // A panic aborts; only the loads' StateError is caught.
     for f in 0..frames {
         if let Some(poke) = poke {
             poke(&mut emu, seed, f);
@@ -440,9 +441,8 @@ fn main() {
 
     if list_all {
         println!("every field that differed (loads):");
-        // CountTable.sort: by count, largest first. PORT: ties keep first-seen
-        // order (Nim's follow its hash order); HashSet/Table count as one
-        // field (Nim lists their .data and .counter).
+        // By count, largest first; ties keep first-seen order. A HashSet /
+        // HashMap counts as one field.
         seen.all_seen.sort_by(|x, y| y.1.cmp(&x.1));
         for (k, v) in &seen.all_seen {
             println!("  {:5} {}", v, k);
@@ -462,8 +462,8 @@ fn main() {
     }
 }
 
-// ---- the walked structs, in Nim's state_diff order ---------------------------
-// Fields in declaration order (Nim's fieldPairs order).
+// ---- the walked structs, in state_diff order ---------------------------------
+// Fields in declaration order.
 
 walk_struct!(gb::Gb {
     skip trace_hook,
@@ -528,7 +528,7 @@ walk_struct!(gb::Gb {
     walk lyc_stop_lent,
     walk lyc_stop_saved,
     skip test_output,
-    skip replay_mute, // PORT: the Rust front ends' replay mute; no Nim field
+    skip replay_mute, // the front ends' replay mute
 });
 walk_struct!(gb::GbQuirks {
     walk length_clock_any_nrx4,
@@ -624,7 +624,7 @@ walk_struct!(gb::GbPpu {
     walk stat_write_pending,
     walk lcdc2_flip,
     walk first_line,
-    walk lcdon_lines, // knob-gated in Nim (`when`): compared, as a build with the knob on does
+    walk lcdon_lines,
     walk cycle_counter,
     walk read_mode,
     walk stat_chg_dot,
@@ -668,10 +668,10 @@ walk_struct!(gb::GbFifoPpu {
     walk scx_latch_until,
     walk scx_live_fine,
     walk scx_latch_slot,
-    walk scx_stall, // knob-gated in Nim (`when`): compared, as a build with the knob on does
+    walk scx_stall,
     walk obj_penalty,
     walk obj_tile_fx,
-    walk obj_dots_line, // knob-gated in Nim (`when`): compared, as a build with the knob on does
+    walk obj_dots_line,
     walk obj_hi_dot,
     walk obj_abort_last,
     walk obj_fix_from,
@@ -769,7 +769,7 @@ walk_struct!(gb::GbMemory {
     walk write_deferred,
     walk deferred_reg,
     walk deferred_val,
-    walk lyc_edge_owed, // knob-gated in Nim (`when`): compared, as a build with the knob on does
+    walk lyc_edge_owed,
     walk pipe_reg,
     walk pipe_val,
     walk ff72,
@@ -920,7 +920,7 @@ walk_struct!(gb::Mbc {
     walk flat_rom,
     walk rom_lo_base,
     walk rom_hi_base,
-    skip kind, // PORT: the subtype's fields; Nim walks the declared base type only
+    skip kind, // the subtype's own fields; the common ones are walked
 });
 walk_struct!(gba::Gba {
     skip trace_hook,
@@ -957,7 +957,7 @@ walk_struct!(gba::Gba {
     skip cheats,
     skip state_refusal, // the latest load's refusal, not the machine's state
     skip test_output,
-    skip replay_mute, // PORT: the Rust front ends' replay mute; no Nim field
+    skip replay_mute, // the front ends' replay mute
     skip sd_swi_t0,
     skip sd_owed,
 });
@@ -1064,7 +1064,7 @@ walk_struct!(gba::Bus {
     walk fetch_mask,
     walk fetch_c16,
     walk fetch_c32,
-    skip fetch_buf, // PORT: Nim's fetch_ptr (a pointer, skipped there)
+    skip fetch_buf, // where the fetch path reads: a pointer
     walk rom_len,
     walk wait16_n,
     walk wait16_s,
@@ -1331,7 +1331,7 @@ walk_struct!(gba::Serial {
     walk joy_recv,
     walk joy_trans,
     walk joystat,
-    skip travel, // PORT: the Rust link carrier; no Nim field
+    skip travel, // the link carrier, empty at rest
 });
 walk_struct!(gba::Storage {
     walk memory,
@@ -1346,7 +1346,7 @@ walk_struct!(gba::Storage {
     walk eeprom_file_tail,
     walk candidates,
     walk no_save_library,
-    skip kind, // PORT: the subtype's fields; Nim walks the declared base type only
+    skip kind, // the subtype's own fields; the common ones are walked
 });
 walk_struct!(gba::Cartridge {
     walk rom_identity,

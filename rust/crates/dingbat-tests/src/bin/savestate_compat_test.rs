@@ -1,19 +1,24 @@
-//! Save-state format compatibility guards. Port of
-//! tests/savestate_compat_test.nim; see there for the rules (never delete a
-//! corpus entry; bump only the changed core's payload revision).
+//! Save-state format compatibility guards.
 //!
+//! Two silent ways users lose states: a payload-revision bump whose reader
+//! refuses older files, and a field added (or an EventType inserted rather
+//! than appended) without a bump, so the reader walks off by a few bytes.
 //! `tests/states/*.state` are REAL images written by builds checked out at
 //! the commit that shipped each format, so they prove the migration paths
 //! against what those builds wrote.
+//!
+//! When this fails after an INTENTIONAL format change: bump only the changed
+//! core's payload revision (GBA_PAYLOAD_VERSION / GB_PAYLOAD_VERSION) and add
+//! the matching `if rev >= N` to its loader (docs/dev/savestate_compat.md); if
+//! a field genuinely cannot be reconstructed, refuse THAT case with a message
+//! naming it. Never delete a corpus entry.
 //!
 //! Run from the repo root: the ROM and corpus paths are relative to it.
 //! Regenerate the current-version corpus: <this binary> --write-corpus
 //! [gba|gb] [suffix].
 //!
-//! PORT: Nim catches CatchableError around step_frame; in Rust step_frame
-//! cannot fail, so those `ok = false` branches are gone. A Nim raise that
-//! the test does not catch (unpack_state, an unguarded apply) is an
-//! `expect` here: both end the run.
+//! step_frame cannot fail. A malformed image where the test expects none
+//! (unpack_state, an unguarded apply) is an `expect`: it ends the run.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -42,7 +47,7 @@ fn check(cond: bool, name: &str, detail: &str) {
     }
 }
 
-/// Nim's `defer: removeFile(p)`: the files go when the scope ends.
+/// The files go when the scope ends.
 struct RemoveOnDrop(Vec<PathBuf>);
 impl Drop for RemoveOnDrop {
     fn drop(&mut self) {
@@ -86,7 +91,6 @@ const _: () = {
     ];
     let mut i = 0;
     while i < pinned.len() {
-        // PORT: a const assert cannot format the kind and ordinals into the message.
         assert!(
             pinned[i].0 as isize == pinned[i].1,
             "EventType ordinals are save-state format: a kind moved.  Append new kinds at the END of the enum."
@@ -224,8 +228,8 @@ const _: () = {
 
 /// The legacy container -> payload revision table is derived from history and
 /// can never change; pinning it makes an edit to legacy_payload_version fail.
-// PORT: Nim checks this at compile time (`static:`); legacy_payload_version is
-// not a const fn here, so main checks it first and a change fails the run.
+// legacy_payload_version is not a const fn, so main checks this first and a
+// change fails the run.
 fn check_legacy_table() {
     const legacy: [(u32, u32, u32); 6] = [
         //  container, GBA rev, GB rev
@@ -275,7 +279,7 @@ fn new_gb_for(rom: &str) -> Box<Gb> {
 
 /// Regenerate the reference states at the CURRENT format version. Only ever
 /// run deliberately, and never as a way to make a red test go green — read
-/// the header of tests/savestate_compat_test.nim first. `only` = "gba" /
+/// this file's header first. `only` = "gba" /
 /// "gb" limits it to one core; `suffix` names a later shape within the
 /// container (`-<suffix>`), so existing entries are never overwritten.
 fn write_corpus(only: &str, suffix: &str) {
@@ -329,7 +333,7 @@ fn rom_identity(data: &[u8]) -> (u32, u32) {
     (checksum, size)
 }
 
-/// Nim's `$` of a `set[uint8]`.
+/// A set as `{a, b, c}`.
 fn set_str(s: &BTreeSet<u8>) -> String {
     let parts: Vec<String> = s.iter().map(|x| x.to_string()).collect();
     format!("{{{}}}", parts.join(", "))
@@ -417,7 +421,7 @@ fn run_corpus() {
                 Err(_) => {}
             }
             ok = emu.load_state_bytes(&data);
-            // The DMG shades were amber before they were greys (gb.nim DMG_COLORS):
+            // The DMG shades were amber before they were greys (gb.rs DMG_COLORS):
             // an old black-and-white state comes back in the greys, palette RAM and
             // the picture it was taken on alike.
             if ok && !emu.cgb_enabled {
@@ -555,8 +559,13 @@ fn run_roundtrip() {
     }
 }
 
-// 3b. ROM identity is a property of the ROM FILE, not of the buffer (see the
-// Nim file for the history: 2dfd27e re-identified every cart under 1 MB).
+// 3b. ROM identity is a property of the ROM FILE, not of the buffer: a
+// rom_checksum over the first 1 MB of the allocated (power-of-two padded)
+// buffer re-identified every cart under 1 MB when the allocation rule changed
+// (2dfd27e). (a)/(b) pin the identity to the file; (c) proves a state written
+// with either old identity still loads (gba_legacy_rom_checksums) while a
+// foreign checksum is refused; (d) proves carts >= 1 MB never moved. If the
+// allocation rule changes again, (c) goes red on purpose.
 
 /// A copy of a state image with the header's rom_checksum (offset 16)
 /// replaced. Nothing else in the header covers it — payload_hash is over the
@@ -732,7 +741,7 @@ fn whole_rom_less(img: &[u8]) -> Vec<u8> {
 }
 
 /// A `size`-byte cart: inputrec.gba's code at the front, a fixed pattern
-/// after it, and byte `poke` (if any) flipped. (Nim default: poke = -1.)
+/// after it, and byte `poke` (if any; -1 for none) flipped.
 fn big_gba_rom(name: &str, size: usize, poke: isize) -> PathBuf {
     let code = std::fs::read(rom_path(GBA_ROMS[0].0)).unwrap();
     let mut rom = vec![0u8; size];
@@ -806,8 +815,8 @@ fn run_whole_rom() {
     );
 
     check(a.load_state_bytes(&plain) && a.load_state_bytes(&thumbed), "the cart loads its own states", "");
-    // PORT: state_is_for returns Result (Nim raises on a malformed image); an
-    // Err is unreachable for these images and counts as not claimed.
+    // state_is_for errs only on a malformed image: unreachable for these, and
+    // counted as not claimed.
     check(a.state_is_for(&plain).unwrap_or(false), "and claims them", "");
     for (img, what) in [(&plain, "state"), (&thumbed, "thumbnail state")] {
         for (emu, who) in [(&mut a2, "the hack"), (&mut a3, "a cart with a's first 1 MB, shorter")] {
@@ -1000,7 +1009,7 @@ fn run_cart_shapes() {
         ("SRAM_V\0FLASH512_V", gba::stFLASH512),
         ("SRAM_V\0FLASH_V", gba::stFLASH),
         // EEPROM beside another library: the game's accesses choose
-        // (storage/pending.nim); nothing here touches save memory, so it
+        // (storage/pending.rs); nothing here touches save memory, so it
         // stays undecided
         ("EEPROM_V\0SRAM_V", gba::stNone),
     ] {
@@ -1030,7 +1039,7 @@ fn run_cart_shapes() {
     }
 
     // --- GBA: the chip an undecided cart settles on, and states across that --
-    // (storage/pending.nim). Each access goes through the storage object, as
+    // (storage/pending.rs). Each access goes through the storage object, as
     // the bus would send it.
     for (marker, act, want_shape) in [
         ("EEPROM_V\0SRAM_V", "eeprom-window", "eeprom"),
@@ -1321,8 +1330,14 @@ fn run_packed() {
 }
 
 // 4. The GBA rev 3 -> 4 IntrWait migration, the only one that rewrites guest
-// memory (see the Nim file for the two shapes). Converting a rev-4 shape DOWN
-// to rev 3 and migrating back must reproduce the rev-4 payload byte for byte.
+// memory. Shapes:
+//   rev 4 (parked in IntrWait): System sp lowered 16, the four frame words
+//     in memory, r4 = 1, r2 = mirror, lr_sys = 0x34C
+//   rev 3: sp unshifted, no frame in memory, r4/r2/lr_sys still the CALLER's
+// migrate_intr_wait_frame maps the second onto the first, so converting a
+// rev-4 shape DOWN to rev 3 and migrating back must reproduce the rev-4
+// payload byte for byte, with no reference to the migration's own code. No
+// committed test ROM calls IntrWait, so the shape is built by hand.
 
 // Offset of halt_resume_pop, the last byte of the CPU section — the one byte
 // that separates a rev-4 payload from a rev-3 one.
@@ -1759,7 +1774,6 @@ fn run_gba_inflight() {
         "the sound FIFO's held hand-back word is carried (rev 11)",
         "",
     );
-    // PORT: Nim catches CatchableError and Defect here; nothing to catch.
     let ran = true;
     for _ in 0..30 {
         b.step_frame();
@@ -1858,7 +1872,7 @@ fn run_gba_inflight() {
 }
 
 /// The rewind ring, rollback snapshots and clip history are padded to a
-/// fixed length (PAD_RATIONALE in common/scheduler.nim); anything that can
+/// fixed length (`pad` in common/scheduler.rs); anything that can
 /// reach a FILE is not. Getting the boundary wrong writes bytes no other
 /// build can read.
 fn run_in_process_boundary() {
@@ -1983,8 +1997,7 @@ fn replays_in_new_core(emu: &mut Gb, path: &Path, frames: isize) -> bool {
     true
 }
 
-/// Nim's `==` on GbQuirks (an object: every field).
-// PORT: GbQuirks has no PartialEq in the core; compared field by field here.
+/// GbQuirks equal field by field (it has no PartialEq).
 fn quirks_eq(a: &gb::GbQuirks, b: &gb::GbQuirks) -> bool {
     let gb::GbQuirks {
         length_clock_any_nrx4,
@@ -2326,7 +2339,7 @@ fn run_gb_rev6() {
 }
 
 // 6. The GBA rev 12 -> 13 migration: a state an older build saved with a
-// stub-BIOS call in progress (savestate.nim migrate_old_bios_call). The
+// stub-BIOS call in progress (savestate.rs migrate_old_bios_call). The
 // states are that build's own, of tests/roms/oldstate.s. The first four
 // must run on exactly as the build that wrote them did: each .frames file is
 // its 600 frames after the load, one line a frame (index, pixel 0 and an
@@ -2349,7 +2362,7 @@ fn frame_line(emu: &Gba, index: isize) -> String {
     format!("{} {:04X} {:016X}", index, emu.ppu.framebuffer[0], h)
 }
 
-/// Nim's `splitLines`: on \n, \r\n or \r.
+/// Lines split on \n, \r\n or \r.
 fn split_lines(s: &str) -> Vec<String> {
     s.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(|x| x.to_string()).collect()
 }

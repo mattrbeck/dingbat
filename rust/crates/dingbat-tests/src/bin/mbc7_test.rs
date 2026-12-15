@@ -25,7 +25,6 @@ fn check(cond: bool, msg: &str) {
     }
 }
 
-// PORT: Nim builds a bare `Mbc7` and calls mbc_write on it; the Rust
 // mbc_write takes the machine, so the cart sits in a default `Gb` that nothing
 // else touches. `c` below is that host.
 

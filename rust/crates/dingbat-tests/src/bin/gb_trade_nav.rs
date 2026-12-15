@@ -1,7 +1,5 @@
 //! Drives two linked GB cores from the Cable Club counter INTO an actual
-//! party-data trade, monitoring the serial-transfer stream for a stall (port
-//! of tests/gb_trade_nav.nim; Nim builds it with -d:gbLinkTrace, which it does
-//! not use).
+//! party-data trade, monitoring the serial-transfer stream for a stall.
 //!   cargo build --profile testrel -p dingbat-tests --bin gb_trade_nav
 //!   gb_trade_nav <rom1> <rom2> <frames> <shotdir> [--enter=N] [--up=N] [--a2=N]
 #![forbid(unsafe_code)]

@@ -1,4 +1,4 @@
-//! The modes of `tests/dingbat_test.nim` that need the in-process link
+//! The modes of the dingbat_test harness that need the in-process link
 //! (`gba/link.rs`, `gb/link.rs`) or the rewind ring (`common/rewind.rs`):
 //! two-core link acceptance, mid-run attach, the input-rollback model, the
 //! rewind chain and DocBoy's two-player rows. The networked / speculative /
@@ -66,7 +66,7 @@ pub fn gb_link_test(rom1: &str, rom2: &str, timeout: isize) -> i32 {
     // The ROM only INCREMENTS its serial-IF counter at 0xC808 and WRAM does not
     // power up zeroed, so read it as a delta from the power-on byte. Not fixed
     // in the ROM: its fnv1a is the save-state identity of fixtures pinned in
-    // tests/savestate_compat_test.nim.
+    // savestate_compat_test.rs.
     let irq_base = vec![cores[0].memory.wram[0][0x808], cores[1].memory.wram[0][0x808]];
     let mut lnk = gbcore::new_gb_link(cores);
 
@@ -269,7 +269,7 @@ pub fn rollback_test(rom: &str, bios_path: &str) -> i32 {
 
     // Deterministic per-frame held-buttons for each player. Player 1 changes often
     // so the "repeat last" predictor misses a lot → the rollback path is exercised.
-    // PORT: set[Input] -> a u32 bit mask, bit = ordinal.
+    // A set of Inputs is a u32 bit mask, bit = ordinal.
     let incl = |s: &mut u32, i: Input| *s |= 1u32 << i.ord();
     let mut script = [[0u32; 2]; FRAMES];
     for f in 0..FRAMES {
@@ -542,8 +542,7 @@ pub fn docboy_run_pair(
 ) -> Result<(bool, String), String> {
     let pngs: Vec<&str> = expected.split('|').collect();
     let want1 = docboy_load_ref(pngs[0], refs)?;
-    // PORT: Nim's IndexDefect on a single PNG is not caught; here it is the
-    // row's exception.
+    // A single PNG is reported as the row's exception.
     let want2 = docboy_load_ref(pngs.get(1).copied().ok_or_else(|| "index 1 not in 0 .. 0".to_string())?, refs)?;
     if want1.len() == 0 || want2.len() == 0 {
         return Ok((false, format!("bad reference image {expected}")));

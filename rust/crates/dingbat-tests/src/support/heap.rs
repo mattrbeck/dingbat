@@ -1,5 +1,4 @@
-//! The heap as Nim's getOccupiedMem() sees it: live bytes, plus the peak since
-//! a mark. A bin that uses it installs `Counting` as its global allocator:
+//! Heap use: live bytes, plus the peak since a mark. A bin that uses it installs `Counting` as its global allocator:
 //!   #[path = "../support/heap.rs"] mod heap;
 //!   #[global_allocator] static HEAP: heap::Counting = heap::Counting;
 #![allow(unsafe_code)]

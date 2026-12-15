@@ -1,15 +1,13 @@
-//! Port of tests/dingbat_test_runner.nim: fetches and caches the ROM sets,
-//! runs each ROM through the single-ROM harness, writes tests/results*.md
-//! and exits non-zero on a regression against the committed results.
+//! Fetches and caches the ROM sets, runs each ROM through the single-ROM
+//! harness, writes tests/results*.md and exits non-zero on a regression
+//! against the committed results.
 //!   cargo build --profile testrel -p dingbat-tests --bin dingbat_test_runner
-//! Nim order: this file is lines 1-560 and main(); builders.rs 560-2212,
-//! results.rs 2214-2630, suites.rs 2630-3578.
-// PORT: two environment overrides the Nim lacks. DINGBAT_TEST_HARNESS names
-// the harness (default `dingbat_test` beside this executable; Nim: in the
-// current directory); DINGBAT_RESULTS_DIR is where results*.md are read and
-// written (default `tests/` under the current directory, as Nim).
-// PORT: posix only; the `when defined(windows)` branches (`.exe` names, the
-// Windows temp-dir cache default) are dropped.
+//! builders.rs holds the per-suite TestDef builders, results.rs results.md
+//! and the batch runner, suites.rs the aggregated suites.
+// DINGBAT_TEST_HARNESS names the harness (default `dingbat_test` beside this
+// executable); DINGBAT_RESULTS_DIR is where results*.md are read and written
+// (default `tests/` under the current directory). Posix only: no `.exe`
+// names, no Windows temp-dir cache default.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, unused)]
 
@@ -287,7 +285,7 @@ pub fn ensure_png_download(url: &str, filename: &str) -> String {
 pub fn load_verdict_glyphs(asm_path: &str) -> Vec<(u8, [u8; 8])> {
     let mut result: Vec<(u8, [u8; 8])> = Vec::new();
     let mut words: Vec<u32> = Vec::new();
-    // PORT: lines(file) -> the file's lines (no trailing empty line).
+    // The file's lines (no trailing empty line).
     let text = read_file(asm_path);
     let mut all = split_lines(&text);
     if all.last().map(|l| l.is_empty()).unwrap_or(false) {
@@ -760,7 +758,7 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
     }
 }
 
-/// std/parseopt, as far as main() reads it: `--key[=|:]val` long options,
+/// The command line, as far as main() reads it: `--key[=|:]val` long options,
 /// `-abc` short ones (one per character), everything else an argument.
 #[derive(PartialEq)]
 enum CmdLineKind {
@@ -831,7 +829,7 @@ impl OptParser {
 
 fn main() {
     let harness_name = "dingbat_test";
-    // PORT: DINGBAT_TEST_HARNESS, else the harness beside this executable.
+    // DINGBAT_TEST_HARNESS, else the harness beside this executable.
     let harness = {
         let env = get_env("DINGBAT_TEST_HARNESS");
         if env.len() > 0 {
@@ -1060,7 +1058,7 @@ fn main() {
         std::process::exit(0);
     }
 
-    // PORT: DINGBAT_RESULTS_DIR, else tests/ under the current directory.
+    // DINGBAT_RESULTS_DIR, else tests/ under the current directory.
     let results_dir = {
         let env = get_env("DINGBAT_RESULTS_DIR");
         if env.len() > 0 { env } else { join(&get_current_dir(), "tests") }

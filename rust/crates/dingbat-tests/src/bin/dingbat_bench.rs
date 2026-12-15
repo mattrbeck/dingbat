@@ -6,8 +6,6 @@
 // gameplay and then play during the measured window, e.g.
 // "600:START,700:A,900:RIGHT:120". Each entry presses the key at that frame
 // and releases it 10 frames later, or after an optional hold duration.
-//
-// Port of tests/dingbat_bench.nim.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -23,14 +21,13 @@ use std::time::Instant;
 
 type InputEvent = (isize, Input, bool); // (frame, key, pressed)
 
-/// PORT: an uncaught Nim exception (readFile, open, parseInt, parseEnum)
-/// prints its message and exits 1; so does this.
+/// A file or argument error: print the message and exit 1.
 fn die(msg: &str, kind: &str) -> ! {
     eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
     std::process::exit(1)
 }
 
-/// os.getEnv(key, default): the default only when the variable is unset.
+/// The variable, or `default` only when it is unset.
 fn get_env(key: &str, default: &str) -> String {
     match std::env::var(key) {
         Ok(v) => v,
@@ -38,7 +35,7 @@ fn get_env(key: &str, default: &str) -> String {
     }
 }
 
-/// strutils.parseInt / parseBiggestInt
+/// A decimal integer: optional sign, digits, `_` between digits; else die.
 fn parse_int(s: &str) -> i64 {
     let b = s.as_bytes();
     let mut i = 0;
@@ -68,8 +65,8 @@ fn parse_int(s: &str) -> i64 {
     if neg { -v } else { v }
 }
 
-/// strutils.parseEnum[Input]: names compared as nimIdentNormalize does
-/// (first character exact, the rest case- and underscore-insensitive).
+/// An Input by name: first character exact, the rest case- and
+/// underscore-insensitive.
 fn parse_input(s: &str) -> Input {
     fn norm(x: &str) -> String {
         let mut r = String::new();
@@ -193,10 +190,9 @@ fn fnv(h: u64, buf: &[u16]) -> u64 {
 // Wall-clock fps cannot resolve a percent-level A/B: two builds differing
 // only in code the ROM never executes measure ~1.3% apart from link layout.
 // Instructions-retired counts work done, not where it lives.
-// PORT: the Nim reads proc_pid_rusage(RUSAGE_INFO_V4) on macOS; that is an
-// FFI call, which this crate (safe Rust only) cannot make, so every platform
-// takes the Nim's non-macOS branch: (0, 0). DINGBAT_BENCH_COUNTERS=1 still
-// prints its line, with zeros.
+// Reading them (proc_pid_rusage on macOS) is an FFI call, which this crate
+// (safe Rust only) cannot make, so every platform reads (0, 0).
+// DINGBAT_BENCH_COUNTERS=1 still prints its line, with zeros.
 fn hw_counters() -> (u64, u64) {
     (0u64, 0u64)
 }
@@ -204,8 +200,8 @@ fn hw_counters() -> (u64, u64) {
 // ---- Rewind capture cost (everything that touches common/rewind.rs) ----
 // DINGBAT_BENCH_REWIND selects what the frontends do:
 //   off     no ring (the baseline)
-//   native  maybe_push(payload): src/dingbat.nim passes no thumbnail proc
-//   web     maybe_push(payload, thumb): src/dingbat_wasm.nim does
+//   native  maybe_push(payload): the desktop passes no thumbnail fn
+//   web     maybe_push(payload, thumb): dingbat_wasm.rs does
 // DINGBAT_BENCH_REWIND_CAP overrides the ring cap in bytes (web: 16 MB on
 // iOS, 64 MB elsewhere); DINGBAT_BENCH_REWIND_INTERVAL the snapshot interval.
 mod bench_rewind {
@@ -244,7 +240,6 @@ mod bench_rewind {
             t as f64 / 1048576.0,
             k as f64 / 1048576.0
         );
-        // PORT: dropped when defined(rewindprof)
     }
 
     pub fn rewind_tick_gba(rw: &mut Option<Rewind>, mode: &str, emu: &mut Gba) {
@@ -424,7 +419,7 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
     }
     if get_env("DINGBAT_MP2K_DUMP", "") == "1" {
         // Exploratory: MP2K detection + SoundInfo dump. Passes are detected
-        // from the driver's own writes (mp2k.nim "Runtime detection").
+        // from the driver's own writes (mp2k_b.rs mp2k_sound_write_m).
         emu.mp2k_hle = true;
         for f in 0..warmup {
             for &(frame, key, pressed) in script {
@@ -555,8 +550,6 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
             }
         );
     }
-    // PORT: dropped when defined(contObjVerify), defined(fetchprof),
-    // defined(pcprofile)
 }
 
 fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) {

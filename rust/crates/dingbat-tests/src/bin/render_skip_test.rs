@@ -1,5 +1,18 @@
 //! The GBA whole-frame render skip against a twin that renders every line.
-//! Port of tests/render_skip_test.nim; see there for the cases.
+//! The skip (ppu.rs `scanline`) reuses the last framebuffer while no write
+//! since the frame began changed anything the PPU draws from; a write that
+//! stores what was already there (a game's shadow registers, palette or OAM
+//! copied in every V-blank) does not count. Every case runs two machines
+//! through the same frames, one with `render_dirty` forced on so it never
+//! skips, and requires identical framebuffers after every frame:
+//!   1. the GBA ROMs under tests/roms, plus any listed in
+//!      DINGBAT_RENDER_SKIP_ROMS (files or directories, ':'-separated);
+//!   2. a synthetic scene with pokes through the real bus paths: same-value
+//!      stores to every PPU register, PRAM, VRAM (halfword and byte) and OAM
+//!      must leave the frame skipped; changed ones must redraw it; and a
+//!      same-value BG2Y store mid-frame, which still resets the internal
+//!      reference point that advanced since V-blank, must redraw the lines
+//!      below it.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -50,7 +63,6 @@ fn frame(g: &mut Gba, force: bool, line: isize, poke: Poke) {
     let _ = g.end_frame();
 }
 
-// PORT: Nim's getTempDir() / ...; std::env::temp_dir() is the same TMPDIR.
 fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(name)
 }
@@ -245,7 +257,7 @@ fn synthetic() {
     same_frames(&mut a, &mut b, 3, 100, Some(&same_mem2), "same-value PRAM/VRAM/OAM mid-frame", true);
 
     // Changed values redraw
-    // PORT: the closures read `k` / `x` at call time, as Nim's do: Cells.
+    // The closures read `k` / `x` at call time: Cells.
     let k = Cell::new(0u16);
     let pal = |g: &mut Gba| g.write_half_internal(0x05000002, 0x7C00u16 ^ k.get());
     for i in 0..3 {
@@ -291,7 +303,7 @@ fn synthetic() {
     same_frames(&mut a, &mut b, 3, 200, Some(&refy), "same-value BG2Y in V-blank", true);
 }
 
-/// Nim's walkFiles(dir / "*.gba"): regular files, no dotfiles, glob-sorted.
+/// The `*.gba` regular files in `dir`, no dotfiles, sorted.
 fn walk_gba_files(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -313,7 +325,7 @@ fn walk_gba_files(dir: &Path) -> Vec<String> {
 fn main() {
     println!("ROMs");
     let mut roms: Vec<String> = Vec::new();
-    // PORT: currentSourcePath.parentDir is tests/; reached from this crate.
+    // The repo's tests/, reached from this crate.
     let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests");
     for f in walk_gba_files(&tests_dir.join("roms")) {
         roms.push(f);
@@ -336,7 +348,6 @@ fn main() {
         run_rom(r, frames);
     }
     synthetic();
-    // PORT: the temp ROM copies are removed (the Nim leaves them).
     let _ = std::fs::remove_dir_all(temp_path("dingbat_render_skip"));
     let _ = std::fs::remove_file(temp_path("dingbat_render_skip_synthetic.gba"));
     let n = failures.with(|f| f.get());

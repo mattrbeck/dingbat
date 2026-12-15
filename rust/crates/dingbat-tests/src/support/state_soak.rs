@@ -1,8 +1,9 @@
-//! The state soak's shared part: tests/state_soak_test.nim built with
-//! -d:soak_lib, which state_hygiene_test and silent_audio_test `include`.
-//! The soak itself (`soak`, the cases) is in bin/state_soak_test.rs.
+//! The state soak's shared part, which state_soak_test, state_hygiene_test and
+//! silent_audio_test include: the cores as the soak drives them, the seeded
+//! random programs and boundary pokes, and the case plumbing. The soak itself
+//! (`soak`, the cases) is in bin/state_soak_test.rs.
 //!
-//! Every input is a pure function of the seed (see the Nim header).
+//! Every input is a pure function of the seed.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -109,8 +110,7 @@ pub fn fnv(s: &[u8]) -> u64 {
 
 // ---- the two cores, as the soak drives them ---------------------------------
 
-// PORT: Nim calls step_frame / state_payload / apply_state_payload on a
-// generic T; here a trait the two machines implement.
+// What the soak calls on either machine.
 pub trait SoakCore {
     fn step_frame(&mut self);
     fn state_payload(&mut self) -> Vec<u8>;
@@ -621,7 +621,7 @@ pub fn gba_long_hblank_program(units: isize) -> Vec<u8> {
 
 // ---- shared case plumbing ----------------------------------------------------
 
-/// A known core issue (see the Nim header): reported, and a failure only
+/// A known core issue: reported, and a failure only
 /// under DINGBAT_SOAK_STRICT=1.
 pub fn known(label: &str, what: &str) {
     if strict() {
@@ -663,12 +663,12 @@ pub fn known_replay(rel: &str) -> &'static str {
     ""
 }
 
-/// tests/roms beside the Nim sources (Nim: currentSourcePath().parentDir / "roms").
+/// The repo's tests/roms.
 pub fn roms_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/roms")
 }
 
-/// Nim's walkDirRec (files only, symlinks neither yielded nor followed):
+/// Every file under `dir` (symlinks neither yielded nor followed):
 /// each directory's files in read order, then its subdirectories, last
 /// found first.
 pub fn walk_dir_rec(dir: &Path) -> Vec<PathBuf> {
@@ -705,7 +705,7 @@ pub fn committed_roms() -> Vec<(PathBuf, String)> {
     roms
 }
 
-/// `path.splitFile().ext.toLowerAscii()`
+/// The extension with its dot, lower case; "" for none.
 pub fn ext_lower(path: &Path) -> String {
     match path.extension() {
         Some(e) => format!(".{}", e.to_string_lossy().to_ascii_lowercase()),
@@ -717,7 +717,7 @@ pub fn file_name(path: &Path) -> String {
     path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Nim's `epochTime()`.
+/// Seconds since the Unix epoch.
 pub fn epoch_time() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }

@@ -1,10 +1,17 @@
 //! GBA cartridge RTC: the settable S-3511A clock and the battery-save RTC
-//! trailer, and the EEPROM's serial frames. Port of tests/gba_rtc_test.nim;
-//! see there. Run from the repo root.
+//! trailer (gba/rtc_calendar.rs, rtc.rs, storage.rs), and the EEPROM's serial
+//! frames (storage/eeprom.rs). Run from the repo root.
 //!
-//! PORT: the core's `local_zone_offset` is UTC unless a host installs a
-//! hook (rtc_calendar.rs); this test installs none, so its "host local
-//! time" is UTC on both sides of each comparison.
+//! Everything runs on synthetic ROMs (a few KB of zeros carrying the library
+//! ID strings the loader scans for) and drives the RTC through the GPIO port
+//! bit by bit, the way a game does, so the tests exercise the protocol and not
+//! just the helpers. Reference trailers are real files: the 16 bytes mGBA
+//! 0.10.5 appended to Pokemon Emerald's save in the playtest harness, and the
+//! example in the format proposal (mGBA issue #2431).
+//!
+//! The core's `local_zone_offset` is UTC unless a host installs a hook
+//! (rtc_calendar.rs); this test installs none, so its "host local time" is
+//! UTC on both sides of each comparison.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -174,7 +181,7 @@ fn trailer_of(file: &[u8]) -> Vec<u8> {
     file[file.len() - 16..].to_vec()
 }
 
-/// Nim `$` on a CalendarTime (an object).
+/// A CalendarTime as `(year: .., month: .., ...)`.
 fn cal_str(c: &CalendarTime) -> String {
     format!(
         "(year: {}, month: {}, day: {}, hour: {}, minute: {}, second: {}, weekday: {})",
@@ -182,14 +189,14 @@ fn cal_str(c: &CalendarTime) -> String {
     )
 }
 
-/// Nim `$` on a `set[EepromStateFlag]`.
+/// A set of EepromStateFlags as `{A, B}`.
 fn state_str(s: u32) -> String {
     let names: Vec<String> =
         EepromStateFlag::ALL.iter().filter(|f| s & (1 << f.ord()) != 0).map(|f| format!("{:?}", f)).collect();
     format!("{{{}}}", names.join(", "))
 }
 
-/// Nim `$` on an `Option[EepromSize]`.
+/// An `Option<EepromSize>` as `some(X)` or `none(EepromSize)`.
 fn size_str(s: Option<EepromSize>) -> String {
     match s {
         Some(v) => format!("some({:?})", v),

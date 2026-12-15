@@ -1,8 +1,7 @@
-//! Unit tests for the WSOLA time-stretch helper (port of
-//! tests/timestretch_test.nim): (a) count-exactness: pulling exactly half as
-//! many frames as pushed is sustainable with no drift and a one-time warm-up
-//! gap; (b) pitch is preserved, not doubled as plain decimation would; plus
-//! finiteness and mono/stereo correctness.
+//! Unit tests for the WSOLA time-stretch helper: (a) count-exactness: pulling
+//! exactly half as many frames as pushed is sustainable with no drift and a
+//! one-time warm-up gap; (b) pitch is preserved, not doubled as plain
+//! decimation would; plus finiteness and mono/stereo correctness.
 //!   cargo build --profile testrel -p dingbat-tests --bin timestretch_test
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
@@ -21,7 +20,7 @@ fn check(failures: &mut isize, cond: bool, msg: &str) {
     }
 }
 
-/// Nim's `{x:.0f}`: no fraction digits but the decimal point kept ("220.").
+/// No fraction digits but the decimal point kept ("220.").
 fn f0(x: f64) -> String {
     format!("{:.0}.", x)
 }
@@ -193,7 +192,7 @@ fn main() {
                 ts.push(sl, sr);
                 if (i & 1) == 1 {
                     let (l, r) = ts.pull();
-                    // Nim: classify in {fcNan, fcInf} (not fcNegInf).
+                    // NaN or +inf (not -inf).
                     if l.is_nan() || l == f32::INFINITY || r.is_nan() || r == f32::INFINITY {
                         anyNaN = true;
                     }

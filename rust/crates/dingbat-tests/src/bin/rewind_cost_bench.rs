@@ -1,8 +1,8 @@
 //! What a rewind snapshot costs the emulation thread, split into its parts:
 //! serialising the machine, capturing the thumbnail, and the ring's push
-//! (XOR delta + pack, thumbnail pack, keyframe pack, eviction). No Nim
-//! counterpart. The cadence is each front end's: every REWIND_INTERVAL
-//! frames, a thumbnail; keyframes on GB/GBA, none on the DS.
+//! (XOR delta + pack, thumbnail pack, keyframe pack, eviction). The cadence
+//! is each front end's: every REWIND_INTERVAL frames, a thumbnail; keyframes
+//! on GB/GBA, none on the DS.
 //!   rewind_cost_bench <rom> [frames] [warmup]
 //! DINGBAT_REWIND_THREAD=1 records through the off-thread ring instead, and
 //! the "push" column is then the hand-over alone. The ring digest (every

@@ -90,9 +90,9 @@ fn main() {
         emu.post_init();
         emu.cartridge.sav_path = String::new();
         let mut frame = 0;
-        // PORT: Nim catches IndexDefect here; a Rust index panic aborts the
-        // process instead (the release profile aborts on panic), so `err` stays
-        // empty and a regression shows as a crash with a non-zero exit.
+        // An index panic aborts the process (the release profile aborts on
+        // panic), so `err` stays empty and a regression shows as a crash with a
+        // non-zero exit.
         let err = String::new();
         let mut black = 0; // object pixels on line 143, over every frame
         while frame < 120 {

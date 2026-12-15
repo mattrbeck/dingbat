@@ -1,6 +1,16 @@
 //! A timer interrupt raised just before a preemptible DMA burst is still
-//! taken (tests/roms/irqburst.s). Port of tests/irqburst_test.nim; see there.
-//! Run from the repo root.
+//! taken (tests/roms/irqburst.s). Run from the repo root.
+//!
+//! The check recognising a timer interrupt can be drained inside a DMA burst
+//! that a higher-priority channel could preempt; check_interrupts then
+//! leaves the recognition to the burst's end (dma.rs run_pending). For a
+//! raise from before the burst that end booked nothing, so the interrupt
+//! sat pending with IME, CPSR.I and IE open and every later raise rode with
+//! it (docs/dev/playtest-bugs.md §100, Famicom Mini Nazo no Murasamejou). The
+//! ROM walks a timer 0 overflow one cycle a line across an H-blank DMA3 burst
+//! made preemptible by an armed DMA0, and counts the interrupts it takes.
+//! Every overflow must be taken, each soon after it: the latency bound is
+//! the BIOS's dispatch plus one four-word burst, not a recorded value.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 

@@ -1,15 +1,28 @@
 //! BIOS sound-driver probe harness: run a ROM headless on the HLE BIOS or on
 //! a real BIOS image and record what the BIOS-resident MP2K driver does to
-//! the machine (tools/biosdrv/). Port of tests/biosdrv_probe.nim; see there
-//! for the outputs and the BD_* switches.
+//! the machine, so the two can be diffed (tools/biosdrv/). The oracle is the
+//! real BIOS executing inside dingbat; nothing here reads BIOS code. The BD_*
+//! switches are described where main reads them.
 //!
 //! Build: cargo build --profile testrel --target-dir target/probes
 //!          -p dingbat-tests --bin biosdrv_probe --features biosdrvtrace
 //! Usage: biosdrv_probe <rom> <out_prefix> <frames> [bios.bin | hle]
 //!
-//! PORT: the Nim hooks are closures over the machine and this proc's locals;
-//! here they are fns handed the machine, and the locals they share live in
-//! the thread-local `P`.
+//! Outputs (<out_prefix>.*):
+//!   io.txt     every I/O write outside the sound FIFOs to 0x060-0x0DF,
+//!              0x100-0x10F and 0x200-0x20B (with BD_IOALL=1 to any I/O
+//!              register): frame, absolute cycle, PC, DMA flag, address, byte
+//!   fifoA.bin / fifoB.bin  every byte that reached FIFO A / B, in order
+//!   fifo.txt   one line per FIFO word burst: frame, cycle, channel, 4 bytes
+//!   marks.bin  at every byte write to 0x04000FF0 (a probe ROM's marker), and
+//!              at every frame's end with BD_SNAPEVERY=1 (marker 0xFF):
+//!              u32 marker, u32 frame, u64 cycle, then the snapshot regions
+//!              (BD_SNAP="addr:len,addr:len", hex) back to back
+//!   frames.txt one framebuffer hash per frame
+//!   iwram.bin / ewram.bin  work RAM after the last frame
+//!
+//! The hooks are fns handed the machine; the locals they share live in the
+//! thread-local `P`.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -18,13 +31,14 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
-/// Nim `toHex(x, n)`: the low n hex digits, upper case.
+/// The low n hex digits of x, upper case.
 fn hexn(v: u64, n: usize) -> String {
     let s = format!("{:016X}", v);
     s[16 - n..].to_string()
 }
 
-/// Nim `hash(openArray[uint16])` (std/hashes, 64-bit, no -d:nimIntHash1).
+/// The 64-bit frame hash frames.txt records: each u16 Wang-Yi mixed and
+/// combined one-at-a-time, then finished.
 fn nim_hash_u16(x: &[u16]) -> u64 {
     fn hi_xor_lo(a: u64, b: u64) -> u64 {
         let r = (a as u128) * (b as u128);
@@ -38,13 +52,13 @@ fn nim_hash_u16(x: &[u16]) -> u64 {
     }
     let mut h: u64 = 0;
     for &a in x {
-        // `!&`
+        // combine
         let mut res = h.wrapping_add(wang_yi1(a as u64));
         res = res.wrapping_add(res << 10);
         res = res ^ (res >> 6);
         h = res;
     }
-    // `!$`
+    // finish
     let mut res = h.wrapping_add(h << 3);
     res = res ^ (res >> 11);
     res = res.wrapping_add(res << 15);
@@ -417,7 +431,7 @@ fn main() {
     BD_SWI_HOOK.with(|c| c.set(None));
     BD_PC_HOOK.with(|c| c.set(None));
     BD_READ_HOOK.with(|c| c.set(None));
-    // close every stream (Nim's s.close)
+    // close every stream
     P.with(|p| *p.borrow_mut() = Probe::default());
     fr.flush().unwrap();
     drop(fr);
