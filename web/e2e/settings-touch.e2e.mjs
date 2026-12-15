@@ -90,7 +90,9 @@ for (const { engine, descriptor, phone } of DEVICES) {
       { ...playwright.devices[descriptor], serviceWorkers: "block" });
     const page = await ctx.newPage();
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    // WebKit reports the sign-in broker's probe (no server here) as a page
+    // error when the page reloads under it.
+    page.on("pageerror", (e) => e.message.includes("due to access control checks") || errors.push(e.message));
     await page.goto(web.url);
     await page.waitForFunction(() => typeof db !== "undefined" && !!db, null, { timeout: 60000 });
     // The one-time offer to picture the library has been answered.
