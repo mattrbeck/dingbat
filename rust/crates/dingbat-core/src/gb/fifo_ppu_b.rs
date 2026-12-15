@@ -912,6 +912,9 @@ impl Gb {
         self.vdma_dot_busy(dot)
     }
 
+    /// The fetcher's step on the dot after the line's last pixel still runs:
+    /// DocBoy's SCX rows end three ways by SCX & 7, that step reading at SCX 2,
+    /// 4, 6, and one more not.
     #[inline(never)]
     pub fn fifo_burst_tail_vdma(&mut self) {
         let dot0 = self.ppu.cycle_counter;
@@ -1000,6 +1003,8 @@ impl Gb {
     pub fn fifo_plain_span_of<const WIN: bool, const SPR: bool, const SGB: bool>(&mut self, n: isize, blocks: bool) {
         let row: usize = GB_WIDTH * self.ppu.ly as usize;
         // fifo_mix with an empty OBJ FIFO: the BG entry through LCDC.0 and its palette.
+        // SGB pixels through fifo_mix measured +83% on Pokemon Blue; an SGB test
+        // in the shared copies, +0.2-0.4% on every other game.
         let native = self.cgb_native;
         let bg_on = self.ppu.bg_display() || native;
         let cell_row: usize = if SGB { (self.ppu.ly as usize >> 3) * SGB_ATTR_W } else { 0 };
@@ -1211,6 +1216,11 @@ impl Gb {
     }
 }
 
+// A CGB LYC write in flight must route every tick through fifo_tick_lyc_land
+// until it lands. A compare of its own in fifo_tick costs +0.30..0.53% of
+// retired instructions on GBC games, so it is folded into the window check's
+// pending dot and `lazy_end`, both lent out and put back around the dots and
+// every PPU register write. false is the A/B control.
 knob!(LYC_STOP_FOLD: bool = true);
 pub const LYC_STOP_FOLDED: bool = LYC_STOP_FOLD && WIN_CHECK_DEFER_ANY && PLAIN_LAZY_ON;
 pub const LYC_LAZY_HOLD: i32 = -1i32; // no span ends there: every dot is past it
@@ -1311,9 +1321,13 @@ impl Gb {
                         continue;
                     }
                 } else if !self.ppu.fetcher_retired() {
-                    // Mode 3 is the only mode with per-dot work.
+                    // Mode 3 is the only mode with per-dot work. The fetcher never
+                    // runs into H-Blank (mealybug m3_scx_low_3_bits catches it
+                    // re-reading SCX there).
                     if M3_PIPE_LEAD_ANY {
-                        // The head delay, spent in one step.
+                        // The head delay, spent in one step. The byte test is the
+                        // ~0.19% floor: a double-speed lead of 2 always leaves a dot
+                        // for the next tick.
                         if self.ppu.m3_delay != 0 {
                             let skip = min(remaining, self.ppu.m3_delay as isize);
                             self.ppu.m3_delay -= skip as u8;
@@ -1392,6 +1406,10 @@ impl Gb {
                         }
                         if self.ppu.cycle_counter == m3_dot {
                             self.set_mode_flag(3u8);
+                            // WX < 7 puts the window's first pixel left of the
+                            // screen, where the equality cannot reach it: the line
+                            // starts as a window line with the window's own fine
+                            // scroll and no restart (gambatte m2int_wx00_m3stat).
                             if WIN_LINE_START_LATCH != 0 {
                                 self.ppu.fifo_reset_bg(false);
                             } else {
@@ -1445,7 +1463,9 @@ impl Gb {
                                 if self.ppu.scan_line == self.ppu.ly as i32 || self.memory.dma_busy {
                                     let blocked = if self.memory.dma_busy { ScanBus::Dma } else { ScanBus::Scan };
                                     self.oam_scan_advance(OAM_SCAN_DOTS, blocked);
-                                    // The line's scan is complete; its progress must not outlive it.
+                                    // The line's scan is complete; its progress must not outlive it:
+                                    // the same LY a frame later would match `scan_line`,
+                                    // skip its own scan and keep this line's objects.
                                     self.ppu.scan_line = -1;
                                 } else {
                                     self.fifo_get_sprites();
@@ -1474,6 +1494,8 @@ impl Gb {
                                         0
                                     });
                                 // LY0_PIPE_MCYCLES is a DIFFERENCE: line 0 takes the max.
+                                // The sum fails CGB mealybug tests on line 0; mealybug's
+                                // own line_0_fix compensates a difference.
                                 let mc: isize = if self.ppu.ly == 0 && !self.ppu.first_line {
                                     max(base, LY0_PIPE_MCYCLES)
                                 } else {
@@ -1501,17 +1523,28 @@ impl Gb {
                                 }
                             }
                             if M3_PIPE_LEAD_ANY {
-                                // The tail, burst on this dot.
+                                // The tail, burst on this dot: every VRAM read is done,
+                                // so nothing the CPU does in H-Blank reaches these
+                                // pixels (mealybug m3_scx_low_3_bits rewrites SCX on
+                                // exactly that dot).
                                 self.fifo_burst_tail();
                             }
                             if DMG_WIN_LAST_PX_CARRY != 0 {
-                                // A WX = 166 match survives into the next line on a DMG.
+                                // A WX = 166 match survives into the next line on a DMG:
+                                // "the window has started" clears at the line's end, the
+                                // dot that match fires on (gambatte
+                                // window/on_screen/wxA6_wy*). LCDC.5 is not tested:
+                                // wxA6_weoff_at_xposA6 clears it at x = 96 and still
+                                // carries.
                                 if !self.ppu.cgb && self.ppu.wx as usize == GB_WIDTH + 6 && self.ppu.window_trigger {
                                     self.ppu.win_carry = true;
                                 }
                             }
                             // The flag waits out the pipeline's advance.
                             if LY0_PIPE_ANY && self.ppu.m3_hold != 0 {
+                                // The dot with m3_hold == lead is `lead` dots before the
+                                // flag, moving nothing else (not the double-speed mode 3
+                                // end gambatte sprites/*_m3stat_ds_1 read).
                                 if STAT_IRQ_SPLIT && self.ppu.irq_mode == 3 {
                                     let l = self.stat_irq_lead();
                                     if (self.ppu.m3_hold as i32) <= self.ppu.m0_source_lead(l) {
@@ -1537,6 +1570,8 @@ impl Gb {
                     }
                     0 => {
                         // H-Blank. The line-144 mode 2 STAT source one M-cycle early.
+                        // Gating the line-end events behind one `>= line_end - 4`
+                        // compare costs +2.2% on cgb-acid-hell, nothing for the DMG.
                         if self.ppu.cycle_counter == self.m2_144_early_dot()
                             && self.ppu.ly == 143
                             && self.m2_144_early_active()
@@ -1721,7 +1756,9 @@ impl Gb {
                             }
                         }
                         if STAT_IRQ_SPLIT {
-                            // The LYC=0 source sees the snapback a lead ahead of the readable LY.
+                            // The LYC=0 source sees the snapback a lead ahead of the readable LY
+                            // (gambatte lyc0int_* / lyc153int_*); not re-derived against the
+                            // settling window.
                             if STAT_M0_LEAD_DOMAIN
                                 && self.ppu.ly == 153
                                 && self.ppu.irq_ly == 153
