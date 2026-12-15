@@ -57,10 +57,18 @@ impl Gba {
         self.cpu.r[15] = 0x08000000u32;
         // The BIOS branches to the entry point, leaving it in LR
         self.cpu.r[14] = 0x08000000u32;
+        // The BIOS leaves DISPCNT force-blanked and POSTFLG set (AGB SP, gbaedge
+        // IDENT, docs/dev/hwprobe-results-agb.md).
         self.ppu.dispcnt = DISPCNT(0x0080u16);
         self.mmio.postflg = 1;
+        // The boot sound's TM0 (reload 0xFB1A, /1) stops at 0xFF8B, reload and
+        // control 0; a read before an enable takes effect still shows it
+        // (TIMER_OLD_COUNT). alyosha timer/timer_reset; an AGB SP booted to
+        // multiboot reads 0xFF8A-0xFF8C (tools/hwlink); the core's own
+        // real-BIOS boot stops it at 0xFF89.
         self.timer.tm[0] = 0xFF8Bu16;
         self.timer.tm_pre[0] = 0xFF8Bu16;
+        // BIOS open bus after boot (GBATEK "BIOS Memory")
         self.bus.bios_latch = 0xE129F000u32;
         self.clear_pipeline();
     }
@@ -79,6 +87,10 @@ impl Gba {
         let new_high = if new_bank == UNDEF_BANK { 0 } else { new_bank };
         let old_high = if old_bank == UNDEF_BANK { 0 } else { old_bank };
         if new_mode == CpuMode::FIQ || old_mode == CpuMode::FIQ {
+            // r8-r12 have two copies, FIQ's and the one every other mode shares
+            // (GBATEK "ARM CPU Register Set"), in banks 1 and 0. Keyed on the
+            // other mode's own bank, leaving FIQ for a mode other than the one it
+            // was entered from would restore a stale copy.
             let old_fiq: usize = if old_mode == CpuMode::FIQ { 1 } else { 0 };
             let new_fiq: usize = if new_mode == CpuMode::FIQ { 1 } else { 0 };
             for idx in 0..5usize {
@@ -106,6 +118,11 @@ impl Gba {
         }
     }
 
+    /// An undefined mode selects no r13/r14 bank: both read 0 and writes are
+    /// lost. AGB SP: gbaedge UNDMODE (modes 0x15, 0x1A, 0x1E;
+    /// docs/dev/hwprobe-results-agb.md); tools/hwlink, mode 0x0C: r13 and r14
+    /// read back 0, r12 and the caller's r13 untouched (png183 psr/psr2).
+    /// Re-booked each instruction to restore the zeros (every 256 cycles halted).
     pub fn undef_mode_tick(&mut self) {
         if mode_bank(CpuMode(self.cpu.cpsr.mode() as u8)) != UNDEF_BANK {
             return;
@@ -131,7 +148,15 @@ impl Gba {
                 self.ldm_glitch_restore(false);
             }
             let lr = self.cpu.r[15] - (if self.cpu.cpsr.thumb() { 0u32 } else { 4u32 });
+            // Interrupting gamepak or EWRAM code also pays for the opcode fetch in
+            // flight, less the cycle the entry overlaps; a halt-wake entry fetches
+            // nothing. EWRAM: 5 cycles ARM, 2 Thumb (AGB SP, payloads/irqwait.s,
+            // TM0 into a NOP sled); IWRAM nothing (mGBA suite Timer IRQ tests).
             let mut inflight: isize = 0;
+            // An IRQ preempting a parked HLE BIOS routine is taken at the caller's
+            // next instruction; the console takes it inside BIOS code, with nothing
+            // in flight on the gamepak (Thumb caller in the cartridge, WAITCNT
+            // 0x4317: 0.85 cycles long per IRQ otherwise).
             let hle_body =
                 self.cpu.halt_resume_charge() != 0 && !self.cpu.halt_resume_pop && lr - 4 == self.cpu.halt_resume_addr;
             if !self.cpu.halt_wake() && !hle_body {
@@ -144,10 +169,21 @@ impl Gba {
                         && (!self.bus.pf_paused || (IRQ_FETCH_STOPPED_BUFFER && self.bus.pf_count > 0))
                         && self.bus.rom_next_addr == lr - 4
                     {
+                        // Stream going on at lr - 4: a unit the prefetcher holds
+                        // costs nothing, one in flight its wait less one (alyosha
+                        // irq/BL_IRQ*, IRQ_sub*).
                         let now = self.bus_now();
                         let halves = if self.cpu.cpsr.thumb() { 1 } else { 2 };
                         inflight = core::cmp::max(0, self.pf_serve(now, page, halves) - 1);
                     } else if IRQ_INFLIGHT_SEQ {
+                        // S only if the stream ran unbroken to the entry: a burst
+                        // just ended, a data access, an internal cycle or a load
+                        // that stopped the prefetcher all break it (alyosha
+                        // Internal_Cycle_DMA_MUL_IRQ, irq/BL_IRQ_2, fifo_dma/fifo_3).
+                        // AGB SP, gbaedge IRQDECOMP (expected/agb-sp-5.txt, dbsuite
+                        // irq/irqlat-*), ARM at WAITCNT 0: after a load or store (N+S,
+                        // 8) it costs 7, after a `subs` (S+S, 6) 5; IRQLAT2/IRQWIN2
+                        // agree. The flat 2*S16 below is a cycle off both ways.
                         let now = self.bus_now();
                         let seq = self.bus.rom_next_addr == lr - 4 && now == self.bus.rom_free_since;
                         inflight = if self.cpu.cpsr.thumb() {
@@ -173,6 +209,11 @@ impl Gba {
             self.cpu.cpsr.set_irq_disable(true);
             self.set_reg(14, lr);
             self.set_reg(15, 0x18u32);
+            // The ARM7TDMI data sheet costs entry and the S-bit return at 2S+1N
+            // each: set_reg(15)'s refill plus IRQ_ENTRY_EXTRA = 1 (AGB SP,
+            // payloads/wakeirq.s, a clock read in the handler; 2, with a
+            // cycle-short return, fails it). The mGBA suite's timer tests stop a
+            // timer in the handler and depend on TIMER_STOP_DELAY too.
             self.add_cycles(IRQ_ENTRY_EXTRA);
             if inflight != 0 {
                 self.add_cycles(inflight);
@@ -229,6 +270,8 @@ impl Gba {
         }
     }
 
+    /// clear_pipeline's refill in palette RAM / VRAM / OAM while the renderer
+    /// may hold them: each fetch waits like any access (payloads/c2code.s).
     #[inline(never)]
     pub fn contend_refill(&mut self, s: isize) {
         self.bus.contended_access = true;
@@ -291,6 +334,9 @@ impl Gba {
                     thumb = true;
                 } else if (self.cpu.r[15] & 2u32) != 0 {
                     // Not the head, and a halfword only a Thumb return reaches.
+                    // Word-aligned it would match a head two bytes below and
+                    // refill early (Gradius Galaxies stage 1 ran into unmapped
+                    // memory).
                     return false;
                 }
             }
@@ -368,6 +414,11 @@ impl Gba {
         if ROM_REFILL_ORDERED {
             if page >= 0x8 && page <= 0xD && (ROM_REFILL_ORDERED_PF || !self.bus.prefetch_on) {
                 // The refill in the console's order: N at the target, S after it.
+                // A DMA breaks the burst and the next gamepak access is N (AGB SP,
+                // payloads/slotdma.s, empty slot); charging the N last mischarges
+                // a DMA landing in the refill or the branch's fetch by 2 cycles.
+                // Due events run first: a DMA requested before the refill must
+                // cool the burst before the N is charged.
                 // IRQ_LAST_WAITS: decided before the catch-up, which can run the
                 // check and close the window.
                 let noting = (self.bus.sync_bits & 8) != 0;
@@ -409,7 +460,11 @@ impl Gba {
                         && (self.bus.pf_paused || now > self.bus.rom_free_since || self.bus.pf_running)
                     {
                         // A branch to the halfword the prefetcher reads next keeps
-                        // the buffer.
+                        // the buffer: the target comes out of it or of the halfword
+                        // in flight; with neither, S if the prefetcher has run since
+                        // the CPU's last access, else N (alyosha prefetcher_full_arm,
+                        // prefetcher_branch_thumb*). An ARM target with bit 1 set
+                        // never matches its aligned halfwords.
                         let halves: isize = if self.cpu.cpsr.thumb() { 1 } else { 2 };
                         let first = self.pf_serve(now, page, halves);
                         last = self.pf_serve(now + first as CycleCount, page, halves);
@@ -417,7 +472,9 @@ impl Gba {
                         streamed = true;
                     } else if from_rom && !self.bus.pf_paused && now > self.bus.rom_free_since {
                         // Any other target flushes the buffer. A halfword in its
-                        // final cycle has committed and the fetch waits it out.
+                        // final cycle has committed and the fetch waits it out, as
+                        // a data access does (alyosha prefetcher_full_arm,
+                        // prefetcher_boundary_*).
                         let elapsed = (now - self.bus.rom_free_since) as isize;
                         let commit = if elapsed < 64 {
                             ((self.bus.pf_commit[page] >> elapsed) & 1u64) != 0
@@ -437,7 +494,10 @@ impl Gba {
                 }
                 if DMA_ACCESS_WINDOW {
                     if windowed {
-                        // Two accesses, each with an end a DMA grant can wait for.
+                        // Two accesses, each with an end a DMA grant can wait for;
+                        // a burst between them makes the second N (payloads/slotdma.s).
+                        // With the prefetcher on, a burst that never touches the
+                        // gamepak breaks nothing: the prefetcher works through it.
                         self.bus.cycles += n;
                         self.bus.access_rom = true;
                         self.bus.access_write = false;
@@ -446,6 +506,9 @@ impl Gba {
                         let after_first = self.bus.dma_end_at == self.bus_now();
                         if after_first {
                             if DMA_KEEPS_PREFETCH && self.bus.prefetch_on && self.bus.dma_first_rom {
+                                // A halfword fetched during the burst is a buffer
+                                // read, one cycle (0 or 2 fail alyosha
+                                // Internal_Cycle_DMA_IRQ_Br_pre_tim).
                                 both = core::cmp::max(1, s - self.bus.dma_held);
                                 credit = self.bus.dma_held - (s - both);
                             } else {
@@ -526,7 +589,8 @@ impl Gba {
                 if bits_range(fetch_addr, 24, 27) == 0 && (self.bus.sync_bits & SB_SWAP) == 0 {
                     // else swap_fetch_half
                     // The BIOS latch is the newest pipeline fetch, two
-                    // instructions ahead of execution.
+                    // instructions ahead of execution (AGB SP, gbaedge IDENT,
+                    // docs/dev/hwprobe-results-agb.md).
                     let ahead = self.read_half_internal((fetch_addr + 4) & 0x3FFFu32) as u32;
                     self.bus.bios_latch = ahead | (ahead << 16);
                 }
@@ -600,6 +664,8 @@ impl Gba {
     }
 }
 
+/// 1-4 I cycles by multiplier magnitude (ARM7TDMI data sheet); signed
+/// multiplies also terminate early on all-ones prefixes.
 #[inline]
 pub fn mul_i_cycles(rs: u32, signed_early_term: bool) -> isize {
     if rs < 0x100u32 || (signed_early_term && rs >= 0xFFFFFF00u32) {
@@ -823,6 +889,10 @@ impl Gba {
         self.cpu.entered_waitloop = false;
         let boundary = self.scheduler.cycles + remaining as CycleCount;
         // The prefetcher's state at the iteration boundary, time made relative.
+        // Two equal verdict-to-verdict periods do not prove periodicity: the
+        // verdict is taken inside the branch, whose place moves with the
+        // prefetcher (Iridion II (E): a 16-cycle loop read 17 and 17 after a
+        // disturbance and left 5 cycles early).
         let sig_free = self.bus.rom_free_since as i64 - boundary as i64;
         let sig_bits = (self.bus.rom_hot as u32)
             | ((self.bus.pf_paused as u32) << 1)
@@ -830,7 +900,8 @@ impl Gba {
             | ((self.bus.pf_count as u8 as u32) << 8)
             | ((self.bus.rom_ahead as u8 as u32) << 16);
         // ... and took as long by itself: no DMA held the bus and no access
-        // waited on the renderer.
+        // waited on the renderer (Famicom Mini Vol. 28 (J): a DMA stall made a
+        // 22-cycle loop measure 28 three times).
         let repeated = self.cpu.wl_bound_addr == self.cpu.wl_addr
             && boundary as i64 - self.cpu.wl_bound == self.cpu.wl_period
             && self.cpu.wl_sig_next == self.bus.rom_next_addr
@@ -849,13 +920,15 @@ impl Gba {
             return;
         }
         if (self.bus.sync_bits & !SB_SWAP) != 0 {
-            // An access window is open: a skip leaves a stale stamp.
+            // An access window is open: a skip leaves a stale stamp (B-Legend
+            // Battle B-Daman (J), Tringo (E)).
             self.sched_tick(remaining);
             return;
         }
         if self.dispatch_count != self.cpu.wl_dispatch_mark {
             // The verdict came before the branch's refill, which caught the bus
-            // up and ran events after the loop's read.
+            // up and ran events after the loop's read (Advance Guardian Heroes
+            // (J): read VCOUNT 158 just before line 159 began under its branch).
             let mut quiet = false;
             if WL_QUIET_EVENTS {
                 quiet = self.cpu.wl_quiet && !self.wl_unsafe && !self.cpu.irq_line();
@@ -922,7 +995,9 @@ impl Gba {
         // the BIOS mirror flags) or IntrWait re-halts forever.
         if !self.cpu.halted() && self.cpu.irq_line() && !self.cpu.cpsr.irq_disable() && !self.irq_in_last_waits() {
             // A halted CPU's interrupt input is synchronised on a stopped clock:
-            // the wake comes first, the exception an instruction later.
+            // the wake comes first, the exception an instruction later (AGB SP,
+            // payloads/wakeirq.s: the BIOS instruction after the HALTCNT write
+            // has run). A Halt parked in the stub BIOS runs one instruction too.
             if HALT_WAKE_RUNS_ONE && self.cpu.halt_wake() && (!self.bus.stub_bios || self.cpu.r[15] < 0x4000u32) {
             } else {
                 if HALT_WAKE_RUNS_ONE && self.cpu.halt_wake() {
@@ -962,10 +1037,18 @@ impl Gba {
             let cur = self.cpu.r[15] - (if self.cpu.cpsr.thumb() { 4u32 } else { 8u32 });
             if cur == self.cpu.halt_resume_addr {
                 // Paid in interruptible chunks; a remainder stays parked for the
-                // next return.
+                // next return. The real BIOS body runs under the caller's IRQ
+                // mask, so IRQs must preempt the residue: one lump (~240k cycles
+                // for a large LZ77UnComp) starves the Gen-3 link master and
+                // FireRed/LeafGreen abort the trade.
                 let hot = self.bus.rom_hot; // as for IntrWait above
                 let mut owed = self.cpu.halt_resume_charge() as isize;
                 if !self.cpu.halt_resume_pop {
+                    // A decompression/copy park the preempting IRQ returned to,
+                    // refilling in the caller's region where the real handler
+                    // returns into BIOS code (two 1-cycle fetches): the difference
+                    // comes out of the remainder (Thumb caller in the cartridge at
+                    // WAITCNT 0x4317: ~4 cycles long per IRQ otherwise).
                     let extra = self.hle_handler_refill_extra(cur);
                     if extra > 0 {
                         owed -= core::cmp::min(extra, owed);
@@ -988,7 +1071,8 @@ impl Gba {
                 }
                 if !self.cpu.halt_resume_pop {
                     // The routine's return to the caller flushes the gamepak
-                    // stream, as the uninterrupted SWI's does (hle_swi).
+                    // stream, as the uninterrupted SWI's does (hle_swi); carrying
+                    // on the preempting handler's stream is 2 cycles short.
                     self.bus.rom_hot = false;
                     self.bus.rom_next_addr = 1;
                 }
@@ -1050,7 +1134,9 @@ impl Gba {
                 self.sched_fast_forward();
                 // A DMA dispatched from a handler bills bus.cycles, which a
                 // halted CPU never closes out: commit it here. A wake while a DMA
-                // has the bus resumes on the DMA's LAST cycle.
+                // has the bus resumes on the DMA's LAST cycle (AGB SP,
+                // payloads/halthb.s: H-blank wake at 1003 bare, 1004/1006/1010
+                // under a 1/2/4-word H-blank DMA).
                 let pending = self.bus.cycles;
                 if pending > 0 {
                     self.bus.cycles = 0;
