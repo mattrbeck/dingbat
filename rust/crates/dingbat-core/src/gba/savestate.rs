@@ -1001,7 +1001,9 @@ impl Gba {
 
 // ---- In-flight machine state (rev 9) ----
 // What a frame boundary can leave in motion and revs <= 8 did not carry; one
-// section at the end keeps every older section's layout as it was.
+// section at the end keeps every older section's layout as it was. Each item,
+// and why a load needs it: docs/dev/savestate_compat.md "The in-flight section
+// (GBA rev 9)"; state_soak_test (dingbat-tests) pins each.
 
 impl Writer {
     #[inline]
@@ -1488,6 +1490,10 @@ impl Gba {
 }
 
 // ---- rev <= 12 -> 13: a stub-BIOS call an older build left in progress ----
+// The old stub kept IntrWait's wait at 0x1000, other routines in 0xBC0-0x152F
+// and 0x3A00-0x3FFF, and pushed a three-word Halt frame. Which calls move,
+// which grow and which are refused: docs/dev/savestate_compat.md "Stub-BIOS
+// calls in progress (GBA rev 13)".
 
 pub const OLD_INTRWAIT_WAKE: u32 = 0x1004u32; // the instruction after IntrWait's halt
 pub const OLD_INTRWAIT_IRQ_LR: u32 = 0x1018u32; // what a handler over the wait returned to

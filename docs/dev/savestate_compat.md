@@ -209,10 +209,13 @@ still booked, a timer raise inside the synchroniser, a PPU-timed DMA's access
 window open, the video-capture latch set, the page the CPU fetches from (the
 prefetch logic reads it; it is not only the fetch cache's key), the DMA
 stamps behind open bus and the prefetch hand-off, the frames a DMA backlog
-already finished ahead of `step_frame`. Rev ≤ 8 dropped these or
+already finished ahead of `step_frame`; also the CPU's refill flag and an HLE
+CpuSet's preempted state, the count a timer's cold enable found and the reload
+a write replaced, the immediate DMA channels' request cycles, and the delay
+each PSG channel's pending step was armed with. Rev ≤ 8 dropped these or
 kept whatever the machine held before the load, so a state loaded into a
 running core and one loaded into a new core replayed differently
-(`tests/state_soak_test.nim` found each). `GBA_SEC_INFLIGHT`, one fixed-length
+(the state soak, `rust/crates/dingbat-tests/src/bin/state_soak_test.rs`, found each). `GBA_SEC_INFLIGHT`, one fixed-length
 section just before `GBA_SEC_END`, carries them, with the internal memory
 control register (EWRAM wait states) and POSTFLG, the two registers a game
 writes that no section had. Its layout is pinned by length in the compat
