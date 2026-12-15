@@ -934,6 +934,8 @@ impl Gb {
         self.ppu.vdma_tail_busy = busy;
     }
 
+    /// Inline: only fifo_tick_slow changes size (-0.04%); re-run the
+    /// per-function size diff before changing it.
     #[inline]
     pub fn fifo_burst_tail(&mut self) {
         if VDMA_M3_PORT != 0 {
@@ -1463,9 +1465,10 @@ impl Gb {
                                 if self.ppu.scan_line == self.ppu.ly as i32 || self.memory.dma_busy {
                                     let blocked = if self.memory.dma_busy { ScanBus::Dma } else { ScanBus::Scan };
                                     self.oam_scan_advance(OAM_SCAN_DOTS, blocked);
-                                    // The line's scan is complete; its progress must not outlive it:
-                                    // the same LY a frame later would match `scan_line`,
-                                    // skip its own scan and keep this line's objects.
+                                    // The line's scan is complete; its progress must not
+                                    // outlive it: the same LY a frame later would match
+                                    // `scan_line`, skip its own scan and keep this line's
+                                    // objects.
                                     self.ppu.scan_line = -1;
                                 } else {
                                     self.fifo_get_sprites();
