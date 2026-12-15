@@ -18,6 +18,9 @@ pub const ACCESS_TIMING_TABLE: [[isize; 16]; 2] = [
     [1, 1, 6, 1, 1, 2, 2, 1, 4, 4, 4, 4, 4, 4, 4, 4], // 32-bit
 ];
 
+// WAITCNT first-access (N) and second-access (S) wait states (GBATEK); an
+// access costs waits + 1. All 12 counts AGB SP-confirmed (gbaedge WAITSTATE,
+// docs/dev/hwprobe-results-agb.md).
 pub const ROM_N_WAITS: [isize; 4] = [4, 3, 2, 8];
 pub const ROM_S_WAITS: [[isize; 2]; 3] = [[2, 1], [4, 1], [8, 1]];
 pub const SRAM_WAITS: [isize; 4] = [4, 3, 2, 8];
@@ -30,6 +33,10 @@ impl Gba {
             self.bus.wait32_n[page] = ACCESS_TIMING_TABLE[1][page] as i8;
             self.bus.wait32_s[page] = ACCESS_TIMING_TABLE[1][page] as i8;
         }
+        // EWRAM: MEMCNT (0x04000800) bits 24-27, waits = 15 - field per
+        // halfword, a word twice; field 13 (BIOS default) = 3/6 (GBATEK "System
+        // Control"; AGB SP, gbaedge MEMCTL, docs/dev/hwprobe-results-agb.md).
+        // Field 15 hangs the console; here it is the fastest setting.
         {
             let ws = bits_range(self.mmio.memctrl, 24, 27);
             let half = (1 + 15 - ws) as i8;
@@ -38,6 +45,8 @@ impl Gba {
             self.bus.wait32_n[2] = 2 * half;
             self.bus.wait32_s[2] = 2 * half;
         }
+        // MEMCNT bit 5 clear: page 2 reads and writes the chip WRAM, at chip
+        // timing (AGB SP, payloads/memcnt.s; png183 gba-tests memory t104-t106).
         let ewram_off = !bit(self.mmio.memctrl, 5);
         self.bus.ewram_off = ewram_off;
         if ewram_off {
@@ -123,6 +132,10 @@ impl Gba {
         self.bus.cycles += n;
     }
 
+    /// A CPU write to WAITCNT. PREFETCH_TOGGLE_LAW: switching the prefetcher
+    /// off keeps the buffer; the halfword in flight completes, the CPU uses up
+    /// what is buffered, then fetches N. AGBEEG toggle_prefetcher on hardware:
+    /// landing the in-flight halfword at once reads low, dropping it 1 high.
     pub fn write_waitcnt(&mut self, w: WAITCNT) {
         if !PREFETCH_TOGGLE_LAW {
         } else if self.bus.prefetch_on
@@ -146,6 +159,9 @@ impl Gba {
             self.bus.pf_count = have as i8;
             self.bus.rom_hot = false;
         } else if w.gamepack_prefetch_buffer() && !self.bus.prefetch_on && self.bus_now() > self.bus.rom_free_since {
+            // Switched on after cycles off the ROM bus: the next fetch is N and
+            // the prefetcher starts behind it (toggle_prefetcher's enable half;
+            // crediting the write cycle reads low).
             self.bus.rom_next_addr = 1;
             self.bus.rom_hot = false;
             self.bus.pf_running = false;
@@ -172,6 +188,12 @@ impl Gba {
         cost
     }
 
+    /// An opcode fetch of `halves` halfwords continuing the prefetcher's
+    /// stream. The prefetcher reads a halfword per S while the ROM bus is free
+    /// (from rom_free_since); a fetch takes what is buffered in one cycle or
+    /// waits out the rest. At eight halfwords it stops until the CPU has taken
+    /// them all, then the CPU fetches N itself (pf_serve_stopped): alyosha
+    /// prefetcher_full_* and prefetcher_branch_thumb_4 fail at 7 or 9.
     #[inline]
     pub fn pf_serve(&mut self, now: CycleCount, page: usize, halves: isize) -> isize {
         if !self.bus.pf_paused {
@@ -192,6 +214,12 @@ impl Gba {
     }
 }
 
+// A CPU data access is N unless back to back with the previous ROM access: a
+// load's or store's data cycle (and an LDM/STM's first transfer) has SEQ low
+// (ARM7TDMI data sheet), and the prefetcher serves only opcode fetches (GBATEK
+// "GamePak Prefetch"). Off, an address-continuing data access under the
+// prefetcher is S however long the CPU was off the bus: Klonoa 2's HuffUnComp
+// loads run a frame early (docs/dev/playtest-bugs.md §58).
 knob!(ROM_DATA_NONSEQ: bool = true);
 
 impl Gba {
@@ -211,6 +239,12 @@ impl Gba {
                 self.bus.rom_next_addr = address; // promoted; advanced below
                 core::mem::swap(&mut self.bus.rom_skew, &mut self.bus.rom_skew2);
             } else if contiguous && self.bus.rom_next_addr != 1 {
+                // The bus still hot from the previous DMA access (ROM-to-ROM) is S,
+                // except the burst's first ROM access (rom_next_addr == 1). The
+                // cartridge latches an address only on N and counts up on S
+                // (GBATEK "GBA Cartridge ROM"), so this stream reads from where the
+                // count was left, not its own address (nba-emu hw-test
+                // dma/burst-into-tears).
                 seq = true;
                 let ahead = self.bus.rom_skew + (self.bus.rom_next_addr - address);
                 self.bus.rom_skew2 = self.bus.rom_skew;
@@ -228,6 +262,9 @@ impl Gba {
             seq = address == self.bus.rom_next_addr
                 && (self.bus.prefetch_on || contiguous || (fetch && self.bus.pf_paused));
         } else {
+            // "The GBA forcefully uses non-sequential timing at the beginning of
+            // each 128K-block of gamepak ROM" (GBATEK WAITCNT): an LDM's or STM's
+            // transfer there is N (nba-emu hw-test bus/128kb-boundary).
             seq = address == self.bus.rom_next_addr && contiguous && (address & 0x1FFFFu32) != 0;
         }
         let mut cost: isize;
@@ -243,6 +280,9 @@ impl Gba {
             }
             new_free_since = now + cost as CycleCount;
             self.bus.pf_running = false;
+            // A data access leaves the prefetcher stopped until the next opcode
+            // fetch (alyosha prefetcher_branch_thumb_2: after a gamepak load its
+            // I cycle fills nothing).
             self.bus.pf_paused = !fetch && self.bus.prefetch_on;
             self.bus.pf_count = 0;
         }
@@ -253,6 +293,13 @@ impl Gba {
             && !was_paused
             && self.bus.fetch_page - 0x8 <= 5
         {
+            // Prefetch hand-off, only while executing from the gamepak: a data
+            // access takes the ROM bus `elapsed % s` cycles into a halfword. One in
+            // its address/wait phase is abandoned free; one in its final cycle has
+            // committed and the CPU waits that cycle; nothing is in flight once the
+            // buffer is full (8*s). mGBA suite Timing "ROM" prefetch columns
+            // (LDR/LDM); all 16 phases AGB SP-confirmed (gbaedge PFPHASE,
+            // docs/dev/hwprobe-results-agb.md).
             let elapsed = if now > self.bus.rom_free_since { (now - self.bus.rom_free_since) as isize } else { 0 };
             let commit = if elapsed < 64 {
                 ((self.bus.pf_commit[page] >> elapsed) & 1u64) != 0
@@ -265,6 +312,11 @@ impl Gba {
                 new_free_since += 1;
             }
         } else if !fetch && self.bus.dma_active && self.bus.dma_first_rom {
+            // The same hand-off to a DMA burst, at its first ROM access. Phase
+            // counts from the grant: inside an event dispatch `now` lags the bus by
+            // 0..3. The request is asserted the cycle before the access, so "final
+            // cycle" is `k % s == 0`. mGBA suite DMA/ROM Timing (k = 2 for a
+            // ROM-read burst, 3 for ROM-write).
             self.bus.dma_first_rom = false;
             if self.bus.prefetch_on && !was_paused && self.bus.fetch_page - 0x8 <= 5 {
                 let s = self.bus.wait16_s[page] as isize;
@@ -281,6 +333,17 @@ impl Gba {
         cost
     }
 
+    /// A fetch continuing the prefetcher's stream that the buffer cannot
+    /// serve: the CPU fetches it N, after the halfword in flight and after one
+    /// in its final cycle (committed). Two rare cases:
+    /// * The first halfword of a 128 KiB block: the prefetcher acts full at a
+    ///   0x20000 boundary (alyosha prefetcher/readme.txt; GBATEK has the block
+    ///   start N). alyosha bounday_test_1 and prefetcher_boundary_1-4 read 8
+    ///   short served from the buffer, 1 short without the final-cycle wait.
+    /// * An ARM fetch with address bit 1 set (via `bx`; read_instr keeps the
+    ///   bit, as the console does): the gamepak returns the aligned word, so the
+    ///   buffered halfwords never match. alyosha prefetcher_branch_thumb_arm_3
+    ///   (after an I/O load: N, not 2 from the buffer).
     #[inline(never)]
     pub fn rom_fetch_unbuffered(&mut self, now: CycleCount, page: usize, halves: isize) -> isize {
         let s = self.bus.wait16_s[page] as isize;
@@ -300,11 +363,14 @@ impl Gba {
         cost
     }
 
+    /// rom_access_cycles for a fetch outside a DMA, kept in step with it by
+    /// hand; the mGBA suite's Timing rows catch drift.
     #[inline]
     pub fn rom_fetch_cycles<const IS32: bool>(&mut self, address: u32, page: usize) -> isize {
         let now = self.bus_now();
         let cost: isize;
         if address == self.bus.rom_next_addr && (self.bus.prefetch_on || self.bus.pf_paused) {
+            // The console fetches rom_ahead bytes past the opcode being charged.
             let unbuffered = ((address + self.bus.rom_ahead as u32) & 0x1FFFFu32) == 0
                 || (if IS32 {
                     (address & 2) != 0 && (self.bus.pf_paused || now > self.bus.rom_free_since)
@@ -425,11 +491,17 @@ impl Gba {
             result.bios[..n].copy_from_slice(&b[..n]);
         } else {
             result.stub_bios = true;
+            // The stub is assembled guest code (hle_bios.s). What a game reads
+            // back from BIOS memory (GBATEK "Reading from BIOS Memory") is its
+            // instructions: the latch holds the word two ahead of the last one
+            // fetched there.
             for seg in HLE_BIOS_SEGMENTS {
                 for (i, b) in seg.1.iter().enumerate() {
                     result.bios[seg.0 + i] = *b;
                 }
             }
+            // GetBiosChecksum sums the image: balanced to the console's
+            // 0xBAAE187F (GBATEK "BIOS Functions").
             let mut sum = 0u32;
             for a in (0..0x3FFDusize).step_by(4) {
                 if a != HLE_BIOS_CHECKSUM_FIX {
@@ -444,6 +516,8 @@ impl Gba {
         self.bus = result;
         let g = self.new_gpio();
         self.bus.gpio = g;
+        // Tilt carts cannot be probed, so by game code: KYG* = Yoshi's Universal
+        // Gravitation / Topsy-Turvy, KHPJ = Koro Koro Puzzle (GBATEK names them).
         let code = self.cartridge.game_code();
         self.bus.tilt_present = true && [b"KYGE", b"KYGJ", b"KYGP", b"KHPJ"].iter().any(|c| code.as_slice() == &c[..]);
         self.update_waitcnt(WAITCNT(0)); // reset-state waitstates
@@ -456,6 +530,10 @@ pub fn bus_page(address: u32) -> usize {
     bits_range(address, 24, 27) as usize
 }
 
+// Tilt sensor, 0x0E008000-0x0E008500 (GBATEK "GBA Cart Tilt Sensor"): 0x55 to
+// 0x8000 arms, 0xAA to 0x8100 latches a 12-bit sample per axis. Conversion
+// time is undocumented, so the ready bit is always set: assumed, no cart on the
+// rig. Centres from GBATEK's calibration (X 0x2AF-0x477, Y 0x2C3-0x480).
 pub const TILT_X_CENTER: isize = 0x392;
 pub const TILT_Y_CENTER: isize = 0x3A0;
 pub const TILT_RANGE: isize = 0xE0; // counts per 1.0 of frontend input
@@ -627,6 +705,10 @@ impl Gba {
 
     // ---- internal read implementations ----
 
+    /// 06018000-0601BFFF mirrors the OBJ tile bank at 06010000; in the bitmap
+    /// modes that bank is the BG frame buffer and the mirror reaches nothing:
+    /// stores dropped, loads 0 (nba-emu hw-test ppu/vram-mirror, run by its
+    /// author on a GBA and a GBA SP).
     #[inline]
     pub fn vram_mirror_dead(&self, a: u32) -> bool {
         (a & 0x1C000u32) == 0x18000u32 && self.bitmap()
@@ -640,6 +722,9 @@ impl Gba {
             return GBA_TESTBUS_PEEK.with(|h| h.get()).unwrap()(self, 1, address) as u8;
         }
         if bits_range(address, 28, 31) > 0 {
+            // 10000000-FFFFFFFF is not decoded: open bus, never a mirror. Minish
+            // Cap reads an animation script through a NULL entry and escapes only
+            // because the BIOS latch holds a non-zero opcode.
             return self.read_open_bus_value(address);
         }
         match bits_range(address, 24, 27) {
@@ -647,8 +732,12 @@ impl Gba {
                 if bits_range(self.cpu.r[15], 24, 27) == 0 {
                     self.bus.bios[(address & 0x3FFFu32) as usize]
                 } else if (address & 0x00FFFFFFu32) >= 0x4000u32 && !self.bus.dma_active {
+                    // 00004000-00FFFFFF is unused memory: open bus, not the BIOS
+                    // latch (GBATEK "Reading from Unused Memory")
                     self.read_open_bus_value(address)
                 } else {
+                    // Outside the BIOS, the last fetched BIOS opcode (GBATEK
+                    // "Reading from BIOS Memory")
                     let shift = (address & 3) * 8;
                     (self.bus.bios_latch >> shift) as u8
                 }
@@ -828,6 +917,9 @@ impl Gba {
         if bits_range(address, 28, 31) > 0 {
             return;
         }
+        // Self-modifying code: a store to the two opcodes already fetched must
+        // not change what runs, so they are captured first; not while a refill
+        // is pending, which must see the store (Golden Sun TLA's stack trampoline).
         if !self.cpu.refill_pending && address <= self.cpu.r[15] && address >= self.cpu.r[15] - 4 {
             self.fill_pipeline();
         }
@@ -934,6 +1026,9 @@ impl Gba {
                 }
             }
             0xE | 0xF => {
+                // 8-bit backup bus: STRH drives the halfword on both halves and the
+                // chip latches the lane A0 selects (GBATEK "GBA Cart Backup
+                // SRAM/FLASH"; jsmolka save/* test 6). Tilt too.
                 let b = (value >> (8u32 * (orig & 1u32))) as u8;
                 if self.tilt_hit(orig) {
                     self.tilt_write(orig, b);
@@ -1001,6 +1096,8 @@ impl Gba {
                 }
             }
             0xE | 0xF => {
+                // STR drives the word on all four lanes; A[1:0] picks the byte
+                // (jsmolka save/* test 8)
                 let b = (value >> (8u32 * (orig & 3u32))) as u8;
                 if self.tilt_hit(orig) {
                     self.tilt_write(orig, b);
@@ -1013,7 +1110,15 @@ impl Gba {
     }
 
     // ---- MEMCNT bit 0: the swap ----
+    //
+    // MEMCNT (0x04000800) bit 0 swaps the low regions in pairs: 00xxxxxx board
+    // WRAM, 01xxxxxx chip WRAM, 02xxxxxx the BIOS (still read-protected),
+    // 03xxxxxx unused memory (AGB SP, payloads/memcnt.s cells 8-12).
 
+    /// Whether the BIOS answers a read with its contents: when r15 is in it at
+    /// its swapped home, not by the reader's address (unlike HALTCNT). On an
+    /// AGB SP code in chip WRAM at 01xxxxxx or board WRAM at 00xxxxxx reads the
+    /// latch (memcnt.s cells 14, 15). A fetch always gets the contents.
     #[inline]
     pub fn swap_privileged(&self) -> bool {
         (self.bus.swap_fetching && !self.bus.dma_active) || bits_range(self.cpu.r[15], 24, 31) == 0x02u32
