@@ -71,3 +71,16 @@ test("the built em.js wires the clip API onto Module", (t) => {
   assert.deepEqual(missing, [],
     "built but not reachable from JS — rebuild after editing EXPORTED_FUNCTIONS");
 });
+
+// The DS core's memory grows past 2 GB: every export that returns a pointer
+// is one index.js hands back unsigned (NDS_POINTER_EXPORTS).
+test("every DS export that returns a pointer is read unsigned", () => {
+  const lib = read("../../rust/crates/dingbat-em-nds/src/lib.rs");
+  const ptrs = [...lib.matchAll(/extern\s+"C"\s+fn\s+(nds_\w+)\s*\([^)]*\)\s*->\s*\*(?:mut|const)\s/g)].map((m) => "_" + m[1]);
+  assert.ok(ptrs.length > 10, "no pointer-returning exports found in dingbat-em-nds");
+  const list = read("../index.js").match(/const NDS_POINTER_EXPORTS = \[([^\]]+)\]/);
+  assert.ok(list, "NDS_POINTER_EXPORTS not found in index.js");
+  const listed = new Set([...list[1].matchAll(/"(_\w+)"/g)].map((m) => m[1]));
+  assert.deepEqual(ptrs.filter((n) => !listed.has(n)), []);
+  assert.ok(listed.has("_malloc"));
+});

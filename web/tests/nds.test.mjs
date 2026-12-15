@@ -944,3 +944,13 @@ test("DS beta turned off while a DS game runs closes the game, its save kept", a
   assert.equal(app.api.currentRomName, null, "the game is closed");
   eq([...app.idb.get("save:Saver.nds")], [1, 2, 3, 4]);
 });
+
+test("the DS core's pointers past 2 GB come back unsigned", async () => {
+  const app = await loadApp();
+  app.runIn(`globalThis.createNdsCore = async () =>
+    ({ _nds_fb_top: () => -0x10, _malloc: () => -0x7ffffff0, _nds_frame_count: () => -1 })`);
+  await app.runIn("loadNdsCore()");
+  assert.equal(app.runIn("ndsCore._nds_fb_top()"), 0xfffffff0);
+  assert.equal(app.runIn("ndsCore._malloc(4)"), 0x80000010);
+  assert.equal(app.runIn("ndsCore._nds_frame_count()"), -1, "a count, not a pointer: as it was");
+});

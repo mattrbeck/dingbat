@@ -19614,6 +19614,22 @@ const ndsAssetQuery = () => {
   const v = rustCoreOn ? window.DINGBAT_ASSET_V?.rustNds : window.DINGBAT_ASSET_V?.nds;
   return v ? "?v=" + encodeURIComponent(v) : "";
 };
+// The DS core's memory grows to 4 GB, and wasm hands a pointer back as a
+// signed 32-bit number: one past 2 GB arrives negative, which no typed
+// array takes. Each export that returns a pointer returns it unsigned.
+const NDS_POINTER_EXPORTS = ["_malloc", "_nds_rom_alloc", "_nds_fb555_top", "_nds_fb555_bottom",
+  "_nds_hd_fb555_top", "_nds_hd_fb555_bottom", "_nds_gpu_scene", "_nds_gpu_late", "_nds_gpu_tex",
+  "_nds_gpu_pal", "_nds_gpu_plane", "_nds_gpu_plane2", "_nds_gpu_rows", "_nds_gpu_lines", "_nds_fb_top",
+  "_nds_fb_bottom", "_nds_audio_ptr", "_nds_slot2_save_ptr", "_nds_save_ptr", "_nds_firmware_ptr",
+  "_nds_synth_firmware", "_nds_status", "_nds_state_data", "_nds_state_error", "_nds_load_cheats",
+  "_nds_rewind_scrub_thumbs_ptr"];
+const unsignedPointers = (/** @type {*} */ m) => {
+  for (const name of NDS_POINTER_EXPORTS) {
+    const f = m[name];
+    if (typeof f === "function") m[name] = (/** @type {number[]} */ ...a) => f(...a) >>> 0;
+  }
+  return m;
+};
 const loadNdsCore = () => {
   if (ndsCore) return Promise.resolve(ndsCore);
   if (!ndsCorePromise) {
@@ -19627,7 +19643,7 @@ const loadNdsCore = () => {
     })
       .then(() => createNdsCore({ locateFile: (p) => CORE_DIR + "nds/" + p + ndsAssetQuery(),
                                   printErr: coreErr }))
-      .then((m) => { ndsCore = m; log("DS core loaded"); ndsApplyHd(); return m; })
+      .then((m) => { ndsCore = unsignedPointers(m); log("DS core loaded"); ndsApplyHd(); return m; })
       .catch((e) => { ndsCorePromise = null; throw e; });
   }
   return ndsCorePromise;
