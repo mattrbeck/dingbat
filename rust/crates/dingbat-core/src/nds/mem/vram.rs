@@ -4,6 +4,10 @@
 //! `zero` page, `PAGE_NIL` = nil); `page_bytes` resolves one. The size
 //! consts (VRAM_TOTAL .. TOUCH_ALL), `Touch`, the enums, `Vram` and
 //! `RegionView` are in types.rs.
+//!
+//! Each region is a table of 16 KB pages holding a bitmask of the banks
+//! mapped there: several banks on one page read OR'd together and a write
+//! lands in all of them (GBATEK "DS Memory Control - VRAM").
 
 use crate::nds::*;
 
@@ -87,6 +91,10 @@ impl Vram {
             }
         }
         self.vramstat = 0;
+        // A bank in a texture or palette slot has no CPU address (GBATEK: MST
+        // 3; display capture writes only LCDC banks), so its bytes change only
+        // with a remap or a write to the slot regions (test harnesses): the
+        // 3D renderer reuses its last frame while tex_gen stands.
         self.tex_gen += 1;
         for &b in VramBank::ALL {
             let c = self.cnt[b as usize];

@@ -544,9 +544,12 @@ Settings > Nintendo DS > 3D resolution picks k as before.
   bytes are machine state. *Lazy capture* would let the GPU capture
   too and owe the bytes to the machine, read back from the GPU only
   when something besides the display reads the bank (the CPUs, DMA, a
-  state). The survey (`-d:nds_cap_survey`, `gpu/capsurvey.nim`: per
-  capture, what reads the bank before the next capture into it) says
-  where that would pay:
+  state). A survey build (a measurement probe, not kept in the tree)
+  recorded, per capture into a bank A-D, what read the bank before the
+  next capture into it: the CPUs and DMA through the bus; the display
+  (VRAM display mode) and capture source B per line; and, per frame,
+  the bank mapped where a 2D engine or the 3D renderer may read it
+  (coarse: mapped, not known to be read). It says where that would pay:
   - **GS** captures 2D+3D every frame on its title and intro (600 of
     600 frames from the title state, 1276 of the first 3000 from
     power-on), and each capture is copied to main RAM (DMA or a BIOS
@@ -816,5 +819,3 @@ the 3D to the core for the run without changing the choice
   (`dingbat_nds_set_gpu*`, `dingbat_nds_gpu_*`, `_gpu_current`,
   `_put_screens`, `ndsScreensReplacedAt`, `present_live` /
   `present_frame`); `tests/ios_api_test.nim`; `tools/gpu3d/metal/`.
-- `src/dingbat/nds/gpu/capsurvey.nim`: the capture survey (Nim only)
-  (`-d:nds_cap_survey`, hooks in gpu.rs, bus9.rs, bus7.rs, ndsrun).
