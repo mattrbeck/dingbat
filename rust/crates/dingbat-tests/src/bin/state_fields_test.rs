@@ -163,13 +163,9 @@ fn gb_cart(kind: &str) -> String {
 }
 
 /// A GBA cartridge with the save library string `marker` ("": none, a save
-/// chip not yet chosen).
+/// chip not yet chosen). Always a copy: a .sav beside the ROM chooses the chip.
 fn gba_cart(marker: &str) -> String {
-    let base = "tests/roms/inputrec.gba";
-    if marker.is_empty() {
-        return base.to_string();
-    }
-    let mut img = std::fs::read(base).unwrap();
+    let mut img = std::fs::read("tests/roms/inputrec.gba").unwrap();
     img.extend_from_slice(marker.as_bytes());
     img.push(0);
     let p = std::env::temp_dir().join(format!("dingbat_state_fields_{marker}.gba"));
@@ -509,7 +505,7 @@ fn main() {
     for k in ["mbc3", "mbc6", "camera", "tama5"] {
         let _ = std::fs::remove_file(std::env::temp_dir().join(format!("dingbat_state_fields_{k}.gb")));
     }
-    for m in ["FLASH_V", "EEPROM_V"] {
+    for m in ["", "FLASH_V", "EEPROM_V"] {
         let _ = std::fs::remove_file(std::env::temp_dir().join(format!("dingbat_state_fields_{m}.gba")));
     }
     let n = FAILURES.get();
