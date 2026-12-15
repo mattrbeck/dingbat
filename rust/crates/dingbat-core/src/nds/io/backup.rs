@@ -1,8 +1,13 @@
-//! Port of src/dingbat/nds/io/backup.nim.
+//! The card's save chip on the slot-1 SPI bus: EEPROM, FRAM or FLASH (GBATEK
+//! "DS Cartridge Backup"). Neither type nor size is in the cart header; how
+//! the chip is detected, how a save file is fitted and the Assumed parts are in
+//! docs/nds/saves.md. An infrared cart (gamecode 'I') puts an IR controller in
+//! front of the chip; no IR peer is modelled.
 
 use crate::nds::*;
 
 pub const KB: usize = 1024;
+// GBATEK's chip list.
 pub const FLASH_SIZES: [usize; 4] = [256 * KB, 512 * KB, 1024 * KB, 8192 * KB];
 pub const FOOTER_MARK: &[u8] = b"|<--Snip above here to create a raw sav by excluding this ";
 
@@ -138,6 +143,8 @@ impl Backup {
         self.fit(k);
     }
 
+    /// By size, from GBATEK's chip list: ST M45PE20 / 45PE40 / 45PE80,
+    /// Macronix MX25L6445E (8 MB, Art Academy).
     pub fn flash_id(&self) -> [u8; 3] {
         let n = self.data.len();
         if n == 8192 * KB {
@@ -151,6 +158,8 @@ impl Backup {
         }
     }
 
+    /// Writes wrap within a page (GBATEK's chip list: M95040 16, M95640 32,
+    /// M95512 128 bytes; FLASH 256). 128K EEPROM is not listed: Assumed 256.
     pub fn page_size(&self) -> usize {
         match self.kind {
             bkEeprom512 => 16,
@@ -166,6 +175,8 @@ impl Backup {
         }
     }
 
+    /// Status bits 2-3: 1 = upper quarter, 2 = upper half, 3 = all read-only
+    /// (GBATEK "Status Register").
     pub fn protected(&self, i: usize) -> bool {
         if self.kind == bkFlash {
             return false;
@@ -212,6 +223,9 @@ impl Backup {
         }
     }
 
+    /// A 24-bit chip is FLASH or a 128K EEPROM (GBATEK: "FLASH has same 24bit
+    /// bus-width as 128Kbyte EEPROM, but isn't compatible on writing"): a 02h
+    /// write that sets a bit can only be the EEPROM's.
     pub fn to_eeprom128k(&mut self, i: usize, v: u8) -> bool {
         if !self.detected || self.flash_cmds || (v & !self.data[i]) == 0 {
             return false;
@@ -312,6 +326,8 @@ impl Backup {
         }
         match self.ir_phase {
             irPass => self.chip_transfer(v, pc),
+            // GBATEK "DS Cart Infrared Cartridge SPI Commands": 00h passes the
+            // rest to the chip, 01h IR receive, 08h version (NEW firmware: AAh).
             irCommand => {
                 self.ir_phase = match v {
                     0x00 => irPass,
@@ -351,6 +367,7 @@ impl Backup {
                         self.phase = bpDone;
                     }
                     0x05 => self.phase = bpStatus,
+                    // WRSR: not a FLASH command (GBATEK's firmware-flash list).
                     0x01 => {
                         self.phase = if self.kind == bkFlash { bpDone } else { bpWrsr };
                     }
@@ -368,6 +385,8 @@ impl Backup {
                         if self.detecting() {
                             self.detect.clear();
                             self.phase = bpDetect;
+                        // 0Bh/0Ah: FLASH FAST READ / PAGE WRITE, the 0.5K EEPROM's
+                        // RDHI/WRHI; no command on the other chips.
                         } else if self.kind != bkFlash && self.kind != bkEeprom512 && (v == 0x0Bu8 || v == 0x0A) {
                             self.phase = bpDone;
                         } else {
@@ -387,6 +406,9 @@ impl Backup {
                     _ => self.phase = bpDone,
                 }
             }
+            // The SDK sends command and address bytes from one routine and the
+            // data from another: the bytes written from the first byte's PC
+            // give the address width (GBATEK "Detection (in emulators)").
             bpDetect => {
                 if self.detect.is_empty() {
                     self.detect_pc = pc;
