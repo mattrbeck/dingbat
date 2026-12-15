@@ -52,6 +52,18 @@ function wsConnect(port, extraHeaders = '') {
     const client = {
       isClosed: false,
       onclose: null,
+      pongs: 0,     // pongs whose payload is one repeated byte (as this suite pings)
+      badFrames: 0, // frames no server should send: torn, or of another opcode
+      pause() { socket.pause(); },
+      resume() { socket.resume(); },
+      sendFrame(opcode, payload) {
+        const mask = crypto.randomBytes(4);
+        const header = payload.length < 126 ? Buffer.from([0x80 | opcode, 0x80 | payload.length])
+          : Buffer.from([0x80 | opcode, 0x80 | 126, payload.length >> 8, payload.length & 0xff]);
+        const body = Buffer.from(payload);
+        for (let i = 0; i < body.length; i++) body[i] ^= mask[i & 3];
+        socket.write(Buffer.concat([header, mask, body]));
+      },
       send(obj) { client.sendRaw(JSON.stringify(obj)); },
       // Raw text frame (not necessarily JSON) — for the relay-allowlist tests.
       sendRaw(str) {
@@ -120,10 +132,13 @@ function wsConnect(port, extraHeaders = '') {
         buf = buf.subarray(off + len);
         if (opcode === 0x8) { socket.end(); markClosed(); break; } // close
         if (opcode === 0x1) {                                     // text
-          const m = JSON.parse(payload.toString('utf8'));
+          let m;
+          try { m = JSON.parse(payload.toString('utf8')); } catch { client.badFrames++; continue; }
           if (waiters.length) waiters.shift()(m);
           else queue.push(m);
-        }
+        } else if (opcode === 0xA) {
+          if (payload.every((c) => c === payload[0])) client.pongs++; else client.badFrames++;
+        } else if (opcode !== 0x9) client.badFrames++;
       }
     });
   });
@@ -819,6 +834,26 @@ async function run() {
       assert(last === 204, 'ten notes a minute from one address are taken');
       assert((await post('RSNOTE0000000099')).status === 429, 'the eleventh is rate-limited');
     });
+
+  // A friend that stops reading (a phone gone to the background) while both
+  // its own pongs and the relay queue up for it: when it reads again every
+  // frame is whole, not two frames' bytes woven together.
+  console.log('frames to a slow reader stay whole:');
+  await withServer(PORT2, {}, async (port) => {
+    const [a, b] = await pairUp(port, 'SLOWRD');
+    b.pause();
+    for (let i = 0; i < 200; i++) b.sendFrame(0x9, Buffer.alloc(60000, 0x41 + (i % 26)));
+    await sleep(1000);
+    for (const ch of 'xyz') a.send({ t: 'sdp', d: ch.repeat(50000) });
+    await sleep(1000);
+    b.resume();
+    let sdps = 0;
+    try { for (let i = 0; i < 3; i++) if (/^(x+|y+|z+)$/.test((await b.next(5000)).d)) sdps++; } catch {}
+    for (let i = 0; i < 40 && b.pongs < 200; i++) await sleep(50);
+    assert(sdps === 3 && b.pongs === 200 && b.badFrames === 0,
+      `3 relayed sdp and 200 pongs arrive whole (${sdps} sdp, ${b.pongs} pongs, ${b.badFrames} torn)`);
+    a.close(); b.close();
+  });
 
   // A socket that resets right behind a message the server answers makes
   // that answer fail to send; the socket must still give back its per-IP slot.

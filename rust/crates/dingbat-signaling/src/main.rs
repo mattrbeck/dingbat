@@ -86,6 +86,9 @@ struct Conn {
     frFin: Cell<bool>,
     frOp: Cell<u8>,
     frPayload: RefCell<Vec<u8>>,
+    // One sender at a time (FIFO): relayed frames, pongs, pings and goodbyes
+    // to a socket the client drains slowly must not interleave their bytes.
+    wlock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -442,6 +445,7 @@ fn is_would_block(e: &io::Error) -> bool {
 
 /// asyncnet `send`: the whole buffer, or an error.
 async fn sock_send(c: &Conn, data: &[u8]) -> io::Result<()> {
+    let _turn = c.wlock.lock().await;
     let mut pos = 0;
     while pos < data.len() {
         c.sock.writable().await?;
@@ -1435,6 +1439,7 @@ async fn serve(port: u16) {
             frFin: Cell::new(false),
             frOp: Cell::new(0),
             frPayload: RefCell::new(Vec::new()),
+            wlock: tokio::sync::Mutex::new(()),
         });
         tokio::task::spawn_local(handleClient(c));
     }
