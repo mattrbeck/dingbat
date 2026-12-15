@@ -1,10 +1,12 @@
-//! Port of src/dingbat/nds/io/slot2.nim: the GBA slot and what plugs into it
-//! (a GBA cartridge, the Rumble Pak, the Expansion Pak). `GbaCart.flash_state`
-//! is a `FlashStateFlag` bit mask.
+//! The GBA slot's device side and what plugs into it (a GBA cartridge, the
+//! Rumble Pak, the Expansion Pak); ownership and access times are bus-side.
+//! Each value's evidence: docs/nds/slot2.md. `GbaCart.flash_state` is a
+//! `FlashStateFlag` bit mask.
 
 use crate::gba::storage_chip::*;
 use crate::nds::*;
 
+// Halfwords at 0x080000B0-BF: from the reference runs only (GBATEK is silent).
 pub const EXP_HEADER: [u16; 8] = [0xFFFFu16, 0x0000, 0x2400, 0x2424, 0xFFFF, 0xFFFF, 0xFFFF, 0x7FFF];
 pub const EXP_RAM_BASE: u32 = 0x0100_0000u32;
 pub const EXP_RAM_SIZE: usize = 8 * 1024 * 1024;
@@ -49,6 +51,8 @@ impl Slot2 {
         let has_rtc = rom_has_rtc(names);
         let mut c = GbaCart { rom, save_type, has_rtc, flash_state: 1u32 << fsReady.ord(), ..Default::default() };
         let size = match c.save_type {
+            // The chip answers either address width; a 512-byte save file says
+            // which one the game used.
             stEEPROM if save.len() == 0x200 => 0x200,
             stEEPROM => 0x2000,
             stSRAM | stFLASH | stFLASH512 | stFLASH1M | stNone => storage_bytes(c.save_type),
@@ -71,6 +75,9 @@ impl Slot2 {
 // ---------------------------------------------------------------------------
 // Open bus
 
+/// An undriven ROM halfword (GBATEK "GBA Slot"): address/2, "Addr/2 OR FE08h
+/// (or similar garbage)" at the 10-cycle first access (FE08h taken as the
+/// value), High-Z FFFFh at 18.
 #[inline]
 pub fn open_bus16(a: u32, rom_n: i64) -> u32 {
     match rom_n {
@@ -158,6 +165,8 @@ impl GbaCart {
         if self.eeprom_at(off) {
             return self.eeprom_read();
         }
+        // GPIO readable (GBATEK "GBA Cart I/O Port (GPIO)"): outputs read back
+        // what was written; no input device is modelled.
         if (0xC4..=0xC8).contains(&off) && (self.gpio_ctl & 1) != 0 {
             return match off {
                 0xC4 => (self.gpio_data & self.gpio_dir & 0xF) as u32,
@@ -169,6 +178,7 @@ impl GbaCart {
         if off + 1 < self.rom.len() {
             u16::from_le_bytes([self.rom[off], self.rom[off + 1]]) as u32
         } else {
+            // Past the ROM: as an empty slot (Assumed).
             open_bus16(a, rom_n)
         }
     }
@@ -200,6 +210,8 @@ impl Slot2 {
 
     pub fn rom_write(&mut self, a: u32, v: u32, width: u32) {
         let off = a & 0x01FF_FFFFu32;
+        // A byte store drives its byte on both halves of the 16-bit bus
+        // (Assumed, as the GBA's 8-bit SRAM bus does).
         let h = if width == 8 { (v & 0xFF) * 0x0101 } else { v & 0xFFFF };
         match &mut self.dev {
             SlotEmpty => {}
@@ -289,6 +301,9 @@ impl Slot2 {
         }
     }
 
+    /// What the firmware leaves at 0x027FFC30 (GBATEK boot info): header bytes
+    /// BEh-BFh, B5h-B7h, a flags byte, B0h-B1h, ACh-AFh. An empty slot leaves
+    /// FFh and the flags byte 00h (the real firmware, --boot firmware).
     pub fn gba_header_info(&self) -> [u8; 12] {
         let mut result = [0xFFu8; 12];
         result[5] = 0;
