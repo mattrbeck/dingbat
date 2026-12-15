@@ -21,7 +21,7 @@ when not fileExists(webrtc_lib):
            " (build it with `nimble webrtc`, or pass -d:webrtc_prefix=DIR)".}
 
 {.passC: "-I" & quoteShell(webrtc_prefix & "/include").}
-{.compile: "rtc_shim.c".}
+{.compile: "../../../rust/crates/dingbat-desktop/native/rtc_shim.c".}
 {.passL: quoteShell(webrtc_lib).}
 when defined(macosx):
   {.passL: "-lc++".}
@@ -34,7 +34,7 @@ else:
 # The roots the signaling server's certificate must chain to: Let's
 # Encrypt's (ISRG Root X1 and X2, Root YE and YR), which issue
 # signal.dingbat.gg's.
-const LINK_ROOTS = staticRead("link_roots.pem")
+const LINK_ROOTS = staticRead("../../../rust/crates/dingbat-desktop/native/link_roots.pem")
 
 type
   ShimEvent = enum

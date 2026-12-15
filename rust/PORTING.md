@@ -308,8 +308,8 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
   test.yml builds, 300 frames each.
 
 Builds run one after another on a desk; `DINGBAT_RUST_BUILDS=N` runs N at
-once (CI: the core count). `build` needs imguin 1.92.4.0 in nimble's
-packages and the `wasm32-unknown-emscripten` target; with
+once (CI: the core count). `build` needs the `wasm32-unknown-emscripten`
+target; with
 `deps/webrtc` (`nimble webrtc`) it also builds and runs the online link
 test. CI pins the toolchain with `RUSTUP_TOOLCHAIN` (rust.yml's env); bump
 it there.

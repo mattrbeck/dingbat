@@ -22,8 +22,8 @@ const backend* = when defined(macosx): pbMetal else: pbGL
 when defined(macosx):
   import std/os
   import imgui_paths
-  {.compile("vendor/imgui_impl_metal.mm", "-fobjc-arc").}
-  {.compile("presenter_metal.mm", "-fobjc-arc").}
+  {.compile("../../../rust/crates/dingbat-desktop/native/vendor/imgui_impl_metal.mm", "-fobjc-arc").}
+  {.compile("../../../rust/crates/dingbat-desktop/native/presenter_metal.mm", "-fobjc-arc").}
   {.passL: "-framework Foundation -framework Metal -framework QuartzCore".}
 
   {.push cdecl, importc.}

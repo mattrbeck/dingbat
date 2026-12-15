@@ -13,7 +13,7 @@ use std::cell::Cell;
 // The roots the signaling server's certificate must chain to: Let's
 // Encrypt's (ISRG Root X1 and X2, Root YE and YR), which issue
 // signal.dingbat.gg's.
-const LINK_ROOTS: &str = include_str!("../../../../src/dingbat/frontend/link_roots.pem");
+const LINK_ROOTS: &str = include_str!("../native/link_roots.pem");
 
 dingbat_core::nim_enum! {
     /// rtc_shim.c's EV_*

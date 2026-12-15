@@ -21,7 +21,7 @@ Features (Cargo.toml says the same):
 
 | Feature | What | Nim equivalent |
 |---|---|---|
-| `imgui` | Dear ImGui + cimgui compiled from imguin's sources | `import imguin/cimgui` |
+| `imgui` | Dear ImGui + cimgui compiled from `rust/vendor/cimgui` (imguin's copy) | `import imguin/cimgui` |
 | `sdl` | SDL 3 (sdl3-sys, system library), ImGui's SDL 3 backend, the presenter (Metal on macOS, OpenGL 3 elsewhere) | `import sdl3`, presenter.nim |
 | `gui` (default) | both: the app | the app build |
 | `opengl` | the OpenGL presenter on macOS too, so `presenter_gl.rs`/`sys/gl.rs` compile here | (the Nim drew with GL on macOS before Metal) |
@@ -53,10 +53,11 @@ desktop_modal_test does, checks the font, shuts down: 10/10 PASS.
   adds API only in minor releases, so 3.4.22 headers against a 3.4.20 library
   are fine. `-d:macdist`'s static link (nim.cfg) is not done yet: a later
   `macdist` feature using sdl3-sys's `link-static` with CI's own libSDL3.a.
-- **Dear ImGui: imguin's own sources, compiled by `build.rs`** with the `cc`
-  crate: `cimgui.cpp` and ImGui 1.92.4 (docking branch, as imguin ships it)
-  from `~/.nimble/pkgs2/imguin-1.92.4.0-*/imguin/private/cimgui` (or
-  `DINGBAT_CIMGUI_DIR`), with imguin's defines (`ImDrawIdx=unsigned int`,
+- **Dear ImGui: imguin's own sources, vendored and compiled by `build.rs`**
+  with the `cc` crate: `cimgui.cpp` and ImGui 1.92.4 (docking branch, as
+  imguin ships it), copied from imguin 1.92.4.0 (dinau/imguin 8a528222,
+  `imguin/private/cimgui`) into `rust/vendor/cimgui` with their licences:
+  only the files the build compiles or includes. imguin's defines (`ImDrawIdx=unsigned int`,
   `IMGUI_IMPL_API=extern "C"`). So the Rust app runs the very ImGui the Nim
   app does, and the vendored Metal backend, written against 1.92.4's texture
   API, fits it. Declarations are pregenerated (bindgen 0.72, libclang from the
@@ -71,8 +72,9 @@ desktop_modal_test does, checks the font, shuts down: 10/10 PASS.
   What did not work at first: bindgen pulled macOS's `FILE`/`__sFILE` (for
   `ImFileHandle`) and the `va_list` functions into the file; both are now
   blocklisted (`FILE` is opaque, so the file is the same on Linux).
-- **Renderers.** macOS: `build.rs` compiles `src/dingbat/frontend/presenter_metal.mm`
-  and `vendor/imgui_impl_metal.mm` in place (`-fobjc-arc`), no copies.
+- **Renderers.** macOS: `build.rs` compiles `native/presenter_metal.mm` and
+  `native/vendor/imgui_impl_metal.mm` (`-fobjc-arc`); the Nim app compiles
+  the same files from there.
   Linux/Windows (and `opengl`): ImGui's `imgui_impl_opengl3.cpp`; the GL 3.3
   functions presenter_gl.nim calls are loaded in `sys/gl.rs` through
   `gl_get_proc_address` (SDL_GL_GetProcAddress), as glad does.
@@ -310,9 +312,6 @@ L1/L2 and C2 are being written).
 
 ## Risks
 
-- Dear ImGui is found in the nimble package directory (as the Nim build
-  finds it). A machine without imguin 1.92.4 cannot build `imgui`/`gui`;
-  when the Nim goes, vendor that directory (5.4 MB) or move to a -sys crate.
 - `cimgui_types.rs` was generated on LP64 macOS; Linux x86_64/arm64 has the
   same layouts (its compile-time layout asserts would catch a difference).
   Windows (LLP64, different enum signedness) is unverified and unbuilt.
@@ -332,6 +331,6 @@ L1/L2 and C2 are being written).
   the headless tests, the GUI (desktop_gui_test.sh, smoke-desktop.sh) needs
   Matt or a CI runner with a display.
 - A workspace-wide `cargo build`/`check` now builds the desktop app (needs
-  imguin, SDL 3 and a C++ compiler), and feature unification would give it
+  SDL 3 and a C++ compiler), and feature unification would give it
   dingbat-tests' `test_harness` core. Build the app with `-p dingbat-desktop`
   alone.

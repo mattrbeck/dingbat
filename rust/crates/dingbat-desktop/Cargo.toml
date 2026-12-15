@@ -10,14 +10,15 @@ version.workspace = true
 # import. Every `unsafe` is in src/sys/ (rust/DESKTOP_SPLIT.md).
 #
 # Features mirror what each Nim build compiles in:
-#   imgui        Dear ImGui (imguin's cimgui 1.92.4, built by build.rs), no
-#                SDL and no renderer: what tests/desktop_modal_test.nim links
+#   imgui        Dear ImGui (cimgui 1.92.4, vendored in rust/vendor/cimgui,
+#                built by build.rs), no SDL and no renderer: what
+#                tests/desktop_modal_test.nim links
 #   sdl          SDL 3 (Homebrew's / the system's, through pkg-config), the
 #                ImGui SDL 3 backend and the presenter (Metal on macOS,
 #                OpenGL 3.3 elsewhere)
 #   gui          both: the app
 #   online       libdatachannel (deps/webrtc, .github/scripts/build-webrtc.sh)
-#                and rtc_shim.c; without it rtc.rs is a stub that fails every
+#                and native/rtc_shim.c; without it rtc.rs is a stub that fails every
 #                connection (the Nim does not build at all without it)
 #   opengl       the OpenGL 3.3 presenter on macOS too (Linux and Windows
 #                always draw with it): lets presenter_gl.rs and sys/gl.rs be

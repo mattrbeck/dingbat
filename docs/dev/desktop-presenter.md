@@ -21,12 +21,12 @@ were measured while macOS could still draw with OpenGL too.
   `Look` is the block's contents.
 - `frontend/presenter_gl.nim`: the OpenGL backend. Its picture is byte for
   byte what the app drew before the split (every look, captured).
-- `frontend/presenter_metal.mm`: the Metal backend. A `CAMetalLayer` from
+- `rust/crates/dingbat-desktop/native/presenter_metal.mm`: the Metal backend. A `CAMetalLayer` from
   `SDL_Metal_CreateView`; one command buffer a present, committed with the
   drawable at `present`. `displaySyncEnabled = NO`, as OpenGL's swap
   interval 0: `main()`'s frame scheduler and swap hold pace both backends
   unchanged. ImGui draws through Dear ImGui's Metal backend
-  (`frontend/vendor/`, unmodified; imguin ships only its header).
+  (`native/vendor/`, unmodified; imguin ships only its header).
 
 Metal details that matter:
 

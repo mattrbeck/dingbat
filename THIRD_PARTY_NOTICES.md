@@ -29,7 +29,7 @@ licence asks to be kept.
 | nim-lang/sdl3 bindings | MIT | the nim-lang/sdl3 contributors |
 | SDL 3 (static in the release builds) | zlib | Sam Lantinga |
 | imguin, cimgui, Dear ImGui and its SDL 3/OpenGL3 backends | MIT | the imguin authors; Stephan Dilly; Omar Cornut |
-| Dear ImGui's Metal backend (macOS; `src/dingbat/frontend/vendor/`, unmodified from v1.92.4-docking, which imguin does not ship) | MIT | Omar Cornut |
+| Dear ImGui's Metal backend (macOS; `rust/crates/dingbat-desktop/native/vendor/`, unmodified from v1.92.4-docking, which imguin does not ship) | MIT | Omar Cornut |
 | glad OpenGL loader | public domain / CC0 | David Herberth |
 | NimYAML | MIT | Felix Krause |
 | stb_image, stb_image_write | public domain / MIT | Sean Barrett |
@@ -40,7 +40,7 @@ The online link's WebRTC data channel, built unmodified from the pinned
 tags by `ios/build-webrtc.sh` and `.github/scripts/build-webrtc.sh`
 (libdatachannel v0.24.6, mbedTLS v3.6.7). The desktop's signaling socket
 uses the same mbedTLS, checked against Let's Encrypt's root certificates
-(`src/dingbat/frontend/link_roots.pem`, ISRG). The MPL-2.0 components'
+(`rust/crates/dingbat-desktop/native/link_roots.pem`, ISRG). The MPL-2.0 components'
 source is the upstream source at those tags:
 https://github.com/paullouisageneau/libdatachannel and
 https://github.com/paullouisageneau/libjuice.
