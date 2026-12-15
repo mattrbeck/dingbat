@@ -15,6 +15,9 @@ use super::*;
 
 // ---- Instruction-fetch fast path ----
 
+/// IMM_FETCH_WAIT's pages: fetches longer than a cycle that were measured
+/// (board WRAM, the gamepak). An IWRAM fetch takes one cycle, so no request
+/// lands inside it.
 #[inline]
 pub fn imm_fetch_page(page: u32) -> bool {
     page == 0x2 || (page >= 0x8 && page <= 0xD)
@@ -73,6 +76,9 @@ impl Gba {
     }
 }
 
+// Nothing reads OBUS_LEAD: it stamps the halves of a per-halfword open-bus
+// latch (docs/dev/playtest-bugs.md §13) that is not built here. With it, the
+// mGBA suite's Break test moved only in 34-read steps.
 knob!(OBUS_LEAD: isize = 0);
 knob!(OBUS_BOUNDARY_HALF: bool = true);
 
@@ -288,6 +294,11 @@ impl Gba {
         }
     }
 
+    /// Internal cycles with the access window open: the CPU does not need the
+    /// bus, so a DMA overlapping them costs nothing. AGB SP, payloads/dmaphase.s:
+    /// a 4-cycle H-blank DMA costs a multiply 4..0 as its request moves from
+    /// the last internal cycle back to the fetch, and a load 3, not 4, when
+    /// granted just before its internal cycle.
     pub fn idle_window(&mut self, n: isize) {
         self.rom_cool();
         // FIFO_DMA_WINDOW: the internal cycles after a refill's grant close its window
@@ -379,6 +390,9 @@ macro_rules! store_sync {
             }
         }
         if !IRQ_LAST_WAITS || bus_page($address) == 0x4 || ($gba.bus.sync_bits & 23) != 0 {
+            // A store ends the load's claim on the bus (dma_bus_word): a burst
+            // after it sees the fetched opcode, not the load or the store's data
+            // (dbsuite/payloads/dmaobus2.s variant 7).
             if DMA_READS_CPU_BUS {
                 $gba.bus.load_size = 0;
             }
@@ -574,6 +588,10 @@ impl Gba {
         self.read_word_internal(address)
     }
 
+    /// A fetch from pages 0-3 under MEMCNT's swap, priced as read_half. The
+    /// BIOS latch follows r15 when r15 is in the BIOS, including code in chip
+    /// WRAM just below it (01FFFFF8, r15 02000000: png183 gba-tests memory
+    /// t108, payloads/memcnt.s cell 17).
     #[inline(never)]
     pub fn swap_fetch_half(&mut self, address: u32) -> u16 {
         self.bus.swap_fetching = true;
@@ -893,6 +911,9 @@ impl Gba {
 
     pub fn read_half_signed(&mut self, address: u32) -> u32 {
         if bit(address, 0) {
+            // A misaligned LDRSH loads the byte over a halfword access, which
+            // puts the whole halfword on the bus (alyosha Bus/LDRSH_misaligned;
+            // AGB SP, dbsuite/payloads/dmaobus.s).
             self.bus.ldrsh_odd = true;
             let b = self.read_byte(address);
             self.bus.ldrsh_odd = false;
@@ -908,6 +929,10 @@ impl Gba {
         (word >> bits) | (word << (32 - bits))
     }
 
+    /// The memory code at `pc` is really fetched from (swap and EWRAM-off
+    /// applied): what the open bus's composition follows. png183 gba-tests
+    /// memory t114: Thumb code at 02FFFFF8 with board WRAM off leaves chip
+    /// WRAM's composition on the bus.
     pub fn code_home(&self, pc: u32) -> u32 {
         let mut result = bits_range(pc, 24, 27);
         if pc < 0x04000000u32 && (self.bus.sync_bits & SB_SWAP) != 0 {
@@ -949,6 +974,17 @@ impl Gba {
         }
     }
 
+    /// The whole 32-bit latch, decided once per access: the verdict runs
+    /// catch-up, which can run a DMA, so per-byte verdicts tear (AGB SP,
+    /// payloads/slotdma.s hop 2: FFFFFFFF, not 000000FF).
+    ///
+    /// GBATEK "Reading from Unused Memory": the recently prefetched opcode,
+    /// which can change if a DMA transfer occurs. The DMA's own unmapped reads
+    /// see its latch; otherwise its last word is seen only by the CPU's first
+    /// access after the burst, and any later access, opcode fetch included,
+    /// replaces it (AGB SP, gbaedge DMAOPENBUS, docs/dev/hwprobe-results-agb.md
+    /// session 5). Hence: seen when the request came after this instruction's
+    /// fetch began and no later than this read began.
     pub fn read_open_bus_word(&mut self, address: u32) -> u32 {
         if self.bus.dma_active {
             if DMA_READS_CPU_BUS {
@@ -969,10 +1005,19 @@ impl Gba {
         if !self.scheduler.dispatching {
             self.catch_up();
         }
+        // KNOWN WRONG SHAPE: the latch is per halfword (AGB SP,
+        // payloads/obuswint.s, Thumb, two NOPs after a burst: DEAD6019, half DMA
+        // word, half opcode), so no all-or-nothing bound is right. fetch_start + 1
+        // (payloads/obuswin.s, ARM in IWRAM) fails mGBA suite `DMA Prefetch Read`
+        // and zeroes `DMA Prefetch Break` (docs/dev/playtest-bugs.md §13).
         if self.bus.dma_has_run && self.bus.dma_request_at > fetch_start && self.bus.dma_request_at <= read_start {
             return self.bus.dma_open_bus;
         }
         if OBUS_BOUNDARY_HALF {
+            // A burst requested exactly as this instruction began won the bus
+            // from its opcode fetch (IMM_BOUNDARY_GRANT). Where a Thumb fetch
+            // drives only its own half (IWRAM, BIOS) the other half keeps the
+            // DMA's word: obuswint.s's DEAD6019.
             if self.bus.dma_has_run && self.bus.dma_request_at == fetch_start && self.cpu.cpsr.thumb() {
                 let pc = self.cpu.r[15];
                 let pc_region = self.code_home(pc);
@@ -995,6 +1040,13 @@ impl Gba {
         if pc_region == 0x1 || pc_region == 0x4 || pc_region > 0xD || bits_range(pc, 28, 31) > 0 {
             return 0u32;
         }
+        // Thumb: how much of the latch one fetch fills, by memory (AGB SP,
+        // payloads/obusprobe.s and obusbus.s; docs/dev/hwprobe-questions.md,
+        // "Thumb open-bus halfword composition"). IWRAM: $+2 and $+4 each in
+        // the half its own address bit 1 selects; 16-bit memories: [$+4] in
+        // both halves (the mGBA suite's I/O and Timing rows from ROM fail
+        // otherwise); OAM: the aligned word, as ARM. The BIOS cannot run a
+        // payload: unmeasured, treated as IWRAM (same bus).
         let word: u32 = if self.cpu.cpsr.thumb() {
             if pc_region == 0x7 {
                 self.read_word_internal(pc & !3u32)
@@ -1012,6 +1064,13 @@ impl Gba {
         word
     }
 
+    /// The data bus as a burst's first transfer finds it (DMA_READS_CPU_BUS):
+    /// the CPU's data load if nothing was fetched since, else its fetched
+    /// opcode. AGB SP, dbsuite/payloads/dmaobus.s, Thumb in IWRAM, burst right
+    /// after the load: EWRAM ldrh / misaligned ldrsh FF24FF24, ldrb FFFFFFFF,
+    /// ldr 11223344; no load 46C046C0. A 16-bit memory mirrors the halfword or
+    /// byte; OAM drives the aligned word (alyosha Bus/DMA_OAM_Bus); unused
+    /// memory drives nothing (Bus/Unused_location_update_bus).
     pub fn dma_bus_word(&mut self) -> u32 {
         if self.bus.load_size != 0 && self.bus.load_pc == self.cpu.r[15] && self.bus.load_start < self.bus.dma_bus_req {
             let a = self.bus.load_addr;
@@ -1034,6 +1093,10 @@ impl Gba {
                     }
                 }
                 0x4 => {
+                    // The 32-bit I/O bus: a load of any width drives the whole word
+                    // (AGB SP, payloads/hdmaphase.s: ldrh/ldrb of VCOUNT leaves
+                    // DISPSTAT 2E26 on the low half). Loaded lanes keep the value
+                    // read; the others are read now.
                     if DMA_READS_IO_LOAD {
                         if bits_range(a, 28, 31) == 0 {
                             let lanes: u32 = if !self.bus.load_io_ok {
@@ -1069,6 +1132,10 @@ impl Gba {
                         if self.bus.load_size == 4 {
                             return w;
                         }
+                        // IWRAM's 32-bit bus keeps what it last carried: a narrower
+                        // load drives only its lanes (alyosha Bus/DMA_IWRAM_Bus). The
+                        // rest: the fetched opcodes with code in IWRAM, else the last
+                        // DMA word through IWRAM (CPU accesses are not tracked).
                         let other = if bits_range(self.cpu.r[15], 24, 27) == 3 {
                             let pc = self.cpu.r[15];
                             self.fetch_bus_word(pc)
