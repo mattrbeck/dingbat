@@ -11,12 +11,12 @@ impl Gba {
         // Gyro carts (WarioWare: Twisted!) have no RTC; gyro clock edges on the
         // shared pins would fabricate RTC commands.
         let gc = self.cartridge.game_code();
-        result.gyro_present = true && (gc == b"RZWE" || gc == b"RZWJ" || gc == b"RZWP");
-        result.solar_present = true && (gc[0..=2] == *b"U3I" || gc[0..=2] == *b"U32" || gc[0..=2] == *b"U33");
+        result.gyro_present = gc == b"RZWE" || gc == b"RZWJ" || gc == b"RZWP";
+        result.solar_present = gc[0..=2] == *b"U3I" || gc[0..=2] == *b"U32" || gc[0..=2] == *b"U33";
         result.solar_level = SOLAR_DARK;
         // An RTC cart's clock persists in its battery file: the trailer read with
         // the save resumes it.
-        if true && self.storage.rtc_cart && !result.gyro_present {
+        if self.storage.rtc_cart && !result.gyro_present {
             self.storage.rtc = true;
             if self.storage.has_trailer {
                 // rtc_apply_trailer works on `gba.bus.gpio.rtc`: the new

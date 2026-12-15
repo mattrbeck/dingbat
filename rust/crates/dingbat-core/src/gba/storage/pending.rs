@@ -53,7 +53,7 @@ impl Gba {
     pub fn new_pending_storage(&self) -> Storage {
         let mut result = Storage { kind: StorageKind::Pending(PendingStorage::default()), ..Default::default() };
         result.pending().eeprom_floor =
-            if true && self.cartridge.rom_size > 0x1000000 { 0x0DFFFF00u32 } else { 0x0D000000u32 };
+            if self.cartridge.rom_size > 0x1000000 { 0x0DFFFF00u32 } else { 0x0D000000u32 };
         result
     }
 }
@@ -80,9 +80,7 @@ impl Gba {
     /// The new chip is `gba.storage`.
     pub fn settle_storage(&mut self, t: StorageType) {
         let mut result = if t == stNone { self.new_pending_storage() } else { self.chip_of(t) };
-        if true {
-            result.carry_storage_fields(&self.storage);
-        }
+        result.carry_storage_fields(&self.storage);
         self.storage = result;
     }
 

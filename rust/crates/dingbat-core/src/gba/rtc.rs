@@ -83,7 +83,7 @@ impl Gba {
         let was_irq = self.bus.gpio.rtc.irq;
         self.bus.gpio.rtc.status = value & S3511_STATUS_RW_BITS;
         self.bus.gpio.rtc.irq = (self.bus.gpio.rtc.status & 0x08u8) != 0;
-        if self.bus.gpio.rtc.irq != was_irq && true && true {
+        if self.bus.gpio.rtc.irq != was_irq {
             self.scheduler.clear(EventType::RtcSecond);
             if self.bus.gpio.rtc.irq {
                 // Enabled mid-minute: the chip fires at second 00, so the first

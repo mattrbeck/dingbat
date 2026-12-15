@@ -519,7 +519,7 @@ impl Gba {
         // Tilt carts cannot be probed, so by game code: KYG* = Yoshi's Universal
         // Gravitation / Topsy-Turvy, KHPJ = Koro Koro Puzzle (GBATEK names them).
         let code = self.cartridge.game_code();
-        self.bus.tilt_present = true && [b"KYGE", b"KYGJ", b"KYGP", b"KHPJ"].iter().any(|c| code.as_slice() == &c[..]);
+        self.bus.tilt_present = [b"KYGE", b"KYGJ", b"KYGP", b"KHPJ"].iter().any(|c| code.as_slice() == &c[..]);
         self.update_waitcnt(WAITCNT(0)); // reset-state waitstates
         core::mem::take(&mut self.bus)
     }
