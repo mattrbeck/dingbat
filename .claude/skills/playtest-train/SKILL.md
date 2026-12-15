@@ -1,6 +1,6 @@
 ---
 name: playtest-train
-description: Validate a dingbat core change against the 135-game playtest corpus (tools/playtest) through the shared test train instead of a private full suite -- especially when other agents are also testing. Use before landing any change to src/ or the playtest harness that could move a game's screens, audio or saves, and whenever you would otherwise run `playtest.py suite` over the whole corpus.
+description: Validate a dingbat core change against the 135-game playtest corpus (tools/playtest) through the shared test train instead of a private full suite -- especially when other agents are also testing. Use before landing any change to rust/crates/dingbat-core or the playtest harness that could move a game's screens, audio or saves, and whenever you would otherwise run `playtest.py suite` over the whole corpus.
 ---
 
 # The playtest train
@@ -33,15 +33,16 @@ for yours).
 
 ## Before the train: CI's own tests
 
-The train covers games, not unit tests. Run every test step CI runs, read
-from `.github/workflows/test.yml` so the list cannot drift:
+The train covers games, not unit tests. Run the steps of rust.yml's tests
+job, each a subcommand of `rust/tools/ci.sh`, so the list cannot drift:
 
-    python3 tools/ci_local.py            # ~4 min; --only <substr> for one step
+    rust/tools/ci.sh build && rust/tools/ci.sh core && rust/tools/ci.sh unit --extra \
+      && rust/tools/ci.sh link && rust/tools/ci.sh suite && rust/tools/ci.sh cli && rust/tools/ci.sh refs check
 
 A hand-picked gate list misses steps: the stub-BIOS commit (df656c3e)
 passed build, runner, cycle laws and the corpus and still failed CI's OBJ-list
-fuzz, which no gate list named. Revert timestamp-only `tests/results*.md`
-changes afterwards.
+fuzz, which no gate list named. `suite` compares in a scratch directory and
+leaves `tests/results*.md` alone.
 
 ## Submitting
 

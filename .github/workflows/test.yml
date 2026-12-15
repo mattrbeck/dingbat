@@ -3,8 +3,8 @@ name: Test Suite
 # worktree-* branch, and both ran the whole suite on the same SHA. A branch is
 # tested on request: gh workflow run "Test Suite" --ref <branch>
 # (workflow_dispatch also re-runs a suspected flake without a dummy commit).
-# docs/ and tools/ are no input to any job here (tests/results*.md are, so
-# never ignore *.md wholesale).
+# docs/ and tools/ are no input to any job here. The cores' own tests and
+# ROM suites are rust.yml's.
 on:
   push:
     branches: [main]
@@ -18,338 +18,34 @@ concurrency:
   group: test-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
-  # Pinned, so a toolchain release cannot change CI under an unchanged tree.
-  # The nimcache key carries NIM_VERSION: a new compiler starts it afresh.
-  NIM_VERSION: "2.4.2"
   NODE_VERSION: "24"
   # The web core's toolchain, as deploy-pages.yml's (the two share the wasm
   # job's build cache).
   RUST_VERSION: "1.97.1"
+  # Pinned, so a release cannot change CI under an unchanged tree: the
+  # signaling server's Nim twin (web job), the one Nim left.
+  NIM_VERSION: "2.4.2"
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # windows-latest is out for now (desktop builds are no longer
-        # published); add it back to check Windows.
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    # A green job is ~14 min on Windows, ~11 on Linux; an hour is headroom so
-    # a wedged step reports instead of burning the 6h default.
-    timeout-minutes: 60
-    env:
-      # Cached test-ROM dir, read by tests/dingbat_test_runner.nim.
-      DINGBAT_ROM_CACHE: ${{ github.workspace }}/rom-cache
-      # The SingleStepTests vectors (~250 MB extracted), in the same cache.
-      DINGBAT_SINGLESTEP_CACHE: ${{ github.workspace }}/rom-cache/singlestep
+  web:
+    # The web app's checks that need no core build: Node unit tests, the
+    # JSDoc typecheck, the signaling server's room lifecycle (Node, and the
+    # Nim twin production runs), the present shaders, and headless
+    # Chromium's tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Cache downloaded test ROMs
-        # Exact key, no restore-keys: the runner reuses any present file by
-        # name, so a partial restore could serve a stale ROM. Bump the matching
-        # segment whenever a download URL/version in dingbat_test_runner.nim
-        # changes; `suite<sha>` must track MgbaSuiteSha1 in the same commit.
-        # `stamp<n>`: the extracted trees' file lists (stamp_tree); a cache
-        # without them is fetched again on every run and never re-saved.
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/rom-cache
-          key: test-roms-${{ runner.os }}-gb7.0-dmg1.0-cgb1.1-suite35d330ee-jsmolka-a6447c5-fuzzarm-a675329-magen0.5.0-shootout38b926b-alyosha66f5f1d-png183-8793745-rtcr2-plemon-efdb535-hades29274ce-swp1.0.0-agbeeg0.0.2-sst-f9c3021-e3097d8-2m-docboy01e04d3-nbahw-fbc9914-stamp1
-      - name: Install dependencies
-        # zippy, yaml and imguin, each from outside the checkout, retried and
-        # proven by an import; the why of each (and imguin on Windows) is in
-        # the script.
-        shell: bash
-        run: .github/scripts/install-test-deps.sh
-      - name: Restore the test builds' nimcache
-        # main's latest. Nim writes a module's C only when it changes and
-        # recompiles only C whose hash changed, so a restored cache spares
-        # most of the C compiler, which is most of the build: all 25 tests
-        # on an 8-core Mac took 295 CPU-s cold, 205 after an edit to ppu.nim
-        # and cpu.nim, 80 with no Nim change. (Sharing one cache between
-        # targets in a run saves nothing - see build-tests.sh.) Keyed on the
-        # Nim it compiles, so a commit that changes none restores exactly and
-        # saves nothing.
-        id: nimcache
-        uses: actions/cache/restore@v4
-        with:
-          path: .nimcache-tests
-          key: nimcache-tests-${{ runner.os }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('src/**/*.nim', 'src/**/*.c', 'src/**/*.h', 'tests/**/*.nim', 'nim.cfg', '.github/scripts/build-tests.sh') }}
-          restore-keys: nimcache-tests-${{ runner.os }}-nim${{ env.NIM_VERSION }}-
-      - name: Build test binaries (in parallel)
-        # Independent `nim c` runs in parallel; the steps below only run
-        # what this built. Flag rationale lives in the script.
-        shell: bash
-        run: .github/scripts/build-tests.sh
-      - name: Save the nimcache for the next run
-        # From main only (~180 MB an OS): a branch restores main's.
-        if: github.ref == 'refs/heads/main' && steps.nimcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .nimcache-tests
-          key: nimcache-tests-${{ runner.os }}-nim${{ env.NIM_VERSION }}-${{ hashFiles('src/**/*.nim', 'src/**/*.c', 'src/**/*.h', 'tests/**/*.nim', 'nim.cfg', '.github/scripts/build-tests.sh') }}
-      - name: Run tests
-        # Blargg / Mooneye / mGBA suite / Acid2 / Mealybug / jsmolka / gambatte /
-        # DocBoy / SingleStepTests (./singlestep_test, the CPU vectors).
-        # Exits non-zero only on a regression against tests/results.md.
-        # DocBoy framebuffer rows stop at 10M ticks here instead of DocBoy's
-        # 100M: a red one otherwise runs ~1,400 frames, ~90% of the suite's
-        # CPU, and every green one passes by 4.84M (docboy_fb_max_ticks).
-        env:
-          DINGBAT_DOCBOY_FB_MAX_TICKS: "10000000"
-        run: ./dingbat_test_runner
-      - name: GBA PPU compositor invariants
-        # Self-comparing compositor invariants (no golden hashes, no ROMs).
-        # -d:test_harness gates nothing the compositor touches, so this is the
-        # shipping code.
-        shell: bash
-        run: ./dingbat_ppucomposite_test
-      - name: GBA 4bpp BG tile-unpack equivalence
-        # Enumerates the SWAR 4bpp unpack against the scalar fallback (which
-        # exists only under -d:test_harness). The full 2^32 sweep is opt-in via
-        # DINGBAT_BG4_EXHAUSTIVE=1. No ROMs.
-        shell: bash
-        run: ./dingbat_ppubgunpack_test
-      - name: GBA per-line OBJ candidate list (differential fuzz)
-        # Randomized OAM tables rendered via the candidate list and the full
-        # scan must produce byte-identical sprite_pixels. No ROMs.
-        shell: bash
-        run: ./dingbat_ppuobjlist_test
-      - name: GBA whole-frame render skip against a never-skipping twin
-        # tests/roms' GBA ROMs and a synthetic scene poked through the bus
-        # (same-value and changed registers, PRAM, VRAM, OAM, a mid-frame
-        # BG2Y store) must draw byte-identical frames with the skip on.
-        shell: bash
-        run: ./dingbat_renderskip_test
-      - name: MP2K HLE pass detection and FIFO level control
-        # The driver's stores sent through the bus (lock, ring, song-change
-        # locks, a mono driver's scratch half, state loads, same-slot passes,
-        # skipped V-blanks, DMA re-timing) against the rules the archive
-        # census and sweeps established. No ROMs.
-        shell: bash
-        run: ./dingbat_mp2kpass_test
-      - name: Save-state format compatibility
-        # Loads the reference states in tests/states and pins every EventType
-        # ordinal (the scheduler serializes events by ordinal) and the legacy
-        # container -> revision table at compile time. No downloaded ROMs.
-        shell: bash
-        run: ./dingbat_savestate_compat_test
-      - name: Rewind ring (IDs, eviction, keyframes, thumbnail strip)
-        # Ring eviction/keyframe bookkeeping checked against a plain walk of
-        # the delta chain. Synthetic payloads; no ROMs.
-        shell: bash
-        run: ./dingbat_rewind_test
-      - name: GB APU deadlines across the frame rebase
-        # Channel 4 runs across frame boundaries, then NR43 is written: the
-        # noise must keep shifting and every state payload must build (the
-        # rewind ring's crash). A program assembled in the test; no ROMs.
-        shell: bash
-        run: ./dingbat_gbapurebase_test
-      - name: GB harness timed joypad input
-        # dingbat_test --input: a key change at dot t is seen from the M-cycle
-        # starting on its 4-dot step, by P1 and IF reads, HALT and STOP, across
-        # frame rebases and in double speed. Programs assembled in the test.
-        shell: bash
-        run: ./dingbat_gbtimedinput_test
-      - name: GB window position across WX x SCX
-        # A window starting left of the screen sits at WX - 7, shifted by
-        # SCX & 7 only at WX = 0 (Pan Docs), on a DMG and a CGB. A program
-        # assembled in the test; no ROMs.
-        shell: bash
-        run: ./dingbat_gbwindowscx_test
-      - name: GB late object abort stays in mode 3
-        # An LCDC.1 clear on an H-Blank or V-Blank dot that matches the last
-        # object fetch's late-abort window must not run the pipeline (it
-        # wrote past the framebuffer). A program assembled in the test.
-        shell: bash
-        run: ./dingbat_gbobjabortlate_test
-      - name: GB frame pacing across an LCD enable
-        # LCD_ON_FRAME_DOTS: with the LCD switched back on after a swept
-        # idle, no step_frame is further than 72 lines from one frame
-        # period. A program assembled in the test.
-        shell: bash
-        run: ./dingbat_gblcdonpacing_test
-      - name: PSG AGB-only behaviour (the SP's answers, both cores)
-        # Wave RAM banks, the NR22 period-0 rewrite cells and the noise
-        # shift-14 freeze as the GBA SP answered them, and the GB core
-        # keeping the CGB's NR22 cells. Programs assembled in the test.
-        shell: bash
-        run: ./dingbat_psgagb_test
-      - name: Save states while running (range-checked soak, both cores)
-        # Every committed ROM and a seeded random register-writing program
-        # per core, a payload built into a real rewind ring every frame, with
-        # rewinds, replays and loads into a newly built core. Built with
-        # checks on: the web's -d:danger hides a Defect (fc686286c). Known
-        # core issues print [KNOWN]; DINGBAT_SOAK_STRICT=1 fails on them.
-        shell: bash
-        run: ./dingbat_state_soak_test
-      - name: Muted cores run exactly as mixing ones (both cores)
-        # APU.silent skips the catch-up and the mix while nobody hears the
-        # core; a core toggling it must match a mixing twin's payload every
-        # frame. Committed ROMs, the soak's random programs, and channel-1
-        # stop storms (the one place the catch-up cadence shows).
-        shell: bash
-        run: ./dingbat_silent_audio_test
-      - name: A load leaves a running core as it leaves a new one (both cores)
-        # Every few frames of the soak's cases the core's payload is loaded
-        # back into it and into a newly built core; any field the two then
-        # disagree on (one the payload does not carry and the load does not
-        # reset) fails unless LoadScratch lists why it is dead at a frame
-        # boundary.
-        shell: bash
-        run: ./dingbat_state_hygiene_test
-      - name: iOS app C API (load, states, rewind scrubber, run-ahead, cheats, SGB)
-        # src/dingbat_ios.nim through its exported symbols, as the Swift
-        # shell calls it. Not built on Windows (pthread audio ring).
-        if: runner.os != 'Windows'
-        shell: bash
-        run: ./dingbat_ios_api_test
-      - name: LCD panel-response model invariants
-        # Self-comparing panel-model invariants: static frames bit-exact,
-        # transitions reach their target, 30 Hz alternation settles. No ROMs.
-        shell: bash
-        run: ./dingbat_lcdresponse_test
-      - name: GB battery-save RTC/mapper footers
-        # MBC3 footer round-trip with catch-up; a padded or unknown tail must
-        # not parse as a clock. Synthetic ROMs/saves.
-        shell: bash
-        run: ./dingbat_savefooter_test
-      - name: GB MBC3/MBC30 banking
-        # 8-bit ROM bank register on a 4 MiB cart, RAM banks 0-7 on a 64 KiB
-        # one, MBC3's narrower registers otherwise; the 64 KiB .sav and a save
-        # state keep the high banks. Synthetic ROMs.
-        shell: bash
-        run: ./dingbat_mbc3_test
-      - name: GB rollback with buttons changing every frame
-        # gb/rollback.nim: two peers at uneven latencies agree with each other
-        # and a straight run (checkpoints keep each joypad's held keys).
-        shell: bash
-        run: ./dingbat_gb_rollback_keys_test
-      - name: Hostile link peer (input frames, state fields, compressed size)
-        # What a peer chooses: a far-off input frame, out-of-range mapper and
-        # OAM DMA fields in the state it sends, and a body that inflates past
-        # the limit. Each is ignored or refused and the session carries on.
-        shell: bash
-        run: ./dingbat_link_hostile_test
-      - name: Capped inflate agrees with zippy
-        # common/inflate_bound.nim inflates a packed state to a limit: the
-        # same bytes as zippy on real streams, the same refusals on damage.
-        shell: bash
-        run: ./dingbat_inflate_bound_test
-      - name: GBA cartridge RTC and battery-save RTC trailer
-        # S-3511A protocol writes/reads/strobes, datasheet data validation, the
-        # FlashGBX/mGBA 16-byte trailer (real reference bytes), EEPROM sizing,
-        # save-state migration. Synthetic ROMs plus the committed corpus.
-        shell: bash
-        run: ./dingbat_gbartc_test
-      - name: Clip-capture replay determinism
-        # Replays a range from the anchor+input log and asserts every frame's
-        # serialized state matches the live run; two negative controls must
-        # fail. Committed ROMs only.
-        shell: bash
-        run: ./dingbat_clipreplay_test
-      - name: GBA cycle laws recorded from an AGB SP
-        # tests/roms/cyclelaws: the link rig's recorded tables frozen into
-        # ROMs (tools/hwlink/lawrom.py). Each cell is ONE timing term the
-        # console measured; the mGBA suite's rows are sums and pass on
-        # cancelling errors. HLE only here (no BIOS in CI). Committed ROMs.
-        shell: bash
-        run: ./dingbat_cyclelaws_test
-      - name: GBA Halt and Stop from the cartridge, every BIOS mode
-        # tests/roms/swihalt.s: each call comes back to the next instruction
-        # with both stacks and the dispatcher's saved registers intact. The
-        # HLE took a cartridge Halt into Nintendo's image with a frame only
-        # its stub pops (hle_after_bios). HLE and a stand-in image made by
-        # the test here; Nintendo's image only where it exists (not in CI).
-        shell: bash
-        run: ./dingbat_swihalt_test
-      - name: GBA timer interrupt raised just before a preemptible DMA burst
-        # tests/roms/irqburst.s: a check drained inside a burst a
-        # higher-priority channel could preempt is booked again at the
-        # burst's end; for a raise from before the burst it was not, and the
-        # interrupt waited with IME, CPSR.I and IE open (Famicom Mini Nazo
-        # no Murasamejou, docs/dev/playtest-bugs.md §100). Committed ROM.
-        shell: bash
-        run: ./dingbat_irqburst_test
-      - name: GB HBlank-DMA re-entrancy (Pokemon Crystal boot crash)
-        # gbhdmatest.gbc re-arms HBlank HDMA forever; the block copy ticks the
-        # PPU inside the mode 3->0 transition, which recurses to stack overflow
-        # unless lcd_status shows mode 0 first. Pass = the process survives.
-        shell: bash
-        run: ./dingbat_test tests/roms/gbhdmatest.gbc --mode=screenshot --timeout=120 --screenshot=hdmatest.ppm
-      - name: Link acceptance (in-process lockstep)
-        shell: bash
-        run: |
-          set -e
-          ./dingbat_test tests/roms/linktest.gba --mode=linktest --timeout=600
-          # linkskew: the child stages its multi-mode word late; passes only
-          # with the completion-time latch (link.nim complete_multi).
-          ./dingbat_test tests/roms/linkskew.gba --mode=linktest --timeout=600
-          ./dingbat_test tests/roms/normlinktest.gba --mode=normlinktest --timeout=600
-          ./dingbat_test tests/roms/norm32linktest.gba --mode=norm32linktest --timeout=600
-          # Mid-game attach: boot cable-less, plug the link in mid-run, negotiate.
-          ./dingbat_test tests/roms/attachtest.gba --mode=attachtest --timeout=1200
-          # Predict+rollback of the remote input must be bit-identical to
-          # inputs known upfront; also guards savestate completeness.
-          ./dingbat_test tests/roms/inputrec.gba --mode=rollback
-          # Two RollbackSessions exchanging inputs over a delay, both bit-identical.
-          ./dingbat_test tests/roms/inputrec.gba --mode=rollbacknet
-          # Link sync checks: fingerprints agree, a poked copy is caught, a
-          # re-sync from both own-game states agrees again.
-          ./dingbat_test tests/roms/inputrec.gba --mode=rollbacksync
-      - name: Speculative rollback acceptance (bit-identical to the blocking path)
-        # The speculative link must reproduce the blocking path's EWRAM log.
-        shell: bash
-        run: |
-          set -e
-          ./dingbat_test tests/roms/linktest.gba --mode=speclink \
-            --link-contract=multi --netlink-delay-ms 30 --timeout=800
-          ./dingbat_test tests/roms/normlinktest.gba --mode=speclink \
-            --link-contract=normal --netlink-delay-ms 30 --timeout=800
-          ./dingbat_test tests/roms/norm32linktest.gba --mode=speclink \
-            --link-contract=normal32 --netlink-delay-ms 30 --timeout=800
-          # Echo predictor must stay bit-identical (overrun=0) and cut re-emulation.
-          ./dingbat_test tests/roms/speclinkbench.gba --mode=speclinkbench \
-            --netlink-delay-ms 50 --timeout=20000
-      - name: Link acceptance (networked, localhost)
-        # netcore.nim over a real socket. Linux only: localhost sockets and
-        # backgrounding are reliable there.
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -e
-          run_net() {
-            local rom=$1 contract=$2 port=$3
-            ./dingbat_test "$rom" --mode=netlink --link-contract="$contract" \
-              --listen "$port" --timeout 1200 > listener.log 2>&1 &
-            local pid=$!
-            sleep 1
-            ./dingbat_test "$rom" --mode=netlink --link-contract="$contract" \
-              --connect 127.0.0.1:"$port" --timeout 1200
-            wait "$pid"          # listener's exit code (fails the step if != 0)
-            cat listener.log
-            grep -q "NETLINK LINKTEST: PASS" listener.log
-          }
-          run_net tests/roms/linktest.gba multi 7788
-          run_net tests/roms/normlinktest.gba normal 7789
-          run_net tests/roms/norm32linktest.gba normal32 7790
       - name: Web storage / Drive / SW unit tests (Node, zero deps)
         # node:vm harness over the real web/index.js, plus the sw-assets
         # tripwire: every script index.html loads must be in the SW precache.
-        if: runner.os == 'Linux'
         run: node --test web/tests/*.test.mjs
       - name: Web JSDoc typecheck (tsc --checkJs)
         # tsc over the shipped .js (allowJs+checkJs+noEmit), one project per
         # entry point. gen-emdts --check keeps web/types/em.d.ts in lockstep
         # with the core's exports (rust/web-em/em.exports, dingbat-em's lib.rs).
-        if: runner.os == 'Linux'
         working-directory: web
         run: |
           set -e
@@ -360,12 +56,17 @@ jobs:
           node types/gen-emdts.mjs --check
       - name: Signaling server room lifecycle (Node)
         # A room code must be freed the instant its clients disconnect, not at TTL.
-        if: runner.os == 'Linux'
         run: node web/signaling/server.test.mjs
+      - uses: jiro4989/setup-nim-action@v2
+        # For the step below only: nothing else here is Nim.
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Signaling server room lifecycle (Nim, the deployed twin)
-        if: runner.os == 'Linux'
+        # Standard library only. ARC and no threads, as the deployed build;
+        # the Rust server (rust.yml's signaling job) passes the same test.
         run: |
-          nim c -d:release -d:test_harness --opt:size --hints:off -o:signalsrv-ci web/signaling/server.nim
+          nim c -d:release --mm:arc --threads:off --opt:size --hints:off -o:signalsrv-ci web/signaling/server.nim
           SIGNAL_CMD=./signalsrv-ci node web/signaling/server.test.mjs
       - name: Web present-shader UV tripwire (pure Node, no browser)
         # Asserts the live `v_uv` expression in web/glpresent.js maps the
@@ -373,7 +74,6 @@ jobs:
         run: node web/uv.test.mjs
       - name: Cache Playwright's Chromium
         # Exact key on the lockfile: a playwright bump must miss and re-download.
-        if: runner.os == 'Linux'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
@@ -386,7 +86,6 @@ jobs:
         # could not resolve archive.ubuntu.com for hours, and this step,
         # downloading them fresh each run, timed out three runs in a row while
         # web-e2e, installing the same packages from its cache, passed.
-        if: runner.os == 'Linux'
         run: |
           mkdir -p ~/apt-archives/partial
           printf 'Acquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAcquire::Retries "5";\nDir::Cache::Archives "%s";\n' \
@@ -396,7 +95,6 @@ jobs:
         # A new runner image restores the last set and fetches only what moved;
         # with none of its own yet, web-e2e's set (Chromium's and WebKit's
         # packages) has every one of these.
-        if: runner.os == 'Linux'
         uses: actions/cache@v4
         with:
           path: ~/apt-archives/*.deb
@@ -412,7 +110,6 @@ jobs:
         # system libraries the runner mostly has; in WebKit the shaders run in
         # web-e2e-macos (Apple's own, no system packages) and the pairing in
         # web-e2e (the macOS runner gives headless WebKit no ICE candidates).
-        if: runner.os == 'Linux'
         timeout-minutes: 30
         working-directory: web
         # npm ci and the Chromium download are idempotent network fetches.
@@ -422,16 +119,6 @@ jobs:
           ../.github/scripts/retry.sh 3 npx playwright install --with-deps chromium
           node render.test.mjs chromium
           node manualpair.test.mjs chromium
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-${{ matrix.os }}
-          path: |
-            tests/results.md
-            tests/results_mgba_suite.md
-            tests/results_gambatte.md
-            tests/results_singlestep.md
 
   desktop-gui:
     # tests/desktop_gui_test.sh: the real desktop app (rust/crates/dingbat-desktop,
@@ -732,61 +419,9 @@ jobs:
           test -s "$DINGBAT_NDS_ROMS/built/touch_test.nds"
           node --test --test-concurrency=1 e2e/nds.e2e.mjs
 
-  fuzz:
-    # A minute of libFuzzer on each parser of outside bytes (a save state, a
-    # packed stream, a zip), from the genuine seeds each target writes, after
-    # replaying tests/fuzz/regress. Not where bugs are looked for (that is
-    # hours of tools/fuzz.sh on a desk): a change that makes one of these
-    # fall over at once is caught here. danger = the web build's no checks,
-    # under AddressSanitizer; release = the checks iOS and the desktop keep.
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - { target: gbstate, mode: danger }
-          - { target: gbstate, mode: release }
-          - { target: gbastate, mode: danger }
-          - { target: gbastate, mode: release }
-          - { target: inflate, mode: danger }
-          - { target: zip, mode: danger }
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Cache nimble's zippy
-        id: nimble-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.nimble/pkgs2
-          key: nimble-wasm-${{ runner.os }}-nim${{ env.NIM_VERSION }}-zippy-0.10.20
-      - name: Install nimble dependencies
-        if: steps.nimble-cache.outputs.cache-hit != 'true'
-        working-directory: ${{ runner.temp }}
-        run: ${{ github.workspace }}/.github/scripts/retry.sh 3 nimble install -y zippy@0.10.20
-      - name: Fuzz ${{ matrix.run.target }} (${{ matrix.run.mode }})
-        env:
-          FUZZ_MODE: ${{ matrix.run.mode }}
-        run: tools/fuzz.sh ${{ matrix.run.target }} 60
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: fuzz-${{ matrix.run.target }}-${{ matrix.run.mode }}
-          path: |
-            .fuzz/crash-*
-            .fuzz/timeout-*
-            .fuzz/oom-*
-          # .fuzz is a dot directory: without this nothing in it is uploaded.
-          include-hidden-files: true
-          retention-days: 14
-
   wasm:
-    # The web build, made once for the end-to-end jobs (the test job never
-    # makes it): the Rust core and its DS core, as deploy-pages.yml builds
-    # them, under its cache key.
+    # The web build, made once for the end-to-end jobs: the Rust core and
+    # its DS core, as deploy-pages.yml builds them, under its cache key.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -944,7 +579,7 @@ jobs:
           DINGBAT_E2E_PAIRS: ${{ matrix.pairs }}
         run: node --test --test-concurrency=1 ${{ matrix.files }}
       - name: Manual-code pairing in WebKit
-        # WebKit's libraries are installed above; the test job runs it in
+        # WebKit's libraries are installed above; the web job runs it in
         # Chromium.
         if: matrix.pairs == ''
         working-directory: web
@@ -1009,7 +644,7 @@ jobs:
           DINGBAT_E2E_OLD_REF: ${{ github.event_name == 'push' && 'HEAD^' || 'origin/main' }}
         run: node --test --test-concurrency=1 ${{ matrix.files }}
       - name: Present shaders in WebKit (Safari's engine, the iPhone's)
-        # As the Linux test job runs them in Chromium. The manual-code pairing
+        # As the web job runs them in Chromium. The manual-code pairing
         # runs in web-e2e: this runner gives headless WebKit no network for
         # WebRTC (no ICE candidates, so no code to exchange).
         if: matrix.pairs == ''

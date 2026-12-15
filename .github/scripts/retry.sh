@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a command, retrying on failure with exponential backoff. For idempotent
-# network fetches only (nimble, choosenim, npm, playwright).
+# network fetches only (rustup, cargo fetch, npm, playwright).
 #
 #   .github/scripts/retry.sh 3 npm ci
 #   RETRY_DELAY=5 .github/scripts/retry.sh 5 curl -fsSL "$url" -o out
