@@ -314,9 +314,12 @@ impl Gba {
         let mut dot =
             (self.scheduler.cycles as i64 + (self.bus.cycles - cost) as i64 - self.ppu.line_start_cycle) as isize;
         let mut line = self.ppu.vcount as isize;
-        while dot >= 1232 {
-            dot -= 1232;
-            line = if line == 227 { 0 } else { line + 1 };
+        // Whole lines in one step: a long DMA leaves `dot` many lines past the
+        // line start, and stepping a line at a time made each access cost that many.
+        if dot >= 1232 {
+            let k = dot / 1232;
+            dot -= k * 1232;
+            line = if line <= 227 { (line + k) % 228 } else { line + k };
         }
         if dot < 0 {
             return 0;
