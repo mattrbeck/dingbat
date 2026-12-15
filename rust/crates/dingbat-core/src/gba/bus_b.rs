@@ -76,10 +76,6 @@ impl Gba {
     }
 }
 
-// Nothing reads OBUS_LEAD: it stamps the halves of a per-halfword open-bus
-// latch (docs/dev/playtest-bugs.md §13) that is not built here. With it, the
-// mGBA suite's Break test moved only in 34-read steps.
-knob!(OBUS_LEAD: isize = 0);
 knob!(OBUS_BOUNDARY_HALF: bool = true);
 
 impl Gba {

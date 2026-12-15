@@ -917,13 +917,6 @@ pub struct Bus {
     pub iwram_latch: u32,
     pub dma_request_at: CycleCount,
     pub dma_has_run: bool,
-    // Unused. An AGB SP returns a half-DMA, half-opcode word two NOPs after a
-    // burst (payloads/obuswint.s; docs/dev/playtest-bugs.md §13); only open bus
-    // as a real 32-bit register, halves driven independently by opcode fetches
-    // and DMA words, gives it.
-    pub obus_latch: u32,
-    pub obus_half_at: [CycleCount; 2],
-    pub obus_prev_at: CycleCount,
     pub contended: [bool; 16],
 }
 

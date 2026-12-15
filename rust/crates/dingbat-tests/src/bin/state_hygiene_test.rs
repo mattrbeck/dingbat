@@ -1148,9 +1148,6 @@ walk_struct!(gba::Bus {
     walk iwram_latch,
     walk dma_request_at,
     walk dma_has_run,
-    walk obus_latch,
-    walk obus_half_at,
-    walk obus_prev_at,
     walk contended,
 });
 walk_struct!(gba::PPU {
