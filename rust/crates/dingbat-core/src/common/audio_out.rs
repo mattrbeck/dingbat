@@ -30,7 +30,9 @@ fn queue() -> MutexGuard<'static, Queue> {
 /// A platform with its own queue (the iOS ring, dingbat-ios) installs it
 /// here, and the five calls go to it.
 pub trait AudioSink: Sync {
-    fn open(&self, format: SampleFormat, freq: isize, play: bool);
+    /// False when no sound can be played (no device): the core then stops
+    /// owning audio, as Nim's `audio_open` returning false.
+    fn open(&self, format: SampleFormat, freq: isize, play: bool) -> bool;
     fn put_s16(&self, data: &[i16]);
     fn put_f32(&self, data: &[f32]);
     fn queued(&self) -> u32;
@@ -47,8 +49,7 @@ pub fn audio_set_sink(sink: &'static dyn AudioSink) {
 
 pub fn audio_open(format: SampleFormat, freq: isize, _play: bool) -> bool {
     if let Some(s) = SINK.get() {
-        s.open(format, freq, _play);
-        return true;
+        return s.open(format, freq, _play);
     }
     let mut q = queue();
     q.format = format;

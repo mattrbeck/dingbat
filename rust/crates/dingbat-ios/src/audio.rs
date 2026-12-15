@@ -491,8 +491,9 @@ pub struct IosRing;
 pub static IOS_SINK: IosRing = IosRing;
 
 impl AudioSink for IosRing {
-    fn open(&self, format: SampleFormat, freq: isize, play: bool) {
+    fn open(&self, format: SampleFormat, freq: isize, play: bool) -> bool {
         dingbat_audio_open(format as i32, freq as i32, play as i32);
+        true
     }
     fn put_s16(&self, data: &[i16]) {
         dingbat_audio_put(Samples::S16(data));

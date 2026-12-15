@@ -45,12 +45,9 @@ pub fn audio_install() {
 }
 
 impl AudioSink for SdlAudio {
-    /// Replace the queue with a fresh one for this core; no sound if the
-    /// device would not open.
-    // PORT: Nim's `audio_open` returns false then (the APU or DS front end
-    // says so and stops owning audio); the trait's open returns nothing, so
-    // the core goes on with a queue that stays empty (`queued` 0).
-    fn open(&self, format: SampleFormat, freq: isize, play: bool) {
+    /// Replace the queue with a fresh one for this core; false (and no
+    /// sound) if the device would not open.
+    fn open(&self, format: SampleFormat, freq: isize, play: bool) -> bool {
         let mut s = stream();
         if !s.0.is_null() {
             // SAFETY: a stream this module opened, destroyed once.
@@ -69,13 +66,14 @@ impl AudioSink for SdlAudio {
         // SAFETY: a valid spec read during the call; no callback, so no user data.
         s.0 = unsafe { SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, None, null_mut()) };
         if s.0.is_null() {
-            return;
+            return false;
         }
         // A device stream opens paused
         if play {
             // SAFETY: the stream just opened.
             let _ = unsafe { SDL_ResumeAudioStreamDevice(s.0) };
         }
+        true
     }
 
     fn put_s16(&self, data: &[i16]) {
