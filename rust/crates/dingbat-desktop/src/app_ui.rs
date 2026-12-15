@@ -46,13 +46,16 @@ pub fn poll_battery_notice(app: &mut App) {
 
 /// A save state failed. Modal: it always follows a user action.
 pub fn render_state_notice(app: &mut App) {
+    if app.fault_text.len() > 0 {
+        return;
+    }
     render_notice("State##notice", &mut app.state_notice, &mut app.state_notice_hint);
 }
 
 /// A ROM that could not be loaded. After the other notices, never over one:
 /// two modals opened at the same level replace each other every frame.
 pub fn render_load_notice(app: &mut App) {
-    if app.state_notice.len() > 0 || app.cfg.notice.len() > 0 {
+    if app.fault_text.len() > 0 || app.state_notice.len() > 0 || app.cfg.notice.len() > 0 {
         return;
     }
     render_notice("Open ROM##notice", &mut app.load_notice, &mut app.load_notice_hint);
@@ -61,7 +64,7 @@ pub fn render_load_notice(app: &mut App) {
 /// The settings file was moved aside or could not be written (config.nim).
 /// Never over the state notice.
 pub fn render_config_notice(app: &mut App) {
-    if app.state_notice.len() > 0 {
+    if app.fault_text.len() > 0 || app.state_notice.len() > 0 {
         return;
     }
     let mut no_hint = String::new();
@@ -71,7 +74,7 @@ pub fn render_config_notice(app: &mut App) {
 /// The battery save can't be written (persist.nim BatteryNotice). Unbidden,
 /// so it waits for the other notices.
 pub fn render_battery_notice(app: &mut App) {
-    if app.state_notice.len() > 0 || app.cfg.notice.len() > 0 || app.load_notice.len() > 0 {
+    if app.fault_text.len() > 0 || app.state_notice.len() > 0 || app.cfg.notice.len() > 0 || app.load_notice.len() > 0 {
         return;
     }
     render_notice("Save file##battery", &mut app.battery.text, &mut app.battery.hint);
@@ -399,6 +402,7 @@ pub fn render_imgui(app: &mut App) {
         load_rom(app, &path, false);
     }
 
+    render_fault_notice(app);
     render_state_notice(app);
     render_config_notice(app);
     render_load_notice(app);

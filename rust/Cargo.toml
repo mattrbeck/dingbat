@@ -49,6 +49,12 @@ lto = "off"
 codegen-units = 1
 incremental = false
 
+# The desktop app as packaged: release, but a panic unwinds, so a core that
+# panics closes its game instead of the app (dingbat-desktop app_fault.rs).
+[profile.desktop]
+inherits = "release"
+panic = "unwind"
+
 [profile.test]
 opt-level = 1
 overflow-checks = false

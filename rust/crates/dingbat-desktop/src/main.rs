@@ -8,6 +8,7 @@
 //!   app_input.rs   1596-1925 Controllers, Input, FPS Title                D6
 //!   app_netlink.rs 1926-2125 Network link                                 D4
 //!   app_online.rs  2126-2360 Online link                                  D6
+//!   app_fault.rs   not in the Nim: a core that panics closes its game
 //!
 //! PORT: the Nim's `var app: AppState` and the module's other globals are
 //! one `App` (rust/DESKTOP_SPLIT.md rule 1); every proc takes
@@ -172,6 +173,7 @@ macro_rules! cheat_engine {
     };
 }
 
+mod app_fault;
 mod app_input;
 mod app_load;
 mod app_netlink;
@@ -179,6 +181,7 @@ mod app_online;
 mod app_render;
 mod app_ui;
 
+pub use app_fault::*;
 pub use app_input::*;
 pub use app_load::*;
 pub use app_netlink::*;
@@ -300,6 +303,11 @@ pub struct App {
     // Set when a ROM could not be loaded; render_load_notice draws it.
     pub load_notice: String,
     pub load_notice_hint: String,
+    // A core that panicked (app_fault.rs): its notice, and the game it ran
+    pub fault_title: String,
+    pub fault_text: String,
+    pub fault_hint: String,
+    pub fault_path: String,
     // This window's hold on its game's files: a second window fails to open it
     pub game_lock: GameLock,
     // Command-line BIOS choices: for this run only, never written to cfg
@@ -440,6 +448,10 @@ impl App {
             state_notice_hint: String::new(),
             load_notice: String::new(),
             load_notice_hint: String::new(),
+            fault_title: String::new(),
+            fault_text: String::new(),
+            fault_hint: String::new(),
+            fault_path: String::new(),
             game_lock: GameLock::default(),
             boot_overrides: BootOverrides::default(),
             battery: BatteryNotice::default(),
@@ -775,14 +787,15 @@ impl ConfigEditorHost for App {
 /// Off for --capture runs (CI), where nobody could close the box.
 static PANIC_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-/// A panic aborts the app (panic = "abort"). Say why in a box first: a
+/// A panic outside a core's work ends the app. Say why in a box first: a
 /// Windows build has no console, and a Mac app started from Finder none
-/// either.
+/// either. One in a core's work closes that game (app_fault.rs).
 fn install_panic_box() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let caught = note_caught_panic(info);
         prev(info);
-        if cfg!(feature = "gui_driver") || !PANIC_BOX.load(std::sync::atomic::Ordering::Relaxed) {
+        if caught || cfg!(feature = "gui_driver") || !PANIC_BOX.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         let mut msg = info.payload_as_str().unwrap_or("a panic").to_string();
@@ -926,6 +939,7 @@ fn main() {
     dingbat_desktop::sys::audio::audio_install();
     // PORT: the RTCs' local time zone, which the Nim cores read from std/times.
     dingbat_desktop::sys::host_time::host_time_install();
+    fault_install();
 
     if !pr::choose_backend() {
         println!("No Metal device: dingbat draws with Metal on macOS");
@@ -1332,113 +1346,120 @@ fn main() {
         // Frame advance bypasses audio pacing: exactly one frame
         let stepping = app.paused && app.pending_step;
         app.pending_step = false;
-        if app.rewinding && app.emu_kind != ekNone && app.netlink.is_none() && !online_on(app) {
-            // ~30 pops/s of 10-frame snapshots ≈ 5x realtime. A snapshot restores
-            // the framebuffer, so presenting shows the rewound frame.
-            let now_r = get_ticks();
-            if now_r - app.last_rewind_pop >= 33 {
-                app.last_rewind_pop = now_r;
-                // PORT: pop's raise is outside the Nim's try: it ends the program.
-                let snap = app.rewind.pop().unwrap_or_else(|e| panic!("{}", e));
-                if snap.len() > 0 {
-                    input_log_event(app, "rewind");
-                    let r: Result<(), String> = match app.emu_kind {
-                        ekGBA => (gba_emu!(app).unwrap()).apply_state_payload(&snap).map_err(|e| e.msg),
-                        ekGB => (gb_emu!(app).unwrap()).apply_state_payload(&snap).map_err(|e| e.msg),
-                        ekNDS => {
-                            if !nds_game::rewind_apply(app.nds.as_mut().unwrap(), &snap) {
-                                Err(last_state_error())
-                            } else {
-                                Ok(())
-                            }
-                        }
-                        ekNone => Ok(()),
-                    };
-                    match r {
-                        Ok(()) => emulated = true,
-                        Err(msg) => {
-                            println!("Rewind failed: {}", msg);
-                            app.rewinding = false;
-                        }
-                    }
-                }
-            }
-        } else if !app.paused || stepping {
-            frame_start = get_performance_counter();
-            match app.emu_kind {
-                ekGBA => {
-                    if gba_emu!(app).is_some() && (stepping || gba_frame_due!()) {
-                        if app.netlink.is_some() {
-                            // Parked on the peer, it returns after LINK_FRAME_BUDGET_MS so
-                            // input and drawing go on; the frame resumes next iteration.
-                            match app.netlink.as_mut().unwrap().step_frame_for(LINK_FRAME_BUDGET_MS) {
-                                Ok(e) => emulated = e,
-                                Err(e) => {
-                                    println!("NETLINK: link lost: {} — continuing single-player", e.msg);
-                                    teardown_netlink(app, &e.msg);
+        // The core's frame (or rewind step): a panic in it closes the game
+        let ran = caught(|| {
+            if app.rewinding && app.emu_kind != ekNone && app.netlink.is_none() && !online_on(app) {
+                // ~30 pops/s of 10-frame snapshots ≈ 5x realtime. A snapshot restores
+                // the framebuffer, so presenting shows the rewound frame.
+                let now_r = get_ticks();
+                if now_r - app.last_rewind_pop >= 33 {
+                    app.last_rewind_pop = now_r;
+                    // PORT: pop's raise is outside the Nim's try: it ends the program.
+                    let snap = app.rewind.pop().unwrap_or_else(|e| panic!("{}", e));
+                    if snap.len() > 0 {
+                        input_log_event(app, "rewind");
+                        let r: Result<(), String> = match app.emu_kind {
+                            ekGBA => (gba_emu!(app).unwrap()).apply_state_payload(&snap).map_err(|e| e.msg),
+                            ekGB => (gb_emu!(app).unwrap()).apply_state_payload(&snap).map_err(|e| e.msg),
+                            ekNDS => {
+                                if !nds_game::rewind_apply(app.nds.as_mut().unwrap(), &snap) {
+                                    Err(last_state_error())
+                                } else {
+                                    Ok(())
                                 }
                             }
-                        } else if online_on(app) {
-                            emulated = online_step(app);
-                        } else {
-                            input_log_frame_start(app);
-                            (gba_emu!(app).unwrap()).run_until_frame();
-                            emulated = true;
+                            ekNone => Ok(()),
+                        };
+                        match r {
+                            Ok(()) => emulated = true,
+                            Err(msg) => {
+                                println!("Rewind failed: {}", msg);
+                                app.rewinding = false;
+                            }
                         }
                     }
                 }
-                ekGB => {
-                    if gb_emu!(app).is_some() && (stepping || gb_frame_due!()) {
-                        if online_on(app) {
-                            emulated = online_step(app);
-                        } else {
-                            (gb_emu!(app).unwrap()).run_until_frame();
-                            emulated = true;
-                        }
-                    }
-                }
-                ekNDS => {
-                    if app.nds.is_some() && (stepping || nds_frame_due!()) {
-                        let (v, m, pc) = (app.cfg.volume, app.cfg.mute, app.cfg.pitch_correct_ff);
-                        nds_game::run_frame(app.nds.as_mut().unwrap(), v, m, pc);
-                        emulated = true;
-                    }
-                }
-                ekNone => {}
-            }
-            if emulated && is_paced!() {
-                trace_due = next_frame_due;
-                if trace_path.len() > 0 {
-                    trace_end = get_performance_counter();
-                }
-                scheduler_frame_ran!();
-            }
-            if emulated {
-                trace_frames += 1;
-            }
-            if emulated && app.emu_kind == ekGBA && gba_emu!(app).is_some() {
-                note_gba_frame(app);
-            }
-            if emulated && app.cfg.rewind && app.netlink.is_none() && !online_on(app) {
+            } else if !app.paused || stepping {
+                frame_start = get_performance_counter();
                 match app.emu_kind {
                     ekGBA => {
-                        let g = gba_emu!(app).unwrap();
-                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gba| g.state_payload(), None);
+                        if gba_emu!(app).is_some() && (stepping || gba_frame_due!()) {
+                            if app.netlink.is_some() {
+                                // Parked on the peer, it returns after LINK_FRAME_BUDGET_MS so
+                                // input and drawing go on; the frame resumes next iteration.
+                                match app.netlink.as_mut().unwrap().step_frame_for(LINK_FRAME_BUDGET_MS) {
+                                    Ok(e) => emulated = e,
+                                    Err(e) => {
+                                        println!("NETLINK: link lost: {} — continuing single-player", e.msg);
+                                        teardown_netlink(app, &e.msg);
+                                    }
+                                }
+                            } else if online_on(app) {
+                                emulated = online_step(app);
+                            } else {
+                                input_log_frame_start(app);
+                                (gba_emu!(app).unwrap()).run_until_frame();
+                                emulated = true;
+                            }
+                        }
                     }
                     ekGB => {
-                        let g = gb_emu!(app).unwrap();
-                        let _ = app.rewind.maybe_push(g, &mut |g: &mut Gb| g.state_payload(), None);
+                        if gb_emu!(app).is_some() && (stepping || gb_frame_due!()) {
+                            if online_on(app) {
+                                emulated = online_step(app);
+                            } else {
+                                (gb_emu!(app).unwrap()).run_until_frame();
+                                emulated = true;
+                            }
+                        }
                     }
                     ekNDS => {
-                        // A DS switched off has nothing to come back to
-                        if !nds_game::powered_off(app.nds.as_mut().unwrap()) {
-                            let n = app.nds.as_mut().unwrap();
-                            let _ = app.rewind.maybe_push(n, &mut |n: &mut NdsGame| nds_game::rewind_payload(n), None);
+                        if app.nds.is_some() && (stepping || nds_frame_due!()) {
+                            let (v, m, pc) = (app.cfg.volume, app.cfg.mute, app.cfg.pitch_correct_ff);
+                            nds_game::run_frame(app.nds.as_mut().unwrap(), v, m, pc);
+                            emulated = true;
                         }
                     }
                     ekNone => {}
                 }
+                if emulated && is_paced!() {
+                    trace_due = next_frame_due;
+                    if trace_path.len() > 0 {
+                        trace_end = get_performance_counter();
+                    }
+                    scheduler_frame_ran!();
+                }
+                if emulated {
+                    trace_frames += 1;
+                }
+                if emulated && app.emu_kind == ekGBA && gba_emu!(app).is_some() {
+                    note_gba_frame(app);
+                }
+                if emulated && app.cfg.rewind && app.netlink.is_none() && !online_on(app) {
+                    match app.emu_kind {
+                        ekGBA => {
+                            let g = gba_emu!(app).unwrap();
+                            let _ = app.rewind.maybe_push(g, &mut |g: &mut Gba| g.state_payload(), None);
+                        }
+                        ekGB => {
+                            let g = gb_emu!(app).unwrap();
+                            let _ = app.rewind.maybe_push(g, &mut |g: &mut Gb| g.state_payload(), None);
+                        }
+                        ekNDS => {
+                            // A DS switched off has nothing to come back to
+                            if !nds_game::powered_off(app.nds.as_mut().unwrap()) {
+                                let n = app.nds.as_mut().unwrap();
+                                let _ = app.rewind.maybe_push(n, &mut |n: &mut NdsGame| nds_game::rewind_payload(n), None);
+                            }
+                        }
+                        ekNone => {}
+                    }
+                }
             }
+        });
+        if let Err(note) = ran {
+            emulated = false;
+            core_fault(app, &note);
         }
         if lat_trials > 0 && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
             match lat_state {
@@ -1475,12 +1496,12 @@ fn main() {
             }
         }
         // Linked: the socket is read even while paused, and BYE ends the link.
-        service_netlink(app);
-        service_online(app);
+        guard_core(app, service_netlink);
+        guard_core(app, service_online);
         // States run at a frame boundary (a core parked mid-frame on the peer
         // keeps them pending)
         if (app.pending_save || app.pending_load) && app.emu_kind != ekNone && !link_mid_frame(app) {
-            process_pending_state(app);
+            guard_core(app, process_pending_state);
         }
         poll_battery_notice(app);
         if pacing_log && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
@@ -1519,7 +1540,7 @@ fn main() {
                 }
             }
         }
-        handle_input(app);
+        guard_core(app, handle_input);
         lat_poll_input!();
         update_rumble(app);
         update_link_auto(app);
@@ -1631,7 +1652,7 @@ fn main() {
             let wait = next_frame_due - u64::min(next_frame_due, get_performance_counter());
             if is_paced!() && !app.paused && wait > 0 && wait <= precise_wait {
                 delay_precise(wait * 1_000_000_000u64 / sched_freq);
-                handle_input(app);
+                guard_core(app, handle_input);
                 lat_poll_input!();
             } else {
                 delay(1);

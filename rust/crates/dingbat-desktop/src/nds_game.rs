@@ -15,7 +15,7 @@
 
 use crate::game_load::ROM_EXTS;
 use crate::game_load::nimos::{change_file_ext, extract_filename, file_exists, parent_dir, split_file};
-use dingbat_core::common::atomicfile::write_file_atomic;
+use dingbat_core::common::atomicfile::{write_file_atomic, write_save_file};
 #[cfg(not(feature = "test_harness"))]
 use dingbat_core::common::audio_out::{SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait};
 use dingbat_core::common::input::{DsInput, Input};
@@ -281,7 +281,7 @@ pub fn flush(g: &mut NdsGame) -> String {
     let mut result = String::new();
     g.frames_unsaved = 0;
     if g.core.cart.backup.dirty && g.core.cart.backup.data.len() > 0 {
-        match write_file_atomic(&g.save_path, &g.core.cart.backup.data, true) {
+        match write_save_file(&g.save_path, &g.core.cart.backup.data, true) {
             Ok(()) => {
                 g.core.cart.backup.dirty = false;
                 g.save_error = String::new();

@@ -117,8 +117,10 @@ shift count to the operand width, as Rust does. So:
   abort on one where Nim's `except Exception` would catch it. The iOS
   library is the exception: built `panic = "unwind"`, its exports catch a
   panic and fault the core as Nim does (`crates/dingbat-ios/src/api.rs`,
-  "PORT: faults"). The desktop and the CLI still abort; the web page
-  handles a dead core itself.
+  "PORT: faults"). So is the desktop app built with the `desktop` profile
+  (`panic = "unwind"`): a panic in a core's work closes that game with a
+  notice (`crates/dingbat-desktop/src/app_fault.rs`). The CLI still aborts;
+  the web page handles a dead core itself.
 - `echo`/`stderr.writeLine` diagnostics in the core -> `echo!` (nim.rs: stderr,
   never panics, as Nim's `echo` never raises); `eprintln!` in tools and tests.
 
