@@ -643,13 +643,8 @@ knob!(LCD_ON_LINE0_TRIM: i32 = 0);
 knob!(LCD_ON_LINE1_TRIM: i32 = 0);
 pub const LCD_ON_TRIM_ANY: bool = LCD_ON_LINE0_TRIM != 0 || LCD_ON_LINE1_TRIM != 0;
 
+// Evidence for these four at fifo_arm_scx and fifo_scx_store_stall (fifo_ppu.rs).
 knob!(SCX_FINE_LATCH_LIVE: bool = true);
-// gambatte `scx_during_m3/scx_0360c0` and `scx_0761c0`.
 knob!(SCX_LIVE_BORROW_LATCHED: bool = true);
-// The discard is a three-bit slot counter compared each dot with the live
-// `SCX & 7`; a slot-7 miss wraps into a whole further pass ("SCX banging").
-// gambatte `scx_m3_extend`'s `_ds` pair.
 knob!(SCX_FINE_LATCH_WRAP: i32 = 8);
-// gambatte `scx_m3_extend`: mode 3 is longer after a store lowering `SCX & 7`,
-// and its `_ds` member prices one at 8 dots.
 knob!(SCX_STORE_STALL_DOTS: i32 = 0);
