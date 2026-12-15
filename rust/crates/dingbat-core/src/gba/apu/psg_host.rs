@@ -18,6 +18,8 @@ impl PsgHost for Gba {
     fn psg_now(&mut self) -> CycleCount {
         self.scheduler.cycles
     }
+    // The GB's absolute rates on a 4x faster clock: GBATEK gives channel 3 as
+    // 2097152/(2048-n) Hz on both machines.
     #[inline(always)]
     fn psg_shl(&mut self) -> u8 {
         2
@@ -42,6 +44,7 @@ impl PsgHost for Gba {
     fn psg_q_reload_halftick(&mut self) -> bool {
         false
     }
+    // One 1 MHz APU tick: 4 cycles of the GB's clock, 16 of the GBA's.
     #[inline(always)]
     fn psg_tick(&mut self) -> CycleCount {
         16 as CycleCount
@@ -54,6 +57,9 @@ impl PsgHost for Gba {
     fn psg_trigger_deadline(&mut self, period: CycleCount, extra_ticks: isize) -> CycleCount {
         psg_trigger_deadline(self, period, extra_ticks)
     }
+    // Channel 4's 512 kHz divisor grid restarts with the other dividers at a
+    // master-on (s0_anchor, mod 32), as GbApu.noise_phase at the GB's APU
+    // power-on. Its phase is assumed, as psg_edge's.
     #[inline(always)]
     fn psg_noise_phase(&mut self) -> CycleCount {
         self.apu.channel1.s0_anchor as CycleCount
@@ -101,6 +107,12 @@ impl PsgApu for APU {
 
 pub const GBA_NO_STEP: CycleCount = PSG_NO_STEP;
 
+// Cycles after a SOUNDCNT_X master-on in which an NRx4 length enable is
+// clocked as in a length period's first half whatever the sequencer says. AGB
+// SP: payloads/fsfirst.s triggers ch2 with counter 1 four cycles after
+// master-on and at every 512 Hz phase the extra clock takes it to 0 (the
+// trigger reloads 63); payloads/fsgap.s at 8..39 cycles after follows the
+// 512 Hz tap in every cell. So 4 < window <= 8.
 knob!(PSG_POWER_ON_WINDOW: isize = 8);
 
 impl Gba {
@@ -112,11 +124,38 @@ impl Gba {
     }
 }
 
+// After a master-on the 512 Hz edges fall this far past the restarted
+// dividers' 16-cycle grid (s0_anchor). AGB SP, payloads/s0time.s's
+// step-synced half: 4 is a single peak (127 of 160 cells).
 pub const PSG_SEQ_GRID: isize = 4;
+// scheduler.cycles mod 4 of the PSG's 4 MHz edges: the system clock over four,
+// free-running, so fixed against the video frame (a multiple of 16 cycles).
 pub const PSG_S0_APU_PHASE: u32 = 2u32;
 
+// The shift-0 check after a trigger with a non-zero shift on its own measured
+// timing (ch1_s0_kill_at's third case); off, the fast timing.
 knob!(PSG_S0_AFTER_SHIFT: bool = true);
 
+/// When a trigger written at cycle t that failed the shift-0 check stops the
+/// channel, or GBA_NO_STEP when the check never sees it. AGB SP, SOUNDCNT_X
+/// read 3 cycles apart after the trigger at 16 phases:
+/// - slow (s0_slow: no sweep calculation since a master-on and no 512 Hz step
+///   while the CPU was halted, tick_frame_sequencer): taken on the next edge of
+///   the 2 MHz divider the master-on restarted on 4 MHz edge `anchor` (mod 16),
+///   a write ON that edge is missed and the note lives; the stop comes on the
+///   next of two edges 4 cycles apart in each 16 of the 1 MHz divider, 2 to 12
+///   cycles after the write. payloads/s0trig.s, s0time.s, s0long.s; s0write.s's
+///   SOUNDCNT_X / _H / _L writes leave it slow.
+/// - otherwise (s0trig.s bit 14, a halt spanning a step): the first 4 MHz edge
+///   at least 3 cycles after the write.
+/// - after a trigger with a non-zero shift (s0_after_shift, not slow): by the
+///   write's 16-cycle phase u from `anchor`, moved by 10 when that earlier
+///   trigger fell at phase 2..5. u = 2..8: stopped before the first read 2
+///   cycles on; 9..11: on cycle 14; 12, 13: missed; 14..1: on cycle 26.
+///   payloads/stphase{,2,3,4}.s and dbsuite sweeptrig.s, every cell
+///   single-valued; the earlier trigger's phase is known only for f = 1400 (an
+///   overflow at the trigger).
+/// All three are fits to those cells, not a derived circuit.
 pub fn ch1_s0_kill_at(t: CycleCount, slow: bool, anchor: u8, after: u8) -> CycleCount {
     if !slow && after != 0 && PSG_S0_AFTER_SHIFT {
         let mut u = ((t - anchor as CycleCount) as u32) & 15;
@@ -152,17 +191,27 @@ pub fn ch1_s0_kill_at(t: CycleCount, slow: bool, anchor: u8, after: u8) -> Cycle
     result
 }
 
+/// The first 1 MHz edge at or after now. A master-on restarts the dividers on
+/// 4 MHz edge `s0_anchor` (mod 16), as GbApu.tick_phase restarts at the GB's
+/// APU power-on. Where in the 16 cycles they fall is assumed: nothing the CPU
+/// reads on the GBA shows a trigger's start-up.
 pub fn psg_edge(gba: &mut Gba) -> CycleCount {
     let now = gba.scheduler.cycles;
     let past = (now + 16 - gba.apu.channel1.s0_anchor as CycleCount) & 15;
     if past == 0 { now } else { now + (16 - past) }
 }
 
+/// A square channel's first duty step: the next 1 MHz edge, then a period plus
+/// the start-up delay, 2 ticks from off, 1 on a restart (gb_trigger_deadline
+/// without CGB double speed's snaps).
 pub fn psg_trigger_deadline(gba: &mut Gba, period: CycleCount, extra_ticks: isize) -> CycleCount {
     psg_edge(gba) + period + (extra_ticks as CycleCount) * gba.psg_tick()
 }
 
+// frame_sequencer_stage while a master-on's skipped 512 Hz edge is pending
+// (the DMG power-on rule, GbApu.div_skip): that edge makes no step.
 pub const PSG_SEQ_SKIP: isize = 8;
+// frame_sequencer_stage after a master-on with no edge to skip.
 pub const PSG_SEQ_FIRST: isize = 9;
 
 pub fn psg_fs_next_edge_in(gba: &mut Gba) -> isize {
@@ -199,7 +248,8 @@ pub const RANGE_CH4_HIGH: u32 = 0x7Fu32;
 pub const WAVE_RAM_LOW: u32 = 0x90u32;
 pub const WAVE_RAM_HIGH: u32 = 0x9Fu32;
 
-// Index with `(address - 0x60)`.
+// SOUND1CNT_L .. SOUND4CNT_H byte to NR number (GBATEK "Sound Channel 1..4"),
+// -1 for an unused byte. Index with `(address - 0x60)`.
 #[allow(clippy::eq_op)] // rows written as `address - 0x60`, the first included
 pub const GBA_PSG_NR: [i8; 0x7F - 0x60 + 1] = {
     let mut t = [0i8; 0x7F - 0x60 + 1];
@@ -263,6 +313,8 @@ impl PsgSquare {
 }
 
 impl PsgWave {
+    /// SOUND3CNT_H bits 13-14 select mute / 100% / 50% / 25% and bit 15
+    /// overrides them with 75% (GBATEK); full scale +-128 divides exactly.
     pub fn ch3_get_amplitude(&self) -> i16 {
         if !(self.enabled && self.dac_enabled) {
             return 0i16;
