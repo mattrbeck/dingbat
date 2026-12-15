@@ -214,6 +214,13 @@ impl Gba {
         false
     }
 
+    /// FIFO_DMA_WINDOW (apu/dma_channels.rs). The refill request takes the bus
+    /// a cycle before this event (FIFO_DMA_REQUEST_DELAY counts to the first
+    /// cycle the CPU can lose): an access begun before that cycle holds the
+    /// burst off to its end, and an internal cycle on it runs under the burst;
+    /// an access begun on it or on this one waits the whole burst. AGB SP,
+    /// dbsuite fifodma: EWRAM loads one cycle apart cost the burst less their
+    /// internal cycle when holding it off, the whole burst when begun on it.
     pub fn defer_fifo_request(&mut self, kind: EventType) -> bool {
         if DMA_ACCESS_WINDOW {
             let now = self.scheduler.cycles;
@@ -309,6 +316,13 @@ impl Gba {
     }
 
     /// Nim `template wl_mark()` inside the dispatch closure.
+    /// WL_QUIET_EVENTS: PPU line events, APU clocks, the interrupt controller,
+    /// timers and IRQ windows write no memory (a video-capture DMA marks
+    /// itself; the MP2K render only reads; a FIFO refill is its own event).
+    /// Every other arm calls this, as does whatever opens or closes an access
+    /// window or raises an IF bit, in place: Duke Nukem Advance (U) [f_5]'s
+    /// timer overflows open the FIFO window and drew a different frame 251
+    /// otherwise. Testing per dispatch instead costs Golden Sun 0.3%.
     #[inline(always)]
     fn wl_mark(&mut self) {
         if WL_QUIET_EVENTS {
@@ -602,7 +616,10 @@ impl Gba {
             } else if self.timer.tmcnt[i].enable() && !self.timer.tmcnt[i].cascade() {
                 // Anchor predates the base: fold the ticks over (anchor, base] into the
                 // counter and anchor on cycle 0, in the same prescaler period (base is
-                // a multiple of 1024).
+                // a multiple of 1024). No overflow can hide there: its event would
+                // have re-anchored. The anchor must not land after the rebased
+                // clock, or an early read takes the "not started yet" path and
+                // answers the reload (payloads/envrestart.s waits on TM2).
                 let period = TIMER_PERIODS[self.timer.tmcnt[i].frequency() as usize] as CycleCount;
                 let k = base / period - self.timer.cycle_enabled[i] / period;
                 self.timer.cycle_enabled[i] = 0;
