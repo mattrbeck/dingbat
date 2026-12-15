@@ -105,6 +105,10 @@ impl Gb {
 
     #[inline]
     pub fn cpu_pop16(&mut self) -> u16 {
+        // Two OAM-bug M-cycles, one per read. Pan Docs' "one read, one glitched
+        // write, and another read": the glitched write shares the first read's
+        // M-cycle. SP + 1 wraps from $FFFF to $0000 (gambatte
+        // oamdma_src*_busypopFFFF).
         let lo = self.mem_read_data(self.cpu.sp);
         let hi_addr = self.cpu.sp + 1u16;
         let hi = self.mem_read_data(hi_addr);
@@ -287,7 +291,8 @@ impl Gb {
         4
     }
 
-    // 0x10 STOP
+    // 0x10 STOP: one or two bytes; stop_instr decides which (Pan Docs' STOP
+    // chart). When it returns false the byte after $10 runs as its own opcode.
     pub fn op_10(&mut self) -> u32 {
         self.cpu.cpu_inc_pc();
         if self.stop_instr() {
@@ -762,6 +767,12 @@ impl Gb {
         self.cpu.set_b(v);
         #[cfg(feature = "test_harness")]
         {
+            // mooneye breakpoint: LD B,B with Fibonacci in BCDEHL = pass, $42 in
+            // all six = fail. Only those two end the run (blargg runs LD B,B
+            // mid-test). A mooneye ASSERTION failure matches neither and shows as
+            // a TIMEOUT; read it with --mode screenshot. `bb_breakpoint` (opt-in,
+            // because of blargg): suites (AGE) where LD B,B runs once, at the end,
+            // so anything else is a failure.
             if self.test_output.is_some() {
                 if self.cpu.b() == 3
                     && self.cpu.c() == 5
@@ -2200,6 +2211,9 @@ impl Gb {
         self.cpu.cpu_inc_pc();
         #[cfg(feature = "test_harness")]
         {
+            // mooneye-wilbertpol's breakpoint is $ED: Fibonacci = pass, anything
+            // else = fail (only a breakpoint reaches a lock-up opcode). Opt-in
+            // (dingbat_test --ed-breakpoint).
             if self.test_output.is_some() && self.test_output.as_ref().unwrap().ed_breakpoint {
                 if self.cpu.b() == 3
                     && self.cpu.c() == 5
