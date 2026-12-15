@@ -93,7 +93,7 @@ const pair = async ({ before } = {}) => {
 
 const linked = (p) => p.page.evaluate(() => !!net?.started && rollbackMode);
 const netLog = (p) => p.page.evaluate(() =>
-  [...document.querySelectorAll("#log-entries p")].map((e) => e.textContent).filter((t) => t.includes("netplay")));
+  logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).filter((t) => t.includes("netplay")));
 const toasts = (p) => p.page.evaluate(() => window.__toasts);
 const cardTitle = (p) => p.page.evaluate(() =>
   document.getElementById("net-away").hidden ? "" : document.getElementById("net-away-title").textContent);
@@ -359,8 +359,8 @@ test("a page killed mid-session leaves its goodbye at the tab's next load",
   assert.ok((await toasts(b)).some((t) => t.startsWith("Your friend disconnected")), (await toasts(b)).join(" | "));
   assert.ok((await netLog(b)).some((t) => t.includes("redial: the friend left")),
     "by the goodbye note, while redialing: " + (await netLog(b)).slice(-4).join(" | "));
-  assert.ok(await a.page.evaluate(() => [...document.querySelectorAll("#log-entries p")]
-    .some((e) => e.textContent.includes("the last session here never ended"))), "A's new page left the goodbye");
+  assert.ok(await a.page.evaluate(() => logLines
+    .some((l) => l.text.includes("the last session here never ended"))), "A's new page left the goodbye");
   assert.equal(await a.page.evaluate(() => sessionStorage.getItem("dingbat-link-live")), null);
   await done();
 });

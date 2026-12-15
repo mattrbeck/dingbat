@@ -131,7 +131,7 @@ const setHidden = ({ page }, hidden, announce = true) => page.evaluate(([h, ann]
 }, [hidden, announce]);
 
 const netLog = (p) => p.page.evaluate(() =>
-  [...document.querySelectorAll("#log-entries p")].map((e) => e.textContent).filter((t) => t.includes("netplay")));
+  logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).filter((t) => t.includes("netplay")));
 // Every toast mounted since the page loaded (a toast lasts 2.2 s).
 const watchToasts = ({ page }) => page.evaluate(() => {
   window.__toasts = [];

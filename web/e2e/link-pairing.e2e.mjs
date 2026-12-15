@@ -82,7 +82,7 @@ const connect = async ({ page }, code) => {
 const linked = (p) => p.page.evaluate(() => !!net?.started);
 const status = (p) => p.page.evaluate(() => document.getElementById("net-status").textContent);
 const log = (p) => p.page.evaluate(() =>
-  [...document.querySelectorAll("#log-entries p")].map((e) => e.textContent).filter((t) => t.includes("netplay")));
+  logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).filter((t) => t.includes("netplay")));
 
 test("two players on one code link through the server", { skip, timeout: 120000 }, async () => {
   web ??= await serveWeb();

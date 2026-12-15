@@ -96,8 +96,8 @@ class Player {
     this.loads = (this.loads || 0) + 1;
     await this.page.waitForFunction((loads) => document.body.classList.contains("running") &&
       !document.body.classList.contains("home-flying") && !paused &&
-      [...document.querySelectorAll("#log-entries p")]
-        .filter((p) => p.textContent.includes("bench (load)")).length >= loads,
+      logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`))
+        .filter((t) => t.includes("bench (load)")).length >= loads,
       this.loads, { timeout: 30000 });
   }
   // A button held for exactly `frames` emulated frames, let go on the last.
@@ -200,7 +200,7 @@ class Player {
     if (this.diag) {
       this.diag.boot = await this.page.evaluate(async () => ({
         crashes: await dbGet("crashes"), playing: await dbGet("playing"),
-        log: [...document.querySelectorAll("#log-entries p")].map((p) => p.textContent)
+        log: logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`))
           .filter((t) => /unexpectedly|took in|checkpoint/.test(t)),
       })).catch((e) => String(e));
     }

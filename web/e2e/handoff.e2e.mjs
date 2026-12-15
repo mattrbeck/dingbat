@@ -184,7 +184,7 @@ for (const [kindA, kindB] of PAIRS) {
             paused, played: playedThisVisit, heroName, heroHidden: heroCard.hidden,
             heroGen, homeRenderGen, heroDrawnFor, body: document.body.className,
             toasts: window.__toastLog,
-            log: [...document.querySelectorAll("#log-entries p")].slice(-12).map((p) => p.textContent),
+            log: logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).slice(-12),
           })));
       }
       const h = await hero(a);

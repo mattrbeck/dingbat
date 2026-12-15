@@ -115,8 +115,7 @@ const link = async (name, rom, busy = BUSY) => {
     netlink: () => s.appLog().split("\n").filter((l) => l.includes("netlink: ")).map((l) => l.replace(/^.*netlink: /, "")),
     toastsApp: () => s.appLog().split("\n").filter((l) => l.includes("] toast: ")).map((l) => l.replace(/^.*\] toast: /, "")),
     linked: () => page.evaluate(() => !!net?.started && rollbackMode),
-    webLog: () => page.evaluate(() => [...document.querySelectorAll("#log-entries p")]
-      .map((e) => e.textContent).filter((t) => t.includes("netplay"))),
+    webLog: () => page.evaluate(() => logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).filter((t) => t.includes("netplay"))),
     toasts: () => page.evaluate(() => window.__toasts),
     card: () => page.evaluate(() => !document.getElementById("net-away").hidden),
     shot: (n) => trySimctl("io", UDID, "screenshot", join(SHOTS, `link-away-${name}-${n}.png`)),

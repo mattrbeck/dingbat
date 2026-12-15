@@ -103,7 +103,7 @@ const bootState = (page) => page.evaluate(async () => ({
   controlled: !!navigator.serviceWorker?.controller,
   workers: swRegistration ? ["installing", "waiting", "active"].map((k) => k + " " + swRegistration[k]?.state)
     : "no registration",
-  log: [...document.querySelectorAll("#log-entries p")].slice(-4).map((e) => e.textContent),
+  log: logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).slice(-4),
 })).catch((e) => "page: " + e.message);
 const bootedOrSays = (waiting, page) => waiting.catch(async (e) => {
   throw new Error("never booted: " + JSON.stringify(await bootState(page)), { cause: e });

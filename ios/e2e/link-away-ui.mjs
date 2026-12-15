@@ -134,7 +134,7 @@ try {
     });
     await sleep(1000);
     const toasts = await page.evaluate(() => window.__toasts);
-    const log = await page.evaluate(() => [...document.querySelectorAll("#log-entries p")].map((e) => e.textContent).filter((t) => t.includes("netplay")));
+    const log = await page.evaluate(() => logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).filter((t) => t.includes("netplay")));
     console.log("browser log: " + log.slice(-3).join(" | "));
     console.log("browser toasts: " + toasts.join(" | "));
     if (!toasts.some((t) => t.startsWith("Your friend disconnected while you were away"))) { ok = false; console.log("MISSING the away toast"); }

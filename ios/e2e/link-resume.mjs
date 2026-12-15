@@ -143,8 +143,7 @@ const link = async (name, { webFirst = false, appArgs = [] } = {}) => {
     netlink: () => appLog().split("\n").filter((l) => l.includes("netlink: ")).map((l) => l.replace(/^.*netlink: /, "")),
     netlinkRaw: () => appLog().split("\n"),
     toastsApp: () => appLog().split("\n").filter((l) => l.includes("] toast: ")).map((l) => l.replace(/^.*\] toast: /, "")),
-    webLog: () => page.evaluate(() => [...document.querySelectorAll("#log-entries p")]
-      .map((e) => e.textContent).filter((t) => t.includes("netplay")).map((t) => t.replace(/^\[[^\]]*\] netplay: /, ""))),
+    webLog: () => page.evaluate(() => logLines.flatMap((l) => Array(l.n).fill(`[${l.last}] ${l.text}`)).filter((t) => t.includes("netplay")).map((t) => t.replace(/^\[[^\]]*\] netplay: /, ""))),
     toasts: () => page.evaluate(() => window.__toasts),
     // The app logs each change of its pause state ("game: paused/running").
     appPaused: () => s.netlinkRaw().filter((l) => l.includes("game: ")).map((l) => l.replace(/^.*game: /, "")).at(-1) === "paused",
