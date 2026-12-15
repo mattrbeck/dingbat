@@ -1,16 +1,27 @@
-//! Port of src/dingbat/nds/io/rtc.nim: the ARM7's S-3511 real-time clock.
+//! ARM7 RTC port 0x4000138: a Seiko S-35180 bit-banged through three GPIO
+//! lines (GBATEK "DS Real-Time Clock"): bit 0 data, bit 1 /SCK, bit 2 CS,
+//! bits 4-6 their directions (1 = the CPU drives the line). A transfer starts
+//! on CS rising; bytes go LSB first. The first byte is `0110 ccc r` (fixed
+//! code 6, register, 7 = read). Software that sends MSB first (the Seiko
+//! datasheet's order) numbers the registers bit-reversed; the fixed code reads
+//! the same either way. Calendar arithmetic is shared with the GBA cart RTC
+//! (same family; the DS hour register keeps AM/PM in bit 6). Interrupts, RCNT
+//! and the clock-adjust rate: docs/nds/peripherals.md, "RTC interrupts and
+//! RCNT". DSi extended commands are not modelled.
 
 use crate::gba::rtc_calendar::*;
 use crate::nds::*;
 
 pub const TICK_HZ: i64 = 32768i64;
 pub const MINUTE_TICKS: i64 = 60 * TICK_HZ;
+// Minute-periodical 2 holds /INT low 7.81 ms.
 pub const PULSE_TICKS: i64 = 256;
 pub const STAT1_RESET: u8 = 0x01u8;
 pub const STAT1_24H: u8 = 0x02u8;
 pub const STAT1_RW: u8 = 0x0Eu8;
 pub const STAT1_INT1: u8 = 0x10u8;
 pub const STAT1_INT2: u8 = 0x20u8;
+// INT flags, power-low, power-off.
 pub const STAT1_READ_CLEARS: u8 = 0xF0u8;
 pub const STAT2_INT2AE: u8 = 0x40u8;
 
@@ -40,6 +51,9 @@ impl Rtc {
         if self.fixed { self.fixed_start + cycles_to_ticks(self.clock_cycles(sched)) } else { host_ticks() }
     }
 
+    /// Clock-adjust rate (datasheet "Function of Clock Correction", Tables
+    /// 14/15): one step is one tick per 10 s (bit 7: 30 s). The chip corrects
+    /// in jumps every 20 s (60 s); spread evenly here.
     pub fn correction(&self, elapsed: i64) -> i64 {
         let n = (self.adjust & 0x7F) as i64;
         if n == 0 {
@@ -79,6 +93,7 @@ pub fn param_bytes(cmd: isize, stat2: u8) -> isize {
         0 | 4 | 3 | 7 => 1,
         2 => 7,
         6 | 5 => 3,
+        // INT1: alarm while stat2 bit 2 is set (GBATEK), else frequency.
         1 if (stat2 & 0x04) != 0 => 3,
         _ => 1,
     }
@@ -102,6 +117,7 @@ impl Rtc {
 
     // --- /INT and SI ------------------------------------------------------------
 
+    /// Status 2 bits 0-3 = INT1FE, INT1ME, INT1AE, 32kE (datasheet Table 11).
     pub fn int1_mode(&self) -> IntMode {
         let m = self.stat2 & 0x0F;
         if (m & 8) != 0 {
@@ -132,6 +148,8 @@ impl Rtc {
         true
     }
 
+    /// The seconds counter wrapped to 00: alarms compare, and the per-minute
+    /// modes start, at minute-carry processing (datasheet).
     pub fn minute_carry(&mut self, t: i64) {
         let mode = self.int1_mode();
         if mode == IntMode::MinuteEdge || mode == IntMode::MinuteSteady1 || mode == IntMode::MinuteSteady2 {
@@ -154,6 +172,8 @@ impl Rtc {
         let mut result = self.int2_latch;
         match self.int1_mode() {
             IntMode::None => {}
+            // Each k Hz wave is low for the first half of its period, aligned to
+            // the seconds counter (datasheet Figures 19/20).
             IntMode::Freq => {
                 let f = t % TICK_HZ;
                 let sel = self.alarm1[2] & 0x1F;
@@ -189,6 +209,8 @@ impl Rtc {
         (self.rcnt & 0xC000) == 0x8000
     }
 
+    /// Open-drain /INT against SI's pull-up, ANDed with the CPU's drive when
+    /// RCNT makes SI an output (GBATEK: RCNT=8144h works as a pull-up).
     pub fn si_level(&self, int_low: bool) -> bool {
         let mut result = !int_low;
         if self.gp_mode() && (self.rcnt & 0x40) != 0 {
@@ -197,6 +219,8 @@ impl Rtc {
         result
     }
 
+    /// Only a falling SI raises IF.7: turning RCNT.8 on while SI is already
+    /// low is not an edge (GBATEK "DS Real-Time Clock", Interrupt).
     pub fn si_edge(&mut self, irq: &mut IrqCtl, high: bool) {
         if self.si_high && !high && self.gp_mode() && (self.rcnt & 0x100) != 0 {
             irq.raise_irq(IrqSource::Serial);
@@ -220,6 +244,8 @@ impl Rtc {
         self.gp_mode() && (self.rcnt & 0x100) != 0
     }
 
+    /// Ticks become master cycles at the nominal rate; the event re-reads the
+    /// clock, so drift or a host clock only re-polls.
     pub fn schedule_next(&mut self, sched: &mut NdsScheduler) {
         self.next_due = i64::MAX;
         let t = self.last_ticks;
@@ -234,6 +260,7 @@ impl Rtc {
             next = (t / MINUTE_TICKS + 1) * MINUTE_TICKS;
         }
         match mode {
+            // Every selected wave changes on a multiple of 1/32 s.
             IntMode::Freq => {
                 if (self.alarm1[2] & 0x1F) != 0 {
                     next = core::cmp::min(next, (t / 1024 + 1) * 1024);
@@ -273,6 +300,8 @@ impl Rtc {
         self.schedule_next(sched);
     }
 
+    /// General-purpose mode: an input line other than SI reads its pull-up
+    /// (GBATEK "SIO General-Purpose Mode"; pull-ups Assumed).
     pub fn read_rcnt(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) -> u16 {
         self.update(sched, irq);
         let mut result = self.rcnt;
@@ -326,6 +355,7 @@ impl Rtc {
                         self.buf[i] = self.alarm1[i];
                     }
                 } else {
+                    // The frequency register is alarm 1's minute byte.
                     self.buf[0] = self.alarm1[2];
                 }
             }
@@ -339,6 +369,8 @@ impl Rtc {
         }
     }
 
+    /// Datasheet "Register Status After Initialization": all 00h, 2000-01-01
+    /// 00:00:00; status 1 keeps the bits written with the reset.
     pub fn reset_chip(&mut self, sched: &mut NdsScheduler) {
         self.stat1 = 0;
         self.stat2 = 0;
@@ -355,6 +387,7 @@ impl Rtc {
         self.last_ticks = self.now_ticks(sched);
     }
 
+    /// The sub-second divider restarts at the write (Assumed).
     pub fn set_datetime(&mut self, sched: &mut NdsScheduler, date: bool) {
         let secs = self.now_seconds(sched);
         let cur = from_calendar_seconds(secs);
@@ -392,6 +425,8 @@ impl Rtc {
             4 => {
                 let old_mode = self.int1_mode();
                 self.stat2 = self.buf[0];
+                // Leaving alarm / edge mode is what releases the pin
+                // (datasheet: "set 0 in INT1AE / INT1ME").
                 if self.int1_mode() != old_mode {
                     self.int1_latch = false;
                     self.minute_started = false;
