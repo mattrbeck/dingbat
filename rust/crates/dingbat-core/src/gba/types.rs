@@ -491,6 +491,8 @@ pub enum StorageKind {
 #[derive(Clone, Default)]
 pub struct PendingStorage {
     pub sram_reads: isize,
+    // Where the EEPROM window starts: 0DFFFF00h on a ROM over 16 MB, whose lower
+    // 0x0D addresses are ROM (GBATEK "GBA Cart Backup EEPROM").
     pub eeprom_floor: u32,
 }
 
@@ -606,7 +608,10 @@ pub struct Keypad {
 #[derive(Clone, Default)]
 pub struct MMIO {
     pub waitcnt: WAITCNT,
+    // Boot value 1 at ROM entry (gbaedge IDENT page).
     pub postflg: u8,
+    // 0x04000800, mirrored every 64K: EWRAM wait, board WRAM enable (bit 5) and
+    // swap (bit 0) are live (update_waitcnt). Reset 0x0D000020 (gbaedge IDENT).
     pub memctrl: u32,
 }
 
@@ -699,6 +704,9 @@ pub struct DMA {
     pub dst: [u32; 4],
     pub dmacnt_l: [u16; 4],
     pub dmacnt_h: [DMACNT; 4],
+    // Internal word count, loaded from dmacnt_l on enable and at each repeat
+    // (GBATEK "DMA Transfer Channels"): a DMACNT_L write after enabling takes
+    // effect from the next repeat (mGBA suite Misc "DMA count latching").
     pub count: [u16; 4],
     pub latch: [u32; 4],
     pub fifo_xfer_cycle: [i64; 4],
@@ -714,6 +722,9 @@ pub struct DMA {
     pub irq_after_burst: bool,
     pub irq_was_set: bool,
     pub current_priority: usize,
+    // DMA3 video-capture frame latch: set at line 2, cleared with the enable at
+    // line 162; a channel armed mid-frame waits for the next line 2 (gbaedge
+    // CAPDMA).
     pub video_active: bool,
 }
 
@@ -754,11 +765,18 @@ pub struct GPIO {
     pub direction: u8,
     pub allow_reads: bool,
     pub rtc: RTC,
+    // Z-axis gyro (WarioWare: Twisted!, RZW*): a serial ADC on the RTC pins,
+    // never with an RTC (GBATEK "GBA Cart Gyro Sensor"): 4 zeros + 12-bit sample,
+    // MSB out per falling clock edge. gyro_z: live input (-1..1, CW positive).
     pub gyro_present: bool,
     pub gyro_z: f64,
     pub gyro_sample: u16,
     pub gyro_clock: bool,
     pub gyro_out: u8,
+    // Solar sensor (Boktai 1/2, Shin Bokura no Taiyou; GBATEK "GBA Cart Solar
+    // Sensor"), on the RTC's port: bit 0 clocks a counter, bit 1 resets it, bit 3
+    // reads 1 once it reaches the light level. solar_level: 0xE8 dark, smaller
+    // brighter (~0x50 direct sun).
     pub solar_present: bool,
     pub solar_level: u8,
     pub solar_counter: u8,
@@ -794,12 +812,17 @@ pub struct Bus {
     pub stub_bios: bool,
     pub snd_wbase: u32,
     pub snd_wlen: u32,
+    // True only during a real byte store (strb / DMA byte): wider IO writes
+    // decompose into byte writes, and some registers treat real byte stores
+    // differently (gbaedge IOBYTE/DMAEDGE).
     pub byte_io_write: bool,
     pub wram_board: Ram<0x40000>,
     pub wram_chip: Ram<0x08000>,
     pub ewram_off: bool,
     pub ew_mask: u32,
     pub gpio: GPIO,
+    // Tilt sensor (Yoshi's Universal Gravitation, Koro Koro Puzzle): byte
+    // registers at 0x0E008000-0x0E008500 (GBATEK "GBA Cart Tilt Sensor").
     pub tilt_present: bool,
     pub tilt_armed: bool,
     pub tilt_x: u16,
@@ -869,6 +892,13 @@ pub struct Bus {
     pub dma_end_at: CycleCount,
     pub dma_held: isize,
     pub dma_stall_total: i64,
+    // Open-bus latch left by DMA: the last word moved stays on the data bus
+    // until the CPU's next access, so only the first access after the burst can
+    // read it unmapped. AGB SP, gbaedge DMAOPENBUS and HDMAPHASE
+    // (docs/dev/hwprobe-results-agb.md); mGBA suite Misc "DMA Prefetch Read".
+    // Games: Hello Kitty Collection: Miracle Fashion Maker's boot (a sound-FIFO
+    // DMA's final zero), Famicom Mini Metroid (a ROM table walk stops only on an
+    // H-blank DMA's word).
     pub dma_open_bus: u32,
     pub sd_tw_active: bool,
     pub sd_tw_start: CycleCount,
@@ -896,6 +926,10 @@ pub struct Bus {
     pub iwram_latch: u32,
     pub dma_request_at: CycleCount,
     pub dma_has_run: bool,
+    // Unused. An AGB SP returns a half-DMA, half-opcode word two NOPs after a
+    // burst (payloads/obuswint.s; docs/dev/playtest-bugs.md §13); only open bus
+    // as a real 32-bit register, halves driven independently by opcode fetches
+    // and DMA words, gives it.
     pub obus_latch: u32,
     pub obus_half_at: [CycleCount; 2],
     pub obus_prev_at: CycleCount,
@@ -996,6 +1030,10 @@ pub struct CPU {
     pub cpsr: PSR,
     pub spsr: PSR,
     pub pipeline: Pipeline,
+    // True between a PC write and the first fetch at the destination: a write
+    // near the new PC then must reach the refill, so the self-modifying-code
+    // capture stands down (Golden Sun TLA DMAs a `bx pc` trampoline onto the
+    // stack and branches to it before the transfer runs).
     pub refill_pending: bool,
     pub reg_banks: [[u32; 7]; 7],
     pub spsr_banks: [u32; 6],
@@ -1007,6 +1045,9 @@ pub struct CPU {
     pub intr_wait_active_v: bool,
     pub intr_wait_mask: u16,
     pub intr_wait_resume_addr: u32,
+    // HLE Halt/Stop: the real BIOS runs its dispatcher return path after the
+    // wake IRQ is serviced, so that cost is charged on reaching the instruction
+    // after the SWI.
     pub halt_resume_charge_v: i32,
     pub halt_resume_addr: u32,
     pub halt_resume_pop: bool,
@@ -1208,6 +1249,10 @@ pub struct PPU {
     pub bldcnt: BLDCNT,
     pub bldalpha: BLDALPHA,
     pub bldy: BLDY,
+    // DISPCNT's BG0-3 enables on the last three line starts, newest in the low
+    // nibble. A BG draws only if its bit is set now AND two lines ago: an enable
+    // shows from the third line, a disable is immediate (mGBA suite "Layer
+    // toggle" 1 and 2).
     pub bg_enable_hist: u16,
     pub fb_hold: u8,
     pub line_start_cycle: i64,
@@ -1331,6 +1376,10 @@ pub struct DMAChannels {
     pub positions: [usize; 2],
     pub sizes: [usize; 2],
     pub latches: [i16; 2],
+    // FIFO reconstruction: point-sampling the held latch at 32768 Hz folds
+    // zero-order-hold images into the audible band, so a causal four-point
+    // cubic over hist (0 oldest .. 3 newest) rebuilds the signal; inv_period 0
+    // (none measured yet) holds the latch.
     pub hist: [[i16; 4]; 2],
     pub last_update_cycle: [i64; 2],
     pub inv_period: [f32; 2],
@@ -1531,6 +1580,8 @@ pub struct Mp2kHle {
     pub predict: bool,
     pub pred_ok: isize,
     pub pred_bad: isize,
+    // Measured pass-to-DMA latency (measure_latency): each pass's slot start is
+    // watched until the sound DMA's cursor crosses it.
     pub apu_clock: isize,
     pub lat_slot: [u32; 4],
     pub lat_at: [i64; 4],
@@ -1834,6 +1885,9 @@ pub struct Gba {
     pub hle_after_bios: bool,
     pub scheduler: Scheduler,
     pub frame_start_cycles: CycleCount,
+    // Total end_frame has subtracted: rebased + scheduler.cycles is an absolute
+    // clock for debug tools comparing runs (dingbat_driver `trace`,
+    // biosdrv_probe).
     pub rebased: i64,
     pub payload_len_hint: isize,
     pub cartridge: Cartridge,
@@ -1848,6 +1902,7 @@ pub struct Gba {
     pub apu: APU,
     pub mp2k: Option<Box<Mp2kHle>>,
     pub mp2k_hle: bool,
+    // Camelot "Bon" driver HLE (Golden Sun), gs_bon.rs.
     pub gs_bon: Option<Box<GsBonHle>>,
     pub dma: DMA,
     pub serial: Serial,
