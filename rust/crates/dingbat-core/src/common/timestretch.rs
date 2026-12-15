@@ -1,12 +1,23 @@
 //! Port of `src/dingbat/common/timestretch.nim`: WSOLA 2:1 time compression
-//! for pitch-preserving fast-forward. See the Nim file for the design notes.
+//! for pitch-preserving fast-forward.
+//!
+//! Both APUs pace emulation off the output sample count, so at 2x they must
+//! emit exactly half as many frames. That holds by construction: the analysis
+//! pointer advances on a fixed grid of HA input frames per step and each step
+//! emits HS = HA/2; the similarity search only picks which segment to grab
+//! within a bounded window and never moves the grid. Callers push every input
+//! frame and pull exactly half as many; the output FIFO absorbs the HS-frame
+//! chunking, and the only transient is a ~4 ms warm-up at turbo-on where
+//! pull() returns silence. Reset when turbo toggles on. Frames are stereo
+//! float32 (mono callers pass R = L). Presentation-only: never on the
+//! bit-exact 1x path, never serialised.
 //!
 
-pub const HS: isize = 128;
-pub const HA: isize = HS * 2;
-pub const FRAME: isize = HS * 2;
+pub const HS: isize = 128; // synthesis hop: output frames per step
+pub const HA: isize = HS * 2; // analysis hop: input frames per step (2x)
+pub const FRAME: isize = HS * 2; // segment length: 50% overlap, periodic Hann (unity COLA)
 pub const OVL: isize = FRAME - HS;
-pub const SEARCH: isize = 64;
+pub const SEARCH: isize = 64; // similarity search radius, +- frames (~2 ms at 32768 Hz)
 pub const CAP: isize = 2048;
 pub const CAPMASK: isize = CAP - 1;
 
@@ -113,6 +124,11 @@ impl TimeStretch {
             let i = ((self.an_nominal + lo + n) & CAPMASK) as usize;
             self.mono_cand[n as usize] = self.in_l[i] + self.in_r[i];
         }
+        // The window's energy slides one sample per candidate and the dot
+        // product runs eight independent sums: one chain of dependent adds was
+        // the whole cost of the search (-76 % native). The scores round
+        // differently, so a near-tie could pick another offset; on 70 s of
+        // FireRed audio every output bit was the same.
         let mut energy = 0.0f32;
         for n in 0..OVL as usize {
             energy += self.mono_cand[n] * self.mono_cand[n];

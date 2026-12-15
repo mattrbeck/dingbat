@@ -2,12 +2,14 @@
 //!
 //! The core owns no audio device: samples go into one process-wide queue
 //! and the front end drains it (`audio_take_*`) into whatever the platform
-//! plays.
+//! plays. Audio-sync pacing reads how much is still queued, so the queue's
+//! depth is the clock emulation runs by. The desktop's SDL sink:
+//! dingbat-desktop sys/audio.rs.
 
 use std::sync::{Condvar, Mutex, MutexGuard};
 
 nim_enum! {
-    pub enum SampleFormat { S16, F32 }
+    pub enum SampleFormat { S16, F32 } // interleaved stereo: S16 the GBA APU, F32 the GB APU and the DS
 }
 struct Queue {
     format: SampleFormat,
