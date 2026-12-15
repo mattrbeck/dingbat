@@ -19,11 +19,10 @@ The Rust core has the same files and names under `rust/crates/dingbat-core/src/`
   setting through `loop_tick` / `runahead_tick`, the presenter, the glow and
   the analog filter; results and method in `docs/dev/settings-cost.md`. Native
   knobs for the same: `DINGBAT_BENCH_FIFO_INTERP=0`, `DINGBAT_BENCH_SGB=1`.
-* **Web core, headless:** `web/bench/node_wasm.sh build <out.js>` compiles
-  the native harness with the web build's flags for Node (same V8 wasm
-  engine as Chrome, a foreground process, every `DINGBAT_BENCH_*` variable
-  passed through); `--passL:--profiling-funcs` keeps names for
-  `node --cpu-prof`. Wasm inlining differs from native: profile both.
+* **Web core, headless:** `rust/tools/wasm_bench.sh build rust` links the
+  web cores with the web build's flags for Node (same V8 wasm engine as
+  Chrome, a foreground process); `rust/tools/wasm_bench.mjs` runs a ROM on
+  them. Wasm inlining differs from native: profile both.
 * Profile with macOS `sample` (1 ms, 10 s), leaf-weighted, Nim mangling
   stripped and generic instantiations summed.
 

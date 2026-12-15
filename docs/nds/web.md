@@ -10,8 +10,8 @@ was, on the same core build; the Pages deploy leaves it out.
     source ~/code/emsdk/emsdk_env.sh     # emcc on PATH
     tools/serve_nds_dev.sh               # builds both cores, serves https://<LAN IP>:8443/
 
-The script builds the Nim core: `web/em.{js,wasm}` (GB/GBA, `src/dingbat_wasm.nim`) and
-`web/nds/nds.{js,wasm}` (DS, `src/dingbat_nds_wasm.nim`), makes a
+The script builds the core (`rust/web-em/build.sh`): `web/em.{js,wasm}` (GB/GBA) and
+`web/nds/nds.{js,wasm}` (DS), makes a
 self-signed certificate for the current address of `en0` (`IFACE=` for
 another interface; kept in `~/.cache/dingbat-dev-certs`, remade when the
 address moves) and runs `web/serve.py --dev --https` on port 8443 (`PORT=`).

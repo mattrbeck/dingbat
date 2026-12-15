@@ -17,8 +17,8 @@ requires "yaml"
 requires "stb_image"
 requires "zippy"
 
-task wasm, "Build the WASM/Emscripten target":
-  exec "nim c -d:emscripten src/dingbat_wasm.nim"
+task wasm, "Build the web cores (Rust): web/em.*, web/nds/nds.*":
+  exec "rust/web-em/build.sh"
 
 task test_build, "Build the test harness":
   exec "nim c -d:test_harness -d:release --path:src -o:dingbat_test tests/dingbat_test.nim"

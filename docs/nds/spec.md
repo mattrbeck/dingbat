@@ -208,8 +208,8 @@ nim c -d:release -d:test_harness --path:src -o:ndsrun tools/ndsrun.nim
 ./ndsrun ~/.cache/dingbat-nds/roms/fb_both.nds --frames 5 --out /tmp/fb.png \
     --bios "$HOME/Documents/emu/nds/NDS Bios & Firmware"
 
-# web dev page (on the Nim core)
-nim c -d:emscripten src/dingbat_nds_wasm.nim      # -> web/nds/nds.{js,wasm}
+# web dev page
+rust/web-em/build.sh                              # -> web/nds/nds.{js,wasm}
 cp ~/.cache/dingbat-nds/roms/fb_both.nds web/nds/demos/   # demos are gitignored
 python3 -m http.server 8791 -d web                # open /nds.html?rom=nds/demos/fb_both.nds
 
