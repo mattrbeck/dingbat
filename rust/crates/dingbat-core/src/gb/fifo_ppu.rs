@@ -527,8 +527,8 @@ impl Gb {
 // the fine scroll the line latched. The fetcher is addressed by screen position
 // plus the live SCX, `column = ((SCX + 8k - F) >> 3) & 31`, so the lowered low
 // bits borrow one tile for the rest of the line while the emitted residue stays
-// the old one. Pinned by gambatte scx_during_m3 (tools/gbscx reads it as a
-// displacement ruler: always exactly 8). The window fetch has no SCX term.
+// the old one. Pinned by gambatte scx_during_m3, read as a displacement ruler:
+// always exactly 8. The window fetch has no SCX term.
 // docs/dev/gb-derivations.md §4, "The map column's borrow is measured against
 // the pixels the discard threw away".
 knob!(SCX_FINE_BORROW: isize = 1);
