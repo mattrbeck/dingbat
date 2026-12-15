@@ -1,6 +1,26 @@
 //! Port of `src/dingbat/common/cheats.nim`: the cheat-code engine shared by
 //! the GBA and GB cores. Codes parse into a flat list of `CheatOp`s applied
-//! through `MemHooks`; formats and references are in cheats.nim.
+//! through `MemHooks`.
+//!
+//! Formats, auto-detected from the code's shape:
+//! - GB/GBC Game Genie `AAA-BBB[-CCC]`: ROM patch. GameShark `TTDDAAAA`: RAM
+//!   write per frame.
+//! - GBA Pro Action Replay v3 / GameShark v3 `XXXXXXXX YYYYYYYY`, encrypted with
+//!   the device's TEA seeds or already decrypted. Writes, fills, adds, indirect
+//!   writes, conditionals, the AR_BUTTON activator, slides and ROM patches
+//!   apply; hook, ID, reseed, slowdown and ELSE/ENDIF lines are inert.
+//! - GBA CodeBreaker / Xploder `82XXXXXX YYYY` (unencrypted; the common Pokemon
+//!   item/money form): writes, OR/AND/ADD, conditionals, the joypad gate.
+//!
+//! Not supported: encrypted CodeBreaker (type 9), the DEADFACE reseed (its
+//! translation tables live inside the cartridge), CodeBreaker slides and byte
+//! lists, nested if-blocks, and code hooks (they inject ARM code, which a
+//! per-frame poke engine cannot run).
+//!
+//! Sources: Pan Docs "Game Genie/Shark Cheats" (GB); Jeff Frohwein, "Game
+//! Genie for GameBoy Technical Page" (devrs.com/gb/files/gg.html, the
+//! compare-byte encoding); GBATEK "GBA Cheat Codes" (CodeBreaker and PARv3
+//! tables, cipher, seeds). Quoted code forms below are GBATEK's.
 
 use std::collections::HashMap;
 
@@ -150,7 +170,9 @@ fn strip_code(s: &str) -> String {
 // GB Game Genie (ROM patch)
 // ---------------------------------------------------------------------------
 
-/// "AAA-BBB" or "AAA-BBB-CCC".
+/// "AAA-BBB" or "AAA-BBB-CCC" (ABC-DEF-GHI): AB = replacement byte, CDE =
+/// address bits 11..0, F = address bits 15..12 complemented, GI = the compare
+/// byte encoded as ((x xor $FF) ror 2) xor $45, H = check digit (Frohwein).
 fn parse_gb_game_genie(code: &str) -> Result<CheatOp, String> {
     let parts: Vec<&str> = code.split('-').collect();
     if parts.len() != 2 && parts.len() != 3 {
@@ -183,8 +205,9 @@ fn parse_gb_game_genie(code: &str) -> Result<CheatOp, String> {
 // GB GameShark (per-frame RAM write)
 // ---------------------------------------------------------------------------
 
-/// BBVVLLHH: bank, value, address low, address high; the bank rides in
-/// address bits 16-23.
+/// BBVVLLHH: bank, value, address low, address high (Pan Docs: "010238CD"
+/// writes $02 at $CD38); the bank rides in address bits 16-23 and the GB core
+/// consults it only for an $A000-BFFF target.
 fn parse_gb_gameshark(code: &str) -> Result<CheatOp, String> {
     let digits = parse_hex_exact(code.as_bytes(), 8)
         .ok_or_else(|| "GameShark code needs 8 hex digits (BBVVLLHH)".to_string())?;
@@ -203,6 +226,9 @@ fn parse_gb_gameshark(code: &str) -> Result<CheatOp, String> {
 // ---------------------------------------------------------------------------
 // GBA cipher (TEA with the device's seeds as the key)
 // ---------------------------------------------------------------------------
+// GBATEK "Gameshark Encryption": 32 rounds over the two code halves, which is
+// TEA (Wheeler & Needham) keyed by the four seeds; Pro Action Replay V3 is the
+// same with different initial seeds.
 
 pub const PROAR3_INITIAL_SEEDS: [u32; 4] = [0x7AA9648F, 0x7FAE6994, 0xC0EFAAD5, 0x42712C57];
 
@@ -229,15 +255,27 @@ pub fn gba_gs_encrypt(op1: &mut u32, op2: &mut u32, seeds: [u32; 4]) {
 // ---------------------------------------------------------------------------
 // GBA Pro Action Replay V3 / GameShark V3, decrypted form (GBATEK)
 // ---------------------------------------------------------------------------
+// "ttaaaaaa xxxxyyzz". RAM operands are written [a0aaaaa]: the field's top
+// digit is the region digit of a 28-bit address (2 = EWRAM, 3 = IWRAM), of
+// which only bits 21-20 survive the adr mask. A first word of 00000000 selects
+// the special second-word table (ELSE, ENDIF, slowdown, end of list, and the
+// four-word AR_BUTTON / ROM patch / slide codes); a second word of 001DC0DE is
+// the ID code; a first word of DEADFACE changes the seeds.
 
+/// "xxxxxxxx 001DC0DE  Enable Code - ID Code [080000AC]"
 const ARV3_ID_CODE: u32 = 0x001DC0DE;
+/// "DEADFACE 0000xxxx  Enable Code - Change Encryption Seeds"
 const ARV3_RESEED: u32 = 0xDEADFACE;
+/// "00000000 60000000  ELSE (?)"
 const ARV3_ELSE: u32 = 0x60000000;
+/// "00000000 40000000  ENDIF (?)"
 const ARV3_ENDIF: u32 = 0x40000000;
 const KEYINPUT_ADDRESS: u32 = 0x04000130;
-/// "IF AR_BUTTON": this engine gates on L+R held together.
+/// "IF AR_BUTTON": GBATEK does not say which button; this engine gates on L+R
+/// held together (KEYINPUT bits 9 and 8, active low).
 const AR_BUTTON_MASK: u32 = 0x0300;
-/// The longest fill expanded into ops.
+/// The longest fill expanded into ops (one op per element); a longer count
+/// fails. Assumed: no real code fills more than a few KB.
 const FILL_LIMIT: u32 = 0x1000;
 
 /// the masked fields of a decrypted first word
@@ -286,7 +324,10 @@ fn plain_write(nbytes: u32) -> CheatAction {
 }
 
 impl Arv3Fields {
-    /// "iiaaaaaa yyyyyyyy  IF [a0aaaaa] <cond> <value> THEN <action>".
+    /// "iiaaaaaa yyyyyyyy  IF [a0aaaaa] <cond> <value> THEN <action>": cond =
+    /// typ (08 =, 10 <>, 18 signed <, 20 signed >, 28 unsigned <, 30 unsigned
+    /// >, 38 AND), value = siz (00/02/04 width, 06 "always false"), action = sub
+    /// (00 next code, 40 next two, 80 all until ELSE/ENDIF, C0 turn off all).
     fn arv3_condition(&self, right: u32) -> CheatOp {
         let cmp = match self.typ {
             1 => CheatCmp::Eq,
@@ -325,7 +366,8 @@ impl Arv3Fields {
         let mut op = CheatOp::default();
         if self.sub == 3 {
             if self.siz == 2 {
-                // Hook routine: recognised and left inert.
+                // "C4aaaaaa 0000yyyy  Enable Code - Hook Routine at [8aaaaaa]":
+                // the device injects its handler there; nothing to inject here.
                 op.action = CheatAction::Unsupported;
                 ops.push(op);
                 return Ok(());
@@ -347,7 +389,9 @@ impl Arv3Fields {
             }
         }
         if self.sub == 3 || self.siz == 3 {
-            // Combinations the RAW table does not list: inert.
+            // Combinations the RAW table does not list (C0/C2/C3, 06/46/86).
+            // Assumed: inert, so one odd line in a published list does not
+            // disable the whole cheat.
             op.action = CheatAction::Unsupported;
             ops.push(op);
             return Ok(());
@@ -358,7 +402,9 @@ impl Arv3Fields {
         op.value = right & mask;
         match self.sub {
             0 => {
-                // fill / write
+                // "00aaaaaa xxxxxxyy  [a0aaaaa..a0aaaaa+xxxxxx]=yy"
+                // "02aaaaaa xxxxyyyy  [a0aaaaa..a0aaaaa+xxxx*2]=yyyy"
+                // "04aaaaaa yyyyyyyy  [a0aaaaa]=yyyyyyyy"
                 let count = if self.siz == 2 { 0u32 } else { right >> (8 * nbytes) };
                 if count > FILL_LIMIT {
                     return Err(format!("fill of {count} elements is too long"));
@@ -371,7 +417,9 @@ impl Arv3Fields {
                 }
             }
             1 => {
-                // indirect
+                // "40aaaaaa xxxxxxyy  [ [a0aaaaa] + xxxxxx ]=yy"
+                // "42aaaaaa xxxxyyyy  [ [a0aaaaa] + xxxx*2 ]=yyyy"
+                // "44aaaaaa yyyyyyyy  [ [a0aaaaa] ]=yyyyyyyy"
                 op.action = CheatAction::Indirect;
                 op.width = nbytes as u8;
                 op.offset = if self.siz == 2 { 0u32 } else { (right >> (8 * nbytes)) * nbytes };
@@ -535,6 +583,7 @@ fn arv3_reads_as_plaintext(pairs: &[(u32, u32)]) -> bool {
 // ---------------------------------------------------------------------------
 // GBA CodeBreaker / Xploder, unencrypted "Taaaaaaa yyyy"
 // ---------------------------------------------------------------------------
+// Type nibble T, 28-bit address, 16-bit operand (GBATEK "Codebreaker Codes").
 
 fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> Result<(), String> {
     let mut op = CheatOp::default();
@@ -544,7 +593,8 @@ fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> Result<
     op.width = 2;
     match kind {
         0x0 | 0x1 => {
-            // game ID and hook address: nothing to poke
+            // "0000xxxx 000y Enable Code 1 - Game ID", "1aaaaaaa 000z Enable
+            // Code 2 - Hook Address": verification and hook, nothing to poke
             op.action = CheatAction::Unsupported;
         }
         0x2 => op.action = CheatAction::Or,
@@ -554,7 +604,8 @@ fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> Result<
             op.width = 1;
         }
         0x4 | 0x5 => {
-            // slide / byte list need their parameter lines: inert
+            // Slide "4aaaaaaa yyyy / iiiicccc ssss" and byte list "5aaaaaaa cccc
+            // / 11223344 5566 ...": need their parameter lines. Assumed: inert.
             op.action = CheatAction::Unsupported;
         }
         0x6 => op.action = CheatAction::And,
@@ -565,6 +616,8 @@ fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> Result<
         }
         0x8 => op.action = CheatAction::Write16,
         0x9 => {
+            // "Encrypt all following codes": the CodeBreaker cipher is not
+            // implemented, so everything after would apply as garbage.
             return Err("encrypted CodeBreaker codes are not supported".to_string());
         }
         0xA => {
@@ -583,7 +636,9 @@ fn codebreaker_line(first: u32, operand: u32, ops: &mut Vec<CheatOp>) -> Result<
             op.skip = 1;
         }
         0xD => {
-            // "D0000020 yyyy  IF [joypad] AND yyyy = 0 THEN (next code)"
+            // "D0000020 yyyy  IF [joypad] AND yyyy = 0 THEN (next code)":
+            // KEYINPUT is active low, so it passes when every button in yyyy is
+            // held.
             op.action = CheatAction::IfButtons;
             op.address = KEYINPUT_ADDRESS;
             op.skip = 1;
@@ -646,7 +701,9 @@ fn parse_gba_codes(codes: &str, forced: CheatFormat) -> Result<Vec<CheatOp>, Str
     let mut result_ops: Vec<CheatOp> = Vec::new();
     let mut lines = tokenise_gba(codes, forced)?;
     // Encrypted or plain? A forced format decides; otherwise the list is
-    // encrypted when its decryption reads entirely as RAW-table codes.
+    // encrypted when its decryption reads entirely as RAW-table codes
+    // (published lists usually are). A plain line decrypts to a plausible code
+    // about 1% of the time, and every extra line shrinks that.
     let mut trial: Vec<(u32, u32)> = Vec::new();
     for l in &lines {
         if l.codebreaker {
