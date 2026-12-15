@@ -8,12 +8,23 @@
 //! (cmd_cycles, due_lines, now's `g`) do not take it, and catch_up / wake_at
 //! keep the `sched` parameter PORT_NOTES fixes but do not read it.
 //! The `{.push quirky.}` pragma is dropped.
+//!
+//! Render timing (GBATEK "DS 3D Overview", "RDLINES_COUNT"): rendering starts
+//! at line 214 into a 48-line cache with the render registers live ("not
+//! swapped ... must be kept intact during rendering"), so lines 0-47 are drawn
+//! at line 214 and line y >= 48 when the display takes line y - 48; a write
+//! that changes a render register first finishes the lines due with the old
+//! value. The rasteriser itself is whole-frame (docs/nds/accuracy.md).
+//! Command timing (docs/nds/3d-timing.md): a command starts once the engine is
+//! free and its parameters are in, takes effect at that start, and keeps
+//! GXSTAT busy until it ends.
 
 use crate::nds::geometry::{CMD_PARAMS, HD_SUB, floor_div};
 use crate::nds::gpuexport::GPU_HEADER;
 use crate::nds::*;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+// GBATEK "RDLINES_COUNT": rendering starts in line 214, into a 48-line cache
 pub const RENDER_START_LINE: usize = 214;
 pub const CACHE_LINES: usize = 48;
 
@@ -25,6 +36,7 @@ pub fn new_gpu3d() -> Gpu3d {
         rdlines: 46,
         hd_scale: 1,
         px_need: true,
+        // at power-on (line 0) the first frame counts as started 49 lines ago
         render_t0: -((sched::LINES - RENDER_START_LINE) as i64) * sched::LINE_CYCLES,
         ..Default::default()
     }
@@ -43,10 +55,13 @@ pub fn alpha5(p: u32) -> u32 {
 // ---------------------------------------------------------------------------
 // FIFO and command timing
 
+// entries held in the PIPE ahead of the FIFO (GBATEK "DS 3D Geometry Commands")
 pub const PIPE: usize = 4;
 pub const FIFO_SIZE: usize = 256;
 pub const NEVER: i64 = i64::MAX;
 
+/// Bus cycles (33.51 MHz) per command, GBATEK "DS 3D Geometry Commands";
+/// NORMAL's lights and the mode-2 extra are added in `cmd_cycles`.
 pub const CMD_CYCLES: [i16; 256] = {
     let mut c = [0i16; 256];
     const LIST: &[(usize, i16)] = &[
@@ -123,11 +138,16 @@ pub fn cmd_cycles(cmd: u8, mode: usize, attr: u32) -> i64 {
     }
     let mut n = CMD_CYCLES[cmd as usize] as i64;
     match cmd {
+        // "In MTX_MODE=2 (Simultaneous Set), MTX_MULT/TRANS take additional 30
+        // cycles" (GBATEK); MTX_SCALE pays none (3d_timing_cmds SCAL,
+        // docs/dev/oracles.md)
         0x18 | 0x19 | 0x1A | 0x1C => {
             if mode == 2 {
                 n += 30;
             }
         }
+        // NORMAL: GBATEK's 9..12 for 0..4 lights come out 9, 9, 10, 11, 12
+        // (3d_timing_cmds NRM, docs/dev/oracles.md)
         0x21 => {
             let lights = (attr & 0xF).count_ones();
             n += lights.saturating_sub(1) as i64;
@@ -150,6 +170,9 @@ impl Gpu3d {
         core::cmp::max(sched.now(), self.stall_until)
     }
 
+    /// FIFO entries as GXSTAT counts them: the first PIPE entries queued behind
+    /// a stalled command sit in the PIPE (3d_status, docs/dev/oracles.md: 40
+    /// queued behind SWAP_BUFFERS read as 36).
     #[inline]
     pub fn fifo_level(&self) -> usize {
         core::cmp::min(FIFO_SIZE, self.fifo.len().saturating_sub(PIPE))
@@ -169,6 +192,8 @@ impl Gpu3d {
         self.cur_cmd = cmd;
         self.cur_end = start + cmd_cycles(cmd, self.geo.mode, self.geo.attr);
         if cmd == 0x50 {
+            // SWAP_BUFFERS halts the engine until V-blank; its cycles count
+            // from there
             self.swap_pending = true;
             self.swap_req = self.ex_params[0] & 3;
             self.cur_end = start;
@@ -270,6 +295,9 @@ impl Gpu3d {
     pub fn push(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler, cmd: u8, param: u32) {
         let mut t = self.write_time(sched);
         self.catch_up(sched, t);
+        // FIFO full: "the STR opcode gets freezed" until the next command
+        // leaves the FIFO (GBATEK "Sending Commands by Ports"); behind a
+        // pending swap that is V-blank + the swap's 392 cycles
         if !untimed() && self.fifo.len() >= FIFO_SIZE + PIPE {
             t = if self.swap_pending {
                 core::cmp::max(t, self.next_vblank + 2 * SWAP_CYCLES)
@@ -326,7 +354,9 @@ impl Gpu3d {
         let running = t < self.cur_end;
         let busy = running || !self.fifo.is_empty() || self.swap_pending || self.pk_left > 0;
         // bit 0 while a test runs or waits in the queue (Golden Sun: Dark Dawn
-        // polls it right after writing BOX_TEST behind a matrix load)
+        // polls it right after writing BOX_TEST behind a matrix load;
+        // 3d_timing_cmds QUE), bit 14 while a push/pop runs (GBATEK);
+        // MTX_STORE/RESTORE are not stack-busy (3d_timing_cmds MID)
         let mut testing = running && (0x70u8..=0x72u8).contains(&self.cur_cmd);
         if !testing {
             let mut i = 0;
@@ -379,6 +409,9 @@ impl Gpu3d {
         }
     }
 
+    /// Lines of the frame being rendered drawn by master cycle `t`: none before
+    /// line 214, the cache's 48 from then on (Assumed: filled at once), then
+    /// line y when the display takes line y - 48.
     pub fn due_lines(&self, t: i64) -> usize {
         if untimed() {
             return 192;
@@ -501,6 +534,8 @@ impl Gpu3d {
                 }
                 self.update_irq(irq, sched);
             }
+            // DISP_1DOT_DEPTH is not through the FIFO: it applies to every
+            // polygon not yet assembled, queued ones included (GBATEK)
             0x610 => {
                 let t = sched.now();
                 self.catch_up(sched, t);
@@ -515,6 +550,9 @@ impl Gpu3d {
     // ---------------------------------------------------------------------------
     // Frame hooks
 
+    /// Line 192: a pending SWAP_BUFFERS hands the geometry buffer to the
+    /// renderer and the engine resumes 392 cycles later; the next frame renders
+    /// afresh; the frame just shown latches RDLINES_COUNT and underflow.
     pub fn on_vblank(&mut self, irq: &mut IrqCtl, sched: &mut NdsScheduler) {
         let t = sched.now();
         self.catch_up(sched, t);
@@ -749,6 +787,10 @@ impl Gpu3d {
 }
 
 impl Gpu3d {
+    /// The renderer reads only the swapped lists, DISP3DCNT, the swap
+    /// parameter, the render registers and the slots (`tex_gen`), so a frame
+    /// whose inputs equal the last one's is not drawn again: a game standing
+    /// still re-submits the same scene (docs/nds/perf.md "3D frame reuse").
     pub fn render_frame(&mut self, vram: &mut Vram) {
         if self.reuse_ok
             && self.reuse_on
