@@ -772,7 +772,29 @@ impl ConfigEditorHost for App {
 
 // ──────────────────────────── Main ────────────────────────────
 
+/// Off for --capture runs (CI), where nobody could close the box.
+static PANIC_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// A panic aborts the app (panic = "abort"). Say why in a box first: a
+/// Windows build has no console, and a Mac app started from Finder none
+/// either.
+fn install_panic_box() {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        prev(info);
+        if cfg!(feature = "gui_driver") || !PANIC_BOX.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let mut msg = info.payload_as_str().unwrap_or("a panic").to_string();
+        if let Some(l) = info.location() {
+            msg += &format!("\n\n{}:{}", l.file(), l.line());
+        }
+        let _ = show_simple_message_box(SDL_MESSAGEBOX_ERROR, "dingbat stopped", &msg, None);
+    }));
+}
+
 fn main() {
+    install_panic_box();
     dingbat_applepack::install();
     // PORT: Nim's module-level `app` and globals, here from the start.
     let mut app_owned = App::new();
@@ -836,6 +858,7 @@ fn main() {
                 "capture" => {
                     let parts: Vec<&str> = p.val.splitn(2, ':').collect();
                     app.capture_after = parse_int_or_die(parts[0]);
+                    PANIC_BOX.store(false, std::sync::atomic::Ordering::Relaxed);
                     app.capture_path = if parts.len() > 1 { parts[1].to_string() } else { "capture.png".to_string() };
                 }
                 "link-auto" => {

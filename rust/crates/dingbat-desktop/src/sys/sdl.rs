@@ -87,6 +87,18 @@ pub fn delay_precise(ns: u64) {
     unsafe { SDL_DelayPrecise(ns) }
 }
 
+/// Blocks until the box is closed; false where there is no way to show one.
+pub fn show_simple_message_box(
+    flags: SDL_MessageBoxFlags,
+    title: &str,
+    message: &str,
+    window: Option<CPtr<SDL_Window>>,
+) -> bool {
+    let (t, m) = (cstr(title), cstr(message));
+    // SAFETY: NUL-terminated strings read during the call; NULL or a live window.
+    unsafe { SDL_ShowSimpleMessageBox(flags, t.as_ptr(), m.as_ptr(), window.map_or(std::ptr::null_mut(), |w| w.as_ptr())) }
+}
+
 // ---- windows ----
 
 pub fn create_window(title: &str, w: i32, h: i32, flags: SDL_WindowFlags) -> Option<CPtr<SDL_Window>> {
