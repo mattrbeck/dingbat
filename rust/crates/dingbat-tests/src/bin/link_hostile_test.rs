@@ -3,8 +3,13 @@
 // is refused or ignored and the session carries on.
 //
 // Port of tests/link_hostile_test.nim.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
+
+#[path = "../support/heap.rs"]
+mod heap;
+#[global_allocator]
+static HEAP: heap::Counting = heap::Counting;
 
 use dingbat_core::common::serialize::*;
 use dingbat_core::common::zippy;
@@ -25,17 +30,9 @@ fn check(c: &mut Checks, ok: bool, what: &str) {
     }
 }
 
-/// PORT: Nim getOccupiedMem() (live heap bytes) has no safe-Rust
-/// equivalent (a counting allocator needs `unsafe impl GlobalAlloc`). The
-/// process's resident size, from ps, stands in: same "under 1 MiB more"
-/// thresholds, measured after the call, so a buffer that is kept still shows.
+/// Nim getOccupiedMem(): live heap bytes.
 fn getOccupiedMem() -> i64 {
-    let pid = std::process::id().to_string();
-    let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &pid]).output();
-    match out {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).trim().parse::<i64>().unwrap_or(0) * 1024,
-        Err(_) => 0,
-    }
+    heap::live() as i64
 }
 
 // ---------------- input frame numbers ----------------
@@ -361,13 +358,15 @@ fn compressed_size(c: &mut Checks) {
         let zeros = vec![0u8; 2 * STATE_PLAIN_MAX as usize];
         bomb.extend_from_slice(&zippy::compress(&zeros, 9, zippy::dfZlib).expect("zippy"));
     }
-    // PORT: no memory reading here. macOS malloc keeps freed large blocks
-    // resident, so the RSS stand-in cannot see "nothing is kept"; unpack_state
-    // owns its buffers and drops them on Err, which is what Nim measured.
+    let before = heap::mark();
     let refused = unpack_state(&bomb).is_err();
+    // Also the most held at once, which Nim does not measure: under the limit
+    // and its doubled successor, never the whole body.
+    let held = heap::peak() - before;
+    println!("  (the bomb's inflate held {} MiB at once)", held >> 20);
     check(
         c,
-        refused && bomb.len() < 512 * 1024,
+        refused && bomb.len() < 512 * 1024 && heap::live() - before < 1 << 20 && held < 3 * STATE_PLAIN_MAX as usize,
         &format!(
             "a {} KiB body that inflates to {} MiB is refused at the limit, and nothing is kept",
             bomb.len() / 1024,

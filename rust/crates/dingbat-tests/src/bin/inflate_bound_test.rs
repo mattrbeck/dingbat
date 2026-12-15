@@ -7,8 +7,13 @@
 //! PORT: the streams come from the core's port of zippy's compress, as in
 //! the Nim; the reference inflater is miniz_oxide's (decompress_to_vec_zlib),
 //! not zippy's. The printed lines keep the Nim's wording ("zippy").
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
+
+#[path = "../support/heap.rs"]
+mod heap;
+#[global_allocator]
+static HEAP: heap::Counting = heap::Counting;
 
 use dingbat_core::common::inflate_bound::*;
 use dingbat_core::common::zippy;
@@ -218,10 +223,15 @@ fn main() {
     {
         let bomb = compress_zlib(&vec![0u8; 64 * 1024 * 1024], 9);
         do_assert!(bomb.len() < 100_000);
-        // PORT: dropped the getOccupiedMem() bracket (no allocator statistic in
-        // safe std Rust).
+        let before = heap::mark();
         do_assert!(too_big(&bomb, 1 << 20));
+        // At most: the buffer at the limit, its doubled successor and the copy
+        // between them (Nim measures only what is left after).
+        let held = heap::peak() - before;
+        println!("1 MiB limit on a 64 MiB bomb: held {} KiB at once", held >> 10);
+        do_assert!(held < 4 << 20, format!("held {} bytes at once under a 1 MiB limit", held));
         do_assert!(too_big(&bomb, 64 * 1024 * 1024 - 1));
+        do_assert!(heap::live() < before + (1 << 20));
     }
 
     // Damage: no fault, and wherever the reference reads the stream through, the
