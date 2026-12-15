@@ -829,9 +829,11 @@ impl Gba {
                     s.src_index = if remaining >= 1u32 && remaining <= total { total - remaining } else { 0u32 };
                 } else {
                     // The count field at note-on is whatever the previous note
-                    // left: every note starts at sample 0 (Minish Cap carries
-                    // such counts and its engine ignores them). The mp2k_sweep
-                    // census (start_honoured / start_ignored) keeps watch.
+                    // left, so every note starts at sample 0 (Minish Cap carries
+                    // such counts and its engine ignores them; Emerald's mixer
+                    // would honour one, rig `offs`, but no sequencer in the
+                    // library sets one). The mp2k_sweep census (start_honoured /
+                    // start_ignored) keeps watch.
                     #[cfg(feature = "mp2kwav")]
                     {
                         s.chk_off =if started && p.ct < self.rd32(wave + 12) { p.ct } else { 0u32 };
