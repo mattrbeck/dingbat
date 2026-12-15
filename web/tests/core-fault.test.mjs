@@ -33,8 +33,7 @@ const loaded = (app, name = "Kirby.gba", romName = "rom.gba") => {
   app.api.currentRomName = romName;
 };
 
-const logLines = (app) =>
-  app.document.getElementById("log-entries").children.map((p) => String(p.textContent));
+const logLines = (app) => [...app.runIn("logLines.map((l) => l.text)")];
 const cardOpen = (app) => app.document.getElementById("fault-modal").classList.contains("open");
 const trap = (app, msg = "unreachable") =>
   app.dispatchWin("error", { error: app.runIn(`new WebAssembly.RuntimeError(${JSON.stringify(msg)})`) });

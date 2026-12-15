@@ -7,7 +7,7 @@
 window.addEventListener("keydown", (e) => {
   if (e.code !== "Tab" || !e.target || !(/** @type {Element} */ (e.target).closest)) return;
   const t = /** @type {Element} */ (e.target);
-  if (t.closest("#topbar, #menu-dropdown")) {
+  if (t.closest("#topbar, #menu-dropdown, #log")) {
     e.stopImmediatePropagation();
   } else if (t.closest(".modal-overlay.open")) {
     e.stopImmediatePropagation();
@@ -25,7 +25,8 @@ window.addEventListener("keydown", (e) => {
 // above; Escape must keep flowing to the close-all-modals handler. On the
 // home screen the same goes for a focused button or select: Enter and Space
 // must press it (a library tile, from the keyboard or after the pad put
-// focus there), not be swallowed for the core paused behind the page.
+// focus there), not be swallowed for the core paused behind the page. And
+// everywhere for the log, which is open beside a running game.
 {
   const typingGuard = (e) => {
     if (e.code === "Tab" || e.code === "Escape") return;
@@ -34,6 +35,8 @@ window.addEventListener("keydown", (e) => {
       e.stopImmediatePropagation();
     } else if (t && (t.tagName === "BUTTON" || t.tagName === "SELECT") &&
                !document.body.classList.contains("running")) {
+      e.stopImmediatePropagation();
+    } else if (inLog(t)) {
       e.stopImmediatePropagation();
     }
   };
@@ -65,6 +68,13 @@ window.addEventListener("keydown", (e) => {
   const t = /** @type {HTMLElement} */ (e.target);
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
   e.stopImmediatePropagation();
+}, true);
+
+// Text selected in the log copies, whatever Ctrl+C or the C key is bound to.
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyC" || !(e.ctrlKey || e.metaKey) || !logOpen) return;
+  const sel = getSelection();
+  if (sel && !sel.isCollapsed && inLog(sel.anchorNode?.parentElement)) e.stopImmediatePropagation();
 }, true);
 
 // Key grab: a key that every other handler left alone still must not act on
@@ -539,24 +549,27 @@ document.getElementById("force-update").addEventListener("click", async () => {
   startForceUpdate();
 });
 
-const showLogButton = document.getElementById("show-log");
-const logDiv = document.getElementById("log");
-const logEntries = document.getElementById("log-entries");
-logDiv.hidden = true;
-
 const LOG_MAX_ENTRIES = 500;
 const logTime = () => new Date().toTimeString().slice(0, 8);
+// The log's lines, oldest first, whether or not it is open; a line that only
+// repeats the one above is counted on it. `el` is its row while it is open
+// ("The log", below).
+/** @type {{ first: string, last: string, text: string, level: string, n: number, el: any }[]} */
+let logLines = [];
+let logOpen = false;
 
 const log = (message, level = "info") => {
-  let shouldScroll =
-    logDiv.scrollTop >= logDiv.scrollHeight - logDiv.offsetHeight - 4;
-  let p = document.createElement("p");
-  p.className = "log-" + level;
-  p.textContent = `[${logTime()}] ${message}`;
-  logEntries.appendChild(p);
-  while (logEntries.childElementCount > LOG_MAX_ENTRIES)
-    logEntries.firstElementChild.remove();
-  if (shouldScroll) logDiv.scroll({ top: logDiv.scrollHeight });
+  const text = String(message), now = logTime();
+  let line = logLines[logLines.length - 1];
+  if (line && line.text === text && line.level === level) {
+    line.n++;
+    line.last = now;
+  } else {
+    line = { first: now, last: now, text, level, n: 1, el: null };
+    logLines.push(line);
+    if (logLines.length > LOG_MAX_ENTRIES) logLines.shift().el?.remove();
+  }
+  if (logOpen) drawLogLine(line);
 };
 
 // Viewport diagnostics: every quantity that determines the app column's
@@ -627,7 +640,8 @@ window.addEventListener("unhandledrejection", (e) => {
   log("REJECT: " + ((e.reason && e.reason.stack) || e.reason), "error");
 });
 
-// One line of environment context, refreshed each time the log opens.
+// What the log was recorded on, refreshed each time it opens: `line` heads
+// the copied text, `facts` are the details under the lines.
 const logContext = async () => {
   let version = "unknown";
   try {
@@ -658,26 +672,414 @@ const logContext = async () => {
     ? String(navigator.userActivation.hasBeenActive) : "?";
   // hblk: haptic() calls whose vibrate() returned false, over total.
   const vib = `vibrate:${vibSupported} test:${vibTest} act:${act} firstAct:${firstActivationEvent || "none"} hblk:${hapticBlocked}/${hapticCalls}`;
-  return `dingbat ${versionField} | core:${rustCoreOn ? "rust" : "nim"} | ${sw} | ${window.innerWidth}x${window.innerHeight}@${devicePixelRatio} | ${vib} | ${navigator.userAgent}`;
+  const core = rustCoreOn ? "rust" : "nim";
+  const size = `${window.innerWidth}x${window.innerHeight}`;
+  return {
+    line: `dingbat ${versionField} | core:${core} | ${sw} | ${size}@${devicePixelRatio} | ${vib} | ${navigator.userAgent}`,
+    summary: [version.slice(0, 7), core === "rust" ? "Rust core" : "Nim core", size.replace("x", "×")].join(" · "),
+    facts: [
+      ["Build", versionField],
+      ["Core", core === "rust" ? "Rust" : "Nim"],
+      ["Window", `${size.replace("x", "×")} at ${devicePixelRatio}x`],
+      ["Service worker", sw === "sw:controlled" ? "Controlling" : "None"],
+      ["Vibration", vib],
+      ["Browser", navigator.userAgent],
+    ],
+  };
 };
 
-showLogButton.addEventListener("click", async () => {
-  menuDropdown.hidden = true;
-  logDiv.hidden = !logDiv.hidden;
-  if (!logDiv.hidden) {
-    document.getElementById("log-context").textContent = await logContext();
-    logDiv.scroll({ top: logDiv.scrollHeight });
+// --- The log ---
+// A panel beside the stage, under it, or on a phone held upright between the
+// picture and the touch controls (styles.css, "Log"). It takes its room from
+// #deck, so the stage's ResizeObserver refits the picture; the controls never
+// move. Opened and closed from Settings; its own Close and Escape close it.
+const showLogButton = document.getElementById("show-log");
+const logDiv = document.getElementById("log");
+const logEntries = document.getElementById("log-entries");
+const logGrip = document.getElementById("log-grip");
+const logGrow = document.getElementById("log-grow");
+const logDock = document.getElementById("log-dock");
+const logLatest = document.getElementById("log-latest");
+const logFilterBtns = /** @type {HTMLElement[]} */ ([...document.querySelectorAll("#log-filter button")]);
+const deckEl = document.getElementById("deck");
+logDiv.hidden = true;
+
+// Where it docks when there is a choice, and the sizes dragged to (null: the
+// default, from the room there is). Stored as "log-panel".
+const LOG_PREFS = { dock: "side", side: null, bottom: null };
+let logPrefs = { ...LOG_PREFS };
+let logPrefsRead = false;
+let logMode = "";         // side, bottom or sheet, while open
+let logFull = false;      // sheet: grown over the controls
+let logFilter = "all";
+let logFollow = true;     // at the newest line, and staying there
+let logCtx = { line: "", summary: "", facts: [] };
+let logCloseTimer = null;
+const saveLogPrefs = () => { if (db) dbPut("log-panel", logPrefs); };
+const inLog = (/** @type {any} */ t) => !!(t && typeof t.closest === "function" && t.closest("#log"));
+
+// The least height that shows a few lines under the panel's bar: less than
+// that between the picture and the controls, and it opens over them.
+const LOG_PEEK_MIN = 120;
+
+// Which way it opens here, and whether the dock button has a say.
+const logPlace = () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  const pads = document.body.classList.contains("running") &&
+    getComputedStyle(document.getElementById("controls")).display !== "none";
+  if (pads) return { mode: matchMedia("(orientation: portrait)").matches ? "sheet" : "side", fixed: true };
+  if (w > h && h < 500) return { mode: "side", fixed: true };
+  if (w < 760) return { mode: "bottom", fixed: true };
+  return { mode: logPrefs.dock, fixed: false };
+};
+
+// The room along `mode`'s axis: what it opens at, and how far a drag goes.
+const logRange = (mode) => {
+  const w = deckEl.clientWidth, h = deckEl.clientHeight;
+  const max = Math.floor((mode === "side" ? w : h) * 0.6);
+  const def = mode === "side" ? Math.min(380, Math.round(w * 0.45))
+    : h > w ? Math.round(h * 0.4) : 240;
+  return { min: Math.min(mode === "side" ? 300 : 140, max), max, def: Math.min(def, max) };
+};
+const logClamp = (v, { min, max }) => Math.round(Math.max(min, Math.min(max, v)));
+
+// Where the picture ends and the sheet starts, in the deck, and how much of
+// the stage the picture leaves free.
+const logSheetTop = () => {
+  const s = stageEl.getBoundingClientRect();   // unrounded: half a pixel too much room shrinks the picture
+  const w = s.width, h = s.height;
+  if (linkMode || rollbackMode) {
+    const ends = [...document.querySelectorAll(".link-pane canvas")]
+      .map((c) => c.getBoundingClientRect()).filter((r) => r.height).map((r) => r.bottom - s.top);
+    return { top: ends.length ? Math.min(h, Math.ceil(Math.max(...ends))) : h, room: 0 };
   }
+  // A DS game's screens are at the top of the stage already.
+  if (ndsGameLoaded()) return { top: Math.min(h, canvasEl.offsetTop + canvasEl.offsetHeight), room: 0 };
+  const room = Math.max(0, Math.floor(h - pictureFit(w, h)[1]));
+  return { top: h - room, room };
+};
+
+// Put the open log where it belongs for the window, the game and the dock as
+// they are now (updateCanvasScaling calls this on every change of them).
+function layoutLog() {
+  if (!logOpen) return;
+  const { mode, fixed } = logPlace();
+  const moved = mode !== logMode;
+  // Another edge: there at once, not stretched from the old one.
+  if (moved) logDiv.classList.add("resizing");
+  logMode = mode;
+  logDiv.dataset.mode = mode;
+  for (const m of ["side", "bottom", "sheet"]) document.body.classList.toggle("log-" + m, m === mode);
+  let size, full = false, canPeek = false;
+  if (mode === "sheet") {
+    const { top, room } = logSheetTop();
+    const peek = deckEl.clientHeight - top;
+    canPeek = peek >= LOG_PEEK_MIN;
+    full = !canPeek || logFull;
+    size = full ? document.body.clientHeight - deckEl.offsetTop - top : peek;
+    logDiv.style.setProperty("--log-top", top + "px");
+    document.body.style.setProperty("--log-room", room + "px");
+    // The filter is out of sight until it is grown.
+    if (!full && logFilter !== "all") setLogFilter("all");
+  } else {
+    const range = logRange(mode);
+    size = logClamp(logPrefs[mode] ?? range.def, range);
+  }
+  logDiv.style.setProperty("--log-size", size + "px");
+  // What a strip under the stage takes from the linked screens, sized from
+  // the window (styles.css .link-pane canvas).
+  document.body.style.setProperty("--log-under", (mode === "bottom" ? size : 0) + "px");
+  logDiv.classList.toggle("full", full);
+  logGrow.hidden = !canPeek;
+  logGrow.setAttribute("aria-expanded", String(full));
+  logGrow.setAttribute("aria-label", full ? "Show the controls" : "Show more");
+  logGrow.title = full ? "Show the controls" : "Show more";
+  logDock.hidden = fixed;
+  const to = mode === "side" ? "Move to the bottom" : "Move to the side";
+  logDock.setAttribute("aria-label", to);
+  logDock.title = to;
+  // Held sideways, a DS game's screens keep clear of the left rail (ndsAvail).
+  let rail = 0;
+  if (mode === "side" && fixed && ndsGameLoaded()) {
+    const pad = document.getElementById(controlStyle === "joystick" ? "joystick-base" : "dpad").getBoundingClientRect();
+    if (pad.width) rail = Math.ceil(pad.right - stageEl.getBoundingClientRect().left) + 8;
+  }
+  document.body.style.setProperty("--log-rail", rail + "px");
+  if (moved) {
+    void logDiv.offsetWidth;
+    logDiv.classList.remove("resizing");
+  }
+}
+
+const LOG_ICONS = {
+  warn: ["Warning", '<path d="M12 4.5L21 19.5H3z"/><path d="M12 10.5v4M12 17v.1"/>'],
+  error: ["Error", '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V13M12 16.3v.1"/>'],
+};
+
+// The line's row, made or brought up to date.
+function drawLogLine(line, batch = false) {
+  if (!line.el) {
+    const span = (cls, text) => {
+      const s = document.createElement("span");
+      s.className = cls;
+      s.textContent = text;
+      return s;
+    };
+    line.el = document.createElement("div");
+    line.el.className = "log-line log-" + line.level;
+    line.el.append(span("log-time", line.last));
+    const icon = LOG_ICONS[line.level];
+    if (icon) {
+      const i = span("log-icon", "");
+      i.innerHTML = `<svg viewBox="0 0 24 24" role="img" aria-label="${icon[0]}">${icon[1]}</svg>`;
+      line.el.append(i);
+    }
+    line.el.append(span("log-text", line.text), span("log-times", ""));
+    logEntries.append(line.el);
+  }
+  const kids = line.el.children;
+  kids[0].textContent = line.last;
+  const times = kids[LOG_ICONS[line.level] ? 3 : 2];
+  times.textContent = "×" + line.n;
+  times.hidden = line.n < 2;
+  if (batch) return;
+  measureLogLines([line]);
+  syncLogCounts();
+  if (logFollow) logToEnd();
+}
+
+// Lines past two rows get a button that shows the rest. Reads, then writes:
+// one layout for the lot.
+const measureLogLines = (lines) => {
+  const long = lines.map(({ el }) => {
+    const t = el?.querySelector(".log-text");
+    return !!t && (el.classList.contains("whole") || t.scrollHeight > t.clientHeight + 1);
+  });
+  lines.forEach(({ el }, i) => {
+    if (!el) return;
+    el.classList.toggle("long", long[i]);
+    if (!long[i] || el.querySelector(".log-more")) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "log-more";
+    b.setAttribute("aria-label", "Show the whole line");
+    b.setAttribute("aria-expanded", "false");
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg>';
+    b.addEventListener("click", () => {
+      b.setAttribute("aria-expanded", String(el.classList.toggle("whole")));
+    });
+    el.append(b);
+  });
+};
+
+const syncLogCounts = () => {
+  const count = (level) => logLines.reduce((n, l) => n + (l.level === level ? l.n : 0), 0);
+  const counts = { warn: count("warn"), error: count("error") };
+  for (const level of ["warn", "error"]) {
+    const el = document.getElementById(`log-${level}-count`);
+    el.textContent = String(counts[level]);
+    el.classList.toggle("some", counts[level] > 0);
+  }
+  const empty = document.getElementById("log-empty");
+  empty.hidden = logFilter === "all" ? logLines.length > 0 : counts[logFilter] > 0;
+  empty.textContent = { all: "Nothing logged yet", warn: "No warnings", error: "No errors" }[logFilter];
+};
+
+const setLogFollow = (on) => {
+  logFollow = on;
+  logLatest.hidden = on;
+};
+function logToEnd() {
+  setLogFollow(true);
+  logEntries.scrollTop = logEntries.scrollHeight;
+}
+
+function setLogFilter(level) {
+  logFilter = level;
+  logEntries.dataset.show = level;
+  for (const b of logFilterBtns) b.setAttribute("aria-pressed", String(b.dataset.level === level));
+  syncLogCounts();
+  measureLogLines(logLines);
+  logToEnd();
+}
+
+const syncShowLogLabel = () => {
+  const label = showLogButton.querySelector(".s-label");
+  if (label) label.textContent = logOpen ? "Hide Diagnostic Log" : "Show Diagnostic Log";
+};
+
+const openLog = async () => {
+  if (logOpen) return;
+  if (!logPrefsRead && db) {
+    logPrefsRead = true;
+    logPrefs = { ...LOG_PREFS, ...(await dbGet("log-panel").catch(() => null)) };
+    if (logOpen) return;
+  }
+  clearTimeout(logCloseTimer);
+  logOpen = true;
+  logFull = false;
+  logMode = "";
+  logDiv.hidden = false;
+  layoutLog();
+  logEntries.replaceChildren();
+  for (const line of logLines) { line.el = null; drawLogLine(line, true); }
+  setLogFilter("all");
+  void logDiv.offsetWidth;   // the closed size, for the move to start from
+  logDiv.classList.add("open");
+  document.body.classList.add("log-open");
+  syncShowLogLabel();
+  logCtx = await logContext();
+  document.getElementById("log-summary").textContent = logCtx.summary;
+  document.getElementById("log-facts").replaceChildren(...logCtx.facts.map(([k, v]) => {
+    const row = document.createElement("div");
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k;
+    dd.textContent = v;
+    row.append(dt, dd);
+    return row;
+  }));
+};
+
+const closeLog = () => {
+  if (!logOpen) return;
+  logOpen = false;
+  if (logDiv.contains?.(document.activeElement)) {
+    if (document.body.classList.contains("running")) returnFocusToGame(document.activeElement);
+    else document.getElementById("settings-btn").focus();
+  }
+  logDiv.classList.remove("open");
+  document.body.classList.remove("log-open");
+  document.body.style.setProperty("--log-room", "0px");
+  document.body.style.setProperty("--log-under", "0px");
+  syncShowLogLabel();
+  // Its place in the layout stays until it has slid away.
+  clearTimeout(logCloseTimer);
+  logCloseTimer = setTimeout(() => {
+    logDiv.hidden = true;
+    logEntries.replaceChildren();
+    for (const line of logLines) line.el = null;
+    document.body.classList.remove("log-side", "log-bottom", "log-sheet");
+  }, canAnimate() ? MOTION.base : 0);
+};
+
+showLogButton.addEventListener("click", async (e) => {
+  menuDropdown.hidden = true;
+  if (logOpen) { closeLog(); return; }
+  await openLog();
+  // From the keyboard, focus goes with it; after Settings has handed its own back.
+  if (e.detail === 0) setTimeout(() => document.getElementById("log-close").focus(), 0);
+});
+document.getElementById("log-close").addEventListener("click", closeLog);
+
+// Escape closes it once nothing over the game is left to close. Capture: the
+// other Escape handlers have not closed theirs yet.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !logOpen) return;
+  const t = /** @type {HTMLElement} */ (e.target);
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+  if (anyModalOpen() || !menuDropdown.hidden || tileMenuFor !== null || accountPopOpen || ndsPanelOpen) return;
+  closeLog();
+}, true);
+
+// A click in it gives the keys back to the game, unless it selected text.
+logDiv.addEventListener("click", (e) => {
+  if (!e.detail || !document.body.classList.contains("running")) return;
+  if (!getSelection()?.isCollapsed) return;
+  returnFocusToGame(document.activeElement);
+});
+
+logDock.addEventListener("click", () => {
+  logPrefs.dock = logMode === "side" ? "bottom" : "side";
+  saveLogPrefs();
+  layoutLog();
+});
+logGrow.addEventListener("click", () => {
+  logFull = !logFull;
+  layoutLog();
+});
+
+for (const b of logFilterBtns) b.addEventListener("click", () => setLogFilter(b.dataset.level));
+logLatest.addEventListener("click", logToEnd);
+
+// A new size or edge: stay at the newest line, and see which lines are long
+// once it has stopped changing.
+{
+  let timer = null, width = 0, height = 0;
+  logEntries.addEventListener("scroll", () => {
+    // The scroll a new size causes comes before the observer below, and is
+    // nobody's choice.
+    if (!logOpen || logEntries.clientWidth !== width || logEntries.clientHeight !== height) return;
+    setLogFollow(logEntries.scrollTop >= logEntries.scrollHeight - logEntries.clientHeight - 6);
+  }, { passive: true });
+  new ResizeObserver(() => {
+    if (!logOpen) return;
+    if (logFollow) logToEnd();
+    height = logEntries.clientHeight;
+    if (logEntries.clientWidth === width) return;
+    width = logEntries.clientWidth;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!logOpen) return;
+      measureLogLines(logLines);
+      if (logFollow) logToEnd();
+    }, MOTION.quick);
+  }).observe(logEntries);
+}
+
+// The edge toward the game drags; a double-click puts the default back.
+{
+  let from = null;
+  const along = (e) => (logMode === "side" ? e.clientX : e.clientY);
+  const sizeNow = () => parseFloat(logDiv.style.getPropertyValue("--log-size")) || 0;
+  const setSize = (v) => {
+    logPrefs[logMode] = v === null ? null : logClamp(v, logRange(logMode));
+    layoutLog();
+  };
+  logGrip.addEventListener("pointerdown", (e) => {
+    from = { at: along(e), size: sizeNow(), moved: false };
+    logGrip.setPointerCapture(e.pointerId);
+    logDiv.classList.add("resizing");
+  });
+  logGrip.addEventListener("pointermove", (e) => {
+    if (!from || (!from.moved && along(e) === from.at)) return;
+    from.moved = true;
+    setSize(from.size + from.at - along(e));
+  });
+  const end = () => {
+    if (!from) return;
+    if (from.moved) saveLogPrefs();
+    from = null;
+    logDiv.classList.remove("resizing");
+  };
+  logGrip.addEventListener("pointerup", end);
+  logGrip.addEventListener("pointercancel", end);
+  logGrip.addEventListener("dblclick", () => { setSize(null); saveLogPrefs(); });
+  logGrip.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: 20, ArrowUp: 20, ArrowRight: -20, ArrowDown: -20 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    setSize(sizeNow() + step);
+    saveLogPrefs();
+  });
+}
+
+document.getElementById("log-about").addEventListener("click", () => {
+  const facts = document.getElementById("log-facts");
+  facts.hidden = !facts.hidden;
+  document.getElementById("log-about").setAttribute("aria-expanded", String(!facts.hidden));
 });
 
 document.getElementById("log-clear").addEventListener("click", () => {
-  logEntries.textContent = "";
+  logLines = [];
+  logEntries.replaceChildren();
+  syncLogCounts();
+  setLogFollow(true);
 });
 
 document.getElementById("log-copy").addEventListener("click", async () => {
   const text = [
-    document.getElementById("log-context").textContent,
-    ...Array.from(logEntries.children, (p) => p.textContent),
+    logCtx.line,
+    ...logLines.map((l) => `[${l.first}] ${l.text}` + (l.n > 1 ? ` (×${l.n}, last ${l.last})` : "")),
   ].join("\n");
   try {
     if (navigator.clipboard) {
@@ -12482,6 +12884,18 @@ const ndsApplyCutout = () => {
   else root.style.setProperty("--nds-cut", cut + "px");
 };
 
+// The picture's CSS size in a box of this size (not a DS game's: ndsLay).
+const pictureFit = (availW, availH) => {
+  if (integerScale) {
+    const [w, h] = nativeRes();
+    const k = Math.max(1, Math.floor(Math.min(availW / w, availH / h)));
+    return [k * w, k * h];
+  }
+  const ar = canvasEl.width > 0 && canvasEl.height > 0 ? canvasEl.width / canvasEl.height : 1.5;
+  const w = Math.min(availW, availH * ar);
+  return [w, w / ar];
+};
+
 const updateCanvasScaling = () => {
   // Backing store = native * glScale(). Only assign on change: assigning
   // canvas.width/height resets the GL drawing buffer.
@@ -12505,10 +12919,6 @@ const updateCanvasScaling = () => {
   if (canvasEl.width > 0 && canvasEl.height > 0) {
     canvasEl.style.setProperty("--game-ar", /** @type {*} */ (canvasEl.width / canvasEl.height));
   }
-  const ar =
-    canvasEl.width > 0 && canvasEl.height > 0
-      ? canvasEl.width / canvasEl.height
-      : 1.5;
   const running =
     document.body.classList.contains("running") && !!currentRomName;
   let [availW, availH] = stageAvail();
@@ -12516,16 +12926,10 @@ const updateCanvasScaling = () => {
     // A DS game: the arrangement's own fit (integer where 1x fits).
     canvasEl.style.width = ndsLay.cssW + "px";
     canvasEl.style.height = ndsLay.cssH + "px";
-  } else if (integerScale && running) {
-    const [w, h] = nativeRes();
-    const k = Math.max(1, Math.floor(Math.min(availW / w, availH / h)));
-    canvasEl.style.width = k * w + "px";
-    canvasEl.style.height = k * h + "px";
   } else if (running) {
-    // Contain-fit.
-    const w = Math.min(availW, availH * ar);
+    const [w, h] = pictureFit(availW, availH);
     canvasEl.style.width = w + "px";
-    canvasEl.style.height = w / ar + "px";
+    canvasEl.style.height = h + "px";
   } else {
     canvasEl.style.width = "";
     canvasEl.style.height = "";
@@ -12553,6 +12957,7 @@ const updateCanvasScaling = () => {
   }
   glowCanvas.hidden = !(ambientGlow && singleCore);
   refitFrameZoom();
+  layoutLog();
 };
 
 // Sample a coarse grid from the presented framebuffer at ~10 Hz; the
@@ -13213,6 +13618,8 @@ const gameKeyHandler = (e, down) => {
   // and the arrows are the page's (a focused tile), not the hidden core's.
   // A release still goes through, so a key held across Main Menu lets go.
   if (down && !document.body.classList.contains("running")) return;
+  // Nor with the keyboard's focus in the log (a click there does not keep it).
+  if (down && inLog(e.target)) return;
   // Not while typing in a text field.
   const t = e.target;
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
@@ -13810,7 +14217,7 @@ const SETTINGS_KEYS = [
   "keybindings", "large-controls", "opaque-controls", "landscape-buttons",
   "control-style", "joystick-mode", "hide-touch-on-gamepad",
   "runahead", "gb-palette", "input-display", "library-open", "nds-layout", "nds-display",
-  "thumbs-drive",
+  "thumbs-drive", "log-panel",
 ];
 
 const resetAllSettings = async () => {
@@ -13854,6 +14261,7 @@ const resetAllSettings = async () => {
   upscaleFilterSelect.value = "none";
   glowFresh = true;
   applyLcdResponse();
+  logPrefs = { ...LOG_PREFS };
   updateCanvasScaling();
 
   kbSelection = -1;
@@ -20057,6 +20465,9 @@ const ndsAvail = ([w, h]) => {
   const ctl = document.getElementById("controls");
   if (!ctl || typeof ctl.getBoundingClientRect !== "function") return [w, h];
   if (getComputedStyle(ctl).position !== "fixed") return [w, h];
+  // The log is over the right rail and the stage keeps clear of the left one
+  // (--log-rail): what is left is all theirs.
+  if (logOpen && logMode === "side") return [w, h];
   const left = document.getElementById(controlStyle === "joystick" ? "joystick-base" : "dpad");
   const right = document.getElementById("ab");
   const l = left?.getBoundingClientRect(), r = right?.getBoundingClientRect();

@@ -90,7 +90,10 @@
 
   /* ---- Developer log ---- */
   --log-text: #d7dbe6;
+  --log-warn: #ffcf4a;
+  --log-warn-bg: rgba(255, 207, 74, 0.07);
   --log-error: #ff7b72;
+  --log-error-bg: rgba(255, 123, 114, 0.1);
 
   /* ---- Cartridge icons (home tiles) ---- */
   --cart-gba-top: #6b7488;
@@ -357,7 +360,10 @@
   --net-stall-bg: rgba(248, 249, 252, 0.88);
 
   --log-text: #2a3040;
-  --log-error: #c62828;
+  --log-warn: #7d4e00;
+  --log-warn-bg: rgba(156, 84, 0, 0.08);
+  --log-error: #b92222;
+  --log-error-bg: rgba(198, 40, 40, 0.08);
 
   --cart-gba-label-lo: #7a4200;
 
@@ -2266,8 +2272,21 @@ body.fs #fullscreen-btn .ico-collapse {
  * ==========================================================
  */
 
-#stage {
+/* The stage, and the log beside or under it. */
+#deck {
   flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+body.log-bottom #deck {
+  flex-direction: column;
+}
+
+#stage {
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
   position: relative;
   display: flex;
@@ -4433,69 +4452,536 @@ body.debug-2p .home-tile-link {
  * ==========================================================
  */
 
+/* Beside the stage or under it, never over the game: opening it takes its
+   size out of #deck and the picture refits (index.js, "The log"). #log is
+   the moving edge; #log-panel keeps its full size inside, so the lines do
+   not rewrap on the way. index.js sets --log-size and one of data-mode:
+     side    a column at the right (--log-size wide)
+     bottom  a strip under the stage (--log-size tall)
+     sheet   a phone held upright, with touch controls: from the picture's
+             bottom edge (--log-top) down, over the controls when grown. */
 #log {
-  position: absolute;
-  /* Below the topbar (50) so the menu dropdown and toasts (300+) stay usable
-     while the log is open; above stage internals and net indicators (<=41) */
-  z-index: 45;
-  height: 250px;
-  width: 100%;
-  top: 0;
-  left: 0;
-  overflow: auto;
-  padding: 8px 12px;
-  margin: 0;
-  line-height: 1.4;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--log-text);
-  background: rgba(var(--stage-rgb), 0.92);
-  border-bottom: 1px solid var(--border);
-}
-
-#log p {
-  margin: 0 0 2px;
-  overflow-wrap: anywhere;
-}
-
-#log-toolbar {
-  position: sticky;
-  top: -8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 0;
-  margin: -8px 0 4px;
-  background: rgba(var(--stage-rgb), 0.96);
-  border-bottom: 1px solid var(--border);
-}
-
-#log-context {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 10px;
-  color: var(--text-faint);
-  overflow-wrap: anywhere;
-}
-
-#log-toolbar button {
+  position: relative;
   flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 3px 10px;
+  overflow: hidden;
+  /* Over the touch overlay (20) when held sideways, under the top bar (50,
+     40 where it folds away). */
+  z-index: 30;
+  container-type: inline-size;
   color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  --log-btn: 32px;
+}
+
+#log[data-mode="side"] {
+  width: 0;
+  transition: width var(--t-base) var(--ease-in);
+}
+
+#log[data-mode="side"].open {
+  width: var(--log-size);
+  transition: width var(--t-move) var(--ease-out);
+}
+
+#log[data-mode="bottom"] {
+  width: 100%;
+  height: 0;
+  transition: height var(--t-base) var(--ease-in);
+}
+
+#log[data-mode="bottom"].open {
+  height: var(--log-size);
+  transition: height var(--t-move) var(--ease-out);
+}
+
+#log[data-mode="sheet"] {
+  position: absolute;
+  top: var(--log-top);
+  left: 0;
+  right: 0;
+  height: 0;
+  transition: height var(--t-base) var(--ease-in);
+}
+
+#log[data-mode="sheet"].open {
+  height: var(--log-size);
+  transition: height var(--t-move) var(--ease-out);
+}
+
+/* The picture moves up out of the sheet's way; --log-room is only ever the
+   room it does not fill, so its size never changes. */
+body.log-sheet #stage {
+  padding-bottom: var(--log-room, 0px);
+  transition: padding-bottom var(--t-base) var(--ease-in);
+}
+
+body.log-sheet.log-open #stage {
+  transition: padding-bottom var(--t-move) var(--ease-out);
+}
+
+/* Under the finger, and on a DS, whose two screens would be arranged afresh
+   at every step of the way. */
+#log.resizing,
+body.nds-mode #log {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #log,
+  body.log-sheet #stage {
+    transition: none !important;
+  }
+}
+
+#log-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-2);
+}
+
+#log[data-mode="side"] > #log-panel {
+  width: var(--log-size);
+  padding-right: var(--safe-r);
+  border-top: none;
+  border-left: 1px solid var(--border-2);
+}
+
+#log:not([data-mode="side"]) > #log-panel {
+  height: var(--log-size);
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
+}
+
+/* At the bottom of the screen, not above the controls. */
+#log[data-mode="bottom"] > #log-panel,
+#log.full > #log-panel,
+#log[data-mode="side"] > #log-panel {
+  padding-bottom: var(--safe-b);
+}
+
+#log button {
+  padding: 0;
+  color: var(--text-dim);
+  background: none;
+  border: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
-.log-error {
+#log button:focus-visible,
+#log-entries:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  #log button:not(#log-grip):hover {
+    color: var(--text);
+    background: var(--surface-3);
+  }
+}
+
+#log svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#log #log-grip {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  touch-action: none;
+}
+
+#log[data-mode="side"] #log-grip {
+  inset: 0 auto 0 0;
+  width: 10px;
+  cursor: col-resize;
+}
+
+#log[data-mode="bottom"] #log-grip {
+  inset: 0 0 auto;
+  height: 10px;
+  cursor: row-resize;
+}
+
+#log[data-mode="sheet"] #log-grip {
+  display: none;
+}
+
+#log-grip span {
+  width: 3px;
+  height: 40px;
+  border-radius: 2px;
+  background: var(--text-dim);
+  opacity: 0.35;
+  transition: opacity var(--t-quick) var(--ease-out);
+}
+
+#log[data-mode="bottom"] #log-grip span {
+  width: 40px;
+  height: 3px;
+}
+
+#log-grip:hover span,
+#log-grip:focus-visible span,
+#log.resizing #log-grip span {
+  opacity: 1;
+}
+
+#log-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+#log-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#log-filter {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+#log #log-filter button {
+  flex: 1 1 auto;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+#log #log-filter button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+#log-filter span {
+  margin-left: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+#log-warn-count.some {
+  color: var(--log-warn);
+}
+
+#log-error-count.some {
   color: var(--log-error);
 }
 
-.log-warn {
-  color: var(--accent);
+#log-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+#log #log-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--log-btn);
+  height: var(--log-btn);
+}
+
+#log #log-close {
+  color: var(--text);
+}
+
+/* Narrow: the filter takes a row of its own under the buttons. */
+@container (max-width: 559px) {
+  #log-filter {
+    order: 1;
+    flex: 1 0 100%;
+    margin-left: -6px;
+  }
+}
+
+/* The button shows where it would go. */
+#log[data-mode="side"] .log-dock-side,
+#log:not([data-mode="side"]) .log-dock-bottom {
+  display: none;
+}
+
+#log [hidden] {
+  display: none !important;
+}
+
+#log-grow svg {
+  transition: transform var(--t-quick) var(--ease-out);
+}
+
+#log.full #log-grow svg,
+#log-about[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+#log-body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+#log-entries {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 6px 0;
+  font: 12px/18px var(--font-mono);
+  color: var(--log-text);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.log-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 14px;
+}
+
+#log-entries[data-show="warn"] .log-line:not(.log-warn),
+#log-entries[data-show="error"] .log-line:not(.log-error) {
+  display: none;
+}
+
+.log-time {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+#log .log-line svg {
+  width: 13px;
+  height: 13px;
+  margin-top: 2.5px;
+}
+
+.log-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.log-line.whole .log-text {
+  display: block;
+}
+
+.log-times {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--surface-3);
+}
+
+#log .log-more {
+  flex: 0 0 24px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  margin: -3px -6px -3px 0;
+}
+
+#log .log-line.long .log-more {
+  display: flex;
+}
+
+#log .log-more svg {
+  margin: 0;
+}
+
+.log-line.whole .log-more svg {
+  transform: rotate(180deg);
+}
+
+.log-line.log-warn {
+  color: var(--log-warn);
+  background: var(--log-warn-bg);
+}
+
+.log-line.log-error {
+  color: var(--log-error);
+  background: var(--log-error-bg);
+}
+
+#log-empty {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: 22px 12px;
+  text-align: center;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+#log #log-latest {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px 0 10px;
+  border: 1px solid var(--border-2);
+  border-radius: 15px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface-3);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+#log #log-latest svg {
+  width: 13px;
+  height: 13px;
+}
+
+#log-facts {
+  flex: 0 1 auto;
+  max-height: 50%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  margin: 0;
+  padding: 10px 14px 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 4px 20px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#log-facts > div {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+#log-facts dt {
+  flex: 0 0 92px;
+  color: var(--text-dim);
+}
+
+#log-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#log #log-about {
+  flex: 0 0 var(--log-btn);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 12px;
+  text-align: left;
+}
+
+#log-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#log #log-about svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (pointer: coarse) {
+  #log {
+    --log-btn: 44px;
+  }
+  #log-head {
+    padding: 0 4px 0 14px;
+    gap: 0 12px;
+  }
+  #log-filter {
+    margin: 6px 0;
+  }
+  #log #log-filter button {
+    height: 38px;
+  }
+  #log[data-mode="side"] #log-grip {
+    width: 14px;
+  }
+  #log[data-mode="bottom"] #log-grip {
+    height: 14px;
+  }
+  #log .log-more {
+    flex-basis: 36px;
+    height: 36px;
+    margin: -9px -8px -9px 0;
+  }
+  @container (max-width: 559px) {
+    #log-filter {
+      flex-basis: calc(100% - 10px);
+      margin: 0 10px 6px 0;
+    }
+  }
+}
+
+/* Between the picture and the controls there is room for lines, not tools:
+   they come with the rest of it (#log-grow). */
+#log[data-mode="sheet"]:not(.full) :is(#log-filter, #log-clear, #log-about, #log-facts) {
+  display: none;
+}
+
+/* A DS game held sideways: its screens sit between the left rail and the
+   log, where the lower one can still be touched. */
+@media (pointer: coarse) and (orientation: landscape) {
+  body.running.nds-mode.log-side #stage {
+    padding-left: var(--log-rail, 0px);
+  }
+}
+
+/* Held sideways the rails are over the stage's sides: the log covers the
+   right one, so the picture need not keep clear of it. */
+@media (pointer: coarse) and (orientation: landscape) and (min-height: 501px) {
+  body.running.log-side #stage {
+    padding-right: 0;
+  }
 }
 
 /* --- Toasts ---
@@ -8389,11 +8875,11 @@ body.running.rollback-mode #link-stage {
 body.rollback-mode #link-stage .link-pane:nth-child(2),
 body.rollback-mode #link-stage .link-label { display: none; }
 body.running.rollback-mode .link-pane canvas {
-  width: min(100%, calc((100dvh - var(--bar-h) - 24px) * 1.5));
+  width: min(100%, calc((100dvh - var(--bar-h) - var(--log-under, 0px) - 24px) * 1.5));
 }
 /* GB/GBC online rollback: single 160x144 (10:9) screen. */
 body.running.rollback-mode.link-gb .link-pane canvas {
-  width: min(100%, calc((100dvh - var(--bar-h) - 24px) * 1.111));
+  width: min(100%, calc((100dvh - var(--bar-h) - var(--log-under, 0px) - 24px) * 1.111));
 }
 
 /* "Disconnect Link Cable": in the space the hidden speed/state controls
@@ -8449,7 +8935,7 @@ body.running.rollback-mode #rb-disconnect { display: inline-flex; }
 }
 
 .link-pane canvas {
-  width: min(100%, calc((100dvh - var(--bar-h) - 72px) * 1.5));
+  width: min(100%, calc((100dvh - var(--bar-h) - var(--log-under, 0px) - 72px) * 1.5));
   max-width: 100%;
   aspect-ratio: 3 / 2;
   image-rendering: pixelated;
@@ -8463,7 +8949,7 @@ body.running.rollback-mode #rb-disconnect { display: inline-flex; }
 /* GB/GBC linked pair: 160x144 panels are 10:9, not the GBA's 3:2. */
 body.link-gb .link-pane canvas {
   aspect-ratio: 10 / 9;
-  width: min(100%, calc((100dvh - var(--bar-h) - 72px) * 1.111));
+  width: min(100%, calc((100dvh - var(--bar-h) - var(--log-under, 0px) - 72px) * 1.111));
 }
 
 /* The screen the keyboard currently drives (click either to switch). The
@@ -8494,10 +8980,10 @@ body.link-gb .link-pane canvas {
     gap: 10px;
   }
   .link-pane canvas {
-    width: min(100%, calc((50dvh - var(--bar-h)) * 1.5));
+    width: min(100%, calc((50dvh - var(--bar-h) - var(--log-under, 0px) / 2) * 1.5));
   }
   body.link-gb .link-pane canvas {
-    width: min(100%, calc((50dvh - var(--bar-h)) * 1.111));
+    width: min(100%, calc((50dvh - var(--bar-h) - var(--log-under, 0px) / 2) * 1.111));
   }
 }
 

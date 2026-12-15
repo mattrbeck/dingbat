@@ -33,7 +33,7 @@ test("a build that carries the Rust core runs it, unless the switch is off", asy
   assert.equal(has(stamped, "nim-core-on"), false);
   assert.equal(stamped.runIn("CORE_DIR"), "rust/");
   assert.equal(stamped.elements.get("rust-core-toggle").checked, true);
-  assert.match(await stamped.runIn("logContext()"), /\| core:rust \|/);
+  assert.match((await stamped.runIn("logContext()")).line, /\| core:rust \|/);
   const off = await loadApp({ meta: STAMPED, localStorageSeed: NIM });
   assert.equal(has(off, "rust-core-on"), false, "shown, not running");
   assert.equal(has(off, "nim-core-on"), true, "the version names the fallback");
@@ -69,9 +69,9 @@ test("while it runs the switch shows even with no stamp, and the page says so", 
   assert.equal(has(app, "has-rust-core"), true);
   assert.equal(has(app, "rust-core-on"), true);
   assert.equal(app.runIn("CORE_DIR"), "rust/");
-  assert.match(await app.runIn("logContext()"), /\| core:rust \|/);
+  assert.match((await app.runIn("logContext()")).line, /\| core:rust \|/);
   const nim = await loadApp();
-  assert.match(await nim.runIn("logContext()"), /\| core:nim \|/);
+  assert.match((await nim.runIn("logContext()")).line, /\| core:nim \|/);
 });
 
 test("the download's progress counts the core that loads", async () => {

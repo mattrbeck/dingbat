@@ -456,6 +456,9 @@
     </div>
 
     <!-- ============================= Stage ============================= -->
+    <!-- The stage and, beside or under it, the log: the stage gives up the
+         room, so the log never covers the game. -->
+    <div id="deck">
     <main id="stage">
       <!-- Ambient glow backdrop: a tiny canvas sampled from the emulated
            frame, blurred up by CSS behind the screen -->
@@ -714,17 +717,6 @@
         </div>
       </div>
 
-      <!-- hidden in the markup, not only by index.js: a paint before the
-           script runs would otherwise show the developer log for a frame. -->
-      <div id="log" hidden>
-        <div id="log-toolbar">
-          <span id="log-context"></span>
-          <button type="button" id="log-copy">Copy</button>
-          <button type="button" id="log-clear">Clear</button>
-        </div>
-        <div id="log-entries"></div>
-      </div>
-
       <!-- Online link: shown while the emulated clock waits on the peer -->
       <div id="net-stall" hidden aria-live="polite">
         <span aria-hidden="true">&#8987;</span> <span id="net-stall-text">Waiting for your friend…</span>
@@ -749,6 +741,54 @@
            announces only itself. -->
       <div id="toast" role="status" aria-live="polite" aria-atomic="false"></div>
     </main>
+
+    <!-- hidden in the markup, not only by index.js: a paint before the
+         script runs would otherwise show the log for a frame. -->
+    <aside id="log" aria-label="Log" hidden>
+      <div id="log-panel">
+        <button type="button" id="log-grip" aria-label="Resize the log" title="Drag to resize, double-click to reset"><span></span></button>
+        <div id="log-head">
+          <h2>Log</h2>
+          <div id="log-filter" role="group" aria-label="Show">
+            <button type="button" data-level="all" aria-pressed="true">All</button>
+            <button type="button" data-level="warn" aria-pressed="false">Warnings <span id="log-warn-count">0</span></button>
+            <button type="button" data-level="error" aria-pressed="false">Errors <span id="log-error-count">0</span></button>
+          </div>
+          <div id="log-actions">
+            <button type="button" id="log-copy" aria-label="Copy" title="Copy">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>
+            </button>
+            <button type="button" id="log-clear" aria-label="Clear" title="Clear">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
+            </button>
+            <button type="button" id="log-dock">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path class="log-dock-bottom" d="M4 14h16"/><path class="log-dock-side" d="M14 5v14"/></svg>
+            </button>
+            <button type="button" id="log-grow" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5L12 15l5.5-5.5"/></svg>
+            </button>
+            <button type="button" id="log-close" aria-label="Close" title="Close (Esc)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="log-body">
+          <!-- aria-live off: a busy game would talk over everything else. -->
+          <div id="log-entries" role="log" aria-live="off" aria-label="Log lines" tabindex="0" data-show="all"></div>
+          <p id="log-empty" hidden></p>
+          <button type="button" id="log-latest" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13M6.5 12.5L12 18l5.5-5.5"/></svg>
+            Latest
+          </button>
+        </div>
+        <dl id="log-facts" hidden></dl>
+        <button type="button" id="log-about" aria-expanded="false" aria-controls="log-facts">
+          <span id="log-summary"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 14.5L12 9l5.5 5.5"/></svg>
+        </button>
+      </div>
+    </aside>
+    </div>
 
     <!-- An update on its way to the reload (index.js, "Updating"). From the
          tap it holds every other tap (a game started now would be lost to
