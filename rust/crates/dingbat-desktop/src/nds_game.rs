@@ -21,7 +21,7 @@ use dingbat_core::common::serialize::{
 };
 use dingbat_core::common::timestretch::TimeStretch;
 use dingbat_core::nds::NdsButton::{self, *};
-use dingbat_core::nds::{Nds, backup, boot, gpu, nds, savestate, spu};
+use dingbat_core::nds::{Nds, boot, nds, savestate, spu};
 
 pub const NDS_W: isize = 256; // the picture: top screen over bottom
 pub const NDS_SCREEN_H: isize = 192;
@@ -525,11 +525,12 @@ pub fn compose(g: &mut NdsGame, dst: &mut Vec<u16>, hd: bool) {
 pub const NDS_AUDIO_RATE: isize = (spu::SAMPLE_RATE + 0.5) as isize; // 32728 (32728.498)
 const NDS_FRAME_SAMPLES: isize = NDS_FRAME_CYCLES / spu::SPU_TICK_CYCLES as isize; // 547 a frame
 const NDS_SYNC_AHEAD_BYTES: u32 = 512u32 * 8;
+#[cfg(not(feature = "test_harness"))]
 const NDS_SYNC_BACKSTOP_BYTES: u32 = 4096u32 * 8;
 
 /// Take the audio queue at the DS rate. Call only once the game takes
 /// over: a core built and then rejected must not have taken it.
-pub fn open_audio(g: &mut NdsGame) {
+pub fn open_audio(_g: &mut NdsGame) {
     #[cfg(not(feature = "test_harness"))]
     {
         if !audio_open(SampleFormat::F32, NDS_AUDIO_RATE, true) {
@@ -538,7 +539,7 @@ pub fn open_audio(g: &mut NdsGame) {
     }
 }
 
-pub fn audio_queued_bytes(g: &mut NdsGame) -> u32 {
+pub fn audio_queued_bytes(_g: &mut NdsGame) -> u32 {
     #[cfg(feature = "test_harness")]
     {
         0u32

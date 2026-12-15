@@ -214,7 +214,7 @@ fn build_bg_map(d: &mut GbDebug, gb: &mut Gb, map_base: isize) {
     }
 }
 
-fn outline_scroll_viewport(d: &mut GbDebug, gb: &mut Gb, img_pos: ImVec2) {
+fn outline_scroll_viewport(_d: &mut GbDebug, gb: &mut Gb, img_pos: ImVec2) {
     // SCX/SCY viewport drawn wrapped: stamp the rect at the four wrap offsets
     // so the parts crossing the map edge reappear.
     let ppu = &gb.ppu;
@@ -240,10 +240,9 @@ fn render_bg_map_tab(d: &mut GbDebug, gb: &mut Gb, label: &str, map_base: isize,
     if igBeginTabItem(label, None, 0) {
         build_bg_map(d, gb, map_base);
         upload_texture(&mut d.bgmap_tex, &d.bgmap_buf, MAP_PX, MAP_PX);
-        let mut img_pos = ImVec2 { x: 0.0, y: 0.0 };
         // cimgui uses a pOut out-param; the wrapper returns it
         let p = igGetCursorScreenPos();
-        img_pos = ImVec2 { x: p.x, y: p.y };
+        let img_pos = ImVec2 { x: p.x, y: p.y };
         debug_image(d.bgmap_tex.id(), MAP_PX as f32 * zoom(), MAP_PX as f32 * zoom());
         if is_bg_map {
             outline_scroll_viewport(d, gb, img_pos);

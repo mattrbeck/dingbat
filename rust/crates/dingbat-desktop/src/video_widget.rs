@@ -20,7 +20,7 @@ pub struct VideoWidget {
     pub visible: bool,
 }
 
-pub fn new_video_widget(cfg: &mut Config) -> VideoWidget {
+pub fn new_video_widget(_cfg: &mut Config) -> VideoWidget {
     VideoWidget::default()
 }
 

@@ -14,6 +14,7 @@
 use std::cell::Cell;
 
 use crate::sys::imgui::*;
+#[cfg(all(target_os = "macos", not(feature = "opengl")))]
 use crate::sys::imgui_sdl3::*;
 use crate::sys::sdl::*;
 
@@ -79,6 +80,7 @@ pub fn window_flags() -> SDL_WindowFlags {
 
 /// After the window exists. `readable`: read() will be used (captures, the
 /// GUI driver), which a Metal layer must allow up front.
+#[cfg_attr(any(not(target_os = "macos"), feature = "opengl"), allow(unused_variables))]
 pub fn init(window: &Window, readable: bool) -> bool {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
@@ -213,6 +215,7 @@ pub fn read(x: isize, y: isize, w: isize, h: isize) -> Vec<u8> {
 }
 
 /// The present's number for shown_at (0: OpenGL, which cannot tell).
+#[cfg_attr(all(target_os = "macos", not(feature = "opengl")), allow(unused_variables))]
 pub fn present(window: &Window) -> u64 {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {
@@ -239,6 +242,7 @@ pub fn waiting() -> isize {
 
 /// When present `seq` reached the glass, in performance-counter ticks of
 /// `freq` per second (both count mach_absolute_time on macOS); 0 unknown.
+#[cfg_attr(any(not(target_os = "macos"), feature = "opengl"), allow(unused_variables))]
 pub fn shown_at(seq: u64, freq: u64) -> u64 {
     #[cfg(all(target_os = "macos", not(feature = "opengl")))]
     {

@@ -8,7 +8,6 @@ use crate::file_explorer::*;
 use crate::sys::imgui::*;
 use crate::util::*;
 use dingbat_core::common::config::*;
-use std::ptr::null_mut;
 
 const RED_TEXT_COL: ImVec4 = ImVec4 { x: 1.0f32, y: 0.5f32, z: 0.5f32, w: 1.0f32 };
 const BUF_SIZE: usize = 512;
@@ -41,7 +40,7 @@ impl Default for BiosSelection {
     }
 }
 
-pub fn new_bios_selection(cfg: &mut Config, fe: &mut FileExplorer) -> BiosSelection {
+pub fn new_bios_selection(_cfg: &mut Config, _fe: &mut FileExplorer) -> BiosSelection {
     BiosSelection { buf_valid: true, ..Default::default() }
 }
 

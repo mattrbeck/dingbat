@@ -40,7 +40,7 @@ impl Default for KeybindingsWidget {
     }
 }
 
-pub fn new_keybindings_widget(cfg: &mut Config) -> KeybindingsWidget {
+pub fn new_keybindings_widget(_cfg: &mut Config) -> KeybindingsWidget {
     let col_ptr = igGetStyleColorVec4(ImGuiCol_ButtonHovered as i32);
     let col = match col_ptr {
         Some(p) => *p,

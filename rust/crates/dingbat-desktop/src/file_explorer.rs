@@ -111,6 +111,7 @@ pub fn render_file_explorer(
         }
 
         let mut first = true;
+        #[cfg_attr(not(windows), allow(unused_assignments))] // Windows builds it part by part
         let mut so_far = "".to_string();
         for (idx, part) in parts_clean.iter().enumerate() {
             if !first {

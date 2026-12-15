@@ -786,16 +786,6 @@ fn close_peer(p: &Option<PeerRef>) {
     pc_free(pc);
 }
 
-fn is_open(p: &Option<PeerRef>) -> bool {
-    match p {
-        Some(p) => {
-            let pb = p.borrow();
-            !pb.closed && dc_is_open(pb.dc)
-        }
-        None => false,
-    }
-}
-
 fn send_peer(p: &Option<PeerRef>, data: &[u8]) -> bool {
     match p {
         Some(p) => {

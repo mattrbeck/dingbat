@@ -19,12 +19,6 @@ pub mod cimgui_types;
 #[cfg(feature = "imgui")]
 pub mod extra_d2;
 #[cfg(feature = "imgui")]
-pub mod extra_d3;
-#[cfg(feature = "imgui")]
-pub mod extra_d4;
-#[cfg(feature = "imgui")]
-pub mod extra_d5;
-#[cfg(feature = "imgui")]
 pub mod extra_d6;
 #[cfg(feature = "imgui")]
 pub mod imgui;

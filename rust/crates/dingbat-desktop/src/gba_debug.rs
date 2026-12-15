@@ -29,7 +29,7 @@ pub fn render_menu_items(d: &mut GbaDebug) {
     let _ = igMenuItem_BoolPtr("Experimental Settings", None, &mut d.exp_window, true);
 }
 
-fn render_palettes(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_palettes(_d: &mut GbaDebug, gba: &mut Gba) {
     if igBeginTabItem("Palettes", None, 0) {
         // pram's bytes as little-endian u16 pairs.
         let pram = &gba.ppu.pram;
@@ -68,7 +68,7 @@ fn render_palettes(d: &mut GbaDebug, gba: &mut Gba) {
     }
 }
 
-fn render_layers(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_layers(_d: &mut GbaDebug, gba: &mut Gba) {
     if igBeginTabItem("Layers", None, 0) {
         igTextUnformatted("Debug visibility (display only; emulation unaffected)");
         const names: [&str; 5] = ["BG0", "BG1", "BG2", "BG3", "OBJ"];
@@ -129,7 +129,7 @@ fn irq_bits_str(v: u16) -> String {
     result
 }
 
-fn render_io_display(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_display(_d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
     let dc = ppu.dispcnt;
     tx(&(format!("DISPCNT  {:04X}  mode {}, frame {}, ", dc.to_u16(), dc.bg_mode(), dc.display_frame_select() as u16)
@@ -169,7 +169,7 @@ fn render_io_display(d: &mut GbaDebug, gba: &mut Gba) {
     tx(&format!("VCOUNT   {:>4}", ppu.vcount));
 }
 
-fn render_io_backgrounds(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_backgrounds(_d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
     for bg in 0..=3usize {
         let cnt = ppu.bgcnt[bg];
@@ -186,7 +186,7 @@ fn render_io_backgrounds(d: &mut GbaDebug, gba: &mut Gba) {
     }
 }
 
-fn render_io_blending(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_blending(_d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
     let bld = ppu.bldcnt.to_u16();
     const modes: [&str; 4] = ["none", "alpha", "brighten", "darken"];
@@ -221,7 +221,7 @@ fn render_io_blending(d: &mut GbaDebug, gba: &mut Gba) {
     tx(&format!("BLDY     {:04X}  evy {}", ppu.bldy.to_u16(), ppu.bldy.evy_coefficient()));
 }
 
-fn render_io_windows(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_windows(_d: &mut GbaDebug, gba: &mut Gba) {
     let ppu = &gba.ppu;
     tx(&format!(
         "WIN0  x {:>3}..{:>3}  y {:>3}..{:>3}",
@@ -251,7 +251,7 @@ fn render_io_windows(d: &mut GbaDebug, gba: &mut Gba) {
         + (if wo.obj_window_color_special_effect() { " +effect" } else { "" })));
 }
 
-fn render_io_timers(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_timers(_d: &mut GbaDebug, gba: &mut Gba) {
     const freqs: [&str; 4] = ["F/1", "F/64", "F/256", "F/1024"];
     for n in 0..=3usize {
         // Read through the IO handler so the counter reflects elapsed cycles.
@@ -268,7 +268,7 @@ fn render_io_timers(d: &mut GbaDebug, gba: &mut Gba) {
     }
 }
 
-fn render_io_dma(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_dma(_d: &mut GbaDebug, gba: &mut Gba) {
     let dma = &gba.dma;
     const timings: [&str; 4] = ["immediate", "vblank", "hblank", "special"];
     for n in 0..=3usize {
@@ -289,7 +289,7 @@ fn render_io_dma(d: &mut GbaDebug, gba: &mut Gba) {
     }
 }
 
-fn render_io_interrupts(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_interrupts(_d: &mut GbaDebug, gba: &mut Gba) {
     let intr = &gba.interrupts;
     let ie_v = intr.reg_ie.to_u16();
     let if_v = intr.reg_if.to_u16();
@@ -298,7 +298,7 @@ fn render_io_interrupts(d: &mut GbaDebug, gba: &mut Gba) {
     tx(&format!("IF  {:04X}  {}", if_v, irq_bits_str(if_v)));
 }
 
-fn render_io_keypad(d: &mut GbaDebug, gba: &mut Gba) {
+fn render_io_keypad(_d: &mut GbaDebug, gba: &mut Gba) {
     let ki = gba.keypad.keyinput;
     let v = ki.to_u16();
     const names: [&str; 10] = ["A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L"];

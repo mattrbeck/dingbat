@@ -94,13 +94,12 @@ pub fn is_rom_file(path: &str) -> bool {
 pub fn build_core(rom_path: &str, o: &CoreOptions) -> BuiltCore {
     let name = extract_filename(rom_path);
     let gb = is_gb_rom(rom_path);
-    let mut size = 0i64;
-    match get_file_size(rom_path) {
-        Ok(n) => size = n,
+    let size = match get_file_size(rom_path) {
+        Ok(n) => n,
         Err(e) => {
             return BuiltCore { error: format!("Couldn't read {name}."), detail: e.to_string(), ..Default::default() };
         }
-    }
+    };
     if size < (if gb { GB_MIN_ROM } else { GBA_MIN_ROM }) {
         let what = if gb { "Game Boy" } else { "Game Boy Advance" };
         return BuiltCore {

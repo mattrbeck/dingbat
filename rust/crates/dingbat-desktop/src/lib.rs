@@ -4,7 +4,6 @@
 // Names keep their non-Rust casing (`ekGBA`, `igBegin`, ...).
 #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case)]
 #![allow(clippy::all)]
-#![allow(unused_imports, unused_variables, unused_mut, unused_assignments, dead_code, unused_parens)]
 
 #[allow(unsafe_code)]
 pub mod sys;

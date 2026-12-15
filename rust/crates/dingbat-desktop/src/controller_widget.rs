@@ -41,7 +41,7 @@ impl Default for ControllerWidget {
     }
 }
 
-pub fn new_controller_widget(cfg: &mut Config) -> ControllerWidget {
+pub fn new_controller_widget(_cfg: &mut Config) -> ControllerWidget {
     let col_ptr = igGetStyleColorVec4(ImGuiCol_ButtonHovered as i32);
     let col = match col_ptr {
         Some(p) => *p,

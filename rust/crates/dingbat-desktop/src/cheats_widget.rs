@@ -10,7 +10,6 @@
 use crate::sys::imgui::*;
 use crate::util::*;
 use dingbat_core::common::cheats::*;
-use std::ptr::null_mut;
 
 #[derive(Clone, Debug)]
 pub struct CheatsWidget {
@@ -57,7 +56,7 @@ pub fn new_cheats_widget() -> CheatsWidget {
 
 /// Point the widget at a freshly loaded game's engine.
 // The engine is not kept (the host hands it over each time).
-pub fn attach(w: &mut CheatsWidget, engine: Option<&mut CheatEngine>, platform: CheatPlatform) {
+pub fn attach(w: &mut CheatsWidget, _engine: Option<&mut CheatEngine>, platform: CheatPlatform) {
     w.platform = platform;
     w.add_error = "".to_string();
 }

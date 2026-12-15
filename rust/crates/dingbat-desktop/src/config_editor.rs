@@ -18,7 +18,6 @@ use crate::sys::imgui::*;
 use crate::util::*;
 use crate::video_widget::*;
 use dingbat_core::common::config::*;
-use dingbat_core::common::input::*;
 
 #[derive(Clone, Default)]
 pub struct ConfigEditor {
@@ -115,7 +114,7 @@ pub fn capturing_buttons(ed: &ConfigEditor) -> bool {
 }
 
 pub fn render_config_editor(h: &mut dyn ConfigEditorHost) {
-    let (mut ed, mut cfg, mut fe) = h.parts();
+    let (mut ed, mut cfg, fe) = h.parts();
     if ed.open && !ed.prev_open {
         do_reset(ed, cfg);
     }
@@ -239,7 +238,7 @@ pub fn render_config_editor(h: &mut dyn ConfigEditorHost) {
             if igButton("Reset", ImVec2 { x: ui_px(120.0), y: 0.0 }) {
                 do_factory_reset(h);
                 // the hook may have moved things: take them afresh (rule 5)
-                (ed, cfg, fe) = h.parts();
+                (ed, cfg, _) = h.parts();
                 igCloseCurrentPopup();
             }
             igSameLine(0.0, -1.0);

@@ -45,15 +45,15 @@ pub trait SaveStatesHost {
     fn has_on_save(&self) -> bool {
         false
     }
-    fn on_save(&mut self, slot: isize) {}
+    fn on_save(&mut self, _slot: isize) {}
     fn has_on_load(&self) -> bool {
         false
     }
-    fn on_load(&mut self, slot: isize) {}
+    fn on_load(&mut self, _slot: isize) {}
     fn has_on_delete(&self) -> bool {
         false
     }
-    fn on_delete(&mut self, slot: isize) {}
+    fn on_delete(&mut self, _slot: isize) {}
 }
 
 pub fn new_save_states_widget() -> SaveStatesWidget {
@@ -172,7 +172,7 @@ pub fn render_save_states_widget(h: &mut dyn SaveStatesHost) {
                 igBeginGroup();
                 let cell_x = igGetCursorPosX();
                 let slot = w.slots[i as usize].clone();
-                let mut clicked = false;
+                let clicked;
                 if has_thumb {
                     clicked = igButton("##thumb", ImVec2 { x: cell_w, y: cell_h });
                     let rmin = igGetItemRectMin();

@@ -16,7 +16,7 @@ pub struct GeneralWidget {
     pub visible: bool,
 }
 
-pub fn new_general_widget(cfg: &mut Config) -> GeneralWidget {
+pub fn new_general_widget(_cfg: &mut Config) -> GeneralWidget {
     GeneralWidget::default()
 }
 

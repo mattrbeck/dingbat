@@ -25,9 +25,6 @@ use std::ffi::{CString, c_void};
 
 // The extra_dN.rs wrappers, so one glob import finds them all.
 pub use super::extra_d2::*;
-pub use super::extra_d3::*;
-pub use super::extra_d4::*;
-pub use super::extra_d5::*;
 pub use super::extra_d6::*;
 
 // ---- hints and properties (SDL_HINT_* / SDL_PROP_* without the prefix) ----
