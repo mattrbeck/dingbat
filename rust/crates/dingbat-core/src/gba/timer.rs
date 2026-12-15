@@ -7,8 +7,16 @@ pub const TIMER_EVENT_TYPES: [EventType; 4] =
     [EventType::Timer0, EventType::Timer1, EventType::Timer2, EventType::Timer3];
 // Counting starts 2 cycles after the enable write.
 pub const TIMER_START_DELAY: isize = 2;
+// Cycles the count runs on after a stop (0: stops at the write).
 knob!(TIMER_STOP_DELAY: isize = 1);
+// Reads before the start cycle see the pre-enable count (false: the reload).
 knob!(TIMER_OLD_COUNT: bool = true);
+// Enabling over a count stopped at 0xFFFF overflows on the start cycle, and
+// that is a whole overflow, not just its interrupt: a timer-driven sound FIFO
+// takes a sample and may ask for a refill (a cascaded timer counts it too:
+// assumed, unmeasured). AGB SP, payloads/fifospk.s: a FIFO run after one that
+// froze TM0 at 0xFFFF reads two more refill bursts (60 cycles), the "spikes"
+// in dbsuite fifodma's n = 14 and 24 cases. false: interrupt only.
 knob!(TIMER_START_OVERFLOW: bool = true);
 
 #[inline]
@@ -84,7 +92,14 @@ impl Gba {
             self.bus.volatile_read = true; // counts without events
             self.bus.volatile_pc = self.cpu.r[15];
             self.bus.dyn_vol = true;
+            // Includes un-ticked bus cycles: a DMA reads inside event dispatch,
+            // where catch_up is suppressed, and each transfer must see the live
+            // count (AGS aging cartridge DMA-captures consecutive timer values).
             let now = self.bus_now();
+            // Before the start cycle the count is still the one the enable
+            // found; on it, the reload. AGB SP, payloads/tmrdma.s: a DMA reading
+            // a cycle after another DMA's enable gets the old count; pinned by
+            // alyosha timer/timer_reset.
             if now < self.timer.cycle_enabled[n] {
                 return if TIMER_OLD_COUNT { self.timer.tm_pre[n] } else { self.timer.tm[n] };
             }
@@ -103,6 +118,9 @@ impl Gba {
     }
 
     pub fn update_tm(&mut self, n: usize) {
+        // A write lands after the burst cycles still in bus.cycles (AGB SP,
+        // payloads/dmadur.s: a one-word DMA that starts TM1 has it counting two
+        // cycles after the grant).
         let now = self.bus_now();
         // Not started yet: the reload and the start cycle stand.
         if self.timer.tmcnt[n].enable() && now < self.timer.cycle_enabled[n] {
@@ -116,7 +134,8 @@ impl Gba {
     pub fn timer_read(&mut self, io_addr: u32) -> u8 {
         let n = ((io_addr & 0xF) / 4) as usize;
         if bit(io_addr, 1) {
-            // Bits 3-5 and the high byte are unused and read 0
+            // Bits 3-5 and the high byte are unused and read 0 (png183
+            // timer_check_count_up_presence).
             read(self.timer.tmcnt[n].0 & 0x00C7u16, (io_addr & 1) as usize)
         } else {
             let v = self.get_current_tm(n);
@@ -137,12 +156,19 @@ impl Gba {
                 let old_ctrl = self.timer.tmcnt[n];
                 write(&mut self.timer.tmcnt[n], value, 0);
                 if n == 0 {
-                    // TM0CNT_H's count-up bit is unimplemented and reads back 0.
+                    // TM0CNT_H's count-up bit is unimplemented and reads back 0
+                    // (GBATEK, "Timer Control").
                     self.timer.tmcnt[0].set_cascade(false);
                 }
                 let mut start_ovf = false;
                 if self.timer.tmcnt[n].enable() {
                     if !was_enabled {
+                        // A count stopped at 0xFFFF ticks once more before the
+                        // enable reloads it, and that overflow raises the interrupt
+                        // (alyosha timer/timer_disable test 2), if the prescaler
+                        // ticks on the enable's cycle (the mGBA suite's /1024
+                        // count-up tests take none). It lands on the start cycle
+                        // (AGB SP, payloads/tmrffirq.s and tmrffff.s).
                         let now = self.bus_now();
                         if self.timer.tm[n] == 0xFFFFu16
                             && !self.timer.tmcnt[n].cascade()
@@ -178,13 +204,16 @@ impl Gba {
                     }
                 } else if was_enabled {
                     if TIMER_STOP_DELAY > 0 {
-                        // The count goes on for a cycle after the stopping write.
+                        // The count goes on for a cycle after the stopping write (AGB
+                        // SP, payloads/tmrw.s: the frozen count is one higher).
                         if !was_cascade {
                             let now = self.bus_now();
                             let extra = ticks_between(now, now + TIMER_STOP_DELAY as CycleCount, old_period);
                             if extra > 0 {
                                 if self.timer.tm[n] == 0xFFFFu16 {
-                                    // That cycle runs under the old control bits.
+                                    // That cycle runs under the old control bits: its
+                                    // overflow still raises the interrupt (alyosha
+                                    // irq/IF_Timer).
                                     let new_ctrl = self.timer.tmcnt[n];
                                     self.timer.tmcnt[n] = old_ctrl;
                                     self.timer_overflow_event(n, false);
