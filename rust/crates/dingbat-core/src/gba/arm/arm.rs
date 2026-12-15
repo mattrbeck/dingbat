@@ -44,7 +44,7 @@ impl Gba {
                     // The Thumb refill's burst continues at the next
                     // instruction's halfword.
                     self.bus.rom_next_addr = (self.cpu.r[15] - 4) & !1u32;
-                    self.bus.rom_free_since = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                    self.bus.rom_free_since = self.bus_now();
                     self.bus.rom_hot = true;
                 }
             }

@@ -224,7 +224,7 @@ impl Gba {
         if self.scheduler.dispatching {
             return;
         }
-        let target = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let target = self.bus_now();
         if target < self.scheduler.next_event {
             self.scheduler.cycles = target;
             self.bus.synced += self.bus.cycles;

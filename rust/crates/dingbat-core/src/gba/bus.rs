@@ -102,6 +102,8 @@ impl Gba {
         }
     }
 
+    /// The scheduler's time with the bus cycles run since it last caught up:
+    /// the one place a bus cycle count becomes a scheduler time.
     #[inline]
     pub fn bus_now(&self) -> CycleCount {
         self.scheduler.cycles + self.bus.cycles as CycleCount

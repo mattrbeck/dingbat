@@ -1694,18 +1694,18 @@ impl Gb {
     }
 
     #[inline]
-    pub fn fifo_tick(&mut self, cycles: isize) {
+    pub fn fifo_tick(&mut self, dots: isize) {
         // The mode a CPU read in this M-cycle observes (GbPpu.read_mode).
         let m = self.ppu.lcd_status & 3u8;
         self.ppu.read_mode = m;
         // The panel's refresh clock runs whether or not the PPU drives it.
-        self.ppu.dots_since_frame += cycles as i32;
+        self.ppu.dots_since_frame += dots as i32;
         #[cfg(feature = "gb_dot_counter")]
-        GB_TOTAL_DOTS.set(GB_TOTAL_DOTS.get() + cycles as u64);
+        GB_TOTAL_DOTS.set(GB_TOTAL_DOTS.get() + dots as u64);
         // Lazy idle span: the first iteration of fifo_tick_slow's skip, hoisted.
         if m != 3 && (self.ppu.lcd_control & 0x80u8) != 0 {
             let target = self.fifo_skip_target(m);
-            let next = self.ppu.cycle_counter + cycles as i32;
+            let next = self.ppu.cycle_counter + dots as i32;
             // `<=`: landing exactly on the target leaves the transition for the
             // next entry, as the loop does.
             if next <= target && (m != 1 || self.ppu.cycle_counter > LYC_RELATCH_DOT) && self.lyc_none_in_flight() {
@@ -1722,12 +1722,12 @@ impl Gb {
             }
         } else if PLAIN_LAZY_ON {
             // A deferred mode 3 costs one compare a tick, as an idle span does.
-            let next = self.ppu.cycle_counter + cycles as i32;
+            let next = self.ppu.cycle_counter + dots as i32;
             if next <= self.ppu.lazy_end && self.lyc_none_in_flight() {
                 self.ppu.cycle_counter = next;
                 return;
             }
         }
-        self.fifo_tick_slow(cycles);
+        self.fifo_tick_slow(dots);
     }
 }

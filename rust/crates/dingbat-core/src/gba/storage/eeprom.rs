@@ -11,13 +11,6 @@ fn es_bit(f: EepromStateFlag) -> u32 {
     1u32 << f.ord()
 }
 
-impl Gba {
-    pub fn eeprom_now(&self) -> CycleCount {
-        // Same expression as bus_now
-        self.scheduler.cycles + self.bus.cycles as CycleCount
-    }
-}
-
 pub fn addr_bits(sz: EepromSize) -> usize {
     match sz {
         EepromSize::Kbit4 => 6,
@@ -113,7 +106,7 @@ impl Gba {
         self.bus.volatile_read = true; // settles by the clock, not an event
         self.bus.volatile_pc = self.cpu.r[15];
         self.bus.dyn_vol = true;
-        if self.eeprom_now() < self.storage.eeprom_ref().busy_until { 0u8 } else { 1u8 }
+        if self.bus_now() < self.storage.eeprom_ref().busy_until { 0u8 } else { 1u8 }
     }
 
     pub fn eeprom_storage_write(&mut self, address: u32, value: u8) {
@@ -199,7 +192,7 @@ impl Gba {
             }
             if done {
                 // Programming runs for EEPROM_SETTLE_CYCLES from the last data bit
-                let now = self.eeprom_now();
+                let now = self.bus_now();
                 let ep = self.storage.eeprom();
                 ep.busy_until = now + EEPROM_SETTLE_CYCLES as CycleCount;
                 ep.buffer.clear_eeprom_buffer();

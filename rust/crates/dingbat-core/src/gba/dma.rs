@@ -144,7 +144,7 @@ impl Gba {
                     if self.dma.dmacnt_h[channel].start_timing() == 0 {
                         // Immediate: requests the bus DMA_START_DELAY cycles after the
                         // enable write. Each channel requests at its own imm_due.
-                        let due = self.scheduler.cycles + self.bus.cycles as CycleCount + DMA_START_DELAY as CycleCount;
+                        let due = self.bus_now() + DMA_START_DELAY as CycleCount;
                         self.dma.imm_due[channel] = due;
                         if IMM_IDLE_GRANT {
                             // Another channel armed a moment earlier keeps its own request.
@@ -171,7 +171,7 @@ impl Gba {
     /// `reschedule`: the caller cleared the pending EventType::Dma events. Nim default:
     /// `reschedule = false`.
     pub fn request_immediate(&mut self, reschedule: bool) {
-        let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let now = self.bus_now();
         let mut later: CycleCount = 0;
         let mut waiting = false;
         for channel in 0..4usize {
@@ -204,7 +204,7 @@ impl Gba {
     /// immediate channel whose request has come due under it.
     pub fn chain_next(&mut self, channel: usize) -> bool {
         let mut result = false;
-        let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let now = self.bus_now();
         let mut waiting = false;
         let mut later: CycleCount = 0;
         for ch in 0..4usize {
@@ -400,8 +400,7 @@ impl Gba {
     pub fn fifo_drain(&mut self) {
         self.apu_catchup_all();
         let next_step = self.apu_next_step();
-        if self.scheduler.cycles + self.bus.cycles as CycleCount >= core::cmp::min(self.scheduler.next_event, next_step)
-        {
+        if self.bus_now() >= core::cmp::min(self.scheduler.next_event, next_step) {
             let inside = self.bus.in_catch_up;
             self.catch_up();
             self.bus.in_catch_up = inside;
@@ -412,7 +411,7 @@ impl Gba {
     pub fn fifo_handback_read(&mut self, channel: usize, delta_source: isize) -> bool {
         let f = channel - 1;
         let bit = 1u8 << channel;
-        let h = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let h = self.bus_now();
         if self.dma.fifo_chain[f] != 0 || !self.fifo_request_due(channel - 1, h) {
             return false;
         }
@@ -432,7 +431,7 @@ impl Gba {
         self.bus.dma_open_bus = self.dma.latch[channel];
         self.dma.src[channel] = (self.dma.src[channel] as isize + delta_source) as u32;
         self.dma.fifo_chain[f] = 2;
-        let e = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let e = self.bus_now();
         self.dma.busy_until[channel] = e;
         if !self.fifo_request_due(channel - 1, e) {
             return false;
@@ -514,16 +513,12 @@ impl Gba {
                     if nested || self.bus.in_catch_up { 0 } else { self.scheduler.tick_left as isize };
             }
             // and one the CPU has moved on from is not on the bus
-            if !nested
-                && self.bus.load_size != 0
-                && self.scheduler.cycles + self.bus.cycles as CycleCount > self.bus.load_end + 1
-            {
+            if !nested && self.bus.load_size != 0 && self.bus_now() > self.bus.load_end + 1 {
                 self.bus.load_size = 0;
             }
         }
         // The cycle the ROM bus changes hands, before burst cycles are charged.
-        self.bus.dma_grant_now =
-            self.scheduler.cycles + self.bus.cycles as CycleCount - (2 - DMA_LEAD_CYCLES) as CycleCount;
+        self.bus.dma_grant_now = self.bus_now() - (2 - DMA_LEAD_CYCLES) as CycleCount;
         self.bus.dma_first_rom = true;
 
         // CPU->DMA bus hand-off cost. A channel that preempts another mid-burst
@@ -592,7 +587,7 @@ impl Gba {
                 self.bus.dma_open_bus = self.dma.latch[channel];
                 self.dma.src[channel] = (self.dma.src[channel] as isize + delta_source) as u32;
                 self.dma.fifo_chain[channel - 1] = 2;
-                self.dma.busy_until[channel] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                self.dma.busy_until[channel] = self.bus_now();
                 return;
             }
             if resumed {
@@ -606,7 +601,7 @@ impl Gba {
                     self.apu.dma_channels.sizes[channel - 1] = kept;
                 }
                 if FIFO_LEVEL_AT_OVERFLOW {
-                    self.dma.fifo_word_at[channel - 1][0] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                    self.dma.fifo_word_at[channel - 1][0] = self.bus_now();
                 }
                 self.dma.dst[channel] = (self.dma.dst[channel] as isize + delta_dest) as u32;
                 self.dma.fifo_chain[channel - 1] = 0;
@@ -627,9 +622,7 @@ impl Gba {
                     // drain, or scheduler.cycles lags and schedule() anchors early.
                     self.apu_catchup_all();
                     let next_step = self.apu_next_step();
-                    if self.scheduler.cycles + self.bus.cycles as CycleCount
-                        >= core::cmp::min(self.scheduler.next_event, next_step)
-                    {
+                    if self.bus_now() >= core::cmp::min(self.scheduler.next_event, next_step) {
                         self.catch_up();
                     }
                     if self.dma.pending != 0 {
@@ -700,8 +693,7 @@ impl Gba {
                             self.write_word(d, l);
                         }
                         if $stamp {
-                            self.dma.fifo_word_at[channel - 1][xfer] =
-                                self.scheduler.cycles + self.bus.cycles as CycleCount;
+                            self.dma.fifo_word_at[channel - 1][xfer] = self.bus_now();
                         }
                     } else {
                         if src_accessible {
@@ -755,7 +747,7 @@ impl Gba {
                     let l = self.dma.latch[channel];
                     self.write_word(d, l);
                     if FIFO_LEVEL_AT_OVERFLOW {
-                        self.dma.fifo_word_at[channel - 1][0] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                        self.dma.fifo_word_at[channel - 1][0] = self.bus_now();
                     }
                     self.dma.dst[channel] = (self.dma.dst[channel] as isize + delta_dest) as u32;
                     first_xfer = 1;
@@ -780,7 +772,7 @@ impl Gba {
                 }
             }
         }
-        self.dma.busy_until[channel] = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        self.dma.busy_until[channel] = self.bus_now();
 
         if start_timing == 3 && (channel == 1 || channel == 2) {
             self.dma.fifo_xfer_cycle[channel] = self.scheduler.cycles as i64;
@@ -853,7 +845,7 @@ impl Gba {
             }
             let saved = self.dma.current_priority;
             self.dma.current_priority = ch;
-            let granted_at = self.scheduler.cycles + self.bus.cycles as CycleCount;
+            let granted_at = self.bus_now();
             // FIFO_IRQ_CREDIT: a sound-FIFO burst's completion interrupt
             let fifo_irq_credit_kind = (ch == 1 || ch == 2) && self.dma.dmacnt_h[ch].start_timing() == 3;
             let fifo_irq_credit = if fifo_irq_credit_kind { FIFO_IRQ_CREDIT } else { 0 };
@@ -920,7 +912,7 @@ impl Gba {
                     let rest = (self.bus.pf_wait_to - granted_at) as isize;
                     // The wait runs under the burst only as far as the burst lasts,
                     // and only cycles still on the CPU's clock can be given back.
-                    let held = (self.scheduler.cycles + self.bus.cycles as CycleCount - granted_at) as isize;
+                    let held = (self.bus_now() - granted_at) as isize;
                     if self.bus.pf_wait_from + 1 >= granted_at {
                         let mut back = core::cmp::min(rest, held);
                         if self.bus.pf_wait_from + 1 == granted_at && rest < held {
@@ -941,7 +933,7 @@ impl Gba {
                 if saved == 4 && !self.cpu.halted() {
                     // where the burst let go of the bus, before cycles the CPU ran under
                     // it are taken back out below
-                    let burst_end = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                    let burst_end = self.bus_now();
                     let mut held = burst_end - granted_at;
                     // When the CPU stopped and started again, if not as the burst did
                     let mut cpu_back: CycleCount = 0;
@@ -972,7 +964,7 @@ impl Gba {
                             } else {
                                 self.bus.dma_held = if self.bus.dma_before_access { 0 } else { held as isize };
                             }
-                            self.bus.dma_end_at = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                            self.bus.dma_end_at = self.bus_now();
                         } else if IMM_IDLE_GRANT
                             && self.dma.dmacnt_h[ch].start_timing() == 0
                             && self.bus.imm_idle_from <= granted_at
@@ -981,7 +973,7 @@ impl Gba {
                             // An immediate burst granted inside internal cycles: they ran
                             // under it, and the CPU was stopped only from their end.
                             let free = core::cmp::min(held, self.bus.imm_idle_until - granted_at);
-                            cpu_back = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                            cpu_back = self.bus_now();
                             cpu_ran = true;
                             self.bus.cycles -= free as isize;
                             held -= free;
@@ -989,11 +981,7 @@ impl Gba {
                     }
                     // One raised under the burst counts from its end (raise_synced): the
                     // synchroniser starts again with the CPU.
-                    self.interrupts.stall_to = if cpu_ran {
-                        cpu_back
-                    } else {
-                        self.scheduler.cycles + self.bus.cycles as CycleCount - pf_early as CycleCount
-                    };
+                    self.interrupts.stall_to = if cpu_ran { cpu_back } else { self.bus_now() - pf_early as CycleCount };
                     self.interrupts.stall_from = self.interrupts.stall_to - held;
                     // A recognition due before the CPU stopped is not held back.
                     let stall_start = if DMA_STALL_FROM_CPU_STOP { self.interrupts.stall_from } else { granted_at };
@@ -1052,7 +1040,7 @@ impl Gba {
                 self.bus.pf_wait_to = 0;
             }
             if saved == 4 {
-                self.bus.dma_stall_total += (self.scheduler.cycles + self.bus.cycles as CycleCount - granted_at) as i64;
+                self.bus.dma_stall_total += (self.bus_now() - granted_at) as i64;
             }
             // The CPU (or a paused outer burst) resumes with a nonsequential access.
             self.bus.dma_active = saved < 4;
@@ -1061,8 +1049,7 @@ impl Gba {
             if late_chain {
                 // ... so the CPU's stream goes on behind it
                 self.bus.rom_next_addr = late_next;
-                self.bus.rom_free_since =
-                    late_free + (self.scheduler.cycles + self.bus.cycles as CycleCount - granted_at);
+                self.bus.rom_free_since = late_free + (self.bus_now() - granted_at);
             }
             if DMA_KEEPS_PREFETCH {
                 if saved == 4 && self.bus.prefetch_on && self.bus.dma_first_rom && cpu_stream != 1 {

@@ -303,7 +303,7 @@ impl Gba {
             // The swi flushed the ROM fetch stream; forget burst/prefetch state
             self.bus.rom_hot = false;
             self.bus.rom_next_addr = 1; // never matches (halfword-aligned addresses)
-            self.bus.rom_free_since = self.scheduler.cycles + self.bus.cycles as CycleCount;
+            self.bus.rom_free_since = self.bus_now();
         }
         // The return path is charged up front for the routines left here.
         let stk_on = swi_num == 0x03;

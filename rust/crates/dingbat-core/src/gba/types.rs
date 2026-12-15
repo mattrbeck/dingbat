@@ -1917,7 +1917,7 @@ impl Gba {
     /// `cost` cycles just ended.
     #[inline(always)]
     pub fn note_waits(&mut self, cost: isize) {
-        self.bus.lw_end = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        self.bus.lw_end = self.bus_now();
         self.bus.lw_waits = (cost - 1).max(0);
     }
 }

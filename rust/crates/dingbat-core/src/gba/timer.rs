@@ -84,7 +84,7 @@ impl Gba {
             self.bus.volatile_read = true; // counts without events
             self.bus.volatile_pc = self.cpu.r[15];
             self.bus.dyn_vol = true;
-            let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+            let now = self.bus_now();
             if now < self.timer.cycle_enabled[n] {
                 return if TIMER_OLD_COUNT { self.timer.tm_pre[n] } else { self.timer.tm[n] };
             }
@@ -102,14 +102,8 @@ impl Gba {
         }
     }
 
-    /// The cycle a register write lands on.
-    #[inline]
-    pub fn write_now(&self) -> CycleCount {
-        self.scheduler.cycles + self.bus.cycles as CycleCount
-    }
-
     pub fn update_tm(&mut self, n: usize) {
-        let now = self.write_now();
+        let now = self.bus_now();
         // Not started yet: the reload and the start cycle stand.
         if self.timer.tmcnt[n].enable() && now < self.timer.cycle_enabled[n] {
             return;
@@ -149,7 +143,7 @@ impl Gba {
                 let mut start_ovf = false;
                 if self.timer.tmcnt[n].enable() {
                     if !was_enabled {
-                        let now = self.write_now();
+                        let now = self.bus_now();
                         if self.timer.tm[n] == 0xFFFFu16
                             && !self.timer.tmcnt[n].cascade()
                             && ticks_between(now - 1, now, TIMER_PERIODS[self.timer.tmcnt[n].frequency() as usize]) > 0
@@ -167,7 +161,7 @@ impl Gba {
                         self.scheduler.clear(TIMER_EVENT_TYPES[n]);
                     } else if !was_enabled || was_cascade {
                         let delay = if was_enabled { 0 } else { TIMER_START_DELAY };
-                        self.timer.cycle_enabled[n] = self.write_now() + delay as CycleCount;
+                        self.timer.cycle_enabled[n] = self.bus_now() + delay as CycleCount;
                         // TIMER_START_OVERFLOW: the extra tick's overflow is the first one
                         let first = if start_ovf {
                             (self.timer.cycle_enabled[n] - self.scheduler.cycles) as isize
@@ -186,7 +180,7 @@ impl Gba {
                     if TIMER_STOP_DELAY > 0 {
                         // The count goes on for a cycle after the stopping write.
                         if !was_cascade {
-                            let now = self.write_now();
+                            let now = self.bus_now();
                             let extra = ticks_between(now, now + TIMER_STOP_DELAY as CycleCount, old_period);
                             if extra > 0 {
                                 if self.timer.tm[n] == 0xFFFFu16 {
@@ -205,7 +199,7 @@ impl Gba {
                 }
             }
         } else {
-            let now = self.write_now();
+            let now = self.bus_now();
             if self.timer.tmd_write_cycle[n] != now {
                 self.timer.tmd_prev[n] = self.timer.tmd[n];
                 self.timer.tmd_write_cycle[n] = now;

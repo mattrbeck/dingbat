@@ -219,7 +219,7 @@ impl Gba {
             if ran <= 0 {
                 return;
             }
-            let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+            let now = self.bus_now();
             let new_from = core::cmp::min(self.interrupts.stall_to, self.interrupts.stall_from + ran as CycleCount);
             if self.interrupts.stall_pushed {
                 // A recognition the burst pushed back gets those cycles back
@@ -339,9 +339,7 @@ impl Gba {
             0x200..=0x201 => read(self.interrupts.reg_ie, (io_addr & 1) as usize),
             0x202..=0x203 => {
                 let mut v = self.interrupts.reg_if.0;
-                if self.interrupts.pipe_raised != 0
-                    && self.scheduler.cycles + self.bus.cycles as CycleCount <= self.interrupts.pipe_at
-                {
+                if self.interrupts.pipe_raised != 0 && self.bus_now() <= self.interrupts.pipe_at {
                     v = v & !self.interrupts.pipe_new;
                 }
                 read(InterruptReg(v), (io_addr & 1) as usize)
@@ -360,7 +358,7 @@ impl Gba {
 
     /// Nim `[]=` on Interrupts.
     pub fn interrupts_write(&mut self, io_addr: u32, value: u8) {
-        let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let now = self.bus_now();
         self.pipe_sample(now);
         let was_deliverable = self.irq_deliverable();
         match io_addr {

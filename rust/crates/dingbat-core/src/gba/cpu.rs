@@ -144,11 +144,11 @@ impl Gba {
                         && (!self.bus.pf_paused || (IRQ_FETCH_STOPPED_BUFFER && self.bus.pf_count > 0))
                         && self.bus.rom_next_addr == lr - 4
                     {
-                        let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                        let now = self.bus_now();
                         let halves = if self.cpu.cpsr.thumb() { 1 } else { 2 };
                         inflight = core::cmp::max(0, self.pf_serve(now, page, halves) - 1);
                     } else if IRQ_INFLIGHT_SEQ {
-                        let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                        let now = self.bus_now();
                         let seq = self.bus.rom_next_addr == lr - 4 && now == self.bus.rom_free_since;
                         inflight = if self.cpu.cpsr.thumb() {
                             (if seq { self.bus.wait16_s[page] } else { self.bus.wait16_n[page] }) as isize - 1
@@ -299,7 +299,7 @@ impl Gba {
         if !self.bus.prefetch_on || self.bus.pf_paused || head != target {
             return false;
         }
-        let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+        let now = self.bus_now();
         if now <= self.bus.rom_free_since {
             return false;
         }
@@ -323,7 +323,7 @@ impl Gba {
             self.cpu.r[15] = target + 8;
         }
         self.bus.rom_ahead = if thumb { 4i8 } else { 8i8 };
-        self.bus.rom_hot = self.bus.rom_free_since == self.scheduler.cycles + self.bus.cycles as CycleCount;
+        self.bus.rom_hot = self.bus.rom_free_since == self.bus_now();
         true
     }
 
@@ -400,7 +400,7 @@ impl Gba {
                     windowed = (self.bus.sync_bits & 2) != 0;
                 }
                 if !windowed && self.bus.prefetch_on {
-                    let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+                    let now = self.bus_now();
                     let target = self.cpu.r[15] & !1u32;
                     let from_rom = self.bus.fetch_page - 0x8 <= 5;
                     if from_rom
@@ -443,7 +443,7 @@ impl Gba {
                         self.bus.access_write = false;
                         self.catch_up_access(n);
                         both = s;
-                        let after_first = self.bus.dma_end_at == self.scheduler.cycles + self.bus.cycles as CycleCount;
+                        let after_first = self.bus.dma_end_at == self.bus_now();
                         if after_first {
                             if DMA_KEEPS_PREFETCH && self.bus.prefetch_on && self.bus.dma_first_rom {
                                 both = core::cmp::max(1, s - self.bus.dma_held);
@@ -460,8 +460,7 @@ impl Gba {
                         both = 0;
                         // One granted at the end of the second leaves the burst
                         // broken for the target's own fetch.
-                        if !after_first && self.bus.dma_end_at == self.scheduler.cycles + self.bus.cycles as CycleCount
-                        {
+                        if !after_first && self.bus.dma_end_at == self.bus_now() {
                             if DMA_KEEPS_PREFETCH && self.bus.prefetch_on && self.bus.dma_first_rom {
                                 credit = self.bus.dma_held;
                             } else {
@@ -488,10 +487,10 @@ impl Gba {
                     return;
                 }
                 if streamed {
-                    self.bus.rom_hot = self.bus.rom_free_since == self.scheduler.cycles + self.bus.cycles as CycleCount;
+                    self.bus.rom_hot = self.bus.rom_free_since == self.bus_now();
                     return;
                 }
-                self.bus.rom_free_since = self.scheduler.cycles + self.bus.cycles as CycleCount - credit as CycleCount;
+                self.bus.rom_free_since = self.bus_now() - credit as CycleCount;
                 self.bus.rom_hot = credit == 0;
                 return;
             }
@@ -571,7 +570,7 @@ impl Gba {
             }
         }
         if IMM_IDLE_GRANT {
-            let now = self.scheduler.cycles + self.bus.cycles as CycleCount;
+            let now = self.bus_now();
             self.bus.imm_idle_from = now;
             self.bus.imm_idle_until = now + n as CycleCount;
             if (self.bus.sync_bits & 4) != 0 && now == self.bus.imm_at && !self.bus.dma_active {

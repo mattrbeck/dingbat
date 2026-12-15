@@ -232,10 +232,11 @@ impl GbMemory {
 }
 
 impl Gb {
+    /// The PPU's share of `cycles` CPU clocks, in dots.
     #[inline]
     pub fn mem_tick_ppu(&mut self, cycles: isize, ignore_speed: bool) {
-        let ppu_cycles = if ignore_speed { cycles } else { cycles >> self.memory.ppu_mdot_shift };
-        self.fifo_tick(ppu_cycles);
+        let dots = if ignore_speed { cycles } else { cycles >> self.memory.ppu_mdot_shift };
+        self.fifo_tick(dots);
         if CGB_LYC_EDGE_DEFER && CGB_LYC_EDGE_POLL && self.memory.lyc_edge_owed {
             self.memory.lyc_edge_owed = false;
             self.ppu_handle_stat_interrupt();
