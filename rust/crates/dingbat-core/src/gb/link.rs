@@ -190,7 +190,8 @@ impl GbLink {
         #[cfg(feature = "gbLinkTrace")]
         let mut slave_got_irq = false;
         // Swap only with a LISTENING slave (SC.0 = 0, SC.7 = 1). An unarmed peer
-        // does not drive SO: the master reads 0xFF.
+        // does not drive SO: the master reads 0xFF (its latched SB would hand
+        // games a handshake byte never sent, and desync).
         let slave_listening = (self.cores[pu].serial.sc & 0x81) == 0x80;
         if slave_listening {
             #[cfg(feature = "gbLinkTrace")]

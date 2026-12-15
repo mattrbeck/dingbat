@@ -14,7 +14,9 @@ impl GbJoypad {
 }
 
 pub fn new_gb_joypad() -> GbJoypad {
-    // Power-on: both select lines low (P1 reads $CF).
+    // Power-on: both select lines low (P1 reads $CF). The DMG boot ROM never
+    // writes P1 (mooneye boot_hwio-dmgABCmgb); skip_boot_memory applies what the
+    // boot ROMs that do write it leave behind.
     GbJoypad { button_keys: true, direction_keys: true, prev_lines: 0x0F, ..Default::default() }
 }
 
@@ -43,7 +45,8 @@ impl Gb {
             | (if j.direction_keys { 0u8 } else { 0x10u8 })
             | j.joypad_lines();
         // SGB multiplayer: with both groups deselected the low nibble is the
-        // current player's joypad ID.
+        // current player's joypad ID, $F..$C for players 1..4 (Pan Docs, "Reading
+        // Multiple Controllers"); one-player mode pins cur_player at 0.
         if let Some(sgb) = self.sgb.as_ref()
             && !j.button_keys
             && !j.direction_keys
@@ -56,7 +59,8 @@ impl Gb {
     pub fn joypad_write(&mut self, val: u8) {
         self.joypad.button_keys = ((val >> 5) & 0x1) == 0;
         self.joypad.direction_keys = ((val >> 4) & 0x1) == 0;
-        // The SGB command-packet stream rides on the same two select lines.
+        // The SGB command-packet stream rides on the same two select lines
+        // without disturbing the joypad (Pan Docs, "Command Packet Transfers").
         if self.sgb.is_some() {
             self.sgb_p1_write(val);
         }
