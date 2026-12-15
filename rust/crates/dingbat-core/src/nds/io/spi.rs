@@ -1,5 +1,8 @@
-//! Port of src/dingbat/nds/io/spi.nim: the ARM7's SPI bus (power manager,
-//! firmware flash, touchscreen controller).
+//! The ARM7's SPI bus: SPICNT 0x40001C0, SPIDATA 0x40001C2 (GBATEK "DS Serial
+//! Peripheral Interface Bus (SPI)"), with the power manager (0), firmware
+//! flash (1) and touchscreen controller (2) behind one chip select. The device
+//! answers the byte at the transfer's start; only what the CPU sees waits for
+//! the end. Timing and the Assumed parts: docs/nds/peripherals.md.
 
 use crate::nds::*;
 
@@ -10,10 +13,13 @@ pub const FLASH_PW_CYCLES: i64 = sched::MASTER_HZ * 11 / 1000;
 pub const FLASH_PP_CYCLES: i64 = sched::MASTER_HZ * 12 / 10000;
 pub const FLASH_PE_CYCLES: i64 = sched::MASTER_HZ * 10 / 1000;
 pub const FLASH_SE_CYCLES: i64 = sched::MASTER_HZ;
-// TSC2046 temperature diodes: 738 and 881 in 12 bits at 25 C (Assumed room temperature).
+// TSC2046 temperature diodes (TI SBAS265G, "Temperature Measurement"): TEMP0
+// 600 mV at 25 C, TEMP1 - TEMP0 = T / 2.573 mV (T in kelvin); at the DS's 3.33 V
+// reference (GBATEK) 738 and 881 in 12 bits at 25 C (Assumed room temperature).
 pub const TSC_TEMP0: u16 = 738;
 pub const TSC_TEMP1: u16 = 881;
-// Touch pressure: plate and contact resistances in ohms, Assumed.
+// Touch pressure: plate and contact resistances in ohms, Assumed (GBATEK gives
+// the formulas, not the DS panel's values).
 pub const PLATE_X: i64 = 400;
 pub const PLATE_Y: i64 = 400;
 pub const R_TOUCH: i64 = 1000;
@@ -25,7 +31,9 @@ impl Spi {
         if result.firmware.len() < 256 * 1024 {
             result.firmware.resize(256 * 1024, 0);
         }
-        // Firmware header 0x1D, console type: 20h DS-Lite, 63h iQue DS-Lite, 57h DSi.
+        // Firmware header 0x1D, console type (GBATEK "DS Firmware Header"): 20h
+        // DS-Lite, 63h iQue DS-Lite, 57h DSi: the power managers with register 4
+        // (GBATEK "DS Power Management Device").
         result.pm_lite = [0x20u8, 0x63, 0x57].contains(&result.firmware[0x1D]);
         result.mic = mic::new_mic();
         result
@@ -54,6 +62,9 @@ impl Spi {
         crc == self.fw16(a + 0x72)
     }
 
+    /// The current copy (GBATEK "DS Firmware User Settings"): of two valid
+    /// ones the one whose update counter (70h) is one more; neither valid: the
+    /// first (Assumed).
     pub fn user_settings(&self) -> usize {
         let a = self.user_settings_offset();
         let b = a + 0x100;
@@ -67,11 +78,12 @@ impl Spi {
         if ((ca + 1) & 0x7F) == cb { b } else { a }
     }
 
-    /// A fresh mic and the firmware's backlight level (Nim's `set_sched`).
+    /// A fresh mic and the firmware's backlight level.
     pub fn set_sched(&mut self) {
         self.mic = mic::new_mic();
         // DS-Lite backlight level as the firmware leaves it: user settings 0x64
-        // bits 4-5; that the boot applies it is Assumed.
+        // bits 4-5 (GBATEK "DS Firmware User Settings"); that the boot applies
+        // it is Assumed.
         self.bl_level = (self.firmware[self.user_settings() + 0x64] >> 4) & 3;
     }
 
@@ -85,7 +97,9 @@ impl Spi {
 
 pub fn lerp(p: isize, s1: isize, s2: isize, a1: isize, a2: isize) -> isize {
     // The centre of pixel p's ADC span, the calibration points' screen
-    // values taken as pixel numbers.
+    // values taken as pixel numbers: libnds/calico convert it back to p
+    // (touch_test reads 128,96 for a touch at 128,96). GBATEK's formula, with
+    // its (scr1 - 1) term, lands half a pixel lower.
     if s2 == s1 {
         return a1;
     }
@@ -110,6 +124,9 @@ impl Spi {
         v.clamp(0, 0xFFF) as u16
     }
 
+    /// Z1 (3) / Z2 (4), GBATEK "Touchscreen Pressure": Y+ at VREF, X- at
+    /// ground; Z1 reads the X plate at the contact, Z2 the Y plate. Released,
+    /// the X plate sits at ground and the Y plate floats up to VREF.
     pub fn touch_z(&self, input: &Input, channel: u8) -> u16 {
         if !input.touching {
             return if channel == 3 { 0u16 } else { 0xFFFu16 };
@@ -130,6 +147,8 @@ impl Spi {
         v.clamp(0, 0xFFF) as u16
     }
 
+    /// GBATEK "DS Touch Screen Controller (TSC)" channels. Differential mode
+    /// (bit 2 = 0) has only X, Y, Z1, Z2; the others read 0 (Assumed).
     pub fn tsc_convert(&mut self, sched: &mut NdsScheduler, input: &Input, control: u8) -> u16 {
         let channel = (control >> 4) & 7;
         let single = (control & 4) != 0;
@@ -171,8 +190,8 @@ impl Spi {
             }
             self.tsc_value = r;
             self.tsc_byte = 1;
-            // power-down bits 0-1: /PENIRQ is enabled in modes 0 and 2; EXTKEYIN
-            // bit 6 is that pin
+            // power-down bits 0-1: /PENIRQ is enabled in modes 0 and 2 (GBATEK
+            // "Power Down Mode"); EXTKEYIN bit 6 is that pin
             input.penirq_enabled = (v & 1) == 0;
         }
         result
@@ -190,6 +209,10 @@ impl Spi {
         self.now(sched) < self.wip_until
     }
 
+    /// ST M45PE20 (GBATEK "DS Firmware Serial Flash Memory"): a page write,
+    /// program or erase runs when chip select drops; while it runs every
+    /// command but RDSR is ignored, and deep power-down ignores all but its
+    /// release.
     pub fn flash_byte(&mut self, sched: &mut NdsScheduler, v: u8) -> u8 {
         let mut result: u8 = 0;
         match self.fstate {
@@ -297,6 +320,8 @@ impl Spi {
 
     // --- power manager ------------------------------------------------------------
 
+    /// Old DS: registers 0-3, mirrored through 7Fh. DS-Lite: 0-4, 5-7 mirror
+    /// 4, 8-7Fh mirror 0-7 (GBATEK "DS Power Management Device").
     pub fn pm_reg(&self, index: isize) -> u8 {
         (if self.pm_lite { core::cmp::min(index & 7, 4) } else { index & 3 }) as u8
     }
@@ -391,6 +416,8 @@ impl Spi {
         }
     }
 
+    /// An end not yet dispatched as an event is delivered here, so a read
+    /// never sees idle with the old reply.
     pub fn busy(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl) -> bool {
         if sched.now < self.busy_until {
             return true;
@@ -411,6 +438,7 @@ impl Spi {
     }
 
     pub fn write_data(&mut self, sched: &mut NdsScheduler, irq: &mut IrqCtl, input: &mut Input, v: u8) {
+        // A write while a transfer runs is ignored (Assumed).
         if (self.cnt & 0x8000) == 0 || self.busy(sched, irq) {
             return;
         }
