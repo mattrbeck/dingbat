@@ -65,6 +65,21 @@ fn sdl_static_frameworks() {
     }
 }
 
+/// Clang's runtime library: `@available` in the Metal presenter and SDL calls
+/// `__isPlatformVersionAtLeast` when the deployment target is older than the
+/// version asked about, and rustc links with -nodefaultlibs.
+fn clang_runtime() {
+    let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
+    let out = Command::new(&cc)
+        .arg("--print-runtime-dir")
+        .output()
+        .unwrap_or_else(|e| panic!("{cc}: {e}"));
+    let dir = String::from_utf8(out.stdout).expect("clang's runtime directory");
+    println!("cargo:rustc-link-search=native={}", dir.trim());
+    println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
+    println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+}
+
 /// The app's icon and version resource, linked into dingbat.exe.
 fn windows_resource(dir: &Path) {
     let rc = dir.join("dingbat.rc");
@@ -148,6 +163,9 @@ fn main() {
             }
         }
         b.compile("dingbat_imgui_backends");
+        if target_os == "macos" {
+            clang_runtime();
+        }
         if target_os == "macos" && env::var_os("CARGO_FEATURE_STATIC_SDL").is_some() {
             sdl_static_frameworks();
         }
