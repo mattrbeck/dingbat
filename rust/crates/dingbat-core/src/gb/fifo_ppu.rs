@@ -242,8 +242,9 @@ impl GbFifoPpu {
 
 impl Gb {
     #[inline(never)]
-    pub fn fifo_scan_sprites_lcdc2(&mut self) -> Vec<GbSprite> {
-        let mut result: Vec<GbSprite> = Vec::new();
+    pub fn fifo_scan_sprites_lcdc2(&mut self) {
+        let mut result = core::mem::take(&mut self.ppu.sprites);
+        result.clear();
         let mut sprite_addr: usize = 0;
         while sprite_addr <= 0x9C {
             let s = GbSprite {
@@ -268,16 +269,18 @@ impl Gb {
         }
         self.ppu.lcdc2_flip[0] = NO_LCDC2_FLIP;
         self.ppu.lcdc2_flip[1] = NO_LCDC2_FLIP;
-        result
+        self.ppu.sprites = result;
     }
 
-    pub fn fifo_get_sprites(&mut self) -> Vec<GbSprite> {
+    /// The line's OAM scan, all at once, into `ppu.sprites` (its buffer reused).
+    pub fn fifo_get_sprites(&mut self) {
         if self.ppu.fifo_scan_lcdc2_live() {
             return self.fifo_scan_sprites_lcdc2();
         }
         self.ppu.lcdc2_flip[0] = NO_LCDC2_FLIP;
         self.ppu.lcdc2_flip[1] = NO_LCDC2_FLIP;
-        let mut result: Vec<GbSprite> = Vec::new();
+        let mut result = core::mem::take(&mut self.ppu.sprites);
+        result.clear();
         let mut sprite_addr: usize = 0;
         while sprite_addr <= 0x9C {
             let s = GbSprite {
@@ -299,7 +302,7 @@ impl Gb {
             }
             sprite_addr += 4;
         }
-        result
+        self.ppu.sprites = result;
     }
 }
 

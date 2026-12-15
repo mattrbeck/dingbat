@@ -1367,8 +1367,7 @@ impl Gb {
                                     // The line's scan is complete; its progress must not outlive it.
                                     self.ppu.scan_line = -1;
                                 } else {
-                                    let sprites = self.fifo_get_sprites();
-                                    self.ppu.sprites = sprites;
+                                    self.fifo_get_sprites();
                                     if OAM_SCAN_DMA_HOLD != 0 {
                                         // What the burst read last (not on the LCD-on line).
                                         if !self.ppu.first_line {
@@ -1377,8 +1376,7 @@ impl Gb {
                                     }
                                 }
                             } else {
-                                let sprites = self.fifo_get_sprites();
-                                self.ppu.sprites = sprites;
+                                self.fifo_get_sprites();
                             }
                             if LCD_ON_LINE_NO_SCAN != 0 {
                                 // The line the LCD comes on with has no OAM scan.
