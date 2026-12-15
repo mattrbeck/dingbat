@@ -20,7 +20,8 @@ impl Gb {
     // `skip_boot(<component>; gb)` of the same Rust signature, so each carries its
     // component as a suffix.
     pub fn skip_boot_cpu(&mut self) {
-        // Registers at PC=0x100 per model (Pan Docs, "Power-Up Sequence").
+        // Registers at PC=0x100 per model (mooneye boot_regs-*, misc/boot_regs-*;
+        // Pan Docs, "Power-Up Sequence").
         self.cpu.pc = 0x0100;
         self.cpu.sp = 0xFFFE;
         match self.boot_model {
@@ -32,6 +33,8 @@ impl Gb {
             }
             GbBootModel::DmgAbc | GbBootModel::Mgb => {
                 let rom = &self.cartridge.rom;
+                // H and C carry the header-checksum compare: both set unless $014D is $00 (Pan
+                // Docs, "Power-Up Sequence" [^dmg_c]).
                 let f = 0x80u16 | (if rom.len() > 0x014D && rom[0x014D] == 0 { 0u16 } else { 0x30u16 });
                 self.cpu.af = (if self.boot_model == GbBootModel::Mgb { 0xFF00u16 } else { 0x0100u16 }) | f;
                 self.cpu.bc = 0x0013;
@@ -52,6 +55,8 @@ impl Gb {
             }
             GbBootModel::Cgb0 | GbBootModel::CgbAbcde | GbBootModel::Agb => {
                 if self.cgb_flag != CgbFlag::None {
+                    // The AGB boot ROM's extra `INC B` gives B = $01, F = $00. D/E/H/L depend on the
+                    // cart's CGB flag (mooneye misc/boot_regs-cgb vs -A).
                     if self.boot_model == GbBootModel::Agb {
                         self.cpu.af = 0x1100;
                         self.cpu.bc = 0x0100;
@@ -62,6 +67,10 @@ impl Gb {
                     self.cpu.de = 0xFF56;
                     self.cpu.hl = 0x000D;
                 } else {
+                    // DMG cart on CGB/AGB: B, F and HL come from the header (Pan Docs, "Power-Up
+                    // Sequence" [^cgbdmg_b]/[^cgbdmg_hl]/[^agbdmg_f]). B: the title sum for a
+                    // Nintendo-licensee cart; the AGB's `INC B` sets Z/H in F. HL = $991A marks the
+                    // two logo-animation palette IDs.
                     let mut b = nintendo_title_sum(&self.cartridge.rom);
                     if self.boot_model == GbBootModel::Agb {
                         let half = (b & 0x0F) == 0x0F;
@@ -195,6 +204,9 @@ impl Gb {
         let start_req = self.hdma_start_req
             && (hblank || (self.ppu.mode_flag() == 2u8 && self.ppu.cycle_counter <= HDMA_START_REQ_LAG as i32));
         if self.ppu.hdma_active && (hblank || start_req) {
+            // i32::MAX = owed to a halted CPU at its wake. Reaching a fetch or boundary means
+            // the wake has passed, so it is owed now (gambatte
+            // dma/hdma_ei_m3halt_m0unhalt_ly_2).
             if self.ppu.hdma_due_deadline == i32::MAX {
                 self.ppu.hdma_due_deadline = self.ppu.cycle_counter;
             }
@@ -221,13 +233,32 @@ impl Gb {
     }
 }
 
+// HALT with IME on and an interrupt already pending: the CPU does not halt, and
+// the dispatch pushes the HALT's own address, so the handler returns onto the
+// HALT again. The halt bug's failed PC step (Pan Docs, "Halt Bug"), spent by the
+// dispatch, as `EI; HALT` does (gambatte halt/ifandie_ei_halt_sra). Pinned by
+// gambatte `halt/late_m0int_halt_m0stat_*` and DocBoy
+// `cpu/halt_ime1_interrupt1_ret`. 0 = it halts for no time and pushes the
+// address after the HALT.
 knob!(HALT_IME_PENDING_REDO: isize = 1);
+// Halted M-cycles a DMG spends before a pending interrupt can end the HALT
+// (counted from the HALT; 1 = the first halted M-cycle may end it). 2: a request
+// rising in the DMG's first halted M-cycle is answered one M-cycle later than on
+// a CGB (whose side is CGB_HALT_PPU_LEAD). Pinned both sides by gambatte
+// `halt/late_m0{int,irq}_halt_m0stat_scx3_2*`.
 knob!(DMG_HALT_MIN_MCYCLES: isize = 2);
+// HALT asks "IF & IE != 0?" with the running CPU's view (interrupt_ready_run):
+// it is still executing when it decides, so a TIMA overflow reaches it
+// TIMER_IRQ_RUN_LEAD early. DocBoy `cpu/halt_ime1_interrupt1_ret` (DMG ABC:
+// overflow on the HALT's fetch M-cycle; true reads DIV = $40, false $00).
 knob!(HALT_PENDING_RUN_VIEW: bool = true);
 
 impl Gb {
     pub fn cpu_halt(&mut self) {
-        // The deciding IME is the one the HALT was FETCHED with.
+        // Pan Docs, "Halt Bug": with IME = 0 and IF & IE != 0 the CPU does not
+        // halt and PC fails to increment. The deciding IME is the one the HALT was
+        // FETCHED with: EI raises IME 4 T-cycles later, inside the HALT's fetch
+        // (gambatte halt/ifandie_ei_halt_sra; SameSuite interrupt/ei_delay_halt).
         let ime_at_fetch = self.cpu.ime && self.cpu.ime_set_cycle + (4 as CycleCount) <= self.scheduler.cycles;
         let pending = if HALT_PENDING_RUN_VIEW {
             self.interrupts.interrupt_ready_run()
@@ -273,19 +304,51 @@ impl Gb {
 
 impl GbCpu {
     pub fn cpu_lock(&mut self) {
-        // The undefined-opcode lockup; STOP mode reuses the pair plus `stopped`.
+        // The undefined-opcode lockup (Pan Docs: only a reset ends it). `halted`
+        // keeps the machine ticking as in HALT (gambatte undef_ops read back a real
+        // frame); sticky `locked` stops handle_interrupts clearing `halted`. STOP
+        // mode reuses the pair plus `stopped`.
         self.halted = true;
         self.locked = true;
     }
 }
 
 // ---- The dispatch's five M-cycles ----
+// Pan Docs, "Interrupt Handling": two wait M-cycles, two pushes of PC, the
+// jump. The pushes are the fourth and fifth (DISPATCH_PUSH_MCYCLE); the
+// handler's first fetch follows. The vector is chosen between the pushes
+// (mooneye acceptance/interrupts/ie_push); the taken IF bit clears inside the
+// fifth M-cycle, PC's low byte on the bus (IRQ_SAMPLE_T).
+// docs/dev/gb-derivations.md, "The dispatch pushes in its fourth and fifth
+// M-cycles".
 
+// Which of the dispatch's five M-cycles writes PC's high byte (low byte next).
+// gambatte `oamdma/oamdma_src0000_busyint0002` pushes to $0001/$0000 under an OAM
+// DMA from $0000, so PC lands in OAM at the transfer's last two slots: only 4
+// reads $FE9E = $FF, $FE9F = $94. The vector choice and IF clear move with the
+// pushes.
 knob!(DISPATCH_PUSH_MCYCLE: isize = 4);
 const _: () = assert!(DISPATCH_PUSH_MCYCLE >= 2 && DISPATCH_PUSH_MCYCLE <= 4);
 
+// IRQ_SAMPLE_T for a double-speed dispatch, in CPU T-cycles; PPU sources are
+// judged in dots (two T each), so 18 and 19 are one value: one dot into the
+// fifth M-cycle. Pinned both sides by gambatte `*_late_retrigger_ds_*`.
 knob!(IRQ_SAMPLE_T_DS: isize = 18);
+// T-cycles into the dispatch at which the taken line's IF bit clears: 2 T into
+// the fifth M-cycle, which writes PC's low byte (mem_write_head). Pinned both
+// sides by gambatte *_late_retrigger (STAT sources, timer, serial): they
+// re-request the handler's interrupt and read IF in the second dispatch. 16/17
+// miss sources rising on an M-cycle's second dot (STAT_LYC_LY_LEAD_DOTS,
+// STAT_M0_LEAD_T); 20 reaches the DMG timer and serial requests raised on T 20.
+// IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD counts from here.
 knob!(IRQ_SAMPLE_T: isize = 18);
+// The end of a dispatch's first M-cycle is a hand-over point like the end of a
+// fetch (HDMA_GRANT_FETCH_DOTS): an HBlank request up by then takes the bus ahead
+// of the pushes. The tests show it; they do not say why. A mode 3 -> 0 edge on
+// the dispatch's first dot is up in time; one dot later waits for the handler's
+// fetch. Pinned by gambatte `irq_precedence/*hdma_vs_*` (the block copies the
+// stack before or after the pushes). Only a dispatch under an armed transfer or
+// requested burst stops to ask. 0 = no hand-over inside a dispatch.
 knob!(HDMA_DISPATCH_FETCH: isize = 1);
 
 impl Gb {
@@ -293,7 +356,9 @@ impl Gb {
     #[inline(never)]
     pub fn dispatch_interrupt(&mut self) {
         self.cpu.ime = false;
-        // An armed halt bug is spent here: the HALT's own address is pushed.
+        // An armed halt bug is spent here: the HALT's own address is pushed, so
+        // the bug recurs on the RET (gambatte halt/ifandie_ei_halt_sra). Holding
+        // the dispatch off instead fails ifandie_ei_halt_m2int_m0stat_1.
         if self.cpu.halt_bug {
             self.cpu.halt_bug = false;
             self.cpu.pc -= 1;
@@ -318,7 +383,9 @@ impl Gb {
         self.mem_tick_components(4, true, false);
         self.cpu.sp -= 1;
         self.mem_write(self.cpu.sp, (self.cpu.pc >> 8) as u8);
-        // The line is chosen between the push bytes, not at the clear.
+        // The line is chosen between the push bytes, not at the clear: gambatte
+        // irq_precedence/if_and_ie_0_vector pushes over $FFFF and vectors to $0000
+        // from SP = $0000 (new IE seen) but $0050 from $0001.
         let interrupt = self.interrupts.highest_priority();
         self.cpu.sp -= 1;
         self.cpu.pc = interrupt;
@@ -350,7 +417,8 @@ impl Gb {
 
     pub fn handle_interrupts(&mut self) {
         if self.interrupts.interrupt_ready_run() {
-            // STOP mode: only a joypad line ends it.
+            // STOP mode can be entered with an interrupt pending (Pan Docs' chart)
+            // and only a joypad line ends it: do not un-halt here.
             if self.cpu.stopped {
                 return;
             }
@@ -371,8 +439,23 @@ impl Gb {
     }
 }
 
+// T-cycles into a halted M-cycle at which the interrupt line is latched (a
+// running CPU asks after all four T); 4 = the end. GBMicrotest int_hblank_nops_*
+// vs int_hblank_halt_* put the halted latch at the midpoint (2): the halt is one
+// M-cycle late exactly when the flag rises on T 2 or 3; head sources (lyc,
+// vblank1, timer) are level, int_oam (tail) differs by one. A uniform "halt
+// costs one M-cycle" cannot fit. 4 anyway: 2 fails mooneye
+// acceptance/ppu/hblank_ly_scx_timing-GS (an LY read-side lag does not fix it
+// and fails GBMicrotest LY tests).
 knob!(HALT_IF_SAMPLE_T: isize = 4);
+// STAT_M2_LEAD moves the mode 2 STAT source one M-cycle ahead of the line
+// boundary, derived with the CPU running. The halted mooneye
+// acceptance/interrupts/intr_2_* (hardware-verified) say a halted CPU does not
+// see the lead: the source rises in its M-cycle's tail and a halted CPU catches
+// it at the boundary, as HALT_IF_SAMPLE_T classifies the OAM source.
 knob!(M2_LEAD_HALT_BLIND: bool = true);
+// 0 = blind on every device, 1 = DMG family only (a halted CGB wakes inside the
+// lead). 0 fails gambatte `halt/noime_m2irq_m0stat_1` [cgb].
 knob!(M2_LEAD_HALT_BLIND_DMG_ONLY: isize = 1);
 
 impl Gb {
@@ -401,7 +484,11 @@ impl Gb {
     }
 
     /// Is this halted M-cycle the head of a CGB halt, whose PPU half is held back
-    /// (CGB_HALT_PPU_LEAD)? Shared with wl_halt_skip.
+    /// (CGB_HALT_PPU_LEAD)? Shared with wl_halt_skip. No lead on the LY 153 -> 0
+    /// snapback (CGB_HALT_LEAD_SKIP_LYC0: daid ppu_scanline_bgp, LYC = 0 wake);
+    /// on other lines the lead is assumed, no ROM pins it. CGB_HALT_LEAD_LYC_ONLY,
+    /// an experiment off by default, leads the LYC comparator only, not
+    /// mode-sourced STAT edges (gambatte halt/m0*_m0stat_scx*).
     #[inline(always)]
     pub fn halt_lead_live(&mut self) -> bool {
         self.cgb_enabled
@@ -419,7 +506,10 @@ impl Gb {
     pub fn cpu_halt_tick(&mut self) -> bool {
         let mut result: bool;
         if CGB_HALT_PPU_LEAD_ANY {
-            // The head of a CGB halt: the bus half runs, the PPU half does not.
+            // The head of a CGB halt: the bus half runs, the PPU half does not, so
+            // the PPU spends the halt one M-cycle behind and the wake pays it back
+            // (CGB_HALT_PPU_LEAD): a STAT/LYC/vblank wake lands one M-cycle later,
+            // a timer wake does not move.
             if self.halt_lead_live() {
                 let mdots = (4isize >> self.memory.current_speed) as i32;
                 let lead = (CGB_HALT_PPU_LEAD_DOTS >> self.memory.current_speed) as i32;
@@ -460,6 +550,9 @@ impl Gb {
             result = self.interrupts.interrupt_ready();
             self.mem_tick_ppu(4 - HALT_IF_SAMPLE_T, false);
             self.memory.mem_reset_cycle_count();
+            // LY-derived sources are head sources too (GBMicrotest int_lyc_*), but the line
+            // boundary runs on the line's last dot, after the latch; an LY change in the
+            // tail is exactly that case.
             if !result && self.ppu.ly != ly0 {
                 result = self.interrupts.interrupt_ready();
             }
@@ -467,7 +560,10 @@ impl Gb {
         result
     }
 
-    /// One step of STOP mode (stop_instr, memory.rs).
+    /// One step of STOP mode (stop_instr, memory.rs). Pan Docs: "STOP is
+    /// terminated by one of the P10 to P13 lines going low". The same edge sets
+    /// the joypad interrupt, so with IME set the CPU vectors once the oscillator
+    /// restart (stop_mode_exit) is over.
     #[inline(never)]
     pub fn cpu_stop_tick(&mut self) {
         self.mem_tick_stopped();
@@ -504,7 +600,9 @@ impl Gb {
         self.cpu.cached_hl = -1;
         self.mem_tick_extra(cycles_taken);
         if HDMA_GRANT_FETCH_DOTS >= 0 {
-            // Hand-over point 2: the instruction boundary, BEFORE handle_interrupts.
+            // Hand-over point 2: the instruction boundary, BEFORE handle_interrupts
+            // so an owed block goes ahead of the dispatch (gambatte
+            // irq_precedence/*hdma_vs_*).
             if self.ppu.hdma_block_due {
                 self.hdma_grant(
                     (HDMA_GRANT_FETCH_DOTS - HDMA_GRANT_BOUNDARY_DOTS) as i32,
@@ -514,6 +612,8 @@ impl Gb {
                 );
             }
         }
+        // A block due on a mode-0 edge takes the bus after HDMA_STEAL_DELAY_M
+        // boundaries; before handle_interrupts (gambatte irq_precedence/*hdma_vs_*).
         if HDMA_STEAL_DELAY_M != 0 && HDMA_STEAL_LEAD_DOTS < 0 && HDMA_GRANT_FETCH_DOTS < 0 && self.ppu.hdma_block_due {
             if self.ppu.hdma_active && (self.ppu.lcd_status & 3u8) == 0u8 {
                 if self.ppu.hdma_due_delay > 0i8 {
@@ -564,6 +664,8 @@ impl Gb {
         {
             return;
         }
+        // Here, not at the dispatch: IME-clear wakes want it too (gambatte
+        // halt/*_irq_*); ahead of the HBlank block.
         if CGB_HALT_EXIT_MCYCLES != 0 && self.cgb_enabled {
             self.mem_tick_extra((4 * CGB_HALT_EXIT_MCYCLES) as u32);
         }
