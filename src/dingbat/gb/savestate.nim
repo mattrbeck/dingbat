@@ -1059,8 +1059,8 @@ proc load_mbc_state(cart: Mbc; r: var Reader) =
     check_range(c.flash_cmd_step, 0, 5, "mbc6.flash_cmd_step")
     c.flash_setup          = r.read_u8()
     c.flash_program_addr   = r.read_int()
-    # -1 is the 'no address latched' sentinel.
-    check_range(c.flash_program_addr, -1, 0xFFFF, "mbc6.flash_program_addr")
+    # -1 is the 'no address latched' sentinel; else any of the 1 MiB flash.
+    check_range(c.flash_program_addr, -1, MBC6_FLASH_LEN - 1, "mbc6.flash_program_addr")
     c.flash_program_hidden = r.read_bool()
   elif cart of PocketCamera:
     let c = PocketCamera(cart)

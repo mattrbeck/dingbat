@@ -175,6 +175,44 @@ fn state_fields(c: &mut Checks) {
     }
 
     {
+        // A program latched at the flash's last byte, 0xFFFFF: bank 0x7F of window
+        // A, after the unlock and $A0 (offsets 0x5555 and 0x2AAA, in banks 2 and 1).
+        let path = synth_rom(0x20);
+        let mut g = new_headless_gb(&path);
+        for (idx, val) in [
+            (0x0C00, 0x01),
+            (0x2800, 0x08),
+            (0x2000, 0x02),
+            (0x5555, 0xAA),
+            (0x2000, 0x01),
+            (0x4AAA, 0x55),
+            (0x2000, 0x02),
+            (0x5555, 0xA0),
+            (0x2000, 0x7F),
+            (0x5FFF, 0x00),
+        ] {
+            g.mbc_write(idx, val);
+        }
+        assert!(g.cartridge.mbc6().flash_program_addr == 0xFFFFF);
+        let img = g.state_bytes(false);
+        let mut dst = new_headless_gb(&path);
+        let ok = dst.load_state_bytes(&img);
+        check(
+            c,
+            ok && dst.cartridge.mbc6().flash_program_addr == 0xFFFFF && dst.state_bytes(false) == img,
+            "MBC6: a program latched at the last flash byte loads",
+        );
+        g.cartridge.mbc6().flash_program_addr = 0x100000;
+        let bad = g.state_bytes(false);
+        check(
+            c,
+            refuses(&mut dst, &bad, "mbc6.flash_program_addr"),
+            "MBC6: a program address past the flash is refused",
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    {
         let path = synth_rom(0xFD);
         let mut g = new_headless_gb(&path);
         assert!(matches!(g.cartridge.kind, MbcKind::Tama5(_)));

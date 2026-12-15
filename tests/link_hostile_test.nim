@@ -111,6 +111,29 @@ block:
   removeFile(path)
 
 block:
+  # A program latched at the flash's last byte, 0xFFFFF: bank 0x7F of window
+  # A, after the unlock and $A0 (offsets 0x5555 and 0x2AAA, in banks 2 and 1).
+  let path = synth_rom(0x20)
+  proc mk(): GB =
+    result = new_gb("", path, headless = true, run_bios = false)
+    result.post_init()
+  let g = mk()
+  for (idx, val) in [(0x0C00, 0x01), (0x2800, 0x08),
+                     (0x2000, 0x02), (0x5555, 0xAA), (0x2000, 0x01), (0x4AAA, 0x55),
+                     (0x2000, 0x02), (0x5555, 0xA0), (0x2000, 0x7F), (0x5FFF, 0x00)]:
+    g.cartridge.mbc_write(idx, uint8(val))
+  let c = Mbc6(g.cartridge)
+  doAssert c.flash_program_addr == 0xFFFFF
+  let img = g.state_bytes()
+  let dst = mk()
+  check dst.load_state_bytes(img) and Mbc6(dst.cartridge).flash_program_addr == 0xFFFFF and
+        dst.state_bytes() == img, "MBC6: a program latched at the last flash byte loads"
+  c.flash_program_addr = 0x100000
+  check dst.refuses(g.state_bytes(), "mbc6.flash_program_addr"),
+        "MBC6: a program address past the flash is refused"
+  removeFile(path)
+
+block:
   let path = synth_rom(0xFD)
   let g = new_gb("", path, headless = true, run_bios = false)
   g.post_init()
