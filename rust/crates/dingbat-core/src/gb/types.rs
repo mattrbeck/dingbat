@@ -10,13 +10,23 @@ nim_enum! {
     pub enum CgbFlag { None, Support, Exclusive }
 }
 
+// The buses an OAM DMA can own and a CPU access can collide with (Pan Docs
+// "OAM DMA bus conflicts"). External: cartridge ROM and SRAM; Video: VRAM;
+// Wram: WRAM and echo, CGB only, since on DMG WRAM hangs off the external bus and
+// only HRAM is safe; None: OAM, $FEA0-$FEFF, IO, HRAM, IE.
 nim_enum! {
     pub enum GbDmaBus { None, External, Video, Wram }
 }
 
+// The boot hand-off's register / DIV seed table (skip_boot): mooneye
+// acceptance `boot_regs-*` / `boot_div-*` and Pan Docs "Power-Up Sequence".
+// Many-to-one from GbRevision, as mooneye ships one `boot_regs-` ROM per group
+// of revisions (one `boot_regs-cgbABCDE`).
 nim_enum! {
     pub enum GbBootModel { Dmg0, DmgAbc, Mgb, Sgb, Sgb2, Cgb0, CgbAbcde, Agb }
 }
+// The silicon revision. Emulation code never branches on it: gb_quirks_for
+// resolves it once into GbQuirks; docs/dev/gb-hardware-revisions.md.
 nim_enum! {
     pub enum GbRevision {
         Dmg0, DmgAbc, Mgb, Sgb, Sgb2,
@@ -24,26 +34,102 @@ nim_enum! {
         Agb,
     }
 }
+// What $FEA0-$FEFF answers (Pan Docs "FEA0-FEFF range", whose `FFAx` is a typo
+// for `FEAx`); $FF on all of them while OAM is blocked.
+// Zero: DMG / MGB / SGB / SGB2 read $00 (and corrupt OAM during the OAM block),
+// writes dropped.
+// RamMasked: CGB 0 / A / B / C, RAM with address bits 3 and 4 masked, 96
+// addresses on 24 cells. Pan Docs gives no mask; `cgb-acid-hell` writes $55 to
+// $FEA0 and $44 to $FEB8, reads $FEA0 back, and its reference is the not-$55
+// branch.
+// RamPlain: CGB D, no mask (`cgb-acid-hell`'s SORRY screen is right there).
+// NibbleEcho: CGB E / AGB / AGS / GBP, not RAM: the low address byte's high
+// nibble twice ($FEAx -> $AA), writes dropped.
 nim_enum! {
     pub enum GbUnusableRegion { Zero, RamMasked, RamPlain, NibbleEcho }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct GbQuirks {
+    // CGB 0, A/B: the NRx4 extra length clock fires whenever the counter was
+    // disabled, whether or not the write enables it. SameSuite
+    // `*_extra_length_clocking-cgb0B`, whose source documents the CGB-C fix.
     pub length_clock_any_nrx4: bool,
+    // CGB D and later: a mid-mode-3 palette write reaches the mixer without
+    // CGB_MIXER_LATENCY's dot; LCDC keeps it (gb_lcdc_mixer_latency). mealybug
+    // `m3_bgp_change` is pixel-exact on `_cgb_c` with the dot and `_cgb_d`
+    // without. Not the AGB: mealybug has no `_agb` capture and AGE's `agb` rows
+    // score the current behaviour.
     pub mixer_write_immediate: bool,
+    // AGB: a WX write reaches the comparator CGB_WX_LATENCY dots late. AGB SP
+    // photograph of gbprobe page 32 WX (docs/dev/flashcart-runbook.md).
     pub wx_write_late: bool,
+    // CGB D and later latch SCY once per BG fetch, at the map read; C and
+    // earlier sample it on each of the three reads. Two-sided from mealybug
+    // `m3_scy_change` `_cgb_c` against `_cgb_d`. The AGB follows D: its SP
+    // photograph of gbprobe page 31 SCY is pixel-identical to the latched render.
     pub scy_fetch_latch: bool,
+    // CGB 0 / A / B / C: a PCM12 read on the cycle a square's duty step lands
+    // reads 0 for that channel if its output was 0 before the step. SameSuite
+    // `channel_1_freq_change_timing-cgb0BC` cells 4 and 15 read $0f where `-A` /
+    // `-cgbDE` read $ff. Not modelled: channel 4's arm (SameSuite apu/README.md)
+    // and the double-speed envelope-tick arm (`channel_{1,2}_nrx2_glitch`,
+    // `channel_1_volume`).
     pub pcm_read_edge_zero: bool,
+    // CGB 0 / A / B / C: where a double-speed square trigger lands
+    // (SQ_START_HALF_RATE_LEAD_T, gb_trigger_pickup).
     pub cgb_c_or_older: bool,
+    // CGB D / E: a square's frequency timer reloads on the 2 MHz half of the
+    // tick after a duty step, so an NR13/NR14 write half a tick after the step
+    // still sets the period counted from it (sq_reload_step); inert at single
+    // speed. Cell 10 of SameSuite `channel_1_freq_change_timing-cgbDE` and DocBoy
+    // `double_speed_apu_ch1_change_period_nr1*`. Undoing the step for an NR14
+    // write instead moves the duty position, which DocBoy's tests see.
     pub square_reload_halftick: bool,
+    // CGB D / E / AGB: on the M-cycle LY advances, STAT's LY = LYC bit holds the
+    // previous LY's comparison instead of reading clear. wilbertpol
+    // `acceptance/gpu/ly_lyc*-C` (scored on CGB E); CGB C is unmeasured.
     pub lyc_compare_hold: bool,
+    // CGB E: the CPU's OAM read lock reopens 5 dots after the mode 3 -> 0 flag,
+    // not 4 (OAM_READ_M0_OPEN_DOTS). AGE `oam/oam-read-dmgC-cgbBC` against
+    // `oam/oam-read-cgbE`; `vram/vram-read-cgbBCE` says mode 3's length is
+    // revision-flat. CGB D is unmeasured and keeps the C behaviour.
     pub oam_read_open_late: bool,
+    // CGB E: the first KEY1 switch after an APU power-on puts a running square's
+    // next step on the re-phased 2 MHz grid's previous edge
+    // (APU_SPSW_REPHASE_LEAD3_T, 1 T), not the 1 MHz grid's
+    // (APU_SPSW_REPHASE_LEAD_T, 3 T). DocBoy
+    // `double_speed/apu/ch2/speed_switch_to_double_apu_ch2_volume_sweep_*` (a CGB
+    // E; 2 T and 3 T fail). CGB C keeps 3 T: gambatte's `speedchange*` duty
+    // ladder (cgb04c; docs/dev/gb-failure-triage.md H2). CGB D and AGB unmeasured.
     pub spsw_apu_rephase_2mhz: bool,
+    // CGB E: at double speed the DIV-APU step's envelope clock reaches the
+    // channels ENV_CLOCK_DS_LATE_T after the step, so a PCM12 read on the step's
+    // M-cycle sees the old volume; a length clock lands at once. DocBoy
+    // `double_speed/apu/ch2/double_speed_apu_ch2_volume_sweep*` (a CGB E);
+    // black-box probe runs agree for CGB E and show CGB C stepping at once. At
+    // single speed the read comes after it (SameSuite `channel_1_volume_div`).
+    // CGB D and AGB unmeasured.
     pub env_clock_ds_late: bool,
+    // CGB E: the aborted-halt speed switch leaf's oscillator hold is one
+    // M-cycle where CGB B and C lose two (SPEED_SWITCH_IRQ_LEAF_HOLD_T, timer.rs);
+    // c-sp's `spsw-interrupts.inc` encodes the same difference as `OFS_B`. CGB D
+    // and AGB unmeasured.
     pub spsw_irq_leaf_hold_short: bool,
+    // CGB E: the KEY1 switch's DIV reset reaches the middle TIMA taps (bits 5,
+    // 7) as early as the high ones, not an M-cycle later with the low tap
+    // (SPEED_SWITCH_DIV_SLOW_BIT 9 -> 5). AGE `speed-switch/spsw-tima-cgbBC`
+    // against `spsw-tima-cgbE` (`DEF OFS EQU 1`). CGB D and AGB unmeasured.
     pub spsw_div_mid_taps_slow: bool,
+    // CGB D / E / AGB: STAT bits 0 and 1 change together at the end of mode 1
+    // ($81 -> $82); earlier machines read mode 0 for an M-cycle there. AGE
+    // `stat-mode/stat-mode-dmgC-cgbBC` against `stat-mode-cgbE` (the `M1E`
+    // byte), with per-unit hardware records in their headers.
     pub m1_end_no_mode0: bool,
+    // CGB D / E / AGB: an $FF44 read sees the LY 153 -> 0 snapback one CPU
+    // M-cycle later, single speed only (every CGB takes the late edge at double
+    // speed); LY153_READ_SNAP_CGB is the dot. AGE `ly/ly-dmgC-cgbBC` and
+    // `ly/ly-cgbE` differ in one single-speed expected byte (`L99`).
     pub ly_read_edge_late: bool,
     pub unusable_region: GbUnusableRegion,
 }
@@ -157,6 +243,7 @@ pub struct Mbc5 {
     pub ram_bank_num: u8,
 }
 
+// Cart type 0x22 (Kirby Tilt 'n' Tumble, Command Master).
 #[derive(Clone, Default)]
 pub struct Mbc7 {
     pub ram_enabled: bool,
@@ -166,6 +253,8 @@ pub struct Mbc7 {
     pub accel_y: f64,
     pub x_sample: u16,
     pub y_sample: u16,
+    // A 0x55 arms the latch and the 0xAA samples only then (Pan Docs:
+    // re-latching without erasing first yields no change).
     pub latch_armed: bool,
     pub pin_do: bool,
     pub pin_di: bool,
@@ -214,6 +303,8 @@ impl Default for Huc3 {
     }
 }
 
+// Cart types 0x0B-0x0D (Taito Variety Pack, Momotarou Collection 2 and the
+// other multi-game compilations).
 #[derive(Clone, Default)]
 pub struct Mmm01 {
     pub ram_enabled: bool,
@@ -231,6 +322,8 @@ pub struct Mmm01 {
     pub rom_rotate: usize,
 }
 
+// Cart type 0x20 (Net de Get - Minigame @ 100): the game downloads minigames
+// into the flash over the Mobile Adapter.
 #[derive(Clone, Default)]
 pub struct Mbc6 {
     pub ram_enabled: bool,
@@ -278,6 +371,8 @@ impl Default for PocketCamera {
     }
 }
 
+// Cart type 0xFD (Game de Hakken!! Tamagotchi Osutchi to Mesutchi): a 4-bit
+// MCU with 32 bytes of SRAM and a TC8521AM real-time clock.
 #[derive(Clone, Default)]
 pub struct Tama5 {
     pub reg_index: u8,
@@ -435,6 +530,9 @@ pub struct SgbState {
     pub border_gen: u32,
     pub mask: u8,
     pub frozen: Vec<u16>,
+    // ICON_EN bit 2 suppresses all further packets (Pan Docs, SGB command
+    // system); multi-game paks set it before chain-loading. Nothing documented
+    // clears it.
     pub packets_locked: bool,
     pub players: u8,
     pub cur_player: u8,
@@ -543,7 +641,13 @@ pub struct GbPpu {
     pub hdma_hold_until: i32,
     pub hdma_held_dst: u16,
     pub hdma_held: [u8; 16],
+    // The frame drawn right after LCDC.7 rises is not shown: the panel stays
+    // blank until the first vblank (Pan Docs, LCDC). Not on SGB, where the TV
+    // keeps the frozen picture.
     pub lcd_on_first_frame: bool,
+    // The framebuffer is a blank panel, on a DMG "whiter than color #0" (Pan
+    // Docs, LCDC.7), which the greys cannot show; the test harness compares it
+    // as such.
     pub panel_blank: bool,
     pub window_trigger: bool,
     pub current_window_line: isize,
@@ -784,6 +888,8 @@ pub struct GbApu {
     pub noise_phase: CycleCount,
     pub div_skip: bool,
     pub first_half_of_length_period: bool,
+    // The DIV-APU tap runs one M-cycle behind after an odd number of switches
+    // into double speed (AGE `speed-switch/spsw-ch2-lc-delay`; APU_SPSW_TAP_LAG_T).
     pub spsw_fs_lag: bool,
     pub spsw_rephase_pending: bool,
     pub env_late_pending: bool,
@@ -810,6 +916,8 @@ pub struct GbApu {
     pub channel4: GbChannel4,
     pub dc_cap_left: f32,
     pub dc_cap_right: f32,
+    // gambatte's `_outaudio0/1` verdict is every sample of the final frame, at
+    // 2 MHz, equal to the first; probe_period = 2 is that stream.
     pub probe_period: u32,
     pub probe_armed: bool,
     pub probe_left: f32,
@@ -831,7 +939,12 @@ pub struct GbMemory {
     pub wram: [Vec<u8>; 8],
     pub wram_bank: u8,
     pub svbk: u8,
+    // RP stores bits 0/6/7 and reads back with $3E or'd in (bit 1 = no IR
+    // signal); AGS gbedge p00 reads $3E at boot.
     pub rp: u8,
+    // OPRI bit 0, CGB mode only (Pan Docs "FF6C — OPRI"). Storage only: Pan Docs
+    // has a post-boot write change nothing (TO BE VERIFIED there). 0 at hand-off
+    // for a CGB cart (AGS gbedge p00 reads $FE).
     pub opri: u8,
     pub hram: [u8; 0x7F],
     pub unusable: [u8; 0x60],
