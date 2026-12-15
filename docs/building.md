@@ -68,7 +68,9 @@ linked statically). A different SDL 3 build can be substituted at runtime with
 
 ## CI
 
-`.github/workflows/`: `test.yml` (all test suites on the Nim core, see `tests/README.md`),
+`.github/workflows/`: `test.yml` (all test suites on the Nim core, see `tests/README.md`;
+its browser jobs run the Rust web core, built and stamped into `index.html` as the deploy
+does, and `web/e2e/nim-core.e2e.mjs` the Nim fallback),
 `rust.yml` (the same suites on the Rust core, fuzzing, and the two cores compared:
 `rust/PORTING.md`, "CI"),
 `deploy-pages.yml` (wasm build to GitHub Pages on push to main; the version, and so
