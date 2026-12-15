@@ -4,6 +4,19 @@
 //! `m: &mut dyn DsCheatMem`. A nil `DsCheats` ref is `None`. Nim's
 //! `strip` / `splitLines` / `toHex` are reproduced byte for byte
 //! (`nim_strip`, `nim_split_lines`, `{:0NX}`).
+//!
+//! Action Replay DS and unencrypted CodeBreaker DS lists (GBATEK "DS Cart
+//! Cheat Action Replay DS" and "DS Cart Cheat Codebreaker DS"), run once a
+//! frame at the start of V-blank through `Nds::cheat_read` / `cheat_write`.
+//! AR follows the v1.54 rules (a condition with address 0 reads [offset]; DB
+//! leaves the offset alone). AR hook lines (`00000000 XXXXXXXX`) are word
+//! writes to address 0, which ignores stores: harmless. AR C4 is refused: its
+//! offset is the C4 line's own address inside the device's code list, not in
+//! the DS's memory. A list headed `8000CR16 GAMECODE` runs as CodeBreaker,
+//! code 6's conditional form keeping the skip GBATEK calls a bug; encrypted CB
+//! lists (`0000CR16`), BEEFC0DE key changes and the hooks (A, F) are refused.
+//! Each cheat is its own list, its registers fresh every frame; only the AR C5
+//! counter carries over. STEP_LIMIT bounds a runaway loop's cost.
 
 use crate::nds::*;
 
