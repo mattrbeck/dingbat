@@ -141,3 +141,22 @@ test("em.js of the Rust core failing under the worker goes back to the Nim core"
   assert.equal(app.localStorage.getItem("rust-core"), null);
   assert.equal(app.state.reloads, 1);
 });
+
+test("a Rust core this browser cannot compile goes back to the Nim core; a refused one does not", async () => {
+  const fail = (app, e) => app.runIn(`coreFailed(${e}, () => {})`);
+  const app = await loadApp({ meta: STAMPED });
+  fail(app, 'new WebAssembly.CompileError("unknown opcode")');
+  assert.equal(app.state.reloads, 1);
+  assert.equal(skipped(app), true);
+  assert.equal(app.localStorage.getItem("rust-core"), null, "the next visit asks again");
+  const nim = await loadApp({ meta: STAMPED, localStorageSeed: NIM });
+  fail(nim, 'new WebAssembly.CompileError("unknown opcode")');
+  assert.equal(nim.state.reloads, 0, "no other core to go to");
+  // A policy that refuses all wasm refuses the Nim core too (csp.e2e).
+  const refused = await loadApp({ meta: STAMPED });
+  fail(refused, 'new WebAssembly.CompileError("Refused to compile: unsafe-eval")');
+  assert.equal(refused.state.reloads, 0);
+  const linked = await loadApp({ meta: STAMPED });
+  fail(linked, 'new WebAssembly.LinkError("import")');
+  assert.equal(linked.state.reloads, 0, "a mismatched pair is the update's to fix");
+});

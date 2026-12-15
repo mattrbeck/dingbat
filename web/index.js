@@ -15023,6 +15023,7 @@ const dropRustCore = () => {
     marked = true;
   } catch {}
   if (marked) location.reload();
+  return marked;
 };
 // Whether the Rust core cannot be had: `res` a 404, or (no response) a fetch
 // the service worker failed, which holds no copy and got none of this
@@ -22094,6 +22095,10 @@ const showCoreFailed = (kind) => {
 
 const coreFailed = (e, again) => {
   log("couldn't load the emulator: " + (e?.message || e));
+  // A Rust core this browser cannot compile (a wasm feature it lacks): the
+  // Nim core, as for one it cannot fetch.
+  if (rustCoreOn && e instanceof WebAssembly.CompileError && coreFailKind(e) === "broken" &&
+      dropRustCore()) return;
   coreLoad.state = "failed";
   coreLoad.retry = () => { coreLoad.retry = null; again(); };
   noteCore();
