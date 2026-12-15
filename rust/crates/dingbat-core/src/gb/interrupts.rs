@@ -74,7 +74,14 @@ impl GbInterrupts {
     }
 
     // What a CPU read of $FF0F sees: the byte latched part way through the
-    // M-cycle (IF_READ_SAMPLE_T). See interrupts.nim for the evidence.
+    // M-cycle (IF_READ_SAMPLE_T). The dispatch decides at the M-cycle boundary
+    // (IRQ_SAMPLE_T) but a read latches its data part way through (GBMicrotest
+    // `*_int_if_*`; an end-of-M-cycle read sees one bit too many). Not a whole
+    // M-cycle early: gambatte ly0/lycint152_lyc0irq_* see the LYC = 0 match on
+    // the second dot of its M-cycle. IF_READ_SAMPLE_T is only scorable together
+    // with STAT_M0_LEAD_T (compensating errors). The split M-cycle must keep the
+    // PPU's read_mode latch (mem_tick_if_read). -1 fails gambatte tima/*: the
+    // timer runs its four T-cycles as one step at the head of the M-cycle.
     pub fn irq_read(&self, idx: u16) -> u8 {
         match idx {
             0xFF0F => {
