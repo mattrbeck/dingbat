@@ -798,8 +798,7 @@ jobs:
         run: |
           set -eo pipefail
           trees=$(for p in rust/Cargo.lock rust/Cargo.toml rust/.cargo rust/crates/dingbat-core \
-                rust/crates/dingbat-em rust/crates/dingbat-em-nds rust/web-em \
-                src/dingbat/gba src/dingbat/gb src/dingbat/common; do
+                rust/crates/dingbat-em rust/crates/dingbat-em-nds rust/web-em; do
               git rev-parse "HEAD:$p" 2>/dev/null || echo "none $p"
             done | sha256sum | cut -c1-16)
           echo "key=web-core-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"

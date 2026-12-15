@@ -37,8 +37,7 @@ jobs:
       - name: Name the core's build
         # web/em.{js,wasm} and web/nds/nds.{js,wasm}: the Rust core and its
         # DS core (rust/web-em/build.sh). Their bytes follow from the git
-        # trees below (dingbat-core's build.rs reads the src/ ones while they
-        # exist: CORE_ID), the toolchain and Emscripten: an unchanged build
+        # trees below, the toolchain and Emscripten: an unchanged build
         # comes from the cache, not a release build of both. test.yml's wasm
         # job names it the same way, so either workflow's build is the
         # other's cache hit.
@@ -46,8 +45,7 @@ jobs:
         run: |
           set -eo pipefail
           trees=$(for p in rust/Cargo.lock rust/Cargo.toml rust/.cargo rust/crates/dingbat-core \
-                rust/crates/dingbat-em rust/crates/dingbat-em-nds rust/web-em \
-                src/dingbat/gba src/dingbat/gb src/dingbat/common; do
+                rust/crates/dingbat-em rust/crates/dingbat-em-nds rust/web-em; do
               git rev-parse "HEAD:$p" 2>/dev/null || echo "none $p"
             done | sha256sum | cut -c1-16)
           echo "key=web-core-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"
