@@ -8,12 +8,24 @@ pub const WIN_LX_OFF: i32 = WIN_LX_OFF_V;
 
 pub const TAIL_DOT0_OFF: i32 = -(1i32 << 20);
 
+// Holds the mode 3 -> 0 flag for the pipeline's advance so it lands on the dot
+// it would with none. Off, the flag moves with the pixels and mode 3 shortens:
+// fails gambatte sprites, window and speedchange.
 knob!(M3_AHEAD_HOLD: bool = true);
 
+// M-cycles the whole mode 2/3/0 grid (flags, STAT sources, scan, pipeline)
+// runs ahead of LY, mode 3's length untouched. 1 fails gambatte sprites, window
+// and vram_m3, which pin both flag edges to the dot.
 knob!(M3_GRID_EARLY: isize = 0);
 
+// M-cycles the mode 3 pipeline runs ahead of machine time, every device. Pinned
+// with STAT_M2_LEAD (ppu.rs) by the gambatte scy, bgtiledata, bgtilemap and
+// scx_during_m3 families (see LY0_PIPE_ANY).
 knob!(M3_PIPE_AHEAD: isize = 1);
 
+// 0: the advance is device-independent. The apparent DMG/CGB split is the DMG's
+// mode-2 STAT source (STAT_M2_LEAD) and snapback halt wake
+// (LYC_SETTLE_HALT_SKIP).
 knob!(CGB_PIPE_MCYCLES: isize = 0);
 
 impl GbFifoPpu {
@@ -113,6 +125,12 @@ impl GbFifoPpu {
         } else if !self.window_enabled() && WIN_EN_HOLD == 0 {
             WIN_LX_OFF
         } else if self.window_trigger {
+            // The comparator sits one slot left of the shifter's first pixel: with
+            // SCX & 7 = 0, WX = 6 (target -1) fires though `lx` never takes -1
+            // (mealybug m3_wx_6_change: WX - 7 = -2 gives no window, -1 a
+            // whole-line one). A `>=` in the dot loop instead costs +1.7% of
+            // retired instructions and also fires at WX = 4 and 5, which that ROM
+            // fails. No ROM measures the re-trigger branch.
             let target = (self.wx as i32) - 7;
             let first = -((7 & (self.scx as isize)) as i32);
             if WIN_START_PRE_PIXEL != 0 { if target == first - 1 { first } else { target } } else { target }
@@ -181,20 +199,60 @@ impl GbFifoPpu {
     }
 }
 
+// An OAM DMA owns the OAM bus for its whole transfer and the mode-2 scan (one
+// entry per two dots) loads nothing off it meanwhile; 0 ignores the transfer.
+// The transfer moves an entry per 16 dots (8 double speed) against the scan's
+// per 2, so no constant start latency (CGB_OAM_DMA_START_T) fits. Pinned by
+// gambatte oamdma/late_sp*{x,y}: object N's dot is 2N.
 knob!(OAM_SCAN_DMA_LOCK: isize = 1);
 
+// The scan compares each object's Y against LCDC.2 in its own slot (object N on
+// dot 2N): gambatte sprites/late_sizechange* put the DMG sample dot in
+// {2N - 1, 2N}. On CGB see CGB_OBJ_SCAN_LEAD (obj_scan_on_line).
 pub const OAM_SCAN_DOTS: i32 = 80i32;
+// -1 is the other cell gambatte sprites/late_sizechange* and oamdma/late_sp*
+// cannot separate from 0.
 knob!(OBJ_SCAN_DOT_ADJ: i32 = 0);
 
+// An entry whose slot falls in an OAM DMA compares what the scan's Y/X latches
+// last loaded (1) or is dropped (0). The latches load an entry's Y and X in its
+// slot until the line has ten objects; an object's mode-3 fetch then puts its
+// tile byte in the Y latch. A transfer taking the bus after k entries gives k
+// objects on their own tiles (11 dots each) plus 10 - k copies at the last X
+// (6 each). Derived from DocBoy dmg/ppu
+// `oam_scan_blocked_by_dma_nops{100..107,115..122}` and gambatte
+// oamdma/late_sp39y_2; 0 also fails strikethrough and mooneye
+// madness/mgb_oam_dma_halt_sprites. Tile byte, X latch untouched and the stop at
+// ten are unpinned. docs/dev/gb-derivations.md §6, "The mode-2 scan under an
+// OAM DMA compares what its latches last held".
 knob!(OAM_SCAN_DMA_HOLD: isize = 1);
 
+// Dots the OAM DMA's take/give edge sits earlier against the scan at double
+// speed. 1..2 pass gambatte oamdma/late_sp*_ds_{1,2} [cgb] (slots on even dots,
+// these edges on odd); DocBoy's DMG tests accept only -1..0 at single speed.
 knob!(OAM_SCAN_DMA_EDGE_DS: isize = 1);
+// Dots the LCD-on line's fine-scroll discard keeps taking an SCX store past its
+// own length, DMG / CGB: each a strict optimum on gambatte
+// enable_display/ly0_late_scx7_m3stat_* (docs/dev/gb-derivations.md §4, "The
+// LCD-on line takes an SCX store for longer").
 knob!(SCX_LATCH_LCDON_EXTRA: isize = 1);
 knob!(SCX_LATCH_LCDON_EXTRA_CGB: isize = 2);
+// CGB: an object at OAM X = 167 waits for a window start on that pixel (WX = 166)
+// as on every other column (1), or is fetched in front of it as on the DMG (0).
+// docs/dev/gb-derivations.md, "The last pixel: object against window on a CGB".
 knob!(CGB_OBJ_LAST_PX_YIELDS: isize = 1);
 
+// A CGB's fetcher still stops for objects with LCDC.1 clear, which only keeps
+// their pixels out of the mixer (sprite_wins); the DMG's stops fetching. Pinned
+// by gambatte sprites/late_disable_ds_* and oamdma/late_sp*_ds [cgb].
+// docs/dev/gb-derivations.md §3, "A CGB fetches objects with LCDC.1 clear".
 knob!(CGB_OBJ_FETCH_OFF: isize = 1);
 
+// The line the LCD is switched on with has no mode 2 (STAT reads mode 0 until
+// mode 3) and no OAM scan: no objects. Pinned by DocBoy
+// `turn_on_ly0_sprites_round*` and gambatte enable_display_ly0_sprites_*;
+// docs/dev/gb-derivations.md §3, "The line the LCD is switched on with has no
+// objects".
 knob!(LCD_ON_LINE_NO_SCAN: isize = 1);
 
 impl GbFifoPpu {
@@ -224,8 +282,12 @@ impl Gb {
         if CGB_OBJ_SCAN_LEAD != 0 && self.cgb_enabled {
             const L: i32 = CGB_OBJ_SCAN_LEAD as i32;
             if self.memory.current_speed == 0 {
+                // The bit arrives L dots late and the comparator glitches between:
+                // either height may keep the object.
                 result = result || sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d - L));
             } else {
+                // A double-speed M-cycle spans the whole lag: no glitch, and the
+                // bit arrives L dots early.
                 result = sprite_on_line(s, self.ppu.ly, self.ppu.obj_scan_height(d + L));
             }
         }
@@ -273,6 +335,9 @@ impl Gb {
     }
 
     /// The line's OAM scan, all at once, into `ppu.sprites` (its buffer reused).
+    /// The CPU cannot write OAM in mode 2, so when each entry is read is
+    /// unobservable. Routing this through oam_scan_advance costs +2.07% of
+    /// retired instructions on dmg-acid2.
     pub fn fifo_get_sprites(&mut self) {
         if self.ppu.fifo_scan_lcdc2_live() {
             return self.fifo_scan_sprites_lcdc2();
@@ -306,7 +371,18 @@ impl Gb {
     }
 }
 
+// An OAM DMA frozen by HALT (OAMDMA_HALT_PAUSE) stops mid-write with its
+// address on OAM and WR asserted, so the bus is driven with one word: every
+// entry the scan steps over latches it, and the mode-3 object fetch reads it.
+// The word is the destination word wired-OR with the held byte, low two bits
+// undriven: mooneye madness/mgb_oam_dma_halt_sprites' own rule
+// (Y = (existing | incoming) & $FC, X = next_existing | incoming), its
+// reference image pins the $FC mask. DMG family only: that ROM's header says the
+// CGB answer is a checkerboard with no object.
 knob!(OAMDMA_FREEZE_BUS: isize = 1);
+// With no grace cycle the lead is 1 (mooneye-test-suite issue #1 puts the
+// in-flight write at $FE02 where the HALT's fetch left the position at 1).
+// -1 fails mgb_oam_dma_halt_sprites; 0 and 1 name the same word there.
 knob!(OAMDMA_FREEZE_DEST_LEAD: isize = 1 - OAMDMA_HALT_GRACE);
 
 impl Gb {
@@ -331,6 +407,8 @@ impl Gb {
         let drv = if self.memory.dma_openbus {
             0xFFu8
         } else {
+            // The source byte for the destination the write stands on, with the
+            // unit's echo fold (mooneye oam_dma/sources-GS).
             let mut src = (self.memory.current_dma_source as isize) + dst;
             if src >= 0xE000 {
                 src &= !0x2000;
@@ -432,6 +510,9 @@ impl Gb {
         }
     }
 
+    /// A CPU or IDU address on OAM for one mode-2 M-cycle: the scan reads
+    /// nothing that M-cycle, and later entries see OAM as the corruption leaves
+    /// it. Pinned by DocBoy dmg/ppu `oam_scan_blocked_by_{cpu,idu}_write_round2`.
     pub fn fifo_oam_bus_taken(&mut self) {
         if OAM_SCAN_DMA_LOCK != 0 && self.ppu.mode_flag() == 2 && !self.memory.dma_busy {
             let upto = self.ppu.cycle_counter;
@@ -442,16 +523,47 @@ impl Gb {
     }
 }
 
+// Tiles the BG map column drops when a mid-line SCX write lowers SCX & 7 below
+// the fine scroll the line latched. The fetcher is addressed by screen position
+// plus the live SCX, `column = ((SCX + 8k - F) >> 3) & 31`, so the lowered low
+// bits borrow one tile for the rest of the line while the emitted residue stays
+// the old one. Pinned by gambatte scx_during_m3 (tools/gbscx reads it as a
+// displacement ruler: always exactly 8). The window fetch has no SCX term.
+// docs/dev/gb-derivations.md §4, "The map column's borrow is measured against
+// the pixels the discard threw away".
 knob!(SCX_FINE_BORROW: isize = 1);
 
+// Pixels the DMG fetcher's position leads the CGB's by in the borrow compare:
+// the DMG borrows on a drop of 2 but not 1, the CGB on either (gambatte
+// scx{1,2}_scx{0,1}_during_m3_1).
 knob!(SCX_FINE_BORROW_DMG_LEAD: isize = 1);
 
 impl GbFifoPpu {
+    /// SCX_FINE_LATCH_LIVE: a store to SCX joins the fine-scroll discard while
+    /// it has pixels left, moving the line's fine scroll and length with it.
+    /// The window is the discard's own length, not a fixed dot count (gambatte
+    /// scx_during_m3's dot-89 store fails at F = 0 and is taken at F = 3 and 7;
+    /// a capped `min(N, F)` fails). Widening it on line 0 of every frame, not
+    /// just the LCD-on line, fails scx_during_m3.
+    ///
+    /// SCX_FINE_LATCH_WRAP: the discard is a three-bit slot counter compared
+    /// against the live SCX & 7 every dot, so a store putting the target below
+    /// the slot reached wraps for eight more dots. Pinned by gambatte
+    /// scx_m3_extend (_ds pair: twelve stores, nine wraps). Open:
+    /// scx_m3_extend_1 [dmg] wants its edge 3-6 dots later still.
+    ///
+    /// SCX_LIVE_BORROW_LATCHED: the borrow's reference (`scx_fine`) is apart
+    /// from the running discard target (`scx_live_fine`). One shared field loses
+    /// a wrap's eight pixels and the borrow never fires again on that line
+    /// (gambatte scx_0360c0, scx_0761c0).
     pub fn fifo_arm_scx(&mut self) {
         if SCX_FINE_LATCH_LIVE && self.scx_latch_until >= 0i32 && self.cycle_counter <= self.scx_latch_until {
             let want: isize = ((self.scx & 7) as isize) - (if self.cgb { 0 } else { SCX_FINE_BORROW_DMG_LEAD });
             let mut extra = 0i32;
             if SCX_FINE_LATCH_WRAP != 0 {
+                // `& 7`: each pass is eight slots; without it every later store
+                // wraps and mode 3 runs on (scx_m3_extend _ds). `want` carries
+                // the DMG's one-pixel lead, which scx_m3_extend's DMG arm needs.
                 let consumed = (self.cycle_counter - (self.scx_latch_slot as i32)) & 7i32;
                 if (want as i32) < consumed {
                     extra = SCX_FINE_LATCH_WRAP;
@@ -470,6 +582,9 @@ impl GbFifoPpu {
             }
         }
         if SCX_WRAP_BORROW != 0 {
+            // floor((SCX - reference) / 8) clamped at no tile: a DMG's reference
+            // is one less (-1 unscrolled) and the plain floor would add a tile at
+            // SCX & 7 = 7, which no test asks for.
             self.scx_tile = ((self.scx as isize) >> 3)
                 - SCX_FINE_BORROW * core::cmp::max(0, (self.scx_fine - ((self.scx as isize) & 7) + 7) >> 3);
         } else {
@@ -478,6 +593,10 @@ impl GbFifoPpu {
         }
     }
 
+    /// SCX_STORE_STALL_DOTS (off): a store lowering SCX & 7 stalls fetcher and
+    /// shifter one BG fetch. The same displacement as SCX_FINE_BORROW charged as
+    /// dots, so never both on. gambatte scx_m3_extend's _ds pair prices one
+    /// store at 8 dots on both devices.
     pub fn fifo_scx_store_stall(&mut self, old_scx: u8) {
         if SCX_STORE_STALL_DOTS != 0
             && self.mode_flag() == 3u8
@@ -498,6 +617,8 @@ impl GbFifoPpu {
         let s = (self.scx & 7) as i32;
         self.lx = -core::cmp::max(0i32, 7i32 - wx) - s;
         if WIN_WX0_SCX_DOT != 0 {
+            // WX = 0, SCX & 7 = 1..6: one more window pixel discarded (DocBoy
+            // window_wx0_scx1..6, DMG and CGB).
             self.lx -= (wx == 0i32 && (1i32..=6i32).contains(&s)) as i32;
         }
         if WIN_FINE_PAD != 0 {
@@ -524,6 +645,11 @@ impl GbFifoPpu {
             }
         }
         if self.fetching_window {
+            // A line starting as a window line discards `7 - WX` and SCX & 7
+            // (mealybug m3_window_timing_wx_0, whose header names both terms;
+            // gambatte window/m2int_wx03_scx5_m3stat_1). At WX = 0 it is `7 - WX`
+            // too: six puts the first tile one pixel right, seen only in
+            // m3_lcdc_win_en_change_multiple_wx.
             let wx = self.wx as i32;
             self.win_line_start_lx(wx);
             if WIN_WX0_PHASE == 0 {
@@ -534,6 +660,11 @@ impl GbFifoPpu {
                     }
                 }
             } else {
+                // WX = 0's startup fetch is a dot shorter ("window activating one
+                // T-cycle later when WX = 0 and SCX > 0", m3_window_timing_wx_0's
+                // header), spent here off the fetch's sleep step so the map read
+                // and SCX latch do not move; at the head, two dots earlier, SCX is
+                // still the previous line's. A branch instead costs +0.03%.
                 if WIN_WX0_SCX_DOT != 0 {
                     self.fetch_counter += (self.wx == 0u8 && (self.scx & 7) != 7u8) as isize;
                 } else {
@@ -563,6 +694,8 @@ impl GbFifoPpu {
                 (WIN_RESTART_COUNTER as i32) as isize
             };
         }
+        // A restart is never the head cycle: a window start's own six-dot fetch
+        // takes the early push (mealybug m3_window_timing).
         self.head_cycle = false;
         self.fetching_window = fetching_window;
         if WIN_FINE_PAD != 0 {
@@ -578,6 +711,11 @@ impl GbFifoPpu {
         self.fifo_arm_window();
     }
 
+    /// A window start served by the shifter's equality, including the clamped
+    /// pre-pixel match (WX = 6, SCX & 7 = 0): the tile belongs at WX - 7, so the
+    /// shifter steps back onto it off-screen and the fetch enters at the map
+    /// read, keeping mode 3's length. The clamp is read back off `lx`; storing
+    /// it on every register write costs +0.07%.
     #[inline]
     pub fn win_start_reset(&mut self) {
         if WIN_TAIL_FLAG_LEAD != 0 {
@@ -631,6 +769,10 @@ impl Gb {
     pub fn try_push_bg_pixels(&mut self) -> bool {
         if self.ppu.fifo.size == 0 {
             // Nim declares `bg_en` only under `when BG_EN_AT_MIX == 0`.
+            // LCDC.0 is read per pixel at the mixer (BG_EN_AT_MIX; mealybug
+            // m3_lcdc_bg_en_change). In the control arm, CGB mode draws the layer
+            // either way (Pan Docs, LCDC.0); gambatte m2int_m3stat/nobg/*_cgb04c
+            // are DMG carts on a CGB and read the compatibility meaning.
             let bg_en = if BG_EN_AT_MIX == 0 { self.ppu.bg_display() || self.cgb_native } else { false };
             self.ppu.fetcher_x += 1;
             self.ppu.fifo.head = 0;
@@ -659,8 +801,18 @@ impl Gb {
 }
 
 impl GbFifoPpu {
+    /// A line with WX < WIN_LINE_START_WX starts as a window line from its first
+    /// tile. Pinned by mealybug m3_window_timing (also GBMicrotest win<WX>_a/_b):
+    /// WX is read at the end of the throw-away fetch (dot 86; 82 on LY 0), after
+    /// that ROM's dot-85 write and before m3_wx_6_change's dot-93 one
+    /// (WIN_LINE_START_LATCH). The window's `7 - WX` discard costs no dots: the
+    /// head is the same six-dot fetch at every WX in 0..6, as `WX - 1` idle dots
+    /// (WIN_HEAD_ABSORB); a flat lx of -6 fails m3_wx_4/5_change and
+    /// m3_window_timing_wx_0.
     pub fn fifo_head_window(&mut self) {
         if DMG_WIN_LAST_PX_CARRY != 0 {
+            // An owed start, asked first as it is no WX match: gambatte
+            // wxA6_late_we_reenable_* bracket its dot to this one.
             if self.win_carry && self.window_enabled() {
                 self.win_carry = false;
                 self.fetching_window = true;
@@ -742,6 +894,8 @@ impl GbFifoPpu {
         }
     }
 
+    /// Out of line: inlined into the dot loop, the DMG column lead costs +0.1%
+    /// retired instructions on every game.
     #[inline(never)]
     pub fn fetcher_window_abort(&mut self) -> isize {
         self.fetching_window = false;
@@ -761,6 +915,11 @@ impl GbFifoPpu {
 }
 
 impl Gb {
+    /// M3_THROWAWAY_DOTS = 4: the discarded head fetch is `B0` and the first
+    /// real cycle runs to its own push slot, 12 dots together (mealybug
+    /// m3_scy_change; docs/dev/gb-mealybug-sources.md, `m3_scy_change`). It also
+    /// makes m3_scx_low_3_bits' header literal: SCX is latched "at the start of
+    /// the B of the first B01s cycle".
     pub fn tick_bg_fetcher(&mut self) {
         match FETCHER_ORDER[(self.ppu.fetch_counter + 5) as usize] {
             FetchStage::GetTile => {
@@ -774,6 +933,17 @@ impl Gb {
                 } else {
                     -1i16
                 };
+                // A CGB window start is revocable (CGB_WIN_EN_DEFER): LCDC.5 low
+                // during the six-dot startup fetch abandons it and the line pays
+                // only the dots run (gambatte window/late_disable*).
+                // WIN_EN_ABORT: LCDC.5 cleared under a window fetch takes effect
+                // at this, the next map read (mealybug PPU notes: "at the end of
+                // the current window tile"); the BG column is the screen position
+                // this fetch lands at, one pixel right on the DMG
+                // (WIN_ABORT_COL_LEAD), and the fine scroll is not re-paid. A CGB
+                // fetcher sees both LCDC.5 edges late (CGB_WE_DISABLE_LATE,
+                // CGB_WE_ENABLE_FETCH_LATE): a rise just before this read does not
+                // save the window.
                 if WIN_EN_ABORT != 0
                     && self.ppu.fetching_window
                     && (!self.ppu.window_enabled()
@@ -794,16 +964,20 @@ impl Gb {
                     }
                     bg_col = self.ppu.fetcher_window_abort();
                 }
+                // CGB_MAP_LATENCY: the DMG is pixel-exact on both mealybug
+                // m3_lcdc_*_map_change.
                 let mut map_bits = self.ppu.lcd_control & 0x48u8;
                 if CGB_MAP_ANY && self.ppu.cycle_counter < self.ppu.map_dot {
                     map_bits = self.ppu.map_old;
                 }
                 let (map, offset): (isize, isize) = if self.ppu.fetching_window {
                     let m: isize = if (map_bits & 0x40u8) == 0 { 0x1800 } else { 0x1C00 };
+                    // Masked like the BG fetch: The Fish Files ran fetcher_x off VRAM.
                     let o = (self.ppu.fetcher_x & 0x1F) + (((self.ppu.current_window_line >> 3) * 32) & 0x3FF);
                     (m, o)
                 } else {
                     let m: isize = if (map_bits & 0x08u8) == 0 { 0x1800 } else { 0x1C00 };
+                    // Unconditional: gating the store costs +0.56% on cgb-acid-hell.
                     self.ppu.fetch_scy = self.ppu.scy;
                     // Nim precedence: `and` binds looser than `+`.
                     let o = (((bg_col + self.ppu.scx_tile) & 0x1F)
@@ -812,6 +986,9 @@ impl Gb {
                     (m, o)
                 };
                 self.ppu.tile_num = self.ppu.vram[0][(map + offset) as usize];
+                // Unconditional (a branch measured +0.8%): in compatibility mode
+                // bank 1 is never written and stays 0 (KEY0 bit 3 keeps VBK,
+                // cgb_ext_io: its picture is not known).
                 self.ppu.tile_attrs = self.ppu.vram[1][(map + offset) as usize];
                 if CGB_WIN_CUT_PLANES && residue >= 0 {
                     self.ppu.tile_num = residue as u8;
@@ -826,6 +1003,8 @@ impl Gb {
             }
 
             FetchStage::GetTileDataLow | FetchStage::GetTileDataHigh => {
+                // CGB_TDSEL_LATENCY: the DMG is pixel-exact on both mealybug
+                // m3_lcdc_tile_sel_*.
                 let mut sel = self.ppu.bg_window_tile_data() != 0;
                 let mut glitch: isize = 0;
                 if CGB_TDSEL_ANY && self.ppu.cycle_counter <= self.ppu.tdsel_dot {
@@ -870,12 +1049,17 @@ impl Gb {
                         } else if CGB_TDSEL_IDX_DOTS > 0
                             && (self.ppu.tdsel_addr >> TDSEL_IDX_SHIFT) > self.ppu.cycle_counter
                         {
+                            // SET with the index path armed answers this tile's
+                            // index; only cgb-acid-hell reaches here.
                             data = self.ppu.tile_num;
                         } else if self.ppu.tdsel_addr != TDSEL_ADDR_OFF {
                             data = self.ppu.vram[((self.ppu.tdsel_addr >> TDSEL_ADDR_BANK) & 1) as usize]
                                 [(self.ppu.tdsel_addr & ((1i32 << TDSEL_ADDR_BANK) - 1)) as usize];
                         }
                     } else if sel {
+                        // An unglitched unsigned read leaves its address too:
+                        // mealybug m3_lcdc_tile_sel_change and its window twin
+                        // separate this from the objects-only form.
                         self.ppu.tdsel_addr = (off | (bank_num << TDSEL_ADDR_BANK)) as i32;
                     }
                 }
@@ -900,6 +1084,8 @@ impl Gb {
                             self.ppu.dropped_first_fetch = true;
                             self.ppu.fetch_counter = 0;
                             self.ppu.fifo_head_window();
+                            // Control arm: mealybug m3_scx_low_3_bits brackets the
+                            // SCX latch to one M-cycle.
                             if !self.ppu.smooth_scroll_sampled {
                                 self.ppu.fifo_sample_smooth_scroll();
                             }
