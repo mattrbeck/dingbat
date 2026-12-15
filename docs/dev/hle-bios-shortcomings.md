@@ -42,9 +42,9 @@ passes the same mGBA suite rows as the official BIOS except where noted in
 * **With Nintendo's BIOS mapped** (`--hle-after-bios`, or the HLE with a
   BIOS file given) the image runs every routine above and the sound driver
   itself. SoftReset, Stop, MultiBoot and SoundGetJumpList stay the HLE's.
-* **SoftReset** is Nim: its effects happen at once and its time is charged
+* **SoftReset** is host code (`hle_bios.rs`): its effects happen at once and its time is charged
   in one piece, so no interrupt or DMA falls inside it.
-* **Stop** is Nim: it parks on the caller's own instruction and runs no
+* **Stop** is host code: it parks on the caller's own instruction and runs no
   BIOS code. Sound, video and timers keep running under it; the console
   stops them. Its time after the wake is assumed to be Halt's.
 * **MultiBoot (0x25)** returns failure. **HardReset (0x26)**, CustomHalt (0x27)

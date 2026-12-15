@@ -1,9 +1,13 @@
 //! Port of `src/dingbat/gba/hle_bios.nim`: the HLE BIOS. hle_sound.nim,
-//! which it includes at line 230, is `hle_sound.rs`.
+//! which it includes at line 230, is `hle_sound.rs`. What it does not model:
+//! docs/dev/hle-bios-shortcomings.md.
 
 use super::*;
 
 impl Gba {
+    /// Routine time, as bus accesses (every BIOS instruction fetches). Not an
+    /// idle: a DMA burst runs free under internal cycles but never under the
+    /// routine's fetches.
     #[inline]
     pub fn hle_busy(&mut self, n: isize) {
         self.add_cycles(n);
@@ -19,6 +23,9 @@ pub fn div_align_shifts(n: u32, d: u32) -> isize {
     if (d << (s - 1) as u32) >= (n >> 1) { s - 1 } else { s }
 }
 
+/// The data-dependent part of a BIOS divide's time: 19 + 13 per alignment step,
+/// + 8 when the last alignment compare is an exact tie. Measured, TM0 around the
+/// swi. The sound driver's rate divisions cost the same (hle_sound.rs).
 #[inline]
 pub fn div_body_cycles(n: u32, d: u32) -> isize {
     if d == 0 {
@@ -73,6 +80,9 @@ impl Gba {
     }
 
     // --- System-stack wait states ---
+    // Routine costs are stated with the System stack in IWRAM (one cycle a word);
+    // every stack word pays its region, so an EWRAM stack costs 5 more a word
+    // (Mario Party Advance's timer-seeded random numbers depend on it).
 
     #[inline]
     pub fn sys_stack_waits(&self) -> (isize, isize) {
@@ -121,9 +131,14 @@ impl Gba {
     }
 }
 
+// IntrWait's wake-path cost: mGBA suite Timer count-up tests and, on an AGB SP,
+// payloads/vbwait.s. The frame pops also pay the System stack's region (4
+// words: EWRAM 20 cycles later).
 knob!(INTRWAIT_TUNE: isize = 44);
 
 impl Gba {
+    /// An IntrWait an earlier build left parked (intr_wait_active, from an old
+    /// save state), reached once the user IRQ handler returned.
     pub fn check_intr_wait(&mut self) {
         let hit = self.read_intr_mirror() & self.cpu.intr_wait_mask;
         // IME is set again on every pass
@@ -133,7 +148,8 @@ impl Gba {
             self.write_intr_mirror(m);
             self.cpu.set_intr_wait_active(false);
             // Return protocol: r0 = matched bits, r3 = 0, the saved registers from
-            // their stack slots.
+            // their stack slots, read from memory so a handler that scribbled on
+            // them is observed.
             self.cpu.r[0] = hit as u32;
             self.cpu.r[3] = 0;
             let a = self.svc_sp() - 8;
@@ -168,12 +184,20 @@ impl Gba {
     }
 }
 
+// SWI entry/dispatch/return, without the caller-side refill hle_swi charges per
+// region: mGBA suite BIOS timing tests (IWRAM column).
 pub const SWI_HLE_BASE: isize = 48;
+// SoftReset over the base: swi 0 to the end of the ROM's first instruction is
+// 895 under the official BIOS in this core, 85 under the HLE without this
+// (Super Mario Advance 3's swi 0).
 knob!(SOFTRESET_BODY: isize = 810);
 
+// Stop's time after the wake, charged then. Measured on Halt (payloads/vbwait.s;
+// mGBA suite SIO timing tests); Stop is assumed to match.
 knob!(HALT_RETURN_COST: isize = 21);
 
 // --- Routine-body cost models ---
+// A routine tops up what its own bus accesses charged to its measured cost.
 
 impl Gba {
     #[inline]
@@ -181,6 +205,8 @@ impl Gba {
         self.scheduler.cycles as i64 + self.bus.cycles as i64
     }
 
+    /// hle_body_start net of DMA stall: every access of the real routine needs
+    /// the bus, so a burst delays it by its full length rather than eating into it.
     #[inline]
     pub fn hle_body_now(&self) -> i64 {
         self.hle_body_start() - self.bus.dma_stall_total
@@ -256,12 +282,17 @@ thread_local! {
     pub static BD_PC_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
 }
 
+/// The SWIs the BIOS image runs as guest code, the stub's (hle_bios.s) and
+/// Nintendo's alike: RegisterRamReset, Halt, 0x04-0x19 and MidiKey2Freq.
 #[inline]
 pub fn hle_guest_code(swi_num: u32) -> bool {
     matches!(swi_num, 0x01 | 0x02 | 0x04..=0x19 | 0x1F)
 }
 
 impl Gba {
+    /// Whether hle_swi answers the SWI with no exception taken. With Nintendo's
+    /// image mapped it runs the sound-driver SWIs too. Stop keeps its model: it
+    /// parks on the caller's own instruction, in no BIOS code.
     #[inline]
     pub fn hle_takes(&self, swi_num: u32) -> bool {
         if hle_guest_code(swi_num) {
@@ -279,16 +310,20 @@ impl Gba {
         let _rfs_entry = self.bus.rom_free_since;
         // Unused continuation field, kept in save states: always cleared
         self.cpu.copy_cont_pc = 0;
-        // Init, Mode, VSync and VSyncOff pay the dispatch charge themselves
+        // Init, Mode, VSync and VSyncOff write registers sooner into the SWI than
+        // the whole dispatch charge, so they pay it themselves (hle_sound.rs sd_owed)
         if [0x1Au32, 0x1B, 0x1D, 0x28].contains(&swi_num) && self.bus.stub_bios {
             self.sd_owed = SWI_HLE_BASE;
         } else {
             self.hle_busy(SWI_HLE_BASE);
         }
         // BIOS open-bus latch: the last opcode the BIOS fetches before returning
+        // (GBATEK "Reading from BIOS memory"; the mGBA suite checks it after
+        // VBlankIntrWait)
         self.bus.bios_latch = 0xE3A02004u32;
         // The return refills the caller's pipeline: N + S fetch in its region,
-        // plus one more sequential halfword slot
+        // plus one more sequential halfword slot (S16 - 1, the residual every
+        // non-IWRAM mGBA suite column shows)
         {
             let page = bits_range(self.cpu.r[15], 24, 27) as usize;
             if self.cpu.cpsr.thumb() {
@@ -314,7 +349,8 @@ impl Gba {
         }
         // Anchor for the routine-body cost models
         let body_t0 = self.hle_body_now();
-        // Every SWI pushes {r2, lr} on the System stack before its routine
+        // Every SWI pushes {r2, lr} on the System stack before its routine; the
+        // words stay below sp as residue games read (Prince of Tennis 2004)
         if swi_num != 0x00 {
             // SoftReset wipes this RAM anyway
             let usp = self.sys_sp();
@@ -332,7 +368,9 @@ impl Gba {
                     // a sound-driver routine's stub continuation (hle_sound.rs)
                 } else if self.cpu.r[15] == 8u32 {
                     // Boot trap #1: the game jumped to the reset vector, and the BIOS
-                    // re-runs its boot. I/O deltas diffed from the real BIOS.
+                    // re-runs its boot (~271-frame logo, ROM re-entry at scanline
+                    // 126). I/O deltas diffed from the real BIOS; Earthworm Jim 2
+                    // relies on this reboot. Logo and jingle: hle-bios-shortcomings.md.
                     self.write_half(0x04000000u32, 0x0080u16); // DISPCNT: forced blank
                     self.write_half(0x04000004u32, 0x0000u16); // DISPSTAT
                     for a in (0x04000008u32..0x0400001Fu32).step_by(2) {
@@ -352,8 +390,8 @@ impl Gba {
                         // WIN/MOSAIC/BLD
                         self.write_half(a, 0);
                     }
-                    // Sound: channel registers cleared while the master enable is on,
-                    // FIFOs reset, master off
+                    // Sound: channel registers cleared while the master enable is on
+                    // (they are write-protected while it is off), FIFOs reset, master off
                     self.write_half(0x04000084u32, 0x0080u16);
                     for a in (0x04000060u32..0x04000081u32).step_by(2) {
                         self.write_half(a, 0);
@@ -375,7 +413,7 @@ impl Gba {
                         self.write_half(a, 0);
                     }
                     self.write_half(0x04000132u32, 0x0000u16); // KEYCNT
-                    self.write_half(0x04000134u32, 0x800Fu16); // RCNT
+                    self.write_half(0x04000134u32, 0x800Fu16); // RCNT (boot's multiboot probe)
                     self.write_half(0x04000200u32, 0x0000u16); // IE
                     self.write_half(0x04000202u32, 0xFFFFu16); // IF: acknowledge everything
                     self.write_half(0x04000204u32, 0x0000u16); // WAITCNT
@@ -431,7 +469,8 @@ impl Gba {
                 }
             }
             0x03 => {
-                // Stop
+                // Stop. Sound, video and timers keep running; the console stops
+                // them. Wake sources are keypad, cartridge and SIO, as on hardware.
                 self.add_cycles(-HALT_RETURN_COST);
                 self.cpu.set_halt_resume_charge(HALT_RETURN_COST as i32 + stk_exit as i32);
                 self.cpu.halt_resume_addr = if self.cpu.cpsr.thumb() { self.cpu.r[15] - 2 } else { self.cpu.r[15] - 4 };
@@ -481,7 +520,9 @@ impl Gba {
                 self.cpu.r[2] = 0x37C8u32;
                 self.cpu.r[3] = last;
                 // Official BIOS, TM0 around the swi: 1257/1437/1293 cycles for an
-                // IWRAM/EWRAM/VRAM destination, dispatch included. 3 / 32 fits.
+                // IWRAM/EWRAM/VRAM destination, dispatch included (PeterLemon
+                // BIOSSoundGetJumpList). The fixed/per-word split is unobservable;
+                // 3 / 32 fits.
                 let dst_page = bits_range(self.cpu.r[0], 24, 27) as usize;
                 let model = 3 + 36 * (32 + self.bus.wait32_n[dst_page] as isize);
                 self.hle_charge_body(body_t0, model);
