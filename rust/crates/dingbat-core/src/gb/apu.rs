@@ -1,10 +1,25 @@
 //! Port of `src/dingbat/gb/apu.nim`: the GB APU master.
+//!
+//! Lazy waveform catch-up: no channel schedules a per-period event; each
+//! carries a `next_step` deadline and is caught up at every point that can
+//! observe it (a new observer must catch up first). The frequency timer runs
+//! only while the channel is on: switching it off freezes the phase and only
+//! an APU power-off resets it (SameSuite channel_1_stop_restart), so a stopped
+//! channel parks next_step at GB_NO_STEP.
 
 use super::*;
 use crate::common::timestretch::*;
 
+// Divider counts ahead of an NR52 power-on write at which the DIV-APU tap bit
+// is sampled for the skipped first edge (div_skip): a power-on in the M-cycle
+// whose end raises the bit finds it raised. 4..7 pass gambatte
+// sound/ch2_init_reset_env_counter_timing_* and ch2_late_reset_nr52_*.
 knob!(APU_POWERON_TAP_LEAD: isize = 4);
 
+// Added to every ApuFrameSeq re-aim while spsw_fs_lag is set: after an odd
+// number of KEY1 switches into double speed the DIV-APU tap edge arrives one
+// M-cycle late. Toggles per switch; any APU power transition clears it, not a
+// re-trigger or a DIV write. Pinned by AGE spsw-ch2-lc-delay.
 knob!(APU_SPSW_TAP_LAG_T: isize = 4);
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -125,6 +140,11 @@ impl Gb {
     }
 }
 
+// T-cycles from the divider's double-speed tap edge to the envelope clock of
+// the step it makes, on CGB E (env_clock_ds_late): one APU 2 MHz cycle. 1 and
+// 2 pass DocBoy `double_speed_apu_ch2_volume_sweep*`. Not on top of the KEY1
+// tap lag, which already moves the whole step the same 2 T (DocBoy
+// `speed_switch_to_double_apu_ch2_volume_sweep_*`).
 knob!(ENV_CLOCK_DS_LATE_T: isize = 2);
 const _: () = assert!(
     APU_SPSW_TAP_LAG_T == 0 || APU_SPSW_TAP_LAG_T == ENV_CLOCK_DS_LATE_T << 1,
@@ -207,11 +227,27 @@ impl Gb {
     }
 }
 
+// T-cycles the APU's 4 MHz domain runs across the KEY1 stall beyond what the
+// CPU clock counts, for a switch ending in double / single speed: the same
+// oscillator restart the PPU sees (SPEED_SWITCH_PPU_EXTRA_DOTS). Pinned, with
+// the re-phase below, by gambatte `speedchange*_ch1_duty0_pos6_to_pos7_timing_*`
+// (one to five switches); without the re-phase no constant pair fits them.
 knob!(APU_SPSW_EXTRA_DOTS: isize = 8);
 knob!(APU_SPSW_EXTRA_DOTS_SINGLE: isize = 3);
 
+// The first KEY1 switch after an APU power-on re-phases the APU clock: its
+// 1 MHz tick grid comes out GRID_T later than real time plus the extras, and a
+// running square's next step LEAD_T earlier (onto the re-phased grid's previous
+// edge). Later switches move the APU by the extras alone. Tied to the power-on,
+// not the boot (boot fails the `_ds_2` tests). Pinned by gambatte
+// `speedchange*_ch1_*` (grid: the nr4init tests; lead: the duty ladder).
+// Measured on channel 1; channel 2 assumed the same; channel 4 untested, left
+// alone. docs/dev/gb-failure-triage.md H2.
 knob!(APU_SPSW_REPHASE_LEAD_T: isize = 3);
 knob!(APU_SPSW_REPHASE_GRID_T: isize = 1);
+// The same for the wave channel, whose sample timer steps on the 2 MHz grid:
+// 2 - GRID_T earlier (the squares' LEAD_T is the 1 MHz grid's 4 - GRID_T). 1
+// and 2 pass DocBoy `speed_switch_to_single_apu_ch3_period_1*`.
 knob!(APU_SPSW_REPHASE_LEAD3_T: isize = 1);
 
 impl Gb {
@@ -312,6 +348,8 @@ impl Gb {
         }
         self.apu.channel4.restart_edge = GB_NO_STEP;
         self.apu.channel1.sweep_arrived_at = GB_NO_STEP;
+        // Re-anchored, not rescaled: no test pins the grids' phase across a
+        // switch (SameSuite switches speed before the APU power-on).
         self.apu.tick_phase = self.scheduler.cycles % ((4 as CycleCount) << new_speed);
         self.apu.noise_phase = self.scheduler.cycles % ((8 as CycleCount) << new_speed);
     }
@@ -333,6 +371,8 @@ impl Gb {
         ch2_catchup_at(self, OBS);
         ch3_catchup_at(self, OBS);
         ch4_catchup_at(self, OBS);
+        // The skipped edge performs no step and does not advance the sequencer
+        // (SameSuite div_write_trigger_volume_10).
         if self.apu.div_skip {
             self.apu.div_skip = false;
             self.apu.first_half_of_length_period = false;
@@ -413,6 +453,10 @@ impl Gb {
 
     pub fn get_sample(&mut self) {
         self.apu_env_late_due();
+        // Nobody hears it: skip the catch-up and the mix. But channel 1's
+        // catch-up applies a due sweep stop before it steps the duty, so the
+        // phase a stop freezes depends on when it was last observed: while the
+        // sweep has anything in flight, observe it as a mixing sample would.
         if self.apu.silent && self.apu.probe_period == 0 {
             let c1 = &self.apu.channel1;
             if c1.enabled
@@ -450,6 +494,9 @@ impl Gb {
         let c2 = if apu.channel_mask[1] { apu.channel2.psg_amplitude(apu.channel2.sq_dac_input()) } else { 0.0f32 };
         let c3 = if apu.channel_mask[2] { apu.channel3.psg_amplitude(apu.channel3.ch3_dac_input()) } else { 0.0f32 };
         let c4 = if apu.channel_mask[3] { apu.channel4.psg_amplitude(apu.channel4.ch4_dac_input()) } else { 0.0f32 };
+        // Pan Docs, Audio Details: NR51 picks which outputs (-1..1 each) each
+        // side sums; NR50 scales by (V+1)/8, so volume 0 is one eighth, not
+        // silence.
         let mix_left = GB_MASTER_VOLUME[apu.left_volume as usize]
             * ((if (apu.nr51 & 0x80) != 0 { c4 } else { 0.0f32 })
                 + (if (apu.nr51 & 0x40) != 0 { c3 } else { 0.0f32 })
@@ -566,6 +613,8 @@ impl Gb {
         core::mem::replace(&mut self.apu, prev)
     }
 
+    /// NR52's channel-on flags need CH1's pending sweep overflow check run
+    /// first: blargg cgb_sound 07 sync_sweep polls NR52 waiting for it.
     pub fn apu_read(&mut self, idx: u16) -> u8 {
         if idx >= 0xFF30 {
             ch3_catchup(self);
@@ -607,6 +656,9 @@ impl Gb {
 
     pub fn apu_write(&mut self, idx: u16, val: u8) {
         self.apu_env_late_due();
+        // Pan Docs, Power Control: writes are ignored while the APU is off,
+        // except DMG length counters; only the length field lands, not NR11/NR21's
+        // duty bits (blargg dmg_sound 11-regs_after_power).
         if !self.apu.sound_enabled && idx != 0xFF26 && !(0xFF30..=0xFF3F).contains(&idx) {
             if !self.cgb_enabled {
                 let apu = &mut self.apu;
@@ -650,6 +702,8 @@ impl Gb {
             0xFF25 => self.apu.nr51 = val,
             0xFF26 => {
                 if (val & 0x80) == 0 && self.apu.sound_enabled {
+                    // Zeroing NR10-NR51 reloads each length counter from the
+                    // zeroed NRx1: cleared on CGB, kept on DMG (Pan Docs).
                     let len1 = self.apu.channel1.length_counter;
                     let len2 = self.apu.channel2.length_counter;
                     let len3 = self.apu.channel3.length_counter;
@@ -700,7 +754,12 @@ impl Gb {
                     self.apu.tick_phase = self.scheduler.cycles % t;
                     let t = self.gb_apu_tick();
                     self.apu.noise_phase = self.scheduler.cycles % (2 * t);
+                    // Pan Docs, Power Control: power-on resets the wave sample
+                    // buffer; CH3 emits it through its trigger's startup delay,
+                    // visible in PCM34 (SameSuite channel_3_*).
                     self.apu.channel3.wave_ram_sample_buffer = 0;
+                    // SameSuite div_write_trigger_10: starting the APU while
+                    // the DIV-APU tap bit is set skips the first DIV-APU event.
                     let tap = 12 + self.scheduler.speed() as isize;
                     self.apu.div_skip = (((self.timer.tdiv + APU_POWERON_TAP_LEAD as u16) >> tap) & 1) != 0;
                     self.apu.first_half_of_length_period = self.apu.div_skip;
