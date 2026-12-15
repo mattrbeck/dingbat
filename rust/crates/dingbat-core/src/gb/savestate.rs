@@ -108,6 +108,8 @@ impl GbTimer {
         self.bit_for_tima = r.read_i32()? as u32;
         self.previous_bit = r.read_bool()?;
         self.countdown = r.read_i32()? as isize;
+        // Not carried before rev 10; none is right for any state not written
+        // within 2 M-cycles of a leaf switch.
         self.hold_t = if rev >= 10 { r.read_i32()? as isize } else { 0 };
         check_range(self.hold_t, -1, 64, "timer.hold_t")?;
         Ok(())
@@ -650,7 +652,11 @@ impl Gb {
     }
 }
 
-/// A rev <= 8 state's sweep unit.
+/// A rev <= 8 state's sweep unit. Those revisions computed each clock's value
+/// on the spot (Pan Docs), so the operand the next clock adds is the shadow
+/// shifted by NR10's step, a result. Their deadlines meant other things;
+/// anything in flight lasts a few M-cycles past the frame boundary a state is
+/// written on, and is dropped.
 pub fn ch1_sweep_from_rev8(ch: &mut GbChannel1) {
     ch.sweep_check_at = GB_NO_STEP;
     ch.sweep_stop_at = GB_NO_STEP;
