@@ -1,4 +1,29 @@
-//! Port of `src/dingbat/gba/contention.nim`.
+//! Renderer contention. During active display the renderer reads palette
+//! RAM, VRAM and OAM on fixed dots of the line; a CPU or DMA access landing on
+//! one waits until it lets go. Measured on an AGB SP with
+//! tests/roms/payloads/contmap.s (one access at every dot of a line, per
+//! memory, BG mode, layer set, fine scroll, blend and OBJ arrangement; cells in
+//! tools/hwlink/r0-agb.json "contmap"); c2seq.s and c2code.s cover access
+//! sequences and code run from VRAM. Dots are this core's (0 = VCOUNT changes;
+//! the H-blank flag rises at 1007):
+//!
+//! - palette RAM: one read a pixel at 46 + 4x (x = 0..239), a second at
+//!   48 + 4x under alpha blending; none in mode 3, in mode 5 only right of its
+//!   160-pixel bitmap
+//! - text BG n: per 8-pixel block from base = 31 + 32b + n - 4*(HOFS & 7): the
+//!   map entry at base, tiles at base+4 and +20 (4bpp) or +4, +12, +20, +28
+//!   (8bpp)
+//! - affine BG2: 33 + 4n and 34 + 4n (n = 0..242), then 1005; affine BG3:
+//!   31 + 4n and 32 + 4n (n = 0..243); bitmap BG2: 34 + 4n (n = 0..242), modes
+//!   3-5 alike
+//! - OBJ layer: OAM and OBJ VRAM by the OAM scan (below); it keeps going under
+//!   forced blank
+//!
+//! BG VRAM, OBJ VRAM, palette RAM and OAM are held independently: the OBJ layer
+//! never delays a BG VRAM access and the reverse. A 16-bit memory serves a word
+//! as two halfwords, each waiting on its own dot (a VRAM word measured; palette
+//! RAM's assumed alike); OAM, 32 bits wide, serves a word in one access. Code
+//! fetched from these memories waits like data, a branch's refill included.
 
 // Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
 // instructions retired (measured 2026-12-10), so they stay as tuned.
@@ -45,6 +70,10 @@ pub fn cont_next_free(m: &ContMap, t: isize) -> isize {
     ((i << 5) + w.trailing_zeros() as usize) as isize
 }
 
+/// A fine scroll starts the fetch 4 dots a pixel earlier. Blocks run while
+/// their map read is due by 1003 (BG0's frame); a block's tile reads happen
+/// only if its map read is due by 999. So fine scroll 0-4 fetches 31 blocks, 5
+/// the 32nd's map entry alone, 6 and 7 all of it (contmap; BG1 and 8bpp alike).
 pub fn cont_text_bg(m: &mut ContMap, n: isize, bpp8: bool, hofs: isize) {
     const TEXT_LAST_MAP: isize = 1003;
     const TEXT_LAST_TILES: isize = 999;
@@ -135,6 +164,8 @@ impl Gba {
         k
     }
 
+    /// Alpha blending with a second target reads a second palette entry a
+    /// pixel (contmap; none with the effect off).
     #[inline]
     pub fn cont_pram_key_now(&self) -> u32 {
         let bld = self.ppu.bldcnt.0;
@@ -164,6 +195,21 @@ impl Gba {
 }
 
 // ---- the OBJ layer ----
+//
+// During line L the OBJ layer fetches line L+1 (lines 227 and 0-158), from dot
+// 40 to 1272 (the next line's 40), or 1000 with H-Blank Interval Free; nothing
+// it would do after that happens (contmap):
+// - OAM scan: entry i's first word (attr0/1) at an even dot, 2 dots an entry,
+//   from 40; an entry not on the line costs just that.
+// - A sprite found at dot p: attr2 at W = p + 2. Regular: VRAM from W + 2, a
+//   read every 2 dots, width/2 reads. Affine: the four parameters at W+2..W+8,
+//   VRAM from W + 12, a read every 2 dots, one per drawn pixel.
+// - Look-ahead: the next entry's first word is read as the sprite starts
+//   (regular: its first VRAM read; affine: W + 10), then the scan waits for the
+//   sprite's last VRAM read, L. If that entry is on the line its attr2 is read
+//   at L and its VRAM starts at L + 2 (sprites back to back); if not, the scan
+//   resumes with the entry after it at L.
+// The scan reads live OAM; the renderer draws from its own latched view.
 
 pub const OBJ_SCAN_START: isize = 40;
 
@@ -187,6 +233,8 @@ impl Gba {
         cont_clear(&mut self.ppu.cont_objv);
         cont_clear(&mut self.ppu.cont_oam);
         self.ppu.cont_obj_key = key;
+        // Forced blank stops the BG layers and palette reads, not the OBJ
+        // layer (contmap, DISPCNT 0x1F80)
         if !bit(self.ppu.dispcnt.0, 12) {
             return;
         }
@@ -246,6 +294,8 @@ impl Gba {
                 }
                 oam_at!(look);
                 if cont_obj_on_line_oam(&self.ppu.oam[..], e + 1, target) {
+                    // its attr2 is read at `last` even when the limit cut this
+                    // sprite short (OAM at 1002 with H-blank free), then nothing
                     if last >= limit {
                         if last < limit + 4 {
                             cont_set(&mut self.ppu.cont_oam, last);
