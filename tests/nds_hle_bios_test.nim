@@ -589,6 +589,7 @@ proc div_random_cases() =
       var d = base_case("Sqrt(" & h(x) & ")", arm9, 0x0D)
       d.regs[0] = x
       d.expect_regs = @[(0, uint32(floor(sqrt(float(x)))))]
+      d.ignore = {1, 3}     # scratch registers
       run(d)
     # A zero denominator: the console only comes back for |numerator| <= 1
     for a in vals([0'i32, 1, -1]):
@@ -605,6 +606,7 @@ proc sqrt_cases() =
       var c = base_case("Sqrt(" & h(x) & ")", arm9, 0x0D)
       c.regs[0] = x
       c.expect_regs = @[(0, uint32(floor(sqrt(float(x)))))]
+      c.ignore = {1, 3}     # scratch registers
       run(c)
 
 proc copy_cases() =

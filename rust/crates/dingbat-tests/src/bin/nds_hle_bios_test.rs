@@ -972,6 +972,7 @@ fn div_random_cases() {
             let mut d = base_case(&format!("Sqrt({})", h(x)), arm9, 0x0D);
             d.regs[0] = x;
             d.expect_regs = vec![(0, (x as f64).sqrt().floor() as u32)];
+            d.ignore = (1 << 1) | (1 << 3); // scratch registers
             run(&d);
         }
         // A zero denominator: the console only comes back for |numerator| <= 1
@@ -1008,6 +1009,7 @@ fn sqrt_cases() {
             let mut c = base_case(&format!("Sqrt({})", h(x)), arm9, 0x0D);
             c.regs[0] = x;
             c.expect_regs = vec![(0, (x as f64).sqrt().floor() as u32)];
+            c.ignore = (1 << 1) | (1 << 3); // scratch registers
             run(&c);
         }
     }

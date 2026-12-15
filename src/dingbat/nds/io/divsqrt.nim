@@ -70,8 +70,8 @@ proc compute_div(d: DivSqrt) =
       d.quot = n div m
       d.rem = n mod m
 
-proc isqrt(v: uint64): uint32 =
-  ## floor(sqrt(v)), bit by bit.
+proc isqrt*(v: uint64): uint32 =
+  ## floor(sqrt(v)), bit by bit. Also the Sqrt SWI's (hle_bios.nim).
   var rem = v
   var root = 0'u64
   var bit = 1'u64 shl 62

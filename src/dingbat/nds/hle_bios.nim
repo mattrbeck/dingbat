@@ -14,13 +14,10 @@
 ##   guest-code ones it returns false and the SWI enters the image's
 ##   dispatcher like it would on the console.
 ##
-## GBATEK ("BIOS Functions", the NDS7/NDS9 columns) is the spec; the
-## algorithms shared with the GBA follow the GBA core's HLE (gba/hle_bios.nim),
-## copied without its AGB cycle models since DS timing is a placeholder.
-## Nothing here is taken from a BIOS dump: the GetSine/Pitch/VolumeTable
-## values are generated from the formulas below, and
-## tests/nds_hle_bios_test.nim runs every pure SWI against the real BIOS on
-## the same inputs.
+## GBATEK ("BIOS Functions", the NDS7/NDS9 columns) is the spec. SWI times
+## are placeholders. The GetSine/Pitch/VolumeTable values are generated from
+## the formulas below, and tests/nds_hle_bios_test.nim runs every pure SWI
+## against the real BIOS on the same inputs.
 ##
 ## Generic over the CPU's bus like arm/cpu.nim: `armv5(B)` selects the ARM9
 ## table; memory goes through the read/write mixins.
@@ -28,6 +25,7 @@
 import std/math
 import arm/cpu
 import hle_bios_image
+from io/divsqrt import isqrt
 import quirky
 
 export hle_bios_image
@@ -96,8 +94,8 @@ const VOLUME_TABLE = block:
 proc bios_src_ok(src, length: uint32): bool {.inline.} =
   ## The ARM7 BIOS's check before a copy or decompression reads memory
   ## (GBATEK "BIOS Memory Copy": it silently does nothing when the source
-  ## start or end reaches into the BIOS area); the GBA BIOS's test. The
-  ## ARM9 BIOS has no such check.
+  ## start or end reaches into the BIOS area). The ARM9 BIOS has no such
+  ## check.
   if length == 0: return false
   if (src and 0x0E000000'u32) == 0: return false
   ((src + (length and 0x01FFFFFF'u32)) and 0x0E000000'u32) != 0
@@ -124,26 +122,9 @@ proc hle_div[B](cpu: ArmCpu[B]) =
     cpu.r[3] = uint32(abs(q) and 0xFFFFFFFF)
 
 proc hle_sqrt[B](cpu: ArmCpu[B]) =
-  ## Sqrt (0Dh), the GBA BIOS's routine (gba/hle_bios.nim SWI 08h) and the
-  ## same scratch left in r1/r3: Newton from the power of two at or above
-  ## sqrt(x), x_next = (x_n + x / x_n) / 2, stopping at the first step that
-  ## fails to decrease. r0 = the root, r1 = the rejected average, r3 = the
-  ## last quotient (x = 0 runs a second pass whose 0/0 gives quotient 1).
-  let x = cpu.r[0]
-  var estimate = 1'u32
-  var scaled = x
-  while scaled > estimate:
-    scaled = scaled shr 1
-    estimate = estimate shl 1
-  var root, quotient: uint32
-  while true:
-    root = estimate
-    quotient = if estimate == 0: 1'u32 else: x div estimate
-    estimate = uint32((uint64(estimate) + uint64(quotient)) shr 1)
-    if estimate >= root: break
-  cpu.r[0] = root
-  cpu.r[1] = estimate
-  cpu.r[3] = quotient
+  ## Sqrt (0Dh): r0 = floor(sqrt(r0)), by the maths unit's root. r1 and r3,
+  ## scratch on the console, are left alone.
+  cpu.r[0] = isqrt(cpu.r[0])
 
 proc hle_cpu_set[B](cpu: ArmCpu[B]) =
   ## CpuSet (0Bh): r2 bits 0-20 count, 24 fill, 26 32-bit units. The word

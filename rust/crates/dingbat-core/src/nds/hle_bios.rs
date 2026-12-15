@@ -5,6 +5,7 @@
 //! alone otherwise (see arm/cpu.rs).
 
 use crate::nds::cpu::*;
+use crate::nds::divsqrt::isqrt;
 use crate::nds::*;
 
 pub use crate::nds::hle_bios_image::*;
@@ -159,27 +160,9 @@ impl ArmCpu {
     }
 
     pub fn hle_sqrt(&mut self) {
-        // Sqrt (0Dh), the GBA BIOS's routine and the same scratch left in r1/r3.
-        let x = self.r[0];
-        let mut estimate = 1u32;
-        let mut scaled = x;
-        while scaled > estimate {
-            scaled >>= 1;
-            estimate <<= 1;
-        }
-        let mut root: u32;
-        let mut quotient: u32;
-        loop {
-            root = estimate;
-            quotient = x.checked_div(estimate).unwrap_or(1);
-            estimate = (((estimate as u64) + (quotient as u64)) >> 1) as u32;
-            if estimate >= root {
-                break;
-            }
-        }
-        self.r[0] = root;
-        self.r[1] = estimate;
-        self.r[3] = quotient;
+        // Sqrt (0Dh): r0 = floor(sqrt(r0)), by the maths unit's root. r1 and
+        // r3, scratch on the console, are left alone.
+        self.r[0] = isqrt(self.r[0] as u64);
     }
 }
 

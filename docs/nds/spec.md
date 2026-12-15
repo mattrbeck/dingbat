@@ -277,10 +277,9 @@ beyond GBATEK:
   722, which read 126.
 - Register residues the HLE reproduces: CpuSet (word form) and CpuFastSet
   advance r0/r1, CpuFastSet's r3 shows its "first N bytes" burst bug,
-  Sqrt leaves its Newton scratch in r1/r3, GetCRC16/BitUnPack/LZ77/RL/
-  Diff advance their pointers, the callback forms return the close pointer
-  in r1. BIOS-internal addresses left in r3 (and ARM7 RL's r0) are not
-  reproduced.
+  GetCRC16/BitUnPack/LZ77/RL/Diff advance their pointers, the callback forms return the close pointer
+  in r1. BIOS-internal addresses left in r3 (and ARM7 RL's r0) and
+  Sqrt's scratch in r1/r3 are not reproduced.
 
 ## Commercial game status
 
