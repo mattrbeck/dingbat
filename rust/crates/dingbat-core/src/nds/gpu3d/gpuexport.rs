@@ -1,4 +1,14 @@
 //! Port of src/dingbat/nds/gpu3d/gpuexport.nim.
+//!
+//! The 3D scene for a host-GPU renderer (docs/nds/gpu3d.md; web/nds/gpu3d.js
+//! reads it); display only, nothing here is machine state. Words (LE u32):
+//! 0 magic "G3D1", 1 polygon count, 2 vertex count, 3 DISP3DCNT, 4 swap
+//! parameter, 5 bit 0 positions exact, 6 scene generation, 7 texture
+//! generation, 8..47 render registers 0x4000320-0x40003BF. Then per polygon in
+//! drawing order: attr, TEXIMAGE_PARAM, PLTT_BASE, first | count << 16 |
+//! translucent << 24 | left chain forward << 25. Then per vertex: x, y
+//! (1/HD_SUB dots), Z-buffer depth, w, r | g << 8 | b << 16 (5-bit), s, t
+//! (12.4), 0.
 
 use crate::nds::geometry::HD_SUB;
 use crate::nds::*;
@@ -32,6 +42,7 @@ pub fn export_scene(
     dst[6] = gen_;
     dst[7] = tex_ver;
     dst[8..48].copy_from_slice(regs);
+    // the rasteriser's order (render.rs `prepare`)
     let key = |i: usize| -> i64 {
         ((polys[i].ymax as i64 + 0x400) << 40) | ((polys[i].ymin as i64 + 0x400) << 20) | i as i64
     };
@@ -84,6 +95,9 @@ pub fn export_scene(
     }
 }
 
+/// The texture (512 KB) and palette (96 KB) slots as the renderer reads them
+/// (render.rs `page_ptr`): each 16 KB page from its bank, the OR of several,
+/// or zeros.
 pub fn slot_images(vram: &Vram, tex: &mut Vec<u8>, pal: &mut Vec<u8>) {
     tex.resize(TEX_IMAGE_SIZE, 0);
     pal.resize(PAL_IMAGE_SIZE, 0);
