@@ -36,6 +36,9 @@ static id<MTLRenderCommandEncoder> enc;
 static MTLRenderPassDescriptor* rpd;
 static int frame_w, frame_h;
 static bool in_frame;
+// ImGui images replaced since the last present: this frame's draw list may
+// still name them, so they live until its command buffer has them.
+static NSMutableArray<id<MTLTexture>>* ui_retired;
 
 static id<MTLTexture> new_texture(MTLPixelFormat fmt, int w, int h) {
   MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:fmt
@@ -333,6 +336,7 @@ extern "C" uint64_t dbmtl_present(void) {
   dispatch_semaphore_t s = inflight;
   [cmd addCompletedHandler:^(id<MTLCommandBuffer> _) { dispatch_semaphore_signal(s); }];
   [cmd commit];
+  [ui_retired removeAllObjects];
   cmd = nil; drawable = nil; target = nil;
   rpd.colorAttachments[0].texture = nil;
   in_frame = false;
@@ -365,8 +369,11 @@ extern "C" void dbmtl_ui_nearest(const ImDrawList*, const ImDrawCmd*) {
 
 extern "C" uint64_t dbmtl_ui_texture(uint64_t old, const void* px, int w, int h,
                                      int bgr555) {
-  // A fresh texture each time (see the top); `old`'s reference is dropped.
-  if (old) CFRelease((CFTypeRef)(uintptr_t)old);
+  // A fresh texture each time (see the top); `old` goes at the next present.
+  if (old) {
+    if (!ui_retired) ui_retired = [NSMutableArray array];
+    [ui_retired addObject:(__bridge_transfer id<MTLTexture>)(void*)(uintptr_t)old];
+  }
   id<MTLTexture> t;
   if (bgr555) {
     // ImGui's shader samples RGBA8: the 555 words expanded here
