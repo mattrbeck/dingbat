@@ -60,6 +60,7 @@ jobs:
     env:
       DINGBAT_ROM_CACHE: ${{ github.workspace }}/rom-cache
       DINGBAT_SINGLESTEP_CACHE: ${{ github.workspace }}/rom-cache/singlestep
+      DINGBAT_NDS_ROMS: ${{ github.workspace }}/nds-roms
     steps:
       - uses: actions/checkout@v4
       - name: Rust
@@ -84,6 +85,14 @@ jobs:
         with:
           path: ${{ github.workspace }}/rom-cache
           key: ${{ steps.romkey.outputs.key }}
+      - name: Restore the DS test ROMs
+        # test.yml's nds-roms cache, the newest whatever its key, for the DS
+        # tests `unit --extra` runs. A miss skips their ROM cases.
+        uses: actions/cache/restore@v4
+        with:
+          path: nds-roms
+          key: nds-roms-${{ github.sha }}
+          restore-keys: nds-roms-
       - name: Cache the online-link library
         # test.yml's test job's cache (same runner image).
         id: webrtc-cache
@@ -108,9 +117,9 @@ jobs:
       - name: iOS API, a panic faults the core
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: rust/tools/ci.sh ios
-      - name: Test binaries (test.yml's, Rust twins)
+      - name: Test binaries (test.yml's twins, the Rust-only ones, and the twins test.yml does not run)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: rust/tools/ci.sh unit
+        run: rust/tools/ci.sh unit --extra
       - name: Link acceptance on the Rust harness
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: rust/tools/ci.sh link

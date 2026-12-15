@@ -8,7 +8,8 @@
 #   ios        dingbat-ios's: a panic faults the core; the save writer and
 #              the state seal (built to unwind, as the app's library is)
 #   unit       the Rust twins of test.yml's test binaries, in test.yml's order,
-#              then the rewind ring on a worker and thread_move_test
+#              then the Rust-only ones; --extra adds the twins of the Nim
+#              tests test.yml does not run (the DS ones read $DINGBAT_NDS_ROMS)
 #   link       test.yml's link acceptance steps on the Rust harness
 #   signaling  the signaling server as deployed: its unit tests, the
 #              `signaling` profile built static for x86_64 Linux (musl; a
@@ -24,7 +25,7 @@
 #   rom-cache-key   test.yml's ROM cache key, which rust.yml shares
 #
 # Env: DINGBAT_ROM_CACHE and DINGBAT_SINGLESTEP_CACHE as test.yml (suite,
-# parity, refs), DINGBAT_NDS_ROMS (parity, refs).
+# parity, refs), DINGBAT_NDS_ROMS (unit --extra, parity, refs).
 # DINGBAT_RUST_BUILDS: cargo/nim builds at once (CI: the core count; a desk:
 # 1, one after another). Cargo's own CARGO_BUILD_JOBS still caps each build.
 set -uo pipefail
@@ -82,8 +83,8 @@ dingbat_cyclelaws_test           suite/cyclelaws_test
 dingbat_swihalt_test             suite/swihalt_test
 dingbat_irqburst_test            suite/irqburst_test
 "
-# Twins whose Nim originals test.yml does not run (nimble tasks): a desk's
-# `unit --extra`. No ROMs beyond tests/roms; the DS ones skip what is not in
+# Twins whose Nim originals test.yml does not run (nimble tasks): `unit
+# --extra`. No ROMs beyond tests/roms; the DS ones skip what is not in
 # $DINGBAT_NDS_ROMS.
 EXTRA_TESTS="
 mbc7_test sgb_test gb_printer_test cheats_test cheats_integration_test timestretch_test
@@ -235,12 +236,20 @@ cmd_unit() {
   # worker, which rewind_test above runs inline.
   run_step "rewind_test, the ring on a worker" env DINGBAT_REWIND_THREAD=1 "$T/suite/rewind_test"
   run_step "thread_move_test" "$T/suite/thread_move_test"
+  # Nor these: every range-checked state field refused by name, and the
+  # fast paths (idle-loop skipping, the flat ROM map) against the slow ones.
+  run_step "state_fields_test" "$T/suite/state_fields_test"
+  run_step "fastpath_test" "$T/suite/fastpath_test"
   if [ "${1:-}" = --extra ]; then
     # From a directory of their own: some write pictures to the current one.
     mkdir -p "$scratch/extra"
     ln -sfn "$root/tests" "$scratch/extra/tests"
     cd "$scratch/extra" || return 1
     for nim in $EXTRA_TESTS; do run_step "$nim" "$T/suite/$nim"; done
+    # These two take ROMs: copies, so nothing is written beside tests/roms'.
+    cp "$root/tests/roms/inputrec.gba" "$root/tests/roms/gblinktest.gb" .
+    run_step "rewind_codec_test" "$T/suite/rewind_codec_test" inputrec.gba 120
+    run_step "gb_rollback_test" "$T/suite/gb_rollback_test" gblinktest.gb gblinktest.gb 600
   fi
   report
 }

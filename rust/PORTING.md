@@ -289,7 +289,7 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
     rust/tools/ci.sh build      # tests job
     rust/tools/ci.sh core
     rust/tools/ci.sh ios
-    rust/tools/ci.sh unit       # --extra: the twins test.yml does not run
+    rust/tools/ci.sh unit --extra   # DINGBAT_NDS_ROMS
     rust/tools/ci.sh link
     rust/tools/ci.sh suite      # DINGBAT_ROM_CACHE, DINGBAT_SINGLESTEP_CACHE
     rust/tools/ci.sh signaling  # signaling job
@@ -303,8 +303,10 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
 - **tests**: one core build per feature set (main, `cpu_testbus`,
   `gb_dot_counter`, the unit-test build, the iOS API's test build, which
   unwinds, the wasm type-check), the iOS API's panic test, the Rust twins
-  of test.yml's test steps, and the ROM suites on the Rust runner and
-  harness. Every `tests/results*.md` must come out as committed (bar the
+  of test.yml's test steps, the Rust-only tests, the twins of the Nim tests
+  test.yml does not run (with test.yml's DS ROMs), and the ROM suites on
+  the Rust runner and harness. Every `tests/results*.md` must come out as
+  committed (bar the
   `*Generated:` line). A test step added to test.yml needs its twin in
   ci.sh's `UNIT_TESTS`; `unit` warns when one is missing.
 - **signaling** (with tests): the signaling server as deployed, static for
