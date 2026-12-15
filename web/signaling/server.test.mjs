@@ -855,6 +855,16 @@ async function run() {
     a.close(); b.close();
   });
 
+  // A JSON null is a message without a type, not a crash.
+  console.log('JSON null before pairing:');
+  await withServer(PORT2, {}, async (port) => {
+    const c = await wsConnect(port);
+    c.sendRaw('null');
+    const m = await c.next();
+    assert(m.t === 'error' && /expected rendezvous/.test(m.msg), 'null is "expected rendezvous"');
+    assert(/Connect via WebSocket/.test(await httpGet(port)), 'and the server still answers');
+  });
+
   // A socket that resets right behind a message the server answers makes
   // that answer fail to send; the socket must still give back its per-IP slot.
   console.log('a failed send frees the per-IP slot:');

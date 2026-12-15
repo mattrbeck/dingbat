@@ -441,7 +441,7 @@ function attach(ws) {
     } catch {
       return fail(ws, 'not JSON');
     }
-    if (msg.t === 'rendezvous') {
+    if (msg?.t === 'rendezvous') {
       // Per-IP rendezvous rate limit (counted before any validation): codes
       // are short and user-chosen, so an attacker sweeping the code space —
       // or racing a legitimate guest for the peer slot — needs many quick
