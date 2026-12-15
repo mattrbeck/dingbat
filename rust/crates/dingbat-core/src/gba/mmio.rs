@@ -111,14 +111,26 @@ impl Gba {
                 self.write_waitcnt(w);
             }
             0x300 => {
-                // Bit 0 is set-only: a write of 0 leaves it set.
+                // Bit 0 is set-only: a write of 0 leaves it set. nba-emu hw-test's
+                // haltcnt ROM writes a zero halfword here through CpuSet and expects
+                // to read 1; GBATEK says the same of the DS's POSTFLG.
                 self.mmio.postflg |= value & 1;
             }
             0x301 => {
                 // HALTCNT answers only to BIOS code (by r15, the newest fetch)
+                // (AGB SP, payloads/haltprobe.s: a `strb` from IWRAM does not
+                // halt; docs/dev/playtest-bugs.md §18). The HLE SWI 2 halts
+                // directly. The fetch address counts, not which memory answered:
+                // under MEMCNT's swap a `strb` with r15 01FFFFF8 halts and one
+                // with r15 02000000 does not (AGB SP, payloads/haltswap.s). The
+                // BIOS's read protection goes by memory instead (swap_privileged).
                 if self.cpu.r[15] >= 0x02000000u32 {
                     return;
                 }
+                // Entering the halt stalls the CPU HALT_ENTRY_STALL cycles, and an
+                // interrupt already recognised by the write is taken at the boundary
+                // after them, with no halt and no wake instruction (alyosha
+                // irq/halt_pc_2..4).
                 let seen = self.cpu.irq_line() && !bit(value, 7);
                 self.add_cycles(HALT_ENTRY_STALL);
                 if seen {
