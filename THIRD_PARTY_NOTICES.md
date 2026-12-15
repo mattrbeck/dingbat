@@ -14,39 +14,29 @@ licence asks to be kept.
 | bitflags, libc crates (desktop: libc on macOS and Linux, bitflags on Linux) | MIT | The Rust Project Developers |
 | errno crate (desktop: Linux) | MIT | Chris Wong |
 | rustix crate (desktop: Linux) | MIT | the rustix contributors |
-| Nim compiler runtime and standard library (Nim desktop app and web) | MIT | Andreas Rumpf and the Nim contributors |
-| zippy (zlib/deflate in Nim; its deflate encoder ported to Rust in `rust/crates/dingbat-core/src/common/zippy/`) | MIT | Ryan Oldenburg |
+| zippy's deflate encoder (ported to Rust in `rust/crates/dingbat-core/src/common/zippy/`) | MIT | Ryan Oldenburg |
 | Snappy's match finder (reaches us through zippy; Rust port in `rust/crates/dingbat-core/src/common/zippy/snappy.rs`) | BSD-3-Clause | Google Inc. |
-| zlib's inflate (desktop and web; `src/dingbat/vendor/zlib/`, unmodified from 1.3.2) | zlib | Jean-loup Gailly and Mark Adler |
 | Emscripten runtime, emmalloc (web only) | MIT / NCSA | Emscripten authors |
 | musl libc (web only) | MIT | Rich Felker, et al. |
 | libc++, libc++abi, compiler-rt (web only) | Apache-2.0 with LLVM exception | LLVM Project |
 
 ## Compiled into the desktop app only
 
-The Rust desktop app (`rust/crates/dingbat-desktop`) and the Nim one it
-replaces share SDL 3 and Dear ImGui.
-
 | Component | Licence | Copyright |
 |---|---|---|
 | SDL 3 (static in the release builds) | zlib | Sam Lantinga |
-| cimgui, Dear ImGui and its SDL 3/OpenGL3 backends (Rust: `rust/vendor/cimgui/`, unmodified from imguin 1.92.4.0) | MIT | Stephan Dilly; Omar Cornut |
+| cimgui, Dear ImGui and its SDL 3/OpenGL3 backends (`rust/vendor/cimgui/`, unmodified from imguin 1.92.4.0) | MIT | Stephan Dilly; Omar Cornut |
 | stb_truetype, stb_rect_pack, stb_textedit (inside Dear ImGui) | MIT / public domain | Sean Barrett |
 | Dear ImGui's Metal backend (macOS; `rust/crates/dingbat-desktop/native/vendor/`, unmodified from v1.92.4-docking, which imguin does not ship) | MIT | Omar Cornut |
-| sdl3-sys crate (Rust) | zlib | Maia S Ravn |
-| serde_json, serde, itoa, zmij crates (Rust) | MIT | Erick Tryzelaar and David Tolnay |
-| memchr crate (Rust) | MIT | Andrew Gallant |
-| getrandom crate (Rust) | MIT | The rust-random Project Developers; The Rust Project Developers |
-| cfg-if, socket2 crates (Rust) | MIT | Alex Crichton |
-| linux-raw-sys crate (Rust, Linux) | MIT | Dan Gohman |
-| windows-sys, windows-link crates (Rust, Windows) | MIT | Microsoft Corporation |
+| sdl3-sys crate | zlib | Maia S Ravn |
+| serde_json, serde, itoa, zmij crates | MIT | Erick Tryzelaar and David Tolnay |
+| memchr crate | MIT | Andrew Gallant |
+| getrandom crate | MIT | The rust-random Project Developers; The Rust Project Developers |
+| cfg-if, socket2 crates | MIT | Alex Crichton |
+| linux-raw-sys crate (Linux) | MIT | Dan Gohman |
+| windows-sys, windows-link crates (Windows) | MIT | Microsoft Corporation |
 | MinGW-w64 runtime and winpthreads (Windows, static) | MIT and public domain | the mingw-w64 project |
 | libstdc++, libgcc (Windows, static) | GPL-3.0 with the GCC Runtime Library Exception | Free Software Foundation |
-| imguin (Nim) | MIT | the imguin authors |
-| nim-lang/sdl3 bindings (Nim) | MIT | the nim-lang/sdl3 contributors |
-| glad OpenGL loader (Nim) | public domain / CC0 | David Herberth |
-| NimYAML (Nim) | MIT | Felix Krause |
-| stb_image, stb_image_write (Nim) | public domain / MIT | Sean Barrett |
 
 ## Compiled into the iOS and desktop builds
 
@@ -69,14 +59,12 @@ https://github.com/paullouisageneau/libjuice.
 
 ## Code derived from other projects
 
-- **Booth multiplier carry model** (`src/dingbat/gba/arm/arm.nim`,
-  `rust/crates/dingbat-core/src/gba/arm/arm.rs`): a port of
+- **Booth multiplier carry model** (`rust/crates/dingbat-core/src/gba/arm/arm.rs`): a port of
   zaydlang/multiplication-algorithm, zlib licence, Copyright (c) 2024
   zaydlang. The full zlib notice is kept in the source file as the licence
   requires.
-- **GBA colour-correction model** (`src/dingbat.nim`, `src/dingbat_wasm.nim`,
-  `src/dingbat_ios.nim`, `rust/crates/dingbat-em/src/dingbat_wasm.rs`,
-  `rust/crates/dingbat-ios/src/api.rs`, `src/dingbat/frontend/present_shader.nim`,
+- **GBA colour-correction model** (`rust/crates/dingbat-em/src/dingbat_wasm.rs`,
+  `rust/crates/dingbat-ios/src/api.rs`, `rust/crates/dingbat-desktop/src/present_shader.rs`,
   `web/glpresent.js`, `ios/Dingbat/Sources/PresentShader.swift`): the gamma
   and mixing constants
   of the ares emulator's GBA colour model. ISC licence, Copyright (c)
@@ -94,11 +82,10 @@ https://github.com/paullouisageneau/libjuice.
 - **GBC colour-correction model**: Pokefan531's "GBC-Color" constants,
   published in the public domain.
 - **xBR filter** (`web/glpresent.js`,
-  `src/dingbat/frontend/present_shader.nim`,
+  `rust/crates/dingbat-desktop/src/present_shader.rs`,
   `ios/Dingbat/Sources/PresentShader.swift`): the edge rule of Hyllian's
   xBR level 2, written anew. MIT licence, Copyright (C) 2011-2016 Hyllian.
-- **Game Boy Camera sensor model** (`src/dingbat/gb/mbc/camera.nim`,
-  `rust/crates/dingbat-core/src/gb/mbc/camera.rs`):
+- **Game Boy Camera sensor model** (`rust/crates/dingbat-core/src/gb/mbc/camera.rs`):
   follows the sample code in Pan Docs' Game Boy Camera chapter (CC0), by
   Antonio Niño Díaz.
 

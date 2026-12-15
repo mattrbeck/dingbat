@@ -162,8 +162,6 @@ targets:
         # for it. libwebrtcdc.a is lib/'s (ios/build-webrtc.sh).
         LIBRARY_SEARCH_PATHS: "$(PROJECT_DIR)/lib/$(PLATFORM_NAME)"
         OTHER_LDFLAGS: "$(PROJECT_DIR)/lib-rust/$(PLATFORM_NAME)/libdingbat.a -lwebrtcdc -lc++ -lcompression -liconv"
-        # The header's Rust-only functions (Swift's #if sees it too).
-        OTHER_SWIFT_FLAGS: "$(inherited) -D DINGBAT_RUST_CORE -Xcc -DDINGBAT_RUST_CORE"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
