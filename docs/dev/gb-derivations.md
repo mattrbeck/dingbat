@@ -3,9 +3,8 @@
 One entry per hardware behaviour dingbat models that is not obvious from the
 code. Each entry is the claim, the evidence that pins it, and the constant or
 site that carries it. An entry's "Default" line gives the constants'
-values, `knob!` in `rust/crates/dingbat-core/src/{gb,gba}/*.rs`; the sweep
-tables behind them live at the same constants in the Nim twin
-(`src/dingbat/{gb,gba}/*.nim`). Scores are in `tests/results*.md`; what is
+values, `knob!` in `rust/crates/dingbat-core/src/{gb,gba}/*.rs`; the brackets
+behind them are noted at the same constants. Scores are in `tests/results*.md`; what is
 still red and why is in `docs/dev/gb-failure-triage.md`.
 
 Test-ROM names are evidence: `gambatte x/y` is a test of the gambatte suite,
@@ -1386,7 +1385,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Default: `STAT_LYC_LY_LEAD_DOTS = 2`, `STAT_LYC_LY_LEAD_DS = 0`,
   `STAT_M1_LEAD = 1`, `VBLANK_IRQ_LEAD = 1` (`knobs.rs`),
   `STAT_M2_LY0_LEAD = 1` (`ppu.rs`), `LYC_STEPPED_VBLANK_SHUT = 1`
-  (`gb.rs`); `fifo_lyc_ly_lead` (`fifo_ppu.rs`). Below, S names the dot
+  (`knobs.rs`); `fifo_lyc_ly_lead` (`fifo_ppu.rs`). Below, S names the dot
   the comparator's LY steps on (the line end less the lead: 454 at single
   speed, the boundary at double).
 - Claim: at single speed the LY the LY = LYC comparator sees moves to the
