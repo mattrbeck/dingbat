@@ -140,7 +140,11 @@ pub fn open_zip_archive(zip_path: &str) -> Result<ZipArchiveReader, String> {
             uncompressed_crc32: crc,
             compressed_size: compressed_size as usize,
             uncompressed_size: uncompressed_size as usize,
-            file_permissions: (external_attr >> 16) & 0o777,
+            // Archives not made on Unix (GitHub's) carry no mode.
+            file_permissions: match (external_attr >> 16) & 0o777 {
+                0 => 0o644,
+                mode => mode,
+            },
         });
     }
     Ok(ZipArchiveReader { data, records })
