@@ -1,42 +1,30 @@
 #!/bin/sh
-# Cross-compile dingbat for Windows inside the dingbat-win-cross container
-# (CI runs it on an Ubuntu runner set up the same way).
-# Output is a single self-contained dist/windows/dingbat.exe (SDL3 and the
-# C++ runtime are statically linked).
+# Cross-compile the desktop app (rust/crates/dingbat-desktop) for Windows
+# with mingw-w64, inside the dingbat-win-cross container or on an Ubuntu
+# runner set up the same way (build-artifacts.yml's windows job).
+# Output: dist/windows/dingbat.exe, self-contained (SDL 3 and the C++
+# runtime static; build.rs links the icon and version resource), with
+# LICENSE and THIRD_PARTY_NOTICES.md beside it.
+#
+# Needs: the x86_64-pc-windows-gnu Rust target, mingw-w64, pkg-config
+# finding SDL 3's mingw build (PKG_CONFIG_ALLOW_CROSS=1 and
+# PKG_CONFIG_LIBDIR or PKG_CONFIG_PATH at its lib/pkgconfig), and
+# deps/webrtc built with `.github/scripts/build-webrtc.sh deps/webrtc --mingw`.
 set -eu
 
-# CI's checkout is owned by another uid; git (which nimble shells out to)
-# refuses it without this
-git config --global --add safe.directory /src 2>/dev/null || true
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+target=x86_64-pc-windows-gnu
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER:-x86_64-w64-mingw32-gcc}"
+export PKG_CONFIG_ALLOW_CROSS=1
 
-# nimble resolves deps by querying git remotes (github.com and gitlab.com);
-# the resolve is idempotent, so retry it. CI's Windows job (no container)
-# installs them itself and sets DINGBAT_DEPS_INSTALLED.
-if [ "${DINGBAT_DEPS_INSTALLED:-}" != 1 ]; then
-  i=1
-  while :; do
-    nimble install --depsOnly -y && break
-    if [ "$i" -ge 3 ]; then
-      echo "nimble install --depsOnly failed after $i attempts" >&2
-      exit 1
-    fi
-    echo "nimble install --depsOnly failed (attempt $i), retrying in 15s..." >&2
-    sleep 15
-    i=$((i + 1))
-  done
-fi
+cd "$root/rust"
+cargo build --frozen --target "$target" --profile desktop -p dingbat-desktop \
+  --features online,static-sdl --bin dingbat
 
-mkdir -p dist/windows
-
-# Icon + version info resource, linked into the exe
-res=$(mktemp /tmp/dingbat_res.XXXXXX.o)
-x86_64-w64-mingw32-windres --include-dir=tools/docker/windows-cross \
-    tools/docker/windows-cross/dingbat.rc -O coff -o "$res"
-
-nim c -d:mingw -d:release --cpu:amd64 --passL:"$res" \
-    -o:dist/windows/dingbat.exe src/dingbat.nim
-rm -f "$res"
-x86_64-w64-mingw32-strip dist/windows/dingbat.exe
+mkdir -p "$root/dist/windows"
+cp "target/$target/desktop/dingbat.exe" "$root/dist/windows/dingbat.exe"
+x86_64-w64-mingw32-strip "$root/dist/windows/dingbat.exe"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$root/dist/windows/"
 
 echo "Built:"
-ls -l dist/windows
+ls -l "$root/dist/windows"

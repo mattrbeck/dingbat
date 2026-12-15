@@ -23,6 +23,8 @@ version.workspace = true
 #   opengl       the OpenGL 3.3 presenter on macOS too (Linux and Windows
 #                always draw with it): lets presenter_gl.rs and sys/gl.rs be
 #                compiled and checked on a Mac
+#   static-sdl   SDL 3 linked statically (its pkg-config file's --static
+#                libraries): the packaged builds
 #   gui_driver   -d:gui_driver (tests/desktop_gui_test.sh)
 #   test_harness -d:test_harness, as build-tests.sh builds the desktop tests
 [features]
@@ -33,13 +35,15 @@ gui = ["imgui", "sdl"]
 online = []
 opengl = ["gui"]
 gui_driver = ["gui"]
+static-sdl = ["sdl", "sdl3-sys/link-static"]
 test_harness = ["dingbat-core/test_harness"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
 dingbat-applepack = { path = "../dingbat-applepack" }
 # The Nim's `sdl3` package: the raw C API. Links the system SDL 3 found by
-# pkg-config (Homebrew's 3.4 on a Mac); never built from source here.
+# pkg-config (Homebrew's 3.4 on a Mac; the packaged builds' static one, built
+# by .github/scripts/build-sdl3.sh); never built from source here.
 sdl3-sys = { version = "0.7", optional = true }
 # online_link.nim's std/json
 serde_json = "1"
