@@ -6,8 +6,8 @@ actually addresses; the web app imports and exports through the same rules.
 The synthesized firmware now has a complete wifi section, which was what made
 Pokemon SoulSilver's CONTINUE fail without a firmware dump.
 
-Code: `src/dingbat/nds/io/backup.nim` (chip + file rules), `io/cart.nim`
-(the slot's SPI and the one per-game override), `boot.nim` (`synth_firmware`),
+Code: `rust/crates/dingbat-core/src/nds/io/backup.rs` (chip + file rules), `io/cart.rs`
+(the slot's SPI and the one per-game override), `boot.rs` (`synth_firmware`),
 `web/index.js` (`applyImportedSave`, `persistSave`, "Nintendo DS").
 Tests: `tests/nds_system_test.nim` (save chip types, save files),
 `tests/nds_boot_test.nim` (synthesized firmware structure; with the user's

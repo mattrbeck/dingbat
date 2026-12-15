@@ -1,6 +1,6 @@
 # DS save states
 
-Status: **working** (2026-10-01). `src/dingbat/nds/savestate.nim` snapshots
+Status: **working** (2026-10-01). `rust/crates/dingbat-core/src/nds/savestate.rs` snapshots
 the whole DS so a run can be resumed, kept in slots and (next) rewound; a
 state loaded into a fresh machine runs on byte-for-byte as the machine it
 came from did, native or wasm.
@@ -15,7 +15,7 @@ came from did, native or wasm.
 | `load_own_payload(n, payload, as_new = true)` | a payload this machine took itself (rewind, run-ahead): no backup walk first, half the cost |
 | `state_is_for(n, data)` | the image names this game (slot lists); never raises |
 | `state_layout(n)` | the field walk as text (`ndsrun --state-layout`) |
-| `pack_state` / `unpack_state` (common/serialize.nim) | the storage form: header plain, rest zlib |
+| `pack_state` / `unpack_state` (common/serialize.rs) | the storage form: header plain, rest zlib |
 
 Refusals set `last_state_reject_kind` (`StateRejectKind`) and
 `last_state_error` (the detail): `srkNotAState`, `srkWrongCore` (a GB/GBA
@@ -27,7 +27,7 @@ vs the HLE BIOS: a CPU caught inside one BIOS's IRQ or SWI code would
 resume in the other's, so the BIOS kinds and an fnv1a of each BIOS image
 must match), or another device in the GBA slot. Firmware is not checked.
 
-Wasm (`src/dingbat_nds_wasm.nim`): `nds_state_size(thumbnail)` serializes
+Wasm (`rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs`): `nds_state_size(thumbnail)` serializes
 and packs into a retained buffer and returns its length, `nds_state_data()`
 points at it, `nds_state_load(ptr, len)` applies one (1 = ok),
 `nds_state_error_kind()` / `nds_state_error()` say why not;
@@ -43,8 +43,8 @@ their numbers), `--state-layout`.
 
 ## Container
 
-The GB/GBA one (common/serialize.nim, main's container 8 brought onto this
-branch byte for byte): the 32-byte header with core `ckNDS = 2`, payload
+The GB/GBA one (common/serialize.rs, main's container 8 brought onto this
+branch byte for byte): the 32-byte header with core `CoreKind::Nds = 2`, payload
 revision `NDS_PAYLOAD_VERSION = 1`, the payload's length and fnv1a, and the
 ROM identity: `rom_checksum` = fnv1a over the cartridge header
 (0x000-0x1FF: title, game code, version, binary offsets and sizes, header
@@ -120,8 +120,8 @@ wifi frame in flight (`AirFrame`, a ref) as a present flag and its fields.
 | the renderer's `color` and `line_cost`, the 3D engine's `frame` (saved as zeros, not left out) | at a frame boundary -- from V-blank until the next frame's first 3D line is drawn (`dead_3d_frame`: `done_lines` 0, no render since `on_vblank`) -- every one is rewritten before it is read, and RDLINES and the underflow flag were latched at V-blank. Mid-frame they are saved as they are. Zeros keep the layout (and every older state) as it was, and cost a stored state nothing and a rewind delta nothing |
 | `NDS.state_rooms` | the aligned payloads' rooms (below): bookkeeping |
 
-The `*_SKIP` tables in savestate.nim are this list. A new field is saved
-without touching savestate.nim; a new field of reference or pointer type
+The `*_SKIP` tables in savestate.rs are this list. A new field is saved
+without touching savestate.rs; a new field of reference or pointer type
 stops the build until it is skipped and its object given a section (the
 merge of the integrated branch's slot-2, card-crypto, mic, wifi-air and
 peripheral work went exactly that way). The HLE BIOS keeps no host-side
@@ -134,7 +134,7 @@ The layout hash is fnv1a of `state_layout`: every saved field's name and
 type in walk order, enums with their members and ordinals. A build whose
 walk differs refuses the state (`srkIncompatible`) instead of misreading
 it, whether or not `NDS_PAYLOAD_VERSION` was bumped. One kind of change is
-let through: a plain field added since (`ADDED_FIELDS` in savestate.nim,
+let through: a plain field added since (`ADDED_FIELDS` in savestate.rs,
 newest last, with its type). A state whose layout hash is this build's
 layout without the newest k of them loads with those fields left at the
 loading machine's value, so only a field whose boot value is right at any

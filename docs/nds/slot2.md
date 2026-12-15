@@ -1,8 +1,8 @@
 # The GBA slot (slot 2)
 
 What the DS's 32-pin GBA slot does in DS mode, what dingbat models, and the
-evidence for each value. Code: `src/dingbat/nds/io/slot2.nim` (devices),
-`nds.nim` `slot2_read`/`slot2_write` (ownership, bus widths), `timing.nim`
+evidence for each value. Code: `rust/crates/dingbat-core/src/nds/io/slot2.rs` (devices),
+`nds.rs` `slot2_read`/`slot2_write` (ownership, bus widths), `timing.rs`
 (access times). Tests: `tests/nds_slot2_test.nim` (`nimble test_ndsslot2`)
 and our probe ROM `tests/nds/src/slot2_probe` (`tests/nds/tools/build_slot2.sh`).
 Reference runs: docs/dev/oracles.md, "NDS core".
@@ -55,7 +55,7 @@ table's fixed default whatever EXMEMCNT said; the boot info said "no cart".
 | Open bus | as GBATEK, by the reading CPU's own first-access setting; FE08h taken as the "garbage" | reference run, words 0-23, 27-35 identical |
 | Timing | `SlotTiming` from each CPU's bits 0-4: halfword N = first, S = second, word = two halfwords, ARM9 +3 on nonsequential, ARM7 data -1 on nonsequential, SRAM one access per load whatever the width; reproduces GBATEK's table at the default setting | GBATEK; reference run: per-setting deltas identical on both CPUs (words 39-52) |
 | 8-bit SRAM bus | a 16/32-bit load reads the byte repeated; a 16/32-bit store writes the byte its address selects | GBA rule (the GBA core, jsmolka save tests), Assumed for the DS |
-| GBA cart | ROM image at 0x08000000; past its end open bus as an empty slot; backup chip from the GBA core's ROM-string scan (`gba/storage_chip.nim`: SRAM 32 KB, FLASH 64/128 KB with the GBA core's own command state machine, EEPROM); GPIO at 0x080000C4-C9 (data/direction/read-enable; bit 3 output high = rumble motor) | GBATEK; reference run (Emerald: words 0-23, 53-64, 77-79) |
+| GBA cart | ROM image at 0x08000000; past its end open bus as an empty slot; backup chip from the GBA core's ROM-string scan (`gba/storage_chip.rs`: SRAM 32 KB, FLASH 64/128 KB with the GBA core's own command state machine, EEPROM); GPIO at 0x080000C4-C9 (data/direction/read-enable; bit 3 output high = rumble motor) | GBATEK; reference run (Emerald: words 0-23, 53-64, 77-79) |
 | EEPROM | serial on bit 0 at 0x09000000+ (ROM up to 16 MB) or 0x09FFFF00+ (32 MB); the command's bit count when the next read arrives gives the chip size (9/73 bits = 4 Kbit, 17/81 = 64 Kbit); ready at once after a write (Assumed) | GBATEK "GBA Cart Backup EEPROM"; unit test only (no EEPROM cart was run) |
 | Rumble Pak | open bus AND FFFDh; writes latch AD1, latch changes per frame give the strength (one = 64/255, +64 each) | GBATEK (detection loop finds all 1000h halfwords; libnds' FFFDh check at 18 cycles passes) |
 | Expansion Pak | 8 MB RAM at 0x09000000, lock at 0x08240000 (starts unlocked; locked reads FFFFh, drops writes), byte stores ignored, header ID at 0x080000B0-BF, rest FFFFh | GBATEK for base/size/lock; the rest from the reference run only |

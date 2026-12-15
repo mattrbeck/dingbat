@@ -9,7 +9,7 @@ Dated work logs live in git history. This is where each subsystem stands.
 | CPU (ARM/THUMB) | Complete; jsmolka gba-tests, FuzzARM, armwrestler (`tests/results.md`) |
 | Bus | Cycle-counted waitstates, prefetch, open bus; mGBA suite tallies in `tests/results_mgba_suite.md` |
 | PPU | Modes 0–5, sprites, windows, blending, mosaic; compositing per window span |
-| APU | PSG 1–4 lazily caught up in closed form (observation points listed above `apu_catchup_all` in `gba/apu.nim`); Direct Sound FIFO with true-phase cubic reconstruction (`fifo_interp`), bit-true DAC mode available |
+| APU | PSG 1–4 lazily caught up in closed form (observation points listed above `apu_catchup_all` in `gba/apu.rs`); Direct Sound FIFO with true-phase cubic reconstruction (`fifo_interp`), bit-true DAC mode available |
 | DMA | Four channels, priority preemption, video capture |
 | Timers | Scheduler-driven, cascade, overflow IRQ |
 | Serial | Multi, Normal 8/16/32; in-process link, TCP, WebRTC; input-rollback netplay |
@@ -38,9 +38,9 @@ Dated work logs live in git history. This is where each subsystem stands.
   replaced and asserts they agree.
 - Scheduler tie-break: when a waveform step lands on an observer's cycle, the more
   recently armed (shorter `arm_delay`) event wins. `psg_steps_due` in
-  `common/psg_channels.nim` reproduces it.
+  `common/psg_channels.rs` reproduces it.
 - Two places read `scheduler.next_event` to decide how far to skip the clock
-  (`cpu.tick`'s idle-loop path, `dma.nim`'s mid-burst drain). Both must also consult
+  (`cpu.tick`'s idle-loop path, `dma.rs`'s mid-burst drain). Both must also consult
   `apu_next_step()`, or the skip length becomes the PSG's observation resolution.
 - GB mode 3 cannot be made lazy: the end of mode 3 is CPU-observable (mode-0 STAT IRQ,
   HBlank DMA, VRAM unlock) and its dot is unknown without running the pipeline.

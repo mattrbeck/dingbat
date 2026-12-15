@@ -2,7 +2,7 @@
 
 How a silicon revision is selected, how behaviour hangs off it, what each flag
 is pinned by, and which parked clusters a revision cannot reach. The table
-itself is `gb_quirks_for` in `src/dingbat/gb/gb.nim`; each flag's evidence is
+itself is `gb_quirks_for` in `rust/crates/dingbat-core/src/gb/gb.rs`; each flag's evidence is
 at its declaration in `GbQuirks`.
 
 ## 1. The axis
@@ -152,7 +152,7 @@ in `docs/dev/samesuite-apu.md` "Unserialized state".
   later, periods 2 and 7) is the independent check. Only CGB E is tested
   upstream ("Currently, only revision E is tested and documented"); no ROM
   asserts a DMG or CGB ≤ D variant, so none is modelled. Site:
-  `common/psg_channels.nim` (`write_nrx2`).
+  `common/psg_channels.rs` (`write_nrx2`).
 - **mealybug's `_dmg_b` captures** (`m3_lcdc_bg_en_change`,
   `m3_lcdc_win_en_change_multiple_wx`, the only two) differ from `_dmg_blob`
   by 228 px and 3 px; dingbat's error on the same rows is 2193 px and

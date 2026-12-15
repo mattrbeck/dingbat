@@ -82,7 +82,7 @@ between pages on one machine, and the BGP page's absolute column, are anchor-fre
 
 | ROM | header | question / constant | dingbat's prediction (DMG · CGB-C · CGB-D · AGB) |
 |---|---|---|---|
-| `probe_g_wy0.gb` | CGB | LCDC.5 set at line-64 dot 141 with WY = 64 (hwprobe row 19, `ppu.nim` ppu_store_lcdc) | window starts ON line 64, all models: the white line between the two rules stops at x = 80 |
+| `probe_g_wy0.gb` | CGB | LCDC.5 set at line-64 dot 141 with WY = 64 (hwprobe row 19, `ppu_b.rs` ppu_store_lcdc) | window starts ON line 64, all models: the white line between the two rules stops at x = 80 |
 | `probe_g_wy1.gb` | CGB | same store on line 65 (LY ≠ WY) | ON line 65, all models |
 | `probe_h_scx.gb` | CGB | `CGB_SCX_LATENCY` (2) | top half 9→10 at band 3 · 10→11 at band 5 (bottom 10→11 at 9) · same · same |
 | `probe_h_scy.gb` | CGB | `CGB_SCY_LATENCY` (2) | top all 9, bottom 9→10 at 11 · 9→10 at 1, bottom at 13 · **10→11 at 5, bottom at 9** · as C |

@@ -7,7 +7,7 @@ A real BIOS avoids all of these. The full list is `docs/dev/hle-bios-shortcoming
 - **MultiBoot (SWI 0x25)** returns failure — multiboot cable download is not emulated
   (link-cable play is).
 - **MusicPlayer SWIs (0x20–0x24)** are stubs; no game in the library census calls them.
-  The rest of the BIOS sound driver is modelled (`hle_sound.nim`).
+  The rest of the BIOS sound driver is modelled (`hle_sound.rs`).
 
 ## Cart peripherals
 
@@ -15,7 +15,7 @@ A real BIOS avoids all of these. The full list is `docs/dev/hle-bios-shortcoming
 
 ## Decode fallbacks
 
-Two `raise newException` arms remain in `arm/arm.nim` for decode cases correct decoding
+Two `panic!` arms remain in `gba/arm/arm.rs` for decode cases correct decoding
 never produces. They are cheap invariant asserts and stay.
 
 ## Open

@@ -7,18 +7,18 @@ the fix it wants. Remove an entry in the commit that fixes it.
 
 ### A dispatch outside the slow tick reads a stale `tick_left`
 
-`Scheduler.tick_left` (common/scheduler.nim) is what remains of the quota
-`tick_slow` was advancing when it dispatched the current event; 0 means the
-event is due at an instruction boundary. Only `tick_slow` writes it, but the
-GBA reads it in every dispatch: `gba.nim` (etDMA `at_boundary`) and `dma.nim`
-(`dma_bus_tail`). Events dispatched by `fast_forward` /
-`fast_forward_bounded` (a HALT) or by the idle-loop skip's `call_current`
-(gba/cpu.nim) see the last slow tick's leftover instead of 0, so a DMA
+`Scheduler.tick_left` (common/scheduler.rs) is what remains of the quota
+`sched_tick_slow` was advancing when it dispatched the current event; 0 means the
+event is due at an instruction boundary. Only `sched_tick_slow` writes it, but the
+GBA reads it in every dispatch: `gba.rs` (etDMA `at_boundary`) and `dma.rs`
+(`dma_bus_tail`). Events dispatched by `sched_fast_forward` /
+`sched_fast_forward_bounded` (a HALT) or by the idle-loop skip's
+`sched_call_current` (gba/cpu.rs) see the last slow tick's leftover instead of 0, so a DMA
 granted there can take the wrong boundary timing. This happens in an
 uninterrupted run; a load sets it to 0 (a new scheduler's value), so a
 loaded core can differ from the run it came from at that point.
 
-Fix: set `tick_left = 0` in `fast_forward`, `fast_forward_bounded` and before
+Fix: set `tick_left = 0` in `sched_fast_forward`, `sched_fast_forward_bounded` and before
 the idle-loop skip's dispatches (0 is the true value there). It moves GBA
 timing: check the mGBA suite, dbsuite and alyosha rows and run the playtest
 train before landing.
@@ -33,7 +33,7 @@ that sequence. Fix at the next payload revision: carry the three fields.
 
 ### Idle-loop detector: RAM-loop accepts leave `last_waitloop` stale
 
-In `waitloop.nim` the RAM-loop accept paths set `last_waitloop_first_load`
+In `waitloop.rs` the RAM-loop accept paths set `last_waitloop_first_load`
 without `last_waitloop`, so the `key == last_waitloop` fast path can reuse a
 first-load address from another loop when it computes `fresh`. A RAM address
 against a ROM loop makes `fresh` false (no skip: safe); only a load-free RAM
@@ -68,7 +68,7 @@ load all-or-nothing.
 ### A boundary just past mode 3 loses an HBlank palette repaint
 
 After a speed switch's stall the frame can end a few dots into mode 0.
-`reset_render_scratch` (fifo_ppu.nim) clears `lx`, `tail_dot0` and the mixer
+`reset_render_scratch` (fifo_ppu.rs) clears `lx`, `tail_dot0` and the mixer
 on load, so a palette write in that line's early HBlank repaints nothing
 (MIXER_TAIL_HBLANK) where the running core repaints the line's tail. Both a
 loaded and a new core reset these, so the state-hygiene test cannot see it.

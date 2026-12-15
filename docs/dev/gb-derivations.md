@@ -2,9 +2,10 @@
 
 One entry per hardware behaviour dingbat models that is not obvious from the
 code. Each entry is the claim, the evidence that pins it, and the constant or
-site that carries it. An entry's "Default" line gives the `{.intdefine.}`
-values in `src/dingbat/gb/*.nim` and `src/dingbat/gba/*.nim`; the sweep tables
-behind them live at the constants. Scores are in `tests/results*.md`; what is
+site that carries it. An entry's "Default" line gives the constants'
+values, `knob!` in `rust/crates/dingbat-core/src/{gb,gba}/*.rs`; the sweep
+tables behind them live at the same constants in the Nim twin
+(`src/dingbat/{gb,gba}/*.nim`). Scores are in `tests/results*.md`; what is
 still red and why is in `docs/dev/gb-failure-triage.md`.
 
 Test-ROM names are evidence: `gambatte x/y` is a test of the gambatte suite,
@@ -14,7 +15,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
 ## 1. GB PPU: line phase and the CPU clock
 
 ### The LCD-on first line starts 5 dots before the LCDC write retires
-- Default: `LCD_ON_HEAD_START = 5` (`ppu.nim`); `LCD_ON_LINE0_TRIM = LCD_ON_LINE1_TRIM = 0` (`gb.nim`).
+- Default: `LCD_ON_HEAD_START = 5` (`ppu.rs`); `LCD_ON_LINE0_TRIM = LCD_ON_LINE1_TRIM = 0` (`knobs.rs`).
 - Evidence: mooneye `acceptance/ppu/lcdon_timing-GS` brackets all three line-0
   boundaries to 5..8 dots before the write; `hblank_ly_scx_timing-GS` cannot
   tell 5 from 7 (runner row-for-row identical at 7). gambatte `enable_display`
@@ -27,7 +28,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   mechanism, so it does not ship. Table at `LCD_ON_LINE0_TRIM`.
 
 ### The CGB boot hand-off lands on the M-cycle grid at phase 165
-- Default: `CGB_BOOT_PHASE = 165` (`ppu.nim`).
+- Default: `CGB_BOOT_PHASE = 165` (`ppu.rs`).
 - Claim: the CPU and PPU share one clock, so the dot-grid-to-M-cycle offset is
   a property of the machine, not of the boot ROM. DMG's 5-dot head start
   leaves 452 = 113 × 4 dots to the line end; the CGB seed must also satisfy
@@ -43,7 +44,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   rows alone (the `_2` rows were red from the day the suite was scored).
 
 ### A CPU write commits at the start of its M-cycle
-- Site: `mem_write` (`memory.nim`) runs the bus tick, lands the byte, then runs
+- Site: `mem_write` (`memory.rs`) runs the bus tick, lands the byte, then runs
   the M-cycle's PPU dots. Reads are untouched (their sample point is the
   `read_mode` latch). The STAT-line re-drive from an LCDC/STAT/LYC write stays
   on the M-cycle boundary (`mem_flush_deferred`); moving IF there costs 18
@@ -57,7 +58,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   to know whether mode 2 ends inside the M-cycle (it always ends at dot 80).
 
 ### The BG fetch restarts on the dot it pushes; the pipeline leads by 2 dots
-- Default: `M3_PIPE_DELAY = 2`, `M3_THROWAWAY_DOTS = 4` (`fifo_ppu.nim`, `gb.nim`).
+- Default: `M3_PIPE_DELAY = 2`, `M3_THROWAWAY_DOTS = 4` (`fifo_ppu.rs`, `knobs.rs`).
 - Claim: Pan Docs, "Pixel FIFO": the fetcher's idle dots are at the tail
   (step 4 waits on the FIFO), so a push taken at Get-Tile-Data-High restarts
   the fetch rather than falling through Sleep/Push. The 172-dot line is the
@@ -74,7 +75,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   was measured.
 
 ### Mode 3 ends when the fetcher retires, not when pixel 159 emits
-- Site: `fifo_pipeline_dot` / `fetcher_retired` (`fifo_ppu.nim`).
+- Site: `fifo_pipeline_dot` / `fetcher_retired` (`fifo_ppu_b.rs`).
 - Claim: the last `M3_PIPE_DELAY` pixels leave the FIFO in one burst on the
   dot the fetcher retires; the fetcher never runs in H-Blank. The CPU VRAM/OAM
   locks read the live mode and open with the flag. An object at X 160..167,
@@ -85,7 +86,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   line.
 
 ### The pipeline runs one M-cycle ahead of the STAT/mode machinery
-- Default: `M3_PIPE_AHEAD = 1` (`fifo_ppu.nim`), `STAT_M2_LEAD = 1` (`ppu.nim`),
+- Default: `M3_PIPE_AHEAD = 1` (`fifo_ppu.rs`), `STAT_M2_LEAD = 1` (`ppu.rs`),
   `LY0_PIPE_MCYCLES = 0`.
 - Evidence: daid `ppu_scanline_bgp.gbc` is exact only with this trio plus
   `--cgb-rev=D` (band-edge pairing shows the trio is worth exactly +4 dots
@@ -95,7 +96,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   frames still while the pipeline moves; neither moves daid on its own.
 
 ### `M3_END_EARLY` is an instrument, not a fix
-- Default: `M3_END_EARLY = 0` (`fifo_ppu.nim`). It moves the mode 3 -> 0 edge
+- Default: `M3_END_EARLY = 0` (`fifo_ppu.rs`). It moves the mode 3 -> 0 edge
   uniformly, so a family that differs only in SCX (GBMicrotest
   `hblank_int_scx0..7`) samples one offset at eight residues through it.
 - Refuted at 2: mooneye `hblank_ly_scx_timing-GS`, wilbertpol
@@ -105,12 +106,12 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   family — `docs/dev/gb-test-suite-sources.md`, "GBMicrotest".
 
 ### STAT reads the coincidence bit clear in the M-cycle LY advances
-- Site: bit 7 of the `read_mode` latch (`ppu.nim`).
+- Site: bit 7 of the `read_mode` latch (`ppu.rs`).
 - Evidence: mooneye `lcdon_timing-GS`: true for a comparison that has just
   become true and one that has just become false.
 
 ### CGB raises the line-144 mode-2 STAT source one M-cycle before vblank
-- Site: `m2_line144` (`ppu.nim`): high on line 144 in mode 1, and on CGB also
+- Site: `m2_line144` (`ppu.rs`): high on line 144 in mode 1, and on CGB also
   for the last 4 dots of line 143. Which CGB revisions keep the mode-0
   M-cycle at the end of mode 1 is `GbQuirks.m1_end_no_mode0`.
 - The pulse is continuous across the 143 -> 144 boundary (2026-09-22): LY
@@ -125,7 +126,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   53/54 for STAT on CGB.
 
 ### A STAT write's cleared enables let the line fall at the commit
-- Default: `stat_drop_arm` / `stat_drop_settle` (`ppu.nim`), at the existing
+- Default: `stat_drop_arm` / `stat_drop_settle` (`ppu.rs`), at the existing
   `STAT_ENABLE_LATENCY = 0` / `CGB_STAT_ENABLE_LATENCY = 2`.
 - Claim: the STAT interrupt line is a level OR into an edge detector, and a
   write that disables the source holding it high takes it low when the
@@ -152,7 +153,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   through here: "CGB LYC write: a sampled comparator", section 7.
 
 ### The STAT line falls where a line's OAM pulse ends
-- Default: `M2_PULSE_END_EDGE = 1` (`ppu.nim`), `stat_m2_pulse_settle`.
+- Default: `M2_PULSE_END_EDGE = 1` (`ppu.rs`), `stat_m2_pulse_settle`.
 - Claim: the OAM source is a pulse (`STAT_M2_PULSE`), and with nothing else
   enabled the STAT line is low again a few dots into mode 2, not at mode 3.
   A source enabled later in mode 2 is therefore a rising edge.
@@ -170,8 +171,8 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   runs; no emulator source consulted.
 
 ### A STAT write with the LCD off meets the comparator's frozen answer
-- Default: `STAT_WRITE_LCD_OFF = 1` (`gb.nim`), `ppu_stat_write_lcd_off`
-  (`ppu.nim`).
+- Default: `STAT_WRITE_LCD_OFF = 1` (`knobs.rs`), `ppu_stat_write_lcd_off`
+  (`ppu.rs`).
 - Claim: switching the LCD off stops the comparator, it does not clear it
   (mooneye `stat_lyc_onoff`: the coincidence bit freezes). The frozen answer
   stays an input of the STAT line, so with the LCD off a STAT write that
@@ -190,8 +191,8 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   runs; no emulator source consulted.
 
 ### The mode-0 request does not wait for work that starts on the last pixel
-- Default: `M0_REQ_LAST_PX = 1` (`gb.nim`), `fifo_tail_m0_request`,
-  `fetch_work_pending(for_irq)` (`fifo_ppu.nim`).
+- Default: `M0_REQ_LAST_PX = 1` (`knobs.rs`), `fifo_tail_m0_request`,
+  `fetch_work_pending(for_irq)` (`fifo_ppu_b.rs`).
 - Claim: an object at X = 167 and a window at WX = 166 both match on pixel
   159. Their fetch holds the mode flag at 3 (and the VRAM/OAM locks with
   it), but the mode-0 STAT request rises where it does on a line without
@@ -227,7 +228,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
 
 ### A mode-3 VRAM write asks its lock three dots into its M-cycle
 - Default: `VRAM_WRITE_M3_END_DOTS = 3`, `VRAM_WRITE_M3_END_DOTS_DS = 0`
-  (`memory.nim`, `mem_write_vram_m3`).
+  (`memory.rs`, `mem_write_vram_m3`).
 - Rule: a VRAM write issued with the PPU in mode 3 does not ask the lock at
   the top of its M-cycle but 3 dots in, so a mode 3 that ends inside those
   dots lets the write through. At double speed the write asks at the top.
@@ -241,7 +242,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### The CGB's VRAM write lock closes late on the LCD-on line
-- Default: `VRAM_WRITE_LINE0_CGB_GRACE = 1` (`gb.nim`; the arm is in
+- Default: `VRAM_WRITE_LINE0_CGB_GRACE = 1` (`knobs.rs`; the arm is in
   `cpu_vram_open`).
 - Rule: on the line the LCD is switched on with, a CGB VRAM write is still
   taken for one CPU M-cycle and a dot past the mode-3 flag edge (5 dots at
@@ -255,7 +256,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
 
 ### On a CGB the VRAM lock is shut for an M-cycle that starts on mode 3's first dot
 - Default: `VRAM_READ_CGB_M3_EDGE_SS = 4`, `VRAM_WRITE_CGB_M3_EDGE_SS = 80`
-  (`ppu.nim`, `cpu_vram_open`).
+  (`ppu.rs`, `cpu_vram_open`).
 - Rule: at single speed a CGB VRAM read or write whose M-cycle starts on
   dot 80, the dot the mode flag turns 3, is locked; one starting on dot 79
   is not. The DMG's read is locked earlier (the live mode at its sample,
@@ -303,7 +304,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - **A write's sample.** A WY write, or an LCDC write that raises bit 5 (or
   bit 7 with bit 5 set), is sampled `WIN_CHECK_DEFER_*` dots after W:
   1 on a DMG, 5 on a CGB at single speed, 1 on a CGB at double speed
-  (`win_check_schedule`, `win_check_now`, ppu.nim). A WY write's sample is
+  (`win_check_schedule`, `win_check_now`, ppu_b.rs). A WY write's sample is
   also the dot the comparator's copy of WY (`wy_cmp`) takes the new value, so
   the per-line sample reads the old value until then; the readable register
   and `CGB_WY_LATENCY` are untouched.
@@ -361,7 +362,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   (sample 456) in time, 456 and 457 not (`late_wy_1toFF_ds_{1,2}`,
   `_ds_lcdoffset1_{1,2}`). Nothing runs on dot 1 for it: the boundary's
   check looks one dot ahead at a write's sample already queued
-  (`win_line_wy`, ppu.nim), the only thing that can move in that dot.
+  (`win_line_wy`, ppu_b.rs), the only thing that can move in that dot.
 - **Line 0 on a CGB** samples on dot `WIN_LINE0_CHECK_DOT_CGB = 5`
   (`_DS = 5`), not dot 0; the DMG's line 0 is an ordinary line.
   `window/late_wy_{1,2}` and `arg/late_wy_{1,2}` [cgb] take WY = 0 away on
@@ -373,8 +374,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   `late_wy_ds_lcdoffset1_2` (W = 4, sample 5, too late) fails at 6. The line's
   check and a write's sample can both be in flight, so the queue holds two
   (`win_check_push`).
-- Sites: `win_check_push` / `win_check_now` / `win_check_due` (ppu.nim), the
-  stop in `fifo_skip_target` and the three dot-loop tests (fifo_ppu.nim),
+- Sites: `win_check_push` / `win_check_now` / `win_check_due` (ppu_b.rs), the
+  stop in `fifo_skip_target` and the three dot-loop tests (fifo_ppu_b.rs),
   which were already there for the knobs. `wy_cmp` and the queue are in
   flight for at most seven dots after a write and are not serialized
   (`win_check_clear` on load).
@@ -382,7 +383,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### A WY match past the head still makes a WX < 6 line a window line
-- Default: `WIN_HEAD_LATE_DOT = 85` (`gb.nim`; `fifo_head_window_late`).
+- Default: `WIN_HEAD_LATE_DOT = 85` (`knobs.rs`; `fifo_head_window_late`).
 - Claim: a line whose WX is below `WIN_LINE_START_WX` decides to be a window
   line at the head of mode 3, but a WY match sampled up to dot
   `85 + (SCX & 7)` still turns it into one, the startup fetch beginning
@@ -400,7 +401,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### LCDC.5 and WX reach a CGB's window logic late
-- Default (`gb.nim`): `CGB_WX_LATE_SS = 1`, `CGB_WE_ENABLE_LATE = 1`,
+- Default (`knobs.rs`): `CGB_WX_LATE_SS = 1`, `CGB_WE_ENABLE_LATE = 1`,
   `CGB_WE_DISABLE_LATE = 2`, `WIN_REVOKE_DS_PUSH = 1`.
 - `CGB_WX_LATE_SS`: every CGB, not only the AGB, takes a WX store
   `CGB_WX_LATENCY` (1) dot late at single speed. gambatte
@@ -429,7 +430,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### A carried window start against LCDC.5 low
-- Default: `WIN_CARRY_HEAD_DROP = 1` (`gb.nim`; `fifo_head_window`).
+- Default: `WIN_CARRY_HEAD_DROP = 1` (`knobs.rs`; `fifo_head_window`).
 - Claim: a DMG window start owed from the previous line's last pixel
   (`DMG_WIN_LAST_PX_CARRY`) is spent or lost at the head of the next mode 3:
   with LCDC.5 low there it is gone, not kept for a later line. Inside the
@@ -449,7 +450,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### The last pixel: object against window on a CGB
-- Default: `CGB_OBJ_LAST_PX_YIELDS = 1` (`fifo_ppu.nim`;
+- Default: `CGB_OBJ_LAST_PX_YIELDS = 1` (`fifo_ppu.rs`;
   `obj_yields_to_window`).
 - Claim: an object at OAM X = 167 and a window at WX = 166 both trigger on
   the line's last pixel. The DMG fetches the object in front of the start
@@ -491,7 +492,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   Only WX < 7 is the hardware-bug corner.
 
 ### WX = 0 with a fine scroll discards one more window pixel
-- Default: `WIN_WX0_SCX_DOT = 1`, `CGB_WX0_TILE1_ZERO = 1` (`gb.nim`).
+- Default: `WIN_WX0_SCX_DOT = 1`, `CGB_WX0_TILE1_ZERO = 1` (`knobs.rs`).
 - Claim: a line that starts as a window line at WX = 0 with SCX & 7 = s
   shows window pixel `8 + s` at x = 0 for s = 1..6 and 14 at s = 7 (s = 0:
   7). The dot by which such a window activates late is a discard dot, not a
@@ -512,7 +513,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   emulator source consulted.
 
 ### Re-reaching WX while the window is already active injects one colour-0 pixel
-- Default: `WIN_REACT_PHASE = 7` (`fifo_ppu.nim`).
+- Default: `WIN_REACT_PHASE = 7` (`fifo_ppu.rs`).
 - Claim: the window does not restart; one colour-0, lowest-priority pixel is
   inserted behind the FIFO head and the rest of the line shifts right by one.
   Colour 0 is what lets an OBJ-behind-BG sprite show through it.
@@ -522,7 +523,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   swallows the edge is a property of this renderer's phase, hence a knob.
 
 ### A refused window start on a tile boundary inserts one colour-0 pixel (DMG)
-- Default: `WIN_EN_HOLD_ZERO = 2` (`gb.nim`).
+- Default: `WIN_EN_HOLD_ZERO = 2` (`knobs.rs`).
 - Claim: Pan Docs, "Window": with LCDC.5 clear but the other conditions met,
   a start that would land exactly on a BG tile boundary inserts a single
   colour-0 pixel and offsets the rest of the line (the Star Trek 25th
@@ -533,7 +534,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   insert (1, a replaced pixel, fails them).
 
 ### LCDC.5 falling inside a window tile's fetch (DMG)
-- Default: `WIN_OFF_BG_ROW = true` (`gb.nim`; the plane reads in
+- Default: `WIN_OFF_BG_ROW = true` (`knobs.rs`; the plane reads in
   `tick_bg_fetcher`).
 - Rule: each bitplane read takes its row term from LCDC.5 as it stands at
   that read: the window line counter's low 3 bits while the bit is set,
@@ -552,7 +553,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### The background column after a window abort (DMG)
-- Default: `WIN_ABORT_COL_LEAD = 1`, `WIN_ABORT_PUSH_POS = true` (`gb.nim`;
+- Default: `WIN_ABORT_COL_LEAD = 1`, `WIN_ABORT_PUSH_POS = true` (`knobs.rs`;
   `fetcher_window_abort`).
 - Rule: the abort's map read takes the background column under the pixel
   one right of where the last pushed tile ended, `(P + 1) div 8`; while the
@@ -571,8 +572,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### The bytes a cut CGB window fetch leaves
-- Default: `CGB_WIN_CUT_PLANES = true` (`gb.nim`; `win_revoke_keep`, the
-  `fsGetTile` abort in `tick_bg_fetcher`). CGB, single speed.
+- Default: `CGB_WIN_CUT_PLANES = true` (`knobs.rs`; `win_revoke_keep`, the
+  `GetTile` abort in `tick_bg_fetcher`). CGB, single speed.
 - Rule: an LCDC.5 fall reaches the fetcher `CGB_WE_DISABLE_LATE` (2) dots
   after the write, so a revoked window restart (`CGB_WIN_REVOKE_KEEP`, landing
   on the write's dot) has run its steps up to `fetch_counter` there, no
@@ -608,8 +609,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   and dingbat's own trace runs; no emulator source consulted.
 
 ### A WX match on the LCDC.5 fall's own dot (CGB)
-- Default: `CGB_WIN_FALL_MATCH = true` (`gb.nim`; `win_fall_match`,
-  fifo_ppu.nim). CGB, single speed.
+- Default: `CGB_WIN_FALL_MATCH = true` (`knobs.rs`; `win_fall_match`,
+  fifo_ppu.rs). CGB, single speed.
 - Rule: the match still triggers for that one dot. The window line counts;
   the BG FIFO's remaining pixels are reloaded from the fetcher's latches and
   the fetcher restarts on its own BG column (map read the next dot, low plane
@@ -678,7 +679,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   refuse it, `m3_scy_change` most sharply.
 
 ### A head object's plane reads walk with X past the wait's clamp
-- Default: `OBJ_HEAD_SLIDE = 1` (`fifo_ppu.nim`, `tick_shifter`), on
+- Default: `OBJ_HEAD_SLIDE = 1` (`fifo_ppu_b.rs`, `tick_shifter`), on
   `OBJ_PLANE1_HEAD = 4`.
 - Rule: an object hanging off the left edge (X < 8, the head arm) reads its
   two planes on T + 2 and T + 4 (T the trigger) up to sub = (X + SCX) & 7 =
@@ -697,7 +698,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### The line the LCD is switched on with has no objects
-- Default: `LCD_ON_LINE_NO_SCAN = 1` (`fifo_ppu.nim`; applied at the mode
+- Default: `LCD_ON_LINE_NO_SCAN = 1` (`fifo_ppu.rs`; applied at the mode
   2 -> 3 edge in `fifo_tick_slow`).
 - Rule: that line has no mode 2 (STAT reads mode 0 until mode 3 begins), and
   no OAM scan runs on it. Its mode 3 has the object-free length whatever OAM
@@ -711,7 +712,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### A CGB fetches objects with LCDC.1 clear
-- Default: `CGB_OBJ_FETCH_OFF = 1` (`fifo_ppu.nim`, `obj_fetch_on`).
+- Default: `CGB_OBJ_FETCH_OFF = 1` (`fifo_ppu.rs`, `obj_fetch_on`).
 - Rule: on a CGB the fetcher stops for every object the scan kept whether or
   not LCDC.1 is set; the bit only keeps object pixels out of the mixer. On a
   DMG a clear LCDC.1 stops the fetches (and their dots) as well.
@@ -739,7 +740,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 ## 4. CGB register write latency
 
 ### The CGB delays a mid-line write per register, not by one phase
-- Default (`gb.nim`): `CGB_SCY_LATENCY = 2`, `CGB_SCX_LATENCY = 2`,
+- Default (`knobs.rs`): `CGB_SCY_LATENCY = 2`, `CGB_SCX_LATENCY = 2`,
   `CGB_WY_LATENCY = 4`, `CGB_WX_LATENCY = 1`, `CGB_WY_LATCH_LATENCY = 0`,
   `CGB_LCDC_LATENCY = 0`, `CGB_MAP_LATENCY = 2`, `CGB_MIXER_LATENCY = 1`,
   `CGB_LATENCY_CAP = 1`. The mechanism (`mem_tick_ppu_latched`) parks the
@@ -779,7 +780,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Evidence: mealybug `m3_scx_low_3_bits`, `m3_scx_high_5_bits`.
 
 ### The map column's borrow is measured against the pixels the discard threw away
-- Default: `SCX_WRAP_BORROW = 1` (`gb.nim`; `fifo_arm_scx` in `fifo_ppu.nim`).
+- Default: `SCX_WRAP_BORROW = 1` (`knobs.rs`; `fifo_arm_scx` in `fifo_ppu.rs`).
 - Rule: the BG fetcher's map column is `floor((SCX + 8k - D) / 8)`, k the
   fetch index and D the number of pixels the line's fine-scroll discard
   threw away (less one on a DMG, `SCX_FINE_BORROW_DMG_LEAD`). On an
@@ -806,7 +807,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### The LCD-on line takes an SCX store for longer
 - Default: `SCX_LATCH_LCDON_EXTRA = 1` (DMG), `SCX_LATCH_LCDON_EXTRA_CGB = 2`
-  (`fifo_ppu.nim`, `fifo_sample_smooth_scroll`).
+  (`fifo_ppu.rs`, `fifo_sample_smooth_scroll`).
 - Rule: on the line the LCD is switched on with, the fine-scroll discard
   keeps taking an SCX store (`SCX_FINE_LATCH_LIVE`) for 1 dot (DMG) or 2
   dots (CGB) past its own length.
@@ -842,16 +843,16 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Evidence: MagenTests `hblank_vram_dma`; gambatte
   `dma/hdma_m3halt_m1unhalt_hdma5`. The `hdma_late_*` / `_unhalt_*`
   one-M-cycle pairs are the next two entries; `HDMA_HALT_BLIND_LAG*` is
-  documented at its declaration in `gb.nim`.
+  documented at its declaration in `gb.rs`.
 - Site: the check sits inside the halted branch of `cpu.tick` and is asked
   only on the M-cycle the halt ends (asking every halted M-cycle measured
   0.3 % of Pokemon Blue).
 
 ### A HALT's execute cycle is an opcode fetch: an HBlank request it meets waits for the wake
-- Default: `HDMA_HALT_REQ = 1` (`gb.nim`); `cpu_halt`, `cpu_halt_wake`,
-  `cpu_latched_op` (`cpu.nim`), `ppu_hdma_halt_request`,
+- Default: `HDMA_HALT_REQ = 1` (`cpu.rs`); `cpu_halt`, `cpu_halt_wake`,
+  `cpu_latched_op` (`cpu.rs`), `ppu_hdma_halt_request`,
   `ppu_hdma_pay_halt_request`, the mode 3 -> 0 edge in `mode_flag=`
-  (`ppu.nim`), `stop_instr` (`memory.nim`), the STOP handler (`opcodes.nim`).
+  (`ppu.rs`), `stop_instr` (`memory.rs`), the STOP handler (`opcodes.rs`).
 - Rule. The SM83 reads the byte after a HALT in the HALT's own execute
   cycle, as it reads the next opcode in the last cycle of every instruction.
   That cycle is therefore one of the CPU's hand-over points for a VRAM DMA
@@ -918,8 +919,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### A HALT wake and the HBlank edge detector
-- Default: `HDMA_WAKE_M0_MARGIN = 4`, `HDMA_WAKE_BLIND_DOTS = 4` (`gb.nim`);
-  `ppu_hdma_wake`, `mode_flag=` (`ppu.nim`).
+- Default: `HDMA_WAKE_M0_MARGIN = 4`, `HDMA_WAKE_BLIND_DOTS = 4` (`knobs.rs`);
+  `ppu_hdma_wake`, `mode_flag=` (`ppu.rs`).
 - Rule. A block that came due under a HALT is taken at the wake if its
   HBlank is still running once the PPU's held-back dots are paid
   (`CGB_HALT_PPU_LEAD`): the margin is that lead, 4 dots, 2 at double speed.
@@ -936,7 +937,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### The first M-cycle of an interrupt dispatch is a hand-over point
-- Default: `HDMA_DISPATCH_FETCH = 1` (`cpu.nim`, `dispatch_interrupt`).
+- Default: `HDMA_DISPATCH_FETCH = 1` (`cpu.rs`, `dispatch_interrupt`).
 - Rule. The end of a dispatch's first M-cycle (of the five Pan Docs lists
   under "Interrupt Handling"; PC is pushed in the fourth and fifth, section
   7) is a hand-over point on the same terms as the end of an opcode fetch;
@@ -960,8 +961,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### A general-purpose DMA takes the bus at the next opcode fetch
-- Default: `GDMA_GRANT_FETCH = 1` (`gb.nim`); `ppu_start_hdma` (`ppu.nim`),
-  `hdma_grant` (`cpu.nim`).
+- Default: `GDMA_GRANT_FETCH = 1` (`knobs.rs`); `ppu_start_hdma` (`ppu_b.rs`),
+  `hdma_grant` (`cpu.rs`).
 - Rule. The FF55 write raises the request; the CPU fetches its next opcode
   and hands the bus over at the end of that fetch. The burst runs, then the
   fetched instruction's remaining M-cycles.
@@ -975,8 +976,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### An FF55 write arming an HBlank transfer inside HBlank
-- Default: `HDMA_START_GRANT_FETCH = 2` (`gb.nim`), `HDMA_START_REQ_LAG = 1`
-  (`ppu.nim`).
+- Default: `HDMA_START_GRANT_FETCH = 2` (`knobs.rs`), `HDMA_START_REQ_LAG = 1`
+  (`ppu.rs`).
 - Rule. The request is up at once and is answered at the end of the next
   opcode fetch, not on the write and not at the write's own instruction
   boundary. The request is the HBlank level: if the line ends first, the
@@ -997,8 +998,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### Switching the LCD off moves one HBlank block
-- Default: `HDMA_LCD_OFF_BLOCK = 1`, `HDMA_LCD_OFF_EDGE = 1` (`gb.nim`);
-  `ppu_write` $FF40 (`ppu.nim`).
+- Default: `HDMA_LCD_OFF_BLOCK = 1`, `HDMA_LCD_OFF_EDGE = 1` (`knobs.rs`);
+  `ppu_write` $FF40 (`ppu_b.rs`).
 - Rule. With the LCD off the mode reads 0, so the switch-off is one more
   entry into HBlank for an armed transfer, and the last until the LCD is
   back on. It is an edge: a PPU already in HBlank, its block paid, moves
@@ -1029,7 +1030,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   `dma_vram_read` only assert the destination differs from the source.
 
 ### GDMA setup cost — open
-- Default: `GDMA_SETUP_MCYCLES = 0` (`gb.nim`). gambatte `dma/gdma_cycles_*` say
+- Default: `GDMA_SETUP_MCYCLES = 0` (`knobs.rs`). gambatte `dma/gdma_cycles_*` say
   general-purpose DMA is short of hardware, but no constant satisfies all
   nine pairs; the residual tracks SCX, so it is not a fixed setup cost.
   `tools/gbdiff/gdma_sweep.sh` reads the pairs at any setting.
@@ -1066,8 +1067,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   `docs/dev/gb_oam_dma_cost.md`.
 
 ### An FF46 write under a running transfer moves the bus at once
-- Default: `OAMDMA_RESTART_HANDOVER = 1` (`gb.nim`); `write_byte` $FF46
-  (`memory.nim`).
+- Default: `OAMDMA_RESTART_HANDOVER = 1` (`memory.rs`); `write_byte` $FF46
+  (`memory.rs`).
 - Rule. Written while a transfer runs, FF46 moves the bus the unit holds to
   the new source page with the write: a CPU access on the new source's bus
   conflicts from the next M-cycle, two M-cycles before the restart.
@@ -1081,8 +1082,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### The OAM DMA unit under a HALT: one more M-cycle, and the release needs none
 - Default: `OAMDMA_HALT_GRACE = 1`, `OAMDMA_WAKE_EXTRA = 0`,
-  `OAMDMA_FROZEN_RELEASE = 1` (`gb.nim`); `mem_dma_tick`,
-  `mem_dma_release_frozen`, `mem_tick_stalled` (`memory.nim`).
+  `OAMDMA_FROZEN_RELEASE = 1` (`memory.rs`); `mem_dma_tick`,
+  `mem_dma_release_frozen`, `mem_tick_stalled` (`memory.rs`).
 - Rule. The unit is clocked by the CPU's bus cycles and stops with them
   (`OAMDMA_HALT_PAUSE`). The HALT's execute cycle is a bus cycle (it reads
   the byte after the HALT), so the unit moves one more byte after the HALT's
@@ -1099,14 +1100,14 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   Without the release rule only grace 2 passes `_2`, and loses the five.
   `oamdma/oamdma_late_speedchange_stat_2` [cgb] is the same across the
   stall, but its LCDC has bit 1 clear, so it also needs the CGB's object
-  fetch with LCDC.1 clear (`obj_fetch_on`, `fifo_ppu.nim`, another entry):
+  fetch with LCDC.1 clear (`obj_fetch_on`, `fifo_ppu.rs`, another entry):
   with that fetch forced on for a CGB the test passes with the release and
   fails with `-d:OAMDMA_FROZEN_RELEASE=0`; without it the test reads mode 0
   either way.
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### The mode-2 scan under an OAM DMA compares what its latches last held
-- Default: `OAM_SCAN_DMA_HOLD = 1`, `OAM_SCAN_DMA_EDGE_DS = 1` (`fifo_ppu.nim`;
+- Default: `OAM_SCAN_DMA_HOLD = 1`, `OAM_SCAN_DMA_EDGE_DS = 1` (`fifo_ppu.rs`;
   `oam_scan_advance`, `fifo_oam_lock_change`, `sprite_fetch_merge`), on top
   of `OAM_SCAN_DMA_LOCK` and `OAMDMA_FREEZE_BUS`.
 - Rule: the scan steps through its forty two-dot slots whoever has the OAM
@@ -1174,7 +1175,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### DMG OAM bug: a word-3 write after the scan's last row also corrupts word 2
-- Site: `oam_bug_scan_end` (`ppu.nim`), the row-20 M-cycle (cc 77..80) of
+- Site: `oam_bug_scan_end` (`ppu.rs`), the row-20 M-cycle (cc 77..80) of
   "The DMG OAM corruption bug" table there; the rest of that table is
   `docs/dev/gb-failure-triage.md` I5.
 - Rule: a CPU write to word 3 of row X on that M-cycle gives X's word 3
@@ -1206,7 +1207,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Evidence: gambatte `undef_ops/*` (20 ROMs).
 
 ### The KEY1 speed switch resets DIV and stalls the CPU
-- Default: `SPEED_SWITCH_STALL_CPU` (`memory.nim`), with
+- Default: `SPEED_SWITCH_STALL_CPU` (`memory.rs`), with
   `SPEED_SWITCH_PPU_EXTRA_DOTS` (to-double 8, to-single 3).
 - Claim: Pan Docs, "Reducing Power Consumption" has STOP resetting DIV; the
   reset goes through the FF04 write path so the APU frame sequencer, serial
@@ -1235,7 +1236,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   the instrument.
 
 ### Leaving STOP mode takes the switch's 2^17-clock restart
-- Default: `STOP_EXIT_RESTART = 1`, `stop_mode_exit` (`memory.nim`).
+- Default: `STOP_EXIT_RESTART = 1`, `stop_mode_exit` (`memory.rs`).
 - Rule: STOP mode stops the machine (the PPU freezes where STOP caught it).
   The P10-P13 edge that ends it restarts the clock, and the CPU waits
   `SPEED_SWITCH_STALL_CPU` (2^17) clocks before its next M-cycle, run as the
@@ -1274,7 +1275,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### HALT with an interrupt already pending, and the DMG HALT's minimum length
 - Default: `HALT_IME_PENDING_REDO = 1`, `DMG_HALT_MIN_MCYCLES = 2`,
-  `M2_LEAD_HALT_BLIND_DMG_ONLY = 1` (`cpu.nim`).
+  `M2_LEAD_HALT_BLIND_DMG_ONLY = 1` (`cpu.rs`).
 - Rule. HALT with IF & IE != 0 does not halt, whatever IME is, and PC fails
   to step. With IME clear that is the halt bug (Pan Docs). With IME set the
   dispatch that follows at once pushes the unstepped PC, the HALT's own
@@ -1296,7 +1297,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### The halted CPU samples the interrupt line at the end of its M-cycle
-- Default: `HALT_IF_SAMPLE_T = 4` (`cpu.nim`); 2 is the alternative arm.
+- Default: `HALT_IF_SAMPLE_T = 4` (`cpu.rs`); 2 is the alternative arm.
 - Open: at 2, GBMicrotest `int_hblank_halt_scx{0,3,4,7}` and wilbertpol
   `hblank_ly_scx_timing-C` go green and mooneye `hblank_ly_scx_timing-GS`
   (both copies) goes red; no value passes both, and `int_hblank_nops_scx0`
@@ -1306,7 +1307,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   target is past the M-cycle's end.
 
 ### The dispatch pushes in its fourth and fifth M-cycles
-- Default: `DISPATCH_PUSH_MCYCLE = 4` (`cpu.nim`, `dispatch_interrupt`).
+- Default: `DISPATCH_PUSH_MCYCLE = 4` (`cpu.rs`, `dispatch_interrupt`).
 - Claim: Pan Docs, "Interrupt Handling": two wait M-cycles, two pushes, the
   jump, five M-cycles in all. Counted from the instruction boundary the
   interrupt is taken on, PC's high and low bytes are written in the fourth
@@ -1329,9 +1330,9 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### The dispatch clears IF inside its fifth M-cycle
-- Default: `IRQ_SAMPLE_T = 18`, `IRQ_SAMPLE_T_DS = 18` (`cpu.nim`): T-cycles
+- Default: `IRQ_SAMPLE_T = 18`, `IRQ_SAMPLE_T_DS = 18` (`cpu.rs`): T-cycles
   from the dispatch's first; 2 T (one dot at double speed) into the M-cycle
-  that writes PC's low byte (`mem_write_head`, `memory.nim`).
+  that writes PC's low byte (`mem_write_head`, `memory.rs`).
 - Claim: the taken line's IF bit is cleared part-way through the last
   M-cycle. A PPU request rising on a dot before the clear is lost with it;
   one rising after survives. The timer and the serial port are on the CPU's
@@ -1362,10 +1363,10 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### A CGB clears a timer or serial request at the end of the dispatch
-- Default: `IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD = 2` (`gb.nim`): T-cycles past
+- Default: `IRQ_SAMPLE_CGB_TIMER_SERIAL_ADD = 2` (`knobs.rs`): T-cycles past
   `IRQ_SAMPLE_T` at which a CGB dispatch clears the TIMER or SERIAL line.
   `GbInterrupts.clear_line` / `clear_until`, `irq_clear_holds`
-  (`interrupts.nim`), asked where the timer reload and the serial
+  (`interrupts.rs`), asked where the timer reload and the serial
   completion raise their request.
 - Claim: on a CGB the clear of these two lines reaches T 20, the end of the
   dispatch, so the request the unit raises on that boundary is lost with
@@ -1383,9 +1384,9 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### The comparator's LY steps two dots before the line boundary
 - Default: `STAT_LYC_LY_LEAD_DOTS = 2`, `STAT_LYC_LY_LEAD_DS = 0`,
-  `STAT_M1_LEAD = 1`, `VBLANK_IRQ_LEAD = 1` (`gb.nim`),
-  `STAT_M2_LY0_LEAD = 1` (`ppu.nim`), `LYC_STEPPED_VBLANK_SHUT = 1`
-  (`gb.nim`); `fifo_lyc_ly_lead` (`fifo_ppu.nim`). Below, S names the dot
+  `STAT_M1_LEAD = 1`, `VBLANK_IRQ_LEAD = 1` (`knobs.rs`),
+  `STAT_M2_LY0_LEAD = 1` (`ppu.rs`), `LYC_STEPPED_VBLANK_SHUT = 1`
+  (`gb.rs`); `fifo_lyc_ly_lead` (`fifo_ppu.rs`). Below, S names the dot
   the comparator's LY steps on (the line end less the lead: 454 at single
   speed, the boundary at double).
 - Claim: at single speed the LY the LY = LYC comparator sees moves to the
@@ -1459,9 +1460,9 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### CGB LYC write: a sampled comparator
 - Default: `CGB_LYC_CMP_LATCH = true`, `CGB_LYC_LAND_T = 2`,
-  `CGB_LYC_LATCH_PHASE = 0`, `CGB_LYC_BRIDGE = 1` (`gb.nim`); `GB.lyc_sampled`,
-  `lyc_sample_write` / `lyc_sample_land` / `lyc_sample_settle` (`ppu.nim`),
-  `fifo_tick_lyc_land` (`fifo_ppu.nim`).
+  `CGB_LYC_LATCH_PHASE = 0`, `CGB_LYC_BRIDGE = 1` (`knobs.rs`); `GB.lyc_sampled`,
+  `lyc_sample_write` / `lyc_sample_land` / `lyc_sample_settle` (`ppu.rs`),
+  `fifo_tick_lyc_land` (`fifo_ppu.rs`).
 - Claim: on a CGB the LY = LYC STAT source does not read the LYC register
   the CPU reads back. (1) A write reaches the comparator's input half a CPU
   M-cycle after the top of the write's M-cycle: 2 dots at single speed, 1 at
@@ -1569,7 +1570,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   flight. As a compare of its own on the PPU's fast paths that was
   +0.30..0.53% of retired instructions on five GBC games (1800 frames, min
   of 4, against `CGB_LYC_CMP_LATCH = false`); folded into two stops those
-  paths already test (`LYC_STOP_FOLDED`, fifo_ppu.nim: the window check's
+  paths already test (`LYC_STOP_FOLDED`, fifo_ppu.rs: the window check's
   dot slot for the idle skip, `lazy_end` for a deferred mode 3) it is
   -0.07..+0.16%, run-to-run noise being about 0.1%.
   `-d:LYC_STOP_FOLD=false` is the explicit compare, the same machine frame
@@ -1632,8 +1633,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   lcdstat68`. The whole rule off loses seven rows (listed at the constant).
 - With the hand-over done on S, the 143 -> 144 boundary has no comparator
   dip left for a CGB at single speed (`ly_advance_vblank_entry`).
-- Site: `CGB_LINE_END_STEPS` (gb.nim), `fifo_cgb_line_end` (fifo_ppu.nim),
-  `m0_source`, `m2_line144` (ppu.nim).
+- Site: `CGB_LINE_END_STEPS` (knobs.rs), `fifo_cgb_line_end` (fifo_ppu.rs),
+  `m0_source`, `m2_line144` (ppu.rs).
 
 ### The CGB's OAM pulse is narrower for a landing enable
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace
@@ -1651,8 +1652,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   `m1/ly143_late_m2enable_ds_{1,2}` and `_ds_lcdoffset1_{1,2}`: writes from
   454 and 455 fire, 456 and 457 do not. `CGB_M2_144_PULSE_DS`: 2 loses
   `_ds_lcdoffset1_2`, -1 loses four, 0 and 1 are indistinguishable.
-- Site: `CGB_M2_PULSE_SS`, `CGB_M2_144_PULSE_DS` (gb.nim), `m2_pulse_last`,
-  `m2_144_within_pulse` (ppu.nim).
+- Site: `CGB_M2_PULSE_SS`, `CGB_M2_144_PULSE_DS` (knobs.rs), `m2_pulse_last`,
+  `m2_144_within_pulse` (ppu.rs).
 
 ### Line 153 -> 0: the mode-1 source falls ahead of a landing enable
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace
@@ -1665,8 +1666,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   nothing; the double-speed pair (`_ds_1` from dot 455 silent, `_ds_2` from
   457 fires, `_ds_lcdoffset1_{1,2}` from 454/456) passes with the landing
   first.
-- Site: `CGB_M1_FALL_FIRST` (gb.nim), `STAT_LAND_AFTER` in
-  `stat_enables_leading` / `stat_drop_settle` (ppu.nim).
+- Site: `CGB_M1_FALL_FIRST` (knobs.rs), `STAT_LAND_AFTER` in
+  `stat_enables_leading` / `stat_drop_settle` (ppu.rs).
 
 ### Double speed: mode 0 falls, the enables land, the comparator lets go
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace
@@ -1683,8 +1684,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   first half. `CGB_M0_FALL_DS_FIRST = false` loses the first two. On line
   143 `m1/ly143_late_m0enable_ds_1` (from 455) fires, and applying the order
   there loses `m1/lyc143_late_m0enable_lycdisable_ds_1`.
-- Site: `CGB_M0_FALL_DS_FIRST` (gb.nim), the mode-0 line boundary in
-  `fifo_tick_slow` (fifo_ppu.nim).
+- Site: `CGB_M0_FALL_DS_FIRST` (knobs.rs), the mode-0 line boundary in
+  `fifo_tick_slow` (fifo_ppu_b.rs).
 
 ### The 153 match outlasts the snapback for a landing STAT enable
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace
@@ -1700,13 +1701,13 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   loses the same three. Restricted to STAT writes: the LYC-write twins
   (`lyc153_late_ff45_enable_4`, `_ds_6`, `_ds_lcdoffset1_2`) go red if any
   evaluation sees the held match.
-- Site: `CGB_LYC153_SRC_HOLD`, `CGB_LYC153_HOLD_PAST` (gb.nim),
-  `lyc153_src_held` (ppu.nim), `mem_flush_deferred` (memory.nim),
-  `fifo_line153_edge` (fifo_ppu.nim).
+- Site: `CGB_LYC153_SRC_HOLD`, `CGB_LYC153_HOLD_PAST` (knobs.rs),
+  `lyc153_src_held` (ppu.rs), `mem_flush_deferred` (memory.rs),
+  `fifo_line153_edge` (fifo_ppu_b.rs).
 
 ### An IF write replaces the register on its M-cycle's second dot
 - Default: `IF_WRITE_LAND_DOTS = 1`, `IF_WRITE_LAND_DOTS_DS = 1`
-  (`memory.nim`); `LYC_SRC_RELATCH_ADJ = 1` (`ppu.nim`).
+  (`memory.rs`); `LYC_SRC_RELATCH_ADJ = 1` (`ppu.rs`).
 - Claim: a CPU write to IF replaces the register one dot after the top of
   its M-cycle, at either speed: a request the PPU raises on the M-cycle's
   first dot is overwritten, one raised on its second survives. Line 153's
@@ -1737,9 +1738,9 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 ### Double speed: the mode-0 source, the line-144 pulse, the LCD-on line
 - Default: `STAT_M0_LEAD_DS = 0`, `CGB_M0_HALT_BLIND_DS_DOTS = 0`,
   `M2_144_EARLY_DOT_DS = 454`, `STAT_READ_M23_LEAD_DS = 1`,
-  `LYC_JUST_CHANGED_HOLD_DS = 2`, `LYC153_HOLD_DS = 1` (`ppu.nim`);
-  `IRQ_SAMPLE_T_DS = 18` (`cpu.nim`); `LCDON_M0_LAG_DS = 8`,
-  `IF_READ_M2_144_TIE_DS = 0` (`gb.nim`).
+  `LYC_JUST_CHANGED_HOLD_DS = 2`, `LYC153_HOLD_DS = 1` (`ppu.rs`);
+  `IRQ_SAMPLE_T_DS = 18` (`cpu.rs`); `LCDON_M0_LAG_DS = 8`,
+  `IF_READ_M2_144_TIE_DS = 0` (`knobs.rs`).
 - Claims, each bracketed on both sides at the constant with the others at
   their defaults:
   - The mode-0 STAT source rises with the mode flag (no lead), and a halted
@@ -1779,8 +1780,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### STAT reads at vblank entry; the DMG STAT-write bug at the mode-0 edge
-- Default: `STAT_READ_M1_LAG = 1` (`ppu.nim`), `STAT_GLITCH_M0_LEAD = 1`
-  (`gb.nim`).
+- Default: `STAT_READ_M1_LAG = 1` (`ppu.rs`), `STAT_GLITCH_M0_LEAD = 1`
+  (`gb.rs`).
 - Claim: at single speed a STAT read keeps showing mode 0 for one dot more
   into line 144 than the other mode edges' sample point gives. On a DMG the
   STAT-write bug's all-enabled phase finds the mode-0 source one dot after
@@ -1799,8 +1800,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   runs; no emulator source consulted.
 
 ### A TAC write judges both taps where it ends; an SC write samples its tap where it starts
-- Default: `TAC_SELECT_LEAD_T = 0` (`timer.nim`), `SERIAL_SC_WRITE_LEAD_T = 4`
-  (`serial.nim`).
+- Default: `TAC_SELECT_LEAD_T = 0` (`timer.rs`), `SERIAL_SC_WRITE_LEAD_T = 4`
+  (`serial.rs`).
 - Claim: a TAC write that changes the selected divider bit compares the old
   tap and the new one at the same instant, the end of the write's M-cycle
   (Pan Docs, "Timer Obscure Behaviour": the mux output's falling edge
@@ -1825,7 +1826,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Default: `CRAM_LOCK_DOTS = true`, `CRAM_LOCK_ON_LAT = 1`,
   `CRAM_LOCK_ON_LAT_DS = 2`, `CRAM_LOCK_OFF_LAT = 2`,
   `CRAM_LOCK_OFF_LAT_DS = 3`, `CRAM_LOCK_LINE0_EXTRA = 2`,
-  `CRAM_LOCK_LINE0_EXTRA_DS = -1` (the single-speed value) (`ppu.nim`,
+  `CRAM_LOCK_LINE0_EXTRA_DS = -1` (the single-speed value) (`ppu.rs`,
   `cpu_cram_open_dots`).
 - Rule: BCPD/OCPD are locked from the dot after the mode-3 edge (2 dots
   after it at double speed) until 2 dots after the mode-0 edge (3 at double speed), the VRAM
@@ -1883,8 +1884,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   table is not reproduced.
 
 ### The CGB boot ROM leaves the logo map only for title checksums $43 and $58
-- Site: `skip_boot` (`ppu.nim`), `nintendo_title_sum` (`timer.nim`, shared
-  with the B and HL hand-off in `cpu.nim`).
+- Site: `skip_boot` (`ppu.rs`), `nintendo_title_sum` (`timer.rs`, shared
+  with the B and HL hand-off in `cpu.rs`).
 - Claim: over a DMG cart with a Nintendo licensee and title checksum $43 or
   $58, the CGB/AGB boot ROM writes the DMG boot ROM's logo tile map ($9904-
   $990F, $9910, $9924-$992F); any other cart, and every CGB cart, gets no
@@ -1904,7 +1905,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Evidence: mooneye `misc/bits/unused_hwio-C` reads $FE from FF4F.
 
 ### KEY0 bit 3 keeps part of the CGB register set
-- Default: `GB.cgb_ext_io` (`gb.nim`, `gb_sync_cgb_native`), true with
+- Default: `GB.cgb_ext_io` (`types.rs`, `gb_sync_cgb_native`), true with
   `cgb_native` and, after the boot ROM, for a CGB with `$0143 & $88 = $88`.
 - Claim: a bit-7 header byte with bit 3 set ($88-$8F, $C8-$CF) is KEY0's
   "Extended DMG Mode": compatibility mode (picture, HDMA, BCPD, OCPD as
@@ -1929,7 +1930,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   forum post; no emulator source consulted.
 
 ### SVBK reads back the stored bits, not the mapped bank
-- Default: `SVBK_READS_WRITTEN = true` (`memory.nim`); `GbMemory.svbk` beside
+- Default: `SVBK_READS_WRITTEN = true` (`memory.rs`); `GbMemory.svbk` beside
   `wram_bank`.
 - Claim: `$FF70` is a 3-bit register. A read returns the three bits last
   stored with bits 3-7 set. Storing 0 maps bank 1 at `$D000` but the register
@@ -1950,7 +1951,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### Game Boy Printer status
 - Default: `PRN_STATUS_SEQUENCE = true`, `PRN_DONE_HOLD = true`,
-  `PRN_INIT_REPLY_CLEAN = true` (`printer.nim`).
+  `PRN_INIT_REPLY_CLEAN = true` (`printer.rs`).
 - Claim: the status byte follows Pan Docs' "Example" on the Game Boy Printer
   page. INIT replies `$00`. A DATA packet with a payload sets bit 3
   (unprocessed data), which the next packet's reply is the first to show
@@ -2003,7 +2004,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   Gold on dingbat itself; no emulator source consulted.
 
 ### LCD-on frame push (frontend pacing)
-- Default: `LCD_ON_FRAME_DOTS = 37392` (`ppu.nim`): an LCD enable more than
+- Default: `LCD_ON_FRAME_DOTS = 37392` (`ppu.rs`): an LCD enable more than
   that many dots after the last presented frame presents one at the enable.
 - Hardware side: with the LCD off nothing refreshes; an enable restarts the
   PPU at line 0 wherever the old frame was, so its first vblank is 144 lines
@@ -2040,7 +2041,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### The prefetcher surrenders the ROM bus at the in-flight halfword's last cycle
 - Site: `Bus.pf_commit` bitmap, precomputed per page in `update_waitcnt`
-  (`bus.nim`); the hot path is a shift and a test.
+  (`bus.rs`); the hot path is a shift and a test.
 - Claim: GBATEK, "GBA System Control" (WAITCNT prefetch): opcode halfwords
   stream whenever the CPU executes from the gamepak and does not need the
   bus. A CPU data access to the gamepak stalls one cycle iff
@@ -2053,7 +2054,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   (elapsed, s) → extra: (0,3)→0 (1,2)→1 (1,3)→0 (2,2)→0 (2,3)→1 (3,2)→1
   (3,3)→0.
 - The DMA side counts the hand-off forward from the grant
-  (`dma_grant_now`, `dma.nim`), which closes the Timing DMA rows; a channel
+  (`dma_grant_now`, `dma.rs`), which closes the Timing DMA rows; a channel
   that pre-empts another mid-burst pays nothing (AGS aging cartridge DMA
   priority test).
 
@@ -2064,7 +2065,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   pinned v1.0 ROM; `tests/README.md`).
 
 ### IRQ entry costs 2, the return gives 1 back
-- Site: `cpu.nim` (GBA); `HALT_RETURN_COST = 21` (`hle_bios.nim`).
+- Site: `cpu.rs` (GBA); `HALT_RETURN_COST = 21` (`hle_bios.rs`).
 - Claim: the ARM7TDMI data sheet charges exception entry 2S+1N and the
   `MOVS pc` return 2S+1N; the two pipeline refills are already charged, and
   the remaining two cycles split 2/1 rather than the old lopsided split plus
@@ -2078,8 +2079,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   timing rows pass under both the HLE and the real BIOS.
 
 ### The H-blank IRQ rises with DISPSTAT bit 1 at cycle 1006
-- Default: `HBLANK_IRQ_SYNC_DELAY = 6` (`ppu.nim`); `IRQ_SYNC_DELAY = 3`
-  (`interrupts.nim`) stays the timers' figure.
+- Default: `HBLANK_IRQ_SYNC_DELAY = 6` (`ppu.rs`); `IRQ_SYNC_DELAY = 3`
+  (`interrupts.rs`) stays the timers' figure.
 - Claim: GBATEK, "LCD I/O Interrupts and Status": the flag is 0 for 1006
   cycles, so bit 1 rises 46 cycles into the 272-cycle gap, and the IRQ is
   that same condition. Peripherals do not share one path to the interrupt
@@ -2116,8 +2117,8 @@ source consulted, no other emulator run.
   envelope's timer is reloaded with one greater than it would have been"). On
   the GB "next" is judged an M-cycle ahead: a trigger written in the M-cycle
   whose end is step 6's DIV-APU edge already finds step 7 next.
-- Default: `psg_env_trigger_extra` (`common/psg_channels.nim`),
-  `ENV_TRIGGER_LEAD_T = 4` scheduler cycles (`common/psg.nim`).
+- Default: `psg_env_trigger_extra` (`common/psg_channels.rs`),
+  `ENV_TRIGGER_LEAD_T = 4` scheduler cycles (`common/psg.rs`).
 - Evidence: gambatte `sound/ch2_init_reset_env_counter_timing_{9..16}`
   trigger a volume-0, increasing, period-1 note and rewrite NR22 = $08 one
   M-cycle either side of an envelope clock; the mix is silent if the volume
@@ -2143,7 +2144,7 @@ source consulted, no other emulator run.
   sweep timer runs one clock longer. The count is CPU cycles: two M-cycles at
   double speed as well.
 - Default: `SWEEP_TRIGGER_LEAD_T_DMG = 4`, `SWEEP_TRIGGER_LEAD_T_CGB = 8`
-  scheduler cycles (`common/psg.nim`, `psg_sweep_trigger_extra`).
+  scheduler cycles (`common/psg.rs`, `psg_sweep_trigger_extra`).
 - Evidence, DMG: gambatte `sound/ch1_init_reset_sweep_counter_timing_{1..6}`
   [dmg] (pace 2, step 0 at $700; the second clock's overflow check stops the
   note unless NR10 = 0 lands first): the clock 8 cycles after the trigger
@@ -2180,7 +2181,7 @@ source consulted, no other emulator run.
   is written on that M-cycle.
 - Default: `ch1_write` (NR10, a clock in flight: any `sweep_load_kind` but
   `SWEEP_LOAD_ARRIVAL`) reloads `sweep_timer`; `SWEEP_LOAD_LATCH_STEP0` in
-  `ch1_sweep_run` writes the adder back (`common/psg_channels.nim`).
+  `ch1_sweep_run` writes the adder back (`common/psg_channels.rs`).
 - Evidence (DocBoy only, CGB E): `cgb/apu/ch1/ch1_period_sweep_change_pace_
   4_to_6_during_recalc_round{0,1,2}_{1,2}` (pace 4 -> 6 one M-cycle before,
   on, and after the clock: the first two stop at the same time, the third
@@ -2197,7 +2198,7 @@ source consulted, no other emulator run.
 - Claim: the NR52 power-on skips the first DIV-APU edge when the divider's tap
   bit is set (SameSuite `div_write_trigger_10`); the bit it sees is the one
   the divider holds 4 counts after the write's time stamp.
-- Default: `APU_POWERON_TAP_LEAD = 4` (`gb/apu.nim`).
+- Default: `APU_POWERON_TAP_LEAD = 4` (`gb/apu.rs`).
 - Evidence: gambatte `sound/ch2_init_reset_env_counter_timing_{1..8}`:
   powered on 8 counts before the bit rises, a period-1 envelope steps at the
   eighth DIV-APU edge (`_1`/`_2` [dmg], `_3`/`_4` [cgb]); 4 counts before,
@@ -2220,7 +2221,7 @@ source consulted, no other emulator run.
   the 1 MHz one (the noise channel's grid, `GbApu.noise_phase`).
 - Default: `gb_trigger_pickup` returns no edge for `GbQuirks.cgb_c_or_older` at
   double speed; `SQ_START_HALF_RATE_LEAD_T = 4` T-cycles in
-  `gb_trigger_deadline` (`gb/apu/psg_host.nim`).
+  `gb_trigger_deadline` (`gb/apu/psg_host.rs`).
 - Evidence for (b), write time -> start of the first period, in 2 MHz
   M-cycles after the NR52 power-on (a tick is two):
   - 25 -> 30: SameSuite `channel_1_freq_change_timing-cgb0BC` cells 8..15
@@ -2254,8 +2255,8 @@ source consulted, no other emulator run.
   for that channel on CPU CGB 0/A/B/C. Measured on channel 1 (SameSuite
   `channel_1_freq_change_timing-cgb0BC` cells 4 and 15); channel 2 is the same
   circuit and SameSuite's `apu/README.md` names channels 1, 2 and 4.
-- Default: `PCM12_CH2_EDGE_ZERO = true` (`gb/apu/psg_host.nim`), `$FF76` in
-  `gb/memory.nim`.
+- Default: `PCM12_CH2_EDGE_ZERO = true` (`gb/apu/psg_host.rs`), `$FF76` in
+  `gb/memory.rs`.
 - Evidence: none of its own. No scored test reads PCM12 on a channel 2 step on
   those revisions; every suite is identical with the knob off.
 
@@ -2267,7 +2268,7 @@ source consulted, no other emulator run.
   ticks after is taken one tick late, and later triggers are measured from
   that edge. A dropped retrigger is not; anything further away is an
   ordinary restart.
-- Default: `ch4_restart_edge` (`common/psg_channels.nim`), the edge kept in
+- Default: `ch4_restart_edge` (`common/psg_channels.rs`), the edge kept in
   `PsgNoise.restart_edge` (GB only).
 - Evidence: DocBoy `cgb/double_speed/apu/ch4/double_speed_apu_ch4_
   {retrigger,double_retrigger}_shift*_divider{0,1,3}_*` (CGB E). Each pair
@@ -2303,7 +2304,7 @@ source consulted, no other emulator run.
   the stage, not the latch: a retrigger between the held pulse and the edge
   it counts on leaves that increment.
 - Default: `psg_noise_first_inc` (`held`), `ch4_held_start_pulse`
-  (`common/psg_channels.nim`; GB only, the AGB keeps code 1's zero-counter
+  (`common/psg_channels.rs`; GB only, the AGB keeps code 1's zero-counter
   round-up).
 - Evidence: DocBoy `cgb/double_speed/apu/ch4`, every write and read cycle
   taken from the ROM sources: the trigger-only rows `shift{1,2,4}_divider1_

@@ -2,7 +2,7 @@
 
 Settings → Controls → Run-ahead (Off/1/2/3, default Off; `runahead`
 IndexedDB key, in `SETTINGS_KEYS`). `runahead_tick(n)` in
-`src/dingbat_wasm.nim`; the tick loop in `web/index.js`.
+`rust/crates/dingbat-em/src/dingbat_wasm.rs`; the tick loop in `web/index.js`.
 
 ## What it is
 

@@ -14,10 +14,10 @@ load only with DS beta on (docs/nds/beta.md).
 | Save states, slots, resume | on | -- | (docs/nds/savestate.md). A slot is packed in the checkpoint worker (8.6-9.2 ms on the page, was 22-29); the undo a load or reset keeps is held plain. |
 | Crash checkpoints (the moments, the session a crash leaves) | **wrong** | the 60 s checkpoint read the GB/GBA core, which still held any GB/GBA game played earlier: its state went in as the DS game's checkpoint *and* session (a page that died then resumed nothing) | **fixed**: the DS core's plain image, packed in the worker, signed with the DS battery (`nds.e2e.mjs`, "slot, undo and checkpoint"). |
 | Fast-forward, 2x, slow motion, frame step | on | -- | unchanged. Fast-forward runs 12 ms of frames a tick (~3-4x on SoulSilver). Skipping the drawing of frames nobody sees would roughly double it, but display capture writes drawn frames into VRAM, so a skipped frame changes the machine unless capture is off: 1-2 agent-days, careful. |
-| **Rewind** (hold) | off | not wired: the core had the hooks (`state_payload` / `load_state_payload`) but no ring in either front end | **on** (web, iOS, desktop). The GB/GBA ring (`common/rewind.nim`) fed every 10 frames (`nds/rewinding.nim`); the Rewind switch, the button and the backquote key reach it. |
+| **Rewind** (hold) | off | not wired: the core had the hooks (`state_payload` / `load_state_payload`) but no ring in either front end | **on** (web, iOS, desktop). The GB/GBA ring (`common/rewind.rs`) fed every 10 frames (`nds/rewinding.rs`); the Rewind switch, the button and the backquote key reach it. |
 | Rewind scrubber, Report a Bug's timeline | off | needs thumbnails in the ring and the scrub exports | **on** (web, iOS): a 256x384 picture of both screens once a second; `nds_rewind_scrub_*` / `nds_rewind_commit` (web) and the iOS C API's `dingbat_rewind_scrub_*` answer as for GB/GBA. A seek inflates back from the newest snapshot (no keyframes): ~1.3 ms a snapshot natively, 0.46 s to the far end of a full 64 MB Golden Sun ring. |
-| **Run-ahead** | off | not wired; a DS snapshot was assumed too dear (it is not: under a millisecond each way) | **on** (web, opt-in as for GB/GBA). Run-ahead n costs n + 1 frames: see "Cost". iOS: gated in `dingbat_ios.nim` `runahead_tick`; ~half a day. |
-| **Cheats** | off | no DS engine (the GB/GBA engines are the other cores') | **on** (web): `nds/cheats.nim`. iOS: the cheat list UI is shared; wiring the DS engine is ~half a day. |
+| **Run-ahead** | off | not wired; a DS snapshot was assumed too dear (it is not: under a millisecond each way) | **on** (web, opt-in as for GB/GBA). Run-ahead n costs n + 1 frames: see "Cost". iOS: gated in `dingbat-ios/src/api.rs` `runahead_tick`; ~half a day. |
+| **Cheats** | off | no DS engine (the GB/GBA engines are the other cores') | **on** (web): `nds/cheats.rs`. iOS: the cheat list UI is shared; wiring the DS engine is ~half a day. |
 | Encrypted CodeBreaker DS | -- | needs the game's *encrypted* secure area (the core has the KEY1 code to make it) | ~1 agent-day on top of the engine (GBATEK gives the whole cipher). |
 | Record (video) | off | gated with Clip that!; the DS sound does not reach the clip tap (its worklet plays into the master gain) | ~half a day: the picture already works (`nativeFrameCanvas` draws both screens); route the DS worklet into the tap too. |
 | Clip that! (retroactive) | off | replays the GB/GBA core's input log from anchor states | 2-3 agent-days: an input log of buttons, stylus *and* microphone per frame, anchors from the rewind ring or states, the encoder fed both screens. |
@@ -27,11 +27,11 @@ load only with DS beta on (docs/nds/beta.md).
 
 ## What the prototype does
 
-**Rewind.** `src/dingbat_nds_wasm.nim`: `nds_rewind_enable(on, cap)`,
+**Rewind.** `rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs`: `nds_rewind_enable(on, cap)`,
 `nds_rewind_pop()`, `nds_rewind_depth()`, `nds_rewind_bytes()`. After each
 frame (`step_frame`) the ring takes a payload when one is due (every 10
 frames, as GB/GBA), and once a second a 256x384 picture of both screens
-for the scrubber (`nds/rewinding.nim`). No keyframes (each would be a 2 MB
+for the scrubber (`nds/rewinding.rs`). No keyframes (each would be a 2 MB
 zlib of the whole payload, a visible stall every 10 seconds; they only
 speed up scrubber seeks, which take under half a second without). A pop applies the
 snapshot with `load_own_payload` (below). The ring starts empty at every
@@ -55,11 +55,11 @@ flash write during the lookahead stays written and is written again,
 identically, by the real frame). `index.js` runs it once a tick, after the
 last frame of the tick, at normal speed only.
 
-**`load_own_payload`** (`nds/savestate.nim`): a payload this machine took
+**`load_own_payload`** (`nds/savestate.rs`): a payload this machine took
 itself, applied without the backup walk `load_state_payload` takes first
 for a refusal it can never meet (half the cost).
 
-**Cheats.** `src/dingbat/nds/cheats.nim`, from GBATEK "DS Cart Cheat
+**Cheats.** `rust/crates/dingbat-core/src/nds/cheats.rs`, from GBATEK "DS Cart Cheat
 Action Replay DS" and "DS Cart Cheat Codebreaker DS":
 
 - Action Replay DS: 0/1/2 writes, 3-A conditions (nested), B, C0 loops with
@@ -77,7 +77,7 @@ Action Replay DS" and "DS Cart Cheat Codebreaker DS":
 - Each cheat is its own list: registers fresh every frame, the C5 counter
   its own and kept. A cheat stops after 2^18 steps a frame.
 - Run once a frame at the start of V-blank (after `run_frame`), through
-  `nds.nim` `cheat_read` / `cheat_write`: no cycles charged, no I/O side
+  `nds.rs` `cheat_read` / `cheat_write`: no cycles charged, no I/O side
   effects. Reads give what the game sees (main RAM through the ARM9's
   data cache); a store goes to memory's side as an ARM7 store does
   (instruction-cache copies kept) **and** to the ARM9's cached copy, so a
@@ -185,6 +185,6 @@ iOS wants a larger DS cap when rewind is lifted there.
 | Widescreen hacks | 10+ days, per game | AR-style codes widen a game's projection; the renderer would have to draw 3D wider than 256 and the 2D layers do not widen. Low value. |
 | Texture replacement | 10-20 days after an HD renderer | hash texture data at decode time, load packs; depends on an opt-in upscaled 3D renderer (the default must stay bit-identical). |
 | GBA-slot accessories | 1-2 days each | the core has the Rumble Pak (and `nds_rumble` is exported but unused by the page), the Expansion Pak and GBA carts (docs/nds/slot2.md). Rumble to `navigator.vibrate` / gamepad rumble: half a day. Guitar Grip (four buttons through slot 2), Motion Pack, Paddle, Piano: core device + mapping each. Pal Park: insert a GBA game from the library: 1-2 days of UI. |
-| Firmware settings editor on iOS | ~1 day | the web's Settings > Nintendo DS > Console settings (NdsUtil.fwReadUser / fwWithUser) ported to Swift or exported from Nim. |
-| Rewind and run-ahead on iOS | ~1 day | the same hooks; lift the `ekNDS` gates in `dingbat_ios.nim`, cap the ring at 16 MB. |
+| Firmware settings editor on iOS | ~1 day | the web's Settings > Nintendo DS > Console settings (NdsUtil.fwReadUser / fwWithUser) ported to Swift or exported from the core. |
+| Rewind and run-ahead on iOS | ~1 day | the same hooks; lift the `ekNDS` gates in `dingbat-ios/src/api.rs`, cap the ring at 16 MB. |
 | Fast-forward frame skip | 1-2 days | above; capture-aware. |

@@ -1,7 +1,7 @@
 # MP2K HLE library sweeps and timing analysis
 
 The tooling behind `tests/mp2k_sweep_results/SUMMARY.md`. It measures the MP2K
-HLE (`src/dingbat/gba/mp2k.nim`) against the game's own DirectSound FIFO
+HLE (`rust/crates/dingbat-core/src/gba/mp2k.rs`) against the game's own DirectSound FIFO
 stream, over the whole archive and then title by title. Nothing here is built
 or run in CI; it needs the ROM archive.
 

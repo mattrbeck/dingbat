@@ -438,7 +438,7 @@ ran (a branch, as x.mrs_r15). So in ARM state **bit 1 of r15 survives and
 bit 0 does not**, where GBATEK says every write to r15 is forcibly
 aligned. This path cannot tell whether bit 0 goes at the MRS's write or at
 the BIOS's `b`; dingbat clears it at the refill (`read_instr` in
-`src/dingbat/gba/cpu.nim`, already there for `bx` to an address with bit 1
+`rust/crates/dingbat-core/src/gba/cpu.rs`, already there for `bx` to an address with bit 1
 set) and answers the same. The vectors' MRS-to-r15 cases keep both bits
 (value + 4, no refill).
 

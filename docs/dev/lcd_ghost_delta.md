@@ -3,8 +3,8 @@
 Prototyped in commit `0698994` and reverted; re-apply it to bring the
 implementation back. `tools/filtershot` (ghost-pair dumping, old/new-order
 rendering) survives the revert. Code sites: `web/glpresent.js` (`u_ghost`),
-`src/dingbat.nim` (`ghost_texture`, `upload_frame`), `src/dingbat_wasm.nim`
-(`wasm_game_fb_raw_ptr`); the model in `src/dingbat/common/lcd_response.nim`
+`src/dingbat.nim` (`ghost_texture`, `upload_frame`), `rust/crates/dingbat-em/src/dingbat_wasm.rs`
+(`wasm_game_fb_raw_ptr`); the model in `rust/crates/dingbat-core/src/common/lcd_response.rs`
 is unchanged. Tests: `web/render.test.mjs` (the two delta identities).
 
 ## The problem

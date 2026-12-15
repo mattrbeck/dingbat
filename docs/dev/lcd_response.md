@@ -1,6 +1,6 @@
 # LCD response: the panel model
 
-`src/dingbat/common/lcd_response.nim`, `tests/lcdresponse_test.nim`
+`rust/crates/dingbat-core/src/common/lcd_response.rs`, `tests/lcdresponse_test.nim`
 (`nimble test_lcdresponse`), `tests/roms/lcdflicker.py`.
 
 ## What it replaces

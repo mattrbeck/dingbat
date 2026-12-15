@@ -1,5 +1,8 @@
 # gbppu — measurement kit for the GB mode-3 pipeline
 
+File names, build flags and figures here are the Nim core's, which is what was measured.
+The Rust core has the same files and names under `rust/crates/dingbat-core/src/`.
+
 Instruments for the mid-scanline-timing suites, so one family can be scored in seconds
 and a pass/fail row becomes a dot count. None is a correctness oracle on its own.
 

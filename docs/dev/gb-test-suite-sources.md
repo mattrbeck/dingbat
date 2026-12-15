@@ -120,7 +120,7 @@ the name does not:
 | Claim, quoted | Source |
 |---|---|
 | `(SCX mod 8) = 0 => LY increments 51 cycles after STAT interrupt` / `= 1-4 => 50` / `= 5-7 => 49` | `acceptance/ppu/hblank_ly_scx_timing-GS.s` — a three-band table |
-| `line 0 starts with mode 0 and goes straight to mode 3` / `the PPU is late by 2 T-cycles` / `CGB before D: failure` / `CGB D, E, AGB, AGS: different failure than pre-D CGBs` | `acceptance/ppu/lcdon_timing-GS.s` — `LCD_ON_LINE0_TRIM` in `gb.nim` |
+| `line 0 starts with mode 0 and goes straight to mode 3` / `the PPU is late by 2 T-cycles` / `CGB before D: failure` / `CGB D, E, AGB, AGS: different failure than pre-D CGBs` | `acceptance/ppu/lcdon_timing-GS.s` — `LCD_ON_LINE0_TRIM` in `knobs.rs` |
 | `M = 0: write to $FF46 happens` / `M = 1: nothing (OAM still accessible)` / `M = 2: new DMA starts, OAM reads will return $FF`; restarted DMA: `M = 1: previous DMA is running (OAM not accessible)` | `acceptance/oam_dma_start.s` — two tables, fresh vs restarted |
 | `TIMA register contains 00 for 4 cycles before being reloaded with the value from TMA. The TIMA increments do still happen every 64 cycles, there is no additional 4 cycle delay.` | `acceptance/timer/tima_reload.s` |
 | `the timer circuit design causes some unexpected timer increases` / `BC < $FFF8 — Your emulator does not emulate the unexpected timer increases` | `acceptance/timer/rapid_toggle.s` |
@@ -139,7 +139,7 @@ testcases, quantised to M-cycles from a mode-2 STAT interrupt, pin the object
 penalty table — N objects at X = 0 cost `11 + 6·(N−1)` dots; at other X the
 first costs `6 + max(0, 5 − ((X+SCX) mod 8))` and each further object on the
 same tile 6; X ≥ 168 costs nothing; the dedup key is per BG tile; objects are
-evaluated sorted ascending by X. dingbat's `fifo_ppu.nim` object-trigger code
+evaluated sorted ascending by X. dingbat's `fifo_ppu.rs` object-trigger code
 states the same table. The row additionally pins one dot of mode-3 end phase
 with no slack (`testcase 2,0` wants the top of its 4-dot window, `testcase 2,3`
 the bottom), which is the same quantity GBMicrotest and
@@ -165,7 +165,7 @@ The non-APU claims dingbat is built on:
 
 ## SGB
 
-The SGB adapter (`src/dingbat/gb/sgb.nim`, `docs/dev/sgb.md`) implements the
+The SGB adapter (`rust/crates/dingbat-core/src/gb/sgb.rs`, `docs/dev/sgb.md`) implements the
 packet transport and `MLT_REQ`; the three ROMs below pin what Pan Docs leaves
 open, and `docs/dev/sgb.md` "Transport" and "`MLT_REQ` joypad IDs" carry the
 rules read off them:
@@ -215,7 +215,7 @@ DMG, LY reads 153 for exactly one M-cycle. `line_153_lyc153_stat_timing_*.s`
 STAT tables: the LYC=153 coincidence holds for one M-cycle (`101 - C5`, `102 -
 C1`), and the LYC=0 match appears during line 153 (`108 - c5` … `218 - c5`,
 `219 - c4`). dingbat runs the STAT edge detector at the snapback and models
-the read path's one-M-cycle blind window (`LYC_SETTLE_DOTS` in `gb/ppu.nim`).
+the read path's one-M-cycle blind window (`LYC_SETTLE_DOTS` in `gb/ppu.rs`).
 `line_153_ly_c`, `line_153_lyc0_int_inc_sled` and
 `line_153_lyc0_stat_timing_c` move together with `LCD_ON_LINE0_TRIM` — they
 read the LCD-on dot phase, not the snapback.
@@ -327,7 +327,7 @@ fails it (whereas `stop_instr (GBC)`'s black reference cannot).
 register. The upper 4 bits do not affect the bank selected." Of 16 values only
 9 map to anything; "banks" `$04-$07` and `$0D-$0F` "appear to produce open bus
 behavior" (the test reads from HRAM so the open-bus value is `$FF`). dingbat:
-`ram_bank_num = val and 0x0F` in `mbc3.nim`.
+`ram_bank_num = val and 0x0F` in `mbc3.rs`.
 
 `ramg-mbc3-test` README: "rRAMG is a 4 bit register, where 0xA enables RAM, and
 other values disable RAM." dingbat: `(val and 0x0F) == 0x0A`.

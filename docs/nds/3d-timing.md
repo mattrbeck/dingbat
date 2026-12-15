@@ -21,7 +21,7 @@ master cycles, 2 per bus cycle).
 - Display capture cleared its busy bit after its last captured line, and a
   transparent 3D dot captured as 0000h.
 
-## Geometry engine (gpu3d.nim)
+## Geometry engine (gpu3d.rs)
 
 | | Hardware (GBATEK) | dingbat now |
 |---|---|---|
@@ -87,7 +87,7 @@ GBATEK's "9..12 for 0..4 lights" mapping.
   later ones that fit still go in. 3d_status OVF (1600 quads: RAM_COUNT
   18000600h; 2100 strip triangles: 2048 polygons) matches the reference
   core. Unchanged by this work.
-- **Render budget** (render.nim `line_cost`, `budget`): GBATEK says the
+- **Render budget** (render.rs `line_cost`, `budget`): GBATEK says the
   renderer works line by line into a 48-line cache from line 214, the
   display takes a line at each line start, RDLINES_COUNT is the fewest
   lines buffered in the previous frame minus 2 (46 = never behind), and
@@ -102,7 +102,7 @@ GBATEK's "9..12 for 0..4 lights" mapping.
   is latched at V-blank for the frame just shown; the underflow does not
   change the picture (what the hardware shows then is unknown).
 
-## Main-memory display FIFO (engine2d.nim, gpu.nim, nds.nim)
+## Main-memory display FIFO (engine2d.rs, gpu.rs, nds.rs)
 
 GBATEK: DISP_MMEM_FIFO feeds display mode 3 and capture source B; DMA in
 main-memory mode with 32-bit units, word count 4, fixed destination;
@@ -131,7 +131,7 @@ one frame (the screen holds the last pixel), another restarts it from its
 source, dingbat runs on into the next bitmap; both start a channel enabled
 mid-frame at once. None of these is pinned by GBATEK.
 
-## Display capture (gpu.nim)
+## Display capture (gpu.rs)
 
 disp_capture against all three reference cores: busy bit, 128x128 stride,
 write-offset wrap at 128K, source B read offset (ignored in VRAM display

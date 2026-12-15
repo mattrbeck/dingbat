@@ -3,8 +3,8 @@
 The ARM7's small devices: the RTC and its interrupt wire (RCNT), the SPI
 bus with its three devices (power manager, firmware flash, touchscreen
 controller with the microphone on its AUX input), HALTCNT sleep and the
-hinge. Code: `src/dingbat/nds/io/{rtc,spi,mic,input}.nim`, sleep in
-`nds.nim`, RCNT/HALTCNT in `bus7.nim`. Tests: `tests/nds_periph_test.nim`
+hinge. Code: `rust/crates/dingbat-core/src/nds/io/{rtc,spi,mic,input}.rs`,
+sleep in `nds.rs`, RCNT/HALTCNT in `bus7.rs`. Tests: `tests/nds_periph_test.nim`
 (`nimble test_ndsperiph`) and our ROM `tests/nds/src/periph_suite`
 (`tests/nds/tools/build_periph.sh`). Black-box reference runs:
 docs/dev/oracles.md, "NDS core", peripheral rows.
@@ -128,7 +128,7 @@ TEMP0 with mode 0; its frames do not change.
 
 ## Microphone
 
-`push_mic(n, samples, rate)` queues mono int16 samples (`io/mic.nim`). A
+`push_mic(n, samples, rate)` queues mono int16 samples (`io/mic.rs`). A
 conversion of channel 6 at master cycle t reads the queue where t has got to
 since the first push (linear between samples); a dry queue is silence, and
 a frontend push beyond 250 ms queued drops the oldest (a single long push,
@@ -171,7 +171,7 @@ and wakes with a fade when it opens.
 The reference run agrees that the timers and the ARM9's V-blank counting stop
 during ARM7 sleep (periph_suite RES37-39; docs/dev/oracles.md).
 
-## Frontend API (nds.nim)
+## Frontend API (nds.rs)
 
 `set_lid`, `push_mic`, `set_battery_low`, `set_external_power`,
 `backlight(top)`, `sleeping`, `asleep()` (sleeping or powered off), `powered_off()`. The

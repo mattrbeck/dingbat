@@ -61,7 +61,7 @@ the handback (step 4), and what reads a display capture.
 ## The question, answered
 
 - **Was any DS 3D drawn on the host GPU?** No. The 1x renderer
-  (`gpu3d/render.nim`) and HD (the same code as `RendererOf[S]`) are both
+  (`gpu3d/render.rs`) and HD (the same code as `RendererOf[S]`) are both
   software. The only GPU work on DS frames was the presenter's output
   filters.
 - **Moving the 1x renderer to the GPU by reading its frame back is not
@@ -88,7 +88,7 @@ the handback (step 4), and what reads a display capture.
 - **Tradeoffs**:
   - It needs WebGL2 and a GPU with headroom: about 2-11 ms of GPU time a
     frame at 4x on an M2.
-  - It is one more renderer to keep in step with `render.nim`.
+  - It is one more renderer to keep in step with `render.rs`.
   - It is not used with run-ahead (below).
   - Nothing is lost in the picture: it is the software HD's, dot for dot.
 
@@ -98,7 +98,7 @@ The core stays the machine. Each frame it exports what a renderer
 outside it needs (display only, never in a save state; with the export
 off it does nothing):
 
-- **The scene**, from `gpu3d/gpuexport.nim` and `Gpu3d.export_gpu`, at
+- **The scene**, from `gpu3d/gpuexport.rs` and `Gpu3d.export_gpu`, at
   each real render:
   - the polygons in the rasteriser's drawing order;
   - each vertex with its sub-dot screen position (`hpos`, as HD keeps
@@ -185,7 +185,7 @@ with the GPU path) decides per frame, exactly:
 
 - At line 0, `px_need` = the frame captures (or the frontend wants the
   1x screens whole: `want_dots`, for a rewind snapshot: every snapshot
-  frame, `rewind.nim push_next`, since a rewind hold or a scrub shows the
+  frame, `rewind.rs push_next`, since a rewind hold or a scrub shows the
   snapshot's own screens and thumbnail). Until then it
   is true, so a render in V-blank (a render-register write while lines
   are due) draws as before.
@@ -287,7 +287,7 @@ plane rows kept by the line cache are still right (their key is the
 guess is made in either direction: line 0 knows. At 2x-4x the handback
 stays off, as the GPU is the only HD picture.
 
-`render.nim`'s 64-bit arithmetic fits GLSL ES 3.00's 32-bit integers
+`render.rs`'s 64-bit arithmetic fits GLSL ES 3.00's 32-bit integers
 exactly:
 
 - `floor(a + (b - a) n / d)` is split as q / r.
@@ -622,7 +622,7 @@ Settings > Nintendo DS > "3D drawn by" in the iOS app, as on the web
 of `web/nds/gpu3d.js`, fed by the same export through the C API
 (`dingbat_nds_set_gpu` / `_skip` / `_handback`, `dingbat_nds_gpu_*`,
 `dingbat_nds_gpu_current`, `dingbat_nds_put_screens`, in
-`src/dingbat_ios.nim` and `ios/include/dingbat.h`). Automatic and
+`rust/crates/dingbat-ios/src/api.rs` and `ios/include/dingbat.h`). Automatic and
 Graphics card are the same on iOS (every device's GPU is a hardware one):
 Metal wherever the renderer builds. A line under the choice says what
 draws the 3D and why (`NdsState.gpuStatus`); a failure while drawing hands
@@ -641,7 +641,7 @@ the 3D to the core for the run without changing the choice
     palette images, engine A's planes by changed rows, the lines);
     records, raster target, 3D frame and the banks' HD copies on the GPU;
   - a frame is the export's epoch, and the texture images' version is
-    process-wide (`gpu3d.nim tex_serial`), so a renderer kept across
+    process-wide (`gpu3d.rs tex_serial`), so a renderer kept across
     games draws the new one's (a per-core count would restart);
   - shaders compiled at run time, as `PresentShader.swift` is (no
     offline Metal toolchain), with fast math off; built only for a DS
@@ -765,44 +765,44 @@ the 3D to the core for the run without changing the choice
 
 ## Files
 
-- `src/dingbat/nds/gpu3d/gpuexport.nim`: the scene's words and the slot
+- `rust/crates/dingbat-core/src/nds/gpu3d/gpuexport.rs`: the scene's words and the slot
   images.
-- `gpu3d.nim` (`set_gpu`, `export_gpu`), `gpu.nim` (`set_gpu`,
-  `gpu_valid`, `gpu_line`, `gpu_frames`), `engine2d.nim`
-  (`gpu_paint_line`, `gp_*`), `nds.nim set_gpu_export`, and savestate
+- `gpu3d.rs` (`set_gpu`, `export_gpu`), `gpu.rs` (`set_gpu`,
+  `gpu_valid`, `gpu_line`, `gpu_frames`), `engine2d.rs`
+  (`gpu_paint_line`, `gp_*`), `nds.rs set_gpu_export`, and savestate
   skip lists for all of them.
-- `src/dingbat_nds_wasm.nim`:
+- `rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs`:
   - `nds_set_gpu`, `nds_gpu_frames`;
   - `nds_gpu_scene` / `_len`;
   - `nds_gpu_tex` / `pal` / `plane` / `plane2` / `lines`.
 - `web/nds/gpu3d.js`: the renderer.
 - `web/glpresent.js`: `frame.glTexture`.
 - `web/index.js`: `ndsGpu3d`, `ndsGpuTexture`, `ndsGpuBench`.
-- The skip: `render.nim render_costs` (`draw_polygon[S, P]`),
-  `gpu3d.nim` (`gpu_skip`, `px_need`, `px_ok`, `touch_line`,
-  `settle_dots`), `gpu.nim` (`none3d`, `gpu_skipping`, `want_dots`),
-  `engine2d.nim` (`gpu_paint_line`'s `clear3d`, `gp_on`),
-  `rewinding.nim nds_rewind_frame`, `rewind.nim push_next`,
+- The skip: `render.rs render_costs` (`draw_polygon[S, P]`),
+  `gpu3d.rs` (`gpu_skip`, `px_need`, `px_ok`, `touch_line`,
+  `settle_dots`), `gpu.rs` (`none3d`, `gpu_skipping`, `want_dots`),
+  `engine2d.rs` (`gpu_paint_line`'s `clear3d`, `gp_on`),
+  `rewinding.rs nds_rewind_frame`, `rewind.rs push_next`,
   `nds_set_gpu_skip`, `index.js ndsGpuSkip` / `ndsGpuRgba`.
 - `tools/ndsrun.nim`: `--gpu`, `--gpu-skip`, `--gpu-dump`.
 - `tools/gpu3d/run.mjs`: the dump harness.
 - `tools/gpu3d/live.mjs`: the live check and timings (`--uncapped`
   picks and orders the uncapped modes; `GPU ... full` uploads the
   planes whole and draws every scene).
-- Step 3: `render.nim cost_bound` / `costs_fit`, `gpu3d.nim`
-  (`cost_fits`, `scene_serial`, `-d:nds_cost_check`), `gpu.nim`
+- Step 3: `render.rs cost_bound` / `costs_fit`, `gpu3d.rs`
+  (`cost_fits`, `scene_serial`; the Nim twin's `-d:nds_cost_check`), `gpu.rs`
   (`gpu_epoch`, `gpu_row_at` / `gpu_row2_at`, `gpu_valid` on capture
   and VRAM-display lines only), `nds_gpu_epoch` / `nds_gpu_rows`,
   `gpu3d.js planeRows`, `index.js ndsGpuTexture`.
-- Step 4, the handback: `gpu.nim` (`gpu_handback`, `gpu_cpu`,
-  `gpu_frame_cpu`; `gpu_line`'s CPU frames), `gpu3d.nim` (`gpu_idle`,
+- Step 4, the handback: `gpu.rs` (`gpu_handback`, `gpu_cpu`,
+  `gpu_frame_cpu`; `gpu_line`'s CPU frames), `gpu3d.rs` (`gpu_idle`,
   `gpu_owed`), `nds.set_gpu_handback`, `nds_set_gpu_handback` /
   `nds_gpu_frame_cpu`, `index.js ndsApplyHd` / `ndsGpuTexture`,
   `ndsrun --gpu-handback`.
 - The setting: `index.js` (`ndsGpuProbeRun`, `ndsGpuChoice`,
   `ndsGpuStatus`, `ndsGpuTexture`'s failure hand-back; `ndsGpu555`,
   `ndsGpuPutScreens` before a state; `ndsGpuShowing` on
-  `_nds_gpu_current`), `src/dingbat_nds_wasm.nim` (`nds_gpu_current`,
+  `_nds_gpu_current`), `rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs` (`nds_gpu_current`,
   `nds_put_screens`, `screensReplacedAt`), `index.html`
   (`data-nds-chips="gpu"`, `#nds-gpu-status`), `sw.js` (cached on first
   fetch), `tests/nds.test.mjs`.
@@ -812,9 +812,9 @@ the 3D to the core for the run without changing the choice
   `NdsState.swift` (`GpuChoice`, `gpu`, `coreHd`, `applyCore`,
   `gpuStatus`, `gpuSkip` / `-nds-gpu-noskip`); `NdsViews.swift`
   (`NdsSettingsPane`'s row); `GameSession.captureState` /
-  `currentImage`, `PlayView` `Share.screenshot`; `src/dingbat_ios.nim`
+  `currentImage`, `PlayView` `Share.screenshot`; `rust/crates/dingbat-ios/src/api.rs`
   (`dingbat_nds_set_gpu*`, `dingbat_nds_gpu_*`, `_gpu_current`,
   `_put_screens`, `ndsScreensReplacedAt`, `present_live` /
   `present_frame`); `tests/ios_api_test.nim`; `tools/gpu3d/metal/`.
-- `src/dingbat/nds/gpu/capsurvey.nim`: the capture survey
-  (`-d:nds_cap_survey`, hooks in gpu.nim, bus9.nim, bus7.nim, ndsrun).
+- `src/dingbat/nds/gpu/capsurvey.nim`: the capture survey (Nim only)
+  (`-d:nds_cap_survey`, hooks in gpu.rs, bus9.rs, bus7.rs, ndsrun).

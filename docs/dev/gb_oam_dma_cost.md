@@ -1,5 +1,8 @@
 # Benchmarking the GB CPU bus hot path
 
+File names, build flags and figures here are the Nim core's, which is what was measured.
+The Rust core has the same files and names under `rust/crates/dingbat-core/src/`.
+
 `mem_read`/`mem_write` sit on clang's inline-cost threshold with ~160
 generated opcode bodies calling them. This is how to measure a change there,
 and why wall-clock fps cannot.

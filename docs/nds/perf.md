@@ -1,5 +1,8 @@
 # DS performance: the cheap, exact wins, then caching and the interpreter
 
+File names, build flags and figures here are the Nim core's, which is what was measured.
+The Rust core has the same files and names under `rust/crates/dingbat-core/src/`.
+
 Four rounds: low-hanging fruit (branch `nds-perf`: idle loops, 3D frame
 reuse), a measured one on caching and the interpreter (branch
 `nds-cache-perf`: where the host instructions go, 2D line reuse, and the

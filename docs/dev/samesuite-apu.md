@@ -90,7 +90,7 @@ step + 3), so the calculation shifts once per 1 MHz tick and the check reads NR1
 step as it stands when it ends. A trigger that lands while a calculation runs
 restarts it a tick sooner than a fresh one (`channel_1_sweep_restart` round 2: nine
 M-cycles at shift 7, DocBoy `disable_on_double_trigger_*`). The model, with what
-else DocBoy's rows and SameBoy (black box) pin, is in `psg_channels.nim`, "Channel 1's
+else DocBoy's rows and SameBoy (black box) pin, is in `psg_channels.rs`, "Channel 1's
 sweep unit"; `channel_1_sweep_restart_2`'s cut-off is the trigger lead before a
 sweep clock (`SWEEP_TRIGGER_LEAD_T_DMG` / `_CGB` = 4 / 8 scheduler cycles; the row
 passes at 8 and fails at 4 and 12), with DocBoy
@@ -169,7 +169,7 @@ eagerly it cost measurable instructions for state nothing reads between writes.
 
 | source | assertion | model |
 |---|---|---|
-| `div_write_trigger` | writing DIV while bit 4 is set triggers a DIV-APU event | the event already existed (`timer.nim`); a power-on must also settle `first_half_of_length_period`, or every NRx4 write after power-on does an extra length clock |
+| `div_write_trigger` | writing DIV while bit 4 is set triggers a DIV-APU event | the event already existed (`timer.rs`); a power-on must also settle `first_half_of_length_period`, or every NRx4 write after power-on does an extra length clock |
 | `div_write_trigger_10` | starting the APU with DIV bit 4 set skips the first DIV-APU event | `GbApu.div_skip` |
 | `div_write_trigger_volume`, `_volume_10`, `div_trigger_volume_10` | (no headers) | pin the skip's shape |
 

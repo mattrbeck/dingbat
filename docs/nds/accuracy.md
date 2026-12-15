@@ -48,7 +48,7 @@ y - 48.
 **Before.** The whole frame was drawn at the first `render_line` after
 V-blank (line 0's H-blank) with the registers of that moment.
 
-**Now** (`gpu3d.nim` due_lines, draw_lines, render_reg_changing). Each
+**Now** (`gpu3d.rs` due_lines, draw_lines, render_reg_changing). Each
 frame's 192 lines go into `frame` line by line in time: `due_lines(t)` is
 0 before line 214, 48 from then on (Assumed: the cache fills at once),
 then 49 + the display lines taken. A write that changes a render register
@@ -166,11 +166,11 @@ comes at frame 85 line 92, 0.7 frames earlier; kept GBATEK. The other
 Also found, not changed: both cores charge an ARM7 SUB/BGT pass 3 cycles,
 GBATEK's WaitByLoop table and the ARM7TDMI's B = 2S + 1N say 4 (the GBA
 core in this repo, measured on hardware, charges the discarded prefetch).
-Charging it (bus7.nim fetch_cost7: one more sequential fetch in the
+Charging it (bus7.rs fetch_cost7: one more sequential fetch in the
 branch's region) gives 4 everywhere, leaves SoulSilver 3000/5000/8000
 unchanged, but moves the firmware-boot logo to frame 90, the periph_suite
 SPI busy rows off the reference (304 vs 298 at 1 MHz) and the HLE SWI cost
-fit (hle_bios.nim) off the BIOS. A decision for the user.
+fit (hle_bios.rs) off the BIOS. A decision for the user.
 
 ## Sweep, before -> after
 
@@ -231,8 +231,8 @@ comparison), **Assumed**.
    cycle. GBATEK: WS0 (4800000h-4807FFFh, the RAM) N = 10/8/6/18,
    S = 6/4; WS1 (4808000h-480FFFFh, the registers) N = 10/8/6/18, S =
    10/4, per halfword; the register is reachable only with POWCNT2 bit 1;
-   the firmware sets 0030h. Now `timing.nim` wifi7, the register in
-   bus7.nim, direct boot leaving 0030h. The reference measures exactly
+   the firmware sets 0030h. Now `timing.rs` wifi7, the register in
+   bus7.rs, direct boot leaving 0030h. The reference measures exactly
    these (rows 22-28: 99 / 147 / 139 / 67 / 0030h / 163 / 99, ours the
    same). Pokemon Mystery Dungeon's ARM7 boot writes 5A5Ah / A5A5h over
    wifi RAM 04804000h-04805FFFh and reads them back, several passes from
@@ -243,8 +243,8 @@ comparison), **Assumed**.
    4. GBATEK's tables are whole-instruction times (its NDS9/CODE row and
    WaitByLoop table are, and it prints half cycles where it measured them),
    and "STR 1S+1N (not 2N, and both in parallel)". Now a single load/store
-   overlaps the opcode's own cycle (`arm/cpu.nim` single_access,
-   `bus9.nim` overlap9): I/O, WRAM and OAM 4, VRAM and palette 5 (LDRH 4),
+   overlaps the opcode's own cycle (`arm/cpu.rs` single_access,
+   `bus9.rs` overlap9): I/O, WRAM and OAM 4, VRAM and palette 5 (LDRH 4),
    DTCM and cache hits 0.5, uncached main RAM 10 (the reference 9: GBATEK
    kept). GBATEK's load interlock ("1L", only when the next opcode uses the
    result) is not modelled (Assumed; the reference charges none either:
@@ -255,14 +255,14 @@ comparison), **Assumed**.
    CPU-polled rows of disp_cardtime went from 7-8 % slower than the
    reference to within 1 % (B200 1C43h -> 19BEh, reference 19F1h; B1K
    DE83h -> CA7Eh, reference CBC6h). HLE SWI cost fit refitted
-   (`hle_bios.nim`: the BIOS's own loads got cheaper).
+   (`hle_bios.rs`: the BIOS's own loads got cheaper).
 3. *ARM7 opcode fetch after a data access* (GBATEK for stores; run for
    loads). The ARM7 has one bus; ours kept a fetch sequential across a
    data access between two fetches, so code in main RAM paid S32 (2)
    where its next fetch must open a new burst (N32 9). GBATEK's cycle
    table makes the code half of STR nonsequential (2N); for LDR (1S+1N+1I)
    it leaves the fetch after the I cycle sequential. Now the fetch after
-   any data access is nonsequential (`bus7.nim` break_fetch7). Rows
+   any data access is nonsequential (`bus7.rs` break_fetch7). Rows
    16 / 17 / 19 / 21 (main-RAM code: 8 LDR, 8 STR, a word copy, 8 LDR from
    WRAM): before 117 / 109 / 38 / 45, now 173 / 165 / 52 / 101, reference
    157 / 157 / 49 / 85. GBATEK's STR-only rule gives 117 / 165 / 45 / 45

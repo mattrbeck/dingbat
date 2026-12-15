@@ -370,7 +370,7 @@ The probes also show where the HLE's render is not the driver's, by design:
   each byte with its source address, and the output clock at which the
   byte a pass's first ring store wrote leaves the FIFO, plus the cubic
   reconstruction's two DMA periods less half a stamp sample, is when that
-  slot sounds (`mp2k.nim` slot_timing). All the figures above were measured
+  slot sounds (`mp2k.rs` slot_timing). All the figures above were measured
   against a real-stream capture one output sample late (a sample `post_init`
   emitted before the HLE was armed); the harnesses now clear both captures.
 * **Quality tier** (`Mp2kHle.quality`, on by default; `DINGBAT_MP2K_QUALITY=0`
@@ -385,7 +385,7 @@ The probes also show where the HLE's render is not the driver's, by design:
   twice-shifted byte, which steps a quiet tail by 5–10 % per frame; the echo
   seed is interpolated between engine-rate cells instead of held (the hold is
   the DMA/DAC's zero-order replay); the sample is not truncated to the FIFO's
-  integer latch — the remainder rides past the 10-bit DAC stage in apu.nim;
+  integer latch — the remainder rides past the 10-bit DAC stage in apu.rs;
   and voices are resampled with a windowed sinc (8-sample half-width, 92 % of
   Nyquist, stretched by the playback step up to 4×) instead of Catmull-Rom,
   so a slow-played sample carries none of the images the driver's linear

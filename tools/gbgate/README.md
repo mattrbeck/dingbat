@@ -16,7 +16,7 @@ writes `<workdir>/results.tsv` (`rom<TAB>status<TAB>first-frame`, status `IDENTI
 `shot.sh` dumps frame N from both builds (`DINGBAT_BENCH_DUMP`) as PNG and reports whether
 they are pixel-identical.
 
-Hygiene built in: ROMs are symlinked into a per-build `roms/` directory (`mbc.nim` derives
+Hygiene built in: ROMs are symlinked into a per-build `roms/` directory (`mbc.rs` derives
 the `.sav` path from the ROM path, so build A's saves cannot feed build B) and `.sav`
 files are deleted before every ROM; each build runs under its own `TMPDIR`; the list is
 read with `read -r`; the watchdog redirects the child's stdout to a file and polls, so a

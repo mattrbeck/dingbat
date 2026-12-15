@@ -1,5 +1,8 @@
 # Performance: how to measure, what is known
 
+File names, build flags and figures here are the Nim core's, which is what was measured.
+The Rust core has the same files and names under `rust/crates/dingbat-core/src/`.
+
 ## Harnesses
 
 * **Native:** `tests/dingbat_bench.nim`. `DINGBAT_BENCH_STATE=<file.state>`

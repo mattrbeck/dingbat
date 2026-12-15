@@ -224,9 +224,9 @@ pull to sync against the fake Drive.
 
 ## Nintendo DS (core and C API)
 
-`libdingbat.a` carries the DS core (`src/dingbat/nds/`) behind
+`libdingbat.a` carries the DS core (`rust/crates/dingbat-core/src/nds/`) behind
 the same C API as the GB/GBA cores, mirroring the web's DS front end
-(`src/dingbat_nds_wasm.nim`, index.js "Nintendo DS", docs/nds/web.md).
+(`rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs`, index.js "Nintendo DS", docs/nds/web.md).
 `ios/include/dingbat.h` is the contract; in short:
 
 | | |
@@ -319,7 +319,7 @@ the library and nothing of the DS shows in Settings.
 | Sound at 32728 Hz; pacing by the display clock as for GB/GBA (the reader's rate control absorbs 59.83 vs 60) | `AudioOutput.syncRate` rebuilds the source node when a load changes `dingbat_audio_sample_rate()`; `GameSession.framesOwed` |
 | Save states, slots, sessions / Resume, checkpoints, Quick Save/Load; error kind 8's wording | the same paths (`dingbat_state_*`); `GameSession.rejectCopy` |
 | Power-off: "The game turned the DS off" with Restart and Library; the battery stored, the resume snapshot deleted, no picture of the black screens, no state of an off console | `NdsState.syncPower`, `GameSession.ndsPoweredOff` / `ndsRestart`, `NdsStageLayers` |
-| Rewind: the button, hold, Rewind to a Moment and Report a Bug's timeline, as for GB/GBA (the DS ring, `nds/rewinding.nim`, 64 MB) | `dingbat_ios.nim` `new_ring` / `push_rewind` / the `dingbat_rewind_scrub_*` DS branches; `RewindScrubberView` (the upright preview held to 260 pt) |
+| Rewind: the button, hold, Rewind to a Moment and Report a Bug's timeline, as for GB/GBA (the DS ring, `nds/rewinding.rs`, 64 MB) | `dingbat-ios/src/api.rs` `new_ring` / `push_rewind` / the `dingbat_rewind_scrub_*` DS branches; `RewindScrubberView` (the upright preview held to 260 pt) |
 | Gated off: Clip that! and Record, Link Cable and 2P, Cheats, run-ahead, the batch of library pictures, tilt / camera / printer / rumble / SGB / enhanced-music UI (their calls are 0 for a DS game) | `PlaybackCluster`, `GameMenu`, `ReportBugView`, `LibraryGrid` (2P), `AddPictures`, run-ahead |
 | Save import: `.sav` / `.dsv` stored whole (no GBA container sniffing) | `ManageSavesView.importSave`, `.dsv` in the save type and Open in |
 

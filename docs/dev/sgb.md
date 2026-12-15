@@ -1,6 +1,6 @@
 # Super Game Boy: borders and palettes
 
-Module: `src/dingbat/gb/sgb.nim`. Test: `nimble test_sgb` (`tests/sgb_test.nim`
+Module: `rust/crates/dingbat-core/src/gb/sgb.rs`. Test: `nimble test_sgb` (`tests/sgb_test.nim`
 against `tests/roms/sgbtest.gb`, built by `tests/roms/sgbtest.py`). Spec:
 [Pan Docs, SGB Functions](https://gbdev.io/pandocs/SGB_Functions.html) and its
 sub-pages (Command Packet, VRAM Transfer, Color Palettes, Unlocking).
@@ -100,7 +100,7 @@ In one-player mode the mask is 0, so P1 reads the same `$F` a handheld does.
 
 **Colour is applied in the pixel emit, not a post-pass.** `GbPpu.sgb_pal` /
 `sgb_attr` are nil on every non-SGB machine and tested once per pixel
-(one site in `fifo_ppu.nim`; the substitution sits in
+(one site in `fifo_ppu.rs`; the substitution sits in
 `fifo_mix`, so `fifo_recompose_last` recolours too). Cost is +0.23 % retired
 instructions (`DINGBAT_BENCH_COUNTERS=1`), the price of not carrying a second
 framebuffer: a post-pass reverse-mapping `DMG_COLORS` is ambiguous once the

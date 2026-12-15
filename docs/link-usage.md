@@ -17,11 +17,11 @@ A link session is lockstep over **emulated** time, not real time:
 
 | Layer | File |
 |---|---|
-| SIO driver interface (`SioDriver`; null = no cable, loopback = plug wired to itself) | `src/dingbat/gba/serial.nim` |
-| In-process lockstep, N cores | `src/dingbat/gba/link.nim`, `src/dingbat/gb/link.nim` |
-| Wire protocol (length-prefixed LE frames: HELLO/CLOCK/TRANSFER/REPLY/BYE) | `src/dingbat/common/linkproto.nim` |
-| Transport-independent protocol core (bounded-lead sync, non-blocking state machine) | `src/dingbat/gba/netcore.nim` |
-| TCP transport (native only) | `src/dingbat/gba/netlink.nim` |
+| SIO driver interface (`SioDriver`; null = no cable, loopback = plug wired to itself) | `rust/crates/dingbat-core/src/gba/serial.rs` |
+| In-process lockstep, N cores | `rust/crates/dingbat-core/src/gba/link.rs`, `rust/crates/dingbat-core/src/gb/link.rs` |
+| Wire protocol (length-prefixed LE frames: HELLO/CLOCK/TRANSFER/REPLY/BYE) | `rust/crates/dingbat-core/src/common/linkproto.rs` |
+| Transport-independent protocol core (bounded-lead sync, non-blocking state machine) | `rust/crates/dingbat-core/src/gba/netcore.rs` |
+| TCP transport (native only) | `rust/crates/dingbat-core/src/gba/netlink.rs` |
 | Browser transport: WebRTC DataChannel + room-code signaling | `web/netplay.js`, `web/signaling/` |
 
 ## Web: local 2-player (one machine)

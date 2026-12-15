@@ -4,7 +4,7 @@ Harness for comparing dingbat's mixed GBA audio against a second emulator's core
 band statistics. It is what diagnosed the Direct Sound FIFO reconstruction: the fractional
 phase between FIFO latch updates must come from the FIFO timer's actual period
 (`2^24 / (65536 - reload)` Hz, via `last_update_cycle`/`inv_period` in
-`src/dingbat/gba/apu/dma_channels.nim`), not from counting 32768 Hz output reads — a
+`rust/crates/dingbat-core/src/gba/apu/dma_channels.rs`), not from counting 32768 Hz output reads — a
 21024 Hz stream (Golden Sun's Bon mixer) makes a read-counted interval flap between 1 and
 2 and evaluates the cubic at random phases. `fifo_interp=false` (config / Audio settings
 "hardware-accurate") bypasses reconstruction for bit-true DAC output; zero-order hold is

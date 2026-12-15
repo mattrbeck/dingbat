@@ -1,7 +1,7 @@
 # Save-state format and compatibility
 
-`src/dingbat/common/serialize.nim` (container), `src/dingbat/gba/savestate.nim`
-and `src/dingbat/gb/savestate.nim` (payloads), `tests/savestate_compat_test.nim`
+`rust/crates/dingbat-core/src/common/serialize.rs` (container), `rust/crates/dingbat-core/src/gba/savestate.rs`
+and `rust/crates/dingbat-core/src/gb/savestate.rs` (payloads), `tests/savestate_compat_test.nim`
 (`nimble test_savestate_compat`, in CI, needs no downloaded ROMs).
 
 ## The container
@@ -171,7 +171,7 @@ a state can hold a call half done, known by where it runs next: the next
 instruction, and the return address of an interrupt taken over the call (the
 sixth word of the BIOS interrupt handler's first frame on the default
 interrupt stack, or `r14_irq` before the push). `migrate_old_bios_call`
-(`gba/savestate.nim`), under the stub BIOS only:
+(`gba/savestate.rs`), under the stub BIOS only:
 
 * **IntrWait / VBlankIntrWait waiting** (next instruction 0x1004, or a
   handler returning to 0x1018): the registers and both stacks are already
@@ -236,10 +236,10 @@ section, one byte per sound channel (DMA1, DMA2): `DMA.fifo_chain`. A refill
 request that lands in a burst's hand-back cycle takes the next burst's first
 read there and holds the word in the channel's latch until the FIFO's next
 request, whose burst writes it and reads three more
-(`gba/apu/dma_channels.nim` FIFO_HANDBACK_CHAIN). A state can fall between the
+(`gba/apu/dma_channels.rs` FIFO_HANDBACK_CHAIN). A state can fall between the
 two; rev ≤ 10 builds never held a word, so their states load with none held.
 The first of the two bytes keeps `fifo_chain` in its low nibble (0..2); its
-high nibble is `DMA.imm_blocked` (`gba/dma.nim` IMM_NEEDS_EDGE, 2026-10-16),
+high nibble is `DMA.imm_blocked` (`gba/dma.rs` IMM_NEEDS_EDGE, 2026-10-16),
 one bit per channel switched to immediate timing while enabled, with no
 enable edge, which requests nothing until CNT_H disables or edge-enables it.
 Builds before it wrote 0 there, so their states load with no channel blocked.
@@ -285,7 +285,7 @@ those is `gba_rom_checksum`.
 
 ## What is deliberately not in the payload
 
-The MP2K sound-engine HLE (`src/dingbat/gba/mp2k.nim`) keeps no state in the
+The MP2K sound-engine HLE (`rust/crates/dingbat-core/src/gba/mp2k.rs`) keeps no state in the
 payload. Everything it holds is a shadow of the game's own driver state in
 emulated RAM — the pass detector and the bus window it watches (reopened
 by the next frame poll), each voice's read cursor and 64-sample

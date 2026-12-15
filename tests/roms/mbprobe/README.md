@@ -106,7 +106,7 @@ in (2 + n + 64 + 1 halfwords, one bit each, WAITCNT 0x4317 = 8/8 WS2
 clocks). The poll is `ldrh [0x0DFFFF00]; tst #1` from EWRAM, ~35 cycles
 per iteration.
 
-**What it pins.** `storage/eeprom.nim` `EEPROM_SETTLE_CYCLES = 108368`
+**What it pins.** `storage/eeprom.rs` `EEPROM_SETTLE_CYCLES = 108368`
 (GBATEK "ca. 108368 clock cycles (ca. 6.5ms)") and the Assumed rule that
 the window restarts at the LAST data bit. `ready − dma_end` is the settle
 as seen from the end of the command; `ready − dma_end + (dma_end − first
@@ -143,7 +143,7 @@ GBATEK "GBA Cart Tilt Sensor"). Hold #2 flat and still.
 X = (b[2] & 0x0F) << 8 | b[3], Y likewise from b[4], b[5]. GBATEK's
 example centre is X 0x392, Y 0x3A0.
 
-**What it pins.** `bus.nim` `tilt_read`: bit 7 of 0x0E008300 is always
+**What it pins.** `bus.rs` `tilt_read`: bit 7 of 0x0E008300 is always
 set (Assumed; conversion time undocumented). The counts are the
 conversion time in ~9-cycle read units (8-clock SRAM access + loop from
 EWRAM); byte 03 says whether the status bit idles ready or busy.
@@ -172,7 +172,7 @@ falling edge, after the rising edge.
 | 6E / 70 / 72 | the same for B |
 | 74+3k, A4/A6/A8 | conversion C with ~100 µs between edges, and its three values |
 
-**What it pins.** `gpio.nim` `gyro_update`: the ADC shifts on the FALLING
+**What it pins.** `gpio.rs` `gyro_update`: the ADC shifts on the FALLING
 edge (Assumed; Wario plays either way). Falling-edge shifting reads as
 `after-falling == after-rising == next clock's before` and the 6A value
 equal to 6C; rising-edge shifting reads as `before == after-falling` and
@@ -205,7 +205,7 @@ or any small cart. Read-only; every read is a 16-bit LDRH, WAITCNT 0x4317.
 Address table n = 0..11: `08000000 08100000 08200000 08400000 08800000
 08FFFFF0 09000000 09FFFFF0 0A000000 0BFFFFF0 0C000000 0DFFFFF0`.
 
-**What it pins.** `cartridge.nim`: a 1 MiB image is mirrored 4x in a
+**What it pins.** `cartridge.rs`: a 1 MiB image is mirrored 4x in a
 4 MiB window, then the address pattern (Assumed from Classic NES Metroid
 jumping into the mirrors). D0/D2 give the window directly; 04 gives its
 end to 32 bytes; rows 0A/0C say what the WS1/WS2 regions return.
@@ -226,7 +226,7 @@ window is 4 MiB (D0 bit 6 set, 04 = 00400000) or the whole 32 MiB (D0 =
 ## Link protocol details (verified against GBATEK, not runnable in dingbat)
 
 dingbat's HLE BIOS returns 1 ("failed") from SWI 25h and has no multiboot
-receive path (`hle_bios.nim` `of 0x25`), so nothing below has been
+receive path (`hle_bios.rs` `of 0x25`), so nothing below has been
 exercised end to end. What has been checked:
 
 - Sender initiation (`sender.s` S1-S7) follows the "Required Transfer

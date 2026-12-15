@@ -2,8 +2,8 @@
 
 Pokémon Ruby/Sapphire/Emerald, Boktai 1–3, Rockman EXE 4.5, Sennen Kazoku and a few
 others carry a Seiko S-3511A real-time clock on the cartridge GPIO port. This page
-records how dingbat's clock behaves and why. Code: `src/dingbat/gba/rtc.nim` (chip),
-`rtc_calendar.nim` (calendar rules, battery-save trailer); tests:
+records how dingbat's clock behaves and why. Code: `rust/crates/dingbat-core/src/gba/rtc.rs` (chip),
+`rtc_calendar.rs` (calendar rules, battery-save trailer); tests:
 `tests/gba_rtc_test.nim`, `tools/playtest/rtc_crosscheck.py` (against mGBA).
 
 ## Decision

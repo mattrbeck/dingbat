@@ -106,7 +106,7 @@ lab), UP 2120-2220 (to Elm), A every 20 to 6700: Elm's talk).
    `(16I + (63-I)F)/16`, down `I(16-F)/16` truncated (GBATEK's own
    formulas, the result truncated; truncating `I*F/16` first fails 448 of
    1120 samples). The composite keeps each channel's dropped low bit
-   (`engine2d.nim` `lsb`) for master brightness; capture stays 15-bit as
+   (`engine2d.rs` `lsb`) for master brightness; capture stays 15-bit as
    GBATEK says. Ours now equals the reference's top five bits on every
    disp_bright frame (`nds_3d_test`), the GS parchment exactly, BlocksDS
    `video_effects/blending` (open since round 6) exactly. Cost: +0.7 %
@@ -124,7 +124,7 @@ lab), UP 2120-2220 (to Elm), A every 20 to 6700: Elm's talk).
    block. With that model the title's game loop keeps pace (the logic
    counter's gap stops at the load-time offsets), the title is 3670 dots
    from the reference's best-matching frame instead of 22 000.
-   (`io/dma.nim`, `nds_compat_test`; ARM7 DMA and the GBA slot keep the
+   (`io/dma.rs`, `nds_compat_test`; ARM7 DMA and the GBA slot keep the
    estimate.)
 
 3. **Ground models missing on the climb to the lookout cabin** (rendering;
@@ -135,7 +135,7 @@ lab), UP 2120-2220 (to Elm), A every 20 to 6700: Elm's talk).
    GXSTAT.0 was set only while a test ran, so the game saw "ready" and took
    the previous model's result (52 such reads a frame; 77 polygons short
    in that scene). GXSTAT.0 is now set from the write that completes a
-   test until it has run (`gpu3d.nim` `gxstat`; `3d_timing_cmds` QUE,
+   test until it has run (`gpu3d.rs` `gxstat`; `3d_timing_cmds` QUE,
    `nds_3d_test` scene_timing; the reference cores in docs/dev/oracles.md).
 
 ### Left (classified)
@@ -181,7 +181,7 @@ lab), UP 2120-2220 (to Elm), A every 20 to 6700: Elm's talk).
    cartridge logo at FFFF0020h (checked against the user's dump at run
    time), our HLE image had code there, and the wave background drawn from
    it moved. The HLE image now leaves 20h-BBh free and direct boot copies
-   the card header's own logo (0C0h-15Bh) in (`hle_bios.s`, `boot.nim`,
+   the card header's own logo (0C0h-15Bh) in (`hle_bios.s`, `boot.rs`,
    `nds_compat_test`). Identical under both BIOSes through 32 000 frames.
 3. **Direct-boot info** (found while hunting the boot offset): 27FF874h
    (firmware[026h], the user's 4F5Dh), 27FF860h (cart[038h]), 27FF890h
@@ -313,7 +313,7 @@ change, is docs/nds/accuracy.md section 7.
 - ARM9 I/O read cost (above): measured and fixed in round 10 (below); a
   hardware measurement of ARM9 I/O and timer reads would
   settle it.
-- Capture blending (`gpu.nim` capture_line) still truncates per GBATEK
+- Capture blending (`gpu.rs` capture_line) still truncates per GBATEK
   where the reference rounds (docs/dev/oracles.md); `video_capture/motion_blur`
   trails differ for it.
 - 24-bit FLASH size: a 256 KB game gets a 512 KB chip; starting at 256 KB

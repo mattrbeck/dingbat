@@ -3,6 +3,10 @@
 The test entry points and their gotchas. This file summarises; the sources it cites are
 the authority.
 
+It describes the Nim harness. Each binary has a Rust twin of the same name in
+`rust/crates/dingbat-tests`, run on the Rust core by `rust/tools/ci.sh` (`rust/PORTING.md`,
+"CI"); both must give the results committed here.
+
 ## Building: `-d:test_harness` is a link flag first
 
 Every headless binary builds with `-d:test_harness`. Besides gating harness-only code

@@ -8,9 +8,15 @@ licence asks to be kept.
 
 | Component | Licence | Copyright |
 |---|---|---|
-| Nim compiler runtime and standard library | MIT | Andreas Rumpf and the Nim contributors |
+| Rust standard library (web and iOS) | MIT OR Apache-2.0 | the Rust project contributors |
+| miniz_oxide (web and iOS) | MIT | RAD Game Tools and Valve Software; Rich Geldreich and Tenacious Software LLC; Frommi; oyvindln |
+| adler2 (web and iOS) | MIT | the adler2 contributors |
+| bitflags, libc crates (web and iOS) | MIT | The Rust Project Developers |
+| errno crate (web and iOS) | MIT | Chris Wong |
+| rustix crate (web and iOS) | MIT | the rustix contributors |
+| Nim compiler runtime and standard library (desktop and web) | MIT | Andreas Rumpf and the Nim contributors |
 | zippy (zlib/deflate in Nim; its deflate encoder ported to Rust in `rust/crates/dingbat-core/src/common/zippy/`) | MIT | Ryan Oldenburg |
-| zlib's inflate (`src/dingbat/vendor/zlib/`, unmodified from 1.3.2) | zlib | Jean-loup Gailly and Mark Adler |
+| zlib's inflate (desktop and web; `src/dingbat/vendor/zlib/`, unmodified from 1.3.2) | zlib | Jean-loup Gailly and Mark Adler |
 | Emscripten runtime, emmalloc (web only) | MIT / NCSA | Emscripten authors |
 | musl libc (web only) | MIT | Rich Felker, et al. |
 | libc++, libc++abi, compiler-rt (web only) | Apache-2.0 with LLVM exception | LLVM Project |
@@ -48,12 +54,14 @@ https://github.com/paullouisageneau/libjuice.
 
 ## Code derived from other projects
 
-- **Booth multiplier carry model** (`src/dingbat/gba/arm/arm.nim`): a port of
+- **Booth multiplier carry model** (`src/dingbat/gba/arm/arm.nim`,
+  `rust/crates/dingbat-core/src/gba/arm/arm.rs`): a port of
   zaydlang/multiplication-algorithm, zlib licence, Copyright (c) 2024
   zaydlang. The full zlib notice is kept in the source file as the licence
   requires.
 - **GBA colour-correction model** (`src/dingbat.nim`, `src/dingbat_wasm.nim`,
-  `src/dingbat_ios.nim`, `src/dingbat/frontend/present_shader.nim`,
+  `src/dingbat_ios.nim`, `rust/crates/dingbat-em/src/dingbat_wasm.rs`,
+  `rust/crates/dingbat-ios/src/api.rs`, `src/dingbat/frontend/present_shader.nim`,
   `web/glpresent.js`, `ios/Dingbat/Sources/PresentShader.swift`): the gamma
   and mixing constants
   of the ares emulator's GBA colour model. ISC licence, Copyright (c)
@@ -74,7 +82,8 @@ https://github.com/paullouisageneau/libjuice.
   `src/dingbat/frontend/present_shader.nim`,
   `ios/Dingbat/Sources/PresentShader.swift`): the edge rule of Hyllian's
   xBR level 2, written anew. MIT licence, Copyright (C) 2011-2016 Hyllian.
-- **Game Boy Camera sensor model** (`src/dingbat/gb/mbc/camera.nim`):
+- **Game Boy Camera sensor model** (`src/dingbat/gb/mbc/camera.nim`,
+  `rust/crates/dingbat-core/src/gb/mbc/camera.rs`):
   follows the sample code in Pan Docs' Game Boy Camera chapter (CC0), by
   Antonio Niño Díaz.
 

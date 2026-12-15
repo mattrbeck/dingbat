@@ -7,9 +7,15 @@ dingbat.
 ## Web / WebAssembly
 
 ```sh
-nimble wasm          # Emscripten build -> web/em.js + web/em.wasm
+nimble wasm          # the Nim core -> web/em.js + web/em.wasm
+OUT=web/rust rust/web-em/build.sh  # the Rust core -> web/rust/
 python3 web/serve.py # serves web/ on http://localhost:8765
 ```
+
+The site runs the Rust core, and the Nim one when Settings > General > Advanced > Rust
+core is off or `web/rust/` is missing. Both need Emscripten on PATH. The Rust build also
+needs [rustup](https://rustup.rs), `rustup target add wasm32-unknown-emscripten`, and
+`cargo fetch --locked` in `rust/` once (it builds offline).
 
 `serve.py` sends `Cross-Origin-Opener-Policy: same-origin-allow-popups` (required for
 the Google Drive sign-in popup) and `Cache-Control: no-store`. The service worker caches
@@ -17,11 +23,15 @@ aggressively and stamps a `CACHE_VERSION`; if a change does not appear, hard-rel
 unregister the worker before assuming the build failed.
 
 Online play needs a signaling server for room codes: Node and zero-dependency Nim
-implementations live in `web/signaling/`.
+implementations live in `web/signaling/`, a Rust one in `rust/crates/dingbat-signaling`.
+
+## iOS
+
+The app runs the Rust core alone: [dev/ios-app.md](dev/ios-app.md).
 
 ## Native
 
-Requires [SDL 3](https://www.libsdl.org/) (through the official
+The desktop app runs the Nim core. Requires [SDL 3](https://www.libsdl.org/) (through the official
 [nim-lang/sdl3](https://github.com/nim-lang/sdl3) binding) and
 [Dear ImGui](https://github.com/ocornut/imgui) via [imguin](https://github.com/dinau/imguin).
 
@@ -39,7 +49,7 @@ on macOS; CI's Linux and Windows builds have only `libSDL3.a` to link).
 solution for the packages"); install from another directory instead, as CI does:
 `cd /tmp && nimble install -y "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy`
 (the registry's `sdl3` is an older, unofficial binding, so the official one is named by URL).
-The web build needs only Emscripten and `zippy`: no SDL (JS presents the picture, plays the
+The Nim web build needs only Emscripten and `zippy`: no SDL (JS presents the picture, plays the
 sound and reads the keys).
 
 ## Windows (cross-compiled)
@@ -58,7 +68,9 @@ linked statically). A different SDL 3 build can be substituted at runtime with
 
 ## CI
 
-`.github/workflows/`: `test.yml` (all test suites, see `tests/README.md`),
+`.github/workflows/`: `test.yml` (all test suites on the Nim core, see `tests/README.md`),
+`rust.yml` (the same suites on the Rust core, fuzzing, and the two cores compared:
+`rust/PORTING.md`, "CI"),
 `deploy-pages.yml` (wasm build to GitHub Pages on push to main; the version, and so
 the web app's Update offer, moves only when a hash of what the app runs does),
 `build-artifacts.yml` (the three desktop builds, `workflow_call` only), `build.yml`

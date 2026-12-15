@@ -49,10 +49,10 @@ the edge at 2x on a fast desktop and below it on phones.
 
 ## How a DS frame is made today
 
-- **Geometry** (`gpu3d/geometry.nim`): commands to clip-space vertices,
+- **Geometry** (`gpu3d/geometry.rs`): commands to clip-space vertices,
   clipped, placed on the screen in whole dots (`to_screen`, sx/sy), into
   Polygon/Vertex RAM; swapped to the renderer at V-blank.
-- **Rasteriser** (`gpu3d/render.nim`): the whole frame at once into a
+- **Rasteriser** (`gpu3d/render.rs`): the whole frame at once into a
   256x192 colour buffer (6-bit RGB + 5-bit alpha) and a per-dot record
   (depth, opaque/translucent polygon IDs, fog/edge flags, AA coverage and
   the layer behind). Opaque polygons Y-sorted, then translucent ones
@@ -60,14 +60,14 @@ the edge at 2x on a fast desktop and below it on phones.
   perspective factors, Z/W-buffer, shadow volumes, toon/highlight; post
   passes AA, edge marking, fog. Per-line costs model the 48-line cache
   (RDLINES_COUNT). A frame whose inputs are unchanged is reused.
-- **Hand-off** (`gpu3d/gpu3d.nim`): lines are copied into `frame` as the
+- **Hand-off** (`gpu3d/gpu3d.rs`): lines are copied into `frame` as the
   display would take them, so a render-register write mid-frame splits the
   frame (`draw_lines`).
-- **2D engine A** (`gpu/engine2d.nim`): BG0 is the 3D line (BG0HOFS
+- **2D engine A** (`gpu/engine2d.rs`): BG0 is the 3D line (BG0HOFS
   scrolls it), composited with the BGs/OBJs by priority and windows
   (painted, `composite`), 3D-over-2D blended by the 3D alpha
   (`blend_3d`), colour effects and master brightness on 6-bit channels.
-- **Display capture** (`gpu/gpu.nim capture_line`): the composite, or the
+- **Display capture** (`gpu/gpu.rs capture_line`): the composite, or the
   3D layer alone, optionally blended with a VRAM bank or the main-memory
   FIFO, written as 15-bit + alpha into an LCDC bank. Games read it back
   as VRAM display (display mode 2), as a 2D bitmap BG or bitmap OBJs, or

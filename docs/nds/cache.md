@@ -2,9 +2,9 @@
 
 Status: **working** (2026-10-02, branch `nds-icache`). Both ARM946E-S
 caches hold contents: the data cache since round 5 (`nds-testroms`), the
-instruction cache since this round. Code: `timing.nim` (TagCache, DcLine,
-IcLine, the cachability tables), `bus9.nim` (`dc_*`, `ic_*`, fetch32/16,
-cp15_write's C7 commands), `bus7.nim` (ARM7 stores), `hle_bios.nim`
+instruction cache since this round. Code: `timing.rs` (TagCache, DcLine,
+IcLine, the cachability tables), `bus9.rs` (`dc_*`, `ic_*`, fetch32/16,
+cp15_write's C7 commands), `bus7.rs` (ARM7 stores), `hle_bios.rs`
 (SoftReset).
 
 ## The hardware
@@ -42,7 +42,7 @@ drains the write buffer (C7,C10,4). GBATEK's SoftReset entry says
 
 ## The model
 
-**Tags and timing** (`timing.nim` TagCache, unchanged): per slot the line
+**Tags and timing** (`timing.rs` TagCache, unchanged): per slot the line
 number + 1, a round-robin victim per set, the last line hit as an inline
 fast path. A fill costs FILL_MAIN / FILL_BIOS master cycles; a hit costs
 nothing beyond the instruction (GBATEK "DS Memory Timings").
@@ -97,7 +97,7 @@ read-only).
   cache's one-mirror rule, nothing is merged: a store keeps every slot
   holding the RAM line.
 - **HLE BIOS**: SoftReset now invalidates both caches after writing the
-  control register, as the real BIOS's routine does (`hle_bios.nim`). No
+  control register, as the real BIOS's routine does (`hle_bios.rs`). No
   other SWI touches the caches or reads code.
 - **Thumb**: a line holds 16 Thumb opcodes; a Thumb pair still shares one
   fetch for timing and its second half is read from the same kept copy.

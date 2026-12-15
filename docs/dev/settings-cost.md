@@ -1,5 +1,8 @@
 # What each web setting costs (2026-09-30)
 
+File names, build flags and figures here are the Nim core's, which is what was measured.
+The Rust core has the same files and names under `rust/crates/dingbat-core/src/`.
+
 Every user-facing setting in the web build, measured through the shipping
 paths on an M2 (Chrome 154), before and after the optimisation round on
 branch `worktree-settings-cost`. "Before" is origin/main `f36831d4`. Scenes:

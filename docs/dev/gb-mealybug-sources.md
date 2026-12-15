@@ -40,7 +40,7 @@ The parenthetical is transposed: `and a` sets Z on LY = 0, so the `jr nz` is
 not taken there and the macro costs 24 T on line 0 against 28 elsewhere. The
 macro cancels a hardware difference: on line 0 the handler's write must be
 issued 4 T earlier to land on the same dot of drawing. dingbat:
-`LY0_PIPE_MCYCLES` (`gb/fifo_ppu.nim`) — line 0's pixel pipeline runs one
+`LY0_PIPE_MCYCLES` (`gb/fifo_ppu.rs`) — line 0's pixel pipeline runs one
 M-cycle ahead of lines 1..143 with every mode flag and STAT source unchanged.
 The alternative reading (line 0's mode 2 STAT interrupt is 4 T late) is
 excluded by mooneye `acceptance/ppu/intr_1_2_timing-GS`, which times that
@@ -86,7 +86,7 @@ The low 3 bits of SCX have no effect." / "Setting WIN_EN again during mode 3 on
 the same scanline will have no effect unless WX has been updated to set the
 window to activate on a pixel that hasn't been drawn yet." / "…it will start
 drawing the **next row** of the window, on the same scanline." dingbat:
-`WIN_EN_ABORT` in `fifo_ppu.nim`; `current_window_line` increments in
+`WIN_EN_ABORT` in `fifo_ppu.rs`; `current_window_line` increments in
 `fifo_reset_bg` gated on `fetching_window`.
 
 ## Per-test: what the source asserts
@@ -271,7 +271,7 @@ head of each line is the phase of the window's first tile:
 | first tile | −7..0 | −6..1 | −5..2 | −4..3 | −3..4 | −2..5 | −1..6 | 0..7 |
 
 (WX = 0 and 1 read one tile past their boundary: the abort catches the fetch
-after the next one.) `WIN_WX0_PHASE` and `WIN_PRE_PX_PHASE` in `gb/gb.nim`.
+after the next one.) `WIN_WX0_PHASE` and `WIN_PRE_PX_PHASE` in `gb/knobs.rs`.
 
 ### `m3_lcdc_obj_en_change`, `m3_obp0_change`
 
@@ -310,8 +310,8 @@ black column per band:
 | `win_map_change`, tile 1 black | X = 1..7 | X = 0..7 |
 
 Four edges, all moved by two bands, and a band is a dot: the write reaches the
-map read two dots later on a CGB. `CGB_MAP_LATENCY = 2` (`gb.nim`, applied at
-`fsGetTile`) — a per-reader delay on LCDC.3/LCDC.6 like `CGB_TDSEL_LATENCY`
+map read two dots later on a CGB. `CGB_MAP_LATENCY = 2` (`knobs.rs`, applied at
+`FetchStage::GetTile`) — a per-reader delay on LCDC.3/LCDC.6 like `CGB_TDSEL_LATENCY`
 (LCDC.4) and `CGB_OBJ_SIZE_LATENCY` (LCDC.2); `CGB_LCDC_LATENCY` ships 0.
 gambatte's `bgtilemap` family brackets the same value, and its `_ds_` rows
 require the delay to scale with the CPU clock (a CPU-clock delay, not a dot

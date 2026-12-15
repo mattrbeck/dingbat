@@ -7,16 +7,16 @@ is the reference for the link layers and the network wire format.
 
 | piece | role |
 |---|---|
-| `src/dingbat/gba/serial.nim` | SIO registers (normal 8/32, multi, UART, GPIO, JoyBus); `SioDriver` is consulted on transfer start and completes a transfer later (`finish(data, at_cycle)` fills SIODATA/SIOMULTI, clears busy, raises the IRQ). The null driver is the no-cable behaviour (mGBA suite SIO R/W, SIO timing) |
+| `rust/crates/dingbat-core/src/gba/serial.rs` | SIO registers (normal 8/32, multi, UART, GPIO, JoyBus); `SioDriver` is consulted on transfer start and completes a transfer later (`finish(data, at_cycle)` fills SIODATA/SIOMULTI, clears busy, raises the IRQ). The null driver is the no-cable behaviour (mGBA suite SIO R/W, SIO timing) |
 | loopback driver | SO→SI, master-only; multi mode = parent of a single-unit bus (own word in SIOMULTI0, `0xFFFF` elsewhere). The deterministic driver-interface test |
-| `src/dingbat/gba/link.nim` | in-process lockstep coordinator, 2–4 cores |
-| `src/dingbat/gb/serial.nim`, `src/dingbat/gb/link.nim` | the GB equivalents (`GbSerialDriver`, two-core coordinator) |
-| `src/dingbat/common/linkproto.nim` | wire encode/decode, wasm-safe |
-| `src/dingbat/gba/netcore.nim` | transport-independent protocol state machine (handshake, bounded lead, speculation — `docs/dev/speculative-rollback-handoff.md`) |
-| `src/dingbat/gba/netlink.nim` | native TCP pump over `netcore` |
+| `rust/crates/dingbat-core/src/gba/link.rs` | in-process lockstep coordinator, 2–4 cores |
+| `rust/crates/dingbat-core/src/gb/serial.rs`, `rust/crates/dingbat-core/src/gb/link.rs` | the GB equivalents (`GbSerialDriver`, two-core coordinator) |
+| `rust/crates/dingbat-core/src/common/linkproto.rs` | wire encode/decode, wasm-safe |
+| `rust/crates/dingbat-core/src/gba/netcore.rs` | transport-independent protocol state machine (handshake, bounded lead, speculation — `docs/dev/speculative-rollback-handoff.md`) |
+| `rust/crates/dingbat-core/src/gba/netlink.rs` | native TCP pump over `netcore` |
 | `web/netplay.js`, `web/signaling/` | WebRTC DataChannel bridge and the rendezvous server |
 
-## In-process lockstep (`gba/link.nim`)
+## In-process lockstep (`gba/link.rs`)
 
 * `new_link(cores)` takes N post-init cores (core 0 = multi parent / cable
   head). `step_frame()` advances the core with the smallest global clock in
@@ -141,10 +141,10 @@ different CRCs and link fine; incompatible games fail their own handshake.
 
 ## Sync checks (online rollback link)
 
-Both sides of an online link run both games (`gba/rollback.nim`,
-`gb/rollback.nim`) and only inputs cross, so two builds whose cores differ,
+Both sides of an online link run both games (`gba/rollback.rs`,
+`gb/rollback.rs`) and only inputs cross, so two builds whose cores differ,
 or a determinism bug, can drift apart silently. Builds that check now say
-so in the HELLO: `[21]` core id (`common/linksync.nim CORE_ID`, the git trees
+so in the HELLO: `[21]` core id (`common/linksync.rs CORE_ID`, the git trees
 of `gba/`, `gb/`, `common/`, the same on web, iOS and desktop when the
 core source is), `[29]` build time (the commit's, `BUILD_TIME`), `[33]`
 bit 0 "checks" and bit 1 "supports dingbat" (an iOS Supporter: the transfer scene crowns their
@@ -249,7 +249,7 @@ local one (`OnlineHooks.resynced`).
   driver; best interop per effort.
 * **JoyBus over TCP** for Dolphin's Integrated GBA
   ([jbus](https://github.com/AxioDL/jbus), port 5738): the JoyBus registers
-  exist in `serial.nim`; RESET/STATUS/READ/WRITE over TCP are not wired.
+  exist in `serial.rs`; RESET/STATUS/READ/WRITE over TCP are not wired.
 * **GB↔GBA heterogeneous link**: both layers resolve a transfer as one byte
   each way, so a bridge driver pairs them; the new piece is clock-rate
   weighting in the coordinator (GB ×4, GBA ×1, GB double-speed ×2). Gen 2 ↔

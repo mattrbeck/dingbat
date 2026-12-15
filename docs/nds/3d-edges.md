@@ -6,8 +6,8 @@ the evidence, and what is still open. Hardware facts are GBATEK ("DS 3D
 Rendering", "Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing", "Polygon
 Attributes", "DISP_1DOT_DEPTH") unless marked; values settled by black-box
 reference runs are rows in docs/dev/oracles.md ("### NDS 3D engine"); the rest
-is marked Assumed. Code: `src/dingbat/nds/gpu3d/render.nim` (rasteriser,
-post passes), `gpu3d/geometry.nim` (1-dot culling, clipping).
+is marked Assumed. Code: `rust/crates/dingbat-core/src/nds/gpu3d/render.rs` (rasteriser,
+post passes), `gpu3d/geometry.rs` (1-dot culling, clipping).
 
 ## Evidence used
 
@@ -111,7 +111,7 @@ The console does not sort: it walks two chains of edges and decides once,
 from the polygon's facing, which chain is the left one. Where a
 self-crossing or concave polygon puts that chain on the right, the row is
 "swapped" (polyrastertest's word) and drawn by rules of its own, glitches
-included. Code: `draw_polygon`, `Chain`, `facing` in render.nim.
+included. Code: `draw_polygon`, `Chain`, `facing` in render.rs.
 
 - **Chains** (polyrastertest 27-29, 70). From the top vertex (the first
   vertex on the top row) one chain runs forward in vertex order, one
@@ -128,7 +128,7 @@ included. Code: `draw_polygon`, `Chain`, `facing` in render.nim.
   are drawn differently. Assumed: the determinant of the three vertices'
   (x, y, w) (every scene has w = 1.0, so only the sign of the 2D cross is
   pinned) and the vertices after clipping (the same first three in every
-  clipped scene). Culling (geometry.nim) still uses the whole polygon's
+  clipped scene). Culling (geometry.rs) still uses the whole polygon's
   screen area: no scene culls.
 - **Line rows** (24, 27-29). A row whose two chains are on one segment
   (same two endpoints) is drawn whole, as line segments are; three

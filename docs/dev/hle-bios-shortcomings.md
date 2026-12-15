@@ -1,8 +1,9 @@
 # HLE BIOS: known gaps
 
-The built-in GBA BIOS is three files in `src/dingbat/gba/`: `hle_bios.s`,
-the stub image's code, which the emulated CPU runs; `hle_bios.nim`, the
-SWIs answered in Nim; `hle_sound.nim`, the sound driver. The HLE BIOS
+The built-in GBA BIOS is three files: `src/dingbat/gba/hle_bios.s`, the stub
+image's code, which the emulated CPU runs, and in `rust/crates/dingbat-core/src/gba/`
+`hle_bios.rs`, the SWIs answered by the host, and `hle_sound.rs`, the sound
+driver. The HLE BIOS
 passes the same mGBA suite rows as the official BIOS except where noted in
 `tests/results_mgba_suite.md`. What it does not model:
 
@@ -54,7 +55,7 @@ passes the same mGBA suite rows as the official BIOS except where noted in
   measured post-boot state — but VRAM/palette keep the pre-jump contents
   (no logo) and the jingle is silent. A jump landing exactly on a vblank
   start counts that vblank.
-* **The BIOS-resident MP2K sound driver** (`hle_sound.nim`) is modelled
+* **The BIOS-resident MP2K sound driver** (`hle_sound.rs`) is modelled
   from the real BIOS's observed behaviour (probe ROMs and harness in
   `tools/biosdrv`, `tests/biosdrv_probe.nim`): SoundDriverInit, Mode, VSync,
   VSyncOff, VSyncOn, ChannelClear, SoundDriverMain's PCM mixer and every

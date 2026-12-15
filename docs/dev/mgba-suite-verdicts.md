@@ -188,8 +188,8 @@ The Video suite has no automated verdict and the auto-run ROM the runner
 fetches skips it. `tests/mgba_video.nim` drives upstream's interactive build
 through its menus and diffs each test's "actual" frame against its
 "expected" one. All seven are pixel-exact; the four that did not match
-before 2026-09-15 are PPU behaviour in `ppu.nim` (see `bg_enable_hist`,
-`win0_inside`, `oam_view`, `bg_enable_cycle` in `gba.nim`):
+before 2026-09-15 are PPU behaviour in `ppu.rs` (see `bg_enable_hist`,
+`win0_inside`, `oam_view`, `bg_enable_cycle` in `types.rs`):
 
 * **Layer toggle / Layer toggle 2** — a BG draws while DISPCNT enables it
   now and at a sample 34 cycles into the line two lines back: enable shows

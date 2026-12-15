@@ -85,8 +85,8 @@ Almost every "differs" is one of:
 Each in its own commit, and each core fix with a check in
 `tests/nds_compat_test.nim` (`nimble test_ndscompat`).
 
-1. **ARM9 protection unit aborts** (`a709685e`; `bus9.nim` pu_check9,
-   `timing.nim` access tables, `arm/cpu.nim` take_abort). Found by
+1. **ARM9 protection unit aborts** (`a709685e`; `bus9.rs` pu_check9,
+   `timing.rs` access tables, `arm/cpu.rs` take_abort). Found by
    nds-examples `exceptionTest`: a store to 0x2000 (no region under libnds)
    must reach libnds's data-abort handler and show its Guru Meditation
    screen; ours showed a blank screen and wrote into ITCM. Now a refused
@@ -103,7 +103,7 @@ Each in its own commit, and each core fix with a check in
    reference's screen; gimlids (no BIOS files) takes the same data abort as
    the reference.
 2. **Direct boot leaves the firmware's protection regions** (`8a2149fc`;
-   `boot.nim`). The 4K intro sd4k enables the PU after defining only its
+   `boot.rs`). The 4K intro sd4k enables the PU after defining only its
    ITCM region and runs from main RAM under the firmware's region 1; with
    the regions zeroed it sat in a prefetch-abort loop (with the old core it
    only worked because nothing aborted). Values read from the reference's
@@ -111,7 +111,7 @@ Each in its own commit, and each core fix with a check in
    core); control (12078h) and DTCM (0080000Ah) stay as the BIOS hand-off
    writes them. sd4k now renders its tunnel like the reference.
 3. **CP15 writes no longer rebuild the tables needlessly** (`aa0f3ed4`;
-   `timing.nim` update_control/update_regions, `bus9.nim` cp15_write). The
+   `timing.rs` update_control/update_regions, `bus9.rs` cp15_write). The
    BIOS's exception path switches the PU off and on around each pass; The
    Strongest Demo, crashed into an abort loop (white on both cores), did
    that thousands of times a frame and every control write recomputed 4096
@@ -126,7 +126,7 @@ Each in its own commit, and each core fix with a check in
    Escape matches frame for frame and the others line up.
 
 5. **ARM9 branch refill for a jump back into the fetched word**
-   (`a603bbf2`; `bus9.nim` fetch_cost9). The fetch-cost model inferred
+   (`a603bbf2`; `bus9.rs` fetch_cost9). The fetch-cost model inferred
    branches from word addresses, so a jump to the word just fetched (a
    two-opcode Thumb loop, ARM "B .") was free: WaitByLoop's SUB/BGT ran at
    2 ARM9 cycles a pass in the real BIOS where GBATEK's WaitByLoop table
@@ -135,7 +135,7 @@ Each in its own commit, and each core fix with a check in
    loops now execute a third as many opcodes (StellaDS after its exit:
    1106k -> 379k ARM9 opcodes a frame, 170 -> 79 M host instructions).
 6. **HLE BIOS SWIs cost what the BIOS's code costs** (`81365e68`;
-   `hle_bios.nim` hle_overhead). The Nim SWIs charged only their memory accesses: a
+   `hle_bios.rs` hle_overhead). The host-side SWIs charged only their memory accesses: a
    512-unit CpuSet took a third of the real BIOS's cycles, GetCRC16 a
    fiftieth, Div/Sqrt almost nothing. Entry/return plus loop overhead,
    measured by running the BIOS dumps' own code in this core (ARM9 with PU
@@ -220,7 +220,7 @@ build):
 | SoulSilver (boot) | 78.3 | 88 | 83 | baseline |
 | trans flag (beam race) | 250 | 789 | 280 | never halts: cycle-counted waits on VCOUNT on both CPUs |
 | UFO from Planet Slime | 215 | 517 | 245 | both CPUs poll instead of halting |
-| sd4k | 155 | 244 | 0 | 3D: full-screen fogged tunnel (render.nim plot + fog ~60 % of samples) |
+| sd4k | 155 | 244 | 0 | 3D: full-screen fogged tunnel (render.rs plot + fog ~60 % of samples) |
 | k2 numbering sucks | 152 | 373 | 296 | polling, then its crash path |
 | NitroGrafx | 151 | 516 | 8 | menu loop polls (3+ opcode loop) instead of halting |
 | Our First Time | 141 | 366 | 2 | 3D + polling |

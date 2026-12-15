@@ -18,14 +18,18 @@ and nothing they send waits for the player to choose a file.
 
 ## Where a bug would hurt
 
-- **Web**: the core is wasm built with `-d:danger` (no bounds or range checks). An
-  out-of-bounds access stays inside wasm's linear memory: it can corrupt the emulator, not
-  escape the tab. What reaches the page's JavaScript (names, pictures, text) is the real
+- **Web**: the core is the Rust one by default, where an out-of-bounds access is a panic
+  that stops the game. The Nim one behind the switch is wasm built with `-d:danger` (no
+  bounds or range checks), where it stays inside wasm's linear memory: it can corrupt the
+  emulator, not escape the tab. What reaches the page's JavaScript (names, pictures, text) is the real
   risk there.
-- **iOS and desktop**: native, built `-d:release` with Nim's checks on, except the hot
-  loops that turn them off (`{.push boundChecks: off, ...}`, in five files) and `UncheckedArray`/`ptr` casts. A
-  bug in one of those is memory corruption in a native process. A Swift read past a
-  `Data`'s end ends the app.
+- **iOS**: native, the Rust core (`dingbat-core` is `#![forbid(unsafe_code)]`). A bad
+  index is a panic, caught at the C API and shown as a fault; `unsafe` is only in the C API
+  crate and the compression one. A Swift read past a `Data`'s end ends the app.
+- **Desktop**: native, the Nim core built `-d:release` with Nim's checks on, except the hot
+  loops that turn them off (`{.push boundChecks: off, ...}`, in five files) and
+  `UncheckedArray`/`ptr` casts. A bug in one of those is memory corruption in a native
+  process.
 
 No route from a ROM alone to code execution on the host was found (by reading the GB/GBC
 and GBA cores, 2026-11-19, not by fuzzing ROMs).
@@ -34,13 +38,14 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 
 ### Save states (a file, Drive, or a link friend)
 
-- **Decompression is capped.** States are deflated; `serialize.nim` inflates through
-  zlib's own inflate (vendored, `src/dingbat/vendor/zlib`) into at most
+- **Decompression is capped.** States are deflated; `serialize.rs` inflates through
+  miniz_oxide (the Nim core through zlib's own inflate, vendored in
+  `src/dingbat/vendor/zlib`) into at most
   `STATE_PLAIN_MAX` (128 MiB), so a small stream cannot ask for gigabytes
-  (`common/inflate_bound.nim`).
+  (`common/inflate_bound.rs`).
 - **Fields are range-checked on load**, not trusted: bank numbers, register indices, PPU
-  position (`gb/savestate.nim` and the GBA/DS loaders), and every scheduler deadline must
-  sit within `MAX_EVENT_HORIZON` of the clock (`common/scheduler.nim`). A refused state
+  position (`gb/savestate.rs` and the GBA/DS loaders), and every scheduler deadline must
+  sit within `MAX_EVENT_HORIZON` of the clock (`common/scheduler.rs`). A refused state
   leaves the running machine as it was.
 - **A loaded state cannot hang a frame.** `step_frame` gives up after
   `FRAME_STEP_LIMIT` steps (16 frames' worth) on GB and GBA, alone and linked; the DS
@@ -51,7 +56,7 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   for a minute each; `ndsstate` runs on a desk only (the DS ROMs are not in the repo).
   Kept crash inputs: `tests/fuzz/regress/`.
   The Rust core has the same targets (`rust/tools/fuzz.sh`, in rust.yml), which replay
-  the same kept inputs; there a panic is the finding, since a panic ends the app.
+  the same kept inputs; there a panic is the finding, since a panic stops the game.
 
 ### A link friend
 

@@ -126,8 +126,8 @@ polygon/vertex RAM limits, scanline timing) needs its data file re-recorded
 Each in its own commit, each with checks in `tests/nds_testroms_test.nim`
 (`nimble test_ndstestroms`).
 
-1. **POWCNT1 gates its units** (`be36c369`; `bus9.nim` pal_oam_on,
-   io9_write; `boot.nim`). Found by gx_powcnt: with engine A off its
+1. **POWCNT1 gates its units** (`be36c369`; `bus9.rs` pal_oam_on,
+   io9_write; `boot.rs`). Found by gx_powcnt: with engine A off its
    PAL/OAM counters kept counting where the reference reads 0. GBATEK
    "DS Power Control": a disabled unit's ports are read-only and its
    palette reads zero. `disp_powcnt` (new, `tests/nds/src/disp_powcnt`)
@@ -139,8 +139,8 @@ Each in its own commit, each with checks in `tests/nds_testroms_test.nim`
    through the dumps with `ndsrun --boot firmware`) and what the
    reference's direct boot leaves; we had 0203h (3D off). SoulSilver
    unchanged.
-2. **The ARM9 data cache holds data** (`26284a23`, `5c0d6ed8`, `dde3dd76`; `timing.nim` DcLine,
-   `bus9.nim` dc_*, `bus7.nim`). Found by BlocksDS `cache/data_cache_ops`,
+2. **The ARM9 data cache holds data** (`26284a23`, `5c0d6ed8`, `dde3dd76`; `timing.rs` DcLine,
+   `bus9.rs` dc_*, `bus7.rs`). Found by BlocksDS `cache/data_cache_ops`,
    whose source gives the hardware's screen; we (and the reference) showed
    every store reaching memory at once. Now a CPU store to a cached
    write-back line stays in the cache until the line is cleaned or evicted,
@@ -158,7 +158,7 @@ Each in its own commit, each with checks in `tests/nds_testroms_test.nim`
    GBATEK says it does ("Fails on ARM9 when cache is enabled (always
    returns 8MB state)"; BlocksDS `system/swi_calls` prints it; the
    reference prints 0); the HLE BIOS now answers the same when the cache
-   covers the probe or its mirror (`hle_bios.nim`, two new cases in
+   covers the probe or its mirror (`hle_bios.rs`, two new cases in
    `tests/nds_hle_bios_test.nim` against the real BIOS). SoulSilver runs its main RAM
    write-back (36 lines apart from memory at frame 600) and renders
    frames 3000/5000/8000 unchanged; host instructions +1.0 % over its first

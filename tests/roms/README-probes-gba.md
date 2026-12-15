@@ -1,5 +1,8 @@
 # GBA probe pages v7 — OBJBUDGET, OBJGEOM, DMAOPENBUS, PSGBIAS
 
+Constants are cited from the Nim core, with the comments quoted from it. The Rust core
+has them under the same names in `rust/crates/dingbat-core/src/gba/`.
+
 Four probes for four GBA questions in `docs/dev/hwprobe-questions.md`. Three
 are `gbaedge.gba` pages (37-39); the fourth is a separate audio ROM,
 `psgbias.gba`, that is photographed **and recorded**.

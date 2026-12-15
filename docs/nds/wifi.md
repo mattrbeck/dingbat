@@ -60,7 +60,7 @@ mode only: `WlMgrMode_LocalComms` is "not yet supported".
 
 ## The model
 
-`io/wifi.nim` keeps the register model it had (widths, resets, IRQ edge,
+`io/wifi.rs` keeps the register model it had (widths, resets, IRQ edge,
 power, timers, BB/RF) and adds:
 
 - **Transmitter**: one frame at a time; stages preamble -> data -> (ACK
@@ -82,7 +82,7 @@ power, timers, BB/RF) and adds:
   end. The channel is matched from the RF writes against the firmware's
   table (0 = unknown, hears everything; the synthesized firmware has a
   table derived from GBATEK, docs/nds/saves.md). W_RF_PINS: 0044h preamble, 0046h data, 0084h listening.
-- **Lockstep** (`nds/air.nim`): `AirLink` runs every machine to the same
+- **Lockstep** (`nds/air.rs`): `AirLink` runs every machine to the same
   master-cycle target in 4096-cycle (61 us) quanta. Every cross-console
   effect lands at least a preamble (96 us) after it is posted, so it is
   always in the receiver's future; ACKs and replies are later still. No
@@ -137,7 +137,7 @@ machine): about 65 frames/s for the pair.
 
 ### (a) Two consoles over dingbat's WebRTC transport
 
-The GBA link (`gba/netcore.nim`) lets each side run ahead of the newest peer
+The GBA link (`gba/netcore.rs`) lets each side run ahead of the newest peer
 clock by a bounded lead and stalls the emulated clock otherwise; a SIO
 transfer anchors to explicit cycles, so latency slows emulation but never
 desyncs it. The same conservative scheme for the DS needs a lead no larger

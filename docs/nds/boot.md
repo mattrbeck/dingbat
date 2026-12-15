@@ -8,10 +8,10 @@ way into its intro, with frames matching the reference core's own firmware
 boot (below). Direct boot (the default) is unchanged for every dump form and
 now also takes encrypted secure areas.
 
-Code: `src/dingbat/nds/io/cartcrypt.nim` (KEY1, KEY2, secure-area forms),
-`io/cart.nim` (the card's protocol), `boot.nim` (`direct_boot`,
-`firmware_boot`, `synth_firmware`), `nds.nim` (`NdsBoot`, `new_nds`,
-`load_nds`), `io/spi.nim` (user-settings choice). Tests:
+Code: `rust/crates/dingbat-core/src/nds/io/cartcrypt.rs` (KEY1, KEY2, secure-area forms),
+`io/cart.rs` (the card's protocol), `boot.rs` (`direct_boot`,
+`firmware_boot`, `synth_firmware`), `nds.rs` (`NdsBoot`, `new_nds`,
+`load_nds`), `io/spi.rs` (user-settings choice). Tests:
 `tests/nds_boot_test.nim` (`nimble test_ndsboot`).
 
 ## What the hardware does
@@ -58,7 +58,7 @@ no way to start at the reset vectors. An encrypted dump crashed.
 
 ## What dingbat does now
 
-**Card (cart.nim).** Three modes: raw after reset, KEY1 after `3C` (only
+**Card (cart.rs).** Three modes: raw after reset, KEY1 after `3C` (only
 with a KEY1 table: the BIOS7 dump's), main after `A`. KEY1 commands are
 decrypted with the gamecode level-2 key; `2bbbb...` serves the secure area
 in card form (a decrypted dump re-encrypted, an encrypted one as dumped);
@@ -86,7 +86,7 @@ what the BIOS would leave for each dump form (cartcrypt `boot_secure_area`):
 An encrypted dump without a BIOS7 dump direct-boots with a warning (the game
 will crash: nothing can decrypt it).
 
-**Firmware boot (`boot.nim` firmware_boot).** Both CPUs at their reset
+**Firmware boot (`boot.rs` firmware_boot).** Both CPUs at their reset
 vectors, POSTFLG/BIOSPROT 0, the card in reset, POWCNT2 = 1 (GBATEK);
 WRAMCNT 0, EXMEMCNT 0x2000 and POWCNT1 0 are Assumed (GBATEK gives no reset
 values; the BIOS sets them before they matter). Nothing else is faked: the
@@ -106,7 +106,7 @@ health and safety, A launches the selected card), or touch anywhere on the
 warning and on the card's tile. `-d:ndsdebug` builds take `--cartlog`: one
 line per card transfer (mode, ROMCTRL, plain command, first reply bytes).
 
-**Wasm (not done).** `nds_load` in `src/dingbat_nds_wasm.nim` needs a boot
+**Wasm (not done).** `nds_load` in `rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs` needs a boot
 argument passed to `new_nds(..., boot = ...)`, and web/nds.html must hand it
 all three dumps; a dump-less page can only direct-boot.
 

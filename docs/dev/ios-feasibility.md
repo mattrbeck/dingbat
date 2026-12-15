@@ -1,5 +1,8 @@
 # iOS: what is proven and how to build it
 
+File names, build flags and figures here are the Nim core's, which is what was measured.
+The Rust core has the same files and names under `rust/crates/dingbat-core/src/`.
+
 `docs/dev/ios-experiment/build-ios-core.sh` reproduces every build below;
 `ios_core_api.nim` is the C API wrapper; `driver.c` a minimal consumer.
 `src/dingbat_ios.nim` is the in-tree entry point.
