@@ -31,10 +31,16 @@ build() { # crate, lib name
   echo "$rust/target/wasm32-unknown-emscripten/release/lib$2.a"
 }
 
+# Rust's prebuilt std carries wasm exception handling (try/catch_all), which
+# Safari before 15.2 cannot compile. With panic=abort nothing ever throws
+# through Rust frames, so the instructions go: the module then needs only
+# what the Nim build needs (bulk memory, sign-ext, saturating float-to-int).
+noeh=(-s BINARYEN_EXTRA_PASSES=--strip-eh)
+
 mkdir -p "$out/nds"
 lib=$(build dingbat-em dingbat_em | tail -1)
 # shellcheck disable=SC2046
-emcc "$lib" -lrt -lm -lm $(passl "$repo/src/dingbat_wasm.nims") ${extra[@]+"${extra[@]}"} \
+emcc "$lib" -lrt -lm -lm $(passl "$repo/src/dingbat_wasm.nims") "${noeh[@]}" ${extra[@]+"${extra[@]}"} \
   -o "$out/em.js" -ldl
 
 lib=$(build dingbat-em-nds dingbat_em_nds | tail -1)
@@ -43,6 +49,6 @@ lib=$(build dingbat-em-nds dingbat_em_nds | tail -1)
 # what dingbat_wasm.nims gives the GB/GBA core.
 # shellcheck disable=SC2046
 emcc "$lib" -lrt -lm -lm $(passl "$repo/src/dingbat_nds_wasm.nims") -s STACK_SIZE=1048576 \
-  ${extra[@]+"${extra[@]}"} -o "$out/nds/nds.js" -ldl
+  "${noeh[@]}" ${extra[@]+"${extra[@]}"} -o "$out/nds/nds.js" -ldl
 
 ls -l "$out/em.wasm" "$out/nds/nds.wasm"
