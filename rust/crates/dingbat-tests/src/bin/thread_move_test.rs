@@ -217,7 +217,7 @@ fn ring_view(rw: &Rewind, whole: bool) -> Vec<u8> {
 }
 
 /// One ring inline, one off the emulation thread, the same scripted run of
-/// pushes (through maybe_push, with and without a thumbnail proc), pops,
+/// pushes (through maybe_push, with and without a thumbnail hook), pops,
 /// commits to a moment, clears, a move back inline and out again, compared
 /// after every step. A thumbnail every third push and a stretch of pushes
 /// alone, so the cadence the two sides keep apart has to stay in step.

@@ -425,7 +425,7 @@ fn main() {
         }
         check("thumbnails are 6 snapshots apart", spacing_ok);
         check("the first push is a thumbnail", rw.thumb_id(rw.thumb_count() - 1) == 0);
-        // No thumbnail proc (the native GUI has no scrubber) must cost nothing.
+        // No thumbnail hook (the native GUI has no scrubber) must cost nothing.
         let mut bare = new_rewind(64 * 1024 * 1024, 10, REWIND_KEY_EVERY);
         let mut c3 = new_core(0x7777_0001u32);
         for _ in 0..60 {
