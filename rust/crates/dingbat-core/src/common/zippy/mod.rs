@@ -314,6 +314,56 @@ mod tests {
         }
     }
 
+    /// Literal/length weights that are powers of two summing to 1024, so each
+    /// code is exactly log2(1024 / weight) bits: every byte value twice as a
+    /// literal (256 codes of 9 bits); the end of block and copies of 11, 13
+    /// and 15 bytes once (10 bits); copies of 258, 5, 6, ..., 10 bytes 256,
+    /// 128, ..., 4 times (2 to 8 bits). A run is one literal then copies at
+    /// distance 1; each value's other literal is a lone noise byte. BEST_SPEED
+    /// starts a fragment every 32 KiB: each starts inside noise, so it parses
+    /// the input as the other levels do.
+    fn one_length_256_codes() -> Vec<u8> {
+        let mut tails: Vec<usize> = Vec::new();
+        for (n, len) in [(128, 5), (64, 6), (32, 7), (16, 8), (8, 9), (4, 10), (1, 11), (1, 13), (1, 15)] {
+            tails.extend(std::iter::repeat_n(len, n));
+        }
+        // Every value once, and 255, which has no run, twice.
+        let mut noise = (0..256u32).map(|i| (i * 167 + 3) as u8).chain([255]);
+        let mut o: Vec<u8> = noise.by_ref().take(8).collect();
+        let mut v = 0;
+        let mut run = |o: &mut Vec<u8>, copies: usize| {
+            o.extend(std::iter::repeat_n(v as u8, 1 + 258 * copies + tails[v]));
+            v += 1;
+            v
+        };
+        for (f, copies) in [124, 124, 8].into_iter().enumerate() {
+            let edge = 32768 * (f + 1);
+            let mut next = run(&mut o, copies);
+            while next < tails.len() && (f == 2 || o.len() + 1 + tails[next] + 20 <= edge) {
+                next = run(&mut o, 0);
+            }
+            if f < 2 {
+                o.extend(noise.by_ref().take(edge + 3 - o.len()));
+            }
+        }
+        o.extend(noise);
+        o
+    }
+
+    #[test]
+    fn one_length_256_codes_inflate() {
+        let input = one_length_256_codes();
+        for level in [-1, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
+            let z = compress(&input, level, dfZlib).unwrap();
+            assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap(), input, "level {level}");
+            let capped = crate::common::inflate_bound::zlib_inflate_capped(&z, input.len() as isize, 0);
+            assert_eq!(capped.unwrap(), input, "level {level}");
+            // zippy 0.10.20 with its count widened to u16; as released it
+            // writes 874 bytes that fail their Adler-32.
+            assert_eq!((z.len(), fnv64(&z)), (874, 0x0997E173653C6D4E), "level {level}");
+        }
+    }
+
     #[test]
     fn deflate_is_zlib_without_its_wrapper() {
         let mut r = Rng(2);

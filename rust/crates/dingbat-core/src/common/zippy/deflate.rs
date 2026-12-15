@@ -236,10 +236,10 @@ fn huffman_codes(frequencies: &[u32], min_codes: isize, code_length_limit: isize
         }
     }
 
-    // PORT: u8 as in zippy, wrapping as it does. 256 or more codes of one
-    // length with longer ones present then give a stream nothing inflates;
-    // kept so the bytes stay zippy's.
-    let mut histogram = [0u8; MAX_CODE_LENGTH + 1];
+    // PORT: u16 where zippy has u8, which 256 codes of one length wrap (the
+    // literal/length alphabet has 286); the longer codes then overlap them and
+    // nothing inflates the stream. Below 256 the codes are zippy's.
+    let mut histogram = [0u16; MAX_CODE_LENGTH + 1];
     for &l in &code_lens {
         histogram[l as usize] += 1;
     }
@@ -247,7 +247,7 @@ fn huffman_codes(frequencies: &[u32], min_codes: isize, code_length_limit: isize
 
     let mut next_code = [0u16; MAX_CODE_LENGTH + 1];
     for i in 1..=MAX_CODE_LENGTH {
-        next_code[i] = (next_code[i - 1] + histogram[i - 1] as u16) << 1;
+        next_code[i] = (next_code[i - 1] + histogram[i - 1]) << 1;
     }
 
     // Convert to canonical codes (+ reversed)

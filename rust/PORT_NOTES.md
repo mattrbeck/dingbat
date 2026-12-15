@@ -121,9 +121,15 @@ joypad.rs): `gb_harness_input`, `gb_harness_ops`, `gb_harness_op`.
   core's bytes; bump both together. Its test holds it to hashes taken from
   the Nim library (`DINGBAT_ZIPPY_DUMP=<dir>` writes the inputs to hash
   again). Inflate is miniz_oxide.
-- zippy counts code lengths in a u8: 256 or more codes of one length give a
-  stream nothing inflates. The port keeps that, to stay byte-equal. Found
-  with a built input; no real state reached it.
+- One departure: zippy counts the codes of each length in a u8, so 256 or
+  more literal/length codes of one length, with longer codes present, give
+  a stream nothing inflates (the longer codes overlap the 256). The port
+  counts in a u16. Its bytes differ from zippy's only where zippy's do not
+  inflate, and there they are zippy's with that one change (deflate.nim
+  line 136, `uint8` to `uint16`): `one_length_256_codes_inflate` pins them,
+  on a built input that reaches it at every LZ77 level, BEST_SPEED (packed
+  states) included. The Nim builds still run zippy as released; 0.10.19
+  has the same line. No real state has been seen to reach it.
 
 ## GBA
 
