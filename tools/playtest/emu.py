@@ -87,10 +87,18 @@ class DriverError(RuntimeError):
 
 _fresh_checked = set()
 ROOT = os.path.dirname(os.path.dirname(HERE))
-# What the dingbat driver is built from: the GBA core imports nothing
-# outside gba/ and common/ (the DS core and the frontends are not in it)
-DRIVER_SOURCES = ('src/dingbat/gba', 'src/dingbat/common', 'tools/playtest/drivers/dingbat_driver.nim',
-                  'nim.cfg', 'tools/playtest/build.sh')
+# What the dingbat driver is built from: the GBA core reaches nothing
+# outside gba/ and common/ but the crate root and one helper in gb/mbc (the
+# DS core and the frontends are not in it); the crates it links, the lock
+# file, the cargo configuration and a toolchain file if there is one
+_CORE = 'rust/crates/dingbat-core/'
+_TOOLS = 'rust/crates/dingbat-tools/'
+DRIVER_SOURCES = (_CORE + 'src/gba', _CORE + 'src/common', _CORE + 'src/lib.rs', _CORE + 'src/nim.rs',
+                  _CORE + 'src/gb/mbc/mbc.rs', _CORE + 'Cargo.toml', _CORE + 'build.rs',
+                  _TOOLS + 'Cargo.toml', _TOOLS + 'src/lib.rs', _TOOLS + 'src/nimstd.rs',
+                  _TOOLS + 'src/driver_trace.rs', _TOOLS + 'src/bin/dingbat_driver.rs',
+                  'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/.cargo', 'rust/rust-toolchain.toml',
+                  'rust/rust-toolchain', 'tools/playtest/build.sh')
 
 
 def source_sum(root=ROOT):

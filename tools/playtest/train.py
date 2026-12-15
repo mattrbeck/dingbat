@@ -788,15 +788,15 @@ def ref_bins(base, trees, opts, log):
 
 
 def build(wt, refdir, trees, name, log):
-    """Reference binaries copied in, dingbat_driver built with a private
-    nimcache. -> True when it built."""
+    """Reference binaries copied in, dingbat_driver built into a private
+    cargo target. -> True when it built."""
     bindir = os.path.join(wt, 'tools/playtest/bin')
     os.makedirs(bindir, exist_ok=True)
     for b in REF_BINS:
         shutil.copy2(os.path.join(refdir, b), os.path.join(bindir, b))
     blog = os.path.join(trees.logdir, f'build-{name}.log')
     t0 = time.time()
-    env = dict(os.environ, NIMCACHE=os.path.join(trees.root, f'nimcache-{name}'))
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(trees.root, f'target-{name}'))
     rc = sh(['bash', os.path.join(wt, 'tools/playtest/build.sh'), 'dingbat_driver'], cwd=wt, env=env,
             check=False, out=blog)
     ok = rc == 0 and os.path.exists(os.path.join(bindir, 'dingbat_driver'))
@@ -914,35 +914,52 @@ def run_suite(wt, outroot, tag, games, refs_from, jobs, log, runner, label):
 
 # the driver's sources (emu.DRIVER_SOURCES) and the harness around it
 KEY_PATHS = tuple(emulib.DRIVER_SOURCES) + ('tools/playtest',)
+# A commit from before the driver was the Rust port's built the Nim one: its
+# key is the one it was stored under then, so those results stay a baseline
+NIM_KEY_PATHS = ('src/dingbat/gba', 'src/dingbat/common', 'tools/playtest/drivers/dingbat_driver.nim',
+                 'nim.cfg', 'tools/playtest')
+TOOLCHAIN = (('rustc', '--version'),)
+NIM_TOOLCHAIN = (('nim', '--version'), ('cc', '--version'))
 STORES_KEPT = 4
-_toolchain = []
+_toolchain = {}
 
 
-def keyed_path(f):
+def keyed_path(f, paths=KEY_PATHS):
     """Whether a file is part of the results key (scripts count per game)."""
     if f.endswith('.md') or f.startswith(('tools/playtest/scripts/', 'tools/playtest/tests/',
                                            'tools/playtest/nightly')):
         return False
-    return any(f == p or f.startswith(p + '/') for p in KEY_PATHS)
+    return any(f == p or f.startswith(p + '/') for p in paths)
 
 
-def toolchain():
-    if not _toolchain:
-        for cmd in (['nim', '--version'], ['cc', '--version']):
+def toolchain(cmds=TOOLCHAIN):
+    if cmds not in _toolchain:
+        out = []
+        for cmd in cmds:
             try:
-                _toolchain.append(sh(cmd, check=False).splitlines()[0])
+                # from rust/: a toolchain file there or RUSTUP_TOOLCHAIN picks the compiler
+                rust = os.path.join(emulib.ROOT, 'rust')
+                out.append(sh(list(cmd), cwd=rust if os.path.isdir(rust) else None, check=False).splitlines()[0])
             except (OSError, IndexError):
-                _toolchain.append(f'{cmd[0]}: none')
-    return ' / '.join(_toolchain)
+                out.append(f'{cmd[0]}: none')
+        _toolchain[cmds] = ' / '.join(out)
+    return _toolchain[cmds]
+
+
+def builds_nim_driver(commit):
+    """Whether `commit`'s build.sh builds the Nim driver (no cargo in it)."""
+    text = git('show', f'{commit}:tools/playtest/build.sh', check=False)
+    return bool(text) and 'cargo' not in text
 
 
 def results_key(commit):
     """The key of everything at `commit` a game's result depends on besides
     its own script and the reference binaries."""
-    h = hashlib.sha1(toolchain().encode())
+    nim = builds_nim_driver(commit)
+    h = hashlib.sha1(toolchain(NIM_TOOLCHAIN if nim else TOOLCHAIN).encode())
     for line in git('ls-tree', '-r', '--full-tree', commit).splitlines():
         meta, f = line.split('\t', 1)
-        if keyed_path(f):
+        if keyed_path(f, NIM_KEY_PATHS if nim else KEY_PATHS):
             h.update(f'{meta}\t{f}\n'.encode())
     return h.hexdigest()[:12]
 

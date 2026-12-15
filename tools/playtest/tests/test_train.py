@@ -349,37 +349,60 @@ class Noise(unittest.TestCase):
 
 class Relevance(unittest.TestCase):
     def test_paths(self):
-        self.assertTrue(train.relevant(['src/dingbat/gba/ppu.nim']))
+        core = 'rust/crates/dingbat-core/src/'
+        self.assertTrue(train.relevant([core + 'gba/ppu.rs']))
         self.assertTrue(train.relevant(['tools/playtest/scripts/abc.play']))
-        self.assertTrue(train.relevant(['docs/x.md', 'nim.cfg']))
+        self.assertTrue(train.relevant(['docs/x.md', 'rust/Cargo.lock']))
+        self.assertTrue(train.relevant(['rust/crates/dingbat-tools/src/bin/dingbat_driver.rs']))
         self.assertFalse(train.relevant(['docs/dev/playtest-bugs.md', 'web/index.html', 'tools/romdiff.py']))
         self.assertFalse(train.relevant(['tools/playtest/README.md', 'tools/playtest/tests/test_train.py']))
         # the driver is built from the GBA core and common/ only
-        self.assertFalse(train.relevant(['src/dingbat/nds/arm9.nim', 'src/dingbat/frontend/ui.nim',
-                                         'src/dingbat_wasm.nim', 'dingbat.nimble']))
-        self.assertTrue(train.relevant(['src/dingbat/common/input.nim']))
+        self.assertFalse(train.relevant([core + 'nds/arm9.rs', core + 'gb/ppu.rs',
+                                         'rust/crates/dingbat-em/src/lib.rs',
+                                         'rust/crates/dingbat-tools/src/bin/ndssweep.rs']))
+        self.assertTrue(train.relevant([core + 'common/input.rs']))
+        # the Nim core no longer builds it
+        self.assertFalse(train.relevant(['src/dingbat/gba/ppu.nim', 'nim.cfg']))
+
+    def key(self, build_sh, changes=None):
+        tree = {'rust/crates/dingbat-core/src/gba/ppu.rs': 'a1', 'rust/crates/dingbat-core/src/nds/gpu.rs': 'b1',
+                'web/index.html': 'c1', 'tools/playtest/runner.py': 'd1', 'tools/playtest/scripts/g.play': 'e1',
+                'tools/playtest/tests/test_train.py': 'f1', 'docs/x.md': '01', 'src/dingbat/gba/ppu.nim': 'h1',
+                'rust/Cargo.lock': 'i1'}
+        t = dict(tree, **(changes or {}))
+        lines = '\n'.join(f'100644 blob {b}\t{f}' for f, b in sorted(t.items()))
+        real, train.git = train.git, lambda *a, **k: build_sh if a[0] == 'show' else lines
+        real_tc, train.toolchain = train.toolchain, lambda cmds=None: repr(cmds)
+        try:
+            return train.results_key('HEAD')
+        finally:
+            train.git, train.toolchain = real, real_tc
 
     def test_results_key_follows_only_what_results_depend_on(self):
-        tree = {'src/dingbat/gba/ppu.nim': 'a1', 'src/dingbat/nds/gpu.nim': 'b1', 'web/index.html': 'c1',
-                'tools/playtest/runner.py': 'd1', 'tools/playtest/scripts/g.play': 'e1',
-                'tools/playtest/tests/test_train.py': 'f1', 'docs/x.md': '01'}
-
-        def key(**changes):
-            t = dict(tree, **{k.replace('__', '/').replace('_DOT_', '.'): v for k, v in changes.items()})
-            lines = '\n'.join(f'100644 blob {b}\t{f}' for f, b in sorted(t.items()))
-            real, train.git = train.git, lambda *a, **k: lines
-            try:
-                return train.results_key('HEAD')
-            finally:
-                train.git = real
+        def key(f=None, b=None):
+            return self.key('cargo build', {f: b} if f else None)
         k0 = key()
-        self.assertEqual(key(src__dingbat__nds__gpu_DOT_nim='b2'), k0)
-        self.assertEqual(key(web__index_DOT_html='c2'), k0)
-        self.assertEqual(key(tools__playtest__scripts__g_DOT_play='e2'), k0)
-        self.assertEqual(key(tools__playtest__tests__test_train_DOT_py='f2'), k0)
-        self.assertEqual(key(tools__playtest__nightly_DOT_sh='g2'), k0)
-        self.assertNotEqual(key(src__dingbat__gba__ppu_DOT_nim='a2'), k0)
-        self.assertNotEqual(key(tools__playtest__runner_DOT_py='d2'), k0)
+        self.assertEqual(key('rust/crates/dingbat-core/src/nds/gpu.rs', 'b2'), k0)
+        self.assertEqual(key('web/index.html', 'c2'), k0)
+        self.assertEqual(key('tools/playtest/scripts/g.play', 'e2'), k0)
+        self.assertEqual(key('tools/playtest/tests/test_train.py', 'f2'), k0)
+        self.assertEqual(key('tools/playtest/nightly.sh', 'g2'), k0)
+        self.assertEqual(key('src/dingbat/gba/ppu.nim', 'h2'), k0)
+        self.assertNotEqual(key('rust/crates/dingbat-core/src/gba/ppu.rs', 'a2'), k0)
+        self.assertNotEqual(key('rust/Cargo.lock', 'i2'), k0)
+        self.assertNotEqual(key('tools/playtest/runner.py', 'd2'), k0)
+
+    def test_a_nim_driver_commit_keeps_its_key(self):
+        """A commit whose build.sh builds the Nim driver is keyed as it was
+        then (Nim sources, nim and cc versions), so its stored results stay
+        a baseline."""
+        def key(f=None, b=None):
+            return self.key('nim c ... dingbat_driver.nim', {f: b} if f else None)
+        k0 = key()
+        self.assertNotEqual(k0, self.key('cargo build'))
+        self.assertNotEqual(key('src/dingbat/gba/ppu.nim', 'h2'), k0)
+        self.assertEqual(key('rust/crates/dingbat-core/src/gba/ppu.rs', 'a2'), k0)
+        self.assertNotEqual(key('tools/playtest/runner.py', 'd2'), k0)
 
 
 class Store(unittest.TestCase):

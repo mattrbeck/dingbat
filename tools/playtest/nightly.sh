@@ -8,14 +8,14 @@
 #   tools/playtest/nightly.sh [FILTER...]   FILTER: a subset (a quick check)
 #
 # State in ~/.cache/dingbat-nightly (DINGBAT_NIGHTLY_HOME): tree/ (the
-# checkout), out/ (suites, runs; a week kept), logs/DAY.log, DAY.txt (the
+# checkout), target/ (its cargo builds), out/ (suites, runs; a week kept), logs/DAY.log, DAY.txt (the
 # summary). A notification only when something needs a look: a waitloop
 # exactness failure, a game that newly fails, or the run itself failing.
 set -u
 ROOT=${DINGBAT_NIGHTLY_HOME:-$HOME/.cache/dingbat-nightly}
 REPO=${DINGBAT_REPO:-$HOME/code/dingbat}
 TREE=$ROOT/tree
-export PATH="$HOME/.nimble/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 DAY=$(date +%F)
 mkdir -p "$ROOT/logs"
 LOG=$ROOT/logs/$DAY.log
@@ -37,7 +37,7 @@ fi
 
 cd "$TREE" || exit 1
 echo "== $(date) main $(git rev-parse --short HEAD)" >>"$LOG"
-if ! NIMCACHE=$ROOT/nimcache bash tools/playtest/build.sh >>"$LOG" 2>&1; then
+if ! CARGO_TARGET_DIR=$ROOT/target bash tools/playtest/build.sh >>"$LOG" 2>&1; then
   notify "the drivers did not build: $LOG"
   exit 1
 fi

@@ -8,15 +8,16 @@
 #
 #   build.sh [TARGET...]   only these (mgba_driver nba_driver dingbat_driver
 #                          dingbat_driver_trace screenread); default all
-#   NIMCACHE=DIR           the dingbat drivers' nimcache (default under
-#                          $TMPDIR, shared by every checkout: concurrent
-#                          builds each want their own, as train.py gives them)
+#   CARGO_TARGET_DIR=DIR   the dingbat drivers' cargo target (default
+#                          rust/target; concurrent builds of different trees
+#                          each want their own, as train.py gives them)
 set -e
 cd "$(dirname "$0")/../.."
 MGBA=${MGBA:-~/code/mgba-ref-src}
 NBA=${NBA:-~/code/NanoBoyAdvance}
 OUT=tools/playtest/bin
-NIMCACHE=${NIMCACHE:-${TMPDIR:-/tmp}/nimcache-playtest-driver}
+TARGET=${CARGO_TARGET_DIR:-$PWD/rust/target}
+case $TARGET in /*) ;; *) TARGET=$PWD/$TARGET ;; esac
 mkdir -p "$OUT"
 TARGETS=" ${*:-mgba_driver nba_driver dingbat_driver dingbat_driver_trace screenread} "
 want() { [[ "$TARGETS" == *" $1 "* ]]; }
@@ -49,24 +50,17 @@ fi
 # is not this checkout's
 SRCSUM=$(python3 tools/playtest/emu.py srcsum)
 
+# The Rust port's driver (rust/crates/dingbat-tools/src/bin/dingbat_driver.rs),
+# release profile.
+cargo_driver() { # target-dir [features]
+  (cd rust && cargo build --locked --release -p dingbat-tools --bin dingbat_driver \
+     --target-dir "$1" ${2:+--features "$2"})
+}
+
 if want dingbat_driver; then
 echo "== dingbat_driver"
-# Profile-guided: clang lays the code out by pgo/dingbat_driver.profdata
-# (pgo/refresh.sh records it), which plays the same frames ~11% faster
-# (2026-10-14: identical hashes on 20 held-out runs). A compiler that
-# cannot read the profile, or PLAYTEST_NO_PGO=1, gets the plain build.
-PROF=$PWD/tools/playtest/pgo/dingbat_driver.profdata
-if [ -z "$PLAYTEST_NO_PGO" ] && [ -f "$PROF" ] && nim c -d:test_harness -d:release --path:src --hints:off \
-     --nimcache:"$NIMCACHE-pgo" --passC:"-fprofile-instr-use=$PROF" \
-     --passC:-Wno-profile-instr-out-of-date --passC:-Wno-profile-instr-unprofiled \
-     -o:"$OUT/dingbat_driver" tools/playtest/drivers/dingbat_driver.nim; then
-  echo "   (profile-guided)"
-else
-  [ -z "$PLAYTEST_NO_PGO" ] && [ -f "$PROF" ] && echo "   profile-guided build failed; building without the profile"
-  nim c -d:test_harness -d:release --path:src --hints:off \
-     --nimcache:"$NIMCACHE" \
-     -o:"$OUT/dingbat_driver" tools/playtest/drivers/dingbat_driver.nim
-fi
+cargo_driver "$TARGET"
+cp "$TARGET/release/dingbat_driver" "$OUT/dingbat_driver"
 echo "$SRCSUM" > "$OUT/dingbat_driver.srcsum"
 fi
 
@@ -74,9 +68,8 @@ fi
 # `apulog` (select it with PLAYTEST_DINGBAT_DRIVER=.../dingbat_driver_trace)
 if want dingbat_driver_trace; then
 echo "== dingbat_driver_trace"
-nim c -d:test_harness -d:release -d:biosdrvtrace --path:src --hints:off \
-   --nimcache:"$NIMCACHE-trace" \
-   -o:"$OUT/dingbat_driver_trace" tools/playtest/drivers/dingbat_driver.nim
+cargo_driver "$TARGET/biosdrvtrace" biosdrvtrace
+cp "$TARGET/biosdrvtrace/release/dingbat_driver" "$OUT/dingbat_driver_trace"
 echo "$SRCSUM" > "$OUT/dingbat_driver_trace.srcsum"
 fi
 

@@ -41,13 +41,8 @@ tools/playtest/nightly-install.sh                        # launchd: nightly.sh a
 tools/playtest/report.py out/suites/<tag>                # findings.json: who stands alone where
 ```
 
-The dingbat driver is built profile-guided: clang lays its code out by
-`pgo/dingbat_driver.profdata`, which `pgo/refresh.sh` records by playing ten
-games on an instrumented driver. The emulated frames are the same (identical
-hashes on 20 held-out runs, 2026-10-14) at ~11% fewer cycles. Refresh the
-profile when the core has moved a long way (a stale one still helps; a new
-one changes the train's results key). `PLAYTEST_NO_PGO=1` builds without it,
-and a compiler that cannot read it gets the plain build.
+The dingbat driver is the Rust port's (`rust/crates/dingbat-tools/src/bin/dingbat_driver.rs`),
+built `cargo build --release` into `CARGO_TARGET_DIR` (default `rust/target`).
 
 Output lands in `out/runs/<title>-<sha1>/<timestamp>/` (`latest` symlink):
 `results.json`, `report.html`, `cmp/*.png` side-by-side composites, every
@@ -115,8 +110,8 @@ Two pieces of the harness make it cheap: every phase keeps its whole result
 --refs-from` replays the references from an earlier run of the same script
 instead of playing them (their output does not depend on dingbat; a
 reference reading dingbat's save is replayed only when that save is
-byte-identical). `build.sh [TARGET...]` builds a subset, `NIMCACHE=` gives a
-build its own nimcache.
+byte-identical). `build.sh [TARGET...]` builds a subset, `CARGO_TARGET_DIR=`
+gives a build its own cargo target.
 
 ## Findings
 
@@ -346,14 +341,14 @@ command with `ok [...]` or `err ...`:
 | `poke8 ADDR VAL` | bus write, e.g. a flash command that dirties the save (mGBA) |
 | `motion GYRO TILTX TILTY` | hold the cart's motion sensors until the next `motion`: gyro rate and tilt, -1..1 each in dingbat's frontend units (gpio.rs `gyro_z`, CW positive; bus.rs `tilt_in_x/y`). The mGBA driver scales them into its rotation source so the game's own reading moves by the same amount from rest as in dingbat: gyro `0x1918` per unit, tilt `0xE0` per unit (measured on WarioWare: Twisted! and Yoshi Topsy-Turvy; mGBA's resting readings differ, and both games calibrate at boot). dingbat, mGBA; the second reference's API has no motion input, so `emu.py` sends it nothing there and marks the run `motion_ignored` |
 | `chmask N` | output-only channel mutes, bits 0-3 PSG 1-4, 4 FIFO A, 5 FIFO B, a set bit plays (dingbat: `APU.channel_mask`; mGBA: its public `enableAudioChannel`); the frames are unaffected |
-| `apulog PATH` / `apulog off` | log every byte written to 0x04000060-0x0400008F as `FRAME CYCLE_IN_FRAME ADDR VALUE` (dingbat: `bin/dingbat_driver_trace`, built with the core's passive `-d:biosdrvtrace` I/O hook, selected with `PLAYTEST_DINGBAT_DRIVER`; mGBA: the CPU's stores, wrapped) |
+| `apulog PATH` / `apulog off` | log every byte written to 0x04000060-0x0400008F as `FRAME CYCLE_IN_FRAME ADDR VALUE` (dingbat: `bin/dingbat_driver_trace`, built with the core's passive `biosdrvtrace` I/O hook by `build.sh dingbat_driver_trace`, selected with `PLAYTEST_DINGBAT_DRIVER`; mGBA: the CPU's stores, wrapped) |
 | `trace N PATH` | N single instruction steps, one line each to PATH: `PC CYCLES VCOUNT T/A` (r15 before the step, master-clock cycles it took), `FRAME` at each frame end (dingbat, mGBA). N <= 0 appends to PATH and stops after -N frame ends, so a caller can trace frame by frame with each frame's keys. dingbat's r15 leads the instruction by 4 (Thumb), mGBA's by 2; dingbat adds the absolute cycle the step started on and `R` on a step that only paid a parked HLE BIOS routine's remainder |
-| `rundigest N` | run N frames; per frame `FBHASH:COUNT:PCHASH:TIMEHASH` over the instructions run outside the BIOS (how many, which PCs, which PCs on which cycle of the frame): two configurations agree on all four while their game code runs identically (dingbat built with `-d:biosdrvtrace`) |
+| `rundigest N` | run N frames; per frame `FBHASH:COUNT:PCHASH:TIMEHASH` over the instructions run outside the BIOS (how many, which PCs, which PCs on which cycle of the frame): two configurations agree on all four while their game code runs identically (dingbat: `bin/dingbat_driver_trace`) |
 | `runto PC` | step until r15 == PC; replies r0..r15 (dingbat) |
 | `runwild F` / `runpc F LO HI` / `runpct F LO HI` / `watchw F ADDR` | step for up to F frames until the CPU executes where no code lives / the PC is in [LO, HI) (`runpct`: in Thumb state) / the word at ADDR changes; replies `hit` or `none`, the frame, the last 48 jumps as `FROM>TO` with T/A and r13, then r0..r15 (dingbat) |
 | `cpu` | `HALTED STOPPED PC`: whether the CPU sits in Halt or Stop (SWI 2/3) and r15; a game asleep in Stop mode waits for its wake keys (dingbat) |
 | `pcwatch on` / `pcwatch` | count instructions executed where no code lives (above the BIOS, I/O, the save chip, above the address space); replies `COUNT FIRST_PC FIRST_FRAME` (dingbat trace build) |
-| `pft PC N PATH` | run to r15 == PC, then N steps with the `-d:pftrace` prefetch log to PATH (dingbat built with `-d:pftrace`) |
+| `pft PC N PATH` | run to r15 == PC, then N steps with the prefetch log to PATH (the Rust driver has no prefetch log: it answers `err`) |
 | `quit` | flush the battery file and exit |
 
 A frame ends at the V-blank start (VCOUNT 160) in every driver. The second
