@@ -7543,7 +7543,7 @@ const framePictured = (name) =>
   !!currentRomName && !!currentOriginalName && currentOriginalName === name &&
   !linkMode && !rollbackMode && !netActive() && !ndsOffFor() && sessionHeldFor !== name;
 const storeLastFrame = ({ force = false } = {}) => {
-  if (!framePictured(currentOriginalName)) return Promise.resolve();
+  if (!framePictured(currentOriginalName) || faultStopped) return Promise.resolve();
 
   const fb = copyFramebuffer();
   if (!fb) return Promise.resolve();
@@ -9016,6 +9016,7 @@ const flushSoloSave = () => {
 };
 
 const persistSave = async (romName, originalName) => {
+  if (faultStopped) return; // a faulted core's battery may be half written
   let savName = romName.substring(0, romName.lastIndexOf(".")) + ".sav";
   let fwPut = null;
   try {
@@ -10015,7 +10016,7 @@ const sessionEpochs = new Map();
 const sessionEpoch = (name) => sessionEpochs.get(name) || 0;
 
 const persistAutoState = () => {
-  if (!currentRomName || !currentOriginalName) return;
+  if (!currentRomName || !currentOriginalName || faultStopped) return;
   if (linkMode || rollbackMode || netActive()) return; // frame-synced modes
   if (ndsOffFor()) return; // a DS switched off: its session is over (ndsSyncPower)
   const name = currentOriginalName;
@@ -10427,6 +10428,8 @@ const evictCheckpoints = async (keep) => {
 const PLAYING_KEY = "playing";
 const CRASHES_KEY = "crashes";
 const CLEAN_PREFIX = "dingbat_clean:";
+// A core fault's trace, kept over the reload it ends in (coreFault).
+const FAULT_PREFIX = "dingbat_fault:";
 const CLEAN_RUN_MS = 60 * 1000;
 const CRASH_ASK_STREAK = 2;
 const CRASH_SEEN_MAX = 50;
@@ -10545,6 +10548,24 @@ const noteCrashedRuns = async () => {
   for (const k of lsKeys()) {
     if (k.startsWith(CLEAN_PREFIX) && !alive(k.slice(CLEAN_PREFIX.length))) lsDel(k);
   }
+  // A page that faulted is gone, and its log with it: the trace goes in
+  // this one's, for the bug report. A linked game's run has no mark.
+  const faultTrace = (id) => {
+    const raw = lsGet(FAULT_PREFIX + id);
+    if (raw === null) return;
+    let f = null;
+    try { f = JSON.parse(raw); } catch {}
+    if (f && Array.isArray(f.lines)) {
+      log("previous run" + (typeof f.game === "string" ? " of " + f.game : "") +
+          " stopped on a core fault at " + new Date(f.at).toTimeString().slice(0, 8) + ":", "warn");
+      for (const l of f.lines) log(String(l), "error");
+    }
+    lsDel(FAULT_PREFIX + id);
+  };
+  for (const id of gone) faultTrace(id);
+  for (const k of lsKeys()) {
+    if (k.startsWith(FAULT_PREFIX) && !alive(k.slice(FAULT_PREFIX.length))) faultTrace(k.slice(FAULT_PREFIX.length));
+  }
   // Its last checkpoint may never have been queued for Drive.
   for (const game of counted) {
     if (await dbGet(autoStateKey(game)).catch(() => null)) markUpload(autoStateKey(game));
@@ -10584,7 +10605,7 @@ const b64ToBytes = (b64) => {
 // From the close handlers, after persistAutoState and persistSave.
 const leaveLastGasp = () => {
   const snap = unstoredSnap;
-  if (!snap || snap.name !== currentOriginalName || !currentRomName) return;
+  if (!snap || snap.name !== currentOriginalName || !currentRomName || faultStopped) return;
   let sav = null;
   try { sav = FS.readFile(stripExt(currentRomName) + ".sav"); } catch {}
   // The battery it was taken with, when the stored one is not that already.
@@ -10628,12 +10649,76 @@ const takeLastGasp = async () => {
 };
 
 // A trap in the core leaves the page up with the game dead in it: as good
-// as a crash, so its mark stays for the next boot.
-window.addEventListener("error", (e) => {
-  if (typeof WebAssembly !== "undefined" && e?.error instanceof WebAssembly.RuntimeError) {
-    coreFaulted = true;
+// as a crash, so its mark stays for the next boot. With a game open the game
+// stops there: nothing more is run or stored from that core, as after a
+// crash of the whole browser, and the card's reload brings a fresh one,
+// whose boot counts the crash and resumes as after any other. A Rust panic
+// aborts into a RuntimeError, a Nim Defect quits (emscripten's ExitStatus);
+// either prints its reason to stderr first.
+const CORE_ERR_KEEP = 8;
+const coreErrLines = [];
+// Both cores' printErr: still to the console (and so the log), and the last
+// few kept for the trace.
+const coreErr = (/** @type {string} */ text) => {
+  coreErrLines.push(String(text).slice(0, 500));
+  if (coreErrLines.length > CORE_ERR_KEEP) coreErrLines.shift();
+  console.error(text);
+};
+const coreDeath = (err) =>
+  (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError) ||
+  err?.name === "ExitStatus";
+const faultLines = (err) => {
+  const frames = String(err?.stack || "").split("\n").slice(1)
+    .map((s) => s.trim()).filter(Boolean).slice(0, 12);
+  return [
+    "core fault: " + (err?.name ? err.name + ": " : "") + String(err?.message ?? err).slice(0, 500),
+    ...frames.map((f) => "  " + f.slice(0, 300)),
+    ...coreErrLines.map((l) => "  stderr: " + l),
+  ];
+};
+// A game was open when the core faulted, and is stopped.
+let faultStopped = false;
+const faultModal = document.getElementById("fault-modal");
+// What the frame loop leaves running: the pad, which works the card.
+const faultIdle = () => {
+  if (!faultStopped) return;
+  pollGamepads();
+  requestAnimationFrame(faultIdle);
+};
+const stopFaultedGame = () => {
+  paused = true;
+  syncWakeLock();
+  updateRumble(0);
+  applyAudioSession();
+  // What is queued would play out; the DS ring would loop on empty.
+  ndsAudioQuiet();
+  ndsOut?.detach();
+  const out = typeof window.appAudioOut === "function" ? window.appAudioOut() : null;
+  if (out) {
+    try { out.dest.disconnect(); } catch {}
+    out.ctx.suspend().catch(() => {});
   }
-});
+  requestAnimationFrame(faultIdle);
+};
+const coreFault = (err) => {
+  coreFaulted = true;
+  if (faultStopped) return; // what the dead core throws after
+  const lines = faultLines(err);
+  for (const l of lines) log(l, "error");
+  if (!(currentRomName || linkMode || rollbackMode || netActive())) return;
+  faultStopped = true;
+  const game = currentOriginalName || linkRomEntry?.name || null;
+  lsSet(FAULT_PREFIX + pageId, JSON.stringify({ game, at: Date.now(), lines }));
+  stopFaultedGame();
+  document.getElementById("fault-title").textContent =
+    game ? displayName(game) + " stopped" : "The game stopped";
+  document.getElementById("menu-dropdown").hidden = true;
+  faultModal.classList.add("open");
+  trapFocus(faultModal);
+};
+window.addEventListener("error", (e) => { if (coreDeath(e?.error)) coreFault(e.error); });
+window.addEventListener("unhandledrejection", (e) => { if (coreDeath(e?.reason)) coreFault(e.reason); });
+document.getElementById("fault-reload").addEventListener("click", () => location.reload());
 
 // A session as one Drive file: "DGBSESS1", the header's length (u32 LE),
 // the header (JSON: ts, saveSig, by, dev and the two lengths), the state,
@@ -13095,6 +13180,7 @@ const loadInputDisplayFromStorage = async () => {
 // Route P1 input: the single core, core 0 in 2P link, or localButtons in
 // rollback mode.
 const routeP1Input = (inputId, down) => {
+  if (faultStopped) return;
   if (ndsGameLoaded()) {
     noteInputDisplay(inputId, down);
     ndsSetInput(inputId, down);
@@ -15014,7 +15100,7 @@ speed2xButton.addEventListener("click", () => {
 
 // Frame advance while paused; the frame's audio sliver is discarded.
 const frameAdvance = () => {
-  if (typeof Module === "undefined" || !Module._loop_tick) return;
+  if (typeof Module === "undefined" || !Module._loop_tick || faultStopped) return;
   if (!paused || !currentRomName || !speedControlsOk()) return;
   // Stepped, the picture is being read: the pause's dim lifts and stays off.
   document.body.classList.add("stepping");
@@ -16314,7 +16400,7 @@ window.leaveRollbackMode = () => {
 // the save the core boots on). P2's is the local second copy, never sent.
 let linkSaveSig = null;
 const persistLinkSaves = async () => {
-  if (!linkRomEntry) return;
+  if (!linkRomEntry || faultStopped) return;
   for (let p = 0; p < 2; p++) {
     try {
       let data = FS.readFile(LINK_FS_SAVS[p]);
@@ -19117,7 +19203,8 @@ const loadNdsCore = () => {
       s.onerror = () => reject(new Error("the DS core did not load"));
       document.head.appendChild(s);
     })
-      .then(() => createNdsCore({ locateFile: (p) => CORE_DIR + "nds/" + p + ndsAssetQuery() }))
+      .then(() => createNdsCore({ locateFile: (p) => CORE_DIR + "nds/" + p + ndsAssetQuery(),
+                                  printErr: coreErr }))
       .then((m) => { ndsCore = m; log("DS core loaded"); ndsApplyHd(); return m; })
       .catch((e) => { ndsCorePromise = null; throw e; });
   }
@@ -20698,6 +20785,7 @@ if (document.readyState === "loading") {
 
 /** @type {EmscriptenModule} */
 var Module = {
+  printErr: coreErr,
   onRuntimeInitialized: async () => {
     // iOS Safari kills or JIT-demotes tabs under memory pressure: shrink the
     // rewind ring's cap before any core exists.
@@ -21203,7 +21291,7 @@ var Module = {
     // (draining a stall's debt the moment the peer's data arrives).
     let netPumping = false;
     const driveNet = () => {
-      if (!netMode || netPumping) return;
+      if (!netMode || netPumping || faultStopped) return;
       netPumping = true;
       try {
         if (accumulator > FRAME_TIME * 4) accumulator = FRAME_TIME * 4;
@@ -21225,6 +21313,7 @@ var Module = {
     window.driveNet = driveNet;
 
     const tick = (timestamp) => {
+      if (faultStopped) return; // faultIdle has the pad
       pollGamepads();
       updateTilt(); // MBC7 carts: ease the tilt vector toward its target
       pollPrinter(); // GB carts: print-intent offer + finished-strip pickup

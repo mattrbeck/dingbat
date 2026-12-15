@@ -15,6 +15,7 @@ interface EmscriptenModule {
   memory?: WebAssembly.Memory;
   HEAPU8?: Uint8Array;
   calledRun?: boolean;
+  printErr?: (text: string) => void;
   onRuntimeInitialized?: () => void | Promise<void>;
   instantiateWasm?(
     imports: WebAssembly.Imports,

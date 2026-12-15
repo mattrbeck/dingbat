@@ -99,6 +99,12 @@ page is hidden or closed, or the game is left (`markPlaying`,
 `seen` keeps a mark from counting twice). IndexedDB, because Chrome writes
 localStorage to disk seconds late: a SIGKILL soon after a relaunch lost the
 count and brought back the mark it had counted. A core trap keeps its mark.
+With a game open it also stops the game where it is - nothing more is run
+or stored from that core, as after a crash of the whole browser - and a
+card, *“Game” stopped* (*The emulator hit a bug.*, **Reload**), brings a
+fresh core (`coreFault`). The trap, its stack and the core's last stderr
+lines (a Rust panic's `panicked at file:line`) go in the log, and, kept in
+`dingbat_fault:<page>`, into the next boot's.
 A run counts toward the row only while it is short: once it has played
 `CLEAN_RUN_MS` (1 min, `long` in its mark) a crash starts a new row at one,
 and a normal end clears the count.

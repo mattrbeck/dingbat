@@ -796,6 +796,17 @@
       </div>
     </div>
 
+    <!-- The core faulted with a game open (index.js coreFault): only a reload brings a fresh one. -->
+    <div id="fault-modal" class="modal-overlay">
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="fault-title" aria-describedby="fault-text">
+        <h2 id="fault-title">The game stopped</h2>
+        <p id="fault-text">The emulator hit a bug.</p>
+        <div class="modal-actions">
+          <button type="button" class="button button-primary" id="fault-reload">Reload</button>
+        </div>
+      </div>
+    </div>
+
     <!-- What a batch of files left out (index.js addGameFiles). Before the
          two questions its Review button asks, which open over it. -->
     <div id="not-added-modal" class="modal-overlay">

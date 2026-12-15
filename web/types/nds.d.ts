@@ -130,6 +130,7 @@ interface NdsCoreModule {
 
 declare function createNdsCore(moduleArg?: {
   locateFile?: (path: string, prefix?: string) => string;
+  printErr?: (text: string) => void;
 }): Promise<NdsCoreModule>;
 
 interface Window {

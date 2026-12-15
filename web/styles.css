@@ -4903,13 +4903,15 @@ body.game-menu-open #toast {
   transition: transform var(--t-quick) var(--ease-in);
 }
 
-/* A required update: over every other modal, under the toasts (600) and the
-   update's own card (#updating, 900). */
-#required-modal {
+/* A required update, and a game the core's fault stopped: over every other
+   modal, under the toasts (600) and the update's own card (#updating, 900). */
+#required-modal,
+#fault-modal {
   z-index: 550;
 }
 
-#required-text {
+#required-text,
+#fault-text {
   color: var(--text);
 }
 #required-foot {
