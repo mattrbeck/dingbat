@@ -80,7 +80,7 @@ impl Gba {
         let names = LibraryNames::scan(content);
         let mut t = find_storage_type(names);
         // Several candidate chips: the battery file's size picks one; with no file,
-        // the game's save accesses do (storage/pending.nim). A file of no chip's
+        // the game's save accesses do (storage/pending.rs). A file of no chip's
         // size keeps the scan's guess.
         let candidates = storage_candidates(names);
         let mut pending = false;
@@ -117,7 +117,7 @@ impl Gba {
             return result; // no battery file to load
         }
         if !data.is_empty() {
-            // A trailing RTC record (rtc_calendar.nim "Trailer location") is never
+            // A trailing RTC record (rtc_calendar.rs trailer_offset) is never
             // chip data, even when it does not decode as a clock.
             let toff = trailer_offset(data.len());
             let chip_len = toff.unwrap_or(data.len());
@@ -315,7 +315,6 @@ impl Gba {
         }
     }
 
-    /// Nim `template wl_mark()` inside the dispatch closure.
     /// WL_QUIET_EVENTS: PPU line events, APU clocks, the interrupt controller,
     /// timers and IRQ windows write no memory (a video-capture DMA marks
     /// itself; the MP2K render only reads; a FIFO refill is its own event).
@@ -330,8 +329,7 @@ impl Gba {
         }
     }
 
-    /// Nim's `gba_dispatch` returns a closure for the scheduler; this is its body
-    /// (`impl SchedHost for Gba` calls it).
+    /// The scheduler's event dispatch (`impl SchedHost for Gba` calls it).
     pub fn gba_dispatch(&mut self, kind: EventType) {
         self.dyn_kinds |= 1u64 << (kind.ord() as u64);
         self.verdict_kinds |= 1u64 << (kind.ord() as u64);
@@ -350,7 +348,7 @@ impl Gba {
         match kind {
             EventType::ApuFrameSeq => self.tick_frame_sequencer(),
             EventType::ApuSample => self.get_sample(),
-            // PSG channels use next_step deadlines (apu.nim); these arms only serve
+            // PSG channels use next_step deadlines (apu.rs); these arms only serve
             // events in older states, which gba_apply_state drains first.
             EventType::ApuChannel1 | EventType::ApuChannel2 | EventType::ApuChannel3 | EventType::ApuChannel4 => {
                 self.wl_mark()
@@ -497,8 +495,7 @@ impl Gba {
         }
     }
 
-    /// Nim: the `scheduler.pump` closure post_init installs
-    /// (`impl SchedHost for Gba` calls it).
+    /// The scheduler's pump (`impl SchedHost for Gba` calls it).
     pub fn gba_pump(&mut self) {
         // Inside a DMA burst (clock rewound to the event's cycle) the request
         // stays latched; the burst loop runs run_pending at its next transfer
@@ -543,7 +540,7 @@ impl Gba {
         self.dma = self.new_dma();
         self.serial = self.new_serial();
         self.handle_saves();
-        // MP2K HLE: runtime-detected (mp2k.nim); nothing runs unless gba.mp2k_hle
+        // MP2K HLE: runtime-detected (mp2k.rs); nothing runs unless gba.mp2k_hle
         let m = self.new_mp2k();
         self.mp2k = Some(Box::new(m));
         self.init_mp2k();
@@ -824,7 +821,6 @@ impl Gba {
         }
     }
 
-    /// Nim `method run_until_frame` (an `Emu` override).
     pub fn run_until_frame(&mut self) {
         self.step_frame();
     }
@@ -833,7 +829,6 @@ impl Gba {
         self.handle_input_keypad(input, pressed);
     }
 
-    /// Nim `method toggle_sync` on GBA (an `Emu` override).
     pub fn toggle_sync(&mut self) {
         self.toggle_sync_apu();
     }

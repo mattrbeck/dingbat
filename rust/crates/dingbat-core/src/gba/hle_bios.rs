@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/gba/hle_bios.nim`: the HLE BIOS. hle_sound.nim,
-//! which it includes at line 230, is `hle_sound.rs`. What it does not model:
+//! The HLE BIOS; its sound driver is `hle_sound.rs`. What it does not model:
 //! docs/dev/hle-bios-shortcomings.md.
 
 use super::*;
@@ -272,11 +271,9 @@ impl Gba {
     }
 }
 
-// (hle_sound.nim is included here: hle_sound.rs)
-
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
-    // tests/biosdrv_probe.nim: every SWI the CPU executes (HLE or real BIOS)
+    // biosdrv_probe: every SWI the CPU executes (HLE or real BIOS)
     pub static BD_SWI_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };
     // ... and the address of every instruction about to execute
     pub static BD_PC_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32)>> = const { core::cell::Cell::new(None) };

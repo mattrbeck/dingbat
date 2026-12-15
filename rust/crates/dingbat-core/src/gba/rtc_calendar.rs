@@ -1,6 +1,6 @@
-//! Port of `src/dingbat/gba/rtc_calendar.nim`: S-3511A calendar rules and the
-//! battery-save RTC trailer. Clock values are "calendar seconds": the chip's
-//! date and time read as a UTC civil time, counted from 1970-01-01.
+//! S-3511A calendar rules and the battery-save RTC trailer. Clock values are
+//! "calendar seconds": the chip's date and time read as a UTC civil time,
+//! counted from 1970-01-01.
 //! `CalendarTime` and `TrailerClock` are in types.rs. Year register 00..99 is
 //! 2000..2099 (S-3511A datasheet Rev. 1.4: the auto calendar runs "till
 //! 2,099"); other years show as `year % 100`. Clock policy and the trailer
@@ -57,9 +57,7 @@ pub fn days_in_month(year: isize, month: isize) -> isize {
     }
 }
 
-// Nim goes through std/times (`dateTime(..., zone = utc()).toTime
-// .toUnix` and `utc(fromUnix(s))`); these two are that conversion for the
-// proleptic Gregorian calendar, which is what std/times uses.
+// Civil date <-> days since 1970-01-01, in the proleptic Gregorian calendar.
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
@@ -111,8 +109,7 @@ pub fn calendar_weekday(s: i64) -> isize {
     from_calendar_seconds(s).weekday
 }
 
-/// Rust's std cannot read the host's time zone. Nim's
-/// `local_zone_offset` asks std/times; here a host installs a hook
+/// Rust's std cannot read the host's time zone, so a host installs a hook
 /// (unix seconds -> seconds to add for local civil time). None = UTC (0).
 /// Process-wide: a core on any thread sees the hook its host installed.
 type ZoneOffsetHook = fn(i64) -> i64;

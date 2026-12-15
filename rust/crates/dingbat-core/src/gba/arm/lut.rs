@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/gba/arm/lut.nim`: the ARM dispatch table and
-//! arm_execute.
+//! The ARM dispatch table and arm_execute.
 //!
 //! The table is written out by rust/tools/gen_gba_luts.py from its bit
 //! patterns (CI checks it with --check); each entry instantiates a

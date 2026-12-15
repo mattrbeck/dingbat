@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/interrupts.nim`.
+//! The interrupt controller.
 
 // Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
 // instructions retired (measured 2026-12-10), so they stay as tuned.
@@ -177,7 +177,6 @@ impl Gba {
         self.bus.sync_bits = self.bus.sync_bits & !8u8;
     }
 
-    /// Nim default: `delay = 0`.
     pub fn schedule_interrupt_check(&mut self, delay: isize) {
         self.window_open();
         self.scheduler.schedule(delay, EventType::Interrupts);
@@ -216,7 +215,6 @@ impl Gba {
         }
     }
 
-    /// Nim default: `late = 0`.
     pub fn raise_synced(&mut self, bit: usize, late: isize) {
         let now = self.scheduler.cycles + late as CycleCount;
         if (IRQ_PIPE_STRICT & 1) != 0 {
@@ -403,7 +401,6 @@ impl Gba {
         }
     }
 
-    /// Nim `[]` on Interrupts.
     pub fn interrupts_read(&self, io_addr: u32) -> u8 {
         match io_addr {
             0x200..=0x201 => read(self.interrupts.reg_ie, (io_addr & 1) as usize),
@@ -426,7 +423,6 @@ impl Gba {
         }
     }
 
-    /// Nim `[]=` on Interrupts.
     pub fn interrupts_write(&mut self, io_addr: u32, value: u8) {
         let now = self.bus_now();
         self.pipe_sample(now);

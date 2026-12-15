@@ -30,20 +30,16 @@
 //! limitations and what was tried against them: tools/mp2kprobe/README.md
 //! "Known limitations".
 //!
-//! Port of `src/dingbat/gba/mp2k.nim` (MP2K / M4A sound-engine HLE), up to
-//! `on_frame`, where mp2k_b.rs starts.
+//! The MP2K / M4A sound-engine HLE, up to `on_frame`, where mp2k_b.rs starts.
 //!
-//! The object is `gba.mp2k: Option<Box<Mp2kHle>>`. The exported procs
+//! The object is `gba.mp2k: Option<Box<Mp2kHle>>`. The exported functions
 //! (`new_mp2k`, `init_mp2k`, `mp2k_state_loaded`, `mixer_live`,
 //! `render_sample`, `mp2k_sound_write`, `mp2k_frame_poll`) take `gba`. The
-//! internal procs that take `m: Mp2kHle` in Nim take `(gba, m: &mut
-//! Mp2kHle)`, with the box taken out of `gba.mp2k` by the exported caller
-//! for the stretch (nothing reached from here touches `gba.mp2k`); `m.gba`
-//! is `gba`. `rd8`/`rd16`/`rd32` and the sampler procs (`wave_u8`,
-//! `bdpcm_decode_block`, `decode_at`, `src_at`, `fetch_taps`) used `m` only
-//! for `m.gba`, so they take `gba` alone; their `rom: ptr seq[byte]`
-//! parameter (always `addr gba.cartridge.rom`) is read as
-//! `gba.cartridge.rom`. `s: ptr Mp2kSampler` is `&mut Mp2kSampler`.
+//! internal ones take `(gba, m: &mut Mp2kHle)`, with the box taken out of
+//! `gba.mp2k` by the exported caller for the stretch (nothing reached from
+//! here touches `gba.mp2k`). `rd8`/`rd16`/`rd32` and the sampler functions
+//! (`wave_u8`, `bdpcm_decode_block`, `decode_at`, `src_at`, `fetch_taps`) take
+//! `gba` alone and read the ROM as `gba.cartridge.rom`.
 
 use super::*;
 
@@ -226,19 +222,19 @@ pub struct Mp2kSinc {
 
 pub static MP2K_SINC: std::sync::LazyLock<Mp2kSinc> = std::sync::LazyLock::new(make_sinc_table);
 
-/// Nim `min(x, y)` on float32 (system/comparisons.nim).
+/// min(x, y) on f32: a NaN `y` gives `x`, a NaN `x` gives `y`.
 #[inline(always)]
 pub fn mp2k_fmin(x: f32, y: f32) -> f32 {
     if x <= y || y.is_nan() { x } else { y }
 }
 
-/// Nim `max(x, y)` on float32 (system/comparisons.nim).
+/// max(x, y) on f32: a NaN `y` gives `x`, a NaN `x` gives `y`.
 #[inline(always)]
 pub fn mp2k_fmax(x: f32, y: f32) -> f32 {
     if y <= x || y.is_nan() { x } else { y }
 }
 
-/// Nim `clamp(x, a, b)` (system/comparisons.nim).
+/// clamp(x, a, b) on f32: a NaN `x` passes through.
 #[inline(always)]
 pub fn mp2k_fclamp(x: f32, a: f32, b: f32) -> f32 {
     if x < a {
@@ -253,8 +249,8 @@ pub fn mp2k_fclamp(x: f32, a: f32, b: f32) -> f32 {
 fn make_sinc_table() -> Mp2kSinc {
     let mut proto = vec![0.0f32; (MP2K_SINC_HALF as usize) * MP2K_SINC_RES + 2];
     let mut phase = vec![0.0f32; MP2K_SINC_RES * MP2K_SINC_PHASE_TAPS];
-    // Nim folds float64(MP2K_SINC_CUTOFF) at compile time from the
-    // const's unrounded 0.46, not the float32 0.46'f32 (the C reads fc = 0.92).
+    // fc in f64 from the unrounded 0.46, not from the f32 MP2K_SINC_CUTOFF
+    // (the C reads fc = 0.92).
     let fc = 2.0 * 0.46f64;
     for i in 0..proto.len() {
         let x = (i as f64) / (MP2K_SINC_RES as f64);
@@ -289,7 +285,6 @@ pub fn build_sinc_table() {
     std::sync::LazyLock::force(&MP2K_SINC);
 }
 
-/// Nim `dot4(taps: ptr UncheckedArray[float32]; t0; w: ptr UncheckedArray[float32]; w0, n)`.
 #[inline]
 /// Samples per second the FIFO DMA delivers for `slot_bytes` bytes a sound frame.
 pub fn dma_rate(slot_bytes: isize) -> f32 {

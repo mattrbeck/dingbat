@@ -26,7 +26,7 @@ impl Gba {
         let offset = bits_range(instr, 0, 10);
         let off_signed = ((offset << 5) as u16 as i16 as i32) >> 4;
         if off_signed < 0 && off_signed as isize >= -(DYN_BODY_MAX + 4) {
-            // A loop closed by an unconditional branch (waitloop.nim)
+            // A loop closed by an unconditional branch (waitloop.rs)
             let dest = (self.cpu.r[15] as isize + off_signed as isize) as u32;
             let end = self.cpu.r[15] - 4;
             if self.loop_worth::<false>(dest, end) {
@@ -476,7 +476,7 @@ impl Gba {
         } else if OP == 0b1101 {
             let n = mul_i_cycles(self.cpu.r[rd], true);
             self.idle(n); // thumb mul: Rd is the multiplier
-            // Thumb MUL is MULS: C is the Booth remainder carry (arm.nim).
+            // Thumb MUL is MULS: C is the Booth remainder carry (arm/arm.rs).
             let c = mul_booth_carry(MulFlavor::Short, self.cpu.r[rs], self.cpu.r[rd], 0u64);
             self.cpu.cpsr.set_carry(c);
             let v = self.cpu.r[rs] * self.cpu.r[rd];

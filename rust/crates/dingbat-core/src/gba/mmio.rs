@@ -1,7 +1,5 @@
 use super::*;
 
-// Port of mmio.nim.
-
 impl Gba {
     pub fn new_mmio(&self) -> MMIO {
         MMIO {
@@ -18,7 +16,6 @@ thread_local! {
 }
 
 impl Gba {
-    /// Nim `` `[]`(mmio, address): uint8 ``.
     pub fn mmio_read(&mut self, address: u32) -> u8 {
         let io_addr = 0xFFFFFFu32 & address;
         if WL_QUIET_EVENTS {
@@ -81,12 +78,11 @@ impl Gba {
 
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
-    // tests/biosdrv_probe.nim: every I/O byte write, before it lands
+    // biosdrv_probe: every I/O byte write, before it lands
     pub static BD_IO_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32, u8)>> = const { core::cell::Cell::new(None) };
 }
 
 impl Gba {
-    /// Nim `` `[]=`(mmio, address, value: uint8) ``.
     pub fn mmio_write(&mut self, address: u32, value: u8) {
         let io_addr = 0xFFFFFFu32 & address;
         #[cfg(feature = "biosdrvtrace")]

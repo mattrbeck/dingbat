@@ -1,12 +1,11 @@
-//! Port of `src/dingbat/gba/serial.nim`. `SioMode`, `SioDriver` and
-//! `SioDriverKind` are in types.rs.
+//! The serial port. `SioMode`, `SioDriver` and `SioDriverKind` are in
+//! types.rs.
 //!
 //! The SioDriver methods: for a method `sio_<name>`,
 //! `sio_<name>(gba, ...)` is the dispatcher on `gba.serial.driver`'s kind,
-//! `sio_driver_<name>(gba, ...)` the base body (also what `procCall` reaches)
+//! `sio_driver_<name>(gba, ...)` the base body
 //! and `loopback_sio_driver_<name>(gba, ...)` the LoopbackSioDriver override.
-//! NullSioDriver overrides nothing. The `drv` and `serial` parameters are
-//! dropped (the driver has no fields).
+//! NullSioDriver overrides nothing. The driver has no fields.
 //!
 //! A driver models whatever is plugged into the link port, consulted only on
 //! SIO register access and transfer completion. `sio_start` (Start's rising
@@ -81,8 +80,7 @@ impl Gba {
 
     // --- Method dispatchers ---
 
-    /// The dynamic type of `serial.driver` (Nim's
-    /// method dispatch on a nil driver would crash: so does this).
+    /// The kind of `serial.driver` (panics when there is none).
     #[inline]
     pub fn sio_driver_kind(&self) -> SioDriverKind {
         self.serial.driver.as_deref().expect("serial driver is nil").kind
@@ -391,7 +389,6 @@ impl Gba {
         }
     }
 
-    /// Nim `[]` on Serial.
     pub fn serial_read(&mut self, io_addr: u32) -> u8 {
         match io_addr {
             0x120..=0x123 => {
@@ -444,7 +441,6 @@ impl Gba {
         }
     }
 
-    /// Nim `[]=` on Serial.
     pub fn serial_write(&mut self, io_addr: u32, value: u8) {
         match io_addr {
             0x120..=0x123 => {

@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gba/gpio.nim`. GPIO had a `gba` back-reference, so
-//! every proc takes the machine and reaches the port as `gba.bus.gpio`.
+//! The cartridge GPIO port. Every function takes the machine and reaches the
+//! port as `gba.bus.gpio`.
 
 use super::*;
 
@@ -85,7 +85,6 @@ impl Gba {
         gpio.gyro_clock = clock;
     }
 
-    /// Nim `[]` on GPIO.
     pub fn gpio_read(&self, io_addr: u32) -> u8 {
         match io_addr & 0xFFu32 {
             0xC4 => {
@@ -134,7 +133,6 @@ impl Gba {
         }
     }
 
-    /// Nim `[]=` on GPIO.
     pub fn gpio_write(&mut self, io_addr: u32, value: u8) {
         match io_addr & 0xFFu32 {
             0xC4 => {

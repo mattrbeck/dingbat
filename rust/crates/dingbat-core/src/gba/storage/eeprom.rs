@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gba/storage/eeprom.nim`. `EEPROM.state` is Nim's
-//! `set[EepromStateFlag]` as a bit mask (bit = ordinal).
+//! The EEPROM backup chip. `EEPROM.state` is a bit mask of EepromStateFlags
+//! (bit = ordinal).
 
 use super::*;
 
@@ -37,7 +37,7 @@ pub fn eeprom_size_from_dma_length(length: u16) -> EepromSize {
     if length == 9 || length == 73 { EepromSize::Kbit4 } else { EepromSize::Kbit64 }
 }
 
-// EepromBuffer procs
+// EepromBuffer methods
 
 impl EepromBuffer {
     pub fn push_eeprom_buffer(&mut self, value: u8) {
@@ -189,8 +189,7 @@ impl Gba {
                 ep.address = (ep.buffer.value as u32)
                     & (if ep.eeprom_size.unwrap() == EepromSize::Kbit4 { 0x3Fu32 } else { 0x3FFu32 });
                 if ep.state & es_bit(EepromStateFlag::Write) != 0 {
-                    // Nim stores a uint64 0 through a cast over `memory`:
-                    // the 8 bytes at address * 8.
+                    // The 8 bytes at address * 8 become 0.
                     let o = ep.address as usize * 8;
                     memory[o..o + 8].fill(0);
                 }

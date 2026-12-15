@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/timer.nim`.
+//! The four timers.
 
 use super::*;
 
@@ -130,7 +130,6 @@ impl Gba {
         self.timer.cycle_enabled[n] = now;
     }
 
-    /// Nim `[]` on Timer.
     pub fn timer_read(&mut self, io_addr: u32) -> u8 {
         let n = ((io_addr & 0xF) / 4) as usize;
         if bit(io_addr, 1) {
@@ -143,7 +142,6 @@ impl Gba {
         }
     }
 
-    /// Nim `[]=` on Timer.
     pub fn timer_write(&mut self, io_addr: u32, value: u8) {
         let n = ((io_addr & 0xF) / 4) as usize;
         if bit(io_addr, 1) {

@@ -1,6 +1,5 @@
-//! Port of `src/dingbat/gba/rtc.nim`: the Seiko S-3511A on the cartridge GPIO
-//! port. The RTC had a `gba` back-reference, so every proc takes the machine
-//! and reaches the clock as `gba.bus.gpio.rtc`.
+//! The Seiko S-3511A on the cartridge GPIO port. Every function takes the
+//! machine and reaches the clock as `gba.bus.gpio.rtc`.
 //!
 //! Sources: GBATEK "GBA Cart Real-Time Clock (RTC)" (register map, strobes,
 //! PM on hour bit 7) and the S-3511A datasheet Rev. 1.4 (status bits, reset

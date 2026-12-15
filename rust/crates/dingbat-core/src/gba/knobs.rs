@@ -1,6 +1,6 @@
-//! gba.nim's compile-time constants: its head (up to the includes) and the
-//! two knobs among its glue procs (SKIP_BIOS_PRESCALER_PHASE,
-//! FRAME_STEP_LIMIT). Knobs defined in other files stay with those files.
+//! The machine's compile-time constants, SKIP_BIOS_PRESCALER_PHASE and
+//! FRAME_STEP_LIMIT among them. Knobs defined in other files stay with those
+//! files.
 
 // Renderer contention maps: 32-bit words covering a line's 1232 dots and the
 // first 48 of the next.
@@ -193,7 +193,6 @@ knob!(DMA_REGRAB: isize = 0);
 // survives; r8-r12 and SPSR are unprobed and follow the user bank.
 pub const UNDEF_BANK: usize = 6;
 
-// gba.nim, among the glue procs
 // Timer prescaler phase at ROM entry when the BIOS boot is skipped: the
 // prescaler runs free from power-on and is counted from scheduler cycle 0.
 // Pinned mod 64 by alyosha timer/timer (passes only at 8 mod 64). Bits above

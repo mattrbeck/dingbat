@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/gba/storage/pending.nim`: a backup chip chosen by
-//! what the game does with save memory.
+//! A backup chip chosen by what the game does with save memory.
 //!
 //! A ROM linking EEPROM beside SRAM or a flash library (storage_candidates)
 //! does not name its board's chip, so with no battery file the game's accesses
@@ -40,7 +39,7 @@ impl Gba {
     }
 }
 
-/// `c` is Nim's `set[StorageType]` (bit = ordinal).
+/// `c` is a bit mask of StorageTypes (bit = ordinal).
 pub fn flash_candidate(c: u32) -> StorageType {
     for t in [stFLASH512, stFLASH1M, stFLASH] {
         if c & (1u32 << t.ord()) != 0 {
@@ -78,9 +77,7 @@ impl Storage {
 impl Gba {
     /// Replace `gba.storage` with a blank chip of type `t` (stNone: an undecided
     /// one), keeping the cart's fields.
-    /// Nim returns the new storage, which is `gba.storage`; here it
-    /// returns nothing: use `gba.storage` (`settle_storage(t)[a]` is
-    /// `settle_storage(gba, t); storage_read(gba, a)`).
+    /// The new chip is `gba.storage`.
     pub fn settle_storage(&mut self, t: StorageType) {
         let mut result = if t == stNone { self.new_pending_storage() } else { self.chip_of(t) };
         if true {

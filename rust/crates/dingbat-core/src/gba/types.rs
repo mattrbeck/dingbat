@@ -1,6 +1,5 @@
-//! gba.nim's type section (and reg.nim's register layouts): every GBA type,
-//! and the machine `Gba` (Nim `GBA`). Types declared in other files of the
-//! core (serial.nim, arm.nim, storage_chip.nim, rtc_calendar.nim) are here
+//! Every GBA type, the register layouts included, and the machine `Gba`.
+//! Types of other modules (serial, arm, storage_chip, rtc_calendar) are here
 //! too when more than one file uses them.
 
 use super::*;
@@ -8,7 +7,7 @@ use crate::common::ram::Ram;
 
 use std::collections::{HashMap, HashSet};
 
-// ---- reg.nim ----
+// ---- Registers ----
 
 /// The CPSR mode field. A newtype, not an enum: software can write any
 /// 5-bit pattern there and mode_bank has to bank the invalid ones too.
@@ -367,7 +366,7 @@ register! {
     }
 }
 
-/// The 16-bit registers (Nim's `GbaReg16` type class).
+/// The 16-bit registers.
 pub trait GbaReg16: Copy {
     fn to_u16(self) -> u16;
     fn from_u16(v: u16) -> Self;
@@ -405,7 +404,7 @@ gba_reg16!(
     KEYCNT
 );
 
-// ---- storage_chip.nim ----
+// ---- Backup chip types ----
 
 nim_enum! {
     #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
@@ -421,7 +420,7 @@ nim_enum! {
 }
 pub use FlashStateFlag::*;
 
-// ---- rtc_calendar.nim ----
+// ---- RTC calendar ----
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct CalendarTime {
@@ -452,14 +451,12 @@ pub struct Pipeline {
     pub size: usize,
 }
 
-// ---- Storage (storage.nim, storage/*.nim) ----
+// ---- Storage ----
 
-/// Nim `StorageObj` / `Storage` and its subtypes: the base fields, then the
-/// subtype's own in `kind`. Sets (`candidates`, `Flash.state`,
-/// `EEPROM.state`) are bit masks, bit = ordinal.
-/// `rtc {.cursor.}: RTC` pointed at `gba.bus.gpio.rtc`, the only RTC
-/// there is; here it is a flag, true where Nim's ref is non-nil. Reach the
-/// clock through `gba.bus.gpio.rtc`.
+/// A backup chip: the base fields, then the subtype's own in `kind`. Sets
+/// (`candidates`, `Flash.state`, `EEPROM.state`) are bit masks, bit = ordinal.
+/// `rtc_cart` says the cart has the clock; reach it through
+/// `gba.bus.gpio.rtc`, the only RTC there is.
 #[derive(Clone, Default)]
 pub struct Storage {
     pub memory: Vec<u8>,
@@ -549,7 +546,6 @@ macro_rules! storage_accessors {
                         _ => panic!(concat!("storage is not ", stringify!($ty))),
                     }
                 }
-                /// Nim `st of <subtype>`.
                 #[inline]
                 pub fn $is(&self) -> bool {
                     matches!(self.kind, StorageKind::$var(_))
@@ -566,7 +562,6 @@ storage_accessors! {
 }
 
 impl Storage {
-    /// Nim `st of NoBackup`.
     #[inline]
     pub fn is_no_backup(&self) -> bool {
         matches!(self.kind, StorageKind::NoBackup)
@@ -626,16 +621,14 @@ pub struct Timer {
     pub tmd_write_cycle: [CycleCount; 4],
 }
 
-// ---- Serial (gba.nim, serial.nim) ----
+// ---- Serial ----
 
 nim_enum! {
     pub enum SioMode { Normal8, Normal32, Multi, Uart, GeneralPurpose, JoyBus }
 }
-/// Nim `SioDriver = ref object of RootObj` and its subtypes (serial.nim).
-/// None has fields; `kind` picks the methods.
-/// Link.nim's `LockstepSioDriver` and netcore.nim's `RemoteSioDriver`
-/// are the `Lockstep` / `Remote` kinds; their `link` / `core` refs are
-/// `Serial.travel` (see the top of link.rs).
+/// What is plugged into the link port (serial.rs). None has fields; `kind`
+/// picks the methods. The `Lockstep` / `Remote` kinds reach their Link /
+/// NetCore through `Serial.travel` (see the top of link.rs).
 #[derive(Clone, Default)]
 pub struct SioDriver {
     pub kind: SioDriverKind,
@@ -650,9 +643,10 @@ pub enum SioDriverKind {
     Null,
     /// `LoopbackSioDriver`: SO wired to SI.
     Loopback,
-    /// link.nim `LockstepSioDriver` (`id`: cable position, 0 = multi parent).
+    /// The in-process lockstep link, link.rs (`id`: cable position, 0 = multi
+    /// parent).
     Lockstep { id: usize },
-    /// netcore.nim `RemoteSioDriver`.
+    /// The network link, netcore.rs.
     Remote,
 }
 
@@ -785,11 +779,11 @@ pub struct GPIO {
 
 // ---- Bus ----
 
-/// Which buffer Nim's `Bus.fetch_ptr` points at (the page's backing
-/// store when the fetch cache was installed). Read it with `fetch_buf(gba)`.
+/// Which buffer the fetch cache reads (the page's backing store when it was
+/// installed). Read it with `fetch_buf(gba)`.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum FetchBuf {
-    /// Not installed yet (Nim: nil).
+    /// Not installed yet.
     #[default]
     None,
     WramBoard,
@@ -797,13 +791,10 @@ pub enum FetchBuf {
     Rom,
 }
 
-/// Three raw pointers of Nim's Bus are gone:
-/// - `sched` (a second name for `gba.scheduler`): write `gba.scheduler`.
-/// - `ew_ptr`: the board WRAM, or with `ewram_off` the chip WRAM
-///   (update_waitcnt sets both together): use `ew_buf(&gba.bus)` /
-///   `ew_buf_mut(&mut gba.bus)`.
-/// - `rom_ptr`: `gba.cartridge.rom` (`rom_len` stays).
-/// - `fetch_ptr`: `fetch_buf`, the buffer it pointed at.
+/// The scheduler is `gba.scheduler`, the ROM `gba.cartridge.rom` and the
+/// fetch cache's buffer `fetch_buf`. The buffer 02000000-02FFFFFF maps (the
+/// board WRAM, or with `ewram_off` the chip WRAM; update_waitcnt sets both
+/// together) is `ew_buf(&gba.bus)` / `ew_buf_mut(&mut gba.bus)`.
 #[derive(Clone, Default)]
 pub struct Bus {
     pub cycles: isize,
@@ -937,7 +928,7 @@ pub struct Bus {
 }
 
 impl Bus {
-    /// Nim `bus.ew_ptr[...]`: the buffer 02000000-02FFFFFF maps.
+    /// The buffer 02000000-02FFFFFF maps.
     #[inline(always)]
     pub fn ew_buf(&self) -> &[u8] {
         if self.ewram_off { &self.wram_chip[..] } else { &self.wram_board[..] }
@@ -950,7 +941,6 @@ impl Bus {
 }
 
 impl Gba {
-    /// Nim `bus.fetch_ptr[...]`.
     #[inline(always)]
     pub fn fetch_buf(&self) -> &[u8] {
         match self.bus.fetch_buf {
@@ -974,7 +964,7 @@ impl Gba {
     }
 }
 
-// ---- Waitloop detector (cpu.nim, waitloop.nim) ----
+// ---- Waitloop detector ----
 
 nim_enum! {
     pub enum WLInstrKind {
@@ -988,7 +978,7 @@ nim_enum! {
     }
 }
 
-/// Nim `WLTables = ref object`, owned by `CPU.wlt`.
+/// Owned by `CPU.wlt`.
 #[derive(Clone)]
 pub struct WLTables {
     pub verdict_key: [u32; WL_VERDICT_SLOTS],
@@ -1106,7 +1096,7 @@ pub struct CPU {
     pub ret_refill_at: u32,
 }
 
-// The fields tick tests before every opcode (gba.nim, after the types).
+// The fields tick tests before every opcode.
 // Setters keep cpu_slow exact.
 
 impl CPU {
@@ -1165,7 +1155,7 @@ impl CPU {
     }
 }
 
-// ---- ARM / Thumb (arm/arm.nim, arm/lut.nim, thumb/thumb.nim) ----
+// ---- ARM / Thumb ----
 
 nim_enum! {
     pub enum ArmAluOp {
@@ -1181,7 +1171,7 @@ nim_enum! {
     pub enum MulFlavor { Short, LongSigned, LongUnsigned }
 }
 
-/// An entry of `ARM_LUT` (arm/lut.rs): Nim `proc(cpu: CPU; instr: uint32)`.
+/// An entry of `ARM_LUT` (arm/lut.rs).
 pub type ArmHandler = fn(&mut Gba, u32);
 /// An entry of `THUMB_LUT` (thumb/thumb_lut.rs).
 pub type ThumbHandler = fn(&mut Gba, u32);
@@ -1204,8 +1194,7 @@ pub struct Sprite {
     pub aff_param: i16,
 }
 
-/// Nim reads OAM as `ptr UncheckedArray[Sprite]` over the byte buffer
-/// (ppu.sprites_ptr, contention.nim); this is entry `i` of such a view.
+/// Entry `i` of OAM read as an array of `Sprite`s.
 #[inline(always)]
 pub fn sprite_at(oam: &[u8], i: usize) -> Sprite {
     let o = i * 8;
@@ -1369,7 +1358,7 @@ pub type Channel2 = PsgSquare;
 pub type Channel3 = PsgWave;
 pub type Channel4 = PsgNoise;
 
-/// Nim `DMAChannels = ref object`, owned by `APU.dma_channels`.
+/// Owned by `APU.dma_channels`.
 #[derive(Clone, Default)]
 pub struct DMAChannels {
     pub fifos: [[i8; 32]; 2],
@@ -1427,7 +1416,7 @@ pub struct APU {
     pub output_freq: isize,
 }
 
-// ---- MP2K HLE (mp2k.nim) ----
+// ---- MP2K HLE (mp2k.rs) ----
 
 #[derive(Clone, Copy, Default)]
 pub struct Mp2kChanSnap {
@@ -1521,7 +1510,7 @@ pub enum Mp2kMono {
     FifoB = 2,
 }
 
-/// Nim `Mp2kHle = ref object`, held as `gba.mp2k: Option<Box<Mp2kHle>>`.
+/// Held as `gba.mp2k: Option<Box<Mp2kHle>>`.
 #[derive(Clone)]
 pub struct Mp2kHle {
     pub wsip: u32,
@@ -1772,7 +1761,7 @@ impl Default for Mp2kHle {
     }
 }
 
-// ---- Camelot "Bon" HLE (gs_bon.nim) ----
+// ---- Camelot "Bon" HLE (gs_bon.rs) ----
 
 #[derive(Clone, Copy, Default)]
 pub struct GsBonSampler {
@@ -1816,7 +1805,7 @@ nim_enum! {
     pub enum GsRevModel { ParsedShift }
 }
 
-/// Nim `GsBonHle = ref object`, held as `gba.gs_bon: Option<Box<GsBonHle>>`.
+/// Held as `gba.gs_bon: Option<Box<GsBonHle>>`.
 #[derive(Clone, Default)]
 pub struct GsBonHle {
     pub engaged: bool,
@@ -1870,7 +1859,7 @@ pub struct Cartridge {
 #[derive(Clone, Default)]
 pub struct Gba {
     /// Called before each instruction when the `trace_hook` feature is on
-    /// (the lockstep tracer). Was a global in Nim, under -d:gbatrace.
+    /// (the lockstep tracer).
     pub trace_hook: Option<fn(&mut Gba)>,
     pub dispatch_count: u32,
     pub dma_bursts: u32,
@@ -1911,8 +1900,7 @@ pub struct Gba {
     pub state_refusal: crate::common::serialize::StateRefusal,
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
-    // the front ends' ReplayMute (online_link.nim mute_replays wraps
-    // scheduler.dispatch, which holds no closure here): while set, an APU
+    // The front ends' ReplayMute (sched_dispatch): while set, an APU
     // sample leaves the audio queue alone. Set only by a rollback session
     // with `mute_replays` (gba/rollback.rs), for its replays. Not saved.
     pub replay_mute: bool,
@@ -1924,8 +1912,7 @@ pub struct Gba {
 }
 
 impl Gba {
-    /// Nim `gba.mp2k` where it is known non-nil (panics on nil, as Nim's
-    /// dereference would crash).
+    /// `gba.mp2k` where it is known present (panics when it is not).
     #[inline]
     pub fn mp2k(&mut self) -> &mut Mp2kHle {
         self.mp2k.as_deref_mut().expect("gba.mp2k is nil")
@@ -1934,7 +1921,7 @@ impl Gba {
     pub fn mp2k_ref(&self) -> &Mp2kHle {
         self.mp2k.as_deref().expect("gba.mp2k is nil")
     }
-    /// Nim `gba.gs_bon` where it is known non-nil.
+    /// `gba.gs_bon` where it is known present.
     #[inline]
     pub fn gs_bon(&mut self) -> &mut GsBonHle {
         self.gs_bon.as_deref_mut().expect("gba.gs_bon is nil")
@@ -1952,7 +1939,7 @@ impl SchedHost for Gba {
     }
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
-        // online_link.nim mute_replays' dispatch wrapper.
+        // The replay mute: the sample leaves the audio queue alone.
         if kind == EventType::ApuSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;
@@ -1968,11 +1955,10 @@ impl SchedHost for Gba {
     }
 }
 
-// ---- gba.nim between the forward declarations and the includes ----
+// ---- Access waits ----
 
 impl Gba {
-    /// Nim `template note_waits(bus, cost)`: IRQ_LAST_WAITS, a CPU access of
-    /// `cost` cycles just ended.
+    /// IRQ_LAST_WAITS: a CPU access of `cost` cycles just ended.
     #[inline(always)]
     pub fn note_waits(&mut self, cost: isize) {
         self.bus.lw_end = self.bus_now();
@@ -1980,14 +1966,14 @@ impl Gba {
     }
 }
 
-// -d:cpu_testbus, the single-instruction test build
-// (tests/singlestep_test.nim): every CPU access goes here instead of the
+// The cpu_testbus feature, the single-instruction test build
+// (singlestep_test): every CPU access goes here instead of the
 // memory map. `kind`: 0 opcode fetch, 1 load. `peek`: untimed reads
 // (read_*_internal). `refill`: clear_pipeline, charging the two refill
 // fetches without making them.
 #[cfg(feature = "cpu_testbus")]
 thread_local! {
-    // the driver's machine global (gbaref) is the hooks' first parameter.
+    // The machine is the hooks' first parameter.
     pub static GBA_TESTBUS_READ: core::cell::Cell<Option<fn(&mut Gba, isize, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };
     pub static GBA_TESTBUS_WRITE: core::cell::Cell<Option<fn(&mut Gba, isize, u32, u32)>> = const { core::cell::Cell::new(None) };
     pub static GBA_TESTBUS_PEEK: core::cell::Cell<Option<fn(&mut Gba, isize, u32) -> u32>> = const { core::cell::Cell::new(None) };

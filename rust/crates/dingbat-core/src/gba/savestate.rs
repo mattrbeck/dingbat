@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gba/savestate.nim`: GBA save-state serialization.
-//! The payload must stay byte-identical to the Nim core's.
+//! GBA save-state serialization. The payload's byte layout is pinned: states
+//! already saved must keep loading.
 
 use super::*;
 
@@ -463,7 +463,7 @@ impl Gba {
             check_range(wd as isize, 0, 6, "rtc.wday_bias")?;
             rtc.wday_bias = wd as isize;
             rtc.bias_host = r.read_bool()?;
-            // Seconds; added to the source clock and handed to std/times
+            // Seconds; added to the source clock and handed to the calendar conversion
             if rtc.bias < -RTC_MAX_SECONDS || rtc.bias > RTC_MAX_SECONDS {
                 return Err(state_error("save state field 'rtc.bias' is out of range"));
             }
@@ -814,7 +814,7 @@ impl Gba {
                 }
                 let position = r.read_i32()? as isize;
                 let size = r.read_i32()? as isize;
-                // Both index `fifos` (dma_channels.nim) unmasked
+                // Both index `fifos` (apu/dma_channels.rs) unmasked
                 check_range(position, 0, 31, "fifo.position")?;
                 check_range(size, 0, 32, "fifo.size")?;
                 dc.positions[f] = position as usize;
@@ -845,7 +845,7 @@ impl Storage {
         } else if self.is_no_backup() {
             3u8
         } else if self.is_pending() {
-            4u8 // chip not chosen yet (storage/pending.nim)
+            4u8 // chip not chosen yet (storage/pending.rs)
         } else {
             0u8
         }
@@ -885,7 +885,7 @@ impl Gba {
         r.expect_tag(GBA_SEC_STORAGE)?;
         let kind = r.read_u8()?;
         if kind != self.storage.storage_kind_tag() {
-            // A cart whose chip its first save access chooses (storage/pending.nim):
+            // A cart whose chip its first save access chooses (storage/pending.rs):
             // the state may come from before that access and this session from
             // after, or the other way round. Any of the cart's candidates, or the
             // undecided chip, is the same cart.
@@ -1384,8 +1384,7 @@ impl Gba {
     }
 
     pub fn apu_extract_state_events(&mut self) {
-        // Nim's template substitutes `arm` at its one use, after the clear;
-        // so does this macro.
+        // `$arm` is evaluated at its one use, after the clear.
         macro_rules! take {
             ($ch:ident, $et:expr, $arm:expr) => {
                 self.apu.$ch.next_step = GBA_NO_STEP;
@@ -1598,7 +1597,7 @@ impl Gba {
         self.rebased = 0; // the debug clock restarts with the state
         self.wl_unsafe = true; // the waitloop detector starts over
         // Derived, not stored: at a frame boundary it is the executing mode's lead,
-        // or 0 while the CPU runs off the gamepak (PF_RUNS_OFF_ROM, cpu.nim)
+        // or 0 while the CPU runs off the gamepak (PF_RUNS_OFF_ROM, cpu.rs)
         let pc_page = bits_range(self.cpu.r[15], 24, 27) as isize;
         self.bus.rom_ahead = if PF_RUNS_OFF_ROM && !(0x8..=0xD).contains(&pc_page) {
             0i8
@@ -1801,7 +1800,7 @@ impl Gba {
     }
 
     /// Full state image (header + payload + the whole-ROM trailer), the .state
-    /// file format. (Nim default: thumbnail = false.)
+    /// file format.
     pub fn state_bytes(&mut self, thumbnail: bool) -> Vec<u8> {
         self.state_image(thumbnail, true)
     }
@@ -1839,7 +1838,7 @@ impl Gba {
     }
 
     /// Header validation against this cart, including legacy ROM identities.
-    /// (Nim default: origin = "state data".)
+    /// (Default: origin = "state data".)
     pub fn parse_state_image(&self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
         let cs = self.gba_rom_checksum();
         let legacy = self.gba_legacy_rom_checksums();

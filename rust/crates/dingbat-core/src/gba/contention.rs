@@ -38,7 +38,6 @@ use super::*;
 
 pub const CONT_DOTS: isize = CONT_WORDS as isize * 32;
 
-/// Nim `array[CONT_WORDS, uint32]`.
 pub type ContMap = [u32; CONT_WORDS];
 
 #[inline]
@@ -222,7 +221,6 @@ pub fn cont_obj_on_line(s: Sprite, target: isize) -> bool {
     obj_row(g, target) < g.h
 }
 
-/// Nim `cont_obj_on_line(sp: ptr UncheckedArray[Sprite]; e, target)`.
 #[inline]
 pub fn cont_obj_on_line_oam(oam: &[u8], e: usize, target: isize) -> bool {
     cont_obj_on_line(sprite_at(oam, e), target)

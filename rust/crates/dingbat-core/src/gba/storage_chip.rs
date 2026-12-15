@@ -1,12 +1,12 @@
-//! Port of `src/dingbat/gba/storage_chip.nim`: which backup chip a ROM
-//! carries, and the FLASH chip's command state machine. Shared with the DS
-//! slot-2 cart (nds/io/slot2.rs): a GBA cart in a DS reaches the same chips
-//! (GBATEK "DS Cartridge GBA Slot"). `StorageType` and `FlashStateFlag` are in types.rs;
-//! sets of them are bit masks (bit = ordinal).
+//! Which backup chip a ROM carries, and the FLASH chip's command state
+//! machine. Shared with the DS slot-2 cart (nds/io/slot2.rs): a GBA cart in a
+//! DS reaches the same chips (GBATEK "DS Cartridge GBA Slot"). `StorageType`
+//! and `FlashStateFlag` are in types.rs; sets of them are bit masks (bit =
+//! ordinal).
 
 use super::*;
 
-/// Nim `$` on a StorageType.
+/// The type's printed name.
 pub fn storage_type_str(t: StorageType) -> &'static str {
     match t {
         stEEPROM => "EEPROM",
@@ -40,9 +40,8 @@ pub fn storage_bytes(t: StorageType) -> usize {
     }
 }
 
-// Nim's `content.contains(s)` (std/strutils) on the ROM as a string;
-// the ROM is bytes here. Nim's find is libc memmem; a byte-at-a-time scan
-// of a 16 MB ROM a dozen times over cost 1.3 billion instructions at load.
+// Substring search over the ROM bytes. A byte-at-a-time scan of a 16 MB ROM
+// a dozen times over cost 1.3 billion instructions at load.
 // Blocks of 64 candidate ends are screened for the needle's last two bytes
 // with no branch inside the block (the screen vectorises); only a block with
 // a hit is compared position by position.
@@ -109,7 +108,7 @@ impl LibraryNames {
         LibraryNames(found)
     }
 
-    /// Nim's `content.contains(s)` for one of the names.
+    /// Whether the ROM contains `name`, one of LIBRARY_NAMES.
     pub fn has(self, name: &[u8]) -> bool {
         let i = LIBRARY_NAMES.iter().position(|n| *n == name).expect("a save library name");
         self.0 >> i & 1 != 0
@@ -156,7 +155,7 @@ pub fn names_no_save_library(names: LibraryNames) -> bool {
     true
 }
 
-/// Nim `set[StorageType]`: bit = ordinal.
+/// A StorageType bit mask (bit = ordinal).
 /// The chips a ROM could carry when it links EEPROM beside another backup
 /// library; empty when the strings leave no choice. Such a ROM cannot say which
 /// board it is on: Breath of Fire (J) and Super Monkey Ball Jr (U) both link
@@ -221,7 +220,7 @@ fn fs_bit(f: FlashStateFlag) -> u32 {
     1u32 << f.ord()
 }
 
-/// `state` is Nim's `set[FlashStateFlag]` (bit = ordinal).
+/// `state` is a bit mask of FlashStateFlags (bit = ordinal).
 pub fn flash_read(memory: &[u8], state: u32, bank: u8, id: u16, address: u32) -> u8 {
     let a = address & 0xFFFFu32;
     if state & fs_bit(fsIdentification) != 0 && a <= 1 {

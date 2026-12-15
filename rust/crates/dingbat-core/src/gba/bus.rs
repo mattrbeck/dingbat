@@ -462,7 +462,7 @@ pub fn write_stub_u32(bios: &mut [u8], offset: usize, value: u32) {
 }
 
 impl Gba {
-    /// Nim `new_bus`: reads the BIOS file (when `bios_path` names one), then
+    /// Reads the BIOS file (when `bios_path` names one), then
     /// builds the bus with `new_bus_from_bytes`.
     /// Panics on an I/O error, keeping the `-> Bus` signature.
     pub fn new_bus(&mut self, bios_path: &str) -> Bus {
@@ -905,7 +905,6 @@ impl Gba {
         }
     }
 
-    /// Nim `template sndWatch(bus, a, w, v)`.
     #[inline(always)]
     pub fn snd_watch(&mut self, a: u32, w: u32, v: u32) {
         if (a - self.bus.snd_wbase) < self.bus.snd_wlen {
@@ -1165,7 +1164,6 @@ impl Gba {
         }
     }
 
-    /// Nim `template swap_smc(bus, address)`.
     #[inline(always)]
     pub fn swap_smc(&mut self, address: u32) {
         let a = address & !3u32;

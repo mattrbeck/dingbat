@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/gba/hle_sound.nim`: HLE of the BIOS-resident MP2K
-//! sound driver.
+//! HLE of the BIOS-resident MP2K sound driver.
 //!
 //! Provenance: every law here was established by running the real BIOS image
 //! inside dingbat and observing what it does (register writes, RAM stores and
@@ -311,7 +310,7 @@ impl Gba {
     /// with the caller's IRQ mask. The nine-word frame sits at the bottom of
     /// `words`: SoundDriverMain's callbacks run 15 words below the dispatcher's,
     /// as on the real BIOS (swistk.c: the callbacks store their sp).
-    /// Nim default `words = SD_FRAME_WORDS`.
+    /// Default: `words = SD_FRAME_WORDS`.
     pub fn sd_park(&mut self, words: isize) {
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
         let ret = self.cpu.r[15] - step;
@@ -350,7 +349,6 @@ impl Gba {
         self.cpu.r[13] = fb;
     }
 
-    /// Nim defaults `r4 = 0'u32; r5 = 0'u32`.
     pub fn sd_enter(&mut self, phase: u32, delay: isize, r4: u32, r5: u32) {
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
         self.sd_park(SD_FRAME_WORDS);
@@ -360,7 +358,7 @@ impl Gba {
         self.sd_delay(delay, step);
     }
 
-    /// Nim defaults `resid = SdResid::None; words = SD_FRAME_WORDS`.
+    /// Defaults: `resid = SdResid::None; words = SD_FRAME_WORDS`.
     pub fn sd_leave(&mut self, exit_cost: isize, resid: SdResid, words: isize) {
         let step = if self.cpu.cpsr.thumb() { 2u32 } else { 4u32 };
         let fb = self.cpu.r[13];
@@ -1341,12 +1339,12 @@ impl Gba {
     }
 }
 
-// Nim's dirty template `sd_acc_templates(bus, acc)`: defines, in the caller's
-// scope, the accessors rb/sb/wb/rh/wh/rw/ww that add their region's wait to
-// `acc`. Invoke as `sd_acc_templates!($ self acc);` (the `$` lets it define
-// macros). Each evaluates in the Nim order: the address, the wait, then the
-// value, then the access. The score and tone table in the cartridge pay their
-// waits too (jlrom.c, exact at WAITCNT 0x4014, 0x4317 and 0).
+// Defines, in the caller's scope, the accessors rb/sb/wb/rh/wh/rw/ww that add
+// their region's wait to `acc`. Invoke as `sd_acc_templates!($ self acc);`
+// (the `$` lets it define macros). Each evaluates in order: the address, the
+// wait, then the value, then the access. The score and tone table in the
+// cartridge pay their waits too (jlrom.c, exact at WAITCNT 0x4014, 0x4317 and
+// 0).
 macro_rules! sd_acc_templates {
     ($d:tt $gba:ident $acc:ident) => {
         #[allow(unused_macros)]
@@ -2105,7 +2103,7 @@ impl Gba {
     /// A stub-continuation trap (hle_swi 0x00 at SD_TRAP_DELAY/SD_TRAP_POLL) or a
     /// jump-list function's; false: not ours.
     pub fn sd_trap(&mut self) -> bool {
-        // The phase values Nim's `case` lists as expressions
+        // Compound phase values, as consts the match can use as patterns
         const SFS_B_MODE: u32 = SD_PH_SFS_B | (2u32 << 8);
         const RR_1: u32 = SD_PH_RR | (1u32 << 8);
         const RR_2: u32 = SD_PH_RR | (2u32 << 8);

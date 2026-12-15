@@ -1,13 +1,12 @@
-//! Input-rollback netplay (GGPO-style) over the local 2-core link
-//! (src/dingbat/gba/rollback.nim). Both peers run both cores (link.rs
-//! resolves the cable); only button inputs cross the network. A mispredicted
-//! remote input restores that frame's checkpoint and re-simulates. Call
-//! `tick_session(localBits)` once per display frame and ship its
-//! input; call `feed_remote` as peer inputs arrive.
+//! Input-rollback netplay (GGPO-style) over the local 2-core link. Both
+//! peers run both cores (link.rs resolves the cable); only button inputs
+//! cross the network. A mispredicted remote input restores that frame's
+//! checkpoint and re-simulates. Call `tick_session(localBits)` once per
+//! display frame and ship its input; call `feed_remote` as peer inputs arrive.
 //!
 //! The session owns its Link (`sess.link`), which owns both machines
-//! (see the top of link.rs). A failed checkpoint load (Nim raises a
-//! StateError out of tick / feed_remote) is an `Err`.
+//! (see the top of link.rs). A failed checkpoint load is an `Err` out of
+//! tick / feed_remote.
 use super::*;
 use crate::common::linksync::sync_hash;
 
@@ -40,7 +39,7 @@ pub struct RollbackSession {
     pub sync_every: isize,     // fingerprint every this many frames (0 = never)
     pub sync_next: isize,      // the next frame whose state-before is fingerprinted
     pub sync_out: Vec<(isize, u64)>, // final fingerprints, oldest first (the transport ships them)
-    // the front end's ReplayMute cursor (online_link.nim): while set,
+    // the front end's ReplayMute cursor (online_link.rs): while set,
     // the local core's replays go unheard (its `replay_mute`). Default off.
     pub mute_replays: bool,
 }
@@ -52,7 +51,7 @@ fn bit(v: u16, i: isize) -> bool {
 
 /// `link` must be a fresh 2-core Link at frame 0. `local` is the core this
 /// peer's buttons drive. `max_ahead` bounds prediction depth; pick it above
-/// the round-trip in frames. (Nim defaults: max_ahead = 12, sync_every = 120.)
+/// the round-trip in frames. (Defaults: max_ahead = 12, sync_every = 120.)
 pub fn new_rollback_session(link: Link, local: isize, max_ahead: isize, sync_every: isize) -> RollbackSession {
     assert!(local == 0 || local == 1, "local player must be 0 or 1");
     assert!(link.cores.len() == 2, "rollback session needs exactly two cores");
@@ -207,7 +206,6 @@ impl RollbackSession {
             self.rollbacks += 1;
             self.load_ckpt(base + 1)?;
             self.replaying = true;
-            // online_link.nim's dispatch wrapper reads `replaying`.
             if self.mute_replays {
                 self.link.cores[self.local as usize].replay_mute = true;
             }

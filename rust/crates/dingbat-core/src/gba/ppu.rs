@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/ppu.nim`.
+//! The GBA PPU.
 
 // Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
 // instructions retired (measured 2026-12-10), so they stay as tuned.
@@ -568,7 +568,6 @@ impl Gba {
 
 pub const OBJ_LIST_REBUILD_LIMIT: isize = 16;
 
-/// Nim `ObjGeometry = tuple[x, y, ow, oh, w, h: int]`.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct ObjGeometry {
     pub x: isize,
@@ -893,7 +892,7 @@ pub fn window_cover(winh: WINH) -> WinCover {
     }
 }
 
-/// Nim's `tuple[win0, win1, objwin: bool]` (line_window_flags' result).
+/// line_window_flags' result.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct LineWindowFlags {
     pub win0: bool,
@@ -1652,7 +1651,6 @@ impl Gba {
         self.ppu.frame_static = false;
     }
 
-    /// Nim `[]`(ppu, io_addr).
     pub fn ppu_read(&mut self, io_addr: u32) -> u8 {
         match io_addr {
             0x000..=0x001 => read(self.ppu.dispcnt, (io_addr & 1) as usize),
@@ -1730,7 +1728,6 @@ impl Gba {
     }
 }
 
-/// Nim `template dirty_if_changed(ppu, field, body)`.
 macro_rules! dirty_if_changed {
     ($gba:expr, $field:expr, $body:block) => {{
         let before = $field;
@@ -1742,7 +1739,6 @@ macro_rules! dirty_if_changed {
 }
 
 impl Gba {
-    /// Nim `[]=`(ppu, io_addr, value).
     pub fn ppu_write(&mut self, io_addr: u32, value: u8) {
         match io_addr {
             0x000..=0x001 => {

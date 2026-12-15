@@ -322,8 +322,8 @@ impl Gba {
     }
 }
 
-// -d:biosdrvtrace, for tests/biosdrv_probe.nim: every CPU/DMA access.
-// bd_watch and bd_watch_read are no-ops without the feature, as in Nim.
+// The biosdrvtrace feature, for biosdrv_probe: every CPU/DMA access.
+// bd_watch and bd_watch_read are no-ops without the feature.
 #[cfg(feature = "biosdrvtrace")]
 thread_local! {
     pub static BD_MEM_HOOK: core::cell::Cell<Option<fn(&mut Gba, u32, isize, u32)>> = const { core::cell::Cell::new(None) };
@@ -346,8 +346,7 @@ impl Gba {
     }
 }
 
-/// Nim `template load_sync(bus, address, cost, size, access)`: injects a
-/// `return` of `access` into the caller.
+/// Injects a `return` of `access` into the caller.
 macro_rules! load_sync {
     ($gba:ident, $address:ident, $cost:ident, $size:expr, $access:expr) => {
         if !IRQ_LAST_WAITS || bus_page($address) == 0x4 || ($gba.bus.sync_bits & 23) != 0 {
@@ -380,8 +379,7 @@ macro_rules! load_sync {
     };
 }
 
-/// Nim `template store_sync(bus, address, cost, access)`: injects a
-/// `return` after `access` into the caller.
+/// Injects a `return` after `access` into the caller.
 macro_rules! store_sync {
     ($gba:ident, $address:ident, $cost:ident, $access:block) => {
         if IRQ_LAST_WAITS {
@@ -416,7 +414,6 @@ macro_rules! store_sync {
 }
 
 impl Gba {
-    /// Nim `proc io_loaded[T: uint8 | uint16 | uint32](bus, address, v: T): T`.
     #[inline]
     pub fn io_loaded<T: Copy + Into<u32>>(&mut self, address: u32, v: T) -> T {
         if DMA_READS_CPU_BUS && DMA_READS_IO_LOAD {
@@ -427,7 +424,6 @@ impl Gba {
         v
     }
 
-    /// Nim `` `[]`(bus, address): uint8 ``.
     #[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
     pub fn read_byte(&mut self, address: u32) -> u8 {
         #[cfg(feature = "cpu_testbus")]
@@ -624,8 +620,7 @@ impl Gba {
     }
 }
 
-/// Nim `template imm_fetch(bus, address, fetch)`: injects a `return` into
-/// the caller.
+/// Injects a `return` into the caller.
 macro_rules! imm_fetch {
     ($gba:ident, $address:ident, $fetch:expr) => {
         if IMM_FETCH_WAIT {
@@ -651,8 +646,7 @@ macro_rules! imm_fetch {
     };
 }
 
-/// Nim `template fifo_fetch(bus, address, fetch)`: injects a `return` into
-/// the caller.
+/// Injects a `return` into the caller.
 macro_rules! fifo_fetch {
     ($gba:ident, $address:ident, $fetch:expr) => {
         if FIFO_FETCH_WINDOW {
@@ -791,7 +785,6 @@ impl Gba {
         self.bus.dyn_changes += 1;
     }
 
-    /// Nim `` `[]=`(bus, address, value: uint8) ``.
     #[cfg_attr(feature = "cpu_testbus", allow(unreachable_code))]
     pub fn write_byte(&mut self, address: u32, value: u8) {
         #[cfg(feature = "cpu_testbus")]

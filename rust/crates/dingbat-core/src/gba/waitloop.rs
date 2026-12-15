@@ -511,7 +511,6 @@ impl Gba {
     }
 
     /// The work-RAM bytes of [start_addr, end_addr) in one piece, or None.
-    /// Nim returns a pointer into the RAM; here the slice of those bytes.
     /// Takes `&Gba` so the slice can be compared with `gba.cpu.wlt`.
     pub fn ram_body_ptr(&self, start_addr: u32, end_addr: u32) -> Option<&[u8]> {
         let bus = &self.bus;

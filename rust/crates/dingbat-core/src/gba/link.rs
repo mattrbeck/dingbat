@@ -1,4 +1,4 @@
-//! In-process lockstep link (src/dingbat/gba/link.nim).
+//! In-process lockstep link.
 //!
 //! N cores step in interleaved slices so none runs more than ~LINK_SLICE
 //! cycles (plus one bounded step) past the laggard; the initiator's
@@ -9,22 +9,20 @@
 //!
 //! Who owns two linked machines (netcore.rs and rollback.rs follow the
 //! same rule). A `Link` owns its cores (`cores: Vec<Box<Gba>>`); callers reach
-//! a machine as `link.cores[i]`. In Nim the driver holds a ref to the Link and
-//! its methods, running inside one core's step, reach every core through it:
-//! the one being stepped (complete_multi), and one further up the stack
-//! (complete_normal when both units master). Here:
+//! a machine as `link.cores[i]`. The driver methods run inside one core's step
+//! and reach every core: the one being stepped (complete_multi), and one
+//! further up the stack (complete_normal when both units master). So:
 //!  - a core is only stepped through `run_linked_core`, which takes it out of its
 //!    slot (a stand-in `Gba` keeps the place) and moves the Link itself into
 //!    the running core (`gba.serial.travel`) for the duration;
 //!  - a driver method takes the Link back out of its core and swaps the core's
-//!    contents into its slot (`with_link`), runs the Nim body on
-//!    `link.cores[..]` as written, then undoes both.
+//!    contents into its slot (`with_link`), runs its body on
+//!    `link.cores[..]`, then undoes both.
 //!
-//! So at rest, and inside every Nim body, `link.cores[i]` is machine i. A
+//! So at rest, and inside every driver body, `link.cores[i]` is machine i. A
 //! driver method of a core that is not running under its link (a SIOCNT read
-//! from outside a step) panics; Nim would reach the link through the ref.
-//! Stepping a core that is already running up the stack panics where Nim
-//! would re-enter it (the `active` guard keeps both from happening).
+//! from outside a step) panics, and so does stepping a core that is already
+//! running up the stack (the `active` guard keeps both from happening).
 use super::*;
 
 /// Interleave granularity in cycles. Must stay well below the shortest
@@ -49,7 +47,7 @@ pub struct Link {
     pub stand_in: Vec<Option<Box<Gba>>>,
 }
 
-// ---------------- ownership plumbing (no Nim counterpart) ----------------
+// ---------------- ownership plumbing ----------------
 
 impl Link {
     /// Run `f` on core i with the link travelling inside it (see the top).

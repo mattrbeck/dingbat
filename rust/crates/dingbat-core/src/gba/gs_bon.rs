@@ -24,9 +24,9 @@
 //!   the integer product is replicated to stay phase-locked.
 //! * Camelot 4-bit ADPCM (negative WaveData.size; Mario Tennis) is not handled.
 //!
-//! Every proc takes the machine and reaches the HLE through `gba.gs_bon()`. A
-//! sampler is a copy of the (Copy) sampler, written back at the end of the loop
-//! body.
+//! Every function takes the machine and reaches the HLE through
+//! `gba.gs_bon()`. A sampler is a copy of the (Copy) sampler, written back at
+//! the end of the loop body.
 
 use super::*;
 

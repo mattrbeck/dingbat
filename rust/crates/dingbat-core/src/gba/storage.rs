@@ -1,10 +1,10 @@
-//! Port of `src/dingbat/gba/storage.nim`: the Storage base and the method
-//! dispatchers (`[]` -> `storage_read`, `[]=` -> `storage_write`).
+//! The Storage base and the chip dispatchers `storage_read` and
+//! `storage_write`.
 
 use super::*;
 
 impl Gba {
-    /// Nim method `[]` on Storage: dispatch on the chip.
+    /// Dispatch on the chip.
     pub fn storage_read(&mut self, address: u32) -> u8 {
         match self.storage.kind {
             StorageKind::Sram => self.sram_storage_read(address),
@@ -15,7 +15,7 @@ impl Gba {
         }
     }
 
-    /// Nim method `[]=` on Storage: dispatch on the chip.
+    /// Dispatch on the chip.
     pub fn storage_write(&mut self, address: u32, value: u8) {
         match self.storage.kind {
             StorageKind::Sram => self.sram_storage_write(address, value),
@@ -82,12 +82,10 @@ impl Gba {
         }
     }
 
-    /// storage.nim `read_half`.
     pub fn read_half_storage(&mut self, address: u32) -> u16 {
         0x0101u16 * self.storage_read(address) as u16
     }
 
-    /// storage.nim `read_word`.
     pub fn read_word_storage(&mut self, address: u32) -> u32 {
         0x01010101u32 * self.storage_read(address) as u32
     }
@@ -95,7 +93,7 @@ impl Gba {
 
 impl Storage {
     pub fn eeprom_at(&self, address: u32) -> bool {
-        // An undecided chip takes the window too (storage/pending.nim)
+        // An undecided chip takes the window too (storage/pending.rs)
         if self.is_pending() {
             return address >= self.pending_ref().eeprom_floor && address <= 0x0DFFFFFFu32;
         }

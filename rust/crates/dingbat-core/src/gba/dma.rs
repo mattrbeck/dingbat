@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/dma.nim`.
+//! The four DMA channels.
 
 // Hot path: clippy's rewrites of these shapes cost GBA 2-2.7% more
 // instructions retired (measured 2026-12-10), so they stay as tuned.
@@ -77,7 +77,6 @@ impl Gba {
         self.scheduler.pump_requested = true;
     }
 
-    /// Nim `[]` on DMA.
     pub fn dma_read(&mut self, io_addr: u32) -> u8 {
         let channel = ((io_addr - 0xB0u32) / 12) as usize;
         let reg = ((io_addr - 0xB0u32) % 12) as usize;
@@ -109,7 +108,6 @@ pub fn write_reg_byte16(reg: &mut u16, byte_idx: usize, value: u8, mask: u16) {
 }
 
 impl Gba {
-    /// Nim `[]=` on DMA.
     pub fn dma_write(&mut self, io_addr: u32, value: u8) {
         let channel = ((io_addr - 0xB0u32) / 12) as usize;
         let reg = ((io_addr - 0xB0u32) % 12) as usize;
@@ -189,8 +187,7 @@ impl Gba {
 
     /// Requests the armed immediate channels whose DMA_START_DELAY is up; one
     /// armed later waits for its own (AGB SP, payloads/tmrdma.s).
-    /// `reschedule`: the caller cleared the pending EventType::Dma events. Nim default:
-    /// `reschedule = false`.
+    /// `reschedule`: the caller cleared the pending EventType::Dma events.
     pub fn request_immediate(&mut self, reschedule: bool) {
         let now = self.bus_now();
         let mut later: CycleCount = 0;
@@ -642,9 +639,9 @@ impl Gba {
         let mut goes_on = true;
         let mut went_on = false;
 
-        // Nim `template preempt_point()`: handlers only latch requests, so a
-        // higher-priority channel is granted here and runs nested via run_pending
-        // while this loop's locals hold our progress.
+        // Handlers only latch requests, so a higher-priority channel is granted
+        // here and runs nested via run_pending while this loop's locals hold our
+        // progress.
         macro_rules! preempt_point {
             () => {
                 if preemptible {
@@ -662,7 +659,7 @@ impl Gba {
             };
         }
 
-        // Nim `template transfers(stamp: static bool)`: FIFO_LEVEL_AT_OVERFLOW
+        // `$stamp`: FIFO_LEVEL_AT_OVERFLOW
         // stamps each word a sound-FIFO burst writes.
         macro_rules! transfers {
             ($stamp:expr) => {

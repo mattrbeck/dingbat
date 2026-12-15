@@ -1,17 +1,16 @@
-//! The Game Boy Advance core: port of `src/dingbat/gba/`.
+//! The Game Boy Advance core.
 //!
-//! gba.nim `include`s its files into one namespace (in the order below, after
-//! the first six); the glob re-exports keep that, so any proc is reachable by
-//! its bare name from any file here. gba.nim itself is split in three:
-//! `knobs` (its constants), `types` (its type section) and `gba` (its procs).
-//! rtc_calendar, storage_chip and hle_bios_image are modules gba.nim imports.
+//! Its files share one namespace: the glob re-exports make any function
+//! reachable by its bare name from any file here. The machine itself is split
+//! in three: `knobs` (its constants), `types` (every type) and `gba` (its
+//! functions).
 //!
 
 // CycleCount is u32 on wasm32, so a cast that is a no-op here is not there.
 #![allow(clippy::unnecessary_cast)]
 // The indexed loops in the renderers and mixers were tuned by measurement.
 #![allow(clippy::needless_range_loop)]
-// The module that holds the core's own procs keeps the core's name.
+// The module that holds the machine's own functions keeps the core's name.
 #![allow(clippy::module_inception)]
 
 pub use crate::common::atomicfile::*;
@@ -27,11 +26,11 @@ pub use crate::common::util::*;
 pub use crate::nim::*;
 pub use crate::{knob, nim_enum};
 
-// gba.nim's compile-time constants
+// compile-time constants
 #[path = "knobs.rs"]
 pub mod knobs;
 pub use knobs::*;
-// gba.nim's type section + reg.nim's registers
+// every type, the register layouts included
 #[path = "types.rs"]
 pub mod types;
 pub use types::*;
@@ -39,15 +38,14 @@ pub use types::*;
 #[path = "gba.rs"]
 pub mod gba;
 pub use gba::*;
-// imported module
 #[path = "rtc_calendar.rs"]
 pub mod rtc_calendar;
 pub use rtc_calendar::*;
-// imported module (shared with the DS)
+// shared with the DS
 #[path = "storage_chip.rs"]
 pub mod storage_chip;
 pub use storage_chip::*;
-// imported module (generated data)
+// generated data
 #[path = "hle_bios_image.rs"]
 pub mod hle_bios_image;
 pub use hle_bios_image::*;

@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gba/reg.nim`'s procs. Its types (CpuMode and the
-//! bitfield registers) are in types.rs.
+//! Register helpers. The register types (CpuMode and the bitfield registers)
+//! are in types.rs.
 //!
 //! `read`/`write` are one generic pair over `RegBytes`. `num` (BGAFF and BGREF)
 //! and `layer_target` are methods on the register.
@@ -91,13 +91,13 @@ impl RegBytes for u32 {
     }
 }
 
-/// Nim `read(reg, byte_num)`: byte `byte_num` of the register.
+/// Byte `byte_num` of the register.
 #[inline(always)]
 pub fn read<R: RegBytes>(reg: R, byte_num: usize) -> u8 {
     reg.reg_read(byte_num)
 }
 
-/// Nim `write(reg, value, byte_num)`: replace byte `byte_num`.
+/// Replace byte `byte_num`.
 #[inline(always)]
 pub fn write<R: RegBytes>(reg: &mut R, value: u8, byte_num: usize) {
     reg.reg_write(value, byte_num)

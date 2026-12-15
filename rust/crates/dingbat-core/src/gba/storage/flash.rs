@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/storage/flash.nim`.
+//! The flash backup chips.
 
 use super::*;
 

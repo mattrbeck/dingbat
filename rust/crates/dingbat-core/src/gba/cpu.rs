@@ -1150,7 +1150,7 @@ impl Gba {
         }
     }
 
-    /// One instruction, nothing else (tests/singlestep_arm7.nim): no
+    /// One instruction, nothing else (singlestep_arm7.rs): no
     /// interrupt, halt, waitloop or scheduler.
     #[cfg(feature = "cpu_testbus")]
     pub fn testbus_step(&mut self) {

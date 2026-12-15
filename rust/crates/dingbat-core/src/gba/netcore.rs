@@ -1,4 +1,4 @@
-//! Transport-independent network-link state machine (src/dingbat/gba/netcore.nim).
+//! Transport-independent network-link state machine.
 //! Never blocks or touches a transport: bytes arrive through `feed_net_core`,
 //! frames leave via `take_outgoing`, and the clock advances only in
 //! `try_advance`, which returns NetAdvance::Stalled instead of waiting.
@@ -11,8 +11,8 @@
 //! Ownership follows link.rs. A NetCore owns its machine (`nc.gba`).
 //! The core is stepped only through `run_net_core`, which moves the NetCore
 //! into the running core (`gba.serial.travel`); the RemoteSioDriver methods
-//! take it back out and lend it the core (`with_net`), so every Nim body
-//! below reads `nc.gba` as written. A NetCore keeps a stand-in of itself
+//! take it back out and lend it the core (`with_net`), so every driver body
+//! below reads `nc.gba`. A NetCore keeps a stand-in of itself
 //! (`stand_in`, holding a stand-in machine) to leave in place meanwhile.
 //! The two loops that step the core (try_advance, rollback_and_replay) run
 //! inside run_net_core and read the NetCore through the core (`net_of`).
@@ -107,7 +107,7 @@ pub struct NetSnapshot {
     pub pending_transfers: Vec<LinkTransfer>,
     pub multi_recv: [u16; 4], // SIOMULTI0-3 latches: not in state_payload,
                               // but a replay can read them before the
-                              // frame's round re-latches (link.nim too)
+                              // frame's round re-latches (link.rs too)
 }
 
 #[derive(Clone, Default)]
@@ -247,7 +247,7 @@ fn blank_net_core(gba: Box<Gba>) -> NetCore {
     }
 }
 
-// ---------------- ownership plumbing (no Nim counterpart) ----------------
+// ---------------- ownership plumbing ----------------
 
 impl NetCore {
     /// Run `f` on the core with the NetCore travelling inside it (see the top).
@@ -1025,7 +1025,7 @@ impl NetCore {
     }
 
     /// Ingest transport bytes (any chunking) and dispatch every complete
-    /// message. `Err` on a corrupt stream (Nim raises LinkProtoError).
+    /// message. `Err` on a corrupt stream.
     pub fn feed_net_core(&mut self, data: &[u8]) -> Result<(), LinkProtoError> {
         self.dec.feed(data);
         while let Some(m) = self.dec.next_msg()? {
@@ -1216,7 +1216,7 @@ impl NetCore {
 
     /// One-line state dump for frontends' diagnostics.
     pub fn debug_state(&self) -> String {
-        // Nim's `$` on an enum: the value's name with its prefix.
+        // Each value's name with its prefix.
         let hello = match self.hello {
             HelloState::Wait => "hsWait",
             HelloState::Done => "hsDone",
@@ -1313,9 +1313,9 @@ impl NetCore {
 /// `speculative`: the master predicts REPLYs and rolls back to a frame
 /// checkpoint on a misprediction. `attach = false` leaves the core on its
 /// own driver until the transport plugs in a RemoteSioDriver.
-/// (Nim defaults: strict_crc = true, lead = lead_active = NETLINK_LEAD,
+/// (Defaults: strict_crc = true, lead = lead_active = NETLINK_LEAD,
 /// speculative = false, attach = true.)
-#[allow(clippy::too_many_arguments)] // the session options, each with a Nim default
+#[allow(clippy::too_many_arguments)] // the session options
 pub fn new_net_core(
     gba: Box<Gba>,
     id: isize,

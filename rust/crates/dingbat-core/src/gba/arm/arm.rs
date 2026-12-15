@@ -10,9 +10,8 @@
 
 use super::*;
 
-// ARM instruction handlers. The `static` generic parameters of the Nim
-// handlers are const generics in the Nim order (`static ArmAluOp` -> `u8`, its
-// ordinal); `carry_out: ptr bool` / `addr x` -> `&mut bool` / `&mut x`.
+// ARM instruction handlers. Their const generic parameters take an ArmAluOp
+// as its `u8` ordinal.
 
 impl Gba {
     pub fn exception_return_restore(&mut self) {
@@ -160,8 +159,7 @@ impl Gba {
 }
 
 // ARM7TDMI Booth-multiplier carry model: port of zaydlang/multiplication-
-// algorithm (zlib license; the notice and the alteration note are in
-// src/dingbat/gba/arm/arm.nim, which this file translates).
+// algorithm (zlib license; the notice and the alteration note are below).
 // The "meaningless" C flag after MULS/MLAS/UMULLS/UMLALS/SMULLS/SMLALS is
 // deterministic: radix-4 Booth recoding and carry-save adders with early
 // termination, fuzzed against ARM7TDMI silicon by its author; pinned by the
@@ -187,7 +185,7 @@ impl Gba {
 //        distribution.
 //
 // Altered: only the carry is computed (the original's final full-adder stage
-// is omitted), and translated from Nim to Rust.
+// is omitted), and translated to Rust.
 
 #[derive(Clone, Copy, Default)]
 pub struct MulCsa {

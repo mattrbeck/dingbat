@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/cartridge.nim`.
+//! The cartridge.
 
 use super::*;
 

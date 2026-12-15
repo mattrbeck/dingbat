@@ -1,14 +1,14 @@
-//! TCP transport for the network link (src/dingbat/gba/netlink.nim): a
-//! socket pump around netcore.rs, which holds all sync/stall/transfer logic.
-//! This module moves bytes, waits with timeouts, simulates latency
-//! (--netlink-delay-ms) and closes gracefully.
+//! TCP transport for the network link: a socket pump around netcore.rs,
+//! which holds all sync/stall/transfer logic. This module moves bytes, waits
+//! with timeouts, simulates latency (--netlink-delay-ms) and closes
+//! gracefully.
 //!
 //! Sockets are `std::net::TcpStream`. std has no select: a wait for
-//! readable bytes is a read with a timeout (`read_within`). Nim's `gba`
-//! field is `core.gba` (the NetCore owns the machine, see netcore.rs); a
-//! closed socket is `sock: None`. NetLinkError raises are `Err`.
-// Nim: a compile error under emscripten (the wasm build talks to a browser
-// bridge speaking the same linkproto wire format instead).
+//! readable bytes is a read with a timeout (`read_within`). The machine is
+//! `core.gba` (the NetCore owns it, see netcore.rs); a closed socket is
+//! `sock: None`. Errors are `Err(NetLinkError)`.
+// Not built for wasm (the wasm build talks to a browser bridge speaking the
+// same linkproto wire format instead).
 #![cfg(not(target_arch = "wasm32"))]
 use super::*;
 use crate::common::linkproto::LINK_BYE_FINISHED;
@@ -291,7 +291,7 @@ impl NetLink {
 /// driver and runs single-player. id 0 = listener = multi-mode unit 0.
 /// allow_crc_mismatch accepts differing ROM CRCs (cross-version trades
 /// such as Ruby<->Sapphire). hello_timeout_ms is wall time.
-/// (Nim defaults: delay_ms = 0, allow_crc_mismatch = false,
+/// (Defaults: delay_ms = 0, allow_crc_mismatch = false,
 /// hello_timeout_ms = HELLO_TIMEOUT_MS.)
 /// The Err hands the machine back.
 pub fn begin_net_link(
@@ -335,7 +335,7 @@ impl NetLink {
     /// Service a handshake begun by begin_net_link, waiting at most wait_ms:
     /// true once the peer's HELLO is accepted (the core now uses the link).
     /// Err on a rejection (ours goes out as a BYE), a hang-up, or no HELLO by
-    /// the deadline. (Nim default: wait_ms = 0.)
+    /// the deadline. (Default: wait_ms = 0.)
     pub fn poll_hello(&mut self, wait_ms: isize) -> Result<bool, NetLinkError> {
         if self.core.hello == HelloState::Done {
             return Ok(true);
@@ -425,7 +425,7 @@ impl NetLink {
     /// End the link from this side: BYE, close, and unplug the core (the
     /// no-cable driver; an exchange parked on the peer completes as a pulled
     /// cable). Never fails: the peer may already be gone.
-    /// (Nim default: reason = LINK_BYE_FINISHED.)
+    /// (Default: reason = LINK_BYE_FINISHED.)
     pub fn shutdown(&mut self, reason: u8) {
         self.send_bye_net_link(reason);
         if self.sock.is_some() {

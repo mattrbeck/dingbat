@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/apu/dma_channels.nim`: the DirectSound FIFOs.
+//! The DirectSound FIFOs.
 
 use crate::gba::*;
 
@@ -278,7 +278,7 @@ impl Gba {
                                                     REAL_DMA_CAPTURE.with(|c| c.borrow().len() as isize) / 2;
                                             }
                                         });
-                                        w.swap_remove(k); // Nim `del`
+                                        w.swap_remove(k);
                                     } else {
                                         k += 1;
                                     }

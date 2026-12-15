@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/mp2k.nim` from `on_frame` on.
+//! The MP2K HLE from `on_frame` on.
 //! Parameter conventions: see the head of mp2k.rs.
 
 use super::*;
@@ -664,7 +664,7 @@ impl Gba {
             let mut k = 0usize;
             while k < w.len() {
                 if w[k].1 < pass - 16 {
-                    w.swap_remove(k); // Nim `del`
+                    w.swap_remove(k);
                 } else {
                     k += 1;
                 }

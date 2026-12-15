@@ -1,9 +1,10 @@
 @ dingbat's GBA stub BIOS, whole: the vectors, the interrupt handler, the
 @ SWI dispatcher and the BIOS routines that run as guest code on the
-@ emulated CPU, and the traps and tables the Nim side of the HLE keeps in
-@ the image. tools/gba_hle_bios.sh assembles this and regenerates
-@ hle_bios_image.nim; the emulator only ever sees those embedded bytes,
-@ which bus.nim's new_bus lays down before balancing the checksum.
+@ emulated CPU, and the traps and tables the core's HLE keeps in the
+@ image. tools/gba_hle_bios.sh assembles this and regenerates
+@ hle_bios_image.rs; the emulator only ever sees those embedded bytes,
+@ which bus.rs's new_bus_from_bytes lays down before balancing the
+@ checksum.
 @
 @ Each routine gives the results GBATEK lists ("BIOS Functions"), makes its
 @ bus accesses in the console's order and takes the console's call time.
@@ -49,8 +50,8 @@
         .global _start
 _start:
 
-@ A Thumb `swi 0` the Nim side answers by its address (hle_bios.nim
-@ hle_swi 0x00, hle_sound.nim sd_trap)
+@ A Thumb `swi 0` the HLE answers by its address (hle_bios.rs
+@ hle_swi 0x00, hle_sound.rs sd_trap)
         .macro  trap_at address
         .org    \address
         .hword  0xDF00
@@ -212,7 +213,7 @@ halt_store:                             @ 0x1B0
 @ Boot wait loop, entered from the boot trap with r0 = 0x04000000 and r2 =
 @ a count of frames: it counts r2 starts of line 160, then runs to line
 @ 126, where the console's boot hands control to the cartridge, and traps
-@ again (hle_bios.nim hle_swi 0x00). Being guest code, the wait stays
+@ again (hle_bios.rs hle_swi 0x00). Being guest code, the wait stays
 @ inside the frame loop and a save state can hold it.
 
         .org    0x200
@@ -358,7 +359,7 @@ intr_wait_again:                        @ 0x34C
 intr_wait_halt:                         @ 0x350
         strb    r12, [r12, #HALTCNT]    @ low byte 0: halt (r3 may hold flags)
 intr_wait_wake:                         @ 0x354: runs before the interrupt,
-        ldr     r3, intr_wait_zero      @ 3 cycles (tests/cyclelaws_test.nim)
+        ldr     r3, intr_wait_zero      @ 3 cycles (cyclelaws_test)
         pad     2                       @ 0x358: where the handler returns
 intr_wait_check:                        @ 0x360
         strb    r3, [r12, #IME]
@@ -857,7 +858,7 @@ midi_key_to_freq:
 
 @ ---------------------------------------------------------------------------
 @ Where builds before these routines kept their own stub code, nothing
-@ runs: an undefined instruction to ARM, `b .` to Thumb (savestate.nim
+@ runs: an undefined instruction to ARM, `b .` to Thumb (savestate.rs
 @ refuses a state saved in there). The second such range closes the image.
 
         .macro  dead from, to
@@ -870,7 +871,7 @@ midi_key_to_freq:
         dead    0x0BC0, 0x1530
 
 @ ---------------------------------------------------------------------------
-@ The sound driver's addresses. Its functions are Nim (hle_sound.nim);
+@ The sound driver's addresses. Its functions are HLE (hle_sound.rs);
 @ what a game holds are the 36 entry addresses SoundGetJumpList copies
 @ out of sound_jump_list and the words SoundDriverInit leaves in the
 @ sound area, so each entry holds a trap that runs the function and
@@ -1275,8 +1276,8 @@ midi_top:
 
 @ ---------------------------------------------------------------------------
 @ Function table, indexed by the comment byte unmasked. The numbers left
-@ at swi_none are answered in Nim before the exception is taken
-@ (hle_bios.nim hle_takes).
+@ at swi_none are answered by the HLE before the exception is taken
+@ (hle_bios.rs hle_takes).
 
         .org    SWI_TABLE
 swi_table:
@@ -1741,9 +1742,9 @@ sound_jump_list:
         .word   0x170B, 0x23E7, 0x1535, 0x159D, 0x23C7, 0x23B1
 
 @ ---------------------------------------------------------------------------
-@ Where the sound driver's Nim routines wait as guest code (hle_sound.nim
-@ sd_delay, sd_poll): a count-down of r8, and a poll of VCOUNT for line
-@ 159, each closed by a trap back into the HLE.
+@ Where the sound driver's HLE routines wait as guest code (hle_sound.rs):
+@ a count-down of r8, and a poll of VCOUNT for line 159, each closed by a
+@ trap back into the HLE.
 
         .org    0x3900
 sd_delay_loop:

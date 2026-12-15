@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/apu.nim`: the GBA APU master.
+//! The GBA APU master.
 
 use super::*;
 use crate::common::timestretch::*;
@@ -27,7 +27,7 @@ mod gba_audio_dump {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, MutexGuard};
 
-    // One dump for the process, as Nim's globals: every core on every thread
+    // One dump for the process: every core on every thread
     // writes to the file the first one opened.
     struct Dump {
         claimed: bool,
@@ -212,7 +212,7 @@ mod audio_dump {
     use super::*;
     use std::sync::{Mutex, MutexGuard, OnceLock};
 
-    // One dump for the process (Nim's global), opened by the first check.
+    // One dump for the process, opened by the first check.
     static AUDIO_DUMP: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
 
     // The dump file, locked (None when off).

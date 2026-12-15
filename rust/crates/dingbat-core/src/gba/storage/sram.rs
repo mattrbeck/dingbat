@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/storage/sram.nim`.
+//! The SRAM backup chip.
 
 use super::*;
 

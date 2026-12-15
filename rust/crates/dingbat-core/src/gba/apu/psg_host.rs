@@ -1,6 +1,5 @@
-//! Port of `src/dingbat/gba/apu/psg_host.nim`: the GBA side of the shared PSG
-//! (its hooks, the register layout, the AGB-measured master-on and shift-0
-//! laws) and the GBA's centred output stage.
+//! The GBA side of the shared PSG (its hooks, the register layout, the
+//! AGB-measured master-on and shift-0 laws) and the GBA's centred output stage.
 
 use crate::gba::*;
 
@@ -224,8 +223,7 @@ pub fn psg_fs_next_stage(gba: &mut Gba) -> isize {
 }
 
 impl Gba {
-    // Nim `ch1_settle(ch: Channel1; gba: GBA)`; every caller passes
-    // `apu.channel1`, so the channel is reached through the machine.
+    // The channel is `apu.channel1`, reached through the machine.
     #[inline]
     pub fn ch1_settle(&mut self) {
         if self.apu.channel1.kill_at <= self.scheduler.cycles {

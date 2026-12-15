@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/keypad.nim`.
+//! The keypad.
 
 use super::*;
 
@@ -75,7 +75,6 @@ thread_local! {
 }
 
 impl Gba {
-    /// Nim `[]` on Keypad.
     pub fn keypad_read(&self, io_addr: u32) -> u8 {
         match io_addr {
             0x130..=0x131 => {
@@ -103,7 +102,6 @@ impl Gba {
         self.check_keypad_irq();
     }
 
-    /// Nim `[]=` on Keypad.
     pub fn keypad_write(&mut self, io_addr: u32, value: u8) {
         // Genuine 8-bit stores: one commit of the merged value, one check.
         match io_addr {
