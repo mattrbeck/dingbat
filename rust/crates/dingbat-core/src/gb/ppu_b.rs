@@ -6,15 +6,24 @@ use super::*;
 
 impl Gb {
     pub fn ppu_handle_stat_interrupt(&mut self) {
+        // With the PPU off the comparator is stopped: the coincidence bit freezes
+        // and no STAT interrupt fires (mooneye stat_lyc_onoff).
         if !self.ppu.lcd_enabled() {
             return;
         }
         if self.ppu.stat_drop_pending {
             self.stat_drop_settle();
         }
+        // The comparator is blind for the M-cycle the LY 153 -> 0 snapback falls
+        // in, on both sides of the comparison. Blind, not held: holding the
+        // pre-snap value fails three gambatte tests.
         let settling = self.ppu.ly == 0u8 && self.ppu.lyc_settling() && !self.lyc_settle_halt_skip();
+        // The readable bit follows the readable LY; the source below follows
+        // irq_ly, one M-cycle ahead (gambatte lycint_lycflag times the two apart).
         let v = self.ppu.ly == self.ppu.lyc && !settling;
         self.ppu.set_coincidence_flag(v);
+        // CGB D and later hold the comparison the window is leaving (LYC == 153)
+        // instead of clearing it: wilbertpol ly_lyc_153-C reads STAT on that M-cycle.
         if settling
             && self.ppu.lyc == 153u8
             && (self.quirks.lyc_compare_hold
@@ -55,6 +64,16 @@ impl Gb {
     }
 
     // ---- The CGB comparator samples LYC ----
+    // A CGB LYC write does not move the LY = LYC source at the write. The value
+    // reaches the comparator half an M-cycle after the top of the write's
+    // M-cycle (CGB_LYC_LAND_T), and the answer reaches the STAT line only on a
+    // 4-dot grid aligned to the comparator's LY step (line end -
+    // STAT_LYC_LY_LEAD_DOTS, or _DS), on the first grid dot at or after the
+    // landing. A write whose grid dot is the LY step changes both inputs under
+    // one sample: a match moved from the old line to the new keeps the line high
+    // through the step (`lyc_bridge`). The readable register and bit keep their
+    // own timing (CGB_LYC_WRITE_DEFER, CGB_LYC_EDGE_DEFER).
+    // docs/dev/gb-derivations.md, "CGB LYC write: a sampled comparator".
 
     #[inline]
     pub fn lyc_sample_step_dot(&mut self) -> i32 {
@@ -100,6 +119,18 @@ impl Gb {
     }
 
     // ---- An ordinary LY advance is an edge the STAT line has to see too ----
+    // The boundary moves LY and the mode at once; a level OR asked once after
+    // both moved cannot see one source hand the line to another. gambatte
+    // lcdirq_precedence/* and m2enable/enable_after_lycint_1 fix the order: the
+    // comparator answers nothing while LY changes (it drops before LY moves and
+    // comes back after the mode has moved), the OAM pulse sits inside that
+    // window, and the mode 1 source and m2_line144's pulse land after it. The
+    // window lives inside the boundary dot, so no interrupt's arrival moves (a
+    // one-M-cycle window fails gambatte lycEnable/lycm2int and mooneye intr_2_*);
+    // it can only add an edge. A CPU write to LYC/STAT/LCDC parked in the same
+    // M-cycle has its own instant at the boundary; running the glitch as well
+    // counts one input change twice (gambatte lycEnable/ff45_enable_weirdpoint).
+    // The readable coincidence bit does not dip (that is LY_JUST_CHANGED).
 
     #[inline]
     pub fn ly_advance_open(&mut self) -> u8 {
@@ -120,6 +151,13 @@ impl Gb {
         self.ppu_handle_stat_interrupt();
     }
 
+    /// The DMG STAT-write bug (Pan Docs, "Spurious STAT interrupts"): the write
+    /// acts as $FF for one M-cycle, un-masking whichever source the PPU is in.
+    /// The GBC in DMG mode does not have it. At the write's commit point, not the
+    /// boundary: GBMicrotest stat_write_glitch_l1_a/l143_a write on the M-cycle
+    /// the 3 -> 0 edge falls in and stay silent. The OAM source is deliberately
+    /// left out: stat_write_glitch_l0_c etc. write one M-cycle into mode 2 and
+    /// stay silent, and adding m2_source fails gambatte m2enable tests.
     pub fn ppu_stat_write_glitch(&mut self) {
         if !self.ppu.lcd_enabled() {
             return;
@@ -143,6 +181,11 @@ impl Gb {
         }
     }
 
+    /// A STAT write with the LCD off (STAT_WRITE_LCD_OFF). The comparator is
+    /// stopped, not cleared: the frozen coincidence bit is still an input to the
+    /// STAT line, and the write's enables are all that can move it. A DMG write
+    /// passes through its all-enabled phase first (Pan Docs, "Spurious STAT
+    /// interrupts"), so there any write finds the frozen match.
     #[inline(never)]
     pub fn ppu_stat_write_lcd_off(&mut self, val: u8) {
         let matched = self.ppu.coincidence_flag();
@@ -200,12 +243,21 @@ impl Gb {
 
     pub fn ppu_copy_hdma_block(&mut self, in_cpu_cycle: bool, charge_overhead: bool) -> bool {
         let src_base = self.ppu.hdma_src;
+        // Pan Docs, FF53-FF54: only bits 12-4 of the destination are respected.
+        // A mask on the address the counter drives, not on the counter: gambatte
+        // dma/dma_dst_wrap's pair differ only in a bit VRAM cannot see, and the
+        // one whose counter would step off $FFF0 stops instead of wrapping.
         let dst_base = 0x8000u16 | (self.ppu.hdma_dst & 0x1FF0u16);
+        // Pan Docs, FF51-FF52: the source is $0000-$7FF0 or $A000-$DFF0; outside
+        // that the transfer moves $FF (gambatte dma/dma_hiram_read_result).
         let src_legal = src_base < 0x8000 || (0xA000..0xE000).contains(&src_base);
         let hold = HDMA_VISIBLE_DOTS != 0 && in_cpu_cycle;
         if hold {
             self.ppu_flush_hdma_bytes();
         }
+        // Only a block that can meet mode 3 asks the VRAM bus before each byte
+        // (VDMA_M3_PORT): 32 dots from mode 0 or 1 reach mode 2 at most, so only a
+        // block starting in mode 2 or 3, or on the LCD-on line, pays for it.
         let port = VDMA_M3_PORT != 0 && self.ppu.lcd_enabled() && (self.ppu.mode_flag() >= 2u8 || self.ppu.first_line);
         if VDMA_M3_PORT != 0 {
             if hold {
@@ -254,6 +306,10 @@ impl Gb {
                             self.write_byte(dst_base + $byte, val);
                         }
                     }
+                    // Two dots per byte on the PPU axis at either speed (gambatte
+                    // dma/hdma_start_ds_*), four CPU-clock cycles in double speed
+                    // (Pan Docs, CGB Registers): 8 M-cycles a block at normal
+                    // speed, 16 fast M-cycles in double.
                     let n = 2isize << (self.memory.current_speed as isize);
                     self.mem_tick_bus(n, false, false);
                     if VDMA_M3_PORT != 0 {
@@ -295,6 +351,11 @@ impl Gb {
                 self.ppu.vdma_lost_dot = -1;
             }
         }
+        // The acquire/release overhead is per transfer, charged after the copies
+        // so the hold deadline below is measured from the last byte. The bus is
+        // released before the release M-cycle under VDMA_OVERHEAD_FREES_BUS, after
+        // it otherwise; the OAM DMA's position steps through it either way
+        // (gambatte dma/hdma_transition_oamdma_2 counts the ninth M-cycle).
         if VDMA_OVERHEAD_FREES_BUS == 0 && !lead && charge_overhead {
             self.ppu_charge_hdma_overhead();
         }
@@ -304,12 +365,17 @@ impl Gb {
         if VDMA_OVERHEAD_FREES_BUS != 0 && !lead && charge_overhead {
             self.ppu_charge_hdma_overhead();
         }
+        // Armed only now, so the deadline counts from the last byte. A PPU dot,
+        // not a bus M-cycle count: gambatte hdma_start_ds_1 / hdma_start_scx5_2 are
+        // where the two part company.
         if hold {
             self.ppu.hdma_held_dst = dst_base;
             self.ppu.hdma_hold_from = self.ppu.cycle_counter;
             self.ppu.hdma_hold_until = self.ppu.cycle_counter + HDMA_VISIBLE_DOTS as i32;
             self.ppu.hdma_bytes_held = true;
         }
+        // The source wraps rather than stops (dma/dma_src_wrap copies its second
+        // block from $0000 after the first read $FFF0).
         self.ppu.hdma_src += 0x10;
         let dst_overflow = self.ppu.hdma_dst == 0xFFF0u16;
         self.ppu.hdma_dst += 0x10;
@@ -479,6 +545,13 @@ impl Gb {
         if self.ppu.first_line && self.ppu.mode_flag() == 0 && mode == 2 {
             self.ppu.first_line = false;
         }
+        // Pan Docs: the window is drawn once "WY == LY at any point in the
+        // frame", so the latch is per frame: cleared entering VBlank, set at the
+        // top of every visible line and by the sample a WY or LCDC.5-on write
+        // queues (win_check_now). Tested here, not at the 2 -> 3 edge: gambatte
+        // window/arg/late_wy_1 vs late_wy_2. The match counts only with LCDC.5
+        // set: enabling the window on a later line draws nothing (AGB SP, gbprobe
+        // probe_g_wy1; docs/dev/hwprobe-questions.md row 19).
         if mode == 1 {
             self.ppu.window_trigger = false;
         } else if mode == 2 && WIN_LINE0_CHECK_DOT_CGB != 0 && self.ppu.ly == 0u8 && self.cgb_enabled {
@@ -521,6 +594,15 @@ impl Gb {
             }
         }
         self.ppu_handle_stat_interrupt();
+        // The HBlank DMA step runs after lcd_status reads mode 0: the block copy
+        // ticks the PPU, and a nested tick still seeing mode 3 would re-enter the
+        // mode-0 transition and recurse. One block per entry into mode 0, and only
+        // with the LCD driving the modes: the LCD-off path re-asserts mode 0 every
+        // tick (a level-triggered step hangs Kirby Tilt 'n' Tumble). "Upon halting
+        // the CPU, the transfer will also be halted and resumed only when the CPU
+        // resumes" (Pan Docs, FF55): while halted the block only becomes due and
+        // the wake pays it if still in that mode 0 (gambatte
+        // dma/hdma_m3halt_m1unhalt_hdma5).
         let hdma_cpu_stopped = self.cpu.halted || self.hdma_switch_stall;
         // declared under `when HDMA_HALT_REQ != 0` in Nim.
         let mut hdma_halt_first = false;
@@ -584,6 +666,11 @@ impl Gb {
                 }
                 self.ppu.hdma_block_due = true;
                 self.ppu.hdma_due_delay = 0;
+                // A halted CPU has no opcode fetch to hand the bus over on: the
+                // debt is paid at the wake, so the deadline is parked out of reach
+                // (also hdma_grant's "waiting for a wake that already happened"). A
+                // dot deadline fails gambatte dma/hdma_*_m0unhalt and
+                // hdma_transition_*_late_unhalt.
                 if HDMA_GRANT_FETCH_DOTS >= 0 {
                     self.ppu.hdma_due_deadline = i32::MAX;
                 }
@@ -641,11 +728,21 @@ impl Gb {
     }
 }
 
+// Whether entering vblank moves the mode (0 -> 1) after the comparator's blind
+// window closes (1) rather than inside it (0). With the mode-0 source enabled and
+// LYC = 144, inside the window the mode-0 source falls before the LYC source
+// returns, a false rising edge; after it LYC takes the line over with no gap.
+// DocBoy `dmg/ppu/ly_144_stat_clears_irq` (STAT = $48, LYC = 144) reads no STAT
+// request on line 144, while `ly_143_stat_clears_irq` (a rendered line) reads
+// one. No CGB test tells the two apart.
 knob!(VBLANK_ENTRY_MODE_AFTER: isize = 1);
 
 impl Gb {
     #[inline(never)]
     pub fn ly_advance_vblank_entry(&mut self) {
+        // The CGB's comparator handed line 143 to 144 on its lead dot, the mode-0
+        // source and the pulse already gone (fifo_cgb_line_end): nothing is left
+        // to dip. gambatte `lcdirq_precedence/lcdirqprecedence_lycirq_ly90_lcdstat68` [cgb].
         if CGB_LINE_END_ACTIVE && self.cgb_enabled && self.memory.current_speed == 0u8 {
             self.ppu_handle_stat_interrupt();
             self.set_mode_flag(1u8);
@@ -696,7 +793,22 @@ impl Gb {
     }
 }
 
+// An FF55 write arming an HBlank transfer inside HBlank raises the request at
+// once and the CPU answers at the end of its next opcode fetch
+// (HDMA_START_GRANT_FETCH). The request is the HBlank level: if the line ends
+// first, the block is taken only if the fetch ends within this many dots of the
+// new line's start, else it waits for the next HBlank. One dot at both speeds,
+// measured at the hand-over (a cutoff counted back from the line end would need
+// 2 dots at single speed and has no value at double). Pinned by gambatte
+// `dma/hdma_late_enable_*`; docs/dev/gb-derivations.md, "An FF55 write arming an
+// HBlank transfer inside HBlank".
 knob!(HDMA_START_REQ_LAG: isize = 1);
+// The VRAM DMA's HBlank input sees the mode 0 STAT reads for the OAM scan under
+// an OAM DMA (STAT_M2_DMA_READS_0), as it sees the LCD-enable line's
+// (HDMA_LCDON_LINE0_M0): an HBlank transfer armed then starts at once. DocBoy
+// `cgb/hdma/hdma_start_during_oam_scan_with_dma_running`; unmeasured on hardware
+// (docs/dev/hwprobe-questions.md row 23, gbedge p22 VDMAOAM). An OAM DMA starting
+// or ending inside the scan makes no block edge (no test arms a transfer first).
 knob!(HDMA_M2_DMA_HBLANK: isize = 1);
 
 impl Gb {
@@ -707,6 +819,9 @@ impl Gb {
             || (HDMA_M2_DMA_HBLANK != 0 && self.ppu.mode_flag() == 2 && self.memory.dma_busy)
     }
 
+    /// A write to FF55. The length register takes the low 7 bits whether the
+    /// write starts or stops a transfer (SameSuite dma/hdma_lcd_off reads back
+    /// $80, not $82). The address counters are not reloaded.
     pub fn ppu_start_hdma(&mut self, val: u8) {
         self.ppu.hdma5 = val & 0x7F;
         if HDMA_SPEEDSWITCH_KILL_W != 0 {
@@ -714,6 +829,9 @@ impl Gb {
         }
         if (val & 0x80) != 0 {
             self.ppu.hdma_active = true;
+            // Arming inside HBlank starts at once. With the LCD off the mode reads
+            // 0 forever, so an armed transfer copies exactly one block (SameSuite
+            // dma/hdma_lcd_off).
             let in_m0 = self.ppu_hdma_hblank_level();
             if HDMA_START_GRANT_FETCH != 0 && HDMA_GRANT_FETCH_DOTS >= 0 {
                 if in_m0 && self.ppu.lcd_enabled() && !self.cpu.halted {
@@ -760,6 +878,14 @@ impl Gb {
     }
 
     // ---- Which half of a CPU write moves, and which does not ----
+    // A write's byte commits at the top of its M-cycle because the mode-3
+    // pipeline runs an M-cycle ahead of the CPU. Pipeline registers (SCX, SCY,
+    // WX, WY, palettes, VBK, VRAM, OAM) move with it (gambatte
+    // bgtiledata/bgtilemap, mealybug m3_*). Registers that gate a PPU event,
+    // STAT's enable bits and FF55, wait for the boundary (gambatte
+    // m0enable/disable_*, dma/hdma_late_disable_*). LYC and IF move (wilbertpol
+    // ly_lyc_write-GS, GBMicrotest vblank_int_if_c, lyc1_int_if_edge_c). LCDC's
+    // byte moves and only its STAT effect is held back (stat_write_pending).
 
     pub fn ppu_write_machinery(&mut self, idx: u16, val: u8) {
         self.fifo_sync();
@@ -896,6 +1022,9 @@ impl Gb {
         self.ppu.wy = val;
     }
 
+    /// The WY comparator's write half: a write that makes WY equal the line
+    /// being drawn latches the window for the frame (gambatte window/arg/late_wy_*).
+    /// VBlank is excluded: the latch is cleared entering it.
     #[inline]
     pub fn ppu_latch_wy(&mut self, val: u8) {
         self.fifo_sync();
@@ -917,7 +1046,16 @@ impl Gb {
     pub fn ppu_store_lcdc(&mut self, val: u8) {
         self.fifo_sync();
         let moved = self.ppu.lcd_control ^ val;
+        // LCDC.2 is read twice by an object fetch, once per bitplane: the change's
+        // dot goes into the history obj_height_at walks, and a fetch whose high
+        // plane is not read yet is redone. LCDC.4 is read by a BG bitplane fetch
+        // and on a CGB gets there late (tdsel_dot; CGB_TDSEL_LATENCY, which
+        // gambatte bgtiledata brackets).
         let flip2 = (moved & 0x04u8) != 0;
+        // A store that sets LCDC.5 (or turns the LCD on with it set) samples the
+        // WY == LY comparator exactly as a WY store does (docs/dev/gb-derivations.md,
+        // "The window's WY comparator: when it samples"; GBMicrotest `win*_a`,
+        // mealybug `m2_win_en_toggle`, gambatte `window/late_enable_afterVblank_*`).
         if WIN_CHECK_DEFER_ANY && (moved & 0xA0u8) != 0 && (val & 0xA0u8) == 0xA0u8 && self.win_check_defer() != 0 {
             let dots = self.win_check_defer();
             self.win_check_schedule(dots, false);
@@ -1052,6 +1190,7 @@ impl Gb {
                 self.ppu.vram[bank][(idx - 0x8000) as usize]
             }
             0xFE00..=0xFE9F => {
+                // mooneye intr_2_oam_ok_timing, lcdon_timing-GS.
                 let open = self.ppu.cpu_oam_open(
                     false,
                     0i32,
@@ -1068,6 +1207,10 @@ impl Gb {
                     rm = 0u8;
                 }
                 let mut live = (self.ppu.lcd_status & 0b1111_1100u8) | rm;
+                // The M-cycle LY advances in reads bit 2 clear whatever LYC holds
+                // (mooneye acceptance/ppu/lcdon_timing-GS wants it clear for LYC=1
+                // and LYC=0 alike). CGB D and later hold the comparison against the
+                // LY being left instead (quirks.lyc_compare_hold).
                 if (self.ppu.read_mode & LY_JUST_CHANGED) != 0 {
                     live &= !0b0000_0100u8;
                     if (self.quirks.lyc_compare_hold
@@ -1079,6 +1222,11 @@ impl Gb {
                         live |= 0b0000_0100u8;
                     }
                 }
+                // Leaving vblank the two mode bits do not move together: bit 0
+                // drops as mode 1 ends and bit 1 comes up an M-cycle later, so that
+                // M-cycle reads mode 0 (GBMicrotest poweron_stat_006, wilbertpol
+                // ly00_mode0_2-GS, ly00_mode1_0-GS). DMG and CGB 0/A/B/C; not D/E/AGB
+                // (quirks.m1_end_no_mode0).
                 if (self.ppu.first_line && rm == 2)
                     || (rm == 1
                         && (self.ppu.lcd_status & 3u8) == 2
@@ -1129,7 +1277,11 @@ impl Gb {
                     0xFFu8
                 }
             }
+            // HDMA1-4 are write-only (Pan Docs, CGB Registers); gambatte
+            // ff51_bits..ff54_bits pin the read at $FF.
             0xFF51..=0xFF54 => 0xFFu8,
+            // Pan Docs, FF55: bit 7 reads 1 when no transfer is active, under any
+            // circumstances; a completed transfer leaves the length at $7F.
             0xFF55 => {
                 if self.cgb_native {
                     (self.ppu.hdma5 & 0x7F) | (if self.ppu.hdma_active { 0x00u8 } else { 0x80u8 })
@@ -1144,6 +1296,8 @@ impl Gb {
                     0xFFu8
                 }
             }
+            // CGB palette RAM is the PPU's during mode 3 (Pan Docs, Palettes); the
+            // index ports stay open throughout.
             0xFF69 => {
                 if self.cgb_native && self.cpu_cram_open(false) {
                     self.ppu.pram[self.ppu.palette_index as usize]
@@ -1187,6 +1341,12 @@ impl Gb {
                             self.ppu_blank_frame();
                         }
                     }
+                    // The seed is also the PPU's dot phase against the CPU's M-cycle
+                    // grid for the run (docs/dev/gb-derivations.md, "The LCD-on first
+                    // line starts 5 dots before the LCDC write retires"). The M-cycle
+                    // is backed out because the byte lands before this M-cycle's dots;
+                    // seeding flat restarts the PPU a double-speed M-cycle late
+                    // (gambatte enable_display/*_ds_*).
                     self.ppu.ly = 0;
                     self.ppu.cycle_counter =
                         (LCD_ON_HEAD_START as isize - (4isize >> self.memory.current_speed)) as i32;
@@ -1211,6 +1371,8 @@ impl Gb {
                         && self.ppu.hdma_active
                         && (HDMA_LCD_OFF_EDGE == 0 || self.ppu.hdma_block_due || !self.ppu_hdma_hblank_level());
                 }
+                // Only the six bits the pipeline reads are late on CGB; the enable
+                // bit has already restarted the mode machinery above.
                 if CGB_LCDC_LATENCY_ANY {
                     if self.cgb_enabled && ((self.ppu.lcd_control ^ val) & 0x80u8) == 0 {
                         self.ppu_park_pipeline_write(idx, val);
@@ -1224,6 +1386,11 @@ impl Gb {
                     self.hdma_start_req = false;
                     self.ppu_step_hdma(false, true);
                 }
+                // LCDC.1 and, in CGB mode, LCDC.0 are mixer reads (mealybug
+                // m3_lcdc_obj_en_change). LCDC.1 is also a fetcher read deciding
+                // whether the object's remaining stall dots are owed (fifo_obj_abort);
+                // on the tail dot after the merge it is a mixer question (mealybug
+                // m3_lcdc_obj_en_change_variant band 0).
                 let latency = self.gb_lcdc_mixer_latency();
                 self.mixer_write_repaint(MIXER_PRIORITY_BACK as i32, latency, 0i32);
                 if OBJ_ABORT != 0 && (val & 0x02u8) == 0 && (CGB_OBJ_ABORT != 0 || !self.cgb_enabled) {
@@ -1287,6 +1454,9 @@ impl Gb {
                 if M2_PULSE_END_EDGE != 0 {
                     self.stat_m2_pulse_settle();
                 }
+                // Not deferred on a DMG: LYC is the comparator's other input and
+                // wilbertpol acceptance/gpu/ly_lyc_write-GS wants the new value inside
+                // its own M-cycle; only the STAT edge is held back.
                 let old_lyc = self.ppu.lyc;
                 let mut edge_here = true;
                 let latched = CGB_LYC_CMP_LATCH && self.cgb_enabled;
@@ -1329,6 +1499,11 @@ impl Gb {
             }
             0xFF46 => {}
             0xFF47..=0xFF49 => {
+                // A DMG palette write is not a clean edge at the mixer: mealybug
+                // m3_bgp_change's DMG reference shows one pixel of `old | new` at the
+                // far end of the mixer tail (MIXER_PALETTE_BACK) at every write. Its
+                // `_cgb_c` reference wants a clean edge, and the CGB's write latency
+                // puts that pixel out of reach.
                 let mut or_pixel = false;
                 if MIXER_PALETTE_OR != 0 {
                     or_pixel = MIXER_DOT_LAG != 0 && !self.cgb_enabled && MIXER_PALETTE_BACK > 0;
@@ -1387,11 +1562,17 @@ impl Gb {
                     self.ppu_store_wx(val);
                 }
             }
+            // The register set, not the console: VBK goes with the CGB set when
+            // the boot ROM sets KEY0 bit 2, so a compatibility cart is stuck on
+            // bank 0 (bit 3 keeps it, cgb_ext_io). The read stays on cgb_enabled
+            // (mooneye misc/bits/unused_hwio-C reads $FE).
             0xFF4F => {
                 if self.cgb_ext_io {
                     self.ppu.vram_bank = val & 0x1;
                 }
             }
+            // Each edits one byte of the live counter; the low four bits are
+            // ignored (Pan Docs, FF51-FF54).
             0xFF51 => {
                 if self.cgb_native {
                     self.ppu.hdma_src = ((val as u16) << 8) | (self.ppu.hdma_src & 0x00F0u16);
