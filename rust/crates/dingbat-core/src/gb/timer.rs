@@ -14,8 +14,19 @@ pub fn new_gb_timer() -> GbTimer {
     }
 }
 
+/// T-cycles a Nintendo-licensed cart (old licensee $01, or $33 with new "01")
+/// adds to the CGB boot ROM's run when its title checksum matches no
+/// compatibility-palette entry (177 of 256 checksums, measured by running the
+/// boot ROM). A matching title's time depends on its place in Nintendo's table,
+/// which is not carried (as for the palette, gb-failure-triage.md I3). Pinned by
+/// DocBoy cgb/boot `boot_div_title_*`.
 pub const CGB_BOOT_LICENSED_T: isize = 4360;
 
+/// T-cycles the CGB boot ROM's licensee checks add to its run, relative to an
+/// old licensee other than $01/$33 (Pan Docs, "Power Up Sequence": DIV at
+/// hand-off depends on the header). Measured by running the boot ROM
+/// (docs/dev/gb-failure-triage.md I9); pinned by DocBoy cgb/boot
+/// `boot_div_title_00_*`. mooneye's header ($33, "ZZ") is the -4 path.
 pub fn cgb_boot_header_t(rom: &[u8]) -> isize {
     if rom.len() < 0x150 {
         return 0;
@@ -35,6 +46,8 @@ pub fn cgb_boot_header_t(rom: &[u8]) -> isize {
     }
 }
 
+/// The CGB boot ROM's title checksum: the 16 title bytes summed for a Nintendo
+/// licensee, else 0 (Pan Docs, "Power Up Sequence", Compatibility palettes).
 pub fn nintendo_title_sum(rom: &[u8]) -> u8 {
     let mut result: u8 = 0;
     if rom.len() > 0x0145
@@ -48,11 +61,16 @@ pub fn nintendo_title_sum(rom: &[u8]) -> u8 {
 }
 
 impl Gb {
+    /// Internal 16-bit divider at PC=0x100 per boot model, pinned by mooneye
+    /// boot_div-* (both bytes); DMG-ABC also by boot_sclk_align (serial.rs).
     pub fn skip_boot_timer(&mut self) {
         let native = self.cgb_flag != CgbFlag::None;
         self.timer.tdiv = match self.boot_model {
-            GbBootModel::Dmg0 => 0x182Cu16,
-            GbBootModel::DmgAbc | GbBootModel::Mgb => 0xABC8u16,
+            GbBootModel::Dmg0 => 0x182Cu16, // boot_div-dmg0
+            GbBootModel::DmgAbc | GbBootModel::Mgb => 0xABC8u16, // boot_div-dmgABCmgb
+            // SGB boot length depends on the header bytes sent to the SNES: each
+            // set bit costs 4 T (mooneye boot_div-S vs boot_div2-S). 0xD85C is
+            // the seed at header popcount 273.
             GbBootModel::Sgb | GbBootModel::Sgb2 => {
                 let mut bits: isize = 0;
                 for i in 0x100..0x150 {
@@ -62,12 +80,17 @@ impl Gb {
                 }
                 (0xD85C - 4 * (bits - 273)) as u16
             }
-            GbBootModel::Cgb0 => 0x2880u16,
-            GbBootModel::Agb => 0x2678u16,
+            GbBootModel::Cgb0 => 0x2880u16, // misc/boot_div-cgb0
+            GbBootModel::Agb => 0x2678u16,  // misc/boot_div-A
+            // Plus the header path's length. Pinned by gambatte div/start_inc
+            // (CGB cart) and mooneye boot_div-cgbABCDE (compatibility). AGB and
+            // CGB0 keep the one value their mooneye test measures.
             GbBootModel::CgbAbcde => {
                 ((if native { 0x1E9C } else { 0x2678 }) + cgb_boot_header_t(&self.cartridge.rom)) as u16
             }
         };
+        // The boot ROM powers the APU on early, so a header path that runs past
+        // another 8192 T boundary hands off one sequencer step on.
         if self.boot_model == GbBootModel::CgbAbcde {
             self.apu.frame_sequencer_stage = (self.apu.frame_sequencer_stage + self.timer.tdiv as isize / 8192) & 7;
             self.apu.first_half_of_length_period = (self.apu.frame_sequencer_stage & 1) == 1;
@@ -75,12 +98,34 @@ impl Gb {
     }
 }
 
+// T-cycles before the end of a TAC write's M-cycle at which the newly selected
+// divider bit is sampled; the old bit stays latched in `previous_bit` (Pan Docs
+// "Timer Obscure Behaviour"). 1..4 fail gambatte tima/tc00_late_tc01_*
+// (docs/dev/gb-derivations.md). A $FF05 read does see an increment or reload in
+// its own M-cycle (unlike SB/SC/IF): a pre-edge TIMA latch fails 18+ tima tests.
 knob!(TAC_SELECT_LEAD_T: isize = 0);
 
+// T-cycles the divider stops (`GbTimer::hold_t`; the CPU runs) after a speed
+// switch whose HALT is skipped because an interrupt is pending: the oscillator
+// restart the HALT waits out (c-sp speed-switch/caution/WARNING.md). CGB E owes
+// half (`spsw_irq_leaf_hold_short`). Pinned by c-sp spsw-interrupts
+// IMMEDIATE_INTERRUPT_DIV/_TIMA. 0 drops the fast-path guard (~0.3% of the core).
 knob!(SPEED_SWITCH_IRQ_LEAF_HOLD_T: isize = 8);
 
+// A KEY1 switch on the STOP-chart leaf "1 byte, mode doesn't change, DIV is
+// reset, CPU speed changes" (Pan Docs; a request pending, so no HALT) still
+// restarts the oscillator: the PPU takes the switch's extra dots
+// (SPEED_SWITCH_PPU_EXTRA_DOTS 8 / _SINGLE 3), then sits out the divider's hold
+// via ppu_mdot_shift = PPU_SIT_OUT, released at the M-cycle after the hold ends.
+// Net +4 dots into double speed, -5 into single. Pinned two-sided by DocBoy
+// `*stop_key1_joypad0_interrupt1_ime0_*` (docs/dev/gb-failure-triage.md I7).
+// 0 = the PPU runs straight through.
 knob!(SPEED_SWITCH_LEAF_PPU: isize = 1);
+/// ppu_mdot_shift while the PPU sits out: no tick reaches 2^24.
 pub const PPU_SIT_OUT: isize = 24;
+// The same for the IME-set leaf (Pan Docs: "The CPU glitches
+// non-deterministically"), with its own divider hold. No test reads the PPU
+// after it.
 knob!(SPEED_SWITCH_LEAF_PPU_IME1: isize = 1);
 
 impl Gb {
@@ -95,6 +140,12 @@ impl Gb {
         self.timer.tima = self.timer.tma;
     }
 
+    /// `on_write`: the edge came from a register write (DIV reset, TAC change);
+    /// the glitch increments match gbedge p02 TIMAGLITCH on MGB and AGS. A write
+    /// commits after its M-cycle's ticks, so the immediate reload IS the
+    /// one-M-cycle reload window (Pan Docs, "Timer Obscure Behaviour"); arming
+    /// the countdown fails mooneye timer/rapid_toggle. The window's interior is
+    /// not modelled (docs/dev/pandocs-audit.md A6).
     pub fn timer_check_edge(&mut self, on_write: bool) {
         let t = &mut self.timer;
         let current_bit = t.enabled && ((t.tdiv & (1u16 << t.bit_for_tima)) != 0);
@@ -114,6 +165,9 @@ impl Gb {
         self.timer.previous_bit = current_bit;
     }
 
+    /// Divider bit that clocks the APU frame sequencer: a falling edge of DIV
+    /// bit 4 (internal bit 12, 512 Hz, Pan Docs); bit 13 in double speed keeps
+    /// the rate.
     #[inline]
     pub fn apu_div_bit(&mut self) -> isize {
         12 + self.memory.current_speed as isize
@@ -195,8 +249,21 @@ impl Gb {
     }
 }
 
+// T-cycles of divider between the STOP fetch and the point the slow taps (TIMA
+// bits >= SPEED_SWITCH_DIV_SLOW_BIT, and the APU tap) are judged for the
+// switch's DIV reset. No single point passes both the tap 9 and tap 5 tests, as
+// a ripple divider whose high bits lag would give; pinned by gambatte
+// speedchange*_tima0N_*, *_ch2_nr52_*. Equal to SPEED_SWITCH_DIV_RESET_T
+// compiles the split out.
 knob!(SPEED_SWITCH_DIV_RESET_T_SLOW: isize = 4);
 knob!(SPEED_SWITCH_DIV_SLOW_BIT: isize = 9);
+// T-cycles of divider between the STOP fetch and the switch's DIV reset. STOP
+// is two bytes on this leaf (Pan Docs' STOP chart) and the reset goes with the
+// second, one M-cycle after the fetch. Only the divider moves (the M-cycle is
+// inside the stall); ticking the whole machine breaks gambatte speedchange
+// ly44_m3*. Any of 8..11 passes (AGE spsw-tima-*, gambatte
+// speedchange*_tima0N_*). Relative to TIMER_IRQ_RUN_LEAD and mem_read's access
+// phase; re-derive after either moves.
 knob!(SPEED_SWITCH_DIV_RESET_T: isize = 8);
 
 impl GbTimer {
@@ -215,6 +282,9 @@ impl Gb {
     pub fn timer_write(&mut self, idx: u16, val: u8) {
         match idx {
             0xFF04 => {
+                // Resetting DIV drops every divider bit: if the APU tap was high
+                // the frame sequencer steps early (SameSuite apu/div_*). Re-aim
+                // now: a lazy re-aim can skip an edge before the stale target.
                 let apu_before = (self.timer.tdiv >> self.apu_div_bit()) & 1;
                 let old_tdiv = self.timer.tdiv;
                 if self.apu.env_late_pending {
@@ -235,6 +305,9 @@ impl Gb {
             0xFF05 => {
                 if self.timer.countdown != 0 {
                     self.timer.tima = val;
+                    // A write in the M-cycle after an overflow (Pan Docs, "Timer
+                    // Obscure Behaviour", cycle A) stops IF being set, so the
+                    // early request goes too; one already in IF stays.
                     if TIMER_IRQ_RUN_LEAD != 0 && self.timer.countdown > 0 {
                         self.interrupts.timer_interrupt_early = self.interrupts.timer_interrupt;
                     }
@@ -262,6 +335,8 @@ impl Gb {
                     self.timer.clock_select = select;
                     self.timer.bit_for_tima = bit;
                     self.timer_check_edge(true);
+                    // Only the mux's own edge counts: replaying the rewound
+                    // cycles under the new tap fails gambatte tima/tc00_late_tc01_4.
                     self.timer.tdiv = now;
                     self.timer.previous_bit = self.timer.enabled && ((now & (1u16 << bit)) != 0);
                     return;
@@ -276,6 +351,13 @@ impl Gb {
     }
 }
 
+// Whether a TIMA overflow ticked by the speed switch's own DIV reset reloads
+// through the ordinary one-M-cycle window (the countdown) rather than at once.
+// A CPU store to $FF04 commits at its M-cycle's end, where the immediate reload
+// IS that window; this reset is inside STOP, ahead of the stall, so the request
+// rises one M-cycle into the stall, unseen by its entry check
+// (SPEED_SWITCH_ENTRY_IRQ_CHECK). Pinned by DocBoy
+// `speed_switch_to_single_interrupt_timers_b_round2` (CGB E).
 knob!(SPSW_DIV_RESET_RELOAD_LATE: isize = 1);
 
 impl Gb {
@@ -283,8 +365,11 @@ impl Gb {
         self.timer_tick(SPEED_SWITCH_DIV_RESET_T_SLOW);
         let apu_slow = ((self.timer.tdiv >> self.apu_div_bit()) & 1) == 1;
         let tima_slow = self.timer.enabled && ((self.timer.tdiv & (1u16 << self.timer.bit_for_tima)) != 0);
+        // CGB E moves the boundary down to the 65 KHz tap.
         let slow_bit = if self.quirks.spsw_div_mid_taps_slow { 5 } else { SPEED_SWITCH_DIV_SLOW_BIT };
         let slow_tap = self.timer.bit_for_tima as isize >= slow_bit;
+        // A slow tap is latched at the slow point: gate it off for the rest so a
+        // fall inside the window is not counted twice (c-sp spsw-tima-cgbBC).
         let was_enabled = self.timer.enabled;
         if slow_tap {
             self.timer.enabled = false;
