@@ -1,3 +1,35 @@
+//! MP2K / M4A ("Sappy") sound-engine HLE: re-renders the common MP2K music
+//! mixer at the APU's 32768 Hz instead of the game's ~13 kHz FIFO stream. Off
+//! by default (gba.mp2k_hle); not cycle-accurate. The engine and each mixer
+//! pass are detected at runtime from the driver's own writes to its SoundInfo
+//! work area, with no ROM signature or code address (mp2k_sound_write_m,
+//! mp2k_b.rs); SoundInfo is re-read every pass. Shadow state is not
+//! serialized, so save states are identical with the HLE on or off; every
+//! state or rollback load rebuilds it from RAM (mp2k_state_loaded).
+//!
+//! Provenance: this project's own MIT-licensed code. Every driver behaviour it
+//! models was established by running the driver in this emulator: the probe
+//! songs P1..P11 and the rig scenarios of tools/mp2kprobe, read back from the
+//! driver's own pcmBuffer by the mp2k_probe harness (dingbat-tests). The P and
+//! rig names below cite them; tools/mp2kprobe/README.md "What the driver does"
+//! tabulates the laws. Public documentation names things and cross-checks:
+//! loveemu vgmdocs, "Summary of GBA Standard Sound Driver MusicPlayer2000"
+//! (https://loveemu.github.io/vgmdocs/Summary_of_GBA_Standard_Sound_Driver_MusicPlayer2000.html);
+//! Bregalad and ipatix, 'GBA "Sappy" sound engine information' (song and wave
+//! formats); GBATEK for the DirectSound FIFO this substitutes for. Field names
+//! follow the pret decompilation's, as labels only: the offsets are what the
+//! driver reads and writes at runtime (rig `side`, `offs`, `env`, `iec`).
+//!
+//! Shadow mode: the real mixer still runs. Its channel table is snapshotted as
+//! the pass starts (snapshot_pass), the envelope the pass is about to compute
+//! is predicted by the P3 rules, and the frame is rendered at once into a FIFO
+//! that holds it until the hardware plays that slot (slot_timing; before a
+//! slot has been heard, measure_latency's estimate). Every prediction is
+//! checked against the real bytes one pass later; a vintage that misses falls
+//! back to rendering each pass one pass late from the bytes it left. Known
+//! limitations and what was tried against them: tools/mp2kprobe/README.md
+//! "Known limitations".
+//!
 //! Port of `src/dingbat/gba/mp2k.nim` (MP2K / M4A sound-engine HLE), up to
 //! `on_frame`, where mp2k_b.rs starts.
 //!
@@ -16,13 +48,27 @@
 use super::*;
 
 // ---- Runtime detection constants ----
+// Every m4a build publishes its SoundInfo pointer at IWRAM 0x03007FF0 (inside
+// the 0x03007F00..FF system area GBATEK reserves; the loveemu summary's RAM map
+// shows the work area). SoundInfo.ident is ID_NUMBER ("Smsh") at rest and
+// doubles as the lock word: SoundMain holds ID_NUMBER+1 for the whole pass
+// (sequencer, CGB update, PCM mixer) and restores it afterwards.
 pub const MP2K_SOUNDINFO_PTR_ADDR: u32 = 0x03007FF0;
 pub const MP2K_IDENT_IDLE: u32 = 0x68736D53;
 pub const MP2K_IDENT_LOCK: u32 = 0x68736D54;
+// VSyncOff parks ident at +10 (VSyncOn subtracts it back). A stock SoundMain
+// does not run then, but modified vintages (Mother 3) run the whole engine
+// parked, locking +10 <-> +11. Both forms are accepted everywhere; a stock
+// driver never mixes at +10, so this cannot mislearn.
 pub const MP2K_IDENT_IDLE_VOFF: u32 = 0x68736D5D;
 pub const MP2K_IDENT_LOCK_VOFF: u32 = 0x68736D5E;
 pub const MP2K_MAX_CHANNELS: usize = 12;
+// Bytes in each half of pcmBuffer (one FIFO's ring): the most a sound DMA
+// replays, pcmDmaPeriod * pcmSamplesPerVBlank at most.
 pub const MP2K_PCM_HALF: u32 = 1584;
+// Frames without a pass before substitution steps aside (mixer_live). A live
+// SoundMain runs every V-blank, so the counter swings 0..1; the grace covers
+// lag frames that skip a pass.
 pub const MP2K_HOOK_STALE_MAX: i32 = 4;
 
 // SoundChannel field offsets
@@ -34,29 +80,45 @@ pub const SC_ATTACK: u32 = 0x04;
 pub const SC_DECAY: u32 = 0x05;
 pub const SC_SUSTAIN: u32 = 0x06;
 pub const SC_RELEASE: u32 = 0x07;
-pub const SC_ENV_VOL: u32 = 0x09;
-pub const SC_ECHO_VOL: u32 = 0x0C;
-pub const SC_ECHO_LEN: u32 = 0x0D;
-pub const SC_ENV_VR: u32 = 0x0A;
-pub const SC_ENV_VL: u32 = 0x0B;
+pub const SC_ENV_VOL: u32 = 0x09; // envelopeVolume, the pass's ADSR state
+pub const SC_ECHO_VOL: u32 = 0x0C; // pseudoEchoVolume: the release floors here (IEC)
+pub const SC_ECHO_LEN: u32 = 0x0D; // pseudoEchoLength: passes the floor is held
+pub const SC_ENV_VR: u32 = 0x0A; // envelopeVolumeRight / Left: the pass's per-side
+pub const SC_ENV_VL: u32 = 0x0B; // bytes, written by the mixer only
+// ct: source samples left to the sample / loop end (position resync,
+// apply_pending); stale while START is set.
 pub const SC_COUNT: u32 = 0x18;
-pub const SC_FREQ: u32 = 0x20;
+pub const SC_FREQ: u32 = 0x20; // per-note playback rate, Hz
 pub const SC_WAVE: u32 = 0x24;
 pub const SC_SIZE: u32 = 64;
 
 // SoundInfo field offsets
 pub const SI_MAGIC: u32 = 0x00;
+// pcmDmaCounter: V-blanks left before the DMA restarts at pcmBuffer start (the
+// V-blank handler reloads it from pcmDmaPeriod at 0).
 pub const SI_DMA_COUNTER: u32 = 0x04;
 pub const SI_REVERB: u32 = 0x05;
 pub const SI_MAX_CHANS: u32 = 0x06;
 pub const SI_MASTER_VOL: u32 = 0x07;
-pub const SI_DMA_PERIOD: u32 = 0x0B;
-pub const SI_SPV: u32 = 0x10;
-pub const SI_PCM_RATE: u32 = 0x14;
+pub const SI_DMA_PERIOD: u32 = 0x0B; // pcmDmaPeriod: ring length in V-blanks
+pub const SI_SPV: u32 = 0x10; // pcmSamplesPerVBlank
+pub const SI_PCM_RATE: u32 = 0x14; // pcmFreq
 pub const SI_CHANNELS: u32 = 0x50;
+// s8 pcmBuffer, after the 12 64-byte chans: the DMA1SAD every standard driver
+// programs.
 pub const SI_PCM_BUFFER: u32 = 0x350;
 
-// channel.type bits
+// channel.type bits, as the rig `types` scenario shows the mixer treating them
+// (a looping ramp, a compressed sine and a one-shot ramp under every
+// combination at three rates; every combination is mixed here):
+//   0x07: a PSG note; such notes never occupy a DirectSound channel.
+//   FIX: plays at pcmFreq whatever the frequency field says.
+//   REV: plays the data backward from its end, loop fields ignored (one-shot);
+//     combines with FIX and CMP.
+//   CMP: BDPCM when the WaveData type word (wave+0) is nonzero, else plain.
+//     Forward CMP loops; CMP+REV is one-shot.
+//   0x40 / 0x80: instrument-table flags the sequencer leaves; the mixer
+//     ignores them.
 pub const TYPE_CGB: u8 = 0x07;
 pub const TYPE_FIX: u8 = 0x08;
 pub const TYPE_REV: u8 = 0x10;
@@ -64,13 +126,23 @@ pub const TYPE_CMP: u8 = 0x20;
 pub const TYPE_SPL: u8 = 0x40;
 pub const TYPE_RHY: u8 = 0x80;
 
-// status bits
+// status bits, as the probe songs and the rig show the pass treating them:
+//   START: note-on; the pass consumes it and starts the sample at 0 (P7).
+//   STOP: note-off; the envelope enters release (P3).
+//   IEC: pseudo-echo hold, the release floored at pseudoEchoVolume for
+//     pseudoEchoLength passes, then the channel is dropped (rig `iec`).
+//   ENV: envelope phase, 3 attack / 2 decay / 1 sustain / 0 release.
+//   0x20 and 0x10 are the mixer's own bookkeeping, not read here.
 pub const CH_START: u8 = 0x80;
 pub const CH_STOP: u8 = 0x40;
 pub const CH_IEC: u8 = 0x04;
 pub const CH_ENV: u8 = 0x03;
 pub const CH_ON: u8 = 0xC7;
 
+// BDPCM ("compressed waveform") deltas, as this project's own encoder's blocks
+// play back through the driver (rig `types`, P8: a four-cycle sine encoded here
+// comes out of the driver's buffer as that sine): nibble n < 8 adds n^2, n >= 8
+// subtracts (16-n)^2, on a wrapping s8 accumulator.
 pub const BDPCM_LUT: [i8; 16] = {
     let mut t = [0i8; 16];
     let mut n: usize = 0;
@@ -80,25 +152,53 @@ pub const BDPCM_LUT: [i8; 16] = {
     }
     t
 };
+// Block format, likewise: 33 bytes carry 64 samples, a raw s8 base byte
+// (sample 0) then 32 delta bytes read high nibble first, except that the first
+// delta byte's high nibble is skipped (sample 1 takes its low nibble).
 pub const BDPCM_BLOCK_BYTES: u32 = 33;
 pub const BDPCM_BLOCK_SAMPS: u32 = 64;
 
+// Reverb ring slot capacity in cells. A pass spans one V-blank, 32768 /
+// 59.7275 Hz ~ 549 output samples; cells past a pass's real length are never
+// read back (intra-frame indexing).
 pub const MP2K_REV_SLOT_LEN: isize = 1024;
+// Output FIFO (render_frame), stereo samples. The hardware plays a pass's frame
+// one V-blank after the pass plus a few samples of FIFO pipeline (P2: 553 APU
+// samples on Emerald).
 pub const MP2K_FIFO_CAP: isize = 4096;
+// Frames the level control converges from any error after priming or a target
+// move: four EMA time constants, about 2 s.
 pub const MP2K_FIFO_SETTLE: isize = 128;
+// Level error (1/32 EMA, samples) past which the trim engages outside a settle
+// window; mp2kwav builds take DINGBAT_MP2K_BAND.
 pub const MP2K_FIFO_BAND: f32 = 1.5f32;
+// Headroom that keeps a late V-blank handler from running the FIFO dry, for
+// half a millisecond of latency; a later one holds the last sample.
 pub const MP2K_FIFO_GUARD: isize = 16;
+// Used only until a pass's slot has been heard (slot_timing): from a byte's
+// FIFO transfer to its sample at the DAC, beyond its place in the queue (the
+// DMA refills 16 bytes when 15 remain, so a transfer's first byte plays 15
+// samples later), in DMA-rate samples. Fitted on the library sweep (lag-0
+// correlation against the emulator's cubic FIFO reconstruction): 3.5 beats 3
+// and 4 from 5.7 to 21 kHz; above 35 kHz (Castlevania's 42 kHz configuration)
+// 2 wins. Probably a sample off: tools/mp2kprobe/README.md "Known limitations".
 pub const MP2K_FIFO_PIPELINE: f32 = 3.5f32;
 pub const MP2K_FIFO_PIPELINE_FAST: f32 = 2.0f32;
 pub const MP2K_FIFO_FAST_RATE: f32 = 35000.0f32;
+// Sampler tap window: taps[k] holds the source sample at cursor + k -
+// MP2K_TAP_OFF. Catmull-Rom uses the four around the cursor; the quality
+// tier's windowed sinc is 8 source samples wide at the sample's own rate and
+// stretches with the playback step (a voice played at three source samples per
+// output sample needs a kernel three times as wide to keep its cutoff below
+// the output Nyquist), up to MP2K_SINC_MAX_STEP.
 pub const MP2K_TAPS: usize = 64;
-pub const MP2K_TAP_BUF: usize = 128;
+pub const MP2K_TAP_BUF: usize = 128; // the window slides through twice its length
 pub const MP2K_TAP_OFF: usize = 31;
-pub const MP2K_SINC_HALF: f32 = 8.0f32;
-pub const MP2K_SINC_MAX_STEP: f32 = 4.0f32;
-pub const MP2K_SINC_CUTOFF: f32 = 0.46f32;
-pub const MP2K_SINC_RES: usize = 512;
-pub const MP2K_FIFO_REFILL: u32 = 16;
+pub const MP2K_SINC_HALF: f32 = 8.0f32; // kernel half-width, source samples, at step <= 1
+pub const MP2K_SINC_MAX_STEP: f32 = 4.0f32; // 8 * 4 = 32 = the window's reach
+pub const MP2K_SINC_CUTOFF: f32 = 0.46f32; // of the narrower rate: 92 % of its Nyquist
+pub const MP2K_SINC_RES: usize = 512; // prototype table points per source sample
+pub const MP2K_FIFO_REFILL: u32 = 16; // bytes per FIFO DMA transfer (GBATEK)
 
 /// How a voice reads between source samples.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,7 +211,14 @@ pub enum Mp2kInterp {
 
 pub const MP2K_SINC_PHASE_TAPS: usize = 2 * (MP2K_SINC_HALF as usize);
 
-/// The windowed-sinc prototype and its per-phase normalised rows.
+/// The windowed-sinc prototype and its per-phase normalised rows. Sinc at
+/// MP2K_SINC_CUTOFF under a Hann window of half-width MP2K_SINC_HALF. At step
+/// <= 1 it reconstructs the sample's own band, none of the images the driver's
+/// linear interpolation and the DAC's hold leave above it; at step > 1 (Breath
+/// of Fire plays voices at up to three source samples per output sample) it is
+/// stretched by the step, cutting at the OUTPUT Nyquist, so decimation does not
+/// fold the top octaves back as the driver's does. Weights are normalised per
+/// output sample: DC gain is exact at every phase and step.
 pub struct Mp2kSinc {
     pub proto: Vec<f32>,
     pub phase: Vec<f32>,
@@ -211,6 +318,9 @@ pub fn dot4(taps: &[f32], t0: usize, w: &[f32], w0: usize, n: usize) -> f32 {
 }
 
 impl Mp2kSampler {
+    /// The quality tier's sample at the cursor's phase: a tabulated row at step
+    /// <= 1, else the prototype stretched by min(step, MP2K_SINC_MAX_STEP) and
+    /// looked up tap by tap.
     #[inline]
     pub fn sinc_sample(&self, step: f32) -> f32 {
         let frac = self.phase_frac;
@@ -259,6 +369,12 @@ impl Gba {
         Mp2kHle { engaged: false, ..Default::default() }
     }
 
+    /// A pass ran within MP2K_HOOK_STALE_MAX frames. A stopped SoundMain (stock
+    /// VSyncOff, or an engine torn down without touching ident) is not making
+    /// the FIFO stream, so substitution steps aside for the game's own (Lilo &
+    /// Stitch VSyncOffs its idle m4a at the title and streams the soundtrack
+    /// through its own DMA1 buffer). Unlike fifo_foreign this is reversible:
+    /// the next pass re-latches every channel.
     pub fn mixer_live(&self) -> bool {
         self.mp2k_ref().hook_stale <= MP2K_HOOK_STALE_MAX
     }
@@ -304,6 +420,10 @@ impl Gba {
         s.blk_index = blk;
     }
 
+    /// Source sample at a play position, raw s8 units. Reversed (TYPE_REV): play
+    /// position p reads index sample_count-1-p. Compressed data decodes a whole
+    /// block at a time, so every access pattern (decimating, reversed, loop
+    /// wrap-back) is a lookup into the cache.
     #[inline]
     pub fn decode_at(&mut self, s: &mut Mp2kSampler, rmask: u32, play_pos: u32) -> f32 {
         let pos = if s.reversed { s.sample_count - 1u32 - play_pos } else { play_pos };
@@ -317,6 +437,11 @@ impl Gba {
         }
     }
 
+    /// State / rollback load. Everything timeline-derived is dropped and a
+    /// resync marked: the next pass re-latches every channel, resuming mid-note
+    /// ones at the engine's position (apply_pending). The sound window closes
+    /// and a pass the state was saved inside is not armed; `engaged` is kept and
+    /// render_sample emits silence until the first pass.
     pub fn mp2k_state_loaded(&mut self) {
         let m = self.mp2k.as_deref_mut().expect("gba.mp2k is nil");
         for i in 0..MP2K_MAX_CHANNELS {
@@ -357,6 +482,9 @@ impl Gba {
         m.rev_cell = -1;
         m.rev_seed = 0.0;
         m.resync_pending = true;
+        // The foreign-feeder streak is timeline-derived; the fifo_foreign latch
+        // describes the ROM's driver use and stays (re-latching would put
+        // silence over the game's streamed music for frames after every load).
         m.foreign_streak = 0;
         m.fifo_cpu_last = m.fifo_cpu_bytes;
         m.real_abs_a = 0;
@@ -367,10 +495,19 @@ impl Gba {
         m.overlay_hold = 0;
         m.unlatch_watch = false;
         m.unlatch_agree = 0;
+        // The restored pcmBuffer may hold audio the reset shadow does not: give
+        // it the drain-tail grace.
         m.shadow_quiet_age = 0;
+        // Assume a live engine; a parked one regrows the count within the grace.
         m.hook_stale = 0;
     }
 
+    /// Which FIFO(s) the engine feeds, from the live sound-DMA registers (DMA1/2,
+    /// the only FIFO-capable channels: GBATEK). The standard driver runs
+    /// DMA1->FIFO A and DMA2->FIFO B; some vintages mix MONO, one pcmBuffer
+    /// through one FIFO with one volume per channel (Minish Cap: DMA1->FIFO A
+    /// routed to both speakers, DMA2 off). Keying on the DMA registers, as the
+    /// real signal path does, is vintage-independent.
     pub fn fifo_topology(&self) -> Mp2kMono {
         let mut fed_a = false;
         let mut fed_b = false;
@@ -392,6 +529,13 @@ impl Gba {
         }
     }
 
+    /// The rate the FIFO's timer really replays the ring at. pcmFreq is nominal;
+    /// the timer reload is whole cycles, which for every standard rate makes a
+    /// slot exactly one frame (18157 Hz: 924 cycles a byte, 304 bytes = 280896
+    /// cycles), so voices play a few parts in 10^5 sharp and a frame lasts
+    /// 548.625 output samples, not spv * 32768 / pcmFreq (rendering at pcmFreq
+    /// makes the level control trim a sample every 100 to 300 frames). A timer
+    /// that is off, cascaded or more than 1 % from pcmFreq gives pcmFreq.
     pub fn timer_play_rate(&self, m: &mut Mp2kHle) -> f32 {
         let nominal = m.pcm_sample_rate.max(1) as f32;
         let t = (if m.mono_mode == Mp2kMono::FifoB {
@@ -409,6 +553,9 @@ impl Gba {
         if (r - nominal).abs() > nominal * 0.01f32 { nominal } else { r }
     }
 
+    /// At the mixer entry, the state the pass about to run mixes from (note-on,
+    /// sample and rate fields; pass-wide SoundInfo fields), applied one pass
+    /// later (apply_pending) when the envelope it computes can be read back.
     pub fn snapshot_pass(&mut self, m: &mut Mp2kHle, sound_info: u32) {
         let mut maxc = self.rd8(sound_info + SI_MAX_CHANS) as usize;
         if maxc > MP2K_MAX_CHANNELS {
@@ -433,6 +580,10 @@ impl Gba {
         m.pend_period = self.rd8(sound_info + SI_DMA_PERIOD) as isize;
         m.pend_spv = self.rd16(sound_info + SI_SPV) as isize;
         m.pend_cnt = self.rd8(sound_info + SI_DMA_COUNTER) as isize;
+        // The ring's real length is what pcmDmaCounter cycles through, learnt
+        // per configuration: a rate change starts it over (Castlevania's intro
+        // runs nine 176-byte slots at 10.5 kHz, then two 704-byte slots at
+        // 42 kHz in the same half).
         if m.pend_rate != m.cnt_rate || m.pend_spv != m.cnt_spv {
             m.cnt_rate = m.pend_rate;
             m.cnt_spv = m.pend_spv;
@@ -468,7 +619,17 @@ impl Gba {
                 let phase = p.status & CH_ENV;
                 let echo = self.rd8(base + SC_ECHO_VOL) as isize;
                 let echo_len = self.rd8(base + SC_ECHO_LEN) as isize;
-                let env_rule = |ev: isize, phase: isize, status: u8| -> (isize, isize) {
+                // The pass's envelope step (P3, nine vintages): note-on starts at
+                // the attack rate; attack adds it and clamps at 255 (into decay);
+                // decay multiplies by rate/256 down to sustain; STOP multiplies
+                // by release/256 and drops the channel at 0, unless the
+                // pseudo-echo volume catches it first: it then holds there (IEC)
+                // for pseudo-echo-length passes, and the pass that finds the
+                // length at 0 drops it (rig `iec`: length 8 holds 8 passes;
+                // Beast Shooter's voices). Applied for this pass (checked one
+                // pass later) and once more for the next, the far end of the
+                // quality tier's ramp.
+                let env_rule =|ev: isize, phase: isize, status: u8| -> (isize, isize) {
                     if (status & CH_START) != 0 {
                         let e = atk.min(255);
                         (e, if e >= 255 { 2 } else { 3 })
@@ -496,7 +657,10 @@ impl Gba {
                 let mvs = (ev * master) >> 4;
                 let vr = self.rd8(base + SC_VOL_R) as isize;
                 let vl = self.rd8(base + SC_VOL_L) as isize;
-                let mvs_f = ((ev * master) as f32) * (1.0f32 / 16.0f32);
+                // The bytes the driver computes and, for the quality tier, the
+                // same product without its two truncations (on the byte grid a
+                // quiet tail steps 5-10 % a frame).
+                let mvs_f =((ev * master) as f32) * (1.0f32 / 16.0f32);
                 let mvs_f2 = ((ev2 * master) as f32) * (1.0f32 / 16.0f32);
                 if m.pend_mono != Mp2kMono::Stereo {
                     p.pr = ((mvs * ((vr + vl) >> 1)) >> 8) as u8;
@@ -518,6 +682,14 @@ impl Gba {
         }
     }
 
+    /// The pending snapshot plus the envelope its pass left behind, turned into
+    /// sampler state for the frame. The pass mixes its whole frame FLAT at the
+    /// per-side volumes it computes, with no ramp from the previous frame on
+    /// attack, decay or release, and a note-on starts at sample 0 of that frame
+    /// (probe ROMs against the driver's pcmBuffer). At the entry hook
+    /// +0x0A/+0x0B still hold the PREVIOUS pass's values: unpredicted, the frame
+    /// renders one hook late, which is also the hardware's double-buffer
+    /// latency.
     pub fn apply_pending(&mut self, m: &mut Mp2kHle, sound_info: u32) {
         m.mono_mode = m.pend_mono;
         m.reverb_strength = m.pend_reverb;
@@ -525,11 +697,20 @@ impl Gba {
         m.play_rate = self.timer_play_rate(m);
         m.dbg_reverb = m.reverb_strength;
         m.dbg_pcm_rate = m.pcm_sample_rate;
+        // The reverb ring shadows the engine's pcmBuffer slot ring (render_one).
+        // It is kept whenever engaged, not just while reverb > 0: pcmBuffer
+        // always holds the last pcmDmaPeriod frames, so a mid-song reverb-on
+        // echoes real history. Real drivers use periods 2..12; cells per slot =
+        // spv, the ENGINE rate.
         m.rev_period = m.pend_period.clamp(1, 16);
         m.rev_spv = m.pend_spv.clamp(16, MP2K_REV_SLOT_LEN);
         if m.reverb_ring.len() as isize != m.rev_period * MP2K_REV_SLOT_LEN * 2 {
             m.reverb_ring = vec![0.0f32; (m.rev_period * MP2K_REV_SLOT_LEN * 2) as usize];
         }
+        // Slot cursor as SoundMain derives its frame cursor: pcmDmaPeriod -
+        // (pcmDmaCounter - 1), or 0 when the counter is below 2. It tracks the
+        // real ring phase across skipped passes too (probe harness, Emerald: no
+        // mismatch against the slot whose bytes changed).
         {
             let cnt = m.pend_cnt;
             m.rev_slot = if cnt <= 1 { 0 } else { m.rev_period - (cnt - 1) };
@@ -555,9 +736,18 @@ impl Gba {
             let base = sound_info + (SI_CHANNELS + i as u32 * SC_SIZE);
             let live = self.rd8(base + SC_STATUS);
             if !m.predict && (live & CH_ON) == 0 && (p.status & CH_STOP) != 0 {
+                // The pass killed a note-off with nothing to release and mixed
+                // nothing. (A sample that ran out also goes off, but its pass
+                // mixed the tail; the sampler ends on its own.)
                 s.active = false;
                 continue;
             }
+            // +0x0A/+0x0B, the pass's per-side volumes, are envelopeVolume *
+            // (masterVolume+1)/16 * side >> 8, master folded in. The pass's byte
+            // per channel is floor(sample * side / 256) (P1: DC 64 at 101 -> 25,
+            // 127 at 100 -> 49), so the gain is side/256 on the s8 scale. MONO
+            // vintages fold pan away: one volume, envelopeVolume * avg(rV, lV)
+            // >> 8, at +0x0A, with +0x0B left 0 (observed live).
             let vr: f32;
             let vl: f32;
             let vr_to: f32;
@@ -585,11 +775,16 @@ impl Gba {
                 vl_to = vl;
             }
             let ctype = p.ctype;
+            // Compressed decode is chosen by a nonzero WaveData type word under
+            // CMP or REV, not by the channel bit alone.
             let reversed = (ctype & TYPE_REV) != 0;
             let compressed = (ctype & (TYPE_CMP | TYPE_REV)) != 0 && self.rd16(wave) != 0u16;
             let loop_status = self.rd16(wave + 2);
             let looping = (loop_status & 0xC000u16) != 0;
             let new_wave_data = wave + 16;
+            // Note-on is START, which MUST restart the sample: a drum pattern
+            // re-keys the SAME sample every beat, so keying on a wave change
+            // alone drops repeated hits.
             let started = (p.status & CH_START) != 0;
             let retrig = started
                 || !s.active
@@ -618,6 +813,10 @@ impl Gba {
             }
             if retrig {
                 if m.resync_pending && !started {
+                    // First pass after a load: the channel is mid-note and must
+                    // not restart (an audible burst). ct counts down from size
+                    // per source sample consumed, so size - ct is the cursor (a
+                    // reversed channel's start offset is lost: assume 0).
                     s.phase_frac = 0.0;
                     s.tap_i = 0xFFFFFFFFu32;
                     s.start_off = 0;
@@ -629,9 +828,13 @@ impl Gba {
                     let remaining = p.ct;
                     s.src_index = if remaining >= 1u32 && remaining <= total { total - remaining } else { 0u32 };
                 } else {
+                    // The count field at note-on is whatever the previous note
+                    // left: every note starts at sample 0 (Minish Cap carries
+                    // such counts and its engine ignores them). The mp2k_sweep
+                    // census (start_honoured / start_ignored) keeps watch.
                     #[cfg(feature = "mp2kwav")]
                     {
-                        s.chk_off = if started && p.ct < self.rd32(wave + 12) { p.ct } else { 0u32 };
+                        s.chk_off =if started && p.ct < self.rd32(wave + 12) { p.ct } else { 0u32 };
                     }
                     s.start_off = 0;
                     s.src_index = 0;
@@ -667,6 +870,9 @@ impl Gba {
                         s.chk_off = 0;
                     }
                 }
+                // Continuous resync: after the note-on ct is ground truth every
+                // pass (consumed = size - ct, the same coordinate across the
+                // loop reload).
                 let ctv = p.ct;
                 let total_sz = self.rd32(wave + 12);
                 if ctv >= 1u32 && ctv <= total_sz {
@@ -689,6 +895,9 @@ impl Gba {
                             DBG_RETRIG_LOG.set(DBG_RETRIG_LOG.get() + 1);
                         }
                     }
+                    // Snap at half a pass (at least 32 samples) off: a note
+                    // latched a pass late otherwise stays a pass behind for its
+                    // life; resampler jitter is a sample or two.
                     let diff = engine_pos.abs_diff(our_pos);
                     let adv = ((m.pend_spv as f32) * (p.freq as f32) / (m.pcm_sample_rate.max(1) as f32)) as u32;
                     if diff > (adv / 2).max(32u32) {
@@ -711,21 +920,35 @@ impl Gba {
                 m.dbg_compressed_used += 1;
             }
             s.use_pcm_rate = (ctype & TYPE_FIX) != 0;
+            // The rate is the CHANNEL's per-note frequency (Hz), not the sample
+            // header's base frequency at wave+4 (fixed point, other units). P2:
+            // 26758 -> every other source sample, 6689 -> each one twice.
             s.freq = p.freq;
             s.loop_start = self.rd32(wave + 8);
+            // WaveData.size is the sample count (P7: a 128-sample wave plays
+            // 0..127, then the loop returns to loopStart).
             let total = self.rd32(wave + 12);
             s.sample_count = if reversed && s.start_off < total { total - s.start_off } else { total };
             s.looping = looping && !reversed;
+            // Sample banks live in ROM (0x08000000..0x0DFFFFFF): a direct offset
+            // skips the bus decoder.
             let wave_region = new_wave_data >> 24;
             s.in_rom = (0x08u32..=0x0Du32).contains(&wave_region);
             if s.in_rom {
                 s.rom_off = new_wave_data & 0x01FFFFFFu32;
             }
+            // Quality tier: the frame runs from this pass's gain to the next's
+            // (render_voices), the continuous curve through the driver's
+            // per-frame values, down to zero on the frame before a released note
+            // is dropped. A (re)triggered note starts at its attack value, as
+            // the driver's does.
             s.vol_l = vl;
             s.vol_r = vr;
             s.vol_l_to = vl_to;
             s.vol_r_to = vr_to;
         }
+        // Silent: nobody hears the render; set_audio_silent re-latches the
+        // voices when sound comes back.
         if !self.apu.silent {
             self.render_frame(m);
         }
@@ -739,6 +962,10 @@ impl Gba {
         })
     }
 
+    /// Bytes per V-blank slot of the sound DMA's ring: normally spv. Castlevania
+    /// mixes 704 samples a frame at 42 kHz but feeds the FIFO from nine 176-byte
+    /// slots (a 4:1 downsample), so when period * spv overflows the half (the
+    /// two DMA sources' spacing) the slot is the half split by the period.
     pub fn ring_slot_bytes(&self, m: &mut Mp2kHle) -> isize {
         let spv = m.pend_spv;
         let period = m.pend_period;
@@ -759,6 +986,8 @@ impl Gba {
         spv
     }
 
+    /// The residual FIFO pipeline, DMA-rate samples (MP2K_FIFO_PIPELINE);
+    /// mp2kwav builds take DINGBAT_MP2K_PIPE_SRC for A/B sweeps.
     pub fn pipeline_src(&self, m: &mut Mp2kHle) -> f32 {
         #[cfg(feature = "mp2kwav")]
         {
@@ -771,10 +1000,17 @@ impl Gba {
         if sb > 0 && dma_rate(sb) >= MP2K_FIFO_FAST_RATE { MP2K_FIFO_PIPELINE_FAST } else { MP2K_FIFO_PIPELINE }
     }
 
+    /// Cursor to DAC in APU samples: a byte the cursor just passed sits about a
+    /// refill deep in the queue.
     pub fn pipeline_apu(&self, m: &mut Mp2kHle, sb: isize) -> f32 {
         ((MP2K_FIFO_REFILL as f32) + self.pipeline_src(m)) * (APU_SAMPLE_RATE as f32) / dma_rate(sb)
     }
 
+    /// Estimated pass-to-DAC latency in APU samples, from where the DMA's replay
+    /// cursor sits in the ring at the hook: the samples left before the slot
+    /// this pass fills, plus the FIFO pipeline. Against the real stream:
+    /// Emerald 553 = 208 + 18 source samples, Minish Cap 228 = 88 + 22.
+    /// 0 = unknown (no FIFO DMA yet).
     pub fn hw_latency(&self, m: &mut Mp2kHle) -> isize {
         let period = m.pend_period;
         let sb = self.ring_slot_bytes(m);
@@ -800,6 +1036,12 @@ impl Gba {
         ((ahead as f32) * (APU_SAMPLE_RATE as f32) / dma_rate(sb) + self.pipeline_apu(m, sb)) as isize
     }
 
+    /// Which ring slot the pass writes, against the counter formula: the DMA
+    /// half is copied at every hook and diffed at the next, and exactly one
+    /// changed slot names the previous pass's. Castlevania writes two slots
+    /// ahead of the formula (its 42 kHz mix is downsampled into the ring
+    /// later); Emerald, Minish Cap and Ochaken write the formula's slot. Eight
+    /// agreeing votes lock the offset.
     pub fn learn_slot_offset(&mut self, m: &mut Mp2kHle) {
         if m.slot_locked {
             return;
@@ -852,6 +1094,13 @@ impl Gba {
         m.ring_prev_slot = if cnt <= 1 { 0 } else { period - (cnt - 1) };
     }
 
+    /// Measured latency: remembers the start of the slot each pass fills and,
+    /// at later hooks, watches for the DMA's replay cursor to cross it; the APU
+    /// samples from that pass's hook to the crossing, less the cursor's
+    /// overshoot, are what the hardware gives it, whatever the vintage's DMA
+    /// arrangement (Emerald lets the DMA run round the ring, Ochaken reprograms
+    /// it every V-blank). Averaged; hw_latency seeds the target until four
+    /// crossings are in.
     pub fn measure_latency(&self, m: &mut Mp2kHle) {
         let fifo = self.fifo_dma();
         let sb = self.ring_slot_bytes(m);
@@ -881,7 +1130,16 @@ impl Gba {
             let dist = (curoff + ring - start) % ring;
             let waited = now_cyc - m.lat_at[i as usize];
             if moved > 0u32 && dist < moved {
-                let xoff = start - (start % MP2K_FIFO_REFILL);
+                // The cursor moves a refill at a time: the transfer that carried
+                // byte `start` began at the refill grid below it, `n` transfers
+                // before the last (whose cycle the DMA recorded), a refill of
+                // timer periods apart; the byte then sits behind the 15 the
+                // refill found. A vintage that reprograms the DMA every V-blank
+                // (Estopolis, Metal Max, Beast Shooter) is seen with the cursor
+                // AT the slot start: the carrying transfer is the NEXT one
+                // (n = -1). The cadence survives the restart: refill requests
+                // are the timer's, not the DMA's.
+                let xoff =start - (start % MP2K_FIFO_REFILL);
                 let past = (curoff + ring - xoff) % ring;
                 let n: isize = if past == 0u32 { -1 } else { ((past - MP2K_FIFO_REFILL) / MP2K_FIFO_REFILL) as isize };
                 let cross = ((self.dma.fifo_xfer_cycle[c] - m.lat_at[i as usize]) as f32)
@@ -943,12 +1201,19 @@ impl Gba {
 }
 
 impl Gba {
+    /// One hook after a predicted pass its per-side bytes are readable: count
+    /// hits and misses, and give up predicting for the session once eight or
+    /// more misses exceed 5 % of the checks (a game that pokes a channel struct
+    /// itself misses once).
     pub fn check_predictions(&mut self, m: &mut Mp2kHle, sound_info: u32) {
         let gba = self;
         for i in 0..m.pend_maxc {
             let p = &m.pend[i];
             let base = sound_info + (SI_CHANNELS + i as u32 * SC_SIZE);
             let st = gba.rd8(base + SC_STATUS);
+            // The sequencer raises START and the mixer clears it, so a note is
+            // first seen with START set. Off at the last pass and ON without
+            // START now: started outside the sequencer's run (diagnostic).
             if (p.status & CH_ON) == 0 && (st & CH_ON) != 0 && (st & CH_START) == 0 {
                 m.seq_late += 1;
             }
@@ -956,6 +1221,8 @@ impl Gba {
                 continue;
             }
             if (st & CH_START) != 0 || (st & CH_ON) == 0 {
+                // Re-keyed by the next sequencer run, or dropped by the pass:
+                // the bytes are stale.
                 continue;
             }
             let r = gba.rd8(base + SC_ENV_VR) as isize;

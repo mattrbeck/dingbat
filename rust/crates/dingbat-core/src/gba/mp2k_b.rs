@@ -4,6 +4,13 @@
 use super::*;
 
 impl Gba {
+    /// Once per mixer pass, at its first ring store before it lands. Predictive:
+    /// snapshot the pass, predict its envelope, render its frame now and let the
+    /// FIFO hold it until the hardware plays it; the prediction is checked at
+    /// the next pass. Otherwise (a vintage whose envelope rule the prediction
+    /// misses) the PREVIOUS pass's frame is rendered from its snapshot and the
+    /// bytes it left, one pass late, which on Emerald is also the hardware's
+    /// latency.
     pub fn on_frame(&mut self, m: &mut Mp2kHle, sound_info: u32) {
         let mut done = false;
         if m.predict {
@@ -13,6 +20,11 @@ impl Gba {
             if m.predict {
                 self.snapshot_pass(m, sound_info);
                 self.learn_slot_offset(m);
+                // A DMA the game re-times moves the estimate by more than a
+                // refill's jitter: drop the old latencies and take the estimate
+                // until four crossings are in (Tarzan: Return to the Jungle
+                // re-times at its ninth pass; averaging down from the old
+                // latency, or keeping it, left its start late for seconds).
                 let hw = self.hw_latency(m);
                 if hw > 0 && m.lat_hw_ref > 0 && (hw - m.lat_hw_ref).abs() > 96 {
                     m.lat_count = 0;
@@ -44,8 +56,32 @@ impl Gba {
             self.snapshot_pass(m, sound_info);
         }
         // --- Foreign FIFO feeder detection ---
+        // Some games ship m4a for SFX but stream their MUSIC around the
+        // engine's channels (Batman Vengeance fills pcmBuffer just in time
+        // mid-frame and erases it after the DMA drains, so no channel is ever
+        // active); substituting the shadow would silence that music. Three
+        // engine/bus signals latch substitution off for the session, never
+        // keyed on game ID: FIFO bytes written by anything but special-timing
+        // DMA1/2 (the driver feeds the FIFOs only through those); a FIFO DMA
+        // sourcing outside the SoundInfo work area (pcmBuffer is at +0x350);
+        // and the real stream persistently audible while the shadow is
+        // persistently silent (an engine stream cannot sound with every
+        // channel idle, and if the shadow were wrongly silent the game's own
+        // audio is the right fallback anyway). Foreign audio is BURSTY, so
+        // evidence accumulates rather than needing a consecutive streak: a
+        // feeder hit or real-audible-while-shadow-silent counts, the shadow
+        // sounding with no feeder hit resets, both silent holds.
         {
             if m.fifo_foreign {
+                // Latched: earn the way back. Often the latch was ONE boot-time
+                // voice clip streamed while an ordinary m4a engine idled
+                // (Rockman EXE 3 at its title). With any channel active the
+                // shadow renders un-emitted (unlatch_watch, apu.rs); agreement
+                // with the real stream (each side within 2x, audible) for 60
+                // CONSECUTIVE passes re-arms substitution. A true-foreign game
+                // never keys an m4a channel; a hybrid mid-clip has real >>
+                // shadow on a side and resets the count; a wrong unlatch is
+                // covered by the overlay passthrough and re-latched.
                 let mut any_active = false;
                 for i in 0..MP2K_MAX_CHANNELS {
                     if m.samplers[i].active {
@@ -92,6 +128,9 @@ impl Gba {
                         }
                     }
                 }
+                // Real vs shadow energy since the last pass (summed in
+                // apu.rs), FIFO latch units (s8*2): real avg(|L|+|R|) >= 4 is
+                // clearly audible, shadow avg < 0.25 genuinely silent.
                 let mut real_loud = false;
                 let mut shadow_loud = false;
                 if m.ab_n > 0 {
@@ -105,6 +144,15 @@ impl Gba {
                     real_loud = real_sum >= (m.ab_n as i64) * 4;
                     shadow_loud = hle_sum >= (m.ab_n as i64) / 4;
                     // --- Transient foreign-overlay passthrough ---
+                    // Hybrids overlay their OWN stream on the engine's output
+                    // (Kinniku Banzuke 2 streams announcer speech into the B
+                    // half while m4a music plays). A real side carrying three
+                    // times the shadow's same side plus an audibility floor
+                    // cannot be the engine's mix (both halves come from one
+                    // channel loop). While held, apu.rs emits the REAL stream
+                    // with the shadow still rendering underneath; reversible
+                    // per pass, and the 30-pass hold spans gaps between
+                    // sentences.
                     let over_l = m.real_abs_a >= m.hle_abs_l * 3 + (m.ab_n as i64) * 4;
                     let over_r = m.real_abs_b >= m.hle_abs_r * 3 + (m.ab_n as i64) * 4;
                     if over_l || over_r {
@@ -129,6 +177,10 @@ impl Gba {
                 } else if m.shadow_quiet_age < 1000 {
                     m.shadow_quiet_age += 1;
                 }
+                // Energy evidence needs every channel idle (with one active the
+                // engine owns what sounds) and the shadow silent longer than the
+                // real ring can still be draining engine audio (pcmDmaPeriod <=
+                // 16 frames): a song-stop tail is not foreign.
                 let mut any_active = false;
                 for i in 0..MP2K_MAX_CHANNELS {
                     if m.samplers[i].active {
@@ -136,6 +188,8 @@ impl Gba {
                     }
                 }
                 if provenance || (real_loud && !any_active && m.shadow_quiet_age > 16) {
+                    // Three evidence passes suffice, so sparse stingers still
+                    // latch within seconds.
                     m.foreign_streak += 1;
                     if m.foreign_streak >= 3 {
                         m.fifo_foreign = true;
@@ -169,6 +223,10 @@ impl Gba {
         m.hook_stale = 0;
     }
 
+    /// The ring each enabled special-timing DMA feeding FIFO A or B replays:
+    /// MP2K_PCM_HALF bytes from its source, counted only inside this
+    /// SoundInfo's pcmBuffer. False when no sound DMA plays from it (a game
+    /// streaming around the engine).
     pub fn sound_rings(&self, m: &mut Mp2kHle, sip: u32) -> bool {
         let lo = sip + SI_PCM_BUFFER;
         let hi = lo + 2u32 * MP2K_PCM_HALF;
@@ -191,6 +249,10 @@ impl Gba {
         result
     }
 
+    /// The mixer is about to store its first ring byte of the pass. A driver
+    /// not yet engaged needs two such passes in a row: initialisation takes the
+    /// lock and clears the buffer once without mixing (Golden Sun, Mother 3:
+    /// one ring store in a dozen locks at boot).
     pub fn mixer_pass(&mut self, m: &mut Mp2kHle, sip: u32) {
         if m.pass_streak < 1000 {
             m.pass_streak += 1;
@@ -199,6 +261,10 @@ impl Gba {
             return;
         }
         m.dbg_hook_fires += 1;
+        // A second pass within a frame's worth of samples that finds
+        // pcmDmaCounter unmoved rewrites the same slot, and the hardware plays
+        // the later mix: its frame replaces the unplayed part of the previous
+        // one (GT Championship, every twenty frames or so).
         let cnt = self.rd8(sip + SI_DMA_COUNTER) as isize;
         let nominal = ((m.rev_spv as f32) * (APU_SAMPLE_RATE as f32) / (m.pcm_sample_rate.max(1) as f32)) as i64;
         let same = m.engaged
@@ -223,6 +289,22 @@ impl Gba {
         self.mp2k = Some(mb);
     }
 
+    /// A work-RAM store of `w` bytes of `v` at `a` inside the bus's sound window,
+    /// before it lands. A store to ident arms or disarms the pass by the value
+    /// ident will hold; the first ring store of an armed pass runs it.
+    ///
+    /// Runtime detection, nothing learned about the game's code: a pass is the
+    /// lock write followed by the mixer's first store into a ring a sound DMA
+    /// plays (sound_rings; the ring, not all of pcmBuffer, since Beast
+    /// Shooter's sequencer keeps scratch words in the half it does not play).
+    /// The mixer seeds the slot it is about to fill before it touches any
+    /// channel, so that store is the last moment the table holds this pass's
+    /// note-ons and the previous pass's envelopes. An archive-wide write census
+    /// found no envelope byte (+0x09..+0x0B) stored before it on any locked
+    /// pass, and Camelot's mixer (Golden Sun) never mixing under the lock:
+    /// tools/mp2kprobe/README.md "Pass detection". The bus offers only stores
+    /// in one window (snd_wbase / snd_wlen): ident between passes, SoundInfo to
+    /// the end of its rings from the lock to the first ring store.
     pub fn mp2k_sound_write_m(&mut self, m: &mut Mp2kHle, a: u32, w: u32, v: u32) {
         let sip = m.wsip;
         if a < sip + 4u32 {
@@ -231,6 +313,7 @@ impl Gba {
             let mask = (wmask << sh) & 0xFFFFFFFFu64;
             let id = (((self.rd32(sip) as u64) & !mask) | (((v as u64) << sh) & mask)) as u32;
             if id == MP2K_IDENT_LOCK || id == MP2K_IDENT_LOCK_VOFF {
+                // the previous lock ended with no ring store: the streak breaks
                 if m.armed {
                     m.pass_streak = 0;
                 }
@@ -272,6 +355,9 @@ impl Gba {
         }
     }
 
+    /// Once a frame while mp2k_hle is on (2 IWRAM reads): keeps the sound
+    /// window on the published SoundInfo, and disengages if ident disappears
+    /// (engine torn down) so stale samplers cannot loop on.
     pub fn mp2k_frame_poll(&mut self) {
         let sip = self.rd32(MP2K_SOUNDINFO_PTR_ADDR);
         let mut ident = 0u32;
@@ -308,6 +394,7 @@ impl Gba {
     }
 }
 
+/// Catmull-Rom spline between p1 and p2 (mu in 0..1), Paul Bourke's closed form.
 #[inline]
 pub fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, mu: f32) -> f32 {
     let mu2 = mu * mu;
@@ -319,6 +406,10 @@ pub fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, mu: f32) -> f32 {
 }
 
 impl Gba {
+    /// Source sample at a play position that may lie outside the data: silence
+    /// before the note; past the end a looping sample wraps and a one-shot reads
+    /// silence, as the driver's linear interpolation runs toward the loop
+    /// target at the wrap (P7: 127 -> 96) and toward zero at the end.
     #[inline]
     pub fn src_at(&mut self, s: &mut Mp2kSampler, rmask: u32, pos: i64) -> f32 {
         if pos < 0 {
@@ -334,6 +425,12 @@ impl Gba {
         self.decode_at(s, rmask, pos as u32)
     }
 
+    /// taps = play positions cursor-MP2K_TAP_OFF onward, the kernel centred on
+    /// the cursor: the output at phase mu lies between taps[MP2K_TAP_OFF] and
+    /// the next, so a voice lands where the driver's does (P2: the driver's
+    /// impulse at source index 200 answers at the same index). A short advance
+    /// slides the window through the double-length buffer, copying back only
+    /// at its end; anything else refetches.
     #[inline]
     pub fn fetch_taps(&mut self, s: &mut Mp2kSampler, rmask: u32) {
         let i = s.src_index;
@@ -363,6 +460,10 @@ impl Gba {
 }
 
 impl Mp2kSampler {
+    /// Move the cursor `step` source samples. A looping sample wraps modulo its
+    /// loop; a one-shot or reversed one (the driver's reverse path never reads
+    /// the loop fields) goes silent at its end, as the driver's does (P7: the
+    /// frame's remaining bytes are 0, then the channel is dropped).
     pub fn advance_cursor(&mut self, step: f32) {
         let p = self.phase_frac + step;
         let whole = p as u32;
@@ -385,6 +486,18 @@ impl Mp2kSampler {
 }
 
 impl Gba {
+    /// The frame's voices summed per side into mix_l / mix_r, one voice at a
+    /// time across the frame (sums in channel order, as a sample-at-a-time loop
+    /// would take them). The driver itself interpolates linearly (P2);
+    /// `resample_mode` 1/2 select linear / hold for parity checks.
+    ///
+    /// Quality tier (m.quality, the default; off for parity checks): the
+    /// driver's envelopes, gains and timing, not its arithmetic where that is a
+    /// hardware limit (tools/mp2kprobe/README.md "What the HLE deliberately does
+    /// differently"). Here: gains ramp across the frame to the next pass's
+    /// predicted value (the driver mixes each pass flat; a decaying note's
+    /// staircase is a 60 Hz buzz on hardware) and are the exact product, not
+    /// the twice-truncated byte.
     pub fn render_voices(&mut self, m: &mut Mp2kHle, n: isize) {
         let rmask = self.cartridge.rom_mask;
         let cubic = m.use_cubic;
@@ -413,9 +526,15 @@ impl Gba {
             if !s.active || s.ended {
                 continue;
             }
+            // The driver steps a voice by rate / pcmFreq a byte (a TYPE_FIX
+            // voice's rate is pcmFreq) and the timer plays the bytes at
+            // play_rate.
             let rate = if s.use_pcm_rate { m.pcm_sample_rate as f32 } else { s.freq as f32 };
             let raw_step = rate * STEP_PER_HZ * m.play_rate / (m.pcm_sample_rate.max(1) as f32);
-            let step = if (0.0..=16777216.0f32).contains(&raw_step) { raw_step } else { 0.0f32 };
+            // The phase indexes the sinc tables, and advance_cursor keeps it in
+            // 0..1 only for a step it can split exactly: any other (negative,
+            // NaN, past 2^24) holds the voice still.
+            let step =if (0.0..=16777216.0f32).contains(&raw_step) { raw_step } else { 0.0f32 };
             let vl = s.vol_l;
             let vr = s.vol_r;
             let dl = s.vol_l_to - s.vol_l;
@@ -433,6 +552,8 @@ impl Gba {
                         catmull_rom(s.taps[t - 1], s.taps[t], s.taps[t + 1], s.taps[t + 2], s.phase_frac)
                     }
                 };
+                // s8 units in, the driver's per-channel byte out: sample *
+                // side / 256.
                 let mut gl = vl;
                 let mut gr = vr;
                 if ramped && k > 0 {
@@ -451,6 +572,26 @@ impl Gba {
         }
     }
 
+    /// One (FIFO A, FIFO B) sample from the frame's voice sums: reverb seed,
+    /// latch scale, FIFO assignment.
+    ///
+    /// Reverb, the driver's buffer-seed echo (tools/mp2kprobe/README.md "What
+    /// the driver does"): before mixing any voice the driver seeds the slot it
+    /// overwrites with (both halves of that slot + both halves of the next) *
+    /// reverb/512, stored mono to both halves; voices add on top. A two-tap (P,
+    /// P-1 frames) feedback comb, stable for reverb <= 127. P6, reverb 64,
+    /// period 7: an impulse of 50 echoes as 12 at 6 and 7 frames, then 3 / 6 / 3
+    /// at 12 / 13 / 14, this model to the byte.
+    ///
+    /// The seed pairs sample i of this pass with sample i of the passes P and
+    /// P-1 ago at the ENGINE's pcmFreq, so reverb_ring runs at that rate: on
+    /// cell entry the seed is computed and this pass's wet output point-sampled
+    /// in, then the seed held (the DMA/DAC's zero-order hold). A 32768 Hz ring
+    /// under-echoes, since the seed sums two consecutive frames and the
+    /// buffer's band-limited self-correlation is the loop gain (FireRed A/B
+    /// against the real FIFO). Omitted as sub-LSB: the driver's one-LSB nudge of
+    /// negative seeds and the s8 store's quantization and wrap. MONO: both
+    /// sides equal, the sum is 2*(cur + next), same /512.
     pub fn render_one(&self, m: &mut Mp2kHle, accl: f32, accr: f32) -> (f32, f32) {
         let mut outl_f = accl;
         let mut outr_f = accr;
@@ -476,6 +617,8 @@ impl Gba {
                 m.rev_cell = i;
             }
             let mut seed = m.rev_seed;
+            // Quality tier: interpolate the echo between cells; the hold is the
+            // DMA/DAC's replay, not the music.
             if m.quality {
                 let frac = mp2k_fclamp(m.rev_phase - (i as f32), 0.0f32, 1.0f32);
                 seed = m.rev_seed_prev + (m.rev_seed - m.rev_seed_prev) * frac;
@@ -485,10 +628,18 @@ impl Gba {
             m.rev_phase += m.play_rate * (1.0f32 / (APU_SAMPLE_RATE as f32));
             m.rev_pos += 1;
         }
+        // The FIFO latch is the driver's s8 byte doubled. The driver's buffer
+        // wraps past s8 (P10: three full-scale voices sum to 150 and come out
+        // -106), which no game relies on: clamp instead. Still fractional here.
         let li = mp2k_fclamp(outl_f * 2.0f32, -256.0f32, 254.0f32);
         let ri = mp2k_fclamp(outr_f * 2.0f32, -256.0f32, 254.0f32);
         m.dbg_out_energy += (outl_f.abs() + outr_f.abs()) as f64;
         m.dbg_out_count += 1;
+        // The first pcmBuffer half (DMA1 -> FIFO A) carries the RIGHT-volume
+        // mix and the second the left (P5: a hard-left pan lands in the second
+        // half only; the game's SOUNDCNT_H routes A right, B left). A mono
+        // driver's other FIFO gets no data on hardware: silence, though the
+        // game may still route it to a speaker.
         let mut fa = ri;
         let mut fb = li;
         match m.mono_mode {
@@ -581,6 +732,17 @@ impl Gba {
         }
     }
 
+    /// Where this pass's frame lands against where the hardware plays its slot.
+    /// Every sound-DMA byte reaching the FIFO carries its source address
+    /// (DMAChannels.tags), so when a pass's slot first sounds is observed: the
+    /// byte its first ring store wrote leaving the FIFO, plus the cubic FIFO
+    /// reconstruction's two-period delay, less half an output sample for
+    /// stamping at the next one. Against 22 titles from 5.7 to 21 kHz the real
+    /// stream sits within 0.3 samples of that. A later pass's slot sounds a
+    /// whole number of frames after the last one heard (the DMA plays one a
+    /// frame on its own clock): the ring-slot difference, with the frames
+    /// elapsed choosing among its multiples of the period. No pass lateness
+    /// enters the result.
     pub fn slot_timing(&mut self, m: &mut Mp2kHle, level: isize, nominal: f32) -> (bool, f32) {
         let sb = self.ring_slot_bytes(m);
         let period = m.pend_period;
@@ -593,6 +755,9 @@ impl Gba {
         let now_cyc = self.scheduler.cycles as i64;
         let f = mp2k_fmax(nominal, 1.0f32);
         let frames8 = ((8.0f32 * f) as i64) * (APU_SAMPLE_PERIOD as i64);
+        // Take the newest slot heard. The output clock runs only while the HLE
+        // substitutes, so a watch whose clock and scheduler spans disagree was
+        // heard across a pause and is dropped, as is one that never played.
         let mut best: Option<usize> = None;
         for k in 0..4usize {
             if dc.watch_addr[k] == 0u32 {
@@ -656,6 +821,12 @@ impl Gba {
         (true, ((now + level) as f32) - (m.meas_play + (k as f32) * f))
     }
 
+    /// The pending pass's whole frame into the output FIFO, the double buffer
+    /// the driver keeps. The frame is exactly the pass's spv source-rate samples
+    /// (remainder carried), so every cursor advances exactly as the driver's
+    /// did however early or late the V-blank handler ran the mixer: that jitter
+    /// (±20 samples on Emerald, more elsewhere) lands in the FIFO level, as in
+    /// the hardware's DMA latency, not in the voices' phase.
     pub fn render_frame(&mut self, m: &mut Mp2kHle) {
         let mut level = m.fifo_w - m.fifo_r;
         if level < 0 {
@@ -663,6 +834,8 @@ impl Gba {
         }
         let cap = m.fifo.len() as isize / 2;
         if !m.fifo_primed {
+            // First frame after engaging or a load: start at the target level
+            // with silence, so the frame lands where the hardware plays it.
             m.fifo_primed = true;
             m.fifo_settle = MP2K_FIFO_SETTLE;
             m.fifo_settle_ref = m.fifo_target;
@@ -680,7 +853,10 @@ impl Gba {
         }
         let nominal = (m.rev_spv as f32) * (APU_SAMPLE_RATE as f32) / mp2k_fmax(m.play_rate, 1.0f32);
         if m.replace_pass {
-            m.fifo_w = m.last_frame_w.max(m.fifo_r);
+            // The pass rewrote the previous pass's slot (mixer_pass): its frame
+            // replaces what of that one is unplayed, and the level control,
+            // which already placed it, stays out.
+            m.fifo_w =m.last_frame_w.max(m.fifo_r);
             level = m.fifo_w - m.fifo_r;
             #[cfg(feature = "mp2kwav")]
             self.dbg_pass_note(m, level, "R", 0);
@@ -688,11 +864,23 @@ impl Gba {
             return;
         }
         if level > m.fifo_target + (nominal as isize) * 2 {
+            // Nobody is draining (substitution stepped aside, or the game's
+            // audio passes through): drop the stale audio so the next frame
+            // heard is current.
             m.fifo_r = m.fifo_w - m.fifo_target;
             level = m.fifo_target;
         }
         let (known, place_err) = if m.predict { self.slot_timing(m, level, nominal) } else { (false, 0.0f32) };
         if known {
+            // Move the frame to the slot's known play time. More than 8 samples
+            // off is a discontinuity the hardware made too (a DMA restart, a
+            // song start, a V-blank without a pass): step at once. Half a frame
+            // or more steps only when the previous pass saw it too, so a pass
+            // whose frame count came out wrong cannot move the stream by a
+            // frame. Smaller errors are averaged (1/8 a pass: a stamp carries
+            // half a sample of noise) and trimmed a sample past 0.6; trimming
+            // every reading dithers (tools/mp2kprobe/README.md "Known
+            // limitations").
             let e = place_err.round() as isize;
             let half = ((nominal as isize) / 2).max(1);
             let mut go = e;
@@ -756,7 +944,16 @@ impl Gba {
             self.render_frame_samples(m, level);
             return;
         }
-        // Level control.
+        // Level control. The frame length is never trimmed: it advances every
+        // cursor by exactly the driver's spv, and shortening frames when the
+        // level runs high would walk the cursors behind the engine a sample per
+        // late hook. A slow average of the level error (1/32 EMA; the V-blank
+        // jitter is ±20 samples) drops or duplicates one OUTPUT sample a frame
+        // when the offset persists: past MP2K_FIFO_BAND, then until within half
+        // a sample (hysteresis, fifo_trimming). A wide band parks a title
+        // wherever it settled, so for MP2K_FIFO_SETTLE frames after priming or
+        // a target move of two samples or more the trim converges from any
+        // error.
         if (m.fifo_target - m.fifo_settle_ref).abs() >= 2 {
             m.fifo_settle = MP2K_FIFO_SETTLE;
             m.fifo_settle_ref = m.fifo_target;
@@ -775,6 +972,15 @@ impl Gba {
             m.fifo_settle -= 1;
         }
         m.fifo_err_avg += (((level - m.fifo_target) as f32) - m.fifo_err_avg) * (1.0f32 / 32.0f32);
+        // A target that moved by more than a frame's jitter (measured latency
+        // replacing the estimate, or a vintage re-timing its DMA) is taken in
+        // one step. A level that jumped under a steady target is a missing pass
+        // (a V-blank with no SoundMain: the hardware replays whole stale slots)
+        // or a burst of passes, so it is corrected in whole frames once half a
+        // frame or more: this pass's own lateness within its V-blank stays, as
+        // on hardware, and the next on-time pass lands on target (filling to
+        // the target left Santa Claus Saves the Earth late for seconds after a
+        // skipped V-blank). A smaller jump is taken exactly.
         #[cfg(feature = "mp2kwav")]
         let level_in = level;
         let mut step_err = level - m.fifo_target;
@@ -826,6 +1032,12 @@ impl Gba {
         self.render_frame_samples(m, level);
     }
 
+    /// One (FIFO A, FIFO B) sample at 32768 Hz, replacing the DirectSound FIFO
+    /// contribution while engaged. An empty FIFO (a late V-blank handler, or a
+    /// pass that never came: the driver's DMA replays its stale slot then)
+    /// holds the last sample. The latch is truncated toward zero as the
+    /// driver's byte store does; the quality tier keeps the remainder in
+    /// fine_a/fine_b for apu.rs to add past the DAC stage.
     pub fn render_sample(&mut self) -> (i16, i16) {
         let m = self.mp2k();
         if !m.engaged {
