@@ -1,4 +1,4 @@
-//! Port of zippy/bitstreams.nim: the writer half (the reader is inflate's).
+//! zippy's bit-stream writer (the reader is inflate's).
 
 use super::ZippyError;
 use super::internal::{read32, write64};

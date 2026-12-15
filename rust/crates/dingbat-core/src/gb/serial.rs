@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gb/serial.nim`: the GB serial port and its driver base.
+//! The GB serial port and its driver base.
 //!
 //! Bit rate (Pan Docs): 8192 Hz, or 262144 Hz under CGB SC bit 1; double speed
 //! doubles either. The divider tap (bit 7, or bit 2) cycles at twice that, so
@@ -95,8 +95,7 @@ impl GbSerialDriver {
 }
 
 impl Gb {
-    /// Nim `serial_start(drv, gb)` on `gb.serial.driver`; no subtype
-    /// overrides it, so every kind runs the base body (nothing).
+    /// The driver's transfer-start hook: no driver kind acts on it.
     pub fn serial_start(&mut self) {
         let drv = self.serial.driver.as_deref().expect("serial driver is nil");
         match &drv.kind {
@@ -104,9 +103,9 @@ impl Gb {
         }
     }
 
-    /// Nim `serial_complete(drv, gb)` on `gb.serial.driver`. The driver is
-    /// taken out of `gb.serial` for the call and put back after it (unless the
-    /// call bound a new one).
+    /// The driver's transfer-complete hook. The driver is taken out of
+    /// `gb.serial` for the call and put back after it (unless the call bound a
+    /// new one).
     pub fn serial_complete(&mut self) {
         let mut drv = self.serial.driver.take().expect("serial driver is nil");
         match &mut drv.kind {

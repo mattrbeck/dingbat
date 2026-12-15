@@ -1,4 +1,4 @@
-//! gb.nim's compile-time constants (its lines up to the type section).
+//! The GB core's compile-time constants.
 //!
 //! Clean-room (derived from test ROM sources/outputs and dingbat's own trace
 //! runs; no emulator source consulted): the CGB line-end group,

@@ -79,7 +79,7 @@ impl GbCpu {
 }
 
 // Generic handlers on the decode-grid fields: op/bit index N, operand R
-// (B C D E H L (HL) A). Nim's `static int` parameters are const generics.
+// (B C D E H L (HL) A), as const generics.
 
 impl Gb {
     #[inline(always)]
@@ -103,7 +103,6 @@ impl Gb {
         }
     }
 
-    /// Nim `operand=`.
     #[inline(always)]
     pub fn set_operand<const R: u8>(&mut self, val: u8) {
         if R == 0 {
@@ -180,8 +179,8 @@ impl Gb {
     }
 }
 
-// Dispatch table: Nim builds it with the cbLutBuilder macro from the decode
-// grid; written out here, entry i = <quadrant handler>::<(i >> 3) & 7, i & 7>.
+// Dispatch table from the decode grid: entry i =
+// <quadrant handler>::<(i >> 3) & 7, i & 7>.
 pub static CB_PREFIXED: [fn(&mut Gb) -> u32; 256] = [
     Gb::cb_rot::<0, 0>,
     Gb::cb_rot::<0, 1>,

@@ -66,7 +66,6 @@ impl GbInterrupts {
             | (if self.vblank_interrupt { 0x01u8 } else { 0u8 })
     }
 
-    // Nim: declared only `when IF_READ_SAMPLE_T < 4`.
     #[inline]
     pub fn irq_latch_mcycle(&mut self) {
         // Called IF_READ_SAMPLE_T dots into the M-cycle of a $FF0F read.

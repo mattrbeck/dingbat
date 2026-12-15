@@ -1,12 +1,12 @@
-//! Nim's compile-time `staticExec` git reads for common/linksync.rs (CORE_ID,
-//! BUILD_TIME): the raw command output goes to OUT_DIR and linksync.rs does
-//! the rest at compile time, as the Nim const blocks do.
+//! The compile-time git reads for common/linksync.rs (CORE_ID, BUILD_TIME):
+//! the raw command output goes to OUT_DIR and linksync.rs does the rest at
+//! compile time.
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// `staticExec`: the command's stdout and stderr, empty if it cannot run.
+/// A git command's stdout and stderr, empty if it cannot run.
 fn static_exec(root: &Path, args: &[&str]) -> String {
     match Command::new("git").arg("-C").arg(root).args(args).output() {
         Ok(o) => {
@@ -20,7 +20,7 @@ fn static_exec(root: &Path, args: &[&str]) -> String {
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    // rust/crates/dingbat-core -> the repository root (linksync.nim's root).
+    // rust/crates/dingbat-core -> the repository root.
     let root = manifest.join("../../..");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let trees = static_exec(

@@ -1,5 +1,3 @@
-//! Port of `src/dingbat/common/util.nim`.
-//!
 //! `bit`/`bits` over the integer types the cores use them with.
 
 pub trait BitInt:

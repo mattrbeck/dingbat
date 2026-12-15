@@ -1,4 +1,4 @@
-//! zippy/adler32.nim's value: zlib's Adler-32.
+//! zlib's Adler-32.
 
 // 16 lane sums per NMAX chunk, which the compiler vectorizes: a plain
 // scalar loop runs at a third of the speed on arm64. The result is the same.

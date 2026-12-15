@@ -1,4 +1,4 @@
-//! Port of zippy/snappy.nim: Snappy's match finder, zippy's BestSpeed.
+//! Snappy's match finder, zippy's BestSpeed.
 //! The method is Google's Snappy (Copyright 2011, Google Inc., BSD-3-Clause;
 //! the licence text is in THIRD_PARTY_NOTICES.md).
 

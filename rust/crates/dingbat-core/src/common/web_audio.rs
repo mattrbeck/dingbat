@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/common/web_audio.nim`: the web build's audio sink.
-//! The APUs append; the page reads and clears the buffer after each frame.
+//! The web build's audio sink. The APUs append; the page reads and clears the
+//! buffer after each frame.
 
 use std::cell::{Cell, RefCell};
 

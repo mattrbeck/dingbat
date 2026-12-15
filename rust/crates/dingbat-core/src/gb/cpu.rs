@@ -16,9 +16,8 @@ pub fn new_gb_cpu() -> GbCpu {
 }
 
 impl Gb {
-    // Nim `skip_boot(cpu: GbCpu; gb: GB)`; memory, ppu and timer have a
-    // `skip_boot(<component>; gb)` of the same Rust signature, so each carries its
-    // component as a suffix.
+    // Each component's part of skipping the boot ROM is its own
+    // `skip_boot_<component>`.
     pub fn skip_boot_cpu(&mut self) {
         // Registers at PC=0x100 per model (mooneye boot_regs-*, misc/boot_regs-*;
         // Pan Docs, "Power-Up Sequence").
@@ -96,7 +95,6 @@ impl Gb {
         self.cpu.cached_hl as u8
     }
 
-    /// Nim `cpu_memory_at_hl=`.
     pub fn set_cpu_memory_at_hl(&mut self, val: u8) {
         self.cpu.cached_hl = val as isize;
         self.mem_write(self.cpu.hl, val);
@@ -113,8 +111,8 @@ impl GbCpu {
     }
 }
 
-/// Opcodes whose only M-cycle is their fetch (VDMA_BUS_RESIDUE). Nim
-/// `set[uint8]`: bit `op & 63` of word `op >> 6`.
+/// Opcodes whose only M-cycle is their fetch (VDMA_BUS_RESIDUE), as a bit
+/// set: bit `op & 63` of word `op >> 6`.
 pub const VDMA_ONE_MCYCLE_OPS: [u64; 4] = {
     const fn incl(ops: &mut [u64; 4], o: u8) {
         ops[(o >> 6) as usize] |= 1u64 << (o & 63);
@@ -181,8 +179,8 @@ impl Gb {
         self.vdma_bus_residue(fa, opcode)
     }
 
-    /// An owed HBlank block taking the bus at a CPU hand-over point. Nim
-    /// defaults: pc = 0, opcode = 0, point = Halt.
+    /// An owed HBlank block taking the bus at a CPU hand-over point. Defaults:
+    /// pc = 0, opcode = 0, point = Halt.
     #[inline(never)]
     pub fn hdma_grant(&mut self, slack: i32, pc: u16, opcode: u8, point: HandOver) {
         if GDMA_GRANT_FETCH != 0 && self.gdma_req {
@@ -672,7 +670,6 @@ impl Gb {
         if HDMA_WAKE_BLIND_DOTS > 0 {
             self.hdma_wake_dot = self.ppu.cycle_counter;
         }
-        // Nim declares `latched` only when HDMA_HALT_REQ != 0; false otherwise.
         let latched = if HDMA_HALT_REQ != 0 { self.hdma_halt_taken } else { false };
         if HDMA_HALT_REQ != 0 {
             if latched {
@@ -870,7 +867,7 @@ impl Gb {
 
     /// CPU cycles to the first point anything an idle loop reads can change: a
     /// non-APU scheduler event, the PPU's next stop, a timer overflow. 0 when
-    /// something in flight rules a skip out. Nim default: period = 0.
+    /// something in flight rules a skip out. Default: period = 0.
     pub fn wl_horizon(&mut self, reads_ly: bool, reads_stat: bool, period: isize) -> isize {
         if self.memory.requested_oam_dma
             || self.memory.dma_position <= 0xA0

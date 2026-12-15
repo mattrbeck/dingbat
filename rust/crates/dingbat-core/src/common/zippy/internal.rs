@@ -1,5 +1,4 @@
-//! Port of zippy/internal.nim: the tables and helpers the deflate encoder
-//! uses (the archive and path helpers are not ported).
+//! The tables and helpers zippy's deflate encoder uses.
 
 use super::ZippyError;
 

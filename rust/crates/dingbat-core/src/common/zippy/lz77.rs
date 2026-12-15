@@ -1,4 +1,4 @@
-//! Port of zippy/lz77.nim.
+//! zippy's LZ77 match finder.
 
 use super::internal::*;
 

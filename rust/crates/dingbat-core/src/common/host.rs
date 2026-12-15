@@ -1,8 +1,7 @@
-//! What the cores ask of the machine they run on. Nim reads `std/times`
-//! directly; here the clock is one function so a front end (or a test) can
-//! pin it.
+//! What the cores ask of the machine they run on. The clock is one function
+//! so a front end (or a test) can pin it.
 //!
-//! Host settings are process-wide, as Nim's globals are: a machine stepped on
+//! Host settings are process-wide: a machine stepped on
 //! a thread other than the one that set them sees them too.
 
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -33,7 +32,7 @@ fn pinned_now() -> Option<i64> {
     if t == NOT_PINNED { None } else { Some(t) }
 }
 
-/// Unix time in seconds (Nim: `getTime().toUnix()`).
+/// Unix time in seconds.
 pub fn unix_now() -> i64 {
     if let Some(t) = pinned_now() {
         return t;
@@ -54,8 +53,7 @@ pub fn set_unix_now_override(t: Option<i64>) {
     NOW_OVERRIDE.set(t.unwrap_or(NOT_PINNED));
 }
 
-/// Unix time as (seconds, nanoseconds within the second) (Nim: `getTime()`
-/// with `.toUnix` and `.nanosecond`). A pinned clock reads as a whole second.
+/// Unix time as (seconds, nanoseconds within the second). A pinned clock reads as a whole second.
 pub fn unix_now_parts() -> (i64, u32) {
     if let Some(t) = pinned_now() {
         return (t, 0);

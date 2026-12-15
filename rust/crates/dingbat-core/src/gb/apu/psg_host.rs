@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gb/apu/psg_host.nim`: the GB side of the shared PSG
+//! The GB side of the shared PSG
 //! (its hooks, the 1 MHz tick grid) and the GB-only output stage.
 
 use crate::gb::*;
@@ -237,8 +237,6 @@ impl PsgSquare {
 knob!(PCM12_CH2_EDGE_ZERO: bool = true);
 
 impl Gb {
-    // Nim `sq_pcm_edge_zero(ch: PsgSquare; gb: GB)` takes the channel; here
-    // the machine and which square (Ch1 / Ch2).
     /// CGB 0/A/B/C read glitch: a PCM12 read on a duty step whose previous
     /// output was 0 answers 0 (measured on channel 1).
     #[inline]

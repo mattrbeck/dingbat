@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/common/serialize.nim`: the little-endian Writer/Reader
-//! pair, the field guards and the .state container.
+//! The little-endian Writer/Reader pair, the field guards and the .state
+//! container.
 //!
 //! A `StateError` carries the reject kind. Each machine keeps the latest
 //! refusal of a load (`StateRefusal`) and copies it into the front ends'
@@ -675,7 +675,6 @@ nim_enum! {
         Unreadable,  // flagged, but the bytes are not there: the file is short
     }
 }
-/// Nim's `tuple[kind: WholeRomTrailer; rom: WholeRom]`.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct StateWholeRom {
     pub kind: WholeRomTrailer,
@@ -734,7 +733,6 @@ fn names_whole_rom(data: &[u8], whole_rom: WholeRom) -> bool {
     t.kind != WholeRomTrailer::Present || (t.rom.hash == whole_rom.hash && t.rom.size == whole_rom.size)
 }
 
-/// Nim's `tuple[payload: string; rev: uint32]`.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct StatePayload {
     pub payload: Vec<u8>,
@@ -745,8 +743,8 @@ pub struct StatePayload {
 /// payload revision; Err on any mismatch. `legacy_checksums` are ROM
 /// identities older builds wrote for this same cart. `whole_rom`, when known,
 /// must match the state's whole-ROM trailer if it has one; one without is
-/// judged by the header alone. A packed state is unpacked first. (Nim defaults: origin "state data", no legacy checksums,
-/// `WholeRom::default()`.)
+/// judged by the header alone. A packed state is unpacked first. (Defaults:
+/// origin "state data", no legacy checksums, `WholeRom::default()`.)
 pub fn parse_state_payload(
     raw: &[u8],
     core: CoreKind,
@@ -834,7 +832,7 @@ pub fn parse_state_payload(
 /// Whether a state image's header says it was made in this core for this
 /// cart, the identity test parse_state_payload applies, and nothing else.
 // A packed state whose body does not unpack, checked with a known
-// `whole_rom`, is Truncated (the Nim calls this "never raises" and raises).
+// `whole_rom`, is Truncated.
 pub fn state_names_rom(
     raw: &[u8],
     core: CoreKind,
@@ -860,7 +858,6 @@ pub fn state_names_rom(
         && names_whole_rom(&r.buf, whole_rom))
 }
 
-/// Nim's `tuple[w, h: int; pixels: seq[byte]]`.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct StateThumbnail {
     pub w: isize,
@@ -908,7 +905,7 @@ pub fn read_state_payload(
         return Err(state_error_kind(&format!("no save state found at {path}"), StateRejectKind::NoFile));
     }
     // A file that cannot be read is a StateError of kind None and leaves the
-    // reject kind alone (the Nim's IOError, caught beside StateError).
+    // reject kind alone.
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(_) => return Err(StateError { msg: format!("cannot open: {path}"), kind: StateRejectKind::None }),

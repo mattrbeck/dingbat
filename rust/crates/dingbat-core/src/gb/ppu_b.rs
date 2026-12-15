@@ -1,5 +1,5 @@
-//! ppu.nim, second half: from `ppu_handle_stat_interrupt` to the end of the
-//! file (the STAT line, the CGB LYC comparator, VRAM DMA, `mode_flag=`, the
+//! The GB PPU, second half: from `ppu_handle_stat_interrupt` on (the STAT
+//! line, the CGB LYC comparator, VRAM DMA, `set_mode_flag`, the
 //! pipeline-register stores and the register read/write switch).
 
 use super::*;
@@ -31,7 +31,6 @@ impl Gb {
         {
             self.ppu.set_coincidence_flag(true);
         }
-        // Nim's `src_settled()` template, captured locals and all.
         macro_rules! src_settled {
             () => {
                 if LYC_SRC_RELATCH_LEAD == 0 {
@@ -269,7 +268,6 @@ impl Gb {
         if VDMA_OVERHEAD_FREES_BUS != 0 && lead && charge_overhead {
             self.ppu_charge_hdma_overhead_cold();
         }
-        // declared under `when VDMA_OAM_BUS_CAPTURE != 0` in Nim.
         let mut vdma_bus_was = false;
         if VDMA_OAM_BUS_CAPTURE != 0 {
             vdma_bus_was = self.memory.vdma_bus_hold;
@@ -278,8 +276,7 @@ impl Gb {
         if VDMA_OVERHEAD_FREES_BUS == 0 && lead && charge_overhead {
             self.ppu_charge_hdma_overhead_cold();
         }
-        // Nim's `copy_bytes` template: `$byte` is the injected loop index the
-        // value expression reads.
+        // `$byte` is the loop index the value expression reads.
         macro_rules! copy_bytes {
             ($byte:ident, $value:expr) => {
                 for $byte in 0..0x10u16 {
@@ -536,7 +533,6 @@ impl Gb {
         result
     }
 
-    /// Nim `mode_flag=`.
     pub fn set_mode_flag(&mut self, mode: u8) {
         let prev_mode = self.ppu.mode_flag();
         if HDMA_VISIBLE_DOTS != 0 && self.ppu.hdma_bytes_held {
@@ -604,13 +600,11 @@ impl Gb {
         // the wake pays it if still in that mode 0 (gambatte
         // dma/hdma_m3halt_m1unhalt_hdma5).
         let hdma_cpu_stopped = self.cpu.halted || self.hdma_switch_stall;
-        // declared under `when HDMA_HALT_REQ != 0` in Nim.
         let mut hdma_halt_first = false;
         if HDMA_HALT_REQ != 0 {
             hdma_halt_first = self.hdma_halt_open;
             self.hdma_halt_open = false;
         }
-        // declared under `when HDMA_HALT_M0_BLIND != 0` in Nim.
         let mut hdma_seen_was = 0u8;
         if HDMA_HALT_M0_BLIND != 0 {
             hdma_seen_was = self.ppu.hdma_seen_mode;
@@ -934,7 +928,6 @@ impl Gb {
     #[inline]
     pub fn ppu_store_scx(&mut self, val: u8) {
         self.fifo_sync();
-        // declared under `when SCX_STORE_STALL_DOTS != 0` in Nim.
         let old_scx = self.ppu.scx;
         self.ppu.scx = val;
         self.ppu.fifo_arm_scx();
@@ -989,7 +982,6 @@ impl Gb {
             && (self.ppu.lcd_status & 3u8) != 1u8
             && self.ppu.ly == self.ppu.wy_cmp
         {
-            // declared under `when WIN_HEAD_LATE_DOT != 0` in Nim.
             let was = self.ppu.window_trigger;
             self.ppu.window_trigger = true;
             self.ppu.fifo_arm_window();
@@ -1363,7 +1355,6 @@ impl Gb {
                         self.ppu.lcdon_lines = 2;
                     }
                 }
-                // declared under `when HDMA_LCD_OFF_BLOCK != 0` in Nim.
                 let mut hdma_lcd_off_block = false;
                 if HDMA_LCD_OFF_BLOCK != 0 {
                     hdma_lcd_off_block = self.ppu.lcd_enabled()

@@ -1,9 +1,8 @@
 use super::*;
 
 impl Mbc {
-    // Mbc5Rumble (a subtype of Mbc5) shares these procs. `mbc5_of` /
-    // `mbc5_of_ref` reach the Mbc5 fields of either kind, as Nim's `cart: Mbc5`
-    // accepts both.
+    // Mbc5Rumble (a subtype of Mbc5) shares these functions. `mbc5_of` /
+    // `mbc5_of_ref` reach the Mbc5 fields of either kind.
     pub fn mbc5_of(&mut self) -> &mut Mbc5 {
         match &mut self.kind {
             MbcKind::Mbc5(c) => c,

@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/common/scheduler.nim`.
+//! The event scheduler.
 //!
 //! The machine implements `SchedHost`; the calls that dispatch events
 //! (`sched_tick`, `sched_call_current`, `sched_fast_forward*`) are its
@@ -81,12 +81,11 @@ pub struct Scheduler {
     pub tick_left: CycleCount,
 }
 
-/// The machine a scheduler belongs to: where the Nim closures went.
+/// The machine a scheduler belongs to, which handles its events.
 pub trait SchedHost {
     fn sched(&mut self) -> &mut Scheduler;
-    /// Nim: `s.dispatch(kind)`.
     fn sched_dispatch(&mut self, kind: EventType);
-    /// Nim: `s.pump()`. Only called after a handler set `pump_requested`.
+    /// Only called after a handler set `pump_requested`.
     fn sched_pump(&mut self) {}
 
     fn sched_call_current(&mut self) {

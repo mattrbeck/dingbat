@@ -1,5 +1,6 @@
-//! Second half of fifo_ppu.nim (from `fifo_obj_size_write`): the shifter, the
-//! mode 2/3/0/1 line machine, the plain spans, the lazy sync and fifo_tick.
+//! The pixel-FIFO renderer, second half (from `fifo_obj_size_write`): the
+//! shifter, the mode 2/3/0/1 line machine, the plain spans, the lazy sync and
+//! fifo_tick.
 
 use super::*;
 
@@ -55,8 +56,8 @@ impl Gb {
         }
     }
 
-    /// Nim template: one pixel out of the shifter. Always inline: with two call
-    /// sites it stopped inlining into the dot loop, +3.63% on cgb-acid-hell.
+    /// One pixel out of the shifter. Always inline: with two call sites it
+    /// stopped inlining into the dot loop, +3.63% on cgb-acid-hell.
     #[inline(always)]
     pub fn fifo_emit_pixel(&mut self) {
         let bg_px = self.ppu.fifo.fifo_shift();
@@ -642,13 +643,13 @@ impl Gb {
         }
     }
 
-    /// Nim template: the dot the mode 2 -> 3 boundary lands on.
+    /// The dot the mode 2 -> 3 boundary lands on.
     #[inline(always)]
     pub fn m3_start_dot(&mut self) -> i32 {
         if M3_GRID_EARLY != 0 { 80i32 - (M3_GRID_EARLY * (4isize >> self.memory.current_speed)) as i32 } else { 80i32 }
     }
 
-    /// Nim template: the next dot of this line an idle mode has something to do on.
+    /// The next dot of this line an idle mode has something to do on.
     /// Once per M-cycle of every memory access: as an out-of-line call it costs
     /// +1.0%.
     #[inline(always)]
@@ -747,7 +748,7 @@ impl Gb {
 pub const M0_LOOKAHEAD_REACHABLE: bool = STAT_DOMAIN_LEAD != 0 || !M3_AHEAD_HOLD || STAT_M0_LEAD_T > 4 * M3_PIPE_AHEAD;
 
 impl Gb {
-    /// Nim template: STAT_LYC_LY_LEAD_DOTS / _DS for the speed the CPU is in.
+    /// STAT_LYC_LY_LEAD_DOTS / _DS for the speed the CPU is in.
     #[inline(always)]
     pub fn lyc_lead_dots(&mut self) -> i32 {
         if self.memory.current_speed == 0 { STAT_LYC_LY_LEAD_DOTS as i32 } else { STAT_LYC_LY_LEAD_DS as i32 }
@@ -864,7 +865,7 @@ impl Gb {
         }
     }
 
-    // ---- The VRAM DMA's write port in mode 3 (VDMA_M3_PORT, gb.nim) ----
+    // ---- The VRAM DMA's write port in mode 3 (VDMA_M3_PORT, knobs.rs) ----
 
     #[inline(never)]
     pub fn vdma_dot_busy(&mut self, dot: i32) -> bool {
@@ -953,7 +954,7 @@ impl Gb {
     }
 }
 
-// Mode 3's steady state, stripped (fifo_ppu.nim).
+// Mode 3's steady state, stripped.
 knob!(PLAIN_SPAN: isize = 1);
 pub const PLAIN_SPAN_ON: bool = PLAIN_SPAN != 0
     && M3_THROWAWAY_DOTS == 4
@@ -1304,8 +1305,7 @@ impl Gb {
         }
         if self.ppu.lcd_enabled() {
             let mut remaining = cycles;
-            // Nim declares `lead` only under this `when`; every reader is
-            // compiled under a condition that implies it.
+            // Read only under conditions that imply this one.
             let lead: i32 = if STAT_IRQ_SPLIT && (STAT_M0_LEAD_DOMAIN || M0_LOOKAHEAD_REACHABLE) {
                 self.stat_irq_lead()
             } else {
@@ -1337,7 +1337,7 @@ impl Gb {
                             remaining -= skip;
                         }
                     }
-                    // Nim declares these only under the `when`; only read under it.
+                    // Read only under the same condition.
                     let (px_lead, m0_hook_lx): (i32, i32) = if STAT_IRQ_SPLIT && M0_LOOKAHEAD_REACHABLE {
                         let px_lead = self.ppu.m0_source_lead(lead) - self.ppu.m3_hold as i32;
                         let m0_hook_lx = if px_lead > 0 { self.ppu.m3_retire_lx() - px_lead } else { i32::MAX };
@@ -1808,7 +1808,7 @@ impl Gb {
         }
     }
 
-    /// Nim template: the fast paths' own question about a CGB LYC write in flight.
+    /// The fast paths' own question about a CGB LYC write in flight.
     #[inline(always)]
     pub fn lyc_none_in_flight(&mut self) -> bool {
         if CGB_LYC_CMP_LATCH { if LYC_STOP_FOLDED { true } else { self.lyc_land_left < 0 } } else { true }

@@ -1,6 +1,5 @@
-//! Port of `src/dingbat/gb/fifo_ppu.nim`, lines 1..1759 (up to
-//! `fifo_obj_size_write`, which starts fifo_ppu_b.rs): the dot-accurate
-//! pixel-FIFO renderer.
+//! The dot-accurate pixel-FIFO renderer, first half (up to
+//! `fifo_obj_size_write`, which starts fifo_ppu_b.rs).
 
 use super::*;
 
@@ -42,7 +41,7 @@ impl Gb {
     #[allow(clippy::field_reassign_with_default)] // the reset state, field by field over the zero state
     pub fn new_gb_fifo_ppu(&mut self) -> GbFifoPpu {
         let base = new_ppu_base(self.cgb_enabled);
-        // Nim's object constructor: every field not named is zero.
+        // Every field not set below is zero.
         let mut result = GbFifoPpu::default();
         result.lcd_control = base.lcd_control;
         result.lcd_status = base.lcd_status;
@@ -256,7 +255,6 @@ knob!(CGB_OBJ_FETCH_OFF: isize = 1);
 knob!(LCD_ON_LINE_NO_SCAN: isize = 1);
 
 impl GbFifoPpu {
-    /// Nim template `obj_fetch_on`.
     #[inline(always)]
     pub fn obj_fetch_on(&self) -> bool {
         if CGB_OBJ_FETCH_OFF != 0 { self.sprite_enabled() || self.cgb } else { self.sprite_enabled() }
@@ -442,7 +440,6 @@ nim_enum! {
 }
 
 impl Gb {
-    /// Nim's default `blocked = ScanBus::Scan` is passed explicitly by every caller.
     pub fn oam_scan_advance(&mut self, upto: i32, blocked: ScanBus) {
         if self.ppu.scan_line != self.ppu.ly as i32 {
             self.ppu.sprites.clear();
@@ -768,7 +765,6 @@ impl GbFifoPpu {
 impl Gb {
     pub fn try_push_bg_pixels(&mut self) -> bool {
         if self.ppu.fifo.size == 0 {
-            // Nim declares `bg_en` only under `when BG_EN_AT_MIX == 0`.
             // LCDC.0 is read per pixel at the mixer (BG_EN_AT_MIX; mealybug
             // m3_lcdc_bg_en_change). In the control arm, CGB mode draws the layer
             // either way (Pan Docs, LCDC.0); gambatte m2int_m3stat/nobg/*_cgb04c
@@ -927,7 +923,6 @@ impl Gb {
                     self.ppu.fifo_sample_smooth_scroll();
                 }
                 let mut bg_col = self.ppu.fetcher_x;
-                // Nim declares `residue` only under `when CGB_WIN_CUT_PLANES`.
                 let mut residue: i16 = if CGB_WIN_CUT_PLANES {
                     if CGB_WIN_FALL_MATCH { self.ppu.win_idx_residue } else { -1i16 }
                 } else {
@@ -979,7 +974,6 @@ impl Gb {
                     let m: isize = if (map_bits & 0x08u8) == 0 { 0x1800 } else { 0x1C00 };
                     // Unconditional: gating the store costs +0.56% on cgb-acid-hell.
                     self.ppu.fetch_scy = self.ppu.scy;
-                    // Nim precedence: `and` binds looser than `+`.
                     let o = (((bg_col + self.ppu.scx_tile) & 0x1F)
                         + ((((self.ppu.ly as isize) + (self.ppu.scy as isize)) >> 3) * 32))
                         & 0x3FF;
@@ -1272,7 +1266,6 @@ impl Gb {
 }
 
 impl GbFifoPpu {
-    /// Nim template `m0_source_lead` (defined under `when STAT_IRQ_SPLIT`).
     /// Zero on the first line after an LCD enable (tools/gbppu/gam_dispatch.py:
     /// exact there, 2 dots late on every later line; M0_HALT_BLIND_DOTS in
     /// ppu.rs). STAT_IRQ_LEAD's sources are unmeasured there and not gated.
@@ -1297,7 +1290,6 @@ impl Gb {
     /// 2 puts both fetches on the bus at once. Up to six tick_bg_fetcher calls
     /// per object cost +0.76% on Pokemon Blue.
     pub fn tick_sprite_fetcher(&mut self) -> bool {
-        // Nim declares `bg_hold` only under `when OBJ_BG_RUN == 4`.
         let bg_hold = if OBJ_BG_RUN == 4 { self.ppu.obj_tile_fx != (self.ppu.fetcher_x as i32) } else { false };
         if OBJ_BG_RUN == 4 {
             if self.ppu.obj_penalty <= 0 {
@@ -1392,7 +1384,6 @@ pub const LY0_PIPE_ANY: bool = LY0_PIPE_MCYCLES != 0 || M3_PIPE_AHEAD != 0 || CG
 pub const M3_PIPE_LEAD_ANY: bool = M3_PIPE_MCYCLES != 0 || M3_PIPE_DELAY != 0 || M3_END_EARLY != 0 || LY0_PIPE_ANY;
 
 impl GbFifoPpu {
-    /// Nim template `m3_retire_lx`.
     #[inline(always)]
     pub fn m3_retire_lx(&self) -> i32 {
         if M3_PIPE_MCYCLES == 0 {
@@ -1536,8 +1527,7 @@ impl Gb {
             bg_px.color
         };
         let use_sprite = self.sprite_wins(bg_color, bg_px.obj_to_bg, sp_px);
-        // Nim keeps `arr_pram = addr ppu.obj_pram[0]` / `addr ppu.pram[0]`;
-        // the array is picked by `use_sprite` at the read below.
+        // The palette RAM is picked by `use_sprite` at the read below.
         let (px_color, px_palette) = if use_sprite { (sp_px.color, sp_px.palette) } else { (bg_color, bg_px.palette) };
         let final_color: usize = if self.cgb_native {
             px_color as usize
@@ -1552,8 +1542,7 @@ impl Gb {
             return sgb.pal[sgb.attr[cell] as usize * 4 + final_color];
         }
         let pal_offset = (px_palette as usize * 4 + final_color) * 2;
-        // Nim's `cast[ptr uint16](arr_pram + pal_offset)[]` is a native
-        // (little-endian on every target) 16-bit read.
+        // A little-endian 16-bit read.
         let arr = if use_sprite { &self.ppu.obj_pram } else { &self.ppu.pram };
         u16::from_le_bytes([arr[pal_offset], arr[pal_offset + 1]])
     }
@@ -1623,7 +1612,6 @@ impl GbFifoPpu {
 }
 
 impl Gb {
-    /// Nim's default `skip = 0` is passed explicitly by every caller.
     #[inline(never)]
     pub fn fifo_recompose_last(&mut self, back: i32, skip: i32) {
         let head = self.mixer_head_back();
@@ -1665,7 +1653,7 @@ impl Gb {
             return;
         }
         GB_RACE_OPEN.set(false);
-        // Nim's `r = addr GB_RACE_PX[^1]`: the last entry, read then written.
+        // The last entry, read then written.
         let r_idx = GB_RACE_PX.with_borrow(|v| v[v.len() - 1].idx);
         let x = r_idx - (GB_WIDTH as i32) * (self.ppu.ly as i32);
         if x < 0 || x >= (GB_WIDTH as i32) {

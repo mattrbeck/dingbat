@@ -1,7 +1,5 @@
-//! zippy's deflate encoder: a port of zippy 0.10.20 (`compress` in
-//! zippy.nim, and deflate.nim, lz77.nim, snappy.nim, bitstreams.nim,
-//! internal.nim, adler32.nim, common.nim), so the Rust core's packed bytes
-//! are the Nim core's. Inflate stays on miniz_oxide.
+//! zippy's deflate encoder, derived from zippy 0.10.20's `compress`: the
+//! packed bytes are the ones zippy gives. Inflate stays on miniz_oxide.
 //!
 //! zippy is MIT, Copyright (c) Ryan Oldenburg (THIRD_PARTY_NOTICES.md).
 
@@ -15,7 +13,6 @@ pub mod snappy;
 use adler32::adler32;
 use deflate::deflate;
 
-// common.nim
 #[derive(Debug, Clone)]
 pub struct ZippyError {
     pub msg: String,

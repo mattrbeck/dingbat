@@ -1,9 +1,9 @@
 //! Candidate codecs for the rewind ring's XOR delta, plus a bake-off reporting
-//! size and time for each. Port of `src/dingbat/common/rewind_codecs.nim`.
-//! Run by dingbat-tests' rewind_codec_test. A ranking measured natively need
-//! not hold under JavaScriptCore; kept so "why not lz4?" can be re-run rather
-//! than trusted. The sparse codec duplicates rewind.rs's on purpose, so a changed codec can
-//! be A/B'd against the shipped one. Nothing here is on a shipping path.
+//! size and time for each. Run by dingbat-tests' rewind_codec_test. A ranking
+//! measured natively need not hold under JavaScriptCore; kept so "why not
+//! lz4?" can be re-run rather than trusted. The sparse codec duplicates
+//! rewind.rs's on purpose, so a changed codec can be A/B'd against the shipped
+//! one. Nothing here is on a shipping path.
 
 use std::time::Instant;
 
@@ -174,13 +174,13 @@ pub fn rewind_codecs() -> Vec<Codec> {
     ]
 }
 
-/// Nim's `formatFloat(x, ffDecimal, prec)`: precision 0 keeps the point.
+/// `x` to `prec` decimals; precision 0 keeps the point.
 fn format_float(x: f64, prec: usize) -> String {
     if prec == 0 { format!("{:.0}.", x) } else { format!("{:.*}", prec, x) }
 }
 
 /// Run every candidate over `deltas`, verifying a bit-exact round trip on
-/// each, and return a plain-text table. Nim's default: `reps = 1`.
+/// each, and return a plain-text table.
 pub fn bakeoff(deltas: &[Vec<u8>], reps: isize) -> Result<String, String> {
     let cs = rewind_codecs();
     let mut lines: Vec<String> = Vec::new();

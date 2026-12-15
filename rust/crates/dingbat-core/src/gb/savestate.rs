@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gb/savestate.nim`: GB/GBC save-state serialization.
-//! The payload must stay byte-identical to the Nim core's.
+//! GB/GBC save-state serialization. The payload must stay byte-identical to
+//! the format existing state files hold.
 
 use super::*;
 
@@ -285,8 +285,7 @@ impl GbMemory {
 // ---- PPU (renderer-agnostic base state only) ----
 
 impl GbFifoPpu {
-    // Nim takes the base `GbPpu` and converts it to `GbFifoPpu` for the
-    // last fields; here it takes the `GbFifoPpu` (deref to `GbPpu`).
+    // Takes the `GbFifoPpu` (deref to `GbPpu`) for the last fields.
     pub fn save_ppu_state(&self, w: &mut Writer) {
         w.write_tag(GB_SEC_PPU);
         w.write_u8(self.lcd_control);
@@ -1293,8 +1292,7 @@ impl Gb {
                 }
             }
         }
-        // Nim views the byte array as native-endian u16 words; every target
-        // is little-endian, so the words are read and written back as LE.
+        // The bytes are u16 words, little-endian (every target is).
         for bank in [&mut self.ppu.base.pram, &mut self.ppu.base.obj_pram] {
             for i in 0..bank.len() / 2 {
                 let mut word = u16::from_le_bytes([bank[i * 2], bank[i * 2 + 1]]);
@@ -1385,7 +1383,7 @@ impl Gb {
             self.apu.channel4.ch4_resync_divisor();
         }
         self.cartridge.load_mbc_state(&mut r)?;
-        // Decide from the payload, not `gb.sgb != nil`; without an adapter the
+        // Decide from the payload, not `gb.sgb.is_some()`; without an adapter the
         // section is read and dropped.
         if rev >= 5 && r.peek_tag() == GB_SEC_SGB {
             if let Some(sgb) = self.sgb.as_mut() {
@@ -1503,7 +1501,7 @@ impl Gb {
     }
 
     /// Header validation for a full state image against THIS cart.
-    /// (Nim default: origin = "state data".)
+    /// (Default: origin = "state data".)
     pub fn parse_state_image(&mut self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
         let cs = self.gb_rom_checksum();
         let sz = self.gb_rom_size();

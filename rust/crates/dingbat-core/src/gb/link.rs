@@ -1,11 +1,10 @@
-//! Port of `src/dingbat/gb/link.nim`: the in-process lockstep link between
-//! two GB/GBC cores, stepped in LINK_SLICE slices. The master shifts off its
-//! own clock (serial.rs); on the 8th shift the peer is advanced to that time
-//! and the bytes swap. run_to() is the boundary a network transport would
-//! replace. Global time is in scheduler (CPU) cycles.
+//! The in-process lockstep link between two GB/GBC cores, stepped in
+//! LINK_SLICE slices. The master shifts off its own clock (serial.rs); on the
+//! 8th shift the peer is advanced to that time and the bytes swap. run_to() is
+//! the boundary a network transport would replace. Global time is in scheduler
+//! (CPU) cycles.
 //!
-//! OWNERSHIP OF TWO LINKED MACHINES (Nim: the link and each core's
-//! driver hold refs to both cores). The rule, also for gba/link.rs:
+//! OWNERSHIP OF TWO LINKED MACHINES. The rule, also for gba/link.rs:
 //! 1. The link owns its machines, one slot each (`cores: Vec<Box<Gb>>`). At
 //!    rest every machine is in its slot: `link.cores[i]` is the machine.
 //! 2. To run core i the link LENDS it (`lend`): the slot gets a stand-in from
@@ -15,11 +14,11 @@
 //!    as `gb`, has the whole link.
 //! 3. A driver method PARKS its machine for its whole body (`park`: swap `gb`
 //!    with the stand-in in slot i, and back at the end). The body then reaches
-//!    every core as `link.cores[j]`, exactly as the Nim does, and may lend
-//!    another core (run_to) whose own driver reaches this one.
-//! 4. `active[i]` (as in Nim) keeps a lent or parked core from being run
-//!    again. A linked core is run only through its link: its driver panics if
-//!    it is called without the link on board.
+//!    every core as `link.cores[j]`, and may lend another core (run_to) whose
+//!    own driver reaches this one.
+//! 4. `active[i]` keeps a lent or parked core from being run again. A linked
+//!    core is run only through its link: its driver panics if it is called
+//!    without the link on board.
 
 use super::*;
 
@@ -37,16 +36,14 @@ pub struct GbLink {
     frame_done: Vec<bool>,
     // Completed transfers; not advancing = idle (as gba/link.rs).
     pub transfers: usize,
-    // stand-ins for lent machines (rule 2); no Nim counterpart.
+    // stand-ins for lent machines (rule 2).
     #[allow(clippy::vec_box)] // lending a machine moves a pointer, not the machine
     spares: Vec<Box<Gb>>,
 }
 
-/// Nim `LockstepGbSerialDriver = ref object of GbSerialDriver`.
 #[derive(Clone, Default)]
 pub struct LockstepGbSerialDriver {
-    // Nim's `link` ref; here the link itself, on board only while this
-    // core runs (rule 2).
+    // The link itself, on board only while this core runs (rule 2).
     pub link: Option<GbLink>,
     pub id: usize,
 }
@@ -152,7 +149,7 @@ impl GbLink {
     }
 }
 
-// Debug hook per completed transfer (feature gbLinkTrace, Nim -d:gbLinkTrace).
+// Debug hook per completed transfer (feature gbLinkTrace).
 #[cfg(feature = "gbLinkTrace")]
 pub type GbTransferHook = Box<dyn FnMut(isize, u8, u8, u8, bool)>;
 #[cfg(feature = "gbLinkTrace")]

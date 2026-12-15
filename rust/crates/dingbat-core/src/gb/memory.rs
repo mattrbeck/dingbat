@@ -34,8 +34,7 @@ impl Gb {
         }
         result.bootrom = Vec::new();
         if !self.bootrom_path.is_empty() && self.run_bios && std::path::Path::new(&self.bootrom_path).is_file() {
-            // Nim's readFile raises out of the constructor on an I/O error;
-            // here that is a panic, keeping the by-value signature.
+            // An I/O error is a panic, keeping the by-value signature.
             let raw = std::fs::read(&self.bootrom_path)
                 .unwrap_or_else(|e| panic!("cannot read {}: {}", self.bootrom_path, e));
             result.bootrom = raw;
@@ -670,7 +669,6 @@ impl Gb {
         self.mem_read_open(addr)
     }
 
-    // Nim defines this only when IF_READ_SAMPLE_T < 4.
     #[inline(never)]
     pub fn mem_tick_if_read(&mut self) {
         if IF_READ_SAMPLE_T < 0 {
@@ -1120,8 +1118,6 @@ impl Gb {
         if !self.memory.requested_oam_dma && self.memory.dma_position > 0xA0 {
             return;
         }
-        // Nim shadows `cycles` inside `when OAMDMA_HALT_PAUSE != 0`; `when`
-        // opens no scope, so the loop below sees the shadow either way.
         let mut cycles = cycles;
         if OAMDMA_HALT_PAUSE != 0 {
             if self.cpu.halted {
@@ -1517,8 +1513,6 @@ impl Gb {
                 const STALL_CYCLES: isize = SPEED_SWITCH_STALL_CPU;
                 let mut spent = STALL_CYCLES;
                 let mut ppu_debt: isize = 0;
-                // `hdma_live` is declared inside `when HDMA_HALT_REQ != 0`
-                // in Nim and read by the second such block; hoisted here.
                 let mut hdma_live = false;
                 if HDMA_HALT_REQ != 0 {
                     hdma_live = self.ppu.hdma_active;

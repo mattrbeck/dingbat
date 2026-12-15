@@ -67,9 +67,7 @@ impl Gb {
         self.joypad_update();
     }
 
-    // Nim's `handle_input(j: GbJoypad; gb: GB; ...)`; renamed because the
-    // machine-level `handle_input(gb, inp, pressed)` method (gb.nim) has the same
-    // Rust signature.
+    // The joypad's part of `handle_input` (gb.rs).
     pub fn handle_input_joypad(&mut self, inp: Input, pressed: bool) {
         self.wl_mark = self.scheduler.cycles;
         let j = &mut self.joypad;
@@ -94,7 +92,7 @@ thread_local! {
     // Run from the scheduler's EventType::HandleInput and, with `stopped`, once per
     // step of STOP mode.
     pub static GB_HARNESS_INPUT: core::cell::Cell<Option<fn(&mut Gb, bool)>> = const { core::cell::Cell::new(None) };
-    // Opcodes whose fetch calls GB_HARNESS_OP: Nim `set[uint8]`, bit = opcode.
+    // Opcodes whose fetch calls GB_HARNESS_OP: a bit set, bit = opcode.
     pub static GB_HARNESS_OPS: core::cell::Cell<[u64; 4]> = const { core::cell::Cell::new([0u64; 4]) };
     pub static GB_HARNESS_OP: core::cell::Cell<Option<fn(&mut Gb, u8)>> = const { core::cell::Cell::new(None) };
 }

@@ -1,4 +1,4 @@
-//! Port of zippy/deflate.nim.
+//! zippy's deflate: Huffman codes and blocks.
 
 use super::ZippyError;
 use super::bitstreams::BitStreamWriter;

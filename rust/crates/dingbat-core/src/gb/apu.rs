@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gb/apu.nim`: the GB APU master.
+//! The GB APU master.
 //!
 //! Lazy waveform catch-up: no channel schedules a per-period event; each
 //! carries a `next_step` deadline and is caught up at every point that can
@@ -29,7 +29,7 @@ mod gb_audio_dump {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, MutexGuard};
 
-    // One dump for the process, as Nim's globals: every core on every thread
+    // One dump for the process: every core on every thread
     // writes to the file the first one opened.
     struct Dump {
         claimed: bool,
@@ -605,9 +605,9 @@ impl Gb {
                 result.owns_audio = false;
             }
         }
-        // Nim runs `get_sample(apu, gb)` on the new APU before the caller
-        // stores it in gb.apu. Swapped in for the call and back out: the new APU's
-        // channels are all off, so no host hook reads the other APU meanwhile.
+        // `get_sample` runs on the new APU before the caller stores it in
+        // gb.apu: swapped in for the call and back out. The new APU's channels
+        // are all off, so no host hook reads the other APU meanwhile.
         let prev = core::mem::replace(&mut self.apu, result);
         self.get_sample();
         core::mem::replace(&mut self.apu, prev)

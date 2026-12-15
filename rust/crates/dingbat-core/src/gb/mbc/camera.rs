@@ -95,8 +95,7 @@ impl Mbc {
         let e3_bit = ((regs[4] as isize) >> 7) & 1;
         let i_bit = ((regs[4] as isize) >> 3) & 1;
 
-        // Nim keeps both frames on the stack; here they are heap Vecs
-        // (240 KiB together), zeroed as Nim's are.
+        // Both frames are heap Vecs (240 KiB together), zeroed.
         let mut buf = vec![[0isize; CAM_SENSOR_H]; CAM_SENSOR_W];
         let mut tmp = vec![[0isize; CAM_SENSOR_H]; CAM_SENSOR_W];
 

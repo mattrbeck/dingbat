@@ -1,9 +1,7 @@
-//! Port of `src/dingbat/common/inflate_bound.nim`: inflating a zlib stream to
-//! no more than a given size.
+//! Inflating a zlib stream to no more than a given size.
 //!
-//! The decoder is miniz_oxide's, driven by the loop the Nim runs over zlib's
-//! inflate. `inflate_run` keeps the return codes of the Nim's
-//! `dingbat_inflate_run` (1 ended, 0 buffer full, -1 damaged).
+//! The decoder is miniz_oxide's. `inflate_run` returns 1 (ended), 0 (buffer
+//! full) or -1 (damaged).
 
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};

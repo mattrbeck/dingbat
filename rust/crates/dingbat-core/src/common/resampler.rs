@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/common/resampler.nim`: cubic interpolation resampler.
+//! Cubic interpolation resampler.
 
 use core::ops::{Add, Mul, Sub};
 

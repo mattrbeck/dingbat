@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/common/atomicfile.nim`: write to a temp file beside
-//! the target, sync, rename over it.
+//! Write to a temp file beside the target, sync, rename over it.
 //!
 //! Battery saves, the writes made from inside a frame, go through
 //! `write_save_file`, which a host may hand to a writer of its own
@@ -58,8 +57,8 @@ pub fn write_file_atomic_staged(
     r
 }
 
-// The Nim calls fsync(2) (FlushFileBuffers on Windows) and nothing on
-// emscripten. std's sync_all is F_FULLFSYNC on Apple platforms.
+// fsync(2) (FlushFileBuffers on Windows) and nothing on emscripten. std's
+// sync_all is F_FULLFSYNC on Apple platforms.
 #[cfg(all(unix, not(target_os = "emscripten")))]
 fn sync_file(f: &std::fs::File) -> std::io::Result<()> {
     rustix::fs::fsync(f).map_err(std::io::Error::from)

@@ -1,6 +1,6 @@
 use super::*;
 
-// Helper procs
+// Helpers
 
 impl GbCpu {
     #[inline]
@@ -147,8 +147,8 @@ impl GbCpu {
     }
 }
 
-// Dispatch table: Nim's `var UNPREFIXED` of 256 anonymous procs, as named
-// fns `op_00`..`op_ff`. Nim never reassigns an entry, so it is a `static`.
+// Dispatch table: 256 named fns `op_00`..`op_ff`. No entry is ever
+// reassigned, so it is a `static`.
 
 impl Gb {
     // 0x00 NOP

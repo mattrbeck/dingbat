@@ -1,12 +1,12 @@
-//! Port of `src/dingbat/gb/ppu.nim` up to `ppu_handle_stat_interrupt`
-//! (the rest is in ppu_b.rs).
+//! The GB PPU, first half: up to `ppu_handle_stat_interrupt` (the rest is in
+//! ppu_b.rs).
 
 use super::*;
 
 #[cfg(feature = "test_harness")]
 use std::cell::{Cell, RefCell};
 
-/// A knob whose `-d:` name differs from the const's (Nim `{.intdefine: "NAME".}`).
+/// A knob whose environment name differs from the const's.
 macro_rules! knob_named {
     ($name:ident : $t:ty = $d:expr, $env:literal) => {
         pub const $name: $t = $crate::nim::knob_i(option_env!(concat!("DINGBAT_", $env)), ($d) as i64) as $t;
@@ -336,8 +336,6 @@ impl GbPpu {
     }
 }
 
-// Forward declarations of fifo_ppu.nim procs: nothing to declare in Rust.
-
 /// Test harness only: a DMG palette transition pixel (MIXER_PALETTE_OR) with its
 /// two clean colours. The pixel is a race on hardware
 /// (docs/dev/gb-failure-triage.md C7), so the gambatte scorer accepts either.
@@ -357,7 +355,6 @@ thread_local! {
 }
 
 impl Gb {
-    /// Nim template; `skip` defaults to 0 there.
     #[inline(always)]
     pub fn mixer_write_repaint(&mut self, back: i32, latency: i32, skip: i32) {
         if MIXER_DOT_LAG != 0 {
@@ -464,7 +461,7 @@ knob!(VRAM_READ_CGB_M3_EDGE_SS: isize = 4);
 knob!(VRAM_WRITE_CGB_M3_EDGE_SS: isize = 80);
 
 impl GbPpu {
-    /// Nim defaults: `cgb = false; ds = false`.
+    /// Defaults: `cgb = false; ds = false`.
     #[inline]
     pub fn cpu_vram_open(&self, is_write: bool, cgb: bool, ds: bool) -> bool {
         if !self.lcd_enabled() {
@@ -701,7 +698,7 @@ knob!(OAM_WRITE_M2_LAG_DOTS_DMG: isize = 4);
 knob!(OAM_WRITE_M2_TAIL: isize = 1);
 
 impl GbPpu {
-    /// Nim defaults: `mcycle_dots = 0; open_late = false; ds = false; cgb = true`.
+    /// Defaults: `mcycle_dots = 0; open_late = false; ds = false; cgb = true`.
     #[inline]
     pub fn cpu_oam_open(&self, is_write: bool, mcycle_dots: i32, open_late: bool, ds: bool, cgb: bool) -> bool {
         if !self.lcd_enabled() {
@@ -835,7 +832,7 @@ nim_enum! {
     }
 }
 
-/// Nim template `oam_byte(ppu, row, word, lane)`: an lvalue into `sprite_table`.
+/// `oam_byte!(ppu, row, word, lane)`: an lvalue into `sprite_table`.
 macro_rules! oam_byte {
     ($ppu:expr, $row:expr, $word:expr, $lane:expr) => {
         $ppu.sprite_table[(($row) << 3) + (($word) << 1) + ($lane)]
@@ -942,7 +939,7 @@ impl GbPpu {
 }
 
 impl Gb {
-    /// Nim default: `val = 0`.
+    /// Default: `val = 0`.
     #[inline(never)]
     pub fn oam_bug_access(&mut self, kind: OamBugKind, address: u16, val: u8) {
         // DMG family only: CGB and AGB are not affected, even running monochrome
@@ -1016,7 +1013,6 @@ impl GbPpu {
 // rather than an early store, so the readback, the DMG write glitch and FF55's
 // slot are untouched.
 impl Gb {
-    /// Defined only when STAT_ENABLE_EARLY in Nim.
     #[inline(never)]
     pub fn stat_enables_leading(&mut self) -> u8 {
         let lat = (if self.cgb_enabled { CGB_STAT_ENABLE_LATENCY } else { STAT_ENABLE_LATENCY }) as i32
@@ -1047,7 +1043,6 @@ impl GbPpu {
     pub fn coincidence_flag(&self) -> bool {
         (self.lcd_status & 0x04) != 0
     }
-    /// Nim `coincidence_flag=`.
     #[inline]
     pub fn set_coincidence_flag(&mut self, on: bool) {
         if on {
@@ -1546,7 +1541,6 @@ knob!(CGB_M0_HALT_BLIND_DOTS: isize = 0);
 knob!(CGB_M0_HALT_BLIND_DS_DOTS: isize = 0);
 
 impl Gb {
-    /// Defined only when one of the M0_HALT_BLIND knobs is > 0 in Nim.
     #[inline(never)]
     pub fn halt_m0_tail_blind(&mut self) -> bool {
         {
@@ -1618,7 +1612,6 @@ impl Gb {
             || (self.irq_m1_of() == 1 && (en & 0x10u8) != 0)
     }
 
-    /// Defined only when M2_PULSE_END_EDGE != 0 in Nim.
     #[inline(never)]
     pub fn stat_m2_pulse_settle(&mut self) {
         if self.ppu.old_stat_flag

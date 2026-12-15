@@ -1,4 +1,4 @@
-//! The emulator core, ported from Nim module by module (rust/PORTING.md).
+//! The emulator core.
 //! Safe Rust only: the crates that face C or JavaScript hold every `unsafe`.
 #![forbid(unsafe_code)]
 

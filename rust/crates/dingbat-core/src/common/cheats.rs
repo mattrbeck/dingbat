@@ -1,6 +1,5 @@
-//! Port of `src/dingbat/common/cheats.nim`: the cheat-code engine shared by
-//! the GBA and GB cores. Codes parse into a flat list of `CheatOp`s applied
-//! through `MemHooks`.
+//! The cheat-code engine shared by the GBA and GB cores. Codes parse into a
+//! flat list of `CheatOp`s applied through `MemHooks`.
 //!
 //! Formats, auto-detected from the code's shape:
 //! - GB/GBC Game Genie `AAA-BBB[-CCC]`: ROM patch. GameShark `TTDDAAAA`: RAM
@@ -105,15 +104,15 @@ impl CheatEngine {
 }
 
 // ---------------------------------------------------------------------------
-// Nim string helpers
+// String helpers
 // ---------------------------------------------------------------------------
 
-/// Nim's `strip()`: its Whitespace set, both ends.
+/// Trims space, tab, VT, CR, LF and FF from both ends.
 fn nim_strip(s: &str) -> &str {
     s.trim_matches(|c| matches!(c, ' ' | '\t' | '\x0B' | '\r' | '\n' | '\x0C'))
 }
 
-/// Nim's `splitLines` (CR, LF and CRLF; a trailing newline yields a last "").
+/// Lines split at CR, LF and CRLF; a trailing newline yields a last "".
 fn nim_split_lines(s: &str) -> Vec<&str> {
     let b = s.as_bytes();
     let mut result = Vec::new();
@@ -791,7 +790,7 @@ fn parse_line(platform: CheatPlatform, fmt: CheatFormat, line: &str) -> Result<C
 }
 
 /// Parse the full (possibly multi-line) code blob for one cheat. Blank lines
-/// and `#` comments are ignored. (Nim default fmt CheatFormat::Auto.)
+/// and `#` comments are ignored.
 pub fn parse_cheat(platform: CheatPlatform, codes: &str, fmt: CheatFormat) -> Result<Vec<CheatOp>, String> {
     if platform == CheatPlatform::Gba {
         return parse_gba_codes(codes, fmt);
@@ -1048,7 +1047,7 @@ mod tests {
         super::parse_cheat(platform, codes, fmt).map_or_else(|e| (Vec::new(), e), |ops| (ops, String::new()))
     }
 
-    /// 256 bytes of RAM, address-masked (cheats_test.nim's array mock).
+    /// 256 bytes of RAM, address-masked.
     struct VecMem(Vec<u8>);
     impl VecMem {
         fn rd(&self, a: u32) -> u32 {
@@ -1079,7 +1078,7 @@ mod tests {
         }
     }
 
-    /// Address-keyed sparse memory (cheats_test.nim's mock_mem).
+    /// Address-keyed sparse memory.
     #[derive(Default)]
     struct MapMem(HashMap<u32, u8>);
     impl MemHooks for MapMem {

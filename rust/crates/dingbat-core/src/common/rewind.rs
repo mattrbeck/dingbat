@@ -1,8 +1,8 @@
 //! Rewind history: a bounded ring of packed XOR deltas between consecutive
-//! state snapshots, plus the newest snapshot kept whole. Port of
-//! `src/dingbat/common/rewind.nim`. Rewind only steps backward from the
-//! newest state, so each delta decodes against its successor: prev =
-//! unpack(delta) XOR cur; consecutive snapshots differ in a few percent.
+//! state snapshots, plus the newest snapshot kept whole. Rewind only steps
+//! backward from the newest state, so each delta decodes against its
+//! successor: prev = unpack(delta) XOR cur; consecutive snapshots differ in a
+//! few percent.
 //!
 //! For the scrubber: absolute snapshot IDs (positional indexes shift under
 //! eviction; IDs are never reused, so a stale ID resolves to "gone"),
@@ -18,8 +18,7 @@
 //! stays generic over the machine:
 //! `rw.maybe_push(&mut *gba, &mut |g: &mut Gba| state_payload(g), None)`.
 //! `push` takes the payload already built, so its `thumb` is a plain closure.
-//! A Nim raise (a corrupt pack; in-process bytes, so unreachable) is
-//! `Err(message)`.
+//! A corrupt pack (in-process bytes, so unreachable) is `Err(message)`.
 //!
 //! Off the emulation thread (`set_background`, or DINGBAT_REWIND_THREAD=1 for
 //! every ring `new_rewind` makes): the emulation thread serialises, takes the
@@ -116,7 +115,7 @@ impl Clone for Rewind {
 const BACKGROUND_QUEUE: usize = 2;
 
 /// A snapshot handed to the worker: the payload, whether `push` was given a
-/// thumbnail proc, and the picture when one was due.
+/// thumbnail closure, and the picture when one was due.
 struct Job {
     payload: Vec<u8>,
     thumb_given: bool,
@@ -282,7 +281,7 @@ pub fn thumbs_per_second(interval: isize) -> isize {
     core::cmp::max(1, 60 / core::cmp::max(1, interval))
 }
 
-/// Nim's defaults: `cap = REWIND_CAP_BYTES, interval = REWIND_INTERVAL,
+/// Defaults: `cap = REWIND_CAP_BYTES, interval = REWIND_INTERVAL,
 /// key_every = REWIND_KEY_EVERY`.
 pub fn new_rewind(cap: isize, interval: isize, key_every: isize) -> Rewind {
     let mut result = Rewind {
@@ -348,7 +347,7 @@ fn ld32(s: &[u8], i: usize) -> u32 {
 
 pub const SPARSE_BLOCK: isize = 64;
 
-/// Nim's default: `bs = SPARSE_BLOCK`.
+/// Default: `bs = SPARSE_BLOCK`.
 pub fn sparse_encode(src: &[u8], bs: isize) -> Vec<u8> {
     let n = src.len() as isize;
     if n == 0 {
@@ -428,7 +427,7 @@ pub fn sparse_decode(src: &[u8]) -> Result<Vec<u8>, String> {
 /// sparse_encode(prev XOR cur) without building the XOR: one pass over the
 /// two payloads, the same bytes out. The XOR covers the overlapping
 /// prefix; where prev extends past cur its bytes go raw.
-/// Nim's default: `bs = SPARSE_BLOCK`.
+/// Default: `bs = SPARSE_BLOCK`.
 pub fn sparse_xor_encode(prev: &[u8], cur: &[u8], bs: isize) -> Vec<u8> {
     let n = prev.len() as isize;
     if n == 0 {
@@ -614,7 +613,7 @@ impl Rewind {
     }
 
     /// Record a new snapshot (frame-boundary payloads only). `thumb` is called
-    /// only on the pushes that store one. Nim's default: `thumb = nil`.
+    /// only on the pushes that store one.
     pub fn push(&mut self, payload: Vec<u8>, thumb: Option<&mut dyn FnMut() -> RewindThumb>) {
         if self.bg.is_some() {
             return self.push_background(payload, thumb);
@@ -672,7 +671,6 @@ impl Rewind {
     /// Call once per emulated frame; serializes every `interval` frames.
     /// Returns true when a snapshot was taken. `h` is the machine both
     /// callbacks are handed (see the top of this file).
-    /// Nim's default: `thumb = nil`.
     pub fn maybe_push<H: ?Sized>(
         &mut self,
         h: &mut H,

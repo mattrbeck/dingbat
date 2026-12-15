@@ -1,4 +1,5 @@
-//! The few Nim language features the port needs a helper for.
+//! Small language helpers: build knobs, a stderr `echo!`, enums with ordinals,
+//! and the float formatting the reference files are written in.
 
 /// Parses a knob override at compile time. Decimal, optional `-`, or `0x` hex.
 pub const fn knob_i(s: Option<&str>, default: i64) -> i64 {
@@ -43,9 +44,9 @@ pub const fn knob_b(s: Option<&str>, default: bool) -> bool {
     }
 }
 
-/// Nim's `echo` for a diagnostic: a line to stderr. Unlike `eprintln!` it
-/// never panics: a log line that cannot be written (a full disk, a closed
-/// stream) must not end the game.
+/// A diagnostic line to stderr. Unlike `eprintln!` it never panics: a log line
+/// that cannot be written (a full disk, a closed stream) must not end the
+/// game.
 #[macro_export]
 macro_rules! echo {
     ($($a:tt)*) => {{
@@ -54,8 +55,8 @@ macro_rules! echo {
     }};
 }
 
-/// Nim's `const X {.intdefine.} = d` / `{.booldefine.}`: a constant a build
-/// can override, here through the environment variable `DINGBAT_X`.
+/// `knob!(X: t = d)`: a constant a build can override through the environment
+/// variable `DINGBAT_X`.
 #[macro_export]
 macro_rules! knob {
     ($name:ident : bool = $d:expr) => {
@@ -67,8 +68,8 @@ macro_rules! knob {
     };
 }
 
-/// A Nim `enum`: `ord`, `from_ord`, `ALL`, `COUNT`, and the first member as
-/// the default (Nim's zero value).
+/// An enum with `ord`, `from_ord`, `ALL`, `COUNT`, and the first member as
+/// the default.
 #[macro_export]
 macro_rules! nim_enum {
     ($(#[$m:meta])* $vis:vis enum $name:ident { $($(#[$vm:meta])* $var:ident $(= $val:expr)?),* $(,)? }) => {
@@ -97,15 +98,15 @@ pub fn zeroed<T: Default + Clone>(n: usize) -> Vec<T> {
     vec![T::default(); n]
 }
 
-/// Nim's `$` / `addFloat` on a `float` (std/formatfloat, dragonbox): the
-/// shortest round-trip digits, fixed for a decimal point in -6..=17, else
-/// `d.ddde+X`; always a `.0` on an integral value.
+/// A `f64` as the reference and results files print it: the shortest
+/// round-trip digits, fixed for a decimal point in -6..=17, else `d.ddde+X`;
+/// always a `.0` on an integral value.
 pub fn nim_float_str(v: f64) -> String {
     nim_float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -6, 17)
 }
 
-/// Nim's `$` on a `float32` (schubfach): as `nim_float_str` with a fixed
-/// window of -4..=9.
+/// A `f32` as the reference and results files print it: as `nim_float_str`
+/// with a fixed window of -4..=9.
 pub fn nim_float32_str(v: f32) -> String {
     nim_float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -4, 9)
 }

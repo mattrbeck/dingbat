@@ -1,15 +1,15 @@
-//! The Game Boy / Game Boy Color core: port of `src/dingbat/gb/`.
+//! The Game Boy / Game Boy Color core.
 //!
-//! gb.nim `include`s every file below into one namespace; the glob re-exports
-//! keep that, so any proc is reachable by its bare name from any file here.
-//! gb.nim itself is split in three: `knobs` (its compile-time constants),
-//! `types` (its type section) and `gb` (its procs).
+//! The files below share one namespace: through the glob re-exports any
+//! function is reachable by its bare name from any file here. `knobs` holds
+//! the compile-time constants, `types` the types and `gb` the machine's own
+//! functions.
 
 // CycleCount is u32 on wasm32, so a cast that is a no-op here is not there.
 #![allow(clippy::unnecessary_cast)]
 // The indexed loops in the renderers and mixers were tuned by measurement.
 #![allow(clippy::needless_range_loop)]
-// The module that holds the core's own procs keeps the core's name.
+// The module that holds the core's own functions keeps the core's name.
 #![allow(clippy::module_inception)]
 // A knob chain keeps one arm per setting, even where two settings act alike.
 #![allow(clippy::if_same_then_else)]

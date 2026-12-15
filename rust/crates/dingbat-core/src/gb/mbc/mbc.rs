@@ -140,8 +140,7 @@ impl Mbc {
     }
 }
 
-/// Nim's `changeFileExt` (std/os): replaces the extension after the last dot of
-/// the last path component; a leading dot is not an extension.
+/// Replaces the extension after the last dot of the last path component; a leading dot is not an extension.
 pub fn change_file_ext(filename: &str, ext: &str) -> String {
     let b = filename.as_bytes();
     let is_sep = |c: u8| c == b'/' || (cfg!(windows) && c == b'\\');

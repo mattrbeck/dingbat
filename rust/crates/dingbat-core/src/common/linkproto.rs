@@ -1,9 +1,8 @@
-//! Port of `src/dingbat/common/linkproto.nim`: the network link's wire
-//! protocol. Length-prefixed little-endian frames (`u32le payload_length`,
-//! then the payload; the first payload byte is the message type). Field
-//! layout and the clock discipline (each side never more than LEAD cycles past
-//! the newest peer clock; latency slows emulation, never desyncs it) are in
-//! docs/dev/multiplayer.md; keep the two in sync.
+//! The network link's wire protocol. Length-prefixed little-endian frames
+//! (`u32le payload_length`, then the payload; the first payload byte is the
+//! message type). Field layout and the clock discipline (each side never more
+//! than LEAD cycles past the newest peer clock; latency slows emulation, never
+//! desyncs it) are in docs/dev/multiplayer.md; keep the two in sync.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkProtoError {

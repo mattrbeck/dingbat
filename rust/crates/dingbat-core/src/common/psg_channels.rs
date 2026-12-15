@@ -1,11 +1,9 @@
-//! Port of `src/dingbat/common/psg_channels.nim`: the PSG's four channels,
-//! which the Nim `include`s into both cores after each defines its hooks.
+//! The PSG's four channels, shared by both cores.
 //!
-//! The hooks are the `PsgHost` trait (one method per Nim template, same
-//! names); `when PSG_AGB` is `if H::PSG_AGB`. A proc that took a channel AND
-//! the host takes the host first and reaches the channel through it each
-//! time: `which: PsgChSel` where one proc serves several channels, nothing
-//! where it serves one. `h.apu` is `h.psg_apu()` (`PsgApu`).
+//! Each core supplies its hooks as the `PsgHost` trait. A function on a
+//! channel takes the host first and reaches the channel through it each
+//! time: `which: PsgChSel` where one function serves several channels,
+//! nothing where it serves one. The core's APU is `h.psg_apu()` (`PsgApu`).
 //!
 //! `H::PSG_AGB` gates where the GBA runs its own model: the sweep unit's checks
 //! (the AGB SP measured them to differ in GBA mode from the GB's, and from the
@@ -17,7 +15,7 @@
 use crate::common::psg::*;
 use crate::common::scheduler::CycleCount;
 
-/// Which channel a proc that serves several works on (Nim passed the object).
+/// Which channel a function that serves several works on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PsgChSel {
     Ch1,
@@ -27,7 +25,7 @@ pub enum PsgChSel {
 }
 pub use PsgChSel::*;
 
-/// The core's APU object as psg_channels.nim reads it (`h.apu`).
+/// The core's APU object (`h.psg_apu()`).
 pub trait PsgApu {
     fn psg_ch1(&mut self) -> &mut PsgSweepSquare;
     fn psg_ch2(&mut self) -> &mut PsgSquare;
@@ -70,7 +68,7 @@ pub trait PsgApu {
     }
 }
 
-/// The hooks a core defines before including psg_channels.nim.
+/// The hooks each core defines.
 pub trait PsgHost {
     const PSG_AGB: bool;
     type Apu: PsgApu;
@@ -90,7 +88,7 @@ pub trait PsgHost {
     fn psg_fs_next_edge_in(&mut self) -> isize;
     fn psg_fs_next_stage(&mut self) -> isize;
 
-    // GB only (used under `when not PSG_AGB`).
+    // GB only (used when `!PSG_AGB`).
     fn psg_env_late(&mut self) -> bool {
         unreachable!()
     }
@@ -107,7 +105,7 @@ pub trait PsgHost {
         unreachable!()
     }
 
-    // GBA only (used under `when PSG_AGB`).
+    // GBA only (used when `PSG_AGB`).
     fn ch1_s0_kill_at(&mut self, _t: CycleCount, _slow: bool, _anchor: u8, _after: u8) -> CycleCount {
         unreachable!()
     }
@@ -1871,7 +1869,7 @@ pub fn psg_env_step7<A: PsgApu>(apu: &mut A) {
 }
 
 // The APU is `h.psg_apu()`: the GBA runs its first step once the APU is in
-// place (Nim's runs inside new_apu).
+// place.
 /// One 512 Hz step: length on the even steps, sweep on 2 and 6, envelopes on
 /// 7. Every channel must be current first: length_step clears `enabled` and
 /// sweep_step rewrites channel 1's frequency. Each host's driver handles its

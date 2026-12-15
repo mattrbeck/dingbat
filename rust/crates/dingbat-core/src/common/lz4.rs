@@ -1,5 +1,4 @@
-//! LZ4 block format, compressor and decompressor. Port of
-//! `src/dingbat/common/lz4.nim`.
+//! LZ4 block format, compressor and decompressor.
 //!
 //! The LZ4 spec's block format (lz4.org): no frame header, no checksum. A
 //! sequence is token = (literal_len << 4) | match_len_code, each 15 meaning
@@ -174,7 +173,7 @@ pub enum Lz4Error {
 }
 
 impl Lz4Error {
-    /// The message the Nim `ValueError` carried.
+    /// The error's message.
     pub fn message(self) -> &'static str {
         match self {
             Lz4Error::LiteralPastEnd => "lz4: literal run past end of block",

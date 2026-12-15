@@ -1,7 +1,6 @@
-//! Port of `src/dingbat/common/linksync.nim`: the fingerprint two link peers
-//! compare to know their copies of both games are still the same
-//! (gba/rollback.rs, gb/rollback.rs), and the id of the emulation core a
-//! build runs (sent in the rollback HELLO).
+//! The fingerprint two link peers compare to know their copies of both games
+//! are still the same (gba/rollback.rs, gb/rollback.rs), and the id of the
+//! emulation core a build runs (sent in the rollback HELLO).
 //!
 //! The fingerprint is over the portable state image (state_bytes), not the
 //! in-process snapshot (which pads the scheduler's counters to the host's
@@ -18,9 +17,8 @@ fn fmix(h: u64) -> u64 {
     k ^ (k >> 33)
 }
 
-/// A 64-bit fingerprint of `data`, chained through `seed` (one call per core;
-/// Nim's default seed is 0). Not cryptographic: it only has to tell two
-/// simulations apart.
+/// A 64-bit fingerprint of `data`, chained through `seed` (one call per core).
+/// Not cryptographic: it only has to tell two simulations apart.
 pub fn sync_hash(data: &[u8], seed: u64) -> u64 {
     const K1: u64 = 0x87C37B91114253D5u64;
     const K2: u64 = 0x4CF5AD432745937Fu64;
@@ -36,7 +34,7 @@ pub fn sync_hash(data: &[u8], seed: u64) -> u64 {
     fmix(h)
 }
 
-// The compile-time procs below use wrapping_mul and index loops:
+// The compile-time functions below use wrapping_mul and index loops:
 // const evaluation always checks overflow and cannot slice.
 const fn fnv64(s: &[u8], a: usize, b: usize) -> u64 {
     let mut result = 0xCBF29CE484222325u64;
@@ -48,7 +46,7 @@ const fn fnv64(s: &[u8], a: usize, b: usize) -> u64 {
     result
 }
 
-/// Nim `strip()`: the bounds of `s` without leading/trailing whitespace.
+/// The bounds of `s` without leading/trailing ASCII whitespace.
 const fn strip(s: &[u8]) -> (usize, usize) {
     const fn ws(c: u8) -> bool {
         matches!(c, b' ' | b'\t' | 0x0B | b'\r' | b'\n' | 0x0C)
@@ -101,8 +99,7 @@ const CORE_ID_OVERRIDE: &str = match option_env!("DINGBAT_CORE_ID") {
 /// The git trees of the emulation core (dingbat-core's gba/, gb/, common/)
 /// this build was made from, as one 64-bit id: equal on two builds of the same core whatever
 /// else changed between them. 0 when git can't say (no checkout). The
-/// environment variable DINGBAT_CORE_ID=<text> at build time overrides it
-/// (Nim -d:CORE_ID_OVERRIDE).
+/// environment variable DINGBAT_CORE_ID=<text> at build time overrides it.
 pub const CORE_ID: u64 = {
     let mut id = 0u64;
     if !CORE_ID_OVERRIDE.is_empty() {
@@ -144,7 +141,6 @@ pub const BUILD_TIME: u32 = {
     v
 };
 
-/// Nim's `tuple[mode: uint8; hash: uint32]`.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct BiosIdentity {
     pub mode: u8,
@@ -154,7 +150,7 @@ pub struct BiosIdentity {
 /// The GBA BIOS a link session's cores run, as the HELLO says it: mode (0
 /// HLE, 1 the real BIOS, 2 HLE after it) and the image's FNV-1a (0: none,
 /// and then HLE, as the cores fall back to it).
-/// `Err` where Nim's readFile raises (a file that exists but cannot be read).
+/// `Err` for a file that exists but cannot be read.
 pub fn bios_identity(path: &str, mode: isize) -> std::io::Result<BiosIdentity> {
     if path.is_empty() || !std::path::Path::new(path).is_file() {
         return Ok(BiosIdentity { mode: 0u8, hash: 0u32 });
@@ -178,7 +174,7 @@ mod tests {
 
     #[test]
     fn matches_nim() {
-        // Values printed by the Nim build.
+        // Pinned values.
         let v: Vec<u8> = (0u8..20).collect();
         assert_eq!(sync_hash(b"", 0), 0);
         assert_eq!(sync_hash(b"abc", 7), 9680826023821856620);

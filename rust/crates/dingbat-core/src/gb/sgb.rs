@@ -1,6 +1,6 @@
-//! Port of `src/dingbat/gb/sgb.nim`: Super Game Boy command-packet receiver,
-//! screen colorization, border. Active only when `gb.sgb.is_some()`.
-//! Pan Docs, "SGB Functions"; the evidence for each rule is in docs/dev/sgb.md.
+//! Super Game Boy command-packet receiver, screen colorization, border. Active
+//! only when `gb.sgb.is_some()`. Pan Docs, "SGB Functions"; the evidence for
+//! each rule is in docs/dev/sgb.md.
 
 use super::*;
 
@@ -319,7 +319,6 @@ impl Gb {
     pub fn sgb_vram_transfer(&mut self, cmd: u8, arg: u8) {
         let mut buf = [0u8; 4096];
         self.sgb_read_transfer(&mut buf);
-        // Nim binds `s` before the read; the read does not touch gb.sgb.
         let s = self.sgb.as_mut().unwrap();
         match cmd {
             0x0B => {

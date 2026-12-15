@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gb/printer.nim`: the Game Boy Printer, a
-//! `GbSerialDriver` (serial.rs). Pan Docs, "Gameboy Printer".
+//! The Game Boy Printer, a `GbSerialDriver` (serial.rs). Pan Docs, "Gameboy
+//! Printer".
 //!
 //! Every solo GB session keeps one plugged in: the opening INIT completes in
 //! ~8 ms, before any prompt could ask (Game Boy Camera Gold errors out
@@ -341,7 +341,7 @@ impl GbPrinter {
 
     // ---- runahead snapshot ----------------------------------------------------
 
-    /// Field-wise copy for run-ahead snapshots (`log` is not copied, as in Nim).
+    /// Field-wise copy for run-ahead snapshots (`log` is not copied).
     pub fn copy_into(&self, dst: &mut GbPrinter) {
         dst.state = self.state;
         dst.cmd = self.cmd;

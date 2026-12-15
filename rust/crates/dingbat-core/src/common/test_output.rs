@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/common/test_output.nim`.
+//! What a test ROM reports, captured for the harnesses.
 
 #[derive(Clone, Debug)]
 pub struct TestOutput {

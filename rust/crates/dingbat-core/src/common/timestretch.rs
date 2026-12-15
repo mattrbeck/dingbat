@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/common/timestretch.nim`: WSOLA 2:1 time compression
-//! for pitch-preserving fast-forward.
+//! WSOLA 2:1 time compression for pitch-preserving fast-forward.
 //!
 //! Both APUs pace emulation off the output sample count, so at 2x they must
 //! emit exactly half as many frames. That holds by construction: the analysis
@@ -66,8 +65,7 @@ impl TimeStretch {
     pub fn new() -> Self {
         let mut result = TimeStretch::default();
         for n in 0..FRAME {
-            // Nim: `0.5'f32 - 0.5'f32 * cos(2.0'f32 * PI * float32(n) / float32(FRAME))`
-            // is float64 throughout (PI is float64), stored as float32.
+            // The Hann window in f64 from f32-rounded operands, stored as f32.
             result.win[n as usize] = (0.5f32 as f64
                 - 0.5f32 as f64
                     * (2.0f32 as f64 * core::f64::consts::PI * (n as f32) as f64 / (FRAME as f32) as f64).cos())

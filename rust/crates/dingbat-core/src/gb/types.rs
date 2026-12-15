@@ -1,4 +1,4 @@
-//! gb.nim's type section: every GB type, and the machine `Gb` (Nim `GB`).
+//! Every GB type, and the machine `Gb`.
 
 use super::*;
 
@@ -134,7 +134,7 @@ pub struct GbQuirks {
     pub unusable_region: GbUnusableRegion,
 }
 
-/// Nim `Mbc` and its subtypes: the base fields, then the subtype's own in `kind`.
+/// A cartridge: the base fields, then the mapper's own in `kind`.
 #[derive(Clone, Default)]
 pub struct Mbc {
     pub rom_identity: u32,
@@ -160,7 +160,7 @@ pub enum MbcKind {
     Mbc2(Mbc2),
     Mbc3(Mbc3),
     Mbc5(Mbc5),
-    /// Defined in mbc.rs (Nim mbc/mbc.nim: `Mbc5Rumble = ref object of Mbc5`).
+    /// Defined in mbc.rs (an Mbc5 with a rumble motor).
     Mbc5Rumble(Mbc5Rumble),
     Mbc7(Mbc7),
     Huc1(Huc1),
@@ -435,21 +435,20 @@ pub struct GbInterrupts {
 
 // ---- Serial ----
 
-/// Nim `GbSerialDriver = ref object of RootObj`: whatever is plugged into the
-/// link port. The base instance is the no-cable default.
+/// Whatever is plugged into the link port. The base instance is the no-cable default.
 #[derive(Clone, Default)]
 pub struct GbSerialDriver {
     pub kind: GbSerialDriverKind,
 }
 
-// `Base` is the Nim base type (no cable). Methods dispatch in serial.rs.
+// `Base` is no cable. Methods dispatch in serial.rs.
 #[derive(Clone, Default)]
 pub enum GbSerialDriverKind {
     #[default]
     Base,
-    /// printer.nim `GbPrinterDriver` (printer.rs).
+    /// The Game Boy Printer (printer.rs).
     Printer(GbPrinterDriver),
-    /// link.nim `LockstepGbSerialDriver` (link.rs; ownership rule at its top).
+    /// The lockstep link (link.rs; ownership rule at its top).
     Lockstep(LockstepGbSerialDriver),
 }
 
@@ -676,9 +675,8 @@ pub struct GbPpu {
     pub stat_if_m0: bool,
     pub stat_if_m0_rise: bool,
     pub dots_since_frame: i32,
-    // Nim's `sgb_pal` / `sgb_attr` are raw pointers into `gb.sgb.pal` /
-    // `gb.sgb.attr`. Here they are flags, true where Nim's pointer is non-nil;
-    // read the tables through `gb.sgb`.
+    // Whether `gb.sgb.pal` / `gb.sgb.attr` apply; read the tables through
+    // `gb.sgb`.
     pub sgb_pal: bool,
     pub sgb_attr: bool,
     pub framebuffer: Vec<u16>,
@@ -1024,13 +1022,11 @@ impl Default for GbMemory {
 
 // ---- The machine ----
 
-/// The machine. `fifo_ppu` (a second name for `ppu` in Nim) does not exist:
-/// write `gb.ppu`.
+/// The machine.
 #[derive(Clone, Default)]
 pub struct Gb {
     /// Called with the PC and the opcode there before each fetch when the
-    /// `trace_hook` feature is on (gbfuzz, the lockstep tracer). Was a global
-    /// in Nim, under -d:gbfuzz_trace.
+    /// `trace_hook` feature is on (gbfuzz, the lockstep tracer).
     pub trace_hook: Option<fn(&mut Gb, u16, u8)>,
     pub wl_mark: CycleCount,
     pub bootrom_path: String,
@@ -1095,10 +1091,9 @@ pub struct Gb {
     pub lyc_stop_saved: i32,
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
-    // the front ends' ReplayMute (online_link.nim mute_replays wraps
-    // scheduler.dispatch, which holds no closure here): while set, an APU
-    // sample leaves the audio queue alone. Set only by a rollback session
-    // with `mute_replays` (gb/rollback.rs), for its replays. Not saved.
+    // While set, an APU sample leaves the audio queue alone. Set only by a
+    // rollback session with `mute_replays` (gb/rollback.rs), for its replays.
+    // Not saved.
     pub replay_mute: bool,
 }
 
@@ -1109,7 +1104,6 @@ impl SchedHost for Gb {
     }
     #[inline]
     fn sched_dispatch(&mut self, kind: EventType) {
-        // online_link.nim mute_replays' dispatch wrapper.
         if kind == EventType::ApuSample && self.replay_mute {
             let owned = self.apu.owns_audio;
             self.apu.owns_audio = false;

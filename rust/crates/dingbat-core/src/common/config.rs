@@ -1,15 +1,13 @@
-//! Port of `src/dingbat/common/config.nim`: the desktop's settings file
-//! (`~/.config/dingbat/dingbat.yml`), read, and written back merged with
-//! whatever another dingbat window saved meanwhile.
+//! The desktop's settings file (`~/.config/dingbat/dingbat.yml`), read, and
+//! written back merged with whatever another dingbat window saved meanwhile.
 //!
 //! There is no yaml crate in the core: `load_to_json` at the bottom is a
 //! hand-written reader for the YAML a settings file uses (block and flow
 //! collections, plain / single- / double-quoted scalars with line folding,
-//! comments, `---` / `...` documents), typing plain scalars exactly as
-//! NimYAML's `guessType` does. Anchors, aliases, tags, block scalars (`|`,
-//! `>`), `?` keys and `%` directives are not read: a file using them counts
-//! as unreadable (moved aside, as a file NimYAML rejects is). dingbat never
-//! writes any of them.
+//! comments, `---` / `...` documents), typing plain scalars with
+//! `guess_type`. Anchors, aliases, tags, block scalars (`|`, `>`), `?` keys
+//! and `%` directives are not read: a file using them counts as unreadable
+//! (moved aside). dingbat never writes any of them.
 
 use super::atomicfile::write_file_atomic;
 use super::input::*;
@@ -259,7 +257,7 @@ impl DsInput {
     }
 }
 
-/// Nim's `nimIdentNormalize`, which `parseEnum` compares with: the first
+/// The style-insensitive form enum names are compared in: the first
 /// character as is, the rest lowercased with `_` dropped.
 pub fn nim_ident_normalize(s: &str) -> String {
     let mut result = String::new();
@@ -275,7 +273,7 @@ pub fn nim_ident_normalize(s: &str) -> String {
     result
 }
 
-/// A DS-only input name, style-insensitively as Nim's parseEnum reads it.
+/// A DS-only input name, read style-insensitively (`nim_ident_normalize`).
 impl std::str::FromStr for DsInput {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
@@ -408,7 +406,7 @@ pub static CONFIG_FILE: LazyLock<String> = LazyLock::new(|| {
     }
 });
 
-/// Nim's `expandTilde`: a leading `~` or `~/` becomes the home directory.
+/// A leading `~` or `~/` becomes the home directory.
 pub fn expand_tilde(path: &str) -> String {
     let b = path.as_bytes();
     if b.is_empty() || b[0] != b'~' {
@@ -504,7 +502,7 @@ impl VideoFilter {
     }
 }
 
-/// A filter name, style-insensitively as Nim's parseEnum reads it.
+/// A filter name, read style-insensitively (`nim_ident_normalize`).
 impl std::str::FromStr for VideoFilter {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
@@ -651,7 +649,7 @@ pub struct BootSettings {
     pub note: String,      // why the GBA does not boot as configured; "" when it does
 }
 
-/// Nim's `fileExists`: there is something at `path` and it is not a directory.
+/// There is something at `path` and it is not a directory.
 pub fn file_exists(path: &str) -> bool {
     std::fs::metadata(path).map(|m| !m.is_dir()).unwrap_or(false)
 }
@@ -1209,10 +1207,10 @@ impl Config {
 }
 
 // ---------------------------------------------------------------------------
-// ---- YAML: NimYAML's `loadToJson` (yaml/tojson.nim), for the subset above ----
+// ---- YAML to JSON, for the subset above ----
 
-/// std/json's JsonNode, as yaml/tojson builds it. JObject keeps insertion
-/// order and a repeated key replaces the value in place (an OrderedTable).
+/// A JSON value, as the YAML reader builds it. JObject keeps insertion order
+/// and a repeated key replaces the value in place.
 #[derive(Clone, Debug, PartialEq)]
 pub enum JsonNode {
     JNull,
@@ -1232,7 +1230,7 @@ impl JsonNode {
             _ => false,
         }
     }
-    /// `j[key]`; callers check `has_key` first, as the Nim does.
+    /// `j[key]`; callers check `has_key` first.
     pub fn idx(&self, key: &str) -> &JsonNode {
         match self {
             JObject(f) => &f.iter().find(|(k, _)| k == key).expect("key not in JObject").1,
@@ -1325,7 +1323,7 @@ nim_enum! {
     }
 }
 
-/// One step of NimYAML's `advanceTypeHint`: Some(next state), or None for
+/// One step of the plain-scalar type guess: Some(next state), or None for
 /// "return TypeHint::Unknown".
 fn advance_type_hint(ch: u8, s: YamlTypeHintState) -> Option<YamlTypeHintState> {
     use YamlTypeHintState as Y;
@@ -1511,7 +1509,7 @@ fn advance_type_hint(ch: u8, s: YamlTypeHintState) -> Option<YamlTypeHintState> 
     Some(next)
 }
 
-/// NimYAML's `guessType`.
+/// The type a plain scalar reads as.
 pub fn guess_type(scalar: &[u8]) -> TypeHint {
     use YamlTypeHintState as Y;
     let mut type_hint_state = Y::Initial;
@@ -1536,9 +1534,9 @@ pub fn guess_type(scalar: &[u8]) -> TypeHint {
     }
 }
 
-/// Nim's `parseFloat` on what `guessType` calls a float: the scan of
-/// `nimParseBiggestFloat` decides whether the whole text is taken (else
-/// ValueError); the value is Rust's parse of the digits.
+/// A float, on what `guess_type` calls one: the scan decides whether the
+/// whole text is taken (else an error); the value is Rust's parse of the
+/// digits.
 fn nim_parse_float(s: &[u8]) -> Result<f64, String> {
     let mut i = 0;
     let mut kdigits = 0;
@@ -1597,7 +1595,7 @@ fn nim_parse_float(s: &[u8]) -> Result<f64, String> {
     Ok(clean.parse::<f64>().unwrap_or(0.0))
 }
 
-/// yaml/tojson's `jsonFromScalar` for the two tags the subset has: `?`
+/// A scalar's JSON value, for the two tags the subset has: `?`
 /// (plain) and `!` (quoted, always a string).
 fn json_from_scalar(content: Vec<u8>, plain: bool) -> Result<JsonNode, String> {
     let mapped_type = if plain { guess_type(&content) } else { TypeHint::Unknown };
@@ -1686,7 +1684,7 @@ impl<'a> YamlReader<'a> {
     }
     /// From a line start: past blank and comment lines to the next line with
     /// content; i stays at that line's start. Its indent is the leading
-    /// spaces (tabs after them separate, as NimYAML reads them).
+    /// spaces (tabs after them separate).
     fn next_content_line(&mut self) -> Option<isize> {
         loop {
             if self.eof() {
@@ -2317,7 +2315,7 @@ impl<'a> YamlReader<'a> {
     }
 }
 
-/// yaml/tojson's `loadToJson`: one JsonNode per document.
+/// One JsonNode per YAML document.
 pub fn load_to_json(text: &str) -> Result<Vec<JsonNode>, String> {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     if text.contains('\0') {

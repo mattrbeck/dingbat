@@ -1,13 +1,11 @@
-//! Port of `src/dingbat/gb/rollback.nim`: input-rollback netplay (GGPO-style)
-//! over the local 2-core GB link, like gba/rollback.rs. Both peers run both
-//! cores; only inputs cross the network. The transport calls
-//! `tick_session(local_bits)` per frame and ships the result, and
-//! `feed_remote(frame, bits)` as peer inputs arrive. Needs identical build,
-//! ROM and save on both sides.
+//! Input-rollback netplay (GGPO-style) over the local 2-core GB link, like
+//! gba/rollback.rs. Both peers run both cores; only inputs cross the network.
+//! The transport calls `tick_session(local_bits)` per frame and ships the
+//! result, and `feed_remote(frame, bits)` as peer inputs arrive. Needs
+//! identical build, ROM and save on both sides.
 //!
 //! The session owns its link (and so both machines, gb/link.rs rule).
-//! Procs that restore a checkpoint return `Result` where Nim's
-//! apply_state_payload raises.
+//! Functions that restore a checkpoint return `Result`.
 
 use super::*;
 use crate::common::linksync::*;
@@ -60,8 +58,8 @@ pub struct GbRollbackSession {
     pub sync_every: isize,         // fingerprint every this many frames (0 = never)
     sync_next: isize,              // the next frame whose state-before is fingerprinted
     pub sync_out: Vec<(isize, u64)>, // final fingerprints, oldest first (the transport ships them)
-    // the front end's ReplayMute cursor (online_link.nim): while set,
-    // the local core's replays go unheard (its `replay_mute`). Default off.
+    // While set, the local core's replays go unheard (its `replay_mute`).
+    // Default off.
     pub mute_replays: bool,
 }
 
@@ -72,7 +70,7 @@ fn bit(v: u16, i: isize) -> bool {
 
 /// `link` must be a fresh 2-core GbLink at frame 0 (both cores post_init from
 /// the two players' ROM+save). `local` is which core this peer's buttons
-/// drive. `max_ahead` bounds prediction depth (Nim default 12; `sync_every`
+/// drive. `max_ahead` bounds prediction depth (default 12; `sync_every`
 /// 120).
 pub fn new_gb_rollback_session(link: GbLink, local: isize, max_ahead: isize, sync_every: isize) -> GbRollbackSession {
     assert!(local == 0 || local == 1, "local player must be 0 or 1");
@@ -279,7 +277,6 @@ impl GbRollbackSession {
             self.rollbacks += 1;
             self.load_ckpt(base + 1)?;
             self.replaying = true;
-            // online_link.nim's dispatch wrapper reads `replaying`.
             if self.mute_replays {
                 self.link.cores[self.local as usize].replay_mute = true;
             }

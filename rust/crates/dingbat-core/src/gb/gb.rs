@@ -1,4 +1,4 @@
-//! gb.nim's procs and const tables.
+//! The GB machine's top-level functions and const tables.
 
 use super::*;
 
@@ -6,7 +6,7 @@ use crate::common::cheats::{CheatEngine, CheatPlatform, MemHooks};
 
 // ==================== FETCHER ORDER ====================
 
-/// Nim `array[-5 .. 23, FetchStage]`: index with `(step + 5) as usize`.
+/// Fetch steps -5..=23: index with `(step + 5) as usize`.
 pub const FETCHER_ORDER: [FetchStage; 29] = [
     FetchStage::Sleep,
     FetchStage::Sleep,
@@ -246,7 +246,7 @@ impl GbCpu {
             self.af &= !0x0080u16;
         }
     }
-    /// Nim `fn` (a Rust keyword).
+    /// The N flag (`fn` is a Rust keyword).
     #[inline]
     pub fn fn_(&self) -> bool {
         (self.af & 0x0040u16) != 0
@@ -320,7 +320,7 @@ pub const RTC_SECOND_CYCLES: isize = 4194304;
 pub const MINUTES_PER_DAY: isize = 60 * 24;
 
 /// Deterministic-RTC override for netplay: >= 0 freezes the clock at that
-/// unix second; -1 = real, free-running clock. Process-wide, as in Nim.
+/// unix second; -1 = real, free-running clock. Process-wide.
 pub static GB_RTC_NOW_OVERRIDE: crate::common::host::SharedI64 = crate::common::host::SharedI64::new(-1);
 
 pub fn enable_deterministic_gb_rtc(epoch: i64) {
@@ -751,9 +751,8 @@ impl Mbc {
     }
 }
 
-/// Nim's `utc(fromUnix(t))` from std/times, cut down to the fields
-/// tama5_seed_clock reads. `weekday` is Nim's `ord(WeekDay)` (Monday = 0),
-/// `month` is `ord(Month)` (January = 1).
+/// The UTC calendar fields of a unix time that tama5_seed_clock reads.
+/// `weekday`: Monday = 0; `month`: January = 1.
 #[derive(Clone, Copy, Default)]
 pub struct UtcTime {
     pub second: isize,
@@ -768,7 +767,7 @@ pub struct UtcTime {
 pub fn utc_from_unix(t: i64) -> UtcTime {
     let days = t.div_euclid(86400);
     let secs = t.rem_euclid(86400);
-    // 1970-01-01 was a Thursday (Nim ord 3)
+    // 1970-01-01 was a Thursday (3)
     let weekday = (days + 3).rem_euclid(7);
     // days -> civil date, proleptic Gregorian
     let z = days + 719468;
@@ -954,7 +953,7 @@ impl Mbc {
             } else if matches!(self.kind, MbcKind::Mbc6(_)) {
                 data.extend_from_slice(&self.mbc6_footer());
             }
-            // Never a half-written file: see gba storage.nim write_save.
+            // Never a half-written file: see gba/storage.rs write_save.
             match crate::common::atomicfile::write_save_file(&self.sav_path, &data, true) {
                 Ok(()) => {
                     self.ram_dirty = false;
@@ -1002,18 +1001,17 @@ impl Gb {
         if self.cgb_enabled { CGB_LCDC_MIXER_LATENCY as i32 } else { 0i32 }
     }
 
-    // ==================== MACHINE GLUE (gb.nim, between and after the includes) ====================
+    // ==================== MACHINE GLUE ====================
 
     #[inline]
     pub fn gb_sync_cgb_native(&mut self) {
-        // Nim's `gb.memory != nil` is always true here; a machine before
-        // post_init has the default memory, whose empty boot ROM gives the nil answer.
+        // A machine before post_init has the default memory, whose empty boot
+        // ROM reads as no boot ROM.
         self.cgb_native = self.cgb_enabled && (self.cgb_flag != CgbFlag::None || !self.memory.bootrom.is_empty());
         // The boot ROM copies a bit-7 header byte to KEY0; bit 3 wins over bit 2.
         self.cgb_ext_io = self.cgb_native || (self.cgb_enabled && (self.cartridge.rom[0x0143] & 0x88u8) == 0x88u8);
     }
 
-    /// Nim template `fifo_sync`.
     #[inline(always)]
     pub fn fifo_sync(&mut self) {
         if self.ppu.lazy_end != 0 {
@@ -1024,7 +1022,7 @@ impl Gb {
 
 knob!(GB_IDLE_SKIP: isize = 1);
 
-/// Nim `set[EventType]`: bit = ordinal.
+/// A set of event types: bit = ordinal.
 pub const GB_APU_EVENTS: u64 = (1u64 << (EventType::ApuFrameSeq as u64))
     | (1u64 << (EventType::ApuSample as u64))
     | (1u64 << (EventType::ApuChannel1 as u64))
@@ -1032,7 +1030,7 @@ pub const GB_APU_EVENTS: u64 = (1u64 << (EventType::ApuFrameSeq as u64))
     | (1u64 << (EventType::ApuChannel3 as u64))
     | (1u64 << (EventType::ApuChannel4 as u64));
 
-// The single-instruction test build (tests/singlestep_test.nim): the CPU's
+// The single-instruction test build (dingbat-tests singlestep_test): the CPU's
 // reads and writes go to a flat 64 KB test bus instead of the memory map.
 // The M-cycle is still ticked, so the driver can place each access in it.
 #[cfg(feature = "cpu_testbus")]
@@ -1044,8 +1042,7 @@ thread_local! {
 
 // ==================== HARDWARE REVISION ====================
 
-// Nim `const GB_UNUSABLE_ZERO = defined(gb_unusable_zero)`; a knob here,
-// so the control arm stays reachable (DINGBAT_GB_UNUSABLE_ZERO=1).
+// A knob, so the control arm stays reachable (DINGBAT_GB_UNUSABLE_ZERO=1).
 knob!(GB_UNUSABLE_ZERO: bool = false);
 
 pub fn gb_quirks_for(rev: GbRevision) -> GbQuirks {
@@ -1164,7 +1161,7 @@ pub fn new_gb_from_bytes(
     Ok(gb)
 }
 
-/// The part of Nim's `new_gb` after the cartridge is loaded, shared by
+/// The part of `new_gb` after the cartridge is loaded, shared by
 /// `new_gb` and `new_gb_from_bytes`. `cgb_bootrom`: a CGB-sized boot ROM will run.
 #[allow(clippy::too_many_arguments)]
 pub fn new_gb_from_cartridge(
@@ -1248,8 +1245,7 @@ impl Gb {
         self.cartridge.mbc_save();
     }
 
-    /// Nim's `gb_dispatch` returns a closure for the scheduler; this is its body
-    /// (`impl SchedHost for Gb` calls it).
+    /// The scheduler's event handler (`impl SchedHost for Gb` calls it).
     pub fn gb_dispatch(&mut self, kind: EventType) {
         if (GB_APU_EVENTS >> (kind as u64)) & 1 == 0 {
             self.wl_mark = self.scheduler.cycles;
@@ -1368,8 +1364,6 @@ impl Gb {
             }
             self.sgb_attach();
         }
-        // `gb.scheduler.dispatch = gb_dispatch(gb)` and `cartridge.gb_ref = gb`
-        // are gone: SchedHost calls gb_dispatch, and cart procs take the machine.
         if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
             if self.cartridge.mbc3_ref().has_rtc && !self.cartridge.rtc_halted() {
                 self.rtc_schedule_full();
@@ -1472,7 +1466,7 @@ impl Gb {
                 break; // the frame is closed below as any other
             }
         }
-        // Run on past anything the state format does not hold (see gb.nim): a VRAM
+        // Run on past anything the state format does not hold: a VRAM
         // DMA an FF55 write requested but the CPU has not granted;
         if self.gdma_req || self.hdma_start_req {
             self.tick();
@@ -1528,17 +1522,14 @@ impl Gb {
         }
     }
 
-    /// Nim `method run_until_frame` (an `Emu` override).
     pub fn run_until_frame(&mut self) {
         self.step_frame();
     }
 
-    /// Nim `method handle_input` on GB (an `Emu` override).
     pub fn handle_input(&mut self, inp: Input, pressed: bool) {
         self.handle_input_joypad(inp, pressed);
     }
 
-    /// Nim `method toggle_sync` on GB (an `Emu` override).
     // apu.rs's `toggle_sync(apu: &mut GbApu)` has the same name; called by
     // path here.
     pub fn toggle_sync(&mut self) {

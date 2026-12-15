@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/common/rom_exts.nim`: the file extensions each core's
-//! ROMs go by, for every frontend that picks a core by a file's name.
+//! The file extensions each core's ROMs go by, for every frontend that picks a
+//! core by a file's name.
 //!
 //! Not `.dmg`: on macOS that is a disk image, which would boot as a Game Boy
 //! cart full of noise.

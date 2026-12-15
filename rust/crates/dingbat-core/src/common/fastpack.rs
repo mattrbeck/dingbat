@@ -1,6 +1,5 @@
 //! In-memory packing for data that never leaves the process (the rewind
-//! ring's deltas, keyframes and thumbnails). Port of
-//! `src/dingbat/common/fastpack.nim`.
+//! ring's deltas, keyframes and thumbnails).
 //!
 //! The packed form is private to the process and its build: 4 bytes of
 //! raw length (little-endian), then the codec's bytes. Nothing written to
@@ -8,7 +7,7 @@
 
 use super::zippy::{BEST_SPEED, compress, dfZlib};
 
-// Zlib unless the host installs a codec: the Nim build's Apple branch is a
+// Zlib unless the host installs a codec: the Apple codec is a
 // C call, which the core forbids, so on macOS and iOS it comes in through
 // `set_codec` (crates/dingbat-applepack).
 

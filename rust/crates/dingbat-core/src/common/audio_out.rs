@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/common/audio_out.nim`.
+//! The process-wide audio output queue.
 //!
 //! The core owns no audio device: samples go into one process-wide queue
 //! and the front end drains it (`audio_take_*`) into whatever the platform
@@ -19,7 +19,7 @@ struct Queue {
     s16s: Vec<i16>,
 }
 
-// One queue for the process, as in Nim: the emulator thread fills it and the
+// One queue for the process: the emulator thread fills it and the
 // platform's audio thread drains it.
 static QUEUE: Mutex<Queue> =
     Mutex::new(Queue { format: SampleFormat::S16, freq: 0, open: false, f32s: Vec::new(), s16s: Vec::new() });
@@ -33,7 +33,7 @@ fn queue() -> MutexGuard<'static, Queue> {
 /// here, and the five calls go to it.
 pub trait AudioSink: Sync {
     /// False when no sound can be played (no device): the core then stops
-    /// owning audio, as Nim's `audio_open` returning false.
+    /// owning audio.
     fn open(&self, format: SampleFormat, freq: isize, play: bool) -> bool;
     fn put_s16(&self, data: &[i16]);
     fn put_f32(&self, data: &[f32]);

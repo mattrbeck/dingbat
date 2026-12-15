@@ -1,5 +1,4 @@
-//! Port of `src/dingbat/common/lcd_response.nim`: a per-pixel model of how a
-//! Game Boy panel settles. Derivation: docs/dev/lcd_response.md.
+//! A per-pixel model of how a Game Boy panel settles. Derivation: docs/dev/lcd_response.md.
 //!
 //! lut[state8 * 32 + target5] = (next_state8 << 8) | displayed8, with state8
 //! the settled code in 5.3 fixed point.
@@ -13,7 +12,6 @@ nim_enum! {
         Ags, // AGS-101 backlit TFT, close to no ghosting
     }
 }
-/// Nim's `$` on LcdPanel (the enum's string values).
 impl LcdPanel {
     /// The name a settings file uses for the panel.
     pub fn name(self) -> &'static str {
@@ -71,7 +69,7 @@ const SPECS: [PanelSpec; 5] = [
 const STATE_MAX: i32 = 248; // 31 * 8: the settled state of a full-scale code
 const CHUNK: isize = 32; // pixels apply() skips together when nothing moves
 
-/// Nim's `clamp` on floats: `if x < a: a elif x > b: b else: x`.
+/// `x` clamped to `a..=b`, the lower bound checked first.
 #[inline]
 fn clampf(x: f64, a: f64, b: f64) -> f64 {
     if x < a {
@@ -120,7 +118,7 @@ pub fn build_lut(p: LcdPanel, gamma: f64) -> Vec<u16> {
 
 impl LcdResponse {
     /// Select the panel (or LcdPanel::Off); a rebuild drops the cell state.
-    /// `display_gamma` 0 keeps the spec's 2.2 (Nim default 0.0). It is the
+    /// `display_gamma` 0 keeps the spec's 2.2. It is the
     /// code->photon exponent of whatever follows: the GBA colour-correction
     /// shader linearizes with lcdGamma 4.0, so under it the AGB table must be
     /// built at 4.0 (at 2.2 every settling code lands darker than computed).
@@ -237,7 +235,7 @@ impl LcdResponse {
 }
 
 /// The panel follows the machine (docs/dev/lcd_response.md, "Panel
-/// selection"). Nim default sgb = false.
+/// selection").
 pub fn resolve(on: bool, gba: bool, cgb: bool, sgb: bool) -> LcdPanel {
     if !on || sgb {
         LcdPanel::Off
@@ -259,7 +257,7 @@ pub fn parse_enabled(s: &str) -> bool {
     )
 }
 
-/// Drive a panel by name for harnesses. Nim default sgb = false.
+/// Drive a panel by name for harnesses.
 pub fn parse_panel(s: &str, gba: bool, cgb: bool, sgb: bool) -> LcdPanel {
     match s {
         "dmg" => LcdPanel::Dmg,

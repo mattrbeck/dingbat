@@ -1,8 +1,8 @@
-//! Port of `src/dingbat/common/psg.nim`: the four channels' state and the
-//! host-free state machines, shared by the GB and GBA cores. The GBA carries
-//! the CGB's sound hardware (GBATEK maps 0x4000060-0x4000081 onto NR10-NR52),
-//! so both run the same channels. The channel structs carry the union of both
-//! cores' fields; a field only one core uses says so.
+//! The four channels' state and the host-free state machines, shared by the GB
+//! and GBA cores. The GBA carries the CGB's sound hardware (GBATEK maps
+//! 0x4000060-0x4000081 onto NR10-NR52), so both run the same channels. The
+//! channel structs carry the union of both cores' fields; a field only one
+//! core uses says so.
 
 use crate::common::scheduler::CycleCount;
 use core::ops::{Deref, DerefMut};
@@ -47,7 +47,7 @@ knob!(SWEEP_TRIGGER_LEAD_T_CGB: isize = 8);
 /// Bytes in one wave RAM bank. The GB has one; the GBA two (SOUND3CNT_L).
 pub const PSG_WAVE_BANK: isize = 16;
 
-// Nim's `ref object of` inheritance: a `base` field plus Deref/DerefMut.
+// Inheritance: a `base` field plus Deref/DerefMut.
 macro_rules! psg_inherit {
     ($t:ty => $b:ty) => {
         impl Deref for $t {
