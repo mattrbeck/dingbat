@@ -7,6 +7,18 @@
 //! and `loopback_sio_driver_<name>(gba, ...)` the LoopbackSioDriver override.
 //! NullSioDriver overrides nothing. The `drv` and `serial` parameters are
 //! dropped (the driver has no fields).
+//!
+//! A driver models whatever is plugged into the link port, consulted only on
+//! SIO register access and transfer completion. `sio_start` (Start's rising
+//! edge) schedules completion (schedule_sio_completion -> EventType::Serial ->
+//! sio_complete) or, for an out-of-process peer, leaves busy set and calls
+//! finish_sio_transfer when it answers; doing nothing is a transfer that never
+//! ends. `sio_complete` fills the receive registers, then finish_sio_transfer.
+//! `sio_pin_state` gives SC/SD/SI/SO (RCNT bits 0-3), which games probe in
+//! general-purpose mode as a "cable present?" check; `sio_siocnt_status` the
+//! read-only SIOCNT bits, which read_siocnt masks to the mode. The base methods
+//! are the no-cable behaviour (mGBA suite SIO register tests). In-flight state
+//! lives in Serial; drivers are never serialized.
 
 use super::*;
 
@@ -34,6 +46,10 @@ impl Gba {
         let fast = bit(self.serial.siocnt, 1);
         let bits = if is_32bit { 32 } else { 8 };
         let cycles_per_bit = if fast { 8 } else { 64 };
+        // Start-up before the first shifted bit, pinned by the mGBA suite SIO
+        // timing tests (fitted on rows that stop a timer to read it). They end
+        // on a Halt wake, so they measure this plus the BIOS's Halt return, and
+        // pass under both the HLE and the real BIOS.
         const SIO_TRANSFER_OVERHEAD: isize = 7 - TIMER_STOP_DELAY;
         bits * cycles_per_bit + SIO_TRANSFER_OVERHEAD
     }
@@ -188,7 +204,7 @@ impl Gba {
                 }
                 // External clock: nothing drives it, the transfer never starts
             }
-            // no other unit: stays busy forever
+            // no other unit: stays busy forever (games time out via a timer)
             SioMode::Multi => {}
             SioMode::Uart | SioMode::GeneralPurpose | SioMode::JoyBus => {}
         }
@@ -303,6 +319,7 @@ impl Gba {
                 v = (v & 0x7FAFu16) | (status & 0x0050u16); // bits 4, 6 flags
             }
             SioMode::GeneralPurpose | SioMode::JoyBus => {
+                // GBATEK: "same manner as for Normal, Multiplay, or UART mode";
                 // uses normal-mode masking.
                 v = (v & 0x7F8Bu16) | (status & 0x0004u16);
             }
@@ -344,7 +361,9 @@ impl Gba {
 
         let start_rising = !bit(old_val, 7) && bit(self.serial.siocnt, 7);
         // A normal-mode transfer started on the external clock begins when SC is
-        // switched to internal with Start still set.
+        // switched to internal with Start still set: the AGB SP completes it one
+        // transfer after the switching write (payloads/sioclk.s). Coloris and Dial
+        // Hex link start-up do this (docs/dev/playtest-bugs.md §101).
         let clock_to_internal = (mode == SioMode::Normal8 || mode == SioMode::Normal32)
             && bit(old_val, 7)
             && bit(self.serial.siocnt, 7)
