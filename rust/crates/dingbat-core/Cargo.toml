@@ -11,22 +11,22 @@ path = "src/lib.rs"
 miniz_oxide = "0.8"
 
 # Plain fsync(2) for common/atomicfile.rs: std's sync_all is F_FULLFSYNC on
-# Apple platforms, many times slower than plain fsync.
+# Apple platforms, many times slower than fsync.
 [target.'cfg(all(unix, not(target_os = "emscripten")))'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 
 [features]
 # Harness-only capture hooks in the cores.
 test_harness = []
-# The per-instruction hook the lockstep tracers install. Off everywhere else:
-# it sits in the CPU loop.
+# The per-instruction hook the tracers install (dingbat-rs <core>trace
+# --insn). Off everywhere else: it sits in the CPU loop.
 trace_hook = []
 skip_nds = []
-# The SingleStepTests bus (cpu_testbus) and the GB dot counter.
+# The SingleStepTests bus (singlestep_test) and the GB dot counter
+# (gb_lcd_on_pacing_test, dingbat_gb_fps).
 cpu_testbus = []
 gb_dot_counter = []
-# Probe hooks and captures for dingbat-tests' biosdrv_probe, mp2k_probe and
-# mp2k_sweep.
+# Probe hooks and captures for biosdrv_probe, mp2k_probe and mp2k_sweep.
 biosdrvtrace = []
 mp2kwav = []
 # The per-transfer hook in gb/link.rs.

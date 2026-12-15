@@ -4,15 +4,15 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# Tools that drive a core: one binary each (src/bin/).
+# The programs tools/ runs that drive a core: one binary each (src/bin/).
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
 miniz_oxide = "0.8"
 
 [features]
-# dingbat_gb_fps's dot counter; build into its own --target-dir.
+# The GB dot counter (dingbat_gb_fps); build into its own --target-dir.
 gb_dot_counter = ["dingbat-core/gb_dot_counter"]
-# steptrace and the trace build of dingbat_driver.
+# The BIOS driver's trace hooks (steptrace, the trace build of dingbat_driver).
 biosdrvtrace = ["dingbat-core/biosdrvtrace"]
 
 [[bin]]

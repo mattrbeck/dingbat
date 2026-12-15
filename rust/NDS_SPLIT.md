@@ -1,5 +1,9 @@
 # DS core: work split
 
+> A record of the port from Nim, kept because code comments cite its rules
+> and sections. The Nim source it maps from is in git at c9e2911a. The
+> conventions as they stand are in [docs/dev/rust.md](../docs/dev/rust.md).
+
 Seven translators, run in parallel against the settled types
 (`nds/types.rs`), knobs (`nds/knobs.rs`), dispatch-table macros
 (`nds/lut.rs`) and conventions (PORT_NOTES.md, section "DS"). Line counts

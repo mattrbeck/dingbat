@@ -4,7 +4,7 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# The online link's signaling server (web/signaling/server.nim's protocol).
+# The online link's signaling server (the protocol in web/signaling/server.js).
 # One thread: tokio's current-thread runtime; sha1_smol for the WebSocket
 # accept key; serde_json for messages; socket2 for the listener's options.
 # Deployed builds use the `signaling` profile (rust/Cargo.toml): unwinding,

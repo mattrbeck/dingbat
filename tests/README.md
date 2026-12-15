@@ -3,29 +3,30 @@
 The test entry points and their gotchas. This file summarises; the sources it cites are
 the authority.
 
-It describes the Nim harness. Each binary has a Rust twin of the same name in
-`rust/crates/dingbat-tests`, run on the Rust core by `rust/tools/ci.sh` (`rust/PORTING.md`,
-"CI"); both must give the results committed here.
+The binaries are `rust/crates/dingbat-tests/src/bin/`'s, run as CI runs them by
+`rust/tools/ci.sh` ([docs/dev/rust.md](../docs/dev/rust.md), "CI").
 
-## Building: `-d:test_harness` is a link flag first
+## Building
 
-Every headless binary builds with `-d:test_harness`. Besides gating harness-only code
-(APU capture, `common/test_output.nim`, savestate hooks) it stops `nim.cfg` from
-appending the GUI's SDL 3/OpenGL link flags (`@if not test_harness:`). Without it a
-headless binary links on a dev Mac with Homebrew SDL 3 and fails on every CI runner.
+The crate builds the core with its `test_harness` feature: harness-only code (APU
+capture, `common/test_output.rs`, the save-state and timed-input hooks) that no
+shipped build has. From `rust/`:
 
 ```
-nimble test_build    # -> ./dingbat_test  ./dingbat_test_runner
-nimble bench_build   # -> ./dingbat_bench
+cargo build --release -p dingbat-tests --bins   # -> target/release/dingbat_test, dingbat_test_runner, dingbat_bench, ...
+cargo build --release -p dingbat-tests --features cpu_testbus --bin singlestep_test --target-dir target/testbus
 ```
 
-## `dingbat_test` — single-ROM harness (`tests/dingbat_test.nim`)
+`rust/tools/ci.sh build` builds every one as CI does (profile `suite`, into
+`rust/target/suite/`). Below, `dingbat_test` and the rest name those binaries.
+
+## `dingbat_test` — single-ROM harness (`src/bin/dingbat_test/`)
 
 ```
-./dingbat_test <rom> [rom2] --mode=<mode> [options]
+dingbat_test <rom> [rom2] --mode=<mode> [options]
 ```
 
-Modes (authority: the arg parsing at the bottom of `dingbat_test.nim`): `serial`,
+Modes (authority: the argument parsing in `dingbat_test/main.rs`): `serial`,
 `sram`, `mooneye`, `mgba`, `mgba-suite`, `jsmolka`, `fuzzarm`, `magen-green`,
 `magen-nored`, `gambatte`, `microtest`, `docboy`, `screenshot`, `stateroundtrip`, `rewindtest`,
 `linktest`, `normlinktest`, `norm32linktest`, `attachtest`, `netlink`, `speclink`,
@@ -92,7 +93,7 @@ failing run dumps the decoded screen to stderr. Always a fresh chip, no `.sav`.
 `--press` applies keys between frames, so every press lands at the same point of the
 frame. ROMs that measure when the joypad interrupt fires (tellinglys, DocBoy's
 `joypad/` and `stop_*` ROMs) need the key change at a chosen machine time. `--input`
-(GB only; `tests/gb_timed_input.nim`) does that:
+(GB only; `support/gb_timed_input.rs`) does that:
 
 ```
 --input=WHEN:KEY[+KEY]:ACTION[,WHEN:KEY[+KEY]:ACTION...]
@@ -129,17 +130,17 @@ M-cycle at single speed — the finest a program can observe a key change, since
 sees P1 and IF only through M-cycle bus reads and checks interrupts at M-cycle
 boundaries, and the core raises the joypad interrupt on the falling P10-P13 edge the
 moment the line changes (Pan Docs, "Joypad Input"; `joypad_update` in
-`src/dingbat/gb/joypad.nim`). In double speed a step is two M-cycles, which is also
+`gb/joypad.rs`). In double speed a step is two M-cycles, which is also
 DocBoy's resolution, so a DocBoy expectation never depends on the odd M-cycle.
 
-Mechanism, zero cost to shipping builds (every hook is `when defined(test_harness)`):
+Mechanism, zero cost to shipping builds (every hook is `#[cfg(feature = "test_harness")]`):
 the module books one scheduler event at a time, `etHandleInput` (an ordinal the GB core
-never books, so no save-state ordinal moves), in real time with `schedule_gb`. The
+never books, so no save-state ordinal moves), in real time. The
 scheduler carries it through the per-frame rebase and rescales it at a speed switch, and
 every fast path stops on it (the idle-loop and HALT skips, the speed-switch stall).
 `mem_tick_stopped` hands STOP's steps to the module; `cpu_exec_fetched` tests the
-fetched opcode against a set (`gb_harness_ops`) for `@HH`. `tests/gb_timed_input_test.nim`
-(`nimble test_gbtimedinput`) pins all of this on programs assembled in the test: the
+fetched opcode against a set (`GB_HARNESS_OPS`) for `@HH`. `gb_timed_input_test`
+pins all of this on programs assembled in the test: the
 P1/IF boundary at every dot of a 600-M-cycle window for press and release (and no IRQ
 on release), the step queue and ties, `@40` against the equivalent time, frame
 crossings, double speed, an idle poll loop against a busy one, HALT, and STOP.
@@ -163,22 +164,21 @@ on the falling edge only, as Pan Docs specifies.
 ### mGBA suite
 
 ```
-./dingbat_test /tmp/dingbat-test-roms/mgba-suite.gba --mode=mgba-suite --timeout=36000
+dingbat_test /tmp/dingbat-test-roms/mgba-suite.gba --mode=mgba-suite --timeout=36000
 ```
 
 ~1.5 s with waitloop detection healthy, ~70 s without. `DINGBAT_NO_WAITLOOP=1` turns
 idle-loop fast-forward off. The fast-forward is exact (whole iterations of the loop's
-measured period, never past an event; `waitloop.nim` "Transparency"), so every row must
+measured period, never past an event; `gba/waitloop.rs`), so every row must
 read the same either way — a difference is a detector bug, not a timing result. Per-row
 verdicts: `docs/dev/mgba-suite-verdicts.md`.
 
-**Video tests.** The auto-run build skips the interactive Video suite. `tests/mgba_video.nim`
+**Video tests.** The auto-run build skips the interactive Video suite. `mgba_video`
 drives upstream's interactive `suite.gba` through its menus and diffs each test's actual
 frame against its expected one (exit 1 on any difference; PPMs with a second argument):
 
 ```
-nim c -d:test_harness -d:release --path:src -o:mgba_video tests/mgba_video.nim
-./mgba_video <interactive suite.gba> [ppm dir]
+mgba_video <interactive suite.gba> [ppm dir]
 ```
 
 **Argument order differs in one section.** Every section prints failures through a local
@@ -209,7 +209,7 @@ mode runs until the PC stops moving and reads `r12`. It detaches the battery fil
 `save/sram.gba` reads an untouched chip. All-or-nothing per ROM.
 
 ```
-./dingbat_test /tmp/dingbat-test-roms/gba-tests-a6447c5/gba-tests-<rev>/arm/arm.gba --mode=jsmolka --timeout=600
+dingbat_test /tmp/dingbat-test-roms/gba-tests-a6447c5/gba-tests-<rev>/arm/arm.gba --mode=jsmolka --timeout=600
 ```
 
 **alyosha-tas/gba-tests** (and png183's fork) extend the same framework with DMA, IRQ,
@@ -252,7 +252,7 @@ stderr; stdout is one `FUZZARM: N/10000 passed` line the runner finds by marker.
 `--max-fails=<n>` (default 500) caps the report.
 
 ```
-./dingbat_test /tmp/dingbat-test-roms/fuzzarm-a675329-ARM_Any.gba --mode=fuzzarm --timeout=20000
+dingbat_test /tmp/dingbat-test-roms/fuzzarm-a675329-ARM_Any.gba --mode=fuzzarm --timeout=20000
 ```
 
 `--mode=magen-green` / `magen-nored`: alloncm/MagenTests, CGB ROMs whose verdict is the
@@ -264,7 +264,7 @@ ships no 160x144 reference. `oam_internal_priority` is skipped (prose-only crite
 `--mode=gambatte` is batched — a list, not a ROM (see "The gambatte suite").
 
 ```
-./dingbat_test --mode=gambatte --list=/tmp/gam.tsv [--gambatte-frames=15] [--dump-tiles=N]
+dingbat_test --mode=gambatte --list=/tmp/gam.tsv [--gambatte-frames=15] [--dump-tiles=N]
 ```
 
 Piping through `tail`/`head` masks the exit code (a segfault looks like success): check
@@ -272,8 +272,11 @@ Piping through `tail`/`head` masks the exit code (a segfault looks like success)
 
 ## `dingbat_test_runner` — full suite
 
-Shells out to `./dingbat_test` in the current directory; run from the repo root after
-`nimble test_build`.
+Runs every ROM through the `dingbat_test` beside it (`DINGBAT_TEST_HARNESS` names
+another) and `./singlestep_test` from the current directory, and rewrites
+`tests/results*.md` under the current directory (`DINGBAT_RESULTS_DIR` names another).
+Run it from the repo root, or as CI does: `rust/tools/ci.sh suite` (a scratch directory;
+it fails when a results file comes out other than committed).
 
 Downloads into `$DINGBAT_ROM_CACHE` (default `/tmp/dingbat-test-roms`): game-boy-test-roms
 v7.0 (Blargg, Mooneye + wilbertpol fork, Mealybug, SameSuite, gambatte, GBMicrotest, AGE,
@@ -311,7 +314,7 @@ authority on device, exit condition and verdict.
 | DocBoy | HRAM `$FFF0` (1 pass / 2 fail) or framebuffer vs reference PNG, DocBoy's own runner rules | batched (`--mode=docboy`); one row per manifest section; see "The DocBoy suite" |
 | mGBA suite, jsmolka, FuzzARM | GBA | see above |
 | NBA hw-test | console text (`--console`) | one row per self-checking ROM; see above |
-| SingleStepTests SM83, ARM7TDMI | per-instruction state and bus vs the vectors | `./singlestep_test`; see "SingleStepTests" below |
+| SingleStepTests SM83, ARM7TDMI | per-instruction state and bus vs the vectors | `singlestep_test`; see "SingleStepTests" below |
 
 **The device each suite is scored on** (`Device` column in `results.md`): `cart` = the
 cart header picks (DMG-ABC when `$0143` bit 7 is clear, CPU CGB C when it is set); a trailing
@@ -350,7 +353,7 @@ Screenshot notes:
 
 - Reference PNGs already match `write_ppm` (DMG `#000000/#555555/#AAAAAA/#FFFFFF`, CGB
   channels `(X<<3)|(X>>2)`). A suite comparing at ~0% is a frame count, a device, or a PNG
-  format problem — `png_reader.nim` raises on anything it cannot decode.
+  format problem — `support/png_reader.rs` fails on anything it cannot decode.
 - CGB-compatibility-mode references (a CGB booting a non-CGB cart) use mealybug's
   documented palette: background `#000000/#0063C6/#7BFF31/#FFFFFF`, objects
   `#000000/#943939/#FF8484/#FFFFFF`. Every mealybug cart is DMG-flagged, so its `_cgb_c`
@@ -443,8 +446,7 @@ per-test detail is in `results_gambatte.md`.
 ### Debugging a row
 
 `DINGBAT_GAM_DUMP=<dir>` writes every scored frame as a PPM in the comparison's colour
-space. The `-d:gb_*` trace builds and the per-family readers that wrap them are catalogued
-in [`tools/gbppu/README.md`](../tools/gbppu/README.md) ("Trace flags"). For the `m2int_*`,
+space. For the `m2int_*`,
 `m0int_*`, `lycm2int`, `m2enable` and `halt` families — a STAT interrupt, a NOP run, one
 STAT/IF read, and a sibling differing by one NOP — `d.find(b'\xf2', 0x1000) - 0x1000` is
 the NOP count.
@@ -486,7 +488,7 @@ dingbat runs it as nocash's "Extended DMG Mode" (docs/dev/gb-derivations.md,
 `key1_write_read` asserts for a CPU CGB E with that cart.
 
 **Verdict** (`tests/testutils/testutils/runners.h` at the pin, reproduced by
-`docboy_batch` in `dingbat_test.nim`). No boot ROM (DocBoy's CI builds
+`docboy_batch` in `dingbat_test/gb_modes.rs`). No boot ROM (DocBoy's CI builds
 without `ENABLE_BOOTROM`). A *tick* is one 4,194,304 Hz clock in both speed
 modes; ticks count from the hand-off at `$0100`, the run stops at 100,000,000.
 - `check_at_instruction` (`ld b,b` = `$40`, `ld c,c` = `$49`): one forced
@@ -542,22 +544,21 @@ Two diagnostics for one red row (`--mode=docboy --list=<one line>`):
 reference, and `DINGBAT_DOCBOY_MEMDUMP=<hex addr>:<len>` prints those bytes
 when a memory row reaches its verdict.
 
-## SingleStepTests — per-instruction CPU vectors (`tests/singlestep_test.nim`)
+## SingleStepTests — per-instruction CPU vectors (`singlestep_test`)
 
 SingleStepTests/sm83 and SingleStepTests/ARM7TDMI (both MIT): each case is one
 instruction from a full register and memory state, with the final state and the
 bus activity it made. `singlestep_test` runs them straight against the cores:
 
 ```
-nimble test_build                    # also builds ./singlestep_test
-./dingbat_test_runner --suite=singlestep
-./singlestep_test sm83 <dir of v1/*.json>          [--only=<stem>] [--show=N] [--match=<s>]
-./singlestep_test arm7tdmi <dir of v1/*.json.bin>  [--only=<stem>] [--show=N] [--match=<s>]
+dingbat_test_runner --suite=singlestep
+singlestep_test sm83 <dir of v1/*.json>          [--only=<stem>] [--show=N] [--match=<s>]
+singlestep_test arm7tdmi <dir of v1/*.json.bin>  [--only=<stem>] [--show=N] [--match=<s>]
 ```
 
-It builds with `-d:cpu_testbus`, which swaps the memory map out for a flat test
-bus the driver serves (`gb_testbus_*` in gb.nim, `gba_testbus_*` in gba.nim) and
-adds `testbus_step` to cpu.nim. The hooks are `when` branches: no other build has
+It builds with the `cpu_testbus` feature, which swaps the memory map out for a flat
+test bus the driver serves (`GB_TESTBUS_*` in gb/gb.rs, the GBA's in gba/bus.rs) and
+adds `testbus_step` to gba/cpu.rs. The hooks are `#[cfg]` items: no other build has
 them, so the hot path is untouched. The CPU still runs inside a real `GB`/`GBA`
 built from a blank cart: the GB side is dingbat's own `tick` (fetch, execute, the
 padding M-cycles, the interrupt check, with IE = 0), the GBA side `read_instr` and
@@ -570,7 +571,7 @@ zipped, 161 MB extracted). ARM7TDMI is 45 files of 50,000 cases, 20 MB each; the
 runner takes the first `Arm7tdmiPrefixBytes` (2 MB, ~5,000 cases a file, 90 MB in
 all) by HTTP range. The cases are random, so a prefix is a random sample. A local
 deep run takes the whole files (`raw.githubusercontent.com/SingleStepTests/ARM7TDMI/<rev>/v1/<file>`,
-891 MB) and `./singlestep_test arm7tdmi <dir>`: all 2.25 M cases in about 2 s, and
+891 MB) and `singlestep_test arm7tdmi <dir>`: all 2.25 M cases in about 2 s, and
 all 500 k SM83 cases in about 5 s.
 
 **The vectors are an emulator's model, not hardware captures.** The SM83 set was
@@ -609,7 +610,7 @@ is the probe that puts each ARM7TDMI divergence to the AGB SP
   documented upstream as unreliable.
 
 A case passes when every check agrees. Each failure is classified
-(`known_divergence` in `singlestep_sm83.nim` / `singlestep_arm7.nim`) or reported as
+(`known_divergence` in `support/singlestep_sm83.rs` / `support/singlestep_arm7.rs`) or reported as
 unexplained. A results.md row is green when nothing is unexplained, and its pass
 count is gated from `results_singlestep.md` (`load_singlestep_counts`), so a case
 sliding into a known bucket is still a regression; with every row green the suite
@@ -646,55 +647,55 @@ waitstates and prefetcher (the vectors' bus is flat), and ARMv5 forms.
 ## `dingbat_bench` — headless benchmark
 
 ```
-./dingbat_bench <rom> [frames] [warmup_frames] [input_script]
+dingbat_bench <rom> [frames] [warmup_frames] [input_script]
 ```
 
 Input scripts drive the keypad (`"600:START,700:A,900:RIGHT:120"`). Env vars (full list
-at the top of `dingbat_bench.nim`): `DINGBAT_BENCH_HASH=1` (per-frame framebuffer hash for
+at the top of `dingbat_bench.rs`): `DINGBAT_BENCH_HASH=1` (per-frame framebuffer hash for
 pixel-exact A/B), `DINGBAT_BENCH_COUNTERS=1` (retired instructions), `DINGBAT_BENCH_BIOS`,
 `DINGBAT_BENCH_STATE`, `DINGBAT_NO_WAITLOOP=1`, `DINGBAT_MP2K*`.
 
-## Nimble tasks (`dingbat.nimble`)
+## The test binaries
 
-`test_build`, `bench_build`, `statefuzz_build`, plus compile-and-run tasks, each also a
-CI step: `test_timestretch` (WSOLA), `test_ppucomposite` (GBA compositor invariants),
-`test_ppubgunpack` (4bpp SWAR unpack vs scalar; `DINGBAT_BG4_EXHAUSTIVE=1` for the full
-sweep), `test_ppuobjlist`, `test_savestate_compat` (loads `tests/states/` and pins
-EventType ordinals / payload revisions), `test_cheats`, `test_rewind`, `test_clipreplay`
-(clip-capture replay determinism with two negative controls), `test_statesoak`
-(both cores built with checks on, a payload into a real rewind ring every frame with
+`rust/tools/ci.sh unit` runs each (`UNIT_TESTS` in ci.sh; `unit --extra` adds
+`EXTRA_TESTS`, the DS ones among them): `timestretch_test` (WSOLA), `ppucomposite_test`
+(GBA compositor invariants), `ppubgunpack_test` (4bpp SWAR unpack vs scalar;
+`DINGBAT_BG4_EXHAUSTIVE=1` for the full sweep), `ppuobjlist_test`, `savestate_compat_test`
+(loads `tests/states/` and pins EventType ordinals / payload revisions), `cheats_test`,
+`rewind_test`, `clip_replay_test` (clip-capture replay determinism with two negative
+controls), `state_soak_test` (a payload into a real rewind ring every frame with
 rewinds, replays and loads into a newly built core, over every committed ROM and a seeded
 random register-writing program per core; known core issues print `[KNOWN]`,
 `DINGBAT_SOAK_STRICT=1` fails on them; an argument filters the cases),
-`test_statehygiene` (over the soak's cases, a core's payload loaded back into it and
+`state_hygiene_test` (over the soak's cases, a core's payload loaded back into it and
 into a newly built core must leave the two equal field by field; a field the payload
 does not carry and the load does not reset fails unless `LoadScratch` says why it is
 dead at a frame boundary; `DINGBAT_HYGIENE_ALL=1` lists every differing field),
-`test_silentaudio` (a core toggling `APU.silent`, the muted no-mix path, must match a
+`silent_audio_test` (a core toggling `APU.silent`, the muted no-mix path, must match a
 mixing twin's payload every frame: committed ROMs, the soak's random programs and
-channel-1 stop storms), `test_gbtimedinput` (`--input` lands on its M-cycle; see
-"Timed joypad input"), `test_gbwindowscx` (where a window starting left of the
-screen sits across WX x SCX & 7, DMG and CGB), `test_gblcdonpacing` (no
+channel-1 stop storms), `gb_timed_input_test` (`--input` lands on its M-cycle; see
+"Timed joypad input"), `gb_window_scx_test` (where a window starting left of the
+screen sits across WX x SCX & 7, DMG and CGB), `gb_lcd_on_pacing_test` (no
 `step_frame` across an LCD enable is further than 72 lines from one frame
-period; `LCD_ON_FRAME_DOTS`), `test_printer` (the Game Boy Printer's packets,
+period; `LCD_ON_FRAME_DOTS`), `gb_printer_test` (the Game Boy Printer's packets,
 its Pan Docs status sequence and image assembly),
-`test_lcdresponse`, `test_mbc3` (MBC3/MBC30 bank registers, 64 KiB RAM, `.sav` and
-save-state round trips on synthetic carts), `test_sgb`, `test_gbartc` (GBA cartridge RTC protocol and the
-battery-save RTC trailer), `test_swihalt` (Halt and Stop from the cartridge
+`lcdresponse_test`, `mbc3_test` (MBC3/MBC30 bank registers, 64 KiB RAM, `.sav` and
+save-state round trips on synthetic carts), `sgb_test`, `gba_rtc_test` (GBA cartridge RTC protocol and the
+battery-save RTC trailer), `swihalt_test` (Halt and Stop from the cartridge
 return intact in every GBA BIOS mode, over the stub, a stand-in image the test
-writes, and Nintendo's image where it exists), `test_irqburst` (a timer
+writes, and Nintendo's image where it exists), `irqburst_test` (a timer
 interrupt raised just before a preemptible DMA burst is taken: every overflow of
-`tests/roms/irqburst.s`'s timer walking across an H-blank burst), `test_desktop` (the desktop frontend's logic that
-builds without SDL: held input and key routing, the config file, the
-Link Cable over loopback sockets, battery/state/cheat writes, game loading,
+`tests/roms/irqburst.s`'s timer walking across an H-blank burst), and the
+`desktop_*_test`s of `rust/crates/dingbat-desktop` (the desktop frontend's logic that
+builds without SDL: held input and key routing, the config file,
+the Link Cable over loopback sockets, battery/state/cheat writes, game loading,
 each replaying a `tools/formal/DesktopState` trace, and the modal notices in a real
-Dear ImGui context with no window, which needs imguin). The link-acceptance battery (`linktest`, `speclink`,
-`netlink`, `rollback` modes over `tests/roms/*.gba`) is invoked directly in
-`.github/workflows/test.yml`.
+Dear ImGui context with no window). The link-acceptance battery (`linktest`, `speclink`,
+`netlink`, `rollback` modes over `tests/roms/*.gba`) is `rust/tools/ci.sh link`.
 
 `tests/desktop_gui_test.sh` (needs SDL 3 and a display; CI runs it on Linux
 under Xvfb, test.yml's `desktop-gui` job) drives the desktop app itself through
-its SDL 3 event loop with `-d:gui_driver`, hidden and muted: keys as SDL 3
+its SDL 3 event loop with the `gui_driver` feature, hidden and muted: keys as SDL 3
 reports them under Shift and Caps Lock, a virtual SDL gamepad (hotplug,
 buttons, stick, unplugged mid-press), the game picture filling the back buffer
 (twice the window's points on a Retina display), a picture that changed

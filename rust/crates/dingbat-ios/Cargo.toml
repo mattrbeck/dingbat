@@ -4,7 +4,7 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# The C API the iOS app links (ios/include).
+# The C API the iOS app links (ios/include/dingbat.h).
 [lib]
 name = "dingbat_ios"
 crate-type = ["staticlib", "rlib"]

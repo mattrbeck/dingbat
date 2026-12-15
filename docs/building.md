@@ -22,8 +22,9 @@ unregister the worker before assuming the build failed.
 
 Online play needs a signaling server for room codes. `node web/signaling/server.js` needs
 nothing built and is what local development and the end-to-end tests use; the one to
-deploy is `rust/crates/dingbat-signaling` ([dev/signaling-deploy.md](dev/signaling-deploy.md)),
-and `web/signaling/server.nim` is its Nim twin.
+deploy is `rust/crates/dingbat-signaling` ([dev/signaling-deploy.md](dev/signaling-deploy.md)).
+`web/signaling/server.nim` is a third build of the same protocol, run by CI's
+signaling test.
 
 ## iOS
 
@@ -48,15 +49,6 @@ comes from `build-sdl3.sh`). `--features online` adds the online link
 (`.github/scripts/build-webrtc.sh deps/webrtc` first). The `desktop` profile is release with
 `panic = "unwind"`: a core that panics closes its game, not the app.
 
-The Nim desktop app still builds (`nimble build -d:release`, with SDL 3,
-[nim-lang/sdl3](https://github.com/nim-lang/sdl3) and [imguin](https://github.com/dinau/imguin));
-CI no longer builds or tests it.
-
-`nimble install --depsOnly` fails inside the checkout on nimble 0.22 ("Couldnt find a
-solution for the packages"); install from another directory instead:
-`cd /tmp && nimble install -y "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy`
-(the registry's `sdl3` is an older, unofficial binding, so the official one is named by URL).
-
 ## Windows (cross-compiled)
 
 ```sh
@@ -75,11 +67,11 @@ SDL 3 build can be substituted at runtime with `SDL_DYNAMIC_API=C:\path\to\SDL3.
 
 ## CI
 
-`.github/workflows/`: `test.yml` (all test suites on the Nim core, see `tests/README.md`;
-its browser jobs run the Rust web core, built as the deploy builds it, and its desktop
-jobs drive the Rust app),
-`rust.yml` (the same suites on the Rust core, fuzzing, and the two cores compared:
-`rust/PORTING.md`, "CI"),
+`.github/workflows/`: `rust.yml` (the core's tests and ROM suites on Linux, macOS and
+Windows, fuzzing, the signaling server, the reference traces: [dev/rust.md](dev/rust.md),
+"CI"; the suites: `tests/README.md`), `test.yml` (the web app's unit tests, type check
+and browser tests on the web core built as the deploy builds it, the DS test ROMs, and
+the desktop app driven under Xvfb),
 `deploy-pages.yml` (wasm build to GitHub Pages on push to main; the version, and so
 the web app's Update offer, moves only when a hash of what the app runs does),
 `build-artifacts.yml` (the desktop builds, `workflow_call` only), `build.yml`

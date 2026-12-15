@@ -1,7 +1,7 @@
 # dingbat notes
 
-Working notes for dingbat, which began as a Crystal→Nim rewrite of
-[crab](https://github.com/mattrberry/crab) and was then ported to Rust ([`rust/PORTING.md`](../../../rust/PORTING.md)).
+Working notes for dingbat, which began as a rewrite of
+[crab](https://github.com/mattrberry/crab). The code's conventions: [`../rust.md`](../rust.md).
 
 - [`architecture.md`](architecture.md) — project structure, how each core is put together, directory map
 - [`progress.md`](progress.md) — current state of each subsystem

@@ -4,8 +4,9 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# The desktop app (src/main.rs) and its front end (src/<name>.rs), which the
-# desktop tests (src/bin/desktop_*_test.rs) call. Every `unsafe` is in src/sys/.
+# The desktop app (src/main.rs) and its front end (src/<name>.rs); the
+# desktop tests (src/bin/desktop_*_test.rs) call the front end's functions.
+# Every `unsafe` is in src/sys/.
 #
 # Features:
 #   imgui        Dear ImGui (cimgui 1.92.4, vendored in rust/vendor/cimgui,
@@ -23,8 +24,8 @@ version.workspace = true
 #                compiled and checked on a Mac
 #   static-sdl   SDL 3 linked statically (its pkg-config file's --static
 #                libraries): the packaged builds
-#   gui_driver   the scripted event loop (src/gui_driver.rs, tests/desktop_gui_test.sh)
-#   test_harness the core's test harness, which the desktop tests build with
+#   gui_driver   the scripted driver tests/desktop_gui_test.sh runs
+#   test_harness the core's harness hooks, for the desktop tests
 [features]
 default = ["gui"]
 imgui = []
@@ -39,17 +40,17 @@ test_harness = ["dingbat-core/test_harness"]
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
 dingbat-applepack = { path = "../dingbat-applepack" }
-# SDL 3's raw C API. Links the system SDL 3 found by pkg-config (Homebrew's 3.4
-# on a Mac; the packaged builds' static one, built by
-# .github/scripts/build-sdl3.sh); never built from source here.
+# SDL 3's raw C API. Links the system SDL 3 found by
+# pkg-config (Homebrew's 3.4 on a Mac; the packaged builds' static one, built
+# by .github/scripts/build-sdl3.sh); never built from source here.
 sdl3-sys = { version = "0.7", optional = true }
-# online_link.rs's JSON
+# online_link.rs's messages
 serde_json = "1"
-# online_link.rs's random bytes
+# online_link.rs's random ids
 getrandom = "0.3"
 # link_cable.rs's socket options and non-blocking connect (safe API)
 socket2 = { version = "0.6", features = ["all"] }
-# src/png.rs's PNG deflate; already in the lock through
+# stb_image_write's PNG deflate (src/png.rs); already in the lock through
 # dingbat-core
 miniz_oxide = "0.8"
 

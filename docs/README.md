@@ -15,7 +15,7 @@ One line per document: what it is for and who reads it. Scores live only in
 ## Building and releasing
 
 - [building.md](building.md) — native, WebAssembly and Windows cross-builds. Contributors.
-- [../rust/PORTING.md](../rust/PORTING.md) — the Rust core: how it maps to the Nim one, how the two are compared, its CI. Contributors.
+- [dev/rust.md](dev/rust.md) — the Rust code: crates, conventions, how a change is checked, CI. Contributors.
 - [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) — licences of everything compiled into the binaries and the code derived from other projects. Whoever ships a release.
 - [manual-verification.md](dev/manual-verification.md) — hands-on checks the harnesses cannot run (Drive, deployed https, devices). Whoever ships a release.
 

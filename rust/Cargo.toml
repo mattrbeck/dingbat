@@ -9,8 +9,9 @@ edition = "2024"
 license = "MIT"
 version = "0.1.0"
 
-# One profile for everything the Nim build links: abort on panic (no unwinding
-# across the C boundary), one codegen unit so the staticlib stays small.
+# Abort on panic (no unwinding across the C boundary), one codegen unit so
+# the staticlibs stay small. The iOS library and the desktop app unwind
+# instead (build-ios-core.sh; the desktop profile below).
 [profile.release]
 panic = "abort"
 opt-level = 3
@@ -26,8 +27,8 @@ overflow-checks = false
 inherits = "release"
 panic = "unwind"
 
-# Nim's unsigned arithmetic wraps and its shift counts are masked; with
-# overflow checks off Rust's plain operators mean the same in every profile.
+# The cores rely on wrapping arithmetic and masked shift counts: overflow
+# checks are off in every profile, so plain operators mean that.
 [profile.dev]
 panic = "abort"
 opt-level = 1
