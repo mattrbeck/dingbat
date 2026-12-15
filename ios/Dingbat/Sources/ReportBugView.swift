@@ -364,6 +364,8 @@ struct ReportBugView: View {
             "state": state.map { $0.base64EncodedString() } ?? NSNull(),
         ]
         report.merge(extra) { a, _ in a }
+        let earlier = FaultLog.of(g.fileName)
+        if !earlier.isEmpty { report["recentFaults"] = earlier }
         guard let json = try? JSONSerialization.data(withJSONObject: report,
                                                      options: [.prettyPrinted, .sortedKeys]) else { return }
         let f = DateFormatter()

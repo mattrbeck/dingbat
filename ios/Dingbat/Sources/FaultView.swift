@@ -230,6 +230,7 @@ struct FaultView: View {
     // MARK: actions
 
     private func load() {
+        if let g = session.game { FaultLog.note(game: g.fileName) }
         history = Int(dingbat_fault_history())
         rewindSamples = settings.rewind ? Int(dingbat_rewind_scrub_generate(2)) : 0
         dingbat_rewind_scrub_release()
