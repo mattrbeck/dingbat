@@ -1,25 +1,15 @@
 reference/
 
 # Build outputs
-src/*.out
-src/*.out.dSYM/
 *_debug
 *_debug.dSYM/
-nimcache/
 
-# Compiled signaling server binary (build from web/signaling/server.nim)
+# Compiled signaling server binary (nim c web/signaling/server.nim)
 web/signaling/signalsrv
 web/signaling/signalsrv_*
 
 # ImGui runtime state
 imgui.ini
-
-# Nim compiler cache
-.cache/
-
-# Per-target nimcaches and logs from .github/scripts/build-tests.sh
-.nimcache-tests/
-.build-logs/
 
 # Web test deps (Playwright, installed by the render-readback test)
 web/node_modules/
@@ -124,7 +114,6 @@ ios/DerivedData/
 dingbat_dist
 
 # Exploratory scratch harnesses (sources + compiled binaries) — never commit
-scratch_*.nim
 scratch_mp2kwav
 scratch_probe
 bench_freq
@@ -135,8 +124,6 @@ scratch_mkstate
 scratch_modebits_test
 scratch_stateresync
 dingbat_bench_hle
-# compiled emulator binary emitted next to src/dingbat/gba/gba.nim
-/src/dingbat/gba/gba
 tools/romfuzz/dingbat_nav
 tools/romfuzz/mgba_runner
 tools/romfuzz/nba_runner
@@ -188,7 +175,7 @@ web/*.gba
 /dingbat_rewind_test
 web/_serve8781.py
 
-# Hostile-input save-state fuzzer (`nimble statefuzz_build`)
+# Hostile-input save-state fuzzer (dingbat-tools statefuzz)
 /statefuzz
 /statefuzz_dbg
 flashcart-kit/
@@ -228,12 +215,12 @@ tests/nds/roms/
 tests/nds/src/**/*.nds
 tests/nds/src/**/*.elf
 
-# DS reference tools (nimble ndsref_build)
+# DS reference tools (tools/ndsref/build.sh)
 /tools/ndsref/ndsref
 /tools/ndsref/ndsrun
 /dingbat_ndsperiph_test
 
-# Built by .github/scripts/build-webrtc.sh (nimble webrtc)
+# Built by .github/scripts/build-webrtc.sh
 deps/
 /.fuzz/
 
@@ -243,6 +230,3 @@ tools/gbfuzz/sources.local.json
 # Copied beside the app by deploy-pages.yml
 web/notices.txt
 web/licence.txt
-/gbtrace_nim
-/gbatrace_nim
-/ndstrace_nim

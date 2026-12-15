@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build and run a libFuzzer target of the Rust core (crates/dingbat-tests,
-# src/bin/fuzz.rs under fuzz_libfuzzer.rs). The Rust twin of tools/fuzz.sh:
+# src/bin/fuzz.rs under fuzz_libfuzzer.rs):
 #
 #   rust/tools/fuzz.sh <target> [seconds] [libFuzzer args...]
 #
@@ -23,8 +23,7 @@
 # The corpus is kept in $FUZZ_DIR/rust-<target>, seeded from the genuine
 # states, streams, ROMs and battery files the target writes itself; an input
 # that stops a run is left in $FUZZ_DIR as rust-crash-*.
-# tests/fuzz/regress/<target>/ is replayed first (the state targets' are
-# shared with the Nim fuzzer: same input format).
+# tests/fuzz/regress/<target>/ is replayed first.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -81,6 +80,6 @@ if [ -d "$regress" ] && [ -n "$(ls -A "$regress")" ]; then
   "$bin" -rss_limit_mb=4096 "$regress"/*
 fi
 
-# As tools/fuzz.sh: seeds mutated at their own length; a hang is a finding.
+# Seeds mutated at their own length; a hang is a finding.
 exec "$bin" -max_total_time="$seconds" -max_len=1048576 -len_control=0 -timeout=20 \
   -rss_limit_mb=4096 -artifact_prefix="$dir/rust-" -print_final_stats=1 "$@" "$corpus"

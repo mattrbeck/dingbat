@@ -73,8 +73,9 @@ def main():
     p.add_argument('rom', help='ROM path, or the sha1 of a ROM in the library')
     p.add_argument('--section', default='new', choices=['new', 'load'])
     p.add_argument('--save', help='[load]: battery file to start from (default: the latest [new] recording\'s)')
-    p.add_argument('--app', default=os.environ.get('DINGBAT_APP', os.path.join(HERE, '..', '..', 'dingbat')),
-                   help='desktop dingbat binary built from this tree (default: repo-root ./dingbat)')
+    p.add_argument('--app', default=os.environ.get('DINGBAT_APP', os.path.join(HERE, '..', '..', 'rust', 'target',
+                                                                                'desktop', 'dingbat')),
+                   help='desktop dingbat binary built from this tree (default: rust/target/desktop/dingbat)')
     p.add_argument('--convert', action='store_true',
                    help='convert once the app quits')
 
@@ -173,8 +174,8 @@ def record(args):
     sha1 = sha1_of(rom)
     app = os.path.abspath(args.app)
     if not os.access(app, os.X_OK):
-        sys.exit(f'no desktop build at {app}: run `nimble build -d:release` in this tree '
-                 f'(the input recorder is new), or pass --app')
+        sys.exit(f'no desktop build at {app}: run `cargo build --profile desktop -p dingbat-desktop '
+                 f'--bin dingbat` in rust/, or pass --app')
     base = os.path.join(args.out, 'recordings', sha1)
     d = os.path.join(base, f"{args.section}-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}")
     os.makedirs(d)

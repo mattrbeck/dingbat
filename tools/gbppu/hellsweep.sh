@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# hellsweep -- cgb-acid-hell's wrong-pixel count for a list of knob sets (the
-# one-instrument subset of hwscore.sh; see hellpx.py to look at the pixels).
+# hellsweep -- cgb-acid-hell's wrong-pixel count for a list of knob sets
+# (see hellpx.py to look at the pixels).
 #
 #   tools/gbppu/hellsweep.sh "KNOB=V" "KNOB=V,KNOB2=W" ...
 set -uo pipefail

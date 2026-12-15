@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # A Rust binary built with core knobs changed (knob! in dingbat-core: the
-# environment variable DINGBAT_<KNOB> at build time, Nim's -d:KNOB=V) and/or
-# core features (Nim's -d:<flag> where the Rust has a feature of that name).
+# environment variable DINGBAT_<KNOB> at build time) and/or core features.
 #
 #   rust/tools/variant.sh [-o OUT] [-f FEATURES] [KNOB=VALUE ...] BIN
 #

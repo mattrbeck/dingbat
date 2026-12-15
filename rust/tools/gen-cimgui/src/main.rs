@@ -1,15 +1,15 @@
-//! Generates the desktop's Dear ImGui declarations from imguin's cimgui.h
-//! (Dear ImGui 1.92.4, docking branch): the types and constants in one file,
-//! the functions in another (the functions stay private to `sys`).
+//! Generates the desktop's Dear ImGui declarations from the vendored
+//! cimgui.h (rust/vendor/cimgui: Dear ImGui 1.92.4, docking branch): the
+//! types and constants in one file, the functions in another (the functions
+//! stay private to `sys`).
 //!
 //!   (from rust/tools/gen-cimgui) LIBCLANG_PATH=/Library/Developer/CommandLineTools/usr/lib cargo run -- \
-//!     ~/.nimble/pkgs2/imguin-1.92.4.0-*/imguin/private/cimgui \
-//!     ../../crates/dingbat-desktop/src/sys
+//!     ../../vendor/cimgui ../../crates/dingbat-desktop/src/sys
 //! then `rustfmt --edition 2024` both files.
 fn builder(dir: &str) -> bindgen::Builder {
     bindgen::Builder::default()
         .header(format!("{dir}/cimgui.h"))
-        // As imguin builds it (cimgui.nim): 32-bit draw indices.
+        // 32-bit draw indices, as the desktop's build.rs compiles cimgui.
         .clang_arg("-DCIMGUI_DEFINE_ENUMS_AND_STRUCTS")
         .clang_arg("-DImDrawIdx=unsigned int")
         .clang_arg("-xc")

@@ -243,7 +243,8 @@ saving (and loading) a state changes nothing in any emulator.
 
 ## Writing a script: recording a human
 
-Build the desktop app from this tree (`nimble build -d:release`), then:
+Build the desktop app from this tree (`cargo build --profile desktop -p dingbat-desktop --bin dingbat`
+in `rust/`), then:
 
 ```
 playtest.py record <rom or sha1> --section new     # play to an in-game save, quit the app

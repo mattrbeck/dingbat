@@ -1,5 +1,5 @@
 // Headless web-core harness: loads one emscripten build of the web cores
-// (Nim's web/em.js + web/nds/nds.js, or Rust's rust/web-em/ ones) in Node,
+// (em.js + nds/nds.js, as rust/web-em/build.sh links them) in Node,
 // boots a ROM through the exports web/ calls, and prints
 //   - a digest of every frame's pixels and of every frame's audio, the final
 //     frame's hash, the audio sample count and the plain state's hash: equal
@@ -12,7 +12,7 @@
 //
 // <module dir> holds em.js/em.wasm and nds/nds.js/nds.wasm linked for Node
 // (`-s ENVIRONMENT=web,node`; the .wasm is byte-identical to the web one).
-// rust/tools/wasm_bench.sh builds both languages' copies and runs this.
+// rust/tools/wasm_bench.sh builds that copy and runs this.
 //
 // Options:
 //   --frames N        frames per run (default 1200; DS 600)

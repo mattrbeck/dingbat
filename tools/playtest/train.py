@@ -914,12 +914,7 @@ def run_suite(wt, outroot, tag, games, refs_from, jobs, log, runner, label):
 
 # the driver's sources (emu.DRIVER_SOURCES) and the harness around it
 KEY_PATHS = tuple(emulib.DRIVER_SOURCES) + ('tools/playtest',)
-# A commit from before the driver was the Rust port's built the Nim one: its
-# key is the one it was stored under then, so those results stay a baseline
-NIM_KEY_PATHS = ('src/dingbat/gba', 'src/dingbat/common', 'tools/playtest/drivers/dingbat_driver.nim',
-                 'nim.cfg', 'tools/playtest')
 TOOLCHAIN = (('rustc', '--version'),)
-NIM_TOOLCHAIN = (('nim', '--version'), ('cc', '--version'))
 STORES_KEPT = 4
 _toolchain = {}
 
@@ -946,20 +941,13 @@ def toolchain(cmds=TOOLCHAIN):
     return _toolchain[cmds]
 
 
-def builds_nim_driver(commit):
-    """Whether `commit`'s build.sh builds the Nim driver (no cargo in it)."""
-    text = git('show', f'{commit}:tools/playtest/build.sh', check=False)
-    return bool(text) and 'cargo' not in text
-
-
 def results_key(commit):
     """The key of everything at `commit` a game's result depends on besides
     its own script and the reference binaries."""
-    nim = builds_nim_driver(commit)
-    h = hashlib.sha1(toolchain(NIM_TOOLCHAIN if nim else TOOLCHAIN).encode())
+    h = hashlib.sha1(toolchain().encode())
     for line in git('ls-tree', '-r', '--full-tree', commit).splitlines():
         meta, f = line.split('\t', 1)
-        if keyed_path(f, NIM_KEY_PATHS if nim else KEY_PATHS):
+        if keyed_path(f):
             h.update(f'{meta}\t{f}\n'.encode())
     return h.hexdigest()[:12]
 

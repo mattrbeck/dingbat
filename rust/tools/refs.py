@@ -7,7 +7,7 @@ of picture, audio and state hashes every EVERY frames (`<core>trace
   rust/tools/refs.py update [--sets=...]     rewrite the file, then print what moved
 
   repo   tests/roms: every .gb, .gbc and .gba in the repository
-  cache  $DINGBAT_ROM_CACHE (test.yml's downloads), less its four largest
+  cache  $DINGBAT_ROM_CACHE (the ROM suites' downloads), less its four largest
          suites (the ROM suite runs those)
   nds    $DINGBAT_NDS_ROMS (default ~/.cache/dingbat-nds/roms): the nine ROMs
          test.yml's nds-roms job builds
@@ -19,9 +19,9 @@ listed. A change is reported per ROM as the first checkpoint that differs and
 in what (picture, audio, state); rust/tools/lockstep.py then finds the frame
 and the instruction between two builds.
 
-Regenerate only from sources `rust/tools/ci.sh parity` passed on while the
-Nim cores exist, so the file holds what was checked against them. Needs
-rust/target/release/dingbat-rs (`cargo build --release -p dingbat-cli`).
+Regenerate only for a change meant to move a ROM's output, and say in the
+commit which ROMs moved and why. Needs rust/target/release/dingbat-rs
+(`rust/tools/ci.sh cli`).
 """
 import argparse, concurrent.futures, hashlib, os, subprocess, sys, tempfile, time
 

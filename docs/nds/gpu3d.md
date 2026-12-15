@@ -661,8 +661,8 @@ the 3D to the core for the run without changing the choice
   Rewind snapshots are drawn whole by the core (the skip section). The
   glow, clips and Record are off for DS games anyway.
 - **The harness**, `tools/gpu3d/metal`: the app's core library built
-  for macOS (`-d:test_harness` gives it the audio ring; nothing drains
-  it, so silent) and the app's renderer, without the app.
+  for macOS (its audio ring fills and nothing drains it, so silent) and
+  the app's renderer, without the app.
   ```
   tools/gpu3d/metal/build.sh                       # -> /tmp/ndsmetal/ndsmetal
   ndsmetal ROM STATE [--frames N] [--warm N] [--k K] [--mode cpu|hd|gpu|skip]

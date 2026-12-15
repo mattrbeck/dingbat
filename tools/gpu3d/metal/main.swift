@@ -1,5 +1,5 @@
 // The Metal port of the DS's GPU 3D (ios/Dingbat/Sources/NdsGpu3d.swift)
-// on a Mac: the iOS app's core library (src/dingbat_ios.nim, built for
+// on a Mac: the iOS app's core library (rust/crates/dingbat-ios, built for
 // macOS) and renderer, without the app. Loads a DS game and a state, runs
 // frames unpaced and silent, and
 //  - checks the GPU picture against the core's software one, frame by

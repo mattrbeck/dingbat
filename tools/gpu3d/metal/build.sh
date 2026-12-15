@@ -1,25 +1,24 @@
 #!/bin/sh
-# Builds tools/gpu3d/metal's harness (main.swift): the Nim core's iOS C
-# API (src/dingbat_ios.nim) for macOS, linked with the app's Metal
+# Builds tools/gpu3d/metal's harness (main.swift): the iOS app's core
+# library (rust/crates/dingbat-ios) for macOS, linked with the app's Metal
 # renderer (ios/Dingbat/Sources/NdsGpu3d*.swift).
 #
 #   tools/gpu3d/metal/build.sh        -> $OUT/ndsmetal (default /tmp/ndsmetal)
-# Env: OUT=<dir>, NIMCACHE=<dir>
+# Env: OUT=<dir>, JOBS=<n> (cargo -j, default 2)
 #
-# -d:test_harness gives the core library the iOS audio ring on macOS (the
-# harness never drains it: no sound).
+# The library is built as rust/tools/build-ios-core.sh builds the app's
+# (release, panic=unwind), into rust/target/ndsmetal.
 set -eu
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 OUT=${OUT:-/tmp/ndsmetal}
-NIMCACHE=${NIMCACHE:-$OUT/nimcache}
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 mkdir -p "$OUT"
-nim c --app:staticlib --noMain -d:release -d:noSignalHandler --mm:arc --threads:off \
-  -d:test_harness --hints:off --warnings:off --path:"$REPO/src" \
-  --nimcache:"$NIMCACHE" -o:"$OUT/libdingbat_mac.a" "$REPO/src/dingbat_ios.nim"
+(cd "$REPO/rust" && CARGO_PROFILE_RELEASE_PANIC=unwind cargo rustc --offline --release -j "${JOBS:-2}" \
+  --target-dir target/ndsmetal -p dingbat-ios --lib --crate-type staticlib)
 xcrun swiftc -O -import-objc-header "$REPO/ios/include/dingbat.h" \
   "$REPO/tools/gpu3d/metal/main.swift" \
   "$REPO/ios/Dingbat/Sources/NdsGpu3d.swift" "$REPO/ios/Dingbat/Sources/NdsGpu3dShader.swift" \
-  -L"$OUT" -ldingbat_mac -lcompression -framework Metal -framework AudioToolbox \
+  -L"$REPO/rust/target/ndsmetal/release" -ldingbat_ios -lcompression -liconv \
+  -framework Metal -framework AudioToolbox \
   -o "$OUT/ndsmetal"
 echo "$OUT/ndsmetal"
