@@ -3,13 +3,23 @@
 use super::*;
 use crate::common::timestretch::*;
 
+// Queue-push block in i16s (128 stereo frames, 3.9 ms): small, so the queue
+// level that pacing reads moves in fine steps.
 pub const APU_BUFFER_SIZE: usize = 256;
+// Pacing levels in bytes of queued s16 stereo: 2048 B = 512 frames = 15.6 ms
+// lead. The backstop only stops a runaway queue, far above the normal 2-8 KB:
+// blocking in get_sample stalls emulation mid-frame.
 pub const APU_SYNC_AHEAD_BYTES: u32 = 2048u32;
 pub const APU_SYNC_BACKSTOP_BYTES: u32 = 16384u32;
 pub const FRAME_SEQ_RATE: isize = 512;
 pub const FRAME_SEQ_PERIOD: isize = CPU_CLOCK_SPEED / FRAME_SEQ_RATE;
+// One-pole low-pass for the optional analog-output filter (the cap/speaker
+// smoothing): alpha = 1 - exp(-2*pi*fc/fs), fc ~= 12 kHz, fs = 32768 Hz.
 pub const AUDIO_LOWPASS_ALPHA: f32 = 0.90f32;
 
+// DINGBAT_GBA_AUDIO_DUMP=<path>: every mixed sample, raw s16 stereo at 32768
+// Hz; built into the headless test build too (the APU byte-compare oracle).
+// DINGBAT_GBA_AUDIO_DUMP_FINE=1 dumps the emitted value instead.
 #[cfg(not(target_arch = "wasm32"))]
 mod gba_audio_dump {
     use super::*;
@@ -236,6 +246,8 @@ impl Gba {
         ch4_catchup(self);
     }
 
+    /// Scheduler events in all but name: whatever skips the clock forward on
+    /// "nothing is scheduled until X" must count them (the waitloop path).
     #[inline]
     pub fn apu_next_step(&self) -> CycleCount {
         let apu = &self.apu;
@@ -301,6 +313,11 @@ impl Gba {
         if self.apu.frame_sequencer_stage == PSG_SEQ_FIRST {
             self.apu.frame_sequencer_stage = 0;
         }
+        // A step while the CPU is halted ends channel 1's slow shift-0 timing
+        // (ch1_s0_kill_at); the skipped edge above does not count. AGB SP:
+        // payloads/s0path.s and s0trig.s halt across a step and leave it;
+        // s0long.s's halts end before the first step (12320 < 16384 cycles),
+        // and its no-halt spins stay on it.
         if self.cpu.halted() {
             self.apu.channel1.s0_slow = false;
         }
@@ -389,6 +406,10 @@ impl Gba {
 
     pub fn get_sample(&mut self) {
         if self.apu.silent {
+            // Nobody hears it, so no catch-up or mix: every reader catches a
+            // channel up first. But a shift-0 stop in flight is observed here as
+            // a mixing sample would: ch1_settle switches the channel off without
+            // catching up, freezing its duty phase where the last observer left it.
             if self.apu.channel1.kill_at != GBA_NO_STEP {
                 self.ch1_settle();
                 if self.apu.channel1.enabled {
@@ -424,6 +445,8 @@ impl Gba {
         let ch2 = if apu.channel_mask[1] { apu.channel2.sq_get_amplitude() } else { 0i16 };
         let ch3 = if apu.channel_mask[2] { apu.channel3.ch3_get_amplitude() } else { 0i16 };
         let ch4 = if apu.channel_mask[3] { apu.channel4.ch4_get_amplitude() } else { 0i16 };
+        // GBATEK SOUNDCNT_H bits 0-1: 25 / 50 / 100%, 3 "Prohibited", taken as
+        // silence (assumed).
         let psg_muted = apu.soundcnt_h.sound_volume() == 3;
         let l = apu.soundcnt_l;
         let psg_sound_left: i16 = if psg_muted {
@@ -442,6 +465,10 @@ impl Gba {
                 + ch3 * (l.channel_3_right() as i16)
                 + ch4 * (l.channel_4_right() as i16)
         };
+        // Each side sums its own channels (GBATEK SOUNDCNT_L bits 8-11 right,
+        // 12-15 left) and scales by its own master volume, the NR50 rule
+        // (V + 1) / 8: 0 is an eighth, not silence (Pan Docs). Unmeasured on the
+        // AGB SP (payloads/psgvol.s needs the microphone).
         let shift: u16 = if psg_muted { 5 } else { 5 - apu.soundcnt_h.sound_volume() };
         let psg_left = ((psg_sound_left as i32) * ((l.left_volume() as i32) + 1)) >> shift;
         let psg_right = ((psg_sound_right as i32) * ((l.right_volume() as i32) + 1)) >> shift;
@@ -541,8 +568,18 @@ impl Gba {
             fine_a * fine_ga * (h.dma_sound_a_left() as f32) + fine_b * fine_gb * (h.dma_sound_b_left() as f32);
         let fine_right =
             fine_a * fine_ga * (h.dma_sound_a_right() as f32) + fine_b * fine_gb * (h.dma_sound_b_right() as f32);
+        // The level field is bits 1-9 (GBATEK "Bias Level (Default=100h)", the
+        // register's 200h), so it counts twice in the 10-bit sum: 200h centres
+        // the DAC's 0..3FFh on a DMA channel's full swing. Taken as 100h it clips
+        // DirectSound's negative peaks past -64 x4.
         let bias = (apu.soundbias.bias_level() as i32) << 1;
+        // SOUNDBIAS bits 14-15 (GBATEK: 9 bits at 32.768 kHz down to 6 at
+        // 262.144 kHz) mask the low bits of the biased 10-bit sum, one bit more
+        // than GBATEK's table at each step. Assumed (inaudible).
         let dac_mask = 0x3FFi32 & !(((1isize << (apu.soundbias.amplitude_resolution() as isize)) - 1) as i32);
+        // Stop mode halts the clock, so no fresh output (GBATEK; Golden Sun
+        // leaves SOUNDCNT_X on and relies on it). Only the output is gated: the
+        // scheduler runs on for the keypad wake IRQ.
         let stopped = self.cpu.stopped;
         let total_left: i16 =
             if stopped { 0i16 } else { (((psg_left + dma_left + bias).clamp(0, 0x3FF) & dac_mask) - bias) as i16 };
@@ -606,6 +643,7 @@ impl Gba {
         self.scheduler.schedule(APU_SAMPLE_PERIOD, EventType::ApuSample);
     }
 
+    /// Unused and write-only bits read 0 (mGBA suite I/O read tests).
     pub fn gba_psg_read(&mut self, address: u32) -> u8 {
         let nr = GBA_PSG_NR[(address - 0x60) as usize] as isize;
         if nr < 0 {
@@ -704,6 +742,10 @@ impl Gba {
                         for addr in 0x60u32..0x82u32 {
                             self.apu_write(addr, 0x00u8);
                         }
+                        // Power-off resets the channels' phase, stops their timers
+                        // and noise divisor, and drops the sweep's shadow frequency;
+                        // wave RAM survives (Pan Docs, Power Control; SameSuite
+                        // channel_1 / channel_2 bracket every subtest with an off/on).
                         let apu = &mut self.apu;
                         apu.sound_enabled = false;
                         apu.channel1.wave_duty_position = 0;
@@ -722,7 +764,17 @@ impl Gba {
                         }
                     } else if (value & 0x80) > 0 && !self.apu.sound_enabled {
                         self.apu.sound_enabled = true;
+                        // Pan Docs, Power Control: power-on clears the wave sample
+                        // buffer, which CH3 emits through its trigger's start-up delay.
                         self.apu.channel3.wave_ram_sample_buffer = 0;
+                        // The 512 Hz clock runs on; the sequencer restarts at step 0
+                        // under the DMG power-on rule (an edge less than half a period
+                        // away is skipped), so the first step comes 16384..49151
+                        // cycles after the write. AGB SP: payloads/fsfirst.s notes die
+                        // 16921..48031 cycles after a master-on; payloads/psgfirst.s's
+                        // first ch2 notes live 15 or 16 steps. The 2 MHz / 1 MHz
+                        // dividers restart on the first 4 MHz edge after the write ("at
+                        // or after" fails dbsuite sweeptrig.s).
                         let at = self.scheduler.cycles + 1;
                         let anchor = at + ((PSG_S0_APU_PHASE + 4 - ((at & 3) as u32)) & 3) as CycleCount;
                         self.apu.channel1.s0_anchor = (anchor & 31) as u8;
