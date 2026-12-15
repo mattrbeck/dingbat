@@ -1817,6 +1817,19 @@ const showSettingsPane = (id) => {
   // The DS console settings, read from the firmware (the DS core is fetched
   // for the built-in one only when this pane is shown).
   if (settingsPane === "ds" && typeof updateNdsFwSettings === "function") updateNdsFwSettings(true);
+  if (settingsPane === "privacy") showPrivacyText();
+};
+
+const showPrivacyText = async () => {
+  const slot = document.getElementById("privacy-text");
+  if (slot.childElementCount) return;
+  try {
+    const r = await fetch("privacy.md");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    slot.replaceChildren(...SettingsMap.prose(document, await r.text()));
+  } catch {
+    slot.textContent = "Couldn't load this page. Check your connection.";
+  }
 };
 
 // One history entry per level, each with its pane's URL (#settings/audio):
@@ -21183,7 +21196,9 @@ const storageReady = new Promise((resolve, reject) => {
 storageReady.catch(() => {});
 // An address that names a Settings pane (#settings/audio) opens it.
 storageReady.then(() => {
-  if (settingsHistOk && SettingsMap.route(location.hash)) settingsRouteNow();
+  if (!settingsHistOk || !SettingsMap.route(location.hash)) return;
+  settingsFrame.setAttribute("data-pointer", "");   // opened by a link: no ring
+  settingsRouteNow();
 }, () => {});
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => {

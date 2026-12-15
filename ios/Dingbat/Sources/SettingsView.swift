@@ -856,7 +856,7 @@ private struct WebhookPane: View {
     }
 }
 
-/// PRIVACY.md (the text of dingbat.gg/privacy.html) as native sections: each
+/// web/privacy.md (the web's Settings shows it too) as native sections: each
 /// `##` a section, its paragraphs and "- " lists one row.
 private struct PrivacyPane: View {
     @Environment(\.palette) private var palette
@@ -908,7 +908,7 @@ private struct PrivacyPane: View {
     }
 
     static let parts: [Part] = {
-        guard let url = Bundle.main.url(forResource: "PRIVACY", withExtension: "md"),
+        guard let url = Bundle.main.url(forResource: "privacy", withExtension: "md"),
               let md = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return ("\n" + md).components(separatedBy: "\n## ").enumerated().map { i, part in
             var lines = part.components(separatedBy: "\n").filter { !$0.isEmpty && !$0.hasPrefix("# ") }

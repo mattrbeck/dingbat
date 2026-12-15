@@ -64,16 +64,6 @@ const POLICIES = {
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; "),
-  // The privacy policy (tools/privacy.mjs): text, the app's stylesheet, and
-  // the script that puts the player's theme on.
-  "privacy.html": (html) => [
-    "default-src 'none'",
-    ["script-src", ...inlineScriptHashes(html)].join(" "),
-    ["style-src 'self'", ...styleBlockHashes(html)].join(" "),
-    "img-src 'self'",
-    "base-uri 'none'",
-    "form-action 'none'",
-  ].join("; "),
 };
 export const PAGES = Object.keys(POLICIES);
 

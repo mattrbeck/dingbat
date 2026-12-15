@@ -6639,6 +6639,51 @@ body.lib-has-games #home-notes {
   overflow: hidden;
 }
 
+/* A section to read (Privacy). */
+.s-prose {
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.s-prose,
+.s-prose * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.s-group.s-prose > * {
+  margin: 0;
+  color: var(--settings-label);
+}
+
+.s-group.s-prose > * + * {
+  margin-top: 10px;
+}
+
+/* The date line. */
+.s-section:first-child > .s-prose > p:first-child {
+  color: var(--settings-secondary);
+}
+
+.s-prose ul {
+  padding-left: 18px;
+}
+
+.s-prose li + li {
+  margin-top: 5px;
+}
+
+.s-prose a {
+  color: var(--settings-accent);
+}
+
+.s-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
 /* An empty group (a list index.js has yet to draw) shows nothing. */
 .s-group:empty {
   display: none;
@@ -7357,6 +7402,11 @@ body.pad-nav .s-seg-opt:has(input:focus),
 .gb-shade-input:focus-visible {
   outline: 2px solid var(--settings-accent);
   outline-offset: 1px;
+}
+
+/* The way back up takes focus as a pane opens: the same. */
+.modal-settings[data-pointer] :is(.settings-back, .s-up):focus-visible {
+  outline: none;
 }
 
 .theme-chip:focus-visible,

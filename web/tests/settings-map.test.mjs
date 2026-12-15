@@ -61,7 +61,7 @@ test("the panes are the spec's, in the root list's order", () => {
      ["Display & Appearance", "Controls", "Audio", "Play", "Game Boy", "Game Boy Advance",
       "Nintendo DS", "Google Drive", "General"]);
   const subs = SettingsMap.PANES.filter((p) => p.parent).map((p) => [p.id, p.parent]);
-  eq(subs, [["controller", "controls"], ["keyboard", "controls"], ["channels", "audio"], ["webhook", "general"]]);
+  eq(subs, [["controller", "controls"], ["keyboard", "controls"], ["channels", "audio"], ["webhook", "general"], ["privacy", "general"]]);
   const ids = SettingsMap.PANES.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, "one pane an id");
 });
@@ -134,6 +134,18 @@ test("a choice is segmented at 2 to 4 short options and a menu past that", () =>
 });
 
 // --- The renderer ------------------------------------------------------------
+
+test("the privacy policy is drawn whole from privacy.md", () => {
+  const md = readFileSync(new URL("../privacy.md", import.meta.url), "utf8");
+  const parts = SettingsMap.prose(doc, md);
+  const text = (e) => (e instanceof El ? (e.textContent ?? "") + e.children.map(text).join("") : e);
+  assert.equal(parts.length, md.match(/^## /gm).length + 1, "the opening, then a section a heading");
+  const flat = (s) => s.replace(/\s+/g, "");
+  assert.equal(flat(parts.map(text).join("")),
+    flat(md.replace(/^# .*\n/, "").replace(/^(## |- )/gm, "").replace(/\]\(https:[^)]+\)|\[|\*\*|`/g, "")));
+  const links = parts.flatMap((p) => p.all((e) => e.tag === "a"));
+  assert.ok(links.length && links.every((a) => a.href.startsWith("https://") && a.rel === "noopener"));
+});
 
 test("each typed row is one real control, under the id index.js binds", () => {
   const { panes } = rendered();

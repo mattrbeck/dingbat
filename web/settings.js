@@ -233,7 +233,7 @@ const SettingsMap = (() => {
       ] },
       { header: "About", rows: [
         button("Version", "settings-version-row", { valueId: "settings-version-value", plain: true }),
-        link("Privacy", "privacy.html"),
+        nav("Privacy", "privacy"),
         link("Acknowledgements", "notices.txt"),
         link("Source", "https://github.com/mattrbeck/dingbat"),
       ] },
@@ -244,6 +244,8 @@ const SettingsMap = (() => {
         { kind: "field", label: "Address", id: "save-hook-url", type: "url", placeholder: "https://example.com/saves" },
       ] },
     ] },
+    // The policy, drawn from privacy.md when first shown (index.js).
+    { id: "privacy", title: "Privacy", parent: "general", slot: "privacy-text", sections: [] },
   ];
 
   // The root list (the sidebar from 760 px), in its groups.
@@ -523,6 +525,38 @@ const SettingsMap = (() => {
 
   const sections = (doc, list) => list.map((s) => section(doc, s));
 
+  // Markdown as sections of reading: "## " a section, "- " lists, paragraphs;
+  // **strong**, `code` and [links](https:…) within them.
+  const inline = (doc, e, text) => {
+    for (const part of text.split(/(\*\*.+?\*\*|`.+?`|\[.+?\]\(https:[^)]+\))/)) {
+      const link = /^\[(.+)\]\((.+)\)$/.exec(part);
+      if (link) {
+        const a = el(doc, "a", "", link[1]);
+        a.href = link[2];
+        a.target = "_blank";
+        a.rel = "noopener";
+        e.append(a);
+      } else if (part.startsWith("**")) e.append(el(doc, "strong", "", part.slice(2, -2)));
+      else if (part.startsWith("`")) e.append(el(doc, "code", "", part.slice(1, -1)));
+      else if (part) e.append(part);
+    }
+    return e;
+  };
+  const prose = (doc, md) => md.replace(/^# .*\n/, "").trim().split(/\n(?=## )/).map((part) => {
+    const box = el(doc, "div", "s-section");
+    const group = el(doc, "div", "s-group s-prose");
+    for (const block of part.split(/\n{2,}/)) {
+      if (block.startsWith("## ")) box.append(el(doc, "h4", "s-header", block.slice(3)));
+      else if (block.startsWith("- ")) {
+        const list = el(doc, "ul");
+        for (const line of block.split("\n")) list.append(inline(doc, el(doc, "li"), line.slice(2)));
+        group.append(list);
+      } else group.append(inline(doc, el(doc, "p"), block));
+    }
+    box.append(group);
+    return box;
+  });
+
   // One pane: its way up (a sub-pane's, beside the sidebar), its title, its sections.
   const paneEl = (doc, p) => {
     const box = el(doc, "section", "settings-pane");
@@ -561,7 +595,7 @@ const SettingsMap = (() => {
   };
 
   return { PANES, TOP, TOP_IDS, THEMES, pane, paneOf, parent, top, url, route,
-           row, section, sections, rootSections, render };
+           row, section, sections, prose, rootSections, render };
 })();
 
 if (typeof document !== "undefined") {

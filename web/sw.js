@@ -16,6 +16,7 @@ const ASSETS = [
   "./zipwrite.js",
   "./framegrid.js",
   "./settings.js",
+  "./privacy.md",
   "./flap.png",
   "./flap-dusk.png",
   "./flap-dusk-crown.png",
