@@ -243,8 +243,9 @@ impl Nds {
     pub fn read7<const WIDTH: isize>(&mut self, a: u32) -> u32 {
         match a >> 24 {
             0x00 => {
-                // BIOSPROT: only code inside the BIOS reads it, and only code below
-                // BIOSPROT reads below BIOSPROT; anything else reads 0xFF bytes.
+                // BIOSPROT (GBATEK "DS Memory Control - BIOS"): only code inside the
+                // BIOS reads it, and only code below BIOSPROT reads below BIOSPROT;
+                // anything else reads 0xFF bytes. Fetches pass (pc is the address).
                 if a >= 0x4000 {
                     0u32
                 } else if self.arm7.cur_pc < (if a < self.biosprot { self.biosprot } else { 0x4000u32 }) {
@@ -416,7 +417,15 @@ impl Nds {
     // --- CPU mixins --------------------------------------------------------
 
     /// A data access takes the ARM7's one bus between two opcode fetches, so
-    /// the next fetch is nonsequential (bus7.nim has the evidence).
+    /// the next fetch is nonsequential: no main-RAM burst carries on across it
+    /// (GBATEK "ARM CPU Instruction Cycle Times": STR = 2N, the code half
+    /// nonsequential; "Main Memory is ALWAYS having the nonsequential 3 wait
+    /// PENALTY"). After a load GBATEK's 1S+1N+1I would leave it sequential; it
+    /// is charged nonsequential anyway: Pokemon Mystery Dungeon's boot (ARM7 code
+    /// in main RAM testing wifi RAM) keeps its per-frame RNG on the reference
+    /// frames only so (arm7_timing, docs/dev/oracles.md, docs/nds/accuracy.md).
+    /// The odd `last_fetch7` makes fetch_cost7 / fetch_jump7 charge N without
+    /// the branch refill.
     #[inline(always)]
     pub fn break_fetch7(&mut self) {
         self.last_fetch7 |= 1;

@@ -1,6 +1,10 @@
 //! Port of src/dingbat/nds/rewinding.nim: the DS core's rewind ring as the
 //! web and iOS front ends keep it (aligned payloads every REWIND_INTERVAL
-//! frames, a thumbnail of both screens, no keyframes).
+//! frames, a thumbnail of both screens, no keyframes). The thumbnail, once a
+//! second, feeds the scrubber and Report a Bug's timeline. A keyframe would be
+//! a ~2 MB zlib of the whole payload, a visible stall every few seconds, so a
+//! seek inflates its way back from the newest snapshot instead
+//! (docs/nds/savestate.md "Rewind's aligned payloads").
 //!
 //! Nim's nilable `Rewind` ref is `Option<&mut Rewind>` here.
 

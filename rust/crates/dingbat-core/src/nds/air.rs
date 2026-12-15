@@ -15,6 +15,11 @@
 
 use crate::nds::*;
 
+// Every machine runs to the same master-cycle target before any goes further.
+// A frame is posted when its carrier starts and first acts on a receiver after
+// its preamble, 96 us at the least, so a shorter quantum keeps every delivery in
+// the receiver's future: no rollback, no reordering, and no dependence on the
+// order the machines run in (docs/nds/wifi.md "The model").
 pub const AIR_QUANTUM: i64 = 4096; // master cycles per lockstep step: 61 us < 96 us
 
 /// A console on an Air: its Wifi and the scheduler that Wifi runs on.
@@ -63,6 +68,10 @@ pub fn deliver_mail<T: AirStation>(air: &Mutex<Air>, stations: &mut [T]) {
     }
 }
 
+/// A copy of `fw` with another console MAC (firmware[036h]) and its wifi
+/// settings CRC16 (firmware[02Ah], initial value 0, over 02Ch..02Ch+[02Ch]-1:
+/// GBATEK "DS Firmware Header") made valid again, so two consoles in one
+/// process can share one dump.
 pub fn firmware_with_mac(fw: &[u8], mac: [u8; 6]) -> Vec<u8> {
     let mut result = fw.to_vec();
     if result.len() < 0x200 {
