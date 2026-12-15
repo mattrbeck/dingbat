@@ -1,5 +1,12 @@
 //! In-process lockstep link (src/dingbat/gba/link.nim).
 //!
+//! N cores step in interleaved slices so none runs more than ~LINK_SLICE
+//! cycles (plus one bounded step) past the laggard; the initiator's
+//! EventType::Serial completion runs every peer to that cycle (run_to) before
+//! data latches, so the transfer ends on all cores at the same emulated time.
+//! Cross-core clocks are i64 global time = rebase offset + scheduler.cycles.
+//! More: docs/dev/multiplayer.md "In-process lockstep".
+//!
 //! Who owns two linked machines (netcore.rs and rollback.rs follow the
 //! same rule). A `Link` owns its cores (`cores: Vec<Box<Gba>>`); callers reach
 //! a machine as `link.cores[i]`. In Nim the driver holds a ref to the Link and

@@ -2,6 +2,11 @@
 //! Never blocks or touches a transport: bytes arrive through `feed_net_core`,
 //! frames leave via `take_outgoing`, and the clock advances only in
 //! `try_advance`, which returns NetAdvance::Stalled instead of waiting.
+//! The sync model (bounded lead, TRANSFER anchored at S, reply_wait at S+D):
+//! docs/dev/multiplayer.md "Network sync model". cpu.tick dispatches events
+//! after the instruction that crossed them, so try_advance sees reply_wait
+//! before another instruction runs; it does not run before the HELLO
+//! handshake reaches HelloState::Done.
 //!
 //! Ownership follows link.rs. A NetCore owns its machine (`nc.gba`).
 //! The core is stepped only through `run_net_core`, which moves the NetCore
@@ -32,7 +37,8 @@ const NETLINK_SLICE: isize = 4096;
 const CLOCK_INTERVAL: i64 = 4096;
 const FRAME_CYCLES: i64 = 280896;
 /// Frames the master may run ahead of the newest peer-confirmed round
-/// before falling back to the reply_wait stall.
+/// before falling back to the reply_wait stall. Caps rollback work and
+/// checkpoint memory (one state payload per frame).
 pub const SPEC_WINDOW_FRAMES: isize = 8;
 /// Saturating cap on the per-mode "responder mirrors us" counter.
 const ECHO_MAX: isize = 4;

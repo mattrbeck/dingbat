@@ -147,9 +147,11 @@ impl RollbackSession {
 
     /// Fingerprint the state before each sync_every-th frame once it is final:
     /// every input before it known (confirmed >= f-1), so no replay can change
-    /// it. Once each, here, not as frames are simulated. The state is the live
-    /// one at f == head, else ring slot f, put in for the fingerprint and taken
-    /// out again.
+    /// it. Once each, here, not as frames are simulated: a replay through f
+    /// would pay for another (measured: 9 ms ticks on Emerald in wasm). The
+    /// state is the live one at f == head, else ring slot f, put in for the
+    /// fingerprint and taken out again. The window keeps f in the ring: f-1 <=
+    /// confirmed and head - confirmed <= max_ahead + 1 < cap.
     fn sync_flush(&mut self) -> Result<(), StateError> {
         if self.sync_every <= 0 {
             return Ok(());
