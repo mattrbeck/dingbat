@@ -85,6 +85,8 @@ function wsConnect(port, extraHeaders = '') {
         try { socket.write(Buffer.from([0x88, 0x80, 0, 0, 0, 0])); } catch {}
         socket.end();
       },
+      // Abrupt: a TCP reset, as a phone dropping off the network can leave.
+      reset() { client.isClosed = true; socket.resetAndDestroy(); },
     };
 
     const markClosed = () => {
@@ -817,6 +819,28 @@ async function run() {
       assert(last === 204, 'ten notes a minute from one address are taken');
       assert((await post('RSNOTE0000000099')).status === 429, 'the eleventh is rate-limited');
     });
+
+  // A socket that resets right behind a message the server answers makes
+  // that answer fail to send; the socket must still give back its per-IP slot.
+  console.log('a failed send frees the per-IP slot:');
+  await withServer(PORT2, {}, async (port) => {
+    const xff = 'X-Forwarded-For: 192.0.2.77\r\n';
+    for (let i = 0; i < 20; i++) {
+      const c = await wsConnect(port, xff);
+      c.sendRaw('{"t":"nope"}');
+      c.reset();
+      await sleep(20);
+    }
+    await sleep(300);
+    const held = [];
+    for (let i = 0; i < 8; i++) held.push(await wsConnect(port, xff));
+    let refused = 0;
+    for (const c of held) {
+      try { if (/too many connections/.test((await c.next(300)).msg)) refused++; } catch {}
+    }
+    assert(refused === 0, `8 new sockets from that address are let in (${refused} refused)`);
+    for (const c of held) c.close();
+  });
 
   if (failures) { console.error(`\n${failures} assertion(s) failed`); process.exit(1); }
   console.log('\nall signaling room-lifecycle and token-broker tests passed');

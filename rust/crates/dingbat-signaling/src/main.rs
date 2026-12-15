@@ -498,7 +498,9 @@ fn sendFrame(c: &Rc<Conn>, opcode: u8, payload: &[u8]) -> impl std::future::Futu
             return;
         }
         if sock_send(&c, &frame).await.is_err() {
-            c.closed.set(true);
+            // A dead socket leaves through the one funnel, or it keeps its
+            // per-IP slot, its place in the live set and its descriptor.
+            teardown(&c);
         }
     }
 }
