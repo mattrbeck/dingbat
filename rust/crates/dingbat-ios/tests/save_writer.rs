@@ -58,6 +58,16 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
     g
 }
 
+/// Waits for a "slow" write to start: until then a newer write to its path
+/// replaces it.
+fn wait_started() {
+    let t = Instant::now();
+    while !STARTED.load(Ordering::SeqCst) {
+        assert!(t.elapsed() < Duration::from_secs(5), "the writer never started");
+        std::thread::yield_now();
+    }
+}
+
 fn scratch(dir: &str) -> PathBuf {
     let d = std::env::temp_dir().join(dir);
     let _ = std::fs::remove_dir_all(&d);
@@ -122,6 +132,7 @@ fn a_slow_write_does_not_hold_up_a_frame() {
     with_state(|st| {
         boot(st, &rom);
         LANDED.lock().unwrap().clear();
+        STARTED.store(false, Ordering::SeqCst);
         SLOW_MS.store(700, Ordering::SeqCst);
 
         // A frame that writes the save.
@@ -130,6 +141,7 @@ fn a_slow_write_does_not_hold_up_a_frame() {
         dingbat_run_frame(st);
         assert!(t.elapsed() < Duration::from_millis(350), "the frame took {:?}", t.elapsed());
         assert_eq!(gba_dirty(st), (false, String::new()), "the write is taken");
+        wait_started();
         // The queued flush neither.
         touch(st, 0x5B);
         let t = Instant::now();
@@ -160,10 +172,7 @@ fn drain_waits_for_what_was_queued_before_it() {
     // The first write to `a` under way, a second and a third queue behind it:
     // the third replaces the second, which has not started.
     let t = Instant::now();
-    while !STARTED.load(Ordering::SeqCst) {
-        assert!(t.elapsed() < Duration::from_secs(5), "the writer never started");
-        std::thread::yield_now();
-    }
+    wait_started();
     writer::put(&b, &[7; 16], true).unwrap();
     writer::put(&a, &[2; 64], true).unwrap();
     writer::put(&a, &[3; 64], true).unwrap();
