@@ -1,8 +1,16 @@
-//! Port of src/dingbat/nds/io/cart.nim: the Slot-1 card (ROM transfers,
-//! KEY1/KEY2) and its AUXSPI port to the save chip.
+//! The Slot-1 card (ROM transfers, KEY1/KEY2) and its AUXSPI port to the save
+//! chip: AUXSPICNT 0x40001A0, AUXSPIDATA 0x40001A2, ROMCTRL 0x40001A4, command
+//! 0x40001A8-AF, KEY2 seeds 0x40001B0-BB, data 0x4100010. The card side follows
+//! GBATEK "DS Cartridge Protocol"; modes, streams and the Assumed parts are in
+//! docs/nds/boot.md. Not modelled: NAND and DSi carts (command 3D), the HIGH-Z
+//! byte leading a KEY1 reply's dummy period.
 
 use crate::nds::*;
 
+/// GBATEK "1st Get ROM Chip ID": byte 0 maker (C2 = Macronix), byte 1 size
+/// (MB - 1 up to 128 MB, then 100h - N for N x 256 MB), byte 2 bit 0 infrared,
+/// byte 3 bit 7 the newer protocol. GBATEK's table sets bit 31 on every card of
+/// 128 MB and up and on few smaller ones, so: bit 31 from 128 MB.
 pub fn chip_id_for(size: usize, ir: bool) -> u32 {
     let p = core::cmp::max(1, size >> 20).next_power_of_two();
     let size = if p <= 128 { p - 1 } else { 0x100 - p / 256 };
@@ -39,6 +47,7 @@ impl Cart {
 impl Cart {
     pub fn new(rom: Vec<u8>) -> Self {
         let size = rom.len();
+        // Gamecode 'I...': a card with an infrared port (GBATEK "NDS Gamecodes").
         let ir = size > 0x0C && rom[0x0C] == b'I';
         let sel = if size > 0x13 { rom[0x13] } else { 0u8 };
         let mut result =
@@ -47,10 +56,13 @@ impl Cart {
             result.chip_id = 0xFFFF_FFFFu32;
         }
         result.backup.ir = ir;
+        // Rune Factory (ARFx) defeats detection: GBATEK "DS Cartridge Backup"
+        // says "force 64Kbyte EEPROM".
         if size > 0x0E && result.rom[0x0C] == b'A' && result.rom[0x0D] == b'R' && result.rom[0x0E] == b'F' {
             result.backup.force_kind(bkEeprom);
         }
         result.set_key1_table(Vec::new());
+        // Assumed: any shared seed will do.
         result.sync_key2(cartcrypt::card_seed0(0, sel));
         result
     }
@@ -63,11 +75,15 @@ impl Cart {
         self.romctrl = 0;
     }
 
+    /// Master cycles per card byte: ROMCTRL.27 picks 5 or 8 bus cycles.
     #[inline]
     pub fn byte_cycles(&self) -> i64 {
         if (self.romctrl & (1u32 << 27)) != 0 { 16 } else { 10 }
     }
 
+    /// The first word is ready (DRQ, ROMCTRL.23) after the 8 command bytes,
+    /// gap1 and 4 data bytes; each further word 4 bytes later, plus gap2 after
+    /// each 0x200 bytes when ROMCTRL.28 is set.
     pub fn schedule_word(&self, sched: &mut NdsScheduler, first: bool) {
         let mut bytes = 4i64;
         if first {
@@ -101,6 +117,7 @@ impl Cart {
 
     pub fn reply_raw(&mut self, cmd: [u8; 8], len: usize) {
         match cmd[0] {
+            // Header, repeated every 0x1000 bytes (GBATEK "Get Header").
             0x00 => {
                 for i in 0..len {
                     self.buf[i] = self.rom_byte(i & 0xFFF);
@@ -124,6 +141,9 @@ impl Cart {
         let mut cmd = [0u8; 8];
         cmd[..4].copy_from_slice(&hi.to_be_bytes());
         cmd[4..].copy_from_slice(&lo.to_be_bytes());
+        // The newer protocol sends each command twice or nine times with the
+        // same bytes (GBATEK "Cart Protocol Variants"); a secure block's
+        // 0x200-byte portions follow one another.
         self.key1_repeat = cmd == self.last_cmd;
         if !self.key1_repeat {
             self.sec_pos = 0;
@@ -149,11 +169,16 @@ impl Cart {
         }
     }
 
+    /// Mode changes take effect once the reply is out; on the newer protocol
+    /// (chip ID bit 31) once the second send is, the first only announces it
+    /// (GBATEK "Cart Protocol Variants": the BIOS sends 4/1/2/A twice).
     pub fn after_key1(&mut self) {
         if (self.chip_id & 0x8000_0000u32) != 0 && !self.key1_repeat {
             return;
         }
         match self.last_cmd[0] >> 4 {
+            // 4llllmmmnnnkkkkk: mmmnnn seeds the card's KEY2 (GBATEK "KEY2
+            // 39bit Seed Values").
             0x4 => {
                 let mmmnnn = (((self.last_cmd[2] as u32) & 0xF) << 20)
                     | ((self.last_cmd[3] as u32) << 12)
@@ -245,6 +270,8 @@ impl Cart {
         }
     }
 
+    /// 0x4100010, read by the CPU or slot-1 DMA. The next word starts only
+    /// once this one is read; without one ready the last word reads again.
     pub fn read_data(&mut self, irq9: &mut IrqCtl, irq7: &mut IrqCtl, sched: &mut NdsScheduler) -> u32 {
         if (self.romctrl & 0x0080_0000u32) == 0 {
             return self.last_word;
@@ -327,6 +354,8 @@ impl Cart {
                         self.backup.deselect();
                     }
                 }
+                // AUXSPIDATA: 8 bits at the baud rate (4/2/1 MHz, 512 kHz) keep
+                // busy up; the reply is stored at once (GBATEK "AUXSPIDATA").
                 if (mask & 0x00FF_0000u32) != 0 && self.spi_selected() {
                     self.spi_out = self.backup.transfer((v >> 16) as u8, pc);
                     self.spi_busy_until = sched.now + spi_byte_cycles(self.auxspicnt);
@@ -349,6 +378,7 @@ impl Cart {
                     let s1 = (self.seed_lo[cpu][1] as u64) | (((self.seed_hi[cpu][1] & 0x7F) as u64) << 32);
                     self.con_k2.seed(s0, s1);
                 }
+                // Reset released: raw mode, KEY2 at its pre-init seeds (GBATEK).
                 if self.in_reset && (self.romctrl & 0x2000_0000u32) != 0 {
                     self.in_reset = false;
                     self.mode = cmRaw;

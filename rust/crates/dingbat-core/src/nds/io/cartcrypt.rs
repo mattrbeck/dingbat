@@ -1,12 +1,19 @@
-//! Port of src/dingbat/nds/io/cartcrypt.nim.
+//! DS card encryption (GBATEK "DS Encryption by Gamecode/Idcode (KEY1)" and
+//! "DS Encryption by Random Seed (KEY2)"). KEY1 is a Blowfish variant keyed by
+//! the gamecode (or the firmware's idcode); its 0x1048-byte initial table lives
+//! in the ARM7 BIOS and is read from the user's dump at run time: dingbat has no
+//! copy, so without a BIOS7 dump there is no KEY1 and callers fall back. KEY2 is
+//! a pair of 39-bit LFSRs whose low bytes XOR the card bus stream on both ends.
 
 use crate::nds::*;
 
+// In the ARM7 BIOS (GBATEK "KEY1").
 pub const KEY1_TABLE_OFFSET: usize = 0x30;
 pub const KEY1_TABLE_SIZE: usize = 0x1048;
 pub const KEY2_MASK: u64 = (1u64 << 39) - 1;
 pub const KEY2_SEED1: u64 = 0x5C879B9B05u64;
 pub const KEY2_PRE_SEED0: u64 = 0x58C56DE0E8u64;
+// header[0x13] bits 0-2 pick one (GBATEK "KEY2 39bit Seed Values").
 pub const KEY2_SEED_BYTES: [u8; 8] = [0xE8u8, 0x4D, 0x5A, 0xB1, 0x17, 0x8F, 0x99, 0xD5];
 pub const SECURE_AREA_ID: &[u8; 8] = b"encryObj";
 pub const SECURE_DESTROYED: u32 = 0xE7FFDEFFu32;
@@ -14,7 +21,9 @@ pub const SECURE_DESTROYED: u32 = 0xE7FFDEFFu32;
 // ---------------------------------------------------------------------------
 // KEY1
 
-/// The KEY1 table in a BIOS7 dump; empty when the dump is short or blanked.
+/// The KEY1 table in a BIOS7 dump; empty when the dump is short or blanked
+/// (incomplete NDS7 dumps have the first 4 KB zero-filled, GBATEK "BIOSes";
+/// the HLE BIOS has no table either).
 pub fn key1_table_from_bios7(bios7: &[u8]) -> Vec<u8> {
     let at = KEY1_TABLE_OFFSET;
     match bios7.get(at..at + KEY1_TABLE_SIZE) {
@@ -32,6 +41,7 @@ impl Key1 {
         self.buf[0x312 + (z & 0xFF) as usize] + x
     }
 
+    /// GBATEK encrypt_64bit: lo = [ptr+0] (Y), hi = [ptr+4] (X).
     pub fn encrypt64(&self, lo: &mut u32, hi: &mut u32) {
         let mut y = *lo;
         let mut x = *hi;
@@ -44,6 +54,7 @@ impl Key1 {
         *hi = y ^ self.buf[0x11];
     }
 
+    /// GBATEK decrypt_64bit.
     pub fn decrypt64(&self, lo: &mut u32, hi: &mut u32) {
         let mut y = *lo;
         let mut x = *hi;
@@ -80,6 +91,7 @@ impl Key1 {
     }
 }
 
+/// GBATEK init_keycode(idcode, level, modulo).
 pub fn init_key1(table: &[u8], idcode: u32, level: u32, modulo: usize) -> Key1 {
     assert!(table.len() == KEY1_TABLE_SIZE);
     let mut result = Key1::default();
@@ -131,6 +143,9 @@ impl Key1 {
     }
 }
 
+/// GBATEK gamecart_decryption, the secure-area half: the first 8 bytes with
+/// the level-2 key, then every 8 bytes of the first 2 KB with the level-3 key.
+/// `area` starts at ROM 0x4000.
 pub fn decrypt_secure_area(table: &[u8], gamecode: u32, area: &mut [u8]) {
     let k2 = init_key1(table, gamecode, 2, 8);
     k2.crypt_block(area, 0, false);
@@ -149,6 +164,8 @@ pub fn encrypt_secure_area(table: &[u8], gamecode: u32, area: &mut [u8]) {
     k2.crypt_block(area, 0, true);
 }
 
+/// GBATEK "Secure Area Size": present when the ARM9 ROM offset is in
+/// 0x4000..0x7FFF.
 pub fn has_secure_area(rom: &[u8]) -> bool {
     if rom.len() < 0x8000 {
         return false;
@@ -184,6 +201,8 @@ pub fn secure_area_form(rom: &[u8], table: &[u8]) -> SecureAreaForm {
     SecureAreaForm::Unknown
 }
 
+/// ROM 0x4000..0x7FFF as a card holds it (first 2 KB KEY1-encrypted), for
+/// the KEY1 "Get Secure Area Block" command.
 pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
     if table.len() != KEY1_TABLE_SIZE {
         return Vec::new();
@@ -200,6 +219,9 @@ pub fn card_secure_area(rom: &[u8], table: &[u8]) -> Vec<u8> {
     result
 }
 
+/// What the BIOS leaves of the ARM9 binary's first 2 KB: decrypted, ID
+/// checked, then the ID (on a mismatch the whole 2 KB) overwritten with
+/// E7FFDEFF (GBATEK "Secure Area ID"). False leaves `area` as dumped.
 pub fn boot_secure_area(rom: &[u8], table: &[u8], area: &mut [u8]) -> bool {
     match secure_area_form(rom, table) {
         SecureAreaForm::Encrypted => {
@@ -240,6 +262,8 @@ pub fn init_key2(seed0: u64, seed1: u64) -> Key2 {
 }
 
 impl Key2 {
+    /// Step, then XOR: this order yields GBATEK's pre-init dummy stream (HIGH-Z,
+    /// C5, 3A, 81, ...), checked in dingbat-tests nds_boot_test.
     #[inline]
     pub fn next(&mut self) -> u8 {
         let x = self.x;
@@ -256,6 +280,7 @@ impl Key2 {
     }
 }
 
+/// Card seed 0 after "Activate KEY2" (GBATEK).
 pub fn card_seed0(mmmnnn: u32, seed_select: u8) -> u64 {
     (((mmmnnn & 0xFFFFFF) as u64) << 15) + 0x6000u64 + KEY2_SEED_BYTES[(seed_select & 7) as usize] as u64
 }
