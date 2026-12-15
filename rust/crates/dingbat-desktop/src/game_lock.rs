@@ -32,7 +32,8 @@ use std::fs::{File, OpenOptions, TryLockError};
 /// ahead without one (the lock file could not be made).
 // PORT: the Nim's fd / Handle is the open `File` (std's `try_lock` is flock
 // LOCK_EX|LOCK_NB on Unix and LockFileEx EXCLUSIVE|FAIL_IMMEDIATELY on
-// Windows; std opens O_CLOEXEC / not inheritable). Not Clone: dropping a
+// Windows; std opens O_CLOEXEC / not inheritable, so a child process never
+// keeps the lock alive after dingbat ends). Not Clone: dropping a
 // FileLock closes the file, which lets go of the lock (Nim kept an
 // overwritten or forgotten fd open until the process ended).
 #[derive(Default, Debug)]

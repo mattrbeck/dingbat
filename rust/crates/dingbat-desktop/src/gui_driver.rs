@@ -1,12 +1,42 @@
-//! gui_driver.nim: drive the desktop app from outside, as a user would:
+//! Drive the desktop app from outside, as a user would:
 //! keys, mouse, text, file drops, window events, and screenshots of the
 //! whole window (menus and dialogs included). Built only with the
 //! `gui_driver` feature; nothing here exists in a normal build.
 //!
 //! DINGBAT_DRIVE=<dir> names a directory. Append lines to <dir>/cmd; each
 //! is `<id> <command> [args]`, run in order, one step per loop iteration,
-//! and acknowledged as `<id> ok` (or `<id> error <why>`) in <dir>/ack. The
-//! commands are listed in gui_driver.nim.
+//! and acknowledged as `<id> ok` (or `<id> error <why>`) in <dir>/ack:
+//!
+//! ```text
+//! key <name> down|up [cmd] [ctrl] [shift] [alt] [caps] [repeat]
+//!                         name as SDL_GetKeyFromName ("S", "Left", "Return",
+//!                         "Tab", "`", "F12"), `_` for a space, or a raw keycode
+//!                         (0x400000E3 = LGUI; 0x5A = 'Z', the key SDL 3
+//!                         reports for z under Shift or Caps Lock)
+//! text <utf-8>            typed into a focused field
+//! move <x> <y>            mouse to window point (x, y)
+//! down|up <x> <y> [right]
+//! click <x> <y> [right]   move, down, a few frames, up
+//! wheel <dy>
+//! drop <path>             a file dropped on the window
+//! drag over|leave         a file dragged over the window, or away
+//! window focus_lost|focus_gained|close
+//! quit                    the window's close box / Cmd+Q path
+//! frames <n>              let n loop iterations run
+//! sleep <ms>
+//! shot <path.png>         the next presented frame, whole window
+//! state                   acked `ok fullscreen=0|1 window=WxH`
+//! show [front]            show the window (fullscreen needs it); front: above
+//!                         other apps' windows, the keyboard left where it is
+//!                         (macOS), so its frames reach the glass
+//! fullscreen os           macOS: AppKit's own toggle, what the green button
+//!                         and Ctrl+Cmd+F do
+//! pad attach|detach       plug in / unplug a virtual SDL gamepad
+//! pad button <n> down|up  its button n (SDL order)
+//! pad axis <n> <value>    its axis n (-32768..32767)
+//! pad rumble              acked `ok rumbles=<n> on=0|1`: rumble requests it
+//!                         took, and whether the last was a buzz (not a stop)
+//! ```
 //!
 //! The window is created hidden, so the user's real mouse and keyboard never
 //! reach it and it never takes focus from what they are doing; the menu bar,

@@ -243,6 +243,11 @@ void main() { frag_color = present(tex_coord); }
     };
 }
 
+// Metal: the game and border textures are R16Uint holding the core's BGR555
+// words as they are (bit 15 the border's opaque flag), read texel by texel
+// with OpenGL's NEAREST + REPEAT rule, so both presenters pick the same texel
+// for every fragment and see the same v / 31 levels. Params is 128 bytes with
+// no padding; sys/metal.rs MetalParams mirrors it.
 macro_rules! msl_prelude {
     () => {
         r#"#include <metal_stdlib>

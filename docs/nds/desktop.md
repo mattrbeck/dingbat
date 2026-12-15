@@ -1,11 +1,11 @@
 # DS games in the desktop app (DS beta)
 
-The native app (`src/dingbat.nim`, SDL2 + Dear ImGui) plays `.nds` games
-behind **Settings > General > Advanced > DS beta**, off by default ("Lets DS
-games load. An early, incomplete Nintendo DS core."). The DS-only half that
-needs no window is `src/dingbat/frontend/nds_game.nim`
-(tests/desktop_nds_test.nim builds it headless); the web
-(`src/dingbat_nds_wasm.nim`, docs/nds/web.md) and iOS (`src/dingbat_ios.nim`)
+The native app (`rust/crates/dingbat-desktop`, SDL 3 + Dear ImGui) plays
+`.nds` games behind **Settings > General > Advanced > DS beta**, off by
+default ("Lets DS games load. An early, incomplete Nintendo DS core."). The
+DS-only half that needs no window is `src/nds_game.rs` there
+(`src/bin/desktop_nds_test.rs` builds it headless); the web
+(`rust/crates/dingbat-em-nds`, docs/nds/web.md) and iOS (`rust/crates/dingbat-ios`)
 front ends are the models it follows.
 
 ## Off (the default)
@@ -40,14 +40,14 @@ as a DS game. The next game opened follows the setting.
 | Battery | The cart's save chip in `<rom>.sav` beside the ROM (in the zip's cache folder for a zip), as the GB/GBA battery: read at boot (the core's rules, docs/nds/saves.md), written within a second of the game changing it (then again while it goes on) and at every switch, Reset and quit. A write that fails shows the same "save file can't be written" notice. |
 | Firmware settings | What a game or the DS menu writes to the firmware flash (name, birthday, language, Wi-Fi settings) is kept once per computer in `<config dir>/nds/flash.bin`, shared by every DS game, in the iOS app's record format (the image, then the firmware base it was written on). On the built-in firmware only its user area is laid over this build's, as on the web (docs/nds/web.md "Firmware settings"); over a dump, the written image whole. The user's `firmware.bin` is never written. |
 | BIOS / firmware dumps | Settings > BIOS, below the GBA BIOS: DS ARM9 BIOS (`bios9.bin`), DS ARM7 BIOS (`bios7.bin`), DS firmware (`firmware.bin`), each optional (HLE BIOS, built-in firmware without). Used from the next DS game loaded; stored as `nds: bios9/bios7/firmware` and kept by Reset to Defaults. Direct boot only (no firmware menu boot). |
-| Save states | The nine slots, Quick Save / Quick Load and the Save States window, in the same slot files (named by the ROM file and `rom_identity`), with a 128x192 thumbnail of both screens. A DS switched off by its game has no state to save. A refused state says why with the usual sentences (a state made with the other BIOS, HLE or a dump, is `srkIncompatible`). |
-| Rewind | The backquote key while Rewind is on: a ring of `state_payload(aligned = true)` snapshots every 10 frames, capped at 64 MB, without keyframes (the web's choice: each would be a 2 MB zlib), applied with `load_own_payload`. Dropped on a state load. |
+| Save states | The nine slots, Quick Save / Quick Load and the Save States window, in the same slot files (named by the ROM file and `state_rom_identity`), with a 128x192 thumbnail of both screens. A DS switched off by its game has no state to save. A refused state says why with the usual sentences (a state made with the other BIOS, HLE or a dump, is `StateRejectKind::Incompatible`). |
+| Rewind | The backquote key while Rewind is on: a ring of `state_payload(true)` snapshots every 10 frames, capped at 64 MB, without keyframes (the web's choice: each would be a 2 MB zlib), applied with `load_own_payload`. Dropped on a state load. |
 | Screenshot | F12: both screens as shown (256x384, or 256k x 384k with HD 3D at k), no colour correction. |
 
 ## Not on the desktop (yet)
 
 Hidden or greyed for a DS game, never reached: cheats (the Cheats window
-edits GB/GBA codes; `nds/cheats.nim` is not wired here), the Link Cable
+edits GB/GBA codes; `nds/cheats.rs` is not wired here), the Link Cable
 window and network link (GBA only), the GB/GBA debug windows, the audio
 channel toggles, rumble, the playtest input log, the latency test. Also not
 done: the microphone, a gap between the screens (the hq4x/xBR filters can
