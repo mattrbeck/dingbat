@@ -1812,6 +1812,8 @@ nds_struct! {
         pub watch: u32,
         pub io_last: String,
         pub io_repeat: isize,
+        /// Why the latest state load was refused.
+        pub state_refusal: StateRefusal = Default::default(),
     }
 }
 

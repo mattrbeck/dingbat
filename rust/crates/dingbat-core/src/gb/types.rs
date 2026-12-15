@@ -947,6 +947,8 @@ pub struct Gb {
     pub apu: GbApu,
     pub sgb: Option<Box<SgbState>>,
     pub cheats: Option<Box<crate::common::cheats::CheatEngine>>,
+    /// Why the latest state load was refused.
+    pub state_refusal: crate::common::serialize::StateRefusal,
     pub hdma_wake_dot: i32,
     pub m1_early: bool,
     pub vbl_early: bool,

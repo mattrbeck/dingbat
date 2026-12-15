@@ -12,7 +12,7 @@
 use crate::nds::geometry::{CMD_PARAMS, HD_SUB, floor_div};
 use crate::nds::gpuexport::GPU_HEADER;
 use crate::nds::*;
-use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const RENDER_START_LINE: usize = 214;
 pub const CACHE_LINES: usize = 48;
@@ -102,7 +102,7 @@ thread_local! {
     /// Nim's `g.sched == nil`: an untimed Gpu3d (tests/nds_3d_test.nim,
     /// nds_2d_test.nim), every command taking no time. The tests set it
     /// where the Nim leaves `sched` nil.
-    pub static SCHED_NIL: Cell<bool> = const { Cell::new(false) };
+    pub static SCHED_NIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(feature = "test_harness")]
@@ -602,12 +602,11 @@ impl Gpu3d {
     }
 }
 
-thread_local! {
-    /// Scenes exported by any core in this process (never reset).
-    pub static SCENE_SERIAL: Cell<u32> = const { Cell::new(0) };
-    /// Texture images built by any core in this process (never reset).
-    pub static TEX_SERIAL: Cell<u32> = const { Cell::new(0) };
-}
+// Scenes exported and texture images built by any core in this process,
+// never reset: a host keeps its uploads across cores and knows an export by
+// these numbers, so they cannot belong to one machine.
+static SCENE_SERIAL: AtomicU32 = AtomicU32::new(0);
+static TEX_SERIAL: AtomicU32 = AtomicU32::new(0);
 
 impl Gpu3d {
     pub fn export_gpu(&mut self, vram: &Vram, reused: bool) {
@@ -620,11 +619,9 @@ impl Gpu3d {
             if self.gpu_tex_gen != vram.tex_gen || self.gpu_tex.is_empty() {
                 gpuexport::slot_images(vram, &mut self.gpu_tex, &mut self.gpu_pal);
                 self.gpu_tex_gen = vram.tex_gen;
-                TEX_SERIAL.with(|s| s.set(s.get() + 1));
-                self.gpu_tex_ver = TEX_SERIAL.with(|s| s.get());
+                self.gpu_tex_ver = TEX_SERIAL.fetch_add(1, Relaxed) + 1;
             }
-            SCENE_SERIAL.with(|s| s.set(s.get() + 1));
-            self.gpu_gen = SCENE_SERIAL.with(|s| s.get());
+            self.gpu_gen = SCENE_SERIAL.fetch_add(1, Relaxed) + 1;
             gpuexport::export_scene(
                 &mut self.gpu_last,
                 &self.polys,

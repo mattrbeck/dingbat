@@ -77,7 +77,8 @@ pub const NDS_SKIP: &[&str] = &[
     "cut_at", // run_until's long slices
     "ovl9",
     "ovlx9",
-    "ovl_top9", // one opcode's data overlap (bus9.nim), stale between opcodes
+    "ovl_top9",      // one opcode's data overlap (bus9.nim), stale between opcodes
+    "state_refusal", // the latest load's refusal, not the machine's state
 ];
 pub const CPU_SKIP: &[&str] = &[
     "bus",
@@ -2629,21 +2630,17 @@ impl Nds {
     /// The full plain state image: header, payload and (with `thumbnail`) a
     /// 128x192 BGR555 picture of both screens.
     pub fn state_bytes(&mut self, thumbnail: bool) -> Vec<u8> {
+        self.state_image(thumbnail, true)
+    }
+
+    /// state_bytes, its payload hash left 0 unless `hashed` (seal_state).
+    pub fn state_image(&mut self, thumbnail: bool, hashed: bool) -> Vec<u8> {
         let payload = self.state_payload(false);
         let rom_id = rom_identity(&self.cart.rom);
-        if thumbnail {
-            let thumb = self.thumbnail();
-            make_state_bytes(
-                CoreKind::Nds,
-                rom_id,
-                self.cart.rom.len() as u32,
-                &payload,
-                (&thumb, THUMB_W as u16, THUMB_H as u16),
-                WholeRom::default(),
-            )
-        } else {
-            make_state_bytes_plain(CoreKind::Nds, rom_id, self.cart.rom.len() as u32, &payload, WholeRom::default())
-        }
+        let thumb = if thumbnail { self.thumbnail() } else { Vec::new() };
+        let (w, h) = if thumbnail { (THUMB_W as u16, THUMB_H as u16) } else { (0, 0) };
+        let n = self.cart.rom.len() as u32;
+        make_state_image(CoreKind::Nds, rom_id, n, &payload, (&thumb, w, h), WholeRom::default(), hashed)
     }
 
     /// `state_bytes` as bytes.
@@ -2674,17 +2671,17 @@ impl Nds {
         self.cart.rom = rom;
         match self.apply_new(payload, true) {
             Ok(()) => {
-                set_last_state_reject_kind(StateRejectKind::None);
+                self.state_refusal.start();
                 true
             }
-            Err(e) => {
-                set_last_state_error(&e.msg);
-                if last_state_reject_kind() == StateRejectKind::None {
-                    set_last_state_reject_kind(StateRejectKind::Corrupt);
+            Err(mut e) => {
+                if e.kind == StateRejectKind::None {
+                    e.kind = StateRejectKind::Corrupt;
                 }
                 let rom = std::mem::take(&mut self.cart.rom);
                 *self = *before;
                 self.cart.rom = rom;
+                self.state_refusal.refuse(&e);
                 false
             }
         }
@@ -2695,11 +2692,10 @@ impl Nds {
     /// and every range guard still apply, and a refusal leaves the machine
     /// untouched.
     pub fn load_state_payload(&mut self, payload: &[u8]) -> bool {
-        set_last_state_reject_kind(StateRejectKind::None);
-        set_last_state_error("");
+        self.state_refusal.start();
+        self.state_refusal.note("");
         if payload.is_empty() {
-            set_last_state_error("empty DS state payload");
-            set_last_state_reject_kind(StateRejectKind::Truncated);
+            self.state_refusal.refuse(&state_error_kind("empty DS state payload", StateRejectKind::Truncated));
             return false;
         }
         self.apply_checked(payload)
@@ -2710,16 +2706,15 @@ impl Nds {
     /// part-applied) only if it is refused anyway. `as_new` = false keeps the
     /// save chips' dirty flags and HD 3D's history.
     pub fn load_own_payload(&mut self, payload: &[u8], as_new: bool) -> bool {
-        set_last_state_reject_kind(StateRejectKind::None);
-        set_last_state_error("");
+        self.state_refusal.start();
+        self.state_refusal.note("");
         if payload.is_empty() {
             return false;
         }
         let dirty = self.cart.backup.dirty;
         let dirty2 = self.slot2.slot2_save_dirty();
         if let Err(e) = self.apply_new(payload, as_new) {
-            set_last_state_error(&e.msg);
-            set_last_state_reject_kind(StateRejectKind::Corrupt);
+            self.state_refusal.refuse(&state_error_kind(&e.msg, StateRejectKind::Corrupt));
             return false;
         }
         if !as_new {
@@ -2730,11 +2725,10 @@ impl Nds {
     }
 
     /// Validate and apply a state image (plain or packed). False on refusal,
-    /// the machine untouched; `last_state_reject_kind` says why and
-    /// `last_state_error` gives the detail.
+    /// the machine untouched; `state_refusal` says why.
     pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
-        set_last_state_reject_kind(StateRejectKind::None);
-        set_last_state_error("");
+        self.state_refusal.start();
+        self.state_refusal.note("");
         let parsed = (|| -> Result<Vec<u8>, StateError> {
             let img = unpack_state(data)?;
             let sp = parse_state_payload(
@@ -2761,7 +2755,7 @@ impl Nds {
         let payload = match parsed {
             Ok(p) => p,
             Err(e) => {
-                set_last_state_error(&e.msg);
+                self.state_refusal.refuse(&e);
                 return false;
             }
         };

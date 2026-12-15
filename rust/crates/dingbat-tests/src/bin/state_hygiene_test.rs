@@ -495,6 +495,7 @@ walk_struct!(gb::Gb {
     skip apu,
     skip sgb,
     skip cheats,
+    skip state_refusal, // the latest load's refusal, not the machine's state
     walk hdma_wake_dot,
     walk m1_early,
     walk vbl_early,
@@ -954,6 +955,7 @@ walk_struct!(gba::Gba {
     skip dma,
     skip serial,
     skip cheats,
+    skip state_refusal, // the latest load's refusal, not the machine's state
     skip test_output,
     skip replay_mute, // PORT: the Rust front ends' replay mute; no Nim field
     skip sd_swi_t0,

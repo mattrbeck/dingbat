@@ -17,8 +17,8 @@ came from did, native or wasm.
 | `state_layout(n)` | the field walk as text (`ndsrun --state-layout`) |
 | `pack_state` / `unpack_state` (common/serialize.rs) | the storage form: header plain, rest zlib |
 
-Refusals set `last_state_reject_kind` (`StateRejectKind`) and
-`last_state_error` (the detail): `srkNotAState`, `srkWrongCore` (a GB/GBA
+Refusals set the machine's `state_refusal` (copied into the front ends'
+`last_state_reject_kind` and `last_state_error`): a `StateRejectKind` and the detail: `srkNotAState`, `srkWrongCore` (a GB/GBA
 state), `srkWrongRom`, `srkTooNew` (newer container or payload revision),
 `srkTruncated`, `srkCorrupt` (hash, section marker or range check), and the
 new `srkIncompatible` (appended, ordinal 8): a DS state for this game that

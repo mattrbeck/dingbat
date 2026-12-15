@@ -1849,6 +1849,8 @@ pub struct Gba {
     pub dma: DMA,
     pub serial: Serial,
     pub cheats: Option<Box<crate::common::cheats::CheatEngine>>,
+    /// Why the latest state load was refused.
+    pub state_refusal: crate::common::serialize::StateRefusal,
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
     // the front ends' ReplayMute (online_link.nim mute_replays wraps

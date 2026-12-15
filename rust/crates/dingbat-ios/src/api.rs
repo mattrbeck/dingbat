@@ -52,8 +52,8 @@ use dingbat_core::common::rewind::{
 };
 use dingbat_core::common::rom_exts::{GB_ROM_EXTS, ROM_EXTS};
 use dingbat_core::common::serialize::{
-    STATE_HEADER_SIZE, StateError, StateRejectKind, bgr555_bytes, last_state_error, last_state_reject_kind,
-    pack_state, seal_state, set_last_state_error, set_last_state_reject_kind, state_unhashed,
+    STATE_HEADER_SIZE, StateError, StateRejectKind, bgr555_bytes, last_state_error, last_state_reject_kind, pack_state,
+    seal_state, set_last_state_error, set_last_state_reject_kind,
 };
 use dingbat_core::common::timestretch::TimeStretch;
 use dingbat_core::common::zippy;
@@ -2589,15 +2589,15 @@ pub fn dingbat_state_open(st: &mut State) -> i32 {
     }
     let kind = st.state_kind;
     let cores = &mut st.cores;
-    st.state_image = state_unhashed(|| match kind {
-        ekGBA => cores.gba_().state_bytes(true),
-        ekGB => cores.gb_().state_bytes(true),
+    st.state_image = match kind {
+        ekGBA => cores.gba_().state_image(true, false),
+        ekGB => cores.gb_().state_image(true, false),
         ekNDS => {
             let n = cores.nds_();
-            if n.powered_off() { Vec::new() } else { n.state_bytes(true) }
+            if n.powered_off() { Vec::new() } else { n.state_image(true, false) }
         }
         ekNone => Vec::new(),
-    });
+    };
     st.state_image.len() as i32
 }
 

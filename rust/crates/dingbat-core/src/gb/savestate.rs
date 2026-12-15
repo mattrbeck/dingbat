@@ -17,10 +17,7 @@ pub const GB_SEC_SGB: u8 = 0xBBu8;
 pub const GB_SEC_MACH: u8 = 0xBCu8; // rev 6: fields of the GB object itself
 pub const GB_SEC_END: u8 = 0xBFu8;
 
-/// Nim `newException(StateError, msg)`: unlike `state_error`, it leaves
-/// `last_state_reject_kind` alone.
-// the error value needs a kind; StateRejectKind::None, as serialize.rs does for the
-// errors Nim raises without `state_error`.
+/// A refusal of no particular kind (`state_error`'s is Corrupt).
 fn new_state_error(msg: &str) -> StateError {
     StateError { msg: msg.to_string(), kind: StateRejectKind::None }
 }
@@ -1464,24 +1461,17 @@ impl Gb {
 
     /// Full validated state image (header + payload) for in-memory transports.
     pub fn state_bytes(&mut self, thumbnail: bool) -> Vec<u8> {
+        self.state_image(thumbnail, true)
+    }
+
+    /// state_bytes, its payload hash left 0 unless `hashed` (seal_state).
+    pub fn state_image(&mut self, thumbnail: bool, hashed: bool) -> Vec<u8> {
         let payload = self.gb_state_payload(false);
-        if thumbnail {
-            let cs = self.gb_rom_checksum();
-            let sz = self.gb_rom_size();
-            let thumb = self.gb_thumbnail();
-            make_state_bytes(
-                CoreKind::Gb,
-                cs,
-                sz,
-                &payload,
-                (&thumb, GB_THUMB_W as u16, GB_THUMB_H as u16),
-                WholeRom::default(),
-            )
-        } else {
-            let cs = self.gb_rom_checksum();
-            let sz = self.gb_rom_size();
-            make_state_bytes_plain(CoreKind::Gb, cs, sz, &payload, WholeRom::default())
-        }
+        let cs = self.gb_rom_checksum();
+        let sz = self.gb_rom_size();
+        let thumb = if thumbnail { self.gb_thumbnail() } else { Vec::new() };
+        let (w, h) = if thumbnail { (GB_THUMB_W as u16, GB_THUMB_H as u16) } else { (0, 0) };
+        make_state_image(CoreKind::Gb, cs, sz, &payload, (&thumb, w, h), WholeRom::default(), hashed)
     }
 
     /// Apply a validated payload, restoring the live machine if it fails midway.
@@ -1493,17 +1483,16 @@ impl Gb {
         self.cartridge.rom = rom;
         match self.gb_apply_state(payload, rev, false) {
             Ok(()) => {
-                set_last_state_reject_kind(StateRejectKind::None);
+                self.state_refusal.start();
                 return true;
             }
             Err(e) => {
-                set_last_state_error(&e.msg);
-                echo!("Load state failed: {}", last_state_error());
+                let rom = std::mem::take(&mut self.cartridge.rom);
+                *self = *backup;
+                self.cartridge.rom = rom;
+                self.refuse_state(&e);
             }
         }
-        let rom = std::mem::take(&mut self.cartridge.rom);
-        *self = *backup;
-        self.cartridge.rom = rom;
         false
     }
 
@@ -1533,14 +1522,18 @@ impl Gb {
         state_names_rom(data, CoreKind::Gb, cs, sz, &[], WholeRom::default())
     }
 
+    fn refuse_state(&mut self, e: &StateError) {
+        self.state_refusal.refuse(e);
+        echo!("Load state failed: {}", e.msg);
+    }
+
     /// Validate and apply a full state image. Mirrors load_state's rollback.
     pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
-        set_last_state_reject_kind(StateRejectKind::None);
+        self.state_refusal.start();
         let image = match self.parse_state_image(data, "state data") {
             Ok(i) => i,
             Err(e) => {
-                set_last_state_error(&e.msg);
-                echo!("Load state failed: {}", last_state_error());
+                self.refuse_state(&e);
                 return false;
             }
         };
@@ -1572,8 +1565,8 @@ impl Gb {
         match res {
             Ok(()) => true,
             Err(e) => {
-                set_last_state_error(&e.to_string());
-                echo!("Save state failed: {}", last_state_error());
+                self.state_refusal.note(&e.to_string());
+                echo!("Save state failed: {}", e);
                 false
             }
         }
@@ -1581,14 +1574,13 @@ impl Gb {
 
     /// Restore emulator state from path. Frame boundaries only.
     pub fn load_state(&mut self, path: &str) -> bool {
-        set_last_state_reject_kind(StateRejectKind::None); // see load_state_bytes
+        self.state_refusal.start();
         let cs = self.gb_rom_checksum();
         let sz = self.gb_rom_size();
         let image = match read_state_payload(path, CoreKind::Gb, cs, sz, &[], WholeRom::default()) {
             Ok(i) => i,
             Err(e) => {
-                set_last_state_error(&e.msg);
-                echo!("Load state failed: {}", last_state_error());
+                self.refuse_state(&e);
                 return false;
             }
         };

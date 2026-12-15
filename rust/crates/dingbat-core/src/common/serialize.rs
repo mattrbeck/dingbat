@@ -1,9 +1,9 @@
 //! Port of `src/dingbat/common/serialize.nim`: the little-endian Writer/Reader
 //! pair, the field guards and the .state container.
 //!
-//! A `StateError` carries the reject kind; `last_state_reject_kind` /
-//! `last_state_error` are thread-locals, set where the Nim sets its globals
-//! (`state_error` sets the kind).
+//! A `StateError` carries the reject kind. Each machine keeps the latest
+//! refusal of a load (`StateRefusal`) and copies it into the front ends'
+//! record, `last_state_reject_kind` / `last_state_error`.
 
 use std::cell::{Cell, RefCell};
 
@@ -56,13 +56,14 @@ pub const WHOLE_ROM_TRAILER_LEN: isize = 8;
 pub const STATE_FLAG_DEFLATED: u16 = 0x8000;
 const STATE_DEFLATE_LEVEL: isize = BEST_SPEED;
 
+// The front ends' record of the last refusal: the machines write it, and the
+// front ends also clear it and write their own.
 thread_local! {
-    static UNHASHED: Cell<bool> = const { Cell::new(false) };
     static LAST_STATE_REJECT_KIND: Cell<StateRejectKind> = const { Cell::new(StateRejectKind::None) };
     static LAST_STATE_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// Set beside `last_state_error` by every refusal (every `state_error`).
+/// Set beside `last_state_error` by a machine's refused load.
 pub fn last_state_reject_kind() -> StateRejectKind {
     LAST_STATE_REJECT_KIND.with(|k| k.get())
 }
@@ -88,8 +89,37 @@ pub fn state_error(msg: &str) -> StateError {
 }
 
 pub fn state_error_kind(msg: &str, kind: StateRejectKind) -> StateError {
-    set_last_state_reject_kind(kind);
     StateError { msg: msg.to_string(), kind }
+}
+
+/// A machine's latest state load: why it was refused, or kind None and no
+/// message when it loaded.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct StateRefusal {
+    pub kind: StateRejectKind,
+    pub msg: String,
+}
+
+impl StateRefusal {
+    /// A load starts: kind None (the message stays until the next refusal).
+    pub fn start(&mut self) {
+        self.kind = StateRejectKind::None;
+        set_last_state_reject_kind(StateRejectKind::None);
+    }
+
+    /// The load is refused with `e`; the front ends' record says so too.
+    pub fn refuse(&mut self, e: &StateError) {
+        self.kind = e.kind;
+        self.msg.clone_from(&e.msg);
+        set_last_state_reject_kind(e.kind);
+        set_last_state_error(&e.msg);
+    }
+
+    /// A message with no refusal kind (a save that failed).
+    pub fn note(&mut self, msg: &str) {
+        self.msg = msg.to_string();
+        set_last_state_error(msg);
+    }
 }
 
 pub fn check_range(v: isize, lo: isize, hi: isize, field: &str) -> Result<(), StateError> {
@@ -345,7 +375,15 @@ pub fn legacy_payload_version(core: CoreKind, container: u32) -> u32 {
 }
 
 impl Writer {
-    fn write_state_header(&mut self, core: CoreKind, rom_checksum: u32, rom_size: u32, payload: &[u8], flags: u16) {
+    fn write_state_header(
+        &mut self,
+        core: CoreKind,
+        rom_checksum: u32,
+        rom_size: u32,
+        payload: &[u8],
+        flags: u16,
+        hashed: bool,
+    ) {
         self.buf.extend_from_slice(STATE_MAGIC);
         self.write_u32(STATE_VERSION);
         self.write_u8(core as u8);
@@ -354,23 +392,9 @@ impl Writer {
         self.write_u32(rom_checksum);
         self.write_u32(rom_size);
         self.write_u32(payload.len() as u32);
-        self.write_u32(if UNHASHED.get() { 0 } else { fnv1a(payload) });
+        self.write_u32(if hashed { fnv1a(payload) } else { 0 });
         self.buf.extend_from_slice(payload);
     }
-}
-
-/// `f` with every state image it makes left unhashed (payload hash 0), for
-/// `seal_state` to finish on another thread: a DS payload's hash costs
-/// milliseconds on a phone.
-pub fn state_unhashed<R>(f: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            UNHASHED.set(self.0);
-        }
-    }
-    let _restore = Restore(UNHASHED.replace(true));
-    f()
 }
 
 /// Full state-file image: header, payload, then the trailers: a thumbnail
@@ -381,8 +405,23 @@ pub fn make_state_bytes(
     rom_checksum: u32,
     rom_size: u32,
     payload: &[u8],
+    thumbnail: (&[u8], u16, u16),
+    whole_rom: WholeRom,
+) -> Vec<u8> {
+    make_state_image(core, rom_checksum, rom_size, payload, thumbnail, whole_rom, true)
+}
+
+/// make_state_bytes, the payload hash left 0 unless `hashed`: an image for
+/// `seal_state` to finish on another thread (a DS payload's hash costs
+/// milliseconds on a phone).
+pub fn make_state_image(
+    core: CoreKind,
+    rom_checksum: u32,
+    rom_size: u32,
+    payload: &[u8],
     (thumbnail, thumb_w, thumb_h): (&[u8], u16, u16),
     whole_rom: WholeRom,
+    hashed: bool,
 ) -> Vec<u8> {
     let has_thumb = thumbnail.len() as isize == thumb_w as isize * thumb_h as isize * 2 && thumb_w > 0 && thumb_h > 0;
     let mut flags = if has_thumb { STATE_FLAG_THUMBNAIL } else { 0u16 };
@@ -390,7 +429,7 @@ pub fn make_state_bytes(
         flags |= STATE_FLAG_WHOLE_ROM;
     }
     let mut w = Writer::default();
-    w.write_state_header(core, rom_checksum, rom_size, payload, flags);
+    w.write_state_header(core, rom_checksum, rom_size, payload, flags, hashed);
     if has_thumb {
         w.write_u16(thumb_w);
         w.write_u16(thumb_h);
@@ -510,7 +549,7 @@ pub fn pack_state(image: &[u8]) -> Vec<u8> {
     pack_image(image, None)
 }
 
-/// An image made under `state_unhashed`, hashed and packed: the bytes
+/// An image made unhashed (`make_state_image`), hashed and packed: the bytes
 /// `pack_state` gives for the same state made hashed. None for anything
 /// that is not a plain image. Touches nothing but its input.
 pub fn seal_state(image: &[u8]) -> Option<Vec<u8>> {
@@ -593,16 +632,13 @@ pub fn unpack_state(data: &[u8]) -> Result<Vec<u8>, StateError> {
     Ok(result)
 }
 
-/// unpack_state for the readers that never fail and leave
-/// last_state_reject_kind alone: an unreadable body reads as no image.
+/// unpack_state for the readers that never fail: an unreadable body reads
+/// as no image.
 fn unpack_quietly(data: &[u8]) -> Vec<u8> {
     if !is_packed_state(data) {
         return data.to_vec();
     }
-    let kind = last_state_reject_kind();
-    let result = unpack_state(data).unwrap_or_default();
-    set_last_state_reject_kind(kind);
-    result
+    unpack_state(data).unwrap_or_default()
 }
 
 nim_enum! {
@@ -887,7 +923,7 @@ mod tests {
         // legacy checksum accepted, other ROM refused
         assert!(parse_state_payload(&packed, CoreKind::Gba, 9, 0x100, "t", &[0x1234_5678], WR).is_ok());
         let e = parse_state_payload(&packed, CoreKind::Gba, 9, 0x100, "t", &[], WR).unwrap_err();
-        assert_eq!((e.kind, last_state_reject_kind()), (StateRejectKind::WrongRom, StateRejectKind::WrongRom));
+        assert_eq!(e.kind, StateRejectKind::WrongRom);
         let other = WholeRom { hash: 1, ..WR };
         let e = parse_state_payload(&packed, CoreKind::Gba, 0x1234_5678, 0x100, "t", &[], other).unwrap_err();
         assert_eq!(e.kind, StateRejectKind::WrongRom);
@@ -906,7 +942,6 @@ mod tests {
         let packed = pack_state(&img);
         let wrong_core = parse_state_payload(&packed, CoreKind::Gba, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
         assert_eq!(wrong_core.kind, StateRejectKind::WrongCore);
-        assert_eq!(last_state_reject_kind(), StateRejectKind::WrongCore);
         // a plain image cut inside its payload
         let e =
             parse_state_payload(&img[..img.len() - 10], CoreKind::Gb, 7, 8, "t", &[], WholeRom::default()).unwrap_err();
@@ -934,10 +969,11 @@ mod tests {
             parse_state_payload(&damaged, CoreKind::Gb, 7, 8, "t", &[], WholeRom::default()).unwrap_err().kind,
             StateRejectKind::Corrupt
         );
-        // the quiet readers leave the reject kind alone
+        // a reader touches nothing but its input
         set_last_state_reject_kind(StateRejectKind::None);
         let wr_img = pack_state(&make_state_bytes_plain(CoreKind::Gba, 7, 8, &p, WR));
         assert_eq!(parse_state_whole_rom(&wr_img[..wr_img.len() - 4]).kind, WholeRomTrailer::Absent);
+        assert!(parse_state_payload(b"hello", CoreKind::Gb, 7, 8, "x", &[], WR).is_err());
         assert_eq!(last_state_reject_kind(), StateRejectKind::None);
         // whole-ROM trailer cut off a plain image
         let wr_plain = make_state_bytes_plain(CoreKind::Gba, 7, 8, &p, WR);
