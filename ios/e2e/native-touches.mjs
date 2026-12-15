@@ -4,7 +4,7 @@
 // (web/e2e/fakedrive.mjs) for the pull to refresh. The test posts the system
 // events to the app through its `-debug-events` hook (DebugEvents.swift).
 //
-//   ios/build-core.sh sim && ios/build-webrtc.sh sim
+//   rust/tools/build-ios-core.sh sim && ios/build-webrtc.sh sim
 //   xcodegen generate --spec ios/e2e/uitest/project.yml --project ios --project-root ios
 //   xcodebuild -project ios/DingbatUITest.xcodeproj -scheme DingbatUITest \
 //     -sdk iphonesimulator -destination id=<udid> -derivedDataPath <dd> build-for-testing

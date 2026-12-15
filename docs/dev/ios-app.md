@@ -1,18 +1,55 @@
 # The iOS app
 
-`ios/` is a native SwiftUI app around the core (`libdingbat.a`, built from
-`src/dingbat_ios.nim`). It follows the web front-end (`web/`): the same
-screens, labels, settings and defaults, so a player moving between
+`ios/` is a native SwiftUI app around the core (`libdingbat.a`, the Rust
+core's `rust/crates/dingbat-ios`). It follows the web front-end (`web/`):
+the same screens, labels, settings and defaults, so a player moving between
 dingbat.gg and the app finds the same thing. This page says what the app
 has, where it differs from the web, and what it leaves off.
 
-Build: `ios/build-core.sh` and `ios/build-webrtc.sh` (both slices; the
-second fetches libdatachannel and mbedTLS at pinned tags into `ios/deps`
-and needs CMake and Ninja), then `cd ios && xcodegen generate` and build
-the `Dingbat` scheme. The presenter's Metal shader is compiled at launch
-(`PresentShader.swift`), so the build needs no Metal toolchain. The C API
-is tested on the desktop by `tests/ios_api_test.nim` (`nimble
-test_iosapi`, in CI on Linux).
+The C API (`ios/include/dingbat.h`) was written in Nim
+(`src/dingbat_ios.nim`) and ported line for line, so the Nim names this
+page gives are the Rust's too. The app runs the Rust core alone: TestFlight
+build 10 held both cores with Nim the default, build 11 both with Rust the
+default (Settings › General › Advanced › Core), build 12 on Rust only.
+Bug reports and the diagnostics line name the core (`rust`), so a report
+from 10 or 11 says which one it came from.
+
+Build: `rust/tools/build-ios-core.sh` and `ios/build-webrtc.sh` (both
+slices, or `sim` / `device`; the second fetches libdatachannel and mbedTLS
+at pinned tags into `ios/deps` and needs CMake and Ninja), then
+`xcodegen generate --spec ios/project.yml` and build the `Dingbat` scheme:
+
+    rust/tools/build-ios-core.sh sim
+    xcodegen generate --spec ios/project.yml
+    xcodebuild -project ios/Dingbat.xcodeproj -scheme Dingbat -configuration Debug \
+      -destination 'generic/platform=iOS Simulator' -derivedDataPath <dd> build
+
+The project links `ios/lib-rust/<platform>/libdingbat.a` by path and
+`libwebrtcdc.a` from `ios/lib/<platform>`; no build setting picks a core.
+The presenter's Metal shader is compiled at launch (`PresentShader.swift`),
+so the build needs no Metal toolchain. The C API is tested on the desktop
+by `rust/tools/ci.sh ios` (the Rust core: a panic faults the game) and by
+`tests/ios_api_test.nim` on the Nim core (`nimble test_iosapi`, in CI on
+Linux); `ios/dual/check.sh` and `ios/dual/link_check.sh` run both cores
+through it on a Mac and compare them (rust/PORTING.md, "Checking a core
+against Nim").
+
+Release (a profile-guided device library, then the archive; bump
+`CURRENT_PROJECT_VERSION` in `ios/project.yml` first):
+
+    rust/tools/ios-pgo.sh <out.profdata> <rom>...
+    PGO=<out.profdata> rust/tools/build-ios-core.sh device
+    xcodegen generate --spec ios/project.yml
+    xcodebuild -project ios/Dingbat.xcodeproj -scheme Dingbat -configuration Release \
+      -destination generic/platform=iOS -archivePath <Dingbat.xcarchive> \
+      -allowProvisioningUpdates archive
+
+then `xcodebuild -exportArchive -archivePath <Dingbat.xcarchive>
+-exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates`,
+the plist's `method` `app-store-connect`, `destination` `upload` and
+`teamID` the project's. A profile fits the core it was recorded from:
+record again after core changes (`build-ios-core.sh` counts the functions
+it no longer fits).
 
 Tests against the real web build, on a headless simulator (both muted):
 `node ios/e2e/drive-sync.mjs <Dingbat.app>` (one Drive library across the
@@ -53,7 +90,7 @@ pull to sync against the fake Drive.
 | Menu: Quick Save / Quick Load / Rewind to a Moment / Slow Motion (a row of four buttons, each a glyph over Save / Load / Rewind / Slow), Library, Save States, Manage Saves, Capture (Screenshot, Record, Clip that!, Printed Photos), Link Cable, Cheats, Settings, Report a Bug. On a phone held upright it is a sheet over the touch controls (a handle to pull it down by, the quick row, the rows in two columns, the volume last), the picture in view above it; held sideways it drops from the bar with the same two columns, so nothing scrolls until Capture is opened; on a phone Capture's items open two across under both columns, uncovered as the rows part; on iPad it drops from the bar as one list | `GameMenu` (`Form`) and the sheets |
 | Local 2P (the web's debug rig behind `?2p`; here the `-2p` launch argument shows each tile's 2P): two cores of one game on the emulated cable, both screens at once; touch drives the screen tapped last, a controller player 2; player 1's battery is the game's save, player 2's its own (`save:<name>-p2`, a copy of player 1's the first time); rewind, states, cheats, speed and capture stand down | `TwoPlayer`, `dingbat_link_*` |
 | Add pictures: every game with no picture booted in the core without becoming the loaded game (its session put back, or its boot run toward a title, bounded), the screen kept as its library picture, never a one-colour one (the run waits up to 600 more frames for a real screen; still blank, the tile keeps its cartridge and the game is left out of later runs and of the button until it is played, gets a new file or a picture from play; the picture a game leaves on pause or Library skips a blank screen too); offered once (after the boot's Drive pull, up to 15 s, so it never pictures a boot screen over a picture still coming down; the run waits for that pull too and keeps any picture that arrives meanwhile), then from the library head while any game lacks one a run would open; signed in, Drive-only games too, fetched and not kept, counted toward the button only with the sheet's Drive switch (remembered) on | `AddPictures` |
-| Crash recovery: the session taken every minute of play, kept as checkpoints too (nine, spread over play time, the ones from before a crash frozen); runs that end unseen counted per game, and after two in a row a tap on the game opens "… stopped unexpectedly" (Resume an earlier moment, or Start from in-game save); the tile menu's Resume from Earlier. A moment from before the last in-game save takes its battery back, the newer save kept for Restore Old Save | `Checkpoints`, `CrashWatch`, `MomentsView` |
+| Crash recovery: the session taken every minute of play, kept as checkpoints too (nine, spread over play time, the ones from before a crash frozen); runs that end unseen counted per game, and after two in a row a tap on the game opens "… stopped unexpectedly" (Resume an earlier moment, or Start from in-game save); the tile menu's Resume from Earlier. A moment from before the last in-game save takes its battery back, the newer save kept for Restore Old Save. Nothing slow runs on the display tick: battery saves the core writes mid-frame go to its writer thread (`rust/crates/dingbat-ios/src/writer.rs`; a failed write leaves the save dirty for the next flush), and every call that reads or replaces a save waits for it (`dingbat_flush_save`, load, reset, unload, the link and rollback exits, and so going to the background); a checkpoint queues the flush (`dingbat_flush_save_queued`) and copies the state out (`dingbat_state_open`), then on the session I/O queue waits for the file (`dingbat_writer_drain`), reads the save's signature and hashes and deflates the state (`dingbat_state_seal`). The Taptic Engine is woken when a game opens and when the app returns, so the first press does not start it (`Peripherals.warmTap`) | `Checkpoints`, `CrashWatch`, `MomentsView` |
 | Google Drive: sign in through the browser (the web's broker flow), one library with dingbat.gg (saves, states, sessions, pictures, the library file, renames, deletions with the "removed on another device" sheet), Drive-only tiles that download on tap, hand-off between devices, kept saves, the sync indicator and Sync now | `DriveAuth`, `DriveClient`, `DriveSync`, `DriveViews` |
 | Record and "Clip that!": the last minute replayed frame-exact from the clip ring into an MP4 (H.264 at 4x, AAC), with the "Save a Clip" range picker and progress; Record captures play as it happens. The file goes to the share sheet | `ClipExporter`, `ClipViews`, `dingbat_clip_*` |
 | Link Cable online: the same code on both sides pairs through the web's signaling server, then a WebRTC data channel carries the web's input-rollback protocol, so an iPhone links with a browser or another iPhone. Cross-game trades send each side's ROM first; pause and 2x drive both sides; Disconnect (two taps, menu or the bar's pill); idle auto-disconnect; the game plays on when the friend leaves. With no server (or by choice) the manual code exchange: Share code / Copy code, the friend's code, Confirm; codes re-minted while unshared, the fallback when the server does not answer | `NetLink`, `RTCPeer` (libdatachannel), `LinkSignaling`, `SDPCodec` (the web's byte format), `LinkCableView`, `dingbat_rollback_*` |

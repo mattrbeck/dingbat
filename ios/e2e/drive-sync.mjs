@@ -5,7 +5,7 @@
 // routing; the app through this script's HTTP server and the app's debug
 // `-drive-stub` flag. Nothing leaves the machine, and the app runs muted.
 //
-//   ios/build-core.sh sim && (cd ios && xcodegen generate)
+//   rust/tools/build-ios-core.sh sim && (cd ios && xcodegen generate)
 //   xcodebuild ... -sdk iphonesimulator -derivedDataPath <dd> build   # Debug
 //   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.wasm
 //   node ios/e2e/drive-sync.mjs <path to Dingbat.app> [simulator udid]

@@ -7,7 +7,7 @@
 // the browser's session must end, and on its return it must hear the link
 // ended while it was away. Both run muted.
 //
-//   ios/build-core.sh sim && ios/build-webrtc.sh sim
+//   rust/tools/build-ios-core.sh sim && ios/build-webrtc.sh sim
 //   xcodegen generate --spec ios/e2e/uitest/project.yml --project ios --project-root ios
 //   xcodebuild -project ios/DingbatUITest.xcodeproj -scheme DingbatUITest \
 //     -sdk iphonesimulator -destination id=<udid> -derivedDataPath <dd> build-for-testing

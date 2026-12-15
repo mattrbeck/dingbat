@@ -285,7 +285,7 @@ struct ReportBugView: View {
         let machine = withUnsafeBytes(of: &sys.machine) { raw in
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
-        return "dingbat \(version) (\(build)) \(AppBuild.commit) \(CoreChoice.runningName) | ios | \(d.systemName) \(d.systemVersion) | \(machine) | "
+        return "dingbat \(version) (\(build)) \(AppBuild.commit) \(AppBuild.core) | ios | \(d.systemName) \(d.systemVersion) | \(machine) | "
             + "\(Int(s.bounds.width))x\(Int(s.bounds.height))@\(Int(s.scale))"
     }
 
@@ -359,7 +359,7 @@ struct ReportBugView: View {
             "game": g.fileName,
             "savedFrom": savedFrom,
             "diagnostics": Self.diagnostics(),
-            "core": CoreChoice.runningName,
+            "core": AppBuild.core,
             // Never the ROM.
             "state": state.map { $0.base64EncodedString() } ?? NSNull(),
         ]

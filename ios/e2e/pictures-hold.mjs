@@ -20,7 +20,7 @@
 // did; its debug notifications pictures-run and pictures-stop are the head's
 // Add pictures and the run's Stop.
 //
-//   ios/build-core.sh sim && (cd ios && xcodegen generate)
+//   rust/tools/build-ios-core.sh sim && (cd ios && xcodegen generate)
 //   xcodebuild ... -sdk iphonesimulator -derivedDataPath <dd> build   # Debug
 //   node ios/e2e/pictures-hold.mjs <path to Dingbat.app> [simulator udid]
 

@@ -8,7 +8,7 @@
 // Nothing leaves the machine but a STUN query; both run muted. The app
 // writes its hashes to tmp/linkdump.txt in its container.
 //
-//   ios/build-core.sh sim && ios/build-webrtc.sh sim && (cd ios && xcodegen generate)
+//   rust/tools/build-ios-core.sh sim && ios/build-webrtc.sh sim && (cd ios && xcodegen generate)
 //   xcodebuild ... -sdk iphonesimulator -derivedDataPath <dd> build   # Debug
 //   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.wasm
 //   node ios/e2e/link.mjs <path to Dingbat.app> [simulator udid]

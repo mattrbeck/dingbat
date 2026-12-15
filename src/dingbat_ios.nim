@@ -1,4 +1,5 @@
-# iOS C API for the core (static library, ios/build-core.sh; header
+# iOS C API for the core (the app runs its Rust port, rust/crates/dingbat-ios;
+# this one is for tests/ios_api_test.nim and ios/dual; header
 # ios/include/dingbat.h): the web build's features (src/dingbat_wasm.nim)
 # under dingbat_* names.
 #

@@ -1,11 +1,12 @@
 # xcodegen spec for the dingbat iOS app (SwiftUI shell around libdingbat.a).
 #
 # Build steps:
-#   ios/build-core.sh                # produce ios/lib/*/libdingbat.a first
+#   rust/tools/build-ios-core.sh     # produce ios/lib-rust/*/libdingbat.a first
 #   ios/build-webrtc.sh              # and ios/lib/*/libwebrtcdc.a (online link)
 #   cd ios && xcodegen generate      # emits Dingbat.xcodeproj (gitignored)
 #   xcodebuild -project Dingbat.xcodeproj -scheme Dingbat \
 #     -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+# (a release: docs/dev/ios-app.md "Release")
 #
 name: Dingbat
 options:
@@ -153,24 +154,13 @@ targets:
         SWIFT_VERSION: "5.9"
         SWIFT_OBJC_BRIDGING_HEADER: Dingbat/Sources/Bridging.h
         HEADER_SEARCH_PATHS: "$(PROJECT_DIR)/include $(PROJECT_DIR)/lib/include"
-        # Which libdingbat.a: nim (ios/build-core.sh, into lib/) or, with
-        # DINGBAT_CORE=rust on the xcodebuild line, the Rust port
-        # (rust/tools/build-ios-core.sh, into lib-rust/), or with
-        # DINGBAT_CORE=dual both, switched in Settings > General > Advanced
-        # (ios/build-dual-core.sh, into lib-dual/). libwebrtcdc.a is always
-        # lib/'s.
-        DINGBAT_CORE: nim
-        DINGBAT_CORE_DIR_nim: lib
-        DINGBAT_CORE_DIR_rust: lib-rust
-        DINGBAT_CORE_DIR_dual: lib-dual
-        DINGBAT_CORE_LDFLAGS_rust: -liconv
-        DINGBAT_CORE_LDFLAGS_dual: -liconv
-        # (Swift's #if and the header's #ifdef both see these)
-        DINGBAT_CORE_SWIFTFLAGS_rust: -D DINGBAT_RUST_CORE -Xcc -DDINGBAT_RUST_CORE
-        DINGBAT_CORE_SWIFTFLAGS_dual: -D DINGBAT_RUST_CORE -D DINGBAT_DUAL_CORE -Xcc -DDINGBAT_RUST_CORE -Xcc -DDINGBAT_DUAL_CORE
-        LIBRARY_SEARCH_PATHS: "$(PROJECT_DIR)/$(DINGBAT_CORE_DIR_$(DINGBAT_CORE))/$(PLATFORM_NAME) $(PROJECT_DIR)/lib/$(PLATFORM_NAME)"
-        OTHER_LDFLAGS: "-ldingbat -lwebrtcdc -lc++ -lcompression $(DINGBAT_CORE_LDFLAGS_$(DINGBAT_CORE))"
-        OTHER_SWIFT_FLAGS: "$(inherited) $(DINGBAT_CORE_SWIFTFLAGS_$(DINGBAT_CORE))"
+        # The core: rust/tools/build-ios-core.sh's libdingbat.a, linked by
+        # its path so no other libdingbat.a on a search path can stand in
+        # for it. libwebrtcdc.a is lib/'s (ios/build-webrtc.sh).
+        LIBRARY_SEARCH_PATHS: "$(PROJECT_DIR)/lib/$(PLATFORM_NAME)"
+        OTHER_LDFLAGS: "$(PROJECT_DIR)/lib-rust/$(PLATFORM_NAME)/libdingbat.a -lwebrtcdc -lc++ -lcompression -liconv"
+        # The header's Rust-only functions (Swift's #if sees it too).
+        OTHER_SWIFT_FLAGS: "$(inherited) -D DINGBAT_RUST_CORE -Xcc -DDINGBAT_RUST_CORE"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES

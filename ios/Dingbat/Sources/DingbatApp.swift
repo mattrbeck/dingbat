@@ -8,8 +8,8 @@ struct DingbatApp: App {
     @StateObject private var library = RomLibrary.shared
 
     init() {
-        // Before any core call: which core this run is on (a dual build).
-        CoreChoice.applyAtLaunch()
+        // Builds 10 and 11 kept a choice of core here; nothing reads it now.
+        UserDefaults.standard.removeObject(forKey: "coreRust")
         // Before anything opens a game: a run that ended unseen is counted.
         CrashWatch.noteCrashedRun()
         // A link session the last run never ended (the app was killed): its

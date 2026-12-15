@@ -6,17 +6,11 @@ enum AppBuild {
     static var commit: String { Bundle.main.infoDictionary?["DingbatCommit"] as? String ?? "" }
     static var label: String {
         let c = commit
-        if !c.isEmpty && c != "unknown" { return "dingbat " + String(c.prefix(12)) + core }
-        return "dingbat " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") + core
+        if !c.isEmpty && c != "unknown" { return "dingbat " + String(c.prefix(12)) }
+        return "dingbat " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
     }
-    /// A build with both cores says which one this run is on.
-    private static var core: String {
-        #if DINGBAT_DUAL_CORE
-        return " " + CoreChoice.name(rust: CoreChoice.runningRust)
-        #else
-        return ""
-        #endif
-    }
+    /// Bug reports name it: builds 10 and 11 could run either of two.
+    static let core = "rust"
 }
 
 /// Settings (docs/dev/settings-design.md): a navigation stack of panes on a
@@ -540,14 +534,11 @@ private struct PaneContent: View {
     // MARK: General
 
     private var general: [SSection] {
-        var advanced: [SRow] = unlocked
+        let advanced: [SRow] = unlocked
             ? [.nav("Save webhook", value: s.saveWebhook.isEmpty ? "Off" : "On", to: .webhook),
                .toggle("DS beta", $s.dsBeta, badge: .highlyExperimental)]
             : [.nav("Save webhook", locked: .advanced, to: .webhook),
                .toggle("DS beta", .constant(false), badge: .highlyExperimental, locked: .advanced)]
-        #if DINGBAT_DUAL_CORE
-        advanced.append(.custom("core", CoreRow()))
-        #endif
         return [
             SSection("Advanced", advanced),
             SSection("About", [.custom("version", VersionRow()), .nav("Acknowledgements", to: .acknowledgements)]),

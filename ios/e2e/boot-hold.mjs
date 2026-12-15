@@ -5,7 +5,7 @@
 // session the iPhone sends next carries the web's save, not its own older
 // one (DriveSync.holdForBootPull; docs/dev/home-screen.md, "The first sync").
 //
-//   ios/build-core.sh sim && (cd ios && xcodegen generate)
+//   rust/tools/build-ios-core.sh sim && (cd ios && xcodegen generate)
 //   xcodebuild ... -sdk iphonesimulator -derivedDataPath <dd> build   # Debug
 //   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.wasm
 //   node ios/e2e/boot-hold.mjs <path to Dingbat.app> [simulator udid]

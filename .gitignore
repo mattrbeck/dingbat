@@ -112,7 +112,7 @@ dmg_boot.bin
 # Windows cross-build output
 dist/
 
-# iOS build artifacts (built by ios/build-core.sh / xcodegen)
+# iOS build artifacts (rust/tools/build-ios-core.sh, ios/build-webrtc.sh, xcodegen)
 ios/lib/
 ios/lib-rust/
 ios/deps/

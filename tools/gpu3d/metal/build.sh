@@ -1,14 +1,13 @@
 #!/bin/sh
-# Builds tools/gpu3d/metal's harness (main.swift): the iOS app's core
-# library (src/dingbat_ios.nim) for macOS, linked with the app's Metal
+# Builds tools/gpu3d/metal's harness (main.swift): the Nim core's iOS C
+# API (src/dingbat_ios.nim) for macOS, linked with the app's Metal
 # renderer (ios/Dingbat/Sources/NdsGpu3d*.swift).
 #
 #   tools/gpu3d/metal/build.sh        -> $OUT/ndsmetal (default /tmp/ndsmetal)
 # Env: OUT=<dir>, NIMCACHE=<dir>
 #
 # -d:test_harness gives the core library the iOS audio ring on macOS (the
-# harness never drains it: no sound). The flags are otherwise the iOS
-# build's (ios/build-core.sh).
+# harness never drains it: no sound).
 set -eu
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 OUT=${OUT:-/tmp/ndsmetal}

@@ -251,6 +251,20 @@ indentation attached a branch to an inner `if`, the Rust braces to the outer
 one. It only shows on the path that takes the branch, so check nesting
 against the Nim's indent widths when translating a dense chain.
 
+## The iOS app
+
+The app links this port alone: `crates/dingbat-ios`, built by
+`rust/tools/build-ios-core.sh` into `ios/lib-rust/`. TestFlight build 10
+held both cores with Nim the default, build 11 both with Rust the default,
+build 12 Rust only. `src/dingbat_ios.nim` stays the reference:
+`tests/ios_api_test.nim` drives it, and `ios/dual` compares the two through
+the C API (above). A release is profile-guided:
+
+    rust/tools/ios-pgo.sh <out.profdata> <rom>...
+    PGO=<out.profdata> rust/tools/build-ios-core.sh device
+
+then the archive line in docs/dev/ios-app.md.
+
 ## CI
 
 `.github/workflows/rust.yml`, on the same pushes as test.yml (main, PRs,

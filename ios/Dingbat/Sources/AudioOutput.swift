@@ -4,7 +4,7 @@ import UIKit
 /// AVAudioSourceNode pulling float32 stereo at the core's rate from its ring
 /// (32768 Hz; a DS game's 32728 Hz), the engine resampling. The node is
 /// rebuilt when a load changes the rate (syncRate). The render block stays realtime-safe: no
-/// allocation, no locks besides the ring's mutex, no calls into Nim.
+/// allocation, no locks besides the ring's mutex, no core calls but the ring's.
 ///
 /// The analog filter (Settings › Audio, GBA only) is the web's 12 kHz
 /// biquad low-pass, Q 0.707: the GBA's output stage and speaker.

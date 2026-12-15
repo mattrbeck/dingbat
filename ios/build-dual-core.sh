@@ -1,38 +1,34 @@
 #!/bin/sh
-# One libdingbat.a holding both cores, for the app's core switch
-# (Settings > General > Advanced > Core; xcodebuild ... DINGBAT_CORE=dual).
+# One libdingbat.a holding both cores, for this Mac: ios/dual's checks
+# (check.sh, link_check.sh) run the app's C API on the Nim core and on its
+# Rust port side by side. The app links the Rust core alone
+# (rust/tools/build-ios-core.sh).
 #
-#   ios/build-dual-core.sh [sim|device|all|mac]   -> ios/lib-dual/<platform>/libdingbat.a
+#   ios/build-dual-core.sh [mac]   -> $OUT/macosx/libdingbat.a
 #
-# Each core's library (ios/build-core.sh, rust/tools/build-ios-core.sh) is
-# linked into one object (ld -r) with every function of ios/include/dingbat.h
-# renamed, nim_dingbat_x / rs_dingbat_x, and everything else made local, so
-# the two never meet. dingbat_x itself is then a three-instruction jump that
-# reads dingbat_core_rust (0 = Nim, 1 = Rust) and goes to that core's: no
-# signatures involved, so the header stays the only list. The app sets the
-# byte once, before its first call (CoreChoice.swift); the other core is
-# never initialised.
+# Each core's library is linked into one object (ld -r) with every function
+# of ios/include/dingbat.h renamed, nim_dingbat_x / rs_dingbat_x, and
+# everything else made local, so the two never meet. dingbat_x itself is
+# then a three-instruction jump that reads dingbat_core_rust (0 = Nim,
+# 1 = Rust) and goes to that core's: no signatures involved, so the header
+# stays the only list. The caller sets the byte once, before its first
+# call; the other core is never initialised.
 #
 # A function only one core has (the header's DINGBAT_RUST_CORE block) gets a
 # stub on the other side that returns 0, or what STUB_RETURNS says.
 #
-# `mac` is the same library for this Mac, for ios/dual/check.sh (the Nim
-# side with -d:ios, so its cores feed the app's audio ring as on a phone;
-# the Rust side unwinding on a panic, as build-ios-core.sh builds it).
-# Env: OUT=<dir> (default ios/lib-dual), WORK=<scratch dir>, SKIP_BUILD=1
+# The Nim side is built with -d:ios, so its cores feed the app's audio ring
+# as on a phone; the Rust side unwinds on a panic, as build-ios-core.sh
+# builds it.
+# Env: OUT=<dir> (default $WORK/lib), WORK=<scratch dir>, SKIP_BUILD=1
 # (assemble from the libraries already built), NIM_LIB / RUST_LIB (use these
-# two libraries instead of building; one slice only), PGO=<file.profdata>
-# (the Rust side laid out by a profile: rust/tools/ios-pgo.sh records one),
-# NIM_PGO=<file.profdata> (the Nim side: ios/pgo/record.sh). Each profile
-# fits its own core only.
+# two libraries instead of building), JOBS=<n> (cargo -j, default 2).
 set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
-OUT=${OUT:-$REPO/ios/lib-dual}
 WORK=${WORK:-${TMPDIR:-/tmp}/dingbat-dual}
-ONLY=${1:-all}
-MINVER=16.0
+OUT=${OUT:-$WORK/lib}
 HEADER=$REPO/ios/include/dingbat.h
 # name:value pairs: what a missing function's stub returns instead of 0
 STUB_RETURNS="dingbat_nds_raster_threads:1"
@@ -110,50 +106,23 @@ assemble() { # $1 = nim lib, $2 = rust lib, $3 = output subdir (the SDK's name),
   echo "$OUT/$sub/libdingbat.a: $(wc -l < "$w/api" | tr -d ' ') functions"
 }
 
-slice() {
-  case "$1" in
-    sim)
-      sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-      if [ -z "${SKIP_BUILD:-}${NIM_LIB:-}" ]; then
-        PGO="${NIM_PGO:-}" sh "$REPO/ios/build-core.sh" sim
-        sh "$REPO/rust/tools/build-ios-core.sh" sim
-      fi
-      assemble "${NIM_LIB:-$REPO/ios/lib/iphonesimulator/libdingbat.a}" \
-        "${RUST_LIB:-$REPO/ios/lib-rust/iphonesimulator/libdingbat.a}" iphonesimulator \
-        "arm64-apple-ios$MINVER-simulator" -platform_version ios-simulator "$MINVER" "$sdk"
-      ;;
-    device)
-      sdk=$(xcrun --sdk iphoneos --show-sdk-version)
-      if [ -z "${SKIP_BUILD:-}${NIM_LIB:-}" ]; then
-        PGO="${NIM_PGO:-}" sh "$REPO/ios/build-core.sh" device
-        sh "$REPO/rust/tools/build-ios-core.sh" device
-      fi
-      assemble "${NIM_LIB:-$REPO/ios/lib/iphoneos/libdingbat.a}" \
-        "${RUST_LIB:-$REPO/ios/lib-rust/iphoneos/libdingbat.a}" iphoneos \
-        "arm64-apple-ios$MINVER" -platform_version ios "$MINVER" "$sdk"
-      ;;
-    mac)
-      sdk=$(xcrun --sdk macosx --show-sdk-version)
-      macmin=$(sw_vers -productVersion | cut -d. -f1).0
-      nimlib=${NIM_LIB:-$WORK/mac-libs/libdingbat_nim.a}
-      rustlib=${RUST_LIB:-$REPO/rust/target/release/libdingbat_ios.a}
-      if [ -z "${SKIP_BUILD:-}${NIM_LIB:-}" ]; then
-        mkdir -p "$WORK/mac-libs"
-        # shellcheck disable=SC2086
-        nim c --app:staticlib --noMain -d:release -d:noSignalHandler --mm:arc --threads:off \
-          -d:ios --hints:off --warnings:off ${NIMFLAGS:-} --path:"$REPO/src" \
-          --nimcache:"$WORK/mac-nimcache" -o:"$nimlib" "$REPO/src/dingbat_ios.nim"
-        (cd "$REPO/rust" && CARGO_PROFILE_RELEASE_PANIC=unwind cargo rustc --offline --release \
-          -j "${JOBS:-2}" -p dingbat-ios --lib --crate-type staticlib)
-      fi
-      assemble "$nimlib" "$rustlib" macosx "arm64-apple-macos$macmin" \
-        -platform_version macos "$macmin" "$sdk"
-      ;;
-    *) echo "usage: $0 [sim|device|all|mac]" >&2; exit 2 ;;
-  esac
-}
-
-case "$ONLY" in
-  all) slice device; slice sim ;;
-  *) slice "$ONLY" ;;
+case "${1:-mac}" in
+  mac)
+    sdk=$(xcrun --sdk macosx --show-sdk-version)
+    macmin=$(sw_vers -productVersion | cut -d. -f1).0
+    nimlib=${NIM_LIB:-$WORK/mac-libs/libdingbat_nim.a}
+    rustlib=${RUST_LIB:-$REPO/rust/target/release/libdingbat_ios.a}
+    if [ -z "${SKIP_BUILD:-}${NIM_LIB:-}" ]; then
+      mkdir -p "$WORK/mac-libs"
+      # shellcheck disable=SC2086
+      nim c --app:staticlib --noMain -d:release -d:noSignalHandler --mm:arc --threads:off \
+        -d:ios --hints:off --warnings:off ${NIMFLAGS:-} --path:"$REPO/src" \
+        --nimcache:"$WORK/mac-nimcache" -o:"$nimlib" "$REPO/src/dingbat_ios.nim"
+      (cd "$REPO/rust" && CARGO_PROFILE_RELEASE_PANIC=unwind cargo rustc --offline --release \
+        -j "${JOBS:-2}" -p dingbat-ios --lib --crate-type staticlib)
+    fi
+    assemble "$nimlib" "$rustlib" macosx "arm64-apple-macos$macmin" \
+      -platform_version macos "$macmin" "$sdk"
+    ;;
+  *) echo "usage: $0 [mac]" >&2; exit 2 ;;
 esac

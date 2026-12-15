@@ -1,12 +1,11 @@
 #!/bin/sh
-# Builds the Rust port of the iOS core (crates/dingbat-ios) as the static
-# libraries the app links in place of ios/build-core.sh's Nim ones:
+# Builds the iOS app's core (crates/dingbat-ios) as the static libraries
+# the app links (ios/project.yml):
 #
 #   ios/lib-rust/iphoneos/libdingbat.a          arm64 device
 #   ios/lib-rust/iphonesimulator/libdingbat.a   arm64 simulator
 #
-# The app picks them with DINGBAT_CORE_DIR=lib-rust on the xcodebuild line
-# (ios/project.yml); -lwebrtcdc still comes from ios/lib.
+# -lwebrtcdc comes from ios/lib (ios/build-webrtc.sh).
 #
 # Built with panic=unwind, the workspace's release profile otherwise: a
 # panic while a game runs faults that game (the exports catch it, see
@@ -26,8 +25,7 @@ export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer
 OUT=${OUT:-$REPO/ios/lib-rust}
 JOBS=${JOBS:-2}
 ONLY=${1:-all}
-# ios/build-core.sh's MINVER and DEVICE_CPU: iOS 16, whose oldest devices
-# have the A11.
+# The app's deployment target, iOS 16, whose oldest devices have the A11.
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
 DEVICE_CPU=apple-a11
 
