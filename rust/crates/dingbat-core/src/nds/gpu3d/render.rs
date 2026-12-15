@@ -141,6 +141,7 @@ pub fn rg8(regs: &[u32; 40], offset: usize) -> u32 {
     (regs[(offset - 0x320) >> 2] >> (8 * ((offset - 0x320) & 3))) & 0xFFu32
 }
 
+/// 5-bit colour to the 6-bit internal value: x*2 + (x+31)/32 (GBATEK)
 #[inline(always)]
 pub fn expand6(c5: u32) -> u32 {
     c5 * 2 + c5.div_ceil(32)

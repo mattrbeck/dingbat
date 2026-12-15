@@ -1,4 +1,9 @@
 //! Port of src/dingbat/nds/gpu3d/geometry.nim.
+//!
+//! GBATEK "DS 3D Geometry Commands" through "DS 3D Tests". Fixed point as the
+//! hardware has it: matrices 20.12, vertices 4.12, normals and light vectors
+//! 1.9, texcoords 12.4. Vectors are rows multiplied on the right (v' = v * M),
+//! so MTX_MULT sets C = M * C and ClipMatrix = Position * Projection.
 
 use crate::nds::*;
 
@@ -306,7 +311,7 @@ impl Geometry {
 }
 
 // ---------------------------------------------------------------------------
-// Lighting
+// Lighting (GBATEK "DS 3D Polygon Light Parameters", internal operation)
 
 pub fn rgb5(v: u32, shift: u32) -> [i32; 3] {
     let c = v >> shift;
@@ -327,6 +332,10 @@ impl Geometry {
         let i = (p >> 30) as usize;
         let l = self.vec_mul3(sext10(p) << 3, sext10(p >> 10) << 3, sext10(p >> 20) << 3);
         self.light_vec[i] = l;
+        // Half vector: light + line of sight (0, 0, -1.0) (GBATEK), scaled to
+        // unit length: the specular falloff is cos(2 * angle to it), far
+        // sharper than GBATEK's square of the unnormalised dot product
+        // (3d_probe_light_spec/_tab, docs/dev/oracles.md).
         let hx = l[0] as f64;
         let hy = l[1] as f64;
         let hz = (l[2] - ONE) as f64;
@@ -342,6 +351,8 @@ impl Geometry {
         let nx = sext10(p);
         let ny = sext10(p >> 10);
         let nz = sext10(p >> 20);
+        // texcoord from the normal: (N, 1.0) * texture matrix, S, T as row 3
+        // (GBATEK "DS 3D Texture Coordinates")
         if (self.teximage >> 30) == 2 {
             let m = self.tex;
             self.s = wrap16(
@@ -354,6 +365,9 @@ impl Geometry {
             );
         }
         let n = self.vec_mul3(nx << 3, ny << 3, nz << 3);
+        // GBATEK's sum (emission + per light specular, diffuse, ambient) keeps
+        // 17 fraction bits, truncated once at the end (3d_probe_light_sum; the
+        // reference cores disagree, docs/dev/oracles.md)
         let mut col =
             [(self.emission[0] as i64) << 17, (self.emission[1] as i64) << 17, (self.emission[2] as i64) << 17];
         for i in 0..4usize {
@@ -362,6 +376,8 @@ impl Geometry {
             }
             let l = self.light_vec[i];
             let h = self.half_vec[i];
+            // the diffuse level keeps 8 fraction bits (3d_probe_light; a 12-bit
+            // level is one step brighter on 22 of 192)
             let dif = ((-((l[0] as i64 * n[0] as i64 + l[1] as i64 * n[1] as i64 + l[2] as i64 * n[2] as i64) >> 12))
                 .clamp(0i64, ONE as i64)
                 >> 4)
@@ -370,6 +386,8 @@ impl Geometry {
                 >> 12))
                 .clamp(0i64, ONE as i64);
             shi = core::cmp::max(0i64, ((2 * shi * shi) >> 12) - ONE as i64);
+            // the level indexes the shininess table (7 bits); without the
+            // table the entries count up linearly (GBATEK, SHININESS)
             let idx = core::cmp::min(127, (shi >> 5) as usize);
             shi = (if self.shine_table_on { self.shine[idx] as i64 } else { idx as i64 * 2 }) << 4;
             for c in 0..3 {
@@ -404,6 +422,11 @@ impl Vertex {
         }
     }
 
+    /// Computed from the inside vertex so shared edges clip alike. Coordinates
+    /// and texcoords round down, colours (5-bit) up, and the new vertex lies
+    /// exactly on the plane: a lerped x one unit inside +w lands a dot short of
+    /// the screen edge (3d_probe_clip / _clip_persp / _clipq, 3d_vcolor,
+    /// 3d_clip; docs/dev/oracles.md).
     pub fn intersect(&self, b: &Vertex, da: i64, db: i64, plane: usize) -> Vertex {
         let den = da - db;
         let lerp = |af: i32, bf: i32| -> i32 { lo32(af as i64 + floor_div((bf as i64 - af as i64) * da, den)) };
@@ -454,6 +477,8 @@ pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> usize {
     for i in 0..n {
         a[i] = src[i].clone();
     }
+    // near/far, then y, then x: corner vertices come out as 3d_vcolor and
+    // 3d_clip expect
     const ORDER: [usize; 6] = [4, 5, 2, 3, 0, 1];
     for plane in ORDER {
         let mut m = 0usize;
@@ -490,6 +515,12 @@ pub fn clip_polygon(src: &[Vertex], dst: &mut [Vertex; MAX_CLIP]) -> usize {
 }
 
 impl Geometry {
+    /// screen = (c + w) * size / 2w + origin (GBATEK "Notes on VTX commands"),
+    /// Y flipped to top-left. Z-buffer depth on CLEAR_DEPTH's scale: z / w as a
+    /// truncated 14-bit quotient (-4000h..4000h near to far), moved so the far
+    /// plane lands on 7FFFh, widened by 200h and clamped; 3d_probe_zmap{,_eq,
+    /// _far,_near} pin the truncation, scale and both clamps (the reference
+    /// cores sit one 200h step nearer, docs/dev/oracles.md).
     pub fn to_screen(&self, v: &mut Vertex) {
         let w = core::cmp::max(1i64, v.w as i64);
         let vw = (self.vp_x2 - self.vp_x1 + 1) as i64;
@@ -514,6 +545,7 @@ impl Geometry {
 
     pub fn emit_polygon(&mut self, src: &[Vertex], in_strip: bool) {
         let attr = self.attr;
+        // polygons crossing the far plane are hidden unless POLYGON_ATTR.12
         if (attr & 0x1000) == 0 {
             for v in src {
                 if v.z > v.w {
@@ -553,6 +585,7 @@ impl Geometry {
             self.strip_shared = false;
             return;
         }
+        // 1-dot polygons: hidden when every vertex is beyond DISP_1DOT_DEPTH
         if (attr & 0x2000) == 0 {
             let mut dot = true;
             for i in 1..n {
@@ -573,6 +606,8 @@ impl Geometry {
                 }
             }
         }
+        // unclipped strip polygons share their earlier vertices in Vertex RAM
+        // (3d_status OVF, docs/nds/3d-timing.md "Limits")
         let new_verts: usize =
             if in_strip && self.strip_shared && !clipped { if self.prim == 2 { 1 } else { 2 } } else { n };
         if self.polys.len() >= MAX_POLYS || self.vram_count + new_verts > MAX_VERTS {
