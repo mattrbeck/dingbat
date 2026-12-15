@@ -98,8 +98,8 @@ const CORE_ID_OVERRIDE: &str = match option_env!("DINGBAT_CORE_ID") {
     None => "",
 };
 
-/// The git trees of the emulation core (gba/, gb/, common/) this build was
-/// made from, as one 64-bit id: equal on two builds of the same core whatever
+/// The git trees of the emulation core (dingbat-core's gba/, gb/, common/)
+/// this build was made from, as one 64-bit id: equal on two builds of the same core whatever
 /// else changed between them. 0 when git can't say (no checkout). The
 /// environment variable DINGBAT_CORE_ID=<text> at build time overrides it
 /// (Nim -d:CORE_ID_OVERRIDE).
