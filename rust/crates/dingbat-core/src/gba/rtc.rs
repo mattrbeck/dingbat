@@ -1,13 +1,26 @@
 //! Port of `src/dingbat/gba/rtc.nim`: the Seiko S-3511A on the cartridge GPIO
 //! port. The RTC had a `gba` back-reference, so every proc takes the machine
 //! and reaches the clock as `gba.bus.gpio.rtc`.
+//!
+//! Sources: GBATEK "GBA Cart Real-Time Clock (RTC)" (register map, strobes,
+//! PM on hour bit 7) and the S-3511A datasheet Rev. 1.4 (status bits, reset
+//! values, validation of written data). Clock: calendar seconds = source
+//! seconds (host unix clock, or the frozen `epoch` when deterministic) + bias.
+//! A date/time write or a set-clock trailer moves `bias`; otherwise the RTC
+//! shows host local time (UTC when deterministic: a zone would make peers
+//! disagree). A set clock counts real seconds, deaf to host daylight-saving.
+//! Why host time and not the chip's 2000-01-01: docs/dev/gba-rtc.md.
 
 use super::*;
 
-/// Per-minute IRQ poll interval: one emulated second.
+/// Per-minute IRQ poll interval: one emulated second. The chip asserts /INT at
+/// second 00 of each minute; the poll compares whole minutes rather than
+/// `second == 0`, so turbo or slowdown cannot step over the boundary.
 pub const RTC_IRQ_POLL_CYCLES: isize = 1 << 24;
 
-/// Status with no battery-file record: 24-hour mode, interrupts off.
+/// Status with no battery-file record: 24-hour mode, interrupts off. The chip
+/// powers on at 82h (datasheet 3.1), but RTC games reset it and select 24-hour
+/// mode on the POWER flag, leaving 40h.
 pub const RTC_STATUS_DEFAULT: u8 = S3511_STATUS_24H;
 
 impl Gba {
@@ -16,6 +29,8 @@ impl Gba {
         if self.bus.gpio.rtc.deterministic { self.bus.gpio.rtc.epoch } else { unix_now() }
     }
 
+    /// A trailer that recorded host time tracks the host zone on a live clock;
+    /// deterministic sessions use the stored offset, from bytes every peer shares.
     pub fn rtc_bias_at(&self, source: i64) -> i64 {
         let rtc = &self.bus.gpio.rtc;
         if rtc.bias_set {
@@ -43,6 +58,7 @@ impl Gba {
     }
 
     /// EventType::RtcSecond handler: raises the Game Pak IRQ once per minute boundary.
+    /// Deterministic mode freezes the clock, so it never fires there.
     pub fn rtc_irq_poll(&mut self) {
         if !self.bus.gpio.rtc.irq {
             return; // disabled since scheduling; drop the poll chain
@@ -56,7 +72,8 @@ impl Gba {
         self.scheduler.schedule(RTC_IRQ_POLL_CYCLES, EventType::RtcSecond);
     }
 
-    /// Freeze the RTC's source clock to a shared unix epoch.
+    /// Freeze the RTC's source clock to a shared unix epoch; both peers must pass
+    /// the same one. A set clock stays an offset from it (from shared state or .sav).
     pub fn enable_deterministic_rtc(&mut self, epoch: i64) {
         self.bus.gpio.rtc.deterministic = true;
         self.bus.gpio.rtc.epoch = epoch;
@@ -70,7 +87,8 @@ impl Gba {
         if self.bus.gpio.rtc.irq != was_irq && true && true {
             self.scheduler.clear(EventType::RtcSecond);
             if self.bus.gpio.rtc.irq {
-                // Enabled mid-minute: the first IRQ comes at the NEXT boundary
+                // Enabled mid-minute: the chip fires at second 00, so the first
+                // IRQ comes at the NEXT boundary
                 self.bus.gpio.rtc.irq_minute = self.rtc_minutes();
                 self.scheduler.schedule(RTC_IRQ_POLL_CYCLES, EventType::RtcSecond);
             }
@@ -129,6 +147,8 @@ impl Gba {
         rtc.bias = clock.seconds - clock.latch;
         rtc.bias_set = true;
         rtc.wday_bias = ((clock.weekday - calendar_weekday(clock.seconds)) % 7 + 7) % 7;
+        // The zone test only steers a live host clock (rtc_bias_at): peers in
+        // different zones loading the same file still agree when deterministic.
         rtc.bias_host =
             rtc.wday_bias == 0 && (rtc.bias - local_zone_offset(clock.latch)).abs() <= RTC_HOST_TRAILER_SLACK;
         if clock.has_status {
@@ -137,7 +157,8 @@ impl Gba {
         true
     }
 
-    /// The trailer for the clock as it stands now, latched at the source clock.
+    /// The trailer for the clock as it stands now, latched at the source clock
+    /// (the epoch when deterministic, so a replay writes identical bytes).
     pub fn rtc_trailer_bytes(&self) -> [u8; 16] {
         let src = self.rtc_source_seconds();
         let cal = src + self.rtc_bias_at(src);
@@ -156,6 +177,30 @@ pub fn rtc_register_bytes(reg: usize) -> usize {
 }
 
 // ==================== Serial interface ====================
+//
+// The chip's side of the GPIO pins (SCK bit 0, SIO bit 1, CS bit 2), as
+// gba-rtc-test ("RTC Basic Tests") pins it down on a real S-3511A:
+//   * CS high starts a command, CS low ends whatever runs; CS rising needs no
+//     SCK level.
+//   * While CS is low the chip sees SCK high, so CS rising with SCK high is
+//     not a clock edge.
+//   * A bit is taken on SCK rising from the SIO level of the port write BEFORE
+//     the edge (raising SCK and changing SIO together delivers the old SIO),
+//     not from a level seen at a falling edge.
+//   * The command byte is MSB first; a top nibble other than 0110 drops it and
+//     the next eight bits are a new command.
+//   * Read data leaves LSB first on SCK falling, from a rotating register:
+//     reading past the end repeats it. SIO floats high until the first falling
+//     edge and whenever the chip is not reading.
+//   * The CPU pulling SIO low during a read clears, at the next falling edge,
+//     the bit last shifted out (in the register, not the status itself).
+//   * A status write lands on the 8th bit, then on every 8k+1st (the byte is
+//     the last eight bits), or when CS drops a whole number of bytes past the
+//     first.
+// Fields (also the save-state layout): `sck` / `cs` are the levels the chip
+// sees, `sio` its own output; `buffer.value` holds the command bits, the bits
+// written so far or the rotating read register, `buffer.size` the bit count
+// (9..16 cycling after a status write's first byte; a read's register length).
 
 impl RtcBuffer {
     /// RtcBuffer's `clear`.
@@ -209,12 +254,15 @@ impl Gba {
         ((self.bus.gpio.rtc.buffer.value >> (8 * i)) & 0xFFu64) as u8
     }
 
-    /// The force-reset and force-IRQ registers are strobed by any access. True
-    /// if `reg` was one of them.
+    /// The force-reset and force-IRQ registers are strobed by any access
+    /// (GBATEK: "by both writing to, as well as reading from"; datasheet, of
+    /// reset: "Don't care the R/W bit"). True if `reg` was one of them.
     pub fn rtc_strobe(&mut self) -> bool {
         match self.bus.gpio.rtc.reg {
             0 => {
-                // RESET: status 00h; dingbat returns to the host clock
+                // RESET: status 00h (datasheet 3.3). The chip also loads
+                // 2000-01-01 00:00:00; dingbat returns to the host clock so a
+                // new game shows today (docs/dev/gba-rtc.md)
                 let before = self.bus.gpio.rtc.status;
                 self.rtc_set_status(0u8);
                 self.rtc_follow_host();
@@ -272,7 +320,7 @@ impl Gba {
                     b[2],
                     0u8,
                 );
-                // The weekday counter is not part of a TIME write
+                // The weekday counter is not part of a TIME write; the date is unchanged
                 let wd = self.rtc_weekday_of(now);
                 self.rtc_set_clock(cal, wd);
             }

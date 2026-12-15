@@ -1,16 +1,28 @@
 //! Port of `src/dingbat/gba/rtc_calendar.nim`: S-3511A calendar rules and the
 //! battery-save RTC trailer. Clock values are "calendar seconds": the chip's
 //! date and time read as a UTC civil time, counted from 1970-01-01.
-//! `CalendarTime` and `TrailerClock` are in types.rs.
+//! `CalendarTime` and `TrailerClock` are in types.rs. Year register 00..99 is
+//! 2000..2099 (S-3511A datasheet Rev. 1.4: the auto calendar runs "till
+//! 2,099"); other years show as `year % 100`. Clock policy and the trailer
+//! format: docs/dev/gba-rtc.md.
 
 use super::*;
 use std::sync::RwLock;
 
+// FlashGBX's RTC battery backup: chip bytes, then the cart's 7 date/time bytes
+// as read, the status register and the u64 LE unix time of the read
+// (FlashGBX LK_Device.py `_BackupRestoreRAM`, Mapper.py `AGB_GPIO.ReadRTC`).
+// Proposed for emulators in mGBA issue #2431; mGBA reads it since 0.10.
 pub const RTC_TRAILER_LEN: usize = 16;
+// Older FlashGBX writes 0x01 in the status byte (mGBA issue #2431); FlashGBX's
+// own restore maps it to 0x40.
 pub const RTC_TRAILER_CONTROL_FILLER: u8 = 0x01u8;
+// Datasheet 2.2: B6 12/24, B5 INTAE, B3 INTME, B1 INTFE are R/W; B7 POWER is
+// read-only; B4, B2, B0 ignore writes and read 0.
 pub const S3511_STATUS_RW_BITS: u8 = 0x6Au8;
 pub const S3511_STATUS_24H: u8 = 0x40u8;
 pub const CAL_2000_01_01: i64 = 946_684_800i64;
+// ~36,800 AD; a larger latch is noise, not a clock reading.
 pub const MAX_PLAUSIBLE_LATCH: i64 = 1i64 << 40;
 
 // ---- BCD ----
@@ -122,6 +134,9 @@ pub fn local_zone_offset(unix: i64) -> i64 {
 
 // ---- S-3511A register semantics ----
 
+/// The hour register for a 24-hour value. Datasheet Table 11 *1 / GBATEK:
+/// bit 7 (PM) reads 1 for 12..23 o'clock in both modes; in 12-hour mode the
+/// field is 00..11 ("12 o'clock is 00h").
 pub fn register_hour(h: isize, status: u8) -> u8 {
     let pm = if h >= 12 { 0x80u8 } else { 0u8 };
     if (status & S3511_STATUS_24H) != 0 { bcd(h) | pm } else { bcd(h % 12) | pm }
@@ -140,7 +155,10 @@ pub fn datetime_registers(s: i64, weekday: isize, status: u8) -> [u8; 7] {
     ]
 }
 
-/// The hour a register write sets, 0..=23.
+/// The hour a register write sets, 0..=23. Datasheet Table 11: 24-hour mode
+/// takes 00..23 and ignores PM, 12-hour mode 00..11 plus PM; anything else
+/// becomes 00. That the flag still selects PM on such a value is assumed (the
+/// table names only the hour).
 pub fn written_hour(raw: u8, status: u8) -> u8 {
     let h = from_bcd(raw & 0x3F);
     let h = if (status & S3511_STATUS_24H) != 0 {
@@ -152,6 +170,13 @@ pub fn written_hour(raw: u8, status: u8) -> u8 {
     h as u8
 }
 
+/// A date/time write as the chip stores it (datasheet section 4, "Processing
+/// of none-existent data and end-of-month"), after dropping the bits Figure 10
+/// marks fixed 0: bad year -> 00, month -> 01, day -> 01, weekday 7 -> 0,
+/// minute -> 00. A bad second is carried "one second after the end of
+/// writing ... to the minute counter": stored as 59, so the next tick is :00
+/// of the next minute. A day past the month's end becomes the 1st of the next
+/// month ("February 30 is changed to March 1"). `hour` comes from written_hour.
 pub fn normalize_datetime(
     year_b: u8,
     month_b: u8,
@@ -200,7 +225,10 @@ pub fn normalize_datetime(
 
 // ---- Trailer ----
 
-/// Where a battery file's RTC trailer starts, if it has one.
+/// Where a battery file's RTC trailer starts, if it has one. Every backup size
+/// is a multiple of 512 and writers append to the size they use, which for
+/// EEPROM is not always the chip's (8192-byte files for 4 Kbit games are
+/// common), so the test is the length mod 512, not a chip size.
 pub fn trailer_offset(file_len: usize) -> Option<usize> {
     if file_len >= RTC_TRAILER_LEN && file_len % 512 == RTC_TRAILER_LEN {
         Some(file_len - RTC_TRAILER_LEN)
@@ -209,6 +237,9 @@ pub fn trailer_offset(file_len: usize) -> Option<usize> {
     }
 }
 
+/// FlashGBX stores the register as read, PM bit set for 12..23 even in 24-hour
+/// mode; other writers store the plain 24-hour value. A PM bit on a value
+/// below 12 is a 12-hour-mode reading.
 pub fn trailer_hour(raw: u8) -> Option<isize> {
     let h = from_bcd(raw & 0x3F);
     if !(0..=23).contains(&h) {
@@ -217,7 +248,10 @@ pub fn trailer_hour(raw: u8) -> Option<isize> {
     Some(if (raw & 0x80) != 0 && h < 12 { h + 12 } else { h })
 }
 
-/// The clock a trailer records; None if the bytes are not a clock reading.
+/// The clock a trailer records; None if the bytes are not a clock reading (a
+/// latch of 0 is a writer that never read the clock). The date/time is local
+/// time on the writing host: FlashGBX reads a clock its owner set locally, and
+/// mGBA formats with localtime.
 pub fn parse_trailer(t: &[u8]) -> Option<TrailerClock> {
     if t.len() != RTC_TRAILER_LEN {
         return None;
@@ -257,6 +291,8 @@ pub fn parse_trailer(t: &[u8]) -> Option<TrailerClock> {
     })
 }
 
+/// The hour goes out as plain 24-hour BCD without the PM bit: mGBA 0.10.5
+/// decodes plain BCD and would read 0x97 as hour 97.
 pub fn encode_trailer(seconds: i64, weekday: isize, status: u8, latch: i64) -> [u8; RTC_TRAILER_LEN] {
     let mut result = [0u8; RTC_TRAILER_LEN];
     let c = from_calendar_seconds(seconds);
