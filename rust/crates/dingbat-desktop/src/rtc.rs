@@ -14,7 +14,7 @@ use std::cell::Cell;
 // signal.dingbat.gg's.
 const LINK_ROOTS: &str = include_str!("../native/link_roots.pem");
 
-dingbat_core::nim_enum! {
+dingbat_core::ord_enum! {
     /// rtc_shim.c's EV_*
     enum ShimEvent {
         seNone,

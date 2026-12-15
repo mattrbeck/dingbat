@@ -13,7 +13,7 @@
 
 mod builders;
 mod json;
-mod nimlib;
+mod util;
 #[path = "../../support/png_reader.rs"]
 mod png_reader;
 mod results;
@@ -22,7 +22,7 @@ mod zip;
 
 pub use builders::*;
 pub use json::*;
-pub use nimlib::*;
+pub use util::*;
 pub use png_reader::*;
 pub use results::*;
 pub use suites::*;

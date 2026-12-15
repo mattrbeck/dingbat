@@ -6,7 +6,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gb::*;
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 
 /// Shared four-shade DMG ramp (see the C runners).
 const GREY4: [u8; 4] = [0xFF, 0xAD, 0x52, 0x00];

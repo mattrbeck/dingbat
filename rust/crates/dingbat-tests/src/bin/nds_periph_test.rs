@@ -19,7 +19,7 @@ use dingbat_core::nds::rtc::{self, TICK_HZ};
 use dingbat_core::nds::sched::{self, MASTER_HZ};
 use dingbat_core::nds::spi;
 use dingbat_core::nds::types::*;
-use dingbat_core::nim::nim_float_str;
+use dingbat_core::util::float_str;
 use std::cell::Cell;
 use std::f64::consts::PI;
 use std::path::Path;
@@ -452,7 +452,7 @@ fn touchscreen() {
     check(z1 > 0 && z2 > z1 && z2 < 0xFFF, "pressed: 0 < Z1 < Z2 < FFFh", &format!("{} {}", z1, z2));
     // GBATEK formula 1 recovers R_TOUCH (1000 ohm) with Rx_plate = 400
     let rt = 400.0 * x as f64 / 4096.0 * (z2 as f64 / z1 as f64 - 1.0);
-    check((rt - 1000.0).abs() < 20.0, "Rtouch from X, Z1, Z2 ~ 1000 ohm", &nim_float_str(rt));
+    check((rt - 1000.0).abs() < 20.0, "Rtouch from X, Z1, Z2 ~ 1000 ohm", &float_str(rt));
     check((w.inp.extkeyin() & 0x40) == 0, "pen down in EXTKEYIN (PENIRQ enabled, mode 0)", "");
     let _ = tsc_read(sp, w, 0xD1); // power-down mode 1
     check((w.inp.extkeyin() & 0x40) != 0, "power-down mode 1 disables PENIRQ", "");
@@ -533,7 +533,7 @@ fn flash() {
         t = w.s.now;
     }
     let ms = (t - t0) as f64 * 1000.0 / MASTER_HZ as f64;
-    check((ms - 1.2).abs() < 0.05, "page program busy 1.2 ms", &nim_float_str(ms));
+    check((ms - 1.2).abs() < 0.05, "page program busy 1.2 ms", &float_str(ms));
     check(status(sp, w) == 0, "WEL clears when it finishes", "");
     let _ = xfer(sp, w, FL_LAST, 0x06);
     for b in [0xDBu8, 0x03, 0xFD] {
@@ -548,7 +548,7 @@ fn flash() {
     check(during == 0, "a read while erasing is ignored", "");
     while (status(sp, w) & 1) != 0 {}
     let ems = (w.s.now - e0) as f64 * 1000.0 / MASTER_HZ as f64;
-    check((ems - 10.0).abs() < 0.1, "page erase busy 10 ms", &nim_float_str(ems));
+    check((ems - 10.0).abs() < 0.1, "page erase busy 10 ms", &float_str(ems));
     check(sp.firmware[0x3FD00] == 0xFF, "page erased", "");
     let _ = xfer(sp, w, FL_LAST, 0xB9); // deep power-down
     let _ = xfer(sp, w, FL, 0x9F);
@@ -624,7 +624,7 @@ fn sleep_lid() {
     check(
         slept > 1.0 && slept < 61.0 && frames > 50,
         "the RTC counted the sleep",
-        &format!("{} s", nim_float_str(slept)),
+        &format!("{} s", float_str(slept)),
     );
     // power off
     n.spi.power_off = true;

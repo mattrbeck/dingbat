@@ -56,7 +56,7 @@ pub struct FullscreenTrack {
     pub refit: bool, // the window was to be sized to the picture while it was fullscreen: do it once it is a window again
 }
 
-dingbat_core::nim_enum! {
+dingbat_core::ord_enum! {
     pub enum FullscreenChange {
         fcNone,    // nothing to adopt
         fcEntered, // the OS made the window fullscreen

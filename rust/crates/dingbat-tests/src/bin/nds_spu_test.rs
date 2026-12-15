@@ -674,13 +674,13 @@ fn test_machine() {
     check(
         ((frames as f64) - want).abs() <= 2.0,
         "30 frames give 547.06 samples each",
-        &format!("{} vs {}", frames, nim_float(want)),
+        &format!("{} vs {}", frames, fmt_float(want)),
     );
     check(n.spu.samples.len() > 0 && n.spu.samples[0] == 0f32, "idle output is silence", "");
 }
 
 /// A float in shortest round-trip form, ".0" on whole numbers.
-fn nim_float(v: f64) -> String {
+fn fmt_float(v: f64) -> String {
     let s = format!("{}", v);
     if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") { s } else { format!("{}.0", s) }
 }

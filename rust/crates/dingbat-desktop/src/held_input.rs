@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 
 use dingbat_core::common::input::*;
-use dingbat_core::nim_enum;
+use dingbat_core::ord_enum;
 use std::collections::HashMap;
 
 // SDL2 keycodes the router needs (SDL_keycode.h). Keys without a character
@@ -66,7 +66,7 @@ pub struct Speed {
     pub turbo: bool, // "2x Speed"
 }
 
-nim_enum! {
+ord_enum! {
     pub enum KeyRoute {
         krNone,        // nothing (more) to do
         krCapture,     // the Keybindings capture takes this release
@@ -80,7 +80,7 @@ nim_enum! {
 }
 pub use KeyRoute::*;
 
-nim_enum! {
+ord_enum! {
     /// What a key means to an open modal (frontend/notice.rs)
     pub enum ModalKey {
         mkNone,    // nothing

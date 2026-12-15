@@ -864,7 +864,7 @@ impl Gba {
     }
 }
 
-nim_enum! {
+ord_enum! {
     pub enum WinCover { Empty, Partial, Full }
 }
 #[inline]

@@ -291,8 +291,8 @@ pub fn spec_link_test(rom: &str, bios_path: &str, contract: LinkContract, delay:
     require!(base.fail0 == 0 && base.fail1 == 0, "reference contract checks failed");
     println!(
         "SPECLINK reference (OFF, delay {delay}): unit0 hash {}, unit1 hash {}, {} steps, {}+{} stalls",
-        nim_to_hex(base.hash0 as u64, 8),
-        nim_to_hex(base.hash1 as u64, 8),
+        to_hex(base.hash0 as u64, 8),
+        to_hex(base.hash1 as u64, 8),
         base.steps,
         base.stalls0,
         base.stalls1
@@ -306,10 +306,10 @@ pub fn spec_link_test(rom: &str, bios_path: &str, contract: LinkContract, delay:
             on.hash0 == base.hash0 && on.hash1 == base.hash1,
             format!(
                 "spec ON (delay {d}) EWRAM log differs from blocking path (unit0 {} vs {}, unit1 {} vs {})",
-                nim_to_hex(on.hash0 as u64, 8),
-                nim_to_hex(base.hash0 as u64, 8),
-                nim_to_hex(on.hash1 as u64, 8),
-                nim_to_hex(base.hash1 as u64, 8)
+                to_hex(on.hash0 as u64, 8),
+                to_hex(base.hash0 as u64, 8),
+                to_hex(on.hash1 as u64, 8),
+                to_hex(base.hash1 as u64, 8)
             )
         );
         println!(

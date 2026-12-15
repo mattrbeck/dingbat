@@ -1,8 +1,8 @@
 //! DS cheat codes.
 //!
 //! `DsCheatMem` (six closures) is a trait (types.rs); the functions take
-//! `m: &mut dyn DsCheatMem`. A list is split and trimmed by `nim_split_lines`
-//! and `nim_strip`; messages print hex upper case, zero-padded.
+//! `m: &mut dyn DsCheatMem`. A list is split and trimmed by `split_lines`
+//! and `strip_ws`; messages print hex upper case, zero-padded.
 //!
 //! Action Replay DS and unencrypted CodeBreaker DS lists (GBATEK "DS Cart
 //! Cheat Action Replay DS" and "DS Cart Cheat Codebreaker DS"), run once a
@@ -17,44 +17,11 @@
 //! Each cheat is its own list, its registers fresh every frame; only the AR C5
 //! counter carries over. STEP_LIMIT bounds a runaway loop's cost.
 
+use crate::common::cheats::{split_lines, strip_ws};
 use crate::nds::*;
 
 /// steps (lines, copied words) a cheat may take a frame
 pub const STEP_LIMIT: isize = 1 << 18;
-
-/// Whitespace: ' ', '\t', '\v', '\r', '\n', '\f'.
-#[inline]
-pub fn nim_ws(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\x0B' | '\r' | '\n' | '\x0C')
-}
-
-/// Trims leading and trailing `nim_ws` whitespace.
-pub fn nim_strip(s: &str) -> &str {
-    s.trim_matches(nim_ws)
-}
-
-/// Splits lines: "\r\n", "\n" and "\r" end a line; a trailing
-/// separator yields a final empty line.
-pub fn nim_split_lines(s: &str) -> Vec<&str> {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    let mut i = 0usize;
-    while i < b.len() {
-        if b[i] == b'\r' || b[i] == b'\n' {
-            out.push(&s[start..i]);
-            if b[i] == b'\r' && i + 1 < b.len() && b[i + 1] == b'\n' {
-                i += 1;
-            }
-            i += 1;
-            start = i;
-        } else {
-            i += 1;
-        }
-    }
-    out.push(&s[start..]);
-    out
-}
 
 // --- Parsing ------------------------------------------------------------
 
@@ -70,7 +37,7 @@ pub fn hex_word(s: &[u8]) -> Option<u32> {
 /// not). A game-ID line (`ABCD-NNNNNNNN`) is skipped.
 pub fn parse_lines(codes: &str) -> Result<Vec<(u32, u32)>, String> {
     let mut lines = Vec::new();
-    for raw in nim_split_lines(codes) {
+    for raw in split_lines(codes) {
         let mut t: Vec<u8> = Vec::new();
         for &ch in raw.as_bytes() {
             if ch != b' ' && ch != b'\t' {
@@ -84,10 +51,10 @@ pub fn parse_lines(codes: &str) -> Result<Vec<(u32, u32)>, String> {
             continue;
         }
         if t.len() != 16 {
-            return Err(format!("\"{}\" is not two 8-digit hex words", nim_strip(raw)));
+            return Err(format!("\"{}\" is not two 8-digit hex words", strip_ws(raw)));
         }
         let (Some(l), Some(r)) = (hex_word(&t[0..8]), hex_word(&t[8..16])) else {
-            return Err(format!("\"{}\" is not hex", nim_strip(raw)));
+            return Err(format!("\"{}\" is not hex", strip_ws(raw)));
         };
         lines.push((l, r));
     }
@@ -190,7 +157,7 @@ impl DsCheats {
     }
 
     fn finish(&mut self, mut c: DsCheat) {
-        c.codes = nim_strip(&c.codes).to_string();
+        c.codes = strip_ws(&c.codes).to_string();
         self.parse(&mut c);
         self.cheats.push(c);
     }
@@ -199,8 +166,8 @@ impl DsCheats {
     pub fn load(&mut self, text: &str) {
         self.cheats.clear();
         let mut cur: Option<DsCheat> = None;
-        for raw in nim_split_lines(text) {
-            let line = nim_strip(raw);
+        for raw in split_lines(text) {
+            let line = strip_ws(raw);
             let lb = line.as_bytes();
             if lb.is_empty() {
                 continue;
@@ -211,7 +178,7 @@ impl DsCheats {
                 }
                 cur = Some(DsCheat {
                     enabled: lb[1] == b'x' || lb[1] == b'X',
-                    name: if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() },
+                    name: if lb.len() > 3 { strip_ws(&line[3..]).to_string() } else { String::new() },
                     ..DsCheat::default()
                 });
             } else if let Some(c) = cur.as_mut() {

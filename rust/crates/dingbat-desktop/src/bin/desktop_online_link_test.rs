@@ -56,7 +56,7 @@ fn j(a: &str, b: &str) -> String {
 }
 
 /// A list printed as `@[1, 2]`.
-fn nim_seq(v: &[isize]) -> String {
+fn list_str(v: &[isize]) -> String {
     format!("@[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -457,7 +457,7 @@ fn main_() -> Result<(), String> {
         let sa = sync_stats(&a.ol);
         let sb = sync_stats(&b.ol);
         check(sa.mismatches == 1 && sb.mismatches == 1, "both caught it once");
-        check(sa.resyncs == 1 && sb.resyncs == 1, &format!("both re-synced once ({} ms)", nim_seq(&sa.ms)));
+        check(sa.resyncs == 1 && sb.resyncs == 1, &format!("both re-synced once ({} ms)", list_str(&sa.ms)));
         check(a.resynced == 1 && b.resynced == 1, "fresh cores handed to each app");
         check(started(&a.ol) && started(&b.ol), "the session goes on");
         // The engine restarted at frame 0.

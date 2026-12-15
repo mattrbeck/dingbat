@@ -46,12 +46,12 @@ fn expect_px(g: &Nds, top: bool, x: isize, y: isize, want: u16, name: &str) {
 }
 
 /// A xoroshiro128+ generator: the scenes it draws are fixed by the seed.
-struct NimRand {
+struct Xoroshiro {
     a0: u64,
     a1: u64,
 }
 
-impl NimRand {
+impl Xoroshiro {
     fn next(&mut self) -> u64 {
         let s0 = self.a0;
         let mut s1 = self.a1;
@@ -61,9 +61,9 @@ impl NimRand {
         self.a1 = s1.rotate_left(36);
         result
     }
-    fn init(seed: i64) -> NimRand {
+    fn init(seed: i64) -> Xoroshiro {
         let seed = if seed != 0 { seed } else { i32::MAX as i64 };
-        let mut s = NimRand { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
+        let mut s = Xoroshiro { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
         // the xoroshiro128+ jump
         let helper = [0xbeac0467eba5facbu64, 0xd86b048b86aa9922u64];
         let mut s0 = 0u64;
@@ -738,7 +738,7 @@ fn scene_3d_capture() {
 /// priorities, windows, effects and mosaic, every line drawn both ways.
 fn scene_composite_fuzz() {
     println!("compositing: painted layers equal the per-pixel search");
-    let mut r = NimRand::init(0x2D2D);
+    let mut r = Xoroshiro::init(0x2D2D);
     let mut line3d = [0u32; 256];
     let mut lines: isize = 0;
     let mut diffs: isize = 0;

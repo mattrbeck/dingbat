@@ -589,7 +589,7 @@ impl Gb {
 // Zero: on the CGB video bus the DMA loses the cycle and stores $00.
 // Isolated: on the CGB WRAM bus the DMA's read completes; only the CPU's access
 // is lost.
-nim_enum! {
+ord_enum! {
     pub enum DmaDrive { Tristate, Source, Zero, Isolated }
 }
 

@@ -173,7 +173,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matches_nim() {
+    fn matches_pinned_values() {
         // Pinned values.
         let v: Vec<u8> = (0u8..20).collect();
         assert_eq!(sync_hash(b"", 0), 0);

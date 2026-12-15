@@ -20,7 +20,7 @@ use dingbat_core::common::zippy;
 use dingbat_core::nds::nds::{bgr555_to_rgba, load_nds};
 use dingbat_core::nds::sched::{FRAME_CYCLES, LINE_CYCLES};
 use dingbat_core::nds::*;
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 use json_lite::*;
 use std::time::{Duration, Instant};
 
@@ -478,7 +478,7 @@ fn run_pool(jobs: &[Job], width: isize, timeout: f64) {
                     let _ = p.wait();
                     write_file(
                         &format!("{}.timeout", jb.err),
-                        format!("killed after {} s\n", nim_float_str(timeout)).as_bytes(),
+                        format!("killed after {} s\n", float_str(timeout)).as_bytes(),
                     );
                 }
                 any = true;
@@ -873,7 +873,7 @@ fn walk_dir_rec(dir: &str, out: &mut Vec<String>) {
 }
 
 fn main() {
-    dingbat_tools::nimstd::install_local_zone_offset();
+    dingbat_tools::cli::install_local_zone_offset();
     let mut roms: Vec<String> = Vec::new();
     let mut one = String::new();
     let mut outdir = "ndssweep_out".to_string();

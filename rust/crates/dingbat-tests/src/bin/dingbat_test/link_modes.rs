@@ -101,8 +101,8 @@ pub fn gb_link_test(rom1: &str, rom2: &str, timeout: isize) -> i32 {
                     got == expected,
                     format!(
                         "{who} round {r} received byte: got 0x{}, expected 0x{}",
-                        nim_to_hex(got as u64, 2),
-                        nim_to_hex(expected as u64, 2)
+                        to_hex(got as u64, 2),
+                        to_hex(expected as u64, 2)
                     ),
                 );
             }

@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 #[macro_use]
-pub mod nim;
+pub mod util;
 pub mod common;
 pub mod gb;
 pub mod gba;

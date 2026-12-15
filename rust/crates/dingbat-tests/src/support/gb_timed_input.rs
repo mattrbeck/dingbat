@@ -31,7 +31,7 @@ pub const TimedInputSyntax: &str = concat!(
 // These parsers return the error message as `Err(String)`.
 
 /// Leading and trailing ASCII whitespace removed.
-pub fn nim_strip(s: &str) -> &str {
+pub fn strip_ws(s: &str) -> &str {
     s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\x0b' | '\r' | '\n' | '\x0c'))
 }
 
@@ -136,7 +136,7 @@ pub fn parse_input_key(s: &str) -> Result<Input, String> {
 pub fn parse_timed_inputs(spec: &str) -> Result<Vec<TimedInput>, String> {
     let mut result: Vec<TimedInput> = Vec::new();
     for raw in spec.split(',') {
-        let item = nim_strip(raw);
+        let item = strip_ws(raw);
         if item.len() == 0 {
             continue;
         }
@@ -145,7 +145,7 @@ pub fn parse_timed_inputs(spec: &str) -> Result<Vec<TimedInput>, String> {
             return Err(format!("want WHEN:KEY:ACTION, got {}", item));
         }
         let mut ev = TimedInput { op: -1, ..Default::default() };
-        let w = nim_strip(parts[0]);
+        let w = strip_ws(parts[0]);
         if w.starts_with('@') {
             ev.op = parse_hex_int(&w[1..])?;
             if !(0..=255).contains(&ev.op) {
@@ -158,9 +158,9 @@ pub fn parse_timed_inputs(spec: &str) -> Result<Vec<TimedInput>, String> {
             }
         }
         for k in parts[1].split('+') {
-            ev.keys.push(parse_input_key(nim_strip(k))?);
+            ev.keys.push(parse_input_key(strip_ws(k))?);
         }
-        match nim_strip(parts[2]).to_ascii_lowercase().as_str() {
+        match strip_ws(parts[2]).to_ascii_lowercase().as_str() {
             "press" | "pressed" => ev.down = true,
             "release" | "released" => ev.down = false,
             _ => return Err(format!("want press or release, got {}", parts[2])),

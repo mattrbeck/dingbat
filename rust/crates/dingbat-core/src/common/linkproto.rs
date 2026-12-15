@@ -21,7 +21,7 @@ fn link_proto_error(msg: String) -> LinkProtoError {
     LinkProtoError { msg }
 }
 
-nim_enum! {
+ord_enum! {
     /// A payload's first byte.
     pub enum LinkMsgType {
         Hello = 1,

@@ -34,7 +34,7 @@ pub use dingbat_core::common::lcd_response;
 pub use dingbat_core::gb::{self, Gb, GbLink, GbRollbackSession};
 pub use dingbat_core::gba::{self, Gba, Link, NetLink, NetLinkError, RollbackSession};
 pub use dingbat_core::nds;
-pub use dingbat_core::{knob, nim_enum};
+pub use dingbat_core::{knob, ord_enum};
 
 pub use dingbat_desktop::sys::imgui::*;
 pub use dingbat_desktop::sys::sdl::*;
@@ -243,12 +243,12 @@ pub fn print_help() {
 
 // ──────────────────────────── App State ────────────────────────────
 
-nim_enum! {
+ord_enum! {
     pub enum EmuKind { ekNone, ekGBA, ekGB, ekNDS } // ekNDS: DS beta only
 }
 pub use EmuKind::*;
 
-nim_enum! {
+ord_enum! {
     /// The Link Cable window's tabs
     pub enum LinkTab {
         ltOnline,  // anyone, anywhere (online_link.rs)
@@ -1316,7 +1316,7 @@ fn main() {
         println!(
             "LATENCY: present_interval={} ms, display refresh={} Hz",
             present_interval,
-            dingbat_core::nim::nim_float32_str(refresh_hz)
+            dingbat_core::util::float32_str(refresh_hz)
         );
     }
     while app.running {

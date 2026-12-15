@@ -23,10 +23,10 @@
 
 use std::collections::HashMap;
 
-nim_enum! {
+ord_enum! {
     pub enum CheatPlatform { Gb, Gba }
 }
-nim_enum! {
+ord_enum! {
     pub enum CheatFormat {
         Auto,        // detect from the code shape
         GbGameGenie,
@@ -36,10 +36,10 @@ nim_enum! {
         GbaCbRaw,    // raw (unencrypted) CodeBreaker / short GameShark, 8+4
     }
 }
-nim_enum! {
+ord_enum! {
     pub enum CheatCmp { Eq, Ne, LtS, GtS, LtU, GtU, And }
 }
-nim_enum! {
+ord_enum! {
     pub enum CheatAction {
         Write8, Write16, Write32, // per-frame RAM writes
         Or, And, Add,             // read-modify-write (width in op.width)
@@ -108,12 +108,12 @@ impl CheatEngine {
 // ---------------------------------------------------------------------------
 
 /// Trims space, tab, VT, CR, LF and FF from both ends.
-fn nim_strip(s: &str) -> &str {
+pub(crate) fn strip_ws(s: &str) -> &str {
     s.trim_matches(|c| matches!(c, ' ' | '\t' | '\x0B' | '\r' | '\n' | '\x0C'))
 }
 
 /// Lines split at CR, LF and CRLF; a trailing newline yields a last "".
-fn nim_split_lines(s: &str) -> Vec<&str> {
+pub(crate) fn split_lines(s: &str) -> Vec<&str> {
     let b = s.as_bytes();
     let mut result = Vec::new();
     let mut first = 0usize;
@@ -667,8 +667,8 @@ struct GbaCodeLine {
 
 fn tokenise_gba(codes: &str, forced: CheatFormat) -> Result<Vec<GbaCodeLine>, String> {
     let mut lines = Vec::new();
-    for raw_line in nim_split_lines(codes) {
-        let text = nim_strip(raw_line);
+    for raw_line in split_lines(codes) {
+        let text = strip_ws(raw_line);
         if text.is_empty() || text.starts_with('#') {
             continue;
         }
@@ -780,7 +780,7 @@ fn detect_format(platform: CheatPlatform, line: &str) -> CheatFormat {
 
 fn parse_line(platform: CheatPlatform, fmt: CheatFormat, line: &str) -> Result<CheatOp, String> {
     match fmt {
-        CheatFormat::GbGameGenie => parse_gb_game_genie(nim_strip(line)),
+        CheatFormat::GbGameGenie => parse_gb_game_genie(strip_ws(line)),
         CheatFormat::GbGameShark => parse_gb_gameshark(&strip_code(line)),
         CheatFormat::GbaPar3 | CheatFormat::GbaRaw | CheatFormat::GbaCbRaw => {
             Ok(parse_gba_codes(line, fmt)?.first().copied().unwrap_or_default())
@@ -796,8 +796,8 @@ pub fn parse_cheat(platform: CheatPlatform, codes: &str, fmt: CheatFormat) -> Re
         return parse_gba_codes(codes, fmt);
     }
     let mut result_ops: Vec<CheatOp> = Vec::new();
-    for raw_line in nim_split_lines(codes) {
-        let line = nim_strip(raw_line);
+    for raw_line in split_lines(codes) {
+        let line = strip_ws(raw_line);
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -989,8 +989,8 @@ impl CheatEngine {
         let mut result = String::new();
         for cheat in &self.cheats {
             result.push_str(&format!("[{}] {}\n", if cheat.enabled { "x" } else { " " }, cheat.name));
-            for line in nim_split_lines(&cheat.codes) {
-                let l = nim_strip(line);
+            for line in split_lines(&cheat.codes) {
+                let l = strip_ws(line);
                 if !l.is_empty() {
                     result.push_str(l);
                     result.push('\n');
@@ -1010,15 +1010,15 @@ pub fn deserialize(engine: &mut CheatEngine, text: &str) {
     let mut have = false;
     fn flush(engine: &mut CheatEngine, cur: &mut Cheat, have: &mut bool) {
         if *have {
-            cur.codes = nim_strip(&cur.codes).to_string();
+            cur.codes = strip_ws(&cur.codes).to_string();
             engine.reparse(cur);
             engine.cheats.push(cur.clone());
         }
         *have = false;
         *cur = Cheat::default();
     }
-    for raw_line in nim_split_lines(text) {
-        let line = nim_strip(raw_line);
+    for raw_line in split_lines(text) {
+        let line = strip_ws(raw_line);
         let lb = line.as_bytes();
         if line.is_empty() {
             continue;
@@ -1027,7 +1027,7 @@ pub fn deserialize(engine: &mut CheatEngine, text: &str) {
             flush(engine, &mut cur, &mut have);
             have = true;
             cur.enabled = lb[1] == b'x' || lb[1] == b'X';
-            cur.name = if lb.len() > 3 { nim_strip(&line[3..]).to_string() } else { String::new() };
+            cur.name = if lb.len() > 3 { strip_ws(&line[3..]).to_string() } else { String::new() };
             cur.format = CheatFormat::Auto;
         } else if have {
             if !cur.codes.is_empty() {

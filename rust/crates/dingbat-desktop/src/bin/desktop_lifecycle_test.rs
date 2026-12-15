@@ -20,7 +20,7 @@ use dingbat_core::common::linkproto::crc32;
 use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
-use dingbat_desktop::game_load::nimos::*;
+use dingbat_desktop::game_load::paths::*;
 use dingbat_desktop::game_load::*;
 
 /// A failed assertion prints and exits 1.

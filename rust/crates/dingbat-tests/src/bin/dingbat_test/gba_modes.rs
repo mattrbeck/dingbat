@@ -89,8 +89,8 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
     let state_ok = read(&state_path1) == read(&state_path2);
     println!(
         "ROUNDTRIP framebuffer: {} vs {}{}",
-        nim_to_hex(h1 as u64, 8),
-        nim_to_hex(h2 as u64, 8),
+        to_hex(h1 as u64, 8),
+        to_hex(h2 as u64, 8),
         if fb_ok { " MATCH" } else { " MISMATCH" }
     );
     println!("ROUNDTRIP full state:  {}", if state_ok { "MATCH" } else { "MISMATCH" });
@@ -131,8 +131,8 @@ pub fn check_linktest_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         role == expected_role,
         format!(
             "{who} SIOCNT role bits: got 0x{}, expected 0x{}",
-            nim_to_hex(role as u64, 2),
-            nim_to_hex(expected_role as u64, 2)
+            to_hex(role as u64, 2),
+            to_hex(expected_role as u64, 2)
         ),
     );
     for k in 0..LINKTEST_ROUNDS {
@@ -140,11 +140,11 @@ pub fn check_linktest_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         let slot1 = ew16(g, 0x400 + k * 2);
         check(
             slot0 == (0xA000u16 | k as u16),
-            format!("{who} round {k} SIOMULTI0: got 0x{}", nim_to_hex(slot0 as u64, 4)),
+            format!("{who} round {k} SIOMULTI0: got 0x{}", to_hex(slot0 as u64, 4)),
         );
         check(
             slot1 == (0xB000u16 | k as u16),
-            format!("{who} round {k} SIOMULTI1: got 0x{}", nim_to_hex(slot1 as u64, 4)),
+            format!("{who} round {k} SIOMULTI1: got 0x{}", to_hex(slot1 as u64, 4)),
         );
     }
     let irqs = ew16(g, 0x808);
@@ -180,8 +180,8 @@ pub fn check_normlink_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
             got == expected,
             format!(
                 "{who} round {k} received byte: got 0x{}, expected 0x{}",
-                nim_to_hex(got as u64, 4),
-                nim_to_hex(expected as u64, 4)
+                to_hex(got as u64, 4),
+                to_hex(expected as u64, 4)
             ),
         );
     }
@@ -213,8 +213,8 @@ pub fn check_norm32link_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
             got == expected,
             format!(
                 "{who} round {k} received word: got 0x{}, expected 0x{}",
-                nim_to_hex(got as u64, 8),
-                nim_to_hex(expected as u64, 8)
+                to_hex(got as u64, 8),
+                to_hex(expected as u64, 8)
             ),
         );
     }
@@ -344,7 +344,7 @@ pub struct FuzzArmFail {
 }
 
 pub fn fa_hex(v: u32) -> String {
-    nim_to_hex(v as u64, 8)
+    to_hex(v as u64, 8)
 }
 
 pub fn fa_word(b: &[u8], off: usize) -> u32 {
@@ -459,7 +459,7 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
             }
             fails.push(FuzzArmFail {
                 state: w[0],
-                opcode: nim_strip(&op).to_vec(),
+                opcode: strip_ws(&op).to_vec(),
                 r0: fa_word(w, 16),
                 r1: fa_word(w, 20),
                 r2: fa_word(w, 24),
@@ -550,7 +550,7 @@ pub fn fuzzarm_test(rom_path: &str, bios_path: &str, timeout_frames: isize, max_
             let mut key: Vec<u8> = (if f.state == b'T' { b"THUMB " } else { b"ARM   " }).to_vec();
             key.extend_from_slice(&f.opcode);
             key.extend_from_slice(b"  [");
-            key.extend_from_slice(nim_strip(&tag));
+            key.extend_from_slice(strip_ws(&tag));
             key.extend_from_slice(b"]");
             let mut found = false;
             for i in 0..groups.len() {
@@ -612,7 +612,7 @@ pub fn gba_console_text(emu: &mut Gba) -> Vec<String> {
             let tile = ((emu.ppu.vram[at] as isize) | ((emu.ppu.vram[at + 1] as isize) << 8)) & 0x3FF;
             line.push(if (32..=126).contains(&tile) { tile as u8 } else { b'?' });
         }
-        let line = nim_strip_trailing(&line);
+        let line = strip_ws_end(&line);
         if line.len() > 0 {
             result.push(String::from_utf8_lossy(line).into_owned());
         }

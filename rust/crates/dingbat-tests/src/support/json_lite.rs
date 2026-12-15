@@ -2,7 +2,7 @@
 //! friends (build a `JsonNode` by hand) and `to_ugly` (compact output).
 //! Objects keep their insertion order.
 
-use dingbat_core::nim::nim_float_str;
+use dingbat_core::util::float_str;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum JsonNode {
@@ -116,7 +116,7 @@ fn escape_json(s: &str, out: &mut String) {
     out.push('"');
 }
 
-/// Compact JSON, no whitespace; floats as nim_float_str writes them.
+/// Compact JSON, no whitespace; floats as float_str writes them.
 pub fn to_ugly(n: &JsonNode, out: &mut String) {
     match n {
         JsonNode::Arr(a) => {
@@ -143,7 +143,7 @@ pub fn to_ugly(n: &JsonNode, out: &mut String) {
         }
         JsonNode::Str(s) => escape_json(s, out),
         JsonNode::Int(i) => out.push_str(&i.to_string()),
-        JsonNode::Float(f) => out.push_str(&nim_float_str(*f)),
+        JsonNode::Float(f) => out.push_str(&float_str(*f)),
         JsonNode::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         JsonNode::Null => out.push_str("null"),
     }

@@ -406,13 +406,13 @@ gba_reg16!(
 
 // ---- Backup chip types ----
 
-nim_enum! {
+ord_enum! {
     #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
     pub enum StorageType { stEEPROM, stSRAM, stFLASH, stFLASH512, stFLASH1M, stNone }
 }
 pub use StorageType::*;
 
-nim_enum! {
+ord_enum! {
     #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
     pub enum FlashStateFlag {
         fsReady, fsCmd1, fsCmd2, fsIdentification, fsPrepareWrite, fsPrepareErase, fsSetBank,
@@ -501,13 +501,13 @@ pub struct Flash {
     pub id: u16,
 }
 
-nim_enum! {
+ord_enum! {
     pub enum EepromStateFlag {
         Ready, Read, ReadIgnore, Write, Address, WriteFinalBit,
         LockAddress, Cmd1, Cmd2, Identification, PrepareWrite, PrepareErase, SetBank,
     }
 }
-nim_enum! {
+ord_enum! {
     pub enum EepromSize { Kbit4, Kbit64 }
 }
 #[derive(Clone, Copy, Default)]
@@ -623,7 +623,7 @@ pub struct Timer {
 
 // ---- Serial ----
 
-nim_enum! {
+ord_enum! {
     pub enum SioMode { Normal8, Normal32, Multi, Uart, GeneralPurpose, JoyBus }
 }
 /// What is plugged into the link port (serial.rs). None has fields; `kind`
@@ -686,7 +686,7 @@ pub struct Serial {
 
 // ---- DMA ----
 
-nim_enum! {
+ord_enum! {
     pub enum DmaStartTiming { Immediate = 0, VBlank = 1, HBlank = 2, Special = 3 }
 }
 
@@ -724,7 +724,7 @@ pub struct DMA {
 
 // ---- RTC, GPIO ----
 
-nim_enum! {
+ord_enum! {
     pub enum RtcState { Waiting, Command, Reading, Writing, Done }
 }
 #[derive(Clone, Copy, Default)]
@@ -959,7 +959,7 @@ impl Gba {
 
 // ---- Waitloop detector ----
 
-nim_enum! {
+ord_enum! {
     pub enum WLInstrKind {
         LongBranchLink, UnconditionalBranch, SoftwareInterrupt,
         ConditionalBranch, MultipleLoadStore, PushPopRegisters,
@@ -1150,7 +1150,7 @@ impl CPU {
 
 // ---- ARM / Thumb ----
 
-nim_enum! {
+ord_enum! {
     pub enum ArmAluOp {
         AND, EOR, SUB, RSB,
         ADD, ADC, SBC, RSC,
@@ -1160,7 +1160,7 @@ nim_enum! {
 }
 pub use ArmAluOp::*;
 
-nim_enum! {
+ord_enum! {
     pub enum MulFlavor { Short, LongSigned, LongUnsigned }
 }
 
@@ -1794,7 +1794,7 @@ pub struct GsBonSampler {
     pub age: isize,
 }
 
-nim_enum! {
+ord_enum! {
     pub enum GsRevModel { ParsedShift }
 }
 

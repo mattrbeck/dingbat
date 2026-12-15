@@ -60,18 +60,18 @@ macro_rules! echo {
 #[macro_export]
 macro_rules! knob {
     ($name:ident : bool = $d:expr) => {
-        pub const $name: bool = $crate::nim::knob_b(option_env!(concat!("DINGBAT_", stringify!($name))), $d);
+        pub const $name: bool = $crate::util::knob_b(option_env!(concat!("DINGBAT_", stringify!($name))), $d);
     };
     ($name:ident : $t:ty = $d:expr) => {
         pub const $name: $t =
-            $crate::nim::knob_i(option_env!(concat!("DINGBAT_", stringify!($name))), ($d) as i64) as $t;
+            $crate::util::knob_i(option_env!(concat!("DINGBAT_", stringify!($name))), ($d) as i64) as $t;
     };
 }
 
 /// An enum with `ord`, `from_ord`, `ALL`, `COUNT`, and the first member as
 /// the default.
 #[macro_export]
-macro_rules! nim_enum {
+macro_rules! ord_enum {
     ($(#[$m:meta])* $vis:vis enum $name:ident { $($(#[$vm:meta])* $var:ident $(= $val:expr)?),* $(,)? }) => {
         $(#[$m])*
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
@@ -101,17 +101,17 @@ pub fn zeroed<T: Default + Clone>(n: usize) -> Vec<T> {
 /// A `f64` as the reference and results files print it: the shortest
 /// round-trip digits, fixed for a decimal point in -6..=17, else `d.ddde+X`;
 /// always a `.0` on an integral value.
-pub fn nim_float_str(v: f64) -> String {
-    nim_float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -6, 17)
+pub fn float_str(v: f64) -> String {
+    float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -6, 17)
 }
 
-/// A `f32` as the reference and results files print it: as `nim_float_str`
+/// A `f32` as the reference and results files print it: as `float_str`
 /// with a fixed window of -4..=9.
-pub fn nim_float32_str(v: f32) -> String {
-    nim_float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -4, 9)
+pub fn float32_str(v: f32) -> String {
+    float_fmt(v.is_nan(), v.is_infinite(), v == 0.0, v.is_sign_negative(), format!("{:e}", v.abs()), -4, 9)
 }
 
-fn nim_float_fmt(nan: bool, inf: bool, zero: bool, neg: bool, sci: String, min_fixed: i32, max_fixed: i32) -> String {
+fn float_fmt(nan: bool, inf: bool, zero: bool, neg: bool, sci: String, min_fixed: i32, max_fixed: i32) -> String {
     if nan {
         return "nan".to_string();
     }
@@ -171,7 +171,7 @@ mod tests {
     knob!(T_INT: isize = 4 + 4);
     knob!(T_NEG: i32 = -128);
     knob!(T_BOOL: bool = T_INT != 0);
-    nim_enum! { pub enum E { A, B = 4, C } }
+    ord_enum! { pub enum E { A, B = 4, C } }
 
     #[test]
     fn knobs_and_enums() {

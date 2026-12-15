@@ -6,7 +6,7 @@ use core::ops::{Deref, DerefMut};
 
 // ---- Cartridge / MBC ----
 
-nim_enum! {
+ord_enum! {
     pub enum CgbFlag { None, Support, Exclusive }
 }
 
@@ -14,7 +14,7 @@ nim_enum! {
 // "OAM DMA bus conflicts"). External: cartridge ROM and SRAM; Video: VRAM;
 // Wram: WRAM and echo, CGB only, since on DMG WRAM hangs off the external bus and
 // only HRAM is safe; None: OAM, $FEA0-$FEFF, IO, HRAM, IE.
-nim_enum! {
+ord_enum! {
     pub enum GbDmaBus { None, External, Video, Wram }
 }
 
@@ -22,12 +22,12 @@ nim_enum! {
 // acceptance `boot_regs-*` / `boot_div-*` and Pan Docs "Power-Up Sequence".
 // Many-to-one from GbRevision, as mooneye ships one `boot_regs-` ROM per group
 // of revisions (one `boot_regs-cgbABCDE`).
-nim_enum! {
+ord_enum! {
     pub enum GbBootModel { Dmg0, DmgAbc, Mgb, Sgb, Sgb2, Cgb0, CgbAbcde, Agb }
 }
 // The silicon revision. Emulation code never branches on it: gb_quirks_for
 // resolves it once into GbQuirks; docs/dev/gb-hardware-revisions.md.
-nim_enum! {
+ord_enum! {
     pub enum GbRevision {
         Dmg0, DmgAbc, Mgb, Sgb, Sgb2,
         Cgb0, CgbAb, CgbC, CgbD, CgbE,
@@ -45,7 +45,7 @@ nim_enum! {
 // RamPlain: CGB D, no mask (`cgb-acid-hell`'s SORRY screen is right there).
 // NibbleEcho: CGB E / AGB / AGS / GBP, not RAM: the low address byte's high
 // nibble twice ($FEAx -> $AA), writes dropped.
-nim_enum! {
+ord_enum! {
     pub enum GbUnusableRegion { Zero, RamMasked, RamPlain, NibbleEcho }
 }
 
@@ -762,7 +762,7 @@ impl Default for GbPpu {
     }
 }
 
-nim_enum! {
+ord_enum! {
     pub enum FetchStage { Sleep, GetTile, GetTileDataLow, GetTileDataHigh, PushPixel }
 }
 

@@ -259,7 +259,7 @@ impl DsInput {
 
 /// The style-insensitive form enum names are compared in: the first
 /// character as is, the rest lowercased with `_` dropped.
-pub fn nim_ident_normalize(s: &str) -> String {
+pub fn ident_normalize(s: &str) -> String {
     let mut result = String::new();
     for (i, c) in s.chars().enumerate() {
         if i == 0 {
@@ -273,11 +273,11 @@ pub fn nim_ident_normalize(s: &str) -> String {
     result
 }
 
-/// A DS-only input name, read style-insensitively (`nim_ident_normalize`).
+/// A DS-only input name, read style-insensitively (`ident_normalize`).
 impl std::str::FromStr for DsInput {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        match nim_ident_normalize(s).as_str() {
+        match ident_normalize(s).as_str() {
             "x" => Ok(DsInput::X),
             "y" => Ok(DsInput::Y),
             _ => Err(format!("Invalid enum value: {s}")),
@@ -475,7 +475,7 @@ pub fn homerow_ds_keybindings() -> HashMap<i32, DsInput> {
     HashMap::from([(key_name_to_code("i"), DsInput::X), (key_name_to_code("u"), DsInput::Y)])
 }
 
-nim_enum! {
+ord_enum! {
     /// GPU upscale filter (both front-ends). Stored by string value so new
     /// filters can be appended without churning saved files.
     pub enum VideoFilter {
@@ -502,11 +502,11 @@ impl VideoFilter {
     }
 }
 
-/// A filter name, read style-insensitively (`nim_ident_normalize`).
+/// A filter name, read style-insensitively (`ident_normalize`).
 impl std::str::FromStr for VideoFilter {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {
-        match nim_ident_normalize(s).as_str() {
+        match ident_normalize(s).as_str() {
             "none" => Ok(VideoFilter::None),
             "hq4x" => Ok(VideoFilter::Hq4x),
             "xbr" => Ok(VideoFilter::Xbr),
@@ -1293,13 +1293,13 @@ fn obj_set(fields: &mut Vec<(String, JsonNode)>, key: String, value: JsonNode) {
     }
 }
 
-nim_enum! {
+ord_enum! {
     pub enum TypeHint {
         Integer, Float, FloatInf, FloatNaN, BoolTrue,
         BoolFalse, Null, Unknown, Timestamp,
     }
 }
-nim_enum! {
+ord_enum! {
     pub enum YamlTypeHintState {
         Initial,
         F, FA, FAL, FALS, FALSE,
@@ -1537,7 +1537,7 @@ pub fn guess_type(scalar: &[u8]) -> TypeHint {
 /// A float, on what `guess_type` calls one: the scan decides whether the
 /// whole text is taken (else an error); the value is Rust's parse of the
 /// digits.
-fn nim_parse_float(s: &[u8]) -> Result<f64, String> {
+fn parse_float(s: &[u8]) -> Result<f64, String> {
     let mut i = 0;
     let mut kdigits = 0;
     let mut fdigits = 0;
@@ -1605,7 +1605,7 @@ fn json_from_scalar(content: Vec<u8>, plain: bool) -> Result<JsonNode, String> {
             let clean: String = content.iter().filter(|&&c| c != b'_').map(|&c| c as char).collect();
             JInt(clean.parse::<i64>().map_err(|_| "Cannot parse numeric value".to_string())?)
         }
-        TypeHint::Float => JFloat(nim_parse_float(&content)?),
+        TypeHint::Float => JFloat(parse_float(&content)?),
         TypeHint::FloatInf => JFloat(if content[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY }),
         TypeHint::FloatNaN => JFloat(f64::NAN),
         TypeHint::BoolTrue => JBool(true),

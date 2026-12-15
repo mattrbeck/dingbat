@@ -12,7 +12,7 @@ use crate::common::linksync::sync_hash;
 
 const INPUT_COUNT: isize = 10; // Input enum cardinality (UP..R)
 
-nim_enum! {
+ord_enum! {
     pub enum RollbackStatus {
         /// simulated one new frame
         Advanced,

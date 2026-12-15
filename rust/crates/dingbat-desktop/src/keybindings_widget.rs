@@ -3,7 +3,7 @@
 //! The app's Config is passed in (`cfg`); render/reset/apply_to/apply/
 //! wants_input carry the type as a suffix, so the app's glob import sees each once.
 //! A loop over a table's pairs that stops at the first match visits the
-//! keys in the pinned order of util.rs `nim_table_order`.
+//! keys in the pinned order of util.rs `hash_slot_order`.
 #![forbid(unsafe_code)]
 
 use crate::held_input::*;
@@ -62,7 +62,7 @@ pub fn key_released(w: &mut KeybindingsWidget, keycode: i32) {
     if w.selection.is_some() {
         let sel = w.selection.unwrap();
         let mut old_key: i32 = -1;
-        for k in nim_table_order(w.editing.keys().copied()) {
+        for k in hash_slot_order(w.editing.keys().copied()) {
             if w.editing[&k] == sel {
                 old_key = k;
                 break;
@@ -84,7 +84,7 @@ pub fn key_released(w: &mut KeybindingsWidget, keycode: i32) {
     } else if w.ds_selection.is_some() {
         let sel = w.ds_selection.unwrap();
         let mut old_key: i32 = -1;
-        for k in nim_table_order(w.ds_editing.keys().copied()) {
+        for k in hash_slot_order(w.ds_editing.keys().copied()) {
             if w.ds_editing[&k] == sel {
                 old_key = k;
                 break;
@@ -99,7 +99,7 @@ pub fn key_released(w: &mut KeybindingsWidget, keycode: i32) {
 }
 
 fn find_key_for_input(w: &KeybindingsWidget, inp: Input) -> i32 {
-    for k in nim_table_order(w.editing.keys().copied()) {
+    for k in hash_slot_order(w.editing.keys().copied()) {
         if w.editing[&k] == inp {
             return k;
         }
@@ -167,7 +167,7 @@ pub fn render_keybindings_widget(w: &mut KeybindingsWidget) {
     for &inp in DsInput::ALL {
         let selected = w.ds_selection.is_some() && w.ds_selection.unwrap() == inp;
         let mut keycode: i32 = -1;
-        for k in nim_table_order(w.ds_editing.keys().copied()) {
+        for k in hash_slot_order(w.ds_editing.keys().copied()) {
             if w.ds_editing[&k] == inp {
                 keycode = k;
                 break;

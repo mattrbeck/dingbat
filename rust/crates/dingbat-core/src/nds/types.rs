@@ -97,7 +97,7 @@ macro_rules! nds_struct {
 
 // ---- scheduler ----
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum NdsEvent {
@@ -197,7 +197,7 @@ nds_struct! {
 
 // ---- CPU ----
 
-nim_enum! {
+ord_enum! {
     pub enum CpuMode { Usr = 0x10, Fiq = 0x11, Irq = 0x12, Svc = 0x13, Abt = 0x17, Und = 0x1B, Sys = 0x1F }
 }
 pub type IdleSig = [u32; 8];
@@ -349,10 +349,10 @@ pub const TOUCH_ALL: usize = TOUCH_WORDS * 64 - 1;
 
 pub type Touch = [u64; TOUCH_WORDS];
 
-nim_enum! {
+ord_enum! {
     pub enum VramBank { A, B, C, D, E, F, G, H, I }
 }
-nim_enum! {
+ord_enum! {
     pub enum VramRegion {
         Lcdc, ABg, AObj, BBg, BObj, Arm7, Texture, TexPal,
         ABgExtPal, AObjExtPal, BBgExtPal, BObjExtPal,
@@ -390,7 +390,7 @@ nds_struct! {
 
 // ---- IRQ ----
 
-nim_enum! {
+ord_enum! {
     pub enum IrqSource {
         VBlank = 0, HBlank = 1, VCount = 2,
         Timer0 = 3, Timer1 = 4, Timer2 = 5, Timer3 = 6,
@@ -450,7 +450,7 @@ nds_struct! {
 
 // ---- input ----
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them); other crates name them too.
     #[allow(non_camel_case_types)]
     pub enum NdsButton { nbA, nbB, nbSelect, nbStart, nbRight, nbLeft, nbUp, nbDown, nbR, nbL, nbX, nbY }
@@ -502,7 +502,7 @@ nds_struct! {
 
 // ---- DMA ----
 
-nim_enum! {
+ord_enum! {
     pub enum DmaTiming {
         Immediate, VBlank, HBlank, DisplayStart, MainMemDisplay,
         Cart, GbaSlot, GxFifo, Wifi, None,
@@ -546,26 +546,26 @@ nds_struct! {
     }
 }
 
-nim_enum! {
+ord_enum! {
     pub enum SecureAreaForm { None, Encrypted, Decrypted, Destroyed, Unknown }
 }
 // ---- cart backup ----
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum BackupKind { bkAuto, bkNone, bkEeprom512, bkEeprom, bkEeprom128k, bkFram, bkFlash }
 }
 pub use BackupKind::*;
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum BackupPhase { bpIdle, bpDetect, bpAddr, bpData, bpStatus, bpWrsr, bpId, bpDone }
 }
 pub use BackupPhase::*;
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum IrPhase { irCommand, irPass, irVersion, irRecv, irIgnore }
@@ -599,7 +599,7 @@ nds_struct! {
 
 // ---- cart ----
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum CardMode { cmRaw, cmKey1, cmMain }
@@ -640,7 +640,7 @@ nds_struct! {
 
 // ---- SPI ----
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum FlashState { fsIdle, fsAddr, fsRead, fsWrite, fsErase, fsStatus, fsId, fsOther }
@@ -739,14 +739,14 @@ nds_struct! {
 
 // ---- RTC ----
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum RtcState { rsIdle, rsCommand, rsWrite, rsRead }
 }
 pub use RtcState::*;
 
-nim_enum! {
+ord_enum! {
     pub enum IntMode { None, Freq, MinuteEdge, MinuteSteady1, Alarm, MinuteSteady2, Hz32k }
 }
 
@@ -785,7 +785,7 @@ nds_struct! {
 
 // ---- slot 2 ----
 
-nim_enum! {
+ord_enum! {
     pub enum Slot2Kind { Empty, GbaCart, RumblePak, ExpansionPak }
 }
 nds_struct! {
@@ -854,7 +854,7 @@ nds_struct! {
 
 pub const WIFI_REGS: usize = 0x800;
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum FrameKind { fkLoc, fkBeacon, fkCmd, fkCmdAck, fkReply }
@@ -907,7 +907,7 @@ nds_struct! {
     }
 }
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum TxStage { tsIdle, tsPreamble, tsData, tsAckWait, tsReplies }
@@ -960,14 +960,14 @@ nds_struct! {
 
 pub const MMEM_FIFO_WORDS: usize = 16;
 
-nim_enum! {
+ord_enum! {
     // The variant names are the state layout's (savestate.rs prints them).
     #[allow(non_camel_case_types)]
     pub enum EngineId { engA, engB }
 }
 pub use EngineId::*;
 
-nim_enum! {
+ord_enum! {
     /// Which 3D line engine A composites (gpu3d.line, gpu.rs's `NONE3D`, an
     /// HD sub-dot line, or none); a function that reads the line takes the
     /// buffer as `line3d: &[u32; 256]`.
@@ -1544,10 +1544,10 @@ pub const DT_UNC: u32 = 2;
 pub const DT_BUF: u32 = 4;
 pub const DTLB_LOG: usize = 32;
 
-nim_enum! {
+ord_enum! {
     pub enum NdsBoot { Direct, Firmware }
 }
-nim_enum! {
+ord_enum! {
     /// Which machine buffer a `HostPtr` points into.
     pub enum NdsMem { Nil, Itcm, Dtcm, MainRam, Bios9, Bios7, SharedWram, Arm7Wram }
 }
@@ -1825,7 +1825,7 @@ pub trait DsCheatMem {
     fn write32(&mut self, a: u32, v: u32);
 }
 
-nim_enum! {
+ord_enum! {
     pub enum DsCheatKind { ActionReplay, CodeBreaker }
 }
 

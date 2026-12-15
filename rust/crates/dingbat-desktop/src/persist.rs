@@ -3,7 +3,7 @@
 //! failure text, and slot file names. The app draws and does the file work.
 #![forbid(unsafe_code)]
 
-use crate::game_load::nimos::{extract_filename, file_exists, join_path};
+use crate::game_load::paths::{extract_filename, file_exists, join_path};
 
 /// The "save file can't be written" modal: one per run of failures
 /// (`save_error_new` flags the first), gone on dismiss or when a write

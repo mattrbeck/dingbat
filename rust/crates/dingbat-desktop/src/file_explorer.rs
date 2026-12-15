@@ -2,10 +2,10 @@
 //!
 //! The app's Config is passed in (`cfg`). `render` is `render_file_explorer`
 //! (the widgets' shared name with the type as a suffix). Path functions are
-//! game_load's `nimos` ones.
+//! game_load's `paths` ones.
 #![forbid(unsafe_code)]
 
-use crate::game_load::nimos::{join_path, normalize_path, parent_dir};
+use crate::game_load::paths::{join_path, normalize_path, parent_dir};
 use crate::sys::imgui::*;
 use crate::util::*;
 use dingbat_core::common::config::*;

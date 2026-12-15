@@ -10,7 +10,7 @@ use dingbat_core::nds::cpu::{self, FLAG_F, FLAG_I, FLAG_T};
 use dingbat_core::nds::nds::{load_nds, new_nds};
 use dingbat_core::nds::spu;
 use dingbat_core::nds::types::*;
-use dingbat_core::nim::nim_float_str;
+use dingbat_core::util::float_str;
 use std::cell::Cell;
 use std::path::Path;
 
@@ -593,8 +593,8 @@ fn dma_timing() {
             let per = (t20 - t2) as f64 / 18.0;
             check(
                 t2 > 0 && t20 > 0 && (per - want).abs() < 0.2,
-                &format!("{}: {} cycles a unit", name, nim_float_str(*want)),
-                &nim_float_str(per),
+                &format!("{}: {} cycles a unit", name, float_str(*want)),
+                &float_str(per),
             );
         }
     }

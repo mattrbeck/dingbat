@@ -17,7 +17,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::*;
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 use std::io::{BufRead, Write};
 
 /// Protocol key bits, GBA KEYINPUT order
@@ -132,7 +132,7 @@ fn next_frame(frame: &mut isize) {
 }
 
 fn main() {
-    dingbat_tools::nimstd::install_local_zone_offset();
+    dingbat_tools::cli::install_local_zone_offset();
     let mut positional: Vec<String> = Vec::new();
     let mut run_bios = false;
     let mut rtc_epoch: i64 = -1;

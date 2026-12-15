@@ -285,7 +285,7 @@ pub fn var_seq_max(name: &str) -> isize {
 /// A fixed-width number: copied as its little-endian bytes.
 pub trait Num: Copy + Default {
     /// The type's name in the layout.
-    const NIM: &'static str;
+    const LAYOUT_NAME: &'static str;
     const SIZE: usize;
     fn write_le(self, out: &mut [u8]);
     fn read_le(b: &[u8]) -> Self;
@@ -309,9 +309,9 @@ pub trait Num: Copy + Default {
 }
 
 macro_rules! num_impl {
-    ($($t:ty => $nim:expr),* $(,)?) => {$(
+    ($($t:ty => $name:expr),* $(,)?) => {$(
         impl Num for $t {
-            const NIM: &'static str = $nim;
+            const LAYOUT_NAME: &'static str = $name;
             const SIZE: usize = core::mem::size_of::<$t>();
             #[inline]
             fn write_le(self, out: &mut [u8]) {
@@ -328,7 +328,7 @@ num_impl!(u16 => "uint16", u32 => "uint32", u64 => "uint64", i8 => "int8", i16 =
           i64 => "int64");
 
 impl Num for u8 {
-    const NIM: &'static str = "uint8";
+    const LAYOUT_NAME: &'static str = "uint8";
     const SIZE: usize = 1;
     #[inline]
     fn write_le(self, out: &mut [u8]) {
@@ -351,12 +351,12 @@ impl Num for u8 {
 
 /// A field stored as an `int` (8 bytes): `isize`, or `usize` for one that
 /// is never negative.
-pub trait NimInt: Copy {
+pub trait IntField: Copy {
     fn to_i64(self) -> i64;
     fn from_i64(v: i64) -> Option<Self>;
 }
 
-impl NimInt for isize {
+impl IntField for isize {
     #[inline]
     fn to_i64(self) -> i64 {
         self as i64
@@ -367,7 +367,7 @@ impl NimInt for isize {
     }
 }
 
-impl NimInt for usize {
+impl IntField for usize {
     #[inline]
     fn to_i64(self) -> i64 {
         self as i64
@@ -382,7 +382,7 @@ impl NimInt for usize {
 
 /// An enum field (an int32 of its ordinal) or set element type.
 pub trait StEnum: Copy + core::fmt::Debug + 'static {
-    const NIM: &'static str;
+    const LAYOUT_NAME: &'static str;
     fn all() -> &'static [Self];
     fn ordinal(self) -> isize;
 }
@@ -390,7 +390,7 @@ pub trait StEnum: Copy + core::fmt::Debug + 'static {
 macro_rules! st_enum {
     ($($t:ident),* $(,)?) => {$(
         impl StEnum for $t {
-            const NIM: &'static str = stringify!($t);
+            const LAYOUT_NAME: &'static str = stringify!($t);
             fn all() -> &'static [Self] {
                 $t::ALL
             }
@@ -663,7 +663,7 @@ impl<'a> Io<'a> {
             return Ok(());
         }
         match self.mode {
-            IoMode::Layout => self.note(name, T::NIM),
+            IoMode::Layout => self.note(name, T::LAYOUT_NAME),
             IoMode::Saver => {
                 let at = self.pos;
                 let mut b = [0u8; 8];
@@ -677,7 +677,7 @@ impl<'a> Io<'a> {
     }
 
     /// `int`: 8 bytes (states move between 64-bit and 32-bit builds).
-    pub fn int<T: NimInt>(&mut self, name: &str, x: &mut T) -> Res {
+    pub fn int<T: IntField>(&mut self, name: &str, x: &mut T) -> Res {
         if self.skip(name) {
             return Ok(());
         }
@@ -707,7 +707,7 @@ impl<'a> Io<'a> {
         }
         match self.mode {
             IoMode::Layout => {
-                let kind = format!("{}{}", E::NIM, enum_names::<E>());
+                let kind = format!("{}{}", E::LAYOUT_NAME, enum_names::<E>());
                 self.note(name, &kind);
             }
             IoMode::Saver => {
@@ -735,7 +735,7 @@ impl<'a> Io<'a> {
         let nb = set_bytes::<E>();
         match self.mode {
             IoMode::Layout => {
-                let kind = format!("set[{}]{}", E::NIM, enum_names::<E>());
+                let kind = format!("set[{}]{}", E::LAYOUT_NAME, enum_names::<E>());
                 self.note(name, &kind);
             }
             IoMode::Saver => {
@@ -792,7 +792,7 @@ impl<'a> Io<'a> {
 
     /// A numeric array, laid out as `array[0..N-1, T]`.
     pub fn arr<T: Num>(&mut self, name: &str, x: &mut [T]) -> Res {
-        let kind = format!("array[0..{}, {}]", x.len() as isize - 1, T::NIM);
+        let kind = format!("array[0..{}, {}]", x.len() as isize - 1, T::LAYOUT_NAME);
         self.arr_named(name, &kind, x)
     }
 
@@ -805,7 +805,7 @@ impl<'a> Io<'a> {
         if self.describing() {
             self.note(name, kind);
             self.depth += 1;
-            self.note("[]", T::NIM);
+            self.note("[]", T::LAYOUT_NAME);
             self.depth -= 1;
             return Ok(());
         }
@@ -840,14 +840,14 @@ impl<'a> Io<'a> {
         if self.describing() {
             let inner_kind = match inner {
                 Some(k) => k.to_string(),
-                None => format!("array[0..{}, {}]", M as isize - 1, T::NIM),
+                None => format!("array[0..{}, {}]", M as isize - 1, T::LAYOUT_NAME),
             };
             let kind = format!("array[0..{}, {}]", x.len() as isize - 1, inner_kind);
             self.note(name, &kind);
             self.depth += 1;
             self.note("[]", &inner_kind);
             self.depth += 1;
-            self.note("[]", T::NIM);
+            self.note("[]", T::LAYOUT_NAME);
             self.depth -= 2;
             return Ok(());
         }
@@ -945,10 +945,10 @@ impl<'a> Io<'a> {
             return Ok(());
         }
         if self.describing() {
-            let kind = format!("seq[{}]", T::NIM);
+            let kind = format!("seq[{}]", T::LAYOUT_NAME);
             self.note(name, &kind);
             self.depth += 1;
-            self.note("[]", T::NIM);
+            self.note("[]", T::LAYOUT_NAME);
             self.depth -= 1;
             return Ok(());
         }
@@ -966,10 +966,10 @@ impl<'a> Io<'a> {
             return Ok(());
         }
         if self.describing() {
-            let kind = format!("seq[{}]", T::NIM);
+            let kind = format!("seq[{}]", T::LAYOUT_NAME);
             self.note(name, &kind);
             self.depth += 1;
-            self.note("[]", T::NIM);
+            self.note("[]", T::LAYOUT_NAME);
             self.depth -= 1;
             return Ok(());
         }
@@ -2777,14 +2777,14 @@ mod tests {
 
     /// The pinned `fnv1a(state_layout(n)) | 1` (ndsrun --state-layout): a
     /// change stops existing states loading.
-    const NIM_LAYOUT_HASH: u32 = 1442393713;
+    const PINNED_LAYOUT_HASH: u32 = 1442393713;
 
     #[test]
-    fn layout_hash_is_nims() {
+    fn layout_hash_is_pinned() {
         let mut n = Box::new(Nds::default());
         let text = n.state_layout();
         let h = fnv1a(text.as_bytes()) | 1;
-        assert_eq!(h, NIM_LAYOUT_HASH, "layout differs from Nim's:\n{text}");
+        assert_eq!(h, PINNED_LAYOUT_HASH, "state layout changed:\n{text}");
     }
 
     /// The names a walker visits at its own level.
@@ -2873,7 +2873,7 @@ mod tests {
     }
 
     #[test]
-    fn elem_bytes_match_nims_zero_elements() {
+    fn elem_bytes_are_pinned() {
         assert_eq!(elem_bytes(walk_pending), 12);
         assert_eq!(elem_bytes(walk_fifo_entry), 13);
         assert_eq!(elem_bytes(walk_polygon), 29);

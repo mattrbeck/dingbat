@@ -31,7 +31,7 @@ struct HeldKeys {
     prev_lines: u8,
 }
 
-nim_enum! {
+ord_enum! {
     pub enum GbRbStatus {
         Advanced, // simulated one new frame
         Stalled,  // at the prediction-window limit; wait for remote input

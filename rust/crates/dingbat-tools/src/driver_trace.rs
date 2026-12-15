@@ -3,7 +3,7 @@
 //! variables are thread_locals.
 
 use dingbat_core::gba::*;
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::Write;

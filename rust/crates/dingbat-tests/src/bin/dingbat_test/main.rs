@@ -73,7 +73,7 @@ use TestMode::*;
 
 /// Exit with `code`; stdout is flushed first (a LineWriter holds nothing
 /// after a newline, but a partial line must not be lost).
-pub fn nim_quit(code: i32) -> ! {
+pub fn quit(code: i32) -> ! {
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
     std::process::exit(code)
@@ -83,7 +83,7 @@ pub fn nim_quit(code: i32) -> ! {
 pub fn die(msg: &str) -> ! {
     let _ = std::io::stdout().flush();
     eprintln!("Error: unhandled exception: {msg}");
-    nim_quit(1)
+    quit(1)
 }
 
 /// Print a line of arbitrary bytes to stdout.
@@ -102,7 +102,7 @@ pub fn stderr_line(b: &[u8]) {
 }
 
 /// The low `len` hex digits, upper case.
-pub fn nim_to_hex(v: u64, len: usize) -> String {
+pub fn to_hex(v: u64, len: usize) -> String {
     let mut s = String::with_capacity(len);
     let mut n = v;
     let mut digits = vec![b'0'; len];
@@ -115,31 +115,31 @@ pub fn nim_to_hex(v: u64, len: usize) -> String {
 }
 
 /// ASCII whitespace: space, tab, VT, CR, LF, FF.
-fn nim_is_ws(c: u8) -> bool {
+fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | 0x0B | b'\r' | b'\n' | 0x0C)
 }
 
 /// Trim whitespace at both ends.
-pub fn nim_strip(b: &[u8]) -> &[u8] {
+pub fn strip_ws(b: &[u8]) -> &[u8] {
     let mut a = 0;
     let mut e = b.len();
-    while a < e && nim_is_ws(b[a]) {
+    while a < e && is_ws(b[a]) {
         a += 1;
     }
-    while e > a && nim_is_ws(b[e - 1]) {
+    while e > a && is_ws(b[e - 1]) {
         e -= 1;
     }
     &b[a..e]
 }
 
-pub fn nim_strip_str(s: &str) -> String {
-    String::from_utf8_lossy(nim_strip(s.as_bytes())).into_owned()
+pub fn strip_ws_str(s: &str) -> String {
+    String::from_utf8_lossy(strip_ws(s.as_bytes())).into_owned()
 }
 
 /// Trim trailing whitespace.
-pub fn nim_strip_trailing(b: &[u8]) -> &[u8] {
+pub fn strip_ws_end(b: &[u8]) -> &[u8] {
     let mut e = b.len();
-    while e > 0 && nim_is_ws(b[e - 1]) {
+    while e > 0 && is_ws(b[e - 1]) {
         e -= 1;
     }
     &b[..e]
@@ -154,7 +154,7 @@ pub fn bytes_contains(h: &[u8], n: &[u8]) -> bool {
 }
 
 /// A decimal integer: sign, digits, `_` after a digit, the whole string.
-pub fn nim_parse_biggest_int(s: &str) -> Result<i64, String> {
+pub fn parse_i64(s: &str) -> Result<i64, String> {
     let b = s.as_bytes();
     let mut sign: i64 = -1;
     let mut i = 0;
@@ -193,13 +193,13 @@ pub fn nim_parse_biggest_int(s: &str) -> Result<i64, String> {
     Ok(v)
 }
 
-/// `nim_parse_biggest_int` as an isize.
-pub fn nim_parse_int(s: &str) -> Result<isize, String> {
-    nim_parse_biggest_int(s).map(|v| v as isize)
+/// `parse_i64` as an isize.
+pub fn parse_int(s: &str) -> Result<isize, String> {
+    parse_i64(s).map(|v| v as isize)
 }
 
 /// A hex integer: optional `0x`/`#`, hex digits and `_`, the whole string.
-pub fn nim_parse_hex_int(s: &str) -> Result<isize, String> {
+pub fn parse_hex_int(s: &str) -> Result<isize, String> {
     let b = s.as_bytes();
     let mut i = 0;
     let mut output: isize = 0;
@@ -231,9 +231,9 @@ pub fn nim_parse_hex_int(s: &str) -> Result<isize, String> {
     Ok(output)
 }
 
-/// `nim_parse_int`, or die with its error.
+/// `parse_int`, or die with its error.
 pub fn parse_int_or_die(s: &str) -> isize {
-    match nim_parse_int(s) {
+    match parse_int(s) {
         Ok(v) => v,
         Err(e) => die(&format!("{e} [ValueError]")),
     }
@@ -647,7 +647,7 @@ fn main() {
                         "docboy" => mode = tmDocboy,
                         _ => {
                             println!("Unknown mode: {v}");
-                            nim_quit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -699,7 +699,7 @@ fn main() {
                         "loopback" => sio_driver = "loopback".to_string(),
                         _ => {
                             println!("Unknown sio driver: {v}");
-                            nim_quit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -723,7 +723,7 @@ fn main() {
                         "normal32" => link_contract = lcNormal32,
                         _ => {
                             println!("Unknown link contract: {v} (use multi, normal, or normal32)");
-                            nim_quit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -771,7 +771,7 @@ fn main() {
                                 "right" => Input::RIGHT,
                                 _ => {
                                     println!("Unknown button: {b}");
-                                    nim_quit(1);
+                                    quit(1);
                                 }
                             };
                             presses.push((f, inp, true));
@@ -800,7 +800,7 @@ fn main() {
                         Ok(evs) => timed_inputs.extend(evs),
                         Err(e) => {
                             println!("Bad --input: {e} ({TimedInputSyntax})");
-                            nim_quit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -816,49 +816,49 @@ fn main() {
     if mode == tmGambatte {
         if list_path.len() == 0 {
             println!("gambatte mode wants --list=<file> (see gambatte_batch)");
-            nim_quit(1);
+            quit(1);
         }
-        nim_quit(gambatte_batch(&list_path, &out_path, gambatte_frames, dump_tiles));
+        quit(gambatte_batch(&list_path, &out_path, gambatte_frames, dump_tiles));
     }
 
     if mode == tmDocboy {
         if list_path.len() == 0 {
             println!("docboy mode wants --list=<file> (see docboy_batch)");
-            nim_quit(1);
+            quit(1);
         }
-        nim_quit(docboy_batch(&list_path, &out_path));
+        quit(docboy_batch(&list_path, &out_path));
     }
 
     // microtest takes EITHER one ROM (the original path, still used by hand) or
     // --list for the batched sweep the runner drives.
     if mode == tmMicrotest && list_path.len() > 0 {
-        nim_quit(microtest_batch(&list_path, &out_path));
+        quit(microtest_batch(&list_path, &out_path));
     }
 
     if rom_path.len() == 0 {
         println!(
             "Usage: dingbat_test <rom_path> --mode <serial|sram|mooneye|mgba|mgba-suite|jsmolka|fuzzarm|microtest|screenshot|stateroundtrip> [--timeout <frames>] [--frames <warmup>] [--screenshot <path.ppm>] [--max-fails <n>] [--nosave] [--screen-check] [--cgb|--dmg|--sgb] [--cgb-rev <0|A|B|C|D|E>] [--model <token>]"
         );
-        nim_quit(1);
+        quit(1);
     }
 
     if mode == tmMbc30Test {
-        nim_quit(mbc30test_run(&rom_path, &mbc30_screen, force_dmg, timeout_frames));
+        quit(mbc30test_run(&rom_path, &mbc30_screen, force_dmg, timeout_frames));
     }
     if mode == tmStateRoundtrip {
-        nim_quit(state_roundtrip(&rom_path, &bios_path, warmup_frames));
+        quit(state_roundtrip(&rom_path, &bios_path, warmup_frames));
     }
     if mode == tmRewindTest {
-        nim_quit(link_modes::rewind_test(&rom_path, &bios_path));
+        quit(link_modes::rewind_test(&rom_path, &bios_path));
     }
     if mode == tmJsmolka {
-        nim_quit(jsmolka_test(&rom_path, &bios_path, timeout_frames));
+        quit(jsmolka_test(&rom_path, &bios_path, timeout_frames));
     }
     if mode == tmFuzzArm {
-        nim_quit(fuzzarm_test(&rom_path, &bios_path, timeout_frames, max_fails));
+        quit(fuzzarm_test(&rom_path, &bios_path, timeout_frames, max_fails));
     }
     if mode == tmMagenGreen || mode == tmMagenNoRed {
-        nim_quit(magen_test(&rom_path, timeout_frames, mode == tmMagenGreen));
+        quit(magen_test(&rom_path, timeout_frames, mode == tmMagenGreen));
     }
     if mode == tmLinkTest || mode == tmNormLinkTest || mode == tmNorm32LinkTest {
         // Second positional arg is core 2's ROM; defaults to running the same
@@ -870,38 +870,38 @@ fn main() {
             tmNorm32LinkTest => lcNormal32,
             _ => lcMulti,
         };
-        nim_quit(link_modes::link_test(&rom_path, &rom2, &bios_path, timeout_frames, contract));
+        quit(link_modes::link_test(&rom_path, &rom2, &bios_path, timeout_frames, contract));
     }
     if mode == tmGbLinkTest {
         let rom2 = if rom_path2.len() > 0 { rom_path2.clone() } else { rom_path.clone() };
-        nim_quit(link_modes::gb_link_test(&rom_path, &rom2, timeout_frames));
+        quit(link_modes::gb_link_test(&rom_path, &rom2, timeout_frames));
     }
     if mode == tmAttachTest {
-        nim_quit(link_modes::attach_test(&rom_path, &bios_path, timeout_frames, attach_after));
+        quit(link_modes::attach_test(&rom_path, &bios_path, timeout_frames, attach_after));
     }
     if mode == tmSpecLink {
         let delay = if netlink_delay > 0 { netlink_delay } else { 20 };
-        nim_quit(link_modes::spec_link_test(&rom_path, &bios_path, link_contract, delay, timeout_frames));
+        quit(link_modes::spec_link_test(&rom_path, &bios_path, link_contract, delay, timeout_frames));
     }
     if mode == tmSpecLinkBench {
         let delay = if netlink_delay > 0 { netlink_delay } else { 50 };
-        nim_quit(link_modes::spec_link_bench(&rom_path, &bios_path, link_contract, delay, timeout_frames));
+        quit(link_modes::spec_link_bench(&rom_path, &bios_path, link_contract, delay, timeout_frames));
     }
     if mode == tmRollback {
-        nim_quit(link_modes::rollback_test(&rom_path, &bios_path));
+        quit(link_modes::rollback_test(&rom_path, &bios_path));
     }
     if mode == tmRollbackNet {
-        nim_quit(link_modes::rollback_net_test(&rom_path, &bios_path));
+        quit(link_modes::rollback_net_test(&rom_path, &bios_path));
     }
     if mode == tmRollbackSync {
-        nim_quit(link_modes::rollback_sync_test(&rom_path, &bios_path));
+        quit(link_modes::rollback_sync_test(&rom_path, &bios_path));
     }
     if mode == tmNetLink {
         if (listen_port > 0) == (connect_to.len() > 0) {
             println!("netlink mode needs exactly one of --listen PORT or --connect HOST:PORT");
-            nim_quit(1);
+            quit(1);
         }
-        nim_quit(link_modes::netlink_test(
+        quit(link_modes::netlink_test(
             &rom_path,
             &bios_path,
             listen_port,
@@ -920,7 +920,7 @@ fn main() {
 
     if is_gba && timed_inputs.len() > 0 {
         println!("--input is Game Boy only");
-        nim_quit(1);
+        quit(1);
     }
     let test_out: TestOutput = if is_gba {
         let is_hle = bios_path == "hle" || bios_path == "";
@@ -951,7 +951,7 @@ fn main() {
         // bit 4 = OBJ), the debug panel's per-layer toggle reached headlessly.
         let layer_mask = get_env("DINGBAT_LAYER_MASK");
         if layer_mask.len() > 0 {
-            let m = match nim_parse_hex_int(&layer_mask) {
+            let m = match parse_hex_int(&layer_mask) {
                 Ok(v) => v,
                 Err(e) => die(&format!("{e} [ValueError]")),
             };
@@ -1009,7 +1009,7 @@ fn main() {
             // scene fades in.
             write_ppm(&screenshot_path, &emu.ppu.framebuffer, 240, 160, true);
             println!("{screenshot_path}");
-            nim_quit(0);
+            quit(0);
         }
         *emu.test_output.take().unwrap()
     } else {
@@ -1031,7 +1031,7 @@ fn main() {
             let (rev, ok) = gbcore::gb_revision_from_name(&model_override);
             if !ok {
                 println!("Unknown model: {model_override}");
-                nim_quit(1);
+                quit(1);
             }
             emu.gb_set_revision(rev);
         }
@@ -1152,11 +1152,11 @@ fn main() {
             }
             if !stable {
                 println!("SCREENCHECK: FAIL (framebuffer never settled within 240 frames of the verdict)");
-                nim_quit(1);
+                quit(1);
             }
             if shades < 2 {
                 println!("SCREENCHECK: FAIL (framebuffer is one flat colour)");
-                nim_quit(1);
+                quit(1);
             }
             // Silent on success: this line would otherwise land in every cpu_instrs
             // row's output column in results.md.
@@ -1171,7 +1171,7 @@ fn main() {
                 color_mode,
             );
             println!("{screenshot_path}");
-            nim_quit(0);
+            quit(0);
         }
         if mode == tmMicrotest {
             let actual = emu.memory.hram[0]; // $FF80
@@ -1179,16 +1179,16 @@ fn main() {
             let verdict = emu.memory.hram[2]; // $FF82
             println!(
                 "MICROTEST actual=0x{} expected=0x{} verdict=0x{}",
-                nim_to_hex(actual as u64, 2),
-                nim_to_hex(expected as u64, 2),
-                nim_to_hex(verdict as u64, 2)
+                to_hex(actual as u64, 2),
+                to_hex(expected as u64, 2),
+                to_hex(verdict as u64, 2)
             );
             if verdict == 0x01u8 {
                 println!("MICROTEST: PASS");
-                nim_quit(0);
+                quit(0);
             }
             println!("MICROTEST: FAIL");
-            nim_quit(1);
+            quit(1);
         }
         *emu.test_output.take().unwrap()
     };
@@ -1228,11 +1228,11 @@ fn main() {
         }
         tmScreenshot => {
             println!("Screenshot mode requires --screenshot path");
-            nim_quit(1);
+            quit(1);
         }
         tmMicrotest => {
             println!("microtest mode is Game Boy only");
-            nim_quit(1);
+            quit(1);
         }
         tmStateRoundtrip | tmRewindTest | tmLinkTest | tmNormLinkTest | tmNorm32LinkTest | tmAttachTest | tmNetLink
         | tmSpecLink | tmSpecLinkBench | tmRollback | tmRollbackNet | tmRollbackSync | tmGbLinkTest | tmJsmolka
@@ -1246,8 +1246,8 @@ fn main() {
         println!("TIMEOUT after {timeout_frames} frames");
     }
     if passed {
-        nim_quit(0);
+        quit(0);
     } else {
-        nim_quit(1);
+        quit(1);
     }
 }

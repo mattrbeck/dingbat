@@ -11,7 +11,7 @@ use super::atomicfile::write_file_atomic;
 use super::inflate_bound::zlib_inflate_capped;
 use super::zippy::{BEST_SPEED, compress, dfZlib};
 
-nim_enum! {
+ord_enum! {
     /// Ordinals cross into JS (web/index.js's SRK table): append only. Coarse
     /// enough for a front end to pick a sentence without parsing the message.
     /// Incompatible: a state this build cannot restore although it is for this
@@ -22,7 +22,7 @@ nim_enum! {
         Truncated, Corrupt, NoFile, Incompatible,
     }
 }
-nim_enum! {
+ord_enum! {
     pub enum CoreKind { Gba = 0, Gb = 1, Nds = 2 }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -668,7 +668,7 @@ fn unpack_quietly(data: &[u8]) -> Vec<u8> {
     unpack_state(data).unwrap_or_default()
 }
 
-nim_enum! {
+ord_enum! {
     pub enum WholeRomTrailer {
         Absent,      // not flagged: an older build's state, or a GB one
         Present,     // flagged and read
@@ -1042,7 +1042,7 @@ mod tests {
     /// The packed fixtures under tests/states were written through zippy:
     /// packing them again gives the same body.
     #[test]
-    fn reads_nim_fixtures() {
+    fn reads_old_fixtures() {
         let dir = std::env::var("DINGBAT_STATE_FIXTURES")
             .unwrap_or(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/states").to_string());
         let Ok(entries) = std::fs::read_dir(&dir) else { return };

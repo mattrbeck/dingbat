@@ -58,7 +58,7 @@ fn parse_int(s: &str) -> isize {
 }
 
 /// A list printed as `@[1, 2]`.
-fn nim_seq(v: &[isize]) -> String {
+fn list_str(v: &[isize]) -> String {
     format!("@[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
@@ -222,7 +222,7 @@ fn main() {
                 st.checks,
                 st.mismatches,
                 st.resyncs,
-                nim_seq(&st.ms)
+                list_str(&st.ms)
             );
             if line != last_sync {
                 println!("{}", line);

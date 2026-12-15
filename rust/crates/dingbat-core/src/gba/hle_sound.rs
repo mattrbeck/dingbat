@@ -241,7 +241,7 @@ impl Gba {
     }
 }
 
-nim_enum! {
+ord_enum! {
     /// What a routine leaves on the System stack below the dispatcher's words
     pub enum SdResid {
         None, Init, Mode, VsOff, Main,
@@ -1232,7 +1232,7 @@ pub const CH_PREV: u32 = 0x30u32;
 pub const CH_NEXT: u32 = 0x34u32;
 pub const CH_KEY: u32 = 0x11u32;
 
-nim_enum! {
+ord_enum! {
     pub enum SdJl {
         Fine, Goto, Patt, Pend, Rept, Prio, Tempo, Keysh, Voice,
         Vol, Pan, Bend, Bendr, Lfos, Lfodl, Mod, Modt, Tune,

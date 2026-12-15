@@ -54,7 +54,7 @@ fn hash_wang_yi1(x: u64) -> u64 {
 /// buttons to A and two to B, so which one shows depends on this order,
 /// which is pinned. Config's tables are HashMaps (random order). Probing
 /// collisions are placed in ascending key order.
-pub fn nim_table_order(keys: impl Iterator<Item = i32>) -> Vec<i32> {
+pub fn hash_slot_order(keys: impl Iterator<Item = i32>) -> Vec<i32> {
     let mut ks: Vec<i32> = keys.collect();
     ks.sort();
     // 64 slots to start, doubled while over 2/3 full or under 4 free

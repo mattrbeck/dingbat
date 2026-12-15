@@ -31,7 +31,7 @@ knob!(PRN_STATUS_SEQUENCE: bool = true);
 knob!(PRN_DONE_HOLD: bool = true);
 knob!(PRN_INIT_REPLY_CLEAN: bool = true);
 
-nim_enum! {
+ord_enum! {
     pub enum PrnState {
         Magic1, Magic2, Cmd, Compress, LenLo, LenHi,
         Data, ChkLo, ChkHi, Ack, Status,

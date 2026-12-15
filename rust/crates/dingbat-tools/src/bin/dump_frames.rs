@@ -8,7 +8,7 @@
 use dingbat_core::common::lcd_response::{LcdResponse, parse_panel};
 use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::{gb, gba};
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 
 fn write_raw(path: &str, buf: &[u16], pixels: usize) {
     let mut f: Vec<u8> = Vec::with_capacity(pixels * 2);
@@ -46,7 +46,7 @@ macro_rules! run {
 }
 
 fn main() {
-    dingbat_tools::nimstd::install_local_zone_offset();
+    dingbat_tools::cli::install_local_zone_offset();
     let args = command_line_params();
     if !(4..=5).contains(&args.len()) {
         println!("usage: dump_frames <rom> <outprefix> <script> <shots> [panel]");

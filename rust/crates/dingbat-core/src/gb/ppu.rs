@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 /// A knob whose environment name differs from the const's.
 macro_rules! knob_named {
     ($name:ident : $t:ty = $d:expr, $env:literal) => {
-        pub const $name: $t = $crate::nim::knob_i(option_env!(concat!("DINGBAT_", $env)), ($d) as i64) as $t;
+        pub const $name: $t = $crate::util::knob_i(option_env!(concat!("DINGBAT_", $env)), ($d) as i64) as $t;
     };
 }
 
@@ -824,7 +824,7 @@ impl GbPpu {
 //   `ld_{hl,hli}_a_round23_fe46/47`); then a write's byte lands. A read leaves
 //   word k in row 19 too.
 // - IDU steps at rows 0 and 20 do nothing (DocBoy `oam_bug_inc_round3/23`).
-nim_enum! {
+ord_enum! {
     pub enum OamBugKind {
         Idu,
         Read,

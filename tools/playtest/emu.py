@@ -93,9 +93,9 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 # file, the cargo configuration and a toolchain file if there is one
 _CORE = 'rust/crates/dingbat-core/'
 _TOOLS = 'rust/crates/dingbat-tools/'
-DRIVER_SOURCES = (_CORE + 'src/gba', _CORE + 'src/common', _CORE + 'src/lib.rs', _CORE + 'src/nim.rs',
+DRIVER_SOURCES = (_CORE + 'src/gba', _CORE + 'src/common', _CORE + 'src/lib.rs', _CORE + 'src/util.rs',
                   _CORE + 'src/gb/mbc/mbc.rs', _CORE + 'Cargo.toml', _CORE + 'build.rs',
-                  _TOOLS + 'Cargo.toml', _TOOLS + 'src/lib.rs', _TOOLS + 'src/nimstd.rs',
+                  _TOOLS + 'Cargo.toml', _TOOLS + 'src/lib.rs', _TOOLS + 'src/cli.rs',
                   _TOOLS + 'src/driver_trace.rs', _TOOLS + 'src/bin/dingbat_driver.rs',
                   'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/.cargo', 'rust/rust-toolchain.toml',
                   'rust/rust-toolchain', 'tools/playtest/build.sh')

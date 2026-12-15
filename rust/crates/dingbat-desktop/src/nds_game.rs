@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 use crate::game_load::ROM_EXTS;
-use crate::game_load::nimos::{change_file_ext, extract_filename, file_exists, parent_dir, split_file};
+use crate::game_load::paths::{change_file_ext, extract_filename, file_exists, parent_dir, split_file};
 use dingbat_core::common::atomicfile::{write_file_atomic, write_save_file};
 #[cfg(not(feature = "test_harness"))]
 use dingbat_core::common::audio_out::{SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait};

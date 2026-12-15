@@ -39,7 +39,7 @@ fn hexn(v: u64, n: usize) -> String {
 
 /// The 64-bit frame hash frames.txt records: each u16 Wang-Yi mixed and
 /// combined one-at-a-time, then finished.
-fn nim_hash_u16(x: &[u16]) -> u64 {
+fn frame_hash(x: &[u16]) -> u64 {
     fn hi_xor_lo(a: u64, b: u64) -> u64 {
         let r = (a as u128) * (b as u128);
         ((r >> 64) as u64) ^ (r as u64)
@@ -420,7 +420,7 @@ fn main() {
     for f in 0..frames {
         P.with(|p| p.borrow_mut().frame = f);
         emu.step_frame();
-        writeln!(fr, "{} {}", f, hexn(nim_hash_u16(&emu.ppu.framebuffer), 16)).unwrap();
+        writeln!(fr, "{} {}", f, hexn(frame_hash(&emu.ppu.framebuffer), 16)).unwrap();
         if snapevery {
             snapshot(&mut emu, 0xFF);
         }

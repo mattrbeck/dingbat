@@ -373,7 +373,7 @@ fn main() {
         let msg = format!(
             "a frame 40 samples later than its slot plays is stepped there at once (placed {}, slot {})",
             level(&mut emu) - emu.mp2k().frame_n,
-            nim_float_str(PLACED)
+            float_str(PLACED)
         );
         check(&mut t, c, &msg);
     }

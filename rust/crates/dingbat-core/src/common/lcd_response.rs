@@ -3,7 +3,7 @@
 //! lut[state8 * 32 + target5] = (next_state8 << 8) | displayed8, with state8
 //! the settled code in 5.3 fixed point.
 
-nim_enum! {
+ord_enum! {
     pub enum LcdPanel {
         Off,
         Dmg, // DMG / MGB reflective STN: slowest, most asymmetric

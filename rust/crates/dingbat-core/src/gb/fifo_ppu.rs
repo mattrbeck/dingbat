@@ -435,7 +435,7 @@ impl GbFifoPpu {
     }
 }
 
-nim_enum! {
+ord_enum! {
     pub enum ScanBus { Scan, Dma, Cpu }
 }
 

@@ -81,7 +81,7 @@ fn set_buf(buf: &mut [u8], s: &str) {
 }
 
 /// Trims space, tab, VT, CR, LF and FF from both ends.
-fn nim_strip(s: &str) -> String {
+fn strip_ws(s: &str) -> String {
     s.trim_matches(|c| matches!(c, ' ' | '\t' | '\x0B' | '\r' | '\n' | '\x0C')).to_string()
 }
 
@@ -96,12 +96,12 @@ fn dim() -> ImVec4 {
 }
 
 fn do_add(h: &mut dyn CheatsHost) {
-    let codes = nim_strip(&buf_to_string(&h.w().code_buf));
+    let codes = strip_ws(&buf_to_string(&h.w().code_buf));
     if codes.len() == 0 {
         h.w().add_error = "enter at least one code".to_string();
         return;
     }
-    let mut name = nim_strip(&buf_to_string(&h.w().name_buf));
+    let mut name = strip_ws(&buf_to_string(&h.w().name_buf));
     if name.len() == 0 {
         name = "Cheat ".to_string() + &(h.engine().unwrap().cheats.len() + 1).to_string();
     }

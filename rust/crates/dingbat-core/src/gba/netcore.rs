@@ -46,7 +46,7 @@ const ECHO_MAX: isize = 4;
 /// many rounds (the symmetric Cable Club sync).
 const ECHO_CONFIRM: isize = 2;
 
-nim_enum! {
+ord_enum! {
     pub enum NetPhase {
         Idle,
         MasterWait,  // local transfer scheduled; EventType::Serial completes it
@@ -55,7 +55,7 @@ nim_enum! {
     }
 }
 
-nim_enum! {
+ord_enum! {
     pub enum HelloState {
         /// our HELLO is queued; the peer's has not arrived yet
         Wait,
@@ -65,7 +65,7 @@ nim_enum! {
         Failed,
     }
 }
-nim_enum! {
+ord_enum! {
     pub enum NetAdvance {
         /// handshake incomplete: feed more bytes, don't emulate yet
         Hello,

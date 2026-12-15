@@ -23,10 +23,10 @@ pub const MBC7_EE_CMD_DONE: u16 = 1u16 << 10;
 
 // 93LC56 opcodes, datasheet Table 1-3 (x16): the 00 opcode covers four
 // instructions told apart by the top two address bits.
-nim_enum! {
+ord_enum! {
     pub enum EeOp { Ext, Write, Read, Erase }
 }
-nim_enum! {
+ord_enum! {
     pub enum EeExt { Ewds, Wral, Eral, Ewen }
 }
 

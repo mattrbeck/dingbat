@@ -24,8 +24,8 @@ pub use crate::common::scheduler::*;
 pub use crate::common::serialize::*;
 pub use crate::common::test_output::*;
 pub use crate::common::util::*;
-pub use crate::nim::*;
-pub use crate::{knob, nim_enum};
+pub use crate::util::*;
+pub use crate::{knob, ord_enum};
 
 #[path = "knobs.rs"]
 pub mod knobs;

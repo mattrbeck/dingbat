@@ -98,14 +98,14 @@ pub fn set_dropped(s: &str) {
     dropped_.with_borrow_mut(|d| *d = s.to_string());
 }
 
-const NIM_WHITESPACE: [char; 6] = [' ', '\t', '\x0B', '\r', '\n', '\x0C'];
+const WHITESPACE: [char; 6] = [' ', '\t', '\x0B', '\r', '\n', '\x0C'];
 
 fn strip(s: &str) -> String {
-    s.trim_matches(|c| NIM_WHITESPACE.contains(&c)).to_string()
+    s.trim_matches(|c| WHITESPACE.contains(&c)).to_string()
 }
 
 fn split_whitespace(s: &str) -> Vec<String> {
-    s.split(|c| NIM_WHITESPACE.contains(&c)).filter(|p| !p.is_empty()).map(|p| p.to_string()).collect()
+    s.split(|c| WHITESPACE.contains(&c)).filter(|p| !p.is_empty()).map(|p| p.to_string()).collect()
 }
 
 /// \n, \r\n and \r end a line; a trailing one gives a last "".

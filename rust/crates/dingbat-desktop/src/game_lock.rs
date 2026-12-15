@@ -18,11 +18,11 @@
 //! and LockFileEx.
 #![forbid(unsafe_code)]
 
-use crate::game_load::nimos::{
+use crate::game_load::paths::{
     absolute_path, change_file_ext, expand_filename, extract_filename, join_path, parent_dir,
 };
 use crate::persist::state_file_name;
-use dingbat_core::nim_enum;
+use dingbat_core::ord_enum;
 use std::fs::{File, OpenOptions, TryLockError};
 
 /// One lock. `key` names what it covers ("" = nothing); `held` is false
@@ -40,7 +40,7 @@ pub struct FileLock {
     file: Option<File>,
 }
 
-nim_enum! {
+ord_enum! {
     pub enum LockResult {
         lrTaken,  // this window has it now
         lrBusy,   // another process has it
@@ -57,7 +57,7 @@ pub struct GameLock {
     pub states: FileLock, // the save-state slots
 }
 
-nim_enum! {
+ord_enum! {
     pub enum Refusal { rfNone, rfFiles, rfStates }
 }
 pub use Refusal::*;

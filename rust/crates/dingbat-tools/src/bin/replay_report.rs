@@ -19,7 +19,7 @@ mod json_lite;
 use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::{StateError, last_state_error};
 use dingbat_core::{gb, gba};
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 use json_lite::*;
 use std::cell::RefCell;
 
@@ -206,7 +206,7 @@ enum Core {
 }
 
 fn main() {
-    dingbat_tools::nimstd::install_local_zone_offset();
+    dingbat_tools::cli::install_local_zone_offset();
     let args = command_line_params();
     if args.len() < 2 {
         usage();

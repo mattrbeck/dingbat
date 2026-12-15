@@ -32,7 +32,7 @@ pub const MAX_EVENTS: usize = 64;
 pub const MAX_EVENT_HORIZON: CycleCount = 1 << 28;
 pub const MAX_EVENT_OVERDUE: CycleCount = 1 << 24;
 
-nim_enum! {
+ord_enum! {
     /// Ordinals are save-state format: append, never insert.
     pub enum EventType {
         ApuFrameSeq, ApuSample,

@@ -11,7 +11,7 @@ use dingbat_core::gba::{self, Gba};
 
 pub use dingbat_core::common::rom_exts::*;
 
-use nimos::*;
+use paths::*;
 
 // The Open ROM dialog's filter: what `is_rom_file` takes, without the dots.
 pub const ROM_DIALOG_EXTS: [&str; ROM_EXTS.len() + 1] = {
@@ -346,7 +346,7 @@ pub fn extract_zip_rom(cache_root: &str, zip_path: &str, exts: &[&str]) -> Strin
 
 /// The front end's path functions (POSIX separators; `\` too on Windows),
 /// and `hash`, the string hash that keyed earlier builds' zip cache folders.
-pub mod nimos {
+pub mod paths {
     #[inline]
     fn is_sep(c: u8) -> bool {
         c == b'/' || (cfg!(windows) && c == b'\\')

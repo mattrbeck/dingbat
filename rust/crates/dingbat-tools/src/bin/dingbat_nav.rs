@@ -6,7 +6,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::*;
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 
 fn write_ppm(path: &str, buf: &[u16]) {
     let mut f: Vec<u8> = Vec::new();
@@ -18,7 +18,7 @@ fn write_ppm(path: &str, buf: &[u16]) {
 }
 
 fn main() {
-    dingbat_tools::nimstd::install_local_zone_offset();
+    dingbat_tools::cli::install_local_zone_offset();
     let args = command_line_params();
     if args.len() < 5 {
         println!("Usage: dingbat_nav <rom> <bios|hle> <outprefix> <script> <shots> [--state]");

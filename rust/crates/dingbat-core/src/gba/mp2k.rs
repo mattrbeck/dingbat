@@ -1156,9 +1156,9 @@ impl Gba {
                             n,
                             self.dma.fifo_xfer_cycle[c] - now_cyc,
                             m.lat_at[i as usize] - now_cyc,
-                            nim_float32_str(cross),
-                            nim_float32_str(queue),
-                            nim_float32_str(lat),
+                            float32_str(cross),
+                            float32_str(queue),
+                            float32_str(lat),
                             ring,
                             sb
                         );

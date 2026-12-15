@@ -2,4 +2,4 @@
 //! formatting, path and exit helpers several of them share.
 #![forbid(unsafe_code)]
 
-pub mod nimstd;
+pub mod cli;

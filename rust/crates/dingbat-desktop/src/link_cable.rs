@@ -588,7 +588,7 @@ pub fn teardown(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, nl: &mut Option<
 
 /// An optional sign, digits ('_' allowed after a digit), nothing else; None
 /// otherwise (also on overflow).
-pub fn nim_parse_int(s: &str) -> Option<i64> {
+pub fn parse_int(s: &str) -> Option<i64> {
     let s = s.as_bytes();
     let mut sign: i64 = -1;
     let mut i = 0;
@@ -633,7 +633,7 @@ pub fn parse_host_port(s: &str) -> (String, isize, bool) {
         Some(c) => c,
         None => return result,
     };
-    if let Some(port) = nim_parse_int(&s[colon + 1..]) {
+    if let Some(port) = parse_int(&s[colon + 1..]) {
         if port >= 1 && port <= 65535 {
             result = (s[..colon].to_string(), port as isize, true);
         }

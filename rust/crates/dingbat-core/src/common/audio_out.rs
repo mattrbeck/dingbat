@@ -8,7 +8,7 @@
 
 use std::sync::{Condvar, Mutex, MutexGuard};
 
-nim_enum! {
+ord_enum! {
     pub enum SampleFormat { S16, F32 } // interleaved stereo: S16 the GBA APU, F32 the GB APU and the DS
 }
 struct Queue {

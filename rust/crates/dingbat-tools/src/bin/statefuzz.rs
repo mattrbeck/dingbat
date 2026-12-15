@@ -23,9 +23,9 @@ use dingbat_core::common::serialize::{
 use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::types::Nds;
-use dingbat_core::nim::nim_float_str;
+use dingbat_core::util::float_str;
 use dingbat_core::{gb, gba, nds};
-use dingbat_tools::nimstd::*;
+use dingbat_tools::cli::*;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
@@ -521,7 +521,7 @@ fn nds_main(args: &[String]) -> ! {
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = std::fs::remove_file(&mpath);
-                println!("[HANG] {}: no end after {} s", what, nim_float_str(HANG_SECONDS));
+                println!("[HANG] {}: no end after {} s", what, float_str(HANG_SECONDS));
                 *bad += 1;
                 return;
             }

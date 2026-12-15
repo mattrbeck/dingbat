@@ -3,7 +3,7 @@
 //! inflate. Entry names without the UTF-8 flag are taken as UTF-8; extracted
 //! files' modification times are not set.
 
-use crate::nimlib::*;
+use crate::util::*;
 use std::os::unix::fs::PermissionsExt;
 
 pub struct ZipArchiveRecord {
