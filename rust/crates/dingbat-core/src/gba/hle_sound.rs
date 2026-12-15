@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gba/hle_sound.nim` (included by hle_bios.nim:230):
-//! HLE of the BIOS-resident MP2K sound driver. The provenance and cost notes
+//! Port of `src/dingbat/gba/hle_sound.nim`: HLE of the BIOS-resident MP2K
+//! sound driver. The provenance and cost notes
 //! stay in the Nim file.
 
 use super::*;

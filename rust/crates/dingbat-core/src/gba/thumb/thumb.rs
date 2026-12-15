@@ -4,9 +4,7 @@
 
 use super::*;
 
-// THUMB instruction handlers (thumb.nim minus its LUT, lines 377-407, which
-// is thumb/thumb_lut.rs). The `static` generic parameters are const generics
-// in the Nim order (`static uint32` -> `u32`).
+// THUMB instruction handlers; their dispatch table is thumb/thumb_lut.rs.
 
 impl Gba {
     pub fn thumb_long_branch_link<const SECOND_INSTR: bool>(&mut self, instr: u32) {
@@ -555,8 +553,6 @@ impl Gba {
         // the unassigned misc slots take the Undefined Instruction trap.
         self.und();
     }
-
-    // thumb.nim 377-407 (thumbLutBuilder, THUMB_LUT) are thumb/thumb_lut.rs.
 
     pub fn thumb_execute(&mut self, instr: u32) {
         THUMB_LUT[(instr >> 6) as usize](self, instr);

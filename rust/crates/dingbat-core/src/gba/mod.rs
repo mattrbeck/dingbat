@@ -35,7 +35,7 @@ pub use knobs::*;
 #[path = "types.rs"]
 pub mod types;
 pub use types::*;
-// gba.nim's procs (1306-1335, 1706-1735, 1804-2381)
+// the machine's glue: construction, event dispatch, frame stepping
 #[path = "gba.rs"]
 pub mod gba;
 pub use gba::*;
@@ -93,7 +93,7 @@ pub use waitloop::*;
 #[path = "hle_bios.rs"]
 pub mod hle_bios;
 pub use hle_bios::*;
-// included by hle_bios.nim:230
+// the BIOS-resident sound driver's HLE
 #[path = "hle_sound.rs"]
 pub mod hle_sound;
 pub use hle_sound::*;
@@ -104,10 +104,10 @@ pub use arm::*;
 #[path = "arm/lut.rs"]
 pub mod lut;
 pub use lut::*;
-// thumb.nim minus its LUT (377-407)
+// THUMB handlers
 #[path = "thumb/thumb.rs"]
 pub mod thumb;
-// thumb.nim 377-407, generated
+// generated
 #[path = "thumb/thumb_lut.rs"]
 pub mod thumb_lut;
 pub use thumb_lut::*;
@@ -131,19 +131,19 @@ pub mod dma;
 #[path = "serial.rs"]
 pub mod serial;
 pub use dma::*;
-// bus.nim 1-1031
+// bus, part one
 #[path = "bus.rs"]
 pub mod bus;
 pub use bus::*;
-// bus.nim 1032-1994 (from "Instruction-fetch fast path")
+// bus, from the instruction-fetch fast path
 #[path = "bus_b.rs"]
 pub mod bus_b;
 pub use bus_b::*;
-// mp2k.nim 1-1178
+// MP2K HLE, part one
 #[path = "mp2k.rs"]
 pub mod mp2k;
 pub use mp2k::*;
-// mp2k.nim 1179-2181 (from on_frame)
+// MP2K HLE, from on_frame
 #[path = "mp2k_b.rs"]
 pub mod mp2k_b;
 pub use mp2k_b::*;

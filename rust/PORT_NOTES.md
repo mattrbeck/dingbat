@@ -73,7 +73,7 @@ Joypad (gb/joypad.rs): `joypad_lines(&GbJoypad)`, `joypad_sync(&mut GbJoypad)`,
 `sgb_p1_write(gb: &mut Gb, val: u8)` from sgb.rs.
 
 Scheduler: `sched_tick(gb, n)`, `sched_call_current(gb)`,
-`sched_fast_forward(gb)`, `sched_fast_forward_bounded(gb, bound)`;
+`sched_fast_forward(gb)`;
 `Gb` implements `SchedHost` and calls `gb_dispatch(gb: &mut Gb, kind: EventType)`.
 
 Test-harness hooks (thread_local, `#[cfg(feature = "test_harness")]`, in
@@ -86,8 +86,8 @@ joypad.rs): `gb_harness_input`, `gb_harness_ops`, `gb_harness_op`.
 
 ## common/ APIs now finished (read the files for full signatures)
 
-- `serialize.rs`: `make_state_bytes(core, rom_checksum, rom_size, payload: &[u8], thumbnail: &[u8], thumb_w: u16, thumb_h: u16, whole_rom) -> Vec<u8>`, `make_state_bytes_plain(core, rom_checksum, rom_size, payload, whole_rom)`, `write_state_file(...)`/`write_state_file_plain(...) -> io::Result<()>`, `pack_state(&[u8]) -> Vec<u8>`, `unpack_state(&[u8]) -> Result<Vec<u8>, StateError>`, `parse_state_payload(raw, core, rom_checksum, rom_size, origin: &str, legacy_checksums: &[u32], whole_rom) -> Result<StatePayload { payload, rev }, StateError>`, `state_names_rom(...) -> Result<bool, StateError>`, `read_state_payload(path, ...) -> Result<StatePayload, StateError>`, `parse_state_thumbnail(&[u8]) -> StateThumbnail { w, h, pixels }`, `downscale_bgr555`, `bgr555_bytes`, `restore_backup(|| -> Result<(), StateError>)`, `last_state_error()`, `set_last_state_error(&str)`, `last_state_reject_kind()`, `set_last_state_reject_kind(k)`.
-- `cheats.rs`: `trait MemHooks` (six `&mut self` methods), `CheatEngine { platform, cheats, rom_backup }`, `new_cheat_engine(platform)`, `apply_ram<H: MemHooks>(&CheatEngine, &mut H)`, `apply_rom(&mut CheatEngine, &mut [u8])`, `revert_rom(&mut CheatEngine, &mut [u8])`, `has_rom_patches(&CheatEngine)`, `parse_cheat`, `serialize`, `deserialize`. Not glob-imported into `gb` (its `serialize`/`deserialize`/`apply` names are too general): use `crate::common::cheats::...`.
+- `serialize.rs`: `make_state_bytes(core, rom_checksum, rom_size, payload: &[u8], thumbnail: &[u8], thumb_w: u16, thumb_h: u16, whole_rom) -> Vec<u8>`, `make_state_bytes_plain(core, rom_checksum, rom_size, payload, whole_rom)`, `write_state_file(...)`/`write_state_file_plain(...) -> io::Result<()>`, `pack_state(&[u8]) -> Vec<u8>`, `unpack_state(&[u8]) -> Result<Vec<u8>, StateError>`, `parse_state_payload(raw, core, rom_checksum, rom_size, origin: &str, legacy_checksums: &[u32], whole_rom) -> Result<StatePayload { payload, rev }, StateError>`, `state_names_rom(...) -> Result<bool, StateError>`, `read_state_payload(path, ...) -> Result<StatePayload, StateError>`, `parse_state_thumbnail(&[u8]) -> StateThumbnail { w, h, pixels }`, `downscale_bgr555`, `bgr555_bytes`, `last_state_error()`, `set_last_state_error(&str)`, `last_state_reject_kind()`, `set_last_state_reject_kind(k)`.
+- `cheats.rs`: `trait MemHooks` (six `&mut self` methods), `CheatEngine { platform, cheats, rom_backup }`, `new_cheat_engine(platform)`, `apply_ram<H: MemHooks>(&CheatEngine, &mut H)`, `apply_rom(&mut CheatEngine, &mut [u8])`, `revert_rom(&mut CheatEngine, &mut [u8])`, `parse_cheat`, `serialize`, `deserialize`. Not glob-imported into `gb` (its `serialize`/`deserialize`/`apply` names are too general): use `crate::common::cheats::...`.
 - `lcd_response.rs`, `inflate_bound.rs`: front-end side; not needed inside the core.
 
 ## Sound (gb/apu.rs, gb/apu/psg_host.rs, common/psg_channels.rs) — finished

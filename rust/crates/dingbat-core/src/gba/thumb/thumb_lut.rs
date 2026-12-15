@@ -1,5 +1,4 @@
-//! thumb/thumb.nim's dispatch table (its lines 377-407: `thumbLutBuilder`
-//! and `const THUMB_LUT`), split out of thumb.rs because it is generated.
+//! The THUMB dispatch table, split out of thumb.rs because it is generated.
 //!
 //! Written out by rust/tools/gen_gba_luts.py (`python3
 //! rust/tools/gen_gba_luts.py thumb`, then `cargo fmt`), as arm/lut.rs is;

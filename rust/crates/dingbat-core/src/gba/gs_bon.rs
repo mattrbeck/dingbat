@@ -82,10 +82,6 @@ impl Gba {
         self.read_byte_internal(a)
     }
     #[inline]
-    pub fn grd16(&mut self, a: u32) -> u16 {
-        self.read_half_internal(a)
-    }
-    #[inline]
     pub fn grd32(&mut self, a: u32) -> u32 {
         self.read_word_internal(a)
     }
@@ -447,15 +443,6 @@ impl Gba {
         }
         self.gs_bon().engaged_frames += 1;
         self.gs_bon().resync_pending = false;
-    }
-
-    pub fn gs_mixer_hook(&mut self) {
-        let sip = self.grd32(GS_SOUNDINFO_PTR_ADDR);
-        if ((sip >> 24) == 0x02u32 || (sip >> 24) == 0x03u32) && self.grd32(sip) == GS_IDENT {
-            self.gs_bon().sound_info = sip;
-            self.gs_bon().dbg_hook_fires += 1;
-            self.gs_on_frame();
-        }
     }
 }
 

@@ -11,8 +11,7 @@
 
 use super::*;
 
-// Port of bus.nim lines 1-1031 (the rest, from "Instruction-fetch fast path",
-// is bus_b.rs).
+// The bus up to the instruction-fetch fast path, which starts bus_b.rs.
 
 pub const ACCESS_TIMING_TABLE: [[isize; 16]; 2] = [
     [1, 1, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2], // 8-bit / 16-bit
@@ -500,7 +499,7 @@ impl Gba {
     }
 }
 
-// ---- low-level pointer reads (bus.nim 548-567) ----
+// ---- low-level pointer reads ----
 
 // Little-endian loads and stores over byte buffers. The `_raw` forms take the
 // slice the fetch cache points into (see `fetch_buf`).
@@ -539,7 +538,7 @@ pub fn write_u32_ptr(buf: &mut [u8], offset: u32, val: u32) {
     buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
 }
 
-// ---- video stores (bus.nim 569-610) ----
+// ---- video stores ----
 
 // `vid_store16` touches only `ppu.render_dirty` besides the buffer, so it takes
 // those two fields, borrowed apart:

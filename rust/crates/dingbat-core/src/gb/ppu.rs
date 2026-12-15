@@ -835,10 +835,6 @@ impl GbPpu {
         (self.lcd_status & 0x20) != 0
     }
     #[inline]
-    pub fn vblank_stat_enabled(&self) -> bool {
-        (self.lcd_status & 0x10) != 0
-    }
-    #[inline]
     pub fn hblank_interrupt_enabled(&self) -> bool {
         (self.lcd_status & 0x08) != 0
     }

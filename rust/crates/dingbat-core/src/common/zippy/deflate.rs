@@ -6,8 +6,8 @@ use super::internal::*;
 use super::lz77::encode_lz77;
 use super::snappy::encode_snappy;
 
-// PORT: `Node = ref object` lives in an arena; `left`/`right` and the heap
-// and `nodes` seqs hold indices into it. NIL stands for a nil ref.
+// Nodes live in an arena; `left`/`right`, the heap and `nodes` hold indices
+// into it. NIL is no node.
 const NIL: usize = usize::MAX;
 
 #[derive(Clone, Copy)]
@@ -18,8 +18,8 @@ struct Node {
     right: usize,
 }
 
-// PORT: Nim's std/heapqueue (push, pop, siftup, siftdownToBottom) over
-// arena indices, ordered by `<` on freq, so equal freqs come out as Nim's do.
+// A binary min-heap of arena indices ordered by `<` on freq, sifting as
+// zippy's heap does, so equal freqs come out in its order (and its bytes).
 struct HeapQueue {
     data: Vec<usize>,
 }
@@ -236,8 +236,8 @@ fn huffman_codes(frequencies: &[u32], min_codes: isize, code_length_limit: isize
         }
     }
 
-    // PORT: u16 where zippy has u8, which 256 codes of one length wrap (the
-    // literal/length alphabet has 286); the longer codes then overlap them and
+    // u16, not zippy's u8: 256 codes of one length wrap a u8 (the
+    // literal/length alphabet has 286), the longer codes then overlap them and
     // nothing inflates the stream. Below 256 the codes are zippy's.
     let mut histogram = [0u16; MAX_CODE_LENGTH + 1];
     for &l in &code_lens {
@@ -473,7 +473,7 @@ pub fn deflate(dst: &mut Vec<u8>, src: &[u8], level: isize) -> Result<(), ZippyE
             }
 
             let mut hclen = clcl_ordered.len();
-            // PORT: zippy tests the array's length, not hclen, here.
+            // The array's length, not hclen, as zippy tests it (same bytes).
             while clcl_ordered[hclen - 1] == 0 && clcl_ordered.len() > 4 {
                 hclen -= 1;
             }
@@ -514,7 +514,7 @@ pub fn deflate(dst: &mut Vec<u8>, src: &[u8], level: isize) -> Result<(), ZippyE
         }
 
         {
-            // PORT: the literals' codes as arrays, so a byte indexes them unchecked.
+            // The literals' codes as arrays, so a byte indexes them unchecked.
             let literal_codes: &[u16; 256] = lit_len_codes[..256].try_into().unwrap();
             let literal_code_lengths: &[u8; 256] = lit_len_code_lengths[..256].try_into().unwrap();
             let mut src_pos = block_start;

@@ -122,16 +122,6 @@ pub trait SchedHost {
         s.cycles = s.next_event;
         self.sched_call_current();
     }
-
-    fn sched_fast_forward_bounded(&mut self, bound: CycleCount) {
-        let s = self.sched();
-        if bound < s.next_event {
-            s.cycles = bound;
-        } else {
-            s.cycles = s.next_event;
-            self.sched_call_current();
-        }
-    }
 }
 
 impl Scheduler {
@@ -276,11 +266,6 @@ impl Scheduler {
     /// Every pending event, soonest first.
     pub fn pending(&self) -> impl Iterator<Item = Event> + '_ {
         self.evbuf[..self.nevents].iter().rev().copied()
-    }
-
-    /// The kinds of the pending events due before `t`, soonest first.
-    pub fn due_before(&self, t: CycleCount) -> impl Iterator<Item = EventType> + '_ {
-        self.evbuf[..self.nevents].iter().rev().take_while(move |e| e.cycles < t).map(|e| e.kind)
     }
 
     pub fn rebase(&mut self, keep_phase_mask: CycleCount) -> CycleCount {

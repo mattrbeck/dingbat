@@ -1,5 +1,5 @@
-//! Port of `src/dingbat/gba/mp2k.nim` lines 1-1178 (MP2K / M4A sound-engine
-//! HLE). Lines 1179-2181 (from `on_frame`) are in mp2k_b.rs.
+//! Port of `src/dingbat/gba/mp2k.nim` (MP2K / M4A sound-engine HLE), up to
+//! `on_frame`, where mp2k_b.rs starts.
 //!
 //! The object is `gba.mp2k: Option<Box<Mp2kHle>>`. The exported procs
 //! (`new_mp2k`, `init_mp2k`, `mp2k_state_loaded`, `mixer_live`,

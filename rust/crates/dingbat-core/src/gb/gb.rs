@@ -167,10 +167,6 @@ impl GbCpu {
         (self.af & 0xF0) as u8
     }
     #[inline]
-    pub fn set_f(&mut self, v: u8) {
-        self.af = (self.af & 0xFF00u16) | ((v & 0xF0) as u16);
-    }
-    #[inline]
     pub fn b(&self) -> u8 {
         (self.bc >> 8) as u8
     }

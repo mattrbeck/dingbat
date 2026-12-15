@@ -3,10 +3,9 @@
 //! `src/dingbat/common/rewind.nim` (see it for the design notes: absolute
 //! IDs, thumbnails, keyframes, the cap and REWIND_PICTURE_SHARE).
 //!
-//! PORT: Nim's two closures (`payload`, `thumb`) both capture the machine,
-//! which two Rust closures cannot do at once. `maybe_push` takes the machine
-//! (any `H`) as a context and calls each callback with it in turn, so the
-//! ring stays generic over the machine:
+//! Two closures cannot both hold the machine, so `maybe_push` takes it (any
+//! `H`) as a context and hands it to `payload` and `thumb` in turn; the ring
+//! stays generic over the machine:
 //! `rw.maybe_push(&mut *gba, &mut |g: &mut Gba| state_payload(g), None)`.
 //! `push` takes the payload already built, so its `thumb` is a plain closure.
 //! A Nim raise (a corrupt pack; in-process bytes, so unreachable) is
@@ -26,9 +25,6 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 use super::fastpack::*;
-
-// PORT: dropped when defined(rewindprof) (the per-snapshot cost counters and
-// the `rp` template; without the define `rp` is its body).
 
 /// One frame captured at push time, at the console's own size (a strip's
 /// preview shows it enlarged): little-endian BGR555, 2 bytes per pixel.
@@ -660,7 +656,7 @@ impl Rewind {
 
     /// Call once per emulated frame; serializes every `interval` frames.
     /// Returns true when a snapshot was taken. `h` is the machine both
-    /// callbacks are handed (PORT: see the top of this file).
+    /// callbacks are handed (see the top of this file).
     /// Nim's default: `thumb = nil`.
     pub fn maybe_push<H: ?Sized>(
         &mut self,
@@ -722,7 +718,7 @@ impl Rewind {
 
     /// Every retained snapshot, newest to oldest, without mutating the ring.
     /// Walks the raw chain; snapshot_at's keyframe shortcut must agree byte for
-    /// byte. PORT: Nim's iterator; a decode error ends it after yielding the Err.
+    /// byte. A decode error ends it after yielding the Err.
     /// Off the emulation thread it walks a copy of the ring.
     pub fn snapshots_newest_first(&self) -> SnapshotsNewestFirst<'_> {
         let rw = if self.bg.is_some() { Cow::Owned(self.clone()) } else { Cow::Borrowed(self) };
@@ -814,7 +810,7 @@ impl Rewind {
                 }
             }
         }
-        // PORT: `cur = rw.latest` is borrowed until the first decode (no copy).
+        // None: `latest` itself, borrowed until the first decode (no copy).
         let mut cur: Option<Vec<u8>> = cur_key;
         let mut pos = start_pos - 1;
         while pos >= target_pos {

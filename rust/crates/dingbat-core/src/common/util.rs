@@ -36,33 +36,9 @@ pub fn bits_range<T: BitInt>(value: T, lo: isize, hi: isize) -> T {
     (value >> lo as u32) & ((T::ONE << (hi - lo + 1) as u32) - T::ONE)
 }
 
-pub fn first_set_bit<T: BitInt>(n: T) -> isize {
-    for i in 0..T::BITS as isize {
-        if bit(n, i) {
-            return i;
-        }
-    }
-    T::BITS as isize
-}
-
-pub fn last_set_bit<T: BitInt>(n: T) -> isize {
-    for i in (0..T::BITS as isize).rev() {
-        if bit(n, i) {
-            return i;
-        }
-    }
-    T::BITS as isize
-}
-
 pub fn hex_str_u8(n: u8, prefix: bool) -> String {
     format!("{}{:02X}", if prefix { "0x" } else { "" }, n)
 }
-pub fn hex_str_u16(n: u16, prefix: bool) -> String {
-    format!("{}{:04X}", if prefix { "0x" } else { "" }, n)
-}
 pub fn hex_str_u32(n: u32, prefix: bool) -> String {
     format!("{}{:08X}", if prefix { "0x" } else { "" }, n)
-}
-pub fn hex_str_u64(n: u64, prefix: bool) -> String {
-    format!("{}{:016X}", if prefix { "0x" } else { "" }, n)
 }

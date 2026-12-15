@@ -1,4 +1,4 @@
-//! Port of `src/dingbat/gba/mp2k.nim` lines 1179-2181 (from `on_frame`).
+//! Port of `src/dingbat/gba/mp2k.nim` from `on_frame` on.
 //! Parameter conventions: see the head of mp2k.rs.
 
 use super::*;

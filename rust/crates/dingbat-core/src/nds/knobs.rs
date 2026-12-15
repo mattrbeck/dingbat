@@ -6,10 +6,10 @@
 // renderer's per-dot path) switch Nim code generation; Rust has no error
 // flag and always checks indices.
 
-// gpu3d/geometry.nim:86-87
+// texture coordinate generation (gpu3d/geometry.rs)
 knob!(TEXGEN_NORMAL_SHIFT: isize = 21);
 knob!(TEXGEN_VERTEX_SHIFT: isize = 24);
 
-// gpu3d/render.nim:53-54
+// the renderer's per-line cost (gpu3d/render.rs)
 knob!(RENDER_POLY_CYCLES: isize = 8);
 knob!(RENDER_DOTS_PER_CYCLE: isize = 2);

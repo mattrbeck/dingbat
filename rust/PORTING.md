@@ -173,9 +173,8 @@ Field paths on the machine are the Nim ones: `gb.cpu`, `gb.memory`,
 
 `Scheduler` holds no closures. The procs that dispatch events are free
 functions generic over the machine (`SchedHost`):
-`s.tick(n)` -> `sched_tick(gb, n)`; `call_current`, `fast_forward`,
-`fast_forward_bounded(b)` -> `sched_call_current(gb)`,
-`sched_fast_forward(gb)`, `sched_fast_forward_bounded(gb, b)`.
+`s.tick(n)` -> `sched_tick(gb, n)`; `call_current`, `fast_forward` ->
+`sched_call_current(gb)`, `sched_fast_forward(gb)`.
 Every other scheduler proc is a method: `gb.scheduler.schedule(c, kind)`.
 `tick`'s `cycles` parameter is `isize` as in Nim.
 

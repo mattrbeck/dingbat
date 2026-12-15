@@ -61,8 +61,7 @@ fn uint32_at_offset(v: u64, offset: isize) -> u32 {
     ((v >> (8 * offset)) & 0xffffffff) as u32
 }
 
-// PORT: the templates addLiteral / addCopy / emitRemainder / hash are fns or
-// inlined; `compress_table` is the caller's.
+// `compress_table` is the caller's, reused across fragments.
 fn encode_fragment(
     encoding: &mut Vec<u16>,
     metadata: &mut BlockMetadata,
@@ -170,7 +169,7 @@ pub fn encode_snappy(
     metadata.lit_len_freq[256] = 1; // Alway 1 end-of-block symbol
 
     let mut pos = block_start;
-    // PORT: on the heap (32 KiB; the Nim's is on the stack).
+    // 32 KiB: on the heap.
     let mut compress_table = Box::new([0u16; MAX_COMPRESS_TABLE_SIZE]);
     while pos < block_start + block_len {
         let fragment_size = block_start + block_len - pos;

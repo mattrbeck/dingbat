@@ -11,8 +11,7 @@
 
 use super::*;
 
-// Port of bus.nim lines 1032-1994 (from "Instruction-fetch fast path"; lines
-// 1-1031 are bus.rs).
+// The bus from the instruction-fetch fast path on; the rest is bus.rs.
 
 // ---- Instruction-fetch fast path ----
 

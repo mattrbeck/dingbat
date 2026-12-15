@@ -1,8 +1,7 @@
 //! zippy/adler32.nim's value: zlib's Adler-32.
 
-// PORT: zippy's scalar loop runs at a third of the speed of the NEON path
-// it takes on arm64. This keeps 16 lane sums per NMAX chunk, which the
-// compiler vectorizes; the result is the same number.
+// 16 lane sums per NMAX chunk, which the compiler vectorizes: a plain
+// scalar loop runs at a third of the speed on arm64. The result is the same.
 pub fn adler32(src: &[u8]) -> u32 {
     // See https://github.com/madler/zlib/blob/master/adler32.c
 

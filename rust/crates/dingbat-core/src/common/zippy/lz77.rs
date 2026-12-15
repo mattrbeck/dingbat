@@ -5,8 +5,6 @@ use super::internal::*;
 const HASH_BITS: u32 = 17;
 const HASH_SIZE: usize = 1 << HASH_BITS;
 
-// PORT: the templates addLiteral / addCopy / hash4 / updateChain are fns
-// taking what they captured.
 #[inline(always)]
 fn add_literal(
     encoding: &mut Vec<u16>,
@@ -82,7 +80,7 @@ pub fn encode_lz77(
     let mut literal_len: isize = 0;
     let mut hash: u32;
     let mut window_pos: u16;
-    // PORT: fixed-size boxes, so the hash indexes head without a bounds check.
+    // Fixed-size boxes, so the hash indexes head without a bounds check.
     let mut head: Box<[u16; HASH_SIZE]> = vec![0u16; HASH_SIZE].try_into().unwrap(); // hash -> pos
     let mut chain: Box<[u16; MAX_WINDOW_SIZE as usize]> = vec![0u16; MAX_WINDOW_SIZE as usize].try_into().unwrap(); // pos a -> pos b
 

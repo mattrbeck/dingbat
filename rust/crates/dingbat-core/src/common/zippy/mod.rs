@@ -49,8 +49,8 @@ pub const BEST_COMPRESSION: isize = 9;
 pub const DEFAULT_COMPRESSION: isize = -1;
 pub const HUFFMAN_ONLY: isize = -2;
 
-// PORT: dfGzip (a random file name in the header, crc32) is not ported;
-// nothing in dingbat writes gzip. It raises as dfDetect does.
+// dfGzip is not supported (nothing in dingbat writes gzip): it fails as
+// dfDetect does.
 pub fn compress(src: &[u8], level: isize, data_format: CompressedDataFormat) -> Result<Vec<u8>, ZippyError> {
     let mut result: Vec<u8> = Vec::new();
 

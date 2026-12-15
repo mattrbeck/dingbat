@@ -1,10 +1,10 @@
 //! Port of `src/dingbat/common/atomicfile.nim`: write to a temp file beside
 //! the target, sync, rename over it.
 //!
-//! PORT: battery saves go through `write_save_file`, which a host may hand to
-//! a writer of its own (`set_save_writer`: the iOS library's writer thread,
-//! dingbat-ios `writer.rs`). The Nim's hook replaced every write; here only
-//! the battery saves, the writes made from inside a frame.
+//! Battery saves, the writes made from inside a frame, go through
+//! `write_save_file`, which a host may hand to a writer of its own
+//! (`set_save_writer`: the iOS library's writer thread, dingbat-ios
+//! `writer.rs`). Every other write is made here.
 
 use std::io::Write;
 use std::sync::OnceLock;

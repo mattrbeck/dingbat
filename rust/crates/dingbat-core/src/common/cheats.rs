@@ -924,19 +924,6 @@ impl CheatEngine {
         }
     }
 
-    pub fn has_rom_patches(&self) -> bool {
-        for cheat in &self.cheats {
-            if cheat.enabled && cheat.error.is_empty() {
-                for op in &cheat.ops {
-                    if op.action == CheatAction::RomPatch {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
     // ---------------------------------------------------------------------------
     // Persistence: a tiny sidecar text format (.cht), one cheat per block
     // ---------------------------------------------------------------------------
@@ -1205,7 +1192,6 @@ mod tests {
         let mut rom = vec![0u8; 0x100000];
         eng.apply_rom(&mut rom);
         assert_eq!((rom[0x58E2E], rom[0x58E2F]), (0x00, 0x21));
-        assert!(eng.has_rom_patches());
         eng.revert_rom(&mut rom);
         assert_eq!(rom[0x58E2F], 0);
 

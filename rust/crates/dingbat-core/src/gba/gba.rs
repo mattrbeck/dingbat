@@ -1,12 +1,11 @@
-//! gba.nim's glue procs (1804-1813, 1834-2376): construction, the event
-//! dispatch, post_init, frame stepping. The CPU accessors (1306-1332),
-//! `note_waits` and the Sprite accessors are in types.rs.
+//! The machine's glue: construction, the event dispatch, post_init, frame
+//! stepping. The CPU accessors, `note_waits` and the Sprite accessors are in
+//! types.rs.
 
 use super::*;
 use crate::common::cheats::{CheatEngine, CheatPlatform, MemHooks};
 
-// gba.nim 1764 (between the includes): -d:mp2kwav's throwaway A/B capture
-// buffers (see mp2k.rs).
+// The mp2kwav feature's throwaway A/B capture buffers (see mp2k.rs).
 #[cfg(feature = "mp2kwav")]
 thread_local! {
     pub static MP2K_WAV_CAPTURE: std::cell::RefCell<Vec<i16>> = const { std::cell::RefCell::new(Vec::new()) };

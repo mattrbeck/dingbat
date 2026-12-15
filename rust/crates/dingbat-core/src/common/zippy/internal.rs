@@ -107,7 +107,6 @@ impl Default for BlockMetadata {
     }
 }
 
-// PORT: a const fn over arrays (Nim builds these consts from seqs at compile time).
 const fn make_codes<const N: usize>(lengths: &[u8; N]) -> [u16; N] {
     let mut result = [0u16; N];
 
@@ -188,7 +187,7 @@ pub fn fail_compress() -> ZippyError {
     ZippyError::new("Unexpected error while compressing")
 }
 
-// PORT: copyMem reads in the host's byte order; every target is little-endian.
+// zippy reads in the host's byte order; every target is little-endian.
 #[inline(always)]
 pub fn read32(src: &[u8], ip: isize) -> u32 {
     let ip = ip as usize;
@@ -229,8 +228,8 @@ pub fn distance_code_index(value: u16) -> u16 {
     }
 }
 
-// PORT: the two cursors are slices (a = src[s2 ..< limit], b the same
-// length from s1), so the loops carry no bounds checks.
+// The two cursors are slices (a = src[s2..limit], b the same length from
+// s1), so the loops carry no bounds checks.
 #[inline]
 pub fn determine_match_length(src: &[u8], s1: isize, s2: isize, limit: isize) -> isize {
     let mut result: isize = 0;
