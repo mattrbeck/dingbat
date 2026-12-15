@@ -1,7 +1,17 @@
 //! Rewind history: a bounded ring of packed XOR deltas between consecutive
 //! state snapshots, plus the newest snapshot kept whole. Port of
-//! `src/dingbat/common/rewind.nim` (see it for the design notes: absolute
-//! IDs, thumbnails, keyframes, the cap and REWIND_PICTURE_SHARE).
+//! `src/dingbat/common/rewind.nim`. Rewind only steps backward from the
+//! newest state, so each delta decodes against its successor: prev =
+//! unpack(delta) XOR cur; consecutive snapshots differ in a few percent.
+//!
+//! For the scrubber: absolute snapshot IDs (positional indexes shift under
+//! eviction; IDs are never reused, so a stale ID resolves to "gone"),
+//! thumbnails captured at push time (rendering the strip from history would
+//! walk every delta), and keyframes every `key_every` pushes bounding a seek.
+//! Thumbnails and keyframes are evicted with their deltas. The cap bounds the
+//! states and keyframes; the thumbnails have a quarter of it again
+//! (REWIND_PICTURE_SHARE), so a ring is a budget of cap * 5/4 at most (16 MB
+//! caps on iOS Safari, where memory pressure gets the wasm JIT demoted).
 //!
 //! Two closures cannot both hold the machine, so `maybe_push` takes it (any
 //! `H`) as a context and hands it to `payload` and `thumb` in turn; the ring
@@ -261,8 +271,9 @@ pub const REWIND_INTERVAL: isize = 10; // ~6 snapshots/second
 /// Snapshots between keyframes: ~10 s of history at the default interval,
 /// so a seek costs at most ~60 inflations.
 pub const REWIND_KEY_EVERY: isize = 60;
-/// The thumbnails' own allowance, cap div this, on top of the cap. Past the
-/// allowance they count against the cap.
+/// The thumbnails' own allowance, cap div this, on top of the cap: whole
+/// frames come to 5-27% of a cap's worth of history, which is not theirs to
+/// shorten. Past the allowance they count against the cap.
 pub const REWIND_PICTURE_SHARE: isize = 4;
 
 /// One thumbnail per second of history (pushes are `interval` frames apart
@@ -331,6 +342,9 @@ fn ld32(s: &[u8], i: usize) -> u32 {
 // Sparse-block pre-pass on the delta (the ring's codec): u32 original
 // length, u32 block size, ceil(nblocks/8) bitmap bytes, then the set blocks
 // back to back (the last may be short). In-process only: no format version.
+// The XOR delta is ~99% zero bytes; skipping unchanged 64-byte blocks with a
+// word-at-a-time scan before fast_pack is smaller and faster than packing the
+// raw delta, most of all under wasm (bake-off: rewind_codecs.rs).
 
 pub const SPARSE_BLOCK: isize = 64;
 
@@ -475,7 +489,8 @@ pub fn sparse_xor_encode(prev: &[u8], cur: &[u8], bs: isize) -> Vec<u8> {
 
 /// Delta body reconstructs `prev` given `cur`: XOR over the overlapping
 /// prefix, raw tail where prev extends past cur. Built and scanned in one
-/// pass (sparse_xor_encode).
+/// pass (sparse_xor_encode): copying prev to XOR it in place first cost a
+/// third of a push's time outside compression.
 pub fn encode_delta(prev: &[u8], cur: &[u8]) -> Vec<u8> {
     fast_pack(&sparse_xor_encode(prev, cur, SPARSE_BLOCK))
 }

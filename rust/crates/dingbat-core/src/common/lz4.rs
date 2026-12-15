@@ -1,12 +1,21 @@
 //! LZ4 block format, compressor and decompressor. Port of
-//! `src/dingbat/common/lz4.nim`; see that file for the format notes.
+//! `src/dingbat/common/lz4.nim`.
+//!
+//! The LZ4 spec's block format (lz4.org): no frame header, no checksum. A
+//! sequence is token = (literal_len << 4) | match_len_code, each 15 meaning
+//! "add the following bytes until one is < 255"; the literals; a 2-byte LE
+//! match offset; match-length extension bytes (stored length = real - 4). The
+//! final sequence is literals only; the last 5 bytes of a block are always
+//! literals, and the last match starts at least 12 bytes before the end.
+//! Written for the rewind ring's XOR deltas: mostly zeros with the changed
+//! bytes clustered, which LZ4 emits as long matches.
 
 use std::cell::RefCell;
 
 const MIN_MATCH_LEN: usize = 4;
 const END_LITERALS: usize = 5;
 const LAST_MATCH_GUARD: usize = 12;
-const HASH_LOG: u32 = 14;
+const HASH_LOG: u32 = 14; // 16 K entries, 64 KB of table, L2-resident
 const HASH_SIZE: usize = 1 << HASH_LOG;
 const MAX_DISTANCE: usize = 65535;
 
@@ -27,6 +36,8 @@ fn read_u64(p: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(b)
 }
 
+/// One murmur3 finaliser step over the 4-byte window, top HASH_LOG bits. Any
+/// mix works: the table only proposes candidates, verified byte for byte.
 #[inline]
 fn hash_pos(v: u32) -> usize {
     let mut h = v ^ (v >> 16);
@@ -36,8 +47,10 @@ fn hash_pos(v: u32) -> usize {
 }
 
 thread_local! {
-    // Reused across calls and deliberately not cleared (see lz4.nim): the
-    // output depends on what earlier calls left here.
+    // Reused across calls and deliberately not cleared: a stale position is
+    // rejected by the position and distance tests, and a 64 KB memset per
+    // call was a third of the encode time on the rewind ring's small inputs.
+    // The output depends on what earlier calls left here.
     static LZ4_TABLE: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
 }
 
