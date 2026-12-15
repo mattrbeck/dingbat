@@ -16,9 +16,14 @@
 //! core never does, exactly when Nim's ref is non-nil.
 //!
 //! PORT: faults. Nim catches any exception a core raises (a Defect too) and
-//! faults the core. Rust aborts on a panic, so only what the Rust core
-//! reports as an error (a `StateError`) and the injected fault
-//! (`fault_inject_frame`) reach `note_fault`; a real index error aborts.
+//! faults the core. Here a core's error (a `StateError`) is a `Fault`, and a
+//! panic is caught where Nim's `except Exception` is (`caught`); every
+//! export runs under `exported`, so a panic anywhere else faults the core
+//! too instead of unwinding into C. That takes a library built with
+//! `panic = "unwind"`, as the iOS ones are (rust/tools/build-ios-core.sh);
+//! built `abort`, as the workspace profiles are, a panic still aborts, and
+//! the injected fault (`fault_inject_frame`) returns a `Fault` instead of
+//! panicking.
 
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, clippy::all)]
@@ -47,6 +52,7 @@ use dingbat_core::gba::{self, Gba, Link, RollbackSession};
 use dingbat_core::nds::{self, Nds, NdsButton, NdsButton::*};
 use std::cell::RefCell;
 use std::io::Read;
+use std::sync::{Mutex, MutexGuard};
 
 pub const GBA_W: isize = 240;
 pub const GBA_H: isize = 160;
@@ -526,6 +532,7 @@ pub fn dingbat_init(st: &mut State) {
         return;
     }
     st.init_once = true;
+    install_panic_hook();
     // PORT: NimMain() (Nim module init) has no counterpart; the sink is
     // installed when the state is made.
     let cc = st.color_correct;
@@ -1069,9 +1076,10 @@ fn flush_current_save(st: &mut State) {
 }
 
 // --- Core faults ---
-// An exception out of a core must not cross into Swift. The exports that run
-// a core catch it here and the core is *faulted*: it runs no frames, gives no
-// state and drives no motor until something replaces it.
+// An exception out of a core (an error, or a panic) must not cross into
+// Swift. The exports that run a core catch it here, any other export in
+// `exported`, and the core is *faulted*: it runs no frames, gives no state
+// and drives no motor until something replaces it.
 
 #[inline]
 fn faulted(st: &State) -> bool {
@@ -1107,16 +1115,94 @@ fn note_fault(st: &mut State, e: Fault) {
     st.core_fault_frame = frame;
     st.core_fault_count += 1;
     st.core_fault = format!("{}: {}", e.name, e.msg);
+    // A rewind worker that panicked took the ring with it, and everything that
+    // waits on the ring would panic again: a fresh one lets going back work.
+    if st.rewind_history.as_deref().is_some_and(|rw| rw.worker_died()) {
+        st.rewind_history = new_ring(st);
+        st.rewind_frames.truncate(0);
+    }
     // The cartridge RAM is the bus's, not the frame's: progress up to the fault
     // is kept whatever the player picks next.
-    flush_current_save(st);
+    let _ = caught(|| flush_current_save(st));
 }
 
 /// Nim `guard_core`: `body` runs a core; what it raises faults the core.
 fn guard_core(st: &mut State, body: impl FnOnce(&mut State) -> Res<()>) {
-    if let Err(e) = body(st) {
+    if let Err(e) = caught(|| body(st)).and_then(|r| r) {
         note_fault(st, e);
     }
+}
+
+// A panic's text and place, from the hook: the first since the last one
+// caught, from any thread, so a worker's panic names the fault rather than
+// the one it causes on the API thread (a scope's "a scoped thread panicked").
+static PANIC_NOTE: Mutex<Option<(std::thread::ThreadId, String)>> = Mutex::new(None);
+
+fn panic_note() -> MutexGuard<'static, Option<(std::thread::ThreadId, String)>> {
+    PANIC_NOTE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keeps each panic's text and `file:line` for the fault it becomes; the
+/// hook before it (stderr) still runs. Once per process.
+fn install_panic_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let mut s = info.payload_as_str().unwrap_or("a panic").to_string();
+            if let Some(l) = info.location() {
+                s += &format!(" at {}:{}:{}", l.file(), l.line(), l.column());
+            }
+            panic_note().get_or_insert((std::thread::current().id(), s));
+            prev(info);
+        }));
+    });
+}
+
+/// `f`, or the Fault its panic makes (Nim's `except Exception`). Under
+/// `panic = "abort"` the panic never comes back.
+fn caught<R>(f: impl FnOnce() -> R) -> Res<R> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|p| {
+        let msg = match panic_note().take() {
+            Some((_, s)) => s,
+            None => p
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".to_string()),
+        };
+        Fault::new("panic", &msg)
+    })
+}
+
+/// An export's whole call (exports.rs): a panic anywhere in it faults the
+/// core, as guard_core would, and the export returns `fallback` instead of
+/// unwinding into C.
+pub fn exported<R>(fallback: R, f: impl FnOnce() -> R) -> R {
+    match caught(f) {
+        Ok(r) => r,
+        Err(e) => {
+            // (try_: an export called from inside another finds the state taken)
+            let _ = ST.try_with(|c| {
+                if let Ok(mut st) = c.try_borrow_mut() {
+                    note_fault(&mut st, e);
+                }
+            });
+            fallback
+        }
+    }
+}
+
+/// The audio ring's exports (the render thread's among them): a panic there
+/// returns `fallback`. The ring is not the core, so it faults nothing.
+pub fn exported_audio<R>(fallback: R, f: impl FnOnce() -> R) -> R {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        let mut note = panic_note();
+        if note.as_ref().is_some_and(|(t, _)| *t == std::thread::current().id()) {
+            *note = None;
+        }
+        fallback
+    })
 }
 
 fn load_rom_impl(st: &mut State, path: &str, bios: &str) -> i32 {
@@ -1142,11 +1228,10 @@ fn load_rom_impl(st: &mut State, path: &str, bios: &str) -> i32 {
     st.cores.state_gba = None;
     st.cores.state_gb = None;
     st.game_ptr = core::ptr::null();
-    match load_rom_try(st, path, bios, &ext) {
+    match caught(|| load_rom_try(st, path, bios, &ext)).and_then(|r| r) {
         Ok(r) => r,
         Err(_) => {
-            // PORT: Nim also refuses a Defect raised building the core; a Rust
-            // panic aborts.
+            // A panic building the core too: refused, not escaped.
             st.state_kind = ekNone;
             st.cores.state_gba = None;
             st.cores.state_gb = None;
@@ -1288,6 +1373,8 @@ pub fn dingbat_reset(st: &mut State) -> i32 {
     }
     if st.state_kind == ekNDS {
         nds_reboot(st);
+        // The rebuilt core is sound: Restart on the fault sheet lands here.
+        st.core_fault.clear();
         clip_reset(st);
         present_live(st);
         return 0;
@@ -1381,6 +1468,10 @@ fn step_canonical(st: &mut State) -> Res<()> {
     // Not cleared when it fires: going back reaches it again, as a real bug
     // would; closing the game cancels it.
     if st.fault_inject_frame >= 0 && st.clip_frame_index - 1 == st.fault_inject_frame {
+        // A real panic where one can be caught, so the injection tests the catch.
+        #[cfg(panic = "unwind")]
+        panic!("index 23840 not in 0 .. 23039 (injected)");
+        #[cfg(not(panic = "unwind"))]
         return Err(Fault::new("IndexDefect", "index 23840 not in 0 .. 23039 (injected)"));
     }
     match st.state_kind {
@@ -1427,7 +1518,7 @@ pub fn dingbat_run_frame_ahead(st: &mut State, n: i32) {
 
 fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
     st.ahead_frame = n > 0 && st.state_kind != ekNDS;
-    let r = step_canonical(st);
+    let r = caught(|| step_canonical(st)).and_then(|r| r);
     st.ahead_frame = false;
     r?;
     if n <= 0 || st.state_kind == ekNDS {
@@ -1448,9 +1539,13 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
             g.apu.silent = true;
             g.apu.lookahead = true;
             g.apu.owns_audio = false;
-            for _ in 0..n {
-                g.step_frame();
-            }
+            // A panic in a frame ahead still puts the core back on the canonical
+            // one, its sound flags too, before it faults.
+            let ran = caught(|| {
+                for _ in 0..n {
+                    g.step_frame();
+                }
+            });
             g.apu.silent = silent;
             if runahead_frame.len() as isize != pixels {
                 runahead_frame.resize(pixels as usize, 0);
@@ -1459,6 +1554,7 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
             let _ = g.apply_state_payload(&snap);
             g.apu.lookahead = false;
             (g.apu.owns_audio, g.apu.buffer_pos) = (owns, pos);
+            ran?;
         }
         ekGB => {
             let State { cores, runahead_frame, .. } = &mut *st;
@@ -1469,9 +1565,11 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
             g.apu.silent = true;
             g.apu.lookahead = true;
             g.apu.owns_audio = false;
-            for _ in 0..n {
-                g.step_frame();
-            }
+            let ran = caught(|| {
+                for _ in 0..n {
+                    g.step_frame();
+                }
+            });
             g.apu.silent = silent;
             if let Some(s) = prn_snap {
                 s.copy_into(printer_of(g).unwrap());
@@ -1483,6 +1581,7 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
             let _ = g.apply_state_payload(&snap);
             g.apu.lookahead = false;
             (g.apu.owns_audio, g.apu.buffer_pos) = (owns, pos);
+            ran?;
         }
         ekNDS | ekNone => return Ok(()),
     }
@@ -2400,8 +2499,10 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
     if ok {
         st.core_fault = String::new();
         st.last_fault_frame = -1; // the frame count does not follow a loaded state
-        let p = current_payload(st);
-        seg_begin(st, p);
+        match caught(|| current_payload(st)) {
+            Ok(p) => seg_begin(st, p),
+            Err(_) => st.seg_ok = false,
+        }
         if keep_rewind == 0 {
             if let Some(rw) = st.rewind_history.as_deref_mut() {
                 rw.clear();
@@ -2653,7 +2754,7 @@ pub fn dingbat_rewind_commit(st: &mut State, sample: i32) -> i32 {
     if snap.is_empty() {
         return 0;
     }
-    if apply_payload(st, snap, true).is_err() {
+    if caught(|| apply_payload(st, snap, true)).and_then(|r| r).is_err() {
         return 0;
     }
     // A whole earlier moment: a fault is behind it, and so is the clip ring's
@@ -2935,22 +3036,22 @@ pub fn dingbat_clip_begin(st: &mut State, start_ago: i32, end_ago: i32) -> i32 {
     // Silent pre-roll to exactly the chosen frame: its sound is dropped.
     let mode = audio::dingbat_audio_get_mode();
     audio::dingbat_audio_set_mode(2);
-    // PORT: Nim sets `broke` when a core raises during the pre-roll; a Rust
-    // core panic aborts, so it stays false.
-    let broke = false;
-    while st.clip_cursor < start_frame {
-        let idx = st.clip_cursor - st.clip_inputs_start;
-        if idx >= 0 && idx < st.clip_inputs.len() as isize {
-            let m = st.clip_inputs[idx as usize];
-            clip_set_buttons(st, m);
+    let broke = caught(|| {
+        while st.clip_cursor < start_frame {
+            let idx = st.clip_cursor - st.clip_inputs_start;
+            if idx >= 0 && idx < st.clip_inputs.len() as isize {
+                let m = st.clip_inputs[idx as usize];
+                clip_set_buttons(st, m);
+            }
+            match st.state_kind {
+                ekGBA => st.cores.gba_().step_frame(),
+                ekGB => st.cores.gb_().step_frame(),
+                ekNDS | ekNone => break,
+            }
+            st.clip_cursor += 1;
         }
-        match st.state_kind {
-            ekGBA => st.cores.gba_().step_frame(),
-            ekGB => st.cores.gb_().step_frame(),
-            ekNDS | ekNone => break,
-        }
-        st.clip_cursor += 1;
-    }
+    })
+    .is_err();
     audio::dingbat_audio_set_mode(mode);
     if broke {
         // The replay hit a core bug: the live state comes back untouched and the
@@ -2963,10 +3064,15 @@ pub fn dingbat_clip_begin(st: &mut State, start_ago: i32, end_ago: i32) -> i32 {
 
 /// One replay frame with its logged input; its picture is then at
 /// dingbat_framebuffer. Frames remaining, or -1 once done (the live state
-/// is already back).
+/// is already back), as it is when the replay hits a core bug.
 pub fn dingbat_clip_tick(st: &mut State) -> i32 {
-    // PORT: Nim aborts the replay when the core raises; a Rust panic aborts.
-    clip_tick_impl(st)
+    match caught(|| clip_tick_impl(st)) {
+        Ok(r) => r,
+        Err(_) => {
+            dingbat_clip_abort(st);
+            -1
+        }
+    }
 }
 
 fn clip_tick_impl(st: &mut State) -> i32 {
@@ -3122,7 +3228,7 @@ pub fn dingbat_fault_go_back(st: &mut State, seconds: i32) -> i32 {
     let pick = fault_anchor(st, seconds as isize);
     let a = st.clip_anchors[pick as usize].clone();
     let base = if faulted(st) { st.core_fault_frame } else { st.clip_frame_index };
-    let applied = zlib_uncompress(&a.packed).and_then(|p| apply_payload(st, p, true));
+    let applied = zlib_uncompress(&a.packed).and_then(|p| caught(|| apply_payload(st, p, true)).and_then(|r| r));
     if applied.is_err() {
         return -1;
     }
@@ -3247,17 +3353,18 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
         }
     }
     if !st.fault_power_on {
-        let stash = current_payload(st);
-        st.state_image = match core_apply_raw(st, &start) {
-            Ok(()) => match st.state_kind {
+        let stash = caught(|| current_payload(st)).unwrap_or_default();
+        let image = caught(|| -> Res<Vec<u8>> {
+            core_apply_raw(st, &start)?;
+            Ok(match st.state_kind {
                 ekGBA => pack_state(&st.cores.gba_().state_bytes(true)),
                 ekGB => pack_state(&st.cores.gb_().state_bytes(true)),
                 _ => Vec::new(),
-            },
-            Err(_) => Vec::new(),
-        };
+            })
+        });
+        st.state_image = image.and_then(|r| r).unwrap_or_default();
         if !stash.is_empty() {
-            let _ = core_apply_raw(st, &stash);
+            let _ = caught(|| core_apply_raw(st, &stash));
         }
         if st.state_image.is_empty() {
             st.fault_report_from = -1;
@@ -3471,7 +3578,7 @@ pub fn dingbat_rollback_tick(st: &mut State, local_bits: i32) -> i32 {
     if faulted(st) {
         return -1;
     }
-    match rollback_tick_body(st, local_bits) {
+    match caught(|| rollback_tick_body(st, local_bits)).and_then(|r| r) {
         Ok(r) => r,
         Err(e) => {
             note_fault(st, e);

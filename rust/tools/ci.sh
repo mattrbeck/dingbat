@@ -5,6 +5,8 @@
 #   build      every binary the steps below run, plus the two web cores
 #              type-checked for wasm32-unknown-emscripten
 #   core       dingbat-core's own unit tests (cargo test)
+#   ios        dingbat-ios's: a panic faults the core (built to unwind, as
+#              the app's library is)
 #   unit       the Rust twins of test.yml's test binaries, in test.yml's order
 #   link       test.yml's link acceptance steps on the Rust harness
 #   signaling  web/signaling/server.test.mjs against the Rust server
@@ -128,14 +130,16 @@ cmd_build() {
   mkdir -p "$logs"
   local f=(--frozen --profile suite)
   # suite profile: release code generation, no LTO link per binary. The
-  # four core builds are single-threaded (codegen-units = 1), so they run
-  # side by side; desktop waits for main, whose core it reuses.
+  # core builds are single-threaded (codegen-units = 1), so they run side
+  # by side; desktop waits for main, whose core it reuses.
   start main "$rust" cargo build "${f[@]}" --workspace --exclude dingbat-cli --exclude dingbat-desktop
   start testbus "$rust" cargo build "${f[@]}" -p dingbat-tests --features cpu_testbus \
     --bin singlestep_test --target-dir target/testbus
   start dotcounter "$rust" cargo build "${f[@]}" -p dingbat-tests --features gb_dot_counter \
     --bin gb_lcd_on_pacing_test --target-dir target/dotcounter
   start coretest "$rust" cargo test --frozen -p dingbat-core --lib --no-run --target-dir target/coretest
+  # (a core of its own: cargo test unwinds on a panic, as the iOS library does)
+  start iostest "$rust" cargo test --frozen -p dingbat-ios --test panic_fault --no-run --target-dir target/iostest
   # Type-check only: linking needs emcc; deploy-pages.yml builds them.
   if wasm_target_ready; then
     start wasm "$rust" cargo check --frozen --target wasm32-unknown-emscripten \
@@ -160,6 +164,10 @@ cmd_build() {
 
 cmd_core() {
   cd "$rust" && cargo test --frozen -p dingbat-core --lib --target-dir target/coretest
+}
+
+cmd_ios() {
+  cd "$rust" && cargo test --frozen -p dingbat-ios --test panic_fault --target-dir target/iostest
 }
 
 # --- running a list of steps, with a table at the end ------------------------
@@ -357,6 +365,7 @@ cmd_rom_cache_key() {
 case ${1:-} in
   build) cmd_build ;;
   core) cmd_core ;;
+  ios) cmd_ios ;;
   unit) shift; cmd_unit "$@" ;;
   link) cmd_link ;;
   signaling) cmd_signaling ;;

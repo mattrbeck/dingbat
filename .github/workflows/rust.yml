@@ -123,6 +123,9 @@ jobs:
       - name: dingbat-core unit tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: rust/tools/ci.sh core
+      - name: iOS API, a panic faults the core
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: rust/tools/ci.sh ios
       - name: Test binaries (test.yml's, Rust twins)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: rust/tools/ci.sh unit

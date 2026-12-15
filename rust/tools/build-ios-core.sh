@@ -8,6 +8,11 @@
 # The app picks them with DINGBAT_CORE_DIR=lib-rust on the xcodebuild line
 # (ios/project.yml); -lwebrtcdc still comes from ios/lib.
 #
+# Built with panic=unwind, the workspace's release profile otherwise: a
+# panic while a game runs faults that game (the exports catch it, see
+# crates/dingbat-ios/src/api.rs) instead of aborting the app. Measured on an
+# iPhone 18 Pro, 0.1 to 1.1% slower.
+#
 # Usage: rust/tools/build-ios-core.sh              (both slices)
 #        rust/tools/build-ios-core.sh sim|device   (one slice)
 # Env:   PGO=<file.profdata>  profile-guided (rust/tools/ios-pgo.sh records one)
@@ -40,7 +45,7 @@ build_slice() {
   tdir=$RUST/target
   [ -n "${PGO:-}" ] && tdir=$RUST/target/pgo-use
   log=$(mktemp)
-  (cd "$RUST" && RUSTFLAGS="$flags" cargo rustc --offline --release -j "$JOBS" \
+  (cd "$RUST" && RUSTFLAGS="$flags" CARGO_PROFILE_RELEASE_PANIC=unwind cargo rustc --offline --release -j "$JOBS" \
     --target "$1" --target-dir "$tdir" -p dingbat-ios --lib --crate-type staticlib \
     -- --print native-static-libs) >"$log" 2>&1 || { cat "$log"; rm -f "$log"; exit 1; }
   grep -v '^ *Compiling\|^ *Fresh' "$log" || true

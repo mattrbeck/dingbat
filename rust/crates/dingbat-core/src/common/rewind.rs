@@ -911,6 +911,12 @@ impl Rewind {
         self.bg.is_some()
     }
 
+    /// The worker panicked (an unwinding build only): the ring went with it,
+    /// and every call that waits for the worker panics.
+    pub fn worker_died(&self) -> bool {
+        self.bg.as_ref().is_some_and(|bg| lock_shared(&bg.shared.0).dead)
+    }
+
     /// Every field but the ring's contents (and `bg`).
     fn copy_scalars(&mut self, from: &Rewind) {
         self.latest_id = from.latest_id;

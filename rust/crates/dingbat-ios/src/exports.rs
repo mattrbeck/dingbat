@@ -2,9 +2,11 @@
 //! ring's calls the C file exported). Each reads its C arguments and calls
 //! the safe function of the same name in `api.rs` / `audio.rs`; the
 //! pointers it returns point into the API state and stay valid until the
-//! call that replaces them, as the header says.
+//! call that replaces them, as the header says. Each body runs under
+//! `api::exported` (the audio ring's under `api::exported_audio`): a panic
+//! returns the export's `Unwound` value, or the one its line names.
 
-use crate::api::{self, with_state};
+use crate::api::{self, exported, exported_audio, with_state};
 use crate::audio;
 use core::ffi::{CStr, c_char, c_void};
 use std::cell::RefCell;
@@ -110,14 +112,16 @@ fn host_local_zone_offset(unix: i64) -> i64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_init() {
-    dingbat_applepack::install();
-    // PORT: the core asks its host for the local time zone (Nim's RTCs ask
-    // std/times, i.e. this localtime call). Installed on the API's thread.
-    #[cfg(unix)]
-    dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
-    with_state(|st| {
-        st.perf_cores = host_perf_cores();
-        api::dingbat_init(st)
+    exported((), || {
+        dingbat_applepack::install();
+        // PORT: the core asks its host for the local time zone (Nim's RTCs ask
+        // std/times, i.e. this localtime call). Installed on the API's thread.
+        #[cfg(unix)]
+        dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
+        with_state(|st| {
+            st.perf_cores = host_perf_cores();
+            api::dingbat_init(st)
+        })
     })
 }
 
@@ -150,18 +154,55 @@ pub fn host_perf_cores() -> isize {
     0
 }
 
+/// What an export returns when a panic cut it short: "nothing" (no
+/// picture, no count, false).
+trait Unwound {
+    fn unwound() -> Self;
+}
+
+impl Unwound for () {
+    fn unwound() {}
+}
+
+impl Unwound for i32 {
+    fn unwound() -> i32 {
+        0
+    }
+}
+
+impl Unwound for u32 {
+    fn unwound() -> u32 {
+        0
+    }
+}
+
+impl<T> Unwound for *const T {
+    fn unwound() -> *const T {
+        core::ptr::null()
+    }
+}
+
+impl<T> Unwound for *mut T {
+    fn unwound() -> *mut T {
+        core::ptr::null_mut()
+    }
+}
+
+// `name(args) -> type = value;`: `value` after a panic instead of Unwound's.
 macro_rules! export {
-    ($($name:ident($($a:ident: $t:ty),*) $(-> $r:ty)?;)*) => {$(
+    (@unwound) => { Unwound::unwound() };
+    (@unwound $fb:expr) => { $fb };
+    ($($name:ident($($a:ident: $t:ty),*) $(-> $r:ty $(= $fb:expr)?)?;)*) => {$(
         #[unsafe(no_mangle)]
         pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
-            with_state(|st| api::$name(st $(, $a)*))
+            exported(export!(@unwound $($($fb)?)?), || with_state(|st| api::$name(st $(, $a)*)))
         }
     )*};
 }
 
 export! {
     dingbat_unload(flush: i32);
-    dingbat_reset() -> i32;
+    dingbat_reset() -> i32 = -2;
     dingbat_loaded() -> i32;
     dingbat_is_gb() -> i32;
     dingbat_is_cgb() -> i32;
@@ -179,7 +220,7 @@ export! {
     dingbat_nds_top_rgba() -> *const u32;
     dingbat_nds_set_hd(k: i32);
     dingbat_nds_set_raster_threads(n: i32);
-    dingbat_nds_raster_threads() -> i32;
+    dingbat_nds_raster_threads() -> i32 = 1;
     dingbat_nds_hd_scale() -> i32;
     dingbat_nds_hd_fb() -> *const u16;
     dingbat_nds_hd_fb_width() -> i32;
@@ -264,21 +305,21 @@ export! {
     dingbat_clip_scrub_release();
     dingbat_clip_scrub_frames_ago(sample: i32) -> i32;
     dingbat_clip_begin(start_ago: i32, end_ago: i32) -> i32;
-    dingbat_clip_tick() -> i32;
+    dingbat_clip_tick() -> i32 = -1;
     dingbat_clip_abort();
-    dingbat_fault() -> i32;
-    dingbat_fault_frame() -> i32;
+    dingbat_fault() -> i32 = 1;
+    dingbat_fault_frame() -> i32 = -1;
     dingbat_fault_count() -> i32;
     dingbat_fault_same() -> i32;
     dingbat_fault_history() -> i32;
-    dingbat_fault_go_back(seconds: i32) -> i32;
-    dingbat_fault_report_size(seconds: i32) -> i32;
+    dingbat_fault_go_back(seconds: i32) -> i32 = -1;
+    dingbat_fault_report_size(seconds: i32) -> i32 = -1;
     dingbat_fault_report_power_on() -> i32;
     dingbat_fault_report_from() -> i32;
     dingbat_fault_report_input_count() -> i32;
     dingbat_fault_report_runs_size() -> i32;
     dingbat_debug_fault_after(frames: i32);
-    dingbat_rollback_tick(local_bits: i32) -> i32;
+    dingbat_rollback_tick(local_bits: i32) -> i32 = -1;
     dingbat_rollback_feed(frame: i32, bits: i32);
     dingbat_rollback_active() -> i32;
     dingbat_rollback_transfers() -> i32;
@@ -303,53 +344,55 @@ export! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_state_data() -> *const c_void {
-    with_state(api::dingbat_state_data).cast()
+    exported(core::ptr::null(), || with_state(api::dingbat_state_data).cast())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_rewind_scrub_thumbs() -> *const c_void {
-    with_state(api::dingbat_rewind_scrub_thumbs).cast()
+    exported(core::ptr::null(), || with_state(api::dingbat_rewind_scrub_thumbs).cast())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_clip_scrub_thumbs() -> *const c_void {
-    with_state(api::dingbat_clip_scrub_thumbs).cast()
+    exported(core::ptr::null(), || with_state(api::dingbat_clip_scrub_thumbs).cast())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_fault_report_runs() -> *const c_void {
-    with_state(api::dingbat_fault_report_runs).cast()
+    exported(core::ptr::null(), || with_state(api::dingbat_fault_report_runs).cast())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_rollback_dump_data() -> *const c_void {
-    with_state(api::dingbat_rollback_dump_data).cast()
+    exported(core::ptr::null(), || with_state(api::dingbat_rollback_dump_data).cast())
 }
 
 // --- Strings out ---
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_state_error() -> *const c_char {
-    cstr_out(0, with_state(api::dingbat_state_error))
+    exported(c"".as_ptr(), || cstr_out(0, with_state(api::dingbat_state_error)))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_fault_message() -> *const c_char {
-    cstr_out(1, with_state(api::dingbat_fault_message))
+    exported(c"".as_ptr(), || cstr_out(1, with_state(api::dingbat_fault_message)))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_fault_report_checks() -> *const c_char {
-    cstr_out(2, with_state(api::dingbat_fault_report_checks))
+    exported(c"".as_ptr(), || cstr_out(2, with_state(api::dingbat_fault_report_checks)))
 }
 
 /// # Safety
 /// `text` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_load_cheats(text: *const c_char) -> *const c_char {
-    // SAFETY: the caller's contract above.
-    let text = unsafe { str_in(text) }.unwrap_or_default();
-    cstr_out(3, with_state(|st| api::dingbat_load_cheats(st, &text)))
+    exported(c"".as_ptr(), || {
+        // SAFETY: the caller's contract above.
+        let text = unsafe { str_in(text) }.unwrap_or_default();
+        cstr_out(3, with_state(|st| api::dingbat_load_cheats(st, &text)))
+    })
 }
 
 // --- Pointers in ---
@@ -358,9 +401,11 @@ pub unsafe extern "C" fn dingbat_load_cheats(text: *const c_char) -> *const c_ch
 /// Each path is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_load_rom(rom_path: *const c_char, bios_path: *const c_char) -> i32 {
-    // SAFETY: the caller's contract above.
-    let (rom, bios) = unsafe { (str_in(rom_path), str_in(bios_path)) };
-    with_state(|st| api::dingbat_load_rom(st, &rom.unwrap_or_default(), bios.as_deref()))
+    exported(-2, || {
+        // SAFETY: the caller's contract above.
+        let (rom, bios) = unsafe { (str_in(rom_path), str_in(bios_path)) };
+        with_state(|st| api::dingbat_load_rom(st, &rom.unwrap_or_default(), bios.as_deref()))
+    })
 }
 
 /// # Safety
@@ -372,55 +417,68 @@ pub unsafe extern "C" fn dingbat_load_rom_bytes(
     persist_path: *const c_char,
     bios_path: *const c_char,
 ) -> i32 {
-    // SAFETY: the caller's contract above.
-    let (data, persist, bios) = unsafe { (slice_in(data.cast::<u8>(), len), str_in(persist_path), str_in(bios_path)) };
-    with_state(|st| api::dingbat_load_rom_bytes(st, data, persist.as_deref(), bios.as_deref()))
+    exported(-2, || {
+        // SAFETY: the caller's contract above.
+        let (data, persist, bios) =
+            unsafe { (slice_in(data.cast::<u8>(), len), str_in(persist_path), str_in(bios_path)) };
+        with_state(|st| api::dingbat_load_rom_bytes(st, data, persist.as_deref(), bios.as_deref()))
+    })
 }
 
 /// # Safety
 /// Each path is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_set_nds_bios(bios9: *const c_char, bios7: *const c_char, firmware: *const c_char) {
-    // SAFETY: the caller's contract above.
-    let (b9, b7, fw) = unsafe { (str_in(bios9), str_in(bios7), str_in(firmware)) };
-    with_state(|st| api::dingbat_set_nds_bios(st, b9.as_deref(), b7.as_deref(), fw.as_deref()))
+    exported((), || {
+        // SAFETY: the caller's contract above.
+        let (b9, b7, fw) = unsafe { (str_in(bios9), str_in(bios7), str_in(firmware)) };
+        with_state(|st| api::dingbat_set_nds_bios(st, b9.as_deref(), b7.as_deref(), fw.as_deref()))
+    })
 }
 
 /// # Safety
 /// `path` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_set_nds_flash_path(path: *const c_char) {
-    // SAFETY: the caller's contract above.
-    let path = unsafe { str_in(path) };
-    with_state(|st| api::dingbat_set_nds_flash_path(st, path.as_deref()))
+    exported((), || {
+        // SAFETY: the caller's contract above.
+        let path = unsafe { str_in(path) };
+        with_state(|st| api::dingbat_set_nds_flash_path(st, path.as_deref()))
+    })
 }
 
 /// # Safety
 /// `top` and `bottom` are NULL or 256 x 192 readable `uint16_t`s each.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_nds_put_screens(top: *const u16, bottom: *const u16) {
-    const N: i32 = (api::NDS_W * api::NDS_SCREEN_H) as i32;
-    // SAFETY: the caller's contract above.
-    let (top, bottom) = unsafe { (slice_in(top, N), slice_in(bottom, N)) };
-    with_state(|st| api::dingbat_nds_put_screens(st, top, bottom))
+    exported((), || {
+        const N: i32 = (api::NDS_W * api::NDS_SCREEN_H) as i32;
+        // SAFETY: the caller's contract above.
+        let (top, bottom) = unsafe { (slice_in(top, N), slice_in(bottom, N)) };
+        with_state(|st| api::dingbat_nds_put_screens(st, top, bottom))
+    })
 }
 
 /// # Safety
 /// `samples` is NULL or `n` readable `int16_t`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_nds_push_mic(samples: *const i16, n: i32, rate: i32) {
-    // SAFETY: the caller's contract above.
-    let samples = unsafe { slice_in(samples, n) };
-    with_state(|st| api::dingbat_nds_push_mic(st, samples, rate))
+    exported((), || {
+        // SAFETY: the caller's contract above.
+        let samples = unsafe { slice_in(samples, n) };
+        with_state(|st| api::dingbat_nds_push_mic(st, samples, rate))
+    })
 }
 
 /// # Safety
 /// `data` is NULL or `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_load_state(data: *const c_void, len: i32, keep_rewind: i32) -> i32 {
-    // SAFETY: the caller's contract above.
-    let data = unsafe { slice_in(data.cast::<u8>(), len) };
-    with_state(|st| api::dingbat_load_state(st, data, keep_rewind))
+    exported(0, || {
+        // SAFETY: the caller's contract above.
+        let data = unsafe { slice_in(data.cast::<u8>(), len) };
+        with_state(|st| api::dingbat_load_state(st, data, keep_rewind))
+    })
 }
 
 /// # Safety
@@ -432,165 +490,183 @@ pub unsafe extern "C" fn dingbat_rollback_init(
     local_player: i32,
     epoch: f64,
 ) -> i32 {
-    // SAFETY: the caller's contract above.
-    let (r0, r1) = unsafe { (str_in(rom0), str_in(rom1)) };
-    with_state(|st| api::dingbat_rollback_init(st, r0.as_deref(), r1.as_deref(), local_player, epoch))
+    exported(0, || {
+        // SAFETY: the caller's contract above.
+        let (r0, r1) = unsafe { (str_in(rom0), str_in(rom1)) };
+        with_state(|st| api::dingbat_rollback_init(st, r0.as_deref(), r1.as_deref(), local_player, epoch))
+    })
 }
 
 /// # Safety
 /// `data` is NULL or `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_rollback_load_state(player: i32, data: *const c_void, len: i32) -> i32 {
-    // SAFETY: the caller's contract above.
-    let data = unsafe { slice_in(data.cast::<u8>(), len) };
-    with_state(|st| api::dingbat_rollback_load_state(st, player, data))
+    exported(0, || {
+        // SAFETY: the caller's contract above.
+        let data = unsafe { slice_in(data.cast::<u8>(), len) };
+        with_state(|st| api::dingbat_rollback_load_state(st, player, data))
+    })
 }
 
 /// # Safety
 /// `outp` is NULL or 3 writable `uint32_t`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_rollback_sync_poll(outp: *mut u32) -> i32 {
-    if outp.is_null() {
-        return 0;
-    }
-    let Some(v) = with_state(api::dingbat_rollback_sync_poll) else { return 0 };
-    // SAFETY: the caller's contract above; `outp` is not NULL.
-    unsafe { core::slice::from_raw_parts_mut(outp, 3) }.copy_from_slice(&v);
-    1
+    exported(0, || {
+        if outp.is_null() {
+            return 0;
+        }
+        let Some(v) = with_state(api::dingbat_rollback_sync_poll) else { return 0 };
+        // SAFETY: the caller's contract above; `outp` is not NULL.
+        unsafe { core::slice::from_raw_parts_mut(outp, 3) }.copy_from_slice(&v);
+        1
+    })
 }
 
 /// # Safety
 /// `outp` is 2 writable `uint32_t`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_rollback_bios_identity(outp: *mut u32) {
-    let v = with_state(api::dingbat_rollback_bios_identity);
-    // SAFETY: the caller's contract above.
-    unsafe { core::slice::from_raw_parts_mut(outp, 2) }.copy_from_slice(&v);
+    exported((), || {
+        let v = with_state(api::dingbat_rollback_bios_identity);
+        // SAFETY: the caller's contract above.
+        unsafe { core::slice::from_raw_parts_mut(outp, 2) }.copy_from_slice(&v);
+    })
 }
 
 /// # Safety
 /// `outp` is 2 writable `uint32_t`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_core_id(outp: *mut u32) {
-    let v = with_state(api::dingbat_core_id);
-    // SAFETY: the caller's contract above.
-    unsafe { core::slice::from_raw_parts_mut(outp, 2) }.copy_from_slice(&v);
+    exported((), || {
+        let v = with_state(api::dingbat_core_id);
+        // SAFETY: the caller's contract above.
+        unsafe { core::slice::from_raw_parts_mut(outp, 2) }.copy_from_slice(&v);
+    })
 }
 
 /// # Safety
 /// Each ROM path is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_link_init(rom0: *const c_char, rom1: *const c_char) -> i32 {
-    // SAFETY: the caller's contract above.
-    let (r0, r1) = unsafe { (str_in(rom0), str_in(rom1)) };
-    with_state(|st| api::dingbat_link_init(st, r0.as_deref(), r1.as_deref()))
+    exported(0, || {
+        // SAFETY: the caller's contract above.
+        let (r0, r1) = unsafe { (str_in(rom0), str_in(rom1)) };
+        with_state(|st| api::dingbat_link_init(st, r0.as_deref(), r1.as_deref()))
+    })
 }
 
 // --- The audio ring (src/dingbat_ios_audio.c's exports) ---
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_open(format: i32, freq: i32, play: i32) {
-    audio::dingbat_audio_open(format, freq, play)
+    exported_audio((), || audio::dingbat_audio_open(format, freq, play))
 }
 
 /// # Safety
 /// `data` is NULL or `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_audio_put(data: *const c_void, len: u32) {
-    if data.is_null() || len == 0 {
-        return;
-    }
-    // SAFETY: the caller's contract above; `data` is not NULL.
-    let bytes = unsafe { core::slice::from_raw_parts(data.cast::<u8>(), len as usize) };
-    audio::dingbat_audio_put(audio::Samples::Bytes(bytes))
+    exported_audio((), || {
+        if data.is_null() || len == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract above; `data` is not NULL.
+        let bytes = unsafe { core::slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+        audio::dingbat_audio_put(audio::Samples::Bytes(bytes))
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_queued() -> u32 {
-    audio::dingbat_audio_queued()
+    exported_audio(0, || audio::dingbat_audio_queued())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_clear() {
-    audio::dingbat_audio_clear()
+    exported_audio((), || audio::dingbat_audio_clear())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_wait(ms: u32) {
-    audio::dingbat_audio_wait(ms)
+    exported_audio((), || audio::dingbat_audio_wait(ms))
 }
 
 /// # Safety
 /// `dst` is NULL or `2 * max_frames` writable floats.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_audio_read(dst: *mut f32, max_frames: i32) -> i32 {
-    if dst.is_null() || max_frames <= 0 {
-        return 0;
-    }
-    // SAFETY: the caller's contract above; `dst` is not NULL.
-    let dst = unsafe { core::slice::from_raw_parts_mut(dst, 2 * max_frames as usize) };
-    audio::dingbat_audio_read(dst, max_frames)
+    exported_audio(0, || {
+        if dst.is_null() || max_frames <= 0 {
+            return 0;
+        }
+        // SAFETY: the caller's contract above; `dst` is not NULL.
+        let dst = unsafe { core::slice::from_raw_parts_mut(dst, 2 * max_frames as usize) };
+        audio::dingbat_audio_read(dst, max_frames)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_set_target(frames: i32) {
-    audio::dingbat_audio_set_target(frames)
+    exported_audio((), || audio::dingbat_audio_set_target(frames))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_set_free(on: i32) {
-    audio::dingbat_audio_set_free(on)
+    exported_audio((), || audio::dingbat_audio_set_free(on))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_underruns() -> i32 {
-    audio::dingbat_audio_underruns()
+    exported_audio(0, || audio::dingbat_audio_underruns())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_queued_frames() -> i32 {
-    audio::dingbat_audio_queued_frames()
+    exported_audio(0, || audio::dingbat_audio_queued_frames())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_sample_rate() -> i32 {
-    audio::dingbat_audio_sample_rate()
+    exported_audio(0, || audio::dingbat_audio_sample_rate())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_set_stretch(on: i32) {
-    audio::dingbat_audio_set_stretch(on)
+    exported_audio((), || audio::dingbat_audio_set_stretch(on))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_set_mode(mode: i32) {
-    audio::dingbat_audio_set_mode(mode)
+    exported_audio((), || audio::dingbat_audio_set_mode(mode))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_get_mode() -> i32 {
-    audio::dingbat_audio_get_mode()
+    exported_audio(0, || audio::dingbat_audio_get_mode())
 }
 
 /// # Safety
 /// `dst` is NULL or `2 * max_frames` writable floats.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dingbat_audio_capture_take(dst: *mut f32, max_frames: i32) -> i32 {
-    let dst = if dst.is_null() || max_frames <= 0 {
-        None
-    } else {
-        // SAFETY: the caller's contract above; `dst` is not NULL.
-        Some(unsafe { core::slice::from_raw_parts_mut(dst, 2 * max_frames as usize) })
-    };
-    audio::dingbat_audio_capture_take(dst, max_frames)
+    exported_audio(0, || {
+        let dst = if dst.is_null() || max_frames <= 0 {
+            None
+        } else {
+            // SAFETY: the caller's contract above; `dst` is not NULL.
+            Some(unsafe { core::slice::from_raw_parts_mut(dst, 2 * max_frames as usize) })
+        };
+        audio::dingbat_audio_capture_take(dst, max_frames)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_captured_frames() -> i32 {
-    audio::dingbat_audio_captured_frames()
+    exported_audio(0, || audio::dingbat_audio_captured_frames())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_capture_clear() {
-    audio::dingbat_audio_capture_clear()
+    exported_audio((), || audio::dingbat_audio_capture_clear())
 }

@@ -801,6 +801,8 @@ proc dingbat_reset(): cint {.exportc, cdecl.} =
   if stateKind == ekNone or romPath.len == 0 or core_shared(): return -1
   if stateKind == ekNDS:
     nds_reboot()
+    # The rebuilt core is sound: Restart on the fault sheet lands here.
+    coreFault = ""
     clip_reset()
     present_live()
     return 0

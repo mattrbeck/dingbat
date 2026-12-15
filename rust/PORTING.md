@@ -113,6 +113,12 @@ shift count to the operand width, as Rust does. So:
 - `raise newException(...)`/`raise state_error(...)`: the proc returns
   `Result<T, E>` (`StateError` for state code) and callers use `?`.
   `try/except` -> `match` on the `Result`.
+- A Defect (an index or range check) is a panic, and the release profiles
+  abort on one where Nim's `except Exception` would catch it. The iOS
+  library is the exception: built `panic = "unwind"`, its exports catch a
+  panic and fault the core as Nim does (`crates/dingbat-ios/src/api.rs`,
+  "PORT: faults"). The desktop and the CLI still abort; the web page
+  handles a dead core itself.
 - `echo`/`stderr.writeLine` diagnostics in the core -> `echo!` (nim.rs: stderr,
   never panics, as Nim's `echo` never raises); `eprintln!` in tools and tests.
 
@@ -255,6 +261,7 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
     python3 rust/tools/ci_changes.py origin/main HEAD   # jobs + hints
     rust/tools/ci.sh build      # tests job
     rust/tools/ci.sh core
+    rust/tools/ci.sh ios
     rust/tools/ci.sh unit       # --extra: the twins test.yml does not run
     rust/tools/ci.sh link
     rust/tools/ci.sh signaling
@@ -266,8 +273,9 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
 - **changes** decides which of the jobs a push needs and warns for each
   Nim file changed without its Rust twin. A hint only: parity is the check.
 - **tests**: one core build per feature set (main, `cpu_testbus`,
-  `gb_dot_counter`, the unit-test build, the wasm type-check), the Rust
-  twins of test.yml's test steps, and the ROM suites on the Rust runner and
+  `gb_dot_counter`, the unit-test build, the iOS API's test build, which
+  unwinds, the wasm type-check), the iOS API's panic test, the Rust twins
+  of test.yml's test steps, and the ROM suites on the Rust runner and
   harness. Every `tests/results*.md` must come out as committed (bar the
   `*Generated:` line). A test step added to test.yml needs its twin in
   ci.sh's `UNIT_TESTS`; `unit` warns when one is missing.

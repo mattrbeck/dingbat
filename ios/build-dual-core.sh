@@ -17,11 +17,14 @@
 # stub on the other side that returns 0, or what STUB_RETURNS says.
 #
 # `mac` is the same library for this Mac, for ios/dual/check.sh (the Nim
-# side with -d:ios, so its cores feed the app's audio ring as on a phone).
+# side with -d:ios, so its cores feed the app's audio ring as on a phone;
+# the Rust side unwinding on a panic, as build-ios-core.sh builds it).
 # Env: OUT=<dir> (default ios/lib-dual), WORK=<scratch dir>, SKIP_BUILD=1
 # (assemble from the libraries already built), NIM_LIB / RUST_LIB (use these
 # two libraries instead of building; one slice only), PGO=<file.profdata>
-# (the Rust side laid out by a profile: rust/tools/ios-pgo.sh records one).
+# (the Rust side laid out by a profile: rust/tools/ios-pgo.sh records one),
+# NIM_PGO=<file.profdata> (the Nim side: ios/pgo/record.sh). Each profile
+# fits its own core only.
 set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -112,7 +115,7 @@ slice() {
     sim)
       sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
       if [ -z "${SKIP_BUILD:-}${NIM_LIB:-}" ]; then
-        sh "$REPO/ios/build-core.sh" sim
+        PGO="${NIM_PGO:-}" sh "$REPO/ios/build-core.sh" sim
         sh "$REPO/rust/tools/build-ios-core.sh" sim
       fi
       assemble "${NIM_LIB:-$REPO/ios/lib/iphonesimulator/libdingbat.a}" \
@@ -122,7 +125,7 @@ slice() {
     device)
       sdk=$(xcrun --sdk iphoneos --show-sdk-version)
       if [ -z "${SKIP_BUILD:-}${NIM_LIB:-}" ]; then
-        sh "$REPO/ios/build-core.sh" device
+        PGO="${NIM_PGO:-}" sh "$REPO/ios/build-core.sh" device
         sh "$REPO/rust/tools/build-ios-core.sh" device
       fi
       assemble "${NIM_LIB:-$REPO/ios/lib/iphoneos/libdingbat.a}" \
@@ -140,8 +143,8 @@ slice() {
         nim c --app:staticlib --noMain -d:release -d:noSignalHandler --mm:arc --threads:off \
           -d:ios --hints:off --warnings:off ${NIMFLAGS:-} --path:"$REPO/src" \
           --nimcache:"$WORK/mac-nimcache" -o:"$nimlib" "$REPO/src/dingbat_ios.nim"
-        (cd "$REPO/rust" && cargo rustc --offline --release -j "${JOBS:-2}" -p dingbat-ios --lib \
-          --crate-type staticlib)
+        (cd "$REPO/rust" && CARGO_PROFILE_RELEASE_PANIC=unwind cargo rustc --offline --release \
+          -j "${JOBS:-2}" -p dingbat-ios --lib --crate-type staticlib)
       fi
       assemble "$nimlib" "$rustlib" macosx "arm64-apple-macos$macmin" \
         -platform_version macos "$macmin" "$sdk"
