@@ -197,7 +197,7 @@ first real reads at `d+n+1, d+n+3, d+n+5`:
 | 4 (`B0`) | 88, 90, 92 | every band satisfied |
 | 2 (`B`) | 86, 88, 90 | the `0` read lands before the dot-89 write |
 
-`M3_THROWAWAY_DOTS = 4`, derived at `tick_bg_fetcher`; `-d:M3_THROWAWAY_DOTS=6`
+`M3_THROWAWAY_DOTS = 4`, derived at `tick_bg_fetcher`; `M3_THROWAWAY_DOTS=6`
 is the control build. This is the only red-capable DMG row with no photograph;
 the suite's SCY paragraph above is the mechanism statement.
 
@@ -349,23 +349,19 @@ count). The `_cgb_c` and `_cgb_d` references are identical for both ROMs.
 
 ```sh
 export DINGBAT_ROM_CACHE=/tmp/dingbat-test-roms
-nimble test_build
-python3 tools/gbppu/mbscore.py ./dingbat_test dmg      # per-row %
+(cd rust && cargo build --release -p dingbat-tests --bin dingbat_test)
+python3 tools/gbppu/mbscore.py rust/target/release/dingbat_test dmg   # per-row %
 python3 tools/gbppu/mbshift.py m3_scy_change           # per-line shift
 tools/gbppu/mbrevcheck.sh                              # _cgb_c vs _cgb_d
 
-# write dots and the fetcher's three reads, per line
-nim c -d:test_harness -d:release -d:gb_px_trace -d:gb_m3_trace -d:GB_TRACE_LY=-1 \
-  --path:src -o:/tmp/dt_px tests/dingbat_test.nim
-
 # control builds
-nim c ... -d:BG_EN_AT_MIX=0 -d:MIXER_PALETTE_OR=0 -d:OBJ_BG_RUN=0 \
-          -d:M3_THROWAWAY_DOTS=6 -d:CGB_MAP_LATENCY=0 -d:MIXER_TAIL_DOTS=0
+rust/tools/variant.sh BG_EN_AT_MIX=0 MIXER_PALETTE_OR=0 OBJ_BG_RUN=0 \
+  M3_THROWAWAY_DOTS=6 CGB_MAP_LATENCY=0 MIXER_TAIL_DOTS=0 dingbat_test
 ```
 
-The `m3_scy_change` decode reads the `FTILE`/`FDATA`/`SCY` trace lines into
-per-tile triples and searches `(map row, row at 0, row at 1)` against the
-reference's eight pixels; it relies on the four ROM properties listed above,
+The `m3_scy_change` decode (per-tile triples searched as `(map row, row at 0,
+row at 1)` against the reference's eight pixels) read a per-dot fetcher trace
+the core no longer has; it relied on the four ROM properties listed above,
 three of which are true only of that ROM.
 
 Sources: `git clone https://github.com/mattcurrie/mealybug-tearoom-tests && git checkout 70e88fb`.

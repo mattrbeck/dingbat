@@ -30,7 +30,7 @@
 @  - the six stores with the master off reach nothing: w = 1 reads as w = 0.
 @  - NOT as dingbat had it: the second refill comes right behind the first
 @    when the second overflow falls in the first burst's last words. Rules,
-@    gba/apu/dma_channels.nim: FIFO_LEVEL_AT_OVERFLOW (an overflow inside a
+@    gba/apu/dma_channels.rs: FIFO_LEVEL_AT_OVERFLOW (an overflow inside a
 @    burst counts only the words written by its cycle), FIFO_DROP_BUSY (a
 @    request inside the channel's own burst is lost), FIFO_HANDBACK_CHAIN (one
 @    on its last cycle takes the next burst's first read there, the rest at

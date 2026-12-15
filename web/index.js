@@ -9738,14 +9738,14 @@ const captureStateBytes = () => {
   return new Uint8Array(Module.memory.buffer, ptr, len).slice();
 };
 
-// Sniff the header magic (STATE_MAGIC in src/dingbat/common/serialize.nim)
+// Sniff the header magic (STATE_MAGIC in rust/crates/dingbat-core/src/common/serialize.rs)
 // to tell "not a save state" from "a state the core rejected".
 const STATE_MAGIC = "DGBSTATE";
 const looksLikeStateFile = (bytes) =>
   !!bytes && bytes.length >= STATE_MAGIC.length &&
   [...STATE_MAGIC].every((c, i) => bytes[i] === c.charCodeAt(0));
 
-// Every state the core hands out is packed (pack_state in serialize.nim):
+// Every state the core hands out is packed (pack_state in serialize.rs):
 // the header as it was, flagged in byte 15, the rest deflated - a GBA state
 // is ~550 KB plain and ~55 KB packed.
 const isPackedState = (bytes) =>
@@ -9790,7 +9790,7 @@ const packStoredStates = async () => {
   return packed;
 };
 
-// Toast copy per StateRejectKind (src/dingbat/common/serialize.nim, via
+// Toast copy per StateRejectKind (rust/crates/dingbat-core/src/common/serialize.rs, via
 // wasm_state_error_kind): one sentence per cause saying what to do.
 const SRK = {
   NONE: 0, NOT_A_STATE: 1, WRONG_CORE: 2, WRONG_ROM: 3,
@@ -9853,7 +9853,7 @@ const stateRejectMessage = (bytes) => {
 
 // --- A state from a newer dingbat: update, then offer the load again ---
 // The core refuses only states from the future (it reads every older
-// revision, serialize.nim), so the cure is the newer build. Such a refusal
+// revision, serialize.rs), so the cure is the newer build. Such a refusal
 // fetches it and reloads, saying so; what was being loaded is kept under
 // UPDATE_RETRY_KEY and offered again, one tap, once the new build is up.
 const UPDATE_RETRY_KEY = "updateretry";
@@ -11587,7 +11587,7 @@ const reportScrub = document.getElementById("report-scrub");
 const reportScrubHint = document.getElementById("report-scrub-hint");
 // The rewind ring's scrubber exports, of whichever core holds the game: the
 // GB/GBA module's wasm_rewind_scrub_* or the DS core's nds_rewind_scrub_*
-// (one shape, nds/rewinding.nim). null when there is no ring to read.
+// (one shape, nds/rewinding.rs). null when there is no ring to read.
 const scrubApi = () => {
   if (ndsGameLoaded()) {
     const c = ndsCore;
@@ -12789,7 +12789,7 @@ if (playInSilentToggle) {
 // --- Video effects ---
 
 var integerScale = false;
-// LCD response: on/off over src/dingbat/common/lcd_response.nim; the core
+// LCD response: on/off over rust/crates/dingbat-core/src/common/lcd_response.rs; the core
 // resolves the panel from the running machine. Two older stored shapes
 // ("Motion blur", a panel picker) migrate in loadVideoSettings.
 var lcdResponse = false;
@@ -12998,7 +12998,7 @@ var presentSkips = 0;
 // palette's gate). Set by detectMonoPanel.
 var gbMonoPanel = false;
 
-// Decided as the core does (new_gb in src/dingbat/gb/gb.nim): colour if the
+// Decided as the core does (new_gb in rust/crates/dingbat-core/src/gb/gb.rs): colour if the
 // header's CGB flag is set (0x80 / 0xC0) or a CGB boot ROM is installed
 // (it colourises monochrome carts itself). Read here, not exported from
 // wasm, so the feature stays in the presentation layer. It must agree with
@@ -13914,7 +13914,7 @@ const loadRunaheadFromStorage = async () => {
 // for (0.91 / 0.50 / 0.24 / 0.03), and a hue shift down the ramp so
 // neighbouring shades stay apart in hue as well as brightness; held to the
 // same rules as the theme ramps (gb-palette.test.mjs). The core writes four
-// greys (DMG_COLORS in src/dingbat/gb/gb.nim), a code every picture
+// greys (DMG_COLORS in rust/crates/dingbat-core/src/gb/gb.rs), a code every picture
 // translates into these. Also the seed for a custom palette.
 const GB_DEFAULT_SHADES = ["#f7f3ff", "#c6b0ff", "#a26fcf", "#3a2463"];
 
@@ -13981,7 +13981,7 @@ const pictureShades = (mono = gbMonoPanel && !sgbActive()) => {
   });
 };
 
-// The four greys a monochrome core writes (gb.nim DMG_COLORS), as 5-bit
+// The four greys a monochrome core writes (gb.rs DMG_COLORS), as 5-bit
 // [r, g, b]: glpresent.js DMG_SHADE.
 const DMG_SHADE_555 = [[31, 31, 31], [21, 21, 21], [10, 10, 10], [0, 0, 0]];
 
@@ -14646,7 +14646,7 @@ const loadRom = async (romName, originalName, opts = {}) => {
 
 // --- File type helpers ---
 
-// The same list as src/dingbat/common/rom_exts.nim, which picks the core,
+// The same list as rust/crates/dingbat-core/src/common/rom_exts.rs, which picks the core,
 // plus .nds for the DS core while DS beta is on (applyDsBeta).
 // .cgb/.sgb are Color-only and Super Game Boy carts some ROM sets name so;
 // the core reads the mode from the header. Not .dmg: a macOS disk image.
@@ -15471,7 +15471,7 @@ const frameAdvance = () => {
 // the shade palette, as on screen, since the core's own four are greys) and its mix
 // without the MP2K HLE, the FIFO smoothing or the channel mutes. Those are
 // ways of playing, not part of the game. The HLE only shadows the game's
-// own mixer (mp2k.nim), so switching it off for a replay changes nothing
+// own mixer (mp2k.rs), so switching it off for a replay changes nothing
 // the replay emulates.
 const NATIVE_SCALE = 4;
 let nativeSmall = null;
@@ -15523,7 +15523,7 @@ const setNativeAudio = (on) => {
 
 // --- Retroactive clip capture ---
 // The wasm side keeps one state anchor per second plus a per-frame input
-// log (clip_* in dingbat_wasm.nim). clip_begin rewinds to the anchor before
+// log (clip_* in rust/crates/dingbat-em/src/lib.rs). clip_begin rewinds to the anchor before
 // the range and re-emulates to its first frame; clip_tick steps one frame of
 // it. The replay is neither shown nor heard: a progress panel covers the
 // screen (the canvas under it is hidden) while the frames and their sound
@@ -16430,7 +16430,7 @@ const RW_DBLTAP_SLOP = 28;    // px a press may travel, and the two taps may dif
 }
 
 // --- Desktop keyboard shortcuts ---
-// As the native app (src/dingbat.nim): Tab holds fast-forward, Shift+Tab
+// As the native app (rust/crates/dingbat-desktop/src/main.rs): Tab holds fast-forward, Shift+Tab
 // toggles 2x, backquote holds rewind. Registered after gameKeyHandler, which
 // consumes bound game keys with stopImmediatePropagation.
 
@@ -18928,7 +18928,7 @@ const maybeOfferOrientationTilt = () => {
 };
 
 // --- Game Boy Printer ---
-// A printer is always plugged into a solo GB core (gb/printer.nim); finished
+// A printer is always plugged into a solo GB core (gb/printer.rs); finished
 // strips arrive via the wasm outbox, go to the gallery, and are announced
 // with a toast.
 var printerPhotos = [];       // {ts, w, h, png} newest-first, capped
@@ -19188,7 +19188,7 @@ const camCartBtnUpdate = () => {
 
 // --- What the emulated viewfinder says when there is no camera ---
 // A rendered text frame goes into the 128x120 8-bit sensor buffer like a
-// webcam frame would (camera.nim's synthetic scene reads as corruption).
+// webcam frame would (camera.rs's synthetic scene reads as corruption).
 // The MAC-GBD's edge enhancement keeps large high-contrast type clean
 // through the dither; each line is auto-fitted to the full 128px width.
 // One string per notice: "/" is the line break, {label} CAM_ENABLE_LABEL;
@@ -19508,7 +19508,7 @@ const updateRumble = (timestamp) => {
 
 // --- Nintendo DS -------------------------------------------------------------
 // A .nds game runs on its own wasm core (web/nds/nds.js, built from
-// src/dingbat_nds_wasm.nim), fetched the first time a DS game starts so a
+// rust/crates/dingbat-em-nds/src/lib.rs), fetched the first time a DS game starts so a
 // GB/GBA session never pays for it. It is the loaded game like any other
 // (currentRomName "rom.nds"): the library, battery saves, pause, the home
 // screen and the WebGL presenter all serve it. What the DS core does not
@@ -20700,7 +20700,7 @@ ndsLidOpenBtn?.addEventListener("click", () => ndsSetLid(false));
 // --- Microphone. The device's microphone, asked for only when it is turned
 // on (the panel's Microphone button), goes into the core through
 // nds_push_mic in ~31 ms chunks at the audio context's rate; the core plays
-// the queue out against emulated time (io/mic.nim). Blow (held: the panel's
+// the queue out against emulated time (io/mic.rs). Blow (held: the panel's
 // button or H) pushes loud noise instead, one emulated frame's worth before
 // each frame: for a device without a microphone, or a quieter room. Neither
 // is stored: a page must not open the microphone on its own next time.

@@ -734,7 +734,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - `m3_scy_change`'s OAM table is Y = 16 + 8k, X = k, so each 8-line band is one
   object whose X sets the wait term; score per band, not per frame, or a
   constant gets fitted to a residual from another band. Method in
-  `tools/gbppu/README.md` (`-d:gb_m3_trace -d:GB_TRACE_LY=-1`, `mbscore.py`).
+  `tools/gbppu/README.md` (`mbscore.py`).
 
 ## 4. CGB register write latency
 
@@ -906,7 +906,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   one NOP late, no block time), `_tima_scx1_ds_{1..6}` (into single speed:
   TIMA 36 dots on), `hdma_transition_speedchange_hdmalen{00,01,7f}_hdma5_scx1`
   and `_hdmalen{01,7f}_hdmadst10_scx1`.
-- Two-sided: `-d:HDMA_HALT_REQ=0` (the request paid at the HALT) loses 33
+- Two-sided: `HDMA_HALT_REQ=0` (the request paid at the HALT) loses 33
   gambatte tests and gains none. The window's width is not a constant: it is
   the execute cycle, 4 dots or 2, and the double-speed tests
   `hdma_late_m3speedchange_*_ds_1` (the edge on the dot the STOP's fetch
@@ -948,7 +948,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   `hdma_vs_m0_scx2_halt`, `late_hdma_vs_{ei,ie}_scx{1,2}_{1,2}`,
   `late_hdma_vs_tima_scx{1,2}{,_halt}_{1,2}`: the block's source is the stack
   the dispatch pushes onto, and the tests read $1234 (block first) or the
-  pushed PC. `-d:HDMA_DISPATCH_FETCH=0` loses the seven tests with the edge
+  pushed PC. `HDMA_DISPATCH_FETCH=0` loses the seven tests with the edge
   on the dispatch's first dot.
 - Every dispatch has that M-cycle; only one under an armed HBlank transfer
   or a requested general-purpose burst stops at its end to ask. The block
@@ -971,7 +971,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   from a source no bus answers is the opcode after the write,
   `VDMA_BUS_RESIDUE`) and `gdma_ppu_on_pixel_transfer_conflict_relaxed_*`
   (82 tests: which bytes mode 3's fetches refuse, `VDMA_M3_PORT`, places the
-  burst to the dot). `-d:GDMA_GRANT_FETCH=0` loses 103 tests.
+  burst to the dot). `GDMA_GRANT_FETCH=0` loses 103 tests.
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### An FF55 write arming an HBlank transfer inside HBlank
@@ -1003,11 +1003,11 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   entry into HBlank for an armed transfer, and the last until the LCD is
   back on. It is an edge: a PPU already in HBlank, its block paid, moves
   nothing more; a block still owed when the write lands is paid.
-- Tests: `-d:HDMA_LCD_OFF_BLOCK=0` loses 16: gambatte
+- Tests: `HDMA_LCD_OFF_BLOCK=0` loses 16: gambatte
   `dma/hdma_disable_display_1`; DocBoy `cgb/hdma/hdma_ppu_on_turn_off_
   during_ly1_oam_scan`, nine `hdma_halt_resume_with_stat_vblank_*`, four
   `hdma_halt_resume_with_timer_interrupt_*`, `double_speed_hdma_basic_
-  transfer`. `-d:HDMA_LCD_OFF_EDGE=0` (every switch-off moves a block) loses
+  transfer`. `HDMA_LCD_OFF_EDGE=0` (every switch-off moves a block) loses
   6: `hdma_ppu_on_turn_off_during_{ly0,ly1}_hblank` and the four
   `hdma_halt_resume_with_timer_interrupt_*` tests that switch off in HBlank.
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
@@ -1101,7 +1101,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   stall, but its LCDC has bit 1 clear, so it also needs the CGB's object
   fetch with LCDC.1 clear (`obj_fetch_on`, `fifo_ppu.rs`, another entry):
   with that fetch forced on for a CGB the test passes with the release and
-  fails with `-d:OAMDMA_FROZEN_RELEASE=0`; without it the test reads mode 0
+  fails with `OAMDMA_FROZEN_RELEASE=0`; without it the test reads mode 0
   either way.
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
@@ -1284,7 +1284,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   request halt again on the return and read STAT 48 NOPs after the next
   line's wake; the members whose HALT comes first read it 30 NOPs after
   their handler), DocBoy `dmg/cpu/halt_ime1_interrupt1_ret`.
-  `-d:HALT_IME_PENDING_REDO=0` loses the four `_3a` tests, `_scx3_3b` [dmg]
+  `HALT_IME_PENDING_REDO=0` loses the four `_3a` tests, `_scx3_3b` [dmg]
   and the DocBoy test.
 - `DMG_HALT_MIN_MCYCLES`: a request rising inside a DMG's first halted
   M-cycle ends the HALT one M-cycle later. 2 exactly: 1 loses gambatte
@@ -1572,7 +1572,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   paths already test (`LYC_STOP_FOLDED`, fifo_ppu.rs: the window check's
   dot slot for the idle skip, `lazy_end` for a deferred mode 3) it is
   -0.07..+0.16%, run-to-run noise being about 0.1%.
-  `-d:LYC_STOP_FOLD=false` is the explicit compare, the same machine frame
+  `LYC_STOP_FOLD=false` is the explicit compare, the same machine frame
   for frame.
 - The grid is anchored to the dot the comparator's LY steps on
   (`STAT_LYC_LY_LEAD_DOTS = 2`, `STAT_LYC_LY_LEAD_DS = 0`, re-fitted
@@ -1967,7 +1967,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   bit goes with the new transfer, so no reply is `$0C`. A DATA during a
   running print keeps the `$06`.
 - Evidence, Pan Docs: the example's byte sequence, bit names and the 100 ms
-  timeout. `tests/gb_printer_test.nim` holds each step.
+  timeout. `rust/crates/dingbat-tests/src/bin/gb_printer_test.rs` holds each step.
 - Evidence, Game Boy Camera Gold (USA) run on dingbat as a black box (a
   scratch driver pressing through Shoot, View, Print and decoding
   `GbPrinter.log`): the game sends INIT, nine 640-byte DATA packets with a
@@ -1991,7 +1991,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   available): Hello Kitty Pocket Camera sends PRINT again, indefinitely, if
   a poll after the print reads `$00` rather than done, and a camera game
   stays on its "transferring" screen if a DATA sent while `$04` is reported
-  is answered `$0C`. `tests/gb_printer_test.nim` models both: a poller every
+  is answered `$0C`. `rust/crates/dingbat-tests/src/bin/gb_printer_test.rs` models both: a poller every
   10 frames reads `$06`, then `$04` for as long as it keeps asking (ten
   seconds of silence included) until INIT; DATA after done replies `$04`,
   `$08`, `$08`. With `PRN_DONE_HOLD=false` the slow-poller checks fail.
@@ -2018,7 +2018,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   70224 - 65664 / 2 (82 lines). Push above it, wait below it, and no
   interval is further than 65664 / 2 = 32832 dots (72 lines) from a frame
   period; any other threshold has a worse worst case on one side.
-- Evidence: `tests/gb_lcd_on_pacing_test.nim` (`nimble test_gblcdonpacing`)
+- Evidence: `rust/crates/dingbat-tests/src/bin/gb_lcd_on_pacing_test.rs`
   switches the LCD off at vblank and on again after 0 to 2 frames in steps
   of 1/64 frame, DMG and CGB, and measures every `step_frame` in dots. At
   37392: longest interval +32656, shortest -32248, all checks pass (37300
@@ -2026,7 +2026,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   -33008, fails. 36000: -34100. 30000: -39892. 20000: -49720. 39000: longest
   +33748, fails. 45000: +40300. 60000: +55284. 0 (never push): +65416, a
   step of nearly two frames.
-- `tests/savestate_compat_test.nim` reaches the LCD-on frame state (LY 0,
+- `rust/crates/dingbat-tests/src/bin/savestate_compat_test.rs` reaches the LCD-on frame state (LY 0,
   mode 2 at a frame boundary) only when the constant is non-zero, and checks
   it loads and replays.
 - Clean-room: derived from Pan Docs' LCDC description and dingbat's own
@@ -2093,9 +2093,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ## 10. Instruments
 
-The trace builds (`-d:gb_m3_trace`, `gb_win_trace`, `gb_stat_read_trace`, …),
-`DINGBAT_GAM_DUMP`, the readers (`objtab.py`, `famflip.py`, `windot.py`) and
-the sweep scripts are catalogued in
+`DINGBAT_GAM_DUMP`, the readers (`famflip.py`, `mbscore.py`) and the sweep
+scripts are catalogued in
 [`tools/gbppu/README.md`](../../tools/gbppu/README.md); runner hazards (shared
 `TMPDIR`, one binary pair per world) in [`tests/README.md`](../../tests/README.md),
 "Exit code, baselines, hazards"; the retired-instruction A/B rules in

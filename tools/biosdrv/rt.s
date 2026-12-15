@@ -1,7 +1,7 @@
 @ BIOS sound-driver probe runtime: IRQ handler and SWI wrappers.
 @
 @ Every wrapper brackets its SWI (or BIOS function call) with a byte store
-@ to 0x04000FF0, which tests/biosdrv_probe.nim turns into a snapshot with a
+@ to 0x04000FF0, which rust/crates/dingbat-tests/src/bin/biosdrv_probe.rs turns into a snapshot with a
 @ cycle stamp: marker 0xF0 just before, 0xF1 just after. The registers the
 @ call returns are stored to bd_regs (r0-r3, r12, sp, lr, cpsr) before the
 @ second marker so the snapshot carries them.

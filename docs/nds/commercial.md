@@ -27,9 +27,7 @@ Tools added this round (all on the branch):
   game's own frame counter and RNG word can be followed in both runs.
   `ndsref --sram-out` writes the core's save memory; `ndsrun --ram-poke
   A=V@F` writes a RAM word before frame F.
-- Debug builds (`-d:ndsdebug`) print, with `--pcs`, the master cycles the
-  ARM9 spent held by the geometry FIFO and by DMA each frame; `--watch`
-  shows r0, lr and the frame.
+- `ndsrun --watch` shows r0, lr and the frame.
 
 Scratch scripts (`/Users/matt/.claude/jobs/b618fe8e/tmp/fleet/commercial/`):
 `run1.sh` / `ref1.sh` (one game, ours / the reference, fresh empty save,

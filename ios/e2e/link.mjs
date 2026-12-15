@@ -10,7 +10,7 @@
 //
 //   rust/tools/build-ios-core.sh sim && ios/build-webrtc.sh sim && (cd ios && xcodegen generate)
 //   xcodebuild ... -sdk iphonesimulator -derivedDataPath <dd> build   # Debug
-//   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.wasm
+//   rust/web-em/build.sh                       # web/em.wasm
 //   node ios/e2e/link.mjs <path to Dingbat.app> [simulator udid]
 //
 // Cases: the same GBA game on both sides (no transfer); the same GB game;

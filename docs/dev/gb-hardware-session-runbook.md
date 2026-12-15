@@ -32,7 +32,7 @@ renders raw hex and bakes no expectation.
 ## What each outcome decides
 
 - **(a)** both idiom columns flip together → delete `STAT_M0_FIELD_TAIL` +
-  `STAT_M0_TAIL_MAX_MC` (gb.nim), reopening ~60 rows; `LD A,(C)` one step
+  `STAT_M0_TAIL_MAX_MC` (gb.rs), reopening ~60 rows; `LD A,(C)` one step
   later → the rule stands. Run on DMG/MGB.
 - **(b)** the extension window's position (dingbat CGB dot 91) and whether a
   DMG has one (the gambatte ROMs bracket a DMG window at 11–14 dots; dingbat

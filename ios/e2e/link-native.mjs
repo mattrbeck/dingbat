@@ -1,14 +1,14 @@
 // Online link between the iOS app and the desktop's online link: the app in
 // a headless iOS simulator and the desktop's headless player
-// (tests/online_peer.nim, the same src/dingbat/frontend/online_link.nim the
+// (online_peer, the same rust/crates/dingbat-desktop/src/online_link.rs the
 // desktop app runs) pair through a local signaling server and link over
 // WebRTC. Both play buttons that change (the app -link-press, the player
 // random ones), stop at the same frame, and must then hold byte-identical
 // states for both players' cores. Both run muted.
 //
 //   (build the app as in ios/e2e/link.mjs)
-//   nim c -d:release -d:test_harness --path:src -o:online_peer tests/online_peer.nim
-//   ONLINE_PEER_BIN=online_peer node ios/e2e/link-native.mjs <Dingbat.app> [simulator udid]
+//   (cd rust && cargo build --release -p dingbat-desktop --no-default-features --features test_harness,online --bin online_peer)
+//   ONLINE_PEER_BIN=rust/target/release/online_peer node ios/e2e/link-native.mjs <Dingbat.app> [simulator udid]
 //
 // Cases: the same GBA game, the app hosting and the desktop hosting; the
 // same GB game; two different GBA games (each side sends the other its ROM).

@@ -3,7 +3,7 @@
 ;
 ; docs/dev/hwprobe-questions.md row 17: strikethrough's LY-68 frame draws OAM
 ; entry 39 although an OAM DMA covers that line's mode 2, and dingbat's
-; OAM_SCAN_DMA_LOCK / CGB_HALT_PPU_LEAD (fifo_ppu.nim) each break it.
+; OAM_SCAN_DMA_LOCK / CGB_HALT_PPU_LEAD (fifo_ppu.rs) each break it.
 ;
 ; Two solid black 8x16 objects, lines 64..79: entry 0 at x = 40, entry 39
 ; at x = 80. Every other entry is zero. The DMA copies $C000, which holds

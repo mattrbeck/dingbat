@@ -1,7 +1,7 @@
 // --- Nintendo DS helpers for the main app (web/index.js) ---
 // Pure functions only (no DOM, no wasm), so web/tests can pin them: file
 // detection, the two-screen layout, stylus mapping and the button map. The
-// DS core itself (web/nds/nds.js, src/dingbat_nds_wasm.nim) loads lazily
+// DS core itself (web/nds/nds.js, rust/crates/dingbat-em-nds/src/lib.rs) loads lazily
 // when a DS game starts.
 
 const NdsUtil = (() => {
@@ -9,11 +9,11 @@ const NdsUtil = (() => {
   // The core's video frame rate: 33513982 Hz / (2130 * 263) cycles a frame
   // (src/dingbat/nds/timing), the same 59.8261 Hz the dev page paces by.
   const FPS = 59.8261;
-  // io/spu.nim SAMPLE_RATE: the ARM7 bus clock / 1024.
+  // io/spu.rs SAMPLE_RATE: the ARM7 bus clock / 1024.
   const AUDIO_RATE = 33513982 / 1024;
 
   // Button ids as the core numbers them (NdsButton in
-  // src/dingbat/nds/io/input.nim: KEYINPUT bits 0-9, then EXTKEYIN X/Y).
+  // rust/crates/dingbat-core/src/nds/io/input.rs: KEYINPUT bits 0-9, then EXTKEYIN X/Y).
   const BTN = { A: 0, B: 1, SELECT: 2, START: 3, RIGHT: 4, LEFT: 5, UP: 6,
                 DOWN: 7, R: 8, L: 9, X: 10, Y: 11 };
   // The app's input ids (web/index.js INPUT_NAMES: Up Down Left Right A B
@@ -307,7 +307,7 @@ const NdsUtil = (() => {
   // --- Firmware user settings (GBATEK "DS Firmware User Settings"): two
   // 100h copies at [header 020h] * 8 (3FE00h on a DS), the current one the
   // CRC-valid copy whose update counter (070h, 0..7Fh) is one more than the
-  // other's. The rules are io/spi.nim's (user_settings_offset,
+  // other's. The rules are io/spi.rs's (user_settings_offset,
   // user_settings), which decides what the game sees.
   const FW_LANGS = ["Japanese", "English", "French", "German", "Italian", "Spanish"];
   const fwRd16 = (img, o) => img[o] | (img[o + 1] << 8);
@@ -342,7 +342,7 @@ const NdsUtil = (() => {
   // in step when they are there and their own CRC (0FEh) holds.
   const fwWithUser = (img, fields) => {
     // A 128 KB part's settings sit past its end: the core pads the image to
-    // 256 KB (io/spi.nim new_spi), and so does this.
+    // 256 KB (io/spi.rs new_spi), and so does this.
     if (fwUserOffset(img) + 0x200 > img.length) {
       const big = new Uint8Array(0x40000);
       big.set(img);
@@ -379,7 +379,7 @@ const NdsUtil = (() => {
     return out;
   };
   // What a game or the firmware's menu writes: the three Wi-Fi connection
-  // slots (the 300h below the user settings; boot.nim synth_firmware lays
+  // slots (the 300h below the user settings; boot.rs synth_firmware lays
   // them out there) and the two user-settings copies.
   const fwUserArea = (img) => {
     const u = fwUserOffset(img);

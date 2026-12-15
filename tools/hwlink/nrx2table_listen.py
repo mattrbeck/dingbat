@@ -37,7 +37,7 @@ NOTE, WRITE = 0.60, 0.15                 # note spacing, write offset (s)
 
 def predict(before, old, new, writes, p0_updating):
     """The volume after `writes` NRx2 writes of `new` over a playing note that
-    was triggered with `old` and is at `before` (common/psg_channels.nim
+    was triggered with `old` and is at `before` (common/psg_channels.rs
     write_nrx2). `p0_updating`: whether a period-0 envelope counts as still
     updating (the CGB: yes, a fresh trigger)."""
     vol, period, add = before, old & 7, bool(old & 8)

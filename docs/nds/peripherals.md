@@ -4,8 +4,8 @@ The ARM7's small devices: the RTC and its interrupt wire (RCNT), the SPI
 bus with its three devices (power manager, firmware flash, touchscreen
 controller with the microphone on its AUX input), HALTCNT sleep and the
 hinge. Code: `rust/crates/dingbat-core/src/nds/io/{rtc,spi,mic,input}.rs`,
-sleep in `nds.rs`, RCNT/HALTCNT in `bus7.rs`. Tests: `tests/nds_periph_test.nim`
-(`nimble test_ndsperiph`) and our ROM `tests/nds/src/periph_suite`
+sleep in `nds.rs`, RCNT/HALTCNT in `bus7.rs`. Tests: `rust/crates/dingbat-tests/src/bin/nds_periph_test.rs`
+and our ROM `tests/nds/src/periph_suite`
 (`tests/nds/tools/build_periph.sh`). Black-box reference runs:
 docs/dev/oracles.md, "NDS core", peripheral rows.
 

@@ -57,7 +57,7 @@ passes the same mGBA suite rows as the official BIOS except where noted in
   start counts that vblank.
 * **The BIOS-resident MP2K sound driver** (`hle_sound.rs`) is modelled
   from the real BIOS's observed behaviour (probe ROMs and harness in
-  `tools/biosdrv`, `tests/biosdrv_probe.nim`): SoundDriverInit, Mode, VSync,
+  `tools/biosdrv`, `rust/crates/dingbat-tests/src/bin/biosdrv_probe.rs`): SoundDriverInit, Mode, VSync,
   VSyncOff, VSyncOn, ChannelClear, SoundDriverMain's PCM mixer and every
   SoundGetJumpList function (the score commands, TrackStop with
   its CgbOscOff calls, FadeOutBody, TrkVolPitSet, SampleFreqSet,

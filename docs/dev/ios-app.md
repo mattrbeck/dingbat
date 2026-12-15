@@ -6,11 +6,7 @@ the same screens, labels, settings and defaults, so a player moving between
 dingbat.gg and the app finds the same thing. This page says what the app
 has, where it differs from the web, and what it leaves off.
 
-The C API (`ios/include/dingbat.h`) was written in Nim
-(`src/dingbat_ios.nim`) and ported line for line, so the Nim names this
-page gives are the Rust's too. The app runs the Rust core alone: TestFlight
-build 10 held both cores with Nim the default, build 11 both with Rust the
-default (Settings › General › Advanced › Core), build 12 on Rust only.
+The C API is `ios/include/dingbat.h`, implemented by `rust/crates/dingbat-ios`.
 Bug reports and the diagnostics line name the core (`rust`), so a report
 from 10 or 11 says which one it came from.
 
@@ -28,11 +24,8 @@ The project links `ios/lib-rust/<platform>/libdingbat.a` by path and
 `libwebrtcdc.a` from `ios/lib/<platform>`; no build setting picks a core.
 The presenter's Metal shader is compiled at launch (`PresentShader.swift`),
 so the build needs no Metal toolchain. The C API is tested on the desktop
-by `rust/tools/ci.sh ios` (the Rust core: a panic faults the game) and by
-`tests/ios_api_test.nim` on the Nim core (`nimble test_iosapi`, in CI on
-Linux); `ios/dual/check.sh` and `ios/dual/link_check.sh` run both cores
-through it on a Mac and compare them (rust/PORTING.md, "Checking a core
-against Nim").
+by `rust/tools/ci.sh ios` (a panic faults the game) and by `ios_api_test`
+(`rust/tools/ci.sh unit`, on Linux, macOS).
 
 Release (a profile-guided device library, then the archive; bump
 `CURRENT_PROJECT_VERSION` in `ios/project.yml` first):
@@ -243,7 +236,7 @@ the same C API as the GB/GBA cores, mirroring the web's DS front end
 | Power | `dingbat_nds_powered_off`; `dingbat_reset` reboots in place (same ROM and BIOS, the flash kept) and switches it back on, as the web's Restart. |
 | Not on the DS | Clips, run-ahead (a plain frame), cheats, link (refused before anything is touched), SGB, tilt, camera, printer, rumble, MP2K: no-ops, zeros or refusals that never reach the last GB/GBA game. |
 
-Tests: `tests/ios_api_test.nim` drives all of it on the homebrew DS test
+Tests: `rust/crates/dingbat-tests/src/bin/ios_api_test.rs` drives all of it on the homebrew DS test
 ROMs (`~/.cache/dingbat-nds/roms`, skipped where absent, so not in CI):
 both screens, the stylus, X/Y, the lid, the battery coming back, the flash
 kept across a reset and a reload and kept apart on another firmware,
@@ -378,7 +371,7 @@ performance.
 
 Everything above was built for the simulator and the device and checked in
 headless simulator screenshots; the C API is covered by
-`tests/ios_api_test.nim`, Drive and the link by the `ios/e2e` tests
+`rust/crates/dingbat-tests/src/bin/ios_api_test.rs`, Drive and the link by the `ios/e2e` tests
 against the web build. Taps could not be driven there, so these need a
 pass on a real iPhone and iPad: touch routing, every sheet's buttons,
 import/export through the share sheet and Files, the rewind scrubber's

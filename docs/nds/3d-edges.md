@@ -22,7 +22,7 @@ post passes), `gpu3d/geometry.rs` (1-dot culling, clipping).
   gaps the hardware leaves in shallow lines). Where the captures and the
   reference cores disagree, the captures decide.
 - **Probe ROMs** (`tests/nds/src/3d_probe_*`, built by
-  `tests/nds/tools/build_3d.sh`, hashed in `tests/nds_3d_test.nim`) run
+  `tests/nds/tools/build_3d.sh`, hashed in `rust/crates/dingbat-tests/src/bin/nds_3d_test.rs`) run
   through `tools/ndsref` (the two reference cores, docs/dev/oracles.md) and compared at
   18-bit colour with our 3D buffer. New this round: `_aa3` / `_aa3_edge` /
   `_aa3_em` (what an AA edge mixes with), `_aa4` (long shallow x-major

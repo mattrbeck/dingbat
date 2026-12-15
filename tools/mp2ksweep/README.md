@@ -118,7 +118,7 @@ differences under about 1.3 % are code layout, not the change
 
 ## Experiments
 
-`experiments/rate-lock.patch` (`git apply`) plays each voice at the rate its
+`experiments/rate-lock.patch` (a patch to the Nim core: `git apply` on c9e2911a; the Rust core has the same names in `gba/mp2k.rs`) plays each voice at the rate its
 engine sample position has averaged since the note began, once 16 passes
 are in. It fixes Disney Sports American Football (0.915 → 0.974) and Don-chan
 Puzzle (0.970 → 0.991). It breaks Bass Tsuri Shiyouze (0.993 → 0.961) and

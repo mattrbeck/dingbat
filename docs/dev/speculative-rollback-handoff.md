@@ -1,6 +1,6 @@
 # Speculative rollback over the network link
 
-`src/dingbat/gba/netcore.nim`. Off by default; `netlink_set_speculative` /
+`rust/crates/dingbat-core/src/gba/netcore.rs`. Off by default; `netlink_set_speculative` /
 `?speculative=1` on the web. Bench: `tests/roms/speclinkbench.gba` with
 `--mode=speclinkbench` (in CI); correctness gate `--mode=speclink`.
 

@@ -33,7 +33,7 @@ void main() {
 }`;
 
   // Upscale filters: the hq4x- and xBR-style branches follow the public
-  // algorithm descriptions. Mirrors src/dingbat.nim FRAG_SRC.
+  // algorithm descriptions. Mirrors rust/crates/dingbat-desktop/src/present_shader.rs.
   const FRAG = `#version 300 es
 precision highp float;
 precision highp int;
@@ -72,14 +72,14 @@ uniform bool u_sgb_border;
 uniform vec3 u_sgb_backdrop;    // SGB colour 0, shown where nothing else is
 // --- Game Boy shade palette (monochrome DMG titles only) ---
 // A DMG game's framebuffer holds ONLY the four BGR555 greys the core writes
-// for shades 0..3 (src/dingbat/gb/gb.nim DMG_COLORS), so recolouring the
+// for shades 0..3 (rust/crates/dingbat-core/src/gb/gb.rs DMG_COLORS), so recolouring the
 // screen is an exact 4-way substitution here in the presenter — the core never
 // sees it, which is what keeps save states, rewind and netplay byte-identical.
 // Off (u_dmg_remap false) unless the caller passes a palette AND the running
 // game is monochrome; a pixel that is not on the shade ramp falls through
 // untouched, so a mis-gated colour title would still render correctly.
 //
-// The LCD response model (src/dingbat/common/lcd_response.nim) is what makes
+// The LCD response model (rust/crates/dingbat-core/src/common/lcd_response.rs) is what makes
 // this more than a four-way substitution: a settling pixel sits BETWEEN two
 // shades for a few frames, and an exact-match table would drop those back to
 // the built-in green while everything around them wore the chosen palette.
@@ -90,7 +90,7 @@ uniform vec3 u_sgb_backdrop;    // SGB colour 0, shown where nothing else is
 uniform bool u_dmg_remap;
 uniform vec3 u_dmg_pal[4];      // sRGB 0..1, shade 0 (lightest) -> 3
 
-// The four greys a monochrome core writes (gb.nim DMG_COLORS), as 5-bit
+// The four greys a monochrome core writes (gb.rs DMG_COLORS), as 5-bit
 // channels. Green is strictly decreasing across them, so it is the key that
 // says where between two shades a settling pixel currently is.
 const vec3 DMG_SHADE[4] = vec3[4](vec3(31.0, 31.0, 31.0),   // 0x7FFF

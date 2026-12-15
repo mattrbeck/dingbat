@@ -1,5 +1,5 @@
-// A browser and the desktop app's online link (src/dingbat/frontend/
-// online_link.nim, through its headless player tests/online_peer.nim) link
+// A browser and the desktop app's online link (rust/crates/dingbat-desktop/
+// src/online_link.rs, through its headless player online_peer) link
 // online: each side runs both players' cores, the wasm core in the page and
 // the native one in the peer, so both pages of state must come out
 // byte-identical at the same frame, whichever side hosts. A Game Boy pair
@@ -10,8 +10,8 @@
 //
 //   ONLINE_PEER_BIN=path node --test e2e/link-native.e2e.mjs   # from web/
 //
-// Build the peer with
-//   nim c -d:release -d:test_harness --path:src -o:online_peer tests/online_peer.nim
+// Build the peer with (deps/webrtc first: .github/scripts/build-webrtc.sh)
+//   (cd rust && cargo build --release -p dingbat-desktop --no-default-features --features test_harness,online --bin online_peer)
 // Chromium with mDNS off, as link-pairing.e2e.mjs, for the same reason.
 
 import { test, after } from "node:test";
@@ -27,7 +27,7 @@ import { synctestRom, SYNCTEST_NAME } from "./synctest-rom.mjs";
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
 const PEER = process.env.ONLINE_PEER_BIN;
 const skip = !builtWeb() ? "web/em.wasm not built"
-  : !PEER ? "ONLINE_PEER_BIN not set (tests/online_peer.nim)" : false;
+  : !PEER ? "ONLINE_PEER_BIN not set (online_peer, rust/crates/dingbat-desktop)" : false;
 const SIGNAL_PORT = 8796;
 const ROMS = join(WEB, "../tests/roms");
 const STOP = 600;

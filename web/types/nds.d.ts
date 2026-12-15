@@ -1,5 +1,5 @@
 // Hand-written: the DS core's module (web/nds/nds.js, built MODULARIZE'd
-// from src/dingbat_nds_wasm.nim; its exports are listed in
+// from rust/crates/dingbat-em-nds/src/lib.rs; its exports are listed in
 // src/dingbat_nds_wasm.nims). Not generated like em.d.ts: keep it in step
 // with those two files by hand.
 
@@ -60,7 +60,7 @@ interface NdsCoreModule {
   _nds_set_button(id: number, pressed: number): void;
   _nds_set_touch(x: number, y: number, down: number): void;
   // The hinge (1 closed, 0 open) and the microphone: `n` mono int16 samples
-  // at `ptr`, `rate` Hz, queued behind what is queued (io/mic.nim). Optional:
+  // at `ptr`, `rate` Hz, queued behind what is queued (io/mic.rs). Optional:
   // the page still runs a build without them (no lid, no microphone).
   _nds_set_lid?: (closed: number) => void;
   _nds_push_mic?: (ptr: number, n: number, rate: number) => void;
@@ -76,7 +76,7 @@ interface NdsCoreModule {
   // DS down; nds_reboot switches it on again. Optional, like the firmware
   // calls below: index.js "Nintendo DS" runs on a build without them.
   _nds_powered_off?: () => number;
-  // The firmware flash (io/spi.nim): its length, where it is, whether the
+  // The firmware flash (io/spi.rs): its length, where it is, whether the
   // program wrote it since nds_firmware_clean. nds_reboot keeps it.
   _nds_firmware_len?: () => number;
   _nds_firmware_ptr?: () => number;

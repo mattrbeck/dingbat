@@ -12,7 +12,7 @@ at a time, so a staircase that steps two SCX later is a wake two dots later.
 This is GBMicrotest's `int_hblank_{nops,halt}_scx0..7` pair, whose hardware
 expectations differ between the arms (61/62/62/62/62/63/63/63 running against
 62/62/62/63/63/63/63/64 halted), rebuilt in gambatte's output format. See
-M0_HALT_BLIND_DOTS in gb/ppu.nim.
+M0_HALT_BLIND_DOTS in gb/ppu.rs.
 """
 import sys
 import os

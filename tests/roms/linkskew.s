@@ -1,4 +1,4 @@
-@ Cross-version link-timing reproduction ROM (tests/dingbat_test.nim --mode=linktest).
+@ Cross-version link-timing reproduction ROM (rust/crates/dingbat-tests/src/bin/dingbat_test/main.rs --mode=linktest).
 @
 @ Identical to linktest.s EXCEPT the child stages its outgoing SIOMLT_SEND word
 @ LATE: only AFTER the round has started (busy bit set), as a partner game

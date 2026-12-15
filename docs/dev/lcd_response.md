@@ -1,7 +1,7 @@
 # LCD response: the panel model
 
-`rust/crates/dingbat-core/src/common/lcd_response.rs`, `tests/lcdresponse_test.nim`
-(`nimble test_lcdresponse`), `tests/roms/lcdflicker.py`.
+`rust/crates/dingbat-core/src/common/lcd_response.rs`, `rust/crates/dingbat-tests/src/bin/lcdresponse_test.rs`,
+`tests/roms/lcdflicker.py`.
 
 ## What it replaces
 
@@ -72,7 +72,7 @@ machine: GBA → `agb`, CGB game → `cgb`, DMG → `dmg`, **off under an SGB**
 GBA resolves to AGB-001 because it is the panel GBA games were signed off
 against and the one their alternate-frame effects work on — `ags` measures
 an 8/31 swing on a full-range 30 Hz alternation where `agb` gives 2/31
-(`tests/lcdresponse_test.nim`). `DINGBAT_BENCH_LCD=<off|on|dmg|cgb|agb|ags>`
+(`rust/crates/dingbat-tests/src/bin/lcdresponse_test.rs`). `DINGBAT_BENCH_LCD=<off|on|dmg|cgb|agb|ags>`
 forces a panel in `dingbat_bench`.
 
 ### Not modelled
@@ -123,7 +123,7 @@ DINGBAT_BENCH_LCD=dmg DINGBAT_BENCH_DUMP_SEQ=60:8 \
 ```
 
 Full black/white alternating every frame, displayed swing after settling
-(`tests/lcdresponse_test.nim` prints these): off 31, blend 0, `dmg` 1, `agb`
+(`rust/crates/dingbat-tests/src/bin/lcdresponse_test.rs` prints these): off 31, blend 0, `dmg` 1, `agb`
 2, `cgb` 4, `ags` 8. Link's Awakening walking (48 frames): 100 % of pixels
 static for ≥ 16 frames are bit-identical with the model on; 1.7 % of pixels
 are altered at all.

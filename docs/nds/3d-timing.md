@@ -152,10 +152,10 @@ agree with GBATEK and with dingbat. Changed here:
   `tests/nds/tools/png_text.py SHOT.png` reads their printed rows back
   from an ndsrun or ndsref shot. tm.h has the timer clock and I-cache
   switch they share.
-- `tests/nds_3d_test.nim` scene_timing (command cycles, busy bits, NORMAL
+- `rust/crates/dingbat-tests/src/bin/nds_3d_test.rs` scene_timing (command cycles, busy bits, NORMAL
   by lights, mode-2 extra, swap + 392, the stall on a full FIFO,
   `wake_at`) and scene_budget (RDLINES / DISP3DCNT.12 for 1, 16, 64
-  full-screen quads); `tests/nds_2d_test.nim` the FIFO fed per request,
+  full-screen quads); `rust/crates/dingbat-tests/src/bin/nds_2d_test.rs` the FIFO fed per request,
   the exact frame's worth, the dry FIFO, overflow, and the capture busy bit
   to line 192.
 - Every 3d_* ROM hash is unchanged; SoulSilver frames 3000/5000/8000

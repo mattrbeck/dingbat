@@ -10,7 +10,7 @@ keep it current when one of these paths changes.
 |---|---|---|
 | The player | a ROM, a zip, a save, a save state, a cheat | every core; the web library (IndexedDB), iOS's Documents, the desktop's files |
 | Google Drive | the same, plus the library file (names, recents, renames) and a save-webhook address | the same, on every device signed in |
-| A link friend (online) | HELLO, inputs, presses, sync and re-sync messages, a save state, a whole ROM | the rollback session (`web/netplay.js`, `ios/.../NetLink.swift`, `src/dingbat/frontend/online_link.nim`) and both cores |
+| A link friend (online) | HELLO, inputs, presses, sync and re-sync messages, a save state, a whole ROM | the rollback session (`web/netplay.js`, `ios/.../NetLink.swift`, `rust/crates/dingbat-desktop/src/online_link.rs`) and both cores |
 | The signaling server | pairing messages, SDP | the same sessions, before WebRTC is up |
 
 A link friend is the one that matters most: anyone who types the same room code is one,
@@ -18,18 +18,16 @@ and nothing they send waits for the player to choose a file.
 
 ## Where a bug would hurt
 
-- **Web**: the core is the Rust one by default, where an out-of-bounds access is a panic
-  that stops the game. The Nim one behind the switch is wasm built with `-d:danger` (no
-  bounds or range checks), where it stays inside wasm's linear memory: it can corrupt the
+- **Web**: the Rust core in wasm, where an out-of-bounds access is a panic that stops
+  the game, and whatever goes wrong stays inside wasm's linear memory: it can corrupt the
   emulator, not escape the tab. What reaches the page's JavaScript (names, pictures, text) is the real
   risk there.
 - **iOS**: native, the Rust core (`dingbat-core` is `#![forbid(unsafe_code)]`). A bad
   index is a panic, caught at the C API and shown as a fault; `unsafe` is only in the C API
   crate and the compression one. A Swift read past a `Data`'s end ends the app.
-- **Desktop**: native, the Nim core built `-d:release` with Nim's checks on, except the hot
-  loops that turn them off (`{.push boundChecks: off, ...}`, in five files) and
-  `UncheckedArray`/`ptr` casts. A bug in one of those is memory corruption in a native
-  process.
+- **Desktop**: native, the Rust core; a panic closes the game with a notice (profile
+  `desktop` unwinds). `unsafe` is only in the app's `src/sys/` (SDL, ImGui, the GPU, the
+  online link's C library).
 
 No route from a ROM alone to code execution on the host was found (by reading the GB/GBC
 and GBA cores, 2026-11-19, not by fuzzing ROMs).
@@ -39,8 +37,7 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 ### Save states (a file, Drive, or a link friend)
 
 - **Decompression is capped.** States are deflated; `serialize.rs` inflates through
-  miniz_oxide (the Nim core through zlib's own inflate, vendored in
-  `src/dingbat/vendor/zlib`) into at most
+  miniz_oxide into at most
   `STATE_PLAIN_MAX` (128 MiB; 16 MiB for a state whose header names the GB or GBA
   core), so a small stream cannot ask for gigabytes, and the buffer never grows past
   the limit (`common/inflate_bound.rs`).
@@ -90,7 +87,7 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   guards each read). Input frames far ahead of the session are ignored
   (`FEED_AHEAD_SLACK` in the rollback cores), so a friend cannot make one allocate.
 - **Tested hostile**: `web/tests/link-fuzz.test.mjs` (80,000 seeded messages before and
-  during a link), `tests/link_hostile_test.nim` (input frames, state fields, state size).
+  during a link), `rust/crates/dingbat-tests/src/bin/link_hostile_test.rs` (input frames, state fields, state size).
 - **The signaling server cannot be swapped by a link.** `?signal=` is honoured only
   when the page itself runs on a local address (`NET_LOCAL_HOST`). The server limits
   rendezvous rate, sockets and rooms per address, an IPv6 /64 counting as one address
@@ -137,10 +134,10 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   hosts and the signaling server.
 - **The desktop's online link** has no different-game question and does not bind to
   loopback only. Desktop builds are not published now.
-- **The desktop link's message parser** (`online_link.nim`) is not fuzzed.
+- **The desktop link's message parser** (`online_link.rs`) is not fuzzed.
 - **ROMs, battery saves and config.yaml are fuzzed on the Rust core only**
   (`rust/tools/fuzz.sh gbrom|gbarom|ndsrom|gbsave|gbasave|config`: each ROM or save
-  booted and run a few frames, a panic the finding), not on the Nim core. `ndsrom`
+  booted and run a few frames, a panic the finding). `ndsrom`
   starts from a made-up header (no DS ROMs in the repo) and runs one frame.
 - **A first-visit Update in Chrome may stall for about 30 s**: the Updating card's
   picture request can restart the old service worker mid-swap. Seen only under

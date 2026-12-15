@@ -6,11 +6,11 @@ compared run for run with the reference core (`tools/ndsref`, the core
 docs/dev/oracles.md names for current libnds builds). Sweep of 2026-10-01 on
 branch `nds-compat`.
 
-## The harness: `tools/ndssweep.nim`
+## The harness: `ndssweep` (`rust/crates/dingbat-tools`)
 
-    nim c -d:release -d:test_harness --path:src -o:ndssweep tools/ndssweep.nim
+    (cd rust && cargo build --release -p dingbat-tools --bin ndssweep)
     sh tools/ndsref/build.sh
-    ./ndssweep ~/.cache/dingbat-nds/roms/homebrew --out OUT --core NAME \
+    rust/target/release/ndssweep ~/.cache/dingbat-nds/roms/homebrew --out OUT --core NAME \
         --bios "$HOME/Documents/emu/nds/NDS Bios & Firmware" [--jobs 6]
         [--frames 600] [--shots 30,115,240,360,600] [--press SPEC] [--no-ref]
 
@@ -83,7 +83,7 @@ Almost every "differs" is one of:
 ## Fixes
 
 Each in its own commit, and each core fix with a check in
-`tests/nds_compat_test.nim` (`nimble test_ndscompat`).
+`rust/crates/dingbat-tests/src/bin/nds_compat_test.rs`.
 
 1. **ARM9 protection unit aborts** (`a709685e`; `bus9.rs` pu_check9,
    `timing.rs` access tables, `arm/cpu.rs` take_abort). Found by

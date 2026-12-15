@@ -21,7 +21,7 @@
 // LeafGreen in the browser's, HAVE=both each (a ROM the friend already has
 // never crosses).
 // SHOTS=<dir> keeps the screenshots (default /tmp). The script is the one trade_repro proved
-// (tests/trade_repro.nim): `node ios/e2e/trade.mjs --nav out.txt` writes it
+// (rust/crates/dingbat-tests/src/bin/trade_repro.rs): `node ios/e2e/trade.mjs --nav out.txt` writes it
 // in that harness's format.
 
 import { spawn, execFileSync } from "node:child_process";
@@ -46,7 +46,7 @@ const STEPS = (seat) => [
   [2900, 6900, "A", 40],        // confirm, the trade, the evolution, the save
 ];
 const STOP = 7800;
-// The cores' button bits (src/dingbat/common/input.nim Input), not KEYINPUT's.
+// The cores' button bits (rust/crates/dingbat-core/src/common/input.rs Input), not KEYINPUT's.
 const BIT = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, A: 16, B: 32, SELECT: 64, START: 128, L: 256, R: 512 };
 
 // [[frame, mask]] change points.

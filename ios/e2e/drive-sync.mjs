@@ -7,7 +7,7 @@
 //
 //   rust/tools/build-ios-core.sh sim && (cd ios && xcodegen generate)
 //   xcodebuild ... -sdk iphonesimulator -derivedDataPath <dd> build   # Debug
-//   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.wasm
+//   rust/web-em/build.sh                       # web/em.wasm
 //   node ios/e2e/drive-sync.mjs <path to Dingbat.app> [simulator udid]
 //
 // Cases: a game started on the web resumes on the iPhone at the web's

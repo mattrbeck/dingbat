@@ -1,4 +1,4 @@
-// A black-and-white game's four shades leave the core as greys (gb.nim
+// A black-and-white game's four shades leave the core as greys (gb.rs
 // DMG_COLORS) and every picture of it translates them into the shade palette:
 // the library tile, a save slot's thumbnail, the export (clips, Record,
 // screenshots), the ambient glow and both link-cable screens. The default

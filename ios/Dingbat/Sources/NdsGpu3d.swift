@@ -1,7 +1,7 @@
 import Metal
 
 /// The DS's 3D drawn by Metal (docs/nds/gpu3d.md): web/nds/gpu3d.js ported,
-/// fed by the same export (dingbat_nds_gpu_*, src/dingbat_ios.nim). After a
+/// fed by the same export (dingbat_nds_gpu_*, rust/crates/dingbat-ios/src/lib.rs). After a
 /// frame runs, `encode` draws its 3D scene at k x 256x192 and composites it
 /// with engine A's 2D layers into `screens` (R16Uint BGR555, 256k x 384k,
 /// top over bottom), the texture the presenter shows. The core's own 1x
@@ -313,7 +313,7 @@ final class NdsGpu3d {
 
     @inline(__always) private static func fdiv(_ a: Int, _ b: Int) -> Int { a >= 0 ? a / b : -((-a + b - 1) / b) }
 
-    /// The scene words (gpuexport.nim) into sb: web/nds/gpu3d.js setScene.
+    /// The scene words (gpuexport.rs) into sb: web/nds/gpu3d.js setScene.
     /// Returns the bin entries.
     private func setScene(_ sb: SceneBufs, _ scene: UnsafePointer<UInt32>, _ len: Int) throws -> Int {
         let k = self.k, HS = 192 * k, WS = 256 * k

@@ -2,8 +2,8 @@
 ;
 ; A CPU store to a PPU register lands on the DMG at the top of the store's
 ; M-cycle; dingbat gives each register its own CGB delay on top of that
-; (gb.nim CGB_SCX_LATENCY, CGB_SCY_LATENCY, CGB_WX_LATENCY, CGB_TDSEL_LATENCY,
-; CGB_MAP_LATENCY; memory.nim mem_tick_ppu_latched; the mixer's
+; (gb.rs CGB_SCX_LATENCY, CGB_SCY_LATENCY, CGB_WX_LATENCY, CGB_TDSEL_LATENCY,
+; CGB_MAP_LATENCY; memory.rs mem_tick_ppu_latched; the mixer's
 ; CGB_MIXER_LATENCY for BGP). That the six are independent numbers is
 ; Assumed (docs/dev/oracles.md). Every page here has the same code shape and the
 ; same anchor, so the DIFFERENCES between pages on one machine are free of

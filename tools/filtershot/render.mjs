@@ -1,4 +1,4 @@
-// filtershot renderer: push a raw BGR555 frame dump (dump_frames.nim) through
+// filtershot renderer: push a raw BGR555 frame dump (dump_frames.rs) through
 // the web present shader (web/glpresent.js via web/glshaders.mjs) once per
 // upscale filter in headless Chromium, and write one PNG per filter. Same
 // extract-and-readback method as web/render.test.mjs.

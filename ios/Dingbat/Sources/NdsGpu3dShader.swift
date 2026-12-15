@@ -69,14 +69,14 @@ static inline uint2 mul64x32(uint2 b, uint q) { uint2 p = mulu64(b.x, q); return
 
 static inline int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   // b > 0
 static inline int truncdiv2(int a) { return a >= 0 ? a / 2 : -((-a) / 2); }
-// a + floor((b - a) * n / d), exactly (render.nim lin / edge_end's li), d > 0
+// a + floor((b - a) * n / d), exactly (render.rs lin / edge_end's li), d > 0
 static inline int lin(int a, int b, int n, int d) {
   int dd = b - a;
   int q = floordiv(dd, d);
   int r = dd - q * d;
   return a + q * n + floordiv(r * n, d);
 }
-// render.nim pfac: floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), truncated toward zero
+// render.rs pfac: floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), truncated toward zero
 static int pfac(int n, int d, int w0, int w1, int P) {
   uint2 num = muls64(n, w0);
   uint2 den = add64(num, muls64(d - n, w1));
@@ -97,7 +97,7 @@ static int pfac(int n, int d, int w0, int w1, int P) {
   return sn != sd ? -q : q;
 }
 
-// --- texture memory (render.nim tex8/pal16, texel_uv)
+// --- texture memory (render.rs tex8/pal16, texel_uv)
 struct Mem { device const uchar* vram; device const uchar* pal; };
 static inline uint tex8(Mem m, int a) { return m.vram[a & 0x7FFFF]; }
 static inline uint tex16(Mem m, int a) { return tex8(m, a) | (tex8(m, a + 1) << 8); }
@@ -163,7 +163,7 @@ static inline int wrap_coord(int c, int size, bool rep, int fmask) {
   return (c & size) != 0 ? (m ^ fmask) : m;
 }
 
-// --- a dot's state (render.nim Px and colour)
+// --- a dot's state (render.rs Px and colour)
 struct Px { uint color, depth, below, bdepth, oid, tid, flags, aacov; };
 
 struct Ctx {
@@ -321,7 +321,7 @@ static Ctx make_ctx(constant U& u, uint4 pw) {
   return c;
 }
 
-// --- edges (render.nim Edge, make_edge, edge_x, edge_run, edge_end, aa_cov)
+// --- edges (render.rs Edge, make_edge, edge_x, edge_run, edge_end, aa_cov)
 struct Poly { device const int4* verts; int first; int SX[16]; int SY[16]; };
 struct Edge { int x0, y0, x1, y1, a, b, slope; bool xmaj, amaj, dec, vert; };
 struct Run { int s, e; bool xmaj, inc, vert; };
@@ -400,7 +400,7 @@ static int aa_cov(Edge e, int y, int x, bool right, int lend) {
 }
 
 // draw_polygon's row setup, once per (polygon, row): which dots of the
-// row it plots and how (render.nim draw_polygon), for the dot pass.
+// row it plots and how (render.rs draw_polygon), for the dot pass.
 // Record (5 int4s): (L.x | R.x << 16, L colour, L.s, L.t), (L.z, L.w,
 // R colour, R.s), (R.t, R.z, R.w, flags), (left edge dots, the run
 // between, right edge dots: each lo | hi << 16), (left AA a, b, right AA
@@ -544,7 +544,7 @@ kernel void nds_rows(constant U& u [[buffer(0)]],
        int4(al, ar));
 }
 
-// render.nim clear: the rear plane
+// render.rs clear: the rear plane
 static Px clear_px(constant U& u, Mem m, int x, int y) {
   Px p;
   uint cc = reg(u, 0x30 >> 2);
@@ -572,7 +572,7 @@ static Px clear_px(constant U& u, Mem m, int x, int y) {
 static inline int sx16(int v) { return as_type<int>(as_type<uint>(v) << 16) >> 16; }
 static inline bool inrange(int r, int x) { return x >= (r & 0xFFFF) && x < (r >> 16); }
 static inline int3 unpackc(int c) { return int3(c & 511, (c >> 9) & 511, (c >> 18) & 511); }
-// render.nim aa_cov from the rows pass's per-row data
+// render.rs aa_cov from the rows pass's per-row data
 static int cov_at(int mode, int a, int b, int x, bool right) {
   if (mode == 0) return 31;
   if (mode == 1) return a;
@@ -642,7 +642,7 @@ kernel void nds_post(constant U& u [[buffer(0)]],
   int cov = int(r.w >> 24);
   bool aa = (u.disp & 0x10u) != 0u;
   if (aa && cov < 31) {
-    // render.nim anti_alias
+    // render.rs anti_alias
     uint o = below, px = color;
     if (cov == 0) color = o;
     else if ((o >> 24) == 0u) color = (px & 0xFFFFFFu) | (uint(cov) << 24);
@@ -651,7 +651,7 @@ kernel void nds_post(constant U& u [[buffer(0)]],
                        (ch(px, 2) * (cov + 1) + ch(o, 2) * (31 - cov)) >> 5, 31);
   }
   if ((u.disp & 0x20u) != 0u && (flags & FLAG_EDGE) != 0u) {
-    // render.nim edge_mark
+    // render.rs edge_mark
     uint cc = reg(u, 0x30 >> 2);
     uint clear_id = (cc >> 24) & 0x3Fu;
     uint d15 = reg16(u, 0x354) & 0x7FFFu;
@@ -674,7 +674,7 @@ kernel void nds_post(constant U& u [[buffer(0)]],
     }
   }
   if ((u.disp & 0x80u) != 0u && (flags & FLAG_FOG) != 0u) {
-    // render.nim fog
+    // render.rs fog
     uint fc = reg(u, 0x38 >> 2);
     int fr = int(expand6(fc & 31u)), fg = int(expand6((fc >> 5) & 31u)), fb = int(expand6((fc >> 10) & 31u));
     int fa = int((fc >> 16) & 31u);
@@ -704,8 +704,8 @@ kernel void nds_post(constant U& u [[buffer(0)]],
   out[q.y * sz.x + q.x] = color;
 }
 
-// Engine A at HD (gpu.nim hd_line): its composite per HD dot by hd_dot's
-// rules (engine2d.nim effect_dot / bright_dot), VRAM display from the
+// Engine A at HD (gpu.rs hd_line): its composite per HD dot by hd_dot's
+// rules (engine2d.rs effect_dot / bright_dot), VRAM display from the
 // banks' HD copies, and display capture into them.
 struct Comp {
   device const ushort* screens1x;   // 256 x 384 BGR555, top over bottom
@@ -843,7 +843,7 @@ kernel void nds_composite(constant U& u [[buffer(0)]], COMP_ARGS,
   screens.write(ushort(o), gid);
 }
 
-// Display capture at k (gpu.nim hd_line's capture part): every sub-dot of
+// Display capture at k (gpu.rs hd_line's capture part): every sub-dot of
 // the destination bank's HD copy, the captured halfwords' from this
 // frame's lines, the rest as they were (capCur, the same bank).
 constant int2 CAPTURE_SIZE[4] = { int2(128, 128), int2(256, 64), int2(256, 128), int2(256, 192) };

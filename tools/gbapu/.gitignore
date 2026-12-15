@@ -1,2 +1,2 @@
-# Built dumper — links against the in-tree Nim core.
+# Built dumper (rust/tools/variant.sh -o tools/gbapu/ssdump ssdump).
 ssdump

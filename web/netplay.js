@@ -1911,7 +1911,7 @@ const rbStartIfReady = () => {
   rb.stateBuf = null;
 };
 
-// --- Sync checks (rollback.nim syncEvery; tools/formal/WebState/LinkSync.lean) ---
+// --- Sync checks (gba/rollback.rs sync_every; tools/formal/WebState/LinkSync.lean) ---
 // Both sides run both games and only inputs cross, so two builds whose
 // cores differ can drift apart without a word. Every 120 frames each side's
 // core fingerprints both games at a frame both have confirmed, and the two

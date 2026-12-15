@@ -1,4 +1,4 @@
-@ Speculation SAFETY probe (tests/dingbat_test.nim --mode=speclinkbench).
+@ Speculation SAFETY probe (rust/crates/dingbat-tests/src/bin/dingbat_test/main.rs --mode=speclinkbench).
 @
 @ Models the one property a real Pokémon trade has that the symmetric benchmark
 @ does NOT: the master's OUTGOING word depends on what it just RECEIVED. Here the

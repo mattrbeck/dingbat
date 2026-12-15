@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build one setting of the CGB write-latency constants and score the whole
 # gambatte suite against a baseline run, printing only the subdirectories that
-# moved. See CGB_WX_LATENCY in gb/gb.nim.
+# moved. See CGB_WX_LATENCY in gb/gb.rs.
 #
 #   tools/gbppu/cgbsweep.sh <tag> <baseline .txt> CGB_WX_LATENCY=1 ...
 set -e

@@ -14,7 +14,7 @@ low and nothing of the PPU or the timer across it, or of how long the wake
 takes. dingbat freezes the whole machine in STOP mode and, at the key edge,
 runs the KEY1 switch's 2^17-clock restart before the CPU resumes: the PPU
 2^17 + 4 dots, the timer 2^17 T, the OAM DMA held (stop_mode_exit in
-memory.nim), which DocBoy's DMG `stop_read_{ly,stat}_*` rows need. SameBoy
+memory.rs), which DocBoy's DMG `stop_read_{ly,stat}_*` rows need. SameBoy
 resumes at once.
 
 ONE TRIAL (six, one per key press; the results stay on screen):

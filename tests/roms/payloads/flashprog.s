@@ -8,7 +8,7 @@
 @ byte from IWRAM until it reads back what was programmed (Data# polling:
 @ while busy, bit 7 reads inverted) and answering the cycles from the timer
 @ start to that read.
-@ WHY: dingbat's flash has no busy state (storage/flash.nim): a program
+@ WHY: dingbat's flash has no busy state (storage/flash.rs): a program
 @ lands at once and the first status read already returns the byte. Games
 @ that write a sector a byte at a time and poll after each byte pace
 @ themselves by it. Mario vs. Donkey Kong (FLASH512) writes its 4 KB save
@@ -66,7 +66,7 @@
 @ (3) / 30037 (0x103) against 45 / 37. The table's order runs the
 @ non-erasing cells first.
 @ On the console, a cell less cell 4 (or 0x104) is the chip's busy time:
-@ what storage/flash.nim would model per chip ID.
+@ what storage/flash.rs would model per chip ID.
     .include "probe.inc"
     .arm
     .text

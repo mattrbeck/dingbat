@@ -2,7 +2,7 @@
 """Cartridge RTC battery-file interchange between dingbat and mGBA.
 
 The GBA battery-save RTC trailer (16 bytes after the chip data; FlashGBX's
-format, also written by mGBA 0.10+; see src/dingbat/gba/rtc_calendar.nim)
+format, also written by mGBA 0.10+; see rust/crates/dingbat-core/src/gba/rtc_calendar.rs)
 carries a cart's clock between tools. This drives both emulators' headless
 drivers on an RTC cart (Pokemon Emerald by default) and reads the clock the
 way the game does, over the GPIO port (`rtc_get` / `rtc_set` in the driver

@@ -1,4 +1,4 @@
-// The LCD response switch (src/dingbat/common/lcd_response.nim; the core
+// The LCD response switch (rust/crates/dingbat-core/src/common/lcd_response.rs; the core
 // resolves the panel from the running machine). Pins the two stored-record
 // migrations: `{motionBlur: true}` in "video" and a panel name under
 // `lcdResponse` both mean on; an unknown value falls back to off, never to
@@ -67,7 +67,7 @@ test("a legacy scanlines toggle loses to a stored smoothing filter", async () =>
 });
 
 test("every panel name the old picker could store migrates to on", async () => {
-  // The picker's values plus the aliases parse_enabled (lcd_response.nim)
+  // The picker's values plus the aliases parse_enabled (lcd_response.rs)
   // accepts; the two lists must agree.
   for (const name of ["auto", "dmg", "cgb", "agb", "ags"]) {
     const app = await bootWith({ lcdResponse: name });

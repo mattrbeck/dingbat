@@ -2,7 +2,7 @@
 ; do line 0, line 1 and the steady state put the mode 3 -> 0 edge at the same
 ; place?  docs/dev/hwprobe-questions.md row 10.
 ;
-; gb.nim: "Dots the first and second line after an LCD enable are short of
+; gb.rs: "Dots the first and second line after an LCD enable are short of
 ; 456. Both ship 0 ... Three families want the mode 3 -> 0 edge two dots
 ; earlier and each carrier is refused by a fourth: GBMicrotest `int_hblank_*`
 ; (line 0) say 0, `hblank_int_scx*` (line 1) say -2, the boot-hand-off rows

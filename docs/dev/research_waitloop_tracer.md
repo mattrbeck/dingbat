@@ -6,7 +6,7 @@ reason, so it is not rebuilt blind.
 
 ## The loops the static detector cannot catch
 
-`waitloop.nim` (`analyze_loop`) proves a tight Thumb loop idle — read-only,
+`waitloop.rs` (`analyze_loop`) proves a tight Thumb loop idle — read-only,
 no loop-carried register dependency, no PC write — and `cpu.tick`
 fast-forwards the scheduler to the next event. It catches every VCOUNT vsync
 poll. Disassembly of Advance Wars 1/2 and FFTA shows the main loop they idle

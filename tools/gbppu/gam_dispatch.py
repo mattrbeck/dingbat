@@ -5,7 +5,7 @@ format so the sameboy_gambatte runner can run it too.
     tools/gbppu/gam_dispatch.py <wait_lines> <dmg|cgb> [scx,list]
 
 Counts `INC A` until the mode-0 STAT interrupt DISPATCHES -- not until IF reads
-back, which is a different sample point (gb/interrupts.nim: a `$FF0F` read
+back, which is a different sample point (gb/interrupts.rs: a `$FF0F` read
 latches 2 T into its own M-cycle, the dispatch sees the whole of it). Sweeping
 SCX walks the mode 3 -> 0 edge across the M-cycle grid a dot at a time, so the
 step positions locate the dispatch to the dot.
@@ -13,7 +13,7 @@ step positions locate the dispatch to the dot.
 `wait_lines` is NOPs between the LCD enable and arming the source: 0 measures
 the first line after the enable, 114 the second, 1140 the eleventh. The shape
 to compare against is GBMicrotest int_hblank_nops_scx* (line 0) and
-hblank_int_scx* (later lines); see M0_HALT_BLIND_DOTS in gb/ppu.nim.
+hblank_int_scx* (later lines); see M0_HALT_BLIND_DOTS in gb/ppu.rs.
 """
 import sys
 import os

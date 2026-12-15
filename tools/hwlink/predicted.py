@@ -354,7 +354,7 @@ def _eestray_cells(base, mgba=None):
 
 
 _EESTRAY_WHO = {
-    'dingbat': 'a store outside a DMA ends the command in progress (storage/eeprom.nim); '
+    'dingbat': 'a store outside a DMA ends the command in progress (storage/eeprom.rs); '
                '3FFFFFFF on a blank chip',
     'dingbat-bios': 'the same',
     'dingbat-old': 'dingbat before §95: every store a serial bit, byte stores a read',
@@ -402,7 +402,7 @@ def _flashprog():
         'where': 'docs/dev/playtest-bugs.md §64, §90', 'date': '2026-10-14',
         'cart': 'a FLASH cart: Mario vs. Donkey Kong (§64), The Urbz (§90); '
                 'cells 2, 0x102, 3, 0x103 only with sector 15 blank',
-        'who': {'dingbat': 'no busy state (storage/flash.nim)', 'mgba': 'mGBA',
+        'who': {'dingbat': 'no busy state (storage/flash.rs)', 'mgba': 'mGBA',
                 'ref2': 'the second reference (its SST routine)'},
         'cells': cells,
     }

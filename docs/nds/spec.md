@@ -176,24 +176,24 @@ rust/crates/dingbat-core/src/nds/
   savestate.rs     save states: the machine walked field by field
                    (docs/nds/savestate.md)
 rust/crates/dingbat-em-nds         wasm exports (createNdsCore) for the app and web/nds.html
-tools/ndsrun.nim                   headless runner: ROM -> PNG of both screens
-tools/ndsair.nim                   the same for N machines on one Air
+rust/crates/dingbat-tools/src/bin/ndsrun.rs                   headless runner: ROM -> PNG of both screens
+rust/crates/dingbat-tools/src/bin/ndsair.rs                   the same for N machines on one Air
 web/nds.html, web/nds/             dev page (two canvases, keys, touch); ndsutil.js,
                                    ndsaudio.js for the main app (docs/nds/web.md)
-tools/ndssweep.nim                 compatibility sweep against tools/ndsref (docs/nds/compat.md)
+rust/crates/dingbat-tools/src/bin/ndssweep.rs                 compatibility sweep against tools/ndsref (docs/nds/compat.md)
 tests/nds/                         ROM sources, build tools, README
-tests/nds_3d_test.nim              3D engine driven through write_reg -> checks + PNGs,
+rust/crates/dingbat-tests/src/bin/nds_3d_test.rs              3D engine driven through write_reg -> checks + PNGs,
                                    command timing, the 3d_* ROM hashes, 3d_render_timing
-tests/nds_hle_bios_test.nim        every HLE SWI against the real BIOS
-tests/nds_slot2_test.nim           GBA-slot devices + the slot2_probe ROM
-tests/nds_boot_test.nim            KEY1/KEY2, card handshake, secure area, direct boot
-tests/nds_wifi_test.nim            wifi blocks on an Air; wifi_link on two machines
-tests/nds_periph_test.nim          RTC interrupts, SPI, power manager, TSC, mic, sleep/lid
-tests/nds_savestate_test.nim       save states: round trips at awkward moments, refusals
-tests/nds_compat_test.nim          checks for the homebrew sweep's fixes, power-off, arm7_timing
-tests/nds_perf_test.nim            idle-loop skipping (passable events included), long slices,
+rust/crates/dingbat-tests/src/bin/nds_hle_bios_test.rs        every HLE SWI against the real BIOS
+rust/crates/dingbat-tests/src/bin/nds_slot2_test.rs           GBA-slot devices + the slot2_probe ROM
+rust/crates/dingbat-tests/src/bin/nds_boot_test.rs            KEY1/KEY2, card handshake, secure area, direct boot
+rust/crates/dingbat-tests/src/bin/nds_wifi_test.rs            wifi blocks on an Air; wifi_link on two machines
+rust/crates/dingbat-tests/src/bin/nds_periph_test.rs          RTC interrupts, SPI, power manager, TSC, mic, sleep/lid
+rust/crates/dingbat-tests/src/bin/nds_savestate_test.rs       save states: round trips at awkward moments, refusals
+rust/crates/dingbat-tests/src/bin/nds_compat_test.rs          checks for the homebrew sweep's fixes, power-off, arm7_timing
+rust/crates/dingbat-tests/src/bin/nds_perf_test.rs            idle-loop skipping (passable events included), long slices,
                                    3D frame and 2D line reuse change nothing (docs/nds/perf.md)
-tests/nds_testroms_test.nim        checks for the test-ROM hunt's fixes (docs/nds/test-roms.md)
+rust/crates/dingbat-tests/src/bin/nds_testroms_test.rs        checks for the test-ROM hunt's fixes (docs/nds/test-roms.md)
 ```
 
 I/O registers are reached as aligned 32-bit words with a byte mask
@@ -204,8 +204,8 @@ accesses share one path per register.
 
 ```
 # headless: both screens to one PNG
-nim c -d:release -d:test_harness --path:src -o:ndsrun tools/ndsrun.nim
-./ndsrun ~/.cache/dingbat-nds/roms/fb_both.nds --frames 5 --out /tmp/fb.png \
+(cd rust && cargo build --release -p dingbat-tools --bin ndsrun)
+rust/target/release/ndsrun ~/.cache/dingbat-nds/roms/fb_both.nds --frames 5 --out /tmp/fb.png \
     --bios "$HOME/Documents/emu/nds/NDS Bios & Firmware"
 
 # web dev page
@@ -230,10 +230,10 @@ the later finds and their results: docs/nds/test-roms.md).
 | IRQ / timers / DMA / IPC / maths | gbeplus irq/math/dma, rockwrestler system tests, `pxi`, `timercallback` |
 | Input / touch / SPI / RTC | `touch_test` tracks the mouse; periph_suite (RTC interrupts, SPI timing, power manager, TSC channels, mic, sleep/lid: docs/nds/peripherals.md) |
 | 3D | `Simple_Tri`, `Simple_Quad` |
-| Sound | maxmod examples and Pokemon SoulSilver play (tests/nds_spu_test.nim, `snd_suite.nds` against the reference cores: docs/dev/oracles.md NDS core) |
+| Sound | maxmod examples and Pokemon SoulSilver play (rust/crates/dingbat-tests/src/bin/nds_spu_test.rs, `snd_suite.nds` against the reference cores: docs/dev/oracles.md NDS core) |
 | GBA slot | `slot2_probe` under each device; SoulSilver's MIGRATE FROM <GBA game> with a Generation 3 cart (docs/nds/slot2.md) |
 | Card + backup | a commercial ROM's B7 reads + save detection; the KEY1/KEY2 boot handshake (docs/nds/boot.md) |
-| Wireless | two machines on one Air: wifi_link's beacon scan, data frames and multiplay rounds (tests/nds_wifi_test.nim); network play is a plan (docs/nds/wifi.md) |
+| Wireless | two machines on one Air: wifi_link's beacon scan, data frames and multiplay rounds (rust/crates/dingbat-tests/src/bin/nds_wifi_test.rs); network play is a plan (docs/nds/wifi.md) |
 | Timing | wait states, cache model, frame-rate-stable commercial boot |
 | Frontend | desktop SDL target with both screens; main web UI integration (first cut: docs/nds/web.md) |
 
@@ -247,16 +247,15 @@ ARM code assembled from `hle_bios.s`, never bytes from Nintendo's BIOS. The
 CPU's `swi_hook` hands every SWI to `hle_swi` first; the pure ones (Div,
 Sqrt, CpuSet, CpuFastSet, GetCRC16, IsDebugger, BitUnPack, the ReadNormal
 decompressors, Diff filters, SoftReset, Halt/Sleep/CustomHalt/CustomPost,
-SoundBias, the ARM7 tables) run in Nim. WaitByLoop, IntrWait,
+SoundBias, the ARM7 tables) run on the host. WaitByLoop, IntrWait,
 VBlankIntrWait and the three ReadByCallback decompressors take the SWI
 vector into the image's dispatcher (SPSR/r11/r12/lr on the SVC stack,
 System mode with the caller's I bit), since they halt with IRQs taken
 between checks or call back into the game.
 
-`tests/nds_hle_bios_test.nim` runs each SWI on both BIOSes in the emulator
+`rust/crates/dingbat-tests/src/bin/nds_hle_bios_test.rs` runs each SWI on both BIOSes in the emulator
 with the same inputs and compares registers, written memory, IRQ handler
-calls and the IntrWait check word (`nimble test_ndshlebios`; without dumps
-it checks the HLE against expectations it computes). What it established
+calls and the IntrWait check word (without dumps it checks the HLE against expectations it computes). What it established
 beyond GBATEK:
 
 - The decompressors finish the token they are in, so output overruns the

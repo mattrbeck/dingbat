@@ -2,10 +2,10 @@
 
 Per-component stub-out ceilings and leaf profiles on five in-game save
 states (Emerald, FireRed, Kirby NiDL, Minish Cap, Golden Sun; all DISPCNT
-mode 0, all 160 lines rendered every frame). Method: `tests/dingbat_bench.nim`,
+mode 0, all 160 lines rendered every frame). Method: `rust/crates/dingbat-tests/src/bin/dingbat_bench.rs`,
 600 frames after 120 warmup, best-of-9, one interleaved sweep per table,
 per-build ROM copies; anything under ~1 % is noise. Probes are `when
-defined(probeX)` guards in a throwaway copy of `src/dingbat/gba/ppu.nim`.
+defined(probeX)` guards in a throwaway copy of `rust/crates/dingbat-core/src/gba/ppu.rs`.
 Pixel-exact probes were gated on `DINGBAT_BENCH_HASH=1`.
 
 ## Ceilings (mean over five games, spread in brackets)

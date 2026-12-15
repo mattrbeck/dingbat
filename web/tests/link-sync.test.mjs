@@ -22,7 +22,7 @@ const EVERY = 120, WINDOW = 12;
 
 const step = (v, bits) => (Math.imul(v ^ bits, 0x9e3779b1) + 0x7f4a7c15) >>> 0;
 
-// The engine (rollback.nim) as far as netplay.js sees it.
+// The engine (gba/rollback.rs) as far as netplay.js sees it.
 const fakeEngine = (local) => {
   const mem = new ArrayBuffer(1 << 16);
   let top = 64;

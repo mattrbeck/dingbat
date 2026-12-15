@@ -71,7 +71,7 @@ mismatching cell `<<<`; do not explain one away before it has its own probe.
 
 ## 6. Knobs are for locating, not for fitting
 
-`tools/knobsweep.py` builds the core with `-d:KNOB=n` and prints which rows
+`tools/knobsweep.py` builds the core with `KNOB=n` (`rust/tools/variant.sh`) and prints which rows
 and cells move. Use it to learn what a constant touches and whether the
 structure is right (the answer encodes the entry delay mod the loop period).
 Do not ship a value because it turns the row green: ship it when the console
@@ -81,7 +81,7 @@ measured it, and record the measurement in a table.
 
 Every law measured on the console goes into a recorded table
 (`tools/hwlink/r0-agb.json`, `breakram-agb.json`) and the tables are checked
-without the console by `nimble test_cyclelaws` (CI). A later change that
+without the console by `cyclelaws_test` (CI). A later change that
 passes the suite by moving a recorded cell is caught there.
 
 ## Rig safety (each cost a power cycle)
@@ -96,7 +96,7 @@ passes the suite by moving a recorded cell is caught there.
 
 - Never peek memory while a probe is running. A debug read moves the
   open-bus latch like any other read, and `breakram.s` is reading that latch:
-  the first draft of `tests/cyclelaws_test.nim` polled for the finish marker
+  the first draft of `rust/crates/dingbat-tests/src/bin/cyclelaws_test.rs` polled for the finish marker
   every frame and got 60 wrong cells from a core that gets all of them right.
 - Count cycles from the listing, not the source: the assembler turns
   `ldr r0, =0x00800000` into a one-cycle `mov`.
@@ -120,5 +120,5 @@ page (12 cells, all dingbat's). Copy it.
 | what does this constant touch? | `tools/knobsweep.py KNOB=a,b [--suite] [--grid]` |
 | record a law | `tools/hwlink/r0table.py --record <payload>` |
 | freeze the tables for CI | `tools/hwlink/lawrom.py` -> `tests/roms/cyclelaws/` |
-| hold the core to them | `nimble test_cyclelaws` |
+| hold the core to them | `cyclelaws_test` (rust/crates/dingbat-tests) |
 | a law that needs no console (two runs the console cannot tell apart) | record both runs as cells of one table: the console answers them alike (dmairqarm's armed / not-armed pairs) |

@@ -7,7 +7,7 @@
  *   shots:  comma-separated frame numbers; writes <outprefix>.f<frame>.ppm
  *
  * Same CLI contract and frame loop as tools/gbfuzz/sameboy_runner.c and
- * dingbat_gb_nav.nim: per frame, apply that frame's input events, step one
+ * dingbat_gb_nav.rs: per frame, apply that frame's input events, step one
  * frame, then shoot, so shot N is the display after N+1 stepped frames in
  * every runner. All runners play the boot ROM out of <bootromdir> and count
  * frame 0 from power-on; docboy's boot ROM support is compile-time
@@ -27,7 +27,7 @@
  * Environment:
  *   GBDIFF_DUMP=1   alongside each shot, write <prefix>.f<frame>.mem: OAM,
  *                   both VRAM banks, work RAM and HRAM, in the layout
- *                   sameboy_runner.c and dingbat_gb_nav.nim use, minus their
+ *                   sameboy_runner.c and dingbat_gb_nav.rs use, minus their
  *                   palette blocks (private to docboy's Ppu).
  *
  * Build: see build.sh (added to the docboy tree as an extra frontend target,
@@ -50,7 +50,7 @@ namespace {
 constexpr int W = 160;
 constexpr int H = 144;
 
-/* Shared four-shade DMG ramp, lightest first, matching dingbat_gb_nav.nim's
+/* Shared four-shade DMG ramp, lightest first, matching dingbat_gb_nav.rs's
  * GREY4 (sameboy_runner.c lists it darkest first). Every value survives an
  * 8->5->8 bit round trip, so all four runners emit equal bytes. */
 constexpr uint8_t GREY4[4] = {0xFF, 0xAD, 0x52, 0x00};

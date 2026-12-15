@@ -30,14 +30,14 @@ APU and cart models are built on. Pass counts live in `tests/results*.md`.
 | DocBoy | `Docheinstein/docboy` `tests/` (ROMs, manifests, reference PNGs); sources in `Docheinstein/docboy-test-suite` | `01e04d3d9f` (`DocboyRev`; suite sources `e417e4e7cf`) | `tests/config/*.json` (verdict per ROM), `tests/testutils/testutils/runners.h` (how it is checked), per-test `.asm` headers | MIT |
 
 The c-sp bundle (`/tmp/dingbat-test-roms/game-boy-test-roms/`, version
-`GbBundleVersion` in `tests/dingbat_test_runner.nim`) ships a
+`GbBundleVersion` in `rust/crates/dingbat-tests/src/bin/dingbat_test_runner/main.rs`) ships a
 `game-boy-test-roms-howto.md` per suite naming the exit condition, frame
 budget and the hardware the suite was verified on. No bundle howto records a
 license; the column above is from the upstream repositories where one exists.
 
 ## How the runner scores each suite
 
-The verdict mechanism per suite (`TestMode` in `tests/dingbat_test_runner.nim`),
+The verdict mechanism per suite (`TestMode` in `rust/crates/dingbat-tests/src/bin/dingbat_test_runner/main.rs`),
 the device each suite is scored on and the screenshot conventions are in
 [`tests/README.md`](../../tests/README.md), "Which suites run, and how each is
 scored". One fact about the shootout's own list belongs here: it scores 264

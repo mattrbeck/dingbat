@@ -1,8 +1,8 @@
 # Save-state format and compatibility
 
 `rust/crates/dingbat-core/src/common/serialize.rs` (container), `rust/crates/dingbat-core/src/gba/savestate.rs`
-and `rust/crates/dingbat-core/src/gb/savestate.rs` (payloads), `tests/savestate_compat_test.nim`
-(`nimble test_savestate_compat`, in CI, needs no downloaded ROMs).
+and `rust/crates/dingbat-core/src/gb/savestate.rs` (payloads), `rust/crates/dingbat-tests/src/bin/savestate_compat_test.rs`
+(in CI, needs no downloaded ROMs).
 
 ## The container
 
@@ -109,7 +109,7 @@ The reader migrates older revisions instead of refusing:
 | GB 8→9 | channel 1's sweep unit (seven trailing bytes in the APU section): `sweep_operand = shadow >> step`, `sweep_calc_n = step`, `sweep_operand_valid=true`, nothing in flight (the rev-6 sweep deadlines are dropped, `sweep_load_kind=0`, `sweep_frozen=0`, `sweep_arrival_after=false`) | rev ≤ 8 computed each sweep clock's value on the spot (Pan Docs); a held operand of shadow >> step is the value the next clock writes back under that rule. What a rev ≤ 8 state had in flight lasts a few M-cycles past the frame boundary it is written on. Also OPRI's bit (`mem.opri`, one trailing byte in the MEM section): 0, the hand-off value of a CGB-mode cart; compatibility mode reads $FF and never sees it |
 
 **GB rev 6, the batched carry.** Every field the GB core had been holding
-back for one revision, plus what the state soak (`tests/state_soak_test.nim`)
+back for one revision, plus what the state soak (`rust/crates/dingbat-tests/src/bin/state_soak_test.rs`)
 found a loaded core needs to run on bit for bit with the machine that wrote
 the state (a scratch tool loaded every frame boundary of the soak's random
 programs, over 20 seeds, into a new core and a rewound one, and moved the
@@ -223,7 +223,7 @@ test; every cycle stamp in it is bounded like a scheduler event.
 
 **The PSG section (GBA rev 10).** `GBA_SEC_PSG`, after the in-flight section
 and last before `GBA_SEC_END`, carries what the shared PSG
-(`common/psg*.nim`) keeps between register writes that no older section has a
+(`common/psg*.rs`) keeps between register writes that no older section has a
 field for: channel 1's shift-0 check (`s0_slow`, `s0_anchor`, `sweep_armed`
 and a pending stop, which revs ≤ 9 packed into spare bits of the sweep fields
 and rev 10 writes clear), the master-on stamp `PSG_POWER_ON_WINDOW` reads
@@ -267,7 +267,7 @@ older builds still load new states (and still cannot tell the hack apart).
 GB never had the limit: its header hashes the whole file and carries its real
 length, and it writes no trailer. The desktop names slot files by the
 whole-ROM identity and reads the 1 MiB-named ones as a fallback
-(`frontend/persist.nim`).
+(`rust/crates/dingbat-desktop/src/persist.rs`).
 
 The 1 MiB hash is of the **file** — never the
 allocated buffer, whose length and padding changed when the buffer became

@@ -91,10 +91,10 @@ static void drain_audio(struct mCore* core) {
 /* A console held level and still. With no rotation source attached, mGBA's
  * tilt-sensor carts (Yoshi Topsy-Turvy, Koro Koro Puzzle) read 0xFFF on
  * both axes -- a sensor pinned at full tilt -- and calibrate to that, where
- * dingbat answers its level reading (bus.nim TILT_X/Y_CENTER). Zero tilt is
+ * dingbat answers its level reading (bus.rs TILT_X/Y_CENTER). Zero tilt is
  * the frontend's "level" through mGBA's public peripheral interface. */
 /* `motion GYRO TILTX TILTY`, held until the next: the harness's units are
- * dingbat's frontend inputs (-1..1; gpio.nim gyro_z, bus.nim tilt_in_x/y),
+ * dingbat's frontend inputs (-1..1; gpio.rs gyro_z, bus.rs tilt_in_x/y),
  * scaled here so the game sees the same change from rest in both. Measured
  * through the games' own copies of the readings (WarioWare: Twisted! at
  * 0x03000F94, Yoshi Topsy-Turvy at 0x03001DE2/4): mGBA moves the gyro

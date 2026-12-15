@@ -1,4 +1,4 @@
-@ Speculation benchmark ROM (tests/dingbat_test.nim --mode=speclinkbench).
+@ Speculation benchmark ROM (rust/crates/dingbat-tests/src/bin/dingbat_test/main.rs --mode=speclinkbench).
 @
 @ A LONG, SYMMETRIC multi-mode exchange standing in for a Pokémon Cable Club
 @ "all players ready" sync: both units send the SAME cyclic handshake word

@@ -8,7 +8,7 @@
 @     drove on the bus, which in ARM state is unambiguous -- the opcode at
 @     $+8 -- but in Thumb state has to be composed from halfwords, and GBATEK
 @     makes it depend on the load instruction's own alignment. dingbat's
-@     bus.nim picks one composition. This runs the identical load twice, on
+@     bus.rs picks one composition. This runs the identical load twice, on
 @     opposite word alignments, so the two rows differ in nothing else; the
 @     host reads the payload image back out of IWRAM and works out which
 @     halfwords each answer was built from.

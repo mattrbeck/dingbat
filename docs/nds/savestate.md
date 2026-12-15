@@ -36,7 +36,7 @@ packs it, and a load's undo keeps it so). The main app
 uses them through `ndsCaptureState` / `ndsApplyState` (web/index.js,
 "Nintendo DS"): quick save/load, slots and resume; its reject toasts read
 the DS core's kind and detail while a DS game runs.
-`tools/ndsrun.nim`: `--state-save FILE@F[,...]` (packed, with thumbnail,
+`rust/crates/dingbat-tools/src/bin/ndsrun.rs`: `--state-save FILE@F[,...]` (packed, with thumbnail,
 after frame F), `--state-load FILE[@F]` (the run continues from frame F,
 default the state's V-blank count, so `--press`/`--shots`/`--frames` keep
 their numbers), `--state-layout`.
@@ -177,8 +177,7 @@ refusal restores the machine from a payload taken just before.
 
 The core is quirky (docs/nds/perf.md, "Error-flag checks"): past a failed
 check it goes on, so a wild index is a stray access, not an IndexDefect.
-`tools/statefuzz.nim` (a `.nds` ROM; built with `-d:nds_quirky=false
--d:nds_render_checks`, `nimble statefuzz_build`) sets each byte of a
+`statefuzz` (`rust/crates/dingbat-tools`, given a `.nds` ROM) sets each byte of a
 state's fields in turn (the memories are left alone: the guest writes
 them itself), reseals the payload hash, loads the result and runs four
 frames, each in a child process, so a Defect, a signal or a hang (20 s) is
@@ -223,7 +222,7 @@ now refuses (`after_load`, `check_clocks`, `check_caches`):
 After the fixes, sweeps setting each byte to 0xFF, 0x7F and 0x00 in
 fb_both (frame 120), 3d_texfmt (frame 60) and SoulSilver (p12 frame 7000,
 also 0x80) -- 461,337 states -- and 4,200 random multi-byte mutants of the
-three find nothing uncontained. `tests/nds_savestate_test.nim`
+three find nothing uncontained. `rust/crates/dingbat-tests/src/bin/nds_savestate_test.rs`
 `hostile_fields` writes such values with the real saver and offers them to
 another machine, which refuses each and stays as it was. Every check holds for states taken at 45 moments each of
 eleven test ROMs (real and HLE BIOS) and 43 each from four SoulSilver
@@ -231,7 +230,7 @@ states (3000, 5000, 7000, 8000), which load and save back byte for byte.
 
 ## Evidence
 
-`tests/nds_savestate_test.nim` (`nimble test_ndssavestate`; the test ROMs
+`rust/crates/dingbat-tests/src/bin/nds_savestate_test.rs` (the test ROMs
 from `~/.cache/dingbat-nds/roms`): for each case it saves at an awkward
 moment, runs the original 90 frames, loads the state into a fresh machine
 (one that has run a frame of its own) and runs 90 frames: both screens

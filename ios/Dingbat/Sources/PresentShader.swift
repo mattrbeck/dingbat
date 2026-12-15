@@ -69,7 +69,7 @@ vertex VOut nds_vertex(uint vid [[vertex_id]], constant ViewUniforms &v [[buffer
   return o;
 }
 
-// The four greys a monochrome core writes (gb.nim DMG_COLORS), 5-bit.
+// The four greys a monochrome core writes (gb.rs DMG_COLORS), 5-bit.
 constant float3 DMG_SHADE[4] = { float3(31.0, 31.0, 31.0),   // 0x7FFF
                                  float3(21.0, 21.0, 21.0),   // 0x56B5
                                  float3(10.0, 10.0, 10.0),   // 0x294A

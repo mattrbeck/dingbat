@@ -98,7 +98,7 @@ emulators`; the HLE BIOS answers the same), after the two fixes the
 console asked for (u.rs15_lsr, x.mrs_r15 on the HLE BIOS; below). **Vectors**
 is what the SingleStepTests ARM7TDMI vectors (rev `e3097d8`) do for the same
 instruction, read from the vector files (`~/.cache/dingbat-singlestep`) or
-the known-divergence bucket in `tests/singlestep_arm7.nim`, and applied to
+the known-divergence bucket in `rust/crates/dingbat-tests/src/support/singlestep_arm7.rs`, and applied to
 the cell. **GBATEK** is what GBATEK states, or "-" where it states nothing
 for ARMv4. **AGB SP** is the console (`sst-agb.json`, 2026-10-12): three runs a cell, every cell answered the same each time.
 A = the address of the instruction tested.
@@ -398,12 +398,12 @@ not the console:
 | r.cpsr_0FFFFFDF, r.spsr_0FFFFF00, _FFFFFFEF, _00000000 | PSR bits 8-27 read 0, SPSR bit 4 reads 1 | latched as written |
 | r.thumb_cmp_pc.irq, .sys | CPSR := SPSR (a no-op in System) | a compare |
 
-`tests/singlestep_arm7.nim` cites each of these cells in its
+`rust/crates/dingbat-tests/src/support/singlestep_arm7.rs` cites each of these cells in its
 known-divergence buckets; the Rs = r15 cases now pass.
 
 ## 7. The second run: the forms the first left out (2026-10-14)
 
-`tests/singlestep_arm7.nim` excuses a known divergence by its encoding,
+`rust/crates/dingbat-tests/src/support/singlestep_arm7.rs` excuses a known divergence by its encoding,
 so one or two cells above stood for every vector case of that shape. A
 census of the excused cases (9,466 at the time, vectors `e3097d8`, the
 first 2 MB of each file) found 1,483 in forms no cell had run. These

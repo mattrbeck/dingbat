@@ -158,7 +158,7 @@ def _judge_pixels(fa, fb, text_a, text_b):
         # Every differing pixel is one 5-bit step off: colour-effect rounding.
         # The reference emulators blend at finer than 5-bit precision, so they
         # cannot judge it; tests/roms/blendprobe.gba on hardware does, and
-        # tests/ppucomposite_test.nim pins dingbat to that.
+        # rust/crates/dingbat-tests/src/bin/ppucomposite_test.rs pins dingbat to that.
         m['verdict'] = 'MINOR'
         m['why'] = 'one 5-bit step (colour-effect rounding)'
     elif m['ncc'] >= 0.85 and text_sim >= 0.6:

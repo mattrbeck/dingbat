@@ -1,4 +1,4 @@
-// Save states are stored packed (pack_state in src/dingbat/common/serialize.nim:
+// Save states are stored packed (pack_state in rust/crates/dingbat-core/src/common/serialize.rs:
 // the header as it was, flagged in byte 15, the rest deflated). Slots stored
 // before that are packed once at boot and sent up again; sessions are left
 // for their next natural rewrite. The stand-in core "packs" by setting the

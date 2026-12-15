@@ -1,5 +1,5 @@
 @ payload_gyro.s — gyro ADC clock-edge probe (docs/dev/hwprobe-questions.md,
-@ multiboot row 2, gyro half).  Pins gpio.nim gyro_update's edge: dingbat
+@ multiboot row 2, gyro half).  Pins gpio.rs gyro_update's edge: dingbat
 @ shifts the next data bit out on the FALLING clock edge (Assumed).
 @
 @ Cart: WarioWare: Twisted! (RZWE/RZWP/RZWJ).  Follows GBATEK "GBA Cart

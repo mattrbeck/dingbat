@@ -1166,7 +1166,7 @@ sqrt_inputs:
     .word 0x10, 0x1000, 0x100000, 0x40000000
 
 @ ── slot 14: CONTEND — PPU/CPU memory contention ─────────────────────────
-@ Hardware stalls the CPU when the renderer owns the bus (bus.nim's
+@ Hardware stalls the CPU when the renderer owns the bus (bus.rs's
 @ ACCESS_TIMING_TABLE charges PRAM/VRAM/OAM a constant).  Every access
 @ here is on-die, so the flashcart cannot influence this page.  Rendering
 @ load: mode 3 bitmap + OBJ enabled (mode3 streams VRAM continuously).
@@ -3771,7 +3771,7 @@ probe_objgeom:
     .ltorg
 
 @ ── slot 39: DMAOPENBUS — how long the last DMA word stays on the bus ────
-@ dingbat (bus.nim read_open_bus_value): an unmapped read by the DMA
+@ dingbat (bus.rs read_open_bus_value): an unmapped read by the DMA
 @ itself, or by the ONE CPU instruction after the burst, returns the last
 @ word the DMA moved; the window length is Assumed.  Every stub below runs
 @ from IWRAM (32-bit, zero wait: one cycle per fetch, so the spacing is
@@ -4644,7 +4644,7 @@ v8_race_end:
 
 @ ── slot 41: CONTEND2 — contention with the renderer fully loaded ────────
 @ CONTEND (slot 14) measured an idle-ish machine and dingbat matched it
-@ exactly; bus.nim charges PRAM/VRAM/OAM a constant and models no renderer
+@ exactly; bus.rs charges PRAM/VRAM/OAM a constant and models no renderer
 @ contention at all, so this page loads the PPU as hard as the hardware
 @ allows and re-measures.  Load: 128 OBJs of 64x64 at Y=40, X = 0..127, all
 @ overlapping the sampled line, plus every background the mode has.
@@ -5170,7 +5170,7 @@ v8_ch1_wait:
     .ltorg
 
 @ ── slot 45: MEMCTL — 0x04000800, the internal memory control ────────────
-@ IDENT read 0D000020 on hardware; mmio.nim keeps the value for readback and
+@ IDENT read 0D000020 on hardware; mmio.rs keeps the value for readback and
 @ implements none of its effects.  Only the documented WS field (bits 24-27)
 @ is written here, and only through a read-modify-write, so bit 0 (disable
 @ WRAM) and bit 4 (enable the 256K WRAM) keep whatever the console booted

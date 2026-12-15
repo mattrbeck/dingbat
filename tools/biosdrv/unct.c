@@ -3,7 +3,7 @@
 // routine (literals and back-references, runs and literal runs, 4- and
 // 8-bit Huffman trees, every BitUnPack width pair, the three Diff filters),
 // into EWRAM and VRAM. ARM caller in IWRAM (bd_callfn_stk: the stack the
-// routine leaves). For tools/biosdrv/steptrace.nim and compare.py.
+// routine leaves). For rust/crates/dingbat-tools/src/bin/steptrace.rs and compare.py.
 // RESULT[2] = case.
 #include "drv.h"
 #define Q() (REG16(0x04000102) = 0)

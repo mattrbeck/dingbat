@@ -1,6 +1,6 @@
 #!/bin/sh
 # The desktop app's SDL 3 input and window paths, driven through the real
-# event loop (-d:gui_driver) in a hidden, muted window with a scratch HOME:
+# event loop (feature gui_driver) in a hidden, muted window with a scratch HOME:
 #
 #   keys      z, and 'Z' as SDL 3 reports z under Shift or Caps Lock, all
 #             press the button bound to z (GBA A), read from the input log
@@ -22,7 +22,7 @@
 # Needs SDL 3 and a display: macOS, or Linux under X (CI runs it in Xvfb,
 # test.yml's desktop-gui job; there SDL_AUDIO_DRIVER=dummy). From the repo
 # root:
-#   tests/desktop_gui_test.sh            (builds ./dingbat_gui_test)
+#   tests/desktop_gui_test.sh            (builds rust/target/gui_driver/testrel/dingbat)
 #   DINGBAT_GUI_BIN=path tests/desktop_gui_test.sh
 set -u
 
@@ -32,10 +32,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 bin=${DINGBAT_GUI_BIN:-}
 if [ -z "$bin" ]; then
-  bin="$root/dingbat_gui_test"
+  bin="$root/rust/target/gui_driver/testrel/dingbat"
   echo "building $bin ..."
-  nim c -d:release -d:gui_driver --hints:off -o:"$bin" src/dingbat.nim \
-    > "$work/build.log" 2>&1 \
+  (cd rust && cargo build --profile testrel --target-dir target/gui_driver \
+    -p dingbat-desktop --features gui_driver --bin dingbat) > "$work/build.log" 2>&1 \
     || { tail -20 "$work/build.log"; exit 1; }
 fi
 fails=0

@@ -1,5 +1,5 @@
 @ A timer interrupt raised just before a preemptible DMA burst is still
-@ taken (tests/irqburst_test.nim).
+@ taken (rust/crates/dingbat-tests/src/bin/irqburst_test.rs).
 @
 @ The CPU's interrupt synchroniser stops while a DMA holds the bus, so the
 @ check that recognises a timer interrupt is held to the burst's end. A

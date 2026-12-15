@@ -5,7 +5,7 @@
 @ 0x4F timer cycles (0x46 once in nine), and the byte path at 0x46 three
 @ times in three, though the code from the store to the poll is the same
 @ in both cases: the two differ only in the cycles before the store. A
-@ fixed hold (keypad.nim KEYPAD_IRQ_HOLD) cannot answer both; a condition
+@ fixed hold (keypad.rs KEYPAD_IRQ_HOLD) cannot answer both; a condition
 @ sampled on a divided clock can.
 @
 @ The case is keyirq2's case 0 (IME clear, IE keypad, KEYCNT 0, a quiet

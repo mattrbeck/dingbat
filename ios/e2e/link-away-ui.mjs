@@ -11,7 +11,7 @@
 //   xcodegen generate --spec ios/e2e/uitest/project.yml --project ios --project-root ios
 //   xcodebuild -project ios/DingbatUITest.xcodeproj -scheme DingbatUITest \
 //     -sdk iphonesimulator -destination id=<udid> -derivedDataPath <dd> build-for-testing
-//   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.wasm
+//   rust/web-em/build.sh                       # web/em.wasm
 //   node ios/e2e/link-away-ui.mjs <dd> [simulator udid]
 //
 // The test's screenshots (card, armed, after) are in $SHOTS/link-away-ui.xcresult;

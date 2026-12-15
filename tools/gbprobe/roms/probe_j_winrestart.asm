@@ -1,6 +1,6 @@
 ; probe_j_winrestart -- how many dots does a mid-line window start cost?
 ;
-; gb.nim WIN_RESTART_COUNTER / CGB_WIN_RESTART_COUNTER: "Which fetcher step a
+; gb.rs WIN_RESTART_COUNTER / CGB_WIN_RESTART_COUNTER: "Which fetcher step a
 ; window start's restarted fetch resumes at, per model: 0 = fetch_counter 0, a
 ; six-dot startup fetch (Pan Docs); 1 = five dots. Both ship 0. DMG 0 is
 ; pinned by mealybug's DMG set. A five-dot CGB restart is suggested by probe

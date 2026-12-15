@@ -9,7 +9,7 @@ and what closed it, so the verdicts are not re-derived.
 `misc-edge.c` is the one suite file whose `doResult` call passes
 `(expected, value)` where every other file passes `(value, expected)`, so
 its raw lines print the ROM's constant as "Got" and dingbat's measurement
-as "vs". `dingbat_test_runner.nim` un-swaps that section before writing the
+as "vs". `rust/crates/dingbat-tests/src/bin/dingbat_test_runner/main.rs` un-swaps that section before writing the
 table; read the table, not the raw log. The suite ROM is
 `mgba-suite-auto/releases/latest`, and a newer ROM can change the test
 count (the move from v1.0 removed ten rows).
@@ -118,7 +118,7 @@ so matching 2725 by choosing one is fitting, not modelling. Both reference
 emulators fail the row too; one returns dingbat's value bit for bit and the
 other returns one of the same three.
 
-The lever is the grant. At `-d:HBLANK_DMA_REQUEST_DELAY=9` (through 12) the
+The lever is the grant. At `HBLANK_DMA_REQUEST_DELAY=9` (through 12) the
 whole suite is green, 6998/6998, and that row is the only line in all 6998
 that changes. The constant itself is refuted, but by p50 HDMAPHASE and not by
 hdmamul: hdmamul reports the V-blank DMA's write minus the H-blank DMA's and
@@ -185,7 +185,7 @@ loop taking one extra iteration at two of seven phases — and is withdrawn.
 ## Video tests (interactive only)
 
 The Video suite has no automated verdict and the auto-run ROM the runner
-fetches skips it. `tests/mgba_video.nim` drives upstream's interactive build
+fetches skips it. `rust/crates/dingbat-tests/src/bin/mgba_video.rs` drives upstream's interactive build
 through its menus and diffs each test's "actual" frame against its
 "expected" one. All seven are pixel-exact; the four that did not match
 before 2026-09-15 are PPU behaviour in `ppu.rs` (see `bg_enable_hist`,

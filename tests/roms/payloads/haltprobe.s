@@ -19,7 +19,7 @@
 @
 @ 0x04000300..0x04000301 answer only to BIOS code, which is why SWI 2 works:
 @ the BIOS does the write itself. dingbat honoured it from anywhere and halted
-@ where hardware does not, fixed in gba/mmio.nim.
+@ where hardware does not, fixed in gba/mmio.rs.
 @
 @ arg r0 selects the method: 0 = strb HALTCNT, 1 = SWI 2.
 @ +0 (w) TM0 after the halt, +4 (w) VCOUNT after the halt, +8 (b) marker 80

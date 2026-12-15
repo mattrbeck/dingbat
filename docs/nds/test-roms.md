@@ -107,7 +107,7 @@ line polygons, the swapped vertical left glitch, trapezoids, the vertical
 right edge shift, horizontal line polygons, second-vertex quirks. The
 round-6 rules of docs/nds/3d-edges.md ("Chains, facing and swapped
 rows") passed all but four; round 7 fitted those, and
-`tests/nds_testroms_test.nim` now checks 77 of 77:
+`rust/crates/dingbat-tests/src/bin/nds_testroms_test.rs` now checks 77 of 77:
 
 | # | Test | What was wrong | Fix (docs/nds/3d-edges.md) | Reference |
 |---|---|---|---|---|
@@ -123,8 +123,7 @@ polygon/vertex RAM limits, scanline timing) needs its data file re-recorded
 
 ## Fixes
 
-Each in its own commit, each with checks in `tests/nds_testroms_test.nim`
-(`nimble test_ndstestroms`).
+Each in its own commit, each with checks in `rust/crates/dingbat-tests/src/bin/nds_testroms_test.rs`.
 
 1. **POWCNT1 gates its units** (`be36c369`; `bus9.rs` pal_oam_on,
    io9_write; `boot.rs`). Found by gx_powcnt: with engine A off its
@@ -159,7 +158,7 @@ Each in its own commit, each with checks in `tests/nds_testroms_test.nim`
    returns 8MB state)"; BlocksDS `system/swi_calls` prints it; the
    reference prints 0); the HLE BIOS now answers the same when the cache
    covers the probe or its mirror (`hle_bios.rs`, two new cases in
-   `tests/nds_hle_bios_test.nim` against the real BIOS). SoulSilver runs its main RAM
+   `rust/crates/dingbat-tests/src/bin/nds_hle_bios_test.rs` against the real BIOS). SoulSilver runs its main RAM
    write-back (36 lines apart from memory at frame 600) and renders
    frames 3000/5000/8000 unchanged; host instructions +1.0 % over its first
    3000 frames. Of the 60 homebrew titles and 72 nds-examples run 600

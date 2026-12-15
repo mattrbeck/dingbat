@@ -1238,7 +1238,7 @@ final class GameSession: NSObject, ObservableObject {
 
     /// captureState in two halves: copied out here, then hashed and deflated
     /// by `sealState` on any thread (a DS's took tens of ms of the tick). nil
-    /// on a core without them (the Nim side of the two-core library).
+    /// when the core gives none.
     private func openState() -> Data? {
         guard game != nil else { return nil }
         if isNDS { GameRenderer.shared.syncNdsScreens() }
@@ -1693,7 +1693,7 @@ final class GameSession: NSObject, ObservableObject {
         return Settings.shared.dmgPalette
     }
 
-    /// A raw BGR555 pixel under the shades: the core's four greys (gb.nim
+    /// A raw BGR555 pixel under the shades: the core's four greys (gb.rs
     /// DMG_COLORS) become their palette entries as RGBA (R first); nil for
     /// anything else, which keeps its own colour.
     static func shadeRGBA(_ v: UInt16, _ shades: [UInt32]) -> UInt32? {

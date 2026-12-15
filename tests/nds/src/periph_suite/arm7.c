@@ -5,7 +5,7 @@
 
    Timeline (frames of 560190 bus cycles from the timers' start, so long
    sections don't lose count); the presses are the
-   ones tests/nds_periph_test.nim and the reference runs give:
+   ones rust/crates/dingbat-tests/src/bin/nds_periph_test.rs and the reference runs give:
      start   SPI busy times and IRQ, SPIDATA during a transfer, 16-bit
              mode, RCNT, power manager registers, TSC channels (released),
              firmware flash ID/status/page-program busy

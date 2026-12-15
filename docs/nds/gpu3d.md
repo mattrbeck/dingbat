@@ -48,7 +48,7 @@ without it.
   occasional one-frame difference that the two cores' host clocks cause
   and a re-run clears), the live app check
   (`tools/gpu3d/live.mjs`), the dump harness (`tools/gpu3d/run.mjs`),
-  `tests/nds_3d_test.nim`.
+  `rust/crates/dingbat-tests/src/bin/nds_3d_test.rs`.
 - **Still open**: the web's GPU path measured on phones; run-ahead.
   `nds/gpu3d.js` is cached on first fetch as the DS core is (sw.js),
   and minified on deploy. The iOS app's Metal port, its checks and its
@@ -193,7 +193,7 @@ with the GPU path) decides per frame, exactly:
   `render_frame`: `draw_polygon[1, false]` walks each polygon's rows and
   spans and charges them (`charge`) without plotting or decoding
   texels. The line costs, RDLINES and the underflow flag come out as a
-  full render's (`tests/nds_3d_test.nim` checks every scene).
+  full render's (`rust/crates/dingbat-tests/src/bin/nds_3d_test.rs` checks every scene).
 - The display's 3D line is not pulled (`touch_line`: the render
   happens on time, for the costs and the export, no dots copied).
   Engine A composites with an all-transparent 3D line (`gpu.none3d`).
@@ -240,7 +240,7 @@ leaves no layer scratch to make planes from (`gp_on`).
   finishes no sooner). `render.cost_bound` charges every polygon on
   every row between its top and bottom vertices with its vertices' x
   range plus a dot each side, one pass over the vertices and no edge
-  walked; it is at least each line's cost (`tests/nds_3d_test.nim`,
+  walked; it is at least each line's cost (`rust/crates/dingbat-tests/src/bin/nds_3d_test.rs`,
   every scene). When it already leaves the cache full and no underflow
   (`costs_fit`), so do the exact costs, and `render_costs` does not run;
   otherwise it does. That settles 85 % of SoulSilver's skipped renders
@@ -349,13 +349,13 @@ exactly:
   planes (32 frames of the GS field, title and SoulSilver at 2x and 4x,
   all identical); `live.mjs`'s 1x check (60 frames each, the GPU's
   screens equal to the native ones, the pictures taken from them too);
-  `tests/nds_3d_test.nim` (line costs); state field diffs (above).
+  `rust/crates/dingbat-tests/src/bin/nds_3d_test.rs` (line costs); state field diffs (above).
 - **Step 3.** The sweep with `--skip`, drawing as the app does (the
   scene only when its gen is new, only the plane rows written since
   the last upload): 789 of 789 runs identical. `live.mjs` in all three
   scenes: 100 %. `-d:nds_cost_check` agreed in every frame of the
   three scenes; their state hashes match the skip before step 3.
-  `tests/nds_3d_test.nim` also checks the bound against every scene's
+  `rust/crates/dingbat-tests/src/bin/nds_3d_test.rs` also checks the bound against every scene's
   line costs, and that turning the export on again over a still scene
   draws the planes afresh: before, a line whose planes were kept went
   on being taken as kept in the new, zeroed planes (`set_gp_on`), so
@@ -687,7 +687,7 @@ the 3D to the core for the run without changing the choice
   version, every SoulSilver frame was wrong). A review's probes: 2 frames
   in flight at 4x exact on all three; `lin_r` and the 64-bit depth equal
   to the two-word versions over millions of random inputs.
-  `tests/ios_api_test.nim` covers the C API: the export on, off and set
+  `rust/crates/dingbat-tests/src/bin/ios_api_test.rs` covers the C API: the export on, off and set
   again, current around a load and a rewind, `put_screens`, a rewind
   under the skip showing the same picture as without it.
 - **Cost**, millions of instructions a frame on the Mac (the iOS
@@ -787,13 +787,13 @@ the 3D to the core for the run without changing the choice
   `engine2d.rs` (`gpu_paint_line`'s `clear3d`, `gp_on`),
   `rewinding.rs nds_rewind_frame`, `rewind.rs push_next`,
   `nds_set_gpu_skip`, `index.js ndsGpuSkip` / `ndsGpuRgba`.
-- `tools/ndsrun.nim`: `--gpu`, `--gpu-skip`, `--gpu-dump`.
+- `rust/crates/dingbat-tools/src/bin/ndsrun.rs`: `--gpu`, `--gpu-skip`, `--gpu-dump`.
 - `tools/gpu3d/run.mjs`: the dump harness.
 - `tools/gpu3d/live.mjs`: the live check and timings (`--uncapped`
   picks and orders the uncapped modes; `GPU ... full` uploads the
   planes whole and draws every scene).
 - Step 3: `render.rs cost_bound` / `costs_fit`, `gpu3d.rs`
-  (`cost_fits`, `scene_serial`; the Nim twin's `-d:nds_cost_check`), `gpu.rs`
+  (`cost_fits`, `scene_serial`), `gpu.rs`
   (`gpu_epoch`, `gpu_row_at` / `gpu_row2_at`, `gpu_valid` on capture
   and VRAM-display lines only), `nds_gpu_epoch` / `nds_gpu_rows`,
   `gpu3d.js planeRows`, `index.js ndsGpuTexture`.
@@ -818,4 +818,4 @@ the 3D to the core for the run without changing the choice
   `currentImage`, `PlayView` `Share.screenshot`; `rust/crates/dingbat-ios/src/api.rs`
   (`dingbat_nds_set_gpu*`, `dingbat_nds_gpu_*`, `_gpu_current`,
   `_put_screens`, `ndsScreensReplacedAt`, `present_live` /
-  `present_frame`); `tests/ios_api_test.nim`; `tools/gpu3d/metal/`.
+  `present_frame`); `rust/crates/dingbat-tests/src/bin/ios_api_test.rs`; `tools/gpu3d/metal/`.

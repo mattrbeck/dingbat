@@ -10,7 +10,7 @@
 @ The console reads none at any prescaler (AGB SP, 2026-10-02). dingbat
 @ read one 0 every 16 frames: its per-frame rebase left a timer's anchor
 @ in the future of the rebased clock, so a read in the frame's first few
-@ cycles took the "not started yet" path (gba.nim end_frame). Found by
+@ cycles took the "not started yet" path (gba.rs end_frame). Found by
 @ envrestart.s, whose waits on TM2 came back early.
     .include "probe.inc"
     .arm

@@ -1,6 +1,6 @@
 # Super Game Boy: borders and palettes
 
-Module: `rust/crates/dingbat-core/src/gb/sgb.rs`. Test: `nimble test_sgb` (`tests/sgb_test.nim`
+Module: `rust/crates/dingbat-core/src/gb/sgb.rs`. Test: `rust/crates/dingbat-tests/src/bin/sgb_test.rs` (
 against `tests/roms/sgbtest.gb`, built by `tests/roms/sgbtest.py`). Spec:
 [Pan Docs, SGB Functions](https://gbdev.io/pandocs/SGB_Functions.html) and its
 sub-pages (Command Packet, VRAM Transfer, Color Palettes, Unlocking).
@@ -148,7 +148,7 @@ window does not blink 256→160→256) and the two PPU hook pointers.
 
 The reader **peeks the tag**: a state saved with SGB on loads with SGB off
 (section read into a throwaway) and vice versa, decided by the payload, not
-this machine's configuration. Pinned both directions in `tests/sgb_test.nim`.
+this machine's configuration. Pinned both directions in `rust/crates/dingbat-tests/src/bin/sgb_test.rs`.
 A rev-5 state for an SGB cart is refused by pre-SGB builds; states for other
 carts are byte-identical. See `docs/dev/savestate_compat.md`.
 

@@ -2,7 +2,7 @@
 
 `ndsref` loads a libretro core (a prebuilt shared library), runs a DS ROM for
 N frames with no window and no audio device, and writes frames as 256x384
-PNGs in `tools/ndsrun.nim`'s layout (top screen above bottom) plus the run's
+PNGs in `ndsrun`'s layout (top screen above bottom) plus the run's
 audio as a WAV. It is the black-box half of a comparison: the core is only
 ever *run* (docs/dev/oracles.md: running another emulator is allowed and
 recorded; reading its implementation is not). Only the public libretro API
@@ -18,7 +18,7 @@ header (`libretro.h`, MIT, vendored here) is used.
 ## Build
 
     sh tools/ndsref/build.sh            # -> tools/ndsref/ndsref
-    nimble ndsref_build                 # the same, plus tools/ndsref/ndsrun
+    (cd rust && cargo build --release -p dingbat-tools --bin ndsrun)   # -> rust/target/release/ndsrun
 
 ## ndsref
 
@@ -108,7 +108,7 @@ Exit 0 when identical within `--tol`, 1 otherwise.
         [--bios DIR] [--opt KEY=VALUE].. [--relocate] [--tol N]
         [--out DIR] [--ndsrun PATH]
 
-Runs `ndsrun` (built into `tools/ndsref/ndsrun` when missing, or `$NDSRUN`)
+Runs `ndsrun` (`rust/target/release/ndsrun`, built when missing, or `$NDSRUN`)
 and `ndsref --depth5` with the same frames and inputs, then `ndsdiff` on each
 shot: `DIR/ours_<F>.png`, `DIR/ref_<F+K>.png`, `DIR/diff_<F>.png`. `--ref-offset
 K` compares our frame F with the core's F+K (input frames shift with it).

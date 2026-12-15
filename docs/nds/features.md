@@ -98,7 +98,7 @@ GB/GBA); taking a payload has no side effect on the machine (below).
 
 ## Evidence
 
-- `tests/nds_cheats_test.nim` (`nimble test_ndscheats`): every code type
+- `rust/crates/dingbat-tests/src/bin/nds_cheats_test.rs`: every code type
   above against a flat memory -- writes, the four word and four masked
   conditions, nesting, B/D3-DC, loops with D1 and D2's flush, C5 every
   fourth frame, E/F, a 2^32-pass loop that returns, CodeBreaker's codes,

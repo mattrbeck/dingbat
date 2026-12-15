@@ -19,7 +19,7 @@ or fails, so `--mode=microtest` reports it either way:
     ./dingbat_test <out>/oam_int_if_edge_a_k3.gb --mode=microtest --timeout=60
 
 The four shipped members (tail 0x233) put hardware's `$E2` window at k = 1..3.
-See STAT_M2_LEAD in gb/ppu.nim.
+See STAT_M2_LEAD in gb/ppu.rs.
 """
 import os
 import sys

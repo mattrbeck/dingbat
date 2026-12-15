@@ -13,12 +13,12 @@ default.
 
 ## Pieces
 
-- `gba_audiodump.nim` — headless dingbat capture; boots the real BIOS and runs
+- `gba_audiodump.rs` — headless dingbat capture; boots the real BIOS and runs
   unthrottled. `zoh` forces zero-order hold for a same-binary A/B.
 
-      nim c -d:test_harness -d:release --path:src -o:gba_audiodump tools/nbadiff/gba_audiodump.nim
-      DINGBAT_GBA_AUDIO_DUMP=cubic.s16 ./gba_audiodump gba_bios.bin rom.gba 5400
-      DINGBAT_GBA_AUDIO_DUMP=zoh.s16   ./gba_audiodump gba_bios.bin rom.gba 5400 zoh
+      (cd rust && cargo build --release -p dingbat-tools --bin gba_audiodump)
+      DINGBAT_GBA_AUDIO_DUMP=cubic.s16 rust/target/release/gba_audiodump gba_bios.bin rom.gba 5400
+      DINGBAT_GBA_AUDIO_DUMP=zoh.s16   rust/target/release/gba_audiodump gba_bios.bin rom.gba 5400 zoh
 
 - `compare_bands.py` — Welch band powers, exact diff of two deterministic dingbat runs,
   WAV rendering. Dingbat `.s16` dumps are DAC-scale ±512: divide by 512, not 32768.
@@ -29,7 +29,7 @@ default.
 
       NBA_AUDIO_DUMP=nba.f32 ./NanoBoyAdvance rom.gba &
 
-gs_bon (Golden Sun HLE) is dormant unless built with `-d:gsbon`; `mp2k` mode on a default
+gs_bon (Golden Sun HLE) is dormant unless the core is built with the `gsbon` feature; `mp2k` mode on a default
 build affects only m4a/MP2K titles.
 
 ## Gotchas
@@ -37,8 +37,8 @@ build affects only m4a/MP2K titles.
 - Cross-emulator sample alignment is a dead end for undriven commercial boots (logo/menu
   pacing differs by seconds and wanders). Compare band statistics of matching passages, or
   listen. A demo ROM's timeline is emulator-independent and does align.
-- `DINGBAT_FIFO_INTERP=0` is compiled out under `-d:test_harness`; the harness pokes
+- `DINGBAT_FIFO_INTERP=0` is compiled out under the `test_harness` feature; the harness pokes
   `emu.apu.dma_channels.fifo_interp` instead.
 - Two dingbat runs of the same ROM/frame count are bit-deterministic; their dump
-  difference isolates a mixer change exactly. `-d:mp2kwav` counters report FIFO drops and
+  difference isolates a mixer change exactly. The `mp2kwav` feature's counters report FIFO drops and
   empty pushes.

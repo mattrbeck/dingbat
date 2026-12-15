@@ -9,7 +9,7 @@ import { loadApp } from "./helpers.mjs";
 
 const MAGIC = [..."DGBSTATE"].map((c) => c.charCodeAt(0));
 
-// StateRejectKind ordinals from src/dingbat/common/serialize.nim.
+// StateRejectKind ordinals from rust/crates/dingbat-core/src/common/serialize.rs.
 const SRK = {
   NONE: 0, NOT_A_STATE: 1, WRONG_CORE: 2, WRONG_ROM: 3,
   TOO_NEW: 4, TRUNCATED: 5, CORRUPT: 6, NO_FILE: 7,

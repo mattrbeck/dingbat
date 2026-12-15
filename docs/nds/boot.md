@@ -12,7 +12,7 @@ Code: `rust/crates/dingbat-core/src/nds/io/cartcrypt.rs` (KEY1, KEY2, secure-are
 `io/cart.rs` (the card's protocol), `boot.rs` (`direct_boot`,
 `firmware_boot`, `synth_firmware`), `nds.rs` (`NdsBoot`, `new_nds`,
 `load_nds`), `io/spi.rs` (user-settings choice). Tests:
-`tests/nds_boot_test.nim` (`nimble test_ndsboot`).
+`rust/crates/dingbat-tests/src/bin/nds_boot_test.rs`.
 
 ## What the hardware does
 
@@ -103,7 +103,7 @@ ndsrun ROM --boot firmware --bios DIR                 # or no ROM: the menu
 `nbFirmware` needs all three dumps and no forced HLE; otherwise it prints
 why and direct-boots. To get into a game: `--press A@300,A@460` (A leaves
 health and safety, A launches the selected card), or touch anywhere on the
-warning and on the card's tile. `-d:ndsdebug` builds take `--cartlog`: one
+warning and on the card's tile. `ndsrun --cartlog` prints one
 line per card transfer (mode, ROMCTRL, plain command, first reply bytes).
 
 **Wasm (not done).** `nds_load` in `rust/crates/dingbat-em-nds/src/dingbat_nds_wasm.rs` needs a boot

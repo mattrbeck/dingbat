@@ -151,7 +151,7 @@ model no cache contents at all:
 | WB | v2 stored through the write-back data cache; C7,C5,1 alone; C7,C10,1 + C7,C5,1 | 1 1 2 | 1 1 2 | 1 2 2 |
 | EVI | v2 stored, 8 other lines of the set run | 1 2 | 1 2 | 1 2 |
 
-`tests/nds_testroms_test.nim` "ARM9 instruction cache contents" pins the
+`rust/crates/dingbat-tests/src/bin/nds_testroms_test.rs` "ARM9 instruction cache contents" pins the
 same through the bus (ARM7 and uncached-mirror stores, dirty data-cache
 lines, clean, whole invalidate, off/on, round-robin eviction after four
 lines of a set, Thumb halves, a save state, prefetch) and runs the ROM.

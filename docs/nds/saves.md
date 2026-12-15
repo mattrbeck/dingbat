@@ -9,8 +9,8 @@ Pokemon SoulSilver's CONTINUE fail without a firmware dump.
 Code: `rust/crates/dingbat-core/src/nds/io/backup.rs` (chip + file rules), `io/cart.rs`
 (the slot's SPI and the one per-game override), `boot.rs` (`synth_firmware`),
 `web/index.js` (`applyImportedSave`, `persistSave`, "Nintendo DS").
-Tests: `tests/nds_system_test.nim` (save chip types, save files),
-`tests/nds_boot_test.nim` (synthesized firmware structure; with the user's
+Tests: `rust/crates/dingbat-tests/src/bin/nds_system_test.rs` (save chip types, save files),
+`rust/crates/dingbat-tests/src/bin/nds_boot_test.rs` (synthesized firmware structure; with the user's
 dump, a run-time comparison), `web/tests/nds.test.mjs`, `web/e2e/nds.e2e.mjs`,
 `web/e2e/nds-soulsilver.e2e.mjs` (local only).
 

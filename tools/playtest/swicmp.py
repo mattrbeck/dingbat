@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Replay one script's [new] timeline under the HLE and the official BIOS
-(the -d:biosdrvtrace driver) with the driver's `swilog` on, and report the
+(the driver built with the biosdrvtrace feature) with the driver's `swilog` on, and report the
 first SWI call whose start or length differs -- where hlecmp.py's frame
 hashes part, this says which BIOS call moved first.
 

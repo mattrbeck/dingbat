@@ -2,7 +2,7 @@
  *
  * Loads a libretro core (a shared library), runs a ROM for N frames with no
  * window and no audio device, and writes the requested frames as 256x384
- * PNGs (top screen above bottom), the same layout tools/ndsrun.nim writes,
+ * PNGs (top screen above bottom), the same layout ndsrun writes,
  * plus the whole run's audio as a WAV. See tools/ndsref/README.md.
  *
  * Only the public libretro API (libretro.h, MIT) is used. The core is a black
@@ -504,7 +504,7 @@ static void pixel_rgb(int x, int y, uint8_t *o) {
 static int depth5;
 
 /* --depth5: keep each channel's top 5 bits and widen them the way
-   tools/ndsrun.nim does ((c << 3) | (c >> 2)), so a core that widens 5- or
+   ndsrun does ((c << 3) | (c >> 2)), so a core that widens 5- or
    6-bit colour differently still compares exactly. */
 static void to_depth5(uint8_t *o) {
   for (int k = 0; k < 3; k++) {
@@ -575,7 +575,7 @@ static int button_id(const char *s) {
 
 /* "KEY@F[+D|-L]" items, comma separated; KEY may be TOUCH:x:y. Held from
    frame F (0-based, applied before that frame runs), released at frame
-   F+D (default D = 2) or L - the tools/ndsrun.nim --press syntax. */
+   F+D (default D = 2) or L - the ndsrun --press syntax. */
 static void parse_presses(const char *spec, int force_touch) {
   char *dup = strdup(spec), *save = NULL;
   for (char *item = strtok_r(dup, ",", &save); item; item = strtok_r(NULL, ",", &save)) {

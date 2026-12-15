@@ -6,7 +6,7 @@
 // Message in:  { id, state, fb, w, h, scale, q, sav } (ArrayBuffers, moved)
 // Message out: { id, packed, pic, saveSig } or { id, error }
 
-// pack_state (src/dingbat/common/serialize.nim): the 32-byte header as it
+// pack_state (rust/crates/dingbat-core/src/common/serialize.rs): the 32-byte header as it
 // is, flagged deflated (bit 15 of the u16 at 14), then the rest as zlib.
 const HEADER = 32;
 const MAGIC = "DGBSTATE";

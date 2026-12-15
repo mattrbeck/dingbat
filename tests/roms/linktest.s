@@ -1,4 +1,4 @@
-@ Multi-mode lockstep link acceptance ROM (tests/dingbat_test.nim --mode=linktest).
+@ Multi-mode lockstep link acceptance ROM (rust/crates/dingbat-tests/src/bin/dingbat_test/main.rs --mode=linktest).
 @
 @ Both linked units run this same image; each detects its role from the SI
 @ bit (SIOCNT bit 2: 0 = parent, 1 = child). The parent runs 16 multi-mode

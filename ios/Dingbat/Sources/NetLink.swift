@@ -1208,8 +1208,8 @@ final class NetLink: ObservableObject {
 
     // MARK: sync checks (web netplay.js "Sync checks"; tools/formal/WebState/LinkSync.lean)
 
-    /// Both games' fingerprints cross every 120 frames (rollback.nim
-    /// syncEvery). They differ: both stop at the later of two proposed
+    /// Both games' fingerprints cross every 120 frames (gba/rollback.rs
+    /// sync_every). They differ: both stop at the later of two proposed
     /// frames, send the friend their own game's state, and start the session
     /// again from the two states. Only to a friend whose HELLO says it checks.
     private final class Resync {

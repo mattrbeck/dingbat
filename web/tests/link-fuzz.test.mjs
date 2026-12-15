@@ -3,7 +3,7 @@
 // past the caps) on a session set up as rbConnect sets one up, before the
 // link starts. Nothing it is sent may throw out of the handler, hold more
 // than the caps allow (RB_STATE_MAX, RB_ROM_MAX), or start the game.
-// tests/link_hostile_test.nim does the same for the cores' side; the state
+// rust/crates/dingbat-tests/src/bin/link_hostile_test.rs does the same for the cores' side; the state
 // a friend sends is fuzzed there (tests/fuzz).
 
 import test from "node:test";

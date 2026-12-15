@@ -59,7 +59,7 @@ The desktop's Link Cable window opens on **Online**: type a code, Connect, and a
 who types the same code (on dingbat.gg, the iPhone app or another desktop) is linked, a
 Game Boy or a GBA game, as the web does it: the same signaling server, WebRTC data
 channel and input rollback, so every pairing of the three works
-(`src/dingbat/frontend/online_link.nim`, a port of the iOS app's `NetLink.swift`; the
+(`rust/crates/dingbat-desktop/src/online_link.rs`, a port of the iOS app's `NetLink.swift`; the
 manual code exchange is iOS and web only). A dropped connection resumes, pause and 2x
 are shared, and rewind, fast forward, cheats and state loading are off while linked.
 On every platform a link ends only when a player disconnects or quits, or when the
@@ -67,9 +67,9 @@ friend is gone for good (redialed for 3 minutes); a quiet cable never ends it, s
 game's cable pattern can be told from outside.
 `--online CODE` connects on start; `--signal ws://host:port` points at another server.
 
-It links libdatachannel and mbedTLS statically: `nimble webrtc` builds them into
-`deps/webrtc` (cmake, a C++ compiler and python3; `-d:webrtc_prefix=DIR` points
-elsewhere). Tests: `tests/desktop_online_link_test.nim` (two links in one process),
+It links libdatachannel and mbedTLS statically:
+`.github/scripts/build-webrtc.sh deps/webrtc` builds them (cmake, a C++ compiler and
+python3), and `--features online` links them. Tests: `rust/crates/dingbat-desktop/src/bin/desktop_online_link_test.rs` (two links in one process),
 `tests/desktop_online_e2e.sh` (the app itself) and `web/e2e/link-native.e2e.mjs` (a
 browser and a native player, byte-identical states); all need node for the local
 signaling server.

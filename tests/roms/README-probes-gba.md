@@ -87,7 +87,7 @@ TEST sprite (one digit per 8-pixel group of the sprite).
 Band C must show a complete TEST and NEXT whatever happens; if it does
 not, the page is measuring something else.
 
-**Constant tested** `src/dingbat/gba/ppu.nim`, `render_sprites_impl`:
+**Constant tested** `rust/crates/dingbat-core/src/gba/ppu.rs`, `render_sprites_impl`:
 `obj_cycles = if hblank_interval_free: 954 else: 1210`, and the comment
 "The sprite that exhausts the budget still draws fully: Assumed;
 hardware likely truncates it".
@@ -172,7 +172,7 @@ On +24/+28: `C0FFEE42` = the DMA engine reads the shared bus latch;
 `A5A5A5A5` = each channel repeats its own last word; `00000000` = an
 unmapped DMA read delivers zero.
 
-**Constant tested** `src/dingbat/gba/bus.nim` `read_open_bus_value` —
+**Constant tested** `rust/crates/dingbat-core/src/gba/bus.rs` `read_open_bus_value` —
 "The exact window — the DMA's own reads plus exactly one CPU instruction
 after the burst — is Assumed; no ROM pins its length."
 
@@ -231,7 +231,7 @@ stream has no seams.
 * **Does PSG volume 3 mute?** Compare step 1's level with steps 0/2/3.
   Silence = mute. Equal to step 0 = it behaves as 100%. Anything else
   (e.g. 4x step 3) is a fourth level nobody has documented.
-  Constant pinned: `src/dingbat/gba/apu.nim` — "Value 3 is modelled as
+  Constant pinned: `rust/crates/dingbat-core/src/gba/apu.rs` — "Value 3 is modelled as
   silence: Assumed (prohibited value)" (`psg_muted`).
 * **What are 0/1/2 worth?** Steps 3, 2, 0 should sit 6 dB apart if
   25/50/100% is right.
@@ -270,7 +270,7 @@ steps** because it mutes volume 3; 12 tones on hardware refutes that
 outright and re-aligns everything after step 1.
 
 Two dingbat-side notes for the comparison: the negative half of the
-full-scale square clips at -256 because `dma_channels.nim` scales a FIFO
+full-scale square clips at -256 because `dma_channels.rs` scales a FIFO
 byte `shl 1` before the SOUNDCNT_H volume shift (a symmetric hardware
 recording would say that scaling is 2x too large), and the FIFO cubic
 interpolation smooths the staircase, so dingbat's level counts are a
@@ -391,7 +391,7 @@ row is ~1006 cycles plus latency and a vblank row two lines plus latency.
   where clear beats set (or set beats clear) — the case a "write 1 to
   acknowledge" model has to choose and dingbat chose silently.
 
-**Constants tested** `src/dingbat/gba/interrupts.nim` `IRQ_SYNC_DELAY`
+**Constants tested** `rust/crates/dingbat-core/src/gba/interrupts.rs` `IRQ_SYNC_DELAY`
 and `HBLANK_IRQ_SYNC_DELAY` (each fitted to one mGBA-suite test), and the
 halt-wake path in `cpu.nim`.
 
@@ -445,7 +445,7 @@ the interesting quantity is `loaded - blank` per region.
 * mode 2 against mode 0 on the same region: whether an affine background's
   fetch pattern costs the CPU more than a text background's.
 
-**Constant tested** `src/dingbat/gba/bus.nim` `ACCESS_TIMING_TABLE` — the
+**Constant tested** `rust/crates/dingbat-core/src/gba/bus.rs` `ACCESS_TIMING_TABLE` — the
 constant PRAM/VRAM/OAM charge, and the absence of any renderer-load term.
 
 **Result** (session 5, 2026-09-04): renderer contention is real. OAM:
@@ -561,7 +561,7 @@ prescaler-64 periods). IWRAM is 32-bit and zero-wait, so a sled offset of
 * `+28` equal to `+29`: a freshly enabled timer inherits the running
   one's phase — the strongest single statement of "one shared divider".
 
-**Constant tested** `src/dingbat/gba/timer.nim` — `cycle_enabled` per
+**Constant tested** `rust/crates/dingbat-core/src/gba/timer.rs` — `cycle_enabled` per
 timer, i.e. a per-timer phase origin rather than a global divider.
 
 **Result** (session 5, 2026-09-04): one free-running divider is shared by
@@ -624,7 +624,7 @@ the four of them span roughly one 65536-cycle length step.
 * `+22` against `+0`: whether a retrigger restarts the length counter or
   leaves it where it was.
 
-**Constants tested** `src/dingbat/gba/apu.nim` — the frame sequencer's
+**Constants tested** `rust/crates/dingbat-core/src/gba/apu.rs` — the frame sequencer's
 phase origin and whether the master enable resets it, and the length
 counter's step.
 
@@ -645,7 +645,7 @@ dingbat's pre-run capture was CRC **1376**.
 **Photograph** the page. Three reads of `0x04000800`, its access widths,
 its mirrors, and three EWRAM timing rows.
 
-IDENT read `0D000020` on hardware; `mmio.nim` then kept the value for readback
+IDENT read `0D000020` on hardware; `mmio.rs` then kept the value for readback
 and implemented none of its effects. Only the documented WS field (bits
 24-27) is written here, and only through a read-modify-write, so bit 0
 (disable WRAM) and bit 4 (enable the 256K WRAM) keep whatever the console
@@ -675,9 +675,9 @@ booted with. **WS = 15 locks the console up and is never written.**
 * `+26`/`+27` echoing 0E and 04: the field is writable. `+29` = `0D`: a
   write through the mirror reached the register.
 
-**Constants tested** `src/dingbat/gba/mmio.nim` `memctrl` ("readback only;
+**Constants tested** `rust/crates/dingbat-core/src/gba/mmio.rs` `memctrl` ("readback only;
 the waitstate/WRAM-disable effects are unimplemented") and the EWRAM
-access cost in `bus.nim`.
+access cost in `bus.rs`.
 
 **Result** (session 5, 2026-09-04): the EWRAM wait field is live — 16
 word reads cost 321 / 289 / 609 cycles at WS 13 / 14 / 4, i.e.
@@ -720,7 +720,7 @@ setting; pre-run prediction CRC **5EC2**). Since `0ace19db`
   from ROM, so a few cycles of poll granularity are baked into every
   number and only the differences between +24 and +26 are clean.
 
-**Constants tested** `src/dingbat/gba/dma.nim` — the start delay, the
+**Constants tested** `rust/crates/dingbat-core/src/gba/dma.rs` — the start delay, the
 hblank/vblank trigger instants, and the order of the completion interrupt
 against the CPU's resume.
 
@@ -779,7 +779,7 @@ ended it (`0001` vblank, `0040` the watchdog rescued the row).
 * `+30`: whether IntrWait forces IME = 1 even on the immediate-return
   path.
 
-**Constants tested** `src/dingbat/gba/hle_bios.nim` `hle_intr_wait` /
+**Constants tested** `rust/crates/dingbat-core/src/gba/hle_bios.rs` `hle_intr_wait` /
 `check_intr_wait` — `INTRWAIT_TUNE = 44`, the mirror clear rule, and the
 r0/r2/r3/r4/r12/lr/sp protocol.
 
@@ -849,7 +849,7 @@ console makes no forward progress at all (dingbat wedges outright). They
 calibrate interrupts-per-burst at a rate the CPU survives; the fast rows
 are read off the bus, not off the interrupt.
 
-**Constant tested** `src/dingbat/gba/dma.nim` `run_pending`, the
+**Constant tested** `rust/crates/dingbat-core/src/gba/dma.rs` `run_pending`, the
 `sizes[ch-1] >= 16` guard.
 
 **Result** (session 5, 2026-09-04): the grant is level-conditioned — one

@@ -1,6 +1,6 @@
 // Probe: the registers each routine keeps its work in, as an interrupt
 // finds them -- Timer 1 every 257 cycles while the copy, decompression,
-// unpack and wait routines run (steptrace.nim BD_IRQREGS=1 logs r0-r12 and
+// unpack and wait routines run (steptrace.rs BD_IRQREGS=1 logs r0-r12 and
 // the System sp and lr at each interrupt, for the HLE and the BIOS image
 // alike). A game's handler that does not keep a register the console's
 // routine leaves alone breaks the HLE's routine if the HLE keeps state

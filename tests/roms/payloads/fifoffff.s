@@ -22,7 +22,7 @@
 @  k = 1 over a stopped 0xFFFF: the same, a NOP earlier (n = 11).
 @  k = 2: 20 for n <= 20, then 30.   k = 3: 11 at n = 0, 19 to n = 28, then 29.
 @  k = 4: 0 at n = 0, 10 at n = 1..2, 20 from n = 3 on (to 39).
-@ Modelled 2026-11-18 (apu/dma_channels.nim FIFO_CHAIN_GOES_ON and the
+@ Modelled 2026-11-18 (apu/dma_channels.rs FIFO_CHAIN_GOES_ON and the
 @ rules beside it): an 18 is a burst whose hand-back read goes straight
 @ on into the next. dingbat matches every cell but the `ob` opcode cells,
 @ which read the word after the payload (the monitor's code on the console).

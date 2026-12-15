@@ -23,7 +23,7 @@
 @ addresses as the CPU does). 0xDEAD0001 = no cartridge header.
 @
 @ PROVENANCE: dingbat 0xFF/0xFFFF/0xFFFFFFFF on every cell (EEPROM carts:
-@ storage/eeprom.nim, "reads float high (0xFF assumed)"; ldrh at an odd
+@ storage/eeprom.rs, "reads float high (0xFF assumed)"; ldrh at an odd
 @ address rotates to 0xFF0000FF). mgba answers the same on the wrapper ROM,
 @ which names no backup chip (it makes the region SRAM, erased); on the
 @ EEPROM game it behaves as if the region read 0: a dingbat build reading 0

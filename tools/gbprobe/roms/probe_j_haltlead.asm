@@ -4,8 +4,8 @@
 ; cpu.nim, cpu_halt_tick: "The LY 153 -> 0 snapback wake does not carry the
 ; lead: daid ppu_scanline_bgp, whose wake is LYC = 0, is exact only without
 ; it; THAT THE LEAD HOLDS ON EVERY OTHER LINE IS ASSUMED; no ROM pins it."
-; The same seam again in fifo_ppu.nim (M3_PIPE_AHEAD's derivation): "the four
-; dots belong to the snapback halt wake (LYC_SETTLE_HALT_SKIP, gb.nim).
+; The same seam again in fifo_ppu.rs (M3_PIPE_AHEAD's derivation): "the four
+; dots belong to the snapback halt wake (LYC_SETTLE_HALT_SKIP, gb.rs).
 ; Assumed; no ROM pins the re-anchored reading."  Three constants sit on that
 ; assumption: CGB_HALT_PPU_LEAD (1), LYC_SETTLE_HALT_SKIP (on) and
 ; CGB_HALT_LEAD_SKIP_LYC0 (0, derived from it).

@@ -142,7 +142,7 @@ const NdsPage = (() => {
     if (document.hidden) NdsAudio.pause(); else NdsAudio.resume();
   });
 
-  // Buttons: ids follow NdsButton in src/dingbat/nds/io/input.nim
+  // Buttons: ids follow NdsButton in rust/crates/dingbat-core/src/nds/types.rs
   const KEYS = { KeyX: 0, KeyZ: 1, ShiftLeft: 2, ShiftRight: 2, Enter: 3, ArrowRight: 4,
                  ArrowLeft: 5, ArrowUp: 6, ArrowDown: 7, KeyW: 8, KeyQ: 9, KeyS: 10, KeyA: 11 };
   function key(e, down) {

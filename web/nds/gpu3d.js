@@ -1,11 +1,11 @@
 // --- DS 3D on the host GPU (docs/nds/gpu3d.md): WebGL2 ---
 //
-// Draws the scene the core exports (src/dingbat/nds/gpu3d/gpuexport.nim) at
+// Draws the scene the core exports (rust/crates/dingbat-core/src/nds/gpu3d/gpuexport.rs) at
 // k x 256x192 and composites it with engine A's 2D layers (the planes from
-// engine2d.nim gpu_paint_line), for display only: the core's own 1x
+// engine2d.rs gpu_paint_line), for display only: the core's own 1x
 // picture stays the machine's.
 //
-// The rasteriser is render.nim's, run per dot: each fragment walks the
+// The rasteriser is render.rs's, run per dot: each fragment walks the
 // polygons binned to its row band in the hardware's drawing order and, for
 // each, works out from that polygon's row (draw_polygon's edge chains,
 // runs, swapped rows and fill rules) whether and how it plots this dot,
@@ -92,14 +92,14 @@ uvec2 mul64x32(uvec2 b, uint q) { uvec2 p = mulu64(b.x, q); return uvec2(p.x, p.
 
 int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   // b > 0
 int truncdiv2(int a) { return a >= 0 ? a / 2 : -((-a) / 2); }
-// a + floor((b - a) * n / d), exactly (render.nim lin / edge_end's li), d > 0
+// a + floor((b - a) * n / d), exactly (render.rs lin / edge_end's li), d > 0
 int lin(int a, int b, int n, int d) {
   int dd = b - a;
   int q = floordiv(dd, d);
   int r = dd - q * d;
   return a + q * n + floordiv(r * n, d);
 }
-// render.nim pfac: floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), truncated toward zero
+// render.rs pfac: floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), truncated toward zero
 int pfac(int n, int d, int w0, int w1, int P) {
   uvec2 num = muls64(n, w0);
   uvec2 den = add64(num, muls64(d - n, w1));
@@ -120,7 +120,7 @@ int pfac(int n, int d, int w0, int w1, int P) {
   return sn != sd ? -q : q;
 }
 
-// --- texture memory (render.nim tex8/pal16, texel_uv)
+// --- texture memory (render.rs tex8/pal16, texel_uv)
 uint tex8(int a) { a &= 0x7FFFF; return texelFetch(uVram, ivec2(a & 1023, a >> 10), 0).r; }
 uint tex16(int a) { return tex8(a) | (tex8(a + 1) << 8); }
 uint pal8(int a) {
@@ -188,7 +188,7 @@ int wrap_coord(int c, int size, bool rep, int fmask) {
   return (c & size) != 0 ? (m ^ fmask) : m;
 }
 
-// --- a dot's state (render.nim Px and colour)
+// --- a dot's state (render.rs Px and colour)
 struct Px { uint color, depth, below, bdepth, oid, tid, flags, aacov; };
 
 struct Ctx {
@@ -329,7 +329,7 @@ Ctx make_ctx(uvec4 pw) {
   c.fmask_t = (c.tex & 0x80000u) != 0u ? c.th - 1 : 0;
   return c;
 }
-// --- edges (render.nim Edge, make_edge, edge_x, edge_run, edge_end, aa_cov)
+// --- edges (render.rs Edge, make_edge, edge_x, edge_run, edge_end, aa_cov)
 int SX[16], SY[16];
 int FIRST;
 struct Edge { int x0, y0, x1, y1, a, b, slope; bool xmaj, amaj, dec, vert; };
@@ -410,7 +410,7 @@ int aa_cov(Edge e, int y, int x, bool right, int lend) {
 
 
 // draw_polygon's row setup, once per (polygon, row): which dots of the
-// row it plots and how (render.nim draw_polygon), for the dot pass.
+// row it plots and how (render.rs draw_polygon), for the dot pass.
 // Record (5 texels): (L.x | R.x << 16, L colour, L.s, L.t), (L.z, L.w,
 // R colour, R.s), (R.t, R.z, R.w, flags), (left edge dots, the run
 // between, right edge dots: each lo | hi << 16), (left AA a, b, right AA
@@ -590,14 +590,14 @@ uvec2 mul64x32(uvec2 b, uint q) { uvec2 p = mulu64(b.x, q); return uvec2(p.x, p.
 
 int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   // b > 0
 int truncdiv2(int a) { return a >= 0 ? a / 2 : -((-a) / 2); }
-// a + floor((b - a) * n / d), exactly (render.nim lin / edge_end's li), d > 0
+// a + floor((b - a) * n / d), exactly (render.rs lin / edge_end's li), d > 0
 int lin(int a, int b, int n, int d) {
   int dd = b - a;
   int q = floordiv(dd, d);
   int r = dd - q * d;
   return a + q * n + floordiv(r * n, d);
 }
-// render.nim pfac: floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), truncated toward zero
+// render.rs pfac: floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), truncated toward zero
 int pfac(int n, int d, int w0, int w1, int P) {
   uvec2 num = muls64(n, w0);
   uvec2 den = add64(num, muls64(d - n, w1));
@@ -618,7 +618,7 @@ int pfac(int n, int d, int w0, int w1, int P) {
   return sn != sd ? -q : q;
 }
 
-// --- texture memory (render.nim tex8/pal16, texel_uv)
+// --- texture memory (render.rs tex8/pal16, texel_uv)
 uint tex8(int a) { a &= 0x7FFFF; return texelFetch(uVram, ivec2(a & 1023, a >> 10), 0).r; }
 uint tex16(int a) { return tex8(a) | (tex8(a + 1) << 8); }
 uint pal8(int a) {
@@ -686,7 +686,7 @@ int wrap_coord(int c, int size, bool rep, int fmask) {
   return (c & size) != 0 ? (m ^ fmask) : m;
 }
 
-// --- a dot's state (render.nim Px and colour)
+// --- a dot's state (render.rs Px and colour)
 struct Px { uint color, depth, below, bdepth, oid, tid, flags, aacov; };
 
 struct Ctx {
@@ -827,7 +827,7 @@ Ctx make_ctx(uvec4 pw) {
   c.fmask_t = (c.tex & 0x80000u) != 0u ? c.th - 1 : 0;
   return c;
 }
-// render.nim clear: the rear plane
+// render.rs clear: the rear plane
 Px clear_px(int x, int y) {
   Px p;
   uint cc = reg(0x30 >> 2);
@@ -855,7 +855,7 @@ Px clear_px(int x, int y) {
 int sx16(int v) { return (v << 16) >> 16; }
 bool inrange(int r, int x) { return x >= (r & 0xFFFF) && x < (r >> 16); }
 ivec3 unpackc(int c) { return ivec3(c & 511, (c >> 9) & 511, (c >> 18) & 511); }
-// render.nim aa_cov from the rows pass's per-row data
+// render.rs aa_cov from the rows pass's per-row data
 int cov_at(int mode, int a, int b, int x, bool right) {
   if (mode == 0) return 31;
   if (mode == 1) return a;
@@ -915,7 +915,7 @@ void main() {
   int cov = int(r.w >> 24);
   bool aa = (uDisp & 0x10u) != 0u;
   if (aa && cov < 31) {
-    // render.nim anti_alias
+    // render.rs anti_alias
     uint o = below, px = color;
     if (cov == 0) color = o;
     else if ((o >> 24) == 0u) color = (px & 0xFFFFFFu) | (uint(cov) << 24);
@@ -924,7 +924,7 @@ void main() {
                        (ch(px, 2) * (cov + 1) + ch(o, 2) * (31 - cov)) >> 5, 31);
   }
   if ((uDisp & 0x20u) != 0u && (flags & FLAG_EDGE) != 0u) {
-    // render.nim edge_mark
+    // render.rs edge_mark
     uint cc = reg(0x30 >> 2);
     uint clear_id = (cc >> 24) & 0x3Fu;
     uint d15 = reg16(0x354) & 0x7FFFu;
@@ -947,7 +947,7 @@ void main() {
     }
   }
   if ((uDisp & 0x80u) != 0u && (flags & FLAG_FOG) != 0u) {
-    // render.nim fog
+    // render.rs fog
     uint fc = reg(0x38 >> 2);
     int fr = int(expand6(fc & 31u)), fg = int(expand6((fc >> 5) & 31u)), fb = int(expand6((fc >> 10) & 31u));
     int fa = int((fc >> 16) & 31u);
@@ -1003,8 +1003,8 @@ void main() {
   oColor = pack4(c.x, c.y, c.z, int(near >> 24));
 }`;
 
-// Engine A at HD (gpu.nim hd_line): its composite per HD dot by hd_dot's
-// rules (engine2d.nim effect_dot / bright_dot), VRAM display from the
+// Engine A at HD (gpu.rs hd_line): its composite per HD dot by hd_dot's
+// rules (engine2d.rs effect_dot / bright_dot), VRAM display from the
 // banks' HD copies, and display capture into them.
 const COMPOSE = COMMON + `
 uniform usampler2D uScreens;  // 256 x 384 BGR555, top over bottom
@@ -1126,7 +1126,7 @@ void main() {
   }
 }`;
 
-// Display capture at k (gpu.nim hd_line's capture part): every sub-dot of
+// Display capture at k (gpu.rs hd_line's capture part): every sub-dot of
 // the destination bank's HD copy, the captured halfwords' from this
 // frame's lines, the rest as they were (uCapCur, the same bank).
 const CAPTURE = COMPOSE + `
@@ -1283,7 +1283,7 @@ export class NdsGpu3d {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, format, type, data);
   }
 
-  // The scene words (gpuexport.nim); tex/pal when the scene's texture
+  // The scene words (gpuexport.rs); tex/pal when the scene's texture
   // generation is new. Returns the JS time spent (ms).
   setScene(scene, texImage, palImage) {
     const t0 = performance.now();
@@ -1424,7 +1424,7 @@ export class NdsGpu3d {
 
   // A frame's 3D (the core's exports): the frame's render, then any later
   // ones a render-register write made mid-frame, each for its lines on
-  // (late: [{ scene, line }], gpu3d.nim export_gpu).
+  // (late: [{ scene, line }], gpu3d.rs export_gpu).
   drawFrame(scene, texImage, palImage, late = []) {
     this.setScene(scene, texImage, palImage);
     this.render(0, 0, late.length ? late[0].line : 192);
@@ -1520,7 +1520,7 @@ export class NdsGpu3d {
   }
 
   // Both screens at k from the 1x screens, engine A's planes and out3d,
-  // then display capture into the banks' HD copies (gpu.nim gpu_line's
+  // then display capture into the banks' HD copies (gpu.rs gpu_line's
   // exports; null arguments keep what was uploaded last). screens1x: both
   // screens (256 x 384), or [top, bottom].
   composite(screens1x, plane, plane2, lines, capture = true) {

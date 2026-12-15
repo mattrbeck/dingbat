@@ -2,7 +2,7 @@
 ; Star Trek 25th Anniversary glitch): docs/dev/hwprobe-questions.md row 18.
 ;
 ; When the WX comparator matches on a line with LCDC.5 LOW, dingbat puts one
-; colour-0 pixel on the front of the BG FIFO (gb.nim WIN_EN_HOLD_ZERO = 1),
+; colour-0 pixel on the front of the BG FIFO (gb.rs WIN_EN_HOLD_ZERO = 1),
 ; overwriting the pixel that was there. Row 18's four open axes:
 ;
 ;   (a) the ARMING condition -- full activation, a WY match seen while LCDC.5

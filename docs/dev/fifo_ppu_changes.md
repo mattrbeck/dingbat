@@ -1,6 +1,6 @@
 # FIFO PPU: the model against Pan Docs' pixel FIFO
 
-`src/dingbat/gb/fifo_ppu.nim`. Spec:
+`rust/crates/dingbat-core/src/gb/fifo_ppu.rs`. Spec:
 [Pan Docs, Pixel FIFO](https://gbdev.io/pandocs/pixel_fifo.html). The
 per-dot derivations and every knob are in `docs/dev/gb-derivations.md`; this
 file lists where the renderer follows the page and where it departs.

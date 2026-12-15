@@ -2,7 +2,7 @@
  * reference) for cross-emulator screenshot comparison.
  *
  * Usage: nba_runner <rom.gba> <bios.bin> <outprefix> <script> <shots>
- * Same CLI contract as mgba_runner.c / dingbat_nav.nim.
+ * Same CLI contract as mgba_runner.c / dingbat_nav.rs.
  *
  * Build: see build.sh (links ~/code/NanoBoyAdvance/build static libs)
  */

@@ -1,6 +1,6 @@
 # The desktop presenter: OpenGL and Metal
 
-How the desktop app (`src/dingbat.nim`) draws the game picture and the UI.
+How the desktop app (`rust/crates/dingbat-desktop/src/main.rs`) draws the game picture and the UI.
 Windows and Linux draw with OpenGL 3.3 core; macOS draws with Metal only,
 chosen when building (every Mac that runs macOS 11, the app's minimum, has
 Metal; a Mac without a device says so and quits). The comparisons below
@@ -8,18 +8,18 @@ were measured while macOS could still draw with OpenGL too.
 
 ## One design, two backends
 
-- `frontend/presenter.nim`: the calls `dingbat.nim` makes, in the same order
+- `rust/crates/dingbat-desktop/src/presenter.rs`: the calls `rust/crates/dingbat-desktop/src/main.rs` makes, in the same order
   each present: `begin` (clear) → `game_upload` → `draw_game` / `draw_logo`
   → `read` (a capture) → `imgui_new_frame` … `imgui_render` → `read` (a GUI
   driver shot) → `present`. Rects are back-buffer pixels from the bottom
   left, as `glViewport`'s. ImGui images go through `ui_texture`.
-- `frontend/present_shader.nim`: the game shader written once. A prelude
+- `rust/crates/dingbat-desktop/src/present_shader.rs`: the game shader written once. A prelude
   per language maps the shared body (`float3`, the uniform block `u`, the
   texel fetch) onto GLSL 3.30 or Metal Shading Language, so every filter
   and look (none / hq4x / xBR / LCD grid / RGB subpixels, both colour
   models, the shade palette, the SGB border) is the same code on both.
   `Look` is the block's contents.
-- `frontend/presenter_gl.nim`: the OpenGL backend. Its picture is byte for
+- `rust/crates/dingbat-desktop/src/presenter_gl.rs`: the OpenGL backend. Its picture is byte for
   byte what the app drew before the split (every look, captured).
 - `rust/crates/dingbat-desktop/native/presenter_metal.mm`: the Metal backend. A `CAMetalLayer` from
   `SDL_Metal_CreateView`; one command buffer a present, committed with the
@@ -42,7 +42,7 @@ Metal details that matter:
 - `read` (captures, `shot`) ends the pass, blits the drawable into a
   buffer and waits; the present goes on in a new command buffer. The
   layer is `framebufferOnly = NO` only when a read can happen
-  (`--capture`, `-d:gui_driver` builds).
+  (`--capture`, `gui_driver` builds).
 - The shader compiles with fast math off (`MTLMathModeSafe`).
 - ImGui's Metal pipeline always filters linearly; the GB debug windows'
   tile and map views (NEAREST on OpenGL) are drawn between
@@ -105,8 +105,6 @@ Glass-to-glass pacing has to be measured with the window shown.
   The layer's display sync is on (a present waits for the next refresh;
   off, it tore badly in a scrolling overworld). `DINGBAT_METAL_VSYNC=0`
   turns it off, for comparing; a hidden window measures the same either way.
-- `-d:gputime` (GPU time of the game quad) is OpenGL only: Windows and
-  Linux. On macOS it is a build error.
 
 ## CPU cost, Metal vs OpenGL on macOS
 

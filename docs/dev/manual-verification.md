@@ -7,7 +7,7 @@ whenever something lands that needs the same treatment.
 
 ## "Clip that!" — range-based clip export
 
-Gated: replay determinism (`tests/clip_replay_test.nim`), range arithmetic
+Gated: replay determinism (`rust/crates/dingbat-tests/src/bin/clip_replay_test.rs`), range arithmetic
 and the strip drag (`web/tests/clip-range.test.mjs`), the MP4 writer
 (`web/tests/clipmux.test.mjs`). Measured headless (Chromium + WebKit,
 2026-10-05): a 10 s clip encodes in ~2.7 s, audio sample-aligned to the
@@ -219,7 +219,7 @@ phone's tab really being suspended.
 
 ## iOS: the game stopped (a core fault)
 
-Gated: `tests/ios_api_test.nim` "a core fault stays in the core" (an
+Gated: `rust/crates/dingbat-tests/src/bin/ios_api_test.rs` "a core fault stays in the core" (an
 injected IndexDefect faults the core instead of escaping; the exports read
 sanely after it; going back, the same-frame repeat, both kinds of report
 replaying the player's frames exactly, reset and unload). Not gated: the
@@ -239,7 +239,7 @@ whenever play reaches that frame, until it closes.
       .json to the share sheet. Saving it (to Files, say) swaps the buttons
       for a green “Report saved to Files” with *Share again* and *Done*, and
       a success tap; cancelling the share sheet changes nothing; editing the
-      description after takes the confirmation away. On a Mac, `tools/replay_report.nim` with the
+      description after takes the confirmation away. On a Mac, `rust/crates/dingbat-tools/src/bin/replay_report.rs` with the
       same ROM (built without the injection it cannot fault) reports every
       state check matching.
 - [ ] **The other ways out.** Choose an earlier moment (Rewind on) opens the

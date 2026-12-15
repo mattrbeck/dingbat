@@ -1,5 +1,5 @@
 // Sync checks on a live link with the real core (netplay.js "Sync checks",
-// rollback.nim syncEvery): two players in one browser link over the
+// gba/rollback.rs sync_every): two players in one browser link over the
 // same-browser path, play scripted buttons, and their fingerprints cross
 // every 120 frames and agree. Then one side's copy of the friend's game is
 // set back to an earlier moment (a divergence no input explains): the next

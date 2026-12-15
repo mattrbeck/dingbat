@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Replay one script's [new] timeline under the HLE and the official BIOS
-with the driver's `rundigest` (the -d:biosdrvtrace driver) and report the
+with the driver's `rundigest` (the driver built with the biosdrvtrace feature) and report the
 first frame where the game's own code ran other instructions or ran them on
 other cycles -- earlier than hlecmp.py's frame hashes, which only part when
 the picture does.

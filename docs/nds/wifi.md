@@ -88,7 +88,7 @@ power, timers, BB/RF) and adds:
   always in the receiver's future; ACKs and replies are later still. No
   rollback, and the order machines run within a quantum does not matter.
   `firmware_with_mac` gives each console its own MAC (CRC fixed).
-- `tools/ndsair.nim`: ndsrun for N machines (per-machine ROM, --press,
+- `rust/crates/dingbat-tools/src/bin/ndsair.rs`: ndsrun for N machines (per-machine ROM, --press,
   --save), frame counts per console.
 
 Assumed (no source pins them): 802.11b's 10-us SIFS before an ACK and each
@@ -116,7 +116,7 @@ path; save states of the new state (rx queue, transmitter stage, Air).
   ACKed (RX header 8018h), 8 multiplay rounds with no missed slave (W_TXSTAT
   0B01h), 8 REPLYs at the host (801Eh, the client's 8th payload), 8 CMDs
   (801Ch) and 8 ACKs (801Dh) at the client, 0 late frames.
-- `tests/nds_wifi_test.nim`: the wifi blocks alone too (beacon delivery,
+- `rust/crates/dingbat-tests/src/bin/nds_wifi_test.rs`: the wifi blocks alone too (beacon delivery,
   RXFILTER bit 0, channels, ACK and 8 tries = 8 x 578 us, ring full and
   RD_DATA wrap). Passes with dumps and with HLE BIOS + synthesized firmware.
 - Reference runs (one console; docs/dev/oracles.md, "NDS core"): host
@@ -187,7 +187,7 @@ through its replies (GBATEK "DS Download Play"). Two ways to be the client:
    RSA check passes on its own since the binaries are Nintendo-signed. Most
    faithful; also gives Pictochat. ~2-4 days after firmware boot works,
    mostly finding what the firmware waits on.
-2. **HLE client**: a Nim station on the Air (no CPU) that speaks the WMB
+2. **HLE client**: a host-side station on the Air (no CPU) that speaks the WMB
    client protocol (auth/assoc, username reply, data replies with the next
    wanted packet), collects the image, then direct-boots a second machine
    with it and the 27FFC40h block (boot indicator 2, beacon/BSSID info).

@@ -1,7 +1,8 @@
 #!/bin/sh
-# The desktop app linking online, end to end: the real app (-d:gui_driver:
+# The desktop app linking online, end to end: the real app (gui_driver:
 # hidden, muted, scratch HOME) started with --online CODE pairs through a
-# local signaling server (web/signaling/server.js) with tests/online_peer.nim,
+# local signaling server (web/signaling/server.js) with online_peer
+# (rust/crates/dingbat-desktop/src/bin/online_peer.rs),
 # both play attachtest.gba to frame N, and each logs both cores' checksum
 # there: equal, and the ROM's link rounds done, or the link is broken.
 # A shot of the window is left at $OUT_SHOT if set.
@@ -16,14 +17,19 @@ work=$(mktemp -d)
 srv=""
 trap 'kill $srv 2>/dev/null; rm -rf "$work"' EXIT
 frames=${FRAMES:-900}
-bin=${DINGBAT_GUI_BIN:-$work/dingbat_gui}
-peer=${ONLINE_PEER_BIN:-$work/online_peer}
-if [ ! -x "$bin" ]; then
-  nim c -d:release -d:gui_driver --hints:off -o:"$bin" src/dingbat.nim > "$work/build.log" 2>&1 \
+# Without the two variables both are built (needs deps/webrtc:
+# .github/scripts/build-webrtc.sh deps/webrtc).
+t="$root/rust/target/gui_driver"
+bin=${DINGBAT_GUI_BIN:-$t/testrel/dingbat}
+peer=${ONLINE_PEER_BIN:-$t/testrel/online_peer}
+if [ -z "${DINGBAT_GUI_BIN:-}" ]; then
+  (cd rust && cargo build --profile testrel --target-dir "$t" -p dingbat-desktop \
+    --features gui_driver,online --bin dingbat) > "$work/build.log" 2>&1 \
     || { tail -20 "$work/build.log"; exit 1; }
 fi
-if [ ! -x "$peer" ]; then
-  nim c -d:release -d:test_harness --hints:off --path:src -o:"$peer" tests/online_peer.nim \
+if [ -z "${ONLINE_PEER_BIN:-}" ]; then
+  (cd rust && cargo build --profile testrel --target-dir "$t" -p dingbat-desktop \
+    --no-default-features --features test_harness,online --bin online_peer) \
     > "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; exit 1; }
 fi
 

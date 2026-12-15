@@ -1,5 +1,5 @@
 /* Frames-per-emulated-second probe for SameBoy (links libsameboy); the
- * reference half of the frame-pacing comparison, dingbat_gb_fps.nim the other.
+ * reference half of the frame-pacing comparison, dingbat_gb_fps.rs the other.
  *
  * Usage: sameboy_fps <rom> <bootromdir> <frames> [skipframes] [script] [window]
  *

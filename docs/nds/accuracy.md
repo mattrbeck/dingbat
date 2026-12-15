@@ -24,7 +24,7 @@ the machine, `nds_powered_off()` in wasm (and "powered off" in
 LCD (Assumed colour); the reference goes black the frame after the write,
 ours from the write.
 
-Test: `tests/nds_compat_test.nim` power-off (the ARM7's SPI writes: index,
+Test: `rust/crates/dingbat-tests/src/bin/nds_compat_test.rs` power-off (the ARM7's SPI writes: index,
 then 4Ch; clock, CPUs, frame counter and SPU stand still; both screens
 black; input does nothing).
 
@@ -61,7 +61,7 @@ not move when a line samples its registers (Assumed). VRAM remapped during
 the render window is still read as it is when the full render runs.
 
 **Test ROM** `tests/nds/src/3d_render_timing` (phases of 20 frames; top
-screen = 3D only), checked in `tests/nds_3d_test.nim`:
+screen = 3D only), checked in `rust/crates/dingbat-tests/src/bin/nds_3d_test.rs`:
 
 | Phase | Writes per frame | dingbat (GBATEK) | reference |
 |---|---|---|---|

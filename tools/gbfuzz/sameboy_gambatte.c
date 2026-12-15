@@ -41,7 +41,7 @@ static const GB_palette_t GREY4 = {{
 }};
 
 /* Hex-digit glyph bitmaps, 8 rows of 8 pixels, bit 7 = leftmost, 1 = black.
- * Same provenance as tests/dingbat_test.nim's GambatteGlyphs: harvested from
+ * Same provenance as rust/crates/dingbat-tests/src/bin/dingbat_test/main.rs's GambatteGlyphs: harvested from
  * the ROMs' own rendered output, not copied from GPL-2.0 gambatte-core. */
 static const uint8_t GLYPHS[16][8] = {
   {0x00,0x7F,0x41,0x41,0x41,0x41,0x41,0x7F}, {0x00,0x08,0x08,0x08,0x08,0x08,0x08,0x08},

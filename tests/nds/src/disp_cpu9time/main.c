@@ -31,7 +31,7 @@
 // DMA (rows DIT, DIC, DMU: see there); 8 x LDR from uncached main RAM or
 // WRAM code (CU, CW). Page 2 shows from frame 60 ("P2").
 // Every cell is also kept as a word at 02300100h + 4 x (page x 96 + row x 4
-// + column), page 0 or 1, column 0-2 (tests/nds_compat_test.nim reads them).
+// + column), page 0 or 1, column 0-2 (rust/crates/dingbat-tests/src/bin/nds_compat_test.rs reads them).
 // Built with build_3d.sh (disp_* ROMs).
 #include "t3d.h"
 #include "tm.h"

@@ -1,4 +1,4 @@
-@ Input-timeline recorder (tests/dingbat_test.nim --mode=rollback).
+@ Input-timeline recorder (rust/crates/dingbat-tests/src/bin/dingbat_test/main.rs --mode=rollback).
 @
 @ Input-SENSITIVE ROM for validating input rollback over the local 2-core
 @ link: it samples KEYINPUT in a tight loop and folds each sample with a

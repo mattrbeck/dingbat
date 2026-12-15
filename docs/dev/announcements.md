@@ -178,7 +178,7 @@ To make an incompatible link change:
 1. Bump `SIGNAL_PROTOCOL` / `signalProtocol` in the change that needs it, and
    ship those clients.
 2. Deploy the new server with `SIGNAL_MIN_CLIENT=<new level>` in its
-   environment (both server.js and server.nim read it). Older builds trying to
+   environment (every build of the server reads it). Older builds trying to
    link online are told to update, in the link screen, and newer ones also
    show the Update button.
 3. Optionally post a banner with `builtBefore` set to the change's build time,

@@ -51,7 +51,7 @@ slave's staged SB, completion semantics per whether each side had started).
 Shift clock from the divider (bit 8 = 8192 Hz; CGB fast clock bit 3 =
 262144 Hz); timing pinned by mooneye `boot_sclk_align-dmgABCmgb` and the
 gambatte serial rows. `tests/roms/gblinktest.gb` (`--mode=gblinktest`)
-exchanges 16 rounds both ways; `tests/gb_trade_repro.nim --mode=stability`
+exchanges 16 rounds both ways; `rust/crates/dingbat-tests/src/bin/gb_trade_repro.rs --mode=stability`
 runs two Crystal cores bit-identically through the CGB speed switch.
 
 Open: audio mixes only the focused player; save states/rewind of a linked
@@ -136,7 +136,7 @@ different CRCs and link fine; incompatible games fail their own handshake.
   handshake timeout, keepalive + idle reaper. TLS terminates at the reverse
   proxy. All three pass `server.test.mjs` (`SIGNAL_CMD=<binary>`; CI runs it
   on the Rust server's static release build, `rust/tools/ci.sh signaling`,
-  and on the Nim one, `nim c -d:release -d:test_harness --opt:size
+  and on the Nim one, `nim c -d:release --mm:arc --threads:off --opt:size
   -o:signalsrv web/signaling/server.nim`).
   The Rust server gives each connection a reading task and a writing task
   fed by a bounded outbox (64 KiB or 64 frames: a client that stops reading
@@ -160,7 +160,7 @@ bit 0 "checks" and bit 1 "supports dingbat" (an iOS Supporter: the transfer scen
 bat; every reader masks the bits it knows, so the desktop ignores it), `[34]` the GBA BIOS mode and `[35]` its image's hash u32
 (`linksync.bios_identity`, 0 = none). Older builds read the first 21 bytes
 and are sent none of the following. Web (`netplay.js`), iOS (`NetLink.swift`) and desktop
-(`frontend/online_link.nim`) each implement it; the desktop restarts on
+(`rust/crates/dingbat-desktop/src/online_link.rs`) each implement it; the desktop restarts on
 fresh cores as its session start builds them and hands the app the new
 local one (`OnlineHooks.resynced`).
 
@@ -220,7 +220,7 @@ local one (`OnlineHooks.resynced`).
   (`web/tests/link-sync.test.mjs`), not proved.
 * **Tests:** `dingbat_test --mode=rollbacksync` (CI: real cores, agreement
   with ground truth, a poked copy caught, a re-sync from both own states);
-  `tests/gb_rollback_keys_test.nim` (GB fingerprints equal on two peers at
+  `rust/crates/dingbat-tests/src/bin/gb_rollback_keys_test.rs` (GB fingerprints equal on two peers at
   uneven latencies); `web/tests/link-sync.test.mjs` (the protocol on two
   pages); `web/e2e/link-sync.e2e.mjs` (two real wasm cores in Chromium:
   agreement, a set-back copy caught and re-synced, cost;
@@ -228,15 +228,15 @@ local one (`OnlineHooks.resynced`).
   browser and the desktop link: wasm and native fingerprints agree at every
   check for GBA, GB and a cross-game pair, either side hosting, and a copy
   set back on either side is caught, re-synced, identical after);
-  `tests/desktop_online_link_test.nim` (two desktop links, GB and GBA
-  re-syncs, the BIOS rule); `tests/linksync_bench.nim` (native cost).
+  `rust/crates/dingbat-desktop/src/bin/desktop_online_link_test.rs` (two desktop links, GB and GBA
+  re-syncs, the BIOS rule); `rust/crates/dingbat-tests/src/bin/linksync_bench.rs` (native cost).
   Opt-in, outside CI: `DINGBAT_GBA_BIOS=` + `DINGBAT_BIOS_GAME=` (a real
   BIOS in the browser, none native: in step; the control without the rule
   mismatches at the first check); `DINGBAT_SOAK_ROM=` [+ `DINGBAT_SOAK_MIN`]
   in both e2e files (random buttons for N minutes, 40 ms late one way
   between browsers). Measured 2026-11-17: Emerald 20 min between browsers
   and Golden Sun 20 min browser vs native, 600/600 fingerprints agreeing
-  each, cores identical at the end. `tests/trade_repro.nim --resync-at=N`
+  each, cores identical at the end. `rust/crates/dingbat-tests/src/bin/trade_repro.rs --resync-at=N`
   (lockstep) rebuilds both cores as a re-sync does: the FireRed/Emerald
   Cable Club trade went on without a communication error at all ten points
   tried (frames 1200-4180, through the block exchange and both standby

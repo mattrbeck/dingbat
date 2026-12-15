@@ -209,7 +209,7 @@ def play(name, rom, envdir, frames, shots=SHOTS, pattern='beat', seed=0):
         r['ready'] = e.ready
         watching = False
         if name.startswith('dingbat'):
-            try:                        # only the -d:biosdrvtrace build has it
+            try:                        # only the biosdrvtrace build has it
                 e.cmd('pcwatch on')
                 watching = True
             except emu.DriverError:

@@ -32,7 +32,7 @@ rows already holding a line (`hd_rep`). So:
   changes (SoulSilver walking left every reused frame stale).
 
 Checked at 2x and 4x on Golden Sun's field and SoulSilver (80-118 frames,
-0 differences) and in `tests/nds_savestate_test.nim` "HD 3D history".
+0 differences) and in `rust/crates/dingbat-tests/src/bin/nds_savestate_test.rs` "HD 3D history".
 
 ## Cost in the browser
 
@@ -235,7 +235,7 @@ internal (1024 px) is about native and 2x is half of it, scaled up.
   Nintendo DS > 3D resolution (`NdsState.hd`, the `nds-display` record's
   `hd`). No JIT question: the app runs the core as native code; the GPU
   path is Metal (docs/nds/gpu3d.md "Metal": Settings > Nintendo DS > 3D
-  drawn by). Checked: `tests/ios_api_test.nim` (no 3D: every
+  drawn by). Checked: `rust/crates/dingbat-tests/src/bin/ios_api_test.rs` (no 3D: every
   k x k block is the 1x pixel; a 3D ROM differs from the 1x scaled up; a
   state load, reset and rewind keep the scale) and simulator shots of
   Simple_Tri at Native, 2x and 4x. On an iPhone 13 mini (2026-11-06)

@@ -1,4 +1,4 @@
-@ Halt and Stop called from the cartridge (tests/swihalt_test.nim).
+@ Halt and Stop called from the cartridge (rust/crates/dingbat-tests/src/bin/swihalt_test.rs).
 @
 @ With Nintendo's image mapped and the HLE taking the cartridge's SWIs
 @ (hle_after_bios, mode 2; or the HLE with a BIOS file given), a Halt from

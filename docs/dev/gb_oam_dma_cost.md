@@ -32,7 +32,7 @@ inlines them into a large, arbitrary subset of the opcode bodies
 changed size between builds meant to differ by three instructions). That
 flip is worth ~0.9 % of all retired instructions, more than the OAM-DMA
 bus-conflict model and the PPU VRAM/OAM lock combined, and every edit here
-re-tosses it. `hot_bus_inline` (`gb.nim`) pins it: `always_inline` on clang
+re-tosses it. `hot_bus_inline` (`gb.rs`) pins it: `always_inline` on clang
 (−0.84 % DMG / −0.93 % CGB for +568 bytes of `__text`), plain `inline` on gcc,
 where a failed `always_inline` is a hard error the CI builds cannot be proven
 to avoid. Pinned, feature costs are additive: the PPU lock (+0.353 %) and the

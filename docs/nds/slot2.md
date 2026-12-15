@@ -3,7 +3,7 @@
 What the DS's 32-pin GBA slot does in DS mode, what dingbat models, and the
 evidence for each value. Code: `rust/crates/dingbat-core/src/nds/io/slot2.rs` (devices),
 `nds.rs` `slot2_read`/`slot2_write` (ownership, bus widths), `timing.rs`
-(access times). Tests: `tests/nds_slot2_test.nim` (`nimble test_ndsslot2`)
+(access times). Tests: `rust/crates/dingbat-tests/src/bin/nds_slot2_test.rs`
 and our probe ROM `tests/nds/src/slot2_probe` (`tests/nds/tools/build_slot2.sh`).
 Reference runs: docs/dev/oracles.md, "NDS core".
 

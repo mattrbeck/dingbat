@@ -8,7 +8,7 @@ import SwiftUI
 /// last started fresh (power-on, or the state it last loaded) and every
 /// frame's buttons from there to the stop (dingbat_fault_report_size), which
 /// re-run the player's frames exactly up to the faulting one
-/// (tools/replay_report.nim).
+/// (rust/crates/dingbat-tools/src/bin/replay_report.rs).
 struct ReportBugView: View {
     @ObservedObject private var session = GameSession.shared
     @ObservedObject private var settings = Settings.shared

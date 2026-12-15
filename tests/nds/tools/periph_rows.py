@@ -5,7 +5,7 @@
 
 The ARM9 of src/periph_suite draws RES[w] as a 4-pixel row at y = 4w on the
 top screen, bit 31 leftmost in 8-pixel cells, white = 1 (periph.h). This
-decodes them from a 256x384 PNG as written by tools/ndsrun.nim or
+decodes them from a 256x384 PNG as written by ndsrun or
 tools/ndsref (8-bit RGB/RGBA, any filter), so a reference run can be
 compared word for word with `ndsrun --peek9`. Standard library only.
 """

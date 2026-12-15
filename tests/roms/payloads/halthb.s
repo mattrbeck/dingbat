@@ -28,7 +28,7 @@
 @ constant that cancels on comparison.
 @
 @ That difference is worth having on its own account. HBLANK_IRQ_SYNC_DELAY in
-@ gba/ppu.nim carries a note that the halted-CPU H-blank wake is 19 cycles
+@ gba/ppu.rs carries a note that the halted-CPU H-blank wake is 19 cycles
 @ later on hardware than here and that the constant cannot supply it. This is
 @ the first page that can see that number without an anchor.
 @

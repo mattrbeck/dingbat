@@ -1,6 +1,6 @@
 name: Lean models
 # The web and desktop frontends' state machines, modelled and proved in
-# tools/formal/. The proofs read no JS or Nim, so only a change under formal/ can
+# tools/formal/. The proofs read no JS or Rust, so only a change under formal/ can
 # break them.
 on:
   push:
