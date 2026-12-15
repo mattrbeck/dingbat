@@ -1,4 +1,16 @@
 //! Port of `src/dingbat/gb/serial.nim`: the GB serial port and its driver base.
+//!
+//! Bit rate (Pan Docs): 8192 Hz, or 262144 Hz under CGB SC bit 1; double speed
+//! doubles either. The divider tap (bit 7, or bit 2) cycles at twice that, so
+//! one transfer bit is two tap periods: falling edges alternately open and
+//! close a bit slot, and SB moves at the close. An SC write restarts the slot
+//! sequence (first bit on the second tap edge after it) and closes an open slot
+//! on the spot. A DIV write can make or lose an edge exactly as for TIMA.
+//! Pinned by mooneye boot_sclk_align, gambatte serial/*, and gbedge p06 SERIAL
+//! (identical on MGB and AGS). The driver models the peer, consulted only on
+//! transfer start (SC.7 rising) and completion (8th shift of a master transfer,
+//! outgoing byte in out_latch); it must call serial_finish_transfer on every
+//! unit that completes.
 
 use super::*;
 
@@ -40,6 +52,8 @@ impl GbSerial {
 }
 
 impl Gb {
+    /// The CGB fast clock (SC.1) is wired in CGB mode and under KEY0 bit 3
+    /// (cgb_ext_io), not in compatibility mode (mooneye misc/bits/unused_hwio-C).
     #[inline]
     pub fn serial_tap_bit(&mut self) -> u16 {
         if self.cgb_ext_io && (self.serial.sc & 0x02) != 0 { 1u16 << 2 } else { 1u16 << 7 }
@@ -112,6 +126,9 @@ impl Gb {
 
     // ==================== Bit-slot clock ====================
 
+    /// The tap is read from divider + phase: the serial unit's counter runs a
+    /// few T ahead of a DIV read. CGB in [0,3] (gambatte serial/*), DMG in
+    /// [4,7] (mooneye boot_sclk_align-dmgABCmgb); see SERIAL_TAP_DMG.
     #[inline]
     pub fn serial_phase(&mut self) -> u16 {
         if self.cgb_enabled { SERIAL_TAP_CGB as u16 } else { SERIAL_TAP_DMG as u16 }
@@ -172,6 +189,13 @@ impl Gb {
     }
 }
 
+// T-cycles before the end of its M-cycle at which a $FF04 store's reset is
+// compared against the tap: mem_write ticks the bus first, so comparing at the
+// end turns a tap that rose inside the M-cycle into a falling edge one M-cycle
+// early. Only the comparison moves. gambatte serial/start_late_div_write_* pins
+// the M-cycle; the T-cycle is assumed. A tap that already fell on its own in
+// the store's M-cycle gets no second edge from the reset (DocBoy
+// serial_timing_reset_div_during_transfer_stall_alt_*).
 knob!(SERIAL_DIV_WRITE_LEAD_T: isize = 4);
 
 impl Gb {
@@ -201,6 +225,9 @@ impl GbSerial {
 }
 
 impl Gb {
+    /// An $FF0F write goes before this M-cycle's tap edge, so an edge that
+    /// completed a transfer raises the request again (gambatte
+    /// serial/start_wait_clear_if_read_if_1).
     #[inline]
     pub fn serial_if_write_fixup(&mut self) {
         if self.serial_cpu_pre() && !self.serial.pre_irq && self.serial.serial_edge_finished_byte() {
@@ -216,6 +243,11 @@ impl Gb {
     }
 }
 
+// A halted CPU misses a serial request raised by the tap edge of the M-cycle it
+// is latching and wakes one M-cycle later: the edge is on the last T-cycle
+// (SERIAL_CPU_SAMPLE_T), the halted latch earlier (HALT_IF_SAMPLE_T). The
+// running CPU's check is unchanged. Pinned by DocBoy
+// `serial_interrupt{,_timing}_halted_round2` and `*_interrupt_serial_halted_*`.
 knob!(SERIAL_HALT_TAIL_BLIND: isize = 1);
 
 impl Gb {
@@ -256,6 +288,11 @@ impl Gb {
     }
 }
 
+// T-cycles before the divider's present count at which an SC store samples the
+// tap it restarts from: the bus half has already run when the byte commits, so
+// 4 back is the top of the M-cycle, where a CPU write lands. 1..4 are
+// equivalent (edges sit on the M-cycle grid); 0 and 5+ fail DocBoy
+// `serial_timing_*` and gambatte `serial/nopx*`.
 knob!(SERIAL_SC_WRITE_LEAD_T: isize = 4);
 
 impl Gb {
@@ -272,6 +309,9 @@ impl Gb {
             }
             0xFF02 => {
                 let started = (self.serial.sc & 0x80) == 0 && (val & 0x80) != 0;
+                // An open slot is closed by any SC write, shifting one bit under
+                // the old SC; the count restarts after that, so the new byte
+                // still takes eight closes (DocBoy serial_abort_to_81_sc_round{1,2}).
                 let was_master = self.serial.serial_is_master();
                 if self.serial.slot_open() {
                     self.serial.set_slot_open(false);
@@ -307,6 +347,11 @@ impl Gb {
         }
     }
 
+    /// The store goes before this M-cycle's tap edge: rewind to the pre-edge
+    /// state, commit, and run the edge again (gambatte serial/nopx1_*). A
+    /// completing edge is rolled back too, so an SC write in the eighth shift's
+    /// M-cycle aborts the transfer (gambatte serial/start_wait_{sc80,stop}_*),
+    /// unless the peer already saw it (serial_peer_committed).
     pub fn serial_write(&mut self, idx: u16, val: u8) {
         if SERIAL_CPU_SAMPLE_T < 4
             && self.serial_cpu_pre()
