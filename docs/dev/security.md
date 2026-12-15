@@ -41,12 +41,14 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 - **Decompression is capped.** States are deflated; `serialize.rs` inflates through
   miniz_oxide (the Nim core through zlib's own inflate, vendored in
   `src/dingbat/vendor/zlib`) into at most
-  `STATE_PLAIN_MAX` (128 MiB), so a small stream cannot ask for gigabytes
-  (`common/inflate_bound.rs`).
+  `STATE_PLAIN_MAX` (128 MiB; 16 MiB for a state whose header names the GB or GBA
+  core), so a small stream cannot ask for gigabytes, and the buffer never grows past
+  the limit (`common/inflate_bound.rs`).
 - **Fields are range-checked on load**, not trusted: bank numbers, register indices, PPU
   position (`gb/savestate.rs` and the GBA/DS loaders), and every scheduler deadline must
   sit within `MAX_EVENT_HORIZON` of the clock (`common/scheduler.rs`). A refused state
-  leaves the running machine as it was.
+  leaves the running machine as it was: the Rust core puts back a copy of the machine
+  taken before the load, not the machine's own state, which those checks could refuse.
 - **A loaded state cannot hang a frame.** `step_frame` gives up after
   `FRAME_STEP_LIMIT` steps (16 frames' worth) on GB and GBA, alone and linked; the DS
   frame has its own time limit. A machine a state left halted with its clock stopped
@@ -57,6 +59,15 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   Kept crash inputs: `tests/fuzz/regress/`.
   The Rust core has the same targets (`rust/tools/fuzz.sh`, in rust.yml), which replay
   the same kept inputs; there a panic is the finding, since a panic stops the game.
+
+### ROMs and config
+
+- **ROM sizes are capped** before anything is allocated for them: 8 MiB for GB/GBC
+  (MBC5's reach), 32 MiB for GBA (the cartridge bus). A DS direct boot copies the
+  header's ARM9/ARM7 binaries only where GBATEK allows them (main RAM, or ARM7 WRAM
+  for the ARM7); any other header boots nothing (`nds/boot.rs`).
+- **config.yaml nests at most 64 deep** (`common/config.rs`): the reader and the tree
+  it builds recurse.
 
 ### A link friend
 
@@ -125,9 +136,10 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 - **The desktop's online link** has no different-game question and does not bind to
   loopback only. Desktop builds are not published now.
 - **The desktop link's message parser** (`online_link.nim`) is not fuzzed.
-- **ROMs and battery saves are fuzzed on the Rust core only** (`rust/tools/fuzz.sh
-  gbrom|gbarom|gbsave|gbasave`: each input booted and run a few frames, a panic the
-  finding), not on the Nim core, and not DS ones (no DS ROMs in the repo).
+- **ROMs, battery saves and config.yaml are fuzzed on the Rust core only**
+  (`rust/tools/fuzz.sh gbrom|gbarom|ndsrom|gbsave|gbasave|config`: each ROM or save
+  booted and run a few frames, a panic the finding), not on the Nim core. `ndsrom`
+  starts from a made-up header (no DS ROMs in the repo) and runs one frame.
 - **A first-visit Update in Chrome may stall for about 30 s**: the Updating card's
   picture request can restart the old service worker mid-swap. Seen only under
   Playwright's DevTools (`web/e2e/sw-updates.e2e.mjs` stops the worker there); not

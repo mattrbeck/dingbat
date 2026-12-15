@@ -115,19 +115,6 @@ pub fn check_no_undefined_bits(v: u32, width: isize, field: &str) -> Result<(), 
     Ok(())
 }
 
-/// Put the pre-load machine back after a refused load; a failure here is
-/// contained and reported.
-// A panic aborts (panic = "abort"), so unlike the Nim this cannot catch a
-// Defect.
-pub fn restore_backup<F: FnOnce() -> Result<(), StateError>>(apply: F) {
-    if let Err(e) = apply() {
-        echo!(
-            "Load state failed AND the pre-load state could not be restored — that is a dingbat bug, please report it: {}",
-            e.msg
-        );
-    }
-}
-
 #[derive(Clone, Default, Debug)]
 pub struct Writer {
     pub buf: Vec<u8>,
@@ -557,6 +544,18 @@ fn pack_image(image: &[u8], hash: Option<u32>) -> Vec<u8> {
 /// The most a packed state may inflate to: several times a DS image with an
 /// Expansion Pak, the largest there is.
 pub const STATE_PLAIN_MAX: isize = 128 * 1024 * 1024;
+/// The same for a GB or GBA state, whose largest images (MBC6 flash, a GBA
+/// with 128 KiB flash) are under 2 MiB.
+pub const STATE_PLAIN_MAX_GB_GBA: isize = 16 * 1024 * 1024;
+
+/// The inflate limit for a packed state whose header names `core`; one no
+/// core reads gets the largest.
+pub fn state_plain_max(core: u8) -> isize {
+    match CoreKind::from_ord(core as isize) {
+        Some(CoreKind::Gb) | Some(CoreKind::Gba) => STATE_PLAIN_MAX_GB_GBA,
+        _ => STATE_PLAIN_MAX,
+    }
+}
 
 /// The plain image of a packed state; anything else as it is. Err (StateRejectKind::Corrupt)
 /// when the deflated body does not inflate.
@@ -573,7 +572,8 @@ pub fn unpack_state(data: &[u8]) -> Result<Vec<u8>, StateError> {
     for i in 0..4 {
         payload_len |= (data[24 + i] as isize) << (8 * i);
     }
-    let body = match zlib_inflate_capped(&data[h..], STATE_PLAIN_MAX, (payload_len & 0x7FFFFFFF) + 64 * 1024) {
+    let body = match zlib_inflate_capped(&data[h..], state_plain_max(data[12]), (payload_len & 0x7FFFFFFF) + 64 * 1024)
+    {
         Ok(b) => b,
         Err(e) => {
             if e.too_big {
@@ -947,6 +947,26 @@ mod tests {
         let e =
             read_state_payload("/nonexistent/dir/x.state", CoreKind::Gb, 7, 8, &[], WholeRom::default()).unwrap_err();
         assert_eq!(e.kind, StateRejectKind::NoFile);
+    }
+
+    #[test]
+    fn inflate_limit_follows_the_core() {
+        let bomb = |core: CoreKind, n: usize| {
+            let mut img = make_state_bytes_plain(core, 7, 8, &payload(), WholeRom::default());
+            img.truncate(STATE_HEADER_SIZE as usize);
+            img[14] |= (STATE_FLAG_DEFLATED & 0xFF) as u8;
+            img[15] |= (STATE_FLAG_DEFLATED >> 8) as u8;
+            img.extend_from_slice(&compress(&vec![0u8; n], 9, dfZlib).unwrap());
+            img
+        };
+        let big = STATE_PLAIN_MAX_GB_GBA as usize;
+        for core in [CoreKind::Gb, CoreKind::Gba] {
+            assert_eq!(unpack_state(&bomb(core, big - 64)).unwrap().len(), big - 32);
+            assert!(unpack_state(&bomb(core, big + 1)).is_err());
+        }
+        assert!(unpack_state(&bomb(CoreKind::Nds, big + 1)).is_ok());
+        assert_eq!(state_plain_max(CoreKind::Nds as u8), STATE_PLAIN_MAX);
+        assert_eq!(state_plain_max(0xEE), STATE_PLAIN_MAX);
     }
 
     #[test]

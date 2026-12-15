@@ -1486,7 +1486,11 @@ impl Gb {
 
     /// Apply a validated payload, restoring the live machine if it fails midway.
     pub fn gb_apply_checked(&mut self, payload: &[u8], rev: u32) -> bool {
-        let backup = self.gb_state_payload(false);
+        // A copy, not the machine's own state: putting that back would pass
+        // the checks a load applies, which a long-running machine may not.
+        let rom = std::mem::take(&mut self.cartridge.rom);
+        let backup = Box::new(self.clone());
+        self.cartridge.rom = rom;
         match self.gb_apply_state(payload, rev, false) {
             Ok(()) => {
                 set_last_state_reject_kind(StateRejectKind::None);
@@ -1497,7 +1501,9 @@ impl Gb {
                 echo!("Load state failed: {}", last_state_error());
             }
         }
-        restore_backup(|| self.gb_apply_state(&backup, GB_PAYLOAD_VERSION, false));
+        let rom = std::mem::take(&mut self.cartridge.rom);
+        *self = *backup;
+        self.cartridge.rom = rom;
         false
     }
 
@@ -1587,5 +1593,36 @@ impl Gb {
             }
         };
         self.gb_apply_checked(&image.payload, image.rev)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_load_leaves_a_runaway_clock_as_it_was() {
+        let rom = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/roms/gblinktest.gb")).unwrap();
+        let mut g = new_gb_from_bytes(rom, None, true, false, false, false).unwrap();
+        g.post_init();
+        for _ in 0..3 {
+            g.step_frame();
+        }
+        let good = g.gb_state_payload(false);
+        let c0 = g.scheduler.cycles;
+        let d = MAX_EVENT_HORIZON + 1;
+        g.scheduler.cycles += d;
+        for i in 0..g.scheduler.nevents {
+            g.scheduler.evbuf[i].cycles += d;
+        }
+        g.scheduler.next_event += d;
+        let own = g.gb_state_payload(false);
+        assert!(g.clone().gb_apply_state(&own, GB_PAYLOAD_VERSION, false).is_err(), "its own state is refused");
+        // Refused at its last byte, after every section was applied.
+        let (cs, sz) = (g.gb_rom_checksum(), g.gb_rom_size());
+        let bad = make_state_bytes_plain(CoreKind::Gb, cs, sz, &good[..good.len() - 1], WholeRom::default());
+        assert!(!g.load_state_bytes(&bad));
+        assert_eq!(g.scheduler.cycles, c0 + d);
+        assert!(g.gb_state_payload(false) == own);
     }
 }

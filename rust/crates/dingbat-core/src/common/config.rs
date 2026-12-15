@@ -1618,7 +1618,11 @@ struct YamlReader<'a> {
     s: &'a [u8],
     i: usize,
     flow_min: isize, // the least column a flow collection's lines may start at
+    depth: usize,    // collections open around the one being read
 }
+
+/// Nesting deeper than any config: the reader and the tree it builds recurse.
+const YAML_MAX_DEPTH: usize = 64;
 
 type YResult<T> = Result<T, String>;
 
@@ -1728,6 +1732,14 @@ impl<'a> YamlReader<'a> {
     /// The node starting at i. `indent` is its column, `parent` the indent of
     /// the block holding it; `inline_value`: it follows `key:` on its line,
     /// where no block collection may start. Returns with i at a line start.
+    fn nest(&mut self) -> YResult<()> {
+        self.depth += 1;
+        if self.depth > YAML_MAX_DEPTH {
+            return Err("collections nested too deeply".to_string());
+        }
+        Ok(())
+    }
+
     fn parse_node_here(&mut self, indent: isize, parent: isize, inline_value: bool) -> YResult<JsonNode> {
         let c = self.at(0);
         match c {
@@ -1907,6 +1919,7 @@ impl<'a> YamlReader<'a> {
 
     /// A block mapping at `indent`; i is just past its first key's `:`.
     fn parse_block_map(&mut self, indent: isize, first_key: String) -> YResult<JsonNode> {
+        self.nest()?;
         let mut fields: Vec<(String, JsonNode)> = vec![];
         let mut key = first_key;
         loop {
@@ -1926,6 +1939,7 @@ impl<'a> YamlReader<'a> {
                 }
             }
         }
+        self.depth -= 1;
         Ok(JObject(fields))
     }
 
@@ -1962,6 +1976,7 @@ impl<'a> YamlReader<'a> {
 
     /// A block sequence at `indent`; i is on its first `-`.
     fn parse_block_seq(&mut self, indent: isize) -> YResult<JsonNode> {
+        self.nest()?;
         let mut elems: Vec<JsonNode> = vec![];
         loop {
             self.i += 1; // the '-'
@@ -2001,6 +2016,7 @@ impl<'a> YamlReader<'a> {
                 }
             }
         }
+        self.depth -= 1;
         Ok(JArray(elems))
     }
 
@@ -2150,9 +2166,10 @@ impl<'a> YamlReader<'a> {
 
     /// A `[...]` or `{...}` collection from its opening bracket.
     fn parse_flow(&mut self) -> YResult<JsonNode> {
+        self.nest()?;
         let open = self.at(0);
         self.i += 1;
-        if open == b'[' {
+        let node = if open == b'[' {
             let mut elems: Vec<JsonNode> = vec![];
             loop {
                 self.skip_flow_ws()?;
@@ -2182,7 +2199,7 @@ impl<'a> YamlReader<'a> {
                     _ => return Err("`,` or `]` expected".to_string()),
                 }
             }
-            Ok(JArray(elems))
+            JArray(elems)
         } else {
             let mut fields: Vec<(String, JsonNode)> = vec![];
             loop {
@@ -2213,8 +2230,10 @@ impl<'a> YamlReader<'a> {
                     _ => return Err("`,` or `}` expected".to_string()),
                 }
             }
-            Ok(JObject(fields))
-        }
+            JObject(fields)
+        };
+        self.depth -= 1;
+        Ok(node)
     }
 
     /// A node inside a flow collection: (node, its text when a scalar).
@@ -2302,7 +2321,7 @@ pub fn load_to_json(text: &str) -> Result<Vec<JsonNode>, String> {
         return Err("NUL in the text".to_string());
     }
     let norm = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut p = YamlReader { s: norm.as_bytes(), i: 0, flow_min: 0 };
+    let mut p = YamlReader { s: norm.as_bytes(), i: 0, flow_min: 0, depth: 0 };
     let mut docs: Vec<JsonNode> = vec![];
     while let Some(n) = p.next_content_line() {
         if p.at_marker(n, b"---") {
@@ -2344,4 +2363,26 @@ pub fn load_to_json(text: &str) -> Result<Vec<JsonNode>, String> {
         }
     }
     Ok(docs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nesting_is_bounded() {
+        let ok = |t: &str| load_to_json(t).is_ok();
+        let flow = |n: usize| "[".repeat(n) + &"]".repeat(n);
+        assert!(ok(&flow(YAML_MAX_DEPTH)));
+        assert!(!ok(&flow(YAML_MAX_DEPTH + 1)));
+        assert!(!ok(&"[{a: ".repeat(100_000)));
+        let seq = |n: usize| "- ".repeat(n) + "x\n";
+        assert!(ok(&seq(YAML_MAX_DEPTH)));
+        assert!(!ok(&seq(YAML_MAX_DEPTH + 1)));
+        assert!(!ok(&seq(1_000_000)));
+        let map = |n: usize| (0..n).map(|i| format!("{}k:\n", " ".repeat(i))).collect::<String>();
+        assert!(ok(&map(YAML_MAX_DEPTH)));
+        assert!(!ok(&map(YAML_MAX_DEPTH + 1)));
+        assert!(parse_config_text(&seq(1_000_000)).is_none());
+    }
 }

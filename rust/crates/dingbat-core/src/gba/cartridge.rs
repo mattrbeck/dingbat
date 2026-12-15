@@ -2,13 +2,22 @@
 
 use super::*;
 
+/// The cartridge bus's reach: 0x08000000..0x09FFFFFF.
+pub const GBA_ROM_MAX: usize = 32 * 1024 * 1024;
+
 pub fn new_cartridge(rom_path: &str) -> std::io::Result<Cartridge> {
-    Ok(new_cartridge_from_bytes(std::fs::read(rom_path)?))
+    new_cartridge_from_bytes(std::fs::read(rom_path)?)
 }
 
 // new_cartridge's body after the file read, for hosts without a file system
 // (new_gba_from_bytes).
-pub fn new_cartridge_from_bytes(data: Vec<u8>) -> Cartridge {
+pub fn new_cartridge_from_bytes(data: Vec<u8>) -> std::io::Result<Cartridge> {
+    if data.len() > GBA_ROM_MAX {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("ROM is {} bytes; a GBA cartridge holds at most 32 MiB", data.len()),
+        ));
+    }
     let mut result = Cartridge::default();
     let sz = data.len() as isize;
     // Next power of two >= the ROM size (floor 0x100)
@@ -37,7 +46,7 @@ pub fn new_cartridge_from_bytes(data: Vec<u8>) -> Cartridge {
     } else {
         fnv1a_more(result.rom_identity, &result.rom[idn as usize..sz as usize])
     };
-    result
+    Ok(result)
 }
 
 /// Reading past the end of the ROM: `(addr >> 1) & 0xFFFF`, split into bytes.
@@ -54,5 +63,18 @@ impl Cartridge {
     // the raw header bytes (compare with `game_code(&gba.cartridge) == b"KYGE"`)
     pub fn game_code(&self) -> Vec<u8> {
         self.rom[0x0AC..0x0B0].to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rom_past_the_cartridge_bus_is_refused() {
+        let rom = vec![0u8; GBA_ROM_MAX];
+        assert_eq!(new_cartridge_from_bytes(rom.clone()).ok().unwrap().rom_mask, (GBA_ROM_MAX - 1) as u32);
+        let e = new_cartridge_from_bytes(vec![0u8; GBA_ROM_MAX + 1]).err().unwrap();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
     }
 }

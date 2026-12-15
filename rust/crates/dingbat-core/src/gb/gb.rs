@@ -1100,17 +1100,16 @@ pub fn new_gb_from_bytes(
     run_bios: bool,
     force_cgb: bool,
     force_dmg: bool,
-) -> Box<Gb> {
-    // needs `load_cartridge_bytes(raw, rom_path)` from mbc.rs: the body of
-    // load_cartridge after its read, with no `.sav` path for an empty rom_path.
-    // Without a `.sav` path it does no I/O, so it cannot fail.
-    let cartridge = load_cartridge_bytes(rom, "").expect("a cartridge with no .sav path does no I/O");
+) -> std::io::Result<Box<Gb>> {
+    // Without a `.sav` path the cartridge does no I/O: it fails only on a ROM
+    // too large for any mapper.
+    let cartridge = load_cartridge_bytes(rom, "")?;
     let cgb_bootrom = run_bios && bootrom.as_ref().is_some_and(|b| b.len() > 0x100);
     let mut gb = new_gb_from_cartridge(cartridge, "", "", headless, run_bios, force_cgb, force_dmg, cgb_bootrom);
     if run_bios && let Some(b) = bootrom {
         gb.memory.bootrom = b;
     }
-    gb
+    Ok(gb)
 }
 
 /// The part of Nim's `new_gb` after the cartridge is loaded, shared by

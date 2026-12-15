@@ -360,13 +360,14 @@ fn compressed_size(c: &mut Checks) {
     }
     let before = heap::mark();
     let refused = unpack_state(&bomb).is_err();
-    // Also the most held at once, which Nim does not measure: under the limit
-    // and its doubled successor, never the whole body.
+    // Also the most held at once, which Nim does not measure: the GB limit
+    // and the smaller buffer copied into it, never the body.
     let held = heap::peak() - before;
+    let limit = state_plain_max(CoreKind::Gb as u8) as usize;
     println!("  (the bomb's inflate held {} MiB at once)", held >> 20);
     check(
         c,
-        refused && bomb.len() < 512 * 1024 && heap::live() - before < 1 << 20 && held < 3 * STATE_PLAIN_MAX as usize,
+        refused && bomb.len() < 512 * 1024 && heap::live() - before < 1 << 20 && held < 2 * limit + (1 << 20),
         &format!(
             "a {} KiB body that inflates to {} MiB is refused at the limit, and nothing is kept",
             bomb.len() / 1024,

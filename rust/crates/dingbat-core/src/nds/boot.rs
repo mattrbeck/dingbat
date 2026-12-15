@@ -147,14 +147,40 @@ pub fn synth_firmware() -> Vec<u8> {
     result
 }
 
+/// GBATEK "DS Cartridge Header": where the ARM9 binary may load (main RAM).
+pub const ARM9_LOAD: (u32, u32) = (0x0200_0000, 0x023B_FE00);
+/// The same for the ARM7 binary: main RAM, or its own WRAM.
+pub const ARM7_LOAD: [(u32, u32); 2] = [(0x0200_0000, 0x023B_FE00), (0x037F_8000, 0x0380_7E00)];
+
+fn loads_inside(ram: u32, size: u32, (lo, hi): (u32, u32)) -> bool {
+    ram >= lo && ram as u64 + size as u64 <= hi as u64
+}
+
+/// Why a direct boot cannot load this ROM's binaries, or None when it can:
+/// a header too short, or a binary placed outside the RAM GBATEK allows it.
+pub fn direct_boot_refusal(rom: &[u8]) -> Option<String> {
+    if rom.len() < 0x200 {
+        return Some("ROM too small for a header".to_string());
+    }
+    let (ram9, size9) = (rd32(rom, 0x28), rd32(rom, 0x2C));
+    let (ram7, size7) = (rd32(rom, 0x38), rd32(rom, 0x3C));
+    if !loads_inside(ram9, size9, ARM9_LOAD) {
+        return Some(format!("its ARM9 binary ({size9:#X} bytes at {ram9:08X}) is outside main RAM"));
+    }
+    if !ARM7_LOAD.iter().any(|&r| loads_inside(ram7, size7, r)) {
+        return Some(format!("its ARM7 binary ({size7:#X} bytes at {ram7:08X}) is outside main RAM and ARM7 WRAM"));
+    }
+    None
+}
+
 impl Nds {
     /// Boots the cart directly: the binaries loaded and the machine as the
     /// firmware leaves it at the cart's entry.
     pub fn direct_boot(&mut self) {
         // A copy: the machine is written to while the header is read.
         let rom = self.cart.rom.clone();
-        if rom.len() < 0x200 {
-            echo!("nds: ROM too small for a header; nothing to boot");
+        if let Some(why) = direct_boot_refusal(&rom) {
+            echo!("nds: {why}; nothing to boot");
             return;
         }
         let hdr32 = |o: usize| -> u32 { rd32(&rom, o) };
@@ -312,5 +338,41 @@ impl Nds {
         self.arm7.set_cpsr(CpuMode::Svc as u32 | cpu::FLAG_I | cpu::FLAG_F);
         self.arm7.vector_base = 0;
         self.arm7.next_pc = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header(ram9: u32, size9: u32, ram7: u32, size7: u32) -> Vec<u8> {
+        let mut rom = vec![0u8; 0x8000];
+        for (o, v) in [(0x20, 0x4000), (0x24, ram9), (0x28, ram9), (0x2C, size9)] {
+            wr32(&mut rom, o, v);
+        }
+        for (o, v) in [(0x30, 0x6000), (0x34, ram7), (0x38, ram7), (0x3C, size7)] {
+            wr32(&mut rom, o, v);
+        }
+        rom
+    }
+
+    #[test]
+    fn binaries_load_only_where_gbatek_allows() {
+        assert_eq!(direct_boot_refusal(&header(0x0200_0000, 0x1000, 0x037F_8000, 0x1000)), None);
+        assert_eq!(direct_boot_refusal(&header(0x0200_0000, 0x3B_FE00, 0x0238_0000, 0x3_FE00)), None);
+        assert_eq!(direct_boot_refusal(&header(0x0200_0000, 0x1000, 0x037F_8000, 0xFE00)), None);
+        assert!(direct_boot_refusal(&header(0x0200_0000, 0x3B_FE01, 0x037F_8000, 0x1000)).is_some());
+        assert!(direct_boot_refusal(&header(0x0400_0000, 0x100, 0x037F_8000, 0x1000)).is_some());
+        assert!(direct_boot_refusal(&header(0xFFFF_FF00, 0x200, 0x037F_8000, 0x1000)).is_some());
+        assert!(direct_boot_refusal(&header(0x0200_0000, 0x1000, 0x037F_8000, 0xFE01)).is_some());
+        assert!(direct_boot_refusal(&header(0x0200_0000, 0x1000, 0x0400_0000, 0x10)).is_some());
+        assert!(direct_boot_refusal(&[0u8; 0x1FF]).is_some());
+    }
+
+    #[test]
+    fn a_refused_header_writes_nothing() {
+        let n = new_nds(header(0x0400_0000, 0x200, 0x037F_8000, 0x1000), vec![], vec![], vec![], true, NdsBoot::Direct);
+        assert!(n.main_ram.iter().all(|&b| b == 0));
+        assert_eq!(n.wramcnt, 0);
     }
 }

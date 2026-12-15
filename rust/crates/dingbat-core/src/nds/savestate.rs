@@ -2667,26 +2667,24 @@ impl Nds {
 
     /// Apply a payload; on any refusal put the machine back as it was.
     pub fn apply_checked(&mut self, payload: &[u8]) -> bool {
-        let before = self.state_payload(false);
-        let dirty = self.cart.backup.dirty;
-        let dirty2 = self.slot2.slot2_save_dirty();
+        // A copy, not the machine's own state: putting that back would pass
+        // the checks a load applies, which this machine may not.
+        let rom = std::mem::take(&mut self.cart.rom);
+        let before = Box::new(self.clone());
+        self.cart.rom = rom;
         match self.apply_new(payload, true) {
             Ok(()) => {
                 set_last_state_reject_kind(StateRejectKind::None);
                 true
             }
             Err(e) => {
-                // Nim also catches a Defect (an index out of range); a Rust
-                // panic aborts.
                 set_last_state_error(&e.msg);
                 if last_state_reject_kind() == StateRejectKind::None {
                     set_last_state_reject_kind(StateRejectKind::Corrupt);
                 }
-                let kind = last_state_reject_kind();
-                restore_backup(|| self.apply_payload(&before));
-                self.cart.backup.dirty = dirty;
-                self.slot2.slot2_set_save_dirty(dirty2);
-                set_last_state_reject_kind(kind);
+                let rom = std::mem::take(&mut self.cart.rom);
+                *self = *before;
+                self.cart.rom = rom;
                 false
             }
         }

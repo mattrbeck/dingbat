@@ -172,7 +172,7 @@ pub fn new_gba_from_bytes(
     run_bios: bool,
     use_hle: bool,
     hle_after_bios: bool,
-) -> Box<Gba> {
+) -> std::io::Result<Box<Gba>> {
     let mut result: Box<Gba> = Box::new(Gba {
         trace_hook: None,
         bios_path: String::new(),
@@ -183,7 +183,7 @@ pub fn new_gba_from_bytes(
         ..Default::default()
     });
     result.scheduler = Scheduler::new();
-    result.cartridge = new_cartridge_from_bytes(rom);
+    result.cartridge = new_cartridge_from_bytes(rom)?;
     result.cheats = Some(Box::new(CheatEngine::new(CheatPlatform::Gba)));
     if let Some(b) = bios {
         result.bus.bios = b;
@@ -191,7 +191,7 @@ pub fn new_gba_from_bytes(
     if let Some(s) = save {
         result.storage.memory = s;
     }
-    result
+    Ok(result)
 }
 
 impl Gba {

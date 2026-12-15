@@ -50,7 +50,9 @@ pub extern "C" fn dbw_load_gb(model: u32, unix_secs: f64) -> u32 {
             return 0;
         }
         let rom = std::mem::take(&mut p.io);
-        let mut g = gb::new_gb_from_bytes(rom, None, true, false, model == 2, model == 1);
+        let Ok(mut g) = gb::new_gb_from_bytes(rom, None, true, false, model == 2, model == 1) else {
+            return 0;
+        };
         g.post_init();
         p.gb = Some(g);
         p.gba = None;
@@ -71,7 +73,9 @@ pub extern "C" fn dbw_load_gba(unix_secs: f64) -> u32 {
             return 0;
         }
         let rom = std::mem::take(&mut p.io);
-        let mut g = gba::new_gba_from_bytes(rom, None, None, false, true, false);
+        let Ok(mut g) = gba::new_gba_from_bytes(rom, None, None, false, true, false) else {
+            return 0;
+        };
         if g.post_init().is_err() {
             return 0;
         }

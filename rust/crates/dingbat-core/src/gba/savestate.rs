@@ -1821,7 +1821,11 @@ impl Gba {
 
     /// Apply a validated payload, restoring the live machine if it fails midway.
     pub fn gba_apply_checked(&mut self, payload: &[u8], rev: u32) -> bool {
-        let backup = self.gba_state_payload(false);
+        // A copy, not the machine's own state: putting that back would pass
+        // the checks a load applies, which a long-running machine may not.
+        let rom = std::mem::take(&mut self.cartridge.rom);
+        let backup = Box::new(self.clone());
+        self.cartridge.rom = rom;
         match self.gba_apply_state(payload, rev, false) {
             Ok(()) => {
                 set_last_state_reject_kind(StateRejectKind::None);
@@ -1832,7 +1836,9 @@ impl Gba {
                 echo!("Load state failed: {}", last_state_error());
             }
         }
-        restore_backup(|| self.gba_apply_state(&backup, GBA_PAYLOAD_VERSION, false));
+        let rom = std::mem::take(&mut self.cartridge.rom);
+        *self = *backup;
+        self.cartridge.rom = rom;
         false
     }
 
@@ -1925,5 +1931,30 @@ impl Gba {
             }
         };
         self.gba_apply_checked(&image.payload, image.rev)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_load_leaves_the_machine_as_it_was() {
+        let rom = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/roms/linktest.gba")).unwrap();
+        let mut g = new_gba_from_bytes(rom, None, None, false, true, false).unwrap();
+        g.post_init().unwrap();
+        for _ in 0..3 {
+            g.step_frame();
+        }
+        let before = g.state_bytes(false);
+        let good = g.gba_state_payload(false);
+        g.step_frame();
+        let own = g.state_bytes(false);
+        assert!(own != before);
+        let cs = g.gba_rom_checksum();
+        let whole = g.gba_whole_rom();
+        let bad = make_state_bytes_plain(CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &good[..good.len() - 1], whole);
+        assert!(!g.load_state_bytes(&bad));
+        assert!(g.state_bytes(false) == own);
     }
 }

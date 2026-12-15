@@ -2,7 +2,7 @@
 //! file, or a link peer's), a packed stream, a zip, a ROM, a battery save.
 //! One binary; the target is the first argument:
 //!
-//!   fuzz <gbstate|gbastate|ndsstate|inflate|zip|gbrom|gbarom|gbsave|gbasave> <file-or-dir>...
+//!   fuzz <gbstate|gbastate|ndsstate|inflate|zip|gbrom|gbarom|gbsave|gbasave|ndsrom|config> <file-or-dir>...
 //!
 //! Every file given is replayed through `test_one_input` (directories are
 //! walked, sorted), as the CI step replays tests/fuzz/regress with
@@ -47,8 +47,8 @@ use std::path::{Path, PathBuf};
 #[path = "../../../dingbat-desktop/src/bin/support/zip_writer.rs"]
 mod zip_writer;
 
-pub const TARGETS: [&str; 9] =
-    ["gbstate", "gbastate", "ndsstate", "inflate", "zip", "gbrom", "gbarom", "gbsave", "gbasave"];
+pub const TARGETS: [&str; 11] =
+    ["gbstate", "gbastate", "ndsstate", "inflate", "zip", "gbrom", "gbarom", "gbsave", "gbasave", "ndsrom", "config"];
 
 struct GbMachine {
     gb: Box<gb::Gb>,
@@ -442,7 +442,9 @@ fn gb_rom_setup(f: &mut Fuzz) {
 }
 
 fn gb_rom_one(f: &mut Fuzz, data: &[u8]) {
-    let mut g = gb::new_gb_from_bytes(data.to_vec(), None, false, false, false, false);
+    let Ok(mut g) = gb::new_gb_from_bytes(data.to_vec(), None, false, false, false, false) else {
+        return;
+    };
     g.sgb_requested = true;
     g.post_init();
     for _ in 0..GB_ROM_FRAMES {
@@ -479,7 +481,7 @@ const GBA_SAVE_LIBRARIES: [&[&str]; 12] = [
 ];
 
 fn gba_boot(rom: Vec<u8>, save: Option<Vec<u8>>) -> Option<Box<gba::Gba>> {
-    let mut g = gba::new_gba_from_bytes(rom, None, save, false, true, false);
+    let mut g = gba::new_gba_from_bytes(rom, None, save, false, true, false).ok()?;
     g.post_init().ok()?;
     g.mp2k_hle = true;
     g.set_fifo_interp(true);
@@ -660,6 +662,56 @@ fn gba_save_one(f: &mut Fuzz, data: &[u8]) {
     }
 }
 
+// ---------------- ndsrom, config ----------------
+// A DS ROM boots directly (its header places the binaries) on the HLE BIOS
+// and runs a frame. A config file is read as the apps read config.yaml.
+
+const NDS_ROM_FRAMES: usize = 1;
+
+fn nds_rom_setup(f: &mut Fuzz) {
+    set_unix_now_override(Some(PINNED_NOW));
+    // Both binaries an endless loop (`b .`), where a direct boot puts them.
+    let mut rom = vec![0u8; 0x8000];
+    for (o, v) in [(0x20, 0x4000u32), (0x24, 0x0200_0000), (0x28, 0x0200_0000), (0x2C, 4)] {
+        rom[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    for (o, v) in [(0x30, 0x6000u32), (0x34, 0x037F_8000), (0x38, 0x037F_8000), (0x3C, 4)] {
+        rom[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    for o in [0x4000, 0x6000] {
+        rom[o..o + 4].copy_from_slice(&0xEAFF_FFFEu32.to_le_bytes());
+    }
+    f.seeds.push(rom);
+    let dir = std::env::var("DINGBAT_NDS_ROMS").unwrap_or_else(|_| {
+        Path::new(&std::env::var("HOME").unwrap_or_default())
+            .join(".cache/dingbat-nds/roms")
+            .to_string_lossy()
+            .into_owned()
+    });
+    for rom in ["homebrew-ex/dual_screen.nds", "armwrestler.nds"] {
+        if let Ok(bytes) = std::fs::read(Path::new(&dir).join(rom)) {
+            f.seeds.push(bytes);
+        }
+    }
+}
+
+fn nds_rom_one(f: &mut Fuzz, data: &[u8]) {
+    let mut n = new_nds(data.to_vec(), Vec::new(), Vec::new(), Vec::new(), true, NdsBoot::Direct);
+    for _ in 0..NDS_ROM_FRAMES {
+        n.run_frame();
+    }
+}
+
+fn config_setup(f: &mut Fuzz) {
+    use dingbat_core::common::config::{Config, render_entries};
+    f.seeds.push(render_entries(&Config::with_defaults().config_entries()).into_bytes());
+    f.seeds.push(b"a: [1, {b: c}, 'd']\nkeys:\n  - up: 1\n    down: \"2\"\n".to_vec());
+}
+
+fn config_one(f: &mut Fuzz, data: &[u8]) {
+    let _ = dingbat_core::common::config::parse_config_text(&String::from_utf8_lossy(data));
+}
+
 // ---------------- the runner ----------------
 
 fn setup(f: &mut Fuzz) {
@@ -673,6 +725,8 @@ fn setup(f: &mut Fuzz) {
         "gbarom" => gba_rom_setup(f),
         "gbsave" => gb_save_setup(f),
         "gbasave" => gba_save_setup(f),
+        "ndsrom" => nds_rom_setup(f),
+        "config" => config_setup(f),
         _ => unreachable!(),
     }
 }
@@ -688,6 +742,8 @@ fn one(f: &mut Fuzz, data: &[u8]) {
         "gbarom" => gba_rom_one(f, data),
         "gbsave" => gb_save_one(f, data),
         "gbasave" => gba_save_one(f, data),
+        "ndsrom" => nds_rom_one(f, data),
+        "config" => config_one(f, data),
         _ => unreachable!(),
     }
 }

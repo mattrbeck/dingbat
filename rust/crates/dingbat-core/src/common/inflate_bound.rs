@@ -70,6 +70,15 @@ impl InflateStream<'_> {
     }
 }
 
+/// `dst` zero-extended to `n` bytes with no spare capacity, except the one
+/// byte past `limit` that the last run may need: growing never allocates more
+/// than the limit.
+fn grow_to(dst: &mut Vec<u8>, n: isize, limit: isize) {
+    let cap = if n >= limit { n + 1 } else { n } as usize;
+    dst.reserve_exact(cap - dst.len());
+    dst.resize(n as usize, 0);
+}
+
 fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Vec<u8>, InflateError> {
     let len = src.len() as isize;
     // zlib counts in 32 bits; nothing here is asked for that much.
@@ -82,16 +91,16 @@ fn inflate_capped(src: &[u8], limit: isize, hint: isize, raw: bool) -> Result<Ve
     let mut s = inflate_open(src, raw);
     // `hint` is the size expected, from whoever wrote the stream: where the
     // buffer starts, held to what a stream this long could plausibly need.
-    let mut dst =
-        vec![0u8; 0isize.max(limit.min((len * 16 + 4096).min(if hint > 0 { hint } else { len * 4 }))) as usize];
+    let mut dst = Vec::new();
+    grow_to(&mut dst, 0isize.max(limit.min((len * 16 + 4096).min(if hint > 0 { hint } else { len * 4 }))), limit);
     let mut op = 0usize;
     let mut made = 0usize;
     let mut left = 0usize;
     loop {
         if op == dst.len() {
             if (dst.len() as isize) < limit {
-                let n = limit.min((dst.len() as isize * 2).max(4096)) as usize;
-                dst.resize(n, 0);
+                let n = limit.min((dst.len() as isize * 2).max(4096));
+                grow_to(&mut dst, n, limit);
             } else {
                 // At the limit: the stream may end here, or have one byte more.
                 // The spare byte sits at the end of `dst` (see inflate_run).
@@ -204,6 +213,13 @@ mod tests {
         assert!(too_big(&bomb, 1 << 20));
         assert!(too_big(&bomb, 64 * 1024 * 1024 - 1));
         assert_eq!(capped(&bomb, 64 * 1024 * 1024, 0).unwrap().len(), 64 * 1024 * 1024);
+
+        // Growing stops at the limit and its spare byte, from any start.
+        let limit = 3 << 20;
+        let z3 = compress_to_vec_zlib(&vec![7u8; limit as usize], 9);
+        for hint in [0, 1, 4096, limit - 1, limit, 1 << 30] {
+            assert!(capped(&z3, limit, hint).unwrap().capacity() <= limit as usize + 1);
+        }
 
         let plain: Vec<u8> = (0..20_000).map(|i| (i & 31) as u8).collect();
         let z = compress_to_vec_zlib(&plain, 6);

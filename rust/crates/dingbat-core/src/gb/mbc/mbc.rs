@@ -180,7 +180,16 @@ pub fn load_cartridge(rom_path: &str) -> std::io::Result<Mbc> {
     load_cartridge_bytes(std::fs::read(rom_path)?, rom_path)
 }
 
+/// The largest ROM a mapper here can address: MBC5's 512 banks of 16 KiB.
+pub const GB_ROM_MAX: usize = 8 * 1024 * 1024;
+
 pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc> {
+    if raw.len() > GB_ROM_MAX {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("ROM is {} bytes; no Game Boy cartridge holds more than 8 MiB", raw.len()),
+        ));
+    }
     // ROMs are a power of two >= 32 KiB, padded with $FF (open bus).
     let mut size: usize = 0x8000;
     while size < raw.len() {
@@ -312,4 +321,19 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
     cart.rom_identity = fnv1a(&cart.rom[0..raw.len()]);
     cart.rom_file_size = raw.len();
     Ok(cart)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rom_past_what_a_mapper_addresses_is_refused() {
+        let mut rom = vec![0u8; GB_ROM_MAX];
+        rom[0x147] = 0x19; // MBC5
+        assert_eq!(load_cartridge_bytes(rom.clone(), "").ok().unwrap().rom.len(), GB_ROM_MAX);
+        rom.push(0);
+        let e = load_cartridge_bytes(rom, "").err().unwrap();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+    }
 }
