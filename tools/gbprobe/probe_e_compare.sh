@@ -6,8 +6,9 @@
 #   tools/gbprobe/probe_e_compare.sh [--dmg] [--quiet] [SCX ...]
 #
 # Sweeps object X = OFF, 0..7 at each SCX given (default 0 4 7) and prints the
-# two staircases wherever they differ. Build dingbat_test with whatever knob is
-# under test first; this script only reads it.
+# two staircases wherever they differ. Build ./dingbat_test with whatever knob
+# is under test first (rust/tools/variant.sh -o dingbat_test KNOB=V
+# dingbat_test); this script only reads it.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # The runner is built for CGB-E and dingbat defaults to CGB-C; force rev E

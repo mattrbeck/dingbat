@@ -13,9 +13,10 @@
                                                     # by hand: its results
                                                     # block, off the link cable
 
-Emulator runs drive `./dingbat_test <rom> --mode=mgba-suite`, which stops at
-the ROM's `DBSUITE ALL DONE` line, and read the one `DBSUITE case ...` line
-the ROM prints per case through the mGBA debug registers.  Any emulator with
+Emulator runs drive `rust/target/suite/dingbat_test <rom> --mode=mgba-suite`,
+which stops at the ROM's `DBSUITE ALL DONE` line, and read the one
+`DBSUITE case ...` line the ROM prints per case through the mGBA debug
+registers.  Any emulator with
 those registers can be scored the same way; one with none can be scored off
 the results block (README.md) or the verdict pixel at (239,159).
 
@@ -50,9 +51,9 @@ def cases():
 
 
 def in_dingbat(rom, bios=None, frames=20000):
-    harness = os.path.join(ROOT, 'dingbat_test')
+    harness = os.path.join(ROOT, 'rust', 'target', 'suite', 'dingbat_test')
     if not os.path.exists(harness):
-        sys.exit('dingbat_test not found -- run `nimble test_build` first')
+        sys.exit('dingbat_test not found -- run `rust/tools/ci.sh build` first')
     cmd = [harness, os.path.join(HERE, rom), '--mode=mgba-suite', f'--timeout={frames}']
     if bios:
         cmd.append(f'--bios={bios}')

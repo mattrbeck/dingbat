@@ -67,7 +67,7 @@ if [ ! -f "$ORACLE" ]; then
 fi
 
 # this build's table
-[ -x ./dingbat_test ] || { echo "no ./dingbat_test" >&2; exit 1; }
+[ -x ./dingbat_test ] || { echo "no ./dingbat_test -- rust/tools/variant.sh -o dingbat_test [KNOB=V ...] dingbat_test" >&2; exit 1; }
 hit=0; miss=0; missing_cells=""
 [ -n "$VERBOSE" ] && printf '%-4s %-4s %s\n' SCX who "OFF  00  01  02  03  04  05  06  07  08  09  0A  0B  0C  0D  0E  0F"
 for S in $SCXS; do

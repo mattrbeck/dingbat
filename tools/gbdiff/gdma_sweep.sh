@@ -28,8 +28,7 @@ PAIRS=(
 )
 
 for n in $(seq 0 "$MAX"); do
-  nim c -d:release -d:GDMA_SETUP_MCYCLES="$n" --path:src --hints:off \
-    --nimcache:"$WORK/nc$n" -o:"$WORK/nav$n" tools/gbfuzz/dingbat_gb_nav.nim \
+  rust/tools/variant.sh -o "$WORK/nav$n" GDMA_SETUP_MCYCLES="$n" dingbat_gb_nav \
     >"$WORK/build$n.log" 2>&1
   if [ ! -x "$WORK/nav$n" ]; then
     echo "build failed at n=$n, see $WORK/build$n.log" >&2

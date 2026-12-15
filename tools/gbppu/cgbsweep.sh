@@ -3,16 +3,14 @@
 # gambatte suite against a baseline run, printing only the subdirectories that
 # moved. See CGB_WX_LATENCY in gb/gb.nim.
 #
-#   tools/gbppu/cgbsweep.sh <tag> <baseline .txt> -d:CGB_WX_LATENCY=1 ...
+#   tools/gbppu/cgbsweep.sh <tag> <baseline .txt> CGB_WX_LATENCY=1 ...
 set -e
 cd "$(dirname "$0")/../.."
 TAG=$1; shift
 BASE=$1; shift
-DEF="-d:CGB_WX_LATENCY=0 -d:CGB_WY_LATENCY=0 -d:CGB_SCY_LATENCY=0 -d:CGB_SCX_LATENCY=0 \
-     -d:CGB_LCDC_LATENCY=0 -d:CGB_LCDC_TDSEL_LATENCY=0 -d:CGB_WY_LATCH_LATENCY=0"
-mkdir -p /tmp/nc_wl/$TAG
-nim c -d:test_harness -d:release --path:src --nimcache:/tmp/nc_wl/$TAG \
-  $DEF "$@" -o:dingbat_test tests/dingbat_test.nim > /tmp/build_$TAG.log 2>&1 \
+DEF="CGB_WX_LATENCY=0 CGB_WY_LATENCY=0 CGB_SCY_LATENCY=0 CGB_SCX_LATENCY=0 \
+     CGB_LCDC_LATENCY=0 CGB_WY_LATCH_LATENCY=0"
+rust/tools/variant.sh -o dingbat_test $DEF "${@#-d:}" dingbat_test > /tmp/build_$TAG.log 2>&1 \
   || { echo "BUILD FAILED $TAG"; tail -20 /tmp/build_$TAG.log; exit 1; }
 tools/gbppu/gamall.sh /tmp/g_$TAG > /tmp/sum_$TAG.txt 2>&1
 echo "== $TAG: $* =="

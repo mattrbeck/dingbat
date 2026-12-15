@@ -88,8 +88,6 @@ build_one cgb ON
 # dingbat's side is tools/gbfuzz/dingbat_gb_nav, which has the same CLI
 # contract and boot-ROM handling.
 echo "== dingbat_gb_nav"
-nim c -d:release --path:src --hints:off \
-  --nimcache:"$(mktemp -d)" \
-  -o:tools/gbfuzz/dingbat_gb_nav tools/gbfuzz/dingbat_gb_nav.nim
+rust/tools/variant.sh -o tools/gbfuzz/dingbat_gb_nav dingbat_gb_nav
 
 echo "all built"

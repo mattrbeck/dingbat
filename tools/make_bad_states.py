@@ -4,7 +4,7 @@
 Makes one file per StateRejectKind from a known-good .state, so every
 refusal message the UI can show is reachable by hand.
 
-    nimble statefuzz_build
+    rust/tools/variant.sh -o statefuzz statefuzz
     ./statefuzz web/goodboy-demo-en.gba dump /tmp/good.state 600
     python3 tools/make_bad_states.py /tmp/good.state /tmp/bad
     for f in /tmp/bad/*.state; do

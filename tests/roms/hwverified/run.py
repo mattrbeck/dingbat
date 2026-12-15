@@ -11,7 +11,7 @@ corner stays white), never as a pass.  This script samples pixel
 (239,159) of a `--mode=screenshot --color` PPM per ROM.
 
 Usage: python3 tests/roms/hwverified/run.py   (from the repo root, or
-anywhere — it finds dingbat_test next to the repo root).  Exits 0 iff
+anywhere — it runs the repo's rust/target/suite/dingbat_test).  Exits 0 iff
 all ROMs PASS.
 """
 import os
@@ -49,9 +49,9 @@ def classify(rgb):
 
 
 def main():
-    harness = os.path.join(ROOT, "dingbat_test")
+    harness = os.path.join(ROOT, "rust", "target", "suite", "dingbat_test")
     if not os.path.exists(harness):
-        sys.exit("dingbat_test not found — run `nimble test_build` first")
+        sys.exit("dingbat_test not found — run `rust/tools/ci.sh build` first")
     failures = 0
     for name in ROMS:
         rom = os.path.join(HERE, name + ".gba")

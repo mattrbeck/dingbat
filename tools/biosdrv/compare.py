@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run a biosdrv probe ROM on the HLE BIOS and on the real BIOS image inside
-dingbat (tests/biosdrv_probe.nim) and diff what the sound driver did.
+dingbat (biosdrv_probe) and diff what the sound driver did. PROBE names the
+probe binary (default: biosdrv_probe in the repo root, built by
+`rust/tools/variant.sh -o biosdrv_probe -f biosdrvtrace biosdrv_probe`).
 
   compare.py <rom.gba> [frames] [--show] [--fifo] [--io] [--polls] [--area]
              [--first]

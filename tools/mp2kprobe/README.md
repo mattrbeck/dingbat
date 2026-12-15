@@ -173,12 +173,12 @@ stages, P4 pitch, P5 pan, P6 reverb, P7 loop points, P8 BDPCM vs PCM, P9
 reversed/fixed-rate types, P10 channel cap and overflow, P11 loop wraps at
 fractional steps.
 
-## tests/mp2k_probe.nim — read the driver's answer
+## mp2k_probe — read the driver's answer
 
-Built with `-d:mp2kwav -d:test_harness`, the harness boots a ROM and records,
-per V-blank, the slot of the driver's pcmBuffer that the pass just mixed (the
-driver's output at its own rate, before the FIFO), the per-channel SoundChannel
-fields, and the HLE's render. `DINGBAT_PROBE_ZOH=1` makes the real FIFO stream
+Built with `tools/mp2ksweep/build_at.sh WORKTREE probe <bin>` (feature `mp2kwav`),
+the harness boots a ROM and records, per V-blank, the slot of the driver's
+pcmBuffer that the pass just mixed (the driver's output at its own rate, before
+the FIFO), the per-channel SoundChannel fields, and the HLE's render. `DINGBAT_PROBE_ZOH=1` makes the real FIFO stream
 a verbatim replay of that buffer, which is how the pipeline was validated
 (correlation 0.985, amplitude exactly 2.0 on Emerald).
 
@@ -202,7 +202,7 @@ re-learns the ring per configuration (below).
 `songtable.py --patch` plus the silent probe song gives a host whose
 sequencer never allocates a channel; `rig.py` then places WaveData blobs of
 its own in the padded ROM copy and emits a per-frame script of SoundChannel
-writes that `tests/mp2k_probe.nim` applies at frame end
+writes that `mp2k_probe` applies at frame end
 (`DINGBAT_PROBE_SCRIPT`). The game boots and brings its driver up as usual;
 the channel table is then ours and the mixer plays exactly what the script
 says. Scenarios: `dc` (gain law), `imp` (kernel and timing by impulse), `env`
@@ -233,8 +233,9 @@ It has to be the ring and not all of pcmBuffer. A mono driver plays one
 half, and Beast Shooter's sequencer keeps scratch words in the other half,
 stored between the lock and the mix on every pass.
 
-The write census establishes the ordering. Build it with `-d:mp2kwcensus`
-and run it with `tools/mp2k_sweep.py` over the archive. For every locked pass
+The write census establishes the ordering. It was built with the Nim core's
+`-d:mp2kwcensus` (the Rust core has no census) and run with `tools/mp2k_sweep.py`
+over the archive. For every locked pass
 it records whether the pass stored into a ring, and whether anything stored a
 channel's envelope bytes (+0x09 to +0x0B, which only the mixer computes)
 before the first ring store. It also tallies the SoundInfo fields stored in

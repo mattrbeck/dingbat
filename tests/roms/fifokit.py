@@ -154,7 +154,7 @@ def build(outdir):
 VARIANTS = {
     'base': [],
     'landed': [],   # the tree as built: the two landed knobs on (defaults)
-    'pfwait': ['-d:PF_WAIT_UNDER_BURST=true'],
+    'pfwait': ['PF_WAIT_UNDER_BURST=true'],
 }
 
 
@@ -163,12 +163,11 @@ def predict(outdir, rom, cs):
     out = {}
     for name, defs in VARIANTS.items():
         if name == 'base':
-            defs = ['-d:FIFO_IRQ_CREDIT=0', '-d:IRQ_FETCH_STOPPED_BUFFER=false']
+            defs = ['FIFO_IRQ_CREDIT=0', 'IRQ_FETCH_STOPPED_BUFFER=false']
         drv = os.path.join(outdir, 'build', f'drv_{name}')
-        subprocess.run(['nim', 'c', '-d:test_harness', '-d:release', '--path:src',
-                        '--hints:off', '--warnings:off', *defs,
-                        f'--nimcache:{outdir}/build/nc_{name}', f'-o:{drv}',
-                        'tools/playtest/drivers/dingbat_driver.nim'], check=True, cwd=REPO)
+        os.makedirs(os.path.dirname(drv), exist_ok=True)
+        subprocess.run(['rust/tools/variant.sh', '-o', drv, *defs, 'dingbat_driver'],
+                       check=True, cwd=REPO)
         os.environ['PLAYTEST_DINGBAT_DRIVER'] = drv
         got = payloadcmp.in_emulators(rom, len(cs), names=('dingbat-bios',),
                                       frames=8 + len(cs) // 8)['dingbat-bios']

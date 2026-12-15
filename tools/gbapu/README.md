@@ -7,7 +7,7 @@ the whole test is readable out of WRAM at byte resolution.
 
 ## Build
 
-    nim c -d:release --path:src --hints:off -o:tools/gbapu/ssdump tools/gbapu/ssdump.nim
+    rust/tools/variant.sh -o tools/gbapu/ssdump ssdump
     # second-emulator side: tools/gbfuzz/build.sh (links SameBoy's libcore; needs its
     # `make bootroms` output for the cgb0 and agb boot ROMs)
 

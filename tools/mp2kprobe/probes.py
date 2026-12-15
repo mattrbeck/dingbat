@@ -8,7 +8,7 @@ The host must already have every song-table entry pointed at --addr
 offset ADDR - 0x08000000. Emerald starts its first song about 3.5 s after
 boot and its title song about 1.5 s later — both play the injected header —
 so every probe opens with a 120-tick rest and the analysis uses the second
-start (tests/mp2k_probe.nim records every note-on).
+start (mp2k_probe records every note-on).
 
 Tempo 150 => TEMPO byte 75 => exactly one tick per V-blank, so tick counts
 below are frame counts.
@@ -223,7 +223,7 @@ def p11():
 def p0():
     """Silence: one track that ends at once, so the game's sequencer never
     allocates a channel and the harness can drive SoundChannel structs
-    itself (tests/mp2k_probe.nim DINGBAT_PROBE_SCRIPT, tools/mp2kprobe/rig.py)."""
+    itself (mp2k_probe DINGBAT_PROBE_SCRIPT, tools/mp2kprobe/rig.py)."""
     s = sg.Song()
     s.voicegroup.direct_sound(dc_wave(0), attack=255, decay=0, sustain=255, release=0)
     s.track().tempo(150).fine()

@@ -28,7 +28,6 @@ c++ -O2 -std=c++17 \
    -lz -o tools/romfuzz/nba_runner
 
 echo "== dingbat_nav"
-nim c -d:test_harness -d:release --path:src --hints:off \
-   -o:tools/romfuzz/dingbat_nav tools/romfuzz/dingbat_nav.nim
+rust/tools/variant.sh -o tools/romfuzz/dingbat_nav dingbat_nav
 
 echo "all built"

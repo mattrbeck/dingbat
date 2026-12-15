@@ -6,10 +6,10 @@ link rig (tools/hwlink), every cell asked three times, into sp-agb.json.
     python3 tests/roms/dbsuite/record.py switime halthb  # just these
     python3 tests/roms/dbsuite/record.py --show         # print the table
 
-tools/hwlink/r0-agb.json holds the laws `nimble test_cyclelaws` freezes and
-dingbat must pass; this file holds the rest of what dbsuite checks against
-the console -- families dingbat may fail, and payloads that answer with a
-block of memory as well as r0.  A cell is the r0 the payload returned
+tools/hwlink/r0-agb.json holds the laws rust/target/suite/cyclelaws_test
+freezes and dingbat must pass; this file holds the rest of what dbsuite
+checks against the console -- families dingbat may fail, and payloads that
+answer with a block of memory as well as r0.  A cell is the r0 the payload returned
 (8 hex digits), followed for a memory family by the words it left at
 0x02008000.  A cell the console answered more than one way is kept with
 every answer, joined by ' | ', and build.py turns it into a range or skips

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two steptrace.nim traces (HLE against a BIOS image) call by call:
+"""Compare two steptrace traces (HLE against a BIOS image) call by call:
 the steps' cycles, start times and accesses, ignoring the BIOS addresses
 (the HLE's steps sit at its own). Reports per call whether every step
 agrees, else the first step that does not, with context.

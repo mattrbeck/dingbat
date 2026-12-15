@@ -23,7 +23,7 @@ What the ROM does, in order:
 The expected picture is therefore fully determined: every 8x8 screen cell
 has a known SGB palette from the ATTR_* commands and a known shade from the
 stripe pattern, and the border is a known 32x28 arrangement of solid-colour
-tiles. tests/sgb_test.nim checks that pixel by pixel.
+tiles. rust/crates/dingbat-tests/src/bin/sgb_test.rs checks that pixel by pixel.
 
 Run this script to regenerate sgbtest.gb next to it (no toolchain
 dependency — the program is assembled by the mini-assembler below).
@@ -145,7 +145,7 @@ pct_payload = bytearray(4096)
 
 
 def border_tile(tx, ty):
-    """The tile this map cell uses. Mirrors tests/sgb_test.nim."""
+    """The tile this map cell uses. Mirrors sgb_test.rs."""
     if 6 <= tx < 26 and 5 <= ty < 23:
         return 0                       # the Game Boy window
     return 1 + ((tx + ty) % 15)

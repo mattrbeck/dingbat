@@ -2,7 +2,7 @@
 """Drive a game's MP2K mixer directly: build a host whose songs are all
 silent (songtable.py --patch + probes.py p0), place WaveData blobs of our own
 in the ROM copy, and emit a per-frame script of SoundChannel writes for
-tests/mp2k_probe.nim (DINGBAT_PROBE_SCRIPT). The game boots and initialises
+mp2k_probe (DINGBAT_PROBE_SCRIPT). The game boots and initialises
 its driver as usual; its sequencer never allocates a channel, so the channel
 table is ours and the mixer plays exactly what the script says.
 

@@ -19,10 +19,12 @@ decimal. Nothing else changes: the branches of the earlier tests become NOPs
     fifo_t4b  test 4, second read   0xA5 (165)
 
 dingbat's prediction for each is printed when the variants are written (it
-runs them in ./dingbat_test, so that build must be current).
+runs them in rust/target/suite/dingbat_test, so `rust/tools/ci.sh build` must be
+current).
 
 The source the ROM is patched from is the runner's cached download
-(tests/dingbat_test_runner.nim AlyoshaRev); pass --rom to use another copy.
+(AlyoshaRev in rust/crates/dingbat-tests/src/bin/dingbat_test_runner/builders.rs);
+pass --rom to use another copy.
 """
 import os
 import subprocess
@@ -30,6 +32,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+HARNESS = os.path.join(REPO, 'rust', 'target', 'suite', 'dingbat_test')
 CACHE = os.environ.get('DINGBAT_ROM_CACHE', '/tmp/dingbat-test-roms')
 ROM = os.path.join(CACHE, 'alyosha-gba-tests-66f5f1d',
                    'gba-tests-66f5f1d60cd7030b600606886c76f5c821ecaf9d',
@@ -96,7 +99,7 @@ def build(rom, outdir):
 def predict(path):
     """What dingbat draws: the r12 the ROM evaluates (dingbat_test's jsmolka
     mode reads it the way the framework prints it)."""
-    r = subprocess.run([os.path.join(REPO, 'dingbat_test'), path, '--mode=jsmolka',
+    r = subprocess.run([HARNESS, path, '--mode=jsmolka',
                         '--timeout=600'], capture_output=True, text=True)
     lines = r.stdout.strip().splitlines()
     return lines[-1] if lines else r.stderr.strip()

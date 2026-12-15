@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reports over MP2K sweep results (tools/mp2k_sweep.py output, one JSON line
-per ROM from tests/mp2k_sweep.nim). See tools/mp2ksweep/README.md.
+per ROM from mp2k_sweep). See tools/mp2ksweep/README.md.
 
 Usage:
   runs.py summary      <before.jsonl> <after.jsonl>
@@ -8,7 +8,7 @@ Usage:
   runs.py byrate       <before.jsonl> <after.jsonl>
   runs.py triage       <results.jsonl>
   runs.py engagement   <old.jsonl> <new.jsonl>
-  runs.py census       <census.jsonl>   (a -d:mp2kwcensus sweep: the pass-ordering invariants)
+  runs.py census       <census.jsonl>   (a Nim -d:mp2kwcensus sweep: the pass-ordering invariants)
   runs.py starts       <results.jsonl>  (note-ons carrying a count: honoured or ignored)
 
 A "music" title is one that ran, is engaged at the end, and whose real

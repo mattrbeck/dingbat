@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a gambatte --list=<tsv> for a subset of the suite, mirroring
-build_gambatte_rows in tests/dingbat_test_runner.nim.
+build_gambatte_rows in rust/crates/dingbat-tests/src/bin/dingbat_test_runner/suites.rs.
 
   python3 tools/gamlist.py <subdir-glob>... > /tmp/gam.tsv
 """

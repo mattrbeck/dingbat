@@ -3,10 +3,12 @@
     python3 tools/knobsweep.py IRQ_ENTRY_EXTRA=1,2
     python3 tools/knobsweep.py DMA_LEAD_CYCLES=0,1,2 --suite
     python3 tools/knobsweep.py TIMER_STOP_DELAY=0 IRQ_ENTRY_EXTRA=2 --grid --suite
-    python3 tools/knobsweep.py -d:obuslatchdbg --tables=breakram
+    python3 tools/knobsweep.py IRQ_ENTRY_EXTRA=2 -f:biosdrvtrace --tables=breakram
 
-Every `{.intdefine.}` / `{.booldefine.}` constant in src/ is a knob. Each
-variant is built beside an untouched base build (nothing in
+Every `knob!` constant in rust/crates/dingbat-core is a knob; `-f:<feature>`
+adds a feature both binaries forward (biosdrvtrace, gb_dot_counter) to
+every variant. Each variant is built
+(rust/tools/variant.sh) beside an untouched base build (nothing in
 tools/playtest/bin or the repo root is swapped), then run through
 
   * the recorded console tables (tools/hwlink/tables.py), always;
@@ -36,24 +38,24 @@ sys.path.insert(0, os.path.join(HERE, 'hwlink'))
 SUITE_ROM = os.environ.get('KNOBSWEEP_SUITE_ROM', '/tmp/dingbat-test-roms/mgba-suite.gba')
 BIOS = os.path.expanduser(os.environ.get('PLAYTEST_BIOS', '~/code/dingbat/tests/roms/gba_bios.bin'))
 
-TARGETS = (('driver', 'tools/playtest/drivers/dingbat_driver.nim'),
-           ('dingbat_test', 'tests/dingbat_test.nim'))
+TARGETS = (('driver', 'dingbat_driver'), ('dingbat_test', 'dingbat_test'))
+VARIANT = os.path.join(REPO, 'rust', 'tools', 'variant.sh')
 
 
 def tag_of(defines):
-    return '_'.join(d.replace('-d:', '').replace('=', '-') for d in defines) or 'base'
+    return '_'.join(d.replace('-f:', 'f-').replace('=', '-') for d in defines) or 'base'
 
 
 def build(defines, want_suite):
     tag = tag_of(defines)
     where = os.path.join(OUT, tag)
     os.makedirs(where, exist_ok=True)
-    for name, src in TARGETS:
+    knobs = [d for d in defines if not d.startswith('-f:')]
+    feats = ','.join(d[3:] for d in defines if d.startswith('-f:'))
+    for name, binary in TARGETS:
         if name == 'dingbat_test' and not want_suite:
             continue
-        cmd = ['nim', 'c', '-d:test_harness', '-d:release', '--path:src', '--hints:off',
-               '--warnings:off', *defines, f'--nimcache:{where}/nimcache_{name}',
-               f'-o:{where}/{name}', src]
+        cmd = [VARIANT, '-o', f'{where}/{name}', *(['-f', feats] if feats else []), *knobs, binary]
         r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
         if r.returncode:
             sys.exit(f'{tag}: {name} did not build\n{r.stdout[-2000:]}{r.stderr[-2000:]}')
@@ -107,7 +109,7 @@ def delta(status, section=''):
 
 def main(argv):
     flags = [a for a in argv[1:] if a.startswith('--')]
-    raw = [a for a in argv[1:] if a.startswith('-d:')]
+    raw = [a for a in argv[1:] if a.startswith('-f:')]
     knobs = [a for a in argv[1:] if '=' in a and not a.startswith('-')]
     want_suite = '--suite' in flags
     only = next((f.split('=')[1].split(',') for f in flags if f.startswith('--tables=')), None)
@@ -115,9 +117,9 @@ def main(argv):
         print(__doc__)
         return 2
     if want_suite and not os.path.exists(SUITE_ROM):
-        sys.exit(f'no suite ROM at {SUITE_ROM} (run ./dingbat_test_runner once, or set KNOBSWEEP_SUITE_ROM)')
+        sys.exit(f'no suite ROM at {SUITE_ROM} (run rust/tools/ci.sh suite once, or set KNOBSWEEP_SUITE_ROM)')
 
-    axes = [[f'-d:{k}={v}' for v in vs.split(',')] for k, vs in (kn.split('=') for kn in knobs)]
+    axes = [[f'{k}={v}' for v in vs.split(',')] for k, vs in (kn.split('=') for kn in knobs)]
     if '--grid' in flags:
         variants = [list(combo) + raw for combo in itertools.product(*axes)]
     else:
@@ -125,7 +127,8 @@ def main(argv):
     variants = [[]] + variants
 
     print(f'building {len(variants)} variants ...', flush=True)
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    # one at a time: each cargo build takes every core already
+    with ThreadPoolExecutor(max_workers=1) as pool:
         tags = list(pool.map(lambda d: build(d, want_suite), variants))
 
     import tables

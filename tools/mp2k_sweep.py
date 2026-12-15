@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Parallel driver for the MP2K HLE archive sweep (tests/mp2k_sweep.nim).
+"""Parallel driver for the MP2K HLE archive sweep (mp2k_sweep; build it with
+tools/mp2ksweep/build_at.sh WORKTREE sweep <bin>).
 
 For each ROM in the picked list: copy it into a per-worker scratch subdir
 (the emulator writes .sav next to the ROM — never boot from the archive),

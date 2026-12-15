@@ -21,9 +21,8 @@ px() {  # $1 = ppm, $2 = reference png
 
 for KV in "$@"; do
   D=""
-  [ "$KV" != "-" ] && for k in $(echo "$KV" | tr ',' ' '); do D="$D -d:$k"; done
-  nim c --nimcache:$T/nc-axis -d:test_harness -d:release --path:src $D \
-      -o:$T/dt_axis tests/dingbat_test.nim >$T/axis.log 2>&1 || {
+  [ "$KV" != "-" ] && D=$(echo "$KV" | tr ',' ' ')
+  rust/tools/variant.sh -o $T/dt_axis $D dingbat_test >$T/axis.log 2>&1 || {
     printf '%-46s BUILD FAILED\n' "$KV"; continue; }
   $T/dt_axis "$HELL.gbc" --mode=screenshot --cgb --color --timeout=120 \
       --screenshot=$T/ax_h.ppm >/dev/null 2>&1

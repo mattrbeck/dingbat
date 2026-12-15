@@ -4,7 +4,8 @@ measures and what each rule predicts).
 
     python3 prefetchsplit.py                build
     python3 prefetchsplit.py run            build, run it in dingbat
-                                            (../../dingbat_test) and print
+                                            (rust/target/suite/dingbat_test)
+                                            and print
     python3 prefetchsplit.py decode FILE    decode a .sav off the flashcart
 
 A flashcart ROM: every case runs from the gamepak with the prefetcher on,
@@ -18,6 +19,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+HARNESS = os.path.join(REPO, 'rust', 'target', 'suite', 'dingbat_test')
 sys.path.insert(0, HERE)
 import romfix                                # noqa: E402
 
@@ -85,7 +87,7 @@ def run(rom):
     sav = os.path.splitext(rom)[0] + '.sav'
     if os.path.exists(sav):
         os.remove(sav)
-    subprocess.run([os.path.join(REPO, 'dingbat_test'), rom, '--mode=screenshot',
+    subprocess.run([HARNESS, rom, '--mode=screenshot',
                     '--timeout=30', '--screenshot=/dev/null'],
                    capture_output=True)
     if not os.path.exists(sav):

@@ -3,7 +3,7 @@
 
 Needs devkitARM (/opt/devkitpro): arm-none-eabi-gcc with gba.specs, and
 gbafix. Each ROM is written next to its source as <name>.gba together with
-<name>.snap, the BD_SNAP region list tests/biosdrv_probe.nim should
+<name>.snap, the BD_SNAP region list biosdrv_probe should
 snapshot at every marker (the SoundArea, the BIOS variables at 0x03007FF0,
 the probe's RESULT block and the wrappers' bd_regs).
 

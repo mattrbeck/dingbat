@@ -12,7 +12,7 @@ The HLE's known limitations, and what was tried against them, are in
 
 | File | What it does |
 |---|---|
-| `build_at.sh` | Builds the sweep, probe, census or bench harness from any commit (`git archive`, checkout untouched) or the working tree. |
+| `build_at.sh` | Builds the sweep, probe or bench harness (through `rust/tools/variant.sh`) from any commit with the Rust port (`git archive`, checkout untouched) or the working tree. The census build was Nim only. |
 | `sweep.sh` | Runs a sweep binary over `picked.txt` (via `tools/mp2k_sweep.py`), 8 workers, about 6 minutes. |
 | `runs.py` | Reports on sweep JSONL: `summary`, `regressions`, `byrate`, `triage`, `engagement`, `census`, `starts`. |
 | `capture.sh` | Per title and build tag: both audio captures, the harness JSON and the pass dump. |
@@ -43,15 +43,14 @@ content: 2 output samples (60 µs) takes Steel Empire from 0.98 to 0.64. A
 change of a few hundredths is a sample of timing, not something audible.
 
 Until 2026-09-15 the harnesses kept one real-stream sample from before the
-HLE was armed, so the two captures sat a sample apart. `build_at.sh` patches
-that into every build it makes. Compare only runs built that way, and
-re-sweep an old baseline rather than reusing its old results.
+HLE was armed, so the two captures sat a sample apart. Re-sweep an old
+baseline rather than reusing its old results.
 
 ## Regression workflow
 
 ```sh
 T=/tmp/mp2k    # anywhere outside the repo
-tools/mp2ksweep/build_at.sh 15d418042 sweep $T/sweep_base
+tools/mp2ksweep/build_at.sh main      sweep $T/sweep_base
 tools/mp2ksweep/build_at.sh WORKTREE  sweep $T/sweep_new
 tools/mp2ksweep/sweep.sh $T/sweep_base $T/run_base
 tools/mp2ksweep/sweep.sh $T/sweep_new  $T/run_new
@@ -75,7 +74,7 @@ tools/mp2ksweep/wavs.py passes new $T/cap/*
 
 ## The pass dump
 
-A `-d:mp2kwav` build with `DINGBAT_PASSDUMP=file` writes one line per
+An `mp2kwav` build with `DINGBAT_PASSDUMP=file` writes one line per
 rendered pass. Each line has:
 - the pass number;
 - the capture index where the HLE put the frame's first sample;
@@ -88,7 +87,7 @@ Placed minus pop is the frame's placement error before the reconstruction
 delay. The ideal is two DMA periods less half a sample, which `wavs.py
 calib` fits per rate.
 
-## Harness switches (-d:mp2kwav builds)
+## Harness switches (mp2kwav builds)
 
 | Variable | Effect |
 |---|---|

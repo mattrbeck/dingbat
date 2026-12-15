@@ -1,8 +1,8 @@
 #!/bin/bash
-# Speed-switch sweep: build ./dingbat_test with one set of -d: defines, score a
+# Speed-switch sweep: build dingbat_test with one set of knobs, score a
 # chosen set of gambatte subdirectories, and write a row file.
 #
-#   tools/gbppu/sssweep.sh <outprefix> "<defines>" [subdir ...]
+#   tools/gbppu/sssweep.sh <outprefix> "<KNOB=V ...>" [subdir ...]
 #
 # Everything is keyed off <outprefix> so two sessions can sweep at once; the
 # binary is <outprefix>.bin and the rows land in <outprefix>.txt in the same
@@ -15,8 +15,7 @@ PFX=$1; DEFS=$2; shift 2
 set -f   # the subdir list is a glob for gamlist.py, not for this shell
 SUBS=${*:-speedchange lcd_offset dma oamdma}
 N=${N:-10}
-nim c -d:test_harness -d:release --path:src $DEFS -o:"$PFX.bin" \
-      tests/dingbat_test.nim >/dev/null 2>&1
+rust/tools/variant.sh -o "$PFX.bin" ${DEFS//-d:/} dingbat_test >/dev/null 2>&1
 GAMNAMES=$PFX.names python3 tools/gbppu/gamlist.py $SUBS > "$PFX.tsv"
 rm -f "$PFX".shard*
 python3 - "$PFX" "$N" <<'EOF'

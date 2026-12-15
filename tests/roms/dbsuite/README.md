@@ -50,9 +50,10 @@ python3 tests/roms/dbsuite/build.py         # rebuild (arm-none-eabi-*, gbafix)
 python3 tests/roms/dbsuite/run.py [--mb] [--bios=PATH] [--all]
 ```
 
-`run.py` drives `./dingbat_test <rom> --mode=mgba-suite`. The run stops at
-the ROM's `DBSUITE ALL DONE` line. The script prints each case that is not a
-pass and the per-suite totals. `tests/dingbat_test_runner.nim` scores the
+`run.py` drives `rust/target/suite/dingbat_test <rom> --mode=mgba-suite`
+(`rust/tools/ci.sh build` builds it). The run stops at the ROM's
+`DBSUITE ALL DONE` line. The script prints each case that is not a pass and
+the per-suite totals. The test runner (`dingbat_test_runner`) scores the
 cartridge image as the suite **GBA - dbsuite (AGS-001)**: one row per
 sub-suite in `tests/results.md`, and every non-passing case in
 `tests/results_dbsuite.md`.

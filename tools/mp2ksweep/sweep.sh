@@ -7,7 +7,7 @@
 # skips ROMs already in the JSONL); delete results.jsonl to start over. The
 # ROM directory is $MP2K_ROMS (default ~/Documents/emu/gba/archive/roms). Any
 # DINGBAT_* variables in the environment reach every run (the harness's A/B
-# switches, tests/mp2k_sweep.nim header). 2354 ROMs take about 6 minutes on 8
+# switches, the mp2k_sweep header). 2354 ROMs take about 6 minutes on 8
 # workers.
 set -euo pipefail
 

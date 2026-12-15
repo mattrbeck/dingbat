@@ -155,16 +155,16 @@ builds that were used to prove the page discriminates):
   column e(q) in each half; e steps up one tile at exactly one q, and
   `restart = (q*_on − q*_off) mod 8`. A CGB shows a grey tile or a one-pixel sliver at the
   crossing q (the store between the two bitplane reads, LCDC.4 a dot late) — that sliver
-  IS the crossing. `-d:CGB_WIN_RESTART_COUNTER=1` moves the CGB q\*(on) 7→6, i.e. the page
+  IS the crossing. `CGB_WIN_RESTART_COUNTER=1` moves the CGB q\*(on) 7→6, i.e. the page
   reads 5 instead of 6.
 - **probe_j_haltlead** (16 bands of 8 lines, same object/soff phases): bands 0–7 (lines
   8–71) are positioned by ONE halt on the LY 153→0 snapback and 112 M of straight-line
   code; bands 8–15 (lines 72–135) re-halt on LYC = LY for **every** line, so each carries
   its own ordinary-line wake. The lead M-cycles are matched (BASE_B = BASE_A − 2), so
   `answer = e_A(q) − e_B(q) + (q*_B − q*_A)` is the snapback wake minus the ordinary wake.
-  The page CANNOT see a lead that applies equally to both wakes (`-d:CGB_HALT_PPU_LEAD=0`
+  The page CANNOT see a lead that applies equally to both wakes (`CGB_HALT_PPU_LEAD=0`
   leaves it at 8); what it sees is the lead being anchor-dependent —
-  `-d:CGB_HALT_LEAD_SKIP_LYC0=1` reads 4.
+  `CGB_HALT_LEAD_SKIP_LYC0=1` reads 4.
 - **probe_k_serialdiv** (32 half-height bars, case 2r on top of screen row r+1): start an
   internal-clock transfer with no cable, write `$FF04` m M-cycles later, count M-cycles to
   IF bit 3. m\* is where the bar length changes. Rebuilding dingbat measured what m\*
@@ -187,7 +187,7 @@ builds that were used to prove the page discriminates):
   enables, each followed by an exact M-cycle delay and one STAT read; a cell is black when
   the line had already reached mode 0. Rows are n = 0..3 (4 dots each), columns s = SCX & 7
   (1 dot each), so the boundary is a staircase and `s*(0,n) − s*(40,n)` is line 0's edge in
-  DOTS. `-d:LCD_ON_LINE0_TRIM=2 -d:LCD_ON_LINE1_TRIM=-2` moves block `01` two columns and
+  DOTS. `LCD_ON_LINE0_TRIM=2 LCD_ON_LINE1_TRIM=-2` moves block `01` two columns and
   leaves the other two, which is how the page was proved to discriminate.
 - **probe_k_oamclass** (16 bands, one per instruction class): OAM is DMA-restored from a
   known pattern, one instruction of the class runs with `$FE10` (or SP = `$FE20`) on the

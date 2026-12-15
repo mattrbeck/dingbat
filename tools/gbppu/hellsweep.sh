@@ -11,9 +11,8 @@ HELL=$CACHE/game-boy-test-roms/cgb-acid-hell/cgb-acid-hell
 
 for KV in "$@"; do
   D=""
-  [ "$KV" != "-" ] && for k in $(echo "$KV" | tr ',' ' '); do D="$D -d:$k"; done
-  nim c --nimcache:$T/nc-hell -d:test_harness -d:release --path:src $D \
-      -o:$T/dt_hell tests/dingbat_test.nim >$T/hell.log 2>&1 || {
+  [ "$KV" != "-" ] && D=$(echo "$KV" | tr ',' ' ')
+  rust/tools/variant.sh -o $T/dt_hell $D dingbat_test >$T/hell.log 2>&1 || {
     echo "$KV: BUILD FAILED"; continue; }
   $T/dt_hell "$HELL.gbc" --mode=screenshot --cgb --color --timeout=120 \
       --screenshot=$T/hell.ppm >/dev/null 2>&1

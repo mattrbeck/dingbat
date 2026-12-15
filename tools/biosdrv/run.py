@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one probe ROM through tests/biosdrv_probe.nim.
+"""Run one probe ROM through biosdrv_probe (see compare.py for its build).
 
   run.py <rom.gba> <real|hle> [frames] [--trace] [--swi]
 

@@ -7,7 +7,7 @@
 # gets --cgb and the runner GBFUZZ_MODEL=cgb (it otherwise picks its model
 # off the cart flag).
 #
-#   tools/gbprobe/probe_c_cmp.sh [SCXVAL] [-d:KNOB=V ...]
+#   tools/gbprobe/probe_c_cmp.sh [SCXVAL] [KNOB=V ...]
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # The runner is built for CGB-E and dingbat defaults to CGB-C; force rev E.
@@ -18,8 +18,7 @@ SCXV=${1:-0}; shift || true
 SB=${SAMEBOY_RUNNER:-tools/gbfuzz/sameboy_runner}
 BR=${SAMEBOY_BOOTROMS:-$HOME/code/SameBoy/build/bin/BootROMs}
 
-nim c --nimcache:$T/nc-pc -d:test_harness -d:release --path:src "$@" \
-    -o:$T/dt_pc tests/dingbat_test.nim >$T/pc.log 2>&1 || {
+rust/tools/variant.sh -o $T/dt_pc "${@#-d:}" dingbat_test >$T/pc.log 2>&1 || {
   echo "build failed"; tail -5 $T/pc.log; exit 1; }
 
 GBPROBE_CGB=0 GBPROBE_OUT=pc_cmp ./tools/gbprobe/mk.sh probe_c_arbitrate \

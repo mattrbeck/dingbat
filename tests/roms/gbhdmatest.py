@@ -11,8 +11,8 @@ triggers the copy BEFORE lcd_status reflects mode 0, a nested tick in the FIFO
 renderer still sees mode 3, re-enters its mode-0 transition and recurses until
 the stack overflows (the Pokemon Crystal boot crash).
 
-Run: ./dingbat_test tests/roms/gbhdmatest.gbc --mode=screenshot --timeout=120 \
-       --screenshot=/tmp/gbhdmatest.ppm
+Run: rust/target/suite/dingbat_test tests/roms/gbhdmatest.gbc --mode=screenshot \
+       --timeout=120 --screenshot=/tmp/gbhdmatest.ppm
 
 Run this script to regenerate gbhdmatest.gbc next to it (no toolchain
 dependency — the handful of instructions are assembled by hand below).

@@ -193,7 +193,8 @@ Every other scheduler proc is a method: `gb.scheduler.schedule(c, kind)`.
 `const X* {.intdefine.} = 2` -> `knob!(X: isize = 2);`
 `const X* {.booldefine.} = true` -> `knob!(X: bool = true);`
 (macro in `crate::nim`; the value can be overridden per build through the
-environment, which keeps `tools/knobsweep.py` usable). Derived consts are
+environment: `rust/tools/variant.sh [-f FEATURES] KNOB=V ... BIN` builds a
+binary so, beside the others). Derived consts are
 plain `pub const`. Knob consts are `isize` unless Nim gives a type suffix.
 Because Nim's untyped int consts adapt to context, cast at the use site
 when needed (`STAT_IRQ_LEAD as i32`).

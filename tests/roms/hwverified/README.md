@@ -21,7 +21,7 @@ on the range-checked ROMs (irqwin, sweep); the cells and the verdict pixel are t
 python3 tests/roms/hwverified/run.py      # python3 build.py rebuilds with arm-none-eabi-{as,ld,objcopy}
 ```
 
-Runs each committed `.gba` through `./dingbat_test <rom> --mode=screenshot --color
+Runs each committed `.gba` through `rust/target/suite/dingbat_test <rom> --mode=screenshot --color
 --nosave --timeout=600` and samples the verdict pixel (green PASS, red FAIL, anything else
 INCONCLUSIVE). `--color` matters: the default greyscale PPM folds green and red to the
 same grey. Local runner only; not in CI.

@@ -22,9 +22,9 @@ same at both, so a ROM whose display is still settling is reported UNSTABLE
 rather than scored on a half-drawn screen.
 
 Device rows and expected values follow the bundle's own
-gambatte/game-boy-test-roms-howto.md rules, the same ones
-tests/dingbat_test_runner.nim applies, so a verdict here is directly
-comparable with tests/results_gambatte.md.
+gambatte/game-boy-test-roms-howto.md rules, the same ones the runner
+(rust/crates/dingbat-tests/src/bin/dingbat_test_runner) applies, so a verdict
+here is directly comparable with tests/results_gambatte.md.
 """
 
 import argparse

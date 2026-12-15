@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real-game acceptance: run each ROM on the HLE BIOS and on the real BIOS
-image inside dingbat (tests/biosdrv_probe.nim) and compare the frames, the
+image inside dingbat (biosdrv_probe, see compare.py) and compare the frames, the
 bytes that reached the two sound FIFOs, and the SoundArea at the end.
 
   games.py <frames> <rom.gba> [...]

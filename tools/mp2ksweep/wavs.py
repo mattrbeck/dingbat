@@ -4,7 +4,7 @@
 A title directory holds, per build tag T: wT.hle.wav and wT.real.wav (the HLE
 render and the game's own FIFO stream over the same span, 32768 Hz s16
 stereo), jT.json (the sweep's JSON line), pT.txt (the pass dump, when the
-build is -d:mp2kwav with DINGBAT_PASSDUMP) and name.txt (the ROM name).
+build is mp2kwav with DINGBAT_PASSDUMP) and name.txt (the ROM name).
 
 Usage:
   wavs.py segments  <tags> <titledir...> [--seg 16384]

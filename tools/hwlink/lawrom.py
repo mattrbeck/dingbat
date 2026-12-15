@@ -7,8 +7,10 @@
 playtest drivers, so they only ever ran when somebody thought to. This writes
 one cartridge ROM per payload -- the payload, every recorded argument, and
 tests/roms/payloadrun.s around them -- plus laws.json: each cell's id, how to
-read its word, and what the AGB SP answered. tests/cyclelaws_test.nim
-(`nimble test_cyclelaws`, in CI) boots each ROM in the core and compares.
+read its word, and what the AGB SP answered. cyclelaws_test
+(rust/crates/dingbat-tests/src/bin/cyclelaws_test.rs, run as
+rust/target/suite/cyclelaws_test, in CI) boots each ROM in the core and
+compares.
 A change that passes the mGBA suite by moving a cycle the console has
 measured fails there.
 

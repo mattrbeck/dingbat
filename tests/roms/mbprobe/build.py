@@ -7,7 +7,7 @@
   build/payload_<p>.mb          multiboot images linked at 0x02000000, one per
                                 probe; .incbin'd into the sender.
   build/payload_<p>_cart.gba    the SAME source linked at 0x08000000 with a
-                                cart header so ./dingbat_test can run it and
+                                cart header so dingbat_test can run it and
                                 predict the reading (no multiboot receive in
                                 dingbat).  The mirror variant is padded to
                                 exactly 1 MiB so dingbat materialises its

@@ -9,7 +9,7 @@
 # self-similar under shift). Only even offsets land on the column grid (a
 # write is 4 dots, a column 8), so most rows report at most one hit.
 #
-#   tools/gbprobe/probe_f_base.sh [--dmg] [--compat] [--plain] [-d:KNOB=V ...]
+#   tools/gbprobe/probe_f_base.sh [--dmg] [--compat] [--plain] [KNOB=V ...]
 # Env: PROBE_F_BASES (default 22..30), PROBE_F_EXTRA, PROBE_F_VERBOSE.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -40,8 +40,7 @@ done
 [ -n "${PROBE_F_EXTRA:-}" ] && SUF="$SUF$(echo "$PROBE_F_EXTRA" | tr -cd 'A-Za-z0-9' | tr 'A-Z' 'a-z')"
 ORACLE=$T/oracle-$SUF.txt
 
-nim c --nimcache:$T/nc -d:test_harness -d:release --path:src "$@" \
-    -o:$T/dt tests/dingbat_test.nim >$T/build.log 2>&1 || {
+rust/tools/variant.sh -o $T/dt "${@#-d:}" dingbat_test >$T/build.log 2>&1 || {
   echo "build failed"; tail -5 $T/build.log; exit 1; }
 echo "knobs: ${*:-<stock>} [$SUF]"
 

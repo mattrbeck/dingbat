@@ -3,8 +3,8 @@
 breakram-agb.json and r0-agb.json are what an AGB SP answered; breakram.py
 and r0table.py record them. This module is what everything downstream reads
 them through -- `--check`, tools/knobsweep.py, and tools/hwlink/lawrom.py,
-which freezes them into the ROMs `nimble test_cyclelaws` runs without a
-console or a cross-assembler.
+which freezes them into the ROMs rust/target/suite/cyclelaws_test runs
+without a console or a cross-assembler.
 
 A Row is one payload under one mode over a list of arguments; a cell's id is
 `<row name> <argument label>`.

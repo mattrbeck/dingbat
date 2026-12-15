@@ -8,7 +8,7 @@
 #   ./atrisk.sh KNOB=V[,KNOB=V ...]  score candidates against them
 # ROMs come from $DINGBAT_ROM_CACHE (default /tmp/dingbat-test-roms); builds
 # and frames go to $GBPPU_TMP (default <repo>/.scratch/gbppu).
-# Runs from the repo root: the `nim c` lines below need tests/dingbat_test.nim.
+# Runs from the repo root: the builds below go through rust/tools/variant.sh.
 cd "$(dirname "$0")/../.."
 T=${GBPPU_TMP:-$PWD/.scratch/gbppu}
 C=${DINGBAT_ROM_CACHE:-/tmp/dingbat-test-roms}/game-boy-test-roms
@@ -33,11 +33,7 @@ render() { # $1 = binary, $2 = output dir
 }
 
 if [ "${1:-}" = "--bless" ]; then
-  # One nimcache per output binary (as in .github/scripts/build-tests.sh):
-  # sharing it with the candidate build makes identical sources produce
-  # differing frames.
-  nim c --nimcache:$T/nc-ar-stock -d:test_harness -d:release --path:src \
-      -o:$T/dt_ar_stock tests/dingbat_test.nim >$T/ar.log 2>&1 || {
+  rust/tools/variant.sh -o $T/dt_ar_stock dingbat_test >$T/ar.log 2>&1 || {
     echo "bless build FAILED"; tail -5 $T/ar.log; exit 1; }
   rm -f "$REF/stock"/*.ppm
   render $T/dt_ar_stock "$REF/stock"
@@ -46,10 +42,7 @@ if [ "${1:-}" = "--bless" ]; then
 fi
 
 for KV in "$@"; do
-  D=""
-  for k in $(echo "$KV" | tr ',' ' '); do D="$D -d:$k"; done
-  nim c --nimcache:$T/nc-ar -d:test_harness -d:release --path:src $D \
-      -o:$T/dt_ar tests/dingbat_test.nim >$T/ar.log 2>&1
+  rust/tools/variant.sh -o $T/dt_ar $(echo "$KV" | tr ',' ' ') dingbat_test >$T/ar.log 2>&1
   [ -x $T/dt_ar ] || { printf '%-40s BUILD FAILED\n' "$KV"; continue; }
   render $T/dt_ar "$REF/cand"
   moved=""

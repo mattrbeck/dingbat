@@ -5,7 +5,7 @@
 # ROM's shipping BASE 26, and the cells that agree are counted. What survives
 # is the part of the object model a phase constant cannot explain.
 #
-#   tools/gbprobe/probe_e_base.sh [--dmg] [--base N] [-d:KNOB=V ...]
+#   tools/gbprobe/probe_e_base.sh [--dmg] [--base N] [KNOB=V ...]
 # Default BASE: 24 on CGB, 27 on DMG.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -32,8 +32,7 @@ mkdir -p "$ROMS" "$DROMS"
 XS="FF 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F"
 SCXS="0 1 2 3 4 5 6 7"
 
-nim c --nimcache:$T/nc -d:test_harness -d:release --path:src "$@" \
-    -o:$T/dt tests/dingbat_test.nim >$T/build.log 2>&1 || {
+rust/tools/variant.sh -o $T/dt "${@#-d:}" dingbat_test >$T/build.log 2>&1 || {
   echo "build failed"; tail -5 $T/build.log; exit 1; }
 echo "knobs: ${*:-<stock>} [$MODEL, dingbat BASE $BASE vs oracle BASE 26]"
 

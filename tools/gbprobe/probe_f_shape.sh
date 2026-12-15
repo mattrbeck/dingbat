@@ -7,7 +7,7 @@
 # --dmg builds the cart with no CGB flag, making both sides a DMG (the runner
 # picks GB_MODEL_DMG_B off byte 0x143; dingbat is told --dmg).
 #
-#   tools/gbprobe/probe_f_shape.sh [--dmg] [-d:KNOB=V ...]
+#   tools/gbprobe/probe_f_shape.sh [--dmg] [KNOB=V ...]
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # The runner is built for CGB-E and dingbat defaults to CGB-C; force rev E
@@ -22,8 +22,7 @@ MODEL="--cgb $SB_REV"; SUF=cgb; CGBFLAG=1
 if [ "${1:-}" = "--dmg" ]; then MODEL=--dmg; SUF=dmg; CGBFLAG=0; shift; fi
 ORACLE=$T/oracle-$SUF.txt
 
-nim c --nimcache:$T/nc -d:test_harness -d:release --path:src "$@" \
-    -o:$T/dt tests/dingbat_test.nim >$T/build.log 2>&1 || {
+rust/tools/variant.sh -o $T/dt "${@#-d:}" dingbat_test >$T/build.log 2>&1 || {
   echo "build failed"; tail -5 $T/build.log; exit 1; }
 echo "knobs: ${*:-<stock>} [$SUF]"
 

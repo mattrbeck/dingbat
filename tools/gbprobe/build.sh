@@ -11,7 +11,7 @@
 #   ./build.sh engines    # just the three runners
 #
 # Engines, and what each one is:
-#   dingbat   this tree, built straight from src/ (dingbat_shot.nim)
+#   dingbat   this tree's Rust core (dingbat-tools bin dingbat_shot)
 #   sameboy   LIJI32/SameBoy as a static lib + our own headless main
 #   docboy    Docheinstein/docboy + our own devtools/docboy_shot.cpp
 set -e
@@ -126,8 +126,7 @@ CM
 # --------------------------------------------------------------- dingbat -----
 build_dingbat() {
   echo "== dingbat_shot"
-  nim c -d:release --path:"$ROOT/src" --hints:off --warnings:off \
-     -o:"$HERE/bin/dingbat_shot" "$HERE/dingbat_shot.nim"
+  "$ROOT/rust/tools/variant.sh" -o "$HERE/bin/dingbat_shot" dingbat_shot
 }
 
 # ------------------------------------------------------------------ roms -----

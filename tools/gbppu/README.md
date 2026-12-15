@@ -6,8 +6,11 @@ The Rust core has the same files and names under `rust/crates/dingbat-core/src/`
 Instruments for the mid-scanline-timing suites, so one family can be scored in seconds
 and a pass/fail row becomes a dot count. None is a correctness oracle on its own.
 
-Assumes `nimble test_build` from the repo root and a populated `$DINGBAT_ROM_CACHE`
-(default `/tmp/dingbat-test-roms`). Trace builds below are
+Assumes `./dingbat_test` in the repo root, built by
+`rust/tools/variant.sh -o dingbat_test [KNOB=V ...] dingbat_test`, and a populated
+`$DINGBAT_ROM_CACHE` (default `/tmp/dingbat-test-roms`). The sweep scripts build their own
+knob variants the same way. Trace builds below are Nim only (the Rust core has none of
+these flags):
 `nim c -d:test_harness -d:release --path:src -d:<flag> -o:<bin> tests/dingbat_test.nim`.
 
 ## Trace flags
@@ -35,7 +38,7 @@ otherwise; the sites are in `src/dingbat/gb/`.
     diff <(cut -f1,2 /tmp/g_before.txt) <(cut -f1,2 /tmp/g_after.txt)
 
 `gamlist.py` builds the `--list=` TSV the batched `--mode=gambatte` harness takes,
-mirroring `build_gambatte_rows` in `tests/dingbat_test_runner.nim`. Neither touches
+mirroring `build_gambatte_rows` in `rust/crates/dingbat-tests/src/bin/dingbat_test_runner/suites.rs`. Neither touches
 `tests/results*.md`. Score one family to see whether a change worked; score the whole
 suite to see what else it moved.
 
@@ -46,8 +49,8 @@ this build produced, and where they differ. A step is one CPU M-cycle, so the di
 is the error in M-cycles, DMG and CGB side by side; a family whose devices flip on
 different steps has genuinely per-model behaviour.
 
-    tools/gbppu/sssweep.sh <outprefix> "<defines>" [subdir ...]   # one build per define set
-    tools/gbppu/cgbsweep.sh scy2 /tmp/g_base.txt -d:CGB_SCY_LATENCY=2
+    tools/gbppu/sssweep.sh <outprefix> "<KNOB=V ...>" [subdir ...] # one build per knob set
+    tools/gbppu/cgbsweep.sh scy2 /tmp/g_base.txt CGB_SCY_LATENCY=2
     tools/gbppu/cgbsweep.sh zero <baseline>                        # control: must reproduce the baseline
 
 `sssweep.sh` writes a row file in `gamall.sh`'s shape (~12 s for the four speed-switch
@@ -270,7 +273,7 @@ can only find a mismatch it already models.
 `counters.sh` wraps `DINGBAT_BENCH_COUNTERS=1`
 around both slots of a `tools/gbgate` build; `docs/dev/gb_oam_dma_cost.md` is the authority
 (fps cannot resolve this path; `cycles=` must match between arms; check the build's exit
-code, since a failed `nim c` leaves the previous binary in place). One extra branch in
+code, since a failed build leaves the previous binary in place). One extra branch in
 `tick_shifter` is +1.7%. `blargg_canary.sh` compares all eleven `blargg/cpu_instrs` frames
 at frame 1200 against `tools/gbfuzz/sameboy_runner`, real CGB boot ROM both sides — the
 gate after a GB timing change (`tests/README.md`).

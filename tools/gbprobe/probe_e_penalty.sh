@@ -35,7 +35,7 @@ if [ $WHO = sameboy ]; then
   [ -x "$SB" ] || { echo "no SameBoy runner at $SB (tools/gbfuzz/build.sh)" >&2; exit 1; }
   [ $CGBFLAG = 1 ] || { echo "--dmg needs --dingbat: the runner picks its model from the cart flag" >&2; exit 1; }
 else
-  [ -x ./dingbat_test ] || { echo "no ./dingbat_test -- build it first" >&2; exit 1; }
+  [ -x ./dingbat_test ] || { echo "no ./dingbat_test -- rust/tools/variant.sh -o dingbat_test [KNOB=V ...] dingbat_test" >&2; exit 1; }
 fi
 
 col0() {   # the first band's column, which is the staircase's phase
