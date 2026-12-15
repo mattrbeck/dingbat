@@ -1,6 +1,8 @@
 //! Candidate codecs for the rewind ring's XOR delta, plus a bake-off reporting
 //! size and time for each. Port of `src/dingbat/common/rewind_codecs.nim`.
-//! The sparse codec duplicates rewind.rs's on purpose, so a changed codec can
+//! Run by dingbat-tests' rewind_codec_test. A ranking measured natively need
+//! not hold under JavaScriptCore; kept so "why not lz4?" can be re-run rather
+//! than trusted. The sparse codec duplicates rewind.rs's on purpose, so a changed codec can
 //! be A/B'd against the shipped one. Nothing here is on a shipping path.
 
 use std::time::Instant;

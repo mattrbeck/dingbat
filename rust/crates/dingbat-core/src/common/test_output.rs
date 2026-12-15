@@ -7,11 +7,15 @@ pub struct TestOutput {
     pub sram_text: Vec<u8>,
     /// The mooneye verdict: None while running.
     pub mooneye_pass: Option<bool>,
+    /// Treat SM83 opcode 0xED as a mooneye breakpoint.
     pub ed_breakpoint: bool,
+    /// LD B,B ends the run whatever the registers hold.
     pub bb_breakpoint: bool,
     pub mgba_debug_buffer: [u8; 256],
     pub mgba_debug_output: Vec<u8>,
     pub mgba_debug_enable: u16,
+    /// The AGBEEG aging cartridge's CI port (a byte register at 0x04999990):
+    /// NUL-terminated test name, then "PASS"/"FAIL", repeated, then "DONE".
     pub agbeeg_log: Vec<u8>,
     pub finished: bool,
     pub result_text: String,

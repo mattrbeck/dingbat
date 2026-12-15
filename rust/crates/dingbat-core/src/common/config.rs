@@ -193,7 +193,8 @@ pub fn key_code_to_name(code: i32) -> String {
 }
 
 /// A key as the config file names it: the table name, else the decimal
-/// keycode. Keypad keys and non-US letters have no table name.
+/// keycode. Keypad keys and non-US letters have no table name; without the
+/// number their binding was written as a blank key and lost.
 pub fn keycode_file_name(code: i32) -> String {
     let mut result = key_code_to_name(code);
     if result.is_empty() {
@@ -543,7 +544,9 @@ pub struct Config {
     pub sgb_border: bool,
     pub rewind: bool,
     pub pitch_correct_ff: bool,
-    pub audio_lowpass: bool,
+    pub audio_lowpass: bool, // analog-output low-pass on the GBA mix (cap/speaker smoothing)
+    // GBA DirectSound FIFO interpolation (cubic): on removes reconstruction
+    // noise; off is the bit-true DAC output.
     pub fifo_interp: bool,
     pub mp2k_hle: bool,
     pub frame_size: isize, // window size, a multiple of the native picture (1..8)

@@ -1,7 +1,9 @@
 //! Port of `src/dingbat/common/linkproto.nim`: the network link's wire
 //! protocol. Length-prefixed little-endian frames (`u32le payload_length`,
 //! then the payload; the first payload byte is the message type). Field
-//! layout is documented in docs/dev/multiplayer.md.
+//! layout and the clock discipline (each side never more than LEAD cycles past
+//! the newest peer clock; latency slows emulation, never desyncs it) are in
+//! docs/dev/multiplayer.md; keep the two in sync.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkProtoError {
@@ -307,7 +309,9 @@ impl LinkDecoder {
 // ---------------- ROM checksum ----------------
 //
 // A WIRE VALUE compared in HELLO, so its definition is frozen: CRC-32 over the
-// ROM file. Distinct from the save-state ROM identity. If this one ever
+// ROM file (natively the file's bytes, in wasm rom[..rom_size]), IEEE 802.3 /
+// zlib polynomial so any bridge language has it. Distinct from the save-state
+// ROM identity. If this one ever
 // moves, bump LINKPROTO_VERSION and accept both values for a transition.
 
 const CRC32_TABLE: [u32; 256] = {
