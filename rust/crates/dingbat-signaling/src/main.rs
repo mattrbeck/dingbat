@@ -16,9 +16,10 @@
 //! on a shared `TcpStream`; `closeSock` shuts it down (both ways, which
 //! ends the reader's wait) and the descriptor closes when the last `Rc`
 //! goes. Bytes stay bytes (`Vec<u8>`) wherever the Nim string can hold any.
-//! JSON is serde_json: stricter than std/json (no comments, no raw control
-//! characters in strings); objects the server writes are built as text in
-//! the Nim's key order.
+//! JSON is serde_json: stricter than std/json (no comments, trailing commas,
+//! raw control characters or invalid UTF-8 in strings: "not JSON", as
+//! server.js's JSON.parse says for most); objects the server writes are
+//! built as text in the Nim's key order.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, dead_code)]
 
@@ -328,10 +329,11 @@ fn get_str(j: &Value, key: &str, default: &str) -> String {
     }
 }
 
-/// `j{key}.getInt(default)`.
+/// `j{key}.getInt(default)`. std/json keeps an integer past BiggestInt as a
+/// raw number, not a JInt, so it reads as the default too.
 fn get_int(j: &Value, key: &str, default: i64) -> i64 {
     match j.get(key) {
-        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64().unwrap_or_else(|| n.as_u64().unwrap() as i64),
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(default),
         _ => default,
     }
 }
