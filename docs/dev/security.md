@@ -50,12 +50,11 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   `FRAME_STEP_LIMIT` steps (16 frames' worth) on GB and GBA, alone and linked; the DS
   frame has its own time limit. A machine a state left halted with its clock stopped
   plays very slowly instead of freezing the app.
-- **Fuzzed**: `tools/fuzz.sh gbstate|gbastate|ndsstate` (libFuzzer, every byte but the
-  length and hash the fuzzer's; a state that loads is run two frames). CI runs GB and GBA
-  for a minute each; `ndsstate` runs on a desk only (the DS ROMs are not in the repo).
-  Kept crash inputs: `tests/fuzz/regress/`.
-  The Rust core has the same targets (`rust/tools/fuzz.sh`, in rust.yml), which replay
-  the same kept inputs; there a panic is the finding, since a panic stops the game.
+- **Fuzzed**: `rust/tools/fuzz.sh gbstate|gbastate|ndsstate` (libFuzzer, every byte but
+  the length and hash the fuzzer's; a state that loads is run two frames). A panic is the
+  finding, since a panic stops the game. CI (rust.yml) runs GB and GBA for a minute each;
+  `ndsstate` runs on a desk only (the DS ROMs are not in the repo). Kept crash inputs,
+  replayed first: `tests/fuzz/regress/`.
 
 ### ROMs and config
 

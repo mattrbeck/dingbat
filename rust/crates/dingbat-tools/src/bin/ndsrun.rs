@@ -2,8 +2,86 @@
 //! PNG (top above bottom, 256x384). Its shared functions are
 //! dingbat-tests/src/support/ndsrun.rs, which the nds_2d_test bin also uses.
 //!
-//! --iolog and --prof parse but write no log or profile; "host
-//! instructions" is never printed (see ndsrun::host_instructions).
+//!   ndsrun ~/.cache/dingbat-nds/roms/fb_hello.nds --frames 10 --out /tmp/fb.png
+//!       [--bios DIR] [--trace9 N] [--trace7 N] [--press START@30,DOWN@40+3]
+//!       [--shots 60,120] [--wav OUT.wav]
+//!
+//! --bios defaults to $DINGBAT_NDS_BIOS (bios9.bin, bios7.bin, firmware.bin).
+//! --boot firmware starts from power-on in the real BIOS and firmware (needs
+//! all three dumps; the ROM may then be left out: an empty card slot, the
+//! firmware menu); --boot direct (default) starts the card's binaries.
+//! --traceN prints the first N instructions of that CPU (pc, opcode, regs) to
+//! stderr, starting at frame --trace-at F (default 0).
+//! --press KEY@F[+D] holds KEY from frame F for D frames (default 2), or
+//! KEY@F-L from frame F to L; keys are A B SELECT START RIGHT LEFT UP DOWN R L
+//! X Y, and TOUCH:x:y holds the stylus at bottom-screen pixel (x, y).
+//! --shots also writes <out>_<frame>.png after each listed frame, plus
+//! <out>_shots.png: the top screens of every shot side by side.
+//! --peek9 / --peek7 A,B,... print 32-bit words read through that CPU's bus
+//! at the end (I/O reads may have side effects).
+//! --text B0[,A0..] prints a text BG's tile map as characters (tile index =
+//! ASCII, as the libnds console font; --text-offset N); --text-shots prints
+//! it at every --shots frame too.
+//! --bgshot A0 draws that text BG straight from VRAM into the PNG's top half
+//! (no scroll/priority/blending).
+//! --ram-peek A1,.. prints those 32-bit main RAM words (the CPU's view, untimed)
+//! after every frame: "peek F A=V ..", as ndsref --ram-peek does.
+//! --ram-poke A=V@F,.. writes the 32-bit word V to main RAM at A (the CPU's
+//! view) before frame F runs, e.g. to give a game the random-number state
+//! another run had there (docs/nds/commercial.md).
+//! --ram-shots F1,.. writes main RAM (4 MB, the CPU's view, untimed) to
+//! <out>_ram_<F>.bin after frame F (to compare with ndsref --ram-shots).
+//! --dump9/--dump7 ADDR:LEN:FILE writes LEN bytes read through that CPU's bus at the
+//! end of the run to FILE (hex ADDR/LEN), for disassembly.
+//! --wav writes the sound output of the whole run (16-bit stereo, 32728 Hz).
+//! --mic FILE.wav[@F] feeds a 16-bit PCM WAV (mono, or stereo mixed down) to
+//! the microphone from frame F (default 0), at the file's rate.
+//! LID@F[+D|-L] in --press closes the hinge for those frames (opening it
+//! raises the ARM7's lid IRQ; a game may sleep while it is shut).
+//!
+//! --save FILE loads the card's save chip from FILE (docs/nds/saves.md: an
+//! EEPROM/FRAM size names the chip, other sizes are fitted to the chip the
+//! game addresses, a text footer is stripped) and writes it back when the
+//! run changed or fitted it.
+//! --firmware-out FILE writes the firmware image there when the run wrote
+//! the firmware flash (the DS menu's settings, a game's WFC setup); copied
+//! as firmware.bin into a --bios directory it keeps those settings.
+//! --slot2 gba:FILE[,SAVE] puts a GBA cartridge in the GBA slot (its .sav
+//! loaded from SAVE and written back when the run changed it); --slot2
+//! rumble / --slot2 expansion insert the Rumble Pak / Memory Expansion Pak.
+//! --rumble-log prints each frame where the slot-2 rumble strength changes.
+//! --rtc YYYY-MM-DD[THH:MM:SS] starts the RTC at that time and clocks it from
+//! emulated time, so runs are reproducible (default: host local time).
+//! --perf-from F times frames F..end (printed as fps; default the whole run).
+//! --state-save FILE@F[,FILE@F...] writes a save state (packed, with a
+//! thumbnail) after frame F. --state-load FILE[@F] starts from a state: the
+//! run goes on from frame F (default: the V-blanks the state has counted,
+//! which is its frame number when it came from --state-save), so --frames,
+//! --press and --shots keep their frame numbers. --state-layout prints the
+//! state's field layout (docs/nds/savestate.md) and exits.
+//! --pcs prints both CPUs' pc / halted state after each frame.
+//! --state-hash N prints a CRC-32 of the whole machine state (the save-state
+//! payload) every N frames, for comparing two runs that should be identical
+//! (DINGBAT_NDS_NO_SKIP=1 turns idle-loop skipping and 3D frame reuse off: docs/nds/perf.md).
+//! --screen-hash N prints a CRC-32 of each screen every N frames (the 2D/3D
+//! output itself, which the state leaves out).
+//! --hd N draws the 3D scene at N times the resolution (2..4) and writes
+//! the PNGs (main and --shots) at 256N x 384N (docs/nds/hd3d.md); the 1x
+//! screens, --screen-hash and --state-hash are unaffected. --hd-hash K
+//! prints a CRC-32 of each HD screen every K frames (the HD output itself).
+//! --gpu exports each frame's 3D scene and composite planes for a host-GPU
+//! renderer (docs/nds/gpu3d.md; for --perf-from costs). --gpu-dump DIR@F,..
+//! writes them after frame F to DIR/fF_*.bin (scene, tex, pal, plane,
+//! lines, the 1x screens and 3D frame, and with --hd the HD 3D frame and
+//! screens), for tools/gpu3d's harness. --gpu-skip (with --gpu) leaves a
+//! frame's 3D to the GPU when nothing on the machine reads its dots (no
+//! display capture): the 1x screens then lack it; the state is the same.
+//! --rewind keeps the apps' rewind ring (nds/rewinding.rs: a snapshot
+//! every REWIND_INTERVAL frames, thumbnails, keyframes; the cap is the
+//! apps' REWIND_CAP_BYTES), so its cost is in the speed.
+//! --gpu-handback (with --gpu --gpu-skip) does not export the frames whose
+//! 3D the CPU draws anyway (the GPU at 1x shows the 1x screens for them).
+//! --iolog, --watch, --prof, --spilog and --cartlog parse but log nothing.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 

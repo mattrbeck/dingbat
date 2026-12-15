@@ -4,9 +4,8 @@
 > and sections. The Nim source it maps from is in git at c9e2911a. The
 > conventions as they stand are in [docs/dev/rust.md](../docs/dev/rust.md).
 
-Read after PORTING.md. These are facts about code that already exists, so
-that files written by different people agree. Add nothing here yourself; put
-new facts in your final report.
+Facts about code that already existed, so that files written by different
+people agree.
 
 ## Where things are
 

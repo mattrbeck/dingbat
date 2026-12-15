@@ -67,7 +67,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
 - Evidence: mealybug `m3_bgp_change` (no objects) pins the 2-dot lead;
   `m3_scy_change` reads the 4 + 8 split off directly
   (`docs/dev/gb-mealybug-sources.md` §3.4); GBMicrotest `ppu_spritex_vs_scx`
-  (read back with `tools/gbppu/objtab.py`) is exact in all 153 cells at this
+  is exact in all 153 cells at this
   phase and a dot over in 79 of them at the next.
 - Cost: the lead is arrangement, not work; the per-dot machinery is
   `when M3_PIPE_DELAY == 0`-guarded. See `docs/dev/gb_oam_dma_cost.md` for how it
