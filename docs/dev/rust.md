@@ -20,11 +20,15 @@ exports, the desktop app, the signaling server, the tests and the tools.
 
 ## Conventions in the cores
 
-- A core (`gb`, `gba`, `nds`) is one namespace: every file starts with
+- A core (`gb`, `gba`) is one namespace: every file starts with
   `use super::*;` (or `use crate::gb::*;` from a subdirectory) and the core's
   `mod.rs` re-exports every module with `pub use`, so a function is callable
   by its bare name from any file of the core. Items and struct fields are
-  `pub`.
+  `pub`. The DS core is the exception: its modules share names (`read_reg`,
+  `on_event`, `render_line`), so they are declared flat and called qualified
+  (`irq::raise_irq(...)`, `nds/mod.rs`). A DS component's function takes the
+  other parts it reaches (`sched`, `irq`) as parameters after the component;
+  one that needs the bus takes `n: &mut Nds` first.
 - A function that works on the machine takes it first, `gb: &mut Gb` (or
   `gba`, `nds`), and reaches components through it (`gb.cpu.pc`,
   `gb.memory.hram[i]`), even when it only reads. A function that needs only
@@ -39,7 +43,7 @@ exports, the desktop app, the signaling server, the tests and the tools.
   struct with the shared fields and a `kind` enum carrying each variant's
   own; an accessor (`gb.cartridge.mbc1()`, `mbc1_ref()`) panics on the wrong
   kind. A type extending another holds it as `base` and derefs to it.
-- Enums: `nim_enum!` (`crate::nim`) gives `from_ord(u8) -> Option<Self>`,
+- Enums: `ord_enum!` (`crate::util`) gives `from_ord(u8) -> Option<Self>`,
   `ord()` and `COUNT`; a set of an enum is a `u32`/`u64` bit mask, bit =
   ordinal. Every struct derives `Clone` and builds its all-zero state.
 - Integers: overflow checks are off in every profile (`rust/Cargo.toml`), so
@@ -51,7 +55,7 @@ exports, the desktop app, the signaling server, the tests and the tools.
   `Reader` call and every state load returns `Result<_, StateError>`
   (`r.read_u16()?`, `check_range(...)?`). Never change what a state holds
   without a revision (`docs/dev/savestate_compat.md`).
-- Knobs: `knob!(X: isize = 2);` (`crate::nim`) is a constant a build can
+- Knobs: `knob!(X: isize = 2);` (`crate::util`) is a constant a build can
   override through the environment; `rust/tools/variant.sh [-f FEATURES]
   KNOB=V ... BIN` builds a binary so, beside the others.
 - Process-wide state is a `thread_local!` with `Cell`/`RefCell`, never
@@ -147,6 +151,13 @@ once (CI: the core count). `build` type-checks the web crates when the
 toolchain has the `wasm32-unknown-emscripten` target (CI requires it); with `deps/webrtc` (`.github/scripts/build-webrtc.sh deps/webrtc`)
 it also builds and runs the online link test. CI pins the toolchain with
 `RUSTUP_TOOLCHAIN` (rust.yml's env); bump it there.
+
+Build the desktop app with `-p dingbat-desktop`, never in a workspace-wide
+`cargo build`/`check`: feature unification would give it the core with
+`dingbat-tests`' `test_harness`, which the app does not compile against.
+Its ImGui declarations (`src/sys/cimgui_*.rs`, from `rust/tools/gen-cimgui`)
+were generated on LP64 macOS; Linux has the same layouts (the file's layout
+asserts check); Windows (LLP64) is unchecked.
 
 The web app's own checks (Node unit tests, tsc, the signaling server's room
 lifecycle, the shaders in Chromium and WebKit, the end-to-end suites) are

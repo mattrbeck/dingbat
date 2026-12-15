@@ -12,14 +12,13 @@ The HLE's known limitations, and what was tried against them, are in
 
 | File | What it does |
 |---|---|
-| `build_at.sh` | Builds the sweep, probe or bench harness (through `rust/tools/variant.sh`) from any commit with the Rust port (`git archive`, checkout untouched) or the working tree. The census build was Nim only. |
+| `build_at.sh` | Builds the sweep, probe or bench harness (through `rust/tools/variant.sh`) from any commit with the Rust port (`git archive`, checkout untouched) or the working tree. The Rust core has no census build. |
 | `sweep.sh` | Runs a sweep binary over `picked.txt` (via `tools/mp2k_sweep.py`), 8 workers, about 6 minutes. |
 | `runs.py` | Reports on sweep JSONL: `summary`, `regressions`, `byrate`, `triage`, `engagement`, `census`, `starts`. |
 | `capture.sh` | Per title and build tag: both audio captures, the harness JSON and the pass dump. |
 | `wavs.py` | Per-title timing: `segments`, `buildlag`, `framelag`, `passes`, `calib`. |
 | `bench_ab.sh` | Retired-instruction A/B of two bench binaries on Emerald and Beast Shooter, HLE off and on. |
 | `picked.txt` | The 2354 ROMs every sweep in SUMMARY.md ran: one per title, from `tools/mp2k_dedupe.py`. |
-| `experiments/` | Patches for approaches that were measured and dropped, kept so they can be revisited. |
 
 `tools/mp2k_sweep.py` (the parallel driver), `tools/mp2k_dedupe.py`,
 `tools/mp2k_compare.py` and `tools/mp2k_triage.py` predate this directory and
@@ -118,9 +117,8 @@ differences under about 1.3 % are code layout, not the change
 
 ## Experiments
 
-`experiments/rate-lock.patch` (a patch to the Nim core: `git apply` on c9e2911a; the Rust core has the same names in `gba/mp2k.rs`) plays each voice at the rate its
-engine sample position has averaged since the note began, once 16 passes
-are in. It fixes Disney Sports American Football (0.915 → 0.974) and Don-chan
+Playing each voice at the rate its engine sample position has averaged
+since the note began, once 16 passes are in, was measured and dropped. It fixes Disney Sports American Football (0.915 → 0.974) and Don-chan
 Puzzle (0.970 → 0.991). It breaks Bass Tsuri Shiyouze (0.993 → 0.961) and
 J.League Winning Eleven 2002 (0.848 → 0.761), whose count fields advance
 slower than the waveform they play. See "Known limitations".

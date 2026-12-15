@@ -233,8 +233,8 @@ It has to be the ring and not all of pcmBuffer. A mono driver plays one
 half, and Beast Shooter's sequencer keeps scratch words in the other half,
 stored between the lock and the mix on every pass.
 
-The write census establishes the ordering. It was built with the Nim core's
-`-d:mp2kwcensus` (the Rust core has no census) and run with `tools/mp2k_sweep.py`
+The write census establishes the ordering. It was built with an earlier core's
+`mp2kwcensus` switch (the Rust core has no census) and run with `tools/mp2k_sweep.py`
 over the archive. For every locked pass
 it records whether the pass stored into a ring, and whether anything stored a
 channel's envelope bytes (+0x09 to +0x0B, which only the mixer computes)
@@ -422,7 +422,7 @@ it, is listed here so it can be picked up again. Tooling and workflow:
     to the engine when it is half a pass off.
   - *Tried and dropped:*
     - **Playing each voice at the rate the engine's position (size − count)
-      has averaged since the note began** (`tools/mp2ksweep/experiments/rate-lock.patch`).
+      has averaged since the note began**.
       It fixed both titles and Don-chan Puzzle, but made Bass Tsuri Shiyouze
       and J.League Winning Eleven 2002 worse. Their count advances slower than
       the waveform they play: Bass Tsuri 267.878 samples a pass against 267.884.
