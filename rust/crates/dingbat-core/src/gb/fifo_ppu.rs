@@ -1112,16 +1112,51 @@ impl Gb {
     }
 }
 
+// The OBJ penalty (Pan Docs, "OBJ penalty algorithm"): the BG FIFO holds
+// exactly The Pixel and everything right of it, so the wait is
+// `fifo.size - 1 - 2`, and "considered" is `fetcher_x` differing from the tile
+// the last wait was charged to: `6 + max(0, 5 - ((X + SCX) mod 8))` for X >= 1,
+// a flat 11 at X = 0. Pinned by gambatte sprites and GBMicrotest
+// ppu_spritex_vs_scx (tools/gbppu/objtab.py); docs/dev/gb-derivations.md §3,
+// "An object costs 6 dots plus a per-tile wait".
 knob!(OBJ_FETCH_DOTS: i32 = 6);
 knob!(OBJ_WAIT_SUB: i32 = 3);
 
+// An object at OAM X = 167 triggers on lx = 159, past the retire point, and the
+// dots the shifter walks into the tail burst were paid at the head (m3_delay):
+// refunded once a line. Pinned by wilbertpol
+// intr_2_mode0_timing_sprites_scx1_nops and tools/gbppu/objtab2.py. The
+// window's walk into the tail is not refunded. The CGB's WX = 166 + X = 167
+// shared slot stays one dot short (gambatte window/m2int_wxA6_spxA7_m3stat
+// [cgb]); giving it back is net zero on the tests.
 knob!(OBJ_TAIL_WALK_REFUND: isize = 1);
 
+// LCDC.2 is read once per bitplane, OBJ_PLANE_GAP dots apart (mealybug
+// m3_lcdc_obj_size_change and _scx): low plane on the merge dot M, high on
+// M + 2 on the tail arm; both before dot 101 on the head arm (idx < 0), whose
+// six dots are the first of the penalty (X = 8 is the first object on the tail
+// arm). The tile index's low-bit mask is recomputed per plane; no ROM separates
+// that from a mask at the OAM read.
 knob!(OBJ_PLANE_GAP: i32 = 2);
+// mealybug m3_lcdc_obj_size_change, strict optimum.
 knob!(OBJ_PLANE1_LAG: i32 = 2);
+// The head arm's read, dots after the trigger; the mealybug ROMs only bound it
+// from above. 4: the object owns VRAM from the dot after the trigger, so its
+// plane steps end on T + 2 and T + 4, where DocBoy's VRAM DMA conflict tests
+// `..._sprite_y16_x0*` find them (VDMA_M3_PORT). 5 passes those too (even dots
+// only); 6 fails them.
 knob!(OBJ_PLANE1_HEAD: i32 = 4);
+// docs/dev/gb-derivations.md §3, "A head object's plane reads walk with X past
+// the wait's clamp".
 knob!(OBJ_HEAD_SLIDE: isize = 1);
 
+// The object fetch re-reads tile and attributes from OAM; under an OAM DMA it
+// gets the byte the unit has on its bus (Pan Docs, "OAM DMA Transfer", says
+// only that the PPU cannot read OAM properly). strikethrough.gb pins the byte:
+// one M-cycle ahead of the fetch's own dots, on a console whose pipeline is not
+// advanced; obj_oam_dma_read adds every advance, and strikethrough pins the sum
+// on CGB. Moving the DMA's start instead fails mooneye oam_dma; no dot inside
+// the fetch (or out to eleven) fits.
 knob!(OBJ_DMA_BUS_LEAD: isize = 1);
 
 impl Gb {
@@ -1145,6 +1180,7 @@ impl Gb {
                 });
             let mut src =
                 (self.memory.current_dma_source as isize) + core::cmp::min(self.memory.dma_position + lead - 1, 0x9F);
+            // The unit's own echo fold (mooneye oam_dma/sources-GS).
             if src >= 0xE000 {
                 src &= !0x2000;
             }
@@ -1186,6 +1222,8 @@ impl Gb {
             self.ppu.scan_y_latch = s.tile_num;
         }
         self.ppu.sprites.remove(0);
+        // Computing both planes' heights unconditionally costs +0.09% on
+        // dmg-acid2.
         let hi_dot = self.ppu.obj_hi_dot;
         let mut h_hi = self.ppu.sprite_height();
         let b_lo: u16;
@@ -1221,6 +1259,8 @@ impl Gb {
         self.sprite_merge_planes(s, lo, hi, lx);
         self.ppu.fetching_sprite = !self.ppu.sprites.is_empty() && self.ppu.sprites[0].x == s.x;
         if self.ppu.fetching_sprite {
+            // A second object at the same X shares the tile and pays only another
+            // six-dot fetch (mooneye intr_2_mode0_timing_sprites).
             self.ppu.obj_penalty = OBJ_FETCH_DOTS;
             if OBJ_ABORT_LATE {
                 self.ppu.obj_abort_last = self.ppu.cycle_counter + OBJ_FETCH_DOTS - 1;
@@ -1233,6 +1273,9 @@ impl Gb {
 
 impl GbFifoPpu {
     /// Nim template `m0_source_lead` (defined under `when STAT_IRQ_SPLIT`).
+    /// Zero on the first line after an LCD enable (tools/gbppu/gam_dispatch.py:
+    /// exact there, 2 dots late on every later line; M0_HALT_BLIND_DOTS in
+    /// ppu.rs). STAT_IRQ_LEAD's sources are unmeasured there and not gated.
     #[inline(always)]
     pub fn m0_source_lead(&self, lead: i32) -> i32 {
         if STAT_M0_LEAD_T != 0 && !STAT_M0_LEAD_FIRST_LINE { if self.first_line { 0i32 } else { lead } } else { lead }
@@ -1240,6 +1283,19 @@ impl GbFifoPpu {
 }
 
 impl Gb {
+    /// A return value, not a call to tick_shifter: a second call site stops the
+    /// shifter inlining into fifo_pipeline_dot (+0.9% on Pokemon Blue).
+    ///
+    /// The BG fetcher runs for the wait and stops for the object's six dots (one
+    /// address bus). OBJ_BG_RUN = 4: the object fetch goes at a tile boundary the
+    /// object chooses, not the fetcher's phase (mealybug m3_lcdc_tile_sel_change:
+    /// a BG tile's reads are never split by an object fetch, and X = 0 and X = 8
+    /// trigger in identical fetcher states yet take different boundaries).
+    /// idx >= 0: the next tile's fetch completes inside the penalty and parks.
+    /// idx < 0 (OAM X < 8): the object owns the bus from the dot after the
+    /// trigger for the whole penalty plus one tail dot. Arms 0..3 are controls;
+    /// 2 puts both fetches on the bus at once. Up to six tick_bg_fetcher calls
+    /// per object cost +0.76% on Pokemon Blue.
     pub fn tick_sprite_fetcher(&mut self) -> bool {
         // Nim declares `bg_hold` only under `when OBJ_BG_RUN == 4`.
         let bg_hold = if OBJ_BG_RUN == 4 { self.ppu.obj_tile_fx != (self.ppu.fetcher_x as i32) } else { false };
@@ -1248,6 +1304,7 @@ impl Gb {
                 self.ppu.fetching_sprite = false;
                 return false;
             }
+            // 7 is the park; skipping the call there is worth 0.3%.
             if !bg_hold && self.ppu.fetch_counter != 7 {
                 self.tick_bg_fetcher();
             }
@@ -1262,6 +1319,8 @@ impl Gb {
         }
         self.ppu.obj_penalty -= 1;
         if self.ppu.obj_penalty <= 0 {
+            // The tile row lands on the fetch's last dot, the dot gambatte
+            // late_sizechange brackets.
             self.sprite_fetch_merge();
             if OBJ_BG_RUN == 4 && bg_hold && !self.ppu.fetching_sprite {
                 self.ppu.fetching_sprite = true;
@@ -1293,13 +1352,41 @@ impl GbFifoPpu {
     }
 }
 
+// M3_PIPE_MCYCLES: M-cycles the pipeline lags the CPU's register view, as idle
+// head dots paid back by retiring early. 0: the M-cycle gambatte
+// bgtiledata/bgtilemap measure is the CPU write's commit point (mem_write).
+// M3_PIPE_DELAY: pinned by mealybug m3_bgp_change and GBMicrotest
+// ppu_spritex_vs_scx (docs/dev/gb-derivations.md §1, "The BG fetch restarts on
+// the dot it pushes"). The tail burst is approximate in the last m3_lead pixels
+// (a few gambatte bgtilemap/sprites tests). Measure its ~+0.2% with
+// DINGBAT_BENCH_COUNTERS on an idle machine.
 knob!(M3_PIPE_MCYCLES: isize = 0);
 knob!(M3_PIPE_DELAY: isize = 2);
 
+// An instrument: 2 fits GBMicrotest hblank_int_scx* but fails mooneye
+// hblank_ly_scx_timing-GS, wilbertpol intr_2_mode0_scx*_timing_nops and ~150
+// gambatte tests (docs/dev/gb-derivations.md §1, "`M3_END_EARLY` is an
+// instrument, not a fix").
 knob!(M3_END_EARLY: isize = 0);
 
+// M-cycles line 0's pipeline runs ahead of lines 1..143, flags and STAT sources
+// left alone. mealybug's line_0_fix ("line 0 timing is different by 4 cycles")
+// and gambatte's line-0 scy/bgtilemap/bgtiledata steps measure it; the _ds tests
+// say an M-cycle, not 4 dots. Not a late line-0 mode 2 interrupt (mooneye
+// intr_1_2_timing-GS) nor a short mode 2 (gambatte m0enable). 0: M3_PIPE_AHEAD
+// carries the same M-cycle on every line; both put line 0 two M-cycles out.
 knob!(LY0_PIPE_MCYCLES: isize = 0);
 
+// M3_PIPE_AHEAD: every gambatte family writing a PPU register from the mode 2
+// handler (scy, bgtiledata, bgtilemap, scx_during_m3, the mealybug m3_* frames)
+// sees STAT_M2_LEAD and this advance as one unknown. daid ppu_scanline_bgp fails
+// the advance on the DMG only at its LY 153 -> 0 snapback anchor; re-anchored on
+// an ordinary line (LYC = 2 or 4 patch) it gives the CGB's answer, so the four
+// dots belong to the snapback halt wake (LYC_SETTLE_HALT_SKIP). Assumed; no ROM
+// pins the re-anchored reading. Not the DMG BGP selector (MIXER_PALETTE_OR);
+// LYC_SETTLE_DOTS = 0 also moves the wake for a running CPU and fails gambatte
+// ly0/lycEnable. docs/dev/gb-derivations.md §1, "The pipeline runs one M-cycle
+// ahead of the STAT/mode machinery".
 pub const LY0_PIPE_ANY: bool = LY0_PIPE_MCYCLES != 0 || M3_PIPE_AHEAD != 0 || CGB_PIPE_MCYCLES != 0;
 
 pub const M3_PIPE_LEAD_ANY: bool = M3_PIPE_MCYCLES != 0 || M3_PIPE_DELAY != 0 || M3_END_EARLY != 0 || LY0_PIPE_ANY;
@@ -1326,6 +1413,14 @@ const _: () = assert!(
 );
 
 impl GbFifoPpu {
+    /// WX re-reached while the window is the fetch source: nothing restarts; one
+    /// colour-0, lowest-priority pixel goes in front of the BG FIFO, pushing the
+    /// rest of the line right by one (mealybug m3_wx_4_change; _sprites shows an
+    /// OBJ-behind-BG object through it). The edge survives on one fetcher
+    /// position of eight (WIN_REACT_PHASE, pinned by m3_wx_4_change, _sprites and
+    /// m3_wx_5_change), anchored to the end of the push park: an object stretches
+    /// the park and the real map read does not move with it
+    /// (m3_wx_4_change_sprites).
     pub fn window_reactivate(&mut self) {
         let h = self.fifo.head.wrapping_sub(1) & 15;
         self.fifo.data[h] = self.fifo.data[self.fifo.head];
@@ -1338,6 +1433,8 @@ impl GbFifoPpu {
 impl Gb {
     #[inline(never)]
     pub fn fifo_win_retrig_cgb(&mut self) {
+        // The WX = 0 head's re-trigger on column 1: tile 0 for both planes
+        // (DocBoy window_wx0_scx2).
         if CGB_WX0_TILE1_ZERO != 0 && self.ppu.fetcher_x == 1 && self.ppu.win_wx0_tile1() {
             return;
         }
@@ -1371,6 +1468,10 @@ impl GbFifoPpu {
         if hold == 0u8 {
             self.win_lx = WIN_LX_OFF;
         } else if self.win_hold == 0u8 {
+            // `size == 8` is the refused match colliding with the fetcher's push;
+            // the line's initial fill satisfies it too, hence the frame's window
+            // latch: without it Pokemon Blue (WX = 7, window off) draws a white
+            // column at x = 0.
             if WIN_EN_HOLD_ZERO != 0 && self.fifo.size == 8 && self.window_trigger {
                 if WIN_EN_HOLD_ZERO == 2 {
                     let h = self.fifo.head.wrapping_sub(1) & 15;
@@ -1389,6 +1490,14 @@ impl GbFifoPpu {
         }
     }
 
+    /// Object and window start are ordered by coordinate: an object on the
+    /// window's first column waits, one to the left goes first (mealybug
+    /// m3_lcdc_win_map_change and m3_lcdc_tile_sel_win_change band 8; window
+    /// first fails both). The object re-pays the wait (gambatte
+    /// window/late_disable_spx10_wx0f_2). Not on the re-trigger, and not on
+    /// x = 159 on the DMG, where gambatte window/m2int_wxA6_spxA7_* [dmg] wants
+    /// the object charged in front of the restart. The WX = 166 DMG/CGB split
+    /// (m2int_wxA6_m3stat) is not this rule's.
     #[inline]
     pub fn obj_yields_to_window(&self) -> bool {
         self.lx == self.win_lx
@@ -1397,6 +1506,9 @@ impl GbFifoPpu {
             && (self.lx < (GB_WIDTH as i32) - 1 || (CGB_OBJ_LAST_PX_YIELDS != 0 && self.cgb))
     }
 
+    /// DMG_WIN_START_LAST_PX (control, off): decline a DMG window start on
+    /// x = 159. Refuted by gambatte window/on_screen/wxA6_3; the DMG's rule is
+    /// DMG_WIN_LAST_PX_CARRY.
     #[inline]
     pub fn win_start_reaches_pixels(&self) -> bool {
         if DMG_WIN_START_LAST_PX == 0 {
@@ -1408,6 +1520,8 @@ impl GbFifoPpu {
 }
 
 impl Gb {
+    /// The masked BG colour is threaded as a value: copying the entry costs
+    /// +1.2-1.7%, a branchless mask more.
     #[inline]
     pub fn fifo_mix(&mut self, bg_px: GbPixel, sp_px: GbPixel, x: i32) -> u16 {
         let bg_color = if BG_EN_AT_MIX != 0 {
@@ -1444,6 +1558,18 @@ impl Gb {
         u16::from_le_bytes([arr[pal_offset], arr[pal_offset + 1]])
     }
 
+    // The mixer is a tail behind the FIFO pop: LCDC's priority bits are read one
+    // dot after the pixel leaves the FIFO (mealybug m3_lcdc_obj_en_change),
+    // BGP/OBP0/OBP1 two dots after (m3_obp0_change). Registers change only on
+    // M-cycle boundaries, so the write path re-mixes the pixels already emitted
+    // from a ring of held pairs (+0.35-0.51%). M3_PIPE_DELAY = 3 instead helps
+    // every mixer test and fails every fetcher test. The tail runs on past the
+    // mode 3 -> 0 edge (m3_bgp_change's seventh write lands on mode 0's first
+    // dot and still draws at x = 157), so a tail write reaches forward into the
+    // burst's pixels (MIXER_TAIL_HBLANK). It is clocked in dots, so an object
+    // fetch drains it rather than freezing it (MIXER_TAIL_DOTS; mealybug
+    // _sprites). Noting `cycle_counter - lx` per pixel costs +5.02%, so it is
+    // noted only where the shifter stops (mixer_note_stop).
     #[inline]
     pub fn mixer_head_back(&mut self) -> i32 {
         (MIXER_PALETTE_BACK as i32) - self.gb_mixer_latency()
@@ -1474,6 +1600,8 @@ impl GbFifoPpu {
             let mut run = 0i32;
             if MIXER_TAIL_DOTS != 0 {
                 run = self.mix_run;
+                // Stopped: the tail drains under the write (mealybug
+                // m3_window_timing line 17, x = 9).
                 if self.fetching_sprite
                     || self.lx >= (GB_WIDTH as i32)
                     || (self.fifo.size == 0 && self.lx == self.mix_run)
