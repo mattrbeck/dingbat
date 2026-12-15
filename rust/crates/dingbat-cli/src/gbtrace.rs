@@ -33,6 +33,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut load: Option<(isize, String)> = None;
     let mut ppm: Option<String> = None;
     let mut presses: Vec<(isize, Input)> = Vec::new();
+    let mut every: isize = 0;
     let mut positional = 0;
     for a in args {
         if a == "--dmg" {
@@ -49,6 +50,8 @@ pub fn run(args: &[String]) -> i32 {
             load = Some((f.parse().unwrap(), p.to_string()));
         } else if let Some(v) = a.strip_prefix("--ppm=") {
             ppm = Some(v.to_string());
+        } else if let Some(v) = a.strip_prefix("--every=") {
+            every = v.parse().unwrap();
         } else if let Some(v) = a.strip_prefix("--press=") {
             for item in v.split(',') {
                 let (f, b) = item.split_once(':').unwrap();
@@ -63,6 +66,7 @@ pub fn run(args: &[String]) -> i32 {
             positional += 1;
         }
     }
+    let mut chains = crate::chain::Chains::new(every, Some("DINGBAT_GB_AUDIO_DUMP"));
     enable_deterministic_gb_rtc(1_700_000_000);
     let mut gb = match new_gb("", &rom, true, false, force_cgb, force_dmg) {
         Ok(gb) => gb,
@@ -103,6 +107,10 @@ pub fn run(args: &[String]) -> i32 {
         TRACING.set(f == insn_frame);
         gb.step_frame();
         TRACING.set(false);
+        if let Some(c) = chains.as_mut() {
+            c.frame(f, &crate::chain::le16(&gb.ppu.framebuffer[..]), &[], || gb.state_payload());
+            continue;
+        }
         if last_only && f != frames - 1 {
             continue;
         }

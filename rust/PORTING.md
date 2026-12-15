@@ -247,6 +247,18 @@ Audio is compared from dumps (`DINGBAT_GBA_AUDIO_DUMP`, `TRACE_AUDIO` for the
 DS). On arm64 the Nim build must pass `--passC:-ffp-contract=off` for a
 byte-exact match: see "Floats" in PORT_NOTES.md.
 
+Once a core has no Nim twin, the same tracers check Rust against Rust:
+
+- **Reference traces.** `rust/tools/refs.py check` runs `dingbat-rs
+  <core>trace --every=100` over the parity ROMs and compares the picture,
+  audio and state chains with `tests/trace_refs.txt`, naming the first
+  100-frame span and what moved per ROM. `refs.py update` rewrites the file
+  (only from sources parity passed on, while Nim exists).
+- **Two Rust builds in lockstep.** `rust/tools/lockstep.py --a=<rev>
+  [--b=<rev or binary>] rom...` builds each revision once (cached under
+  `rust/target/lockstep/`) and reports the first differing frame, then for
+  GB/GBA the first differing instruction.
+
 A wrong `else` is the one mistake that survived to a lockstep run: Nim's
 indentation attached a branch to an inner `if`, the Rust braces to the outer
 one. It only shows on the path that takes the branch, so check nesting
@@ -283,6 +295,7 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
     rust/tools/ci.sh signaling  # signaling job
     rust/tools/ci.sh tracers    # parity job
     rust/tools/ci.sh parity     # DINGBAT_ROM_CACHE, DINGBAT_NDS_ROMS
+    rust/tools/ci.sh refs check # the same
     rust/tools/fuzz.sh gbstate  # fuzz job: also gbastate, inflate, zip, gbrom, gbarom, gbsave, gbasave
 
 - **changes** decides which of the jobs a push needs and warns for each
@@ -307,7 +320,9 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
   file beside a cartridge built from `tests/roms`; each boots and runs a few frames.
 - **parity**: `rust/tools/parity.py` runs lockstep.py over `tests/roms`,
   test.yml's ROM cache (less its four biggest suites) and the nine DS ROMs
-  test.yml builds, 300 frames each.
+  test.yml builds, 300 frames each; then `refs check` on the same ROMs
+  (its file is uploaded: a DS ROM CI built with other bytes, or a ROM the
+  committed file lacks, is listed and not compared).
 
 Builds run one after another on a desk; `DINGBAT_RUST_BUILDS=N` runs N at
 once (CI: the core count). `build` needs the `wasm32-unknown-emscripten`

@@ -2,6 +2,7 @@
 //! side of the lockstep check against the Nim cores (tools/rsparity).
 #![forbid(unsafe_code)]
 
+mod chain;
 mod gbatrace;
 mod gbtrace;
 #[cfg(not(feature = "skip_nds"))]
@@ -16,7 +17,7 @@ fn main() {
         Some("ndstrace") => ndstrace::run(&args[1..]),
         _ => {
             eprintln!(
-                "usage: dingbat-rs gbtrace|gbatrace|ndstrace <rom> <frames> [--dmg|--cgb] [--press=<frame>:<btn>,...] [--insn=<frame>] [--dump=<frame>:<path>] [--load=<frame>:<path>] [--ppm=<path>]"
+                "usage: dingbat-rs gbtrace|gbatrace|ndstrace <rom> <frames> [--dmg|--cgb] [--press=<frame>:<btn>,...] [--insn=<frame>] [--dump=<frame>:<path>] [--load=<frame>:<path>] [--ppm=<path>] [--every=<frames>]"
             );
             2
         }

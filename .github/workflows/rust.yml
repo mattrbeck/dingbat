@@ -228,7 +228,9 @@ jobs:
     # audio, whose last bit the Nim build's fused multiply-adds move on
     # arm64). ROMs: tests/roms, test.yml's download cache less its four
     # largest suites, and the DS ROMs test.yml's nds-roms job builds
-    # (rust/tools/parity.py).
+    # (rust/tools/parity.py). Then the same ROMs on dingbat-rs against
+    # tests/trace_refs.txt: picture, audio and state chains every 100
+    # frames, the check that stays when the Nim cores go.
     needs: changes
     if: needs.changes.outputs.parity == 'true'
     runs-on: ubuntu-latest
@@ -290,3 +292,16 @@ jobs:
         run: rust/tools/ci.sh tracers
       - name: Nim and Rust in lockstep
         run: rust/tools/ci.sh parity
+      - name: Reference traces (tests/trace_refs.txt)
+        # Runs whatever parity said: a red parity and a red here say different
+        # things. The file this run makes is uploaded, for a DS ROM built
+        # with other bytes or a ROM the file lacks (rust/tools/refs.py).
+        if: ${{ !cancelled() }}
+        run: rust/tools/ci.sh refs check --out "$RUNNER_TEMP/trace_refs.txt"
+      - name: Upload this run's reference traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: trace-refs
+          path: ${{ runner.temp }}/trace_refs.txt
+          retention-days: 14

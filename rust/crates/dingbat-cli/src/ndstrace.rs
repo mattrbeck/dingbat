@@ -25,6 +25,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut load: Option<(isize, String)> = None;
     let mut presses: Vec<(isize, NdsButton)> = Vec::new();
     let mut touches: Vec<(isize, isize, isize)> = Vec::new();
+    let mut every: isize = 0;
     let mut positional = 0;
     for a in args {
         if let Some(v) = a.strip_prefix("--dump=") {
@@ -33,6 +34,8 @@ pub fn run(args: &[String]) -> i32 {
         } else if let Some(v) = a.strip_prefix("--load=") {
             let (f, p) = v.split_once(':').unwrap();
             load = Some((f.parse().unwrap(), p.to_string()));
+        } else if let Some(v) = a.strip_prefix("--every=") {
+            every = v.parse().unwrap();
         } else if let Some(v) = a.strip_prefix("--press=") {
             for item in v.split(',') {
                 let (f, b) = item.split_once(':').unwrap();
@@ -52,6 +55,7 @@ pub fn run(args: &[String]) -> i32 {
             positional += 1;
         }
     }
+    let mut chains = crate::chain::Chains::new(every, None);
     let bytes = match std::fs::read(&rom) {
         Ok(b) => b,
         Err(e) => {
@@ -118,6 +122,16 @@ pub fn run(args: &[String]) -> i32 {
         n.run_frame();
         if warm >= 0 && f == frames - 1 {
             eprintln!("{:.4} ms/frame", t0.elapsed().as_secs_f64() * 1e3 / (frames - warm) as f64);
+        }
+        if let Some(c) = chains.as_mut() {
+            let mut pcm = Vec::new();
+            for v in n.spu.take_samples() {
+                pcm.extend_from_slice(&v.to_le_bytes());
+            }
+            let mut pic = crate::chain::le16(&n.gpu.top);
+            pic.extend_from_slice(&crate::chain::le16(&n.gpu.bottom));
+            c.frame(f, &pic, &pcm, || n.state_payload(false));
+            continue;
         }
         if let Some(file) = audio.as_mut() {
             use std::io::Write;

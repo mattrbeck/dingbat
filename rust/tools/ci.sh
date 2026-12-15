@@ -19,12 +19,14 @@
 #              tests/results*.md must come out as committed
 #   tracers    the Nim tracers (tools/rsparity) and dingbat-rs
 #   parity     rust/tools/parity.py: lockstep against the Nim cores
+#   refs       rust/tools/refs.py check|update: dingbat-rs against the
+#              committed tests/trace_refs.txt (needs dingbat-rs: tracers)
 #   rom-cache-key   test.yml's ROM cache key, which rust.yml shares
 #
 # Env: DINGBAT_ROM_CACHE and DINGBAT_SINGLESTEP_CACHE as test.yml (suite,
-# parity), DINGBAT_NDS_ROMS (parity). DINGBAT_RUST_BUILDS: cargo/nim builds
-# at once (CI: the core count; a desk: 1, one after another). Cargo's own
-# CARGO_BUILD_JOBS still caps each build.
+# parity, refs), DINGBAT_NDS_ROMS (parity, refs).
+# DINGBAT_RUST_BUILDS: cargo/nim builds at once (CI: the core count; a desk:
+# 1, one after another). Cargo's own CARGO_BUILD_JOBS still caps each build.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -378,6 +380,10 @@ cmd_parity() {
   python3 "$rust/tools/parity.py" "$@"
 }
 
+cmd_refs() {
+  python3 "$rust/tools/refs.py" "$@"
+}
+
 cmd_rom_cache_key() {
   # test.yml's `key: test-roms-${{ runner.os }}-...`, with the OS filled in.
   local key
@@ -399,6 +405,7 @@ case ${1:-} in
   suite) cmd_suite ;;
   tracers) cmd_tracers ;;
   parity) shift; cmd_parity "$@" ;;
+  refs) shift; cmd_refs "$@" ;;
   rom-cache-key) cmd_rom_cache_key ;;
   *)
     sed -n '2,/^set /p' "$0" | sed '$d'

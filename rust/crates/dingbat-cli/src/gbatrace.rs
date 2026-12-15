@@ -30,6 +30,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut load: Option<(isize, String)> = None;
     let mut ppm: Option<String> = None;
     let mut presses: Vec<(isize, Input)> = Vec::new();
+    let mut every: isize = 0;
     let mut positional = 0;
     for a in args {
         if let Some(v) = a.strip_prefix("--insn=") {
@@ -42,6 +43,8 @@ pub fn run(args: &[String]) -> i32 {
             load = Some((f.parse().unwrap(), p.to_string()));
         } else if let Some(v) = a.strip_prefix("--ppm=") {
             ppm = Some(v.to_string());
+        } else if let Some(v) = a.strip_prefix("--every=") {
+            every = v.parse().unwrap();
         } else if let Some(v) = a.strip_prefix("--press=") {
             for item in v.split(',') {
                 let (f, b) = item.split_once(':').unwrap();
@@ -56,6 +59,7 @@ pub fn run(args: &[String]) -> i32 {
             positional += 1;
         }
     }
+    let mut chains = crate::chain::Chains::new(every, Some("DINGBAT_GBA_AUDIO_DUMP"));
     let mut gba = match new_gba("", &rom, false, true, false) {
         Ok(gba) => gba,
         Err(e) => {
@@ -99,6 +103,10 @@ pub fn run(args: &[String]) -> i32 {
         TRACING.set(f == insn_frame);
         gba.step_frame();
         TRACING.set(false);
+        if let Some(c) = chains.as_mut() {
+            c.frame(f, &crate::chain::le16(&gba.ppu.framebuffer[..]), &[], || gba.state_payload());
+            continue;
+        }
         if last_only && f != frames - 1 {
             continue;
         }
