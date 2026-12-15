@@ -50,7 +50,9 @@ pub struct LcdResponse {
 // Both cores run at ~59.73 Hz (70224 dots / 4194304 Hz)
 const FRAME_MS: f64 = 16.742;
 
-// Panel parameters are a fit; constraints in lcd_response.nim.
+// Panel parameters are a fit: no instrument measurement of a Game Boy panel
+// has been published. Constraints are in docs/dev/lcd_response.md ("What a
+// panel does"); relaxation is the slow direction by ~2-3x.
 const SPECS: [PanelSpec; 5] = [
     // LcdPanel::Off — never consulted
     PanelSpec { tau_drive: 0.0, drive_knee: 0.0, tau_relax: 0.0, gamma: 2.2 },
@@ -58,7 +60,9 @@ const SPECS: [PanelSpec; 5] = [
     PanelSpec { tau_drive: 12.0, drive_knee: 2.0, tau_relax: 61.0, gamma: 2.2 },
     // LcdPanel::Cgb
     PanelSpec { tau_drive: 6.0, drive_knee: 1.5, tau_relax: 24.0, gamma: 2.2 },
-    // LcdPanel::Agb
+    // LcdPanel::Agb. A stronger fit read as a brightness drop mid-scroll rather
+    // than ghosting; tau_relax must stay clear of the CGB's 24 ms so the
+    // ordering dmg > agb > cgb > ags holds (28 ms ties it).
     PanelSpec { tau_drive: 12.0, drive_knee: 1.5, tau_relax: 32.0, gamma: 2.2 },
     // LcdPanel::Ags
     PanelSpec { tau_drive: 3.5, drive_knee: 1.0, tau_relax: 12.0, gamma: 2.2 },
@@ -99,7 +103,8 @@ pub fn build_lut(p: LcdPanel, gamma: f64) -> Vec<u16> {
             // Mean transmittance across the frame (closed form for an exponential)
             let l_avg = lt + (ls - lt) * tau * a;
             let mut nxt = (clampf(l_end, 0.0, 1.0).powf(inv_g) * 31.0 * 8.0).round() as i32;
-            // Round to 5 bits here and pre-shift (see lcd_response.nim).
+            // Round to 5 bits here and pre-shift: flooring the 5.3 state instead
+            // dims every settling pixel by ~0.44 codes per frame.
             let dsp = ((clampf(l_avg, 0.0, 1.0).powf(inv_g) * 31.0).round() as i32).clamp(0i32, 31i32) << 3;
             nxt = nxt.clamp(0i32, STATE_MAX);
             // Never stall short of the target (a zero step would leave a permanent ghost)
@@ -115,7 +120,10 @@ pub fn build_lut(p: LcdPanel, gamma: f64) -> Vec<u16> {
 
 impl LcdResponse {
     /// Select the panel (or LcdPanel::Off); a rebuild drops the cell state.
-    /// `display_gamma` 0 keeps the spec's 2.2 (Nim default 0.0).
+    /// `display_gamma` 0 keeps the spec's 2.2 (Nim default 0.0). It is the
+    /// code->photon exponent of whatever follows: the GBA colour-correction
+    /// shader linearizes with lcdGamma 4.0, so under it the AGB table must be
+    /// built at 4.0 (at 2.2 every settling code lands darker than computed).
     pub fn set_panel(&mut self, p: LcdPanel, display_gamma: f64) {
         let g = if display_gamma > 0.0 { display_gamma } else { SPECS[p as usize].gamma };
         if self.panel == p && self.disp_gamma == g && (p == LcdPanel::Off || !self.lut.is_empty()) {
@@ -132,7 +140,10 @@ impl LcdResponse {
         }
     }
 
-    /// Drop the cell state so the next frame seeds the cells directly.
+    /// Drop the cell state so the next frame seeds the cells directly. For a
+    /// ghost from a different machine (ROM load, core switch, resolution
+    /// change), NOT a state load or rewind: a panel cross-fades into a new
+    /// picture exactly as for a scene cut.
     pub fn reset(&mut self) {
         self.state.clear();
     }
@@ -197,7 +208,8 @@ impl LcdResponse {
             }};
         }
         // A chunk whose cells all ended settled last frame, fed the same pixels
-        // again, would only rewrite the output it already holds.
+        // again, would only rewrite the output it already holds (-81 % on a
+        // FireRed overworld standing still).
         let prev = &mut self.prev;
         let calm_v = &mut self.calm;
         let chunk = CHUNK as usize;
@@ -224,7 +236,8 @@ impl LcdResponse {
     }
 }
 
-/// The panel follows the machine (see lcd_response.nim). Nim default sgb = false.
+/// The panel follows the machine (docs/dev/lcd_response.md, "Panel
+/// selection"). Nim default sgb = false.
 pub fn resolve(on: bool, gba: bool, cgb: bool, sgb: bool) -> LcdPanel {
     if !on || sgb {
         LcdPanel::Off
@@ -237,7 +250,8 @@ pub fn resolve(on: bool, gba: bool, cgb: bool, sgb: bool) -> LcdPanel {
     }
 }
 
-/// Tolerant parse for config files: `auto` and the panel names are all ON.
+/// Tolerant parse for config files: `auto` and the panel names are all ON;
+/// unknown is off (docs/dev/lcd_response.md, "Settings migration").
 pub fn parse_enabled(s: &str) -> bool {
     matches!(
         s,
