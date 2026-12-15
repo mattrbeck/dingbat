@@ -1,16 +1,15 @@
-//! Port of tools/replay_report.nim: replay a bug report the iOS app made
+//! Replay a bug report the iOS app made
 //! after a core fault (report version 2) from where the device's game last
 //! started fresh, holding the report's buttons frame by frame, and stop
 //! where the core faults.
 //!
 //!   ./replay_report <rom> <report.json> [--after N] [--shot out.ppm]
 //!
-//! PORT: Nim catches the fault (`except Exception`) and goes on; a Rust
-//! panic aborts. A panic hook prints the same verdict and "stopped on
+//! A panic aborts, so a panic hook prints the verdict and "stopped on
 //! replay frame ..." lines (the name is `panic`, the location stands in for
 //! the stack trace) and exits 0. Its --shot is the last finished frame (the
 //! hook cannot reach the machine), not the half-drawn faulting one. A
-//! StateError from the run-ahead apply is caught as in Nim.
+//! StateError from the run-ahead apply is caught.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -40,7 +39,7 @@ fn write_ppm(path: &str, fb: &[u16], w: isize, h: isize) {
     write_file(path, &f);
 }
 
-/// Nim `node{key}`: nil (None) when missing or not an object.
+/// `n[key]`, None when missing or not an object.
 fn jget<'a>(n: Option<&'a JsonNode>, key: &str) -> Option<&'a JsonNode> {
     match n {
         Some(x) if x.has_key(key) => Some(x.get(key)),
@@ -48,7 +47,7 @@ fn jget<'a>(n: Option<&'a JsonNode>, key: &str) -> Option<&'a JsonNode> {
     }
 }
 
-/// Nim `node[key]`: KeyError when missing.
+/// `n[key]`; missing is fatal (KeyError).
 fn jidx<'a>(n: &'a JsonNode, key: &str) -> &'a JsonNode {
     if !n.has_key(key) {
         unhandled(&format!("key not found: {}", key), "KeyError");
@@ -68,7 +67,7 @@ fn get_bool(n: Option<&JsonNode>) -> bool {
     matches!(n, Some(JsonNode::Bool(true)))
 }
 
-/// std/base64 `decode` (standard and URL alphabets, trailing whitespace and
+/// Base64 decode (standard and URL alphabets, trailing whitespace and
 /// `=` stripped, whitespace skipped between quads).
 fn decode(s: &str) -> Vec<u8> {
     let s = s.as_bytes();
@@ -246,7 +245,7 @@ fn main() {
     let power_on = jget(rep, "replay").is_some() && get_bool(jget(Some(jidx(&report, "replay")), "fromPowerOn"));
     let state_node = jget(rep, "state");
     if state_node.is_none() {
-        // PORT: Nim reads `.kind` of a nil node here and dies of SIGSEGV
+        // no state to start from: a SIGSEGV line, exit code 139
         eprintln!("SIGSEGV: Illegal storage access. (Attempt to read from nil?)");
         std::process::exit(139);
     }

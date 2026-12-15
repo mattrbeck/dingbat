@@ -1,4 +1,5 @@
-//! Prints what tools/rsparity/ndstrace.nim prints, from the Rust DS core.
+//! DS trace: one `F` line per frame (both screens' hashes, the state's hash
+//! and length, both PCs; HD and GPU-scene hashes when asked).
 
 use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gba::rtc_calendar::to_calendar_seconds;

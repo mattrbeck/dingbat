@@ -1,5 +1,5 @@
-//! The C boundary: every symbol of `ios/include/dingbat.h` (and the audio
-//! ring's calls the C file exported). Each reads its C arguments and calls
+//! The C boundary: every symbol of `ios/include/dingbat.h` (the audio
+//! ring's calls included). Each reads its C arguments and calls
 //! the safe function of the same name in `api.rs` / `audio.rs`; the
 //! pointers it returns point into the API state and stay valid until the
 //! call that replaces them, as the header says. Each body runs under
@@ -45,7 +45,7 @@ thread_local! {
     static CSTRS: RefCell<[CString; 4]> = RefCell::new(Default::default());
 }
 
-/// Nim's `cstring(s)`: the text up to a NUL, kept for the caller.
+/// `s` as a C string: the text up to a NUL, kept for the caller.
 fn cstr_out(slot: usize, s: String) -> *const c_char {
     let mut b = s.into_bytes();
     if let Some(i) = b.iter().position(|&c| c == 0) {
@@ -79,10 +79,9 @@ unsafe extern "C" {
     fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
 }
 
-/// Nim std/times' local offset, as rtc_calendar's `local_zone_offset`
-/// returns it: the local civil time of `unix` read back as if UTC, minus
-/// `unix` (what `-local(fromUnix(unix)).utcOffset` computes); 0 if
-/// localtime fails, as std/times.
+/// The local zone offset as rtc_calendar's `local_zone_offset` returns it:
+/// the local civil time of `unix` read back as if UTC, minus `unix`; 0 if
+/// localtime fails.
 #[cfg(unix)]
 fn host_local_zone_offset(unix: i64) -> i64 {
     let mut tm = Tm {
@@ -114,8 +113,8 @@ fn host_local_zone_offset(unix: i64) -> i64 {
 pub extern "C" fn dingbat_init() {
     exported((), || {
         dingbat_applepack::install();
-        // PORT: the core asks its host for the local time zone (Nim's RTCs ask
-        // std/times, i.e. this localtime call). Installed on the API's thread.
+        // The core asks its host for the local time zone. Installed on the
+        // API's thread.
         #[cfg(unix)]
         dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
         with_state(|st| {
@@ -589,7 +588,7 @@ pub unsafe extern "C" fn dingbat_link_init(rom0: *const c_char, rom1: *const c_c
     })
 }
 
-// --- The audio ring (src/dingbat_ios_audio.c's exports) ---
+// --- The audio ring (audio.rs) ---
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dingbat_audio_open(format: i32, freq: i32, play: i32) {

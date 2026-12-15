@@ -1,17 +1,15 @@
-//! Port of tools/ndssweep.nim: DS compatibility sweep. Runs many ROMs
-//! headless here and in a reference core (tools/ndsref) with the same
-//! scripted inputs and reports per ROM whether it runs, how it differs and
-//! what looks broken. Options, files and the table as the Nim header says:
+//! DS compatibility sweep. Runs many ROMs headless here and in a reference
+//! core (tools/ndsref) with the same scripted inputs and reports per ROM
+//! whether it runs, how it differs and what looks broken. Usage:
 //!
 //!   ./ndssweep ROM_OR_DIR.. [--out DIR] [--frames 600] [--shots 30,115,240,360,600]
 //!       [--press SPEC] [--core NAME | --no-ref] [--ndsref PATH]
 //!       [--jobs N] [--timeout SECS] [--bios DIR] [--only NAME,..] [--report]
 //!   ./ndssweep --one ROM --out DIR ...   (our side for one ROM)
 //!
-//! PORT: zippy's uncompress -> miniz_oxide's inflate. `ms_per_frame` is wall time (Nim: process CPU time, which
-//! std cannot read). A job's stdout+stderr go straight into its .err file
-//! (Nim pipes them and writes the file when the job ends); a job killed at
-//! the timeout still gets `<err>.timeout`.
+//! `ms_per_frame` is wall time (std cannot read process CPU time). A job's
+//! stdout+stderr go straight into its .err file; a job killed at the
+//! timeout still gets `<err>.timeout`.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -132,7 +130,7 @@ fn read_png(path: &str, w: &mut isize, h: &mut isize) -> Vec<u32> {
         6 => 4,
         _ => return result,
     };
-    // PORT: zippy's uncompress raises on a bad stream (uncaught in Nim)
+    // a bad zlib stream is fatal
     let raw = match miniz_oxide::inflate::decompress_to_vec_zlib(&idat) {
         Ok(r) => r,
         Err(_) => unhandled("invalid zlib stream", "ZippyError"),
@@ -450,8 +448,7 @@ fn run_pool(jobs: &[Job], width: isize, timeout: f64) {
         while (running.len() as isize) < width && next < jobs.len() {
             let jb = jobs[next].clone();
             next += 1;
-            // PORT: poStdErrToStdOut into a pipe read at the end -> both
-            // straight into the .err file
+            // stdout and stderr both straight into the .err file
             let out = match std::fs::File::create(&jb.err) {
                 Ok(f) => f,
                 Err(_) => unhandled(&format!("cannot open: {}", jb.err), "IOError"),
@@ -596,7 +593,7 @@ fn sweep(
                 if off >= 0x4000u32 && off < 0x8000u32 {
                     r = join_path(&d, "reloc.nds");
                     let reloc = join_path(&tools_dir(), "ndsref/ndsreloc");
-                    // PORT: execCmd through a shell -> the command run directly
+                    // run directly, not through a shell
                     let _ = std::process::Command::new(&reloc).arg(rom).arg(&r).status();
                 }
             }
@@ -856,12 +853,13 @@ fn sweep(
     print!("{}", md);
 }
 
-/// Nim's `currentSourcePath().parentDir`: the repository's tools/.
+/// The repository's tools/.
 fn tools_dir() -> String {
     format!("{}/../../../tools", env!("CARGO_MANIFEST_DIR"))
 }
 
-/// os `walkDirRec` (files only; symlinks neither yielded nor followed).
+/// Every file under `dir`, recursively (symlinks neither yielded nor
+/// followed).
 fn walk_dir_rec(dir: &str, out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -890,8 +888,8 @@ fn main() {
     let mut only: Vec<String> = Vec::new();
     let mut report_only = false;
     let mut no_ref = false;
-    // std/parseopt with longNoVal = ["no-ref", "report"]: `--key=val`,
-    // `--key:val`, or `--key val` for every other long option.
+    // `--no-ref` and `--report` take no value; `--key=val`, `--key:val`, or
+    // `--key val` for every other long option.
     let long_no_val = ["no-ref", "report"];
     let params = command_line_params();
     let mut idx = 0;

@@ -1,9 +1,7 @@
-//! Port of tools/romfuzz/dingbat_nav.nim: headless GBA runner for
-//! cross-emulator screenshot comparison (the C runners' CLI, plus states).
+//! Headless GBA runner for cross-emulator screenshot comparison (the C
+//! runners' CLI, plus states).
 //!
 //! Usage: dingbat_nav <rom.gba> <bios.bin|hle> <outprefix> <script> <shots> [--state]
-//!
-//! PORT: the -d:psgdim wave-RAM exerciser is dropped.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -65,7 +63,6 @@ fn main() {
                 emu.handle_input(ev.1, ev.2);
             }
         }
-        // PORT: dropped when defined(psgdim)
         emu.step_frame();
         if shots.contains(&f) {
             write_ppm(&format!("{}.f{:04}.ppm", prefix, f), &emu.ppu.framebuffer);

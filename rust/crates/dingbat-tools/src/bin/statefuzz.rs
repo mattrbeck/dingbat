@@ -1,23 +1,18 @@
-//! Port of tools/statefuzz.nim: hostile-input fuzzer for the save-state
-//! loader. Mutants are re-sealed (payload_len/payload_hash rewritten) to get
-//! past parse_state_payload into the per-subsystem readers; each is loaded
-//! and run N frames. Modes and arguments as the Nim header says:
+//! Hostile-input fuzzer for the save-state loader. Mutants are re-sealed
+//! (payload_len/payload_hash rewritten) to get past parse_state_payload into
+//! the per-subsystem readers; each is loaded and run N frames. Usage:
 //!
 //!   statefuzz <rom> <iterations|sweep|poke|reject|dump|blocks|where>
 //!             [seed|byteval|path] [post_frames] [lo|K/N] [hi]
 //!
-//! The Rust core has no quirky mode (gba_quirky / nds_quirky /
-//! nds_render_checks are dropped: every index is checked), so no special
-//! build is needed.
+//! The core checks every index, so no special build is needed.
 //!
-//! PORT: a Rust panic aborts the process, so every mutant Nim loads in
-//! process inside `try ... except Defect` (GB/GBA sweep and iterations)
-//! runs in a child process (this binary, hidden `--child` mode) that prints
-//! the same "[...]: message" line from a panic hook; the messages are Rust's
-//! panic texts, not Nim's Defect texts. A child that dies of a signal is
-//! counted as uncontained with "[FAULT] ...: signal N" (in Nim the whole
-//! run would have died). The DS's fork() of the machine in the base state is
-//! a child that loads the base image and then the mutant.
+//! A panic aborts the process, so every mutant of a GB/GBA sweep or
+//! iterations run is loaded in a child process (this binary, hidden
+//! `--child` mode) that prints its "[...]: message" line from a panic hook.
+//! A child that dies of a signal is counted as uncontained with
+//! "[FAULT] ...: signal N". A DS mutant's child loads the base image and
+//! then the mutant.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -37,7 +32,8 @@ use std::os::unix::process::ExitStatusExt;
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
-// std/random (xoroshiro128+), as Nim 2.4 computes it
+// xoroshiro128+ with its seeding and range reduction pinned: a seed always
+// gives the same mutants
 
 #[derive(Clone, Copy)]
 struct Rand {
@@ -76,7 +72,7 @@ impl Rand {
         self.a1 = s1;
     }
 
-    /// `rand[uint64](r, max)`
+    /// A value in 0..=max
     fn rand_u64(&mut self, max: u64) -> u64 {
         if max == 0 {
             return 0;
@@ -97,12 +93,12 @@ impl Rand {
         }
     }
 
-    /// `rand(r, max: Natural)`
+    /// A value in 0..=max
     fn rand_max(&mut self, max: isize) -> isize {
         self.rand_u64(max as u64) as isize
     }
 
-    /// `rand(r, a .. b)`
+    /// A value in a..=b
     fn rand_range(&mut self, a: isize, b: isize) -> isize {
         assert!(a <= b);
         (self.rand_u64((b as u64).wrapping_sub(a as u64)).wrapping_add(a as u64)) as isize
@@ -175,7 +171,7 @@ fn mutate(base: &[u8], rng: &mut Rand, aggressive: bool, fields: &[isize]) -> Ve
 }
 
 // ---------------------------------------------------------------------------
-// Child processes (the PORT note in the header)
+// Child processes (see the header)
 
 thread_local! {
     static PHASE_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
@@ -224,8 +220,7 @@ thread_local! {
 }
 
 /// `statefuzz --child core <rom> <mutant> <post> <load-label> <run-label>`:
-/// a fresh GB/GBA machine as the Nim loop builds it, the mutant loaded and
-/// run. Exit 0 ran, 1 refused, 2 a fault loading, 3 a fault running.
+/// a fresh GB/GBA machine, the mutant loaded and run. Exit 0 ran, 1 refused, 2 a fault loading, 3 a fault running.
 fn child_core(args: &[String]) -> ! {
     let rom = &args[0];
     let mutant = read_file(&args[1]);
@@ -295,7 +290,7 @@ fn run_core_child(rom: &str, mutant: &[u8], post: isize, load_label: &str, run_l
 
 /// A numeric array or seq this long is memory or a table (`blocks`)
 const NDS_BLOCK_MIN: isize = 256;
-/// The blocks a sweep leaves alone (see the Nim).
+/// The blocks a sweep leaves alone
 const NDS_NOT_FUZZED: [&str; 24] = [
     "main_ram",
     "shared_wram",
@@ -346,8 +341,9 @@ fn nds_machine(rom: Vec<u8>) -> Box<Nds> {
 }
 
 /// `statefuzz --child nds <rom> <base-image> <mutant> <post> <what>`: the
-/// machine in the base state (loaded), the mutant loaded and run; prints
-/// the Nim child's "[PHASE DEFECT]" line on a panic. Exit 0/1/2 as Nim's.
+/// machine in the base state (loaded), the mutant loaded and run; prints a
+/// "[LOAD DEFECT]" or "[RUN DEFECT]" line on a panic. Exit 0 ran, 1 refused,
+/// 2 a fault, 4 the base image does not load.
 fn child_nds(args: &[String]) -> ! {
     let rom = read_file(&args[0]);
     let base_image = read_file(&args[1]);
@@ -633,7 +629,7 @@ fn nds_main(args: &[String]) -> ! {
     std::process::exit(if bad > 0 { 1 } else { 0 });
 }
 
-/// The machine a GB/GBA mode builds (Nim: one `if is_gba` branch each).
+/// The machine a GB/GBA mode builds.
 enum Core {
     Gb(Box<gb::Gb>),
     Gba(Box<gba::Gba>),

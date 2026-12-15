@@ -1,12 +1,9 @@
-//! Port of tools/ndsrun.nim (its `when isMainModule` part; the procs are
-//! dingbat-tests/src/support/ndsrun.rs, which tests/nds_2d_test imports):
-//! headless DS runner, boot a ROM, run N frames, write both screens to one
-//! PNG (top above bottom, 256x384). Options as the Nim tool's header lists.
+//! Headless DS runner: boot a ROM, run N frames, write both screens to one
+//! PNG (top above bottom, 256x384). Its shared functions are
+//! dingbat-tests/src/support/ndsrun.rs, which the nds_2d_test bin also uses.
 //!
-//! PORT: the -d:ndsdebug flags (--iolog's log, --prof, the gx/dma stall
-//! counters), -d:nds_cap_survey and -d:rewindprof output are dropped (their
-//! options still parse); "host instructions" is never printed (see
-//! ndsrun::host_instructions).
+//! --iolog and --prof parse but write no log or profile; "host
+//! instructions" is never printed (see ndsrun::host_instructions).
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -20,13 +17,13 @@ use dingbat_core::nds::*;
 use ndsrun::*;
 use std::time::Instant;
 
-/// Nim `toHex(x, len)`: the low `len` hex digits, upper case.
+/// The low `len` hex digits of x, upper case.
 fn to_hex(x: u64, len: usize) -> String {
     let s = format!("{:016X}", x);
     s[16 - len..].to_string()
 }
 
-/// Nim `changeFileExt(path, "")` (searchExtPos).
+/// `path` without its extension (a leading dot of the file name is not one).
 fn strip_ext(path: &str) -> String {
     let b = path.as_bytes();
     let mut i = b.len() as isize - 1;
@@ -53,7 +50,7 @@ fn strip_ext(path: &str) -> String {
     if ext_pos < 0 { path.to_string() } else { path[..ext_pos as usize].to_string() }
 }
 
-/// Nim `extractFilename`.
+/// The part after the last `/` ("" for a path ending in `/`).
 fn extract_filename(path: &str) -> String {
     if path.is_empty() || path.ends_with('/') {
         return String::new();
@@ -81,12 +78,10 @@ fn bytes_u32(s: &[u32]) -> Vec<u8> {
 }
 
 fn write_file(path: &str, data: &[u8]) {
-    // PORT: Nim's writeFile raises on failure; here it panics.
     std::fs::write(path, data).unwrap_or_else(|e| panic!("{}: {}", path, e));
 }
 
 fn read_file(path: &str) -> Vec<u8> {
-    // PORT: Nim's readFile raises on failure; here it panics.
     std::fs::read(path).unwrap_or_else(|e| panic!("{}: {}", path, e))
 }
 
@@ -99,7 +94,7 @@ enum Opt {
     Option(String, String),
 }
 
-/// Nim std/parseopt (NimMode) over the command line, as ndsrun calls it:
+/// The command line as options:
 /// `--key:val`, `--key=val`, or `--key val` for a long option not in
 /// `long_no_val`; a short option is only ever an unknown one here.
 fn getopt(args: &[String], long_no_val: &[&str]) -> Vec<Opt> {
@@ -436,7 +431,6 @@ fn main() {
         if f == iolog_from {
             n.iolog = iolog;
         }
-        // PORT: dropped when defined(ndsdebug) (--prof)
         for &(a, v, at) in &ram_pokes {
             if f == at {
                 let i = (a & 0x3FFFFCu32) as usize;
@@ -472,7 +466,6 @@ fn main() {
             println!("rumble frame={} strength={}", f, last_rumble);
         }
         if pcs {
-            // PORT: dropped when defined(ndsdebug) (the gx/dma stall line)
             println!(
                 "frame {} arm9 pc={}{} arm7 pc={}{}",
                 f,
@@ -506,7 +499,7 @@ fn main() {
             println!("hdhash {} {} {}", f + 1, to_hex(crc32(&tb) as u64, 8), to_hex(crc32(&bb) as u64, 8));
         }
         if gpu_dumps.contains(&(f + 1)) {
-            // Nim `gpu_dir / "f" & $(f + 1) & "_"`
+            // <gpu_dir>/f<frame>_
             let dir_f =
                 if gpu_dir.is_empty() { "f".to_string() } else { format!("{}/f", gpu_dir.trim_end_matches('/')) };
             let pre = format!("{}{}_", dir_f, f + 1);
@@ -577,7 +570,6 @@ fn main() {
             }
         }
     }
-    // PORT: dropped when defined(rewindprof)
     if frames > perf_from {
         let secs = perf_t0.elapsed().as_nanos() as f64 / 1e9;
         println!(
@@ -659,7 +651,6 @@ fn main() {
         outp
     );
     // speed-up statistics (docs/nds/perf.md)
-    // PORT: dropped when defined(nds_cap_survey)
     println!(
         "skipped: arm9 {} arm7 {} cycles; reused: 3d frames {} (costs bounded {}), 2d lines A {} B {}",
         n.arm9.wl_skipped,

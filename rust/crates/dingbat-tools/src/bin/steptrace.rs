@@ -1,14 +1,13 @@
-//! Port of tools/biosdrv/steptrace.nim: step trace of a biosdrv probe ROM,
-//! every instruction executed inside the probe's bracketed calls (marker
-//! 0xF0 to 0xF1), with its cycles, its bus accesses and DMA bursts. The
-//! output stays local: it names BIOS addresses.
+//! Step trace of a biosdrv probe ROM, every instruction executed inside the
+//! probe's bracketed calls (marker 0xF0 to 0xF1), with its cycles, its bus
+//! accesses and DMA bursts. The output stays local: it names BIOS addresses.
 //!
 //! Build: cargo build --profile testrel -p dingbat-tools --features biosdrvtrace --bin steptrace
 //! Usage: steptrace <rom> <out.txt> <frames> [bios.bin | hle] [first_call] [ncalls]
-//!   (BD_ALLSTEPS=1, BD_SWIWIN=1, BD_IRQREGS=1, BD_WATCHREG=N: as the Nim)
+//!   (env: BD_ALLSTEPS=1, BD_SWIWIN=1, BD_IRQREGS=1, BD_WATCHREG=N)
 //!
-//! PORT: the core's hooks are fn pointers, so the closures' captured
-//! variables are thread_locals here.
+//! The core's hooks are fn pointers, so their captured variables are
+//! thread_locals.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -126,7 +125,7 @@ fn mem_hook(emu: &mut Gba, address: u32, width: isize, value: u32) {
     }
 }
 
-/// os `paramStr`: IndexDefect past the last argument
+/// Argument i (0 the program); past the last one is fatal (IndexDefect)
 fn param_str(i: usize) -> String {
     let p: Vec<String> = std::env::args().collect();
     if i >= p.len() {

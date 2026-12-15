@@ -1,6 +1,5 @@
-//! Port of tools/filtershot/dump_frames.nim: dump raw BGR555 frames from a
-//! headless run (and, with a panel, the LCD-response frame) for
-//! tools/filtershot/render.mjs.
+//! Dump raw BGR555 frames from a headless run (and, with a panel, the
+//! LCD-response frame) for tools/filtershot/render.mjs.
 //!
 //!   dump_frames <rom(.gb|.gbc|.gba)> <outprefix> <script> <shots> [panel]
 #![forbid(unsafe_code)]

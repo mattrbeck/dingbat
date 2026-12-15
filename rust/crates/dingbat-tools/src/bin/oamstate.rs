@@ -1,5 +1,5 @@
-//! Port of tools/gbppu/oamstate.nim: dump OAM, the OAM DMA unit's state, the
-//! object registers and a few tile bitmaps after running a ROM.
+//! Dump OAM, the OAM DMA unit's state, the object registers and a few tile
+//! bitmaps after running a ROM.
 //!
 //!     oamstate <rom> [frames] [model] [tiles..]
 #![forbid(unsafe_code)]

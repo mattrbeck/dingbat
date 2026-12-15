@@ -1,5 +1,5 @@
-//! Port of tools/gbapu/ssdump.nim: dump a SameSuite APU ROM's result buffer
-//! (`$C000`, `$CFFE` the ROM's verdict) on a chosen revision.
+//! Dump a SameSuite APU ROM's result buffer (`$C000`, `$CFFE` the ROM's
+//! verdict) on a chosen revision.
 //!
 //!     ssdump <rom.gb> [frames] [model] [count]
 #![forbid(unsafe_code)]

@@ -1,5 +1,5 @@
-//! Port of tools/nbadiff/gba_audiodump.nim: headless GBA audio dump (real
-//! BIOS, N frames unthrottled; DINGBAT_GBA_AUDIO_DUMP captures the mix).
+//! Headless GBA audio dump (real BIOS, N frames unthrottled;
+//! DINGBAT_GBA_AUDIO_DUMP captures the mix).
 //!
 //! Usage: DINGBAT_GBA_AUDIO_DUMP=out.s16 gba_audiodump <bios> <rom> <frames> [zoh|mp2k]
 #![forbid(unsafe_code)]

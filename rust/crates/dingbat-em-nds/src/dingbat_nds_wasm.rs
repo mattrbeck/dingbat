@@ -1,13 +1,12 @@
-//! Port of `src/dingbat_nds_wasm.nim`: the DS core's WebAssembly entry, the
-//! logic behind every export. Safe Rust only; `lib.rs` is the C boundary.
+//! The DS core's WebAssembly entry, the logic behind every export. Safe Rust only; `lib.rs` is the C boundary.
 //!
 //! Loading a game: nds_rom_alloc(len) returns a buffer inside the core, the
 //! page writes the ROM there once, then nds_boot(...) builds the core on it
 //! (moved, not copied: a 128 MB ROM must not exist twice in the heap).
 //!
-//! PORT: the Nim module's `var`s are the fields of `Ds` (one thread-local,
-//! `with_ds`). An exception the Nim leaves uncaught in an export (a corrupt
-//! rewind delta) is an `Err` here; the export returns its failure value.
+//! The module's state is the fields of `Ds` (one thread-local, `with_ds`).
+//! A failure inside an export (a corrupt rewind delta) is an `Err`; the
+//! export returns its failure value.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case)]
 
@@ -26,7 +25,7 @@ pub struct Ds {
     pub rom_buf: Vec<u8>,
     pub fb_top: Vec<u32>,
     pub fb_bottom: Vec<u32>,
-    pub status: Vec<u8>,      // NUL-terminated (Nim's cstring(status))
+    pub status: Vec<u8>,      // NUL-terminated
     pub state_image: Vec<u8>, // the last nds_state_size() result
     pub last_bios9: Vec<u8>,  // what nds_reboot reuses
     pub last_bios7: Vec<u8>,
@@ -99,7 +98,7 @@ pub fn with_ds<R>(f: impl FnOnce(&mut Ds) -> R) -> R {
     DS.with_borrow_mut(f)
 }
 
-/// A NUL-terminated copy of `s` for JS (Nim's `cstring(s)`).
+/// A NUL-terminated copy of `s` for JS.
 fn c_string(buf: &mut Vec<u8>, s: &str) -> *const c_void {
     buf.clear();
     buf.extend_from_slice(s.as_bytes());
@@ -113,7 +112,7 @@ fn ptr_of<T>(v: &[T]) -> *const c_void {
 
 /// `rom_alloc`: the ROM's buffer, `len` bytes, for the page to fill before
 /// nds_boot. Drops the running core first: it holds the previous ROM.
-/// PORT: zero-filled (Nim: newSeqUninit); the page overwrites every byte.
+/// Zero-filled; the page overwrites every byte.
 pub fn nds_rom_alloc(ds: &mut Ds, len: i32) -> *mut c_void {
     ds.core = None;
     ds.rom_buf = vec![0u8; core::cmp::max(0, len) as usize];
@@ -337,8 +336,7 @@ pub fn nds_gpu_late_count(ds: &mut Ds) -> i32 {
     }
 }
 
-// PORT: the three below check the core and `i` (Nim, built -d:danger,
-// reads whatever is there); out of range answers nil / 0.
+// The three below check the core and `i`; out of range answers null / 0.
 pub fn nds_gpu_late(ds: &mut Ds, i: i32) -> *const c_void {
     match ds.core.as_ref().and_then(|c| c.gpu3d.gpu_late.get(i as usize)) {
         Some(v) => v.as_ptr() as *const c_void,
@@ -551,7 +549,7 @@ pub fn nds_status(ds: &mut Ds) -> *const c_void {
     c_string(&mut ds.status, &s)
 }
 
-// Save states (nds/savestate.nim).
+// Save states (nds/savestate.rs).
 
 pub fn nds_state_size(ds: &mut Ds, thumbnail: i32) -> i32 {
     ds.state_image = match ds.core.as_mut() {
@@ -589,7 +587,7 @@ pub fn nds_gpu_current(ds: &mut Ds) -> i32 {
 }
 
 /// The 1x screens as shown (BGR555 bytes, 256x192 each) into the core's.
-/// PORT: lib.rs hands both as bytes (`None` for nil).
+/// lib.rs hands both as bytes (`None` for a null pointer).
 pub fn nds_put_screens(ds: &mut Ds, top: Option<&[u8]>, bottom: Option<&[u8]>) {
     let (Some(c), Some(top), Some(bottom)) = (ds.core.as_mut(), top, bottom) else { return };
     for (d, s) in c.gpu.top[..256 * 192].iter_mut().zip(top.chunks_exact(2)) {
@@ -628,10 +626,10 @@ pub fn nds_state_error(ds: &mut Ds) -> *const c_void {
     c_string(&mut ds.state_error_c, &last_state_error())
 }
 
-// --- Cheats (nds/cheats.nim). The list lives here, not in the core, so
+// --- Cheats (nds/cheats.rs). The list lives here, not in the core, so
 // nds_reboot keeps it.
 
-/// Nim's `cheat_mem(n)`: the cheat engine's view of the machine.
+/// The cheat engine's view of the machine.
 struct CheatMem<'a>(&'a mut Nds);
 
 impl DsCheatMem for CheatMem<'_> {
@@ -688,7 +686,7 @@ fn run_cheats(list: &mut Option<DsCheats>, core: &mut Nds) {
     }
 }
 
-// --- Rewind (common/rewind.nim, nds/rewinding.nim).
+// --- Rewind (common/rewind.rs, nds/rewinding.rs).
 
 fn rewind_reset(ds: &mut Ds) {
     ds.ahead_valid = false;
@@ -797,7 +795,7 @@ pub fn nds_rewind_scrub_state_size(ds: &mut Ds, sample: i32) -> i32 {
     if snap.len() == 0 {
         return 0;
     }
-    // PORT: no core (the ROM buffer was re-allocated) answers 0.
+    // no core (the ROM buffer was re-allocated) answers 0
     let Some(c) = ds.core.as_mut() else { return 0 };
     let stash = c.state_payload(false);
     if c.load_own_payload(&snap, false) {

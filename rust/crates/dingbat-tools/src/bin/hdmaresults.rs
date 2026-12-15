@@ -1,5 +1,4 @@
-//! Port of tools/gbppu/hdmaresults.nim: dump mealybug `dma/hdma_timing-C`'s
-//! own result buffer, sub-test by sub-test.
+//! Dump mealybug `dma/hdma_timing-C`'s own result buffer, sub-test by sub-test.
 //!
 //! Usage: hdmaresults <rom> [frames] [model]
 #![forbid(unsafe_code)]

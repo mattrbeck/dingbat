@@ -1,20 +1,18 @@
-//! Port of tools/playtest/drivers/dingbat_driver.nim: the persistent headless
-//! dingbat driver for tools/playtest. Speaks the line protocol documented in
+//! The persistent headless dingbat driver for tools/playtest. Speaks the line protocol documented in
 //! tools/playtest/README.md on stdin/stdout.
 //!
 //! Usage: dingbat_driver <rom.gba> <bios.bin|hle> [--run-bios] [--rtc EPOCH]
 //!                       [--no-waitloop] [--audio PATH] [--mp2k-hle]
 //!                       [--no-fifo-interp] [--hle]
 //!
-//! Nim's `dingbat_driver_trace` (-d:biosdrvtrace: apulog, swilog, pcwatch,
-//! rundigest) is this bin built with `--features biosdrvtrace` (into its
-//! own --target-dir); without it those commands answer
-//! "err build with -d:biosdrvtrace", as the Nim's plain build does.
+//! The trace commands (apulog, swilog, pcwatch, rundigest) need this bin
+//! built with `--features biosdrvtrace` (into its own --target-dir); without
+//! it they answer "err build with -d:biosdrvtrace".
 //!
-//! PORT: `--audio` cannot putEnv (unsafe in Rust 2024): the driver claims
+//! `--audio` cannot set an env var (unsafe in Rust 2024): the driver claims
 //! the APU's dump itself (gba_audio_dump_claim's body, same file, same
 //! DINGBAT_GBA_AUDIO_DUMP_FINE) before the core is created.
-//! PORT: `pft` (-d:pftrace) is not ported: it always answers its "err".
+//! `pft` always answers its "err".
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -104,8 +102,8 @@ fn reply(s: impl AsRef<[u8]>) {
     let _ = o.flush();
 }
 
-/// `seq[i]` out of range: Nim's IndexDefect, which `except CatchableError`
-/// does not catch (the driver ends).
+/// `parts[i]`; out of range ends the driver with an IndexDefect line, where
+/// a command's Err is only answered with "err".
 fn at<'a>(parts: &'a [String], i: usize) -> &'a str {
     if i >= parts.len() {
         unhandled(&format!("index {} not in 0 .. {}", i, parts.len() as isize - 1), "IndexDefect");
@@ -125,7 +123,7 @@ fn p_hex(s: &str) -> Result<i64, String> {
 #[path = "../driver_trace.rs"]
 mod trace;
 
-/// `inc frame`. PORT: the trace hooks are fn pointers, not closures over
+/// `frame += 1`. The trace hooks are fn pointers, not closures over
 /// `frame`, so the trace build mirrors it into the trace module.
 fn next_frame(frame: &mut isize) {
     *frame += 1;
@@ -157,7 +155,7 @@ fn main() {
             "--no-fifo-interp" => fifo_interp = false,
             "--hle" => hle_over_image = true,
             "--audio" => {
-                // the APU's own dump (apu.nim), claimed when the core is created
+                // the APU's own dump, claimed when the core is created
                 i += 1;
                 audio_path = Some(at(&args, i).to_string());
             }
@@ -175,7 +173,7 @@ fn main() {
     let stub = positional[1] == "hle";
     let use_hle = stub || hle_over_image;
     if let Some(path) = &audio_path {
-        // PORT: gba_audio_dump_claim with the path --audio gave (see the
+        // gba_audio_dump_claim with the path --audio gave (see the
         // header); `--audio ""` is an empty variable, which dumps nothing
         if gba_audio_dump_claim_path(path, get_env("DINGBAT_GBA_AUDIO_DUMP_FINE") == "1").is_err() {
             unhandled(&format!("cannot open: {}", path), "IOError");
@@ -212,7 +210,7 @@ fn main() {
                 raw.pop();
             }
         }
-        // strip + splitWhitespace over strutils' Whitespace (\v included)
+        // split on ASCII whitespace (\v included)
         let words: Vec<&[u8]> = raw
             .split(|c| matches!(*c, b' ' | b'\t' | b'\x0B' | b'\r' | b'\n' | b'\x0C'))
             .filter(|p| !p.is_empty())
@@ -220,7 +218,7 @@ fn main() {
         if words.len() == 0 {
             continue;
         }
-        // PORT: a word that is not UTF-8 is read lossily (only the unknown
+        // a word that is not UTF-8 is read lossily (only the unknown
         // command's echo keeps its bytes)
         let parts: Vec<String> = words.iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect();
         let emu = &mut *emu;
@@ -255,7 +253,7 @@ fn main() {
                     reply(&format!("ok {}", hashes.join(" ")));
                 }
                 "rundigest" => {
-                    // rundigest N (-d:biosdrvtrace): per frame
+                    // rundigest N (biosdrvtrace feature): per frame
                     // FBHASH:COUNT:PCHASH:TIMEHASH over the instructions
                     // executed outside the BIOS region. (debug)
                     #[cfg(feature = "biosdrvtrace")]
@@ -311,7 +309,7 @@ fn main() {
                     reply("ok");
                 }
                 "apulog" => {
-                    // apulog PATH | apulog off (-d:biosdrvtrace)
+                    // apulog PATH | apulog off (biosdrvtrace feature)
                     #[cfg(feature = "biosdrvtrace")]
                     {
                         tr.apulog(at(&parts, 1))?;
@@ -321,7 +319,7 @@ fn main() {
                     reply("err build with -d:biosdrvtrace");
                 }
                 "swilog" => {
-                    // swilog PATH | swilog off (-d:biosdrvtrace): one line per
+                    // swilog PATH | swilog off (biosdrvtrace feature): one line per
                     // SWI from code outside the BIOS (debug)
                     #[cfg(feature = "biosdrvtrace")]
                     {
@@ -459,7 +457,6 @@ fn main() {
                     reply("ok");
                 }
                 "pft" => {
-                    // PORT: dropped when defined(pftrace)
                     reply("err build with -d:pftrace");
                 }
                 "runto" => {

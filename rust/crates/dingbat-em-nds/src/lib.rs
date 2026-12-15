@@ -1,10 +1,9 @@
 //! The web app's DS core (`web/nds/nds.js` + `nds.wasm`, MODULARIZE'd as
-//! `createNdsCore`): the C exports of `src/dingbat_nds_wasm.nim`, same names
-//! and C signatures, built for wasm32-unknown-emscripten and linked by emcc
-//! (`rust/web-em/build.sh`).
+//! `createNdsCore`): the C exports the page calls, built for
+//! wasm32-unknown-emscripten and linked by emcc (`rust/web-em/build.sh`).
 //!
 //! This file is the boundary only: raw pointers from JS become slices here
-//! and every export hands its work to the safe port in `dingbat_nds_wasm.rs`.
+//! and every export hands its work to the safe code in `dingbat_nds_wasm.rs`.
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 
 pub mod dingbat_nds_wasm;
@@ -13,7 +12,7 @@ use core::ffi::{c_char, c_int, c_uint, c_void};
 use dingbat_nds_wasm as w;
 use dingbat_nds_wasm::with_ds;
 
-/// `p[0..len]` as bytes; empty for nil or len <= 0 (Nim's `copy_in`).
+/// `p[0..len]` as bytes; empty for null or len <= 0.
 fn bytes_in<'a>(p: *const c_void, len: c_int) -> &'a [u8] {
     if p.is_null() || len <= 0 {
         return &[];
@@ -33,9 +32,9 @@ fn ptr_out(p: *const c_void) -> *mut c_void {
     p as *mut c_void
 }
 
-// PORT: as in dingbat-em: std links `getentropy` and `getcwd`, which
-// emscripten's libc answers with JS imports the Nim build lacks. These win
-// at link time; no secret seed is needed and the cwd is emscripten's "/".
+// As in dingbat-em: std links `getentropy` and `getcwd`, which emscripten's
+// libc answers with JS imports the glue lacks. These win at link time; no
+// secret seed is needed and the cwd is emscripten's "/".
 
 #[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
@@ -85,7 +84,7 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "emscripten")]
-/// Nim std/times' local offset (see dingbat-em's lib.rs).
+/// The local zone offset (see dingbat-em's lib.rs).
 pub fn host_local_zone_offset(unix: i64) -> i64 {
     let mut tm = Tm {
         tm_sec: 0,
@@ -115,7 +114,7 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
 #[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
-    // PORT: the core asks its host for the local time zone (the DS RTC).
+    // The core asks its host for the local time zone (the DS RTC).
     dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
     0
 }
@@ -485,7 +484,7 @@ pub extern "C" fn nds_state_error() -> *const c_char {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn nds_load_cheats(text: *mut c_void, len: c_int) -> *const c_char {
-    // Nim copies `len` bytes into a string as is; invalid UTF-8 is replaced.
+    // `len` bytes as text; invalid UTF-8 is replaced.
     let t = String::from_utf8_lossy(bytes_in(text, len)).into_owned();
     with_ds(|ds| w::nds_load_cheats(ds, &t) as *const c_char)
 }

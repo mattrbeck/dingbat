@@ -1,5 +1,5 @@
-//! Headless runner for the Rust cores: the minimal front end, and the Rust
-//! side of the lockstep check against the Nim cores (tools/rsparity).
+//! Headless runner for the cores: the minimal front end, and the trace lines
+//! the reference and lockstep checks diff (rust/tools/refs.py, lockstep.py).
 #![forbid(unsafe_code)]
 
 mod chain;

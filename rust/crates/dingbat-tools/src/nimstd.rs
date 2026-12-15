@@ -1,21 +1,24 @@
-//! The few pieces of Nim's std/strutils, std/os and system the tools under
-//! src/bin/ lean on, with Nim's results and Nim's error messages.
+//! The parsing, formatting, path and exit helpers the tools under src/bin/
+//! share. Their accepted inputs, output formats and fatal error lines
+//! (`Error: unhandled exception: <msg> [<kind>]`, exit code 1) are pinned:
+//! scripts and existing reference outputs read them.
 
 use dingbat_core::common::input::Input;
 
-/// An uncaught Nim exception: the runtime's stderr line, exit code 1.
+/// A fatal error: `Error: unhandled exception: <msg> [<kind>]` on stderr,
+/// exit code 1.
 pub fn unhandled(msg: &str, kind: &str) -> ! {
     eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
     std::process::exit(1)
 }
 
-/// Nim `quit(msg)`: the message on stderr, exit code 1.
+/// The message on stderr, exit code 1.
 pub fn quit_msg(msg: &str) -> ! {
     eprintln!("{}", msg);
     std::process::exit(1)
 }
 
-/// A core constructor's `io::Result` (a Nim IOError nobody catches).
+/// A core constructor's `io::Result`; an error is fatal (IOError).
 pub fn or_die<T>(r: std::io::Result<T>) -> T {
     match r {
         Ok(v) => v,
@@ -23,8 +26,8 @@ pub fn or_die<T>(r: std::io::Result<T>) -> T {
     }
 }
 
-/// strutils `parseInt` / `parseBiggestInt` (parseutils rawParseInt: a sign,
-/// digits, `_` between digits; the whole string must be used).
+/// A decimal integer: an optional sign, digits, `_` between digits; the
+/// whole string must be used.
 pub fn try_parse_int(s: &str) -> Result<i64, String> {
     let b = s.as_bytes();
     let mut i = 0usize;
@@ -61,7 +64,7 @@ pub fn try_parse_int(s: &str) -> Result<i64, String> {
     Err(format!("invalid integer: {}", s))
 }
 
-/// `parseInt`, raising as Nim does when uncaught.
+/// `try_parse_int`; an error is fatal (ValueError).
 pub fn parse_int(s: &str) -> isize {
     match try_parse_int(s) {
         Ok(v) => v as isize,
@@ -69,7 +72,7 @@ pub fn parse_int(s: &str) -> isize {
     }
 }
 
-/// strutils `parseHexInt` (an optional `0x`/`#`, `_` ignored, wraps).
+/// A hex integer: an optional `0x`/`#`, `_` ignored, wraps past 64 bits.
 pub fn try_parse_hex_int(s: &str) -> Result<i64, String> {
     let b = s.as_bytes();
     let mut i = 0usize;
@@ -105,7 +108,8 @@ pub fn parse_hex_int(s: &str) -> isize {
     }
 }
 
-/// strutils `parseFloat`.
+/// A float: decimal, or `inf`, `infinity`, `nan` in any case and signed;
+/// `_` ignored.
 pub fn try_parse_float(s: &str) -> Result<f64, String> {
     let t: String = s.chars().filter(|c| *c != '_').collect();
     let l = t.to_ascii_lowercase();
@@ -127,14 +131,14 @@ pub fn parse_float(s: &str) -> f64 {
     }
 }
 
-/// strutils `toHex(x, len)`: the low `len` hex digits of x, upper case.
+/// The low `len` hex digits of x, upper case.
 pub fn to_hex(x: u64, len: usize) -> String {
     let s = format!("{:016X}", x);
     if len <= 16 { s[16 - len..].to_string() } else { format!("{:0>w$}", s, w = len) }
 }
 
-/// Nim `nimIdentNormalize`: the first character as is, the rest lower case
-/// without `_` (what `parseEnum` compares).
+/// The first character as is, the rest lower case without `_`: two names
+/// match when these match.
 pub fn ident_normalize(s: &str) -> String {
     let mut r = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -147,7 +151,8 @@ pub fn ident_normalize(s: &str) -> String {
     r
 }
 
-/// `parseEnum[Input](s)` (raises ValueError when no member matches).
+/// The Input named `s`, compared under `ident_normalize`; no match is fatal
+/// (ValueError).
 pub fn parse_input(s: &str) -> Input {
     let names = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "SELECT", "START", "L", "R"];
     let n = ident_normalize(s);
@@ -159,7 +164,8 @@ pub fn parse_input(s: &str) -> Input {
     unhandled(&format!("Invalid enum value: {}", s), "ValueError")
 }
 
-/// `formatFloat(x, ffDecimal, prec)` / strformat `{x:.Nf}` (C's `%.Nf`).
+/// `x` with `prec` decimals (C's `%.Nf`); `nan`, `inf`, `-inf` when not
+/// finite.
 pub fn fmt_dec(x: f64, prec: usize) -> String {
     if x.is_nan() {
         return "nan".to_string();
@@ -170,7 +176,7 @@ pub fn fmt_dec(x: f64, prec: usize) -> String {
     format!("{:.*}", prec, x)
 }
 
-/// os `extractFilename`.
+/// The part after the last `/` ("" for a path ending in `/`).
 pub fn extract_filename(path: &str) -> String {
     if path.is_empty() || path.ends_with('/') {
         return String::new();
@@ -181,8 +187,8 @@ pub fn extract_filename(path: &str) -> String {
     }
 }
 
-/// os `splitFile`: (dir, name, ext); ext keeps its dot, a leading dot is
-/// part of the name.
+/// (dir, name, ext) of a path; ext keeps its dot, a leading dot is part of
+/// the name.
 pub fn split_file(path: &str) -> (String, String, String) {
     let (dir, file) = match path.rfind('/') {
         Some(k) => (path[..k].to_string(), &path[k + 1..]),
@@ -206,7 +212,7 @@ pub fn split_file(path: &str) -> (String, String, String) {
     }
 }
 
-/// os `/` (joinPath) for the plain cases the tools use.
+/// `a/b` with one `/` between, for the plain cases the tools use.
 pub fn join_path(a: &str, b: &str) -> String {
     if a.is_empty() {
         return b.to_string();
@@ -219,18 +225,18 @@ pub fn join_path(a: &str, b: &str) -> String {
     format!("{}/{}", a2, b2)
 }
 
-/// os `getEnv(key)` ("" when unset).
+/// An env var ("" when unset).
 pub fn get_env(key: &str) -> String {
     std::env::var(key).unwrap_or_default()
 }
 
-/// The command line as `commandLineParams()`.
+/// The arguments after the program name.
 pub fn command_line_params() -> Vec<String> {
     std::env::args().skip(1).collect()
 }
 
 /// A BGR555 frame widened to 8-bit RGB as every PPM writer here does
-/// (`(c shl 3) or (c shr 2)` per channel).
+/// (`(c << 3) | (c >> 2)` per channel).
 pub fn bgr555_rgb(pixel: u16, out: &mut Vec<u8>) {
     let r5 = pixel & 0x1F;
     let g5 = (pixel >> 5) & 0x1F;
@@ -240,14 +246,14 @@ pub fn bgr555_rgb(pixel: u16, out: &mut Vec<u8>) {
     out.push(((b5 << 3) | (b5 >> 2)) as u8);
 }
 
-/// An `open(path, fmWrite)` that fails as Nim's does (IOError, uncaught).
+/// Writes `data` to `path`; failure is fatal (IOError "cannot open: path").
 pub fn write_file(path: &str, data: &[u8]) {
     if std::fs::write(path, data).is_err() {
         unhandled(&format!("cannot open: {}", path), "IOError");
     }
 }
 
-/// `readFile`, failing as Nim's does.
+/// Reads `path`; failure is fatal (IOError "cannot open: path").
 pub fn read_file(path: &str) -> Vec<u8> {
     match std::fs::read(path) {
         Ok(d) => d,
@@ -298,8 +304,8 @@ fn date_zone_offset(unix: i64) -> Option<i64> {
     }
 }
 
-/// std/times' `local_zone_offset` for the cores' RTCs.
-// PORT: safe Rust cannot call localtime; ask date(1), once per quarter hour
+/// The host's zone offset at `unix` (seconds east of UTC), for the cores' RTCs.
+// Safe Rust cannot call localtime; ask date(1), once per quarter hour
 // of unix time (zone changes fall on quarter hours). 0 (UTC) if it fails.
 pub fn host_local_zone_offset(unix: i64) -> i64 {
     let key = unix.div_euclid(900);
@@ -311,7 +317,7 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
     v
 }
 
-/// Gives this thread's cores the host's local time zone, as Nim's read it.
+/// Gives this thread's cores the host's local time zone.
 pub fn install_local_zone_offset() {
     dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
 }

@@ -1,6 +1,6 @@
-//! dingbat_driver's -d:biosdrvtrace commands (apulog, swilog, pcwatch,
-//! rundigest). PORT: the core's hooks are fn pointers, so the closures'
-//! captured variables are thread_locals here.
+//! dingbat_driver's biosdrvtrace commands (apulog, swilog, pcwatch,
+//! rundigest). The core's hooks are fn pointers, so their captured
+//! variables are thread_locals.
 
 use dingbat_core::gba::*;
 use dingbat_tools::nimstd::*;
@@ -10,8 +10,7 @@ use std::io::Write;
 
 thread_local! {
     static FRAME: Cell<isize> = const { Cell::new(0) };
-    // PORT: unbuffered (a Nim File is flushed at exit; a Rust thread_local
-    // is not dropped at exit), one write per line
+    // unbuffered (a thread_local is not dropped at exit), one write per line
     static APULOG: RefCell<Option<File>> = const { RefCell::new(None) };
     static SWILOG: RefCell<Option<File>> = const { RefCell::new(None) };
     static WILD_COUNT: Cell<isize> = const { Cell::new(0) };
@@ -132,7 +131,7 @@ impl Trace {
     /// rundigest N: per frame FBHASH:COUNT:PCHASH:TIMEHASH
     pub fn rundigest(&self, emu: &mut Gba, arg: &str, frame: &mut isize) -> Result<Vec<String>, String> {
         BD_PC_HOOK.with(|c| c.set(Some(digest_pc)));
-        // parsed after the hook goes in: a bad count leaves it in, as Nim's does
+        // parsed after the hook goes in: a bad count leaves it in
         let n = try_parse_int(arg)? as isize;
         let mut outs: Vec<String> = Vec::new();
         for _ in 1..=n {

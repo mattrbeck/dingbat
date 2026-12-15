@@ -1,4 +1,5 @@
-//! Prints what tools/rsparity/gbatrace.nim prints, from the Rust GBA core.
+//! GBA trace: one `F` line per frame (framebuffer and state hashes, state
+//! length, PC) and one `I` line per instruction during `--insn=<frame>`.
 
 use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::fnv1a;

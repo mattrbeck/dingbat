@@ -1,9 +1,9 @@
-//! Port of tools/gbfuzz/dingbat_gb_fps.nim: frames per emulated second of
-//! the GB/GBC core, counted against the 4194304 Hz panel dot clock.
+//! Frames per emulated second of the GB/GBC core, counted against the
+//! 4194304 Hz panel dot clock.
 //!
 //! Usage: dingbat_gb_fps <rom> <bootromdir|none> <frames> [skip] [script] [window]
 //!
-//! Build (Nim's -d:gb_dot_counter): cargo build --profile testrel
+//! Build: cargo build --profile testrel
 //!   --target-dir target/dotcounter -p dingbat-tools --bin dingbat_gb_fps
 //!   --features gb_dot_counter
 #![forbid(unsafe_code)]

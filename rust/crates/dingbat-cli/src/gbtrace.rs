@@ -1,6 +1,6 @@
-//! Prints what tools/rsparity/gbtrace.nim prints, from the Rust GB core: one
-//! line per frame (framebuffer hash, state hash), and one line per
-//! instruction during `--insn=<frame>`. Diff the two outputs.
+//! GB trace: one line per frame (framebuffer hash, state hash), and one line
+//! per instruction during `--insn=<frame>`. Two runs' outputs diff line by
+//! line.
 
 use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::fnv1a;
@@ -93,7 +93,7 @@ pub fn run(args: &[String]) -> i32 {
                 std::fs::write(path, gb.state_payload()).unwrap();
             }
         }
-        // Transplant: continue from a payload the Nim core dumped entering
+        // Transplant: continue from a payload a run dumped (--dump) entering
         // this frame, so one frame can be checked on its own.
         if let Some((lf, path)) = &load {
             if *lf == f {

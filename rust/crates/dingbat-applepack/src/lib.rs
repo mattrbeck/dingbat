@@ -1,7 +1,7 @@
 //! The rewind ring's codec on macOS and iOS: LZ4 from Apple's Compression
-//! framework, as `src/dingbat/common/fastpack.nim` uses there. The core
-//! forbids `unsafe`, so a host installs it (`install`) at start-up; without
-//! it, and on every other platform, fastpack stays on zlib.
+//! framework. The core forbids `unsafe`, so a host installs it (`install`)
+//! at start-up; without it, and on every other platform, fastpack stays on
+//! zlib.
 
 /// Hands the codec to the core. A no-op off Apple platforms.
 pub fn install() {

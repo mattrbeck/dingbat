@@ -30,7 +30,7 @@ const PING_INTERVAL: Duration = Duration::from_secs(30);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// Once a connection is closed, its last frames have this long to go out.
 const LINGER: Duration = Duration::from_secs(10);
-/// Read sizes: small while the request head arrives, as server.nim reads it.
+/// Read sizes: small while the request head arrives.
 const HEAD_READ: usize = 1024;
 const READ: usize = 4096;
 

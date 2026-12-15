@@ -1,23 +1,20 @@
-//! Port of `src/dingbat_wasm.nim`: the web app's GB/GBC/GBA core, the
-//! logic behind every export. Safe Rust only; `lib.rs` is the C boundary
-//! (raw pointers in, slices here).
+//! The web app's GB/GBC/GBA core, the logic behind every export. Safe Rust
+//! only; `lib.rs` is the C boundary (raw pointers in, slices here).
 //!
-//! PORT: the Nim module's `var`s are the fields of `Em` (one thread-local,
-//! `with_em`). Two exceptions: `frameCount` is an exported C symbol
-//! (`lib.rs`), and `cameraFrame` is its own thread-local because the camera
-//! cart reads it from inside a frame, while `Em` is borrowed.
+//! The module's state is the fields of `Em` (one thread-local, `with_em`).
+//! Two exceptions: `frameCount` is an exported C symbol (`lib.rs`), and the
+//! camera frame is its own thread-local because the camera cart reads it
+//! from inside a frame, while `Em` is borrowed.
 //!
-//! PORT: ownership. The Nim aliases `stateGba` with `stateNet.gba` and holds
-//! the printer by a ref the GB core's driver also holds. Here `state_gba` is
-//! always the machine; a NetCore keeps a stand-in in `nc.gba` and gets the
-//! machine only for the length of each call into it (`net_call`). The
-//! printer lives in the solo GB core's driver (`PrinterSlot::InCore`) and is
-//! moved out (`Detached`) when that core is dropped while the Nim still
-//! holds it.
+//! Ownership. `state_gba` is always the machine; a NetCore keeps a stand-in
+//! in `nc.gba` and gets the machine only for the length of each call into it
+//! (`net_call`). The printer lives in the solo GB core's driver
+//! (`PrinterSlot::InCore`) and is moved out (`Detached`) when that core is
+//! dropped while the printer is kept.
 //!
-//! PORT: an exception the Nim leaves uncaught in an export (a failed file
-//! read, a corrupt rewind delta, a rollback checkpoint that will not load) is
-//! an `Err` here; the export then returns its failure value.
+//! A failure inside an export (a failed file read, a corrupt rewind delta, a
+//! rollback checkpoint that will not load) is an `Err`; the export then
+//! returns its failure value.
 #![forbid(unsafe_code)]
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]
 
@@ -55,14 +52,14 @@ pub enum EmuKind {
 }
 pub use EmuKind::*;
 
-/// PORT: where Nim's `statePrinter` ref points (see the top).
+/// Where the printer is (see the top).
 #[derive(Default)]
 pub enum PrinterSlot {
     #[default]
     None,
     /// The solo GB core's serial driver holds it.
     InCore,
-    /// Its core is gone; the Nim's ref still holds it.
+    /// Its core is gone; the printer is kept.
     Detached(GbPrinter),
 }
 
@@ -149,7 +146,7 @@ pub struct Em {
     pub link_shades: [[u32; 4]; 2],
     pub rb_epoch: i64,
     pub rb_dump_image: Vec<u8>,
-    // PORT: the C strings handed to JS, NUL-terminated (Nim strings are).
+    // the C strings handed to JS, NUL-terminated
     pub cheat_err_buf: Vec<u8>,
     pub net_debug_str: Vec<u8>,
     pub state_error_c: Vec<u8>,
@@ -235,7 +232,7 @@ impl Em {
 
 thread_local! {
     static EM: RefCell<Em> = RefCell::new(Em::new());
-    // PORT: Nim's `cameraFrame`, apart from `Em` (see the top).
+    // the camera frame, apart from `Em` (see the top)
     static CAMERA_FRAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -243,7 +240,7 @@ pub fn with_em<R>(f: impl FnOnce(&mut Em) -> R) -> R {
     EM.with_borrow_mut(f)
 }
 
-/// `inc frameCount` (the exported C int lives in lib.rs).
+/// `frameCount += 1` (the exported C int lives in lib.rs).
 #[inline]
 fn inc_frame_count() {
     crate::frameCount.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
@@ -255,7 +252,7 @@ fn reset_frame_count() {
     crate::frameCount.store(0, core::sync::atomic::Ordering::Relaxed);
 }
 
-/// A NUL-terminated copy of `s` for JS (Nim's `cstring(s)`).
+/// A NUL-terminated copy of `s` for JS.
 fn c_string(buf: &mut Vec<u8>, s: &str) -> *const c_void {
     buf.clear();
     buf.extend_from_slice(s.as_bytes());
@@ -263,8 +260,8 @@ fn c_string(buf: &mut Vec<u8>, s: &str) -> *const c_void {
     buf.as_ptr() as *const c_void
 }
 
-/// os.splitFile(path).ext.toLowerAscii(): the dot kept, a leading dot part of
-/// the name.
+/// The extension of the path's file name, lower case: the dot kept, a
+/// leading dot part of the name.
 fn split_file_ext_lower(path: &str) -> String {
     let file = match path.rfind('/') {
         Some(k) => &path[k + 1..],
@@ -288,7 +285,7 @@ fn file_exists(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
 
-/// PORT: the machine travels into the NetCore for the call (see the top).
+/// The machine travels into the NetCore for the call (see the top).
 fn net_call<R>(em: &mut Em, f: impl FnOnce(&mut NetCore) -> R) -> R {
     let nc = em.state_net.as_mut().expect("stateNet is nil");
     let g = em.state_gba.as_mut().expect("stateGba is nil under a NetCore");
@@ -298,7 +295,7 @@ fn net_call<R>(em: &mut Em, f: impl FnOnce(&mut NetCore) -> R) -> R {
     r
 }
 
-/// Nim `stateGb = nil`, keeping a printer the Nim still holds (see the top).
+/// Drops the GB core; a printer in it is kept, `Detached` (see the top).
 fn drop_state_gb(em: &mut Em) {
     if let Some(mut g) = em.state_gb.take() {
         if let PrinterSlot::InCore = em.state_printer {
@@ -309,7 +306,7 @@ fn drop_state_gb(em: &mut Em) {
     }
 }
 
-/// Nim's `statePrinter` (nil -> None).
+/// The printer, wherever it is.
 fn state_printer(em: &mut Em) -> Option<&mut GbPrinter> {
     match &mut em.state_printer {
         PrinterSlot::None => None,
@@ -327,7 +324,8 @@ fn state_printer(em: &mut Em) -> Option<&mut GbPrinter> {
 //  - GB/GBC: Pokefan531's "GBC-Color" model (libretro): gamma 2.2, luminance
 //    0.94, channel-mix matrix, re-gamma.
 
-/// Nim's `min`/`max` on floats (`if a <= b: a else: b`).
+/// Float min and max by plain comparison (`if a <= b { a } else { b }`),
+/// not f64::min's NaN handling.
 #[inline]
 fn fmin(a: f64, b: f64) -> f64 {
     if a <= b { a } else { b }
@@ -410,7 +408,6 @@ pub fn wasm_set_gba_run_bios(em: &mut Em, on: i32) {
     em.opt_gba_run_bios = on != 0;
 }
 
-/// Nim default: `force_hle = false`.
 fn make_gba(em: &mut Em, rom_path: &str, force_hle: bool) -> std::io::Result<Box<Gba>> {
     let have_bios = file_exists("bios.bin") && !force_hle;
     let bios = if have_bios { "bios.bin" } else { "" };
@@ -421,7 +418,7 @@ fn make_gba(em: &mut Em, rom_path: &str, force_hle: bool) -> std::io::Result<Box
     Ok(result)
 }
 
-// LCD response (common/lcd_response.nim): a per-pixel model of how the panel
+// LCD response (common/lcd_response.rs): a per-pixel model of how the panel
 // settles. Presentation-only, safe to change mid-frame.
 
 pub fn sync_lcd_panel(em: &mut Em) {
@@ -481,7 +478,7 @@ pub fn wasm_hle_audio_active(em: &mut Em) -> i32 {
 
 // --- WebGL2 present path ---
 
-/// PORT: Nim's `fb: ptr UncheckedArray[uint16]` names one of these.
+/// Which picture the present path reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FbSrc {
     GbaFb,
@@ -748,7 +745,7 @@ pub fn wasm_state_data(em: &mut Em) -> *const c_void {
     if em.state_image.len() > 0 { em.state_image.as_ptr() as *const c_void } else { core::ptr::null() }
 }
 
-/// PORT: `data` is None for a nil pointer or len <= 0.
+/// `data` is None for a nil pointer or len <= 0.
 pub fn wasm_pack_state(em: &mut Em, data: Option<&[u8]>) -> i32 {
     let Some(image) = data else { return 0 };
     em.state_image = pack_state(image);
@@ -821,7 +818,6 @@ pub fn wasm_set_pitch_correct_ff(em: &mut Em, on: i32) {
 
 fn apply_channel_mutes(em: &mut Em) {
     let chan_mutes = em.chan_mutes;
-    // Nim `template mask(apu, n)`.
     let mask = |channel_mask: &mut [bool]| {
         for i in 0..channel_mask.len() {
             channel_mask[i] = (chan_mutes & (1i32 << i)) == 0;
@@ -890,7 +886,7 @@ pub fn wasm_state_error_kind(_em: &mut Em) -> i32 {
     last_state_reject_kind() as i32
 }
 
-/// PORT: `data` is None for a nil pointer or len <= 0.
+/// `data` is None for a nil pointer or len <= 0.
 pub fn wasm_load_state(em: &mut Em, data: Option<&[u8]>, keep_rewind: i32) -> i32 {
     set_last_state_error("");
     let Some(image) = data else { return 0 };
@@ -1437,11 +1433,11 @@ pub fn set_input(em: &mut Em, input_id: i32, pressed: i32) {
     }
 }
 
-// Rewind history (common/rewind.nim): pushed every REWIND_INTERVAL frames
+// Rewind history (common/rewind.rs): pushed every REWIND_INTERVAL frames
 // from loop_tick, popped by JS while the rewind button is held, cleared when
 // a new core is created.
 
-/// Nim `new_rewind(cap)` with the other two at their defaults.
+/// `new_rewind(cap)` with the interval and key spacing at their defaults.
 fn new_rewind_cap(cap: isize) -> Rewind {
     new_rewind(cap, REWIND_INTERVAL, REWIND_KEY_EVERY)
 }
@@ -1458,7 +1454,7 @@ pub fn set_rewind_enabled(em: &mut Em, on: i32) {
         em.rewind_history = None;
     } else if em.rewind_history.is_none() && em.state_kind != ekNone && em.state_net.is_none() {
         // Solo only: rewinding one side of a link desyncs the pair. Linked
-        // modes either clear stateKind or hold stateNet.
+        // modes either clear state_kind or hold state_net.
         em.rewind_history = Some(new_rewind_cap(em.rewind_cap_bytes));
     }
 }
@@ -1500,7 +1496,7 @@ pub fn loop_tick(em: &mut Em) {
             if em.rewind_history.is_some() {
                 push_rewind_gba(em);
             }
-            // gamePtr is refreshed every frame (even static ones) so the uploader
+            // game_ptr is refreshed every frame (even static ones) so the uploader
             // always has a valid pointer and the LCD response keeps decaying.
             prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
         }
@@ -1751,7 +1747,6 @@ pub fn wasm_rewind_scrub_state_size(em: &mut Em, sample: i32) -> i32 {
 fn cart_save_bytes(em: &mut Em) -> Vec<u8> {
     match em.state_kind {
         ekGBA => match em.state_gba.as_ref() {
-            // PORT: Nim also tests `storage != nil`; it is a field here.
             Some(g) => g.storage.memory.clone(),
             None => Vec::new(),
         },
@@ -1896,7 +1891,7 @@ fn gb_link_init(em: &mut Em, rom1_path: &str, rom2_path: &str) -> std::io::Resul
     Ok(1)
 }
 
-/// Nim `stateNet = nil` (the machine stays in `state_gba`).
+/// Drops the NetCore (the machine stays in `state_gba`).
 fn drop_net(em: &mut Em) {
     em.state_net = None;
 }
@@ -2001,14 +1996,12 @@ pub fn link_input(em: &mut Em, player: i32, input_id: i32, pressed: i32) {
 // --- Input-rollback online play ---
 // Both cores run locally; only per-frame input bitmasks cross the network.
 //
-// PORT: wrap_rollback_audio / wrap_gb_rollback_audio replace the local
-// core's scheduler dispatch so its samples are dropped (AUDIO_SUPPRESSED)
-// while the session replays. The Rust scheduler holds no closure to wrap.
-// A session replays only inside feed_remote (a tick's own reconcile never
-// finds a misprediction: a frame simulated on a prediction is confirmed
-// only when its input is fed), and every core stepped there is replaying;
-// the remote core is silent and appends nothing. So rollback_feed holds
-// AUDIO_SUPPRESSED over feed_remote: the same samples are dropped.
+// Replayed frames go unheard. A session replays only inside feed_remote (a
+// tick's own reconcile never finds a misprediction: a frame simulated on a
+// prediction is confirmed only when its input is fed), and every core
+// stepped there is replaying; the remote core is silent and appends nothing.
+// So rollback_feed holds AUDIO_SUPPRESSED over feed_remote, which drops the
+// replay's samples.
 
 fn rollback_render(em: &mut Em) {
     let Some(rb) = em.state_rollback.as_ref() else { return };
@@ -2040,7 +2033,6 @@ fn gb_rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, epoch: i64) -
         core.post_init();
         cores.push(core);
     }
-    // PORT: wrap_gb_rollback_audio(cores[rbLocal]): see above.
     em.state_gb_rollback = Some(gb::new_gb_rollback_session(gb::new_gb_link(cores), em.rb_local, 12, 120));
     apply_audio_silent(em);
     for p in 0..=1 {
@@ -2130,7 +2122,6 @@ pub fn rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, local_player
         core.enable_deterministic_rtc(epoch as i64);
         cores.push(core);
     }
-    // PORT: wrap_rollback_audio(cores[rbLocal]): see above.
     em.state_rollback = Some(gba::new_rollback_session(gba::new_link(cores), em.rb_local, 12, 120));
     apply_audio_silent(em);
     for p in 0..=1 {
@@ -2168,7 +2159,7 @@ pub fn rollback_feed(em: &mut Em, frame: i32, bits: i32) {
         return;
     }
     if let Some(rb) = em.state_gb_rollback.as_mut() {
-        // PORT: the replay's samples are dropped (see above).
+        // the replay's samples are dropped (see above)
         AUDIO_SUPPRESSED.set(true);
         let _ = rb.feed_remote(frame as isize, bits as u16);
         AUDIO_SUPPRESSED.set(false);
@@ -2207,7 +2198,7 @@ pub fn rollback_confirmed(em: &mut Em) -> i32 {
     }
 }
 
-/// PORT: `data` is None for a nil pointer or len <= 0.
+/// `data` is None for a nil pointer or len <= 0.
 pub fn rollback_load_state(em: &mut Em, player: i32, data: Option<&[u8]>) -> i32 {
     let Some(image) = data else { return 0 };
     if player < 0 || player > 1 {
@@ -2254,7 +2245,7 @@ pub fn rollback_dump_packed(em: &mut Em, player: i32) -> i32 {
     em.rb_dump_image.len() as i32
 }
 
-/// PORT: `outp` is None for a nil pointer.
+/// `outp` is None for a nil pointer.
 pub fn rollback_sync_poll(em: &mut Em, outp: Option<&mut [u32; 3]>) -> i32 {
     let q: Option<&mut Vec<(isize, u64)>> = if let Some(rb) = em.state_gb_rollback.as_mut() {
         Some(&mut rb.sync_out)
@@ -2282,7 +2273,7 @@ pub fn rollback_set_sync_every(em: &mut Em, frames: i32) {
     }
 }
 
-/// PORT: `outp` is None for a nil pointer (Nim writes through it anyway).
+/// `outp` is None for a nil pointer.
 pub fn rollback_fingerprint_live(em: &mut Em, outp: Option<&mut [u32; 2]>) -> i32 {
     let h: u64;
     if let Some(rb) = em.state_gb_rollback.as_mut() {
@@ -2300,7 +2291,7 @@ pub fn rollback_fingerprint_live(em: &mut Em, outp: Option<&mut [u32; 2]>) -> i3
 }
 
 pub fn rollback_bios_identity(em: &mut Em, outp: Option<&mut [u32; 2]>) {
-    // PORT: an unreadable bios.bin (Nim raises) reads as none.
+    // an unreadable bios.bin reads as none
     let id = bios_identity("bios.bin", em.opt_gba_bios_mode as isize).unwrap_or(BiosIdentity { mode: 0, hash: 0 });
     if let Some(outp) = outp {
         outp[0] = id.mode as u32;
@@ -2370,9 +2361,9 @@ pub fn load_cheats(em: &mut Em, text: &str) -> *const c_void {
     c_string(&mut em.cheat_err_buf, &buf)
 }
 
-/// A ROM too big for the heap: std's read reports the failed allocation
-/// where Nim's allocator quits, so the core stops here as Nim's does (the
-/// page shows its fault card) instead of running with no machine.
+/// A ROM too big for the heap: std's read reports the failed allocation,
+/// and the core stops here (the page shows its fault card) instead of
+/// running with no machine.
 fn out_of_memory_stops(e: &std::io::Error) {
     if e.kind() == std::io::ErrorKind::OutOfMemory {
         eprintln!("out of memory");
@@ -2400,7 +2391,7 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
         em.state_kind = ekGB;
         em.cur_rom_crc_valid = false; // the cached CRC belongs to a GBA cart
         let bootrom = if file_exists("bootrom.bin") { "bootrom.bin" } else { "" };
-        // PORT: a ROM that cannot be read (Nim raises) leaves no core.
+        // a ROM that cannot be read leaves no core
         let mut g = match gb::new_gb(bootrom, &path, false, bootrom.len() > 0, false, false) {
             Ok(g) => g,
             Err(e) => {
@@ -2460,8 +2451,8 @@ pub fn netlink_set_speculative(em: &mut Em, on: i32) {
     em.spec_enabled = on != 0;
 }
 
-/// Nim `new_net_core(stateGba, ...)`: the machine stays in `state_gba` (see
-/// the top) and the NetCore keeps a stand-in.
+/// A NetCore for the GBA core: the machine stays in `state_gba` (see the
+/// top) and the NetCore keeps a stand-in.
 fn make_net_core(em: &mut Em, is_host: i32, allow_crc_mismatch: i32) {
     let gba_box = em.state_gba.take().unwrap();
     let nc = gba::new_net_core(
@@ -2527,9 +2518,8 @@ pub fn netlink_exit(em: &mut Em) {
     }
     net_call(em, |nc| nc.send_bye(LINK_BYE_SHUTDOWN));
     net_collect(em);
-    // PORT: Nim drops stateNet, then swaps the driver; the RemoteSioDriver's
-    // detach still reaches the NetCore through its ref. Here the NetCore is
-    // on board for the swap, then dropped.
+    // the NetCore is on board for the driver swap (the RemoteSioDriver's
+    // detach reaches it), then dropped
     if em.state_gba.is_some() {
         net_call(em, |nc| nc.run_net_core(|g| g.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null })));
     }
@@ -2540,7 +2530,7 @@ pub fn netlink_exit(em: &mut Em) {
     em.rewind_history = if em.rewind_enabled { Some(new_rewind_cap(em.rewind_cap_bytes)) } else { None };
 }
 
-/// PORT: `data` is None for a nil pointer or len <= 0.
+/// `data` is None for a nil pointer or len <= 0.
 pub fn netlink_feed(em: &mut Em, data: Option<&[u8]>) -> i32 {
     if em.state_net.is_none() {
         return 0;
@@ -2558,7 +2548,7 @@ pub fn netlink_feed(em: &mut Em, data: Option<&[u8]>) -> i32 {
     }
 }
 
-/// PORT: `buf` is None for a nil pointer or cap <= 0.
+/// `buf` is None for a nil pointer or cap <= 0.
 pub fn netlink_drain(em: &mut Em, buf: Option<&mut [u8]>) -> i32 {
     net_collect(em);
     let Some(buf) = buf else { return 0 };

@@ -1,9 +1,9 @@
 //! The web app's GB/GBC/GBA core (`web/em.js` + `em.wasm`): the C exports
-//! of `src/dingbat_wasm.nim`, same names and C signatures, built for
-//! wasm32-unknown-emscripten and linked by emcc (`rust/web-em/build.sh`).
+//! the page calls, built for wasm32-unknown-emscripten and linked by emcc
+//! (`rust/web-em/build.sh`).
 //!
 //! This file is the boundary only: raw pointers from JS become slices here
-//! and every export hands its work to the safe port in `dingbat_wasm.rs`.
+//! and every export hands its work to the safe code in `dingbat_wasm.rs`.
 //! `#[unsafe(no_mangle)]` on each export: the name is the C symbol emcc's
 //! EXPORTED_FUNCTIONS list asks for, and none clashes with libc's.
 #![allow(non_snake_case, non_upper_case_globals, clippy::missing_safety_doc)]
@@ -15,8 +15,8 @@ use core::sync::atomic::AtomicI32;
 use dingbat_wasm as w;
 use dingbat_wasm::with_em;
 
-/// Nim `var frameCount {.exportc.}: cint`: an exported C int (AtomicI32 has
-/// i32's layout; the core is single-threaded).
+/// An exported C int (AtomicI32 has i32's layout; the core is
+/// single-threaded).
 #[unsafe(no_mangle)]
 pub static frameCount: AtomicI32 = AtomicI32::new(0);
 
@@ -32,7 +32,7 @@ fn bytes_in<'a>(data: *const c_void, len: c_int) -> Option<&'a [u8]> {
     Some(unsafe { core::slice::from_raw_parts(data as *const u8, len as usize) })
 }
 
-/// A C string from JS as text (Nim's `$cstring`); invalid UTF-8 is replaced.
+/// A C string from JS as text; invalid UTF-8 is replaced.
 fn str_in(s: *const c_char) -> String {
     if s.is_null() {
         return String::new();
@@ -58,8 +58,8 @@ fn ptr_out(p: *const c_void) -> *mut c_void {
     p as *mut c_void
 }
 
-// PORT: std links two libc calls the Nim build never makes, and emscripten's
-// libc answers both with a JS import the Nim glue does not have:
+// std links two libc calls that emscripten's libc answers with a JS import
+// the glue (web/em.js) does not have:
 // `getentropy` (HashMap seeds, -> random_get) and `getcwd` (the panic
 // hook's path printing, -> __syscall_getcwd). These definitions win over
 // libc's at link time, so the module asks JS for nothing new. The core's
@@ -113,9 +113,8 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "emscripten")]
-/// Nim std/times' local offset, as rtc_calendar's `local_zone_offset`
-/// returns it: the local civil time of `unix` read back as if UTC, minus
-/// `unix` (what `-local(fromUnix(unix)).utcOffset` computes).
+/// The local zone offset as rtc_calendar's `local_zone_offset` returns it:
+/// the local civil time of `unix` read back as if UTC, minus `unix`.
 pub fn host_local_zone_offset(unix: i64) -> i64 {
     let mut tm = Tm {
         tm_sec: 0,
@@ -139,17 +138,16 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
         + tm.tm_hour as i64 * 3600
         + tm.tm_min as i64 * 60
         + tm.tm_sec as i64;
-    // Nim's offset is an `int` (32 bits on wasm).
+    // the offset is a 32-bit int here, and wraps as one
     -(((unix - adj) as i32) as i64)
 }
 
-/// Emscripten calls main once after instantiation: the Nim module's
-/// top-level statements (`build_color_luts(colorCorrect)`).
+/// Emscripten calls main once after instantiation: the module's setup
+/// (`module_init`).
 #[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
-    // PORT: the core asks its host for the local time zone (Nim asks
-    // std/times, which on emscripten is this same localtime call).
+    // The core asks its host for the local time zone.
     dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
     with_em(|em| w::module_init(em));
     0

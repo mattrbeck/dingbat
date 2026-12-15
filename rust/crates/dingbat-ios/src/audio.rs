@@ -1,20 +1,17 @@
-//! Port of `src/dingbat_ios_audio.c`: the ring the CoreAudio render thread
-//! drains. The cores reach it through `common/audio_out.rs`, where this
+//! The ring the CoreAudio render thread drains. The cores reach it through `common/audio_out.rs`, where this
 //! module installs itself as the sink (`IOS_SINK`); the shell's
 //! AVAudioSourceNode render block calls `dingbat_audio_read`.
 //!
-//! PORT: the C file's statics are one `Ring` behind one `Mutex` (the C guards
-//! the ring with a pthread mutex and leaves the mode, the capture buffer and
-//! the stall count to the main thread; here they sit under the same lock).
-//! The ring stays a fixed 256 KiB array, so the render thread's read
-//! allocates nothing, as in C.
+//! All of its state is one `Ring` behind one `Mutex`, the mode, the capture
+//! buffer and the stall count included. The ring is a fixed 256 KiB array,
+//! so the render thread's read allocates nothing.
 
 #![forbid(unsafe_code)]
 
 use dingbat_core::common::audio_out::{AudioSink, SampleFormat};
 use std::sync::{Mutex, MutexGuard};
 
-/* audio_out.nim's SampleFormat */
+/* audio_out's SampleFormat */
 const FMT_S16: i32 = 0;
 const FMT_F32: i32 = 1;
 
@@ -44,7 +41,7 @@ struct Ring {
      * only (a clip's replay, which is not heard), 2 nowhere (its silent
      * pre-roll), 3 both (Record, which captures what is heard). */
     mode: i32,
-    cap: Vec<f32>,       /* PORT: g_cap + g_cap_alloc */
+    cap: Vec<f32>,       /* captured samples */
     cap_frames: usize,   /* frames held */
     target: i32,         /* ~33 ms; slow motion asks for more (DRC_TARGET) */
     free: i32,           /* fast-forward: no rate control, play what is there */
@@ -139,7 +136,7 @@ impl Ring {
         self.size -= bytes;
     }
 
-    /// PORT: `capture(data, len)`, the bytes given as the samples they are.
+    /// Appends `data` to the capture buffer as f32 frames.
     fn capture(&mut self, data: Samples) {
         let bpf = if self.format == FMT_F32 { 8 } else { 4 };
         let n = data.byte_len() / bpf;
@@ -186,7 +183,7 @@ impl Ring {
     }
 }
 
-/// What `dingbat_audio_put` is handed: the bytes the C takes (the export),
+/// What `dingbat_audio_put` is handed: the bytes of the C export,
 /// or the cores' typed samples (the sink).
 #[derive(Clone, Copy)]
 pub enum Samples<'a> {
@@ -203,7 +200,7 @@ impl Samples<'_> {
             Samples::F32(s) => s.len() * 4,
         }
     }
-    /// Bytes [off, off + n) of the samples, as the C reads `data` (native order).
+    /// Bytes [off, off + n) of the samples, in native order.
     fn bytes(&self, off: usize, n: usize, out: &mut [u8]) {
         if let Samples::Bytes(s) = self {
             out[..n].copy_from_slice(&s[off..off + n]);
@@ -220,7 +217,7 @@ impl Samples<'_> {
     }
 }
 
-/* ---- The audio_out.nim calls the cores make ---- */
+/* ---- The audio_out calls the cores make ---- */
 
 pub fn dingbat_audio_open(format: i32, freq: i32, play: i32) {
     let mut g = lock();
@@ -260,8 +257,8 @@ pub fn dingbat_audio_put(data: Samples) {
             off += bpf;
         }
     } else {
-        // PORT: the C queues the caller's bytes in place; here they are
-        // gathered first (at most RING_CAP / 2, on the emulator thread).
+        // the caller's bytes, gathered first (at most RING_CAP / 2, on the
+        // emulator thread)
         let mut buf = vec![0u8; len];
         data.bytes(0, len, &mut buf);
         g.queue_locked(&buf);
@@ -485,7 +482,7 @@ pub fn dingbat_audio_capture_clear() {
     lock().cap_frames = 0;
 }
 
-/// audio_out.nim's iOS branch: the cores' five calls, onto the ring.
+/// The audio_out sink on iOS: the cores' five calls, onto the ring.
 pub struct IosRing;
 
 pub static IOS_SINK: IosRing = IosRing;

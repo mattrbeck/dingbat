@@ -1,5 +1,4 @@
-//! Port of tools/gbprobe/dingbat_shot.nim: gbprobe's dingbat leg. One ROM,
-//! one model, N frames from power-on (skip-boot), one P6 PPM out.
+//! gbprobe's dingbat leg. One ROM, one model, N frames from power-on (skip-boot), one P6 PPM out.
 //!
 //!   dingbat_shot <rom> <model> <frames> <out.ppm> [buttons]
 #![forbid(unsafe_code)]

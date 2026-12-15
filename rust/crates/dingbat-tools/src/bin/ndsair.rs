@@ -1,6 +1,6 @@
-//! Port of tools/ndsair.nim: headless runner for several DS in one process
-//! on one radio (nds/air.rs): each machine its own ROM, inputs and save, all
-//! stepped in lockstep so their wifi hardware hears each other.
+//! Headless runner for several DS in one process on one radio (nds/air.rs):
+//! each machine its own ROM, inputs and save, all stepped in lockstep so
+//! their wifi hardware hears each other.
 //!
 //!   cargo build --profile testrel -p dingbat-tools --bin ndsair
 //!   ndsair --frames 600 --out /tmp/air.png [--bios DIR] [--shots 100,200]
@@ -13,7 +13,6 @@
 //! MAC with its last byte xor i (CRC fixed up), so the consoles differ.
 //! Writes <out>_m<i>.png per machine (and <out>_m<i>_<F>.png per shot), and
 //! prints each console's wifi frame counts.
-//! PORT: the -d:wifilog register trace is dropped with wifi.rs's.
 
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
@@ -23,8 +22,8 @@ use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
 use dingbat_core::nds::air::{firmware_with_mac, new_air_link};
 use dingbat_core::nds::*;
 
-// PORT: `import ndsrun` for write_png and screens_rgba: ndsrun.rs is another
-// binary, so the five procs they need are copied here from tools/ndsrun.nim.
+// write_png and screens_rgba as ndsrun.rs has them: that is another binary,
+// so the five functions they need are copied here.
 
 fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
@@ -111,13 +110,13 @@ struct Machine {
     holds: Vec<Hold>,
 }
 
-/// Nim `quit(msg)`: the message on stderr, exit code 1.
+/// The message on stderr, exit code 1.
 fn quit(msg: &str) -> ! {
     eprintln!("{}", msg);
     std::process::exit(1);
 }
 
-/// PORT: Nim's `parseInt` raises ValueError (an unhandled exception, exit 1).
+/// A decimal integer; a bad one is fatal (ValueError line, exit 1).
 fn parse_int(s: &str) -> isize {
     match s.parse::<isize>() {
         Ok(v) => v,
@@ -171,7 +170,7 @@ fn readbytes(p: &str) -> Vec<u8> {
     std::fs::read(p).unwrap_or_default()
 }
 
-/// Nim's `/` (joinPath) for `bios / "x.bin"`.
+/// `a/b`, for a file under the BIOS directory.
 fn join(a: &str, b: &str) -> String {
     if a.is_empty() {
         b.to_string()
@@ -182,7 +181,8 @@ fn join(a: &str, b: &str) -> String {
     }
 }
 
-/// Nim's `searchExtPos` (std/private/ospaths2).
+/// The index of the extension's `.` in `path`, or -1 when the file name has
+/// none or only dots precede it (`.bashrc`).
 fn search_ext_pos(path: &str) -> isize {
     let p = path.as_bytes();
     let mut result: isize = -1;
@@ -208,7 +208,7 @@ fn search_ext_pos(path: &str) -> isize {
     result
 }
 
-/// Nim's `changeFileExt(path, "")`.
+/// `path` without its extension.
 fn strip_ext(path: &str) -> String {
     let e = search_ext_pos(path);
     if e < 0 { path.to_string() } else { path[..e as usize].to_string() }
@@ -221,7 +221,7 @@ fn extract_filename(path: &str) -> String {
     }
 }
 
-/// PORT: std/parseopt's `getopt` with `longNoVal = @["help"]`, for the forms
+/// The command line as options (`--help` takes no value), for the forms
 /// this tool documents (`--key val`, `--key=val`, `--key:val`); a short
 /// option yields its first letter as key, a bare word an argument.
 fn getopt(args: &[String]) -> Vec<(bool, String, String)> {
@@ -328,7 +328,7 @@ fn main() {
         }
         machines.push(n);
     }
-    // PORT: the link owns the machines; machines[i] -> link.machines[i]
+    // the link owns the machines: link.machines[i]
     let mut link = new_air_link(machines);
     let base = strip_ext(&outp);
     for f in 0..frames {

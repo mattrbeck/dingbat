@@ -1,38 +1,34 @@
-//! Port of `src/dingbat_ios.nim`: everything behind the C API, in safe Rust.
+//! Everything behind the C API, in safe Rust.
 //! `exports.rs` is the C boundary: each `dingbat_*` symbol there reads its
 //! C arguments and calls the function of the same name here.
 //!
-//! PORT: the Nim module's `var`s are the fields of one `State`, kept in a
+//! The API's globals are the fields of one `State`, kept in a
 //! `thread_local!` (`with_state`): the API is single-threaded by contract
-//! (the shell's main thread). Every proc takes `st: &mut State` first. The
-//! audio ring the render thread drains is `audio.rs`, outside it.
+//! (the shell's main thread). Every function takes `st: &mut State` first.
+//! The audio ring the render thread drains is `audio.rs`, outside it.
 //!
-//! PORT: Nim's `stateGba`/`stateGb` alias a session's core while a link or
-//! rollback session runs (`stateGba = rbGba.link.cores[rbLocal]`). Here the
-//! session owns its cores and `Cores::gba()` / `gb()` give the live one:
-//! the session's local core (rollback), player 1's (local link), else the
-//! solo core. `statePrinter` is the printer inside the live GB core's serial
-//! driver (`Cores::printer()`): the solo core always has one, a session's
-//! core never does, exactly when Nim's ref is non-nil.
+//! A link or rollback session owns its cores, and `Cores::gba()` / `gb()`
+//! give the live one: the session's local core (rollback), player 1's (local
+//! link), else the solo core. The printer is the one inside the live GB
+//! core's serial driver (`Cores::printer()`): the solo core always has one,
+//! a session's core never does.
 //!
-//! PORT: faults. Nim catches any exception a core raises (a Defect too) and
-//! faults the core. Here a core's error (a `StateError`) is a `Fault`, and a
-//! panic is caught where Nim's `except Exception` is (`caught`); every
-//! export runs under `exported`, so a panic anywhere else faults the core
-//! too instead of unwinding into C. That takes a library built with
+//! Faults. Anything a core raises faults the core: a core's error (a
+//! `StateError`) is a `Fault`, and a panic in a core is caught (`caught`);
+//! every export runs under `exported`, so a panic anywhere else faults the
+//! core too instead of unwinding into C. That takes a library built with
 //! `panic = "unwind"`, as the iOS ones are (rust/tools/build-ios-core.sh);
 //! built `abort`, as the workspace profiles are, a panic still aborts, and
 //! the injected fault (`fault_inject_frame`) returns a `Fault` instead of
 //! panicking.
 //!
-//! PORT: not in the Nim. Battery saves go to a writer thread (writer.rs,
+//! Battery saves go to a writer thread (writer.rs,
 //! installed by `dingbat_init`), so a frame never waits for a phone's fsync:
 //! everything that reads or replaces a save file first waits for it and
 //! writes its own saves in place (`settled`), and a queued write that failed
 //! makes its save dirty again (`note_writes`). `dingbat_state_open` /
 //! `_seal` split `dingbat_state_size` so the hash and the deflate run off
-//! the display tick. (An unmerged Nim branch, ios-stalls-2, did the same in
-//! C.)
+//! the display tick.
 
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, clippy::all)]
@@ -82,7 +78,7 @@ pub enum EmuKind {
 }
 pub use EmuKind::*;
 
-// Clip capture state (procs under "Retroactive clip capture").
+// Clip capture state (functions under "Retroactive clip capture").
 pub const CLIP_SNAP_INTERVAL: isize = 60; // anchor + thumbnail cadence (frames)
 pub const CLIP_MAX_FRAMES: isize = 60 * 60; // rolling history window (~60 s)
 pub const CLIP_CAP_BYTES: isize = 24 * 1024 * 1024;
@@ -96,7 +92,7 @@ pub struct ClipAnchor {
     pub th: isize,
 }
 
-/// What a core raised (Nim: the exception's name and message).
+/// What a core raised: the error's name and message.
 #[derive(Clone, Debug)]
 pub struct Fault {
     pub name: String,
@@ -117,7 +113,7 @@ impl From<StateError> for Fault {
 
 type Res<T> = Result<T, Fault>;
 
-/// The machines (Nim: stateGba, stateGb, stateNds and the sessions' cores).
+/// The machines: the solo cores and the sessions' cores.
 #[derive(Default)]
 pub struct Cores {
     pub state_gba: Option<Box<Gba>>,
@@ -139,7 +135,7 @@ pub struct Cores {
 }
 
 impl Cores {
-    /// Nim `stateGba`.
+    /// The live GBA core.
     pub fn gba(&mut self) -> Option<&mut Gba> {
         if self.rb_gba.is_some() {
             let l = self.rb_local as usize;
@@ -150,7 +146,7 @@ impl Cores {
         }
         self.state_gba.as_deref_mut()
     }
-    /// Nim `stateGb`.
+    /// The live GB core.
     pub fn gb(&mut self) -> Option<&mut Gb> {
         if self.rb_gb.is_some() {
             let l = self.rb_local as usize;
@@ -161,11 +157,11 @@ impl Cores {
         }
         self.state_gb.as_deref_mut()
     }
-    /// Nim `stateNds`.
+    /// The DS core.
     pub fn nds(&mut self) -> Option<&mut Nds> {
         self.state_nds.as_deref_mut()
     }
-    /// Nim `statePrinter`: always attached on a solo GB core.
+    /// The live GB core's printer: always attached on a solo GB core.
     pub fn printer(&mut self) -> Option<&mut GbPrinter> {
         printer_of(self.gb()?)
     }
@@ -236,13 +232,13 @@ pub struct State {
     pub opt_fast_forward: bool,
     pub rewind_enabled: bool,
     pub rewind_cap_bytes: isize,
-    /// Rings made from here on compress on a worker thread (not in the Nim).
+    /// Rings made from here on compress on a worker thread.
     pub rewind_worker: bool,
 
-    // LCD response (common/lcd_response.nim): presentation only.
+    // LCD response (common/lcd_response.rs): presentation only.
     pub lcd_on: bool,
     pub lcd_resp: LcdResponse,
-    /// Nim `gamePtr`: the picture to present (never read here, only handed out).
+    /// The picture to present (never read here, only handed out).
     pub game_ptr: *const u16,
 
     pub nds_composite: Vec<u16>,
@@ -251,8 +247,8 @@ pub struct State {
     pub nds_gpu_skip: bool,     // ...and the skip of the CPU's 3D where the machine reads none
     pub nds_gpu_handback: bool, // ...and the handback of frames the CPU draws whole (at 1x)
     pub nds_hd_composite: Vec<u16>,
-    pub nds_hd_k: isize, // the scale ndsHdComposite was built at
-    /// The 3D rasteriser's threads (not in the Nim): 0 picks by scale
+    pub nds_hd_k: isize, // the scale nds_hd_composite was built at
+    /// The 3D rasteriser's threads: 0 picks by scale
     /// (`nds_raster_policy`), else that many.
     pub nds_raster_threads: isize,
     /// Performance cores (the host's count, set by the C boundary; 0 unknown).
@@ -278,19 +274,19 @@ pub struct State {
 
     // --- Core faults ---
     pub core_fault: String,                 // "" while the core is sound, else what stopped it
-    pub core_fault_frame: isize,            // canonical frame (clipFrameIndex) it stopped on; -1 on the DS
+    pub core_fault_frame: isize,            // canonical frame (clip_frame_index) it stopped on; -1 on the DS
     pub core_fault_count: isize,            // faults since this game was loaded (a reset keeps it)
     pub core_fault_same: bool,              // this fault came on the frame the last one did
     pub last_fault_frame: isize,            // -1 once frame numbers stop being comparable
-    pub rewind_frames: Vec<(isize, isize)>, // (rewind snapshot id, clipFrameIndex it starts)
-    /// Raise an IndexDefect inside the frame that starts at this clipFrameIndex,
-    /// as a core bug would: tests/ios_api_test.nim, and DEBUG app builds.
+    pub rewind_frames: Vec<(isize, isize)>, // (rewind snapshot id, clip_frame_index it starts)
+    /// Raise an IndexDefect inside the frame that starts at this clip_frame_index,
+    /// as a core bug would: dingbat-tests' ios_api_test, and DEBUG app builds.
     pub fault_inject_frame: isize,
 
     // Session replay (a fault's bug report).
     pub seg_max_runs: isize,       // the cap in force (tests lower it)
     pub seg_payload: Vec<u8>,      // the start; "" = power-on
-    pub seg_frame: isize,          // clipFrameIndex it starts
+    pub seg_frame: isize,          // clip_frame_index it starts
     pub seg_runs: Vec<(u16, u32)>, // (buttons or SEG_AHEAD, frames)
     pub seg_ok: bool,              // false: too long, the DS, a link session
     pub ahead_frame: bool,         // the frame being noted runs with run-ahead
@@ -321,7 +317,7 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        // The cores' audio_out calls go to the ring (audio_out.nim's iOS branch).
+        // The cores' audio_out calls go to the ring (audio::IOS_SINK).
         audio_set_sink(&audio::IOS_SINK);
         State {
             state_kind: ekNone,
@@ -456,13 +452,13 @@ fn core_shared(st: &State) -> bool {
     rb_active(st) || lk_active(st)
 }
 
-// --- Nim os/strutils helpers ---
+// --- Path helpers ---
 
 fn file_exists(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
 
-/// Nim `splitFile(path).ext`: the last component's extension, dot included.
+/// The last component's extension, dot included.
 fn split_ext(path: &str) -> &str {
     let name_start = path.rfind('/').map_or(0, |i| i + 1);
     let name = &path[name_start..];
@@ -476,14 +472,14 @@ fn ext_lower(path: &str) -> String {
     split_ext(path).to_ascii_lowercase()
 }
 
-/// Nim `changeFileExt(path, ext)`.
+/// `path` with its extension replaced by `ext`.
 fn change_file_ext(path: &str, ext: &str) -> String {
     let e = split_ext(path);
     format!("{}.{}", &path[..path.len() - e.len()], ext)
 }
 
 // LCD color correction as BGR555 -> RGBA8888 tables, one per panel (the same
-// models as dingbat_wasm.nim's build_color_luts and the Metal shader):
+// models as dingbat-em's build_color_luts and the Metal shader):
 //  - GBA: linearize with gamma 4.0, mix channels, re-gamma with 2.2.
 //  - GB/GBC: Pokefan531's "GBC-Color": gamma 2.2, luminance 0.94, matrix.
 // Only the low-rate consumers (thumbnails, ambient glow) read these; the
@@ -544,8 +540,7 @@ pub fn dingbat_init(st: &mut State) {
     st.init_once = true;
     install_panic_hook();
     set_save_writer(writer::put);
-    // PORT: NimMain() (Nim module init) has no counterpart; the sink is
-    // installed when the state is made.
+    // the audio sink is installed when the state is made
     let cc = st.color_correct;
     build_color_luts(st, cc);
 }
@@ -601,7 +596,7 @@ fn sync_lcd_panel(st: &mut State) {
     st.lcd_resp.set_panel(panel, gamma);
 }
 
-/// Which picture prepare_game_frame is handed (Nim passes the pointer).
+/// Which picture prepare_game_frame is handed.
 #[derive(Clone, Copy)]
 enum FbSrc {
     Live,
@@ -636,7 +631,7 @@ fn live_fb_of<'a>(kind: EmuKind, cores: &'a mut Cores, nds_composite: &'a [u16])
     }
 }
 
-/// Nim `live_fb()`: the core's own picture (nil when there is none).
+/// The core's own picture (None when there is none).
 pub fn live_fb(st: &mut State) -> Option<&[u16]> {
     let State { state_kind, cores, nds_composite, .. } = &mut *st;
     live_fb_of(*state_kind, cores, nds_composite)
@@ -746,12 +741,12 @@ fn apply_audio(st: &mut State) {
 }
 
 // --- Nintendo DS ---
-// DS-only API (as the web's dingbat_nds_wasm.nim, docs/nds/web.md): optional
+// DS-only API (as the web's dingbat-em-nds, docs/nds/web.md): optional
 // BIOS/firmware dumps, the battery file beside the ROM, the firmware flash
 // kept per device, the lid, sound into the GB/GBA audio ring.
 
 fn read_bytes(path: &str) -> Vec<u8> {
-    // A file's bytes straight into a seq; empty for "" or a missing file.
+    // A file's bytes; empty for "" or a missing file.
     if path.is_empty() || !file_exists(path) {
         return Vec::new();
     }
@@ -1205,7 +1200,7 @@ fn note_fault(st: &mut State, e: Fault) {
     let _ = caught(|| flush_current_save(st));
 }
 
-/// Nim `guard_core`: `body` runs a core; what it raises faults the core.
+/// `body` runs a core; what it raises faults the core.
 fn guard_core(st: &mut State, body: impl FnOnce(&mut State) -> Res<()>) {
     if let Err(e) = caught(|| body(st)).and_then(|r| r) {
         note_fault(st, e);
@@ -1238,7 +1233,7 @@ fn install_panic_hook() {
     });
 }
 
-/// `f`, or the Fault its panic makes (Nim's `except Exception`). Under
+/// `f`, or the Fault its panic makes. Under
 /// `panic = "abort"` the panic never comes back.
 fn caught<R>(f: impl FnOnce() -> R) -> Res<R> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|p| {
@@ -1317,7 +1312,7 @@ fn load_rom_impl(st: &mut State, path: &str, bios: &str) -> i32 {
     dingbat_link_exit(st);
     flush_current_save(st);
     let ext = ext_lower(path);
-    // (statePrinter = nil: it goes with the GB core below.)
+    // (the printer goes with the GB core below)
     // One core at a time: the DS's ROM alone can be 128 MB, so the old core
     // goes before the new game is read.
     st.cores.state_nds = None;
@@ -1536,7 +1531,7 @@ fn push_rewind(st: &mut State) {
     }
     // Which frame each snapshot starts, so going back to a clip anchor can cut
     // the ring at the same moment (dingbat_fault_go_back). After the step, so
-    // clipFrameIndex already names the frame the snapshot starts.
+    // clip_frame_index already names the frame the snapshot starts.
     if matches!(kind, ekGB | ekGBA) {
         let rw = st.rewind_history.as_deref().unwrap();
         let id = rw.newest_id();
@@ -1582,7 +1577,7 @@ fn step_canonical(st: &mut State) -> Res<()> {
             }
         }
         ekNDS => {
-            // (a snapshot's frame drawn whole under the GPU's skip: rewinding.nim)
+            // (a snapshot's frame drawn whole under the GPU's skip: nds/rewinding.rs)
             let State { rewind_history, cores, .. } = &mut *st;
             nds::rewinding::nds_rewind_frame(rewind_history.as_deref_mut(), cores.nds_());
             cores.nds_().run_frame();
@@ -1863,7 +1858,7 @@ pub fn dingbat_nds_set_gpu_handback(st: &mut State, on: i32) {
     }
 }
 
-/// Nim `ndsGpuReady`: the running DS core, when its export is on.
+/// The running DS core, when its export is on.
 fn nds_gpu_ready(st: &mut State) -> Option<&mut Nds> {
     if st.state_kind != ekNDS {
         return None;
@@ -1904,7 +1899,7 @@ pub fn dingbat_nds_gpu_late_count(st: &mut State) -> i32 {
     }
 }
 
-/// Nim `ndsLateOk(i)`.
+/// The running DS core, when its export is on and late entry `i` is not empty.
 fn nds_late_ok(st: &mut State, i: i32) -> Option<&mut Nds> {
     let n = nds_gpu_ready(st)?;
     if i >= 0 && (i as usize) < n.gpu3d.gpu_late.len() && !n.gpu3d.gpu_late[i as usize].is_empty() {
@@ -2124,7 +2119,7 @@ pub fn dingbat_sgb_backdrop(st: &mut State) -> i32 {
     }
 }
 
-// --- Ambient-glow sampler (dingbat_wasm.nim's wasm_glow_sample) ---
+// --- Ambient-glow sampler (dingbat-em's wasm_glow_sample) ---
 
 /// Straight 5->8 bit: border art and the backdrop are SNES output and the
 /// shader does not correct them either.
@@ -2180,8 +2175,8 @@ pub fn dingbat_glow_sample(
     let out_h = if border { gb::SGB_BORDER_H as isize } else { game_h };
     let off_x = if border { (gb::SGB_BORDER_W as isize - GB_W) / 2 } else { 0 };
     let off_y = if border { (gb::SGB_BORDER_H as isize - GB_H) / 2 } else { 0 };
-    // PORT: Nim reads the border through its pointer while it reads the
-    // framebuffer; here it is copied first (both belong to the GB core).
+    // the border is copied first: it and the framebuffer both belong to the
+    // GB core
     let bp: Vec<u16> = if border { st.cores.gb_().sgb_border_ptr().to_vec() } else { Vec::new() };
     let backdrop = if border { st.cores.gb_().sgb_backdrop() } else { 0u16 };
     let State { state_kind, cores, nds_composite, glow_buffer, color_lut_gba, color_lut_gbc, .. } = &mut *st;
@@ -2420,7 +2415,7 @@ const CAM_SRC_W: isize = 128;
 const CAM_SRC_H: isize = 120;
 
 thread_local! {
-    /// Nim `cameraFrame`. PORT: apart from State, since the sensor callback
+    /// The camera's latest frame. Apart from State, since the sensor callback
     /// reads it while a frame runs.
     pub static CAMERA_FRAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
@@ -2631,7 +2626,7 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
     let mut ok = false;
     // A state file is someone else's bytes: a check failing deep in the apply
     // leaves the core half-loaded, so it faults like a frame would.
-    // PORT: the Rust loaders report a refusal as false and raise nothing.
+    // The loaders report a refusal as false and raise nothing.
     guard_core(st, |st| {
         ok = match st.state_kind {
             ekGBA => st.cores.gba_().load_state_bytes(image),
@@ -2745,8 +2740,7 @@ pub fn dingbat_rewind_pop(st: &mut State) -> i32 {
     if st.state_kind == ekNone || st.rewind_history.is_none() {
         return 0;
     }
-    // PORT: a ring that cannot rebuild a snapshot (Nim raises out of the
-    // export) gives 0.
+    // a ring that cannot rebuild a snapshot gives 0
     let Ok(snap) = st.rewind_history.as_deref_mut().unwrap().pop() else { return 0 };
     if snap.is_empty() {
         return 0;
@@ -2818,7 +2812,7 @@ pub fn dingbat_rewind_scrub_seconds_ago(st: &mut State, sample: i32) -> i32 {
 
 fn cart_save_bytes(st: &mut State) -> Vec<u8> {
     match st.state_kind {
-        // PORT: a built GBA core always has its storage (Nim: `storage != nil`).
+        // a built GBA core always has its storage
         ekGBA => st.cores.gba().map_or(Vec::new(), |g| g.storage.memory.clone()),
         ekGB => match st.cores.gb() {
             Some(g) if g.cartridge.has_battery => g.cartridge.ram.clone(),
@@ -2966,7 +2960,7 @@ pub fn dingbat_load_cheats(st: &mut State, text: &str) -> String {
     cheat_err_buf.clone()
 }
 
-// --- Retroactive clip capture ("Clip that!", dingbat_wasm.nim's clip_*) ---
+// --- Retroactive clip capture ("Clip that!", dingbat-em's clip_*) ---
 // A ring of state anchors (one per second) plus a per-frame input log; replay
 // from the anchor at or before the start rebuilds the frames the player saw.
 
@@ -3275,7 +3269,7 @@ pub fn dingbat_clip_abort(st: &mut State) {
 // only; the DS keeps no clip ring.
 
 fn snapshot_frame(st: &State, id: isize) -> isize {
-    // The clipFrameIndex rewind snapshot `id` starts, -1 when not recorded.
+    // The clip_frame_index rewind snapshot `id` starts, -1 when not recorded.
     for i in (0..st.rewind_frames.len()).rev() {
         if st.rewind_frames[i].0 == id {
             return st.rewind_frames[i].1;
@@ -3565,16 +3559,14 @@ pub fn dingbat_fault_report_checks(st: &mut State) -> String {
     st.fault_checks.clone()
 }
 
-// --- Online link: input rollback (dingbat_wasm.nim's rollback_*) ---
+// --- Online link: input rollback (dingbat-em's rollback_*) ---
 // The shell runs dingbat_rollback_tick once per frame with this player's
 // buttons, sends the returned frame and buttons to the friend, and feeds the
 // friend's with dingbat_rollback_feed. Core 0 is the host's game, core 1 the
 // guest's.
 //
-// PORT: rb_mute_replays (a wrap of the local core's scheduler.dispatch that
-// lets go of the audio queue for each APU sample of a re-simulated frame):
-// Rust's scheduler holds no closure; the session's `mute_replays` sets the
-// core's `replay_mute` around its replay, which does the same.
+// Re-simulated frames go unheard: the session's `mute_replays` sets the
+// core's `replay_mute` around its replay.
 
 fn rb_become_live(st: &mut State) {
     // The session's local core is the one the picture and audio exports serve.
@@ -3585,7 +3577,7 @@ fn rb_become_live(st: &mut State) {
         st.state_kind = ekGB;
         st.cores.state_gba = None;
     }
-    // (statePrinter = nil: the cable is the link's.)
+    // (no printer: the cable is the link's.)
     st.rewind_history = None;
     st.rom_path = st.rb_rom_paths[st.cores.rb_local as usize].clone();
     clip_reset(st);
@@ -3915,8 +3907,7 @@ pub fn dingbat_rollback_sync_poll(st: &mut State) -> Option<[u32; 3]> {
 
 /// This build's GBA BIOS for the HELLO (linksync.bios_identity): mode, hash.
 pub fn dingbat_rollback_bios_identity(st: &mut State) -> [u32; 2] {
-    // PORT: an unreadable image (Nim's readFile raises out of the export) is
-    // no BIOS.
+    // an unreadable image is no BIOS
     let id = bios_identity(&st.bios_path, st.opt_gba_bios_mode as isize).unwrap_or_default();
     [id.mode as u32, id.hash]
 }
@@ -3931,7 +3922,7 @@ pub fn dingbat_core_id(_st: &mut State) -> [u32; 2] {
     [(CORE_ID >> 32) as u32, (CORE_ID & 0xFFFFFFFFu64) as u32]
 }
 
-// --- 2P local link (dingbat_wasm.nim's link_*) ---
+// --- 2P local link (dingbat-em's link_*) ---
 
 /// Player 1 on `rom0` (the game's own file), player 2 on `rom1`. The solo
 /// core is flushed and dropped. 1, or 0 with no game loaded.

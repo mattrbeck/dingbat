@@ -1,9 +1,7 @@
-//! Port of tools/gbfuzz/dingbat_gb_nav.nim: headless GB/GBC runner for
-//! cross-emulator screenshot comparison (the C runners' CLI, plus states).
+//! Headless GB/GBC runner for cross-emulator screenshot comparison (the C
+//! runners' CLI, plus states).
 //!
 //! Usage: dingbat_gb_nav <rom.gb> <bootromdir|none> <outprefix> <script> <shots> [--state]
-//!
-//! PORT: the -d:gbfuzz_trace instruction log (GBFUZZ_TRACE) is dropped.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -106,8 +104,6 @@ fn main() {
         println!("boot_frames {}", n);
         std::process::exit(0);
     }
-
-    // PORT: dropped when defined(gbfuzz_trace)
 
     let mut max_frame: isize = 0;
     for &s in &shots {

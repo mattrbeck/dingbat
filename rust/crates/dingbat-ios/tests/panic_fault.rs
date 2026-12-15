@@ -1,5 +1,5 @@
 //! A panic in the iOS library faults the core instead of killing the app
-//! (api.rs, "PORT: faults"). Built by `cargo test`, which unwinds whatever
+//! (api.rs, "Faults."). Built by `cargo test`, which unwinds whatever
 //! the profile says, as the iOS libraries do (rust/tools/build-ios-core.sh):
 //!
 //!   cargo test -p dingbat-ios --test panic_fault
