@@ -12,6 +12,15 @@
 //! cache only remembers what `texel_uv` returns for texture memory that has
 //! not changed since (`Vram.tex_gen` moves with every remap and every write
 //! a texture or palette page can see), so each worker can keep its own.
+//!
+//! GBATEK "DS 3D Display Control", "Texture Formats/Coordinates/Blending",
+//! "Toon, Edge, Fog, Alpha-Blending, Anti-Aliasing", "Rear-Plane". Pixel
+//! format (also the 3D line's): bits 0-5 red, 8-13 green, 16-21 blue (6-bit),
+//! 24-28 alpha (0..31, 0 transparent). Z-buffer depth is linear in screen
+//! space, W-buffer depth interpolates as the other attributes (Assumed).
+//! Edge, chain, anti-aliasing and edge-marking rules with the probes that pin
+//! them: docs/nds/3d-edges.md; the line budget: docs/nds/3d-timing.md
+//! "Limits". The picture does not depend on the budget.
 
 use crate::nds::geometry::{MAX_POLYS, floor_div};
 use crate::nds::*;
@@ -24,6 +33,8 @@ pub const ROLE_LEFT: u8 = 8;
 pub const ROLE_RIGHT: u8 = 16;
 pub const ROLE_TOP: u8 = 32;
 pub const ROLE_BOTTOM: u8 = 64;
+// Line budget (GBATEK "DS 3D Overview"): 355 dots x 6 cycles a display line;
+// a 48-line cache filled from line 214, 49 lines before line 0.
 pub const LINE_BUS_CYCLES: i64 = 2130;
 pub const CACHE_LINES: usize = 48;
 pub const RENDER_LEAD: usize = 49;
@@ -305,6 +316,8 @@ pub fn texel_uv(r: &View, tex: u32, pltt: u32, u: usize, v: usize) -> u32 {
             rgb6(pal16(r, pbase + (b & 7) as usize * 2)) | ((b >> 3) << 24)
         }
         7 => {
+            // A transparent texel keeps its colour: wire-frames show it
+            // (3d_lines, docs/dev/oracles.md).
             let c = tex16(r, base + i * 2);
             rgb6(c) | (if (c & 0x8000) == 0 { 0u32 } else { 31u32 << 24 })
         }
@@ -317,7 +330,9 @@ pub const TC_POOL: usize = 1 << 20;
 pub const TC_MAX_TEX: usize = 1 << 18;
 
 /// The texel buffer for this texture: its first index in `tc_pool` (None: too
-/// large to cache).
+/// large to cache). A texel depends only on TEXIMAGE_PARAM, PLTT_BASE (paletted
+/// formats), (u, v) and the slot banks, which no CPU address reaches, so
+/// `tex_gen` covers them (docs/nds/perf.md "3D frame reuse").
 pub fn tex_cached(r: &mut TcRef, vram: &Vram, tex: u32, pltt: u32) -> Option<usize> {
     if *r.tgen != vram.tex_gen {
         *r.tgen = vram.tex_gen;
@@ -413,6 +428,9 @@ pub fn clear<const S: usize>(r: &View, b: &mut Band, disp3dcnt: u32) {
 // ---------------------------------------------------------------------------
 // Rasterisation
 
+// Edge x on row y is x0 << 18 + slope * (y - y0), minus 1 when x decreases,
+// slope = dx * floor(2^18 / dy) or exactly +-1.0 at 45 degrees (3d_probe_tri*,
+// docs/nds/3d-edges.md "Edge rules").
 pub const XSHIFT: i64 = 18;
 pub const XHALF: i64 = 1i64 << (XSHIFT - 1);
 
@@ -460,6 +478,10 @@ impl Chain {
     }
 }
 
+/// The turn of the first three vertices, the determinant of their clip-space
+/// (x, y, w): positive anticlockwise. Clip space is Assumed: polyrastertest's
+/// second-vertex tests turn on vertices that land on one screen line, so it is
+/// not the screen position. Only the sign is used.
 pub fn facing(verts: &[Vertex], first: usize, n: usize) -> f64 {
     if n < 3 {
         return 0.0;
@@ -490,6 +512,10 @@ impl Edge {
         }
         let xa = self.edge_x(y);
         if self.xmaj {
+            // The run's far end steps the slope without its low 9 bits: a dot
+            // whose centre x(y + 1) passes by less than (slope mod 512) / 2^18
+            // is left out (hardware line captures, 4 x 49601 exact;
+            // 3d_probe_hwline).
             let st = self.slope.abs() & !511i64;
             let xb = if self.dec { xa - st } else { xa + st };
             Run {
@@ -506,11 +532,18 @@ impl Edge {
     }
 }
 
+// Interpolation (3d_probe_lerp / _persp / _persp_tex): colours carry 9 bits.
+// Equal w: floor(a + (b - a) * n / d). Else a perspective factor
+// f = floor(n * w0 * 2^P / (n * w0 + (d - n) * w1)), P = 9 along edges and 8
+// across spans, as a + ((b - a) * f >> P).
 #[inline]
 pub fn lin(a: i64, b: i64, n: i64, d: i64) -> i64 {
     a + floor_div((b - a) * n, d)
 }
 
+/// The divisor is 0 only where both w are 0 (the eye point); the factor is
+/// then 0, as on arm64, so every host agrees and wasm does not trap. Hardware
+/// unknown (Assumed).
 #[inline(always)]
 pub fn pfac(n: i64, d: i64, w0: i64, w1: i64, prec: i64) -> i64 {
     let num = n * w0;
@@ -570,6 +603,7 @@ pub fn blend_texel(r: &View, c: &PolyCtx, textured: bool, mode: u32, vr: i32, vg
         tb = 63;
         ta = 31;
     }
+    // GBATEK "DS 3D Texture Blending"
     match mode {
         1 => {
             if !textured || ta == 0 {
@@ -578,6 +612,8 @@ pub fn blend_texel(r: &View, c: &PolyCtx, textured: bool, mode: u32, vr: i32, vg
             if ta == 31 {
                 return pack(tr, tg, tb, av);
             }
+            // 5-bit texel alpha over 32, not GBATEK's (Rt*At + Rv*(63-At))/64
+            // (3d_blendmodes, docs/dev/oracles.md)
             pack((tr * ta + vr * (31 - ta)) >> 5, (tg * ta + vg * (31 - ta)) >> 5, (tb * ta + vb * (31 - ta)) >> 5, av)
         }
         2 => {
@@ -587,6 +623,9 @@ pub fn blend_texel(r: &View, c: &PolyCtx, textured: bool, mode: u32, vr: i32, vg
             let sb = ch(sc, 2);
             let (rr, gg, bb): (i32, i32, i32);
             if c.highlight {
+                // the texel modulated by the vertex red as a grey, plus the
+                // table colour; GBATEK modulates by the table colour
+                // (3d_highlight, docs/dev/oracles.md)
                 rr = core::cmp::min(63, (((tr + 1) * (vr + 1) - 1) >> 6) + sr);
                 gg = core::cmp::min(63, (((tg + 1) * (vr + 1) - 1) >> 6) + sg);
                 bb = core::cmp::min(63, (((tb + 1) * (vr + 1) - 1) >> 6) + sb);
@@ -715,6 +754,9 @@ pub fn plot_k<const K: u32>(
             fc = fl + (if sp.acc != 0 { 1i64 } else { 0i64 });
         }
         let dz = right.z - left.z;
+        // An 18-bit reciprocal of the span length lands just short of the
+        // exact depth: a later polygon wins the tie where its depth rises
+        // along the span (3d_probe_zinterp_x; 16..30 bits fit, 18 Assumed).
         z = left.z + ((dz * n * sp.zk) >> 18);
         if eqw {
             w = left.w;
@@ -738,6 +780,10 @@ pub fn plot_k<const K: u32>(
     let old = p.depth;
     let mut pass =
         if !simple && (c.attr & 0x4000) != 0 { (dval as i64 - old as i64).abs() <= 0x200 } else { dval < old };
+    // Edge marking without AA: where edges of two opaque same-ID polygons
+    // overlap, left beats right and top beats bottom, whatever the depth or
+    // order (polyrastertest 38-43; docs/nds/3d-edges.md "Overlapping edges
+    // with edge marking").
     if !simple && c.curse && role != 0 && p.opaque_id == c.id && p.trans_id == NO_ID {
         let was = p.flags;
         if (role == ROLE_LEFT && (was & ROLE_RIGHT) != 0) || (role == ROLE_TOP && (was & ROLE_BOTTOM) != 0) {
@@ -746,6 +792,10 @@ pub fn plot_k<const K: u32>(
             pass = false;
         }
     }
+    // Shadow volumes (GBATEK "DS 3D Shadow Polygons"; 3d_shadow): the mask
+    // (ID 0) flags dots where its back side is hidden, i.e. inside the volume;
+    // the shadow (ID > 0) draws only on flagged dots, clearing the flag, and
+    // not on its own polygon ID. A shadow with no mask draws nothing.
     if mode == 3 {
         if c.id == 0 {
             if !pass {
@@ -760,6 +810,10 @@ pub fn plot_k<const K: u32>(
         if !pass || p.opaque_id == c.id {
             return;
         }
+    // With anti-aliasing a dot keeps the top layer and the nearest one behind
+    // it, which a partly covered top mixes over at the end: a hidden dot still
+    // lands behind when nearer than that layer, opaque replacing, translucent
+    // blending, in any order (3d_aa, 3d_probe_aa2/_aa3).
     } else if !pass && (!aa || (p.aacov >= 31 && (p.flags & FLAG_EDGE) == 0) || dval >= p.below_depth) {
         return;
     }
@@ -778,6 +832,7 @@ pub fn plot_k<const K: u32>(
         tx = tex_at(vw, tc, c, at(left.s, right.s), at(left.t, right.t));
     }
     let mut px = blend_texel(vw, c, textured, mode, vr, vg, vb, tx);
+    // wire-frames draw at alpha 31 (GBATEK), even transparent texels (3d_lines)
     if !simple && c.wire {
         px |= 31u32 << 24;
     }
@@ -822,6 +877,8 @@ pub fn plot_k<const K: u32>(
             return;
         }
         *col = blend_into(*col);
+        // over a partly covered edge dot it tints the layer behind too
+        // (3d_probe_aa3: anti-aliasing still applies under translucency)
         if aa && (p.aacov < 31 || (p.flags & FLAG_EDGE) != 0) {
             p.below = blend_into(p.below);
         }
@@ -948,6 +1005,14 @@ pub fn fill<const S: usize>(
 }
 
 impl Edge {
+    /// Anti-aliasing coverage (0..31) of dot x on row y (3d_probe_aa,
+    /// 3d_probe_aa4). y-major edges: where the edge crosses the row's middle
+    /// within the dot, right edges floor(32 * covered), left ones
+    /// 31 - floor(32 * uncovered). x-major edges: a 10-bit height h at the
+    /// dot's centre from the run's exact left end, at
+    /// floor((2^28 - 1) dy / (|dx| 2^18)) per dot; left edges h, right ones
+    /// 1023 - h measured from the left run's end (`lend`) where they overlap;
+    /// coverage h >> 5.
     pub fn aa_cov(&self, y: isize, x: isize, right: bool, lend: i32) -> i32 {
         if self.vert {
             return 31;
@@ -1017,6 +1082,8 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         sy[i] = v.sy;
         ymin = core::cmp::min(ymin, v.sy);
         ymax = core::cmp::max(ymax, v.sy);
+        // 9-bit colour: the 6-bit expansion (GBATEK, COLOR) times 8 plus 7,
+        // zero staying zero
         let c9 = |c5: i32| -> i64 { if c5 == 0 { 0i64 } else { c5 as i64 * 16 + 15 } };
         va[i] = VAttr { c: [c9(v.r), c9(v.g), c9(v.b)], s: v.s as i64, t: v.t as i64, z: v.z24 as i64, w: v.w as i64 };
     }
@@ -1052,6 +1119,8 @@ pub fn draw_polygon<const S: usize, const P: bool>(
             c.tc = tex_cached(&mut r.tc, vw.vram, poly.tex, poly.pltt);
         }
     }
+    // vertices on at most two dots make a line segment, always drawn whole
+    // (GBATEK "Polygon Definitions by Vertices")
     let mut line = true;
     {
         let mut o: Option<usize> = None;
@@ -1068,8 +1137,15 @@ pub fn draw_polygon<const S: usize, const P: bool>(
             }
         }
     }
+    // GBATEK "Polygon Size": only opaque polygons without edge marking or
+    // anti-aliasing leave out their bottom/right edges
     let full = wire || line || (disp3dcnt & 0x30) != 0 || (poly.translucent && c.blend);
+    // AA covers edges of opaque polygons, lines and wire-frames too (GBATEK's
+    // "accidentally" dirty lines; 3d_aa), not translucent ones
     let aa = (disp3dcnt & 0x10) != 0 && !poly.translucent;
+    // One row: from the leftmost to the rightmost of the first vertex and its
+    // two neighbours, right end excluded (polyrastertest's horizontal lines,
+    // clipped too).
     if ymin == ymax {
         if ymin < 0 || ymin as isize >= hs || (ymin as isize) < r.y0 || ymin as isize >= r.y1 {
             return;
@@ -1106,6 +1182,9 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         );
         return;
     }
+    // Two chains walk down from the top vertex, forward and backward in vertex
+    // order; the facing picks the forward one as left when anticlockwise or
+    // collinear (docs/nds/3d-edges.md "Chains, facing and swapped rows").
     let fwd_left = facing(verts, poly.first as usize, n) >= 0.0;
     let mut top = 0usize;
     for i in 1..n {
@@ -1153,6 +1232,9 @@ pub fn draw_polygon<const S: usize, const P: bool>(
         let last_flat = flat_bottom && y == ymax as isize - 1;
         let xl = le0.edge_x(y);
         let xr = re0.edge_x(y);
+        // A swapped row (docs/nds/3d-edges.md "Chains, facing and swapped
+        // rows"): the right fill rule takes a non-x-major right edge when the
+        // left one is vertical, as the hardware checks the wrong side.
         if xl > xr || (xl == xr && le0.slope > re0.slope) {
             let pl = re0.clone();
             let pr = le0.clone();
@@ -1173,6 +1255,9 @@ pub fn draw_polygon<const S: usize, const P: bool>(
                 let el = pl.edge_end(&va, y, xs);
                 let er = pr.edge_end(&va, y, xe + 1);
                 let mut sp = el.span_step(&er);
+                // AA in a swapped row: a vertical edge gets coverage 0; the
+                // left x-major edge keeps its run's first dot's coverage
+                // (polyrastertest 56, 3d_probe_swap_aa).
                 macro_rules! edge_dot {
                     ($x:expr, $e:expr, $right:expr, $cx:expr) => {{
                         let x: i32 = $x;
@@ -1262,6 +1347,9 @@ pub fn draw_polygon<const S: usize, const P: bool>(
             }
             continue;
         }
+        // Not full size: the left run unless a bottom x-major edge, the right
+        // run only as a top x-major edge or vertical; above a flat bottom both
+        // x-major runs (3d_probe_tri, 3d_probe_tri_flat).
         let ldraw = rfull || !(left.xmaj && left.inc) || last_flat;
         let rdraw = rfull || (right.xmaj && right.inc) || right.vert || (last_flat && right.xmaj);
         if aa {
@@ -1353,6 +1441,11 @@ pub fn edge_mark<const S: usize>(r: &View, color: &mut [u32], px: &[Px], y0: isi
         let i = i as usize;
         let ci = i - base;
         let ec = rgb6(rg16(r.regs, 0x330 + (px[i].opaque_id >> 3) as usize * 2));
+        // With AA the edge colour goes on at about half strength over the
+        // layer behind the dot (GBATEK; 3d_probe_aa_edge: alpha 16,
+        // 3d_probe_aa3_edge: that layer, not the polygon's colour); over a
+        // transparent rear plane it stays the edge colour at alpha 16 for the
+        // 2D side to blend (3d_probe_aa_rear_edge).
         if aa {
             let o = px[i].below;
             let mixe = |k: u32| -> i32 { (ch(ec, k) * 17 + ch(o, k) * 15) >> 5 };
@@ -1367,7 +1460,12 @@ pub fn edge_mark<const S: usize>(r: &View, color: &mut [u32], px: &[Px], y0: isi
     }
 }
 
-/// `color` and `px`: the same rows.
+/// Opaque edge dots with partial coverage mix over the nearest opaque colour
+/// behind them whatever their neighbours' IDs, so a mesh shows no seams
+/// (3d_probe_aa / _aa_edge pin the coverage, _aa2 / _aa3 the layer). No
+/// coverage leaves the colour beneath; over a transparent rear plane the
+/// coverage becomes the dot's alpha for the 2D side to blend
+/// (3d_probe_aa_rear*). `color` and `px`: the same rows.
 pub fn anti_alias(color: &mut [u32], px: &[Px]) {
     for i in 0..color.len() {
         let cov = px[i].aacov as i32;
@@ -1437,7 +1535,8 @@ pub fn fog(r: &View, color: &mut [u32], px: &[Px], disp3dcnt: u32) {
     }
 }
 
-/// Generic over S (Nim: `Renderer` only): `render_frame_body`'s
+/// Replays the line costs against the display (docs/nds/3d-timing.md
+/// "Limits"). Generic over S (Nim: `Renderer` only): `render_frame_body`'s
 /// `when S == 1: r.budget()` cannot narrow the type in Rust.
 pub fn budget<const S: usize>(r: &mut RendererOf<S>) {
     let mut done = [0i64; H];
@@ -1702,6 +1801,8 @@ fn render_bands<const S: usize>(
     }
 }
 
+/// Draws the swapped buffer: opaque polygons first, then translucent ones,
+/// Y-sorted unless SWAP_BUFFERS bit 0 asked for manual order.
 pub fn render_frame<const S: usize>(
     r: &mut RendererOf<S>,
     vram: &Vram,
@@ -1719,6 +1820,8 @@ pub fn render_frame<const S: usize>(
     render_frame_body(r, vram, polys, verts, disp3dcnt, swap_param);
 }
 
+/// What `render_frame` leaves in line_cost, rdlines and underflow, nothing
+/// drawn (the host-GPU skip, docs/nds/gpu3d.md).
 pub fn render_costs(
     r: &mut Renderer,
     vram: &Vram,
@@ -1740,6 +1843,8 @@ pub fn render_costs(
     budget(r);
 }
 
+/// An upper bound on each line's cost: every polygon charged on every row of
+/// its vertices' y range, across their x range and a dot more each side.
 pub fn cost_bound(polys: &[Polygon], verts: &[Vertex]) -> [i32; H] {
     let mut result = [0i32; H];
     let mut d = [0i32; H + 1];
@@ -1775,6 +1880,9 @@ pub fn cost_bound(polys: &[Polygon], verts: &[Vertex]) -> [i32; H] {
     result
 }
 
+/// Whether the bound keeps the cache full (RDLINES 46) with no underflow; then
+/// the exact costs do too, as `budget` only finishes lines later as costs
+/// rise. False: run `render_costs`.
 pub fn costs_fit(r: &mut Renderer, polys: &[Polygon], verts: &[Vertex]) -> bool {
     r.line_cost = cost_bound(polys, verts);
     budget(r);
