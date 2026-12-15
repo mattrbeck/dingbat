@@ -3,6 +3,16 @@
 //! Nim's `[B]` procs take `n: &mut Nds` (`cpu.` -> `B::cpu(n).`) when
 //! they reach the bus, `<B>(cpu)` when they only test `armv5(B)`, and `cpu`
 //! alone otherwise (see arm/cpu.rs).
+//!
+//! The DS runs without Nintendo's BIOS dumps. Two halves: a synthesized image
+//! per CPU (ARM9 4 KB at 0xFFFF0000, ARM7 16 KB at 0) holding real ARM code
+//! from hle_bios.s (vectors, IRQ dispatcher, a GBATEK-shaped SWI dispatcher,
+//! and the SWIs that block or call back into the game: IntrWait,
+//! VBlankIntrWait, WaitByLoop, the ReadByCallback decompressors); and
+//! `hle_swi`, which answers every other SWI before the vector is taken. GBATEK
+//! "BIOS Functions" (NDS7/NDS9 columns) is the spec. Nothing is taken from a
+//! dump: the tables are generated from formulas, and nds_hle_bios_test runs
+//! every pure SWI against the real BIOS on the same inputs.
 
 use crate::nds::cpu::*;
 use crate::nds::divsqrt::isqrt;
@@ -32,10 +42,20 @@ pub fn hle_bios7_image() -> Vec<u8> {
 // ---------------------------------------------------------------------------
 // Tables (ARM7 SWIs 1Ah-1Ch), generated from formulas
 //
-// Nim computes these in `const` blocks with sin/pow/round, which Rust
-// cannot run at compile time. The values below are Nim's own (printed from
-// the same const blocks); `tests::tables_match_formulas` recomputes them
-// from hle_bios.nim's formulas.
+// Rust cannot run sin/pow/round at compile time, so the values are
+// literals; `tests::tables_match_formulas` recomputes them.
+//
+// GetSineTable: a quarter wave in 64 steps, sin(i * 90/64 degrees) in 1.15
+// fixed point, full scale 7FFFh, rounded (GBATEK: 0000h..7FF5h).
+// GetPitchTable: one octave in 768 steps, 2^(i/768) - 1 in 0.16 fixed point,
+// rounded (GBATEK: 0000h..FF8Ah); a note's SPU timer is its base timer scaled
+// by 1 + entry/10000h.
+// GetVolumeTable: 724 steps of 0.1 dB, -72.3 .. 0 dB, as the SPU's 7-bit
+// volume (GBATEK: 00h..7Fh) under a divider (shift 0, 1, 2 or 4) the caller
+// picks from the index: 10^((i - 723) / 200) * 128, scaled up by the largest
+// of 16, 4, 2 that keeps it below full scale, rounded, clamped to 7Fh.
+// Measured against the console BIOS, the last entry under each divider step
+// (602, 662, 722) reads 126, one below the formula.
 
 pub const SINE_TABLE: [u16; 64] = [
     0, 804, 1608, 2410, 3212, 4011, 4808, 5602, 6393, 7179, 7962, 8739, 9512, 10278, 11039, 11793, 12539, 13279, 14010,
@@ -124,9 +144,10 @@ pub const VOLUME_TABLE: [u8; 724] = [
 
 #[inline]
 pub fn bios_src_ok(src: u32, length: u32) -> bool {
-    // The ARM7 BIOS's check before a copy or decompression reads memory: it
-    // silently does nothing when the source start or end reaches into the
-    // BIOS area. The ARM9 BIOS has no such check.
+    // The ARM7 BIOS's check before a copy or decompression reads memory
+    // (GBATEK "BIOS Memory Copy": it silently does nothing when the source
+    // start or end reaches into the BIOS area); the GBA BIOS's test. The ARM9
+    // BIOS has no such check.
     if length == 0 {
         return false;
     }
@@ -144,7 +165,9 @@ impl ArmCpu {
 
     pub fn hle_div(&mut self) {
         // Div (09h): r0 / r1 -> r0 quotient, r1 remainder, r3 |quotient|. A zero
-        // denominator answers (+-1, numerator, 1).
+        // denominator answers (+-1, numerator, 1): the DS BIOS's result for
+        // numerators 0 and +-1 (as the GBA's); for larger ones it loops for ever
+        // (GBATEK), where the HLE keeps the game running.
         let numer = self.r[0] as i32 as i64;
         let denom = self.r[1] as i32 as i64;
         if denom == 0 {
@@ -212,6 +235,9 @@ impl Nds {
 
     pub fn hle_cpu_fast_set<B: ArmBus>(&mut self) {
         // CpuFastSet (0Ch): words, any count on the DS (no rounding up to 8).
+        // GBATEK's bug, the 8-word bursts covering only the first `count` bytes,
+        // shows in r3: a fill leaves the fill word, a copy the second word of
+        // the last burst, ceil((count & !7) / 32) bursts in (none: r3 untouched).
         let cpu = B::cpu(self);
         let mut src = cpu.r[0] & !3u32;
         let mut dst = cpu.r[1] & !3u32;
@@ -455,7 +481,9 @@ impl Nds {
         // SoftReset (00h): clear the BIOS RAM area, reset the stacks and r0-r12,
         // lr/spsr of SVC and IRQ, enter System mode (IRQs on, FIQs off) and
         // `bx [return address]`. The ARM9 also sets CP15 control to 0x12078 and
-        // invalidates both caches.
+        // invalidates both caches, dirty data-cache lines dropped, not written
+        // back (GBATEK "BIOS Reset Functions": "flushes caches and write buffer,
+        // and sets the CP15 control register to 12078h").
         let sp_svc: u32;
         let sp_irq: u32;
         let sp_sys: u32;
@@ -508,7 +536,11 @@ impl ArmCpu {
     pub fn hle_overhead<B: ArmBus>(&mut self, comment: u32, r2: u32) {
         // The cycles the console's BIOS spends on top of the memory accesses the
         // HLE makes (those go through the bus and are charged there); master
-        // cycles, fitted from the BIOS dumps' own code run in this core.
+        // cycles, fitted as base + per unit from the BIOS dumps' own code run in
+        // this core on 8/64/512-unit calls (ARM9 with protection unit and caches
+        // on); within 2 % from 8 to 512 units. nds-examples allocation_test
+        // (CpuSet sprites) still runs a frame ahead of the real BIOS, so IRQ
+        // entry or the guest IntrWait is cheaper too (docs/nds/compat.md).
         let units = (r2 & 0x1FFFFF) as i64;
         let fill = (r2 & (1u32 << 24)) != 0;
         let word = (r2 & (1u32 << 26)) != 0;
@@ -539,7 +571,8 @@ impl ArmCpu {
 
 impl Nds {
     /// Run SWI `comment` here (true), or leave it to the BIOS image's SWI vector
-    /// (false: the guest-code SWIs). Unknown numbers do nothing.
+    /// (false: the guest-code SWIs). Unknown numbers, which the console sends to
+    /// the debug handler, do nothing.
     pub fn hle_swi<B: ArmBus>(&mut self, comment: u32) -> bool {
         let r2 = B::cpu(self).r[2];
         B::cpu(self).hle_overhead::<B>(comment, r2);
@@ -564,7 +597,8 @@ impl Nds {
                 // IsDebugger: a retail 4 MB console; the BIOS's probe scribbles a
                 // halfword it leaves zero. On the ARM9 with the data cache over the
                 // probe (the scratch halfword or its mirror 4 MB below) it reports
-                // 8 MB.
+                // 8 MB (GBATEK "IsDebugger": "Fails on ARM9 when cache is
+                // enabled"; the real BIOS does the same under bus9.rs's cache).
                 let scratch = if B::ARMV5 { 0x027FFFF8u32 } else { 0x027FFFFAu32 };
                 B::write16(self, scratch, 0);
                 let r0 = if B::data_cached(self, scratch) || B::data_cached(self, scratch - 0x40_0000) {
@@ -644,7 +678,7 @@ impl Nds {
 mod tests {
     use super::*;
 
-    /// hle_bios.nim's const blocks, run at test time.
+    /// The table formulas above, run at test time.
     #[test]
     fn tables_match_formulas() {
         for i in 0..64usize {
