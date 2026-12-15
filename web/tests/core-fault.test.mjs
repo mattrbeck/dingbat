@@ -1,6 +1,6 @@
 // A bug while a game runs stops that game, not the page, and leaves a trace.
-// A trap in the core (a Rust panic aborts into a RuntimeError; a Nim Defect
-// quits, emscripten's ExitStatus) with a game open stops the game where it
+// A trap in the core (a Rust panic aborts into a RuntimeError; an exit()
+// throws emscripten's ExitStatus) with a game open stops the game where it
 // is - nothing more is run or stored from that core, as after a crash of
 // the whole browser - and a card offers the reload that brings a fresh core.
 // The trap and the core's last stderr lines go in the log, and over the
@@ -159,7 +159,7 @@ test("a trap with no game open is logged, with no card and nothing kept", async 
   assert.equal([...app.lsMap.keys()].some((k) => k.startsWith("dingbat_fault:")), false);
 });
 
-test("a trap from a promise counts; a Nim core's quit counts; other errors do not", async () => {
+test("a trap from a promise counts; an exit counts; other errors do not", async () => {
   const plain = await loadApp();
   loaded(plain);
   await plain.dispatchWin("error", { error: new Error("not the core") });

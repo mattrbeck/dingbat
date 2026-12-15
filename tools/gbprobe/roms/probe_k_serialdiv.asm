@@ -1,10 +1,10 @@
 ; probe_k_serialdiv -- where inside its own M-cycle is a $FF04 store compared
 ; against the serial tap?
 ;
-; serial.nim SERIAL_DIV_WRITE_LEAD_T (ships 4): "T-cycles before the end of
-; its own M-cycle at which a `$FF04` store's divider reset is compared against
-; the serial tap ... gambatte serial/start_late_div_write_* pins the M-cycle;
-; the T-cycle within it is assumed, no ROM pins it."
+; gb/serial.rs SERIAL_DIV_WRITE_LEAD_T (ships 4): "T-cycles before the end of
+; its M-cycle at which a $FF04 store's reset is compared against the tap ...
+; gambatte serial/start_late_div_write_* pins the M-cycle; the T-cycle is
+; assumed."
 ;
 ; WHAT A REAL GAME BOY CAN AND CANNOT DO. A CPU cannot place a store at a
 ; sub-M-cycle offset, so no ROM can sweep the four T-cycles directly. What it
@@ -85,8 +85,8 @@
 ; stay documented as free rather than hunted.
 ;
 ; What the page DOES settle is the phase itself, where the suites disagree:
-; serial.nim says "gambatte serial/* puts the phase at [0,3]; mooneye
-; boot_sclk_align-dmgABCmgb puts the DMG's at [4,7], where it ships".
+; gb/serial.rs says the CGB is in [0,3] (gambatte serial/*) and the DMG in
+; [4,7] (mooneye boot_sclk_align-dmgABCmgb), where it ships.
 ; m* = 22 on hardware is the mooneye range; m* = 23 is the gambatte range.
 ; And it settles it PER MACHINE: dingbat gives the DMG and the CGB the same
 ; phase, so the two photos must give the same m*.

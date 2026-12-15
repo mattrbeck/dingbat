@@ -2863,7 +2863,7 @@ def t_seqreset(a, slot, p):
     what does it leave `first_half_of_length_period` at?
 
     dingbat zeroes the sequencer STAGE on power-on but keeps its TIMING on
-    DIV (apu.nim), and sets first_half_of_length_period = div_skip, where
+    DIV (gb/apu.rs), and sets first_half_of_length_period = div_skip, where
     div_skip is SameSuite div_write_trigger_10's rule: powering the APU up
     while the DIV-APU tap bit is already set makes the first event do
     nothing.  So the length-expiry time after a power-on should be a sawtooth

@@ -5,9 +5,9 @@
 @ trigger is taken on a 2 MHz edge (one phase in 8 escapes, the stop comes
 @ 2..12 cycles later) and a frame after one it stops the channel on the
 @ first 4 MHz edge 3 cycles on. psgfirst.s's "ch1 after ch2" row, some 25
-@ cycles after a length step, behaves like the first. dingbat takes the
-@ first within PSG_SETTLE (256) cycles of either event
-@ (gba/apu/abstract_channels.nim psg_settling); this page measures where it
+@ cycles after a length step, behaves like the first. dingbat keeps the
+@ first from a master-on until a sweep calculation or a step in a halt
+@ (s0_slow: gba/apu.rs, common/psg_channels.rs); this page measures where it
 @ ends. Every cell is the FIRST ch1 trigger after a master-on (so the check
 @ is armed): NR10 = 0, f = 0x400, length off, reads as s0trig.s.
 @

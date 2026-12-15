@@ -69,7 +69,7 @@
 ; DMG's, so a six-phase window cannot hold both machines' step.)
 ;
 ; VERIFIED to discriminate: rebuilding dingbat with
-; `-d:CGB_WIN_RESTART_COUNTER=1` moves the CGB q*_on from 7 to 6 and nothing
+; `DINGBAT_CGB_WIN_RESTART_COUNTER=1` moves the CGB q*_on from 7 to 6 and nothing
 ; else, i.e. the page reads 5 instead of 6 -- so a hardware photo that reads 5
 ; is not a reading artefact.
 ;

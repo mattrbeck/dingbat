@@ -370,7 +370,7 @@ exactly:
 - **The machine.** With the export on, the whole-state and screen
   hashes every 50 frames are identical to the export off (SoulSilver
   800 frames, GS field and title 600 each). All 16 DS suites
-  (`tests/nds_*_test.nim`, `desktop_nds_test`) pass.
+  (`nds_*_test`, `desktop_nds_test`) pass.
 
 ## Cost
 

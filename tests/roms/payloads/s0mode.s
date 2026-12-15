@@ -1,7 +1,7 @@
 @ s0mode.s -- what separates the two timings channel 1's shift-0 check has
 @ off its slow one?
 @
-@ After a halt that spans a 512 Hz step (apu.nim tick_frame_sequencer), the
+@ After a halt that spans a 512 Hz step (apu.rs tick_frame_sequencer), the
 @ AGB SP answers two ways on what is, up to the trigger, one path:
 @   s0trig.s bit 14 (C2): the stop on the first 4 MHz edge 3+ cycles after
 @     the write -- reads on 1 1 2 1 per 4 phases, no survivor;

@@ -6,7 +6,7 @@
 # Intro, title, name entry (あ), the player ID screen and the game's own first save (セーブしました!), main menu.
 # [load]: each emulator boots its own save to the main menu, then the campaign.
 # Picked for its two save libraries (FLASH_V126 + SRAM_V112): the game asks for a flash ID before anything else
-# and falls back to SRAM only when no flash answers (storage_chip.nim); every emulator writes a 64 KB flash file.
+# and falls back to SRAM only when no flash answers (storage_chip.rs); every emulator writes a 64 KB flash file.
 # The player ID is drawn from a timer at name entry, so each emulator deals its own (14244 / 45936 / 62858).
 
 [new]

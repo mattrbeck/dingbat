@@ -5440,7 +5440,7 @@ probe_dmatime:
     .ltorg
 
 @ ── slot 47: IWCYCLE — IntrWait's return path and the 03007FF8 protocol ──
-@ hle_bios.nim rebuilds the BIOS IntrWait by hand, down to a hard-coded
+@ hle_bios.rs rebuilds the BIOS IntrWait by hand, down to a hard-coded
 @ 44-cycle wake path (INTRWAIT_TUNE) and a reconstructed register protocol.
 @ This page runs the same calls against the real BIOS.  It installs its own
 @ IRQ handler — the shared one never touches the BIOS flag mirror, and
@@ -5648,9 +5648,9 @@ v8_iw_handler:
     .ltorg
 
 @ ── slot 48: DMAFIFO — is a FIFO request level-conditioned or latched? ───
-@ dma.nim's run_pending drops a FIFO grant whose FIFO already holds 16 bytes
-@ ("FIFO requests are level-conditioned on the FIFO, not edge-latched ...
-@ Assumed; no ROM pins this") — a rule that came out of Densetsu no Sutafi 3
+@ FIFO_GRANT_RECHECK (apu/dma_channels.rs; dma.rs run_pending) drops a FIFO
+@ grant whose FIFO already holds 16 bytes (level-conditioned, not edge-latched;
+@ refuted by fifolog.s, off) — a rule that came out of Densetsu no Sutafi 3
 @ losing stream bytes, not out of hardware.  A FIFO destination cannot be
 @ read back and DMA1SAD is write-only, so the observable here is the bus:
 @ every row times the SAME 256-iteration ROM loop with the TM2/TM3 cascade
@@ -5845,7 +5845,7 @@ v8_cnt_handler:
     .ltorg
 
 @ ── slot 49: UNDMODE — which bank an undefined CPSR mode selects ─────────
-@ cpu.nim's mode_bank sends every pattern that is not one of the seven ARM
+@ cpu.rs's mode_bank sent every pattern that is not one of the seven ARM
 @ modes to the user bank ("Assumed; no ROM pins this"), and its comment
 @ names the game that gets there: Prince of Tennis 2004 returns with SPSR
 @ mode 1E.  Each banked r13 is loaded with a constant that names its bank,

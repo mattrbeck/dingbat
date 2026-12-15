@@ -27,13 +27,13 @@ pub struct Look {
 
 macro_rules! present_body {
     () => {
-        r#"// The four grey codes a black-and-white core writes (gb.nim DMG_COLORS), in
+        r#"// The four grey codes a black-and-white core writes (gb/gb.rs DMG_COLORS), in
 // 5-bit units, lightest first.
 float dmg_shade(int i) {
   return i == 0 ? 31.0 : i == 1 ? 21.0 : i == 2 ? 10.0 : 0.0;
 }
 
-// A black-and-white game's four greys (gb.nim DMG_COLORS) in the shade
+// A black-and-white game's four greys (gb/gb.rs DMG_COLORS) in the shade
 // palette, as web/glpresent.js fetchRGB: a pixel between two shades (the LCD
 // response settling) mixes their entries; one off the ramp keeps its colour.
 float3 srctex(CTX_IN float2 uv) {

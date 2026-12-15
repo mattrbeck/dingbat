@@ -2030,7 +2030,7 @@ pub const NotScored: &[(&str, &str)] = &[
             "`0_to_3`, `4_to_3`; 0->2, 1->0 and 1->1 do not). The scored Shootout ",
             "row `cpp/latch-rtc-test` has low->low, high->low and high->high ",
             "writes all latching in its reference, and dingbat latches on any ",
-            "write to `$6000-$7FFF` (mbc3.nim): a bit-0 rule passes DocBoy's 3 ",
+            "write to `$6000-$7FFF` (mbc3.rs): a bit-0 rule passes DocBoy's 3 ",
             "and fails that row. Provenance as known: the capture's author states ",
             "it was run on his own flashcart with a real MBC3+RTC chip; DocBoy's ",
             "maintainer runs an Everdrive X7. (build_docboy_rows, ",

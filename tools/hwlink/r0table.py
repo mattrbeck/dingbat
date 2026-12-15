@@ -117,7 +117,7 @@ TABLE = {
     # in this order: each cell starts TM0 over the count the cell before
     # stopped it at, and the three that follow a cell stopping it at 0xFFFF
     # (k20 n14 and n24, the load at n17) take that enable's own overflow and
-    # its refill (timer.nim TIMER_START_OVERFLOW)
+    # its refill (timer.rs TIMER_START_OVERFLOW)
     'fifodma': ([20 << 8 | n for n in range(10, 31)]
                 + [33 << 8 | n for n in range(20, 44)]
                 + [1 << 16 | 20 << 8 | n for n in range(10, 31)]),

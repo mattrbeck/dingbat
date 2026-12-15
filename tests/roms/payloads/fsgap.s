@@ -8,7 +8,7 @@
 @ tap rule does. This page puts g one-cycle NOPs between the two writes.
 @ While g is inside the window every run reaches the cap; past it the cell
 @ goes two-valued with the 512 Hz phase (the cap, or a death within one
-@ step). dingbat: gba/apu/abstract_channels.nim PSG_POWER_ON_WINDOW.
+@ step). dingbat: gba/apu/psg_host.rs PSG_POWER_ON_WINDOW.
 @
 @   r0 bits 0..4  g: g + 1 NOPs between the master-on and the NR21/22 store
 @ answer: TM0 at the first poll that saw ch2 off | polls << 16 (bit 16 of

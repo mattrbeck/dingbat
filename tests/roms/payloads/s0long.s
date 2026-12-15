@@ -6,7 +6,7 @@
 @ cycles it spins; s0trig.s's bit-14 cells, whose master-on came before a
 @ halt up to a frame earlier, get a fast 4 MHz timing with no survivor.
 @ dingbat ends the slow timing at the sweep unit's first clock (the 3rd
-@ 512 Hz step, 81920..114687 cycles on; gba/apu/channel1.nim). This page
+@ 512 Hz step, 81920..114687 cycles on; s0_slow, common/psg_channels.rs). This page
 @ separates time from the halt:
 @   bit 8 clear: master-on right after the park, then a spin of
 @                SPIN[m] x 4 cycles, then the trigger;

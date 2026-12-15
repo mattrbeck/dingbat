@@ -20,7 +20,7 @@
 @   P = n15        -> X n10 16, n12 18, n14 20, n16 22, n17 53, n20 56,
 @                     n24 60, n26 62, n28 94
 @ fifodma ran its cells in NOP order, so its n14 and n24 followed n13 and
-@ n23. (dingbat: timer.nim TIMER_START_OVERFLOW.) A read at TOVF+1 is not
+@ n23. (dingbat: timer.rs TIMER_START_OVERFLOW.) A read at TOVF+1 is not
 @ special: k = 33 n = 27 and every access variant at k = 20 n = 14 read what
 @ their predecessor predicts.
 @ Also: DMA0 armed on V-blank (idle, the guard below) changes nothing on the

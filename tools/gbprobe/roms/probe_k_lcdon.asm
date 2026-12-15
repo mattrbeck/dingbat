@@ -78,7 +78,7 @@
 ;                            refuses; the column difference IS the trim
 ;
 ; Verified to discriminate: rebuilding dingbat with
-; `-d:LCD_ON_LINE0_TRIM=2 -d:LCD_ON_LINE1_TRIM=-2` moves block 01 by two
+; `DINGBAT_LCD_ON_LINE0_TRIM=2 DINGBAT_LCD_ON_LINE1_TRIM=-2` moves block 01 by two
 ; columns and leaves blocks 00 and 28 where they are.
 ;
 ; The measurement turns the LCD off 96 times, always at LY = 145 (Pan Docs:

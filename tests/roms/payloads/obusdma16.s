@@ -5,8 +5,8 @@
 @ word it moved (DEADBEE3), and from Thumb in IWRAM two NOPs after it the
 @ latch is half DMA word, half fresh opcode (DEAD6019): the latch is two
 @ halves. Nothing has measured what a 16-bit burst puts in those halves.
-@ dingbat duplicates the last halfword into both (dma.nim, `half or (half
-@ shl 16)`); that is a model, not a measurement.
+@ dingbat duplicates the last halfword into both (dma.rs, `half | (half
+@ << 16)`); that is a model, not a measurement.
 @
 @ Every row: an immediate DMA3 (or DMA0), 16-bit, then ONE NOP (the open
 @ window), then `ldr` of 0x10000000. Source halfwords at h0..h3 =

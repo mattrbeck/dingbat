@@ -20,7 +20,7 @@
 # bars and the title's KONAMI logo show. Until 2026-10-16 dingbat wrapped OBJ
 # Y past 159 only, and the masks blacked out the top 26 lines from the title
 # on (7 MAJOR); now a line is inside an OBJ when (line - Y) & 0xFF < height
-# (ppu.nim obj_row) and every configuration passes, every checkpoint
+# (gba/ppu.rs obj_row) and every configuration passes, every checkpoint
 # IDENTICAL (docs/dev/playtest-bugs.md §97).
 
 [new]

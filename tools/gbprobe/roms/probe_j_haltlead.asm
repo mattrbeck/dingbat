@@ -1,9 +1,9 @@
 ; probe_j_haltlead -- does a CGB's halt wake land at the same phase on an
 ; ordinary line as it does on the LY 153 -> 0 snapback?
 ;
-; cpu.nim, cpu_halt_tick: "The LY 153 -> 0 snapback wake does not carry the
-; lead: daid ppu_scanline_bgp, whose wake is LYC = 0, is exact only without
-; it; THAT THE LEAD HOLDS ON EVERY OTHER LINE IS ASSUMED; no ROM pins it."
+; gb/cpu.rs, halt_lead_live: "No lead on the LY 153 -> 0 snapback
+; (CGB_HALT_LEAD_SKIP_LYC0: daid ppu_scanline_bgp, LYC = 0 wake); on other
+; lines the lead is assumed, no ROM pins it."
 ; The same seam again in fifo_ppu.rs (M3_PIPE_AHEAD's derivation): "the four
 ; dots belong to the snapback halt wake (LYC_SETTLE_HALT_SKIP, gb.rs).
 ; Assumed; no ROM pins the re-anchored reading."  Three constants sit on that
@@ -49,10 +49,10 @@
 ; WHAT THIS PAGE CANNOT SEE, said plainly: a lead that applies EQUALLY to both
 ; wakes. dingbat's does -- LYC_SETTLE_HALT_SKIP moves the snapback wake one
 ; M-cycle early and CGB_HALT_PPU_LEAD puts it back, so both anchors carry the
-; same four dots -- and rebuilding with `-d:CGB_HALT_PPU_LEAD=0` leaves this
+; same four dots -- and rebuilding with `DINGBAT_CGB_HALT_PPU_LEAD=0` leaves this
 ; page's answer at 8 on every model. What the page IS sensitive to is the lead
-; being ANCHOR-DEPENDENT, which is exactly the sentence in cpu.nim:
-; `-d:CGB_HALT_LEAD_SKIP_LYC0=1` (the control build the comment names) moves
+; being ANCHOR-DEPENDENT, which is exactly the sentence in gb/cpu.rs:
+; `DINGBAT_CGB_HALT_LEAD_SKIP_LYC0=1` (the control build the comment names) moves
 ; half A's q* from 1 to 5 and nothing else, i.e. the page reads 4 instead of 8.
 ; The size of a uniform lead is probe (h)'s business (a CGB-minus-DMG column
 ; difference), not this page's.

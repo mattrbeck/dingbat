@@ -176,7 +176,7 @@ SoulSilver and the sweeps: see "Regression" below.
   twice, `nitrografx`); all seven read the host clock, and rerun with
   `--rtc 2004-01-01` every shot is identical. No ROM in the set runs code
   it changed without invalidating.
-- All 14 `tests/nds_*_test.nim` suites pass, `nds_perf_test` (skipping
+- All 14 DS suites (`dingbat-tests` `nds_*_test`) pass, `nds_perf_test` (skipping
   on/off byte-identical) and `nds_hle_bios_test` (HLE vs real BIOS, 8358
   cases) included.
 

@@ -7,7 +7,7 @@
 ; inc/dec rr, ld [hl+/-],a, ld a,[hl+/-], push/call/rst/interrupt-dispatch,
 ; pop/ret -- and blargg `oam_bug` is green either way (its causes ROMs never
 ; test plain accesses). Since 2026-10-14 plain reads and writes corrupt too
-; (DocBoy's dmg/oam_bug tables; ppu.nim, "The DMG OAM corruption bug"). This
+; (DocBoy's dmg/oam_bug tables; gb/ppu.rs, "The DMG OAM corruption bug"). This
 ; page tests sixteen classes side by side.
 ;
 ; ONE BAND = ONE CLASS, sixteen bands, and each band is one frame:

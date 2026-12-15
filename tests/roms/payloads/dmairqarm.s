@@ -13,7 +13,7 @@
 @ transfer loop dispatches TM0's overflow while the burst still runs. That
 @ raise used to be pushed back by the whole burst, not counted from its
 @ end, and the stale IE & IF sample it held came out later as an interrupt
-@ with no source (dma.nim; Boktai 2 - Solar Boy Django).
+@ with no source (dma.rs; Boktai 2 - Solar Boy Django).
 @
 @ r0 bits 0..15 R, bits 16..17 variant
 @ answer: bits 0..15  TM1 at handler entry

@@ -4,7 +4,7 @@
 @ LATE: only AFTER the round has started (busy bit set), as a partner game
 @ whose serial IRQ retires late does (two different Gen-3 games at different
 @ cycle offsets). The word is still staged inside the transfer window, so a
-@ completion-time latch (link.nim complete_multi) samples the FRESH word
+@ completion-time latch (link.rs complete_multi) samples the FRESH word
 @ (0xB000|round) and the standard linktest contract passes; a start-time
 @ latch samples the STALE previous word and FAILS. Regression guard for the
 @ cross-version "communication error".

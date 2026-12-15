@@ -1,6 +1,6 @@
 // Hand-written: the DS core's module (web/nds/nds.js, built MODULARIZE'd
 // from rust/crates/dingbat-em-nds/src/lib.rs; its exports are listed in
-// src/dingbat_nds_wasm.nims). Not generated like em.d.ts: keep it in step
+// rust/web-em/nds.exports). Not generated like em.d.ts: keep it in step
 // with those two files by hand.
 
 interface NdsCoreModule {

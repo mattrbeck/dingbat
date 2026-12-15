@@ -12,7 +12,7 @@
 # Findings: entering Vision 1-1 the game writes 15 EEPROM blocks, each
 # polled to ready; dingbat's block time (GBATEK's ~108368 cycles) brings the
 # title card and the level two frames before mgba (~115000 a block) and the
-# second reference: with -d:EEPROM_SETTLE_CYCLES=115005 all three are
+# second reference: with DINGBAT_EEPROM_SETTLE_CYCLES=115005 all three are
 # pixel-identical at f3320 and f3500. The cart's own time is unmeasured
 # (r0table row eesettle4k). In the level the three drift by a frame here and
 # there and re-converge

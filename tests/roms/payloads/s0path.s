@@ -8,8 +8,8 @@
 @ NR11/NR12 and the trigger. Everything else measured is slow (s0time,
 @ s0long -- including a halt after the master-on with SOUNDCNT_L still
 @ cleared -- and s0write, which refuted the SOUNDCNT_X rewrite). dingbat's
-@ stand-in (gba/apu/abstract_channels.nim psg_halt_entry): a halt that
-@ begins with the PSG on and routed.
+@ stand-in (gba/apu.rs, the frame sequencer step): a 512 Hz step while the
+@ CPU is halted.
 @
 @ With no bits set this page is that bit-14 path, instruction for
 @ instruction up to the trigger. Each bit changes one step; a skipped write

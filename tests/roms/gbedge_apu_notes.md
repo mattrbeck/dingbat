@@ -268,7 +268,7 @@ three times in 00-02 and ~179 twice in 08-09, with 10-12 unchanged.
 ## Page 20 `SEQRESET` — the frame sequencer across an NR52 off/on (every model)
 
 Does the master power switch reset the DIV-APU sequencer? dingbat zeroes the
-sequencer **stage** on power-on but keeps its **timing** on DIV (`apu.nim`),
+sequencer **stage** on power-on but keeps its **timing** on DIV (`gb/apu.rs`),
 and sets `first_half_of_length_period = div_skip`, where `div_skip` is
 SameSuite `div_write_trigger_10`'s rule: powering the APU up while the DIV-APU
 tap bit is already set makes the first event do nothing.

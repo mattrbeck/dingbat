@@ -301,7 +301,7 @@ frame at a few frames a second: judge speed with a GPU.
 small DS branches where the app touches the GB/GBA core (`loadRom`,
 `persistSave`, `drawGame`, `nativeRes`, `updateCanvasScaling`, the tick,
 input routing), `web/types/nds.d.ts` (the core module's type, by hand: keep
-it in step with the `.nims` export list), `styles.css` "Nintendo DS",
+it in step with `rust/web-em/nds.exports`), `styles.css` "Nintendo DS",
 `web/serve.py`, `tools/serve_nds_dev.sh`.
 
 ## Left to do

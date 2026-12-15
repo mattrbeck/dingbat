@@ -9,7 +9,7 @@
 @ internal cycle runs under it -- the interrupt came one cycle and one
 @ instruction later: its synchroniser counts from where the burst let go
 @ of the bus, not from the CPU's clock with that cycle taken out
-@ (dma.nim DMA_IRQ_FROM_BUS_END).
+@ (dma.rs DMA_IRQ_FROM_BUS_END).
 @
 @ r0 bits 0..7 N (1..64), bits 8..9 variant
 @ answer: bits 0..15 TM1 at entry, bits 16..23 entries, bits 24..31

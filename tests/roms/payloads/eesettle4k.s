@@ -9,7 +9,7 @@
 @ WHY: Klonoa - Empire of Dreams (4 Kbit) writes 15 blocks on entering
 @ Vision 1-1, each polled to ready; dingbat (GBATEK's ca. 108368 cycles)
 @ reaches the level two frames before both references, and with
-@ -d:EEPROM_SETTLE_CYCLES=115005 it matches them pixel for pixel
+@ DINGBAT_EEPROM_SETTLE_CYCLES=115005 it matches them pixel for pixel
 @ (docs/dev/playtest-bugs.md, "Klonoa: the clouds are the darken rounding, the
 @ Vision 1-1 card is the cart's EEPROM").
 @

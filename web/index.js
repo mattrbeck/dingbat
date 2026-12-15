@@ -11048,8 +11048,8 @@ const takeLastGasp = async () => {
 // stops there: nothing more is run or stored from that core, as after a
 // crash of the whole browser, and the card's reload brings a fresh one,
 // whose boot counts the crash and resumes as after any other. A Rust panic
-// aborts into a RuntimeError, a Nim Defect quits (emscripten's ExitStatus);
-// either prints its reason to stderr first.
+// aborts into a RuntimeError and prints its reason to stderr first; an
+// exit() in the core throws emscripten's ExitStatus.
 const CORE_ERR_KEEP = 8;
 const coreErrLines = [];
 // Both cores' printErr: still to the console (and so the log), and the last
@@ -16120,7 +16120,7 @@ const openClipScrubber = () => {
   // A build missing the scrub API from EXPORTED_FUNCTIONS (web/tests/wasm-exports.test.mjs).
   if (typeof Module === "undefined" || !Module._clip_scrub_generate) {
     console.error("clip: the scrub API is missing from this build " +
-                  "(check EXPORTED_FUNCTIONS in src/dingbat_wasm.nims)");
+                  "(check rust/web-em/em.exports)");
     showToast("Clips aren't available in this build");
     return;
   }

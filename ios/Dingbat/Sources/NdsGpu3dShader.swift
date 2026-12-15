@@ -686,7 +686,7 @@ kernel void nds_post(constant U& u [[buffer(0)]],
     if (step == 0) dens = int(reg8(u, dd < offset + step ? 0x360 : 0x360 + 31) & 0x7Fu);
     else {
       int k = (dd - offset) / step - 1;
-      if (dd - offset < 0) k = -((offset - dd + step - 1) / step) - 1;   // Nim div truncates; offsets below 0 only reach table[0]
+      if (dd - offset < 0) k = -((offset - dd + step - 1) / step) - 1;   // render.rs fog truncates too; either way offsets below 0 only reach table[0]
       if (k < 0) dens = int(reg8(u, 0x360) & 0x7Fu);
       else if (k >= 31) dens = int(reg8(u, 0x360 + 31) & 0x7Fu);
       else {

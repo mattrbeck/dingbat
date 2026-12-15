@@ -17,7 +17,7 @@
 # booted as blank, mgba's file too), which the blank-cart control
 # (playtest-bugs §96) failed: `mgba save in dingbat: shows a blank cart's
 # screens`. Since 2026-10-16 a store outside a DMA is a serial frame of its
-# own and ends the command (storage/eeprom.nim): dingbat writes mgba's 512
+# own and ends the command (storage/eeprom.rs): dingbat writes mgba's 512
 # bytes, reads every save back (title, then JADE/RUBY at the character
 # select), and its intro no longer runs ahead (intro_text, title, rankings
 # IDENTICAL to mgba). The second reference writes the same 512 bytes but

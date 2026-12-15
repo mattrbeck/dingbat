@@ -1,7 +1,7 @@
 # GBA probe pages v7 — OBJBUDGET, OBJGEOM, DMAOPENBUS, PSGBIAS
 
-Constants are cited from the Nim core, with the comments quoted from it. The Rust core
-has them under the same names in `rust/crates/dingbat-core/src/gba/`.
+Constants are cited by name from `rust/crates/dingbat-core/src/gba/`, with the
+comments quoted as they stood when the page was written.
 
 Four probes for four GBA questions in `docs/dev/hwprobe-questions.md`. Three
 are `gbaedge.gba` pages (37-39); the fourth is a separate audio ROM,
@@ -137,7 +137,7 @@ full. dingbat matches. Recorded in `docs/dev/hwprobe-results-agb.md`,
   occupy 0x8000-0xC7FF, so a fetch landing *there* shows glyph noise
   rather than a flat colour — also an answer.)
 
-**Constant tested** `ppu.nim` `obj_geometry` ("The exact thresholds
+**Constant tested** `ppu.rs` `obj_geometry` ("The exact thresholds
 (X>239, Y>159) are assumed") and `render_sprites_impl`'s "OBJ character
 fetches wrap within the 32K of OBJ VRAM. Assumed; no ROM pins this."
 
@@ -237,7 +237,7 @@ stream has no seams.
   25/50/100% is right.
 * **How deep is the SOUNDBIAS resolution mask?** In steps 8-11 count the
   staircase steps in the triangle: the level count halves per resolution
-  step if the mask is 1/2/3 bits. Constant pinned: `apu.nim`'s `dac_mask`
+  step if the mask is 1/2/3 bits. Constant pinned: `apu.rs`'s `dac_mask`
   — "the model keeps one more bit than the table at each step. Assumed
   (inaudible)". Steps 4-7 answer the same question coarsely (the square's
   edges) and also show whether hardware clips a full-scale DirectSound
@@ -393,7 +393,7 @@ row is ~1006 cycles plus latency and a vblank row two lines plus latency.
 
 **Constants tested** `rust/crates/dingbat-core/src/gba/interrupts.rs` `IRQ_SYNC_DELAY`
 and `HBLANK_IRQ_SYNC_DELAY` (each fitted to one mGBA-suite test), and the
-halt-wake path in `cpu.nim`.
+halt-wake path in `cpu.rs`.
 
 **Result** (session 5, 2026-09-04): the IF-ack race and the "halted"
 timer, V-blank and DMA3 rows matched dingbat; the "halted" H-blank row read
@@ -740,7 +740,7 @@ was CRC **A154**.
 a flashcart gives it; dingbat's pre-run capture was taken twice, with its
 HLE BIOS and with `--bios=<gba_bios.bin>`.
 
-`hle_bios.nim` rebuilds IntrWait by hand, down to a hard-coded 44-cycle
+`hle_bios.rs` rebuilds IntrWait by hand, down to a hard-coded 44-cycle
 wake path (`INTRWAIT_TUNE`) and a reconstructed register protocol. The
 page installs **its own IRQ handler** — the shared one never touches the
 BIOS flag mirror at `0x03007FF8`, and IntrWait cannot return without a
@@ -799,9 +799,9 @@ by one anchor iteration between builds (poll-anchor phase, not a cost;
 
 **Photograph** the page. Twelve loop timings and two interrupt counts.
 
-`dma.nim`'s `run_pending` drops a FIFO grant whose FIFO already holds 16
-bytes — "FIFO requests are level-conditioned on the FIFO, not
-edge-latched ... Assumed; no ROM pins this" — a rule that came out of
+`FIFO_GRANT_RECHECK` (`apu/dma_channels.rs`, read in `dma.rs` `run_pending`)
+drops a FIFO grant whose FIFO already holds 16 bytes — level-conditioned,
+not edge-latched; refuted by fifolog.s, off — a rule that came out of
 Densetsu no Sutafi 3 losing stream bytes, not out of hardware. A FIFO
 destination cannot be read back and `DMA1SAD` is write-only, so the
 observable here is the **bus**: every row times the same 256-iteration ROM
@@ -866,7 +866,7 @@ CRC **7897**.
 **Photograph** the page. **Hold SELECT at power-on to skip it** (see
 above); a skipped page reads `99` at +0 and `EE` at +31.
 
-`cpu.nim`'s `mode_bank` sent every pattern that is not one of the seven
+`cpu.rs`'s `mode_bank` sent every pattern that is not one of the seven
 ARM modes to the user bank — "Assumed; no ROM pins this" — and its comment
 named the game that gets there: Prince of Tennis 2004 returns with SPSR
 mode `1E`. Each banked r13 is loaded with a constant that names its bank,
@@ -1327,7 +1327,7 @@ playtest drivers and prints every row's output and the formulas that match.
 `t + ((31−t)·EVY >> 4)`, and coefficients above 16 act as 16 (page 04). The
 2026-09 dingbat truncated each alpha term, `(t·EVA>>4) + (b·EVB>>4)` (a
 step dark), and darkened as `t − (t·EVY>>4)` (a step light); `1361b5a1`
-changed both in `ppu.nim` `blend_colors`, and `blendprobe_read` now shows
+changed both in `blend_colors` (`ppu.rs`), and `blendprobe_read` now shows
 dingbat flat on the hardware patch in every row. Open: on the four brighten
 rows whose exact result has a fraction ≥ 0.8125 (EVY 7 t=4, t=6; EVY 3
 t=10; EVY 11 t=2) red and blue null at the truncated value but green does

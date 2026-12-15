@@ -2,7 +2,7 @@
 @ and over TCP via --mode=netlink --link-contract=normal32).
 @
 @ Same shape as normlinktest.s but exercises the 32-bit normal transfer path
-@ (SIODATA32 swap), a distinct code path from 8-bit in both link.nim
+@ (SIODATA32 swap), a distinct code path from 8-bit in both link.rs
 @ (complete_normal, is32 branch) and netcore.rs (WIRE_NORMAL32). Both linked
 @ units run this image; role from a brief multi-mode SI probe. Unit 0 is the
 @ MASTER (internal clock, sends 0xA5A50000|round); unit 1 the SLAVE (external

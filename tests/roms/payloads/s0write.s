@@ -6,7 +6,7 @@
 @ lives) out to 262144 cycles and across a halt. s0trig.s's bit-14 cells
 @ are fast; they differ from s0long's halt cells only in a SOUNDCNT_H = 2
 @ write and a second SOUNDCNT_X = 0x80 write while sound is already on.
-@ dingbat (gba/apu/channel1.nim ch1_s0_kill_at, apu.nim) takes the rewrite:
+@ dingbat (gba/apu/psg_host.rs ch1_s0_kill_at, gba/apu.rs) takes the rewrite:
 @ it predicts fast for w = 1 at either place and slow for w = 0, 2, 3.
 @
 @ One write of the same shape in every cell (the control writes IWRAM), so
