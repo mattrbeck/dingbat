@@ -1,5 +1,3 @@
-//! Port of tests/desktop_persist_test.nim.
-//!
 //! What the desktop app writes for a game, checked headless against the real
 //! cores (tools/formal/DesktopState/SavePersistence.lean has the traces):
 //! a battery write that fails keeps the game running and tells the player
@@ -131,7 +129,7 @@ fn without_whole_rom(img: &[u8]) -> Vec<u8> {
     result
 }
 
-// PORT: os `relativePath(path, base)` for two absolute paths.
+// `path` relative to `base`, both absolute.
 fn relative_path(path: &str, base: &str) -> String {
     let p = normalize_path(path);
     let b = normalize_path(base);
@@ -208,7 +206,7 @@ fn main() {
         g.storage.memory[0] = 0x5A;
         g.storage.dirty = true;
         let raised = false;
-        g.write_save(); // PORT: cannot raise (Nim's try/except)
+        g.write_save(); // cannot fail
         check(!raised, "GBA: a failed battery write does not raise");
         check(g.storage.dirty, "GBA: the RAM stays dirty, so the next frame retries");
         check(
@@ -387,7 +385,7 @@ fn main() {
         let b_own = join_path(&sdir, &state_file_name(&b_rom, b_id, 0));
         check(a_own != b_own, "two games named Pokemon.gba get different Quick slot files");
         check(state_file_name(&a_rom, a_id, 3) != state_file_name(&a_rom, a_id, 0), "each slot has its own file");
-        // PORT: `a_ours` / `b_ours` are closures at each call (they borrow the core).
+        // `ours!` builds the check at each call (it borrows the core).
         macro_rules! ours {
             ($g:expr) => {
                 &mut |d: &[u8]| $g.state_is_for(d).unwrap_or(false)

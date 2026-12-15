@@ -1,20 +1,17 @@
-//! src/dingbat.nim: the desktop app. dingbat.nim is one Nim module; here it
-//! is this file plus the app_*.rs files below, one namespace (each starts
-//! `use super::*;`), split by the Nim's section headers:
-//!   main.rs        lines 1-245 (Helpers, App State) and 2361-2980 (Main)  D6
-//!   app_load.rs    246-929   ROM Loading, Input log, Save States, Cheats  D6
-//!   app_render.rs  930-1193  Screenshots, Rendering up to show_menu_bar   D2
-//!   app_ui.rs      1194-1595 notices, render_imgui                        D4
-//!   app_input.rs   1596-1925 Controllers, Input, FPS Title                D6
-//!   app_netlink.rs 1926-2125 Network link                                 D4
-//!   app_online.rs  2126-2360 Online link                                  D6
-//!   app_fault.rs   not in the Nim: a core that panics closes its game
+//! The desktop app: this file plus the app_*.rs files below, one namespace
+//! (each starts `use super::*;`), split by subject:
+//!   main.rs        helpers, the app state, main
+//!   app_load.rs    ROM loading, the input log, save states, cheats
+//!   app_render.rs  screenshots, rendering up to show_menu_bar
+//!   app_ui.rs      notices, render_imgui
+//!   app_input.rs   controllers, input, the FPS title
+//!   app_netlink.rs network link
+//!   app_online.rs  online link
+//!   app_fault.rs   a core that panics closes its game
 //!
-//! PORT: the Nim's `var app: AppState` and the module's other globals are
-//! one `App` (rust/DESKTOP_SPLIT.md rule 1); every proc takes
-//! `app: &mut App` first. The app's cores are reached through `gba_emu!` /
-//! `gb_emu!` (rule 3).
-// nim.cfg's `app = "gui"`: no console window beside the app.
+//! The app's state is one `App`; every function takes `app: &mut App` first.
+//! The app's cores are reached through `gba_emu!` / `gb_emu!`.
+// No console window beside the app.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case)]
@@ -64,23 +61,20 @@ pub use dingbat_desktop::save_states_widget::*;
 pub use dingbat_desktop::sys::imgui_sdl3::*;
 pub use dingbat_desktop::util::*;
 pub use dingbat_desktop::window_restore::*;
-// `from dingbat/frontend/presenter as pr import nil`
 pub use dingbat_desktop::png;
 pub use dingbat_desktop::presenter as pr;
 pub use dingbat_desktop::rtc::net_init;
 pub use dingbat_desktop::{game_load, game_lock, gb_debug, gba_debug, held_input, nds_game, online_link, persist};
-// dingbat.nim's `active` is OnlineLink's (lcd_response's is not used here).
+// `active` is OnlineLink's (lcd_response's is not used here).
 pub use dingbat_desktop::online_link::active;
-// The binding keycode mask: config.nim's (sdl3's is the same value).
+// The binding keycode mask: config.rs's (SDL's is the same value).
 pub use dingbat_core::common::config::SDLK_SCANCODE_MASK;
 #[cfg(feature = "gui_driver")]
 pub use dingbat_desktop::gui_driver;
 
-/// The app's GBA core (rust/DESKTOP_SPLIT.md rule 3): `app.gba_emu`, else
-/// the one a pending handshake, the network link or the online session
-/// holds. Nim `app.gba_emu` -> `gba_emu!(app)` (`Option<&mut Gba>`);
-/// `app.gba_emu != nil` -> `gba_emu!(app).is_some()`. It borrows only those
-/// fields of `app`.
+/// The app's GBA core (`Option<&mut Gba>`): `app.gba_emu`, else the one a
+/// pending handshake, the network link or the online session holds. It
+/// borrows only those fields of `app`.
 #[allow(unused_macros)]
 macro_rules! gba_emu {
     ($app:expr) => {
@@ -209,7 +203,7 @@ pub const MOD_KEY_STR: &str = "Ctrl";
 
 pub const LOGO_PNG_DATA: &[u8] = include_bytes!("../../../../.github/readme/dingbat.png");
 
-// The sdl3 package types SDL_WINDOWPOS_CENTERED as uint; positions are cint
+// SDL_WINDOWPOS_CENTERED as a window position
 pub const WINDOW_CENTERED: i32 = SDL_WINDOWPOS_CENTERED as i32;
 
 // ──────────────────────────── Helpers ────────────────────────────
@@ -257,23 +251,21 @@ pub use EmuKind::*;
 nim_enum! {
     /// The Link Cable window's tabs
     pub enum LinkTab {
-        ltOnline,  // anyone, anywhere (frontend/online_link.nim)
+        ltOnline,  // anyone, anywhere (online_link.rs)
         ltLocal,   // another window on this computer (auto-pairs over localhost)
         ltNetwork, // Host/Join by address (TCP)
     }
 }
 pub use LinkTab::*;
 
-/// AppState's fields in order, then dingbat.nim's module-level vars
-/// (rust/DESKTOP_SPLIT.md rule 1). PORT: fields that aliased a core
-/// (GbaDebug.gba, GbDebug.gb, LinkCable.pending_gba, CheatsWidget.engine)
-/// are gone (rule 4); the cores have one owner (rule 3).
+/// The app's state, then the rest of the app's globals. The cores have one
+/// owner each (see gba_emu!).
 pub struct App {
     pub cfg: Config,
     pub cur_path: String, // what load_rom last loaded (a zip: the zip); Reset reloads it
     pub gba_emu: Option<Box<Gba>>,
     pub gb_emu: Option<Box<Gb>>,
-    pub nds: Option<NdsGame>, // a DS game (DS beta; frontend/nds_game.nim)
+    pub nds: Option<NdsGame>, // a DS game (DS beta; nds_game.rs)
     pub emu_kind: EmuKind,
     pub window: Option<Window>,
     pub io: Option<CPtr<ImGuiIO>>,
@@ -321,21 +313,21 @@ pub struct App {
     pub rewind_ds: bool, // `rewind` is a DS game's ring (no keyframes)
     pub rewinding: bool, // true while the rewind key is held
     pub last_rewind_pop: u64,
-    // Active 2-player network link (nil = single-player). While set, the core
+    // Active 2-player network link (None = single-player). While set, the core
     // runs via netlink.step_frame (keeps the socket pumped and both sides in
     // sync); rewind, frame advance, turbo and state load are off (they desync).
-    // PORT: the link owns the core meanwhile (gba_emu!).
+    // The link owns the core meanwhile (gba_emu!).
     pub netlink: Option<NetLink>,
     // ImGui "Link Cable" window; pairing is non-blocking.
     pub link_window: bool,
     pub link_tab: LinkTab,       // the tab showing (this run only)
     pub link_tab_shown: LinkTab, // last frame's, for the pairing that follows it
     pub link_tab_pick: bool,     // select link_tab on the next draw (CLI)
-    pub link: LinkCable,         // pairing state (frontend/link_cable.nim)
-    // Online link play (frontend/online_link.nim): input rollback over WebRTC
+    pub link: LinkCable,         // pairing state (link_cable.rs)
+    // Online link play (online_link.rs): input rollback over WebRTC
     // with the web and iOS apps. While it runs, app.gba_emu/gb_emu is this
     // player's core of the session's two, ticked by online.tick.
-    // PORT: the session owns that core; gba_emu!/gb_emu! find it there.
+    // The session owns that core; gba_emu!/gb_emu! find it there.
     pub online: Option<OnlineLink>,
     pub online_code: [u8; CODE_MAX as usize + 1], // the Link Cable window's code box
     pub online_paused: bool,                      // app.paused as last told to (or by) the friend
@@ -346,12 +338,12 @@ pub struct App {
     pub toast: String,                            // a line under the game for a few seconds
     pub toast_until: u64,
     pub fullscreen: bool,
-    pub fs_track: FullscreenTrack, // the window's real state (window_restore.nim)
+    pub fs_track: FullscreenTrack, // the window's real state (window_restore.rs)
     pub enable_overlay: bool,
     pub last_mouse_tick: u64,
     pub drag_hover: bool, // a file is being dragged over the window
 
-    // ---- dingbat.nim's module-level vars ----
+    // ---- the app's globals ----
     // --capture N:PATH. Reads the actual back buffer, so it proves the shader
     // path rather than the core's buffers. -1 disables.
     pub capture_after: isize,
@@ -359,7 +351,7 @@ pub struct App {
     pub present_count: isize,
     // Emulated-frames FPS (not the UI framerate), updated once a second
     pub emu_fps: f64,
-    // LCD response (common/lcd_response.nim): presentation-only, safe to change
+    // LCD response (common/lcd_response.rs): presentation-only, safe to change
     // live. Cell state is dropped on ROM load.
     pub lcd_resp: LcdResponse,
     // MBC5 rumble (GB cart types 0x1C-0x1E): update_rumble polls the motor into
@@ -388,7 +380,7 @@ pub struct App {
     // pads attached at init, so hotplug covers startup. Every pad is player 1.
     pub controllers: HashMap<SDL_JoystickID, Gamepad>,
     // What the keyboard, each pad and each pad's stick hold, merged for the core
-    // (frontend/held_input.nim)
+    // (held_input.rs)
     pub held: HeldInput,
     // What a key binds to the DS's X and Y outside a DS game: nothing
     pub no_ds_keys: HashMap<i32, DsInput>,
@@ -399,14 +391,14 @@ pub struct App {
     pub pending_title: String,
     // Tests: DINGBAT_LINK_STOP_AT=N holds the session at frame N and, once the
     // friend's inputs up to it are in, logs both cores' checksum (the other
-    // side's tests/online_peer.nim logs its own to compare).
+    // side's online_peer logs its own to compare).
     #[cfg(feature = "gui_driver")]
     pub link_stop_at: isize,
     #[cfg(feature = "gui_driver")]
     pub link_stop_said: bool,
 }
 
-/// Nim's `getTime().toUnix()`.
+/// Seconds since the Unix epoch.
 pub fn unix_now() -> i64 {
     match SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
         Ok(d) => d.as_secs() as i64,
@@ -415,9 +407,9 @@ pub fn unix_now() -> i64 {
 }
 
 impl App {
-    /// The state before main builds AppState: every AppState field zero (Nim's
-    /// `var app: AppState` is nil until then) and the module vars at their
-    /// initialisers. PORT: main assigns the AppState(...) fields over this.
+    /// The state before main fills it in: every app-state field zero and the
+    /// globals at their initialisers; main assigns the app-state fields over
+    /// this.
     pub fn new() -> App {
         App {
             cfg: Config::default(),
@@ -564,9 +556,9 @@ pub fn online_badge_text(app: &mut App) -> String {
     "".to_string()
 }
 
-// ---- std/os helpers, as dingbat.nim uses them ----
+// ---- path helpers ----
 
-/// Nim `extractFilename`.
+/// What follows the last separator.
 pub fn extract_filename(path: &str) -> String {
     match path.rfind(|c| c == '/' || (cfg!(windows) && c == '\\')) {
         Some(i) => path[i + 1..].to_string(),
@@ -574,7 +566,7 @@ pub fn extract_filename(path: &str) -> String {
     }
 }
 
-/// Nim `splitFile(path).ext`: the last extension with its dot, "" if none
+/// The last extension with its dot, "" if none
 /// (a leading dot names a hidden file, not an extension).
 pub fn split_file_ext(path: &str) -> String {
     let name = extract_filename(path);
@@ -584,13 +576,13 @@ pub fn split_file_ext(path: &str) -> String {
     }
 }
 
-/// Nim `changeFileExt(path, ext)` (`ext` with its dot).
+/// `path` with its extension replaced by `ext` (`ext` with its dot).
 pub fn change_file_ext(path: &str, ext: &str) -> String {
     let e = split_file_ext(path);
     path[..path.len() - e.len()].to_string() + ext
 }
 
-/// Nim `a / b`.
+/// `a` joined with `b`.
 pub fn path_join(a: &str, b: &str) -> String {
     if a.is_empty() {
         return b.to_string();
@@ -598,7 +590,7 @@ pub fn path_join(a: &str, b: &str) -> String {
     if a.ends_with('/') { format!("{a}{b}") } else { format!("{a}/{b}") }
 }
 
-/// Nim `fileExists`.
+/// A file, or a link to one.
 pub fn file_exists(path: &str) -> bool {
     std::path::Path::new(path).is_file()
 }
@@ -607,13 +599,13 @@ pub fn load_logo_texture() -> f32 {
     // The logo's height over its width.
     let buf: Vec<u8> = LOGO_PNG_DATA.to_vec();
     let (mut w, mut h, mut comp) = (0isize, 0isize, 0isize);
-    // PORT: stbi's failure raised; a bad embedded logo ends the program the same way.
+    // A bad embedded logo ends the program.
     let pixels = png::load_from_memory(&buf, &mut w, &mut h, &mut comp, png::RGBA).expect("logo PNG");
     pr::logo_upload(&pixels, w, h);
     h as f32 / w as f32
 }
 
-// ---- std/parseopt, as main reads the command line ----
+// ---- the command line's options ----
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CmdLineKind {
@@ -624,9 +616,8 @@ pub enum CmdLineKind {
 }
 pub use CmdLineKind::*;
 
-/// Nim's `OptParser` with no `shortNoVal`/`longNoVal`: `--key:val`,
-/// `--key=val`, `-abc` (three short options), `-k:val`; any other word is
-/// an argument.
+/// `--key:val`, `--key=val`, `-abc` (three short options), `-k:val`; any
+/// other word is an argument.
 pub struct OptParser {
     pub args: Vec<String>,
     pub idx: usize,
@@ -693,8 +684,7 @@ impl OptParser {
     }
 }
 
-/// Nim's `parseInt` on a command-line value: a bad number ends the program,
-/// as the Nim's uncaught ValueError does.
+/// A command-line number: a bad one ends the program.
 fn parse_int_or_die(v: &str) -> isize {
     match parse_int_str(v) {
         Ok(n) => n,
@@ -705,7 +695,7 @@ fn parse_int_or_die(v: &str) -> isize {
     }
 }
 
-// ---- the widgets' hooks (rust/DESKTOP_SPLIT.md rule 5) ----
+// ---- the widgets' hooks ----
 
 impl SaveStatesHost for App {
     fn w(&mut self) -> &mut SaveStatesWidget {
@@ -811,7 +801,6 @@ fn install_panic_box() {
 fn main() {
     install_panic_box();
     dingbat_applepack::install();
-    // PORT: Nim's module-level `app` and globals, here from the start.
     let mut app_owned = App::new();
     let app = &mut app_owned;
 
@@ -935,11 +924,10 @@ fn main() {
         println!("SDL init failed: {}", get_error());
         std::process::exit(1);
     }
-    // PORT: `defer: sdl3.quit()` and the two defers below run at the end of main.
-    // PORT: audio_out.nim's SDL-stream branch is a sink the desktop installs
-    // (rust/DESKTOP_SPLIT.md rule 9), before any core is built.
+    // SDL quits at the end of main. The SDL audio stream is a sink the
+    // desktop installs before any core is built.
     dingbat_desktop::sys::audio::audio_install();
-    // PORT: the RTCs' local time zone, which the Nim cores read from std/times.
+    // The RTCs' local time zone.
     dingbat_desktop::sys::host_time::host_time_install();
     fault_install();
 
@@ -1009,9 +997,7 @@ fn main() {
     let fe = new_file_explorer(&mut cfg);
     let mut fe = fe;
     let ce = new_config_editor(&mut cfg, &mut fe);
-    // PORT: ce.live_sync is App's ConfigEditorHost::live_sync.
 
-    // app = AppState(...)
     app.cfg = cfg;
     app.gba_emu = None;
     app.window = Some(window);
@@ -1022,7 +1008,6 @@ fn main() {
     app.cheats = new_cheats_widget();
     app.save_states = new_save_states_widget();
     app.dbg = None;
-    // PORT: dropped when defined(gputime) (DINGBAT_SCALE)
     app.scale = app.cfg.frame_size;
     app.running = true;
     app.paused = false;
@@ -1037,8 +1022,8 @@ fn main() {
     if start_fs && ui_scale() != 1.0 {
         app.fs_track.refit = true;
     }
-    // PORT: the Save States window's on_open/on_save/on_load/on_delete are
-    // App's SaveStatesHost methods.
+    // The Save States window's on_open/on_save/on_load/on_delete are App's
+    // SaveStatesHost methods.
 
     // The look starts all 0/false, so set the configured value now
     // (tex_height too: 0 would make the scanline fract() darken everything)
@@ -1095,7 +1080,7 @@ fn main() {
     //    emulation while audio is ahead, so the loop never blocks in the APU.
     // The rate is the window's display's, now: read again each second, as the
     // window moves to another display or the display's rate changes.
-    // PORT: main's nested procs are local macros over these locals.
+    // Local macros over these locals.
     let mut present_interval = 8u64;
     let mut refresh_hz = 0f32;
     let mut refresh_checked = 0u64;
@@ -1212,7 +1197,7 @@ fn main() {
                 !g.audio_ahead()
             } else {
                 // s16 stereo is 4 B/frame: 1024/3072/8192 B ≈ 7.8/23.4/62.5 ms of audio
-                // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
+                // No getter under test_harness; 0 there.
                 #[cfg(not(feature = "test_harness"))]
                 let q = g.audio_queued_bytes();
                 #[cfg(feature = "test_harness")]
@@ -1229,7 +1214,7 @@ fn main() {
                 !g.apu.audio_ahead()
             } else {
                 // f32 stereo is 8 B/frame: the same time bounds are 2048/6144/16384 B
-                // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
+                // No getter under test_harness; 0 there.
                 #[cfg(not(feature = "test_harness"))]
                 let q = g.apu.audio_queued_bytes();
                 #[cfg(feature = "test_harness")]
@@ -1353,7 +1338,7 @@ fn main() {
                 let now_r = get_ticks();
                 if now_r - app.last_rewind_pop >= 33 {
                     app.last_rewind_pop = now_r;
-                    // PORT: pop's raise is outside the Nim's try: it ends the program.
+                    // A failed pop ends the program.
                     let snap = app.rewind.pop().unwrap_or_else(|e| panic!("{}", e));
                     if snap.len() > 0 {
                         input_log_event(app, "rewind");
@@ -1504,7 +1489,7 @@ fn main() {
         }
         poll_battery_notice(app);
         if pacing_log && app.emu_kind == ekGBA && gba_emu!(app).is_some() && !app.paused {
-            // PORT: no getter under test_harness (the Nim app does not build so); 0 there.
+            // No getter under test_harness; 0 there.
             #[cfg(not(feature = "test_harness"))]
             let q = (gba_emu!(app).unwrap()).audio_queued_bytes();
             #[cfg(feature = "test_harness")]
@@ -1670,7 +1655,7 @@ fn main() {
             csv.push_str(&(row.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",") + "\n"));
         }
         if let Err(e) = std::fs::write(&trace_path, csv) {
-            // PORT: the Nim's writeFile raise ends the program the same way.
+            // A failed write ends the program.
             eprintln!("Error: unhandled exception: cannot open: {} [IOError] ({})", trace_path, e);
             std::process::exit(1);
         }

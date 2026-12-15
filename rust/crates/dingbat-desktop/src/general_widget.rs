@@ -1,10 +1,9 @@
 //! Settings > General. Only an Advanced section for now, folded on every
 //! open as the web's is, holding DS beta.
 //!
-//! PORT: `GeneralWidget.cfg` aliased the app's Config: the procs that used
-//! it take `cfg` (DESKTOP_SPLIT.md rule 4). The widgets' shared proc names
-//! (render, reset, apply_to, apply) carry the type as a suffix (PORTING.md,
-//! overloads), so the app's glob import sees each once.
+//! The app's Config is passed in (`cfg`). The widgets' shared function names
+//! (render, reset, apply_to, apply) carry the type as a suffix, so the app's
+//! glob import sees each once.
 #![forbid(unsafe_code)]
 
 use crate::sys::imgui::*;

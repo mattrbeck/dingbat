@@ -1,8 +1,7 @@
-//! presenter_gl.nim's OpenGL 3.3 calls (the glad functions it uses, loaded
+//! presenter_gl.rs's OpenGL 3.3 calls (the glad functions it uses, loaded
 //! through a loader as glad's gladLoadGL does) and ImGui's OpenGL 3 backend
 //! (ImGui_ImplOpenGL3_*, imgui_impl_opengl3.cpp compiled by build.rs).
-//! Owner: bucket D2. GL names are the C names, as the Nim calls them;
-//! pointer arguments are slices checked against what GL reads or writes.
+//! GL names are the C names; pointer arguments are slices checked against what GL reads or writes.
 
 use std::ffi::{c_char, c_void};
 use std::sync::OnceLock;
@@ -226,7 +225,7 @@ pub fn glGenVertexArrays(n: GLsizei, arrays: &mut [GLuint]) {
     unsafe { (f().glGenVertexArrays)(n, arrays.as_mut_ptr()) }
 }
 
-/// One value (every pname the Nim reads has one).
+/// One value (every pname read here has one).
 pub fn glGetIntegerv(pname: GLenum, data: &mut GLint) {
     // SAFETY: a single-valued pname and a local to write.
     unsafe { (f().glGetIntegerv)(pname, data) }
@@ -256,7 +255,7 @@ pub fn glGetShaderiv(shader: GLuint, pname: GLenum, params: &mut GLint) {
     unsafe { (f().glGetShaderiv)(shader, pname, params) }
 }
 
-/// Nim `$cast[cstring](glGetString(name))`.
+/// The driver's string, copied ("" for NULL).
 pub fn glGetString(name: GLenum) -> String {
     // SAFETY: a static string the driver owns (or NULL), copied at once.
     unsafe { from_cstr((f().glGetString)(name) as *const c_char) }
@@ -278,7 +277,7 @@ pub fn glPixelStorei(pname: GLenum, param: GLint) {
     unsafe { (f().glPixelStorei)(pname, param) }
 }
 
-/// The Nim sets GL_PACK_ALIGNMENT to 1 first; the check assumes it.
+/// The caller sets GL_PACK_ALIGNMENT to 1 first; the check assumes it.
 pub fn glReadPixels(
     x: GLint,
     y: GLint,
@@ -293,7 +292,7 @@ pub fn glReadPixels(
     unsafe { (f().glReadPixels)(x, y, width, height, format, type_, pixels.as_mut_ptr() as *mut c_void) }
 }
 
-/// `length` is NULL in every Nim call: each string is NUL-terminated.
+/// `length` is NULL: each string is NUL-terminated.
 pub fn glShaderSource(shader: GLuint, count: GLsizei, string: &[&str]) {
     assert!(count >= 0 && string.len() >= count as usize);
     let owned: Vec<std::ffi::CString> = string.iter().map(|s| cstr(s)).collect();
@@ -302,7 +301,7 @@ pub fn glShaderSource(shader: GLuint, count: GLsizei, string: &[&str]) {
     unsafe { (f().glShaderSource)(shader, count, ptrs.as_ptr(), std::ptr::null()) }
 }
 
-/// `pixels` None is the Nim's nil (storage only).
+/// `pixels` None: storage only.
 pub fn glTexImage2D<P: PixelSlice + ?Sized>(
     target: GLenum,
     level: GLint,
@@ -379,7 +378,7 @@ pub fn glViewport(x: GLint, y: GLint, width: GLsizei, height: GLsizei) {
     unsafe { (f().glViewport)(x, y, width, height) }
 }
 
-// ---- ImGui's OpenGL 3 backend (imguin/impl_opengl) ----
+// ---- ImGui's OpenGL 3 backend (imgui_impl_opengl3.cpp) ----
 
 mod c {
     use super::*;

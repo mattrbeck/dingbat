@@ -1,17 +1,16 @@
-//! rtc.nim's C calls: rtc_shim.c (`dbn_*`) and libdatachannel (`rtc*`),
-//! owner bucket D5. With feature `online` they are the C functions build.rs
-//! compiles and links. PORT: without it (the Nim has no such build) each
-//! is a safe stub that behaves as an
-//! unreachable network does through the real shim: no peer connection
-//! (create -> -1), a socket or POST that never connects (an id, then
-//! EV_WS_CLOSED with `a` = 0 / EV_HTTP_DONE with status 0), channels never
-//! open (is_open false, send -1), close/free nothing. So rtc.rs and
-//! online_link.rs are the same code in both builds (DESKTOP_SPLIT.md), and
-//! the Online tab takes the Nim's own "Couldn't reach the linking server".
+//! rtc.rs's C calls: rtc_shim.c (`dbn_*`) and libdatachannel (`rtc*`).
+//! With feature `online` they are the C functions build.rs compiles and
+//! links. Without it each is a safe stub that behaves as an unreachable
+//! network does through the real shim: no peer connection (create -> -1), a
+//! socket or POST that never connects (an id, then EV_WS_CLOSED with `a` = 0
+//! / EV_HTTP_DONE with status 0), channels never open (is_open false, send
+//! -1), close/free nothing. So rtc.rs and online_link.rs are the same code in
+//! both builds, and the Online tab says its own "Couldn't reach the linking
+//! server".
 //!
 //! Wrappers keep the C names and argument order. `dbn_poll` returns the
 //! event copied out (`DbnEvent`) and frees the C one itself
-//! (`dbn_event_free`), as rtc.nim's poll_event does right after reading it.
+//! (`dbn_event_free`).
 
 /// One `dbn_event`, copied out of C memory. `s1`/`s2` are `None` for NULL.
 #[derive(Clone, Debug, Default)]

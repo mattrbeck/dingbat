@@ -1,25 +1,24 @@
-//! Port of src/dingbat/frontend/online_link.nim: online link play, as the
-//! web (web/netplay.js) and iOS (NetLink.swift) do it, so a desktop links
-//! with a browser or an iPhone: both players type the same code, the
-//! signaling server pairs them, and a WebRTC data channel carries the game.
-//! Input rollback: each side runs both players' cores and only per-frame
-//! buttons cross (gba/rollback.rs, gb/rollback.rs). No SDL, ImGui or GL, so
-//! desktop_online_link_test links two of these over a local signaling
-//! server. The wire protocol is the Nim file's header.
+//! Online link play, as the web (web/netplay.js) and iOS (NetLink.swift) do
+//! it, so a desktop links with a browser or an iPhone: both players type the
+//! same code, the signaling server pairs them, and a WebRTC data channel
+//! carries the game. Input rollback: each side runs both players' cores and
+//! only per-frame buttons cross (gba/rollback.rs, gb/rollback.rs). No SDL,
+//! ImGui or GL, so desktop_online_link_test links two of these over a local
+//! signaling server. The wire protocol is web/netplay.js's (the comment above
+//! its RB_* kinds).
 //!
-//! PORT (rust/DESKTOP_SPLIT.md rules 4 and 5):
-//! - `OnlineHooks` is the trait `OnlineHost` (the app, the online test's
-//!   sides and online_peer implement it); every proc that calls a hook, or
-//!   leads to one, takes `h: &mut dyn OnlineHost` where the Nim takes the
-//!   link, and reaches the link as `h.ol()`. The rest take the link.
-//! - The callbacks the Nim stores as closures (peer, socket and timer
-//!   callbacks) are enum values naming the closure and holding what it
-//!   captured (`Rc`s of the session, the RB, the socket); the peer or socket
-//!   a callback belongs to is handed to it, not captured.
+//! - The app's side is the trait `OnlineHost` (the app, the online test's
+//!   sides and online_peer implement it); every function that calls a hook,
+//!   or leads to one, takes `h: &mut dyn OnlineHost` and reaches the link as
+//!   `h.ol()`. The rest take the link.
+//! - Peer, socket and timer callbacks are enum values naming the callback
+//!   and holding what it captured (`Rc`s of the session, the RB, the
+//!   socket); the peer or socket a callback belongs to is handed to it, not
+//!   captured.
 //! - `Peer`, `Sig`, `Session`, `RB`, `Resync` and `Timer` are shared refs
-//!   (`Rc<RefCell<_>>`), compared by identity as the Nim compares refs.
+//!   (`Rc<RefCell<_>>`), compared by identity.
 //! - The network's objects are in one table for every link in the process,
-//!   as in the Nim, but an event goes to the link that owns its object: one
+//!   but an event goes to the link that owns its object: one
 //!   serviced while another link's event is drained is held for that link's
 //!   own `service` (pump_network). With one link (the app, online_peer)
 //!   nothing is ever held.
@@ -74,7 +73,7 @@ const SETUP_SILENCE_MS: i64 = 30000; // a friend mid-setup says something well w
 const SETUP_CHECK_MS: isize = 5000;
 /// the web's and iOS's code box hold this many
 pub const CODE_MAX: isize = 12;
-// PORT: gb/gba rollback's `syncEvery` default (Rust passes every argument).
+// Frames between sync fingerprints (the rollback sessions' sync_every).
 const SYNC_EVERY: isize = 120;
 
 const K_HELLO: u8 = 0;
@@ -112,7 +111,7 @@ struct Timer {
     dead: bool,
 }
 
-/// The Nim's timer closures, each with what it captured.
+/// The timer callbacks, each with what it captured.
 #[derive(Clone)]
 enum TimerFn {
     /// arm(): `if ol.session == s: fn()`
@@ -169,7 +168,7 @@ pub struct Peer {
     dc: isize,
     offerer: bool,
     closed: bool,
-    owner: u64, // PORT: the link whose events these are
+    owner: u64, // the link whose events these are
     on_desc: Option<PeerSend>,
     on_cand: Option<PeerSend>,
     on_state: Option<PeerState>,
@@ -216,7 +215,7 @@ enum PeerLow {
 pub struct Sig {
     id: isize,
     done: bool,
-    owner: u64, // PORT: as Peer.owner
+    owner: u64, // as Peer.owner
     on_open: Option<SigCb>,
     on_close: Option<SigCb>,
     on_message: Option<SigCb>,
@@ -262,8 +261,7 @@ struct Resync {
     t0: i64,
 }
 
-/// Nim's `OrderedTable[uint32, uint64]`: insertion order, an update keeps
-/// the key's place.
+/// A u32 -> u64 map in insertion order; an update keeps the key's place.
 #[derive(Default)]
 struct OrderedTable {
     v: Vec<(u32, u64)>,
@@ -274,7 +272,7 @@ impl OrderedTable {
         self.v.iter().any(|e| e.0 == k)
     }
     fn get(&self, k: u32) -> u64 {
-        // Nim's `t[k]` raises KeyError on a missing key
+        // A missing key panics
         self.v.iter().find(|e| e.0 == k).expect("key not found").1
     }
     fn set(&mut self, k: u32, val: u64) {
@@ -332,7 +330,7 @@ struct RB {
     note_left: bool,
     last_rx: i32,
     last_msg_at: i64,
-    // PORT: array[SENT_LOG_MAX, ...]: Vecs of that length (rb_connect)
+    // SENT_LOG_MAX long each (rb_connect)
     sent_frames: Vec<i32>,
     sent_bits: Vec<u16>,
     sent_count: isize,
@@ -388,33 +386,33 @@ struct Session {
     rb: Option<RbRef>,
 }
 
-/// What the app provides (Nim `OnlineHooks`; DESKTOP_SPLIT.md rule 5).
+/// What the app provides.
 /// `capture` freezes the solo game and returns its ROM file and a full
 /// state (empty on failure); `make_gba`/`make_gb` build a core for a ROM
 /// file as the app builds its solo one.
 pub trait OnlineHost {
     fn ol(&mut self) -> &mut OnlineLink;
     fn now_ms(&mut self) -> i64;
-    /// Nim `hooks.log != nil`
+    /// Whether the host logs
     fn has_log(&self) -> bool {
         false
     }
     fn log(&mut self, _s: &str) {}
     fn capture(&mut self) -> (String, Vec<u8>);
-    /// `Err(msg)`: the Nim hook raised; `Ok(None)`: it returned nil.
+    /// `Err(msg)`: the build failed with a message; `Ok(None)`: no core.
     fn make_gba(&mut self, rom: &str) -> Result<Option<Box<Gba>>, String>;
     fn make_gb(&mut self, rom: &str) -> Result<Option<Box<Gb>>, String>;
     /// the cores run: present the local one
     fn started(&mut self);
     /// the session is over: take back the solo core
     fn ended(&mut self);
-    /// Nim `hooks.resynced != nil`
+    /// Whether the host has a `resynced` hook
     fn has_resynced(&self) -> bool {
         false
     }
     /// a re-sync built new cores: present the local one
     fn resynced(&mut self) {}
-    /// Nim `hooks.bios != nil`
+    /// Whether the host has a `bios` hook
     fn has_bios(&self) -> bool {
         false
     }
@@ -430,7 +428,6 @@ pub trait OnlineHost {
 }
 
 pub struct OnlineLink {
-    // PORT: `hooks` is the OnlineHost the procs are given.
     pub signal_url: String,
     pub cache_dir: String, // where the friend's ROM goes
     pub live_path: String, // the relaunch goodbye's record
@@ -453,11 +450,10 @@ pub struct OnlineLink {
     pub rb_gb: Option<GbRollbackSession>,
     pub rb_local: isize,
     rb_paths: [String; 2],
-    // PORT: `mute: ReplayMute` is the sessions' `mute_replays` (see
-    // mute_replays below).
+    // Replay muting is the sessions' `mute_replays` (see mute_replays below).
     pub resume_give_up: isize,
     pub session_bios_hle: bool, // make_gba: build on HLE without an image (the friend's BIOS differs)
-    link_id: u64,               // PORT: which events are this link's (pump_network)
+    link_id: u64,               // which events are this link's (pump_network)
 }
 
 // The network's objects by id, for every link in the process: the event
@@ -466,10 +462,10 @@ thread_local! {
     static peers_pc: RefCell<HashMap<isize, PeerRef>> = RefCell::new(HashMap::new());
     static peers_dc: RefCell<HashMap<isize, PeerRef>> = RefCell::new(HashMap::new());
     static sigs: RefCell<HashMap<isize, SigRef>> = RefCell::new(HashMap::new());
-    // PORT: events drained by one link's service that are another's
+    // events drained by one link's service that are another's
     static held_events: RefCell<Vec<(u64, NetEvent)>> = const { RefCell::new(Vec::new()) };
     static next_link_id: Cell<u64> = const { Cell::new(1) };
-    // PORT: std/random's state (randomize / rand), a xorshift
+    // rand's state, a xorshift (seeded by randomize)
     static rng_state: Cell<u64> = const { Cell::new(0x9E3779B97F4A7C15) };
 }
 
@@ -479,7 +475,7 @@ fn randomize() {
     rng_state.set(t | 1);
 }
 
-/// Nim `rand(max)`: 0..=max.
+/// 0..=max.
 fn rand(max: isize) -> isize {
     let mut x = rng_state.get();
     x ^= x << 13;
@@ -517,8 +513,6 @@ fn random_hex(n: isize) -> String {
     result
 }
 
-// PORT: `hooks` dropped (OnlineHost); every argument passed (signal_url
-// defaults to SIGNAL_URL in the Nim).
 pub fn new_online_link(cache_dir: &str, live_path: &str, signal_url: &str) -> OnlineLink {
     randomize();
     let link_id = next_link_id.get();
@@ -573,12 +567,12 @@ fn is_session(ol: &OnlineLink, s: &SessionRef) -> bool {
     opt_is(&ol.session, s)
 }
 
-/// `s.rb` (Nim reads it through the ref each time)
+/// `s.rb`, read through the ref each time
 fn rb_of(s: &SessionRef) -> Option<RbRef> {
     s.borrow().rb.clone()
 }
 
-// Nim's JsonNode access: `m{"k"}.getStr(default)`, `m{"k"}`.
+// JSON field access: a string with a default, or the value.
 fn get_str(m: Option<&Value>, key: &str, default: &str) -> String {
     match m.and_then(|v| v.get(key)).and_then(|v| v.as_str()) {
         Some(s) => s.to_string(),
@@ -632,7 +626,7 @@ fn run_timers(h: &mut dyn OnlineHost) {
     }
 }
 
-/// The bodies of the Nim's timer closures.
+/// The bodies of the timer callbacks.
 fn run_timer(h: &mut dyn OnlineHost, f: TimerFn) {
     match f {
         TimerFn::Arm { s, f } => {
@@ -992,8 +986,8 @@ fn dispatch(h: &mut dyn OnlineHost, e: NetEvent) {
     }
 }
 
-/// PORT: the link an event is for (its object's owner), or None for one no
-/// link owns (dispatched where it is drained, as every event in the Nim).
+/// The link an event is for (its object's owner), or None for one no link
+/// owns (dispatched where it is drained).
 fn event_owner(e: &NetEvent) -> Option<u64> {
     match e {
         EvWsOpen { id } | EvWsClosed { id, .. } | EvWsMessage { id, .. } => {
@@ -1020,7 +1014,7 @@ fn event_owner(e: &NetEvent) -> Option<u64> {
     }
 }
 
-/// PORT: poll_event for one link: an event held for it first, else the next
+/// poll_event for one link: an event held for it first, else the next
 /// from the network that is not another link's (those are held).
 fn next_event(me: u64, e: &mut NetEvent) -> bool {
     let held = held_events.with_borrow_mut(|q| match q.iter().position(|(o, _)| *o == me) {
@@ -1040,7 +1034,7 @@ fn next_event(me: u64, e: &mut NetEvent) -> bool {
     false
 }
 
-// ─────────────── the callbacks' bodies (the Nim's closures) ───────────────
+// ─────────────── the callbacks' bodies ───────────────
 
 fn peer_on_desc(cb: PeerSend, sdp: &str, typ: &str) {
     let obj = json!({"t": "sdp", "d": {"type": typ, "sdp": sdp}});
@@ -1382,7 +1376,7 @@ pub fn fmt_away(ms: i64) -> String {
     format!("{}:{:0>2}", s / 60, (s % 60).to_string())
 }
 
-/// Nim splitFile(p).ext: the last extension with its dot, "" for none.
+/// The last extension with its dot, "" for none.
 fn split_ext(p: &str) -> String {
     match std::path::Path::new(p).extension() {
         Some(e) => format!(".{}", e.to_string_lossy()),
@@ -1390,7 +1384,7 @@ fn split_ext(p: &str) -> String {
     }
 }
 
-/// Nim parentDir.
+/// The parent directory.
 fn parent_dir(p: &str) -> String {
     match std::path::Path::new(p).parent() {
         Some(d) => d.to_string_lossy().into_owned(),
@@ -1402,7 +1396,7 @@ fn join_path(a: &str, b: &str) -> String {
     std::path::Path::new(a).join(b).to_string_lossy().into_owned()
 }
 
-/// Nim removeFile: a missing file is not an error.
+/// A missing file is not an error.
 fn remove_file(p: &str) -> std::io::Result<()> {
     match std::fs::remove_file(p) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
@@ -1739,7 +1733,7 @@ fn send_our_rom(h: &mut dyn OnlineHost, s: &SessionRef) {
 /// A ROM in the folder of this player's own that is exactly `want`, or "".
 fn find_local_rom(h: &mut dyn OnlineHost, want: RomIdentity, near: &str) -> Vec<u8> {
     let t0 = now(h);
-    // PORT: Nim's try/except around walkDir: any error ends the search.
+    // Any error ends the search.
     let rd = match std::fs::read_dir(parent_dir(near)) {
         Ok(rd) => rd,
         Err(_) => return Vec::new(),
@@ -1823,11 +1817,8 @@ pub fn local_gb(ol: &mut OnlineLink) -> Option<&mut Gb> {
 
 // A rolled-back frame was already heard: its re-simulation queues nothing
 // (the mix itself still runs, so the core stays bit-identical).
-// PORT: Nim's mute_replays(core) wraps the local core's scheduler.dispatch
-// with a ReplayMute whose session cursor is set once the session is built
-// (`ol.mute.gba = ol.rb_gba`). The Rust scheduler holds no closure: the
-// wrapper is the core's `replay_mute` test in SchedHost::sched_dispatch, and
-// the cursor is the session's `mute_replays` (set in build_cores, cleared by
+// The mute is the core's `replay_mute` test in SchedHost::sched_dispatch,
+// switched by the session's `mute_replays` (set in build_cores, cleared by
 // unmute), which raises `replay_mute` on the local core for its replays.
 
 /// Before the session goes: the wrapper (left on the core) passes through.
@@ -1938,7 +1929,7 @@ fn drop_cores(ol: &mut OnlineLink) {
 /// Leave the session but keep playing: this player's core, with its
 /// progress, becomes the solo core with the cable unplugged; the friend's
 /// goes. Called by the app from `ended`.
-/// PORT: returns the core itself (moved out of the session, rule 3).
+/// Returns the core itself (moved out of the session).
 pub fn take_solo(ol: &mut OnlineLink) -> (Option<Box<Gba>>, Option<Box<Gb>>) {
     unmute(ol);
     let mut result: (Option<Box<Gba>>, Option<Box<Gb>>) = (None, None);
@@ -1998,7 +1989,6 @@ fn try_init(h: &mut dyn OnlineHost, s: &SessionRef) {
         Ok(())
     })();
     if let Err(e) = w {
-        // PORT: the OS error's text is Rust's, not Nim's OSError message.
         fail(h, &format!("Couldn't start the session: {}", e));
         return;
     }
@@ -2170,7 +2160,7 @@ fn beats(a: Press, b: Press) -> bool {
     a.n > b.n || (a.n == b.n && a.host && !b.host)
 }
 
-/// PORT: Nim's `reg: var Press` is the RB's register for `kind`.
+/// The RB's register for `kind`.
 fn press_reg(rb: &mut RB, kind: u8) -> &mut Press {
     if kind == K_SPEED { &mut rb.speed_reg } else { &mut rb.pause_reg }
 }
@@ -2258,8 +2248,7 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
             }
             if frame >= 0 {
                 let ol = h.ol();
-                // PORT: a failed checkpoint load raises out of feed_remote in
-                // the Nim (uncaught: the app ends); here it panics.
+                // A failed checkpoint load panics.
                 if let Some(r) = ol.rb_gb.as_mut() {
                     r.feed_remote(frame as isize, bits).expect("rollback: checkpoint load failed");
                 } else if let Some(r) = ol.rb_gba.as_mut() {
@@ -2496,7 +2485,7 @@ pub fn tick(h: &mut dyn OnlineHost, local_bits: u16) -> isize {
     }
     let frame: isize;
     let ol = h.ol();
-    // PORT: tick raises a failed checkpoint load in the Nim; here it panics.
+    // A failed checkpoint load panics.
     if let Some(r) = ol.rb_gb.as_mut() {
         if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gb::GbRbStatus::Stalled {
             return -1;
@@ -2584,7 +2573,6 @@ pub fn head(ol: &OnlineLink) -> isize {
 // there (18/19), and with the friend's in hand restarts the session from the
 // two states on fresh cores, as the start builds them, and says so (20).
 
-/// Nim's `tuple[checks, mismatches, resyncs: int; ms: seq[int]]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SyncStats {
     pub checks: isize,
@@ -3107,7 +3095,6 @@ fn can_resume(ol: &OnlineLink) -> bool {
     }
 }
 
-/// Nim's `tuple[paused, double: bool]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResumeState {
     pub paused: bool,
@@ -3460,7 +3447,7 @@ fn bye_url(ol: &OnlineLink) -> String {
     } else if u.starts_with("ws://") {
         u = format!("http://{}", &u[5..]);
     }
-    // Nim find: -1 when absent
+    // No "://": 2 (a not-found -1, plus 3)
     let scheme_end = match u.find("://") {
         Some(i) => i + 3,
         None => 2,
@@ -3647,8 +3634,8 @@ pub fn shutdown(h: &mut dyn OnlineHost, why: &str) {
     }
 }
 
-/// Every link's network events, in arrival order.
-/// PORT: this link's events (and the ones held for it); see the top.
+/// This link's network events (and the ones held for it), in arrival order;
+/// see the top.
 pub fn pump_network(h: &mut dyn OnlineHost) {
     let me = h.ol().link_id;
     let mut e = NetEvent::default();

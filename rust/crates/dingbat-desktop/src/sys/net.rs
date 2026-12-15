@@ -1,12 +1,11 @@
-//! link_cable.nim's socket calls std and socket2 have no safe form for:
-//! std/nativesockets' `selectRead`/`selectWrite` on one socket (poll on
-//! Unix, select on Windows), and on Windows the exception-set select and
-//! SO_EXCLUSIVEADDRUSE. Owner: bucket D4.
+//! link_cable.rs's socket calls std and socket2 have no safe form for:
+//! read/write readiness of one socket (poll on Unix, select on Windows), and
+//! on Windows the exception-set select and SO_EXCLUSIVEADDRUSE.
 #![allow(dead_code)]
 
 use std::io;
 
-/// std/net's `listen(backlog = SOMAXCONN)`.
+/// The listen backlog.
 #[cfg(unix)]
 pub const SOMAXCONN: i32 = libc::SOMAXCONN;
 #[cfg(windows)]
@@ -30,29 +29,28 @@ fn poll_one<S: AsNetFd>(s: &S, events: i16, timeout_ms: i32) -> i32 {
     if pfd.revents != 0 { 1 } else { 0 }
 }
 
-/// `selectRead(@[fd], timeout_ms)`: 1 when readable (or an accept is
+/// 1 when readable (or an accept is
 /// pending), 0 when not within the timeout, -1 on error.
 #[cfg(unix)]
 pub fn select_read<S: AsNetFd>(s: &S, timeout_ms: i32) -> i32 {
     poll_one(s, libc::POLLIN, timeout_ms)
 }
 
-/// `selectWrite(@[fd], timeout_ms)`: 1 when writable (a non-blocking
+/// 1 when writable (a non-blocking
 /// connect has finished, either way), 0 when not, -1 on error.
 #[cfg(unix)]
 pub fn select_write<S: AsNetFd>(s: &S, timeout_ms: i32) -> i32 {
     poll_one(s, libc::POLLOUT, timeout_ms)
 }
 
-/// std/net's `timeoutWrite` (connect with a timeout): poll for
-/// POLLOUT|POLLWRBAND; 1 when ready.
+/// For a connect with a timeout: poll for POLLOUT|POLLWRBAND; 1 when ready.
 #[cfg(unix)]
 pub fn timeout_write<S: AsNetFd>(s: &S, timeout_ms: i32) -> i32 {
     poll_one(s, libc::POLLOUT | libc::POLLWRBAND, timeout_ms)
 }
 
 /// A non-blocking connect's "started" result: EINPROGRESS or EINTR
-/// (Windows: WSAEWOULDBLOCK), which std/net's connectAsync counts as success.
+/// (Windows: WSAEWOULDBLOCK), counted as success.
 pub fn connect_in_progress(e: &io::Error) -> bool {
     #[cfg(unix)]
     {
@@ -135,7 +133,7 @@ pub fn select_except<S: AsNetFd>(s: &S, timeout_ms: i32) -> i32 {
     select_one(s, 2, timeout_ms)
 }
 
-/// `setSockOptInt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1)`.
+/// SO_EXCLUSIVEADDRUSE on.
 #[cfg(windows)]
 pub fn set_exclusive_addr_use<S: AsNetFd>(s: &S) -> io::Result<()> {
     let one: i32 = 1;

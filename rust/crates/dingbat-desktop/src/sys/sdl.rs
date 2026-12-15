@@ -1,14 +1,12 @@
-//! Safe wrappers for the SDL 3 calls the Nim makes. Names: the Nim sdl3
-//! package's spelling (`SDL_` dropped, first letter lower case) in snake
-//! case: `createWindow` -> `create_window`, `metal_CreateView` ->
-//! `metal_create_view`. Arguments in C order; Nim `var` out-parameters are
-//! `&mut`. Types and constants keep their C names from sdl3-sys
-//! (`SDL_Event`, `SDL_EVENT_QUIT`, `SDL_WINDOW_RESIZABLE`): the Nim's
-//! `EVENT_QUIT` is `SDL_EVENT_QUIT` here. Hint and property names are `&str`
-//! consts under the Nim's names (`HINT_*`, `PROP_*`).
+//! Safe wrappers for the SDL 3 calls the desktop makes. Names: the C name
+//! with `SDL_` dropped, in snake case: `SDL_CreateWindow` -> `create_window`,
+//! `SDL_Metal_CreateView` -> `metal_create_view`. Arguments in C order;
+//! out-parameters are `&mut`. Types and constants keep their C names from
+//! sdl3-sys (`SDL_Event`, `SDL_EVENT_QUIT`, `SDL_WINDOW_RESIZABLE`). Hint and
+//! property names are `&str` consts without the prefix (`HINT_*`, `PROP_*`).
 //!
-//! Every sdl3 proc src/dingbat.nim and src/dingbat/frontend/*.nim call is
-//! here; common/audio_out.nim's audio stream calls are in audio.rs (D3).
+//! Every SDL call of the app and the front end is here or in an
+//! `extra_dN.rs`; the audio stream calls are in audio.rs.
 //!
 //! Front-end code does `use crate::sys::sdl::*;`. The raw functions come
 //! along with sdl3-sys's types but are `unsafe`, which the front-end
@@ -17,8 +15,6 @@
 //! What SDL creates and the app destroys is owned: `Window`, `GlContext`,
 //! `MetalView`, `Gamepad`, `Joystick` close themselves when dropped, and
 //! no raw pointer leaves this file.
-//!
-//! Owner: bucket D1 (DESKTOP_SPLIT.md), as for imgui.rs.
 
 pub use super::CPtr;
 pub use sdl3_sys::everything::*;
@@ -27,14 +23,14 @@ use super::{cstr, from_cstr};
 use std::cell::RefCell;
 use std::ffi::{CString, c_void};
 
-// Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
+// The extra_dN.rs wrappers, so one glob import finds them all.
 pub use super::extra_d2::*;
 pub use super::extra_d3::*;
 pub use super::extra_d4::*;
 pub use super::extra_d5::*;
 pub use super::extra_d6::*;
 
-// ---- hints and properties (the Nim's HINT_* / PROP_* constants) ----
+// ---- hints and properties (SDL_HINT_* / SDL_PROP_* without the prefix) ----
 
 pub const HINT_VIDEO_DRIVER: &str = "SDL_VIDEO_DRIVER";
 pub const HINT_AUDIO_DRIVER: &str = "SDL_AUDIO_DRIVER";
@@ -54,7 +50,7 @@ pub fn quit() {
     unsafe { SDL_Quit() }
 }
 
-/// Nim `$getError()`.
+/// SDL's last error message, copied.
 pub fn get_error() -> String {
     // SAFETY: SDL's message, NUL-terminated, copied at once.
     unsafe { from_cstr(SDL_GetError()) }
@@ -198,7 +194,7 @@ pub(crate) fn cocoa_window(window: &Window) -> *mut c_void {
     unsafe { SDL_GetPointerProperty(SDL_GetWindowProperties(window.0.as_ptr()), n.as_ptr(), std::ptr::null_mut()) }
 }
 
-/// Nim `getMouseFocus() == app.window`.
+/// The mouse is over `window`.
 pub fn has_mouse_focus(window: &Window) -> bool {
     // SAFETY: plain call; the pointer is only compared.
     unsafe { SDL_GetMouseFocus() == window.0.as_ptr() }
@@ -232,7 +228,7 @@ pub fn get_current_display_mode(display_id: SDL_DisplayID) -> Option<CPtr<SDL_Di
     CPtr::new(unsafe { SDL_GetCurrentDisplayMode(display_id) } as *mut SDL_DisplayMode)
 }
 
-// ---- Metal (presenter.nim) ----
+// ---- Metal (presenter.rs) ----
 
 /// A window's Metal view, destroyed when dropped (before its window).
 pub struct MetalView(CPtr<c_void>);
@@ -257,7 +253,7 @@ impl MetalView {
     }
 }
 
-// ---- OpenGL (presenter_gl.nim) ----
+// ---- OpenGL (presenter_gl.rs) ----
 
 pub fn gl_set_attribute(attr: SDL_GLAttr, value: i32) -> bool {
     // SAFETY: plain call.
@@ -281,7 +277,7 @@ impl GlContext {
     }
 }
 
-/// `None` on failure, as the Nim tests (`ctx == nil`).
+/// `None` on failure.
 pub fn gl_create_context(window: &Window) -> Option<GlContext> {
     // SAFETY: a live window created with SDL_WINDOW_OPENGL.
     let c = unsafe { SDL_GL_CreateContext(window.0.as_ptr()) };
@@ -317,7 +313,7 @@ pub fn get_scancode_from_key(key: SDL_Keycode, modstate: &mut SDL_Keymod) -> SDL
     unsafe { SDL_GetScancodeFromKey(key, modstate) }
 }
 
-/// Nim `$getKeyName(k)`.
+/// The key's name, copied.
 pub fn get_key_name(key: SDL_Keycode) -> String {
     // SAFETY: SDL's NUL-terminated name, copied at once.
     unsafe { from_cstr(SDL_GetKeyName(key)) }
@@ -468,8 +464,8 @@ pub fn push_text_input(window_id: SDL_WindowID, text: &str) -> bool {
     unsafe { SDL_PushEvent(&mut e) }
 }
 
-/// The SDL_Event union's members, read as the Nim reads them
-/// (`event.type`, `event.key.key`): `event.type_()`, `event.key().key`.
+/// The SDL_Event union's members (`event.type`, `event.key.key` in C):
+/// `event.type_()`, `event.key().key`.
 /// Each checks the event's type and panics on another kind (a member with
 /// a `bool` field read from another's bytes would be undefined). The `_mut`
 /// forms are for the events gui_driver builds from `SDL_Event::default()`
@@ -491,7 +487,7 @@ pub trait EventExt {
     fn wheel_mut(&mut self) -> &mut SDL_MouseWheelEvent;
     fn drop_mut(&mut self) -> &mut SDL_DropEvent;
     fn quit_mut(&mut self) -> &mut SDL_QuitEvent;
-    /// Nim `$evt.drop.data` (SDL owns the string): "" for a drop event
+    /// The drop's data, copied (SDL owns the string): "" for a drop event
     /// without one.
     fn drop_data(&self) -> String;
 }

@@ -1,5 +1,3 @@
-//! Port of src/dingbat/frontend/game_lock.nim.
-//!
 //! Which dingbat window owns a game's files. Two windows on one ROM would
 //! each rewrite the whole `.sav` over the other's progress and share the
 //! state slots and cheats, so a second window on a game is refused.
@@ -11,11 +9,11 @@
 //!   folder, symlinks resolved, plus name minus extension). A zip's ROM sits
 //!   in a cache folder keyed by the zip's real path, so a zip opened twice
 //!   is covered too;
-//! * save-state slots: `<rom file name>-<identity>` (persist.nim), shared by
+//! * save-state slots: `<rom file name>-<identity>` (persist.rs), shared by
 //!   every folder's copy of a game under the same file name.
 //!
 //! The OS drops a lock when its process ends, so a crash never leaves a game
-//! unopenable. No SDL: tests/desktop_persist_test.nim runs two "windows" in
+//! unopenable. No SDL: desktop_persist_test runs two "windows" in
 //! one process, since two open file descriptions conflict under both flock
 //! and LockFileEx.
 #![forbid(unsafe_code)]
@@ -30,12 +28,11 @@ use std::fs::{File, OpenOptions, TryLockError};
 /// One lock. `key` names what it covers ("" = nothing); `held` is false
 /// for a claim that reuses the window's own lock (a Reset) or that went
 /// ahead without one (the lock file could not be made).
-// PORT: the Nim's fd / Handle is the open `File` (std's `try_lock` is flock
-// LOCK_EX|LOCK_NB on Unix and LockFileEx EXCLUSIVE|FAIL_IMMEDIATELY on
-// Windows; std opens O_CLOEXEC / not inheritable, so a child process never
-// keeps the lock alive after dingbat ends). Not Clone: dropping a
-// FileLock closes the file, which lets go of the lock (Nim kept an
-// overwritten or forgotten fd open until the process ended).
+// The lock is the open `File` (std's `try_lock` is flock LOCK_EX|LOCK_NB on
+// Unix and LockFileEx EXCLUSIVE|FAIL_IMMEDIATELY on Windows; std opens
+// O_CLOEXEC / not inheritable, so a child process never keeps the lock alive
+// after dingbat ends). Not Clone: dropping a FileLock closes the file, which
+// lets go of the lock.
 #[derive(Default, Debug)]
 pub struct FileLock {
     pub key: String,
@@ -96,7 +93,7 @@ pub fn files_key(rom_path: &str) -> String {
     fold(join_path(&canonical_dir(rom_path), &change_file_ext(&extract_filename(rom_path), "")))
 }
 
-/// What the save-state slots are named from (persist.nim `state_file_name`):
+/// What the save-state slots are named from (persist.rs `state_file_name`):
 /// every slot of a game under that file name, in whatever folder.
 pub fn states_key(rom_path: &str, identity: u32) -> String {
     fold(state_file_name(rom_path, identity, 0))
@@ -110,7 +107,7 @@ pub fn lock_path(lock_dir: &str, kind: &str, key: &str) -> String {
 /// a process that had it open lock an unlinked file while a third locks a
 /// new one under the same name.
 pub fn release(l: &mut FileLock) {
-    // PORT: replacing `l` drops its File, which closes it (Nim: close(fd)).
+    // Replacing `l` drops its File, which closes it.
     *l = FileLock::default();
 }
 

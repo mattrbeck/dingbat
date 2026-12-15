@@ -1,7 +1,7 @@
-//! gba_debug.nim: the GBA's Video, IO Registers, Scheduler and
-//! Experimental Settings windows.
-// PORT: GbaDebug.gba (the app's core) is not a field: the procs that read it
-// take `gba: &mut Gba` after the object (DESKTOP_SPLIT.md rule 4).
+//! The GBA's Video, IO Registers, Scheduler and Experimental Settings
+//! windows.
+// The app's core is not a field: the functions that read it take
+// `gba: &mut Gba` after the object.
 #![forbid(unsafe_code)]
 
 use dingbat_core::common::scheduler::*;
@@ -31,7 +31,7 @@ pub fn render_menu_items(d: &mut GbaDebug) {
 
 fn render_palettes(d: &mut GbaDebug, gba: &mut Gba) {
     if igBeginTabItem("Palettes", None, 0) {
-        // PORT: Nim views pram as UncheckedArray[uint16]: little-endian pairs.
+        // pram's bytes as little-endian u16 pairs.
         let pram = &gba.ppu.pram;
         let flags = ImGuiColorEditFlags_NoAlpha as i32
             | ImGuiColorEditFlags_NoPicker as i32

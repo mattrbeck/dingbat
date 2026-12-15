@@ -1,23 +1,22 @@
-//! tests/desktop_online_link_test.nim: the desktop's online link
-//! (online_link.rs) between two links in this process, over real WebRTC
-//! data channels and a local signaling server (web/signaling/server.js, so
-//! node must be on PATH). Each side's game is its own solo core, snapshotted
-//! as the app would. Checks: pairing, the rollback cores agreeing bit for
-//! bit, the link itself working through them (attachtest.gba's rounds), a
-//! cross-game ROM transfer, a dropped connection resuming, Disconnect handing
-//! each player back a solo core, and a Game Boy pair. And the sync checks
-//! (docs/dev/multiplayer.md): fingerprints agree in step; one side's copy of
-//! the friend's game set back is caught, both re-sync on fresh cores, and
-//! they agree again after.
+//! The desktop's online link (online_link.rs) between two links in this
+//! process, over real WebRTC data channels and a local signaling server
+//! (web/signaling/server.js, so node must be on PATH). Each side's game is its
+//! own solo core, snapshotted as the app would. Checks: pairing, the rollback
+//! cores agreeing bit for bit, the link itself working through them
+//! (attachtest.gba's rounds), a cross-game ROM transfer, a dropped connection
+//! resuming, Disconnect handing each player back a solo core, and a Game Boy
+//! pair. And the sync checks (docs/dev/multiplayer.md): fingerprints agree in
+//! step; one side's copy of the friend's game set back is caught, both re-sync
+//! on fresh cores, and they agree again after.
 //!
 //! Needs feature `online` (deps/webrtc) to pass; without it rtc.rs's stub
 //! fails every connection, so only the last block can. Run from the repo
 //! root: cargo build --profile testrel -p dingbat-desktop
 //! --no-default-features --features test_harness,online --bin desktop_online_link_test
 //!
-//! PORT: each side is an `OnlineHost` (the Nim's hooks closures); the
-//! buttons come from a small xorshift, not std/random (nothing checks
-//! their values); an unhandled Nim exception is an `Err` printed as one.
+//! Each side is an `OnlineHost`; the buttons come from a small xorshift
+//! (nothing checks their values); a setup error is an `Err`, printed as an
+//! unhandled exception (exit 1).
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -51,17 +50,17 @@ fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// Nim's `/` (joinPath).
+/// `a` joined with `b`.
 fn j(a: &str, b: &str) -> String {
     std::path::Path::new(a).join(b).to_string_lossy().into_owned()
 }
 
-/// Nim's `$` on a seq[int].
+/// A list printed as `@[1, 2]`.
 fn nim_seq(v: &[isize]) -> String {
     format!("@[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
-/// Nim's std/random stand-in (PORT: see the top).
+/// The buttons' xorshift (see the top).
 #[derive(Clone, Copy)]
 struct Rand(u64);
 
@@ -119,7 +118,7 @@ struct Side {
     double: bool,
     rng: Rand,
     bits: u16,
-    // PORT: `hooks.bios`, set by the sync block (None: nil)
+    // What `bios` returns (None: no BIOS hook), set by the sync block
     bios: Option<BiosIdentity>,
 }
 
@@ -241,7 +240,6 @@ fn service_all(sides: &mut [&mut Side]) {
     }
 }
 
-// PORT: `cond` gets the sides (the Nim closure captures them).
 fn wait_until(sides: &mut [&mut Side], ms: i64, cond: &mut dyn FnMut(&mut [&mut Side]) -> bool) -> bool {
     let t0 = now_ms();
     while now_ms() - t0 < ms {
@@ -282,7 +280,7 @@ fn run_frames(a: &mut Side, b: &mut Side, n: isize, ms: i64) -> bool {
 }
 
 /// The signaling server, stopped (and, for the first, the temp dir removed)
-/// when dropped: the Nim's `defer`s.
+/// when dropped.
 struct Server {
     child: std::process::Child,
     remove: Option<String>,
@@ -290,7 +288,6 @@ struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        // PORT: SIGKILL (Child::kill), where the Nim terminates (SIGTERM).
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(tmp) = &self.remove {
@@ -477,8 +474,8 @@ fn main_() -> Result<(), String> {
         let mut a = make_side("g", ATTACH_ROM, &tmp, port)?;
         connect(&mut a, "x!");
         check(a.ol.status_error && !active(&a.ol), "a code under 3 characters is refused");
-        // PORT: Nim `new_online_link(a.ol.hooks, ...)`: a host of its own that
-        // logs as `a` does (the other hooks are never reached).
+        // A host of its own that logs as `a` does (the other hooks are never
+        // reached).
         let mut dead = Side {
             name: a.name.clone(),
             rom: a.rom.clone(),

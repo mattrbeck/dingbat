@@ -1,9 +1,8 @@
 //! The Open ROM / BIOS file dialog.
 //!
-//! PORT: `FileExplorer.cfg` aliased the app's Config: the procs that used it
-//! take `cfg` (DESKTOP_SPLIT.md rule 4). `render` is `render_file_explorer`
-//! (the widgets' shared name, PORTING.md overloads). Nim's std/os path
-//! procs are game_load's `nimos` ones.
+//! The app's Config is passed in (`cfg`). `render` is `render_file_explorer`
+//! (the widgets' shared name with the type as a suffix). Path functions are
+//! game_load's `nimos` ones.
 #![forbid(unsafe_code)]
 
 use crate::game_load::nimos::{join_path, normalize_path, parent_dir};
@@ -29,8 +28,7 @@ pub struct FileExplorer {
 
 fn gather_entries(fe: &mut FileExplorer, cfg: &mut Config) {
     fe.entries.clear();
-    // PORT: walkDir yields nothing for a missing directory and the Nim drops
-    // any error; read_dir's errors are dropped the same way.
+    // A missing or unreadable directory lists nothing; errors are dropped.
     if let Ok(rd) = std::fs::read_dir(&cfg.explorer_dir) {
         for ent in rd.flatten() {
             let name = ent.file_name().to_string_lossy().into_owned();

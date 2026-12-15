@@ -1,16 +1,13 @@
-//! common/audio_out.nim's desktop branch: an SDL 3 audio stream bound to the
+//! The desktop's audio output: an SDL 3 audio stream bound to the
 //! default playback device, behind the five calls the cores make. The stream
 //! converts to whatever the device wants, so what is queued is always played
 //! at the rate and format it was opened with (otherwise Windows WASAPI hands
 //! back float32 44.1/48 kHz and pacing runs at ~2x).
 //!
-//! PORT: the Rust core's audio_out.rs routes those calls to an installed
-//! `AudioSink` (as its iOS branch does); `audio_install()` installs this one,
-//! once, before the first core is built (the app's main). The queue's depth
-//! is then SDL's stream depth, as in Nim. Not DESKTOP_SPLIT.md rule 9's pull
-//! (a get-callback draining the core's queue): the sink is the Nim branch
-//! line for line and needs no change to the core.
-//! Owner: bucket D3.
+//! The core's audio_out.rs routes those calls to an installed `AudioSink`
+//! (as its iOS branch does); `audio_install()` installs this one, once,
+//! before the first core is built (the app's main). The queue's depth is
+//! then SDL's stream depth: the cores push into it, nothing pulls.
 
 use super::sdl::*;
 use dingbat_core::common::audio_out::{AudioSink, SampleFormat, audio_set_sink};
@@ -18,7 +15,7 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::{Mutex, MutexGuard};
 
-/// The Nim's `HINT_AUDIO_DEVICE_SAMPLE_FRAMES`.
+/// SDL's `SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES`.
 pub const HINT_AUDIO_DEVICE_SAMPLE_FRAMES: &str = "SDL_AUDIO_DEVICE_SAMPLE_FRAMES";
 
 /// An open device stream, destroyed (its device closed) when dropped.
@@ -63,7 +60,7 @@ impl Stream {
     }
 }
 
-/// The Nim module's `var stream: AudioStream = nil`.
+/// The open stream, if any.
 static STREAM: Mutex<Option<Stream>> = Mutex::new(None);
 
 fn stream() -> MutexGuard<'static, Option<Stream>> {

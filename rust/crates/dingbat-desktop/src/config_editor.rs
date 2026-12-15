@@ -1,12 +1,11 @@
 //! The Settings window: the five tabs' widgets, Apply / Revert / OK, Reset
 //! to Defaults, and the X's "Discard changes?".
 //!
-//! PORT: `ConfigEditor.cfg` and `.fe` aliased the app's Config and
-//! FileExplorer, and `live_sync` reached back into the app: the host
-//! (DESKTOP_SPLIT.md rules 4 and 5) hands all three over,
-//! `ConfigEditorHost::parts()`. Procs that only touch the editor take it;
-//! those that need the Config take it after the editor. `render` is
-//! `render_config_editor` (the widgets' shared name, PORTING.md overloads).
+//! The app's Config and FileExplorer, and `live_sync` into the app: the host
+//! hands all three over, `ConfigEditorHost::parts()`. Functions that only
+//! touch the editor take it; those that need the Config take it after the
+//! editor. `render` is `render_config_editor` (the widgets' shared name with
+//! the type as a suffix).
 #![forbid(unsafe_code)]
 
 use crate::bios_selection::*;
@@ -38,7 +37,7 @@ pub struct ConfigEditor {
 /// niceties, frame size) into the live core.
 pub trait ConfigEditorHost {
     fn parts(&mut self) -> (&mut ConfigEditor, &mut Config, &mut FileExplorer);
-    /// Nim `ed.live_sync != nil`.
+    /// Whether the host has a `live_sync` hook.
     fn has_live_sync(&self) -> bool {
         false
     }

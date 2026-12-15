@@ -1,8 +1,8 @@
-//! tests/online_peer.nim: a headless online-link player for end-to-end runs
-//! against the desktop app (tests/desktop_online_e2e.sh), a browser or a
-//! phone: it loads a ROM, joins CODE on the signaling server, plays random
-//! buttons to frame N, then logs both cores' checksum once the friend's
-//! inputs up to it are in (the app's DINGBAT_LINK_STOP_AT logs its own).
+//! A headless online-link player for end-to-end runs against the desktop app
+//! (tests/desktop_online_e2e.sh), a browser or a phone: it loads a ROM, joins
+//! CODE on the signaling server, plays random buttons to frame N, then logs
+//! both cores' checksum once the friend's inputs up to it are in (the app's
+//! DINGBAT_LINK_STOP_AT logs its own).
 //!
 //!   online_peer ROM CODE [--signal=URL] [--frames=N] [--timeout=S] [--warmup=F]
 //!               [--drift=F]
@@ -11,10 +11,9 @@
 //! frames earlier, a divergence the sync checks must catch and re-sync.)
 //! "ONLINE SYNC" lines give the sync checks so far.
 //!
-//! PORT: the hooks are an `OnlineHost`; the buttons come from a small
-//! xorshift seeded 4242, not std/random (the friend's checksum is compared,
-//! not a fixed value); a core that won't build exits as Nim's unhandled
-//! exception does.
+//! The hooks are an `OnlineHost`; the buttons come from a small xorshift
+//! seeded 4242 (the friend's checksum is compared, not a fixed value); a core
+//! that won't build exits 1 as an unhandled exception.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -39,19 +38,18 @@ fn flush() {
     let _ = std::io::stdout().flush();
 }
 
-/// Nim's `quit(msg, code)`.
 fn quit(m: &str, code: i32) -> ! {
     eprintln!("{}", m);
     std::process::exit(code);
 }
 
-/// Nim's unhandled exception.
+/// An unhandled error: printed, exit 1.
 fn die(e: impl std::fmt::Display) -> ! {
     eprintln!("Error: unhandled exception: {}", e);
     std::process::exit(1);
 }
 
-/// Nim's parseInt (raises ValueError on junk).
+/// An integer; junk is an unhandled error.
 fn parse_int(s: &str) -> isize {
     match s.parse::<isize>() {
         Ok(v) => v,
@@ -59,12 +57,12 @@ fn parse_int(s: &str) -> isize {
     }
 }
 
-/// Nim's `$` on a seq[int].
+/// A list printed as `@[1, 2]`.
 fn nim_seq(v: &[isize]) -> String {
     format!("@[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "))
 }
 
-/// PORT: std/random stand-in (see the top).
+/// The buttons' xorshift (see the top).
 struct Rand(u64);
 
 impl Rand {
@@ -156,7 +154,7 @@ fn main() {
     let mut timeout: isize = 90;
     let mut warmup: isize = 0;
     let mut drift: isize = 0;
-    // PORT: std/parseopt's long options (`--key=val`, `--key:val`, `--key`).
+    // Long options (`--key=val`, `--key:val`, `--key`).
     for a in std::env::args().skip(1) {
         if let Some(opt) = a.strip_prefix("--").or_else(|| a.strip_prefix('-')).filter(|_| a.len() > 1) {
             let (key, val) = match opt.find(|c| c == '=' || c == ':') {

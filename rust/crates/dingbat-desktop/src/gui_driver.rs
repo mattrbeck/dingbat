@@ -42,8 +42,8 @@
 //! reach it and it never takes focus from what they are doing; the menu bar,
 //! which normally shows only while the mouse is over the window, shows while
 //! the driver's mouse is in it.
-// PORT: the module's vars are thread_locals (DESKTOP_SPLIT.md rule 2);
-// `raise`/`except CatchableError` is Result<_, String> carrying the message.
+// The module's state is thread_locals; a command's error is a
+// Result<_, String> carrying the message.
 #![forbid(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
@@ -84,12 +84,12 @@ thread_local! {
     static is_waiting: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Nim's `gui_driver.mouse_in`.
+/// The driver's mouse is in the window.
 pub fn mouse_in() -> bool {
     mouse_in_.get()
 }
 
-/// Nim's `gui_driver.dropped`.
+/// A `drop` command's path, waiting for handle_input ("" when none).
 pub fn dropped() -> String {
     dropped_.with_borrow(|s| s.clone())
 }
@@ -108,7 +108,7 @@ fn split_whitespace(s: &str) -> Vec<String> {
     s.split(|c| NIM_WHITESPACE.contains(&c)).filter(|p| !p.is_empty()).map(|p| p.to_string()).collect()
 }
 
-/// Nim's splitLines: \n, \r\n and \r end a line; a trailing one gives a last "".
+/// \n, \r\n and \r end a line; a trailing one gives a last "".
 fn split_lines(s: &str) -> Vec<String> {
     let b = s.as_bytes();
     let mut out = Vec::new();
@@ -128,7 +128,7 @@ fn split_lines(s: &str) -> Vec<String> {
     out
 }
 
-/// Nim's parseInt (sign, digits, `_` between digits).
+/// An optional sign, digits, `_` between digits.
 fn parse_int(s: &str) -> Result<isize, String> {
     let err = || format!("invalid integer: {}", s);
     let b = s.as_bytes();
@@ -155,7 +155,7 @@ fn parse_int(s: &str) -> Result<isize, String> {
     Ok((if neg { -v } else { v }) as isize)
 }
 
-/// Nim's parseHexInt (an optional 0x/0X/# prefix, hex digits, `_`).
+/// An optional 0x/0X/# prefix, hex digits, `_`.
 fn parse_hex_int(s: &str) -> Result<isize, String> {
     let err = || format!("invalid hex integer: {}", s);
     let b = s.as_bytes();
@@ -188,8 +188,7 @@ fn parse_hex_int(s: &str) -> Result<isize, String> {
     Ok(v as isize)
 }
 
-/// Nim's range-checked conversions (`cint(x)`, `int16(x)`, ...): out of
-/// range is a RangeDefect there, a panic here.
+/// A range-checked conversion: out of range panics.
 fn conv<T: TryFrom<isize>>(v: isize) -> T {
     T::try_from(v).ok().expect("value out of range")
 }
@@ -240,7 +239,7 @@ fn pad_cmd(w: &[String]) -> Result<String, String> {
         }
         "button" => {
             let b: i32 = conv(parse_int(&w[2])?);
-            // PORT: no NULL joystick reaches SDL: an unopened pad fails with
+            // No NULL joystick reaches SDL: an unopened pad fails with
             // SDL's last error rather than its invalid-parameter one.
             let ok = pad_joy.with_borrow(|j| match j {
                 Some(j) => set_joystick_virtual_button(j, b, w[3] == "down"),

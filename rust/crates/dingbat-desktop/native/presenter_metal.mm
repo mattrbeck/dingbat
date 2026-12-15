@@ -1,4 +1,4 @@
-// The macOS Metal presenter: presenter_metal.nim's C calls. One CAMetalLayer
+// The macOS Metal presenter (sys/metal.rs's dbmtl_* calls). One CAMetalLayer
 // (SDL_Metal_GetLayer), one command buffer a present: the frame's draws are
 // encoded into the layer's next drawable and committed with it at present.
 //
@@ -242,7 +242,7 @@ extern "C" void dbmtl_begin(int pw, int ph, float r, float g, float b) {
   rpd.colorAttachments[0].clearColor = MTLClearColorMake(r, g, b, 1.0);
 }
 
-// The 128-byte Params block of present_shader.nim's MSL
+// The 128-byte Params block of present_shader.rs's MSL
 typedef struct {
   float sgb_backdrop[4];
   float dmg_pal[16];

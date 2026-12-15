@@ -4,29 +4,27 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-# The desktop app (src/dingbat.nim -> src/main.rs) and its front end
-# (src/dingbat/frontend/*.nim -> src/<name>.rs), one module per Nim file, so
-# the desktop tests (src/bin/desktop_*_test.rs) call the procs the Nim tests
-# import. Every `unsafe` is in src/sys/ (rust/DESKTOP_SPLIT.md).
+# The desktop app (src/main.rs) and its front end (src/<name>.rs), which the
+# desktop tests (src/bin/desktop_*_test.rs) call. Every `unsafe` is in src/sys/.
 #
-# Features mirror what each Nim build compiles in:
+# Features:
 #   imgui        Dear ImGui (cimgui 1.92.4, vendored in rust/vendor/cimgui,
 #                built by build.rs), no SDL and no renderer: what
-#                tests/desktop_modal_test.nim links
+#                desktop_modal_test links
 #   sdl          SDL 3 (Homebrew's / the system's, through pkg-config), the
 #                ImGui SDL 3 backend and the presenter (Metal on macOS,
 #                OpenGL 3.3 elsewhere)
 #   gui          both: the app
 #   online       libdatachannel (deps/webrtc, .github/scripts/build-webrtc.sh)
 #                and native/rtc_shim.c; without it rtc.rs is a stub that fails every
-#                connection (the Nim does not build at all without it)
+#                connection
 #   opengl       the OpenGL 3.3 presenter on macOS too (Linux and Windows
 #                always draw with it): lets presenter_gl.rs and sys/gl.rs be
 #                compiled and checked on a Mac
 #   static-sdl   SDL 3 linked statically (its pkg-config file's --static
 #                libraries): the packaged builds
-#   gui_driver   -d:gui_driver (tests/desktop_gui_test.sh)
-#   test_harness -d:test_harness, as build-tests.sh builds the desktop tests
+#   gui_driver   the scripted event loop (src/gui_driver.rs, tests/desktop_gui_test.sh)
+#   test_harness the core's test harness, which the desktop tests build with
 [features]
 default = ["gui"]
 imgui = []
@@ -41,17 +39,17 @@ test_harness = ["dingbat-core/test_harness"]
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
 dingbat-applepack = { path = "../dingbat-applepack" }
-# The Nim's `sdl3` package: the raw C API. Links the system SDL 3 found by
-# pkg-config (Homebrew's 3.4 on a Mac; the packaged builds' static one, built
-# by .github/scripts/build-sdl3.sh); never built from source here.
+# SDL 3's raw C API. Links the system SDL 3 found by pkg-config (Homebrew's 3.4
+# on a Mac; the packaged builds' static one, built by
+# .github/scripts/build-sdl3.sh); never built from source here.
 sdl3-sys = { version = "0.7", optional = true }
-# online_link.nim's std/json
+# online_link.rs's JSON
 serde_json = "1"
-# online_link.nim's std/sysrand
+# online_link.rs's random bytes
 getrandom = "0.3"
-# link_cable.nim's std/net options and non-blocking connect (safe API)
+# link_cable.rs's socket options and non-blocking connect (safe API)
 socket2 = { version = "0.6", features = ["all"] }
-# stb_image_write's PNG deflate (src/png.rs); already in the lock through
+# src/png.rs's PNG deflate; already in the lock through
 # dingbat-core
 miniz_oxide = "0.8"
 

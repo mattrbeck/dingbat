@@ -1,8 +1,7 @@
-//! The desktop front end, one module per src/dingbat/frontend/*.nim file
-//! (the app itself, src/dingbat.nim, is src/main.rs). rust/DESKTOP_SPLIT.md
-//! has the rules: every `unsafe` is in `sys`; the rest of the crate denies it.
+//! The desktop front end (the app itself is src/main.rs). Every `unsafe` is
+//! in `sys`; the rest of the crate denies it.
 #![deny(unsafe_code)]
-// A line-for-line port keeps Nim's names and shapes.
+// Names keep their non-Rust casing (`ekGBA`, `igBegin`, ...).
 #![allow(non_camel_case_types, non_upper_case_globals, non_snake_case)]
 #![allow(clippy::all)]
 #![allow(unused_imports, unused_variables, unused_mut, unused_assignments, dead_code, unused_parens)]

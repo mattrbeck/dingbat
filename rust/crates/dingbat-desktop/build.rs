@@ -1,7 +1,7 @@
 //! The C, C++ and Objective-C++ the desktop links:
 //!
 //! - feature `imgui`: Dear ImGui 1.92.4 (docking) and cimgui, vendored in
-//!   rust/vendor/cimgui from imguin 1.92.4.0 (the copy the Nim app builds).
+//!   rust/vendor/cimgui from imguin 1.92.4.0.
 //! - feature `sdl`: ImGui's SDL 3 backend; on macOS the vendored Metal
 //!   backend and native/presenter_metal.mm, elsewhere (and on macOS with
 //!   feature `opengl`) ImGui's OpenGL 3 backend. SDL itself is linked by
@@ -17,7 +17,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The defines imguin's cimgui.nim passes to every C/C++ file of the build.
+/// The defines every C/C++ file of the ImGui build gets.
 fn imgui_defines(b: &mut cc::Build) {
     b.define("ImDrawIdx", "unsigned int");
     b.define("IMGUI_IMPL_API", "extern \"C\"");
@@ -27,7 +27,7 @@ fn sdl_include_paths() -> Vec<PathBuf> {
     // sdl3-sys links the library; the backend's C++ needs <SDL3/SDL.h>.
     match pkg_config::Config::new().cargo_metadata(false).probe("sdl3") {
         Ok(lib) => lib.include_paths,
-        Err(_) => Vec::new(), // /usr/include or /usr/local/include, as nim.cfg says
+        Err(_) => Vec::new(), // /usr/include or /usr/local/include
     }
 }
 

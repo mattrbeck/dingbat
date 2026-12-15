@@ -1,7 +1,7 @@
-//! src/dingbat.nim lines 2126-2360: Online link.
+//! Online link.
 //!
-//! PORT: init_online's `OnlineHooks` closures are App's `OnlineHost`
-//! methods (rust/DESKTOP_SPLIT.md rule 5), at the end of this file.
+//! The online link's hooks are App's `OnlineHost` methods, at the end of this
+//! file.
 use super::*;
 
 // ──────────────────────────── Online link ────────────────────────────
@@ -48,8 +48,8 @@ pub fn set_online_turbo(app: &mut App, on: bool) {
 
 pub fn online_session_cores_live(app: &mut App) {
     // The session's local core is the one the picture, audio and menus serve.
-    // PORT: the session keeps owning it (gba_emu!/gb_emu! find it there); the
-    // solo core, which the Nim dropped by replacing app.gba_emu, goes here.
+    // The session owns it (gba_emu!/gb_emu! find it there); the solo core is
+    // dropped here.
     let g = online_link::local_gba(app.online.as_mut().unwrap()).is_some();
     let b = online_link::local_gb(app.online.as_mut().unwrap()).is_some();
     if g {
@@ -89,7 +89,7 @@ pub fn online_core_options(app: &mut App) -> CoreOptions {
 
 pub fn init_online(app: &mut App, signal_url: &str) {
     let _ = net_init();
-    // PORT: the hooks are App's OnlineHost methods (below).
+    // The hooks are App's OnlineHost methods (below).
     app.online = Some(new_online_link(
         &path_join(&config_dir(), "link-cache"),
         &path_join(&config_dir(), "link-live.json"),
@@ -254,7 +254,7 @@ pub fn render_online_badge(app: &mut App) {
     igEnd();
 }
 
-// ---- init_online's hooks (rust/DESKTOP_SPLIT.md rule 5) ----
+// ---- init_online's hooks ----
 
 impl OnlineHost for App {
     fn ol(&mut self) -> &mut OnlineLink {
@@ -282,7 +282,6 @@ impl OnlineHost for App {
             app.online_was_paused = app.paused;
         }
         app.paused = true;
-        // PORT: state_bytes cannot fail in Rust (the Nim's except gave ("", "")).
         match app.emu_kind {
             ekGBA => {
                 let g = gba_emu!(app).unwrap();
@@ -348,7 +347,7 @@ impl OnlineHost for App {
 
     fn bios(&mut self) -> BiosIdentity {
         let o = online_core_options(self);
-        // PORT: an unreadable image (Nim's readFile raise) reads as no BIOS.
+        // An unreadable image reads as no BIOS.
         bios_identity(
             &o.bios_path,
             if o.use_hle {

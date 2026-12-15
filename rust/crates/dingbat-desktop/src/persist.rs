@@ -1,9 +1,6 @@
-//! Port of src/dingbat/frontend/persist.nim.
-//!
 //! The desktop's windowless decisions about a game's files (headless in
-//! tests/desktop_persist_test.nim): the battery-write failure notice, the
-//! state-save failure text, and slot file names. dingbat.nim draws and does
-//! the file work.
+//! desktop_persist_test): the battery-write failure notice, the state-save
+//! failure text, and slot file names. The app draws and does the file work.
 #![forbid(unsafe_code)]
 
 use crate::game_load::nimos::{extract_filename, file_exists, join_path};
@@ -80,8 +77,7 @@ pub fn legacy_state_file_name(rom_path: &str, slot: isize) -> String {
     result
 }
 
-// PORT: `ours` cannot raise; a caller whose check fails returns false (Nim's
-// `except CatchableError: false` covered both the read and `ours`).
+// An unreadable file is not ours; `ours` returns false for a state it can't read.
 fn legacy_state_is_ours(path: &str, ours: &mut dyn FnMut(&[u8]) -> bool) -> bool {
     if !file_exists(path) {
         return false;
@@ -105,7 +101,6 @@ fn older_state_files(dir: &str, rom_path: &str, identity: u32, prior: u32, slot:
 /// The file a slot shows and loads: its own, else an older build's file
 /// that names this cart (`ours`), else its own name (not there). `prior`
 /// is the identity the previous names used (`state_prior_rom_identity`).
-// PORT: Nim's default `prior = identity` is passed by every caller.
 pub fn state_read_path(
     dir: &str,
     rom_path: &str,

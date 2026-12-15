@@ -1,21 +1,20 @@
-//! The zip archives the desktop tests write (the Nim tests use zippy), laid
-//! out as zippy 0.10's writers lay them out, so game_load's reader sees the
-//! same bytes it sees in the Nim tests:
+//! The zip archives the desktop tests write, laid out as zippy 0.10's writers
+//! lay them out:
 //!
-//! - `create_zip_archive` (zippy/ziparchives `createZipArchive`): every
-//!   entry deflated at BestSpeed (stored when empty), its sizes and offset
-//!   in a zip64 extra field, zip64 end records;
-//! - `write_zip_archive` (zippy/ziparchives_v1 `writeZipArchive`): classic
-//!   32-bit layout, DefaultCompression, entries in the given order.
+//! - `create_zip_archive`: every entry deflated at BestSpeed (stored when
+//!   empty), its sizes and offset in a zip64 extra field, zip64 end records;
+//! - `write_zip_archive`: classic 32-bit layout, DefaultCompression, entries
+//!   in the given order.
 //!
-//! Deflate is the core's port of zippy's. Pulled in with `#[path = "support/zip_writer.rs"] mod zip_writer;`.
+//! Deflate is the core's (common::zippy). Pulled in with
+//! `#[path = "support/zip_writer.rs"] mod zip_writer;`.
 #![allow(dead_code)]
 
 use dingbat_core::common::linkproto::crc32;
 use dingbat_core::common::zippy;
 pub use dingbat_core::common::zippy::{BEST_COMPRESSION, BEST_SPEED, DEFAULT_COMPRESSION};
 
-// PORT: zippy stamps entries with the local time (MS-DOS fields); nothing
+// zippy stamps entries with the local time (MS-DOS fields); nothing
 // reads them, so these are fixed at 1980-01-01 00:00.
 const DOS_TIME: u16 = 0;
 const DOS_DATE: u16 = (1 << 5) | 1;
@@ -30,13 +29,13 @@ fn add64(r: &mut Vec<u8>, v: u64) {
     r.extend_from_slice(&v.to_le_bytes());
 }
 
-/// zippy `compress(data, level, dfDeflate)`: a bare deflate stream.
+/// A bare deflate stream.
 pub fn compress(data: &[u8], level: isize) -> Vec<u8> {
     zippy::compress(data, level, zippy::dfDeflate).expect("zippy")
 }
 
-/// zippy `createZipArchive(entries)`: the archive's bytes.
-// PORT: zippy takes a Table (hash order); the entries go in the given order.
+/// The archive's bytes (zip64 layout, see the top).
+// The entries go in the given order.
 pub fn create_zip_archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
     struct Rec {
         file_header_offset: u64,
@@ -136,7 +135,7 @@ pub fn create_zip_archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
     result
 }
 
-/// zippy v1 `ZipArchive` + `writeZipArchive(path)`: files only, in order.
+/// The classic layout to `path`: files only, in order.
 pub fn write_zip_archive(entries: &[(&str, &[u8])], path: &str) -> std::io::Result<()> {
     assert!(!entries.is_empty(), "Zip archive has no contents");
     struct Values {

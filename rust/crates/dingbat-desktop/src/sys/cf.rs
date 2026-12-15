@@ -1,4 +1,4 @@
-//! window_restore.nim's CoreFoundation preferences calls. Owner: bucket D2.
+//! window_restore.rs's CoreFoundation preferences calls.
 
 use std::ffi::{c_char, c_void};
 use std::ptr::{NonNull, null};
@@ -30,7 +30,7 @@ pub fn kCFPreferencesCurrentApplication() -> CFTypeRef {
     CFTypeRef(NonNull::new(unsafe { c::kCFPreferencesCurrentApplication } as *mut c_void).expect("CF constant"))
 }
 
-/// `alloc` is always nil (the default allocator) in the Nim: dropped.
+/// No `alloc` argument: always the default allocator.
 /// `None` where CF returns NULL.
 pub fn CFStringCreateWithCString(c_str: &str, encoding: u32) -> Option<CFTypeRef> {
     let s = super::cstr(c_str);

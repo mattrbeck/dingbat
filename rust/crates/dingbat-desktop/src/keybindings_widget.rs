@@ -1,10 +1,9 @@
 //! Settings > Keybindings.
 //!
-//! PORT: `KeybindingsWidget.cfg` aliased the app's Config: the procs that
-//! used it take `cfg` (DESKTOP_SPLIT.md rule 4); render/reset/apply_to/
-//! apply/wants_input carry the type as a suffix (PORTING.md, overloads).
+//! The app's Config is passed in (`cfg`); render/reset/apply_to/apply/
+//! wants_input carry the type as a suffix, so the app's glob import sees each once.
 //! A loop over a table's pairs that stops at the first match visits the
-//! keys in the Nim Table's order (util.rs `nim_table_order`).
+//! keys in the pinned order of util.rs `nim_table_order`.
 #![forbid(unsafe_code)]
 
 use crate::held_input::*;

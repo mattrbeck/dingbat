@@ -1,11 +1,11 @@
-//! tests/desktop_input_test.nim: the desktop app's held input and key
-//! routing (held_input.rs), driven with the event sequences that stuck
-//! buttons or fired shortcuts in the app: a key released while Cmd/Ctrl is
-//! down, while ImGui or a binding capture has the keyboard, or by SDL on a
-//! focus loss; the keyboard, two pads and their sticks sharing one input; a
-//! fresh core after a load; the trigger's fast forward; a held Tab; and
-//! bindings the game could never receive. The traces are the Lean model's
-//! (tools/formal/DesktopState/RunInput.lean, bug_* / regress_*).
+//! The desktop app's held input and key routing (held_input.rs), driven with
+//! the event sequences that stuck buttons or fired shortcuts in the app: a key
+//! released while Cmd/Ctrl is down, while ImGui or a binding capture has the
+//! keyboard, or by SDL on a focus loss; the keyboard, two pads and their
+//! sticks sharing one input; a fresh core after a load; the trigger's fast
+//! forward; a held Tab; and bindings the game could never receive. The traces
+//! are the Lean model's (tools/formal/DesktopState/RunInput.lean, bug_* /
+//! regress_*).
 //!
 //!   cargo build --profile testrel -p dingbat-desktop --no-default-features --features test_harness --bin desktop_input_test
 #![forbid(unsafe_code)]
@@ -15,7 +15,7 @@ use dingbat_core::common::input::*;
 use dingbat_desktop::held_input::*;
 use std::collections::HashMap;
 
-// PORT: Nim's doAssert raises AssertionDefect (exit 1); print and exit 1.
+// A failed assertion prints and exits 1.
 macro_rules! do_assert {
     ($cond:expr) => {
         if !($cond) {
@@ -46,7 +46,7 @@ fn set(xs: &[Input]) -> u32 {
     r
 }
 
-// PORT: the Nim test's module-level vars, passed down.
+// The test's state, passed down.
 struct T {
     bindings: HashMap<i32, Input>,
     h: HeldInput,
@@ -80,7 +80,7 @@ fn key(t: &mut T, k: i32, pressed: bool, repeat: bool, modheld: bool, imgui: boo
     }
 }
 
-// Nim's default arguments (repeat, modheld, imgui, capturing = false), spelled out
+// key() with repeat, modheld, imgui and capturing all false
 fn k(t: &mut T, k_: i32, pressed: bool) {
     key(t, k_, pressed, false, false, false, false);
 }

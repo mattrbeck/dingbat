@@ -1,6 +1,6 @@
-//! The std/posix calls tests/desktop_persist_test.nim makes to cut a write
-//! short part way (RLIMIT_FSIZE, with SIGXFSZ ignored so the write fails
-//! with EFBIG instead of killing the process). Unix only. Owner: bucket D3.
+//! The POSIX calls desktop_persist_test makes to cut a write short part way
+//! (RLIMIT_FSIZE, with SIGXFSZ ignored so the write fails with EFBIG instead
+//! of killing the process). Unix only.
 #![allow(dead_code)]
 
 pub use libc::{RLIMIT_FSIZE, SIGXFSZ, rlim_t, rlimit as RLimit};

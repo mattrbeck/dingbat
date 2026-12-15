@@ -4,10 +4,10 @@
 //! side sends. Guards tools/formal/DESKTOP-FINDINGS.md 7, 8, 11, 20, 21, the
 //! Low link items, and that nothing in pairing waits on the network
 //! (--listen, the HELLO handshake, a connect). No GUI; linktest.gba is the
-//! core. Port of tests/desktop_netlink_test.nim; run from the repo root.
+//! core. Run from the repo root.
 //!
-//! PORT: the core moves into the handshake and the link and comes back on
-//! cancel / failure / teardown (link_cable.rs): each Nim `gba` is a slot
+//! The core moves into the handshake and the link and comes back on
+//! cancel / failure / teardown (link_cable.rs): each `gba` is a slot
 //! `Option<Box<Gba>>`, read through the link (`nl.core.gba`) or the pending
 //! handshake (`pending_gba`) while they hold it.
 #![forbid(unsafe_code)]
@@ -87,7 +87,6 @@ fn hello(p: &mut Peer) {
     send(p, &encode_hello(LINK_SYSTEM_GBA, 1, 0));
 }
 
-/// (Nim defaults: mode = LINK_MODE_NORMAL8, flags = 0.)
 fn clock(p: &mut Peer, clock: i64, mode: u8, flags: u8) {
     send(p, &encode_clock(clock, mode, flags));
 }

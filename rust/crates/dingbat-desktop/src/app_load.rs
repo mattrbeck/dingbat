@@ -1,4 +1,4 @@
-//! src/dingbat.nim lines 246-929: ROM Loading, Input log, Save States, Cheats.
+//! ROM loading, the input log, save states and cheats.
 use super::*;
 use dingbat_core::gba::GbaReg16;
 use std::io::Write;
@@ -129,12 +129,12 @@ pub fn display_ui_scale(window: &Window) -> f32 {
     if d <= 0.0 || s <= 0.0 { 1.0f32 } else { s / d }
 }
 
-/// Nim `parseFloat`: the whole string must be a number (ValueError otherwise).
+/// The whole string must be a number.
 pub fn parse_float_str(s: &str) -> Result<f64, ()> {
     s.parse::<f64>().map_err(|_| ())
 }
 
-/// Nim `parseInt`: the whole string, an optional sign and digits (`_` allowed).
+/// The whole string: an optional sign and digits (`_` allowed).
 pub fn parse_int_str(s: &str) -> Result<isize, ()> {
     s.replace('_', "").parse::<isize>().map_err(|_| ())
 }
@@ -163,7 +163,7 @@ pub fn resize_to_output(app: &mut App) {
 }
 
 pub fn remember_fullscreen(app: &mut App, on: bool) {
-    // Saved so the next start comes back this way (window_restore.nim).
+    // Saved so the next start comes back this way (window_restore.rs).
     app.fullscreen = on;
     if app.cfg.fullscreen != on {
         app.cfg.fullscreen = on;
@@ -275,7 +275,7 @@ pub fn apply_audio_lowpass(app: &mut App) {
 }
 
 pub fn apply_mp2k_hle(app: &mut App) {
-    // Free to arm: engages only when mp2k.nim detects the engine.
+    // Free to arm: engages only when mp2k.rs detects the engine.
     let on = app.cfg.mp2k_hle;
     if let Some(g) = gba_emu!(app) {
         g.mp2k_hle = on;
@@ -300,7 +300,7 @@ pub fn apply_fifo_interp(app: &mut App) {
 
 pub const INPUT_LOG_RTC_EPOCH: i64 = 1136073600i64; // tools/playtest DEFAULT_RTC
 
-/// Nim `writeLine` on the log (an IOError would end the app; ignored here).
+/// A write error is ignored.
 fn log_line(app: &mut App, s: &str) {
     if let Some(f) = app.input_log.as_mut() {
         let _ = writeln!(f, "{s}");
@@ -415,7 +415,6 @@ pub fn nds_paths(app: &mut App) -> NdsPaths {
     }
 }
 
-/// Nim's default: `keep_ds = false`.
 pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
     // Every failure leaves the running game (or the home screen) as it was and
     // says why. A DS game loads only with DS beta on (`keep_ds`: a Reset of
@@ -566,7 +565,6 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
     }
     let platform = if app.emu_kind == ekGBA { CheatPlatform::Gba } else { CheatPlatform::Gb };
     attach(&mut app.cheats, cheat_engine!(app), platform);
-    // PORT: `app.cheats.on_change = on_cheats_changed` is App's CheatsHost::on_change.
     load_cheats(app);
     apply_master_volume(app);
     apply_pitch_correct_ff(app);
@@ -707,7 +705,7 @@ pub fn load_cheats(app: &mut App) {
     }
     match std::fs::read(&path) {
         Ok(data) => {
-            // PORT: readFile's bytes as text (a cheat file is ASCII).
+            // The file's bytes as text (a cheat file is ASCII).
             deserialize(eng.unwrap(), &String::from_utf8_lossy(&data));
             refresh_cheat_rom_patches(app);
         }
@@ -735,7 +733,7 @@ pub fn state_identity(app: &mut App) -> u32 {
 }
 
 pub fn state_prior_identity(app: &mut App) -> u32 {
-    // What the previous slot names used (persist.nim state_read_path).
+    // What the previous slot names used (persist.rs state_read_path).
     match app.emu_kind {
         ekGBA => (gba_emu!(app).unwrap()).state_prior_rom_identity(),
         ekGB => (gb_emu!(app).unwrap()).state_prior_rom_identity(),
@@ -744,8 +742,7 @@ pub fn state_prior_identity(app: &mut App) -> u32 {
     }
 }
 
-/// PORT: Nim raises on a malformed state (persist.nim's caller catches it
-/// as false); the `Err` is that raise.
+/// `Err` for a malformed state (the callers read it as false).
 pub fn state_is_ours(app: &mut App, data: &[u8]) -> Result<bool, StateError> {
     // An older slot file name (ROM name alone, or with the 1 MB identity) is
     // this game's only if the state says so.
@@ -757,9 +754,8 @@ pub fn state_is_ours(app: &mut App, data: &[u8]) -> Result<bool, StateError> {
     }
 }
 
-/// Nim's default: `slot = 0`.
 pub fn state_file_path(app: &mut App, slot: isize) -> String {
-    // Named by ROM file name and identity (persist.nim), so same-named games
+    // Named by ROM file name and identity (persist.rs), so same-named games
     // keep their own slots. Slot 0 is the Quick slot.
     let rom = current_rom_path(app);
     if rom.len() == 0 {
@@ -769,7 +765,6 @@ pub fn state_file_path(app: &mut App, slot: isize) -> String {
     path_join(&states_dir(), &state_file_name(&rom, id, slot))
 }
 
-/// Nim's default: `slot = 0`.
 pub fn state_slot_read_path(app: &mut App, slot: isize) -> String {
     // Where a slot is read from: its own file, else an older build's for this
     // game (read only; the next Save writes the new name).
@@ -893,7 +888,7 @@ pub fn delete_state_slot(app: &mut App, slot: isize) {
     }
 }
 
-/// Nim `getFileInfo(path).lastWriteTime.local.format("MM-dd  HH:mm")`.
+/// The file's local modification time as `MM-dd  HH:mm`.
 fn slot_time_label(path: &str) -> Result<String, ()> {
     let t = std::fs::metadata(path).and_then(|m| m.modified()).map_err(|_| ())?;
     let secs = match t.duration_since(SystemTime::UNIX_EPOCH) {

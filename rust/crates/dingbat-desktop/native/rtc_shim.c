@@ -1,9 +1,9 @@
 /* The online link's network threads, behind one event queue the main loop
- * drains (frontend/rtc.nim): libdatachannel calls back on its own threads,
+ * drains (src/rtc.rs): libdatachannel calls back on its own threads,
  * and the signaling socket (a WebSocket, TLS-verified against the roots the
  * caller hands to dbn_init) and the goodbye POST run on threads of their
- * own, so nothing here ever blocks the frame. The Nim side is built with
- * threads off: no Nim code runs on these threads, only this file. */
+ * own, so nothing here ever blocks the frame. No Rust code runs on these
+ * threads, only this file. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -66,7 +66,7 @@ static int spawn(void (*f)(void *), void *arg) {
 }
 #endif
 
-/* Event kinds: keep in step with rtc.nim's EvKind. */
+/* Event kinds: keep in step with rtc.rs's ShimEvent. */
 enum {
   EV_LOCAL_DESC = 1,  /* id pc, s1 sdp, s2 type */
   EV_LOCAL_CAND,      /* id pc, s1 candidate, s2 mid */

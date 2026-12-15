@@ -1,4 +1,4 @@
-//! src/dingbat.nim lines 1596-1925: Controllers, Input, FPS Title.
+//! The app's controllers, input and FPS title.
 use super::*;
 
 // ──────────────────────────── Controllers ────────────────────────────
@@ -7,12 +7,12 @@ use super::*;
 pub const STICK_DEADZONE: i16 = 8000i16;
 pub const TRIGGER_THRESHOLD: i16 = 8000i16;
 
-/// A `set[Input]` bit mask's members in ordinal order (Nim's `for x in set`).
+/// An `Input` bit mask's members in ordinal order.
 pub fn set_inputs(mask: u64) -> Vec<Input> {
     Input::ALL.iter().copied().filter(|i| mask & (1u64 << i.ord()) != 0).collect()
 }
 
-/// The same for a `set[DsInput]`.
+/// The same for a `DsInput` bit mask.
 pub fn set_ds_inputs(mask: u64) -> Vec<DsInput> {
     DsInput::ALL.iter().copied().filter(|i| mask & (1u64 << i.ord()) != 0).collect()
 }
@@ -183,7 +183,7 @@ pub fn handle_input(app: &mut App) {
             };
             let mods = kev.r#mod.0 as u32;
 
-            // Releases are applied before any of these filters (held_input.nim)
+            // Releases are applied before any of these filters (held_input.rs)
             let imgui_keyboard = app.io.is_some() && app.io.unwrap().WantCaptureKeyboard;
             let capturing = capturing_keys(&mut app.ce);
             let route = route_key(

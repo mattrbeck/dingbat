@@ -1,11 +1,10 @@
-//! Port of src/dingbat/frontend/rtc.nim: the online link's network layer,
-//! libdatachannel's C API (WebRTC data channels) and rtc_shim.c's event
-//! queue, signaling WebSocket and goodbye POST. Everything arrives through
-//! poll_event on the main loop's thread.
+//! The online link's network layer, libdatachannel's C API (WebRTC data
+//! channels) and rtc_shim.c's event queue, signaling WebSocket and goodbye
+//! POST. Everything arrives through poll_event on the main loop's thread.
 //!
-//! PORT: the C calls are sys/rtc.rs's; built without feature `online` they
-//! are its stubs (an unreachable network), where the Nim refuses to build
-//! without deps/webrtc. build.rs compiles rtc_shim.c and links the library.
+//! The C calls are sys/rtc.rs's; built without feature `online` they are its
+//! stubs (an unreachable network). build.rs compiles rtc_shim.c and links the
+//! library.
 
 use crate::sys::rtc::*;
 use std::cell::Cell;
@@ -64,7 +63,7 @@ impl Default for NetEvent {
 }
 
 impl NetEvent {
-    /// Nim's `e.id` (every branch has it).
+    /// The event's id (every branch has one).
     pub fn id(&self) -> isize {
         match self {
             EvNone { id }
@@ -107,7 +106,7 @@ pub fn net_init() -> bool {
 
 /// The next event from the network threads, if any.
 pub fn poll_event(e: &mut NetEvent) -> bool {
-    // PORT: sys::rtc::dbn_poll copies the event out and frees it
+    // sys::rtc::dbn_poll copies the event out and frees it
     // (dbn_event_free), so the strings and data below are already Rust's.
     let c = match dbn_poll() {
         Some(c) => c,

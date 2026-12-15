@@ -1,6 +1,6 @@
-//! gb_debug.nim: the Game Boy's Palettes, Tiles and BG Maps windows.
-// PORT: GbDebug.gb (the app's core) is not a field: the procs that read it
-// take `gb: &mut Gb` after the object (DESKTOP_SPLIT.md rule 4).
+//! The Game Boy's Palettes, Tiles and BG Maps windows.
+// The app's core is not a field: the functions that read it take
+// `gb: &mut Gb` after the object.
 #![forbid(unsafe_code)]
 
 use dingbat_core::gb::*;
@@ -229,7 +229,7 @@ fn outline_scroll_viewport(d: &mut GbDebug, gb: &mut Gb, img_pos: ImVec2) {
             let y0 = img_pos.y + (ppu.scy as f32 - (wy * MAP_PX) as f32) * zoom();
             let p0 = ImVec2 { x: x0, y: y0 };
             let p1 = ImVec2 { x: x0 + 160.0 * zoom(), y: y0 + 144.0 * zoom() };
-            // imguin <= 1.92.4 orders AddRect params (rounding, flags, thickness)
+            // AddRect's params: rounding, flags, thickness
             ImDrawList_AddRect(dl, p0, p1, col, 0.0, 0, ui_px(2.0));
         }
     }
@@ -241,7 +241,7 @@ fn render_bg_map_tab(d: &mut GbDebug, gb: &mut Gb, label: &str, map_base: isize,
         build_bg_map(d, gb, map_base);
         upload_texture(&mut d.bgmap_tex, &d.bgmap_buf, MAP_PX, MAP_PX);
         let mut img_pos = ImVec2 { x: 0.0, y: 0.0 };
-        // imguin <= 1.92.4 uses a pOut out-param; the wrapper returns it
+        // cimgui uses a pOut out-param; the wrapper returns it
         let p = igGetCursorScreenPos();
         img_pos = ImVec2 { x: p.x, y: p.y };
         debug_image(d.bgmap_tex.id(), MAP_PX as f32 * zoom(), MAP_PX as f32 * zoom());

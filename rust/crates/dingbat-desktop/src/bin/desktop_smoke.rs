@@ -1,8 +1,8 @@
 //! Headless proof that the desktop's bindings build and link: SDL 3 started
 //! with the dummy video and audio drivers (no window is ever created), a
 //! Dear ImGui context, a few frames with a modal notice drawn and closed by
-//! Escape the way tests/desktop_modal_test.nim does it, the font check that
-//! test makes, and shut down. Not a port of a Nim file.
+//! Escape the way desktop_modal_test does it, the font check that test
+//! makes, and shut down.
 //!
 //!   cargo build --profile testrel -p dingbat-desktop --bin desktop_smoke
 #![forbid(unsafe_code)]

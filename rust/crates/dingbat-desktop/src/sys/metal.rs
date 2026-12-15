@@ -1,5 +1,5 @@
-//! presenter.nim's `dbmtl_*` (presenter_metal.mm, compiled by build.rs);
-//! SDL's Metal view calls are in sdl.rs. Owner: bucket D2.
+//! presenter.rs's `dbmtl_*` (presenter_metal.mm, compiled by build.rs);
+//! SDL's Metal view calls are in sdl.rs.
 //! Pixel arguments are slices whose length is checked against the size the
 //! C side reads.
 
@@ -36,8 +36,7 @@ mod c {
     }
 }
 
-/// present_shader's MSL Params block, byte for byte (presenter.nim's
-/// MetalParams).
+/// present_shader's MSL Params block, byte for byte.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct MetalParams {
@@ -71,7 +70,7 @@ pub fn dbmtl_init(view: &MetalView, msl: &str, readable: i32, vsync: i32) -> i32
     unsafe { c::dbmtl_init(view.layer(), m.as_ptr(), readable, vsync) }
 }
 
-/// Nim `$dbmtl_device_name()`.
+/// The Metal device's name, copied.
 pub fn dbmtl_device_name() -> String {
     // SAFETY: plain call after dbmtl_init; the string is copied at once.
     unsafe { from_cstr(c::dbmtl_device_name()) }

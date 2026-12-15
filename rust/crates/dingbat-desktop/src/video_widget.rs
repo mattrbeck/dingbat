@@ -1,8 +1,7 @@
 //! Settings > Video.
 //!
-//! PORT: `VideoWidget.cfg` aliased the app's Config: the procs that used it
-//! take `cfg` (DESKTOP_SPLIT.md rule 4); render/reset/apply_to/apply carry
-//! the type as a suffix (PORTING.md, overloads).
+//! The app's Config is passed in (`cfg`); render/reset/apply_to/apply
+//! carry the type as a suffix, so the app's glob import sees each once.
 #![forbid(unsafe_code)]
 
 use crate::sys::imgui::*;
@@ -124,8 +123,7 @@ pub fn reset_video_widget(v: &mut VideoWidget, cfg: &mut Config) {
 }
 
 pub fn apply_to_video_widget(v: &mut VideoWidget, cfg: &mut Config) {
-    // PORT: Nim's `VideoFilter(v.filter)` raises RangeDefect out of range;
-    // this panics.
+    // Out of range panics.
     cfg.video_filter = VideoFilter::from_ord(v.filter as isize).unwrap();
     cfg.lcd_response = v.lcd_resp;
     cfg.preserve_aspect = v.preserve_aspect;

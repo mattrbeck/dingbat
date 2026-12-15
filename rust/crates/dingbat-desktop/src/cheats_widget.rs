@@ -2,10 +2,9 @@
 //! the app hands it and calls `on_change` after any edit so the app can
 //! re-apply ROM patches and persist.
 //!
-//! PORT: `engine` (the live core's) and `on_change` are the host's
-//! (DESKTOP_SPLIT.md rules 4 and 5): `render` takes `h: &mut dyn CheatsHost`
-//! and is `render_cheats_widget` (the widgets' shared name, PORTING.md
-//! overloads).
+//! `engine` (the live core's) and `on_change` are the host's: `render`
+//! takes `h: &mut dyn CheatsHost` and is `render_cheats_widget` (the widgets'
+//! shared name with the type as a suffix).
 #![forbid(unsafe_code)]
 
 use crate::sys::imgui::*;
@@ -45,7 +44,7 @@ pub trait CheatsHost {
     fn engine(&mut self) -> Option<&mut CheatEngine> {
         self.parts().1
     }
-    /// Nim `w.on_change != nil`.
+    /// Whether the host has an `on_change` hook.
     fn has_on_change(&self) -> bool {
         false
     }
@@ -57,7 +56,7 @@ pub fn new_cheats_widget() -> CheatsWidget {
 }
 
 /// Point the widget at a freshly loaded game's engine.
-// PORT: the engine is not kept (the host hands it over each time).
+// The engine is not kept (the host hands it over each time).
 pub fn attach(w: &mut CheatsWidget, engine: Option<&mut CheatEngine>, platform: CheatPlatform) {
     w.platform = platform;
     w.add_error = "".to_string();
@@ -82,7 +81,7 @@ fn set_buf(buf: &mut [u8], s: &str) {
     buf[n] = 0;
 }
 
-/// Nim's `strip()`: its Whitespace set, both ends.
+/// Trims space, tab, VT, CR, LF and FF from both ends.
 fn nim_strip(s: &str) -> String {
     s.trim_matches(|c| matches!(c, ' ' | '\t' | '\x0B' | '\r' | '\n' | '\x0C')).to_string()
 }

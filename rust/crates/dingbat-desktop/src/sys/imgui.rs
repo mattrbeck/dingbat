@@ -1,17 +1,12 @@
-//! Safe wrappers for the cimgui functions the Nim calls, under their C
-//! names, arguments in C order (rust/DESKTOP_SPLIT.md, "The binding
-//! layer"). Front-end code does `use crate::sys::imgui::*;`: that brings
+//! Safe wrappers for the cimgui functions the desktop calls, under their C
+//! names, arguments in C order. Front-end code does `use crate::sys::imgui::*;`: that brings
 //! every ImGui type and constant (cimgui_types.rs) and these wrappers; the
 //! raw functions (cimgui_fns.rs) are private to `sys`.
 //!
-//! Every ig*/Im*_ call in src/dingbat.nim, src/dingbat/frontend/*.nim and
-//! tests/desktop_modal_test.nim is here, except the renderer backends
-//! (ImGui_ImplOpenGL3_*: gl.rs; Metal: metal.rs) and the SDL 3 platform
-//! backend (imgui_sdl3.rs).
-//!
-//! Owner: bucket D1 (DESKTOP_SPLIT.md). Only D1 edits this file; another
-//! bucket that needs a wrapper D1 has not written yet puts it in its own
-//! `extra_dN.rs` (re-exported below), after grepping sys/ for it.
+//! Every ig*/Im*_ call of the app, the front end and desktop_modal_test is
+//! here or in an `extra_dN.rs` (re-exported below), except the renderer
+//! backends (ImGui_ImplOpenGL3_*: gl.rs; Metal: metal.rs) and the SDL 3
+//! platform backend (imgui_sdl3.rs).
 
 pub use super::CPtr;
 pub use super::cimgui_types::*;
@@ -21,14 +16,14 @@ use super::cstr;
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 
-// Other buckets' wrappers (extra_dN.rs), so one glob import finds them all.
+// The extra_dN.rs wrappers, so one glob import finds them all.
 pub use super::extra_d2::*;
 pub use super::extra_d3::*;
 pub use super::extra_d4::*;
 pub use super::extra_d5::*;
 pub use super::extra_d6::*;
 
-/// Nim's `nil` for an optional `bool*`.
+/// NULL for a `bool*` left out.
 fn opt_bool(p: Option<&mut bool>) -> *mut bool {
     match p {
         Some(b) => b as *mut bool,
@@ -36,7 +31,7 @@ fn opt_bool(p: Option<&mut bool>) -> *mut bool {
     }
 }
 
-/// Nim's `nil` for an optional `const char*`.
+/// NULL for a `const char*` left out.
 fn opt_cstr(s: Option<&str>) -> Option<CString> {
     s.map(cstr)
 }
@@ -91,7 +86,7 @@ pub fn ImGuiStyle_ScaleAllSizes(self_: CPtr<ImGuiStyle>, scale_factor: f32) {
 }
 
 /// `igGetStyleColorVec4`: a pointer into the style's colors (NULL never in
-/// practice; the Nim checks).
+/// practice; callers check).
 pub fn igGetStyleColorVec4(idx: ImGuiCol) -> Option<CPtr<ImVec4>> {
     // SAFETY: plain call; the color lives in the current style.
     CPtr::new(unsafe { c::igGetStyleColorVec4(idx) } as *mut ImVec4)
@@ -288,7 +283,7 @@ pub fn igSetNextWindowSize(size: ImVec2, cond: ImGuiCond) {
     unsafe { c::igSetNextWindowSize(size, cond) }
 }
 
-/// No custom callback (the Nim passes nil, nil).
+/// No custom callback.
 pub fn igSetNextWindowSizeConstraints(size_min: ImVec2, size_max: ImVec2) {
     // SAFETY: plain call, with no callback.
     unsafe { c::igSetNextWindowSizeConstraints(size_min, size_max, None, std::ptr::null_mut()) }
@@ -572,7 +567,7 @@ pub fn igPopStyleVar(count: i32) {
     unsafe { c::igPopStyleVar(count) }
 }
 
-/// `text_end` dropped (the Nim passes nil); cimgui's out-pointer returned.
+/// `text_end` dropped (the text to its NUL); cimgui's out-pointer returned.
 pub fn igCalcTextSize(text: &str, hide_text_after_double_hash: bool, wrap_width: f32) -> ImVec2 {
     let t = cstr(text);
     let mut out = V0;
@@ -593,7 +588,7 @@ pub fn igPopTextWrapPos() {
     unsafe { c::igPopTextWrapPos() }
 }
 
-/// `text_end` is dropped: every Nim call passes nil (the text to its NUL).
+/// `text_end` is dropped (the text to its NUL).
 pub fn igTextUnformatted(text: &str) {
     let t = cstr(text);
     // SAFETY: a NUL-terminated text, NULL end.
@@ -673,7 +668,7 @@ pub fn igInputInt(label: &str, v: &mut i32, step: i32, step_fast: i32, flags: Im
     unsafe { c::igInputInt(l.as_ptr(), v, step, step_fast, flags) }
 }
 
-/// `buf` is the Nim's `char` array with its size; it must hold a NUL.
+/// `buf` is the `char` array with its size; it must hold a NUL.
 pub fn igInputTextWithHint(
     label: &str,
     hint: &str,
@@ -683,11 +678,11 @@ pub fn igInputTextWithHint(
     let (l, h) = (cstr(label), cstr(hint));
     let (p, n) = text_buf(buf);
     // SAFETY: NUL-terminated strings, a NUL-terminated buffer of n bytes
-    // ImGui writes within; no callback (the Nim passes nil, nil).
+    // ImGui writes within; no callback.
     unsafe { c::igInputTextWithHint(l.as_ptr(), h.as_ptr(), p, n, flags, None, std::ptr::null_mut()) }
 }
 
-/// `buf` is the Nim's `char` array with its size; it must hold a NUL.
+/// `buf` is the `char` array with its size; it must hold a NUL.
 pub fn igInputTextMultiline(
     label: &str,
     buf: &mut [u8],
@@ -697,7 +692,7 @@ pub fn igInputTextMultiline(
     let l = cstr(label);
     let (p, n) = text_buf(buf);
     // SAFETY: a NUL-terminated label, a NUL-terminated buffer of n bytes
-    // ImGui writes within; no callback (the Nim passes nil, nil).
+    // ImGui writes within; no callback.
     unsafe { c::igInputTextMultiline(l.as_ptr(), p, n, size, flags, None, std::ptr::null_mut()) }
 }
 
@@ -712,7 +707,7 @@ pub fn igImage(tex_ref: ImTextureRef, image_size: ImVec2, uv0: ImVec2, uv1: ImVe
     unsafe { c::igImage(tex_ref, image_size, uv0, uv1) }
 }
 
-/// Nim's `ImTextureRef(internal_TexData: nil, internal_TexID: ImTextureID(tex))`.
+/// A texture ref by id alone (no ImTextureData).
 pub fn tex_ref(tex: ImTextureID) -> ImTextureRef {
     ImTextureRef { _TexData: null_mut(), _TexID: tex }
 }

@@ -1,6 +1,5 @@
-//! window_restore.nim: whether dingbat opens fullscreen: it does when it
-//! quit fullscreen and the platform's convention is to bring a window back
-//! as the user left it.
+//! Whether dingbat opens fullscreen: it does when it quit fullscreen and the
+//! platform's convention is to bring a window back as the user left it.
 //!
 //! macOS: System Settings > Desktop & Dock > "Close windows when quitting
 //! an application" (NSQuitAlwaysKeepsWindows, the inverse). SDL opts dingbat

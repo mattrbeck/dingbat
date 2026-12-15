@@ -1,6 +1,6 @@
-//! presenter_gl.nim: the OpenGL 3.3 core presenter (Windows and Linux):
-//! presenter.rs's backend calls, one GL context on the SDL window. Textures
-//! take the core's BGR555 words as they are (GL_UNSIGNED_SHORT_1_5_5_5_REV).
+//! The OpenGL 3.3 core presenter (Windows and Linux): presenter.rs's backend
+//! calls, one GL context on the SDL window. Textures take the core's BGR555
+//! words as they are (GL_UNSIGNED_SHORT_1_5_5_5_REV).
 #![forbid(unsafe_code)]
 
 use std::cell::{Cell, RefCell};

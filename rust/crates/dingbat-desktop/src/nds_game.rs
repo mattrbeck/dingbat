@@ -1,9 +1,6 @@
-//! Port of src/dingbat/frontend/nds_game.nim.
-//!
 //! A DS game on the desktop (Settings > General > Advanced > DS beta): the
-//! windowless parts, so tests/desktop_nds_test.nim builds them headless.
-//! Follows the web (src/dingbat_nds_wasm.nim) and iOS (src/dingbat_ios.nim)
-//! front ends; docs/nds/desktop.md.
+//! windowless parts, so desktop_nds_test builds them headless. Follows the
+//! web (dingbat-em-nds) and iOS (dingbat-ios) front ends; docs/nds/desktop.md.
 //!
 //! - optional BIOS / firmware dumps; HLE BIOS and built-in firmware without;
 //! - the cart's save chip in `<rom>.sav` beside the ROM;
@@ -57,7 +54,7 @@ pub struct NdsGame {
     pub sync: bool,       // paced by audio; false = Fast Forward
     pub turbo: bool,      // 2x Speed
     // The cart's save, as the GB cart and GBA storage report theirs
-    // (persist.nim BatteryNotice)
+    // (persist.rs BatteryNotice)
     pub save_error: String,
     pub save_error_new: bool,
     frames_unsaved: isize,
@@ -70,7 +67,7 @@ pub struct NdsGame {
     turbo_parity: bool,
 }
 
-/// `game` set, or None and `error` says why (game_load.nim BuiltCore)
+/// `game` set, or None and `error` says why (game_load.rs BuiltCore)
 #[derive(Default)]
 pub struct BuiltNds {
     pub game: Option<NdsGame>,
@@ -169,7 +166,7 @@ fn fw_overlay_user(base: &[u8], written: &[u8]) -> Vec<u8> {
     result
 }
 
-// PORT: the base is read as UTF-8 (lossy); fw_base_of only writes ASCII.
+// The base is read as UTF-8 (lossy); fw_base_of only writes ASCII.
 fn read_flash_record(path: &str) -> (Vec<u8>, String) {
     let raw = read_bytes(path);
     let m = NDS_FLASH_MAGIC.len();
@@ -223,8 +220,6 @@ fn firmware_for(flash_path: &str, dump: Vec<u8>, base: &str) -> Vec<u8> {
 /// Builds a DS on `rom_path` without touching the running game; `error`
 /// says why on failure. The chip starts from `<rom>.sav` (set_data rules,
 /// docs/nds/saves.md); the lid starts open.
-// PORT: nothing here returns an error in Rust (Nim's try covered raising
-// reads), so there is no "Couldn't load" branch.
 pub fn build_nds(rom_path: &str, paths: &NdsPaths) -> BuiltNds {
     let name = extract_filename(rom_path);
     let rom = read_bytes(rom_path);
@@ -276,7 +271,6 @@ pub fn build_nds(rom_path: &str, paths: &NdsPaths) -> BuiltNds {
 
 /// Writes the battery file and the flash if dirty. A failed write stays
 /// dirty for the next flush; returns its reason ("" when none failed).
-// PORT: Nim's `g == nil or g.core == nil` is the caller's Option.
 pub fn flush(g: &mut NdsGame) -> String {
     let mut result = String::new();
     g.frames_unsaved = 0;
@@ -376,7 +370,7 @@ pub fn set_lid(g: &mut NdsGame, closed: bool) {
     g.core.set_lid(closed);
 }
 
-/// What the desktop names this game's slot files by (persist.nim).
+/// What the desktop names this game's slot files by (persist.rs).
 pub fn state_identity(g: &mut NdsGame) -> u32 {
     savestate::rom_identity(&g.core.cart.rom)
 }
@@ -501,7 +495,6 @@ pub fn screen_size(g: &mut NdsGame) -> (isize, isize) {
 }
 
 /// The top screen as shown (screen_size's width, half its height).
-// PORT: a slice of the screen in place of Nim's `ptr uint16` to its start.
 pub fn top_screen(g: &NdsGame) -> &[u16] {
     if g.core.gpu.hd > 1 { &g.core.gpu.hd_top } else { &g.core.gpu.top }
 }
@@ -512,7 +505,6 @@ pub fn bottom_screen(g: &NdsGame) -> &[u16] {
 
 /// Both screens as one BGR555 picture, top above bottom: 256x384, or with
 /// `hd` the picture shown (screen_size).
-// PORT: Nim's default `hd = false` is passed by every caller.
 pub fn compose(g: &mut NdsGame, dst: &mut Vec<u16>, hd: bool) {
     let (w, h) = if hd { screen_size(g) } else { (NDS_W, NDS_H) };
     let screen = (w * (h / 2)) as usize;
@@ -525,8 +517,8 @@ pub fn compose(g: &mut NdsGame, dst: &mut Vec<u16>, hd: bool) {
 }
 
 // ──────────────────────────── Sound ────────────────────────────
-// The SPU's interleaved float32 stereo at 33513982 / 1024 Hz (io/spu.nim),
-// queued each frame to common/audio_out.nim, which each core opens for
+// The SPU's interleaved float32 stereo at 33513982 / 1024 Hz (io/spu.rs),
+// queued each frame to common/audio_out.rs, which each core opens for
 // itself, at the DS rate rounded to a whole Hz. Pacing is the GB APU's, in
 // sample frames: ahead past 512 queued, blocking backstop past 4096.
 

@@ -1,6 +1,5 @@
-//! frontend/imgui_sdl3.nim: Dear ImGui's SDL 3 platform backend
-//! (imgui_impl_sdl3.cpp, compiled by build.rs), declared against
-//! sdl3-sys's types. Owner: bucket D1.
+//! Dear ImGui's SDL 3 platform backend (imgui_impl_sdl3.cpp, compiled by
+//! build.rs), declared against sdl3-sys's types.
 
 use super::sdl::{GlContext, SDL_Event, SDL_GLContext, SDL_Window, Window};
 

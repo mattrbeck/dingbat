@@ -1,4 +1,4 @@
-//! dingbat.nim lines 930-1193: Screenshots, and Rendering up to show_menu_bar.
+//! Screenshots, and rendering up to show_menu_bar.
 use super::*;
 
 // ──────────────────────────── Screenshots ────────────────────────────
@@ -40,8 +40,7 @@ pub fn bgr555_to_rgb(px: u16, correct: bool, gbc: bool) -> [u8; 3] {
     result
 }
 
-/// Nim's changeFileExt(path, ""): the name without its extension (a leading
-/// dot is not one).
+/// The name without its extension (a leading dot is not one).
 fn change_file_ext_none(name: &str) -> String {
     let b = name.as_bytes();
     for i in (0..b.len()).rev() {
@@ -81,7 +80,7 @@ pub fn save_screenshot(app: &mut App) {
         // The shader's composite: backdrop, Game Boy window at (48, 40), opaque
         // border on top. The border is SNES art: no LCD colour correction.
         let s = gb_emu!(app).unwrap();
-        // PORT: the border's words copied (the core lends them mutably).
+        // The border's words copied (the core lends them mutably).
         let bp: Vec<u16> = s.sgb_border_ptr().to_vec();
         let backdrop = s.sgb_backdrop();
         for i in 0..w * h {
@@ -123,7 +122,6 @@ pub fn save_screenshot(app: &mut App) {
         }
     }
     let dir = format!("{}/screenshots", config_dir());
-    // PORT: the OS error's text is Rust's (Nim's OSError msg words it differently).
     if let Err(e) = std::fs::create_dir_all(&dir) {
         println!("Screenshot failed (mkdir): {}", e);
         return;
@@ -153,8 +151,8 @@ pub fn render_logo(app: &mut App) {
 }
 
 /// Which core's framebuffer upload_frame reads.
-// PORT: the Nim passes `ptr uint16` into the app's core; a slice of it
-// cannot be held beside `app`, so upload_frame takes the core to read from.
+// A slice of the core's framebuffer cannot be held beside `app`, so
+// upload_frame takes the core to read from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FrameSrc {
     fsGba,
@@ -180,8 +178,6 @@ pub fn upload_frame(app: &mut App, fb: FrameSrc, w: isize, h: isize) {
     let upload = app.lcd_resp.apply(src, w * h);
     pr::game_upload(0, w, h, upload);
 }
-
-// PORT: dropped when defined(gputime) (an OpenGL timing probe).
 
 /// After a GBA frame has run outside a present.
 pub fn note_gba_frame(app: &mut App) {

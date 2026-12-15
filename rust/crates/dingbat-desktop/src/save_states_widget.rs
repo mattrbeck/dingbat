@@ -3,10 +3,9 @@
 //! no file or GL work: the app fills slots via `set_slot`, refreshes through
 //! `on_open`, and saves/loads in the callbacks.
 //!
-//! PORT: the four callbacks are the host's (DESKTOP_SPLIT.md rule 5):
-//! `render` takes `h: &mut dyn SaveStatesHost` and is
-//! `render_save_states_widget` (the widgets' shared name, PORTING.md
-//! overloads).
+//! The four callbacks are the host's: `render` takes
+//! `h: &mut dyn SaveStatesHost` and is `render_save_states_widget` (the
+//! widgets' shared name with the type as a suffix).
 #![forbid(unsafe_code)]
 
 use crate::sys::imgui::*;
@@ -38,7 +37,7 @@ pub struct SaveStatesWidget {
 /// (`on_open` (re)populates slots + textures).
 pub trait SaveStatesHost {
     fn w(&mut self) -> &mut SaveStatesWidget;
-    /// Nim `w.on_open != nil`, and so on for each hook.
+    /// Whether the host has an `on_open` hook, and so on for each hook.
     fn has_on_open(&self) -> bool {
         false
     }
@@ -250,7 +249,7 @@ pub fn render_save_states_widget(h: &mut dyn SaveStatesHost) {
                 igEndDisabled();
             }
             // Right-aligned from the window width, not igGetContentRegionAvail,
-            // whose return signature differs across imguin versions.
+            // whose return signature differs across binding versions.
             let pad = ui_px(8.0);
             igSameLine(0.0, 0.0);
             igSetCursorPosX(igGetCursorPosX().max(igGetWindowWidth() - (btn_w * 2.0 + gap + pad)));

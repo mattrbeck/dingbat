@@ -1,14 +1,13 @@
-//! What the Nim takes from stb_image: `stbi.loadFromMemory` (the logo PNG,
-//! 8-bit RGBA or RGB) and `stbiw.writePNG` (screenshots, --capture, the GUI
-//! driver's shots; 8-bit RGB). Pure Rust on the core's inflate and CRC-32
-//! and miniz_oxide's deflate (rust/DESKTOP_SPLIT.md, "stb_image").
+//! PNG in and out: the logo PNG read (8-bit RGBA or RGB), and screenshots,
+//! --capture and the GUI driver's shots written (8-bit RGB). Pure Rust on the
+//! core's inflate and CRC-32 and miniz_oxide's deflate.
 #![forbid(unsafe_code)]
 
 use dingbat_core::common::inflate_bound::zlib_inflate_capped;
 use dingbat_core::common::linkproto::crc32;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 
-/// stb_image's `desired_channels` values the app passes.
+/// The `desired_channels` values the app passes.
 pub const RGB: isize = 3;
 pub const RGBA: isize = 4;
 
@@ -32,11 +31,9 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
-/// `stbi.loadFromMemory(buffer, x, y, channels_in_file, desired_channels)`:
-/// the pixels, rows top first, `desired_channels` bytes each (0: as in the
-/// file). Err where stb_image raises (STBIException).
-// PORT: 8-bit, non-interlaced RGB and RGBA only (what the app loads); any
-// other PNG is an Err.
+/// The pixels, rows top first, `desired_channels` bytes each (0: as in the
+/// file). 8-bit, non-interlaced RGB and RGBA only (what the app loads); any
+/// other PNG is an Err.
 pub fn load_from_memory(
     buffer: &[u8],
     x: &mut isize,
@@ -148,8 +145,7 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc32(&c).to_be_bytes());
 }
 
-/// `stbiw.writePNG(filename, w, h, comp, data)`: `comp` bytes a pixel (3 or
-/// 4), rows top first, packed. False if it could not be written.
+/// `comp` bytes a pixel (3 or 4), rows top first, packed. False if it could not be written.
 pub fn write_png(filename: &str, w: isize, h: isize, comp: isize, data: &[u8]) -> bool {
     if w <= 0 || h <= 0 || (comp != 3 && comp != 4) {
         return false;

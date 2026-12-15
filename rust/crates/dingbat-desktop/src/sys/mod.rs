@@ -1,10 +1,7 @@
 //! The desktop's C boundary: the only place in the crate with `unsafe`.
 //! Every other module starts with `#![forbid(unsafe_code)]` and calls the
-//! safe wrappers here, which keep the C function's name (ImGui) or the Nim
-//! binding's name in snake case (SDL) and its argument order
-//! (rust/DESKTOP_SPLIT.md, "The binding layer").
-//!
-//! Each file has one owner; see DESKTOP_SPLIT.md for who writes which.
+//! safe wrappers here, which keep the C function's name (ImGui) or a snake
+//! case name (SDL, see sdl.rs) and its argument order.
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
 #![allow(clippy::all)]
 
@@ -52,13 +49,13 @@ pub mod host_time;
 pub mod localtime;
 pub mod net;
 pub mod rtc;
-// D3: desktop_persist_test's rlimit/signal calls (headless, so not extra_d3)
+// desktop_persist_test's rlimit/signal calls (headless, so not an extra_dN)
 #[cfg(unix)]
 pub mod posix;
 
 /// A pointer C hands out and keeps owning (`ImGuiIO*`, `ImGuiStyle*`,
-/// `ImGuiViewport*`, `ImFont*`, `ImDrawList*`): what Nim holds as
-/// `ptr T`. Copyable like the Nim pointer; every field access goes through
+/// `ImGuiViewport*`, `ImFont*`, `ImDrawList*`). Copyable like a C
+/// pointer; every field access goes through
 /// the pointer afresh (`io.WantCaptureKeyboard` after `igNewFrame()` reads
 /// the new value). Never keep a `&`/`&mut` taken from one across a call
 /// into C.
@@ -80,7 +77,7 @@ impl<T> PartialEq for CPtr<T> {
 impl<T> Eq for CPtr<T> {}
 
 impl<T> CPtr<T> {
-    /// `None` for a NULL pointer (Nim's `== nil`).
+    /// `None` for a NULL pointer.
     pub(crate) fn new(p: *mut T) -> Option<Self> {
         NonNull::new(p).map(CPtr)
     }
@@ -114,7 +111,7 @@ pub(crate) fn cstr(s: &str) -> CString {
     CString::new(&b[..n]).unwrap()
 }
 
-/// A C string the library owns, copied (Nim's `$p`); "" for NULL.
+/// A C string the library owns, copied; "" for NULL.
 ///
 /// # Safety
 /// `p` is NULL or a live NUL-terminated string.

@@ -1,8 +1,8 @@
-//! present_shader.nim: the desktop game shader, written once and built two
-//! ways: GLSL 3.30 for the OpenGL presenter and Metal Shading Language for
-//! the macOS one. The body is the common subset; each prelude maps its names
-//! (float3, the uniform block `u`, CTX_IN/CTX for the resources MSL must pass
-//! by hand, GAME/BORDER for a texel fetch, LT3) onto its language.
+//! The desktop game shader, written once and built two ways: GLSL 3.30 for the
+//! OpenGL presenter and Metal Shading Language for the macOS one. The body is
+//! the common subset; each prelude maps its names (float3, the uniform block
+//! `u`, CTX_IN/CTX for the resources MSL must pass by hand, GAME/BORDER for a
+//! texel fetch, LT3) onto its language.
 #![forbid(unsafe_code)]
 
 /// The game shader's inputs (the uniform block `u`), sent with every draw.
@@ -23,8 +23,7 @@ pub struct Look {
     pub dmg_pal: [f32; 12],     // four 0..1 RGB shades, lightest first
 }
 
-// PORT: Nim's `&` of consts at compile time is concat! over macros (concat!
-// takes only literals).
+// The sources are concat! over macros (concat! takes only literals).
 
 macro_rules! present_body {
     () => {

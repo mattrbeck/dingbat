@@ -1,10 +1,9 @@
-//! tests/desktop_settings_test.nim: unit tests for the desktop app's settings
-//! (common/config.rs). Whatever the Settings window can store must come back
-//! from the file unchanged (guards a keypad key binding dropped on the next
-//! start); a save must keep what a second dingbat window saved, never
-//! overwrite a file it could not read, and never raise; the command line's
-//! BIOS options must hold for one run only, and a BIOS mode that needs a
-//! file must fall back to HLE when there is none.
+//! Unit tests for the desktop app's settings (common/config.rs). Whatever the
+//! Settings window can store must come back from the file unchanged (guards a
+//! keypad key binding dropped on the next start); a save must keep what a
+//! second dingbat window saved, never overwrite a file it could not read, and
+//! never raise; the command line's BIOS options must hold for one run only,
+//! and a BIOS mode that needs a file must fall back to HLE when there is none.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
@@ -31,7 +30,7 @@ fn create_temp_dir(prefix: &str) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Nim's `/` (joinPath).
+/// `a` joined with `b`.
 fn j(a: &str, b: &str) -> String {
     if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) }
 }
@@ -207,8 +206,8 @@ fn main() {
         fs::write(&blocker, "").unwrap();
         let path = j(&blocker, "dingbat.yml");
         let mut cfg = Config::with_defaults();
-        // PORT: save_config_file returns nothing and cannot raise; a panic
-        // would abort the test, which is the Nim's `raised`.
+        // save_config_file returns nothing and cannot fail; a panic would
+        // abort the test.
         let raised = false;
         cfg.save_config_file(&path);
         check(f, !raised, "save_config does not raise");
@@ -433,8 +432,7 @@ fn main() {
         #[cfg(target_os = "macos")]
         {
             // The CoreFoundation read agrees with what `defaults` says for this user
-            // PORT: execCmdEx runs through the shell with stderr folded into
-            // the output.
+            // Through the shell, with stderr folded into the output.
             let (text, code) = match std::process::Command::new("/bin/sh")
                 .arg("-c")
                 .arg("defaults read -g NSQuitAlwaysKeepsWindows 2>&1")
@@ -458,7 +456,7 @@ fn main() {
 
     println!("Fullscreen the OS entered or left is taken up; the window fits the game after");
     {
-        // The app's side of dingbat.nim's track_fullscreen, one reading per window
+        // The app's side of track_fullscreen (app_load.rs), one reading per window
         // resize. `believed` is app.fullscreen (the checkmark, the saved flag).
         let mut believed = false;
         let mut t = FullscreenTrack::default();

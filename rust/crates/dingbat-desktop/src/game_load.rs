@@ -1,9 +1,7 @@
-//! Port of src/dingbat/frontend/game_load.nim.
-//!
 //! The parts of the desktop's `load_rom` that need no window: building the
 //! next core without touching the running one, writing battery RAM out before
 //! a core is dropped, and where a zip's ROM is extracted to. No SDL, ImGui or
-//! GL here, so tests/desktop_lifecycle_test.nim builds headless.
+//! GL here, so desktop_lifecycle_test builds headless.
 #![forbid(unsafe_code)]
 
 use dingbat_core::common::inflate_bound::{InflateError, deflate_inflate_capped};
@@ -92,7 +90,7 @@ pub fn is_rom_file(path: &str) -> bool {
 /// Builds and post-inits the core for `rom_path` apart from the running
 /// game, which a bad file leaves as it was. A file under GB_MIN_ROM /
 /// GBA_MIN_ROM fails before a constructor runs.
-// PORT: `detail` is the io::Error's text, not Nim's OSError/IOError message.
+// `detail` is the io::Error's text.
 pub fn build_core(rom_path: &str, o: &CoreOptions) -> BuiltCore {
     let name = extract_filename(rom_path);
     let gb = is_gb_rom(rom_path);
@@ -138,7 +136,7 @@ pub fn build_core(rom_path: &str, o: &CoreOptions) -> BuiltCore {
 /// dropped (game switch, quit) and after a state loaded while paused
 /// (which marks the battery dirty). A failed write leaves the RAM dirty;
 /// returns `save_error`, "" when it landed or nothing was dirty.
-// PORT: a GBA's storage always exists once built (Nim: `gba.storage != nil`).
+// A GBA's storage always exists once built.
 pub fn flush_batteries(gba: Option<&mut Gba>, gb: Option<&mut Gb>) -> String {
     if let Some(gb) = gb {
         gb.cartridge.mbc_save();
@@ -163,13 +161,13 @@ fn canonical_path(path: &str) -> String {
 
 /// One folder per zip however its path is written (relative, absolute),
 /// so the .sav beside the extracted ROM is found again. crc32 of the
-/// canonical path, not `hashes.hash`, which the stdlib may change.
+/// canonical path.
 pub fn zip_cache_dir(cache_root: &str, zip_path: &str) -> String {
     let canon = canonical_path(zip_path);
     join_path(cache_root, &format!("{}-{:08x}", split_file(&canon).1, crc32(canon.as_bytes())))
 }
 
-/// Where earlier builds put it: keyed by the path as given.
+/// Where earlier builds put it: keyed by `hash` (farmhash) of the path as given.
 fn legacy_zip_cache_dir(cache_root: &str, zip_path: &str) -> String {
     join_path(cache_root, &format!("{}-{:08x}", split_file(zip_path).1, hash(zip_path) as u32))
 }
@@ -179,7 +177,7 @@ fn legacy_zip_cache_dir(cache_root: &str, zip_path: &str) -> String {
 /// entry is the zip's word for it.
 pub const ZIP_ENTRY_MAX: isize = 512 * 1024 * 1024;
 
-// PORT: Nim raises ZipError or (from the inflate) InflateError; both are this.
+// A bad zip, or (from the inflate) a bad deflate stream.
 #[derive(Clone, Debug)]
 pub struct ZipError {
     pub msg: String,
@@ -199,7 +197,7 @@ fn zip_error(msg: &str) -> ZipError {
 /// unpacked: at most ZIP_ENTRY_MAX, and the size its directory entry gives.
 /// ("", "") when there is none. Stored and deflated entries; zip64 sizes
 /// and offsets are read (zippy writes every archive that way).
-// PORT: the entry name is read as UTF-8 (lossy), as zip writers flag it.
+// The entry name is read as UTF-8 (lossy), as zip writers flag it.
 pub fn zip_first_rom(zip: &[u8], exts: &[&str]) -> Result<(String, Vec<u8>), ZipError> {
     let u16 = |p: isize| -> Result<isize, ZipError> {
         if p < 0 || p + 2 > zip.len() as isize {
@@ -310,9 +308,7 @@ pub fn zip_first_rom(zip: &[u8], exts: &[&str]) -> Result<(String, Vec<u8>), Zip
 /// Extract the zip's first ROM (`exts`: `ROM_EXTS`, or `ROM_EXTS_DS` with
 /// DS beta on) into its cache folder; returns its path ("" if none or
 /// unreadable). The folder is reused, so the .sav beside the ROM persists.
-// PORT: Nim's default `exts = ROM_EXTS` is passed by every caller. The
-// messages go to stderr (PORTING.md: echo diagnostics); an I/O failure's text
-// is the io::Error's.
+// The messages go to stderr; an I/O failure's text is the io::Error's.
 pub fn extract_zip_rom(cache_root: &str, zip_path: &str, exts: &[&str]) -> String {
     let r: Result<String, String> = (|| {
         let bytes = std::fs::read(zip_path).map_err(|e| e.to_string())?;
@@ -349,8 +345,8 @@ pub fn extract_zip_rom(cache_root: &str, zip_path: &str, exts: &[&str]) -> Strin
     }
 }
 
-/// Nim's std/os path procs and `hashes.hash(string)` as the front end uses
-/// them (POSIX separators; `\` too on Windows).
+/// The front end's path functions (POSIX separators; `\` too on Windows),
+/// and `hash`, the string hash that keyed earlier builds' zip cache folders.
 pub mod nimos {
     #[inline]
     fn is_sep(c: u8) -> bool {
@@ -359,10 +355,11 @@ pub mod nimos {
 
     const DIR_SEP: u8 = if cfg!(windows) { b'\\' } else { b'/' };
 
-    /// pathnorm's `addNormalizePath` (without Windows drives).
+    /// Appends `x` to `result`, normalized: `.` dropped, `..` folded where a
+    /// component precedes it, separators collapsed (no Windows drives).
+    /// `state`: bit 0 rooted, the rest the component count.
     fn add_normalize_path(x: &str, result: &mut Vec<u8>, state: &mut isize) {
         let x = x.as_bytes();
-        // PathIter
         let mut i: usize = 0;
         let mut not_first = (*state >> 1) > 0;
         if not_first {
@@ -371,7 +368,7 @@ pub mod nimos {
             }
         }
         while i < x.len() {
-            // next(it, x)
+            // the next component: b = its first and last byte
             let mut b: (isize, isize) = (0, 0);
             loop {
                 let prev = i;
@@ -438,7 +435,7 @@ pub mod nimos {
         }
     }
 
-    /// pathnorm's `normalizePath`.
+    /// `path` normalized as add_normalize_path does.
     pub fn normalize_path(path: &str) -> String {
         let mut result = Vec::with_capacity(path.len());
         let mut state = 0;
@@ -446,7 +443,8 @@ pub mod nimos {
         String::from_utf8_lossy(&result).into_owned()
     }
 
-    /// `normalizePathEnd(path, trailingSep)`.
+    /// Trailing separators and `/.` dropped, then one separator added back if
+    /// `trailing_sep`; a root stays a separator.
     fn normalize_path_end(path: &mut Vec<u8>, trailing_sep: bool) {
         if path.is_empty() {
             return;
@@ -471,7 +469,7 @@ pub mod nimos {
         }
     }
 
-    /// os `joinPath(head, tail)` / `head / tail`.
+    /// `head` and `tail` joined and normalized; a trailing separator is kept.
     pub fn join_path(head: &str, tail: &str) -> String {
         let mut result: Vec<u8> = Vec::with_capacity(head.len() + tail.len());
         let mut state = 0;
@@ -485,7 +483,7 @@ pub mod nimos {
         String::from_utf8_lossy(&result).into_owned()
     }
 
-    /// os `splitFile`: (dir, name, ext); ext keeps its dot.
+    /// (dir, name, ext); ext keeps its dot.
     pub fn split_file(path: &str) -> (String, String, String) {
         let p = path.as_bytes();
         let (mut dir, mut name, mut ext) = (String::new(), String::new(), String::new());
@@ -520,7 +518,7 @@ pub mod nimos {
         (dir, name, ext)
     }
 
-    /// os `extractFilename`.
+    /// What follows the last separator ("" when the path ends in one).
     pub fn extract_filename(path: &str) -> String {
         let p = path.as_bytes();
         if p.is_empty() || is_sep(p[p.len() - 1]) {
@@ -532,12 +530,13 @@ pub mod nimos {
         }
     }
 
-    /// os `changeFileExt`.
+    /// The name with its extension replaced by `ext`.
     pub fn change_file_ext(filename: &str, ext: &str) -> String {
         dingbat_core::gb::change_file_ext(filename, ext)
     }
 
-    /// os `parentDir`.
+    /// The normalized path's parent: "" for `.`, `..` or a root, `.` for a
+    /// bare name.
     pub fn parent_dir(path: &str) -> String {
         let mut result = normalize_path(path).into_bytes();
         let q = if !result.is_empty() && is_sep(result[result.len() - 1]) { 2 } else { 1 };
@@ -561,42 +560,42 @@ pub mod nimos {
         String::from_utf8_lossy(&result).into_owned()
     }
 
-    /// os `isAbsolute` (POSIX).
+    /// Rooted (a leading `/` counts on Windows too).
     pub fn is_absolute(path: &str) -> bool {
         std::path::Path::new(path).is_absolute() || path.starts_with('/')
     }
 
-    /// os `getCurrentDir`.
+    /// The current directory ("" if it can't be read).
     pub fn get_current_dir() -> String {
         std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    /// os `absolutePath` (rooted at the current directory).
+    /// `path`, rooted at the current directory if relative.
     pub fn absolute_path(path: &str) -> String {
         if is_absolute(path) { path.to_string() } else { join_path(&get_current_dir(), path) }
     }
 
-    /// os `expandFilename`: realpath; Err when it does not exist.
+    /// realpath; Err when it does not exist.
     pub fn expand_filename(path: &str) -> std::io::Result<String> {
         std::fs::canonicalize(path).map(|p| p.to_string_lossy().into_owned())
     }
 
-    /// os `fileExists` (a file, or a link to one).
+    /// A file, or a link to one.
     pub fn file_exists(path: &str) -> bool {
         std::path::Path::new(path).is_file()
     }
 
-    /// os `dirExists`.
+    /// A directory, or a link to one.
     pub fn dir_exists(path: &str) -> bool {
         std::path::Path::new(path).is_dir()
     }
 
-    /// os `getFileSize(path)`.
+    /// The file's size in bytes.
     pub fn get_file_size(path: &str) -> std::io::Result<i64> {
         std::fs::File::open(path)?.metadata().map(|m| m.len() as i64)
     }
 
-    // ---- hashes.hash(string): hashFarm (Nim 2's default) ----
+    // ---- hash(string): farmhash ----
 
     const K0: u64 = 0xc3a5c85c97cb3127u64;
     const K1: u64 = 0xb492b66fbe98f273u64;
@@ -730,7 +729,7 @@ pub mod nimos {
         len16(len16(v.0, w.0, mul) + shift_mix(y) * K0 + z, len16(v.1, w.1, mul) + x, mul)
     }
 
-    /// hashes `hash(x: string)`: Nim 2's farmhash (no -d:nimStringHash2).
+    /// Farmhash of the string's bytes.
     pub fn hash(x: &str) -> isize {
         hash_farm(x.as_bytes()) as isize
     }

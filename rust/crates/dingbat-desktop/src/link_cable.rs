@@ -8,13 +8,12 @@
 //! polled, so the window keeps drawing and Cancel, closing it or loading a
 //! game end the wait whatever the peer does.
 //!
-//! PORT: the core moves (rust/DESKTOP_SPLIT.md rules 3-4). `pending_gba` is
-//! gone: a handshake owns its core (`pending.core.gba`, reached through
-//! `pending_gba()`), and the procs that begin or drop one take the app's
-//! slot `gba: &mut Option<Box<Gba>>` right after `lc` and move the core out
-//! of it or back into it (back only while the slot is empty: a slot holding
-//! a core again means another game was loaded, and the old core goes).
-//! service_setup's Nim `gba == nil` is `gba: None`.
+//! The core moves: a handshake owns its core (`pending.core.gba`, reached
+//! through `pending_gba()`), and the functions that begin or drop one take
+//! the app's slot `gba: &mut Option<Box<Gba>>` right after `lc` and move the
+//! core out of it or back into it (back only while the slot is empty: a slot
+//! holding a core again means another game was loaded, and the old core
+//! goes). service_setup's `gba: None` is no GBA game.
 #![forbid(unsafe_code)]
 
 use crate::sys::net::*;
@@ -111,9 +110,8 @@ pub fn init_link_cable() -> LinkCable {
 }
 
 /// Wall time for service_setup's retry pacing.
-/// PORT: getMonoTime().ticks div 1_000_000: milliseconds of a monotonic
-/// clock counted from its first read in this process (only differences
-/// are used).
+/// Milliseconds of a monotonic clock counted from its first read in this
+/// process (only differences are used).
 pub fn link_now_ms() -> i64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as i64
@@ -144,13 +142,11 @@ pub fn set_join_host(lc: &mut LinkCable, host: &str) {
 }
 
 /// The core of the handshake in progress (the app's core while it pairs).
-/// PORT: no Nim counterpart; Nim reaches it as `pending_gba`.
 pub fn pending_gba(lc: &mut LinkCable) -> Option<&mut Gba> {
     lc.pending.as_mut().map(|nl| &mut *nl.core.gba)
 }
 
-/// PORT: an OSError's `msg`: the OS's text (strerror), without std's
-/// " (os error N)".
+/// The OS's text (strerror), without std's " (os error N)".
 pub fn os_error_msg(e: &io::Error) -> String {
     let s = e.to_string();
     match s.rfind(" (os error ") {
@@ -174,7 +170,7 @@ fn close_conn(lc: &mut LinkCable) {
 fn drop_pending(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>) {
     if let Some(mut nl) = lc.pending.take() {
         nl.abandon();
-        // PORT: lc.pending_gba = nil: the core goes back to the app.
+        // The core goes back to the app.
         if gba.is_none() {
             *gba = Some(nl.core.gba);
         }
@@ -221,13 +217,13 @@ fn port_ok(lc: &mut LinkCable) -> bool {
     result
 }
 
-/// std/net's `newSocket(buffered = false)`: AF_INET, SOCK_STREAM, TCP.
+/// AF_INET, SOCK_STREAM, TCP.
 fn new_socket() -> io::Result<Socket> {
     Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))
 }
 
-/// std/net's `bindAddr(Port(port))` (address "": 0.0.0.0). Its OSError
-/// carries "address: "" port: N" as additional info.
+/// Binds 0.0.0.0:port. The error carries `address: "" port: N` as
+/// additional info.
 fn bind_addr(sock: &Socket, port: isize) -> Result<(), String> {
     let addr = SocketAddr::from(([0, 0, 0, 0], port as u16));
     sock.bind(&SockAddr::from(addr))
@@ -312,8 +308,7 @@ fn auto_listen(lc: &mut LinkCable) -> bool {
 /// (service_setup polls). Fails (socket closed, `status` says why) with no
 /// GBA core or an unreadable ROM file. Auto-pairing stops either way, so
 /// the window shows the outcome rather than "Waiting to pair...".
-/// PORT: `gba` is the app's slot (None = Nim nil); the core moves into the
-/// handshake.
+/// `gba` is the app's slot; the core moves into the handshake.
 pub fn begin_handshake(lc: &mut LinkCable, sock: Socket, id: isize, gba: &mut Option<Box<Gba>>, rom_path: &str) {
     lc.auto = false;
     lc.setup = lsNone;
@@ -324,12 +319,11 @@ pub fn begin_handshake(lc: &mut LinkCable, sock: Socket, id: isize, gba: &mut Op
     }
     // Relaxed CRC: same-ROM sessions still match exactly, and cross-version
     // link games (e.g. Ruby<->Sapphire trades) with differing CRCs link fine.
-    // IOError (the ROM file moved since it was loaded) or OSError (socket
-    // options): neither may end the app.
+    // An unreadable ROM file (moved since it was loaded) or a socket option
+    // error: neither may end the app.
     let rom = match std::fs::read(rom_path) {
         Ok(b) => b,
         Err(_) => {
-            // PORT: readFile's IOError text.
             let msg = format!("cannot open: {}", rom_path);
             println!("NETLINK: handshake failed: {}", msg);
             lc.status = format!("Handshake failed: {}", msg);
@@ -387,8 +381,7 @@ fn poll_handshake(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>) -> Option<NetL
 /// A non-blocking connect: 1 connected, -1 failed, 0 still in progress.
 fn connect_state(sock: &Socket) -> isize {
     if select_write(sock, 0) > 0 {
-        // PORT: getSockOptInt(SO_ERROR) == 0; a failing getsockopt (Nim
-        // raises) counts as failed.
+        // SO_ERROR == 0; a failing getsockopt counts as failed.
         return if matches!(sock.take_error(), Ok(None)) { 1 } else { -1 };
     }
     #[cfg(windows)]
@@ -401,12 +394,11 @@ fn connect_state(sock: &Socket) -> isize {
     0
 }
 
-/// std/net's `connect(host, port, timeout)` steps: Ok(true) connected,
-/// Ok(false) for TimeoutError (left non-blocking, in progress), Err for
-/// OSError.
+/// Connects to `host`'s IPv4 addresses in turn: Ok(true) connected,
+/// Ok(false) not done within `timeout` ms (left non-blocking, in progress),
+/// Err on failure.
 fn connect_timeout(sock: &Socket, host: &str, port: isize, timeout: i32) -> io::Result<bool> {
     sock.set_nonblocking(true)?;
-    // connectAsync: getAddrInfo(name, port, AF_INET), then each address.
     let addrs: Vec<SocketAddr> = (host, port as u16).to_socket_addrs()?.filter(|a| a.is_ipv4()).collect();
     let mut success = false;
     let mut last_error = io::Error::other("unknown OS error");
@@ -440,13 +432,12 @@ fn connect_timeout(sock: &Socket, host: &str, port: isize, timeout: i32) -> io::
 
 /// Begin a connect that never waits: the socket and its connect_state.
 fn start_connect(host: &str, port: isize) -> (Option<Socket>, isize) {
-    // PORT: newSocket's OSError (outside the Nim's try) fails the attempt.
+    // A socket that can't be made fails the attempt.
     let sock = match new_socket() {
         Ok(s) => s,
         Err(_) => return (None, -1),
     };
-    // timeout 0: std/net starts the connect non-blocking and raises
-    // TimeoutError if it has not finished at once, leaving it in progress.
+    // timeout 0: a connect that has not finished at once is left in progress.
     match connect_timeout(&sock, host, port, 0) {
         Ok(true) => (Some(sock), 1),
         Ok(false) => (Some(sock), 0),
@@ -460,7 +451,7 @@ fn start_connect(host: &str, port: isize) -> (Option<Socket>, isize) {
 /// Per main-loop iteration: poll the pending accept, connect or handshake,
 /// or start the next connect attempt when one is due. Returns the new link
 /// when a peer paired. Never waits on the network.
-/// PORT: `gba` None is the Nim nil; Some is the app's slot.
+/// `gba`: the app's slot, or None with no GBA game.
 pub fn service_setup(
     lc: &mut LinkCable,
     gba: Option<&mut Option<Box<Gba>>>,
@@ -582,7 +573,7 @@ pub fn update_auto(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, window: bool,
 
 /// End the link: BYE to the peer, close, unplug the core. `why` (empty for
 /// the user's own Disconnect) becomes the window's "Link ended" line.
-/// PORT: the core comes back to the app's slot `gba`. (Nim default: why = "".)
+/// The core comes back to the app's slot `gba`.
 pub fn teardown(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, nl: &mut Option<NetLink>, why: &str) {
     if nl.is_none() {
         return;
@@ -595,8 +586,8 @@ pub fn teardown(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, nl: &mut Option<
     lc.status = if why.len() > 0 { format!("Link ended: {}", why) } else { String::new() };
 }
 
-/// Nim's strutils.parseInt: an optional sign, digits ('_' allowed after a
-/// digit), nothing else; None for ValueError (also on overflow).
+/// An optional sign, digits ('_' allowed after a digit), nothing else; None
+/// otherwise (also on overflow).
 pub fn nim_parse_int(s: &str) -> Option<i64> {
     let s = s.as_bytes();
     let mut sign: i64 = -1;

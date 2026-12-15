@@ -28,7 +28,7 @@ pub const SHORTCUT_KEYS: [i32; 2] = [0x400000E3, 0x400000E7];
 #[cfg(not(target_os = "macos"))]
 pub const SHORTCUT_KEYS: [i32; 2] = [0x400000E0, 0x400000E4];
 
-/// `set[Input]` / `set[DsInput]` as a bit mask, bit = ordinal (PORTING.md).
+/// An `Input` / `DsInput` set as a bit mask, bit = ordinal.
 #[inline(always)]
 pub fn input_bit(inp: Input) -> u32 {
     1u32 << (inp as u32)
@@ -43,7 +43,7 @@ pub fn ds_input_bit(inp: DsInput) -> u32 {
 pub struct PadHolds {
     pub buttons: HashMap<i32, Input>,      // held button -> the input its press meant
     pub ds_buttons: HashMap<i32, DsInput>, // held button -> the DS X/Y it meant
-    pub stick: u32,                        // set[Input]: left-stick directions past the deadzone
+    pub stick: u32,                        // Input mask: left-stick directions past the deadzone
     pub trigger: bool,                     // right trigger past the threshold
 }
 
@@ -52,8 +52,8 @@ pub struct HeldInput {
     pub keys: HashMap<i32, Input>,      // held key -> the input its press meant
     pub ds_keys: HashMap<i32, DsInput>, // held key -> the DS X/Y its press meant
     pub pads: HashMap<i32, PadHolds>,   // by joystick instance id
-    pub told: u32,                      // set[Input]: what the core was last told is held
-    pub ds_told: u32,                   // set[DsInput]: the same for a DS game's X and Y
+    pub told: u32,                      // Input mask: what the core was last told is held
+    pub ds_told: u32,                   // DsInput mask: the same for a DS game's X and Y
     pub trigger_seen: bool,             // some pad's trigger, as last applied
     pub trigger_ff: bool,               // that pull turned fast forward on
     pub turbo_before: bool,             // 2x Speed before that pull

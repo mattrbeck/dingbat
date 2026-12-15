@@ -1,13 +1,12 @@
-//! tests/desktop_modal_test.nim: the app's modal notices (notice.rs: Open
-//! ROM, State, Settings, Save file) in a real Dear ImGui context with no
-//! window: Return, keypad Enter and Escape close a notice as OK does; a key
-//! pressed on the frame a notice appears, or the press that closed the one
-//! before it, does not; a held key closes one notice at most; and the
-//! keyboard is ImGui's (WantCaptureKeyboard) for as long as one is up, which
-//! is what keeps the key from the game (held_input.rs `modal_key_of`,
-//! desktop_input_test). And every string the desktop draws has its
-//! characters in ImGui's built-in font (no em dash, curly quote or "...":
-//! those draw as "?").
+//! The app's modal notices (notice.rs: Open ROM, State, Settings, Save file)
+//! in a real Dear ImGui context with no window: Return, keypad Enter and
+//! Escape close a notice as OK does; a key pressed on the frame a notice
+//! appears, or the press that closed the one before it, does not; a held key
+//! closes one notice at most; and the keyboard is ImGui's
+//! (WantCaptureKeyboard) for as long as one is up, which is what keeps the key
+//! from the game (held_input.rs `modal_key_of`, desktop_input_test). And every
+//! string the desktop draws has its characters in ImGui's built-in font (no em
+//! dash, curly quote or "...": those draw as "?").
 //!
 //! Needs Dear ImGui only (no SDL, no GL):
 //!   cargo build --profile testrel -p dingbat-desktop --no-default-features --features imgui,test_harness --bin desktop_modal_test
@@ -18,7 +17,7 @@ use dingbat_desktop::notice::*;
 use dingbat_desktop::sys::imgui::*;
 use std::path::{Path, PathBuf};
 
-// PORT: Nim's doAssert raises AssertionDefect (exit 1); print and exit 1.
+// A failed assertion prints and exits 1.
 macro_rules! do_assert {
     ($cond:expr) => {
         if !($cond) {
@@ -36,15 +35,10 @@ macro_rules! do_assert {
 
 // ---- the UI sources' string literals ----
 //
-// PORT: the Nim parsed its UI sources (src/dingbat.nim and every file under
-// src/dingbat) at compile time and took every non-ASCII string literal but
-// echo arguments, triple-quoted (GLSL) sources and pragmas. The Rust scans
-// the Rust sources the same way at run time (DESKTOP_SPLIT.md rule 10):
-// dingbat-desktop's src/ (not src/bin: the tests, as the Nim's tests/ were
-// not scanned) and all of dingbat-core's src/ (the Nim's src/dingbat held
-// the cores too), skipping comments, the arguments of println!/eprintln!/
-// print!/eprint!/echo! (echo), raw strings (shaders), byte and C strings, and
-// attributes (pragmas).
+// Every non-ASCII string literal of the UI sources, read at run time:
+// dingbat-desktop's src/ (not src/bin: the tests) and all of dingbat-core's
+// src/, skipping comments, the arguments of println!/eprintln!/print!/
+// eprint!/echo!, raw strings (shaders), byte and C strings, and attributes.
 
 fn rs_files(dir: &Path, skip: Option<&Path>, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -309,7 +303,7 @@ fn ui_string_literals() -> Vec<(String, usize, String)> {
 
 // ---- the notices ----
 
-// PORT: the Nim test's module-level vars, passed down.
+// The test's state, passed down.
 struct T {
     io: CPtr<ImGuiIO>,
     first: String,
@@ -344,7 +338,7 @@ fn tap(t: &mut T, k: ImGuiKey) {
     frame(t, 1);
 }
 
-/// Nim `$k` on the ImGuiKey enum.
+/// The ImGuiKey's name, as the failure messages print it.
 fn key_name(k: ImGuiKey) -> &'static str {
     match k {
         ImGuiKey_Enter => "ImGui_Key_Enter",

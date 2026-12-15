@@ -1,6 +1,5 @@
-//! gui_driver.nim's Objective-C runtime calls (macOS): messages to the
-//! window's NSWindow, objc_msgSend cast to each one's signature. Owner:
-//! bucket D2.
+//! gui_driver.rs's Objective-C runtime calls (macOS): messages to the
+//! window's NSWindow, objc_msgSend cast to each one's signature.
 
 use std::ffi::{c_char, c_void};
 

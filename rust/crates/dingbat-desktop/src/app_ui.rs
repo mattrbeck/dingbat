@@ -1,6 +1,5 @@
-//! dingbat.nim lines 1194-1595: the menu bar's visibility, the notices,
-//! and render_imgui (the menu bar, the overlay, the widgets' windows and
-//! the drop / paused badges).
+//! The menu bar's visibility, the notices, and render_imgui (the menu bar, the
+//! overlay, the widgets' windows and the drop / paused badges).
 use super::*;
 
 pub fn show_menu_bar(app: &mut App) -> bool {
@@ -61,7 +60,7 @@ pub fn render_load_notice(app: &mut App) {
     render_notice("Open ROM##notice", &mut app.load_notice, &mut app.load_notice_hint);
 }
 
-/// The settings file was moved aside or could not be written (config.nim).
+/// The settings file was moved aside or could not be written (common/config.rs).
 /// Never over the state notice.
 pub fn render_config_notice(app: &mut App) {
     if app.fault_text.len() > 0 || app.state_notice.len() > 0 {
@@ -71,7 +70,7 @@ pub fn render_config_notice(app: &mut App) {
     render_notice("Settings##notice", &mut app.cfg.notice, &mut no_hint);
 }
 
-/// The battery save can't be written (persist.nim BatteryNotice). Unbidden,
+/// The battery save can't be written (persist.rs BatteryNotice). Unbidden,
 /// so it waits for the other notices.
 pub fn render_battery_notice(app: &mut App) {
     if app.fault_text.len() > 0 || app.state_notice.len() > 0 || app.cfg.notice.len() > 0 || app.load_notice.len() > 0 {
@@ -145,9 +144,8 @@ pub fn render_imgui(app: &mut App) {
                     open_rom = true;
                 }
                 if igBeginMenu("Recent", app.cfg.recents.len() > 0) {
-                    // PORT: Nim's `for recent in app.cfg.recents` reads the seq
-                    // by index up to its starting length while load_rom
-                    // reorders it.
+                    // By index up to the starting length: load_rom reorders
+                    // the list.
                     let n = app.cfg.recents.len();
                     let mut i = 0;
                     while i < n && i < app.cfg.recents.len() {
@@ -390,8 +388,7 @@ pub fn render_imgui(app: &mut App) {
         }
     }
 
-    // PORT: the Nim's handler loads the ROM from inside the explorer; here
-    // the explorer borrows app.fe and app.cfg, so the path it picks is
+    // The explorer borrows app.fe and app.cfg, so the path it picks is
     // loaded as soon as it returns (after it closes its popup).
     let mut picked: Option<String> = None;
     let exts: &[&str] = if app.cfg.ds_beta { &ROM_DIALOG_EXTS_DS } else { &ROM_DIALOG_EXTS };
@@ -424,8 +421,7 @@ pub fn render_imgui(app: &mut App) {
             if app.emu_kind == ekGBA {
                 if let Some(g) = gba_emu!(app) {
                     // GB's APU has no queued-bytes getter, so this is GBA-only
-                    // PORT: the getter does not exist under test_harness (as in
-                    // the Nim, which cannot build this file so); 0 there.
+                    // The getter does not exist under test_harness; 0 there.
                     #[cfg(not(feature = "test_harness"))]
                     let queued = g.audio_queued_bytes();
                     #[cfg(feature = "test_harness")]
@@ -452,7 +448,6 @@ pub fn render_imgui(app: &mut App) {
     }
 
     if let Some(d) = app.dbg.as_mut() {
-        // PORT: the Nim's GbaDebug holds the core; here it is passed in.
         if let Some(g) = gba_emu!(app) {
             gba_debug::render_windows(d, g);
         }

@@ -1,7 +1,5 @@
-//! Port of tests/desktop_lifecycle_test.nim.
-//!
-//! The desktop's game lifecycle (src/dingbat/frontend/game_load.nim, called by
-//! load_rom in src/dingbat.nim; tools/formal/DesktopState/GameLifecycle.lean):
+//! The desktop's game lifecycle (game_load.rs, called by load_rom in
+//! app_load.rs; tools/formal/DesktopState/GameLifecycle.lean):
 //! a file that is not a ROM is refused before anything of the running game is
 //! touched, and a .gb shorter than a cartridge plays, padded with $FF, in the
 //! core the web shares; a GBA game's battery is written when its core is
@@ -25,7 +23,7 @@ use dingbat_core::gba::{self, Gba};
 use dingbat_desktop::game_load::nimos::*;
 use dingbat_desktop::game_load::*;
 
-/// Nim's `doAssert`: an unhandled AssertionDefect, exit code 1.
+/// A failed assertion prints and exits 1.
 macro_rules! do_assert {
     ($c:expr) => {
         if !$c {
@@ -162,7 +160,7 @@ fn main() {
     {
         // The GB core as the web builds it (no size check in front): a file shorter
         // than a cart, or not a whole number of 16 KiB banks, is padded with $FF to
-        // a power of two, at least 32 KiB, and plays (guards an IndexDefect in the
+        // a power of two, at least 32 KiB, and plays (guards an out-of-range index in the
         // constructor or at the first frame).
         for (n, kind) in [
             (0usize, 0x00u8),

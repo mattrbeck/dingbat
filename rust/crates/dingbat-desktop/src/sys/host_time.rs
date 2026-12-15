@@ -1,12 +1,11 @@
-//! The host's local time zone for the cores' RTCs: Nim's cores read it from
-//! std/times (`localtime`); the Rust core asks the host through a hook.
+//! The host's local time zone for the cores' RTCs: the core asks the host
+//! through a hook.
 
 use super::localtime::local_time;
 
-/// Nim std/times' local offset, as rtc_calendar's `local_zone_offset`
-/// returns it: the local civil time of `unix` read back as if UTC, minus
-/// `unix` (what `-local(fromUnix(unix)).utcOffset` computes); 0 if
-/// localtime fails, as std/times.
+/// The local offset, as rtc_calendar's `local_zone_offset` returns it: the
+/// local civil time of `unix` read back as if UTC, minus `unix`; 0 if
+/// localtime fails.
 fn host_local_zone_offset(unix: i64) -> i64 {
     let Some(t) = local_time(unix) else {
         return 0;

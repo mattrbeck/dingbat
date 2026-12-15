@@ -1,10 +1,10 @@
-//! dingbat.nim lines 1926-2125: Network link. The Link Cable window's
-//! same-machine and Host/Join tabs, and the per-iteration servicing of a
-//! pairing or a link that is up (frontend/link_cable.nim does the sockets).
+//! Network link. The Link Cable window's same-machine and Host/Join tabs,
+//! and the per-iteration servicing of a pairing or a link that is up
+//! (link_cable.rs does the sockets).
 //!
-//! PORT: a pairing or a link owns the app's GBA core (rust/DESKTOP_SPLIT.md
-//! rules 3-4): the link_cable procs that start or end one take the slot
-//! `&mut app.gba_emu`, and reads go through `gba_emu!(app)`.
+//! A pairing or a link owns the app's GBA core: the link_cable functions that
+//! start or end one take the slot `&mut app.gba_emu`, and reads go through
+//! `gba_emu!(app)`.
 use super::*;
 
 /// How long a linked frame may wait on the peer per loop iteration (half a
@@ -19,7 +19,7 @@ pub fn link_ready(app: &mut App) -> bool {
 /// SIO driver so the game sees a clean unplug. `why` (empty for the user's
 /// Disconnect) is shown as "Link ended: ...". A core left mid-frame finishes
 /// that frame single-player: states assume a frame boundary and
-/// link_mid_frame no longer holds them back. (Nim default: why = "".)
+/// link_mid_frame no longer holds them back.
 pub fn teardown_netlink(app: &mut App, why: &str) {
     let torn = app.netlink.is_some() && app.netlink.as_ref().unwrap().mid_frame_net_link();
     teardown(&mut app.link, &mut app.gba_emu, &mut app.netlink, why);
@@ -139,7 +139,7 @@ pub fn render_link_local(app: &mut App) {
     } else {
         igTextWrapped("Open this tab in another dingbat window to link the two.");
     }
-    // load_rom fails on a ROM file another window has open (game_lock.nim)
+    // load_rom fails on a ROM file another window has open (game_lock.rs)
     igTextWrapped(LINK_SAME_MACHINE_HINT);
 }
 

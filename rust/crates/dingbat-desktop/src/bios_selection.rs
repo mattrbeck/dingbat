@@ -1,9 +1,7 @@
 //! Settings > BIOS.
 //!
-//! PORT: `BiosSelection.cfg` and `.fe` aliased the app's Config and
-//! FileExplorer: the procs that used them take `fe`, `cfg` (DESKTOP_SPLIT.md
-//! rule 4); render/reset/apply_to/apply carry the type as a suffix
-//! (PORTING.md, overloads).
+//! The app's Config and FileExplorer are passed in (`fe`, `cfg`);
+//! render/reset/apply_to/apply carry the type as a suffix, so the app's glob import sees each once.
 #![forbid(unsafe_code)]
 
 use crate::file_explorer::*;
@@ -47,7 +45,7 @@ pub fn new_bios_selection(cfg: &mut Config, fe: &mut FileExplorer) -> BiosSelect
     BiosSelection { buf_valid: true, ..Default::default() }
 }
 
-/// Nim `$cast[cstring](addr buf[0])`: the bytes up to the NUL.
+/// The bytes up to the NUL.
 fn cbuf_str(buf: &[u8]) -> String {
     let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..n]).into_owned()

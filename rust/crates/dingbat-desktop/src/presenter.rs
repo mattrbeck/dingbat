@@ -1,15 +1,14 @@
-//! presenter.nim: draws the game picture and the UI into the window: Metal
-//! (presenter_metal.mm) on macOS, OpenGL 3.3 core (presenter_gl.rs) on
-//! Windows and Linux, chosen when building. One design for both: the same
-//! shader source (present_shader.rs), the same calls in the same order each
-//! present:
+//! Draws the game picture and the UI into the window: Metal (presenter_metal.mm)
+//! on macOS, OpenGL 3.3 core (presenter_gl.rs) on Windows and Linux, chosen
+//! when building. One design for both: the same shader source
+//! (present_shader.rs), the same calls in the same order each present:
 //!
 //!   begin -> game_upload* -> draw_game | draw_logo -> [read] ->
 //!   imgui_new_frame ... imgui_render -> [read] -> present
 //!
 //! Rects are back-buffer pixels from the bottom left, as glViewport's.
-// PORT: `when defined(macosx)` is the Metal build: macOS without the
-// `opengl` feature (which draws with GL on a Mac, to check presenter_gl).
+// The Metal build is macOS without the `opengl` feature (which draws with GL
+// on a Mac, to check presenter_gl).
 #![forbid(unsafe_code)]
 
 use std::cell::Cell;

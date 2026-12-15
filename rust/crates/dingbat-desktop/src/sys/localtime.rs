@@ -1,6 +1,5 @@
-//! The local civil time of a Unix time, as Nim's std/times `local` reads it:
-//! `localtime_r` on Unix, the C runtime's `_localtime64_s` on Windows (what
-//! MinGW's `localtime_s` calls). The RTCs' zone, the save-state slot times
+//! The local civil time of a Unix time: `localtime_r` on Unix, the C
+//! runtime's `_localtime64_s` on Windows (what MinGW's `localtime_s` calls). The RTCs' zone, the save-state slot times
 //! and screenshot names all come from here.
 
 /// Year, month 1-12, day, hour, minute, second.

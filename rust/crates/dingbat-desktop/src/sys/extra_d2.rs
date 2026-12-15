@@ -1,7 +1,5 @@
-//! Bucket D2's ImGui/SDL wrappers that D1's imgui.rs/sdl.rs do not have yet
-//! (rust/DESKTOP_SPLIT.md, "Who writes which sys/ file"). Re-exported from
-//! both sys::imgui and sys::sdl. Grep sys/ before adding one; mark SDL ones
-//! #[cfg(feature = "sdl")].
+//! More ImGui/SDL wrappers, re-exported from both sys::imgui and sys::sdl.
+//! Grep sys/ before adding one; mark SDL ones #[cfg(feature = "sdl")].
 #[allow(unused_imports)]
 use super::imgui::*;
 #[cfg(feature = "sdl")]
@@ -20,7 +18,7 @@ mod sealed {
     impl Sealed for [u32] {}
 }
 
-/// Pixels handed to a texture upload (the Nim's `pointer`): a slice of
+/// Pixels handed to a texture upload: a slice of
 /// bytes, BGR555 words or RGBA8 words. The wrappers check its byte length
 /// against what C reads.
 pub trait PixelSlice: sealed::Sealed {
@@ -55,8 +53,8 @@ impl PixelSlice for [u32] {
     }
 }
 
-/// Nim `now()` (std/times, local time) as (year, month, day, hour, minute,
-/// second), for save_screenshot's `format("yyyyMMdd-HHmmss")`.
+/// The local time now as (year, month, day, hour, minute, second), for
+/// save_screenshot's `yyyyMMdd-HHmmss`.
 pub fn local_now_ymdhms() -> (i32, i32, i32, i32, i32, i32) {
     let t = super::localtime::local_or_utc(super::localtime::unix_now());
     (t.year, t.month, t.day, t.hour, t.min, t.sec)

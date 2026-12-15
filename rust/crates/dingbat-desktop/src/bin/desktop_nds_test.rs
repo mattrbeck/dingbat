@@ -1,15 +1,12 @@
-//! Port of tests/desktop_nds_test.nim.
-//!
 //! The desktop's DS beta (Settings > General > Advanced; docs/nds/desktop.md).
 //! Off (the default) the app is what it was: a .nds is no ROM to the file
 //! dialog or a drop, a zip holding only one has no ROM in it, the DS's
 //! bindings hold nothing, and the settings file is byte for byte the one a
-//! build without the setting writes. On, a DS game builds, runs and keeps
-//! its battery, firmware settings, states and rewind
-//! (src/dingbat/frontend/nds_game.nim), and draws its 3D at the 3D
-//! resolution set (HD 3D). The game checks need a homebrew ROM
-//! from ~/.cache/dingbat-nds/roms (never in the repo) and are skipped
-//! without one (CI).
+//! build without the setting writes. On, a DS game builds, runs and keeps its
+//! battery, firmware settings, states and rewind (nds_game.rs), and draws its
+//! 3D at the 3D resolution set (HD 3D). The game checks need a homebrew ROM
+//! from ~/.cache/dingbat-nds/roms (never in the repo) and are skipped without
+//! one (CI).
 //!
 //! Build: cargo build --profile testrel -p dingbat-desktop --no-default-features
 //! --features test_harness --bin desktop_nds_test
