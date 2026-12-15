@@ -143,8 +143,8 @@ order:
   committed file lacks.
 
 Builds run one after another on a desk; `DINGBAT_RUST_BUILDS=N` runs N at
-once (CI: the core count). `build` needs the `wasm32-unknown-emscripten`
-target; with `deps/webrtc` (`.github/scripts/build-webrtc.sh deps/webrtc`)
+once (CI: the core count). `build` type-checks the web crates when the
+toolchain has the `wasm32-unknown-emscripten` target (CI requires it); with `deps/webrtc` (`.github/scripts/build-webrtc.sh deps/webrtc`)
 it also builds and runs the online link test. CI pins the toolchain with
 `RUSTUP_TOOLCHAIN` (rust.yml's env); bump it there.
 
