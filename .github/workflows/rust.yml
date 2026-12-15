@@ -147,7 +147,7 @@ jobs:
     # test.yml's fuzz job on the Rust core: a minute of libFuzzer on each
     # parser of outside bytes, after replaying tests/fuzz/regress (shared
     # with the Nim fuzzer). One mode: the core's own checks, where a panic
-    # is the finding (rust/tools/fuzz.sh). One build serves the four runs.
+    # is the finding (rust/tools/fuzz.sh). One build serves every run.
     needs: changes
     if: needs.changes.outputs.tests == 'true'
     runs-on: ubuntu-latest
@@ -176,6 +176,18 @@ jobs:
       - name: Fuzz zip
         if: ${{ !cancelled() }}
         run: rust/tools/fuzz.sh zip 60
+      - name: Fuzz gbrom
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh gbrom 60
+      - name: Fuzz gbarom
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh gbarom 60
+      - name: Fuzz gbsave
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh gbsave 60
+      - name: Fuzz gbasave
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh gbasave 60
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -120,8 +120,9 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 - **The desktop's online link** has no different-game question and does not bind to
   loopback only. Desktop builds are not published now.
 - **The desktop link's message parser** (`online_link.nim`) is not fuzzed.
-- **ROMs are not fuzzed.** The audit above read the cores; it did not run hostile ROMs at
-  scale.
+- **ROMs and battery saves are fuzzed on the Rust core only** (`rust/tools/fuzz.sh
+  gbrom|gbarom|gbsave|gbasave`: each input booted and run a few frames, a panic the
+  finding), not on the Nim core, and not DS ones (no DS ROMs in the repo).
 - **A first-visit Update in Chrome may stall for about 30 s**: the Updating card's
   picture request can restart the old service worker mid-swap. Seen only under
   Playwright's DevTools (`web/e2e/sw-updates.e2e.mjs` stops the worker there); not

@@ -2,7 +2,10 @@
 # Build and run a libFuzzer target of the Rust core (crates/dingbat-tests,
 # src/bin/fuzz.rs under fuzz_libfuzzer.rs). The Rust twin of tools/fuzz.sh:
 #
-#   rust/tools/fuzz.sh <gbstate|gbastate|ndsstate|inflate|zip> [seconds] [libFuzzer args...]
+#   rust/tools/fuzz.sh <target> [seconds] [libFuzzer args...]
+#
+# Targets: gbstate, gbastate, ndsstate (save states); inflate, zip; gbrom,
+# gbarom (ROM files); gbsave, gbasave (battery files).
 #
 # ndsstate needs the DS test ROMs (not in the repo; DINGBAT_NDS_ROMS, default
 # ~/.cache/dingbat-nds/roms), so it runs on a desk, not in CI.
@@ -17,13 +20,14 @@
 # caps cargo's parallel jobs.
 #
 # The corpus is kept in $FUZZ_DIR/rust-<target>, seeded from the genuine
-# states and streams the target writes itself; an input that stops a run is
-# left in $FUZZ_DIR as rust-crash-*. tests/fuzz/regress/<target>/ is shared
-# with the Nim fuzzer (same input format) and replayed first.
+# states, streams, ROMs and battery files the target writes itself; an input
+# that stops a run is left in $FUZZ_DIR as rust-crash-*.
+# tests/fuzz/regress/<target>/ is replayed first (the state targets' are
+# shared with the Nim fuzzer: same input format).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-target=${1:?target: gbstate, gbastate, ndsstate, inflate or zip}
+target=${1:?target: gbstate, gbastate, ndsstate, inflate, zip, gbrom, gbarom, gbsave or gbasave}
 seconds=${2:-60}
 shift; shift || true
 dir=${FUZZ_DIR:-.fuzz}

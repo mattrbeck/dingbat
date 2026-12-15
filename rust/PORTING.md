@@ -261,7 +261,7 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
     rust/tools/ci.sh suite      # DINGBAT_ROM_CACHE, DINGBAT_SINGLESTEP_CACHE
     rust/tools/ci.sh tracers    # parity job
     rust/tools/ci.sh parity     # DINGBAT_ROM_CACHE, DINGBAT_NDS_ROMS
-    rust/tools/fuzz.sh gbstate  # fuzz job: also gbastate, inflate, zip
+    rust/tools/fuzz.sh gbstate  # fuzz job: also gbastate, inflate, zip, gbrom, gbarom, gbsave, gbasave
 
 - **changes** decides which of the jobs a push needs and warns for each
   Nim file changed without its Rust twin. A hint only: parity is the check.
@@ -276,6 +276,8 @@ order on a desk to do what CI does (`rust/tools/ci.sh` alone lists them):
   fuzzer shares. A panic is the finding. It needs a clang that ships
   libFuzzer (Homebrew's llvm on a Mac) and no crate: the coverage pass is
   asked for by flag, on the stable compiler. `ndsstate` runs on a desk only.
+  `gbrom`/`gbarom` take the input as a ROM, `gbsave`/`gbasave` as a battery
+  file beside a cartridge built from `tests/roms`; each boots and runs a few frames.
 - **parity**: `rust/tools/parity.py` runs lockstep.py over `tests/roms`,
   test.yml's ROM cache (less its four biggest suites) and the nine DS ROMs
   test.yml builds, 300 frames each.
