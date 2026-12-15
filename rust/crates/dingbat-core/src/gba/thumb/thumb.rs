@@ -67,7 +67,9 @@ impl Gba {
         let offset = bits_range(instr, 0, 7) as u8 as i8 as i32;
         let branch_dest = (self.cpu.r[15] as isize + (offset * 2) as isize) as u32;
         if self.check_cond(COND) {
-            // Only a taken branch goes round the loop again.
+            // Only a taken branch goes round the loop again; a verdict on the
+            // exiting branch would fast-forward past the exit (mGBA suite
+            // "H-blank bit start" Flip tests).
             if branch_dest < self.cpu.r[15] - 4 {
                 let end = self.cpu.r[15] - 4;
                 if self.loop_worth::<false>(branch_dest, end) {
@@ -135,7 +137,8 @@ impl Gba {
         let mut address = self.cpu.r[13];
         if !PCLR {
             if list == 0 {
-                // Empty list: r15 alone is transferred and sp moves by 0x40.
+                // Empty list: r15 alone is transferred and sp moves by 0x40
+                // (alyosha thumb/Pop_no_regs).
                 if POP {
                     let value = self.read_word(address);
                     self.idle(1);
@@ -168,7 +171,9 @@ impl Gba {
                 self.idle(1); // I cycle after the last transfer
             }
         } else {
-            // PUSH is STMDB: the stores run upward from the lowest address, lr last.
+            // PUSH is STMDB: the stores run upward from the lowest address, lr last
+            // (GBATEK "THUMB Opcodes: Memory: Multiple Load/Store"); the order is
+            // what an I/O target or a DMA sees.
             address -= 4u32 * (list.count_ones() + PCLR as u32);
             let mut a = address;
             for idx in 0..8usize {
@@ -329,6 +334,8 @@ impl Gba {
         self.step_thumb();
     }
 
+    /// BX with H1 set (ARMv5's BLX Rm) executes as BX, no link write, like its
+    /// ARM counterpart (alyosha thumb/blx).
     pub fn thumb_high_reg_branch_exchange<const OP: u32, const H1: bool, const H2: bool>(&mut self, instr: u32) {
         let mut rs = bits_range(instr, 3, 5) as usize;
         let mut rd = bits_range(instr, 0, 2) as usize;
@@ -366,7 +373,8 @@ impl Gba {
                         if !self.cpu.cpsr.thumb() {
                             // T cleared: the halfword behind the compare runs as
                             // Thumb; ARM execution starts at the word holding the
-                            // halfword after that.
+                            // halfword after that (AGB SP: payloads/thumbpc3c.s,
+                            // gbaedge THUMBPC/THUMBPC2/THUMBPC3).
                             if THUMB_RESTORE_RUNS_NEXT {
                                 self.thumb_restore_runs_next();
                                 return;
@@ -409,7 +417,8 @@ impl Gba {
         let rs = bits_range(instr, 3, 5) as usize;
         let rd = bits_range(instr, 0, 2) as usize;
         let mut barrel_carry = self.cpu.cpsr.carry(); // read/written only by the shift ops
-        // The shifts take Rs's bottom byte, as ARM's register-specified shift does.
+        // The shifts take Rs's bottom byte, as ARM's register-specified shift does
+        // (GBATEK "THUMB Opcodes: ALU Operations": Rd = Rd << (Rs AND 0FFh)).
         let res: u32;
         if OP == 0b0000 {
             let v = self.cpu.r[rd] & self.cpu.r[rs];
@@ -566,7 +575,9 @@ impl Gba {
         let next_word = self.cpu.r[15] & !3u32; // (A+4) & ~3
         self.cpu.cpsr.set_thumb(true);
         self.step_thumb();
-        // Fetched and dispatched here, not through read_instr and thumb_execute.
+        // Fetched and dispatched here, not through read_instr and thumb_execute:
+        // a second caller of either stops it inlining into tick (+4.9% retired
+        // instructions on FireRed).
         let a = self.cpu.r[15] - 4;
         let next = self.fetch_half(a) as u32;
         THUMB_LUT[(next >> 6) as usize](self, next);
