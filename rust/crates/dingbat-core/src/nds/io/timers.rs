@@ -1,4 +1,7 @@
-//! Port of src/dingbat/nds/io/timers.nim.
+//! Four 16-bit timers per CPU (0x4000100-0x400010F), as on the GBA but clocked
+//! from the 33.51 MHz system clock on both CPUs. The GBA core's timer quirks
+//! are AGB SP measurements; the DS starts from GBATEK's plain model and earns
+//! quirks only from DS evidence.
 
 use crate::nds::*;
 

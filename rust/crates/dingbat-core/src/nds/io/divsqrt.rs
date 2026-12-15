@@ -1,4 +1,7 @@
-//! Port of src/dingbat/nds/io/divsqrt.nim.
+//! ARM9 maths unit (GBATEK "DS Maths"): DIVCNT 0x4000280 .. SQRT_PARAM
+//! 0x40002B8. A control or parameter write starts a new operation; the result
+//! registers hold the answer at once and the busy bit (15) stays set for the
+//! operation's time.
 
 use crate::nds::*;
 

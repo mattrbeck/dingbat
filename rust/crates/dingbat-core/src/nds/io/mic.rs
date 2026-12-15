@@ -1,4 +1,8 @@
-//! Port of src/dingbat/nds/io/mic.nim.
+//! Microphone input, read by the touchscreen controller's AUX channel (GBATEK
+//! "DS Touch Screen Controller (TSC)", Microphone / AUX Channel). The DS samples
+//! only when the ARM7 asks the TSC for a conversion, so the frontend's stream is
+//! a queue played out against emulated time (docs/nds/peripherals.md,
+//! "Microphone").
 
 use crate::nds::*;
 

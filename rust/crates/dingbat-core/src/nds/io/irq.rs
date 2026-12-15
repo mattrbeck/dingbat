@@ -1,4 +1,6 @@
-//! Port of src/dingbat/nds/io/irq.nim.
+//! Per-CPU interrupt controller: IME 0x4000208, IE 0x4000210, IF 0x4000214,
+//! both 32-bit on the DS. The GBA's bits 0-13 keep their meaning; the DS lines
+//! are in docs/nds/gbatek-notes.md, "Interrupts".
 
 use crate::nds::*;
 

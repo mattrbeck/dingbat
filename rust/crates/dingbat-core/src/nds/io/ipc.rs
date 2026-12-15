@@ -1,7 +1,8 @@
-//! Port of src/dingbat/nds/io/ipc.nim.
+//! Inter-processor communication: IPCSYNC 0x4000180 (4-bit mailbox each way and
+//! an IRQ request), IPCFIFOCNT 0x4000184, IPCFIFOSEND 0x4000188, IPCFIFORECV
+//! 0x4100000: two 16-word FIFOs, one per direction.
 //!
-//! IpcEnd's `irq` cursors are parameters: every proc that raises an
-//! IRQ takes `irq9, irq7` (n.irq9 / n.irq7) after `p`. `sides` split-borrows
+//! Every proc that raises an IRQ takes `irq9, irq7` (n.irq9 / n.irq7) after `p`. `sides` split-borrows
 //! the two ends from `p.q`; `sides_irq` picks the matching controllers.
 
 use crate::nds::*;

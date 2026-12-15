@@ -1,11 +1,18 @@
-//! Port of src/dingbat/nds/io/dma.nim.
+//! Four DMA channels per CPU (0x40000B0 + 12n: SAD, DAD, CNT), all R/W on the
+//! DS. ARM9: 21-bit count, 3-bit start mode (bits 27-29), fill words at
+//! 0x40000E0. ARM7: GBA-style 2-bit start mode, GBA count and address limits
+//! (GBATEK "DS DMA Transfers"). A block runs to completion when it triggers
+//! (the geometry-FIFO and main-memory-display modes move a few words per
+//! request) and stalls the owning CPU for its bus time. Transfers go through
+//! the CPU's own bus, so they see what that CPU sees, except TCM.
 //!
-//! The `[B]` procs take the machine and reach the channel set through
-//! `B::dma(n)` and the IRQ controller (Nim's `d.irq` cursor) through
-//! `B::irq(n)`; the channel pointer `c` is re-reached after every bus call.
+//! The generic procs take the machine and reach the channel set through
+//! `B::dma(n)` and the IRQ controller through `B::irq(n)`; the channel pointer
+//! `c` is re-reached after every bus call.
 
 use crate::nds::*;
 
+// Per block on the GBA slot and the ARM7: an estimate (Assumed, not measured).
 pub const BURST_CYCLES: i64 = 4;
 
 pub fn new_dma(is9: bool) -> Dma {
@@ -69,6 +76,11 @@ pub fn side_cycles(a: u32, word: bool) -> i64 {
     }
 }
 
+/// ARM9 bus cycles per unit: the reference's costs, pinned by our
+/// tests/nds/src/disp_dmatime (docs/dev/oracles.md, unit_cycles9 row); GBATEK
+/// only says main RAM reads overlap writes elsewhere. GBA-slot sides keep the
+/// estimate. With the older estimate Golden Sun: Dark Dawn's title ran at 40
+/// fps instead of 60.
 #[inline]
 pub fn unit_cycles9(src: u32, dst: u32, word: bool) -> i64 {
     let s = src >> 24;
@@ -227,7 +239,7 @@ impl Nds {
                         self.transfer::<B>(i);
                     }
                     // Burst modes (DmaTiming::GxFifo, DmaTiming::MainMemDisplay) and slot-1 are started by
-                    // nds.nim when their source asks.
+                    // nds.rs when their source asks.
                 }
             }
         }

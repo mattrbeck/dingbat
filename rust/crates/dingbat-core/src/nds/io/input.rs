@@ -1,4 +1,8 @@
-//! Port of src/dingbat/nds/io/input.nim.
+//! Buttons, touchscreen and hinge. KEYINPUT 0x4000130 / KEYCNT 0x4000132 on
+//! both CPUs (as on the GBA); EXTKEYIN 0x4000136 on the ARM7 only: bit 0 X, 1 Y,
+//! 3 debug, 6 pen down (the TSC's /PENIRQ, so only while the last control byte
+//! enabled it), 7 hinge closed. Opening the hinge raises the ARM7's IF.22 with
+//! no enable of its own (GBATEK "DS Keypad", "DS Interrupts").
 
 use crate::nds::*;
 
