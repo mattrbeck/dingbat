@@ -86,7 +86,7 @@ test("each section's rows are where the spec puts them", () => {
     ["BIOS calls", ["Built-in", "Your BIOS", "Your BIOS for startup only"]],
   ]);
   eq(sections("general").map((s) => s[0]), ["Advanced", "About", ""]);
-  eq(sections("general")[1][1], ["Version", "Acknowledgements", "Source"], "no privacy page to link");
+  eq(sections("general")[1][1], ["Version", "Privacy", "Acknowledgements", "Source"]);
   assert.ok(!rowsOf(SettingsMap.pane("controls")).some((r) => r.label === "Run-ahead"), "Run-ahead is Play's");
 });
 

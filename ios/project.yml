@@ -24,6 +24,9 @@ targets:
       # Settings › General › Acknowledgements shows it as shipped.
       - path: ../THIRD_PARTY_NOTICES.md
         buildPhase: resources
+      # Settings › General › Privacy, the text web/privacy.html is made from.
+      - path: ../PRIVACY.md
+        buildPhase: resources
     info:
       path: Dingbat/Info.plist
       properties:

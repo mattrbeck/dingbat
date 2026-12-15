@@ -101,8 +101,9 @@ What the web has that the map does not, and where it sits:
 - General › Advanced: Force Update and Show Diagnostic Log, as button rows after DS beta.
   The log opens beside the stage or under it (a phone held upright: between the picture and the
   touch controls), never over the game; the row reads Hide Diagnostic Log while it is open.
-- General › About: Version (a press copies the build), Acknowledgements as a link, and Source.
-  No Privacy row: the web has no privacy page.
+- General › About: Version (a press copies the build), Privacy and Acknowledgements as links, and Source.
+  `PRIVACY.md` is the policy's one text: the app shows it as a pane, `tools/privacy.mjs` makes
+  `web/privacy.html` from it.
 - Nintendo DS: a last section, Console (the firmware's name, birthday, language and color, with
   Edit); what draws the 3D is a footer under 3D graphics, only when there is something to say.
 - Google Drive signed out is one row, Sign in with Google.
@@ -125,7 +126,7 @@ rows, Haptic feedback and Picture held upright. Play in Silent Mode shows on iOS
 | Game Boy Advance | BIOS: file, Play BIOS intro · BIOS calls: Built-in / Your BIOS / Your BIOS for startup only (check) |
 | Nintendo DS | Screens: Layout (menu), Bottom screen first, Gap (menu), Turn (menu), Hide the top bar (phone) · 3D: Resolution (seg), Drawn by (menu) · BIOS and firmware: three files |
 | Google Drive | account (email, last sync), Sync Now · Sign Out, Sign Out Everywhere (destructive) |
-| General | Advanced (Supporter): Save webhook ›, DS beta (Highly experimental) · About: Version, Acknowledgements · Reset All Settings (destructive) |
+| General | Advanced (Supporter): Save webhook ›, DS beta (Highly experimental) · About: Version, Privacy ›, Acknowledgements › · Reset All Settings (destructive) |
 
 ## Tokens
 

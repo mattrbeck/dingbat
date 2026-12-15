@@ -255,6 +255,7 @@ private struct PaneContent: View {
     var body: some View {
         switch pane {
         case .webhook: WebhookPane()
+        case .privacy: PrivacyPane()
         case .acknowledgements: AcknowledgementsPane()
         default: PaneList(sections: sections)
         }
@@ -275,7 +276,7 @@ private struct PaneContent: View {
         case .drive: return driveSections
         case .general: return general
         case .appIcon: return appIcon
-        case .webhook, .acknowledgements: return []
+        case .webhook, .privacy, .acknowledgements: return []
         }
     }
 
@@ -541,7 +542,8 @@ private struct PaneContent: View {
                .toggle("DS beta", .constant(false), badge: .highlyExperimental, locked: .advanced)]
         return [
             SSection("Advanced", advanced),
-            SSection("About", [.custom("version", VersionRow()), .nav("Acknowledgements", to: .acknowledgements)]),
+            SSection("About", [.custom("version", VersionRow()), .nav("Privacy", to: .privacy),
+                               .nav("Acknowledgements", to: .acknowledgements)]),
             SSection(id: "reset", [
                 .button("Reset All Settings", destructive: true, confirm: "Reset all settings?",
                         message: "Every setting goes back to its default. Your games and saves are kept.") {
@@ -852,6 +854,72 @@ private struct WebhookPane: View {
         problem = ""
         if s.saveWebhook != t { s.saveWebhook = t }
     }
+}
+
+/// PRIVACY.md (the text of dingbat.gg/privacy.html) as native sections: each
+/// `##` a section, its paragraphs and "- " lists one row.
+private struct PrivacyPane: View {
+    @Environment(\.palette) private var palette
+
+    struct Line: Identifiable {
+        let id: Int
+        let bullet: Bool
+        let text: AttributedString
+    }
+    struct Part: Identifiable {
+        let id: Int
+        let header: String?
+        let lines: [Line]
+    }
+
+    var body: some View {
+        List {
+            ForEach(Self.parts) { part in
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(part.lines) { line in
+                            if line.bullet {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text("•").foregroundColor(palette.textFaint).accessibilityHidden(true)
+                                    Text(line.text)
+                                }
+                            } else {
+                                let date = part.header == nil && line.id == 0
+                                Text(line.text).foregroundColor(date ? palette.textDim : palette.text)
+                            }
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundColor(palette.text)
+                    .tint(palette.accent)
+                    .padding(.vertical, 5)
+                    .listRowBackground(palette.surface2)
+                } header: {
+                    if let h = part.header {
+                        Text(h).font(.system(size: 13)).foregroundColor(palette.textFaint).textCase(.uppercase)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(palette.bg.ignoresSafeArea())
+        .textSelection(.enabled)
+    }
+
+    static let parts: [Part] = {
+        guard let url = Bundle.main.url(forResource: "PRIVACY", withExtension: "md"),
+              let md = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return ("\n" + md).components(separatedBy: "\n## ").enumerated().map { i, part in
+            var lines = part.components(separatedBy: "\n").filter { !$0.isEmpty && !$0.hasPrefix("# ") }
+            let header = i == 0 ? nil : lines.removeFirst()
+            return Part(id: i, header: header, lines: lines.enumerated().map { j, raw in
+                let bullet = raw.hasPrefix("- ")
+                let s = bullet ? String(raw.dropFirst(2)) : raw
+                return Line(id: j, bullet: bullet, text: (try? AttributedString(markdown: s)) ?? AttributedString(s))
+            })
+        }
+    }()
 }
 
 /// THIRD_PARTY_NOTICES.md as native sections: each `##` a section, each

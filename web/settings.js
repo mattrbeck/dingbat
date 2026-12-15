@@ -233,6 +233,7 @@ const SettingsMap = (() => {
       ] },
       { header: "About", rows: [
         button("Version", "settings-version-row", { valueId: "settings-version-value", plain: true }),
+        link("Privacy", "privacy.html"),
         link("Acknowledgements", "notices.txt"),
         link("Source", "https://github.com/mattrbeck/dingbat"),
       ] },

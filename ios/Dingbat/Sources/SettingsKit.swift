@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 enum SettingsPane: String, Hashable, Identifiable, CaseIterable {
     case appearance, controls, controller, keyboard, audio, channels, play, gb, gba, ds, drive, general
-    case webhook, appIcon, acknowledgements
+    case webhook, appIcon, privacy, acknowledgements
 
     var id: String { rawValue }
 
@@ -27,6 +27,7 @@ enum SettingsPane: String, Hashable, Identifiable, CaseIterable {
         case .general: return "General"
         case .webhook: return "Save Webhook"
         case .appIcon: return "App Icon"
+        case .privacy: return "Privacy"
         case .acknowledgements: return "Acknowledgements"
         }
     }
@@ -594,7 +595,7 @@ final class SettingsNav: ObservableObject {
         case .appIcon: return .appearance
         case .controller, .keyboard: return .controls
         case .channels: return .audio
-        case .webhook, .acknowledgements: return .general
+        case .webhook, .privacy, .acknowledgements: return .general
         default: return nil
         }
     }
