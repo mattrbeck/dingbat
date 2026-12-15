@@ -7,22 +7,19 @@
 // first sync").
 //
 //   cd web && npm ci && npx playwright install chromium webkit
-//   nim c -d:emscripten src/dingbat_wasm.nim      # from the repo root
+//   rust/web-em/build.sh                          # from the repo root
 //   node --test e2e/boot-sync.e2e.mjs            # from web/
 //
 // Runs for every pair in DINGBAT_E2E_PAIRS (default "iphone+mac,mac+mac").
 
 import { test, describe, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import {
-  startRig, builtWeb, sleep, front, addGame, play, mainMenu, closeGame,
-  syncNow, openFirstTile, saveByte, toasts,
-} from "./devices.mjs";
+import { startRig, builtWeb, sleep, front, addGame, play, mainMenu, closeGame, syncNow, openFirstTile, saveByte, toasts, NOT_BUILT } from "./devices.mjs";
 
 const PAIRS = (process.env.DINGBAT_E2E_PAIRS || "iphone+mac,mac+mac")
   .split(",").map((p) => p.split("+"));
 
-const skip = builtWeb() ? false : "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)";
+const skip = builtWeb() ? false : NOT_BUILT;
 
 let rig;
 before(async () => { if (!skip) rig = await startRig(); });

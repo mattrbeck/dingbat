@@ -40,23 +40,30 @@ const ASSETS = [
 // game starts (index.js, loadNdsCore), and nds/gpu3d.js, when its 3D is first
 // drawn on the graphics card. Not precached (a GB/GBA player never pays for
 // them), but kept once fetched, so a DS game also plays offline after it has
-// once played online, and checked like the rest (lazyFrom). The Rust core's
-// four files (rust/, index.js "Rust core") the same: fetched only by a page
-// that runs it, which is every page unless its switch is off. The Nim core
-// stays precached above: it is what such a page falls back to offline.
+// once played online, and checked like the rest (lazyFrom).
 const LAZY = [
   "./nds/nds.js",
   "./nds/nds.wasm",
   "./nds/gpu3d.js",
-  "./rust/em.js",
-  "./rust/em.wasm",
-  "./rust/nds/nds.js",
-  "./rust/nds/nds.wasm",
 ];
+
+// Where builds of 2026-12, which ran the Rust core beside the Nim one, kept
+// it: under rust/, lazily, while em.js and em.wasm were the Nim core's. An
+// install takes a copy held there when it has this build's bytes (heldCopy),
+// and a page of such a build still open asks there (the fetch handler).
+// The manifest lists them under `lazy` too (asset-manifest.mjs), with the
+// digests of the files they now are, so those builds' workers accept it.
+const MOVED = {
+  "./rust/em.js": "./em.js",
+  "./rust/em.wasm": "./em.wasm",
+  "./rust/nds/nds.js": "./nds/nds.js",
+  "./rust/nds/nds.wasm": "./nds/nds.wasm",
+};
+const MOVED_FROM = new Map(Object.entries(MOVED).map(([was, now]) => [now, was]));
 
 // deploy-pages.yml writes asset-manifest.json once every file is final:
 // {version, files: {"./index.js": "<sha256 hex>", ...}, lazy: {...}}, one
-// digest for each entry of ASSETS under `files` and of LAZY under `lazy`
+// digest for each entry of ASSETS under `files` and of LAZY and MOVED under `lazy`
 // (.github/scripts/asset-manifest.mjs; "./" is index.html). Workers from
 // before LAZY read `files` alone and check it lists exactly their ASSETS, so
 // the DS core has a list of its own. A copy is kept only when its bytes hash
@@ -81,8 +88,9 @@ const sha256 = async (/** @type {ArrayBuffer} */ buf) => hex(await crypto.subtle
 const digest = async (/** @type {Response} */ res) => sha256(await res.clone().arrayBuffer());
 
 // The manifest the origin is serving now: a URL no edge has cached, past the
-// HTTP cache. Refused unless it lists exactly ASSETS and LAZY and, given
-// `want`, names that build.
+// HTTP cache. Refused unless `files` lists exactly ASSETS and `lazy` every
+// one of LAZY (it may list more: MOVED), and, given `want`, unless it names
+// that build.
 const fetchManifest = async (want) => {
   const res = await fetch(MANIFEST + "?probe=" + Date.now() + "-" + Math.random(), { cache: "no-store" });
   if (!res.ok) throw new Error("manifest fetch failed: " + res.status);
@@ -90,9 +98,8 @@ const fetchManifest = async (want) => {
   if (want !== undefined && m?.version !== want) {
     throw new Error("the server is on " + m?.version + ", not " + want);
   }
-  const lists = (/** @type {*} */ o, /** @type {string[]} */ urls) =>
-    Object.keys(o || {}).length === urls.length && urls.every((u) => typeof o[u] === "string");
-  if (!lists(m?.files, ASSETS) || !lists(m?.lazy, LAZY)) {
+  const has = (/** @type {*} */ o, /** @type {string[]} */ urls) => urls.every((u) => typeof o?.[u] === "string");
+  if (Object.keys(m?.files || {}).length !== ASSETS.length || !has(m?.files, ASSETS) || !has(m?.lazy, LAZY)) {
     throw new Error("the manifest does not list this worker's assets");
   }
   return m;
@@ -125,8 +132,9 @@ const assetCaches = async () =>
 // this worker only once the core is in: index.js, registerServiceWorker).
 // only-if-cached never goes to the network: on a miss it fails, and the
 // download in `collect` is the asset's one fetch. Vary is ignored: the digest
-// is the check.
-const heldCopy = async (urls, want, names) => {
+// is the check. A core file is also looked for where it was kept (MOVED).
+const heldCopy = async (/** @type {string[]} */ asked, want, names) => {
+  const urls = [...asked, ...asked.flatMap((u) => MOVED_FROM.get(u) ?? [])];
   for (const name of names) {
     for (const u of urls) {
       const res = await verified(
@@ -425,6 +433,7 @@ self.addEventListener("message", (/** @type {ExtendableMessageEvent} */ event) =
 
 const SCOPE_PATH = new URL("./", self.location.href).pathname;
 const LAZY_BY_PATH = new Map(LAZY.map((u) => [new URL(u, self.location.href).pathname, u]));
+const MOVED_BY_PATH = new Map(Object.entries(MOVED).map(([was, now]) => [new URL(was, self.location.href).pathname, now]));
 const TYPE_BY_EXT = { js: "text/javascript", wasm: "application/wasm" };
 
 const cached = (key, name) =>
@@ -499,7 +508,10 @@ self.addEventListener("fetch", (/** @type {FetchEvent} */ event) => {
   }
   // Only the live cache serves: caches.match() across every cache would mix
   // an installed-but-waiting version's assets into ours.
-  const lazy = same && !url.search && req.method === "GET" ? LAZY_BY_PATH.get(url.pathname) : undefined;
+  const bareGet = same && !url.search && req.method === "GET";
+  const moved = bareGet ? MOVED_BY_PATH.get(url.pathname) : undefined;
+  const lazy = bareGet ? LAZY_BY_PATH.get(url.pathname) ?? (moved && LAZY.includes(moved) ? moved : undefined)
+    : undefined;
   event.respondWith((async () => {
     const now = await liveName();
     const name = shell ? now : pins.get(event.clientId) ?? now;
@@ -512,7 +524,7 @@ self.addEventListener("fetch", (/** @type {FetchEvent} */ event) => {
       return (await lazyFrom(event, lazy, name)) ||
         (name !== now && (await lazyFrom(event, lazy, now))) || Response.error();
     }
-    const key = shell ? "./" : req;
+    const key = shell ? "./" : moved ?? req;
     const hit = (await cached(key, name)) || (name !== now ? await cached(key, now) : undefined);
     return hit || fetch(req);
   })());

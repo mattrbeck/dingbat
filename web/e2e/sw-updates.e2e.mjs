@@ -17,7 +17,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, extname, join, normalize } from "node:path";
 import { createRequire } from "node:module";
-import { builtWeb, sleep, WEB } from "./devices.mjs";
+import { builtWeb, NOT_BUILT, sleep, WEB } from "./devices.mjs";
 import { synctestRom, SYNCTEST_NAME as GAME } from "./synctest-rom.mjs";
 import { fileFor, sha256, swAssets, swLazy, writeManifest } from "../../.github/scripts/asset-manifest.mjs";
 import { execFileSync } from "node:child_process";
@@ -25,9 +25,9 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
 // On CI in test.yml's crash recovery shards, Linux (WebKit) and the Mac
-// (Chromium and WebKit). It needs the DS core built too
-// (nim c -d:emscripten src/dingbat_nds_wasm.nim): every manifest lists it.
-const skip = !builtWeb() ? "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)" : false;
+// (Chromium and WebKit). It needs the DS core built too (rust/web-em/build.sh
+// builds both): every manifest lists it.
+const skip = !builtWeb() ? NOT_BUILT : false;
 const ENGINES = process.env.DINGBAT_E2E_NO_CHROMIUM ? ["webkit"] : ["chromium", "webkit"];
 const channel = process.env.DINGBAT_E2E_CHROMIUM_CHANNEL;
 
@@ -140,15 +140,18 @@ const reloadedBy = async (page, fn) => {
     (w ? " " + JSON.stringify(w.seen.slice(from).map((v) => `${v.versionId} ${v.status} ${v.runningStatus}`)) : ""));
 };
 
-// The Rust core's files a staged sw.js lists (LAZY): test.yml's wasm job
-// builds them (and stamps index.html, so this checkout's pages run them); a
-// stand-in where they are not built, so the manifest has a file to digest.
+// Builds of 2026-12 ran the Rust core from rust/ beside the Nim one (sw.js
+// MOVED): a staged sw.js that lists rust/ files (LAZY) gets this checkout's
+// core there, the Rust core as it is now at the root, so the manifest has a
+// file to digest and a page of that build can run it. One that does not
+// list them has none: the site moved on.
 const rustCoreFiles = async (dir, sw) => {
-  for (const f of ["rust/em.js", "rust/em.wasm", "rust/nds/nds.js", "rust/nds/nds.wasm"]) {
-    if (!sw.includes(`"./${f}"`) || existsSync(join(dir, f))) continue;
+  const lazy = swLazy(sw).filter((u) => u.startsWith("./rust/"));
+  if (!lazy.length) await rm(join(dir, "rust"), { recursive: true, force: true });
+  for (const u of lazy) {
+    const f = u.slice(2);
     await mkdir(dirname(join(dir, f)), { recursive: true });
-    if (existsSync(join(WEB, f))) await cp(join(WEB, f), join(dir, f));
-    else await writeFile(join(dir, f), "// not built\n");
+    await cp(join(WEB, f.slice("rust/".length)), join(dir, f));
   }
 };
 
@@ -367,6 +370,8 @@ for (const engine of ENGINES) {
 // may predate the manifest.
 
 const OLD_REF = process.env.DINGBAT_E2E_OLD_REF || "origin/main";
+// The first build that ran the Rust core from rust/ by default (sw.js MOVED).
+const RUST_REF = process.env.DINGBAT_E2E_RUST_REF || "8484cadec8e8c0f8c9db46c009f34219caac00b4";
 const REPO = join(WEB, "..");
 const NEW_ASSETS = builtWeb() ? swAssets(readFileSync(join(WEB, "sw.js"), "utf8")) : [];
 
@@ -443,9 +448,9 @@ const stage = async (src, dir, version, letter, { manifest = true, tamper = null
 
 // An older build's web/ and its manifest script (null when it predates
 // one), out of the repository.
-const oldWeb = async () => {
+const oldWeb = async (ref = OLD_REF) => {
   const out = await mkdtemp(join(tmpdir(), "dingbat-old-"));
-  const tar = execFileSync("git", ["-C", REPO, "archive", OLD_REF, "web", ".github/scripts"],
+  const tar = execFileSync("git", ["-C", REPO, "archive", ref, "web", ".github/scripts"],
     { maxBuffer: 1 << 30 });
   execFileSync("tar", ["-x", "-C", out], { input: tar });
   // Its real path: the script runs only when argv[1] is its own URL's path,
@@ -455,6 +460,23 @@ const oldWeb = async () => {
 };
 const oldStage = (old, dir, version, letter) =>
   stage(old.web, dir, version, letter, { manifest: old.script });
+// The build at RUST_REF as the deploy shipped it: its index.html carries the
+// Rust core's size, so its page runs the core from rust/.
+const rustStage = (old, dir, version, letter) => stage(old.web, dir, version, letter, {
+  manifest: old.script,
+  tamper: async (d) => {
+    const html = join(d, "index.html");
+    await writeFile(html, (await readFile(html, "utf8")).replace(
+      '<meta name="dingbat-rust-core-bytes" content="" />',
+      `<meta name="dingbat-rust-core-bytes" content="${readFileSync(join(d, "rust/em.wasm")).length}" />`));
+    // The manifest covers index.html: written again over the stamp.
+    execFileSync(process.execPath, [old.script, d], { stdio: "pipe" });
+  },
+});
+const hasRef = (ref) => {
+  try { execFileSync("git", ["-C", REPO, "cat-file", "-e", ref + "^{commit}"], { stdio: "pipe" }); return true; }
+  catch { return false; }
+};
 
 // Bare path -> how many times the site sent it.
 const tally = (entries) => {
@@ -479,7 +501,7 @@ const skipDownloads = (engine) => skip ||
 
 for (const engine of ENGINES) {
   describe(`what the service worker downloads (${engine})`, { skip: skipDownloads(engine) }, () => {
-    let browser, site, dir, oldSrc;
+    let browser, site, dir, oldSrc, rustSrc;
 
     const open = async () => {
       const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } });
@@ -509,15 +531,13 @@ for (const engine of ENGINES) {
       const k = (await caches.keys()).filter((x) => x !== "dingbat-live");
       return k.length === 1 && new RegExp(src).test(k[0]);
     }, re.source, { timeout: 30000, polling: 500 });
-    // What the cache `name` holds of the DS core (under `ds`, the folder a
-    // page of that build loads it from).
+    // What the cache `name` holds of the DS core (under `ds`: rust/nds/ is
+    // where builds that ran the Rust core beside the Nim one kept theirs).
     const ndsHeld = (page, name, ds = "nds/") => page.evaluate(async ([n, ds]) => {
       const c = await caches.open(n);
       return Promise.all([ds + "nds.js", ds + "nds.wasm"].map(async (u) => !!(await c.match(u))));
     }, [name, ds]);
-    // The DS core's folder for this page's core (index.js CORE_DIR).
-    const dsDir = (page) => page.evaluate(() => CORE_DIR + "nds/");
-    // The DS and Rust core files the cache `name` holds.
+    // The DS core files the cache `name` holds.
     const lazyIn = (page, name) => page.evaluate(async ([n, lazy]) => {
       const c = await caches.open(n);
       return (await Promise.all(lazy.map(async (u) => ((await c.match(u)) ? u : null)))).filter(Boolean);
@@ -536,6 +556,7 @@ for (const engine of ENGINES) {
       if (skip) return;
       dir = await mkdtemp(join(tmpdir(), "dingbat-swdl-"));
       oldSrc = await oldWeb();
+      if (hasRef(RUST_REF)) rustSrc = await oldWeb(RUST_REF);
       site = await serveCounted(dir);
       browser = await playwright[engine].launch({
         headless: true, ...(engine === "chromium" && channel ? { channel } : {}) });
@@ -546,6 +567,7 @@ for (const engine of ENGINES) {
       site?.close();
       if (dir) await rm(dir, { recursive: true, force: true });
       if (oldSrc) await rm(oldSrc.root, { recursive: true, force: true });
+      if (rustSrc) await rm(rustSrc.root, { recursive: true, force: true });
     });
 
     test("a first visit downloads each asset once, the worker's install included; " +
@@ -775,13 +797,12 @@ for (const engine of ENGINES) {
       try {
         await page.goto(site.url);
         await installedFresh(page);
-        const ds = await dsDir(page);
         const l0 = site.log.length;
         assert.ok(await loadDs(page), "the DS core loads");
         const got = tally(site.log.slice(l0));
-        assert.equal(got["/" + ds + "nds.js"], 1);
-        assert.equal(got["/" + ds + "nds.wasm"], 1);
-        assert.deepEqual(await ndsHeld(page, "dingbat-d1", ds), [true, true], "kept once checked");
+        assert.equal(got["/nds/nds.js"], 1);
+        assert.equal(got["/nds/nds.wasm"], 1);
+        assert.deepEqual(await ndsHeld(page, "dingbat-d1"), [true, true], "kept once checked");
 
         // An update changing index.js alone: the new install takes the DS
         // core along from d1's cache.
@@ -789,14 +810,14 @@ for (const engine of ENGINES) {
         await stage(WEB, dir, "d2", "D2");
         await untilWaiting(page);
         const dl = assetGets(site, u0).map((e) => e.path);
-        assert.ok(!dl.some((p) => p.startsWith("/" + ds + "nds.")), "downloaded: " + JSON.stringify(dl));
+        assert.ok(!dl.some((p) => p.startsWith("/nds/nds.")), "downloaded: " + JSON.stringify(dl));
         await reloadedBy(page, () => { applyUpdate(); });
         assert.equal(await letter(page), "D2");
         assert.deepEqual(await cacheKeys(page), ["dingbat-d2"]);
-        assert.deepEqual(await ndsHeld(page, "dingbat-d2", ds), [true, true]);
+        assert.deepEqual(await ndsHeld(page, "dingbat-d2"), [true, true]);
         const l1 = site.log.length;
         assert.ok(await loadDs(page), "offline-ready: from the cache");
-        assert.ok(!site.log.slice(l1).some((e) => e.path.startsWith("/" + ds)));
+        assert.ok(!site.log.slice(l1).some((e) => e.path.startsWith("/nds/")));
 
         // A build whose served nds.wasm is not the one its manifest names
         // (an edge still on another object): refused, nothing kept.
@@ -805,7 +826,7 @@ for (const engine of ENGINES) {
         // carries nds.js over and finds no nds.wasm with its digest; the
         // DS start downloads one, under the bare URL and then a fresh one,
         // and refuses both.
-        const wasm = join(dir, ds + "nds.wasm");
+        const wasm = join(dir, "nds/nds.wasm");
         await stage(WEB, dir, "d3", "D3", { manifest: false });
         const orig = await readFile(wasm);
         const changed = Buffer.from(orig);
@@ -816,18 +837,18 @@ for (const engine of ENGINES) {
         await untilWaiting(page);
         await reloadedBy(page, () => { applyUpdate(); });
         assert.equal(await letter(page), "D3");
-        assert.deepEqual(await ndsHeld(page, "dingbat-d3", ds), [true, false], "only nds.js carried over");
+        assert.deepEqual(await ndsHeld(page, "dingbat-d3"), [true, false], "only nds.js carried over");
         const l2 = site.log.length;
-        const ok = await page.evaluate((u) => fetch(u).then((r) => r.ok, () => false), ds + "nds.wasm");
+        const ok = await page.evaluate(() => fetch("nds/nds.wasm").then((r) => r.ok, () => false));
         assert.equal(ok, false, "a nds.wasm that is not this build's is not served");
         assert.equal(await loadDs(page), false, "nor does the DS core load on it");
-        const tries = site.log.slice(l2).filter((e) => e.path === "/" + ds + "nds.wasm").map((e) => e.query);
+        const tries = site.log.slice(l2).filter((e) => e.path === "/nds/nds.wasm").map((e) => e.query);
         assert.ok(tries.some((q) => /^\?v=/.test(q)), "retried under a fresh URL: " + JSON.stringify(tries));
-        assert.deepEqual(await ndsHeld(page, "dingbat-d3", ds), [true, false], "nothing kept");
+        assert.deepEqual(await ndsHeld(page, "dingbat-d3"), [true, false], "nothing kept");
         // The edge catches up: the next try gets it.
         await writeFile(wasm, changed);
-        assert.ok(await page.evaluate((u) => fetch(u).then((r) => r.ok, () => false), ds + "nds.wasm"));
-        assert.deepEqual(await ndsHeld(page, "dingbat-d3", ds), [true, true]);
+        assert.ok(await page.evaluate(() => fetch("nds/nds.wasm").then((r) => r.ok, () => false)));
+        assert.deepEqual(await ndsHeld(page, "dingbat-d3"), [true, true]);
         await writeFile(wasm, orig);
       } finally {
         await ctx.close();
@@ -887,6 +908,60 @@ for (const engine of ENGINES) {
         await t.ctx.close();
       }
     });
+
+    // test.yml fetches RUST_REF for this; a clone without it skips.
+    test("a player of the build that ran the core from rust/ updates without downloading it again; " +
+         "its page's Force update under its old worker too", { skip: !hasRef(RUST_REF) && "no " + RUST_REF },
+      async () => {
+        const MOVED = ["/em.js", "/em.wasm", "/nds/nds.js", "/nds/nds.wasm"];
+        await rustStage(rustSrc, dir, "r1", "R1");
+        const { ctx, page } = await open();
+        try {
+          await page.goto(site.url);
+          await installedFresh(page);
+          assert.equal(await letter(page), "R1");
+          assert.equal(await page.evaluate(() => CORE_DIR), "rust/", "the old page runs the core from rust/");
+          assert.ok(await loadDs(page), "and the DS core");
+          assert.deepEqual(await ndsHeld(page, "dingbat-r1", "rust/nds/"), [true, true]);
+
+          const u0 = site.log.length;
+          await stage(WEB, dir, "n30", "N30");
+          await page.evaluate(() => checkForUpdate());
+          await page.waitForFunction(() => updateAvailable, null, { timeout: 30000 });
+          await untilWaiting(page);
+          const dl = assetGets(site, u0).map((e) => e.path);
+          assert.deepEqual(dl.filter((p) => MOVED.includes(p)), [], "downloaded: " + JSON.stringify(dl));
+          await reloadedBy(page, () => { applyUpdate(); });
+          assert.equal(await letter(page), "N30");
+          assert.deepEqual(await cacheKeys(page), ["dingbat-n30"]);
+          assert.deepEqual(await ndsHeld(page, "dingbat-n30"), [true, true], "the DS core, where it is now");
+          assert.ok(await loadDs(page));
+          assert.deepEqual(assetGets(site, u0).map((e) => e.path).filter((p) => MOVED.includes(p)), []);
+        } finally {
+          await ctx.close();
+        }
+
+        // Its Force update runs in its own worker, which checks the new
+        // manifest against its LAZY, rust/ files and all.
+        await rustStage(rustSrc, dir, "r2", "R2");
+        const t = await open();
+        try {
+          await t.page.goto(site.url);
+          await installedFresh(t.page);
+          assert.ok(await loadDs(t.page));
+          await stage(WEB, dir, "n31", "N31");
+          await reloadedBy(t.page, () => { forceUpdate(); });
+          assert.equal(await letter(t.page), "N31", "the new page, under the old worker");
+          await booted(t.page);
+          await untilWaiting(t.page);
+          await reloadedBy(t.page, () => { applyUpdate(); });
+          assert.equal(await letter(t.page), "N31");
+          assert.deepEqual(await cacheKeys(t.page), ["dingbat-n31"]);
+          assert.ok(await loadDs(t.page));
+        } finally {
+          await t.ctx.close();
+        }
+      });
 
     // Stopping a worker needs CDP.
     test("a Force update interrupted mid-commit leaves the old build working", { skip: engine !== "chromium" },

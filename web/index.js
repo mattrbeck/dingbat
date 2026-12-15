@@ -672,14 +672,12 @@ const logContext = async () => {
     ? String(navigator.userActivation.hasBeenActive) : "?";
   // hblk: haptic() calls whose vibrate() returned false, over total.
   const vib = `vibrate:${vibSupported} test:${vibTest} act:${act} firstAct:${firstActivationEvent || "none"} hblk:${hapticBlocked}/${hapticCalls}`;
-  const core = rustCoreOn ? "rust" : "nim";
   const size = `${window.innerWidth}x${window.innerHeight}`;
   return {
-    line: `dingbat ${versionField} | core:${core} | ${sw} | ${size}@${devicePixelRatio} | ${vib} | ${navigator.userAgent}`,
-    summary: [version.slice(0, 7), core === "rust" ? "Rust core" : "Nim core", size.replace("x", "×")].join(" · "),
+    line: `dingbat ${versionField} | ${sw} | ${size}@${devicePixelRatio} | ${vib} | ${navigator.userAgent}`,
+    summary: [version.slice(0, 7), size.replace("x", "×")].join(" · "),
     facts: [
       ["Build", versionField],
-      ["Core", core === "rust" ? "Rust" : "Nim"],
       ["Window", `${size.replace("x", "×")} at ${devicePixelRatio}x`],
       ["Service worker", sw === "sw:controlled" ? "Controlling" : "None"],
       ["Vibration", vib],
@@ -1708,26 +1706,10 @@ let dsBetaOn = (() => {
   try { return localStorage.getItem(DS_BETA_KEY) === "1"; } catch { return false; }
 })();
 
-// Rust core (Settings > General > Advanced; "Rust core" below has the rest):
-// which build of the emulator this page loads, em.js and nds/nds.js as built
-// from the Nim or the same files under rust/, built from the Rust port
-// (OUT=web/rust rust/web-em/build.sh). The Rust one wherever this build
-// carries it (deploy-pages.yml stamps its size into index.html; web/serve.py
-// --dev stamps DINGBAT_ASSET_V.rust when web/rust/ is built), unless the
-// switch is off ("0") or this session found it missing (RUST_CORE_SKIP).
-// A stored "1" is the switch turned on before it was the default. Read once:
-// a change takes a reload.
-const RUST_CORE_KEY = "rust-core";
-const RUST_CORE_SKIP = "rust-core-skip";
-const RUST_CORE_BYTES = Number(document.querySelector?.('meta[name="dingbat-rust-core-bytes"]')?.getAttribute("content")) || 0;
-const rustCoreHere = RUST_CORE_BYTES > 0 || !!window.DINGBAT_ASSET_V?.rust;
-const rustCoreOn = (() => {
-  try { if (sessionStorage.getItem(RUST_CORE_SKIP)) return false; } catch {}
-  let stored = null;
-  try { stored = localStorage.getItem(RUST_CORE_KEY); } catch {}
-  return stored === "1" || (stored !== "0" && rustCoreHere);
-})();
-const CORE_DIR = rustCoreOn ? "rust/" : "";
+// The Rust core's switch (Settings > General > Advanced) from when the page
+// carried the Nim core too: its choice, and a session's fallback, are void.
+try { localStorage.removeItem("rust-core"); } catch {}
+try { sessionStorage.removeItem("rust-core-skip"); } catch {}
 
 const SETTINGS_LAST_KEY = "settings-section";
 
@@ -1966,8 +1948,6 @@ settingsRail.addEventListener("keydown", (e) => {
 const copySettingsVersion = async () => {
   let text = (settingsVersionEl.textContent || "").trim();
   if (!text) return;
-  // As shown: styles.css adds the core.
-  if (rustCoreHere && !rustCoreOn) text += " (Nim core)";
   try {
     if (!navigator.clipboard) throw new Error("no clipboard");
     await navigator.clipboard.writeText(text);
@@ -11856,8 +11836,8 @@ document.getElementById("report-download").addEventListener("click", async () =>
     title: reportTitle.value.trim(),
     description: reportDesc.value.trim(),
     game: currentOriginalName,
-    // Which build of the emulator ran it (Rust core).
-    core: rustCoreOn ? "rust" : "nim",
+    // Which build of the emulator ran it, as the iOS app's reports say.
+    core: "rust",
     savedFrom,
     diagnostics: await logContext(),
     // Never the ROM.
@@ -14992,59 +14972,6 @@ const setDsBeta = (on) => {
 };
 applyDsBeta();
 dsBetaToggle?.addEventListener("change", () => setDsBeta(dsBetaToggle.checked));
-
-// --- Rust core (Settings > General > Advanced) ---
-// The switch shows only where the Rust core's files sit beside this build,
-// or while it is the one running; off is the Nim core, kept as the fallback.
-// The service worker keeps the Rust core's files once fetched (sw.js LAZY).
-// The page keeps the core it loaded: flipping the switch stores the choice
-// and offers the reload that applies it. Saves, states and settings are the
-// same for both.
-const rustCoreToggle = /** @type {HTMLInputElement} */ (document.getElementById("rust-core-toggle"));
-if (rustCoreToggle) rustCoreToggle.checked = rustCoreOn;
-if (rustCoreOn || rustCoreHere) document.body.classList.add("has-rust-core");
-if (rustCoreOn) document.body.classList.add("rust-core-on");
-// The version in Settings names the fallback while it runs (styles.css
-// "Rust core").
-else if (rustCoreHere) document.body.classList.add("nim-core-on");
-// The Rust core cannot be had: the Nim one for the rest of this session (the
-// next visit asks for the Rust one again), and a "1" from a build that had
-// it is forgotten. Where no session can be marked the switch goes off
-// instead, so the reload cannot come back here.
-const dropRustCore = () => {
-  let marked = false;
-  try {
-    sessionStorage.setItem(RUST_CORE_SKIP, "1");
-    marked = true;
-  } catch {}
-  try {
-    if (!marked) localStorage.setItem(RUST_CORE_KEY, "0");
-    else if (localStorage.getItem(RUST_CORE_KEY) === "1") localStorage.removeItem(RUST_CORE_KEY);
-    marked = true;
-  } catch {}
-  if (marked) location.reload();
-  return marked;
-};
-// Whether the Rust core cannot be had: `res` a 404, or (no response) a fetch
-// the service worker failed, which holds no copy and got none of this
-// build's bytes (offline, or a deploy has moved on). The worker holds the
-// Nim core, so that one can run instead.
-const rustCoreMissing = (/** @type {Response | null} */ res) =>
-  rustCoreOn && (res ? res.status === 404 : !!navigator.serviceWorker?.controller);
-let rustCoreToast = null;
-rustCoreToggle?.addEventListener("change", () => {
-  const on = rustCoreToggle.checked;
-  try {
-    if (!on) localStorage.setItem(RUST_CORE_KEY, "0");
-    else if (rustCoreHere) localStorage.removeItem(RUST_CORE_KEY);
-    else localStorage.setItem(RUST_CORE_KEY, "1");
-  } catch {}
-  try { if (on) sessionStorage.removeItem(RUST_CORE_SKIP); } catch {}
-  if (rustCoreToast && !rustCoreToast.gone) dismissToast(rustCoreToast);
-  rustCoreToast = on === rustCoreOn ? null
-    : showActionToast(on ? "Reload to use the Rust core." : "Reload to use the Nim core.", "Reload",
-                      () => location.reload(), 20000);
-});
 
 const handleDroppedFile = (file) => {
   if (appUpdating) return; // as launchRom: the reload would take it
@@ -19611,7 +19538,7 @@ let ndsCoreGame = null;      // the game the DS core holds (nds_reboot's)
 // stamps window.DINGBAT_ASSET_V into index.html; production fetches the bare
 // URLs, which the service worker caches.
 const ndsAssetQuery = () => {
-  const v = rustCoreOn ? window.DINGBAT_ASSET_V?.rustNds : window.DINGBAT_ASSET_V?.nds;
+  const v = window.DINGBAT_ASSET_V?.nds;
   return v ? "?v=" + encodeURIComponent(v) : "";
 };
 // The DS core's memory grows to 4 GB, and wasm hands a pointer back as a
@@ -19636,12 +19563,12 @@ const loadNdsCore = () => {
     ndsCorePromise = new Promise((resolve, reject) => {
       if (typeof createNdsCore === "function") { resolve(undefined); return; }
       const s = document.createElement("script");
-      s.src = CORE_DIR + "nds/nds.js" + ndsAssetQuery();
+      s.src = "nds/nds.js" + ndsAssetQuery();
       s.onload = () => resolve(undefined);
       s.onerror = () => reject(new Error("the DS core did not load"));
       document.head.appendChild(s);
     })
-      .then(() => createNdsCore({ locateFile: (p) => CORE_DIR + "nds/" + p + ndsAssetQuery(),
+      .then(() => createNdsCore({ locateFile: (p) => "nds/" + p + ndsAssetQuery(),
                                   printErr: coreErr }))
       .then((m) => { ndsCore = unsignedPointers(m); log("DS core loaded"); ndsApplyHd(); return m; })
       .catch((e) => { ndsCorePromise = null; throw e; });
@@ -22006,9 +21933,8 @@ var Module = {
 // em.wasm's decoded size, stamped by deploy-pages.yml: Content-Length is the
 // gzip size, while the body stream counts decoded bytes. Unstamped (a dev
 // server) the bar uses Content-Length when nothing is encoded, and otherwise
-// shows motion without a figure. The Rust core's is its own (Rust core).
-const CORE_BYTES = rustCoreOn ? RUST_CORE_BYTES
-  : Number(document.querySelector?.('meta[name="dingbat-core-bytes"]')?.getAttribute("content")) || 0;
+// shows motion without a figure.
+const CORE_BYTES = Number(document.querySelector?.('meta[name="dingbat-core-bytes"]')?.getAttribute("content")) || 0;
 /** @type {{ got: number, total: number, state: string, retry: null | (() => void), seen: Set<() => void> }} */
 const coreLoad = { got: 0, total: 0, state: "idle", retry: null, seen: new Set() };
 const noteCore = () => { for (const fn of coreLoad.seen) fn(); };
@@ -22017,7 +21943,7 @@ const noteCore = () => { for (const fn of coreLoad.seen) fn(); };
 // for the DS core (ndsAssetQuery); production fetches the bare URLs, which
 // are the service worker's cache keys.
 const emAssetQuery = () => {
-  const v = rustCoreOn ? window.DINGBAT_ASSET_V?.rust : window.DINGBAT_ASSET_V?.em;
+  const v = window.DINGBAT_ASSET_V?.em;
   return v ? "?v=" + encodeURIComponent(v) : "";
 };
 
@@ -22032,9 +21958,7 @@ const fetchCore = async (imports) => {
   noteCore();
   const early = coreEarly;
   coreEarly = null;
-  const res = await (early || fetch(CORE_DIR + "em.wasm" + emAssetQuery(), { credentials: "same-origin" }))
-    .catch((e) => { if (rustCoreMissing(null)) dropRustCore(); throw e; });
-  if (rustCoreMissing(res)) dropRustCore();
+  const res = await (early || fetch("em.wasm" + emAssetQuery(), { credentials: "same-origin" }));
   if (!res.ok) throw new Error("HTTP " + res.status);
   if (!coreLoad.total && !res.headers.get("Content-Encoding")) {
     coreLoad.total = Number(res.headers.get("Content-Length")) || 0;
@@ -22080,15 +22004,17 @@ let codeRefused = false;
 document.addEventListener("securitypolicyviolation", (e) => {
   if (/^(wasm-)?eval$/.test(e.blockedURI) || /^(wasm-)?eval\b/.test(e.sample || "")) codeRefused = true;
 });
-// Bytes that arrived but will not compile or link are no connection
-// problem, and fetching them again only fetches the same cached copy: an
-// em.wasm from another build. Force update replaces the whole app.
-const coreBroken = (e) => e instanceof WebAssembly.CompileError || e instanceof WebAssembly.LinkError;
+// Bytes that arrived but will not link are no connection problem, and
+// fetching them again only fetches the same cached copy: an em.wasm from
+// another build. Force update replaces the whole app. Bytes that will not
+// compile are this build's (the worker checks each copy's digest) in a
+// browser that lacks a wasm feature the core uses: only a newer one helps.
 // WebKit fires no violation event for a refused compile, only a
 // CompileError naming the policy (as Chromium's also does).
 const coreFailKind = (e) =>
   codeRefused || e?.name === "EvalError" || /Content Security Policy|unsafe-eval/i.test(String(e?.message))
-    ? "refused" : coreBroken(e) ? "broken" : "network";
+    ? "refused" : e instanceof WebAssembly.CompileError ? "unsupported"
+    : e instanceof WebAssembly.LinkError ? "broken" : "network";
 const showCoreFailed = (kind) => {
   hideCoreWait();
   if (coreFailToast && !coreFailToast.gone) dismissToast(coreFailToast);
@@ -22097,6 +22023,9 @@ const showCoreFailed = (kind) => {
     // would refuse the same; a newer iOS is the way out there.
     ? pushToast(IS_IOS ? "Safari blocked the emulator. Updating iOS may fix this."
       : "This browser blocked the emulator. Try another browser.", 20000, null)
+    : kind === "unsupported"
+    ? pushToast(IS_IOS ? "Safari can't run the emulator. Updating iOS may fix this."
+      : "This browser can't run the emulator. Updating it may fix this.", 20000, null)
     : kind === "broken"
     ? showActionToast("The emulator's files don't match this version.", "Update", () => {
         coreFailToast = null;
@@ -22111,10 +22040,6 @@ const showCoreFailed = (kind) => {
 
 const coreFailed = (e, again) => {
   log("couldn't load the emulator: " + (e?.message || e));
-  // A Rust core this browser cannot compile (a wasm feature it lacks): the
-  // Nim core, as for one it cannot fetch.
-  if (rustCoreOn && e instanceof WebAssembly.CompileError && coreFailKind(e) === "broken" &&
-      dropRustCore()) return;
   coreLoad.state = "failed";
   coreLoad.retry = () => { coreLoad.retry = null; again(); };
   noteCore();
@@ -22137,18 +22062,16 @@ const loadCoreScript = () => {
   coreLoad.state = "downloading";
   noteCore();
   if (!coreEarly) {
-    coreEarly = fetch(CORE_DIR + "em.wasm" + emAssetQuery(), { credentials: "same-origin" });
+    coreEarly = fetch("em.wasm" + emAssetQuery(), { credentials: "same-origin" });
     coreEarly.catch(() => {}); // fetchCore reports it, when it takes it
   }
   const s = document.createElement("script");
-  s.src = CORE_DIR + "em.js" + emAssetQuery();
+  s.src = "em.js" + emAssetQuery();
   s.async = true;
   s.onerror = () => {
     s.remove();
     // The wasm's early request most likely failed with it: the retry asks
     // for both again rather than handing fetchCore a spent one.
-    if (rustCoreMissing(null)) dropRustCore();
-    else if (rustCoreOn) coreEarly?.then((r) => { if (rustCoreMissing(r)) dropRustCore(); }, () => {});
     coreEarly = null;
     coreFailed(new Error("em.js"), loadCoreScript);
   };

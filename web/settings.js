@@ -69,8 +69,7 @@ const SettingsMap = (() => {
 </div>`;
 
   // when: "touch" a touch screen, "keys" a keyboard, "ds" DS beta on,
-  // "phone" a phone held upright, "rewind" rewind on, "rust" a build that
-  // carries the Rust core.
+  // "phone" a phone held upright, "rewind" rewind on.
   const PANES = [
     { id: "appearance", title: "Display & Appearance", tile: ["#7a4fc4", "brush"],
       valueId: "settings-value-appearance", sections: [
@@ -227,7 +226,6 @@ const SettingsMap = (() => {
       { header: "Advanced", rows: [
         nav("Save webhook", "webhook", { valueId: "settings-value-webhook" }),
         toggle("DS beta", "ds-beta-toggle", { badge: "Highly experimental" }),
-        toggle("Rust core", "rust-core-toggle", { when: "rust" }),
         button("Force Update", "force-update"),
         button("Show Diagnostic Log", "show-log"),
       ] },
@@ -272,7 +270,7 @@ const SettingsMap = (() => {
   // --- The renderer ---------------------------------------------------------
 
   const WHEN = { touch: "s-when-touch", keys: "s-when-keys", ds: "ds-beta-only",
-                 phone: "nds-phone-only", rewind: "s-when-rewind", rust: "rust-core-only" };
+                 phone: "nds-phone-only", rewind: "s-when-rewind" };
 
   const svg = (cls, w, h, box, d, fill) =>
     `<svg class="${cls}" width="${w}" height="${h}" viewBox="${box}" fill="${fill || "none"}" aria-hidden="true"><path d="${d}"/></svg>`;

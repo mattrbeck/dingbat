@@ -154,13 +154,18 @@ test("a game with no save boots with none, not the last game's battery", async (
 // game and written the incoming game's save to rom.sav, and a flush of the
 // outgoing GB cart (dirty after a state load while paused) would replace it.
 
-test("initFromEmscripten flushes no outgoing core over the incoming game's save", () => {
-  const src = readFileSync(new URL("../../src/dingbat_wasm.nim", import.meta.url), "utf8");
-  const start = src.indexOf("proc initFromEmscripten(");
+// The core's initFromEmscripten (rust/crates/dingbat-em, init_from_emscripten).
+const initBody = () => {
+  const src = readFileSync(new URL("../../rust/crates/dingbat-em/src/dingbat_wasm.rs", import.meta.url), "utf8");
+  const start = src.indexOf("pub fn init_from_emscripten(");
   assert.ok(start >= 0);
-  const body = src.slice(start, src.indexOf("\nproc ", start));
-  assert.ok(body.includes("make_gba(path)"), "the whole proc");
-  assert.doesNotMatch(body, /mbc_save|write_save/);
+  return src.slice(start, src.indexOf("\n}\n", start));
+};
+
+test("initFromEmscripten flushes no outgoing core over the incoming game's save", () => {
+  const body = initBody();
+  assert.ok(body.includes("make_gba(em, &path"), "the whole function");
+  assert.doesNotMatch(body, /mbc_save|write_save|flush_save/);
 });
 
 // What that flush was for is JS's to ask for: a core paused behind the home
@@ -533,10 +538,7 @@ test("a load during a rollback session's setup ends the session first", async ()
 // ...and the core itself drops a session's cores when a solo game boots, so a
 // session JS failed to end cannot be promoted over it later.
 test("initFromEmscripten drops a leftover rollback session", () => {
-  const src = readFileSync(new URL("../../src/dingbat_wasm.nim", import.meta.url), "utf8");
-  const start = src.indexOf("proc initFromEmscripten(");
-  const body = src.slice(start, src.indexOf("\nproc ", start));
-  assert.match(body, /\n\s+rollback_exit\(\)/);
+  assert.match(initBody(), /\n\s+rollback_exit\(em\);/);
 });
 
 // ── Finding 15: reset save data (SavePersistence) ───────────────────────────

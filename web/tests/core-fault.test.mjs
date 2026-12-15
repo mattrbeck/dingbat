@@ -209,3 +209,20 @@ test("a DS game's trap stops its audio too", async () => {
   assert.equal(app.runIn("__detached"), 1, "the DS ring");
   assert.equal(app.runIn("__suspended"), 1, "and everything queued");
 });
+
+// The core's download failing while a launch waits on it (index.js
+// coreFailKind): each failure is named for what would help.
+test("a core this browser cannot compile says so; one that will not link offers Update", async () => {
+  for (const [e, says] of [
+    ['new WebAssembly.CompileError("unknown opcode")', "This browser can't run the emulator. Updating it may fix this."],
+    ['new WebAssembly.LinkError("import")', "The emulator's files don't match this version."],
+    ['new WebAssembly.CompileError("Refused to compile: unsafe-eval")', "This browser blocked the emulator. Try another browser."],
+    ['new TypeError("Failed to fetch")', "Couldn't download the emulator. Check the connection."],
+  ]) {
+    const app = await loadApp();
+    app.runIn("coreWanted = true; runtimeReady = false");
+    app.runIn(`coreFailed(${e}, () => {})`);
+    assert.ok(app.toasts.some((t) => t.startsWith(says)), e + ": " + JSON.stringify(app.toasts));
+    assert.equal(app.state.reloads, 0);
+  }
+});

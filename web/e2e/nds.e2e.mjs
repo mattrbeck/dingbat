@@ -3,8 +3,7 @@
 // pointer is over, sound flowing, and a battery save the game wrote coming
 // back after a reload. Needs both wasm builds and the DS test ROMs:
 //
-//   nim c -d:emscripten src/dingbat_wasm.nim       # web/em.{js,wasm}
-//   nim c -d:emscripten src/dingbat_nds_wasm.nim   # web/nds/nds.{js,wasm}
+//   rust/web-em/build.sh                           # web/em.*, web/nds/nds.*
 //   tests/nds/tools/build_fb.sh && tests/nds/tools/build_save.sh
 //   (built/touch_test.nds: tests/nds/README.md)
 //   node --test e2e/nds.e2e.mjs                    # from web/

@@ -7,14 +7,12 @@ dingbat.
 ## Web / WebAssembly
 
 ```sh
-nimble wasm          # the Nim core -> web/em.js + web/em.wasm
-OUT=web/rust rust/web-em/build.sh  # the Rust core -> web/rust/
+rust/web-em/build.sh # the Rust core -> web/em.{js,wasm}, web/nds/nds.{js,wasm}
 python3 web/serve.py # serves web/ on http://localhost:8765
 ```
 
-The site runs the Rust core, and the Nim one when Settings > General > Advanced > Rust
-core is off or `web/rust/` is missing. Both need Emscripten on PATH. The Rust build also
-needs [rustup](https://rustup.rs), `rustup target add wasm32-unknown-emscripten`, and
+The site runs the Rust core alone. The build needs Emscripten on PATH,
+[rustup](https://rustup.rs), `rustup target add wasm32-unknown-emscripten`, and
 `cargo fetch --locked` in `rust/` once (it builds offline).
 
 `serve.py` sends `Cross-Origin-Opener-Policy: same-origin-allow-popups` (required for
@@ -49,8 +47,6 @@ on macOS; CI's Linux and Windows builds have only `libSDL3.a` to link).
 solution for the packages"); install from another directory instead, as CI does:
 `cd /tmp && nimble install -y "https://github.com/nim-lang/sdl3@#bb137829ff619b0a27a473628cb28fc1c86f3fe5" imguin yaml stb_image zippy`
 (the registry's `sdl3` is an older, unofficial binding, so the official one is named by URL).
-The Nim web build needs only Emscripten and `zippy`: no SDL (JS presents the picture, plays the
-sound and reads the keys).
 
 ## Windows (cross-compiled)
 
@@ -69,8 +65,7 @@ linked statically). A different SDL 3 build can be substituted at runtime with
 ## CI
 
 `.github/workflows/`: `test.yml` (all test suites on the Nim core, see `tests/README.md`;
-its browser jobs run the Rust web core, built and stamped into `index.html` as the deploy
-does, and `web/e2e/nim-core.e2e.mjs` the Nim fallback),
+its browser jobs run the Rust web core, built as the deploy builds it),
 `rust.yml` (the same suites on the Rust core, fuzzing, and the two cores compared:
 `rust/PORTING.md`, "CI"),
 `deploy-pages.yml` (wasm build to GitHub Pages on push to main; the version, and so

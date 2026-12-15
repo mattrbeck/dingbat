@@ -13,10 +13,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { serveWeb, builtWeb, WEB } from "./devices.mjs";
+import { serveWeb, builtWeb, WEB, NOT_BUILT } from "./devices.mjs";
 
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
-const skip = !builtWeb() ? "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)" : false;
+const skip = !builtWeb() ? NOT_BUILT : false;
 // WebKit where the rest of the job runs it (CI's software WebGL, devices.mjs).
 const ENGINE = process.env.DINGBAT_E2E_NO_CHROMIUM ? "webkit" : "chromium";
 const ROM = { name: "gbaedge.gba", bytes: readFileSync(join(WEB, "../tests/roms/gbaedge.gba")) };

@@ -16,10 +16,10 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { serveWeb, builtWeb, sleep, WEB, agreeToDifferentGame } from "./devices.mjs";
+import { serveWeb, builtWeb, sleep, WEB, agreeToDifferentGame, NOT_BUILT } from "./devices.mjs";
 
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
-const skip = !builtWeb() ? "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)" : false;
+const skip = !builtWeb() ? NOT_BUILT : false;
 const SIGNAL_PORT = 8795;
 const ROMS = join(WEB, "../tests/roms");
 const X = { name: "linktest.gba", bytes: readFileSync(join(ROMS, "linktest.gba")) };

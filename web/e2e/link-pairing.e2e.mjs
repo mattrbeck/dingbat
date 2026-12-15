@@ -19,11 +19,11 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { serveWeb, builtWeb, sleep, WEB } from "./devices.mjs";
+import { serveWeb, builtWeb, sleep, WEB, NOT_BUILT } from "./devices.mjs";
 import { synctestRom, SYNCTEST_NAME as GAME } from "./synctest-rom.mjs";
 
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
-const skip = !builtWeb() ? "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)" : false;
+const skip = !builtWeb() ? NOT_BUILT : false;
 const SIGNAL_PORT = 8794;
 const launch = () => playwright.chromium.launch({ headless: true,
   args: ["--disable-features=WebRtcHideLocalIpsWithMdns"] });

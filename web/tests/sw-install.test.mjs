@@ -21,11 +21,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import vm from "node:vm";
-import { buildManifest, fileFor, sha256, swAssets, swLazy } from "../../.github/scripts/asset-manifest.mjs";
+import { buildManifest, fileFor, sha256, swAssets, swLazy, swMoved } from "../../.github/scripts/asset-manifest.mjs";
 
 const SW = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
 const ASSETS = swAssets(SW);
 const LAZY = swLazy(SW);
+const MOVED = swMoved(SW); // [where a core file was, where it is]
 const stamped = (v) => {
   const s = SW.replace('CACHE_VERSION = "dev"', `CACHE_VERSION = "${v}"`);
   assert.ok(s.includes(`CACHE_VERSION = "${v}"`), "CACHE_VERSION stamping failed");
@@ -52,9 +53,12 @@ const mkBuild = (version, from = null, changed = []) => {
     files[f] = f === "version.txt" ? version
       : from && !changed.includes(f) ? from.files[f] : `${version}:${f}`;
   }
-  const digests = (urls) => Object.fromEntries(urls.map((u) => [u, sha256(enc.encode(files[fileFor(u)]))]));
-  const sizes = Object.fromEntries([...ASSETS, ...LAZY].map((u) => [u, enc.encode(files[fileFor(u)]).length]));
-  const manifest = { version, files: digests(ASSETS), lazy: digests(LAZY), sizes };
+  // As asset-manifest.mjs: `lazy` names the moved files too, by their bytes now.
+  const pairs = (urls) => urls.map((u) => [u, u]);
+  const digests = (list) => Object.fromEntries(list.map(([u, f]) => [u, sha256(enc.encode(files[fileFor(f)]))]));
+  const sizes = Object.fromEntries([...pairs(ASSETS), ...pairs(LAZY), ...MOVED]
+    .map(([u, f]) => [u, enc.encode(files[fileFor(f)]).length]));
+  const manifest = { version, files: digests(pairs(ASSETS)), lazy: digests([...pairs(LAZY), ...MOVED]), sizes };
   return { version, files, manifest };
 };
 
@@ -422,50 +426,63 @@ test("a DS core URL with a query (the dev server's stamp) is not the DS core: ne
   assert.equal(sw.contents(sw.live())["./nds/nds.js"], undefined);
 });
 
-// --- The Rust core (index.js "Rust core") ---------------------------------
+// --- The core's move out of rust/ (sw.js MOVED) ---------------------------
+// Builds of 2026-12 ran the Rust core from rust/, fetched lazily, with the
+// Nim core precached as em.js and em.wasm. Now the Rust core is em.js and
+// em.wasm: an installed player's copies under rust/ are this build's bytes
+// when that core did not change.
 
-const RUST_LAZY = LAZY.filter((u) => u.startsWith("./rust/"));
-const E = mkBuild("eeeeeee", D, ["index.js", "rust/em.wasm"]); // the Rust core changes
+const R = mkBuild("rrrrrrr", D, ["index.js", "em.js", "em.wasm", "nds/nds.js", "nds/nds.wasm"]);
+const FORMER = Object.fromEntries(MOVED.map(([was, now]) => [now, was]));
+// D's cache as a player of the Rust core left it: D's assets (the Nim core
+// among them) and the Rust core under rust/, `rust`'s bytes.
+const rustHeld = (rust) => Object.fromEntries(MOVED.map(([was, now]) => [was, rust.files[fileFor(now)]]));
 
-test("a Nim player's install, update and Force update never fetch or keep the Rust core", async () => {
-  const sw = setup({ worker: B, cachesHeld: { "dingbat-aaaaaaa": { ...cacheOf(A), ...lazyOf(A, LAZY.slice(0, 3)) } } });
-  assert.equal(await sw.install(), "installed");
-  await sw.activate();
-  sw.server.deployed = C;
-  assert.deepEqual(await sw.reinstall(), { type: "reinstalled", ok: true });
-  for (const name of sw.caches.keys()) {
-    for (const u of RUST_LAZY) assert.equal(sw.contents(name)[u], undefined, name + " " + u);
-  }
-  assert.ok(!sw.server.net.some((u) => u.startsWith("./rust/")), sw.server.net.join(" "));
-});
-
-test("the Rust core is downloaded once, checked, kept, and runs offline after", async () => {
-  const sw = await activeOn(A);
-  for (const u of RUST_LAZY) assert.equal(await sw.fetchAs(u), A.files[fileFor(u)], u);
-  assert.deepEqual(sw.server.net, RUST_LAZY, "each bare URL, once");
-  sw.server.offline = true;
-  for (const u of RUST_LAZY) assert.equal(await sw.fetchAs(u), A.files[fileFor(u)], u + ", offline");
-  assert.equal(sw.server.net.length, RUST_LAZY.length, "offline, all from the cache");
-});
-
-test("offline with no copy of the Rust core, the page sees a network error, never another build's bytes",
+test("an install over a cache that ran the core from rust/ takes it from there, downloading none of it",
   async () => {
-    const sw = await activeOn(A);
-    sw.server.offline = true;
-    assert.equal(await sw.fetchAs("./rust/em.wasm"), null);
-    sw.server.offline = false;
-    sw.server.deployed = E; // a deploy moved the Rust core on
-    assert.equal(await sw.fetchAs("./rust/em.wasm"), null);
-    assert.equal(sw.contents(sw.live())["./rust/em.wasm"], undefined, "nothing kept");
+    const sw = setup({ worker: R, cachesHeld: { "dingbat-ddddddd": { ...cacheOf(D), ...rustHeld(R) } } });
+    assert.equal(await sw.install(), "installed");
+    assert.ok(sw.isBuild(sw.name, R));
+    const c = sw.contents(sw.name);
+    for (const [was, now] of MOVED) {
+      assert.equal(c[now], R.files[fileFor(now)], now + ", from " + was);
+      assert.equal(c[was], undefined, "nothing kept under rust/");
+    }
+    assert.deepEqual(sw.downloads().map((u) => u.split("?")[0]).sort(), ["./index.js", "./version.txt"]);
   });
 
-test("an update carries over the Rust core files it held that did not change, and downloads none", async () => {
-  const sw = setup({ worker: E, cachesHeld: { "dingbat-ddddddd": { ...cacheOf(D), ...lazyOf(D, RUST_LAZY) } } });
+test("a copy under rust/ in the HTTP cache counts; one with other bytes does not", async () => {
+  const sw = setup({ worker: R, cachesHeld: { "dingbat-ddddddd": { ...cacheOf(D), [FORMER["./em.js"]]: "not R's" } },
+                     http: { [FORMER["./em.wasm"]]: R.files["em.wasm"] } });
   assert.equal(await sw.install(), "installed");
-  const c = sw.contents(sw.name);
-  assert.equal(c["./rust/em.js"], E.files["rust/em.js"]);
-  assert.equal(c["./rust/em.wasm"], undefined, "changed: left to its next fetch");
-  assert.ok(!sw.downloads().some((u) => u.startsWith("./rust/")));
+  assert.ok(sw.isBuild(sw.name, R));
+  const d = sw.downloads().map((u) => u.split("?")[0]);
+  assert.ok(!d.includes("./em.wasm"), d.join(" "));
+  assert.ok(d.includes("./em.js"), "other bytes: downloaded");
+});
+
+test("a page of a build that ran the core from rust/, still open, is answered from this build", async () => {
+  const sw = await activeOn(R);
+  assert.equal(await sw.fetchAs(FORMER["./em.js"]), R.files["em.js"]);
+  assert.equal(await sw.fetchAs(FORMER["./nds/nds.wasm"]), R.files["nds/nds.wasm"]);
+  assert.deepEqual(sw.server.net, ["./nds/nds.wasm"], "the DS core fetched once, where it is now");
+  assert.equal(sw.contents(sw.live())["./nds/nds.wasm"], R.files["nds/nds.wasm"], "and kept there");
+  assert.equal(await sw.fetchAs(FORMER["./nds/nds.wasm"]), R.files["nds/nds.wasm"]);
+  assert.equal(sw.server.net.length, 1, "then from the cache");
+});
+
+test("the manifest keeps the moved files under lazy, so the workers that kept them there accept it; " +
+     "this worker accepts it too, and refuses one short of its own LAZY", async () => {
+  // The LAZY of the builds that ran the core from rust/ (sw.js before the move).
+  const before = ["./nds/nds.js", "./nds/nds.wasm", "./nds/gpu3d.js",
+    "./rust/em.js", "./rust/em.wasm", "./rust/nds/nds.js", "./rust/nds/nds.wasm"];
+  assert.deepEqual(Object.keys(R.manifest.lazy).sort(), [...before].sort());
+  assert.equal(R.manifest.lazy["./rust/em.wasm"], R.manifest.files["./em.wasm"]);
+  const sw = setup({ worker: R });
+  assert.equal(await sw.install(), "installed");
+  const short = { ...R, manifest: { ...R.manifest, lazy: { ...R.manifest.lazy } } };
+  delete short.manifest.lazy["./nds/gpu3d.js"];
+  assert.match(await setup({ worker: R, deployed: short }).install(), /does not list/);
 });
 
 // --- Loads of the app ----------------------------------------------------
@@ -718,13 +735,13 @@ test("the manifest lists exactly sw.js's ASSETS, ./ as index.html, and its LAZY 
     const m = JSON.parse(readFileSync(join(dir, "asset-manifest.json"), "utf8"));
     assert.equal(m.version, "abc1234");
     assert.deepEqual(Object.keys(m.files), ASSETS, "files: what workers from before LAZY check");
-    assert.deepEqual(Object.keys(m.lazy), LAZY);
-    assert.deepEqual(LAZY, ["./nds/nds.js", "./nds/nds.wasm", "./nds/gpu3d.js",
-      "./rust/em.js", "./rust/em.wasm", "./rust/nds/nds.js", "./rust/nds/nds.wasm"]);
+    assert.deepEqual(Object.keys(m.lazy), [...LAZY, ...MOVED.map(([was]) => was)]);
+    assert.deepEqual(LAZY, ["./nds/nds.js", "./nds/nds.wasm", "./nds/gpu3d.js"]);
     assert.equal(m.files["./"], m.files["./index.html"]);
     assert.equal(m.files["./em.wasm"], sha256(readFileSync(join(dir, "em.wasm"))));
     assert.equal(m.lazy["./nds/nds.wasm"], sha256(readFileSync(join(dir, "nds/nds.wasm"))));
-    assert.equal(m.lazy["./rust/em.wasm"], sha256(readFileSync(join(dir, "rust/em.wasm"))));
+    assert.equal(m.lazy["./rust/em.wasm"], sha256(readFileSync(join(dir, "em.wasm"))), "a moved file: its bytes now");
+    assert.equal(m.sizes["./rust/nds/nds.wasm"], readFileSync(join(dir, "nds/nds.wasm")).length);
     assert.deepEqual(buildManifest(dir), m, "the same bytes write the same manifest");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -737,8 +754,8 @@ test("the manifest script refuses an unstamped sw.js", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a missing precached file, or a missing DS or Rust core file, fails the manifest, so the deploy", () => {
-  for (const f of ["flap-dusk.png", "nds/nds.wasm", "rust/em.wasm"]) {
+test("a missing precached file, or a missing DS core file, fails the manifest, so the deploy", () => {
+  for (const f of ["flap-dusk.png", "nds/nds.wasm"]) {
     const dir = site();
     try {
       rmSync(join(dir, f));

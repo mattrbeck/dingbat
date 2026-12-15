@@ -7,8 +7,7 @@ A map, not an essay. Trust the tree over this file.
 The emulator exists twice: in Rust (`rust/crates/dingbat-core`) and in Nim
 (`src/dingbat/`), which the Rust was ported from line for line, with the same file
 names, proc names and constants. They give the same pictures and
-save states for every game, and read each other's states. The iOS app runs Rust alone; the web app runs Rust by default and keeps Nim
-behind Settings > General > Advanced > Rust core; the desktop app runs Nim. A change to
+save states for every game, and read each other's states. The iOS app and the web app run Rust alone; the desktop app runs Nim. A change to
 emulation goes into both: `rust.yml` warns about a Nim file changed without its twin and
 compares the two (rust/PORTING.md, "Checking a core against Nim").
 
@@ -17,8 +16,7 @@ compares the two (rust/PORTING.md, "Checking a core against Nim").
 | Target | Entry | Build | Links |
 |---|---|---|---|
 | iOS | `rust/crates/dingbat-ios` | `rust/tools/build-ios-core.sh` → static libs in `ios/lib-rust/` | Swift shell in `ios/Dingbat/`, header `ios/include/dingbat.h`; docs/dev/ios-app.md |
-| Browser (wasm) | `rust/crates/dingbat-em` (GB/GBC/GBA), `rust/crates/dingbat-em-nds` (DS) | `OUT=web/rust rust/web-em/build.sh` | Emscripten, with the link flags of `src/dingbat_wasm.nims` (JS presents the picture, plays the sound and reads the keys); emits `web/rust/em.js` + `em.wasm` and `web/rust/nds/`; the exported `_wasm_*`/`_link_*`/`_rollback_*`/`_netlink_*` C ABI is what `web/index.js` calls |
-| Browser, Nim core | `src/dingbat_wasm.nim`, `src/dingbat_nds_wasm.nim` | `nimble wasm` (`-d:emscripten`; flags in the `.nims` beside each) | the same ABI (typed by `web/types/em.d.ts`, generated from this file); emits `web/em.js` + `web/em.wasm` |
+| Browser (wasm) | `rust/crates/dingbat-em` (GB/GBC/GBA), `rust/crates/dingbat-em-nds` (DS) | `rust/web-em/build.sh` | Emscripten, with the link flags in the script and the exports in `em.exports`/`nds.exports` beside it (JS presents the picture, plays the sound and reads the keys); emits `web/em.js` + `em.wasm` and `web/nds/nds.js` + `nds.wasm`; the exported `_wasm_*`/`_link_*`/`_rollback_*`/`_netlink_*` C ABI is what `web/index.js` calls (typed by `web/types/em.d.ts`) |
 | Native GUI | `src/dingbat.nim` | `nim c -d:release src/dingbat.nim` | SDL 3 + OpenGL + Dear ImGui (imguin); per-OS link flags in `nim.cfg` (`-d:macdist` static on macOS, `-lGL` on Linux, static mingw on Windows) |
 | Test harness, Rust | `rust/crates/dingbat-tests` | `rust/tools/ci.sh build` | twins of the Nim harness and of its test binaries |
 | Test harness, Nim | `tests/dingbat_test.nim` (+ `dingbat_test_runner.nim`, `dingbat_bench.nim`) | `nimble test_build` / `bench_build`, always `-d:test_harness` | `-d:test_harness` makes `nim.cfg` skip the SDL 3/GL link flags, which is why headless binaries link on machines without SDL |
@@ -94,8 +92,8 @@ docs/dev/settings-design.md), `index.js` (the whole app),
 `embed.js` is the 2P pane.
 
 - `web/types/`: `tsc --checkJs` over the shipped files; `em.d.ts` is generated from the
-  `{.exportc.}` procs in `src/dingbat_wasm.nim` (`node web/types/gen-emdts.mjs`, CI checks
-  staleness); `globals.d.ts` is hand-written.
+  `extern "C"` functions of `rust/crates/dingbat-em/src/lib.rs` that `rust/web-em/em.exports`
+  lists (`node web/types/gen-emdts.mjs`, CI checks staleness); `globals.d.ts` is hand-written.
 - `sw.js`: its `ASSETS` precache list must name every script `index.html` loads
   (`web/tests/sw-assets.test.mjs` is the tripwire).
 - `web/tests/`: node:vm unit suite over the real `index.js` (`web/tests/README.md`).

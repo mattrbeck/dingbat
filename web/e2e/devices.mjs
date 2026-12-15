@@ -22,7 +22,6 @@ const playwright = require("playwright");
 export const GAME = SYNCTEST_NAME;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Built? em.js/em.wasm come from `nim c -d:emscripten src/dingbat_wasm.nim`.
 // Answer netplay.js's different-game question yes whenever it comes up.
 export const agreeToDifferentGame = (page) => page.evaluate(() => {
   const q = document.getElementById("net-mismatch");
@@ -31,7 +30,9 @@ export const agreeToDifferentGame = (page) => page.evaluate(() => {
   yes();
 });
 
+// Built? em.js/em.wasm (and nds/nds.*) come from rust/web-em/build.sh.
 export const builtWeb = () => existsSync(join(WEB, "em.wasm")) && existsSync(join(WEB, "em.js"));
+export const NOT_BUILT = "web/em.wasm not built (rust/web-em/build.sh)";
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
   ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json",

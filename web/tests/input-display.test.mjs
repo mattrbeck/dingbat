@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadApp, settle, eq } from "./helpers.mjs";
 
-// Core input ids in setInput order (src/dingbat_wasm.nim).
+// Core input ids in setInput order (dingbat-em, setInput).
 const UP = 0, DOWN = 1, LEFT = 2, RIGHT = 3, A = 4, B = 5, SELECT = 6,
       START = 7, L = 8, R = 9;
 

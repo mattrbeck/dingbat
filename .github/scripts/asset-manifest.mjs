@@ -1,9 +1,11 @@
 // web/asset-manifest.json: the digest of every file web/sw.js precaches, for
 // its install to check each copy it keeps against (sw.js, collect), and of
-// each file of the DS core and the Rust core it keeps once fetched (sw.js
-// LAZY, under `lazy`: workers from before it check that `files` lists
-// exactly their ASSETS). Run by deploy-pages.yml after the last step that
-// rewrites a precached file (the
+// each file of the DS core it keeps once fetched (sw.js LAZY, under `lazy`:
+// workers from before it check that `files` lists exactly their ASSETS).
+// `lazy` also names the core's files where builds before the move kept
+// them (sw.js MOVED), with the digests of the files they now are: those
+// builds' workers refuse a manifest that lacks any of their LAZY. Run by
+// deploy-pages.yml after the last step that rewrites a precached file (the
 // service worker's version stamp), so the digests are of the bytes Pages
 // serves.
 //
@@ -27,6 +29,11 @@ const swList = (swSource, name) => {
 };
 export const swAssets = (swSource) => swList(swSource, "ASSETS");
 export const swLazy = (swSource) => swList(swSource, "LAZY");
+// sw.js MOVED: [where a file was, where it is].
+export const swMoved = (swSource) => {
+  const m = swSource.match(/const MOVED = \{([^}]*)\}/);
+  return m ? [...m[1].matchAll(/"(\.\/[^"]*)":\s*"(\.\/[^"]*)"/g)].map((x) => [x[1], x[2]]) : [];
+};
 
 export const swVersion = (swSource) => {
   const m = swSource.match(/const CACHE_VERSION = "([^"]+)"/);
@@ -40,15 +47,18 @@ export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex"
 
 export const buildManifest = (dir) => {
   const sw = readFileSync(join(dir, "sw.js"), "utf8");
-  const digests = (urls) =>
-    Object.fromEntries(urls.map((u) => [u, sha256(readFileSync(join(dir, fileFor(u))))]));
+  // [URL, the URL whose file it is]
+  const pairs = (urls) => urls.map((u) => [u, u]);
+  const digests = (list) =>
+    Object.fromEntries(list.map(([u, f]) => [u, sha256(readFileSync(join(dir, fileFor(f))))]));
   // Each file's size in bytes (decoded, as the worker reads it): what an
   // install or a Force update has to come is the sum of these, for the
   // progress it shows the page. Workers from before it ignore the key.
-  const sizes = (urls) =>
-    Object.fromEntries(urls.map((u) => [u, statSync(join(dir, fileFor(u))).size]));
-  return { version: swVersion(sw), files: digests(swAssets(sw)), lazy: digests(swLazy(sw)),
-           sizes: sizes([...swAssets(sw), ...swLazy(sw)]) };
+  const sizes = (list) =>
+    Object.fromEntries(list.map(([u, f]) => [u, statSync(join(dir, fileFor(f))).size]));
+  const lazy = [...pairs(swLazy(sw)), ...swMoved(sw)];
+  return { version: swVersion(sw), files: digests(pairs(swAssets(sw))), lazy: digests(lazy),
+           sizes: sizes([...pairs(swAssets(sw)), ...lazy]) };
 };
 
 export const writeManifest = (dir) => {

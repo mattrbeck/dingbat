@@ -13,11 +13,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { serveWeb, builtWeb, sleep, WEB } from "./devices.mjs";
+import { serveWeb, builtWeb, sleep, WEB, NOT_BUILT } from "./devices.mjs";
 import { synctestRom } from "./synctest-rom.mjs";
 
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
-const skip = !builtWeb() ? "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)" : false;
+const skip = !builtWeb() ? NOT_BUILT : false;
 const engine = process.env.DINGBAT_E2E_NO_CHROMIUM ? "webkit" : "chromium";
 const SHOTS = process.env.DINGBAT_E2E_SHOTS;
 

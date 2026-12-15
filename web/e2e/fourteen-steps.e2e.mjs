@@ -29,11 +29,7 @@
 
 import { test, describe, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import {
-  startRig, builtWeb, GAME, front, idle, addGame, play, playNoSave, mainMenu,
-  syncNow, openFirstTile, resumeHero, awayAndBack, saveByte, hero,
-  screenPrint, grid, gridDistance,
-} from "./devices.mjs";
+import { startRig, builtWeb, GAME, front, idle, addGame, play, playNoSave, mainMenu, syncNow, openFirstTile, resumeHero, awayAndBack, saveByte, hero, screenPrint, grid, gridDistance, NOT_BUILT } from "./devices.mjs";
 
 const PAIRS = (process.env.DINGBAT_E2E_PAIRS || "iphone+mac,mac+iphone")
   .split(",").map((p) => p.split("+"));
@@ -45,7 +41,7 @@ const PLAYS = ["saving", "not saving"];
 // to 140 apart - so a moment counts as new only beyond 3 * SAME.
 const SAME = 2;
 
-const skip = builtWeb() ? false : "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)";
+const skip = builtWeb() ? false : NOT_BUILT;
 let rig;
 before(async () => { if (!skip) rig = await startRig(); });
 after(async () => { await rig?.close(); });

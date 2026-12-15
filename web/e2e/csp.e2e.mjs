@@ -11,12 +11,12 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { serveWeb, builtWeb, WEB } from "./devices.mjs";
+import { serveWeb, builtWeb, WEB, NOT_BUILT } from "./devices.mjs";
 
 const playwright = createRequire(join(WEB, "package.json"))("playwright");
 const ENGINES = process.env.DINGBAT_E2E_NO_CHROMIUM ? ["webkit"] : ["chromium", "webkit"];
 const channel = process.env.DINGBAT_E2E_CHROMIUM_CHANNEL;
-const skip = !builtWeb() ? "web/em.wasm not built (nim c -d:emscripten src/dingbat_wasm.nim)" : false;
+const skip = !builtWeb() ? NOT_BUILT : false;
 
 let web = null;
 const site = async () => (web ??= await serveWeb());

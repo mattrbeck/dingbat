@@ -22,8 +22,8 @@ env:
   # The nimcache key carries NIM_VERSION: a new compiler starts it afresh.
   NIM_VERSION: "2.4.2"
   NODE_VERSION: "24"
-  # The Rust web core's toolchain, as deploy-pages.yml's (the two share the
-  # wasm job's build cache).
+  # The web core's toolchain, as deploy-pages.yml's (the two share the wasm
+  # job's build cache).
   RUST_VERSION: "1.97.1"
 jobs:
   test:
@@ -425,7 +425,7 @@ jobs:
       - name: Web JSDoc typecheck (tsc --checkJs)
         # tsc over the shipped .js (allowJs+checkJs+noEmit), one project per
         # entry point. gen-emdts --check keeps web/types/em.d.ts in lockstep
-        # with the {.exportc.} procs in src/dingbat_wasm.nim.
+        # with the core's exports (rust/web-em/em.exports, dingbat-em's lib.rs).
         if: runner.os == 'Linux'
         working-directory: web
         run: |
@@ -862,17 +862,36 @@ jobs:
 
   wasm:
     # The web build, made once for the end-to-end jobs (the test job never
-    # makes it): both cores, and index.html stamped as deploy-pages.yml
-    # stamps it, so every browser job runs the Rust core, as visitors do.
+    # makes it): the Rust core and its DS core, as deploy-pages.yml builds
+    # them, under its cache key.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: jiro4989/setup-nim-action@v2
+      - name: Name the core's build
+        # deploy-pages.yml's key: a build either workflow made is the other's
+        # cache hit.
+        id: core-key
+        run: |
+          set -eo pipefail
+          trees=$(for p in rust/Cargo.lock rust/Cargo.toml rust/.cargo rust/crates/dingbat-core \
+                rust/crates/dingbat-em rust/crates/dingbat-em-nds rust/web-em \
+                src/dingbat/gba src/dingbat/gb src/dingbat/common; do
+              git rev-parse "HEAD:$p" 2>/dev/null || echo "none $p"
+            done | sha256sum | cut -c1-16)
+          echo "key=web-core-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"
+      - name: Cache the core's build
+        id: core-cache
+        uses: actions/cache@v4
         with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          path: |
+            web/em.js
+            web/em.wasm
+            web/nds/nds.js
+            web/nds/nds.wasm
+          key: ${{ steps.core-key.outputs.key }}
       - name: Cache Emscripten
+        if: steps.core-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ~/emsdk
@@ -880,55 +899,16 @@ jobs:
       - name: Install Emscripten
         # Installs on a cache miss only (~45 s); the script says why this is
         # not mymindstorm/setup-emsdk.
+        if: steps.core-cache.outputs.cache-hit != 'true'
         run: .github/scripts/install-emsdk.sh 4.0.23
-      - name: Cache nimble's zippy
-        id: nimble-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.nimble/pkgs2
-          key: nimble-wasm-${{ runner.os }}-nim${{ env.NIM_VERSION }}-zippy-0.10.20
-      - name: Install nimble dependencies
-        # The web build's one package (clip anchors are stored deflated). A
-        # network fetch (nimble asks the package's git remote for tags);
-        # pinned, so the cache above is exactly what it would install. From
-        # outside the checkout: inside it nimble resolves the whole project
-        # graph, the desktop's packages with it.
-        if: steps.nimble-cache.outputs.cache-hit != 'true'
-        working-directory: ${{ runner.temp }}
-        run: ${{ github.workspace }}/.github/scripts/retry.sh 3 nimble install -y zippy@0.10.20
-      - name: Build WASM
-        # The Nim core: the fallback a page with the Rust core switched off
-        # runs (e2e/nim-core.e2e.mjs).
-        run: nim c -d:emscripten src/dingbat_wasm.nim
-      - name: Build the DS core
-        # For the update suite's deploys (their manifests list it).
-        run: nim c -d:emscripten src/dingbat_nds_wasm.nim
-      - name: Name the Rust core's build
-        # As deploy-pages.yml names it, so a build either workflow made is
-        # the other's cache hit.
-        id: rust-key
-        run: |
-          set -eo pipefail
-          trees=$(git rev-parse HEAD:rust/Cargo.lock HEAD:rust/Cargo.toml HEAD:rust/.cargo \
-              HEAD:rust/crates/dingbat-core HEAD:rust/crates/dingbat-em HEAD:rust/crates/dingbat-em-nds \
-              HEAD:rust/web-em/build.sh HEAD:src/dingbat_wasm.nims HEAD:src/dingbat_nds_wasm.nims \
-              HEAD:src/dingbat/gba HEAD:src/dingbat/gb HEAD:src/dingbat/common \
-            | sha256sum | cut -c1-16)
-          echo "key=rust-web-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"
-      - name: Cache the Rust core's build
-        id: rust-cache
-        uses: actions/cache@v4
-        with:
-          path: web/rust
-          key: ${{ steps.rust-key.outputs.key }}
       - name: Install Rust
-        if: steps.rust-cache.outputs.cache-hit != 'true'
+        if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
           .github/scripts/retry.sh 3 rustup toolchain install "$RUST_VERSION" \
             --profile minimal --target wasm32-unknown-emscripten --no-self-update
           echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
       - name: Cache cargo's registry
-        if: steps.rust-cache.outputs.cache-hit != 'true'
+        if: steps.core-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -936,37 +916,25 @@ jobs:
             ~/.cargo/registry/cache
           key: cargo-registry-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: cargo-registry-${{ runner.os }}-
-      - name: Build the Rust core's WASM
-        if: steps.rust-cache.outputs.cache-hit != 'true'
+      - name: Build the core's WASM
+        if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
           set -eo pipefail
           (cd rust && ../.github/scripts/retry.sh 3 cargo fetch --locked)
-          OUT=web/rust CARGO_FLAGS="--locked --offline" JOBS=4 rust/web-em/build.sh
-      - name: Stamp the Rust core's size
-        # deploy-pages.yml's stamp: it is what makes the Rust core the one a
-        # page loads (index.js "Rust core").
+          CARGO_FLAGS="--locked --offline" JOBS=4 rust/web-em/build.sh
+      - name: Check the core's build
         run: |
-          set -eo pipefail
-          for f in web/rust/em.js web/rust/em.wasm web/rust/nds/nds.js web/rust/nds/nds.wasm; do
+          for f in web/em.js web/em.wasm web/nds/nds.js web/nds/nds.wasm; do
             test -s "$f" || { echo "::error::$f is missing or empty"; exit 1; }
           done
-          bytes=$(stat -c %s web/rust/em.wasm)
-          sed -i "s/<meta name=\"dingbat-rust-core-bytes\" content=\"\"/<meta name=\"dingbat-rust-core-bytes\" content=\"${bytes}\"/" web/index.html
-          grep -q "name=\"dingbat-rust-core-bytes\" content=\"${bytes}\"" web/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: wasm
-          # index.html too: the stamped copy replaces the checkout's.
           path: |
-            web/index.html
             web/em.js
             web/em.wasm
             web/nds/nds.js
             web/nds/nds.wasm
-            web/rust/em.js
-            web/rust/em.wasm
-            web/rust/nds/nds.js
-            web/rust/nds/nds.wasm
           retention-days: 3
 
   web-e2e:
@@ -998,9 +966,8 @@ jobs:
           # pairs) and the touch Settings taps (~20 s, phones and an iPad)
           # ride along: a runner of their own costs more than they take. So
           # do the pages' Content-Security-Policy checks (~10 s) and the
-          # update suite (~1 min here: its download half runs on the Mac),
-          # and the Nim core's one check (~20 s) while the page carries it.
-          - { shard: "crash recovery + gamepad", files: "e2e/crash-recovery.e2e.mjs e2e/gamepad.e2e.mjs e2e/clip-speed.e2e.mjs e2e/gb-pictures.e2e.mjs e2e/boot-sync.e2e.mjs e2e/settings-touch.e2e.mjs e2e/csp.e2e.mjs e2e/sw-updates.e2e.mjs e2e/nim-core.e2e.mjs", pairs: "" }
+          # update suite (~1 min here: its download half runs on the Mac).
+          - { shard: "crash recovery + gamepad", files: "e2e/crash-recovery.e2e.mjs e2e/gamepad.e2e.mjs e2e/clip-speed.e2e.mjs e2e/gb-pictures.e2e.mjs e2e/boot-sync.e2e.mjs e2e/settings-touch.e2e.mjs e2e/csp.e2e.mjs e2e/sw-updates.e2e.mjs", pairs: "" }
     name: web-e2e (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@v4
@@ -1090,6 +1057,10 @@ jobs:
       - name: The build before this one
         if: matrix.pairs == '' && github.event_name != 'push'
         run: .github/scripts/retry.sh 3 git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+      - name: The build that ran the core from rust/
+        # sw-updates.e2e.mjs RUST_REF: its players update onto this one.
+        if: matrix.pairs == ''
+        run: .github/scripts/retry.sh 3 git fetch --no-tags --depth=1 origin 8484cadec8e8c0f8c9db46c009f34219caac00b4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
