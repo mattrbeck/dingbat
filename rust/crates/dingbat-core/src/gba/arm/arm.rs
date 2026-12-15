@@ -17,12 +17,19 @@ use super::*;
 impl Gba {
     pub fn exception_return_restore(&mut self) {
         // CPSR <- SPSR after an instruction that loaded r15 with the S bit set.
-        // User and System mode have no SPSR; the CPSR reads in its place.
+        // User and System mode have no SPSR; the CPSR reads in its place (MRS,
+        // alyosha psr), so the S-bit write is a plain branch (AGB SP,
+        // payloads/sysmovs.s). Restoring the stale `cpu.spsr` sent Colin McRae
+        // Rally 2.0's System-mode `movs pc, lr` into ARM code in Thumb state.
         if mode_bank(CpuMode(self.cpu.cpsr.mode() as u8)) == 0 {
             self.cpu.spsr = self.cpu.cpsr;
         }
         // An IRQ return costs what the instruction costs (zero at the default
-        // IRQ_ENTRY_EXTRA = 1).
+        // IRQ_ENTRY_EXTRA = 1; 2 gives back the cycle entry took). SWI entry and
+        // return split evenly (mGBA suite BIOS timing tests). No cycle for a
+        // return into the gamepak: that cycle is the prefetcher's phase
+        // (PF_RUNS_OFF_ROM), pinned by alyosha irq/IRQ_sub* and AGB SP gbaedge
+        // IRQLAT2, IRQDECOMP, HDMAPHASE.
         if CpuMode(self.cpu.cpsr.mode() as u8) == CpuMode::IRQ {
             self.add_cycles(-1 + (2 - IRQ_ENTRY_EXTRA));
         }
@@ -57,13 +64,18 @@ impl Gba {
         let bank = mode_bank(new_mode);
         self.cpu.spsr = PSR(if bank == 0 || bank == UNDEF_BANK { self.cpu.cpsr.0 } else { self.cpu.spsr_banks[bank] });
         if was_irq_disabled && !self.cpu.cpsr.irq_disable() {
-            // No IRQ_GATE_DELAY on an exception return's SPSR restore.
+            // No IRQ_GATE_DELAY on an exception return's SPSR restore (mGBA
+            // suite multi-IRQ Timer count-up rows); the gate evidence covers
+            // IME/IE/msr.
             self.schedule_interrupt_check(0);
         }
         if S_BIT_IRQ_LATE {
             if !was_irq_disabled && self.cpu.cpsr.irq_disable() {
                 // The restore sets I too late for an interrupt already
-                // recognised by the end of this instruction.
+                // recognised by the end of this instruction: it is taken,
+                // returning into the restored CPSR with I set (alyosha psr
+                // readme, "timing of disabling interrupts when disabling via S
+                // bit set"). msr has no such evidence: I at once.
                 self.catch_up();
                 if self.cpu.irq_line() && !self.cpu.halted() {
                     self.irq_enter();
@@ -78,12 +90,16 @@ impl Gba {
     }
 }
 
-// MRC past its fetch: an internal cycle and the coprocessor transfer cycle.
+// MRC past its fetch: an internal cycle and the coprocessor transfer cycle
+// (1S + 1I + 1C). 1 or 3 fail alyosha Coprocessor_14's timer read.
 pub const MRC_CP14_IDLE: isize = 2;
 
 impl Gba {
     pub fn arm_coprocessor_register_transfer(&mut self, instr: u32) {
-        // CP14 (the debug unit) is the only coprocessor that answers.
+        // CP14 (the debug unit) is the only coprocessor that answers: MCR is
+        // ignored, MRC reads the bus as it holds the newest prefetch (the word
+        // two instructions ahead), and MRC to r15 moves its top nibble into
+        // NZCV. Every other number traps (alyosha arm/Coprocessor_14).
         if bits_range(instr, 8, 11) != 14 {
             self.und();
             return;
@@ -146,6 +162,10 @@ impl Gba {
 // ARM7TDMI Booth-multiplier carry model: port of zaydlang/multiplication-
 // algorithm (zlib license; the notice and the alteration note are in
 // src/dingbat/gba/arm/arm.nim, which this file translates).
+// The "meaningless" C flag after MULS/MLAS/UMULLS/UMLALS/SMULLS/SMLALS is
+// deterministic: radix-4 Booth recoding and carry-save adders with early
+// termination, fuzzed against ARM7TDMI silicon by its author; pinned by the
+// gbaedge MULFLAGS rows on the AGB SP (docs/dev/hwprobe.md).
 //
 // Copyright (c) 2024 zaydlang
 //
@@ -308,7 +328,8 @@ impl Gba {
             self.cpu.cpsr.set_carry(c);
         }
         let res = self.cpu.r[rm] * self.cpu.r[rs] + acc;
-        // A multiply cannot write r15: the result is dropped, no branch.
+        // A multiply cannot write r15: the result is dropped, no branch (png183
+        // arm/multiply; likewise either half of a long multiply below).
         if rd != 15 {
             self.cpu.r[rd] = res;
         }
@@ -360,9 +381,11 @@ impl Gba {
         let rn = bits_range(instr, 16, 19) as usize;
         let rd = bits_range(instr, 12, 15) as usize;
         let rm = bits_range(instr, 0, 3) as usize;
-        // r15 as the source stores A+12, as STR does
+        // r15 as the source stores A+12, as STR does (png183 arm/data_swap)
         let source = if rm == 15 { self.cpu.r[15] + 4 } else { self.cpu.r[rm] };
-        // The read and write are one locked bus transaction.
+        // The read and write are one locked bus transaction: a DMA requested
+        // between them is granted after the write (SwpBusLocking, AGBEEG
+        // swp_locks_bus; LDM/STM do not lock).
         self.bus.swp_lock = true;
         let tmp: u32;
         if BYTE_QUANTITY {
@@ -416,13 +439,14 @@ impl Gba {
         if SH == 0b00 {
             panic!("HalfwordDataTransfer SH=00: {}", hex_str_u32(instr, true));
         } else if SH == 0b01 || !LOAD {
-            // ldrh/strh; stores with S set are STRH
+            // ldrh/strh; stores with S set are STRH (png183 arm/halfword_transfer)
             if LOAD {
                 let value = self.read_half_rotate(address);
                 self.idle(1);
                 self.set_reg(rd, value);
             } else {
-                // r15 stores its address + 12: one store, no read-back.
+                // r15 stores its address + 12 (GBATEK "ARM Opcodes: Memory: Single
+                // Data Transfer"): one store, no read-back.
                 let v = if rd == 15 { self.cpu.r[15] + 4 } else { self.cpu.r[rd] };
                 self.write_half(address, (v & 0xFFFFu32) as u16);
             }
@@ -482,7 +506,10 @@ impl Gba {
                 address -= offset;
             }
         }
-        // Base writeback with rn=15 (UNPREDICTABLE): see arm.nim.
+        // Base writeback with rn=15 (UNPREDICTABLE): `str r1, [r15], #4` writes
+        // PC := base+4; `ldr r1, [r15], #4` writes PC := base+8 and drops the
+        // load though the bus read happens (AGB SP, gbaedge THUMBPC2, offset 4
+        // only; docs/dev/hwprobe-results-agb.md).
         let pc_writeback = WRITE_BACK || !PRE_ADDRESSING;
         if LOAD {
             let value = if BYTE_QUANTITY { self.read_byte(address) as u32 } else { self.read_word_rotate(address) };
@@ -495,7 +522,8 @@ impl Gba {
                 self.set_reg(rd, value);
             }
         } else {
-            // r15 stores its address + 12, in one store.
+            // r15 stores its address + 12 (GBATEK, as above), in one store: no
+            // read-back or second store.
             let v = if rd == 15 { self.cpu.r[15] + 4 } else { self.cpu.r[rd] };
             if BYTE_QUANTITY {
                 self.write_byte(address, v as u8);
@@ -525,7 +553,16 @@ impl Gba {
     }
 }
 
-// The LDM^ glitch: see arm.nim.
+// The LDM^ glitch. After an LDM that loads the user bank (S bit, no r15 in the
+// list) from a mode with banked registers, the NEXT instruction's first-cycle
+// register reads return the banked register OR the user one, for every register
+// the mode banks, loaded or not. Later-cycle reads (a store's data, a
+// multiply-accumulate's multiplicands) and all writes are normal. AGB SP
+// (AGS-001), from IWRAM and EWRAM, FIQ r8=1248 r9=8421, user r8=2481 r9=4218:
+// `ldm r1,{r8,r9}^; add r2,r8,r9` gives FD02 and `mul` the OR'd product; one
+// `mov r0,r0` between them, STM^, or a plain LDM cancels it; `ldm r1,{r2}^`
+// still ORs r8 and r9; `str r8,[r1,#16]` stores 1248. alyosha LDM/* (Game Boy
+// Player) pin the multiply, load/store, SWP and BX operand cycles.
 
 pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
     // The registers `instr` reads in its first cycle and those it writes in
@@ -542,16 +579,20 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
                 // BX
                 (r(rm), 0u16)
             } else if (instr & 0x0FC000F0u32) == 0x00000090u32 {
-                // MUL, MLA
+                // MUL, MLA. MLA reads its accumulator first and its
+                // multiplicands are not OR'd (alyosha LDM_ALU t003); MUL reads
+                // both multiplicands first.
                 let reads = if bit(instr, 21) { r(rd) } else { r(rm) | r(rs) };
                 (reads, r(rn))
             } else if (instr & 0x0F8000F0u32) == 0x00800090u32 {
-                // UMULL..SMLAL
+                // UMULL..SMLAL. The accumulating forms read RdHi:RdLo first
+                // (alyosha LDM_MUL_UL_32, LDM_MUL_UL_SL); the plain ones are
+                // assumed to read as MUL does.
                 let reads = if bit(instr, 21) { r(rd) | r(rn) } else { r(rm) | r(rs) };
                 (reads, r(rd) | r(rn))
             } else if (instr & 0x0FB00FF0u32) == 0x01000090u32 {
                 // SWP, SWPB
-                (r(rn), r(rd)) // the stored Rm is a later read
+                (r(rn), r(rd)) // the stored Rm is a later read (LDM_Swap)
             } else if (instr & 0x90u32) == 0x90u32 {
                 // LDRH/STRH/LDRSB/LDRSH
                 let reads = if bit(instr, 22) { r(rn) } else { r(rn) | r(rm) };
@@ -563,7 +604,9 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
                 // MSR, register
                 (r(rm), 0u16) // assumed first-cycle
             } else {
-                // data processing
+                // data processing. A register-specified shift reads Rs in its
+                // first cycle and the operands in its second (assumed; no row
+                // or console cell pins it).
                 let op = bits_range(instr, 21, 24);
                 let reads = if bit(instr, 4) {
                     r(rs)
@@ -592,8 +635,9 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
             if bits_range(instr, 25, 27) == 0b011 && bit(instr, 4) {
                 (0u16, 0u16) // undefined
             } else {
-                // Base and offset register are both OR'd; the stored register
-                // is a second-cycle read.
+                // Base and offset register are both OR'd (alyosha LDM_LD); the
+                // stored register is a second-cycle read (console: `str r8`
+                // stores 1248).
                 let reads = if bits_range(instr, 25, 27) == 0b011 { r(rn) | r(rm) } else { r(rn) };
                 (reads, (if bit(instr, 20) { r(rd) } else { 0u16 }) | transfer_wb)
             }
@@ -618,7 +662,8 @@ pub fn arm_glitch_regs(instr: u32) -> (u16, u16) {
 
 impl Gba {
     pub fn glitch_cond(&self, cond: u32) -> bool {
-        // check_cond, kept apart (see arm.nim).
+        // check_cond, kept apart: one more caller tipped clang into outlining
+        // it from arm_execute (+0.2% retired instructions on FireRed).
         let (n, z, c, v) =
             (self.cpu.cpsr.negative(), self.cpu.cpsr.zero(), self.cpu.cpsr.carry(), self.cpu.cpsr.overflow());
         match cond {
@@ -711,7 +756,10 @@ impl Gba {
                 saved_mode = self.cpu.cpsr.mode();
             }
         }
-        // The base is read from the CURRENT bank before the user-bank switch.
+        // The base is read from the CURRENT bank before the user-bank switch;
+        // the transfers and any writeback use the user bank (AGB SP, gbaedge
+        // LDMUSER, `stmia r13!, {r13}^` from IRQ mode;
+        // docs/dev/hwprobe-results-agb.md).
         let mut address = self.cpu.r[rn];
         let mut bits_set = list.count_ones() as isize;
         if bits_set == 0 {
@@ -751,7 +799,8 @@ impl Gba {
                 }
                 address += 4;
                 if WRITE_BACK {
-                    // Block transfers with base r15 do no writeback.
+                    // Block transfers with base r15 do no writeback (AGB SP,
+                    // gbaedge THUMBPC2 and PCWB2, docs/dev/hwprobe-results-agb.md).
                     if !first_transfer && !(LOAD && bit(list, rn as isize)) && rn != 15 {
                         self.set_reg(rn, final_addr);
                     }
@@ -826,8 +875,8 @@ impl Gba {
 
     pub fn arm_psr_transfer<const IMM_FLAG: bool, const SPSR: bool, const MSR: bool>(&mut self, instr: u32) {
         let mode = CpuMode(self.cpu.cpsr.mode() as u8);
-        // An invalid mode has no SPSR: writes are dropped and reads give 0x10.
-        // User and System read the CPSR.
+        // An invalid mode has no SPSR: writes are dropped and reads give 0x10
+        // (png183 psr/psr2). User and System read the CPSR (alyosha psr).
         let bank = mode_bank(mode);
         let has_spsr = bank != 0 && bank != UNDEF_BANK;
         if MSR {
@@ -845,7 +894,8 @@ impl Gba {
                 mask = mask | 0x000000FFu32;
             }
             if !SPSR {
-                // User mode writes the flags only.
+                // User mode writes the flags only (GBATEK "ARM Opcodes: PSR
+                // Transfer (MRS, MSR)").
                 if mode == CpuMode::USR {
                     mask = mask & 0xFF000000u32;
                 }
@@ -854,8 +904,9 @@ impl Gba {
             let value = if IMM_FLAG {
                 self.immediate_offset(bits_range(instr, 0, 11), &mut carry_out) & mask
             } else {
-                // The operand goes through the barrel shifter; the loose-decoded
-                // BX forms (bit 4 set) take Rm as is.
+                // The operand goes through the barrel shifter, RRX included
+                // (png183 psr/psr2); the loose-decoded BX forms (bit 4 set) take
+                // Rm as is.
                 if bit(instr, 4) {
                     self.cpu.r[bits_range(instr, 0, 3) as usize] & mask
                 } else {
@@ -869,15 +920,18 @@ impl Gba {
                 }
             } else {
                 let was_irq_disabled = self.cpu.cpsr.irq_disable();
-                // Mode bit 4 is wired high in CPSR as in SPSR.
+                // Mode bit 4 is wired high in CPSR as in SPSR: a write of mode
+                // 0x03 enters SVC (alyosha psr, "works fine on hardware").
                 let written = if (mask & 0xFF) > 0 { value | 0x10u32 } else { value };
                 if (mask & 0xFF) > 0 {
                     self.switch_mode(CpuMode((written & 0x1Fu32) as u8));
                 }
                 self.cpu.cpsr = PSR(((self.cpu.cpsr.0 & !mask) | written) & PSR_PHYS_MASK);
                 if self.cpu.cpsr.thumb() {
-                    // MSR writes the T bit on ARM7TDMI: A+4 executes as a Thumb
-                    // nop, then the low halfword of A+8; fetching resumes at A+12.
+                    // MSR writes the T bit on ARM7TDMI (Pokemon Pinball R/S relies
+                    // on it): A+4 executes as a Thumb nop, then the low halfword
+                    // of A+8; fetching resumes at A+12 (AGB SP, gbaedge
+                    // MSRTBIT/MSRTBIT2, docs/dev/hwprobe-results-agb.md).
                     self.cpu.pipeline.clear();
                     self.cpu.pipeline.push(0x46C0u32); // Thumb nop (mov r8, r8)
                     let pc = self.cpu.r[15];
@@ -886,7 +940,8 @@ impl Gba {
                 }
                 if was_irq_disabled && !self.cpu.cpsr.irq_disable() {
                     if self.irq_deliverable() {
-                        // MSR clearing CPSR.I over a parked IF recognises late.
+                        // MSR clearing CPSR.I over a parked IF recognises late,
+                        // like the IME/IE gate stores (gbaedge IRQWIN/IRQWIN2).
                         self.gate_opened();
                     } else {
                         self.schedule_interrupt_check(0);
@@ -897,7 +952,10 @@ impl Gba {
             // MRS
             let rd = bits_range(instr, 12, 15) as usize;
             if IMM_FLAG {
-                // The immediate form of the MRS slot copies Rn to Rd.
+                // The immediate form of the MRS slot (TST/CMP immediate, S and
+                // bit 21 clear) copies Rn to Rd, ignoring the immediate and bit
+                // 22. AGB SP, tools/hwlink: 0xE30F0000 gives r0 = pc, 0xE3010000
+                // r0 = r1, 0xE34031F2 r3 = r0 (png183 psr/psr2).
                 let v = self.cpu.r[bits_range(instr, 16, 19) as usize];
                 self.set_reg(rd, v);
             } else {
@@ -922,7 +980,13 @@ impl Gba {
     }
 
     pub fn arm_branch_exchange(&mut self, instr: u32) {
-        // BX decodes loosely (see arm.nim).
+        // BX decodes loosely (png183 arm/branches, from hardware). Bits 5-6 are
+        // ignored and Rm is written to Rd (bits 12-15; r15 = the branch). With
+        // bit 21 set, bits 16-19 are a PSR field mask (bit 22 = SPSR): mask bits
+        // 0 and 3 together make the exchange, T <- Rm bit 0 only; any other mask
+        // is an MSR of Rm under it. AGB SP, gbaedge BXDECODE: `0xE120FF11`
+        // branches to a Thumb address in ARM state and wedges; `0xE12FFF31`
+        // (ARMv5 BLX) executes as BX.
         let value = self.cpu.r[bits_range(instr, 0, 3) as usize];
         let rd = bits_range(instr, 12, 15) as usize;
         if bit(instr, 21) {
@@ -967,7 +1031,9 @@ impl Gba {
         let pc_reads_12_ahead = !IMM_FLAG && BIT4;
         let mut rs_amount = 0u32;
         if pc_reads_12_ahead {
-            // Rs is read first, while r15 is still PC+8; Rn and Rm read PC+12.
+            // Rs is read first, while r15 is still PC+8; Rn and Rm read PC+12
+            // (GBATEK). AGB SP: `mov r0, r1, lsr pc` at an address ending 00
+            // shifts by 8 (docs/dev/hwprobe-sst.md, u.rs15_lsr).
             rs_amount = self.cpu.r[bits_range(instr, 8, 11) as usize] & 0xFFu32;
             self.cpu.r[15] += 4;
             self.idle(1); // register-specified shift costs one internal cycle
@@ -1123,7 +1189,8 @@ impl Gba {
         if SET_COND {
             if rd == 15 {
                 // User and System mode: the ALU's flags do not stick; the CPSR
-                // from before the instruction stands in for the SPSR.
+                // from before the instruction stands in for the SPSR (AGB SP,
+                // payloads/sysmovs.s: movs pc, lr and subs pc, lr, #0 keep Z and C).
                 if mode_bank(CpuMode(self.cpu.cpsr.mode() as u8)) == 0 {
                     self.cpu.cpsr = pre_cpsr;
                 }
