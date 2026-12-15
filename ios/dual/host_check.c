@@ -36,6 +36,12 @@ static uint64_t fnv(uint64_t h, const void *p, size_t n) {
   return h;
 }
 
+/* A core that fails is stopped, not crashed: its own exit code (3). */
+static int faulted(const char *when) {
+  fprintf(stderr, "core fault (%s), frame %d: %s\n", when, dingbat_fault_frame(), dingbat_fault_message());
+  return 3;
+}
+
 int main(int argc, char **argv) {
   if (argc < 4) {
     fprintf(stderr, "usage: host_check <nim|rust> <rom> <frames> [state-out] [state-in]\n");
@@ -47,6 +53,7 @@ int main(int argc, char **argv) {
   /* a function only the Rust core has: its stub on the Nim side */
   dingbat_nds_set_raster_threads(0);
   int rc = dingbat_load_rom(argv[2], NULL);
+  if (dingbat_fault()) return faulted("load");
   if (rc != 0) { fprintf(stderr, "load failed: %d\n", rc); return 1; }
   if (argc > 5) {
     FILE *f = fopen(argv[5], "rb");
@@ -66,6 +73,7 @@ int main(int argc, char **argv) {
     dingbat_set_input(7, f % 120 < 4);
     dingbat_set_input(4, f % 120 >= 60 && f % 120 < 64);
     dingbat_run_frame();
+    if (dingbat_fault()) return faulted("play");
     size_t px = (size_t)dingbat_fb_width() * dingbat_fb_height();
     all = fnv(all, dingbat_framebuffer(), px * 2);
     /* drained as the render thread does, so the ring never fills */
@@ -76,6 +84,7 @@ int main(int argc, char **argv) {
     if (f % 100 == 99 || f == frames - 1) printf("frame %d: screens %016llx\n", f + 1, (unsigned long long)all);
   }
   int sn = dingbat_state_size();
+  if (dingbat_fault()) return faulted("state");
   const void *sd = dingbat_state_data();
   printf("state: %d bytes %016llx\n", sn, (unsigned long long)fnv(14695981039346656037ULL, sd, sn > 0 ? (size_t)sn : 0));
   printf("audio: %ld frames\n", audio_frames);
