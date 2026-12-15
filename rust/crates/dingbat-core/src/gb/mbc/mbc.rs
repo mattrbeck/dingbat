@@ -177,7 +177,18 @@ fn new_mbc(rom: Vec<u8>, ram: Vec<u8>, sav_path: &str, has_battery: bool, kind: 
 }
 
 pub fn load_cartridge(rom_path: &str) -> std::io::Result<Mbc> {
-    load_cartridge_bytes(std::fs::read(rom_path)?, rom_path)
+    use std::io::Read;
+    let f = std::fs::File::open(rom_path)?;
+    let len = f.metadata()?.len().min(GB_ROM_MAX as u64 + 1) as usize;
+    // Read into the cartridge's own buffer, already its padded size.
+    let mut raw = Vec::with_capacity(rom_alloc(len));
+    f.take(GB_ROM_MAX as u64 + 1).read_to_end(&mut raw)?;
+    load_cartridge_bytes(raw, rom_path)
+}
+
+/// ROMs are a power of two >= 32 KiB, padded with $FF (open bus).
+fn rom_alloc(len: usize) -> usize {
+    len.next_power_of_two().max(0x8000)
 }
 
 /// The largest ROM a mapper here can address: MBC5's 512 banks of 16 KiB.
@@ -190,13 +201,11 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
             format!("ROM is {} bytes; no Game Boy cartridge holds more than 8 MiB", raw.len()),
         ));
     }
-    // ROMs are a power of two >= 32 KiB, padded with $FF (open bus).
-    let mut size: usize = 0x8000;
-    while size < raw.len() {
-        size <<= 1;
-    }
-    let mut rom = vec![0xFFu8; size];
-    rom[..raw.len()].copy_from_slice(&raw);
+    let file_size = raw.len();
+    let size = rom_alloc(file_size);
+    let mut rom = raw;
+    rom.resize(size, 0xFF);
+    rom.shrink_to(size);
 
     // MMM01: the real header sits with the menu in the last 32 KiB.
     let mut cart_type = rom[0x0147];
@@ -318,14 +327,34 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
     // Resync point 2 of 3.
     cart.mbc_sync_rom_map();
     // Identity from the file's bytes without padding.
-    cart.rom_identity = fnv1a(&cart.rom[0..raw.len()]);
-    cart.rom_file_size = raw.len();
+    cart.rom_identity = fnv1a(&cart.rom[0..file_size]);
+    cart.rom_file_size = file_size;
     Ok(cart)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_padded_rom_is_the_file_then_ff() {
+        let dir = std::env::temp_dir().join(format!("dingbat_mbc_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for sz in [0x150usize, 0x8000, 0x8001, 0x2_0000, 0x2_4000] {
+            let file: Vec<u8> = (0..sz).map(|i| if i == 0x147 { 0 } else { (i * 7 + i / 251) as u8 }).collect();
+            let mut want = vec![0xFFu8; sz.next_power_of_two().max(0x8000)];
+            want[..sz].copy_from_slice(&file);
+            let path = dir.join(format!("{sz}.gb"));
+            std::fs::write(&path, &file).unwrap();
+            let p = path.to_str().unwrap();
+            for c in [load_cartridge_bytes(file.clone(), "").ok().unwrap(), load_cartridge(p).ok().unwrap()] {
+                assert!(c.rom == want, "{sz}");
+                assert_eq!(c.rom.capacity(), want.len());
+                assert_eq!((c.rom_file_size, c.rom_identity), (sz, fnv1a(&file)));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_rom_past_what_a_mapper_addresses_is_refused() {

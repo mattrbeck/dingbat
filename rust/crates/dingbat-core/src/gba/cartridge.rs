@@ -6,12 +6,24 @@ use super::*;
 pub const GBA_ROM_MAX: usize = 32 * 1024 * 1024;
 
 pub fn new_cartridge(rom_path: &str) -> std::io::Result<Cartridge> {
-    new_cartridge_from_bytes(std::fs::read(rom_path)?)
+    use std::io::Read;
+    let f = std::fs::File::open(rom_path)?;
+    let len = f.metadata()?.len().min(GBA_ROM_MAX as u64 + 1) as usize;
+    // Read into the cartridge's own buffer, already its padded size.
+    let mut data = Vec::with_capacity(rom_alloc(len));
+    f.take(GBA_ROM_MAX as u64 + 1).read_to_end(&mut data)?;
+    new_cartridge_from_bytes(data)
+}
+
+/// The ROM buffer for a file of `sz` bytes: the next power of two (floor
+/// 0x100); 1 MiB carts mirror the image 4x in a 4 MiB window.
+fn rom_alloc(sz: usize) -> usize {
+    if sz == 0x100000 { 0x400000 } else { sz.next_power_of_two().max(0x100) }
 }
 
 // new_cartridge's body after the file read, for hosts without a file system
-// (new_gba_from_bytes).
-pub fn new_cartridge_from_bytes(data: Vec<u8>) -> std::io::Result<Cartridge> {
+// (new_gba_from_bytes). The ROM is padded in place.
+pub fn new_cartridge_from_bytes(mut data: Vec<u8>) -> std::io::Result<Cartridge> {
     if data.len() > GBA_ROM_MAX {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -20,19 +32,12 @@ pub fn new_cartridge_from_bytes(data: Vec<u8>) -> std::io::Result<Cartridge> {
     }
     let mut result = Cartridge::default();
     let sz = data.len() as isize;
-    // Next power of two >= the ROM size (floor 0x100)
-    let mut alloc: isize = 0x100;
-    while alloc < sz {
-        alloc <<= 1;
-    }
-    // 1 MiB carts mirror the image 4x in a 4 MiB window
-    if sz == 0x100000 {
-        alloc = 0x400000;
-    }
-    result.rom = vec![0u8; alloc as usize];
+    let alloc = rom_alloc(data.len()) as isize;
+    data.resize(alloc as usize, 0);
+    data.shrink_to(alloc as usize);
+    result.rom = data;
     result.rom_mask = (alloc - 1) as u32;
     result.rom_size = sz;
-    result.rom[..sz as usize].copy_from_slice(&data[..sz as usize]);
     if sz == 0x100000 {
         for i in 1..4isize {
             result.rom.copy_within(0..sz as usize, (i * sz) as usize);
@@ -69,6 +74,34 @@ impl Cartridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_padded_rom_is_the_file_then_zeros() {
+        let dir = std::env::temp_dir().join(format!("dingbat_cart_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for sz in [0usize, 1, 0xC0, 0x100, 0x101, 0x3_0000, 0x10_0000, 0x10_0001, 0x40_0000] {
+            let file: Vec<u8> = (0..sz).map(|i| (i * 7 + i / 251) as u8 | 1).collect();
+            let mut want = vec![0u8; if sz == 0x10_0000 { 0x40_0000 } else { sz.next_power_of_two().max(0x100) }];
+            want[..sz].copy_from_slice(&file);
+            if sz == 0x10_0000 {
+                for i in 1..4 {
+                    want.copy_within(0..sz, i * sz);
+                }
+            }
+            let path = dir.join(format!("{sz}.gba"));
+            std::fs::write(&path, &file).unwrap();
+            for c in [
+                new_cartridge_from_bytes(file.clone()).ok().unwrap(),
+                new_cartridge(path.to_str().unwrap()).ok().unwrap(),
+            ] {
+                assert!(c.rom == want, "{sz}");
+                assert_eq!(c.rom.capacity(), want.len());
+                assert_eq!((c.rom_size, c.rom_mask), (sz as isize, want.len() as u32 - 1));
+                assert_eq!(c.rom_identity_whole, fnv1a(&file));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_rom_past_the_cartridge_bus_is_refused() {
