@@ -2370,6 +2370,16 @@ pub fn load_cheats(em: &mut Em, text: &str) -> *const c_void {
     c_string(&mut em.cheat_err_buf, &buf)
 }
 
+/// A ROM too big for the heap: std's read reports the failed allocation
+/// where Nim's allocator quits, so the core stops here as Nim's does (the
+/// page shows its fault card) instead of running with no machine.
+fn out_of_memory_stops(e: &std::io::Error) {
+    if e.kind() == std::io::ErrorKind::OutOfMemory {
+        eprintln!("out of memory");
+        std::process::abort();
+    }
+}
+
 pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
     link_exit(em);
     // A rollback session's cores go too (their files are rbrom*.sav). One left
@@ -2393,7 +2403,8 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
         // PORT: a ROM that cannot be read (Nim raises) leaves no core.
         let mut g = match gb::new_gb(bootrom, &path, false, bootrom.len() > 0, false, false) {
             Ok(g) => g,
-            Err(_) => {
+            Err(e) => {
+                out_of_memory_stops(&e);
                 em.state_kind = ekNone;
                 em.state_gb = None;
                 return;
@@ -2412,7 +2423,10 @@ pub fn init_from_emscripten(em: &mut Em, rom_path: &str) {
                 Ok(()) => Some(g),
                 Err(_) => None,
             },
-            Err(_) => None,
+            Err(e) => {
+                out_of_memory_stops(&e);
+                None
+            }
         };
         let Some(g) = made else {
             em.state_kind = ekNone;
