@@ -112,6 +112,22 @@ const inSession = (app) => app.runIn(`
   rollbackMode = true;
   0`);
 
+test("an audio hold from before a session does not undo the peer's pause under Report a Bug",
+  async () => {
+    const { app } = await setup();
+    await withAudio(app);
+    app.runIn(`currentRomName = "rom.gba"; document.body.classList.add("running"); paused = false; 0`);
+    app.runIn(`__ctxs[0].set("interrupted")`);
+    inSession(app);
+    app.runIn("paused = false; showPauseChoice(false); 0"); // the session runs the game
+    app.runIn("openReportModal(); 0");
+    app.runIn("applyRemotePause(true); 0"); // the peer pauses
+    app.runIn(`__ctxs[0].set("running")`);
+    app.runIn("closeReportModal(); 0");
+    assert.equal(paused(app), true, "the peer's pause stands");
+    assert.equal(icon(app), "Resume");
+  });
+
 test("a session that ends while the player has it paused keeps the icon honest " +
      "(bug_link_end_keeps_resume_icon)", async () => {
   const { app } = await setup();

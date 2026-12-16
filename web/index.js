@@ -15410,7 +15410,8 @@ window.applyRemotePause = (on) => {
 // running when it opened; on the home screen, Resume's.
 const giveBackHold = () => {
   if (clipReplayActive) clipExportWasPaused = false;
-  else if (!document.body.classList.contains("running")) return;
+  // In a session the pause is the link's.
+  else if (rollbackMode || !document.body.classList.contains("running")) return;
   else if (reportModal.classList.contains("open")) reportWasPaused = false;
   else if (rewindModal.classList.contains("open")) rwWasPaused = false;
   else if (clipModal.classList.contains("open")) clipWasPaused = false;
