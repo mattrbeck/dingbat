@@ -134,8 +134,10 @@ for (const { engine, descriptor, phone } of DEVICES) {
     await settle(page, phone ? { open: true, pane: null, hash: "#settings" } : { open: true },
                  "the gear opens Settings");
     // (Close sits where a phone's gear was, and sits out a double-tap's
-    // second tap: 350 ms from the open.)
-    await sleep(400);
+    // second tap: 350 ms from the first frame shown, which a busy runner
+    // draws late.)
+    const takesClose = () => page.waitForFunction(() => !settingsJustOpened(), null, { timeout: 5000 });
+    await takesClose();
     await tap(page, "#settings-close");
     await settle(page, { open: false, hash: "" }, "the × closes Settings");
     // A double-tap on the gear opens Settings and leaves it open. A busy
@@ -156,14 +158,17 @@ for (const { engine, descriptor, phone } of DEVICES) {
       const apart = await page.evaluate(() => window.__clicks[1] - window.__clicks[0]);
       if (apart >= 300 && tries < 5) {
         t.diagnostic(`the taps came ${Math.round(apart)} ms apart: again`);
-        if ((await where(page)).open) await tap(page, "#settings-close");
+        if ((await where(page)).open) {
+          await takesClose();
+          await tap(page, "#settings-close");
+        }
         await settle(page, { open: false, hash: "" }, "Settings is closed before the next double-tap");
         continue;
       }
       await settle(page, { open: true }, `a double-tap on the gear (${Math.round(apart)} ms) leaves Settings open`);
       break;
     }
-    await sleep(400);
+    await takesClose();
     await tap(page, "#settings-close");
     await settle(page, { open: false, hash: "" }, "the × closes it");
     await tap(page, "#settings-btn");
