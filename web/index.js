@@ -6952,6 +6952,14 @@ const resumeDriveOnBoot = async () => {
   // between the hint and this shows the tick.
   const syncing = driveBootSyncs();
   if (syncing) setSyncStatus("syncing");
+  // A ring nothing ended (a pull that never ran: no token, or one lost on
+  // the way) comes down.
+  const ringDown = () => {
+    if (syncing && syncStatus === "syncing" && !syncBusy) {
+      setSyncStatus("idle");
+      refreshSyncStatus();
+    }
+  };
   if (syncState.token && syncState.tokenExp > Date.now() + 5000) {
     gdriveToken = syncState.token;
     gdriveTokenExp = syncState.tokenExp;
@@ -6979,7 +6987,10 @@ const resumeDriveOnBoot = async () => {
       // the flush's debounce): after the pull, so it is held to what Drive
       // holds now, and not left until the next poll.
       // Not silent: it ends the ring with the tick, or offline.
-      pullSync({ silent: !syncing }).then(() => { if (pendingCount()) flushSync(); });
+      pullSync({ silent: !syncing }).then(() => {
+        if (pendingCount()) flushSync();
+        ringDown();
+      });
       // A restored token can be minutes from expiry.
       if (driveTokenStale()) armDriveRenewOnGesture();
       return;
@@ -6987,12 +6998,8 @@ const resumeDriveOnBoot = async () => {
     clearDriveToken();
   }
   await armDriveRenewOnGesture();
-  // A renewal's pull ended the ring as it went; one that never ran (no token
-  // to be had without a tap) takes it down.
-  if (syncing && syncStatus === "syncing" && !syncBusy) {
-    setSyncStatus("idle");
-    refreshSyncStatus();
-  }
+  // A renewal's pull ended the ring as it went.
+  ringDown();
 };
 
 // --- Sync triggers --------------------------------------------------------

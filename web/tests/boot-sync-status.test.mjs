@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { loadApp, jsonRes } from "./helpers.mjs";
+import { loadApp, jsonRes, settle } from "./helpers.mjs";
 import { makeDrive, until } from "./drivefake.mjs";
 
 const HOUR = 3600 * 1000;
@@ -70,6 +70,53 @@ test("a hung tokeninfo is cut off and the boot pull goes on, as offline would", 
   ctl.abort();
   await until(() => app.api.syncStatus === "done", "the pull ran on the kept token");
   assert.equal(app.api.gdriveToken, "tok1", "the token is kept");
+});
+
+// DriveSession.Queue.bug_boot_ring_outlives_token: another Drive read meets a
+// 401 nothing answers (no refresh token, no activation for a popup) while the
+// boot's tokeninfo is out, and the token goes; tokeninfo is then cut off by its
+// deadline, which the boot takes as offline. Its pull returns at once with no
+// token: the ring comes down all the same.
+test("a token lost during the boot's tokeninfo does not leave the ring spinning", async () => {
+  const app = await loadApp();
+  const drive = makeDrive();
+  const held = [];
+  app.setFetch(async (url, opts = {}) => {
+    url = String(url);
+    if (url.startsWith("https://oauth2.googleapis.com/tokeninfo")) {
+      return new Promise((resolve, reject) => {
+        held.push({ opts });
+        opts.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    }
+    if (url.includes("/drive/v3/files/revoked")) return jsonRes({}, 401);
+    return drive.fetch(url, opts);
+  });
+  const ctls = [];
+  app.sandbox.AbortController = class {
+    constructor() { this.signal = new EventTarget(); ctls.push(this); }
+    abort() { this.signal.dispatchEvent(new Event("abort")); }
+  };
+  app.idb.set("recent", []);
+  await app.api.dbPut("gdrive_sync", linkedState({ token: "tok1", tokenExp: Date.now() + HOUR }));
+  await app.api.loadSyncState();
+  app.runIn("bootDriveHint = null; refreshSyncUI()");
+  const done = app.api.resumeDriveOnBoot();
+  assert.equal(app.api.syncStatus, "syncing");
+  await until(() => held.length === 1, "tokeninfo asked");
+  // Some other Drive read meets a 401 nothing can answer (no refresh token,
+  // no activation for a popup).
+  app.state.userActivation = false;
+  await app.api.driveFetch("https://www.googleapis.com/drive/v3/files/revoked?alt=media")
+    .catch(() => {});
+  assert.equal(app.api.gdriveToken, null, "the token is gone");
+  // tokeninfo's deadline passes.
+  ctls.find((c) => c.signal === held[0].opts.signal).abort();
+  await done;
+  for (let i = 0; i < 50; i++) await settle();
+  assert.deepEqual(
+    { status: app.api.syncStatus, busy: app.runIn("syncBusy"), pending: app.runIn("pendingCount()") },
+    { status: "idle", busy: false, pending: 0 });
 });
 
 test("a linked boot that needs a tap for its token shows no ring", async () => {
