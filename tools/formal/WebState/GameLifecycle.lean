@@ -1,6 +1,11 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/index.js: addRecentRom applyStateBytes autoStateMatchesSave captureStateBytes dbPutRoomy dismissGameToasts drawPausedHero ensureRuntimeReady flushSoloSave getRomBytes handleRomFile handleZipFile heldGameIsSent installSave isRomLoaded launchRom liveSaveSig loadRom markUpload maybeCheckpoint nextLoadGen offerAutoResume openLibraryGame persistAutoState persistSave pullSyncInner refreshHero resumeGame resumeSessionFor showMainMenu storeCheckpoint storeLastFrame takeCheckpoint takeHandoff touchRecent unloadGame writeSyncBytes on:drop on:visibilitychange
 -- @models web/netplay.js: launchNetRom
+-- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: init_from_emscripten wasm_flush_save
+-- @models rust/crates/dingbat-core/src/gb/gb.rs: handle_saves mbc_save mbc_load
+-- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
+-- @models rust/crates/dingbat-core/src/gba/gba.rs: handle_saves new_storage
+-- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
 
 /-
 # The game lifecycle: loading, switching, closing and resuming a game
@@ -35,6 +40,34 @@ step changed):
   packing at a Switch is dropped. Both only drop session writes, which this
   model takes all of (see "The session gates"); which session wins is
   Handoff's and SavePersistence's.
+
+Checked again 2026-12-15 (the core is Rust now; every modelled function that
+changed since 5ea4d552). None changes a behaviour modelled here:
+* The DS core (`isNdsRomName`, `ndsGameLoaded`): `loadRom`, `installSave`,
+  `unloadGame`, `persistSave`, `liveSaveSig`, `takeCheckpoint`,
+  `applyStateBytes`, `captureStateBytes` and `drawPausedHero` take a DS
+  game's battery and states from the DS core, not `rom.sav`. DS games are
+  not modelled: every game here is a GB/GBA `rom.<ext>`. A DS boot neither
+  writes nor reads `rom.sav` (`installSave` skips it; the GB/GBA game before
+  it was unloaded as before, its file unlinked), and nothing reads that file
+  under a DS game's name (`persistSave`, `liveSaveSig` and `takeCheckpoint`
+  read the DS core for one).
+* A faulted core (`faultStopped`) skips `persistSave`, `persistAutoState`
+  and `storeLastFrame`; an update's reload (`appUpdating`) refuses
+  `launchRom` and a file. Each only removes writes or launches.
+* `handleRomFile` / `handleZipFile`: storage, `placeRom` (a name clash is
+  renamed or replaced, renames not modelled) and `addRecentRom` before
+  `ensureRuntimeReady`; the token is still taken at the call and checked
+  once after the awaits, before `loadRom`. `openLibraryGame` may wait for a
+  boot pull first (`holdForBootPull`, taking the token at the tap when it
+  waits); `on:drop` takes several files (`takeFiles`). Same shape: `openFile`.
+* `addRecentRom`, `touchRecent`, `storeLastFrame`: thumbnail bookkeeping
+  (`clearThumbsBlank`, a blank frame not stored); `markUpload` skips DS
+  games (`driveExcluded`); `pullSyncInner` settles ROM name clashes
+  (renames, not modelled) and may queue the loaded game's picture (not
+  its save); `dbPutRoomy` frees a held link ROM first (quota not modelled);
+  `resumeGame` / `showMainMenu` hold a relay pause (RunPause);
+  `ensureRuntimeReady`, `writeSyncBytes`: UI and record cleaning.
 
 | JS                                             | lines        |
 |------------------------------------------------|--------------|
@@ -85,9 +118,11 @@ step changed):
 | `flushSyncInner`'s upload (blind for saves: no | 3963-3975    |
 |   remote modifiedTime check)                   |              |
 | RAF `tick` (runs the core whenever !paused)    | 16215-16433  |
-| core: `initFromEmscripten` reads `rom.<ext>` and `rom.sav` (no flush of the
-|   outgoing core, dingbat_wasm.nim); the cores flush dirty cart RAM to `rom.sav`
-|   once per frame (`handle_saves`, `storage.nim`)                               |
+| core: `initFromEmscripten` (dingbat-em `init_from_emscripten`) reads        |
+|   `rom.<ext>` and `rom.sav` (gb `load_cartridge` -> `mbc_load`, gba          |
+|   `new_storage`) and flushes no outgoing core; the cores flush dirty cart    |
+|   RAM to `rom.sav` once per frame (`handle_saves` -> gb `mbc_save`, gba      |
+|   `write_save`), and on demand (`wasm_flush_save`)                           |
 
 ## State
 

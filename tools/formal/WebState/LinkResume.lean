@@ -1,6 +1,9 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: rbOfferResume rbResumeInfoIn rbCanResume rbLogSent rbDropped rbBeginResume rsDetach rsRestart rsStop rsAdopt rsResumeIn rbResumeState rbStartIfReady rbSendInput rbSendInputWire rbSend rbSendPause rbNewReg rbBeats rbPress rbPressIn rbMessage netShutdown netPeerGone rbLeaveNote rbPostBye rbMarkLive rbClearLive rbByeOnRelaunch rsDial rbRenderCard rbReconnecting
 -- @models web/index.js: togglePause setSpeed2x
+-- @models rust/crates/dingbat-core/src/gba/rollback.rs: tick_session feed_remote
+-- @models rust/crates/dingbat-core/src/gb/rollback.rs: tick_session feed_remote
+-- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: rollback_tick rollback_feed rollback_init
 
 /-
 # Resuming a dropped link (web/netplay.js, the rollback layer)
@@ -69,8 +72,8 @@ no RESUME in 10 s, ICE failure, the server dropping a socket) is one
 * Inputs: frame `f` is `RB_INPUT [f][bits]`; the bits are abstracted, since
   the frames are what can go missing or repeat. A side produces frame
   `sent` only while it is fewer than `W` = 12 frames ahead of the friend's
-  input it holds (`rollback.nim` `tick`: `head - confirmed > maxAhead`
-  stalls, maxAhead 12), and not while paused or in the background.
+  input it holds (rollback.rs `tick_session`: `head - confirmed > max_ahead`
+  stalls, `max_ahead` 12), and not while paused or in the background.
 * A clock (`tick`), for the 180 s give-up and the `lastMsgAt` check.
 * The goodbye note each side left on the retry code (`note`), and its
   reason ("left" for Disconnect or leaving the page, "gave-up" otherwise).
@@ -107,6 +110,14 @@ no RESUME in 10 s, ICE failure, the server dropping a socket) is one
   screen, Report a Bug) and `GameSession.remotePause` (a sheet, the home
   screen) keep the friend's choice until it is released, on a live link and
   after a resume alike.
+* Checked 2026-12-15 against the Rust core and the web since the stamp. A
+  drop during a re-sync (LinkSync's) ends the session instead of redialing,
+  and so does a redial answered "update" by the server: each is an end the
+  model already has (a give-up, with its note). `rbMessage` drops a message
+  shorter than its kind's length, and after each input runs the sync
+  checks (LinkSync's): no modelled message is short, and the checks read
+  no state here. The rest is wording, the link's ROM offer and the held
+  ROM, outside this model.
 
 ## Results
 
@@ -215,7 +226,7 @@ def Cl.other : Cl → Cl
 @[simp] theorem Cl.ne_other (c : Cl) : c ≠ c.other := by cases c <;> decide
 theorem Cl.eq_or (c d : Cl) : d = c ∨ d = c.other := by cases c <;> cases d <;> simp [Cl.other]
 
-/-- The rollback window, in frames (`rollback.nim` maxAhead). -/
+/-- The rollback window, in frames (rollback.rs `max_ahead`, 12 from `rollback_init`). -/
 def W : Nat := 12
 /-- `RB_SENT_LOG`: inputs kept for the friend's gap. -/
 def LOG : Nat := 128

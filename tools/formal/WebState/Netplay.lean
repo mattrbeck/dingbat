@@ -1,6 +1,7 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/index.js: dbPutRoomy loadRom netActive persistSave
 -- @models web/netplay.js: armManualFallback launchNetRom makeSession manualConfirmGo manualEnter manualPrepare netDismissModal netFail netHoldsCore netShutdown onSigMessage openNetConnect rbConnect rbStartIfReady rbTeardown rbTryInit sigConnect sigRedial startLocalLink startRtc wireChannel sigRewait sigDialAgain sigRendezvous rtcGaveUp
+-- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: rollback_init rollback_exit rollback_exit_to_single init_from_emscripten
 
 /-
 # Online link play: connection lifecycle (web/netplay.js, web/index.js @ 5ea4d552)
@@ -36,7 +37,9 @@ before a launch or a page close", "web: a game loaded under Report a Bug or
 the Link Cable modal does not run behind it" and "web: a load ends a rollback
 session that is set up but not started" (ba3f2261). Modelled at 03f88d6c
 and caught up to 5ea4d552 (see below); every line number is at 5ea4d552
-(web/netplay.js, web/index.js and src/dingbat_wasm.nim). At dd7ba741f they tore down only `if (netMode)`, and `netMode` is
+(web/netplay.js and web/index.js; the core's exports are named as in
+dingbat-em's dingbat_wasm.rs, which keeps the Nim core's behaviour for each
+one used here). At dd7ba741f they tore down only `if (netMode)`, and `netMode` is
 false in a rollback session.
 
 The signaling half follows the fixed pairing code of
@@ -71,6 +74,22 @@ picture flight's hold (`netFrozeGame = !!currentRomName &&
 !takePlayerPause()`, 206, fbdb7975); whether the game runs under the modal
 is RunPause's, and this model has no pause state.
 
+Checked again 2026-12-15 (every modelled function that changed since). None
+changes a behaviour modelled here. `netShutdown` first ends what a started
+session adds (the resume's redial, BYE, the goodbye note, the sync checks,
+`s.ending` so the channel's events during the teardown do nothing), all
+before its one await; `startRtc`, `wireChannel` and `rtcGaveUp`: a started
+session's drop redials (`rbDropped`, LinkRedial) instead of ending, and its
+end is still `netShutdown`; `rbConnect` / `rbStartIfReady` / `rbTryInit`
+carry the resume, the game check and the ping, and may wait for the friend's
+yes to a different game before `rollback_init` (one more wait inside
+`rbInit`); `openNetConnect` probes a server it last found down and goes to
+the manual view if no dial of its own is under way (`toManual`); `loadRom`'s
+DS path checks `abandoned()` after each await, and a DS game cannot link;
+`dbPutRoomy`, `persistSave`: SavePersistence's. "Signaling socket" here is
+`net.ws`: the server probe (`probeSignalServer`, no rendezvous) and a started
+session's redial socket (`rsDial`, LinkRedial's) are not counted.
+
 ## What is modelled
 
 * Sessions are numbered; `cur` is `net` (none = null). Sockets are numbered
@@ -90,7 +109,7 @@ is RunPause's, and this model has no pause state.
 * Saves: `store g` is the IndexedDB `save:<g>` record as (whose battery data,
   version). The solo core holds `solo`; the rollback session's own core
   (`rollback_init` builds fresh cores; `rollback_exit_to_single` promotes
-  ours and writes its .sav, dingbat_wasm.nim 1558) holds `(sessGame, rbV)`.
+  ours and writes its .sav, `write_save` / `mbc_save`) holds `(sessGame, rbV)`.
 
 ## Abstractions
 

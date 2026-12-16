@@ -1,5 +1,8 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: rbSessionGen rbSyncPoll rbSyncCompare rbResyncBegin rbAtBarrier rbResyncStep rbResyncApply rbSyncMessage rbOnFrame rbDropped
+-- @models rust/crates/dingbat-core/src/gba/rollback.rs: sync_flush tick_session feed_remote fingerprint
+-- @models rust/crates/dingbat-core/src/gb/rollback.rs: sync_flush tick_session feed_remote fingerprint
+-- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: rollback_sync_poll rollback_tick rollback_init
 -- (ios/Dingbat/Sources/NetLink.swift "sync checks" is the same protocol, method for method.)
 
 /-
@@ -7,7 +10,8 @@
 
 Both sides of an online link run both games, and only inputs cross, so two
 builds whose cores differ can drift apart in silence. Every 120 frames each
-side fingerprints both games (rollback.nim `sync_flush`) and the two cross
+side fingerprints both games (dingbat-core rollback.rs `sync_flush`, read
+by `rollback_sync_poll`) and the two cross
 (RB_SYNC). They differ: a re-sync. Each side proposes to stop a second
 ahead (RB_RESYNC), both stop at the later proposal, each sends the friend
 its own game's state there (RB_RESYNC_BEGIN/CHUNK), and with the friend's
@@ -31,7 +35,8 @@ of this.
 * `drift` changes a side's copy of the friend's game: a divergence no input
   explains (a core that differs, or a bug).
 * The window: a side plays at most `W` frames past the friend's inputs
-  (rollback.nim `maxAhead`).
+  (rollback.rs `tick_session`: it stalls once `head - confirmed > max_ahead`,
+  12 as `rollback_init` builds the session).
 * The barrier (`atBarrier`): during a re-sync a side plays to its stop frame
   (its own proposal until the friend's is in) and no further; once its state
   is sent it plays no more until it restarts (in the code head is then
