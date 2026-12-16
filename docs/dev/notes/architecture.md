@@ -24,8 +24,9 @@ module, and every file starts with `use super::*;`. The machine is one struct (`
 `Gba`, `Nds`) that owns its components, and what needs more than one component takes the
 whole machine (`&mut self`), so there are no back-references. Types are in `types.rs`,
 tuning constants in `knobs.rs` (`knob!`). `dingbat-core` is `#![forbid(unsafe_code)]`;
-`unsafe` belongs to the crates around it. Files with a `_b` beside them (`ppu.rs`,
-`ppu_b.rs`) are one module in two files.
+`unsafe` belongs to the crates around it. Some modules are split in two files, the
+second taking over where the first stops (`ppu.rs` and `ppu_regs.rs`, `bus.rs` and
+`bus_access.rs`).
 
 ## Directory map
 

@@ -11,7 +11,7 @@
 
 use super::*;
 
-// The bus up to the instruction-fetch fast path, which starts bus_b.rs.
+// The bus up to the instruction-fetch fast path, which starts bus_access.rs.
 
 pub const ACCESS_TIMING_TABLE: [[isize; 16]; 2] = [
     [1, 1, 3, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2], // 8-bit / 16-bit

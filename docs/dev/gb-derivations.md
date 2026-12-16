@@ -74,7 +74,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
   was measured.
 
 ### Mode 3 ends when the fetcher retires, not when pixel 159 emits
-- Site: `fifo_pipeline_dot` / `fetcher_retired` (`fifo_ppu_b.rs`).
+- Site: `fifo_pipeline_dot` / `fetcher_retired` (`fifo_line.rs`).
 - Claim: the last `M3_PIPE_DELAY` pixels leave the FIFO in one burst on the
   dot the fetcher retires; the fetcher never runs in H-Blank. The CPU VRAM/OAM
   locks read the live mode and open with the flag. An object at X 160..167,
@@ -191,7 +191,7 @@ a reference PNG, `mGBA suite <section>` a section of mGBA's test ROM.
 
 ### The mode-0 request does not wait for work that starts on the last pixel
 - Default: `M0_REQ_LAST_PX = 1` (`knobs.rs`), `fifo_tail_m0_request`,
-  `fetch_work_pending(for_irq)` (`fifo_ppu_b.rs`).
+  `fetch_work_pending(for_irq)` (`fifo_line.rs`).
 - Claim: an object at X = 167 and a window at WX = 166 both match on pixel
   159. Their fetch holds the mode flag at 3 (and the VRAM/OAM locks with
   it), but the mode-0 STAT request rises where it does on a line without
@@ -303,7 +303,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - **A write's sample.** A WY write, or an LCDC write that raises bit 5 (or
   bit 7 with bit 5 set), is sampled `WIN_CHECK_DEFER_*` dots after W:
   1 on a DMG, 5 on a CGB at single speed, 1 on a CGB at double speed
-  (`win_check_schedule`, `win_check_now`, ppu_b.rs). A WY write's sample is
+  (`win_check_schedule`, `win_check_now`, ppu_regs.rs). A WY write's sample is
   also the dot the comparator's copy of WY (`wy_cmp`) takes the new value, so
   the per-line sample reads the old value until then; the readable register
   and `CGB_WY_LATENCY` are untouched.
@@ -361,7 +361,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   (sample 456) in time, 456 and 457 not (`late_wy_1toFF_ds_{1,2}`,
   `_ds_lcdoffset1_{1,2}`). Nothing runs on dot 1 for it: the boundary's
   check looks one dot ahead at a write's sample already queued
-  (`win_line_wy`, ppu_b.rs), the only thing that can move in that dot.
+  (`win_line_wy`, ppu_regs.rs), the only thing that can move in that dot.
 - **Line 0 on a CGB** samples on dot `WIN_LINE0_CHECK_DOT_CGB = 5`
   (`_DS = 5`), not dot 0; the DMG's line 0 is an ordinary line.
   `window/late_wy_{1,2}` and `arg/late_wy_{1,2}` [cgb] take WY = 0 away on
@@ -373,8 +373,8 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   `late_wy_ds_lcdoffset1_2` (W = 4, sample 5, too late) fails at 6. The line's
   check and a write's sample can both be in flight, so the queue holds two
   (`win_check_push`).
-- Sites: `win_check_push` / `win_check_now` / `win_check_due` (ppu_b.rs), the
-  stop in `fifo_skip_target` and the three dot-loop tests (fifo_ppu_b.rs),
+- Sites: `win_check_push` / `win_check_now` / `win_check_due` (ppu_regs.rs), the
+  stop in `fifo_skip_target` and the three dot-loop tests (fifo_line.rs),
   which were already there for the knobs. `wy_cmp` and the queue are in
   flight for at most seven dots after a write and are not serialized
   (`win_check_clear` on load).
@@ -678,7 +678,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   refuse it, `m3_scy_change` most sharply.
 
 ### A head object's plane reads walk with X past the wait's clamp
-- Default: `OBJ_HEAD_SLIDE = 1` (`fifo_ppu_b.rs`, `tick_shifter`), on
+- Default: `OBJ_HEAD_SLIDE = 1` (`fifo_line.rs`, `tick_shifter`), on
   `OBJ_PLANE1_HEAD = 4`.
 - Rule: an object hanging off the left edge (X < 8, the head arm) reads its
   two planes on T + 2 and T + 4 (T the trigger) up to sub = (X + SCX) & 7 =
@@ -960,7 +960,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace runs; no emulator source consulted.
 
 ### A general-purpose DMA takes the bus at the next opcode fetch
-- Default: `GDMA_GRANT_FETCH = 1` (`knobs.rs`); `ppu_start_hdma` (`ppu_b.rs`),
+- Default: `GDMA_GRANT_FETCH = 1` (`knobs.rs`); `ppu_start_hdma` (`ppu_regs.rs`),
   `hdma_grant` (`cpu.rs`).
 - Rule. The FF55 write raises the request; the CPU fetches its next opcode
   and hands the bus over at the end of that fetch. The burst runs, then the
@@ -998,7 +998,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 
 ### Switching the LCD off moves one HBlank block
 - Default: `HDMA_LCD_OFF_BLOCK = 1`, `HDMA_LCD_OFF_EDGE = 1` (`knobs.rs`);
-  `ppu_write` $FF40 (`ppu_b.rs`).
+  `ppu_write` $FF40 (`ppu_regs.rs`).
 - Rule. With the LCD off the mode reads 0, so the switch-off is one more
   entry into HBlank for an armed transfer, and the last until the LCD is
   back on. It is an edge: a PPU already in HBlank, its block paid, moves
@@ -1385,7 +1385,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
 - Default: `STAT_LYC_LY_LEAD_DOTS = 2`, `STAT_LYC_LY_LEAD_DS = 0`,
   `STAT_M1_LEAD = 1`, `VBLANK_IRQ_LEAD = 1` (`knobs.rs`),
   `STAT_M2_LY0_LEAD = 1` (`ppu.rs`), `LYC_STEPPED_VBLANK_SHUT = 1`
-  (`knobs.rs`); `fifo_lyc_ly_lead` (`fifo_ppu_b.rs`). Below, S names the dot
+  (`knobs.rs`); `fifo_lyc_ly_lead` (`fifo_line.rs`). Below, S names the dot
   the comparator's LY steps on (the line end less the lead: 454 at single
   speed, the boundary at double).
 - Claim: at single speed the LY the LY = LYC comparator sees moves to the
@@ -1684,7 +1684,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   143 `m1/ly143_late_m0enable_ds_1` (from 455) fires, and applying the order
   there loses `m1/lyc143_late_m0enable_lycdisable_ds_1`.
 - Site: `CGB_M0_FALL_DS_FIRST` (knobs.rs), the mode-0 line boundary in
-  `fifo_tick_slow` (fifo_ppu_b.rs).
+  `fifo_tick_slow` (fifo_line.rs).
 
 ### The 153 match outlasts the snapback for a landing STAT enable
 - Clean-room: derived from test ROM sources/outputs and dingbat's own trace
@@ -1702,7 +1702,7 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   evaluation sees the held match.
 - Site: `CGB_LYC153_SRC_HOLD`, `CGB_LYC153_HOLD_PAST` (knobs.rs),
   `lyc153_src_held` (ppu.rs), `mem_flush_deferred` (memory.rs),
-  `fifo_line153_edge` (fifo_ppu_b.rs).
+  `fifo_line153_edge` (fifo_line.rs).
 
 ### An IF write replaces the register on its M-cycle's second dot
 - Default: `IF_WRITE_LAND_DOTS = 1`, `IF_WRITE_LAND_DOTS_DS = 1`

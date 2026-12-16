@@ -153,7 +153,7 @@ fn lane(t: &Txn, size: isize, address: u32) -> u32 {
 }
 
 fn tb_read(gba: &mut Gba, kind: isize, size: isize, address: u32) -> u32 {
-    // A misaligned LDRSH loads its byte over a halfword access (bus_b.rs,
+    // A misaligned LDRSH loads its byte over a halfword access (bus_access.rs,
     // read_half_signed): scored as the halfword access it is.
     let bus_size = if kind == 1 && size == 1 && gbaref.get() && gba.bus.ldrsh_odd { 2 } else { size };
     let lock = gbaref.get() && gba.bus.swp_lock;

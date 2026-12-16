@@ -132,17 +132,17 @@ pub use dma::*;
 pub mod bus;
 pub use bus::*;
 // bus, from the instruction-fetch fast path
-#[path = "bus_b.rs"]
-pub mod bus_b;
-pub use bus_b::*;
+#[path = "bus_access.rs"]
+pub mod bus_access;
+pub use bus_access::*;
 // MP2K HLE, part one
 #[path = "mp2k.rs"]
 pub mod mp2k;
 pub use mp2k::*;
 // MP2K HLE, from on_frame
-#[path = "mp2k_b.rs"]
-pub mod mp2k_b;
-pub use mp2k_b::*;
+#[path = "mp2k_frame.rs"]
+pub mod mp2k_frame;
+pub use mp2k_frame::*;
 #[cfg(feature = "gsbon")]
 #[path = "gs_bon.rs"]
 pub mod gs_bon;

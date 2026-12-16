@@ -419,7 +419,7 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
     }
     if get_env("DINGBAT_MP2K_DUMP", "") == "1" {
         // Exploratory: MP2K detection + SoundInfo dump. Passes are detected
-        // from the driver's own writes (mp2k_b.rs mp2k_sound_write_m).
+        // from the driver's own writes (mp2k_frame.rs mp2k_sound_write_m).
         emu.mp2k_hle = true;
         for f in 0..warmup {
             for &(frame, key, pressed) in script {

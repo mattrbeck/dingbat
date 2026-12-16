@@ -1,5 +1,5 @@
 //! The dot-accurate pixel-FIFO renderer, first half (up to
-//! `fifo_obj_size_write`, which starts fifo_ppu_b.rs).
+//! `fifo_obj_size_write`, which starts fifo_line.rs).
 
 use super::*;
 

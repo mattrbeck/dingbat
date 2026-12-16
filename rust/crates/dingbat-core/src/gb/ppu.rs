@@ -1,5 +1,5 @@
 //! The GB PPU, first half: up to `ppu_handle_stat_interrupt` (the rest is in
-//! ppu_b.rs).
+//! ppu_regs.rs).
 
 use super::*;
 

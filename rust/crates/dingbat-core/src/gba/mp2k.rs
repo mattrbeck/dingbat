@@ -3,7 +3,7 @@
 //! by default (gba.mp2k_hle); not cycle-accurate. The engine and each mixer
 //! pass are detected at runtime from the driver's own writes to its SoundInfo
 //! work area, with no ROM signature or code address (mp2k_sound_write_m,
-//! mp2k_b.rs); SoundInfo is re-read every pass. Shadow state is not
+//! mp2k_frame.rs); SoundInfo is re-read every pass. Shadow state is not
 //! serialized, so save states are identical with the HLE on or off; every
 //! state or rollback load rebuilds it from RAM (mp2k_state_loaded).
 //!
@@ -30,7 +30,7 @@
 //! limitations and what was tried against them: tools/mp2kprobe/README.md
 //! "Known limitations".
 //!
-//! The MP2K / M4A sound-engine HLE, up to `on_frame`, where mp2k_b.rs starts.
+//! The MP2K / M4A sound-engine HLE, up to `on_frame`, where mp2k_frame.rs starts.
 //!
 //! The object is `gba.mp2k: Option<Box<Mp2kHle>>`. The exported functions
 //! (`new_mp2k`, `init_mp2k`, `mp2k_state_loaded`, `mixer_live`,
